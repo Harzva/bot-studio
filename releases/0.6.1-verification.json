@@ -6,10 +6,10 @@
   "status": "verified",
   "generatedAt": "2026-10-18T12:30:09.926301+00:00",
   "runtimeSourceCommit": "c6dadb962c2506cd015a60ff557376514a0659dd",
-  "verifiedSourceCommit": "c6dadb962c2506cd015a60ff557376514a0659dd",
-  "sourceCommit": null,
-  "sourceRef": null,
-  "tag": null,
+  "verifiedSourceCommit": "b05385a5abbdb0387e68a42b40b22c07a6a226a5",
+  "sourceCommit": "b05385a5abbdb0387e68a42b40b22c07a6a226a5",
+  "sourceRef": "refs/tags/v0.6.1",
+  "tag": "v0.6.1",
   "sourceSha256": "a232b68721f7527665773b0a9c6baa2c19e48bc209861e0bed9892c5db0fb998",
   "productionSha256": "74ea31aa2b4720cc816da314c860a447fe23c28b2d680a8280ef59ce1225e50b",
   "dmgSha256": "d41495b5ce231bc1628c1d32c242bc53cd4f32774367d534716ac2b02ec74ac2",
@@ -3943,6 +3943,15 @@
       "status": "passed",
       "privateCredentialCount": 2,
       "appAsarLeakCount": 0
+    },
+    "sourceArchive": {
+      "status": "passed",
+      "privateCredentialCount": 2,
+      "sourceArchiveEntries": 181,
+      "archiveRuntimeFilesMatched": 46,
+      "leakCount": 0,
+      "sourceCommit": "b05385a5abbdb0387e68a42b40b22c07a6a226a5",
+      "sourceArchiveSha256": "e105981956658af5ce3346931c60091ab0d64aa24e9e54a133b3bfdf863d826a"
     }
   },
   "evidence": {
@@ -4164,5 +4173,8 @@
       "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.6.1/ui-verification/smoke-web-final.log",
       "sha256": "ecc8e7b2cde01411cde4dddb46560a5af5d476daa7649966716845eda638d54c"
     }
-  }
+  },
+  "deliveryStatus": "local-delivered",
+  "sourceArchiveSha256": "e105981956658af5ce3346931c60091ab0d64aa24e9e54a133b3bfdf863d826a",
+  "sourceArchiveNote": "Archive is generated from the actual local tag and contains pre-delivery verified records. This sidecar adds actual tag, archive checksum and delivery state without changing the tested runtime. All runtime files match the verified final App."
 }
