@@ -1,0 +1,15 @@
+{
+  "version": "0.6.1",
+  "policy": "Development failures are retained. Final native lifecycle acceptance ran once; no paid service batch or paid rerun.",
+  "attempts": [
+    {
+      "stage": "concurrent-development-unit",
+      "status": "development-failed",
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.6.1/final-verification/unit-development-1.log",
+      "sha256": "fcab51c54b04fba06ad573837b58ea3a1e42c24e1ada5abda669fa7bcff7f364",
+      "passed": 752,
+      "total": 756,
+      "reason": "Integration run loaded the queue module before the in-progress queue fix while reading its new regression tests. Four cancellation/pruning regressions failed. Final frozen implementation and fresh source install both rerun all tests; this log is retained."
+    }
+  ]
+}
