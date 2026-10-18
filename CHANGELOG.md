@@ -1,6 +1,6 @@
 # 变更记录
 
-以真实变更和验收登记版本。当前 main 线 **0.0.8** 已本地交付并打包（四步闸门全绿，没有红套件）。需要说明的一处编号事实：`0.0.5`–`0.0.7` 已被并行实现线（`codex/0.0.5-action-budgets`、`codex/0.0.6-simple-chat`、`codex/0.0.7-execution-hosts` 分支，走的是 action-budget / execution-hosts / delegation-graph）占用且各有标签，所以 main 线跳到 0.0.8，避免同一个号对应两份不同产物。GitHub Release 按用户要求暂缓；最近的 GitHub 发布为 0.0.3，产物与验收见发布清单；未来版本规划见 [路线图](docs/roadmap.md)，编号与交付规则见 [versioning](docs/versioning.md)，机器可读记录见 [发布清单](releases/manifest.json)。
+以真实变更和验收登记版本。当前 main 线 **0.0.9** 已本地交付并打包（四步闸门全绿，没有红套件；computer-use 在源码与打包产物上各跑一遍）。需要说明的一处编号事实：`0.0.5`–`0.0.7` 已被并行实现线（`codex/0.0.5-action-budgets`、`codex/0.0.6-simple-chat`、`codex/0.0.7-execution-hosts` 分支，走的是 action-budget / execution-hosts / delegation-graph）占用且各有标签，所以 main 线从 0.0.4 跳到 0.0.8，避免同一个号对应两份不同产物。GitHub Release 按用户要求暂缓；最近的 GitHub 发布为 0.0.3，产物与验收见发布清单；未来版本规划见 [路线图](docs/roadmap.md)，编号与交付规则见 [versioning](docs/versioning.md)，机器可读记录见 [发布清单](releases/manifest.json)。
 
 ## 0.0.9 — 2026-10-19（main 线第 6 次预览迭代，本地交付）
 

@@ -8,8 +8,8 @@
     "releaseByIterationCount": false
   },
   "current": {
-    "version": "0.0.8",
-    "iteration": 5,
+    "version": "0.0.9",
+    "iteration": 6,
     "stage": "preview",
     "status": "released",
     "date": "2026-10-18",
@@ -17,12 +17,12 @@
     "repository": "https://github.com/Harzva/openbot",
     "repositoryVisibility": "private",
     "features": [
-      "primary-bot semantics in one rule module (src/primary.js): startup default, dispatch fallback, channel message fallback",
-      "deleting a Telegram-bound bot adopts token, allowlist union, sessions and offset into the primary bot; degrades to release instead of leaving orphan credentials",
-      "batched task push: results accumulate until the bot queue drains, single result keeps the legacy message format, failures retry as a whole batch",
-      "cold-start channel recovery keyed on credentials instead of the renderer-written channels mirror",
-      "IPC-driven webhook/telegram/task-push end-to-end suites; computer-use suite follows the folded config panel",
-      "no red end-to-end suites left in this line"
+      "structured action budget (src/action-budget.js): per-run accounting keyed by tool name and arguments, unchanged screenshot hash counts as idling",
+      "verified completion conditions (src/postcondition.js + ScreenManager.inspect()): screen_inspect / screen_expect settle met / unmet / unverified, no evidence is never met, inspect stays read-only",
+      "Jarvis mode (src/jarvis.js + renderer/openbot-jarvis.*): a separate conversation thread for the primary bot, shared persona/memory/skills/files, whole-sentence exit command",
+      "OB ligature brand mark from a single vector source with icons re-exported by script",
+      "character family grows from 12 to 32 without reassigning existing bots",
+      "settings becomes a full-window page with categories and search"
     ],
     "framework": {
       "id": "pi",
@@ -34,36 +34,53 @@
     "validation": {
       "unit": {
         "status": "passed",
-        "passed": 669,
-        "total": 669,
+        "passed": 727,
+        "total": 727,
         "command": "npm test",
-        "evidence": "releases/0.0.8-verification.json"
+        "evidence": "releases/0.0.9-verification.json"
       },
       "web": {
         "status": "passed",
-        "passed": 105,
-        "total": 105,
+        "passed": 121,
+        "total": 121,
         "command": "npm run test:web",
-        "evidence": "releases/0.0.8-verification.json"
+        "evidence": "releases/0.0.9-verification.json"
       },
       "packagedNative": {
         "status": "passed",
-        "passed": 16,
-        "total": 16,
-        "command": "npm run test:computer-use (OPENBOT_E2E_APP=packaged 0.0.8)",
-        "evidence": "releases/0.0.8-verification.json"
+        "passed": 22,
+        "total": 22,
+        "command": "OPENBOT_E2E_APP=<packaged 0.0.9>/Contents/MacOS/OpenBot node test/computer-use.e2e.js",
+        "evidence": "releases/0.0.9-verification.json",
+        "note": "source-tree run of the same suite also passed 22/22; earlier versions only carried 16 checks on the packaged artifact"
       },
       "appSmoke": {
         "status": "passed",
         "passed": 100,
         "failed": 0,
         "command": "npm run test:app",
-        "evidence": "releases/0.0.8-verification.json"
+        "evidence": "releases/0.0.9-verification.json"
+      },
+      "otherNative": {
+        "status": "passed",
+        "command": "npm run test:taskpush / test:webhook / test:telegram / test:primary / test:avatars / test:chat-layout / test:desktop-companion",
+        "passed": {
+          "taskPush": 28,
+          "webhook": 15,
+          "telegram": 15,
+          "primary": 25,
+          "avatars": 4,
+          "characterFamily": 43,
+          "chatLayout": 16,
+          "desktopCompanion": 16,
+          "dialogLayout": 50
+        },
+        "evidence": "releases/0.0.9-verification.json"
       },
       "releaseIntegrity": {
         "status": "passed",
         "command": "npm run test:release",
-        "evidence": "releases/0.0.8-verification.json",
+        "evidence": "releases/0.0.9-verification.json",
         "checks": [
           "runtime source/ASAR fingerprint",
           "87 production dependency packages",
@@ -74,41 +91,42 @@
       },
       "packagedLiveProviders": {
         "status": "not-run",
-        "note": "Paid real-provider suite not re-run in 0.0.8. 0.0.4 evidence remains FAILED 7/8; no green vision claim is made.",
+        "note": "Paid real-provider suite not re-run in 0.0.9. 0.0.4 evidence remains FAILED 7/8; the action budget stops in-place repetition but does not make the model accurate.",
         "evidence": "releases/0.0.4-verification.json"
       }
     },
     "artifacts": [
       {
         "kind": "macOS-arm64-dmg",
-        "file": "OpenBot-0.0.8-arm64.dmg",
+        "file": "OpenBot-0.0.9-arm64.dmg",
         "status": "local-delivered",
-        "sha256": "c2db0d0d92ab8112a77151d074eab2a9dd93ab80e3744eed7da2c77c1d158f19",
-        "bytes": 158129382
+        "sha256": "a9f86e2da67b26fb07e6f045a8e277bfb212485f6c738eb33b8a1d9b010dd6e8",
+        "bytes": 158143942
       }
     ],
     "limitations": [
       "Browser work screens remain Chromium rather than full operating-system desktops.",
       "Real-provider vision acceptance is still FAILED 7/8 from 0.0.4 (Qwen re-requested an identical click after the state changed); this version did not re-run it.",
-      "Task push does not merge across different bots; the Telegram push route is only proven against a local fake Bot API.",
-      "The repository holds a diverged second line (codex/* branches) with its own numbering; nothing here is merged with it, so features of the two lines cannot substitute for each other.",
-      "Two-way application messages (WeCom app / DingTalk / Feishu self-built), Jarvis mode and the phone form remain unimplemented."
+      "Completion conditions read the page's own statements; they do not verify backend state (no order id is checked).",
+      "Action budget limits and postcondition verdicts are not yet surfaced in the UI.",
+      "Jarvis mode has no standing usage/cost readout and is unverified on phone-width screens; dispatch and channel messages still land in the main thread.",
+      "The repository holds a diverged second line (codex/* branches) with its own numbering; nothing here is merged with it, so features of the two lines cannot substitute for each other."
     ],
-    "verifiedAt": "2026-10-18T12:18:04+00:00",
-    "runtimeSourceCommit": "eac0d9f3a24306cfabf79591dc04acc6d87ff072",
-    "sourceSha256": "b2e9edef00269a509ee9f068ef0cf16fb0ce0c3252601da84bc9e7fb2966dfa4",
+    "verifiedAt": "2026-10-18T17:14:02+00:00",
+    "runtimeSourceCommit": "b4b19984b1d4787b9b5d7e350df0b00e7a07803d",
+    "sourceSha256": "6c1ddb6639a8cb7a67ee80020e70768d35405893597c9e17dfbf09504314c09d",
     "productionSha256": "74ea31aa2b4720cc816da314c860a447fe23c28b2d680a8280ef59ce1225e50b",
     "redSuites": [],
     "numberingNote": "0.0.5-0.0.7 are consumed and tagged by the parallel codex/* line; main skipped them so one version string never maps to two artifacts.",
-    "acceptanceDecision": "Deliver main-line preview locally: primary-bot semantics, batched push and credential-based channel recovery verified through four gates with no red suites. Real-provider vision matrix is not green and was not re-run.",
-    "sourceCommit": "eac0d9f3a24306cfabf79591dc04acc6d87ff072",
-    "sourceRef": "refs/tags/v0.0.8",
-    "tag": "v0.0.8",
-    "deliveredAt": "2026-10-18T12:18:04+00:00",
+    "acceptanceDecision": "Deliver the main-line 0.0.9 preview locally: action budget, verified completion and Jarvis mode verified through four gates with no red suites on both source tree and packaged bundle. Real-provider vision matrix is not green and was not re-run.",
+    "sourceCommit": "b4b19984b1d4787b9b5d7e350df0b00e7a07803d",
+    "sourceRef": "refs/tags/v0.0.9",
+    "tag": "v0.0.9",
+    "deliveredAt": "2026-10-18T17:14:02+00:00",
     "delivery": {
       "kind": "local",
       "status": "delivered",
-      "dmg": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/grok-bot-desktop/dist/OpenBot-0.0.8-arm64.dmg",
+      "dmg": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/grok-bot-desktop/dist/OpenBot-0.0.9-arm64.dmg",
       "assetsVerified": true
     },
     "publication": {
@@ -665,13 +683,124 @@
         "sourceSyncedBeforeLocalOnlyInstruction": true,
         "remoteSourceCommit": "09247111a5b2c5e57426734c5f1070add891541b"
       }
+    },
+    {
+      "version": "0.0.8",
+      "iteration": 5,
+      "stage": "preview",
+      "status": "superseded",
+      "date": "2026-10-18",
+      "line": "main",
+      "repository": "https://github.com/Harzva/openbot",
+      "repositoryVisibility": "private",
+      "features": [
+        "primary-bot semantics in one rule module (src/primary.js): startup default, dispatch fallback, channel message fallback",
+        "deleting a Telegram-bound bot adopts token, allowlist union, sessions and offset into the primary bot; degrades to release instead of leaving orphan credentials",
+        "batched task push: results accumulate until the bot queue drains, single result keeps the legacy message format, failures retry as a whole batch",
+        "cold-start channel recovery keyed on credentials instead of the renderer-written channels mirror",
+        "IPC-driven webhook/telegram/task-push end-to-end suites; computer-use suite follows the folded config panel",
+        "no red end-to-end suites left in this line"
+      ],
+      "framework": {
+        "id": "pi",
+        "package": "@earendil-works/pi-agent-core",
+        "version": "1.3.0",
+        "adapterVersion": "0.1.0",
+        "updatePolicy": "verified-release"
+      },
+      "validation": {
+        "unit": {
+          "status": "passed",
+          "passed": 669,
+          "total": 669,
+          "command": "npm test",
+          "evidence": "releases/0.0.8-verification.json"
+        },
+        "web": {
+          "status": "passed",
+          "passed": 105,
+          "total": 105,
+          "command": "npm run test:web",
+          "evidence": "releases/0.0.8-verification.json"
+        },
+        "packagedNative": {
+          "status": "passed",
+          "passed": 16,
+          "total": 16,
+          "command": "npm run test:computer-use (OPENBOT_E2E_APP=packaged 0.0.8)",
+          "evidence": "releases/0.0.8-verification.json"
+        },
+        "appSmoke": {
+          "status": "passed",
+          "passed": 100,
+          "failed": 0,
+          "command": "npm run test:app",
+          "evidence": "releases/0.0.8-verification.json"
+        },
+        "releaseIntegrity": {
+          "status": "passed",
+          "command": "npm run test:release",
+          "evidence": "releases/0.0.8-verification.json",
+          "checks": [
+            "runtime source/ASAR fingerprint",
+            "87 production dependency packages",
+            "ad-hoc signature",
+            "DMG integrity",
+            "read-only mounted App matches build"
+          ]
+        },
+        "packagedLiveProviders": {
+          "status": "not-run",
+          "note": "Paid real-provider suite not re-run in 0.0.8. 0.0.4 evidence remains FAILED 7/8; no green vision claim is made.",
+          "evidence": "releases/0.0.4-verification.json"
+        }
+      },
+      "artifacts": [
+        {
+          "kind": "macOS-arm64-dmg",
+          "file": "OpenBot-0.0.8-arm64.dmg",
+          "status": "local-delivered",
+          "sha256": "c2db0d0d92ab8112a77151d074eab2a9dd93ab80e3744eed7da2c77c1d158f19",
+          "bytes": 158129382
+        }
+      ],
+      "limitations": [
+        "Browser work screens remain Chromium rather than full operating-system desktops.",
+        "Real-provider vision acceptance is still FAILED 7/8 from 0.0.4 (Qwen re-requested an identical click after the state changed); this version did not re-run it.",
+        "Task push does not merge across different bots; the Telegram push route is only proven against a local fake Bot API.",
+        "The repository holds a diverged second line (codex/* branches) with its own numbering; nothing here is merged with it, so features of the two lines cannot substitute for each other.",
+        "Two-way application messages (WeCom app / DingTalk / Feishu self-built), Jarvis mode and the phone form remain unimplemented."
+      ],
+      "verifiedAt": "2026-10-18T12:18:04+00:00",
+      "runtimeSourceCommit": "eac0d9f3a24306cfabf79591dc04acc6d87ff072",
+      "sourceSha256": "b2e9edef00269a509ee9f068ef0cf16fb0ce0c3252601da84bc9e7fb2966dfa4",
+      "productionSha256": "74ea31aa2b4720cc816da314c860a447fe23c28b2d680a8280ef59ce1225e50b",
+      "redSuites": [],
+      "numberingNote": "0.0.5-0.0.7 are consumed and tagged by the parallel codex/* line; main skipped them so one version string never maps to two artifacts.",
+      "acceptanceDecision": "Deliver main-line preview locally: primary-bot semantics, batched push and credential-based channel recovery verified through four gates with no red suites. Real-provider vision matrix is not green and was not re-run.",
+      "sourceCommit": "eac0d9f3a24306cfabf79591dc04acc6d87ff072",
+      "sourceRef": "refs/tags/v0.0.8",
+      "tag": "v0.0.8",
+      "deliveredAt": "2026-10-18T12:18:04+00:00",
+      "delivery": {
+        "kind": "local",
+        "status": "delivered",
+        "dmg": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/grok-bot-desktop/dist/OpenBot-0.0.8-arm64.dmg",
+        "assetsVerified": true
+      },
+      "publication": {
+        "status": "deferred",
+        "reason": "User requested local Git only; do not push or upload without a new request.",
+        "releaseCreated": false,
+        "releaseAssetsUploaded": false
+      }
     }
   ],
   "planning": {
     "status": "planned",
-    "firstFutureIteration": 6,
+    "firstFutureIteration": 7,
     "lastPlannedIteration": 100,
-    "firstFutureVersion": "0.0.9",
+    "firstFutureVersion": "0.0.10",
     "lastPlannedVersion": "0.0.100",
     "createTagsInAdvance": false,
     "countEmptyCommitsAsIterations": false,
