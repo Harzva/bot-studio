@@ -102,6 +102,7 @@ const TOOLS = [
         executorKind: b.agent && b.agent.id ? 'native' : 'api',
         model: typeof b.model === 'string' ? b.model : '',
         harness: typeof b.harness === 'string' ? b.harness : '',
+        capabilities: b.agent && b.agent.id ? ['native-task'] : ['text', ...(b.toolsEnabled === true ? ['browser'] : [])],
         unread: b.unread || 0,
         note: oneLine(b.persona, 60)
       }));
@@ -247,13 +248,14 @@ const TOOLS = [
     name: 'tasks_dispatch',
     title: '派单给Bot',
     risk: RISK.confirm,
-    desc: '把明确任务派给接收Bot，按它已保存的模型与Harness做分析或写作；绑定CLI/ACP时使用该本机执行器。API子任务只交付文本，没有浏览、文件或屏幕工具。结果回写接收Bot会话与记忆，派出后用tasks_wait读回真实结果；不要重复派单。',
+    desc: '把明确任务派给接收Bot，默认text按它已保存的模型与Harness做分析或写作。显式mode=browser只可选已开启工具且capabilities含browser的API Bot，在自己的虚拟浏览器操作，不能操作其他Bot、文件或再次派单；不会替Bot开启工具。绑定CLI/ACP时保留本机执行器，仅支持默认text派单。结果回写接收Bot会话与记忆，派出后用tasks_wait读回真实结果；不要重复派单。',
     params: {
       type: 'object',
       properties: {
         botId: { type: 'string', description: '接收任务的Bot ID，先用bots_list按职责选择' },
         title: { type: 'string', description: '任务名，一句话' },
         instruction: { type: 'string', description: '要它做什么，写清楚产出要求' },
+        mode: { type: 'string', enum: ['text', 'browser'], description: '可选，默认text；browser明确请求接收Bot使用自己的虚拟浏览器，需用户已为它开启工具' },
         agentId: { type: 'string', description: '可选，先用 agents_list 确认已安装执行器' }
       },
       required: ['botId', 'title', 'instruction'],
@@ -262,7 +264,8 @@ const TOOLS = [
     run: async (args, deps, context) => {
       const instruction = String(args.instruction || '').trim();
       if (instruction.length < 4) throw failure('任务指令太短，执行器没法动手', 'BAD_ARGS');
-      return call(deps, 'dispatch', [{ botId: args.botId, title: String(args.title || ''), instruction, ...(args.agentId ? { agentId: args.agentId } : {}) }], context);
+      return call(deps, 'dispatch', [{ botId: args.botId, title: String(args.title || ''), instruction,
+        ...(args.mode !== undefined ? { mode: args.mode } : {}), ...(args.agentId ? { agentId: args.agentId } : {}) }], context);
     }
   },
   {
@@ -481,7 +484,7 @@ const SCREEN_ACTIONS = [
 function executionMetadata(value) {
   const out = {};
   if (!value || typeof value !== 'object') return out;
-  for (const key of ['taskId', 'actionTaskId', 'runId', 'hostId', 'screenDriverId', 'screenBotId', 'screenId', 'reservationId', 'approvalId']) {
+  for (const key of ['taskId', 'actionTaskId', 'sourceTaskId', 'runId', 'hostId', 'screenDriverId', 'screenBotId', 'screenId', 'reservationId', 'approvalId']) {
     if (typeof value[key] === 'string') out[key] = value[key].slice(0, 160);
   }
   for (const key of ['generation', 'inputRevision']) if (Number.isSafeInteger(value[key]) && value[key] >= 0) out[key] = value[key];

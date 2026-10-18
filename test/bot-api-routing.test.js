@@ -24,7 +24,7 @@ function mainHandlers(globals) {
   const handlers = new Map();
   return vm.runInNewContext(source.slice(start, end) + source.slice(chatStart, chatEnd) +
     '\n({botHealthPlan, runDesktopToolChat, chat: handlers.get("llm:chat")});', {
-    organization: require('../src/organization'), handlers, handle: (name, fn) => handlers.set(name, fn), AbortController, Buffer, validBotId, crypto,
+    organization: require('../src/organization'), delegation: require('../src/delegation'), handlers, handle: (name, fn) => handlers.set(name, fn), AbortController, Buffer, validBotId, crypto,
     require: name => { assert.equal(name, './package.json'); return require('../package.json'); }, ...globals
   });
 }
@@ -70,7 +70,7 @@ async function fixture(fn, rounds = 1) {
         } },
       screens: { describe: () => ({ id: 'chromium-browser' }), status: id => ({ screenId: 'screen_' + id, running: false }) },
       desktopTools: { depsFor: () => ({}), assertScope() {} },
-      toolLib: { TOOLS: [] }, sendWorkbench() {}, requestToolPermission() { throw new Error('No permission needed by fixture'); },
+      toolLib: require('../src/tools'), sendWorkbench() {}, requestToolPermission() { throw new Error('No permission needed by fixture'); },
       runAgentChat: async () => { nativeCalls++; return { ok: true, native: true }; }
     });
     const f = { ...api, bot, config, store, ledger, history, currentState, streams, requests, events, sender,

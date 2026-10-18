@@ -30,9 +30,13 @@ function persistence(dir) {
 function dispatchHandler(fixture) {
   const start = mainSource.indexOf("  handle('task:dispatch',");
   const end = mainSource.indexOf("\n  handle('task:list',", start);
+  const browserStart = mainSource.indexOf('\nfunction beforeBrowserEnqueue(');
+  const browserEnd = mainSource.indexOf('\nfunction assertScreenTarget(', browserStart);
   assert(start >= 0 && end > start);
+  assert(browserStart >= 0 && browserEnd > browserStart);
   let handler;
-  vm.runInNewContext(mainSource.slice(start, end), {
+  vm.runInNewContext(mainSource.slice(browserStart, browserEnd) + mainSource.slice(start, end), {
+    delegation: require('../src/delegation'),
     handle(name, callback) { assert.equal(name, 'task:dispatch'); handler = callback; },
     currentState: fixture.state, store: fixture.store, board: fixture.board, agents, tasksLib: tasks,
     executionHost: { requireCapability() {}, describe: () => ({ id: 'local_test' }) },

@@ -726,7 +726,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
     <div class="brand">
       <div class="logo"><svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.4 13 12.6 3" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/><path d="M8.6 13 12.6 8.6" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/></svg></div>
       <div class="name">OpenBot</div>
-    <div class="tag" id="app-ver">v0.7.0</div>
+    <div class="tag" id="app-ver">v0.8.0</div>
     </div>
     <div class="side-label">机器人</div>
     <div id="bot-list"></div>
@@ -978,6 +978,7 @@ var screenRefreshBusy = false;
 var screenPreviewOpen = Object.create(null);
 var orgTab = 'bots';
 var orgTaskView = 'list';
+var orgScreenBotId = null;
 var orgGraphSelectedTaskId = '';
 var orgGraphSelection = null;
 // Jarvis mode is the persisted orgMinimal preference. This transient id only
@@ -1936,12 +1937,13 @@ function appendToolUi(b){
     var stateText = req.state === 'allowed' ? '已允许' : req.state === 'denied' ? '已拒绝' : req.state === 'cancelled' ? '已停止' : '';
     var argsText = state.showToolDetails === true && req.args != null ? JSON.stringify(sanitizeApprovalArgs(req.args), null, 2) : '';
     var resultText = state.showToolDetails === true && req.result ? ' · '+esc(req.result) : '';
+    var approvalTaskId = queuedApprovalTaskId(req);
     var ownerText = owner.id !== b.id ? '<div class="tool-approval-owner">执行 Bot · '+esc(owner.name)+'</div>' : '';
     card.innerHTML = ownerText + '<div class="tool-approval-title">'+esc(req.title || '工具执行需要授权')+'</div>'
       + '<div class="tool-approval-summary">'+esc(req.summary || '这一步会调用一个工具。')+'</div>'
       + (req.risk ? '<div class="tool-approval-risk">风险：'+esc(req.risk)+'</div>' : '')
       + (argsText ? '<details class="tool-approval-details" open><summary>查看本次参数</summary><pre>'+esc(argsText)+'</pre></details>' : '')
-      + (stateText ? '<div class="tool-approval-result">'+esc(stateText)+resultText+'</div>' : '<div class="tool-approval-actions"><button class="btn primary" data-approval-allow="'+esc(req.id)+'" data-approval-bot="'+esc(owner.id)+'">允许一次</button><button class="btn" data-approval-deny="'+esc(req.id)+'" data-approval-bot="'+esc(owner.id)+'">拒绝</button><button class="btn danger" data-approval-stop="'+esc(req.id)+'" data-approval-bot="'+esc(owner.id)+'">停止本轮</button></div>');
+      + (stateText ? '<div class="tool-approval-result">'+esc(stateText)+resultText+'</div>' : '<div class="tool-approval-actions"><button class="btn primary" data-approval-allow="'+esc(req.id)+'" data-approval-bot="'+esc(owner.id)+'">允许一次</button><button class="btn" data-approval-deny="'+esc(req.id)+'" data-approval-bot="'+esc(owner.id)+'">拒绝</button><button class="btn danger" data-approval-stop="'+esc(req.id)+'" data-approval-bot="'+esc(owner.id)+'" data-approval-task="'+esc(approvalTaskId)+'">停止本轮</button></div>');
     box.appendChild(card);
   });
   var eventOwners = [b];
@@ -1991,9 +1993,28 @@ function bindToolUi(box, b){
       var id = btn.dataset.approvalStop;
       var ownerId = btn.dataset.approvalBot || b.id;
       var list = toolApprovalsByBot[ownerId] || [];
-      list.forEach(function(req){ if (req.id === id) req.state = 'cancelled'; });
-      stopStreamingFor(ownerId, true);
-      renderChat();
+      var req = list.filter(function(item){ return item.id === id; })[0];
+      if (req) req.state = 'cancelled';
+      // A queued worker has no renderer pending stream. Its sourceTaskId (or
+      // a matching active task snapshot) is the TaskBoard id; taskId on a
+      // direct chat approval is an action-ledger id and must never be sent to
+      // cancelTask. A direct stream is stopped only when this approval still
+      // belongs to that exact stream, so a newer round is not interrupted.
+      var pending = pendingFor(ownerId);
+      if (pending && req && req.runId && pending.id === req.runId) stopStreamingFor(ownerId, true);
+      var taskId = queuedApprovalTaskId(req) || btn.dataset.approvalTask || '';
+      if (taskId && bridge && bridge.cancelTask){
+        btn.disabled = true;
+        Promise.resolve(bridge.cancelTask(taskId)).then(function(r){
+          if (!r || r.ok === false){
+            if (req) req.state = 'pending';
+            toast((r && r.message) || '任务没有停止');
+          }
+        }).catch(function(e){
+          if (req) req.state = 'pending';
+          toast('任务没有停止：'+((e && e.message) || e));
+        }).then(function(){ renderChat(); });
+      } else renderChat();
     });
   });
 }
@@ -2358,13 +2379,18 @@ function screenStateLabel(st){
   return '运行中';
 }
 
-function screenWorkspaceHtml(active){
+function screenWorkspaceHtml(active, options){
+  options = options || {};
+  var drawerSurface = options.surface === 'org';
+  var showWorkers = options.showWorkers === true;
+  var idPrefix = drawerSurface ? 'org-screen-' : 'ws-screen-';
+  var selectedId = active && active.id ? active.id : '';
   var bots = state.bots.slice().sort(function(a,b){
     if (a.id === state.primaryBotId) return -1;
     if (b.id === state.primaryBotId) return 1;
-    return a.id === (active && active.id) ? -1 : b.id === (active && active.id) ? 1 : 0;
+    return a.id === selectedId ? -1 : b.id === selectedId ? 1 : 0;
   });
-  if (state.orgMinimal === true) bots = bots.filter(function(b){ return b.id === state.primaryBotId; });
+  if (state.orgMinimal === true && !showWorkers) bots = bots.filter(function(b){ return b.id === state.primaryBotId; });
   var selected = active ? screenFor(active.id) : screenFor('');
   var running = !!selected.running;
   var canAct = selected.owner === 'human';
@@ -2372,59 +2398,78 @@ function screenWorkspaceHtml(active){
   var rows = bots.map(function(b){
     var st = screenFor(b.id);
     var avatar = window.OpenBotAvatars
-      ? window.OpenBotAvatars.markup(b.avatar, safeColor(b.color), { size:'mini', active:b.id===state.activeId })
+      ? window.OpenBotAvatars.markup(b.avatar, safeColor(b.color), { size:'mini', active:b.id===selectedId })
       : '<div class="avatar" style="background:'+safeColor(b.color)+'">'+esc(initial(b.name))+'</div>';
-    return '<div class="screen-bot-row'+(b.id===state.activeId?' selected':'')+'" data-screen-select="'+esc(b.id)+'" role="button" tabindex="0" aria-label="选择 '+esc(b.name)+' 的浏览器屏幕">'
+    return '<div class="screen-bot-row'+(b.id===selectedId?' selected':'')+'" data-screen-select="'+esc(b.id)+'" role="button" tabindex="0" aria-label="选择 '+esc(b.name)+' 的浏览器屏幕">'
       + '<div class="screen-bot-avatar">'+avatar+'</div><div class="screen-bot-main"><div class="screen-bot-name">'+esc(b.name)+(b.id===state.primaryBotId?'<span class="primary-mark">主</span>':'')+'</div>'
       + '<div class="screen-bot-state">'+esc(screenStateLabel(st))+(st.title?' · '+esc(truncate(st.title,18)):'')+'</div></div>'
       + '<span class="screen-owner '+(st.owner==='human'?'human':'')+'">'+screenOwnerLabel(st)+'</span></div>';
   }).join('');
   var preview = selected.shot && selected.shot.dataUrl && selected.previewVisible !== false
-    ? '<img id="ws-screen-img" src="'+esc(selected.shot.dataUrl || '')+'" alt="浏览器屏幕预览">'
+    ? '<img id="'+idPrefix+'img" src="'+esc(selected.shot.dataUrl || '')+'" alt="浏览器屏幕预览">'
     : '<div class="screen-workspace-placeholder">'+(running ? '截图还没有返回。<br>点“刷新预览”读取当前浏览器屏幕。' : '这个 bot 还没有浏览器屏幕。<br>开启工具执行后 bot 可操作；你可随时接管。')+'</div>';
   var meta = selected.error ? '<span class="screen-workspace-error">'+esc(selected.error)+'</span>' : (selected.url ? esc(selected.url) : '无活动地址');
-  return '<section class="screen-workspace" aria-label="浏览器屏幕工作区">'
-    + '<div class="screen-workspace-head"><div><div class="screen-workspace-title">浏览器屏幕</div><div class="screen-workspace-sub">按 bot 身份保存 · 预览关闭不会停止任务'+(state.orgMinimal === true ? ' · 其他屏幕在展开工作里查看' : '')+'</div></div>'
+  var scopeNote = drawerSurface
+    ? '保持主脑聊天不变 · 这里查看或接管执行 Bot 的独立屏幕'
+    : '按 bot 身份保存 · 预览关闭不会停止任务'+(state.orgMinimal === true ? ' · 其他屏幕在展开工作里查看' : '');
+  return '<section class="screen-workspace'+(drawerSurface?' org-screen-workspace':'')+'"'+(drawerSurface?' data-org-screen-workspace':'')+' aria-label="浏览器屏幕工作区">'
+    + '<div class="screen-workspace-head"><div><div class="screen-workspace-title">浏览器屏幕</div><div class="screen-workspace-sub">'+scopeNote+'</div></div>'
     + '<span class="screen-owner '+(canAct?'human':'')+'">'+screenOwnerLabel(selected)+'</span></div>'
     + '<div class="screen-workspace-list">'+(rows || '<div class="screen-empty">还没有机器人</div>')+'</div>'
-    + '<div class="screen-workspace-preview" id="ws-screen-preview">'+preview+'</div>'
+    + '<div class="screen-workspace-preview" id="'+idPrefix+'preview">'+preview+'</div>'
     + '<div class="screen-workspace-meta"><span>'+meta+'</span><span>'+esc(screenStateLabel(selected))+'</span></div>'
     + '<div class="screen-workspace-actions">'
-    + '<button class="btn" id="ws-screen-control"'+(controllable?'':' disabled')+'>'+ (canAct ? '交还 bot' : '接管') +'</button>'
-    + '<button class="btn" id="ws-screen-show"'+(running && canAct?'':' disabled')+'>'+ (selected.windowVisible ? '隐藏操作窗' : '打开操作窗') +'</button>'
-    + '<button class="btn" id="ws-screen-shot"'+(running?'':' disabled')+'>刷新预览</button>'
-    + '<button class="btn" id="ws-screen-toggle">'+(selected.previewVisible === false ? '显示预览' : '关闭预览')+'</button>'
+    + '<button class="btn" id="'+idPrefix+'control" data-screen-control="'+esc(selected.botId || (active && active.id) || '')+'"'+(drawerSurface?' data-org-screen-control="'+esc(selected.botId || (active && active.id) || '')+'"':'')+(controllable?'':' disabled')+'>'+ (canAct ? '交还 bot' : '接管') +'</button>'
+    + '<button class="btn" id="'+idPrefix+'show"'+(running && canAct?'':' disabled')+'>'+ (selected.windowVisible ? '隐藏操作窗' : '打开操作窗') +'</button>'
+    + '<button class="btn" id="'+idPrefix+'shot"'+(running?'':' disabled')+'>刷新预览</button>'
+    + '<button class="btn" id="'+idPrefix+'toggle">'+(selected.previewVisible === false ? '显示预览' : '关闭预览')+'</button>'
     + '</div>'
-    + '<div class="screen-workspace-input"><input id="ws-screen-input" placeholder="接管后可输入到浏览器屏幕"'+(running && canAct?'':' disabled')+'><button class="btn" id="ws-screen-send"'+(running && canAct?'':' disabled')+'>发送</button></div>'
-    + '<div class="screen-control-note" id="ws-screen-note">'+(bridge ? (canAct ? '你现在可以用键盘或点击预览操作。' : '接管后才会启用输入与操作窗。') : '浏览器演示不绑定网页，也不调用本机窗口。')+'</div>'
+    + '<div class="screen-workspace-input"><input id="'+idPrefix+'input" placeholder="接管后可输入到浏览器屏幕"'+(running && canAct?'':' disabled')+'><button class="btn" id="'+idPrefix+'send"'+(running && canAct?'':' disabled')+'>发送</button></div>'
+    + '<div class="screen-control-note" id="'+idPrefix+'note">'+(bridge ? (canAct ? '你现在可以用键盘或点击预览操作。' : '接管后才会启用输入与操作窗。') : '浏览器演示不绑定网页，也不调用本机窗口。')+'</div>'
     + '</section>';
 }
 
-function bindScreenWorkspace(b){
-  var p = $('#config-panel');
+function bindScreenWorkspace(b, options){
+  options = options || {};
+  var p = options.root || $('#config-panel');
   if (!p || !b) return;
+  var drawerSurface = options.surface === 'org';
+  var idPrefix = drawerSurface ? 'org-screen-' : 'ws-screen-';
+  var byId = function(name){ return p.querySelector('#'+idPrefix+name); };
   Array.prototype.forEach.call(p.querySelectorAll('[data-screen-select]'), function(row){
-    row.addEventListener('click', function(){ state.activeId = row.dataset.screenSelect; unread[state.activeId] = 0; renderAll(); });
+    row.addEventListener('click', function(){
+      var selected = botById(row.dataset.screenSelect);
+      if (!selected) return;
+      if (drawerSurface){
+        orgScreenBotId = selected.id;
+        renderOrgDrawer();
+        screenHydrate(selected);
+      } else {
+        state.activeId = selected.id;
+        unread[state.activeId] = 0;
+        renderAll();
+      }
+    });
     row.addEventListener('keydown', function(e){ if (e.key === 'Enter' || e.key === ' '){ e.preventDefault(); row.click(); } });
   });
   var st = screenFor(b.id);
-  var control = $('#ws-screen-control');
+  var control = byId('control');
   if (control) control.addEventListener('click', function(){ screenControl(b, st.owner === 'human' ? 'release' : 'takeover'); });
-  var show = $('#ws-screen-show');
+  var show = byId('show');
   if (show) show.addEventListener('click', function(){ screenShowWindow(b, !st.windowVisible); });
-  var shot = $('#ws-screen-shot');
+  var shot = byId('shot');
   if (shot) shot.addEventListener('click', function(){ screenTakeShot(b, true); });
-  var toggle = $('#ws-screen-toggle');
-  if (toggle) toggle.addEventListener('click', function(){ st.previewVisible = st.previewVisible === false; rerenderScreenWorkspace(b); });
-  var send = $('#ws-screen-send');
-  var input = $('#ws-screen-input');
+  var toggle = byId('toggle');
+  if (toggle) toggle.addEventListener('click', function(){ st.previewVisible = st.previewVisible === false; drawerSurface ? rerenderOrgScreenWorkspace(b) : rerenderScreenWorkspace(b); });
+  var send = byId('send');
+  var input = byId('input');
   if (send) send.addEventListener('click', function(){
     var value = input ? input.value.trim() : '';
     if (!value) return;
     screenAct(b, {type:'type', text:value}).then(function(){ return screenAct(b, {type:'key', key:'Enter'}, false); }).then(function(){ if (input) input.value=''; screenTakeShot(b,false); }).catch(function(){});
   });
   if (input) input.addEventListener('keydown', function(e){ if (e.key === 'Enter'){ e.preventDefault(); if (send) send.click(); } });
-  var img = $('#ws-screen-img');
+  var img = byId('img');
   if (img && st.shot){
     img.addEventListener('click', function(ev){
       if (st.owner !== 'human') return;
@@ -2459,6 +2504,31 @@ function rerenderScreenWorkspace(b){
       if (focusValue != null) nextFocus.value = focusValue;
       try { nextFocus.focus({ preventScroll:true }); if (start != null) nextFocus.setSelectionRange(start, end); } catch(e){ nextFocus.focus(); }
     }
+  }
+}
+
+function rerenderOrgScreenWorkspace(b){
+  if (!b) return;
+  var body = $('#org-body');
+  var old = body && body.querySelector('[data-org-screen-workspace]');
+  if (!old){
+    if (orgTab === 'screens' && $('#org-drawer') && !$('#org-drawer').classList.contains('hidden')) renderOrgDrawer();
+    return;
+  }
+  var holder = document.createElement('div');
+  holder.innerHTML = screenWorkspaceHtml(b, { surface:'org', showWorkers:true });
+  var next = holder.firstElementChild;
+  if (!next) return;
+  old.replaceWith(next);
+  bindScreenWorkspace(b, { surface:'org', root:body });
+}
+
+function refreshScreenSurface(b){
+  if (!b) return;
+  if (activeBot() && activeBot().id === b.id) refreshScreenUi(b);
+  var drawer = $('#org-drawer');
+  if (drawer && !drawer.classList.contains('hidden') && orgTab === 'screens' && String(orgScreenBotId || '') === String(b.id)){
+    rerenderOrgScreenWorkspace(b);
   }
 }
 
@@ -2991,6 +3061,10 @@ function applyScreenUpdate(update){
     scr = screenFor(activeBot().id);
     refreshScreenUi(activeBot());
   }
+  if (orgScreenBotId && orgTab === 'screens'){
+    var orgBot = botById(orgScreenBotId);
+    if (orgBot) rerenderOrgScreenWorkspace(orgBot);
+  }
   scheduleScreenRefresh();
 }
 
@@ -3004,6 +3078,10 @@ function refreshScreenList(){
       scr = screenFor(activeBot().id);
       refreshScreenUi(activeBot());
       if (screenFor(activeBot().id).running) screenTakeShot(activeBot(), false);
+    }
+    if (orgScreenBotId && orgTab === 'screens'){
+      var orgBot = botById(orgScreenBotId);
+      if (orgBot) rerenderOrgScreenWorkspace(orgBot);
     }
   }).catch(function(){}).then(function(){ screenRefreshBusy = false; scheduleScreenRefresh(); });
 }
@@ -3087,10 +3165,8 @@ function screenTakeShot(b, loud){
     current.url = r.url || shot.url || current.url;
     current.title = r.title || shot.title || current.title;
     current.error = '';
-    if (activeBot() && activeBot().id === b.id){
-      scr = current;
-      refreshScreenUi(activeBot());
-    }
+    if (activeBot() && activeBot().id === b.id) scr = current;
+    refreshScreenSurface(b);
   }).catch(function(e){ if (loud) toast((e && e.message) || '截图失败'); });
 }
 
@@ -3109,7 +3185,7 @@ function screenControl(b, action){
   if (!bridge || !bridge.screenControl) { toast('当前桌面版还不支持接管'); return; }
   var st = screenFor(b.id);
   st.controlState = 'loading';
-  rerenderScreenWorkspace(b);
+  refreshScreenSurface(b);
   screenCall('screenControl', [b.id, action]).then(function(r){
     if (!r || r.ok === false) throw new Error((r && r.message) || '屏幕控制没有生效');
     applyScreenStatus(r.status || r, b.id);
@@ -3117,12 +3193,12 @@ function screenControl(b, action){
     next.owner = action === 'takeover' ? 'human' : 'agent';
     next.controlState = '';
     next.windowVisible = action === 'release' ? false : next.windowVisible;
-    if (activeBot() && activeBot().id === b.id){ refreshScreenUi(b); }
+    refreshScreenSurface(b);
     toast(action === 'takeover' ? '已接管浏览器屏幕' : '已交还给 bot');
   }).catch(function(e){
     st.controlState = '';
     st.error = (e && e.message) || '屏幕控制没有生效';
-    if (activeBot() && activeBot().id === b.id) refreshScreenUi(b);
+    refreshScreenSurface(b);
     toast(st.error);
   });
 }
@@ -3133,7 +3209,7 @@ function screenShowWindow(b, visible){
   ensure.then(function(){ return screenCall('screenShow', [b.id, !!visible]); }).then(function(r){
     if (r && r.ok === false) throw new Error(r.message || '操作窗没有生效');
     st.windowVisible = !!visible;
-    if (activeBot() && activeBot().id === b.id){ refreshScreenUi(b); }
+    refreshScreenSurface(b);
   }).catch(function(e){ toast((e && e.message) || '操作窗没有生效'); });
 }
 
@@ -3282,9 +3358,45 @@ var taskMutationAt = Object.create(null); // taskId -> 最近一次实时变更�
 
 function taskActive(t){ return t && (t.status === 'queued' || t.status === 'running'); }
 
+function queuedApprovalTaskId(req){
+  if (!req) return '';
+  if (req.sourceTaskId) return String(req.sourceTaskId);
+  var hit = taskCache.filter(function(t){
+    if (!taskActive(t)) return false;
+    return (req.taskId && String(t.id) === String(req.taskId))
+      || (req.runId && (String(t.runId || '') === String(req.runId) || String(t.id) === String(req.runId)));
+  })[0];
+  return hit ? String(hit.id) : '';
+}
+
 function taskStatusLabel(t){
   var labels = { queued:'排队中', running:'执行中', done:'已完成', failed:'失败', canceled:'已取消', interrupted:'已中断' };
   return labels[t && t.status] || (t && t.statusText) || (t && t.status) || '等待';
+}
+
+function taskModeLabel(t){
+  if (t && t.mode === 'browser') return '浏览器任务';
+  if (t && t.mode === 'text') return '文字任务';
+  return '';
+}
+
+function taskCompletionLabel(t){
+  var status = String(t && t.completionStatus || '');
+  if (status === 'confirmed') return '已核查';
+  if (status === 'unmet' || status === 'unknown') return '待核查';
+  if (status === 'not-required') return '无需核查';
+  return '';
+}
+
+function taskMetaLabel(t, ownerLabel){
+  var parts = [taskStatusLabel(t)];
+  var mode = taskModeLabel(t);
+  var completion = taskCompletionLabel(t);
+  if (mode) parts.push(mode);
+  if (completion) parts.push(completion);
+  if (t && t.agentName) parts.push(t.agentName);
+  if (ownerLabel) parts.push(ownerLabel);
+  return parts.join(' · ');
 }
 
 function taskOwnerName(t){
@@ -3379,11 +3491,11 @@ function refreshTaskStrip(){
   el.classList.remove('hidden');
   el.innerHTML = act.map(function(t){
     var owner = botById(t.botId);
-    var ownerLabel = owner && owner.id !== b.id ? ' · '+owner.name : '';
+    var ownerLabel = owner && owner.id !== b.id ? owner.name : '';
     return '<div class="task-item'+(t.status === 'running' ? ' run' : '')+'">'
       + '<span class="ti-dot"></span>'
       + '<div class="ti-main"><div class="ti-title">'+esc(t.title || t.id)+'</div>'
-      + '<div class="ti-sub">'+esc(taskStatusLabel(t))+' · '+esc(t.agentName||'执行层')+esc(ownerLabel)+' · 一次性调用</div></div>'
+      + '<div class="ti-sub">'+esc(taskMetaLabel(t, ownerLabel || '执行层'))+' · 一次性调用</div></div>'
       + '<button class="btn tiny" data-task-cancel="'+esc(t.id)+'">停</button>'
       + '</div>';
   }).join('');
@@ -4464,8 +4576,19 @@ function showToolApproval(req){
   if (!botId) return;
   var list = toolApprovalsByBot[botId] || (toolApprovalsByBot[botId] = []);
   var hit = list.filter(function(x){ return x.id === req.id; })[0];
-  if (hit){ for (var k in req) hit[k] = req[k]; hit.args = sanitizeApprovalArgs(req.args); }
-  else { list.push({ id:req.id, taskId:req.taskId || '', runId:req.runId || '', botId:botId, title:req.title || '工具执行需要授权', summary:req.summary || '', args:sanitizeApprovalArgs(req.args), risk:req.risk || '', state:'pending' }); }
+  var link = {
+    id:req.id, botId:botId,
+    taskId:req.taskId || '', actionTaskId:req.actionTaskId || '', sourceTaskId:req.sourceTaskId || '', runId:req.runId || '',
+    parentRunId:req.parentRunId || '', parentTaskId:req.parentTaskId || '', dispatchApprovalId:req.dispatchApprovalId || ''
+  };
+  if (hit){
+    for (var k in req) hit[k] = req[k];
+    for (var lk in link) hit[lk] = link[lk];
+    hit.args = sanitizeApprovalArgs(req.args);
+  }
+  else {
+    list.push(Object.assign(link, { title:req.title || '工具执行需要授权', summary:req.summary || '', args:sanitizeApprovalArgs(req.args), risk:req.risk || '', state:'pending' }));
+  }
   if (state.activeId === botId || (state.orgMinimal === true && state.primaryBotId === state.activeId)){ renderChat(); scrollChat(); }
   else { unread[botId] = (unread[botId] || 0) + 1; renderSidebar(); }
 }
@@ -4587,6 +4710,7 @@ function renderOrgDrawer(){
   var viewSnapshot = captureOrgDrawerView(drawer, body);
   Array.prototype.forEach.call(drawer.querySelectorAll('.org-tab'), function(tab){ tab.classList.toggle('on', tab.dataset.orgTab === orgTab); });
   var html = '';
+  var orgScreenBot = null;
   if (orgTab === 'bots'){
     html = '<div class="org-section"><div class="org-section-title">常驻机器人</div>'
       + (state.bots.length ? state.bots.map(function(b){ return '<div class="org-row"><div class="org-row-main"><div class="org-row-title">'+esc(b.name)+(b.id===state.primaryBotId?'<span class="primary-mark">主 bot</span>':'')+'</div><div class="org-row-sub">'+esc(botHasAgent(b)?b.agent.name:modelLabel(providerModelForBot(b)))+'</div></div><span class="org-row-status">'+(b.toolsEnabled?'工具已启用':'工具关闭')+'</span><button type="button" class="org-task-open org-bot-open" data-org-bot-open="'+esc(b.id)+'">打开会话</button></div>'; }).join('') : '<div class="org-empty">还没有机器人。</div>')
@@ -4606,7 +4730,7 @@ function renderOrgDrawer(){
         : '';
       return '<div class="org-row org-task-row" data-task-id="'+esc(t.id)+'">'
         + '<div class="org-row-main"><div class="org-row-title">'+esc(t.title || t.id)+'</div>'
-        + '<div class="org-row-sub org-task-owner">所属 Bot：'+esc(owner)+(t.agentName ? ' · '+esc(t.agentName) : '')+'</div>'
+        + '<div class="org-row-sub org-task-owner">所属 Bot：'+esc(owner)+' · '+esc(taskMetaLabel(t, ''))+'</div>'
         + (summary ? '<div class="org-task-summary'+((t.resultError || t.status === 'failed' || t.status === 'interrupted' || t.status === 'canceled') ? ' error' : '')+'">'+esc(taskSummaryLabel(t)+summary)+'</div>' : '')
         + '</div><div class="org-task-side"><span class="org-row-status">'+esc(status)+'</span>'
         + cancelButton + '<button type="button" class="org-task-open"'+openAttrs+'>'+openLabel+'</button></div></div>';
@@ -4618,9 +4742,13 @@ function renderOrgDrawer(){
       + '</div><div class="org-task-view-note">关系图只在展开工作时显示</div></div>'
       + '<div id="org-task-content">'+(orgTaskView === 'list' ? taskList : '')+'</div></div>';
   } else if (orgTab === 'screens'){
-    html = '<div class="org-section"><div class="org-section-title">浏览器屏幕</div>'
-      + (state.bots.length ? state.bots.map(function(b){ var st=screenFor(b.id); return '<div class="org-row"><div class="org-row-main"><div class="org-row-title">'+esc(b.name)+'</div><div class="org-row-sub">'+esc(st.url || '没有活动地址')+'</div></div><span class="org-row-status">'+esc(screenStateLabel(st))+' · '+esc(screenOwnerLabel(st))+'</span></div>'; }).join('') : '<div class="org-empty">当前没有机器人。</div>')
-      + '</div><div class="cfg-note boundary">浏览器屏幕只显示明确的状态与预览；隐藏预览不会停止后台任务。</div>';
+    if (!orgScreenBotId || !botById(orgScreenBotId)) orgScreenBotId = state.primaryBotId || (state.bots[0] && state.bots[0].id) || null;
+    orgScreenBot = orgScreenBotId ? botById(orgScreenBotId) : null;
+    html = '<div class="org-section org-screen-section">'
+      + (orgScreenBot
+        ? screenWorkspaceHtml(orgScreenBot, { surface:'org', showWorkers:true })
+        : '<div class="org-empty">当前没有机器人。</div>')
+      + '<div class="cfg-note boundary">每个 Bot 拥有独立浏览器；接管 worker 不会切换主脑聊天，也不会退出贾维斯模式。</div></div>';
   } else {
     var usage = orgAudit.usage || {};
     var usageText = [];
@@ -4637,6 +4765,7 @@ function renderOrgDrawer(){
   var oldTaskContent = body.querySelector('#org-task-content');
   if (oldTaskContent && typeof oldTaskContent.__delegationGraphCleanup === 'function') oldTaskContent.__delegationGraphCleanup();
   body.innerHTML = html;
+  if (orgTab === 'screens' && orgScreenBot) bindScreenWorkspace(orgScreenBot, { surface:'org', root:body });
   if (orgTab === 'tasks'){
     Array.prototype.forEach.call(body.querySelectorAll('[data-task-view]'), function(tab){
       tab.addEventListener('click', function(){

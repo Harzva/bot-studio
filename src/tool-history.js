@@ -50,13 +50,13 @@ class ToolHistory {
     this.data.events = this.data.events.slice(-3000);
     writeJson(this.file, this.data);
   }
-  begin({ id, botId, model, engine, engineVersion, adapterVersion, actionTaskId, taskId, hostId, screenDriverId, sourceMessageId,
+  begin({ id, botId, model, engine, engineVersion, adapterVersion, actionTaskId, taskId, hostId, screenDriverId, sourceMessageId, sourceTaskId,
     parentRunId, parentTaskId, dispatchApprovalId }) {
     const run = { id, botId, model: String(model || '').slice(0, 120), status: 'running', startedAt: Date.now(), usage: null };
     if (engine) run.engine = String(engine).slice(0, 40);
     if (engineVersion) run.engineVersion = String(engineVersion).slice(0, 40);
     if (adapterVersion) run.adapterVersion = String(adapterVersion).slice(0, 40);
-    for (const [key, value] of Object.entries({ actionTaskId, taskId, hostId, screenDriverId, sourceMessageId, parentRunId, parentTaskId, dispatchApprovalId })) {
+    for (const [key, value] of Object.entries({ actionTaskId, taskId, hostId, screenDriverId, sourceMessageId, sourceTaskId, parentRunId, parentTaskId, dispatchApprovalId })) {
       if (typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(value)) run[key] = value;
     }
     this.data.runs.push(run); this.persist(); return run;
@@ -66,7 +66,7 @@ class ToolHistory {
     for (const key of ['runId', 'botId', 'type', 'name', 'title', 'risk', 'decision', 'code']) {
       if (event[key] != null) e[key] = String(event[key]).slice(0, 160);
     }
-    for (const key of ['taskId', 'actionTaskId', 'hostId', 'screenDriverId', 'screenBotId', 'screenId', 'reservationId', 'approvalId', 'sourceMessageId',
+    for (const key of ['taskId', 'actionTaskId', 'hostId', 'screenDriverId', 'screenBotId', 'screenId', 'reservationId', 'approvalId', 'sourceMessageId', 'sourceTaskId',
       'parentRunId', 'parentTaskId', 'dispatchApprovalId']) {
       const value = event[key] !== undefined ? event[key] : event.data && event.data[key];
       if (typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(value)) e[key] = value;

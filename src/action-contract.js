@@ -32,4 +32,16 @@ function contractForMessage({ botId, message }) {
   return normalizeContract(explicit, { botId });
 }
 
-module.exports = { contractForMessage };
+// A dispatch is an explicitly approved, durable task, not a fabricated user
+// message in the worker's conversation. Ignore context and model-supplied caps.
+function contractForDispatch(task) {
+  const identity = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(value);
+  if (!task || !identity(task.id) || typeof task.instruction !== 'string' || !task.instruction.trim() ||
+      !['user', 'bot'].includes(task.dispatchSource) ||
+      (task.dispatchSource === 'bot' && ![task.dispatchApprovalId, task.parentTaskId, task.parentRunId, task.delegatorBotId].every(identity))) {
+    throw Object.assign(new Error('浏览器任务缺少已授权的持久派单来源'), { code: 'TASK_SOURCE_REQUIRED' });
+  }
+  return deriveActionContract({ botId: task.botId, message: task.instruction });
+}
+
+module.exports = { contractForMessage, contractForDispatch };

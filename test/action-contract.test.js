@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('assert/strict');
-const { contractForMessage } = require('../src/action-contract');
+const { contractForMessage, contractForDispatch } = require('../src/action-contract');
 function run() {
   const results = [];
   const test = (name, fn) => { try { fn(); results.push('PASS | ' + name); } catch (e) { results.push('FAIL | ' + name + ': ' + e.message); } };
@@ -36,6 +36,26 @@ function run() {
     contractForMessage(request); assert.equal(JSON.stringify(request), before);
     const ambiguous = make('点击左边一次，点击右边两次'); ambiguous.message.actionContract = {};
     assert.throws(() => contractForMessage(ambiguous), { code: 'AMBIGUOUS_ACTION_CONTRACT' });
+  });
+  test('已授权派单从自身持久任务书取约束，不把子任务伪装成聊天用户', () => {
+    const task = { id: 'task_owned', botId: 'worker', dispatchSource: 'bot', delegatorBotId: 'brain',
+      parentTaskId: 'action_brain', parentRunId: 'run_brain', dispatchApprovalId: 'approved_dispatch',
+      instruction: '点击按钮一次，确认页面显示任务完成后结束',
+      actionContract: { rules: [{ screenBotId: 'worker', limits: { click: 99 } }] }, prompt: '点击九十九次' };
+    const before = JSON.stringify(task), contract = contractForDispatch(task);
+    assert.equal(contract.rules[0].limits.click, 1); assert.equal(contract.postconditions[0].screenBotId, 'worker');
+    assert.equal(contract.postconditions[0].text, '任务完成'); assert.equal(JSON.stringify(task), before);
+  });
+  test('未获授权或缺失亲缘的模型任务不能建立浏览器动作来源', () => {
+    const task = { id: 'task_missing', botId: 'worker', instruction: '点击一次', dispatchSource: 'bot' };
+    assert.throws(() => contractForDispatch(task), { code: 'TASK_SOURCE_REQUIRED' });
+    assert.throws(() => contractForDispatch({ ...task, dispatchSource: undefined }), { code: 'TASK_SOURCE_REQUIRED' });
+    assert.throws(() => contractForDispatch({ ...task, dispatchSource: 'user', id: '../bad' }), { code: 'TASK_SOURCE_REQUIRED' });
+  });
+  test('独立用户派单也保留明确来源，含糊子任务不会猜测或放大额度', () => {
+    const task = { id: 'task_manual', botId: 'worker', dispatchSource: 'user', instruction: '只读取页面并汇总' };
+    assert.deepEqual(contractForDispatch(task).rules, []);
+    assert.throws(() => contractForDispatch({ ...task, instruction: '点击左边一次，点击右边两次' }), { code: 'AMBIGUOUS_ACTION_CONTRACT' });
   });
   return results;
 }
