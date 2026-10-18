@@ -54,6 +54,7 @@ async function run() {
       assert(file.ok); assert.equal(store.readFile(bot.id, '笔记.txt'), '已验证的记录');
       assert(new Store(dir).load().bots.some(b => b.id === bot.id));
       assert.equal(bot.toolsEnabled, false);
+      assert.equal(bot.avatar, 'pal-peek');
     });
     await test('等待派单结果可以及时取消', async () => {
       const ctrl = new AbortController(); const p = runtime.waitTask('pending', 30000, ctrl.signal);

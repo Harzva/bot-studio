@@ -14,7 +14,7 @@ async function shot(page,name){await page.waitForFunction(()=>!document.querySel
   const page=await browser.newPage({viewport:{width:1440,height:1000},colorScheme:'light',reducedMotion:'reduce'});
   page.on('pageerror',e=>errors.push(e.message));
   await page.addInitScript(()=>{
-    const bots=[['alpha','门门','peek','#5b8cff'],['beta','芽芽','sprout','#0ea5a4'],['gamma','慢慢','pebble','#8b5cf6']].map(([id,name,avatar,color])=>({id,name,avatar,color,model:'fixture-'+id,temperature:.7,messages:[],files:[],skills:[],channels:{},memory:{profile:'',journal:[]}}));
+    const bots=[['alpha','门门','pal-peek','#5b8cff'],['beta','芽芽','pal-sprout','#0ea5a4'],['gamma','冻冻','pal-jelly','#8b5cf6']].map(([id,name,avatar,color])=>({id,name,avatar,color,model:'fixture-'+id,temperature:.7,messages:[],files:[],skills:[],channels:{},memory:{profile:'',journal:[]}}));
     const state={version:6,bots,activeId:'alpha',primaryBotId:'alpha',view:'chat',shared:{files:[],skills:[]}};
     const config={hasKey:true,apiKeyMasked:'fixture',baseUrl:'https://fixture.invalid/v1',profiles:[]};
     const f=window.__boardFixture={state,config,requests:[],stops:[],approvals:[],screens:[],captures:[],controls:[],shows:[],events:{},holdSave:false};
@@ -34,6 +34,7 @@ async function shot(page,name){await page.waitForFunction(()=>!document.querySel
   const clickPanel=async(id,selector)=>{await panel(id).hover({position:{x:12,y:12}});await panel(id).locator(selector).click();};
   check('Canvas is an additional view with one independent composer per Bot',await page.locator('.ob-board-panel').count()===3 && await page.locator('#chat-view').isHidden() && await page.locator('#config-panel').isHidden());
   check('Empty panels are honest, with no invented conversation or live screen',await panel('alpha').locator('.ob-board-wait').isVisible() && await panel('alpha').locator('.ob-board-screen').isHidden());
+  check('Canvas uses original and newly added SVG characters in header and empty state',await panel('alpha').locator('svg[data-character="peek"]').count()===2 && await panel('beta').locator('svg[data-character="sprout"]').count()===2 && await panel('gamma').locator('svg[data-character="jelly"]').count()===2);
   const a=await panel('alpha').boundingBox(),b=await panel('beta').boundingBox();check('Canvas initially fits equal-size work windows side by side',Math.abs(a.y-b.y)<1 && Math.abs(a.width-b.width)<1 && Math.abs(a.height-b.height)<1 && b.x>a.x+a.width-1);
   await shot(page,'01-grid-empty');
   const view=page.locator('.ob-canvas-viewport'),world=page.locator('.ob-canvas-world');

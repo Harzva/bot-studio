@@ -405,8 +405,17 @@ function runDesktopToolChat(event, streamId, req, bot, eff) {
       const messageId = 'msg_tool_' + streamId;
       const live = currentState.bots.find(b => b.id === bot.id);
       if (live) {
-        live.messages = live.messages || [];
-        if (!live.messages.some(m => m.id === messageId)) live.messages.push({ id: messageId, role: 'bot', text: finalText,
+        // 贾维斯会话与主对话是两段：写错段会让同一条回复在两边各出现一次。
+        let box;
+        if (req.jarvis === true) {
+          live.jarvis = live.jarvis && typeof live.jarvis === 'object' ? live.jarvis : {};
+          live.jarvis.messages = Array.isArray(live.jarvis.messages) ? live.jarvis.messages : [];
+          box = live.jarvis.messages;
+        } else {
+          live.messages = Array.isArray(live.messages) ? live.messages : [];
+          box = live.messages;
+        }
+        if (!box.some(m => m.id === messageId)) box.push({ id: messageId, role: 'bot', text: finalText,
           ts: Date.now(), kind: 'tool-run', runId: streamId, model: bot.model, usage: output.usage || null });
         const saved = store.save(currentState); if (!saved.ok) throw new Error(saved.message);
       }
@@ -1850,6 +1859,11 @@ app.whenReady().then(() => {
   // Finder does not inherit the interactive shell's PATH or HTTP proxy vars.
   Object.assign(process.env, desktopEnvironment());
   app.setName(APP_NAME);
+  // The development runtime also needs the product icon; packaged Finder icons use ICNS.
+  if (process.platform === 'darwin' && app.dock) {
+    const icon = path.join(__dirname, 'renderer', 'assets', 'openbot-icon.png');
+    if (fs.existsSync(icon)) app.dock.setIcon(icon);
+  }
   store = new Store(app.getPath('userData'));
   config = new Config(app.getPath('userData'));
   secrets = new Secrets(app.getPath('userData'));

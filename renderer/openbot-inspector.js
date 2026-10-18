@@ -44,8 +44,11 @@
       var title=section.querySelector('.cfg-title'),group=title&&groups[title.textContent];if(!group)return;
       title.remove();wrap([section],group[0],group[1]);
     });
+    var screen=panel.querySelector('#inspector-screen'),generation=panel.querySelector('#inspector-generation');
+    if(screen && generation)generation.after(screen);
+    var heading=document.createElement('h3');heading.className='inspector-heading';heading.textContent='Bot 设置';panel.prepend(heading);
     panel.scrollTop=state.scroll;
   }
-  function updateScreen(panel,status){var node=panel&&panel.querySelector('.inspector-screen-status');if(node)node.textContent=status;}
+  function updateScreen(panel,status){var node=panel&&panel.querySelector('#inspector-screen .inspector-screen-status');if(node)node.textContent=status;}
   root.OpenBotInspector={capture:capture,mount:mount,updateScreen:updateScreen};
 })(window);

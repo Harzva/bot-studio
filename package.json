@@ -1,7 +1,7 @@
 {
   "name": "openbot",
   "productName": "OpenBot",
-  "version": "0.0.8",
+  "version": "0.0.9",
   "description": "OpenBot - local AI bots, private workspaces and task execution",
   "main": "main.js",
   "license": "MIT",
@@ -22,7 +22,7 @@
     "test:taskpush": "node test/task-push.e2e.js",
     "test:desktop-companion": "node test/desktop-companion.e2e.js",
     "test:telegram": "node test/telegram-channel.e2e.js",
-    "test:avatars": "node test/avatars.e2e.js",
+    "test:avatars": "node test/avatars.e2e.js && node test/character-family.e2e.js",
     "test:chat-layout": "node test/chat-layout.e2e.js",
     "test:primary": "node test/primary-bot.e2e.js"
   },

@@ -91,10 +91,6 @@
 .cfg-note.boundary{border:0;background:transparent;padding-left:0;padding-right:0}
 .ob-companion-modes{border-color:transparent}
 .ob-companion-modes button[aria-pressed="true"]{box-shadow:none}
-.settings-advanced{margin:16px 0 8px}
-.settings-advanced>summary{font-size:12px;color:var(--text-2);cursor:pointer;padding:9px 0}
-.settings-advanced>summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.settings-advanced .btn-row{gap:5px;margin-top:8px}
 /* Show only the current region's secondary actions; selected modes stay visible. */
 @media(hover:hover) and (pointer:fine){
   .space-item .mini:not(.on),
@@ -155,21 +151,6 @@
 .dialog-disclosure>summary:has(.disclosure-preview,.disclosure-meta)::after{margin-left:0}
 .disclosure-preview .ob-avatar{width:28px;height:28px}
 .optional-label{margin-left:6px;font-size:12px;font-weight:400;color:var(--text-3)}
-.settings-tabs{display:flex;gap:24px;margin:16px 0 20px}
-.settings-tabs button{border:0;border-bottom:2px solid transparent;background:transparent;color:var(--text-3);font:inherit;font-size:13px;padding:8px 0;cursor:pointer}
-.settings-tabs button:hover{color:var(--text)}
-.settings-tabs button[aria-selected="true"]{border-bottom-color:var(--accent);color:var(--text);font-weight:600}
-.modal.settings-modal{width:500px;display:flex;flex-direction:column;overflow:hidden}
-.settings-panels{min-height:0;overflow:auto;padding:3px 4px}
-.settings-panel[hidden],.settings-model-actions[hidden],.settings-auto-note[hidden]{display:none}
-.settings-section{margin-bottom:24px}
-.settings-section h4{font-size:12px;font-weight:600;color:var(--text-3);margin:0 0 4px}
-.settings-section .preference-switch{border:0;padding:12px 0}
-.settings-section .cfg-row{margin-top:12px;margin-bottom:0}
-.settings-intro{margin-bottom:18px}
-#set-mask .modal-actions{flex:0 0 auto;align-items:center;border:0;margin-top:16px;padding-top:0}
-.settings-model-actions{display:flex;align-items:center;gap:8px}
-.settings-auto-note{margin-right:auto;color:var(--text-3);font-size:12px}
 #node-mask .node-sec{border:0;padding-bottom:12px;margin-bottom:12px}
 #vault-dir{overflow-wrap:anywhere;margin-bottom:8px}
 #task-instruction{min-height:148px;max-height:32vh}

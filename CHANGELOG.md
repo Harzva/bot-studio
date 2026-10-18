@@ -2,6 +2,19 @@
 
 以真实变更和验收登记版本。当前 main 线 **0.0.8** 已本地交付并打包（四步闸门全绿，没有红套件）。需要说明的一处编号事实：`0.0.5`–`0.0.7` 已被并行实现线（`codex/0.0.5-action-budgets`、`codex/0.0.6-simple-chat`、`codex/0.0.7-execution-hosts` 分支，走的是 action-budget / execution-hosts / delegation-graph）占用且各有标签，所以 main 线跳到 0.0.8，避免同一个号对应两份不同产物。GitHub Release 按用户要求暂缓；最近的 GitHub 发布为 0.0.3，产物与验收见发布清单；未来版本规划见 [路线图](docs/roadmap.md)，编号与交付规则见 [versioning](docs/versioning.md)，机器可读记录见 [发布清单](releases/manifest.json)。
 
+## 0.0.9 — 2026-10-19（main 线第 6 次预览迭代，本地交付）
+
+三件能力都按「机制成立」记，不改口真实模型能力（视觉矩阵仍是 0.0.4 留下的 FAILED 7/8，本版未付费重跑）。
+
+- **结构化动作预算**（`src/action-budget.js`）：按「工具名 + 参数」在一次工具轮次内记账，点击/输入 1 次、按键 3 次、滚动 6 次、总量 24；动作前后截图 sha256 相等即按空转更早拦；写明 `because` 可越界但要落审计。屏幕输入不再吃「连续 3 次」的老闸门（两个闸门抢同一个决定会打架），其它工具不动。见 [动作预算](docs/action-budget.md)。
+- **业务后置条件**（`src/postcondition.js` + `ScreenManager.inspect()` + `screen_inspect` / `screen_expect`）：核对结论只有 `met` / `unmet` / `unverified`，**拿不到证据一律算「没核对」，不当成通过**；inspect 是只读探针，不动输入序号、不截图、不发输入。见 [完成条件](docs/postcondition.md)。
+- **贾维斯形态**（`src/jarvis.js` + `renderer/openbot-jarvis.*`）：一个开关进去只剩主 bot 的对话。贾维斯会话是**另一段**（`bot.jarvis.messages`，摘要也分开），人设/记忆/技能/文件仍共享；工具轮次结论由主进程按 `llm:chat` 的 `jarvis` 标记写对段，`mergeTaskResults` 两段都合并（否则旧快照回存会吞掉结果）；退出认整句「退出贾维斯」，句中带这四个字的提问照常发出去。见 [贾维斯形态](docs/jarvis.md)。
+- **同一次提交里落地的界面层**：产品标志换成 OB 合字（`renderer/openbot-brand.js` 是唯一矢量源，Finder 图标由 `scripts/make-icons.sh` 重新导出）；角色族从 12 款扩到 32 款（`renderer/openbot-characters.js` + `openbot-produce-characters.js`，既有 Bot 不自动换形象）；设置改成占满窗口的独立页（左侧分类 + 搜索，右侧单列内容）。口径见 [品牌](docs/brand.md)、[角色族](docs/character-family.md)、[安静界面](docs/quiet-ui.md)。
+- 验证：单元 **727/727**、浏览器冒烟 **121/121**、打包 App 冒烟 **100 passed / 0 failed**、真 Electron `test:computer-use` **22/22**（源码与打包产物各跑一遍）、`test:taskpush` **28/28**、`test:webhook` **15/15**、`test:telegram` **15/15**、`test:primary` **25/25**、`test:avatars` **4/4**、`test:character-family` **43/43**、`test:chat-layout` **16/16**、`test:desktop-companion` **16/16**、`test:dialog-layout` **50/50**。
+- 本轮修的是**测试装置**，不是产品：computer-use 的「自动点允许一次」钩子挂在冷启动前的页面对象上，重启后新页面没有它，贾维斯的工具轮次就停在「替机器人开网页 · 允许一次」的授权提示上等人点 —— 表现为「贾维斯那段超时」。产品的授权闸门是对的，缺的是测试里的替身；改成重启后重挂，并顺手记下这条坑。
+- 端到端还抓到过一个 `node --check` 看不见的真 bug（0.0.8 之后引入）：主进程里把 `req.jarvis` 写成了 `r.jarvis`，该函数参数叫 `req` —— 症状是「所有工具轮次跑完都被标 failed」，而单测与浏览器冒烟全绿。改 `main.js` 后必须跑一次真 Electron。
+- 仍未做：真实模型视觉矩阵未重跑（预算只保证「不再原地重复」，不等于模型变准）；预算上限与核对结论未进界面；贾维斯没有花费/用量常驻提示，手机窄屏未验；两条实现线（main / codex）仍未合并，合并前不能互相替代。
+
 ## 0.0.8 — 2026-10-18（main 线第 5 次预览迭代，本地交付）
 
 编号说明：main 线上一版是 0.0.4。0.0.5–0.0.7 由并行分支占用（另一条实现线，未合入 main），本版因此取 0.0.8，不抢号、不改写别人的标签。两条线目前是**分叉**而不是叠加：codex 线有 action-contract / action-ledger / execution-hosts / delegation-graph，main 线有 primary.js / task-push.js / push-route / connectors（codex 线没有这些），合并前不能互相替代。

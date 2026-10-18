@@ -116,6 +116,11 @@ const server = http.createServer(async (req, res) => {
       verifyState.met = !!parsed && parsed.ok === true && (parsed.data || {}).status === 'met';
       return reply(res, null, '订单已提交：页面出现「提交成功」和电子回单。');
     }
+    // 贾维斯形态：主 bot 的一段工具轮次，用来验「结论写进哪一段对话」。
+    if (model === 'fixture-jv') {
+      if (n === 1) return reply(res, [call('screen_open', { botId: 'jv', url: origin + '/beta' })]);
+      return reply(res, null, '贾维斯这一段自己的结论。');
+    }
     // 真实失败形态的替身：模型在已经点过、画面也已经变过的按钮上再点同一坐标。
     if (model === 'fixture-repeat') {
       if (n === 1) return reply(res, [call('screen_open', { botId: 'repeat', url: origin + '/alpha' })]);
@@ -134,7 +139,8 @@ const server = http.createServer(async (req, res) => {
   fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ apiKey: 'fixture-key', baseUrl: origin + '/v1' }), { mode: 0o600 });
   fs.writeFileSync(path.join(dir, 'bots.json'), JSON.stringify({ version: 3, primaryBotId: 'alpha', activeId: 'alpha', bots: [make('alpha', 'fixture-a', '环环 · Alpha'),
     make('beta', 'fixture-b', '芽芽 · Beta'), make('denied', 'fixture-deny', '权限验证'),
-    make('repeat', 'fixture-repeat', '复读 · 重复点击'), make('verify', 'fixture-verify', '核验 · 完成条件')], shared: { files: [], skills: [] } }));
+    make('repeat', 'fixture-repeat', '复读 · 重复点击'), make('verify', 'fixture-verify', '核验 · 完成条件'),
+    make('jv', 'fixture-jv', '贾维斯 · 对话隔离')], shared: { files: [], skills: [] } }));
   const env = { ...process.env, OPENBOT_USERDATA: dir, OPENBOT_AGENT_ENGINE: 'pi' }; delete env.ELECTRON_RUN_AS_NODE; delete env.NODE_OPTIONS;
   const executable = process.env.OPENBOT_E2E_APP;
   const launch = () => _electron.launch({ executablePath: executable || require('electron'), args: executable ? [] : [root], cwd: root, env, timeout: 20000 });
@@ -168,11 +174,14 @@ const server = http.createServer(async (req, res) => {
     }
     await until(() => page.locator('#cfg-harness').isVisible().catch(() => false), 'harness control opened');
     await page.selectOption('#cfg-harness', 'legacy');
-    await page.evaluate(() => {
+    // 自动批准只挂在这一个页面对象上：冷启动会换一个页面，必须重挂。
+    // 这里是代替人手点「允许一次」，不是替产品放行 —— 产品的授权闸门照旧。
+    const wireApprovals = () => page.evaluate(() => {
       window.__cuEvents = []; window.__approvals = [];
       window.grokbot.onToolApproval(r => { window.__approvals.push(r); window.grokbot.toolApprove({ id: r.id, allow: r.botId !== 'denied' }); });
       window.grokbot.onToolEvent(e => window.__cuEvents.push(e));
     });
+    await wireApprovals();
     const chat = async id => {
       await page.locator('.bot-item[data-id="' + id + '"]').click();
       await page.locator('#chat-input').fill('完成本地页面点击验收');
@@ -274,11 +283,42 @@ const server = http.createServer(async (req, res) => {
     const saved = JSON.parse(fs.readFileSync(path.join(dir, 'bots.json')));
     record('最终工具结论持久化且每轮只保存一次', saved.bots.find(b => b.id === 'alpha').messages.filter(m => m.kind === 'tool-run' && m.text.includes('Alpha 完成')).length === 1);
     app = await launch(); page = await app.firstWindow(); await page.waitForSelector('.bot-item');
+    await wireApprovals();
     const restored = await page.evaluate(() => window.grokbot.auditList({ limit: 200 }));
     const reloaded = await page.evaluate(() => window.grokbot.loadState());
     record('冷启动恢复主Bot、执行结论和审计，未自动重跑', reloaded.primaryBotId === 'beta' && restored.runs.length === 7 && counts['fixture-a'] === 4 && counts['fixture-scope'] === 2 && reloaded.bots.find(b => b.id === 'beta').harness === 'legacy');
     await page.locator('#btn-settings').click();
     record('显示偏好经真实IPC落盘并在冷启动后恢复', !await page.locator('#set-show-progress').isChecked() && await page.locator('#set-show-tool-details').isChecked());
+    await page.locator('#set-close').click();
+
+    // 贾维斯：一个开关进去只剩主 bot 的对话，而且那是一条**单独**的工具轮次记录。
+    // 这条断言盯的是主进程：工具结论必须写进 jarvis 那段，不能顺手塞进主对话。
+    await page.evaluate(() => window.grokbot.primarySet('jv'));
+    await until(() => page.evaluate(async () => (await window.grokbot.loadState()).primaryBotId === 'jv'), 'primary switched to jv');
+    await page.locator('#btn-jarvis').click();
+    await until(() => page.evaluate(() => document.body.dataset.jarvis === 'true'), 'jarvis opened');
+    record('进贾维斯自动落在主 bot 上，侧栏与配置栏收起', await page.locator('#sidebar').isHidden() &&
+      await page.locator('#config-panel').isHidden() &&
+      await page.locator('#jarvis-bar').isVisible() &&
+      await page.evaluate(async () => (await window.grokbot.loadState()).activeId) === 'jv');
+    await page.locator('#chat-input').fill('贾维斯，把这一段记下来');
+    await page.locator('#btn-send').click();
+    await until(() => page.evaluate(async () => (await window.grokbot.auditList({ limit: 200 })).runs.some(r => r.botId === 'jv' && r.status === 'done')), 'jarvis run done', 30000);
+    await until(() => page.evaluate(async () => { const s = await window.grokbot.loadState(); const b = s.bots.find(x => x.id === 'jv');
+      return !!(b && b.jarvis && b.jarvis.messages.some(m => m.kind === 'tool-run')); }), 'jarvis tool result persisted');
+    const jvState = await page.evaluate(() => window.grokbot.loadState());
+    const jvBot = jvState.bots.find(b => b.id === 'jv');
+    record('工具轮次结论写进贾维斯那段，主对话没有多出一条',
+      jvBot.jarvis.messages.filter(m => m.kind === 'tool-run').length === 1 &&
+      jvBot.jarvis.messages.filter(m => m.role === 'user').length === 1 &&
+      jvBot.messages.length === 0);
+    record('界面上也在贾维斯那段里：能读到结论、看不到主对话', /贾维斯这一段自己的结论/.test(await page.locator('#messages').innerText()));
+    await page.locator('#chat-input').fill('退出贾维斯');
+    await page.locator('#btn-send').click();
+    await until(() => page.evaluate(() => document.body.dataset.jarvis === 'false'), 'jarvis closed by phrase');
+    record('一句「退出贾维斯」回到完整界面，命令本身没被当成消息发出',
+      await page.locator('#sidebar').isVisible() &&
+      await page.evaluate(() => window.grokbot.loadState()).then(s => s.bots.find(b => b.id === 'jv')).then(b => b.jarvis.messages.length === 2));
     fs.writeFileSync(path.join(output, 'computer-use-receipt.json'), JSON.stringify({ ok: true, version: require('../package.json').version,
       environment: 'real Electron/Chromium with local deterministic model; no paid provider verification', results, requests }, null, 2));
     console.log(results.length + '/' + results.length + ' passed');

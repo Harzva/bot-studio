@@ -595,16 +595,18 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
 <link rel="stylesheet" href="openbot-companion.css">
 <link rel="stylesheet" href="openbot-chat-layout.css">
 <link rel="stylesheet" href="openbot-quiet-ui.css">
+<link rel="stylesheet" href="openbot-settings.css">
 <link rel="stylesheet" href="openbot-board.css">
+<link rel="stylesheet" href="openbot-jarvis.css">
 </head>
 <body>
 <script>if(navigator.userAgent.indexOf('Electron')>-1){document.body.classList.add('desktop');}</script>
 <div id="app">
   <aside id="sidebar">
     <div class="brand">
-      <div class="logo"><svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.4 13 12.6 3" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/><path d="M8.6 13 12.6 8.6" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/></svg></div>
+      <div class="logo" aria-hidden="true"><img src="assets/openbot-mark.svg" width="32" height="24" alt=""></div>
       <div class="name">OpenBot</div>
-      <div class="tag" id="app-ver">v0.0.8</div>
+      <div class="tag" id="app-ver">v0.0.9</div>
     </div>
     <div class="side-label">机器人</div>
     <div id="bot-list"></div>
@@ -619,6 +621,16 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
       <button class="btn primary" id="empty-new">新建机器人</button>
     </div>
     <div id="workspace" class="hidden">
+      <div id="jarvis-bar" class="hidden">
+        <span id="jarvis-avatar" class="jarvis-avatar" aria-hidden="true"></span>
+        <span id="jarvis-dot" class="jarvis-dot" data-tone="calm" aria-hidden="true"></span>
+        <span class="jarvis-name">贾维斯</span>
+        <span class="jarvis-status" id="jarvis-status" role="status" aria-live="polite">待命</span>
+        <span class="jarvis-hint" id="jarvis-hint"></span>
+        <div class="header-spacer"></div>
+        <button type="button" class="btn" id="jarvis-expand" title="看机器人、任务、屏幕与审计">展开工作区</button>
+        <button type="button" class="btn" id="jarvis-exit" title="回到完整界面">退出</button>
+      </div>
       <header id="bot-header"></header>
       <div id="companion-bar" class="ob-companion-bar"></div>
       <div class="work-body">
@@ -687,40 +699,55 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
 
 <div id="set-mask" class="hidden">
   <div class="modal settings-modal" role="dialog" aria-modal="true" aria-labelledby="set-title">
+    <aside class="settings-sidebar">
     <h3 id="set-title">设置</h3>
-    <div class="settings-tabs" role="tablist" aria-label="设置分类">
-      <button type="button" id="set-tab-general" role="tab" data-settings-tab="general" aria-controls="set-panel-general" aria-selected="true">通用</button>
-      <button type="button" id="set-tab-model" role="tab" data-settings-tab="model" aria-controls="set-panel-model" aria-selected="false" tabindex="-1">模型接入</button>
+    <label class="settings-search"><svg class="ob-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></svg><input type="search" id="set-search" placeholder="搜索设置" aria-label="搜索设置" autocomplete="off" spellcheck="false"></label>
+    <div class="settings-nav-label">应用</div>
+    <div class="settings-tabs" role="tablist" aria-label="设置分类" aria-orientation="vertical">
+      <button type="button" id="set-tab-general" role="tab" data-settings-tab="general" aria-controls="set-panel-general" aria-selected="true"><span data-settings-icon="settings"></span><span>常规</span></button>
+      <button type="button" id="set-tab-model" role="tab" data-settings-tab="model" aria-controls="set-panel-model" aria-selected="false" tabindex="-1"><span data-settings-icon="plug"></span><span>模型接入</span></button>
+      <button type="button" id="set-tab-data" role="tab" data-settings-tab="data" aria-controls="set-panel-data" aria-selected="false" tabindex="-1"><span data-settings-icon="folder"></span><span>数据与同步</span></button>
     </div>
+    </aside>
+    <div class="settings-main">
     <div class="settings-panels">
+    <div class="settings-page-head"><h2 id="set-page-title">常规</h2></div>
+    <div class="settings-search-results" id="set-search-results" hidden><p id="set-search-status" role="status" aria-live="polite"></p><div id="set-search-list" class="settings-group"></div></div>
     <div class="settings-panel" id="set-panel-model" role="tabpanel" aria-labelledby="set-tab-model" hidden>
     <div class="cfg-note settings-intro" id="set-sub">支持 OpenAI 兼容网关与本地模型。密钥只在桌面端保存和使用。</div>
-    <div class="cfg-row"><label class="f" for="set-profile">API 配置</label><select class="t" id="set-profile" aria-describedby="set-profile-note"><option value="">默认配置</option></select><div class="cfg-note" id="set-profile-note">切换已保存配置；密钥只显示掩码。</div></div>
-    <div class="cfg-row"><label class="f" for="set-key">API Key</label><input class="t" type="password" id="set-key" placeholder="留空表示不改，已有 Key 会保留" autocomplete="off"></div>
-    <div class="cfg-row"><label class="f" for="set-base">Base URL</label><input class="t" id="set-base" placeholder="https://api.x.ai/v1" inputmode="url" autocomplete="url"></div>
+    <section class="settings-section" aria-labelledby="set-api-heading"><h4 id="set-api-heading">连接</h4><div class="settings-group">
+    <div class="setting-row" data-setting="API 配置" data-setting-control="set-profile" data-setting-keywords="服务 provider 默认模型"><div class="setting-copy"><label for="set-profile">API 配置</label><p id="set-profile-note">切换已保存的模型服务。</p></div><select class="t" id="set-profile" aria-describedby="set-profile-note"><option value="">默认配置</option></select></div>
+    <div class="setting-row" data-setting="API Key" data-setting-control="set-key" data-setting-keywords="密钥 key 凭据"><div class="setting-copy"><label for="set-key">API Key</label><p id="set-key-note">留空时保留已有密钥。</p></div><input class="t" type="password" id="set-key" aria-describedby="set-key-note" placeholder="输入密钥" autocomplete="off"></div>
+    <div class="setting-row" data-setting="Base URL" data-setting-control="set-base" data-setting-keywords="网关 url 地址 本地模型"><div class="setting-copy"><label for="set-base">Base URL</label><p id="set-base-note">模型服务的接口地址。</p></div><input class="t" id="set-base" aria-describedby="set-base-note" placeholder="https://api.x.ai/v1" inputmode="url" autocomplete="url"></div>
+    </div></section>
     <div class="cfg-note" id="set-status" role="status" aria-live="polite">也可以指向任意 OpenAI 兼容网关；本地模型同理。</div>
     </div>
     <div class="settings-panel" id="set-panel-general" role="tabpanel" aria-labelledby="set-tab-general">
-    <section class="settings-section" aria-labelledby="set-chat-heading"><h4 id="set-chat-heading">聊天显示</h4>
-      <label class="preference-switch"><input type="checkbox" id="set-show-progress"><span class="preference-switch-main"><span class="preference-switch-title">显示执行进度</span><span class="preference-switch-note">聊天里显示简短的执行状态；关闭后仍保留错误、审批请求和最终回复。</span></span></label>
-      <label class="preference-switch"><input type="checkbox" id="set-show-tool-details"><span class="preference-switch-main"><span class="preference-switch-title">显示工具调用细节</span><span class="preference-switch-note">显示工具调用摘要、结果与审批参数；默认隐藏，审批目的和风险始终保留。</span></span></label>
-    </section>
-    <section class="settings-section" aria-labelledby="set-companion-heading"><h4 id="set-companion-heading">陪伴</h4>
-    <label class="preference-switch"><input type="checkbox" id="set-desktop-companion"><span class="preference-switch-main"><span class="preference-switch-title">桌面悬浮伙伴</span><span class="preference-switch-note">跟随当前 Bot，收起不会停止任务。仅桌面版可用。</span></span></label>
-    <div class="cfg-row"><label class="f" for="set-companion-mode">陪伴方式</label><select class="t" id="set-companion-mode" aria-describedby="set-companion-mode-note"><option value="quiet">安静 · 收起陪伴条，停止角色动画</option><option value="natural">自然 · 轻动作，简短回应</option><option value="lively">活泼 · 探头、轻摆和俏皮短句</option></select><div class="cfg-note" id="set-companion-mode-note">只改变界面互动，不改变 Bot 人设、模型或权限。</div></div>
-    </section>
-    <details class="settings-advanced"><summary>共享与迁移</summary><div class="btn-row tools">
-      <button class="btn" id="set-node">云上节点 / 共享仓库</button>
-      <button class="btn" id="set-fleet-export">导出配置包</button>
-      <button class="btn" id="set-fleet-import">导入配置包</button>
-    </div></details>
+    <section class="settings-section" aria-labelledby="set-chat-heading"><h4 id="set-chat-heading">聊天</h4><div class="settings-group">
+      <label class="setting-row preference-switch" data-setting="显示执行进度" data-setting-control="set-show-progress" data-setting-keywords="聊天 状态 任务 progress"><span class="preference-switch-main"><span class="preference-switch-title" id="set-progress-label">显示执行进度</span><span class="preference-switch-note" id="set-progress-note">在对话中显示简短的执行状态。关闭后仍显示错误、审批和最终回复。</span></span><input type="checkbox" role="switch" id="set-show-progress" aria-labelledby="set-progress-label" aria-describedby="set-progress-note"></label>
+      <label class="setting-row preference-switch" data-setting="显示工具调用细节" data-setting-control="set-show-tool-details" data-setting-keywords="聊天 tools 调用 详情"><span class="preference-switch-main"><span class="preference-switch-title" id="set-tools-label">显示工具调用细节</span><span class="preference-switch-note" id="set-tools-note">显示调用摘要、结果和审批参数。审批目的与风险始终可见。</span></span><input type="checkbox" role="switch" id="set-show-tool-details" aria-labelledby="set-tools-label" aria-describedby="set-tools-note"></label>
+    </div></section>
+    <section class="settings-section" aria-labelledby="set-companion-heading"><h4 id="set-companion-heading">陪伴</h4><div class="settings-group">
+    <label class="setting-row preference-switch" data-setting="桌面悬浮伙伴" data-setting-control="set-desktop-companion" data-setting-keywords="宠物 pet 机器人 形象"><span class="preference-switch-main"><span class="preference-switch-title" id="set-pet-label">桌面悬浮伙伴</span><span class="preference-switch-note" id="set-pet-note">跟随当前 Bot，收起不会停止任务。仅桌面版可用。</span></span><input type="checkbox" role="switch" id="set-desktop-companion" aria-labelledby="set-pet-label" aria-describedby="set-pet-note"></label>
+    <div class="setting-row" data-setting="陪伴方式" data-setting-control="set-companion-mode" data-setting-keywords="宠物 pet 安静 自然 活泼 动画"><div class="setting-copy"><label for="set-companion-mode">陪伴方式</label><p id="set-companion-mode-note">只改变界面互动，不改变 Bot 人设、模型或权限。</p></div><select class="t" id="set-companion-mode" aria-describedby="set-companion-mode-note"><option value="quiet">安静</option><option value="natural">自然</option><option value="lively">活泼</option></select></div>
+    </div></section>
+    <p class="settings-auto-note" id="set-auto-note">偏好更改即时生效</p>
+    </div>
+    <div class="settings-panel" id="set-panel-data" role="tabpanel" aria-labelledby="set-tab-data" hidden>
+      <section class="settings-section" aria-labelledby="set-sync-heading"><h4 id="set-sync-heading">同步</h4><div class="settings-group">
+        <div class="setting-row" data-setting="云上节点与共享仓库" data-setting-control="set-node" data-setting-keywords="节点 node 云端 同步 共享仓库"><div class="setting-copy"><span class="setting-label">云上节点与共享仓库</span><p>连接自己的节点，管理共享文件。</p></div><button class="btn" id="set-node" aria-label="设置云上节点与共享仓库">设置</button></div>
+      </div></section>
+      <section class="settings-section" aria-labelledby="set-migrate-heading"><h4 id="set-migrate-heading">配置迁移</h4><div class="settings-group">
+        <div class="setting-row" data-setting="导出配置包" data-setting-control="set-fleet-export" data-setting-keywords="导出 export 迁移"><div class="setting-copy"><span class="setting-label">导出配置包</span><p>将配置保存为文件。</p></div><button class="btn" id="set-fleet-export" aria-label="导出配置包">导出</button></div>
+        <div class="setting-row" data-setting="导入配置包" data-setting-control="set-fleet-import" data-setting-keywords="导入 import 迁移"><div class="setting-copy"><span class="setting-label">导入配置包</span><p>选择要导入的配置包。</p></div><button class="btn" id="set-fleet-import" aria-label="导入配置包">导入</button></div>
+      </div></section>
     </div>
     </div>
-    <div class="modal-actions">
-      <span class="settings-auto-note" id="set-auto-note">偏好更改即时生效</span>
+    <div class="modal-actions settings-footer" id="set-footer">
       <div class="settings-model-actions" id="set-model-actions" hidden><button class="btn" id="set-test">测试连接</button><button class="btn primary" id="set-save">保存</button></div>
-      <button class="btn" id="set-close">关闭</button>
     </div>
+    </div>
+    <button class="btn settings-close" id="set-close" aria-label="返回聊天" title="返回聊天"><span data-settings-icon="close"></span></button>
   </div>
 </div>
 
@@ -822,16 +849,21 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
 <div id="toast" role="status" aria-live="polite"></div>
 
 <script src="../src/context.js"></script>
+<script src="../src/jarvis.js"></script>
 <script src="../src/board-layout.js"></script>
+<script src="openbot-produce-characters.js"></script>
+<script src="openbot-characters.js"></script>
 <script src="openbot-avatars.js"></script>
 <script src="openbot-chat-layout.js"></script>
 <script src="openbot-inspector.js"></script>
 <script src="openbot-dialogs.js"></script>
 <script src="openbot-presence.js"></script>
 <script src="openbot-companion.js"></script>
+<script src="openbot-brand.js"></script>
 <script src="openbot-icons.js"></script>
 <script src="openbot-canvas.js"></script>
 <script src="openbot-board.js"></script>
+<script src="openbot-jarvis.js"></script>
 
 <script>
 (function(){
@@ -854,7 +886,7 @@ var CTX = window.GrokContext;
 var bridge = window.grokbot || null;
 if (bridge) document.getElementById('browser-demo-note').hidden = true;
 
-var state = { bots:[], activeId:null, primaryBotId:null, configOpen:false, orgMinimal:false, showProgress:true, showToolDetails:false, companionMode:'natural', modalColor:COLORS[0], modalAvatar:'orbit', view:'chat', boardLayout:'grid', boardDrafts:{}, shared:{files:[],skills:[]} };
+var state = { bots:[], activeId:null, primaryBotId:null, configOpen:false, orgMinimal:false, showProgress:true, showToolDetails:false, companionMode:'natural', modalColor:COLORS[0], modalAvatar:'orbit', view:'chat', boardLayout:'grid', boardDrafts:{}, jarvis:{active:false}, shared:{files:[],skills:[]} };
 var cfg = { hasKey:false, apiKeyMasked:'', baseUrl:'https://api.x.ai/v1', source:'none', summaryModel:'grok-3-mini', profiles:[], activeProfileId:'' };
 var chStatus = {};   // botId -> 主进程回报的渠道运行状态
 var tgAccess = {};   // botId -> 主进程保存的 Telegram Chat ID 白名单
@@ -1075,6 +1107,38 @@ function truncate(s,n){ return s.length>n ? s.slice(0,n)+'\u2026' : s; }
 function activeBot(){
   for (var i=0;i<state.bots.length;i++){ if (state.bots[i].id===state.activeId) return state.bots[i]; }
   return null;
+}
+
+/* ---------- 贾维斯形态（形态本身见 docs/jarvis.md） ----------
+   判定在 src/jarvis.js：贾维斯是**另一段对话**，不是主对话的过滤视图。
+   这里只做三件事：读模式、取该读的那段消息、切换模式并落盘。 */
+var JARVIS = window.GrokJarvis;
+function jarvisOn(){ return !!(state.jarvis && state.jarvis.active === true); }
+function chatThread(bot){ return JARVIS ? JARVIS.threadOf(bot, jarvisOn()) : ((bot && bot.messages) || []); }
+function chatThreadOf(bot, inJarvis){ return JARVIS ? JARVIS.threadOf(bot, inJarvis === true) : ((bot && bot.messages) || []); }
+function chatViewOf(bot, inJarvis){ return JARVIS ? JARVIS.viewOf(bot, inJarvis === true) : bot; }
+function chatView(bot){ return chatViewOf(bot, jarvisOn()); }
+function jarvisTarget(){
+  var gate = JARVIS ? JARVIS.canEnter(state) : { ok:true, botId:state.primaryBotId };
+  return gate;
+}
+function setJarvis(active){
+  var on = active === true;
+  if (on){
+    var gate = jarvisTarget();
+    if (!gate.ok){ toast(gate.message); return false; }
+    state.activeId = gate.botId;
+    state.view = 'chat';
+    state.configOpen = false;
+    if (window.OpenBotChatLayout) window.OpenBotChatLayout.exitFocus();
+  }
+  state.jarvis = { active:on };
+  renderAll();
+  // 进贾维斯不做欢迎语、不假装对话开始；只把「现在跟谁说话」说清楚。
+  toast(on ? '贾维斯：只剩主 bot 的对话，说「退出贾维斯」就回去' : '回到完整界面');
+  var input = $('#chat-input');
+  if (input && on) input.focus();
+  return true;
 }
 function botById(id){
   for (var i=0;i<state.bots.length;i++){ if (state.bots[i].id===id) return state.bots[i]; }
@@ -1454,7 +1518,7 @@ function refreshChannelBadges(){
   }
   var meta = $('#ch-tg-meta');
   if (meta) meta.textContent = tgMeta(st);
-  if (!b.messages.length && !activePending()) renderChat();
+  if (!chatThread(b).length && !activePending()) renderChat();
 }
 
 function timeAgo(ts){
@@ -1479,6 +1543,8 @@ function normalizeBot(b){
     b.avatar = 'orbit';
   }
   if (!Array.isArray(b.messages)) b.messages = [];
+  // 贾维斯会话与主对话分开存；老快照没有这个字段，由纯函数补齐（不在这里重写规则）。
+  if (window.GrokJarvis) window.GrokJarvis.normalizeBot(b);
   if (!Array.isArray(b.files)) b.files = [];
   if (!Array.isArray(b.skills)) b.skills = [];
   b.toolsEnabled = b.toolsEnabled === true;
@@ -1515,7 +1581,7 @@ function seed(){
   var t = now();
   return {
     bots: [{
-      id: uid(), name:'我的 OpenBot', color:'#5b8cff', avatar:'orbit', model:'grok-4', temperature:0.7,
+      id: uid(), name:'我的 OpenBot', color:'#5b8cff', avatar:'pal-peek', model:'grok-4', temperature:0.7,
       persona:'', toolsEnabled:false,
       channels:{ telegram:{connected:false,token:''} },
       messages:[], files:[], skills:[],
@@ -1552,6 +1618,7 @@ function applySnapshot(d){
     state.showProgress = true;
     state.showToolDetails = false;
     state.view = 'chat';
+    state.jarvis = { active:false };
     return true;
   }
   state.bots = d.bots.map(normalizeBot).filter(Boolean);
@@ -1566,6 +1633,11 @@ function applySnapshot(d){
   state.boardLayout = d.boardLayout === 'stack' ? 'stack' : 'grid';
   state.boardDrafts = normalizeBoardDrafts(d.boardDrafts);
   state.boardCanvas = window.OpenBotCanvasLayout.normalize(d.boardCanvas,state.bots.map(function(b){return b.id;}));
+  // 贾维斯形态会被记住：上次是极简入口，这次打开还是它。主 bot 不在了就老实退出。
+  state.jarvis = window.GrokJarvis ? window.GrokJarvis.normalizeMode(d.jarvis) : { active:false };
+  if (state.jarvis.active && !window.GrokJarvis.canEnter({ bots:state.bots, primaryBotId:state.primaryBotId || d.primaryBotId }).ok){
+    state.jarvis = { active:false };
+  }
   state.shared = (d.shared && Array.isArray(d.shared.files) && Array.isArray(d.shared.skills))
     ? d.shared : { files:[], skills:[] };
   if (!state.bots.length) state.activeId = null;
@@ -1585,7 +1657,7 @@ function ensureData(){
 }
 
 function snapshot(){
-  return { version:6, bots:state.bots, activeId:state.activeId, primaryBotId:state.primaryBotId, orgMinimal:state.orgMinimal, showProgress:state.showProgress, showToolDetails:state.showToolDetails, companionMode:state.companionMode, configOpen:state.configOpen, view:state.view, boardLayout:state.boardLayout, boardDrafts:state.boardDrafts, boardCanvas:state.boardCanvas, shared:state.shared };
+  return { version:7, bots:state.bots, activeId:state.activeId, primaryBotId:state.primaryBotId, orgMinimal:state.orgMinimal, showProgress:state.showProgress, showToolDetails:state.showToolDetails, companionMode:state.companionMode, configOpen:state.configOpen, view:state.view, boardLayout:state.boardLayout, boardDrafts:state.boardDrafts, boardCanvas:state.boardCanvas, jarvis:state.jarvis, shared:state.shared };
 }
 
 function save(){
@@ -1645,6 +1717,8 @@ function renderSidebar(){
   Array.prototype.forEach.call(list.querySelectorAll('.bot-item'), function(el){
     el.addEventListener('click', function(){
       if (state.view !== 'board' && state.orgMinimal && state.primaryBotId && el.dataset.id !== state.primaryBotId){ openOrgDrawer(); return; }
+      // 在贾维斯里换人 = 离开贾维斯再换，不然「只剩主 bot」就名不副实。
+      if (jarvisOn() && el.dataset.id !== state.activeId) state.jarvis = { active:false };
       state.activeId = el.dataset.id;
       unread[el.dataset.id] = 0;
       renderAll();
@@ -1680,6 +1754,7 @@ function renderHeader(){
     + '<div class="header-spacer"></div>'
     + '<span class="badge'+(live?' ok':'')+'" id="llm-badge" title="'+(live?'真实模型调用已就绪':'点「设置」填入 API Key')+'">'+esc(badgeTxt)+'</span>'
     + '<button class="btn" id="btn-organize" title="展开机器人、任务、屏幕与审计">工作区</button>'
+    + '<button class="btn" id="btn-jarvis" title="只留主 bot 的对话，其他都收起来">贾维斯</button>'
     + '<details class="header-more" id="header-more"><summary id="header-more-toggle" aria-label="更多操作" title="更多操作"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="5" cy="12" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="19" cy="12" r="1.5" fill="currentColor"/></svg></summary><div class="header-more-menu"><button type="button" class="btn" id="btn-task" title="把重活交给本机执行层">派单任务</button><button type="button" class="btn" id="btn-ctx">查看上下文</button></div></details>'
     + '<button class="btn" id="btn-settings">设置</button>'
     + '<button class="btn" id="toggle-config">'+(state.configOpen?'隐藏配置':'配置')+'</button>';
@@ -1692,6 +1767,7 @@ function renderHeader(){
   $('#btn-ctx').addEventListener('click', function(){ $('#header-more').open=false; openContext(); });
   $('#btn-task').addEventListener('click', function(){ $('#header-more').open=false; openTaskModal(); });
   $('#btn-organize').addEventListener('click', openOrgDrawer);
+  $('#btn-jarvis').addEventListener('click', function(){ setJarvis(true); });
   Array.prototype.forEach.call(document.querySelectorAll('.view-tab'), function(el){
     el.addEventListener('click', function(){ state.view = el.dataset.view; renderAll(); var tab=document.querySelector('.view-tab[data-view="'+state.view+'"]');if(tab)tab.focus({preventScroll:true}); });
   });
@@ -1720,9 +1796,7 @@ function fillBubble(node, text, bits){
   }
 }
 
-var HINT_MARK = '<div class="hint-mark"><svg viewBox="0 0 16 16" fill="none" aria-hidden="true">'
-  + '<path d="M3.4 13 12.6 3" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/>'
-  + '<path d="M8.6 13 12.6 8.6" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/></svg></div>';
+var HINT_MARK = '<div class="hint-mark">' + window.OpenBotBrand.svg('blue') + '</div>';
 
 function hintHTML(title, sub, chips, action){
   var tail = '';
@@ -1761,14 +1835,28 @@ function bindHintChips(){
   });
 }
 
+function refreshAppearance(){
+  var b=activeBot(),hint=document.querySelector('#messages .hint-character');
+  if(b && hint && window.OpenBotAvatars)hint.innerHTML=window.OpenBotAvatars.markup(b.avatar,safeColor(b.color),{size:'companion',pose:presenceFor(b.id).status});
+  refreshCompanion();
+}
+
 function renderChat(){
   var b = activeBot();
   var box = $('#messages');
-  if (!b.messages.length){
+  var msgs = chatThread(b);
+  if (!msgs.length){
     var tg = tgStatus(b);
     if (tg.chats){
       box.innerHTML = hintHTML('桌面端这里还没有对话',
         '这个机器人的 ' + tg.chats + ' 个 Telegram 会话在 Telegram 里，人设与记忆与这边共用', []);
+    } else if (jarvisOn()){
+      // 贾维斯不塑造「又一个空聊天」：它就是这个 bot 的入口，说一句话就开始。
+      box.innerHTML = hintHTML('贾维斯', botLive(b)
+        ? '这里只跟你和主 bot 有关的事；要管机器人、派单、看屏幕，点上方「展开工作区」。'
+        : '这个机器人还没接入模型，先在「展开工作区」里配置；在你接上之前我不会假装能回答。',
+      botLive(b) ? ['今天有什么要跟进的？', '把手上最要紧的一件事说给我', '我上次让你做的事到哪一步了'] : [], botLive(b) ? '' : 'setup');
+      bindHintChips();
     } else {
       box.innerHTML = botLive(b)
         ? hintHTML('还没有对话', '发一句话开始使用这个机器人',
@@ -1780,7 +1868,7 @@ function renderChat(){
     ensurePendingUi(activePending());
     return;
   }
-  box.innerHTML = b.messages.map(function(m){
+  box.innerHTML = msgs.map(function(m){
     if (m.role === 'user') return '<div class="msg user">'+esc(m.text)+'</div>';
     var bits = metaBits(m.model, m.usage, m.ctx);
     if (state.showToolDetails === true && m.kind === 'task') bits.unshift('派单 · ' + (m.agent || '执行层'));
@@ -1946,11 +2034,14 @@ function showNoEngineNotice(bot){
 }
 
 function startReal(bot, text){
-  var ctx = CTX.assemble(bot);
+  // 在哪段对话里问的，就按哪段组装上下文（人设/记忆/文件仍共用）。
+  var inJarvis = jarvisOn();
+  var ctx = CTX.assemble(chatView(bot));
+  if (inJarvis){ if (bot.jarvis) bot.jarvis.lastCtx = ctx.stats; }
   bot.lastCtx = ctx.stats;
   var typing = state.showProgress === false || state.activeId !== bot.id ? null : appendTyping();
   var streamId = 'st_' + now().toString(36) + Math.random().toString(36).slice(2,5);
-  setPendingFor(bot.id, { id: streamId, botId: bot.id, text: '', node: null, typing: typing, startedAt: now() });
+  setPendingFor(bot.id, { id: streamId, botId: bot.id, text: '', node: null, typing: typing, startedAt: now(), jarvis: inJarvis });
   updateActiveBusy();
   // profile / toolsEnabled 刚在界面改动后，必须先把同一份快照写成功，再派发模型请求。
   // 否则主进程可能读到上一版 bot 配置，尤其会把工具轮次降级成普通聊天。
@@ -1964,6 +2055,8 @@ function startReal(bot, text){
       model: providerModelForBot(bot),
       temperature: bot.temperature,
       botId: bot.id,
+      // 主进程要按同一个「哪段对话」来回写工具轮次的结果（尤其贾维斯那颗一次性的工具消息）。
+      jarvis: inJarvis === true,
       providerId: bot.providerId || '',
       agent: bot.agent || null,
       toolsEnabled: bot.toolsEnabled === true
@@ -2003,8 +2096,14 @@ function sendMessage(){
 function sendBotMessage(botId,value){
   var bot = botById(botId), text = String(value || '').trim();
   if (!text || !bot || pendingFor(botId)) return false;
+  // 贾维斯的两句人话命令：整句才算（判定在 src/jarvis.js），不吞掉正常提问。
+  if (jarvisOn()){
+    var cmd = JARVIS ? JARVIS.command(text) : '';
+    if (cmd === 'exit'){ setJarvis(false); return true; }
+    if (cmd === 'workspace'){ openOrgDrawer(); return true; }
+  }
   delete boardNotices[botId];
-  bot.messages.push({role:'user', text:text, ts:now()});
+  chatThread(bot).push({role:'user', text:text, ts:now()});
   save();
   if (state.activeId === botId) appendMsg('user', text);
   if (botLive(bot)) startReal(bot, text);
@@ -2042,7 +2141,8 @@ function stopStreamingFor(botId, silent){
       appendMsg('bot', shown);
     }
     if (bot){
-      bot.messages.push({ role:'bot', text: shown, ts:now(), model: bot.model, stopped:true });
+      // 这一轮是在哪段对话里发出的，就写回哪段（中途切形态也不搬走已生成的半截）。
+      JARVIS.threadOf(bot, cur.jarvis === true).push({ role:'bot', text: shown, ts:now(), model: bot.model, stopped:true });
       save();
     }
     if (!silent) toast('已停止生成，保留已生成的部分');
@@ -2054,12 +2154,14 @@ function stopStreamingFor(botId, silent){
 }
 
 /* ---------- 摘要（滚动折叠） ---------- */
-function maybeSummarize(bot){
+function maybeSummarize(bot, inJarvis){
   // 完成事件可能来自后台 bot；按该 bot 的 profile 判断，避免切换会话后漏掉摘要。
   if (!bot || !botLive(bot)) return;
-  var c = CTX.assemble(bot);
+  // 摘要按对话分开：折叠贾维斯那段不该连累主对话的上下文（反之亦然）。
+  var jarvisThread = inJarvis === true;
+  var c = CTX.assemble(chatViewOf(bot, jarvisThread));
   if (!c.stats.needsSummary) return;
-  var slice = bot.messages.slice(c.stats.covered, c.stats.splitAt)
+  var slice = chatThreadOf(bot, jarvisThread).slice(c.stats.covered, c.stats.splitAt)
     .filter(function(m){ return m.role === 'user' || m.role === 'bot'; })
     .slice(-40)
     .map(function(m){ return { role: m.role, text: m.text }; });
@@ -2067,7 +2169,9 @@ function maybeSummarize(bot){
   var upTo = c.stats.splitAt;
   bridge.summarize({ botId: bot.id, messages: slice }).then(function(r){
     if (r && r.ok && r.text){
-      bot.summary = { text:r.text, upTo:upTo, ts:now() };
+      var stamp = { text:r.text, upTo:upTo, ts:now() };
+      if (jarvisThread && bot.jarvis) bot.jarvis.summary = stamp;
+      else bot.summary = stamp;
       save();
       if (!$('#ctx-mask').classList.contains('hidden')) openContext();
     }
@@ -2666,7 +2770,7 @@ function renderConfig(){
   window.OpenBotInspector.capture(p);
   p.innerHTML = screenWorkspaceHtml(b)
     + '<div class="cfg-section"><div class="cfg-title">基本信息</div>'
-    + '<div class="cfg-row"><label class="f">名称</label><input class="t" id="cfg-name" value="'+esc(b.name)+'" maxlength="20"></div>'
+    + '<div class="cfg-row"><label class="f" for="cfg-name">名称</label><input class="t" id="cfg-name" value="'+esc(b.name)+'" maxlength="20"></div>'
     + '<div class="cfg-row"><label class="f" id="cfg-color-label">头像颜色</label><div class="swatches" role="group" aria-labelledby="cfg-color-label">'+swatches+'</div></div>'
     + '<div class="cfg-row"><label class="f" id="cfg-avatar-label">头像角色</label><div class="avatar-picker" role="group" aria-labelledby="cfg-avatar-label">'+avatarPicker+'</div><div class="cfg-note avatar-note">'+esc(window.OpenBotAvatars ? window.OpenBotAvatars.meta[window.OpenBotAvatars.normalize(b.avatar)].desc : 'OpenBot 角色')+'</div></div></div>'
     + (botHasAgent(b)
@@ -2693,7 +2797,7 @@ function renderConfig(){
           + '<div class="cfg-note">Key 存在本机 config.json（600 权限），只由主进程使用；对话请求在主进程发起，浏览器界面拿不到明文。未接入前不会生成回复。</div></div>')
     + renderBotProviderSection(b)
     + '<div class="cfg-section"><div class="cfg-title">工具执行</div>'
-    + '<label class="tool-switch"><input type="checkbox" id="cfg-tools-enabled"'+(b.toolsEnabled===true?' checked':'')+'><span class="tool-switch-main"><span class="tool-switch-title">启用工具执行</span><span class="tool-switch-note">默认关闭。开启后，这个 bot 才能调用自己的浏览器屏幕工具；主 bot 可按权限管理全体。</span></span></label>'
+    + '<label class="tool-switch"><input type="checkbox" role="switch" id="cfg-tools-enabled" aria-labelledby="cfg-tools-label" aria-describedby="cfg-tools-note"'+(b.toolsEnabled===true?' checked':'')+'><span class="tool-switch-main"><span class="tool-switch-title" id="cfg-tools-label">启用工具执行</span><span class="tool-switch-note" id="cfg-tools-note">默认关闭。开启后，这个 bot 才能调用自己的浏览器屏幕工具；主 bot 可按权限管理全体。</span></span></label>'
     + '<div class="cfg-harness-row"><label class="f" for="cfg-harness">执行内核</label><select class="t" id="cfg-harness" aria-describedby="cfg-harness-note">'
     + '<option value=""'+(!b.harness?' selected':'')+'>跟随应用默认</option>'
     + '<option value="pi"'+(b.harness==='pi'?' selected':'')+'>Pi Agent</option>'
@@ -2717,6 +2821,7 @@ function renderConfig(){
     + '<button class="btn danger" id="del-yes">删除</button><button class="btn" id="del-no">取消</button></div></div>';
 
   window.OpenBotInspector.mount(p,b,screenStateLabel(screenFor(b.id)),botHasAgent(b)?'API 可选':live?'已连接':'未连接');
+  window.OpenBotAvatars.revealSelection(p);
 
   $('#cfg-name').addEventListener('input', function(e){
     b.name = e.target.value; save(); renderSidebar(); renderHeader();
@@ -2829,7 +2934,7 @@ function renderConfig(){
   if (hookPush) hookPush.addEventListener('click', function(){ toggleHookPush(b); });
   Array.prototype.forEach.call(p.querySelectorAll('.swatch'), function(el){
     el.addEventListener('click', function(){
-      b.color = el.dataset.c; save(); renderConfig(); renderSidebar(); renderHeader();
+      b.color = el.dataset.c; save(); renderConfig(); renderSidebar(); renderHeader(); refreshAppearance();
       var next = p.querySelector('.swatch[data-c="'+b.color+'"]');
       if (next) next.focus({ preventScroll:true });
     });
@@ -2837,9 +2942,11 @@ function renderConfig(){
   Array.prototype.forEach.call(p.querySelectorAll('.avatar-option'), function(el){
     el.addEventListener('click', function(){
       var selectedId = el.dataset.avatar;
+      var pickerScroll = el.closest('.avatar-family-options').scrollTop;
       b.avatar = window.OpenBotAvatars ? window.OpenBotAvatars.normalize(selectedId) : 'orbit';
-      save(); renderConfig(); renderSidebar(); renderHeader();
+      save(); renderConfig(); renderSidebar(); renderHeader(); refreshAppearance();
       var next = p.querySelector('.avatar-option[data-avatar="'+selectedId+'"]');
+      if (next) next.closest('.avatar-family-options').scrollTop = pickerScroll;
       if (next && next.focus) next.focus({ preventScroll:true });
       toast('已切换到「'+(window.OpenBotAvatars ? window.OpenBotAvatars.label(b.avatar) : '环环')+'」');
     });
@@ -3302,7 +3409,7 @@ function screenLook(b){
       if (btn){ btn.disabled = false; btn.textContent = '让 bot 看一眼'; }
       return;
     }
-    b.messages.push({
+    chatThread(b).push({
       role:'bot', text:r.text, ts:now(), model:providerModelForBot(b), usage:r.usage, look:true,
       shotAt: (r.shot && r.shot.at) || now()
     });
@@ -3399,7 +3506,7 @@ function openContext(){
   var b = activeBot();
   if (!b) return;
   rememberFocus();
-  var c = CTX.assemble(b);
+  var c = CTX.assemble(chatView(b));
   var s = c.stats;
   $('#ctx-stats').innerHTML =
     '<div><span class="k">请求消息</span><span class="v">'+c.messages.length+'</span></div>'
@@ -3827,7 +3934,10 @@ function syncDisplayPreferences(){
   var desktop = $('#set-desktop-companion');
   if (desktop){ desktop.checked = desktopCompanionState.enabled; desktop.disabled = desktopCompanionBusy || !bridge || !bridge.setDesktopCompanion; }
   var mode = $('#set-companion-mode');
-  if (mode) mode.value = window.OpenBotCompanion.normalizeMode(state.companionMode);
+  if (mode) {
+    mode.value = window.OpenBotCompanion.normalizeMode(state.companionMode);
+    $('#set-companion-mode-note').textContent = ({quiet:'收起陪伴条并停止角色动画。',natural:'轻动作与简短回应。',lively:'探头、轻摆与俏皮短句。'})[mode.value] + '不改变 Bot 人设、模型或权限。';
+  }
   var progress = $('#set-show-progress');
   var details = $('#set-show-tool-details');
   if (progress) progress.checked = state.showProgress !== false;
@@ -3993,7 +4103,33 @@ function renderAll(){
   syncDisplayPreferences();
   refreshCompanion();
   renderOrgDrawer();
+  syncJarvis();
   save();
+}
+
+/* 贾维斯状态行：只报系统确实知道的事（在等授权、在干活、刚才没成），不编造进度。 */
+function syncJarvis(){
+  if (!window.OpenBotJarvis) return;
+  var b = activeBot();
+  var on = jarvisOn();
+  if (on && !b) on = false;           // bot 被删掉了，形态跟着退出
+  if (on && !jarvisTarget().ok) on = false;
+  state.jarvis = { active:on };
+  var p = (on && b) ? pendingFor(b.id) : null;
+  var approvals = (on && b) ? (toolApprovalsByBot[b.id] || []) : [];
+  var warning = '';
+  if (on && b && !botLive(b)) warning = '未接入模型：先「展开工作区」里配置';
+  window.OpenBotJarvis.sync({
+    active: on,
+    name: b ? b.name : '',
+    pending: p,
+    approval: approvals.some(function(r){ return !r.state || r.state === 'pending'; }),
+    failed: !!(b && typeof boardNotices[b.id] === 'string' && /^调用失败/.test(boardNotices[b.id])),
+    warning: warning,
+    avatarHtml: (on && b && window.OpenBotAvatars)
+      ? window.OpenBotAvatars.markup(b.avatar, safeColor(b.color), { size:'list', active:true })
+      : ''
+  });
 }
 
 var toastTimer = null;
@@ -4024,13 +4160,16 @@ function renderModalAvatars(){
   var box = $('#m-avatars');
   if (!box || !window.OpenBotAvatars) return;
   box.innerHTML = window.OpenBotAvatars.picker(state.modalAvatar, state.modalColor);
+  window.OpenBotAvatars.revealSelection(box);
   $('#m-appearance-preview').innerHTML = window.OpenBotAvatars.markup(state.modalAvatar,state.modalColor,{size:'mini'})+'<span>'+esc(window.OpenBotAvatars.label(state.modalAvatar))+'</span>';
   Array.prototype.forEach.call(box.querySelectorAll('.avatar-option'), function(el){
     el.addEventListener('click', function(){
       var selectedId = el.dataset.avatar;
+      var pickerScroll = el.closest('.avatar-family-options').scrollTop;
       state.modalAvatar = window.OpenBotAvatars.normalize(selectedId);
       renderModalAvatars();
       var next = box.querySelector('.avatar-option[data-avatar="'+selectedId+'"]');
+      if (next) next.closest('.avatar-family-options').scrollTop = pickerScroll;
       if (next && next.focus) next.focus({ preventScroll:true });
     });
   });
@@ -4044,7 +4183,7 @@ function openModal(){
   $('#m-model-custom').value = '';
   $('#m-model-custom').classList.add('hidden');
   state.modalColor = COLORS[0];
-  state.modalAvatar = 'orbit';
+  state.modalAvatar = window.OpenBotAvatars ? window.OpenBotAvatars.newForIndex(0) : 'orbit';
   $('#m-appearance').open = false;
   renderModalColors();
   renderModalAvatars();
@@ -4149,7 +4288,7 @@ function createAgentBot(id){
   if (!a || !a.installed){ toast('这个智能体还没装，先把命令装到 PATH 里'); return; }
   var transport = 'cli';   // CLI 兼容面最广；ACP 在配置里可切
   var bot = normalizeBot({
-    id: uid(), name: a.name, color: COLORS[state.bots.length % COLORS.length], avatar: window.OpenBotAvatars ? window.OpenBotAvatars.defaultForIndex(state.bots.length) : 'orbit',
+    id: uid(), name: a.name, color: COLORS[state.bots.length % COLORS.length], avatar: window.OpenBotAvatars ? window.OpenBotAvatars.newForIndex(state.bots.length) : 'orbit',
     model: a.id, temperature: 0.6,
     persona: '你是通过 ' + a.name + ' 接入的常驻助手。回答直接、可执行；不确定就说不确定，不编造。', toolsEnabled:false,
     channels: { telegram:{connected:false,token:''} },
@@ -4396,6 +4535,7 @@ function wireBridge(){
     }
     cur.node.textContent = cur.text;
     scrollChat();
+    if (jarvisOn() && activeBot() && activeBot().id === cur.botId) syncJarvis();
   });
   bridge.onDone(function(p){
     var cur = pendingFromEvent(p);
@@ -4410,7 +4550,8 @@ function wireBridge(){
     updateActiveBusy();
     var finalText = String(p.text || cur.text || '').trim();
     var bot = botById(cur.botId);
-    var persisted = bot && p.messageId ? bot.messages.filter(function(m){ return m && m.id === p.messageId; })[0] : null;
+    var thread = chatThreadOf(bot, cur.jarvis === true);
+    var persisted = bot && p.messageId ? thread.filter(function(m){ return m && m.id === p.messageId; })[0] : null;
     if (persisted && persisted.text) finalText = String(persisted.text);
     if (!finalText) finalText = '（这次没有返回内容）';
     if (bot){
@@ -4419,18 +4560,18 @@ function wireBridge(){
           role:'bot', text: finalText, ts: now(),
           model: p.model || providerModelForBot(bot),
           usage: p.usage || null,
-          ctx: bot.lastCtx || null
+          ctx: (cur.jarvis === true ? (bot.jarvis && bot.jarvis.lastCtx) : bot.lastCtx) || null
         };
         if (p.messageId) message.id = p.messageId;
         if (p.kind) message.kind = p.kind;
-        bot.messages.push(message);
+        thread.push(message);
       }
       save();
     }
     if (state.activeId === cur.botId) renderChat();
     refreshBoard();
     scrollChat();
-    maybeSummarize(bot);
+    maybeSummarize(bot, cur.jarvis === true);
   });
   bridge.onError(function(p){
     var cur = pendingFromEvent(p);
@@ -4572,6 +4713,7 @@ function init(){
   });
   window.OpenBotChatLayout.init();
   window.OpenBotDialogs.init();
+  if (window.OpenBotJarvis) window.OpenBotJarvis.init({ onToggle: setJarvis, onWorkspace: openOrgDrawer });
   $('#chat-input').addEventListener('keydown', function(e){
     if (e.isComposing || e.keyCode === 229) return;
     if (e.key === 'Enter' && !e.shiftKey){ e.preventDefault(); if (!activePending()) sendMessage(); }

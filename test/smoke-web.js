@@ -65,11 +65,11 @@ function exePath() {
     !(await page.locator('#messages').innerText()).includes('Grok 助手') &&
     !(await page.locator('#messages').innerText()).includes('本地模拟'));
   check('OpenBot 头像模块有稳定默认角色',
-    await page.locator('.bot-item .ob-avatar[data-avatar="orbit"]').count() === 1 &&
-    await page.locator('#bot-header .ob-avatar[data-avatar="orbit"]').count() === 1 &&
+    await page.locator('.bot-item .ob-avatar[data-avatar="pal-peek"]').count() === 1 &&
+    await page.locator('#bot-header .ob-avatar[data-avatar="pal-peek"]').count() === 1 &&
     await page.locator('.bot-item .ob-avatar[aria-hidden="true"]').count() === 1);
-  check('头像角色选择器有七个可读按钮',
-    await page.locator('#config-panel .avatar-option').count() === 7 &&
+  check('头像选择提供三十二个伙伴并保留七个经典角色',
+    await page.locator('#config-panel .avatar-option').count() === 39 &&
     (await page.locator('#config-panel .avatar-option').evaluateAll((els) => els.every((el) =>
       el.tagName === 'BUTTON' && el.getAttribute('aria-label') && el.getAttribute('aria-pressed')
     ))));
@@ -209,8 +209,9 @@ function exePath() {
   /* --- 8. 第二个机器人与独立空间 --- */
   await page.click('#btn-new-bot');
   await page.waitForTimeout(120);
-  check('新建机器人弹窗也提供六个角色', await page.locator('#m-avatars .avatar-option').count() === 7);
+  check('新建弹窗提供三十二个伙伴和经典角色', await page.locator('#m-avatars .avatar-option').count() === 39);
   await page.click('#m-appearance>summary');
+  await page.click('#m-avatars .avatar-legacy>summary');
   await page.locator('#m-avatars .avatar-option[data-avatar="nook"]').focus();
   await page.keyboard.press('Enter');
   await page.waitForTimeout(100);
@@ -591,7 +592,7 @@ function exePath() {
   const tools = await page.locator('#set-node').count();
   const fleetBtn = await page.locator('#set-fleet-export').count();
   check('设置里有「云上节点」与「导出配置包」入口', tools === 1 && fleetBtn === 1);
-  if(!await page.locator('.settings-advanced').evaluate(e=>e.open))await page.click('.settings-advanced>summary');
+  await page.click('#set-tab-data');
   await page.click('#set-node');
   await page.waitForTimeout(220);
   check('浏览器模式仍能打开节点面板', !(await page.locator('#node-mask').isHidden()));
@@ -601,6 +602,7 @@ function exePath() {
   await page.waitForTimeout(120);
   await page.click('#btn-settings');
   await page.waitForTimeout(120);
+  await page.click('#set-tab-data');
   await page.click('#set-fleet-export');
   await page.waitForTimeout(180);
   check('浏览器模式导出配置包给出明确提示', /桌面版/.test(await page.locator('#toast').innerText()));
@@ -816,6 +818,155 @@ function exePath() {
     await tgPushPage.evaluate(() => window.__tgRetryCalls === 1));
   check('Telegram 推送出口 mock 无运行时错误', tgPushErrors.length === 0);
   await tgPushPage.close();
+
+  /* --- 贾维斯形态：一个开关，只剩主 bot 的对话 --- */
+  // 这一段要证明的不是「侧栏被藏了」，而是「写进去的对话是另一段」：
+  // 在贾维斯里说的话不能落进主对话，退出后主对话原样还在，重进又接得上。
+  const jvPage = await browser.newPage({ viewport: { width: 1440, height: 860 } });
+  const jvErrors = [];
+  jvPage.on('pageerror', (e) => jvErrors.push('pageerror: ' + e.message));
+  jvPage.on('console', (m) => { if (m.type() === 'error') jvErrors.push('console: ' + m.text()); });
+  await jvPage.addInitScript(() => {
+    const noop = () => {};
+    window.__saved = {
+      version: 7,
+      bots: [{
+        id: 'bot_jv', name: '主 bot', color: '#5b8cff', avatar: 'pal-peek', model: 'grok-4', temperature: 0.7,
+        persona: '做事的人', toolsEnabled: false,
+        channels: { telegram: { connected: false, token: '' } },
+        messages: [{ role: 'user', text: '主对话里的旧话', ts: Date.now() - 5000 }],
+        files: [], skills: [], memory: { profile: '', journal: [] }, summary: null, createdAt: 1
+      }],
+      activeId: 'bot_jv', primaryBotId: 'bot_jv', shared: { files: [], skills: [] }
+    };
+    // 刷新后要能读到「上一次落盘的快照」，否则测不出形态是否被记住。
+    try {
+      const prev = sessionStorage.getItem('__openbot_jv_state');
+      if (prev) window.__saved = JSON.parse(prev);
+    } catch (e) {}
+    window.__chatCalls = [];
+    window.grokbot = {
+      isDesktop: true,
+      loadState: async () => window.__saved,
+      saveState: async (next) => {
+        window.__saved = next;
+        try { sessionStorage.setItem('__openbot_jv_state', JSON.stringify(next)); } catch (e) {}
+        return { ok: true };
+      },
+      getConfig: async () => ({ hasKey: true, apiKeyMasked: 'sk-***', baseUrl: 'https://api.x.ai/v1', source: 'config', profiles: [], activeProfileId: '', summaryModel: 'grok-3-mini' }),
+      chat: async (req) => {
+        window.__chatCalls.push({ botId: req.botId, jarvis: req.jarvis === true, last: (req.messages[req.messages.length - 1] || {}).content, count: req.messages.length });
+        window.__lastStream = req.streamId;
+        return { ok: true, streamId: req.streamId };
+      },
+      llmStop: () => ({ ok: true }),
+      summarize: async () => ({ ok: false, message: 'mock 不做摘要' }),
+      channelStatus: async () => ({}),
+      listTasks: async () => ({ ok: true, tasks: [] }),
+      getChannelAccess: async () => ({ ok: true, allowedChatIds: [] }),
+      onDelta: (cb) => { window.__onDelta = cb; },
+      onDone: (cb) => { window.__onDone = cb; },
+      onError: (cb) => { window.__onError = cb; },
+      onStatus: noop, onChannelStatus: noop, onChannelMessage: noop, onTaskUpdate: noop, onTaskPush: noop,
+      onToolApproval: noop, onToolEvent: noop, onScreenUpdate: noop, onStateChanged: noop
+    };
+  });
+  const finishTurn = async (text) => {
+    await jvPage.evaluate((reply) => {
+      const id = window.__lastStream;
+      window.__onDelta({ streamId: id, text: reply });
+      window.__onDone({ streamId: id, text: reply, model: 'grok-4' });
+    }, text);
+    await jvPage.waitForTimeout(260);
+  };
+  await jvPage.goto(FILE, { waitUntil: 'load' });
+  await jvPage.waitForTimeout(420);
+  check('全界面有「贾维斯」入口，且不是默认形态',
+    await jvPage.locator('#btn-jarvis').count() === 1 &&
+    await jvPage.locator('#btn-jarvis').innerText() === '\u8d3e\u7ef4\u65af' &&
+    await jvPage.evaluate(() => document.body.dataset.jarvis) === 'false');
+  await jvPage.click('#btn-jarvis');
+  await jvPage.waitForTimeout(320);
+  check('进来只剩一个对话：侧栏、配置栏、头部都收起，状态行亮起',
+    await jvPage.evaluate(() => document.body.dataset.jarvis) === 'true' &&
+    await jvPage.locator('#sidebar').isHidden() &&
+    await jvPage.locator('#config-panel').isHidden() &&
+    await jvPage.locator('#bot-header').isHidden() &&
+    await jvPage.locator('#jarvis-bar').isVisible());
+  const jvGeom = await jvPage.evaluate(() => {
+    const main = document.querySelector('#main').getBoundingClientRect();
+    const bar = document.querySelector('#jarvis-bar').getBoundingClientRect();
+    return { mainX: main.x, mainW: main.width, vw: innerWidth, barY: bar.y, barW: bar.width };
+  });
+  check('主区域让出侧栏那 264px，状态行贴顶通宽',
+    jvGeom.mainX === 0 && Math.round(jvGeom.mainW) === jvGeom.vw &&
+    jvGeom.barY === 0 && Math.round(jvGeom.barW) === jvGeom.vw);
+  await jvPage.screenshot({ path: path.join(DOCS, 'app-jarvis.png') });
+  check('状态行说「待命」，输入框告诉你怎么退出',
+    (await jvPage.locator('#jarvis-status').innerText()) === '\u5f85\u547d' &&
+    /退出贾维斯/.test(await jvPage.locator('#chat-input').getAttribute('placeholder')));
+  check('贾维斯是它自己那段对话：主对话的旧话不会出现在这里，空的时候说清这是贾维斯',
+    /贾维斯/.test(await jvPage.locator('#messages').innerText()) &&
+    !/主对话里的旧话/.test(await jvPage.locator('#messages').innerText()));
+
+  await jvPage.fill('#chat-input', '贾维斯，今天最要紧的是什么？');
+  await jvPage.press('#chat-input', 'Enter');
+  await jvPage.waitForTimeout(320);
+  const jvCall = await jvPage.evaluate(() => window.__chatCalls[window.__chatCalls.length - 1]);
+  check('请求带着「这是贾维斯那段对话」的标记，并且上下文接的是贾维斯历史',
+    jvCall && jvCall.jarvis === true && jvCall.last === '贾维斯，今天最要紧的是什么？');
+  await finishTurn('先把这一轮的手尾收掉。');
+  const jvAfter = await jvPage.evaluate(() => window.__saved.bots[0]);
+  check('回答写进贾维斯会话，主对话一个字都没多',
+    jvAfter.jarvis.messages.map((m) => m.text).join('|') === '贾维斯，今天最要紧的是什么？|先把这一轮的手尾收掉。' &&
+    jvAfter.messages.length === 1 && jvAfter.messages[0].text === '主对话里的旧话');
+  check('形态落盘了（重启能直接回到贾维斯）',
+    await jvPage.evaluate(() => window.__saved.jarvis && window.__saved.jarvis.active === true));
+
+  await jvPage.fill('#chat-input', '怎么退出贾维斯？');
+  await jvPage.press('#chat-input', 'Enter');
+  await jvPage.waitForTimeout(300);
+  check('带「退出贾维斯」的提问不会被当成命令吞掉，照常发出去',
+    await jvPage.evaluate(() => document.body.dataset.jarvis) === 'true' &&
+    await jvPage.evaluate(() => window.__chatCalls.length) === 2);
+  await finishTurn('点右上角「退出」，或者说一句「退出贾维斯」——整句才算。');
+
+  await jvPage.fill('#chat-input', '退出贾维斯');
+  await jvPage.press('#chat-input', 'Enter');
+  await jvPage.waitForTimeout(320);
+  check('一句「退出贾维斯」就回去了，不给命令本身留一条消息',
+    await jvPage.evaluate(() => document.body.dataset.jarvis) === 'false' &&
+    await jvPage.locator('#sidebar').isVisible() &&
+    await jvPage.locator('#jarvis-bar').isHidden() &&
+    await jvPage.evaluate(() => window.__saved.bots[0].jarvis.messages.length) === 4);
+  check('回到主对话：贾维斯那段的话不会漏进主界面',
+    /主对话里的旧话/.test(await jvPage.locator('#messages').innerText()) &&
+    !/今天最要紧/.test(await jvPage.locator('#messages').innerText()));
+
+  await jvPage.click('#btn-jarvis');
+  await jvPage.waitForTimeout(320);
+  check('再进来接得上刚才那段（不是重新开始）',
+    /今天最要紧/.test(await jvPage.locator('#messages').innerText()) &&
+    /手尾收掉/.test(await jvPage.locator('#messages').innerText()));
+  await jvPage.reload({ waitUntil: 'load' });
+  await jvPage.waitForTimeout(450);
+  check('刷新后仍在贾维斯，历史还在',
+    await jvPage.evaluate(() => document.body.dataset.jarvis) === 'true' &&
+    /手尾收掉/.test(await jvPage.locator('#messages').innerText()) &&
+    await jvPage.locator('#sidebar').isHidden());
+  await jvPage.click('#jarvis-expand');
+  await jvPage.waitForTimeout(260);
+  check('「展开工作区」一步就能看到机器人和任务，不用先退出',
+    await jvPage.locator('#org-drawer').isVisible());
+  await jvPage.screenshot({ path: path.join(DOCS, 'app-jarvis-workspace.png') });
+  await jvPage.click('#org-close');
+  await jvPage.click('#jarvis-exit');
+  await jvPage.waitForTimeout(520);
+  check('「退出」按钮也回得去，且状态落盘为关',
+    await jvPage.evaluate(() => document.body.dataset.jarvis) === 'false' &&
+    await jvPage.evaluate(() => window.__saved.jarvis && window.__saved.jarvis.active === false));
+  check('贾维斯 mock 无运行时错误', jvErrors.length === 0);
+  await jvPage.close();
 
   await page.evaluate(() => localStorage.clear());
   await page.reload({ waitUntil: 'load' });

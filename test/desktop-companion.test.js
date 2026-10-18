@@ -2,6 +2,16 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const {EventEmitter}=require('node:events');
 const {DesktopCompanion,companionView,clampBounds}=require('../src/companion-window');
+test('all thirty-two family identities cross the desktop bridge, unknown IDs remain rejected',()=>{
+  const {characters}=require('../renderer/openbot-characters');
+  assert.equal(characters.length,32);
+  for(const c of characters){
+    const avatar='pal-'+c.id;
+    const view=companionView({bots:[{id:'a',avatar,apiKey:'SECRET'}]},[],new Map(),new Map(),new Map());
+    assert.equal(view.bot.avatar,avatar);assert.ok(!Object.hasOwn(view.bot,'apiKey'));
+  }
+  for(const avatar of ['pal-constructor','pal-<script>','constructor'])assert.equal(companionView({bots:[{id:'a',avatar}]},[],new Map(),new Map(),new Map()).bot.avatar,'orbit');
+});
 test('desktop snapshot is a whitelist and reflects live work while main window is hidden',()=>{
   const state={activeId:'a',bots:[{id:'a',name:'A',avatar:'peek',color:'#123456',messages:['PRIVATE'],apiKey:'SECRET'}],companionMode:'lively'};
   const c=new AbortController();c.botId='a';

@@ -3,7 +3,8 @@ const path = require('node:path');
 const {readJson,writeJson} = require('./persistence');
 const {summarize} = require('../renderer/openbot-presence');
 const {normalizeMode} = require('../renderer/openbot-companion');
-const AVATARS = new Set(['orbit','sprout','pebble','wink','luma','nook','peek']);
+const {characters} = require('../renderer/openbot-characters');
+const AVATARS = new Set(['orbit','sprout','pebble','wink','luma','nook','peek',...characters.map(c=>'pal-'+c.id)]);
 const SIZE = {width:230,height:276};
 
 function clampBounds(bounds, displays) {

@@ -6,9 +6,9 @@
   if (root && root.document) { root.OpenBotIcons = api; api.mount(root.document); }
 })(typeof window !== 'undefined' ? window : null, function () {
   'use strict';
+  var brand = typeof module === 'object' && module.exports ? require('./openbot-brand') : window.OpenBotBrand;
   var paths = {
     board: '<rect x="3" y="4" width="7" height="16" rx="1.5"/><rect x="14" y="4" width="7" height="16" rx="1.5"/><path d="M3 14h7m4 0h7"/>',
-    openbot: '<path d="M13 4H7a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-6M17 4h3v3M9 16h6"/><circle cx="9" cy="11" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="11" r="1" fill="currentColor" stroke="none"/>',
     chat: '<path d="M8 19H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-6l-5 3v-3Z"/><path d="M7 9h10M7 13h7"/>',
     folder: '<path d="M3 8V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8Zm0 2h18"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
@@ -42,6 +42,7 @@
     document: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9l-6-6Zm0 0v6h6M8 13h8M8 17h5"/>'
   };
   function svg(name) {
+    if (name === 'openbot') return brand.svg('blue');
     if (!paths[name]) return '';
     return '<svg class="ob-icon" data-ob-icon="'+name+'" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'+paths[name]+'</svg>';
   }
@@ -120,5 +121,5 @@
     if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', start, {once:true});
     else start();
   }
-  return { names:Object.keys(paths), svg:svg, mount:mount };
+  return { names:['openbot'].concat(Object.keys(paths)), svg:svg, mount:mount };
 });

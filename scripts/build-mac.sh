@@ -12,8 +12,8 @@ TS=$(date +%s)
 OUT="${GROKBOT_BUILD_OUT:-${TMPDIR:-/tmp}/grokbot-build-$TS}"
 STAGE="${TMPDIR:-/tmp}/grokbot-dmg-stage-$TS"
 
-# 1. 图标
-[ -f build/icon.icns ] || bash scripts/make-icons.sh
+# 1. Regenerate from the shared vector so cached ICNS and runtime PNG cannot drift.
+bash scripts/make-icons.sh
 
 # 2. 打包 .app（输出到全新目录）
 #

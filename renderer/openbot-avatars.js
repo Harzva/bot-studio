@@ -2,7 +2,10 @@
   'use strict';
   // Original OpenBot companions. Stable IDs preserve existing Bot identities.
   // All paths are local; expressions are a projection of task state, not memory.
-  var IDS=['orbit','sprout','pebble','wink','luma','nook','peek'];
+  var LEGACY_IDS=['orbit','sprout','pebble','wink','luma','nook','peek'];
+  var family=root.OpenBotCharacters;
+  var FAMILY_IDS=family?family.characters.map(function(c){return 'pal-'+c.id;}):[];
+  var IDS=LEGACY_IDS.concat(FAMILY_IDS);
   var META={
     peek:{name:'门门',desc:'躲在门后，也一直在你身边',tone:'#2878f2'},
     orbit:{name:'环环',desc:'接住你的想法，陪你转一转',tone:'#719be9'},
@@ -12,8 +15,14 @@
     luma:{name:'露露',desc:'留一盏小灯，陪你理清思路',tone:'#cba75d'},
     nook:{name:'角角',desc:'安安静静，给想法留个小窝',tone:'#a39aca'}
   };
+  if(family)family.characters.forEach(function(c){META['pal-'+c.id]={name:c.name,desc:c.note,tone:c.color};});
+  // One stylesheet per window, not one repeated 8 KB style block per icon.
+  if(family && !document.getElementById('openbot-character-styles')){
+    var style=document.createElement('style');style.id='openbot-character-styles';style.textContent=family.css;document.head.appendChild(style);
+  }
   var POSES=['idle','queued','thinking','working','waiting','done','error','interrupted','pet','wave','cheer','rest'];
   function expression(value){return POSES.indexOf(value)>=0?value:'idle';}
+  function familyState(pose){return {thinking:'thinking',waiting:'peeking',done:'done',pet:'done',wave:'peeking',cheer:'done',interrupted:'rest',rest:'rest'}[expression(pose)]||'idle';}
   function path(cls,d){return '<path class="'+cls+'" d="'+d+'"/>';}
   function face(x,y,wink){
     return '<g transform="translate('+x+' '+y+')"><g class="ob-face">'
@@ -62,17 +71,53 @@
       +path('ob-nook-bib','M18 35q6 3 12 0v4q-6 3-12 0Z')+face(24,25,false)
   };
   function normalize(id){return IDS.indexOf(id)>=0?id:'orbit';}
-  function defaultForIndex(index){var n=Number(index);if(!isFinite(n)||n<0)n=0;return IDS[Math.floor(n)%IDS.length];}
-  function defaultForId(value){var text=String(value||'');if(!text)return 'orbit';var hash=7;for(var i=0;i<text.length;i++)hash=(hash*31+text.charCodeAt(i))>>>0;return IDS[hash%IDS.length];}
+  function defaultForIndex(index){var n=Number(index);if(!isFinite(n)||n<0)n=0;return LEGACY_IDS[Math.floor(n)%LEGACY_IDS.length];}
+  function newForIndex(index){var n=Number(index);if(!isFinite(n)||n<0)n=0;return FAMILY_IDS.length?FAMILY_IDS[Math.floor(n)%FAMILY_IDS.length]:defaultForIndex(n);}
+  function defaultForId(value){var text=String(value||'');if(!text)return 'orbit';var hash=7;for(var i=0;i<text.length;i++)hash=(hash*31+text.charCodeAt(i))>>>0;return LEGACY_IDS[hash%LEGACY_IDS.length];}
   function safeTone(value,id){return /^#[0-9a-f]{6}$/i.test(String(value||''))?String(value):META[normalize(id)].tone;}
   function markup(id,tone,opts){
     opts=opts||{};var key=normalize(id),size=['list','header','picker','companion','mini','office'].indexOf(opts.size)>=0?opts.size:'list';
-    return '<span class="avatar ob-avatar ob-avatar--'+key+' ob-avatar--'+size+(opts.active?' is-selected':'')+'" data-avatar="'+key+'" data-expression="'+expression(opts.pose)+'" style="--ob-accent:'+safeTone(tone,key)+'" aria-hidden="true"><svg viewBox="0 0 48 48" focusable="false" aria-hidden="true">'+SVG[key]+'</svg></span>';
+    var isFamily=FAMILY_IDS.indexOf(key)>=0;
+    var graphic=isFamily?family.svg(key.slice(4),{state:familyState(opts.pose),withStyle:false}):'<svg viewBox="0 0 48 48" focusable="false" aria-hidden="true">'+SVG[key]+'</svg>';
+    return '<span class="avatar ob-avatar ob-avatar--'+key+' ob-avatar--'+size+(isFamily?' ob-avatar--family':'')+(opts.active?' is-selected':'')+'" data-avatar="'+key+'" data-expression="'+expression(opts.pose)+'" style="--ob-accent:'+safeTone(tone,key)+'" aria-hidden="true">'+graphic+'</span>';
   }
   function picker(current,tone){
     var selected=normalize(current);
-    return IDS.map(function(id){var meta=META[id],pressed=id===selected;return '<button type="button" class="avatar-option'+(pressed?' selected':'')+'" data-avatar="'+id+'" style="--ob-accent:'+safeTone(tone,id)+'" aria-label="选择'+meta.name+'：'+meta.desc+'" aria-pressed="'+pressed+'" title="'+meta.name+' · '+meta.desc+'">'+markup(id,tone,{size:'picker',active:pressed})+'<span class="avatar-option-copy"><span class="avatar-option-name">'+meta.name+'</span><span class="avatar-option-desc">'+meta.desc+'</span></span></button>';}).join('');
+    function options(ids){return ids.map(function(id){var meta=META[id],pressed=id===selected;return '<button type="button" class="avatar-option'+(pressed?' selected':'')+'" data-avatar="'+id+'" style="--ob-accent:'+safeTone(tone,id)+'" aria-label="选择'+meta.name+'：'+meta.desc+'" aria-pressed="'+pressed+'" title="'+meta.name+' · '+meta.desc+'">'+markup(id,tone,{size:'picker',active:pressed})+'<span class="avatar-option-copy"><span class="avatar-option-name">'+meta.name+'</span></span></button>';}).join('');}
+    if(!FAMILY_IDS.length)return options(LEGACY_IDS);
+    return '<div class="avatar-family-options" role="group" aria-label="伙伴角色">'+options(FAMILY_IDS)+'</div><details class="avatar-legacy"'+(LEGACY_IDS.indexOf(selected)>=0?' open':'')+'><summary>经典角色</summary><div class="avatar-family-options" role="group" aria-label="经典角色">'+options(LEGACY_IDS)+'</div></details>';
   }
-  function setExpression(element,value){if(element)element.dataset.expression=expression(value);}
-  root.OpenBotAvatars={ids:IDS.slice(),meta:META,normalize:normalize,defaultForIndex:defaultForIndex,defaultForId:defaultForId,label:function(id){return META[normalize(id)].name;},markup:markup,picker:picker,setExpression:setExpression,expression:expression};
+  function setExpression(element,value){
+    if(!element)return;
+    element.dataset.expression=expression(value);
+    var svg=element.querySelector('svg.obf-avatar,svg.obx-avatar');
+    if(svg && family)family.setState(svg,familyState(value));
+  }
+  function revealSelection(container){
+    if(!container)return;
+    var selected=container.querySelector('.avatar-family-options .avatar-option.selected');
+    if(!selected)return;
+    var grid=selected.closest('.avatar-family-options');
+    if(!grid.clientHeight)return;
+    var item=selected.getBoundingClientRect(),bounds=grid.getBoundingClientRect();
+    if(item.top<bounds.top)grid.scrollTop+=item.top-bounds.top;
+    else if(item.bottom>bounds.bottom)grid.scrollTop+=item.bottom-bounds.bottom;
+  }
+  document.addEventListener('toggle',function(event){
+    if(event.target.open && event.target.querySelector('.avatar-picker'))revealSelection(event.target);
+  },true);
+  // Pausing is local to visibility, never a new task state or stored preference.
+  function observeMotion(){
+    if(!family||!root.IntersectionObserver||!root.MutationObserver)return;
+    var visible=new WeakMap(),observed=new Set();
+    function sync(svg){svg.dataset.motion=document.hidden||visible.get(svg)!==true?'paused':'auto';}
+    var observer=new IntersectionObserver(function(entries){entries.forEach(function(entry){visible.set(entry.target,entry.isIntersecting);sync(entry.target);});});
+    function icons(node){if(node.nodeType!==1)return [];var selector='.ob-avatar--family svg.obf-avatar,.ob-avatar--family svg.obx-avatar';var items=Array.from(node.querySelectorAll(selector));if(node.matches(selector))items.push(node);return items;}
+    function watch(node){icons(node).forEach(function(svg){if(observed.has(svg))return;observed.add(svg);sync(svg);observer.observe(svg);});}
+    watch(document.body);
+    new MutationObserver(function(records){records.forEach(function(record){record.removedNodes.forEach(function(node){icons(node).forEach(function(svg){if(!svg.isConnected){observer.unobserve(svg);observed.delete(svg);}});});record.addedNodes.forEach(watch);});}).observe(document.body,{subtree:true,childList:true});
+    document.addEventListener('visibilitychange',function(){observed.forEach(sync);});
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',observeMotion,{once:true});else observeMotion();
+  root.OpenBotAvatars={ids:IDS.slice(),legacyIds:LEGACY_IDS.slice(),familyIds:FAMILY_IDS.slice(),meta:META,normalize:normalize,defaultForIndex:defaultForIndex,newForIndex:newForIndex,defaultForId:defaultForId,label:function(id){return META[normalize(id)].name;},markup:markup,picker:picker,revealSelection:revealSelection,setExpression:setExpression,expression:expression};
 })(window);

@@ -57,6 +57,38 @@
 .avatar-option-name{font-size:12px;font-weight:600;line-height:1.4}
 .avatar-option-desc{font-size:11px;line-height:1.5;color:var(--text-2);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .avatar-note{margin-top:7px}
+/* The character gallery stays compact; its controls use the same quiet surface. */
+.avatar-family-options{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+.avatar-picker>.avatar-family-options{max-height:280px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--border) transparent;padding:3px}
+.avatar-family-options .avatar-option{min-height:48px;padding:6px 4px;gap:4px;border-color:transparent;background:transparent}
+.avatar-family-options .avatar-option .ob-avatar{width:30px;height:30px}
+.avatar-family-options .avatar-option-copy{flex:1}
+.avatar-family-options .avatar-option-name{white-space:nowrap;font-size:12px}
+.avatar-family-options .avatar-option.selected{background:var(--accent-soft);border-color:transparent}
+.avatar-legacy{grid-column:1/-1;margin-top:6px}
+.avatar-legacy>summary{font-size:12px;color:var(--text-2);cursor:pointer;padding:7px 2px;list-style-position:inside}
+.avatar-legacy>summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
+/* Task truth overrides playful default traits, including a permanent wink. */
+.ob-avatar.ob-avatar--family:is([data-expression="queued"],[data-expression="working"],[data-expression="waiting"],[data-expression="error"],[data-expression="interrupted"]) :is(.obf-mouth-idle,.obf-mouth-rest,.obf-mouth-done){display:none}
+.ob-avatar.ob-avatar--family:is([data-expression="queued"],[data-expression="working"],[data-expression="interrupted"]) .obf-mouth-flat{display:inline}
+.ob-avatar.ob-avatar--family[data-expression="waiting"] .obf-mouth-await{display:inline}
+.ob-avatar.ob-avatar--family[data-expression="error"] .obf-mouth-worry{display:inline}
+.ob-avatar.ob-avatar--family:is([data-expression="error"],[data-expression="waiting"]) .obf-eye :is(.obf-sleepy,.obf-happy){display:none}
+.ob-avatar.ob-avatar--family:is([data-expression="error"],[data-expression="waiting"]) .obf-eye .obf-open{display:inline}
+.ob-avatar.ob-avatar--family:is([data-expression="error"],[data-expression="working"],[data-expression="queued"]) .obf-gaze{animation:none;transform:translate(0,-1px)}
+.ob-avatar.ob-avatar--family[data-expression="error"] :is(.obf-body,.obf-peeker,.obf-face-sway){animation:none}
+.ob-avatar.ob-avatar--family[data-expression="working"] .obf-face-sway{transform-origin:64px 80px;transform:rotate(-2deg)}
+/* The twenty produce/spirit companions use the same task truth as the first twelve. */
+.ob-avatar.ob-avatar--family:is([data-expression="queued"],[data-expression="working"],[data-expression="waiting"],[data-expression="error"],[data-expression="interrupted"]) :is(.obx-mouth-idle,.obx-mouth-rest,.obx-mouth-done,.obx-idle-detail){display:none}
+.ob-avatar.ob-avatar--family:is([data-expression="queued"],[data-expression="working"],[data-expression="interrupted"]) .obx-mouth-flat{display:inline}
+.ob-avatar.ob-avatar--family[data-expression="waiting"] .obx-mouth-await{display:inline}
+.ob-avatar.ob-avatar--family[data-expression="error"] .obx-mouth-worry{display:inline}
+.ob-avatar.ob-avatar--family:is([data-expression="error"],[data-expression="waiting"]) :is(.obx-eye-idle,.obx-eye-rest,.obx-eye-wink,.obx-glasses){display:none}
+.ob-avatar.ob-avatar--family:is([data-expression="error"],[data-expression="waiting"]) .obx-eye-awake{display:inline}
+.ob-avatar.ob-avatar--family:is([data-expression="error"],[data-expression="working"],[data-expression="queued"]) .obx-pupil{animation:none;transform:translate(0,-1px)}
+.ob-avatar.ob-avatar--family[data-expression="error"] :is(.obx-body,.obx-peeker,.obx-face,.obx-crown,.obx-leaf,.obx-tuft){animation:none}
+.ob-avatar.ob-avatar--family[data-expression="working"] .obx-face{transform-origin:64px 74px;transform:rotate(-2deg)}
+.ob-avatar.ob-avatar--family svg:not([data-state="idle"]) .obx-idle-detail{display:none}
 @media(prefers-reduced-motion:reduce){.ob-avatar,.ob-avatar *,.avatar-option{animation:none!important;transition:none!important}.ob-face{transform:none}}
 body[data-page-hidden="true"] .ob-avatar *{animation-play-state:paused!important}
 body[data-companion-mode="quiet"] .ob-avatar *{animation:none!important;transition:none!important}
