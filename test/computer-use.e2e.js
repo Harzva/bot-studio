@@ -7,12 +7,17 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const http = require('http');
+const crypto = require('crypto');
 const { _electron } = require('playwright-core');
+const { fingerprint } = require('../scripts/build-manifest');
 const root = path.resolve(__dirname, '..');
+const expectedPackage = require('../package.json');
+const executable = process.env.OPENBOT_E2E_APP && path.resolve(process.env.OPENBOT_E2E_APP);
+const alphaName = '环环 · Alpha';
 const output = process.env.OPENBOT_E2E_OUT || fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-cu-evidence-'));
 fs.mkdirSync(output, { recursive: true });
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-cu-user-'));
-let app, origin, gated, scopeGated, counts = {}, requests = [], firstFrame = '', managedBot, managedTask;
+let app, origin, gated, scopeGated, counts = {}, requests = [], firstFrame = '', managedBot, managedTask, manualTask, actualBuild;
 const results = [];
 const record = (name, ok) => { assert(ok, name); results.push({ name, ok: true }); console.log('PASS | ' + name); };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -26,6 +31,44 @@ function reply(res, calls, text) {
   res.writeHead(200, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify({ model: 'fixture-vision', choices: [{ message: { role: 'assistant', content: text || null, ...(calls ? { tool_calls: calls } : {}) }, finish_reason: calls ? 'tool_calls' : 'stop' }],
     usage: { prompt_tokens: 20, completion_tokens: 5, total_tokens: 25 } }));
+}
+async function inspectBuild(sourceIdentity) {
+  const actual = await app.evaluate(({ app }) => {
+    const load = process.mainModule ? process.mainModule.require.bind(process.mainModule) : process.getBuiltinModule('module').createRequire(app.getAppPath() + '/package.json');
+    const fs = load('fs'), path = load('path'), crypto = load('crypto'), files = {};
+    const hash = value => crypto.createHash('sha256').update(value).digest('hex');
+    const visit = name => {
+      const file = path.join(app.getAppPath(), name);
+      if (fs.statSync(file).isDirectory()) fs.readdirSync(file).sort().forEach(child => visit(name + '/' + child));
+      else files[name] = hash(fs.readFileSync(file));
+    };
+    ['main.js', 'preload.js', 'LICENSE', 'THIRD_PARTY_LICENSES.txt', 'src', 'renderer'].forEach(visit);
+    const buildFile = path.join(app.getAppPath(), 'build-info.json');
+    const build = fs.existsSync(buildFile) ? JSON.parse(fs.readFileSync(buildFile, 'utf8')) : null;
+    const pkg = load(app.getAppPath() + '/package.json');
+    return { version: app.getVersion(), packaged: app.isPackaged, appPath: app.getAppPath(), userData: app.getPath('userData'),
+      executablePath: process.execPath, runtimeSha256: hash(JSON.stringify(files)),
+      packageIdentity: { name: pkg.name, version: pkg.version, main: pkg.main, dependencies: pkg.dependencies },
+      buildInfoVersion: build && build.version || null, embeddedSourceSha256: build && build.sourceSha256 || null };
+  });
+  assert.equal(actual.version, expectedPackage.version, 'actual runtime version must match the current source package');
+  assert.equal(actual.userData, dir, 'the native test must use only its isolated owned userData');
+  assert.deepEqual(actual.packageIdentity, { name: expectedPackage.name, version: expectedPackage.version,
+    main: expectedPackage.main, dependencies: expectedPackage.dependencies });
+  const runtimeFiles = Object.fromEntries(Object.entries(sourceIdentity.files).filter(([name]) => !['package.json', 'package-lock.json'].includes(name)));
+  assert.equal(actual.runtimeSha256, crypto.createHash('sha256').update(JSON.stringify(runtimeFiles)).digest('hex'), 'actual runtime source must match this candidate');
+  if (executable) {
+    assert.equal(actual.packaged, true, 'OPENBOT_E2E_APP requires an actual packaged App');
+    assert.equal(fs.realpathSync(actual.executablePath), fs.realpathSync(executable));
+    assert.equal(actual.buildInfoVersion, expectedPackage.version);
+    assert.equal(actual.embeddedSourceSha256, sourceIdentity.sourceSha256, 'packaged build fingerprint must match current source');
+  } else {
+    assert.equal(actual.packaged, false);
+    assert.equal(path.resolve(actual.appPath), root);
+  }
+  return { ...actual, sourceSha256: sourceIdentity.sourceSha256, candidateSource: !actual.packaged,
+    versionMeaning: actual.packaged ? 'Actual packaged App ' + actual.version + '; runtime source fingerprint verified' :
+      'Candidate source package ' + actual.version + '; unpackaged Electron acceptance only; no claim about the previously delivered App' };
 }
 const server = http.createServer(async (req, res) => {
   if (req.method === 'GET') {
@@ -93,13 +136,14 @@ const server = http.createServer(async (req, res) => {
   const make = (id, model, name) => ({ id, name, model, toolsEnabled: true, persona: '本地集成验收', color: '#7aa2f7', avatar: id === 'alpha' ? 'orbit' : 'sprout',
     temperature: 0, messages: [], files: [], skills: [], memory: { profile: '', journal: [] }, channels: {} });
   fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ apiKey: 'fixture-key', baseUrl: origin + '/v1' }), { mode: 0o600 });
-  fs.writeFileSync(path.join(dir, 'bots.json'), JSON.stringify({ version: 3, primaryBotId: 'alpha', activeId: 'alpha', bots: [make('alpha', 'fixture-a', '环环 · Alpha'),
+  fs.writeFileSync(path.join(dir, 'bots.json'), JSON.stringify({ version: 3, primaryBotId: 'alpha', activeId: 'alpha', bots: [make('alpha', 'fixture-a', alphaName),
     make('beta', 'fixture-b', '芽芽 · Beta'), make('denied', 'fixture-deny', '权限验证')], shared: { files: [], skills: [] } }));
   const env = { ...process.env, OPENBOT_USERDATA: dir, OPENBOT_AGENT_ENGINE: 'pi' }; delete env.ELECTRON_RUN_AS_NODE; delete env.NODE_OPTIONS;
-  const executable = process.env.OPENBOT_E2E_APP;
   const launch = () => _electron.launch({ executablePath: executable || require('electron'), args: executable ? [] : [root], cwd: root, env, timeout: 20000 });
   try {
+    const sourceIdentity = fingerprint();
     app = await launch(); let page = await app.firstWindow(); await page.waitForSelector('.bot-item');
+    actualBuild = await inspectBuild(sourceIdentity);
     const driver = (await page.evaluate(() => window.grokbot.info())).agentDriver;
     record('默认工具执行内核为固定版本 Pi Agent', driver.id === 'pi' && driver.version === require('../package.json').dependencies['@earendil-works/pi-agent-core']);
     await page.locator('#btn-settings').click();
@@ -155,7 +199,8 @@ const server = http.createServer(async (req, res) => {
     fs.writeFileSync(fake, '#!/usr/bin/env node\nif(process.argv.includes("--version")){console.log("fixture 1.0")}else{process.stdin.resume();process.stdin.on("end",()=>{require("fs").writeFileSync("fixture-result.txt","FIXTURE_TASK_FINISHED");console.log("## 结论\\nFIXTURE_TASK_FINISHED")})}\n', { mode: 0o700 });
     await app.evaluate(({ app }, fake) => {
       const load = process.mainModule ? process.mainModule.require.bind(process.mainModule) : process.getBuiltinModule('module').createRequire(app.getAppPath() + '/package.json');
-      load(app.getAppPath() + '/src/agents').CATALOG.push({ id: 'fixture-worker', name: '本机测试执行器', bin: fake, cli: { args: [], stdin: true } });
+      const catalog = load(app.getAppPath() + '/src/agents').CATALOG;
+      catalog.splice(0, catalog.length, { id: 'fixture-worker', name: '本机测试执行器', bin: fake, cli: { args: [], stdin: true } });
     }, fake);
     await page.locator('.bot-item[data-id="alpha"]').click();
     await page.locator('#cfg-model-custom').fill('fixture-manage'); await sleep(500);
@@ -168,6 +213,8 @@ const server = http.createServer(async (req, res) => {
     const parentRun = delegationAudit.runs.find(r => r.model === 'fixture-manage' && r.status === 'done');
     const parentTask = delegationAudit.actionTasks.find(t => t.id === parentRun.actionTaskId);
     const childTask = managed.tasks.find(t => t.id === managedTask);
+    assert.equal(childTask.dispatchSource, 'bot'); assert.equal(childTask.delegatorBotId, 'alpha');
+    assert.equal(childTask.delegatorBotName, alphaName);
     const childRun = delegationAudit.runs.find(r => r.taskId === childTask.id);
     const dispatchApproval = delegationAudit.events.find(e => e.type === 'approval' && e.name === 'tasks_dispatch' &&
       e.decision === 'allowed' && e.approvalId === childTask.dispatchApprovalId);
@@ -181,6 +228,89 @@ const server = http.createServer(async (req, res) => {
     assert.equal(childRun.engine, 'fixture-worker:cli'); assert.equal(dispatchApproval.runId, parentRun.id);
     assert.equal(dispatchApproval.taskId, parentTask.id); assert.equal(dispatchApproval.actionTaskId, parentTask.id);
     record('原生CLI子任务可追溯父任务和派单批准，未虚构浏览器屏幕归属', true);
+
+    // Exercise the human dispatch path through the actual task modal using
+    // the same owned CLI adapter. Selecting its receiver does not change primary.
+    const manualTitle = '手动派单来源验收';
+    const countsBeforeManual = { ...counts };
+    await page.locator('.bot-item[data-id="' + managedBot + '"]').click();
+    await page.locator('#btn-more').click(); await page.locator('#btn-task').click();
+    await page.locator('#task-agent option[value="fixture-worker"]').waitFor({ state: 'attached' });
+    await page.selectOption('#task-agent', 'fixture-worker');
+    await page.locator('#task-title').fill(manualTitle);
+    await page.locator('#task-instruction').fill('完成本地手动派单测试并回报真实执行结论');
+    await page.locator('#task-start').click();
+    await page.locator('#task-mask').waitFor({ state: 'hidden' });
+    await until(async () => {
+      const listed = await page.evaluate(id => window.grokbot.listTasks(id), managedBot);
+      manualTask = listed.tasks.find(task => task.title === manualTitle && task.status === 'done');
+      return !!manualTask;
+    }, 'manual UI dispatch result', 30000);
+    assert.equal(manualTask.dispatchSource, 'user'); assert.equal(manualTask.botId, managedBot);
+    assert(manualTask.preview.includes('FIXTURE_TASK_FINISHED'));
+    const manualAudit = await page.evaluate(() => window.grokbot.auditList({ limit: 200 }));
+    const manualRun = manualAudit.runs.find(run => run.taskId === manualTask.id);
+    assert(manualRun && manualRun.status === 'done' && manualRun.engine === 'fixture-worker:cli');
+    assert.equal(manualRun.id, manualTask.runId);
+    for (const key of ['delegatorBotId', 'delegatorBotName', 'parentRunId', 'parentTaskId', 'dispatchApprovalId']) {
+      assert(!Object.hasOwn(manualTask, key), 'manual UI dispatch must not invent ' + key);
+      assert(!Object.hasOwn(manualRun, key), 'manual UI execution must not invent ' + key);
+    }
+    assert.deepEqual(counts, countsBeforeManual, 'manual owned CLI dispatch does not request a model');
+    assert.equal((await page.evaluate(() => window.grokbot.loadState())).primaryBotId, 'alpha');
+    record('手动UI派单真实执行并记录你为来源，不继承Bot父轮次或派单批准', true);
+    await page.locator('.bot-item[data-id="alpha"]').click();
+
+    const graphEvidence = [];
+    const inspectGraph = async screenshots => {
+      const countsBeforeGraph = { ...counts };
+      await page.locator('#btn-organize').click();
+      await page.locator('[data-org-tab="tasks"]').click();
+      await page.locator('[data-task-view="list"]').click();
+      await page.locator('.org-task-row[data-task-id="' + childTask.id + '"]').waitFor();
+      await page.locator('[data-task-view="graph"]').click();
+      const evidence = [];
+      for (const [task, actorId, sourceName] of [[childTask, 'actor:bot:alpha', alphaName], [manualTask, 'actor:user', '你']]) {
+        const node = page.locator('[data-graph-task="' + task.id + '"]');
+        await node.waitFor();
+        const relation = await node.evaluate(element => {
+          const group = element.closest('.delegation-group'), actor = group && group.querySelector('[data-graph-actor]');
+          return { actorId: actor && actor.dataset.graphActor, sourceName: actor && actor.querySelector('.delegation-actor-label').textContent,
+            taskText: element.textContent, known: element.closest('[data-edge-known]').dataset.edgeKnown };
+        });
+        assert.equal(relation.actorId, actorId); assert.equal(relation.sourceName, sourceName); assert.equal(relation.known, 'true');
+        assert(relation.taskText.includes('验收资料员') && relation.taskText.includes('FIXTURE_TASK_FINISHED'));
+        await node.click();
+        const detail = await page.locator('#delegation-task-detail').innerText();
+        assert(detail.includes(task.title) && detail.includes(sourceName) && detail.includes('验收资料员') && detail.includes('FIXTURE_TASK_FINISHED'));
+        await page.locator('#delegation-task-detail [data-graph-open="' + managedBot + '"]').waitFor();
+        evidence.push({ taskId: task.id, ...relation, detail });
+      }
+      assert.equal(await page.locator('[data-graph-actor="actor:bot:beta"]').count(), 0, 'current primary does not become a dispatch source');
+      if (screenshots) {
+        await page.screenshot({ path: path.join(output, 'delegation-graph-native.png') });
+        const window = await app.browserWindow(page);
+        const originalBounds = await window.evaluate(win => win.getBounds());
+        try {
+          // 980 is the real application's supported native minimum width.
+          await window.evaluate(win => win.setBounds({ width: 980, height: 820 }));
+          await until(() => page.evaluate(() => innerWidth <= 1000), 'native graph narrow width');
+          await page.locator('[data-graph-task="' + manualTask.id + '"]').click();
+          await page.screenshot({ path: path.join(output, 'delegation-graph-native-narrow.png') });
+        } finally { await window.evaluate((win, bounds) => win.setBounds(bounds), originalBounds); }
+      }
+      await page.locator('#delegation-task-detail [data-graph-open="' + managedBot + '"]').click();
+      await page.locator('#org-drawer').waitFor({ state: 'hidden' });
+      assert(await page.locator('.bot-item[data-id="' + managedBot + '"]').evaluate(element => element.classList.contains('active')));
+      assert((await page.locator('#messages').innerText()).includes('FIXTURE_TASK_FINISHED'));
+      // Close the reopened drawer explicitly before the pre-existing controls.
+      await page.locator('#btn-organize').click(); await page.locator('#org-close').click();
+      await page.locator('.bot-item[data-id="alpha"]').click();
+      assert.deepEqual(counts, countsBeforeGraph, 'read-only graph and opening an existing session make no model requests');
+      graphEvidence.push(evidence);
+    };
+    await inspectGraph(true);
+    record('原生委派图显示Alpha与人与真实接收Bot和结果，详情及窄窗口可用且只读', true);
     // Alpha may inspect Beta only while Alpha is the primary Bot. Revoke that
     // role while its loop is paused on Beta's human takeover, then hand back.
     await page.locator('#cfg-model-custom').fill('fixture-scope'); await sleep(500);
@@ -210,18 +340,21 @@ const server = http.createServer(async (req, res) => {
     const beforeRestart = await page.evaluate(async () => ({ audit: await window.grokbot.auditList({ limit: 200 }),
       tasks: (await window.grokbot.listTasks()).tasks, host: (await window.grokbot.info()).executionHost }));
     const beforeRestartCounts = { ...counts };
-    // The five API tool runs now also contain one separately audited, genuine
-    // CLI child run. Compare exact persisted identities, not a fixed count.
+    // API tool runs and both genuine CLI dispatches keep exact persisted
+    // identities; the acceptance does not depend on a fixed run count.
     const runIdsBeforeRestart = beforeRestart.audit.runs.map(r => r.id).sort();
     const actionTaskIdsBeforeRestart = beforeRestart.audit.actionTasks.map(t => t.id).sort();
     const dispatchedTaskIdsBeforeRestart = beforeRestart.tasks.map(t => t.id).sort();
     assert(runIdsBeforeRestart.includes(childRun.id), 'the actual CLI child is part of the preserved audit set');
+    assert(runIdsBeforeRestart.includes(manualRun.id), 'the manual CLI execution is part of the preserved audit set');
     assert(dispatchedTaskIdsBeforeRestart.includes(childTask.id), 'the actual dispatched task is part of the preserved task set');
+    assert(dispatchedTaskIdsBeforeRestart.includes(manualTask.id), 'the manual dispatched task is part of the preserved task set');
     assert.equal(beforeRestart.host.available, true);
     await app.close(); app = null;
     const saved = JSON.parse(fs.readFileSync(path.join(dir, 'bots.json')));
     record('最终工具结论持久化且每轮只保存一次', saved.bots.find(b => b.id === 'alpha').messages.filter(m => m.kind === 'tool-run' && m.text.includes('Alpha 完成')).length === 1);
     app = await launch(); page = await app.firstWindow(); await page.waitForSelector('.bot-item');
+    assert.deepEqual(await inspectBuild(sourceIdentity), actualBuild, 'cold restart keeps the exact tested build identity');
     const restored = await page.evaluate(() => window.grokbot.auditList({ limit: 200 }));
     const reloaded = await page.evaluate(() => window.grokbot.loadState());
     const restoredTasks = await page.evaluate(async () => (await window.grokbot.listTasks()).tasks);
@@ -229,6 +362,16 @@ const server = http.createServer(async (req, res) => {
     assert.deepEqual(restored.actionTasks.map(t => t.id).sort(), actionTaskIdsBeforeRestart, 'restart preserves the same action tasks');
     assert.deepEqual(restoredTasks.map(t => t.id).sort(), dispatchedTaskIdsBeforeRestart, 'restart preserves the same dispatched tasks');
     assert.deepEqual(counts, beforeRestartCounts, 'restart makes no additional model requests');
+    const restoredChild = restoredTasks.find(task => task.id === childTask.id);
+    const restoredManual = restoredTasks.find(task => task.id === manualTask.id);
+    assert.equal(restoredChild.dispatchSource, 'bot'); assert.equal(restoredChild.delegatorBotId, 'alpha');
+    assert.equal(restoredChild.delegatorBotName, alphaName); assert.equal(restoredChild.parentRunId, parentRun.id);
+    assert.equal(restoredManual.dispatchSource, 'user');
+    for (const key of ['delegatorBotId', 'delegatorBotName', 'parentRunId', 'parentTaskId', 'dispatchApprovalId']) assert(!Object.hasOwn(restoredManual, key));
+    await inspectGraph(false);
+    assert.deepEqual(counts, beforeRestartCounts, 'cold-start graph inspection makes no additional model requests');
+    assert.equal((await page.evaluate(() => window.grokbot.loadState())).primaryBotId, 'beta');
+    record('更换主Bot并冷启动后仍保留Alpha与手动来源，图关系未改写且不重跑模型', true);
     record('冷启动恢复主Bot、执行结论和审计，未自动重跑', reloaded.primaryBotId === 'beta' && counts['fixture-a'] === 4 && counts['fixture-scope'] === 2 && reloaded.bots.find(b => b.id === 'beta').harness === 'legacy');
     const restoredHost = await page.evaluate(async () => (await window.grokbot.info()).executionHost);
     record('冷启动保留同一本机执行身份与可用性，未重新生成主机归属',
@@ -236,8 +379,12 @@ const server = http.createServer(async (req, res) => {
       restored.runs.every(run => run.hostId === beforeRestart.audit.runs.find(old => old.id === run.id).hostId));
     await page.locator('#btn-settings').click();
     record('显示偏好经真实IPC落盘并在冷启动后恢复', !await page.locator('#set-show-progress').isChecked() && await page.locator('#set-show-tool-details').isChecked());
-    fs.writeFileSync(path.join(output, 'computer-use-receipt.json'), JSON.stringify({ ok: true, version: require('../package.json').version,
-      environment: 'real Electron/Chromium with local deterministic model; no paid provider verification',
+    fs.writeFileSync(path.join(output, 'computer-use-receipt.json'), JSON.stringify({ ok: true, version: actualBuild.version,
+      versionMeaning: actualBuild.versionMeaning, actualBuild, candidateSource: actualBuild.candidateSource, selectedExecutable: executable || null,
+      sourceRoot: root, sourceSha256: actualBuild.sourceSha256,
+      environment: 'real isolated ' + (actualBuild.packaged ? 'packaged App' : 'candidate source Electron') + '/Chromium with owned local model and CLI fixtures; no paid provider verification',
+      delegationEvidence: { botTaskId: childTask.id, manualTaskId: manualTask.id, parentRunId: parentRun.id,
+        parentTaskId: parentTask.id, graphReadOnly: true, nativeMinimumWidth: 980, graphs: graphEvidence },
       restartEvidence: { hostId: restoredHost.id, hostAvailable: restoredHost.available, runIds: runIdsBeforeRestart,
         actionTaskIds: actionTaskIdsBeforeRestart, dispatchedTaskIds: dispatchedTaskIdsBeforeRestart, modelCountsUnchanged: true }, results, requests }, null, 2));
     console.log(results.length + '/' + results.length + ' passed');

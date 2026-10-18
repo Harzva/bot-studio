@@ -15,6 +15,7 @@
 'use strict';
 
 const context = require('./context');
+const { validBotId } = require('./persistence');
 
 const LIMITS = {
   keepPerBot: 30,        // 每个 bot 最多留 30 条任务记录（终结态的旧的自动清）
@@ -45,6 +46,27 @@ function oneLine(s, n) {
 
 /* ---------------------------- 任务对象 ---------------------------- */
 
+// Treat provenance as one validated group, including after raw history is loaded.
+function dispatchProvenance(input, strict) {
+  const invalid = key => {
+    if (strict) throw new Error('任务派单来源无效：' + key);
+    return {};
+  };
+  const source = input.dispatchSource;
+  if (source === undefined) {
+    return input.delegatorBotId !== undefined || input.delegatorBotName !== undefined ? invalid('dispatchSource') : {};
+  }
+  if (source !== 'user' && source !== 'bot') return invalid('dispatchSource');
+  if (source === 'user') {
+    if (input.delegatorBotId !== undefined || input.delegatorBotName !== undefined) return invalid('delegatorBotId');
+    return { dispatchSource: source };
+  }
+  if (!validBotId(input.delegatorBotId)) return invalid('delegatorBotId');
+  if (input.delegatorBotName !== undefined && typeof input.delegatorBotName !== 'string') return invalid('delegatorBotName');
+  return { dispatchSource: source, delegatorBotId: input.delegatorBotId,
+    ...(input.delegatorBotName !== undefined ? { delegatorBotName: input.delegatorBotName.slice(0, 120) } : {}) };
+}
+
 function newTask(input) {
   const i = input || {};
   const task = {
@@ -68,7 +90,8 @@ function newTask(input) {
     error: '',
     chars: 0,
     ms: 0,
-    timeoutMs: i.timeoutMs || LIMITS.timeoutMs
+    timeoutMs: i.timeoutMs || LIMITS.timeoutMs,
+    ...dispatchProvenance(i, true)
   };
   for (const key of ['runId', 'hostId', 'screenDriverId', 'parentRunId', 'parentTaskId', 'dispatchApprovalId']) {
     if (i[key] !== undefined) {
@@ -104,7 +127,8 @@ function publicTask(t) {
     error: t.error,
     resultPending: t.resultPending === true,
     resultError: typeof t.resultError === 'string' ? t.resultError.slice(0, 800) : '',
-    preview: clip(t.output, 400)
+    preview: clip(t.output, 400),
+    ...dispatchProvenance(t, false)
   };
   for (const key of ['runId', 'hostId', 'screenDriverId', 'parentRunId', 'parentTaskId', 'dispatchApprovalId']) {
     if (typeof t[key] === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(t[key])) task[key] = t[key];

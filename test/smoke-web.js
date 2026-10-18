@@ -11,7 +11,9 @@ const { chromium } = require('playwright-core');
 
 const ROOT = path.join(__dirname, '..');
 const FILE = 'file://' + path.join(ROOT, 'renderer', 'index.html');
-const DOCS = path.join(ROOT, 'docs');
+// Keep this release's visual evidence beside the task worktree; do not
+// overwrite the historical docs screenshots while iterating on the graph.
+const DOCS = process.env.OPENBOT_UI_EVIDENCE_DIR || path.resolve(ROOT, '..', 'delegation-graph', 'ui-verification');
 // 版本号不写死：从 package.json 读，界面里的静态兜底值必须跟它一致（防漏改）
 const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
 
@@ -794,10 +796,12 @@ function exePath() {
     const state = { version: 6, activeId: 'bot_a', primaryBotId: 'bot_a', configOpen: false, view: 'chat',
       showProgress: true, showToolDetails: false, bots: [botA, botB], shared: { files: [], skills: [] } };
     const snapshots = {
-      bot_a: [{ id: 'task_a', botId: 'bot_a', botName: '调度 Bot', agentName: 'Codex', title: '同步结果', status: 'running', statusText: '执行中', preview: '', error: '' }],
+      bot_a: [{ id: 'task_a', botId: 'bot_a', botName: '调度 Bot', agentName: 'Codex', title: '同步结果', status: 'running', statusText: '执行中', preview: '', error: '', dispatchSource: 'bot', delegatorBotId: 'bot_b', delegatorBotName: '执行 Bot' }],
       bot_b: [
-        { id: 'task_b', botId: 'bot_b', botName: '执行 Bot', agentName: 'Pi Agent', title: '整理清单', status: 'done', statusText: '完成', preview: '已整理两项结果', error: '' },
-        { id: 'task_c', botId: 'bot_b', botName: '执行 Bot', agentName: 'Pi Agent', title: '中断任务', status: 'interrupted', statusText: '中断', preview: '', error: '应用退出，任务没跑完' }
+        { id: 'task_b', botId: 'bot_b', botName: '执行 Bot', agentName: 'Pi Agent', title: '整理清单', status: 'done', statusText: '完成', preview: '已整理两项结果', error: '', dispatchSource: 'user' },
+        { id: 'task_c', botId: 'bot_b', botName: '执行 Bot', agentName: 'Pi Agent', title: '中断任务', status: 'interrupted', statusText: '中断', preview: '', error: '应用退出，任务没跑完' },
+        { id: 'task_deleted', botId: 'bot_deleted', botName: '已删除 Bot', agentName: 'Pi Agent', title: '保留历史任务', status: 'done', statusText: '完成', preview: '结果仍可查看', error: '', dispatchSource: 'bot', delegatorBotId: 'bot_a', delegatorBotName: '调度 Bot' },
+        { id: 'task_source_missing', botId: 'bot_b', botName: '执行 Bot', agentName: 'Pi Agent', title: '来源 Bot 已离线', status: 'done', statusText: '完成', preview: '来源名称仍保留。', error: '', dispatchSource: 'bot', delegatorBotId: 'bot_gone', delegatorBotName: '历史调度 Bot' }
       ]
     };
     const handlers = { task: [], screen: [] };
@@ -844,6 +848,7 @@ function exePath() {
         ctl.deferBotA = false;
         return new Promise((resolve) => { ctl.listPending[id] = resolve; });
       }
+      if (!id) return Promise.resolve({ ok: true, tasks: Object.values(ctl.snapshots).flat() });
       return Promise.resolve({ ok: true, tasks: ctl.snapshots[id] || [] });
     };
     window.grokbot = {
@@ -888,6 +893,58 @@ function exePath() {
     taskDrawerText.includes('已完成') && taskDrawerText.includes('已中断') &&
     taskDrawerText.includes('所属 Bot：调度 Bot') && taskDrawerText.includes('所属 Bot：执行 Bot') &&
     taskDrawerText.includes('应用退出，任务没跑完'));
+  check('任务 tab 默认保留列表并提供关系图切换',
+    await v041Page.locator('[data-task-view="list"].on').count() === 1 &&
+    await v041Page.locator('[data-task-view="graph"]').count() === 1 &&
+    await v041Page.locator('.delegation-graph-root').count() === 0);
+  await v041Page.click('[data-task-view="graph"]');
+  await v041Page.waitForTimeout(180);
+  const graphDrawerText = await v041Page.locator('#org-body').innerText();
+  check('关系图按真实来源分组并显示接收 Bot、执行器与未知来源',
+    graphDrawerText.includes('调度 Bot') && graphDrawerText.includes('执行 Bot') &&
+    graphDrawerText.includes('Pi Agent') && graphDrawerText.includes('来源未记录') &&
+    await v041Page.locator('.delegation-group').count() >= 2 &&
+    await v041Page.locator('.delegation-edge-layer path.delegation-edge-unknown').count() >= 1);
+  check('已知但不在当前 Bot 列表的来源仍保留名称并使用实线',
+    (await v041Page.locator('[data-graph-actor="actor:bot:bot_gone"]').innerText()).includes('历史调度 Bot') &&
+    await v041Page.locator('[data-graph-actor="actor:bot:bot_gone"].is-unknown').count() === 0);
+  await v041Page.locator('[data-graph-task="task_b"]').click();
+  check('关系图点选任务显示结果摘要并可打开原 Bot 会话',
+    (await v041Page.locator('#delegation-task-detail').innerText()).includes('已整理两项结果') &&
+    await v041Page.locator('[data-graph-open="bot_b"]').isEnabled());
+  const graphScrollBefore = await v041Page.evaluate(() => {
+    const body = document.querySelector('#org-body');
+    const task = document.querySelector('[data-graph-task="task_b"]');
+    const maxScroll = Math.max(0, body.scrollHeight - body.clientHeight);
+    body.scrollTop = Math.min(160, maxScroll);
+    task.focus();
+    return body.scrollTop;
+  });
+  await v041Page.evaluate(() => window.__v041.emitTask({
+    id: 'task_b', botId: 'bot_b', botName: '执行 Bot', agentName: 'Pi Agent',
+    title: '整理清单', status: 'done', statusText: '完成', preview: '已整理两项结果（已确认）', error: '', dispatchSource: 'user'
+  }));
+  await v041Page.waitForTimeout(120);
+  check('任务更新重绘后保持选中、键盘焦点与抽屉滚动位置',
+    await v041Page.locator('[data-graph-task="task_b"].is-selected').count() === 1 &&
+    await v041Page.evaluate(() => document.activeElement && document.activeElement.dataset.graphTask === 'task_b') &&
+    await v041Page.evaluate((before) => document.querySelector('#org-body').scrollTop === before, graphScrollBefore));
+  await v041Page.locator('[data-graph-task="task_deleted"]').click();
+  check('已删接收 Bot 的任务保留详情但禁用打开会话',
+    (await v041Page.locator('#delegation-task-detail').innerText()).includes('已删除 Bot') &&
+    await v041Page.locator('#delegation-task-detail button').isDisabled());
+  await v041Page.setViewportSize({ width: 1200, height: 860 });
+  await v041Page.waitForTimeout(100);
+  await v041Page.screenshot({ path: path.join(DOCS, 'delegation-graph-wide.png') });
+  await v041Page.setViewportSize({ width: 900, height: 700 });
+  await v041Page.waitForTimeout(100);
+  check('关系图窄宽无横向溢出且仍可读',
+    await v041Page.evaluate(() => document.body.scrollWidth <= innerWidth) &&
+    await v041Page.locator('.delegation-graph-root').isVisible());
+  await v041Page.screenshot({ path: path.join(DOCS, 'delegation-graph-narrow.png') });
+  await v041Page.setViewportSize({ width: 1200, height: 760 });
+  await v041Page.click('[data-task-view="list"]');
+  await v041Page.waitForTimeout(100);
   check('任务可以定位到原 Bot 会话',
     await v041Page.locator('[data-task-open="bot_a"]').count() === 1);
   await v041Page.locator('[data-task-open="bot_a"]').click();

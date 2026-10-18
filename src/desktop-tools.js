@@ -47,12 +47,15 @@ class DesktopTools {
     if (previous !== id && this.primaryChanged) this.primaryChanged(previous, id);
     return { ok: true, primaryBotId: id };
   }
-  async dispatch(req, ctx = {}) {
+  async dispatch(req, ctx = {}, delegatorId) {
     if (this.executionHost) {
       this.executionHost.requireCapability('native-agent', executionTarget(req));
       if (req.screenDriverId !== undefined || req.screenId !== undefined) fail('本机执行器没有绑定 OpenBot 浏览器屏幕', 'EXECUTION_TARGET_MISMATCH');
     }
     const bot = this.bot(req.botId);
+    // Only depsFor's runner closure supplies the source; request/context fields
+    // are tool input and cannot identify the Bot that made the delegation.
+    const delegator = delegatorId === undefined ? null : this.bot(delegatorId);
     const instruction = String(req.instruction || '').trim();
     if (!instruction) fail('先说清要它做什么');
     const agentId = req.agentId || (bot.agent && bot.agent.id);
@@ -64,6 +67,7 @@ class DesktopTools {
       model: bot.agent && bot.agent.id === spec.id ? bot.agent.model : '', transport,
       title: req.title, instruction, cwd: this.store.ensureWork(bot.id), timeoutMs: tasks.LIMITS.timeoutMs, attach: [],
       ...(this.executionHost ? { hostId: this.executionHost.describe().id } : {}),
+      ...(delegator ? { dispatchSource: 'bot', delegatorBotId: delegator.id, delegatorBotName: delegator.name || '' } : {}),
       parentRunId: ctx.runId, parentTaskId: ctx.actionTaskId || ctx.taskId, dispatchApprovalId: ctx.approvalId });
     task.runId = task.id;
     task.prompt = tasks.composeDispatchPrompt({ bot, task, files: [] });
@@ -161,7 +165,7 @@ class DesktopTools {
       },
       getPrimary: () => self.getState().primaryBotId,
       setPrimary: id => { admin(); return self.setPrimary(id); },
-      dispatch: (req, ctx) => { admin(); return self.dispatch(req, ctx); },
+      dispatch: (req, ctx) => { admin(); return self.dispatch(req, ctx, runnerId); },
       listTasks: req => { if (req.botId) scoped(req.botId); else admin(); return self.board.list(req.botId || '').slice(0, req.limit || 10); },
       waitTask: async (id, ms, ctx) => { admin(); const task = await self.waitTask(id, ms, ctx && ctx.signal); check(ctx && ctx.signal); admin(); return task; },
       cancelTask: id => { admin(); return unwrap(self.board.cancel(id)); },

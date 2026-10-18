@@ -913,6 +913,7 @@ function registerIpc() {
       botName: bot.name,
       agentId: spec.id,
       agentName: spec.name,
+      dispatchSource: 'user',
       model: bot.agent && bot.agent.id === spec.id ? bot.agent.model : '',
       transport,
       title: r.title,
