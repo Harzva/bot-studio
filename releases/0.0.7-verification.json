@@ -7,7 +7,7 @@
   "generatedAt": "2026-10-18T06:15:04.680052+00:00",
   "runtimeSourceCommit": "0ae030645014aa6b57444fc1279ad8b118a23ab9",
   "verifiedSourceCommit": "0ae030645014aa6b57444fc1279ad8b118a23ab9",
-  "sourceRef": null,
+  "sourceRef": "refs/tags/v0.0.7",
   "sourceSha256": "681cc9a3e1159e0183665517e5c799848cca371980f66ada8e7ff486e15b985c",
   "productionSha256": "74ea31aa2b4720cc816da314c860a447fe23c28b2d680a8280ef59ce1225e50b",
   "dmgSha256": "fce43ed8bcc0b8308676b0fd633e57eecb3b5f6a9fdf6ee371cb57f810607394",
@@ -1115,7 +1115,7 @@
     "detachExitCode": 0
   },
   "priorAttempts": "releases/0.0.7-prior-attempts.json",
-  "acceptanceDecision": "Small local prototype acceptance passed on the actual packaged App. Ready for local source freeze; full OS desktops, remote routing and full L3/L4 are not claimed.",
+  "acceptanceDecision": "Small prototype delivered locally. Actual packaged App, required deterministic checks and two bounded real-provider suites passed; no remote publication.",
   "limitations": [
     "Screens are Chromium browsers, not full OS desktops.",
     "Local host identity belongs to a data installation, not globally unique hardware.",
@@ -1215,5 +1215,9 @@
       "Only the captured viewport is visually assessed."
     ],
     "filesChanged": false
-  }
+  },
+  "sourceCommit": "5e0d39b1406491bb65b0e4a31a6af7e5d805da8a",
+  "tag": "v0.0.7",
+  "deliveryStatus": "delivered",
+  "sourceArchiveNote": "The actual source tag contains the verified pre-delivery record. This post-delivery sidecar adds the tag and delivery metadata; runtime files remain identical."
 }

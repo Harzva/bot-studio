@@ -11,7 +11,7 @@
     "version": "0.0.7",
     "iteration": 7,
     "stage": "preview",
-    "status": "verified",
+    "status": "released",
     "date": "2026-10-18",
     "features": [
       "thin local ExecutionHost and browser ScreenDriver adapters",
@@ -81,14 +81,21 @@
       {
         "kind": "macOS-arm64-dmg",
         "file": "OpenBot-0.0.7-arm64.dmg",
-        "status": "verified-local",
+        "status": "local-delivered",
         "sha256": "fce43ed8bcc0b8308676b0fd633e57eecb3b5f6a9fdf6ee371cb57f810607394",
         "bytes": 158376542
+      },
+      {
+        "kind": "source-archive",
+        "file": "OpenBot-0.0.7-source.zip",
+        "status": "local-delivered",
+        "sha256": "bfa61b83409b1cbd34634ac5c59a85f90db879e537335233601ac318e5ee8580",
+        "bytes": 3595554
       }
     ],
-    "sourceCommit": null,
-    "sourceRef": null,
-    "tag": null,
+    "sourceCommit": "5e0d39b1406491bb65b0e4a31a6af7e5d805da8a",
+    "sourceRef": "refs/tags/v0.0.7",
+    "tag": "v0.0.7",
     "publication": {
       "status": "deferred",
       "reason": "Local prototype first; no new request to publish.",
@@ -104,7 +111,72 @@
     ],
     "runtimeSourceCommit": "0ae030645014aa6b57444fc1279ad8b118a23ab9",
     "sourceSha256": "681cc9a3e1159e0183665517e5c799848cca371980f66ada8e7ff486e15b985c",
-    "productionSha256": "74ea31aa2b4720cc816da314c860a447fe23c28b2d680a8280ef59ce1225e50b"
+    "productionSha256": "74ea31aa2b4720cc816da314c860a447fe23c28b2d680a8280ef59ce1225e50b",
+    "deliveredAt": "2026-10-18T06:16:21.092299+00:00",
+    "delivery": {
+      "kind": "local",
+      "status": "delivered",
+      "directory": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/outputs",
+      "assetsVerified": true,
+      "assets": [
+        {
+          "name": "OpenBot-0.0.7-app-tests.log",
+          "size": 4946,
+          "sha256": "bfae29a4e72a37f59d20be8a802ce19e92ddfaab2d0e49a6d26f1ed5c34f31ea"
+        },
+        {
+          "name": "OpenBot-0.0.7-arm64.dmg",
+          "size": 158376542,
+          "sha256": "fce43ed8bcc0b8308676b0fd633e57eecb3b5f6a9fdf6ee371cb57f810607394"
+        },
+        {
+          "name": "OpenBot-0.0.7-live-tests.json",
+          "size": 5406,
+          "sha256": "fe00fae15dfa9268ad4ffbadad00f349a94a655deb85b09017ec939a98342ff9"
+        },
+        {
+          "name": "OpenBot-0.0.7-notes.txt",
+          "size": 2944,
+          "sha256": "573c74f050ab625f36e8dc90a6b86a1de8b31831afaf7a7e566eedba8131f627"
+        },
+        {
+          "name": "OpenBot-0.0.7-preview.png",
+          "size": 94192,
+          "sha256": "a1f73dfe5bbefb3e75a18dad0704214940c0aa59e519c2891ee236ded1419010"
+        },
+        {
+          "name": "OpenBot-0.0.7-prior-attempts.json",
+          "size": 2684,
+          "sha256": "aea39149bd4243eea7a00767b0fd48ddee0ccf422884c855a68f8ec232fc51b1"
+        },
+        {
+          "name": "OpenBot-0.0.7-source.zip",
+          "size": 3595554,
+          "sha256": "bfa61b83409b1cbd34634ac5c59a85f90db879e537335233601ac318e5ee8580"
+        },
+        {
+          "name": "OpenBot-0.0.7-unit-tests.log",
+          "size": 49577,
+          "sha256": "048ed2569bae5f8fbe984b8dc046d828863a52d87d07a6f93139c78ba774e463"
+        },
+        {
+          "name": "OpenBot-0.0.7-verification.json",
+          "size": 38841,
+          "sha256": "97f8ccc0abec7a93e17a709fef33944608f7bfb4c9de239631be4f9690bf2cac"
+        },
+        {
+          "name": "OpenBot-0.0.7-web-tests.log",
+          "size": 4478,
+          "sha256": "a5737349e4f2dec88ad38aa97c0378f551c81494f6ffeccb1f2df19399b1a6e6"
+        },
+        {
+          "name": "OpenBot-0.0.7-SHA256SUMS.txt",
+          "size": 940,
+          "sha256": "fbbd8b697f5cfff9de35c63b67855c8f205120f2236ac42c662966698f29120b"
+        }
+      ],
+      "integration": "Isolated local release branch; concurrent WorkBuddy main-worktree changes were left untouched."
+    }
   },
   "history": [
     {
@@ -998,9 +1070,9 @@
   ],
   "planning": {
     "status": "planned",
-    "firstFutureIteration": 7,
+    "firstFutureIteration": 8,
     "lastPlannedIteration": 100,
-    "firstFutureVersion": "0.0.7",
+    "firstFutureVersion": "0.0.8",
     "lastPlannedVersion": "0.0.100",
     "createTagsInAdvance": false,
     "countEmptyCommitsAsIterations": false,
