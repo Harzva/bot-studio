@@ -345,14 +345,15 @@ function runDesktopToolChat(event, streamId, req, bot, eff) {
               const state = await screens.waitForAgent(id, { signal });
               desktopTools.assertScope(bot.id, id);
               if (before.owner === 'human') { toolHistory.status(streamId, 'running'); sendEvent({ type: 'resumed', screenBotId: id }); }
-              if (before.owner === 'human' || !observations.has(id) || observations.get(id) !== state.generation) {
+              const observed = observations.get(id);
+              if (before.owner === 'human' || !observed || observed.generation !== state.generation) {
                 const shot = await screens.capture(id, { actor: 'agent', signal });
                 desktopTools.assertScope(bot.id, id);
                 if (!shot.ok) {
                   if (['STALE_SCREEN', 'SCREEN_TAKEN_OVER'].includes(shot.code)) continue;
                   throw Object.assign(new Error(shot.message), { code: shot.code || 'SCREEN_ERROR' });
                 }
-                observations.set(id, shot.generation);
+                observations.set(id, { generation: shot.generation, inputRevision: shot.inputRevision });
                 messages.push({ role: 'user', content: [{ type: 'text', text: '控制权已变化。这是屏幕 ' + id + ' 的最新画面，请基于当前画面重新决定，勿重放旧动作。' },
                   { type: 'image_url', image_url: { url: shot.dataUrl } }] });
               }

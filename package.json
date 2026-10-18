@@ -1,7 +1,7 @@
 {
   "name": "openbot",
   "productName": "OpenBot",
-  "version": "0.0.3",
+  "version": "0.0.4",
   "description": "OpenBot - local AI bots, private workspaces and task execution",
   "main": "main.js",
   "license": "MIT",
@@ -15,7 +15,8 @@
     "test:app": "bash test/smoke-app.sh",
     "build:mac": "bash scripts/build-mac.sh",
     "test:release": "node scripts/release-check.js",
-    "node": "node node/index.js"
+    "node": "node node/index.js",
+    "test:observation": "node test/screen-observation.e2e.js"
   },
   "devDependencies": {
     "@electron/packager": "^20.3.0",

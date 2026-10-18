@@ -8,19 +8,20 @@
     "releaseByIterationCount": false
   },
   "current": {
-    "version": "0.0.3",
-    "iteration": 3,
+    "version": "0.0.4",
+    "iteration": 4,
     "stage": "preview",
-    "status": "released",
+    "status": "candidate",
     "date": "2026-10-18",
     "repository": "https://github.com/Harzva/openbot",
+    "repositoryVisibility": "private",
     "features": [
-      "thin Pi Agent adapter with shared OpenBot tool policy",
-      "per-Bot model and Harness selection",
-      "explicit model/framework and CLI subscription health probes",
-      "pinned framework and adapter versions with runtime provenance",
-      "production dependency packaging and verification",
-      "execution-host choice and three-market architecture"
+      "post-input renderer barrier and fenced repaint observations",
+      "consumed observation and revision-bound input permission",
+      "cross-round blind retry blocking before authorization",
+      "structured action-applied and observation-needed receipts",
+      "observation sequence audit metadata",
+      "native Electron observation-order acceptance"
     ],
     "framework": {
       "id": "pi",
@@ -31,139 +32,34 @@
     },
     "validation": {
       "unit": {
-        "status": "passed",
-        "command": "npm test",
-        "passed": 521,
-        "total": 521,
-        "evidence": "releases/0.0.3-verification.json"
+        "status": "pending"
       },
       "web": {
-        "status": "passed",
-        "command": "npm run test:web",
-        "passed": 87,
-        "total": 87,
-        "evidence": "releases/0.0.3-verification.json"
+        "status": "pending"
       },
       "packagedNative": {
-        "status": "passed",
-        "command": "npm run test:computer-use",
-        "passed": 16,
-        "total": 16,
-        "evidence": "releases/0.0.3-verification.json"
+        "status": "pending"
+      },
+      "packagedObservation": {
+        "status": "pending"
       },
       "appSmoke": {
-        "status": "passed",
-        "command": "npm run test:app",
-        "passed": 100,
-        "failed": 0,
-        "evidence": "releases/0.0.3-verification.json"
+        "status": "pending"
       },
       "releaseIntegrity": {
-        "status": "passed",
-        "command": "npm run test:release",
-        "evidence": "releases/0.0.3-verification.json",
-        "checks": [
-          "runtime source/ASAR fingerprint",
-          "production dependency closure: 87 packages",
-          "ad-hoc code signature",
-          "DMG integrity",
-          "read-only mounted App matches build"
-        ]
+        "status": "pending"
       },
       "packagedLiveProviders": {
-        "status": "passed",
-        "command": "node test/live-providers.e2e.js",
-        "passed": 8,
-        "total": 8,
-        "evidence": "releases/0.0.3-verification.json"
+        "status": "pending"
       }
     },
-    "artifacts": [
-      {
-        "kind": "macOS-arm64-dmg",
-        "file": "OpenBot-0.0.3-arm64.dmg",
-        "status": "released",
-        "sha256": "87ab836e65b4a2c0f838256b63f90ea9f79ef4ac44f992500a73d35775cc2e46",
-        "bytes": 158035772
-      },
-      {
-        "kind": "source-archive",
-        "file": "OpenBot-0.0.3-source.zip",
-        "status": "released",
-        "bytes": 3507834,
-        "sha256": "7bfcedf054a346cce77d7e4420203409c2e4a54527f2d0a65a4322d14d5fbbce"
-      }
-    ],
+    "artifacts": [],
     "limitations": [
-      "Browser work screens are Chromium rather than full operating-system desktops.",
-      "Post-action screenshot freshness and exactly-once business outcomes are not formally guaranteed.",
-      "Health is a time-limited minimal request check, not a full tool/vision compatibility matrix.",
-      "DeepSeek Harness adapter, full marketplaces, standalone framework updater, remote screen execution, cross-device and full L3/L4 acceptance remain pending."
-    ],
-    "verifiedAt": "2026-10-18T03:01:45.291836+00:00",
-    "runtimeSourceCommit": "251dce183fcd283a9fe797dd4009dfb96df66611",
-    "sourceSha256": "3f6287d16f82aef3c62420281b48ded0118ca62c36787bbb380d0e1a0bad876e",
-    "productionSha256": "74ea31aa2b4720cc816da314c860a447fe23c28b2d680a8280ef59ce1225e50b",
-    "repositoryVisibility": "private",
-    "sourceCommit": "e77db8cc8c9749378325cbaf4132b1c1767317ce",
-    "sourceRef": "refs/tags/v0.0.3",
-    "tag": "v0.0.3",
-    "releaseUrl": "https://github.com/Harzva/openbot/releases/tag/v0.0.3",
-    "deliveredAt": "2026-10-18T03:09:03.072255+00:00",
-    "publication": {
-      "status": "published",
-      "prerelease": true,
-      "tag": "v0.0.3",
-      "releaseUrl": "https://github.com/Harzva/openbot/releases/tag/v0.0.3",
-      "publishedAt": "2026-10-18T03:07:54Z",
-      "assetsVerified": true,
-      "assetVerification": "remote names and sizes match; uploaded state verified in draft; local checksums verified",
-      "remoteDigestsVerified": false,
-      "assets": [
-        {
-          "name": "OpenBot-0.0.3-arm64.dmg",
-          "size": 158035772,
-          "sha256": "87ab836e65b4a2c0f838256b63f90ea9f79ef4ac44f992500a73d35775cc2e46",
-          "downloadUrl": "https://github.com/Harzva/openbot/releases/download/v0.0.3/OpenBot-0.0.3-arm64.dmg"
-        },
-        {
-          "name": "OpenBot-0.0.3-source.zip",
-          "size": 3507834,
-          "sha256": "7bfcedf054a346cce77d7e4420203409c2e4a54527f2d0a65a4322d14d5fbbce",
-          "downloadUrl": "https://github.com/Harzva/openbot/releases/download/v0.0.3/OpenBot-0.0.3-source.zip"
-        },
-        {
-          "name": "OpenBot-0.0.3-verification.json",
-          "size": 12770,
-          "sha256": "577eabf2119c96b0993b47fd2f20e7fb972753e6509b8ad78c8c3b687d606b47",
-          "downloadUrl": "https://github.com/Harzva/openbot/releases/download/v0.0.3/OpenBot-0.0.3-verification.json"
-        },
-        {
-          "name": "OpenBot-0.0.3-live-tests.json",
-          "size": 5553,
-          "sha256": "ff356aded75ae66b08171b540c0449c960dba1f141da9fd78eb58435ee1a171f",
-          "downloadUrl": "https://github.com/Harzva/openbot/releases/download/v0.0.3/OpenBot-0.0.3-live-tests.json"
-        },
-        {
-          "name": "OpenBot-0.0.3-notes.txt",
-          "size": 2239,
-          "sha256": "33339bd4092da694a79a54ee5c1794ab3c985c5b7c0f397ff93c9e69e1152321",
-          "downloadUrl": "https://github.com/Harzva/openbot/releases/download/v0.0.3/OpenBot-0.0.3-notes.txt"
-        },
-        {
-          "name": "OpenBot-0.0.3-preview.png",
-          "size": 194814,
-          "sha256": "b9653a45bbb27c18d1cc2a6ff985311c778315c2d9101aebe0943a09ab7c6b33",
-          "downloadUrl": "https://github.com/Harzva/openbot/releases/download/v0.0.3/OpenBot-0.0.3-preview.png"
-        },
-        {
-          "name": "OpenBot-0.0.3-SHA256SUMS.txt",
-          "size": 557,
-          "sha256": "4112bece503c9fa83a7abc8aa7430f8f2c4cfded0cc83978010c100cae5fa88a",
-          "downloadUrl": "https://github.com/Harzva/openbot/releases/download/v0.0.3/OpenBot-0.0.3-SHA256SUMS.txt"
-        }
-      ]
-    }
+      "Browser work screens remain Chromium rather than full operating-system desktops.",
+      "An ordered post-input repaint does not prove arbitrary timers, network effects or business completion, nor exactly-once outcomes.",
+      "Cancellation while the underlying input is still unacknowledged can leave the external effect uncertain; no automatic replay is attempted.",
+      "Full marketplaces, DeepSeek Harness adapter, standalone framework updater, remote screen execution and full L3/L4 acceptance remain pending."
+    ]
   },
   "history": [
     {
@@ -390,13 +286,171 @@
       },
       "sourceRef": "refs/tags/v0.0.2",
       "releaseUrl": "https://github.com/Harzva/openbot/releases/tag/v0.0.2"
+    },
+    {
+      "version": "0.0.3",
+      "iteration": 3,
+      "stage": "preview",
+      "status": "released",
+      "date": "2026-10-18",
+      "repository": "https://github.com/Harzva/openbot",
+      "features": [
+        "thin Pi Agent adapter with shared OpenBot tool policy",
+        "per-Bot model and Harness selection",
+        "explicit model/framework and CLI subscription health probes",
+        "pinned framework and adapter versions with runtime provenance",
+        "production dependency packaging and verification",
+        "execution-host choice and three-market architecture"
+      ],
+      "framework": {
+        "id": "pi",
+        "package": "@earendil-works/pi-agent-core",
+        "version": "1.3.0",
+        "adapterVersion": "0.1.0",
+        "updatePolicy": "verified-release"
+      },
+      "validation": {
+        "unit": {
+          "status": "passed",
+          "command": "npm test",
+          "passed": 521,
+          "total": 521,
+          "evidence": "releases/0.0.3-verification.json"
+        },
+        "web": {
+          "status": "passed",
+          "command": "npm run test:web",
+          "passed": 87,
+          "total": 87,
+          "evidence": "releases/0.0.3-verification.json"
+        },
+        "packagedNative": {
+          "status": "passed",
+          "command": "npm run test:computer-use",
+          "passed": 16,
+          "total": 16,
+          "evidence": "releases/0.0.3-verification.json"
+        },
+        "appSmoke": {
+          "status": "passed",
+          "command": "npm run test:app",
+          "passed": 100,
+          "failed": 0,
+          "evidence": "releases/0.0.3-verification.json"
+        },
+        "releaseIntegrity": {
+          "status": "passed",
+          "command": "npm run test:release",
+          "evidence": "releases/0.0.3-verification.json",
+          "checks": [
+            "runtime source/ASAR fingerprint",
+            "production dependency closure: 87 packages",
+            "ad-hoc code signature",
+            "DMG integrity",
+            "read-only mounted App matches build"
+          ]
+        },
+        "packagedLiveProviders": {
+          "status": "passed",
+          "command": "node test/live-providers.e2e.js",
+          "passed": 8,
+          "total": 8,
+          "evidence": "releases/0.0.3-verification.json"
+        }
+      },
+      "artifacts": [
+        {
+          "kind": "macOS-arm64-dmg",
+          "file": "OpenBot-0.0.3-arm64.dmg",
+          "status": "released",
+          "sha256": "87ab836e65b4a2c0f838256b63f90ea9f79ef4ac44f992500a73d35775cc2e46",
+          "bytes": 158035772
+        },
+        {
+          "kind": "source-archive",
+          "file": "OpenBot-0.0.3-source.zip",
+          "status": "released",
+          "bytes": 3507834,
+          "sha256": "7bfcedf054a346cce77d7e4420203409c2e4a54527f2d0a65a4322d14d5fbbce"
+        }
+      ],
+      "limitations": [
+        "Browser work screens are Chromium rather than full operating-system desktops.",
+        "Post-action screenshot freshness and exactly-once business outcomes are not formally guaranteed.",
+        "Health is a time-limited minimal request check, not a full tool/vision compatibility matrix.",
+        "DeepSeek Harness adapter, full marketplaces, standalone framework updater, remote screen execution, cross-device and full L3/L4 acceptance remain pending."
+      ],
+      "verifiedAt": "2026-10-18T03:01:45.291836+00:00",
+      "runtimeSourceCommit": "251dce183fcd283a9fe797dd4009dfb96df66611",
+      "sourceSha256": "3f6287d16f82aef3c62420281b48ded0118ca62c36787bbb380d0e1a0bad876e",
+      "productionSha256": "74ea31aa2b4720cc816da314c860a447fe23c28b2d680a8280ef59ce1225e50b",
+      "repositoryVisibility": "private",
+      "sourceCommit": "e77db8cc8c9749378325cbaf4132b1c1767317ce",
+      "sourceRef": "refs/tags/v0.0.3",
+      "tag": "v0.0.3",
+      "releaseUrl": "https://github.com/Harzva/openbot/releases/tag/v0.0.3",
+      "deliveredAt": "2026-10-18T03:09:03.072255+00:00",
+      "publication": {
+        "status": "published",
+        "prerelease": true,
+        "tag": "v0.0.3",
+        "releaseUrl": "https://github.com/Harzva/openbot/releases/tag/v0.0.3",
+        "publishedAt": "2026-10-18T03:07:54Z",
+        "assetsVerified": true,
+        "assetVerification": "remote names and sizes match; uploaded state verified in draft; local checksums verified",
+        "remoteDigestsVerified": false,
+        "assets": [
+          {
+            "name": "OpenBot-0.0.3-arm64.dmg",
+            "size": 158035772,
+            "sha256": "87ab836e65b4a2c0f838256b63f90ea9f79ef4ac44f992500a73d35775cc2e46",
+            "downloadUrl": "https://github.com/Harzva/openbot/releases/download/v0.0.3/OpenBot-0.0.3-arm64.dmg"
+          },
+          {
+            "name": "OpenBot-0.0.3-source.zip",
+            "size": 3507834,
+            "sha256": "7bfcedf054a346cce77d7e4420203409c2e4a54527f2d0a65a4322d14d5fbbce",
+            "downloadUrl": "https://github.com/Harzva/openbot/releases/download/v0.0.3/OpenBot-0.0.3-source.zip"
+          },
+          {
+            "name": "OpenBot-0.0.3-verification.json",
+            "size": 12770,
+            "sha256": "577eabf2119c96b0993b47fd2f20e7fb972753e6509b8ad78c8c3b687d606b47",
+            "downloadUrl": "https://github.com/Harzva/openbot/releases/download/v0.0.3/OpenBot-0.0.3-verification.json"
+          },
+          {
+            "name": "OpenBot-0.0.3-live-tests.json",
+            "size": 5553,
+            "sha256": "ff356aded75ae66b08171b540c0449c960dba1f141da9fd78eb58435ee1a171f",
+            "downloadUrl": "https://github.com/Harzva/openbot/releases/download/v0.0.3/OpenBot-0.0.3-live-tests.json"
+          },
+          {
+            "name": "OpenBot-0.0.3-notes.txt",
+            "size": 2239,
+            "sha256": "33339bd4092da694a79a54ee5c1794ab3c985c5b7c0f397ff93c9e69e1152321",
+            "downloadUrl": "https://github.com/Harzva/openbot/releases/download/v0.0.3/OpenBot-0.0.3-notes.txt"
+          },
+          {
+            "name": "OpenBot-0.0.3-preview.png",
+            "size": 194814,
+            "sha256": "b9653a45bbb27c18d1cc2a6ff985311c778315c2d9101aebe0943a09ab7c6b33",
+            "downloadUrl": "https://github.com/Harzva/openbot/releases/download/v0.0.3/OpenBot-0.0.3-preview.png"
+          },
+          {
+            "name": "OpenBot-0.0.3-SHA256SUMS.txt",
+            "size": 557,
+            "sha256": "4112bece503c9fa83a7abc8aa7430f8f2c4cfded0cc83978010c100cae5fa88a",
+            "downloadUrl": "https://github.com/Harzva/openbot/releases/download/v0.0.3/OpenBot-0.0.3-SHA256SUMS.txt"
+          }
+        ]
+      }
     }
   ],
   "planning": {
     "status": "planned",
-    "firstFutureIteration": 4,
+    "firstFutureIteration": 5,
     "lastPlannedIteration": 100,
-    "firstFutureVersion": "0.0.4",
+    "firstFutureVersion": "0.0.5",
     "lastPlannedVersion": "0.0.100",
     "createTagsInAdvance": false,
     "countEmptyCommitsAsIterations": false,

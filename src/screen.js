@@ -23,6 +23,11 @@ const MAX_TEXT = 2000;          // 一次最多模拟输入 2000 字
 const FRAME_ATTEMPTS = 3;
 const FRAME_RETRY_MS = 80;
 const FRAME_WAIT_MS = 400;      // 首帧短等待；不让没有画面的截图长期占住操作队列
+const POST_INPUT_FRAME_WAIT_MS = 1500;
+// Fixed application-owned code, never interpolated with page or model content.
+// A renderer barrier and a subsequent repaint establish ordering, not completion
+// of arbitrary page timers, network requests or business effects.
+const RENDER_BARRIER = 'new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))';
 
 // 只放行这些按键：够用（提交 / 切焦点 / 关闭弹层），也不至于变成万能遥控器
 const KEYS = ['Enter', 'Tab', 'Escape', 'Backspace', 'Up', 'Down', 'Left', 'Right', 'Space'];
@@ -191,6 +196,7 @@ class ScreenManager {
     const o = opts || {};
     this.dir = path.resolve(o.dir || process.cwd());
     this.loadTimeout = Number.isFinite(o.loadTimeout) && o.loadTimeout > 0 ? o.loadTimeout : LOAD_TIMEOUT;
+    this.postInputFrameWaitMs = Number.isFinite(o.postInputFrameWaitMs) && o.postInputFrameWaitMs > 0 ? o.postInputFrameWaitMs : POST_INPUT_FRAME_WAIT_MS;
     this.log = typeof o.log === 'function' ? o.log : () => {};
     this.createWindow = typeof o.createWindow === 'function' ? o.createWindow : defaultCreateWindow;
     this.sessions = new Map();
@@ -261,6 +267,11 @@ class ScreenManager {
       owner: 'agent',
       visible: false,
       observedGeneration: null,
+      inputRevision: 0,
+      observedRevision: null,
+      freshRevision: 0,
+      paintSequence: 0,
+      frameWaiters: new Set(),
       queue: Promise.resolve(),
       pending: 0,
       waiters: new Set(),
@@ -274,18 +285,27 @@ class ScreenManager {
       lastAt: 0,
       lastError: '',
       lastFrame: null,
+      lastFrameRevision: null,
+      lastFrameGeneration: null,
       loading: false
     };
-    // 离屏渲染：留最后一帧兜底（capturePage 偶尔在首帧前返回空图）
+    // Cached paints are scoped to the current input revision and control epoch.
+    // Post-input Agent observations additionally require their own repaint fence.
     try {
       win.webContents.on('paint', (_e, _dirty, image) => {
-        if (image && !image.isEmpty()) s.lastFrame = image;
+        if (s.closed || !image || image.isEmpty()) return;
+        s.paintSequence++;
+        s.lastFrame = image;
+        s.lastFrameRevision = s.inputRevision;
+        s.lastFrameGeneration = s.generation;
+        const frame = { image, sequence: s.paintSequence, generation: s.generation, inputRevision: s.inputRevision };
+        for (const waiter of Array.from(s.frameWaiters)) waiter(frame);
       });
     } catch (e) {}
     try {
       win.webContents.on('page-title-updated', (_e, title) => { s.title = String(title || ''); });
       win.webContents.on('did-navigate', (_e, url) => {
-        if (isWebUrl(url)) { s.url = String(url || ''); s.observedGeneration = null; }
+        if (isWebUrl(url)) { s.url = String(url || ''); s.observedGeneration = null; s.observedRevision = null; }
       });
     } catch (e) {}
     try { this._secureWindow(win, s); } catch (e) {
@@ -308,8 +328,13 @@ class ScreenManager {
     return Object.assign(new Error(message), { code });
   }
 
-  _error(error) {
-    return { ok: false, code: (error && error.code) || 'SCREEN_ERROR', message: (error && error.message) || String(error) };
+  _error(error, ticket) {
+    const result = { ok: false, code: (error && error.code) || 'SCREEN_ERROR', message: (error && error.message) || String(error) };
+    if ((ticket && ticket.actionApplied) || (error && error.actionApplied)) {
+      result.actionApplied = true;
+      if (ticket) result.inputRevision = ticket.inputRevision;
+    }
+    return result;
   }
 
   _opts(opts) {
@@ -326,8 +351,9 @@ class ScreenManager {
     if (ticket.generation !== s.generation) throw this._failure('STALE_SCREEN', '屏幕控制权或页面已变化，请重新截图后继续');
     if (ticket.actor === 'agent' && s.owner !== 'agent') throw this._failure('SCREEN_TAKEN_OVER', '你已接管这个屏幕，Bot 正在等待交还');
     if (ticket.actor === 'human' && input && s.owner !== 'human') throw this._failure('SCREEN_NOT_TAKEN_OVER', '请先接管这个屏幕再操作');
-    if (input && ticket.actor === 'agent' && ticket.needsObservation) {
-      if (!Number.isInteger(ticket.observedGeneration) || ticket.observedGeneration !== s.generation || s.observedGeneration !== s.generation) {
+    if (input && ticket.actor === 'agent' && ticket.needsObservation && !ticket.observationConsumed) {
+      if (!Number.isInteger(ticket.observedGeneration) || ticket.observedGeneration !== s.generation ||
+          ticket.inputRevision !== s.inputRevision || s.observedGeneration !== s.generation || s.observedRevision !== s.inputRevision) {
         throw this._failure('SCREEN_NEEDS_OBSERVATION', '操作前需要重新观察当前屏幕；请先截图，再使用截图的 generation');
       }
     }
@@ -356,7 +382,9 @@ class ScreenManager {
   _enqueue(s, opts, operation, needsObservation) {
     let o;
     try { o = this._opts(opts); } catch (e) { return Promise.resolve(this._error(e)); }
-    const ticket = { actor: o.actor, signal: o.signal, generation: s.generation, observedGeneration: o.generation, needsObservation: !!needsObservation };
+    const ticket = { actor: o.actor, signal: o.signal, generation: s.generation, observedGeneration: o.generation,
+      inputRevision: Number.isInteger(o.inputRevision) ? o.inputRevision : s.inputRevision, needsObservation: !!needsObservation,
+      actionState: o.actionState };
     s.pending++;
     const pending = s.queue.then(async () => {
       this._guard(s, ticket, !!needsObservation);
@@ -372,9 +400,9 @@ class ScreenManager {
         if (o.signal) o.signal.removeEventListener('abort', forwardAbort);
         if (s.activeOperation === active) s.activeOperation = null;
       }
-    }).catch((error) => this._error(error)).finally(() => { s.pending--; });
+    }).catch((error) => this._error(error, ticket)).finally(() => { s.pending--; });
     s.queue = pending.then(() => undefined, () => undefined);
-    return o.signal ? this._await(pending, o.signal).catch((error) => this._error(error)) : pending;
+    return o.signal ? this._await(pending, o.signal).catch((error) => this._error(error, ticket)) : pending;
   }
 
   /** 开 / 换页面；未传 actor 的旧调用保持兼容。 */
@@ -389,6 +417,7 @@ class ScreenManager {
       s.loading = true;
       s.lastError = '';
       s.observedGeneration = null;
+      s.observedRevision = null;
       s.lastFrame = null;
       const wc = s.win.webContents;
       let timer;
@@ -434,6 +463,40 @@ class ScreenManager {
     } catch (e) {}
   }
 
+  async _postInputFrame(s, ticket, signal) {
+    const wc = s.win.webContents;
+    if (typeof wc.executeJavaScript !== 'function' || typeof wc.invalidate !== 'function') {
+      throw this._failure('OBSERVATION_UNAVAILABLE', '当前屏幕后端不能确认动作后的重绘；请勿重复动作');
+    }
+    const revision = s.inputRevision;
+    const deadline = Date.now() + this.postInputFrameWaitMs;
+    const wait = async (promise) => {
+      let timer;
+      try {
+        return await this._await(Promise.race([
+          promise,
+          new Promise((_resolve, reject) => { timer = setTimeout(() => reject(this._failure('OBSERVATION_TIMEOUT', '动作后未能在限定时间取得新画面；请重新观察，勿重复动作')), Math.max(0, deadline - Date.now())); })
+        ]), signal);
+      } finally { clearTimeout(timer); }
+    };
+    this._guard(s, ticket, false);
+    await wait(Promise.resolve().then(() => wc.executeJavaScript(RENDER_BARRIER)));
+    this._guard(s, ticket, false);
+    if (revision !== s.inputRevision) throw this._failure('STALE_SCREEN', '观察期间屏幕输入已变化，请重新截图');
+    const baseline = s.paintSequence;
+    let listener;
+    try {
+      // Register before invalidate(): an immediate repaint must not be missed.
+      return await wait(new Promise((resolve, reject) => {
+        listener = frame => {
+          if (frame.sequence > baseline && frame.generation === ticket.generation && frame.inputRevision === revision) resolve(frame);
+        };
+        s.frameWaiters.add(listener);
+        try { this._guard(s, ticket, false); wc.invalidate(); } catch (error) { reject(error); }
+      }));
+    } finally { s.frameWaiters.delete(listener); }
+  }
+
   /** 截图：默认落盘。human 可用于预览，agent 仅在拥有控制权时观察。 */
   async capture(botId, opts) {
     if (!validBotId(botId)) return { ok: false, code: 'BAD_BOT_ID', message: '机器人 ID 无效' };
@@ -441,8 +504,19 @@ class ScreenManager {
     if (!s) return { ok: false, code: 'SCREEN_NOT_RUNNING', message: '虚拟屏幕还没启动' };
     return this._enqueue(s, opts, async (ticket, signal) => {
       let img = null;
+      let observationSource = 'capture-page';
+      let paintSequence = s.paintSequence;
+      const postInput = ticket.actor === 'agent' && s.freshRevision !== s.inputRevision;
+      if (postInput) {
+        const frame = await this._postInputFrame(s, ticket, signal);
+        this._guard(s, ticket, false);
+        if (frame.inputRevision !== s.inputRevision) throw this._failure('STALE_SCREEN', '观察期间屏幕输入已变化，请重新截图');
+        img = frame.image;
+        paintSequence = frame.sequence;
+        observationSource = 'post-input-paint';
+      }
       const deadline = Date.now() + FRAME_WAIT_MS;
-      for (let attempt = 0; attempt < FRAME_ATTEMPTS; attempt++) {
+      for (let attempt = 0; !postInput && attempt < FRAME_ATTEMPTS; attempt++) {
         this._guard(s, ticket, false);
         const remaining = deadline - Date.now();
         if (remaining <= 0) break;
@@ -456,7 +530,11 @@ class ScreenManager {
           if (signal.aborted || (error && error.code)) throw error;
         } finally { clearTimeout(frameTimer); }
         this._guard(s, ticket, false);
-        if ((!img || img.isEmpty()) && s.lastFrame) img = s.lastFrame;
+        if ((!img || img.isEmpty()) && s.lastFrame && s.lastFrameRevision === s.inputRevision && s.lastFrameGeneration === s.generation) {
+          img = s.lastFrame;
+          observationSource = 'cached-paint';
+          paintSequence = s.paintSequence;
+        }
         if (img && !img.isEmpty()) break;
         const delay = Math.min(FRAME_RETRY_MS, deadline - Date.now());
         if (attempt + 1 < FRAME_ATTEMPTS && delay > 0) {
@@ -468,6 +546,7 @@ class ScreenManager {
         }
       }
       if (!img || img.isEmpty()) return { ok: false, code: 'EMPTY_SCREEN', message: '截不到画面（页面可能还没渲染出来）' };
+      this._guard(s, ticket, false);
       const size = img.getSize();
       const at = Date.now();
       let shotPath = '';
@@ -485,10 +564,15 @@ class ScreenManager {
       let preview = img;
       if (ticket.actor !== 'agent' && size.width > PREVIEW_WIDTH) preview = img.resize({ width: PREVIEW_WIDTH, quality: 'good' });
       s.lastAt = at;
-      if (ticket.actor === 'agent') s.observedGeneration = s.generation;
+      if (ticket.actor === 'agent') {
+        s.observedGeneration = s.generation;
+        s.observedRevision = s.inputRevision;
+        if (postInput) s.freshRevision = s.inputRevision;
+      }
       try { s.url = s.win.webContents.getURL() || s.url; } catch (_) {}
       return {
         ok: true, botId: s.botId, screenId: s.screenId, generation: s.generation, owner: s.owner,
+        inputRevision: s.inputRevision, observedRevision: s.observedRevision, paintSequence, observationSource,
         path: shotPath, saved: !!shotPath, bytes: shotPath ? fs.statSync(shotPath).size : png.length,
         width: size.width, height: size.height, viewport: VIEWPORT,
         imageWidth: preview.getSize().width, imageHeight: preview.getSize().height, at, url: s.url, title: s.title, shots: s.shots,
@@ -510,12 +594,28 @@ class ScreenManager {
       this._guard(s, ticket, true);
       const wc = s.win.webContents;
       const a = p.action;
-      const send = (event) => { this._guard(s, ticket, true); wc.sendInputEvent(event); };
+      // Consume the observation before the first side effect. Keep this input's
+      // subevents on the same ticket while retaining ownership/cancel checks.
+      s.inputRevision++;
+      ticket.inputRevision = s.inputRevision;
+      ticket.observationConsumed = true;
+      s.observedGeneration = null;
+      s.observedRevision = null;
+      s.lastFrame = null;
+      s.lastFrameRevision = null;
+      s.lastFrameGeneration = null;
+      const markDispatched = () => {
+        ticket.actionApplied = true;
+        if (ticket.actionState) ticket.actionState.actionApplied = true;
+      };
+      const send = (event) => { this._guard(s, ticket, true); markDispatched(); wc.sendInputEvent(event); };
       if (a.type === 'click') {
         send({ type: 'mouseMove', x: a.x, y: a.y });
         send({ type: 'mouseDown', x: a.x, y: a.y, button: 'left', clickCount: 1 });
         send({ type: 'mouseUp', x: a.x, y: a.y, button: 'left', clickCount: 1 });
       } else if (a.type === 'type') {
+        this._guard(s, ticket, true);
+        markDispatched();
         await this._await(wc.insertText(a.text), signal);
       } else if (a.type === 'key') {
         send({ type: 'keyDown', keyCode: a.key });
@@ -525,7 +625,7 @@ class ScreenManager {
         send({ type: 'mouseWheel', x: 10, y: 10, deltaX: 0, deltaY: a.dy, canScroll: true });
       }
       this._guard(s, ticket, true);
-      return { ok: true, action: a, botId: s.botId, screenId: s.screenId, generation: s.generation, owner: s.owner };
+      return { ok: true, actionApplied: true, action: a, botId: s.botId, screenId: s.screenId, generation: s.generation, owner: s.owner, inputRevision: s.inputRevision };
     }, true);
   }
 
@@ -537,6 +637,7 @@ class ScreenManager {
     if (!s || s.closed) return { ok: true, running: false, ...identity, owner: 'agent', viewport: VIEWPORT };
     return {
       ok: true, running: true, ...identity, owner: s.owner, visible: s.visible,
+      inputRevision: s.inputRevision, observedRevision: s.observedRevision, paintSequence: s.paintSequence,
       url: s.url, title: s.title, shots: s.shots, lastShot: s.lastShot, lastAt: s.lastAt,
       lastError: s.lastError, loading: s.loading, pending: s.pending, viewport: VIEWPORT
     };
@@ -606,7 +707,10 @@ class ScreenManager {
   _invalidate(s, error) {
     s.generation = this._nextGeneration(s.botId);
     s.observedGeneration = null;
+    s.observedRevision = null;
     s.lastFrame = null;
+    s.lastFrameRevision = null;
+    s.lastFrameGeneration = null;
     if (s.activeOperation) s.activeOperation.controller.abort(error);
   }
 

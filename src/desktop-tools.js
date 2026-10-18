@@ -11,7 +11,14 @@ function normalizePrimary(state) {
 }
 function fail(message, code = 'TOOL_ERROR') { const e = new Error(message); e.code = code; throw e; }
 function check(signal) { if (signal && signal.aborted) fail('已取消', 'ABORTED'); }
-function unwrap(result) { if (result && result.ok === false) fail(result.message || '操作失败', result.code); return result; }
+function unwrap(result) {
+  if (result && result.ok === false) {
+    const error = new Error(result.message || '操作失败'); error.code = result.code || 'TOOL_ERROR';
+    if (result.actionApplied) error.actionApplied = true;
+    throw error;
+  }
+  return result;
+}
 
 class DesktopTools {
   constructor(options) { Object.assign(this, options); }
@@ -75,13 +82,19 @@ class DesktopTools {
       if (self.getState().primaryBotId !== runnerId) fail('只有当前主 Bot 可以管理组织', 'SCOPE_DENIED');
     };
     const scoped = id => { self.bot(id); if (id !== runnerId) admin(); return id; };
-    const screenOptions = (id, ctx) => ({ actor: 'agent', signal: ctx && ctx.signal, generation: observations.get(id) });
+    const screenOptions = (id, ctx, input = false) => {
+      const observed = observations.get(id);
+      return { actor: 'agent', signal: ctx && ctx.signal,
+        generation: observed && typeof observed === 'object' ? observed.generation : observed,
+        ...(input && observed && typeof observed === 'object' ? { inputRevision: observed.inputRevision } : {}),
+        ...(input && ctx && ctx.actionState ? { actionState: ctx.actionState } : {}) };
+    };
     const claim = (id, ctx) => { scoped(id); if (self.claimScreen) self.claimScreen(id, ctx && ctx.runId); touched.add(id); };
     const capture = async (id, ctx) => {
       claim(id, ctx); check(ctx && ctx.signal);
       const shot = unwrap(await self.screens.capture(id, screenOptions(id, ctx)));
       scoped(id); check(ctx && ctx.signal);
-      observations.set(id, shot.generation); return shot;
+      observations.set(id, { generation: shot.generation, inputRevision: shot.inputRevision }); return shot;
     };
     return {
       listBots: () => { admin(); return self.getState().bots.map(b => ({ ...b, primary: b.id === self.getState().primaryBotId })); },
@@ -130,7 +143,7 @@ class DesktopTools {
       screenCapture: capture,
       screenAct: async (id, action, ctx) => {
         claim(id, ctx); check(ctx && ctx.signal);
-        return unwrap(await self.screens.act(id, action, screenOptions(id, ctx)));
+        return unwrap(await self.screens.act(id, action, screenOptions(id, ctx, true)));
       },
       readMemory: id => { scoped(id); return self.bot(id).memory || { profile: '', journal: [] }; },
       writeMemory: (id, req) => {

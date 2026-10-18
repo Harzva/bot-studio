@@ -64,6 +64,11 @@ class ToolHistory {
     }
     if (event.callId || event.id) e.callId = String(event.callId || event.id).slice(0, 160);
     if (event.actionApplied != null) e.actionApplied = !!event.actionApplied;
+    if (event.requiresObservation != null) e.requiresObservation = !!event.requiresObservation;
+    for (const key of ['inputRevision', 'observedRevision', 'paintSequence']) {
+      const value = event.data && event.data[key];
+      if (Number.isSafeInteger(value) && value >= 0) e[key] = value;
+    }
     if (event.ok != null) e.ok = !!event.ok;
     if (event.args) e.args = cleanArgs(event.args);
     this.data.events.push(e); this.persist(); return e;

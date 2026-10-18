@@ -37,7 +37,7 @@ function fakeWindow(opts) {
   const o = opts || {};
   const events = {};
   const sent = [];
-  const state = { url: '', title: o.title || '测试页', destroyed: false, inserted: [], stopped: 0 };
+  const state = { url: '', title: o.title || '测试页', destroyed: false, inserted: [], stopped: 0, barriers: 0, invalidations: 0 };
   const sessionEvents = {};
   const windowEvents = {};
   const wc = {
@@ -48,6 +48,8 @@ function fakeWindow(opts) {
       if (o.captureEmpty) return fakeImage({ empty: true });
       return fakeImage({ png: o.png || 'PNGDATA' });
     },
+    executeJavaScript: async () => { state.barriers++; },
+    invalidate: () => { state.invalidations++; if (!o.noRepaint) wc.emit('paint', {}, fakeImage({ png: o.png || 'PNGDATA' })); },
     sendInputEvent: (ev) => sent.push(ev),
     insertText: (t) => state.inserted.push(t),
     getURL: () => state.url,
@@ -665,6 +667,175 @@ async function run() {
     const abort = new AbortController(); abort.abort();
     const result = await mgr.act('actor_bot', { type: 'key', key: 'Enter' }, { actor: 'agent', signal: abort.signal });
     assert.strictEqual(result.code, 'ABORTED'); assert.strictEqual(win.sent.length, 0);
+    mgr.closeAll();
+  });
+
+  /* ---------------- 动作后的观察屏障 ---------------- */
+  await check('Agent输入消耗当前观察，完整点击仍有三个事件，human预览不能恢复输入许可', async () => {
+    const win = fakeWindow(); const mgr = new ScreenManager({ dir, createWindow: () => win });
+    await mgr.navigate('revision_bot', 'https://example.com/', { actor: 'agent' });
+    const before = await mgr.agentCapture('revision_bot');
+    assert.strictEqual(before.inputRevision, 0);
+    win.webContents.emit('paint', {}, fakeImage({ png: 'PRE_INPUT_CACHE' }));
+    const action = { type: 'click', x: 20, y: 30 };
+    const applied = await mgr.act('revision_bot', action, { actor: 'agent', generation: before.generation, inputRevision: before.inputRevision });
+    assert.ok(applied.ok); assert.strictEqual(applied.actionApplied, true); assert.strictEqual(applied.inputRevision, 1);
+    assert.deepStrictEqual(win.sent.map(e => e.type), ['mouseMove', 'mouseDown', 'mouseUp']);
+    assert.strictEqual(mgr.sessions.get('revision_bot').lastFrame, null);
+    assert.strictEqual(mgr.status('revision_bot').observedRevision, null);
+    assert.ok((await mgr.capture('revision_bot', { actor: 'human', persist: false })).ok);
+    const rejected = await mgr.act('revision_bot', action, { actor: 'agent', generation: before.generation });
+    assert.strictEqual(rejected.code, 'SCREEN_NEEDS_OBSERVATION'); assert.strictEqual(win.sent.length, 3);
+    const fresh = await mgr.agentCapture('revision_bot');
+    assert.strictEqual(fresh.observationSource, 'post-input-paint'); assert.strictEqual(fresh.observedRevision, 1);
+    assert.strictEqual((await mgr.act('revision_bot', action, { actor: 'agent', generation: fresh.generation, inputRevision: before.inputRevision })).code, 'SCREEN_NEEDS_OBSERVATION');
+    assert.ok((await mgr.act('revision_bot', action, { actor: 'agent', generation: fresh.generation, inputRevision: fresh.inputRevision })).ok);
+    mgr.closeAll();
+  });
+  await check('动作后只接收渲染屏障与重绘请求之后的新非空paint，不采用旧capturePage或早到paint', async () => {
+    const win = fakeWindow({ noRepaint: true }); const mgr = new ScreenManager({ dir, createWindow: () => win });
+    await mgr.navigate('fenced_bot', 'https://example.com/', { actor: 'agent' });
+    const before = await mgr.agentCapture('fenced_bot');
+    await mgr.act('fenced_bot', { type: 'key', key: 'Enter' }, { actor: 'agent', generation: before.generation });
+    let barrier, captureCalls = 0, finished = false;
+    win.webContents.executeJavaScript = () => new Promise(resolve => { barrier = resolve; });
+    win.webContents.capturePage = async () => { captureCalls++; return fakeImage({ png: 'STALE_CAPTURE_PAGE' }); };
+    const pending = mgr.agentCapture('fenced_bot'); pending.then(() => { finished = true; });
+    await tick();
+    win.webContents.emit('paint', {}, fakeImage({ png: 'BEFORE_BARRIER' }));
+    barrier(); await tick();
+    assert.strictEqual(win.state.invalidations, 1);
+    win.webContents.emit('paint', {}, fakeImage({ empty: true })); await tick();
+    assert.strictEqual(finished, false); assert.strictEqual(captureCalls, 0);
+    win.webContents.emit('paint', {}, fakeImage({ png: 'AFTER_INVALIDATE' }));
+    const fresh = await pending;
+    assert.ok(fresh.ok, fresh.message); assert.strictEqual(fresh.observationSource, 'post-input-paint');
+    assert.strictEqual(fresh.inputRevision, 1); assert.strictEqual(fresh.paintSequence, 2);
+    assert.strictEqual(Buffer.from(fresh.dataUrl.split(',')[1], 'base64').toString(), 'AFTER_INVALIDATE');
+    assert.strictEqual(fs.readFileSync(fresh.path, 'utf8'), 'AFTER_INVALIDATE');
+    assert.strictEqual(mgr.sessions.get('fenced_bot').frameWaiters.size, 0);
+    mgr.closeAll();
+  });
+  await check('动作后没有新paint时有界失败，旧缓存和非空capturePage都不能恢复观察；可用相同像素的新paint恢复', async () => {
+    const win = fakeWindow({ noRepaint: true }); const mgr = new ScreenManager({ dir, postInputFrameWaitMs: 25, createWindow: () => win });
+    await mgr.navigate('no_paint_bot', 'https://example.com/', { actor: 'agent' });
+    const before = await mgr.agentCapture('no_paint_bot');
+    win.webContents.emit('paint', {}, fakeImage());
+    const action = { type: 'key', key: 'Tab' };
+    await mgr.act('no_paint_bot', action, { actor: 'agent', generation: before.generation });
+    const shots = mgr.shots('no_paint_bot').length;
+    const failed = await mgr.agentCapture('no_paint_bot');
+    assert.strictEqual(failed.code, 'OBSERVATION_TIMEOUT');
+    assert.strictEqual(mgr.shots('no_paint_bot').length, shots);
+    assert.strictEqual(mgr.sessions.get('no_paint_bot').frameWaiters.size, 0);
+    assert.strictEqual((await mgr.act('no_paint_bot', action, { actor: 'agent', generation: before.generation })).code, 'SCREEN_NEEDS_OBSERVATION');
+    win.webContents.invalidate = () => win.webContents.emit('paint', {}, fakeImage());
+    const fresh = await mgr.agentCapture('no_paint_bot');
+    assert.ok(fresh.ok); assert.strictEqual(fresh.dataUrl, before.dataUrl, '新画面允许与旧画面像素相同');
+    assert.strictEqual(fresh.observedRevision, 1);
+    assert.ok((await mgr.act('no_paint_bot', action, { actor: 'agent', generation: fresh.generation, inputRevision: fresh.inputRevision })).ok);
+    mgr.closeAll();
+  });
+  await check('动作后渲染屏障本身挂起也有截止时间，不退回缓存帧', async () => {
+    const win = fakeWindow(); const mgr = new ScreenManager({ dir, postInputFrameWaitMs: 25, createWindow: () => win });
+    await mgr.navigate('barrier_timeout_bot', 'https://example.com/', { actor: 'agent' });
+    const before = await mgr.agentCapture('barrier_timeout_bot');
+    await mgr.act('barrier_timeout_bot', { type: 'key', key: 'Enter' }, { actor: 'agent', generation: before.generation });
+    win.webContents.executeJavaScript = () => new Promise(() => {});
+    assert.strictEqual((await mgr.agentCapture('barrier_timeout_bot')).code, 'OBSERVATION_TIMEOUT');
+    assert.strictEqual(win.state.invalidations, 0);
+    assert.strictEqual(mgr.status('barrier_timeout_bot').observedRevision, null);
+    assert.strictEqual(mgr.status('barrier_timeout_bot').pending, 0);
+    mgr.closeAll();
+  });
+  await check('不支持重绘屏障的后端动作后明确失败，不能借用capturePage当作已确认新观察', async () => {
+    const win = fakeWindow(); const mgr = new ScreenManager({ dir, createWindow: () => win });
+    await mgr.navigate('no_fence_bot', 'https://example.com/', { actor: 'agent' });
+    const before = await mgr.agentCapture('no_fence_bot');
+    await mgr.act('no_fence_bot', { type: 'key', key: 'Enter' }, { actor: 'agent', generation: before.generation });
+    delete win.webContents.invalidate;
+    assert.strictEqual((await mgr.agentCapture('no_fence_bot')).code, 'OBSERVATION_UNAVAILABLE');
+    assert.strictEqual(mgr.status('no_fence_bot').observedRevision, null);
+    mgr.closeAll();
+  });
+  await check('动作后观察等待可取消，晚到重绘不授权Agent或落盘', async () => {
+    const win = fakeWindow({ noRepaint: true }); const mgr = new ScreenManager({ dir, createWindow: () => win });
+    await mgr.navigate('cancel_post_bot', 'https://example.com/', { actor: 'agent' });
+    const before = await mgr.agentCapture('cancel_post_bot');
+    await mgr.act('cancel_post_bot', { type: 'key', key: 'Enter' }, { actor: 'agent', generation: before.generation });
+    const abort = new AbortController();
+    const pending = mgr.agentCapture('cancel_post_bot', { signal: abort.signal });
+    await tick(); assert.strictEqual(mgr.sessions.get('cancel_post_bot').frameWaiters.size, 1);
+    abort.abort(); assert.strictEqual((await pending).code, 'ABORTED'); await tick();
+    win.webContents.emit('paint', {}, fakeImage({ png: 'LATE_CANCELLED_PAINT' }));
+    assert.strictEqual(mgr.shots('cancel_post_bot').length, 1);
+    assert.strictEqual(mgr.status('cancel_post_bot').observedRevision, null);
+    assert.strictEqual(mgr.sessions.get('cancel_post_bot').frameWaiters.size, 0);
+    mgr.closeAll();
+  });
+  await check('动作后观察等待遇接管立即失效，交还仍须重新取得受屏障保护的新画面', async () => {
+    const win = fakeWindow({ noRepaint: true }); const mgr = new ScreenManager({ dir, createWindow: () => win });
+    await mgr.navigate('takeover_post_bot', 'https://example.com/', { actor: 'agent' });
+    const before = await mgr.agentCapture('takeover_post_bot');
+    await mgr.act('takeover_post_bot', { type: 'key', key: 'Enter' }, { actor: 'agent', generation: before.generation });
+    const pending = mgr.agentCapture('takeover_post_bot'); await tick();
+    mgr.control('takeover_post_bot', 'takeover');
+    assert.strictEqual((await pending).code, 'STALE_SCREEN');
+    win.webContents.emit('paint', {}, fakeImage({ png: 'HUMAN_PAINT' }));
+    assert.strictEqual(mgr.status('takeover_post_bot').observedRevision, null);
+    mgr.control('takeover_post_bot', 'release');
+    assert.strictEqual((await mgr.act('takeover_post_bot', { type: 'key', key: 'Enter' }, { actor: 'agent', generation: mgr.status('takeover_post_bot').generation })).code, 'SCREEN_NEEDS_OBSERVATION');
+    win.webContents.invalidate = () => win.webContents.emit('paint', {}, fakeImage({ png: 'HANDBACK_FENCED_PAINT' }));
+    const fresh = await mgr.agentCapture('takeover_post_bot');
+    assert.ok(fresh.ok); assert.ok(fresh.generation > before.generation);
+    assert.strictEqual(fresh.observationSource, 'post-input-paint');
+    mgr.closeAll();
+  });
+  await check('一个屏幕动作后等重绘不阻塞其他Bot；关闭取消等待，重开不接收旧会话迟到帧', async () => {
+    const windows = new Map();
+    const mgr = new ScreenManager({ dir, createWindow: id => { const win = fakeWindow({ noRepaint: true }); windows.set(id, win); return win; } });
+    await mgr.navigate('post_a', 'https://a.test/', { actor: 'agent' });
+    await mgr.navigate('post_b', 'https://b.test/', { actor: 'agent' });
+    const before = await mgr.agentCapture('post_a');
+    await mgr.act('post_a', { type: 'key', key: 'Enter' }, { actor: 'agent', generation: before.generation });
+    const oldWindow = windows.get('post_a'), oldSession = mgr.sessions.get('post_a');
+    const pending = mgr.agentCapture('post_a'); await tick();
+    assert.ok((await mgr.agentCapture('post_b')).ok);
+    mgr.close('post_a'); assert.strictEqual((await pending).code, 'SCREEN_CLOSED');
+    assert.strictEqual(oldSession.frameWaiters.size, 0);
+    await mgr.navigate('post_a', 'https://a.test/', { actor: 'agent' });
+    oldWindow.webContents.emit('paint', {}, fakeImage({ png: 'OLD_CLOSED_SESSION' }));
+    assert.strictEqual(oldSession.lastFrame, null);
+    const reopened = await mgr.agentCapture('post_a');
+    assert.ok(reopened.ok); assert.ok(reopened.generation > before.generation); assert.strictEqual(reopened.inputRevision, 0);
+    assert.strictEqual(mgr.status('post_a').paintSequence, 0);
+    mgr.closeAll();
+  });
+  await check('一次点击中途被接管时停止后续事件，并保留动作已经发出的证据', async () => {
+    const win = fakeWindow(); const mgr = new ScreenManager({ dir, createWindow: () => win });
+    await mgr.navigate('partial_input_bot', 'https://example.com/', { actor: 'agent' });
+    const before = await mgr.agentCapture('partial_input_bot');
+    const original = win.webContents.sendInputEvent;
+    win.webContents.sendInputEvent = event => { original(event); if (event.type === 'mouseDown') mgr.control('partial_input_bot', 'takeover'); };
+    const result = await mgr.act('partial_input_bot', { type: 'click', x: 20, y: 30 }, { actor: 'agent', generation: before.generation });
+    assert.strictEqual(result.ok, false); assert.strictEqual(result.code, 'STALE_SCREEN');
+    assert.strictEqual(result.actionApplied, true); assert.strictEqual(result.inputRevision, 1);
+    assert.deepStrictEqual(win.sent.map(e => e.type), ['mouseMove', 'mouseDown']);
+    assert.strictEqual(mgr.status('partial_input_bot').observedRevision, null);
+    mgr.closeAll();
+  });
+  await check('输入回执尚未返回时，发送处已同步标记共享副作用状态', async () => {
+    const win = fakeWindow(), actionState = { actionApplied: false };
+    const mgr = new ScreenManager({ dir, createWindow: () => win });
+    await mgr.navigate('pending_input_bot', 'https://example.com/', { actor: 'agent' });
+    const before = await mgr.agentCapture('pending_input_bot');
+    let entered;
+    const started = new Promise(resolve => { entered = resolve; });
+    win.webContents.insertText = () => { assert.strictEqual(actionState.actionApplied, true); entered(); return new Promise(() => {}); };
+    const controller = new AbortController();
+    const pending = mgr.act('pending_input_bot', { type: 'type', text: 'owned input' }, { actor: 'agent', generation: before.generation, actionState, signal: controller.signal });
+    await started; assert.strictEqual(actionState.actionApplied, true); controller.abort();
+    const result = await pending; assert.strictEqual(result.code, 'ABORTED'); assert.strictEqual(result.actionApplied, true);
     mgr.closeAll();
   });
 

@@ -439,13 +439,14 @@ for (const spec of SCREEN_ACTIONS) TOOLS.push({
     const action = { type: spec.type };
     for (const key of Object.keys(spec.fields)) action[key] = args[key];
     const applied = await call(deps, 'screenAct', [args.botId, action], context);
+    if (context && context.actionState && (!isFailed(applied) || applied.actionApplied)) context.actionState.actionApplied = true;
     if (isFailed(applied)) return applied;
     try {
       const shot = await call(deps, 'screenCapture', [args.botId], context);
-      return { ...shot, actionApplied: true };
+      return { ...shot, actionApplied: true, ...(isFailed(shot) ? { requiresObservation: true } : {}) };
     } catch (error) {
-      if (error.code === 'ABORTED') throw error;
-      return { ok: false, code: error.code || 'OBSERVATION_FAILED', message: '动作已发出，但未取得新画面；请重新观察，不要直接重复该动作。' + error.message, actionApplied: true };
+      if (error.code === 'ABORTED') throw Object.assign(error, { actionApplied: true });
+      return { ok: false, code: error.code || 'OBSERVATION_FAILED', message: '动作已发出，但未取得新画面；请重新观察，不要直接重复该动作。' + error.message, actionApplied: true, requiresObservation: true };
     }
   }
 });
@@ -625,8 +626,13 @@ function rememberSecrets(value, secrets, depth = 0) {
   }
 }
 
-function encodeResult(ok, payload, secrets) {
+function encodeResult(ok, payload, secrets, details) {
   const body = ok ? { ok: true, data: payload === undefined ? null : payload } : { ok: false, error: String(payload || '执行失败') };
+  if (!ok && details && details.data && details.data.actionApplied) {
+    body.actionApplied = true;
+    body.requiresObservation = true;
+    body.code = details.code || 'OBSERVATION_FAILED';
+  }
   let text;
   try { text = JSON.stringify(scrubSecrets(redact(body), secrets)); } catch (_) { text = JSON.stringify({ ok, error: '工具结果无法序列化' }); }
   return clip(text, LIMITS.maxResultChars);
@@ -709,6 +715,8 @@ function createToolPolicy(opts) {
   const calls = [], denied = new Set();
   // A fresh model reply may act again after seeing the previous input's image.
   const screenInputs = new Set();
+  // A model ending its batch does not make an unobserved input safe to repeat.
+  const missingObservations = new Set();
   let steps = 0, errors = 0, lastSig = '', repeats = 0, text = '', usage = null, stop = 'done';
   let observations = [];
   const policy = {
@@ -779,6 +787,8 @@ function createToolPolicy(opts) {
         else if (invalid) outcome = { ok: false, error: invalid, code: 'BAD_ARGS' };
         else if (screenInput && screenInputs.has(args.botId)) {
           outcome = { ok: false, error: '[OBSERVATION_REQUIRED] 本批次已向此屏幕发送输入；请先查看新截图，再在下一轮决定是否需要继续操作。', code: 'OBSERVATION_REQUIRED' };
+        } else if (screenInput && missingObservations.has(args.botId)) {
+          outcome = { ok: false, error: '[SCREEN_NEEDS_OBSERVATION] 上次动作已发出，尚未取得有效新画面；先调用 screen_capture 核查，再决定下一步，勿直接重复动作。', code: 'SCREEN_NEEDS_OBSERVATION' };
         } else if (denied.has(sig)) {
           outcome = { ok: false, error: '该操作本轮已被拒绝，不能再次请求或执行，请改用其它方式。', code: 'ALREADY_DENIED' };
           emit({ type: 'denied', id: callId, name, reason: outcome.error });
@@ -795,20 +805,37 @@ function createToolPolicy(opts) {
           } else {
             if (screenInput) screenInputs.add(args.botId);
             const context = { ...(o.context || {}), callId, toolName: name };
-            outcome = await execute(tool, args, deps, o.signal, toolTimeoutMs, context);
+            try { outcome = await execute(tool, args, deps, o.signal, toolTimeoutMs, context); }
+            catch (error) {
+              if (error.actionApplied) {
+                calls.push({ id: callId, name, ok: false, code: error.code || 'ABORTED', args: publicArgs(name, args, secrets), summary: scrubSecrets(summary, secrets), actionApplied: true });
+                emit({ type: 'result', id: callId, name, ok: false, code: error.code || 'ABORTED', error: '动作已发出，后续观察已取消；请核查画面，勿直接重复操作。', actionApplied: true, requiresObservation: true });
+              }
+              throw error;
+            }
           }
         }
       }
       if (outcome.ok && name.startsWith('screen_')) {
         try {
           const image = observation(outcome.data);
-          if (image) observations.push({ url: image, metadata: redact(outcome.data) });
-        } catch (error) { outcome = { ok: false, code: error.code, error: error.message }; }
+          if (image) {
+            observations.push({ url: image, metadata: redact(outcome.data) });
+            missingObservations.delete(args.botId);
+          } else if (screenInput && outcome.data && outcome.data.actionApplied) {
+            outcome = { ok: false, code: 'OBSERVATION_FAILED', error: '动作已发出，但未取得有效新画面；请先截图核查，勿直接重复动作。', data: { ...outcome.data, requiresObservation: true } };
+          }
+        } catch (error) {
+          const applied = !!(outcome.data && outcome.data.actionApplied);
+          outcome = { ok: false, code: error.code, error: (applied ? '动作已发出，但观察图像无效；请先截图核查，勿直接重复动作。' : '') + error.message,
+            ...(applied ? { data: { ...outcome.data, requiresObservation: true } } : {}) };
+        }
       }
-      const content = encodeResult(outcome.ok, outcome.ok ? outcome.data : outcome.error, secrets);
+      if (screenInput && !outcome.ok && outcome.data && outcome.data.actionApplied) missingObservations.add(args.botId);
+      const content = encodeResult(outcome.ok, outcome.ok ? outcome.data : outcome.error, secrets, outcome);
       messages.push({ role: 'tool', tool_call_id: callId, content });
       calls.push({ id: callId, name, ok: outcome.ok, code: outcome.code || '', args: publicArgs(name, args, secrets), summary: scrubSecrets(summary, secrets), actionApplied: !!(outcome.data && outcome.data.actionApplied) });
-      emit({ type: 'result', id: callId, name, ok: outcome.ok, code: outcome.code || '', error: outcome.ok ? '' : outcome.error, actionApplied: !!(outcome.data && outcome.data.actionApplied), data: redact(outcome.data) });
+      emit({ type: 'result', id: callId, name, ok: outcome.ok, code: outcome.code || '', error: outcome.ok ? '' : outcome.error, actionApplied: !!(outcome.data && outcome.data.actionApplied), requiresObservation: !!(outcome.data && outcome.data.requiresObservation), data: redact(outcome.data) });
       if (outcome.code === 'TIMEOUT') stop = 'tool-timeout';
       errors = outcome.ok ? 0 : errors + 1;
       if (errors >= maxErrors && stop === 'done') stop = 'too-many-errors';
@@ -865,20 +892,24 @@ async function requestApproval(approve, req, signal, timeoutMs) {
 }
 
 async function execute(tool, args, deps, signal, timeoutMs, context) {
+  const actionState = { actionApplied: false };
   try {
-    const data = await bounded((childSignal) => tool.run(args, deps, { ...context, signal: childSignal }), signal, timeoutMs, tool.title);
+    const data = await bounded((childSignal) => tool.run(args, deps, { ...context, signal: childSignal, actionState }), signal, timeoutMs, tool.title);
     checkAbort(signal);
     if (isFailed(data)) {
       // 依赖可能只回 {ok:false} 而不带原因；别把「执行失败」这种没有信息量的字丢给模型和用户。
       const reason = String(data.message || data.error || '').trim();
       const code = data.code || 'TOOL_ERROR';
       const text = reason || ('工具报告失败但没有给出原因（' + code + '），请查看操作记录，或换一种做法');
-      return { ok: false, error: (data.actionApplied ? '动作已发出，但未取得新画面；请重新观察，勿直接重复操作。' : '') + text, code, data };
+      return { ok: false, error: (data.actionApplied ? '动作已发出，但未取得新画面；请重新观察，勿直接重复操作。' : '') + text, code,
+        data: data.actionApplied ? { ...data, requiresObservation: true } : data };
     }
     return { ok: true, data };
   } catch (error) {
+    if (actionState.actionApplied) error.actionApplied = true;
     if (error.code === 'ABORTED') throw error;
-    return { ok: false, error: error.message || String(error), code: error.code || 'TOOL_ERROR' };
+    return { ok: false, error: (error.actionApplied ? '动作已发出，请先重新观察，勿直接重复操作。' : '') + (error.message || String(error)), code: error.code || 'TOOL_ERROR',
+      ...(error.actionApplied ? { data: { actionApplied: true, requiresObservation: true } } : {}) };
   }
 }
 

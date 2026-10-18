@@ -30,6 +30,14 @@ async function run() {
       const event = new ToolHistory(dir).list({ botId: 'b' }).events[0];
       assert.equal(event.callId, 'call_step'); assert.equal(event.actionApplied, true); assert.equal(event.ok, false);
     });
+    check('审计保留观察序号与待观察标记，不保存截图数据', () => {
+      recovered.record({ runId: 'two', botId: 'b', type: 'result', actionApplied: true, requiresObservation: true,
+        data: { inputRevision: 3, observedRevision: 2, paintSequence: 8, dataUrl: 'private-frame', text: 'private-text' } });
+      const event = new ToolHistory(dir).list({ botId: 'b' }).events[0];
+      assert.equal(event.requiresObservation, true); assert.equal(event.inputRevision, 3);
+      assert.equal(event.observedRevision, 2); assert.equal(event.paintSequence, 8);
+      const bytes = fs.readFileSync(recovered.file, 'utf8'); assert(!bytes.includes('private-frame')); assert(!bytes.includes('private-text'));
+    });
     check('不同Bot审计隔离并仅汇总真实token，金额保持未知', () => {
       assert.equal(recovered.list({ botId: 'a' }).usage.total_tokens, 0);
       assert.equal(recovered.list({ botId: 'b' }).usage.total_tokens, 20);

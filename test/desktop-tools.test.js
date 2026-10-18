@@ -14,7 +14,7 @@ async function run() {
     const store = new Store(dir);
     const state = normalizePrimary({ bots: [{ id: 'primary', name: '主 Bot', messages: [] }, { id: 'worker', name: '执行 Bot', messages: [] }] });
     let action;
-    const screens = { capture: async id => ({ ok: true, botId: id, generation: 7, dataUrl: 'data:image/png;base64,AA==' }),
+    const screens = { capture: async id => ({ ok: true, botId: id, generation: 7, inputRevision: 3, dataUrl: 'data:image/png;base64,AA==' }),
       act: async (id, act, options) => { action = { id, act, options }; return { ok: true }; }, close() {} };
     const runtime = new DesktopTools({ getState: () => state, store, screens, board: { get: () => ({ id: 'pending', status: 'running' }), list: () => [] },
       hub: { unbind: async () => ({ ok: true }) }, changed() {} });
@@ -25,9 +25,18 @@ async function run() {
     });
     await test('本Bot操作沿用实际观察代次，并传递取消信号', async () => {
       const obs = new Map(); const own = runtime.depsFor('worker', obs, new Set());
-      const ctrl = new AbortController(); await own.screenCapture('worker', { signal: ctrl.signal });
-      await own.screenAct('worker', { type: 'click', x: 1, y: 2 }, { signal: ctrl.signal });
+      const ctrl = new AbortController(), actionState = { actionApplied: false }; await own.screenCapture('worker', { signal: ctrl.signal });
+      await own.screenAct('worker', { type: 'click', x: 1, y: 2 }, { signal: ctrl.signal, actionState });
       assert.equal(action.id, 'worker'); assert.equal(action.options.generation, 7); assert.strictEqual(action.options.signal, ctrl.signal);
+      assert.equal(action.options.inputRevision, 3);
+      assert.strictEqual(action.options.actionState, actionState);
+      assert.deepStrictEqual(obs.get('worker'), { generation: 7, inputRevision: 3 });
+    });
+    await test('屏幕部分输入失败穿过主进程适配后仍保留actionApplied', async () => {
+      const original = screens.act;
+      screens.act = async () => ({ ok: false, code: 'SCREEN_ERROR', message: '输入已部分发出', actionApplied: true });
+      try { await assert.rejects(deps.screenAct('worker', { type: 'key', key: 'Tab' }, {}), e => e.actionApplied && e.code === 'SCREEN_ERROR'); }
+      finally { screens.act = original; }
     });
     await test('更换主Bot后旧轮次立即失去管理权，角色跨重启保留', async () => {
       const old = runtime.depsFor('primary', new Map(), new Set()); state.orgMinimal = true;

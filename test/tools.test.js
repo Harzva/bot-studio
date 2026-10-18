@@ -751,6 +751,82 @@ async function run(runToolLoop = defaultRunner) {
     assert.ok(model.seen[1].messages.find((m) => m.role === 'tool').content.includes('动作已发出'));
   });
 
+  await check('观察失败：跨轮输入在授权前拦截，只有本屏有效新图解除限制', async () => {
+    let actions = 0, approvals = 0, captures = 0;
+    const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jzFUAAAAASUVORK5CYII=';
+    const model = scripted([
+      toolReply([callTool('screen_click', { botId: 'b1', x: 10, y: 20 })]),
+      toolReply([callTool('screen_click', { botId: 'b1', x: 11, y: 20 }), callTool('screen_capture', { botId: 'b2' })]),
+      toolReply([callTool('screen_click', { botId: 'b1', x: 12, y: 20 }), callTool('screen_capture', { botId: 'b1' })]),
+      toolReply([callTool('screen_click', { botId: 'b1', x: 13, y: 20 })]), textReply('根据新观察继续')
+    ]);
+    const res = await runToolLoop({ messages: [{ role: 'user', content: '点击后观察' }], callModel: model,
+      approve: async () => { approvals++; return true; }, deps: {
+        screenAct: async () => { actions++; return { ok: true }; },
+        screenCapture: async id => id === 'b1' && ++captures === 1 ? { ok: false, code: 'EMPTY_SCREEN', message: '没有新画面' } : { ok: true, dataUrl: png }
+      } });
+    assert.strictEqual(actions, 2); assert.strictEqual(approvals, 2);
+    assert.deepStrictEqual(res.calls.map(c => c.code), ['EMPTY_SCREEN', 'SCREEN_NEEDS_OBSERVATION', '', 'SCREEN_NEEDS_OBSERVATION', '', '']);
+    const receipt = JSON.parse(model.seen[1].messages.find(m => m.role === 'tool').content);
+    assert.strictEqual(receipt.actionApplied, true); assert.strictEqual(receipt.requiresObservation, true);
+    assert.strictEqual(receipt.code, 'EMPTY_SCREEN');
+  });
+
+  await check('观察失败：坏图与缺图保留动作已发出证据，不允许下一轮盲操作', async () => {
+    for (const image of [{ dataUrl: 'data:image/png;base64,AAAA' }, {}]) {
+      let actions = 0, approvals = 0;
+      const events = [];
+      const model = scripted([toolReply([callTool('screen_key', { botId: 'b1', key: 'Enter' })]),
+        toolReply([callTool('screen_key', { botId: 'b1', key: 'Tab' })]), textReply('等待新画面')]);
+      const res = await runToolLoop({ messages: [{ role: 'user', content: '操作' }], callModel: model,
+        approve: async () => { approvals++; return true; }, onEvent: e => events.push(e),
+        deps: { screenAct: async () => { actions++; return { ok: true }; }, screenCapture: async () => ({ ok: true, ...image }) } });
+      assert.strictEqual(actions, 1); assert.strictEqual(approvals, 1);
+      assert.strictEqual(res.calls[0].actionApplied, true); assert.strictEqual(res.calls[1].code, 'SCREEN_NEEDS_OBSERVATION');
+      assert.strictEqual(events.find(e => e.type === 'result').requiresObservation, true);
+      assert.strictEqual(JSON.parse(model.seen[1].messages.find(m => m.role === 'tool').content).actionApplied, true);
+    }
+  });
+
+  await check('观察失败：执行器抛出的部分输入错误保留副作用证据', async () => {
+    let approvals = 0;
+    const model = scripted([toolReply([callTool('screen_click', { botId: 'b1', x: 10, y: 20 })]),
+      toolReply([callTool('screen_click', { botId: 'b1', x: 11, y: 20 })]), textReply('核查已发出动作')]);
+    const res = await runToolLoop({ messages: [{ role: 'user', content: '操作' }], callModel: model,
+      approve: async () => { approvals++; return true; }, deps: { screenAct: async () => { throw Object.assign(new Error('输入已部分发送'), { code: 'SCREEN_ERROR', actionApplied: true }); } } });
+    assert.strictEqual(approvals, 1); assert.strictEqual(res.calls[0].actionApplied, true);
+    assert.strictEqual(res.calls[1].code, 'SCREEN_NEEDS_OBSERVATION');
+    assert.strictEqual(JSON.parse(model.seen[1].messages.find(m => m.role === 'tool').content).requiresObservation, true);
+  });
+
+  await check('观察取消：已确认发出的动作在取消记录中仍可追溯', async () => {
+    const ctrl = new AbortController(), events = [];
+    let actions = 0;
+    const model = scripted([toolReply([callTool('screen_click', { botId: 'b1', x: 10, y: 20 })])]);
+    await assert.rejects(runToolLoop({ messages: [{ role: 'user', content: '点击' }], signal: ctrl.signal,
+      callModel: model, approve: async () => true, onEvent: e => events.push(e), deps: {
+        screenAct: async () => { actions++; return { ok: true, actionApplied: true }; },
+        screenCapture: async () => { ctrl.abort(); return new Promise(() => {}); }
+      } }), e => e.code === 'ABORTED');
+    assert.strictEqual(actions, 1); assert.strictEqual(model.seen.length, 1);
+    const event = events.find(e => e.type === 'result');
+    assert.strictEqual(event.actionApplied, true); assert.strictEqual(event.requiresObservation, true);
+    assert.strictEqual(event.code, 'ABORTED');
+  });
+
+  await check('输入超时：同步发送标记先于超时边界，未返回的输入也保留证据', async () => {
+    let actions = 0;
+    const events = [];
+    const res = await runToolLoop({ messages: [{ role: 'user', content: '输入' }], toolTimeoutMs: 10,
+      callModel: scripted([toolReply([callTool('screen_type', { botId: 'b1', text: 'owned-fixture-input' })])]),
+      approve: async () => true, onEvent: e => events.push(e), deps: {
+        screenAct: async (_id, _action, ctx) => { actions++; ctx.actionState.actionApplied = true; return new Promise(() => {}); }
+      } });
+    assert.strictEqual(actions, 1); assert.strictEqual(res.stop, 'tool-timeout');
+    assert.strictEqual(res.calls[0].actionApplied, true); assert.strictEqual(res.calls[0].code, 'TIMEOUT');
+    assert.strictEqual(events.find(e => e.type === 'result').requiresObservation, true);
+  });
+
   await check('闸门：单批过多调用在任何授权或副作用之前停止', async () => {
     let asked = 0, ran = 0;
     const requests = Array.from({ length: LIMITS.maxCallsPerStep + 1 }, () => callTool('bots_remove', { botId: 'b1' }));
