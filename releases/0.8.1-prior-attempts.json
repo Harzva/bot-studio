@@ -1,0 +1,50 @@
+{
+  "version": "0.8.1",
+  "attempts": [
+    {
+      "id": "ui-development-native",
+      "status": "failed",
+      "category": "development-attempt",
+      "passed": 2,
+      "totalPlanned": 8,
+      "reason": "Timed out waiting for held screenshot decision under earlier renderer source. No effects; retained as failed, not included in final passes.",
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.8.1/verification/retained-ui-workdir/0.8.1-brain-motion-final-20261018/brain-motion-receipt.json",
+      "evidenceSha256": "f5757a80e2b69c3adaeaf6a0fa1de0319e785c0efd062024e1d0795b47492d8d"
+    },
+    {
+      "id": "source-motion-attempt-1",
+      "status": "failed",
+      "category": "test-fixture-failed",
+      "passed": 2,
+      "totalPlanned": 8,
+      "reason": "Fixture expected paused before approving returned stale click; real engine was correctly awaiting that approval. Corrected ordering waits for genuine host pause; old call sends zero input while human owns screen.",
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.8.1/verification/source-motion-attempt-1/brain-motion-receipt.json",
+      "evidenceSha256": "c47bd70cc425b37d8e5ade42027fa49be17386f192555c04db07931db1d40b3a"
+    },
+    {
+      "id": "release-image-lock",
+      "status": "failed",
+      "category": "build-environment",
+      "commandAttempts": 2,
+      "reason": "hdiutil verify failed with EAGAIN (35); debug shows mandatory backing-file lock. hdiutil info identified this build temporary image still attached on /dev/disk10. Detached only this owned image; unchanged DMG then passed release verification and read-only mounted identity/signature checks.",
+      "evidence": [
+        "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.8.1/verification/release-check.log",
+        "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.8.1/verification/release-check-final.log",
+        "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.8.1/verification/dmg-verify-debug.log"
+      ],
+      "evidenceSha256": [
+        "dd5f88ac3fbf1a895790df0c65d80d75ed85647266069825d97bff6f6ce8d7b8",
+        "dd5f88ac3fbf1a895790df0c65d80d75ed85647266069825d97bff6f6ce8d7b8",
+        "fd756b43a21a101713fa29ba90f0292b6926ab0451616a52fa9962389a0a5295"
+      ]
+    }
+  ],
+  "finalResults": {
+    "sourceMotion": "8/8",
+    "packagedMotion": "8/8",
+    "web": "132/132",
+    "releaseIntegrity": "passed"
+  },
+  "rawEvidencePreserved": true,
+  "paidRequests": 0
+}

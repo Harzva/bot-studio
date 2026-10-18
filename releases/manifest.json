@@ -14,14 +14,98 @@
     "version": "0.8.1",
     "iteration": 16,
     "stage": "prerelease",
-    "status": "candidate",
+    "status": "verified",
     "date": "2026-10-18",
-    "tag": null,
+    "tag": "v0.8.1",
     "sourceCommit": null,
-    "sourceRef": null,
-    "checks": {},
+    "sourceRef": "refs/tags/v0.8.1",
+    "checks": {
+      "web": {
+        "status": "passed",
+        "passed": 132,
+        "total": 132,
+        "evidence": {
+          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.8.1/verification/frozen-web/command.log",
+          "sha256": "93ba4e60d4d71510bba4145ff4f3c1aefdfd2b32f9b8c3176470e8833dc8418d"
+        }
+      },
+      "sourceMotion": {
+        "status": "passed",
+        "passed": 8,
+        "total": 8,
+        "sourceSha256": "8308859f471c8376c0304769bd707c27a83cb3e5efb255ace2a900220ae751cf",
+        "evidence": {
+          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.8.1/verification/source-motion-attempt-2/brain-motion-receipt.json",
+          "sha256": "64a59dca50e1d0ab5fa34d601c429df0b52b14ddc2c5929ebc89eae67e93c848"
+        },
+        "note": "Before final approval-promise rejection refresh; final packaged acceptance uses final frozen source."
+      },
+      "packagedMotion": {
+        "status": "passed",
+        "passed": 8,
+        "total": 8,
+        "modelRequests": 14,
+        "realProviders": false,
+        "syntheticStaleGuardEvents": 3,
+        "evidence": {
+          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.8.1/verification/packaged-motion/brain-motion-receipt.json",
+          "sha256": "02060ad89da94b027903cf4bc95c7fc2e03bb6673c922b0eff780cd6f0c160cd"
+        }
+      },
+      "releaseIntegrity": {
+        "status": "passed",
+        "ok": true,
+        "version": "0.8.1",
+        "app": "/tmp/openbot-v081-build.ROMp55Cj//grokbot-build-1792336267/OpenBot-darwin-arm64/OpenBot.app",
+        "dmg": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.8.1-dev/dist/OpenBot-0.8.1-arm64.dmg",
+        "sourceSha256": "3b1b9039044a03e26a970d0193ee5fed9d18912bab31c55996460e5f78575e8d",
+        "dependencyCount": 87,
+        "productionSha256": "74ea31aa2b4720cc816da314c860a447fe23c28b2d680a8280ef59ce1225e50b",
+        "dmgSha256": "39c3676778966c726dba3e41f10b110c8161cbc6c680d7b937836146b3c03fab",
+        "signature": "ad-hoc; not notarized",
+        "evidence": {
+          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.8.1/verification/release-check-verified.log",
+          "sha256": "542148a899974e8ff6f54bc35880a9d1e72c151f3c7adbd8b9409bffa3376a41"
+        }
+      },
+      "readOnlyDmg": {
+        "status": "passed",
+        "ok": true,
+        "version": "0.8.1",
+        "dmgSha256": "39c3676778966c726dba3e41f10b110c8161cbc6c680d7b937836146b3c03fab",
+        "asarSha256": "95464873575defbd347c3bc84020078d13b6ce1f12760168b6b8751546307121",
+        "signatureVerified": true,
+        "readOnlyFlags": {
+          "Writable": false,
+          "WritableMedia": false,
+          "WritableVolume": false
+        },
+        "applicationsLink": "/Applications",
+        "evidence": {
+          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.8.1/verification/readonly-dmg.json",
+          "sha256": "393599f0d6d2170875dac8d901378b2c445b51b741817c7d33960bbf1f3ffe5b"
+        }
+      },
+      "visual": {
+        "status": "passed",
+        "scope": "Read-only CXLuna review of actual packaged native fixture screenshots and execution frames; temporary toast partly occludes early state captures; clean child-running and frames10/20 unobstructed.",
+        "evidence": {
+          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.8.1/verification/packaged-motion/final-visual-review.json",
+          "sha256": "1cdc40f80c0a75cc35516987dc78d7359faa3e16550aca917c02945586a3487b"
+        }
+      },
+      "backendIdentity": {
+        "status": "passed",
+        "fileCount": 38,
+        "baseCommit": "fd5c7ff",
+        "evidence": {
+          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.8.1/verification/backend-identity.json",
+          "sha256": "42c768e7025d8da68ea793dc9afa6b3fba0dda42d268ed5cc458ffefe8e89315"
+        }
+      }
+    },
     "artifacts": [],
-    "scope": "Jarvis superbrain activity animation over existing renderer execution events; browser/agent runtime and permissions retain the0.8.0 behavior. Final visual and packaged lifecycle acceptance pending.",
+    "scope": "Renderer-only activity feedback plus version metadata; execution runtime and permissions unchanged from0.8.0.",
     "features": [
       "central superbrain feedback for actual thinking, execution, approval and pause states",
       "idle and stopped tasks settle without simulated progress",
@@ -30,7 +114,12 @@
     "publication": {
       "github": "deferred",
       "reason": "User requested local Git only."
-    }
+    },
+    "runtimeSourceCommit": "3521521e9f72cdab7720aa42dac99c47d7ad377c",
+    "sourceSha256": "3b1b9039044a03e26a970d0193ee5fed9d18912bab31c55996460e5f78575e8d",
+    "productionSha256": "74ea31aa2b4720cc816da314c860a447fe23c28b2d680a8280ef59ce1225e50b",
+    "verification": "releases/0.8.1-verification.json",
+    "priorAttempts": "releases/0.8.1-prior-attempts.json"
   },
   "history": [
     {
@@ -2981,12 +3070,8 @@
     }
   ],
   "planning": {
-    "status": "in_progress",
+    "status": "completed",
     "target": "0.8.1 superbrain activity feedback",
-    "milestones": [
-      "Implement central activity visual over real renderer lifecycle",
-      "Verify motion, reduced-motion and stopped/stale task behavior",
-      "Build and record local preview without repeating paid model tests"
-    ]
+    "note": "Targeted visual/native/packaging verification complete; actual local delivery and source tag binding recorded separately after archive creation."
   }
 }

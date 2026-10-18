@@ -2,11 +2,11 @@
 
 OpenBot 是一个在本机运行的常驻 Bot 应用：**对话交办 → 授权执行 → 浏览器中查看或接管 → 找到结果与记录**。每个 Bot 有自己的身份、模型、Harness、记忆、对话和文件空间。
 
-当前开发 **0.8.1 超级大脑动效候选（第16次迭代）**：在贾维斯模式的主聊天中央，用 OpenBot 自有形象表达实际运行状态。默认界面保持单主脑对话，执行细节仍按需展开。最终画面与安装包验收待完成；最近已交付版本为[0.8.0](releases/0.8.0-verification.json)，实际状态见[发布清单](releases/manifest.json)。
+当前版本 **0.8.1 超级大脑动效预发布（第16次迭代）**：贾维斯主聊天中央用波形和光晕表达实际思考、执行、等待授权和暂停状态，结束后收起。默认界面保持单主脑对话，执行细节仍按需展开，动效复用进度开关。验收见[0.8.1记录](releases/0.8.1-verification.json)，实际交付状态见[发布清单](releases/manifest.json)。
 
 ## 五分钟开始
 
-0.8.0最终包已通过验收。本地交付使用`v0.8.0`与仓库外目录`outputs/0.8.0-prerelease-15/`；实际标签、安装包、源码归档及校验值以发布清单登记为准。Mac安装、模型配置和首个受控网页任务见[快速开始](docs/quickstart.md)。现阶段验证范围为 **Apple 芯片 Mac、本机 Chromium 浏览器工作屏幕**；完整操作系统桌面和远程屏幕仍待实现。
+0.8.1最终包已通过动效生命周期验收。本地交付使用`v0.8.1`与仓库外目录`outputs/0.8.1-prerelease-16/`；实际标签、安装包、源码归档及校验值以发布清单登记为准。Mac安装、模型配置和首个受控网页任务见[快速开始](docs/quickstart.md)。现阶段验证范围为 **Apple 芯片 Mac、本机 Chromium 浏览器工作屏幕**；完整操作系统桌面和远程屏幕仍待实现。
 
 源码运行需要 Node.js 22.19+ 与 npm：
 
@@ -35,7 +35,7 @@ OPENBOT_USERDATA="$(mktemp -d "${TMPDIR:-/tmp}/openbot-dev.XXXXXX")" npm start
 
 ## 支持范围
 
-0.8.0 是可运行骨架上的功能预发布，1.0.0 留给后续正式版。完整市场、远程/跨机器屏幕、完整 OS 桌面、复杂组织调度和长期 L3/L4 验收不属于本轮承诺。架构与后续工作见[开发计划](docs/development-plan.md)及[待做](docs/todo.md)。
+0.8.1 是可运行骨架上的界面维护预发布，1.0.0 留给后续正式版。完整市场、远程/跨机器屏幕、完整 OS 桌面、复杂组织调度和长期 L3/L4 验收不属于本轮承诺。架构与后续工作见[开发计划](docs/development-plan.md)及[待做](docs/todo.md)。
 
 Mac 包使用 ad-hoc 签名，尚未 Apple 公证；按系统提供的打开流程处理，不要求关闭 Gatekeeper。API 凭据沿用本地0600配置文件，不是系统钥匙串；升级前备份应保护整个数据目录。
 
@@ -56,6 +56,7 @@ npm run test:observation
 npm run test:lifecycle
 npm run test:intent
 npm run test:jarvis
+npm run test:brain-motion
 ```
 
 原生套件默认使用源码 Electron、本地模型与执行器夹具、独立临时数据。制作 Mac 包后，将 `OPENBOT_E2E_APP` 指向该包的 `Contents/MacOS/OpenBot`，再运行所需套件；源码和最终包证据分别记录。
@@ -72,6 +73,6 @@ npm run test:release
 
 ## 版本与共创
 
-本地交付历史、校验值、已知失败见[发布清单](releases/manifest.json)、[CHANGELOG](CHANGELOG.md)和[版本规则](docs/versioning.md)。截至0.7.0的产物、标签和失败记录保持冻结；此前图标关系图开发候选已纳入0.6.0，不另算正式交付次数。
+本地交付历史、校验值、已知失败见[发布清单](releases/manifest.json)、[CHANGELOG](CHANGELOG.md)和[版本规则](docs/versioning.md)。截至0.8.0的产物、标签和失败记录保持冻结；此前图标关系图开发候选已纳入0.6.0，不另算正式交付次数。
 
 工程底座是[常驻 Bot 工程](docs/why-bot-engineering.md)：OpenBot 持有身份、记忆和责任边界，执行框架与模型保持可替换。贡献先围绕一条具体主线改进，复用现有模块，避免把内部能力变成更多用户按钮。自有代码使用 [MIT](LICENSE) 许可。
