@@ -7,16 +7,16 @@
     "stage": "prerelease",
     "criterion": "maintenance-after-usable-skeleton",
     "releaseByIterationCount": false,
-    "delivered": false
+    "delivered": true
   },
   "current": {
     "version": "0.6.2",
     "iteration": 13,
     "stage": "prerelease",
-    "status": "verified",
-    "sourceCommit": null,
-    "sourceRef": null,
-    "tag": null,
+    "status": "released",
+    "sourceCommit": "5bb5c5a417d8e78fb44939a7446bd6b8f7da9aef",
+    "sourceRef": "refs/tags/v0.6.2",
+    "tag": "v0.6.2",
     "checks": {
       "unit": {
         "status": "passed",
@@ -131,9 +131,16 @@
       {
         "kind": "macOS-arm64-dmg",
         "file": "OpenBot-0.6.2-arm64.dmg",
-        "status": "verified-local",
+        "status": "local-delivered",
         "sha256": "bc1b1405397fbcba6df7a3ff8cbb02cd651116ee1010210636896e2819a7d538",
         "bytes": 158671394
+      },
+      {
+        "kind": "source-archive",
+        "file": "OpenBot-0.6.2-source.zip",
+        "status": "local-delivered",
+        "sha256": "3af64b1cf935f5d9b712fcbd6658063ec086375e6479ce85d7809692029674a8",
+        "bytes": 3909464
       }
     ],
     "publication": {
@@ -166,7 +173,102 @@
       "freeze tool-turn API model/temperature/target and record actual model",
       "cancel obsolete Telegram validation on unbind/delete/stop/quit, newest valid binding wins",
       "quiet dialog and Bot-avatar directed graph retained"
-    ]
+    ],
+    "deliveredAt": "2026-10-18T12:54:33.447338+00:00",
+    "delivery": {
+      "kind": "local",
+      "status": "delivered",
+      "directory": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/outputs/0.6.2-prerelease-13",
+      "assetsVerified": true,
+      "assets": [
+        {
+          "name": "OpenBot-0.6.2-app-tests.log",
+          "size": 5101,
+          "sha256": "0b6d9bdb4879ce1880c3c2315317e272616e013673edf513627a7820c1238c64"
+        },
+        {
+          "name": "OpenBot-0.6.2-arm64.dmg",
+          "size": 158671394,
+          "sha256": "bc1b1405397fbcba6df7a3ff8cbb02cd651116ee1010210636896e2819a7d538"
+        },
+        {
+          "name": "OpenBot-0.6.2-chat-preview.png",
+          "size": 119916,
+          "sha256": "06c884bcf00d39d7a4cf790e4056990561994f7de380b0ff3b709fc889a1ce05"
+        },
+        {
+          "name": "OpenBot-0.6.2-intent-tests.json",
+          "size": 9543,
+          "sha256": "e0d8319a36403b63b2a7a279117fbd6b627f33862d9eb63558dd3c79f2fa6c9c"
+        },
+        {
+          "name": "OpenBot-0.6.2-lifecycle-tests.json",
+          "size": 10617,
+          "sha256": "c4633c3432013895d6e63a2d38dad60313dfc7562c17613595e13ca42de37076"
+        },
+        {
+          "name": "OpenBot-0.6.2-live-tests.json",
+          "size": 5502,
+          "sha256": "b6b25c168a7d6297de49a510b700104e5fb193c534a3b73bd5eceaf3da48bf31"
+        },
+        {
+          "name": "OpenBot-0.6.2-notes.txt",
+          "size": 2347,
+          "sha256": "45310f3743ec432186c3b431862dc3eef87f0cc605f90d931bc11090dc3a572a"
+        },
+        {
+          "name": "OpenBot-0.6.2-preview.png",
+          "size": 112223,
+          "sha256": "884138d733e71b189956f08d164ced3d8fd0d57059060b7888f2e0779702aa1a"
+        },
+        {
+          "name": "OpenBot-0.6.2-prior-attempts.json",
+          "size": 1387,
+          "sha256": "87fa31c1b6f4af44951312f29a7c52d9aa018a892165f15b530e6eaae25629aa"
+        },
+        {
+          "name": "OpenBot-0.6.2-quickstart.md",
+          "size": 3112,
+          "sha256": "7abcf3a47b6fa3dbc41014b5cee257ef0773c761769581779ae0cef990bc428f"
+        },
+        {
+          "name": "OpenBot-0.6.2-source.zip",
+          "size": 3909464,
+          "sha256": "3af64b1cf935f5d9b712fcbd6658063ec086375e6479ce85d7809692029674a8"
+        },
+        {
+          "name": "OpenBot-0.6.2-unit-tests.log",
+          "size": 61010,
+          "sha256": "3fbc87149698406688ba53b61802217f3615e85b7ad06491a6d89ab69ca36e2f"
+        },
+        {
+          "name": "OpenBot-0.6.2-upgrade-tests.json",
+          "size": 5262,
+          "sha256": "431ec5e3f73fb93d340bf59ff4a7296cb0b89b91cae295ad6ed837dcd89672f3"
+        },
+        {
+          "name": "OpenBot-0.6.2-upgrading.md",
+          "size": 4171,
+          "sha256": "859641526575d79a4f627f098b5853c8e51f7faf07612ef632c90a086b81b361"
+        },
+        {
+          "name": "OpenBot-0.6.2-verification.json",
+          "size": 324181,
+          "sha256": "a574a3d977108ee5d0fcb5cb05be524543dece5bb075d5d4bfff3a0e28777983"
+        },
+        {
+          "name": "OpenBot-0.6.2-web-tests.log",
+          "size": 7054,
+          "sha256": "0557ff39bb0edcbcf37cf7d3b7a2e112e611a13356a0811200a802c48e99d0ea"
+        },
+        {
+          "name": "OpenBot-0.6.2-SHA256SUMS.txt",
+          "size": 1522,
+          "sha256": "e81e3a764d8f2206ea8b45e340d79415d509fa42b1915f117cd5cfab8d438260"
+        }
+      ],
+      "integration": "Isolated local0.6.2 release branch; concurrent WorkBuddy edits and earlier outputs preserved."
+    }
   },
   "history": [
     {
@@ -2264,11 +2366,9 @@
     }
   ],
   "planning": {
-    "status": "in_progress",
-    "milestones": [
-      "0.6.2"
-    ],
-    "target": "0.6.2 focused maintenance prerelease",
+    "status": "completed",
+    "milestones": [],
+    "target": "0.6.2 maintenance prerelease delivered locally",
     "createTagsInAdvance": false,
     "countEmptyCommitsAsIterations": false,
     "rule": "Improve concrete durability and stop behavior through thin changes, no broad platform expansion.",
