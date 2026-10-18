@@ -14,7 +14,7 @@
 | --- | --- |
 | `docs/long-term-plan.json` | **顺序与状态**：17 项目标的优先级、依赖、验收口径、证据指针。机器读。 |
 | `docs/todo.md` | **细节**：人看的待办与已完成记录，每项写完补一句验收结论。 |
-| `docs/roadmap.md` / `docs/development-plan.md` | **方向**：100 次迭代的阶段划分与 1.0.0 门槛。plan.json 里的条目从这两份和 todo.md 来。 |
+| `docs/roadmap.md` / `docs/development-plan.md` | **方向**：六段（S1 站稳 → S6 正式候选）的交付次数区间与 1.0.0 门槛；plan.json 里的条目按段归位。 |
 
 ## 每轮怎么做
 
@@ -44,10 +44,15 @@ node scripts/plan.js          # 下一条 + 两条备选
 
 ## 当前这批条目从哪来
 
-- **P0 交付**：`release-0.0.12`（侧栏分组已合入未打包）。
-- **P0 产品**：A2 手机窄屏首屏、A3 主 bot 管理概览、B3 缺能力时如实说、L3 三条、L4 展开问责。
-- **P1**：状态行预算、手机端路线决策、分组拖拽。
-- **P2 / blocked**：见上表。
+按 2026-10-19 重制的[路线图](roadmap.md)归段：
+
+- **S1 站稳（第 9–14 次）**：`release-0.0.12`、`mobile-first-screen`、`primary-console`、`honest-degradation`、`group-drag`、`status-line-budget`，外加两条待拍板（`new-install-onboarding`、`merge-two-lines`）。
+- **S2 常驻（第 15–26 次）**：`l3-cross-restart-promise`、`l3-permission-ledger`、`l3-identity-boundary`、`vision-matrix-paid`（blocked：要付费）。
+- **S4 组织（第 41–54 次）**：`l4-expand-accountability`、`mobile-route-decide`。
+- **S5 生态（第 55–72 次）**：`bidirectional-app-msg`（blocked：要凭证）、`qr-login`。
+- **S6 正式候选（第 73–100 次）**：`signing-notarize`（blocked：要 Apple 证书）。
+
+**S3 执行主机（第 27–40 次）目前一条可执行条目都没有** —— 这是台账已知的缺口，不是它已经做完。补的时候按路线的退出条件拆：远程主机、隔离桌面、控制权校验、断线恢复、双桌面。S2 的配额 / 记忆治理 / 4 小时运行、S4 的父子派单 / 7 天运行、S5 的三个市场同理。
 
 依赖关系只有三处，都是真的：`honest-degradation` 要等 `primary-console`（得先有「我现在统管什么」才谈得上「缺什么」）；`l3-permission-ledger` 要等 `l3-cross-restart-promise`（先有跨重启的记忆与进度，再谈权限记录）；`l4-expand-accountability` 要等 `l3-permission-ledger`（展开里要能看到审批记录）。
 
