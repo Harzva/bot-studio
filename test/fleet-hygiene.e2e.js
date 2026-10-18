@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
-// Candidate source Electron only. Owned localhost provider and isolated userData;
-// this does not build, launch, or modify a published 0.2 application.
+// Real Electron: OPENBOT_E2E_APP selects the exact packaged executable;
+// without it this checks source. Owned localhost provider and isolated userData.
 const assert = require('assert/strict');
 const fs = require('fs');
 const path = require('path');
@@ -16,6 +16,7 @@ const output = process.env.OPENBOT_E2E_OUT || fs.mkdtempSync(path.join(os.tmpdir
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-hygiene-user-'));
 const manifestFile = process.env.OPENBOT_E2E_MANIFEST || path.resolve(root, '../references/grokbot-fleet-config-77eeb4c/fleet.manifest.json');
 const expectedVersion = require('../package.json').version;
+const executable = process.env.OPENBOT_E2E_APP && path.resolve(process.env.OPENBOT_E2E_APP);
 const fixtureKey = 'owned-hygiene-fixture-key-only';
 const model = 'fixture-fleet-hygiene';
 const mainId = 'hygiene_primary', plannerId = 'hygiene_planner', otherId = 'hygiene_media';
@@ -88,13 +89,32 @@ const server = http.createServer(async (req, res) => {
 });
 
 async function inspectBuild() {
-  const actual = await app.evaluate(({ app }) => ({ version: app.getVersion(), packaged: app.isPackaged,
-    appPath: app.getAppPath(), userData: app.getPath('userData'), executablePath: process.execPath }));
-  assert.equal(actual.version, expectedVersion);
-  assert.equal(actual.packaged, false, 'this acceptance launches source, never the published App');
-  assert.equal(path.resolve(actual.appPath), root); assert.equal(actual.userData, dir);
-  return { ...actual, candidateSource: true, sourceSha256: fingerprint().sourceSha256,
-    versionMeaning: '0.2.0 baseline package metadata; this is not a new packaged release' };
+  const actual = await app.evaluate(({ app }) => {
+    const load = process.getBuiltinModule('module').createRequire(app.getAppPath() + '/package.json');
+    const fs = load('fs'), path = load('path');
+    const file = path.join(app.getAppPath(), 'build-info.json');
+    const build = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null;
+    return { version: app.getVersion(), packageVersion: load(app.getAppPath() + '/package.json').version,
+      packaged: app.isPackaged, appPath: app.getAppPath(), userData: app.getPath('userData'), executablePath: process.execPath,
+      buildInfoVersion: build && build.version || null, sourceSha256: build && build.sourceSha256 || null };
+  });
+  assert.equal(actual.version, expectedVersion, 'actual App runtime version must match the project package');
+  assert.equal(actual.packageVersion, expectedVersion, 'actual App package version must match the project package');
+  assert.equal(actual.userData, dir, 'acceptance must use only the isolated userData');
+  const currentSource = fingerprint().sourceSha256;
+  if (executable) {
+    assert.equal(actual.packaged, true, 'OPENBOT_E2E_APP acceptance requires a packaged App');
+    assert.equal(fs.realpathSync(actual.executablePath), fs.realpathSync(executable), 'the actual process must use the selected App executable');
+    assert.equal(actual.buildInfoVersion, expectedVersion, 'packaged build-info version must match its package');
+    assert.equal(actual.sourceSha256, currentSource, 'packaged build-info fingerprint must match the current runtime source');
+  } else {
+    assert.equal(actual.packaged, false, 'source acceptance must run an unpackaged Electron process');
+    assert.equal(path.resolve(actual.appPath), root);
+    actual.sourceSha256 = currentSource;
+  }
+  return { ...actual, candidateSource: !actual.packaged,
+    versionMeaning: actual.packaged ? 'Actual packaged App ' + actual.packageVersion + '; runtime source fingerprint verified' :
+      'Candidate source package ' + actual.packageVersion + '; unpackaged Electron acceptance only' };
 }
 function makeBot(id, name, title, section, persona) {
   return { id, name, title, section, persona, model, temperature: 0, toolsEnabled: id === mainId,
@@ -127,7 +147,6 @@ async function complete(marker) {
 }
 
 (async () => {
-  assert(!process.env.OPENBOT_E2E_APP, 'OPENBOT_E2E_APP is intentionally rejected: source acceptance only');
   const manifestText = fs.readFileSync(manifestFile, 'utf8'), manifest = JSON.parse(manifestText);
   assert.equal(manifest.version, '1.1.0'); assert.equal(manifest.naming_standard, 'v4');
   manifestSha256 = sha256(manifestText);
@@ -143,7 +162,7 @@ async function complete(marker) {
   fs.mkdirSync(path.dirname(spaceFile), { recursive: true, mode: 0o700 }); fs.writeFileSync(spaceFile, manifestText, { mode: 0o600 });
   const env = { ...process.env, OPENBOT_USERDATA: dir, OPENBOT_AGENT_ENGINE: 'pi' };
   for (const key of Object.keys(env)) if (/^(ELECTRON_RUN_AS_NODE|NODE_OPTIONS)$|(?:API_KEY|API_BASE|BASE_URL)$/.test(key)) delete env[key];
-  const launch = () => _electron.launch({ executablePath: require('electron'), args: [root], cwd: root, env, timeout: 20000 });
+  const launch = () => _electron.launch({ executablePath: executable || require('electron'), args: executable ? [] : [root], cwd: root, env, timeout: 20000 });
   app = await launch(); page = await app.firstWindow(); await page.waitForSelector('.bot-item');
   await observePage(); actualBuild = await inspectBuild();
   host = (await page.evaluate(() => window.grokbot.info())).executionHost;
@@ -160,8 +179,8 @@ async function complete(marker) {
     assert.deepEqual([migrated.title, migrated.section, migrated.persona, migrated.messages, migrated.memory],
       [bot.title, bot.section, bot.persona, bot.messages, bot.memory]);
   }
-  record('真实候选源码Electron与独立本机身份，旧数据metadata和会话正常加载', requests.length === 0,
-    { packaged: false, candidateSource: true, hostId: host.id, sourceSha256: actualBuild.sourceSha256 });
+  record('实际Electron构建与独立本机身份，旧数据metadata和会话正常加载', requests.length === 0,
+    { packaged: actualBuild.packaged, candidateSource: actualBuild.candidateSource, hostId: host.id, sourceSha256: actualBuild.sourceSha256 });
 
   await chat('denied', '检查本Bot空间 fleet.manifest.json，提出HarvisBot改为HarvisBrain、标题Planning和工程分区；修改必须等我授权。');
   assert.equal(reports.length, 1);
@@ -296,11 +315,13 @@ async function complete(marker) {
   if (app) await app.close().catch(error => { if (!failure) { failure = { message: 'App cleanup: ' + error.message }; process.exitCode = 1; } });
   server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
   const receipt = { ok: !failure && results.length === 8, generatedAt: new Date().toISOString(), version: expectedVersion,
-    versionMeaning: 'Existing 0.2.0 baseline; no new version, packaging, release, or published App modification',
-    packaged: false, candidateSource: true, sourceRoot: root, sourceSha256: actualBuild && actualBuild.sourceSha256 || null,
-    actualBuild: actualBuild || null, environment: 'Real isolated source Electron + native IPC + DOM authorization clicks + owned localhost provider',
-    realProviders: false, realAccounts: false, publishedAppUsed: false, userDataIsolated: true,
-    scope: 'Native identity/authorization source-program verification; not packaged-build or paid-provider acceptance',
+    versionMeaning: actualBuild ? actualBuild.versionMeaning : 'Build identity was not verified; no acceptance claim',
+    packaged: actualBuild ? actualBuild.packaged : null, candidateSource: actualBuild ? actualBuild.candidateSource : null,
+    sourceRoot: root, selectedExecutable: executable || null, sourceSha256: actualBuild && actualBuild.sourceSha256 || null,
+    actualBuild: actualBuild || null, environment: 'Real isolated ' + (actualBuild ? actualBuild.packaged ? 'packaged App' : 'source Electron' : 'unverified Electron build') + ' + native IPC + DOM authorization clicks + owned localhost provider',
+    realProviders: false, realAccounts: false, publishedAppModified: false, userDataIsolated: true,
+    scope: actualBuild && actualBuild.packaged ? 'Packaged-build native identity/authorization acceptance with owned fixtures; paid providers excluded' :
+      'Native identity/authorization source verification; packaged-build and paid-provider acceptance excluded',
     reference: { file: manifestFile, sha256: manifestSha256, manifestVersion: '1.1.0', namingStandard: 'v4' },
     hostId: host && host.id || null, approvalEvidence, restartEvidence, exportedMetadata,
     scheduler: { implementedByThisTest: false, enabled: false, declaredOnly: true },

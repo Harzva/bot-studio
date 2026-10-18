@@ -3,7 +3,7 @@ const path = require('path');
 const fs = require('fs');
 
 const { Config } = require('./src/config');
-const { Store } = require('./src/store');
+const { Store, safeName } = require('./src/store');
 const { Secrets } = require('./src/secrets');
 const { ChannelHub } = require('./src/channel-hub');
 const { ScreenManager } = require('./src/screen');
@@ -619,17 +619,29 @@ function writeTasks(list) {
   writeJson(tasksFile(), { version: 1, tasks: list });
 }
 
-function uniqueFileName(bot, base) {
-  const names = new Set(((bot && bot.files) || []).map((f) => f && f.name));
-  if (!names.has(base)) return base;
-  const dot = base.lastIndexOf('.');
-  const stem = dot > 0 ? base.slice(0, dot) : base;
-  const ext = dot > 0 ? base.slice(dot) : '';
-  for (let i = 2; i < 200; i++) {
-    const cand = stem + '-' + i + ext;
-    if (!names.has(cand)) return cand;
+function taskResultFile(task, bot, content) {
+  const id = 'f_' + task.id;
+  const files = Array.isArray(bot.files) ? bot.files : [];
+  const existing = files.find((f) => f && (f.id === id || f.taskId === task.id));
+  // A state-save failure can leave the file on disk. Stable names and a content
+  // check reuse that file, while a different existing file remains untouched.
+  const hash = crypto.createHash('sha256').update(String(task.id)).digest('hex').slice(0, 12);
+  const base = safeName('派单-' + String(task.title || '').slice(0, 60) + '-' + hash);
+  const candidates = existing && existing.name ? [safeName(existing.name)] : [];
+  for (let i = 1; i <= 1000; i++) candidates.push(base + (i === 1 ? '' : '-' + i) + '.md');
+  for (const name of new Set(candidates)) {
+    if (files.some((f) => f && f.name === name && f !== existing)) continue;
+    let present = false;
+    try { present = store.readFile(task.botId, name, { strict: true }); }
+    catch (e) { if (e.code !== 'ENOENT') throw e; }
+    if (present !== false && present !== content) continue;
+    if (present === false) {
+      const written = store.writeFile(task.botId, name, content);
+      if (!written || !written.ok) throw new Error('产出文件保存失败：' + ((written && written.message) || '无法写入文件'));
+    }
+    return { id, taskId: task.id, name, content, size: content.length, ts: task.endedAt || task.createdAt || Date.now() };
   }
-  return stem + '-' + Date.now() + ext;
+  throw new Error('无法为任务产出选择安全的文件名');
 }
 
 /**
@@ -637,14 +649,25 @@ function uniqueFileName(bot, base) {
  * 返回 { message, file } 给渲染层就地合并（它已经由主进程落盘了，不需要再存一次）。
  */
 function ingestTaskResult(task) {
-  const st = currentState && Array.isArray(currentState.bots) ? currentState : (store.load() || { bots: [] });
-  const bot = (st.bots || []).find((b) => b && b.id === task.botId);
-  if (!bot) return null;
+  const source = currentState && Array.isArray(currentState.bots) ? currentState : (store.load() || { bots: [] });
+  const original = (source.bots || []).find((b) => b && b.id === task.botId);
+  if (!original) return null;
+  const isTaskMessage = (m) => m && (m.id === 'msg_' + task.id || (m.kind === 'task' && m.taskId === task.id));
+  const previous = (original.messages || []).find(isTaskMessage);
+  // This marker is committed atomically with all three result artifacts. Do
+  // not recreate journal entries which normal memory retention later pruned.
+  if (previous && previous.taskResultSaved === true) return null;
+  const bot = { ...original,
+    messages: Array.isArray(original.messages) ? original.messages.slice() : [],
+    files: Array.isArray(original.files) ? original.files.slice() : [],
+    memory: { ...(original.memory || { profile: '' }), journal: Array.isArray(original.memory && original.memory.journal) ? original.memory.journal.slice() : [] }
+  };
+  const st = { ...source, bots: source.bots.map((b) => b === original ? bot : b) };
 
   const ok = task.status === 'done';
   const head = ok
     ? '派单完成 · ' + task.title
-    : (task.status === 'canceled' ? '派单已取消 · ' + task.title : '派单失败 · ' + task.title);
+    : (task.status === 'canceled' ? '派单已取消 · ' + task.title : (task.status === 'interrupted' ? '派单已中断 · ' + task.title : '派单失败 · ' + task.title));
   const body = ok
     ? clipText(task.output, 6000)
     : (task.status === 'canceled' ? '已请求停止这个任务；已经发生的操作仍需核查。' : (task.error || '未知原因'));
@@ -653,44 +676,34 @@ function ingestTaskResult(task) {
     : '';
   const text = head + '\n\n' + body + foot;
 
-  bot.messages = Array.isArray(bot.messages) ? bot.messages : [];
-  if (bot.messages.some((m) => m && m.id === 'msg_' + task.id)) return null;
   const msg = {
+    ...previous,
     id: 'msg_' + task.id,
     role: 'bot',
     text,
-    ts: Date.now(),
+    ts: previous && previous.ts || task.endedAt || Date.now(),
     kind: 'task',
     taskId: task.id,
-    agent: task.agentName
+    agent: task.agentName,
+    taskResultSaved: true
   };
-  if (!bot.messages.some((m) => m && m.id === msg.id)) bot.messages.push(msg);
+  bot.messages = bot.messages.filter((m) => !isTaskMessage(m));
+  bot.messages.push(msg);
 
   let file = null;
   if (ok && task.output) {
-    const name = uniqueFileName(bot, '派单-' + task.title + '.md');
     const content = '# ' + task.title + '\n\n> 派单给 ' + task.agentName +
-      ' · ' + new Date(task.endedAt || Date.now()).toLocaleString('zh-CN') +
+      ' · ' + new Date(task.endedAt || task.createdAt || 0).toLocaleString('zh-CN') +
       (task.attach && task.attach.length ? ' · 附文件：' + task.attach.join('、') : '') +
       '\n\n' + task.output + '\n';
-    const w = store.writeFile(task.botId, name, content);
-    if (w.ok) {
-      bot.files = Array.isArray(bot.files) ? bot.files : [];
-      bot.files.push({
-        id: 'f_' + task.id,
-        name,
-        content,
-        size: content.length,
-        ts: Date.now()
-      });
-      file = { name, content, size: content.length };
-    }
+    const artifact = taskResultFile(task, bot, content);
+    bot.files = bot.files.filter((f) => !f || (f.id !== artifact.id && f.taskId !== task.id));
+    bot.files.push(artifact);
+    file = { name: artifact.name, content, size: content.length };
   }
 
   if (ok) {
-    bot.memory = bot.memory || { profile: '', journal: [] };
-    bot.memory.journal = Array.isArray(bot.memory.journal) ? bot.memory.journal : [];
-    bot.memory.journal.push({
+    if (!bot.memory.journal.some((j) => j && j.taskId === task.id)) bot.memory.journal.push({
       ts: Date.now(),
       taskId: task.id,
       text: '派单「' + task.title + '」给 ' + task.agentName + '：' + tasksLib.pickConclusion(task.output, 160)
@@ -698,11 +711,33 @@ function ingestTaskResult(task) {
     if (bot.memory.journal.length > 30) bot.memory.journal = bot.memory.journal.slice(-30);
   }
 
-  currentState = st;
   const saved = store.save(st);
-  if (!saved.ok) throw new Error(saved.message);
+  if (!saved || !saved.ok) throw new Error((saved && saved.message) || '任务结果保存失败');
+  currentState = st;
   // memory 一并回传：渲染层拿到同一份，随后 save 不会把新 journal 冲掉
   return { message: msg, file, memory: bot.memory };
+}
+
+/** Delivery failure is separate from the executor's terminal status. */
+function deliverTaskResult(task) {
+  let result = null;
+  try {
+    result = ingestTaskResult(task);
+    task.resultPending = false;
+    task.resultError = '';
+  } catch (e) {
+    task.resultPending = true;
+    task.resultError = String(e.message || e).slice(0, 800);
+    console.warn('[task] 结果回写失败：' + task.resultError);
+  }
+  try { board.save(); }
+  catch (e) {
+    task.resultPending = true;
+    task.resultError = (task.resultError ? task.resultError + '；' : '') + '任务记录保存失败：' + String(e.message || e).slice(0, 400);
+    console.warn('[task] ' + task.resultError);
+  }
+  return { task: tasksLib.publicTask(task), message: result ? result.message : null,
+    file: result ? result.file : null, memory: result ? result.memory : null };
 }
 
 function clipText(s, n) {
@@ -1850,19 +1885,7 @@ app.whenReady().then(() => {
       let payload = { task };
       if (extra && extra.final) {
         const full = board.get(task.id);
-        if (full) {
-          try {
-            const ing = ingestTaskResult(full);
-            payload = {
-              task: tasksLib.publicTask(full),
-              message: ing ? ing.message : null,
-              file: ing ? ing.file : null,
-              memory: ing ? ing.memory : null
-            };
-          } catch (e) {
-            console.log('[task] 结果回写失败：' + e.message);
-          }
-        }
+        if (full) payload = deliverTaskResult(full);
       }
       if (win && !win.isDestroyed()) win.webContents.send('task:update', payload);
     },
@@ -1910,7 +1933,7 @@ app.whenReady().then(() => {
   }, 1500);
   screenStateTimer.unref();
   board.tasks.filter((task) => ['done', 'failed', 'canceled', 'interrupted'].includes(task.status)).forEach((task) => {
-    try { ingestTaskResult(task); } catch (e) { console.warn('恢复任务结果失败：' + e.message); }
+    deliverTaskResult(task);
   });
   hub.on('status', (s) => {
     if (win && !win.isDestroyed()) win.webContents.send('channel:status', s);
@@ -1925,8 +1948,7 @@ app.whenReady().then(() => {
 
   // 上次绑定过的渠道：启动即恢复轮询（Token 在 secrets.json）
   if (prev && Array.isArray(prev.bots)) {
-    currentState = normalizePrimary(prev);
-    try { hub.sync(prev.bots); } catch (e) {}
+    try { hub.sync(currentState.bots); } catch (e) {}
   }
 
   app.on('activate', () => {

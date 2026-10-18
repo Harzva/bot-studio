@@ -10,6 +10,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { readJson, writeJson, validBotId } = require('./persistence');
 
 const VERSION = 3;
@@ -112,11 +113,23 @@ class Store {
   writeFile(botId, name, content) {
     const dir = this.ensureSpace(botId);
     const target = path.join(dir, safeName(name));
+    const text = String(content == null ? '' : content);
+    let tmp;
+    let fd;
     try {
       this._assertInside(target);
-      fs.writeFileSync(target, String(content == null ? '' : content), { mode: 0o600 });
-      return { ok: true, path: target, bytes: Buffer.byteLength(String(content || '')) };
+      tmp = path.join(dir, '.openbot-' + crypto.randomBytes(12).toString('hex') + '.tmp');
+      fd = fs.openSync(tmp, 'wx', 0o600);
+      fs.writeFileSync(fd, text);
+      fs.fsyncSync(fd);
+      fs.closeSync(fd);
+      fd = undefined;
+      this._assertInside(target);
+      fs.renameSync(tmp, target);
+      return { ok: true, path: target, bytes: Buffer.byteLength(text) };
     } catch (e) {
+      if (fd !== undefined) { try { fs.closeSync(fd); } catch (_) {} }
+      if (tmp) { try { fs.unlinkSync(tmp); } catch (_) {} }
       return { ok: false, message: e.message };
     }
   }

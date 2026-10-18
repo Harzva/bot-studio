@@ -15,7 +15,14 @@ function mergeTaskResults(incoming, current) {
     for (const key of ['title', 'section']) {
       if (Object.hasOwn(old, key)) identity[key] = old[key];
     }
-    const messages = Array.isArray(bot.messages) ? bot.messages.slice() : [];
+    const oldMessages = new Map((old.messages || []).filter((m) => m && m.id).map((m) => [m.id, m]));
+    const messages = (Array.isArray(bot.messages) ? bot.messages : []).map((m) => {
+      const prior = m && oldMessages.get(m.id);
+      // This receipt is written with the result transaction. A renderer that
+      // read an earlier snapshot cannot revoke it and trigger recovery again.
+      return prior && prior.kind === 'task' && prior.taskResultSaved === true
+        ? { ...m, taskResultSaved: true } : m;
+    });
     const ids = new Set(messages.map((m) => m.id));
     const taskMessages = (old.messages || []).filter((m) => ['task', 'tool-run'].includes(m.kind) && m.id);
     taskMessages.forEach((m) => { if (!ids.has(m.id)) messages.push(m); });

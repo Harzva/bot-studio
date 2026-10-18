@@ -102,6 +102,8 @@ function publicTask(t) {
     chars: t.chars,
     ms: t.ms,
     error: t.error,
+    resultPending: t.resultPending === true,
+    resultError: typeof t.resultError === 'string' ? t.resultError.slice(0, 800) : '',
     preview: clip(t.output, 400)
   };
   for (const key of ['runId', 'hostId', 'screenDriverId', 'parentRunId', 'parentTaskId', 'dispatchApprovalId']) {
@@ -230,7 +232,7 @@ function pickConclusion(text, max) {
 
 /* ---------------------------- 任务板 ---------------------------- */
 
-/** 终态任务按 bot 分组，只留最近 keep 条；运行中/排队中的不动 */
+/** 已交付终态任务按 bot 分组保留最近 keep 条；未完成或待保存的不动 */
 function pruneTasks(tasks, keep) {
   const cap = keep || LIMITS.keepPerBot;
   const groups = new Map();
@@ -243,7 +245,7 @@ function pruneTasks(tasks, keep) {
   const drop = new Set();
   groups.forEach((list) => {
     const ended = list
-      .filter((t) => t.status !== 'running' && t.status !== 'queued')
+      .filter((t) => t.status !== 'running' && t.status !== 'queued' && t.resultPending !== true)
       .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
     ended.slice(cap).forEach((t) => drop.add(t.id));
   });
@@ -378,7 +380,13 @@ class TaskBoard {
       t.chars = t.output.length;
       if (!text) t.error = t.error || '执行者没有返回任何内容';
     }
-    try { this.save(); } catch (e) { t.status = 'failed'; t.error = '结果保存失败：' + e.message; this.lastError = e.message; }
+    try { this.save(); } catch (e) {
+      // Execution and persistence have separate outcomes. Keep the actual
+      // conclusion available for the main process to save without rerunning.
+      t.resultPending = true;
+      t.resultError = clip('任务记录保存失败：' + e.message, 800);
+      this.lastError = e.message;
+    }
     try { this.notify(publicTask(t), { final: true }); } catch (e) { this.lastError = e.message; }
     setImmediate(() => this.pump());
   }

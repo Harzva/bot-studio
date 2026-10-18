@@ -105,6 +105,21 @@ async function run() {
     assert.equal(merged.bots[1].name, 'UI新同事');
   });
 
+  await check('旧renderer快照不能抹掉同一任务的结果保存回执', async () => {
+    const current = profile();
+    const message = { id: 'msg_task_saved', kind: 'task', text: '完成', taskResultSaved: true };
+    current.bots[0].messages.push(message);
+    const incoming = copy(current);
+    delete incoming.bots[0].messages[1].taskResultSaved;
+    incoming.bots[0].messages[1].text = '保留传入显示文本';
+    const before = copy(incoming);
+    const merged = mergeTaskResults(incoming, current);
+    assert.equal(merged.bots[0].messages[1].taskResultSaved, true);
+    assert.equal(merged.bots[0].messages[1].text, '保留传入显示文本');
+    assert.deepEqual(incoming, before);
+    assert.deepEqual(current.bots[0].messages[1], message);
+  });
+
   return results;
 }
 

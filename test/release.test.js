@@ -394,16 +394,18 @@ async function run() {
     assert.strictEqual(final.length, 1);
   });
 
-  await check('任务结果：保存失败报告失败并保留输出，不能发布成功终态', async () => {
+  await check('任务结果：记录保存失败单独标记待保存，保留真实执行结论与输出', async () => {
     let writes = 0;
     const final = [];
     const board = new TaskBoard({ persist: () => ++writes <= 2, runner: async () => ({ text: '可恢复的任务输出' }), notify: (t, e) => { if (e && e.final) final.push(t); } });
     const task = newTask({ botId: 'bot_safe', title: 'result save fails' });
     board.enqueue(task);
     await waitFor(() => final.length > 0, '结果保存失败通知');
-    assert.strictEqual(board.get(task.id).status, 'failed');
-    assert.strictEqual(final[0].status, 'failed');
-    assert.ok(board.get(task.id).error.includes('保存失败'));
+    assert.strictEqual(board.get(task.id).status, 'done');
+    assert.strictEqual(final[0].status, 'done');
+    assert.strictEqual(final[0].resultPending, true);
+    assert.ok(final[0].resultError.includes('任务记录保存失败'));
+    assert.strictEqual(board.get(task.id).error, '');
     assert.strictEqual(board.get(task.id).output, '可恢复的任务输出');
     assert.strictEqual(final.length, 1);
   });

@@ -286,6 +286,28 @@ async function run() {
 
   /* ---------------- 持久化 / 恢复 ---------------- */
 
+  await check('终结态保存失败保留真实执行结论，不把成功变成执行失败或重跑', async () => {
+    const events = [];
+    let runs = 0;
+    const board = new TaskBoard({
+      runner: async () => { runs++; return { text: '已经产出的结论' }; },
+      persist: list => {
+        if (list.some(t => t.status === 'done')) throw new Error('owned disk failure');
+      },
+      notify: (task, extra) => events.push({ task, final: !!(extra && extra.final) })
+    });
+    const task = newTask({ botId: 'b1', title: '落盘故障' });
+    board.enqueue(task);
+    await tick(20);
+    assert.strictEqual(runs, 1);
+    assert.strictEqual(board.get(task.id).status, 'done');
+    assert.strictEqual(board.get(task.id).output, '已经产出的结论');
+    const final = events.find(e => e.final).task;
+    assert.strictEqual(final.resultPending, true);
+    assert.match(final.resultError, /owned disk failure/);
+    assert.strictEqual(final.error, '');
+  });
+
   await check('恢复：上次没跑完的标成 interrupted，不静默重跑', async () => {
     const saved = [];
     const board = new TaskBoard({ runner: () => Promise.resolve({ text: 'ok' }), persist: (l) => saved.push(l) });
@@ -323,6 +345,16 @@ async function run() {
     const ids = kept.map((t) => t.id);
     assert.ok(ids.includes('run1'), '进行中的不能被清掉');
     assert.deepStrictEqual(ids.filter((x) => x.indexOf('old') === 0).sort(), ['old5', 'old6', 'old7']);
+  });
+
+  await check('清理：终态结果待保存时不裁剪，保留冷启动补偿所需输出', async () => {
+    const pending = { id: 'pending', botId: 'b1', status: 'done', resultPending: true, output: '可恢复的产物', createdAt: 1 };
+    const done = Array.from({ length: 40 }, (_, i) => ({ id: 'done_' + i, botId: 'b1', status: 'done', createdAt: i + 2 }));
+    const kept = pruneTasks([pending, ...done], 30);
+    assert.strictEqual(kept.length, 31);
+    assert.strictEqual(kept.find(t => t.id === 'pending'), pending);
+    assert.strictEqual(kept.find(t => t.id === 'pending').output, '可恢复的产物');
+    assert.strictEqual(pruneTasks([{ ...pending, resultPending: false }, ...done], 30).some(t => t.id === 'pending'), false);
   });
 
   await check('事件：终结时 notify 带 final 标记', async () => {
