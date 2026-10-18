@@ -1,7 +1,9 @@
 /*
- * The delegation graph is a deliberately thin view layer. The main process
- * and renderer projection own the truth; this file only lays out the supplied
- * nodes, edges and groups and exposes task actions back to index.html.
+ * Bot-to-Bot delegation graph.
+ *
+ * The main process owns the projection. This file only lays out the entity
+ * nodes and aggregated relations, then exposes retained task details when a
+ * node or arrow is selected. Tasks never become canvas nodes.
  */
 (function (global) {
   'use strict';
@@ -15,155 +17,134 @@
     canceled: '已取消',
     interrupted: '已中断'
   };
-  var ACTOR_LABELS = { user: '用户', bot: 'Bot', unknown: '来源' };
 
-  function text(value) {
-    return String(value == null ? '' : value).trim();
-  }
-
-  function labelForStatus(task) {
-    var status = text(task && task.status);
-    return STATUS_LABELS[status] || text(task && task.statusText) || status || '等待';
-  }
-
+  function text(value) { return String(value == null ? '' : value).trim(); }
   function create(tag, className, value) {
     var node = document.createElement(tag);
     if (className) node.className = className;
     if (value != null) node.textContent = value;
     return node;
   }
-
   function svg(tag, attrs) {
     var node = document.createElementNS(SVG_NS, tag);
-    Object.keys(attrs || {}).forEach(function (key) {
-      node.setAttribute(key, attrs[key]);
-    });
+    Object.keys(attrs || {}).forEach(function (key) { node.setAttribute(key, attrs[key]); });
     return node;
   }
-
-  function nodeId(node) {
-    return text(node && (node.id || node.taskId));
+  function taskId(task) { return text(task && (task.taskId || task.id)); }
+  function taskTitle(task) { return text(task && task.title) || taskId(task) || '未命名任务'; }
+  function statusLabel(task) {
+    var status = text(task && task.status);
+    return STATUS_LABELS[status] || text(task && task.statusText) || status || '等待';
   }
-
-  function taskId(task) {
-    return text(task && (task.taskId || task.id));
+  function statusClass(status) { return 'delegation-status-' + (text(status) || 'unknown').replace(/[^a-z0-9_-]/gi, ''); }
+  function isErrorTask(task) {
+    return !!(task && (task.resultError || task.status === 'failed' || task.status === 'interrupted' || task.status === 'canceled'));
   }
-
-  function unknownActor(id) {
-    return {
-      id: text(id) || 'actor:unknown',
-      kind: 'actor',
-      actorType: 'unknown',
-      label: '来源未记录',
-      missing: true,
-      provenance: 'unknown'
-    };
-  }
-
-  function normalize(projection) {
-    var nodes = projection && Array.isArray(projection.nodes) ? projection.nodes : [];
-    var actors = nodes.filter(function (node) { return node && node.kind === 'actor'; });
-    var tasks = nodes.filter(function (node) { return node && node.kind === 'task'; });
-    var actorsById = Object.create(null);
-    var tasksById = Object.create(null);
-    var edgesByTask = Object.create(null);
-
-    actors.forEach(function (actor) {
-      actorsById[nodeId(actor)] = actor;
-    });
-    tasks.forEach(function (task) {
-      tasksById[nodeId(task)] = task;
-      if (taskId(task)) tasksById[taskId(task)] = task;
-    });
-
-    (Array.isArray(projection && projection.edges) ? projection.edges : []).forEach(function (edge) {
-      if (!edge) return;
-      var target = text(edge.target);
-      if (!target || !tasksById[target]) return;
-      edgesByTask[target] = edge;
-    });
-
-    var groups = [];
-    var groupedTasks = Object.create(null);
-    (Array.isArray(projection && projection.groups) ? projection.groups : []).forEach(function (group) {
-      if (!group) return;
-      var actor = actorsById[text(group.actorId)] || unknownActor(group.actorId);
-      var list = (Array.isArray(group.taskIds) ? group.taskIds : []).map(function (id) {
-        return tasksById[text(id)];
-      }).filter(Boolean);
-      list.forEach(function (task) { groupedTasks[nodeId(task)] = true; });
-      groups.push({ actor: actor, tasks: list });
-    });
-
-    // A projection should provide groups. Keeping this fallback makes the
-    // view honest while a partial snapshot is loading and avoids inventing
-    // links: ungrouped tasks are placed under an explicit unknown actor.
-    tasks.forEach(function (task) {
-      if (groupedTasks[nodeId(task)]) return;
-      var edge = edgesByTask[nodeId(task)];
-      var actor = edge && actorsById[text(edge.source)] ||
-        actorsById[text(task.sourceActorId)] || unknownActor();
-      var group = groups.filter(function (item) { return item.actor.id === actor.id; })[0];
-      if (!group) {
-        group = { actor: actor, tasks: [] };
-        groups.push(group);
-      }
-      group.tasks.push(task);
-    });
-
-    // Ignore empty groups in the visual surface. An actor without a task is
-    // still represented by the projection elsewhere (the Bot tab), but is
-    // not a delegation relation by itself.
-    groups = groups.filter(function (group) { return group.tasks.length > 0; });
-    return {
-      actors: actors,
-      tasks: tasks,
-      groups: groups,
-      tasksById: tasksById,
-      edgesByTask: edgesByTask,
-      stats: projection && projection.stats || {}
-    };
-  }
-
-  function actorName(actor) {
-    if (!actor || actor.actorType === 'unknown') return '来源未记录';
-    return text(actor.label) || (actor.actorType === 'bot' ? '未知 Bot' : '用户');
-  }
-
-  function actorTypeLabel(actor) {
-    var label = ACTOR_LABELS[actor && actor.actorType] || '来源';
-    return actor && actor.missing ? label + '（不在当前列表）' : label;
-  }
-
-  function taskTitle(task) {
-    return text(task && task.title) || taskId(task) || '未命名任务';
-  }
-
-  function receiverName(task) {
-    if (!task) return '接收 Bot 未记录';
-    var name = text(task.botName) || text(task.botId) || '接收 Bot 未记录';
-    return task.botMissing ? name + '（不在当前列表）' : name;
-  }
-
   function taskSummary(task) {
     if (!task) return '';
     if (task.resultError) return '结果保存失败：' + text(task.resultError);
     if (task.resultPending) return '结果待保存；已有结果会在下次启动时补偿。';
     var status = text(task.status);
     var value = (status === 'failed' || status === 'interrupted' || status === 'canceled')
-      ? (task.error || task.preview)
-      : (task.preview || task.error);
+      ? (task.error || task.preview) : (task.preview || task.error);
     return text(value).replace(/\s+/g, ' ').slice(0, 240);
   }
-
-  function isErrorTask(task) {
-    return !!(task && (task.resultError || task.status === 'failed' || task.status === 'interrupted' || task.status === 'canceled'));
+  function unique(values) {
+    var seen = Object.create(null), out = [];
+    (Array.isArray(values) ? values : []).forEach(function (value) {
+      var id = text(value);
+      if (!id || seen[id]) return;
+      seen[id] = true;
+      out.push(id);
+    });
+    return out;
+  }
+  function nodeKind(node) {
+    var kind = text(node && node.kind);
+    return kind === 'bot' || kind === 'user' || kind === 'unknown' ? kind : 'unknown';
+  }
+  function nodeLabel(node) {
+    var kind = nodeKind(node);
+    if (kind === 'user') return text(node && node.label) || '你';
+    if (kind === 'unknown') return text(node && node.label) || '来源未记录';
+    return text(node && node.label) || text(node && node.botId) || '未知 Bot';
+  }
+  function nodeKindLabel(node) {
+    var kind = nodeKind(node);
+    if (kind === 'user') return '用户';
+    if (kind === 'unknown') return '来源未记录';
+    return node && node.missing ? 'Bot · 不在当前列表' : 'Bot';
+  }
+  function nodeMap(nodes) {
+    var map = Object.create(null);
+    (Array.isArray(nodes) ? nodes : []).forEach(function (node) {
+      if (node && text(node.id)) map[text(node.id)] = node;
+    });
+    return map;
+  }
+  function taskMap(tasks) {
+    var map = Object.create(null);
+    (Array.isArray(tasks) ? tasks : []).forEach(function (task) {
+      var id = taskId(task);
+      if (id) map[id] = task;
+    });
+    return map;
+  }
+  function normalize(projection) {
+    var nodes = Array.isArray(projection && projection.nodes) ? projection.nodes.filter(function (node) {
+      return node && text(node.id) && (node.kind === 'bot' || node.kind === 'user' || node.kind === 'unknown');
+    }) : [];
+    var tasks = Array.isArray(projection && projection.tasks) ? projection.tasks.filter(Boolean) : [];
+    var byNode = nodeMap(nodes), byTask = taskMap(tasks);
+    var edges = Array.isArray(projection && projection.edges) ? projection.edges.filter(function (edge) {
+      return edge && text(edge.source) && text(edge.target) && byNode[text(edge.source)] && byNode[text(edge.target)];
+    }).map(function (edge) {
+      var copy = Object.assign({}, edge);
+      copy.id = text(copy.id) || 'relation:' + text(copy.source) + '>' + text(copy.target);
+      copy.taskIds = unique(copy.taskIds);
+      return copy;
+    }) : [];
+    return { nodes: nodes, edges: edges, tasks: tasks, byNode: byNode, byTask: byTask, stats: projection && projection.stats || {} };
   }
 
-  function edgeKnown(edge) {
-    return !!(edge && edge.known !== false && edge.kind !== 'unrecorded');
+  function neutralAvatar(kind) {
+    var wrap = create('span', 'delegation-neutral-avatar delegation-neutral-' + (kind === 'user' ? 'user' : 'unknown'));
+    wrap.setAttribute('aria-hidden', 'true');
+    var icon = svg('svg', { viewBox: '0 0 24 24', focusable: 'false' });
+    if (kind === 'user') {
+      icon.appendChild(svg('circle', { cx: '12', cy: '8', r: '3.2' }));
+      icon.appendChild(svg('path', { d: 'M5.2 19c.7-3.2 3.1-5 6.8-5s6.1 1.8 6.8 5' }));
+    } else {
+      icon.appendChild(svg('circle', { cx: '12', cy: '12', r: '8.2' }));
+      icon.appendChild(svg('path', { d: 'M9.2 9.2c.5-1.1 1.5-1.8 2.8-1.8 1.7 0 2.8 1 2.8 2.4 0 1.8-1.8 2.1-2.6 3.2-.3.4-.4.8-.4 1.2' }));
+      icon.appendChild(svg('circle', { cx: '12', cy: '17.2', r: '0.8' }));
+    }
+    wrap.appendChild(icon);
+    return wrap;
   }
-
+  function appendAvatar(parent, node, options) {
+    var kind = nodeKind(node);
+    if (kind === 'bot' && !node.missing && options && typeof options.avatarMarkup === 'function') {
+      var markup = options.avatarMarkup(node, !!(options.activeNodeId && options.activeNodeId === node.id));
+      if (markup) {
+        var holder = create('span', 'delegation-node-avatar');
+        holder.innerHTML = markup;
+        parent.appendChild(holder);
+        return;
+      }
+    }
+    var neutral = create('span', 'delegation-node-avatar');
+    neutral.appendChild(neutralAvatar(kind));
+    parent.appendChild(neutral);
+  }
+  function sourceName(task, nodes) {
+    var source = task && nodes[text(task.sourceNodeId)];
+    return source ? nodeLabel(source) : (text(task && (task.delegatorBotName || task.sourceLabel)) || '来源未记录');
+  }
+  function targetName(task, nodes) {
+    var target = task && nodes[text(task.targetNodeId)];
+    return target ? nodeLabel(target) : (text(task && (task.botName || task.botId)) || '接收 Bot 未记录');
+  }
   function appendLabelValue(parent, label, value, extraClass) {
     var row = create('div', 'delegation-detail-row');
     row.appendChild(create('span', 'delegation-detail-label', label));
@@ -171,26 +152,34 @@
     parent.appendChild(row);
   }
 
-  function renderDetail(detail, task, actor, onOpenTask) {
+  function renderTaskDetail(detail, task, normalized, onOpenTask, backSelection, onTaskSelect) {
     detail.innerHTML = '';
     if (!task) {
-      detail.appendChild(create('div', 'delegation-detail-empty', '选择一条任务查看结果摘要。'));
+      detail.appendChild(create('div', 'delegation-detail-empty', '选择一个机器人或箭头查看关联任务。'));
       return;
     }
+    if (typeof onTaskSelect === 'function') onTaskSelect(task);
     var head = create('div', 'delegation-detail-head');
-    var titleWrap = create('div', 'delegation-detail-title-wrap');
+    var titleWrap = create('div', 'delegation-detail-title-wrap is-selected');
+    titleWrap.dataset.graphTask = taskId(task);
+    titleWrap.tabIndex = 0;
+    titleWrap.setAttribute('aria-label', '当前任务 ' + taskTitle(task));
     titleWrap.appendChild(create('div', 'delegation-detail-kicker', '任务详情'));
     titleWrap.appendChild(create('h4', 'delegation-detail-title', taskTitle(task)));
     head.appendChild(titleWrap);
-    head.appendChild(create('span', 'delegation-status delegation-status-' + text(task.status || 'unknown'), labelForStatus(task)));
+    head.appendChild(create('span', 'delegation-status ' + statusClass(task.status), statusLabel(task)));
     detail.appendChild(head);
-
+    if (backSelection) {
+      var back = create('button', 'delegation-detail-back', '返回关系详情');
+      back.type = 'button';
+      back.addEventListener('click', function () { renderSelectionDetail(detail, backSelection, normalized, onOpenTask, onTaskSelect); });
+      detail.appendChild(back);
+    }
     var meta = create('div', 'delegation-detail-meta');
-    appendLabelValue(meta, '发起者', actorName(actor), actor && actor.actorType === 'unknown' ? 'is-unknown' : (actor && actor.missing ? 'is-missing' : ''));
-    appendLabelValue(meta, '接收 Bot', receiverName(task), task.botMissing ? 'is-missing' : '');
+    appendLabelValue(meta, '发起者', sourceName(task, normalized.byNode), task.sourceNodeId === 'source:unknown' ? 'is-unknown' : '');
+    appendLabelValue(meta, '接收 Bot', targetName(task, normalized.byNode), task.botMissing ? 'is-missing' : '');
     appendLabelValue(meta, '执行器', text(task.agentName) || '执行器未记录');
     detail.appendChild(meta);
-
     var summary = taskSummary(task);
     if (summary) {
       var result = create('div', 'delegation-detail-result' + (isErrorTask(task) ? ' is-error' : ''));
@@ -198,7 +187,6 @@
       result.appendChild(create('div', 'delegation-detail-result-text', summary));
       detail.appendChild(result);
     }
-
     var actions = create('div', 'delegation-detail-actions');
     var open = create('button', 'btn delegation-open-session', '打开原 Bot 会话');
     open.type = 'button';
@@ -207,42 +195,163 @@
       open.disabled = true;
       open.title = '原 Bot 不在当前列表，无法打开会话';
       open.textContent = '原 Bot 不在当前列表';
-    } else {
-      open.addEventListener('click', function () {
-        if (typeof onOpenTask === 'function') onOpenTask(task);
-      });
+    } else if (typeof onOpenTask === 'function') {
+      open.addEventListener('click', function () { onOpenTask(task); });
     }
     actions.appendChild(open);
     detail.appendChild(actions);
   }
-
-  function drawEdges(root) {
-    var groups = root.querySelectorAll('.delegation-group');
-    Array.prototype.forEach.call(groups, function (group) {
-      var body = group.querySelector('.delegation-group-body');
-      var svgNode = group.querySelector('.delegation-edge-layer');
-      var rows = group.querySelectorAll('.delegation-task-row');
-      if (!body || !svgNode || !rows.length) return;
-      var height = Math.max(body.scrollHeight, 1);
-      svgNode.setAttribute('viewBox', '0 0 28 ' + height);
-      svgNode.setAttribute('width', '28');
-      svgNode.setAttribute('height', String(height));
-      svgNode.style.height = height + 'px';
-      while (svgNode.firstChild) svgNode.removeChild(svgNode.firstChild);
-      Array.prototype.forEach.call(rows, function (row) {
-        var y = row.offsetTop + row.offsetHeight / 2;
-        var path = svg('path', { d: 'M 5 0 V ' + y + ' H 20' });
-        path.setAttribute('class', row.dataset.edgeKnown === 'true' ? 'delegation-edge-known' : 'delegation-edge-unknown');
-        svgNode.appendChild(path);
-      });
+  function appendTaskList(detail, tasks, normalized, selection, onOpenTask, onTaskSelect) {
+    var list = create('div', 'delegation-detail-task-list');
+    tasks.forEach(function (task) {
+      var button = create('button', 'delegation-detail-task');
+      button.type = 'button';
+      button.dataset.graphTask = taskId(task);
+      button.setAttribute('aria-label', '查看任务 ' + taskTitle(task));
+      var top = create('span', 'delegation-detail-task-top');
+      top.appendChild(create('span', 'delegation-detail-task-title', taskTitle(task)));
+      top.appendChild(create('span', 'delegation-status ' + statusClass(task.status), statusLabel(task)));
+      button.appendChild(top);
+      button.appendChild(create('span', 'delegation-detail-task-flow', sourceName(task, normalized.byNode) + ' → ' + targetName(task, normalized.byNode)));
+      var summary = taskSummary(task);
+      if (summary) button.appendChild(create('span', 'delegation-detail-task-summary' + (isErrorTask(task) ? ' is-error' : ''), summary));
+      button.addEventListener('click', function () { renderTaskDetail(detail, task, normalized, onOpenTask, selection, onTaskSelect); });
+      list.appendChild(button);
     });
+    detail.appendChild(list);
+  }
+  function selectionTitle(selection, normalized) {
+    if (selection.type === 'relation') return nodeLabel(normalized.byNode[selection.edge.source]) + ' → ' + nodeLabel(normalized.byNode[selection.edge.target]);
+    return nodeLabel(selection.node);
+  }
+  function renderSelectionDetail(detail, selection, normalized, onOpenTask, onTaskSelect) {
+    // A node/relation selection supersedes any task that was previously open.
+    // Clear the parent selection before rebuilding the list so a later live
+    // task push cannot restore the stale task detail over this selection.
+    if (typeof onTaskSelect === 'function') onTaskSelect(null);
+    detail.innerHTML = '';
+    var head = create('div', 'delegation-detail-head');
+    var titleWrap = create('div', 'delegation-detail-title-wrap');
+    titleWrap.appendChild(create('div', 'delegation-detail-kicker', selection.type === 'relation' ? '关系详情' : '机器人详情'));
+    titleWrap.appendChild(create('h4', 'delegation-detail-title', selectionTitle(selection, normalized)));
+    head.appendChild(titleWrap);
+    head.appendChild(create('span', 'delegation-detail-count', selection.tasks.length + ' 条任务'));
+    detail.appendChild(head);
+    var note = selection.type === 'relation'
+      ? ((selection.edge.known === false || selection.edge.kind === 'unrecorded') ? '这条关系的来源没有完整记录。' : '同一方向的任务已合并到一条箭头。')
+      : (nodeKind(selection.node) === 'bot' && selection.node.missing ? '该 Bot 已不在当前列表，保留历史名称。' : '可查看该 Bot 发起或接收的任务。');
+    detail.appendChild(create('div', 'delegation-detail-note', note));
+    if (!selection.tasks.length) {
+      detail.appendChild(create('div', 'delegation-detail-empty', '这条关系目前没有可查看的任务。'));
+      return;
+    }
+    appendTaskList(detail, selection.tasks, normalized, selection, onOpenTask, onTaskSelect);
   }
 
+  function sortNodes(a, b) { return nodeLabel(a).localeCompare(nodeLabel(b), 'zh-CN') || text(a.id).localeCompare(text(b)); }
+  function layout(normalized) {
+    var nodes = normalized.nodes.slice(), byId = normalized.byNode;
+    var incident = Object.create(null), indegree = Object.create(null);
+    nodes.forEach(function (node) { incident[node.id] = false; indegree[node.id] = 0; });
+    normalized.edges.forEach(function (edge) {
+      if (!byId[edge.source] || !byId[edge.target]) return;
+      incident[edge.source] = true;
+      incident[edge.target] = true;
+      if (edge.source !== edge.target) indegree[edge.target] += 1;
+    });
+    var connected = nodes.filter(function (node) { return incident[node.id]; });
+    var idle = nodes.filter(function (node) { return !incident[node.id]; }).sort(sortNodes);
+    var rank = Object.create(null);
+    var sources = connected.filter(function (node) { return indegree[node.id] === 0; }).sort(sortNodes);
+    if (!sources.length) sources = connected.slice().sort(sortNodes).filter(function (node, index) { return index % 2 === 0; });
+    var queue = sources.slice();
+    sources.forEach(function (node) { rank[node.id] = 0; });
+    while (queue.length) {
+      var current = queue.shift(), currentRank = rank[current.id] || 0;
+      normalized.edges.forEach(function (edge) {
+        if (edge.source !== current.id || !byId[edge.target] || edge.target === edge.source) return;
+        var nextRank = currentRank + 1;
+        if (rank[edge.target] == null) {
+          rank[edge.target] = nextRank;
+          queue.push(byId[edge.target]);
+        }
+      });
+    }
+    connected.forEach(function (node, index) { if (rank[node.id] == null) rank[node.id] = index % 2; });
+    var maxRank = 0;
+    connected.forEach(function (node) { maxRank = Math.max(maxRank, rank[node.id] || 0); });
+    var padX = 28, padY = 24, nodeWidth = 144, nodeHeight = 116, rowGap = 34, colGap = 112;
+    var columns = [];
+    for (var c = 0; c <= maxRank; c++) columns.push([]);
+    connected.forEach(function (node) { columns[rank[node.id] || 0].push(node); });
+    columns.forEach(function (column) { column.sort(sortNodes); });
+    var maxRows = columns.reduce(function (max, column) { return Math.max(max, column.length); }, 0);
+    var width = Math.max(680, padX * 2 + (maxRank + 1) * nodeWidth + maxRank * colGap);
+    var relationHeight = Math.max(146, padY * 2 + maxRows * nodeHeight + Math.max(0, maxRows - 1) * rowGap);
+    var positions = Object.create(null);
+    columns.forEach(function (column, columnIndex) {
+      var columnHeight = column.length * nodeHeight + Math.max(0, column.length - 1) * rowGap;
+      var startY = padY + Math.max(0, (relationHeight - padY * 2 - columnHeight) / 2);
+      column.forEach(function (node, rowIndex) {
+        var x = padX + columnIndex * (nodeWidth + colGap), y = startY + rowIndex * (nodeHeight + rowGap);
+        positions[node.id] = { x: x, y: y, width: nodeWidth, height: nodeHeight, rank: columnIndex, anchorLeft: x + (nodeWidth - 54) / 2, anchorRight: x + (nodeWidth + 54) / 2, anchorY: y + 27 };
+      });
+    });
+    var idleTop = relationHeight + (connected.length && idle.length ? 52 : 22);
+    if (idle.length) {
+      var idleColumns = Math.max(1, Math.min(3, Math.floor((width - padX * 2 + colGap) / (nodeWidth + colGap))));
+      var idleRows = Math.ceil(idle.length / idleColumns);
+      idle.forEach(function (node, index) {
+        var columnIndex = index % idleColumns, rowIndex = Math.floor(index / idleColumns);
+        var idleX = padX + columnIndex * (nodeWidth + colGap), idleY = idleTop + 30 + rowIndex * (nodeHeight + rowGap);
+        positions[node.id] = { x: idleX, y: idleY, width: nodeWidth, height: nodeHeight, rank: -1, anchorLeft: idleX + (nodeWidth - 54) / 2, anchorRight: idleX + (nodeWidth + 54) / 2, anchorY: idleY + 27 };
+      });
+      relationHeight = idleTop + 30 + idleRows * nodeHeight + Math.max(0, idleRows - 1) * rowGap + padY;
+    }
+    return { positions: positions, width: width, height: relationHeight, connected: connected, idle: idle, idleTop: idleTop };
+  }
+  function relationGeometry(edge, positions, edgeIndex, edgeCount) {
+    var source = positions[edge.source], target = positions[edge.target];
+    if (!source || !target) return null;
+    var sx, sy, ex, ey, path, labelX, labelY;
+    if (edge.source === edge.target) {
+      sx = source.anchorRight; sy = source.anchorY - 12;
+      ex = source.anchorRight; ey = source.anchorY + 12;
+      var loopOut = 72 + (edgeIndex % 2) * 18;
+      path = 'M ' + sx + ' ' + sy + ' C ' + (source.x + source.width + loopOut) + ' ' + (source.y - 18) + ' ' + (source.x + source.width + loopOut) + ' ' + (source.y + source.height + 18) + ' ' + ex + ' ' + ey;
+      labelX = source.x + source.width + loopOut - 26; labelY = source.y + source.height / 2 - 11;
+    } else {
+      var forward = target.x > source.x;
+      sx = source.anchorRight; sy = source.anchorY;
+      if (forward) {
+        ex = target.anchorLeft; ey = target.anchorY;
+        var bend = Math.max(44, Math.abs(ex - sx) * .38), offset = edgeCount > 1 ? (edgeIndex - (edgeCount - 1) / 2) * 20 : 0;
+        path = 'M ' + sx + ' ' + sy + ' C ' + (sx + bend) + ' ' + (sy + offset) + ' ' + (ex - bend) + ' ' + (ey + offset) + ' ' + ex + ' ' + ey;
+        labelX = (sx + ex) / 2 - 42; labelY = (sy + ey) / 2 + offset - 12;
+      } else {
+        ex = target.anchorRight; ey = target.anchorY;
+        var backBend = Math.max(64, Math.abs(ex - sx) * .45), backOffset = edgeCount > 1 ? (edgeIndex - (edgeCount - 1) / 2) * 20 : 0;
+        path = 'M ' + sx + ' ' + sy + ' C ' + (sx + backBend) + ' ' + (sy + 58 + backOffset) + ' ' + (ex + backBend) + ' ' + (ey + 58 + backOffset) + ' ' + ex + ' ' + ey;
+        labelX = (sx + ex) / 2 - 42 + backBend / 2; labelY = (sy + ey) / 2 + 52 + backOffset - 12;
+      }
+    }
+    return { path: path, labelX: labelX, labelY: labelY };
+  }
+  function pairIndex(edges, edge) {
+    var samePair = edges.filter(function (item) { return item.source === edge.source && item.target === edge.target; });
+    return { index: Math.max(0, samePair.indexOf(edge)), count: samePair.length };
+  }
   function renderEmpty(container, message, note) {
     var empty = create('div', 'delegation-graph-empty');
     empty.appendChild(create('div', 'delegation-graph-empty-title', message));
     if (note) empty.appendChild(create('div', 'delegation-graph-empty-note', note));
     container.appendChild(empty);
+  }
+  function relationTasks(edge, normalized) { return unique(edge && edge.taskIds).map(function (id) { return normalized.byTask[id]; }).filter(Boolean); }
+  function nodeTasks(node, normalized) {
+    var ids = unique(node && node.taskIds);
+    if (!ids.length) normalized.tasks.forEach(function (task) { if (task.sourceNodeId === node.id || task.targetNodeId === node.id) ids.push(taskId(task)); });
+    return ids.map(function (id) { return normalized.byTask[id]; }).filter(Boolean);
   }
 
   function render(container, projection, options) {
@@ -250,121 +359,122 @@
     if (typeof container.__delegationGraphCleanup === 'function') container.__delegationGraphCleanup();
     container.innerHTML = '';
     container.className = 'delegation-graph-root';
+    options = options || {};
     var normalized = normalize(projection);
-    var onOpenTask = options && options.onOpenTask;
-    var onTaskSelect = options && options.onTaskSelect;
-    var selectedTaskId = text(options && options.selectedTaskId);
+    if (!projection || !Array.isArray(projection.nodes)) return renderEmpty(container, '关系图暂未加载', '数据回来后会显示真实的 Bot→Bot 关系。');
+    if (!normalized.nodes.length) return renderEmpty(container, '暂无可显示的 Bot', '当前没有常驻 Bot 或已记录的来源。');
 
-    if (!projection || !Array.isArray(projection.nodes)) {
-      renderEmpty(container, '关系图暂未加载', '只显示已记录的委派来源；数据回来后会在这里展开。');
-      return;
-    }
-    if (!normalized.tasks.length || !normalized.groups.length) {
-      renderEmpty(container, '暂无已记录的委派关系', '当前没有可核实的来源→任务记录，界面不会补画主 Bot 组织线。');
-      return;
-    }
-
-    var stats = normalized.stats;
-    var summary = create('div', 'delegation-graph-summary');
-    var summaryBits = [];
-    if (stats.totalTasks != null) summaryBits.push(String(stats.totalTasks) + ' 条任务');
-    else summaryBits.push(String(normalized.tasks.length) + ' 条任务');
-    summaryBits.push(String(normalized.groups.length) + ' 组来源');
+    var stats = normalized.stats || {}, summary = create('div', 'delegation-graph-summary'), summaryBits = [];
+    summaryBits.push(String(stats.totalBots != null ? stats.totalBots : normalized.nodes.filter(function (node) { return nodeKind(node) === 'bot'; }).length) + ' 个 Bot');
+    summaryBits.push(String(stats.relationCount != null ? stats.relationCount : normalized.edges.length) + ' 条关系');
     if (stats.activeTasks) summaryBits.push(String(stats.activeTasks) + ' 条进行中');
-    if (stats.unknownSources) summaryBits.push(String(stats.unknownSources) + ' 条来源未记录');
-    if (stats.omittedTasks) summaryBits.push('另有 ' + String(stats.omittedTasks) + ' 条未显示');
+    if (stats.unknownSources) summaryBits.push(String(stats.unknownSources) + ' 个来源未记录');
+    if (stats.omittedTasks) summaryBits.push('另有 ' + String(stats.omittedTasks) + ' 条任务未显示');
+    if (stats.omittedBots) summaryBits.push('另有 ' + String(stats.omittedBots) + ' 个 Bot 未显示');
     summary.textContent = summaryBits.join(' · ');
     container.appendChild(summary);
+    container.appendChild(create('div', 'delegation-graph-note', '箭头表示 Bot 之间的已记录委派；点击 Bot 或箭头查看关联任务。'));
 
-    var note = create('div', 'delegation-graph-note', '关系图只连接可核实的发起者与任务；虚线表示历史来源未记录。');
-    container.appendChild(note);
+    var graph = create('div', 'delegation-graph-canvas');
+    graph.setAttribute('role', 'list'); graph.setAttribute('aria-label', 'Bot 委派关系图');
+    var scroll = create('div', 'delegation-graph-scroll'), stage = create('div', 'delegation-graph-stage'), layoutInfo = layout(normalized);
+    stage.style.width = layoutInfo.width + 'px'; stage.style.height = layoutInfo.height + 'px';
+    scroll.appendChild(stage); graph.appendChild(scroll); container.appendChild(graph);
+    var svgLayer = svg('svg', { 'class': 'delegation-relation-layer', role: 'group', 'aria-label': '委派关系箭头', focusable: 'false', viewBox: '0 0 ' + layoutInfo.width + ' ' + layoutInfo.height, width: layoutInfo.width, height: layoutInfo.height });
+    var defs = svg('defs'), marker = svg('marker', { id: 'delegation-arrow', viewBox: '0 0 8 8', refX: '7', refY: '4', markerWidth: '7', markerHeight: '7', orient: 'auto-start-reverse' });
+    marker.appendChild(svg('path', { d: 'M 0 0 L 8 4 L 0 8 z' })); defs.appendChild(marker); svgLayer.appendChild(defs); stage.appendChild(svgLayer);
+    var nodeLayer = create('div', 'delegation-node-layer'); stage.appendChild(nodeLayer);
+    var detail = create('section', 'delegation-detail'); detail.id = 'delegation-task-detail'; detail.setAttribute('aria-live', 'polite'); detail.setAttribute('aria-label', '选中关系详情'); container.appendChild(detail);
 
-    var canvas = create('div', 'delegation-graph-canvas');
-    canvas.setAttribute('role', 'list');
-    canvas.setAttribute('aria-label', '委派关系图');
-    container.appendChild(canvas);
-
-    var selected = normalized.tasksById[selectedTaskId] || null;
-    var selectedActor = null;
-    normalized.groups.forEach(function (group) {
-      var section = create('section', 'delegation-group');
-      section.dataset.actorId = group.actor.id;
-      section.setAttribute('role', 'listitem');
-
-      var groupHead = create('div', 'delegation-group-head');
-      var actorNode = create('div', 'delegation-actor-node' + (group.actor.actorType === 'unknown' ? ' is-unknown' : (group.actor.missing ? ' is-missing' : '')));
-      actorNode.dataset.graphActor = text(group.actor.id);
-      actorNode.appendChild(create('span', 'delegation-node-kicker', '发起者'));
-      actorNode.appendChild(create('strong', 'delegation-actor-label', actorName(group.actor)));
-      actorNode.appendChild(create('span', 'delegation-actor-type', actorTypeLabel(group.actor)));
-      groupHead.appendChild(actorNode);
-      groupHead.appendChild(create('span', 'delegation-group-count', group.tasks.length + ' 条任务'));
-      section.appendChild(groupHead);
-
-      var body = create('div', 'delegation-group-body');
-      body.appendChild(svg('svg', { 'class': 'delegation-edge-layer', 'aria-hidden': 'true', focusable: 'false' }));
-      var rows = create('div', 'delegation-task-rows');
-      group.tasks.forEach(function (task) {
-        var edge = normalized.edgesByTask[nodeId(task)];
-        var row = create('div', 'delegation-task-row');
-        row.dataset.taskId = nodeId(task);
-        row.dataset.edgeKnown = edgeKnown(edge) ? 'true' : 'false';
-        row.setAttribute('role', 'listitem');
-        var button = create('button', 'delegation-task-node' + (selected && nodeId(selected) === nodeId(task) ? ' is-selected' : ''));
-        button.type = 'button';
-        button.dataset.taskId = nodeId(task);
-        button.dataset.graphTask = taskId(task);
-        button.setAttribute('aria-pressed', selected && nodeId(selected) === nodeId(task) ? 'true' : 'false');
-        button.setAttribute('aria-label', '查看任务 ' + taskTitle(task));
-        var titleLine = create('div', 'delegation-task-title-line');
-        titleLine.appendChild(create('span', 'delegation-task-title', taskTitle(task)));
-        titleLine.appendChild(create('span', 'delegation-status delegation-status-' + text(task.status || 'unknown'), labelForStatus(task)));
-        button.appendChild(titleLine);
-        var flow = create('div', 'delegation-task-flow');
-        flow.appendChild(create('span', 'delegation-flow-label', '交给'));
-        flow.appendChild(create('strong', '', receiverName(task)));
-        if (text(task.agentName)) flow.appendChild(create('span', 'delegation-flow-agent', '· ' + text(task.agentName)));
-        button.appendChild(flow);
-        var summaryText = taskSummary(task);
-        if (summaryText) button.appendChild(create('div', 'delegation-task-summary' + (isErrorTask(task) ? ' is-error' : ''), summaryText));
-        button.addEventListener('click', function () {
-          var current = container.querySelector('.delegation-task-node.is-selected');
-          if (current) {
-            current.classList.remove('is-selected');
-            current.setAttribute('aria-pressed', 'false');
-          }
-          button.classList.add('is-selected');
-          button.setAttribute('aria-pressed', 'true');
-          if (typeof onTaskSelect === 'function') onTaskSelect(task);
-          renderDetail(detail, task, group.actor, onOpenTask);
-        });
-        row.appendChild(button);
-        rows.appendChild(row);
-        if (selected && nodeId(selected) === nodeId(task)) selectedActor = group.actor;
+    function clearSelection() {
+      Array.prototype.forEach.call(stage.querySelectorAll('[data-graph-node].is-selected, [data-graph-relation].is-selected, .delegation-edge-hit.is-selected'), function (element) {
+        element.classList.remove('is-selected'); element.setAttribute('aria-pressed', 'false');
       });
-      body.appendChild(rows);
-      section.appendChild(body);
-      canvas.appendChild(section);
+    }
+    function selectNode(node, button) {
+      clearSelection(); button.classList.add('is-selected'); button.setAttribute('aria-pressed', 'true');
+      renderSelectionDetail(detail, { type: 'node', node: node, tasks: nodeTasks(node, normalized) }, normalized, options.onOpenTask, options.onTaskSelect);
+      if (typeof options.onGraphSelect === 'function') options.onGraphSelect({ type: 'node', id: node.id });
+    }
+    function selectRelation(edge, path, hit) {
+      clearSelection();
+      path.classList.add('is-selected'); path.setAttribute('aria-pressed', 'true');
+      if (hit) hit.classList.add('is-selected');
+      renderSelectionDetail(detail, { type: 'relation', edge: edge, tasks: relationTasks(edge, normalized) }, normalized, options.onOpenTask, options.onTaskSelect);
+      if (typeof options.onGraphSelect === 'function') options.onGraphSelect({ type: 'relation', id: edge.id });
+    }
+
+    normalized.edges.forEach(function (edge) {
+      var pair = pairIndex(normalized.edges, edge), geometry = relationGeometry(edge, layoutInfo.positions, pair.index, pair.count);
+      if (!geometry) return;
+      var path = svg('path', { d: geometry.path, 'class': 'delegation-relation-path' });
+      path.dataset.graphRelation = edge.id; path.dataset.graphSource = edge.source; path.dataset.graphTarget = edge.target; path.setAttribute('data-edge-known', edge.known === false || edge.kind === 'unrecorded' ? 'false' : 'true'); path.setAttribute('marker-end', 'url(#delegation-arrow)');
+      path.setAttribute('tabindex', '0'); path.setAttribute('role', 'button'); path.setAttribute('aria-pressed', 'false');
+      path.setAttribute('aria-label', '查看 ' + nodeLabel(normalized.byNode[edge.source]) + ' 到 ' + nodeLabel(normalized.byNode[edge.target]) + ' 的 ' + edge.taskCount + ' 条任务');
+      path.classList.toggle('is-unknown', edge.known === false || edge.kind === 'unrecorded'); svgLayer.appendChild(path);
+      var hit = create('button', 'delegation-edge-hit' + (edge.known === false || edge.kind === 'unrecorded' ? ' is-unknown' : ''));
+      hit.type = 'button'; hit.dataset.graphEdgeSelect = edge.id; hit.dataset.graphSource = edge.source; hit.dataset.graphTarget = edge.target; hit.dataset.edgeKnown = edge.known === false || edge.kind === 'unrecorded' ? 'false' : 'true'; hit.setAttribute('aria-pressed', 'false');
+      hit.setAttribute('aria-label', '查看 ' + nodeLabel(normalized.byNode[edge.source]) + ' 到 ' + nodeLabel(normalized.byNode[edge.target]) + ' 的 ' + edge.taskCount + ' 条任务');
+      hit.style.left = Math.max(4, geometry.labelX) + 'px'; hit.style.top = Math.max(4, geometry.labelY) + 'px';
+      hit.appendChild(create('span', 'delegation-edge-count', String(edge.taskCount != null ? edge.taskCount : relationTasks(edge, normalized).length) + ' 条任务'));
+      path.addEventListener('click', function () { selectRelation(edge, path, hit); });
+      path.addEventListener('keydown', function (event) {
+        if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); selectRelation(edge, path, hit); }
+      });
+      hit.addEventListener('click', function () { selectRelation(edge, path, hit); }); nodeLayer.appendChild(hit);
     });
-
-    var detail = create('section', 'delegation-detail');
-    detail.id = 'delegation-task-detail';
-    detail.setAttribute('aria-live', 'polite');
-    detail.setAttribute('aria-label', '选中任务详情');
-    container.appendChild(detail);
-    renderDetail(detail, selected, selectedActor, onOpenTask);
-
-    var schedule = function () { drawEdges(container); };
-    if (typeof global.requestAnimationFrame === 'function') global.requestAnimationFrame(schedule);
-    else setTimeout(schedule, 0);
+    normalized.nodes.forEach(function (node) {
+      var position = layoutInfo.positions[node.id]; if (!position) return;
+      var button = create('button', 'delegation-graph-node' + (nodeKind(node) === 'bot' ? ' delegation-bot-node' : ' delegation-source-node') + (node.missing ? ' is-missing' : '') + (position.rank < 0 ? ' is-idle' : ''));
+      button.type = 'button'; button.dataset.graphNode = node.id;
+      if (nodeKind(node) === 'bot' && text(node.botId)) button.dataset.graphBot = text(node.botId);
+      button.setAttribute('aria-pressed', 'false'); button.setAttribute('aria-label', '查看 ' + nodeLabel(node) + ' 的关联任务'); button.style.left = position.x + 'px'; button.style.top = position.y + 'px';
+      appendAvatar(button, node, options);
+      var copy = create('span', 'delegation-node-copy'); copy.appendChild(create('strong', 'delegation-node-name', nodeLabel(node))); copy.appendChild(create('span', 'delegation-node-kind', nodeKindLabel(node)));
+      var taskCount = Number(node.taskIds && node.taskIds.length || 0), relationCount = Number(node.incomingTaskCount || 0) + Number(node.outgoingTaskCount || 0);
+      var metaText = taskCount ? taskCount + ' 条任务' : (relationCount ? relationCount + ' 条任务' : '无连接'); if (node.activeTasks) metaText += ' · ' + node.activeTasks + ' 进行中';
+      copy.appendChild(create('span', 'delegation-node-meta', metaText)); button.appendChild(copy); button.addEventListener('click', function () { selectNode(node, button); }); nodeLayer.appendChild(button);
+    });
+    if (layoutInfo.idle.length) {
+      var idleHeading = create('div', 'delegation-idle-heading', '未连接的当前 Bot'); idleHeading.style.left = '28px'; idleHeading.style.top = layoutInfo.idleTop + 'px'; nodeLayer.appendChild(idleHeading);
+    }
+    function findStageElement(attribute, value) {
+      var matches = stage.querySelectorAll('[' + attribute + ']');
+      for (var i = 0; i < matches.length; i++) if (matches[i].getAttribute(attribute) === value) return matches[i];
+      return null;
+    }
+    var selectedTaskId = text(options.selectedTaskId), selectedTask = selectedTaskId && normalized.byTask[selectedTaskId];
+    var selectedRelation = normalized.edges.filter(function (edge) { return edge.id === text(options.selectedRelationId); })[0];
+    var selectedNode = normalized.nodes.filter(function (node) { return node.id === text(options.selectedNodeId); })[0];
+    if (selectedTask) {
+      renderTaskDetail(detail, selectedTask, normalized, options.onOpenTask, null, options.onTaskSelect);
+      var selectedTaskRelation = normalized.edges.filter(function (edge) { return edge.taskIds.indexOf(taskId(selectedTask)) >= 0; })[0];
+      if (selectedTaskRelation) {
+        var selectedTaskPath = findStageElement('data-graph-relation', selectedTaskRelation.id);
+        var selectedTaskHit = findStageElement('data-graph-edge-select', selectedTaskRelation.id);
+        if (selectedTaskPath) { selectedTaskPath.classList.add('is-selected'); selectedTaskPath.setAttribute('aria-pressed', 'true'); }
+        if (selectedTaskHit) selectedTaskHit.classList.add('is-selected');
+      }
+    } else if (selectedRelation) {
+      var selectedPath = findStageElement('data-graph-relation', selectedRelation.id);
+      var selectedHit = findStageElement('data-graph-edge-select', selectedRelation.id);
+      if (selectedPath) { selectedPath.classList.add('is-selected'); selectedPath.setAttribute('aria-pressed', 'true'); }
+      if (selectedHit) selectedHit.classList.add('is-selected');
+      renderSelectionDetail(detail, { type: 'relation', edge: selectedRelation, tasks: relationTasks(selectedRelation, normalized) }, normalized, options.onOpenTask, options.onTaskSelect);
+    } else if (selectedNode) {
+      var selectedNodeButton = findStageElement('data-graph-node', selectedNode.id);
+      if (selectedNodeButton) { selectedNodeButton.classList.add('is-selected'); selectedNodeButton.setAttribute('aria-pressed', 'true'); }
+      renderSelectionDetail(detail, { type: 'node', node: selectedNode, tasks: nodeTasks(selectedNode, normalized) }, normalized, options.onOpenTask, options.onTaskSelect);
+    } else {
+      detail.appendChild(create('div', 'delegation-detail-empty', '选择一个机器人或箭头查看关联任务。'));
+    }
+    var schedule = function () { svgLayer.setAttribute('viewBox', '0 0 ' + layoutInfo.width + ' ' + layoutInfo.height); };
+    if (typeof global.requestAnimationFrame === 'function') global.requestAnimationFrame(schedule); else setTimeout(schedule, 0);
     var resizeHandler = schedule;
     if (global.ResizeObserver) {
-      var observer = new global.ResizeObserver(schedule);
-      observer.observe(container);
-      container.__delegationGraphCleanup = function () { observer.disconnect(); };
+      var observer = new global.ResizeObserver(schedule); observer.observe(container); container.__delegationGraphCleanup = function () { observer.disconnect(); };
     } else {
-      global.addEventListener('resize', resizeHandler);
-      container.__delegationGraphCleanup = function () { global.removeEventListener('resize', resizeHandler); };
+      global.addEventListener('resize', resizeHandler); container.__delegationGraphCleanup = function () { global.removeEventListener('resize', resizeHandler); };
     }
   }
 

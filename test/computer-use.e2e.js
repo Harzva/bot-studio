@@ -262,33 +262,162 @@ const server = http.createServer(async (req, res) => {
     await page.locator('.bot-item[data-id="alpha"]').click();
 
     const graphEvidence = [];
+    let canonicalGraph;
+    const graphSnapshot = () => page.evaluate(async () => {
+      const probe = window.__nativeBotGraphProbe;
+      if (!probe || !probe.calls || !probe.latest) throw new Error('The native graph did not call buildBotGraph');
+      const state = await window.grokbot.loadState();
+      const canvas = document.querySelector('.delegation-graph-canvas');
+      if (!canvas) throw new Error('The native Bot graph canvas is missing');
+      const avatars = window.OpenBotAvatars;
+      if (!avatars || typeof avatars.markup !== 'function') throw new Error('OpenBotAvatars is unavailable in the native renderer');
+      const nodes = Array.from(canvas.querySelectorAll('[data-graph-node]')).map(element => {
+        const botId = element.getAttribute('data-graph-bot') || '';
+        const bot = state.bots.find(candidate => candidate.id === botId);
+        const avatar = element.querySelector('.ob-avatar');
+        const sidebar = Array.from(document.querySelectorAll('.bot-item[data-id]')).find(candidate => candidate.dataset.id === botId);
+        const sidebarAvatar = sidebar && sidebar.querySelector('.ob-avatar');
+        const accent = avatar && avatar.style.getPropertyValue('--ob-accent').trim() || '';
+        const sidebarAccent = sidebarAvatar && sidebarAvatar.style.getPropertyValue('--ob-accent').trim() || '';
+        const effectiveAvatar = bot ? avatars.normalize(bot.avatar || avatars.defaultForId(bot.id)) : '';
+        const expected = document.createElement('div');
+        if (bot) expected.innerHTML = avatars.markup(effectiveAvatar, sidebarAccent, { size: 'list' });
+        const svg = avatar && avatar.querySelector('svg');
+        const sidebarSvg = sidebarAvatar && sidebarAvatar.querySelector('svg');
+        const expectedSvg = expected.querySelector('svg');
+        return { id: element.dataset.graphNode, botId, avatarId: avatar && avatar.dataset.avatar || '', accent,
+          svg: svg && svg.outerHTML || '', sidebarAvatarId: sidebarAvatar && sidebarAvatar.dataset.avatar || '', sidebarAccent,
+          sidebarSvg: sidebarSvg && sidebarSvg.outerHTML || '', expectedAvatarId: effectiveAvatar,
+          expectedSvg: expectedSvg && expectedSvg.outerHTML || '' };
+      });
+      const relations = Array.from(canvas.querySelectorAll('[data-graph-relation]')).map(element => {
+        const arrow = element.matches('path[marker-end]') ? element : element.querySelector('path[marker-end]');
+        const svgArrow = !!(arrow && arrow.namespaceURI === 'http://www.w3.org/2000/svg' && typeof arrow.getTotalLength === 'function');
+        const markerEnd = arrow && arrow.getAttribute('marker-end') || '';
+        const markerId = markerEnd.replace(/^url\(["']?#/, '').replace(/["']?\)$/, '');
+        return { id: element.dataset.graphRelation, sourceId: element.dataset.graphSource, targetId: element.dataset.graphTarget,
+          known: element.dataset.edgeKnown, svgArrow, length: svgArrow ? arrow.getTotalLength() : 0, markerEnd,
+          markerPresent: svgArrow && Array.from(canvas.querySelectorAll('marker[id]')).some(marker => marker.id === markerId &&
+            marker.namespaceURI === 'http://www.w3.org/2000/svg' && marker.ownerSVGElement === arrow.ownerSVGElement),
+          path: arrow && arrow.getAttribute('d') || '' };
+      });
+      return { api: 'buildBotGraph', calls: probe.calls, input: probe.latest.input, projection: probe.latest.projection,
+        primaryBotId: state.primaryBotId, bots: state.bots.map(bot => ({ id: bot.id, name: bot.name, avatar: bot.avatar,
+          effectiveAvatar: avatars.normalize(bot.avatar || avatars.defaultForId(bot.id)), color: bot.color })),
+        dom: { nodes, relations, canvasTaskCount: canvas.querySelectorAll('[data-graph-task]').length } };
+    });
     const inspectGraph = async screenshots => {
       const countsBeforeGraph = { ...counts };
+      // Observe the new API being used by the actual native renderer. The
+      // acceptance does not build a separate fixture graph and inspect itself.
+      await page.evaluate(() => {
+        const api = window.OpenBotDelegationGraph;
+        if (!api || typeof api.buildBotGraph !== 'function') throw new Error('The tested runtime must expose buildBotGraph');
+        const probe = window.__nativeBotGraphProbe = { calls: 0, latest: null, original: api.buildBotGraph };
+        api.buildBotGraph = function (input) {
+          const projection = probe.original.apply(this, arguments);
+          probe.calls++;
+          probe.latest = JSON.parse(JSON.stringify({ input: { bots: input.bots.map(bot => ({ id: bot.id, avatar: bot.avatar, color: bot.color })),
+            taskIds: input.tasks.map(task => task.id), runIds: input.runs.map(run => run.id), maxTasks: input.maxTasks }, projection }));
+          return projection;
+        };
+      });
       await page.locator('#btn-organize').click();
       await page.locator('[data-org-tab="tasks"]').click();
       await page.locator('[data-task-view="list"]').click();
       await page.locator('.org-task-row[data-task-id="' + childTask.id + '"]').waitFor();
       await page.locator('[data-task-view="graph"]').click();
+      await until(() => page.evaluate(() => window.__nativeBotGraphProbe.calls > 0), 'native renderer buildBotGraph call');
+      await page.locator('[data-graph-bot="' + managedBot + '"]').waitFor();
+      await until(() => page.evaluate(() => !!document.querySelector('.delegation-graph-canvas path[marker-end]')), 'native Bot relation arrows');
+      const snapshot = await graphSnapshot();
+      const projection = snapshot.projection;
+      assert.equal(snapshot.input.maxTasks, 60, 'the native renderer uses the bounded public projection');
+      assert(snapshot.input.taskIds.includes(childTask.id) && snapshot.input.taskIds.includes(manualTask.id));
+      assert(snapshot.input.runIds.includes(childRun.id) && snapshot.input.runIds.includes(manualRun.id));
+      assert(projection.nodes.every(node => ['bot', 'user', 'unknown'].includes(node.kind)), 'tasks never become graph vertices');
+      assert.equal(new Set(projection.nodes.map(node => node.id)).size, projection.nodes.length, 'entity projection node identities are unique');
+      assert.equal(new Set(snapshot.dom.nodes.map(node => node.id)).size, snapshot.dom.nodes.length, 'the native canvas has one node per entity');
+      assert.deepEqual(snapshot.dom.nodes.map(node => node.id).sort(), projection.nodes.map(node => node.id).sort());
+      assert.equal(snapshot.dom.canvasTaskCount, 0, 'task detail rows are outside the Bot graph canvas');
+      const botNodes = projection.nodes.filter(node => node.kind === 'bot');
+      assert.equal(new Set(botNodes.map(node => node.botId)).size, botNodes.length, 'a Bot is shared by incoming and outgoing relations');
+      for (const node of botNodes) {
+        assert.equal(node.id, 'bot:' + encodeURIComponent(node.botId));
+        const dom = snapshot.dom.nodes.find(candidate => candidate.id === node.id);
+        assert.equal(dom.botId, node.botId);
+        const bot = snapshot.bots.find(candidate => candidate.id === node.botId);
+        if (bot) {
+          const inputBot = snapshot.input.bots.find(candidate => candidate.id === bot.id);
+          assert(inputBot, 'the native graph uses the real current Bot');
+          assert.equal(inputBot.avatar, bot.effectiveAvatar); assert.equal(inputBot.color, bot.color);
+          assert.equal(node.avatar, bot.effectiveAvatar);
+          assert.equal(node.color, typeof bot.color === 'string' && /^#[0-9a-f]{6}$/i.test(bot.color) ? bot.color : null);
+          assert.equal(node.missing, false);
+          assert(dom.svg, 'the current Bot renders its actual OpenBotAvatars SVG');
+          assert.equal(dom.avatarId, dom.expectedAvatarId); assert.equal(dom.avatarId, dom.sidebarAvatarId);
+          assert.equal(dom.svg, dom.expectedSvg); assert.equal(dom.svg, dom.sidebarSvg);
+          assert.equal(dom.accent, dom.sidebarAccent, 'graph and sidebar apply the same real Bot color rules');
+        } else {
+          assert.equal(node.missing, true); assert.equal(node.avatar, ''); assert.equal(node.color, null);
+          assert.equal(dom.avatarId, '', 'a historic missing Bot must not receive an invented current avatar');
+        }
+      }
+      assert.equal(botNodes.filter(node => node.botId === managedBot).length, 1, 'both real dispatched tasks share one receiver Bot icon');
+      assert.deepEqual(snapshot.dom.relations.map(edge => edge.id).sort(), projection.edges.map(edge => edge.id).sort());
+      for (const edge of projection.edges) {
+        const dom = snapshot.dom.relations.find(candidate => candidate.id === edge.id);
+        assert.equal(dom.sourceId, edge.source); assert.equal(dom.targetId, edge.target);
+        assert.equal(dom.known, String(edge.known));
+        assert(projection.nodes.some(node => node.id === edge.source) && projection.nodes.some(node => node.id === edge.target));
+        assert(edge.taskCount > 0 && edge.taskCount === edge.taskIds.length);
+        assert(dom.svgArrow && dom.length > 0 && dom.path && dom.markerEnd.startsWith('url(') && dom.markerPresent,
+          'the direct relation is an actual SVG path with a defined marker in the same SVG');
+      }
+      const canonical = {
+        bots: botNodes.map(node => {
+          const dom = snapshot.dom.nodes.find(candidate => candidate.id === node.id);
+          return { id: node.botId, nodeId: node.id, avatar: node.avatar, color: node.color,
+            avatarId: dom.avatarId, accent: dom.accent, missing: node.missing };
+        }).sort((a, b) => a.id.localeCompare(b.id)),
+        relations: projection.edges.map(edge => ({ sourceId: edge.source, targetId: edge.target, known: edge.known,
+          taskIds: edge.taskIds.slice().sort() })).sort((a, b) => (a.sourceId + '>' + a.targetId).localeCompare(b.sourceId + '>' + b.targetId))
+      };
+      if (canonicalGraph) assert.deepEqual(canonical, canonicalGraph, 'primary switch and cold restart preserve Bot icons and exact directed relationships');
+      else canonicalGraph = canonical;
       const evidence = [];
-      for (const [task, actorId, sourceName] of [[childTask, 'actor:bot:alpha', alphaName], [manualTask, 'actor:user', '你']]) {
-        const node = page.locator('[data-graph-task="' + task.id + '"]');
-        await node.waitFor();
-        const relation = await node.evaluate(element => {
-          const group = element.closest('.delegation-group'), actor = group && group.querySelector('[data-graph-actor]');
-          return { actorId: actor && actor.dataset.graphActor, sourceName: actor && actor.querySelector('.delegation-actor-label').textContent,
-            taskText: element.textContent, known: element.closest('[data-edge-known]').dataset.edgeKnown };
+      for (const [task, sourceId, sourceName] of [[childTask, 'bot:alpha', alphaName], [manualTask, 'source:user', '你']]) {
+        const targetId = 'bot:' + encodeURIComponent(managedBot);
+        const projectedTask = projection.tasks.find(candidate => candidate.taskId === task.id);
+        assert(projectedTask, 'the real completed task is available as public relation detail');
+        assert.equal(projectedTask.sourceNodeId, sourceId); assert.equal(projectedTask.targetNodeId, targetId);
+        const relation = projection.edges.find(edge => edge.source === sourceId && edge.target === targetId && edge.taskIds.includes(task.id));
+        assert(relation && relation.known, 'the recorded source directly connects to the actual receiving Bot');
+        await page.locator('[data-graph-bot="' + managedBot + '"]').click();
+        const receiver = projection.nodes.find(node => node.id === targetId);
+        await until(async () => await page.locator('[data-graph-task]').count() === receiver.taskIds.length, 'receiver Bot related tasks');
+        const relationElement = page.locator('[data-graph-relation="' + relation.id + '"]');
+        await relationElement.scrollIntoViewIfNeeded();
+        const point = await relationElement.evaluate(element => {
+          const arrow = element.matches('path[marker-end]') ? element : element.querySelector('path[marker-end]');
+          const point = arrow.getPointAtLength(arrow.getTotalLength() * 0.37).matrixTransform(arrow.getScreenCTM());
+          return { x: point.x, y: point.y };
         });
-        assert.equal(relation.actorId, actorId); assert.equal(relation.sourceName, sourceName); assert.equal(relation.known, 'true');
-        assert(relation.taskText.includes('验收资料员') && relation.taskText.includes('FIXTURE_TASK_FINISHED'));
-        await node.click();
+        await page.mouse.click(point.x, point.y);
+        await until(async () => await page.locator('[data-graph-task]').count() === relation.taskIds.length, 'actual SVG arrow selects its related tasks');
+        const taskRow = page.locator('[data-graph-task="' + task.id + '"]');
+        await taskRow.waitFor();
+        assert((await taskRow.innerText()).includes(task.title));
+        await taskRow.click();
         const detail = await page.locator('#delegation-task-detail').innerText();
         assert(detail.includes(task.title) && detail.includes(sourceName) && detail.includes('验收资料员') && detail.includes('FIXTURE_TASK_FINISHED'));
         await page.locator('#delegation-task-detail [data-graph-open="' + managedBot + '"]').waitFor();
-        evidence.push({ taskId: task.id, ...relation, detail });
+        evidence.push({ taskId: task.id, relationId: relation.id, sourceId, targetId, sourceName,
+          actualSvgArrowClicked: true, relatedTaskCount: relation.taskIds.length, detail });
       }
-      assert.equal(await page.locator('[data-graph-actor="actor:bot:beta"]').count(), 0, 'current primary does not become a dispatch source');
+      assert.equal(projection.edges.filter(edge => edge.source === 'bot:beta').length, 0, 'current primary does not become a dispatch source');
       if (screenshots) {
-        await page.screenshot({ path: path.join(output, 'delegation-graph-native.png') });
+        await page.screenshot({ path: path.join(output, 'bot-icon-graph-native.png') });
         const window = await app.browserWindow(page);
         const originalBounds = await window.evaluate(win => win.getBounds());
         try {
@@ -296,7 +425,7 @@ const server = http.createServer(async (req, res) => {
           await window.evaluate(win => win.setBounds({ width: 980, height: 820 }));
           await until(() => page.evaluate(() => innerWidth <= 1000), 'native graph narrow width');
           await page.locator('[data-graph-task="' + manualTask.id + '"]').click();
-          await page.screenshot({ path: path.join(output, 'delegation-graph-native-narrow.png') });
+          await page.screenshot({ path: path.join(output, 'bot-icon-graph-native-narrow.png') });
         } finally { await window.evaluate((win, bounds) => win.setBounds(bounds), originalBounds); }
       }
       await page.locator('#delegation-task-detail [data-graph-open="' + managedBot + '"]').click();
@@ -306,11 +435,15 @@ const server = http.createServer(async (req, res) => {
       // Close the reopened drawer explicitly before the pre-existing controls.
       await page.locator('#btn-organize').click(); await page.locator('#org-close').click();
       await page.locator('.bot-item[data-id="alpha"]').click();
+      await page.evaluate(() => { window.OpenBotDelegationGraph.buildBotGraph = window.__nativeBotGraphProbe.original; delete window.__nativeBotGraphProbe; });
       assert.deepEqual(counts, countsBeforeGraph, 'read-only graph and opening an existing session make no model requests');
-      graphEvidence.push(evidence);
+      graphEvidence.push({ api: snapshot.api, nativeBuildCalls: snapshot.calls, primaryBotId: snapshot.primaryBotId,
+        canonical, details: evidence });
     };
     await inspectGraph(true);
     record('原生委派图显示Alpha与人与真实接收Bot和结果，详情及窄窗口可用且只读', true);
+    record('原生画布每个Bot只有一个头像节点，真实来源之间直接连有向SVG箭头且无任务节点', true);
+    record('原生图头像来自真实Bot状态，与OpenBotAvatars实际SVG及侧栏头像颜色一致', true);
     // Alpha may inspect Beta only while Alpha is the primary Bot. Revoke that
     // role while its loop is paused on Beta's human takeover, then hand back.
     await page.locator('#cfg-model-custom').fill('fixture-scope'); await sleep(500);

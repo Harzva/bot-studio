@@ -553,6 +553,7 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
 .primary-setting{display:flex;align-items:center;gap:8px;margin-top:8px}
 .primary-setting .btn{font-size:11.5px;padding:6px 9px;border-radius:8px}
 #org-drawer{position:fixed;top:0;right:0;bottom:0;width:min(520px,calc(100vw - 24px));background:#0d0d0f;border-left:1px solid var(--border-soft);z-index:42;display:flex;flex-direction:column;box-shadow:-12px 0 30px rgba(0,0,0,.28)}
+#org-drawer.org-graph-open{width:min(760px,calc(100vw - 24px))}
 #org-drawer.hidden{display:none}
 .org-head{display:flex;align-items:center;gap:10px;padding:18px 18px 14px;border-bottom:1px solid var(--border-soft)}
 .org-head h3{font-size:15px;font-weight:650}
@@ -591,42 +592,48 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
 .org-task-view-note{font-size:11px;color:var(--text-3);line-height:1.45;text-align:right}
 .delegation-graph-root{min-width:0}
 .delegation-graph-summary{font-size:11.5px;color:var(--text-2);line-height:1.5;margin:0 0 4px}
-.delegation-graph-note{font-size:11px;color:var(--text-3);line-height:1.5;margin:0 0 14px}
-.delegation-graph-canvas{display:flex;flex-direction:column;gap:16px;min-width:0}
-.delegation-group{min-width:0}
-.delegation-group-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;margin-bottom:7px}
-.delegation-actor-node{display:grid;grid-template-columns:auto auto;column-gap:7px;align-items:baseline;min-width:0;padding:0 0 0 2px}
-.delegation-actor-node.is-unknown{border-left:1px dashed var(--border);padding-left:9px}
-.delegation-node-kicker{grid-column:1/-1;font-size:10px;color:var(--text-3);line-height:1.3}
-.delegation-actor-label{font-size:12.5px;font-weight:600;line-height:1.4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.delegation-actor-type{font-size:10.5px;color:var(--text-3);white-space:nowrap}
-.delegation-group-count{flex:0 0 auto;font-size:10.5px;color:var(--text-3);padding-top:13px;white-space:nowrap}
-.delegation-group-body{position:relative;min-width:0}
-.delegation-edge-layer{position:absolute;top:0;left:0;width:28px;overflow:visible;pointer-events:none}
-.delegation-edge-layer path{fill:none;stroke:var(--border);stroke-width:1.25;vector-effect:non-scaling-stroke}
-.delegation-edge-layer path.delegation-edge-unknown{stroke:var(--text-3);stroke-dasharray:3 3}
-.delegation-task-rows{display:flex;flex-direction:column;gap:7px;margin-left:28px;min-width:0}
-.delegation-task-row{min-width:0;position:relative}
-.delegation-task-node{display:block;width:100%;text-align:left;background:var(--bg);color:var(--text);border:1px solid var(--border-soft);border-radius:8px;padding:8px 9px;cursor:pointer;font:inherit;min-width:0}
-.delegation-task-node:hover{background:var(--bg-hover);border-color:var(--border)}
-.delegation-task-node.is-selected{background:var(--accent-soft);border-color:var(--accent)}
-.delegation-task-title-line{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;min-width:0}
-.delegation-task-title{font-size:12px;font-weight:600;line-height:1.4;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.delegation-status{font-size:10.5px;line-height:1.4;white-space:nowrap;color:var(--text-3)}
-.delegation-status-running,.delegation-status-queued{color:var(--accent)}
-.delegation-status-done{color:var(--ok)}
-.delegation-status-failed,.delegation-status-canceled,.delegation-status-interrupted{color:var(--danger)}
-.delegation-task-flow{display:flex;align-items:baseline;gap:5px;flex-wrap:wrap;margin-top:3px;font-size:11px;color:var(--text-2);line-height:1.4}
-.delegation-flow-label{color:var(--text-3)}
-.delegation-flow-agent{color:var(--text-3)}
-.delegation-task-summary{font-size:11px;color:var(--text-3);line-height:1.45;margin-top:5px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
-.delegation-task-summary.is-error{color:var(--danger)}
-.delegation-detail{margin-top:16px;padding-top:13px;border-top:1px solid var(--border-soft)}
+.delegation-graph-note{font-size:11px;color:var(--text-3);line-height:1.5;margin:0 0 12px}
+.delegation-graph-canvas{min-width:0}
+.delegation-graph-scroll{overflow-x:auto;overflow-y:hidden;padding:2px 0 8px;overscroll-behavior-x:contain}
+.delegation-graph-stage{position:relative;min-width:680px;background:var(--bg);border:1px solid var(--border-soft);border-radius:10px;overflow:hidden}
+.delegation-relation-layer{position:absolute;inset:0;overflow:visible;pointer-events:none}
+.delegation-relation-layer marker path{fill:var(--text-3)}
+.delegation-relation-path{fill:none;stroke:var(--text-3);stroke-width:1.5;vector-effect:non-scaling-stroke;pointer-events:none}
+.delegation-relation-path.is-unknown{stroke:var(--text-3);stroke-dasharray:5 4}
+.delegation-node-layer{position:absolute;inset:0;pointer-events:none}
+.delegation-graph-node{position:absolute;width:144px;height:116px;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:3px;padding:0;border:0;border-radius:0;background:transparent;color:var(--text);text-align:center;font:inherit;cursor:pointer;z-index:2}
+.delegation-graph-node:hover .delegation-node-name,.delegation-graph-node.is-selected .delegation-node-name{color:var(--accent)}
+.delegation-graph-node.is-selected .delegation-node-avatar{filter:drop-shadow(0 0 0.5px var(--accent))}
+.delegation-graph-node.is-missing .delegation-node-name{color:var(--text-2)}
+.delegation-graph-node.is-idle{opacity:.8}
+.delegation-graph-node:focus-visible{outline:2px solid var(--accent);outline-offset:4px;border-radius:6px}
+.delegation-graph-node{pointer-events:auto}
+.delegation-edge-hit{pointer-events:none}
+.delegation-node-avatar{width:54px;height:54px;display:grid;place-items:center;flex:0 0 54px}
+.delegation-node-avatar .ob-avatar{width:50px;height:50px}
+.delegation-neutral-avatar{width:32px;height:32px;display:grid;place-items:center;color:var(--text-3)}
+.delegation-neutral-avatar svg{width:28px;height:28px;display:block;fill:none;stroke:currentColor;stroke-width:1.35;stroke-linecap:round;stroke-linejoin:round}
+.delegation-neutral-unknown{color:var(--text-3)}
+.delegation-node-copy{display:flex;flex-direction:column;align-items:center;min-width:0;gap:2px;max-width:144px}
+.delegation-node-name{font-size:12.5px;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.delegation-node-kind{font-size:10.5px;color:var(--text-3);line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.delegation-node-meta{font-size:10.5px;color:var(--text-2);line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.delegation-edge-hit{position:absolute;z-index:3;min-width:84px;padding:4px 7px;border:1px solid var(--border-soft);border-radius:6px;background:var(--bg-panel);color:var(--text-2);font:inherit;font-size:10.5px;line-height:1.25;cursor:pointer;white-space:nowrap;text-align:center}
+.delegation-edge-hit:hover,.delegation-edge-hit.is-selected{border-color:var(--accent);color:var(--text);background:var(--accent-soft)}
+.delegation-edge-hit.is-unknown{border-style:dashed;color:var(--text-3)}
+.delegation-edge-count{pointer-events:none}
+.delegation-relation-path{pointer-events:stroke;cursor:pointer}
+.delegation-relation-path:focus{outline:none;stroke:var(--accent);stroke-width:2}
+.delegation-relation-path.is-selected{stroke:var(--accent);stroke-width:2}
+.delegation-idle-heading{position:absolute;z-index:1;color:var(--text-3);font-size:10.5px;line-height:1.3}
+.delegation-detail{margin-top:12px;padding-top:12px;border-top:1px solid var(--border-soft)}
 .delegation-detail-empty{font-size:11.5px;color:var(--text-3);line-height:1.6;padding:3px 0}
 .delegation-detail-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
 .delegation-detail-title-wrap{min-width:0}
 .delegation-detail-kicker{font-size:10px;color:var(--text-3);line-height:1.3}
 .delegation-detail-title{font-size:13px;font-weight:600;line-height:1.45;margin:2px 0 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.delegation-detail-count{font-size:10.5px;color:var(--text-3);white-space:nowrap;padding-top:13px}
+.delegation-detail-note{font-size:11px;color:var(--text-3);line-height:1.45;margin-top:4px}
 .delegation-detail-meta{margin-top:9px}
 .delegation-detail-row{display:flex;align-items:baseline;gap:8px;min-width:0;font-size:11px;line-height:1.5}
 .delegation-detail-label{flex:0 0 54px;color:var(--text-3)}
@@ -637,8 +644,21 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
 .delegation-detail-result-label{font-size:10px;color:var(--text-3);line-height:1.3}
 .delegation-detail-result-text{font-size:11px;color:var(--text-2);line-height:1.5;margin-top:3px;white-space:pre-wrap;word-break:break-word}
 .delegation-detail-result.is-error .delegation-detail-result-text{color:var(--danger)}
+.delegation-detail-back{margin-top:8px;border:0;background:transparent;color:var(--accent);font:inherit;font-size:11px;padding:0;cursor:pointer}
 .delegation-detail-actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px}
 .delegation-open-session{font-size:11px;padding:5px 8px;min-height:28px}
+.delegation-detail-task-list{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+.delegation-detail-task{display:flex;flex-direction:column;gap:3px;width:100%;padding:8px 9px;border:1px solid var(--border-soft);border-radius:7px;background:var(--bg);color:var(--text);text-align:left;font:inherit;cursor:pointer;min-width:0}
+.delegation-detail-task:hover{background:var(--bg-hover);border-color:var(--border)}
+.delegation-detail-task-top{display:flex;align-items:baseline;justify-content:space-between;gap:8px;min-width:0}
+.delegation-detail-task-title{font-size:11.5px;font-weight:600;line-height:1.35;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.delegation-detail-task-flow{font-size:10.5px;color:var(--text-2);line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.delegation-detail-task-summary{font-size:10.5px;color:var(--text-3);line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.delegation-detail-task-summary.is-error{color:var(--danger)}
+.delegation-status{font-size:10.5px;line-height:1.4;white-space:nowrap;color:var(--text-3)}
+.delegation-status-running,.delegation-status-queued{color:var(--accent)}
+.delegation-status-done{color:var(--ok)}
+.delegation-status-failed,.delegation-status-canceled,.delegation-status-interrupted{color:var(--danger)}
 .delegation-graph-empty{padding:18px 4px 14px;color:var(--text-3)}
 .delegation-graph-empty-title{font-size:12.5px;color:var(--text-2);line-height:1.5}
 .delegation-graph-empty-note{font-size:11px;line-height:1.6;margin-top:4px;max-width:38ch}
@@ -667,12 +687,14 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
 .tool-event strong{color:var(--text-2);font-weight:600}
 @media (max-width:900px){
   #org-drawer{width:min(460px,calc(100vw - 8px))}
+  #org-drawer.org-graph-open{width:calc(100vw - 8px)}
 }
 @media (max-width:480px){
   .org-task-tools{align-items:flex-start;flex-direction:column;gap:5px}
   .org-task-view-note{text-align:left}
-  .delegation-group-head{gap:6px}
-  .delegation-task-title-line{align-items:flex-start}
+  .delegation-graph-stage{min-width:620px}
+  .delegation-graph-node{width:144px}
+  .delegation-edge-hit{font-size:10px}
   .delegation-status{font-size:10px}
 }
 </style>
@@ -939,6 +961,7 @@ var screenPreviewOpen = Object.create(null);
 var orgTab = 'bots';
 var orgTaskView = 'list';
 var orgGraphSelectedTaskId = '';
+var orgGraphSelection = null;
 var orgAudit = { events:[], usage:null, runs:[] };
 var toolApprovalsByBot = Object.create(null);
 var toolEventsByBot = Object.create(null);
@@ -4315,7 +4338,7 @@ function captureOrgDrawerView(drawer, body){
   if (!drawer || !body) return snapshot;
   var active = document.activeElement;
   if (!active || !drawer.contains(active)) return snapshot;
-  var focusAttrs = ['data-graph-task', 'data-task-view', 'data-graph-open'];
+  var focusAttrs = ['data-graph-task', 'data-graph-node', 'data-graph-relation', 'data-graph-edge-select', 'data-task-view', 'data-graph-open'];
   for (var i = 0; i < focusAttrs.length; i++){
     var attr = focusAttrs[i];
     if (active.hasAttribute(attr)){
@@ -4331,7 +4354,7 @@ function restoreOrgDrawerView(body, snapshot){
   if (snapshot.focus){
     // Keep the selector static and compare the dataset value directly. Task
     // ids are persisted data and must never become selector syntax.
-    var candidates = body.querySelectorAll('[data-graph-task], [data-task-view], [data-graph-open]');
+    var candidates = body.querySelectorAll('[data-graph-task], [data-graph-node], [data-graph-relation], [data-graph-edge-select], [data-task-view], [data-graph-open]');
     for (var i = 0; i < candidates.length; i++){
       if (candidates[i].getAttribute(snapshot.focus.attr) === snapshot.focus.value){
         target = candidates[i];
@@ -4349,6 +4372,7 @@ function renderOrgDrawer(){
   var drawer = $('#org-drawer');
   var body = $('#org-body');
   if (!drawer || drawer.classList.contains('hidden') || !body) return;
+  drawer.classList.toggle('org-graph-open', orgTab === 'tasks' && orgTaskView === 'graph');
   var viewSnapshot = captureOrgDrawerView(drawer, body);
   Array.prototype.forEach.call(drawer.querySelectorAll('.org-tab'), function(tab){ tab.classList.toggle('on', tab.dataset.orgTab === orgTab); });
   var html = '';
@@ -4409,16 +4433,24 @@ function renderOrgDrawer(){
     if (orgTaskView === 'graph'){
       var graphContent = $('#org-task-content');
       var projection = null;
-      if (window.OpenBotDelegationGraph && typeof window.OpenBotDelegationGraph.build === 'function'){
+      if (window.OpenBotDelegationGraph && typeof window.OpenBotDelegationGraph.buildBotGraph === 'function'){
         try {
-          projection = window.OpenBotDelegationGraph.build({ bots:state.bots, tasks:taskCache, runs:orgAudit.runs, maxTasks:60 });
+          projection = window.OpenBotDelegationGraph.buildBotGraph({ bots:state.bots, tasks:taskCache, runs:orgAudit.runs, maxTasks:60 });
         } catch (e) { projection = null; }
       }
       if (graphContent && window.OpenBotDelegationGraphView && typeof window.OpenBotDelegationGraphView.render === 'function'){
         window.OpenBotDelegationGraphView.render(graphContent, projection, {
           selectedTaskId: orgGraphSelectedTaskId,
-          onTaskSelect: function(task){ orgGraphSelectedTaskId = String((task && (task.id || task.taskId)) || ''); },
-          onOpenTask: function(task){ openOrgTaskSession(task && task.botId); }
+          selectedNodeId: orgGraphSelection && orgGraphSelection.type === 'node' ? orgGraphSelection.id : '',
+          selectedRelationId: orgGraphSelection && orgGraphSelection.type === 'relation' ? orgGraphSelection.id : '',
+          onTaskSelect: function(task){ orgGraphSelectedTaskId = String((task && (task.taskId || task.id)) || ''); },
+          onGraphSelect: function(selection){ orgGraphSelection = selection || null; orgGraphSelectedTaskId = ''; },
+          onOpenTask: function(task){ openOrgTaskSession(task && task.botId); },
+          avatarMarkup: function(node, active){
+            var bot = botById(node && node.botId);
+            if (!bot || !window.OpenBotAvatars) return '';
+            return window.OpenBotAvatars.markup(bot.avatar, safeColor(bot.color), { size:'list', active:!!active });
+          }
         });
       } else if (graphContent) {
         graphContent.innerHTML = '<div class="delegation-graph-empty"><div class="delegation-graph-empty-title">关系图暂未加载</div><div class="delegation-graph-empty-note">只显示已记录的委派来源；数据回来后会在这里展开。</div></div>';

@@ -793,16 +793,31 @@ function exePath() {
       persona: '', toolsEnabled: false, channels: { telegram: { connected: false, token: '' } },
       messages: [], files: [], skills: [], memory: { profile: '', journal: [] }, summary: null
     };
+    const botC = {
+      id: 'bot_c', name: '验收 Bot', color: '#e39ab6', avatar: 'wink', model: 'grok-4', temperature: 0.7,
+      persona: '', toolsEnabled: false, channels: { telegram: { connected: false, token: '' } },
+      messages: [], files: [], skills: [], memory: { profile: '', journal: [] }, summary: null
+    };
+    const botIdle = {
+      id: 'bot_idle', name: '闲置 Bot', color: '#84c79a', avatar: 'sprout', model: 'grok-4', temperature: 0.7,
+      persona: '', toolsEnabled: false, channels: { telegram: { connected: false, token: '' } },
+      messages: [], files: [], skills: [], memory: { profile: '', journal: [] }, summary: null
+    };
     const state = { version: 6, activeId: 'bot_a', primaryBotId: 'bot_a', configOpen: false, view: 'chat',
-      showProgress: true, showToolDetails: false, bots: [botA, botB], shared: { files: [], skills: [] } };
+      showProgress: true, showToolDetails: false, bots: [botA, botB, botC, botIdle], shared: { files: [], skills: [] } };
     const snapshots = {
-      bot_a: [{ id: 'task_a', botId: 'bot_a', botName: '调度 Bot', agentName: 'Codex', title: '同步结果', status: 'running', statusText: '执行中', preview: '', error: '', dispatchSource: 'bot', delegatorBotId: 'bot_b', delegatorBotName: '执行 Bot' }],
+      bot_a: [
+        { id: 'task_a', botId: 'bot_a', botName: '调度 Bot', agentName: 'Codex', title: '同步结果', status: 'running', statusText: '执行中', preview: '', error: '', dispatchSource: 'bot', delegatorBotId: 'bot_b', delegatorBotName: '执行 Bot' },
+        { id: 'task_branch', botId: 'bot_b', botName: '执行 Bot', agentName: 'Codex', title: '分叉任务', status: 'done', statusText: '完成', preview: '分叉结果已收齐', error: '', dispatchSource: 'bot', delegatorBotId: 'bot_a', delegatorBotName: '调度 Bot' }
+      ],
       bot_b: [
         { id: 'task_b', botId: 'bot_b', botName: '执行 Bot', agentName: 'Pi Agent', title: '整理清单', status: 'done', statusText: '完成', preview: '已整理两项结果', error: '', dispatchSource: 'user' },
         { id: 'task_c', botId: 'bot_b', botName: '执行 Bot', agentName: 'Pi Agent', title: '中断任务', status: 'interrupted', statusText: '中断', preview: '', error: '应用退出，任务没跑完' },
         { id: 'task_deleted', botId: 'bot_deleted', botName: '已删除 Bot', agentName: 'Pi Agent', title: '保留历史任务', status: 'done', statusText: '完成', preview: '结果仍可查看', error: '', dispatchSource: 'bot', delegatorBotId: 'bot_a', delegatorBotName: '调度 Bot' },
         { id: 'task_source_missing', botId: 'bot_b', botName: '执行 Bot', agentName: 'Pi Agent', title: '来源 Bot 已离线', status: 'done', statusText: '完成', preview: '来源名称仍保留。', error: '', dispatchSource: 'bot', delegatorBotId: 'bot_gone', delegatorBotName: '历史调度 Bot' }
-      ]
+      ],
+      bot_c: [{ id: 'task_c_branch', botId: 'bot_c', botName: '验收 Bot', agentName: 'Pi Agent', title: '验收分支', status: 'done', statusText: '完成', preview: '验收通过', error: '', dispatchSource: 'bot', delegatorBotId: 'bot_b', delegatorBotName: '执行 Bot' }],
+      bot_idle: []
     };
     const handlers = { task: [], screen: [] };
     const ctl = {
@@ -900,18 +915,63 @@ function exePath() {
   await v041Page.click('[data-task-view="graph"]');
   await v041Page.waitForTimeout(180);
   const graphDrawerText = await v041Page.locator('#org-body').innerText();
-  check('关系图按真实来源分组并显示接收 Bot、执行器与未知来源',
+  check('关系图用唯一 Bot 节点呈现分叉与多方向关系',
     graphDrawerText.includes('调度 Bot') && graphDrawerText.includes('执行 Bot') &&
-    graphDrawerText.includes('Pi Agent') && graphDrawerText.includes('来源未记录') &&
-    await v041Page.locator('.delegation-group').count() >= 2 &&
-    await v041Page.locator('.delegation-edge-layer path.delegation-edge-unknown').count() >= 1);
-  check('已知但不在当前 Bot 列表的来源仍保留名称并使用实线',
-    (await v041Page.locator('[data-graph-actor="actor:bot:bot_gone"]').innerText()).includes('历史调度 Bot') &&
-    await v041Page.locator('[data-graph-actor="actor:bot:bot_gone"].is-unknown').count() === 0);
-  await v041Page.locator('[data-graph-task="task_b"]').click();
+    graphDrawerText.includes('验收 Bot') && graphDrawerText.includes('闲置 Bot') &&
+    await v041Page.locator('.delegation-graph-node').count() >= 6 &&
+    await v041Page.locator('.delegation-bot-node[data-graph-bot="bot_a"] .ob-avatar[data-avatar="orbit"]').count() === 1 &&
+    await v041Page.locator('.delegation-bot-node[data-graph-bot="bot_b"] .ob-avatar[data-avatar="nook"]').count() === 1 &&
+    await v041Page.locator('.delegation-bot-node[data-graph-bot="bot_idle"].is-idle').count() === 1);
+  check('箭头直接连接 Bot 节点并保留 source/target 与 marker-end',
+    await v041Page.locator('.delegation-relation-path[data-graph-source="bot:bot_a"][data-graph-target="bot:bot_b"][marker-end]').count() === 1 &&
+    await v041Page.locator('.delegation-relation-path[data-graph-source="bot:bot_b"][data-graph-target="bot:bot_a"]').count() === 1 &&
+    await v041Page.locator('.delegation-relation-path.is-unknown').count() >= 1 &&
+    await v041Page.locator('.delegation-detail-task-node').count() === 0 &&
+    await v041Page.locator('.delegation-task-node').count() === 0);
+  check('历史 Bot 保留名称并使用中性缺图标',
+    (await v041Page.locator('[data-graph-bot="bot_gone"]').innerText()).includes('历史调度 Bot') &&
+    await v041Page.locator('[data-graph-bot="bot_gone"] .delegation-neutral-avatar').count() === 1);
+  await v041Page.locator('[data-graph-relation][data-graph-source="source:user"][data-graph-target="bot:bot_b"]').dispatchEvent('click');
+  check('点选箭头后展开关联任务，任务只在详情区域出现',
+    (await v041Page.locator('#delegation-task-detail').innerText()).includes('整理清单') &&
+    await v041Page.locator('#delegation-task-detail [data-graph-task="task_b"]').count() === 1 &&
+    await v041Page.locator('.delegation-relation-path[data-graph-source="source:user"][data-graph-target="bot:bot_b"]').count() === 1);
+  await v041Page.evaluate(() => { document.querySelector('#org-body').scrollTop = 0; });
+  await v041Page.screenshot({ path: path.join(DOCS, 'delegation-graph-top-wide.png') });
+  await v041Page.setViewportSize({ width: 900, height: 700 });
+  await v041Page.waitForTimeout(100);
+  await v041Page.screenshot({ path: path.join(DOCS, 'delegation-graph-top-narrow.png') });
+  await v041Page.setViewportSize({ width: 1200, height: 760 });
+  await v041Page.locator('#delegation-task-detail [data-graph-task="task_b"]').click();
   check('关系图点选任务显示结果摘要并可打开原 Bot 会话',
     (await v041Page.locator('#delegation-task-detail').innerText()).includes('已整理两项结果') &&
     await v041Page.locator('[data-graph-open="bot_b"]').isEnabled());
+  await v041Page.locator('[data-graph-node="bot:bot_b"]').click();
+  await v041Page.evaluate(() => window.__v041.emitTask({
+    id: 'task_b', botId: 'bot_b', botName: '执行 Bot', agentName: 'Pi Agent',
+    title: '整理清单', status: 'done', statusText: '完成', preview: 'Bot 选择后仍保持任务列表', error: '', dispatchSource: 'user'
+  }));
+  await v041Page.waitForTimeout(120);
+  check('先选任务再选 Bot，真实任务事件重绘后仍保持 Bot 列表与焦点',
+    await v041Page.locator('[data-graph-node="bot:bot_b"].is-selected').count() === 1 &&
+    await v041Page.locator('#delegation-task-detail [data-graph-task="task_b"]').count() === 1 &&
+    (await v041Page.locator('#delegation-task-detail').innerText()).includes('机器人详情') &&
+    await v041Page.evaluate(() => document.activeElement && document.activeElement.dataset.graphNode === 'bot:bot_b'));
+  await v041Page.locator('#delegation-task-detail [data-graph-task="task_b"]').click();
+  const userToBotBRelation = v041Page.locator('[data-graph-relation][data-graph-source="source:user"][data-graph-target="bot:bot_b"]');
+  await userToBotBRelation.focus();
+  await userToBotBRelation.dispatchEvent('click');
+  await v041Page.evaluate(() => window.__v041.emitTask({
+    id: 'task_b', botId: 'bot_b', botName: '执行 Bot', agentName: 'Pi Agent',
+    title: '整理清单', status: 'done', statusText: '完成', preview: '箭头选择后仍保持关系列表', error: '', dispatchSource: 'user'
+  }));
+  await v041Page.waitForTimeout(120);
+  check('先选任务再选箭头，真实任务事件重绘后仍保持关系列表与焦点',
+    await v041Page.locator('[data-graph-relation][data-graph-source="source:user"][data-graph-target="bot:bot_b"].is-selected').count() === 1 &&
+    await v041Page.locator('#delegation-task-detail [data-graph-task="task_b"]').count() === 1 &&
+    (await v041Page.locator('#delegation-task-detail').innerText()).includes('关系详情') &&
+    await v041Page.evaluate(() => document.activeElement && document.activeElement.dataset.graphRelation));
+  await v041Page.locator('#delegation-task-detail [data-graph-task="task_b"]').click();
   const graphScrollBefore = await v041Page.evaluate(() => {
     const body = document.querySelector('#org-body');
     const task = document.querySelector('[data-graph-task="task_b"]');
@@ -928,11 +988,15 @@ function exePath() {
   check('任务更新重绘后保持选中、键盘焦点与抽屉滚动位置',
     await v041Page.locator('[data-graph-task="task_b"].is-selected').count() === 1 &&
     await v041Page.evaluate(() => document.activeElement && document.activeElement.dataset.graphTask === 'task_b') &&
-    await v041Page.evaluate((before) => document.querySelector('#org-body').scrollTop === before, graphScrollBefore));
-  await v041Page.locator('[data-graph-task="task_deleted"]').click();
+    await v041Page.evaluate((before) => {
+      const body = document.querySelector('#org-body');
+      return body.scrollTop === Math.min(before, Math.max(0, body.scrollHeight - body.clientHeight));
+    }, graphScrollBefore));
+  await v041Page.locator('[data-graph-relation][data-graph-source="bot:bot_a"][data-graph-target="bot:bot_deleted"]').dispatchEvent('click');
+  await v041Page.locator('#delegation-task-detail [data-graph-task="task_deleted"]').click();
   check('已删接收 Bot 的任务保留详情但禁用打开会话',
     (await v041Page.locator('#delegation-task-detail').innerText()).includes('已删除 Bot') &&
-    await v041Page.locator('#delegation-task-detail button').isDisabled());
+    await v041Page.locator('#delegation-task-detail .delegation-open-session').isDisabled());
   await v041Page.setViewportSize({ width: 1200, height: 860 });
   await v041Page.waitForTimeout(100);
   await v041Page.screenshot({ path: path.join(DOCS, 'delegation-graph-wide.png') });

@@ -73,7 +73,11 @@
           label: origin.type === 'bot' ? ((sourceBot && sourceBot.label) || origin.label || origin.botId) : origin.label,
           missing: origin.type === 'bot' && !sourceBot, provenance: origin.provenance };
         actors.set(actorId, actor); nodes.push(actor); groups.set(actorId, []);
-      } else if (actors.get(actorId).provenance !== origin.provenance) actors.get(actorId).provenance = 'mixed';
+      } else {
+        var existingActor = actors.get(actorId);
+        if (existingActor.provenance !== origin.provenance) existingActor.provenance = 'mixed';
+        if (origin.type === 'bot' && !sourceBot && existingActor.label === origin.botId && origin.label) existingActor.label = origin.label;
+      }
       var ownerId = botIdentifier(task.botId), owner = bots.get(ownerId), taskId = 'task:' + encodeURIComponent(task.id);
       nodes.push({ id: taskId, kind: 'task', taskId: task.id, botId: ownerId,
         botName: (owner && owner.label) || text(task.botName, 80) || ownerId || '接收 Bot 未记录',
@@ -93,5 +97,64 @@
         unknownSources: unknownSources, activeTasks: activeTasks } };
   }
 
-  return { build: build };
+  // Entity view: tasks explain relations, but never become canvas vertices.
+  // Keep the evidence rules in build() as the single source of truth.
+  function buildBotGraph(input) {
+    var data = input || {}, base = build(data), bots = new Map(), entities = new Map(), relations = new Map();
+    (Array.isArray(data.bots) ? data.bots : []).forEach(function (bot) {
+      if (!bot || !botIdentifier(bot.id)) return;
+      bots.set(bot.id, { id: bot.id, label: text(bot.name, 80) || bot.id,
+        avatar: text(bot.avatar, 80), color: typeof bot.color === 'string' && /^#[0-9a-f]{6}$/i.test(bot.color) ? bot.color : null });
+    });
+    function entity(kind, botId, label) {
+      var id = kind === 'bot' ? 'bot:' + encodeURIComponent(botId) : kind === 'unknown-target' ? 'target:unknown' : 'source:' + kind;
+      if (!entities.has(id)) {
+        var bot = bots.get(botId);
+        entities.set(id, { id: id, kind: kind === 'unknown-target' ? 'unknown' : kind, botId: kind === 'bot' ? botId : '',
+          label: bot ? bot.label : label, avatar: bot ? bot.avatar : '', color: bot ? bot.color : null,
+          missing: kind === 'bot' && !bot, taskIds: [], incomingTaskCount: 0, outgoingTaskCount: 0, activeTasks: 0 });
+      } else if (kind === 'bot') {
+        var existing = entities.get(id);
+        if (existing.missing && existing.label === botId && label && label !== botId) existing.label = label;
+      }
+      return entities.get(id);
+    }
+    var actors = new Map(base.nodes.filter(function (node) { return node.kind === 'actor'; })
+      .map(function (node) { return [node.id, node]; }));
+    var details = base.nodes.filter(function (node) { return node.kind === 'task'; }).map(function (task) {
+      var actor = actors.get(task.sourceActorId);
+      var from = entity(actor.actorType, actor.botId, actor.label);
+      var to = task.botId ? entity('bot', task.botId, task.botName) : entity('unknown-target', '', '接收 Bot 未记录');
+      var relationId = 'relation:' + encodeURIComponent(from.id) + '>' + encodeURIComponent(to.id);
+      if (!relations.has(relationId)) relations.set(relationId, { id: relationId, source: from.id, target: to.id,
+        kind: task.sourceKnown && task.botId ? 'delegation' : 'unrecorded', known: !!(task.sourceKnown && task.botId),
+        taskIds: [], taskCount: 0, activeTasks: 0, pendingResults: 0, statusCounts: {}, provenance: task.provenance });
+      var relation = relations.get(relationId), active = task.status === 'running' || task.status === 'queued';
+      relation.taskIds.push(task.taskId); relation.taskCount++;
+      if (active) relation.activeTasks++;
+      if (task.resultPending) relation.pendingResults++;
+      relation.statusCounts[task.status] = (relation.statusCounts[task.status] || 0) + 1;
+      if (relation.provenance !== task.provenance) relation.provenance = 'mixed';
+      from.outgoingTaskCount++; to.incomingTaskCount++;
+      [from, to].forEach(function (node) {
+        if (node.taskIds.indexOf(task.taskId) >= 0) return;
+        node.taskIds.push(task.taskId); if (active) node.activeTasks++;
+      });
+      return Object.assign({}, task, { sourceNodeId: from.id, targetNodeId: to.id });
+    });
+    // Referenced endpoints are never severed. Idle Bots have no invented links.
+    var entityCap = Math.max(120, entities.size);
+    bots.forEach(function (bot) {
+      if (entities.size < entityCap) entity('bot', bot.id, bot.label);
+    });
+    var allBotIds = new Set(bots.keys()), shownBots = 0;
+    entities.forEach(function (node) {
+      if (node.kind === 'bot') { allBotIds.add(node.botId); shownBots++; }
+    });
+    return { nodes: Array.from(entities.values()), edges: Array.from(relations.values()), tasks: details,
+      stats: Object.assign({}, base.stats, { totalBots: allBotIds.size, shownBots: shownBots,
+        omittedBots: allBotIds.size - shownBots, relationCount: relations.size }) };
+  }
+
+  return { build: build, buildBotGraph: buildBotGraph };
 });
