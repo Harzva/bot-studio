@@ -707,6 +707,8 @@ function createToolPolicy(opts) {
     try { o.onEvent(clean); } catch (_) {}
   };
   const calls = [], denied = new Set();
+  // A fresh model reply may act again after seeing the previous input's image.
+  const screenInputs = new Set();
   let steps = 0, errors = 0, lastSig = '', repeats = 0, text = '', usage = null, stop = 'done';
   let observations = [];
   const policy = {
@@ -744,6 +746,7 @@ function createToolPolicy(opts) {
         const fn = raw && (raw.function || raw) || {};
         return { id: raw && raw.id || 'call_' + step + '_' + index, type: 'function', function: { name: String(fn.name || ''), arguments: typeof fn.arguments === 'string' ? fn.arguments : JSON.stringify(fn.arguments || {}) } };
       });
+      screenInputs.clear();
       messages.push({ role: 'assistant', content: reply.content || '', tool_calls: batch, ...reasoning });
       observations = [];
       return batch;
@@ -755,6 +758,7 @@ function createToolPolicy(opts) {
       checkAbort(o.signal);
       const callId = raw.id, name = normalizeName(raw.function.name), tool = getTool(name);
       const parsed = parseArgs(raw.function.arguments), args = parsed.args;
+      const screenInput = /^screen_(click|type|key|scroll)$/.test(name);
       rememberSecrets(args, secrets);
       if (name === 'screen_type' && typeof args.text === 'string') secrets.add(args.text);
       const summary = summarizeCall(name, args);
@@ -773,7 +777,9 @@ function createToolPolicy(opts) {
         const missing = missingRequired(tool, args), invalid = invalidArgs(tool, args);
         if (missing.length) outcome = { ok: false, error: '缺少必填参数：' + missing.join('、'), code: 'BAD_ARGS' };
         else if (invalid) outcome = { ok: false, error: invalid, code: 'BAD_ARGS' };
-        else if (denied.has(sig)) {
+        else if (screenInput && screenInputs.has(args.botId)) {
+          outcome = { ok: false, error: '[OBSERVATION_REQUIRED] 本批次已向此屏幕发送输入；请先查看新截图，再在下一轮决定是否需要继续操作。', code: 'OBSERVATION_REQUIRED' };
+        } else if (denied.has(sig)) {
           outcome = { ok: false, error: '该操作本轮已被拒绝，不能再次请求或执行，请改用其它方式。', code: 'ALREADY_DENIED' };
           emit({ type: 'denied', id: callId, name, reason: outcome.error });
         } else {
@@ -787,6 +793,7 @@ function createToolPolicy(opts) {
             emit({ type: 'denied', id: callId, name, reason: decision.reason });
             outcome = { ok: false, error: '用户没有同意这次操作（' + decision.reason + '），不要重试同一件事，换别的方式或直接问用户。', code: 'DENIED' };
           } else {
+            if (screenInput) screenInputs.add(args.botId);
             const context = { ...(o.context || {}), callId, toolName: name };
             outcome = await execute(tool, args, deps, o.signal, toolTimeoutMs, context);
           }

@@ -1,0 +1,256 @@
+{
+  "version": "0.0.3",
+  "sourceCommit": "f3164889d481d6b99a077a3525f92c33203b9ec7",
+  "sourceSha256": "c840de921507f9279422a1c72562331d5276e63bd8e204a1379e6c9da0f48649",
+  "initialPackagedRun": {
+    "version": "0.0.3",
+    "agentDriver": {
+      "id": "pi",
+      "name": "Pi Agent",
+      "version": "1.3.0",
+      "adapterVersion": "0.1.0",
+      "updatePolicy": "verified-release"
+    },
+    "realProviders": true,
+    "generatedAt": "2026-10-18T02:50:16.410Z",
+    "results": [
+      {
+        "provider": "deepseek",
+        "test": "real selected model and Pi harness health probe",
+        "ok": true,
+        "engine": "pi",
+        "engineVersion": "1.3.0",
+        "status": "healthy",
+        "usage": {
+          "prompt_tokens": 55,
+          "completion_tokens": 53,
+          "total_tokens": 108
+        },
+        "error": ""
+      },
+      {
+        "provider": "deepseek",
+        "test": "real streaming chat and per-Bot provider routing",
+        "ok": true,
+        "model": "deepseek-flash",
+        "ms": 2519
+      },
+      {
+        "provider": "deepseek",
+        "test": "real authorized file tool and final reply",
+        "ok": true,
+        "engine": "pi",
+        "engineVersion": "1.3.0",
+        "status": "done",
+        "usage": {
+          "prompt_tokens": 5759,
+          "completion_tokens": 141,
+          "total_tokens": 5900
+        },
+        "error": ""
+      },
+      {
+        "provider": "deepseek",
+        "test": "real screenshot image input and visual click",
+        "ok": true,
+        "engine": "pi",
+        "engineVersion": "1.3.0",
+        "clicked": {
+          "target": 1,
+          "other": 0
+        },
+        "status": "done",
+        "usage": {
+          "prompt_tokens": 12214,
+          "completion_tokens": 245,
+          "total_tokens": 12459
+        },
+        "error": ""
+      },
+      {
+        "provider": "aliyun-token-plan",
+        "test": "real selected model and Pi harness health probe",
+        "ok": true,
+        "engine": "pi",
+        "engineVersion": "1.3.0",
+        "status": "healthy",
+        "usage": {
+          "prompt_tokens": 36,
+          "completion_tokens": 161,
+          "total_tokens": 197
+        },
+        "error": ""
+      },
+      {
+        "provider": "aliyun-token-plan",
+        "test": "real streaming chat and per-Bot provider routing",
+        "ok": true,
+        "model": "qwen3.7-plus",
+        "ms": 7450
+      },
+      {
+        "provider": "aliyun-token-plan",
+        "test": "real authorized file tool and final reply",
+        "ok": true,
+        "engine": "pi",
+        "engineVersion": "1.3.0",
+        "status": "done",
+        "usage": {
+          "prompt_tokens": 6226,
+          "completion_tokens": 200,
+          "total_tokens": 6426
+        },
+        "error": ""
+      },
+      {
+        "provider": "aliyun-token-plan",
+        "test": "real screenshot image input and visual click",
+        "ok": false,
+        "engine": "pi",
+        "engineVersion": "1.3.0",
+        "clicked": {
+          "target": 2,
+          "other": 0
+        },
+        "status": "done",
+        "usage": {
+          "prompt_tokens": 21160,
+          "completion_tokens": 713,
+          "total_tokens": 21873
+        },
+        "error": ""
+      }
+    ],
+    "passed": 7,
+    "failed": 1
+  },
+  "targetedDiagnosticRun": {
+    "version": "0.0.3",
+    "agentDriver": {
+      "id": "pi",
+      "name": "Pi Agent",
+      "version": "1.3.0",
+      "adapterVersion": "0.1.0",
+      "updatePolicy": "verified-release"
+    },
+    "realProviders": true,
+    "generatedAt": "2026-10-18T02:51:53.246Z",
+    "diagnostics": [
+      {
+        "model": "qwen3.7-plus",
+        "state": {
+          "target": 0,
+          "result": "等待操作"
+        },
+        "imageHashes": [
+          "8d724f9243ee4a6e421b6afb9d7ef6bed506c83e51e3bb0794a368939b480946"
+        ],
+        "frame": "model-frame-0.png",
+        "toolCalls": [
+          {
+            "name": "screen_click",
+            "arguments": "{\"botId\": \"live_1\", \"x\": 200, \"y\": 230}"
+          }
+        ]
+      },
+      {
+        "model": "qwen3.7-plus",
+        "state": {
+          "target": 1,
+          "result": "目标已点击"
+        },
+        "imageHashes": [
+          "8d724f9243ee4a6e421b6afb9d7ef6bed506c83e51e3bb0794a368939b480946",
+          "f3b2606f1708c7f1334fb74278a97aecd38fa4539acbcdc799aed638f9b7e046"
+        ],
+        "frame": "model-frame-1.png",
+        "toolCalls": []
+      }
+    ],
+    "results": [
+      {
+        "provider": "aliyun-token-plan",
+        "test": "real selected model and Pi harness health probe",
+        "ok": true,
+        "engine": "pi",
+        "engineVersion": "1.3.0",
+        "status": "healthy",
+        "usage": {
+          "prompt_tokens": 35,
+          "completion_tokens": 195,
+          "total_tokens": 230
+        },
+        "error": ""
+      },
+      {
+        "provider": "aliyun-token-plan",
+        "test": "real streaming chat and per-Bot provider routing",
+        "ok": true,
+        "model": "qwen3.7-plus",
+        "ms": 8634
+      },
+      {
+        "provider": "aliyun-token-plan",
+        "test": "real authorized file tool and final reply",
+        "ok": true,
+        "engine": "pi",
+        "engineVersion": "1.3.0",
+        "status": "done",
+        "usage": {
+          "prompt_tokens": 6277,
+          "completion_tokens": 261,
+          "total_tokens": 6538
+        },
+        "error": ""
+      },
+      {
+        "provider": "aliyun-token-plan",
+        "test": "real screenshot image input and visual click",
+        "ok": true,
+        "engine": "pi",
+        "engineVersion": "1.3.0",
+        "clicked": {
+          "target": 1,
+          "other": 0
+        },
+        "status": "done",
+        "usage": {
+          "prompt_tokens": 14271,
+          "completion_tokens": 555,
+          "total_tokens": 14826
+        },
+        "calls": [
+          {
+            "type": "call",
+            "name": "screen_open"
+          },
+          {
+            "type": "result",
+            "name": "screen_open",
+            "code": "",
+            "ok": true
+          },
+          {
+            "type": "call",
+            "name": "screen_click",
+            "args": {
+              "botId": "live_1",
+              "x": 200,
+              "y": 230
+            }
+          },
+          {
+            "type": "result",
+            "name": "screen_click",
+            "code": "",
+            "ok": true
+          }
+        ],
+        "error": ""
+      }
+    ],
+    "passed": 4,
+    "failed": 0
+  },
+  "interpretation": "Initial Qwen3.7-plus run clicked twice; its root cause remains unconfirmed because call/frame traces were not captured. The targeted diagnostic completed once with updated DOM and image. A separate deterministic same-batch screen-input gap is being hardened; this does not prove the initial cause or long-term model reliability."
+}

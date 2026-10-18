@@ -53,13 +53,13 @@ const server = http.createServer(async (req, res) => {
       if (n === 3) {
         assert(frames.length && frames.at(-1).image_url.url !== firstFrame, 'fresh hand-back image');
         assert(body.messages.some(m => Array.isArray(m.content) && m.content.some(c => c.type === 'text' && c.text.includes('控制权已变化'))));
-        return reply(res, [call('screen_click', { botId: 'alpha', x: 150, y: 105 })]);
+        return reply(res, [call('screen_click', { botId: 'alpha', x: 150, y: 105 }), call('screen_click', { botId: 'alpha', x: 150, y: 105 })]);
       }
       return reply(res, null, 'Alpha 完成：根据交还后的新画面继续工作。');
     }
     if (model === 'fixture-b') {
       if (n === 1) return reply(res, [call('screen_open', { botId: 'beta', url: origin + '/beta' })]);
-      if (n === 2) { assert(frames.length, 'image block present'); return reply(res, [call('screen_click', { botId: 'beta', x: 150, y: 105 })]); }
+      if (n === 2) { assert(frames.length, 'image block present'); return reply(res, [call('screen_click', { botId: 'beta', x: 150, y: 105 }), call('screen_click', { botId: 'beta', x: 150, y: 105 })]); }
       return reply(res, null, 'Beta 完成：独立屏幕点击一次。');
     }
     if (model === 'fixture-deny') {
@@ -142,6 +142,8 @@ const server = http.createServer(async (req, res) => {
     record('拒绝后不执行副作用，也不重复弹授权', !list.some(s => s.botId === 'denied') && await page.evaluate(() => window.__approvals.filter(a => a.botId === 'denied').length) === 1);
     const audit = await page.evaluate(() => window.grokbot.auditList({ limit: 200 }));
     record('两个Bot分别使用Pi与OpenBot循环，模型与内核不串台', audit.runs.some(r => r.botId === 'alpha' && r.engine === 'pi') && audit.runs.some(r => r.botId === 'beta' && r.engine === 'legacy'));
+    record('Pi与原有循环均拦截同批重复输入，第二次不请求授权或执行', ['alpha','beta'].every(id => audit.events.some(e => e.botId === id && e.code === 'OBSERVATION_REQUIRED')) &&
+      await page.evaluate(() => window.__approvals.filter(a => a.botId === 'beta' && a.name === 'screen_click').length) === 1);
     record('授权与拒绝已持久化，真实多步token累计', audit.events.some(e => e.decision === 'denied') && audit.usage.total_tokens >= 200 && audit.usage.cost === null);
     // A test-only execution adapter is injected into this isolated process.
     // It writes one fixture file; it never invokes a model or a real account.

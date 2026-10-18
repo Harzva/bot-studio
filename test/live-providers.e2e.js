@@ -15,12 +15,13 @@ if (!file) throw new Error('Set OPENBOT_LIVE_PROVIDERS_FILE to an external priva
 assert(!fs.realpathSync(file).startsWith(root + path.sep), 'Real credentials must be stored outside the source repository');
 const providers = JSON.parse(fs.readFileSync(file, 'utf8'));
 assert.equal(providers.length, 2, 'This bounded acceptance expects exactly two providers');
+if (process.env.OPENBOT_LIVE_ONLY) assert(providers.some(p => p.id === process.env.OPENBOT_LIVE_ONLY), 'OPENBOT_LIVE_ONLY must match a configured provider');
 const output = process.env.OPENBOT_E2E_OUT || fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-live-evidence-'));
 fs.mkdirSync(output, { recursive: true });
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-live-user-'));
 const nonce = 'OPENBOT_' + require('crypto').randomBytes(5).toString('hex').toUpperCase();
 const results = [];
-let app, origin, agentDriver;
+let app, origin, agentDriver, diagnostics = [];
 const clean = value => providers.reduce((s, p) => s.split(p.apiKey).join('[redacted]'), String(value)).slice(0, 800);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function until(fn, label, ms = 120000) {
@@ -56,6 +57,34 @@ const server = http.createServer((_req, res) => {
   agentDriver = (await page.evaluate(() => window.grokbot.info())).agentDriver;
   assert.equal(agentDriver.id, 'pi', 'acceptance must use Pi Agent');
   assert.equal(agentDriver.version, require('../package.json').dependencies['@earendil-works/pi-agent-core']);
+  // Observe only the owned fixture. Never record keys, raw prompts or reasoning.
+  await app.evaluate(({ app, BrowserWindow }, { origin, output }) => {
+    const load = process.getBuiltinModule('module').createRequire(app.getAppPath() + '/package.json');
+    const gateway = load(app.getAppPath() + '/src/llm');
+    const original = gateway.chatOnce;
+    const fs = load('fs'), path = load('path'), crypto = load('crypto');
+    globalThis.__openbotLiveDiagnostics = [];
+    gateway.chatOnce = async options => {
+      const fixture = BrowserWindow.getAllWindows().find(w => w.webContents.getURL() === origin + '/vision');
+      let observation;
+      if (fixture) {
+        const frames = options.messages.flatMap(m => Array.isArray(m.content) ? m.content.filter(c => c.type === 'image_url').map(c => c.image_url.url) : []);
+        observation = { model: options.model, state: await fixture.webContents.executeJavaScript('({target:Number(document.querySelector("#target").dataset.count||0),result:document.querySelector("#result").textContent})'),
+          imageHashes: frames.map(data => crypto.createHash('sha256').update(data).digest('hex')) };
+        const latest = frames.at(-1), match = latest && /^data:image\/(png|jpeg|webp);base64,(.+)$/.exec(latest);
+        if (match) {
+          observation.frame = 'model-frame-' + globalThis.__openbotLiveDiagnostics.length + '.' + match[1];
+          fs.writeFileSync(path.join(output, observation.frame), Buffer.from(match[2], 'base64'));
+        }
+      }
+      const result = await original(options);
+      if (observation) {
+        observation.toolCalls = (result.tool_calls || []).map(c => ({name:c.function.name, ...(c.function.name === 'screen_click' ? {arguments:c.function.arguments} : {})}));
+        globalThis.__openbotLiveDiagnostics.push(observation);
+      }
+      return result;
+    };
+  }, { origin, output });
   const view = await page.evaluate(() => window.grokbot.getConfig());
   assert(providers.every(p => !JSON.stringify(view).includes(p.apiKey)), 'keys must not cross the renderer bridge');
   await page.evaluate(({ origin, nonce }) => {
@@ -75,6 +104,7 @@ const server = http.createServer((_req, res) => {
   };
   for (let i = 0; i < providers.length; i++) {
     const p = providers[i], bot = bots[i], started = Date.now();
+    if (process.env.OPENBOT_LIVE_ONLY && process.env.OPENBOT_LIVE_ONLY !== p.id) continue;
     const healthBefore = await page.evaluate(id => window.grokbot.runtimeHealth(id), bot.id);
     assert.equal(healthBefore.health.status, 'unknown');
     const health = await page.evaluate(id => window.grokbot.checkRuntimeHealth(id), bot.id);
@@ -117,16 +147,18 @@ const server = http.createServer((_req, res) => {
     const clicked = screen ? await screen.evaluate(() => ({ target: Number(document.querySelector('#target').dataset.count || 0), other: Number(document.querySelector('#other').dataset.count || 0) })) : { target: 0, other: 0 };
     const visionRun = (await page.evaluate(() => window.grokbot.auditList())).runs.find(r => r.botId === bot.id && r.id !== previousId);
     const visionErrors = await page.evaluate(() => window.__liveErrors);
-    record(p.id, 'real screenshot image input and visual click', clicked.target === 1 && clicked.other === 0 && visionRun.status === 'done' && visionRun.engine === 'pi', { engine: visionRun.engine, engineVersion: visionRun.engineVersion, clicked, status: visionRun.status, usage: visionRun.usage, error: visionErrors.length ? clean(visionErrors.at(-1).message) : '' });
+    const visionCalls = await page.evaluate(runId => window.__liveEvents.filter(e => e.runId === runId && ['call','result'].includes(e.type)).map(e => ({type:e.type,name:e.name,code:e.code,ok:e.ok,...(e.name === 'screen_click' && e.type === 'call' ? {args:e.args} : {})})), visionRun.id);
+    record(p.id, 'real screenshot image input and visual click', clicked.target === 1 && clicked.other === 0 && visionRun.status === 'done' && visionRun.engine === 'pi', { engine: visionRun.engine, engineVersion: visionRun.engineVersion, clicked, status: visionRun.status, usage: visionRun.usage, calls: visionCalls, error: visionErrors.length ? clean(visionErrors.at(-1).message) : '' });
     await page.evaluate(() => { window.__liveErrors = []; });
     if (screen) await page.evaluate(id => window.grokbot.closeScreen(id), bot.id);
   }
   await page.screenshot({ path: path.join(output, 'live-providers-desktop.png') });
+  diagnostics = await app.evaluate(() => globalThis.__openbotLiveDiagnostics);
 })().catch(e => { console.error(clean(e.stack || e.message)); results.push({ test: 'acceptance harness', ok: false, error: clean(e.message) }); process.exitCode = 1; })
   .finally(async () => {
     if (app) await app.close().catch(() => {});
     server.close();
-    const receipt = { version: require('../package.json').version, agentDriver, realProviders: true, generatedAt: new Date().toISOString(),
+    const receipt = { version: require('../package.json').version, agentDriver, realProviders: true, generatedAt: new Date().toISOString(), diagnostics,
       results, passed: results.filter(r => r.ok).length, failed: results.filter(r => !r.ok).length };
     fs.writeFileSync(path.join(output, 'live-providers-receipt.json'), JSON.stringify(receipt, null, 2));
     fs.rmSync(dir, { recursive: true, force: true });

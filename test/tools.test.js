@@ -494,7 +494,7 @@ async function run(runToolLoop = defaultRunner) {
     ];
     let approvals = 0, captures = 0;
     const actions = [], events = [];
-    const model = scripted([toolReply(inputs.map(([name, args]) => callTool(name, { botId: 'b1', ...args }))), textReply('完成')]);
+    const model = scripted([...inputs.map(([name, args]) => toolReply([callTool(name, { botId: 'b1', ...args })])), textReply('完成')]);
     await runToolLoop({ messages: [{ role: 'user', content: '操作' }], callModel: model, approve: async () => { approvals++; return true; },
       context: { botId: 'b1', turnId: 'turn-1' }, onEvent: (e) => events.push(e),
       deps: {
@@ -504,7 +504,77 @@ async function run(runToolLoop = defaultRunner) {
     assert.strictEqual(approvals, 4); assert.strictEqual(captures, 4);
     assert.deepStrictEqual(actions.map((a) => a.type), ['click', 'type', 'key', 'scroll']);
     assert.ok(!JSON.stringify(events).includes('private-input'));
+    assert.strictEqual(imageCount(model.seen.at(-1).messages), 2);
+  });
+
+  await check('屏幕：同批同屏相同或不同输入只执行一次，后续输入需先观察且不再授权', async () => {
+    for (const next of [callTool('screen_click', { botId: 'b1', x: 10, y: 20 }),
+      callTool('screen_type', { botId: 'b1', text: 'private-next-input' })]) {
+      let approvals = 0, actions = 0;
+      const events = [];
+      const model = scripted([toolReply([callTool('screen_click', { botId: 'b1', x: 10, y: 20 }), next]), textReply('先看新画面')]);
+      const res = await runToolLoop({ messages: [{ role: 'user', content: '点击一次后观察' }], callModel: model,
+        approve: async () => { approvals++; return true; }, onEvent: event => events.push(event),
+        deps: { screenAct: async () => { actions++; return { ok: true }; }, screenCapture: async () => ({ ok: true, dataUrl: png }) } });
+      assert.strictEqual(actions, 1); assert.strictEqual(approvals, 1);
+      assert.deepStrictEqual(res.calls.map(call => call.code), ['', 'OBSERVATION_REQUIRED']);
+      assert.strictEqual(events.filter(event => event.type === 'approval').length, 1);
+      assert.strictEqual(events.filter(event => event.type === 'result').at(-1).code, 'OBSERVATION_REQUIRED');
+      assert.ok(model.seen[1].messages.filter(message => message.role === 'tool').at(-1).content.includes('OBSERVATION_REQUIRED'));
+      assert.strictEqual(imageCount(model.seen[1].messages), 1);
+      assert.ok(!JSON.stringify(events).includes('private-next-input'));
+    }
+  });
+
+  await check('屏幕：同批只读截图不解除输入屏障，不同屏幕仍可独立输入', async () => {
+    const actions = [], approvals = [];
+    const model = scripted([toolReply([
+      callTool('screen_click', { botId: 'b1', x: 10, y: 20 }),
+      callTool('screen_capture', { botId: 'b1' }),
+      callTool('screen_scroll', { botId: 'b1', dy: 100 }),
+      callTool('screen_key', { botId: 'b2', key: 'Tab' })
+    ]), textReply('已观察两屏')]);
+    const res = await runToolLoop({ messages: [{ role: 'user', content: '操作两屏' }], callModel: model,
+      approve: async request => { approvals.push(request.args.botId); return true; },
+      deps: { screenAct: async (botId, action) => { actions.push([botId, action.type]); return { ok: true }; },
+        screenCapture: async botId => ({ ok: true, botId, dataUrl: png }) } });
+    assert.deepStrictEqual(actions, [['b1', 'click'], ['b2', 'key']]);
+    assert.deepStrictEqual(approvals, ['b1', 'b2']);
+    assert.deepStrictEqual(res.calls.map(call => call.code), ['', '', 'OBSERVATION_REQUIRED', '']);
     assert.strictEqual(imageCount(model.seen[1].messages), 2);
+  });
+
+  await check('屏幕：模型收到上一动作新截图后，下一回复允许同屏继续输入', async () => {
+    let actions = 0, approvals = 0;
+    const model = scripted([
+      toolReply([callTool('screen_click', { botId: 'b1', x: 10, y: 20 }), callTool('screen_key', { botId: 'b1', key: 'Enter' })]),
+      toolReply([callTool('screen_key', { botId: 'b1', key: 'Tab' })]), textReply('完成')
+    ]);
+    const callModel = async request => {
+      if (model.seen.length === 1) { assert.strictEqual(actions, 1); assert.strictEqual(imageCount(request.messages), 1); }
+      return model(request);
+    };
+    const res = await runToolLoop({ messages: [{ role: 'user', content: '观察后继续' }], callModel,
+      approve: async () => { approvals++; return true; },
+      deps: { screenAct: async () => { actions++; return { ok: true }; }, screenCapture: async () => ({ ok: true, dataUrl: png }) } });
+    assert.strictEqual(actions, 2); assert.strictEqual(approvals, 2);
+    assert.deepStrictEqual(res.calls.map(call => call.code), ['', 'OBSERVATION_REQUIRED', '']);
+    assert.strictEqual(res.stop, 'done');
+  });
+
+  await check('屏幕：无效或拒绝的输入不消耗本批屏障，批准后的有效输入才消耗', async () => {
+    let actions = 0, approvals = 0;
+    const model = scripted([toolReply([
+      callTool('screen_click', { botId: 'b1', x: 1.5, y: 20 }),
+      callTool('screen_key', { botId: 'b1', key: 'Enter' }),
+      callTool('screen_click', { botId: 'b1', x: 10, y: 20 }),
+      callTool('screen_scroll', { botId: 'b1', dy: 100 })
+    ]), textReply('已停止继续输入')]);
+    const res = await runToolLoop({ messages: [{ role: 'user', content: '操作' }], callModel: model, maxErrors: 10,
+      approve: async request => { approvals++; return request.name !== 'screen_key'; },
+      deps: { screenAct: async () => { actions++; return { ok: true }; }, screenCapture: async () => ({ ok: true, dataUrl: png }) } });
+    assert.strictEqual(actions, 1); assert.strictEqual(approvals, 2);
+    assert.deepStrictEqual(res.calls.map(call => call.code), ['BAD_ARGS', 'DENIED', '', 'OBSERVATION_REQUIRED']);
   });
 
   await check('屏幕：非法坐标、按键、过长输入和滚动量在授权前拒绝', async () => {
