@@ -3,11 +3,11 @@
   "version": "0.8.1",
   "iteration": 16,
   "stage": "prerelease",
-  "status": "verified",
+  "status": "released",
   "generatedAt": "2026-10-18T15:15:55.118Z",
   "runtimeSourceCommit": "3521521e9f72cdab7720aa42dac99c47d7ad377c",
   "sourceRef": "refs/tags/v0.8.1",
-  "sourceCommit": null,
+  "sourceCommit": "55ee1f9e61cc213371f66849937190654eefa600",
   "tag": "v0.8.1",
   "sourceSha256": "3b1b9039044a03e26a970d0193ee5fed9d18912bab31c55996460e5f78575e8d",
   "asarSha256": "95464873575defbd347c3bc84020078d13b6ce1f12760168b6b8751546307121",
@@ -183,5 +183,21 @@
     "Browser work screens remain Chromium, not a full operating-system desktop.",
     "App is ad-hoc signed and not Apple notarized.",
     "Visual fixtures do not certify a real-provider compatibility matrix."
-  ]
+  ],
+  "verifiedSourceCommit": "55ee1f9e61cc213371f66849937190654eefa600",
+  "deliveredAt": "2026-10-18T15:17:54.009535+00:00",
+  "delivery": {
+    "directory": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/outputs/0.8.1-prerelease-16",
+    "localTagVerified": true,
+    "sourceArchiveSha256": "393edc7494023ce7dd3e71f4e7d65533f2441dcc0538e434234378596537de04",
+    "sourceArchiveRuntimeFilesMatch": true,
+    "runtimeFileCount": 48,
+    "oldTagsPreserved": true,
+    "credentialScan": {
+      "ok": true,
+      "secretCount": 2,
+      "scope": "Source ZIP, App ASAR, evidence ZIP and textual delivery assets; credentials remain external."
+    },
+    "github": "deferred"
+  }
 }
