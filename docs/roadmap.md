@@ -18,6 +18,7 @@
 | 代码 | `main` 与 `codex/*`（已到 0.8.1）分叉，未合并 |
 | 最大已知缺口 | 真实模型视觉矩阵 **FAILED 7/8**（0.0.4 留下，重跑需付费授权） |
 | 完全没接 | 双向应用消息、远程执行主机、隔离 Linux 桌面、三个市场、移动端形态 |
+| 台账 | 32 条，六段都有条目；`node scripts/plan.js stages` 看每段几条能开工 |
 
 ## 六段
 
@@ -52,7 +53,7 @@
 
 **退出条件**：L3 三条各有端到端证据（源码 + 打包产物）；4 小时运行有日志与失败恢复记录；视觉矩阵的结果如实登记，失败不隐藏。
 
-**台账（现有）**：`l3-cross-restart-promise`、`l3-permission-ledger`、`l3-identity-boundary`、`vision-matrix-paid`（blocked：需付费授权）。**待补**：配额、记忆治理、4 小时运行。
+**台账（现有）**：`l3-cross-restart-promise`、`l3-permission-ledger`、`l3-identity-boundary`、`quota-ledger`、`memory-governance`、`soak-4h`；`vision-matrix-paid`（blocked：需付费授权）。
 
 ### S3 执行主机（第 27–40 次）
 
@@ -62,7 +63,7 @@
 
 **退出条件**：两个 bot 在两个独立桌面同时干活；接管一个另一个继续；旧输入被拒；断线重连后重新观察再动。
 
-**台账**：**无**（这一段目前只有方向，没有可执行条目 —— 这是台账要补的缺口）。
+**台账**：`remote-exec-host`、`isolated-linux-desktop`、`control-authority`、`reconnect-recovery`。这一段的成本取决于 `merge-two-lines` 的结果，所以那一条是它们的前置；决定没下来之前 S3 的可开工数是 0，这是如实反映。
 
 ### S4 组织（第 41–54 次）
 
@@ -72,7 +73,7 @@
 
 **退出条件**：展开一次能看到实际执行的证据而不是空表；父子任务只回指定父任务；7 天运行有记录；换设备/换渠道不串台。
 
-**台账（现有）**：`l4-expand-accountability`、`mobile-route-decide`。**待补**：父子派单、7 天运行、跨设备冲突。
+**台账（现有）**：`l4-expand-accountability`、`parent-child-dispatch`、`mobile-route-decide`、`cross-device-conflict`、`soak-7d`。
 
 ### S5 生态（第 55–72 次）
 
@@ -82,7 +83,7 @@
 
 **退出条件**：至少一家渠道真实往返且断线可恢复；市场完成「安装 → 升级 → 回滚」一遍；日程到点真的触发。
 
-**台账（现有）**：`bidirectional-app-msg`（blocked：需凭证与回调）、`qr-login`。**待补**：三个市场、版本回滚、日程。
+**台账（现有）**：`bidirectional-app-msg`（blocked：需凭证与回调）、`qr-login`、`market-install-rollback`、`schedule-trigger`。
 
 ### S6 正式候选（第 73–100 次）
 
@@ -92,7 +93,7 @@
 
 **退出条件**：四条 1.0.0 门槛全过（见下）；支持矩阵里每一项都有可复核的验证记录，没验的写「未验」而不是留空。
 
-**台账（现有）**：`signing-notarize`（blocked：需 Apple 证书）。**待补**：迁移恢复、30 天运行、支持矩阵。
+**台账（现有）**：`signing-notarize`（blocked：需 Apple 证书）、`migration-restore`、`soak-30d`、`support-matrix`。
 
 ## 跨阶段的三条原则
 

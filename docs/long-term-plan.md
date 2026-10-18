@@ -1,6 +1,6 @@
-# 长期计划台账（每小时自动推进读的那一份）
+# 长期计划台账（自动推进读的那一份）
 
-更新时间：2026-10-19。当前 **17 项：todo 12 · doing 0 · done 0 · blocked 5**。
+更新时间：2026-10-19。当前 **32 项：todo 27 · doing 0 · done 0 · blocked 5**，覆盖路线图 S1–S6 六段。
 
 ## 为什么有这份东西
 
@@ -12,49 +12,77 @@
 
 | 文件 | 管什么 |
 | --- | --- |
-| `docs/long-term-plan.json` | **顺序与状态**：17 项目标的优先级、依赖、验收口径、证据指针。机器读。 |
+| `docs/long-term-plan.json` | **顺序与状态**：32 项目标的阶段、优先级、依赖、验收口径、证据指针。机器读。 |
 | `docs/todo.md` | **细节**：人看的待办与已完成记录，每项写完补一句验收结论。 |
 | `docs/roadmap.md` / `docs/development-plan.md` | **方向**：六段（S1 站稳 → S6 正式候选）的交付次数区间与 1.0.0 门槛；plan.json 里的条目按段归位。 |
 
-## 每轮怎么做
+## 每轮怎么做（15 分钟一片）
 
 ```bash
 cd grok-bot-desktop
-node scripts/plan.js          # 下一条 + 两条备选
+node scripts/plan.js          # 正在做的那条 + 下一条 + 两条备选
+node scripts/plan.js stages   # 六段各有多少条、现在有几条能开工
 ```
 
-- **有 `doing` 的条目** = 上一轮没干完（或进程断了），接着做它，不要另起一条。
-- **下一条被外部条件卡住** → `node scripts/plan.js block <id> --reason="..."`，再取下一条。原因必须具体到「缺什么、谁能解」，否则下一轮还会撞一次。
-- **发现新缺口** → 直接往 `long-term-plan.json` 的 `items` 加一条（写清 `acceptance` 与 `ref`）。只写在日志里的「下轮候选」下一轮读不到。
-- **做完** → `node scripts/plan.js done <id> --evidence="单元 820/820; docs/xxx.md"`。
-  证据必须可核对：测试数字、e2e 套件名、文件路径。`check` 会验 `done` 有没有证据、证据里的路径在不在。
+一轮 15 分钟，装不下一条 M/L。所以一轮的产物是**一片**，不是一条：
 
-脚本不替你判断「这条值不值得做」——它只保证：**P0 先于 P1、依赖没完成的不许开工、同一时间只有一条在做、没证据不算做完**。
+1. **先看有没有 `doing`**。有就接着它做，别另起一条。超过 `staleMinutes`（默认 20）没动的，用 `takeover` 接手 —— 上一轮被进程杀掉时，台账不会被一条永远不结束的 doing 锁死。
+2. **拿一片**：一个函数、一个界面区块、一条断言、一段文档。做完就提交，用 `note` 记下做到哪：
+   ```bash
+   node scripts/plan.js note <id> --text="分组下拉已接，缺重启后保持的断言"
+   ```
+3. **一整条的验收全部满足**才 `done`，而且必须带证据：
+   ```bash
+   node scripts/plan.js done <id> --evidence="单元 832/832; 真 Electron 15/15; docs/xxx.md"
+   ```
+   证据要可核对：测试数字、e2e 套件名、文件路径。`check` 会验 `done` 有没有证据、证据里的路径在不在。
+4. **做不动** → `block <id> --reason="缺什么、谁能解"`，再取下一条。原因必须具体，否则下一轮还会撞一次。
+
+脚本不替你判断「这条值不值得做」——它只保证：**阶段先于优先级、依赖没完成的不许开工、同一时间只有一条在做、没证据不算做完、15 分钟一轮不会互相踩**。
+
+## 排序规则
+
+`ready()` 的排序是 **阶段（S1→S6）→ 优先级（P0→P2）→ 文件顺序**。
+
+阶段排在优先级前面，是因为路线图的阶段是**交付区间**（S1 = 第 9–14 次，S2 = 第 15–26 次）。同一阶段内才用优先级决定先后。如果优先级压过阶段，S4 的一个 P1 就会插到 S1 的 P1 前面，路线图的顺序变成装饰。
+
+例外是依赖：`remote-exec-host` 依赖 `merge-two-lines`（要用户拍板合并与否），所以 S3 现在 0 条可开工。这是如实反映，不是脚本坏了 —— `stages` 会把每段「几条能开工」直接打出来。
 
 ## 台账的四个状态
 
 | 状态 | 含义 | 谁能改 |
 | --- | --- | --- |
 | `todo` | 可以开工 | `claim` 后变 doing |
-| `doing` | 正在做（同一时间只允许一条） | 做完 `done`，做不动 `block` |
+| `doing` | 正在做（同一时间只允许一条） | 做完 `done`，做不动 `block`，超时 `takeover` |
 | `done` | 完成，且带证据 | 终态 |
 | `blocked` | 外部条件卡住，必须写原因 | 条件具备后手工改回 todo |
 
 `blocked` 不是垃圾桶：`vision-matrix-paid`（要付费）、`bidirectional-app-msg`（要企业应用凭证与回调）、`merge-two-lines`（要用户拍板）、`new-install-onboarding`（产品取舍）、`signing-notarize`（要 Apple 证书）—— 每一条都写清了缺什么。条件具备就把状态改回 `todo`，不用重写条目。
 
-## 当前这批条目从哪来
+## 六段各自的条目
 
-按 2026-10-19 重制的[路线图](roadmap.md)归段：
+| 段 | 交付次数 | 条目 |
+| --- | --- | --- |
+| **S1 站稳** | 9–14 | `release-0.0.12`、`mobile-first-screen`、`primary-console`、`honest-degradation`、`status-line-budget`、`group-drag`；待拍板 `new-install-onboarding`、`merge-two-lines` |
+| **S2 常驻** | 15–26 | `l3-cross-restart-promise`、`l3-permission-ledger`、`l3-identity-boundary`、`quota-ledger`、`memory-governance`、`soak-4h`；`vision-matrix-paid`（blocked：要付费） |
+| **S3 执行主机** | 27–40 | `remote-exec-host`、`isolated-linux-desktop`、`control-authority`、`reconnect-recovery` |
+| **S4 组织** | 41–54 | `l4-expand-accountability`、`parent-child-dispatch`、`mobile-route-decide`、`cross-device-conflict`、`soak-7d` |
+| **S5 生态** | 55–72 | `qr-login`、`market-install-rollback`、`schedule-trigger`；`bidirectional-app-msg`（blocked：要凭证） |
+| **S6 正式候选** | 73–100 | `migration-restore`、`soak-30d`、`support-matrix`；`signing-notarize`（blocked：要 Apple 证书） |
 
-- **S1 站稳（第 9–14 次）**：`release-0.0.12`、`mobile-first-screen`、`primary-console`、`honest-degradation`、`group-drag`、`status-line-budget`，外加两条待拍板（`new-install-onboarding`、`merge-two-lines`）。
-- **S2 常驻（第 15–26 次）**：`l3-cross-restart-promise`、`l3-permission-ledger`、`l3-identity-boundary`、`vision-matrix-paid`（blocked：要付费）。
-- **S4 组织（第 41–54 次）**：`l4-expand-accountability`、`mobile-route-decide`。
-- **S5 生态（第 55–72 次）**：`bidirectional-app-msg`（blocked：要凭证）、`qr-login`。
-- **S6 正式候选（第 73–100 次）**：`signing-notarize`（blocked：要 Apple 证书）。
+条目是**下限**，不是全部工作：一条 L 在执行中总会分出新的子条目，发现了就往 `items` 里加（写清 `acceptance` 与 `ref`），不要只写在日志里 —— 下一轮读不到日志。
 
-**S3 执行主机（第 27–40 次）目前一条可执行条目都没有** —— 这是台账已知的缺口，不是它已经做完。补的时候按路线的退出条件拆：远程主机、隔离桌面、控制权校验、断线恢复、双桌面。S2 的配额 / 记忆治理 / 4 小时运行、S4 的父子派单 / 7 天运行、S5 的三个市场同理。
+## 依赖关系（都是真的）
 
-依赖关系只有三处，都是真的：`honest-degradation` 要等 `primary-console`（得先有「我现在统管什么」才谈得上「缺什么」）；`l3-permission-ledger` 要等 `l3-cross-restart-promise`（先有跨重启的记忆与进度，再谈权限记录）；`l4-expand-accountability` 要等 `l3-permission-ledger`（展开里要能看到审批记录）。
+- `honest-degradation` → `primary-console`：得先有「我现在统管什么」，才谈得上「缺什么」。
+- `l3-permission-ledger` → `l3-cross-restart-promise`：先有跨重启的记忆与进度，再谈权限记录。
+- `l4-expand-accountability` / `parent-child-dispatch` → `l3-permission-ledger`：展开与血缘里要能看到审批记录。
+- `quota-ledger` → `l3-permission-ledger`：配额要在记账能跨重启之后才有意义。
+- `soak-4h` → `l3-cross-restart-promise`；`soak-7d` → `soak-4h`；`soak-30d` → `soak-7d`：长跑是递进的。
+- `remote-exec-host` → `merge-two-lines`；`isolated-linux-desktop` → `remote-exec-host`；`control-authority` → `isolated-linux-desktop`；`reconnect-recovery` → `control-authority`：S3 是一条链，跳不过去。
+- `market-install-rollback` → `remote-exec-host`：市场装的东西要有地方跑。
+- `cross-device-conflict` → `l3-identity-boundary`：先有身份与记忆边界，才谈多设备不串台。
+- `support-matrix` → `vision-matrix-paid`：视觉矩阵没结论，支持矩阵不能写「通过」。
 
 ## 校验
 
@@ -62,4 +90,4 @@ node scripts/plan.js          # 下一条 + 两条备选
 node scripts/plan.js check
 ```
 
-会拦住：重复 id、依赖不存在、依赖成环、`done` 没证据、`done` 的证据路径不存在、`blocked` 没原因、`doing` 没时间、同时两条 `doing`、`ref` 指向不存在的文件。单测在 `test/plan.test.js`（29 项），随 `npm test` 一起跑。
+会拦住：重复 id、依赖不存在、依赖成环、`done` 没证据、`done` 的证据路径不存在、`blocked` 没原因、`doing` 没时间、同时两条 `doing`、未知 `stage`、`ref` 指向不存在的文件。单测在 `test/plan.test.js`（41 项），随 `npm test` 一起跑。

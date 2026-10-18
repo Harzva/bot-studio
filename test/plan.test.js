@@ -237,6 +237,102 @@ async function run() {
     assert.throws(() => plan.load('/tmp/definitely-no-such-plan.json'), /读不到计划文件/);
   });
 
+  /* ---------- 五、阶段与 15 分钟切片 ---------- */
+
+  await check('真实计划覆盖 S1–S6，没有空段', () => {
+    const rows = plan.stageSummary(plan.load());
+    assert.deepStrictEqual(rows.map((r) => r.stage), plan.STAGES);
+    rows.forEach((r) => assert.ok(r.total > 0, r.stage + ' 没有条目'));
+  });
+
+  await check('阶段优先于优先级：S1 的 P1 排在 S2 的 P0 前面', () => {
+    const p = make([
+      item('later-p0', { stage: 'S2', priority: 'P0' }),
+      item('early-p1', { stage: 'S1', priority: 'P1' })
+    ]);
+    assert.deepStrictEqual(plan.ready(p).map((i) => i.id), ['early-p1', 'later-p0']);
+  });
+
+  await check('同一阶段里 P0 仍排在 P1 前面', () => {
+    const p = make([
+      item('s1-p1', { stage: 'S1', priority: 'P1' }),
+      item('s1-p0', { stage: 'S1', priority: 'P0' })
+    ]);
+    assert.deepStrictEqual(plan.ready(p).map((i) => i.id), ['s1-p0', 's1-p1']);
+  });
+
+  await check('可只看某一段的候选', () => {
+    const p = make([
+      item('a', { stage: 'S1' }),
+      item('b', { stage: 'S2' })
+    ]);
+    assert.deepStrictEqual(plan.ready(p, { stage: 'S2' }).map((i) => i.id), ['b']);
+  });
+
+  await check('未知 stage 被拦住', () => {
+    const errors = plan.validate(make([item('a', { stage: 'S9' })]));
+    assert.ok(errors.some((e) => e.includes('stage')), errors.join(' / '));
+  });
+
+  await check('stageSummary 数得对，并把空段留成 total 0', () => {
+    const p = make([
+      item('a', { stage: 'S1' }),
+      item('b', { stage: 'S1', status: 'done', evidence: ['单元 1/1'] }),
+      item('c', { stage: 'S2', status: 'blocked', blockedReason: '等凭证' })
+    ]);
+    const rows = plan.stageSummary(p);
+    const s1 = rows.find((r) => r.stage === 'S1');
+    const s3 = rows.find((r) => r.stage === 'S3');
+    assert.deepStrictEqual({ total: s1.total, todo: s1.todo, done: s1.done, ready: s1.ready },
+      { total: 2, todo: 1, done: 1, ready: 1 });
+    assert.strictEqual(s3.total, 0);
+  });
+
+  await check('note 记下进度但不结项，也不改 doing', () => {
+    const p = make([item('a', { status: 'doing', claimedAt: '2026-10-19T06:00:00Z' })]);
+    const got = plan.note(p, 'a', '接线完成，缺断言', '2026-10-19T06:10:00Z');
+    assert.strictEqual(got.status, 'doing');
+    assert.deepStrictEqual(got.progress, [{ at: '2026-10-19T06:10:00Z', text: '接线完成，缺断言' }]);
+    assert.strictEqual(got.updatedAt, '2026-10-19T06:10:00Z');
+  });
+
+  await check('note 只留最近 12 条，空内容被拒', () => {
+    const p = make([item('a', { status: 'doing', claimedAt: '2026-10-19T06:00:00Z' })]);
+    for (let i = 0; i < 14; i++) plan.note(p, 'a', 'step ' + i);
+    assert.strictEqual(p.items[0].progress.length, 12);
+    assert.strictEqual(p.items[0].progress[11].text, 'step 13');
+    assert.throws(() => plan.note(p, 'a', '   '), /必须写内容/);
+  });
+
+  await check('doing 未超时不让人接手', () => {
+    const p = make([item('a', { status: 'doing', claimedAt: '2026-10-19T06:00:00Z' })]);
+    p.staleMinutes = 20;
+    assert.throws(() => plan.takeover(p, 'a', '2026-10-19T06:05:00Z'), /才过了 5 分钟/);
+  });
+
+  await check('doing 超时可以接手，并留下接手记录', () => {
+    const p = make([item('a', { status: 'doing', claimedAt: '2026-10-19T06:00:00Z' })]);
+    p.staleMinutes = 20;
+    const got = plan.takeover(p, 'a', '2026-10-19T06:35:00Z');
+    assert.strictEqual(got.claimedAt, '2026-10-19T06:35:00Z');
+    assert.ok(got.progress[0].text.includes('本轮接手'), got.progress[0].text);
+    assert.strictEqual(plan.stale(p, '2026-10-19T06:36:00Z'), null);
+  });
+
+  await check('上一条 stale 时，claim 另一条会提示先接手而不是硬开工', () => {
+    const p = make([
+      item('a', { status: 'doing', claimedAt: '2026-10-19T06:00:00Z' }),
+      item('b')
+    ]);
+    p.staleMinutes = 20;
+    assert.throws(() => plan.claim(p, 'b', '2026-10-19T06:40:00Z'), /takeover a/);
+  });
+
+  await check('takeover 不接受非 doing 的条目', () => {
+    const p = make([item('a')]);
+    assert.throws(() => plan.takeover(p, 'a'), /不是 doing/);
+  });
+
   return results;
 }
 

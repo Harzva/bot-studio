@@ -12,12 +12,18 @@
  *   node scripts/plan.js                     # 打印下一条 + 候选
  *   node scripts/plan.js --json              # 同上，机器可读
  *   node scripts/plan.js list                # 全部条目
+ *   node scripts/plan.js stages              # 按 S1–S6 汇总，看哪一段没条目
  *   node scripts/plan.js check               # 校验台账（重复 id / 环 / 缺证据）
  *   node scripts/plan.js claim <id>          # 开工：todo → doing
+ *   node scripts/plan.js note  <id> --text="做到哪了"   # 15 分钟一片的进度，不结项
  *   node scripts/plan.js done  <id> --evidence="单元 800/800; docs/x.md"
  *   node scripts/plan.js block <id> --reason="需要企业微信应用凭证"
  *
  * 退出码：check 不通过 = 1；claim/done/block 被拒绝 = 1；正常 = 0。
+ *
+ * 15 分钟一轮的约定：一条 M/L 条目要跨几轮，每轮只做一片，用 note 留进度；
+ * doing 超过 staleMinutes（默认 20）没动，下一轮可以接手 —— 否则上一轮被进程
+ * 杀掉之后，台账会被一条永远不结束的 doing 锁死。
  */
 'use strict';
 
@@ -29,6 +35,9 @@ const STATUSES = ['todo', 'doing', 'done', 'blocked'];
 const PRIORITIES = ['P0', 'P1', 'P2'];
 const PRIORITY_RANK = { P0: 0, P1: 1, P2: 2 };
 const SIZES = ['S', 'M', 'L'];
+const STAGES = ['S1', 'S2', 'S3', 'S4', 'S5', 'S6'];
+const STAGE_RANK = { S1: 1, S2: 2, S3: 3, S4: 4, S5: 5, S6: 6 };
+const DEFAULT_STALE_MINUTES = 20;
 const PATHY = /^(docs|releases|test|src|scripts|node)\//;
 
 function repoRoot() {
@@ -79,22 +88,50 @@ function isReady(plan, item) {
   return (item.dependsOn || []).every((dep) => done.has(dep));
 }
 
-/** 可以开工的条目：todo + 依赖都已 done，按 P0→P2、再按文件里的顺序。 */
-function ready(plan) {
+/** 可以开工的条目：todo + 依赖都已 done，按阶段 S1→S6、再按 P0→P2、最后按文件顺序。
+ * 阶段优先于优先级，是因为 roadmap 的阶段是交付区间（S1 = 第 9–14 次），
+ * 同一阶段里才用优先级决定先后。跳过整段去做后面的 P2，等于把路线图的顺序当装饰。
+ */
+function ready(plan, opts) {
   const index = new Map();
   (plan.items || []).forEach((item, i) => index.set(item, i));
+  const stage = opts && opts.stage;
   return (plan.items || [])
     .filter((item) => isReady(plan, item))
+    .filter((item) => !stage || item.stage === stage)
     .sort((a, b) => {
+      const s = (STAGE_RANK[a.stage] || 9) - (STAGE_RANK[b.stage] || 9);
+      if (s !== 0) return s;
       const p = PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority];
       return p !== 0 ? p : index.get(a) - index.get(b);
     });
 }
 
-function next(plan, limit) {
-  const list = ready(plan);
+function next(plan, limit, opts) {
+  const list = ready(plan, opts);
   const n = Math.max(1, limit || 3);
   return { top: list[0] || null, candidates: list.slice(1, n) };
+}
+
+/** 正在做的那条：返回 {item, minutes}，没有就 null。 */
+function doing(plan, now) {
+  const item = (plan.items || []).find((i) => i && i.status === 'doing');
+  if (!item) return null;
+  const at = Date.parse(item.claimedAt || item.updatedAt || '');
+  const ms = Number.isNaN(at) ? 0 : (now ? new Date(now).getTime() : Date.now()) - at;
+  return { item, minutes: Math.max(0, Math.round(ms / 60000)) };
+}
+
+function staleMinutes(plan) {
+  const n = Number(plan && plan.staleMinutes);
+  return Number.isFinite(n) && n > 0 ? n : DEFAULT_STALE_MINUTES;
+}
+
+/** 积压太久、可以安全接手的 doing。 */
+function stale(plan, now) {
+  const cur = doing(plan, now);
+  if (!cur) return null;
+  return cur.minutes >= staleMinutes(plan) ? cur : null;
 }
 
 function counts(plan) {
@@ -129,6 +166,8 @@ function validate(plan) {
     if (!PRIORITIES.includes(item.priority)) errors.push((item.id || at) + ' 的 priority 必须是 P0/P1/P2');
     if (!STATUSES.includes(item.status)) errors.push((item.id || at) + ' 的 status 必须是 ' + STATUSES.join('/'));
     if (item.size && !SIZES.includes(item.size)) errors.push((item.id || at) + ' 的 size 必须是 S/M/L');
+    if (item.stage && !STAGES.includes(item.stage)) errors.push((item.id || at) + ' 的 stage 必须是 ' + STAGES.join('/'));
+    if (item.progress && !Array.isArray(item.progress)) errors.push((item.id || at) + ' 的 progress 必须是数组');
     if (!item.acceptance) errors.push((item.id || at) + ' 缺 acceptance（怎么算做完）');
     if (item.dependsOn && !Array.isArray(item.dependsOn)) errors.push((item.id || at) + ' 的 dependsOn 必须是数组');
     if (item.evidence && !Array.isArray(item.evidence)) errors.push((item.id || at) + ' 的 evidence 必须是数组');
@@ -187,15 +226,53 @@ function claim(plan, id, now) {
   if (!item) throw new Error('没有这条：' + id);
   if (item.status === 'done') throw new Error(id + ' 已经做完了');
   if (item.status === 'blocked') throw new Error(id + ' 是 blocked：' + (item.blockedReason || '没写原因'));
-  if (item.status === 'doing') return item;
+  if (item.status === 'doing') {
+    item.claimedAt = now || new Date().toISOString();
+    return item;
+  }
   if (!isReady(plan, item)) {
     const waiting = (item.dependsOn || []).filter((dep) => !doneIds(plan).has(dep));
     throw new Error(id + ' 还没解锁，等：' + (waiting.join(', ') || '未知'));
   }
   const other = (plan.items || []).find((i) => i.status === 'doing');
-  if (other) throw new Error('已经有一条在做：' + other.id + '（同一时间只推一条，避免两头都改一半）');
+  if (other) {
+    const left = stale(plan, now);
+    if (left && left.item.id === other.id) {
+      throw new Error('上一条还在做且已 ' + left.minutes + ' 分钟没动：' + other.id +
+        '。要么 `plan.js takeover ' + other.id + '` 接手它，要么先 done/block —— 15 分钟一轮不等于可以同时改两处');
+    }
+    throw new Error('已经有一条在做：' + other.id + '（同一时间只推一条，避免两头都改一半）');
+  }
   item.status = 'doing';
   item.claimedAt = now || new Date().toISOString();
+  return item;
+}
+
+/** 接手一条 stale 的 doing（上一轮被进程杀掉/超时）。 */
+function takeover(plan, id, now) {
+  const item = byId(plan).get(id);
+  if (!item) throw new Error('没有这条：' + id);
+  if (item.status !== 'doing') throw new Error(id + ' 不是 doing（当前 ' + item.status + '），直接 claim 即可');
+  const cur = doing(plan, now);
+  if (!cur || cur.item.id !== id) throw new Error('doing 状态与 ' + id + ' 不一致，先跑 check');
+  if (cur.minutes < staleMinutes(plan)) {
+    throw new Error(id + ' 才过了 ' + cur.minutes + ' 分钟（阈值 ' + staleMinutes(plan) + '），上一轮可能还在写文件，别抢');
+  }
+  item.claimedAt = now || new Date().toISOString();
+  note(plan, id, '上一轮 ' + cur.minutes + ' 分钟未收尾，本轮接手', now);
+  return item;
+}
+
+/** 记一条进度：不结项，只让下一轮知道做到哪。 */
+function note(plan, id, text, now) {
+  const item = byId(plan).get(id);
+  if (!item) throw new Error('没有这条：' + id);
+  const body = String(text || '').trim();
+  if (!body) throw new Error('note 必须写内容（--text）');
+  if (!Array.isArray(item.progress)) item.progress = [];
+  item.progress.push({ at: now || new Date().toISOString(), text: body });
+  if (item.progress.length > 12) item.progress = item.progress.slice(-12);
+  item.updatedAt = now || new Date().toISOString();
   return item;
 }
 
@@ -226,11 +303,31 @@ function block(plan, id, reason, now) {
 }
 
 function formatItem(item, extra) {
-  const bits = [item.id, '·', item.title, '(' + item.priority + (item.size ? '/' + item.size : '') + ')'];
+  const bits = [item.id, '·', item.title,
+    '(' + (item.stage ? item.stage + '/' : '') + item.priority + (item.size ? '/' + item.size : '') + ')'];
   let out = bits.join(' ');
   if (extra) out += '\n  ' + extra;
   if (item.acceptance) out += '\n  验收：' + item.acceptance;
   if (item.ref) out += '\n  参考：' + item.ref;
+  if (Array.isArray(item.progress) && item.progress.length) {
+    const last = item.progress[item.progress.length - 1];
+    out += '\n  上一步：' + String(last.at).slice(0, 16).replace('T', ' ') + ' ' + last.text;
+  }
+  return out;
+}
+
+/** 每阶段的条目数与可开工数 —— 用来发现「这一段只写在文档里，台账是空的」。 */
+function stageSummary(plan) {
+  const out = STAGES.map((id) => ({ stage: id, total: 0, todo: 0, doing: 0, done: 0, blocked: 0, ready: 0 }));
+  const byStage = new Map(out.map((s) => [s.stage, s]));
+  const readyIds = new Set(ready(plan).map((i) => i.id));
+  for (const item of plan.items || []) {
+    const row = byStage.get(item.stage);
+    if (!row) continue;
+    row.total += 1;
+    if (row[item.status] !== undefined) row[item.status] += 1;
+    if (readyIds.has(item.id)) row.ready += 1;
+  }
   return out;
 }
 
@@ -268,10 +365,26 @@ function main(argv) {
     return 0;
   }
 
+  if (args.cmd === 'stages') {
+    const rows = stageSummary(plan);
+    console.log('阶段     条目  todo  doing  done  blocked  现在能开工');
+    rows.forEach((r) => {
+      console.log([r.stage.padEnd(7), String(r.total).padStart(4), String(r.todo).padStart(5),
+        String(r.doing).padStart(6), String(r.done).padStart(5), String(r.blocked).padStart(8),
+        String(r.ready).padStart(10)].join(' '));
+    });
+    const empty = rows.filter((r) => r.total === 0).map((r) => r.stage);
+    console.log(empty.length ? '没有台账条目的段：' + empty.join(', ') + '（文档里有方向、没有可执行条目 = 缺口）'
+      : '六段都有可执行条目。');
+    return 0;
+  }
+
   if (args.cmd === 'list') {
     const c = counts(plan);
     console.log('长期计划 ' + c.total + ' 项（todo ' + c.todo + ' · doing ' + c.doing + ' · done ' + c.done + ' · blocked ' + c.blocked + '）');
+    let stage = null;
     (plan.items || []).forEach((item) => {
+      if (item.stage !== stage) { stage = item.stage; console.log('\n[' + stage + ']'); }
       const mark = item.status === 'done' ? '✓' : item.status === 'doing' ? '▶' : item.status === 'blocked' ? '■' : '○';
       console.log(mark + ' ' + item.priority + ' ' + item.id + ' — ' + item.title);
       if (item.status === 'blocked' && item.blockedReason) console.log('    blocked：' + item.blockedReason);
@@ -279,7 +392,8 @@ function main(argv) {
     return 0;
   }
 
-  if (args.cmd === 'claim' || args.cmd === 'done' || args.cmd === 'block') {
+  if (args.cmd === 'claim' || args.cmd === 'done' || args.cmd === 'block' ||
+      args.cmd === 'note' || args.cmd === 'takeover') {
     if (!args.id) throw new Error(args.cmd + ' 需要条目 id');
   }
 
@@ -287,6 +401,18 @@ function main(argv) {
     const item = claim(plan, args.id);
     save(plan, file);
     console.log('已开工：' + item.id + ' — ' + item.title);
+    return 0;
+  }
+  if (args.cmd === 'takeover') {
+    const item = takeover(plan, args.id);
+    save(plan, file);
+    console.log('已接手：' + item.id + ' — ' + item.title);
+    return 0;
+  }
+  if (args.cmd === 'note') {
+    const item = note(plan, args.id, args.flags.text);
+    save(plan, file);
+    console.log('已记进度：' + item.id + '（' + item.progress.length + ' 条）');
     return 0;
   }
   if (args.cmd === 'done') {
@@ -310,13 +436,34 @@ function main(argv) {
     errors.forEach((e) => console.error(' - ' + e));
     return 1;
   }
-  const pick = next(plan, args.flags.limit ? Number(args.flags.limit) : 3);
+  const stageFilter = args.flags.stage;
+  const pick = next(plan, args.flags.limit ? Number(args.flags.limit) : 3, { stage: stageFilter });
   const c = counts(plan);
+  const cur = doing(plan);
+  const left = stale(plan);
   if (args.flags.json) {
-    console.log(JSON.stringify({ counts: c, top: pick.top, candidates: pick.candidates, ready: ready(plan).map((i) => i.id) }, null, 2));
+    console.log(JSON.stringify({
+      counts: c,
+      doing: cur ? { id: cur.item.id, minutes: cur.minutes, stale: !!left } : null,
+      top: pick.top,
+      candidates: pick.candidates,
+      ready: ready(plan, { stage: stageFilter }).map((i) => i.id),
+      stages: stageSummary(plan)
+    }, null, 2));
     return 0;
   }
   console.log('长期计划 ' + c.total + ' 项（todo ' + c.todo + ' · doing ' + c.doing + ' · done ' + c.done + ' · blocked ' + c.blocked + '）');
+  if (stageFilter) console.log('只看 ' + stageFilter + '：' + stageSummary(plan).filter((r) => r.stage === stageFilter)
+    .map((r) => r.total + ' 项，' + r.ready + ' 项可开工').join(''));
+  if (cur) {
+    console.log('\n正在做：' + cur.item.id + '（' + cur.minutes + ' 分钟前开的）');
+    if (left) {
+      console.log('  已超过 ' + staleMinutes(plan) + ' 分钟没动 —— 上一轮可能被中断。');
+      console.log('  接手它：node scripts/plan.js takeover ' + cur.item.id + '（不要另起一条）');
+    } else {
+      console.log('  上一轮还没收尾时，本轮接着它做，别另起一条。');
+    }
+  }
   if (!pick.top) {
     console.log('没有可开工的条目：全部 todo 都被依赖卡住，或只剩下 blocked。');
     console.log('可以做的只有两件：把 blocked 的原因说清楚，或往 docs/long-term-plan.json 加新条目。');
@@ -330,7 +477,10 @@ function main(argv) {
   return 0;
 }
 
-module.exports = { load, save, validate, ready, next, counts, claim, done, block, isReady, DEFAULT_FILE };
+module.exports = {
+  load, save, validate, ready, next, counts, claim, done, block, note, takeover,
+  isReady, doing, stale, staleMinutes, stageSummary, STAGES, DEFAULT_FILE
+};
 
 if (require.main === module) {
   try {
