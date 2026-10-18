@@ -112,7 +112,9 @@ function parseAction(raw) {
     if (x < 0 || y < 0) return { ok: false, message: '点击坐标不能是负数' };
     const rx = Math.round(x), ry = Math.round(y);
     if (rx >= VIEWPORT.width || ry >= VIEWPORT.height) return { ok: false, message: '点击坐标超出屏幕范围' };
-    return { ok: true, action: { type: 'click', x: rx, y: ry } };
+    const clickCount = a.clickCount == null ? 1 : a.clickCount;
+    if (![1, 2].includes(clickCount)) return { ok: false, message: '一次只支持单击或双击' };
+    return { ok: true, action: { type: 'click', x: rx, y: ry, ...(clickCount === 2 ? { clickCount } : {}) } };
   }
 
   if (type === 'type') {
@@ -384,7 +386,7 @@ class ScreenManager {
     try { o = this._opts(opts); } catch (e) { return Promise.resolve(this._error(e)); }
     const ticket = { actor: o.actor, signal: o.signal, generation: s.generation, observedGeneration: o.generation,
       inputRevision: Number.isInteger(o.inputRevision) ? o.inputRevision : s.inputRevision, needsObservation: !!needsObservation,
-      actionState: o.actionState };
+      actionState: o.actionState, beforeDispatch: o.beforeDispatch };
     s.pending++;
     const pending = s.queue.then(async () => {
       this._guard(s, ticket, !!needsObservation);
@@ -594,6 +596,13 @@ class ScreenManager {
       this._guard(s, ticket, true);
       const wc = s.win.webContents;
       const a = p.action;
+      // This synchronous host callback durably reserves the task allowance.
+      // It runs after queued ownership/observation checks and before ANY input.
+      if (ticket.beforeDispatch) {
+        const result = ticket.beforeDispatch(a);
+        if (result && typeof result.then === 'function') throw this._failure('ACTION_AUTHORITY_INVALID', '输入授权必须在派发前同步持久化');
+        this._guard(s, ticket, true);
+      }
       // Consume the observation before the first side effect. Keep this input's
       // subevents on the same ticket while retaining ownership/cancel checks.
       s.inputRevision++;
@@ -611,8 +620,10 @@ class ScreenManager {
       const send = (event) => { this._guard(s, ticket, true); markDispatched(); wc.sendInputEvent(event); };
       if (a.type === 'click') {
         send({ type: 'mouseMove', x: a.x, y: a.y });
-        send({ type: 'mouseDown', x: a.x, y: a.y, button: 'left', clickCount: 1 });
-        send({ type: 'mouseUp', x: a.x, y: a.y, button: 'left', clickCount: 1 });
+        for (let count = 1; count <= (a.clickCount || 1); count++) {
+          send({ type: 'mouseDown', x: a.x, y: a.y, button: 'left', clickCount: count });
+          send({ type: 'mouseUp', x: a.x, y: a.y, button: 'left', clickCount: count });
+        }
       } else if (a.type === 'type') {
         this._guard(s, ticket, true);
         markDispatched();
@@ -626,6 +637,35 @@ class ScreenManager {
       }
       this._guard(s, ticket, true);
       return { ok: true, actionApplied: true, action: a, botId: s.botId, screenId: s.screenId, generation: s.generation, owner: s.owner, inputRevision: s.inputRevision };
+    }, true);
+  }
+
+  // Host-only bounded declarative checks. Models cannot supply executable JS
+  // or add a completion condition through their tool arguments.
+  async checkCondition(botId, condition, opts) {
+    if (!validBotId(botId)) return { ok: false, code: 'BAD_BOT_ID', message: '机器人 ID 无效' };
+    const s = this.sessions.get(botId);
+    if (!s) return { ok: false, code: 'SCREEN_NOT_RUNNING', message: '虚拟屏幕还没启动' };
+    const c = condition || {};
+    if (c.kind === 'text-includes') {
+      if (typeof c.text !== 'string' || !c.text || c.text.length > 200) return { ok: false, code: 'BAD_CONDITION', message: '文字核查条件无效' };
+    } else if (c.kind === 'attribute-equals') {
+      if (typeof c.selector !== 'string' || !c.selector || c.selector.length > 200 ||
+          typeof c.attribute !== 'string' || !/^(data-[a-z0-9_-]+|aria-[a-z0-9_-]+|title)$/.test(c.attribute) ||
+          typeof c.expected !== 'string' || c.expected.length > 200) return { ok: false, code: 'BAD_CONDITION', message: '属性核查条件无效' };
+    } else return { ok: false, code: 'BAD_CONDITION', message: '不支持的核查条件' };
+    return this._enqueue(s, opts, async (ticket, signal) => {
+      this._guard(s, ticket, true);
+      const inputRevision = s.inputRevision;
+      const probe = JSON.stringify(c.kind === 'text-includes' ? { kind: c.kind, text: c.text } : { kind: c.kind, selector: c.selector, attribute: c.attribute, expected: c.expected });
+      const read = await this._await(s.win.webContents.executeJavaScript('(() => { const c = ' + probe + ';' +
+        'if(c.kind === "text-includes"){const t=document.body ? document.body.innerText : "";return {matched:t.slice(0,1000000).includes(c.text),truncated:t.length>1000000};}' +
+        'const e=document.querySelector(c.selector);return {matched:!!e && e.getAttribute(c.attribute)===c.expected,truncated:false};})()'), signal);
+      this._guard(s, ticket, true);
+      if (s.inputRevision !== inputRevision) throw this._failure('STALE_SCREEN', '核查期间屏幕输入已变化，请重新观察');
+      return { ok: true, status: read && read.matched === true ? 'confirmed' : read && read.truncated ? 'unknown' : 'unmet',
+        source: 'browser-dom', kind: c.kind, screenBotId: botId, screenId: s.screenId, generation: s.generation,
+        inputRevision, checkedAt: Date.now() };
     }, true);
   }
 

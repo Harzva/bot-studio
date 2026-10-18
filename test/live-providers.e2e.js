@@ -21,7 +21,7 @@ fs.mkdirSync(output, { recursive: true });
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-live-user-'));
 const nonce = 'OPENBOT_' + require('crypto').randomBytes(5).toString('hex').toUpperCase();
 const results = [];
-let app, origin, agentDriver, diagnostics = [];
+let app, origin, agentDriver, testedBuild = null, diagnostics = [];
 const clean = value => providers.reduce((s, p) => s.split(p.apiKey).join('[redacted]'), String(value)).slice(0, 800);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function until(fn, label, ms = 120000) {
@@ -54,6 +54,19 @@ const server = http.createServer((_req, res) => {
   const executable = process.env.OPENBOT_E2E_APP;
   app = await _electron.launch({ executablePath: executable || require('electron'), args: executable ? [] : [root], cwd: root, env, timeout: 25000 });
   const page = await app.firstWindow(); await page.waitForSelector('.bot-item');
+  testedBuild = await app.evaluate(({ app }) => {
+    const load = process.getBuiltinModule('module').createRequire(app.getAppPath() + '/package.json');
+    const fs = load('fs'), path = load('path');
+    const file = path.join(app.getAppPath(), 'build-info.json');
+    const build = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null;
+    return { version: load(app.getAppPath() + '/package.json').version, packaged: app.isPackaged,
+      sourceSha256: build && build.sourceSha256 || null };
+  });
+  assert.equal(testedBuild.version, require('../package.json').version, 'actual App must match test source version');
+  if (executable) {
+    assert(testedBuild.packaged, 'final-package acceptance cannot use an unpackaged App');
+    assert.equal(testedBuild.sourceSha256, require('../scripts/build-manifest').fingerprint().sourceSha256, 'actual App must match current runtime source fingerprint');
+  }
   agentDriver = (await page.evaluate(() => window.grokbot.info())).agentDriver;
   assert.equal(agentDriver.id, 'pi', 'acceptance must use Pi Agent');
   assert.equal(agentDriver.version, require('../package.json').dependencies['@earendil-works/pi-agent-core']);
@@ -64,7 +77,11 @@ const server = http.createServer((_req, res) => {
     const original = gateway.chatOnce;
     const fs = load('fs'), path = load('path'), crypto = load('crypto');
     globalThis.__openbotLiveDiagnostics = [];
+    globalThis.__openbotLiveModelRequests = 0;
     gateway.chatOnce = async options => {
+      // At most two probes + sixteen file turns + sixteen vision turns.
+      // The two streaming chats below are separate fixed calls: 36 total max.
+      if (++globalThis.__openbotLiveModelRequests > 34) throw new Error('Bounded live model request allowance exhausted');
       const fixture = BrowserWindow.getAllWindows().find(w => w.webContents.getURL() === origin + '/vision');
       let observation;
       if (fixture) {
@@ -145,10 +162,16 @@ const server = http.createServer((_req, res) => {
     }, p.id + ' live vision');
     const screen = app.windows().find(w => w.url().includes('/vision'));
     const clicked = screen ? await screen.evaluate(() => ({ target: Number(document.querySelector('#target').dataset.count || 0), other: Number(document.querySelector('#other').dataset.count || 0) })) : { target: 0, other: 0 };
-    const visionRun = (await page.evaluate(() => window.grokbot.auditList())).runs.find(r => r.botId === bot.id && r.id !== previousId);
+    const visionAudit = await page.evaluate(() => window.grokbot.auditList());
+    const visionRun = visionAudit.runs.find(r => r.botId === bot.id && r.id !== previousId);
+    const actionTask = visionAudit.actionTasks.find(t => t.id === visionRun.actionTaskId);
+    const clickAllowance = actionTask && actionTask.remaining.find(r => r.screenBotId === bot.id && r.type === 'click');
     const visionErrors = await page.evaluate(() => window.__liveErrors);
     const visionCalls = await page.evaluate(runId => window.__liveEvents.filter(e => e.runId === runId && ['call','result'].includes(e.type)).map(e => ({type:e.type,name:e.name,code:e.code,ok:e.ok,...(e.name === 'screen_click' && e.type === 'call' ? {args:e.args} : {})})), visionRun.id);
-    record(p.id, 'real screenshot image input and visual click', clicked.target === 1 && clicked.other === 0 && visionRun.status === 'done' && visionRun.engine === 'pi', { engine: visionRun.engine, engineVersion: visionRun.engineVersion, clicked, status: visionRun.status, usage: visionRun.usage, calls: visionCalls, error: visionErrors.length ? clean(visionErrors.at(-1).message) : '' });
+    record(p.id, 'real screenshot image input and visual click', clicked.target === 1 && clicked.other === 0 && visionRun.status === 'done' && visionRun.engine === 'pi' &&
+      visionRun.completionStatus === 'confirmed' && actionTask && actionTask.status === 'done' && clickAllowance && clickAllowance.limit === 1 && clickAllowance.spent === 1,
+      { engine: visionRun.engine, engineVersion: visionRun.engineVersion, clicked, status: visionRun.status, completionStatus: visionRun.completionStatus,
+        budget: clickAllowance, usage: visionRun.usage, calls: visionCalls, error: visionErrors.length ? clean(visionErrors.at(-1).message) : '' });
     await page.evaluate(() => { window.__liveErrors = []; });
     if (screen) await page.evaluate(id => window.grokbot.closeScreen(id), bot.id);
   }
@@ -158,7 +181,8 @@ const server = http.createServer((_req, res) => {
   .finally(async () => {
     if (app) await app.close().catch(() => {});
     server.close();
-    const receipt = { version: require('../package.json').version, agentDriver, realProviders: true, generatedAt: new Date().toISOString(), diagnostics,
+    const receipt = { version: testedBuild && testedBuild.version || null, expectedSourceVersion: require('../package.json').version, testedBuild,
+      agentDriver, realProviders: true, maxModelRequests: 36, generatedAt: new Date().toISOString(), diagnostics,
       results, passed: results.filter(r => r.ok).length, failed: results.filter(r => !r.ok).length };
     fs.writeFileSync(path.join(output, 'live-providers-receipt.json'), JSON.stringify(receipt, null, 2));
     fs.rmSync(dir, { recursive: true, force: true });

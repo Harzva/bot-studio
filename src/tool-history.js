@@ -50,11 +50,12 @@ class ToolHistory {
     this.data.events = this.data.events.slice(-3000);
     writeJson(this.file, this.data);
   }
-  begin({ id, botId, model, engine, engineVersion, adapterVersion }) {
+  begin({ id, botId, model, engine, engineVersion, adapterVersion, actionTaskId }) {
     const run = { id, botId, model: String(model || '').slice(0, 120), status: 'running', startedAt: Date.now(), usage: null };
     if (engine) run.engine = String(engine).slice(0, 40);
     if (engineVersion) run.engineVersion = String(engineVersion).slice(0, 40);
     if (adapterVersion) run.adapterVersion = String(adapterVersion).slice(0, 40);
+    if (actionTaskId) run.actionTaskId = String(actionTaskId).slice(0, 160);
     this.data.runs.push(run); this.persist(); return run;
   }
   record(event) {
@@ -65,6 +66,7 @@ class ToolHistory {
     if (event.callId || event.id) e.callId = String(event.callId || event.id).slice(0, 160);
     if (event.actionApplied != null) e.actionApplied = !!event.actionApplied;
     if (event.requiresObservation != null) e.requiresObservation = !!event.requiresObservation;
+    if (event.type === 'completion' && ['confirmed', 'unmet', 'unknown', 'not-required'].includes(event.status)) e.completionStatus = event.status;
     for (const key of ['inputRevision', 'observedRevision', 'paintSequence']) {
       const value = event.data && event.data[key];
       if (Number.isSafeInteger(value) && value >= 0) e[key] = value;
@@ -81,10 +83,11 @@ class ToolHistory {
     const run = this.data.runs.find(r => r.id === id);
     if (run) { run.usage = usageCounts(usage); this.persist(); }
   }
-  finish(id, { status = 'done', stop = '', usage = null, steps = 0 } = {}) {
+  finish(id, { status = 'done', stop = '', usage = null, steps = 0, completion } = {}) {
     const run = this.data.runs.find(r => r.id === id);
     if (run) {
       Object.assign(run, { status, stop, endedAt: Date.now(), steps, usage: usage ? usageCounts(usage) : run.usage || null });
+      if (completion && ['confirmed', 'unmet', 'unknown', 'not-required'].includes(completion.status)) run.completionStatus = completion.status;
       this.persist();
     }
     return run;

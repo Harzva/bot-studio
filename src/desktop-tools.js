@@ -143,7 +143,23 @@ class DesktopTools {
       screenCapture: capture,
       screenAct: async (id, action, ctx) => {
         claim(id, ctx); check(ctx && ctx.signal);
-        return unwrap(await self.screens.act(id, action, screenOptions(id, ctx, true)));
+        const authority = ctx && ctx.actionAuthority;
+        let reservation;
+        const options = screenOptions(id, ctx, true);
+        if (authority) options.beforeDispatch = nativeAction => {
+          reservation = authority.reserve({ screenBotId: id, type: nativeAction.type,
+            units: nativeAction.type === 'click' ? nativeAction.clickCount || 1 : 1, callId: ctx.callId });
+        };
+        let result;
+        try {
+          result = await self.screens.act(id, action, options);
+        } catch (error) {
+          // A thrown dependency cannot prove whether the OS accepted input.
+          if (reservation) authority.settle(reservation.id, { state: 'unknown' });
+          throw error;
+        }
+        if (reservation) authority.settle(reservation.id, { state: result && result.actionApplied ? 'applied' : result && result.ok === false ? 'not-applied' : 'unknown' });
+        return unwrap(result);
       },
       readMemory: id => { scoped(id); return self.bot(id).memory || { profile: '', journal: [] }; },
       writeMemory: (id, req) => {

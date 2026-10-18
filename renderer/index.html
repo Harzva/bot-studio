@@ -599,7 +599,7 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
     <div class="brand">
       <div class="logo"><svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.4 13 12.6 3" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/><path d="M8.6 13 12.6 8.6" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/></svg></div>
       <div class="name">OpenBot</div>
-      <div class="tag" id="app-ver">v0.0.4</div>
+      <div class="tag" id="app-ver">v0.0.5</div>
     </div>
     <div class="side-label">机器人</div>
     <div id="bot-list"></div>
@@ -1754,6 +1754,7 @@ function startReal(bot, text){
     if (result && result.ok === false) throw new Error(result.message || '状态保存失败');
     return bridge.chat({
       streamId: streamId,
+      sourceMessageId: (bot.messages.slice().reverse().find(function(m){ return m.role === 'user'; }) || {}).id,
       messages: ctx.messages,
       model: providerModelForBot(bot),
       temperature: bot.temperature,
@@ -1787,7 +1788,7 @@ function sendMessage(){
   var text = input.value.trim();
   var bot = activeBot();
   if (!text || !bot || activePending()) return;
-  bot.messages.push({role:'user', text:text, ts:now()});
+  bot.messages.push({id:'msg_user_'+now().toString(36)+'_'+Math.random().toString(36).slice(2,10), role:'user', text:text, ts:now()});
   save();
   appendMsg('user', text);
   input.value = '';
@@ -3663,7 +3664,7 @@ function pendingFromEvent(p){
 
 function toolEventLabel(ev){
   var kind = String((ev && (ev.kind || ev.type || ev.event)) || 'tool');
-  var labels = { call:'调用工具', result:'工具完成', denied:'工具被拒绝', paused:'工具已暂停', resumed:'工具已恢复', approval:'等待授权' };
+  var labels = { call:'调用工具', result:'工具完成', denied:'工具被拒绝', paused:'工具已暂停', resumed:'工具已恢复', approval:'等待授权', completion:'完成核查' };
   return labels[kind] || '工具事件';
 }
 

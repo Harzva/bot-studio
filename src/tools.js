@@ -427,7 +427,7 @@ TOOLS.push({
 });
 
 const SCREEN_ACTIONS = [
-  { name: 'screen_click', title: '点击屏幕', desc: '按最近截图的原始像素坐标单击网页；执行后自动观察新截图。', fields: { x: { type: 'integer', minimum: 0, maximum: 1279 }, y: { type: 'integer', minimum: 0, maximum: 819 } }, required: ['x', 'y'], type: 'click' },
+  { name: 'screen_click', title: '点击屏幕', desc: '按最近截图的原始像素坐标点击网页；clickCount=2为用户明确要求的双击，按两次点击扣减预算；执行后自动观察新截图。', fields: { x: { type: 'integer', minimum: 0, maximum: 1279 }, y: { type: 'integer', minimum: 0, maximum: 819 }, clickCount: { type: 'integer', enum: [1, 2] } }, required: ['x', 'y'], type: 'click' },
   { name: 'screen_type', title: '输入文字', desc: '向当前获得焦点的网页输入文字；不能用此工具填写密码或验证码，敏感登录请请求人工接管。', fields: { text: { type: 'string', minLength: 1, maxLength: 2000 } }, required: ['text'], type: 'type' },
   { name: 'screen_key', title: '按键', desc: '向网页发送一个允许的按键，执行后自动观察当前画面。', fields: { key: { type: 'string', enum: ['Enter', 'Tab', 'Escape', 'Backspace', 'Up', 'Down', 'Left', 'Right', 'Space'] } }, required: ['key'], type: 'key' },
   { name: 'screen_scroll', title: '滚动屏幕', desc: '在网页中上下滚动；dy是滚轮增量，执行后自动观察新截图。', fields: { dy: { type: 'number', minimum: -2000, maximum: 2000 } }, required: ['dy'], type: 'scroll' }
@@ -437,7 +437,7 @@ for (const spec of SCREEN_ACTIONS) TOOLS.push({
   params: { type: 'object', properties: { botId: { type: 'string' }, ...spec.fields }, required: ['botId', ...spec.required], additionalProperties: false },
   run: async (args, deps, context) => {
     const action = { type: spec.type };
-    for (const key of Object.keys(spec.fields)) action[key] = args[key];
+    for (const key of Object.keys(spec.fields)) if (args[key] !== undefined) action[key] = args[key];
     const applied = await call(deps, 'screenAct', [args.botId, action], context);
     if (context && context.actionState && (!isFailed(applied) || applied.actionApplied)) context.actionState.actionApplied = true;
     if (isFailed(applied)) return applied;
@@ -775,7 +775,15 @@ function createToolPolicy(opts) {
       repeats = sig === lastSig ? repeats + 1 : 1;
       lastSig = sig;
       let outcome;
-      if (repeats >= repeatLimit) {
+      let budget, budgetError;
+      if (screenInput && tool && availableNames.has(name) && parsed.ok && !missingRequired(tool, args).length && !invalidArgs(tool, args) && o.actionAuthority) {
+        try {
+          budget = o.actionAuthority.preflight({ screenBotId: args.botId, type: name.slice(7), units: name === 'screen_click' ? args.clickCount || 1 : 1 });
+        } catch (error) { budgetError = error; }
+      }
+      if (budgetError) {
+        outcome = { ok: false, code: budgetError.code || 'ACTION_AUTHORITY_FAILED', error: budgetError.message };
+      } else if (repeats >= repeatLimit && !(screenInput && budget && budget.bounded)) {
         stop = 'loop';
         outcome = { ok: false, error: '同一个调用已经连续重复出现 ' + repeats + ' 次，已在执行前停止，请说明卡在哪里。', code: 'REPEAT_LIMIT' };
       } else if (!tool) outcome = { ok: false, error: '没有这个工具：' + name + '。可用工具见系统说明。', code: 'UNKNOWN_TOOL' };
@@ -804,7 +812,7 @@ function createToolPolicy(opts) {
             outcome = { ok: false, error: '用户没有同意这次操作（' + decision.reason + '），不要重试同一件事，换别的方式或直接问用户。', code: 'DENIED' };
           } else {
             if (screenInput) screenInputs.add(args.botId);
-            const context = { ...(o.context || {}), callId, toolName: name };
+            const context = { ...(o.context || {}), callId, toolName: name, ...(o.actionAuthority ? { actionAuthority: o.actionAuthority } : {}) };
             try { outcome = await execute(tool, args, deps, o.signal, toolTimeoutMs, context); }
             catch (error) {
               if (error.actionApplied) {
@@ -836,6 +844,20 @@ function createToolPolicy(opts) {
       messages.push({ role: 'tool', tool_call_id: callId, content });
       calls.push({ id: callId, name, ok: outcome.ok, code: outcome.code || '', args: publicArgs(name, args, secrets), summary: scrubSecrets(summary, secrets), actionApplied: !!(outcome.data && outcome.data.actionApplied) });
       emit({ type: 'result', id: callId, name, ok: outcome.ok, code: outcome.code || '', error: outcome.ok ? '' : outcome.error, actionApplied: !!(outcome.data && outcome.data.actionApplied), requiresObservation: !!(outcome.data && outcome.data.requiresObservation), data: redact(outcome.data) });
+      if (screenInput && outcome.ok && typeof o.afterAction === 'function') {
+        try {
+          const completion = await bounded(signal => o.afterAction({ signal }), o.signal, 5000, '核查任务完成条件');
+          if (completion && completion.status === 'confirmed') {
+            stop = 'task-complete';
+            text = '已执行操作，并核实用户指定的页面完成条件。';
+            emit({ type: 'completion', status: 'confirmed', source: completion.source });
+          }
+        } catch (error) {
+          if (error.code === 'ABORTED') throw error;
+          // Read-only evidence being unavailable never triggers another input.
+          emit({ type: 'completion', status: 'unknown', code: error.code || 'CONDITION_UNAVAILABLE' });
+        }
+      }
       if (outcome.code === 'TIMEOUT') stop = 'tool-timeout';
       errors = outcome.ok ? 0 : errors + 1;
       if (errors >= maxErrors && stop === 'done') stop = 'too-many-errors';

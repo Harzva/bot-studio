@@ -32,6 +32,11 @@ const desktopToolsTest = require('./desktop-tools.test');
 const toolFailureTest = require('./tool-failure.test');
 const mainControlsTest = require('./main-controls.test');
 const providersTest = require('./providers.test');
+const actionLedgerTest = require('./action-ledger.test');
+const actionBudgetTest = require('./action-budget.test');
+const actionCompletionTest = require('./action-completion.test');
+const actionContractTest = require('./action-contract.test');
+const actionMainTest = require('./action-main.test');
 
 (async () => {
   let all = [];
@@ -60,6 +65,11 @@ const providersTest = require('./providers.test');
   all = all.concat(await toolFailureTest.run());
   all = all.concat(await mainControlsTest.run());
   all = all.concat(await providersTest.run());
+  all = all.concat(await actionLedgerTest.run());
+  all = all.concat(await actionBudgetTest.run());
+  all = all.concat(await actionCompletionTest.run());
+  all = all.concat(actionContractTest.run());
+  all = all.concat(actionMainTest.run());
 
   const fails = all.filter((r) => r.startsWith('FAIL'));
   console.log(all.join('\n'));
