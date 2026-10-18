@@ -7,16 +7,16 @@
     "stage": "prerelease",
     "criterion": "primary-organization-mode-and-real-delegation",
     "releaseByIterationCount": false,
-    "delivered": false
+    "delivered": true
   },
   "current": {
     "version": "0.7.0",
     "iteration": 14,
     "stage": "prerelease",
-    "status": "verified",
-    "sourceCommit": null,
-    "sourceRef": null,
-    "tag": null,
+    "status": "released",
+    "sourceCommit": "476639063159c80addb47fbac0cc121fda0b74f0",
+    "sourceRef": "refs/tags/v0.7.0",
+    "tag": "v0.7.0",
     "checks": {
       "unit": {
         "status": "passed",
@@ -139,9 +139,16 @@
       {
         "kind": "macOS-arm64-dmg",
         "file": "OpenBot-0.7.0-arm64.dmg",
-        "status": "verified-local",
+        "status": "local-delivered",
         "sha256": "269b61ddb1e4f83b055bd296eab293c836e9a6180a12f85d1690805d33693ee0",
         "bytes": 158106695
+      },
+      {
+        "kind": "source-archive",
+        "file": "OpenBot-0.7.0-source.zip",
+        "status": "local-delivered",
+        "sha256": "4bcadb15f1d3c7c4fa88aeb7d4adb7d4a59f67d26606146cf27e52ba39699570",
+        "bytes": 3977257
       }
     ],
     "publication": {
@@ -177,7 +184,107 @@
       "API children use own saved model, connection and Pi/legacy Harness for strict text-only work; CLI/ACP paths retained",
       "stop current primary turn children without canceling independent tasks; hidden-worker approval and stop remain accessible",
       "reject queued API configuration changes, retain safe provenance, per-Bot serialization and restart without executor replay"
-    ]
+    ],
+    "deliveredAt": "2026-10-18T13:35:26.793588+00:00",
+    "delivery": {
+      "kind": "local",
+      "status": "delivered",
+      "directory": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/outputs/0.7.0-prerelease-14",
+      "assetsVerified": true,
+      "assets": [
+        {
+          "name": "OpenBot-0.7.0-app-tests.log",
+          "size": 5101,
+          "sha256": "63d91c7e61cfd7e8cad2ddd90f8e619835fddca9cd41435ae3c008fea4ce0faa"
+        },
+        {
+          "name": "OpenBot-0.7.0-arm64.dmg",
+          "size": 158106695,
+          "sha256": "269b61ddb1e4f83b055bd296eab293c836e9a6180a12f85d1690805d33693ee0"
+        },
+        {
+          "name": "OpenBot-0.7.0-chat-preview.png",
+          "size": 118621,
+          "sha256": "e88f4ba6c9f04da5a93c10ee98b8e8e3af6e8329715e19426e6020c33fbcf2da"
+        },
+        {
+          "name": "OpenBot-0.7.0-intent-tests.json",
+          "size": 9551,
+          "sha256": "38ae9a92f4029d3c1cd6476455778e7ced6c449a2c8a86a103932e45ca04a45d"
+        },
+        {
+          "name": "OpenBot-0.7.0-jarvis-tests.json",
+          "size": 11781,
+          "sha256": "a93f302fa9af863d24fe41990657977e086aa546c2a1ae65a129305508f03e40"
+        },
+        {
+          "name": "OpenBot-0.7.0-lifecycle-tests.json",
+          "size": 10617,
+          "sha256": "fbc3fe64a06d325191f484ffcb096d45978fc94f1b9c97f31e456cca05e1d086"
+        },
+        {
+          "name": "OpenBot-0.7.0-live-tests.json",
+          "size": 8619,
+          "sha256": "b62086cdf6ff3aac93245b3a842be2412e8c20d7761cbbdc835b2ade321a603d"
+        },
+        {
+          "name": "OpenBot-0.7.0-notes.txt",
+          "size": 1844,
+          "sha256": "407665ae6541b35ce7c70582b6955608486ad5bcbc3d8577fcf2f75bd09124d7"
+        },
+        {
+          "name": "OpenBot-0.7.0-preview.png",
+          "size": 99388,
+          "sha256": "6c93d828859dd1192f1e6d1293efd25b086cceb53dd13534aac96a4a056c573a"
+        },
+        {
+          "name": "OpenBot-0.7.0-prior-attempts.json",
+          "size": 4738,
+          "sha256": "4a687446d8e5cf714784d60ef05841d456a0faa663fb254d37db5f925f4350a3"
+        },
+        {
+          "name": "OpenBot-0.7.0-quickstart.md",
+          "size": 4201,
+          "sha256": "58fc50d5fad4b33d23fb0ff20ec605310a9796bef49d4b31f6f7cb6dbdbdc103"
+        },
+        {
+          "name": "OpenBot-0.7.0-source.zip",
+          "size": 3977257,
+          "sha256": "4bcadb15f1d3c7c4fa88aeb7d4adb7d4a59f67d26606146cf27e52ba39699570"
+        },
+        {
+          "name": "OpenBot-0.7.0-unit-tests.log",
+          "size": 62389,
+          "sha256": "5c5692d626fcdb94777e0ba63cc918eaf2e6652b1eb9aa1fb9c53c5d6bed425b"
+        },
+        {
+          "name": "OpenBot-0.7.0-upgrade-tests.json",
+          "size": 5262,
+          "sha256": "7dddd6462aef90476564e7e882a14a6f305a2678d97ee7820f163f35904c973e"
+        },
+        {
+          "name": "OpenBot-0.7.0-upgrading.md",
+          "size": 5244,
+          "sha256": "56240aa22cc5b69c12be1f64d2285457d660d9e4be43eadc47e165ab7942da9e"
+        },
+        {
+          "name": "OpenBot-0.7.0-verification.json",
+          "size": 345113,
+          "sha256": "b854f98beb0fba3d4419547c6f5a3c5c8cea547071becaf178e3de70c46e2eb4"
+        },
+        {
+          "name": "OpenBot-0.7.0-web-tests.log",
+          "size": 7054,
+          "sha256": "3e0b2a67b3d39a19056c98fd2727778a3e65a58a05cdd763c8981b852d5519db"
+        },
+        {
+          "name": "OpenBot-0.7.0-SHA256SUMS.txt",
+          "size": 1620,
+          "sha256": "96034168474a86a4618d627c04913635aba80a28df0cbd120ccc910a77d493a9"
+        }
+      ],
+      "integration": "Isolated local0.7.0 release branch; concurrent WorkBuddy edits and earlier outputs preserved."
+    }
   },
   "history": [
     {
@@ -2536,11 +2643,9 @@
     }
   ],
   "planning": {
-    "status": "in_progress",
-    "milestones": [
-      "0.7.0"
-    ],
-    "target": "0.7.0 Jarvis organization mode prerelease",
+    "status": "completed",
+    "milestones": [],
+    "target": "0.7.0 Jarvis mode prerelease delivered locally",
     "createTagsInAdvance": false,
     "countEmptyCommitsAsIterations": false,
     "rule": "Improve concrete durability and stop behavior through thin changes, no broad platform expansion.",
