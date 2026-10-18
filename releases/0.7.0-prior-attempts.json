@@ -1,0 +1,66 @@
+{
+  "version": "0.7.0",
+  "policy": "Retain development logs and failed native receipts with original hashes. Causes remain unclassified unless explicitly reviewed; final passes do not erase earlier attempts. Exactly one real-provider batch; no automatic paid reruns.",
+  "attempts": [
+    {
+      "stage": "prior-attempts/api-delegation-fixture-initial.log",
+      "status": "test-fixture-failed",
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.7.0/final-verification/prior-attempts/api-delegation-fixture-initial.log",
+      "sha256": "18dc28dd3d03e86362839e8924a615918c22bedb7cf2018965f825d15b573b7f",
+      "detail": "Initial owned API fixture ended a response twice and asserted a synchronous validation failure as an asynchronous rejection. Only fixtures corrected; final focused9/9 and related132/132 passed.",
+      "classificationEvidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.7.0/final-verification/prior-attempts/api-delegation-fixture-initial.log.classification.json",
+      "classificationSha256": "f166690751cbea56f6f16c344ca2063247abddc498e53aa3b3e62fa65b02397a",
+      "passed": 6,
+      "total": 8
+    },
+    {
+      "stage": "prior-attempts/unit-missing-main-fixture-state.log",
+      "status": "test-fixture-failed",
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.7.0/final-verification/prior-attempts/unit-missing-main-fixture-state.log",
+      "sha256": "831e5279be74f99752c9a0b2d0538bd557e19336a8ba03f750d26beb88e60688",
+      "detail": "The extracted real-main VM fixture omitted currentState introduced for the organization-mode branch. Four assertions received ReferenceError before their target branch. Added explicit non-Jarvis fixture state; focused7/7 and final full806/806 passed without product code changes.",
+      "classificationEvidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.7.0/final-verification/prior-attempts/unit-missing-main-fixture-state.log.classification.json",
+      "classificationSha256": "de9abb7abd0f7fe86a9150a545d561ac3d36e38b9ecfaf5c65cd3fa5088e17e1",
+      "passed": 802,
+      "total": 806
+    },
+    {
+      "stage": "native-jarvis/jarvis-receipt.json",
+      "status": "test-harness-failed",
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.7.0/final-verification/native-jarvis/jarvis-receipt.json",
+      "sha256": "94a008349bb952d54b1bc3e50d643abcb4880a27b1fcc3b0c61ed19b3e22af61",
+      "detail": "After3 successful cases, the fixture attempted page.evaluate(()=>flush()). Renderer functions live inside its IIFE, so flush is not a page global; ReferenceError halted the harness. No runtime code change; replace fixture flush with debounce completion and public bridge state operations, then rerun once on the same packaged App in a separate attempt directory.",
+      "classificationEvidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.7.0/final-verification/native-jarvis/jarvis-receipt.json.classification.json",
+      "classificationSha256": "82e4ac9408556ac62ce95f629197136b5dc3d744d5ed7ad62390707407790e84",
+      "version": "0.7.0",
+      "passed": 3,
+      "failed": 1,
+      "ok": false,
+      "realProviders": false,
+      "testedBuild": {
+        "version": "0.7.0",
+        "packaged": true,
+        "sourceSha256": "f966ad2074d4bc0ceddde1c656f16388a6730ab20d19895f6a804fb562e4e3c9"
+      }
+    },
+    {
+      "stage": "native-jarvis-attempt-2/jarvis-receipt.json",
+      "status": "test-harness-failed",
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.7.0/final-verification/native-jarvis-attempt-2/jarvis-receipt.json",
+      "sha256": "eceb74d71249aacb7a91d405252d9a35470e29b751f884bdf48bd5d294071de7",
+      "detail": "The fixture wrote Bot state directly through the bridge and reloaded the page. Renderer beforeunload calls its IIFE-local flush using its own older snapshot; state:save does not broadcast back to the same renderer. Thus the test overwrote its direct toolsEnabled write on reload. Replace all fixture setting mutations with actual UI controls, verify saved state, and retain both failed attempts. Runtime unchanged.",
+      "classificationEvidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.7.0/final-verification/native-jarvis-attempt-2/jarvis-receipt.json.classification.json",
+      "classificationSha256": "af564e1e92369b115c0945917528af803d3682543bb1b9d3749d480afff81426",
+      "version": "0.7.0",
+      "passed": 3,
+      "failed": 1,
+      "ok": false,
+      "realProviders": false,
+      "testedBuild": {
+        "version": "0.7.0",
+        "packaged": true,
+        "sourceSha256": "f966ad2074d4bc0ceddde1c656f16388a6730ab20d19895f6a804fb562e4e3c9"
+      }
+    }
+  ]
+}

@@ -13,12 +13,137 @@
     "version": "0.7.0",
     "iteration": 14,
     "stage": "prerelease",
-    "status": "candidate",
+    "status": "verified",
     "sourceCommit": null,
     "sourceRef": null,
     "tag": null,
-    "checks": {},
-    "artifacts": [],
+    "checks": {
+      "unit": {
+        "status": "passed",
+        "passed": 806,
+        "total": 806,
+        "evidence": "releases/0.7.0-verification.json",
+        "logSha256": "5c5692d626fcdb94777e0ba63cc918eaf2e6652b1eb9aa1fb9c53c5d6bed425b"
+      },
+      "web": {
+        "status": "passed",
+        "passed": 132,
+        "total": 132,
+        "evidence": "releases/0.7.0-verification.json",
+        "logSha256": "3e0b2a67b3d39a19056c98fd2727778a3e65a58a05cdd763c8981b852d5519db"
+      },
+      "packagedFleetHygiene": {
+        "status": "passed",
+        "passed": 8,
+        "total": 8,
+        "evidence": "releases/0.7.0-verification.json"
+      },
+      "packagedTaskResults": {
+        "status": "passed",
+        "passed": 8,
+        "total": 8,
+        "evidence": "releases/0.7.0-verification.json"
+      },
+      "packagedConnections": {
+        "status": "passed",
+        "passed": 9,
+        "total": 9,
+        "evidence": "releases/0.7.0-verification.json"
+      },
+      "packagedPrototype": {
+        "status": "passed",
+        "passed": 8,
+        "total": 8,
+        "evidence": "releases/0.7.0-verification.json"
+      },
+      "packagedNative": {
+        "status": "passed",
+        "passed": 23,
+        "total": 23,
+        "evidence": "releases/0.7.0-verification.json"
+      },
+      "packagedActionBudget": {
+        "status": "passed",
+        "passed": 15,
+        "total": 15,
+        "evidence": "releases/0.7.0-verification.json"
+      },
+      "packagedObservation": {
+        "status": "passed",
+        "passed": 8,
+        "total": 8,
+        "evidence": "releases/0.7.0-verification.json",
+        "provenance": "selected-executable-and-final-integrity",
+        "receiptSourceFingerprint": false
+      },
+      "packagedUpgrade": {
+        "status": "passed",
+        "passed": 8,
+        "total": 8,
+        "evidence": "releases/0.7.0-verification.json"
+      },
+      "packagedLifecycle": {
+        "status": "passed",
+        "passed": 8,
+        "total": 8,
+        "evidence": "releases/0.7.0-verification.json"
+      },
+      "packagedIntent": {
+        "status": "passed",
+        "passed": 10,
+        "total": 10,
+        "evidence": "releases/0.7.0-verification.json"
+      },
+      "packagedJarvis": {
+        "status": "passed",
+        "passed": 10,
+        "total": 10,
+        "evidence": "releases/0.7.0-verification.json"
+      },
+      "packagedLiveProviders": {
+        "status": "passed",
+        "passed": 9,
+        "total": 9,
+        "evidence": "releases/0.7.0-verification.json",
+        "automaticReruns": 0,
+        "maxModelRequests": 36
+      },
+      "appSmoke": {
+        "status": "passed",
+        "passed": 100,
+        "total": 100,
+        "failed": 0,
+        "evidence": "releases/0.7.0-verification.json"
+      },
+      "releaseIntegrity": {
+        "status": "passed",
+        "dependencyCount": 87,
+        "evidence": "releases/0.7.0-verification.json"
+      },
+      "freshSourceInstall": {
+        "status": "passed",
+        "npmCi": true,
+        "unit": {
+          "passed": 806,
+          "total": 806
+        },
+        "npmStart": true,
+        "evidence": "releases/0.7.0-verification.json"
+      },
+      "ui": {
+        "status": "passed",
+        "evidence": "releases/0.7.0-verification.json"
+      }
+    },
+    "artifacts": [
+      {
+        "kind": "macOS-arm64-dmg",
+        "file": "OpenBot-0.7.0-arm64.dmg",
+        "status": "verified-local",
+        "sha256": "269b61ddb1e4f83b055bd296eab293c836e9a6180a12f85d1690805d33693ee0",
+        "bytes": 158106695
+      }
+    ],
     "publication": {
       "status": "deferred",
       "reason": "Local Git and artifacts only; user has not requested remote publication.",
@@ -26,7 +151,33 @@
       "releaseAssetsUploaded": false
     },
     "versionDecision": "One feature iteration after0.6.2: explicit reversible Jarvis organization mode over existing primary Bot, real API/native delegation and existing audit/queue. No new platform or silent tool permission.",
-    "scope": "Mac arm64 Jarvis-mode candidate; defaultoneprimarychat, unfold workers/tasks/approvals; APIanalysisworkers and existing CLI/ACP. Validation pending."
+    "scope": "Mac arm64 local feature prerelease: explicit reversible single-primary Jarvis view; expand existing workers/tasks/approvals/graph; approved API text-worker delegation and existing CLI/ACP path. Mode grants no tools; stop only the current turn children; restart never replays tasks.",
+    "runtimeSourceCommit": "32aea89bf5220bda6346a3d4f908186aae04e688",
+    "sourceSha256": "f966ad2074d4bc0ceddde1c656f16388a6730ab20d19895f6a804fb562e4e3c9",
+    "productionSha256": "74ea31aa2b4720cc816da314c860a447fe23c28b2d680a8280ef59ce1225e50b",
+    "limitations": [
+      "Mac arm64 and local Chromium browser screens are the verified support baseline; full OS desktop, remote screens and cross-machine handoff remain unimplemented.",
+      "Jarvis mode is an explicit reversible single-primary view over existing Bots, not an unattended organization. Mode switching grants no tool permission.",
+      "Real organizational delegation requires an API primary with tools explicitly enabled and one approval per dispatch; CLI or tools-disabled primaries can only converse and plan.",
+      "API child tasks use their own saved connection, model and Pi/legacy Harness for one strict text-only step, with no nested tools, browser/file/screen use or recursive delegation. Existing CLI/ACP execution remains a separate path.",
+      "Stopping a primary turn requests cancellation only for children linked to that turn; independent tasks continue. Cancellation cannot undo already applied external effects.",
+      "Queued API configuration changes are rejected before model calls. Restart marks unfinished work interrupted and never replays executors; persistent result-write failure still requires repair.",
+      "The owned Jarvis native suite verifies UI, IPC and task behavior with controlled HTTP fixtures, not Computer Use screens. Existing browser suites and bounded real vision cases are separate evidence.",
+      "The one real-provider batch covers two configured models and controlled health/chat/file/vision plus primary-to-two-worker text delegation cases, not all models or long-term reliability.",
+      "Marketplaces, framework update platforms, autonomous scheduling and full L3/L4 long-term acceptance remain future work; Fleet naming v4 is independent and Monday routines remain declarations without a scheduler.",
+      "API and channel credentials use existing local0600 files rather than a system keychain; protect full-directory backups. Shared connection URL/Key edits affect referencing Bots.",
+      "CLI internal tools remain outside ACP approval audit visibility; forcible App termination can leave external CLI processes.",
+      "A failed channel credential removal is paused in the process and can restore after restart; failed cleanup is not successful unbinding. Graceful quit closes new execution even if cleanup fails.",
+      "Mac package is ad-hoc signed and not Apple notarized."
+    ],
+    "features": [
+      "explicit reversible single-primary mode with existing worker identities and conversations preserved",
+      "expand workers, tasks, approvals and existing Bot-avatar directed graph without exposing internal details by default",
+      "API primary with explicitly enabled tools lists existing Bots, dispatches after individual approvals, waits and summarizes actual results",
+      "API children use own saved model, connection and Pi/legacy Harness for strict text-only work; CLI/ACP paths retained",
+      "stop current primary turn children without canceling independent tasks; hidden-worker approval and stop remain accessible",
+      "reject queued API configuration changes, retain safe provenance, per-Bot serialization and restart without executor replay"
+    ]
   },
   "history": [
     {
