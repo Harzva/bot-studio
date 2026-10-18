@@ -788,6 +788,10 @@ async function runBrowserQueuedTask(task, ctx, { driver, callModel, api, run, gu
     check();
     completion = await checkActionCompletion({ task: actionLedger.inspect(actionTask.id), screens, observations,
       assertScope: id => { check(); if (id !== task.botId) throw Object.assign(new Error('执行 Bot 只能核查自己的屏幕'), { code: 'SCOPE_DENIED' }); }, signal: controller.signal });
+    // Validate the same delivery contract before either ledger is marked done.
+    // The outer adapter repeats this check, so it must never be the first place
+    // that rejects an invalid tool history or blank delivery after success audit.
+    const result = delegation.validateApiResult(output, 'browser');
     const runDone = ['done', 'task-complete'].includes(output.stop);
     const actionState = actionLedger.inspect(actionTask.id);
     const readOnly = completion.status === 'not-required' && actionState.reservations.length === 0 &&
@@ -801,7 +805,7 @@ async function runBrowserQueuedTask(task, ctx, { driver, callModel, api, run, gu
         !observed ? '执行 Bot 未取得真实屏幕观察，不能将文字声明当作完成。' : '浏览器任务未完成可靠核查；请查看当前屏幕和记录，未自动重试。'), { code: 'BROWSER_TASK_INCOMPLETE' });
     }
     toolHistory.finish(run.id, { status: 'done', stop: output.stop, usage: output.usage, steps: output.steps, completion });
-    return { ...output, text: String(output.text || '已在执行 Bot 的浏览器屏幕核实任务结果。').trim(), completion, model: api.model };
+    return { ...result, completion, model: api.model };
   } catch (caught) {
     const error = timedOut ? Object.assign(new Error('浏览器派单执行超时，已停止；请核查已经发生的操作。'), { code: 'TASK_TIMEOUT' }) : caught;
     if (completion) { error.completionStatus = completion.status; error.completion = completion; }

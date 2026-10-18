@@ -287,14 +287,14 @@ async function inspectBrowserTask(t, expected = 'confirmed') {
   assert.equal(t.actionTaskId, action.id); assert.equal(run.screenDriverId, 'chromium-browser'); assert.equal(action.hostId, run.hostId);
   if (t.parentRunId) {
     assert.equal(run.parentRunId, t.parentRunId); assert.equal(run.parentTaskId, t.parentTaskId); assert.equal(run.dispatchApprovalId, t.dispatchApprovalId);
-    const dispatch = all.events.find(e => e.type === 'approval' && e.approvalId === t.dispatchApprovalId && e.name === 'tasks_dispatch');
+    const dispatch = all.events.find(e => e.type === 'approval' && e.approvalId === t.dispatchApprovalId && e.name === 'tasks_dispatch' && e.decision === 'allowed');
     assert(dispatch && dispatch.botId === ids.brain && dispatch.runId === t.parentRunId && dispatch.decision === 'allowed');
   }
   if (expected === 'confirmed') {
     assert.equal(action.completion.status, 'confirmed'); const limit = action.remaining.find(r => r.screenBotId === t.botId && r.type === 'click');
     assert(limit && limit.limit === 1 && limit.spent === 1 && limit.remaining === 0);
     const applied = action.reservations.filter(r => r.type === 'click' && r.state === 'applied'); assert.equal(applied.length, 1);
-    const reservation = applied[0], allowed = all.events.find(e => e.type === 'approval' && e.approvalId === reservation.approvalId), result = all.events.find(e => e.type === 'result' && e.reservationId === reservation.id);
+    const reservation = applied[0], allowed = all.events.find(e => e.type === 'approval' && e.approvalId === reservation.approvalId && e.decision === 'allowed'), result = all.events.find(e => e.type === 'result' && e.reservationId === reservation.id);
     assert(allowed && result); assert.equal(reservation.screenBotId, t.botId);
     for (const item of [allowed, result]) {
       assert.equal(item.botId, t.botId); assert.equal(item.taskId, t.id); assert.equal(item.actionTaskId, action.id); assert.equal(item.runId, run.id);
@@ -474,7 +474,7 @@ async function controlThroughDrawer(botId, action) {
     environment: 'Actual Electron UI and IPC + saved API Bots + TaskBoard + Pi/legacy + native Chromium + owned HTTP',
     results, passed: results.length, failed: failure ? 1 : 0, requests, pageRequests, effects, approved, runtimeErrors, launches, snapshots,
     retainedFixture, fixtureEndpointsClosed: true, ...(failure ? { failure } : {}) };
-  fs.writeFileSync(path.join(output, 'worker-cu-receipt.json'), JSON.stringify(receipt, null, 2));
+  fs.writeFileSync(path.join(output, 'worker-computer-use-receipt.json'), JSON.stringify(receipt, null, 2));
   for (const stream of ['stdout', 'stderr']) fs.writeFileSync(path.join(output, 'worker-cu-' + stream + '.log'), logs.filter(l => l.stream === stream).map(l => l.text).join(''));
   console.log(results.length + '/10 passed' + (failure ? '; failed' : '')); fs.rmSync(owned, { recursive: true, force: true });
 });

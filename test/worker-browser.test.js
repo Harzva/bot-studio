@@ -8,6 +8,7 @@ const { describeAgentDriver, runAgentTools } = require('../src/agent-driver');
 const { TOOLS, runToolLoop } = require('../src/tools');
 const { Store } = require('../src/store');
 const llm = require('../src/llm');
+const vm = require('vm');
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aFuQAAAAASUVORK5CYII=';
 const HOST = 'local_00000000-0000-4000-8000-000000000080';
 const SCREEN = 'chromium-browser';
@@ -161,6 +162,35 @@ async function run() {
     const invalid = newTask({ botId: 'worker' }); invalid.errorCode = 'STALE'; board.tasks.push(invalid); board.finish(invalid.id, null, { text: '交付', completion: { status: 'invented', dataUrl: PNG } }); assert(!('completionStatus' in invalid)); assert(!('errorCode' in invalid));
     const prompt = composeDispatchPrompt({ bot, task }); assert(prompt.includes('自己的虚拟浏览器屏幕')); assert(prompt.includes('不能访问其他Bot屏幕')); assert(!prompt.includes('本轮没有文件与屏幕工具'));
     board.close(); await turn();
+  });
+  await test('真实main在成功记账前验证完整交付，非法工具与空白结论不会留下done审计', async () => {
+    const source = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+    const start = source.indexOf('\nasync function runBrowserQueuedTask('), end = source.indexOf('\n/* ============================================================', start);
+    assert(start >= 0 && end > start);
+    for (const [output, expected] of [
+      [{ stop: 'done', calls: [{ name: 'files_write', ok: false }, { name: 'screen_capture', ok: true }], text: '页面已核查' }, 'failed'],
+      [{ stop: 'done', calls: [{ name: 'screen_capture', ok: true }], text: '  ' }, 'failed'],
+      [{ stop: 'done', calls: [{ name: 'screen_capture', ok: true }], text: ' 页面已核查 ' }, 'done']
+    ]) {
+      const ledger = [], history = [], streams = new Map(), toolRuns = new Map(), screenClaims = new Map();
+      const runMain = vm.runInNewContext(source.slice(start, end) + '\nrunBrowserQueuedTask', {
+        delegation: require('../src/delegation'), toolLib: require('../src/tools'), tasksLib: require('../src/tasks'),
+        contractForDispatch: require('../src/action-contract').contractForDispatch,
+        assertScreenTarget() {}, AbortController, Map, Set, setTimeout, clearTimeout, streams, toolRuns, screenClaims,
+        actionLedger: { open: () => ({ id: 'action_child' }), inspect: () => ({ reservations: [] }), finish: (_id, result) => ledger.push(result) },
+        toolHistory: { begin() {}, finish: (_id, result) => history.push(result) }, board: { save() {} }, sendWorkbench() {},
+        browserToolOptions: ({ observations, run }) => { observations.set(run.botId, { generation: 1 }); return {}; },
+        executionHost: { runAgentTask: async () => output }, executionTarget: () => ({}), screens: {},
+        checkActionCompletion: async () => ({ status: 'confirmed', checks: [] })
+      });
+      const task = newTask({ botId: 'worker', dispatchSource: 'user', instruction: '检查当前网页' });
+      const pending = runMain(task, { signal: new AbortController().signal }, { driver: { id: 'legacy' },
+        callModel() {}, api: { model: 'worker-model' }, run: { id: task.id, botId: task.botId }, guard() {} });
+      if (expected === 'failed') await assert.rejects(pending, error => error.code === 'API_TASK_INCOMPLETE' && error.completionStatus === 'confirmed');
+      else assert.equal((await pending).text, '页面已核查');
+      assert.equal(ledger.length, 1); assert.equal(ledger[0].status, expected); assert.equal(history.length, 1); assert.equal(history[0].status, expected);
+      assert.equal(history[0].completion.status, 'confirmed'); assert.equal(streams.size + toolRuns.size + screenClaims.size, 0);
+    }
   });
   return results;
 }

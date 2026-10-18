@@ -468,7 +468,7 @@ TOOLS.push({
   run: async (args, deps, context) => call(deps, 'listAgents', [], context)
 }, {
   name: 'tasks_wait', title: '等任务结果', risk: RISK.safe,
-  desc: '等待一个已派出任务结束并读取结论；最多等待30秒。超时仅返回当前状态，不会重新派单。',
+  desc: '等待一个已派出任务结束并读取结论；最多等待30秒。失败、取消和中断也是可读取的任务结果，须根据status、completionStatus和error如实汇总；查询成功不表示任务完成。超时仅返回当前状态，不会重新派单。',
   params: { type: 'object', properties: { taskId: { type: 'string' }, timeoutMs: { type: 'integer', minimum: 1, maximum: 30000 } }, required: ['taskId'], additionalProperties: false },
   run: async (args, deps, context) => call(deps, 'waitTask', [args.taskId, args.timeoutMs || 30000], context)
 });
@@ -673,6 +673,15 @@ function canonical(value) {
 
 function isFailed(value) {
   return value && typeof value === 'object' && (value.ok === false || (typeof value.error === 'string' && value.error.trim().length > 0));
+}
+
+// A task's error describes the queried execution, not a failed read operation.
+// Keep this exception local to tasks_wait and require the requested identity.
+function isTaskQueryResult(value, taskId) {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || value.ok === false || value.id !== taskId ||
+      !['queued', 'running', 'done', 'failed', 'canceled', 'interrupted'].includes(value.status) ||
+      (value.error !== undefined && typeof value.error !== 'string')) return false;
+  return !value.error || !value.error.trim() || ['failed', 'canceled', 'interrupted'].includes(value.status);
 }
 
 function scrubSecrets(value, secrets) {
@@ -987,7 +996,12 @@ async function execute(tool, args, deps, signal, timeoutMs, context) {
   try {
     const data = await bounded((childSignal) => tool.run(args, deps, { ...context, signal: childSignal, actionState }), signal, timeoutMs, tool.title);
     checkAbort(signal);
-    if (isFailed(data)) {
+    const taskQuery = tool.name === 'tasks_wait';
+    const queriedTask = taskQuery && isTaskQueryResult(data, args.taskId);
+    if (taskQuery && !queriedTask && !isFailed(data)) {
+      return { ok: false, error: '任务查询没有返回匹配任务的有效状态，请核查任务记录。', code: 'INVALID_TASK_RESULT' };
+    }
+    if (isFailed(data) && !queriedTask) {
       // 依赖可能只回 {ok:false} 而不带原因；别把「执行失败」这种没有信息量的字丢给模型和用户。
       const reason = String(data.message || data.error || '').trim();
       const code = data.code || 'TOOL_ERROR';

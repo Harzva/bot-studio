@@ -25,6 +25,15 @@ function validateApiExecution(value) {
   return Object.fromEntries(fields.map(key => [key, value[key]]));
 }
 function apiExecutionMode(value) { return validateApiExecution(value).version === 2 ? 'browser' : 'text'; }
+function validateApiResult(result, mode = 'text') {
+  if (!['text', 'browser'].includes(mode) || !result ||
+      !(mode === 'browser' ? ['done', 'task-complete'].includes(result.stop) : result.stop === 'done') ||
+      !Array.isArray(result.calls) || (mode === 'browser' ? result.calls.some(call => !call || !BROWSER_TOOLS.includes(call.name)) : result.calls.length) ||
+      typeof result.text !== 'string' || !result.text.trim()) {
+    fail('API派单未完成有效交付，未将计划当作成功', 'API_TASK_INCOMPLETE');
+  }
+  return { ...result, text: result.text.trim() };
+}
 function planApiDispatch(bot, api, driver, options = {}) {
   const mode = options.mode === undefined ? 'text' : options.mode;
   if (!['text', 'browser'].includes(mode)) fail('API派单模式无效', 'INVALID_API_TASK');
@@ -90,11 +99,6 @@ async function runApiDispatch(task, context, { api, driver, executionHost, llm, 
     callModel
   }, driver.id, { hostId: task.hostId });
   check(signal);
-  if (!result || !(mode === 'browser' ? ['done', 'task-complete'].includes(result.stop) : result.stop === 'done') ||
-      !Array.isArray(result.calls) || (mode === 'browser' ? result.calls.some(call => !BROWSER_TOOLS.includes(call.name)) : result.calls.length) ||
-      typeof result.text !== 'string' || !result.text.trim()) {
-    fail('API派单未完成有效交付，未将计划当作成功', 'API_TASK_INCOMPLETE');
-  }
-  return { ...result, text: result.text.trim(), model: fixed.model };
+  return { ...validateApiResult(result, mode), model: fixed.model };
 }
-module.exports = { planApiDispatch, resolveApiDispatch, runApiDispatch, validateApiExecution, apiExecutionMode, BROWSER_TOOLS };
+module.exports = { planApiDispatch, resolveApiDispatch, runApiDispatch, validateApiExecution, validateApiResult, apiExecutionMode, BROWSER_TOOLS };
