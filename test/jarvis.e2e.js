@@ -17,7 +17,7 @@ const keys = { brain: 'OWNED_JARVIS_BRAIN_KEY', alpha: 'OWNED_JARVIS_ALPHA_KEY',
 const models = { brain: 'owned-jarvis-brain', alpha: 'owned-jarvis-alpha', beta: 'owned-jarvis-beta', next: 'owned-jarvis-alpha-next' };
 const results = [], requests = [], logs = [], runtimeErrors = [], snapshots = [], launches = [];
 const held = new Map(), rootSteps = new Map();
-let app, page, actualBuild, origin, failure = null, launchCount = 0, hiddenSteps = 0, blankRequests = 0;
+let app, page, actualBuild, origin, failure = null, retainedFixture = null, launchCount = 0, hiddenSteps = 0, blankRequests = 0;
 fs.mkdirSync(output, { recursive: true }); fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const sha = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
@@ -89,9 +89,11 @@ const server = http.createServer(async (req, res) => {
       assert(entry.ownRole && !entry.otherMemory && !entry.privateHistory, 'Worker gets its own role/memory and bounded task book only');
       entry.label = label; held.set(label, { entry, res, body }); return;
     }
-    const label = text.match(/JARVIS_(SUCCESS|CANCEL)/)?.[1]; assert(label, 'Owned primary scenario required');
+    // The real primary retains earlier user turns. Route by the latest owned
+    // scenario instead of mistaking a previous SUCCESS turn for this CANCEL.
+    const label = [...text.matchAll(/JARVIS_(SUCCESS|CANCEL)\b/g)].at(-1)?.[1]; assert(label, 'Owned primary scenario required');
     const step = (rootSteps.get(label) || 0) + 1; rootSteps.set(label, step); Object.assign(entry, { label, step });
-    assert(entry.toolCount > 0); entry.modePrompt = body.messages.some(m => m.role === 'system' && /贾维斯|Jarvis|组织协调/.test(String(m.content)));
+    assert(entry.toolCount > 0); entry.modePrompt = body.messages.some(m => m.role === 'system' && /贾维斯|Jarvis|组织协调/.test(String(m.content))); assert(entry.modePrompt);
     if (label === 'SUCCESS') {
       if (step === 1) return complete(res, body.model, null, [call('success_list', 'bots_list', {})]);
       if (step === 2) {
@@ -163,13 +165,28 @@ async function tasks() { return (await page.evaluate(() => window.grokbot.listTa
 async function task(id) { return (await tasks()).find(t => t.id === id); }
 async function snapshot(label) { const value = { label, state: await state(), tasks: await tasks(), audit: await page.evaluate(() => window.grokbot.auditList()), requests: JSON.parse(JSON.stringify(requests)) };
   snapshots.push({ label, botIds: value.state.bots.map(b => b.id), primaryBotId: value.state.primaryBotId, orgMinimal: value.state.orgMinimal }); fs.writeFileSync(path.join(output, 'jarvis-' + label + '.json'), JSON.stringify(value, null, 2)); return value; }
-async function send(id, text) { const item = page.locator('.bot-item[data-id="' + id + '"]'); await item.click(); await page.locator('#chat-input').fill(text); await page.locator('#btn-send').click(); }
+async function send(id, text) { const item = page.locator('.bot-item[data-id="' + id + '"]'); await item.click(); await page.locator('#btn-send:not(.stop)').waitFor(); await page.locator('#chat-input').fill(text); await page.locator('#btn-send').click(); }
 async function configOpen() { if (!await page.locator('#cfg-tools-enabled').isVisible()) { await page.locator('#btn-more').click(); await page.locator('#toggle-config').click(); } }
-async function patch(id, values, preferences) {
-  // Flush the renderer's debounced state before changing owned fixture settings.
-  await page.evaluate(() => flush());
-  await page.evaluate(async ({ id, values, preferences }) => { const st = await window.grokbot.loadState(); Object.assign(st.bots.find(b => b.id === id), values || {}); Object.assign(st, preferences || {}); const r = await window.grokbot.saveState(st); if (!r.ok) throw Error(r.message); }, { id, values, preferences });
-  await reload();
+async function configForBot(id) {
+  const sidebar = page.locator('.bot-item[data-id="' + id + '"]');
+  if (!await sidebar.count()) {
+    await openDrawer('bots'); await page.locator('[data-org-bot-open="' + id + '"]').click();
+    await until(async () => (await state()).orgMinimal === false, 'explicit settings target opens worker conversation');
+  } else await sidebar.click();
+  assert.equal(await active(), id); await configOpen();
+}
+async function setTools(id, enabled) {
+  await configForBot(id); await page.locator('#cfg-tools-enabled').setChecked(enabled);
+  await until(async () => (await state()).bots.find(b => b.id === id).toolsEnabled === enabled, 'actual tools setting saved for ' + id);
+}
+async function setModel(id, model) {
+  await configForBot(id); await page.locator('#cfg-model').selectOption('custom');
+  await page.locator('#cfg-model-custom').fill(model);
+  await until(async () => (await state()).bots.find(b => b.id === id).model === model, 'actual model setting saved for ' + id);
+}
+async function setProgress(enabled) {
+  await page.locator('#btn-settings').click(); await page.locator('#set-show-progress').setChecked(enabled); await page.locator('#set-close').click();
+  await until(async () => (await state()).showProgress === enabled, 'actual display preference saved');
 }
 async function dispatch(botId, title, instruction) { const r = await page.evaluate(req => window.grokbot.dispatchTask(req), { botId, title, instruction }); assert(r.ok, JSON.stringify(r)); return r.task; }
 async function approveDispatches(expected, allowedTargets) {
@@ -197,14 +214,13 @@ async function approveDispatches(expected, allowedTargets) {
   await mode(false); assert.equal(await active(), ids.alpha); await mode(true);
   record('模式和返回目标跨页面恢复，切换主Bot始终跟随真实主身份，不显示隐藏worker');
 
-  await mode(false); await patch(ids.alpha, { toolsEnabled: true }, { activeId: ids.alpha });
+  await mode(false); await setTools(ids.alpha, true);
   await send(ids.alpha, 'JARVIS_HIDDEN_APPROVAL'); await page.locator('[data-approval-deny]').first().waitFor(); await mode(true);
   await page.locator('[data-approval-deny]').first().waitFor(); assert((await page.locator('#messages').innerText()).includes('分析 Bot'), 'Hidden approval identifies actual worker');
   assert.equal(await page.locator('[data-approval-deny]').first().getAttribute('data-approval-bot'), ids.alpha);
   await page.locator('[data-approval-deny]').first().click(); await until(async () => (await state()).bots.find(b => b.id === ids.alpha).messages.some(m => m.text.includes('HIDDEN_APPROVAL_DECLINED')), 'hidden worker denial settles');
   assert.equal(blankRequests, 0); const denied = (await page.evaluate(() => window.grokbot.auditList())).events.find(e => e.type === 'approval' && e.botId === ids.alpha && e.decision === 'denied'); assert(denied);
-  await patch(ids.alpha, { toolsEnabled: false }); await configOpen(); await page.locator('#cfg-tools-enabled').check();
-  await until(async () => (await state()).bots.find(b => b.id === ids.brain).toolsEnabled === true, 'explicit primary tools setting saved');
+  await setTools(ids.alpha, false); await mode(true); await setTools(ids.brain, true);
   record('隐藏worker审批汇入主脑且保留真实来源，拒绝后没有浏览器副作用；主脑工具需显式开启');
 
   await send(ids.brain, 'JARVIS_SUCCESS 请按职责把方案分析和写作交给两个已有Bot，等真实结果再汇总。');
@@ -246,7 +262,7 @@ async function approveDispatches(expected, allowedTargets) {
   record('停止主脑本轮只取消它实际派出的子任务，不取消其他独立任务');
 
   const drawerTask = await dispatch(ids.beta, '低进度偏好停止', 'JARVIS_DRAWER 等待明确停止。'); await until(() => held.has('DRAWER'), 'drawer task starts');
-  await patch(ids.brain, {}, { showProgress: false }); await openDrawer('tasks'); await page.locator('[data-task-view="list"]').click();
+  await setProgress(false); await openDrawer('tasks'); await page.locator('[data-task-view="list"]').click();
   const cancel = page.locator('[data-task-cancel-drawer="' + drawerTask.id + '"]'); await cancel.waitFor(); await cancel.click();
   await until(async () => (await task(drawerTask.id)).status === 'canceled' && held.get('DRAWER').entry.closed, 'drawer cancels actual task');
   await closeDrawer(); assert.equal(await active(), ids.brain);
@@ -254,11 +270,11 @@ async function approveDispatches(expected, allowedTargets) {
 
   const first = await dispatch(ids.alpha, '固定模型先运行', 'JARVIS_CONFIG_FIRST 只返回配置验证。'); await until(() => held.has('CONFIG_FIRST'), 'first config task runs');
   const queued = await dispatch(ids.alpha, '旧配置等待派发', 'JARVIS_CONFIG_SECOND 不能换模型执行。'); assert.equal((await task(queued.id)).status, 'queued');
-  await patch(ids.alpha, { model: models.next }); finish('CONFIG_FIRST', 'CONFIG_FIRST_COMPLETED');
+  await setModel(ids.alpha, models.next); await mode(true); finish('CONFIG_FIRST', 'CONFIG_FIRST_COMPLETED');
   await until(async () => (await task(first.id)).status === 'done' && (await task(queued.id)).status === 'failed', 'queued old config fails');
   assert(!(requests.some(r => r.label === 'CONFIG_SECOND'))); assert.match((await task(queued.id)).error, /配置.*变化/);
   const privateTasks = fs.readFileSync(path.join(dir, 'tasks.json'), 'utf8'); assert(Object.values(keys).every(k => !privateTasks.includes(k))); assert(!privateTasks.includes(origin));
-  await patch(ids.alpha, { model: '' });
+  await setModel(ids.alpha, models.alpha); await mode(true);
   record('排队期间修改Bot配置会明确失败而不静默改道，已开始任务固定原模型，任务记录不含Key或原始地址');
 
   const restartFirst = await dispatch(ids.beta, '退出中断运行', 'JARVIS_RESTART_FIRST 等待退出。'); await until(() => held.has('RESTART_FIRST'), 'restart running task starts');
@@ -273,10 +289,22 @@ async function approveDispatches(expected, allowedTargets) {
   if (page && !page.isClosed()) { try { await snapshot('final-live'); fs.writeFileSync(path.join(output, 'jarvis-dom.txt'), await page.locator('body').innerText()); } catch (_) {} }
   if (app) await app.close().catch(error => { if (!failure) { failure = { message: 'Cleanup: ' + error.message }; process.exitCode = 1; } });
   server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
+  if (!failure && results.length === 10 && process.env.OPENBOT_E2E_FIXTURE_OUT) {
+    try {
+      retainedFixture = path.resolve(process.env.OPENBOT_E2E_FIXTURE_OUT);
+      fs.mkdirSync(path.dirname(retainedFixture), { recursive: true }); fs.mkdirSync(retainedFixture);
+      // Only synthetic local profiles and genuine acceptance artifacts. No
+      // browser cache, external credentials, or running endpoints are retained.
+      for (const name of ['bots.json', 'tasks.json', 'tool-history.json', 'action-tasks.json', 'execution-host.json', 'config.json', 'spaces']) {
+        const source = path.join(dir, name); if (fs.existsSync(source)) fs.cpSync(source, path.join(retainedFixture, name), { recursive: true });
+      }
+    } catch (error) { failure = { message: 'Owned fixture retention: ' + error.message }; process.exitCode = 1; }
+  }
   const receipt = { ok: !failure && results.length === 10, version: expectedPackage.version, generatedAt: new Date().toISOString(), actualBuild,
     selectedExecutable: executable || null, userDataIsolated: true, realProviders: false, productionSourceModified: false,
     environment: 'Actual Electron UI + native IPC + real Pi/legacy Harnesses, TaskBoard and owned model HTTP endpoints',
-    results, passed: results.length, failed: failure ? 1 : 0, requests, runtimeErrors, launches, snapshots, blankRequests, ...(failure ? { failure } : {}) };
+    results, passed: results.length, failed: failure ? 1 : 0, requests, runtimeErrors, launches, snapshots, blankRequests,
+    retainedFixture, fixtureEndpointsClosed: true, ...(failure ? { failure } : {}) };
   fs.writeFileSync(path.join(output, 'jarvis-receipt.json'), JSON.stringify(receipt, null, 2));
   for (const stream of ['stdout', 'stderr']) fs.writeFileSync(path.join(output, 'jarvis-' + stream + '.log'), logs.filter(e => e.stream === stream).map(e => e.text).join(''));
   fs.writeFileSync(path.join(output, 'jarvis-native-log.json'), JSON.stringify(logs, null, 2)); console.log(results.length + '/10 passed' + (failure ? '; failed' : ''));

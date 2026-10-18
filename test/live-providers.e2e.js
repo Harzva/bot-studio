@@ -205,12 +205,19 @@ const server = http.createServer((_req, res) => {
       state.orgMinimal = false; state.activeId = additions[0].id;
       const saved = await window.grokbot.saveState(state); if (!saved.ok) throw Error(saved.message);
       const primary = await window.grokbot.primarySet(additions[0].id); if (!primary.ok) throw Error(primary.message);
-      const mode = await window.grokbot.loadState(); mode.orgMinimal = true; mode.activeId = additions[0].id;
-      const result = await window.grokbot.saveState(mode); if (!result.ok) throw Error(result.message);
     }, additions);
+    // primarySet broadcasts the added Bots into renderer state. Observe that
+    // update before reload so its beforeunload save cannot restore the old fleet.
+    await page.locator('.bot-item[data-id="' + jarvisIds.brain + '"]').waitFor();
+    assert.equal(await page.locator('.bot-item').count(), bots.length + additions.length);
     await page.reload(); await page.locator('.bot-item[data-id="' + jarvisIds.brain + '"]').waitFor();
-    assert.equal(await page.locator('.bot-item').count(), 1, 'Jarvis mode shows one actual primary Bot');
     await installLiveObservers();
+    await page.locator('.bot-item[data-id="' + jarvisIds.brain + '"]').click();
+    await page.locator('#btn-jarvis-toggle').click();
+    await until(async () => {
+      const state = await page.evaluate(() => window.grokbot.loadState());
+      return state.orgMinimal === true && state.activeId === jarvisIds.brain && await page.locator('.bot-item').count() === 1;
+    }, 'real Jarvis display mode saved', 10000);
     await page.evaluate(({ targets, nonce }) => { window.__liveJarvis = { targets, nonce }; },
       { targets: [jarvisIds.alpha, jarvisIds.beta], nonce });
     await page.locator('#chat-input').fill('贾维斯模式真实协作验收：先用bots_list确认两个已有Bot，然后只派出两项任务，各派一次。' +
