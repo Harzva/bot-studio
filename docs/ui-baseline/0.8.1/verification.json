@@ -1,0 +1,48 @@
+{
+  "version": "0.8.1",
+  "style": "macOS 原生式极简 UI",
+  "status": "local-ui-integration-verified",
+  "verifiedAt": "2026-10-18T15:48:38.044727+00:00",
+  "branch": "codex/0.8.1-brain-motion",
+  "runtimeSourceCommit": "35aeb79342727500faba44eded762c1ae88ea29a",
+  "sourceSha256": "53b5dfb8aa51f5240eb0c69cb276bfb33a32e2be150c227be8785889cbd2283c",
+  "dmgSha256": "d57aa1c69fd70c44420d06a4baa2b946da550a375d04da1970d5faf261193733",
+  "artifact": "OpenBot-0.8.1-unified-ui-arm64.dmg",
+  "signature": "ad-hoc; not notarized",
+  "unitTests": {
+    "existing": 838,
+    "ui": 15,
+    "failed": 0
+  },
+  "packagedChecks": {
+    "delegation": 10,
+    "canvasAndTakeover": 12,
+    "brainLifecycle": 8,
+    "failed": 0
+  },
+  "screenshots": {
+    "chat.png": "59fc45febc407f86558d6ff32ba2cd730cc2716c228c2ab10b6d3cc3ae8c673b",
+    "settings.png": "5b7fb24b469b452823688ee1b93545111d19f725911dc3b79cd714158716f1ce",
+    "canvas.png": "80357f138c8518abaecc7d33592e9aa750f4344a3db41768ada54ce0ca631090"
+  },
+  "fixture": {
+    "isolatedUserData": true,
+    "previewBotCount": 6,
+    "previewMessages": 0,
+    "previewNetworkRequests": 0,
+    "interactionServices": "Owned local deterministic model endpoints and browser pages; no paid model or user account used"
+  },
+  "scope": [
+    "Quiet chat and progressive disclosure",
+    "Full-window settings",
+    "Equal-size independent Bot canvas windows",
+    "Task delegation and permission refusal",
+    "Real browser screen takeover and handback",
+    "Truthful brain states and restart recovery"
+  ],
+  "limitations": [
+    "Local Apple Silicon build, not notarized",
+    "Full OS desktop and remote screens remain outside this release",
+    "Paid external model services and VoiceOver not exercised by this UI acceptance"
+  ]
+}

@@ -27,3 +27,9 @@
 `test:brain-motion`、`test:worker-computer-use`、`test:jarvis`、`test:connections` 验证新增界面中的原有执行链、委派、接管和 API 配置行为。这些验收使用隔离数据和受控本地服务，不调用用户的实际订阅。
 
 安装包通过 `npm run build:mac` 生成，`npm run test:release` 核查源码、依赖、签名与磁盘映像。当前本地包使用 ad-hoc 签名，未做 Apple 公证。
+
+## 本次闭环结果
+
+现有单元检查 838 项、界面单元检查 15 项全部通过。最终同一安装包通过主脑与委派 10 项、原生画布与接管 12 项、主脑状态生命周期 8 项检查；重启恢复、停止、审批拒绝和独立 Bot 草稿均在覆盖范围内。
+
+最终 App 的源码指纹与本分支一致，实际应用截图保存在 [界面基线](ui-baseline/0.8.1/verification.json) 中。测试使用隔离数据与本地受控服务；外部付费模型、完整 OS 桌面、远程屏幕及 VoiceOver 不属于这次界面验收范围。
