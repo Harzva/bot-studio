@@ -11,12 +11,12 @@
     "version": "0.0.2",
     "iteration": 2,
     "stage": "preview",
-    "status": "verified",
+    "status": "released",
     "date": "2026-10-18",
     "repository": "https://github.com/Harzva/openbot",
     "sourceCommit": "6072bdd672a67f00955b1048c310dc42783c69c7",
     "tag": "v0.0.2",
-    "deliveredAt": null,
+    "deliveredAt": "2026-10-18T02:23:02.425628+00:00",
     "features": [
       "per-bot Chromium work screens",
       "human takeover and hand-back",
@@ -152,14 +152,15 @@
         "kind": "macOS-arm64-dmg",
         "file": "OpenBot-0.0.2-arm64.dmg",
         "sha256": "d3565d2ceba237cf664bf11450d484b674f935c0b5dd896fc1f582084dfa4730",
-        "status": "verified"
+        "status": "released",
+        "bytes": 141463498
       },
       {
         "kind": "source-archive",
         "file": "OpenBot-0.0.2-source.zip",
-        "status": "archive-at-tag",
-        "sha256": null,
-        "note": "SHA-256 is recorded in the release checksum attachment and post-publication manifest."
+        "status": "released",
+        "sha256": "ace7f2fd343d8a2528ffb5fb229f6c323d3dd249fdb4ff666606719bd6743664",
+        "bytes": 3429048
       }
     ],
     "limitations": [
@@ -170,10 +171,51 @@
     "sourceSha256": "7612afd4c1746c8e30e9c7080451d51a9e98fb466b2f9c1bf9c5583369719706",
     "repositoryVisibility": "private",
     "publication": {
-      "status": "ready",
-      "note": "Final build and all acceptance checks passed; tag and release are being published."
+      "status": "published",
+      "tag": "v0.0.2",
+      "releaseUrl": "https://github.com/Harzva/openbot/releases/tag/v0.0.2",
+      "prerelease": true,
+      "assetsVerified": true,
+      "assets": [
+        {
+          "name": "OpenBot-0.0.2-verification.json",
+          "size": 7340,
+          "downloadUrl": "https://github.com/Harzva/openbot/releases/download/v0.0.2/OpenBot-0.0.2-verification.json"
+        },
+        {
+          "name": "OpenBot-0.0.2-notes.txt",
+          "size": 1447,
+          "downloadUrl": "https://github.com/Harzva/openbot/releases/download/v0.0.2/OpenBot-0.0.2-notes.txt"
+        },
+        {
+          "name": "OpenBot-0.0.2-live-tests.json",
+          "size": 1796,
+          "downloadUrl": "https://github.com/Harzva/openbot/releases/download/v0.0.2/OpenBot-0.0.2-live-tests.json"
+        },
+        {
+          "name": "OpenBot-0.0.2-arm64.dmg",
+          "size": 141463498,
+          "downloadUrl": "https://github.com/Harzva/openbot/releases/download/v0.0.2/OpenBot-0.0.2-arm64.dmg"
+        },
+        {
+          "name": "OpenBot-0.0.2-source.zip",
+          "size": 3429048,
+          "downloadUrl": "https://github.com/Harzva/openbot/releases/download/v0.0.2/OpenBot-0.0.2-source.zip"
+        },
+        {
+          "name": "OpenBot-0.0.2-SHA256SUMS.txt",
+          "size": 935,
+          "downloadUrl": "https://github.com/Harzva/openbot/releases/download/v0.0.2/OpenBot-0.0.2-SHA256SUMS.txt"
+        },
+        {
+          "name": "OpenBot-0.0.2-preview.png",
+          "size": 199455,
+          "downloadUrl": "https://github.com/Harzva/openbot/releases/download/v0.0.2/OpenBot-0.0.2-preview.png"
+        }
+      ]
     },
-    "sourceRef": "refs/tags/v0.0.2"
+    "sourceRef": "refs/tags/v0.0.2",
+    "releaseUrl": "https://github.com/Harzva/openbot/releases/tag/v0.0.2"
   },
   "history": [
     {
