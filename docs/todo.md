@@ -37,12 +37,13 @@
 - [x] 证据登记：单元 **727/727**（新增 `test/jarvis.test.js` 11 项）、浏览器冒烟 **121/121**（新增 16 项）、真 Electron computer-use **22/22**（新增 4 项，含工具结论落在贾维斯那段、主对话没多一条）。
 - [ ] 贾维斯还差：手机窄屏未验；用量/花费没进状态行（在审计里）；派单与渠道消息仍落主对话；语音与「一句话退出」之外的命令没做。
 
-## 0.0.11（在制，未打包）
+## 0.0.11 预览范围（2026-10-19，main 线，验证结果已登记）
 
 - [x] 第一屏（零机器人）不再是一句空话：`src/onboarding.js` 把「能用」拆成三步（接模型 / 建机器人 / 接渠道可选），主进程 `onboarding:readiness` 取事实，界面画成清单并标出「下一步」。判据只用确实知道的事：有 Key ≠ 能连通，所以文案只写「已保存」，不写「已验证」。见[第一屏](onboarding.md)。
 - [x] 「建立主机器人」预填名字（主机器人，全选可直接改）与一段可用人设，弹窗里写明它会成为主 bot；建完立刻落盘 `primaryBotId`，不用等下次启动才显示「主 bot」标记。
 - [x] 修一处真 bug：启动时判据是 `bots.length`，所以**用户把机器人删光后重启，会重新种一个「我的 OpenBot」回来**。改成「数据文件在就按它来」，只有真的没有任何数据（新装）才给起点。空态从此是可停留的状态。
-- [x] 证据登记：单元 **769/769**（新增 `test/onboarding.test.js` 13 项）、浏览器冒烟 **121/121**、真 Electron `test:onboarding` **31/31**（新增，含删光重启不复活、预填、落盘、没 Key 时直说缺什么）、`test:computer-use` 24、`test:primary` 25、`test:usage` 20、`test:taskpush` 28、`test:webhook` 15、`test:telegram` 15、`test:chat-layout` 16、`test:dialog-layout` 50、`test:desktop-companion` 16、`test:avatars` 4、`test:character-family` 43；`scripts/verify.sh` 三步通过。证据图 `docs/app-onboarding.png`。
+- [x] 本地交付：`dist/OpenBot-0.0.11-arm64.dmg`（sha256 `ab581647…`，158,157,604 B），`release-check` 通过。GitHub Release 按用户要求暂缓。
+- [x] 证据登记：单元 **769/769**（新增 `test/onboarding.test.js` 13 项）、浏览器冒烟 **121/121**、打包 App 冒烟 **100 passed / 0 failed**、真 Electron `test:onboarding` **31/31**（新增，含删光重启不复活、预填、落盘、没 Key 时直说缺什么；源码与打包产物各一遍）、`test:computer-use` 24、`test:primary` 25、`test:usage` 20、`test:taskpush` 28、`test:webhook` 15、`test:telegram` 15、`test:chat-layout` 16、`test:dialog-layout` 50、`test:desktop-companion` 16、`test:avatars` 4、`test:character-family` 43；`scripts/verify.sh` 三步通过。证据图 `docs/app-onboarding.png`。
 - [ ] 新装（真的没有任何数据）仍然种一个「我的 OpenBot」，首屏清单只在删光机器人后看得到。要不要连新装也走清单是产品取舍，尚未定。
 - [ ] 渠道这步只报数量，不区分在线状态，断线也算「接过」。
 

@@ -8,8 +8,8 @@
     "releaseByIterationCount": false
   },
   "current": {
-    "version": "0.0.10",
-    "iteration": 7,
+    "version": "0.0.11",
+    "iteration": 8,
     "stage": "preview",
     "status": "released",
     "date": "2026-10-19",
@@ -17,11 +17,10 @@
     "repository": "https://github.com/Harzva/openbot",
     "repositoryVisibility": "private",
     "features": [
-      "action budget and postcondition verdicts surfaced in the interface (src/run-summary.js): one line under every tool-run reply and a per-run list in the audit drawer, written onto the persisted message so it survives a restart",
-      "usage ledger (src/usage.js): every model call counted per day, per bot and cumulatively; a call without usage is unmeasured, never zero; cost stays null until the user fills in prices, and prices never apply retroactively",
-      "streaming requests explicitly ask for usage (stream_options.include_usage) with one retry when a gateway rejects the field, so the ledger is not silently empty",
-      "Jarvis status row carries today's usage; settings can store input/output price per provider config",
-      "channel replies and channel-side summaries book into the same ledger through a ChannelHub onUsage hook"
+      "first screen when there are no bots (src/onboarding.js + onboarding:readiness + #onboarding): three steps - connect a model, create a bot, connect a channel (optional) - with the next step marked and the optional one kept out of the remaining count",
+      "a saved API key is reported as saved, never as verified; the env-var key is called out separately; connecting a local executor is a parallel route and does not tick the model step",
+      "creating the first bot prefills name and persona, states in the dialog that it becomes the primary bot, and persists primaryBotId immediately instead of waiting for the next launch",
+      "fix: the startup guard required a non-empty bots array, so a user who deleted every bot and restarted got a seed bot named 我的 OpenBot back even though the data file was empty; a present data file is now respected and only a truly empty install gets a starting point"
     ],
     "framework": {
       "id": "pi",
@@ -33,32 +32,38 @@
     "validation": {
       "unit": {
         "status": "passed",
-        "passed": 756,
-        "total": 756,
+        "passed": 769,
+        "total": 769,
         "command": "npm test",
-        "evidence": "releases/0.0.10-verification.json"
+        "evidence": "releases/0.0.11-verification.json"
       },
       "web": {
         "status": "passed",
         "passed": 121,
         "total": 121,
         "command": "npm run test:web",
-        "evidence": "releases/0.0.10-verification.json"
+        "evidence": "releases/0.0.11-verification.json"
       },
       "packagedNative": {
         "status": "passed",
+        "passed": 31,
+        "total": 31,
+        "command": "OPENBOT_APP_BIN=<packaged 0.0.11>/Contents/MacOS/OpenBot node test/onboarding.e2e.js",
+        "evidence": "releases/0.0.11-verification.json",
+        "note": "the new onboarding suite, run against the packaged bundle; the source-tree run of the same suite also passed 31/31"
+      },
+      "nativeComputerUse": {
+        "status": "passed",
         "passed": 24,
         "total": 24,
-        "command": "OPENBOT_E2E_APP=<packaged 0.0.10>/Contents/MacOS/OpenBot node test/computer-use.e2e.js",
-        "evidence": "releases/0.0.10-verification.json",
-        "note": "source-tree run of the same suite also passed 24/24; two checks added this round for the run line and the audit list"
+        "note": "source tree only this round; not re-run against the packaged bundle"
       },
       "appSmoke": {
         "status": "passed",
         "passed": 100,
         "failed": 0,
         "command": "npm run test:app",
-        "evidence": "releases/0.0.10-verification.json"
+        "evidence": "releases/0.0.11-verification.json"
       },
       "otherNative": {
         "status": "passed",
@@ -75,12 +80,12 @@
           "desktopCompanion": 16,
           "dialogLayout": 50
         },
-        "evidence": "releases/0.0.10-verification.json"
+        "evidence": "releases/0.0.11-verification.json"
       },
       "releaseIntegrity": {
         "status": "passed",
         "command": "npm run test:release",
-        "evidence": "releases/0.0.10-verification.json",
+        "evidence": "releases/0.0.11-verification.json",
         "checks": [
           "runtime source/ASAR fingerprint",
           "87 production dependency packages",
@@ -88,53 +93,16 @@
           "DMG integrity",
           "read-only mounted App matches build"
         ]
-      },
-      "packagedLiveProviders": {
-        "status": "not-run",
-        "note": "Paid real-provider suite not re-run in 0.0.10. 0.0.4 evidence remains FAILED 7/8; surfacing the budget does not make the model accurate.",
-        "evidence": "releases/0.0.4-verification.json"
       }
     },
-    "artifacts": [
-      {
-        "kind": "macOS-arm64-dmg",
-        "file": "OpenBot-0.0.10-arm64.dmg",
-        "status": "local-delivered",
-        "sha256": "2f999636962076f24252c06c3e701f2da4b2d14318a1423a5ab122d76d5884ae",
-        "bytes": 158160339
-      }
-    ],
-    "limitations": [
-      "Browser work screens remain Chromium rather than full operating-system desktops.",
-      "Real-provider vision acceptance is still FAILED 7/8 from 0.0.4 (Qwen re-requested an identical click after the state changed); this version did not re-run it.",
-      "Completion conditions read the page's own statements; they do not verify backend state (no order id is checked).",
-      "Cost is local bookkeeping, not reconciliation: it is never compared against a provider invoice, and the UI must not call it a bill.",
-      "Local CLI executors still report no token counts and are booked as unmeasured.",
-      "Jarvis mode is unverified on phone-width screens; dispatch and channel messages still land in the main thread.",
-      "The repository holds a diverged second line (codex/* branches) with its own numbering; nothing here is merged with it, so features of the two lines cannot substitute for each other."
-    ],
-    "verifiedAt": "2026-10-18T19:40:00+00:00",
-    "runtimeSourceCommit": "9c5b16e",
-    "sourceSha256": "e40721e0016fb5f03332b93244355bd91a910451135d11782f3b600bcd4d8131",
-    "productionSha256": "74ea31aa2b4720cc816da314c860a447fe23c28b2d680a8280ef59ce1225e50b",
-    "redSuites": [],
-    "numberingNote": "0.0.5-0.0.7 are consumed and tagged by the parallel codex/* line; main skipped them so one version string never maps to two artifacts.",
-    "acceptanceDecision": "Deliver the main-line 0.0.10 preview locally: usage ledger, explicit stream usage and the surfacing of action budget / postcondition into the interface verified through four gates with no red suites on both source tree and packaged bundle. Real-provider vision matrix is not green and was not re-run.",
-    "sourceCommit": "9c5b16e",
-    "sourceRef": "refs/tags/v0.0.10",
-    "tag": "v0.0.10",
-    "deliveredAt": "2026-10-18T19:40:00+00:00",
     "delivery": {
-      "kind": "local",
-      "status": "delivered",
-      "dmg": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/grok-bot-desktop/dist/OpenBot-0.0.10-arm64.dmg",
-      "assetsVerified": true
+      "location": "local",
+      "artifact": "dist/OpenBot-0.0.11-arm64.dmg",
+      "sha256": "ab581647dd25e6fe6776e5aa580a557c466c9ca74ff9e23784f74b3d96f5aca0",
+      "bytes": 158157604
     },
     "publication": {
-      "status": "deferred",
-      "reason": "User requested local Git only; do not push or upload without a new request.",
-      "releaseCreated": false,
-      "releaseAssetsUploaded": false
+      "githubRelease": "deferred-by-user"
     }
   },
   "history": [
@@ -787,6 +755,186 @@
         "kind": "local",
         "status": "delivered",
         "dmg": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/grok-bot-desktop/dist/OpenBot-0.0.8-arm64.dmg",
+        "assetsVerified": true
+      },
+      "publication": {
+        "status": "deferred",
+        "reason": "User requested local Git only; do not push or upload without a new request.",
+        "releaseCreated": false,
+        "releaseAssetsUploaded": false
+      }
+    },
+    {
+      "version": "0.0.9",
+      "iteration": 6,
+      "stage": "preview",
+      "status": "superseded",
+      "date": "2026-10-19",
+      "line": "main",
+      "repository": "https://github.com/Harzva/openbot",
+      "repositoryVisibility": "private",
+      "features": [
+        "structured action budget (src/action-budget.js) blocks repeated or no-op screen actions before execution",
+        "business postconditions (src/postcondition.js + screen_inspect/screen_expect): met/unmet/unverified, never met without evidence",
+        "Jarvis form (src/jarvis.js + renderer/openbot-jarvis.*): one switch leaves only the primary-bot conversation, stored as its own thread"
+      ],
+      "validation": {
+        "unit": {
+          "status": "passed",
+          "passed": 727,
+          "total": 727,
+          "evidence": "releases/0.0.9-verification.json"
+        },
+        "web": {
+          "status": "passed",
+          "passed": 121,
+          "total": 121,
+          "evidence": "releases/0.0.9-verification.json"
+        },
+        "appSmoke": {
+          "status": "passed",
+          "passed": 100,
+          "failed": 0,
+          "evidence": "releases/0.0.9-verification.json"
+        },
+        "releaseIntegrity": {
+          "status": "passed",
+          "evidence": "releases/0.0.9-verification.json"
+        }
+      },
+      "delivery": {
+        "location": "local",
+        "artifact": "dist/OpenBot-0.0.9-arm64.dmg",
+        "sha256": "a9f86e2da67b26fb07e6f045a8e277bfb212485f6c738eb33b8a1d9b010dd6e8",
+        "bytes": 158143942
+      },
+      "publication": {
+        "githubRelease": "deferred-by-user"
+      },
+      "backfilled": true,
+      "backfillNote": "0.0.9 was released and tagged (7207f29, v0.0.9) but its entry was overwritten when 0.0.10 became current; re-created from releases/0.0.9-verification.json instead of leaving a hole in the history."
+    },
+    {
+      "version": "0.0.10",
+      "iteration": 7,
+      "stage": "preview",
+      "status": "superseded",
+      "date": "2026-10-19",
+      "line": "main",
+      "repository": "https://github.com/Harzva/openbot",
+      "repositoryVisibility": "private",
+      "features": [
+        "action budget and postcondition verdicts surfaced in the interface (src/run-summary.js): one line under every tool-run reply and a per-run list in the audit drawer, written onto the persisted message so it survives a restart",
+        "usage ledger (src/usage.js): every model call counted per day, per bot and cumulatively; a call without usage is unmeasured, never zero; cost stays null until the user fills in prices, and prices never apply retroactively",
+        "streaming requests explicitly ask for usage (stream_options.include_usage) with one retry when a gateway rejects the field, so the ledger is not silently empty",
+        "Jarvis status row carries today's usage; settings can store input/output price per provider config",
+        "channel replies and channel-side summaries book into the same ledger through a ChannelHub onUsage hook"
+      ],
+      "framework": {
+        "id": "pi",
+        "package": "@earendil-works/pi-agent-core",
+        "version": "1.3.0",
+        "adapterVersion": "0.1.0",
+        "updatePolicy": "verified-release"
+      },
+      "validation": {
+        "unit": {
+          "status": "passed",
+          "passed": 756,
+          "total": 756,
+          "command": "npm test",
+          "evidence": "releases/0.0.10-verification.json"
+        },
+        "web": {
+          "status": "passed",
+          "passed": 121,
+          "total": 121,
+          "command": "npm run test:web",
+          "evidence": "releases/0.0.10-verification.json"
+        },
+        "packagedNative": {
+          "status": "passed",
+          "passed": 24,
+          "total": 24,
+          "command": "OPENBOT_E2E_APP=<packaged 0.0.10>/Contents/MacOS/OpenBot node test/computer-use.e2e.js",
+          "evidence": "releases/0.0.10-verification.json",
+          "note": "source-tree run of the same suite also passed 24/24; two checks added this round for the run line and the audit list"
+        },
+        "appSmoke": {
+          "status": "passed",
+          "passed": 100,
+          "failed": 0,
+          "command": "npm run test:app",
+          "evidence": "releases/0.0.10-verification.json"
+        },
+        "otherNative": {
+          "status": "passed",
+          "command": "npm run test:usage / test:taskpush / test:webhook / test:telegram / test:primary / test:avatars / test:chat-layout / test:desktop-companion / test:dialog-layout",
+          "passed": {
+            "usage": 20,
+            "taskPush": 28,
+            "webhook": 15,
+            "telegram": 15,
+            "primary": 25,
+            "avatars": 4,
+            "characterFamily": 43,
+            "chatLayout": 16,
+            "desktopCompanion": 16,
+            "dialogLayout": 50
+          },
+          "evidence": "releases/0.0.10-verification.json"
+        },
+        "releaseIntegrity": {
+          "status": "passed",
+          "command": "npm run test:release",
+          "evidence": "releases/0.0.10-verification.json",
+          "checks": [
+            "runtime source/ASAR fingerprint",
+            "87 production dependency packages",
+            "ad-hoc signature",
+            "DMG integrity",
+            "read-only mounted App matches build"
+          ]
+        },
+        "packagedLiveProviders": {
+          "status": "not-run",
+          "note": "Paid real-provider suite not re-run in 0.0.10. 0.0.4 evidence remains FAILED 7/8; surfacing the budget does not make the model accurate.",
+          "evidence": "releases/0.0.4-verification.json"
+        }
+      },
+      "artifacts": [
+        {
+          "kind": "macOS-arm64-dmg",
+          "file": "OpenBot-0.0.10-arm64.dmg",
+          "status": "local-delivered",
+          "sha256": "2f999636962076f24252c06c3e701f2da4b2d14318a1423a5ab122d76d5884ae",
+          "bytes": 158160339
+        }
+      ],
+      "limitations": [
+        "Browser work screens remain Chromium rather than full operating-system desktops.",
+        "Real-provider vision acceptance is still FAILED 7/8 from 0.0.4 (Qwen re-requested an identical click after the state changed); this version did not re-run it.",
+        "Completion conditions read the page's own statements; they do not verify backend state (no order id is checked).",
+        "Cost is local bookkeeping, not reconciliation: it is never compared against a provider invoice, and the UI must not call it a bill.",
+        "Local CLI executors still report no token counts and are booked as unmeasured.",
+        "Jarvis mode is unverified on phone-width screens; dispatch and channel messages still land in the main thread.",
+        "The repository holds a diverged second line (codex/* branches) with its own numbering; nothing here is merged with it, so features of the two lines cannot substitute for each other."
+      ],
+      "verifiedAt": "2026-10-18T19:40:00+00:00",
+      "runtimeSourceCommit": "9c5b16e",
+      "sourceSha256": "e40721e0016fb5f03332b93244355bd91a910451135d11782f3b600bcd4d8131",
+      "productionSha256": "74ea31aa2b4720cc816da314c860a447fe23c28b2d680a8280ef59ce1225e50b",
+      "redSuites": [],
+      "numberingNote": "0.0.5-0.0.7 are consumed and tagged by the parallel codex/* line; main skipped them so one version string never maps to two artifacts.",
+      "acceptanceDecision": "Deliver the main-line 0.0.10 preview locally: usage ledger, explicit stream usage and the surfacing of action budget / postcondition into the interface verified through four gates with no red suites on both source tree and packaged bundle. Real-provider vision matrix is not green and was not re-run.",
+      "sourceCommit": "9c5b16e",
+      "sourceRef": "refs/tags/v0.0.10",
+      "tag": "v0.0.10",
+      "deliveredAt": "2026-10-18T19:40:00+00:00",
+      "delivery": {
+        "kind": "local",
+        "status": "delivered",
+        "dmg": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/grok-bot-desktop/dist/OpenBot-0.0.10-arm64.dmg",
         "assetsVerified": true
       },
       "publication": {
