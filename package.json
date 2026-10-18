@@ -27,7 +27,9 @@
     "test:primary": "node test/primary-bot.e2e.js",
     "test:usage": "node test/usage.e2e.js",
     "test:onboarding": "node test/onboarding.e2e.js",
-    "test:groups": "node test/sidebar-groups.e2e.js"
+    "test:groups": "node test/sidebar-groups.e2e.js",
+    "plan": "node scripts/plan.js",
+    "plan:check": "node scripts/plan.js check"
   },
   "devDependencies": {
     "@electron/packager": "^20.3.0",

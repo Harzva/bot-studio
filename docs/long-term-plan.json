@@ -1,0 +1,199 @@
+{
+  "version": 1,
+  "updatedAt": "2026-10-19",
+  "说明": "长期计划台账：每小时自动推进读这一份，按 P0→P2 与依赖算出下一条。人看的细节仍在 docs/todo.md、docs/roadmap.md、docs/development-plan.md；这里只记「有哪些目标、什么算做完、证据在哪」。新增条目直接加进 items，顺序即同优先级内的先后。",
+  "items": [
+    {
+      "id": "release-0.0.12",
+      "title": "把侧栏分组打成 0.0.12 并在打包产物上复验",
+      "track": "交付",
+      "priority": "P0",
+      "size": "S",
+      "status": "todo",
+      "dependsOn": [],
+      "acceptance": "版本号、CHANGELOG、manifest 同步到 0.0.12；dmg 出包且 release-check 通过；打包产物上 test:groups 15/15、App 冒烟 100/0；证据写进 releases/0.0.12-verification.json。",
+      "ref": "docs/todo.md#C-侧栏分组"
+    },
+    {
+      "id": "mobile-first-screen",
+      "title": "手机窄屏首屏：主 bot 一眼可见、可直接进对话",
+      "track": "A2",
+      "priority": "P0",
+      "size": "M",
+      "status": "todo",
+      "dependsOn": [],
+      "acceptance": "390×844 下首屏不滚动即可看到主 bot 并点进主对话；bot 列表收成一条时主 bot 入口常驻；桌面宽度布局不变（chat-layout 仍 16/16）；新增真 Electron 断言 + 截图 docs/app-mobile-first.png。",
+      "ref": "docs/todo.md#A2-手机端首屏"
+    },
+    {
+      "id": "primary-console",
+      "title": "主 bot 会话里显示它统管的东西",
+      "track": "A3",
+      "priority": "P0",
+      "size": "S",
+      "status": "todo",
+      "dependsOn": [],
+      "acceptance": "主 bot 会话能看到：几个 bot、几个在跑的派单、几条渠道在线；数字来自主进程事实（IPC），拿不到就写「未知」而不是 0；有单测与一项界面断言。",
+      "ref": "docs/todo.md#A3-主-bot-是管理入口"
+    },
+    {
+      "id": "honest-degradation",
+      "title": "没 Key / 没执行器 / 没渠道时，主 bot 如实说缺什么",
+      "track": "B3",
+      "priority": "P0",
+      "size": "M",
+      "status": "todo",
+      "dependsOn": ["primary-console"],
+      "acceptance": "三种缺失各有一条回复：说清缺什么 + 给一步可做的动作；测试断言不出现「已派单 / 已完成 / 已接入」这类假成功；不因为没有 Key 就崩或空转。",
+      "ref": "docs/todo.md#B3-边界"
+    },
+    {
+      "id": "l3-cross-restart-promise",
+      "title": "L3：跨重启记得答应过的事，并知道上次做到哪",
+      "track": "F/L3",
+      "priority": "P0",
+      "size": "L",
+      "status": "todo",
+      "dependsOn": [],
+      "acceptance": "关掉再打开，bot 能说出昨天答应的事与上次进度；中断的派单不静默重放副作用动作；真 Electron 端到端（源码 + 打包产物）各一遍。",
+      "ref": "docs/todo.md#L3-一个长期存在的实体"
+    },
+    {
+      "id": "l3-permission-ledger",
+      "title": "L3：权限与记账在重启后仍可查",
+      "track": "F/L3",
+      "priority": "P0",
+      "size": "M",
+      "status": "todo",
+      "dependsOn": ["l3-cross-restart-promise"],
+      "acceptance": "删 bot、解绑渠道等越权请求在没有同意时必被拒；允许 / 拒绝 / 中止三类记录重启后查得到，字段含 bot、轮次、动作标识。",
+      "ref": "docs/todo.md#L3-一个长期存在的实体"
+    },
+    {
+      "id": "l3-identity-boundary",
+      "title": "L3：换渠道不串台，同 bot 多会话有边界",
+      "track": "F/L3",
+      "priority": "P0",
+      "size": "M",
+      "status": "todo",
+      "dependsOn": [],
+      "acceptance": "同一 bot 在两个渠道/两个会话里的历史与记忆按边界隔离；换设备或换渠道后读不到别人的上下文；有断言而不是口头说明。",
+      "ref": "docs/todo.md#L3-一个长期存在的实体"
+    },
+    {
+      "id": "l4-expand-accountability",
+      "title": "L4：随时展开就能看到谁在干什么、花了多少、谁批的",
+      "track": "F/L4",
+      "priority": "P0",
+      "size": "M",
+      "status": "todo",
+      "dependsOn": ["l3-permission-ledger"],
+      "acceptance": "展开一次就能看到实体列表、各自进度、花费与审批记录；数据有实际执行证据（不是空表）；缺数据时标「未知」。",
+      "ref": "docs/todo.md#L4-多个实体的分工与问责"
+    },
+    {
+      "id": "vision-matrix-paid",
+      "title": "真实模型视觉矩阵重跑（0.0.4 留下的 FAILED 7/8）",
+      "track": "F/验收",
+      "priority": "P0",
+      "size": "M",
+      "status": "blocked",
+      "blockedReason": "要花真钱调供应商，自动化不擅自付费；需要用户点头并给可用 Key/额度",
+      "dependsOn": [],
+      "acceptance": "固定模型、固定画面、固定任务重跑，结果如实登记；不改口、不用重跑掩盖失败。",
+      "ref": "docs/todo.md#0.0.8-预览范围"
+    },
+    {
+      "id": "status-line-budget",
+      "title": "状态行补预算上限与事前花费提示",
+      "track": "B1/B3",
+      "priority": "P1",
+      "size": "S",
+      "status": "todo",
+      "dependsOn": [],
+      "acceptance": "贾维斯状态行能看到本轮动作预算与剩余；发车前给出「大概还要花多少」的量级或明说估不出；预算耗尽时停止新增动作并说明。",
+      "ref": "docs/todo.md#B1-形态本身"
+    },
+    {
+      "id": "mobile-route-decide",
+      "title": "手机端路线二选一并写下决策",
+      "track": "E",
+      "priority": "P1",
+      "size": "S",
+      "status": "todo",
+      "dependsOn": [],
+      "acceptance": "在 docs/mobile.md 写清 PWA 还是原生壳、复用哪些渲染层、第一刀切什么、不做什么；选择有理由，后续条目能直接接上。",
+      "ref": "docs/todo.md#E-手机端-app"
+    },
+    {
+      "id": "group-drag",
+      "title": "侧栏分组：拖拽换组与组顺序",
+      "track": "C",
+      "priority": "P1",
+      "size": "M",
+      "status": "todo",
+      "dependsOn": [],
+      "acceptance": "能把 bot 拖进/拖出分组、能拖动组顺序；拖完落盘，重启还在；刷新后顺序不跳；纯函数层有单测，界面有断言。",
+      "ref": "docs/todo.md#C-侧栏分组"
+    },
+    {
+      "id": "new-install-onboarding",
+      "title": "新装是否也走首屏清单（现在是直接种一个「我的 OpenBot」）",
+      "track": "B/取舍",
+      "priority": "P2",
+      "size": "S",
+      "status": "blocked",
+      "blockedReason": "产品取舍未定：空态清单 vs 直接给一个能聊的起点，两者只能选一个默认",
+      "dependsOn": [],
+      "acceptance": "定下默认行为并写进 docs/onboarding.md；相应 e2e 同步（现有 6 套依赖种子 bot 的装置）。",
+      "ref": "docs/todo.md#0.0.11-预览范围"
+    },
+    {
+      "id": "qr-login",
+      "title": "扫码类登录复用虚拟屏幕，不碰用户密码",
+      "track": "D",
+      "priority": "P2",
+      "size": "M",
+      "status": "todo",
+      "dependsOn": [],
+      "acceptance": "登录页在 bot 自己的屏幕里打开，用户扫码完成；密码不出现在任何日志/状态/截图留存里；失败如实报。",
+      "ref": "docs/todo.md#D-应用交接--connector"
+    },
+    {
+      "id": "bidirectional-app-msg",
+      "title": "双向应用消息（企微 / 钉钉 / 飞书）",
+      "track": "D",
+      "priority": "P2",
+      "size": "L",
+      "status": "blocked",
+      "blockedReason": "需要企业应用凭证、可信 IP 或公网回调，本机没有，无法验收",
+      "dependsOn": [],
+      "acceptance": "至少一家完成真实往返：应用发消息 → 收进渠道会话 → 回复回到应用；断线能恢复，重复消息不重放。",
+      "ref": "docs/todo.md#D-应用交接--connector"
+    },
+    {
+      "id": "merge-two-lines",
+      "title": "main 线与 codex 线合并",
+      "track": "工程",
+      "priority": "P2",
+      "size": "L",
+      "status": "blocked",
+      "blockedReason": "要用户拍板保留哪些能力；两条线互不包含，贸然合并会丢模块",
+      "dependsOn": [],
+      "acceptance": "差异清单 + 合并顺序 + 每步回归；合完 verify 与全部 e2e 绿。",
+      "ref": "docs/todo.md"
+    },
+    {
+      "id": "signing-notarize",
+      "title": "Developer ID 签名与公证",
+      "track": "交付",
+      "priority": "P2",
+      "size": "M",
+      "status": "blocked",
+      "blockedReason": "需要 Apple Developer 账号与证书，本机没有",
+      "dependsOn": [],
+      "acceptance": "dmg 签名可验证、公证通过、Gatekeeper 首次打开不拦；release-check 检查签名链。",
+      "ref": "docs/roadmap.md"
+    }
+  ]
+}
