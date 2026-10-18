@@ -7,6 +7,7 @@
 - 图从保留的全局任务生成，包含已不在 Bot 列表中的任务；活动和待保存任务优先，展示范围有界。
 - 不将 ActionLedger 的父 action ID 当作派单任务父子关系；不新增调度、权限或市场。
 - 开发验证与本地提交单独记录，不覆盖已交付0.4.1标签与产物，也不提前创建新发布标签。
+- 单元732/732、Web125/125、实际开发包原生21/21通过；真实主Bot派单、手动派单与冷启动来源保持已核对，查看图不新增模型请求。未运行付费模型测试。开发包位于`outputs/delegation-graph-development/`，[候选验收](releases/candidates/delegation-graph-verification.json)独立记录。
 
 以真实变更和验收登记版本。当前 0.4.1 为第 10 次本地预览交付，包含已知的真实模型健康自检失败。GitHub 上传按用户要求暂缓，最近登记的 GitHub 发布为 0.0.3。后续为 0.5.0 收口与 0.6.0 可用骨架预发布，旧长计划归档。实际状态见[发布清单](releases/manifest.json)，后续见[简化计划](docs/development-plan.md)。历史失败与产物原样保留。
 

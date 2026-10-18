@@ -1,0 +1,452 @@
+{
+  "schemaVersion": 1,
+  "product": "OpenBot",
+  "feature": "task-delegation-graph",
+  "applicationVersion": "0.4.1",
+  "stage": "unreleased-development",
+  "status": "verified-development-candidate",
+  "generatedAt": "2026-10-18T09:37:53.056841+00:00",
+  "sourceCommit": "3ab842db2765bf4201d7046576f8bc14c573152f",
+  "sourceBranch": "codex/delegation-graph",
+  "sourceSha256": "cdb7603baa5c27bcdff438b71eef8f713483592141ed43efc82a95412701f4d1",
+  "productionSha256": "74ea31aa2b4720cc816da314c860a447fe23c28b2d680a8280ef59ce1225e50b",
+  "baseReleaseTag": "v0.4.1",
+  "baseReleaseCommit": "7cd939907d290692b43bb7aff021f4ce71517a2c",
+  "baseReleaseUnchanged": true,
+  "newReleaseTagCreated": false,
+  "githubPublished": false,
+  "checks": {
+    "unit": {
+      "status": "passed",
+      "passed": 732,
+      "total": 732,
+      "logSha256": "3eee8d975f84f8072cc9cf875a866e28026ba82b6eb56786612d121ad2cc2f03"
+    },
+    "web": {
+      "status": "passed",
+      "passed": 125,
+      "total": 125,
+      "logSha256": "2fcc4f36e823e47cfc8344fcef37b1c86a7065268b9308e13e45488cb809d904"
+    },
+    "packagedNative": {
+      "status": "passed",
+      "passed": 21,
+      "total": 21
+    },
+    "releaseIntegrity": {
+      "status": "passed",
+      "productionDependencies": 87
+    },
+    "ui": {
+      "status": "passed"
+    }
+  },
+  "packagedNative": {
+    "ok": true,
+    "version": "0.4.1",
+    "versionMeaning": "Actual packaged App 0.4.1; runtime source fingerprint verified",
+    "actualBuild": {
+      "version": "0.4.1",
+      "packaged": true,
+      "appPath": "/private/var/folders/t5/7s2qd_ds6fz40jv3r39nb8n40000gn/T/grokbot-build-1792315809/OpenBot-darwin-arm64/OpenBot.app/Contents/Resources/app.asar",
+      "userData": "/var/folders/t5/7s2qd_ds6fz40jv3r39nb8n40000gn/T/openbot-cu-user-URtXGG",
+      "executablePath": "/private/var/folders/t5/7s2qd_ds6fz40jv3r39nb8n40000gn/T/grokbot-build-1792315809/OpenBot-darwin-arm64/OpenBot.app/Contents/MacOS/OpenBot",
+      "runtimeSha256": "3dd90c476e6d015175922d7bfc848bc81141845ae6c87e7723be8c279e43ff6f",
+      "packageIdentity": {
+        "name": "openbot",
+        "version": "0.4.1",
+        "main": "main.js",
+        "dependencies": {
+          "@earendil-works/pi-agent-core": "1.3.0",
+          "@earendil-works/pi-ai": "1.3.0"
+        }
+      },
+      "buildInfoVersion": "0.4.1",
+      "embeddedSourceSha256": "cdb7603baa5c27bcdff438b71eef8f713483592141ed43efc82a95412701f4d1",
+      "sourceSha256": "cdb7603baa5c27bcdff438b71eef8f713483592141ed43efc82a95412701f4d1",
+      "candidateSource": false,
+      "versionMeaning": "Actual packaged App 0.4.1; runtime source fingerprint verified"
+    },
+    "candidateSource": false,
+    "selectedExecutable": "/var/folders/t5/7s2qd_ds6fz40jv3r39nb8n40000gn/T/grokbot-build-1792315809/OpenBot-darwin-arm64/OpenBot.app/Contents/MacOS/OpenBot",
+    "sourceRoot": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/delegation-graph-dev",
+    "sourceSha256": "cdb7603baa5c27bcdff438b71eef8f713483592141ed43efc82a95412701f4d1",
+    "environment": "real isolated packaged App/Chromium with owned local model and CLI fixtures; no paid provider verification",
+    "delegationEvidence": {
+      "botTaskId": "task_mvdmlmuwm914",
+      "manualTaskId": "task_mvdmln8rlqmt",
+      "parentRunId": "st_mvdmlmcu8w1",
+      "parentTaskId": "action_48f9cc74-e017-4669-90d6-e66a4183b151",
+      "graphReadOnly": true,
+      "nativeMinimumWidth": 980,
+      "graphs": [
+        [
+          {
+            "taskId": "task_mvdmlmuwm914",
+            "actorId": "actor:bot:alpha",
+            "sourceName": "环环 · Alpha",
+            "taskText": "组织验收已完成交给验收资料员· 本机测试执行器## 结论 FIXTURE_TASK_FINISHED",
+            "known": "true",
+            "detail": "任务详情\n组织验收\n已完成\n发起者\n环环 · Alpha\n接收 Bot\n验收资料员\n执行器\n本机测试执行器\n结果摘要\n## 结论 FIXTURE_TASK_FINISHED\n打开原 Bot 会话"
+          },
+          {
+            "taskId": "task_mvdmln8rlqmt",
+            "actorId": "actor:user",
+            "sourceName": "你",
+            "taskText": "手动派单来源验收已完成交给验收资料员· 本机测试执行器## 结论 FIXTURE_TASK_FINISHED",
+            "known": "true",
+            "detail": "任务详情\n手动派单来源验收\n已完成\n发起者\n你\n接收 Bot\n验收资料员\n执行器\n本机测试执行器\n结果摘要\n## 结论 FIXTURE_TASK_FINISHED\n打开原 Bot 会话"
+          }
+        ],
+        [
+          {
+            "taskId": "task_mvdmlmuwm914",
+            "actorId": "actor:bot:alpha",
+            "sourceName": "环环 · Alpha",
+            "taskText": "组织验收已完成交给验收资料员· 本机测试执行器## 结论 FIXTURE_TASK_FINISHED",
+            "known": "true",
+            "detail": "任务详情\n组织验收\n已完成\n发起者\n环环 · Alpha\n接收 Bot\n验收资料员\n执行器\n本机测试执行器\n结果摘要\n## 结论 FIXTURE_TASK_FINISHED\n打开原 Bot 会话"
+          },
+          {
+            "taskId": "task_mvdmln8rlqmt",
+            "actorId": "actor:user",
+            "sourceName": "你",
+            "taskText": "手动派单来源验收已完成交给验收资料员· 本机测试执行器## 结论 FIXTURE_TASK_FINISHED",
+            "known": "true",
+            "detail": "任务详情\n手动派单来源验收\n已完成\n发起者\n你\n接收 Bot\n验收资料员\n执行器\n本机测试执行器\n结果摘要\n## 结论 FIXTURE_TASK_FINISHED\n打开原 Bot 会话"
+          }
+        ]
+      ]
+    },
+    "restartEvidence": {
+      "hostId": "local_4bd2b545-6c7c-499c-83c2-846da039e4c5",
+      "hostAvailable": true,
+      "runIds": [
+        "st_mvdmlktb1yc",
+        "st_mvdmll0rkn2",
+        "st_mvdmlloexdw",
+        "st_mvdmlmcu8w1",
+        "st_mvdmlodi16b",
+        "task_mvdmlmuwm914",
+        "task_mvdmln8rlqmt"
+      ],
+      "actionTaskIds": [
+        "action_1ad4561b-cf3c-45b2-91b4-2e21bf9a887d",
+        "action_48f9cc74-e017-4669-90d6-e66a4183b151",
+        "action_69667cf7-1ed2-42fa-b2c5-5aa39fa417ee",
+        "action_9d912d90-6e0c-4f12-965e-b1975fae881f",
+        "action_f84ff891-855b-4760-b8d7-35cd0dfc405c"
+      ],
+      "dispatchedTaskIds": [
+        "task_mvdmlmuwm914",
+        "task_mvdmln8rlqmt"
+      ],
+      "modelCountsUnchanged": true
+    },
+    "results": [
+      {
+        "name": "默认工具执行内核为固定版本 Pi Agent",
+        "ok": true
+      },
+      {
+        "name": "桌面聊天默认显示进度、隐藏工具细节",
+        "ok": true
+      },
+      {
+        "name": "模型与Harness实际最小自检后才标为健康",
+        "ok": true
+      },
+      {
+        "name": "模型收到真实截图的图像内容块和工具目录",
+        "ok": true
+      },
+      {
+        "name": "接管废弃旧AI点击，同时另一Bot继续完成",
+        "ok": true
+      },
+      {
+        "name": "真实Chromium分区的登录存储互不串台",
+        "ok": true
+      },
+      {
+        "name": "交还后重新观察，再执行新决定，未重放旧动作",
+        "ok": true
+      },
+      {
+        "name": "拒绝后不执行副作用，也不重复弹授权",
+        "ok": true
+      },
+      {
+        "name": "两个Bot分别使用Pi与OpenBot循环，模型与内核不串台",
+        "ok": true
+      },
+      {
+        "name": "Pi与原有循环均拦截同批重复输入，第二次不请求授权或执行",
+        "ok": true
+      },
+      {
+        "name": "授权与拒绝已持久化，真实多步token累计",
+        "ok": true
+      },
+      {
+        "name": "一句话新建Bot、启动真实本机测试进程并读回结论",
+        "ok": true
+      },
+      {
+        "name": "原生CLI子任务可追溯父任务和派单批准，未虚构浏览器屏幕归属",
+        "ok": true
+      },
+      {
+        "name": "手动UI派单真实执行并记录你为来源，不继承Bot父轮次或派单批准",
+        "ok": true
+      },
+      {
+        "name": "原生委派图显示Alpha与人与真实接收Bot和结果，详情及窄窗口可用且只读",
+        "ok": true
+      },
+      {
+        "name": "撤销主角色立即停止跨Bot屏幕任务，交还后不再读图或点击",
+        "ok": true
+      },
+      {
+        "name": "最终工具结论持久化且每轮只保存一次",
+        "ok": true
+      },
+      {
+        "name": "更换主Bot并冷启动后仍保留Alpha与手动来源，图关系未改写且不重跑模型",
+        "ok": true
+      },
+      {
+        "name": "冷启动恢复主Bot、执行结论和审计，未自动重跑",
+        "ok": true
+      },
+      {
+        "name": "冷启动保留同一本机执行身份与可用性，未重新生成主机归属",
+        "ok": true
+      },
+      {
+        "name": "显示偏好经真实IPC落盘并在冷启动后恢复",
+        "ok": true
+      }
+    ],
+    "requests": [
+      {
+        "model": "fixture-a",
+        "step": 1,
+        "images": 0,
+        "tools": 27
+      },
+      {
+        "model": "fixture-a",
+        "step": 2,
+        "images": 1,
+        "tools": 27
+      },
+      {
+        "model": "fixture-b",
+        "step": 1,
+        "images": 0,
+        "tools": 6
+      },
+      {
+        "model": "fixture-b",
+        "step": 2,
+        "images": 1,
+        "tools": 6
+      },
+      {
+        "model": "fixture-b",
+        "step": 3,
+        "images": 2,
+        "tools": 6
+      },
+      {
+        "model": "fixture-a",
+        "step": 3,
+        "images": 2,
+        "tools": 27
+      },
+      {
+        "model": "fixture-a",
+        "step": 4,
+        "images": 2,
+        "tools": 27
+      },
+      {
+        "model": "fixture-deny",
+        "step": 1,
+        "images": 0,
+        "tools": 6
+      },
+      {
+        "model": "fixture-deny",
+        "step": 2,
+        "images": 0,
+        "tools": 6
+      },
+      {
+        "model": "fixture-deny",
+        "step": 3,
+        "images": 0,
+        "tools": 6
+      },
+      {
+        "model": "fixture-manage",
+        "step": 1,
+        "images": 1,
+        "tools": 27
+      },
+      {
+        "model": "fixture-manage",
+        "step": 2,
+        "images": 1,
+        "tools": 27
+      },
+      {
+        "model": "fixture-manage",
+        "step": 3,
+        "images": 1,
+        "tools": 27
+      },
+      {
+        "model": "fixture-manage",
+        "step": 4,
+        "images": 1,
+        "tools": 27
+      },
+      {
+        "model": "fixture-manage",
+        "step": 5,
+        "images": 1,
+        "tools": 27
+      },
+      {
+        "model": "fixture-scope",
+        "step": 1,
+        "images": 1,
+        "tools": 27
+      },
+      {
+        "model": "fixture-scope",
+        "step": 2,
+        "images": 2,
+        "tools": 27
+      }
+    ]
+  },
+  "uiReview": {
+    "status": "passed",
+    "sourceSha256": "cdb7603baa5c27bcdff438b71eef8f713483592141ed43efc82a95412701f4d1",
+    "packaged": true,
+    "applicationVersion": "0.4.1",
+    "stage": "unreleased-development",
+    "images": [
+      "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/delegation-graph/final-verification/native-graph/delegation-graph-native.png",
+      "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/delegation-graph/final-verification/native-graph/delegation-graph-native-narrow.png"
+    ],
+    "notes": [
+      "Read-only pixel review of the packaged native development candidate; the App was not launched and production files were not edited.",
+      "The native screenshots are 1280x820 and 980x820; the tested native minimum width is 980.",
+      "Both screenshots show two real source groups, user and 环环 · Alpha, with one real task each; task cards and details show the receiving Bot, local test executor, completed status, fixture result, and original-Bot session action.",
+      "The wide and 980px views preserve the existing sidebar/chat layout, show the task drawer without horizontal overflow or clipped graph content, and keep the selected task detail readable.",
+      "The native worker run passed 21/21; Web 900px verification was previously passed separately."
+    ]
+  },
+  "packageIntegrity": {
+    "ok": true,
+    "version": "0.4.1",
+    "app": "/var/folders/t5/7s2qd_ds6fz40jv3r39nb8n40000gn/T//grokbot-build-1792315809/OpenBot-darwin-arm64/OpenBot.app",
+    "dmg": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/delegation-graph-dev/dist/OpenBot-0.4.1-arm64.dmg",
+    "sourceSha256": "cdb7603baa5c27bcdff438b71eef8f713483592141ed43efc82a95412701f4d1",
+    "dependencyCount": 87,
+    "productionSha256": "74ea31aa2b4720cc816da314c860a447fe23c28b2d680a8280ef59ce1225e50b",
+    "dmgSha256": "f2f8926d0eb2d686b97692cca332b70e75194f6d9da8ed1440fe9d006707b423",
+    "signature": "ad-hoc; not notarized"
+  },
+  "dmgMount": {
+    "version": "0.4.1",
+    "status": "passed",
+    "readonly": true,
+    "generatedAt": "2026-10-18T09:33:35.032774+00:00",
+    "dmgSha256": "f2f8926d0eb2d686b97692cca332b70e75194f6d9da8ed1440fe9d006707b423",
+    "files": [
+      {
+        "file": "Contents/Resources/app.asar",
+        "sha256": "1c4a9fe89fb77e3cf4eabbecc3b9d3832cf405d21432a957d499a2663f651261",
+        "matchesBuiltApp": true
+      },
+      {
+        "file": "Contents/MacOS/OpenBot",
+        "sha256": "b4f6657ac56314f8ecf21133cfe2b1dd76ead809c87c081d4fd441dd4e836775",
+        "matchesBuiltApp": true
+      },
+      {
+        "file": "Contents/Info.plist",
+        "sha256": "77649c36644e670d237c204bb19fcc9cfbae45aa281febd84a0edb17f62b6caa",
+        "matchesBuiltApp": true
+      }
+    ],
+    "codesign": "passed",
+    "mountPoint": "/var/folders/t5/7s2qd_ds6fz40jv3r39nb8n40000gn/T/openbot-graph-readonly-xcinx_yd",
+    "detached": true
+  },
+  "ownedBuildImageCleanup": {
+    "status": "cleaned-owned-build-image",
+    "imagePath": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/delegation-graph-dev/dist/.OpenBot-0.4.1-arm64.1792315809.dmg",
+    "device": "/dev/disk8",
+    "processId": null,
+    "otherImagesTouched": false,
+    "reason": "The exact temporary image created by this build remained attached and held the renamed final DMG open. Only this owned image was detached before sequential verification."
+  },
+  "paidProviders": {
+    "status": "not_run",
+    "automaticReruns": 0,
+    "reason": "Graph and dispatch-provenance verification uses owned local model/CLI fixtures; no paid provider acceptance is claimed or copied from the base release."
+  },
+  "priorAttempts": [
+    {
+      "status": "failed",
+      "log": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/delegation-graph/final-verification/prior-attempts/hdiutil-concurrent-verify.log",
+      "sha256": "8ba3e315dae6a7aec192ebcc3acb25785a5ac7d76cf435e77485a8f279f791a4",
+      "reason": "DMG was held open by the exact temporary image left attached by this build; only the owned image was detached, then sequential checks passed without rebuilding."
+    },
+    {
+      "status": "failed",
+      "log": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/delegation-graph/final-verification/prior-attempts/hdiutil-serial-before-cleanup.log",
+      "sha256": "8ba3e315dae6a7aec192ebcc3acb25785a5ac7d76cf435e77485a8f279f791a4",
+      "reason": "DMG was held open by the exact temporary image left attached by this build; only the owned image was detached, then sequential checks passed without rebuilding."
+    }
+  ],
+  "credentialScans": {
+    "development": {
+      "status": "passed",
+      "privateCredentialCount": 2,
+      "sourceFileCount": 171,
+      "leakCount": 0,
+      "leakPaths": []
+    },
+    "app": {
+      "status": "passed",
+      "privateCredentialCount": 2,
+      "appAsarLeakCount": 0
+    },
+    "sourceArchive": {
+      "status": "passed",
+      "privateCredentialCount": 2,
+      "archiveEntries": 171,
+      "runtimeFilesMatched": 46,
+      "credentialLeakCount": 0,
+      "sourceCommit": "3ab842db2765bf4201d7046576f8bc14c573152f",
+      "sourceArchiveSha256": "7e39519288b6889d356b5889883e1e0d48c51d2e55062d12c7e000e4dc0817a7"
+    }
+  },
+  "limitations": [
+    "Graph covers retained tasks and loaded audit runs, not complete history.",
+    "At most 60 tasks are drawn; active and pending-result tasks have priority and omitted count is shown.",
+    "parentTaskId is an ActionLedger identifier, not a TaskBoard parent; no unrecorded CLI ancestry is drawn.",
+    "This is a development candidate based on application version 0.4.1, not a replacement for the frozen v0.4.1 release.",
+    "Mac arm64 package is ad-hoc signed and not Apple notarized."
+  ],
+  "sourceArchiveNote": "Source ZIP is generated from the actual feature commit and all 46 runtime files match the tested build. Candidate verification is a separate sidecar.",
+  "deliveryDirectory": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/outputs/delegation-graph-development"
+}
