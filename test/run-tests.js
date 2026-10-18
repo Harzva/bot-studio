@@ -43,6 +43,9 @@ const executionLineageTest = require('./execution-lineage.test');
 const nativePermissionTest = require('./native-permission.test');
 const botLifecycleTest = require('./bot-lifecycle.test');
 const connectionRoutingTest = require('./connection-routing.test');
+const fleetHygieneTest = require('./fleet-hygiene.test');
+const fleetHygieneIntegrationTest = require('./fleet-hygiene-integration.test');
+const profileStateTest = require('./profile-state.test');
 
 // A pending Promise alone does not keep Node alive. Keep a bounded failure
 // guard so an unfulfilled fixture cannot silently exit 0 without a summary.
@@ -85,6 +88,9 @@ const watchdog = setTimeout(() => { console.error('FATAL: unit suite did not fin
   all = all.concat(await nativePermissionTest.run());
   all = all.concat(await botLifecycleTest.run());
   all = all.concat(await connectionRoutingTest.run());
+  all = all.concat(await fleetHygieneTest.run());
+  all = all.concat(await fleetHygieneIntegrationTest.run());
+  all = all.concat(await profileStateTest.run());
 
   const fails = all.filter((r) => r.startsWith('FAIL'));
   console.log(all.join('\n'));

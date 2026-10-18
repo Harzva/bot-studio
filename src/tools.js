@@ -20,6 +20,8 @@
  */
 'use strict';
 
+const fleetHygiene = require('./fleet-hygiene');
+
 const LIMITS = {
   maxSteps: 8,          // 一轮对话最多几个「模型 → 工具」往返
   maxErrors: 3,         // 连续工具出错上限，超了就停（模型在瞎试）
@@ -94,10 +96,47 @@ const TOOLS = [
         name: b.name,
         primary: !!b.primary,
         group: b.groupId || '',
+        title: typeof b.title === 'string' ? b.title : '',
+        section: typeof b.section === 'string' ? b.section : '',
         agent: b.agent ? (b.agent.id || '') : '',
         unread: b.unread || 0,
         note: oneLine(b.persona, 60)
       }));
+    }
+  },
+  {
+    name: 'fleet_hygiene',
+    title: '检查舰队命名与职责',
+    risk: RISK.safe,
+    desc: '按命名 v4（Hub/Bot/Studio/Brain，HarvisBrain 合法）只读检查已有 Bot 的名称、角色标题、职责说明和分区。可读取 Bot 空间中的 fleet.manifest.json 对照仓库声明。返回问题与待审阅项，不执行改名或创建；修改已有 Bot 使用 bots_update 等待授权。例行声明不代表定时任务已启用。',
+    params: {
+      type: 'object',
+      properties: {
+        botId: { type: 'string', description: '可选，只查看一个已有 Bot 的问题' },
+        referenceFile: { type: 'string', description: '可选，Bot 文件空间中的 fleet.manifest.json 文件名；不是任意本机路径' },
+        referenceBotId: { type: 'string', description: '可选，该参照文件所属 Bot，默认当前 Bot' }
+      },
+      additionalProperties: false
+    },
+    run: async (args, deps, context) => {
+      const bots = await call(deps, 'listBots', [], context) || [];
+      if (args.botId && !bots.some(bot => bot.id === args.botId)) throw failure('没有这个机器人：' + args.botId, 'NOT_FOUND');
+      if (args.referenceBotId && !args.referenceFile) throw failure('请同时指定参照文件名', 'BAD_ARGS');
+      let reference;
+      if (args.referenceFile) {
+        const owner = args.referenceBotId || (context && context.botId);
+        if (!owner) throw failure('请指定参照文件所属 Bot', 'BAD_ARGS');
+        const file = await call(deps, 'readFile', [owner, args.referenceFile], context);
+        const text = file && file.content;
+        if (typeof text !== 'string' || text.length > 512000) throw failure('参照配置文件为空或过大', 'BAD_ARGS');
+        let manifest;
+        try { manifest = JSON.parse(text); }
+        catch (_) { throw failure('参照配置文件不是有效 JSON', 'BAD_ARGS'); }
+        const inspected = fleetHygiene.inspectManifest(manifest);
+        if (!inspected.ok) throw failure('参照配置无法读取：' + inspected.errors.map(error => error.message).slice(0, 3).join('；'), 'INVALID_FLEET_REFERENCE');
+        reference = inspected.reference;
+      }
+      return fleetHygiene.auditFleet(bots, { reference, botId: args.botId, maxIssues: 8 });
     }
   },
   {
@@ -144,21 +183,23 @@ const TOOLS = [
     name: 'bots_update',
     title: '改机器人配置',
     risk: RISK.confirm,
-    desc: '改某个机器人的配置（人设 / 名字 / 模型）。只传要改的字段。',
+    desc: '修改已有 Bot 的名字、人设职责、模型、角色标题或分区。职责描述使用 persona；title 是角色标签，section 是分区。只传要改的字段，等待用户授权；hygiene 不应通过新建代替改名。',
     params: {
       type: 'object',
       properties: {
         botId: { type: 'string' },
         name: { type: 'string' },
         persona: { type: 'string' },
-        model: { type: 'string' }
+        model: { type: 'string' },
+        title: { type: 'string', maxLength: 80 },
+        section: { type: 'string', maxLength: 80 }
       },
       required: ['botId'],
       additionalProperties: false
     },
     run: async (args, deps, context) => {
       const patch = {};
-      ['name', 'persona', 'model'].forEach((k) => {
+      ['name', 'persona', 'model', 'title', 'section'].forEach((k) => {
         if (typeof args[k] === 'string') patch[k] = args[k];
       });
       if (!Object.keys(patch).length) throw failure('没有要改的字段', 'BAD_ARGS');
@@ -491,9 +532,18 @@ function summarizeCall(name, args) {
   const a = args || {};
   switch (tool ? tool.name : normalizeName(name)) {
     case 'bots_list': return '正在查机器人列表';
+    case 'fleet_hygiene': return '正在检查舰队命名与职责';
     case 'bots_get': return '正在看机器人 ' + oneLine(a.botId, 20) + ' 的配置';
     case 'bots_create': return '正在新建机器人「' + oneLine(a.name, 20) + '」';
-    case 'bots_update': return '正在改机器人 ' + oneLine(a.botId, 20) + ' 的配置';
+    case 'bots_update': {
+      const changes = [];
+      for (const [key, label] of [['name', '名字'], ['title', '角色标题'], ['section', '分区']]) {
+        if (typeof a[key] === 'string') changes.push(label + ' → ' + (oneLine(a[key], 24) || '清空'));
+      }
+      if (typeof a.persona === 'string') changes.push('更新职责说明');
+      if (typeof a.model === 'string') changes.push('更新模型');
+      return '修改机器人 ' + oneLine(a.botId, 20) + '：' + changes.join('；');
+    }
     case 'bots_remove': return '正在删除机器人 ' + oneLine(a.botId, 20);
     case 'primary_get': return '正在确认主 bot';
     case 'primary_set': return '正在把 ' + oneLine(a.botId, 20) + ' 设为主 bot';

@@ -69,6 +69,8 @@ function exportBot(bot, mode) {
   return {
     id: bot.id,
     name: str(bot.name, 40) || bot.id,
+    ...(typeof bot.title === 'string' ? { title: str(bot.title, 80) } : {}),
+    ...(typeof bot.section === 'string' ? { section: str(bot.section, 80) } : {}),
     color: str(bot.color, 20) || '',
     ...(typeof bot.avatar === 'string' && /^[A-Za-z][A-Za-z0-9_-]{0,31}$/.test(bot.avatar)
       ? { avatar: bot.avatar } : {}),
@@ -213,6 +215,8 @@ function importBundle(bundle, state, opts) {
       if (strategy === 'replace') {
         // 只换配置，本机的对话与记忆留着（它们是用户在这台机器上的使用痕迹）
         existing.name = uniqueName(incoming.name, new Set([...names].filter((n) => n !== existing.name))) || existing.name;
+        if (typeof incoming.title === 'string') existing.title = incoming.title;
+        if (typeof incoming.section === 'string') existing.section = incoming.section;
         existing.color = incoming.color || existing.color;
         if (incoming.avatar) existing.avatar = incoming.avatar;
         existing.model = incoming.model || existing.model;

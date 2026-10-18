@@ -1,12 +1,20 @@
 'use strict';
 
 // Renderer snapshots can arrive after a task has written a result. Keep the
-// main-process-owned task results without resurrecting deleted bots.
+// main-process-owned task results and identity metadata without resurrecting
+// bots removed from the renderer's list. UI-editable fields still follow the
+// incoming snapshot.
 function mergeTaskResults(incoming, current) {
   const previous = new Map(((current && current.bots) || []).map((b) => [b.id, b]));
   return { ...incoming, bots: incoming.bots.map((bot) => {
     const old = previous.get(bot.id);
     if (!old) return bot;
+    // Only main-process tools edit these fields. Presence matters: an explicit
+    // empty value must survive a stale snapshot just like a nonempty value.
+    const identity = {};
+    for (const key of ['title', 'section']) {
+      if (Object.hasOwn(old, key)) identity[key] = old[key];
+    }
     const messages = Array.isArray(bot.messages) ? bot.messages.slice() : [];
     const ids = new Set(messages.map((m) => m.id));
     const taskMessages = (old.messages || []).filter((m) => ['task', 'tool-run'].includes(m.kind) && m.id);
@@ -20,7 +28,7 @@ function mergeTaskResults(incoming, current) {
       if (!journalKeys.has(String(j.ts) + ':' + j.text)) memory.journal.push(j);
     });
     memory.journal = memory.journal.slice(-30);
-    return { ...bot, messages, files, memory };
+    return { ...bot, ...identity, messages, files, memory };
   }) };
 }
 

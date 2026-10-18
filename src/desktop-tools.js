@@ -129,7 +129,28 @@ class DesktopTools {
         check(ctx && ctx.signal); admin();
         self.store.ensureSpace(bot.id); self.getState().bots.push(bot); self.save(); return bot;
       },
-      updateBot: (id, patch) => { admin(); Object.assign(self.bot(id), patch); self.save(); return { ok: true, botId: id }; },
+      updateBot: (id, patch, ctx) => {
+        check(ctx && ctx.signal); admin();
+        const bot = self.bot(id), clean = {}, previous = {};
+        for (const [key, limit] of Object.entries({ name: 24, persona: 8000, model: 160, title: 80, section: 80 })) {
+          if (!Object.hasOwn(patch || {}, key)) continue;
+          if (typeof patch[key] !== 'string') fail('配置字段必须是文字：' + key, 'BAD_ARGS');
+          clean[key] = (key === 'persona' ? patch[key] : patch[key].trim()).slice(0, limit);
+          if (key === 'name' && !clean[key]) fail('名字不能为空', 'BAD_ARGS');
+          previous[key] = { present: Object.hasOwn(bot, key), value: bot[key] };
+        }
+        if (!Object.keys(clean).length) fail('没有要改的配置字段', 'BAD_ARGS');
+        Object.assign(bot, clean);
+        try { self.save(); }
+        catch (error) {
+          for (const [key, old] of Object.entries(previous)) {
+            if (old.present) bot[key] = old.value;
+            else delete bot[key];
+          }
+          throw error;
+        }
+        return { ok: true, botId: id };
+      },
       removeBot: async (id, ctx) => {
         admin(); self.bot(id);
         if (id === runnerId || id === self.getState().primaryBotId) fail('请先显式更换主 Bot，再删除旧主 Bot');
