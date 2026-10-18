@@ -8,15 +8,15 @@
     "releaseByIterationCount": false
   },
   "current": {
-    "version": "0.0.6",
-    "iteration": 6,
+    "version": "0.0.7",
+    "iteration": 7,
     "stage": "preview",
-    "status": "released",
+    "status": "verified",
     "date": "2026-10-18",
     "features": [
-      "collapsed advanced settings by default",
-      "on-demand conversation actions",
-      "plain-language progress with hidden tool details"
+      "thin local ExecutionHost and browser ScreenDriver adapters",
+      "persistent task, host, approval and action lineage",
+      "fail-closed execution targets and per-turn native approval cancellation"
     ],
     "framework": {
       "id": "pi",
@@ -28,151 +28,83 @@
     "validation": {
       "unit": {
         "status": "passed",
-        "passed": 608,
-        "total": 608,
-        "evidence": "releases/0.0.6-verification.json"
+        "passed": 665,
+        "total": 665,
+        "evidence": "releases/0.0.7-verification.json"
       },
       "web": {
         "status": "passed",
         "passed": 92,
         "total": 92,
-        "evidence": "releases/0.0.6-verification.json"
+        "evidence": "releases/0.0.7-verification.json"
       },
       "packagedNative": {
         "status": "passed",
-        "passed": 16,
-        "total": 16,
-        "evidence": "releases/0.0.6-verification.json"
+        "passed": 18,
+        "total": 18,
+        "evidence": "releases/0.0.7-verification.json"
       },
       "packagedActionBudget": {
         "status": "passed",
-        "passed": 9,
-        "total": 9,
-        "evidence": "releases/0.0.6-verification.json"
+        "passed": 15,
+        "total": 15,
+        "evidence": "releases/0.0.7-verification.json"
       },
       "packagedObservation": {
         "status": "passed",
         "passed": 8,
         "total": 8,
-        "evidence": "releases/0.0.6-verification.json"
+        "evidence": "releases/0.0.7-verification.json"
       },
       "appSmoke": {
         "status": "passed",
         "passed": 100,
         "total": 100,
-        "evidence": "releases/0.0.6-verification.json",
+        "evidence": "releases/0.0.7-verification.json",
         "failed": 0
+      },
+      "packagedLiveProviders": {
+        "status": "passed",
+        "passed": 8,
+        "total": 8,
+        "evidence": "releases/0.0.7-verification.json",
+        "automaticReruns": 0,
+        "maxModelRequests": 36
       },
       "releaseIntegrity": {
         "status": "passed",
         "dependencyCount": 87,
-        "evidence": "releases/0.0.6-verification.json"
-      },
-      "packagedLiveProviders": {
-        "status": "not_run",
-        "reason": "UI-only iteration; 32 backend files and runtime dependencies match 0.0.5 exactly. No new paid requests were made.",
-        "previousVersion": "0.0.5",
-        "previousPassed": 8,
-        "previousTotal": 8,
-        "previousEvidence": "releases/0.0.5-verification.json"
+        "evidence": "releases/0.0.7-verification.json"
       }
     },
     "artifacts": [
       {
         "kind": "macOS-arm64-dmg",
-        "file": "OpenBot-0.0.6-arm64.dmg",
-        "status": "local-delivered",
-        "sha256": "76e1d4efe52891c7fb8555fe077b29837759753613514b2d70534635c6a2a896",
-        "bytes": 158066826
-      },
-      {
-        "kind": "source-archive",
-        "file": "OpenBot-0.0.6-source.zip",
-        "status": "local-delivered",
-        "sha256": "45c9456ce74e3bcd156df8f6bb024cdf6db01ac568db843f79505936c2d20af9",
-        "bytes": 3551067
+        "file": "OpenBot-0.0.7-arm64.dmg",
+        "status": "verified-local",
+        "sha256": "fce43ed8bcc0b8308676b0fd633e57eecb3b5f6a9fdf6ee371cb57f810607394",
+        "bytes": 158376542
       }
     ],
-    "sourceCommit": "3901373ac844b46f07eaa0ce77c0f49e701216c1",
-    "sourceRef": "refs/tags/v0.0.6",
-    "tag": "v0.0.6",
-    "delivery": {
-      "kind": "local",
-      "status": "delivered",
-      "directory": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/outputs",
-      "assetsVerified": true,
-      "assets": [
-        {
-          "name": "OpenBot-0.0.6-app-tests.log",
-          "size": 4946,
-          "sha256": "201c1ec394d92415254b3885f063571d0410c26940cbb09c0a0de190510d069c"
-        },
-        {
-          "name": "OpenBot-0.0.6-arm64.dmg",
-          "size": 158066826,
-          "sha256": "76e1d4efe52891c7fb8555fe077b29837759753613514b2d70534635c6a2a896"
-        },
-        {
-          "name": "OpenBot-0.0.6-notes.txt",
-          "size": 2383,
-          "sha256": "64a26d7738d6d08ada3606c3ef75c9641fc63647b347edaa6680d2467a0d089b"
-        },
-        {
-          "name": "OpenBot-0.0.6-preview.png",
-          "size": 94258,
-          "sha256": "15a771ceaa7f9dc5715d746634815b826aeb70fc43bfbd3fde85b0a0b37e7b59"
-        },
-        {
-          "name": "OpenBot-0.0.6-prior-attempts.json",
-          "size": 1548,
-          "sha256": "3b747cf971691dc42221421cb2da59e96e90aa93f1c4e55aea327a7b64f2289c"
-        },
-        {
-          "name": "OpenBot-0.0.6-source.zip",
-          "size": 3551067,
-          "sha256": "45c9456ce74e3bcd156df8f6bb024cdf6db01ac568db843f79505936c2d20af9"
-        },
-        {
-          "name": "OpenBot-0.0.6-unit-tests.log",
-          "size": 44644,
-          "sha256": "4d617b0bdbdf7b172044cbb4c75f13d52677bbfbfe1e1efa0fc67c3aad376474"
-        },
-        {
-          "name": "OpenBot-0.0.6-verification.json",
-          "size": 28920,
-          "sha256": "3e07d1d7e8add621f2780853a895ef6a4f32e5e81c1a00c50c21a617bb218238"
-        },
-        {
-          "name": "OpenBot-0.0.6-web-tests.log",
-          "size": 4478,
-          "sha256": "98e751724b7d157eab42038cfaa6dfa9066cd9d58bc4c7333a84a179cbaa7188"
-        },
-        {
-          "name": "OpenBot-0.0.6-SHA256SUMS.txt",
-          "size": 844,
-          "sha256": "b533609e8b9d53dc7bb4e9414bc3c6b3b5c4afb0b354b22dcf281e65b5efa900"
-        }
-      ],
-      "integration": "Isolated local release branch; concurrent WorkBuddy main-worktree edits were left untouched."
-    },
+    "sourceCommit": null,
+    "sourceRef": null,
+    "tag": null,
     "publication": {
       "status": "deferred",
-      "reason": "Local Git only until a new explicit user request.",
+      "reason": "Local prototype first; no new request to publish.",
       "releaseCreated": false,
       "releaseAssetsUploaded": false
     },
     "limitations": [
-      "Current screens are Chromium browsers, not full OS desktops.",
-      "Budgets constrain declared browser input counts; they do not provide arbitrary business exactly-once outcomes or cover all external tools.",
-      "Natural-language count convenience grammar is deliberately limited; ambiguous tasks require conversational clarification.",
-      "A confirmed DOM condition proves the declared page value at that check, not an external transaction.",
-      "Uncertain effects and tasks without a reliable business condition remain needs-review.",
-      "Ledger capacity/archival, complete execution-host responsibility links, remote screens, DSH adapter and full L3/L4 acceptance remain future work."
+      "Screens are Chromium browsers, not full OS desktops.",
+      "Local host identity belongs to a data installation, not globally unique hardware.",
+      "No remote host routing or native desktop driver is implemented.",
+      "CLI internal tools are outside ACP approval audit visibility.",
+      "Complete L3/L4 acceptance, marketplaces and framework updating remain pending."
     ],
-    "runtimeSourceCommit": "2b7c99a8aabc65f6470f20b2ee3b05066093642f",
-    "sourceSha256": "a597b3de69b251f8a83489b3c89dcd3587aa6f6d2d52eadab3eb103b98feb482",
-    "productionSha256": "74ea31aa2b4720cc816da314c860a447fe23c28b2d680a8280ef59ce1225e50b",
-    "deliveredAt": "2026-10-18T04:45:57.254745+00:00"
+    "runtimeSourceCommit": "0ae030645014aa6b57444fc1279ad8b118a23ab9",
+    "sourceSha256": "681cc9a3e1159e0183665517e5c799848cca371980f66ada8e7ff486e15b985c",
+    "productionSha256": "74ea31aa2b4720cc816da314c860a447fe23c28b2d680a8280ef59ce1225e50b"
   },
   "history": [
     {
@@ -895,6 +827,173 @@
         "releaseAssetsUploaded": false
       },
       "deliveredAt": "2026-10-18T04:31:53.730897+00:00"
+    },
+    {
+      "version": "0.0.6",
+      "iteration": 6,
+      "stage": "preview",
+      "status": "released",
+      "date": "2026-10-18",
+      "features": [
+        "collapsed advanced settings by default",
+        "on-demand conversation actions",
+        "plain-language progress with hidden tool details"
+      ],
+      "framework": {
+        "id": "pi",
+        "package": "@earendil-works/pi-agent-core",
+        "version": "1.3.0",
+        "adapterVersion": "0.1.0",
+        "updatePolicy": "verified-release"
+      },
+      "validation": {
+        "unit": {
+          "status": "passed",
+          "passed": 608,
+          "total": 608,
+          "evidence": "releases/0.0.6-verification.json"
+        },
+        "web": {
+          "status": "passed",
+          "passed": 92,
+          "total": 92,
+          "evidence": "releases/0.0.6-verification.json"
+        },
+        "packagedNative": {
+          "status": "passed",
+          "passed": 16,
+          "total": 16,
+          "evidence": "releases/0.0.6-verification.json"
+        },
+        "packagedActionBudget": {
+          "status": "passed",
+          "passed": 9,
+          "total": 9,
+          "evidence": "releases/0.0.6-verification.json"
+        },
+        "packagedObservation": {
+          "status": "passed",
+          "passed": 8,
+          "total": 8,
+          "evidence": "releases/0.0.6-verification.json"
+        },
+        "appSmoke": {
+          "status": "passed",
+          "passed": 100,
+          "total": 100,
+          "evidence": "releases/0.0.6-verification.json",
+          "failed": 0
+        },
+        "releaseIntegrity": {
+          "status": "passed",
+          "dependencyCount": 87,
+          "evidence": "releases/0.0.6-verification.json"
+        },
+        "packagedLiveProviders": {
+          "status": "not_run",
+          "reason": "UI-only iteration; 32 backend files and runtime dependencies match 0.0.5 exactly. No new paid requests were made.",
+          "previousVersion": "0.0.5",
+          "previousPassed": 8,
+          "previousTotal": 8,
+          "previousEvidence": "releases/0.0.5-verification.json"
+        }
+      },
+      "artifacts": [
+        {
+          "kind": "macOS-arm64-dmg",
+          "file": "OpenBot-0.0.6-arm64.dmg",
+          "status": "local-delivered",
+          "sha256": "76e1d4efe52891c7fb8555fe077b29837759753613514b2d70534635c6a2a896",
+          "bytes": 158066826
+        },
+        {
+          "kind": "source-archive",
+          "file": "OpenBot-0.0.6-source.zip",
+          "status": "local-delivered",
+          "sha256": "45c9456ce74e3bcd156df8f6bb024cdf6db01ac568db843f79505936c2d20af9",
+          "bytes": 3551067
+        }
+      ],
+      "sourceCommit": "3901373ac844b46f07eaa0ce77c0f49e701216c1",
+      "sourceRef": "refs/tags/v0.0.6",
+      "tag": "v0.0.6",
+      "delivery": {
+        "kind": "local",
+        "status": "delivered",
+        "directory": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/outputs",
+        "assetsVerified": true,
+        "assets": [
+          {
+            "name": "OpenBot-0.0.6-app-tests.log",
+            "size": 4946,
+            "sha256": "201c1ec394d92415254b3885f063571d0410c26940cbb09c0a0de190510d069c"
+          },
+          {
+            "name": "OpenBot-0.0.6-arm64.dmg",
+            "size": 158066826,
+            "sha256": "76e1d4efe52891c7fb8555fe077b29837759753613514b2d70534635c6a2a896"
+          },
+          {
+            "name": "OpenBot-0.0.6-notes.txt",
+            "size": 2383,
+            "sha256": "64a26d7738d6d08ada3606c3ef75c9641fc63647b347edaa6680d2467a0d089b"
+          },
+          {
+            "name": "OpenBot-0.0.6-preview.png",
+            "size": 94258,
+            "sha256": "15a771ceaa7f9dc5715d746634815b826aeb70fc43bfbd3fde85b0a0b37e7b59"
+          },
+          {
+            "name": "OpenBot-0.0.6-prior-attempts.json",
+            "size": 1548,
+            "sha256": "3b747cf971691dc42221421cb2da59e96e90aa93f1c4e55aea327a7b64f2289c"
+          },
+          {
+            "name": "OpenBot-0.0.6-source.zip",
+            "size": 3551067,
+            "sha256": "45c9456ce74e3bcd156df8f6bb024cdf6db01ac568db843f79505936c2d20af9"
+          },
+          {
+            "name": "OpenBot-0.0.6-unit-tests.log",
+            "size": 44644,
+            "sha256": "4d617b0bdbdf7b172044cbb4c75f13d52677bbfbfe1e1efa0fc67c3aad376474"
+          },
+          {
+            "name": "OpenBot-0.0.6-verification.json",
+            "size": 28920,
+            "sha256": "3e07d1d7e8add621f2780853a895ef6a4f32e5e81c1a00c50c21a617bb218238"
+          },
+          {
+            "name": "OpenBot-0.0.6-web-tests.log",
+            "size": 4478,
+            "sha256": "98e751724b7d157eab42038cfaa6dfa9066cd9d58bc4c7333a84a179cbaa7188"
+          },
+          {
+            "name": "OpenBot-0.0.6-SHA256SUMS.txt",
+            "size": 844,
+            "sha256": "b533609e8b9d53dc7bb4e9414bc3c6b3b5c4afb0b354b22dcf281e65b5efa900"
+          }
+        ],
+        "integration": "Isolated local release branch; concurrent WorkBuddy main-worktree edits were left untouched."
+      },
+      "publication": {
+        "status": "deferred",
+        "reason": "Local Git only until a new explicit user request.",
+        "releaseCreated": false,
+        "releaseAssetsUploaded": false
+      },
+      "limitations": [
+        "Current screens are Chromium browsers, not full OS desktops.",
+        "Budgets constrain declared browser input counts; they do not provide arbitrary business exactly-once outcomes or cover all external tools.",
+        "Natural-language count convenience grammar is deliberately limited; ambiguous tasks require conversational clarification.",
+        "A confirmed DOM condition proves the declared page value at that check, not an external transaction.",
+        "Uncertain effects and tasks without a reliable business condition remain needs-review.",
+        "Ledger capacity/archival, complete execution-host responsibility links, remote screens, DSH adapter and full L3/L4 acceptance remain future work."
+      ],
+      "runtimeSourceCommit": "2b7c99a8aabc65f6470f20b2ee3b05066093642f",
+      "sourceSha256": "a597b3de69b251f8a83489b3c89dcd3587aa6f6d2d52eadab3eb103b98feb482",
+      "productionSha256": "74ea31aa2b4720cc816da314c860a447fe23c28b2d680a8280ef59ce1225e50b",
+      "deliveredAt": "2026-10-18T04:45:57.254745+00:00"
     }
   ],
   "planning": {
