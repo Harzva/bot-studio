@@ -13,7 +13,8 @@ function fixture() {
     { id: 'b', model: 'b-model', messages: [{ id: 'user-b', role: 'user', text: 'task b' }] }];
   const pending = new Map(), saves = [], calls = [], acks = [], aborts = [], failures = [];
   let time = 1000;
-  const context = { console, Math, state: { activeId: 'a', showProgress: false },
+  const context = { console, Math, brainPausedRuns:Object.create(null), presenceOutcomes:Object.create(null), boardNotices:Object.create(null),
+    syncBrainActivity() {}, refreshBoard() {}, refreshPresence() {}, state: { activeId: 'a', showProgress: false },
     CTX: { assemble: bot => ({ stats: { n: bot.id }, messages: [{ role: 'user', content: bot.messages[0].text }] }) },
     now: () => ++time, pendingFor: id => pending.get(id), setPendingFor: (id, value) => { if (value) pending.set(id, value); else pending.delete(id); },
     updateActiveBusy() {}, activeBot: () => bots[0], botById: id => bots.find(bot => bot.id === id),

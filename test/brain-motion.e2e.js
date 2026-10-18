@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const {more, revealInspector}=require('./ui-helpers');
 // Actual Electron activity feedback. All model endpoints, pages and credentials
 // are owned by this fixture; no real subscription or user data is used.
 const assert = require('assert/strict');
@@ -219,7 +220,7 @@ async function finalReply(text) { await until(async () => (await state()).bots.f
 
   await send(ids.brain, 'MOTION_ROLE 在切换主角色前等待。'); await until(() => held.has('ROLE'), 'old primary real pending'); await activity('thinking'); await mode(false);
   await page.locator('.bot-item[data-id="' + ids.worker + '"]').click();
-  if (!await page.locator('#cfg-tools-enabled').isVisible()) { await page.locator('#btn-more').click(); await page.locator('#toggle-config').click(); }
+  await revealInspector(page, '#cfg-primary');
   await page.locator('#cfg-primary').click(); await until(async () => (await state()).primaryBotId === ids.worker, 'actual primary role changed'); await mode(true); await idle();
   assert.equal(await page.locator('.bot-item.active').getAttribute('data-id'), ids.worker); release('ROLE', 'OLD_PRIMARY_LATE_REPLY'); await sleep(100); await idle();
   assert.equal(runtimeErrors.length, 0); assert(!requests.some(r => r.fixtureError));

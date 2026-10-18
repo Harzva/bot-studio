@@ -1,0 +1,59 @@
+(function(root){
+  'use strict';
+  var sessions=Object.create(null);
+  function capture(panel){
+    if(!panel||!panel.dataset.inspectorBot)return;
+    var state=sessions[panel.dataset.inspectorBot]||(sessions[panel.dataset.inspectorBot]={sections:Object.create(null),scroll:0});
+    panel.querySelectorAll('[data-inspector-section]').forEach(function(el){state.sections[el.dataset.inspectorSection]=el.open;});
+    state.scroll=panel.scrollTop;
+  }
+  function mount(panel,bot,status,connection){
+    panel.dataset.inspectorBot=bot.id;
+    var state=sessions[bot.id]||(sessions[bot.id]={sections:Object.create(null),scroll:0});
+    panel.querySelectorAll('details[data-inspector-section]').forEach(function(details){
+      var key=details.dataset.inspectorSection;
+      details.open=state.sections[key]===true;
+      details.addEventListener('toggle',function(){state.sections[key]=details.open;});
+    });
+    function wrap(nodes,key,label,preview){
+      nodes=nodes.filter(Boolean);if(!nodes.length)return;
+      var details=document.createElement('details');details.className='inspector-disclosure';details.id='inspector-'+key;details.dataset.inspectorSection=key;
+      details.open=state.sections[key]===true;
+      var summary=document.createElement('summary');summary.id='inspector-'+key+'-toggle';
+      if(preview){var mark=document.createElement('span');mark.className='inspector-preview';mark.innerHTML=preview;summary.appendChild(mark);}
+      var title=document.createElement('span');title.className='inspector-title';title.textContent=label;summary.appendChild(title);
+      if(key==='screen'||key==='connection'){var detail=document.createElement('span');detail.className='inspector-screen-status';detail.textContent=key==='screen'?status:connection;summary.appendChild(detail);}
+      if(key==='tools'){
+        var tools=panel.querySelector('#cfg-tools-enabled'),enabled=document.createElement('span');enabled.className='inspector-summary-state';summary.appendChild(enabled);
+        function updateTools(){enabled.textContent=tools.checked?'已启用':'未启用';}
+        updateTools();tools.addEventListener('change',updateTools);
+      }
+      details.appendChild(summary);nodes[0].before(details);
+      var content=document.createElement('div');content.className='inspector-content';details.appendChild(content);nodes.forEach(function(n){content.appendChild(n);});
+      details.addEventListener('toggle',function(){state.sections[key]=details.open;});
+    }
+    var picker=panel.querySelector('.avatar-picker'),colors=panel.querySelector('.swatches');
+    wrap([colors&&colors.closest('.cfg-row'),picker&&picker.closest('.cfg-row')],'appearance','形象与颜色',root.OpenBotAvatars.markup(bot.avatar,bot.color,{size:'mini'}));
+    wrap([panel.querySelector('.screen-workspace')],'screen','浏览器屏幕');
+    var connectionNodes=Array.from(panel.querySelectorAll(':scope > .cfg-section')).filter(function(section){var title=section.querySelector('.cfg-title');return title&&['模型接入','API 配置'].indexOf(title.textContent)>=0;});
+    wrap(connectionNodes,'connection','连接设置');
+    var name=panel.querySelector('#cfg-name'),basic=name&&name.closest('.cfg-section'),heading=basic&&basic.querySelector('.cfg-title');if(heading)heading.hidden=true;
+    var persona=panel.querySelector('#cfg-persona'),personaTitle=persona&&persona.closest('.cfg-section').querySelector('.cfg-title');if(personaTitle)personaTitle.textContent='说话方式与边界';
+    var groups={'工具执行':['tools','工具与权限'],'生成参数':['generation','生成参数'],'渠道绑定':['channels','消息渠道'],'危险区':['danger','删除机器人']};
+    Array.from(panel.querySelectorAll(':scope > .cfg-section')).forEach(function(section){
+      var title=section.querySelector('.cfg-title'),group=title&&groups[title.textContent];if(!group)return;
+      title.remove();wrap([section],group[0],group[1]);
+    });
+    var screen=panel.querySelector('#inspector-screen'),generation=panel.querySelector('#inspector-generation');
+    if(screen && generation)generation.after(screen);
+    var heading=document.createElement('h3');heading.className='inspector-heading';heading.textContent='Bot 设置';panel.prepend(heading);
+    panel.scrollTop=state.scroll;
+  }
+  function updateScreen(panel,status){var node=panel&&panel.querySelector('#inspector-screen .inspector-screen-status');if(node)node.textContent=status;}
+  function reveal(control){
+    if(!control)return;
+    for(var parent=control.parentElement;parent;parent=parent.parentElement){if(parent.tagName==='DETAILS')parent.open=true;}
+    control.focus();
+  }
+  root.OpenBotInspector={capture:capture,mount:mount,updateScreen:updateScreen,reveal:reveal};
+})(window);

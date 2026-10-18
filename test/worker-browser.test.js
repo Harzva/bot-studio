@@ -173,8 +173,9 @@ async function run() {
       [{ stop: 'done', calls: [{ name: 'screen_capture', ok: true }], text: ' 页面已核查 ' }, 'done']
     ]) {
       const ledger = [], history = [], streams = new Map(), toolRuns = new Map(), screenClaims = new Map();
-      const runMain = vm.runInNewContext(source.slice(start, end) + '\nrunBrowserQueuedTask', {
-        delegation: require('../src/delegation'), toolLib: require('../src/tools'), tasksLib: require('../src/tasks'),
+      const finish = source.slice(source.indexOf('function finishCompanionRun('), source.indexOf('function openCompanionBot('));
+      const runMain = vm.runInNewContext(finish + source.slice(start, end) + '\nrunBrowserQueuedTask', {
+        desktopCompanion:null, companionOutcomes:new Map(), delegation: require('../src/delegation'), toolLib: require('../src/tools'), tasksLib: require('../src/tasks'),
         contractForDispatch: require('../src/action-contract').contractForDispatch,
         assertScreenTarget() {}, AbortController, Map, Set, setTimeout, clearTimeout, streams, toolRuns, screenClaims,
         actionLedger: { open: () => ({ id: 'action_child' }), inspect: () => ({ reservations: [] }), finish: (_id, result) => ledger.push(result) },

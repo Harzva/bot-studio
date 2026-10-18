@@ -1,0 +1,22 @@
+'use strict';
+
+// Use the visible navigation paths: no forced clicks or DOM state mutation.
+async function more(page, selector) {
+  if (!await page.locator(selector).isVisible()) await page.locator('#btn-more').click();
+  await page.locator(selector).click();
+}
+
+async function revealInspector(page, selector) {
+  if (!await page.locator('#cfg-name').isVisible()) await more(page, '#toggle-config');
+  const sections = await page.locator(selector).evaluate(element => {
+    const result = [];
+    for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+      if (parent.tagName === 'DETAILS' && !parent.open) result.unshift(parent.id);
+    }
+    return result;
+  });
+  for (const id of sections) await page.locator('#' + id + ' > summary').click();
+  await page.locator(selector).waitFor({ state: 'visible' });
+}
+
+module.exports = { more, revealInspector };

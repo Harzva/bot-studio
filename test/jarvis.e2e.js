@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const {revealInspector}=require('./ui-helpers');
 // Jarvis mode on the actual Electron application. Every model endpoint and file
 // belongs to this test; the primary and workers use the real saved Harnesses.
 const assert = require('assert/strict');
@@ -166,7 +167,7 @@ async function task(id) { return (await tasks()).find(t => t.id === id); }
 async function snapshot(label) { const value = { label, state: await state(), tasks: await tasks(), audit: await page.evaluate(() => window.grokbot.auditList()), requests: JSON.parse(JSON.stringify(requests)) };
   snapshots.push({ label, botIds: value.state.bots.map(b => b.id), primaryBotId: value.state.primaryBotId, orgMinimal: value.state.orgMinimal }); fs.writeFileSync(path.join(output, 'jarvis-' + label + '.json'), JSON.stringify(value, null, 2)); return value; }
 async function send(id, text) { const item = page.locator('.bot-item[data-id="' + id + '"]'); await item.click(); await page.locator('#btn-send:not(.stop)').waitFor(); await page.locator('#chat-input').fill(text); await page.locator('#btn-send').click(); }
-async function configOpen() { if (!await page.locator('#cfg-tools-enabled').isVisible()) { await page.locator('#btn-more').click(); await page.locator('#toggle-config').click(); } }
+async function configOpen() { await revealInspector(page, '#cfg-tools-enabled'); }
 async function configForBot(id) {
   const sidebar = page.locator('.bot-item[data-id="' + id + '"]');
   if (!await sidebar.count()) {

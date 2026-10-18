@@ -22,9 +22,10 @@ function mainHandlers(globals) {
   const chatStart = source.indexOf("  handle('llm:chat',"), chatEnd = source.indexOf("  handle('llm:abort',", chatStart);
   assert(start >= 0 && end > start && chatStart > end && chatEnd > chatStart);
   const handlers = new Map();
-  return vm.runInNewContext(source.slice(start, end) + source.slice(chatStart, chatEnd) +
+  const finish = source.slice(source.indexOf('function finishCompanionRun('), source.indexOf('function openCompanionBot('));
+  return vm.runInNewContext(finish + source.slice(start, end) + source.slice(chatStart, chatEnd) +
     '\n({botHealthPlan, runDesktopToolChat, chat: handlers.get("llm:chat")});', {
-    organization: require('../src/organization'), delegation: require('../src/delegation'), handlers, handle: (name, fn) => handlers.set(name, fn), AbortController, Buffer, validBotId, crypto,
+    desktopCompanion:null, companionOutcomes:new Map(), organization: require('../src/organization'), delegation: require('../src/delegation'), handlers, handle: (name, fn) => handlers.set(name, fn), AbortController, Buffer, validBotId, crypto,
     require: name => { assert.equal(name, './package.json'); return require('../package.json'); }, ...globals
   });
 }

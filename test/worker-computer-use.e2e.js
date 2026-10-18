@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const {revealInspector}=require('./ui-helpers');
 // Actual App, saved API Bots, TaskBoard, Pi/legacy and native Chromium input.
 // All model endpoints, pages, credentials and side effects belong to this test.
 const assert = require('assert/strict');
@@ -218,7 +219,7 @@ async function configForBot(id) {
   if (!await item.count()) { await openDrawer('bots'); await page.locator('[data-org-bot-open="' + id + '"]').click(); await until(async () => !(await state()).orgMinimal, 'explicit worker configuration opens its real conversation'); }
   else await item.click();
   assert.equal(await active(), id);
-  if (!await page.locator('#cfg-tools-enabled').isVisible()) { await page.locator('#btn-more').click(); await page.locator('#toggle-config').click(); }
+  await revealInspector(page, '#cfg-tools-enabled');
 }
 async function setTools(id, enabled) {
   await configForBot(id); await page.locator('#cfg-tools-enabled').setChecked(enabled);

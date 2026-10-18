@@ -6,11 +6,13 @@
   if (root && root.document) { root.OpenBotIcons = api; api.mount(root.document); }
 })(typeof window !== 'undefined' ? window : null, function () {
   'use strict';
+  var brand = typeof module === 'object' && module.exports ? require('./openbot-brand') : window.OpenBotBrand;
   var paths = {
-    openbot: '<path d="M13 4H7a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-6M17 4h3v3M9 16h6"/><circle cx="9" cy="11" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="11" r="1" fill="currentColor" stroke="none"/>',
+    board: '<rect x="3" y="4" width="7" height="16" rx="1.5"/><rect x="14" y="4" width="7" height="16" rx="1.5"/><path d="M3 14h7m4 0h7"/>',
     chat: '<path d="M8 19H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-6l-5 3v-3Z"/><path d="M7 9h10M7 13h7"/>',
     folder: '<path d="M3 8V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8Zm0 2h18"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
+    minus: '<path d="M5 12h14"/>',
     terminal: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="m7 9 3 3-3 3M13 15h4"/>',
     dispatch: '<rect x="3" y="9" width="12" height="12" rx="2.5"/><path d="M10 14 21 3m-7 0h7v7"/>',
     organization: '<rect x="8" y="3" width="8" height="6" rx="1.5"/><rect x="2.5" y="16" width="7" height="5" rx="1.5"/><rect x="14.5" y="16" width="7" height="5" rx="1.5"/><path d="M12 9v4m-6 3v-3h12v3"/>',
@@ -40,6 +42,7 @@
     document: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9l-6-6Zm0 0v6h6M8 13h8M8 17h5"/>'
   };
   function svg(name) {
+    if (name === 'openbot') return brand.svg('blue');
     if (!paths[name]) return '';
     return '<svg class="ob-icon" data-ob-icon="'+name+'" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'+paths[name]+'</svg>';
   }
@@ -96,7 +99,7 @@
         decorateButton(toggle, toggle && toggle.textContent.includes('关闭') ? 'eyeOff' : 'eye');
         var send = doc.getElementById('btn-send');
         decorateButton(send, send && send.classList.contains('stop') ? 'stop' : 'arrowUp');
-        doc.querySelectorAll('.view-tab').forEach(function(b){ decorateButton(b, b.dataset.view === 'space' ? 'folder' : 'chat'); });
+        doc.querySelectorAll('.view-tab').forEach(function(b){ decorateButton(b, b.dataset.view === 'board' ? 'board' : b.dataset.view === 'space' ? 'folder' : 'chat'); });
         doc.querySelectorAll('.hint-action').forEach(function(b){ decorateButton(b, b.dataset.action === 'agent' ? 'terminal' : 'settings'); });
         doc.querySelectorAll('[data-approval-allow]').forEach(function(b){ decorateButton(b, 'check'); });
         doc.querySelectorAll('[data-approval-deny],[data-approval-stop]').forEach(function(b){ decorateButton(b, b.hasAttribute('data-approval-stop') ? 'stop' : 'close'); });
@@ -118,5 +121,5 @@
     if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', start, {once:true});
     else start();
   }
-  return { names:Object.keys(paths), svg:svg, mount:mount };
+  return { names:['openbot'].concat(Object.keys(paths)), svg:svg, mount:mount };
 });

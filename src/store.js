@@ -12,6 +12,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { readJson, writeJson, validBotId } = require('./persistence');
+const { normalize: normalizeBoardCanvas } = require('./board-layout');
 
 const VERSION = 3;
 
@@ -49,8 +50,12 @@ class Store {
         orgPreviousActiveId: state.bots.some(bot => bot.id === state.orgPreviousActiveId) ? state.orgPreviousActiveId : null,
         showProgress: state.showProgress !== false,
         showToolDetails: state.showToolDetails === true,
+        companionMode: ['quiet','natural','lively'].includes(state.companionMode) ? state.companionMode : 'natural',
         configOpen: state.configOpen !== false,
-        view: state.view === 'space' ? 'space' : 'chat',
+        view: ['chat','space','board'].includes(state.view) ? state.view : 'chat',
+        boardLayout: state.boardLayout === 'stack' ? 'stack' : 'grid',
+        boardDrafts: Object.fromEntries(state.bots.filter(b => b && state.boardDrafts && Object.hasOwn(state.boardDrafts,b.id) && typeof state.boardDrafts[b.id] === 'string').map(b => [b.id,state.boardDrafts[b.id]])),
+        boardCanvas: normalizeBoardCanvas(state.boardCanvas,state.bots.filter(Boolean).map(b=>b.id)),
         shared: state.shared || { files: [], skills: [] }
       };
       if (state.bots.some((b) => !b || !validBotId(b.id))) throw new Error('机器人 ID 无效');

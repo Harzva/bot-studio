@@ -117,7 +117,7 @@ const modelRequests = () => requests.filter(request => request.path === '/v1/mod
 
   const selectBot = async id => page.locator('.bot-item[data-id="' + id + '"]').click();
   const createConnection = async (botId, fixture, origin, screenshot) => {
-    await selectBot(botId); await page.locator('#btn-settings').click();
+    await selectBot(botId); await page.locator('#btn-settings').click(); await page.locator('#set-tab-model').click();
     await page.selectOption('#set-profile', '__new__');
     await page.locator('#set-profile-name').fill(fixture.name);
     await page.locator('#set-base').fill(origin + '/v1');
@@ -165,7 +165,7 @@ const modelRequests = () => requests.filter(request => request.path === '/v1/mod
   record('两个Bot的真实流式请求分别到自己的地址，使用各自凭据和模型',
     postRequests().length === 2 && requests.every(request => request.authorized) && !requests.some(request => request.service === 'default'));
 
-  await selectBot(botA); await page.locator('#btn-settings').click(); await page.locator('#set-model').fill(connectionA.changedModel);
+  await selectBot(botA); await page.locator('#btn-settings').click(); await page.locator('#set-tab-model').click(); await page.locator('#set-model').fill(connectionA.changedModel);
   await page.screenshot({ path: path.join(output, 'connections-bot-model.png') });
   await page.locator('#set-save').click(); await page.locator('#set-mask').waitFor({ state: 'hidden' });
   saved = await page.evaluate(() => window.grokbot.loadState()); cfg = await page.evaluate(() => window.grokbot.getConfig());
@@ -178,7 +178,7 @@ const modelRequests = () => requests.filter(request => request.path === '/v1/mod
 
   const postsBeforeTests = postRequests().length;
   for (const [botId, profileId, expectedService] of [[botA, profileA, 'a'], [botB, profileB, 'b']]) {
-    await selectBot(botId); await page.locator('#btn-settings').click();
+    await selectBot(botId); await page.locator('#btn-settings').click(); await page.locator('#set-tab-model').click();
     assert.equal(await page.locator('#set-profile').inputValue(), profileId);
     const before = modelRequests().length;
     await page.locator('#set-test').click();

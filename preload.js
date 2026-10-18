@@ -18,6 +18,10 @@ contextBridge.exposeInMainWorld('grokbot', {
   platform: process.platform,
 
   info: () => ipcRenderer.invoke('app:info'),
+  desktopCompanionStatus: () => ipcRenderer.invoke('companion:status'),
+  setDesktopCompanion: (enabled) => ipcRenderer.invoke('companion:set-enabled', enabled),
+  onDesktopCompanionChanged: (cb) => subscribe('companion:changed', cb),
+  onCompanionOpenBot: (cb) => subscribe('companion:open-bot', cb),
 
   loadState: () => ipcRenderer.invoke('state:load'),
   saveState: (state) => ipcRenderer.invoke('state:save', state),

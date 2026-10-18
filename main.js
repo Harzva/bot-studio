@@ -21,6 +21,7 @@ const { contractForMessage, contractForDispatch } = require('./src/action-contra
 const { checkActionCompletion } = require('./src/action-completion');
 const { AgentHealth, completeHealthProbe } = require('./src/agent-health');
 const { DesktopTools, normalizePrimary } = require('./src/desktop-tools');
+const { DesktopCompanion, companionView } = require('./src/companion-window');
 const organization = require('./src/organization');
 const delegation = require('./src/delegation');
 const crypto = require('crypto');
@@ -48,6 +49,8 @@ let agentRuntime = null;
 let toolHistory = null;
 let actionLedger = null;
 let runtimeHealth = null;
+let desktopCompanion = null;
+const companionOutcomes = new Map();
 const healthChecks = new Map();
 // Once exit starts, cleanup may be retried but new work requires a restart.
 let executionClosing = false;
@@ -175,7 +178,29 @@ const toolRuns = new Map();
 const screenClaims = new Map();
 const approvals = new Map();
 
+function finishCompanionRun(streamId, controller) {
+  streams.delete(streamId);
+  if (controller.botId) companionOutcomes.set(controller.botId, {
+    status: controller.signal.aborted ? 'interrupted' : controller.companionResult || 'done', at: Date.now()
+  });
+  if (desktopCompanion) desktopCompanion.refresh();
+}
+
+function openCompanionBot(botId) {
+  if (botId && !currentState.bots.some(bot => bot.id === botId)) return;
+  if (botId) { currentState.activeId = botId; store.save(currentState); }
+  if (!win || win.isDestroyed()) createWindow();
+  if (win.isMinimized()) win.restore();
+  win.show(); win.focus();
+  const notify = () => sendWorkbench('companion:open-bot', { botId: botId || null });
+  if (win.webContents.isLoadingMainFrame()) win.webContents.once('did-finish-load', notify); else notify();
+}
+
 function sendWorkbench(channel, payload) {
+  if (channel === 'tool:event' && payload) {
+    const controller = streams.get(payload.streamId || payload.runId);
+    if (controller && payload.type === 'call') controller.companionReceived = true;
+  }
   if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
 }
 
@@ -563,6 +588,7 @@ function runDesktopToolChat(event, streamId, req, bot, eff) {
       const completion = await checkActionCompletion({ task: actionLedger.inspect(actionTask.id), screens, observations,
         assertScope: id => desktopTools.assertScope(bot.id, id), signal: controller.signal });
       const runDone = ['done', 'task-complete'].includes(output.stop);
+      controller.companionResult = runDone && !['unknown', 'unmet'].includes(completion.status) ? 'done' : 'interrupted';
       actionLedger.finish(actionTask.id, { status: !runDone ? 'stopped' : ['unknown', 'unmet'].includes(completion.status) ? 'needs-review' : 'done', completion });
       const notes = { 'max-steps': '达到本轮步骤上限，尚未完成的工作没有自动重跑。', loop: '检测到重复操作，已停止本轮执行。',
         'too-many-errors': '连续操作失败，已停止本轮执行。', 'tool-timeout': '工具超时，已停止本轮；请核查底层动作状态。' };
@@ -580,12 +606,13 @@ function runDesktopToolChat(event, streamId, req, bot, eff) {
       toolHistory.finish(streamId, { status: runDone ? 'done' : 'stopped', stop: output.stop, usage: output.usage, steps: output.steps, completion });
       if (!event.sender.isDestroyed()) event.sender.send('llm:done', { streamId, text: finalText, usage: output.usage, model: api.model, messageId, kind: 'tool-run' });
     } catch (error) {
+      controller.companionResult = 'failed';
       try { actionLedger.finish(actionTask.id, { status: controller.signal.aborted ? 'canceled' : 'failed' }); } catch (_) {}
       try { toolHistory.finish(streamId, { status: controller.signal.aborted ? 'canceled' : 'failed', stop: error.code || 'ERROR' }); } catch (_) {}
       if (!event.sender.isDestroyed()) event.sender.send('llm:error', { streamId, message: error.message || '工具执行失败', code: error.code || 'ERROR' });
     } finally {
       controller.signal.removeEventListener('abort', stopChildren);
-      streams.delete(streamId); toolRuns.delete(bot.id);
+      finishCompanionRun(streamId, controller); toolRuns.delete(bot.id);
       for (const [id, owner] of screenClaims) if (owner === streamId) screenClaims.delete(id);
     }
   })());
@@ -663,7 +690,8 @@ async function runAgentChat(event, streamId, r) {
   let cwd;
   try { cwd = store && store.ensureSpace ? store.ensureSpace(botId) : process.cwd(); }
   catch (error) {
-    streams.delete(streamId);
+    controller.companionResult = 'failed';
+    finishCompanionRun(streamId, controller);
     try { toolHistory.finish(streamId, { status: 'failed', stop: 'WORKSPACE_UNAVAILABLE' }); } catch (_) {}
     throw error;
   }
@@ -681,6 +709,7 @@ async function runAgentChat(event, streamId, r) {
         timeoutMs: Number(r.timeoutMs) || 180000,
         onPermission: (params, operation) => requestAgentPermission(params, run, operation && operation.signal || controller.signal),
         onDelta: (text) => {
+          controller.companionReceived = true;
           if (!sender.isDestroyed()) sender.send('llm:delta', { streamId, text });
         },
         onStatus: (status) => {
@@ -692,6 +721,7 @@ async function runAgentChat(event, streamId, r) {
         sender.send('llm:done', { streamId, text: out.text, usage: null, model: out.model });
       }
     } catch (e) {
+      controller.companionResult = 'failed';
       try { toolHistory.finish(streamId, { status: controller.signal.aborted ? 'canceled' : 'failed', stop: e.code || 'AGENT_ERROR' }); } catch (_) {}
       if (!sender.isDestroyed()) {
         sender.send('llm:error', {
@@ -701,7 +731,7 @@ async function runAgentChat(event, streamId, r) {
         });
       }
     } finally {
-      streams.delete(streamId);
+      finishCompanionRun(streamId, controller);
     }
   })());
 
@@ -807,6 +837,7 @@ async function runBrowserQueuedTask(task, ctx, { driver, callModel, api, run, gu
     toolHistory.finish(run.id, { status: 'done', stop: output.stop, usage: output.usage, steps: output.steps, completion });
     return { ...result, completion, model: api.model };
   } catch (caught) {
+    controller.companionResult = 'failed';
     const error = timedOut ? Object.assign(new Error('浏览器派单执行超时，已停止；请核查已经发生的操作。'), { code: 'TASK_TIMEOUT' }) : caught;
     if (completion) { error.completionStatus = completion.status; error.completion = completion; }
     if (actionTask && !settled) {
@@ -818,7 +849,7 @@ async function runBrowserQueuedTask(task, ctx, { driver, callModel, api, run, gu
   } finally {
     clearTimeout(timer);
     ctx.signal.removeEventListener('abort', forwardAbort);
-    if (streams.get(run.id) === controller) streams.delete(run.id);
+    if (streams.get(run.id) === controller) finishCompanionRun(run.id, controller);
     if (toolRuns.get(task.botId) === run) toolRuns.delete(task.botId);
     if (screenClaims.get(task.botId) === run.id) screenClaims.delete(task.botId);
   }
@@ -1072,6 +1103,9 @@ function registerIpc() {
     return res;
   });
 
+  handle('companion:status', () => desktopCompanion.status());
+  handle('companion:set-enabled', (_e, enabled) => { assertExecutionOpen(); return desktopCompanion.setEnabled(enabled); });
+
   handle('config:get', () => config.view());
 
   handle('config:set', (_e, patch) => {
@@ -1220,6 +1254,7 @@ function registerIpc() {
             ? [{ role: 'system', content: organization.instructions(currentState, bot, false) }, ...messages] : messages,
           signal: controller.signal,
           onDelta: (text) => {
+            controller.companionReceived = true;
             if (!sender.isDestroyed()) sender.send('llm:delta', { streamId, text });
           }
         });
@@ -1232,6 +1267,7 @@ function registerIpc() {
           });
         }
       } catch (e) {
+        controller.companionResult = 'failed';
         if (!sender.isDestroyed()) {
           sender.send('llm:error', {
             streamId,
@@ -1240,7 +1276,7 @@ function registerIpc() {
           });
         }
       } finally {
-        streams.delete(streamId);
+        finishCompanionRun(streamId, controller);
       }
     })());
 
@@ -2055,6 +2091,10 @@ app.whenReady().then(() => {
   // Finder does not inherit the interactive shell's PATH or HTTP proxy vars.
   Object.assign(process.env, desktopEnvironment());
   app.setName(APP_NAME);
+  if (process.platform === 'darwin' && app.dock) {
+    const icon = path.join(__dirname, 'renderer', 'assets', 'openbot-icon.png');
+    if (fs.existsSync(icon)) app.dock.setIcon(icon);
+  }
   store = new Store(app.getPath('userData'));
   config = new Config(app.getPath('userData'));
   secrets = new Secrets(app.getPath('userData'));
@@ -2185,9 +2225,13 @@ app.whenReady().then(() => {
     if (win && !win.isDestroyed()) win.webContents.send('channel:message', m);
   });
 
+  desktopCompanion = new DesktopCompanion({ BrowserWindow, screen, ipcMain, root: __dirname, dir: app.getPath('userData'),
+    getView: () => companionView(currentState, board ? board.tasks : [], streams, approvals, companionOutcomes),
+    openMain: openCompanionBot, changed: status => sendWorkbench('companion:changed', status) });
   registerIpc();
   buildMenu();
   createWindow();
+  desktopCompanion.restore();
 
   // 上次绑定过的渠道：启动即恢复轮询（Token 在 secrets.json）
   if (prev && Array.isArray(prev.bots)) {
@@ -2195,7 +2239,7 @@ app.whenReady().then(() => {
   }
 
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    if (!win || win.isDestroyed()) createWindow();
   });
 });
 
@@ -2207,6 +2251,7 @@ app.on('before-quit', (event) => {
   if (shutdownStarted) return;
   shutdownStarted = true;
   executionClosing = true;
+  if (desktopCompanion) desktopCompanion.dispose();
   if (board) board.close();
   if (hub) hub.stopAll();
   streams.forEach((controller) => controller.abort());

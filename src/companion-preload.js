@@ -1,0 +1,8 @@
+'use strict';
+const {contextBridge,ipcRenderer}=require('electron');
+contextBridge.exposeInMainWorld('openbotPet',{
+  state:()=>ipcRenderer.invoke('companion:pet-state'),
+  open:()=>ipcRenderer.invoke('companion:pet-open'),
+  hide:()=>ipcRenderer.invoke('companion:pet-hide'),
+  onUpdate:cb=>{if(typeof cb!=='function')return ()=>{};const handler=(_event,state)=>cb(state);ipcRenderer.on('companion:pet-update',handler);return ()=>ipcRenderer.removeListener('companion:pet-update',handler);}
+});

@@ -1,125 +1,123 @@
 (function(root){
   'use strict';
-
-  /*
-   * OpenBot avatar family
-   *
-   * The family is deliberately geometry-first: every face has an open O-shaped
-   * mouth or lens, but each silhouette carries the personality at 32px.  The
-   * renderer owns no state; the bot's avatar id is the only thing persisted by
-   * the host UI.
-   */
-  var IDS = ['orbit', 'sprout', 'pebble', 'wink', 'luma', 'nook'];
-  var META = {
-    orbit:  { name:'环环', desc:'开口 O · 耳环轨道', tone:'#7aa2f7' },
-    sprout: { name:'芽芽', desc:'小芽角 · 软软的开口', tone:'#84c79a' },
-    pebble: { name:'石仔', desc:'圆石轮廓 · 稳稳的 O', tone:'#e0ad76' },
-    wink:   { name:'眨眨', desc:'单眼眨 · 俏皮开口', tone:'#e39ab6' },
-    luma:   { name:'露露', desc:'月牙尾 · 小小光点', tone:'#d2b57a' },
-    nook:   { name:'角角', desc:'方角耳 · 安静小窝', tone:'#a7a0d8' }
+  // Original OpenBot companions. Stable IDs preserve existing Bot identities.
+  // All paths are local; expressions are a projection of task state, not memory.
+  var LEGACY_IDS=['orbit','sprout','pebble','wink','luma','nook','peek'];
+  var family=root.OpenBotCharacters;
+  var FAMILY_IDS=family?family.characters.map(function(c){return 'pal-'+c.id;}):[];
+  var IDS=LEGACY_IDS.concat(FAMILY_IDS);
+  var META={
+    peek:{name:'门门',desc:'躲在门后，也一直在你身边',tone:'#2878f2'},
+    orbit:{name:'环环',desc:'接住你的想法，陪你转一转',tone:'#719be9'},
+    sprout:{name:'芽芽',desc:'慢慢长大，小事也认真',tone:'#7fb690'},
+    pebble:{name:'石仔',desc:'稳稳当当，是个可靠的小家伙',tone:'#d5a36f'},
+    wink:{name:'眨眨',desc:'有一点机灵，有一点小得意',tone:'#d78da9'},
+    luma:{name:'露露',desc:'留一盏小灯，陪你理清思路',tone:'#cba75d'},
+    nook:{name:'角角',desc:'安安静静，给想法留个小窝',tone:'#a39aca'}
   };
-
-  var SVG = {
-    orbit: '<svg viewBox="0 0 48 48" focusable="false" aria-hidden="true">'
-      + '<path class="ob-shadow" d="M12.3 28.1c0-8.5 5.1-14.6 12.1-14.6s12.1 6.1 12.1 14.6c0 6.8-5.1 11.4-12.1 11.4s-12.1-4.6-12.1-11.4Z"/>'
-      + '<path class="ob-ring" d="M9.2 24.2c.6-8.4 7.3-14.9 15.4-14.9 4.1 0 7.8 1.6 10.6 4.2"/>'
-      + '<path class="ob-ring ob-ring-open" d="M37.1 19.1c1.2 2.2 1.9 4.7 1.9 7.3 0 3.3-1 6.3-2.7 8.8"/>'
-      + '<path class="ob-ear" d="M35.5 12.1c1.6-2.2 4.8-2.5 6.3-.7 1.2 1.5.6 3.9-1.2 5.1-1.1.7-2.5.8-3.6.2"/>'
-      + '<circle class="ob-eye ob-eye-a" cx="20.2" cy="24.5" r="1.25"/><circle class="ob-eye" cx="28" cy="24.5" r="1.25"/>'
-      + '<path class="ob-mouth" d="M21.4 30.2c1.7 1.5 3.7 1.5 5.4 0"/>'
-      + '</svg>',
-    sprout: '<svg viewBox="0 0 48 48" focusable="false" aria-hidden="true">'
-      + '<path class="ob-sprout-leaf" d="M21.4 13.1c-3.4-3-7.2-2.7-9.6-.2 2.8 2.9 6 3.8 9.6 2.1"/>'
-      + '<path class="ob-sprout-leaf ob-sprout-leaf-b" d="M25.2 13c2.5-4 6.1-4.9 9-3.1-1.9 3.7-5.1 5.5-8.9 4.6"/>'
-      + '<path class="ob-shadow" d="M12.2 27.9c0-8.2 5.3-13.2 12-13.2s12 5 12 13.2c0 7.2-4.8 11.7-12 11.7s-12-4.5-12-11.7Z"/>'
-      + '<path class="ob-cheek" d="M14 29.3c1.1 1 2.2 1.5 3.4 1.6"/><path class="ob-cheek" d="M31.1 30.9c1.2-.1 2.3-.6 3.4-1.6"/>'
-      + '<circle class="ob-eye ob-eye-a" cx="20.2" cy="25.5" r="1.25"/><circle class="ob-eye" cx="27.9" cy="25.5" r="1.25"/>'
-      + '<path class="ob-mouth" d="M21.2 30.8c1.7 1.3 3.8 1.3 5.5 0"/>'
-      + '</svg>',
-    pebble: '<svg viewBox="0 0 48 48" focusable="false" aria-hidden="true">'
-      + '<path class="ob-shadow" d="M9.8 29.3c0-7.8 5.1-12.8 13.1-12.8 8.5 0 14.9 4.7 14.9 12.3 0 6-5.5 9.7-14.4 9.7-8.6 0-13.6-3-13.6-9.2Z"/>'
-      + '<path class="ob-stone-notch" d="M13.8 22.8c3.6-3.8 7.7-5.4 12.6-4.4"/>'
-      + '<path class="ob-stone-notch ob-stone-notch-b" d="M31.6 20.2c2.3 1.7 3.8 4 4.2 6.5"/>'
-      + '<circle class="ob-eye ob-eye-a" cx="19.4" cy="27" r="1.25"/><circle class="ob-eye" cx="27.3" cy="27" r="1.25"/>'
-      + '<path class="ob-mouth ob-mouth-wide" d="M20.5 32c2.1 1.4 4.1 1.4 6.2 0"/>'
-      + '<path class="ob-foot" d="M16.6 38.1v1.6M31.3 38.1v1.6"/>'
-      + '</svg>',
-    wink: '<svg viewBox="0 0 48 48" focusable="false" aria-hidden="true">'
-      + '<path class="ob-shadow" d="M11.2 26.3c0-7.8 5.4-12.8 13.1-12.8s13.4 5.2 13.4 12.8c0 7.4-5 12.4-13.4 12.4-7.9 0-13.1-4.6-13.1-12.4Z"/>'
-      + '<path class="ob-wink-line" d="M18.2 25.1c1.5 1.2 3 1.2 4.5 0"/>'
-      + '<circle class="ob-eye ob-eye-wink" cx="29.2" cy="25.1" r="1.45"/>'
-      + '<path class="ob-mouth ob-mouth-open" d="M20.7 30.2c2.1 2.5 5.1 2.5 7.2 0"/>'
-      + '<path class="ob-spark" d="M35.9 17.2v-2.5M38.1 19.4h2.5"/>'
-      + '</svg>',
-    luma: '<svg viewBox="0 0 48 48" focusable="false" aria-hidden="true">'
-      + '<path class="ob-shadow" d="M13.4 27.1c0-7.4 4.9-12.9 12.2-12.9 6.9 0 11.4 5.2 11.4 12.7 0 7.5-4.5 11.9-11.4 11.9-7.3 0-12.2-4.6-12.2-11.7Z"/>'
-      + '<path class="ob-luma-tail" d="M35.8 23c4.8.5 6.6 3.2 5.3 5.4-1 1.8-3.6 2.3-6.3 1.1"/>'
-      + '<path class="ob-luma-spot" d="M18.4 18.7c.7-1.1 1.5-1.8 2.5-2.3"/>'
-      + '<circle class="ob-eye ob-eye-a" cx="20.8" cy="26.1" r="1.2"/><circle class="ob-eye" cx="28.2" cy="26.1" r="1.2"/>'
-      + '<path class="ob-mouth" d="M21.6 31.1c1.6 1.2 3.8 1.2 5.4 0"/>'
-      + '</svg>',
-    nook: '<svg viewBox="0 0 48 48" focusable="false" aria-hidden="true">'
-      + '<path class="ob-nook-ear" d="M14.7 17.3 12 12.1c-.8-1.5.7-3 2.2-2.1l5.1 2.8M33.3 17.3l2.7-5.2c.8-1.5-.7-3-2.2-2.1l-5.1 2.8"/>'
-      + '<path class="ob-shadow ob-nook-body" d="M12.1 20.3c0-3.5 2.8-6.3 6.3-6.3h11.2c3.5 0 6.3 2.8 6.3 6.3v12.5c0 4.1-3.3 7.4-7.4 7.4H19.5c-4.1 0-7.4-3.3-7.4-7.4Z"/>'
-      + '<path class="ob-nook-door" d="M20.1 29.6c0-2.7 1.8-4.8 4-4.8s4 2.1 4 4.8v4.6h-8Z"/>'
-      + '<circle class="ob-eye ob-eye-a" cx="19.7" cy="22.9" r="1.15"/><circle class="ob-eye" cx="28.3" cy="22.9" r="1.15"/>'
-      + '<path class="ob-knob" d="M26 31.5h.1"/>'
-      + '</svg>'
+  if(family)family.characters.forEach(function(c){META['pal-'+c.id]={name:c.name,desc:c.note,tone:c.color};});
+  // One stylesheet per window, not one repeated 8 KB style block per icon.
+  if(family && !document.getElementById('openbot-character-styles')){
+    var style=document.createElement('style');style.id='openbot-character-styles';style.textContent=family.css;document.head.appendChild(style);
+  }
+  var POSES=['idle','queued','thinking','working','waiting','done','error','interrupted','pet','wave','cheer','rest'];
+  function expression(value){return POSES.indexOf(value)>=0?value:'idle';}
+  function familyState(pose){return {thinking:'thinking',waiting:'peeking',done:'done',pet:'done',wave:'peeking',cheer:'done',interrupted:'rest',rest:'rest'}[expression(pose)]||'idle';}
+  function path(cls,d){return '<path class="'+cls+'" d="'+d+'"/>';}
+  function face(x,y,wink){
+    return '<g transform="translate('+x+' '+y+')"><g class="ob-face">'
+      +'<g class="ob-face-open">'+(wink?path('ob-face-stroke ob-permanent-wink','M-6 0q2-2 4 0'):'<ellipse class="ob-pupil" cx="-4" cy="0" rx="1.6" ry="1.9"/>')+'<ellipse class="ob-pupil" cx="4" cy="0" rx="1.6" ry="1.9"/></g>'
+      +path('ob-face-stroke ob-face-happy','M-6 0q2-3 4 0M2 0q2-3 4 0')
+      +path('ob-face-stroke ob-face-sleep','M-6 0q2 1.3 4 0M2 0q2 1.3 4 0')
+      +path('ob-face-stroke ob-face-brows','M-6-2l4-1.5M2-3.5l4 1.5')
+      +path('ob-face-stroke ob-mouth-smile','M-2.2 5q2.2 2.2 4.4 0')
+      +'<ellipse class="ob-mouth-o" cx="0" cy="5" rx="1.1" ry="1.35"/>'
+      +path('ob-face-stroke ob-mouth-flat','M-1.7 5h3.4')
+      +path('ob-face-stroke ob-mouth-worry','M-2 6q2-2 4 0')
+      +'<g class="ob-blush"><ellipse cx="-7" cy="4" rx="2.1" ry="1.2"/><ellipse cx="7" cy="4" rx="2.1" ry="1.2"/></g>'
+      +'</g></g>';
+  }
+  function feet(left,right,y){return path('ob-feet','M'+left+' '+y+'l-1.7 2.1h4M'+right+' '+y+'l1.7 2.1h-4');}
+  function hands(left,right){return path('ob-hand ob-hand-left',left)+path('ob-hand ob-hand-right',right);}
+  function body(d){return path('ob-shadow',d);}
+  var SVG={
+    peek:path('ob-portal-back','M9 39V23C9 12 15 6 24 6s15 6 15 17v16')
+      +'<g class="ob-peeker">'+feet(23,32,39)+body('M19 30c-3-7 1-15 8-16 4-.6 8 1 9 4v22H24c-6 0-9-2-9-5 0-2 1-4 4-5Z')
+      +face(27,24,false)+path('ob-hand ob-peek-hand','M35 29q-5-1-5 2t5 2')+'</g>'
+      +path('ob-portal-front','M39 23v16')+path('ob-portal-glint','M13 15q4-6 9-6'),
+    orbit:feet(19,30,39)+hands('M13 29q-5 0-5 4','M35 29q5-1 5-5')
+      +body('M12 27c0-8 5-14 12-14s12 6 12 14v5c0 6-5 9-12 9s-12-3-12-9Z')
+      +path('ob-orbit-band','M10 29C4 23 7 12 20 10s22 4 20 13')+path('ob-orbit-tip','M39 14l2 3-3 1')
+      +'<circle class="ob-accent-fill ob-orbit-moon" cx="11" cy="15" r="2.6"/>'+face(24,26,false),
+    sprout:feet(19,29,39)+hands('M13 30q-5 0-5 3','M35 30q4-2 5 1')
+      +path('ob-stem','M24 16V10')+path('ob-leaf ob-leaf-left','M23 13C13 15 11 8 12 7c6-2 11 1 11 6Z')+path('ob-leaf ob-leaf-right','M24 12C24 5 31 3 35 5c1 5-4 9-11 7Z')
+      +body('M12 29c0-9 5-15 12-15s12 6 12 15c0 8-4 12-12 12s-12-4-12-12Z')
+      +path('ob-body-sheen','M17 23q1-3 4-4')+face(24,27,false),
+    pebble:feet(17,31,38)+hands('M12 31q-5 1-4 4','M36 31q5 1 4 4')
+      +body('M9 30c0-9 6-14 15-14 8 0 15 6 15 14 0 7-6 10-15 10S9 37 9 30Z')
+      +path('ob-stone-cap','M13 24q3-9 13-8 7 1 10 6l-8-1-6 2-9 1Z')
+      +path('ob-stone-seam','M17 19l4 2 5-3')+face(24,29,false),
+    wink:feet(19,30,39)+hands('M13 29q-5-1-5 3','M35 28q7 0 5-6')
+      +path('ob-wink-tuft','M24 15q-4-6-1-8 1 4 5 4 4-1 4 2l-8 2Z')
+      +body('M12 26c0-7 5-12 12-12s13 5 13 12v6c0 6-5 9-13 9s-12-4-12-9Z')
+      +path('ob-accent-patch','M31 15q6 2 6 8l-5-1-2-4Z')+face(24,26,true),
+    luma:path('ob-tail','M34 31q11 3 9-5-2 4-6 0')+feet(19,29,39)+hands('M13 29q-5 0-5 3','M35 29q4-2 6-1')
+      +body('M12 28c0-8 5-14 12-14s12 6 12 14v4c0 6-5 9-12 9s-12-3-12-9Z')
+      +path('ob-lamp-stem','M24 14V9')+'<circle class="ob-lamp-light" cx="24" cy="7" r="3"/>'
+      +path('ob-body-sheen','M17 23q1-3 4-4')+face(24,27,false),
+    nook:feet(18,30,39)+hands('M12 29q-5 0-4 4','M36 29q5-1 4 3')
+      +path('ob-roof','M12 19V9l9 6h6l9-6v10')
+      +body('M12 21q0-6 6-6h12q6 0 6 6v12q0 8-12 8t-12-8Z')
+      +path('ob-nook-bib','M18 35q6 3 12 0v4q-6 3-12 0Z')+face(24,25,false)
   };
-
-  function normalize(id){
-    return IDS.indexOf(id) >= 0 ? id : 'orbit';
+  function normalize(id){return IDS.indexOf(id)>=0?id:'orbit';}
+  function defaultForIndex(index){var n=Number(index);if(!isFinite(n)||n<0)n=0;return LEGACY_IDS[Math.floor(n)%LEGACY_IDS.length];}
+  function newForIndex(index){var n=Number(index);if(!isFinite(n)||n<0)n=0;return FAMILY_IDS.length?FAMILY_IDS[Math.floor(n)%FAMILY_IDS.length]:defaultForIndex(n);}
+  function defaultForId(value){var text=String(value||'');if(!text)return 'orbit';var hash=7;for(var i=0;i<text.length;i++)hash=(hash*31+text.charCodeAt(i))>>>0;return LEGACY_IDS[hash%LEGACY_IDS.length];}
+  function safeTone(value,id){return /^#[0-9a-f]{6}$/i.test(String(value||''))?String(value):META[normalize(id)].tone;}
+  function markup(id,tone,opts){
+    opts=opts||{};var key=normalize(id),size=['list','header','picker','companion','mini','office'].indexOf(opts.size)>=0?opts.size:'list';
+    var isFamily=FAMILY_IDS.indexOf(key)>=0;
+    var graphic=isFamily?family.svg(key.slice(4),{state:familyState(opts.pose),withStyle:false}):'<svg viewBox="0 0 48 48" focusable="false" aria-hidden="true">'+SVG[key]+'</svg>';
+    return '<span class="avatar ob-avatar ob-avatar--'+key+' ob-avatar--'+size+(isFamily?' ob-avatar--family':'')+(opts.active?' is-selected':'')+'" data-avatar="'+key+'" data-expression="'+expression(opts.pose)+'" style="--ob-accent:'+safeTone(tone,key)+'" aria-hidden="true">'+graphic+'</span>';
   }
-
-  function defaultForIndex(index){
-    var n = Number(index);
-    if (!isFinite(n) || n < 0) n = 0;
-    return IDS[Math.floor(n) % IDS.length];
+  function picker(current,tone){
+    var selected=normalize(current);
+    function options(ids){return ids.map(function(id){var meta=META[id],pressed=id===selected;return '<button type="button" class="avatar-option'+(pressed?' selected':'')+'" data-avatar="'+id+'" style="--ob-accent:'+safeTone(tone,id)+'" aria-label="选择'+meta.name+'：'+meta.desc+'" aria-pressed="'+pressed+'" title="'+meta.name+' · '+meta.desc+'">'+markup(id,tone,{size:'picker',active:pressed})+'<span class="avatar-option-copy"><span class="avatar-option-name">'+meta.name+'</span></span></button>';}).join('');}
+    if(!FAMILY_IDS.length)return options(LEGACY_IDS);
+    return '<div class="avatar-family-options" role="group" aria-label="伙伴角色">'+options(FAMILY_IDS)+'</div><details class="avatar-legacy"'+(LEGACY_IDS.indexOf(selected)>=0?' open':'')+'><summary>经典角色</summary><div class="avatar-family-options" role="group" aria-label="经典角色">'+options(LEGACY_IDS)+'</div></details>';
   }
-
-  function defaultForId(value){
-    var text = String(value || '');
-    if (!text) return 'orbit';
-    var hash = 7;
-    for (var i=0;i<text.length;i++) hash = (hash * 31 + text.charCodeAt(i)) >>> 0;
-    return IDS[hash % IDS.length];
+  function setExpression(element,value){
+    if(!element)return;
+    element.dataset.expression=expression(value);
+    var svg=element.querySelector('svg.obf-avatar,svg.obx-avatar');
+    if(svg && family)family.setState(svg,familyState(value));
   }
-
-  function safeTone(value, id){
-    var fallback = META[normalize(id)].tone;
-    return /^#[0-9a-f]{6}$/i.test(String(value || '')) ? String(value) : fallback;
+  function revealSelection(container){
+    if(!container)return;
+    var selected=container.querySelector('.avatar-family-options .avatar-option.selected');
+    if(!selected)return;
+    var grid=selected.closest('.avatar-family-options');
+    if(!grid.clientHeight)return;
+    var item=selected.getBoundingClientRect(),bounds=grid.getBoundingClientRect();
+    if(item.top<bounds.top)grid.scrollTop+=item.top-bounds.top;
+    else if(item.bottom>bounds.bottom)grid.scrollTop+=item.bottom-bounds.bottom;
   }
-
-  function markup(id, tone, opts){
-    opts = opts || {};
-    var key = normalize(id);
-    var meta = META[key];
-    var size = opts.size || 'list';
-    var classes = 'avatar ob-avatar ob-avatar--' + key + ' ob-avatar--' + size;
-    if (opts.active) classes += ' is-selected';
-    return '<span class="' + classes + '" data-avatar="' + key + '" style="--ob-accent:' + safeTone(tone, key) + '" aria-hidden="true">' + SVG[key] + '</span>';
+  document.addEventListener('toggle',function(event){
+    if(event.target.open && event.target.querySelector('.avatar-picker'))revealSelection(event.target);
+  },true);
+  // Pausing is local to visibility, never a new task state or stored preference.
+  function observeMotion(){
+    if(!family||!root.IntersectionObserver||!root.MutationObserver)return;
+    var visible=new WeakMap(),observed=new Set();
+    function sync(svg){svg.dataset.motion=document.hidden||visible.get(svg)!==true?'paused':'auto';}
+    var observer=new IntersectionObserver(function(entries){entries.forEach(function(entry){visible.set(entry.target,entry.isIntersecting);sync(entry.target);});});
+    function icons(node){if(node.nodeType!==1)return [];var selector='.ob-avatar--family svg.obf-avatar,.ob-avatar--family svg.obx-avatar';var items=Array.from(node.querySelectorAll(selector));if(node.matches(selector))items.push(node);return items;}
+    function watch(node){icons(node).forEach(function(svg){if(observed.has(svg))return;observed.add(svg);sync(svg);observer.observe(svg);});}
+    watch(document.body);
+    new MutationObserver(function(records){records.forEach(function(record){record.removedNodes.forEach(function(node){icons(node).forEach(function(svg){if(!svg.isConnected){observer.unobserve(svg);observed.delete(svg);}});});record.addedNodes.forEach(watch);});}).observe(document.body,{subtree:true,childList:true});
+    document.addEventListener('visibilitychange',function(){observed.forEach(sync);});
   }
-
-  function picker(current, tone){
-    var selected = normalize(current);
-    return IDS.map(function(id){
-      var meta = META[id];
-      var pressed = id === selected;
-      return '<button type="button" class="avatar-option' + (pressed ? ' selected' : '') + '" data-avatar="' + id + '" style="--ob-accent:' + safeTone(tone, id) + '" aria-label="选择' + meta.name + '：' + meta.desc + '" aria-pressed="' + pressed + '" title="' + meta.name + ' · ' + meta.desc + '">'
-        + markup(id, tone, { size:'picker', active:pressed })
-        + '<span class="avatar-option-name">' + meta.name + '</span>'
-        + '</button>';
-    }).join('');
-  }
-
-  root.OpenBotAvatars = {
-    ids: IDS.slice(),
-    meta: META,
-    normalize: normalize,
-    defaultForIndex: defaultForIndex,
-    defaultForId: defaultForId,
-    label: function(id){ return META[normalize(id)].name; },
-    markup: markup,
-    picker: picker
-  };
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',observeMotion,{once:true});else observeMotion();
+  root.OpenBotAvatars={ids:IDS.slice(),legacyIds:LEGACY_IDS.slice(),familyIds:FAMILY_IDS.slice(),meta:META,normalize:normalize,defaultForIndex:defaultForIndex,newForIndex:newForIndex,defaultForId:defaultForId,label:function(id){return META[normalize(id)].name;},markup:markup,picker:picker,revealSelection:revealSelection,setExpression:setExpression,expression:expression};
 })(window);
