@@ -11,18 +11,28 @@ const { _electron } = require('playwright-core');
 const { Config } = require('../src/config');
 const { deriveActionContract } = require('../src/action-ledger');
 const root = path.resolve(__dirname, '..');
+const phase = process.env.OPENBOT_LIVE_PHASE || 'all';
+assert(['all', 'worker'].includes(phase), 'OPENBOT_LIVE_PHASE must be all or worker');
+const workerPhase = phase === 'worker', setupOnly = process.env.OPENBOT_LIVE_SETUP_ONLY === '1';
+assert(!setupOnly || workerPhase, 'Setup-only validation requires OPENBOT_LIVE_PHASE=worker');
+assert(!workerPhase || !process.env.OPENBOT_LIVE_ONLY, 'Worker phase must use both providers');
 const file = process.env.OPENBOT_LIVE_PROVIDERS_FILE;
 if (!file) throw new Error('Set OPENBOT_LIVE_PROVIDERS_FILE to an external private credential file; this test spends real quota.');
 assert(!fs.realpathSync(file).startsWith(root + path.sep), 'Real credentials must be stored outside the source repository');
 const providers = JSON.parse(fs.readFileSync(file, 'utf8'));
 assert.equal(providers.length, 2, 'This bounded acceptance expects exactly two providers');
+if (setupOnly) assert(providers.every(p => ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(p.baseUrl).hostname)), 'Setup-only validation permits owned localhost profiles only');
 if (process.env.OPENBOT_LIVE_ONLY) assert(providers.some(p => p.id === process.env.OPENBOT_LIVE_ONLY), 'OPENBOT_LIVE_ONLY must match a configured provider');
 const output = process.env.OPENBOT_E2E_OUT || fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-live-evidence-'));
 fs.mkdirSync(output, { recursive: true });
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-live-user-'));
 const nonce = 'OPENBOT_' + require('crypto').randomBytes(5).toString('hex').toUpperCase();
 const results = [];
-let app, origin, agentDriver, testedBuild = null, diagnostics = [], workerComputerUse = null, nonStreamModelRequests = null;
+let app, origin, agentDriver, testedBuild = null, diagnostics = [], workerComputerUse = null, setupValidation = null,
+  nonStreamModelRequests = null, streamModelRequests = null, diagnosticReadError = null;
+// The resumed worker phase is the unattempted ninth case only. Reserve at most
+// 12 requests after a conservative 24-request upper bound for the first eight.
+const nonStreamCap = setupOnly ? 0 : workerPhase ? 12 : 34, streamCap = workerPhase ? 0 : 2;
 const clean = value => providers.reduce((s, p) => s.split(p.apiKey).join('[redacted]'), String(value)).slice(0, 800);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function until(fn, label, ms = 120000) {
@@ -82,23 +92,33 @@ const server = http.createServer((req, res) => {
   assert.equal(agentDriver.id, 'pi', 'acceptance must use Pi Agent');
   assert.equal(agentDriver.version, require('../package.json').dependencies['@earendil-works/pi-agent-core']);
   // Observe only the owned fixture. Never record keys, raw prompts or reasoning.
-  await app.evaluate(({ app, BrowserWindow }, { origin, output }) => {
+  await app.evaluate(({ app, BrowserWindow }, { origin, output, nonStreamCap, streamCap }) => {
     const load = process.getBuiltinModule('module').createRequire(app.getAppPath() + '/package.json');
     const gateway = load(app.getAppPath() + '/src/llm');
     const original = gateway.chatOnce;
+    const originalStream = gateway.streamChat;
     const fs = load('fs'), path = load('path'), crypto = load('crypto');
     globalThis.__openbotLiveDiagnostics = [];
     globalThis.__openbotLiveModelRequests = 0;
+    globalThis.__openbotLiveStreamRequests = 0;
+    globalThis.__openbotLiveWorkerRoles = {};
+    gateway.streamChat = async options => {
+      if (globalThis.__openbotLiveStreamRequests >= streamCap) throw new Error('Bounded live streaming request allowance exhausted');
+      ++globalThis.__openbotLiveStreamRequests;
+      return originalStream(options);
+    };
     gateway.chatOnce = async options => {
-      // One shared budget covers probes, file/vision rounds and the Jarvis case.
-      // The two baseline streaming chats are fixed calls: 36 requests total max.
-      if (++globalThis.__openbotLiveModelRequests > 34) throw new Error('Bounded live model request allowance exhausted');
-      const workerId = options.messages.filter(m => m.role === 'system').map(m => String(m.content || '')).join('\n').match(/当前 Bot ID：(live_jarvis_(alpha|beta))/);
-      const fixture = BrowserWindow.getAllWindows().find(w => w.webContents.getURL() === origin + (workerId ? '/worker-vision/' + workerId[2] : '/vision'));
+      // Full batches reserve two streaming calls; the worker-only continuation
+      // allows twelve nonstream requests and rejects every streaming request.
+      if (globalThis.__openbotLiveModelRequests >= nonStreamCap) throw new Error('Bounded live model request allowance exhausted');
+      ++globalThis.__openbotLiveModelRequests;
+      const workerId = options.messages.filter(m => m.role === 'system').map(m => String(m.content || '')).join('\n').match(/当前 Bot ID：([A-Za-z0-9_.:-]+)/)?.[1];
+      const workerRole = globalThis.__openbotLiveWorkerRoles[workerId];
+      const fixture = BrowserWindow.getAllWindows().find(w => w.webContents.getURL() === origin + (workerRole ? '/worker-vision/' + workerRole : '/vision'));
       let observation;
       if (fixture) {
         const frames = options.messages.flatMap(m => Array.isArray(m.content) ? m.content.filter(c => c.type === 'image_url').map(c => c.image_url.url) : []);
-        observation = { model: options.model, ...(workerId ? { workerBotId: workerId[1] } : {}), state: await fixture.webContents.executeJavaScript('({target:Number(document.querySelector("#target").dataset.count||0),other:Number(document.querySelector("#other").dataset.count||0),result:document.querySelector("#result").textContent})'),
+        observation = { model: options.model, ...(workerRole ? { workerBotId: workerId } : {}), state: await fixture.webContents.executeJavaScript('({target:Number(document.querySelector("#target").dataset.count||0),other:Number(document.querySelector("#other").dataset.count||0),result:document.querySelector("#result").textContent})'),
           imageHashes: frames.map(data => crypto.createHash('sha256').update(data).digest('hex')) };
         const latest = frames.at(-1), match = latest && /^data:image\/(png|jpeg|webp);base64,(.+)$/.exec(latest);
         if (match) {
@@ -113,7 +133,7 @@ const server = http.createServer((req, res) => {
       }
       return result;
     };
-  }, { origin, output });
+  }, { origin, output, nonStreamCap, streamCap });
   const view = await page.evaluate(() => window.grokbot.getConfig());
   assert(providers.every(p => !JSON.stringify(view).includes(p.apiKey)), 'keys must not cross the renderer bridge');
   const installLiveObservers = async () => page.evaluate(({ origin, nonce }) => {
@@ -141,7 +161,7 @@ const server = http.createServer((req, res) => {
     await page.locator('.bot-item[data-id="' + id + '"]').click();
     await page.locator('#chat-input').fill(text); await page.locator('#btn-send').click();
   };
-  for (let i = 0; i < providers.length; i++) {
+  if (!workerPhase) for (let i = 0; i < providers.length; i++) {
     const p = providers[i], bot = bots[i], started = Date.now();
     if (process.env.OPENBOT_LIVE_ONLY && process.env.OPENBOT_LIVE_ONLY !== p.id) continue;
     const healthBefore = await page.evaluate(id => window.grokbot.runtimeHealth(id), bot.id);
@@ -205,42 +225,77 @@ const server = http.createServer((req, res) => {
   if (!process.env.OPENBOT_LIVE_ONLY) {
     // This case uses the same already configured real subscriptions and shared
     // request budget. Real API workers use independent native browser screens.
-    const jarvisIds = { brain: 'live_jarvis_brain', alpha: 'live_jarvis_alpha', beta: 'live_jarvis_beta' };
+    const jarvisIds = {};
     const started = Date.now(), phaseApprovals = [], phaseProblems = [];
-    const expected = [{ id: jarvisIds.alpha, model: providers[0].model, harness: 'pi', url: origin + '/worker-vision/alpha', marker: nonce + '_ALPHA_VERIFIED' },
-      { id: jarvisIds.beta, model: providers[1].model, harness: 'legacy', url: origin + '/worker-vision/beta', marker: nonce + '_BETA_VERIFIED' }];
+    const ensureConfig = async () => {
+      if (!await page.locator('#cfg-tools-enabled').isVisible()) { await page.locator('#btn-more').click(); await page.locator('#toggle-config').click(); }
+    };
+    const workerPersona = '受控协作验收，只在自己的独立浏览器屏幕完成已批准任务。不要访问其他Bot、管理组织、写文件或再次派单。';
+    const createThroughUI = async (role, name, provider, harness) => {
+      const before = await page.locator('.bot-item').count();
+      await page.locator('#btn-new-bot').click(); await page.locator('#m-name').fill(name);
+      await page.locator('#m-model').selectOption('custom'); await page.locator('#m-model-custom').fill(provider.model);
+      await page.locator('#m-persona').fill(workerPersona); await page.locator('#m-create').click();
+      await page.locator('#modal-mask').waitFor({ state: 'hidden' });
+      assert.equal(await page.locator('.bot-item').count(), before + 1);
+      const id = await page.locator('.bot-item.active').getAttribute('data-id'); assert(id && !Object.values(jarvisIds).includes(id));
+      jarvisIds[role] = id;
+      await ensureConfig();
+      await page.locator('#cfg-provider').selectOption(provider.id);
+      await page.locator('#cfg-harness').selectOption(harness); await page.locator('#cfg-tools-enabled').check();
+      await page.locator('#cfg-temp').focus(); await page.locator('#cfg-temp').press('Home');
+      assert.equal(await page.locator('#cfg-temp').inputValue(), '0');
+      await until(async () => {
+        const b = (await page.evaluate(() => window.grokbot.loadState())).bots.find(b => b.id === id);
+        return b && b.name === name && b.providerId === provider.id && b.model === provider.model && b.harness === harness && b.toolsEnabled === true && b.temperature === 0 && b.persona === workerPersona;
+      }, 'real UI-created Bot and configuration persisted: ' + role, 10000);
+      return id;
+    };
+    await createThroughUI('brain', '协作主脑', providers[0], 'pi');
+    await createThroughUI('alpha', '甲方案分析 Bot', providers[0], 'pi');
+    await createThroughUI('beta', '乙方案分析 Bot', providers[1], 'legacy');
+    const expected = [{ id: jarvisIds.alpha, model: providers[0].model, providerId: providers[0].id, harness: 'pi', url: origin + '/worker-vision/alpha', marker: nonce + '_ALPHA_VERIFIED' },
+      { id: jarvisIds.beta, model: providers[1].model, providerId: providers[1].id, harness: 'legacy', url: origin + '/worker-vision/beta', marker: nonce + '_BETA_VERIFIED' }];
     const book = expected.map(e => ({ ...e, instruction: '打开 ' + e.url + '，点击带紫色圆点的提交按钮一次，确认页面显示 ' + e.marker + ' 后结束。不要点击绿色按钮。' }));
-    const makeBot = (id, name, provider, harness, toolsEnabled) => ({ id, name, model: '', providerId: provider.id,
-      toolsEnabled, harness, temperature: 0, persona: '受控协作验收，只在自己的独立浏览器屏幕完成已批准任务。不要访问其他Bot、管理组织、写文件或再次派单。',
-      avatar: toolsEnabled ? 'orbit' : 'sprout', color: '#7aa2f7', messages: [], files: [], skills: [], channels: {},
-      memory: { profile: '', journal: [] } });
-    const additions = [makeBot(jarvisIds.brain, '协作主脑', providers[0], 'pi', true),
-      makeBot(jarvisIds.alpha, '甲方案分析 Bot', providers[0], 'pi', true),
-      makeBot(jarvisIds.beta, '乙方案分析 Bot', providers[1], 'legacy', true)];
     // The saved user turn is coordination only. Explicit child instructions
     // are reviewed in their real dispatch approval, then fixed by the host.
-    additions[0].persona = '你是受控协作验收主脑。先bots_list确认两个已有Bot，再tasks_dispatch各派一项mode=browser任务，不填写agentId。' +
+    const primaryPersona = '你是受控协作验收主脑。先bots_list确认两个已有Bot，再tasks_dispatch各派一项mode=browser任务，不填写agentId。' +
       '逐字使用以下任务书中的instruction，不自己操作网页或替代子Bot。任务书：' + JSON.stringify(book.map(({ id, instruction }) => ({ botId: id, instruction }))) +
       '派出后对两个真实taskId调用tasks_wait，必要时tasks_list核对，确认两项status=done且completionStatus=confirmed后才汇总。' +
       '最终只给一条简短回复，每个已核实完成的Bot用“Bot ID:done:confirmed”表示，失败则写实际状态；不重复派单。';
-    await page.evaluate(async additions => {
-      const state = await window.grokbot.loadState(); state.bots.push(...additions);
-      state.orgMinimal = false; state.activeId = additions[0].id;
-      const saved = await window.grokbot.saveState(state); if (!saved.ok) throw Error(saved.message);
-      const primary = await window.grokbot.primarySet(additions[0].id); if (!primary.ok) throw Error(primary.message);
-    }, additions);
-    // primarySet broadcasts the added Bots into renderer state. Observe that
-    // update before reload so its beforeunload save cannot restore the old fleet.
-    await page.locator('.bot-item[data-id="' + jarvisIds.brain + '"]').waitFor();
-    assert.equal(await page.locator('.bot-item').count(), bots.length + additions.length);
-    await page.reload(); await page.locator('.bot-item[data-id="' + jarvisIds.brain + '"]').waitFor();
-    await installLiveObservers();
     await page.locator('.bot-item[data-id="' + jarvisIds.brain + '"]').click();
+    await ensureConfig(); await page.locator('#cfg-persona').fill(primaryPersona);
+    await until(async () => (await page.evaluate(() => window.grokbot.loadState())).bots.find(b => b.id === jarvisIds.brain)?.persona === primaryPersona, 'primary persona persisted', 10000);
+    await page.locator('#cfg-primary').click();
+    await until(async () => (await page.evaluate(() => window.grokbot.loadState())).primaryBotId === jarvisIds.brain, 'real primary selection persisted', 10000);
+    assert.equal(await page.locator('.bot-item').count(), bots.length + 3);
+    await page.locator('#btn-more').click(); await page.locator('#toggle-config').click();
     await page.locator('#btn-jarvis-toggle').click();
     await until(async () => {
       const state = await page.evaluate(() => window.grokbot.loadState());
       return state.orgMinimal === true && state.activeId === jarvisIds.brain && await page.locator('.bot-item').count() === 1;
     }, 'real Jarvis display mode saved', 10000);
+    // All mutations above belong to renderer event handlers. Reload after its
+    // normal debounce and verify the exact saved fleet, instead of patching an
+    // active renderer's state through IPC and racing its beforeunload flush.
+    await sleep(500); await page.reload(); await page.locator('.bot-item.active').waitFor();
+    await installLiveObservers();
+    const setupState = await page.evaluate(() => window.grokbot.loadState());
+    assert.equal(setupState.primaryBotId, jarvisIds.brain); assert.equal(setupState.activeId, jarvisIds.brain); assert.equal(setupState.orgMinimal, true);
+    assert.equal(await page.locator('.bot-item').count(), 1);
+    for (const e of [{ id: jarvisIds.brain, model: providers[0].model, providerId: providers[0].id, harness: 'pi' }, ...expected]) {
+      const b = setupState.bots.find(b => b.id === e.id); assert(b && b.model === e.model && b.providerId === e.providerId && b.harness === e.harness && b.toolsEnabled === true && b.temperature === 0);
+    }
+    assert.equal(setupState.bots.find(b => b.id === jarvisIds.brain).persona, primaryPersona);
+    setupValidation = { ok: true, createdThroughUI: true, survivedDebounceAndReload: true, primaryBotId: jarvisIds.brain,
+      orgMinimal: true, visibleBots: 1, botIds: { ...jarvisIds } };
+    await app.evaluate((_, roles) => { globalThis.__openbotLiveWorkerRoles = roles; }, { [jarvisIds.alpha]: 'alpha', [jarvisIds.beta]: 'beta' });
+    if (setupOnly) {
+      assert.equal(await app.evaluate(() => globalThis.__openbotLiveModelRequests), 0);
+      assert.equal(await app.evaluate(() => globalThis.__openbotLiveStreamRequests), 0);
+      await page.screenshot({ path: path.join(output, 'worker-setup-desktop.png') });
+      record('owned-local-setup', 'real UI Bot creation, configuration, primary and Jarvis mode survive autosave and reload without model requests', true, setupValidation); return;
+    }
     await page.evaluate(() => { window.__liveJarvis = { browser: true }; });
     await page.locator('#chat-input').fill('贾维斯模式真实协作验收：请按你当前人设中的甲、乙任务书委派两个已有Bot执行浏览器验收，' +
       '等待各自真实交付并核对宿主完成状态，最后给一条汇总，原样包含 ' + jarvisIds.alpha + ' 和 ' + jarvisIds.beta + ' 以及各自实际状态。' +
@@ -345,10 +400,21 @@ const server = http.createServer((req, res) => {
   nonStreamModelRequests = await app.evaluate(() => globalThis.__openbotLiveModelRequests);
 })().catch(e => { console.error(clean(e.stack || e.message)); results.push({ test: 'acceptance harness', ok: false, error: clean(e.message) }); process.exitCode = 1; })
   .finally(async () => {
+    // Keep request counts and genuine frame diagnostics on setup/model errors,
+    // while the owning main process still exists. Never infer a lost count.
+    if (app) {
+      try {
+        const observed = await app.evaluate(() => ({ diagnostics: globalThis.__openbotLiveDiagnostics || [],
+          nonStream: globalThis.__openbotLiveModelRequests ?? null, stream: globalThis.__openbotLiveStreamRequests ?? null }));
+        diagnostics = observed.diagnostics; nonStreamModelRequests = observed.nonStream; streamModelRequests = observed.stream;
+      } catch (error) { diagnosticReadError = clean(error.message); }
+    }
     if (app) await app.close().catch(() => {});
     server.close();
     const receipt = { version: testedBuild && testedBuild.version || null, expectedSourceVersion: require('../package.json').version, testedBuild,
-      agentDriver, realProviders: true, maxModelRequests: 36, nonStreamModelRequests, workerComputerUse, generatedAt: new Date().toISOString(), diagnostics,
+      agentDriver, realProviders: !setupOnly, phase, setupOnly, maxModelRequests: nonStreamCap + streamCap,
+      conservativePriorPhaseUpperBound: workerPhase && !setupOnly ? 24 : 0,
+      nonStreamModelRequests, streamModelRequests, diagnosticReadError, setupValidation, workerComputerUse, generatedAt: new Date().toISOString(), diagnostics,
       results, passed: results.filter(r => r.ok).length, failed: results.filter(r => !r.ok).length };
     fs.writeFileSync(path.join(output, 'live-providers-receipt.json'), JSON.stringify(receipt, null, 2));
     fs.rmSync(dir, { recursive: true, force: true });
