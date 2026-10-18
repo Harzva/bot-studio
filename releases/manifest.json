@@ -14,18 +14,193 @@
     "version": "0.8.0",
     "iteration": 15,
     "stage": "prerelease",
-    "status": "candidate",
+    "status": "verified",
     "date": "2026-10-18",
     "tag": null,
     "sourceCommit": null,
     "sourceRef": null,
-    "checks": {},
-    "artifacts": [],
-    "scope": "Jarvis API workers perform approved Computer Use in their own local Chromium browser screens; existing primary-only UI and result persistence retained.",
+    "checks": {
+      "unit": {
+        "status": "passed",
+        "passed": 838,
+        "total": 838,
+        "evidence": "releases/0.8.0-verification.json",
+        "logSha256": "ab7596a94eebce17f93a903b10b83ca4ec62abe467b0c158f606d82b24360842"
+      },
+      "web": {
+        "status": "passed",
+        "passed": 132,
+        "total": 132,
+        "evidence": "releases/0.8.0-verification.json",
+        "logSha256": "ae24c07d0735d1e68fab327f57e80c7cc74123aa1ec25ab3475d6831d7e29cdd"
+      },
+      "packagedFleetHygiene": {
+        "status": "passed",
+        "passed": 8,
+        "total": 8,
+        "evidence": "releases/0.8.0-verification.json"
+      },
+      "packagedTaskResults": {
+        "status": "passed",
+        "passed": 8,
+        "total": 8,
+        "evidence": "releases/0.8.0-verification.json"
+      },
+      "packagedConnections": {
+        "status": "passed",
+        "passed": 9,
+        "total": 9,
+        "evidence": "releases/0.8.0-verification.json"
+      },
+      "packagedPrototype": {
+        "status": "passed",
+        "passed": 8,
+        "total": 8,
+        "evidence": "releases/0.8.0-verification.json"
+      },
+      "packagedNative": {
+        "status": "passed",
+        "passed": 23,
+        "total": 23,
+        "evidence": "releases/0.8.0-verification.json"
+      },
+      "packagedActionBudget": {
+        "status": "passed",
+        "passed": 15,
+        "total": 15,
+        "evidence": "releases/0.8.0-verification.json"
+      },
+      "packagedObservation": {
+        "status": "passed",
+        "passed": 8,
+        "total": 8,
+        "evidence": "releases/0.8.0-verification.json",
+        "provenance": "selected-executable-and-final-integrity",
+        "receiptSourceFingerprint": false
+      },
+      "packagedUpgrade": {
+        "status": "passed",
+        "passed": 8,
+        "total": 8,
+        "evidence": "releases/0.8.0-verification.json"
+      },
+      "packagedLifecycle": {
+        "status": "passed",
+        "passed": 8,
+        "total": 8,
+        "evidence": "releases/0.8.0-verification.json"
+      },
+      "packagedIntent": {
+        "status": "passed",
+        "passed": 10,
+        "total": 10,
+        "evidence": "releases/0.8.0-verification.json"
+      },
+      "packagedJarvis": {
+        "status": "passed",
+        "passed": 10,
+        "total": 10,
+        "evidence": "releases/0.8.0-verification.json"
+      },
+      "packagedWorkerComputerUse": {
+        "status": "passed",
+        "passed": 10,
+        "total": 10,
+        "evidence": "releases/0.8.0-verification.json"
+      },
+      "packagedLiveProviders": {
+        "status": "passed",
+        "passed": 9,
+        "total": 9,
+        "evidence": "releases/0.8.0-verification.json",
+        "automaticReruns": 0,
+        "maxModelRequests": 36,
+        "boundedPlanCount": 1,
+        "executionPhaseCount": 2,
+        "batchAccounting": {
+          "phaseCount": 2,
+          "baselineActualModelRequestCount": null,
+          "baselineModelRequestUpperBound": 24,
+          "workerPhaseModelRequestLimit": 12,
+          "workerPhaseActualModelRequests": 9,
+          "aggregateModelRequestUpperBound": 36,
+          "completedModelTestsRepeated": 0,
+          "automaticPaidRetries": 0,
+          "setupFailureBeforeWorkerModelRequest": true
+        }
+      },
+      "appSmoke": {
+        "status": "passed",
+        "passed": 100,
+        "total": 100,
+        "failed": 0,
+        "evidence": "releases/0.8.0-verification.json"
+      },
+      "releaseIntegrity": {
+        "status": "passed",
+        "dependencyCount": 87,
+        "evidence": "releases/0.8.0-verification.json"
+      },
+      "freshSourceInstall": {
+        "status": "passed",
+        "npmCi": true,
+        "unit": {
+          "passed": 838,
+          "total": 838
+        },
+        "npmStart": true,
+        "evidence": "releases/0.8.0-verification.json"
+      },
+      "ui": {
+        "status": "passed",
+        "evidence": "releases/0.8.0-verification.json"
+      }
+    },
+    "artifacts": [
+      {
+        "kind": "macOS-arm64-dmg",
+        "file": "OpenBot-0.8.0-arm64.dmg",
+        "status": "verified-local",
+        "sha256": "c2c21ed586614fed679b40683d5af72e21fcc2630053f05d4c6f124c58307f74",
+        "bytes": 158117817
+      }
+    ],
+    "scope": "Mac arm64 local browser-worker prerelease: explicit API browser assignments on the receiving Bot own Chromium screen, its model/profile/Harness, six scoped tools and existing approval/takeover. Host-verifiable completion, real sourceTaskId and shared finite parent pre-allocation; text default stays tool-free. No OS desktop or remote expansion.",
     "publication": {
       "github": "deferred",
       "reason": "User requested local Git only."
-    }
+    },
+    "runtimeSourceCommit": "8ecdb3c475034a66060e3ee0d51b3079cd7c5859",
+    "sourceSha256": "e467deab9ddf8d1cbef515adcf8ae2ea5997648b36c8b5153f7d38cbe111ba66",
+    "productionSha256": "74ea31aa2b4720cc816da314c860a447fe23c28b2d680a8280ef59ce1225e50b",
+    "limitations": [
+      "Mac arm64 and local Chromium browser screens are the verified support baseline; full OS desktop, remote screens and cross-machine handoff remain unimplemented.",
+      "Jarvis mode is an explicit reversible single-primary view over existing Bots, not an unattended organization. Mode switching and dispatch never enable tools for a worker.",
+      "Organizational delegation requires an API primary with tools explicitly enabled and one approval per dispatch. CLI or tools-disabled primaries only converse and plan; CLI/ACP workers retain their separate original path.",
+      "Default API assignments remain v1 text-only tasks. Explicit browser assignments require the saved API worker tools setting and use that worker connection, model and Pi/legacy Harness; only six own-browser tools are available, with no cross-screen, file, organization or recursive delegation tools.",
+      "Browser success requires host-confirmed page conditions or genuine read-only observation without native actions. Unknown/unmet conditions and exhausted execution budgets fail pending review; model completion claims alone are insufficient.",
+      "Browser action ledgers bind a real sourceTaskId rather than a fabricated user message. Finite parent action caps are shared by full durable pre-allocation before enqueue; cancellation, enqueue failure and unused child allocation do not refund the parent cap.",
+      "Parent page postconditions that cannot safely be delegated cause explicit rejection rather than being discarded. This conservative boundary may require a new user request after inspecting the original task and page.",
+      "New source-task and budget-allocation ledger fields are not accepted by old loaders. Downgrade requires restoring the full pre-upgrade data-directory backup; do not open new data with old applications or delete ledgers to bypass protection.",
+      "Stopping a primary turn requests cancellation only for its linked children; independent tasks continue. Hidden-worker approvals and stop target actual task IDs, and cancellation cannot undo external effects already applied.",
+      "Queued API configuration changes are rejected. Browser requests and native input recheck current worker permission and local execution identity; the in-flight model snapshot is never silently rerouted. Restart interrupts unfinished work without executor replay.",
+      "The existing Jarvis suite covers the text-delegation regression. The separate worker Computer Use suite covers actual local browser UI/IPC behavior with owned fixtures; neither claims full OS automation.",
+      "The bounded nine-test paid plan covers two configured models. Its first process completed eight baseline tests then failed worker setup before any ninth-case model request; the second process ran only that previously unattempted browser case. Baseline actual requests remain unknown (conservative upper bound24); the continuation has cap12 and a measured count, preserving the global36 bound. No completed model tests repeated or automatic paid retry occurred; no broad compatibility or long-running reliability is claimed.",
+      "Marketplaces, framework update platforms, autonomous scheduling and full L3/L4 acceptance remain future work. Fleet naming v4 is independent; Monday routines remain declarations without a scheduler.",
+      "Credentials remain in existing local0600 files rather than a system keychain. Shared connection URL/Key edits affect referencing Bots; full-directory backups contain private data.",
+      "CLI internal tools remain outside ACP approval audit visibility; forcible App termination can leave external CLI processes. Persistent result-write failure requires repair, never automatic executor replay.",
+      "Failed channel credential removal is paused in the process and can restore after restart; failed cleanup is not successful unbinding. Graceful quit closes new execution even if cleanup fails.",
+      "Mac package is ad-hoc signed and not Apple notarized."
+    ],
+    "features": [
+      "explicit browser mode only for saved tools-enabled API workers, preserving default text and CLI/ACP paths",
+      "receiving Bot uses own model/profile and Pi/legacy Harness with six own-screen tools and no files, organization or recursion",
+      "reuse screenshot feedback, one input per screen per batch, per-call approval and takeover with fresh observation",
+      "hidden-worker approvals and actual-task stop, current-turn child cancellation with independent work preserved",
+      "host-confirmed conditions or observed read-only completion; unknown/unmet and exhausted budgets fail honestly",
+      "real dispatch source task, shared finite parent pre-allocation and no quota refund on cancel/enqueue failure; unsafe parent conditions reject",
+      "configuration and permission guards, durable results, no restart replay, and pre-upgrade full-backup downgrade boundary"
+    ]
   },
   "history": [
     {
