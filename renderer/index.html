@@ -2076,11 +2076,11 @@ function renderHeader(){
       : '<button class="jarvis-mode-badge" id="jarvis-open-tools" title="打开主 bot 设置，配置 API 主脑或工具执行">贾维斯模式 <span class="jarvis-mode-state">· '+jarvisState+'</span></button>';
   }
   $('#bot-header').innerHTML =
-    headerAvatar
-    + '<div><div class="hd-name">'+(state.view === 'board' ? 'Bot 画布' : esc(b.name)+(b.id===state.primaryBotId?'<span class="primary-mark">主 bot</span>':''))+'</div>'
+    '<button type="button" id="btn-avatar" title="更换形象" aria-label="更换 '+esc(b.name)+' 的形象">'+headerAvatar+'</button>'
+    + '<div class="hd-identity"><div class="hd-name" title="'+esc(state.view === 'board' ? 'Bot 矩阵' : b.name)+'">'+(state.view === 'board' ? 'Bot 矩阵' : esc(b.name)+(b.id===state.primaryBotId?'<span class="primary-mark">主 bot</span>':''))+'</div>'
     + '<div class="hd-sub">'+esc(botHasAgent(b) ? (b.agent.name + ' \u00b7 ' + (b.agent.transport === 'acp' ? 'ACP' : 'CLI')) : modelLabel(providerModelForBot(b)))+' \u00b7 '+(b.persona?'已设人设':'未设人设')+' \u00b7 '+esc(b.files.length)+' 个文件 \u00b7 '+esc(b.skills.length)+' 个技能</div></div>'
-    + '<div class="view-switch" role="group" aria-label="视图"><button class="view-tab'+(state.view==='chat'?' on':'')+'" data-view="chat" aria-pressed="'+(state.view==='chat')+'">聊天</button><button class="view-tab'+(state.view==='space'?' on':'')+'" data-view="space" aria-pressed="'+(state.view==='space')+'">空间</button><button class="view-tab'+(state.view==='board'?' on':'')+'" data-view="board" aria-pressed="'+(state.view==='board')+'">画布</button></div>'
-    + '<div style="margin-left:6px;display:flex;gap:6px">'+badges+'</div>'
+    + '<div class="view-switch" role="group" aria-label="视图"><button class="view-tab'+(state.view==='chat'?' on':'')+'" data-view="chat" aria-pressed="'+(state.view==='chat')+'">聊天</button><button class="view-tab'+(state.view==='space'?' on':'')+'" data-view="space" aria-pressed="'+(state.view==='space')+'">空间</button><button class="view-tab'+(state.view==='board'?' on':'')+'" data-view="board" aria-pressed="'+(state.view==='board')+'">矩阵</button></div>'
+    + '<div class="header-channels">'+badges+'</div>'
     + '<div class="header-spacer"></div>'
     + '<span class="badge'+(live?' ok':'')+'" id="llm-badge" title="'+(live?'真实模型调用已就绪':'点「设置」填入 API Key')+'">'+esc(badgeTxt)+'</span>'
     + jarvisBadge
@@ -2094,6 +2094,7 @@ function renderHeader(){
     + '<button class="more-item" id="btn-ctx" role="menuitem">上下文</button>'
     + '<button class="more-item" id="toggle-config" role="menuitem">'+(state.configOpen?'收起高级设置':'高级设置')+'</button>'
     + '</div></div>';
+  $('#btn-avatar').addEventListener('click', function(){ openBotAppearance(b.id, this); });
   $('#btn-more').addEventListener('click', function(){ setMoreMenu(!moreMenuOpen, true); });
   $('#btn-more').addEventListener('keydown', function(e){
     if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' '){
@@ -2129,6 +2130,47 @@ function renderHeader(){
   Array.prototype.forEach.call(document.querySelectorAll('.view-tab'), function(el){
     el.addEventListener('click', function(){ state.view = el.dataset.view; renderAll(); var tab=document.querySelector('.view-tab[data-view="'+state.view+'"]');if(tab)tab.focus({preventScroll:true}); });
   });
+}
+
+/* One shared character picker, available from the avatar without leaving a chat. */
+function openBotAppearance(id, anchor){
+  var b=botById(id);
+  if(!b || !window.OpenBotAvatars)return;
+  var previous=$('#bot-appearance-popover');
+  if(previous){previous.hidePopover();previous.remove();}
+  var pop=document.createElement('div');
+  pop.id='bot-appearance-popover';pop.setAttribute('popover','auto');
+  pop.setAttribute('role','dialog');pop.setAttribute('aria-labelledby','appearance-title');
+  pop.innerHTML='<header><div><h2 id="appearance-title">选择形象</h2><p>'+esc(b.name)+'</p></div><button type="button" class="appearance-close" aria-label="关闭形象选择">'+window.OpenBotIcons.svg('close')+'</button></header>'
+    +'<div class="avatar-picker">'+window.OpenBotAvatars.picker(b.avatar,safeColor(b.color))+'</div>';
+  var classic=pop.querySelector('.avatar-legacy');if(classic)classic.open=false;
+  document.body.appendChild(pop);
+  function close(){pop.hidePopover();}
+  pop.querySelector('.appearance-close').addEventListener('click',close);
+  pop.addEventListener('click',function(e){
+    var option=e.target.closest('button.avatar-option');if(!option)return;
+    var target=botById(id);if(!target){close();return;}
+    target.avatar=window.OpenBotAvatars.normalize(option.dataset.avatar);
+    save();renderAll();close();
+  });
+  pop.addEventListener('toggle',function(e){
+    if(e.newState!=='closed')return;
+    // Preserve native light-dismiss focus if the user clicked another control.
+    var active=document.activeElement;
+    if(pop.contains(active) || active===document.body){
+      var restore=anchor && anchor.isConnected ? anchor : $('#btn-avatar');
+      if(restore)restore.focus({preventScroll:true});
+    }
+    pop.remove();
+  });
+  pop.showPopover();
+  var box=anchor.getBoundingClientRect(),width=pop.offsetWidth,height=pop.offsetHeight;
+  var left=Math.max(12,Math.min(box.left,innerWidth-width-12));
+  var top=box.bottom+8;
+  if(top+height>innerHeight-12)top=Math.max(12,Math.min(box.top-height-8,innerHeight-height-12));
+  pop.style.left=left+'px';pop.style.top=top+'px';
+  var selected=pop.querySelector('.avatar-picker>.avatar-family-options .selected') || pop.querySelector('.avatar-option');
+  if(selected){selected.focus({preventScroll:true});selected.scrollIntoView({block:'nearest'});}
 }
 
 /* ---------- 聊天 ---------- */
@@ -4891,7 +4933,7 @@ function openModal(){
   $('#m-model-custom').value = isKnownModel(initialModel) ? '' : initialModel;
   $('#m-model-custom').classList.toggle('hidden', isKnownModel(initialModel));
   state.modalColor = COLORS[0];
-  state.modalAvatar = window.OpenBotAvatars ? window.OpenBotAvatars.newForIndex(0) : 'orbit';
+  state.modalAvatar = window.OpenBotAvatars ? window.OpenBotAvatars.newForIndex(state.bots.length) : 'orbit';
   $('#m-appearance').open = false;
   renderModalColors();
   renderModalAvatars();
@@ -5540,6 +5582,7 @@ function init(){
   window.OpenBotBoard.init({
     state:function(){return state;},pending:pendingFor,presence:presenceFor,screen:screenFor,
     avatar:function(b,size,pose){return window.OpenBotAvatars.markup(b.avatar,safeColor(b.color),{size:size,pose:pose});},
+    appearance:openBotAppearance,
     notice:function(id){return boardNotices[id] || '';},
     toolsKey:function(id){return JSON.stringify([toolApprovalsByBot[id],toolEventsByBot[id],state.showToolDetails,state.showProgress]);},
     tools:appendToolUi,send:sendBotMessage,stop:function(id){stopStreamingFor(id,false);},

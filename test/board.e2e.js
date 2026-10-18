@@ -37,6 +37,17 @@ async function shot(page,name){await page.waitForFunction(()=>!document.querySel
   check('Canvas uses original and newly added SVG characters in header and empty state',await panel('alpha').locator('svg[data-character="peek"]').count()===2 && await panel('beta').locator('svg[data-character="sprout"]').count()===2 && await panel('gamma').locator('svg[data-character="jelly"]').count()===2);
   const a=await panel('alpha').boundingBox(),b=await panel('beta').boundingBox();check('Canvas initially fits equal-size work windows side by side',Math.abs(a.y-b.y)<1 && Math.abs(a.width-b.width)<1 && Math.abs(a.height-b.height)<1 && b.x>a.x+a.width-1);
   await shot(page,'01-grid-empty');
+  await input('gamma').fill('换形象时保留这条草稿');
+  await panel('gamma').locator('.ob-board-character').click();
+  const picker=page.locator('#bot-appearance-popover');
+  check('Each matrix character opens all 32 animated family choices directly',await picker.isVisible() && await picker.locator('.avatar-picker>.avatar-family-options .avatar-option').count()===32);
+  await picker.locator('button[data-avatar="pal-strawberry"]').click();
+  await picker.waitFor({state:'detached'});await page.waitForTimeout(350);
+  check('Changing a matrix character persists only its appearance and preserves the view and draft',await page.evaluate(()=>window.__boardFixture.state.bots.find(b=>b.id==='gamma').avatar==='pal-strawberry' && window.__boardFixture.requests.length===0) && await input('gamma').inputValue()==='换形象时保留这条草稿' && await page.locator('#board-view').isVisible());
+  check('Character selection returns keyboard focus to its matrix avatar',await panel('gamma').locator('.ob-board-character').evaluate(e=>document.activeElement===e));
+  await panel('gamma').locator('.ob-board-character').click();await page.keyboard.press('Escape');await picker.waitFor({state:'detached'});
+  check('Escape dismisses the picker without changing the chosen character',await panel('gamma').locator('svg[data-character="strawberry"]').count()===2);
+  await input('gamma').fill('');
   const view=page.locator('.ob-canvas-viewport'),world=page.locator('.ob-canvas-world');
   const position=id=>panel(id).evaluate(e=>({x:parseFloat(e.style.left),y:parseFloat(e.style.top),width:e.offsetWidth,height:e.offsetHeight}));
   const transform=()=>world.evaluate(e=>e.style.transform);
@@ -108,7 +119,7 @@ async function shot(page,name){await page.waitForFunction(()=>!document.querySel
   await panel('beta').locator('.ob-board-release').click();await panel('beta').locator('.ob-board-release').waitFor({state:'hidden'});
   check('Hand-back returns control to that Bot',await page.evaluate(()=>window.__boardFixture.controls.at(-1).action==='release'));
   await page.evaluate(()=>{const f=window.__boardFixture;f.events.screen({botId:'alpha',running:false,generation:2});f.screens=f.screens.filter(s=>s.botId!=='alpha');});
-  await panel('alpha').locator('.ob-board-screen').waitFor({state:'hidden'});check('Closed screens do not remain displayed as live previews',await panel('alpha').locator('.ob-board-wait').isVisible());
+  await panel('alpha').locator('.ob-board-screen').waitFor({state:'hidden'});check('Closed screens return the space to the existing conversation',await panel('alpha').locator('.ob-board-stage').isHidden() && await panel('alpha').locator('.ob-board-transcript').isVisible());
   await page.evaluate(()=>{const f=window.__boardFixture;f.captureGate=true;f.events.screen({botId:'alpha',running:true,generation:3});});await page.waitForFunction(()=>!!window.__boardFixture.finishCapture);
   await page.evaluate(()=>{const f=window.__boardFixture;f.events.screen({botId:'alpha',running:false,generation:4});f.captureGate=false;f.finishCapture({ok:true,generation:3,dataUrl:'data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg"/>')});});
   await page.waitForTimeout(100);check('A delayed capture cannot resurrect a closed or replaced screen',await panel('alpha').locator('.ob-board-screen').isHidden());

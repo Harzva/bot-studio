@@ -24,7 +24,7 @@ const server=http.createServer(async(req,res)=>{
   await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+server.address().port;
   const make=(id,name,avatar,color)=>({id,name,avatar,color,model:'fixture-'+id,toolsEnabled:false,temperature:.7,messages:[],files:[],skills:[],channels:{},memory:{profile:'',journal:[]}});
   fs.writeFileSync(path.join(ud,'config.json'),JSON.stringify({apiKey:'fixture-only',baseUrl:origin+'/v1'}),{mode:0o600});
-  fs.writeFileSync(path.join(ud,'bots.json'),JSON.stringify({version:6,bots:[make('alpha','门门','peek','#5b8cff'),make('beta','芽芽','sprout','#0ea5a4')],activeId:'alpha',primaryBotId:'alpha',view:'board',boardLayout:'grid',boardDrafts:{alpha:'先帮我整理本周的工作。',beta:'请归纳一下最近收集的资料。'},shared:{files:[],skills:[]}}));
+  fs.writeFileSync(path.join(ud,'bots.json'),JSON.stringify({version:6,bots:[make('alpha','门门','pal-peek','#5b8cff'),make('beta','芽芽','pal-sprout','#0ea5a4')],activeId:'alpha',primaryBotId:'alpha',view:'board',boardLayout:'grid',boardDrafts:{alpha:'先帮我整理本周的工作。',beta:'请归纳一下最近收集的资料。'},shared:{files:[],skills:[]}}));
   const env={...process.env,OPENBOT_USERDATA:ud};delete env.ELECTRON_RUN_AS_NODE;delete env.NODE_OPTIONS;
   const launch=()=>electron.launch({executablePath:process.argv[2]?path.join(process.argv[2],'Contents/MacOS/OpenBot'):require('electron'),args:process.argv[2]?[]:[root],cwd:root,env,timeout:45000});
   app=await launch();let page=await app.firstWindow();page.on('pageerror',e=>errors.push(e.message));await page.waitForSelector('.ob-board-panel');await page.setViewportSize({width:1440,height:1000});await page.emulateMedia({colorScheme:'light',reducedMotion:'reduce'});

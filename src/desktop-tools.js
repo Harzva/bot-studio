@@ -162,7 +162,7 @@ class DesktopTools {
         const parent = self.bot(runnerId);
         const bot = { id: 'bot_' + crypto.randomBytes(8).toString('hex'), name: String(req.name).slice(0, 24), persona: String(req.persona || ''),
           model: req.model || parent.model || '', providerId: parent.providerId || '', harness: parent.harness || '', temperature: 0.7, agent, toolsEnabled: false,
-          color: '#7aa2f7', avatar: 'orbit', messages: [], files: [], skills: [],
+          color: '#7aa2f7', avatar: 'pal-peek', messages: [], files: [], skills: [],
           memory: { profile: '', journal: [] }, summary: { text: '', upTo: 0 }, channels: {} };
         check(ctx && ctx.signal); admin();
         self.store.ensureSpace(bot.id); self.getState().bots.push(bot); self.save(); return bot;
