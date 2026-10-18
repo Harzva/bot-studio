@@ -24,6 +24,8 @@ contextBridge.exposeInMainWorld('grokbot', {
 
   getConfig: () => ipcRenderer.invoke('config:get'),
   setConfig: (patch) => ipcRenderer.invoke('config:set', patch),
+  profileUpsert: (patch) => ipcRenderer.invoke('config:profile-upsert', patch),
+  profileSelect: (id) => ipcRenderer.invoke('config:profile-select', id),
   testConnection: () => ipcRenderer.invoke('llm:test'),
 
   chat: (req) => ipcRenderer.invoke('llm:chat', req),
@@ -38,11 +40,17 @@ contextBridge.exposeInMainWorld('grokbot', {
 
   // 虚拟屏幕（bot 的眼睛和手）：离屏窗口在主进程，渲染层只拿到截图与状态
   openScreen: (botId, url) => ipcRenderer.invoke('screen:open', { botId, url }),
-  captureScreen: (botId) => ipcRenderer.invoke('screen:capture', botId),
+  captureScreen: (botId, opts) => ipcRenderer.invoke('screen:capture', { botId, persist: !opts || opts.persist !== false }),
   actScreen: (botId, action) => ipcRenderer.invoke('screen:act', { botId, action }),
   closeScreen: (botId) => ipcRenderer.invoke('screen:close', botId),
   screenStatus: (botId) => ipcRenderer.invoke('screen:status', botId),
   screenShots: (botId) => ipcRenderer.invoke('screen:shots', botId),
+  screenList: () => ipcRenderer.invoke('screen:list'),
+  screenControl: (botId, action) => ipcRenderer.invoke('screen:control', { botId, action }),
+  screenShow: (botId, visible) => ipcRenderer.invoke('screen:show', { botId, visible }),
+  primarySet: (botId) => ipcRenderer.invoke('primary:set', botId),
+  auditList: (opts) => ipcRenderer.invoke('tool:audit', opts || {}),
+  toolApprove: (req) => ipcRenderer.invoke('tool:approve', req),
   revealScreens: (botId) => ipcRenderer.invoke('screen:reveal', botId),
   describeScreen: (req) => ipcRenderer.invoke('screen:describe', req),
 
@@ -91,5 +99,9 @@ contextBridge.exposeInMainWorld('grokbot', {
   onStatus: (cb) => subscribe('llm:status', cb),
   onChannelStatus: (cb) => subscribe('channel:status', cb),
   onChannelMessage: (cb) => subscribe('channel:message', cb),
-  onTaskUpdate: (cb) => subscribe('task:update', cb)
+  onTaskUpdate: (cb) => subscribe('task:update', cb),
+  onScreenUpdate: (cb) => subscribe('screen:update', cb),
+  onToolApproval: (cb) => subscribe('tool:approval', cb),
+  onToolEvent: (cb) => subscribe('tool:event', cb),
+  onStateChanged: (cb) => subscribe('state:changed', cb)
 });

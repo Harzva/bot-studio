@@ -1,0 +1,205 @@
+{
+  "schemaVersion": 1,
+  "product": "OpenBot",
+  "numberingScheme": "preview-iteration-v1",
+  "target": {
+    "version": "1.0.0",
+    "plannedActualIterations": 100,
+    "releaseByIterationCount": false
+  },
+  "current": {
+    "version": "0.0.2",
+    "iteration": 2,
+    "stage": "preview",
+    "status": "verified",
+    "date": "2026-10-18",
+    "repository": "https://github.com/Harzva/openbot",
+    "sourceCommit": null,
+    "tag": "v0.0.2",
+    "deliveredAt": null,
+    "features": [
+      "per-bot Chromium work screens",
+      "human takeover and hand-back",
+      "multimodal authorized tool loop",
+      "primary Bot delegation and revocation",
+      "persistent tool audit and reported token usage",
+      "persistent chat display preferences",
+      "original animated SVG avatars",
+      "named API profiles with isolated credentials and per-Bot providerId binding",
+      "DeepSeek thinking tool protocol support",
+      "desktop model requests through the system-network adapter"
+    ],
+    "validation": {
+      "unit": {
+        "command": "npm test",
+        "target": "Final source; includes profile isolation, provider protocol and Fleet references",
+        "status": "passed",
+        "evidence": "releases/0.0.2-verification.json",
+        "passed": 428,
+        "total": 428
+      },
+      "web": {
+        "command": "npm run test:web",
+        "target": "Current renderer after named API profile and save/send timing changes",
+        "status": "passed",
+        "evidence": "releases/0.0.2-verification.json",
+        "passed": 82,
+        "total": 82
+      },
+      "packagedNative": {
+        "command": "npm run test:computer-use",
+        "target": "New packaged Electron App containing the current runtime and UI",
+        "status": "passed",
+        "evidence": "releases/0.0.2-verification.json",
+        "passed": 12,
+        "total": 12
+      },
+      "appSmoke": {
+        "command": "npm run test:app",
+        "target": "New packaged Electron App containing the current runtime and UI",
+        "status": "passed",
+        "evidence": "releases/0.0.2-verification.json",
+        "passed": 100,
+        "failed": 0
+      },
+      "releaseIntegrity": {
+        "command": "npm run test:release",
+        "target": "New App, source fingerprint, source archive and DMG",
+        "status": "passed",
+        "evidence": "releases/0.0.2-verification.json",
+        "checks": [
+          "runtime source/ASAR fingerprint",
+          "ad-hoc code signature",
+          "DMG integrity",
+          "read-only mounted App matches build"
+        ]
+      },
+      "liveProviders": {
+        "target": "Source-launched native Electron App using real DeepSeek and Aliyun APIs; not the final packaged App",
+        "status": "passed",
+        "passed": 6,
+        "total": 6,
+        "evidence": "work/0.2.0/live-source-fixed/live-providers-receipt.json",
+        "authentication": [
+          {
+            "provider": "DeepSeek",
+            "test": "GET /models",
+            "status": "passed",
+            "httpStatus": 200
+          },
+          {
+            "provider": "Aliyun",
+            "test": "GET /models",
+            "status": "passed",
+            "httpStatus": 200
+          }
+        ],
+        "checks": [
+          {
+            "provider": "DeepSeek",
+            "model": "deepseek-flash",
+            "test": "Real streaming chat",
+            "status": "passed"
+          },
+          {
+            "provider": "DeepSeek",
+            "model": "deepseek-flash",
+            "test": "Real authorized owned-test-file write and final reply",
+            "status": "passed"
+          },
+          {
+            "provider": "DeepSeek",
+            "model": "deepseek-flash",
+            "test": "Real screenshot input and visual click",
+            "status": "passed",
+            "targetClicks": 1,
+            "otherClicks": 0
+          },
+          {
+            "provider": "Aliyun",
+            "model": "qwen3.7-plus",
+            "test": "Real streaming chat",
+            "status": "passed"
+          },
+          {
+            "provider": "Aliyun",
+            "model": "qwen3.7-plus",
+            "test": "Real authorized owned-test-file write and final reply",
+            "status": "passed"
+          },
+          {
+            "provider": "Aliyun",
+            "model": "qwen3.7-plus",
+            "test": "Real screenshot input and visual click",
+            "status": "passed",
+            "targetClicks": 1,
+            "otherClicks": 0
+          }
+        ],
+        "note": "The native test first exposed a race between debounced UI saving and immediate send. After the fix, all six source-native real-provider cases passed. This covers only the named models and bounded test tasks, not a full compatibility matrix. Credentials remain outside the repository and evidence."
+      },
+      "packagedLiveProviders": {
+        "command": "node test/live-providers.e2e.js",
+        "target": "New final packaged App using real DeepSeek and Aliyun APIs",
+        "status": "passed",
+        "evidence": "releases/0.0.2-verification.json",
+        "passed": 6,
+        "total": 6
+      }
+    },
+    "artifacts": [
+      {
+        "kind": "macOS-arm64-dmg",
+        "file": "OpenBot-0.0.2-arm64.dmg",
+        "sha256": "d3565d2ceba237cf664bf11450d484b674f935c0b5dd896fc1f582084dfa4730",
+        "status": "verified"
+      },
+      {
+        "kind": "source-archive",
+        "file": "OpenBot-0.0.2-source.zip",
+        "status": "archive-at-tag",
+        "sha256": null,
+        "note": "SHA-256 is recorded in the release checksum attachment and post-publication manifest."
+      }
+    ],
+    "limitations": [
+      "Browser work screens are not a full operating-system desktop.",
+      "No paid-provider compatibility matrix or cloud long-running acceptance is claimed.",
+      "Full cross-device and L3/L4 acceptance remains open."
+    ],
+    "sourceSha256": "7612afd4c1746c8e30e9c7080451d51a9e98fb466b2f9c1bf9c5583369719706",
+    "repositoryVisibility": "private",
+    "publication": {
+      "status": "ready",
+      "note": "Final build and all acceptance checks passed; tag and release are being published."
+    },
+    "sourceRef": "refs/tags/v0.0.2"
+  },
+  "history": [
+    {
+      "iteration": 1,
+      "version": null,
+      "legacyLabel": "0.1.0",
+      "stage": "preview",
+      "status": "historical",
+      "tag": null,
+      "sourceCommit": "2e51efe60937d56019dad3b24a2b04c071fe422f",
+      "artifacts": [
+        "OpenBot-0.1.0-arm64.dmg",
+        "OpenBot-0.1.0-source.zip",
+        "OpenBot-0.1.0-SHA256SUMS.txt"
+      ],
+      "note": "Frozen artifacts predate the unified numbering scheme. Preserve filenames, embedded versions and checksums; do not relabel or invent a 0.0.1 Git tag. The source archive was exactly imported by the recorded historical commit."
+    }
+  ],
+  "planning": {
+    "status": "planned",
+    "firstFutureIteration": 3,
+    "lastPlannedIteration": 100,
+    "firstFutureVersion": "0.0.3",
+    "lastPlannedVersion": "0.0.100",
+    "createTagsInAdvance": false,
+    "countEmptyCommitsAsIterations": false,
+    "rule": "Only actual changed, verified and delivered iterations count. Iteration 100 does not automatically authorize 1.0.0."
+  }
+}

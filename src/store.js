@@ -43,6 +43,10 @@ class Store {
         savedAt: Date.now(),
         bots: state.bots,
         activeId: state.activeId || null,
+        primaryBotId: state.bots.some(b => b.id === state.primaryBotId) ? state.primaryBotId : (state.bots[0] && state.bots[0].id) || null,
+        orgMinimal: state.orgMinimal === true,
+        showProgress: state.showProgress !== false,
+        showToolDetails: state.showToolDetails === true,
         configOpen: state.configOpen !== false,
         view: state.view === 'space' ? 'space' : 'chat',
         shared: state.shared || { files: [], skills: [] }
@@ -117,12 +121,13 @@ class Store {
     }
   }
 
-  readFile(botId, name) {
+  readFile(botId, name, options) {
     try {
       const target = path.join(this.spaceDir(botId), safeName(name));
       this._assertInside(target);
       return fs.readFileSync(target, 'utf8');
     } catch (e) {
+      if (options && options.strict) throw e;
       return '';
     }
   }

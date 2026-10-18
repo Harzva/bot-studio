@@ -70,7 +70,10 @@ function exportBot(bot, mode) {
     id: bot.id,
     name: str(bot.name, 40) || bot.id,
     color: str(bot.color, 20) || '',
+    ...(typeof bot.avatar === 'string' && /^[A-Za-z][A-Za-z0-9_-]{0,31}$/.test(bot.avatar)
+      ? { avatar: bot.avatar } : {}),
     model: str(bot.model, 120) || '',
+    ...(typeof bot.providerId === 'string' ? { providerId: str(bot.providerId, 80) } : {}),
     temperature: typeof bot.temperature === 'number' ? Math.max(0, Math.min(2, bot.temperature)) : 0.7,
     persona: str(bot.persona, 8000),
     skills: (Array.isArray(bot.skills) ? bot.skills : []).map(cleanSkill).filter(Boolean).slice(0, 30),
@@ -210,7 +213,9 @@ function importBundle(bundle, state, opts) {
         // 只换配置，本机的对话与记忆留着（它们是用户在这台机器上的使用痕迹）
         existing.name = uniqueName(incoming.name, new Set([...names].filter((n) => n !== existing.name))) || existing.name;
         existing.color = incoming.color || existing.color;
+        if (incoming.avatar) existing.avatar = incoming.avatar;
         existing.model = incoming.model || existing.model;
+        if (typeof incoming.providerId === 'string') existing.providerId = incoming.providerId;
         existing.temperature = incoming.temperature;
         existing.persona = incoming.persona;
         existing.skills = incoming.skills;

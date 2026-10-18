@@ -60,6 +60,19 @@ async function run() {
     assert.ok(text.indexOf('"connected":true') > -1, '连通状态应该保留');
   });
 
+  await check('API配置只导出Bot引用，不携带密钥，旧配置包保留本地绑定', async () => {
+    const st = state({ bots: [bot({ providerId: 'deepseek' })] });
+    st.profiles = [{ id: 'deepseek', apiKey: 'PRIVATE-PROVIDER-CREDENTIAL' }];
+    const bundle = exportBundle(st, { mode: 'full' });
+    assert.strictEqual(bundle.bots[0].providerId, 'deepseek');
+    assert(!JSON.stringify(bundle).includes('PRIVATE-PROVIDER-CREDENTIAL'));
+    assert.strictEqual(importBundle(bundle, { bots: [] }, { strategy: 'merge' }).state.bots[0].providerId, 'deepseek');
+    const local = state({ bots: [bot({ providerId: 'aliyun-token-plan' })] });
+    assert.strictEqual(importBundle(bundle, local, { strategy: 'replace' }).state.bots[0].providerId, 'deepseek');
+    const legacy = exportBundle(state(), { mode: 'config' });
+    assert.strictEqual(importBundle(legacy, local, { strategy: 'replace' }).state.bots[0].providerId, 'aliyun-token-plan');
+  });
+
   await check('config 粒度：不带对话与文件内容', async () => {
     const bundle = exportBundle(state(), { mode: 'config' });
     const b = bundle.bots[0];
@@ -74,6 +87,28 @@ async function run() {
     const b = exportBundle(state(), { mode: 'full' }).bots[0];
     assert.strictEqual(b.messages.length, 2);
     assert.strictEqual(b.files[0].content, 'A 199');
+  });
+
+  await check('机器人角色：config/full 导出和导入保留选择，旧配置包不清除本地角色', async () => {
+    for (const mode of ['config', 'full']) {
+      const bundle = exportBundle(state({ bots: [bot({ avatar: 'orbit' })] }), { mode });
+      assert.strictEqual(bundle.bots[0].avatar, 'orbit');
+      const added = importBundle(bundle, { bots: [] }, { strategy: 'merge' });
+      assert.strictEqual(added.state.bots[0].avatar, 'orbit');
+      const local = state({ bots: [bot({ avatar: 'sprout' })] });
+      assert.strictEqual(importBundle(bundle, local, { strategy: 'replace' }).state.bots[0].avatar, 'orbit');
+      const legacy = exportBundle(state(), { mode });
+      assert.strictEqual(importBundle(legacy, local, { strategy: 'replace' }).state.bots[0].avatar, 'sprout');
+    }
+  });
+
+  await check('机器人角色：丢弃路径、标记与超长 ID，未知安全角色可向后兼容', async () => {
+    for (const avatar of ['../orbit', '<svg onload=alert(1)>', 'a'.repeat(33), '', null, {}]) {
+      const bundle = exportBundle(state({ bots: [bot({ avatar })] }), { mode: 'config' });
+      assert.strictEqual(bundle.bots[0].avatar, undefined);
+    }
+    const bundle = exportBundle(state({ bots: [bot({ avatar: 'future-pal_2' })] }), { mode: 'config' });
+    assert.strictEqual(bundle.bots[0].avatar, 'future-pal_2');
   });
 
   await check('非法 id 与原型污染字段被丢弃', async () => {

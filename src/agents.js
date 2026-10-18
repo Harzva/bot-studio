@@ -649,7 +649,7 @@ class AcpClient {
   async initialize(timeoutMs) {
     const res = await this.request('initialize', {
       protocolVersion: 1,
-      clientInfo: { name: 'openbot', version: '0.1.0' },
+      clientInfo: { name: 'openbot', version: require('../package.json').version },
       clientCapabilities: { fs: { readTextFile: true, writeTextFile: false }, terminal: false }
     }, timeoutMs || 20000);
     if (!res || res.protocolVersion !== 1) throw new Error('ACP 协议版本不兼容');

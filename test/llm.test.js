@@ -316,6 +316,93 @@ async function run() {
     } finally { global.fetch = originalFetch; global.setTimeout = originalSet; global.clearTimeout = originalClear; }
   });
 
+  await check('工具协议：content:null加tool_calls有效，schema和图像原样发送', async () => {
+    const tools = [{ type: 'function', function: { name: 'screen_capture', parameters: { type: 'object' } } }];
+    const call = { id: 'call-1', type: 'function', function: { name: 'screen_capture', arguments: '{"botId":"b1"}' } };
+    const messages = [{ role: 'user', content: [{ type: 'text', text: '看屏幕' }, { type: 'image_url', image_url: { url: 'data:image/png;base64,YWJj' } }] }];
+    await withReply({ type: 'application/json', body: JSON.stringify({ choices: [{ message: { content: null, tool_calls: [call] }, finish_reason: 'tool_calls' }], usage: { total_tokens: 9 } }) }, async () => {
+      const result = await llm.chatOnce({ apiKey: 'k', baseUrl: s.base }, messages, { tools, timeoutMs: 1000 });
+      assert.deepStrictEqual(result.tool_calls, [call]); assert.deepStrictEqual(result.message.tool_calls, [call]); assert.strictEqual(result.text, ''); assert.strictEqual(result.usage.total_tokens, 9);
+      const body = s.state.calls.at(-1).body;
+      assert.deepStrictEqual(body.tools, tools); assert.deepStrictEqual(body.messages, messages); assert.strictEqual(body.tool_choice, 'auto'); assert.strictEqual(body.stream, false);
+    });
+  });
+
+  await check('工具协议：空回答、损坏工具参数和输出截断均明确拒绝', async () => {
+    for (const message of [{ content: null }, { content: null, tool_calls: [] }, { content: '', tool_calls: [{ function: { name: 'bad', arguments: {} } }] }]) {
+      await withReply({ type: 'application/json', body: JSON.stringify({ choices: [{ message }] }) }, async () => assert.rejects(llm.chatOnce(opts()), { code: 'INVALID_RESPONSE' }));
+    }
+    await withReply({ type: 'application/json', body: JSON.stringify({ choices: [{ message: { content: '未完' }, finish_reason: 'length' }] }) }, async () => assert.rejects(llm.chatOnce(opts()), { code: 'STREAM_INCOMPLETE' }));
+  });
+
+  await check('工具协议：普通chatOnce保持text返回且不发送空tools', async () => {
+    const result = await llm.chatOnce({ ...opts(), tools: [] });
+    assert.strictEqual(result.text, '摘要正文'); assert.deepStrictEqual(result.tool_calls, []);
+    assert.strictEqual(Object.hasOwn(result.message, 'reasoning_content'), false);
+    assert.strictEqual(Object.hasOwn(s.state.calls.at(-1).body, 'tools'), false);
+  });
+
+  await check('Thinking工具协议：reasoning_content逐字回传，普通回答与空推理字段保持独立', async () => {
+    const reasoning = '  protocol-only\nBearer private-model-value\n数据保持原样：data:image/png;base64,YWJj  ';
+    const call = { id: 'thinking-1', type: 'function', function: { name: 'bots_list', arguments: '{}' } };
+    const tools = [{ type: 'function', function: { name: 'bots_list', parameters: { type: 'object', properties: {} } } }];
+    let first;
+    await withReply({ type: 'application/json', body: JSON.stringify({ choices: [{ message: { content: null, reasoning_content: reasoning, tool_calls: [call] }, finish_reason: 'tool_calls' }] }) }, async () => {
+      first = await llm.chatOnce({ ...opts(), tools });
+      assert.strictEqual(first.message.reasoning_content, reasoning);
+      assert.strictEqual(first.text, '');
+      assert.strictEqual(Object.hasOwn(first, 'reasoning_content'), false);
+    });
+    const messages = [...opts().messages, first.message, { role: 'tool', tool_call_id: call.id, content: '[]' }];
+    await withReply({ type: 'application/json', body: JSON.stringify({ choices: [{ message: { content: '完成', reasoning_content: '' } }] }) }, async () => {
+      const result = await llm.chatOnce({ ...opts(), messages, tools });
+      assert.strictEqual(s.state.calls.at(-1).body.messages[1].reasoning_content, reasoning);
+      assert.deepStrictEqual(s.state.calls.at(-1).body.messages[1].tool_calls, [call]);
+      assert.strictEqual(result.text, '完成');
+      assert.strictEqual(result.message.reasoning_content, '');
+    });
+  });
+
+  await check('Thinking流式回答：reasoning_content不进入展示回调或返回文本', async () => {
+    const reasoning = 'protocol-only-stream-value';
+    const body = [
+      { choices: [{ delta: { reasoning_content: reasoning } }] },
+      { choices: [{ delta: { content: '公开回答' } }] },
+      { choices: [{ delta: {}, finish_reason: 'stop' }] }
+    ].map((frame) => 'data: ' + JSON.stringify(frame) + '\n\n').join('');
+    await withReply({ body }, async () => {
+      const deltas = [];
+      const result = await llm.streamChat({ ...opts(), onDelta: (part) => deltas.push(part) });
+      assert.strictEqual(result.text, '公开回答');
+      assert.deepStrictEqual(deltas, ['公开回答']);
+      assert.ok(!JSON.stringify(result).includes(reasoning));
+    });
+  });
+
+  await check('模型POST：统一经过桌面网络适配器，Node仍兼容注入fetch与取消信号', async () => {
+    const originalFetch = global.fetch;
+    const requests = [];
+    global.fetch = async (input, init) => {
+      requests.push({ input, init });
+      const body = JSON.parse(init.body);
+      return body.stream
+        ? new Response('data: {"choices":[{"delta":{"content":"流式回答"}}]}\n\ndata: [DONE]\n\n', { headers: { 'content-type': 'text/event-stream' } })
+        : new Response('{"choices":[{"message":{"content":"普通回答"}}]}', { headers: { 'content-type': 'application/json' } });
+    };
+    try {
+      assert.strictEqual((await llm.chatOnce(opts())).text, '普通回答');
+      assert.strictEqual((await llm.streamChat(opts())).text, '流式回答');
+      assert.strictEqual(requests.length, 2);
+      for (const { input, init } of requests) {
+        assert.ok(input.endsWith('/chat/completions'));
+        assert.strictEqual(init.method, 'POST');
+        assert.strictEqual(init.credentials, 'omit');
+        assert.strictEqual(init.headers.Authorization, 'Bearer private-test-key');
+        assert.ok(init.signal instanceof AbortSignal);
+      }
+    } finally { global.fetch = originalFetch; }
+  });
+
   await s.close();
   return results;
 }

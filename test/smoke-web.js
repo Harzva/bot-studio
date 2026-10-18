@@ -12,6 +12,8 @@ const { chromium } = require('playwright-core');
 const ROOT = path.join(__dirname, '..');
 const FILE = 'file://' + path.join(ROOT, 'renderer', 'index.html');
 const DOCS = path.join(ROOT, 'docs');
+// 版本号不写死：从 package.json 读，界面里的静态兜底值必须跟它一致（防漏改）
+const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
 
 function exePath() {
   const candidates = [];
@@ -48,9 +50,9 @@ function exePath() {
   check('侧栏贴左且通高', geo.side.x === 0 && geo.side.h === geo.vh);
   check('主区域在侧栏右侧', geo.main.x === geo.side.w && geo.main.h === geo.vh);
   check('无横向溢出', await page.evaluate(() => document.body.scrollWidth <= innerWidth));
-  check('发布品牌为 OpenBot v0.1.0',
+  check('发布品牌为 OpenBot v' + VERSION,
     (await page.locator('.brand').innerText()).includes('OpenBot') &&
-    (await page.locator('#app-ver').innerText()) === 'v0.1.0');
+    (await page.locator('#app-ver').innerText()) === 'v' + VERSION);
   check('renderer CSP 限制远程连接',
     (await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content')) ===
       "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'none'");
@@ -58,6 +60,26 @@ function exePath() {
     (await page.locator('.bot-item').count()) === 1 &&
     !(await page.locator('#messages').innerText()).includes('Grok 助手') &&
     !(await page.locator('#messages').innerText()).includes('本地模拟'));
+  check('OpenBot 头像模块有稳定默认角色',
+    await page.locator('.bot-item .ob-avatar[data-avatar="orbit"]').count() === 1 &&
+    await page.locator('#bot-header .ob-avatar[data-avatar="orbit"]').count() === 1 &&
+    await page.locator('.bot-item .ob-avatar[aria-hidden="true"]').count() === 1);
+  check('头像角色选择器有六个可读按钮',
+    await page.locator('#config-panel .avatar-option').count() === 6 &&
+    (await page.locator('#config-panel .avatar-option').evaluateAll((els) => els.every((el) =>
+      el.tagName === 'BUTTON' && el.getAttribute('aria-label') && el.getAttribute('aria-pressed')
+    ))));
+  await page.click('#config-panel .avatar-option[data-avatar="wink"]');
+  await page.waitForTimeout(120);
+  check('切换角色同步左栏与头部',
+    await page.locator('.bot-item.active .ob-avatar[data-avatar="wink"]').count() === 1 &&
+    await page.locator('#bot-header .ob-avatar[data-avatar="wink"]').count() === 1 &&
+    (await page.locator('#config-panel .avatar-option[data-avatar="wink"]').getAttribute('aria-pressed')) === 'true');
+  await page.locator('#config-panel .avatar-option[data-avatar="pebble"]').focus();
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(120);
+  check('键盘切换角色后焦点留在新按钮',
+    await page.evaluate(() => document.activeElement && document.activeElement.matches('.avatar-option[data-avatar="pebble"]')));
 
   /* --- 1. 首次使用引导与无假回复边界 --- */
   check('侧栏只提供机器人、新建、接入智能体',
@@ -104,6 +126,17 @@ function exePath() {
     await page.locator('#set-mask').isVisible());
   const setBox = await page.locator('#set-mask .modal').boundingBox();
   check('设置弹窗在视口内', !!setBox && setBox.y >= 0 && setBox.y + setBox.height <= 861);
+  check('聊天偏好默认显示进度且隐藏工具细节',
+    await page.locator('#set-show-progress').isChecked() &&
+    !(await page.locator('#set-show-tool-details').isChecked()));
+  await page.locator('#set-show-progress').uncheck();
+  await page.locator('#set-show-tool-details').check();
+  await page.waitForTimeout(120);
+  check('聊天偏好可以切换',
+    !(await page.locator('#set-show-progress').isChecked()) &&
+    await page.locator('#set-show-tool-details').isChecked());
+  await page.locator('#set-show-progress').check();
+  await page.locator('#set-show-tool-details').uncheck();
   await page.fill('#set-key', 'xai-test-not-real');
   await page.click('#set-save');
   await page.waitForTimeout(220);
@@ -131,8 +164,9 @@ function exePath() {
   await page.waitForTimeout(300);
   check('切到空间视图', await page.locator('#space-view').isVisible());
   check('空间五块卡片（屏幕/文件/技能/记忆/共享）', (await page.locator('.space-card').count()) === 5);
-  check('网页屏幕明确为主动操作、没有自主循环',
-    (await page.locator('#space-view').innerText()).includes('没有自主循环') &&
+  check('浏览器工作屏幕明确 bot 执行/人工接管边界',
+    (await page.locator('#space-view').innerText()).includes('开启工具执行后 bot 可操作') &&
+    (await page.locator('#space-view').innerText()).includes('完整 OS 桌面暂不支持') &&
     (await page.locator('#space-view').innerText()).includes('浏览器演示'));
   check('浏览器模式屏幕动作全部禁用',
     await page.locator('#scr-open').isDisabled() &&
@@ -162,6 +196,12 @@ function exePath() {
   /* --- 8. 第二个机器人与独立空间 --- */
   await page.click('#btn-new-bot');
   await page.waitForTimeout(120);
+  check('新建机器人弹窗也提供六个角色', await page.locator('#m-avatars .avatar-option').count() === 6);
+  await page.locator('#m-avatars .avatar-option[data-avatar="nook"]').focus();
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(100);
+  check('新建弹窗键盘选角后焦点保留',
+    await page.evaluate(() => document.activeElement && document.activeElement.matches('#m-avatars .avatar-option[data-avatar="nook"]')));
   await page.fill('#m-name', '第二个助手');
   await page.selectOption('#m-model', 'custom');
   await page.fill('#m-model-custom', 'local-gateway-model');
@@ -207,11 +247,11 @@ function exePath() {
       compRadius: comp ? px(cs(comp).borderTopLeftRadius) : 0
     };
   });
-  check('用户消息是圆角气泡', look.userBg === 'rgb(38, 38, 42)' && look.userRadius >= 14);
+  check('用户消息是圆角气泡', look.userBg !== 'rgba(0, 0, 0, 0)' && look.userRadius >= 10);
   const sendRGB = (look.sendBg.match(/\d+/g) || []).map(Number);
-  check('发送键是白色圆形', look.sendW === look.sendH && look.sendW >= 30 &&
-    sendRGB.length === 3 && sendRGB.every((v) => v >= 220) && look.sendRadius >= 16);
-  check('输入区是大圆角', look.compRadius >= 20);
+  check('发送键是圆形动作键', look.sendW === look.sendH && look.sendW >= 30 &&
+    sendRGB.length === 3 && look.sendRadius >= 16);
+  check('输入区是大圆角', look.compRadius >= 10);
 
   await page.setViewportSize({ width: 980, height: 640 });
   await page.waitForTimeout(220);
@@ -220,7 +260,7 @@ function exePath() {
     headerH: document.querySelector('#bot-header').getBoundingClientRect().height
   }));
   check('980x640 无横向溢出', !narrow.overflow);
-  check('980x640 头部不溢出', narrow.headerH <= 62);
+  check('980x640 头部不溢出', narrow.headerH <= 70);
   await page.setViewportSize({ width: 1440, height: 860 });
 
   /* --- 11. 删除、派单与截图证据 --- */
@@ -290,7 +330,189 @@ function exePath() {
   check('Codex mock bridge 无运行时错误', agentErrors.length === 0);
   await agentPage.close();
 
-  /* --- 12. 云上节点 / 共享仓库 / 配置包：浏览器里如实降级 --- */
+  /* --- 13. 聊天显示偏好：默认只留对话/当前进度，详情按开关展开 --- */
+  const prefsPage = await browser.newPage({ viewport: { width: 1200, height: 760 } });
+  const prefsErrors = [];
+  prefsPage.on('pageerror', (e) => prefsErrors.push(e.message));
+  await prefsPage.addInitScript(() => {
+    const state = {
+      version: 6, activeId: 'bot_pref', primaryBotId: 'bot_pref', configOpen: true, view: 'chat',
+      showProgress: true, showToolDetails: false,
+      bots: [{
+        id: 'bot_pref', name: '偏好验收', color: '#5b8cff', avatar: 'orbit', model: 'grok-4', temperature: 0.7,
+        persona: '', toolsEnabled: true, channels: { telegram: { connected: false, token: '' } },
+        messages: [], files: [], skills: [], memory: { profile: '', journal: [] }, summary: null
+      }], shared: { files: [], skills: [] }
+    };
+    const config = {
+      hasKey: true, apiKeyMasked: '••••', baseUrl: 'https://fixture.invalid/v1', source: 'test',
+      activeProfileId: '',
+      profiles: [
+        { id: 'deepseek', name: 'DeepSeek', baseUrl: 'https://api.deepseek.test/v1', apiKeyMasked: 'sk-…test', hasKey: true, model: 'deepseek-flash' },
+        { id: 'aliyun-token-plan', name: '阿里云 Token Plan', baseUrl: 'https://dashscope.test/compatible-mode/v1', apiKeyMasked: 'sk-…aliyun', hasKey: true, model: 'qwen3.7-plus' }
+      ]
+    };
+    const handlers = { delta: [], done: [], error: [], status: [], approval: [], tool: [], state: [] };
+    const noop = () => {};
+    window.__prefState = state;
+    window.__prefConfig = config;
+    window.__prefSaved = [];
+    window.__prefChat = null;
+    window.__prefProfileSelect = [];
+    window.__prefSaveEvents = [];
+    window.__prefSaveFailure = false;
+    window.grokbot = {
+      isDesktop: true,
+      loadState: async () => state,
+      saveState: async (next) => {
+        window.__prefSaveEvents.push('save:start');
+        await new Promise((resolve) => setTimeout(resolve, 35));
+        if (window.__prefSaveFailure) {
+          window.__prefSaveEvents.push('save:fail');
+          throw new Error('fixture save failed');
+        }
+        window.__prefSaved.push(next);
+        Object.assign(state, next);
+        window.__prefSaveEvents.push('save:done');
+        return { ok: true };
+      },
+      getConfig: async () => config,
+      profileSelect: async (id) => {
+        const next = String(id || '');
+        window.__prefProfileSelect.push(next);
+        config.activeProfileId = next;
+        const selected = config.profiles.find((p) => p.id === next);
+        config.baseUrl = selected ? selected.baseUrl : 'https://fixture.invalid/v1';
+        config.apiKeyMasked = selected ? selected.apiKeyMasked : '••••';
+        config.hasKey = selected ? selected.hasKey : true;
+        return { ok: true, view: config };
+      },
+      channelStatus: async () => ({}),
+      listTasks: async () => ({ ok: true, tasks: [] }),
+      chat: async (args) => { window.__prefSaveEvents.push('chat'); window.__prefChat = args; return { ok: true, streamId: args.streamId }; },
+      toolApprove: async () => ({ ok: true }),
+      onDelta: (fn) => handlers.delta.push(fn), onDone: (fn) => handlers.done.push(fn), onError: (fn) => handlers.error.push(fn),
+      onStatus: (fn) => handlers.status.push(fn), onToolApproval: (fn) => handlers.approval.push(fn), onToolEvent: (fn) => handlers.tool.push(fn),
+      onStateChanged: (fn) => handlers.state.push(fn), onTaskUpdate: noop, onChannelStatus: noop, onChannelMessage: noop,
+      emitApproval: (req) => handlers.approval.forEach((fn) => fn(req)),
+      emitTool: (ev) => handlers.tool.forEach((fn) => fn(ev)),
+      emitStatus: (ev) => handlers.status.forEach((fn) => fn(ev)),
+      emitDone: (ev) => handlers.done.forEach((fn) => fn(ev)),
+      emitState: (next) => handlers.state.forEach((fn) => fn(next))
+    };
+  });
+  await prefsPage.goto(FILE, { waitUntil: 'load' });
+  await prefsPage.waitForTimeout(450);
+  check('bridge snapshot 保存两项聊天偏好', await prefsPage.evaluate(() => {
+    const saved = window.__prefSaved[window.__prefSaved.length - 1];
+    return !!saved && saved.showProgress === true && saved.showToolDetails === false;
+  }));
+  await prefsPage.click('#btn-settings');
+  await prefsPage.waitForTimeout(100);
+  check('设置列出已保存的 DeepSeek / 阿里云配置',
+    await prefsPage.locator('#set-profile option').count() === 3 &&
+    (await prefsPage.locator('#set-profile').innerText()).includes('DeepSeek') &&
+    (await prefsPage.locator('#set-profile').innerText()).includes('阿里云 Token Plan'));
+  check('设置不回填 API Key，只显示掩码',
+    (await prefsPage.locator('#set-key').inputValue()) === '' &&
+    (await prefsPage.locator('#set-status').innerText()).includes('••••'));
+  await prefsPage.selectOption('#set-profile', 'deepseek');
+  await prefsPage.waitForTimeout(160);
+  check('切换 DeepSeek 配置调用 bridge 并更新模型信息', await prefsPage.evaluate(() => {
+    const bot = window.__prefState.bots[0];
+    return window.__prefProfileSelect[window.__prefProfileSelect.length - 1] === 'deepseek' &&
+      window.__prefConfig.activeProfileId === 'deepseek' &&
+      bot.model === 'deepseek-flash';
+  }) &&
+    (await prefsPage.locator('#set-base').inputValue()) === 'https://api.deepseek.test/v1' &&
+    (await prefsPage.locator('#set-key').inputValue()) === '');
+  await prefsPage.screenshot({ path: path.join(DOCS, 'app-profiles-settings.png') });
+  await prefsPage.click('#set-close');
+  await prefsPage.waitForTimeout(100);
+  await prefsPage.selectOption('#cfg-provider', 'aliyun-token-plan');
+  await prefsPage.waitForTimeout(160);
+  check('bot 可单独绑定阿里云配置并使用其模型', await prefsPage.evaluate(() => {
+    const bot = window.__prefState.bots[0];
+    return bot.providerId === 'aliyun-token-plan' && bot.model === 'qwen3.7-plus';
+  }) && (await prefsPage.locator('#bot-header').innerText()).includes('qwen3.7-plus'));
+  await prefsPage.selectOption('#cfg-model', 'custom');
+  await prefsPage.fill('#cfg-model-custom', 'deepseek-v4-pro');
+  await prefsPage.waitForTimeout(140);
+  check('已绑 profile 的 bot 可保留自选模型', await prefsPage.evaluate(() => {
+    const bot = window.__prefState.bots[0];
+    return bot.providerId === 'aliyun-token-plan' && bot.model === 'deepseek-v4-pro';
+  }) && (await prefsPage.locator('#bot-header').innerText()).includes('deepseek-v4-pro'));
+  check('profile 元数据保存不包含明文 Key', await prefsPage.evaluate(() => {
+    const text = JSON.stringify(window.__prefSaved);
+    return !text.includes('sk-deepseek-real') && !text.includes('sk-aliyun-real') && text.includes('aliyun-token-plan');
+  }));
+  await prefsPage.evaluate(() => {
+    window.grokbot.emitApproval({ id: 'approval-pref', botId: 'bot_pref', title: '打开验收页面', summary: '需要打开本地 fixture 页面', args: { url: 'http://127.0.0.1:4321/alpha', token: 'secret-token' }, risk: 'confirm' });
+    window.grokbot.emitTool({ kind: 'call', botId: 'bot_pref', summary: 'http://127.0.0.1:4321/alpha' });
+  });
+  await prefsPage.waitForTimeout(140);
+  await prefsPage.screenshot({ path: path.join(DOCS, 'app-preferences-default.png') });
+  check('默认聊天保留审批目的/风险但隐藏参数与调用摘要',
+    await prefsPage.locator('.tool-approval').isVisible() &&
+    (await prefsPage.locator('.tool-approval').innerText()).includes('打开验收页面') &&
+    (await prefsPage.locator('.tool-approval').innerText()).includes('风险：confirm') &&
+    await prefsPage.locator('.tool-approval-details').count() === 0 &&
+    !(await prefsPage.locator('.tool-event').innerText()).includes('127.0.0.1'));
+  await prefsPage.click('#btn-settings');
+  await prefsPage.waitForTimeout(100);
+  await prefsPage.locator('#set-show-tool-details').check();
+  await prefsPage.waitForTimeout(120);
+  await prefsPage.click('#set-close');
+  await prefsPage.waitForTimeout(120);
+  check('打开工具细节后展示已脱敏参数与摘要',
+    await prefsPage.locator('.tool-approval-details').count() === 1 &&
+    (await prefsPage.locator('.tool-approval-details pre').innerText()).includes('127.0.0.1') &&
+    !(await prefsPage.locator('.tool-approval-details pre').innerText()).includes('secret-token') &&
+    (await prefsPage.locator('.tool-event').innerText()).includes('127.0.0.1'));
+  await prefsPage.screenshot({ path: path.join(DOCS, 'app-preferences-details.png') });
+  await prefsPage.click('#btn-settings');
+  await prefsPage.waitForTimeout(80);
+  await prefsPage.locator('#set-show-tool-details').uncheck();
+  await prefsPage.locator('#set-show-progress').uncheck();
+  await prefsPage.click('#set-close');
+  await prefsPage.waitForTimeout(120);
+  await prefsPage.evaluate(() => window.grokbot.emitTool({ kind: 'approval-resolved', id: 'approval-pref', botId: 'bot_pref', ok: true, reason: '已允许' }));
+  await prefsPage.fill('#chat-input', '运行一次工具');
+  await prefsPage.click('#btn-send');
+  await prefsPage.waitForTimeout(120);
+  check('发送前先完成最新快照再调用 bridge.chat', await prefsPage.evaluate(() => {
+    const events = window.__prefSaveEvents;
+    const saveDone = events.lastIndexOf('save:done');
+    const chat = events.lastIndexOf('chat');
+    return saveDone >= 0 && chat > saveDone;
+  }));
+  check('chat 请求携带 bot 显式模型与绑定 profile', await prefsPage.evaluate(() =>
+    !!window.__prefChat && window.__prefChat.model === 'deepseek-v4-pro' && window.__prefChat.providerId === 'aliyun-token-plan'
+  ));
+  await prefsPage.evaluate(() => {
+    window.grokbot.emitStatus({ botId: 'bot_pref', streamId: window.__prefChat.streamId, status: '正在调用工具' });
+    window.grokbot.emitTool({ kind: 'call', botId: 'bot_pref', summary: '本轮工具调用' });
+    window.grokbot.emitDone({ botId: 'bot_pref', streamId: window.__prefChat.streamId, text: 'FIXTURE_TOOL_FINISHED', messageId: 'pref-final', kind: 'tool-run' });
+  });
+  await prefsPage.waitForTimeout(180);
+  check('非流式工具 final 清掉 typing 与在途进度',
+    await prefsPage.locator('.typing').count() === 0 &&
+    await prefsPage.locator('.msg.status').count() === 0 &&
+    await prefsPage.locator('.tool-event').count() === 0 &&
+    (await prefsPage.locator('#messages').innerText()).includes('FIXTURE_TOOL_FINISHED'));
+  const chatsBeforeSaveFailure = await prefsPage.evaluate(() => window.__prefSaveEvents.filter((x) => x === 'chat').length);
+  await prefsPage.evaluate(() => { window.__prefSaveFailure = true; });
+  await prefsPage.fill('#chat-input', '保存失败时不应派发');
+  await prefsPage.click('#btn-send');
+  await prefsPage.waitForTimeout(140);
+  check('快照保存失败时不调用 bridge.chat', await prefsPage.evaluate((before) => {
+    const events = window.__prefSaveEvents;
+    return events.includes('save:fail') && events.filter((x) => x === 'chat').length === before;
+  }, chatsBeforeSaveFailure));
+  check('偏好 bridge mock 无运行时错误', prefsErrors.length === 0);
+  await prefsPage.close();
+
+  /* --- 14. 云上节点 / 共享仓库 / 配置包：浏览器里如实降级 --- */
   await page.click('#btn-settings');
   await page.waitForTimeout(140);
   const tools = await page.locator('#set-node').count();

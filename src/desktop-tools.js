@@ -1,0 +1,155 @@
+'use strict';
+const crypto = require('crypto');
+const agents = require('./agents');
+const tasks = require('./tasks');
+const { validBotId } = require('./persistence');
+
+function normalizePrimary(state) {
+  const bots = state.bots || [];
+  if (!bots.some(b => b.id === state.primaryBotId)) state.primaryBotId = bots[0] ? bots[0].id : null;
+  return state;
+}
+function fail(message, code = 'TOOL_ERROR') { const e = new Error(message); e.code = code; throw e; }
+function check(signal) { if (signal && signal.aborted) fail('已取消', 'ABORTED'); }
+function unwrap(result) { if (result && result.ok === false) fail(result.message || '操作失败', result.code); return result; }
+
+class DesktopTools {
+  constructor(options) { Object.assign(this, options); }
+  bot(id) {
+    if (!validBotId(id)) fail('机器人 ID 无效', 'BAD_ARGS');
+    const b = this.getState().bots.find(b => b.id === id);
+    if (!b) fail('找不到这个机器人', 'NOT_FOUND');
+    return b;
+  }
+  assertScope(runnerId, targetId) {
+    this.bot(runnerId); this.bot(targetId);
+    if (runnerId !== targetId && this.getState().primaryBotId !== runnerId) fail('只有当前主 Bot 可以访问其他 Bot 的工作屏幕', 'SCOPE_DENIED');
+  }
+  save() {
+    const state = normalizePrimary(this.getState());
+    unwrap(this.store.save(state));
+    this.changed(state);
+    return state;
+  }
+  setPrimary(id) {
+    this.bot(id); const state = this.getState(); const previous = state.primaryBotId;
+    state.primaryBotId = id;
+    try { this.save(); } catch (e) { state.primaryBotId = previous; throw e; }
+    if (previous !== id && this.primaryChanged) this.primaryChanged(previous, id);
+    return { ok: true, primaryBotId: id };
+  }
+  async dispatch(req) {
+    const bot = this.bot(req.botId);
+    const instruction = String(req.instruction || '').trim();
+    if (!instruction) fail('先说清要它做什么');
+    const agentId = req.agentId || (bot.agent && bot.agent.id);
+    const spec = agents.getSpec(agentId);
+    if (!spec) fail('请先给机器人绑定已安装的本机执行器');
+    const transport = req.transport === 'acp' || (!req.transport && bot.agent && bot.agent.transport === 'acp') ? 'acp' : 'cli';
+    if (transport === 'acp' && !spec.acp) fail('这个执行器没有 ACP 模式');
+    const task = tasks.newTask({ botId: bot.id, botName: bot.name, agentId: spec.id, agentName: spec.name,
+      model: bot.agent && bot.agent.id === spec.id ? bot.agent.model : '', transport,
+      title: req.title, instruction, cwd: this.store.ensureWork(bot.id), timeoutMs: tasks.LIMITS.timeoutMs, attach: [] });
+    task.prompt = tasks.composeDispatchPrompt({ bot, task, files: [] });
+    this.board.enqueue(task);
+    return tasks.publicTask(task);
+  }
+  async waitTask(id, timeoutMs, signal) {
+    const deadline = Date.now() + Math.min(Math.max(Number(timeoutMs) || 15000, 1), 30000);
+    for (;;) {
+      check(signal);
+      const t = this.board.get(id);
+      if (!t) fail('找不到这个任务');
+      if (['done', 'failed', 'canceled', 'interrupted'].includes(t.status) || Date.now() >= deadline) return { ...tasks.publicTask(t), conclusion: t.output ? tasks.pickConclusion(t.output, 1800) : '' };
+      await new Promise((resolve, reject) => {
+        const stop = () => { clearTimeout(timer); reject(Object.assign(new Error('已取消'), { code: 'ABORTED' })); };
+        const timer = setTimeout(() => { if (signal) signal.removeEventListener('abort', stop); resolve(); }, 150);
+        if (signal) { signal.addEventListener('abort', stop, { once: true }); if (signal.aborted) stop(); }
+      });
+    }
+  }
+  depsFor(runnerId, observations, touched) {
+    const self = this;
+    const admin = () => {
+      self.bot(runnerId);
+      if (self.getState().primaryBotId !== runnerId) fail('只有当前主 Bot 可以管理组织', 'SCOPE_DENIED');
+    };
+    const scoped = id => { self.bot(id); if (id !== runnerId) admin(); return id; };
+    const screenOptions = (id, ctx) => ({ actor: 'agent', signal: ctx && ctx.signal, generation: observations.get(id) });
+    const claim = (id, ctx) => { scoped(id); if (self.claimScreen) self.claimScreen(id, ctx && ctx.runId); touched.add(id); };
+    const capture = async (id, ctx) => {
+      claim(id, ctx); check(ctx && ctx.signal);
+      const shot = unwrap(await self.screens.capture(id, screenOptions(id, ctx)));
+      scoped(id); check(ctx && ctx.signal);
+      observations.set(id, shot.generation); return shot;
+    };
+    return {
+      listBots: () => { admin(); return self.getState().bots.map(b => ({ ...b, primary: b.id === self.getState().primaryBotId })); },
+      getBot: id => { scoped(id); return self.bot(id); },
+      listAgents: async ctx => { admin(); const found = await agents.detectAgents(); check(ctx && ctx.signal); admin(); return found.filter(a => a.installed); },
+      createBot: async (req, ctx) => {
+        check(ctx && ctx.signal); admin();
+        let agent = null;
+        if (req.agentId) {
+          const spec = agents.getSpec(req.agentId);
+          const found = (await agents.detectAgents()).find(a => a.id === req.agentId && a.installed);
+          check(ctx && ctx.signal); admin();
+          if (!spec || !found) fail('这个执行器尚未安装');
+          if (req.transport === 'acp' && !spec.acp) fail('这个执行器没有 ACP 模式');
+          agent = { id: spec.id, transport: req.transport === 'acp' ? 'acp' : 'cli', model: '' };
+        }
+        const bot = { id: 'bot_' + crypto.randomBytes(8).toString('hex'), name: String(req.name).slice(0, 24), persona: String(req.persona || ''),
+          model: req.model || self.bot(runnerId).model || 'grok-4', providerId: self.bot(runnerId).providerId || '', temperature: 0.7, agent, toolsEnabled: false,
+          color: '#7aa2f7', avatar: 'orbit', messages: [], files: [], skills: [],
+          memory: { profile: '', journal: [] }, summary: { text: '', upTo: 0 }, channels: {} };
+        check(ctx && ctx.signal); admin();
+        self.store.ensureSpace(bot.id); self.getState().bots.push(bot); self.save(); return bot;
+      },
+      updateBot: (id, patch) => { admin(); Object.assign(self.bot(id), patch); self.save(); return { ok: true, botId: id }; },
+      removeBot: async (id, ctx) => {
+        admin(); self.bot(id);
+        if (id === runnerId || id === self.getState().primaryBotId) fail('请先显式更换主 Bot，再删除旧主 Bot');
+        for (const task of self.board.list(id)) if (['queued', 'running'].includes(task.status)) self.board.cancel(task.id);
+        unwrap(await self.hub.unbind(id)); check(ctx && ctx.signal); admin(); self.screens.close(id);
+        self.getState().bots = self.getState().bots.filter(b => b.id !== id); self.save();
+        return { ok: true, botId: id, filesRetained: true };
+      },
+      getPrimary: () => self.getState().primaryBotId,
+      setPrimary: id => { admin(); return self.setPrimary(id); },
+      dispatch: req => { admin(); return self.dispatch(req); },
+      listTasks: req => { if (req.botId) scoped(req.botId); else admin(); return self.board.list(req.botId || '').slice(0, req.limit || 10); },
+      waitTask: async (id, ms, ctx) => { admin(); const task = await self.waitTask(id, ms, ctx && ctx.signal); check(ctx && ctx.signal); admin(); return task; },
+      cancelTask: id => { admin(); return unwrap(self.board.cancel(id)); },
+      channelStatus: id => { if (id) scoped(id); else admin(); const list = self.hub.list(); return id ? list[id] || {} : list; },
+      bindChannel: async (req, ctx) => { check(ctx && ctx.signal); admin(); self.bot(req.botId); return unwrap(await self.hub.bind(req.botId, req.token, { signal: ctx && ctx.signal })); },
+      unbindChannel: async (id, ctx) => { check(ctx && ctx.signal); admin(); self.bot(id); return unwrap(await self.hub.unbind(id)); },
+      screenOpen: async (id, url, ctx) => {
+        claim(id, ctx); check(ctx && ctx.signal);
+        return unwrap(await self.screens.navigate(id, url, screenOptions(id, ctx)));
+      },
+      screenCapture: capture,
+      screenAct: async (id, action, ctx) => {
+        claim(id, ctx); check(ctx && ctx.signal);
+        return unwrap(await self.screens.act(id, action, screenOptions(id, ctx)));
+      },
+      readMemory: id => { scoped(id); return self.bot(id).memory || { profile: '', journal: [] }; },
+      writeMemory: (id, req) => {
+        admin(); const bot = self.bot(id); bot.memory = bot.memory || { profile: '', journal: [] };
+        if (typeof req.profile === 'string') bot.memory.profile = req.profile.slice(0, 12000);
+        if (req.journal) bot.memory.journal = [...(bot.memory.journal || []), { ts: Date.now(), text: String(req.journal).slice(0, 2000) }].slice(-30);
+        self.save(); return { ok: true };
+      },
+      listFiles: id => { scoped(id); return self.bot(id).files || []; },
+      readFile: (id, name) => { scoped(id); return { name, content: self.store.readFile(id, name, { strict: true }) }; },
+      writeFile: req => {
+        const { botId: id, name, content } = req;
+        admin(); const bot = self.bot(id); const saved = unwrap(self.store.writeFile(id, name, content));
+        const safeName = pathName(saved.path);
+        const file = { id: 'f_tool_' + crypto.randomBytes(6).toString('hex'), name: safeName, content: String(content), size: String(content).length, ts: Date.now() };
+        bot.files = (bot.files || []).filter(f => f.name !== safeName); bot.files.push(file); self.save(); return { ok: true, name: safeName, bytes: saved.bytes };
+      }
+    };
+  }
+}
+function pathName(file) { return require('path').basename(file); }
+module.exports = { DesktopTools, normalizePrimary };

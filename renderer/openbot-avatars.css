@@ -1,0 +1,85 @@
+/* OpenBot's six-character avatar family. The surrounding UI supplies the size. */
+.ob-avatar{
+  --ob-accent:#7aa2f7;
+  --ob-body:#292d35;
+  --ob-body-deep:#171a20;
+  --ob-line:#e7e8ec;
+  --ob-soft:rgba(255,255,255,.18);
+  position:relative;
+  display:inline-grid;
+  place-items:center;
+  flex:0 0 auto;
+  overflow:visible;
+  color:var(--ob-line);
+  background:transparent!important;
+  border-radius:0!important;
+  font-size:0!important;
+  font-weight:400!important;
+}
+.ob-avatar--list{width:32px;height:32px}
+.ob-avatar--header{width:30px;height:30px}
+.ob-avatar--picker{width:30px;height:30px}
+.ob-avatar svg{width:100%;height:100%;display:block;overflow:visible}
+.ob-avatar .ob-shadow{fill:var(--ob-body);stroke:var(--ob-body-deep);stroke-width:1.15;stroke-linejoin:round}
+.ob-avatar .ob-ring,.ob-avatar .ob-ear,.ob-avatar .ob-nook-ear,.ob-avatar .ob-stone-notch,.ob-avatar .ob-wink-line,.ob-avatar .ob-luma-tail,.ob-avatar .ob-spark{fill:none;stroke:var(--ob-accent);stroke-width:2.15;stroke-linecap:round;stroke-linejoin:round}
+.ob-avatar .ob-ring{stroke-width:2.3}
+.ob-avatar .ob-ring-open{stroke:var(--ob-line);stroke-width:1.3;opacity:.8}
+.ob-avatar .ob-ear{stroke-width:1.9}
+.ob-avatar .ob-eye{fill:var(--ob-line)}
+.ob-avatar .ob-eye-wink{fill:var(--ob-accent)}
+.ob-avatar .ob-mouth{fill:none;stroke:var(--ob-accent);stroke-width:1.55;stroke-linecap:round}
+.ob-avatar .ob-mouth-wide{stroke:var(--ob-line);stroke-width:1.45}
+.ob-avatar .ob-mouth-open{fill:var(--ob-accent);stroke:var(--ob-accent);stroke-width:1.35}
+.ob-avatar .ob-cheek{fill:none;stroke:var(--ob-accent);stroke-width:1.15;stroke-linecap:round;opacity:.72}
+.ob-avatar .ob-sprout-leaf{fill:var(--ob-accent);stroke:var(--ob-body-deep);stroke-width:1.1;stroke-linejoin:round}
+.ob-avatar .ob-sprout-leaf-b{opacity:.82}
+.ob-avatar .ob-foot{fill:none;stroke:var(--ob-line);stroke-width:1.4;stroke-linecap:round;opacity:.75}
+.ob-avatar .ob-stone-notch{stroke:var(--ob-line);stroke-width:1.2;opacity:.46}
+.ob-avatar .ob-wink-line{stroke:var(--ob-line);stroke-width:1.7}
+.ob-avatar .ob-spark{stroke:var(--ob-accent);stroke-width:1.5}
+.ob-avatar .ob-luma-tail{stroke:var(--ob-accent);stroke-width:1.8}
+.ob-avatar .ob-luma-spot{fill:none;stroke:var(--ob-line);stroke-width:1.45;stroke-linecap:round;opacity:.72}
+.ob-avatar .ob-nook-ear{stroke:var(--ob-accent);stroke-width:1.7}
+.ob-avatar .ob-nook-door{fill:var(--ob-accent);opacity:.86}
+.ob-avatar .ob-knob{fill:var(--ob-line);stroke:var(--ob-line);stroke-width:2.2;stroke-linecap:round}
+
+/* Interaction is quiet: selected characters breathe, the face blinks rarely. */
+.ob-avatar .ob-eye{transform-box:fill-box;transform-origin:center}
+.ob-avatar .ob-eye-a{animation:ob-blink 8.8s ease-in-out infinite}
+.ob-avatar--sprout .ob-eye-a{animation-delay:-2.1s}
+.ob-avatar--pebble .ob-eye-a{animation-delay:-4.3s}
+.ob-avatar--wink .ob-eye-wink{animation:ob-blink 7.4s ease-in-out infinite;animation-delay:-1.8s}
+.ob-avatar--luma .ob-eye-a{animation-delay:-5.1s}
+.ob-avatar--nook .ob-eye-a{animation-delay:-6.2s}
+.ob-avatar.is-selected .ob-shadow{transform-box:fill-box;transform-origin:center bottom;animation:ob-breathe 4.2s ease-in-out infinite}
+.ob-avatar.is-selected .ob-ring{transform-box:fill-box;transform-origin:center;animation:ob-orbit-turn 8s ease-in-out infinite}
+.ob-avatar.is-selected .ob-sprout-leaf{transform-box:fill-box;transform-origin:bottom center;animation:ob-sprout-sway 4.8s ease-in-out infinite}
+.ob-avatar.is-selected .ob-luma-tail{transform-box:fill-box;transform-origin:left center;animation:ob-tail-sway 3.7s ease-in-out infinite}
+.ob-avatar:hover .ob-ring,.avatar-option:focus-visible .ob-ring{animation:ob-orbit-turn 3.4s ease-in-out infinite}
+.ob-avatar:hover .ob-shadow,.avatar-option:focus-visible .ob-shadow{filter:brightness(1.08)}
+
+@keyframes ob-blink{0%,91%,100%{transform:scaleY(1)}94%,96%{transform:scaleY(.14)}}
+@keyframes ob-breathe{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-.55px) scale(1.018,.988)}}
+@keyframes ob-orbit-turn{0%,100%{transform:rotate(0)}50%{transform:rotate(3deg)}}
+@keyframes ob-sprout-sway{0%,100%{transform:rotate(0)}50%{transform:rotate(-4deg)}}
+@keyframes ob-tail-sway{0%,100%{transform:rotate(0)}50%{transform:rotate(6deg)}}
+
+/* The picker is a compact control, not a gallery. */
+.avatar-picker{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:2px}
+.avatar-option{min-width:0;min-height:47px;display:flex;align-items:center;gap:6px;padding:6px 7px;border:1px solid rgba(255,255,255,.1);border-radius:10px;background:#101013;color:var(--text-2);cursor:pointer;font:inherit;text-align:left;transition:border-color .14s ease,background .14s ease,color .14s ease}
+.avatar-option:hover{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.22);color:var(--text)}
+.avatar-option.selected{border-color:var(--ob-accent);background:rgba(255,255,255,.085);color:var(--text)}
+.avatar-option:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.avatar-option-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;font-weight:600}
+.avatar-note{margin-top:7px}
+
+@media (max-width:980px){
+  .avatar-picker{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+
+@media (prefers-reduced-motion:reduce){
+  .ob-avatar *,.avatar-option{animation:none!important;transition:none!important}
+}
+
+/* Hidden tabs and page suspension should leave a still frame. */
+body[data-page-hidden="true"] .ob-avatar *{animation-play-state:paused!important}

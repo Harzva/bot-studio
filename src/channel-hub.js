@@ -187,7 +187,8 @@ class ChannelHub extends EventEmitter {
   /* ---------------- 绑定 / 启停 ---------------- */
 
   /** 校验 Token 后绑定并开始收消息 */
-  async bind(botId, token) {
+  async bind(botId, token, opts = {}) {
+    if (opts.signal && opts.signal.aborted) return { ok: false, code: 'ABORTED', message: '绑定已取消' };
     if (!botId) return { ok: false, message: '缺少机器人 id' };
     const t = String(token || '').trim();
     if (!t) return { ok: false, message: 'Token 是空的' };
@@ -196,10 +197,11 @@ class ChannelHub extends EventEmitter {
     }
     let info;
     try {
-      info = await tg.getMe(t, { apiBase: this.tgApi });
+      info = await tg.getMe(t, { apiBase: this.tgApi, signal: opts.signal });
     } catch (e) {
       return { ok: false, message: e.message };
     }
+    if (opts.signal && opts.signal.aborted) return { ok: false, code: 'ABORTED', message: '绑定已取消，未保存凭据' };
     if (!this.secrets.set(botId, 'telegram', t)) return { ok: false, message: 'Token 保存失败，请检查数据目录权限' };
     const rec = this.record(botId);
     rec.info = info;
@@ -445,7 +447,6 @@ class ChannelHub extends EventEmitter {
     if (st.stopped) return;
     const bot = this._bot(botId);
     const chatId = chat.chatId;
-    const eff = this.config.effective();
 
     if (!bot) {
       await this._send(st, chatId, '这个机器人已经被删除了，连接失效。');
@@ -453,6 +454,9 @@ class ChannelHub extends EventEmitter {
       return;
     }
     if (!this._allowed(botId, chatId)) return;
+    let eff;
+    try { eff = this.config.effective(bot.agent ? undefined : bot.providerId); }
+    catch (e) { await this._queueReply(botId, st, chatId, '模型服务配置不可用：' + e.message); return; }
     if (!bot.agent && !eff.apiKey) {
       const hint = '桌面端还没填 API Key，我暂时没法回答。填好之后直接再发一次就行。';
       await this._queueReply(botId, st, chatId, hint);
@@ -537,7 +541,7 @@ class ChannelHub extends EventEmitter {
   }
 
   async _summarize(bot, chat, ctx) {
-    const eff = this.config.effective();
+    const eff = this.config.effective(bot.providerId);
     if (!eff.apiKey) return;
     const slice = chat.messages
       .slice(ctx.stats.covered, ctx.stats.splitAt)
@@ -550,7 +554,7 @@ class ChannelHub extends EventEmitter {
     const out = await llm.chatOnce({
       apiKey: eff.apiKey,
       baseUrl: eff.baseUrl,
-      model: this.config.view().summaryModel,
+      model: eff.profileId ? (eff.model || bot.model) : this.config.view().summaryModel,
       maxTokens: 400,
       messages: [
         {

@@ -24,6 +24,33 @@ function nodeOrigin(value) {
   } catch (e) { return ''; }
 }
 
+function validProfileId(value) {
+  return typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(value) &&
+    !['constructor', 'prototype', '__proto__'].includes(value);
+}
+
+function configError(message, code) {
+  return Object.assign(new Error(message), { code });
+}
+
+function apiBaseUrl(value) {
+  const text = String(value || '').trim();
+  if (!text || !nodeOrigin(text)) throw configError('Base URL 需为 http/https 地址，不能包含账号、查询参数或片段', 'INVALID_BASE_URL');
+  return text.replace(/\/+$/, '');
+}
+
+function profileView(profile) {
+  const key = String(profile.apiKey || '');
+  return {
+    id: profile.id,
+    name: String(profile.name || profile.id),
+    baseUrl: String(profile.baseUrl || ''),
+    model: String(profile.model || ''),
+    hasKey: !!key,
+    apiKeyMasked: mask(key)
+  };
+}
+
 class Config {
   constructor(dir) {
     this.dir = dir;
@@ -53,7 +80,10 @@ class Config {
       hasKey: !!eff.apiKey,
       apiKeyMasked: mask(eff.apiKey),
       baseUrl: eff.baseUrl,
+      model: eff.model || '',
       source: eff.source,
+      activeProfileId: String(this.data.activeProfileId || ''),
+      profiles: this._profiles().map(profileView),
       summaryModel: this.data.summaryModel || 'grok-3-mini',
       configPath: this.file,
       node: this.nodeView()
@@ -123,8 +153,31 @@ class Config {
     return { ok: true, ...this.nodeView() };
   }
 
-  /** 主进程内部使用：真实 key 与生效的 base url */
-  effective() {
+  _profiles() {
+    return Array.isArray(this.data.profiles) ? this.data.profiles.filter(p => p && typeof p === 'object' && validProfileId(p.id)) : [];
+  }
+
+  _profile(id) {
+    const profile = validProfileId(id) && this._profiles().find(p => p.id === id);
+    if (!profile) throw configError('找不到这个 API 配置：' + String(id).slice(0, 80), 'PROFILE_NOT_FOUND');
+    return profile;
+  }
+
+  /** 主进程内部使用；命名配置绝不借用 legacy 或环境变量中的凭据。 */
+  effective(profileId) {
+    const id = profileId === undefined || profileId === '' ? this.data.activeProfileId : profileId;
+    if (id) {
+      const profile = this._profile(id);
+      return {
+        apiKey: String(profile.apiKey || ''),
+        baseUrl: String(profile.baseUrl || ''),
+        model: String(profile.model || ''),
+        profileId: profile.id,
+        source: profile.apiKey ? 'profile' : 'none',
+        telegramApiBase: this.data.telegramApiBase || process.env.GROKBOT_TG_API || ''
+      };
+    }
+    if (profileId !== undefined && profileId !== '') throw configError('API 配置 ID 无效', 'PROFILE_NOT_FOUND');
     const envKey = process.env.OPENBOT_API_KEY || process.env.XAI_API_KEY || process.env.GROK_API_KEY || '';
     const storedKey = this.data.apiKey || '';
     const apiKey = storedKey || envKey;
@@ -136,10 +189,78 @@ class Config {
     return {
       apiKey,
       baseUrl,
+      model: '',
+      profileId: '',
       source: storedKey ? 'file' : (envKey ? 'env' : 'none'),
       // 测试与自建网关用：不配就是官方地址
       telegramApiBase:
         this.data.telegramApiBase || process.env.GROKBOT_TG_API || ''
+    };
+  }
+
+  /** 保存一套命名 API 配置，不隐式切换正在使用的服务。 */
+  upsertProfile(patch) {
+    const p = patch || {};
+    if (!validProfileId(p.id)) return { ok: false, code: 'INVALID_PROFILE_ID', message: 'API 配置 ID 需为 1–64 个字母、数字、下划线或连字符' };
+    const profiles = this._profiles().slice();
+    const index = profiles.findIndex(item => item.id === p.id);
+    const previous = index >= 0 ? profiles[index] : null;
+    if (!previous && profiles.length >= 50) return { ok: false, code: 'PROFILE_LIMIT', message: '最多保存 50 套 API 配置' };
+    let baseUrl;
+    try { baseUrl = apiBaseUrl(typeof p.baseUrl === 'string' ? p.baseUrl : previous && previous.baseUrl); }
+    catch (error) { return { ok: false, code: error.code, message: error.message }; }
+    if (p.apiKey != null && typeof p.apiKey !== 'string') return { ok: false, code: 'INVALID_API_KEY', message: 'API Key 必须是文字' };
+    if (p.model != null && typeof p.model !== 'string') return { ok: false, code: 'INVALID_MODEL', message: '模型名称必须是文字' };
+    const explicitKey = typeof p.apiKey === 'string' ? p.apiKey.trim() : '';
+    const sameOrigin = previous && nodeOrigin(baseUrl) === nodeOrigin(previous.baseUrl);
+    const nextProfile = {
+      id: p.id,
+      name: typeof p.name === 'string' && p.name.trim() ? p.name.trim().slice(0, 80) : String(previous && previous.name || p.id),
+      baseUrl,
+      apiKey: p.clearKey === true ? '' : (explicitKey || (sameOrigin ? String(previous.apiKey || '') : '')),
+      model: typeof p.model === 'string' ? p.model.trim().slice(0, 160) : String(previous && previous.model || '')
+    };
+    if (index >= 0) profiles[index] = nextProfile;
+    else profiles.push(nextProfile);
+    const before = this.data;
+    this.data = { ...before, profiles };
+    if (!this._write()) {
+      this.data = before;
+      return { ok: false, code: 'CONFIG_WRITE_FAILED', message: '配置保存失败，请检查数据目录的权限和磁盘空间' };
+    }
+    return { ok: true, ...this.view(), profile: profileView(nextProfile) };
+  }
+
+  /** 空 ID 显式恢复 legacy 配置；其它未知 ID 均拒绝。 */
+  selectProfile(id) {
+    if (id !== '') {
+      try { this._profile(id); }
+      catch (error) { return { ok: false, code: error.code, message: error.message }; }
+    }
+    const before = this.data;
+    this.data = { ...before, activeProfileId: id };
+    if (!this._write()) {
+      this.data = before;
+      return { ok: false, code: 'CONFIG_WRITE_FAILED', message: '配置保存失败，请检查数据目录的权限和磁盘空间' };
+    }
+    return { ok: true, ...this.view() };
+  }
+
+  /** 临时测试连接，只解析，不保存；跨 origin 时必须显式提供该地址的 Key。 */
+  resolveConnection(patch) {
+    const p = patch || {};
+    if (p.apiKey != null && typeof p.apiKey !== 'string') throw configError('API Key 必须是文字', 'INVALID_API_KEY');
+    const saved = this.effective(p.profileId);
+    const baseUrl = apiBaseUrl(typeof p.baseUrl === 'string' && p.baseUrl.trim() ? p.baseUrl : saved.baseUrl);
+    const explicitKey = typeof p.apiKey === 'string' ? p.apiKey.trim() : '';
+    const sameOrigin = nodeOrigin(baseUrl) === nodeOrigin(saved.baseUrl);
+    const apiKey = p.clearKey === true ? '' : (explicitKey || (sameOrigin ? saved.apiKey : ''));
+    return {
+      ...saved,
+      baseUrl,
+      apiKey,
+      model: typeof p.model === 'string' && p.model.trim() ? p.model.trim().slice(0, 160) : saved.model,
+      source: apiKey ? (explicitKey ? 'input' : saved.source) : 'none'
     };
   }
 

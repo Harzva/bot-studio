@@ -114,11 +114,12 @@ function parseJson(text, key) {
 }
 async function post(opts, scope, stream) {
   scope.check();
-  return fetch(endpoint(opts.baseUrl, '/chat/completions'), {
+  return fetchNetwork(endpoint(opts.baseUrl, '/chat/completions'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + opts.apiKey, Accept: stream ? 'text/event-stream' : 'application/json' },
     body: JSON.stringify({
       model: opts.model || DEFAULT_MODEL, messages: opts.messages, stream,
+      ...(Array.isArray(opts.tools) && opts.tools.length ? { tools: opts.tools, tool_choice: opts.toolChoice || 'auto' } : {}),
       ...(Number.isFinite(opts.temperature) ? { temperature: opts.temperature } : (!stream ? { temperature: 0.2 } : {})),
       ...(opts.maxTokens ? { max_tokens: opts.maxTokens } : (!stream ? { max_tokens: 512 } : {}))
     }), signal: scope.signal
@@ -201,7 +202,8 @@ async function streamChat(opts = {}) {
   }
 }
 
-async function chatOnce(opts = {}) {
+async function chatOnce(opts = {}, messages, extra = {}) {
+  if (Array.isArray(messages)) opts = { ...opts, ...extra, messages };
   validate(opts);
   const scope = requestScope(opts);
   try {
@@ -210,8 +212,22 @@ async function chatOnce(opts = {}) {
     if (!res.ok) throw apiError(res.status, text, opts.apiKey);
     const json = parseJson(text, opts.apiKey);
     const choice = json.choices && json.choices[0];
-    if (!choice || !choice.message || typeof choice.message.content !== 'string') throw failure('模型服务没有返回有效的回答内容', 'INVALID_RESPONSE');
-    return { text: choice.message.content, usage: json.usage || null, model: json.model || opts.model || DEFAULT_MODEL };
+    const message = choice && choice.message;
+    const calls = message && message.tool_calls;
+    if (!message || (calls != null && !Array.isArray(calls)) ||
+        (typeof message.content !== 'string' && !(message.content == null && Array.isArray(calls) && calls.length))) {
+      throw failure('模型服务没有返回有效的回答内容', 'INVALID_RESPONSE');
+    }
+    if (choice.finish_reason === 'length') throw failure('模型回答达到输出上限，工具请求未完整返回，请调整任务或输出上限', 'STREAM_INCOMPLETE');
+    if (calls && calls.some((call) => !call || !call.function || typeof call.function.name !== 'string' || typeof call.function.arguments !== 'string')) {
+      throw failure('模型服务返回了无效的工具调用', 'INVALID_RESPONSE');
+    }
+    const content = typeof message.content === 'string' ? message.content : '';
+    const tool_calls = calls || [];
+    // Thinking tool protocols require this exact field on later requests. It is
+    // protocol state only: callers display/persist text, never the raw message.
+    const reasoning = typeof message.reasoning_content === 'string' ? { reasoning_content: message.reasoning_content } : {};
+    return { text: content, message: { role: 'assistant', content, tool_calls, ...reasoning }, tool_calls, usage: json.usage || null, model: json.model || opts.model || DEFAULT_MODEL };
   } catch (e) { throw scope.error(e); }
   finally { scope.dispose(); }
 }

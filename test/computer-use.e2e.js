@@ -1,0 +1,185 @@
+#!/usr/bin/env node
+'use strict';
+// Real Electron windows and IPC, with a deterministic local model provider.
+// No account, external website or paid model is used.
+const assert = require('assert/strict');
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const http = require('http');
+const { _electron } = require('playwright-core');
+const root = path.resolve(__dirname, '..');
+const output = process.env.OPENBOT_E2E_OUT || fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-cu-evidence-'));
+fs.mkdirSync(output, { recursive: true });
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-cu-user-'));
+let app, origin, gated, scopeGated, counts = {}, requests = [], firstFrame = '', managedBot, managedTask;
+const results = [];
+const record = (name, ok) => { assert(ok, name); results.push({ name, ok: true }); console.log('PASS | ' + name); };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function until(fn, label, timeout = 18000) {
+  const end = Date.now() + timeout;
+  while (Date.now() < end) { if (await fn()) return; await sleep(80); }
+  throw new Error('Timeout: ' + label);
+}
+const call = (name, args) => ({ id: 'call_' + Math.random().toString(36).slice(2), type: 'function', function: { name, arguments: JSON.stringify(args) } });
+function reply(res, calls, text) {
+  res.writeHead(200, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify({ model: 'fixture-vision', choices: [{ message: { role: 'assistant', content: text || null, ...(calls ? { tool_calls: calls } : {}) }, finish_reason: calls ? 'tool_calls' : 'stop' }],
+    usage: { prompt_tokens: 20, completion_tokens: 5, total_tokens: 25 } }));
+}
+const server = http.createServer(async (req, res) => {
+  if (req.method === 'GET') {
+    const name = req.url === '/beta' ? 'Beta' : 'Alpha';
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end('<!doctype html><title>' + name + ' 工作屏幕</title><body style="font:20px system-ui;background:#f4f5f7;color:#15171c"><h1 style="margin:24px">' + name + ' 本地验收</h1>' +
+      '<button id="counter" style="position:absolute;left:60px;top:80px;width:180px;height:50px" onclick="this.textContent=++window.count">0</button>' +
+      '<input id="note" aria-label="人工交接内容" style="position:absolute;left:60px;top:160px;width:300px;height:40px"><script>window.count=0</script></body>');
+    return;
+  }
+  try {
+    let raw = ''; for await (const chunk of req) raw += chunk;
+    const body = JSON.parse(raw); const model = body.model; const n = counts[model] = (counts[model] || 0) + 1;
+    const frames = body.messages.flatMap(m => Array.isArray(m.content) ? m.content.filter(c => c.type === 'image_url') : []);
+    requests.push({ model, step: n, images: frames.length, tools: (body.tools || []).length });
+    if (model === 'fixture-a') {
+      if (n === 1) return reply(res, [call('screen_open', { botId: 'alpha', url: origin + '/alpha' })]);
+      if (n === 2) { firstFrame = frames.at(-1)?.image_url?.url || ''; gated = res; return; }
+      if (n === 3) {
+        assert(frames.length && frames.at(-1).image_url.url !== firstFrame, 'fresh hand-back image');
+        assert(body.messages.some(m => Array.isArray(m.content) && m.content.some(c => c.type === 'text' && c.text.includes('控制权已变化'))));
+        return reply(res, [call('screen_click', { botId: 'alpha', x: 150, y: 105 })]);
+      }
+      return reply(res, null, 'Alpha 完成：根据交还后的新画面继续工作。');
+    }
+    if (model === 'fixture-b') {
+      if (n === 1) return reply(res, [call('screen_open', { botId: 'beta', url: origin + '/beta' })]);
+      if (n === 2) { assert(frames.length, 'image block present'); return reply(res, [call('screen_click', { botId: 'beta', x: 150, y: 105 })]); }
+      return reply(res, null, 'Beta 完成：独立屏幕点击一次。');
+    }
+    if (model === 'fixture-deny') {
+      if (n <= 2) return reply(res, [call('screen_open', { botId: 'denied', url: origin + '/alpha' })]);
+      return reply(res, null, '用户拒绝，未打开网页。');
+    }
+    if (model === 'fixture-manage') {
+      const last = body.messages.filter(m => m.role === 'tool').at(-1);
+      const data = last ? JSON.parse(last.content).data : null;
+      if (last && !JSON.parse(last.content).ok) throw new Error('管理工具失败：' + JSON.parse(last.content).error);
+      if (n === 1) return reply(res, [call('agents_list', {})]);
+      if (n === 2) return reply(res, [call('bots_create', { name: '验收资料员', persona: '完成本地测试任务', agentId: 'fixture-worker', transport: 'cli' })]);
+      if (n === 3) { managedBot = data.id; return reply(res, [call('tasks_dispatch', { botId: managedBot, title: '组织验收', instruction: '完成本地测试并回报结论' })]); }
+      if (n === 4) { managedTask = data.id; return reply(res, [call('tasks_wait', { taskId: managedTask, timeoutMs: 10000 })]); }
+      assert.equal(data.status, 'done'); assert(data.conclusion.includes('FIXTURE_TASK_FINISHED'));
+      return reply(res, null, '已新建资料员、派单并读回结论：FIXTURE_TASK_FINISHED。');
+    }
+    if (model === 'fixture-scope') {
+      if (n === 1) return reply(res, [call('screen_open', { botId: 'beta', url: origin + '/beta' })]);
+      if (n === 2) { assert(frames.length, 'cross-bot screen observation'); scopeGated = res; return; }
+      throw new Error('主角色撤销后，旧轮次不应再次请求模型或传入屏幕截图');
+    }
+    reply(res, null, '本地验收服务');
+  } catch (e) { console.error('FIXTURE_PROVIDER_ERROR ' + e.message); res.writeHead(500); res.end(JSON.stringify({ error: { message: e.message } })); }
+});
+
+(async () => {
+  await new Promise(r => server.listen(0, '127.0.0.1', r)); origin = 'http://127.0.0.1:' + server.address().port;
+  const make = (id, model, name) => ({ id, name, model, toolsEnabled: true, persona: '本地集成验收', color: '#7aa2f7', avatar: id === 'alpha' ? 'orbit' : 'sprout',
+    temperature: 0, messages: [], files: [], skills: [], memory: { profile: '', journal: [] }, channels: {} });
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ apiKey: 'fixture-key', baseUrl: origin + '/v1' }), { mode: 0o600 });
+  fs.writeFileSync(path.join(dir, 'bots.json'), JSON.stringify({ version: 3, primaryBotId: 'alpha', activeId: 'alpha', bots: [make('alpha', 'fixture-a', '环环 · Alpha'),
+    make('beta', 'fixture-b', '芽芽 · Beta'), make('denied', 'fixture-deny', '权限验证')], shared: { files: [], skills: [] } }));
+  const env = { ...process.env, OPENBOT_USERDATA: dir }; delete env.ELECTRON_RUN_AS_NODE; delete env.NODE_OPTIONS;
+  const executable = process.env.OPENBOT_E2E_APP;
+  const launch = () => _electron.launch({ executablePath: executable || require('electron'), args: executable ? [] : [root], cwd: root, env, timeout: 20000 });
+  try {
+    app = await launch(); let page = await app.firstWindow(); await page.waitForSelector('.bot-item');
+    await page.locator('#btn-settings').click();
+    record('桌面聊天默认显示进度、隐藏工具细节', await page.locator('#set-show-progress').isChecked() && !await page.locator('#set-show-tool-details').isChecked());
+    await page.locator('#set-close').click();
+    await page.evaluate(() => {
+      window.__cuEvents = []; window.__approvals = [];
+      window.grokbot.onToolApproval(r => { window.__approvals.push(r); window.grokbot.toolApprove({ id: r.id, allow: r.botId !== 'denied' }); });
+      window.grokbot.onToolEvent(e => window.__cuEvents.push(e));
+    });
+    const chat = async id => {
+      await page.locator('.bot-item[data-id="' + id + '"]').click();
+      await page.locator('#chat-input').fill('完成本地页面点击验收');
+      await page.locator('#btn-send').click();
+    };
+    await chat('alpha'); await chat('beta');
+    await until(() => !!gated, 'Alpha image observation');
+    record('模型收到真实截图的图像内容块和工具目录', firstFrame.startsWith('data:image/') && firstFrame.length > 5000 && requests.every(r => r.tools > 0));
+    const take = await page.evaluate(() => window.grokbot.screenControl('alpha', 'takeover')); assert(take.ok);
+    reply(gated, [call('screen_click', { botId: 'alpha', x: 150, y: 105 })]); gated = null;
+    await until(() => page.evaluate(() => window.__cuEvents.some(e => e.botId === 'alpha' && e.type === 'paused')), 'Alpha paused');
+    await until(() => page.evaluate(async () => (await window.grokbot.auditList()).runs.some(r => r.botId === 'beta' && r.status === 'done')), 'Beta completed while Alpha paused');
+    const aPage = app.windows().find(p => p.url().includes('/alpha'));
+    const bPage = app.windows().find(p => p.url().includes('/beta'));
+    assert(aPage && bPage);
+    record('接管废弃旧AI点击，同时另一Bot继续完成', await aPage.locator('#counter').innerText() === '0' && await bPage.locator('#counter').innerText() === '1' && counts['fixture-a'] === 2);
+    await aPage.evaluate(() => localStorage.setItem('isolation', 'alpha-only'));
+    record('真实Chromium分区的登录存储互不串台', await bPage.evaluate(() => localStorage.getItem('isolation')) === null);
+    assert((await page.evaluate(() => window.grokbot.screenShow('alpha', true))).ok);
+    await aPage.locator('#note').fill('人工接管后的新内容'); await aPage.locator('#counter').click();
+    assert((await page.evaluate(() => window.grokbot.screenControl('alpha', 'release'))).ok);
+    await until(() => page.evaluate(async () => (await window.grokbot.auditList()).runs.some(r => r.botId === 'alpha' && r.status === 'done')), 'Alpha handback completed');
+    record('交还后重新观察，再执行新决定，未重放旧动作', await aPage.locator('#counter').innerText() === '2' && await aPage.locator('#note').inputValue() === '人工接管后的新内容');
+    await chat('denied');
+    await until(() => page.evaluate(async () => (await window.grokbot.auditList()).runs.some(r => r.botId === 'denied' && r.status === 'done')), 'denial completed');
+    const list = await page.evaluate(() => window.grokbot.screenList());
+    record('拒绝后不执行副作用，也不重复弹授权', !list.some(s => s.botId === 'denied') && await page.evaluate(() => window.__approvals.filter(a => a.botId === 'denied').length) === 1);
+    const audit = await page.evaluate(() => window.grokbot.auditList({ limit: 200 }));
+    record('授权与拒绝已持久化，真实多步token累计', audit.events.some(e => e.decision === 'denied') && audit.usage.total_tokens >= 200 && audit.usage.cost === null);
+    // A test-only execution adapter is injected into this isolated process.
+    // It writes one fixture file; it never invokes a model or a real account.
+    const fake = path.join(dir, 'fixture-worker');
+    fs.writeFileSync(fake, '#!/usr/bin/env node\nif(process.argv.includes("--version")){console.log("fixture 1.0")}else{process.stdin.resume();process.stdin.on("end",()=>{require("fs").writeFileSync("fixture-result.txt","FIXTURE_TASK_FINISHED");console.log("## 结论\\nFIXTURE_TASK_FINISHED")})}\n', { mode: 0o700 });
+    await app.evaluate(({ app }, fake) => {
+      const load = process.mainModule ? process.mainModule.require.bind(process.mainModule) : process.getBuiltinModule('module').createRequire(app.getAppPath() + '/package.json');
+      load(app.getAppPath() + '/src/agents').CATALOG.push({ id: 'fixture-worker', name: '本机测试执行器', bin: fake, cli: { args: [], stdin: true } });
+    }, fake);
+    await page.locator('.bot-item[data-id="alpha"]').click();
+    await page.locator('#cfg-model-custom').fill('fixture-manage'); await sleep(500);
+    await chat('alpha');
+    await until(() => page.evaluate(async () => (await window.grokbot.auditList()).runs.some(r => r.model === 'fixture-manage' && r.status === 'done')), 'one-message delegation', 30000);
+    const managed = await page.evaluate(id => window.grokbot.listTasks(id), managedBot);
+    const managedState = await page.evaluate(() => window.grokbot.loadState());
+    record('一句话新建Bot、启动真实本机测试进程并读回结论', managed.tasks.some(t => t.id === managedTask && t.status === 'done') && managedState.bots.some(b => b.id === managedBot && b.messages.some(m => m.kind === 'task')));
+    // Alpha may inspect Beta only while Alpha is the primary Bot. Revoke that
+    // role while its loop is paused on Beta's human takeover, then hand back.
+    await page.locator('#cfg-model-custom').fill('fixture-scope'); await sleep(500);
+    await chat('alpha');
+    await until(() => !!scopeGated, 'cross-bot scope observation');
+    const scopeRun = (await page.evaluate(() => window.grokbot.auditList({ limit: 200 }))).runs.find(r => r.model === 'fixture-scope');
+    assert(scopeRun);
+    const betaCountBeforeRevocation = await bPage.locator('#counter').innerText();
+    assert((await page.evaluate(() => window.grokbot.screenControl('beta', 'takeover'))).ok);
+    reply(scopeGated, [call('screen_click', { botId: 'beta', x: 150, y: 105 })]); scopeGated = null;
+    await until(() => page.evaluate(runId => window.__cuEvents.some(e => e.runId === runId && e.type === 'paused' && e.screenBotId === 'beta'), scopeRun.id), 'cross-bot run paused');
+    assert((await page.evaluate(() => window.grokbot.primarySet('beta'))).ok);
+    await until(() => page.evaluate(async runId => (await window.grokbot.auditList({ limit: 200 })).runs.some(r => r.id === runId && ['canceled', 'failed'].includes(r.status)), scopeRun.id), 'revoked primary run stopped');
+    assert((await page.evaluate(() => window.grokbot.screenControl('beta', 'release'))).ok);
+    await sleep(500);
+    const scopeAfterHandback = (await page.evaluate(() => window.grokbot.auditList({ limit: 200 }))).runs.find(r => r.id === scopeRun.id);
+    record('撤销主角色立即停止跨Bot屏幕任务，交还后不再读图或点击',
+      ['canceled', 'failed'].includes(scopeAfterHandback.status) && counts['fixture-scope'] === 2 &&
+      await bPage.locator('#counter').innerText() === betaCountBeforeRevocation &&
+      (await page.evaluate(() => window.grokbot.loadState())).primaryBotId === 'beta');
+    await page.screenshot({ path: path.join(output, 'computer-use-desktop.png') });
+    await page.locator('#btn-settings').click();
+    await page.locator('#set-show-progress').uncheck();
+    await page.locator('#set-show-tool-details').check();
+    await page.locator('#set-close').click();
+    await until(() => page.evaluate(async () => { const s = await window.grokbot.loadState(); return s.showProgress === false && s.showToolDetails === true; }), 'display preferences saved');
+    await app.close(); app = null;
+    const saved = JSON.parse(fs.readFileSync(path.join(dir, 'bots.json')));
+    record('最终工具结论持久化且每轮只保存一次', saved.bots.find(b => b.id === 'alpha').messages.filter(m => m.kind === 'tool-run' && m.text.includes('Alpha 完成')).length === 1);
+    app = await launch(); page = await app.firstWindow(); await page.waitForSelector('.bot-item');
+    const restored = await page.evaluate(() => window.grokbot.auditList({ limit: 200 }));
+    record('冷启动恢复主Bot、执行结论和审计，未自动重跑', (await page.evaluate(() => window.grokbot.loadState())).primaryBotId === 'beta' && restored.runs.length === 5 && counts['fixture-a'] === 4 && counts['fixture-scope'] === 2);
+    await page.locator('#btn-settings').click();
+    record('显示偏好经真实IPC落盘并在冷启动后恢复', !await page.locator('#set-show-progress').isChecked() && await page.locator('#set-show-tool-details').isChecked());
+    fs.writeFileSync(path.join(output, 'computer-use-receipt.json'), JSON.stringify({ ok: true, version: require('../package.json').version,
+      environment: 'real Electron/Chromium with local deterministic model; no paid provider verification', results, requests }, null, 2));
+    console.log(results.length + '/' + results.length + ' passed');
+  } finally { if (app) await app.close().catch(() => {}); server.close(); }
+})().catch(e => { console.error(e.stack); process.exitCode = 1; server.close(); });

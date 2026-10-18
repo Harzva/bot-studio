@@ -9,7 +9,7 @@ function mergeTaskResults(incoming, current) {
     if (!old) return bot;
     const messages = Array.isArray(bot.messages) ? bot.messages.slice() : [];
     const ids = new Set(messages.map((m) => m.id));
-    const taskMessages = (old.messages || []).filter((m) => m.kind === 'task' && m.id);
+    const taskMessages = (old.messages || []).filter((m) => ['task', 'tool-run'].includes(m.kind) && m.id);
     taskMessages.forEach((m) => { if (!ids.has(m.id)) messages.push(m); });
     const files = Array.isArray(bot.files) ? bot.files.slice() : [];
     const fileIds = new Set(files.map((f) => f.id));

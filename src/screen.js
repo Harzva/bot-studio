@@ -20,6 +20,9 @@ const PREVIEW_WIDTH = 900;      // 回传界面的预览宽度（磁盘上仍存
 const MAX_SHOTS = 20;           // 每个 bot 保留最近 20 张，超出自动清旧
 const LOAD_TIMEOUT = 20000;
 const MAX_TEXT = 2000;          // 一次最多模拟输入 2000 字
+const FRAME_ATTEMPTS = 3;
+const FRAME_RETRY_MS = 80;
+const FRAME_WAIT_MS = 400;      // 首帧短等待；不让没有画面的截图长期占住操作队列
 
 // 只放行这些按键：够用（提交 / 切焦点 / 关闭弹层），也不至于变成万能遥控器
 const KEYS = ['Enter', 'Tab', 'Escape', 'Backspace', 'Up', 'Down', 'Left', 'Right', 'Space'];
@@ -162,6 +165,7 @@ function defaultCreateWindow(botId) {
     show: false,
     width: VIEWPORT.width,
     height: VIEWPORT.height,
+    useContentSize: true,
     webPreferences: {
       // 每 bot 独立分区：登录态 / cookie / 缓存互不串
       partition: 'persist:grokbot-screen-' + safeId(botId),
@@ -190,6 +194,7 @@ class ScreenManager {
     this.log = typeof o.log === 'function' ? o.log : () => {};
     this.createWindow = typeof o.createWindow === 'function' ? o.createWindow : defaultCreateWindow;
     this.sessions = new Map();
+    this.generations = new Map();
   }
 
   shotsDir(botId) {
@@ -251,6 +256,16 @@ class ScreenManager {
     }
     s = {
       botId: id,
+      screenId: 'screen_' + id,
+      generation: this._nextGeneration(id),
+      owner: 'agent',
+      visible: false,
+      observedGeneration: null,
+      queue: Promise.resolve(),
+      pending: 0,
+      waiters: new Set(),
+      activeOperation: null,
+      closed: false,
       win,
       url: '',
       title: '',
@@ -269,51 +284,145 @@ class ScreenManager {
     } catch (e) {}
     try {
       win.webContents.on('page-title-updated', (_e, title) => { s.title = String(title || ''); });
-      win.webContents.on('did-navigate', (_e, url) => { if (isWebUrl(url)) s.url = String(url || ''); });
+      win.webContents.on('did-navigate', (_e, url) => {
+        if (isWebUrl(url)) { s.url = String(url || ''); s.observedGeneration = null; }
+      });
     } catch (e) {}
     try { this._secureWindow(win, s); } catch (e) {
       try { win.destroy(); } catch (_) {}
       return { error: '虚拟屏幕安全策略初始化失败' };
     }
     this.sessions.set(id, s);
+    if (typeof win.on === 'function') win.on('closed', () => this._dispose(s));
     this.log('screen 启动 ' + id);
     return s;
   }
 
-  /** 开 / 换页面 */
-  async navigate(botId, rawUrl) {
-    const v = normalizeUrl(rawUrl);
-    if (!v.ok) return { ok: false, message: v.message };
+  _nextGeneration(botId) {
+    const next = (this.generations.get(botId) || 0) + 1;
+    this.generations.set(botId, next);
+    return next;
+  }
 
-    const s = this._ensure(botId);
-    if (s.error) return { ok: false, message: s.error };
+  _failure(code, message) {
+    return Object.assign(new Error(message), { code });
+  }
 
-    s.loading = true;
-    s.lastError = '';
-    const wc = s.win.webContents;
-    let timer;
-    try {
-      await Promise.race([
-        s.win.loadURL(v.url),
-        new Promise((_r, reject) => { timer = setTimeout(() => {
-          try { wc.stop(); } catch (_) {}
-          reject(new Error('ERR_TIMED_OUT'));
-        }, this.loadTimeout); })
-      ]);
-      const current = wc.getURL() || v.url;
-      if (!isWebUrl(current)) { try { wc.stop(); } catch (_) {} throw new Error('不允许的导航协议'); }
-      if (s.lastError) throw new Error(s.lastError);
-      s.url = current;
-      try { s.title = wc.getTitle() || ''; } catch (e) {}
-      return { ok: true, url: s.url, title: s.title, viewport: VIEWPORT };
-    } catch (e) {
-      s.lastError = humanLoadError(e, v.url);
-      return { ok: false, message: s.lastError, url: v.url };
-    } finally {
-      clearTimeout(timer);
-      s.loading = false;
+  _error(error) {
+    return { ok: false, code: (error && error.code) || 'SCREEN_ERROR', message: (error && error.message) || String(error) };
+  }
+
+  _opts(opts) {
+    if (opts == null) return {};
+    if (typeof opts !== 'object' || !['agent', 'human'].includes(opts.actor)) {
+      throw this._failure('BAD_ACTOR', '屏幕操作者必须是 agent 或 human');
+    }
+    return opts;
+  }
+
+  _guard(s, ticket, input) {
+    if (ticket.signal && ticket.signal.aborted) throw this._failure('ABORTED', '屏幕操作已取消');
+    if (s.closed || this.sessions.get(s.botId) !== s) throw this._failure('SCREEN_CLOSED', '这个工作屏幕已关闭');
+    if (ticket.generation !== s.generation) throw this._failure('STALE_SCREEN', '屏幕控制权或页面已变化，请重新截图后继续');
+    if (ticket.actor === 'agent' && s.owner !== 'agent') throw this._failure('SCREEN_TAKEN_OVER', '你已接管这个屏幕，Bot 正在等待交还');
+    if (ticket.actor === 'human' && input && s.owner !== 'human') throw this._failure('SCREEN_NOT_TAKEN_OVER', '请先接管这个屏幕再操作');
+    if (input && ticket.actor === 'agent' && ticket.needsObservation) {
+      if (!Number.isInteger(ticket.observedGeneration) || ticket.observedGeneration !== s.generation || s.observedGeneration !== s.generation) {
+        throw this._failure('SCREEN_NEEDS_OBSERVATION', '操作前需要重新观察当前屏幕；请先截图，再使用截图的 generation');
+      }
     }
   }
+
+  _await(promise, signal) {
+    if (!signal) return Promise.resolve(promise);
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const finish = (fn, value) => {
+        if (settled) return;
+        settled = true;
+        signal.removeEventListener('abort', stop);
+        fn(value);
+      };
+      const stop = () => {
+        const reason = signal.reason;
+        finish(reject, reason instanceof Error && typeof reason.code === 'string' ? reason : this._failure('ABORTED', '屏幕操作已取消'));
+      };
+      signal.addEventListener('abort', stop, { once: true });
+      Promise.resolve(promise).then((value) => finish(resolve, value), (error) => finish(reject, error));
+      if (signal.aborted) stop();
+    });
+  }
+
+  _enqueue(s, opts, operation, needsObservation) {
+    let o;
+    try { o = this._opts(opts); } catch (e) { return Promise.resolve(this._error(e)); }
+    const ticket = { actor: o.actor, signal: o.signal, generation: s.generation, observedGeneration: o.generation, needsObservation: !!needsObservation };
+    s.pending++;
+    const pending = s.queue.then(async () => {
+      this._guard(s, ticket, !!needsObservation);
+      const controller = new AbortController();
+      const forwardAbort = () => controller.abort(this._failure('ABORTED', '屏幕操作已取消'));
+      if (o.signal) o.signal.addEventListener('abort', forwardAbort, { once: true });
+      const active = { controller, ticket };
+      s.activeOperation = active;
+      try {
+        this._guard(s, ticket, !!needsObservation);
+        return await operation(ticket, controller.signal);
+      } finally {
+        if (o.signal) o.signal.removeEventListener('abort', forwardAbort);
+        if (s.activeOperation === active) s.activeOperation = null;
+      }
+    }).catch((error) => this._error(error)).finally(() => { s.pending--; });
+    s.queue = pending.then(() => undefined, () => undefined);
+    return o.signal ? this._await(pending, o.signal).catch((error) => this._error(error)) : pending;
+  }
+
+  /** 开 / 换页面；未传 actor 的旧调用保持兼容。 */
+  async navigate(botId, rawUrl, opts) {
+    const v = normalizeUrl(rawUrl);
+    if (!v.ok) return { ok: false, code: 'BAD_URL', message: v.message };
+    try { this._opts(opts); } catch (e) { return this._error(e); }
+    const s = this._ensure(botId);
+    if (s.error) return { ok: false, code: 'SCREEN_NOT_RUNNING', message: s.error };
+    return this._enqueue(s, opts, async (ticket, signal) => {
+      this._guard(s, ticket, true);
+      s.loading = true;
+      s.lastError = '';
+      s.observedGeneration = null;
+      s.lastFrame = null;
+      const wc = s.win.webContents;
+      let timer;
+      const stop = () => { try { wc.stop(); } catch (_) {} };
+      signal.addEventListener('abort', stop, { once: true });
+      try {
+        await this._await(Promise.race([
+          s.win.loadURL(v.url),
+          new Promise((_r, reject) => { timer = setTimeout(() => {
+            stop();
+            reject(new Error('ERR_TIMED_OUT'));
+          }, this.loadTimeout); })
+        ]), signal);
+        this._guard(s, ticket, true);
+        const current = wc.getURL() || v.url;
+        if (!isWebUrl(current)) { stop(); throw new Error('不允许的导航协议'); }
+        if (s.lastError) throw new Error(s.lastError);
+        s.url = current;
+        try { s.title = wc.getTitle() || ''; } catch (_) {}
+        s.loading = false;
+        return { ok: true, ...this.status(botId) };
+      } catch (e) {
+        if (signal.aborted || (e && (e.code === 'ABORTED' || e.code === 'STALE_SCREEN' || String(e.code).startsWith('SCREEN_')))) throw e;
+        s.lastError = humanLoadError(e, v.url);
+        return { ok: false, code: 'NAVIGATION_FAILED', message: s.lastError, url: v.url };
+      } finally {
+        clearTimeout(timer);
+        signal.removeEventListener('abort', stop);
+        s.loading = false;
+      }
+    }, false);
+  }
+
+  open(botId, rawUrl, opts) { return this.navigate(botId, rawUrl, opts); }
 
   _prune(dir) {
     try {
@@ -325,118 +434,202 @@ class ScreenManager {
     } catch (e) {}
   }
 
-  /** 截图：落盘 + 回传一张缩小的预览（界面直接显示） */
-  async capture(botId) {
-    if (!validBotId(botId)) return { ok: false, message: '机器人 ID 无效' };
+  /** 截图：默认落盘。human 可用于预览，agent 仅在拥有控制权时观察。 */
+  async capture(botId, opts) {
+    if (!validBotId(botId)) return { ok: false, code: 'BAD_BOT_ID', message: '机器人 ID 无效' };
     const s = this.sessions.get(safeId(botId));
-    if (!s) return { ok: false, message: '虚拟屏幕还没启动' };
-
-    let img = null;
-    try {
-      img = await s.win.webContents.capturePage();
-    } catch (e) {}
-    if ((!img || img.isEmpty()) && s.lastFrame) img = s.lastFrame;   // 首帧兜底
-    if (!img || img.isEmpty()) return { ok: false, message: '截不到画面（页面可能还没渲染出来）' };
-
-    const size = img.getSize();
-    const at = Date.now();
-    let shotPath = '';
-    try {
-      const dir = this._safeShotsDir(botId, true);
-      shotPath = path.join(dir, shotName(at).replace(/\.png$/, '-' + crypto.randomBytes(6).toString('hex') + '.png'));
-      fs.writeFileSync(shotPath, img.toPNG(), { flag: 'wx', mode: 0o600 });
-      this._prune(dir);
-    } catch (e) {
-      return { ok: false, message: '截图存不下来：' + e.message };
-    }
-
-    let preview = img;
-    if (size.width > PREVIEW_WIDTH) {
-      preview = img.resize({ width: PREVIEW_WIDTH, quality: 'good' });
-    }
-
-    s.shots += 1;
-    s.lastShot = shotPath;
-    s.lastAt = at;
-    try { s.url = s.win.webContents.getURL() || s.url; } catch (e) {}
-
-    return {
-      ok: true,
-      path: shotPath,
-      bytes: fs.existsSync(shotPath) ? fs.statSync(shotPath).size : 0,
-      width: size.width,
-      height: size.height,
-      at,
-      url: s.url,
-      title: s.title,
-      shots: s.shots,
-      dataUrl: 'data:image/png;base64,' + preview.toPNG().toString('base64')
-    };
+    if (!s) return { ok: false, code: 'SCREEN_NOT_RUNNING', message: '虚拟屏幕还没启动' };
+    return this._enqueue(s, opts, async (ticket, signal) => {
+      let img = null;
+      const deadline = Date.now() + FRAME_WAIT_MS;
+      for (let attempt = 0; attempt < FRAME_ATTEMPTS; attempt++) {
+        this._guard(s, ticket, false);
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) break;
+        let frameTimer;
+        try {
+          img = await this._await(Promise.race([
+            s.win.webContents.capturePage(),
+            new Promise((resolve) => { frameTimer = setTimeout(() => resolve(null), remaining); })
+          ]), signal);
+        } catch (error) {
+          if (signal.aborted || (error && error.code)) throw error;
+        } finally { clearTimeout(frameTimer); }
+        this._guard(s, ticket, false);
+        if ((!img || img.isEmpty()) && s.lastFrame) img = s.lastFrame;
+        if (img && !img.isEmpty()) break;
+        const delay = Math.min(FRAME_RETRY_MS, deadline - Date.now());
+        if (attempt + 1 < FRAME_ATTEMPTS && delay > 0) {
+          let retryTimer;
+          try {
+            await this._await(new Promise((resolve) => { retryTimer = setTimeout(resolve, delay); }), signal);
+          } finally { clearTimeout(retryTimer); }
+          this._guard(s, ticket, false);
+        }
+      }
+      if (!img || img.isEmpty()) return { ok: false, code: 'EMPTY_SCREEN', message: '截不到画面（页面可能还没渲染出来）' };
+      const size = img.getSize();
+      const at = Date.now();
+      let shotPath = '';
+      const png = img.toPNG();
+      if (!opts || opts.persist !== false) {
+        try {
+          const dir = this._safeShotsDir(botId, true);
+          shotPath = path.join(dir, shotName(at).replace(/\.png$/, '-' + crypto.randomBytes(6).toString('hex') + '.png'));
+          fs.writeFileSync(shotPath, png, { flag: 'wx', mode: 0o600 });
+          this._prune(dir);
+        } catch (e) { return { ok: false, code: 'SCREEN_STORAGE', message: '截图存不下来：' + e.message }; }
+        s.shots++;
+        s.lastShot = shotPath;
+      }
+      let preview = img;
+      if (ticket.actor !== 'agent' && size.width > PREVIEW_WIDTH) preview = img.resize({ width: PREVIEW_WIDTH, quality: 'good' });
+      s.lastAt = at;
+      if (ticket.actor === 'agent') s.observedGeneration = s.generation;
+      try { s.url = s.win.webContents.getURL() || s.url; } catch (_) {}
+      return {
+        ok: true, botId: s.botId, screenId: s.screenId, generation: s.generation, owner: s.owner,
+        path: shotPath, saved: !!shotPath, bytes: shotPath ? fs.statSync(shotPath).size : png.length,
+        width: size.width, height: size.height, viewport: VIEWPORT,
+        imageWidth: preview.getSize().width, imageHeight: preview.getSize().height, at, url: s.url, title: s.title, shots: s.shots,
+        dataUrl: 'data:image/png;base64,' + preview.toPNG().toString('base64')
+      };
+    }, false);
   }
 
-  /** 点 / 打字 / 按键 / 滚动 */
-  async act(botId, rawAction) {
-    if (!validBotId(botId)) return { ok: false, message: '机器人 ID 无效' };
-    const s = this.sessions.get(safeId(botId));
-    if (!s) return { ok: false, message: '虚拟屏幕还没启动' };
-    const p = parseAction(rawAction);
-    if (!p.ok) return { ok: false, message: p.message };
+  agentCapture(botId, opts) { return this.capture(botId, { ...(opts || {}), actor: 'agent' }); }
 
-    const wc = s.win.webContents;
-    const a = p.action;
-    try {
+  /** 点 / 打字 / 按键 / 滚动；所有输入按屏串行，执行前再次校验代次和操作者。 */
+  async act(botId, rawAction, opts) {
+    if (!validBotId(botId)) return { ok: false, code: 'BAD_BOT_ID', message: '机器人 ID 无效' };
+    const s = this.sessions.get(safeId(botId));
+    if (!s) return { ok: false, code: 'SCREEN_NOT_RUNNING', message: '虚拟屏幕还没启动' };
+    const p = parseAction(rawAction);
+    if (!p.ok) return { ok: false, code: 'BAD_ACTION', message: p.message };
+    return this._enqueue(s, opts, async (ticket, signal) => {
+      this._guard(s, ticket, true);
+      const wc = s.win.webContents;
+      const a = p.action;
+      const send = (event) => { this._guard(s, ticket, true); wc.sendInputEvent(event); };
       if (a.type === 'click') {
-        wc.sendInputEvent({ type: 'mouseMove', x: a.x, y: a.y });
-        wc.sendInputEvent({ type: 'mouseDown', x: a.x, y: a.y, button: 'left', clickCount: 1 });
-        wc.sendInputEvent({ type: 'mouseUp', x: a.x, y: a.y, button: 'left', clickCount: 1 });
+        send({ type: 'mouseMove', x: a.x, y: a.y });
+        send({ type: 'mouseDown', x: a.x, y: a.y, button: 'left', clickCount: 1 });
+        send({ type: 'mouseUp', x: a.x, y: a.y, button: 'left', clickCount: 1 });
       } else if (a.type === 'type') {
-        wc.insertText(a.text);
+        await this._await(wc.insertText(a.text), signal);
       } else if (a.type === 'key') {
-        wc.sendInputEvent({ type: 'keyDown', keyCode: a.key });
-        if (a.key === 'Space') wc.sendInputEvent({ type: 'char', keyCode: ' ' });
-        wc.sendInputEvent({ type: 'keyUp', keyCode: a.key });
+        send({ type: 'keyDown', keyCode: a.key });
+        if (a.key === 'Space') send({ type: 'char', keyCode: ' ' });
+        send({ type: 'keyUp', keyCode: a.key });
       } else if (a.type === 'scroll') {
-        wc.sendInputEvent({ type: 'mouseWheel', x: 10, y: 10, deltaX: 0, deltaY: a.dy, canScroll: true });
+        send({ type: 'mouseWheel', x: 10, y: 10, deltaX: 0, deltaY: a.dy, canScroll: true });
       }
-      return { ok: true, action: a };
-    } catch (e) {
-      return { ok: false, message: '操作没生效：' + (e.message || e) };
-    }
+      this._guard(s, ticket, true);
+      return { ok: true, action: a, botId: s.botId, screenId: s.screenId, generation: s.generation, owner: s.owner };
+    }, true);
   }
 
   status(botId) {
     if (!validBotId(botId)) return { ok: false, running: false, message: '机器人 ID 无效' };
-    const s = this.sessions.get(safeId(botId));
-    if (!s) return { ok: true, running: false, viewport: VIEWPORT };
+    const id = safeId(botId);
+    const s = this.sessions.get(id);
+    const identity = { botId: id, screenId: 'screen_' + id, generation: this.generations.get(id) || 0 };
+    if (!s || s.closed) return { ok: true, running: false, ...identity, owner: 'agent', viewport: VIEWPORT };
     return {
-      ok: true,
-      running: true,
-      url: s.url,
-      title: s.title,
-      shots: s.shots,
-      lastShot: s.lastShot,
-      lastAt: s.lastAt,
-      lastError: s.lastError,
-      loading: s.loading,
-      viewport: VIEWPORT
+      ok: true, running: true, ...identity, owner: s.owner, visible: s.visible,
+      url: s.url, title: s.title, shots: s.shots, lastShot: s.lastShot, lastAt: s.lastAt,
+      lastError: s.lastError, loading: s.loading, pending: s.pending, viewport: VIEWPORT
     };
+  }
+
+  list() { return Array.from(this.sessions.keys(), (id) => this.status(id)); }
+
+  /** 控制权变更不进入操作队列；立即使在途/排队旧动作和旧观察失效。 */
+  control(botId, action, opts) {
+    if (!validBotId(botId)) return { ok: false, code: 'BAD_BOT_ID', message: '机器人 ID 无效' };
+    if (!['takeover', 'release'].includes(action)) return { ok: false, code: 'BAD_CONTROL', message: '不认识的屏幕控制动作' };
+    let s = this.sessions.get(botId);
+    if (!s && action === 'takeover' && opts && opts.create === true) {
+      s = this._ensure(botId);
+      if (s.error) return { ok: false, code: 'SCREEN_NOT_RUNNING', message: s.error };
+    }
+    if (!s || s.closed) return { ok: false, code: 'SCREEN_NOT_RUNNING', message: '虚拟屏幕还没启动' };
+    const owner = action === 'takeover' ? 'human' : 'agent';
+    if (s.owner === owner) return this.status(botId);
+    if (owner === 'agent' && s.visible) {
+      const hidden = this.show(botId, false);
+      if (!hidden.ok) return hidden;
+    }
+    s.owner = owner;
+    this._invalidate(s, this._failure('STALE_SCREEN', owner === 'human' ? '用户已接管屏幕，旧操作已取消' : '屏幕已交还，请重新截图后继续'));
+    if (owner === 'agent') {
+      this.show(botId, false);
+      for (const waiter of Array.from(s.waiters)) waiter.resolve(this.status(botId));
+    }
+    return this.status(botId);
+  }
+
+  /** 原生窗口只在人工接管时显示；隐藏不销毁任务环境。 */
+  show(botId, visible) {
+    if (!validBotId(botId)) return { ok: false, code: 'BAD_BOT_ID', message: '机器人 ID 无效' };
+    const s = this.sessions.get(botId);
+    if (!s || s.closed) return { ok: false, code: 'SCREEN_NOT_RUNNING', message: '虚拟屏幕还没启动' };
+    if (visible !== false && s.owner !== 'human') return { ok: false, code: 'SCREEN_NOT_TAKEN_OVER', message: '请先接管这个屏幕再打开操作窗口' };
+    try {
+      const fn = visible === false ? 'hide' : 'show';
+      if (typeof s.win[fn] !== 'function') return { ok: false, code: 'SCREEN_WINDOW_UNAVAILABLE', message: '当前屏幕不能显示原生操作窗口' };
+      s.win[fn]();
+      s.visible = visible !== false;
+      return this.status(botId);
+    } catch (error) { return this._error(error); }
+  }
+
+  waitForAgent(botId, opts) {
+    const signal = opts && opts.signal;
+    if (signal && signal.aborted) return Promise.reject(this._failure('ABORTED', '等待交还已取消'));
+    if (!validBotId(botId)) return Promise.reject(this._failure('BAD_BOT_ID', '机器人 ID 无效'));
+    const s = this.sessions.get(botId);
+    if (!s || s.closed) return Promise.reject(this._failure('SCREEN_CLOSED', '这个工作屏幕已关闭'));
+    if (s.owner === 'agent') return Promise.resolve(this.status(botId));
+    return new Promise((resolve, reject) => {
+      const cleanup = () => { s.waiters.delete(waiter); if (signal) signal.removeEventListener('abort', abort); };
+      const waiter = {
+        resolve(value) { cleanup(); resolve(value); },
+        reject(error) { cleanup(); reject(error); }
+      };
+      const abort = () => waiter.reject(this._failure('ABORTED', '等待交还已取消'));
+      s.waiters.add(waiter);
+      if (signal) signal.addEventListener('abort', abort, { once: true });
+    });
+  }
+
+  _invalidate(s, error) {
+    s.generation = this._nextGeneration(s.botId);
+    s.observedGeneration = null;
+    s.lastFrame = null;
+    if (s.activeOperation) s.activeOperation.controller.abort(error);
+  }
+
+  _dispose(s) {
+    if (s.closed) return;
+    s.closed = true;
+    this._invalidate(s, this._failure('SCREEN_CLOSED', '这个工作屏幕已关闭'));
+    for (const waiter of Array.from(s.waiters)) waiter.reject(this._failure('SCREEN_CLOSED', '这个工作屏幕已关闭'));
+    if (s.removeDownloadHandler) s.removeDownloadHandler();
+    if (this.sessions.get(s.botId) === s) this.sessions.delete(s.botId);
   }
 
   close(botId) {
     if (!validBotId(botId)) return { ok: false, closed: false, message: '机器人 ID 无效' };
-    const id = safeId(botId);
-    const s = this.sessions.get(id);
+    const s = this.sessions.get(botId);
     if (!s) return { ok: true, closed: false };
-    if (s.removeDownloadHandler) s.removeDownloadHandler();
-    try { if (!s.win.isDestroyed()) s.win.destroy(); } catch (e) {}
-    this.sessions.delete(id);
-    this.log('screen 关闭 ' + id);
-    return { ok: true, closed: true };
+    this._dispose(s);
+    try { if (!s.win.isDestroyed()) s.win.destroy(); } catch (_) {}
+    this.log('screen 关闭 ' + botId);
+    return { ok: true, closed: true, ...this.status(botId) };
   }
 
-  closeAll() {
-    Array.from(this.sessions.keys()).forEach((id) => this.close(id));
-  }
+  closeAll() { Array.from(this.sessions.keys()).forEach((id) => this.close(id)); }
 
   /** 最近的截图（给界面做历史，也给"按需再读"用） */
   shots(botId, limit) {
