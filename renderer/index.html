@@ -224,6 +224,12 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   #bot-header .badge#llm-badge{display:none}
   .screen-boundary{display:block;flex:1 1 180px;text-align:left}
 }
+
+/* 低频动作收进“更多”，默认只保留聊天与执行入口。 */
+.header-more{position:relative;flex:0 0 auto}
+.more-menu{position:absolute;right:0;top:calc(100% + 8px);z-index:45;min-width:156px;padding:5px;background:#111113;border:1px solid var(--border-soft);border-radius:10px;box-shadow:0 2px 8px rgba(0,0,0,.18)}
+.more-menu .more-item{display:block;width:100%;padding:8px 10px;border:0;border-radius:7px;background:transparent;color:var(--text);font:inherit;font-size:12.5px;text-align:left;cursor:pointer;white-space:nowrap}
+.more-menu .more-item:hover,.more-menu .more-item:focus-visible{background:rgba(255,255,255,.08);outline:none}
 @media (max-height:680px){
   .brand{padding-top:12px}
   .cfg-section{margin-bottom:16px}
@@ -599,7 +605,7 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
     <div class="brand">
       <div class="logo"><svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.4 13 12.6 3" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/><path d="M8.6 13 12.6 8.6" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/></svg></div>
       <div class="name">OpenBot</div>
-      <div class="tag" id="app-ver">v0.0.5</div>
+      <div class="tag" id="app-ver">v0.0.6</div>
     </div>
     <div class="side-label">机器人</div>
     <div id="bot-list"></div>
@@ -811,7 +817,8 @@ var CH_PLACEHOLDER = { telegram:'BotFather 分配的 Token' };
 var CTX = window.GrokContext;
 var bridge = window.grokbot || null;
 
-var state = { bots:[], activeId:null, primaryBotId:null, configOpen:true, orgMinimal:false, showProgress:true, showToolDetails:false, modalColor:COLORS[0], modalAvatar:'orbit', view:'chat', shared:{files:[],skills:[]} };
+var state = { bots:[], activeId:null, primaryBotId:null, configOpen:false, orgMinimal:false, showProgress:true, showToolDetails:false, modalColor:COLORS[0], modalAvatar:'orbit', view:'chat', shared:{files:[],skills:[]} };
+var moreMenuOpen = false;
 var cfg = { hasKey:false, apiKeyMasked:'', baseUrl:'https://api.x.ai/v1', source:'none', summaryModel:'grok-3-mini', profiles:[], activeProfileId:'' };
 var chStatus = {};   // botId -> 主进程回报的渠道运行状态
 var tgAccess = {};   // botId -> 主进程保存的 Telegram Chat ID 白名单
@@ -1367,6 +1374,7 @@ function applySnapshot(d){
     state.orgMinimal = false;
     state.showProgress = true;
     state.showToolDetails = false;
+    state.configOpen = false;
     state.view = 'chat';
     return true;
   }
@@ -1376,7 +1384,7 @@ function applySnapshot(d){
   if (typeof d.orgMinimal === 'boolean') state.orgMinimal = d.orgMinimal;
   if (typeof d.showProgress === 'boolean') state.showProgress = d.showProgress;
   if (typeof d.showToolDetails === 'boolean') state.showToolDetails = d.showToolDetails;
-  if (typeof d.configOpen === 'boolean') state.configOpen = d.configOpen;
+  // 高级设置是当前窗口的显式展开状态。保留快照字段以兼容旧数据，升级启动时不恢复旧的展开状态。
   state.view = d.view === 'space' ? 'space' : 'chat';
   state.shared = (d.shared && Array.isArray(d.shared.files) && Array.isArray(d.shared.skills))
     ? d.shared : { files:[], skills:[] };
@@ -1470,7 +1478,23 @@ function renderSidebar(){
 }
 
 /* ---------- 头部 ---------- */
+function setMoreMenu(open, focusFirst){
+  var menu = $('#more-menu');
+  var trigger = $('#btn-more');
+  if (!menu || !trigger) return;
+  moreMenuOpen = !!open;
+  menu.classList.toggle('hidden', !moreMenuOpen);
+  trigger.setAttribute('aria-expanded', moreMenuOpen ? 'true' : 'false');
+  if (moreMenuOpen && focusFirst){
+    var first = menu.querySelector('.more-item');
+    if (first) first.focus();
+  } else if (!moreMenuOpen && focusFirst){
+    trigger.focus();
+  }
+}
+
 function renderHeader(){
+  moreMenuOpen = false;
   var b = activeBot();
   var tgs = tgStatus(b);
   var badges = '<span class="badge ch'+(tgs.on?' ok':'')+'" id="tg-badge" title="'+esc(tgs.text)+'">Telegram '+esc(tgs.text)+'</span>';
@@ -1489,15 +1513,30 @@ function renderHeader(){
     + '<div style="margin-left:6px;display:flex;gap:6px">'+badges+'</div>'
     + '<div class="header-spacer"></div>'
     + '<span class="badge'+(live?' ok':'')+'" id="llm-badge" title="'+(live?'真实模型调用已就绪':'点「设置」填入 API Key')+'">'+esc(badgeTxt)+'</span>'
-    + '<button class="btn" id="btn-task" title="把重活交给本机执行层">派单</button>'
     + '<button class="btn" id="btn-organize" title="展开机器人、任务、屏幕与审计">展开工作</button>'
-    + '<button class="btn" id="btn-ctx">上下文</button>'
     + '<button class="btn" id="btn-settings">设置</button>'
-    + '<button class="btn" id="toggle-config">'+(state.configOpen?'隐藏配置':'配置')+'</button>';
+    + '<div class="header-more" id="header-more">'
+    + '<button class="btn" id="btn-more" aria-haspopup="menu" aria-expanded="false" aria-controls="more-menu">更多</button>'
+    + '<div class="more-menu hidden" id="more-menu" role="menu" aria-label="更多操作">'
+    + '<button class="more-item" id="btn-task" role="menuitem" title="把重活交给本机执行层">派单</button>'
+    + '<button class="more-item" id="btn-ctx" role="menuitem">上下文</button>'
+    + '<button class="more-item" id="toggle-config" role="menuitem">'+(state.configOpen?'收起高级设置':'高级设置')+'</button>'
+    + '</div></div>';
+  $('#btn-more').addEventListener('click', function(){ setMoreMenu(!moreMenuOpen, true); });
+  $('#btn-more').addEventListener('keydown', function(e){
+    if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' '){
+      e.preventDefault();
+      if (!moreMenuOpen) setMoreMenu(true, true);
+    }
+  });
   $('#toggle-config').addEventListener('click', function(){
     state.configOpen = !state.configOpen;
+    setMoreMenu(false, false);
     renderAll();
+    var trigger = $('#btn-more');
+    if (trigger) trigger.focus();
   });
+  $('#btn-more').setAttribute('aria-expanded', moreMenuOpen ? 'true' : 'false');
   $('#btn-settings').addEventListener('click', openSettings);
   $('#btn-ctx').addEventListener('click', openContext);
   $('#btn-task').addEventListener('click', openTaskModal);
@@ -1661,7 +1700,7 @@ function appendToolUi(b){
   events.forEach(function(ev){
     var line = document.createElement('div');
     line.className = 'tool-event';
-    line.innerHTML = '<strong>'+esc(toolEventLabel(ev))+'</strong>'+(state.showToolDetails === true && ev.summary ? ' · '+esc(ev.summary) : '');
+    line.innerHTML = '<strong>'+esc(state.showToolDetails === true ? toolEventLabel(ev) : progressEventLabel(ev))+'</strong>'+(state.showToolDetails === true && ev.summary ? ' · '+esc(ev.summary) : '');
     box.appendChild(line);
   });
   bindToolUi(box, b);
@@ -2173,7 +2212,8 @@ function rerenderScreenCard(b){
 
 function refreshScreenUi(b){
   if (!b) return;
-  if (state.configOpen) rerenderScreenWorkspace(b);
+  // 工作屏幕是日常入口；高级设置收起时仍保留预览、接管和交还。
+  rerenderScreenWorkspace(b);
   if (state.view === 'space') rerenderScreenCard(b);
 }
 
@@ -2200,7 +2240,12 @@ function renderBotProviderSection(b){
 function renderConfig(){
   var b = activeBot();
   var p = $('#config-panel');
-  p.classList.toggle('collapsed', !state.configOpen);
+  p.classList.remove('collapsed');
+  if (!state.configOpen){
+    p.innerHTML = screenWorkspaceHtml(b);
+    bindScreenWorkspace(b);
+    return;
+  }
   var swatches = COLORS.map(function(c){
     return '<div class="swatch'+(c===b.color?' sel':'')+'" data-c="'+c+'" style="background:'+c+'"></div>';
   }).join('');
@@ -2683,7 +2728,7 @@ function refreshScreenList(){
 function scheduleScreenRefresh(){
   clearTimeout(screenRefreshTimer);
   screenRefreshTimer = 0;
-  if (!bridge || document.hidden || !state.configOpen) return;
+  if (!bridge || document.hidden) return;
   var anyRunning = state.bots.some(function(b){ return screenFor(b.id).running; });
   if (!anyRunning) return;
   screenRefreshTimer = setTimeout(function(){
@@ -2910,6 +2955,7 @@ function openContext(){
   var b = activeBot();
   if (!b) return;
   rememberFocus();
+  if (moreMenuOpen){ modalFocus = $('#btn-more'); setMoreMenu(false, false); }
   var c = CTX.assemble(b);
   var s = c.stats;
   $('#ctx-stats').innerHTML =
@@ -2974,12 +3020,14 @@ function refreshTaskStrip(){
 
 function openTaskModal(){
   if (!bridge || !bridge.dispatchTask){
+    setMoreMenu(false, false);
     toast('派单需要桌面版：浏览器里没有本机执行层');
     return;
   }
   var b = activeBot();
   if (!b) return;
   rememberFocus();
+  if (moreMenuOpen){ modalFocus = $('#btn-more'); setMoreMenu(false, false); }
   $('#task-mask').classList.remove('hidden');
   $('#task-title').value = '';
   $('#task-instruction').value = '';
@@ -3668,6 +3716,12 @@ function toolEventLabel(ev){
   return labels[kind] || '工具事件';
 }
 
+function progressEventLabel(ev){
+  var kind = String((ev && (ev.kind || ev.type || ev.event)) || 'tool');
+  var labels = { denied:'未获授权', paused:'已暂停', resumed:'已继续', approval:'等待你的确认', completion:'正在确认结果', result:'这一步已处理' };
+  return labels[kind] || '正在处理';
+}
+
 function safeToolSummary(ev){
   if (!ev) return '';
   if (ev.screenshot || ev.image || ev.secret || /screenshot|capture|secret|token|password|key/i.test(String(ev.kind || ev.type || ''))) return '';
@@ -4029,8 +4083,17 @@ function init(){
 
   $('#ctx-close').addEventListener('click', closeContext);
   $('#ctx-mask').addEventListener('click', function(e){ if (e.target === this) closeContext(); });
+  document.addEventListener('pointerdown', function(e){
+    var wrap = $('#header-more');
+    if (moreMenuOpen && wrap && !wrap.contains(e.target)) setMoreMenu(false, false);
+  });
 
   document.addEventListener('keydown', function(e){
+    if (e.key === 'Escape' && moreMenuOpen){
+      e.preventDefault();
+      setMoreMenu(false, true);
+      return;
+    }
     if (e.key !== 'Escape') return;
     closeSettings();
     closeContext();

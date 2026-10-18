@@ -41,6 +41,31 @@ function exePath() {
   await page.goto(FILE, { waitUntil: 'load' });
   await page.waitForTimeout(450);
 
+  /* 默认只留聊天：高级设置与低频动作必须由用户主动展开。 */
+  check('默认收起高级设置但保留工作屏幕',
+    await page.locator('#config-panel').isVisible() &&
+    await page.locator('#config-panel .screen-workspace').isVisible() &&
+    await page.locator('#ws-screen-control').count() === 1 &&
+    await page.locator('#cfg-model').count() === 0 &&
+    (await page.locator('#btn-more').getAttribute('aria-expanded')) === 'false');
+  await page.locator('#btn-more').focus();
+  await page.keyboard.press('Enter');
+  check('更多入口支持键盘打开并提供低频动作',
+    await page.locator('#more-menu').isVisible() &&
+    await page.locator('#more-menu [role="menuitem"]').count() === 3 &&
+    (await page.locator('#toggle-config').innerText()) === '高级设置');
+  await page.keyboard.press('Escape');
+  check('Escape 收起更多并把焦点还给入口',
+    await page.locator('#more-menu').isHidden() &&
+    await page.evaluate(() => document.activeElement && document.activeElement.id === 'btn-more'));
+  await page.click('#btn-more');
+  await page.click('#toggle-config');
+  await page.waitForTimeout(120);
+  check('按需打开高级设置后可编辑 Bot 配置',
+    await page.locator('#config-panel').isVisible() && await page.locator('#cfg-model').isVisible());
+  check('高级设置收起菜单后焦点回到更多入口',
+    await page.evaluate(() => document.activeElement && document.activeElement.id === 'btn-more'));
+
   /* --- 0. 布局与发布品牌 --- */
   const geo = await page.evaluate(() => {
     const r = (s) => { const b = document.querySelector(s).getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width, h: b.height }; };
@@ -147,6 +172,7 @@ function exePath() {
   check('关闭设置后焦点回到触发按钮', await page.evaluate(() => document.activeElement && document.activeElement.id === 'btn-settings'));
 
   /* --- 5. 上下文面板 --- */
+  await page.click('#btn-more');
   await page.click('#btn-ctx');
   await page.waitForTimeout(220);
   check('上下文面板打开', await page.locator('#ctx-mask').isVisible());
@@ -157,7 +183,7 @@ function exePath() {
     (await page.locator('#ctx-mask').innerText()).includes('不是可执行工具'));
   await page.click('#ctx-close');
   check('上下文面板可关闭且焦点恢复', await page.locator('#ctx-mask').isHidden() &&
-    await page.evaluate(() => document.activeElement && document.activeElement.id === 'btn-ctx'));
+    await page.evaluate(() => document.activeElement && document.activeElement.id === 'btn-more'));
 
   /* --- 6. 空间视图与网页屏幕边界 --- */
   await page.click('.view-tab[data-view="space"]');
@@ -224,6 +250,9 @@ function exePath() {
     (await page.locator('.bot-item').count()) === 1 &&
     (await page.locator('.bot-item .bname').innerText()) === '我的 OpenBot' &&
     (await page.locator('#messages').innerText()).includes('开始使用 OpenBot'));
+  await page.click('#btn-more');
+  await page.click('#toggle-config');
+  await page.waitForTimeout(120);
 
   /* --- 10. 视觉与窄窗口 --- */
   await page.fill('#chat-input', '界面自检');
@@ -274,7 +303,8 @@ function exePath() {
   await page.click('#del-yes');
   await page.waitForTimeout(180);
   check('删除临时机器人后回到 1 个', (await page.locator('.bot-item').count()) === 1);
-  check('头部有派单入口', await page.locator('#btn-task').count() === 1);
+  await page.click('#btn-more');
+  check('更多菜单有派单入口', await page.locator('#btn-task').count() === 1 && await page.locator('#btn-task').isVisible());
   await page.click('#btn-task');
   await page.waitForTimeout(160);
   check('浏览器模式不打开派单弹窗', await page.locator('#task-mask').isHidden());
@@ -311,6 +341,9 @@ function exePath() {
   });
   await agentPage.goto(FILE, { waitUntil: 'load' });
   await agentPage.waitForTimeout(450);
+  await agentPage.click('#btn-more');
+  await agentPage.click('#toggle-config');
+  await agentPage.waitForTimeout(100);
   check('Codex CLI 显示独立执行器模型输入',
     await agentPage.locator('#cfg-agent-model').count() === 1 &&
     await agentPage.locator('#cfg-agent-model').isVisible() &&
@@ -407,6 +440,9 @@ function exePath() {
     const saved = window.__prefSaved[window.__prefSaved.length - 1];
     return !!saved && saved.showProgress === true && saved.showToolDetails === false;
   }));
+  await prefsPage.click('#btn-more');
+  await prefsPage.click('#toggle-config');
+  await prefsPage.waitForTimeout(100);
   await prefsPage.click('#btn-settings');
   await prefsPage.waitForTimeout(100);
   check('设置列出已保存的 DeepSeek / 阿里云配置',
@@ -584,6 +620,7 @@ function exePath() {
   await page.reload({ waitUntil: 'load' });
   await page.waitForTimeout(450);
   await shot('app-chat-v1.png');
+  await page.click('#btn-more');
   await page.click('#btn-ctx');
   await page.waitForTimeout(180);
   await shot('app-context-v1.png');
