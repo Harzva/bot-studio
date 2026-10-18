@@ -8,20 +8,18 @@
     "releaseByIterationCount": false
   },
   "current": {
-    "version": "0.0.4",
-    "iteration": 4,
+    "version": "0.0.5",
+    "iteration": 5,
     "stage": "preview",
-    "status": "released",
+    "status": "verified",
     "date": "2026-10-18",
-    "repository": "https://github.com/Harzva/openbot",
-    "repositoryVisibility": "private",
     "features": [
-      "post-input renderer barrier and fenced repaint observations",
-      "consumed observation and revision-bound input permission",
-      "cross-round blind retry blocking before authorization",
-      "structured action-applied and observation-needed receipts",
-      "observation sequence audit metadata",
-      "native Electron observation-order acceptance"
+      "durable per-task browser input budgets",
+      "trusted saved-user-message constraint source",
+      "native dispatch reservation and uncertainty retention",
+      "legal doubleclick and bounded intentional repetition",
+      "host-declared business completion checks",
+      "simple dialogue UI with no extra budget controls"
     ],
     "framework": {
       "id": "pi",
@@ -33,142 +31,86 @@
     "validation": {
       "unit": {
         "status": "passed",
-        "passed": 543,
-        "total": 543,
-        "command": "npm test",
-        "evidence": "releases/0.0.4-verification.json"
+        "passed": 608,
+        "total": 608,
+        "evidence": "releases/0.0.5-verification.json"
       },
       "web": {
         "status": "passed",
         "passed": 87,
         "total": 87,
-        "command": "npm run test:web",
-        "evidence": "releases/0.0.4-verification.json"
+        "evidence": "releases/0.0.5-verification.json"
       },
       "packagedNative": {
         "status": "passed",
         "passed": 16,
         "total": 16,
-        "command": "npm run test:computer-use",
-        "evidence": "releases/0.0.4-verification.json"
+        "evidence": "releases/0.0.5-verification.json"
+      },
+      "packagedActionBudget": {
+        "status": "passed",
+        "passed": 9,
+        "total": 9,
+        "evidence": "releases/0.0.5-verification.json"
       },
       "packagedObservation": {
         "status": "passed",
         "passed": 8,
         "total": 8,
-        "command": "npm run test:observation",
-        "evidence": "releases/0.0.4-verification.json"
+        "evidence": "releases/0.0.5-verification.json"
       },
       "appSmoke": {
         "status": "passed",
         "passed": 100,
         "failed": 0,
-        "command": "npm run test:app",
-        "evidence": "releases/0.0.4-verification.json"
+        "evidence": "releases/0.0.5-verification.json"
       },
       "releaseIntegrity": {
         "status": "passed",
-        "command": "npm run test:release",
-        "evidence": "releases/0.0.4-verification.json",
-        "checks": [
-          "runtime source/ASAR fingerprint",
-          "87 production dependency packages",
-          "ad-hoc signature",
-          "DMG integrity",
-          "read-only mounted App matches build"
-        ]
+        "dependencyCount": 87,
+        "evidence": "releases/0.0.5-verification.json"
       },
       "packagedLiveProviders": {
-        "status": "failed",
-        "passed": 7,
+        "status": "passed",
+        "passed": 8,
         "total": 8,
-        "failed": 1,
-        "command": "npm run test:live",
-        "evidence": "releases/0.0.4-verification.json"
+        "failed": 0,
+        "automaticReruns": 0,
+        "evidence": "releases/0.0.5-verification.json"
       }
     },
     "artifacts": [
       {
         "kind": "macOS-arm64-dmg",
-        "file": "OpenBot-0.0.4-arm64.dmg",
-        "status": "local-delivered",
-        "sha256": "6862a8d1030e42fc89fae0252db84d9bf9fb7e7c71739ccb0dc72f9093ece054",
-        "bytes": 158032932
-      },
-      {
-        "kind": "source-archive",
-        "file": "OpenBot-0.0.4-source.zip",
-        "status": "local-delivered",
-        "bytes": 3533401,
-        "sha256": "947a9b59ec4c40855fd67cce2565371774dc6b3c55deffaf0ec777b1d1ca66fc"
+        "file": "OpenBot-0.0.5-arm64.dmg",
+        "status": "verified-local",
+        "sha256": "0aaeed26df5ad9d6a3ab4b35c9ec5567884979fb9c4fe817f7c61b920a6d4406",
+        "bytes": 158060885
       }
     ],
-    "limitations": [
-      "Browser work screens remain Chromium rather than full operating-system desktops.",
-      "An ordered post-input repaint does not prove arbitrary timers, network effects or business completion, nor exactly-once outcomes.",
-      "Cancellation while the underlying input is still unacknowledged can leave the external effect uncertain; no automatic replay is attempted.",
-      "Full marketplaces, DeepSeek Harness adapter, standalone framework updater, remote screen execution and full L3/L4 acceptance remain pending.",
-      "Qwen3.7-plus visual acceptance FAILED: a second model reply requested another identical click despite an updated completed-state image. The real-provider suite is 7/8; no green rerun is substituted."
-    ],
-    "verifiedAt": "2026-10-18T03:23:26.885959+00:00",
-    "runtimeSourceCommit": "b103cbd874136ad86cea0df086dddab00d64c8aa",
-    "sourceSha256": "1f1efacfe5efa6dad927abac6aebe083e917f0bb3336d1df742569fef8610e96",
+    "runtimeSourceCommit": "255d8b7cdec92e13725c39b7c119e2c1b90e6838",
+    "sourceSha256": "814108bfea9a341be2aa31d35609be4e25a89cb826f0591cf36830c083832f3a",
     "productionSha256": "74ea31aa2b4720cc816da314c860a447fe23c28b2d680a8280ef59ce1225e50b",
-    "acceptanceDecision": "Publish preview of deterministic observation and evidence hardening; real-provider suite remains FAILED 7/8 because Qwen visual task exceeded requested click count. Do not claim all vision scenarios pass.",
-    "sourceCommit": "09247111a5b2c5e57426734c5f1070add891541b",
-    "sourceRef": "refs/tags/v0.0.4",
-    "tag": "v0.0.4",
-    "deliveredAt": "2026-10-18T03:32:20.374142+00:00",
+    "sourceCommit": null,
+    "sourceRef": null,
+    "tag": null,
+    "limitations": [
+      "Current screens are Chromium browsers, not full OS desktops.",
+      "Budgets constrain declared browser input counts; they do not provide arbitrary business exactly-once outcomes or cover all external tools.",
+      "Natural-language count convenience grammar is deliberately limited; ambiguous tasks require conversational clarification.",
+      "A confirmed DOM condition proves the declared page value at that check, not an external transaction.",
+      "Uncertain effects and tasks without a reliable business condition remain needs-review.",
+      "Ledger capacity/archival, complete execution-host responsibility links, remote screens, DSH adapter and full L3/L4 acceptance remain future work."
+    ],
     "delivery": {
       "kind": "local",
-      "status": "delivered",
-      "directory": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/outputs",
-      "assetsVerified": true,
-      "assets": [
-        {
-          "name": "OpenBot-0.0.4-arm64.dmg",
-          "size": 158032932,
-          "sha256": "6862a8d1030e42fc89fae0252db84d9bf9fb7e7c71739ccb0dc72f9093ece054"
-        },
-        {
-          "name": "OpenBot-0.0.4-source.zip",
-          "size": 3533401,
-          "sha256": "947a9b59ec4c40855fd67cce2565371774dc6b3c55deffaf0ec777b1d1ca66fc"
-        },
-        {
-          "name": "OpenBot-0.0.4-verification.json",
-          "size": 18773,
-          "sha256": "0ba14492d12a98360046fe0ad77c5b775a35c34b73afe9fef3a0ec13b95b248b"
-        },
-        {
-          "name": "OpenBot-0.0.4-live-tests.json",
-          "size": 6369,
-          "sha256": "0adef4753e8634e1d8c99c6c5011fedd3da204f1d102d2a1698a60c760379295"
-        },
-        {
-          "name": "OpenBot-0.0.4-notes.txt",
-          "size": 2970,
-          "sha256": "735103ac35c8a8b2350353aaebd008a2f6d1aae554bc7e8c0e1057dea4889f14"
-        },
-        {
-          "name": "OpenBot-0.0.4-preview.png",
-          "size": 196883,
-          "sha256": "fd55472935a621d1f046f8b0f36e09f92a21d7829d4cac4e6e660278a8ea226c"
-        },
-        {
-          "name": "OpenBot-0.0.4-SHA256SUMS.txt",
-          "size": 557,
-          "sha256": "394c111660a9a8bb6b5d13c2daaf227bc7045e745ab6f7a0b58aa97dcf137638"
-        }
-      ]
+      "status": "pending"
     },
     "publication": {
       "status": "deferred",
-      "reason": "User requested local Git only; do not push or upload future versions without a new request.",
+      "reason": "Local Git only until a new explicit user request.",
       "releaseCreated": false,
-      "releaseAssetsUploaded": false,
-      "sourceSyncedBeforeLocalOnlyInstruction": true,
-      "remoteSourceCommit": "09247111a5b2c5e57426734c5f1070add891541b"
+      "releaseAssetsUploaded": false
     }
   },
   "history": [
@@ -554,13 +496,177 @@
           }
         ]
       }
+    },
+    {
+      "version": "0.0.4",
+      "iteration": 4,
+      "stage": "preview",
+      "status": "released",
+      "date": "2026-10-18",
+      "repository": "https://github.com/Harzva/openbot",
+      "repositoryVisibility": "private",
+      "features": [
+        "post-input renderer barrier and fenced repaint observations",
+        "consumed observation and revision-bound input permission",
+        "cross-round blind retry blocking before authorization",
+        "structured action-applied and observation-needed receipts",
+        "observation sequence audit metadata",
+        "native Electron observation-order acceptance"
+      ],
+      "framework": {
+        "id": "pi",
+        "package": "@earendil-works/pi-agent-core",
+        "version": "1.3.0",
+        "adapterVersion": "0.1.0",
+        "updatePolicy": "verified-release"
+      },
+      "validation": {
+        "unit": {
+          "status": "passed",
+          "passed": 543,
+          "total": 543,
+          "command": "npm test",
+          "evidence": "releases/0.0.4-verification.json"
+        },
+        "web": {
+          "status": "passed",
+          "passed": 87,
+          "total": 87,
+          "command": "npm run test:web",
+          "evidence": "releases/0.0.4-verification.json"
+        },
+        "packagedNative": {
+          "status": "passed",
+          "passed": 16,
+          "total": 16,
+          "command": "npm run test:computer-use",
+          "evidence": "releases/0.0.4-verification.json"
+        },
+        "packagedObservation": {
+          "status": "passed",
+          "passed": 8,
+          "total": 8,
+          "command": "npm run test:observation",
+          "evidence": "releases/0.0.4-verification.json"
+        },
+        "appSmoke": {
+          "status": "passed",
+          "passed": 100,
+          "failed": 0,
+          "command": "npm run test:app",
+          "evidence": "releases/0.0.4-verification.json"
+        },
+        "releaseIntegrity": {
+          "status": "passed",
+          "command": "npm run test:release",
+          "evidence": "releases/0.0.4-verification.json",
+          "checks": [
+            "runtime source/ASAR fingerprint",
+            "87 production dependency packages",
+            "ad-hoc signature",
+            "DMG integrity",
+            "read-only mounted App matches build"
+          ]
+        },
+        "packagedLiveProviders": {
+          "status": "failed",
+          "passed": 7,
+          "total": 8,
+          "failed": 1,
+          "command": "npm run test:live",
+          "evidence": "releases/0.0.4-verification.json"
+        }
+      },
+      "artifacts": [
+        {
+          "kind": "macOS-arm64-dmg",
+          "file": "OpenBot-0.0.4-arm64.dmg",
+          "status": "local-delivered",
+          "sha256": "6862a8d1030e42fc89fae0252db84d9bf9fb7e7c71739ccb0dc72f9093ece054",
+          "bytes": 158032932
+        },
+        {
+          "kind": "source-archive",
+          "file": "OpenBot-0.0.4-source.zip",
+          "status": "local-delivered",
+          "bytes": 3533401,
+          "sha256": "947a9b59ec4c40855fd67cce2565371774dc6b3c55deffaf0ec777b1d1ca66fc"
+        }
+      ],
+      "limitations": [
+        "Browser work screens remain Chromium rather than full operating-system desktops.",
+        "An ordered post-input repaint does not prove arbitrary timers, network effects or business completion, nor exactly-once outcomes.",
+        "Cancellation while the underlying input is still unacknowledged can leave the external effect uncertain; no automatic replay is attempted.",
+        "Full marketplaces, DeepSeek Harness adapter, standalone framework updater, remote screen execution and full L3/L4 acceptance remain pending.",
+        "Qwen3.7-plus visual acceptance FAILED: a second model reply requested another identical click despite an updated completed-state image. The real-provider suite is 7/8; no green rerun is substituted."
+      ],
+      "verifiedAt": "2026-10-18T03:23:26.885959+00:00",
+      "runtimeSourceCommit": "b103cbd874136ad86cea0df086dddab00d64c8aa",
+      "sourceSha256": "1f1efacfe5efa6dad927abac6aebe083e917f0bb3336d1df742569fef8610e96",
+      "productionSha256": "74ea31aa2b4720cc816da314c860a447fe23c28b2d680a8280ef59ce1225e50b",
+      "acceptanceDecision": "Publish preview of deterministic observation and evidence hardening; real-provider suite remains FAILED 7/8 because Qwen visual task exceeded requested click count. Do not claim all vision scenarios pass.",
+      "sourceCommit": "09247111a5b2c5e57426734c5f1070add891541b",
+      "sourceRef": "refs/tags/v0.0.4",
+      "tag": "v0.0.4",
+      "deliveredAt": "2026-10-18T03:32:20.374142+00:00",
+      "delivery": {
+        "kind": "local",
+        "status": "delivered",
+        "directory": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/outputs",
+        "assetsVerified": true,
+        "assets": [
+          {
+            "name": "OpenBot-0.0.4-arm64.dmg",
+            "size": 158032932,
+            "sha256": "6862a8d1030e42fc89fae0252db84d9bf9fb7e7c71739ccb0dc72f9093ece054"
+          },
+          {
+            "name": "OpenBot-0.0.4-source.zip",
+            "size": 3533401,
+            "sha256": "947a9b59ec4c40855fd67cce2565371774dc6b3c55deffaf0ec777b1d1ca66fc"
+          },
+          {
+            "name": "OpenBot-0.0.4-verification.json",
+            "size": 18773,
+            "sha256": "0ba14492d12a98360046fe0ad77c5b775a35c34b73afe9fef3a0ec13b95b248b"
+          },
+          {
+            "name": "OpenBot-0.0.4-live-tests.json",
+            "size": 6369,
+            "sha256": "0adef4753e8634e1d8c99c6c5011fedd3da204f1d102d2a1698a60c760379295"
+          },
+          {
+            "name": "OpenBot-0.0.4-notes.txt",
+            "size": 2970,
+            "sha256": "735103ac35c8a8b2350353aaebd008a2f6d1aae554bc7e8c0e1057dea4889f14"
+          },
+          {
+            "name": "OpenBot-0.0.4-preview.png",
+            "size": 196883,
+            "sha256": "fd55472935a621d1f046f8b0f36e09f92a21d7829d4cac4e6e660278a8ea226c"
+          },
+          {
+            "name": "OpenBot-0.0.4-SHA256SUMS.txt",
+            "size": 557,
+            "sha256": "394c111660a9a8bb6b5d13c2daaf227bc7045e745ab6f7a0b58aa97dcf137638"
+          }
+        ]
+      },
+      "publication": {
+        "status": "deferred",
+        "reason": "User requested local Git only; do not push or upload future versions without a new request.",
+        "releaseCreated": false,
+        "releaseAssetsUploaded": false,
+        "sourceSyncedBeforeLocalOnlyInstruction": true,
+        "remoteSourceCommit": "09247111a5b2c5e57426734c5f1070add891541b"
+      }
     }
   ],
   "planning": {
     "status": "planned",
-    "firstFutureIteration": 5,
+    "firstFutureIteration": 6,
     "lastPlannedIteration": 100,
-    "firstFutureVersion": "0.0.5",
+    "firstFutureVersion": "0.0.6",
     "lastPlannedVersion": "0.0.100",
     "createTagsInAdvance": false,
     "countEmptyCommitsAsIterations": false,
