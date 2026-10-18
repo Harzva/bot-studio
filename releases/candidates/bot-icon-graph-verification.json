@@ -1,0 +1,716 @@
+{
+  "schemaVersion": 1,
+  "product": "OpenBot",
+  "feature": "bot-icon-delegation-graph",
+  "applicationVersion": "0.4.1",
+  "stage": "unreleased-development",
+  "status": "verified-development-candidate",
+  "generatedAt": "2026-10-18T10:23:19.722287+00:00",
+  "sourceCommit": "fd44658e95a876e8434d094881dfd74a8a325f79",
+  "sourceBranch": "codex/delegation-graph",
+  "sourceSha256": "fe7a0ce45d7762a60f7b74719becf7f993ac44956b2ae6e056dc700dd8276367",
+  "productionSha256": "74ea31aa2b4720cc816da314c860a447fe23c28b2d680a8280ef59ce1225e50b",
+  "baseReleaseTag": "v0.4.1",
+  "baseReleaseCommit": "7cd939907d290692b43bb7aff021f4ce71517a2c",
+  "baseReleaseUnchanged": true,
+  "newReleaseTagCreated": false,
+  "githubPublished": false,
+  "priorDeliveries": [
+    {
+      "directory": "0.4.1-preview-10",
+      "verifiedAssets": 10,
+      "unchanged": true
+    },
+    {
+      "directory": "delegation-graph-development",
+      "verifiedAssets": 9,
+      "unchanged": true
+    }
+  ],
+  "checks": {
+    "unit": {
+      "status": "passed",
+      "passed": 743,
+      "total": 743,
+      "logSha256": "9754440d822195405082a5c075b1204d5ea4f22f8a822f5f713ee44233806771"
+    },
+    "web": {
+      "status": "passed",
+      "passed": 129,
+      "total": 129,
+      "logSha256": "bd2e159dbdca018aa6e0d84ad6754aba33f64b80e8bdf059e1b12151e3edac28"
+    },
+    "packagedNative": {
+      "status": "passed",
+      "passed": 23,
+      "total": 23
+    },
+    "releaseIntegrity": {
+      "status": "passed",
+      "productionDependencies": 87
+    },
+    "ui": {
+      "status": "passed"
+    }
+  },
+  "packagedNative": {
+    "ok": true,
+    "version": "0.4.1",
+    "versionMeaning": "Actual packaged App 0.4.1; runtime source fingerprint verified",
+    "actualBuild": {
+      "version": "0.4.1",
+      "packaged": true,
+      "appPath": "/private/var/folders/t5/7s2qd_ds6fz40jv3r39nb8n40000gn/T/grokbot-build-1792318647/OpenBot-darwin-arm64/OpenBot.app/Contents/Resources/app.asar",
+      "userData": "/var/folders/t5/7s2qd_ds6fz40jv3r39nb8n40000gn/T/openbot-cu-user-mh58sL",
+      "executablePath": "/private/var/folders/t5/7s2qd_ds6fz40jv3r39nb8n40000gn/T/grokbot-build-1792318647/OpenBot-darwin-arm64/OpenBot.app/Contents/MacOS/OpenBot",
+      "runtimeSha256": "8f04f4e5576eb9cbd76e134280e74300de5acb371145e70ea3af475e57de3608",
+      "packageIdentity": {
+        "name": "openbot",
+        "version": "0.4.1",
+        "main": "main.js",
+        "dependencies": {
+          "@earendil-works/pi-agent-core": "1.3.0",
+          "@earendil-works/pi-ai": "1.3.0"
+        }
+      },
+      "buildInfoVersion": "0.4.1",
+      "embeddedSourceSha256": "fe7a0ce45d7762a60f7b74719becf7f993ac44956b2ae6e056dc700dd8276367",
+      "sourceSha256": "fe7a0ce45d7762a60f7b74719becf7f993ac44956b2ae6e056dc700dd8276367",
+      "candidateSource": false,
+      "versionMeaning": "Actual packaged App 0.4.1; runtime source fingerprint verified"
+    },
+    "candidateSource": false,
+    "selectedExecutable": "/var/folders/t5/7s2qd_ds6fz40jv3r39nb8n40000gn/T/grokbot-build-1792318647/OpenBot-darwin-arm64/OpenBot.app/Contents/MacOS/OpenBot",
+    "sourceRoot": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/delegation-graph-dev",
+    "sourceSha256": "fe7a0ce45d7762a60f7b74719becf7f993ac44956b2ae6e056dc700dd8276367",
+    "environment": "real isolated packaged App/Chromium with owned local model and CLI fixtures; no paid provider verification",
+    "delegationEvidence": {
+      "botTaskId": "task_mvdobh58t4yn",
+      "manualTaskId": "task_mvdobhia1k7e",
+      "parentRunId": "st_mvdobgmtios",
+      "parentTaskId": "action_45b61d6d-8376-4c5d-915e-075da1a8b686",
+      "graphReadOnly": true,
+      "nativeMinimumWidth": 980,
+      "graphs": [
+        {
+          "api": "buildBotGraph",
+          "nativeBuildCalls": 1,
+          "primaryBotId": "alpha",
+          "canonical": {
+            "bots": [
+              {
+                "id": "alpha",
+                "nodeId": "bot:alpha",
+                "avatar": "orbit",
+                "color": "#7aa2f7",
+                "avatarId": "orbit",
+                "accent": "#5b8cff",
+                "missing": false
+              },
+              {
+                "id": "beta",
+                "nodeId": "bot:beta",
+                "avatar": "sprout",
+                "color": "#7aa2f7",
+                "avatarId": "sprout",
+                "accent": "#5b8cff",
+                "missing": false
+              },
+              {
+                "id": "bot_9853ec77473102f6",
+                "nodeId": "bot:bot_9853ec77473102f6",
+                "avatar": "orbit",
+                "color": "#7aa2f7",
+                "avatarId": "orbit",
+                "accent": "#5b8cff",
+                "missing": false
+              },
+              {
+                "id": "denied",
+                "nodeId": "bot:denied",
+                "avatar": "sprout",
+                "color": "#7aa2f7",
+                "avatarId": "sprout",
+                "accent": "#5b8cff",
+                "missing": false
+              }
+            ],
+            "relations": [
+              {
+                "sourceId": "bot:alpha",
+                "targetId": "bot:bot_9853ec77473102f6",
+                "known": true,
+                "taskIds": [
+                  "task_mvdobh58t4yn"
+                ]
+              },
+              {
+                "sourceId": "source:user",
+                "targetId": "bot:bot_9853ec77473102f6",
+                "known": true,
+                "taskIds": [
+                  "task_mvdobhia1k7e"
+                ]
+              }
+            ]
+          },
+          "details": [
+            {
+              "taskId": "task_mvdobh58t4yn",
+              "relationId": "relation:bot%3Aalpha>bot%3Abot_9853ec77473102f6",
+              "sourceId": "bot:alpha",
+              "targetId": "bot:bot_9853ec77473102f6",
+              "sourceName": "环环 · Alpha",
+              "actualSvgArrowClicked": true,
+              "relatedTaskCount": 1,
+              "detail": "任务详情\n组织验收\n已完成\n返回关系详情\n发起者\n环环 · Alpha\n接收 Bot\n验收资料员\n执行器\n本机测试执行器\n结果摘要\n## 结论 FIXTURE_TASK_FINISHED\n打开原 Bot 会话"
+            },
+            {
+              "taskId": "task_mvdobhia1k7e",
+              "relationId": "relation:source%3Auser>bot%3Abot_9853ec77473102f6",
+              "sourceId": "source:user",
+              "targetId": "bot:bot_9853ec77473102f6",
+              "sourceName": "你",
+              "actualSvgArrowClicked": true,
+              "relatedTaskCount": 1,
+              "detail": "任务详情\n手动派单来源验收\n已完成\n返回关系详情\n发起者\n你\n接收 Bot\n验收资料员\n执行器\n本机测试执行器\n结果摘要\n## 结论 FIXTURE_TASK_FINISHED\n打开原 Bot 会话"
+            }
+          ]
+        },
+        {
+          "api": "buildBotGraph",
+          "nativeBuildCalls": 1,
+          "primaryBotId": "beta",
+          "canonical": {
+            "bots": [
+              {
+                "id": "alpha",
+                "nodeId": "bot:alpha",
+                "avatar": "orbit",
+                "color": "#7aa2f7",
+                "avatarId": "orbit",
+                "accent": "#5b8cff",
+                "missing": false
+              },
+              {
+                "id": "beta",
+                "nodeId": "bot:beta",
+                "avatar": "sprout",
+                "color": "#7aa2f7",
+                "avatarId": "sprout",
+                "accent": "#5b8cff",
+                "missing": false
+              },
+              {
+                "id": "bot_9853ec77473102f6",
+                "nodeId": "bot:bot_9853ec77473102f6",
+                "avatar": "orbit",
+                "color": "#7aa2f7",
+                "avatarId": "orbit",
+                "accent": "#5b8cff",
+                "missing": false
+              },
+              {
+                "id": "denied",
+                "nodeId": "bot:denied",
+                "avatar": "sprout",
+                "color": "#7aa2f7",
+                "avatarId": "sprout",
+                "accent": "#5b8cff",
+                "missing": false
+              }
+            ],
+            "relations": [
+              {
+                "sourceId": "bot:alpha",
+                "targetId": "bot:bot_9853ec77473102f6",
+                "known": true,
+                "taskIds": [
+                  "task_mvdobh58t4yn"
+                ]
+              },
+              {
+                "sourceId": "source:user",
+                "targetId": "bot:bot_9853ec77473102f6",
+                "known": true,
+                "taskIds": [
+                  "task_mvdobhia1k7e"
+                ]
+              }
+            ]
+          },
+          "details": [
+            {
+              "taskId": "task_mvdobh58t4yn",
+              "relationId": "relation:bot%3Aalpha>bot%3Abot_9853ec77473102f6",
+              "sourceId": "bot:alpha",
+              "targetId": "bot:bot_9853ec77473102f6",
+              "sourceName": "环环 · Alpha",
+              "actualSvgArrowClicked": true,
+              "relatedTaskCount": 1,
+              "detail": "任务详情\n组织验收\n已完成\n返回关系详情\n发起者\n环环 · Alpha\n接收 Bot\n验收资料员\n执行器\n本机测试执行器\n结果摘要\n## 结论 FIXTURE_TASK_FINISHED\n打开原 Bot 会话"
+            },
+            {
+              "taskId": "task_mvdobhia1k7e",
+              "relationId": "relation:source%3Auser>bot%3Abot_9853ec77473102f6",
+              "sourceId": "source:user",
+              "targetId": "bot:bot_9853ec77473102f6",
+              "sourceName": "你",
+              "actualSvgArrowClicked": true,
+              "relatedTaskCount": 1,
+              "detail": "任务详情\n手动派单来源验收\n已完成\n返回关系详情\n发起者\n你\n接收 Bot\n验收资料员\n执行器\n本机测试执行器\n结果摘要\n## 结论 FIXTURE_TASK_FINISHED\n打开原 Bot 会话"
+            }
+          ]
+        }
+      ]
+    },
+    "restartEvidence": {
+      "hostId": "local_1b5e328b-206f-4411-a558-b83d1cc5f3d9",
+      "hostAvailable": true,
+      "runIds": [
+        "st_mvdobfao9mh",
+        "st_mvdobfg85z2",
+        "st_mvdobg03oxt",
+        "st_mvdobgmtios",
+        "st_mvdobivt0fr",
+        "task_mvdobh58t4yn",
+        "task_mvdobhia1k7e"
+      ],
+      "actionTaskIds": [
+        "action_39b20f0f-1bfb-4d03-87f4-9c36e253529f",
+        "action_45b61d6d-8376-4c5d-915e-075da1a8b686",
+        "action_5f1d550e-06a9-40dc-9f2d-3605910f2b0c",
+        "action_6b0e133e-fdb0-4049-bc63-586d641080ff",
+        "action_79ce7ef6-5881-459b-b121-2dd95f82ebf2"
+      ],
+      "dispatchedTaskIds": [
+        "task_mvdobh58t4yn",
+        "task_mvdobhia1k7e"
+      ],
+      "modelCountsUnchanged": true
+    },
+    "results": [
+      {
+        "name": "默认工具执行内核为固定版本 Pi Agent",
+        "ok": true
+      },
+      {
+        "name": "桌面聊天默认显示进度、隐藏工具细节",
+        "ok": true
+      },
+      {
+        "name": "模型与Harness实际最小自检后才标为健康",
+        "ok": true
+      },
+      {
+        "name": "模型收到真实截图的图像内容块和工具目录",
+        "ok": true
+      },
+      {
+        "name": "接管废弃旧AI点击，同时另一Bot继续完成",
+        "ok": true
+      },
+      {
+        "name": "真实Chromium分区的登录存储互不串台",
+        "ok": true
+      },
+      {
+        "name": "交还后重新观察，再执行新决定，未重放旧动作",
+        "ok": true
+      },
+      {
+        "name": "拒绝后不执行副作用，也不重复弹授权",
+        "ok": true
+      },
+      {
+        "name": "两个Bot分别使用Pi与OpenBot循环，模型与内核不串台",
+        "ok": true
+      },
+      {
+        "name": "Pi与原有循环均拦截同批重复输入，第二次不请求授权或执行",
+        "ok": true
+      },
+      {
+        "name": "授权与拒绝已持久化，真实多步token累计",
+        "ok": true
+      },
+      {
+        "name": "一句话新建Bot、启动真实本机测试进程并读回结论",
+        "ok": true
+      },
+      {
+        "name": "原生CLI子任务可追溯父任务和派单批准，未虚构浏览器屏幕归属",
+        "ok": true
+      },
+      {
+        "name": "手动UI派单真实执行并记录你为来源，不继承Bot父轮次或派单批准",
+        "ok": true
+      },
+      {
+        "name": "原生委派图显示Alpha与人与真实接收Bot和结果，详情及窄窗口可用且只读",
+        "ok": true
+      },
+      {
+        "name": "原生画布每个Bot只有一个头像节点，真实来源之间直接连有向SVG箭头且无任务节点",
+        "ok": true
+      },
+      {
+        "name": "原生图头像来自真实Bot状态，与OpenBotAvatars实际SVG及侧栏头像颜色一致",
+        "ok": true
+      },
+      {
+        "name": "撤销主角色立即停止跨Bot屏幕任务，交还后不再读图或点击",
+        "ok": true
+      },
+      {
+        "name": "最终工具结论持久化且每轮只保存一次",
+        "ok": true
+      },
+      {
+        "name": "更换主Bot并冷启动后仍保留Alpha与手动来源，图关系未改写且不重跑模型",
+        "ok": true
+      },
+      {
+        "name": "冷启动恢复主Bot、执行结论和审计，未自动重跑",
+        "ok": true
+      },
+      {
+        "name": "冷启动保留同一本机执行身份与可用性，未重新生成主机归属",
+        "ok": true
+      },
+      {
+        "name": "显示偏好经真实IPC落盘并在冷启动后恢复",
+        "ok": true
+      }
+    ],
+    "requests": [
+      {
+        "model": "fixture-a",
+        "step": 1,
+        "images": 0,
+        "tools": 27
+      },
+      {
+        "model": "fixture-a",
+        "step": 2,
+        "images": 1,
+        "tools": 27
+      },
+      {
+        "model": "fixture-b",
+        "step": 1,
+        "images": 0,
+        "tools": 6
+      },
+      {
+        "model": "fixture-b",
+        "step": 2,
+        "images": 1,
+        "tools": 6
+      },
+      {
+        "model": "fixture-b",
+        "step": 3,
+        "images": 2,
+        "tools": 6
+      },
+      {
+        "model": "fixture-a",
+        "step": 3,
+        "images": 2,
+        "tools": 27
+      },
+      {
+        "model": "fixture-a",
+        "step": 4,
+        "images": 2,
+        "tools": 27
+      },
+      {
+        "model": "fixture-deny",
+        "step": 1,
+        "images": 0,
+        "tools": 6
+      },
+      {
+        "model": "fixture-deny",
+        "step": 2,
+        "images": 0,
+        "tools": 6
+      },
+      {
+        "model": "fixture-deny",
+        "step": 3,
+        "images": 0,
+        "tools": 6
+      },
+      {
+        "model": "fixture-manage",
+        "step": 1,
+        "images": 1,
+        "tools": 27
+      },
+      {
+        "model": "fixture-manage",
+        "step": 2,
+        "images": 1,
+        "tools": 27
+      },
+      {
+        "model": "fixture-manage",
+        "step": 3,
+        "images": 1,
+        "tools": 27
+      },
+      {
+        "model": "fixture-manage",
+        "step": 4,
+        "images": 1,
+        "tools": 27
+      },
+      {
+        "model": "fixture-manage",
+        "step": 5,
+        "images": 1,
+        "tools": 27
+      },
+      {
+        "model": "fixture-scope",
+        "step": 1,
+        "images": 1,
+        "tools": 27
+      },
+      {
+        "model": "fixture-scope",
+        "step": 2,
+        "images": 2,
+        "tools": 27
+      }
+    ]
+  },
+  "uiReview": {
+    "stage": "unreleased-development",
+    "status": "passed",
+    "sourceSha256": "fe7a0ce45d7762a60f7b74719becf7f993ac44956b2ae6e056dc700dd8276367",
+    "reviewedAt": "2026-10-18",
+    "evidence": {
+      "nativeTests": "23/23 passed",
+      "webSmoke": "129/129 passed",
+      "widePng": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/bot-icon-graph/final-verification/native-bot-icons/bot-icon-graph-native.png",
+      "narrowPng": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/bot-icon-graph/final-verification/native-bot-icons/bot-icon-graph-native-narrow.png",
+      "nativeReceipt": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/bot-icon-graph/final-verification/native-bot-icons/capture-graph-top-receipt.json",
+      "webSmokeLog": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/bot-icon-graph/ui-verification/smoke-web-final.log"
+    },
+    "pixelReview": {
+      "avatarIsPrimary": true,
+      "noNodeCardShell": true,
+      "directAvatarToAvatarArrows": true,
+      "tasksOnlyInDetails": true,
+      "topCanvas": {
+        "scrollTop": 0,
+        "entities": 5,
+        "entitiesDescription": "4 Bot entities plus the user source",
+        "realArrows": 2,
+        "wide": {
+          "dimensions": "1280x820",
+          "usable": true,
+          "observation": "The full top of the graph is visible. Alpha and the user connect directly to the receiving Bot; the two idle Bots remain visible below without invented edges."
+        },
+        "narrow": {
+          "dimensions": "980x820",
+          "usable": true,
+          "observation": "The graph remains readable at the narrower width with all five entities and both arrow paths visible; the drawer and canvas stay within the viewport."
+        }
+      },
+      "observations": [
+        "Current Bot nodes use their distinct existing avatar artwork, color, and name; idle Bots remain identifiable without connections.",
+        "The two SVG arrows terminate at the receiving Bot icon area and have visible arrowheads; task count pills label relations without becoming nodes.",
+        "The canvas contains no task cards or rectangular Bot node shells; task rows are reserved for the detail region below the canvas after selection."
+      ]
+    }
+  },
+  "nativeGraphCapture": {
+    "ok": true,
+    "purpose": "Top-of-graph screenshots only; original native 23/23 receipt retained",
+    "build": {
+      "packaged": true,
+      "appPath": "/private/var/folders/t5/7s2qd_ds6fz40jv3r39nb8n40000gn/T/grokbot-build-1792318647/OpenBot-darwin-arm64/OpenBot.app/Contents/Resources/app.asar",
+      "userData": "/var/folders/t5/7s2qd_ds6fz40jv3r39nb8n40000gn/T/openbot-cu-user-mh58sL",
+      "executablePath": "/private/var/folders/t5/7s2qd_ds6fz40jv3r39nb8n40000gn/T/grokbot-build-1792318647/OpenBot-darwin-arm64/OpenBot.app/Contents/MacOS/OpenBot",
+      "sourceSha256": "fe7a0ce45d7762a60f7b74719becf7f993ac44956b2ae6e056dc700dd8276367"
+    },
+    "preservedNativeReceipt": "computer-use-receipt.json",
+    "before": {
+      "primaryBotId": "beta",
+      "runIds": [
+        "st_mvdobfao9mh",
+        "st_mvdobfg85z2",
+        "st_mvdobg03oxt",
+        "st_mvdobgmtios",
+        "st_mvdobivt0fr",
+        "task_mvdobh58t4yn",
+        "task_mvdobhia1k7e"
+      ],
+      "taskIds": [
+        "task_mvdobh58t4yn",
+        "task_mvdobhia1k7e"
+      ]
+    },
+    "after": {
+      "primaryBotId": "beta",
+      "runIds": [
+        "st_mvdobfao9mh",
+        "st_mvdobfg85z2",
+        "st_mvdobg03oxt",
+        "st_mvdobgmtios",
+        "st_mvdobivt0fr",
+        "task_mvdobh58t4yn",
+        "task_mvdobhia1k7e"
+      ],
+      "taskIds": [
+        "task_mvdobh58t4yn",
+        "task_mvdobhia1k7e"
+      ]
+    },
+    "captures": [
+      {
+        "file": "bot-icon-graph-native.png",
+        "width": 1280,
+        "height": 820,
+        "orgScrollTop": 0,
+        "canvas": {
+          "x": 539,
+          "y": 243.75,
+          "width": 713,
+          "height": 546
+        },
+        "nodeCount": 5,
+        "relationCount": 2
+      },
+      {
+        "file": "bot-icon-graph-native-narrow.png",
+        "width": 980,
+        "height": 820,
+        "orgScrollTop": 0,
+        "canvas": {
+          "x": 239,
+          "y": 243.75,
+          "width": 713,
+          "height": 546
+        },
+        "nodeCount": 5,
+        "relationCount": 2
+      }
+    ]
+  },
+  "packageIntegrity": {
+    "ok": true,
+    "version": "0.4.1",
+    "app": "/var/folders/t5/7s2qd_ds6fz40jv3r39nb8n40000gn/T//grokbot-build-1792318647/OpenBot-darwin-arm64/OpenBot.app",
+    "dmg": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/delegation-graph-dev/dist/OpenBot-0.4.1-arm64.dmg",
+    "sourceSha256": "fe7a0ce45d7762a60f7b74719becf7f993ac44956b2ae6e056dc700dd8276367",
+    "dependencyCount": 87,
+    "productionSha256": "74ea31aa2b4720cc816da314c860a447fe23c28b2d680a8280ef59ce1225e50b",
+    "dmgSha256": "60089ec8e7d63085c40aae4b95535e47be30f5103a1089246889514b55759a93",
+    "signature": "ad-hoc; not notarized"
+  },
+  "design": {
+    "canvasNodes": "unique Bot avatars, plus neutral user/unknown entry points",
+    "edges": "directed source-to-receiver relations, grouped by direction",
+    "tasks": "selected-node or selected-relation detail only",
+    "currentAvatars": "same actual SVG and safeColor as sidebar",
+    "missingHistoricAvatars": "neutral placeholder, never invented"
+  },
+  "dmgMount": {
+    "version": "0.4.1",
+    "status": "passed",
+    "readonly": true,
+    "generatedAt": "2026-10-18T10:20:01.542309+00:00",
+    "dmgSha256": "60089ec8e7d63085c40aae4b95535e47be30f5103a1089246889514b55759a93",
+    "files": [
+      {
+        "file": "Contents/Resources/app.asar",
+        "sha256": "9d08ae152aa9c3ece9959ff617c62d56782cd7d35707de43a6f07ac67df464bc",
+        "matchesBuiltApp": true
+      },
+      {
+        "file": "Contents/MacOS/OpenBot",
+        "sha256": "b744ada150e2c383782dbbdcbe7f2464177010d696e52e39e0fcd4f4995aa835",
+        "matchesBuiltApp": true
+      },
+      {
+        "file": "Contents/Info.plist",
+        "sha256": "4926c2381b0071a0978a31c791fe6e0b3e281a8d955bde3a8afeae1e73cc3ad6",
+        "matchesBuiltApp": true
+      }
+    ],
+    "codesign": "passed",
+    "mountPoint": "/var/folders/t5/7s2qd_ds6fz40jv3r39nb8n40000gn/T/openbot-bot-icons-readonly-7jxy5w41",
+    "detached": true
+  },
+  "ownedBuildImageCleanup": {
+    "status": "not_needed",
+    "expectedOwnedImagePath": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/delegation-graph-dev/dist/.OpenBot-0.4.1-arm64.1792318647.dmg",
+    "otherImagesTouched": false
+  },
+  "paidProviders": {
+    "status": "not_run",
+    "automaticReruns": 0,
+    "reason": "Graph and dispatch-provenance verification uses owned local model/CLI fixtures; no paid provider acceptance is claimed or copied from the base release."
+  },
+  "priorAttempts": [
+    {
+      "status": "superseded",
+      "action": "development-build",
+      "buildSucceeded": true,
+      "acceptedForDelivery": false,
+      "appPath": "/var/folders/t5/7s2qd_ds6fz40jv3r39nb8n40000gn/T//grokbot-build-1792318432/OpenBot-darwin-arm64/OpenBot.app",
+      "reason": "Post-freeze review found that selecting a Bot or relation did not clear a previously selected task; a later task push could restore the stale task detail. A focused UI fix and live-push regressions are required before rebuilding.",
+      "log": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/bot-icon-graph/final-verification/prior-attempts/build-before-selection-fix.log",
+      "logSha256": "7731087ca811af323c9f6b755946600c0fc0947ab33751f816ffe2a1b25f51d6"
+    },
+    {
+      "status": "failed",
+      "action": "web-smoke",
+      "passed": 127,
+      "total": 129,
+      "log": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/bot-icon-graph/ui-verification/smoke-web-selection-failed.log",
+      "logSha256": "4a033c3277d2646e9dc2547966bd82b8de1a53a8f4f51e7000042d13850b97c7",
+      "reason": "The new arrow test used a synthetic click without focusing the SVG path. The subsequent task-selection test focused a task row without selecting it again after switching to relation detail. Test setup was corrected with explicit path focus and real task-row selection; product fix clears stale task selection when choosing a Bot/relation.",
+      "finalResult": "129/129 passed",
+      "productionBugFixed": "A prior task selection could override a later Bot/relation selection after a task push."
+    }
+  ],
+  "credentialScans": {
+    "development": {
+      "status": "passed",
+      "privateCredentialCount": 2,
+      "sourceFileCount": 172,
+      "leakCount": 0,
+      "leakPaths": []
+    },
+    "app": {
+      "status": "passed",
+      "privateCredentialCount": 2,
+      "appAsarLeakCount": 0
+    },
+    "sourceArchive": {
+      "status": "passed",
+      "privateCredentialCount": 2,
+      "archiveEntries": 172,
+      "runtimeFilesMatched": 46,
+      "credentialLeakCount": 0,
+      "sourceCommit": "fd44658e95a876e8434d094881dfd74a8a325f79",
+      "sourceArchiveSha256": "3817a7d35bfa83b346d291d529c7bd5782fd7939a68699328ed6b15e63cd0168"
+    }
+  },
+  "limitations": [
+    "Graph covers retained tasks and loaded audit runs, not complete history.",
+    "At most 60 tasks contribute relations; active and pending-result tasks have priority. Idle Bots are added up to 120 entities and omitted counts are shown.",
+    "parentTaskId is an ActionLedger identifier, not a TaskBoard parent; no unrecorded CLI ancestry is drawn.",
+    "This is a development candidate based on application version 0.4.1, not a replacement for the frozen v0.4.1 release.",
+    "Mac arm64 package is ad-hoc signed and not Apple notarized."
+  ],
+  "sourceArchiveNote": "Source ZIP is generated from the actual feature commit and all runtime files match the tested build. Candidate verification is a separate sidecar.",
+  "deliveryDirectory": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/outputs/bot-icon-graph-development"
+}
