@@ -1,8 +1,8 @@
 # 变更记录
 
-以真实变更和验收登记版本。当前 0.0.3 预览版已完成验收，发布状态见发布清单；未来版本规划见 [路线图](docs/roadmap.md)，编号与交付规则见 [versioning](docs/versioning.md)，机器可读记录见 [发布清单](releases/manifest.json)。
+以真实变更和验收登记版本。当前 0.0.3 预览版已发布，产物与验收见发布清单；未来版本规划见 [路线图](docs/roadmap.md)，编号与交付规则见 [versioning](docs/versioning.md)，机器可读记录见 [发布清单](releases/manifest.json)。
 
-## 0.0.3 — 2026-10-18（第 3 次预览迭代，已完成验收）
+## 0.0.3 — 2026-10-18（第 3 次预览迭代，已发布）
 
 - 轻量 Pi Agent Adapter：固定 1.3.0，由真实 Pi SDK 调度工具轮次；复用 OpenBot 的授权、审计、取消、截图与供应商协议策略。
 - 每 Bot 独立选择模型服务、模型和 Harness；Pi 与原有工具循环可并存，失败不自动切换或重跑。
