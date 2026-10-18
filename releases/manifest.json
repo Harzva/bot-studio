@@ -13,12 +13,129 @@
     "version": "0.6.2",
     "iteration": 13,
     "stage": "prerelease",
-    "status": "candidate",
+    "status": "verified",
     "sourceCommit": null,
     "sourceRef": null,
     "tag": null,
-    "checks": {},
-    "artifacts": [],
+    "checks": {
+      "unit": {
+        "status": "passed",
+        "passed": 793,
+        "total": 793,
+        "evidence": "releases/0.6.2-verification.json",
+        "logSha256": "3fbc87149698406688ba53b61802217f3615e85b7ad06491a6d89ab69ca36e2f"
+      },
+      "web": {
+        "status": "passed",
+        "passed": 132,
+        "total": 132,
+        "evidence": "releases/0.6.2-verification.json",
+        "logSha256": "0557ff39bb0edcbcf37cf7d3b7a2e112e611a13356a0811200a802c48e99d0ea"
+      },
+      "packagedFleetHygiene": {
+        "status": "passed",
+        "passed": 8,
+        "total": 8,
+        "evidence": "releases/0.6.2-verification.json"
+      },
+      "packagedTaskResults": {
+        "status": "passed",
+        "passed": 8,
+        "total": 8,
+        "evidence": "releases/0.6.2-verification.json"
+      },
+      "packagedConnections": {
+        "status": "passed",
+        "passed": 9,
+        "total": 9,
+        "evidence": "releases/0.6.2-verification.json"
+      },
+      "packagedPrototype": {
+        "status": "passed",
+        "passed": 8,
+        "total": 8,
+        "evidence": "releases/0.6.2-verification.json"
+      },
+      "packagedNative": {
+        "status": "passed",
+        "passed": 23,
+        "total": 23,
+        "evidence": "releases/0.6.2-verification.json"
+      },
+      "packagedActionBudget": {
+        "status": "passed",
+        "passed": 15,
+        "total": 15,
+        "evidence": "releases/0.6.2-verification.json"
+      },
+      "packagedObservation": {
+        "status": "passed",
+        "passed": 8,
+        "total": 8,
+        "evidence": "releases/0.6.2-verification.json"
+      },
+      "packagedUpgrade": {
+        "status": "passed",
+        "passed": 8,
+        "total": 8,
+        "evidence": "releases/0.6.2-verification.json"
+      },
+      "packagedLifecycle": {
+        "status": "passed",
+        "passed": 8,
+        "total": 8,
+        "evidence": "releases/0.6.2-verification.json"
+      },
+      "packagedIntent": {
+        "status": "passed",
+        "passed": 10,
+        "total": 10,
+        "evidence": "releases/0.6.2-verification.json"
+      },
+      "packagedLiveProviders": {
+        "status": "passed",
+        "passed": 8,
+        "total": 8,
+        "evidence": "releases/0.6.2-verification.json",
+        "automaticReruns": 0,
+        "maxModelRequests": 36
+      },
+      "appSmoke": {
+        "status": "passed",
+        "passed": 100,
+        "total": 100,
+        "failed": 0,
+        "evidence": "releases/0.6.2-verification.json"
+      },
+      "releaseIntegrity": {
+        "status": "passed",
+        "dependencyCount": 87,
+        "evidence": "releases/0.6.2-verification.json"
+      },
+      "freshSourceInstall": {
+        "status": "passed",
+        "npmCi": true,
+        "unit": {
+          "passed": 793,
+          "total": 793
+        },
+        "npmStart": true,
+        "evidence": "releases/0.6.2-verification.json"
+      },
+      "ui": {
+        "status": "passed",
+        "evidence": "releases/0.6.2-verification.json"
+      }
+    },
+    "artifacts": [
+      {
+        "kind": "macOS-arm64-dmg",
+        "file": "OpenBot-0.6.2-arm64.dmg",
+        "status": "verified-local",
+        "sha256": "bc1b1405397fbcba6df7a3ff8cbb02cd651116ee1010210636896e2819a7d538",
+        "bytes": 158671394
+      }
+    ],
     "publication": {
       "status": "deferred",
       "reason": "Local Git and artifacts only; user has not requested remote publication.",
@@ -26,7 +143,30 @@
       "releaseAssetsUploaded": false
     },
     "versionDecision": "One concrete maintenance iteration after0.6.1; focus saved conversation/connection consistency, preserve existing quiet UI and thin adapters.",
-    "scope": "Mac arm64 local maintenance candidate; current behavior audits and acceptance pending."
+    "scope": "Mac arm64 local maintenance prerelease: stop while saving prevents dispatch; saved Bot/profile model is shared by API/tools/health and fixed per turn; obsolete pending Telegram bindings cannot overwrite latest intent.",
+    "runtimeSourceCommit": "079a24e922df92e64e329dd0cdb3c3312b11df19",
+    "sourceSha256": "9586184f0ec7aa5d10ab1aa380eaebe0dda8d0bf8bac49197239564925efc10f",
+    "productionSha256": "74ea31aa2b4720cc816da314c860a447fe23c28b2d680a8280ef59ce1225e50b",
+    "limitations": [
+      "Mac arm64 and local Chromium browser screens verified; full OS desktop, remote screens and cross-machine handoff remain unimplemented.",
+      "Marketplaces, new Harness update platforms, full L3/L4 acceptance and long-running reliability remain future work.",
+      "Fleet naming v4 is separate from application version; Monday routines remain declarations without a scheduler.",
+      "API and channel credentials use existing local0600 files, not a system keychain; protect full-directory backups.",
+      "Shared connection URL/Key edits affect referencing Bots; model overrides are per Bot.",
+      "CLI internal tools remain outside ACP approval audit visibility; forcible App termination can still leave external CLI processes.",
+      "Task-result compensation never reruns executors; persistent disk failure still requires repair.",
+      "A failed channel credential removal is paused in this process and explicitly reports that restart can restore it; failure is not successful unbinding.",
+      "Once graceful quit begins, new execution stays closed even after cleanup failure. Retry quit and restart before new work.",
+      "Mac package is ad-hoc signed and not Apple notarized.",
+      "The real-provider batch covers only the two configured models and controlled health/chat/file/vision cases, not all models or long-term reliability."
+    ],
+    "features": [
+      "honor stopped/replaced pending chat after state save and ignore obsolete failures/events",
+      "use saved Bot model override or connection default, never renderer model/temperature",
+      "freeze tool-turn API model/temperature/target and record actual model",
+      "cancel obsolete Telegram validation on unbind/delete/stop/quit, newest valid binding wins",
+      "quiet dialog and Bot-avatar directed graph retained"
+    ]
   },
   "history": [
     {
