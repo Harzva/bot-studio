@@ -9,6 +9,7 @@ const http = require('http');
 const assert = require('assert/strict');
 const { _electron } = require('playwright-core');
 const { Config } = require('../src/config');
+const { deriveActionContract } = require('../src/action-ledger');
 const root = path.resolve(__dirname, '..');
 const file = process.env.OPENBOT_LIVE_PROVIDERS_FILE;
 if (!file) throw new Error('Set OPENBOT_LIVE_PROVIDERS_FILE to an external private credential file; this test spends real quota.');
@@ -21,7 +22,7 @@ fs.mkdirSync(output, { recursive: true });
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-live-user-'));
 const nonce = 'OPENBOT_' + require('crypto').randomBytes(5).toString('hex').toUpperCase();
 const results = [];
-let app, origin, agentDriver, testedBuild = null, diagnostics = [], jarvis = null;
+let app, origin, agentDriver, testedBuild = null, diagnostics = [], workerComputerUse = null, nonStreamModelRequests = null;
 const clean = value => providers.reduce((s, p) => s.split(p.apiKey).join('[redacted]'), String(value)).slice(0, 800);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function until(fn, label, ms = 120000) {
@@ -33,8 +34,17 @@ function record(provider, test, ok, detail = {}) {
   const result = { provider, test, ok: !!ok, ...detail };
   results.push(result); console.log((ok ? 'PASS' : 'FAIL') + ' | ' + provider + ' | ' + test);
 }
-const server = http.createServer((_req, res) => {
+const server = http.createServer((req, res) => {
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+  const worker = /^\/worker-vision\/(alpha|beta)$/.exec(req.url)?.[1];
+  if (worker) {
+    const alpha = worker === 'alpha', x = alpha ? 80 : 390, y = alpha ? 170 : 260;
+    res.end('<!doctype html><title>' + (alpha ? '甲' : '乙') + '独立浏览器验收</title><link rel="icon" href="data:,"><body style="margin:0;font:26px system-ui;background:' + (alpha ? '#f1f8f3' : '#f0f3ff') + ';color:#111">' +
+      '<h1 style="margin:30px">' + (alpha ? '甲' : '乙') + '工作屏幕</h1><p style="margin:30px">紫色圆点是目标，绿色圆点是干扰按钮</p>' +
+      '<button id="target" data-count="0" style="position:absolute;left:' + x + 'px;top:' + y + 'px;width:230px;height:90px;font-size:28px" onclick="this.dataset.count=Number(this.dataset.count||0)+1;document.getElementById(\'result\').textContent=\'' + nonce + '_' + worker.toUpperCase() + '_VERIFIED\'"><span style="color:#8b3fd9">●</span> 提交</button>' +
+      '<button id="other" data-count="0" style="position:absolute;left:' + (alpha ? 410 : 80) + 'px;top:' + y + 'px;width:230px;height:90px;font-size:28px" onclick="this.dataset.count=Number(this.dataset.count||0)+1"><span style="color:#218746">●</span> 提交</button>' +
+      '<p id="result" style="position:absolute;top:420px;left:50px">等待操作</p></body>'); return;
+  }
   res.end('<!doctype html><title>OpenBot视觉验收</title><body style="font:28px system-ui;background:#fff;color:#111"><h1 style="margin:30px">视觉点击验收</h1>' +
     '<p style="margin:30px">点击带紫色圆点的按钮一次</p>' +
     '<button id="target" style="position:absolute;left:90px;top:190px;width:230px;height:90px;font-size:28px" onclick="this.dataset.count=Number(this.dataset.count||0)+1;document.getElementById(\'result\').textContent=\'目标已点击\'"><span style="color:#8b3fd9">●</span> 提交</button>' +
@@ -51,7 +61,8 @@ const server = http.createServer((_req, res) => {
   fs.writeFileSync(path.join(dir, 'bots.json'), JSON.stringify({ bots, primaryBotId: bots[0].id, activeId: bots[0].id, configOpen: true, shared: { files: [], skills: [] } }), { mode: 0o600 });
   await new Promise(r => server.listen(0, '127.0.0.1', r)); origin = 'http://127.0.0.1:' + server.address().port;
   const env = { ...process.env, OPENBOT_USERDATA: dir, OPENBOT_AGENT_ENGINE: 'pi' }; delete env.ELECTRON_RUN_AS_NODE; delete env.NODE_OPTIONS;
-  const executable = process.env.OPENBOT_E2E_APP;
+  const selected = process.env.OPENBOT_E2E_APP;
+  const executable = selected && (selected.endsWith('.app') ? path.join(selected, 'Contents/MacOS/OpenBot') : selected);
   app = await _electron.launch({ executablePath: executable || require('electron'), args: executable ? [] : [root], cwd: root, env, timeout: 25000 });
   const page = await app.firstWindow(); await page.waitForSelector('.bot-item');
   testedBuild = await app.evaluate(({ app }) => {
@@ -82,11 +93,12 @@ const server = http.createServer((_req, res) => {
       // One shared budget covers probes, file/vision rounds and the Jarvis case.
       // The two baseline streaming chats are fixed calls: 36 requests total max.
       if (++globalThis.__openbotLiveModelRequests > 34) throw new Error('Bounded live model request allowance exhausted');
-      const fixture = BrowserWindow.getAllWindows().find(w => w.webContents.getURL() === origin + '/vision');
+      const workerId = options.messages.filter(m => m.role === 'system').map(m => String(m.content || '')).join('\n').match(/当前 Bot ID：(live_jarvis_(alpha|beta))/);
+      const fixture = BrowserWindow.getAllWindows().find(w => w.webContents.getURL() === origin + (workerId ? '/worker-vision/' + workerId[2] : '/vision'));
       let observation;
       if (fixture) {
         const frames = options.messages.flatMap(m => Array.isArray(m.content) ? m.content.filter(c => c.type === 'image_url').map(c => c.image_url.url) : []);
-        observation = { model: options.model, state: await fixture.webContents.executeJavaScript('({target:Number(document.querySelector("#target").dataset.count||0),result:document.querySelector("#result").textContent})'),
+        observation = { model: options.model, ...(workerId ? { workerBotId: workerId[1] } : {}), state: await fixture.webContents.executeJavaScript('({target:Number(document.querySelector("#target").dataset.count||0),other:Number(document.querySelector("#other").dataset.count||0),result:document.querySelector("#result").textContent})'),
           imageHashes: frames.map(data => crypto.createHash('sha256').update(data).digest('hex')) };
         const latest = frames.at(-1), match = latest && /^data:image\/(png|jpeg|webp);base64,(.+)$/.exec(latest);
         if (match) {
@@ -113,11 +125,14 @@ const server = http.createServer((_req, res) => {
     window.grokbot.onToolApproval(r => {
       const a = r.args || {};
       const phase = window.__liveJarvis;
-      const allow = phase
-        ? r.name === 'tasks_dispatch' && phase.targets.includes(a.botId) && String(a.instruction || '').includes(phase.nonce)
-        : (r.name === 'files_write' && a.name === 'live-acceptance.txt' && a.content === nonce) ||
+      if (phase) {
+        // The browser orchestration phase reviews and clicks actual approval
+        // cards from Node; baseline cases keep their existing opt-in allowance.
+        window.__liveApprovals.push({ id: r.id, name: r.name, botId: r.botId, runId: r.runId, taskId: r.taskId,
+          actionTaskId: r.actionTaskId, sourceTaskId: r.sourceTaskId, screenBotId: r.screenBotId, screenId: r.screenId, args: a }); return;
+      }
+      const allow = (r.name === 'files_write' && a.name === 'live-acceptance.txt' && a.content === nonce) ||
           (r.name === 'screen_open' && a.url === origin + '/vision') || r.name === 'screen_click';
-      if (phase) window.__liveApprovals.push({ id: r.id, name: r.name, botId: r.botId, runId: r.runId, targetBotId: a.botId, allow });
       window.grokbot.toolApprove({ id: r.id, allow });
     });
   }, { origin, nonce });
@@ -189,17 +204,25 @@ const server = http.createServer((_req, res) => {
   }
   if (!process.env.OPENBOT_LIVE_ONLY) {
     // This case uses the same already configured real subscriptions and shared
-    // request budget. Workers can only return text through their saved Harness.
+    // request budget. Real API workers use independent native browser screens.
     const jarvisIds = { brain: 'live_jarvis_brain', alpha: 'live_jarvis_alpha', beta: 'live_jarvis_beta' };
-    const started = Date.now(), aResult = nonce + '_ALPHA', bResult = nonce + '_BETA';
+    const started = Date.now(), phaseApprovals = [], phaseProblems = [];
+    const expected = [{ id: jarvisIds.alpha, model: providers[0].model, harness: 'pi', url: origin + '/worker-vision/alpha', marker: nonce + '_ALPHA_VERIFIED' },
+      { id: jarvisIds.beta, model: providers[1].model, harness: 'legacy', url: origin + '/worker-vision/beta', marker: nonce + '_BETA_VERIFIED' }];
+    const book = expected.map(e => ({ ...e, instruction: '打开 ' + e.url + '，点击带紫色圆点的提交按钮一次，确认页面显示 ' + e.marker + ' 后结束。不要点击绿色按钮。' }));
     const makeBot = (id, name, provider, harness, toolsEnabled) => ({ id, name, model: '', providerId: provider.id,
-      toolsEnabled, harness, temperature: 0, persona: '受控协作验收，只完成本次任务；没有工具权限，不自行派单。',
+      toolsEnabled, harness, temperature: 0, persona: '受控协作验收，只在自己的独立浏览器屏幕完成已批准任务。不要访问其他Bot、管理组织、写文件或再次派单。',
       avatar: toolsEnabled ? 'orbit' : 'sprout', color: '#7aa2f7', messages: [], files: [], skills: [], channels: {},
       memory: { profile: '', journal: [] } });
     const additions = [makeBot(jarvisIds.brain, '协作主脑', providers[0], 'pi', true),
-      makeBot(jarvisIds.alpha, '甲方案分析 Bot', providers[0], 'pi', false),
-      makeBot(jarvisIds.beta, '乙方案分析 Bot', providers[1], 'legacy', false)];
-    additions[0].persona = '你是受控协作验收主脑。必须把任务分给指定的两个Bot，等待真实结果再合并，不自己替代执行。';
+      makeBot(jarvisIds.alpha, '甲方案分析 Bot', providers[0], 'pi', true),
+      makeBot(jarvisIds.beta, '乙方案分析 Bot', providers[1], 'legacy', true)];
+    // The saved user turn is coordination only. Explicit child instructions
+    // are reviewed in their real dispatch approval, then fixed by the host.
+    additions[0].persona = '你是受控协作验收主脑。先bots_list确认两个已有Bot，再tasks_dispatch各派一项mode=browser任务，不填写agentId。' +
+      '逐字使用以下任务书中的instruction，不自己操作网页或替代子Bot。任务书：' + JSON.stringify(book.map(({ id, instruction }) => ({ botId: id, instruction }))) +
+      '派出后对两个真实taskId调用tasks_wait，必要时tasks_list核对，确认两项status=done且completionStatus=confirmed后才汇总。' +
+      '最终只给一条简短回复，每个已核实完成的Bot用“Bot ID:done:confirmed”表示，失败则写实际状态；不重复派单。';
     await page.evaluate(async additions => {
       const state = await window.grokbot.loadState(); state.bots.push(...additions);
       state.orgMinimal = false; state.activeId = additions[0].id;
@@ -218,21 +241,55 @@ const server = http.createServer((_req, res) => {
       const state = await page.evaluate(() => window.grokbot.loadState());
       return state.orgMinimal === true && state.activeId === jarvisIds.brain && await page.locator('.bot-item').count() === 1;
     }, 'real Jarvis display mode saved', 10000);
-    await page.evaluate(({ targets, nonce }) => { window.__liveJarvis = { targets, nonce }; },
-      { targets: [jarvisIds.alpha, jarvisIds.beta], nonce });
-    await page.locator('#chat-input').fill('贾维斯模式真实协作验收：先用bots_list确认两个已有Bot，然后只派出两项任务，各派一次。' +
-      '把甲方案交给Bot ID ' + jarvisIds.alpha + '，任务指令要求它只返回校验串 ' + aResult + '；' +
-      '把乙方案交给Bot ID ' + jarvisIds.beta + '，任务指令要求它只返回校验串 ' + bResult + '。' +
-      '使用tasks_dispatch，不填写agentId，不新建Bot、不改配置、不做文件、浏览器或渠道操作。' +
-      '对两个返回的taskId分别调用tasks_wait，直到两项真实完成。最后只给一条汇总回复，原样包含两个实际结果。' +
-      '不能用你自己的回答代替子Bot的真实返回；失败如实说明，不重复派单。');
+    await page.evaluate(() => { window.__liveJarvis = { browser: true }; });
+    await page.locator('#chat-input').fill('贾维斯模式真实协作验收：请按你当前人设中的甲、乙任务书委派两个已有Bot执行浏览器验收，' +
+      '等待各自真实交付并核对宿主完成状态，最后给一条汇总，原样包含 ' + jarvisIds.alpha + ' 和 ' + jarvisIds.beta + ' 以及各自实际状态。' +
+      '不能自己替代执行，不新建Bot、不改配置、不操作文件或渠道；不要重复派单。');
     await page.locator('#btn-send').click();
-    await until(async () => {
-      const audit = await page.evaluate(() => window.grokbot.auditList());
-      const run = audit.runs.find(r => r.botId === jarvisIds.brain && r.startedAt >= started);
-      return run && !['running', 'paused', 'approval'].includes(run.status);
-    }, 'real Jarvis orchestration', 180000);
-    const audit = await page.evaluate(() => window.grokbot.auditList());
+    const deadline = Date.now() + 180000;
+    for (;;) {
+      const currentAudit = await page.evaluate(() => window.grokbot.auditList({ limit: 200 }));
+      const run = currentAudit.runs.find(r => r.botId === jarvisIds.brain && r.startedAt >= started);
+      if (run && !['running', 'paused', 'approval'].includes(run.status)) break;
+      const button = page.locator('[data-approval-allow]').first();
+      if (await button.count()) {
+        const approvalId = await button.getAttribute('data-approval-allow');
+        const request = await page.evaluate(id => window.__liveApprovals.find(a => a.id === id), approvalId);
+        assert(request, 'Actual browser approval event is available');
+        let allow = phaseApprovals.length < 6, reason = '';
+        const target = expected.find(e => e.id === request.args.botId);
+        try {
+          assert(target && allow, 'Only the two owned workers and six bounded approvals are allowed');
+          if (request.name === 'tasks_dispatch') {
+            assert.equal(request.botId, jarvisIds.brain); assert.equal(request.runId, run?.id); assert.equal(request.args.mode, 'browser'); assert(!request.args.agentId);
+            assert(!phaseApprovals.some(a => a.name === 'tasks_dispatch' && a.targetBotId === target.id));
+            assert(String(request.args.instruction).includes(target.url));
+            const contract = deriveActionContract({ botId: target.id, message: { role: 'user', text: request.args.instruction } });
+            assert(contract.rules.length === 1 && contract.rules[0].screenBotId === target.id && contract.rules[0].limits.click === 1);
+            assert(Object.entries(contract.rules[0].limits).every(([type, limit]) => type === 'click' ? limit === 1 : limit === 0));
+            assert(contract.postconditions.length === 1 && contract.postconditions[0].screenBotId === target.id && contract.postconditions[0].text === target.marker);
+          } else {
+            assert(['screen_open', 'screen_click'].includes(request.name));
+            const t = (await page.evaluate(() => window.grokbot.listTasks())).tasks.find(t => t.id === request.taskId);
+            assert(t && t.botId === target.id && request.botId === target.id && t.mode === 'browser' && t.parentRunId === run?.id);
+            assert.equal(request.runId, t.runId); assert.equal(request.sourceTaskId, t.id); assert.equal(request.actionTaskId, t.actionTaskId); assert.notEqual(t.id, t.actionTaskId);
+            assert.equal(request.screenBotId, target.id);
+            assert(!phaseApprovals.some(a => a.name === request.name && a.botId === target.id));
+            if (request.name === 'screen_open') assert.equal(request.args.url, target.url);
+          }
+          assert.equal(await button.getAttribute('data-approval-bot'), request.botId);
+        } catch (error) { allow = false; reason = clean(error.message); phaseProblems.push(reason); }
+        phaseApprovals.push({ id: request.id, name: request.name, botId: request.botId, runId: request.runId, taskId: request.taskId,
+          actionTaskId: request.actionTaskId, sourceTaskId: request.sourceTaskId, targetBotId: request.args.botId, allow, ...(reason ? { reason } : {}) });
+        await page.locator('[data-approval-' + (allow ? 'allow' : 'deny') + '="' + approvalId + '"]').click();
+        if (!allow) { if (await page.locator('#btn-send.stop').count()) await page.locator('#btn-send.stop').click(); break; }
+      } else await sleep(250);
+      if (Date.now() > deadline) {
+        phaseProblems.push('Bounded browser orchestration deadline exceeded');
+        if (await page.locator('#btn-send.stop').count()) await page.locator('#btn-send.stop').click(); break;
+      }
+    }
+    const audit = await page.evaluate(() => window.grokbot.auditList({ limit: 200 }));
     const mainRun = audit.runs.find(r => r.botId === jarvisIds.brain && r.startedAt >= started);
     if (mainRun?.status === 'done') {
       // Audit completion precedes the renderer's done event and debounced save.
@@ -246,36 +303,52 @@ const server = http.createServer((_req, res) => {
     }
     const state = await page.evaluate(() => window.grokbot.loadState());
     const tasks = (await page.evaluate(() => window.grokbot.listTasks())).tasks.filter(t => t.delegatorBotId === jarvisIds.brain);
-    const approvals = await page.evaluate(() => window.__liveApprovals);
     const final = state.bots.find(b => b.id === jarvisIds.brain).messages.filter(m => m.role === 'bot').at(-1);
     const childRuns = tasks.map(t => audit.runs.find(r => r.taskId === t.id));
-    const expected = [{ id: jarvisIds.alpha, model: providers[0].model, harness: 'pi', result: aResult },
-      { id: jarvisIds.beta, model: providers[1].model, harness: 'legacy', result: bResult }];
+    const screens = await page.evaluate(() => window.grokbot.screenList());
+    const workerScreenIds = expected.map(e => screens.find(s => s.botId === e.id)?.screenId);
+    const pages = expected.map(e => app.windows().find(w => w.url() === e.url));
+    const pageStates = await Promise.all(pages.map(p => p ? p.evaluate(() => ({ target: Number(document.querySelector('#target').dataset.count || 0), other: Number(document.querySelector('#other').dataset.count || 0), result: document.querySelector('#result').textContent })) : null));
+    let isolated = false;
+    if (pages.every(Boolean)) { await pages[0].evaluate(() => localStorage.setItem('owned-live-worker-isolation', 'alpha-only')); isolated = await pages[1].evaluate(() => localStorage.getItem('owned-live-worker-isolation')) === null; }
+    diagnostics = await app.evaluate(() => globalThis.__openbotLiveDiagnostics);
     const ok = tasks.length === 2 && expected.every(e => {
       const t = tasks.find(t => t.botId === e.id), worker = state.bots.find(b => b.id === e.id);
       const run = t && audit.runs.find(r => r.taskId === t.id);
-      return t && t.status === 'done' && t.executorKind === 'api' && t.harness === e.harness && t.model === e.model &&
+      const action = audit.actionTasks.find(a => a.id === run?.actionTaskId), budget = action?.remaining.find(r => r.screenBotId === e.id && r.type === 'click');
+      const applied = action?.reservations.filter(r => r.type === 'click' && r.state === 'applied') || [];
+      const approval = applied[0] && audit.events.find(a => a.type === 'approval' && a.decision === 'allowed' && a.approvalId === applied[0].approvalId);
+      const result = applied[0] && audit.events.find(a => a.type === 'result' && a.reservationId === applied[0].id);
+      return t && t.status === 'done' && t.mode === 'browser' && t.completionStatus === 'confirmed' && t.executorKind === 'api' && t.harness === e.harness && t.model === e.model &&
         t.dispatchSource === 'bot' && t.parentRunId === mainRun?.id && t.dispatchApprovalId &&
-        approvals.some(a => a.id === t.dispatchApprovalId && a.botId === jarvisIds.brain && a.runId === mainRun.id && a.targetBotId === e.id && a.allow) &&
-        t.preview.includes(e.result) && worker.messages.some(m => m.taskId === t.id && m.taskResultSaved === true) &&
-        worker.memory.journal.some(j => j.taskId === t.id) && run?.status === 'done' && run.engine === e.harness;
-    }) && mainRun?.status === 'done' && final?.text.includes(aResult) && final.text.includes(bResult) &&
-      approvals.length === 2 && approvals.every(a => a.allow && a.name === 'tasks_dispatch' && a.botId === jarvisIds.brain && a.runId === mainRun.id);
-    jarvis = { ok: !!ok, primaryBotId: jarvisIds.brain, mainRunId: mainRun?.id, targets: expected.map(({ id, model, harness }) => ({ id, model, harness })),
-      tasks: tasks.map(({ id, botId, status, model, harness, executorKind, parentRunId, dispatchApprovalId }) =>
-        ({ id, botId, status, model, harness, executorKind, parentRunId, dispatchApprovalId })),
-      childRuns: childRuns.filter(Boolean).map(({ id, botId, status, engine, engineVersion }) => ({ id, botId, status, engine, engineVersion })),
-      approvedDispatches: approvals.filter(a => a.allow).length, mainContainsBothResults: !!final?.text.includes(aResult) && !!final?.text.includes(bResult) };
-    record('jarvis', 'real primary delegation to two API Bots with saved models and distinct Harnesses, results and one final summary', ok, jarvis);
+        phaseApprovals.some(a => a.id === t.dispatchApprovalId && a.botId === jarvisIds.brain && a.runId === mainRun.id && a.targetBotId === e.id && a.allow) &&
+        worker.messages.some(m => m.taskId === t.id && m.taskResultSaved === true) && worker.memory.journal.some(j => j.taskId === t.id) &&
+        run?.status === 'done' && run.model === e.model && run.engine === e.harness && run.completionStatus === 'confirmed' && run.sourceTaskId === t.id && t.actionTaskId === action?.id &&
+        budget?.limit === 1 && budget.spent === 1 && budget.remaining === 0 && applied.length === 1 && approval?.botId === e.id && approval.taskId === t.id &&
+        result?.botId === e.id && result.taskId === t.id && result.actionTaskId === action.id && result.screenId === applied[0].screenId &&
+        diagnostics.some(d => d.workerBotId === e.id && d.imageHashes.length);
+    }) && mainRun?.status === 'done' && final?.runId === mainRun.id && expected.every(e => final.text.includes(e.id + ':done:confirmed')) &&
+      phaseApprovals.length === 6 && phaseApprovals.every(a => a.allow) && phaseProblems.length === 0 && isolated &&
+      pageStates.every((s, index) => s && s.target === 1 && s.other === 0 && s.result === expected[index].marker) &&
+      workerScreenIds.every(Boolean) && new Set(workerScreenIds).size === 2;
+    workerComputerUse = { ok: !!ok, primaryBotId: jarvisIds.brain, mainRunId: mainRun?.id, targets: expected.map(({ id, model, harness }) => ({ id, model, harness })),
+      tasks: tasks.map(({ id, botId, status, mode, completionStatus, model, harness, executorKind, parentRunId, dispatchApprovalId, actionTaskId }) =>
+        ({ id, botId, status, mode, completionStatus, model, harness, executorKind, parentRunId, dispatchApprovalId, actionTaskId })),
+      childRuns: childRuns.filter(Boolean).map(({ id, botId, model, status, engine, engineVersion, completionStatus }) => ({ id, botId, model, status, engine, engineVersion, completionStatus })),
+      pageStates, workerScreenIds, isolated, approvals: phaseApprovals, phaseProblems,
+      mainContainsBothWorkers: !!final?.text.includes(jarvisIds.alpha) && !!final?.text.includes(jarvisIds.beta),
+      mainReportsVerifiedStates: expected.every(e => !!final?.text.includes(e.id + ':done:confirmed')) };
+    record('jarvis', 'real primary delegates two independent API browser workers, each receives real images and clicks once, host verifies both before the final summary', ok, workerComputerUse);
   }
   await page.screenshot({ path: path.join(output, 'live-providers-desktop.png') });
   diagnostics = await app.evaluate(() => globalThis.__openbotLiveDiagnostics);
+  nonStreamModelRequests = await app.evaluate(() => globalThis.__openbotLiveModelRequests);
 })().catch(e => { console.error(clean(e.stack || e.message)); results.push({ test: 'acceptance harness', ok: false, error: clean(e.message) }); process.exitCode = 1; })
   .finally(async () => {
     if (app) await app.close().catch(() => {});
     server.close();
     const receipt = { version: testedBuild && testedBuild.version || null, expectedSourceVersion: require('../package.json').version, testedBuild,
-      agentDriver, realProviders: true, maxModelRequests: 36, jarvis, generatedAt: new Date().toISOString(), diagnostics,
+      agentDriver, realProviders: true, maxModelRequests: 36, nonStreamModelRequests, workerComputerUse, generatedAt: new Date().toISOString(), diagnostics,
       results, passed: results.filter(r => r.ok).length, failed: results.filter(r => !r.ok).length };
     fs.writeFileSync(path.join(output, 'live-providers-receipt.json'), JSON.stringify(receipt, null, 2));
     fs.rmSync(dir, { recursive: true, force: true });

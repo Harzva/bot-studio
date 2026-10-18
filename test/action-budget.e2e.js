@@ -270,7 +270,7 @@ const server = http.createServer(async (req, res) => {
       messages: [{ role: 'user', content: '新的上下文不能重置原任务额度' }] }); return ''; }
     catch (error) { return String(error.message); }
   });
-  assert(replay.includes('已有持久任务')); assert.deepEqual(counts, before);
+  assert(replay.includes('不能重新授予动作额度')); assert.deepEqual(counts, before);
   record('冷启动保留已用额度且不重放；更换上下文与streamId不能重授原消息额度', { taskCount: restarted.actionTasks.length, noModelRequestsOnRestart: true, replayRejected: true });
   const foreignSource = await page.evaluate(async () => {
     try { await window.grokbot.chat({ botId: 'budget_pi', streamId: 'forged-message-source', sourceMessageId: 'not-the-saved-human-message',

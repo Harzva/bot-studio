@@ -371,6 +371,16 @@ async function controlThroughDrawer(botId, action) {
   const combined = success.state.bots.find(b => b.id === ids.brain).messages.find(m => m.text.includes('WORKER_CU_MAIN_HAPPY_SUMMARY'));
   assert(combined.text.includes(ids.alpha + ':done:confirmed') && combined.text.includes(ids.beta + ':done:confirmed'));
   await page.screenshot({ path: path.join(output, 'worker-cu-verified-summary.png') });
+  // Capture the existing successful state for visual review; these controls
+  // only change presentation and do not issue another model or input action.
+  await closeDrawer();
+  if (await page.locator('#cfg-tools-enabled').isVisible()) { await page.locator('#btn-more').click(); await page.locator('#toggle-config').click(); }
+  await page.locator('#toast.show').waitFor({ state: 'hidden', timeout: 5000 });
+  await page.screenshot({ path: path.join(output, 'final-jarvis-chat.png') });
+  await openDrawer('screens'); await page.locator('#org-body [data-screen-select="' + ids.alpha + '"]').click();
+  await page.locator('#org-screen-img').waitFor();
+  await page.locator('#toast.show').waitFor({ state: 'hidden', timeout: 5000 });
+  await page.screenshot({ path: path.join(output, 'final-worker-screens.png') }); await closeDrawer();
   await until(() => effects.filter(e => e.label === 'HAPPY_ALPHA').length === 1 && effects.filter(e => e.label === 'HAPPY_BETA').length === 1, 'native click effects reported once');
   record('交还后新控制代次重新观察，各worker恰好点击一次并经宿主核查；预算、审批、来源、交付和主脑真实汇总持久可追溯');
 
