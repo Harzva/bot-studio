@@ -10,7 +10,10 @@
 
 - [聊天默认界面](docs/ui-baseline/0.8.1/chat.png)
 - [全窗口设置](docs/ui-baseline/0.8.1/settings.png)
-- [同尺寸 Bot 矩阵](docs/ui-baseline/0.8.1/canvas.png)
+- [同尺寸 Bot 矩阵](docs/ui-baseline/0.8.1/matrix.png)
+- [直接点击头像选择动态角色](docs/ui-baseline/0.8.1/characters.png)
+- [打开工作区后的紧凑布局](docs/ui-baseline/0.8.1/compact-work-drawer.png)
+- [矩阵与动态角色接入验收](docs/ui-baseline/0.8.1/matrix-refinement.json)
 - [源码、安装包与验收记录](docs/ui-baseline/0.8.1/verification.json)
 
 ## 必须保留
