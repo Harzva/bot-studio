@@ -11,7 +11,7 @@
     "version": "0.0.4",
     "iteration": 4,
     "stage": "preview",
-    "status": "verified",
+    "status": "released",
     "date": "2026-10-18",
     "repository": "https://github.com/Harzva/openbot",
     "repositoryVisibility": "private",
@@ -91,13 +91,16 @@
       {
         "kind": "macOS-arm64-dmg",
         "file": "OpenBot-0.0.4-arm64.dmg",
-        "status": "verified",
-        "sha256": "6862a8d1030e42fc89fae0252db84d9bf9fb7e7c71739ccb0dc72f9093ece054"
+        "status": "local-delivered",
+        "sha256": "6862a8d1030e42fc89fae0252db84d9bf9fb7e7c71739ccb0dc72f9093ece054",
+        "bytes": 158032932
       },
       {
         "kind": "source-archive",
         "file": "OpenBot-0.0.4-source.zip",
-        "status": "pending"
+        "status": "local-delivered",
+        "bytes": 3533401,
+        "sha256": "947a9b59ec4c40855fd67cce2565371774dc6b3c55deffaf0ec777b1d1ca66fc"
       }
     ],
     "limitations": [
@@ -111,7 +114,62 @@
     "runtimeSourceCommit": "b103cbd874136ad86cea0df086dddab00d64c8aa",
     "sourceSha256": "1f1efacfe5efa6dad927abac6aebe083e917f0bb3336d1df742569fef8610e96",
     "productionSha256": "74ea31aa2b4720cc816da314c860a447fe23c28b2d680a8280ef59ce1225e50b",
-    "acceptanceDecision": "Publish preview of deterministic observation and evidence hardening; real-provider suite remains FAILED 7/8 because Qwen visual task exceeded requested click count. Do not claim all vision scenarios pass."
+    "acceptanceDecision": "Publish preview of deterministic observation and evidence hardening; real-provider suite remains FAILED 7/8 because Qwen visual task exceeded requested click count. Do not claim all vision scenarios pass.",
+    "sourceCommit": "09247111a5b2c5e57426734c5f1070add891541b",
+    "sourceRef": "refs/tags/v0.0.4",
+    "tag": "v0.0.4",
+    "deliveredAt": "2026-10-18T03:32:20.374142+00:00",
+    "delivery": {
+      "kind": "local",
+      "status": "delivered",
+      "directory": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/outputs",
+      "assetsVerified": true,
+      "assets": [
+        {
+          "name": "OpenBot-0.0.4-arm64.dmg",
+          "size": 158032932,
+          "sha256": "6862a8d1030e42fc89fae0252db84d9bf9fb7e7c71739ccb0dc72f9093ece054"
+        },
+        {
+          "name": "OpenBot-0.0.4-source.zip",
+          "size": 3533401,
+          "sha256": "947a9b59ec4c40855fd67cce2565371774dc6b3c55deffaf0ec777b1d1ca66fc"
+        },
+        {
+          "name": "OpenBot-0.0.4-verification.json",
+          "size": 18773,
+          "sha256": "0ba14492d12a98360046fe0ad77c5b775a35c34b73afe9fef3a0ec13b95b248b"
+        },
+        {
+          "name": "OpenBot-0.0.4-live-tests.json",
+          "size": 6369,
+          "sha256": "0adef4753e8634e1d8c99c6c5011fedd3da204f1d102d2a1698a60c760379295"
+        },
+        {
+          "name": "OpenBot-0.0.4-notes.txt",
+          "size": 2970,
+          "sha256": "735103ac35c8a8b2350353aaebd008a2f6d1aae554bc7e8c0e1057dea4889f14"
+        },
+        {
+          "name": "OpenBot-0.0.4-preview.png",
+          "size": 196883,
+          "sha256": "fd55472935a621d1f046f8b0f36e09f92a21d7829d4cac4e6e660278a8ea226c"
+        },
+        {
+          "name": "OpenBot-0.0.4-SHA256SUMS.txt",
+          "size": 557,
+          "sha256": "394c111660a9a8bb6b5d13c2daaf227bc7045e745ab6f7a0b58aa97dcf137638"
+        }
+      ]
+    },
+    "publication": {
+      "status": "deferred",
+      "reason": "User requested local Git only; do not push or upload future versions without a new request.",
+      "releaseCreated": false,
+      "releaseAssetsUploaded": false,
+      "sourceSyncedBeforeLocalOnlyInstruction": true,
+      "remoteSourceCommit": "09247111a5b2c5e57426734c5f1070add891541b"
+    }
   },
   "history": [
     {
@@ -506,6 +564,7 @@
     "lastPlannedVersion": "0.0.100",
     "createTagsInAdvance": false,
     "countEmptyCommitsAsIterations": false,
-    "rule": "Only actual changed, verified and delivered iterations count. Iteration 100 does not automatically authorize 1.0.0."
+    "rule": "Only actual changed, verified and delivered iterations count. Iteration 100 does not automatically authorize 1.0.0.",
+    "remotePublicationPolicy": "Local Git only until the user explicitly requests remote publication."
   }
 }

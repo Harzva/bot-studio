@@ -2,7 +2,7 @@
 
 OpenBot 是面向个人的开源 AI 机器人工作台：每个机器人拥有独立的人设、对话、记忆与文件空间，可以连接 OpenAI 兼容模型，也可以把聊天或任务交给本机已经安装的智能体。
 
-当前 **0.0.4 预览版已完成独立验证**，重点补强动作后的屏幕观察与失败恢复；确定性检查通过，真实服务套件仍为 **FAILED，7/8**，存在已知模型决策限制，尚未登记发布。最近已发布 **0.0.3 预览版**，包含轻量 Pi Adapter、逐 Bot Harness 选择与组合健康检测；[GitHub Release](https://github.com/Harzva/openbot/releases/tag/v0.0.3) 与[发布清单](releases/manifest.json)记录产物和验收结果。尚未达到未来 **1.0.0 正式版**的成熟度。现有多 Bot 浏览器工作屏幕、人工接管与交还、视觉工具执行、持久审计及命名 API 配置继续保留；共享仓库与自建节点仍未完成真实云服务器长时间运行与多设备同步验收。
+当前 **0.0.4 预览版已本地交付**，重点补强动作后的屏幕观察与失败恢复；确定性检查通过，真实服务套件仍为 **FAILED，7/8**，存在已知模型决策限制。本轮先维护本地 Git，GitHub Release 附件按用户要求暂缓。最近的 GitHub 发布为 **0.0.3 预览版**，包含轻量 Pi Adapter、逐 Bot Harness 选择与组合健康检测；[GitHub Release](https://github.com/Harzva/openbot/releases/tag/v0.0.3) 与[发布清单](releases/manifest.json)记录产物和验收结果。尚未达到未来 **1.0.0 正式版**的成熟度。现有多 Bot 浏览器工作屏幕、人工接管与交还、视觉工具执行、持久审计及命名 API 配置继续保留；共享仓库与自建节点仍未完成真实云服务器长时间运行与多设备同步验收。
 
 这是独立实现的开源应用，不是 xAI 官方客户端。原版 Grok Bot 的静态取证仅用于理解行为与架构，没有把其专有代码放入本项目。
 
@@ -18,13 +18,13 @@ OpenBot 的 open 也包含执行环境的选择权：可以在自己的 Mac、�
 
 ## 版本记录与迭代
 
-当前源码仓库为 [Harzva/openbot](https://github.com/Harzva/openbot)（私有）。当前编号为 **0.0.4 预览版（第 4 次迭代，验证结果已登记、发布待完成）**；最近已发布 0.0.3，为第 3 次实际交付。0.0.2 的发布记录与产物原样保留。版本记录见 [CHANGELOG](CHANGELOG.md)、[编号与交付规则](docs/versioning.md)及[发布清单](releases/manifest.json)。此前冻结的 `OpenBot-0.1.0-*` 是旧编号的历史交付物，保留原文件、版本标识和校验值；0.0.3 已从本轮源码重新构建并登记独立证据，通过验收与已发布分别记录。
+当前源码仓库为 [Harzva/openbot](https://github.com/Harzva/openbot)（私有）。当前编号为 **0.0.4 预览版（第 4 次实际交付，本地）**；最近已发布 0.0.3，为第 3 次实际交付。0.0.2 的发布记录与产物原样保留。版本记录见 [CHANGELOG](CHANGELOG.md)、[编号与交付规则](docs/versioning.md)及[发布清单](releases/manifest.json)。此前冻结的 `OpenBot-0.1.0-*` 是旧编号的历史交付物，保留原文件、版本标识和校验值；0.0.3 已从本轮源码重新构建并登记独立证据，通过验收与已发布分别记录。
 
 通往 1.0.0 计划进行 100 次真实迭代，每次以实际变更、验证和交付登记。0.0.4 已登记独立验证与已知失败，发布状态单独记录；后续 `0.0.5` 至 `0.0.100` 为规划范围，不预造标签、空提交或完成记录；第 100 次也须通过完整验收，才考虑发布 1.0.0。阶段方向见[路线图](docs/roadmap.md)。
 
 ## 安装与首次使用
 
-最近已发布安装包 [OpenBot-0.0.3-arm64.dmg](https://github.com/Harzva/openbot/releases/download/v0.0.3/OpenBot-0.0.3-arm64.dmg) 已上传至私有仓库的预览发布，适用于 Apple 芯片 Mac。打开后将 OpenBot 拖入 Applications，再从 Applications 启动。
+本轮本地安装包为 `OpenBot-0.0.4-arm64.dmg`，产物目录与校验值见[发布清单](releases/manifest.json)。GitHub 附件暂缓上传。适用于 Apple 芯片 Mac。打开后将 OpenBot 拖入 Applications，再从 Applications 启动。
 
 当前预览包使用本地 ad-hoc 签名，未进行 Apple Developer ID 公证。首次运行可在系统提供的“隐私与安全性”入口确认打开；本项目不要求关闭 Gatekeeper，也不要求删除系统隔离属性。
 

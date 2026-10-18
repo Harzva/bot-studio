@@ -1,6 +1,6 @@
 # Computer Use 的动作与观察
 
-状态：0.0.4 预览版的独立验证已登记；确定性检查通过，真实服务套件仍为 FAILED 7/8。当前尚未登记发布。最终结果见 [0.0.4 验证记录](../releases/0.0.4-verification.json)，发布状态以[发布清单](../releases/manifest.json)为准。
+状态：0.0.4 预览版的独立验证已登记；确定性检查通过，真实服务套件仍为 FAILED 7/8。当前已本地交付，GitHub Release 附件按用户要求暂缓。最终结果见 [0.0.4 验证记录](../releases/0.0.4-verification.json)，发布状态以[发布清单](../releases/manifest.json)为准。
 
 ## 修复的问题
 
