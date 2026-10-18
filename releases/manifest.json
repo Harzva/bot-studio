@@ -11,7 +11,7 @@
     "version": "0.0.4",
     "iteration": 4,
     "stage": "preview",
-    "status": "candidate",
+    "status": "verified",
     "date": "2026-10-18",
     "repository": "https://github.com/Harzva/openbot",
     "repositoryVisibility": "private",
@@ -32,34 +32,86 @@
     },
     "validation": {
       "unit": {
-        "status": "pending"
+        "status": "passed",
+        "passed": 543,
+        "total": 543,
+        "command": "npm test",
+        "evidence": "releases/0.0.4-verification.json"
       },
       "web": {
-        "status": "pending"
+        "status": "passed",
+        "passed": 87,
+        "total": 87,
+        "command": "npm run test:web",
+        "evidence": "releases/0.0.4-verification.json"
       },
       "packagedNative": {
-        "status": "pending"
+        "status": "passed",
+        "passed": 16,
+        "total": 16,
+        "command": "npm run test:computer-use",
+        "evidence": "releases/0.0.4-verification.json"
       },
       "packagedObservation": {
-        "status": "pending"
+        "status": "passed",
+        "passed": 8,
+        "total": 8,
+        "command": "npm run test:observation",
+        "evidence": "releases/0.0.4-verification.json"
       },
       "appSmoke": {
-        "status": "pending"
+        "status": "passed",
+        "passed": 100,
+        "failed": 0,
+        "command": "npm run test:app",
+        "evidence": "releases/0.0.4-verification.json"
       },
       "releaseIntegrity": {
-        "status": "pending"
+        "status": "passed",
+        "command": "npm run test:release",
+        "evidence": "releases/0.0.4-verification.json",
+        "checks": [
+          "runtime source/ASAR fingerprint",
+          "87 production dependency packages",
+          "ad-hoc signature",
+          "DMG integrity",
+          "read-only mounted App matches build"
+        ]
       },
       "packagedLiveProviders": {
-        "status": "pending"
+        "status": "failed",
+        "passed": 7,
+        "total": 8,
+        "failed": 1,
+        "command": "npm run test:live",
+        "evidence": "releases/0.0.4-verification.json"
       }
     },
-    "artifacts": [],
+    "artifacts": [
+      {
+        "kind": "macOS-arm64-dmg",
+        "file": "OpenBot-0.0.4-arm64.dmg",
+        "status": "verified",
+        "sha256": "6862a8d1030e42fc89fae0252db84d9bf9fb7e7c71739ccb0dc72f9093ece054"
+      },
+      {
+        "kind": "source-archive",
+        "file": "OpenBot-0.0.4-source.zip",
+        "status": "pending"
+      }
+    ],
     "limitations": [
       "Browser work screens remain Chromium rather than full operating-system desktops.",
       "An ordered post-input repaint does not prove arbitrary timers, network effects or business completion, nor exactly-once outcomes.",
       "Cancellation while the underlying input is still unacknowledged can leave the external effect uncertain; no automatic replay is attempted.",
-      "Full marketplaces, DeepSeek Harness adapter, standalone framework updater, remote screen execution and full L3/L4 acceptance remain pending."
-    ]
+      "Full marketplaces, DeepSeek Harness adapter, standalone framework updater, remote screen execution and full L3/L4 acceptance remain pending.",
+      "Qwen3.7-plus visual acceptance FAILED: a second model reply requested another identical click despite an updated completed-state image. The real-provider suite is 7/8; no green rerun is substituted."
+    ],
+    "verifiedAt": "2026-10-18T03:23:26.885959+00:00",
+    "runtimeSourceCommit": "b103cbd874136ad86cea0df086dddab00d64c8aa",
+    "sourceSha256": "1f1efacfe5efa6dad927abac6aebe083e917f0bb3336d1df742569fef8610e96",
+    "productionSha256": "74ea31aa2b4720cc816da314c860a447fe23c28b2d680a8280ef59ce1225e50b",
+    "acceptanceDecision": "Publish preview of deterministic observation and evidence hardening; real-provider suite remains FAILED 7/8 because Qwen visual task exceeded requested click count. Do not claim all vision scenarios pass."
   },
   "history": [
     {

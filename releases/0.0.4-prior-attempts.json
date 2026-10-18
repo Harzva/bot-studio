@@ -1,0 +1,145 @@
+{
+  "version": "0.0.4",
+  "sourceSha256": "1f1efacfe5efa6dad927abac6aebe083e917f0bb3336d1df742569fef8610e96",
+  "initialPackagedObservation": {
+    "version": "0.0.4",
+    "environment": "Real Electron/Chromium, owned localhost pages; deterministic barrier fault injection; no model or paid requests",
+    "generatedAt": "2026-10-18T03:20:18.859Z",
+    "results": [
+      {
+        "name": "native observation acceptance",
+        "ok": false,
+        "error": "electronApplication.evaluate: AssertionError: 截不到画面（页面可能还没渲染出来）\n\nfalse !== true\n\n    at frame (eval at evaluate (:311:30), <anonymous>:20:14)\n    at eval (eval at evaluate (:311:30), <anonymous>:46:17)\n    at async eval (eval at evaluate (:311:30), <anonymous>:44:14)\n    at async <anonymous>:337:30"
+      }
+    ],
+    "passed": 0,
+    "failed": 1
+  },
+  "initialLog": "\n> openbot@0.0.4 test:observation\n> node test/screen-observation.e2e.js\n\nelectronApplication.evaluate: AssertionError: 截不到画面（页面可能还没渲染出来）\n\nfalse !== true\n\n    at frame (eval at evaluate (:311:30), <anonymous>:20:14)\n    at eval (eval at evaluate (:311:30), <anonymous>:46:17)\n    at async eval (eval at evaluate (:311:30), <anonymous>:44:14)\n    at async <anonymous>:337:30\n    at /Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.0.4-dev/test/screen-observation.e2e.js:38:29\n0/1 passed\n",
+  "correctedPackagedObservation": {
+    "version": "0.0.4",
+    "environment": "Real Electron/Chromium, owned localhost pages; deterministic barrier fault injection; no model or paid requests",
+    "generatedAt": "2026-10-18T03:21:44.531Z",
+    "results": [
+      {
+        "name": "真实 Chromium 初始观察建立独立屏幕许可",
+        "ok": true,
+        "evidence": {
+          "alpha": {
+            "generation": 1,
+            "inputRevision": 0,
+            "observedRevision": 0,
+            "paintSequence": 1,
+            "observationSource": "capture-page",
+            "imageSha256": "7d2c4c5b96b830563f1c6692f1e790fdc54c483e6b972a45508693061b147323"
+          },
+          "beta": {
+            "generation": 1,
+            "inputRevision": 0,
+            "observedRevision": 0,
+            "paintSequence": 0,
+            "observationSource": "capture-page",
+            "imageSha256": "7d2c4c5b96b830563f1c6692f1e790fdc54c483e6b972a45508693061b147323"
+          },
+          "initialCaptureAttempts": {
+            "observe_alpha": 1,
+            "observe_beta": 1
+          }
+        }
+      },
+      {
+        "name": "输入消耗许可，立即重复输入和人工预览均不能续用旧观察",
+        "ok": true,
+        "evidence": {
+          "appliedRevision": 1,
+          "rejected": "SCREEN_NEEDS_OBSERVATION",
+          "observedRevision": null
+        }
+      },
+      {
+        "name": "真实点击恰好一次，动作后新重绘才建立新的观察许可",
+        "ok": true,
+        "evidence": {
+          "generation": 1,
+          "inputRevision": 1,
+          "observedRevision": 1,
+          "paintSequence": 3,
+          "observationSource": "post-input-paint",
+          "imageSha256": "6ff0fef948f238f3554e3efc0590a1df8b18d58e4d487a894f28570ddd92008f",
+          "targetClicks": 1
+        }
+      },
+      {
+        "name": "无页面变化的输入也可通过后续真实重绘重新观察",
+        "ok": true,
+        "evidence": {
+          "generation": 1,
+          "inputRevision": 2,
+          "observedRevision": 2,
+          "paintSequence": 5,
+          "observationSource": "post-input-paint",
+          "imageSha256": "1e25de45c18303de2f377e6e6dda936702df9aaadd4dfc9220a29b5586371b2c",
+          "targetClicks": 1
+        }
+      },
+      {
+        "name": "一屏等待观察时另一屏继续，接管立即废弃在途观察",
+        "ok": true,
+        "evidence": {
+          "alphaCode": "STALE_SCREEN",
+          "beta": {
+            "generation": 1,
+            "inputRevision": 1,
+            "observedRevision": 1,
+            "paintSequence": 3,
+            "observationSource": "post-input-paint",
+            "imageSha256": "6ff0fef948f238f3554e3efc0590a1df8b18d58e4d487a894f28570ddd92008f"
+          },
+          "betaClicks": 1
+        }
+      },
+      {
+        "name": "交还后重新重绘并绑定新控制代次，迟到旧结果不能授权",
+        "ok": true,
+        "evidence": {
+          "generation": 3,
+          "inputRevision": 3,
+          "observedRevision": 3,
+          "paintSequence": 6,
+          "observationSource": "post-input-paint",
+          "imageSha256": "1e25de45c18303de2f377e6e6dda936702df9aaadd4dfc9220a29b5586371b2c"
+        }
+      },
+      {
+        "name": "取消在途观察后保持许可失效，不能再发输入",
+        "ok": true,
+        "evidence": {
+          "code": "ABORTED",
+          "inputRevision": 4,
+          "observedRevision": null
+        }
+      },
+      {
+        "name": "关闭废弃在途画面，重开屏幕不继承旧输入许可",
+        "ok": true,
+        "evidence": {
+          "code": "SCREEN_CLOSED",
+          "reopened": {
+            "generation": 5,
+            "inputRevision": 0,
+            "observedRevision": 0,
+            "paintSequence": 0,
+            "observationSource": "capture-page",
+            "imageSha256": "7d2c4c5b96b830563f1c6692f1e790fdc54c483e6b972a45508693061b147323"
+          },
+          "targetClicks": 0,
+          "initialCaptureAttempts": 1
+        }
+      }
+    ],
+    "passed": 8,
+    "failed": 0
+  },
+  "interpretation": "The initial fixture assumed navigate completion meant a frame was ready. Startup-only EMPTY_SCREEN waiting was bounded to five seconds; post-input actions and observations were not retried. The same runtime binary subsequently passed 8/8. Parallel startup is context, not an established cause.",
+  "developmentAudit": "Before final build, an input-in-flight timeout probe exposed missing side-effect evidence. A shared state now marks attempted dispatch synchronously at the actual input boundary; focused regression and final unit tests verify the closure."
+}
