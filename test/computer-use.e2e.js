@@ -84,6 +84,13 @@ const server = http.createServer(async (req, res) => {
       if (n === 2) { assert(frames.length, 'cross-bot screen observation'); scopeGated = res; return; }
       throw new Error('主角色撤销后，旧轮次不应再次请求模型或传入屏幕截图');
     }
+    // 真实失败形态的替身：模型在已经点过、画面也已经变过的按钮上再点同一坐标。
+    if (model === 'fixture-repeat') {
+      if (n === 1) return reply(res, [call('screen_open', { botId: 'repeat', url: origin + '/alpha' })]);
+      if (n === 2) return reply(res, [call('screen_click', { botId: 'repeat', x: 150, y: 105 })]);
+      if (n === 3) return reply(res, [call('screen_click', { botId: 'repeat', x: 150, y: 105 })]);
+      return reply(res, null, '这个坐标已经点过了，页面上计数已经变了。');
+    }
     reply(res, null, '本地验收服务');
   } catch (e) { console.error('FIXTURE_PROVIDER_ERROR ' + e.message); res.writeHead(500); res.end(JSON.stringify({ error: { message: e.message } })); }
 });
@@ -94,7 +101,8 @@ const server = http.createServer(async (req, res) => {
     temperature: 0, messages: [], files: [], skills: [], memory: { profile: '', journal: [] }, channels: {} });
   fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ apiKey: 'fixture-key', baseUrl: origin + '/v1' }), { mode: 0o600 });
   fs.writeFileSync(path.join(dir, 'bots.json'), JSON.stringify({ version: 3, primaryBotId: 'alpha', activeId: 'alpha', bots: [make('alpha', 'fixture-a', '环环 · Alpha'),
-    make('beta', 'fixture-b', '芽芽 · Beta'), make('denied', 'fixture-deny', '权限验证')], shared: { files: [], skills: [] } }));
+    make('beta', 'fixture-b', '芽芽 · Beta'), make('denied', 'fixture-deny', '权限验证'),
+    make('repeat', 'fixture-repeat', '复读 · 重复点击')], shared: { files: [], skills: [] } }));
   const env = { ...process.env, OPENBOT_USERDATA: dir, OPENBOT_AGENT_ENGINE: 'pi' }; delete env.ELECTRON_RUN_AS_NODE; delete env.NODE_OPTIONS;
   const executable = process.env.OPENBOT_E2E_APP;
   const launch = () => _electron.launch({ executablePath: executable || require('electron'), args: executable ? [] : [root], cwd: root, env, timeout: 20000 });
@@ -200,6 +208,17 @@ const server = http.createServer(async (req, res) => {
       ['canceled', 'failed'].includes(scopeAfterHandback.status) && counts['fixture-scope'] === 2 &&
       await bPage.locator('#counter').innerText() === betaCountBeforeRevocation &&
       (await page.evaluate(() => window.grokbot.loadState())).primaryBotId === 'beta');
+    // 动作预算：在真 Electron 里跑一遍「看到新画面又点同一坐标」——0.0.3 真实模型矩阵
+    // 那次 FAILED 7/8 的形态，现在必须在执行前被拦，并且账单可查。
+    await chat('repeat');
+    await until(() => page.evaluate(async () => (await window.grokbot.auditList({ limit: 200 })).runs.some(r => r.botId === 'repeat' && r.status === 'done')), 'repeat run done', 30000);
+    const repeatPage = app.windows().filter(p => p.url().endsWith('/alpha')).at(-1);
+    const repeatAudit = await page.evaluate(() => window.grokbot.auditList({ limit: 200 }));
+    const repeatRun = repeatAudit.runs.find(r => r.botId === 'repeat');
+    record('动作预算：同一坐标第二次点击在执行前被拦，画面只变一次且账单可查',
+      await repeatPage.locator('#counter').innerText() === '1' &&
+      repeatAudit.events.some(e => e.botId === 'repeat' && e.code === 'ACTION_BUDGET') &&
+      repeatRun.actions === 1 && counts['fixture-repeat'] === 4);
     await page.screenshot({ path: path.join(output, 'computer-use-desktop.png') });
     await page.locator('#btn-settings').click();
     await page.locator('#set-show-progress').uncheck();
@@ -212,7 +231,7 @@ const server = http.createServer(async (req, res) => {
     app = await launch(); page = await app.firstWindow(); await page.waitForSelector('.bot-item');
     const restored = await page.evaluate(() => window.grokbot.auditList({ limit: 200 }));
     const reloaded = await page.evaluate(() => window.grokbot.loadState());
-    record('冷启动恢复主Bot、执行结论和审计，未自动重跑', reloaded.primaryBotId === 'beta' && restored.runs.length === 5 && counts['fixture-a'] === 4 && counts['fixture-scope'] === 2 && reloaded.bots.find(b => b.id === 'beta').harness === 'legacy');
+    record('冷启动恢复主Bot、执行结论和审计，未自动重跑', reloaded.primaryBotId === 'beta' && restored.runs.length === 6 && counts['fixture-a'] === 4 && counts['fixture-scope'] === 2 && reloaded.bots.find(b => b.id === 'beta').harness === 'legacy');
     await page.locator('#btn-settings').click();
     record('显示偏好经真实IPC落盘并在冷启动后恢复', !await page.locator('#set-show-progress').isChecked() && await page.locator('#set-show-tool-details').isChecked());
     fs.writeFileSync(path.join(output, 'computer-use-receipt.json'), JSON.stringify({ ok: true, version: require('../package.json').version,

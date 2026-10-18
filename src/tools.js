@@ -20,6 +20,9 @@
  */
 'use strict';
 
+const crypto = require('crypto');
+const { createActionBudget } = require('./action-budget');
+
 const LIMITS = {
   maxSteps: 8,          // 一轮对话最多几个「模型 → 工具」往返
   maxErrors: 3,         // 连续工具出错上限，超了就停（模型在瞎试）
@@ -434,7 +437,17 @@ const SCREEN_ACTIONS = [
 ];
 for (const spec of SCREEN_ACTIONS) TOOLS.push({
   name: spec.name, title: spec.title, risk: RISK.confirm, desc: spec.desc,
-  params: { type: 'object', properties: { botId: { type: 'string' }, ...spec.fields }, required: ['botId', ...spec.required], additionalProperties: false },
+  params: {
+    type: 'object',
+    properties: {
+      botId: { type: 'string' },
+      ...spec.fields,
+      // 同一个动作重复做时要用它说明依据；预算闸门认这个字段，工具本身不看。
+      because: { type: 'string', maxLength: 200, description: '可选：如果这是重复的同一个动作，写清楚为什么还要做一次' }
+    },
+    required: ['botId', ...spec.required],
+    additionalProperties: false
+  },
   run: async (args, deps, context) => {
     const action = { type: spec.type };
     for (const key of Object.keys(spec.fields)) action[key] = args[key];
@@ -604,6 +617,32 @@ function canonical(value) {
   return JSON.stringify(value);
 }
 
+const SCREEN_KIND = { screen_click: 'click', screen_type: 'type', screen_key: 'key', screen_scroll: 'scroll' };
+
+/** 截图指纹：只回答「画面变没变」，不做图像理解、不落盘 */
+function frameId(image) {
+  return crypto.createHash('sha256').update(image).digest('hex').slice(0, 16);
+}
+
+/** 动作的可读标签：不带输入正文（可能含敏感内容），只用来跟人解释 */
+function budgetLabel(name, args) {
+  const kind = SCREEN_KIND[normalizeName(name)] || 'other';
+  const a = args || {};
+  if (kind === 'click') return '点击 (' + a.x + ', ' + a.y + ')';
+  if (kind === 'key') return '按键 ' + a.key;
+  if (kind === 'scroll') return '滚动 ' + a.dy;
+  if (kind === 'type') return '输入文字';
+  return '操作';
+}
+
+/** 预算只认动作本身；because 是理由，不参与动作身份，也不进重复调用判定 */
+function withoutReason(args) {
+  if (!args || typeof args !== 'object' || !Object.hasOwn(args, 'because')) return args || {};
+  const rest = { ...args };
+  delete rest.because;
+  return rest;
+}
+
 function isFailed(value) {
   return value && typeof value === 'object' && (value.ok === false || (typeof value.error === 'string' && value.error.trim().length > 0));
 }
@@ -717,6 +756,10 @@ function createToolPolicy(opts) {
   const screenInputs = new Set();
   // A model ending its batch does not make an unobserved input safe to repeat.
   const missingObservations = new Set();
+  // 结构化动作预算：同一动作在同一轮任务里的次数上限（不因新回合清零）。
+  const budget = createActionBudget(o.actionBudget);
+  // 每个屏幕最近一帧的指纹，用来判断「这个动作到底有没有改变画面」。
+  const frames = new Map();
   let steps = 0, errors = 0, lastSig = '', repeats = 0, text = '', usage = null, stop = 'done';
   let observations = [];
   const policy = {
@@ -770,12 +813,23 @@ function createToolPolicy(opts) {
       rememberSecrets(args, secrets);
       if (name === 'screen_type' && typeof args.text === 'string') secrets.add(args.text);
       const summary = summarizeCall(name, args);
-      const sig = name + ':' + (parsed.ok ? canonical(args) : raw.function.arguments);
+      // 重复判定与动作预算都只认动作本身：写明理由不等于换了动作。
+      const effectArgs = screenInput ? withoutReason(args) : args;
+      const sig = name + ':' + (parsed.ok ? canonical(effectArgs) : raw.function.arguments);
+      const actionKind = SCREEN_KIND[name] || 'other';
+      // 动作前的画面指纹：执行完要拿它判断「这一下到底有没有改变画面」。
+      const beforeFrame = screenInput ? frames.get(args.botId) : null;
+      const budgetDecision = screenInput && parsed.ok
+        ? budget.check(actionKind, sig, { label: budgetLabel(name, args), because: args.because })
+        : null;
       emit({ type: 'call', id: callId, name, title: tool ? tool.title : name, risk: tool ? tool.risk : RISK.danger, args, summary });
       repeats = sig === lastSig ? repeats + 1 : 1;
       lastSig = sig;
       let outcome;
-      if (repeats >= repeatLimit) {
+      // 屏幕输入的重复交给动作预算按类别判：点击/输入一次、按键三次、滚动六次，
+      // 画面没变化还重复则更早拦。这里的一次性闸门只管其它工具，避免「第三下滚动」
+      // 这种正常操作被当成原地打转。
+      if (repeats >= repeatLimit && !screenInput) {
         stop = 'loop';
         outcome = { ok: false, error: '同一个调用已经连续重复出现 ' + repeats + ' 次，已在执行前停止，请说明卡在哪里。', code: 'REPEAT_LIMIT' };
       } else if (!tool) outcome = { ok: false, error: '没有这个工具：' + name + '。可用工具见系统说明。', code: 'UNKNOWN_TOOL' };
@@ -789,6 +843,10 @@ function createToolPolicy(opts) {
           outcome = { ok: false, error: '[OBSERVATION_REQUIRED] 本批次已向此屏幕发送输入；请先查看新截图，再在下一轮决定是否需要继续操作。', code: 'OBSERVATION_REQUIRED' };
         } else if (screenInput && missingObservations.has(args.botId)) {
           outcome = { ok: false, error: '[SCREEN_NEEDS_OBSERVATION] 上次动作已发出，尚未取得有效新画面；先调用 screen_capture 核查，再决定下一步，勿直接重复动作。', code: 'SCREEN_NEEDS_OBSERVATION' };
+        } else if (budgetDecision && !budgetDecision.ok) {
+          // 结构化预算：先在执行前挡住，再让模型知道该怎么改，而不是让它无限重试。
+          outcome = { ok: false, code: budgetDecision.code, error: budgetDecision.message };
+          if (budgetDecision.fatal) stop = 'action-budget';
         } else if (denied.has(sig)) {
           outcome = { ok: false, error: '该操作本轮已被拒绝，不能再次请求或执行，请改用其它方式。', code: 'ALREADY_DENIED' };
           emit({ type: 'denied', id: callId, name, reason: outcome.error });
@@ -804,6 +862,12 @@ function createToolPolicy(opts) {
             outcome = { ok: false, error: '用户没有同意这次操作（' + decision.reason + '），不要重试同一件事，换别的方式或直接问用户。', code: 'DENIED' };
           } else {
             if (screenInput) screenInputs.add(args.botId);
+            if (budgetDecision && budgetDecision.escalated) {
+              // 越界是有记录的越界：谁在什么理由下多做了这个动作，要能查。
+              emit({ type: 'budget', id: callId, name, label: budgetDecision.label, escalated: true, reason: budgetDecision.reason,
+                used: budgetDecision.used, limit: budgetDecision.limit,
+                summary: '动作预算：「' + budgetDecision.label + '」已经做过 ' + budgetDecision.used + ' 次，这次按理由放行' });
+            }
             const context = { ...(o.context || {}), callId, toolName: name };
             try { outcome = await execute(tool, args, deps, o.signal, toolTimeoutMs, context); }
             catch (error) {
@@ -816,10 +880,15 @@ function createToolPolicy(opts) {
           }
         }
       }
+      // 画面到底变没变：只对「动作之后拿到的新帧」判定，拿不到帧就不判空转。
+      let frameChanged = null;
       if (outcome.ok && name.startsWith('screen_')) {
         try {
           const image = observation(outcome.data);
           if (image) {
+            const nextFrame = frameId(image);
+            frameChanged = beforeFrame == null ? true : nextFrame !== beforeFrame;
+            frames.set(args.botId, nextFrame);
             observations.push({ url: image, metadata: redact(outcome.data) });
             missingObservations.delete(args.botId);
           } else if (screenInput && outcome.data && outcome.data.actionApplied) {
@@ -831,6 +900,9 @@ function createToolPolicy(opts) {
             ...(applied ? { data: { ...outcome.data, requiresObservation: true } } : {}) };
         }
       }
+      // 只有真的发出去的动作才记账；被闸门挡住的不算。
+      const applied = screenInput && (outcome.ok || !!(outcome.data && outcome.data.actionApplied));
+      if (applied) budget.record(actionKind, sig, { label: budgetLabel(name, args), changed: frameChanged == null ? undefined : frameChanged });
       if (screenInput && !outcome.ok && outcome.data && outcome.data.actionApplied) missingObservations.add(args.botId);
       const content = encodeResult(outcome.ok, outcome.ok ? outcome.data : outcome.error, secrets, outcome);
       messages.push({ role: 'tool', tool_call_id: callId, content });
@@ -849,7 +921,7 @@ function createToolPolicy(opts) {
     finish(error) {
       emit(error ? { type: 'final', stop: error.code === 'ABORTED' ? 'aborted' : 'error', steps, calls: calls.length, usage, code: error.code || 'ERROR' }
         : { type: 'final', stop, steps, calls: calls.length, usage });
-      return { text, stop, steps, calls, messages, usage };
+      return { text, stop, steps, calls, messages, usage, budget: budget.snapshot() };
     }
   };
   return policy;

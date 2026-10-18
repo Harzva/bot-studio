@@ -44,6 +44,17 @@ async function run() {
       assert.equal(recovered.list().usage.cost, null);
       assert.equal(recovered.list().usage.measuredRuns, 1);
     });
+    recovered.begin({ id: 'three', botId: 'c', model: 'vision' });
+    recovered.record({ runId: 'three', botId: 'c', type: 'budget', name: 'screen_click', label: '点击 (320, 180)', escalated: true,
+      reason: '确认框刚弹出来，同一位置是「确定」' });
+    recovered.finish('three', { status: 'done', stop: 'action-budget', steps: 3, budget: { used: 7, total: 24, actions: [] } });
+    check('动作预算：越界要留下理由，动作总数进账单，参数不落盘', () => {
+      const event = new ToolHistory(dir).list({ botId: 'c' }).events[0];
+      assert.equal(event.type, 'budget'); assert.equal(event.label, '点击 (320, 180)');
+      assert.equal(event.escalated, true); assert.equal(event.reason, '确认框刚弹出来，同一位置是「确定」');
+      const run = new ToolHistory(dir).list({ botId: 'c' }).runs[0];
+      assert.equal(run.actions, 7); assert.equal(run.actionLimit, 24); assert.equal(run.stop, 'action-budget');
+    });
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   return results;
 }

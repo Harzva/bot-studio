@@ -387,6 +387,7 @@ function runDesktopToolChat(event, streamId, req, bot, eff) {
           temperature: bot.temperature, messages, tools, signal, maxTokens: 2048 })
       }, driver.id);
       const notes = { 'max-steps': '达到本轮步骤上限，尚未完成的工作没有自动重跑。', loop: '检测到重复操作，已停止本轮执行。',
+        'action-budget': '本次任务的动作次数已达上限，已停止本轮；请说明做到哪一步，或交给人工接手。',
         'too-many-errors': '连续操作失败，已停止本轮执行。', 'tool-timeout': '工具超时，已停止本轮；请核查底层动作状态。' };
       const text = String(output.text || '').trim() + (notes[output.stop] ? '\n\n' + notes[output.stop] : '');
       const finalText = text.trim() || '本轮工具执行已结束，请查看操作记录。';
@@ -399,7 +400,7 @@ function runDesktopToolChat(event, streamId, req, bot, eff) {
         const saved = store.save(currentState); if (!saved.ok) throw new Error(saved.message);
       }
       if (output.stop !== 'done') controller.companionResult = 'interrupted';
-      toolHistory.finish(streamId, { status: output.stop === 'done' ? 'done' : 'stopped', stop: output.stop, usage: output.usage, steps: output.steps });
+      toolHistory.finish(streamId, { status: output.stop === 'done' ? 'done' : 'stopped', stop: output.stop, usage: output.usage, steps: output.steps, budget: output.budget });
       if (!event.sender.isDestroyed()) event.sender.send('llm:done', { streamId, text: finalText, usage: output.usage, model: bot.model, messageId, kind: 'tool-run' });
     } catch (error) {
       controller.companionResult = 'failed';

@@ -59,12 +59,15 @@ class ToolHistory {
   }
   record(event) {
     const e = { id: crypto.randomUUID(), at: Date.now() };
-    for (const key of ['runId', 'botId', 'type', 'name', 'title', 'risk', 'decision', 'code', 'approvalId']) {
+    for (const key of ['runId', 'botId', 'type', 'name', 'title', 'risk', 'decision', 'code', 'approvalId', 'label']) {
       if (event[key] != null) e[key] = String(event[key]).slice(0, 160);
     }
     if (event.callId || event.id) e.callId = String(event.callId || event.id).slice(0, 160);
     if (event.actionApplied != null) e.actionApplied = !!event.actionApplied;
     if (event.requiresObservation != null) e.requiresObservation = !!event.requiresObservation;
+    // 动作预算的越界要留下「为什么」，否则「可撤可查」只是口号。理由同样按既有规则裁剪。
+    if (event.escalated != null) e.escalated = !!event.escalated;
+    if (event.reason != null) e.reason = cleanArgs(String(event.reason));
     for (const key of ['inputRevision', 'observedRevision', 'paintSequence']) {
       const value = event.data && event.data[key];
       if (Number.isSafeInteger(value) && value >= 0) e[key] = value;
@@ -81,10 +84,18 @@ class ToolHistory {
     const run = this.data.runs.find(r => r.id === id);
     if (run) { run.usage = usageCounts(usage); this.persist(); }
   }
-  finish(id, { status = 'done', stop = '', usage = null, steps = 0 } = {}) {
+  finish(id, { status = 'done', stop = '', usage = null, steps = 0, budget = null } = {}) {
     const run = this.data.runs.find(r => r.id === id);
     if (run) {
       Object.assign(run, { status, stop, endedAt: Date.now(), steps, usage: usage ? usageCounts(usage) : run.usage || null });
+      // 只存总量与每类动作的次数，不存参数：账单要能复核「做了几个动作」。
+      if (budget && typeof budget === 'object') {
+        const total = Number(budget.used);
+        if (Number.isSafeInteger(total) && total >= 0) {
+          run.actions = total;
+          if (Number.isFinite(Number(budget.total))) run.actionLimit = Number(budget.total);
+        }
+      }
       this.persist();
     }
     return run;
