@@ -1,22 +1,22 @@
 {
   "schemaVersion": 1,
   "product": "OpenBot",
-  "numberingScheme": "preview-iteration-v1",
+  "numberingScheme": "semver-with-actual-iterations-v2",
   "target": {
     "version": "1.0.0",
     "plannedActualIterations": 100,
     "releaseByIterationCount": false
   },
   "current": {
-    "version": "0.0.7",
-    "iteration": 7,
+    "version": "0.1.0",
+    "iteration": 8,
     "stage": "preview",
-    "status": "released",
+    "status": "verified",
     "date": "2026-10-18",
     "features": [
-      "thin local ExecutionHost and browser ScreenDriver adapters",
-      "persistent task, host, approval and action lineage",
-      "fail-closed execution targets and per-turn native approval cancellation"
+      "API model selection in the existing first-connection dialog",
+      "cancel running and queued work when a Bot is deleted",
+      "recheck Bot existence before native dispatch"
     ],
     "framework": {
       "id": "pi",
@@ -28,74 +28,73 @@
     "validation": {
       "unit": {
         "status": "passed",
-        "passed": 665,
-        "total": 665,
-        "evidence": "releases/0.0.7-verification.json"
+        "passed": 668,
+        "total": 668,
+        "evidence": "releases/0.1.0-verification.json"
       },
       "web": {
         "status": "passed",
-        "passed": 92,
-        "total": 92,
-        "evidence": "releases/0.0.7-verification.json"
+        "passed": 102,
+        "total": 102,
+        "evidence": "releases/0.1.0-verification.json"
+      },
+      "packagedPrototype": {
+        "status": "passed",
+        "passed": 8,
+        "total": 8,
+        "evidence": "releases/0.1.0-verification.json"
       },
       "packagedNative": {
         "status": "passed",
         "passed": 18,
         "total": 18,
-        "evidence": "releases/0.0.7-verification.json"
+        "evidence": "releases/0.1.0-verification.json"
       },
       "packagedActionBudget": {
         "status": "passed",
         "passed": 15,
         "total": 15,
-        "evidence": "releases/0.0.7-verification.json"
+        "evidence": "releases/0.1.0-verification.json"
       },
       "packagedObservation": {
         "status": "passed",
         "passed": 8,
         "total": 8,
-        "evidence": "releases/0.0.7-verification.json"
+        "evidence": "releases/0.1.0-verification.json"
       },
       "appSmoke": {
         "status": "passed",
         "passed": 100,
         "total": 100,
-        "evidence": "releases/0.0.7-verification.json",
+        "evidence": "releases/0.1.0-verification.json",
         "failed": 0
       },
       "packagedLiveProviders": {
         "status": "passed",
         "passed": 8,
         "total": 8,
-        "evidence": "releases/0.0.7-verification.json",
+        "evidence": "releases/0.1.0-verification.json",
         "automaticReruns": 0,
         "maxModelRequests": 36
       },
       "releaseIntegrity": {
         "status": "passed",
         "dependencyCount": 87,
-        "evidence": "releases/0.0.7-verification.json"
+        "evidence": "releases/0.1.0-verification.json"
       }
     },
     "artifacts": [
       {
         "kind": "macOS-arm64-dmg",
-        "file": "OpenBot-0.0.7-arm64.dmg",
-        "status": "local-delivered",
-        "sha256": "fce43ed8bcc0b8308676b0fd633e57eecb3b5f6a9fdf6ee371cb57f810607394",
-        "bytes": 158376542
-      },
-      {
-        "kind": "source-archive",
-        "file": "OpenBot-0.0.7-source.zip",
-        "status": "local-delivered",
-        "sha256": "bfa61b83409b1cbd34634ac5c59a85f90db879e537335233601ac318e5ee8580",
-        "bytes": 3595554
+        "file": "OpenBot-0.1.0-arm64.dmg",
+        "status": "verified-local",
+        "sha256": "152d50557571f7c70a70ec545898dd16e4956469c0bdad5831c4937a6f433236",
+        "bytes": 158066193
       }
     ],
-    "sourceCommit": "5e0d39b1406491bb65b0e4a31a6af7e5d805da8a",
-    "sourceRef": "refs/tags/v0.0.7",
-    "tag": "v0.0.7",
+    "sourceCommit": null,
+    "sourceRef": null,
+    "tag": null,
     "publication": {
       "status": "deferred",
       "reason": "Local prototype first; no new request to publish.",
@@ -109,74 +108,11 @@
       "CLI internal tools are outside ACP approval audit visibility.",
       "Complete L3/L4 acceptance, marketplaces and framework updating remain pending."
     ],
-    "runtimeSourceCommit": "0ae030645014aa6b57444fc1279ad8b118a23ab9",
-    "sourceSha256": "681cc9a3e1159e0183665517e5c799848cca371980f66ada8e7ff486e15b985c",
-    "productionSha256": "74ea31aa2b4720cc816da314c860a447fe23c28b2d680a8280ef59ce1225e50b",
-    "deliveredAt": "2026-10-18T06:16:21.092299+00:00",
-    "delivery": {
-      "kind": "local",
-      "status": "delivered",
-      "directory": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/outputs",
-      "assetsVerified": true,
-      "assets": [
-        {
-          "name": "OpenBot-0.0.7-app-tests.log",
-          "size": 4946,
-          "sha256": "bfae29a4e72a37f59d20be8a802ce19e92ddfaab2d0e49a6d26f1ed5c34f31ea"
-        },
-        {
-          "name": "OpenBot-0.0.7-arm64.dmg",
-          "size": 158376542,
-          "sha256": "fce43ed8bcc0b8308676b0fd633e57eecb3b5f6a9fdf6ee371cb57f810607394"
-        },
-        {
-          "name": "OpenBot-0.0.7-live-tests.json",
-          "size": 5406,
-          "sha256": "fe00fae15dfa9268ad4ffbadad00f349a94a655deb85b09017ec939a98342ff9"
-        },
-        {
-          "name": "OpenBot-0.0.7-notes.txt",
-          "size": 2944,
-          "sha256": "573c74f050ab625f36e8dc90a6b86a1de8b31831afaf7a7e566eedba8131f627"
-        },
-        {
-          "name": "OpenBot-0.0.7-preview.png",
-          "size": 94192,
-          "sha256": "a1f73dfe5bbefb3e75a18dad0704214940c0aa59e519c2891ee236ded1419010"
-        },
-        {
-          "name": "OpenBot-0.0.7-prior-attempts.json",
-          "size": 2684,
-          "sha256": "aea39149bd4243eea7a00767b0fd48ddee0ccf422884c855a68f8ec232fc51b1"
-        },
-        {
-          "name": "OpenBot-0.0.7-source.zip",
-          "size": 3595554,
-          "sha256": "bfa61b83409b1cbd34634ac5c59a85f90db879e537335233601ac318e5ee8580"
-        },
-        {
-          "name": "OpenBot-0.0.7-unit-tests.log",
-          "size": 49577,
-          "sha256": "048ed2569bae5f8fbe984b8dc046d828863a52d87d07a6f93139c78ba774e463"
-        },
-        {
-          "name": "OpenBot-0.0.7-verification.json",
-          "size": 38841,
-          "sha256": "97f8ccc0abec7a93e17a709fef33944608f7bfb4c9de239631be4f9690bf2cac"
-        },
-        {
-          "name": "OpenBot-0.0.7-web-tests.log",
-          "size": 4478,
-          "sha256": "a5737349e4f2dec88ad38aa97c0378f551c81494f6ffeccb1f2df19399b1a6e6"
-        },
-        {
-          "name": "OpenBot-0.0.7-SHA256SUMS.txt",
-          "size": 940,
-          "sha256": "fbbd8b697f5cfff9de35c63b67855c8f205120f2236ac42c662966698f29120b"
-        }
-      ],
-      "integration": "Isolated local release branch; concurrent WorkBuddy main-worktree changes were left untouched."
-    }
+    "versionDecision": "User requested a direct move from 0.0.7 to 0.1.0. This is one actual iteration; skipped patch labels are not counted or created.",
+    "historicalArtifacts": "Earlier legacy-labelled OpenBot-0.1.0 files remain unchanged in outputs/. This iteration will be delivered separately in outputs/0.1.0-preview-8/.",
+    "runtimeSourceCommit": "ebfe54133fb290fc91306f637e77e659484f0c2b",
+    "sourceSha256": "8971288a76948f03342ac152f76c3e44c8fcbf01680914c07f9804e77b59ccf2",
+    "productionSha256": "74ea31aa2b4720cc816da314c860a447fe23c28b2d680a8280ef59ce1225e50b"
   },
   "history": [
     {
@@ -1066,17 +1002,188 @@
       "sourceSha256": "a597b3de69b251f8a83489b3c89dcd3587aa6f6d2d52eadab3eb103b98feb482",
       "productionSha256": "74ea31aa2b4720cc816da314c860a447fe23c28b2d680a8280ef59ce1225e50b",
       "deliveredAt": "2026-10-18T04:45:57.254745+00:00"
+    },
+    {
+      "version": "0.0.7",
+      "iteration": 7,
+      "stage": "preview",
+      "status": "released",
+      "date": "2026-10-18",
+      "features": [
+        "thin local ExecutionHost and browser ScreenDriver adapters",
+        "persistent task, host, approval and action lineage",
+        "fail-closed execution targets and per-turn native approval cancellation"
+      ],
+      "framework": {
+        "id": "pi",
+        "package": "@earendil-works/pi-agent-core",
+        "version": "1.3.0",
+        "adapterVersion": "0.1.0",
+        "updatePolicy": "verified-release"
+      },
+      "validation": {
+        "unit": {
+          "status": "passed",
+          "passed": 665,
+          "total": 665,
+          "evidence": "releases/0.0.7-verification.json"
+        },
+        "web": {
+          "status": "passed",
+          "passed": 92,
+          "total": 92,
+          "evidence": "releases/0.0.7-verification.json"
+        },
+        "packagedNative": {
+          "status": "passed",
+          "passed": 18,
+          "total": 18,
+          "evidence": "releases/0.0.7-verification.json"
+        },
+        "packagedActionBudget": {
+          "status": "passed",
+          "passed": 15,
+          "total": 15,
+          "evidence": "releases/0.0.7-verification.json"
+        },
+        "packagedObservation": {
+          "status": "passed",
+          "passed": 8,
+          "total": 8,
+          "evidence": "releases/0.0.7-verification.json"
+        },
+        "appSmoke": {
+          "status": "passed",
+          "passed": 100,
+          "total": 100,
+          "evidence": "releases/0.0.7-verification.json",
+          "failed": 0
+        },
+        "packagedLiveProviders": {
+          "status": "passed",
+          "passed": 8,
+          "total": 8,
+          "evidence": "releases/0.0.7-verification.json",
+          "automaticReruns": 0,
+          "maxModelRequests": 36
+        },
+        "releaseIntegrity": {
+          "status": "passed",
+          "dependencyCount": 87,
+          "evidence": "releases/0.0.7-verification.json"
+        }
+      },
+      "artifacts": [
+        {
+          "kind": "macOS-arm64-dmg",
+          "file": "OpenBot-0.0.7-arm64.dmg",
+          "status": "local-delivered",
+          "sha256": "fce43ed8bcc0b8308676b0fd633e57eecb3b5f6a9fdf6ee371cb57f810607394",
+          "bytes": 158376542
+        },
+        {
+          "kind": "source-archive",
+          "file": "OpenBot-0.0.7-source.zip",
+          "status": "local-delivered",
+          "sha256": "bfa61b83409b1cbd34634ac5c59a85f90db879e537335233601ac318e5ee8580",
+          "bytes": 3595554
+        }
+      ],
+      "sourceCommit": "5e0d39b1406491bb65b0e4a31a6af7e5d805da8a",
+      "sourceRef": "refs/tags/v0.0.7",
+      "tag": "v0.0.7",
+      "publication": {
+        "status": "deferred",
+        "reason": "Local prototype first; no new request to publish.",
+        "releaseCreated": false,
+        "releaseAssetsUploaded": false
+      },
+      "limitations": [
+        "Screens are Chromium browsers, not full OS desktops.",
+        "Local host identity belongs to a data installation, not globally unique hardware.",
+        "No remote host routing or native desktop driver is implemented.",
+        "CLI internal tools are outside ACP approval audit visibility.",
+        "Complete L3/L4 acceptance, marketplaces and framework updating remain pending."
+      ],
+      "runtimeSourceCommit": "0ae030645014aa6b57444fc1279ad8b118a23ab9",
+      "sourceSha256": "681cc9a3e1159e0183665517e5c799848cca371980f66ada8e7ff486e15b985c",
+      "productionSha256": "74ea31aa2b4720cc816da314c860a447fe23c28b2d680a8280ef59ce1225e50b",
+      "deliveredAt": "2026-10-18T06:16:21.092299+00:00",
+      "delivery": {
+        "kind": "local",
+        "status": "delivered",
+        "directory": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/outputs",
+        "assetsVerified": true,
+        "assets": [
+          {
+            "name": "OpenBot-0.0.7-app-tests.log",
+            "size": 4946,
+            "sha256": "bfae29a4e72a37f59d20be8a802ce19e92ddfaab2d0e49a6d26f1ed5c34f31ea"
+          },
+          {
+            "name": "OpenBot-0.0.7-arm64.dmg",
+            "size": 158376542,
+            "sha256": "fce43ed8bcc0b8308676b0fd633e57eecb3b5f6a9fdf6ee371cb57f810607394"
+          },
+          {
+            "name": "OpenBot-0.0.7-live-tests.json",
+            "size": 5406,
+            "sha256": "fe00fae15dfa9268ad4ffbadad00f349a94a655deb85b09017ec939a98342ff9"
+          },
+          {
+            "name": "OpenBot-0.0.7-notes.txt",
+            "size": 2944,
+            "sha256": "573c74f050ab625f36e8dc90a6b86a1de8b31831afaf7a7e566eedba8131f627"
+          },
+          {
+            "name": "OpenBot-0.0.7-preview.png",
+            "size": 94192,
+            "sha256": "a1f73dfe5bbefb3e75a18dad0704214940c0aa59e519c2891ee236ded1419010"
+          },
+          {
+            "name": "OpenBot-0.0.7-prior-attempts.json",
+            "size": 2684,
+            "sha256": "aea39149bd4243eea7a00767b0fd48ddee0ccf422884c855a68f8ec232fc51b1"
+          },
+          {
+            "name": "OpenBot-0.0.7-source.zip",
+            "size": 3595554,
+            "sha256": "bfa61b83409b1cbd34634ac5c59a85f90db879e537335233601ac318e5ee8580"
+          },
+          {
+            "name": "OpenBot-0.0.7-unit-tests.log",
+            "size": 49577,
+            "sha256": "048ed2569bae5f8fbe984b8dc046d828863a52d87d07a6f93139c78ba774e463"
+          },
+          {
+            "name": "OpenBot-0.0.7-verification.json",
+            "size": 38841,
+            "sha256": "97f8ccc0abec7a93e17a709fef33944608f7bfb4c9de239631be4f9690bf2cac"
+          },
+          {
+            "name": "OpenBot-0.0.7-web-tests.log",
+            "size": 4478,
+            "sha256": "a5737349e4f2dec88ad38aa97c0378f551c81494f6ffeccb1f2df19399b1a6e6"
+          },
+          {
+            "name": "OpenBot-0.0.7-SHA256SUMS.txt",
+            "size": 940,
+            "sha256": "fbbd8b697f5cfff9de35c63b67855c8f205120f2236ac42c662966698f29120b"
+          }
+        ],
+        "integration": "Isolated local release branch; concurrent WorkBuddy main-worktree changes were left untouched."
+      }
     }
   ],
   "planning": {
     "status": "planned",
-    "firstFutureIteration": 8,
+    "firstFutureIteration": 9,
     "lastPlannedIteration": 100,
-    "firstFutureVersion": "0.0.8",
-    "lastPlannedVersion": "0.0.100",
+    "firstFutureVersion": "0.1.1",
+    "lastPlannedVersion": null,
     "createTagsInAdvance": false,
     "countEmptyCommitsAsIterations": false,
-    "rule": "Only actual changed, verified and delivered iterations count. Iteration 100 does not automatically authorize 1.0.0.",
+    "rule": "Only actual changed, verified and delivered iterations count. Version numbers follow scope, independently from iteration count; iteration 100 does not automatically authorize 1.0.0.",
     "remotePublicationPolicy": "Local Git only until the user explicitly requests remote publication."
   }
 }

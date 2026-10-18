@@ -1,0 +1,28 @@
+{
+  "version": "0.1.0",
+  "policy": "Preserve incomplete and superseded attempts; never overwrite failures or automatically rerun paid suites.",
+  "attempts": [
+    {
+      "name": "initial packaged prototype fixture",
+      "status": "failed",
+      "passed": 2,
+      "plannedTotal": 8,
+      "reason": "The test added worker Bots via IPC without updating the renderer snapshot, then reload triggered beforeunload flush of the older snapshot. The fixture workers disappeared before any CLI process started.",
+      "correction": "Close the first App normally, add workers to the isolated data file after shutdown, then relaunch; preserve real UI deletion and all eight assertions.",
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.1.0/final-verification/native-prototype/command.log",
+      "sha256": "106025d165341749298ec1c79cccc3766aa3acbb0e58732bcf6de0ef27722819",
+      "correctedEvidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.1.0/final-verification/native-prototype-corrected/prototype-receipt.json",
+      "correctedPassed": 8,
+      "correctedTotal": 8,
+      "sameAppClaimed": false
+    },
+    {
+      "name": "pre-freeze build and mount",
+      "status": "superseded",
+      "reason": "Production renderer refinements finished after this preliminary build. Final acceptance uses a new build matching the frozen runtime, with a separate new mount receipt.",
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.1.0/final-verification/prior-build/mounted-app.json",
+      "sha256": "3898a67c6e31f3da2b02ad45f622d3d706018406017a5d9128e8a1db5f2d2860",
+      "finalSourceSha256": "8971288a76948f03342ac152f76c3e44c8fcbf01680914c07f9804e77b59ccf2"
+    }
+  ]
+}
