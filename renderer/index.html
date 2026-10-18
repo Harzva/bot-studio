@@ -627,6 +627,7 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
         <span class="jarvis-name">贾维斯</span>
         <span class="jarvis-status" id="jarvis-status" role="status" aria-live="polite">待命</span>
         <span class="jarvis-hint" id="jarvis-hint"></span>
+        <span class="jarvis-usage" id="jarvis-usage" aria-live="off"></span>
         <div class="header-spacer"></div>
         <button type="button" class="btn" id="jarvis-expand" title="看机器人、任务、屏幕与审计">展开工作区</button>
         <button type="button" class="btn" id="jarvis-exit" title="回到完整界面">退出</button>
@@ -719,6 +720,8 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
     <div class="setting-row" data-setting="API 配置" data-setting-control="set-profile" data-setting-keywords="服务 provider 默认模型"><div class="setting-copy"><label for="set-profile">API 配置</label><p id="set-profile-note">切换已保存的模型服务。</p></div><select class="t" id="set-profile" aria-describedby="set-profile-note"><option value="">默认配置</option></select></div>
     <div class="setting-row" data-setting="API Key" data-setting-control="set-key" data-setting-keywords="密钥 key 凭据"><div class="setting-copy"><label for="set-key">API Key</label><p id="set-key-note">留空时保留已有密钥。</p></div><input class="t" type="password" id="set-key" aria-describedby="set-key-note" placeholder="输入密钥" autocomplete="off"></div>
     <div class="setting-row" data-setting="Base URL" data-setting-control="set-base" data-setting-keywords="网关 url 地址 本地模型"><div class="setting-copy"><label for="set-base">Base URL</label><p id="set-base-note">模型服务的接口地址。</p></div><input class="t" id="set-base" aria-describedby="set-base-note" placeholder="https://api.x.ai/v1" inputmode="url" autocomplete="url"></div>
+    <div class="setting-row" data-setting="输入价格" data-setting-control="set-price-in" data-setting-keywords="价格 成本 计费 price 输入 token"><div class="setting-copy"><label for="set-price-in">输入价格</label><p id="set-price-in-note">元 / 百万 token；留空就不算金额。</p></div><input class="t" id="set-price-in" aria-describedby="set-price-in-note" inputmode="decimal" placeholder="例如 2" autocomplete="off"></div>
+    <div class="setting-row" data-setting="输出价格" data-setting-control="set-price-out" data-setting-keywords="价格 成本 计费 price 输出 token"><div class="setting-copy"><label for="set-price-out">输出价格</label><p id="set-price-out-note">元 / 百万 token；两家价格不同就各填各的。</p></div><input class="t" id="set-price-out" aria-describedby="set-price-out-note" inputmode="decimal" placeholder="例如 8" autocomplete="off"></div>
     </div></section>
     <div class="cfg-note" id="set-status" role="status" aria-live="polite">也可以指向任意 OpenAI 兼容网关；本地模型同理。</div>
     </div>
@@ -917,6 +920,7 @@ var screenRefreshBusy = false;
 var screenPreviewOpen = Object.create(null);
 var orgTab = 'bots';
 var orgAudit = { events:[], usage:null, runs:[] };
+var usageView = null;   // 用量账本视图：今日 / 累计 / 本 bot，金额没填价格时为 null
 var toolApprovalsByBot = Object.create(null);
 var toolEventsByBot = Object.create(null);
 var presenceOutcomes = Object.create(null);
@@ -3953,6 +3957,10 @@ function syncSettingsProfile(){
   }
   var base = $('#set-base');
   if (base) base.value = view.baseUrl || 'https://api.x.ai/v1';
+  var priceIn = $('#set-price-in');
+  if (priceIn) priceIn.value = (view.priceIn != null ? view.priceIn : '');
+  var priceOut = $('#set-price-out');
+  if (priceOut) priceOut.value = (view.priceOut != null ? view.priceOut : '');
   var status = $('#set-status');
   if (!status) return;
   if (view.hasKey){
@@ -4012,6 +4020,16 @@ function openSettings(section){
 }
 function closeSettings(){ $('#set-mask').classList.add('hidden'); restoreFocus($('#btn-settings')); }
 
+/* 价格两个框：空串 = 清除（配置层会把字段删掉），不是 0。 */
+function pricePatch(){
+  var patch = {};
+  var pIn = $('#set-price-in');
+  var pOut = $('#set-price-out');
+  if (pIn) patch.priceIn = pIn.value.trim();
+  if (pOut) patch.priceOut = pOut.value.trim();
+  return patch;
+}
+
 function testConn(){
   if (!bridge){ $('#set-status').textContent = '浏览器模式下无法测试，请使用桌面版。'; return; }
   if (settingsBusy) return;
@@ -4025,7 +4043,7 @@ function testConn(){
   // 先保存当前输入的 base url / key，测试才反映出用户填的值
   var key = $('#set-key').value.trim();
   var base = $('#set-base').value.trim();
-  bridge.setConfig({ apiKey: key || undefined, baseUrl: base, profileId: cfg.activeProfileId || '' }).then(function(c){
+  bridge.setConfig({ apiKey: key || undefined, baseUrl: base, ...pricePatch(), profileId: cfg.activeProfileId || '' }).then(function(c){
     if (c && c.ok === false) throw new Error(c.message || '配置保存失败');
     applyConfigView(c || cfg);
     return bridge.testConnection();
@@ -4057,9 +4075,10 @@ function saveSettings(){
   if (testBtn) testBtn.disabled = true;
   $('#set-status').classList.remove('error');
   $('#set-status').textContent = '正在保存…';
-  bridge.setConfig({ apiKey: key || undefined, baseUrl: base, profileId: cfg.activeProfileId || '' }).then(function(c){
+  bridge.setConfig({ apiKey: key || undefined, baseUrl: base, ...pricePatch(), profileId: cfg.activeProfileId || '' }).then(function(c){
     if (c && c.ok === false) throw new Error(c.message || '配置保存失败');
     applyConfigView(c || cfg);
+    refreshUsage();
     closeSettings();
     renderAll();
     toast((activeProfile() || cfg).hasKey ? '已接入模型，聊天走真实调用' : '已保存，但尚未接入模型；不会生成回复');
@@ -4107,6 +4126,18 @@ function renderAll(){
   save();
 }
 
+/* 用量：只报账本上真有的数；拿不到就说没量到，不显示 0 冒充「没花钱」。 */
+function refreshUsage(){
+  if (!bridge || !bridge.usageSummary) return;
+  var b = activeBot();
+  Promise.resolve(bridge.usageSummary({ botId: b ? b.id : '' })).then(function(r){
+    if (!r || r.ok === false) return;
+    usageView = r;
+    syncJarvis();
+    if (!$('#org-drawer') || !$('#org-drawer').classList.contains('hidden')) renderOrgDrawer();
+  }).catch(function(){});
+}
+
 /* 贾维斯状态行：只报系统确实知道的事（在等授权、在干活、刚才没成），不编造进度。 */
 function syncJarvis(){
   if (!window.OpenBotJarvis) return;
@@ -4126,6 +4157,7 @@ function syncJarvis(){
     approval: approvals.some(function(r){ return !r.state || r.state === 'pending'; }),
     failed: !!(b && typeof boardNotices[b.id] === 'string' && /^调用失败/.test(boardNotices[b.id])),
     warning: warning,
+    usage: (on && usageView && usageView.today) ? usageView.today.label : '',
     avatarHtml: (on && b && window.OpenBotAvatars)
       ? window.OpenBotAvatars.markup(b.avatar, safeColor(b.color), { size:'list', active:true })
       : ''
@@ -4457,14 +4489,12 @@ function renderOrgDrawer(){
       + (state.bots.length ? state.bots.map(function(b){ var st=screenFor(b.id); return '<div class="org-row"><div class="org-row-main"><div class="org-row-title">'+esc(b.name)+'</div><div class="org-row-sub">'+esc(st.url || '没有活动地址')+'</div></div><span class="org-row-status">'+esc(screenStateLabel(st))+' · '+esc(screenOwnerLabel(st))+'</span></div>'; }).join('') : '<div class="org-empty">当前没有机器人。</div>')
       + '</div><div class="cfg-note boundary">浏览器屏幕只显示明确的状态与预览；隐藏预览不会停止后台任务。</div>';
   } else {
-    var usage = orgAudit.usage || {};
-    var usageText = [];
-    if (usage.prompt_tokens != null) usageText.push('输入 '+usage.prompt_tokens+' tokens');
-    if (usage.completion_tokens != null) usageText.push('输出 '+usage.completion_tokens+' tokens');
-    if (usage.total_tokens != null) usageText.push('合计 '+usage.total_tokens+' tokens');
-    if (usage.cost != null) usageText.push('成本 '+usage.cost);
-    else if (usage.cost === null) usageText.push('金额未知');
-    html = '<div class="org-section"><div class="org-section-title">用量 · 已记录工具轮次</div><div class="org-empty">'+(usageText.length?esc(usageText.join(' · ')):'暂无已记录的 token / 成本')+'</div><div class="cfg-note boundary">这里只显示已记录的工具轮次；不代表所有 CLI 或账号总账单。</div></div>'
+    var u = usageView || {};
+    var today = u.today || null;
+    var cumulative = u.total || null;
+    var usageLine = (today && today.calls) ? today.label : '今天还没有模型调用';
+    if (cumulative && cumulative.calls) usageLine += '；累计 ' + cumulative.label;
+    html = '<div class="org-section"><div class="org-section-title">用量 · 全部模型调用</div><div class="org-empty">'+esc(usageLine)+'</div><div class="cfg-note boundary">只记这台机器上真的发出去的调用（对话、工具轮次、渠道回复、摘要）。本机 CLI 执行器与供应商后台账单不在其中；金额按你填的价格算，没填就只报 token。</div></div>'
       + '<div class="org-section"><div class="org-section-title">工具与运行记录</div>'
       + (orgAudit.events && orgAudit.events.length ? orgAudit.events.filter(function(ev){ return safeToolSummary(ev) || !/screenshot|capture|secret|token|password|key/i.test(String(ev.kind||ev.type||'')); }).slice(-30).reverse().map(function(ev){ return '<div class="org-audit"><div class="org-audit-title">'+esc(toolEventLabel(ev))+'</div><div class="org-audit-meta">'+esc(safeToolSummary(ev) || '已记录事件')+'</div></div>'; }).join('') : '<div class="org-empty">暂无可展开的审计记录。</div>')
       + '</div>';
@@ -4485,6 +4515,7 @@ function renderOrgDrawer(){
 }
 
 function loadAudit(){
+  refreshUsage();
   if (!bridge || !bridge.auditList) return;
   screenCall('auditList', [{ limit:80 }]).then(function(r){
     if (r && typeof r === 'object') orgAudit = { events:Array.isArray(r.events)?r.events:[], usage:r.usage||null, runs:Array.isArray(r.runs)?r.runs:[] };
@@ -4601,6 +4632,12 @@ function wireBridge(){
   if (bridge.onToolEvent) bridge.onToolEvent(function(ev){ showToolEvent(ev); });
   if (bridge.onScreenUpdate) bridge.onScreenUpdate(function(update){ applyScreenUpdate(update); });
   if (bridge.onStateChanged) bridge.onStateChanged(function(next){ applyRemoteState(next); });
+  if (bridge.onUsageChanged) bridge.onUsageChanged(function(view){
+    if (!view || view.ok === false) return;
+    usageView = view;
+    syncJarvis();
+    if ($('#org-drawer') && !$('#org-drawer').classList.contains('hidden')) renderOrgDrawer();
+  });
 
   // 派单事件：排队 / 开始 / 结束（结束时会带回消息、产出文件与最新记忆）
   if (bridge.onTaskUpdate){
@@ -4832,6 +4869,7 @@ function init(){
     }
   }).then(function(){
     renderAll();
+    refreshUsage();
     if (bootRecoveryWarning) toast('数据恢复提醒：' + bootRecoveryWarning);
   }).catch(function(e){
     document.body.insertAdjacentHTML('beforeend', '<div style="position:fixed;bottom:10px;right:10px;color:#f66;font-size:12px">启动失败：'+esc(String(e && e.message || e))+'</div>');

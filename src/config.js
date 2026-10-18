@@ -9,6 +9,7 @@
 const fs = require('fs');
 const path = require('path');
 const { readJson, writeJson } = require('./persistence');
+const { ratesFrom } = require('./usage');
 
 function mask(key) {
   if (!key) return '';
@@ -39,6 +40,28 @@ function apiBaseUrl(value) {
   return text.replace(/\/+$/, '');
 }
 
+/**
+ * 价格是「元 / 百万 token」，用户自己填（厂商价目会变，内置一张表必然说错）。
+ * 留空就是没设价格 —— 界面显示「金额未设置」，不显示 0。
+ */
+function priceFields(source) {
+  const s = source || {};
+  return {
+    priceIn: typeof s.priceIn === 'number' ? s.priceIn : null,
+    priceOut: typeof s.priceOut === 'number' ? s.priceOut : null
+  };
+}
+
+/** 解析用户填的价格：空 = 清除，非法 = NaN（由调用方拒绝） */
+function parsePrice(value) {
+  if (value === null || value === undefined) return null;
+  const text = typeof value === 'string' ? value.trim() : value;
+  if (text === '') return null;
+  const n = Number(text);
+  if (!Number.isFinite(n) || n < 0 || n > 1e6) return NaN;
+  return Math.round(n * 1e6) / 1e6;
+}
+
 function profileView(profile) {
   const key = String(profile.apiKey || '');
   return {
@@ -47,7 +70,8 @@ function profileView(profile) {
     baseUrl: String(profile.baseUrl || ''),
     model: String(profile.model || ''),
     hasKey: !!key,
-    apiKeyMasked: mask(key)
+    apiKeyMasked: mask(key),
+    ...priceFields(profile)
   };
 }
 
@@ -84,6 +108,7 @@ class Config {
       source: eff.source,
       activeProfileId: String(this.data.activeProfileId || ''),
       profiles: this._profiles().map(profileView),
+      ...priceFields(this.data),
       summaryModel: this.data.summaryModel || 'grok-3-mini',
       configPath: this.file,
       node: this.nodeView()
@@ -101,6 +126,16 @@ class Config {
       vaultDir: String(this.data.vaultDir || ''),
       device: String(this.data.device || '')
     };
+  }
+
+  /** 价格（元 / 百万 token）：没有价格就返回 null，不要拿 0 冒充「免费」。 */
+  rates(profileId) {
+    const id = profileId === undefined || profileId === '' ? this.data.activeProfileId : profileId;
+    if (id) {
+      const profile = this._profiles().find((p) => p.id === id);
+      return profile ? ratesFrom(profile) : null;
+    }
+    return ratesFrom(this.data);
   }
 
   /** 主进程内部使用 */
@@ -211,6 +246,13 @@ class Config {
     catch (error) { return { ok: false, code: error.code, message: error.message }; }
     if (p.apiKey != null && typeof p.apiKey !== 'string') return { ok: false, code: 'INVALID_API_KEY', message: 'API Key 必须是文字' };
     if (p.model != null && typeof p.model !== 'string') return { ok: false, code: 'INVALID_MODEL', message: '模型名称必须是文字' };
+    const prices = {};
+    for (const field of ['priceIn', 'priceOut']) {
+      if (!(field in p)) continue;
+      const parsed = parsePrice(p[field]);
+      if (Number.isNaN(parsed)) return { ok: false, code: 'INVALID_PRICE', message: '价格要填数字（元 / 百万 token），留空表示不计算金额' };
+      prices[field] = parsed;
+    }
     const explicitKey = typeof p.apiKey === 'string' ? p.apiKey.trim() : '';
     const sameOrigin = previous && nodeOrigin(baseUrl) === nodeOrigin(previous.baseUrl);
     const nextProfile = {
@@ -220,6 +262,10 @@ class Config {
       apiKey: p.clearKey === true ? '' : (explicitKey || (sameOrigin ? String(previous.apiKey || '') : '')),
       model: typeof p.model === 'string' ? p.model.trim().slice(0, 160) : String(previous && previous.model || '')
     };
+    for (const field of ['priceIn', 'priceOut']) {
+      const value = field in prices ? prices[field] : (previous ? previous[field] : null);
+      if (typeof value === 'number') nextProfile[field] = value;
+    }
     if (index >= 0) profiles[index] = nextProfile;
     else profiles.push(nextProfile);
     const before = this.data;
@@ -286,6 +332,13 @@ class Config {
     }
     if (typeof p.summaryModel === 'string' && p.summaryModel.trim()) {
       this.data.summaryModel = p.summaryModel.trim();
+    }
+    for (const field of ['priceIn', 'priceOut']) {
+      if (!(field in p)) continue;
+      const parsed = parsePrice(p[field]);
+      if (Number.isNaN(parsed)) { this.data = before; return { ok: false, code: 'INVALID_PRICE', message: '价格要填数字（元 / 百万 token），留空表示不计算金额' }; }
+      if (parsed == null) delete this.data[field];
+      else this.data[field] = parsed;
     }
     if (typeof p.telegramApiBase === 'string') {
       const v = p.telegramApiBase.trim();

@@ -64,7 +64,7 @@ function create(body, opts) {
           res.end(JSON.stringify({
             model: parsed.model,
             choices: [{ message: { content: hasImage ? EYES_REPLY : (isSummary ? ONCE_REPLY : CHAT_REPLY) } }],
-            usage: { total_tokens: 12 }
+            usage: { prompt_tokens: 8, completion_tokens: 4, total_tokens: 12 }
           }));
           return;
         }
@@ -75,7 +75,7 @@ function create(body, opts) {
             res.write('data: ' + JSON.stringify({ choices: [{ delta: { content: STREAM_PIECES[i] } }] }) + '\n\n');
             i++;
           } else {
-            res.write('data: ' + JSON.stringify({ choices: [{ delta: {} }], usage: { total_tokens: 321 } }) + '\n\n');
+            res.write('data: ' + JSON.stringify({ choices: [{ delta: {} }], usage: { prompt_tokens: 200, completion_tokens: 121, total_tokens: 321 } }) + '\n\n');
             res.write('data: [DONE]\n\n');
             res.end();
             clearInterval(timer);

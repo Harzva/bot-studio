@@ -24,7 +24,8 @@
     "test:telegram": "node test/telegram-channel.e2e.js",
     "test:avatars": "node test/avatars.e2e.js && node test/character-family.e2e.js",
     "test:chat-layout": "node test/chat-layout.e2e.js",
-    "test:primary": "node test/primary-bot.e2e.js"
+    "test:primary": "node test/primary-bot.e2e.js",
+    "test:usage": "node test/usage.e2e.js"
   },
   "devDependencies": {
     "@electron/packager": "^20.3.0",

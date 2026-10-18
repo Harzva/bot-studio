@@ -69,6 +69,9 @@ class ChannelHub extends EventEmitter {
     this.log = o.log || (() => {});
     this.tgApi = o.tgApi || '';   // 空 = 官方地址；测试指向本地假 Telegram
     this.agentRunner = o.agentRunner || null;
+    // 记账钩子：渠道回复也是模型调用，账不能只记桌面聊天那一半。
+    // 没传就什么都不做（自托管节点可以不接账本）。
+    this.onUsage = typeof o.onUsage === 'function' ? o.onUsage : null;
     this.fetchImpl = o.fetchImpl || null;   // 只给测试注入；生产走全局 fetch
     this.file = path.join(this.dir, 'channels.json');
     this.data = this._load();
@@ -1135,6 +1138,11 @@ class ChannelHub extends EventEmitter {
         signal: controller.signal
       });
       reply = String(out.text || '').trim();
+      if (this.onUsage) {
+        try {
+          this.onUsage({ botId, kind: 'channel', model: out.model || bot.model, usage: out.usage || null });
+        } catch (_) {}
+      }
     } catch (e) {
       reply = '（出错了）' + e.message;
       this.emit('status', { ...this.status(botId), lastError: e.message });
@@ -1202,6 +1210,10 @@ class ChannelHub extends EventEmitter {
       ]
     });
     const text = String(out.text || '').trim();
+    if (this.onUsage) {
+      try { this.onUsage({ botId: bot.id, kind: 'summary', model: out.model || bot.model, usage: out.usage || null }); }
+      catch (_) {}
+    }
     if (!text) return;
     chat.summary = { text, upTo: ctx.stats.splitAt, ts: Date.now() };
     this._persist();

@@ -16,6 +16,7 @@ const { AgentRuntime } = require('./src/agent-runtime');
 const toolLib = require('./src/tools');
 const agentDriver = require('./src/agent-driver');
 const { ToolHistory } = require('./src/tool-history');
+const usageLib = require('./src/usage');
 const { AgentHealth } = require('./src/agent-health');
 const { DesktopTools, normalizePrimary } = require('./src/desktop-tools');
 const crypto = require('crypto');
@@ -41,6 +42,7 @@ let screens = null;
 let board = null;
 let agentRuntime = null;
 let toolHistory = null;
+let usageLedger = null;
 let runtimeHealth = null;
 let desktopCompanion = null;
 const companionOutcomes = new Map();
@@ -326,6 +328,32 @@ function postconditionNote(verdict) {
   return '\n\n' + head + String(verdict.summary || '').slice(0, 300);
 }
 
+/**
+ * 记一笔模型用量，并把「今天用了多少」推给界面。
+ *
+ * 价格从配置取（用户自己填的元 / 百万 token）；没填就只记 token，金额保持 null。
+ * 记账失败不能影响这一轮对话：账本坏了就说在账本上，不要把回答也弄丢。
+ */
+function recordUsage(entry) {
+  if (!usageLedger) return null;
+  const e = entry || {};
+  const rates = config ? config.rates(e.profileId || '') : null;
+  let result = null;
+  try {
+    result = usageLedger.record({ ...e, rates });
+  } catch (error) {
+    console.warn('[usage] ' + error.message);
+    return null;
+  }
+  try {
+    const botId = validBotId(e.botId) ? e.botId : '';
+    const summary = usageLedger.summary({ botId });
+    if (win && !win.isDestroyed()) win.webContents.send('usage:changed', summary);
+    if (desktopCompanion && desktopCompanion.send) desktopCompanion.send('usage:changed', summary);
+  } catch (_) {}
+  return result;
+}
+
 function runDesktopToolChat(event, streamId, req, bot, eff) {
   if (toolRuns.has(bot.id)) throw new Error('这个机器人的上一轮工具任务尚未结束');
   if (screenClaims.has(bot.id)) throw new Error('这个工作屏幕正在被另一轮任务使用');
@@ -421,6 +449,7 @@ function runDesktopToolChat(event, streamId, req, bot, eff) {
       }
       if (output.stop !== 'done') controller.companionResult = 'interrupted';
       toolHistory.finish(streamId, { status: output.stop === 'done' ? 'done' : 'stopped', stop: output.stop, usage: output.usage, steps: output.steps, budget: output.budget, postcondition: output.postcondition });
+      recordUsage({ botId: bot.id, kind: 'tools', model: bot.model, usage: output.usage, profileId: bot.providerId });
       if (!event.sender.isDestroyed()) event.sender.send('llm:done', { streamId, text: finalText, usage: output.usage, model: bot.model, messageId, kind: 'tool-run' });
     } catch (error) {
       controller.companionResult = 'failed';
@@ -503,6 +532,9 @@ async function runAgentChat(event, streamId, r) {
           if (!sender.isDestroyed()) sender.send('llm:status', { streamId, status });
         }
       });
+      // 本机执行器把 token 花在它自己的订阅上，主进程看不到数字：记「未计量」，
+      // 不当成 0，也不猜。
+      recordUsage({ botId, kind: 'agent', model: out.model || (r.agent && r.agent.model) || '', usage: null, reason: 'cli-agent' });
       if (!sender.isDestroyed()) {
         sender.send('llm:done', { streamId, text: out.text, usage: null, model: out.model });
       }
@@ -975,6 +1007,7 @@ function registerIpc() {
           if (!sender.isDestroyed()) sender.send('llm:delta', { streamId, text });
           }
         });
+        recordUsage({ botId: bot.id, kind: 'chat', model: out.model || bot.model, usage: out.usage, profileId: bot.providerId });
         if (!sender.isDestroyed()) {
           sender.send('llm:done', {
             streamId,
@@ -1035,6 +1068,7 @@ function registerIpc() {
           { role: 'user', content: body }
         ]
       });
+      recordUsage({ botId: (bot && bot.id) || '', kind: 'summary', model: out.model, usage: out.usage, profileId: (bot && bot.providerId) || '' });
       return { ok: true, text: String(out.text || '').trim() };
     } catch (e) {
       return { ok: false, message: e.message };
@@ -1312,6 +1346,7 @@ function registerIpc() {
     return desktopTools.setPrimary(String(id || ''));
   });
   handle('tool:audit', (_e, req) => toolHistory.list(req || {}));
+  handle('usage:summary', (_e, req) => (usageLedger ? usageLedger.summary(req || {}) : { ok: false, message: '账本未就绪' }));
   handle('tool:approve', (_e, req) => {
     const approval = approvals.get(String(req && req.id || ''));
     if (!approval) return { ok: false, message: '这次授权已经结束' };
@@ -1869,6 +1904,7 @@ app.whenReady().then(() => {
   secrets = new Secrets(app.getPath('userData'));
   agentRuntime = new AgentRuntime({ dir: app.getPath('userData') });
   toolHistory = new ToolHistory(app.getPath('userData'));
+  usageLedger = new usageLib.UsageLedger(app.getPath('userData'));
   runtimeHealth = new AgentHealth(app.getPath('userData'));
   const prev = store.load();
   if (prev && Array.isArray(prev.bots)) currentState = normalizePrimary(prev);
@@ -1885,6 +1921,7 @@ app.whenReady().then(() => {
         cwd: store.ensureWork(bot.id), signal, timeoutMs: 180000 });
     },
     tgApi: config.effective().telegramApiBase,
+    onUsage: ({ botId, kind, model, usage }) => recordUsage({ botId, kind: kind || 'channel', model, usage, profileId: ((currentState.bots.find(b => b.id === botId) || {}).providerId) || '' }),
     log: (m) => console.log('[channel] ' + m)
   });
   screens = new ScreenManager({

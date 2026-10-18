@@ -9,7 +9,7 @@
 (function (root) {
   'use strict';
   var LOGIC = root.GrokJarvis;
-  var bar = null, dot = null, label = null, hint = null, avatar = null;
+  var bar = null, dot = null, label = null, hint = null, usage = null, avatar = null;
   var defaultPlaceholder = '';
   var JARVIS_PLACEHOLDER = '说句话；说「退出贾维斯」就回工作区';
 
@@ -21,6 +21,7 @@
     dot = document.getElementById('jarvis-dot');
     label = document.getElementById('jarvis-status');
     hint = document.getElementById('jarvis-hint');
+    usage = document.getElementById('jarvis-usage');
     avatar = document.getElementById('jarvis-avatar');
     var exit = document.getElementById('jarvis-exit');
     var expand = document.getElementById('jarvis-expand');
@@ -31,7 +32,7 @@
   }
 
   /**
-   * @param {object} view {active, name, pending, approval, failed, warning, avatarHtml}
+   * @param {object} view {active, name, pending, approval, failed, warning, usage, avatarHtml}
    */
   function sync(view) {
     var v = view || {};
@@ -50,6 +51,12 @@
       var warn = typeof v.warning === 'string' && v.warning ? v.warning : '';
       hint.textContent = warn;
       hint.dataset.warn = String(!!warn);
+    }
+    if (usage) {
+      // 用量是「知道才说」：账本里没有这一轮的数据就空着，不写 0。
+      var text = active && typeof v.usage === 'string' ? v.usage : '';
+      usage.textContent = text;
+      usage.hidden = !text;
     }
     if (bar) bar.setAttribute('aria-label', '贾维斯 · ' + (v.name || '主 bot') + ' · ' + s.label);
   }
