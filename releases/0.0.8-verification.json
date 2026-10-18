@@ -1,0 +1,86 @@
+{
+  "product": "OpenBot",
+  "version": "0.0.8",
+  "line": "main",
+  "iteration": 5,
+  "stage": "preview",
+  "generatedAt": "2026-10-18T12:18:04+00:00",
+  "runtimeSourceCommit": "eac0d9f3a24306cfabf79591dc04acc6d87ff072",
+  "sourceRef": "refs/tags/v0.0.8",
+  "sourceSha256": "b2e9edef00269a509ee9f068ef0cf16fb0ce0c3252601da84bc9e7fb2966dfa4",
+  "productionSha256": "74ea31aa2b4720cc816da314c860a447fe23c28b2d680a8280ef59ce1225e50b",
+  "dmgSha256": "c2db0d0d92ab8112a77151d074eab2a9dd93ab80e3744eed7da2c77c1d158f19",
+  "dmgBytes": 158129382,
+  "signature": "ad-hoc; not notarized",
+  "framework": {
+    "id": "pi",
+    "name": "Pi Agent",
+    "version": "1.3.0",
+    "adapterVersion": "0.1.0",
+    "updatePolicy": "verified-release"
+  },
+  "productionDependencyCount": 87,
+  "checks": {
+    "unit": {
+      "status": "passed",
+      "passed": 669,
+      "total": 669
+    },
+    "web": {
+      "status": "passed",
+      "passed": 105,
+      "total": 105
+    },
+    "appSmoke": {
+      "status": "passed",
+      "passed": 100,
+      "failed": 0
+    },
+    "packagedNative": {
+      "status": "passed",
+      "passed": 16,
+      "total": 16,
+      "note": "test/computer-use.e2e.js launched against the packaged 0.0.8 app bundle"
+    },
+    "nativeTaskPush": {
+      "status": "passed",
+      "passed": 28,
+      "total": 28
+    },
+    "nativeWebhook": {
+      "status": "passed",
+      "passed": 15,
+      "total": 15
+    },
+    "nativeTelegram": {
+      "status": "passed",
+      "passed": 15,
+      "total": 15
+    },
+    "nativePrimary": {
+      "status": "passed",
+      "passed": 25,
+      "total": 25
+    },
+    "releaseIntegrity": {
+      "status": "passed",
+      "checks": [
+        "runtime source/ASAR fingerprint",
+        "87 production dependency packages",
+        "ad-hoc code signature",
+        "DMG integrity",
+        "read-only mounted App matches build"
+      ]
+    },
+    "packagedLiveProviders": {
+      "status": "not-run",
+      "note": "0.0.8 did not re-run the paid real-provider suite. 0.0.4 evidence remains FAILED 7/8 (Qwen repeated a click after the state had already changed). Nothing in this version claims the vision matrix is green."
+    }
+  },
+  "redSuites": [],
+  "numberingNote": "0.0.5-0.0.7 are consumed by the parallel branch line (codex/0.0.5-action-budgets, codex/0.0.6-simple-chat, codex/0.0.7-execution-hosts) and are tagged there. main skips those numbers so one version string never maps to two different artifacts. The two lines are diverged implementations, not stages of one line: the codex line carries action-contract/action-ledger/execution-hosts/delegation-graph, main carries primary.js/task-push.js/push-route/connectors.",
+  "acceptanceDecision": "Deliver the main-line preview locally: primary-bot semantics, batched task push and credential-based channel recovery are verified through four gates with no red suites. The real-provider vision matrix is NOT green and is not re-run.",
+  "dmgMount": {
+    "note": "release-check verified the DMG, its signature and that the read-only mounted App matches the build tree."
+  }
+}
