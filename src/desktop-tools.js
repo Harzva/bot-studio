@@ -118,7 +118,7 @@ class DesktopTools {
         }
         const bot = { id: 'bot_' + crypto.randomBytes(8).toString('hex'), name: String(req.name).slice(0, 24), persona: String(req.persona || ''),
           model: req.model || self.bot(runnerId).model || 'grok-4', providerId: self.bot(runnerId).providerId || '', temperature: 0.7, agent, toolsEnabled: false,
-          color: '#7aa2f7', avatar: 'orbit', messages: [], files: [], skills: [],
+          color: '#7aa2f7', avatar: 'pal-peek', messages: [], files: [], skills: [],
           memory: { profile: '', journal: [] }, summary: { text: '', upTo: 0 }, channels: {} };
         check(ctx && ctx.signal); admin();
         self.store.ensureSpace(bot.id); self.getState().bots.push(bot); self.save(); return bot;
@@ -146,6 +146,15 @@ class DesktopTools {
         return unwrap(await self.screens.navigate(id, url, screenOptions(id, ctx)));
       },
       screenCapture: capture,
+      // 只读核对：读页面文字和元素状态，不发输入。用途是「这单到底成没成」，
+      // 所以必须走和截图同一条作用域/所有权校验，不能绕开。
+      screenInspect: async (id, req, ctx) => {
+        claim(id, ctx); check(ctx && ctx.signal);
+        const page = unwrap(await self.screens.inspect(id, { ...screenOptions(id, ctx),
+          selectors: req && req.selectors, text: !(req && req.text === false) }));
+        scoped(id); check(ctx && ctx.signal);
+        return page;
+      },
       screenAct: async (id, action, ctx) => {
         claim(id, ctx); check(ctx && ctx.signal);
         return unwrap(await self.screens.act(id, action, screenOptions(id, ctx, true)));

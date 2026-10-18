@@ -13,6 +13,7 @@ const output = process.env.OPENBOT_E2E_OUT || fs.mkdtempSync(path.join(os.tmpdir
 fs.mkdirSync(output, { recursive: true });
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-cu-user-'));
 let app, origin, gated, scopeGated, counts = {}, requests = [], firstFrame = '', managedBot, managedTask;
+const verifyState = { inspect: false, unmet: false, met: false };
 const results = [];
 const record = (name, ok) => { assert(ok, name); results.push({ name, ok: true }); console.log('PASS | ' + name); };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -29,6 +30,16 @@ function reply(res, calls, text) {
 }
 const server = http.createServer(async (req, res) => {
   if (req.method === 'GET') {
+    // 结算页：只有真的按下按钮，页面文字和回单才会变。用来验「做完的样子」核对。
+    if (req.url === '/gamma') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end('<!doctype html><title>结算 · 下单核验</title><body style="font:20px system-ui;background:#f4f5f7;color:#15171c">' +
+        '<h1 style="margin:24px">结算</h1>' +
+        '<p id="state" style="position:absolute;left:24px;top:70px">处理中</p>' +
+        '<button id="pay" style="position:absolute;left:60px;top:150px;width:180px;height:50px" onclick="document.getElementById(\'state\').textContent=\'提交成功\';document.getElementById(\'receipt\').style.display=\'block\'">提交订单</button>' +
+        '<div id="receipt" style="display:none;position:absolute;left:60px;top:230px">电子回单 20261018</div></body>');
+      return;
+    }
     const name = req.url === '/beta' ? 'Beta' : 'Alpha';
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     res.end('<!doctype html><title>' + name + ' 工作屏幕</title><body style="font:20px system-ui;background:#f4f5f7;color:#15171c"><h1 style="margin:24px">' + name + ' 本地验收</h1>' +
@@ -84,6 +95,27 @@ const server = http.createServer(async (req, res) => {
       if (n === 2) { assert(frames.length, 'cross-bot screen observation'); scopeGated = res; return; }
       throw new Error('主角色撤销后，旧轮次不应再次请求模型或传入屏幕截图');
     }
+    // 完成条件：先读页面文字/元素，再声明「做完应该看到什么」。
+    // 没按按钮前必须明确「不成立」，按了之后必须「成立」—— 这就是「这单成没成」的证据。
+    if (model === 'fixture-verify') {
+      const last = body.messages.filter(m => m.role === 'tool').at(-1);
+      const parsed = last ? JSON.parse(last.content) : null;
+      if (n === 1) return reply(res, [call('screen_open', { botId: 'verify', url: origin + '/gamma' })]);
+      if (n === 2) return reply(res, [call('screen_inspect', { botId: 'verify', selectors: ['#state'] })]);
+      if (n === 3) {
+        const data = (parsed && parsed.data) || {};
+        verifyState.inspect = !!parsed && parsed.ok === true && String(data.text || '').includes('处理中') &&
+          (data.elements || []).some(el => el.selector === '#state' && el.visible && el.text === '处理中');
+        return reply(res, [call('screen_expect', { botId: 'verify', text: '提交成功' })]);
+      }
+      if (n === 4) {
+        verifyState.unmet = !!parsed && parsed.ok === false && String(parsed.error || '').includes('[POSTCONDITION_UNMET]');
+        return reply(res, [call('screen_click', { botId: 'verify', x: 150, y: 175 })]);
+      }
+      if (n === 5) return reply(res, [call('screen_expect', { botId: 'verify', text: '提交成功', selector: '#receipt' })]);
+      verifyState.met = !!parsed && parsed.ok === true && (parsed.data || {}).status === 'met';
+      return reply(res, null, '订单已提交：页面出现「提交成功」和电子回单。');
+    }
     // 真实失败形态的替身：模型在已经点过、画面也已经变过的按钮上再点同一坐标。
     if (model === 'fixture-repeat') {
       if (n === 1) return reply(res, [call('screen_open', { botId: 'repeat', url: origin + '/alpha' })]);
@@ -102,7 +134,7 @@ const server = http.createServer(async (req, res) => {
   fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ apiKey: 'fixture-key', baseUrl: origin + '/v1' }), { mode: 0o600 });
   fs.writeFileSync(path.join(dir, 'bots.json'), JSON.stringify({ version: 3, primaryBotId: 'alpha', activeId: 'alpha', bots: [make('alpha', 'fixture-a', '环环 · Alpha'),
     make('beta', 'fixture-b', '芽芽 · Beta'), make('denied', 'fixture-deny', '权限验证'),
-    make('repeat', 'fixture-repeat', '复读 · 重复点击')], shared: { files: [], skills: [] } }));
+    make('repeat', 'fixture-repeat', '复读 · 重复点击'), make('verify', 'fixture-verify', '核验 · 完成条件')], shared: { files: [], skills: [] } }));
   const env = { ...process.env, OPENBOT_USERDATA: dir, OPENBOT_AGENT_ENGINE: 'pi' }; delete env.ELECTRON_RUN_AS_NODE; delete env.NODE_OPTIONS;
   const executable = process.env.OPENBOT_E2E_APP;
   const launch = () => _electron.launch({ executablePath: executable || require('electron'), args: executable ? [] : [root], cwd: root, env, timeout: 20000 });
@@ -219,6 +251,19 @@ const server = http.createServer(async (req, res) => {
       await repeatPage.locator('#counter').innerText() === '1' &&
       repeatAudit.events.some(e => e.botId === 'repeat' && e.code === 'ACTION_BUDGET') &&
       repeatRun.actions === 1 && counts['fixture-repeat'] === 4);
+    // 完成条件：真 Chromium 里读页面文字/元素，再核对「做完应该看到什么」。
+    // 没按按钮前必须明确「不成立」，按了之后必须「成立」。
+    await chat('verify');
+    await until(() => page.evaluate(async () => (await window.grokbot.auditList({ limit: 200 })).runs.some(r => r.botId === 'verify' && r.status === 'done')), 'verify run done', 30000);
+    const verifyAudit = await page.evaluate(() => window.grokbot.auditList({ limit: 200 }));
+    const verifyRun = verifyAudit.runs.find(r => r.botId === 'verify');
+    const verifyPage = app.windows().filter(p => p.url().endsWith('/gamma')).at(-1);
+    assert(verifyPage && verifyRun);
+    record('完成条件：真机读到页面文字与元素，提交前不成立、提交后成立，结论落审计',
+      verifyState.inspect && verifyState.unmet && verifyState.met &&
+      await verifyPage.locator('#state').innerText() === '提交成功' &&
+      verifyRun.postcondition && verifyRun.postcondition.status === 'met' &&
+      verifyAudit.events.some(e => e.botId === 'verify' && e.type === 'postcondition' && e.status === 'unmet' && !!e.summary));
     await page.screenshot({ path: path.join(output, 'computer-use-desktop.png') });
     await page.locator('#btn-settings').click();
     await page.locator('#set-show-progress').uncheck();
@@ -231,7 +276,7 @@ const server = http.createServer(async (req, res) => {
     app = await launch(); page = await app.firstWindow(); await page.waitForSelector('.bot-item');
     const restored = await page.evaluate(() => window.grokbot.auditList({ limit: 200 }));
     const reloaded = await page.evaluate(() => window.grokbot.loadState());
-    record('冷启动恢复主Bot、执行结论和审计，未自动重跑', reloaded.primaryBotId === 'beta' && restored.runs.length === 6 && counts['fixture-a'] === 4 && counts['fixture-scope'] === 2 && reloaded.bots.find(b => b.id === 'beta').harness === 'legacy');
+    record('冷启动恢复主Bot、执行结论和审计，未自动重跑', reloaded.primaryBotId === 'beta' && restored.runs.length === 7 && counts['fixture-a'] === 4 && counts['fixture-scope'] === 2 && reloaded.bots.find(b => b.id === 'beta').harness === 'legacy');
     await page.locator('#btn-settings').click();
     record('显示偏好经真实IPC落盘并在冷启动后恢复', !await page.locator('#set-show-progress').isChecked() && await page.locator('#set-show-tool-details').isChecked());
     fs.writeFileSync(path.join(output, 'computer-use-receipt.json'), JSON.stringify({ ok: true, version: require('../package.json').version,

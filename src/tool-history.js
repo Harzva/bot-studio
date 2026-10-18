@@ -59,7 +59,7 @@ class ToolHistory {
   }
   record(event) {
     const e = { id: crypto.randomUUID(), at: Date.now() };
-    for (const key of ['runId', 'botId', 'type', 'name', 'title', 'risk', 'decision', 'code', 'approvalId', 'label']) {
+    for (const key of ['runId', 'botId', 'type', 'name', 'title', 'risk', 'decision', 'code', 'approvalId', 'label', 'status', 'summary']) {
       if (event[key] != null) e[key] = String(event[key]).slice(0, 160);
     }
     if (event.callId || event.id) e.callId = String(event.callId || event.id).slice(0, 160);
@@ -84,7 +84,7 @@ class ToolHistory {
     const run = this.data.runs.find(r => r.id === id);
     if (run) { run.usage = usageCounts(usage); this.persist(); }
   }
-  finish(id, { status = 'done', stop = '', usage = null, steps = 0, budget = null } = {}) {
+  finish(id, { status = 'done', stop = '', usage = null, steps = 0, budget = null, postcondition: verdict = null } = {}) {
     const run = this.data.runs.find(r => r.id === id);
     if (run) {
       Object.assign(run, { status, stop, endedAt: Date.now(), steps, usage: usage ? usageCounts(usage) : run.usage || null });
@@ -95,6 +95,10 @@ class ToolHistory {
           run.actions = total;
           if (Number.isFinite(Number(budget.total))) run.actionLimit = Number(budget.total);
         }
+      }
+      // 「核对过没有、过没过」比「模型说自己做完了」可信：只存结论与一句话，不存页面内容。
+      if (verdict && typeof verdict === 'object' && verdict.status) {
+        run.postcondition = { status: String(verdict.status).slice(0, 20), summary: String(verdict.summary || '').slice(0, 300) };
       }
       this.persist();
     }

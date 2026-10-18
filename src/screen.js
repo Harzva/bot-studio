@@ -31,6 +31,60 @@ const RENDER_BARRIER = 'new Promise(resolve => requestAnimationFrame(() => reque
 
 // 只放行这些按键：够用（提交 / 切焦点 / 关闭弹层），也不至于变成万能遥控器
 const KEYS = ['Enter', 'Tab', 'Escape', 'Backspace', 'Up', 'Down', 'Left', 'Right', 'Space'];
+// 只读核对能读多长的页面文字：够判断「有没有出现那句话」，也不至于把整页塞进上下文
+const INSPECT_TEXT_MAX = 20000;
+const INSPECT_SELECTORS = 6;
+const INSPECT_SELECTOR_CHARS = 200;
+
+/**
+ * 在页面里跑的只读脚本：取地址 / 标题 / 可见文字 / 指定元素是否存在且可见。
+ * 序列化后交给 executeJavaScript，因此这里不能引用外部闭包。
+ * 单个选择器求值失败只记在那一条上，不连坐整次核对。
+ */
+function readPageScript(input) {
+  const out = { url: String(location.href || ''), title: String(document.title || ''), text: '', truncated: false, elements: [] };
+  try {
+    const body = document.body;
+    const raw = body ? String(body.innerText || body.textContent || '') : '';
+    const text = raw.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+    out.text = text.length > input.maxText ? text.slice(0, input.maxText) : text;
+    out.truncated = text.length > input.maxText;
+  } catch (error) {
+    out.text = '';
+    out.textError = String((error && error.message) || error);
+  }
+  for (const selector of input.selectors) {
+    const item = { selector, exists: false, visible: false, text: '' };
+    try {
+      const el = document.querySelector(selector);
+      if (el) {
+        item.exists = true;
+        const rect = el.getBoundingClientRect();
+        const style = window.getComputedStyle(el);
+        item.visible = !!(rect.width || rect.height) && style.visibility !== 'hidden' &&
+          style.display !== 'none' && Number(style.opacity) > 0;
+        item.text = String(el.innerText !== undefined ? el.innerText : (el.textContent || '')).replace(/\s+/g, ' ').trim().slice(0, 200);
+      }
+    } catch (error) {
+      item.error = String((error && error.message) || error);
+    }
+    out.elements.push(item);
+  }
+  return out;
+}
+
+/** 模型给的选择器先收敛：跳过空的/超长的，不猜、不拼字符串进页面 */
+function inspectSelectors(raw) {
+  const list = Array.isArray(raw) ? raw : [];
+  const out = [];
+  for (const item of list) {
+    const selector = typeof item === 'string' ? item.trim() : '';
+    if (!selector || selector.length > INSPECT_SELECTOR_CHARS) continue;
+    if (!out.includes(selector)) out.push(selector);
+    if (out.length >= INSPECT_SELECTORS) break;
+  }
+  return out;
+}
 
 function safeId(v) {
   if (!validBotId(v)) throw new Error('机器人 ID 无效');
@@ -582,6 +636,47 @@ class ScreenManager {
   }
 
   agentCapture(botId, opts) { return this.capture(botId, { ...(opts || {}), actor: 'agent' }); }
+
+  /**
+   * 只读核对：读当前页面的地址 / 标题 / 可见文字 / 指定元素是否存在且可见。
+   * 不发输入、不导航、不动 inputRevision —— 「检查一下」本身不能变成一次动作，
+   * 否则预算会把它算进去，闸门也会以为又动了一次手。
+   * 读不到就说读不到（INSPECT_UNSUPPORTED / INSPECT_FAILED），不返回空证据冒充「没有」。
+   */
+  async inspect(botId, opts) {
+    if (!validBotId(botId)) return { ok: false, code: 'BAD_BOT_ID', message: '机器人 ID 无效' };
+    const s = this.sessions.get(safeId(botId));
+    if (!s) return { ok: false, code: 'SCREEN_NOT_RUNNING', message: '虚拟屏幕还没启动' };
+    const wanted = inspectSelectors(opts && opts.selectors);
+    const wantText = !(opts && opts.text === false);
+    return this._enqueue(s, opts, async (ticket, signal) => {
+      this._guard(s, ticket, false);
+      const wc = s.win.webContents;
+      if (typeof wc.executeJavaScript !== 'function') {
+        return { ok: false, code: 'INSPECT_UNSUPPORTED', message: '当前屏幕后端读不到页面内容，只能截图' };
+      }
+      const script = '(' + readPageScript.toString() + ')(' + JSON.stringify({ selectors: wanted, maxText: INSPECT_TEXT_MAX }) + ')';
+      let raw;
+      try {
+        raw = await this._await(Promise.resolve().then(() => wc.executeJavaScript(script)), signal);
+      } catch (error) {
+        if (signal.aborted) throw error;
+        return { ok: false, code: 'INSPECT_FAILED', message: '读页面内容失败：' + ((error && error.message) || '未知错误') };
+      }
+      this._guard(s, ticket, false);
+      if (!raw || typeof raw !== 'object') return { ok: false, code: 'INSPECT_FAILED', message: '页面还没有可读内容（可能仍在加载）' };
+      if (raw.url && isWebUrl(raw.url)) s.url = String(raw.url);
+      s.title = String(raw.title || '');
+      const text = wantText ? String(raw.text || '') : null;
+      return {
+        ok: true, botId: s.botId, url: s.url, title: s.title,
+        ...(text == null ? {} : { text, truncated: !!raw.truncated }),
+        ...(raw.textError ? { textError: String(raw.textError).slice(0, 200) } : {}),
+        elements: Array.isArray(raw.elements) ? raw.elements.slice(0, INSPECT_SELECTORS) : [],
+        at: Date.now()
+      };
+    }, false);
+  }
 
   /** 点 / 打字 / 按键 / 滚动；所有输入按屏串行，执行前再次校验代次和操作者。 */
   async act(botId, rawAction, opts) {
