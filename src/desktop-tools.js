@@ -48,23 +48,33 @@ class DesktopTools {
     return { ok: true, primaryBotId: id };
   }
   async dispatch(req, ctx = {}, delegatorId) {
-    if (this.executionHost) {
-      this.executionHost.requireCapability('native-agent', executionTarget(req));
-      if (req.screenDriverId !== undefined || req.screenId !== undefined) fail('本机执行器没有绑定 OpenBot 浏览器屏幕', 'EXECUTION_TARGET_MISMATCH');
-    }
+    check(ctx.signal);
     const bot = this.bot(req.botId);
-    // Only depsFor's runner closure supplies the source; request/context fields
-    // are tool input and cannot identify the Bot that made the delegation.
+    // Only the executing dependency supplies this identity, never tool input.
     const delegator = delegatorId === undefined ? null : this.bot(delegatorId);
+    if (delegator && this.getState().primaryBotId !== delegator.id) fail('只有当前主 Bot 可以派发组织任务', 'SCOPE_DENIED');
     const instruction = String(req.instruction || '').trim();
     if (!instruction) fail('先说清要它做什么');
     const agentId = req.agentId || (bot.agent && bot.agent.id);
-    const spec = agents.getSpec(agentId);
-    if (!spec) fail('请先给机器人绑定已安装的本机执行器');
-    const transport = req.transport === 'acp' || (!req.transport && bot.agent && bot.agent.transport === 'acp') ? 'acp' : 'cli';
-    if (transport === 'acp' && !spec.acp) fail('这个执行器没有 ACP 模式');
-    const task = tasks.newTask({ botId: bot.id, botName: bot.name, agentId: spec.id, agentName: spec.name,
-      model: bot.agent && bot.agent.id === spec.id ? bot.agent.model : '', transport,
+    let execution;
+    if (agentId) {
+      const spec = agents.getSpec(agentId);
+      if (!spec) fail('请先给机器人绑定已安装的本机执行器');
+      const transport = req.transport === 'acp' || (!req.transport && bot.agent && bot.agent.transport === 'acp') ? 'acp' : 'cli';
+      if (transport === 'acp' && !spec.acp) fail('这个执行器没有 ACP 模式');
+      execution = { agentId: spec.id, agentName: spec.name,
+        model: bot.agent && bot.agent.id === spec.id ? bot.agent.model : '', transport };
+    } else {
+      if (typeof this.prepareApiDispatch !== 'function') fail('请先给机器人配置API模型或绑定本机执行器');
+      execution = this.prepareApiDispatch(bot);
+      if (!execution || execution.transport !== 'api' || execution.executorKind !== 'api') fail('API派单配置无效', 'INVALID_API_TASK');
+    }
+    if (this.executionHost) {
+      this.executionHost.requireCapability(execution.transport === 'api' ? 'agent-tools' : 'native-agent', executionTarget(req));
+      if (req.screenDriverId !== undefined || req.screenId !== undefined) fail('派单执行器没有绑定OpenBot浏览器屏幕', 'EXECUTION_TARGET_MISMATCH');
+    }
+    check(ctx.signal);
+    const task = tasks.newTask({ botId: bot.id, botName: bot.name, ...execution,
       title: req.title, instruction, cwd: this.store.ensureWork(bot.id), timeoutMs: tasks.LIMITS.timeoutMs, attach: [],
       ...(this.executionHost ? { hostId: this.executionHost.describe().id } : {}),
       ...(delegator ? { dispatchSource: 'bot', delegatorBotId: delegator.id, delegatorBotName: delegator.name || '' } : {}),
@@ -126,8 +136,9 @@ class DesktopTools {
           if (req.transport === 'acp' && !spec.acp) fail('这个执行器没有 ACP 模式');
           agent = { id: spec.id, transport: req.transport === 'acp' ? 'acp' : 'cli', model: '' };
         }
+        const parent = self.bot(runnerId);
         const bot = { id: 'bot_' + crypto.randomBytes(8).toString('hex'), name: String(req.name).slice(0, 24), persona: String(req.persona || ''),
-          model: req.model || self.bot(runnerId).model || 'grok-4', providerId: self.bot(runnerId).providerId || '', temperature: 0.7, agent, toolsEnabled: false,
+          model: req.model || parent.model || '', providerId: parent.providerId || '', harness: parent.harness || '', temperature: 0.7, agent, toolsEnabled: false,
           color: '#7aa2f7', avatar: 'orbit', messages: [], files: [], skills: [],
           memory: { profile: '', journal: [] }, summary: { text: '', upTo: 0 }, channels: {} };
         check(ctx && ctx.signal); admin();

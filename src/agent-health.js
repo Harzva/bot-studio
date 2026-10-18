@@ -213,4 +213,4 @@ class AgentHealth {
   }
 }
 
-module.exports = { AgentHealth, completeHealthProbe };
+module.exports = { AgentHealth, completeHealthProbe, fingerprint };

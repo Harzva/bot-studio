@@ -160,7 +160,9 @@ async function snapshot(label) {
 function preserved(snapshot) {
   for (const state of [snapshot.state, snapshot.disk]) {
     assert.deepEqual(state.bots.map(bot => bot.id), original.bots.map(bot => bot.id));
-    assert.equal(state.activeId, firstId); assert.equal(state.primaryBotId, secondId); assert.equal(state.orgMinimal, true);
+    assert.equal(state.activeId, secondId, 'Jarvis mode focuses the retained primary Bot');
+    assert.equal(state.orgPreviousActiveId, firstId, 'the old active Bot remains the mode exit target');
+    assert.equal(state.primaryBotId, secondId); assert.equal(state.orgMinimal, true);
     assert.deepEqual(state.shared, original.shared);
     for (const expected of original.bots) {
       const actual = state.bots.find(bot => bot.id === expected.id);
@@ -187,10 +189,15 @@ function preserved(snapshot) {
   record('实际App身份与源码指纹通过核对，使用隔离迁移目录及原本机身份', { packaged: actualBuild.packaged, sourceSha256: actualBuild.sourceSha256 });
   const first = await snapshot('first-start'); preserved(first);
   const renderedIds = await page.locator('.bot-item').evaluateAll(nodes => nodes.map(node => node.dataset.id));
-  assert.equal(new Set(renderedIds).size, 2, 'each retained Bot appears once; the primary Bot may be shown first');
-  assert.deepEqual(renderedIds.sort(), [firstId, secondId].sort());
+  assert.deepEqual(renderedIds, [secondId], 'Jarvis mode shows only the primary; worker data remains preserved');
+  await page.locator('#btn-jarvis-toggle').click();
+  await until(() => page.evaluate(id => document.querySelector('.bot-item.active')?.dataset.id === id, firstId), 'exit restores old worker');
+  const expandedIds = await page.locator('.bot-item').evaluateAll(nodes => nodes.map(node => node.dataset.id));
+  assert.deepEqual(expandedIds.sort(), [firstId, secondId].sort());
   assert.equal(await page.locator('.bot-item[data-id="' + firstId + '"] .ob-avatar[data-avatar="sprout"]').count(), 1);
   assert.equal(await page.locator('.bot-item[data-id="' + secondId + '"] .ob-avatar[data-avatar="nook"]').count(), 1);
+  await page.locator('#btn-jarvis-toggle').click();
+  await until(() => read('bots.json').activeId === secondId && read('bots.json').orgPreviousActiveId === firstId, 'Jarvis re-entry persisted');
   assert.equal(first.state.showProgress, false); assert.equal(first.state.showToolDetails, true);
   record('旧默认名字不会触发重置，ID、头像、模型、Harness、会话、记忆和文件全部保留');
 

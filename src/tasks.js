@@ -16,6 +16,7 @@
 
 const context = require('./context');
 const { validBotId } = require('./persistence');
+const { validateApiExecution } = require('./delegation');
 
 const LIMITS = {
   keepPerBot: 30,        // 每个 bot 最多留 30 条任务记录（终结态的旧的自动清）
@@ -75,8 +76,8 @@ function newTask(input) {
     botName: String(i.botName || ''),
     agentId: String(i.agentId || ''),
     agentName: String(i.agentName || i.agentId || ''),
-    model: String(i.model || '').slice(0, 120),
-    transport: i.transport === 'acp' ? 'acp' : 'cli',
+    model: String(i.model || '').slice(0, 160),
+    transport: i.transport === 'api' ? 'api' : (i.transport === 'acp' ? 'acp' : 'cli'),
     title: clip(oneLine(i.title, 60), 60) || '未命名任务',
     instruction: clip(String(i.instruction || '').trim(), LIMITS.maxInstruction),
     prompt: String(i.prompt || ''),
@@ -93,6 +94,13 @@ function newTask(input) {
     timeoutMs: i.timeoutMs || LIMITS.timeoutMs,
     ...dispatchProvenance(i, true)
   };
+  if (i.transport === 'api' || i.executorKind === 'api' || i.apiExecution !== undefined) {
+    const descriptor = validateApiExecution(i.apiExecution);
+    if (i.executorKind !== 'api' || task.transport !== 'api' || task.agentId || task.botId !== descriptor.botId || task.model !== descriptor.model) {
+      throw Object.assign(new Error('API派单的执行归属无效'), { code: 'INVALID_API_TASK' });
+    }
+    task.executorKind = 'api'; task.apiExecution = descriptor;
+  }
   for (const key of ['runId', 'hostId', 'screenDriverId', 'parentRunId', 'parentTaskId', 'dispatchApprovalId']) {
     if (i[key] !== undefined) {
       if (typeof i[key] !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(i[key])) throw new Error('任务执行关联无效：' + key);
@@ -130,6 +138,9 @@ function publicTask(t) {
     preview: clip(t.output, 400),
     ...dispatchProvenance(t, false)
   };
+  if (t.executorKind === 'api' && t.transport === 'api') {
+    try { const d = validateApiExecution(t.apiExecution); task.executorKind = 'api'; task.harness = d.harness; } catch (_) {}
+  }
   for (const key of ['runId', 'hostId', 'screenDriverId', 'parentRunId', 'parentTaskId', 'dispatchApprovalId']) {
     if (typeof t[key] === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(t[key])) task[key] = t[key];
   }
@@ -149,7 +160,8 @@ function composeDispatchPrompt(opts) {
   const files = Array.isArray(o.files) ? o.files : [];
 
   const lines = [];
-  lines.push('你是「' + (bot.name || task.botName || '常驻机器人') + '」派出的执行者。');
+  lines.push(task.transport === 'api' ? '你是接收任务的常驻机器人「' + (bot.name || task.botName || 'Bot') + '」。'
+    : '你是「' + (bot.name || task.botName || '常驻机器人') + '」派出的执行者。');
   lines.push('这是一个单次任务：做完就交，不要客套，不要反问。');
 
   lines.push('');
@@ -198,12 +210,12 @@ function composeDispatchPrompt(opts) {
   lines.push('');
   lines.push('# 工作目录');
   lines.push(task.cwd || '（当前目录）');
-  lines.push('要产出文件就写在这里，路径用相对路径。');
+  lines.push(task.transport === 'api' ? '本轮没有文件与屏幕工具，返回完整交付文本，由宿主保存；不要声称文件已经写入。' : '要产出文件就写在这里，路径用相对路径。');
 
   lines.push('');
   lines.push('# 输出要求');
   lines.push('1. 直接动手，不要反问；信息不全就按最合理的假设做，并把假设写进结论。');
-  lines.push('2. 做完在最后用「## 结论」开头写 3 行以内：做了什么、结果或产物在哪、还有什么没做。');
+  lines.push(task.transport === 'api' ? '2. 给出完整文本后，在最后用「## 结论」开头写3行以内：交付了什么、结论是什么、还有哪些限制。' : '2. 做完在最后用「## 结论」开头写 3 行以内：做了什么、结果或产物在哪、还有什么没做。');
   lines.push('3. 不要输出过程流水账与客套话，正文只留结果。');
 
   return lines.join('\n');

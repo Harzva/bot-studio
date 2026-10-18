@@ -99,6 +99,9 @@ const TOOLS = [
         title: typeof b.title === 'string' ? b.title : '',
         section: typeof b.section === 'string' ? b.section : '',
         agent: b.agent ? (b.agent.id || '') : '',
+        executorKind: b.agent && b.agent.id ? 'native' : 'api',
+        model: typeof b.model === 'string' ? b.model : '',
+        harness: typeof b.harness === 'string' ? b.harness : '',
         unread: b.unread || 0,
         note: oneLine(b.persona, 60)
       }));
@@ -242,13 +245,13 @@ const TOOLS = [
   },
   {
     name: 'tasks_dispatch',
-    title: '派单给执行器',
+    title: '派单给Bot',
     risk: RISK.confirm,
-    desc: '把一件重活派给执行层（Codex / Claude 这类智能体）去做，结果会回写到那个机器人的会话与记忆。只给任务指令，不用搬整段对话。',
+    desc: '把明确任务派给接收Bot，按它已保存的模型与Harness做分析或写作；绑定CLI/ACP时使用该本机执行器。API子任务只交付文本，没有浏览、文件或屏幕工具。结果回写接收Bot会话与记忆，派出后用tasks_wait读回真实结果；不要重复派单。',
     params: {
       type: 'object',
       properties: {
-        botId: { type: 'string', description: '以哪个机器人的身份派单' },
+        botId: { type: 'string', description: '接收任务的Bot ID，先用bots_list按职责选择' },
         title: { type: 'string', description: '任务名，一句话' },
         instruction: { type: 'string', description: '要它做什么，写清楚产出要求' },
         agentId: { type: 'string', description: '可选，先用 agents_list 确认已安装执行器' }

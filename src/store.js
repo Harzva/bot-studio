@@ -46,6 +46,7 @@ class Store {
         activeId: state.activeId || null,
         primaryBotId: state.bots.some(b => b.id === state.primaryBotId) ? state.primaryBotId : (state.bots[0] && state.bots[0].id) || null,
         orgMinimal: state.orgMinimal === true,
+        orgPreviousActiveId: state.bots.some(bot => bot.id === state.orgPreviousActiveId) ? state.orgPreviousActiveId : null,
         showProgress: state.showProgress !== false,
         showToolDetails: state.showToolDetails === true,
         configOpen: state.configOpen !== false,

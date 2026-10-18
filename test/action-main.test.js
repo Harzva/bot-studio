@@ -21,7 +21,7 @@ function run() {
       let auditStarts = 0;
       const hostId = 'local_00000000-0000-4000-8000-000000000007';
       const helper = vm.runInNewContext(source.slice(start, end) + '\nrunDesktopToolChat;', {
-        toolRuns, streams, screenClaims: new Map(), AbortController, crypto, contractForMessage, actionLedger: ledger,
+        organization: require('../src/organization'), currentState: { bots: [bot], primaryBotId: bot.id, orgMinimal: false }, toolRuns, streams, screenClaims: new Map(), AbortController, crypto, contractForMessage, actionLedger: ledger,
         agentDriver: { describeAgentDriver: () => ({ id: 'legacy', version: 'owned', adapterVersion: 'owned' }) },
         executionHost: {
           describe: () => ({ id: hostId }),

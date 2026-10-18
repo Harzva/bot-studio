@@ -305,6 +305,7 @@ body{
 .brand .logo svg{width:20px;height:20px;display:block}
 .brand .name{font-size:14.5px;font-weight:650;letter-spacing:.2px}
 .brand .tag{font-size:12px;color:var(--text-3);background:rgba(255,255,255,.06);padding:2px 7px;border-radius:999px;font-weight:500}
+#app-ver{font-size:12px}
 .side-label{padding:14px 18px 6px;font-size:12px;color:var(--text-3);letter-spacing:.02em}
 #bot-list{padding:2px 8px}
 .bot-item{padding:8px 10px;border-radius:12px;gap:10px;transition:background .14s ease}
@@ -545,6 +546,21 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
 .screen-control-note.success{color:#8fe0b6}
 .screen-empty{font-size:11.5px;color:var(--text-3);padding:5px 1px;line-height:1.55}
 .primary-mark{font-size:10px;color:var(--text-2);border:1px solid var(--border-soft);padding:1px 5px;border-radius:5px;margin-left:5px;vertical-align:1px}
+.jarvis-mode-badge{display:inline-flex;align-items:center;gap:6px;font:inherit;font-size:12px;color:#c7d7ff;background:rgba(91,140,255,.12);border:1px solid rgba(91,140,255,.24);padding:4px 9px;border-radius:999px;white-space:nowrap}
+.jarvis-mode-badge:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button.jarvis-mode-badge{cursor:pointer}
+button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
+.jarvis-mode-badge .jarvis-mode-state{color:var(--text-3)}
+.jarvis-sidebar-note{margin:7px 10px 10px;padding:9px 10px 10px;border:1px solid rgba(91,140,255,.2);border-radius:11px;background:rgba(91,140,255,.06);color:var(--text-2);line-height:1.45}
+.jarvis-sidebar-note-title{display:flex;align-items:center;gap:6px;font-size:12px;color:#c7d7ff;font-weight:600}
+.jarvis-sidebar-note-title::before{content:'';width:6px;height:6px;border-radius:50%;background:#8aaeff;flex:0 0 auto}
+.jarvis-sidebar-note-sub{font-size:12px;color:var(--text-3);margin-top:3px}
+.jarvis-sidebar-note button{border:0;background:transparent;color:var(--text-2);font:inherit;font-size:12px;padding:0;margin-top:6px;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.jarvis-sidebar-note button:hover{color:var(--text)}
+.org-bot-open{flex:0 0 auto}
+@media (max-width:1100px){
+  .jarvis-mode-badge{display:none}
+}
 .tool-switch{display:flex;align-items:flex-start;gap:9px;padding:9px 10px;border:1px solid var(--border-soft);border-radius:10px;background:#101013}
 .tool-switch input{margin-top:2px;accent-color:#fff}
 .tool-switch-main{min-width:0;flex:1}
@@ -674,6 +690,7 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
 .tool-approval{align-self:stretch;border:1px solid rgba(255,255,255,.18);border-radius:12px;background:#111113;padding:11px 12px;margin:2px 0}
 .tool-approval.pending{border-color:rgba(255,255,255,.3)}
 .tool-approval.done{opacity:.75}
+.tool-approval-owner{font-size:12px;color:var(--text-3);line-height:1.3;margin-bottom:4px}
 .tool-approval-title{font-size:13px;font-weight:600;line-height:1.4}
 .tool-approval-summary{font-size:12px;color:var(--text-2);line-height:1.55;margin-top:4px;white-space:pre-wrap;word-break:break-word}
 .tool-approval-risk{font-size:11px;color:#ffb8b2;margin-top:6px}
@@ -685,6 +702,7 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
 .tool-approval-result{font-size:11px;color:var(--text-3);margin-top:7px}
 .tool-event{align-self:flex-start;max-width:100%;font-size:11.5px;color:var(--text-3);padding:4px 0;line-height:1.5}
 .tool-event strong{color:var(--text-2);font-weight:600}
+.tool-event-owner{color:var(--text-3)}
 @media (max-width:900px){
   #org-drawer{width:min(460px,calc(100vw - 8px))}
   #org-drawer.org-graph-open{width:calc(100vw - 8px)}
@@ -708,7 +726,7 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
     <div class="brand">
       <div class="logo"><svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.4 13 12.6 3" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/><path d="M8.6 13 12.6 8.6" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/></svg></div>
       <div class="name">OpenBot</div>
-    <div class="tag" id="app-ver">v0.6.2</div>
+    <div class="tag" id="app-ver">v0.7.0</div>
     </div>
     <div class="side-label">机器人</div>
     <div id="bot-list"></div>
@@ -748,7 +766,7 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
   <div class="org-head">
     <div><h3>展开工作</h3><div class="org-sub">机器人、任务、浏览器屏幕与审计</div></div>
     <div class="header-spacer"></div>
-    <label class="org-mode"><input type="checkbox" id="org-minimal"> 极简组织模式</label>
+    <label class="org-mode" title="只在聊天主场景展示主 bot；执行 Bot 仍在后台运行"><input type="checkbox" id="org-minimal"> 贾维斯模式</label>
     <button class="org-close" id="org-close" aria-label="关闭工作展开">关闭</button>
   </div>
   <div class="org-tabs" role="tablist">
@@ -924,7 +942,7 @@ var CH_PLACEHOLDER = { telegram:'BotFather 分配的 Token' };
 var CTX = window.GrokContext;
 var bridge = window.grokbot || null;
 
-var state = { bots:[], activeId:null, primaryBotId:null, configOpen:false, orgMinimal:false, showProgress:true, showToolDetails:false, modalColor:COLORS[0], modalAvatar:'orbit', view:'chat', shared:{files:[],skills:[]} };
+var state = { bots:[], activeId:null, primaryBotId:null, orgPreviousActiveId:null, configOpen:false, orgMinimal:false, showProgress:true, showToolDetails:false, modalColor:COLORS[0], modalAvatar:'orbit', view:'chat', shared:{files:[],skills:[]} };
 var moreMenuOpen = false;
 var cfg = { hasKey:false, apiKeyMasked:'', baseUrl:'https://api.x.ai/v1', source:'none', summaryModel:'grok-3-mini', profiles:[], activeProfileId:'' };
 var chStatus = {};   // botId -> 主进程回报的渠道运行状态
@@ -962,6 +980,11 @@ var orgTab = 'bots';
 var orgTaskView = 'list';
 var orgGraphSelectedTaskId = '';
 var orgGraphSelection = null;
+// Jarvis mode is the persisted orgMinimal preference. This transient id only
+// remembers which worker the user was reading before deliberately entering
+// the primary-only view; it never changes permissions or execution settings.
+var jarvisReturnBotId = null;
+var jarvisOrgTasksLoaded = false;
 var orgAudit = { events:[], usage:null, runs:[] };
 var toolApprovalsByBot = Object.create(null);
 var toolEventsByBot = Object.create(null);
@@ -1018,12 +1041,59 @@ function botById(id){
   for (var i=0;i<state.bots.length;i++){ if (state.bots[i].id===id) return state.bots[i]; }
   return null;
 }
+function jarvisPrimary(){
+  var primary = botById(state.primaryBotId);
+  if (primary) return primary;
+  if (state.bots.length){
+    state.primaryBotId = state.bots[0].id;
+    return state.bots[0];
+  }
+  return null;
+}
+function normalizeJarvisView(){
+  if (!state.orgMinimal) return;
+  var primary = jarvisPrimary();
+  if (!primary){ state.activeId = null; return; }
+  if (state.activeId !== primary.id) state.activeId = primary.id;
+}
+function setJarvisMode(enabled, options){
+  options = options || {};
+  var next = !!enabled;
+  var was = state.orgMinimal === true;
+  if (next === was){
+    if (next) normalizeJarvisView();
+    return;
+  }
+  if (next){
+    var current = activeBot();
+    if (current) jarvisReturnBotId = current.id;
+    state.orgMinimal = true;
+    state.orgPreviousActiveId = jarvisReturnBotId && botById(jarvisReturnBotId) ? jarvisReturnBotId : null;
+    normalizeJarvisView();
+    jarvisOrgTasksLoaded = false;
+  } else {
+    state.orgMinimal = false;
+    var restoreId = options.restore === false ? null : (jarvisReturnBotId || state.orgPreviousActiveId);
+    jarvisReturnBotId = null;
+    state.orgPreviousActiveId = null;
+    if (restoreId && botById(restoreId)) state.activeId = restoreId;
+    else if (!botById(state.activeId) && jarvisPrimary()) state.activeId = state.primaryBotId;
+  }
+  save();
+  renderAll();
+  if (next && bridge && bridge.listTasks && !jarvisOrgTasksLoaded){
+    jarvisOrgTasksLoaded = true;
+    loadOrgTasks();
+  }
+  if (next && options.openDrawer) openOrgDrawer();
+}
 function chCount(b){
   var n=0;
   for (var k in b.channels){ if (b.channels[k] && b.channels[k].connected) n++; }
   return n;
 }
 function botHasAgent(b){ return !!(b && b.agent && b.agent.id); }
+function jarvisCanDispatch(b){ return !!(b && !botHasAgent(b) && b.toolsEnabled === true); }
 function isCodexCli(b){ return !!(b && b.agent && b.agent.id === 'codex' && b.agent.transport === 'cli'); }
 function normalizeProfile(p){
   if (!p || typeof p !== 'object' || !p.id) return null;
@@ -1350,6 +1420,7 @@ function setPrimaryBot(b){
   var apply = function(result){
     if (result && result.ok === false) throw new Error(result.message || '主 bot 没有更新');
     state.primaryBotId = (result && result.primaryBotId) || b.id;
+    if (state.orgMinimal) state.activeId = state.primaryBotId;
     save();
     renderAll();
     toast('已将「'+b.name+'」设为主 bot');
@@ -1461,6 +1532,22 @@ function applySnapshot(d){
   state.primaryBotId = d.primaryBotId || state.primaryBotId || null;
   if (!state.primaryBotId || !botById(state.primaryBotId)) state.primaryBotId = state.bots[0] ? state.bots[0].id : null;
   if (typeof d.orgMinimal === 'boolean') state.orgMinimal = d.orgMinimal;
+  if (Object.prototype.hasOwnProperty.call(d, 'orgPreviousActiveId')){
+    state.orgPreviousActiveId = d.orgPreviousActiveId && botById(d.orgPreviousActiveId) ? d.orgPreviousActiveId : null;
+  } else if (!state.orgMinimal){
+    state.orgPreviousActiveId = null;
+  }
+  // Older snapshots predate orgPreviousActiveId. Store now emits the field as
+  // null, so use the legacy active Bot only when it is a valid worker and no
+  // current restore target already exists. The later normalizeJarvisView()
+  // then focuses the primary Bot while renderAll() persists this migration.
+  if (state.orgMinimal && !state.orgPreviousActiveId && !botById(jarvisReturnBotId)){
+    var legacyActiveId = d.activeId && botById(d.activeId) ? d.activeId : null;
+    if (legacyActiveId && legacyActiveId !== state.primaryBotId) state.orgPreviousActiveId = legacyActiveId;
+  }
+  jarvisReturnBotId = state.orgMinimal
+    ? (state.orgPreviousActiveId || (botById(jarvisReturnBotId) ? jarvisReturnBotId : null))
+    : null;
   if (typeof d.showProgress === 'boolean') state.showProgress = d.showProgress;
   if (typeof d.showToolDetails === 'boolean') state.showToolDetails = d.showToolDetails;
   // 高级设置是当前窗口的显式展开状态。保留快照字段以兼容旧数据，升级启动时不恢复旧的展开状态。
@@ -1470,6 +1557,7 @@ function applySnapshot(d){
   if (!state.bots.length) state.activeId = null;
   else if (!d.activeId || !botById(d.activeId)) state.activeId = state.bots[0].id;
   else state.activeId = d.activeId;
+  normalizeJarvisView();
   return true;
 }
 
@@ -1484,7 +1572,7 @@ function ensureData(){
 }
 
 function snapshot(){
-  return { version:6, bots:state.bots, activeId:state.activeId, primaryBotId:state.primaryBotId, orgMinimal:state.orgMinimal, showProgress:state.showProgress, showToolDetails:state.showToolDetails, configOpen:state.configOpen, view:state.view, shared:state.shared };
+  return { version:6, bots:state.bots, activeId:state.activeId, primaryBotId:state.primaryBotId, orgPreviousActiveId:state.orgPreviousActiveId, orgMinimal:state.orgMinimal, showProgress:state.showProgress, showToolDetails:state.showToolDetails, configOpen:state.configOpen, view:state.view, shared:state.shared };
 }
 
 function save(){
@@ -1522,6 +1610,11 @@ function renderSidebar(){
     if (b.id === state.primaryBotId) return 1;
     return 0;
   });
+  var hiddenWorkers = 0;
+  if (state.orgMinimal === true && state.bots.length){
+    hiddenWorkers = bots.filter(function(b){ return b.id !== state.primaryBotId; }).length;
+    bots = bots.filter(function(b){ return b.id === state.primaryBotId; });
+  }
   var html = bots.map(function(b){
     var cls = b.id===state.activeId ? 'bot-item active' : 'bot-item';
     var n = chCount(b);
@@ -1539,6 +1632,14 @@ function renderSidebar(){
       + dot
       + '</div>';
   }).join('');
+  if (state.orgMinimal === true && state.bots.length){
+    var workerText = hiddenWorkers ? hiddenWorkers + ' 个执行 Bot 在后台工作' : '执行 Bot 会在这里后台待命';
+    html += '<div class="jarvis-sidebar-note" role="status">'
+      + '<div class="jarvis-sidebar-note-title">贾维斯模式 · 主脑视图</div>'
+      + '<div class="jarvis-sidebar-note-sub">'+esc(workerText)+'</div>'
+      + '<button type="button" data-open-jarvis-work>展开工作与执行 Bot</button>'
+      + '</div>';
+  }
   var list = $('#bot-list');
   list.innerHTML = html;
   Array.prototype.forEach.call(list.querySelectorAll('.bot-item'), function(el){
@@ -1554,6 +1655,8 @@ function renderSidebar(){
       el.click();
     });
   });
+  var workButton = list.querySelector('[data-open-jarvis-work]');
+  if (workButton) workButton.addEventListener('click', function(){ openOrgDrawer(); });
 }
 
 /* ---------- 头部 ---------- */
@@ -1584,6 +1687,14 @@ function renderHeader(){
   var headerAvatar = window.OpenBotAvatars
     ? window.OpenBotAvatars.markup(b.avatar, safeColor(b.color), { size:'header', active:true })
     : '<div class="avatar" style="background:'+safeColor(b.color)+'">'+esc(initial(b.name))+'</div>';
+  var jarvisBadge = '';
+  if (state.orgMinimal === true){
+    var canJarvisDispatch = jarvisCanDispatch(b);
+    var jarvisState = canJarvisDispatch ? '可授权派单' : (botHasAgent(b) ? '可对话规划 · 需 API 主脑派单' : '可对话规划 · 开启主 bot 工具');
+    jarvisBadge = canJarvisDispatch
+      ? '<span class="jarvis-mode-badge" title="主 bot 负责规划与派单；执行 Bot 在展开工作里查看">贾维斯模式 <span class="jarvis-mode-state">· '+jarvisState+'</span></span>'
+      : '<button class="jarvis-mode-badge" id="jarvis-open-tools" title="打开主 bot 设置，配置 API 主脑或工具执行">贾维斯模式 <span class="jarvis-mode-state">· '+jarvisState+'</span></button>';
+  }
   $('#bot-header').innerHTML =
     headerAvatar
     + '<div><div class="hd-name">'+esc(b.name)+(b.id===state.primaryBotId?'<span class="primary-mark">主 bot</span>':'')+'</div>'
@@ -1592,6 +1703,8 @@ function renderHeader(){
     + '<div style="margin-left:6px;display:flex;gap:6px">'+badges+'</div>'
     + '<div class="header-spacer"></div>'
     + '<span class="badge'+(live?' ok':'')+'" id="llm-badge" title="'+(live?'真实模型调用已就绪':'点「设置」填入 API Key')+'">'+esc(badgeTxt)+'</span>'
+    + jarvisBadge
+    + '<button class="btn" id="btn-jarvis-toggle" title="'+(state.orgMinimal?'退出贾维斯模式，恢复上一次 Bot':'只展示主 bot；执行 Bot 在后台运行')+'">'+(state.orgMinimal?'退出贾维斯':'贾维斯模式')+'</button>'
     + '<button class="btn" id="btn-organize" title="展开机器人、任务、屏幕与审计">展开工作</button>'
     + '<button class="btn" id="btn-settings">设置</button>'
     + '<div class="header-more" id="header-more">'
@@ -1617,8 +1730,20 @@ function renderHeader(){
   });
   $('#btn-more').setAttribute('aria-expanded', moreMenuOpen ? 'true' : 'false');
   $('#btn-settings').addEventListener('click', openSettings);
+  var jarvisTools = $('#jarvis-open-tools');
+  if (jarvisTools) jarvisTools.addEventListener('click', function(){
+    state.configOpen = true;
+    renderAll();
+    var target = botHasAgent(activeBot()) ? $('#cfg-provider') : $('#cfg-tools-enabled');
+    if (target && target.focus) target.focus();
+  });
   $('#btn-ctx').addEventListener('click', openContext);
   $('#btn-task').addEventListener('click', openTaskModal);
+  $('#btn-jarvis-toggle').addEventListener('click', function(){
+    var enabled = state.orgMinimal !== true;
+    setJarvisMode(enabled);
+    toast(enabled ? '已进入贾维斯模式：主 bot 负责规划与派单' : '已退出贾维斯模式');
+  });
   $('#btn-organize').addEventListener('click', openOrgDrawer);
   Array.prototype.forEach.call(document.querySelectorAll('.view-tab'), function(el){
     el.addEventListener('click', function(){ state.view = el.dataset.view; renderAll(); });
@@ -1660,7 +1785,9 @@ function hintHTML(title, sub, chips, action){
     }).join('') + '</div>';
   }
   if (action === 'setup'){
-    tail += '<div class="hint-chips"><button class="hint-action" data-action="setup">打开设置</button><button class="hint-action" data-action="agent">接入本机智能体</button></div>';
+    tail += '<div class="hint-chips"><button class="hint-action" data-action="setup">打开设置</button><button class="hint-action" data-action="tools">打开主 bot 设置</button></div>';
+  } else if (action === 'setup-api'){
+    tail += '<div class="hint-chips"><button class="hint-action" data-action="setup">打开设置</button><button class="hint-action" data-action="api">配置 API 主脑</button></div>';
   }
   return '<div class="chat-hint">' + HINT_MARK
     + '<div class="hint-title">' + esc(title) + '</div>'
@@ -1681,6 +1808,18 @@ function bindHintChips(){
   Array.prototype.forEach.call(document.querySelectorAll('#messages .hint-action'), function(el){
     el.addEventListener('click', function(){
       if (el.dataset.action === 'agent') openAgents();
+      else if (el.dataset.action === 'tools'){
+        state.configOpen = true;
+        renderAll();
+        var tools = $('#cfg-tools-enabled');
+        if (tools && tools.focus) tools.focus();
+      }
+      else if (el.dataset.action === 'api'){
+        state.configOpen = true;
+        renderAll();
+        var provider = $('#cfg-provider');
+        if (provider && provider.focus) provider.focus();
+      }
       else openSettings();
     });
   });
@@ -1694,6 +1833,27 @@ function renderChat(){
     if (tg.chats){
       box.innerHTML = hintHTML('桌面端这里还没有对话',
         '这个机器人的 ' + tg.chats + ' 个 Telegram 会话在 Telegram 里，人设与记忆与这边共用', []);
+    } else if (state.orgMinimal === true && b.id === state.primaryBotId) {
+      var canJarvisDispatch = jarvisCanDispatch(b);
+      var modeTitle = botLive(b) ? '贾维斯模式已开启' : '先接入主脑，再开始贾维斯模式';
+      var modeSub = '';
+      var modeAction = 'setup';
+      if (canJarvisDispatch){
+        modeSub = botLive(b)
+          ? '当前可对话规划；主 bot 可授权派单给执行 Bot。'
+          : '当前可先配置主 bot。接入模型后可对话规划，主 bot 可授权派单给执行 Bot。';
+      } else if (botHasAgent(b)) {
+        modeSub = botLive(b)
+          ? '当前可对话规划；需要 API 主脑才能派单给执行 Bot。'
+          : '当前可先配置主 bot。接入 API 主脑后，才能派单给执行 Bot。';
+        modeAction = 'setup-api';
+      } else {
+        modeSub = botLive(b)
+          ? '当前可对话规划；开启主 bot 工具后，才能授权它派单给执行 Bot。'
+          : '当前可先配置主 bot。接入模型后可对话规划，开启主 bot 工具后才能授权派单给执行 Bot。';
+      }
+      box.innerHTML = hintHTML(modeTitle, modeSub, [], modeAction);
+      bindHintChips();
     } else {
       box.innerHTML = botLive(b)
         ? hintHTML('还没有对话', '发一句话开始使用这个机器人',
@@ -1754,32 +1914,55 @@ function appendToolUi(b){
   if (!b) return;
   var box = $('#messages');
   if (!box) return;
-  // 普通聊天只保留当前待批卡；已处理的审批仍在审计与“显示工具调用细节”里可查。
-  var approvals = (toolApprovalsByBot[b.id] || []).filter(function(req){
-    return state.showToolDetails === true || !req.state || req.state === 'pending';
+  // 普通聊天只保留当前待批卡；贾维斯主 chat 还汇集隐藏执行 Bot 的
+  // 待批卡，但每张卡保留真实 botId/runId，授权仍落到原执行 Bot。
+  var approvalOwners = [b];
+  if (state.orgMinimal === true && b.id === state.primaryBotId){
+    state.bots.forEach(function(owner){ if (owner.id !== b.id) approvalOwners.push(owner); });
+  }
+  var approvalEntries = [];
+  approvalOwners.forEach(function(owner){
+    (toolApprovalsByBot[owner.id] || []).filter(function(req){
+      return state.showToolDetails === true || !req.state || req.state === 'pending';
+    }).forEach(function(req){ approvalEntries.push({ bot:owner, req:req }); });
   });
-  approvals.forEach(function(req){
+  approvalEntries.forEach(function(entry){
+    var owner = entry.bot;
+    var req = entry.req;
     var card = document.createElement('div');
     card.className = 'tool-approval ' + (req.state && req.state !== 'pending' ? 'done' : 'pending');
     card.dataset.approvalId = req.id;
+    card.dataset.approvalBot = owner.id;
     var stateText = req.state === 'allowed' ? '已允许' : req.state === 'denied' ? '已拒绝' : req.state === 'cancelled' ? '已停止' : '';
     var argsText = state.showToolDetails === true && req.args != null ? JSON.stringify(sanitizeApprovalArgs(req.args), null, 2) : '';
     var resultText = state.showToolDetails === true && req.result ? ' · '+esc(req.result) : '';
-    card.innerHTML = '<div class="tool-approval-title">'+esc(req.title || '工具执行需要授权')+'</div>'
+    var ownerText = owner.id !== b.id ? '<div class="tool-approval-owner">执行 Bot · '+esc(owner.name)+'</div>' : '';
+    card.innerHTML = ownerText + '<div class="tool-approval-title">'+esc(req.title || '工具执行需要授权')+'</div>'
       + '<div class="tool-approval-summary">'+esc(req.summary || '这一步会调用一个工具。')+'</div>'
       + (req.risk ? '<div class="tool-approval-risk">风险：'+esc(req.risk)+'</div>' : '')
       + (argsText ? '<details class="tool-approval-details" open><summary>查看本次参数</summary><pre>'+esc(argsText)+'</pre></details>' : '')
-      + (stateText ? '<div class="tool-approval-result">'+esc(stateText)+resultText+'</div>' : '<div class="tool-approval-actions"><button class="btn primary" data-approval-allow="'+esc(req.id)+'">允许一次</button><button class="btn" data-approval-deny="'+esc(req.id)+'">拒绝</button><button class="btn danger" data-approval-stop="'+esc(req.id)+'">停止本轮</button></div>');
+      + (stateText ? '<div class="tool-approval-result">'+esc(stateText)+resultText+'</div>' : '<div class="tool-approval-actions"><button class="btn primary" data-approval-allow="'+esc(req.id)+'" data-approval-bot="'+esc(owner.id)+'">允许一次</button><button class="btn" data-approval-deny="'+esc(req.id)+'" data-approval-bot="'+esc(owner.id)+'">拒绝</button><button class="btn danger" data-approval-stop="'+esc(req.id)+'" data-approval-bot="'+esc(owner.id)+'">停止本轮</button></div>');
     box.appendChild(card);
   });
-  var events = toolEventsByBot[b.id] || [];
-  if (state.showToolDetails === true) events = events.slice(-8);
-  else if (state.showProgress === true && events.length) events = [events[events.length - 1]];
-  else events = [];
-  events.forEach(function(ev){
+  var eventOwners = [b];
+  if (state.orgMinimal === true && b.id === state.primaryBotId){
+    state.bots.forEach(function(owner){ if (owner.id !== b.id) eventOwners.push(owner); });
+  }
+  var eventEntries = [];
+  eventOwners.forEach(function(owner){
+    var events = toolEventsByBot[owner.id] || [];
+    if (state.showToolDetails === true) events = events.slice(-8);
+    else if (state.showProgress === true && events.length) events = [events[events.length - 1]];
+    else events = [];
+    events.forEach(function(ev){ eventEntries.push({ bot:owner, event:ev }); });
+  });
+  eventEntries.forEach(function(entry){
+    var owner = entry.bot;
+    var ev = entry.event;
     var line = document.createElement('div');
     line.className = 'tool-event';
-    line.innerHTML = '<strong>'+esc(state.showToolDetails === true ? toolEventLabel(ev) : progressEventLabel(ev))+'</strong>'+(state.showToolDetails === true && ev.summary ? ' · '+esc(ev.summary) : '');
+    var ownerPrefix = owner.id !== b.id ? '<span class="tool-event-owner">'+esc(owner.name)+' · </span>' : '';
+    line.innerHTML = ownerPrefix+'<strong>'+esc(state.showToolDetails === true ? toolEventLabel(ev) : progressEventLabel(ev))+'</strong>'+(state.showToolDetails === true && ev.summary ? ' · '+esc(ev.summary) : '');
     box.appendChild(line);
   });
   bindToolUi(box, b);
@@ -1800,15 +1983,16 @@ function bindToolUi(box, b){
   Array.prototype.forEach.call(box.querySelectorAll('[data-approval-allow],[data-approval-deny]'), function(btn){
     btn.addEventListener('click', function(){
       var id = btn.dataset.approvalAllow || btn.dataset.approvalDeny;
-      resolveToolApproval(b.id, id, btn.dataset.approvalAllow ? true : false);
+      resolveToolApproval(btn.dataset.approvalBot || b.id, id, btn.dataset.approvalAllow ? true : false);
     });
   });
   Array.prototype.forEach.call(box.querySelectorAll('[data-approval-stop]'), function(btn){
     btn.addEventListener('click', function(){
       var id = btn.dataset.approvalStop;
-      var list = toolApprovalsByBot[b.id] || [];
+      var ownerId = btn.dataset.approvalBot || b.id;
+      var list = toolApprovalsByBot[ownerId] || [];
       list.forEach(function(req){ if (req.id === id) req.state = 'cancelled'; });
-      stopStreamingFor(b.id, true);
+      stopStreamingFor(ownerId, true);
       renderChat();
     });
   });
@@ -2180,6 +2364,7 @@ function screenWorkspaceHtml(active){
     if (b.id === state.primaryBotId) return 1;
     return a.id === (active && active.id) ? -1 : b.id === (active && active.id) ? 1 : 0;
   });
+  if (state.orgMinimal === true) bots = bots.filter(function(b){ return b.id === state.primaryBotId; });
   var selected = active ? screenFor(active.id) : screenFor('');
   var running = !!selected.running;
   var canAct = selected.owner === 'human';
@@ -2199,7 +2384,7 @@ function screenWorkspaceHtml(active){
     : '<div class="screen-workspace-placeholder">'+(running ? '截图还没有返回。<br>点“刷新预览”读取当前浏览器屏幕。' : '这个 bot 还没有浏览器屏幕。<br>开启工具执行后 bot 可操作；你可随时接管。')+'</div>';
   var meta = selected.error ? '<span class="screen-workspace-error">'+esc(selected.error)+'</span>' : (selected.url ? esc(selected.url) : '无活动地址');
   return '<section class="screen-workspace" aria-label="浏览器屏幕工作区">'
-    + '<div class="screen-workspace-head"><div><div class="screen-workspace-title">浏览器屏幕</div><div class="screen-workspace-sub">按 bot 身份保存 · 预览关闭不会停止任务</div></div>'
+    + '<div class="screen-workspace-head"><div><div class="screen-workspace-title">浏览器屏幕</div><div class="screen-workspace-sub">按 bot 身份保存 · 预览关闭不会停止任务'+(state.orgMinimal === true ? ' · 其他屏幕在展开工作里查看' : '')+'</div></div>'
     + '<span class="screen-owner '+(canAct?'human':'')+'">'+screenOwnerLabel(selected)+'</span></div>'
     + '<div class="screen-workspace-list">'+(rows || '<div class="screen-empty">还没有机器人</div>')+'</div>'
     + '<div class="screen-workspace-preview" id="ws-screen-preview">'+preview+'</div>'
@@ -2517,6 +2702,7 @@ function renderConfig(){
     state.bots = state.bots.filter(function(x){ return x.id !== id; });
     if (state.activeId === id) state.activeId = state.bots.length ? state.bots[0].id : null;
     if (state.primaryBotId === id) state.primaryBotId = state.bots.length ? state.bots[0].id : null;
+    if (state.orgPreviousActiveId === id || jarvisReturnBotId === id){ state.orgPreviousActiveId = null; jarvisReturnBotId = null; }
     save(); renderAll();
     toast('已删除「'+name+'」');
   });
@@ -3180,14 +3366,24 @@ function refreshTaskStrip(){
   if (state.showProgress === false){ el.classList.add('hidden'); el.innerHTML = ''; return; }
   var b = activeBot();
   if (!b){ el.classList.add('hidden'); el.innerHTML = ''; return; }
-  var act = taskCache.filter(function(t){ return t.botId === b.id && taskActive(t); });
+  var primaryId = state.primaryBotId || b.id;
+  var act = taskCache.filter(function(t){
+    if (!taskActive(t)) return false;
+    if (t.botId === b.id) return true;
+    // In Jarvis mode, the primary chat is the compact progress surface for
+    // child tasks it delegated. The task keeps its real botId/runId so the
+    // drawer and cancellation path still address the executing worker.
+    return state.orgMinimal === true && b.id === primaryId && t.delegatorBotId === primaryId;
+  });
   if (!act.length){ el.classList.add('hidden'); el.innerHTML = ''; return; }
   el.classList.remove('hidden');
   el.innerHTML = act.map(function(t){
+    var owner = botById(t.botId);
+    var ownerLabel = owner && owner.id !== b.id ? ' · '+owner.name : '';
     return '<div class="task-item'+(t.status === 'running' ? ' run' : '')+'">'
       + '<span class="ti-dot"></span>'
       + '<div class="ti-main"><div class="ti-title">'+esc(t.title || t.id)+'</div>'
-      + '<div class="ti-sub">'+esc(taskStatusLabel(t))+' · '+esc(t.agentName||'执行层')+' · 一次性调用</div></div>'
+      + '<div class="ti-sub">'+esc(taskStatusLabel(t))+' · '+esc(t.agentName||'执行层')+esc(ownerLabel)+' · 一次性调用</div></div>'
       + '<button class="btn tiny" data-task-cancel="'+esc(t.id)+'">停</button>'
       + '</div>';
   }).join('');
@@ -3210,6 +3406,15 @@ function openTaskModal(){
   }
   var b = activeBot();
   if (!b) return;
+  if (state.orgMinimal === true && b.id === state.primaryBotId && !jarvisCanDispatch(b)){
+    setMoreMenu(false, false);
+    state.configOpen = true;
+    renderAll();
+    var target = botHasAgent(b) ? $('#cfg-provider') : $('#cfg-tools-enabled');
+    if (target && target.focus) target.focus();
+    toast(botHasAgent(b) ? '当前只能对话规划；需配置 API 主脑后才能派单' : '当前只能对话规划；先在主 bot 设置里开启工具执行');
+    return;
+  }
   rememberFocus();
   if (moreMenuOpen){ modalFocus = $('#btn-more'); setMoreMenu(false, false); }
   $('#task-mask').classList.remove('hidden');
@@ -3315,7 +3520,10 @@ function onTaskUpdate(p){
     if (p.memory) b.memory = p.memory;
   }
   if (activeBot() && activeBot().id === t.botId) renderAll();
-  else renderSidebar();
+  else if (state.orgMinimal === true && activeBot() && activeBot().id === state.primaryBotId && t.delegatorBotId === state.primaryBotId){
+    renderChat();
+    refreshTaskStrip();
+  } else renderSidebar();
   renderOrgDrawer();
 }
 
@@ -4021,6 +4229,7 @@ function saveSettings(){
 
 /* ---------- 通用 ---------- */
 function renderAll(){
+  normalizeJarvisView();
   renderSidebar();
   if (!state.activeId && state.bots.length) state.activeId = state.bots[0].id;
   var b = activeBot();
@@ -4034,6 +4243,10 @@ function renderAll(){
     if (b.id !== taskBotId){
       taskBotId = b.id;
       loadTasks(b.id);
+    }
+    if (state.orgMinimal === true && state.primaryBotId === b.id && bridge && bridge.listTasks && !jarvisOrgTasksLoaded){
+      jarvisOrgTasksLoaded = true;
+      loadOrgTasks();
     }
     refreshTaskStrip();
   }
@@ -4252,8 +4465,8 @@ function showToolApproval(req){
   var list = toolApprovalsByBot[botId] || (toolApprovalsByBot[botId] = []);
   var hit = list.filter(function(x){ return x.id === req.id; })[0];
   if (hit){ for (var k in req) hit[k] = req[k]; hit.args = sanitizeApprovalArgs(req.args); }
-  else { list.push({ id:req.id, runId:req.runId || '', botId:botId, title:req.title || '工具执行需要授权', summary:req.summary || '', args:sanitizeApprovalArgs(req.args), risk:req.risk || '', state:'pending' }); }
-  if (state.activeId === botId){ renderChat(); scrollChat(); }
+  else { list.push({ id:req.id, taskId:req.taskId || '', runId:req.runId || '', botId:botId, title:req.title || '工具执行需要授权', summary:req.summary || '', args:sanitizeApprovalArgs(req.args), risk:req.risk || '', state:'pending' }); }
+  if (state.activeId === botId || (state.orgMinimal === true && state.primaryBotId === state.activeId)){ renderChat(); scrollChat(); }
   else { unread[botId] = (unread[botId] || 0) + 1; renderSidebar(); }
 }
 
@@ -4299,7 +4512,7 @@ function showToolEvent(ev){
     list.push({ kind:eventKind || 'tool', summary:safeToolSummary(ev), ts:ev.ts || now() });
     if (list.length > 12) list.splice(0, list.length - 12);
   }
-  if (state.activeId === botId){ renderChat(); scrollChat(); }
+  if (state.activeId === botId || (state.orgMinimal === true && state.primaryBotId === state.activeId)){ renderChat(); scrollChat(); }
 }
 
 function applyRemoteState(next){
@@ -4325,6 +4538,7 @@ function openOrgDrawer(){
   if (mode) mode.checked = state.orgMinimal === true;
   renderOrgDrawer();
   loadAudit();
+  jarvisOrgTasksLoaded = true;
   loadOrgTasks();
 }
 function closeOrgDrawer(){ var drawer=$('#org-drawer'); if (!drawer || drawer.classList.contains('hidden')) return; drawer.classList.add('hidden'); restoreFocus($('#btn-organize')); }
@@ -4367,13 +4581,15 @@ function renderOrgDrawer(){
   var drawer = $('#org-drawer');
   var body = $('#org-body');
   if (!drawer || drawer.classList.contains('hidden') || !body) return;
+  var mode = $('#org-minimal');
+  if (mode) mode.checked = state.orgMinimal === true;
   drawer.classList.toggle('org-graph-open', orgTab === 'tasks' && orgTaskView === 'graph');
   var viewSnapshot = captureOrgDrawerView(drawer, body);
   Array.prototype.forEach.call(drawer.querySelectorAll('.org-tab'), function(tab){ tab.classList.toggle('on', tab.dataset.orgTab === orgTab); });
   var html = '';
   if (orgTab === 'bots'){
     html = '<div class="org-section"><div class="org-section-title">常驻机器人</div>'
-      + (state.bots.length ? state.bots.map(function(b){ return '<div class="org-row"><div class="org-row-main"><div class="org-row-title">'+esc(b.name)+(b.id===state.primaryBotId?'<span class="primary-mark">主 bot</span>':'')+'</div><div class="org-row-sub">'+esc(botHasAgent(b)?b.agent.name:modelLabel(providerModelForBot(b)))+'</div></div><span class="org-row-status">'+(b.toolsEnabled?'工具已启用':'工具关闭')+'</span></div>'; }).join('') : '<div class="org-empty">还没有机器人。</div>')
+      + (state.bots.length ? state.bots.map(function(b){ return '<div class="org-row"><div class="org-row-main"><div class="org-row-title">'+esc(b.name)+(b.id===state.primaryBotId?'<span class="primary-mark">主 bot</span>':'')+'</div><div class="org-row-sub">'+esc(botHasAgent(b)?b.agent.name:modelLabel(providerModelForBot(b)))+'</div></div><span class="org-row-status">'+(b.toolsEnabled?'工具已启用':'工具关闭')+'</span><button type="button" class="org-task-open org-bot-open" data-org-bot-open="'+esc(b.id)+'">打开会话</button></div>'; }).join('') : '<div class="org-empty">还没有机器人。</div>')
       + '</div>';
   } else if (orgTab === 'tasks'){
     var taskList = taskCache.length ? taskCache.map(function(t){
@@ -4385,12 +4601,15 @@ function renderOrgDrawer(){
         ? ' data-task-open="'+esc(t.botId || '')+'"'
         : ' disabled aria-disabled="true" title="原 Bot 不在当前列表"';
       var openLabel = sourceBot ? '打开会话' : '原 Bot 不在当前列表';
+      var cancelButton = taskActive(t) && bridge && bridge.cancelTask
+        ? '<button type="button" class="org-task-open" data-task-cancel-drawer="'+esc(t.id)+'">停止</button>'
+        : '';
       return '<div class="org-row org-task-row" data-task-id="'+esc(t.id)+'">'
         + '<div class="org-row-main"><div class="org-row-title">'+esc(t.title || t.id)+'</div>'
         + '<div class="org-row-sub org-task-owner">所属 Bot：'+esc(owner)+(t.agentName ? ' · '+esc(t.agentName) : '')+'</div>'
         + (summary ? '<div class="org-task-summary'+((t.resultError || t.status === 'failed' || t.status === 'interrupted' || t.status === 'canceled') ? ' error' : '')+'">'+esc(taskSummaryLabel(t)+summary)+'</div>' : '')
         + '</div><div class="org-task-side"><span class="org-row-status">'+esc(status)+'</span>'
-        + '<button type="button" class="org-task-open"'+openAttrs+'>'+openLabel+'</button></div></div>';
+        + cancelButton + '<button type="button" class="org-task-open"'+openAttrs+'>'+openLabel+'</button></div></div>';
     }).join('') : '<div class="org-empty">当前没有任务。</div>';
     html = '<div class="org-section"><div class="org-section-title">当前任务</div>'
       + '<div class="org-task-tools"><div class="org-task-view-tabs" role="tablist" aria-label="任务展示方式">'
@@ -4457,18 +4676,44 @@ function renderOrgDrawer(){
       openOrgTaskSession(button.dataset.taskOpen);
     });
   });
+  Array.prototype.forEach.call(body.querySelectorAll('[data-org-bot-open]'), function(button){
+    button.addEventListener('click', function(){
+      openOrgTaskSession(button.dataset.orgBotOpen);
+    });
+  });
+  Array.prototype.forEach.call(body.querySelectorAll('[data-task-cancel-drawer]'), function(button){
+    button.addEventListener('click', function(){
+      if (!bridge || !bridge.cancelTask) return;
+      button.disabled = true;
+      Promise.resolve(bridge.cancelTask(button.dataset.taskCancelDrawer)).then(function(r){
+        if (!r || !r.ok) toast((r && r.message) || '取消失败');
+        else toast('已请求停止任务');
+      }).catch(function(e){ toast('取消失败：'+((e && e.message) || e)); })
+        .then(function(){ button.disabled = false; });
+    });
+  });
   restoreOrgDrawerView(body, viewSnapshot);
 }
 
 function openOrgTaskSession(botId){
   var bot = botById(botId || '');
   if (!bot){ toast('原 Bot 已不存在，无法打开会话'); return; }
+  var leftJarvis = state.orgMinimal === true && bot.id !== state.primaryBotId;
+  if (leftJarvis){
+    // Reaching a worker is an explicit expansion of the everyday view. Do
+    // not leave a hidden active Bot behind; the next Jarvis entry can still
+    // remember this worker as the deliberate return target.
+    state.orgMinimal = false;
+    jarvisReturnBotId = null;
+    state.orgPreviousActiveId = null;
+    jarvisOrgTasksLoaded = false;
+  }
   state.activeId = bot.id;
   state.view = 'chat';
   unread[bot.id] = 0;
   closeOrgDrawer();
   renderAll();
-  toast('已打开「'+bot.name+'」会话');
+  toast(leftJarvis ? '已退出贾维斯模式，打开「'+bot.name+'」会话' : '已打开「'+bot.name+'」会话');
 }
 
 function loadAudit(){
@@ -4642,10 +4887,7 @@ function init(){
     tab.addEventListener('click', function(){ orgTab = tab.dataset.orgTab || 'bots'; renderOrgDrawer(); if (orgTab === 'audit') loadAudit(); });
   });
   $('#org-minimal').addEventListener('change', function(e){
-    state.orgMinimal = !!e.target.checked;
-    if (state.orgMinimal && state.primaryBotId && botById(state.primaryBotId)) state.activeId = state.primaryBotId;
-    save();
-    renderAll();
+    setJarvisMode(!!e.target.checked);
     openOrgDrawer();
   });
   var agentsBtn = $('#btn-agents');

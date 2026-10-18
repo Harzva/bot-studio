@@ -1,0 +1,79 @@
+'use strict';
+// OpenBot owns the durable assignment. Drivers receive one bounded, text-only
+// task; credentials and endpoint details never enter the persisted descriptor.
+const crypto = require('crypto');
+const { fingerprint } = require('./agent-health');
+const { validBotId } = require('./persistence');
+
+const FIELDS = ['version', 'kind', 'botId', 'providerId', 'model', 'harness', 'engineVersion', 'adapterVersion', 'temperature', 'fingerprint'];
+function fail(message, code) { throw Object.assign(new Error(message), { code }); }
+function validateApiExecution(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length !== FIELDS.length ||
+      Object.keys(value).some(key => !FIELDS.includes(key)) || value.version !== 1 || value.kind !== 'api' ||
+      !validBotId(value.botId) || typeof value.providerId !== 'string' || value.providerId.length > 160 ||
+      typeof value.model !== 'string' || !value.model.trim() || value.model === 'custom' || value.model.length > 160 ||
+      !['pi', 'legacy'].includes(value.harness) || typeof value.engineVersion !== 'string' || !value.engineVersion || value.engineVersion.length > 160 ||
+      typeof value.adapterVersion !== 'string' || !value.adapterVersion || value.adapterVersion.length > 160 ||
+      !(value.temperature === null || Number.isFinite(value.temperature)) || !/^[a-f0-9]{64}$/.test(value.fingerprint)) {
+    fail('API派单的执行配置无效，未启动模型', 'INVALID_API_TASK');
+  }
+  return Object.fromEntries(FIELDS.map(key => [key, value[key]]));
+}
+function planApiDispatch(bot, api, driver) {
+  if (!bot || !validBotId(bot.id) || (bot.agent && bot.agent.id) || !api || typeof api.apiKey !== 'string' || !api.apiKey ||
+      typeof api.baseUrl !== 'string' || !api.baseUrl || typeof api.model !== 'string' || !api.model.trim() || api.model === 'custom') {
+    fail('接收Bot的API模型或凭据未配置，未派发任务', 'API_TASK_NOT_CONFIGURED');
+  }
+  const temperature = Number.isFinite(api.temperature) ? api.temperature : null;
+  const identity = { harness: driver.id, engineVersion: driver.version, adapterVersion: driver.adapterVersion,
+    providerId: typeof api.providerId === 'string' ? api.providerId : (bot.providerId || ''), baseUrl: api.baseUrl, model: api.model, apiKey: api.apiKey };
+  const stamp = crypto.createHash('sha256').update(JSON.stringify([bot.id, fingerprint(identity), temperature])).digest('hex');
+  const apiExecution = validateApiExecution({ version: 1, kind: 'api', botId: bot.id, providerId: identity.providerId,
+    model: api.model, harness: driver.id, engineVersion: driver.version, adapterVersion: driver.adapterVersion, temperature, fingerprint: stamp });
+  return { executorKind: 'api', agentId: '', agentName: driver.name + ' · API', model: api.model, transport: 'api', apiExecution };
+}
+function resolveApiDispatch(task, bot, api, driver) {
+  const saved = validateApiExecution(task && task.apiExecution);
+  if (task.executorKind !== 'api' || task.transport !== 'api' || task.agentId || task.botId !== saved.botId || task.model !== saved.model) {
+    fail('API派单的执行归属无效，未启动模型', 'INVALID_API_TASK');
+  }
+  let current;
+  try { current = planApiDispatch(bot, api, driver).apiExecution; }
+  catch (_) { fail('接收Bot的执行配置已变化，请核对后重新派单', 'API_TASK_CONFIG_CHANGED'); }
+  if (FIELDS.some(key => saved[key] !== current[key])) fail('接收Bot的执行配置已变化，请核对后重新派单', 'API_TASK_CONFIG_CHANGED');
+  return { apiKey: api.apiKey, baseUrl: api.baseUrl, model: api.model, temperature: api.temperature, providerId: current.providerId };
+}
+function check(signal) { if (signal && signal.aborted) fail('派单已停止', 'ABORTED'); }
+async function runApiDispatch(task, context, { api, driver, executionHost, llm, beforeModel }) {
+  const signal = context && context.signal;
+  check(signal);
+  // Resolve is still required by the host immediately before this call. This
+  // guard also rejects malformed/raw tasks before reaching the model adapter.
+  const descriptor = validateApiExecution(task.apiExecution);
+  if (task.executorKind !== 'api' || task.transport !== 'api' || descriptor.botId !== task.botId ||
+      descriptor.harness !== driver.id || descriptor.model !== api.model) fail('API派单的执行归属无效', 'INVALID_API_TASK');
+  const fixed = resolveApiDispatch(task, { id: task.botId, providerId: descriptor.providerId }, api, driver);
+  const result = await executionHost.runAgentTask({
+    signal, allowedTools: [], maxSteps: 1,
+    modelTimeoutMs: Math.min(Math.max(Number(task.timeoutMs) || 60000, 1), 60000),
+    messages: [{ role: 'system', content: '你是接收派单的OpenBot。只完成这份任务书中的分析、写作或文字工作。' +
+      '本轮没有工具，不能浏览网页、读取或写入文件、操作屏幕、派发任务或修改状态。' +
+      '只返回可交付的文本；由宿主保存结果。不要把计划、猜测或不存在的文件称为已执行。' },
+      { role: 'user', content: String(task.prompt || '') }],
+    callModel: ({ messages, tools, signal: requestSignal }) => {
+      check(signal); check(requestSignal);
+      if (beforeModel !== undefined) {
+        if (typeof beforeModel !== 'function') fail('派单执行前检查无效', 'BAD_EXECUTION_GUARD');
+        const guarded = beforeModel();
+        if (guarded && typeof guarded.then === 'function') fail('派单执行前检查必须同步', 'BAD_EXECUTION_GUARD');
+      }
+      return llm.chatOnce({ ...fixed, messages, tools, signal: requestSignal || signal, maxTokens: 2048 });
+    }
+  }, driver.id, { hostId: task.hostId });
+  check(signal);
+  if (!result || result.stop !== 'done' || !Array.isArray(result.calls) || result.calls.length || typeof result.text !== 'string' || !result.text.trim()) {
+    fail('API派单未完成有效的文本交付，未将计划当作成功', 'API_TASK_INCOMPLETE');
+  }
+  return { ...result, text: result.text.trim(), model: fixed.model };
+}
+module.exports = { planApiDispatch, resolveApiDispatch, runApiDispatch, validateApiExecution };

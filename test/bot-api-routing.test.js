@@ -24,7 +24,7 @@ function mainHandlers(globals) {
   const handlers = new Map();
   return vm.runInNewContext(source.slice(start, end) + source.slice(chatStart, chatEnd) +
     '\n({botHealthPlan, runDesktopToolChat, chat: handlers.get("llm:chat")});', {
-    handlers, handle: (name, fn) => handlers.set(name, fn), AbortController, Buffer, validBotId, crypto,
+    organization: require('../src/organization'), handlers, handle: (name, fn) => handlers.set(name, fn), AbortController, Buffer, validBotId, crypto,
     require: name => { assert.equal(name, './package.json'); return require('../package.json'); }, ...globals
   });
 }

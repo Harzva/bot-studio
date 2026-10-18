@@ -2,13 +2,13 @@
 
 OpenBot 是一个在本机运行的常驻 Bot 应用：**对话交办 → 授权执行 → 浏览器中查看或接管 → 找到结果与记录**。每个 Bot 有自己的身份、模型、Harness、记忆、对话和文件空间。
 
-当前为 **0.6.2 本地维护预发布（第13次实际迭代）**。本轮修复保存期间停止仍可能派发旧请求、工具未继承连接默认模型、过期绑定覆盖解绑或删除的问题。保持现有内核和安静界面，仅维护本地Git与安装包；实际状态见[发布清单](releases/manifest.json)。
+当前为 **0.7.0 贾维斯模式候选（计划第14次实际交付）**：日常只面对主 Bot，由它拆解并授权委派给已有 Bot，执行过程可以随时展开。复用现有主角色、任务队列、审批、结果与头像关系图；API 子任务先支持严格的文字交付，CLI/ACP 路径保留。使用与边界见[贾维斯模式](docs/jarvis-mode.md)。
 
-本版单元793/793、界面132/132，新增最终App意图验收10/10与既有生命周期8/8通过；升级、多屏、授权和任务回写回归通过。DeepSeek与阿里云真实批次各4/4，共8/8，一次批次、无付费重跑；全新源码安装、单元与启动通过。详情与原始尝试见[0.6.2验收](releases/0.6.2-verification.json)。
+本版最终包、真实服务验收和标签尚未登记，不沿用旧计数。最近已交付版本仍为[0.6.2](releases/0.6.2-verification.json)，实际状态以[发布清单](releases/manifest.json)和[变更记录](CHANGELOG.md)为准；本轮继续仅维护本地 Git 与产物。
 
 ## 五分钟开始
 
-本地安装包与源码位于仓库外`outputs/0.6.2-prerelease-13/`，校验值见发布清单。Mac安装、模型配置和首个受控网页任务见[快速开始](docs/quickstart.md)。现阶段验证范围为 **Apple 芯片 Mac、本机 Chromium 浏览器工作屏幕**；完整操作系统桌面和远程屏幕仍待实现。
+0.7.0 候选的最终安装包与源码归档待验收交付；最近已交付包仍位于仓库外`outputs/0.6.2-prerelease-13/`，不要将其当成本版。校验值见发布清单。Mac安装、模型配置和首个受控网页任务见[快速开始](docs/quickstart.md)。现阶段验证范围为 **Apple 芯片 Mac、本机 Chromium 浏览器工作屏幕**；完整操作系统桌面和远程屏幕仍待实现。
 
 源码运行需要 Node.js 22.19+ 与 npm：
 
@@ -23,6 +23,7 @@ OPENBOT_USERDATA="$(mktemp -d "${TMPDIR:-/tmp}/openbot-dev.XXXXXX")" npm start
 
 ## 现在能做什么
 
+- **贾维斯模式（候选）**：显式切换为单主脑入口，执行 Bot 留在后台；主 Bot 可按职责派单、等实际结果并汇总，随时展开任务、审批和关系图。真实派单需要 API 主 Bot 显式开启工具，每次派单仍须批准。
 - **按 Bot 配置**：保存命名 API 连接，逐 Bot 选择模型与现有 Harness；Pi Agent 通过薄 Adapter 接入，原有工具循环及本机 CLI/ACP 入口保留。共享连接的 URL/Key 修改影响引用它的 Bot，模型覆盖仅作用于当前 Bot。
 - **安静的对话**：默认隐藏工具调用细节，可分别开关进度与详细记录。低频配置放在高级设置，审批、停止和接管始终可访问。
 - **多浏览器工作屏幕**：每 Bot 独立 Chromium 分区与操作队列，支持预览、人工接管、交还和停止；交还后重新观察，旧输入不重放。
@@ -36,7 +37,7 @@ OPENBOT_USERDATA="$(mktemp -d "${TMPDIR:-/tmp}/openbot-dev.XXXXXX")" npm start
 
 ## 支持范围
 
-0.6.x 是可运行骨架的预发布，1.0.0 留给后续正式版。完整市场、远程/跨机器屏幕、完整 OS 桌面、复杂组织调度和长期 L3/L4 验收不属于本轮承诺。架构与后续工作见[开发计划](docs/development-plan.md)及[待做](docs/todo.md)。
+0.7.0 是可运行骨架上的功能候选，1.0.0 留给后续正式版。完整市场、远程/跨机器屏幕、完整 OS 桌面、复杂组织调度和长期 L3/L4 验收不属于本轮承诺。架构与后续工作见[开发计划](docs/development-plan.md)及[待做](docs/todo.md)。
 
 Mac 包使用 ad-hoc 签名，尚未 Apple 公证；按系统提供的打开流程处理，不要求关闭 Gatekeeper。API 凭据沿用本地0600配置文件，不是系统钥匙串；升级前备份应保护整个数据目录。
 
@@ -56,6 +57,7 @@ npm run test:action-budget
 npm run test:observation
 npm run test:lifecycle
 npm run test:intent
+npm run test:jarvis
 ```
 
 原生套件默认使用源码 Electron、本地模型与执行器夹具、独立临时数据。制作 Mac 包后，将 `OPENBOT_E2E_APP` 指向该包的 `Contents/MacOS/OpenBot`，再运行所需套件；源码和最终包证据分别记录。

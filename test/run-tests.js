@@ -51,6 +51,8 @@ const profileStateTest = require('./profile-state.test');
 const taskResultPersistenceTest = require('./task-result-persistence.test');
 const delegationGraphTest = require('./delegation-graph.test');
 const delegationProvenanceTest = require('./delegation-provenance.test');
+const apiDelegationTest = require('./api-delegation.test');
+const organizationTest = require('./organization.test');
 
 // A pending Promise alone does not keep Node alive. Keep a bounded failure
 // guard so an unfulfilled fixture cannot silently exit 0 without a summary.
@@ -101,6 +103,8 @@ const watchdog = setTimeout(() => { console.error('FATAL: unit suite did not fin
   all = all.concat(await taskResultPersistenceTest.run());
   all = all.concat(delegationGraphTest.run());
   all = all.concat(await delegationProvenanceTest.run());
+  all = all.concat(await apiDelegationTest.run());
+  all = all.concat(await organizationTest.run());
 
   const fails = all.filter((r) => r.startsWith('FAIL'));
   console.log(all.join('\n'));
