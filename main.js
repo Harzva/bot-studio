@@ -7,6 +7,8 @@ const { Store } = require('./src/store');
 const { Secrets } = require('./src/secrets');
 const { ChannelHub } = require('./src/channel-hub');
 const { ScreenManager } = require('./src/screen');
+const { BrowserScreenDriver } = require('./src/screen-driver');
+const { LocalExecutionHost } = require('./src/execution-hosts');
 const agents = require('./src/agents');
 const tasksLib = require('./src/tasks');
 const llm = require('./src/llm');
@@ -37,6 +39,8 @@ let config = null;
 let secrets = null;
 let hub = null;
 let screens = null;
+let screenManager = null;
+let executionHost = null;
 let board = null;
 let agentRuntime = null;
 let toolHistory = null;
@@ -194,7 +198,12 @@ function changeScreenControl(botId, action) {
     if (!result.ok) return result;
   }
   try {
-    toolHistory.record({ botId, type: 'screen-control', name: action, decision: 'human' });
+    const target = screens.status(botId);
+    const run = Array.from(toolRuns.values()).find(value => value.id === screenClaims.get(botId));
+    toolHistory.record({ botId, screenBotId: botId, hostId: target.hostId, screenDriverId: target.screenDriverId,
+      screenId: target.screenId, generation: target.generation, inputRevision: target.inputRevision,
+      ...(run ? { runId: run.id, taskId: run.taskId, actionTaskId: run.actionTaskId } : {}),
+      type: 'screen-control', name: action, decision: 'human' });
   } catch (_) {
     if (action === 'takeover') {
       const controller = streams.get(screenClaims.get(botId));
@@ -210,6 +219,15 @@ function changeScreenControl(botId, action) {
 }
 
 function requestToolPermission(req, run, signal) {
+  executionHost.requireCapability('agent-tools', executionTarget(run));
+  const screenBotId = req.name.startsWith('screen_') ? req.args.botId : undefined;
+  let target = {};
+  if (screenBotId) {
+    desktopTools.assertScope(run.botId, screenBotId);
+    target = assertScreenTarget(screenBotId, run);
+  }
+  const link = { taskId: run.taskId, actionTaskId: run.actionTaskId, hostId: run.hostId, screenDriverId: run.screenDriverId,
+    ...(screenBotId ? { screenBotId, screenId: target.screenId, generation: target.generation, inputRevision: target.inputRevision } : {}) };
   if (!win || win.isDestroyed()) return Promise.resolve({ ok: false, reason: '没有可用的桌面授权窗口' });
   return new Promise((resolve) => {
     const id = crypto.randomUUID();
@@ -218,19 +236,26 @@ function requestToolPermission(req, run, signal) {
       if (!approvals.has(id)) return;
       approvals.delete(id); clearTimeout(timer);
       if (signal) signal.removeEventListener('abort', stop);
+      if (allow) {
+        try {
+          executionHost.requireCapability('agent-tools', executionTarget(run));
+          if (signal && signal.aborted) throw new Error('本轮执行已中止');
+          if (screenBotId) desktopTools.assertScope(run.botId, screenBotId);
+        } catch (error) { allow = false; reason = error.message || '执行条件已变化，未执行操作'; }
+      }
       try {
-        toolHistory.record({ runId: run.id, botId: run.botId, type: 'approval', name: req.name, title: req.title,
+        toolHistory.record({ ...link, runId: run.id, botId: run.botId, type: 'approval', name: req.name, title: req.title,
           risk: req.risk, callId: req.id, approvalId: id, decision: allow ? 'allowed' : (signal && signal.aborted ? 'canceled' : 'denied'), args: req.args });
       } catch (_) { allow = false; reason = '授权记录保存失败，未执行操作'; }
       sendWorkbench('tool:event', { type: 'approval-resolved', id, runId: run.id, botId: run.botId, ok: allow, reason });
-      resolve({ ok: allow, reason });
+      resolve({ ok: allow, reason, approvalId: id });
     };
     const stop = () => finish(false, '本轮执行已中止');
     approvals.set(id, { runId: run.id, finish });
     if (signal) { signal.addEventListener('abort', stop, { once: true }); if (signal.aborted) { stop(); return; } }
     timer = setTimeout(() => finish(false, '授权等待超时'), 120000);
     sendWorkbench('tool:approval', { name: req.name, title: req.title, summary: req.summary, risk: req.risk, desc: req.desc,
-      args: toolLib.redact(req.args), id, runId: run.id, botId: run.botId });
+      args: toolLib.redact(req.args), ...link, id, runId: run.id, botId: run.botId });
   });
 }
 
@@ -248,7 +273,7 @@ function botHealthPlan(bot) {
         const nonce = 'OB_HEALTH_' + crypto.randomBytes(6).toString('hex');
         const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-health-'));
         try {
-          const result = await agents.runAgent({ spec, transport, model: bot.agent.model, cwd, signal,
+          const result = await executionHost.runNativeTask({ spec, transport, model: bot.agent.model, cwd, signal,
             prompt: '连接自检。不要调用工具、不要读取或修改文件。只回复此校验串：' + nonce,
             timeoutMs: 60000, maxOutputBytes: 65536, onPermission: () => null });
           if (String(result.text || '').trim() !== nonce) throw new Error('执行器未返回预期自检结果，请检查登录、模型和运行配置');
@@ -267,7 +292,7 @@ function botHealthPlan(bot) {
       baseUrl: eff.baseUrl, model, apiKey: eff.apiKey },
     probe: async ({ signal }) => {
       const nonce = 'OB_HEALTH_' + crypto.randomBytes(6).toString('hex');
-      const result = await agentDriver.runAgentTools({ signal, allowedTools: [], maxSteps: 1, modelTimeoutMs: 45000,
+      const result = await executionHost.runAgentTask({ signal, allowedTools: [], maxSteps: 1, modelTimeoutMs: 45000,
         messages: [{ role: 'user', content: '连接自检，不调用工具，只回复此校验串：' + nonce }],
         callModel: ({ messages, tools, signal }) => llm.chatOnce({ apiKey: eff.apiKey, baseUrl: eff.baseUrl,
           model, temperature: 0, maxTokens: 512, messages, tools, signal }) }, driver.id);
@@ -300,7 +325,22 @@ async function inspectBotHealth(botId, check = false) {
   }
 }
 
+const executionTarget = value => Object.fromEntries(['hostId', 'screenDriverId']
+  .filter(key => value && value[key] !== undefined).map(key => [key, value[key]]));
+
+function assertScreenTarget(botId, request = {}) {
+  executionHost.requireCapability('browser-screen', executionTarget(request));
+  const target = screens.status(botId);
+  if (request.screenId !== undefined && request.screenId !== target.screenId) {
+    throw Object.assign(new Error('屏幕归属不匹配，未操作其他屏幕'), { code: 'SCREEN_TARGET_MISMATCH' });
+  }
+  return target;
+}
+
 function runDesktopToolChat(event, streamId, req, bot, eff) {
+  executionHost.requireCapability('agent-tools', executionTarget(req));
+  assertScreenTarget(bot.id, req);
+  const host = executionHost.describe(), screenDriverId = screens.describe().id;
   if (toolRuns.has(bot.id)) throw new Error('这个机器人的上一轮工具任务尚未结束');
   if (screenClaims.has(bot.id)) throw new Error('这个工作屏幕正在被另一轮任务使用');
   const controller = new AbortController();
@@ -314,14 +354,15 @@ function runDesktopToolChat(event, streamId, req, bot, eff) {
     const saved = store.save(currentState); if (!saved.ok) throw new Error(saved.message);
   }
   const contract = contractForMessage({ botId: bot.id, message: source });
-  const actionTask = actionLedger.open({ botId: bot.id, sourceMessageId: source.id, runId: streamId, contract,
+  const actionTask = actionLedger.open({ botId: bot.id, sourceMessageId: source.id, runId: streamId, contract, hostId: host.id, screenDriverId,
     ...(req.resumeActionTaskId ? { resumeTaskId: req.resumeActionTaskId } : {}) });
   const actionAuthority = {
     preflight: input => actionLedger.preflight(actionTask.id, input),
     reserve: input => actionLedger.reserve(actionTask.id, { ...input, runId: streamId }),
     settle: (id, result) => actionLedger.settle(actionTask.id, id, result)
   };
-  const run = { id: streamId, botId: bot.id, actionTaskId: actionTask.id, engine: driver.id, engineVersion: driver.version, adapterVersion: driver.adapterVersion };
+  const run = { id: streamId, taskId: actionTask.id, botId: bot.id, actionTaskId: actionTask.id, sourceMessageId: source.id,
+    hostId: host.id, screenDriverId, engine: driver.id, engineVersion: driver.version, adapterVersion: driver.adapterVersion };
   try { toolHistory.begin({ ...run, model: bot.model }); }
   catch (error) {
     // A failed audit startup must neither execute input nor leave a phantom
@@ -336,14 +377,14 @@ function runDesktopToolChat(event, streamId, req, bot, eff) {
   const sendEvent = ev => {
     try {
       if (ev.type === 'usage' && ev.usage) toolHistory.updateUsage(streamId, ev.usage);
-      toolHistory.record({ ...ev, runId: streamId, botId: bot.id });
+      toolHistory.record({ ...ev, taskId: actionTask.id, actionTaskId: actionTask.id, hostId: host.id, screenDriverId, runId: streamId, botId: bot.id });
     }
     catch (_) { controller.abort(); }
     sendWorkbench('tool:event', { ...ev, streamId, runId: streamId, botId: bot.id });
   };
   trackExecution((async () => {
     try {
-      const output = await agentDriver.runAgentTools({
+      const output = await executionHost.runAgentTask({
         messages: [{ role: 'system', content: '你在 OpenBot 中执行用户明确交办的任务。当前机器人 ID：' + bot.id +
           '；主机器人 ID：' + currentState.primaryBotId + '。使用工具前先确认对象。屏幕是独立浏览器，不是完整操作系统。' +
           '图像坐标使用截图原始像素。不要输入密码、验证码或绕过人工验证；需要时请用户接管。' +
@@ -352,7 +393,7 @@ function runDesktopToolChat(event, streamId, req, bot, eff) {
           '只有工具确认成功才可宣称完成；需要授权时等待界面操作。' +
           '本次由宿主固定的操作上限与核查条件：' + JSON.stringify(contract) + '。预算耗尽不等于任务完成；不可通过换调用ID或重试提高上限。' }, ...req.messages],
         signal: controller.signal,
-        context: { botId: bot.id, runId: streamId, actionTaskId: actionTask.id },
+        context: { botId: bot.id, runId: streamId, taskId: actionTask.id, actionTaskId: actionTask.id, hostId: host.id, screenDriverId },
         actionAuthority,
         afterAction: ({ signal }) => checkActionCompletion({ task: actionLedger.inspect(actionTask.id), screens, observations,
           assertScope: id => desktopTools.assertScope(bot.id, id), signal }),
@@ -393,7 +434,7 @@ function runDesktopToolChat(event, streamId, req, bot, eff) {
         },
         callModel: ({ messages, tools, signal }) => llm.chatOnce({ apiKey: eff.apiKey, baseUrl: eff.baseUrl, model: bot.model,
           temperature: bot.temperature, messages, tools, signal, maxTokens: 2048 })
-      }, driver.id);
+      }, driver.id, executionTarget(run));
       const completion = await checkActionCompletion({ task: actionLedger.inspect(actionTask.id), screens, observations,
         assertScope: id => desktopTools.assertScope(bot.id, id), signal: controller.signal });
       const runDone = ['done', 'task-complete'].includes(output.stop);
@@ -432,21 +473,40 @@ function trackExecution(promise) {
 }
 
 let permissionChain = Promise.resolve();
-function requestAgentPermission(params) {
+function requestAgentPermission(params, run, signal) {
+  const approvalId = crypto.randomUUID();
   const ask = async () => {
-    if (!win || win.isDestroyed()) return null;
     const options = Array.isArray(params && params.options) ? params.options : [];
-    const allow = options.find((o) => o.kind === 'allow_once');
-    if (!allow) return null;
+    const allow = options.find((o) => o && o.kind === 'allow_once' && typeof o.optionId === 'string' && o.optionId);
     const tool = (params && params.toolCall) || {};
-    const answer = await dialog.showMessageBox(win, {
-      type: 'question', title: 'OpenBot 执行权限',
-      message: String(tool.title || '智能体请求执行工具').slice(0, 200),
-      detail: '仅允许这一次操作。拒绝后智能体会收到取消结果。\n' +
-        String(tool.kind || '') + '\n' + JSON.stringify(tool.locations || []).slice(0, 1200),
-      buttons: ['拒绝', '仅允许一次'], defaultId: 0, cancelId: 0, noLink: true
-    });
-    return answer.response === 1 ? allow.optionId : null;
+    let granted = false, code = '';
+    try {
+      executionHost.requireCapability('native-agent', executionTarget(run));
+      if (signal && signal.aborted) code = 'ABORTED';
+      else if (!win || win.isDestroyed() || !allow || typeof allow.optionId !== 'string') code = 'NO_APPROVAL_CHANNEL';
+      else {
+        const answer = await dialog.showMessageBox(win, {
+          type: 'question', title: 'OpenBot 执行权限',
+          message: String(tool.title || '智能体请求执行工具').slice(0, 200),
+          detail: '仅允许这一次操作。拒绝后智能体会收到取消结果。\n' +
+            String(tool.kind || '') + '\n' + JSON.stringify(tool.locations || []).slice(0, 1200),
+          buttons: ['拒绝', '仅允许一次'], defaultId: 0, cancelId: 0, noLink: true,
+          ...(signal ? { signal } : {})
+        });
+        executionHost.requireCapability('native-agent', executionTarget(run));
+        code = signal && signal.aborted ? 'ABORTED' : '';
+        granted = !code && answer.response === 1;
+      }
+    } catch (error) { code = signal && signal.aborted ? 'ABORTED' : error.code || 'APPROVAL_ERROR'; }
+    // The original native dialog is the only approval. Its decision is saved
+    // before returning an allow-once option to ACP; CLI internals are not seen.
+    try {
+      toolHistory.record({ runId: run.id, ...(run.taskId ? { taskId: run.taskId } : {}), botId: run.botId, hostId: run.hostId,
+        type: 'native-approval', name: String(tool.kind || 'native-tool'), title: String(tool.title || '智能体工具'),
+        callId: typeof tool.toolCallId === 'string' ? tool.toolCallId : '', approvalId,
+        decision: granted ? 'allowed' : code === 'ABORTED' ? 'canceled' : 'denied', code });
+    } catch (_) { return null; }
+    return granted ? allow.optionId : null;
   };
   const result = permissionChain.catch(() => {}).then(ask);
   permissionChain = result.catch(() => {});
@@ -458,20 +518,29 @@ function requestAgentPermission(params) {
  * 走的还是 llm:delta / llm:done / llm:error 三个事件，渲染层不需要区分来源。
  */
 async function runAgentChat(event, streamId, r) {
+  executionHost.requireCapability('native-agent', executionTarget(r));
+  if (r.screenDriverId !== undefined || r.screenId !== undefined) throw Object.assign(new Error('本机执行器没有绑定 OpenBot 浏览器屏幕'), { code: 'EXECUTION_TARGET_MISMATCH' });
   const id = String(r.agent.id);
   const spec = agents.getSpec(id);
   if (!spec) throw new Error('未知的智能体：' + id);
   const transport = r.agent.transport === 'acp' ? 'acp' : 'cli';
   const sender = event.sender;
   const controller = new AbortController();
-  streams.set(streamId, controller);
-
   const botId = String(r.botId || 'default');
-  let cwd = store && store.ensureSpace ? store.ensureSpace(botId) : process.cwd();
+  const run = { id: streamId, botId, hostId: executionHost.describe().id, engine: spec.id + ':' + transport };
+  toolHistory.begin({ ...run, model: r.agent.model });
+  streams.set(streamId, controller);
+  let cwd;
+  try { cwd = store && store.ensureSpace ? store.ensureSpace(botId) : process.cwd(); }
+  catch (error) {
+    streams.delete(streamId);
+    try { toolHistory.finish(streamId, { status: 'failed', stop: 'WORKSPACE_UNAVAILABLE' }); } catch (_) {}
+    throw error;
+  }
 
   trackExecution((async () => {
     try {
-      const out = await agentRuntime.run({
+      const out = await executionHost.runNativeTask({
         sessionKey: 'desktop:' + botId,
         spec,
         transport,
@@ -480,18 +549,20 @@ async function runAgentChat(event, streamId, r) {
         cwd,
         signal: controller.signal,
         timeoutMs: Number(r.timeoutMs) || 180000,
-        onPermission: requestAgentPermission,
+        onPermission: (params, operation) => requestAgentPermission(params, run, operation && operation.signal || controller.signal),
         onDelta: (text) => {
           if (!sender.isDestroyed()) sender.send('llm:delta', { streamId, text });
         },
         onStatus: (status) => {
           if (!sender.isDestroyed()) sender.send('llm:status', { streamId, status });
         }
-      });
+      }, executionTarget(run));
+      toolHistory.finish(streamId, { status: 'done' });
       if (!sender.isDestroyed()) {
         sender.send('llm:done', { streamId, text: out.text, usage: null, model: out.model });
       }
     } catch (e) {
+      try { toolHistory.finish(streamId, { status: controller.signal.aborted ? 'canceled' : 'failed', stop: e.code || 'AGENT_ERROR' }); } catch (_) {}
       if (!sender.isDestroyed()) {
         sender.send('llm:error', {
           streamId,
@@ -683,7 +754,9 @@ function registerIpc() {
     platform: process.platform,
     packaged: app.isPackaged,
     agentDriver: agentDriver.describeAgentDriver(),
-    recoveryWarning: [dataDirectory.warning, store.lastError, config.lastError, secrets.lastError, hub.lastError, runtimeHealth.warning].filter(Boolean).join('\n')
+    executionHost: executionHost.describe(),
+    recoveryWarning: [dataDirectory.warning, store.lastError, config.lastError, secrets.lastError, hub.lastError, runtimeHealth.warning,
+      actionLedger.warning, executionHost.warning].filter(Boolean).join('\n')
   }));
 
   handle('state:load', () => {
@@ -710,7 +783,7 @@ function registerIpc() {
       // 机器人删了，它的虚拟屏幕也要关掉（否则窗口留着占内存）
       try {
         const alive = new Set(state.bots.map((b) => b && b.id));
-        Array.from(screens.sessions.keys()).forEach((id) => { if (!alive.has(id)) screens.close(id); });
+        Array.from(screenManager.sessions.keys()).forEach((id) => { if (!alive.has(id)) screens.close(id); });
         if (agentRuntime) {
           const sessionKeys = new Set([...agentRuntime.sessions.keys(), ...Object.keys(agentRuntime.saved || {})]);
           Array.from(sessionKeys).forEach((key) => {
@@ -757,6 +830,8 @@ function registerIpc() {
   /* ---------- 派单：常驻调度层 → 执行层 ---------- */
   handle('task:dispatch', (_e, req) => {
     const r = req || {};
+    executionHost.requireCapability('native-agent', executionTarget(r));
+    if (r.screenDriverId !== undefined || r.screenId !== undefined) throw Object.assign(new Error('本机执行器没有绑定 OpenBot 浏览器屏幕'), { code: 'EXECUTION_TARGET_MISMATCH' });
     const st = currentState && Array.isArray(currentState.bots) && currentState.bots.length
       ? currentState
       : (store.load() || { bots: [] });
@@ -790,8 +865,10 @@ function registerIpc() {
       instruction,
       cwd,
       attach: files.map((f) => f.name),
+      hostId: executionHost.describe().id,
       timeoutMs: Number(r.timeoutMs) || tasksLib.LIMITS.timeoutMs
     });
+    task.runId = task.id;
     task.prompt = tasksLib.composeDispatchPrompt({ bot, task, files });
     try { board.enqueue(task); } catch (e) { return { ok: false, message: '任务未能保存：' + e.message }; }
     return { ok: true, task: tasksLib.publicTask(task) };
@@ -1147,16 +1224,19 @@ function registerIpc() {
   handle('screen:control', (_e, req) => {
     const r = req || {}; desktopTools.bot(String(r.botId || ''));
     if (!['takeover', 'release'].includes(r.action)) return { ok: false, message: '未知控制动作' };
+    if (r.hostId !== undefined || r.screenDriverId !== undefined || r.screenId !== undefined) assertScreenTarget(r.botId, r);
     return changeScreenControl(r.botId, r.action);
   });
   handle('screen:show', (_e, req) => {
     const r = req || {}; desktopTools.bot(String(r.botId || ''));
+    if (r.hostId !== undefined || r.screenDriverId !== undefined || r.screenId !== undefined) assertScreenTarget(r.botId, r);
     if (r.visible !== false) { const control = changeScreenControl(r.botId, 'takeover'); if (!control.ok) return control; }
     return screens.show(r.botId, r.visible !== false);
   });
   handle('screen:open', async (_e, req) => {
     const r = req || {};
     const id = String(r.botId || ''); desktopTools.bot(id);
+    if (r.hostId !== undefined || r.screenDriverId !== undefined || r.screenId !== undefined) assertScreenTarget(id, r);
     const control = changeScreenControl(id, 'takeover');
     if (!control.ok) return control;
     return screens.navigate(id, r.url, { actor: 'human' });
@@ -1164,12 +1244,14 @@ function registerIpc() {
 
   handle('screen:capture', async (_e, req) => {
     const id = typeof req === 'string' ? req : String(req && req.botId || ''); desktopTools.bot(id);
+    if (req && typeof req === 'object' && (req.hostId !== undefined || req.screenDriverId !== undefined || req.screenId !== undefined)) assertScreenTarget(id, req);
     return screens.capture(id, { actor: 'human', persist: !(req && req.persist === false) });
   });
 
   handle('screen:act', async (_e, req) => {
     const r = req || {};
     desktopTools.bot(String(r.botId || ''));
+    if (r.hostId !== undefined || r.screenDriverId !== undefined || r.screenId !== undefined) assertScreenTarget(r.botId, r);
     return screens.act(String(r.botId || ''), r.action, { actor: 'human' });
   });
 
@@ -1522,7 +1604,7 @@ async function smokeScreenUI(url) {
   // 点截图上的按钮 → 页面真的变了（这条最值钱：证明"眼睛"和"手"是同一块屏）
   if (out.opened && out.imgLen && out.botId) {
     try {
-      const s0 = screens.sessions.get(out.botId);
+      const s0 = screenManager.sessions.get(out.botId);
       const vp = screens.status(out.botId).viewport || { width: 1280, height: 820 };
       const target = await s0.win.webContents.executeJavaScript(
         "(function(){var b=document.getElementById('b'); if(!b) return null; var r=b.getBoundingClientRect(); return {x:r.x+r.width/2, y:r.y+r.height/2};})()"
@@ -1698,20 +1780,49 @@ app.whenReady().then(() => {
     config,
     secrets,
     getState: () => currentState,
-    agentRunner: ({ bot, chatId, messages, signal }) => {
+    agentRunner: async ({ bot, chatId, messages, signal }) => {
       const spec = agents.getSpec(bot.agent && bot.agent.id);
       if (!spec) return Promise.reject(new Error('找不到绑定的本机智能体'));
-      return agentRuntime.run({ sessionKey: 'telegram:' + bot.id + ':' + chatId,
-        spec, transport: bot.agent.transport, model: bot.agent.model, prompt: agents.composePrompt(messages),
-        cwd: store.ensureWork(bot.id), signal, timeoutMs: 180000 });
+      executionHost.requireCapability('native-agent');
+      const run = { id: 'channel_' + crypto.randomUUID(), botId: bot.id, hostId: executionHost.describe().id,
+        engine: spec.id + ':' + (bot.agent.transport === 'acp' ? 'acp' : 'cli') };
+      toolHistory.begin({ ...run, model: bot.agent.model });
+      try {
+        const result = await executionHost.runNativeTask({ sessionKey: 'telegram:' + bot.id + ':' + chatId,
+          spec, transport: bot.agent.transport, model: bot.agent.model, prompt: agents.composePrompt(messages),
+          cwd: store.ensureWork(bot.id), signal, timeoutMs: 180000,
+          onPermission: (params, operation) => {
+            toolHistory.record({ runId: run.id, botId: bot.id, hostId: run.hostId, type: 'native-approval',
+              name: String(params && params.toolCall && params.toolCall.kind || 'native-tool'), approvalId: crypto.randomUUID(),
+              decision: (operation && operation.signal || signal)?.aborted ? 'canceled' : 'denied', code: 'CHANNEL_APPROVAL_UNAVAILABLE' });
+            return null;
+          }
+        }, executionTarget(run));
+        toolHistory.finish(run.id, { status: signal && signal.aborted ? 'canceled' : 'done' });
+        return result;
+      } catch (error) {
+        try { toolHistory.finish(run.id, { status: signal && signal.aborted ? 'canceled' : 'failed', stop: error.code || 'AGENT_ERROR' }); } catch (_) {}
+        throw error;
+      }
     },
     tgApi: config.effective().telegramApiBase,
     log: (m) => console.log('[channel] ' + m)
   });
-  screens = new ScreenManager({
+  screenManager = new ScreenManager({
     dir: app.getPath('userData'),
     log: (m) => console.log('[screen] ' + m)
   });
+  screens = new BrowserScreenDriver({ manager: screenManager });
+  const existingHostIds = Array.from(new Set([
+    ...actionLedger.list(), ...toolHistory.data.runs, ...readTasks()
+  ].map(record => record?.hostId).filter(value => value !== undefined && value !== null && value !== '')));
+  executionHost = new LocalExecutionHost({ dir: app.getPath('userData'), screenDriver: screens,
+    existingHostIds,
+    runAgentTask: agentDriver.runAgentTools,
+    runNativeTask: options => {
+      const guarded = { ...options, beforeExecute: () => executionHost.requireCapability('native-agent', executionTarget(options)) };
+      return options.sessionKey ? agentRuntime.run(guarded) : agents.runAgent(guarded);
+    } });
 
   // 派单：执行层跑在 bot 自己的工作目录，结果回写会话
   board = new tasksLib.TaskBoard({
@@ -1737,9 +1848,15 @@ app.whenReady().then(() => {
       if (win && !win.isDestroyed()) win.webContents.send('task:update', payload);
     },
     runner: (task, ctx) => {
+      if (!task.hostId) return Promise.reject(Object.assign(new Error('任务缺少已核实的执行主机，未启动执行器'), { code: 'EXECUTION_TARGET_REQUIRED' }));
+      executionHost.requireCapability('native-agent', executionTarget(task));
       const spec = agents.getSpec(task.agentId);
       if (!spec) return Promise.reject(new Error('未知的智能体：' + task.agentId));
-      return trackExecution(agents.runAgent({
+      const run = { id: task.runId || task.id, taskId: task.id, botId: task.botId, hostId: task.hostId,
+        parentRunId: task.parentRunId, parentTaskId: task.parentTaskId, dispatchApprovalId: task.dispatchApprovalId,
+        engine: task.agentId + ':' + task.transport };
+      toolHistory.begin({ ...run, model: task.model });
+      return trackExecution(Promise.resolve().then(() => executionHost.runNativeTask({
         spec,
         transport: task.transport,
         model: task.model,
@@ -1747,12 +1864,17 @@ app.whenReady().then(() => {
         cwd: task.cwd,
         signal: ctx.signal,
         timeoutMs: task.timeoutMs,
-        onPermission: requestAgentPermission
+        onPermission: (params, operation) => requestAgentPermission(params, run, operation && operation.signal || ctx.signal)
+      }, executionTarget(run))).then(result => {
+        toolHistory.finish(run.id, { status: ctx.signal.aborted ? 'canceled' : 'done' }); return result;
+      }, error => {
+        try { toolHistory.finish(run.id, { status: ctx.signal.aborted ? 'canceled' : 'failed', stop: error.code || 'AGENT_ERROR' }); } catch (_) {}
+        throw error;
       }));
     }
   });
   board.load(readTasks());
-  desktopTools = new DesktopTools({ store, screens, board, hub, getState: () => currentState,
+  desktopTools = new DesktopTools({ store, screens, executionHost, board, hub, getState: () => currentState,
     primaryChanged: previous => cancelInvalidToolRuns(previous),
     claimScreen: (id, runId) => {
       const owner = screenClaims.get(id);

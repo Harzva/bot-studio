@@ -11,6 +11,8 @@ function normalizePrimary(state) {
 }
 function fail(message, code = 'TOOL_ERROR') { const e = new Error(message); e.code = code; throw e; }
 function check(signal) { if (signal && signal.aborted) fail('已取消', 'ABORTED'); }
+const executionTarget = value => Object.fromEntries(['hostId', 'screenDriverId']
+  .filter(key => value && value[key] !== undefined).map(key => [key, value[key]]));
 function unwrap(result) {
   if (result && result.ok === false) {
     const error = new Error(result.message || '操作失败'); error.code = result.code || 'TOOL_ERROR';
@@ -45,7 +47,11 @@ class DesktopTools {
     if (previous !== id && this.primaryChanged) this.primaryChanged(previous, id);
     return { ok: true, primaryBotId: id };
   }
-  async dispatch(req) {
+  async dispatch(req, ctx = {}) {
+    if (this.executionHost) {
+      this.executionHost.requireCapability('native-agent', executionTarget(req));
+      if (req.screenDriverId !== undefined || req.screenId !== undefined) fail('本机执行器没有绑定 OpenBot 浏览器屏幕', 'EXECUTION_TARGET_MISMATCH');
+    }
     const bot = this.bot(req.botId);
     const instruction = String(req.instruction || '').trim();
     if (!instruction) fail('先说清要它做什么');
@@ -56,7 +62,10 @@ class DesktopTools {
     if (transport === 'acp' && !spec.acp) fail('这个执行器没有 ACP 模式');
     const task = tasks.newTask({ botId: bot.id, botName: bot.name, agentId: spec.id, agentName: spec.name,
       model: bot.agent && bot.agent.id === spec.id ? bot.agent.model : '', transport,
-      title: req.title, instruction, cwd: this.store.ensureWork(bot.id), timeoutMs: tasks.LIMITS.timeoutMs, attach: [] });
+      title: req.title, instruction, cwd: this.store.ensureWork(bot.id), timeoutMs: tasks.LIMITS.timeoutMs, attach: [],
+      ...(this.executionHost ? { hostId: this.executionHost.describe().id } : {}),
+      parentRunId: ctx.runId, parentTaskId: ctx.actionTaskId || ctx.taskId, dispatchApprovalId: ctx.approvalId });
+    task.runId = task.id;
     task.prompt = tasks.composeDispatchPrompt({ bot, task, files: [] });
     this.board.enqueue(task);
     return tasks.publicTask(task);
@@ -78,11 +87,13 @@ class DesktopTools {
   depsFor(runnerId, observations, touched) {
     const self = this;
     const admin = () => {
+      if (self.executionHost) self.executionHost.requireCapability('agent-tools');
       self.bot(runnerId);
       if (self.getState().primaryBotId !== runnerId) fail('只有当前主 Bot 可以管理组织', 'SCOPE_DENIED');
     };
     const scoped = id => { self.bot(id); if (id !== runnerId) admin(); return id; };
     const screenOptions = (id, ctx, input = false) => {
+      if (self.executionHost) self.executionHost.requireCapability('browser-screen', executionTarget(ctx));
       const observed = observations.get(id);
       return { actor: 'agent', signal: ctx && ctx.signal,
         generation: observed && typeof observed === 'object' ? observed.generation : observed,
@@ -129,7 +140,7 @@ class DesktopTools {
       },
       getPrimary: () => self.getState().primaryBotId,
       setPrimary: id => { admin(); return self.setPrimary(id); },
-      dispatch: req => { admin(); return self.dispatch(req); },
+      dispatch: (req, ctx) => { admin(); return self.dispatch(req, ctx); },
       listTasks: req => { if (req.botId) scoped(req.botId); else admin(); return self.board.list(req.botId || '').slice(0, req.limit || 10); },
       waitTask: async (id, ms, ctx) => { admin(); const task = await self.waitTask(id, ms, ctx && ctx.signal); check(ctx && ctx.signal); admin(); return task; },
       cancelTask: id => { admin(); return unwrap(self.board.cancel(id)); },
@@ -147,8 +158,15 @@ class DesktopTools {
         let reservation;
         const options = screenOptions(id, ctx, true);
         if (authority) options.beforeDispatch = nativeAction => {
+          if (self.executionHost) self.executionHost.requireCapability('browser-screen', executionTarget(ctx));
+          const target = self.screens.status(id);
           reservation = authority.reserve({ screenBotId: id, type: nativeAction.type,
-            units: nativeAction.type === 'click' ? nativeAction.clickCount || 1 : 1, callId: ctx.callId });
+            units: nativeAction.type === 'click' ? nativeAction.clickCount || 1 : 1, callId: ctx.callId,
+            ...(target.hostId ? { hostId: target.hostId, screenDriverId: target.screenDriverId } : {}),
+            ...(target.screenId ? { screenId: target.screenId } : {}),
+            ...(Number.isSafeInteger(target.generation) ? { generation: target.generation } : {}),
+            ...(Number.isSafeInteger(target.inputRevision) ? { inputRevision: target.inputRevision + 1 } : {}),
+            ...(ctx.approvalId ? { approvalId: ctx.approvalId } : {}) });
         };
         let result;
         try {
@@ -159,7 +177,11 @@ class DesktopTools {
           throw error;
         }
         if (reservation) authority.settle(reservation.id, { state: result && result.actionApplied ? 'applied' : result && result.ok === false ? 'not-applied' : 'unknown' });
-        return unwrap(result);
+        return unwrap({ ...result, screenBotId: id,
+          ...(ctx && ctx.actionTaskId ? { taskId: ctx.actionTaskId, actionTaskId: ctx.actionTaskId } : {}),
+          ...(ctx && ctx.runId ? { runId: ctx.runId } : {}),
+          ...(ctx && ctx.approvalId ? { approvalId: ctx.approvalId } : {}),
+          ...(reservation ? { reservationId: reservation.id } : {}) });
       },
       readMemory: id => { scoped(id); return self.bot(id).memory || { profile: '', journal: [] }; },
       writeMemory: (id, req) => {

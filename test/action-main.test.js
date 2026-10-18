@@ -11,7 +11,7 @@ const { contractForMessage } = require('../src/action-contract');
 function run() {
   const results = [];
   const source = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
-  const start = source.indexOf('\nfunction runDesktopToolChat('), end = source.indexOf('\nconst executions =', start);
+  const start = source.indexOf('\nconst executionTarget ='), end = source.indexOf('\nconst executions =', start);
   assert(start >= 0 && end > start);
   const test = (name, fn) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-action-main-'));
@@ -19,9 +19,18 @@ function run() {
       const ledger = new ActionLedger(dir), toolRuns = new Map(), streams = new Map();
       const bot = { id: 'alpha', model: 'owned', messages: [{ id: 'user_owned', role: 'user', text: '点击按钮一次且不要重复' }] };
       let auditStarts = 0;
+      const hostId = 'local_00000000-0000-4000-8000-000000000007';
       const helper = vm.runInNewContext(source.slice(start, end) + '\nrunDesktopToolChat;', {
         toolRuns, streams, screenClaims: new Map(), AbortController, crypto, contractForMessage, actionLedger: ledger,
         agentDriver: { describeAgentDriver: () => ({ id: 'legacy', version: 'owned', adapterVersion: 'owned' }) },
+        executionHost: {
+          describe: () => ({ id: hostId }),
+          requireCapability(_name, target) {
+            if (target.hostId !== undefined && target.hostId !== hostId) throw Object.assign(new Error('未知的执行主机'), { code: 'UNKNOWN_EXECUTION_HOST' });
+            if (target.screenDriverId !== undefined && target.screenDriverId !== 'chromium-browser') throw Object.assign(new Error('未知的屏幕后端'), { code: 'UNKNOWN_SCREEN_DRIVER' });
+          }
+        },
+        screens: { describe: () => ({ id: 'chromium-browser' }), status: id => ({ screenId: 'screen_' + id }) },
         toolHistory: { begin() { auditStarts++; throw new Error('owned audit disk failure'); } },
         store: { save: () => ({ ok: true }) }
       });
@@ -51,6 +60,12 @@ function run() {
     assert.throws(() => f.helper({}, 'owned_run', { messages: [{ role: 'user', content: '点击一次' }] }, f.bot, {}), { code: 'TASK_SOURCE_REQUIRED' });
     assert.equal(f.ledger.list().length, 0); assert.equal(f.auditStarts(), 0);
   });
+  for (const [field, value, code] of [['hostId', 'remote-unregistered', 'UNKNOWN_EXECUTION_HOST'], ['screenDriverId', 'unsupported-desktop', 'UNKNOWN_SCREEN_DRIVER'], ['screenId', 'other-screen', 'SCREEN_TARGET_MISMATCH']]) {
+    test('未知执行目标在创建任务和审批之前拒绝：' + field, f => {
+      assert.throws(() => f.helper({}, 'wrong_target', { [field]: value }, f.bot, {}), { code });
+      assert.equal(f.ledger.list().length, 0); assert.equal(f.auditStarts(), 0);
+    });
+  }
   return results;
 }
 module.exports = { run };

@@ -47,7 +47,7 @@ function oneLine(s, n) {
 
 function newTask(input) {
   const i = input || {};
-  return {
+  const task = {
     id: i.id || 'task_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
     botId: String(i.botId || 'default'),
     botName: String(i.botName || ''),
@@ -70,12 +70,19 @@ function newTask(input) {
     ms: 0,
     timeoutMs: i.timeoutMs || LIMITS.timeoutMs
   };
+  for (const key of ['runId', 'hostId', 'screenDriverId', 'parentRunId', 'parentTaskId', 'dispatchApprovalId']) {
+    if (i[key] !== undefined) {
+      if (typeof i[key] !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(i[key])) throw new Error('任务执行关联无效：' + key);
+      task[key] = i[key];
+    }
+  }
+  return task;
 }
 
 /** 渲染层只该看到这些字段（prompt 可能含记忆，不回传界面） */
 function publicTask(t) {
   if (!t) return null;
-  return {
+  const task = {
     id: t.id,
     botId: t.botId,
     botName: t.botName,
@@ -97,6 +104,10 @@ function publicTask(t) {
     error: t.error,
     preview: clip(t.output, 400)
   };
+  for (const key of ['runId', 'hostId', 'screenDriverId', 'parentRunId', 'parentTaskId', 'dispatchApprovalId']) {
+    if (typeof t[key] === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(t[key])) task[key] = t[key];
+  }
+  return task;
 }
 
 /* ---------------------------- 提示词 ---------------------------- */

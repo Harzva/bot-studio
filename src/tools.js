@@ -432,6 +432,17 @@ const SCREEN_ACTIONS = [
   { name: 'screen_key', title: '按键', desc: '向网页发送一个允许的按键，执行后自动观察当前画面。', fields: { key: { type: 'string', enum: ['Enter', 'Tab', 'Escape', 'Backspace', 'Up', 'Down', 'Left', 'Right', 'Space'] } }, required: ['key'], type: 'key' },
   { name: 'screen_scroll', title: '滚动屏幕', desc: '在网页中上下滚动；dy是滚轮增量，执行后自动观察新截图。', fields: { dy: { type: 'number', minimum: -2000, maximum: 2000 } }, required: ['dy'], type: 'scroll' }
 ];
+// Only identifiers supplied by the executing dependency cross this boundary.
+// Model arguments cannot choose a host, driver, screen identity or approval.
+function executionMetadata(value) {
+  const out = {};
+  if (!value || typeof value !== 'object') return out;
+  for (const key of ['taskId', 'actionTaskId', 'runId', 'hostId', 'screenDriverId', 'screenBotId', 'screenId', 'reservationId', 'approvalId']) {
+    if (typeof value[key] === 'string') out[key] = value[key].slice(0, 160);
+  }
+  for (const key of ['generation', 'inputRevision']) if (Number.isSafeInteger(value[key]) && value[key] >= 0) out[key] = value[key];
+  return out;
+}
 for (const spec of SCREEN_ACTIONS) TOOLS.push({
   name: spec.name, title: spec.title, risk: RISK.confirm, desc: spec.desc,
   params: { type: 'object', properties: { botId: { type: 'string' }, ...spec.fields }, required: ['botId', ...spec.required], additionalProperties: false },
@@ -443,10 +454,10 @@ for (const spec of SCREEN_ACTIONS) TOOLS.push({
     if (isFailed(applied)) return applied;
     try {
       const shot = await call(deps, 'screenCapture', [args.botId], context);
-      return { ...shot, actionApplied: true, ...(isFailed(shot) ? { requiresObservation: true } : {}) };
+      return { ...shot, ...executionMetadata(applied), actionApplied: true, ...(isFailed(shot) ? { requiresObservation: true } : {}) };
     } catch (error) {
       if (error.code === 'ABORTED') throw Object.assign(error, { actionApplied: true });
-      return { ok: false, code: error.code || 'OBSERVATION_FAILED', message: '动作已发出，但未取得新画面；请重新观察，不要直接重复该动作。' + error.message, actionApplied: true, requiresObservation: true };
+      return { ok: false, ...executionMetadata(applied), code: error.code || 'OBSERVATION_FAILED', message: '动作已发出，但未取得新画面；请重新观察，不要直接重复该动作。' + error.message, actionApplied: true, requiresObservation: true };
     }
   }
 });
@@ -775,7 +786,7 @@ function createToolPolicy(opts) {
       repeats = sig === lastSig ? repeats + 1 : 1;
       lastSig = sig;
       let outcome;
-      let budget, budgetError;
+      let budget, budgetError, approvalId;
       if (screenInput && tool && availableNames.has(name) && parsed.ok && !missingRequired(tool, args).length && !invalidArgs(tool, args) && o.actionAuthority) {
         try {
           budget = o.actionAuthority.preflight({ screenBotId: args.botId, type: name.slice(7), units: name === 'screen_click' ? args.clickCount || 1 : 1 });
@@ -804,7 +815,8 @@ function createToolPolicy(opts) {
           let decision = { ok: true };
           if (tool.risk !== RISK.safe) {
             decision = await requestApproval(o.approve, { id: callId, name, title: tool.title, args, risk: tool.risk, desc: tool.desc, summary }, o.signal, approvalTimeoutMs);
-            emit({ type: 'approval', id: callId, name, ok: decision.ok, reason: decision.reason || '', risk: tool.risk });
+            approvalId = decision.approvalId;
+            emit({ type: 'approval', id: callId, name, ok: decision.ok, reason: decision.reason || '', risk: tool.risk, ...(approvalId ? { approvalId } : {}) });
           }
           if (!decision.ok) {
             denied.add(sig);
@@ -812,7 +824,7 @@ function createToolPolicy(opts) {
             outcome = { ok: false, error: '用户没有同意这次操作（' + decision.reason + '），不要重试同一件事，换别的方式或直接问用户。', code: 'DENIED' };
           } else {
             if (screenInput) screenInputs.add(args.botId);
-            const context = { ...(o.context || {}), callId, toolName: name, ...(o.actionAuthority ? { actionAuthority: o.actionAuthority } : {}) };
+            const context = { ...(o.context || {}), callId, toolName: name, ...(approvalId ? { approvalId } : {}), ...(o.actionAuthority ? { actionAuthority: o.actionAuthority } : {}) };
             try { outcome = await execute(tool, args, deps, o.signal, toolTimeoutMs, context); }
             catch (error) {
               if (error.actionApplied) {
@@ -843,7 +855,7 @@ function createToolPolicy(opts) {
       const content = encodeResult(outcome.ok, outcome.ok ? outcome.data : outcome.error, secrets, outcome);
       messages.push({ role: 'tool', tool_call_id: callId, content });
       calls.push({ id: callId, name, ok: outcome.ok, code: outcome.code || '', args: publicArgs(name, args, secrets), summary: scrubSecrets(summary, secrets), actionApplied: !!(outcome.data && outcome.data.actionApplied) });
-      emit({ type: 'result', id: callId, name, ok: outcome.ok, code: outcome.code || '', error: outcome.ok ? '' : outcome.error, actionApplied: !!(outcome.data && outcome.data.actionApplied), requiresObservation: !!(outcome.data && outcome.data.requiresObservation), data: redact(outcome.data) });
+      emit({ type: 'result', id: callId, name, ...(approvalId ? { approvalId } : {}), ...executionMetadata(outcome.data), ok: outcome.ok, code: outcome.code || '', error: outcome.ok ? '' : outcome.error, actionApplied: !!(outcome.data && outcome.data.actionApplied), requiresObservation: !!(outcome.data && outcome.data.requiresObservation), data: redact(outcome.data) });
       if (screenInput && outcome.ok && typeof o.afterAction === 'function') {
         try {
           const completion = await bounded(signal => o.afterAction({ signal }), o.signal, 5000, '核查任务完成条件');
@@ -909,8 +921,9 @@ async function requestApproval(approve, req, signal, timeoutMs) {
     if (error.code === 'ABORTED') throw error;
     return { ok: false, reason: error.code === 'TIMEOUT' ? '等待授权超时，未执行' : '授权通道出错：' + (error.message || '未知错误') };
   }
-  if (decision === true || (decision && decision.ok === true)) return { ok: true, reason: '' };
-  return { ok: false, reason: String(decision && decision.reason || '用户拒绝') };
+  const approval = decision && typeof decision.approvalId === 'string' && /^[A-Za-z0-9_.:-]{1,160}$/.test(decision.approvalId) ? { approvalId: decision.approvalId } : {};
+  if (decision === true || (decision && decision.ok === true)) return { ok: true, reason: '', ...approval };
+  return { ok: false, reason: String(decision && decision.reason || '用户拒绝'), ...approval };
 }
 
 async function execute(tool, args, deps, signal, timeoutMs, context) {

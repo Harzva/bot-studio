@@ -13,8 +13,9 @@ const root = path.resolve(__dirname, '..');
 const output = process.env.OPENBOT_E2E_OUT || fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-action-evidence-'));
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-action-native-'));
 fs.mkdirSync(output, { recursive: true });
-let app, origin, actualVersion, actualIdentity, sourceIdentity;
+let app, origin, actualVersion, actualIdentity, sourceIdentity, hostIdentity;
 const results = [], requests = [], counts = {}, firstImages = {};
+const verifiedLineages = [];
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const record = (name, evidence) => { results.push({ name, ok: true, evidence }); console.log('PASS | ' + name); };
 async function until(fn, label, timeout = 20000) {
@@ -123,6 +124,41 @@ const server = http.createServer(async (req, res) => {
     window.grokbot.onError(error => window.__budgetErrors.push(error));
   });
   await subscribe();
+  hostIdentity = await page.evaluate(async () => (await window.grokbot.info()).executionHost);
+  assert(hostIdentity && /^local_[0-9a-f-]{36}$/i.test(hostIdentity.id), 'App reports its durable local execution host');
+  assert.equal(hostIdentity.available, true);
+  assert.equal(hostIdentity.screenDriver.id, 'chromium-browser');
+  const rejectionSource = await page.evaluate(async () => {
+    const state = await window.grokbot.loadState(), bot = state.bots.find(b => b.id === 'budget_pi');
+    const message = { id: 'human_unknown_execution_target', role: 'user', text: '点击目标按钮一次', ts: Date.now() };
+    bot.messages.push(message); const saved = await window.grokbot.saveState(state);
+    if (!saved.ok) throw new Error(saved.message);
+    return message;
+  });
+  const beforeRejected = await page.evaluate(async () => ({ audit: await window.grokbot.auditList({ limit: 200 }),
+    screens: await window.grokbot.screenList(), approvals: window.__budgetApprovals.length, events: window.__budgetEvents.length }));
+  assert(!beforeRejected.audit.actionTasks.some(task => task.sourceMessageId === rejectionSource.id), 'rejection source is a fresh user message without any prior task');
+  const requestsBeforeRejected = requests.length;
+  const rejectTargets = [
+    { name: '未知执行主机在模型请求、建任务和审批前拒绝，不回退本机', target: { hostId: 'local_ffffffff-ffff-4fff-8fff-ffffffffffff' }, expected: /未知的?执行主机|UNKNOWN_EXECUTION_HOST/ },
+    { name: '未知屏幕后端在模型请求、建任务和审批前拒绝，不代用浏览器', target: { hostId: hostIdentity.id, screenDriverId: 'not-a-screen-driver' }, expected: /未知的?屏幕后端|UNKNOWN_SCREEN_DRIVER/ },
+    { name: '伪造屏幕身份在模型请求、建任务和控制操作前拒绝', target: { hostId: hostIdentity.id, screenDriverId: 'chromium-browser', screenId: 'screen_forged_never_created' }, expected: /屏幕.*(?:不匹配|不一致|不存在|无效|未知|尚未)|(?:UNKNOWN|STALE|INVALID|MISMATCH).*SCREEN/ }
+  ];
+  for (const item of rejectTargets) {
+    const error = await page.evaluate(async ({ source, target }) => {
+      try {
+        await window.grokbot.chat({ botId: 'budget_pi', streamId: 'rejected_' + Object.keys(target).join('_'), sourceMessageId: source.id,
+          messages: [{ role: 'user', content: source.text }], ...target });
+        return '';
+      } catch (error) { return String(error.message); }
+    }, { source: rejectionSource, target: item.target });
+    assert.match(error, item.expected, 'must reject the selected target itself, not an already-processed task');
+    const after = await page.evaluate(async () => ({ audit: await window.grokbot.auditList({ limit: 200 }),
+      screens: await window.grokbot.screenList(), approvals: window.__budgetApprovals.length, events: window.__budgetEvents.length }));
+    assert.deepEqual(after, beforeRejected, 'invalid execution selection must not create runs, tasks, approvals or screens');
+    assert.equal(requests.length, requestsBeforeRejected, 'invalid execution selection must not call the model');
+    record(item.name, { sourceMessageId: rejectionSource.id, error, noPriorTask: true, noModelRequests: true, noTaskOrApprovalOrControlEffects: true });
+  }
   const waitDone = async id => until(async () => {
     const audit = await page.evaluate(() => window.grokbot.auditList({ limit: 200 }));
     const run = audit.runs.find(r => r.botId === id);
@@ -155,6 +191,33 @@ const server = http.createServer(async (req, res) => {
     const approvals = await page.evaluate(id => window.__budgetApprovals.filter(a => a.botId === id && a.name === 'screen_click').length, id);
     assert.equal(approvals, 1); assert.equal(run.completionStatus, 'unknown');
     record(run.engine + '跨轮新图后的重复请求与模型伪造额度均不增加实际点击', { targetCount: 1, clickApprovals: approvals, taskId: task.id, remaining: 0, completion: run.completionStatus });
+    const reservation = task.reservations.find(r => r.type === 'click'); assert(reservation);
+    assert.equal(run.taskId, task.id); assert.equal(run.actionTaskId, task.id);
+    for (const value of [run, task, reservation]) {
+      assert.equal(value.hostId, hostIdentity.id); assert.equal(value.screenDriverId, 'chromium-browser');
+    }
+    assert.equal(reservation.runId, run.id); assert.equal(reservation.state, 'applied');
+    assert.equal(reservation.screenBotId, id); assert.equal(typeof reservation.screenId, 'string');
+    assert(reservation.approvalId && reservation.callId, 'dispatch reservation identifies both the human approval and model call');
+    const approval = audit.events.find(e => e.type === 'approval' && e.decision === 'allowed' && e.approvalId === reservation.approvalId);
+    const result = audit.events.find(e => e.type === 'result' && e.reservationId === reservation.id);
+    assert(approval && result, 'approval, applied input and result must be joinable');
+    for (const event of [approval, result]) {
+      assert.equal(event.taskId, task.id); assert.equal(event.actionTaskId, task.id); assert.equal(event.runId, run.id);
+      assert.equal(event.botId, id); assert.equal(event.hostId, hostIdentity.id); assert.equal(event.screenDriverId, 'chromium-browser');
+      assert.equal(event.screenBotId, id); assert.equal(event.screenId, reservation.screenId); assert.equal(event.generation, reservation.generation);
+      assert.equal(event.approvalId, reservation.approvalId); assert.equal(event.callId, reservation.callId);
+    }
+    assert.equal(reservation.inputRevision, approval.inputRevision + 1, 'reservation records the next native input after the approved observation');
+    assert.equal(result.inputRevision, reservation.inputRevision); assert.equal(result.actionApplied, true);
+    const status = await page.evaluate(id => window.grokbot.screenStatus(id), id);
+    assert.equal(status.hostId, hostIdentity.id); assert.equal(status.screenDriverId, 'chromium-browser'); assert.equal(status.screenId, reservation.screenId);
+    const lineage = { botId: id, taskId: task.id, runId: run.id, hostId: hostIdentity.id, screenDriverId: 'chromium-browser',
+      sourceMessageId: task.sourceMessageId, reservation: { ...reservation }, approvalId: approval.approvalId };
+    verifiedLineages.push(lineage);
+    const storedTask = JSON.parse(fs.readFileSync(path.join(dir, 'action-tasks.json'))).tasks.find(t => t.id === task.id);
+    assert(!Object.hasOwn(storedTask, 'text')); assert(!Object.hasOwn(storedTask, 'messages')); assert(!Object.hasOwn(reservation, 'args'));
+    record(run.engine + '真实点击的任务、主机、屏幕、审批、预留和结果构成同一持久责任链', lineage);
   }
   const confirmed = await throughUI('budget_confirm', '打开本地页面，点击目标按钮一次，确认画面显示目标已点击后结束。');
   assert.equal(confirmed.run.completionStatus, 'confirmed'); assert.equal(confirmed.task.completion.source, 'host-declared-browser-checks');
@@ -177,12 +240,27 @@ const server = http.createServer(async (req, res) => {
   const typeScreen = app.windows().find(window => window.url().endsWith('/owned/budget_type'));
   assert.equal(await typeScreen.locator('#note').inputValue(), 'aaa'); assert.equal(typed.run.completionStatus, 'confirmed');
   assert.equal(typed.task.remaining.find(r => r.type === 'type').remaining, 0);
-  record('有限用户预算允许三轮相同文字输入，通用重复闸门不误拦', { value: 'aaa', inputs: 3, completion: typed.run.completionStatus });
+  const storedTyped = JSON.parse(fs.readFileSync(path.join(dir, 'action-tasks.json'))).tasks.find(t => t.id === typed.task.id);
+  for (const reservation of storedTyped.reservations) for (const privateField of ['text', 'content', 'args', 'dataUrl', 'x', 'y']) {
+    assert(!Object.hasOwn(reservation, privateField), 'durable input records retain identifiers and counts, not input payloads or coordinates');
+  }
+  record('有限用户预算允许三轮相同文字输入，通用重复闸门不误拦', { value: 'aaa', inputs: 3, completion: typed.run.completionStatus, inputPayloadStored: false });
   const before = { ...counts };
   fs.copyFileSync(path.join(dir, 'action-tasks.json'), path.join(output, 'action-tasks-receipt.json'));
   await app.close(); app = await launch(); page = await app.firstWindow(); await page.waitForSelector('.bot-item'); await sleep(300);
   assert.deepEqual(counts, before, 'restart must not run models or replay effects');
   const restarted = await page.evaluate(() => window.grokbot.auditList({ limit: 200 }));
+  const restartedHost = await page.evaluate(async () => (await window.grokbot.info()).executionHost);
+  assert.equal(restartedHost.id, hostIdentity.id, 'restart must retain the same durable installation host identity');
+  for (const lineage of verifiedLineages) {
+    const task = restarted.actionTasks.find(t => t.id === lineage.taskId), run = restarted.runs.find(r => r.id === lineage.runId);
+    assert(task && run); assert.equal(task.hostId, lineage.hostId); assert.equal(run.hostId, lineage.hostId);
+    assert.equal(task.screenDriverId, lineage.screenDriverId); assert.equal(run.screenDriverId, lineage.screenDriverId);
+    assert.deepEqual(task.reservations.find(r => r.id === lineage.reservation.id), lineage.reservation);
+    assert(restarted.events.some(e => e.approvalId === lineage.approvalId && e.decision === 'allowed' && e.taskId === lineage.taskId));
+    assert(restarted.events.some(e => e.reservationId === lineage.reservation.id && e.type === 'result' && e.taskId === lineage.taskId));
+  }
+  record('冷启动保留实际主机身份和完整审批动作关联，既有副作用不重放', { hostId: restartedHost.id, retainedTaskIds: verifiedLineages.map(x => x.taskId), noModelRequestsOnRestart: true });
   assert.equal(restarted.actionTasks.find(t => t.id === typed.task.id).remaining.find(r => r.type === 'type').remaining, 0);
   assert.equal((await page.evaluate(() => window.grokbot.screenList())).length, 0, 'restart must not recreate closed browser screens');
   const replay = await page.evaluate(async () => {
@@ -208,6 +286,7 @@ const server = http.createServer(async (req, res) => {
   server.close();
   fs.writeFileSync(path.join(output, 'action-budget-receipt.json'), JSON.stringify({ version: require('../package.json').version, actualVersion, actualIdentity,
     sourceSha256: sourceIdentity && sourceIdentity.sourceSha256,
+    executionHost: hostIdentity, verifiedLineages,
     realElectron: true, realProviders: false, generatedAt: new Date().toISOString(), results, requests,
     passed: results.filter(r => r.ok).length, failed: results.filter(r => !r.ok).length }, null, 2));
   fs.rmSync(dir, { recursive: true, force: true });

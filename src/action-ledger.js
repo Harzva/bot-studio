@@ -27,6 +27,31 @@ function id(value, label) {
 }
 function screenId(value) { if (!validBotId(value)) fail('屏幕所属 Bot 无效'); return value; }
 
+// Origin is supplied by the host, never inferred for an old record. Keeping
+// these fields optional lets v0.0.6 ledgers retain their original unknowns.
+function executionOrigin(value) {
+  const origin = {};
+  for (const key of ['hostId', 'screenDriverId']) if (value[key] !== undefined) origin[key] = id(value[key], key);
+  if (Object.hasOwn(origin, 'hostId') !== Object.hasOwn(origin, 'screenDriverId')) fail('执行主机和屏幕后端必须一并固定', 'BAD_EXECUTION_LINEAGE');
+  return origin;
+}
+function assertExecutionOrigin(task, input) {
+  const expected = executionOrigin(task), supplied = executionOrigin(input);
+  for (const key of Object.keys(supplied)) if (supplied[key] !== expected[key]) {
+    fail('执行主机或屏幕后端与原任务不一致；请核查原任务，不能自动换位置执行', 'ACTION_EXECUTION_SCOPE_DENIED');
+  }
+  return expected;
+}
+function reservationLineage(task, input) {
+  const lineage = assertExecutionOrigin(task, input);
+  for (const key of ['screenId', 'approvalId']) if (input[key] !== undefined) lineage[key] = id(input[key], key);
+  for (const key of ['generation', 'inputRevision']) if (input[key] !== undefined) {
+    if (!Number.isSafeInteger(input[key]) || input[key] < 0) fail('动作责任序号无效', 'BAD_EXECUTION_LINEAGE');
+    lineage[key] = input[key];
+  }
+  return lineage;
+}
+
 /** Only host/user configuration can enter here. Tool arguments are never contracts. */
 function normalizeContract(explicit, { botId } = {}) {
   if (botId !== undefined) screenId(botId);
@@ -247,8 +272,9 @@ class ActionLedger {
     if (data.version !== 1 || !Array.isArray(data.tasks) || data.tasks.length > MAX_TASKS) fail('动作账目版本或容量无效');
     const taskIds = new Set(), sources = new Set(), reservations = new Set();
     for (const task of data.tasks) {
-      fields(task, ['id', 'botId', 'sourceMessageId', 'runId', 'runIds', 'status', 'startedAt', 'updatedAt', 'contract', 'reservations', 'completion'], '持久任务');
+      fields(task, ['id', 'botId', 'sourceMessageId', 'runId', 'runIds', 'status', 'startedAt', 'updatedAt', 'contract', 'reservations', 'completion', 'hostId', 'screenDriverId'], '持久任务');
       id(task.id, '任务 ID'); screenId(task.botId); id(task.sourceMessageId, '用户消息 ID'); id(task.runId, '轮次 ID');
+      executionOrigin(task);
       if (taskIds.has(task.id) || sources.has(task.botId + ':' + task.sourceMessageId)) fail('重复的动作任务');
       taskIds.add(task.id); sources.add(task.botId + ':' + task.sourceMessageId);
       if (!['active', ...FINAL].includes(task.status) || !Number.isSafeInteger(task.startedAt) || !Number.isSafeInteger(task.updatedAt)) fail('持久任务状态无效');
@@ -258,8 +284,11 @@ class ActionLedger {
       if (JSON.stringify(normalizeContract(task.contract, { botId: task.botId })) !== JSON.stringify(task.contract)) fail('持久动作约束无效');
       if (!Array.isArray(task.reservations) || task.reservations.length > MAX_RESERVATIONS) fail('持久动作记录无效');
       for (const reservation of task.reservations) {
-        fields(reservation, ['id', 'screenBotId', 'type', 'units', 'runId', 'callId', 'state', 'createdAt', 'updatedAt', 'contradiction'], '动作预留');
+        fields(reservation, ['id', 'screenBotId', 'type', 'units', 'runId', 'callId', 'state', 'createdAt', 'updatedAt', 'contradiction',
+          'hostId', 'screenDriverId', 'screenId', 'generation', 'inputRevision', 'approvalId'], '动作预留');
         id(reservation.id, '动作预留 ID'); actionRequest(reservation); id(reservation.runId, '动作轮次 ID');
+        const lineage = reservationLineage(task, reservation);
+        if (Object.keys(lineage).some(key => lineage[key] !== reservation[key])) fail('动作预留缺少固定的执行归属', 'BAD_EXECUTION_LINEAGE');
         if (!task.runIds.includes(reservation.runId)) fail('动作不属于已登记的轮次');
         if (!STATES.includes(reservation.state) || !Number.isSafeInteger(reservation.createdAt) || !Number.isSafeInteger(reservation.updatedAt)) fail('动作预留状态无效');
         if (typeof reservation.callId !== 'string' || reservation.callId.length > 160) fail('动作调用关联无效');
@@ -302,13 +331,15 @@ class ActionLedger {
     out.hasUnknownEffects = task.reservations.some(item => ['unknown', 'reserved'].includes(item.state));
     return out;
   }
-  open({ botId, sourceMessageId, runId, contract, resumeTaskId } = {}) {
+  open({ botId, sourceMessageId, runId, contract, resumeTaskId, hostId, screenDriverId } = {}) {
     this._ready(); screenId(botId); id(sourceMessageId, '用户消息 ID'); id(runId, '轮次 ID');
+    const origin = executionOrigin({ hostId, screenDriverId });
     const existing = this.data.tasks.find(task => task.botId === botId && task.sourceMessageId === sourceMessageId);
     if (resumeTaskId !== undefined) {
       id(resumeTaskId, '待恢复任务 ID');
       if (!existing || existing.id !== resumeTaskId) fail('恢复任务与用户消息不匹配', 'ACTION_TASK_SCOPE_DENIED');
       if (!['interrupted', 'needs-review'].includes(existing.status)) fail('此任务不能恢复', 'TASK_ALREADY_PROCESSED');
+      assertExecutionOrigin(existing, origin);
       if (existing.runIds.includes(runId)) fail('不能再次使用旧执行轮次', 'TASK_ALREADY_PROCESSED');
       if (contract !== undefined && JSON.stringify(normalizeContract(contract, { botId })) !== JSON.stringify(existing.contract)) fail('恢复不能变更原动作上限');
       if (existing.runIds.length >= 1000) fail('任务恢复次数达到上限', 'ACTION_LEDGER_CAPACITY');
@@ -321,12 +352,13 @@ class ActionLedger {
     if (this.data.tasks.length >= MAX_TASKS) fail('动作任务存储达到上限，请先核查与归档', 'ACTION_LEDGER_CAPACITY');
     const now = Date.now();
     const task = { id: 'action_' + crypto.randomUUID(), botId, sourceMessageId, runId, runIds: [runId], status: 'active', startedAt: now, updatedAt: now,
-      contract: normalizeContract(contract, { botId }), reservations: [] };
+      contract: normalizeContract(contract, { botId }), reservations: [], ...origin };
     const next = copy(this.data); next.tasks.push(task); this._commit(next); return this._public(task);
   }
   preflight(taskId, action) {
     this._ready();
     const task = this._task(taskId), request = actionRequest(action);
+    assertExecutionOrigin(task, action);
     if (task.status !== 'active') fail('动作任务已停止，不能继续输入', 'ACTION_TASK_NOT_ACTIVE');
     const rule = task.contract.rules.find(value => value.screenBotId === request.screenBotId);
     const bounded = !!rule && Object.hasOwn(rule.limits, request.type);
@@ -344,12 +376,13 @@ class ActionLedger {
   reserve(taskId, action) {
     const request = this.preflight(taskId, action);
     const current = this._task(taskId);
+    const lineage = reservationLineage(current, action);
     if (current.reservations.length >= MAX_RESERVATIONS) fail('任务动作记录达到上限', 'ACTION_LEDGER_CAPACITY');
     if (action.runId !== undefined && action.runId !== current.runId) fail('动作来自旧执行轮次', 'ACTION_TASK_STALE_RUN');
     const now = Date.now();
     const reservation = { id: 'effect_' + crypto.randomUUID(), screenBotId: request.screenBotId, type: request.type, units: request.units,
       runId: current.runId, callId: typeof action.callId === 'string' ? action.callId.replace(/[^A-Za-z0-9_.:-]/g, '').slice(0, 160) : '',
-      state: 'reserved', createdAt: now, updatedAt: now };
+      state: 'reserved', createdAt: now, updatedAt: now, ...lineage };
     const next = copy(this.data), task = next.tasks.find(value => value.id === taskId);
     task.reservations.push(reservation); task.updatedAt = now; this._commit(next);
     return { taskId, ...copy(reservation) };

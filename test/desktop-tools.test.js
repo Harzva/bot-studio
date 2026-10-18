@@ -92,6 +92,21 @@ async function run() {
         assert.equal(state.primaryBotId, 'primary');
       } finally { store.save = original; }
     });
+    await test('审批后身份失效拒绝文件和记忆写入，异步探测也不能迟到创建Bot', async () => {
+      const agents = require('../src/agents'), original = agents.detectAgents;
+      let available = true, finish;
+      runtime.executionHost = { requireCapability() { if (!available) throw Object.assign(new Error('host unavailable'), { code: 'HOST_IDENTITY_UNAVAILABLE' }); } };
+      agents.detectAgents = () => new Promise(resolve => { finish = resolve; });
+      try {
+        const own = runtime.depsFor('primary', new Map(), new Set()), before = state.bots.length;
+        const pending = own.createBot({ name: '不应迟到创建', agentId: 'codex' }, {});
+        available = false; finish([{ id: 'codex', installed: true }]);
+        await assert.rejects(pending, e => e.code === 'HOST_IDENTITY_UNAVAILABLE'); assert.equal(state.bots.length, before);
+        assert.throws(() => own.writeFile({ botId: 'primary', name: 'blocked.txt', content: 'no' }), e => e.code === 'HOST_IDENTITY_UNAVAILABLE');
+        assert.throws(() => own.writeMemory('primary', { profile: 'no' }), e => e.code === 'HOST_IDENTITY_UNAVAILABLE');
+        assert(!fs.existsSync(path.join(dir, 'spaces/primary/files/blocked.txt')));
+      } finally { agents.detectAgents = original; delete runtime.executionHost; }
+    });
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   return results;
 }

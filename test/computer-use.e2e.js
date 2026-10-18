@@ -164,6 +164,23 @@ const server = http.createServer(async (req, res) => {
     const managed = await page.evaluate(id => window.grokbot.listTasks(id), managedBot);
     const managedState = await page.evaluate(() => window.grokbot.loadState());
     record('一句话新建Bot、启动真实本机测试进程并读回结论', managed.tasks.some(t => t.id === managedTask && t.status === 'done') && managedState.bots.some(b => b.id === managedBot && b.messages.some(m => m.kind === 'task')));
+    const delegationAudit = await page.evaluate(() => window.grokbot.auditList({ limit: 200 }));
+    const parentRun = delegationAudit.runs.find(r => r.model === 'fixture-manage' && r.status === 'done');
+    const parentTask = delegationAudit.actionTasks.find(t => t.id === parentRun.actionTaskId);
+    const childTask = managed.tasks.find(t => t.id === managedTask);
+    const childRun = delegationAudit.runs.find(r => r.taskId === childTask.id);
+    const dispatchApproval = delegationAudit.events.find(e => e.type === 'approval' && e.name === 'tasks_dispatch' &&
+      e.decision === 'allowed' && e.approvalId === childTask.dispatchApprovalId);
+    assert(parentTask && childRun && dispatchApproval, 'child execution must retain its parent task and actual dispatch approval');
+    for (const record of [childTask, childRun]) {
+      assert.equal(record.parentRunId, parentRun.id); assert.equal(record.parentTaskId, parentTask.id);
+      assert.equal(record.dispatchApprovalId, dispatchApproval.approvalId); assert.equal(record.hostId, parentRun.hostId);
+      assert(!Object.hasOwn(record, 'screenDriverId'), 'a CLI child must not invent a Chromium screen association');
+    }
+    assert.equal(childRun.id, childTask.runId); assert.equal(childRun.botId, managedBot); assert.equal(childRun.status, 'done');
+    assert.equal(childRun.engine, 'fixture-worker:cli'); assert.equal(dispatchApproval.runId, parentRun.id);
+    assert.equal(dispatchApproval.taskId, parentTask.id); assert.equal(dispatchApproval.actionTaskId, parentTask.id);
+    record('原生CLI子任务可追溯父任务和派单批准，未虚构浏览器屏幕归属', true);
     // Alpha may inspect Beta only while Alpha is the primary Bot. Revoke that
     // role while its loop is paused on Beta's human takeover, then hand back.
     await page.locator('#cfg-model-custom').fill('fixture-scope'); await sleep(500);
@@ -190,17 +207,39 @@ const server = http.createServer(async (req, res) => {
     await page.locator('#set-show-tool-details').check();
     await page.locator('#set-close').click();
     await until(() => page.evaluate(async () => { const s = await window.grokbot.loadState(); return s.showProgress === false && s.showToolDetails === true; }), 'display preferences saved');
+    const beforeRestart = await page.evaluate(async () => ({ audit: await window.grokbot.auditList({ limit: 200 }),
+      tasks: (await window.grokbot.listTasks()).tasks, host: (await window.grokbot.info()).executionHost }));
+    const beforeRestartCounts = { ...counts };
+    // The five API tool runs now also contain one separately audited, genuine
+    // CLI child run. Compare exact persisted identities, not a fixed count.
+    const runIdsBeforeRestart = beforeRestart.audit.runs.map(r => r.id).sort();
+    const actionTaskIdsBeforeRestart = beforeRestart.audit.actionTasks.map(t => t.id).sort();
+    const dispatchedTaskIdsBeforeRestart = beforeRestart.tasks.map(t => t.id).sort();
+    assert(runIdsBeforeRestart.includes(childRun.id), 'the actual CLI child is part of the preserved audit set');
+    assert(dispatchedTaskIdsBeforeRestart.includes(childTask.id), 'the actual dispatched task is part of the preserved task set');
+    assert.equal(beforeRestart.host.available, true);
     await app.close(); app = null;
     const saved = JSON.parse(fs.readFileSync(path.join(dir, 'bots.json')));
     record('最终工具结论持久化且每轮只保存一次', saved.bots.find(b => b.id === 'alpha').messages.filter(m => m.kind === 'tool-run' && m.text.includes('Alpha 完成')).length === 1);
     app = await launch(); page = await app.firstWindow(); await page.waitForSelector('.bot-item');
     const restored = await page.evaluate(() => window.grokbot.auditList({ limit: 200 }));
     const reloaded = await page.evaluate(() => window.grokbot.loadState());
-    record('冷启动恢复主Bot、执行结论和审计，未自动重跑', reloaded.primaryBotId === 'beta' && restored.runs.length === 5 && counts['fixture-a'] === 4 && counts['fixture-scope'] === 2 && reloaded.bots.find(b => b.id === 'beta').harness === 'legacy');
+    const restoredTasks = await page.evaluate(async () => (await window.grokbot.listTasks()).tasks);
+    assert.deepEqual(restored.runs.map(r => r.id).sort(), runIdsBeforeRestart, 'restart preserves every API and CLI run without adding or losing one');
+    assert.deepEqual(restored.actionTasks.map(t => t.id).sort(), actionTaskIdsBeforeRestart, 'restart preserves the same action tasks');
+    assert.deepEqual(restoredTasks.map(t => t.id).sort(), dispatchedTaskIdsBeforeRestart, 'restart preserves the same dispatched tasks');
+    assert.deepEqual(counts, beforeRestartCounts, 'restart makes no additional model requests');
+    record('冷启动恢复主Bot、执行结论和审计，未自动重跑', reloaded.primaryBotId === 'beta' && counts['fixture-a'] === 4 && counts['fixture-scope'] === 2 && reloaded.bots.find(b => b.id === 'beta').harness === 'legacy');
+    const restoredHost = await page.evaluate(async () => (await window.grokbot.info()).executionHost);
+    record('冷启动保留同一本机执行身份与可用性，未重新生成主机归属',
+      restoredHost.id === beforeRestart.host.id && restoredHost.available === beforeRestart.host.available &&
+      restored.runs.every(run => run.hostId === beforeRestart.audit.runs.find(old => old.id === run.id).hostId));
     await page.locator('#btn-settings').click();
     record('显示偏好经真实IPC落盘并在冷启动后恢复', !await page.locator('#set-show-progress').isChecked() && await page.locator('#set-show-tool-details').isChecked());
     fs.writeFileSync(path.join(output, 'computer-use-receipt.json'), JSON.stringify({ ok: true, version: require('../package.json').version,
-      environment: 'real Electron/Chromium with local deterministic model; no paid provider verification', results, requests }, null, 2));
+      environment: 'real Electron/Chromium with local deterministic model; no paid provider verification',
+      restartEvidence: { hostId: restoredHost.id, hostAvailable: restoredHost.available, runIds: runIdsBeforeRestart,
+        actionTaskIds: actionTaskIdsBeforeRestart, dispatchedTaskIds: dispatchedTaskIdsBeforeRestart, modelCountsUnchanged: true }, results, requests }, null, 2));
     console.log(results.length + '/' + results.length + ' passed');
   } finally { if (app) await app.close().catch(() => {}); server.close(); }
 })().catch(e => { console.error(e.stack); process.exitCode = 1; server.close(); });

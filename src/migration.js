@@ -24,7 +24,8 @@ function selectDataDirectory(appData, env = process.env) {
   const stage = dir + '.migration-' + crypto.randomBytes(6).toString('hex');
   try {
     fs.mkdirSync(stage, { recursive: true, mode: 0o700 });
-    const documents = ['bots.json', 'config.json', 'secrets.json', 'channels.json', 'tasks.json', 'agent-sessions.json'];
+    const documents = ['bots.json', 'config.json', 'secrets.json', 'channels.json', 'tasks.json', 'agent-sessions.json',
+      'action-tasks.json', 'tool-history.json', 'agent-health.json', 'execution-host.json'];
     const entries = documents.concat(documents.map((name) => name + '.bak'), ['spaces', 'Partitions', 'vault', 'exports']);
     fs.readdirSync(legacy).forEach((name) => {
       if (documents.some((base) => name.startsWith(base + '.corrupt-'))) entries.push(name);

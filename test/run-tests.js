@@ -37,7 +37,14 @@ const actionBudgetTest = require('./action-budget.test');
 const actionCompletionTest = require('./action-completion.test');
 const actionContractTest = require('./action-contract.test');
 const actionMainTest = require('./action-main.test');
+const executionHostTest = require('./execution-hosts.test');
+const screenDriverTest = require('./screen-driver.test');
+const executionLineageTest = require('./execution-lineage.test');
+const nativePermissionTest = require('./native-permission.test');
 
+// A pending Promise alone does not keep Node alive. Keep a bounded failure
+// guard so an unfulfilled fixture cannot silently exit 0 without a summary.
+const watchdog = setTimeout(() => { console.error('FATAL: unit suite did not finish within 120 seconds'); process.exit(1); }, 120000);
 (async () => {
   let all = [];
   all = all.concat(contextTest.run());
@@ -70,6 +77,10 @@ const actionMainTest = require('./action-main.test');
   all = all.concat(await actionCompletionTest.run());
   all = all.concat(actionContractTest.run());
   all = all.concat(actionMainTest.run());
+  all = all.concat(await executionHostTest.run());
+  all = all.concat(await screenDriverTest.run());
+  all = all.concat(await executionLineageTest.run());
+  all = all.concat(await nativePermissionTest.run());
 
   const fails = all.filter((r) => r.startsWith('FAIL'));
   console.log(all.join('\n'));
@@ -78,4 +89,4 @@ const actionMainTest = require('./action-main.test');
 })().catch((e) => {
   console.error('FATAL', e);
   process.exit(2);
-});
+}).finally(() => clearTimeout(watchdog));

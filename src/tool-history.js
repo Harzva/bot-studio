@@ -50,25 +50,33 @@ class ToolHistory {
     this.data.events = this.data.events.slice(-3000);
     writeJson(this.file, this.data);
   }
-  begin({ id, botId, model, engine, engineVersion, adapterVersion, actionTaskId }) {
+  begin({ id, botId, model, engine, engineVersion, adapterVersion, actionTaskId, taskId, hostId, screenDriverId, sourceMessageId,
+    parentRunId, parentTaskId, dispatchApprovalId }) {
     const run = { id, botId, model: String(model || '').slice(0, 120), status: 'running', startedAt: Date.now(), usage: null };
     if (engine) run.engine = String(engine).slice(0, 40);
     if (engineVersion) run.engineVersion = String(engineVersion).slice(0, 40);
     if (adapterVersion) run.adapterVersion = String(adapterVersion).slice(0, 40);
-    if (actionTaskId) run.actionTaskId = String(actionTaskId).slice(0, 160);
+    for (const [key, value] of Object.entries({ actionTaskId, taskId, hostId, screenDriverId, sourceMessageId, parentRunId, parentTaskId, dispatchApprovalId })) {
+      if (typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(value)) run[key] = value;
+    }
     this.data.runs.push(run); this.persist(); return run;
   }
   record(event) {
     const e = { id: crypto.randomUUID(), at: Date.now() };
-    for (const key of ['runId', 'botId', 'type', 'name', 'title', 'risk', 'decision', 'code', 'approvalId']) {
+    for (const key of ['runId', 'botId', 'type', 'name', 'title', 'risk', 'decision', 'code']) {
       if (event[key] != null) e[key] = String(event[key]).slice(0, 160);
+    }
+    for (const key of ['taskId', 'actionTaskId', 'hostId', 'screenDriverId', 'screenBotId', 'screenId', 'reservationId', 'approvalId', 'sourceMessageId',
+      'parentRunId', 'parentTaskId', 'dispatchApprovalId']) {
+      const value = event[key] !== undefined ? event[key] : event.data && event.data[key];
+      if (typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(value)) e[key] = value;
     }
     if (event.callId || event.id) e.callId = String(event.callId || event.id).slice(0, 160);
     if (event.actionApplied != null) e.actionApplied = !!event.actionApplied;
     if (event.requiresObservation != null) e.requiresObservation = !!event.requiresObservation;
     if (event.type === 'completion' && ['confirmed', 'unmet', 'unknown', 'not-required'].includes(event.status)) e.completionStatus = event.status;
-    for (const key of ['inputRevision', 'observedRevision', 'paintSequence']) {
-      const value = event.data && event.data[key];
+    for (const key of ['generation', 'inputRevision', 'observedRevision', 'paintSequence']) {
+      const value = event[key] !== undefined ? event[key] : event.data && event.data[key];
       if (Number.isSafeInteger(value) && value >= 0) e[key] = value;
     }
     if (event.ok != null) e.ok = !!event.ok;

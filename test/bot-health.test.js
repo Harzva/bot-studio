@@ -9,6 +9,7 @@ const { Config } = require('../src/config');
 const { AgentHealth } = require('../src/agent-health');
 const { validBotId } = require('../src/persistence');
 const realDriver = require('../src/agent-driver');
+const { LocalExecutionHost } = require('../src/execution-hosts');
 
 const NONCE = 'OB_HEALTH_001122334455';
 const FIRST = { id: 'alpha', name: 'Alpha', baseUrl: 'https://alpha.test/v1', apiKey: 'fixture-alpha-key', model: 'alpha-default' };
@@ -53,7 +54,9 @@ function fixture(dir, overrides = {}) {
   Object.assign(llm, overrides.llm);
   Object.assign(agentDriver, overrides.agentDriver);
   Object.assign(agents, overrides.agents);
-  const api = helpers({ config, llm, agentDriver, agents, currentState, healthChecks, runtimeHealth,
+  const executionHost = new LocalExecutionHost({ dir,
+    runAgentTask: (opts, id) => agentDriver.runAgentTools(opts, id), runNativeTask: opts => agents.runAgent(opts) });
+  const api = helpers({ config, llm, agentDriver, agents, executionHost, currentState, healthChecks, runtimeHealth,
     fs, path, os: { ...os, tmpdir: () => dir },
     crypto: { randomBytes: size => { assert.strictEqual(size, 6); return Buffer.from('001122334455', 'hex'); } } });
   return { ...api, config, requests, drivers, executions, specs, currentState, healthChecks, runtimeHealth };
