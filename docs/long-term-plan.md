@@ -33,7 +33,7 @@ node scripts/plan.js stages   # 六段各有多少条、现在有几条能开工
    ```
 3. **一整条的验收全部满足**才 `done`，而且必须带证据：
    ```bash
-   node scripts/plan.js done <id> --evidence="单元 832/832; 真 Electron 15/15; docs/xxx.md"
+   node scripts/plan.js done <id> --evidence="单元 835/835; 真 Electron 15/15; docs/xxx.md"
    ```
    证据要可核对：测试数字、e2e 套件名、文件路径。`check` 会验 `done` 有没有证据、证据里的路径在不在。
 4. **做不动** → `block <id> --reason="缺什么、谁能解"`，再取下一条。原因必须具体，否则下一轮还会撞一次。
@@ -90,4 +90,4 @@ node scripts/plan.js stages   # 六段各有多少条、现在有几条能开工
 node scripts/plan.js check
 ```
 
-会拦住：重复 id、依赖不存在、依赖成环、`done` 没证据、`done` 的证据路径不存在、`blocked` 没原因、`doing` 没时间、同时两条 `doing`、未知 `stage`、`ref` 指向不存在的文件。单测在 `test/plan.test.js`（41 项），随 `npm test` 一起跑。
+会拦住：重复 id、依赖不存在、依赖成环、`done` 没证据、`done` 的证据路径不存在、`blocked` 没原因、`doing` 没时间、同时两条 `doing`、未知 `stage`、`ref` 指向不存在的文件。单测在 `test/plan.test.js`（44 项），随 `npm test` 一起跑。

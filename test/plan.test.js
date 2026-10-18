@@ -333,6 +333,38 @@ async function run() {
     assert.throws(() => plan.takeover(p, 'a'), /不是 doing/);
   });
 
+  await check('有未超时的 doing 时，这一轮是接着它，而不是另给一条', () => {
+    const p = make([
+      item('a', { status: 'doing', claimedAt: '2026-10-19T06:00:00Z' }),
+      item('b')
+    ]);
+    p.staleMinutes = 20;
+    const act = plan.nextAction(p, '2026-10-19T06:05:00Z');
+    assert.strictEqual(act.resume, true);
+    assert.strictEqual(act.top.id, 'a');
+    assert.deepStrictEqual(act.candidates, []);
+    assert.strictEqual(act.minutes, 5);
+  });
+
+  await check('doing 超时后转为正常取条（并提示接手）', () => {
+    const p = make([
+      item('a', { status: 'doing', claimedAt: '2026-10-19T06:00:00Z' }),
+      item('b')
+    ]);
+    p.staleMinutes = 20;
+    const act = plan.nextAction(p, '2026-10-19T06:40:00Z');
+    assert.strictEqual(act.resume, false);
+    assert.strictEqual(act.top.id, 'b');
+  });
+
+  await check('没有 doing 时按阶段取第一条', () => {
+    const p = make([
+      item('later', { stage: 'S2', priority: 'P0' }),
+      item('early', { stage: 'S1', priority: 'P1' })
+    ]);
+    assert.strictEqual(plan.nextAction(p).top.id, 'early');
+  });
+
   return results;
 }
 

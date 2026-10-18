@@ -302,6 +302,18 @@ function block(plan, id, reason, now) {
   return item;
 }
 
+/** 这一轮真正该干的事：有未超时的 doing 就接着它，否则取 ready 的第一条。
+ *  分开返回 resume，是因为「接着做」和「开工」在提示词里是两条不同的指令，
+ *  混在一起会让人一边读「下一条：X」一边去 claim X，然后被 claim 拒绝。
+ */
+function nextAction(plan, now, opts) {
+  const cur = doing(plan, now);
+  const left = stale(plan, now);
+  if (cur && !left) return { resume: true, top: cur.item, minutes: cur.minutes, candidates: [] };
+  const pick = next(plan, (opts && opts.limit) || 3, opts);
+  return { resume: false, top: pick.top, minutes: 0, candidates: pick.candidates };
+}
+
 function formatItem(item, extra) {
   const bits = [item.id, '·', item.title,
     '(' + (item.stage ? item.stage + '/' : '') + item.priority + (item.size ? '/' + item.size : '') + ')'];
@@ -437,7 +449,8 @@ function main(argv) {
     return 1;
   }
   const stageFilter = args.flags.stage;
-  const pick = next(plan, args.flags.limit ? Number(args.flags.limit) : 3, { stage: stageFilter });
+  const action = nextAction(plan, null, { stage: stageFilter, limit: args.flags.limit ? Number(args.flags.limit) : 3 });
+  const pick = { top: action.top, candidates: action.candidates };
   const c = counts(plan);
   const cur = doing(plan);
   const left = stale(plan);
@@ -445,8 +458,9 @@ function main(argv) {
     console.log(JSON.stringify({
       counts: c,
       doing: cur ? { id: cur.item.id, minutes: cur.minutes, stale: !!left } : null,
-      top: pick.top,
-      candidates: pick.candidates,
+      resume: action.resume,
+      top: action.top,
+      candidates: action.candidates,
       ready: ready(plan, { stage: stageFilter }).map((i) => i.id),
       stages: stageSummary(plan)
     }, null, 2));
@@ -469,6 +483,10 @@ function main(argv) {
     console.log('可以做的只有两件：把 blocked 的原因说清楚，或往 docs/long-term-plan.json 加新条目。');
     return 0;
   }
+  if (action.resume) {
+    console.log('\n这一轮：接着做 ' + formatItem(pick.top) + '\n  （做一片就 note + 提交，别开新条目）');
+    return 0;
+  }
   console.log('\n下一条：' + formatItem(pick.top));
   if (pick.candidates.length) {
     console.log('\n这一条如果中途发现做不了，按顺序退到：');
@@ -478,7 +496,7 @@ function main(argv) {
 }
 
 module.exports = {
-  load, save, validate, ready, next, counts, claim, done, block, note, takeover,
+  load, save, validate, ready, next, nextAction, counts, claim, done, block, note, takeover,
   isReady, doing, stale, staleMinutes, stageSummary, STAGES, DEFAULT_FILE
 };
 
