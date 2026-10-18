@@ -6,16 +6,17 @@
     "version": "0.6.0",
     "stage": "prerelease",
     "criterion": "usable-skeleton",
-    "releaseByIterationCount": false
+    "releaseByIterationCount": false,
+    "delivered": true
   },
   "current": {
     "version": "0.6.0",
     "iteration": 11,
     "stage": "prerelease",
-    "status": "verified",
-    "sourceCommit": null,
-    "sourceRef": null,
-    "tag": null,
+    "status": "released",
+    "sourceCommit": "681262b42ca288075d21f52ce756ce384e395776",
+    "sourceRef": "refs/tags/v0.6.0",
+    "tag": "v0.6.0",
     "checks": {
       "unit": {
         "status": "passed",
@@ -118,9 +119,16 @@
       {
         "kind": "macOS-arm64-dmg",
         "file": "OpenBot-0.6.0-arm64.dmg",
-        "status": "verified-local",
+        "status": "local-delivered",
         "sha256": "2e3fda04b918817f54d9bbad42448feec57b00e1f266340baf94b0ae73afae19",
         "bytes": 158099372
+      },
+      {
+        "kind": "source-archive",
+        "file": "OpenBot-0.6.0-source.zip",
+        "status": "local-delivered",
+        "sha256": "aa88deab1d788420ea6fed2b4249334879d05b4b9ab7d309f8fe2a444e8b5885",
+        "bytes": 3817949
       }
     ],
     "publication": {
@@ -152,7 +160,92 @@
       "unique Bot avatars connected by actual directed delegation arrows with task detail only",
       "isolated local regression environment and honest missing-App gates",
       "backup/upgrade/quickstart/contribution documentation and fresh source install proof"
-    ]
+    ],
+    "deliveredAt": "2026-10-18T12:00:50.125894+00:00",
+    "delivery": {
+      "kind": "local",
+      "status": "delivered",
+      "directory": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/outputs/0.6.0-prerelease-11",
+      "assetsVerified": true,
+      "assets": [
+        {
+          "name": "OpenBot-0.6.0-app-tests.log",
+          "size": 5055,
+          "sha256": "d01b9304cbfdc9a2b48fd24713783ed0b94672570f62803c91be5ebdb04c66f3"
+        },
+        {
+          "name": "OpenBot-0.6.0-arm64.dmg",
+          "size": 158099372,
+          "sha256": "2e3fda04b918817f54d9bbad42448feec57b00e1f266340baf94b0ae73afae19"
+        },
+        {
+          "name": "OpenBot-0.6.0-chat-preview.png",
+          "size": 119960,
+          "sha256": "9755737ee2fa0aebf3b194f4dc37605141e33aa77d6e109dca2747dea48722f0"
+        },
+        {
+          "name": "OpenBot-0.6.0-live-tests.json",
+          "size": 5406,
+          "sha256": "723ded2d265513bdf2619b459e304fa360308eb766fcd912d9c7d8fabe320e4a"
+        },
+        {
+          "name": "OpenBot-0.6.0-notes.txt",
+          "size": 2032,
+          "sha256": "072673b8c8b10bac4dfdd038a185fbcfb91b6b13b0690afdf4405cfd72bc47b9"
+        },
+        {
+          "name": "OpenBot-0.6.0-preview.png",
+          "size": 106810,
+          "sha256": "ce9680c0c89c23e3f30cd9b1183a86cc334063ca5c927bd8e779b01d6d6bb310"
+        },
+        {
+          "name": "OpenBot-0.6.0-prior-attempts.json",
+          "size": 2995,
+          "sha256": "d5742ae5980627cb369eaf948507ecd4b618d140422ed73fd0dbf2fc9008a53b"
+        },
+        {
+          "name": "OpenBot-0.6.0-quickstart.md",
+          "size": 3112,
+          "sha256": "7abcf3a47b6fa3dbc41014b5cee257ef0773c761769581779ae0cef990bc428f"
+        },
+        {
+          "name": "OpenBot-0.6.0-source.zip",
+          "size": 3817949,
+          "sha256": "aa88deab1d788420ea6fed2b4249334879d05b4b9ab7d309f8fe2a444e8b5885"
+        },
+        {
+          "name": "OpenBot-0.6.0-unit-tests.log",
+          "size": 57257,
+          "sha256": "6a61f8c3d106334c3eaa4905de27c524a44bc2f3bf5c3db9c57f48a7390d456a"
+        },
+        {
+          "name": "OpenBot-0.6.0-upgrade-tests.json",
+          "size": 5116,
+          "sha256": "ac69c0c19137780daef107540ffc87fb63306be5deb7899058f7e3646418dc66"
+        },
+        {
+          "name": "OpenBot-0.6.0-upgrading.md",
+          "size": 2724,
+          "sha256": "9bbd6de25d9c4a0a74a670a5faa30dc9fc160b8975ebe40d1ffadc3ff7fdb550"
+        },
+        {
+          "name": "OpenBot-0.6.0-verification.json",
+          "size": 295638,
+          "sha256": "c9673539a5a625469b35be24f695a68c635f67dc9b6517c0d99a3af62b401629"
+        },
+        {
+          "name": "OpenBot-0.6.0-web-tests.log",
+          "size": 7054,
+          "sha256": "64fe00b480443056d06dc8170b7da6dd223a2cd50ea8ccb18f11644d849de4b2"
+        },
+        {
+          "name": "OpenBot-0.6.0-SHA256SUMS.txt",
+          "size": 1323,
+          "sha256": "f1076212d8f6ade95bd973574b79a715f90452c68691e30c2fa4c385fe4fdb80"
+        }
+      ],
+      "integration": "Isolated local0.6.0 release branch; concurrent WorkBuddy edits and earlier outputs preserved."
+    }
   },
   "history": [
     {
@@ -1767,11 +1860,9 @@
     }
   ],
   "planning": {
-    "status": "in_progress",
-    "milestones": [
-      "0.6.0"
-    ],
-    "target": "0.6.0 usable-skeleton prerelease",
+    "status": "completed",
+    "milestones": [],
+    "target": "0.6.0 usable-skeleton prerelease delivered locally",
     "createTagsInAdvance": false,
     "countEmptyCommitsAsIterations": false,
     "rule": "Complete usable-skeleton acceptance in the final App. The 0.5.0 preparation scope is combined into 0.6.0 without an intermediate delivery.",
