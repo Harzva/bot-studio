@@ -97,16 +97,25 @@ const server = http.createServer(async (req, res) => {
       if (fs.statSync(file).isDirectory()) fs.readdirSync(file).sort().forEach(child => visit(name + '/' + child));
       else files[name] = hash(fs.readFileSync(file));
     };
-    ['main.js', 'preload.js', 'package.json', 'package-lock.json', 'LICENSE', 'THIRD_PARTY_LICENSES.txt', 'src', 'renderer'].forEach(visit);
+    // electron-packager normalizes package.json and omits package-lock.json.
+    // Compare every executable source file independently; validate package
+    // identity below and leave lock/production closure to release-check.
+    ['main.js', 'preload.js', 'LICENSE', 'THIRD_PARTY_LICENSES.txt', 'src', 'renderer'].forEach(visit);
     const embedded = path.join(app.getAppPath(), 'build-info.json');
-    return { version: app.getVersion(), sourceSha256: hash(JSON.stringify(files)),
+    const pkg = load(app.getAppPath() + '/package.json');
+    return { version: app.getVersion(), runtimeSha256: hash(JSON.stringify(files)),
+      packageIdentity: { name: pkg.name, version: pkg.version, main: pkg.main, dependencies: pkg.dependencies },
       embeddedSourceSha256: fs.existsSync(embedded) ? JSON.parse(fs.readFileSync(embedded, 'utf8')).sourceSha256 : null };
   });
   actualVersion = actualIdentity.version;
   assert.equal(actualVersion, require('../package.json').version, 'actual tested App version must match source version');
-  assert.equal(actualIdentity.sourceSha256, sourceIdentity.sourceSha256, 'actual App runtime files must match test source fingerprint');
-  if (executable) assert.equal(actualIdentity.embeddedSourceSha256, actualIdentity.sourceSha256, 'packaged build fingerprint must match runtime');
-  record('被测原生App版本和运行源码指纹与本轮源码对应', { actualVersion, sourceSha256: actualIdentity.sourceSha256, executable: executable ? path.basename(executable) : 'source Electron' });
+  const expectedRuntime = Object.fromEntries(Object.entries(sourceIdentity.files).filter(([name]) => !['package.json', 'package-lock.json'].includes(name)));
+  assert.equal(actualIdentity.runtimeSha256, crypto.createHash('sha256').update(JSON.stringify(expectedRuntime)).digest('hex'), 'actual App runtime files must match test source fingerprint');
+  const pkg = require('../package.json');
+  assert.deepEqual(actualIdentity.packageIdentity, { name: pkg.name, version: pkg.version, main: pkg.main, dependencies: pkg.dependencies }, 'normalized package must preserve runtime identity');
+  if (executable) assert.equal(actualIdentity.embeddedSourceSha256, sourceIdentity.sourceSha256, 'packaged build fingerprint must match source');
+  record('被测原生App版本和运行源码指纹与本轮源码对应', { actualVersion, sourceSha256: sourceIdentity.sourceSha256,
+    runtimeSha256: actualIdentity.runtimeSha256, packageIdentityVerified: true, executable: executable ? path.basename(executable) : 'source Electron' });
   const subscribe = () => page.evaluate(() => {
     window.__budgetEvents = []; window.__budgetApprovals = []; window.__budgetErrors = [];
     window.grokbot.onToolEvent(event => window.__budgetEvents.push(event));
