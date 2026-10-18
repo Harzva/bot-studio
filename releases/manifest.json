@@ -11,7 +11,7 @@
     "version": "0.0.3",
     "iteration": 3,
     "stage": "preview",
-    "status": "candidate",
+    "status": "verified",
     "date": "2026-10-18",
     "repository": "https://github.com/Harzva/openbot",
     "features": [
@@ -31,30 +31,77 @@
     },
     "validation": {
       "unit": {
-        "status": "pending"
+        "status": "passed",
+        "command": "npm test",
+        "passed": 521,
+        "total": 521,
+        "evidence": "releases/0.0.3-verification.json"
       },
       "web": {
-        "status": "pending"
+        "status": "passed",
+        "command": "npm run test:web",
+        "passed": 87,
+        "total": 87,
+        "evidence": "releases/0.0.3-verification.json"
       },
       "packagedNative": {
-        "status": "pending"
+        "status": "passed",
+        "command": "npm run test:computer-use",
+        "passed": 16,
+        "total": 16,
+        "evidence": "releases/0.0.3-verification.json"
       },
       "appSmoke": {
-        "status": "pending"
+        "status": "passed",
+        "command": "npm run test:app",
+        "passed": 100,
+        "failed": 0,
+        "evidence": "releases/0.0.3-verification.json"
       },
       "releaseIntegrity": {
-        "status": "pending"
+        "status": "passed",
+        "command": "npm run test:release",
+        "evidence": "releases/0.0.3-verification.json",
+        "checks": [
+          "runtime source/ASAR fingerprint",
+          "production dependency closure: 87 packages",
+          "ad-hoc code signature",
+          "DMG integrity",
+          "read-only mounted App matches build"
+        ]
       },
       "packagedLiveProviders": {
-        "status": "pending"
+        "status": "passed",
+        "command": "node test/live-providers.e2e.js",
+        "passed": 8,
+        "total": 8,
+        "evidence": "releases/0.0.3-verification.json"
       }
     },
-    "artifacts": [],
+    "artifacts": [
+      {
+        "kind": "macOS-arm64-dmg",
+        "file": "OpenBot-0.0.3-arm64.dmg",
+        "status": "verified",
+        "sha256": "87ab836e65b4a2c0f838256b63f90ea9f79ef4ac44f992500a73d35775cc2e46"
+      },
+      {
+        "kind": "source-archive",
+        "file": "OpenBot-0.0.3-source.zip",
+        "status": "pending"
+      }
+    ],
     "limitations": [
-      "Browser work screens remain Chromium rather than full operating-system desktops.",
-      "DeepSeek Harness adapter, full marketplaces, runtime framework updater and remote screen execution are not implemented.",
-      "Health is a time-limited minimal request check, not a full tool or vision compatibility matrix."
-    ]
+      "Browser work screens are Chromium rather than full operating-system desktops.",
+      "Post-action screenshot freshness and exactly-once business outcomes are not formally guaranteed.",
+      "Health is a time-limited minimal request check, not a full tool/vision compatibility matrix.",
+      "DeepSeek Harness adapter, full marketplaces, standalone framework updater, remote screen execution, cross-device and full L3/L4 acceptance remain pending."
+    ],
+    "verifiedAt": "2026-10-18T03:01:45.291836+00:00",
+    "runtimeSourceCommit": "251dce183fcd283a9fe797dd4009dfb96df66611",
+    "sourceSha256": "3f6287d16f82aef3c62420281b48ded0118ca62c36787bbb380d0e1a0bad876e",
+    "productionSha256": "74ea31aa2b4720cc816da314c860a447fe23c28b2d680a8280ef59ce1225e50b",
+    "repositoryVisibility": "private"
   },
   "history": [
     {

@@ -53,7 +53,9 @@ const server = http.createServer(async (req, res) => {
       if (n === 3) {
         assert(frames.length && frames.at(-1).image_url.url !== firstFrame, 'fresh hand-back image');
         assert(body.messages.some(m => Array.isArray(m.content) && m.content.some(c => c.type === 'text' && c.text.includes('控制权已变化'))));
-        return reply(res, [call('screen_click', { botId: 'alpha', x: 150, y: 105 }), call('screen_click', { botId: 'alpha', x: 150, y: 105 })]);
+        // Different coordinates on the same button isolate the per-screen
+        // observation gate from the separately tested exact-repeat limit.
+        return reply(res, [call('screen_click', { botId: 'alpha', x: 150, y: 105 }), call('screen_click', { botId: 'alpha', x: 151, y: 105 })]);
       }
       return reply(res, null, 'Alpha 完成：根据交还后的新画面继续工作。');
     }
