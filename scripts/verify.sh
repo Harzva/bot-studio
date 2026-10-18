@@ -5,17 +5,18 @@
 #   bash scripts/verify.sh --with-app   # 再用 dist/.last-app-path 的产物跑打包 App 冒烟
 #
 # 设计口径：这是回归闸门，不是发布闸门。发布仍走 scripts/release-check.js（核对源码指纹）。
-# 任何一步失败立即非零退出，并把失败的那一步说清楚，避免「跑了但没看」。
+# 收集各步结果，任何失败均以非零退出；不会把缺失 App 算作通过。
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
 WITH_APP=0
-[ "${1:-}" = "--with-app" ] && WITH_APP=1
-
-# 浏览器冒烟依赖 playwright-core；本机它装在托管 workspace 里，不在项目 node_modules。
-if [ -z "${NODE_PATH:-}" ]; then
-  CANDIDATE="$HOME/.workbuddy/binaries/node/workspace/node_modules"
-  [ -d "$CANDIDATE" ] && export NODE_PATH="$CANDIDATE"
+case "${1:-}" in
+  '') ;;
+  --with-app) WITH_APP=1 ;;
+  *) echo "用法：bash scripts/verify.sh [--with-app]"; exit 2 ;;
+esac
+if [ "$WITH_APP" = "1" ] && [ ! -f dist/.last-app-path ]; then
+  echo "缺少打包 App：请先运行 npm run build:mac。"; exit 2
 fi
 
 STEP=0; FAILED=()
@@ -39,12 +40,8 @@ keep "${PIPESTATUS[0]}" "浏览器冒烟"
 
 if [ "$WITH_APP" = "1" ]; then
   step "打包 App 冒烟（真 Electron + 假模型服务器）"
-  if [ ! -f dist/.last-app-path ]; then
-    echo "  跳过：没有 dist/.last-app-path（先跑 npm run build:mac）"
-  else
-    bash test/smoke-app.sh 2>&1 | tail -6
-    keep "${PIPESTATUS[0]}" "打包 App 冒烟"
-  fi
+  bash test/smoke-app.sh 2>&1 | tail -6
+  keep "${PIPESTATUS[0]}" "打包 App 冒烟"
 fi
 
 printf '\n────────────────────────────\n'

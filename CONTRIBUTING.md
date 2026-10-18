@@ -1,6 +1,6 @@
 # 参与 OpenBot 原型共创
 
-先把一个可运行、可靠的小原型做好。当前 GitHub 仓库仍为私有，代码和交付先在本地维护；本说明用于已有访问权限的协作者，不表示已经开放公共发布入口。
+先把一个可运行、可靠的小原型做好。本轮代码、版本记录和交付先在本地 Git 维护，不自动上传 GitHub；获得源码的协作者可按本文运行和验证。
 
 ## 小范围改动
 
@@ -10,12 +10,23 @@
 
 ## 本地运行与验证
 
-按 [README](README.md#本地启动) 安装依赖，并用仓库外的独立 `OPENBOT_USERDATA` 开发目录启动。不要把日常 Bot、登录状态或凭据带入测试。
+按[上手说明](docs/quickstart.md)安装依赖，并用仓库外的独立 `OPENBOT_USERDATA` 开发目录启动。不要把日常 Bot、登录状态或凭据带入测试；已有安装先看[升级与恢复](docs/upgrading.md)。
 
 - 逻辑改动运行 `npm test`，并补与故障或契约直接相关的测试。
 - 界面改动运行 `npm run test:web`，在普通与窄窗口检查；此项需要本机 Chrome/Chromium。
 - 执行链改动按范围运行 `test:computer-use`、`test:action-budget` 或 `test:observation`；这些测试使用独立临时数据和本地替身。
 - 制作安装包再运行 `build:mac`、`test:app`、`test:release`；不要求每次文档或小改动都打包。
+- 修改启动、状态迁移或持久化时，运行 `test:upgrade`。它用脱敏的旧目录和独立 HTTP/CLI 夹具检查身份、文件、连接、偏好和中断恢复，不访问日常安装。
+
+Web 测试需要本机浏览器，必要时用 `OPENBOT_CHROME_PATH` 指定 Chrome/Chromium 的可执行文件路径。Fleet 命名规则的原生验收 `test:fleet-hygiene` 另外需要仓库外的 `fleet.manifest.json` 样本，可通过 `OPENBOT_E2E_MANIFEST` 指定你的脱敏样本；源码包不附带该外部配置。普通 `npm test` 与应用启动不依赖它，不把缺少样本的原生检查算作已通过。
+
+对最终安装包验证升级时，显式指定该包的可执行文件：
+
+```sh
+OPENBOT_E2E_APP="/path/to/OpenBot.app/Contents/MacOS/OpenBot" npm run test:upgrade
+```
+
+未指定 `OPENBOT_E2E_APP` 时测试源码 Electron，这不能替代安装包验收。可用 `OPENBOT_E2E_OUT` 指定证据目录；每次验收使用新目录，保留失败记录。
 
 记录源码、Web、打包 App 与真实服务各自的验证范围。付费模型测试单独、明确运行，不自动重跑以替换失败结果；未运行的项目如实标记。
 

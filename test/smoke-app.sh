@@ -7,10 +7,17 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
+# All scenarios use owned local fixtures, including the intentionally missing
+# key case. Never inherit a developer's real model credentials or endpoint.
+unset OPENBOT_API_KEY XAI_API_KEY GROK_API_KEY OPENBOT_API_BASE GROK_API_BASE
+
 APP="${1:-$(cat dist/.last-app-path 2>/dev/null || echo "dist/GROK BOT-darwin-arm64/GROK BOT.app")}"
 APP_NAME=$(node -p "require('./package.json').productName")
 BIN="$APP/Contents/MacOS/$APP_NAME"
 PORT=${GROKBOT_FAKE_PORT:-$(node -e "const s=require('net').createServer();s.listen(0,'127.0.0.1',()=>{const p=s.address().port;console.log(p);s.close()})")}
+SMOKE_ROOT="${OPENBOT_E2E_OUT:-$(mktemp -d /tmp/openbot-app-smoke.XXXXXX)}"
+SMOKE_AUX="$SMOKE_ROOT/auxiliary"
+mkdir -p "$SMOKE_AUX"
 PASS=0; FAIL=0
 ok(){ echo "PASS | $1"; PASS=$((PASS+1)); }
 no(){ echo "FAIL | $1"; FAIL=$((FAIL+1)); }
@@ -20,11 +27,11 @@ if [ ! -x "$BIN" ]; then
   exit 2
 fi
 
-node test/fake-server.js "$PORT" > /tmp/grokbot_fake.log 2>&1 &
+node test/fake-server.js "$PORT" > "$SMOKE_AUX/grokbot_fake.log" 2>&1 &
 FAKE=$!
 trap 'kill $FAKE 2>/dev/null || true' EXIT
-for i in $(seq 1 40); do grep -q READY /tmp/grokbot_fake.log 2>/dev/null && break; sleep 0.1; done
-grep -q READY /tmp/grokbot_fake.log && ok "假模型服务器已启动 :$PORT" || no "假模型服务器起不来"
+for i in $(seq 1 40); do grep -q READY "$SMOKE_AUX/grokbot_fake.log" 2>/dev/null && break; sleep 0.1; done
+grep -q READY "$SMOKE_AUX/grokbot_fake.log" && ok "假模型服务器已启动 :$PORT" || no "假模型服务器起不来"
 
 launch() { # $1=userData $2=screenshot
   env -u ELECTRON_RUN_AS_NODE -u NODE_OPTIONS \
@@ -50,7 +57,7 @@ fs.writeFileSync(path.join(process.argv[2], 'bots.json'), JSON.stringify({ versi
   bots: [bot], activeId: bot.id, configOpen: true, view: 'chat', shared: { files: [], skills: [] } }));
 JS
 
-OUT_A=$(launch "$UD_A" /tmp/grokbot-app-smoke.png)
+OUT_A=$(launch "$UD_A" "$SMOKE_AUX/grokbot-app-smoke.png")
 echo "$OUT_A" | grep -q SMOKE_OK && ok "App 启动并完成冒烟" || { no "App 启动失败"; echo "$OUT_A"; }
 
 echo "$OUT_A" | grep -q '假服务器返回' \
@@ -61,10 +68,10 @@ echo "$OUT_A" | grep -q '"errors":0' && ok "没有错误气泡" || no "出现了
 echo "$OUT_A" | grep -q '已接入' && ok "头部标注已接入模型" || no "头部没有接入标注"
 echo "$OUT_A" | grep -q '"msgs":[0-9]' && ok "冒烟读数正常（消息计数）" || no "冒烟读数异常"
 
-grep -q '^REQ ' /tmp/grokbot_fake.log \
+grep -q '^REQ ' "$SMOKE_AUX/grokbot_fake.log" \
   && ok "请求确实打到了模型接口" || no "模型接口没收到请求"
 
-REQ_LINE=$(grep -m1 '^REQ ' /tmp/grokbot_fake.log || true)
+REQ_LINE=$(grep -m1 '^REQ ' "$SMOKE_AUX/grokbot_fake.log" || true)
 echo "$REQ_LINE" | grep -q '长期记忆' && ok "四层上下文：记忆层已发出" || no "请求里没有记忆层"
 echo "$REQ_LINE" | grep -q '可用技能' && ok "四层上下文：技能卡已发出" || no "请求里没有技能卡"
 echo "$REQ_LINE" | grep -q '"role":"assistant"' && ok "历史对话按 assistant 角色发出" || no "历史角色映射不对"
@@ -80,7 +87,7 @@ STAT=$(stat -f '%Lp' "$UD_A/config.json" 2>/dev/null || echo '?')
 
 # ---------- 场景 B：没有 Key，明确未接入且不生成模拟回复 ----------
 UD_B=$(mktemp -d /tmp/grokbot-smoke-b-XXXXXX)
-OUT_B=$(launch "$UD_B" /tmp/grokbot-app-smoke-nokey.png)
+OUT_B=$(launch "$UD_B" "$SMOKE_AUX/grokbot-app-smoke-nokey.png")
 echo "$OUT_B" | grep -q '未配置模型\|未接入模型\|未接入' \
   && ok "无 Key 时明确未接入，不生成假回复" || no "无 Key 时缺少未接入提示：$OUT_B"
 
@@ -88,7 +95,7 @@ echo "$OUT_B" | grep -q '未配置模型\|未接入模型\|未接入' \
 UD_C=$(mktemp -d /tmp/grokbot-smoke-c-XXXXXX)
 printf '{"apiKey":"smoke-key-1234","baseUrl":"http://127.0.0.1:1/v1"}' > "$UD_C/config.json"
 chmod 600 "$UD_C/config.json"
-OUT_C=$(launch "$UD_C" /tmp/grokbot-app-smoke-error.png)
+OUT_C=$(launch "$UD_C" "$SMOKE_AUX/grokbot-app-smoke-error.png")
 echo "$OUT_C" | grep -q '调用失败' \
   && ok "服务不可达时给出错误提示（不静默失败）" || no "服务不可达时没有错误提示：$OUT_C"
 echo "$OUT_C" | grep -q 'fetch failed' \
@@ -99,7 +106,7 @@ echo "$OUT_C" | grep -q '"streaming":false' && ok "出错后状态复位（可�
 # ---------- 场景 D：界面里填 Key → 真的接通并持久化 ----------
 UD_D=$(mktemp -d /tmp/grokbot-smoke-d-XXXXXX)
 OUT_D=$(env -u ELECTRON_RUN_AS_NODE -u NODE_OPTIONS \
-  GROKBOT_USERDATA="$UD_D" GROKBOT_SMOKE=/tmp/grokbot-app-smoke-settings.png \
+  GROKBOT_USERDATA="$UD_D" GROKBOT_SMOKE="$SMOKE_AUX/grokbot-app-smoke-settings.png" \
   GROKBOT_SMOKE_SETTINGS=1 GROKBOT_SMOKE_BASE="http://127.0.0.1:$PORT/v1" GROKBOT_SMOKE_CHAT=1 \
   "$BIN" 2>&1)
 echo "$OUT_D" | grep -q '假服务器返回' \
@@ -136,13 +143,13 @@ fs.writeFileSync(path.join(dir, 'bots.json'), JSON.stringify({
 JS
 
 OUT_E=$(env -u ELECTRON_RUN_AS_NODE -u NODE_OPTIONS \
-  GROKBOT_USERDATA="$UD_E" GROKBOT_SMOKE=/tmp/grokbot-app-smoke-summary.png \
+  GROKBOT_USERDATA="$UD_E" GROKBOT_SMOKE="$SMOKE_AUX/grokbot-app-smoke-summary.png" \
   GROKBOT_SMOKE_CHAT=1 GROKBOT_SMOKE_HOLD=2600 \
   "$BIN" 2>&1)
 echo "$OUT_E" | grep -q SMOKE_OK && ok "长对话场景 App 正常启动" || { no "长对话场景启动失败"; echo "$OUT_E"; }
 SLE=$(node -e "try{const d=require('$UD_E/bots.json');const s=d.bots[0].summary;process.stdout.write(s&&s.text&&s.upTo?'ok':'no')}catch(e){process.stdout.write('no')}" 2>/dev/null)
 [ "$SLE" = "ok" ] && ok "长对话自动折叠：摘要写回 bot.summary（含 upTo）" || no "摘要没写回 bots.json"
-grep -q '压缩' /tmp/grokbot_fake.log && ok "摘要请求确实打到了模型（非流式）" || no "模型没收到摘要请求"
+grep -q '压缩' "$SMOKE_AUX/grokbot_fake.log" && ok "摘要请求确实打到了模型（非流式）" || no "模型没收到摘要请求"
 node -e "
 const d=require('$UD_E/bots.json'); const b=d.bots[0]; const n=b.messages.length;
 process.exit(b.summary.upTo>0 && b.summary.upTo<n ? 0 : 1)" \
@@ -150,11 +157,11 @@ process.exit(b.summary.upTo>0 && b.summary.upTo<n ? 0 : 1)" \
 
 # ---------- 场景 F：Telegram 渠道真实收发（假 Bot API） ----------
 TGPORT=$(node -e "const s=require('net').createServer();s.listen(0,'127.0.0.1',()=>{const p=s.address().port;console.log(p);s.close()})")
-node test/fake-telegram.js "$TGPORT" --auto "帮我用一句话总结这个项目" > /tmp/grokbot_tg.log 2>&1 &
+node test/fake-telegram.js "$TGPORT" --auto "帮我用一句话总结这个项目" > "$SMOKE_AUX/grokbot_tg.log" 2>&1 &
 TG=$!
 trap 'kill $FAKE $TG 2>/dev/null || true' EXIT
-for i in $(seq 1 40); do grep -q READY /tmp/grokbot_tg.log 2>/dev/null && break; sleep 0.1; done
-grep -q READY /tmp/grokbot_tg.log && ok "假 Telegram 服务器已启动 :$TGPORT" || no "假 Telegram 起不来"
+for i in $(seq 1 40); do grep -q READY "$SMOKE_AUX/grokbot_tg.log" 2>/dev/null && break; sleep 0.1; done
+grep -q READY "$SMOKE_AUX/grokbot_tg.log" && ok "假 Telegram 服务器已启动 :$TGPORT" || no "假 Telegram 起不来"
 
 UD_F=$(mktemp -d /tmp/grokbot-smoke-f-XXXXXX)
 printf '{"apiKey":"smoke-key-1234","baseUrl":"http://127.0.0.1:%s/v1","telegramApiBase":"http://127.0.0.1:%s"}' "$PORT" "$TGPORT" > "$UD_F/config.json"
@@ -179,15 +186,15 @@ fs.writeFileSync(path.join(dir, 'secrets.json'),
 JS
 
 OUT_F=$(env -u ELECTRON_RUN_AS_NODE -u NODE_OPTIONS \
-  GROKBOT_USERDATA="$UD_F" GROKBOT_SMOKE=/tmp/grokbot-app-smoke-telegram.png \
+  GROKBOT_USERDATA="$UD_F" GROKBOT_SMOKE="$SMOKE_AUX/grokbot-app-smoke-telegram.png" \
   GROKBOT_SMOKE_HOLD=4000 \
   "$BIN" 2>&1)
 echo "$OUT_F" | grep -q SMOKE_OK && ok "渠道场景 App 正常启动" || { no "渠道场景启动失败"; echo "$OUT_F"; }
-grep -q '^SEND 4242 ' /tmp/grokbot_tg.log && ok "Telegram 收到消息后回了消息" || no "Telegram 没收到回复：$(cat /tmp/grokbot_tg.log)"
-grep -q '假模型回复' /tmp/grokbot_tg.log && ok "回复内容来自真实模型调用" || no "回复内容不是模型返回的"
+grep -q '^SEND 4242 ' "$SMOKE_AUX/grokbot_tg.log" && ok "Telegram 收到消息后回了消息" || no "Telegram 没收到回复：$(cat "$SMOKE_AUX/grokbot_tg.log")"
+grep -q '假模型回复' "$SMOKE_AUX/grokbot_tg.log" && ok "回复内容来自真实模型调用" || no "回复内容不是模型返回的"
 grep -q 'Telegram @grok_test_bot' <<< "$OUT_F" && ok "头部显示渠道真实身份（@grok_test_bot）" || no "头部没显示 Telegram 身份"
-grep -q '一句话给结论' /tmp/grokbot_fake.log && ok "渠道对话也带上了记忆层（profile）" || no "渠道请求没有记忆层"
-grep -q 'Telegram 上的常驻助手' /tmp/grokbot_fake.log && ok "渠道对话用的是同一个 bot 的人设" || no "渠道请求没有人设"
+grep -q '一句话给结论' "$SMOKE_AUX/grokbot_fake.log" && ok "渠道对话也带上了记忆层（profile）" || no "渠道请求没有记忆层"
+grep -q 'Telegram 上的常驻助手' "$SMOKE_AUX/grokbot_fake.log" && ok "渠道对话用的是同一个 bot 的人设" || no "渠道请求没有人设"
 [ -f "$UD_F/channels.json" ] && ok "渠道会话落盘 channels.json" || no "channels.json 没写"
 grep -q '4242' "$UD_F/channels.json" 2>/dev/null && ok "会话按 chatId 记录" || no "channels.json 里没有会话"
 grep -q 'CCCC' "$UD_F/secrets.json" 2>/dev/null \
@@ -217,7 +224,7 @@ fs.writeFileSync(path.join(dir, 'bots.json'), JSON.stringify({
 JS
 
 OUT_G=$(env -u ELECTRON_RUN_AS_NODE -u NODE_OPTIONS \
-  GROKBOT_USERDATA="$UD_G" GROKBOT_SMOKE=/tmp/grokbot-app-smoke-screen.png \
+  GROKBOT_USERDATA="$UD_G" GROKBOT_SMOKE="$SMOKE_AUX/grokbot-app-smoke-screen.png" \
   GROKBOT_SMOKE_SCREEN="http://127.0.0.1:$PORT/demo" GROKBOT_SMOKE_LOOK=1 \
   "$BIN" 2>&1)
 echo "$OUT_G" | grep -q SMOKE_OK && ok "屏幕场景 App 正常启动" || { no "屏幕场景启动失败"; echo "$OUT_G"; }
@@ -230,8 +237,8 @@ ls "$SHOTDIR"/shot-*.png >/dev/null 2>&1 && ok "截图落在 bot 自己的 space
 SHOTSIZE=$(stat -f '%z' "$SHOTDIR"/shot-*.png 2>/dev/null | head -1)
 [ -n "${SHOTSIZE:-}" ] && [ "$SHOTSIZE" -gt 3000 ] && ok "截图文件是有内容的 PNG（${SHOTSIZE} 字节）" || no "截图文件异常：${SHOTSIZE:-空}"
 echo "$OUT_G" | grep -q '看一眼' && ok "「看一眼」产出了结论并留在对话里" || no "看一眼没有结果：$OUT_G"
-grep -q 'image_url' /tmp/grokbot_fake.log && ok "看一眼请求真的带了图像（image_url）" || no "模型没收到图像"
-grep -q 'data:image/png;base64' /tmp/grokbot_fake.log && ok "图像以 data URL 内联发出（没有外链依赖）" || no "图像不是内联的"
+grep -q 'image_url' "$SMOKE_AUX/grokbot_fake.log" && ok "看一眼请求真的带了图像（image_url）" || no "模型没收到图像"
+grep -q 'data:image/png;base64' "$SMOKE_AUX/grokbot_fake.log" && ok "图像以 data URL 内联发出（没有外链依赖）" || no "图像不是内联的"
 echo "$OUT_G" | grep -q '"look":1' && ok "看一眼的消息在会话里只有一条（不重复）" || no "看一眼消息数量不对"
 grep -q 'CCCC\|smoke-key' "$UD_G"/spaces/bot_scr/screens/* 2>/dev/null && no "截图目录里混进了密钥" || ok "截图目录干净（无密钥）"
 
@@ -248,7 +255,7 @@ UD_H=$(mktemp -d /tmp/grokbot-smoke-h-XXXXXX)
 
 OUT_H=$(env -u ELECTRON_RUN_AS_NODE -u NODE_OPTIONS \
   PATH="$AGENTBIN:$PATH" \
-  GROKBOT_USERDATA="$UD_H" GROKBOT_SMOKE=/tmp/grokbot-app-smoke-agent.png \
+  GROKBOT_USERDATA="$UD_H" GROKBOT_SMOKE="$SMOKE_AUX/grokbot-app-smoke-agent.png" \
   GROKBOT_SMOKE_AGENT=1 GROKBOT_SMOKE_AGENT_ID=kimi \
   "$BIN" 2>&1)
 echo "$OUT_H" | grep -q SMOKE_OK && ok "智能体场景 App 正常启动（没配 Key）" || { no "智能体场景启动失败"; echo "$OUT_H"; }
@@ -307,7 +314,7 @@ cat > "$UD_I/bots.json" <<'JSON'
 }
 JSON
 
-PROMPT_LOG=/tmp/grokbot-agent-prompts.log
+PROMPT_LOG="$SMOKE_AUX/grokbot-agent-prompts.log"
 rm -f "$PROMPT_LOG"
 OUT_I=$(env -u ELECTRON_RUN_AS_NODE -u NODE_OPTIONS \
   PATH="$AGENTBIN:$PATH" FAKE_AGENT_LOG="$PROMPT_LOG" FAKE_AGENT_DELAY=1500 \
@@ -315,7 +322,7 @@ OUT_I=$(env -u ELECTRON_RUN_AS_NODE -u NODE_OPTIONS \
 
 ## 结论
 定价表写在 price.md，A 家 199 元、B 家 299 元、C 家未公开。' \
-  GROKBOT_USERDATA="$UD_I" GROKBOT_SMOKE=/tmp/grokbot-app-smoke-task.png \
+  GROKBOT_USERDATA="$UD_I" GROKBOT_SMOKE="$SMOKE_AUX/grokbot-app-smoke-task.png" \
   GROKBOT_SMOKE_TASK=1 \
   "$BIN" 2>&1)
 echo "$OUT_I" | grep -q SMOKE_OK && ok "派单场景 App 正常启动" || { no "派单场景启动失败"; echo "$OUT_I"; }
@@ -403,7 +410,7 @@ JSJ
 
 OPENBOT_HOME="$NODE_HOME" OPENBOT_KEYS_PASSPHRASE=smoke-pass \
   OPENBOT_NODE_PORT="$NODE_PORT" OPENBOT_NODE_HOST=127.0.0.1 \
-  node node/index.js serve --no-channels > /tmp/openbot-node-smoke.log 2>&1 &
+  node node/index.js serve --no-channels > "$SMOKE_AUX/openbot-node-smoke.log" 2>&1 &
 NODE_PID=$!
 
 NODE_UP=0
@@ -411,7 +418,7 @@ for i in $(seq 1 60); do
   if curl -sf "http://127.0.0.1:$NODE_PORT/api/v1/ping" > /dev/null 2>&1; then NODE_UP=1; break; fi
   sleep 0.2
 done
-[ "$NODE_UP" = "1" ] && ok "自建节点真的起来了（不需要 Electron）" || { no "节点起不来"; cat /tmp/openbot-node-smoke.log; }
+[ "$NODE_UP" = "1" ] && ok "自建节点真的起来了（不需要 Electron）" || { no "节点起不来"; cat "$SMOKE_AUX/openbot-node-smoke.log"; }
 
 TOKEN=$(OPENBOT_HOME="$NODE_HOME" node node/index.js token)
 [ -n "$TOKEN" ] && ok "节点生成了访问令牌" || no "拿不到节点令牌"
@@ -434,9 +441,9 @@ fs.writeFileSync(path.join(process.argv[2], 'bots.json'), JSON.stringify({
 JSJ
 
 OUT_J=$(env -u ELECTRON_RUN_AS_NODE -u NODE_OPTIONS \
-  GROKBOT_USERDATA="$UD_J" GROKBOT_SMOKE=/tmp/grokbot-app-smoke-node.png \
+  GROKBOT_USERDATA="$UD_J" GROKBOT_SMOKE="$SMOKE_AUX/grokbot-app-smoke-node.png" \
   GROKBOT_SMOKE_NODE=1 GROKBOT_NODE_URL="http://127.0.0.1:$NODE_PORT" GROKBOT_NODE_TOKEN="$TOKEN" \
-  GROKBOT_SMOKE_NODE_SHOT=/tmp/grokbot-app-node.png \
+  GROKBOT_SMOKE_NODE_SHOT="$SMOKE_AUX/grokbot-app-node.png" \
   "$BIN" 2>&1)
 
 echo "$OUT_J" | grep -q SMOKE_OK && ok "节点场景 App 正常启动" || { no "节点场景启动失败"; echo "$OUT_J"; }
@@ -484,6 +491,6 @@ kill "$NODE_PID" 2>/dev/null || true
 
 echo ""
 echo "$PASS passed, $FAIL failed"
-echo "截图：/tmp/grokbot-app-smoke.png · -nokey · -summary · -telegram · -screen · -agent · -task · node"
+echo "截图与夹具日志：$SMOKE_AUX"
 [ "$FAIL" -eq 0 ] || exit 1
 echo "APP_SMOKE_OK"

@@ -126,7 +126,8 @@ const server = http.createServer((_req, res) => {
     assert.equal(healthBefore.health.status, 'unknown');
     const health = await page.evaluate(id => window.grokbot.checkRuntimeHealth(id), bot.id);
     record(p.id, 'real selected model and Pi harness health probe', health.ok && health.health.status === 'healthy',
-      { engine: agentDriver.id, engineVersion: agentDriver.version, status: health.health.status, usage: health.health.usage, error: clean(health.message || health.health.reason || '') });
+      { engine: agentDriver.id, engineVersion: agentDriver.version, status: health.health.status, usage: health.health.usage,
+        diagnostic: health.health.diagnostic, error: clean(health.message || health.health.reason || '') });
     const cached = await page.evaluate(id => window.grokbot.runtimeHealth(id), bot.id);
     assert.equal(cached.health.checkedAt, health.health.checkedAt, 'reading health must not spend another request');
     await send(bot.id, '真实API编程验收：请只回复这个校验串，不要其他文字：' + nonce);

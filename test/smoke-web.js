@@ -13,12 +13,12 @@ const ROOT = path.join(__dirname, '..');
 const FILE = 'file://' + path.join(ROOT, 'renderer', 'index.html');
 // Keep this release's visual evidence beside the task worktree; do not
 // overwrite the historical docs screenshots while iterating on the graph.
-const DOCS = process.env.OPENBOT_UI_EVIDENCE_DIR || path.resolve(ROOT, '..', 'delegation-graph', 'ui-verification');
+const DOCS = process.env.OPENBOT_UI_EVIDENCE_DIR || fs.mkdtempSync(path.join(require('os').tmpdir(), 'openbot-web-evidence-'));
 // 版本号不写死：从 package.json 读，界面里的静态兜底值必须跟它一致（防漏改）
 const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
 
 function exePath() {
-  const candidates = [];
+  const candidates = [process.env.OPENBOT_CHROME_PATH];
   try { candidates.push(chromium.executablePath()); } catch (e) {}
   candidates.push(
     path.join(process.env.HOME || '', 'Library/Caches/ms-playwright/chromium-1234/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing'),
@@ -232,6 +232,13 @@ function exePath() {
     await page.evaluate(() => document.activeElement && document.activeElement.matches('#m-avatars .avatar-option[data-avatar="nook"]')));
   await page.fill('#m-name', '第二个助手');
   await page.selectOption('#m-model', 'custom');
+  const botsBeforeEmptyModel = await page.locator('.bot-item').count();
+  await page.fill('#m-model-custom', '   ');
+  await page.click('#m-create');
+  check('新建Bot自定义模型为空时留在弹窗且不创建无效模型',
+    await page.locator('#modal-mask').isVisible() &&
+    await page.locator('.bot-item').count() === botsBeforeEmptyModel &&
+    await page.evaluate(() => document.activeElement.id === 'm-model-custom'));
   await page.fill('#m-model-custom', 'local-gateway-model');
   await page.click('#m-create');
   await page.waitForTimeout(220);
@@ -782,7 +789,7 @@ function exePath() {
   const v041Page = await browser.newPage({ viewport: { width: 1200, height: 760 } });
   const v041Errors = [];
   v041Page.on('pageerror', (e) => v041Errors.push(e.message));
-  await v041Page.addInitScript(() => {
+  await v041Page.addInitScript((version) => {
     const botA = {
       id: 'bot_a', name: '调度 Bot', color: '#5b8cff', avatar: 'orbit', model: 'grok-4', temperature: 0.7,
       persona: '', toolsEnabled: false, channels: { telegram: { connected: false, token: '' } },
@@ -870,9 +877,10 @@ function exePath() {
       isDesktop: true,
       loadState: async () => state,
       saveState: async () => ({ ok: true }),
-      getConfig: async () => ({ hasKey: false, apiKeyMasked: '', baseUrl: 'https://fixture.invalid/v1', source: 'test' }),
+      getConfig: async () => ({ hasKey: false, apiKeyMasked: '', baseUrl: 'https://fixture.invalid/v1', source: 'test',
+        activeProfileId: 'model_fixture', profiles: [{ id: 'model_fixture', name: 'Model fixture', model: 'gateway-default-model', hasKey: false }] }),
       channelStatus: async () => ({}),
-      info: async () => ({ version: '0.4.1' }),
+      info: async () => ({ version }),
       listTasks,
       screenList: async () => ({ screens: Object.values(ctl.screenState) }),
       screenStatus: async (id) => ({ ok: true, ...ctl.screenState[id] }),
@@ -883,7 +891,7 @@ function exePath() {
       onChannelStatus: () => {}, onChannelMessage: () => {},
       onTaskUpdate: (fn) => handlers.task.push(fn), onScreenUpdate: (fn) => handlers.screen.push(fn)
     };
-  });
+  }, VERSION);
   await v041Page.goto(FILE, { waitUntil: 'load' });
   await v041Page.waitForFunction(() => !!window.__v041.listPending.bot_a);
   await v041Page.evaluate(() => {
@@ -1052,6 +1060,21 @@ function exePath() {
   check('切换 Bot 后旧屏幕控制失败不覆盖当前屏幕',
     await v041Page.locator('[data-screen-select="bot_b"].selected').count() === 1 &&
     (await v041Page.locator('#ws-screen-control').innerText()) === '交还 bot');
+  await v041Page.click('#btn-new-bot');
+  check('新建窗口按当前默认连接预填自定义模型',
+    await v041Page.locator('#m-model').inputValue() === 'custom' &&
+    await v041Page.locator('#m-model-custom').inputValue() === 'gateway-default-model' &&
+    await v041Page.locator('#m-model-custom').isVisible());
+  await v041Page.fill('#m-name', '显式模型选择');
+  await v041Page.screenshot({ path: path.join(DOCS, 'new-bot-model-v060.png') });
+  await v041Page.selectOption('#m-model', 'grok-4');
+  await v041Page.click('#m-create');
+  if (!(await v041Page.locator('#cfg-model').count())) {
+    await v041Page.click('#btn-more'); await v041Page.click('#toggle-config');
+  }
+  check('新建Bot显式选择的模型不被连接默认模型覆盖',
+    await v041Page.locator('.bot-item.active .bname').innerText() === '显式模型选择' &&
+    await v041Page.locator('#cfg-model').inputValue() === 'grok-4');
   check('0.4.1 延迟 bridge 回归无运行时错误', v041Errors.length === 0);
   await v041Page.close();
 

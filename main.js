@@ -19,7 +19,7 @@ const { ToolHistory } = require('./src/tool-history');
 const { ActionLedger } = require('./src/action-ledger');
 const { contractForMessage } = require('./src/action-contract');
 const { checkActionCompletion } = require('./src/action-completion');
-const { AgentHealth } = require('./src/agent-health');
+const { AgentHealth, completeHealthProbe } = require('./src/agent-health');
 const { DesktopTools, normalizePrimary } = require('./src/desktop-tools');
 const crypto = require('crypto');
 const { readJson, writeJson, validBotId } = require('./src/persistence');
@@ -295,8 +295,7 @@ function botHealthPlan(bot) {
           const result = await executionHost.runNativeTask({ spec, transport, model: bot.agent.model, cwd, signal,
             prompt: '连接自检。不要调用工具、不要读取或修改文件。只回复此校验串：' + nonce,
             timeoutMs: 60000, maxOutputBytes: 65536, onPermission: () => null });
-          if (String(result.text || '').trim() !== nonce) throw new Error('执行器未返回预期自检结果，请检查登录、模型和运行配置');
-          return { ok: true, modelReady: true, harnessReady: true };
+          return completeHealthProbe(result, nonce, 'native');
         } finally { fs.rmSync(cwd, { recursive: true, force: true }); }
       }
     };
@@ -315,10 +314,7 @@ function botHealthPlan(bot) {
         messages: [{ role: 'user', content: '连接自检，不调用工具，只回复此校验串：' + nonce }],
         callModel: ({ messages, tools, signal }) => llm.chatOnce({ apiKey: eff.apiKey, baseUrl: eff.baseUrl,
           model, temperature: 0, maxTokens: 512, messages, tools, signal }) }, driver.id);
-      if (result.stop !== 'done' || result.calls.length || String(result.text || '').trim() !== nonce) {
-        throw new Error('所选模型与执行内核未完成最小自检，请检查模型兼容性');
-      }
-      return { ok: true, modelReady: true, harnessReady: true, usage: result.usage };
+      return completeHealthProbe(result, nonce);
     }
   };
 }

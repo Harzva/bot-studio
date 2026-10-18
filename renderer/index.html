@@ -708,7 +708,7 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
     <div class="brand">
       <div class="logo"><svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.4 13 12.6 3" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/><path d="M8.6 13 12.6 8.6" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/></svg></div>
       <div class="name">OpenBot</div>
-    <div class="tag" id="app-ver">v0.4.1</div>
+    <div class="tag" id="app-ver">v0.6.0</div>
     </div>
     <div class="side-label">机器人</div>
     <div id="bot-list"></div>
@@ -1455,24 +1455,8 @@ function readLocal(){
 
 function applySnapshot(d){
   if (!d || !Array.isArray(d.bots)) return false;
-  // v0.x shipped two fictional seed bots. Migrate that exact untouched seed
-  // to the release onboarding state so 1.0 never opens with invented chat.
-  var legacySeed = d.version < 4 && d.bots.length === 2
-    && d.bots.some(function(x){ return x && x.name === 'Grok 助手'; })
-    && d.bots.some(function(x){ return x && x.name === '英语陪练 Emma'; });
-  if (legacySeed){
-    var fresh = seed();
-    state.bots = fresh.bots;
-    state.shared = fresh.shared;
-    state.activeId = state.bots[0].id;
-    state.primaryBotId = state.bots[0].id;
-    state.orgMinimal = false;
-    state.showProgress = true;
-    state.showToolDetails = false;
-    state.configOpen = false;
-    state.view = 'chat';
-    return true;
-  }
+  // Saved names are user data, never evidence that a whole fleet may be reset.
+  // Only ensureData() seeds an installation without any saved Bots.
   state.bots = d.bots.map(normalizeBot).filter(Boolean);
   state.primaryBotId = d.primaryBotId || state.primaryBotId || null;
   if (!state.primaryBotId || !botById(state.primaryBotId)) state.primaryBotId = state.bots[0] ? state.bots[0].id : null;
@@ -4094,9 +4078,11 @@ function openModal(){
   rememberFocus();
   $('#m-name').value = '';
   $('#m-persona').value = '';
-  $('#m-model').value = 'grok-4';
-  $('#m-model-custom').value = '';
-  $('#m-model-custom').classList.add('hidden');
+  var defaultProfile = activeProfile();
+  var initialModel = (defaultProfile && defaultProfile.model) || cfg.model || 'grok-4';
+  $('#m-model').value = isKnownModel(initialModel) ? initialModel : 'custom';
+  $('#m-model-custom').value = isKnownModel(initialModel) ? '' : initialModel;
+  $('#m-model-custom').classList.toggle('hidden', isKnownModel(initialModel));
   state.modalColor = COLORS[0];
   state.modalAvatar = 'orbit';
   renderModalColors();
@@ -4109,9 +4095,8 @@ function closeModal(){ $('#modal-mask').classList.add('hidden'); restoreFocus($(
 function createBot(){
   var name = $('#m-name').value.trim();
   if (!name){ toast('给机器人起个名字'); return; }
-  var chosenModel = $('#m-model').value === 'custom' ? ($('#m-model-custom').value.trim() || 'custom') : $('#m-model').value;
-  var defaultProfile = activeProfile();
-  if (chosenModel === 'grok-4' && defaultProfile && defaultProfile.model) chosenModel = defaultProfile.model;
+  var chosenModel = $('#m-model').value === 'custom' ? $('#m-model-custom').value.trim() : $('#m-model').value;
+  if (!chosenModel){ toast('请填写自定义模型名称'); $('#m-model-custom').focus(); return; }
   var bot = normalizeBot({
     id: uid(), name: name, color: state.modalColor, avatar: state.modalAvatar,
     model: chosenModel,

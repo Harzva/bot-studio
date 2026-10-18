@@ -6,7 +6,7 @@ const os = require('os');
 const path = require('path');
 const vm = require('vm');
 const { Config } = require('../src/config');
-const { AgentHealth } = require('../src/agent-health');
+const { AgentHealth, completeHealthProbe } = require('../src/agent-health');
 const { validBotId } = require('../src/persistence');
 const realDriver = require('../src/agent-driver');
 const { LocalExecutionHost } = require('../src/execution-hosts');
@@ -25,7 +25,7 @@ function helpers(globals) {
   const end = source.indexOf('\nfunction runDesktopToolChat(', start);
   assert(start >= 0 && end > start, 'main.js must expose complete Bot health helpers');
   return vm.runInNewContext(source.slice(start, end) + '\n({ botHealthPlan, inspectBotHealth });', {
-    AbortController, validBotId,
+    AbortController, validBotId, completeHealthProbe,
     require: name => { assert.strictEqual(name, './package.json'); return require('../package.json'); },
     ...globals
   }, { timeout: 1000 });
@@ -149,6 +149,45 @@ async function run() {
       await assert.rejects(f.botHealthPlan({ providerId: 'alpha', harness }).probe({ signal: new AbortController().signal }), /未完成最小自检/);
       assert.strictEqual(f.drivers[0].result.calls[0].code, 'TOOL_NOT_ALLOWED');
       assert.strictEqual(f.drivers[0].opts.deps, undefined);
+      assert.strictEqual(f.executions.length, 0);
+    }
+  });
+
+  await check('实际主进程自检保留不同失败条件，收据与真实返回usage经桥可查且不带回复', async dir => {
+    for (const [patch, category] of [[{ text: NONCE + ' extra' }, 'response-mismatch'], [{ text: '' }, 'empty-response'],
+      [{ stop: 'max-steps' }, 'incomplete'], [{ calls: [{ name: 'bots_list' }] }, 'unexpected-tool-call']]) {
+      const f = fixture(dir, { agentDriver: { runAgentTools: async () => ({ stop: 'done', calls: [], text: NONCE,
+        usage: { prompt_tokens: 3, completion_tokens: 5, total_tokens: 8, text: 'PRIVATE_USAGE' }, ...patch }) } });
+      const bot = { id: 'health_diagnostic', providerId: 'alpha', harness: 'pi', toolsEnabled: true };
+      f.currentState.bots.push(bot);
+      const checked = await f.inspectBotHealth(bot.id, true);
+      assert.strictEqual(checked.ok, false); assert.strictEqual(checked.health.status, 'unavailable');
+      assert.strictEqual(checked.health.diagnostic.category, category);
+      assert.strictEqual(checked.health.diagnostic.stop, patch.stop || 'done');
+      assert.strictEqual(checked.health.diagnostic.toolCallCount, patch.calls ? 1 : 0);
+      assert.deepStrictEqual(plain(checked.health.usage), { prompt_tokens: 3, completion_tokens: 5, total_tokens: 8 });
+      const cached = await f.inspectBotHealth(bot.id);
+      assert.deepStrictEqual(plain(cached.health.diagnostic), plain(checked.health.diagnostic));
+      assert.strictEqual(f.drivers.length, 0); // injected driver does not invoke real model scheduling
+      const evidence = JSON.stringify(checked) + fs.readFileSync(f.runtimeHealth.file, 'utf8');
+      for (const secret of [NONCE, FIRST.apiKey, 'PRIVATE_USAGE']) assert(!evidence.includes(secret));
+    }
+  });
+
+  await check('真实Pi与legacy的自检工具尝试以结构诊断拒绝，不能以正确校验串冒充健康', async dir => {
+    for (const harness of ['pi', 'legacy']) {
+      const f = fixture(dir, { llm: { chatOnce: async () => ({ message: { content: NONCE, tool_calls: [
+        { id: 'injected', type: 'function', function: { name: 'bots_remove', arguments: '{"botId":"victim"}' } }
+      ] }, usage: { total_tokens: 11 } }) } });
+      const bot = { id: 'no_tool_health', providerId: 'alpha', harness, toolsEnabled: true };
+      f.currentState.bots.push(bot);
+      const checked = await f.inspectBotHealth(bot.id, true);
+      assert.strictEqual(checked.ok, false);
+      assert.strictEqual(checked.health.diagnostic.category, 'unexpected-tool-call');
+      assert.strictEqual(checked.health.diagnostic.responseMatched, true);
+      assert.strictEqual(checked.health.diagnostic.toolCallCount, 1);
+      assert.strictEqual(checked.health.diagnostic.stop, 'max-steps');
+      assert.strictEqual(checked.health.usage.total_tokens, 11);
       assert.strictEqual(f.executions.length, 0);
     }
   });
