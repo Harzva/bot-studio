@@ -2,7 +2,7 @@
 
 OpenBot 是一个本地运行的常驻 Bot 原型。先把一条主线做好：**通过对话交办 → 在浏览器中执行 → 随时人工接管 → 留下可核查记录**。每个 Bot 有自己的对话、记忆和文件空间，执行内核通过薄 Adapter 接入。
 
-当前 **0.2.0 已完成最终包候选验收**，补齐命名 API 连接的新建与逐 Bot 分配。最近本地交付为 0.1.0；本轮状态见[发布清单](releases/manifest.json)。近期目标调整为 **0.6.0 骨架完整、能用、可预发布**，先把已有能力接成闭环，见[简化开发计划](docs/development-plan.md)。
+当前 **0.2.0 已完成最终包验收与本地交付**，补齐命名 API 连接的新建与逐 Bot 分配。本轮为第 9 次实际交付，标签 `v0.2.0`；状态见[发布清单](releases/manifest.json)。近期目标调整为 **0.6.0 骨架完整、能用、可预发布**，先把已有能力接成闭环，见[简化开发计划](docs/development-plan.md)。
 
 继续维护本地 Git 与产物，GitHub 上传暂缓；并行 WorkBuddy 改动逐项整合。旧版本文件与失败证据保留。
 
@@ -31,13 +31,13 @@ OpenBot 的 open 也包含执行环境的选择权：可以在自己的 Mac、�
 
 ## 版本记录与迭代
 
-版本、真实迭代和交付记录见 [CHANGELOG](CHANGELOG.md)、[编号规则](docs/versioning.md)及[发布清单](releases/manifest.json)。本轮验证已完成，正在准备第 9 次本地交付；源码标签与交付状态以发布清单为准。
+版本、真实迭代和交付记录见 [CHANGELOG](CHANGELOG.md)、[编号规则](docs/versioning.md)及[发布清单](releases/manifest.json)。0.2.0 已完成第 9 次实际本地交付，源码标签 `v0.2.0`、验证与产物均已登记。
 
 0.6.0 以核心场景验收：接入模型、分别配置 Bot、对话交办、授权执行、预览与接管、查结果、重启后状态可信。旧 100 次迭代规划已归档，完整市场、远程桌面和长期组织能力按后续需求补齐。
 
 ## 安装与首次使用
 
-最近已交付安装包为 `outputs/0.1.0-preview-8/OpenBot-0.1.0-arm64.dmg`；本轮候选交付目录为 `outputs/0.2.0-preview-9/`，验证与交付位置见[发布清单](releases/manifest.json)。当前仅维护本地 Git 与产物，GitHub 附件暂缓上传。适用于 Apple 芯片 Mac。打开后将 OpenBot 拖入 Applications，再从 Applications 启动。
+本轮安装包为 `outputs/0.2.0-preview-9/OpenBot-0.2.0-arm64.dmg`，验证与交付位置见[发布清单](releases/manifest.json)。当前仅维护本地 Git 与产物，GitHub 附件暂缓上传。适用于 Apple 芯片 Mac。打开后将 OpenBot 拖入 Applications，再从 Applications 启动。
 
 当前预览包使用本地 ad-hoc 签名，未进行 Apple Developer ID 公证。首次运行可在系统提供的“隐私与安全性”入口确认打开；本项目不要求关闭 Gatekeeper，也不要求删除系统隔离属性。
 

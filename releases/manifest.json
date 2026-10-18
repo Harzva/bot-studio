@@ -12,10 +12,10 @@
     "version": "0.2.0",
     "iteration": 9,
     "stage": "preview",
-    "status": "verified",
-    "sourceCommit": null,
-    "sourceRef": null,
-    "tag": null,
+    "status": "released",
+    "sourceCommit": "cb0dfe4946eb2fa16e140ebaac5654733656987f",
+    "sourceRef": "refs/tags/v0.2.0",
+    "tag": "v0.2.0",
     "checks": {
       "unit": {
         "status": "passed",
@@ -84,9 +84,16 @@
       {
         "kind": "macOS-arm64-dmg",
         "file": "OpenBot-0.2.0-arm64.dmg",
-        "status": "verified-local",
+        "status": "local-delivered",
         "sha256": "6ac20569ab61e32d98557d1f80acd2219d2452226de5c42cd169500dab2e87b6",
         "bytes": 158074405
+      },
+      {
+        "kind": "source-archive",
+        "file": "OpenBot-0.2.0-source.zip",
+        "status": "local-delivered",
+        "sha256": "b5e8ed41dbd5205ff29eb25ad0013da8a61b1dd03a58cc443e80932a13bced0d",
+        "bytes": 3655805
       }
     ],
     "publication": {
@@ -106,7 +113,72 @@
       "Shared connection URL/Key edits affect all Bots referencing that connection; API model overrides are per Bot.",
       "CLI internal tools remain outside ACP approval audit visibility.",
       "Mac arm64 package is ad-hoc signed and not Apple notarized."
-    ]
+    ],
+    "deliveredAt": "2026-10-18T07:36:34.168861+00:00",
+    "delivery": {
+      "kind": "local",
+      "status": "delivered",
+      "directory": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/outputs/0.2.0-preview-9",
+      "assetsVerified": true,
+      "assets": [
+        {
+          "name": "OpenBot-0.2.0-app-tests.log",
+          "size": 4946,
+          "sha256": "3646a379feb215cb8e84e9e9c40e1fe4018bbbd68647caa9a4fb028c9b02632d"
+        },
+        {
+          "name": "OpenBot-0.2.0-arm64.dmg",
+          "size": 158074405,
+          "sha256": "6ac20569ab61e32d98557d1f80acd2219d2452226de5c42cd169500dab2e87b6"
+        },
+        {
+          "name": "OpenBot-0.2.0-live-tests.json",
+          "size": 5404,
+          "sha256": "4a43199b59f353e1a9b4dfb6ab6bcb77d8ab553d3372173c9a776aa8d358009d"
+        },
+        {
+          "name": "OpenBot-0.2.0-notes.txt",
+          "size": 1704,
+          "sha256": "022b42c61dd4073240bcbca015857e83bcc39210f36ccc169273d049a0f14038"
+        },
+        {
+          "name": "OpenBot-0.2.0-preview.png",
+          "size": 164511,
+          "sha256": "104065e1a62d6dffa2fb85c4d2d469afdbb756210b6b7803afd259edbfdec55d"
+        },
+        {
+          "name": "OpenBot-0.2.0-prior-attempts.json",
+          "size": 2155,
+          "sha256": "b1cb1d622f016777a7b8dcd024320b4a184fce6a46a61ca45c298fe19a8f4768"
+        },
+        {
+          "name": "OpenBot-0.2.0-source.zip",
+          "size": 3655805,
+          "sha256": "b5e8ed41dbd5205ff29eb25ad0013da8a61b1dd03a58cc443e80932a13bced0d"
+        },
+        {
+          "name": "OpenBot-0.2.0-unit-tests.log",
+          "size": 50114,
+          "sha256": "8dbce51fc9cdfef5f7d737266caf36c9872480aa85b39b0c46452e17ad5db44c"
+        },
+        {
+          "name": "OpenBot-0.2.0-verification.json",
+          "size": 48158,
+          "sha256": "7b7ab207496807179c988d2d983fe17aa18a97ebf9abf7a71387e6d9326be3c3"
+        },
+        {
+          "name": "OpenBot-0.2.0-web-tests.log",
+          "size": 5523,
+          "sha256": "f2f066a1609690b8cde29e7dc2103e47d8c0089fa626ca8ab3c17eb4215bfa16"
+        },
+        {
+          "name": "OpenBot-0.2.0-SHA256SUMS.txt",
+          "size": 940,
+          "sha256": "866cf0bf925581eb0056e42de69ecbcc85167eb0fb88e7a2ef148cd988ac95fe"
+        }
+      ],
+      "integration": "Isolated local release branch; concurrent WorkBuddy changes left untouched."
+    }
   },
   "history": [
     {
