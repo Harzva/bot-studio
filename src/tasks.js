@@ -256,8 +256,8 @@ function pickConclusion(text, max) {
 
 /* ---------------------------- 任务板 ---------------------------- */
 
-/** 已交付终态任务按 bot 分组保留最近 keep 条；未完成或待保存的不动 */
-function pruneTasks(tasks, keep) {
+/** 已交付终态任务按 bot 分组保留最近 keep 条；未完成、待保存或执行者尚未退出的不动 */
+function pruneTasks(tasks, keep, liveIds) {
   const cap = keep || LIMITS.keepPerBot;
   const groups = new Map();
   (tasks || []).forEach((t) => {
@@ -269,7 +269,7 @@ function pruneTasks(tasks, keep) {
   const drop = new Set();
   groups.forEach((list) => {
     const ended = list
-      .filter((t) => t.status !== 'running' && t.status !== 'queued' && t.resultPending !== true)
+      .filter((t) => t.status !== 'running' && t.status !== 'queued' && t.resultPending !== true && !(liveIds && liveIds.has(t.id)))
       .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
     ended.slice(cap).forEach((t) => drop.add(t.id));
   });
@@ -292,6 +292,7 @@ class TaskBoard {
     this.notify = typeof o.notify === 'function' ? o.notify : function () {};
     this.runner = typeof o.runner === 'function' ? o.runner : null;
     this.live = new Map(); // taskId -> AbortController
+    this.closed = false;
   }
 
   /**
@@ -336,9 +337,14 @@ class TaskBoard {
   }
 
   enqueue(task) {
+    if (this.closed) {
+      const error = new Error('应用正在退出，不能派发新任务');
+      error.code = 'APP_SHUTTING_DOWN';
+      throw error;
+    }
     if (!task || !task.id) throw new Error('任务对象不对');
     const before = this.tasks;
-    this.tasks = pruneTasks(this.tasks.concat(task), this.limits.keepPerBot);
+    this.tasks = pruneTasks(this.tasks.concat(task), this.limits.keepPerBot, this.live);
     try { this.save(); } catch (e) { this.tasks = before; throw e; }
     this.notify(publicTask(task));
     this.pump();
@@ -350,7 +356,7 @@ class TaskBoard {
     if (!this.runner) return;
     for (;;) {
       // A cancelled runner still owns its workspace until its process settles.
-      if (this.live.size >= this.limits.parallel) return;
+      if (this.closed || this.live.size >= this.limits.parallel) return;
       const busy = new Set(Array.from(this.live.keys()).map((id) => this.get(id)).filter(Boolean).map((t) => t.botId));
       const next = this.tasks
         .filter((t) => t.status === 'queued' && !busy.has(t.botId))
@@ -361,6 +367,7 @@ class TaskBoard {
   }
 
   start(task) {
+    if (this.closed) return;
     task.status = 'running';
     task.startedAt = Date.now();
     task.error = '';
@@ -374,16 +381,21 @@ class TaskBoard {
     }
     this.notify(publicTask(task));
 
-    Promise.resolve()
-      .then(() => this.runner(task, { signal: ctrl.signal }))
-      .then((res) => this.finish(task.id, null, res))
-      .catch((err) => this.finish(task.id, err));
+    Promise.resolve().then(async () => {
+      // close() may run after the running state was saved but before this turn.
+      // Leave that state for interrupted recovery instead of starting new work.
+      if (this.closed) { this.live.delete(task.id); return; }
+      try {
+        const res = await this.runner(task, { signal: ctrl.signal });
+        this.finish(task.id, null, res);
+      } catch (err) { this.finish(task.id, err); }
+    });
   }
 
   finish(id, err, res) {
-    const t = this.get(id);
-    if (!t) return;
     this.live.delete(id);
+    const t = this.get(id);
+    if (!t) { setImmediate(() => this.pump()); return; }
     t.endedAt = Date.now();
     t.ms = t.endedAt - (t.startedAt || t.endedAt);
 
@@ -393,7 +405,12 @@ class TaskBoard {
       setImmediate(() => this.pump());
       return;
     }
-    if (err) {
+    if (this.closed) {
+      t.status = 'interrupted';
+      t.error = '应用退出，本轮任务已中断；已经发生的操作仍需核查，未自动重跑。';
+      t.output = '';
+      t.chars = 0;
+    } else if (err) {
       t.status = 'failed';
       t.error = clip(err.message || String(err), 800);
       t.output = '';
@@ -432,6 +449,15 @@ class TaskBoard {
     this.notify(publicTask(t), { final: true });
     if (wasQueued) setImmediate(() => this.pump());
     return { ok: true, task: publicTask(t) };
+  }
+
+  /** 退出只封闭执行入口并请求中止；未完成任务留给下次启动标记为 interrupted。 */
+  close() {
+    if (this.closed) return;
+    this.closed = true;
+    this.live.forEach((ctrl) => {
+      try { ctrl.abort(); } catch (e) {}
+    });
   }
 
   save() {

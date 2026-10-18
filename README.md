@@ -2,13 +2,13 @@
 
 OpenBot 是一个在本机运行的常驻 Bot 应用：**对话交办 → 授权执行 → 浏览器中查看或接管 → 找到结果与记录**。每个 Bot 有自己的身份、模型、Harness、记忆、对话和文件空间。
 
-当前为 **0.6.0 本地骨架预发布（第11次实际交付）**。从0.4.1直接推进，合并原0.5的安装与共创准备，不补造0.5.0版本或标签。本轮只在本地维护代码与安装包，未上传GitHub；实际状态以[发布清单](releases/manifest.json)和[变更记录](CHANGELOG.md)为准。
+当前为 **0.6.1 维护候选（计划第12次实际交付）**，在0.6.0可运行骨架上修复删除、停止、退出和渠道恢复边界。保持现有界面和薄Adapter，不扩展平台。本轮仅维护本地Git和安装包；状态以[发布清单](releases/manifest.json)和[变更记录](CHANGELOG.md)为准。
 
-本轮单元750/750、界面132/132；最终App的旧数据升级、多屏、授权、任务和停止回归通过。DeepSeek与阿里云真实服务本批次8/8，无付费重跑；全新源码安装、单元与首次启动亦已验证。证据与限制见[0.6.0验收](releases/0.6.0-verification.json)。
+0.6.1正在验证，尚未登记交付。0.6.0的750项单元、132项界面与真实服务8/8仍只属于[上版验收](releases/0.6.0-verification.json)，不转写为本版结果。
 
 ## 五分钟开始
 
-本地安装包与源码位于仓库外`outputs/0.6.0-prerelease-11/`，校验值见发布清单。Mac安装、模型配置和首个受控网页任务见[快速开始](docs/quickstart.md)。现阶段验证范围为 **Apple 芯片 Mac、本机 Chromium 浏览器工作屏幕**；完整操作系统桌面和远程屏幕仍待实现。
+完成交付后，本地安装包与源码位于仓库外`outputs/0.6.1-prerelease-12/`，校验值见发布清单。Mac安装、模型配置和首个受控网页任务见[快速开始](docs/quickstart.md)。现阶段验证范围为 **Apple 芯片 Mac、本机 Chromium 浏览器工作屏幕**；完整操作系统桌面和远程屏幕仍待实现。
 
 源码运行需要 Node.js 22.19+ 与 npm：
 
@@ -36,7 +36,7 @@ OPENBOT_USERDATA="$(mktemp -d "${TMPDIR:-/tmp}/openbot-dev.XXXXXX")" npm start
 
 ## 支持范围
 
-0.6.0 是可运行骨架的预发布，1.0.0 留给后续正式版。完整市场、远程/跨机器屏幕、完整 OS 桌面、复杂组织调度和长期 L3/L4 验收不属于本轮承诺。架构与后续工作见[开发计划](docs/development-plan.md)及[待做](docs/todo.md)。
+0.6.x 是可运行骨架的预发布，1.0.0 留给后续正式版。完整市场、远程/跨机器屏幕、完整 OS 桌面、复杂组织调度和长期 L3/L4 验收不属于本轮承诺。架构与后续工作见[开发计划](docs/development-plan.md)及[待做](docs/todo.md)。
 
 Mac 包使用 ad-hoc 签名，尚未 Apple 公证；按系统提供的打开流程处理，不要求关闭 Gatekeeper。API 凭据沿用本地0600配置文件，不是系统钥匙串；升级前备份应保护整个数据目录。
 
@@ -54,6 +54,7 @@ npm run test:task-results
 npm run test:fleet-hygiene
 npm run test:action-budget
 npm run test:observation
+npm run test:lifecycle
 ```
 
 原生套件默认使用源码 Electron、本地模型与执行器夹具、独立临时数据。制作 Mac 包后，将 `OPENBOT_E2E_APP` 指向该包的 `Contents/MacOS/OpenBot`，再运行所需套件；源码和最终包证据分别记录。

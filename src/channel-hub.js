@@ -71,6 +71,7 @@ class ChannelHub extends EventEmitter {
     this.file = path.join(this.dir, 'channels.json');
     this.data = this._load();
     this.running = new Map();   // botId -> { stopped, token, info, lastError }
+    this.pausedBindings = new Set(); // 凭据删除失败后，本次运行不由 sync 自动恢复
     this.chains = new Map();    // `${botId}:${chatId}` -> Promise（串行队列）
     this.typers = new Map();
     this.turns = new Map();
@@ -190,6 +191,7 @@ class ChannelHub extends EventEmitter {
   async bind(botId, token, opts = {}) {
     if (opts.signal && opts.signal.aborted) return { ok: false, code: 'ABORTED', message: '绑定已取消' };
     if (!botId) return { ok: false, message: '缺少机器人 id' };
+    if (!validBotId(botId)) return { ok: false, message: '机器人 ID 无效' };
     const t = String(token || '').trim();
     if (!t) return { ok: false, message: 'Token 是空的' };
     if (!/^\d{5,}:[A-Za-z0-9_-]{20,}$/.test(t)) {
@@ -202,17 +204,28 @@ class ChannelHub extends EventEmitter {
       return { ok: false, message: e.message };
     }
     if (opts.signal && opts.signal.aborted) return { ok: false, code: 'ABORTED', message: '绑定已取消，未保存凭据' };
-    if (!this.secrets.set(botId, 'telegram', t)) return { ok: false, message: 'Token 保存失败，请检查数据目录权限' };
     const rec = this.record(botId);
+    const previousInfo = rec.info;
     rec.info = info;
-    if (!this._persist()) return { ok: false, message: '渠道状态保存失败，请检查数据目录权限' };
+    // Token 是恢复绑定的依据；先保存渠道状态，避免失败的绑定留下可恢复的新凭据。
+    if (!this._persist()) { rec.info = previousInfo; return { ok: false, message: '渠道状态保存失败，请检查数据目录权限' }; }
+    if (!this.secrets.set(botId, 'telegram', t)) {
+      rec.info = previousInfo;
+      this._persist();
+      return { ok: false, message: 'Token 保存失败，请检查数据目录权限' };
+    }
+    this.pausedBindings.delete(botId);
     this.start(botId, t, info);
     return { ok: true, username: info.username, botName: info.firstName, id: info.id };
   }
 
   unbind(botId) {
     this.stop(botId);
-    if (this.secrets.get(botId, 'telegram') && !this.secrets.remove(botId, 'telegram')) return { ok: false, message: '解绑凭据保存失败，渠道已停止' };
+    if (this.secrets.get(botId, 'telegram') && !this.secrets.remove(botId, 'telegram')) {
+      this.pausedBindings.add(botId);
+      return { ok: false, message: '解绑凭据保存失败，本次运行保持停止；重启后仍可能恢复' };
+    }
+    this.pausedBindings.delete(botId);
     const rec = this.data.bots[botId];
     if (rec) { rec.info = null; rec.offset = 0; }
     if (!this._persist()) return { ok: false, message: '连接已停止，但解绑状态保存失败' };
@@ -259,15 +272,14 @@ class ChannelHub extends EventEmitter {
     Array.from(this.running.keys()).forEach((id) => this.stop(id));
   }
 
-  /** 按当前数据状态对齐：连着且有 Token 的开，其余停 */
+  /** 以现存 Bot 和真实 Token 恢复绑定；渲染层的 connected 镜像可能尚未回存。 */
   sync(bots) {
     const list = Array.isArray(bots) ? bots : [];
     const wanted = new Set();
     list.forEach((b) => {
       if (!b || !b.id) return;
-      const c = (b.channels && b.channels.telegram) || {};
       const token = this.secrets.get(b.id, 'telegram');
-      if (c.connected && token) { wanted.add(b.id); this.start(b.id, token); }
+      if (token && !this.pausedBindings.has(b.id)) { wanted.add(b.id); this.start(b.id, token); }
     });
     Array.from(this.running.keys()).forEach((id) => {
       if (!wanted.has(id)) this.stop(id);

@@ -47,6 +47,8 @@ let toolHistory = null;
 let actionLedger = null;
 let runtimeHealth = null;
 const healthChecks = new Map();
+// Once exit starts, cleanup may be retried but new work requires a restart.
+let executionClosing = false;
 let desktopTools = null;
 let currentState = { bots: [] };
 let vaultCache = null;
@@ -175,7 +177,22 @@ function sendWorkbench(channel, payload) {
   if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
 }
 
+function assertExecutionOpen() {
+  if (executionClosing) throw Object.assign(new Error('APP_SHUTTING_DOWN：应用正在退出，请重新打开后再执行'), { code: 'APP_SHUTTING_DOWN' });
+}
+
+function syncChannels(bots) {
+  if (!executionClosing) hub.sync(bots);
+}
+
 function cancelInvalidToolRuns(previousPrimary) {
+  const alive = new Set(currentState.bots.map(bot => bot.id));
+  for (const controller of streams.values()) {
+    if (controller.botId && !alive.has(controller.botId)) controller.abort();
+  }
+  for (const [botId, controller] of healthChecks) {
+    if (!alive.has(botId)) controller.abort();
+  }
   for (const [id, run] of toolRuns) {
     if (!currentState.bots.some(b => b.id === id) || (id === previousPrimary && id !== currentState.primaryBotId)) {
       const controller = streams.get(run.id);
@@ -202,11 +219,24 @@ function assertTaskBot(task) {
   }
 }
 
+function resetDeletedAgentSessions() {
+  if (!agentRuntime) return;
+  const alive = new Set(currentState.bots.map(bot => bot.id));
+  const keys = new Set([...agentRuntime.sessions.keys(), ...Object.keys(agentRuntime.saved || {}),
+    ...Array.from(agentRuntime.operations, operation => operation.key)]);
+  for (const key of keys) {
+    if (!alive.has(key.split(':')[1])) agentRuntime.reset(key).catch(error => {
+      console.warn('[agent] 已删除Bot的会话清理失败：' + error.message);
+    });
+  }
+}
+
 function replaceCurrentState(next) {
   const previousPrimary = currentState.primaryBotId;
   currentState = next;
   cancelInvalidToolRuns(previousPrimary);
   cancelDeletedBotTasks();
+  resetDeletedAgentSessions();
 }
 
 function changeScreenControl(botId, action) {
@@ -292,7 +322,7 @@ function botHealthPlan(bot) {
         const nonce = 'OB_HEALTH_' + crypto.randomBytes(6).toString('hex');
         const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-health-'));
         try {
-          const result = await executionHost.runNativeTask({ spec, transport, model: bot.agent.model, cwd, signal,
+          const result = await executionHost.runNativeTask({ botId: bot.id, spec, transport, model: bot.agent.model, cwd, signal,
             prompt: '连接自检。不要调用工具、不要读取或修改文件。只回复此校验串：' + nonce,
             timeoutMs: 60000, maxOutputBytes: 65536, onPermission: () => null });
           return completeHealthProbe(result, nonce, 'native');
@@ -385,6 +415,7 @@ function runDesktopToolChat(event, streamId, req, bot, eff) {
     try { actionLedger.finish(actionTask.id, { status: 'interrupted' }); } catch (_) {}
     throw Object.assign(new Error('执行记录无法保存，本轮未开始操作；请检查本机存储'), { code: 'AUDIT_FAILED' });
   }
+  controller.botId = bot.id;
   streams.set(streamId, controller); toolRuns.set(bot.id, run);
   screenClaims.set(bot.id, streamId);
   const observations = new Map();
@@ -544,6 +575,7 @@ async function runAgentChat(event, streamId, r) {
   const botId = String(r.botId || 'default');
   const run = { id: streamId, botId, hostId: executionHost.describe().id, engine: spec.id + ':' + transport };
   toolHistory.begin({ ...run, model: r.agent.model });
+  controller.botId = botId;
   streams.set(streamId, controller);
   let cwd;
   try { cwd = store && store.ensureSpace ? store.ensureSpace(botId) : process.cwd(); }
@@ -556,7 +588,7 @@ async function runAgentChat(event, streamId, r) {
   trackExecution((async () => {
     try {
       const out = await executionHost.runNativeTask({
-        sessionKey: 'desktop:' + botId,
+        sessionKey: 'desktop:' + botId, botId,
         spec,
         transport,
         model: r.agent.model,
@@ -782,7 +814,7 @@ function applyImportedState(next) {
   const saved = store.save(next);
   if (!saved.ok) return { ok: false, message: saved.message };
   replaceCurrentState(next);
-  try { hub.sync(next.bots); } catch (e) {}
+  try { syncChannels(next.bots); } catch (e) {}
   return { ok: true };
 }
 
@@ -796,6 +828,8 @@ function registerIpc() {
   const handle = (channel, handler) => ipcMain.handle(channel, (event, ...args) => {
     if (!win || win.isDestroyed() || event.sender !== win.webContents ||
         (event.senderFrame && event.senderFrame !== win.webContents.mainFrame)) throw new Error('拒绝非工作台窗口的请求');
+    if (['llm:chat', 'llm:test', 'llm:summarize', 'agents:health-check', 'task:dispatch',
+      'screen:open', 'screen:act', 'screen:describe', 'channel:bind', 'channel:probe'].includes(channel)) assertExecutionOpen();
     return handler(event, ...args);
   });
   handle('app:info', () => ({
@@ -829,18 +863,11 @@ function registerIpc() {
       state.bots.forEach((b) => { if (b && b.id) store.ensureSpace(b.id); });
       // 渠道跟着数据走：新绑定的开始轮询，解绑/删除的停下来
       replaceCurrentState(state);
-      try { hub.sync(state.bots); } catch (e) {}
+      try { syncChannels(state.bots); } catch (e) {}
       // 机器人删了，它的虚拟屏幕也要关掉（否则窗口留着占内存）
       try {
         const alive = new Set(state.bots.map((b) => b && b.id));
         Array.from(screenManager.sessions.keys()).forEach((id) => { if (!alive.has(id)) screens.close(id); });
-        if (agentRuntime) {
-          const sessionKeys = new Set([...agentRuntime.sessions.keys(), ...Object.keys(agentRuntime.saved || {})]);
-          Array.from(sessionKeys).forEach((key) => {
-            const parts = key.split(':');
-            if (!alive.has(parts[1])) agentRuntime.reset(key).catch(() => {});
-          });
-        }
       } catch (e) {}
     }
     return res;
@@ -970,9 +997,10 @@ function registerIpc() {
 
     const sender = event.sender;
     const controller = new AbortController();
+    controller.botId = bot.id;
     streams.set(streamId, controller);
 
-    (async () => {
+    trackExecution((async () => {
       try {
         const out = await llm.streamChat({
           apiKey: eff.apiKey,
@@ -1004,7 +1032,7 @@ function registerIpc() {
       } finally {
         streams.delete(streamId);
       }
-    })();
+    })());
 
     return { ok: true, streamId };
   });
@@ -1839,7 +1867,7 @@ app.whenReady().then(() => {
         engine: spec.id + ':' + (bot.agent.transport === 'acp' ? 'acp' : 'cli') };
       toolHistory.begin({ ...run, model: bot.agent.model });
       try {
-        const result = await executionHost.runNativeTask({ sessionKey: 'telegram:' + bot.id + ':' + chatId,
+        const result = await executionHost.runNativeTask({ botId: bot.id, sessionKey: 'telegram:' + bot.id + ':' + chatId,
           spec, transport: bot.agent.transport, model: bot.agent.model, prompt: agents.composePrompt(messages),
           cwd: store.ensureWork(bot.id), signal, timeoutMs: 180000,
           onPermission: (params, operation) => {
@@ -1869,9 +1897,14 @@ app.whenReady().then(() => {
   ].map(record => record?.hostId).filter(value => value !== undefined && value !== null && value !== '')));
   executionHost = new LocalExecutionHost({ dir: app.getPath('userData'), screenDriver: screens,
     existingHostIds,
-    runAgentTask: agentDriver.runAgentTools,
+    runAgentTask: (...args) => { assertExecutionOpen(); return agentDriver.runAgentTools(...args); },
     runNativeTask: options => {
-      const guarded = { ...options, beforeExecute: () => executionHost.requireCapability('native-agent', executionTarget(options)) };
+      assertExecutionOpen();
+      const guarded = { ...options, beforeExecute: () => {
+        assertExecutionOpen();
+        executionHost.requireCapability('native-agent', executionTarget(options));
+        if (options.botId) assertTaskBot(options);
+      } };
       return options.sessionKey ? agentRuntime.run(guarded) : agents.runAgent(guarded);
     } });
 
@@ -1899,7 +1932,7 @@ app.whenReady().then(() => {
       return trackExecution(Promise.resolve().then(() => {
         assertTaskBot(task);
         return executionHost.runNativeTask({
-          spec,
+          botId: task.botId, spec,
           transport: task.transport,
           model: task.model,
           prompt: task.prompt,
@@ -1924,7 +1957,8 @@ app.whenReady().then(() => {
       if (!runId || (owner && owner !== runId)) throw Object.assign(new Error('这个屏幕正由另一轮任务使用'), { code: 'SCREEN_BUSY' });
       screenClaims.set(id, runId);
     },
-    changed: state => { try { hub.sync(state.bots); } catch (_) {} sendWorkbench('state:changed', state); } });
+    changed: state => { cancelInvalidToolRuns(); cancelDeletedBotTasks(); resetDeletedAgentSessions();
+      try { syncChannels(state.bots); } catch (_) {} sendWorkbench('state:changed', state); } });
   const screenStateTimer = setInterval(() => {
     if (win && !win.isDestroyed() && win.isVisible()) sendWorkbench('screen:update', { screens: screens.list() });
   }, 1500);
@@ -1945,7 +1979,7 @@ app.whenReady().then(() => {
 
   // 上次绑定过的渠道：启动即恢复轮询（Token 在 secrets.json）
   if (prev && Array.isArray(prev.bots)) {
-    try { hub.sync(currentState.bots); } catch (e) {}
+    try { syncChannels(currentState.bots); } catch (e) {}
   }
 
   app.on('activate', () => {
@@ -1960,14 +1994,13 @@ app.on('before-quit', (event) => {
   event.preventDefault();
   if (shutdownStarted) return;
   shutdownStarted = true;
+  executionClosing = true;
+  if (board) board.close();
   if (hub) hub.stopAll();
   streams.forEach((controller) => controller.abort());
   healthChecks.forEach((controller) => controller.abort());
   if (screens) screens.closeAll();
   // 正在跑的执行层任务：进程跟着退出，状态留给下次启动标成「中断」
-  if (board) {
-    Array.from(board.live.values()).forEach((c) => { try { c.abort(); } catch (e) {} });
-  }
   (async () => {
     const cleanup = [agentRuntime && agentRuntime.closeAll(), agents.shutdownAgents && agents.shutdownAgents()];
     const results = await Promise.allSettled(cleanup.filter(Boolean));

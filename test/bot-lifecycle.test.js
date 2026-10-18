@@ -10,7 +10,7 @@ function helpers(board, state, extras = {}) {
   const source = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
   const start = source.indexOf('\nfunction cancelInvalidToolRuns('), end = source.indexOf('\nfunction changeScreenControl(', start);
   return vm.runInNewContext(source.slice(start, end) + '\n({replaceCurrentState, assertTaskBot});', {
-    board, currentState: state, streams: new Map(), toolRuns: new Map(), console: { warn() {} }, ...extras
+    board, currentState: state, streams: new Map(), toolRuns: new Map(), healthChecks: new Map(), agentRuntime: null, console: { warn() {} }, ...extras
   });
 }
 
@@ -63,6 +63,36 @@ async function run() {
     h.replaceCurrentState({ primaryBotId: 'next', bots: [{ id: 'next' }] });
     assert.deepEqual(canceled, ['kept_task']);
     assert.throws(() => h.assertTaskBot({ botId: 'kept' }), error => error.code === 'BOT_REMOVED');
+  });
+  await test('删除Bot中止直接CLI/API与健康检测，角色切换保留独立对话', async () => {
+    const cli = new AbortController(), api = new AbortController(), survivor = new AbortController(), health = new AbortController();
+    cli.botId = 'victim'; api.botId = 'victim'; survivor.botId = 'survivor';
+    const streams = new Map([['cli', cli], ['api', api], ['survivor', survivor]]);
+    const h = helpers(null, { primaryBotId: 'victim', bots: [{ id: 'victim' }, { id: 'survivor' }] },
+      { streams, healthChecks: new Map([['victim', health]]) });
+    h.replaceCurrentState({ primaryBotId: 'survivor', bots: [{ id: 'victim' }, { id: 'survivor' }] });
+    assert(!cli.signal.aborted); assert(!api.signal.aborted); assert(!health.signal.aborted);
+    h.replaceCurrentState({ primaryBotId: 'survivor', bots: [{ id: 'survivor' }] });
+    assert(cli.signal.aborted); assert(api.signal.aborted); assert(health.signal.aborted); assert(!survivor.signal.aborted);
+  });
+  await test('退出封闭执行入口，普通状态读取不依赖执行许可', async () => {
+    const source = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+    const start = source.indexOf('function assertExecutionOpen('), end = source.indexOf('function syncChannels(', start);
+    const context = vm.createContext({ executionClosing: false });
+    const guard = vm.runInContext(source.slice(start, end) + '\nassertExecutionOpen', context);
+    guard(); context.executionClosing = true;
+    assert.throws(guard, error => error.code === 'APP_SHUTTING_DOWN');
+    assert.throws(guard, /重新打开/);
+  });
+  await test('删除状态统一清理闲置ACP、持久会话与排队CLI，保留其他Bot的会话', async () => {
+    const reset = [];
+    const runtime = { sessions: new Map([['desktop:victim', {}], ['desktop:survivor', {}]]),
+      saved: { 'telegram:victim:123': {}, 'telegram:survivor:456': {} },
+      operations: new Set([{ key: 'desktop:victim' }, { key: 'desktop:queued' }]),
+      reset: async key => { reset.push(key); } };
+    const h = helpers(null, { bots: [{ id: 'victim' }, { id: 'survivor' }, { id: 'queued' }] }, { agentRuntime: runtime });
+    h.replaceCurrentState({ primaryBotId: 'survivor', bots: [{ id: 'survivor' }] });
+    assert.deepEqual(reset.sort(), ['desktop:queued', 'desktop:victim', 'telegram:victim:123']);
   });
   return results;
 }

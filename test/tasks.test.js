@@ -22,6 +22,11 @@ function deferred() {
   return { promise: p, resolve, reject };
 }
 
+async function flushQueue() {
+  await new Promise((resolve) => setImmediate(resolve));
+  await new Promise((resolve) => setImmediate(resolve));
+}
+
 function makeBot(extra) {
   return Object.assign({
     id: 'bot_t1',
@@ -209,6 +214,100 @@ async function run() {
     assert.deepStrictEqual(order, ['first', 'second']);
   });
 
+  await check('退出：close 幂等中止存活执行者，后续任务不启动且拒绝新派单', async () => {
+    const gate = deferred();
+    const started = [];
+    let signal;
+    let aborts = 0;
+    const board = new TaskBoard({
+      limits: { parallel: 1 },
+      runner: (task, ctx) => {
+        started.push(task.id);
+        signal = ctx.signal;
+        signal.addEventListener('abort', () => { aborts++; });
+        return gate.promise;
+      }
+    });
+    const first = newTask({ botId: 'b1', title: '正在执行', createdAt: 1 });
+    const queued = newTask({ botId: 'b2', title: '等候执行', createdAt: 2 });
+    board.enqueue(first);
+    board.enqueue(queued);
+    await flushQueue();
+    board.close();
+    board.close();
+    assert.strictEqual(board.closed, true);
+    assert.strictEqual(signal.aborted, true);
+    assert.strictEqual(aborts, 1);
+    assert.strictEqual(board.get(first.id).status, 'running', 'close 不伪造任务终态');
+    assert.throws(() => board.enqueue(newTask({ botId: 'b3', title: '退出后的派单' })), { code: 'APP_SHUTTING_DOWN' });
+    assert.strictEqual(board.tasks.length, 2, '被拒派单不进入持久队列');
+    gate.resolve({ text: '已执行完的真实结果' });
+    await flushQueue();
+    board.pump();
+    assert.deepStrictEqual(started, [first.id]);
+    assert.strictEqual(board.get(queued.id).status, 'queued');
+    assert.strictEqual(board.get(first.id).status, 'interrupted');
+    assert.strictEqual(board.live.size, 0);
+
+    const restored = new TaskBoard();
+    restored.load(board.tasks);
+    assert.strictEqual(restored.get(queued.id).status, 'interrupted');
+    assert.strictEqual(restored.get(first.id).status, 'interrupted');
+  });
+
+  await check('退出：入队后立即 close 不会在微任务中启动新执行者', async () => {
+    let runs = 0;
+    const board = new TaskBoard({ runner: async () => { runs++; return { text: '不应执行' }; } });
+    const task = newTask({ botId: 'b1', title: '尚未调用执行器' });
+    board.enqueue(task);
+    board.close();
+    await flushQueue();
+    assert.strictEqual(runs, 0);
+    assert.strictEqual(board.live.size, 0);
+    assert.strictEqual(board.get(task.id).status, 'running', '留存未完成状态供重启恢复');
+    const restored = new TaskBoard();
+    restored.load(board.tasks);
+    assert.strictEqual(restored.get(task.id).status, 'interrupted');
+  });
+
+  for (const outcome of ['reject', 'resolve']) {
+    await check('退出：中止后的' + (outcome === 'reject' ? '拒绝' : '迟到结果') + '持久标为 interrupted，重启不重放', async () => {
+      const gate = deferred();
+      const events = [];
+      let saved, signal;
+      const board = new TaskBoard({
+        persist: (tasks) => { saved = JSON.parse(JSON.stringify(tasks)); },
+        notify: (task, extra) => events.push({ task, final: !!(extra && extra.final) }),
+        runner: (task, ctx) => { signal = ctx.signal; return gate.promise; }
+      });
+      const task = newTask({ botId: 'b1', title: '退出中的任务' });
+      board.enqueue(task);
+      await flushQueue();
+      board.close();
+      assert.strictEqual(signal.aborted, true);
+      if (outcome === 'reject') gate.reject(new Error('已停止'));
+      else gate.resolve({ text: '退出后迟到的执行输出' });
+      await flushQueue();
+
+      assert.strictEqual(task.status, 'interrupted');
+      assert.strictEqual(task.output, '');
+      assert.strictEqual(task.chars, 0);
+      assert.match(task.error, /应用退出.*已中断.*已经发生的操作仍需核查/);
+      assert.strictEqual(board.live.size, 0);
+      assert.strictEqual(saved[0].status, 'interrupted');
+      const final = events.filter(event => event.final);
+      assert.strictEqual(final.length, 1);
+      assert.strictEqual(final[0].task.status, 'interrupted');
+      let replayed = 0;
+      const cold = new TaskBoard({ runner: () => { replayed++; return { text: '不应执行' }; } });
+      cold.load(saved);
+      cold.pump();
+      await flushQueue();
+      assert.strictEqual(cold.get(task.id).status, 'interrupted');
+      assert.strictEqual(replayed, 0);
+    });
+  }
+
   /* ---------------- 结果与失败 ---------------- */
 
   await check('结果：完成后状态 done，正文入库、时长有值', async () => {
@@ -284,7 +383,148 @@ async function run() {
     assert.ok(/已经结束/.test(r.message));
   });
 
+  await check('取消：裁剪历史时保留尚未退出的执行者，退出后释放唯一槽位', async () => {
+    const started = [];
+    const gates = new Map();
+    const board = new TaskBoard({
+      limits: { parallel: 1, keepPerBot: 2 },
+      runner: (task) => {
+        started.push(task.id);
+        const gate = deferred();
+        gates.set(task.id, gate);
+        return gate.promise;
+      }
+    });
+    const first = newTask({ botId: 'b1', title: '仍在退出', createdAt: 1 });
+    board.enqueue(first);
+    await flushQueue();
+    board.cancel(first.id);
+    for (let i = 0; i < 4; i++) {
+      const canceled = newTask({ botId: 'b1', title: '取消排队', createdAt: i + 2 });
+      board.enqueue(canceled);
+      board.cancel(canceled.id);
+    }
+    const next = newTask({ botId: 'b1', title: '等候接班', createdAt: 10 });
+    board.enqueue(next);
+    await flushQueue();
+    assert.strictEqual(board.get(first.id), first, '尚未退出的 canceled 任务不能被历史裁剪删除');
+    assert.notStrictEqual(first.resultPending, true, '执行者占用不能冒充结果待保存');
+    assert.strictEqual(board.list('b1').length, 4, '只保留两条历史、一个尚未退出的执行者和一个排队任务');
+    assert.deepStrictEqual(started, [first.id]);
+
+    gates.get(first.id).resolve({ text: '迟到结果' });
+    await flushQueue();
+    assert.deepStrictEqual(started, [first.id, next.id], '执行者退出后必须继续消费队列');
+    assert.strictEqual(board.live.has(first.id), false);
+    assert.strictEqual(board.get(first.id).status, 'canceled');
+
+    const later = newTask({ botId: 'b1', title: '继续排队', createdAt: 11 });
+    board.enqueue(later);
+    assert.strictEqual(board.get(first.id), null, '执行者退出后可以按正常历史上限清理');
+    assert.strictEqual(board.list('b1').length, 4, '清理后仍只保留两条历史和两个未完成任务');
+    board.cancel(later.id);
+    gates.get(next.id).resolve({ text: '完成' });
+    await flushQueue();
+    assert.strictEqual(board.live.size, 0);
+  });
+
+  await check('取消：双槽位下同一 bot 等待旧执行者退出，其他 bot 仍可并行', async () => {
+    const started = [];
+    const gates = new Map();
+    const board = new TaskBoard({
+      limits: { parallel: 2, keepPerBot: 2 },
+      runner: (task) => {
+        started.push(task.id);
+        const gate = deferred();
+        gates.set(task.id, gate);
+        return gate.promise;
+      }
+    });
+    const first = newTask({ botId: 'b1', title: '仍在退出', createdAt: 1 });
+    board.enqueue(first);
+    await flushQueue();
+    board.cancel(first.id);
+    for (let i = 0; i < 4; i++) {
+      const task = newTask({ botId: 'b1', title: '取消排队', createdAt: i + 2 });
+      board.enqueue(task);
+      board.cancel(task.id);
+    }
+    const sameBot = newTask({ botId: 'b1', title: '同 bot 后续', createdAt: 10 });
+    const otherBot = newTask({ botId: 'b2', title: '其他 bot', createdAt: 11 });
+    board.enqueue(sameBot);
+    board.enqueue(otherBot);
+    await flushQueue();
+    assert.deepStrictEqual(started, [first.id, otherBot.id]);
+    assert.strictEqual(board.get(sameBot.id).status, 'queued');
+    gates.get(otherBot.id).resolve({ text: '其他 bot 完成' });
+    await flushQueue();
+    assert.strictEqual(board.get(sameBot.id).status, 'queued', '空余槽位不能绕过同 bot 占用');
+    gates.get(first.id).resolve({ text: '旧执行者退出' });
+    await flushQueue();
+    assert.deepStrictEqual(started, [first.id, otherBot.id, sameBot.id]);
+    gates.get(sameBot.id).resolve({ text: '同 bot 完成' });
+    await flushQueue();
+    assert.strictEqual(board.live.size, 0);
+  });
+
+  await check('队列：记录意外丢失时完成回调仍释放槽位并唤醒排队任务', async () => {
+    const firstGate = deferred();
+    const nextGate = deferred();
+    const started = [];
+    const board = new TaskBoard({
+      limits: { parallel: 1 },
+      runner: (task) => {
+        started.push(task.id);
+        return task.id === 'missing' ? firstGate.promise : nextGate.promise;
+      }
+    });
+    board.enqueue(newTask({ id: 'missing', botId: 'b1', title: '将丢失的记录', createdAt: 1 }));
+    board.enqueue(newTask({ id: 'next', botId: 'b2', title: '下一个任务', createdAt: 2 }));
+    await flushQueue();
+    board.tasks = board.tasks.filter(task => task.id !== 'missing');
+    firstGate.resolve({ text: '已退出' });
+    await flushQueue();
+    assert.strictEqual(board.live.has('missing'), false);
+    assert.deepStrictEqual(started, ['missing', 'next']);
+    nextGate.resolve({ text: '完成' });
+    await flushQueue();
+    assert.strictEqual(board.live.size, 0);
+  });
+
   /* ---------------- 持久化 / 恢复 ---------------- */
+
+  await check('入队：裁剪后的保存失败回滚任务列表，保留原历史与执行者占用', async () => {
+    const gate = deferred();
+    let failSave = false;
+    const board = new TaskBoard({
+      limits: { parallel: 1, keepPerBot: 1 },
+      runner: () => gate.promise,
+      persist: () => { if (failSave) throw new Error('owned enqueue failure'); }
+    });
+    const live = newTask({ botId: 'b1', title: '仍在退出', createdAt: 1 });
+    board.enqueue(live);
+    await flushQueue();
+    board.cancel(live.id);
+    for (let i = 0; i < 2; i++) {
+      const task = newTask({ botId: 'b1', title: '取消排队', createdAt: i + 2 });
+      board.enqueue(task);
+      board.cancel(task.id);
+    }
+    const before = board.tasks;
+    const ids = before.map(task => task.id);
+    failSave = true;
+    const rejected = newTask({ botId: 'b1', title: '保存失败', createdAt: 10 });
+    assert.throws(() => board.enqueue(rejected), /owned enqueue failure/);
+    assert.strictEqual(board.tasks, before, '恢复裁剪前的同一个列表');
+    assert.deepStrictEqual(board.tasks.map(task => task.id), ids);
+    assert.strictEqual(board.get(rejected.id), null);
+    assert.strictEqual(board.get(live.id), live);
+    assert.strictEqual(board.live.has(live.id), true);
+    failSave = false;
+    gate.resolve({ text: '退出' });
+    await flushQueue();
+    assert.strictEqual(board.live.size, 0);
+  });
 
   await check('终结态保存失败保留真实执行结论，不把成功变成执行失败或重跑', async () => {
     const events = [];

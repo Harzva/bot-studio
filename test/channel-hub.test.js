@@ -114,11 +114,12 @@ async function fixture(opts, fn) {
   if (o.agent) bot.agent = { id: 'local-test', transport: 'cli' };
   const config = { effective: () => ({ apiKey: '', baseUrl: 'http://127.0.0.1:1/v1' }), view: () => ({ summaryModel: 'test' }) };
   if (o.seed) o.seed(dir, bot);
-  const hub = new ChannelHub({ dir, config, secrets: new Secrets(dir), getState: () => ({ bots: [bot] }), tgApi: tgSrv.url, agentRunner: o.agentRunner });
+  const secrets = new Secrets(dir);
+  const hub = new ChannelHub({ dir, config, secrets, getState: () => ({ bots: [bot] }), tgApi: tgSrv.url, agentRunner: o.agentRunner });
   try {
     if (o.allow) assert.strictEqual(hub.setAccess(bot.id, o.allow).ok, true);
-    hub.start(bot.id, TOKEN);
-    await fn({ dir, bot, hub, tg: tgSrv });
+    if (o.start !== false) hub.start(bot.id, TOKEN);
+    await fn({ dir, bot, hub, tg: tgSrv, config, secrets });
   } finally {
     hub.stopAll();
     await tgSrv.close();
@@ -260,6 +261,148 @@ async function run() {
   await tgSrv.close();
   await llmSrv.close();
   fs.rmSync(dir, { recursive: true, force: true });
+
+  for (const mirror of ['false', 'missing']) {
+    await check('凭据恢复：connected ' + mirror + ' 时真实绑定、普通同步和重启保持 offset 与访问名单', async () => {
+      let calls = 0;
+      const agentRunner = async () => { calls++; return { text: '恢复后的本机结果' }; };
+      await fixture({ start: false, agent: true, allow: ['4242'], agentRunner }, async ({ hub, bot, dir, tg, config, secrets }) => {
+        if (mirror === 'false') bot.channels.telegram.connected = false;
+        else delete bot.channels;
+        assert.strictEqual((await hub.bind(bot.id, TOKEN)).ok, true);
+        assert.strictEqual(secrets.get(bot.id, 'telegram'), TOKEN);
+        assert.deepStrictEqual(hub.sync([bot]), [bot.id]);
+        assert.strictEqual(hub.status(bot.id).running, true);
+        tg.push(update(1, 4242, '重启前只执行一次'));
+        await waitFor(() => tg.sent.length === 1 && hub.record(bot.id).receipts['1'].status === 'done', '绑定后的第一次回复');
+        hub.stopAll();
+        // 重启使用独立假服务，避免其破坏性取件队列被旧的已取消 HTTP 请求抢走。
+        const tg2 = await fakeTg.start(0, { pollDelay: 5 });
+        const hub2 = new ChannelHub({ dir, config, secrets: new Secrets(dir), getState: () => ({ bots: [bot] }), tgApi: tg2.url, agentRunner });
+        try {
+          assert.strictEqual(hub2.status(bot.id).offset, 2);
+          assert.deepStrictEqual(hub2.access(bot.id).allowedChatIds, ['4242']);
+          assert.deepStrictEqual(hub2.sync([bot]), [bot.id]);
+          assert.strictEqual(hub2.status(bot.id).running, true);
+          tg2.push(update(1, 4242, '不能重放的旧消息'));
+          tg2.push(update(2, 9999, '不在名单里的消息'));
+          await waitFor(() => hub2.status(bot.id).offset >= 3, '恢复后沿用 offset 和访问控制');
+          assert.strictEqual(calls, 1);
+          assert.strictEqual(tg2.sent.length, 0);
+          tg2.push(update(3, 4242, '恢复后继续回复'));
+          await waitFor(() => tg2.sent.length === 1, '重启恢复后的新消息');
+          assert.strictEqual(calls, 2);
+        } finally { hub2.stopAll(); await tg2.close(); }
+      });
+    });
+  }
+
+  await check('凭据恢复：connected 为 true 但没有 Token 时不启动', async () => {
+    await fixture({ start: false }, async ({ hub, bot, tg }) => {
+      assert.strictEqual(bot.channels.telegram.connected, true);
+      assert.deepStrictEqual(hub.sync([bot]), []);
+      assert.strictEqual(hub.status(bot.id).running, false);
+      assert.strictEqual(tg.countOf('getUpdates'), 0);
+    });
+  });
+
+  await check('绑定无效机器人 ID：本地拒绝，不调用 Telegram 或保存凭据', async () => {
+    await fixture({ start: false }, async ({ hub, tg, dir }) => {
+      for (const id of ['../bot_release', '__proto__']) {
+        const result = await hub.bind(id, TOKEN);
+        assert.strictEqual(result.ok, false);
+        assert.ok(result.message.includes('ID 无效'));
+      }
+      assert.strictEqual(tg.countOf('getMe'), 0);
+      assert.strictEqual(fs.existsSync(path.join(dir, 'secrets.json')), false);
+    });
+  });
+
+  await check('凭据恢复：重启后没有访问名单仍默认拒绝', async () => {
+    let calls = 0;
+    await fixture({ start: false, agent: true }, async ({ hub, bot, dir, tg, config }) => {
+      delete bot.channels;
+      assert.strictEqual((await hub.bind(bot.id, TOKEN)).ok, true);
+      hub.stopAll();
+      const tg2 = await fakeTg.start(0, { pollDelay: 5 });
+      const hub2 = new ChannelHub({ dir, config, secrets: new Secrets(dir), getState: () => ({ bots: [bot] }), tgApi: tg2.url, agentRunner: async () => { calls++; return { text: '不应执行' }; } });
+      try {
+        assert.deepStrictEqual(hub2.sync([bot]), [bot.id]);
+        assert.deepStrictEqual(hub2.access(bot.id).allowedChatIds, []);
+        tg2.push(update(1, 4242, '未授权的恢复消息'));
+        await waitFor(() => hub2.status(bot.id).offset >= 2, '恢复后的默认拒绝收件');
+        assert.strictEqual(calls, 0);
+        assert.strictEqual(tg2.sent.length, 0);
+        assert.deepStrictEqual(hub2.chats(bot.id), []);
+      } finally { hub2.stopAll(); await tg2.close(); }
+    });
+  });
+
+  for (const action of ['delete', 'unbind']) {
+    await check('凭据恢复：' + action + ' 后普通同步及重启不复活', async () => {
+      await fixture({ start: false }, async ({ hub, bot, dir, tg, config, secrets }) => {
+        assert.strictEqual((await hub.bind(bot.id, TOKEN)).ok, true);
+        const bots = action === 'delete' ? [] : [bot];
+        if (action === 'unbind') assert.strictEqual(hub.unbind(bot.id).ok, true);
+        assert.deepStrictEqual(hub.sync(bots), []);
+        assert.strictEqual(hub.status(bot.id).running, false);
+        assert.strictEqual(!!secrets.get(bot.id, 'telegram'), action === 'delete');
+        const hub2 = new ChannelHub({ dir, config, secrets: new Secrets(dir), getState: () => ({ bots }), tgApi: tg.url });
+        try {
+          assert.deepStrictEqual(hub2.sync(bots), []);
+          assert.strictEqual(hub2.status(bot.id).running, false);
+        } finally { hub2.stopAll(); }
+      });
+    });
+  }
+
+  await check('凭据恢复：渠道保存失败的绑定不留下可自动启用的新 Token', async () => {
+    await fixture({ start: false }, async ({ hub, bot, dir, secrets }) => {
+      bot.channels.telegram.connected = false;
+      fs.mkdirSync(path.join(dir, 'channels.json'));
+      const result = await hub.bind(bot.id, TOKEN);
+      assert.strictEqual(result.ok, false);
+      assert.ok(result.message.includes('渠道状态保存失败'));
+      assert.strictEqual(hub.record(bot.id).info, null);
+      assert.strictEqual(secrets.get(bot.id, 'telegram'), '');
+      assert.strictEqual(new Secrets(dir).get(bot.id, 'telegram'), '');
+      assert.deepStrictEqual(hub.sync([bot]), []);
+      assert.strictEqual(hub.status(bot.id).running, false);
+    });
+  });
+
+  await check('凭据恢复：Token 保存失败时回滚身份，不启动失败的绑定', async () => {
+    await fixture({ start: false }, async ({ hub, bot, dir, secrets }) => {
+      secrets._write = () => false;
+      const result = await hub.bind(bot.id, TOKEN);
+      assert.strictEqual(result.ok, false);
+      assert.ok(result.message.includes('Token 保存失败'));
+      assert.strictEqual(hub.record(bot.id).info, null);
+      assert.strictEqual(JSON.parse(fs.readFileSync(path.join(dir, 'channels.json'), 'utf8')).bots[bot.id].info, null);
+      assert.strictEqual(secrets.get(bot.id, 'telegram'), '');
+      assert.strictEqual(new Secrets(dir).get(bot.id, 'telegram'), '');
+      assert.deepStrictEqual(hub.sync([bot]), []);
+    });
+  });
+
+  await check('凭据恢复：解绑凭据保存失败时当前运行保持暂停，可重新绑定恢复', async () => {
+    await fixture({ start: false }, async ({ hub, bot, dir, secrets }) => {
+      assert.strictEqual((await hub.bind(bot.id, TOKEN)).ok, true);
+      const write = secrets._write.bind(secrets);
+      secrets._write = () => false;
+      const result = hub.unbind(bot.id);
+      assert.strictEqual(result.ok, false);
+      assert.ok(result.message.includes('重启后仍可能恢复'));
+      assert.strictEqual(secrets.get(bot.id, 'telegram'), TOKEN);
+      assert.strictEqual(new Secrets(dir).get(bot.id, 'telegram'), TOKEN);
+      assert.deepStrictEqual(hub.sync([bot]), []);
+      assert.strictEqual(hub.status(bot.id).running, false);
+      secrets._write = write;
+      assert.strictEqual((await hub.bind(bot.id, TOKEN)).ok, true);
+      assert.deepStrictEqual(hub.sync([bot]), [bot.id]);
+      assert.strictEqual(hub.status(bot.id).running, true);
+    });
+  });
 
   await check('默认拒绝：未授权消息既不创建会话也不调用执行器', async () => {
     let calls = 0;
@@ -436,13 +579,16 @@ async function run() {
   });
 
   await check('解绑状态保存失败：报告失败，渠道仍保持停止', async () => {
-    await fixture({ allow: ['4242'] }, async ({ hub, bot, dir }) => {
-      await waitFor(() => !!hub.record(bot.id).info, '渠道身份已恢复');
+    await fixture({ start: false, allow: ['4242'] }, async ({ hub, bot, dir, secrets }) => {
+      assert.strictEqual((await hub.bind(bot.id, TOKEN)).ok, true);
       fs.unlinkSync(path.join(dir, 'channels.json'));
       fs.mkdirSync(path.join(dir, 'channels.json'));
       const r = hub.unbind(bot.id);
       assert.strictEqual(r.ok, false, '状态未保存不能报告解绑成功');
       assert.ok(r.message.includes('保存失败'));
+      assert.strictEqual(secrets.get(bot.id, 'telegram'), '');
+      assert.strictEqual(new Secrets(dir).get(bot.id, 'telegram'), '');
+      assert.deepStrictEqual(hub.sync([bot]), []);
       assert.strictEqual(hub.status(bot.id).running, false);
     });
   });
