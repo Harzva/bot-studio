@@ -9,6 +9,8 @@ const { ChannelHub } = require('./src/channel-hub');
 const { ScreenManager } = require('./src/screen');
 const agents = require('./src/agents');
 const tasksLib = require('./src/tasks');
+// 攒批口径（什么时候发、发什么字）在纯模块里，主进程只负责「这个 bot 还有没有排队的活」
+const taskPush = require('./src/task-push');
 const llm = require('./src/llm');
 const { AgentRuntime } = require('./src/agent-runtime');
 const toolLib = require('./src/tools');
@@ -20,6 +22,8 @@ const crypto = require('crypto');
 const { readJson, writeJson, validBotId } = require('./src/persistence');
 const { selectDataDirectory } = require('./src/migration');
 const { mergeTaskResults } = require('./src/state');
+const primary = require('./src/primary');
+const { DesktopCompanion, companionView } = require('./src/companion-window');
 const { desktopEnvironment } = require('./src/environment');
 const fleetLib = require('./src/fleet');
 const { Vault } = require('./src/vault');
@@ -38,6 +42,8 @@ let board = null;
 let agentRuntime = null;
 let toolHistory = null;
 let runtimeHealth = null;
+let desktopCompanion = null;
+const companionOutcomes = new Map();
 const healthChecks = new Map();
 let desktopTools = null;
 let currentState = { bots: [] };
@@ -163,6 +169,20 @@ const toolRuns = new Map();
 const screenClaims = new Map();
 const approvals = new Map();
 
+function finishCompanionRun(streamId, controller) {
+  streams.delete(streamId);
+  if (controller.botId) companionOutcomes.set(controller.botId, {status:controller.signal.aborted?'interrupted':controller.companionResult || 'done',at:Date.now()});
+  if (desktopCompanion) desktopCompanion.refresh();
+}
+function openCompanionBot(botId) {
+  if (botId && !currentState.bots.some(b=>b.id===botId)) return;
+  if (botId) { currentState.activeId=botId; store.save(currentState); }
+  if (!win || win.isDestroyed()) createWindow();
+  if (win.isMinimized()) win.restore();
+  win.show(); win.focus();
+  const notify=()=>sendWorkbench('companion:open-bot',{botId:botId || null});
+  if(win.webContents.isLoadingMainFrame())win.webContents.once('did-finish-load',notify);else notify();
+}
 function sendWorkbench(channel, payload) {
   if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
 }
@@ -303,11 +323,13 @@ function runDesktopToolChat(event, streamId, req, bot, eff) {
   const driver = agentDriver.describeAgentDriver(bot.harness || undefined);
   const run = { id: streamId, botId: bot.id, engine: driver.id, engineVersion: driver.version, adapterVersion: driver.adapterVersion };
   toolHistory.begin({ ...run, model: bot.model });
+  controller.botId = bot.id;
   streams.set(streamId, controller); toolRuns.set(bot.id, run);
   screenClaims.set(bot.id, streamId);
   const observations = new Map();
   const touched = new Set([bot.id]);
   const sendEvent = ev => {
+    if (ev.type === 'call') controller.companionReceived = true;
     try {
       if (ev.type === 'usage' && ev.usage) toolHistory.updateUsage(streamId, ev.usage);
       toolHistory.record({ ...ev, runId: streamId, botId: bot.id });
@@ -376,13 +398,15 @@ function runDesktopToolChat(event, streamId, req, bot, eff) {
           ts: Date.now(), kind: 'tool-run', runId: streamId, model: bot.model, usage: output.usage || null });
         const saved = store.save(currentState); if (!saved.ok) throw new Error(saved.message);
       }
+      if (output.stop !== 'done') controller.companionResult = 'interrupted';
       toolHistory.finish(streamId, { status: output.stop === 'done' ? 'done' : 'stopped', stop: output.stop, usage: output.usage, steps: output.steps });
       if (!event.sender.isDestroyed()) event.sender.send('llm:done', { streamId, text: finalText, usage: output.usage, model: bot.model, messageId, kind: 'tool-run' });
     } catch (error) {
+      controller.companionResult = 'failed';
       try { toolHistory.finish(streamId, { status: controller.signal.aborted ? 'canceled' : 'failed', stop: error.code || 'ERROR' }); } catch (_) {}
       if (!event.sender.isDestroyed()) event.sender.send('llm:error', { streamId, message: error.message || '工具执行失败', code: error.code || 'ERROR' });
     } finally {
-      streams.delete(streamId); toolRuns.delete(bot.id);
+      finishCompanionRun(streamId, controller); toolRuns.delete(bot.id);
       for (const [id, owner] of screenClaims) if (owner === streamId) screenClaims.delete(id);
     }
   })());
@@ -428,6 +452,7 @@ async function runAgentChat(event, streamId, r) {
   const transport = r.agent.transport === 'acp' ? 'acp' : 'cli';
   const sender = event.sender;
   const controller = new AbortController();
+  controller.botId = String(r.botId || 'default');
   streams.set(streamId, controller);
 
   const botId = String(r.botId || 'default');
@@ -444,8 +469,13 @@ async function runAgentChat(event, streamId, r) {
         cwd,
         signal: controller.signal,
         timeoutMs: Number(r.timeoutMs) || 180000,
-        onPermission: requestAgentPermission,
+        onPermission: async params => {
+          controller.companionWaiting = true;
+          try { return await requestAgentPermission(params); }
+          finally { controller.companionWaiting = false; }
+        },
         onDelta: (text) => {
+          controller.companionReceived = true;
           if (!sender.isDestroyed()) sender.send('llm:delta', { streamId, text });
         },
         onStatus: (status) => {
@@ -456,6 +486,7 @@ async function runAgentChat(event, streamId, r) {
         sender.send('llm:done', { streamId, text: out.text, usage: null, model: out.model });
       }
     } catch (e) {
+      controller.companionResult = 'failed';
       if (!sender.isDestroyed()) {
         sender.send('llm:error', {
           streamId,
@@ -464,7 +495,7 @@ async function runAgentChat(event, streamId, r) {
         });
       }
     } finally {
-      streams.delete(streamId);
+      finishCompanionRun(streamId, controller);
     }
   })());
 
@@ -584,6 +615,78 @@ function clipText(s, n) {
   return str.length > n ? str.slice(0, n) + '\n…（完整内容见空间里的产出文件）' : str;
 }
 
+/**
+ * 派单结束 → 推到通知出口（群机器人 / Telegram）。
+ *
+ * 只在「本次进程里真的跑完」时调用（notify 的 final 分支）；冷启动只补消息、不推，
+ * 所以重启不会把旧结论再刷一遍。任务上再记一份 push 印记做双保险，也是界面显示的依据。
+ * 推不出去只影响通知，不影响「任务已完成」这个事实。
+ *
+ * 攒批：同一个 bot 连着跑完几件活时合成一条（见 `src/task-push.js` 的 BATCH 注释）。
+ * 「什么时候发」由这里判断 —— 只有主进程知道这个 bot 还有没有排队的活。
+ */
+// botId → { taskIds:[], files:{taskId:文件名}, openedAt }
+const pushBatches = new Map();
+
+/** 这个 bot 还有几件没跑完（刚结束那件已经是终态，不会被算进来）。 */
+function remainingTasks(botId) {
+  return (board && board.tasks ? board.tasks : []).filter((t) => t && t.botId === botId &&
+    (t.status === 'queued' || t.status === 'running')).length;
+}
+
+/** 一件活跑完：先记账，再看这批该不该现在发。 */
+function queueTaskPush(task, ing) {
+  if (!hub || !task || !task.id) return Promise.resolve();
+  const rec = pushBatches.get(task.botId) || { taskIds: [], files: {}, openedAt: Date.now() };
+  if (rec.taskIds.indexOf(task.id) < 0) rec.taskIds.push(task.id);
+  if (ing && ing.file && ing.file.name) rec.files[task.id] = ing.file.name;
+  pushBatches.set(task.botId, rec);
+  return maybeFlushPushes(task.botId);
+}
+
+/** 队列空了 → 发；还在排队 → 攒着（攒太久由 30 秒那拍的定时器兜底）。 */
+function maybeFlushPushes(botId) {
+  const batch = pushBatches.get(botId);
+  if (!batch) return Promise.resolve();
+  const plan = taskPush.shouldFlush({ remaining: remainingTasks(botId), openedAt: batch.openedAt });
+  if (!plan.flush) return Promise.resolve();
+  return flushPushes(botId, plan.reason);
+}
+
+async function flushPushes(botId, reason) {
+  const batch = pushBatches.get(botId);
+  if (!batch) return;
+  // 先摘下来再发：发送期间的失败交给重投队列，不会在这里越攒越多
+  pushBatches.delete(botId);
+  const list = batch.taskIds.map((id) => board.get(id)).filter(Boolean);
+  if (!list.length) return;
+  const bot = ((currentState && currentState.bots) || []).find((b) => b && b.id === botId) || {};
+  let r;
+  try {
+    r = await hub.pushResults(botId, list, { botName: bot.name, files: batch.files });
+  } catch (e) {
+    r = { ok: false, message: '推送时出错：' + e.message };
+  }
+  if (!r || r.skipped) return;   // 没绑 / 关了 / 已推过：都不是失败，不写印记
+  const at = Date.now();
+  const ids = Array.isArray(r.taskIds) && r.taskIds.length ? r.taskIds : list.map((t) => t.id);
+  const count = ids.length;
+  ids.forEach((id) => {
+    const t = board.get(id);
+    if (!t) return;
+    t.push = r.ok
+      ? { at, ok: true, parts: r.parts || 1, batch: count }
+      : { at, ok: false, error: r.message || '推送失败', batch: count };
+    if (win && !win.isDestroyed()) {
+      win.webContents.send('task:push', {
+        botId, taskId: id, ok: !!r.ok, batch: count,
+        message: r.ok ? '' : (r.message || '推送失败'), at, reason
+      });
+    }
+  });
+  try { writeTasks(board.tasks); } catch (e) { console.log('[task-push] 记录推送状态失败：' + e.message); }
+}
+
 /* ---------- 云上节点 / 共享仓库 / 配置包 ---------- */
 
 function deviceName() {
@@ -652,7 +755,11 @@ function registerIpc() {
 
   handle('state:load', () => {
     const st = store.load();
-    if (st) replaceCurrentState(normalizePrimary(st));
+    if (!st) return st;
+    st.primaryBotId = primary.resolve(st).botId;
+    // 启动默认选中：上次的会话还有效就留在那儿，否则落到主 bot（不是 bots[0]）
+    st.activeId = primary.session(st).activeId;
+    replaceCurrentState(st);
     return st;
   });
 
@@ -664,13 +771,30 @@ function registerIpc() {
     // Changing the primary role goes through an explicit main-process action.
     if (state.bots.some(b => b.id === currentState.primaryBotId)) state.primaryBotId = currentState.primaryBotId;
     normalizePrimary(state);
+    // 被删掉的机器人如果还绑着入站渠道：主 bot 接管，否则彻底释放（不留看不见的凭据）
+    const orphans = primary.planOrphans(currentState.bots, state.bots);
+    orphans.forEach((o) => {
+      if (o.action !== 'adopt') return;
+      const target = state.bots.find((b) => b && b.id === o.to);
+      // 接管方自己已经有 Token（哪怕界面上是断开状态）就不抢，改走释放
+      if (!target || secrets.get(target.id, 'telegram')) { o.action = 'release'; o.to = null; return; }
+      target.channels = Object.assign({}, target.channels || {});
+      target.channels.telegram = Object.assign({}, target.channels.telegram || {}, { connected: true });
+    });
     const res = store.save(state);
     if (res.ok) {
       // 保证每个 bot 有自己的空间目录（真实落盘）
       state.bots.forEach((b) => { if (b && b.id) store.ensureSpace(b.id); });
+      // 渠道清算必须在 sync 之前：接管完 Token 归新主人，sync 才会把它拉起来
+      if (orphans.length) res.channels = hub.settleOrphans(orphans);
       // 渠道跟着数据走：新绑定的开始轮询，解绑/删除的停下来
       replaceCurrentState(state);
       try { hub.sync(state.bots); } catch (e) {}
+      if (orphans.length) {
+        // 删除/接管改变了渠道归属；渲染层手里的旧快照必须对齐，
+        // 否则它下一次整体回存会把刚删掉的机器人（连同渠道状态）写回来
+        sendWorkbench('state:changed', currentState);
+      }
       // 机器人删了，它的虚拟屏幕也要关掉（否则窗口留着占内存）
       try {
         const alive = new Set(state.bots.map((b) => b && b.id));
@@ -686,6 +810,9 @@ function registerIpc() {
     }
     return res;
   });
+
+  handle('companion:status', () => desktopCompanion.status());
+  handle('companion:set-enabled', (_e, enabled) => desktopCompanion.setEnabled(enabled));
 
   handle('config:get', () => config.view());
 
@@ -724,7 +851,10 @@ function registerIpc() {
     const st = currentState && Array.isArray(currentState.bots) && currentState.bots.length
       ? currentState
       : (store.load() || { bots: [] });
-    const bot = (st.bots || []).find((b) => b && b.id === String(r.botId || ''));
+    // 没说派给谁 → 主 bot（A1 第二条语义）；说了但不存在就报错，不悄悄改派
+    const pick = primary.dispatchTarget(st, r.botId);
+    if (!pick.ok) return { ok: false, code: pick.code, message: pick.message };
+    const bot = (st.bots || []).find((b) => b && b.id === pick.botId);
     if (!bot) return { ok: false, message: '找不到这个机器人' };
 
     const instruction = String(r.instruction || '').trim();
@@ -750,6 +880,7 @@ function registerIpc() {
       agentName: spec.name,
       model: bot.agent && bot.agent.id === spec.id ? bot.agent.model : '',
       transport,
+      origin: pick.origin,
       title: r.title,
       instruction,
       cwd,
@@ -758,7 +889,7 @@ function registerIpc() {
     });
     task.prompt = tasksLib.composeDispatchPrompt({ bot, task, files });
     try { board.enqueue(task); } catch (e) { return { ok: false, message: '任务未能保存：' + e.message }; }
-    return { ok: true, task: tasksLib.publicTask(task) };
+    return { ok: true, task: tasksLib.publicTask(task), fallback: pick.fallback === true, note: pick.message || '' };
   });
 
   handle('task:list', (_e, botId) => ({
@@ -806,6 +937,7 @@ function registerIpc() {
 
     const sender = event.sender;
     const controller = new AbortController();
+    controller.botId = bot.id;
     streams.set(streamId, controller);
 
     (async () => {
@@ -818,7 +950,8 @@ function registerIpc() {
           messages,
           signal: controller.signal,
           onDelta: (text) => {
-            if (!sender.isDestroyed()) sender.send('llm:delta', { streamId, text });
+            controller.companionReceived = true;
+          if (!sender.isDestroyed()) sender.send('llm:delta', { streamId, text });
           }
         });
         if (!sender.isDestroyed()) {
@@ -830,6 +963,7 @@ function registerIpc() {
           });
         }
       } catch (e) {
+        controller.companionResult = 'failed';
         if (!sender.isDestroyed()) {
           sender.send('llm:error', {
             streamId,
@@ -838,7 +972,7 @@ function registerIpc() {
           });
         }
       } finally {
-        streams.delete(streamId);
+        finishCompanionRun(streamId, controller);
       }
     })();
 
@@ -1082,6 +1216,62 @@ function registerIpc() {
   });
 
   handle('channel:unbind', (_e, botId) => hub.unbind(String(botId || '')));
+
+  /* 群机器人（企业微信 / 钉钉 / 飞书 / 通用 webhook）：只能发，不产生会话 */
+  const knownBot = (id) => validBotId(id) && currentState.bots.some((b) => b.id === id);
+  handle('channel:bind-webhook', (_e, req) => {
+    const r = req || {};
+    const botId = String(r.botId || '');
+    if (!knownBot(botId)) return { ok: false, message: '找不到这个机器人' };
+    return hub.bindWebhook(botId, { platform: r.platform, url: r.url, name: r.name });
+  });
+
+  handle('channel:unbind-webhook', (_e, botId) => {
+    const id = String(botId || '');
+    if (!knownBot(id)) return { ok: false, message: '找不到这个机器人' };
+    return hub.unbindWebhook(id);
+  });
+
+  // 发一条消息到群：长度先截断，避免一次把几百 KB 塞给对方
+  handle('channel:send-webhook', async (_e, req) => {
+    const r = req || {};
+    const botId = String(r.botId || '');
+    if (!knownBot(botId)) return { ok: false, message: '找不到这个机器人' };
+    const text = String(r.text == null ? '' : r.text).slice(0, 4000);
+    return hub.sendOut(botId, text);
+  });
+
+  // 派单推送开关：关掉只保留「手动发测试消息」，不影响派单本身
+  handle('channel:set-webhook-push', (_e, req) => {
+    const r = req || {};
+    const botId = String(r.botId || '');
+    if (!knownBot(botId)) return { ok: false, message: '找不到这个机器人' };
+    return hub.setWebhookPush(botId, r.enabled !== false);
+  });
+
+  // Telegram 出口：开关 + 目标会话。bot 不能找没跟它说过话的人，所以目标只能从已有会话里选。
+  handle('channel:set-telegram-push', (_e, req) => {
+    const r = req || {};
+    const botId = String(r.botId || '');
+    if (!knownBot(botId)) return { ok: false, message: '找不到这个机器人' };
+    const patch = {};
+    if (r.enabled !== undefined) patch.enabled = r.enabled !== false;
+    if (r.chatId !== undefined) patch.chatId = r.chatId;
+    return hub.setTelegramPush(botId, patch);
+  });
+
+  // 现在这条派单会往哪儿推（界面显示用，也方便排查「为什么没收到」）
+  handle('channel:push-status', (_e, botId) => {
+    const id = String(botId || '');
+    if (!knownBot(id)) return { ok: false, message: '找不到这个机器人' };
+    return { ok: true, push: hub.pushStatus(id), telegram: hub.telegramPushSettings(id) };
+  });
+
+  // 立刻再投一次（用户点了「重试」）
+  handle('channel:retry-push', async () => {
+    const r = await hub.retryPushes();
+    return { ok: true, ...r };
+  });
 
   // 单独验证 Token（不落盘、不启动轮询），用于「测试」按钮
   handle('channel:probe', async (_e, token) => {
@@ -1681,20 +1871,23 @@ app.whenReady().then(() => {
     persist: (list) => writeTasks(list),
     notify: (task, extra) => {
       let payload = { task };
+      let ingested = null;
       if (extra && extra.final) {
         const full = board.get(task.id);
         if (full) {
           try {
-            const ing = ingestTaskResult(full);
+            ingested = ingestTaskResult(full);
             payload = {
               task: tasksLib.publicTask(full),
-              message: ing ? ing.message : null,
-              file: ing ? ing.file : null,
-              memory: ing ? ing.memory : null
+              message: ingested ? ingested.message : null,
+              file: ingested ? ingested.file : null,
+              memory: ingested ? ingested.memory : null
             };
           } catch (e) {
             console.log('[task] 结果回写失败：' + e.message);
           }
+          // 回写之后再推群：顺序不能反，否则推送失败会挡掉会话里的那条消息
+          queueTaskPush(full, ingested);
         }
       }
       if (win && !win.isDestroyed()) win.webContents.send('task:update', payload);
@@ -1736,7 +1929,44 @@ app.whenReady().then(() => {
   hub.on('message', (m) => {
     if (win && !win.isDestroyed()) win.webContents.send('channel:message', m);
   });
+  // 重投队列的结果要回到任务上（push 印记是判重依据，也是界面显示依据）
+  hub.on('push', (r) => {
+    const task = board && board.tasks ? board.tasks.find((t) => t && t.id === r.taskId) : null;
+    if (task && r.retried && !r.ok) {
+      // 还在重试就记成「未成功但会再试」，别写成终局失败（否则冷启动会以为已经推过了）
+      task.push = r.dead
+        ? { at: Date.now(), ok: false, error: (r.message || '推送失败') + '（已重试 ' + r.attempts + ' 次，放弃）' }
+        : { at: Date.now(), ok: false, error: r.message || '推送失败', retrying: true, attempts: r.attempts };
+      try { writeTasks(board.tasks); } catch (e) { console.log('[task-push] 记录重投状态失败：' + e.message); }
+    } else if (task && r.retried && r.ok) {
+      // 重投成功：补上成功印记，避免下次冷启动又看见「失败」
+      task.push = { at: Date.now(), ok: true, retried: true };
+      try { writeTasks(board.tasks); } catch (e) { console.log('[task-push] 记录重投成功失败：' + e.message); }
+    }
+    if (win && !win.isDestroyed()) {
+      win.webContents.send('task:push', {
+        botId: r.botId, taskId: r.taskId, ok: !!r.ok, retried: !!r.retried,
+        dead: !!r.dead, pending: r.pending || 0,
+        message: r.ok ? '' : (r.message || '推送失败'), at: r.at || Date.now()
+      });
+    }
+  });
+  // 推送重投：30 秒一拍。网络抖一下不该让派单结论永远消失，也不必为它开一条常驻轮询。
+  const pushRetryTimer = setInterval(() => {
+    if (!hub) return;
+    // 攒着的批次也要有人管：执行器卡住（队列不空）时不能把结论一直压在手里
+    pushBatches.forEach((_batch, botId) => {
+      maybeFlushPushes(botId).catch((e) => console.log('[task-push] 发攒批出错：' + e.message));
+    });
+    hub.retryPushes().then((r) => {
+      if (r && r.tried) console.log('[task-push] 重投 ' + r.tried + ' 条：成功 ' + r.sent + '，放弃 ' + r.dead);
+    }).catch((e) => console.log('[task-push] 重投出错：' + e.message));
+  }, 30000);
+  pushRetryTimer.unref();
 
+  desktopCompanion = new DesktopCompanion({BrowserWindow,screen,ipcMain,root:__dirname,dir:app.getPath('userData'),
+    getView:()=>companionView(currentState,board ? board.tasks : [],streams,approvals,companionOutcomes),
+    openMain:openCompanionBot,changed:status=>sendWorkbench('companion:changed',status)});
   registerIpc();
   buildMenu();
   createWindow();
@@ -1747,8 +1977,10 @@ app.whenReady().then(() => {
     try { hub.sync(prev.bots); } catch (e) {}
   }
 
+  desktopCompanion.restore();
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    if (desktopCompanion && desktopCompanion.window && desktopCompanion.window.isFocused()) return;
+    if (!win || win.isDestroyed()) createWindow();
   });
 });
 
@@ -1783,6 +2015,7 @@ app.on('before-quit', (event) => {
     // are separate and must never be mistaken for these expected rejections.
     await Promise.allSettled(Array.from(executions));
     shutdownComplete = true;
+    if (desktopCompanion) desktopCompanion.dispose();
     app.quit();
   })().catch((e) => {
     shutdownStarted = false;

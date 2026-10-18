@@ -22,11 +22,14 @@ STEP=0; FAILED=()
 step() { STEP=$((STEP+1)); printf '\n[%d] %s\n' "$STEP" "$1"; }
 keep() { if [ "$1" -ne 0 ]; then FAILED+=("$2"); fi; }
 
-step "语法检查（main/preload/src/node/test/scripts）"
+step "语法检查（main/preload/src/node/test/scripts，含子目录）"
 bad=0
-for f in main.js preload.js src/*.js node/*.js test/*.js scripts/*.js; do
+# 用 find 而不是 `src/*.js`：src/connectors/ 这类子目录曾经漏检过。
+while IFS= read -r f; do
   node --check "$f" >/dev/null 2>&1 || { echo "  语法错误：$f"; bad=1; }
-done
+done < <(find . -type f -name '*.js' \
+  -not -path './node_modules/*' -not -path './dist/*' -not -path './.git/*' \
+  -not -path './releases/*' | sort)
 keep "$bad" "语法检查"
 
 step "单元测试（不打网络、不花 token）"

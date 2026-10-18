@@ -2,7 +2,7 @@
 /**
  * 单元测试入口：node test/run-tests.js
  * 覆盖四层上下文组装 + 模型调用层 + Telegram 客户端 + 渠道运行时 + 虚拟屏幕 + 异构智能体 + 派单队列
- *    + 共享仓库 + Fleet 配置包 + 凭据网关 + 自托管节点 + Tailscale 探路
+ *    + 共享仓库 + Fleet 配置包 + 凭据网关 + 自托管节点 + Tailscale 探路 + 渠道连接器（含 Telegram 双向）
  * （全部打本地假服务器，不花 token、不联网）
  */
 'use strict';
@@ -32,6 +32,16 @@ const desktopToolsTest = require('./desktop-tools.test');
 const toolFailureTest = require('./tool-failure.test');
 const mainControlsTest = require('./main-controls.test');
 const providersTest = require('./providers.test');
+const connectorsTest = require('./connectors.test');
+const telegramConnectorTest = require('./telegram-connector.test');
+const webhookChannelTest = require('./webhook-channel.test');
+const taskPushTest = require('./task-push.test');
+const pushRouteTest = require('./push-route.test');
+const pushOutboxTest = require('./push-outbox.test');
+const pushRetryTest = require('./push-retry.test');
+const pushBatchTest = require('./push-batch.test');
+const primaryTest = require('./primary.test');
+const channelAdoptTest = require('./channel-adopt.test');
 
 (async () => {
   let all = [];
@@ -60,6 +70,16 @@ const providersTest = require('./providers.test');
   all = all.concat(await toolFailureTest.run());
   all = all.concat(await mainControlsTest.run());
   all = all.concat(await providersTest.run());
+  all = all.concat(await connectorsTest.run());
+  all = all.concat(await telegramConnectorTest.run());
+  all = all.concat(await webhookChannelTest.run());
+  all = all.concat(await taskPushTest.run());
+  all = all.concat(await pushRouteTest.run());
+  all = all.concat(await pushOutboxTest.run());
+  all = all.concat(await pushRetryTest.run());
+  all = all.concat(await pushBatchTest.run());
+  all = all.concat(await primaryTest.run());
+  all = all.concat(await channelAdoptTest.run());
 
   const fails = all.filter((r) => r.startsWith('FAIL'));
   console.log(all.join('\n'));

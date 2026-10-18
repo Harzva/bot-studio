@@ -2,6 +2,7 @@
 const crypto = require('crypto');
 const agents = require('./agents');
 const tasks = require('./tasks');
+const primary = require('./primary');
 const { validBotId } = require('./persistence');
 
 function normalizePrimary(state) {
@@ -46,20 +47,24 @@ class DesktopTools {
     return { ok: true, primaryBotId: id };
   }
   async dispatch(req) {
-    const bot = this.bot(req.botId);
-    const instruction = String(req.instruction || '').trim();
+    const r = req || {};
+    // 没指定就派给主 bot（A1 第二条语义）；指定了但不存在则报错，不改派
+    const pick = primary.dispatchTarget(this.getState(), r.botId);
+    if (!pick.ok) fail(pick.message, pick.code || 'BAD_ARGS');
+    const bot = this.bot(pick.botId);
+    const instruction = String(r.instruction || '').trim();
     if (!instruction) fail('先说清要它做什么');
-    const agentId = req.agentId || (bot.agent && bot.agent.id);
+    const agentId = r.agentId || (bot.agent && bot.agent.id);
     const spec = agents.getSpec(agentId);
     if (!spec) fail('请先给机器人绑定已安装的本机执行器');
-    const transport = req.transport === 'acp' || (!req.transport && bot.agent && bot.agent.transport === 'acp') ? 'acp' : 'cli';
+    const transport = r.transport === 'acp' || (!r.transport && bot.agent && bot.agent.transport === 'acp') ? 'acp' : 'cli';
     if (transport === 'acp' && !spec.acp) fail('这个执行器没有 ACP 模式');
     const task = tasks.newTask({ botId: bot.id, botName: bot.name, agentId: spec.id, agentName: spec.name,
-      model: bot.agent && bot.agent.id === spec.id ? bot.agent.model : '', transport,
-      title: req.title, instruction, cwd: this.store.ensureWork(bot.id), timeoutMs: tasks.LIMITS.timeoutMs, attach: [] });
+      model: bot.agent && bot.agent.id === spec.id ? bot.agent.model : '', transport, origin: pick.origin,
+      title: r.title, instruction, cwd: this.store.ensureWork(bot.id), timeoutMs: tasks.LIMITS.timeoutMs, attach: [] });
     task.prompt = tasks.composeDispatchPrompt({ bot, task, files: [] });
     this.board.enqueue(task);
-    return tasks.publicTask(task);
+    return { ...tasks.publicTask(task), dispatchNote: pick.message || '' };
   }
   async waitTask(id, timeoutMs, signal) {
     const deadline = Date.now() + Math.min(Math.max(Number(timeoutMs) || 15000, 1), 30000);

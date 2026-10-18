@@ -49,12 +49,15 @@ function newTask(input) {
   const i = input || {};
   return {
     id: i.id || 'task_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
-    botId: String(i.botId || 'default'),
+    // 不再编一个 'default' 机器人：没有归属的任务谁的工作目录都不该占
+    botId: String(i.botId || ''),
     botName: String(i.botName || ''),
     agentId: String(i.agentId || ''),
     agentName: String(i.agentName || i.agentId || ''),
     model: String(i.model || '').slice(0, 120),
     transport: i.transport === 'acp' ? 'acp' : 'cli',
+    // 谁派的：用户明确指定，还是没指定时按主 bot 兜底（界面上要说得清）
+    origin: i.origin === 'primary-fallback' ? 'primary-fallback' : 'human',
     title: clip(oneLine(i.title, 60), 60) || '未命名任务',
     instruction: clip(String(i.instruction || '').trim(), LIMITS.maxInstruction),
     prompt: String(i.prompt || ''),
@@ -83,6 +86,7 @@ function publicTask(t) {
     agentName: t.agentName,
     model: t.model || '',
     transport: t.transport,
+    origin: t.origin === 'primary-fallback' ? 'primary-fallback' : 'human',
     title: t.title,
     instruction: t.instruction,
     cwd: t.cwd,
@@ -225,7 +229,7 @@ function pruneTasks(tasks, keep) {
   const groups = new Map();
   (tasks || []).forEach((t) => {
     if (!t || !t.id) return;
-    const k = t.botId || 'default';
+    const k = t.botId || '';
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(t);
   });
@@ -300,6 +304,8 @@ class TaskBoard {
 
   enqueue(task) {
     if (!task || !task.id) throw new Error('任务对象不对');
+    // 派单必须有主人：没有 botId 的任务跑起来会落到谁的工作目录里全靠猜
+    if (!task.botId) throw new Error('派单必须指定机器人');
     const before = this.tasks;
     this.tasks = pruneTasks(this.tasks.concat(task), this.limits.keepPerBot);
     try { this.save(); } catch (e) { this.tasks = before; throw e; }

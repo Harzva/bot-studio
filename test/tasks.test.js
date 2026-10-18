@@ -343,6 +343,20 @@ async function run() {
     assert.ok(t.instruction.length <= LIMITS.maxInstruction + 1);
   });
 
+  await check('归属：没给 botId 的任务不许入队（不再编一个 default 机器人）', async () => {
+    const board = new TaskBoard({ runner: () => Promise.resolve({ text: 'ok' }) });
+    assert.throws(() => board.enqueue(newTask({ title: '无主任务' })), /必须指定机器人/);
+    assert.strictEqual(board.tasks.length, 0, '被拒绝的任务仍留在了队列里');
+  });
+
+  await check('归属：任务带上「谁派的」，兜底派单在队列里看得出区别', async () => {
+    const byUser = newTask({ botId: 'b1', title: 'A' });
+    const byPrimary = newTask({ botId: 'b1', title: 'B', origin: 'primary-fallback' });
+    assert.strictEqual(byUser.origin, 'human');
+    assert.strictEqual(byPrimary.origin, 'primary-fallback');
+    assert.strictEqual(publicTask(byPrimary).origin, 'primary-fallback');
+  });
+
   return results;
 }
 

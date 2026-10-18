@@ -203,16 +203,16 @@ const TOOLS = [
     name: 'tasks_dispatch',
     title: '派单给执行器',
     risk: RISK.confirm,
-    desc: '把一件重活派给执行层（Codex / Claude 这类智能体）去做，结果会回写到那个机器人的会话与记忆。只给任务指令，不用搬整段对话。',
+    desc: '把一件重活派给执行层（Codex / Claude 这类智能体）去做，结果会回写到那个机器人的会话与记忆。只给任务指令，不用搬整段对话。不填 botId 时派给主 bot。',
     params: {
       type: 'object',
       properties: {
-        botId: { type: 'string', description: '以哪个机器人的身份派单' },
+        botId: { type: 'string', description: '以哪个机器人的身份派单；留空 = 主 bot' },
         title: { type: 'string', description: '任务名，一句话' },
         instruction: { type: 'string', description: '要它做什么，写清楚产出要求' },
         agentId: { type: 'string', description: '可选，先用 agents_list 确认已安装执行器' }
       },
-      required: ['botId', 'title', 'instruction'],
+      required: ['title', 'instruction'],
       additionalProperties: false
     },
     run: async (args, deps, context) => {

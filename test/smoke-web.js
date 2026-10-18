@@ -11,7 +11,7 @@ const { chromium } = require('playwright-core');
 
 const ROOT = path.join(__dirname, '..');
 const FILE = 'file://' + path.join(ROOT, 'renderer', 'index.html');
-const DOCS = path.join(ROOT, 'docs');
+const DOCS = process.env.OPENBOT_WEB_EVIDENCE || path.join(ROOT, 'docs');
 // 版本号不写死：从 package.json 读，界面里的静态兜底值必须跟它一致（防漏改）
 const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
 
@@ -40,6 +40,10 @@ function exePath() {
 
   await page.goto(FILE, { waitUntil: 'load' });
   await page.waitForTimeout(450);
+  check('默认收起配置栏，聊天优先', await page.locator('#config-panel').isHidden());
+  await page.click('#toggle-config');
+  await page.waitForFunction(() => document.body.scrollWidth <= innerWidth);
+  await page.locator('#config-panel details').evaluateAll(els=>els.forEach(e=>e.open=true));
 
   /* --- 0. 布局与发布品牌 --- */
   const geo = await page.evaluate(() => {
@@ -64,8 +68,8 @@ function exePath() {
     await page.locator('.bot-item .ob-avatar[data-avatar="orbit"]').count() === 1 &&
     await page.locator('#bot-header .ob-avatar[data-avatar="orbit"]').count() === 1 &&
     await page.locator('.bot-item .ob-avatar[aria-hidden="true"]').count() === 1);
-  check('头像角色选择器有六个可读按钮',
-    await page.locator('#config-panel .avatar-option').count() === 6 &&
+  check('头像角色选择器有七个可读按钮',
+    await page.locator('#config-panel .avatar-option').count() === 7 &&
     (await page.locator('#config-panel .avatar-option').evaluateAll((els) => els.every((el) =>
       el.tagName === 'BUTTON' && el.getAttribute('aria-label') && el.getAttribute('aria-pressed')
     ))));
@@ -102,11 +106,11 @@ function exePath() {
   await page.selectOption('#cfg-model', 'custom');
   await page.fill('#cfg-model-custom', 'gpt-4.1-mini');
   await page.waitForTimeout(220);
-  check('改人设后头部显示已设人设', (await page.locator('#bot-header').innerText()).includes('已设人设'));
+  check('人设保存在配置中，头部不展示内部计数', (await page.locator('#cfg-persona').inputValue()) === '你是一个简洁、可靠的工作助手。' && await page.locator('#bot-header .hd-sub').isHidden());
   check('改名同步到侧栏', (await page.locator('.bot-item.active .bname').innerText()) === '工作助手');
   check('自定义模型名称可编辑并显示',
     await page.locator('#cfg-model-custom').isVisible() &&
-    (await page.locator('#bot-header').innerText()).includes('gpt-4.1-mini'));
+    (await page.locator('#cfg-model-custom').inputValue()) === 'gpt-4.1-mini');
 
   /* --- 3. 渠道边界 --- */
   const configText = await page.locator('#config-panel').innerText();
@@ -117,6 +121,11 @@ function exePath() {
   check('Discord 清楚标记为暂未支持且无连接控件',
     configText.includes('Discord 暂未支持') &&
     (await page.locator('[data-bind="discord"], #ch-discord').count()) === 0);
+  // 群机器人（只发）在浏览器里也必须降级，不能出现「看起来能绑」的输入框
+  check('浏览器模式群机器人只给降级说明，没有绑定控件',
+    configText.includes('群机器人只能在桌面版绑定') &&
+    (await page.locator('#ch-hook-url').count()) === 0 &&
+    (await page.locator('#ch-hook-connect').count()) === 0);
 
   /* --- 4. 模型设置与无障碍模态 --- */
   await page.click('#btn-settings');
@@ -137,6 +146,7 @@ function exePath() {
     await page.locator('#set-show-tool-details').isChecked());
   await page.locator('#set-show-progress').check();
   await page.locator('#set-show-tool-details').uncheck();
+  await page.click('#set-tab-model');
   await page.fill('#set-key', 'xai-test-not-real');
   await page.click('#set-save');
   await page.waitForTimeout(220);
@@ -147,6 +157,7 @@ function exePath() {
   check('关闭设置后焦点回到触发按钮', await page.evaluate(() => document.activeElement && document.activeElement.id === 'btn-settings'));
 
   /* --- 5. 上下文面板 --- */
+  await page.click('#header-more-toggle');
   await page.click('#btn-ctx');
   await page.waitForTimeout(220);
   check('上下文面板打开', await page.locator('#ctx-mask').isVisible());
@@ -157,7 +168,7 @@ function exePath() {
     (await page.locator('#ctx-mask').innerText()).includes('不是可执行工具'));
   await page.click('#ctx-close');
   check('上下文面板可关闭且焦点恢复', await page.locator('#ctx-mask').isHidden() &&
-    await page.evaluate(() => document.activeElement && document.activeElement.id === 'btn-ctx'));
+    await page.evaluate(() => document.activeElement && document.activeElement.id === 'header-more-toggle'));
 
   /* --- 6. 空间视图与网页屏幕边界 --- */
   await page.click('.view-tab[data-view="space"]');
@@ -181,6 +192,7 @@ function exePath() {
   await page.waitForTimeout(180);
   check('可在演示页面临时添加私有文件',
     (await page.locator('.space-card').nth(1).innerText()).includes('测试文件.md'));
+  await page.locator('.space-item').filter({has:page.locator('[data-share-file]')}).first().hover();
   await page.click('[data-share-file] >> nth=0');
   await page.waitForTimeout(150);
   check('共享文件仍是显式动作', (await page.locator('.space-card.wide').innerText()).includes('测试文件.md'));
@@ -189,6 +201,7 @@ function exePath() {
   await page.waitForTimeout(150);
   check('技能卡明确不是可执行工具',
     (await page.locator('.space-card').nth(2).innerText()).includes('不是可执行工具'));
+  await page.locator('.space-item').filter({has:page.locator('[data-share-skill]')}).first().hover();
   await page.click('[data-share-skill] >> nth=0');
   await page.waitForTimeout(150);
   check('共享技能仍是显式动作', (await page.locator('.space-card.wide').innerText()).includes('自动回复'));
@@ -196,7 +209,8 @@ function exePath() {
   /* --- 8. 第二个机器人与独立空间 --- */
   await page.click('#btn-new-bot');
   await page.waitForTimeout(120);
-  check('新建机器人弹窗也提供六个角色', await page.locator('#m-avatars .avatar-option').count() === 6);
+  check('新建机器人弹窗也提供六个角色', await page.locator('#m-avatars .avatar-option').count() === 7);
+  await page.click('#m-appearance>summary');
   await page.locator('#m-avatars .avatar-option[data-avatar="nook"]').focus();
   await page.keyboard.press('Enter');
   await page.waitForTimeout(100);
@@ -209,9 +223,10 @@ function exePath() {
   await page.waitForTimeout(220);
   check('新建后自动选中且持久化自定义模型',
     (await page.locator('.bot-item.active .bname').innerText()) === '第二个助手' &&
-    (await page.locator('#bot-header').innerText()).includes('local-gateway-model'));
+    (await page.locator('.bot-item.active .bsub').innerText()).includes('local-gateway-model'));
   check('第二个机器人可见共享空间',
     (await page.locator('.space-card.wide').innerText()).includes('测试文件.md'));
+  await page.locator('.space-item').filter({has:page.locator('[data-import-file]')}).first().hover();
   await page.click('[data-import-file] >> nth=0');
   await page.waitForTimeout(160);
   check('共享文件可引入当前机器人',
@@ -270,11 +285,14 @@ function exePath() {
   await page.click('#m-create');
   await page.waitForTimeout(180);
   check('新建临时机器人后数量为 2', (await page.locator('.bot-item').count()) === 2);
+  if(await page.locator('#config-panel').isHidden())await page.click('#toggle-config');
+  if(!await page.locator('#inspector-danger').evaluate(e=>e.open))await page.click('#inspector-danger-toggle');
   await page.click('#btn-del');
   await page.click('#del-yes');
   await page.waitForTimeout(180);
   check('删除临时机器人后回到 1 个', (await page.locator('.bot-item').count()) === 1);
   check('头部有派单入口', await page.locator('#btn-task').count() === 1);
+  await page.click('#header-more-toggle');
   await page.click('#btn-task');
   await page.waitForTimeout(160);
   check('浏览器模式不打开派单弹窗', await page.locator('#task-mask').isHidden());
@@ -306,11 +324,13 @@ function exePath() {
       getChannelAccess: async () => ({ ok: true, allowedChatIds: [] }),
       listTasks: async () => ({ ok: true, tasks: [] }),
       onDelta: noop, onDone: noop, onError: noop, onStatus: noop,
-      onChannelStatus: noop, onChannelMessage: noop, onTaskUpdate: noop
+      onChannelStatus: noop, onChannelMessage: noop, onTaskUpdate: noop, onTaskPush: noop
     };
   });
   await agentPage.goto(FILE, { waitUntil: 'load' });
   await agentPage.waitForTimeout(450);
+  await agentPage.click('#toggle-config');
+  await agentPage.locator('#config-panel details').evaluateAll(els=>els.forEach(e=>e.open=true));
   check('Codex CLI 显示独立执行器模型输入',
     await agentPage.locator('#cfg-agent-model').count() === 1 &&
     await agentPage.locator('#cfg-agent-model').isVisible() &&
@@ -403,11 +423,14 @@ function exePath() {
   });
   await prefsPage.goto(FILE, { waitUntil: 'load' });
   await prefsPage.waitForTimeout(450);
+  await prefsPage.click('#toggle-config');
+  await prefsPage.locator('#config-panel details').evaluateAll(els=>els.forEach(e=>e.open=true));
   check('bridge snapshot 保存两项聊天偏好', await prefsPage.evaluate(() => {
     const saved = window.__prefSaved[window.__prefSaved.length - 1];
     return !!saved && saved.showProgress === true && saved.showToolDetails === false;
   }));
   await prefsPage.click('#btn-settings');
+  await prefsPage.click('#set-tab-model');
   await prefsPage.waitForTimeout(100);
   check('设置列出已保存的 DeepSeek / 阿里云配置',
     await prefsPage.locator('#set-profile option').count() === 3 &&
@@ -457,6 +480,9 @@ function exePath() {
     };
   });
   await prefsPage.selectOption('#cfg-harness', 'pi');
+  if (!await prefsPage.locator('#cfg-health-details').evaluate(el => el.open)) {
+    await prefsPage.locator('#cfg-health-details>summary').press('Enter');
+  }
   await prefsPage.locator('#cfg-health-check').click();
   await prefsPage.waitForFunction(() => document.querySelector('#cfg-health-status').textContent.includes('已验证可用'));
   check('健康检测显式点击且先保存最新模型与Harness', await prefsPage.evaluate(() => {
@@ -565,6 +591,7 @@ function exePath() {
   const tools = await page.locator('#set-node').count();
   const fleetBtn = await page.locator('#set-fleet-export').count();
   check('设置里有「云上节点」与「导出配置包」入口', tools === 1 && fleetBtn === 1);
+  if(!await page.locator('.settings-advanced').evaluate(e=>e.open))await page.click('.settings-advanced>summary');
   await page.click('#set-node');
   await page.waitForTimeout(220);
   check('浏览器模式仍能打开节点面板', !(await page.locator('#node-mask').isHidden()));
@@ -580,10 +607,221 @@ function exePath() {
   await page.keyboard.press('Escape');
   await page.waitForTimeout(120);
 
+  /* --- 15. 群机器人渠道（只能发）：桌面 bridge mock，不联系真实群 --- */
+  const hookPage = await browser.newPage({ viewport: { width: 1200, height: 820 } });
+  const hookErrors = [];
+  hookPage.on('pageerror', (e) => hookErrors.push(e.message));
+  await hookPage.addInitScript(() => {
+    const state = {
+      version: 6, activeId: 'bot_hook', configOpen: true, view: 'chat',
+      bots: [{
+        id: 'bot_hook', name: '推送助手', color: '#5b8cff', avatar: 'orbit', model: 'grok-4', temperature: 0.7,
+        persona: '', channels: {},
+        messages: [], files: [], skills: [], memory: { profile: '', journal: [] }, summary: null
+      }],
+      shared: { files: [], skills: [] }
+    };
+    window.__openbotMockState = state;
+    window.__hookCalls = { bind: [], send: [], unbind: [], push: [] };
+    window.__hookPush = true;
+    const noop = () => {};
+    const hookStatus = () => {
+      const b = window.__openbotMockState.bots[0];
+      const w = (b.channels || {}).webhook;
+      if (!w || !w.connected) return { [b.id]: { botId: b.id, running: false, chats: 0, messages: 0, lastActive: 0, lastError: '', webhook: null } };
+      return { [b.id]: { botId: b.id, running: false, chats: 0, messages: 0, lastActive: 0, lastError: '',
+        webhook: { platform: w.platform, label: '飞书群机器人', name: w.name || '飞书群机器人', inbound: false,
+          target: 'https://open.feishu.cn/open-apis/bot/v2/hook', missing: false, addedAt: Date.now(), lastSentAt: 0, lastError: '',
+          pushTasks: window.__hookPush, pushCount: 0, lastPushAt: 0, lastPushError: '' } } };
+    };
+    window.grokbot = {
+      isDesktop: true,
+      loadState: async () => window.__openbotMockState,
+      saveState: async (next) => { window.__openbotMockState = next; return { ok: true }; },
+      getConfig: async () => ({ hasKey: false, apiKeyMasked: '', baseUrl: 'https://api.x.ai/v1', source: 'none' }),
+      channelStatus: async () => hookStatus(),
+      getChannelAccess: async () => ({ ok: true, allowedChatIds: [] }),
+      bindWebhook: async (botId, payload) => {
+        window.__hookCalls.bind.push({ botId, platform: payload && payload.platform, url: payload && payload.url });
+        return { ok: true, platform: payload && payload.platform, label: '飞书群机器人', name: '飞书群机器人',
+          inbound: false, target: 'https://open.feishu.cn/open-apis/bot/v2/hook', missing: false,
+          addedAt: Date.now(), lastSentAt: 0, lastError: '' };
+      },
+      sendWebhook: async (botId, text) => { window.__hookCalls.send.push({ botId, text }); return { ok: true, parts: 1 }; },
+      setWebhookPush: async (botId, enabled) => {
+        window.__hookCalls.push.push({ botId, enabled });
+        window.__hookPush = enabled !== false;
+        return { ok: true, pushTasks: window.__hookPush };
+      },
+      unbindWebhook: async (botId) => { window.__hookCalls.unbind.push(botId); return { ok: true }; },
+      listTasks: async () => ({ ok: true, tasks: [] }),
+      onDelta: noop, onDone: noop, onError: noop, onStatus: noop,
+      onChannelStatus: noop, onChannelMessage: noop, onTaskUpdate: noop, onTaskPush: noop
+    };
+  });
+  await hookPage.goto(FILE, { waitUntil: 'load' });
+  await hookPage.waitForTimeout(450);
+  await hookPage.click('#toggle-config');
+  await hookPage.locator('#config-panel details').evaluateAll(els=>els.forEach(e=>e.open=true));
+  check('桌面模式下群机器人给出平台选择与地址输入',
+    await hookPage.locator('#ch-hook-platform').count() === 1 &&
+    await hookPage.locator('#ch-hook-url').count() === 1 &&
+    /\u53ea\u80fd\u53d1/.test(await hookPage.locator('#config-panel').innerText()));
+  await hookPage.selectOption('#ch-hook-platform', 'feishu');
+  await hookPage.fill('#ch-hook-url', 'https://open.feishu.cn/open-apis/bot/v2/hook/fixture-key');
+  await hookPage.click('#ch-hook-connect');
+  await hookPage.waitForTimeout(320);
+  const hookBind = await hookPage.evaluate(() => window.__hookCalls.bind);
+  check('绑定把平台与地址原样交给主进程（地址不写进 bots.json）',
+    hookBind.length === 1 && hookBind[0].platform === 'feishu' &&
+    hookBind[0].url === 'https://open.feishu.cn/open-apis/bot/v2/hook/fixture-key' &&
+    await hookPage.evaluate(() => {
+      const b = window.__openbotMockState.bots[0];
+      const raw = JSON.stringify(b);
+      return raw.indexOf('fixture-key') < 0 && !!(b.channels && b.channels.webhook && b.channels.webhook.connected);
+    }));
+  const hookPanel = await hookPage.locator('#config-panel').innerText();
+  check('绑定后显示「已绑定 · 只能发」与脱敏地址',
+    /已绑定 \u00b7 只能发/.test(hookPanel) &&
+    hookPanel.includes('https://open.feishu.cn/open-apis/bot/v2/hook') &&
+    !hookPanel.includes('fixture-key'));
+  check('侧栏把这个 bot 算作 1 个渠道',
+    /1 \u4e2a\u6e20\u9053/.test(await hookPage.locator('.bot-item.active').innerText()));
+  // 派单推送开关：绑群之后界面上要能看见它现在开着，并且关掉是一次真实 IPC
+  const hookPanelBound = await hookPage.locator('#config-panel').innerText();
+  check('绑定后可见「派单结束推送到群」，默认是开',
+    /\u6d3e\u5355\u7ed3\u675f\u63a8\u9001\u5230\u7fa4/.test(hookPanelBound) &&
+    /\u5f00/.test(await hookPage.locator('#ch-hook-push-state').innerText()) &&
+    await hookPage.locator('#ch-hook-push').count() === 1);
+  await hookPage.click('#ch-hook-push');
+  await hookPage.waitForTimeout(320);
+  const pushToggle = await hookPage.evaluate(() => ({ calls: window.__hookCalls.push, flag: window.__hookPush }));
+  check('关掉派单推送走主进程一次，并且界面如实变成「关」',
+    pushToggle.calls.length === 1 && pushToggle.calls[0].botId === 'bot_hook' && pushToggle.calls[0].enabled === false &&
+    pushToggle.flag === false &&
+    /\u5173/.test(await hookPage.locator('#ch-hook-push-state').innerText()) &&
+    /\u5df2\u5173\u95ed/.test(await hookPage.locator('#ch-hook-push-note').innerText()));
+  await hookPage.screenshot({ path: path.join(DOCS, 'app-webhook-v1.png') });
+  await hookPage.click('#ch-hook-test');
+  await hookPage.waitForTimeout(320);
+  const hookSend = await hookPage.evaluate(() => window.__hookCalls.send);
+  check('发测试消息走主进程，并提示已经发到群里',
+    hookSend.length === 1 && hookSend[0].botId === 'bot_hook' && hookSend[0].text.length > 0 &&
+    /\u5df2\u53d1\u5230\u7fa4\u91cc/.test(await hookPage.locator('#toast').innerText()));
+  await hookPage.click('#ch-hook-disconnect');
+  await hookPage.waitForTimeout(320);
+  const hookAfter = await hookPage.evaluate(() => ({
+    calls: window.__hookCalls.unbind,
+    channels: window.__openbotMockState.bots[0].channels
+  }));
+  check('解绑后回到未绑定态，并把渠道从 bot 上摘掉',
+    hookAfter.calls.length === 1 && !hookAfter.channels.webhook &&
+    await hookPage.locator('#ch-hook-url').count() === 1);
+  check('群机器人 bridge mock 无运行时错误', hookErrors.length === 0);
+  await hookPage.close();
+
+  /* --- 15b. 派单推送的 Telegram 出口：目标会话 + 群优先口径 + 积压重投 --- */
+  const tgPushPage = await browser.newPage({ viewport: { width: 1200, height: 900 } });
+  const tgPushErrors = [];
+  tgPushPage.on('pageerror', (e) => tgPushErrors.push(e.message));
+  await tgPushPage.addInitScript(() => {
+    const state = {
+      version: 6, activeId: 'bot_tg', configOpen: true, view: 'chat',
+      bots: [{
+        id: 'bot_tg', name: '手机助手', color: '#5b8cff', avatar: 'orbit', model: 'grok-4', temperature: 0.7,
+        persona: '', channels: { telegram: { connected: true, username: 'openbot_bot' }, webhook: { connected: true, platform: 'wecom', name: '值班群' } },
+        messages: [], files: [], skills: [], memory: { profile: '', journal: [] }, summary: null
+      }],
+      shared: { files: [], skills: [] }
+    };
+    window.__openbotMockState = state;
+    window.__tgPushOn = false;
+    window.__tgPushTarget = '';
+    window.__tgPushCalls = [];
+    window.__tgRetryCalls = 0;
+    const noop = () => {};
+    const status = () => {
+      const on = window.__tgPushOn;
+      return {
+        bot_tg: {
+          botId: 'bot_tg', running: true, username: 'openbot_bot', chats: 2, messages: 5, lastActive: Date.now(), lastError: '',
+          webhook: { platform: 'wecom', label: '企业微信群机器人', name: '值班群', inbound: false,
+            target: 'https://qyapi.weixin.qq.com/cgi-bin/webhook/send', missing: false, addedAt: Date.now(),
+            lastSentAt: 0, lastError: '', pushTasks: true, pushCount: 0, lastPushAt: 0, lastPushError: '' },
+          push: {
+            channel: on ? 'webhook' : '',
+            target: '', label: '值班群', text: on ? '群机器人「值班群」' : '通知出口都关着',
+            reason: on ? '' : 'off', blocked: '', candidates: on ? ['webhook', 'telegram'] : [],
+            pending: on ? 1 : 0, lastError: '', lastAt: 0,
+            webhook: { enabled: true, count: 0, lastError: '' },
+            telegram: { enabled: on, count: 0, lastError: '' }
+          },
+          telegramPush: {
+            bound: true, pushTasks: on, enabled: on, chatId: '123456789', chosen: window.__tgPushTarget, auto: !window.__tgPushTarget,
+            chats: [
+              { chatId: '123456789', title: '老王', updatedAt: Date.now() },
+              { chatId: '-100999', title: '值班群', updatedAt: Date.now() - 60000 }
+            ],
+            available: true
+          }
+        }
+      };
+    };
+    window.grokbot = {
+      isDesktop: true,
+      loadState: async () => window.__openbotMockState,
+      saveState: async (next) => { window.__openbotMockState = next; return { ok: true }; },
+      getConfig: async () => ({ hasKey: false, apiKeyMasked: '', baseUrl: 'https://api.x.ai/v1', source: 'none' }),
+      channelStatus: async () => status(),
+      getChannelAccess: async () => ({ ok: true, allowedChatIds: ['123456789'] }),
+      setTelegramPush: async (botId, req) => {
+        window.__tgPushCalls.push({ botId, req: req || null });
+        if (req && req.enabled !== undefined) window.__tgPushOn = req.enabled !== false;
+        if (req && req.chatId !== undefined) window.__tgPushTarget = req.chatId;
+        return { ok: true, pushTasks: window.__tgPushOn, chatId: window.__tgPushTarget, route: {} };
+      },
+      retryPush: async () => { window.__tgRetryCalls += 1; return { ok: true, tried: 1, sent: 1, dead: 0 }; },
+      listTasks: async () => ({ ok: true, tasks: [] }),
+      onDelta: noop, onDone: noop, onError: noop, onStatus: noop,
+      onChannelStatus: noop, onChannelMessage: noop, onTaskUpdate: noop, onTaskPush: noop
+    };
+  });
+  await tgPushPage.goto(FILE, { waitUntil: 'load' });
+  await tgPushPage.waitForTimeout(450);
+  await tgPushPage.click('#toggle-config');
+  await tgPushPage.locator('#config-panel details').evaluateAll(els=>els.forEach(e=>e.open=true));
+  check('Telegram 渠道卡里有「派单结束推到 Telegram」，默认关并说明不推手机',
+    await tgPushPage.locator('#ch-tg-push').count() === 1 &&
+    /\u6d3e\u5355\u7ed3\u675f\u63a8\u5230 Telegram/.test(await tgPushPage.locator('#config-panel').innerText()) &&
+    /\u5173/.test(await tgPushPage.locator('#ch-tg-push-state').innerText()) &&
+    /\u53ea\u5728 App \u91cc\u7559\u4e00\u6761/.test(await tgPushPage.locator('#ch-tg-push-note').innerText()));
+  await tgPushPage.click('#ch-tg-push');
+  await tgPushPage.waitForTimeout(320);
+  const tgPushOn = await tgPushPage.evaluate(() => window.__tgPushCalls[0]);
+  check('打开开关把「跟随最近活跃会话」交给主进程（不猜一个没说过话的 id）',
+    tgPushOn && tgPushOn.botId === 'bot_tg' && tgPushOn.req.enabled === true && tgPushOn.req.chatId === '');
+  const tgPushNoteOn = await tgPushPage.locator('#ch-tg-push-note').innerText();
+  check('群机器人也开着时，当场说清「群优先、不会改投」',
+    /\u7fa4\u673a\u5668\u4eba\u73b0\u5728\u4f18\u5148/.test(tgPushNoteOn) && /\u4e0d\u4f1a\u6539\u6295/.test(tgPushNoteOn));
+  await tgPushPage.selectOption('#ch-tg-push-target', '-100999');
+  await tgPushPage.waitForTimeout(320);
+  const tgTargetCall = await tgPushPage.evaluate(() => window.__tgPushCalls[window.__tgPushCalls.length - 1]);
+  check('换目标会话是一次真实 IPC，只传 chatId 不动开关',
+    tgTargetCall && tgTargetCall.req.chatId === '-100999' && tgTargetCall.req.enabled === undefined);
+  check('有积压时显示「正在重投」，并能立刻重试一次',
+    /\u6b63\u5728\u91cd\u6295/.test(await tgPushPage.locator('#ch-tg-push-pending').innerText()));
+  await tgPushPage.click('#ch-tg-push-retry');
+  await tgPushPage.waitForTimeout(320);
+  check('点「立刻重试」走主进程一次',
+    await tgPushPage.evaluate(() => window.__tgRetryCalls === 1));
+  check('Telegram 推送出口 mock 无运行时错误', tgPushErrors.length === 0);
+  await tgPushPage.close();
+
   await page.evaluate(() => localStorage.clear());
   await page.reload({ waitUntil: 'load' });
   await page.waitForTimeout(450);
   await shot('app-chat-v1.png');
+  await page.click('#header-more-toggle');
   await page.click('#btn-ctx');
   await page.waitForTimeout(180);
   await shot('app-context-v1.png');

@@ -1,0 +1,189 @@
+/* A quiet workbench: surfaces group content; only primary actions carry weight. */
+:root{--bg:#fafafa;--bg-side:#f3f3f5;--bg-panel:#f7f7f8;--border:#e1e1e6;--border-soft:#ededf0;--bg-hover:#ebebee;--mac-inset:#f0f0f3}
+@media(prefers-color-scheme:dark){:root{--bg:#222224;--bg-side:#252527;--bg-panel:#272729;--border:#444449;--border-soft:#323236;--bg-hover:#353538;--mac-inset:#2c2c30}}
+#sidebar{border-right-color:var(--border-soft)}
+#bot-header{background:var(--bg);border-bottom-color:transparent}
+#bot-header .hd-sub{display:none}
+#bot-header #llm-badge{background:transparent;padding:0 4px;color:var(--text-3);font-size:11px}
+#bot-header .view-switch{border-color:transparent;background:transparent;padding:0;gap:2px}
+#bot-header .view-tab.on{background:var(--mac-inset);box-shadow:none}
+.btn,.org-close{border-color:transparent;background:transparent;color:var(--text-2)}
+.btn:hover,.org-close:hover{background:var(--bg-hover);border-color:transparent;color:var(--text)}
+.btn.primary{background:var(--mac-action);border-color:var(--mac-action);color:#fff}
+.btn.danger{color:var(--danger);border-color:transparent}
+.side-action,.new-bot-btn{border-color:transparent;background:transparent;margin:2px 14px;color:var(--text-2)}
+.side-action:hover,.new-bot-btn:hover{border-color:transparent;background:var(--bg-hover)}
+.new-bot-btn{margin-bottom:18px}
+.side-footer{border:0}
+.side-footer:has(#browser-demo-note[hidden]){display:none}
+#config-panel{background:var(--bg-panel);border-left-color:var(--border-soft)}
+.composer{background:var(--mac-inset);border-color:transparent;box-shadow:none}
+.composer:focus-within{border-color:transparent;box-shadow:inset 0 -2px var(--accent)}
+.composer #chat-input:focus-visible{outline:none}
+.composer-tools button{background:transparent}
+#companion-bar{background:transparent;border:0;padding-top:0;padding-bottom:4px}
+#companion-bar:has([data-presence="idle"]){display:none}
+.ob-companion-open .ob-avatar{width:28px;height:28px}
+.ob-companion-bar-copy{font-size:12px}
+.ob-companion-bar-status{font-size:11px}
+.header-more{position:relative;flex:0 0 auto;color:var(--text-2)}
+.header-more summary{display:grid;place-items:center;list-style:none;width:32px;height:32px;border-radius:6px;cursor:pointer}
+.header-more summary::-webkit-details-marker{display:none}
+.header-more summary:hover,.header-more[open] summary{background:var(--bg-hover)}
+.header-more summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.header-more-menu{position:absolute;right:0;top:38px;z-index:45;width:174px;padding:5px;background:var(--mac-control);border:1px solid var(--border-soft);border-radius:8px;box-shadow:0 4px 12px rgb(0 0 0 / 10%)}
+#bot-header .header-more-menu .btn{display:flex;justify-content:flex-start;width:100%;padding:8px 10px;gap:8px;border:0;min-height:34px;font-size:12px}
+.header-more #btn-ctx .ob-action-label{position:static;width:auto;height:auto;clip:auto;overflow:visible;white-space:normal}
+.ob-companion-actions button,.ob-companion-next .btn:not(.primary){border-color:transparent;background:transparent}
+.ob-companion-actions button:hover,.ob-companion-next .btn:not(.primary):hover{background:var(--bg-hover)}
+.avatar-option{border-color:transparent;background:transparent}
+.avatar-option:hover{border-color:transparent}
+.avatar-option.selected{border-color:transparent;background:var(--accent-soft)}
+.screen-workspace-row,.screen-bot-row{border-color:transparent}
+.screen-workspace-actions .btn:disabled,.scr-actions .btn:disabled{display:none}
+
+.chat-hint .chip,.hint-action{border-color:transparent;background:transparent;color:var(--text-2)}
+.chat-hint .chip:hover,.hint-action:hover{border-color:transparent;background:var(--bg-hover)}
+.composer-hint{display:none}
+
+/* Low-frequency inspector controls stay behind explicit disclosures. */
+.inspector-disclosure{border:0;margin:0 0 14px;padding:0 0 6px}
+.inspector-disclosure>summary{display:flex;align-items:center;gap:8px;min-height:40px;list-style:none;cursor:pointer;color:var(--text);font-size:12px;font-weight:500;border-radius:5px;padding:3px 2px}
+.inspector-disclosure>summary::-webkit-details-marker{display:none}
+.inspector-disclosure>summary::after{content:"";width:5px;height:5px;flex-shrink:0;border-right:1px solid var(--text-3);border-bottom:1px solid var(--text-3);transform:rotate(-45deg);margin-left:6px;margin-right:4px}
+.inspector-disclosure[open]>summary::after{transform:rotate(45deg)}
+.inspector-disclosure>summary:hover{background:var(--bg-hover)}
+.inspector-disclosure>summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.inspector-title{flex:1}
+.inspector-screen-status{color:var(--text-3);font-size:11px;font-weight:400}
+.inspector-preview{display:inline-flex}.inspector-preview .ob-avatar{width:28px;height:28px}
+.inspector-content{padding-top:10px}
+.inspector-content>.cfg-section{margin-bottom:6px}
+#config-panel>.inspector-disclosure:first-child{margin-bottom:20px}
+#config-panel .inspector-disclosure .screen-workspace{border:0;padding:0;margin-bottom:6px}
+#config-panel .inspector-disclosure .screen-workspace-head{display:none}
+.org-bot-row{width:100%;background:transparent;border:0;border-radius:7px;font:inherit;color:var(--text);text-align:left;cursor:pointer;padding:12px 9px}
+.org-bot-row:hover{background:var(--bg-hover)}
+.org-bot-row:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.org-bot-row .org-row-main{display:flex;flex-direction:column;gap:5px}
+.org-bot-row .org-row-title{font-size:13px;font-weight:500}
+.ob-office-floor{background:transparent;border:0;gap:12px}
+.ob-workstation{border-radius:8px;background:transparent}
+#org-drawer{box-shadow:none;background:var(--bg-panel)}
+.org-head{border-color:transparent}
+.org-tabs{border-color:var(--border-soft)}
+
+/* Shared restraint across settings, spaces, channels and companion views. */
+.modal{border:0;box-shadow:0 3px 14px rgb(0 0 0 / 14%)}
+.ch-row,.conn-row,.ctx-layer,.agent-card,.space-card{border:0;background:transparent;box-shadow:none}
+.ch-row,.conn-row{padding-left:0;padding-right:0}
+.space-card{padding:20px 0;min-height:140px}
+#space-view{gap:8px 32px}
+.space-card.screen-card{border:0}
+.space-item{border-color:transparent;padding-top:9px;padding-bottom:9px}
+.space-item .mini{border:0;background:transparent;color:var(--text-2)}
+.space-item .mini.del{color:var(--danger)}
+.space-add button,.scr-url-row button,.scr-actions button,.screen-workspace-actions .btn{background:transparent;border-color:transparent}
+.space-add button:hover,.scr-url-row button:hover,.scr-actions button:hover{background:var(--bg-hover);border-color:transparent}
+.screen-workspace-preview,.scr-preview{border:0}
+.ctx-layer{padding-left:0;padding-right:0;margin-top:14px}
+.ctx-stat{border:0;background:transparent;padding-left:0;padding-right:0}
+.cfg-note.boundary{border:0;background:transparent;padding-left:0;padding-right:0}
+.ob-companion-modes{border-color:transparent}
+.ob-companion-modes button[aria-pressed="true"]{box-shadow:none}
+.settings-advanced{margin:16px 0 8px}
+.settings-advanced>summary{font-size:12px;color:var(--text-2);cursor:pointer;padding:9px 0}
+.settings-advanced>summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.settings-advanced .btn-row{gap:5px;margin-top:8px}
+/* Show only the current region's secondary actions; selected modes stay visible. */
+@media(hover:hover) and (pointer:fine){
+  .space-item .mini:not(.on),
+  .composer-tools button:not([aria-expanded="true"]):not([aria-pressed="true"]){opacity:0;pointer-events:none;transition:opacity 120ms ease-out}
+  .space-item:is(:hover,:focus-within) .mini,
+  .chat-input-bar:is(:hover,:focus-within) .composer-tools button{opacity:1;pointer-events:auto}
+}
+@media(any-pointer:coarse){
+  .space-item .mini:not(.on),
+  .composer-tools button:not([aria-expanded="true"]):not([aria-pressed="true"]){opacity:1;pointer-events:auto}
+}
+@media(prefers-reduced-motion:reduce){
+  .space-item .mini:not(.on),
+  .composer-tools button:not([aria-expanded="true"]):not([aria-pressed="true"]){transition:none}
+}
+.scr-actions button:disabled{display:none}
+.scr-url-row:has(#scr-text:disabled),.screen-workspace-input:has(input:disabled){display:none}
+.screen-card[data-screen-empty="true"]{min-height:0}
+.screen-card[data-screen-empty="true"] .scr-body{grid-template-columns:minmax(0,1fr)}
+.screen-card[data-screen-empty="true"] .scr-preview,.screen-card[data-screen-empty="true"] .screen-owner,.screen-card[data-screen-empty="true"] .scr-left>.scr-meta:last-child{display:none}
+.screen-card[data-screen-empty="true"] .scr-left{max-width:650px}
+.runtime-health{border:0;background:transparent;border-radius:0;padding:0;margin:12px 0 16px;box-shadow:none}
+.runtime-health-details>summary{display:flex;align-items:center;gap:10px;min-height:38px;list-style:none;cursor:pointer;border-radius:5px}
+.runtime-health-details>summary::-webkit-details-marker{display:none}
+.runtime-health-details>summary::after{content:"";width:5px;height:5px;flex:0 0 5px;border-right:1px solid var(--text-3);border-bottom:1px solid var(--text-3);transform:rotate(-45deg);margin-right:4px}
+.runtime-health-details[open]>summary::after{transform:rotate(45deg)}
+.runtime-health-details>summary:hover{background:var(--bg-hover)}
+.runtime-health-details>summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.runtime-health-title{flex:1;font-size:12px;font-weight:500}
+.runtime-health-status{font-size:12px;white-space:normal;text-align:right}
+.runtime-health-content{padding:8px 0 4px}
+.runtime-health-content .runtime-health-target,.runtime-health-content .runtime-health-meta{font-size:12px;line-height:1.6;color:var(--text-2);overflow-wrap:anywhere}
+.runtime-health-content .runtime-health-target{margin-top:0}
+.runtime-health-content .runtime-health-meta{margin-top:6px}
+.runtime-health-action .btn{padding:5px 0;color:var(--accent);border:0;background:transparent;min-height:32px;box-shadow:none}
+.runtime-health-action .btn:hover{background:transparent;text-decoration:underline;text-underline-offset:3px}
+.runtime-health-reason{font-size:12px;color:var(--text-2);overflow-wrap:anywhere}
+.runtime-health:has([data-health-status="unavailable"]) .runtime-health-reason{color:var(--danger)}
+#config-panel .tool-switch{padding:0;border:0;background:transparent;border-radius:0;box-shadow:none;margin-bottom:20px;gap:9px}
+#config-panel .tool-switch-title{font-size:13px;font-weight:500;line-height:1.5}
+#config-panel .tool-switch-note{font-size:12px;line-height:1.6;margin-top:5px}
+.cfg-harness-row{margin-bottom:12px}
+.inspector-summary-state{font-size:11px;font-weight:400;color:var(--text-3)}
+#cfg-primary:disabled,#cfg-reset-session:disabled{display:none}
+.primary-setting .btn{padding:5px 0;background:transparent;border:0;color:var(--accent);box-shadow:none}
+.primary-setting .btn:hover{background:transparent;text-decoration:underline;text-underline-offset:3px}
+
+/* Dialogs keep the active task in view; optional work has a named entry. */
+.dialog-disclosure{margin:14px 0;border:0}
+.dialog-disclosure>summary{display:flex;align-items:center;gap:8px;min-height:40px;padding:6px 0;list-style:none;font-size:13px;font-weight:500;cursor:pointer;color:var(--text-2);border-radius:5px}
+.dialog-disclosure>summary::-webkit-details-marker{display:none}
+.dialog-disclosure>summary::after{content:"";width:5px;height:5px;flex:0 0 5px;border-right:1px solid currentColor;border-bottom:1px solid currentColor;transform:rotate(-45deg);margin:0 4px 0 auto}
+.dialog-disclosure[open]>summary::after{transform:rotate(45deg)}
+.dialog-disclosure>summary:hover{color:var(--text);background:var(--bg-hover)}
+.dialog-disclosure>summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.disclosure-body{padding-top:12px}
+.disclosure-preview,.disclosure-meta{display:inline-flex;align-items:center;gap:6px;margin-left:auto;font-size:12px;font-weight:400;color:var(--text-3)}
+.dialog-disclosure>summary:has(.disclosure-preview,.disclosure-meta)::after{margin-left:0}
+.disclosure-preview .ob-avatar{width:28px;height:28px}
+.optional-label{margin-left:6px;font-size:12px;font-weight:400;color:var(--text-3)}
+.settings-tabs{display:flex;gap:24px;margin:16px 0 20px}
+.settings-tabs button{border:0;border-bottom:2px solid transparent;background:transparent;color:var(--text-3);font:inherit;font-size:13px;padding:8px 0;cursor:pointer}
+.settings-tabs button:hover{color:var(--text)}
+.settings-tabs button[aria-selected="true"]{border-bottom-color:var(--accent);color:var(--text);font-weight:600}
+.modal.settings-modal{width:500px;display:flex;flex-direction:column;overflow:hidden}
+.settings-panels{min-height:0;overflow:auto;padding:3px 4px}
+.settings-panel[hidden],.settings-model-actions[hidden],.settings-auto-note[hidden]{display:none}
+.settings-section{margin-bottom:24px}
+.settings-section h4{font-size:12px;font-weight:600;color:var(--text-3);margin:0 0 4px}
+.settings-section .preference-switch{border:0;padding:12px 0}
+.settings-section .cfg-row{margin-top:12px;margin-bottom:0}
+.settings-intro{margin-bottom:18px}
+#set-mask .modal-actions{flex:0 0 auto;align-items:center;border:0;margin-top:16px;padding-top:0}
+.settings-model-actions{display:flex;align-items:center;gap:8px}
+.settings-auto-note{margin-right:auto;color:var(--text-3);font-size:12px}
+#node-mask .node-sec{border:0;padding-bottom:12px;margin-bottom:12px}
+#vault-dir{overflow-wrap:anywhere;margin-bottom:8px}
+#task-instruction{min-height:148px;max-height:32vh}
+.task-files{flex-direction:column;gap:6px}
+.task-file{border:0;background:transparent;border-radius:4px;white-space:normal;overflow-wrap:anywhere;align-items:flex-start;line-height:1.6}
+.task-file input{margin-top:3px;flex:0 0 auto}
+#task-note,#set-status{overflow-wrap:anywhere;line-height:1.65}
+.agent-row{border:0;background:transparent;padding:14px 0}
+.agent-tag{background:transparent;border:0;padding:0;color:var(--text-3)}
+.agent-row.dim{opacity:1}
+.agent-row .a-path{overflow-wrap:anywhere;white-space:normal}
+.brand .tag,.runtime-health-meta,.screen-owner,.screen-workspace-meta{font-size:11px}
+@media(min-width:1280px){
+  body:has(#org-drawer:not(.hidden)) #app{width:calc(100% - 520px)}
+  body:has(#org-drawer:not(.hidden)) #config-panel,
+  body:has(#org-drawer:not(.hidden)) #toggle-config{display:none}
+}

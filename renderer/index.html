@@ -591,6 +591,11 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
 </style>
 <link rel="stylesheet" href="openbot-avatars.css">
 <link rel="stylesheet" href="openbot-macos.css">
+<link rel="stylesheet" href="openbot-office.css">
+<link rel="stylesheet" href="openbot-companion.css">
+<link rel="stylesheet" href="openbot-chat-layout.css">
+<link rel="stylesheet" href="openbot-quiet-ui.css">
+<link rel="stylesheet" href="openbot-board.css">
 </head>
 <body>
 <script>if(navigator.userAgent.indexOf('Electron')>-1){document.body.classList.add('desktop');}</script>
@@ -599,13 +604,13 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
     <div class="brand">
       <div class="logo"><svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.4 13 12.6 3" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/><path d="M8.6 13 12.6 8.6" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/></svg></div>
       <div class="name">OpenBot</div>
-      <div class="tag" id="app-ver">v0.0.4</div>
+      <div class="tag" id="app-ver">v0.0.8</div>
     </div>
     <div class="side-label">机器人</div>
     <div id="bot-list"></div>
     <button class="side-action" id="btn-agents">接入本机智能体</button>
     <button class="new-bot-btn" id="btn-new-bot">+ 新建机器人</button>
-    <div class="side-footer">聊天是主场景 · 左侧只管机器人<br>浏览器模式仅供演示；真实接入请用桌面版</div>
+    <div class="side-footer"><span id="browser-demo-note">浏览器模式仅供演示；真实接入请用桌面版</span></div>
   </aside>
   <main id="main">
     <div id="empty-state" class="empty-state hidden">
@@ -615,6 +620,7 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
     </div>
     <div id="workspace" class="hidden">
       <header id="bot-header"></header>
+      <div id="companion-bar" class="ob-companion-bar"></div>
       <div class="work-body">
         <section id="chat-panel">
           <div id="chat-view">
@@ -625,9 +631,14 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
                 <textarea id="chat-input" placeholder="发一句话，试试这个机器人" rows="1"></textarea>
                 <button class="send-btn" id="btn-send" aria-label="发送" title="发送（Enter）"></button>
               </div>
+              <div class="composer-tools" role="toolbar" aria-label="输入与阅读布局">
+                <div class="composer-tools-actions"><button type="button" id="composer-expand" aria-controls="chat-input" aria-expanded="false">展开输入</button><button type="button" id="composer-focus" aria-pressed="false" title="临时收起左右侧栏，退出后恢复">专注对话</button></div>
+                <span class="composer-hint">Enter 发送 · Shift+Enter 换行</span>
+              </div>
             </div>
           </div>
           <div id="space-view" class="hidden"></div>
+          <div id="board-view" class="hidden" aria-label="多 Bot 工作面板"></div>
         </section>
         <aside id="config-panel"></aside>
       </div>
@@ -637,13 +648,15 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
 
 <aside id="org-drawer" class="hidden" aria-label="组织工作展开">
   <div class="org-head">
-    <div><h3>展开工作</h3><div class="org-sub">机器人、任务、浏览器屏幕与审计</div></div>
+    <div><h3>工作区</h3><div class="org-sub">机器人、任务、浏览器屏幕与审计</div></div>
     <div class="header-spacer"></div>
     <label class="org-mode"><input type="checkbox" id="org-minimal"> 极简组织模式</label>
     <button class="org-close" id="org-close" aria-label="关闭工作展开">关闭</button>
   </div>
   <div class="org-tabs" role="tablist">
     <button class="org-tab on" data-org-tab="bots" role="tab">机器人</button>
+    <button class="org-tab" data-org-tab="office" role="tab">办公室</button>
+    <button class="org-tab" data-org-tab="companion" role="tab">伙伴</button>
     <button class="org-tab" data-org-tab="tasks" role="tab">任务</button>
     <button class="org-tab" data-org-tab="screens" role="tab">屏幕</button>
     <button class="org-tab" data-org-tab="audit" role="tab">审计</button>
@@ -654,12 +667,17 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
 <div id="modal-mask" class="hidden">
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="new-bot-title" aria-describedby="new-bot-sub">
     <h3 id="new-bot-title">新建机器人</h3>
-    <div class="m-sub" id="new-bot-sub">一个机器人 = 人设 + 模型 + 渠道。创建后可在右侧随时改。</div>
+    <div class="m-sub" id="new-bot-sub">起个名字，告诉它要做什么。其他设置可以稍后调整。</div>
     <div class="cfg-row"><label class="f" for="m-name">名称</label><input class="t" id="m-name" placeholder="例如：工作助手" maxlength="20"></div>
-    <div class="cfg-row"><label class="f">头像颜色</label><div class="swatches" id="m-colors"></div></div>
-    <div class="cfg-row"><label class="f" id="m-avatar-label">头像角色</label><div class="avatar-picker" id="m-avatars" role="group" aria-labelledby="m-avatar-label"></div><div class="cfg-note">六个 OpenBot 小伙伴，选一个作为默认角色。</div></div>
     <div class="cfg-row"><label class="f" for="m-model">模型</label><select class="t" id="m-model"></select><input class="t model-custom hidden" id="m-model-custom" placeholder="例如：gpt-4.1-mini" maxlength="120"></div>
-    <div class="cfg-row"><label class="f">人设（系统提示词，可稍后补）</label><textarea class="t" id="m-persona" placeholder="用一段话描述这个机器人是谁、怎么说话、边界是什么"></textarea></div>
+    <div class="cfg-row"><label class="f" for="m-persona">职责与说话方式 <span class="optional-label">可稍后填写</span></label><textarea class="t" id="m-persona" placeholder="它擅长什么，怎样帮助你，有什么边界"></textarea></div>
+    <details class="dialog-disclosure" id="m-appearance">
+      <summary>形象与颜色 <span class="disclosure-preview" id="m-appearance-preview"></span></summary>
+      <div class="disclosure-body">
+        <div class="cfg-row"><label class="f" id="m-color-label">头像颜色</label><div class="swatches" id="m-colors" role="group" aria-labelledby="m-color-label"></div></div>
+        <div class="cfg-row"><label class="f" id="m-avatar-label">头像角色</label><div class="avatar-picker" id="m-avatars" role="group" aria-labelledby="m-avatar-label"></div></div>
+      </div>
+    </details>
     <div class="modal-actions">
       <button class="btn" id="m-cancel">取消</button>
       <button class="btn primary" id="m-create">创建机器人</button>
@@ -668,26 +686,40 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
 </div>
 
 <div id="set-mask" class="hidden">
-  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="set-title" aria-describedby="set-sub">
-    <h3 id="set-title">接入模型</h3>
-    <div class="m-sub" id="set-sub">支持 OpenAI 兼容网关与本地网关。Key 只由桌面主进程保存和使用，渲染层永远拿不到明文。</div>
+  <div class="modal settings-modal" role="dialog" aria-modal="true" aria-labelledby="set-title">
+    <h3 id="set-title">设置</h3>
+    <div class="settings-tabs" role="tablist" aria-label="设置分类">
+      <button type="button" id="set-tab-general" role="tab" data-settings-tab="general" aria-controls="set-panel-general" aria-selected="true">通用</button>
+      <button type="button" id="set-tab-model" role="tab" data-settings-tab="model" aria-controls="set-panel-model" aria-selected="false" tabindex="-1">模型接入</button>
+    </div>
+    <div class="settings-panels">
+    <div class="settings-panel" id="set-panel-model" role="tabpanel" aria-labelledby="set-tab-model" hidden>
+    <div class="cfg-note settings-intro" id="set-sub">支持 OpenAI 兼容网关与本地模型。密钥只在桌面端保存和使用。</div>
+    <div class="cfg-row"><label class="f" for="set-profile">API 配置</label><select class="t" id="set-profile" aria-describedby="set-profile-note"><option value="">默认配置</option></select><div class="cfg-note" id="set-profile-note">切换已保存配置；密钥只显示掩码。</div></div>
     <div class="cfg-row"><label class="f" for="set-key">API Key</label><input class="t" type="password" id="set-key" placeholder="留空表示不改，已有 Key 会保留" autocomplete="off"></div>
     <div class="cfg-row"><label class="f" for="set-base">Base URL</label><input class="t" id="set-base" placeholder="https://api.x.ai/v1" inputmode="url" autocomplete="url"></div>
-    <div class="cfg-row"><label class="f" for="set-profile">API 配置</label><select class="t" id="set-profile" aria-describedby="set-profile-note"><option value="">默认配置</option></select><div class="cfg-note" id="set-profile-note">可切换已保存配置；密钥只显示掩码，不会回填。</div></div>
-    <div class="cfg-note" id="set-status">也可以指向任意 OpenAI 兼容网关；本地模型同理。</div>
-    <div class="cfg-section"><div class="cfg-title">聊天显示</div>
+    <div class="cfg-note" id="set-status" role="status" aria-live="polite">也可以指向任意 OpenAI 兼容网关；本地模型同理。</div>
+    </div>
+    <div class="settings-panel" id="set-panel-general" role="tabpanel" aria-labelledby="set-tab-general">
+    <section class="settings-section" aria-labelledby="set-chat-heading"><h4 id="set-chat-heading">聊天显示</h4>
       <label class="preference-switch"><input type="checkbox" id="set-show-progress"><span class="preference-switch-main"><span class="preference-switch-title">显示执行进度</span><span class="preference-switch-note">聊天里显示简短的执行状态；关闭后仍保留错误、审批请求和最终回复。</span></span></label>
       <label class="preference-switch"><input type="checkbox" id="set-show-tool-details"><span class="preference-switch-main"><span class="preference-switch-title">显示工具调用细节</span><span class="preference-switch-note">显示工具调用摘要、结果与审批参数；默认隐藏，审批目的和风险始终保留。</span></span></label>
-    </div>
-    <div class="btn-row tools">
+    </section>
+    <section class="settings-section" aria-labelledby="set-companion-heading"><h4 id="set-companion-heading">陪伴</h4>
+    <label class="preference-switch"><input type="checkbox" id="set-desktop-companion"><span class="preference-switch-main"><span class="preference-switch-title">桌面悬浮伙伴</span><span class="preference-switch-note">跟随当前 Bot，收起不会停止任务。仅桌面版可用。</span></span></label>
+    <div class="cfg-row"><label class="f" for="set-companion-mode">陪伴方式</label><select class="t" id="set-companion-mode" aria-describedby="set-companion-mode-note"><option value="quiet">安静 · 收起陪伴条，停止角色动画</option><option value="natural">自然 · 轻动作，简短回应</option><option value="lively">活泼 · 探头、轻摆和俏皮短句</option></select><div class="cfg-note" id="set-companion-mode-note">只改变界面互动，不改变 Bot 人设、模型或权限。</div></div>
+    </section>
+    <details class="settings-advanced"><summary>共享与迁移</summary><div class="btn-row tools">
       <button class="btn" id="set-node">云上节点 / 共享仓库</button>
       <button class="btn" id="set-fleet-export">导出配置包</button>
       <button class="btn" id="set-fleet-import">导入配置包</button>
+    </div></details>
+    </div>
     </div>
     <div class="modal-actions">
-      <button class="btn" id="set-test">测试连接</button>
-      <button class="btn" id="set-save">保存</button>
-      <button class="btn primary" id="set-close">关闭</button>
+      <span class="settings-auto-note" id="set-auto-note">偏好更改即时生效</span>
+      <div class="settings-model-actions" id="set-model-actions" hidden><button class="btn" id="set-test">测试连接</button><button class="btn primary" id="set-save">保存</button></div>
+      <button class="btn" id="set-close">关闭</button>
     </div>
   </div>
 </div>
@@ -701,7 +733,7 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
       <div id="ctx-layers"></div>
     </div>
     <div class="modal-actions">
-      <button class="btn primary" id="ctx-close">关闭</button>
+      <button class="btn" id="ctx-close">关闭</button>
     </div>
   </div>
 </div>
@@ -722,13 +754,15 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
 
 <div id="task-mask" class="hidden">
   <div class="modal task-modal" role="dialog" aria-modal="true" aria-labelledby="task-title-heading" aria-describedby="task-sub">
-    <h3 id="task-title-heading">派个活给执行层</h3>
-    <div class="m-sub" id="task-sub">只在桌面版调用本机智能体；浏览器演示不会派出任务。技能卡只作为上下文说明，不会被当作工具执行。</div>
-    <div class="cfg-row"><label class="f">执行者（一次性调用，跑完就退）</label><select class="t" id="task-agent"></select></div>
-    <div class="cfg-row"><label class="f">任务名（会出现在会话与产出文件名里）</label><input class="t" id="task-title" placeholder="例如：调研三家竞品的定价" maxlength="60"></div>
-    <div class="cfg-row"><label class="f">要它做什么</label><textarea class="t" id="task-instruction" placeholder="写清交付物：要什么结果、写到哪、什么算做完"></textarea></div>
-    <div class="cfg-row"><label class="f">随任务带上这些文件（可选）</label><div class="task-files" id="task-files"></div></div>
-    <div class="cfg-note" id="task-note">跑在这个 bot 自己的工作目录下，结果回写会话，结论进记忆。</div>
+    <h3 id="task-title-heading">委派任务</h3>
+    <div class="m-sub" id="task-sub">交给本机智能体执行，结果会回到这个对话。</div>
+    <div class="cfg-row"><label class="f" for="task-instruction">要它做什么</label><textarea class="t" id="task-instruction" placeholder="写清交付物：要什么结果、写到哪、什么算做完"></textarea></div>
+    <div class="cfg-row"><label class="f" for="task-agent">执行者</label><select class="t" id="task-agent"></select></div>
+    <details class="dialog-disclosure" id="task-options"><summary>任务名称与附件 <span class="disclosure-meta" id="task-options-summary">可选</span></summary><div class="disclosure-body">
+      <div class="cfg-row"><label class="f" for="task-title">任务名称</label><input class="t" id="task-title" placeholder="留空时从任务描述生成" maxlength="60"></div>
+      <div class="cfg-row"><label class="f">附带文件</label><div class="task-files" id="task-files"></div></div>
+    </div></details>
+    <div class="cfg-note" id="task-note" role="status" aria-live="polite">跑在这个 bot 自己的工作目录下，结果回写会话，结论进记忆。</div>
     <div class="modal-actions">
       <button class="btn" id="task-cancel">取消</button>
       <button class="btn primary" id="task-start">派出去</button>
@@ -753,8 +787,8 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
         </div>
       </div>
 
-      <div class="node-sec">
-        <div class="node-hd">共享仓库 <span class="node-hint" id="vault-dir"></span></div>
+      <details class="dialog-disclosure" id="node-vault"><summary>共享仓库</summary><div class="disclosure-body">
+        <div class="node-hint" id="vault-dir"></div>
         <div class="cfg-note">指一个多台设备都能拿到的目录：网盘同步目录（iCloud / 坚果云 / Dropbox）或 NAS 挂载点。同名不同内容不覆盖，另存一份。</div>
         <div id="vault-list" class="vault-list"></div>
         <div class="btn-row">
@@ -766,10 +800,9 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
           <select class="t" id="vault-file" aria-label="选择机器人文件"></select>
           <button class="btn" id="vault-add">加入共享</button>
         </div>
-      </div>
+      </div></details>
 
-      <div class="node-sec">
-        <div class="node-hd">配置包 · 换电脑 / 换节点</div>
+      <details class="dialog-disclosure" id="node-transfer"><summary>配置迁移</summary><div class="disclosure-body">
         <div class="cfg-note">带走人设、模型、技能与记忆；凭据不进包。导入默认不覆盖本机数据，同名会生成副本。</div>
         <div class="btn-row">
           <button class="btn" id="fleet-export">导出配置包</button>
@@ -778,10 +811,10 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
           <button class="btn" id="fleet-pull">从节点拉取</button>
         </div>
         <div class="cfg-note" id="fleet-status"></div>
-      </div>
+      </div></details>
     </div>
     <div class="modal-actions">
-      <button class="btn primary" id="node-close">关闭</button>
+      <button class="btn" id="node-close">关闭</button>
     </div>
   </div>
 </div>
@@ -789,8 +822,16 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
 <div id="toast" role="status" aria-live="polite"></div>
 
 <script src="../src/context.js"></script>
+<script src="../src/board-layout.js"></script>
 <script src="openbot-avatars.js"></script>
+<script src="openbot-chat-layout.js"></script>
+<script src="openbot-inspector.js"></script>
+<script src="openbot-dialogs.js"></script>
+<script src="openbot-presence.js"></script>
+<script src="openbot-companion.js"></script>
 <script src="openbot-icons.js"></script>
+<script src="openbot-canvas.js"></script>
+<script src="openbot-board.js"></script>
 
 <script>
 (function(){
@@ -806,12 +847,14 @@ var MODELS = [
   { id:'custom', label:'自定义模型' }
 ];
 var COLORS = ['#5b8cff','#8b5cf6','#0ea5a4','#f59e0b','#ec4899','#22c55e','#ef4444','#64748b'];
+var COLOR_LABELS = ['蓝色','紫色','青色','橙色','粉色','绿色','红色','灰色'];
 var CH_LABEL = { telegram:'Telegram' };
 var CH_PLACEHOLDER = { telegram:'BotFather 分配的 Token' };
 var CTX = window.GrokContext;
 var bridge = window.grokbot || null;
+if (bridge) document.getElementById('browser-demo-note').hidden = true;
 
-var state = { bots:[], activeId:null, primaryBotId:null, configOpen:true, orgMinimal:false, showProgress:true, showToolDetails:false, modalColor:COLORS[0], modalAvatar:'orbit', view:'chat', shared:{files:[],skills:[]} };
+var state = { bots:[], activeId:null, primaryBotId:null, configOpen:false, orgMinimal:false, showProgress:true, showToolDetails:false, companionMode:'natural', modalColor:COLORS[0], modalAvatar:'orbit', view:'chat', boardLayout:'grid', boardDrafts:{}, shared:{files:[],skills:[]} };
 var cfg = { hasKey:false, apiKeyMasked:'', baseUrl:'https://api.x.ai/v1', source:'none', summaryModel:'grok-3-mini', profiles:[], activeProfileId:'' };
 var chStatus = {};   // botId -> 主进程回报的渠道运行状态
 var tgAccess = {};   // botId -> 主进程保存的 Telegram Chat ID 白名单
@@ -844,6 +887,145 @@ var orgTab = 'bots';
 var orgAudit = { events:[], usage:null, runs:[] };
 var toolApprovalsByBot = Object.create(null);
 var toolEventsByBot = Object.create(null);
+var presenceOutcomes = Object.create(null);
+var officePresenceSignature = '';
+var presenceTaskEpoch = Object.create(null);
+var boardNotices = Object.create(null);
+state.boardCanvas = window.OpenBotCanvasLayout.normalize(null,[]);
+
+function refreshBoard(){ if (window.OpenBotBoard) window.OpenBotBoard.refresh(); }
+function normalizeBoardDrafts(value){
+  var out = Object.create(null);
+  state.bots.forEach(function(b){ if (value && Object.prototype.hasOwnProperty.call(value,b.id) && typeof value[b.id] === 'string') out[b.id] = value[b.id]; });
+  return out;
+}
+function refreshBoardScreens(){
+  if (state.view !== 'board' || document.hidden || !window.OpenBotBoard) return;
+  window.OpenBotBoard.visibleBotIds().forEach(function(id){
+    var b=botById(id),st=screenFor(id);
+    if (b && st.running && !st.captureLoading && (!st.capturedAt || now()-st.capturedAt>2000)) screenTakeShot(b,false);
+  });
+}
+
+function presenceFor(botId){
+  return window.OpenBotPresence.summarize(botId, {
+    tasks:taskCache || [], pending:pendingFor(botId),
+    approvals:toolApprovalsByBot[botId] || [], outcome:presenceOutcomes[botId]
+  });
+}
+var companionReactions = Object.create(null);
+var companionClicks = Object.create(null);
+var companionBarSignature = '';
+var companionPanelSignature = '';
+var companionLastTouch = 0;
+var desktopCompanionState = {enabled:false,available:false};
+var desktopCompanionBusy = false;
+
+function companionAvatar(bot,pose){
+  return window.OpenBotAvatars.markup(bot.avatar, safeColor(bot.color), {size:'companion',pose:pose || presenceFor(bot.id).status});
+}
+function companionReaction(botId){
+  var reaction = companionReactions[botId];
+  if (reaction && reaction.until > now()) return reaction;
+  delete companionReactions[botId];
+  return null;
+}
+function refreshCompanion(){
+  if (!window.OpenBotCompanion) return;
+  var mode = window.OpenBotCompanion.normalizeMode(state.companionMode);
+  document.body.dataset.companionMode = mode;
+  var bot = activeBot();
+  var presence = bot ? presenceFor(bot.id) : null;
+  var key = JSON.stringify([bot && bot.id,bot && bot.name,bot && bot.avatar,bot && bot.color,presence,mode]);
+  var bar = $('#companion-bar');
+  if (bar && key !== companionBarSignature){
+    var refocus = bar.contains(document.activeElement);
+    companionBarSignature = key;
+    bar.innerHTML = window.OpenBotCompanion.bar(bot, presence, companionAvatar, mode);
+    if (refocus && bar.firstElementChild) bar.firstElementChild.focus({preventScroll:true});
+  }
+  var drawer = $('#org-drawer');
+  if (!drawer || drawer.classList.contains('hidden') || orgTab !== 'companion') return;
+  var panelKey = key + JSON.stringify([bot ? companionReaction(bot.id) : null,desktopCompanionState,desktopCompanionBusy]);
+  if (panelKey !== companionPanelSignature){ companionPanelSignature = panelKey; renderOrgDrawer(); }
+}
+function applyDesktopCompanionStatus(value){
+  desktopCompanionState = {enabled:!!(value && value.enabled),available:!!(value && value.available)};
+  syncDisplayPreferences(); refreshCompanion();
+}
+function setDesktopCompanionEnabled(enabled){
+  if (!bridge || !bridge.setDesktopCompanion){ toast('桌面伙伴需要在桌面版中开启'); return; }
+  if (desktopCompanionBusy) return;
+  desktopCompanionBusy = true; syncDisplayPreferences(); refreshCompanion();
+  Promise.resolve(bridge.setDesktopCompanion(!!enabled)).then(applyDesktopCompanionStatus).catch(function(e){
+    toast((e && e.message) || '桌面伙伴暂时无法打开');
+  }).then(function(){ desktopCompanionBusy = false; syncDisplayPreferences(); refreshCompanion(); });
+}
+function setCompanionMode(value){
+  state.companionMode = window.OpenBotCompanion.normalizeMode(value);
+  save(); syncDisplayPreferences(); refreshCompanion(); renderOrgDrawer();
+}
+function onCompanionClick(event){
+  var mode = event.target.closest('[data-companion-mode]');
+  if (mode && mode.closest('.ob-companion')) { setCompanionMode(mode.dataset.companionMode); return; }
+  var button = event.target.closest('[data-companion-action]');
+  if (!button || !button.closest('.ob-companion, .ob-companion-bar')) return;
+  var action = button.dataset.companionAction;
+  if (action === 'open'){ orgTab = 'companion'; openOrgDrawer(); return; }
+  if (action === 'desktop'){ setDesktopCompanionEnabled(!desktopCompanionState.enabled); return; }
+  var bot = activeBot();
+  if (!bot) return;
+  if (action === 'chat' || action === 'unstick'){
+    state.view = 'chat'; closeOrgDrawer(); renderAll();
+    var input = $('#chat-input');
+    if (action === 'unstick'){
+      if (!input.value.trim()) input.value = '帮我把眼前这件事拆成一个最小、可以马上开始的步骤。';
+      window.OpenBotChatLayout.resize();
+      toast('先写在输入框里，确认后再发送');
+    }
+    input.focus(); return;
+  }
+  if (now() - companionLastTouch < 250) return;
+  var count = companionClicks[bot.id] || 0;
+  var reaction = window.OpenBotCompanion.react(action,count);
+  if (!reaction) return;
+  companionLastTouch = now();
+  companionClicks[bot.id] = count + 1;
+  companionReactions[bot.id] = {text:reaction.text,pose:reaction.pose,until:now()+reaction.ttl};
+  refreshCompanion();
+}
+function onCompanionPointer(event){
+  var stage = event.target.closest('.ob-companion-stage');
+  if (!stage || state.companionMode === 'quiet' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  var r = stage.getBoundingClientRect();
+  stage.style.setProperty('--ob-gaze-x', (Math.max(-1,Math.min(1,(event.clientX-r.left-r.width/2)/(r.width/2)))*4)+'px');
+  stage.style.setProperty('--ob-gaze-y', (Math.max(-1,Math.min(1,(event.clientY-r.top-r.height/2)/(r.height/2)))*3)+'px');
+}
+function resetCompanionPointer(event){
+  var stage = event.target.closest('.ob-companion-stage');
+  if (stage && !stage.contains(event.relatedTarget)){
+    stage.style.removeProperty('--ob-gaze-x'); stage.style.removeProperty('--ob-gaze-y');
+  }
+}
+
+function refreshPresence(){
+  if (!window.OpenBotPresence || document.hidden) return;
+  refreshBoard();
+  refreshCompanion();
+  Array.prototype.forEach.call(document.querySelectorAll('#bot-list .bot-item, #bot-header'), function(el){
+    var id = el.dataset.id || state.activeId;
+    if (!id) return;
+    var p = presenceFor(id);
+    var avatar = el.querySelector('.ob-avatar');
+    if (avatar){ avatar.dataset.presence = p.status; avatar.title = p.label; window.OpenBotAvatars.setExpression(avatar,p.status); }
+    if (el.classList.contains('bot-item')) el.setAttribute('aria-label', '切换到 '+((botById(id)||{}).name || '')+'，'+p.label);
+  });
+  var drawer = $('#org-drawer');
+  if (!drawer || drawer.classList.contains('hidden') || (orgTab !== 'office' && orgTab !== 'bots')) return;
+  var signature = JSON.stringify(state.bots.map(function(b){ return [b.id,b.name,b.avatar,b.color,presenceFor(b.id)]; }).concat([state.activeId,orgTab]));
+  if (signature !== officePresenceSignature){ officePresenceSignature = signature; renderOrgDrawer(); }
+}
+
 
 function pendingFor(botId){ return botId ? (pendingByBot[botId] || null) : null; }
 function activePending(){ return activeBot() ? pendingFor(activeBot().id) : null; }
@@ -853,8 +1035,9 @@ function everyPending(){
   return out;
 }
 function setPendingFor(botId, value){
-  if (value) pendingByBot[botId] = value;
+  if (value) { pendingByBot[botId] = value; delete presenceOutcomes[botId]; }
   else delete pendingByBot[botId];
+  refreshPresence();
 }
 function screenFor(botId){
   var id = String(botId || '');
@@ -1175,12 +1358,13 @@ function runtimeHealthHtml(b){
   var checking = h.status === 'checking';
   var disabled = checking || !bridge || typeof bridge.checkRuntimeHealth !== 'function';
   return '<div class="runtime-health" id="cfg-health" aria-labelledby="cfg-health-title" aria-describedby="cfg-health-note" aria-busy="'+(checking?'true':'false')+'">'
-    + '<div class="runtime-health-head"><div><div class="runtime-health-title" id="cfg-health-title">组合健康</div><div class="runtime-health-target" id="cfg-health-target">'+esc(runtimeHealthTargetText(b))+'</div></div>'
-    + '<span class="status runtime-health-status" id="cfg-health-status" role="status" aria-live="polite" aria-atomic="true" data-health-status="'+esc(h.status)+'">'+esc(runtimeHealthStatus(h.status))+'</span></div>'
+    + '<details class="runtime-health-details" id="cfg-health-details" data-inspector-section="health"><summary><span class="runtime-health-title" id="cfg-health-title">运行状态</span>'
+    + '<span class="status runtime-health-status" id="cfg-health-status" role="status" aria-live="polite" aria-atomic="true" data-health-status="'+esc(h.status)+'">'+esc(runtimeHealthStatus(h.status))+'</span></summary>'
+    + '<div class="runtime-health-content"><div class="runtime-health-target" id="cfg-health-target">'+esc(runtimeHealthTargetText(b))+'</div>'
     + '<div class="runtime-health-meta" id="cfg-health-checked">'+esc(runtimeHealthCheckedText(h))+'</div>'
-    + '<div class="cfg-note runtime-health-reason'+(h.reason?'':' hidden')+'" id="cfg-health-reason">'+esc(runtimeHealthReasonText(h))+'</div>'
     + '<div class="runtime-health-action"><button class="btn" id="cfg-health-check"'+(disabled?' disabled':'')+'>'+ (checking?'检测中…':'检测当前组合') +'</button></div>'
-    + '<div class="cfg-note runtime-health-note" id="cfg-health-note">仅点击检测时，会发送一个很小的自检请求并使用当前配置的额度；CLI 订阅也会实际执行一次最小请求。</div></div>';
+    + '<div class="cfg-note runtime-health-note" id="cfg-health-note">仅点击检测时，会发送一个很小的自检请求并使用当前配置的额度；CLI 订阅也会实际执行一次最小请求。</div></div></details>'
+    + '<div class="cfg-note runtime-health-reason'+(h.reason?'':' hidden')+'" id="cfg-health-reason">'+esc(runtimeHealthReasonText(h))+'</div></div>';
 }
 function syncFollowDefaultModels(previousModel, nextProfile){
   var nextModel = nextProfile && String(nextProfile.model || '').trim();
@@ -1218,7 +1402,7 @@ function rememberFocus(){
 function restoreFocus(fallback){
   var el = modalFocus;
   modalFocus = null;
-  if (el && el.isConnected && typeof el.focus === 'function'){
+  if (el && el.isConnected && el.getClientRects().length && (!el.checkVisibility || el.checkVisibility()) && typeof el.focus === 'function'){
     try { el.focus(); return; } catch(e){}
   }
   if (fallback && typeof fallback.focus === 'function'){
@@ -1376,8 +1560,12 @@ function applySnapshot(d){
   if (typeof d.orgMinimal === 'boolean') state.orgMinimal = d.orgMinimal;
   if (typeof d.showProgress === 'boolean') state.showProgress = d.showProgress;
   if (typeof d.showToolDetails === 'boolean') state.showToolDetails = d.showToolDetails;
+  state.companionMode = window.OpenBotCompanion.normalizeMode(d.companionMode);
   if (typeof d.configOpen === 'boolean') state.configOpen = d.configOpen;
-  state.view = d.view === 'space' ? 'space' : 'chat';
+  state.view = ['chat','space','board'].indexOf(d.view) >= 0 ? d.view : 'chat';
+  state.boardLayout = d.boardLayout === 'stack' ? 'stack' : 'grid';
+  state.boardDrafts = normalizeBoardDrafts(d.boardDrafts);
+  state.boardCanvas = window.OpenBotCanvasLayout.normalize(d.boardCanvas,state.bots.map(function(b){return b.id;}));
   state.shared = (d.shared && Array.isArray(d.shared.files) && Array.isArray(d.shared.skills))
     ? d.shared : { files:[], skills:[] };
   if (!state.bots.length) state.activeId = null;
@@ -1397,7 +1585,7 @@ function ensureData(){
 }
 
 function snapshot(){
-  return { version:6, bots:state.bots, activeId:state.activeId, primaryBotId:state.primaryBotId, orgMinimal:state.orgMinimal, showProgress:state.showProgress, showToolDetails:state.showToolDetails, configOpen:state.configOpen, view:state.view, shared:state.shared };
+  return { version:6, bots:state.bots, activeId:state.activeId, primaryBotId:state.primaryBotId, orgMinimal:state.orgMinimal, showProgress:state.showProgress, showToolDetails:state.showToolDetails, companionMode:state.companionMode, configOpen:state.configOpen, view:state.view, boardLayout:state.boardLayout, boardDrafts:state.boardDrafts, boardCanvas:state.boardCanvas, shared:state.shared };
 }
 
 function save(){
@@ -1456,10 +1644,11 @@ function renderSidebar(){
   list.innerHTML = html;
   Array.prototype.forEach.call(list.querySelectorAll('.bot-item'), function(el){
     el.addEventListener('click', function(){
-      if (state.orgMinimal && state.primaryBotId && el.dataset.id !== state.primaryBotId){ openOrgDrawer(); return; }
+      if (state.view !== 'board' && state.orgMinimal && state.primaryBotId && el.dataset.id !== state.primaryBotId){ openOrgDrawer(); return; }
       state.activeId = el.dataset.id;
       unread[el.dataset.id] = 0;
       renderAll();
+      if (state.view === 'board') window.OpenBotBoard.focusBot(el.dataset.id);
     });
     el.addEventListener('keydown', function(e){
       if (e.key !== 'Enter' && e.key !== ' ') return;
@@ -1467,6 +1656,7 @@ function renderSidebar(){
       el.click();
     });
   });
+  refreshPresence();
 }
 
 /* ---------- 头部 ---------- */
@@ -1477,33 +1667,33 @@ function renderHeader(){
   var live = botLive(b);
   var badgeTxt = botHasAgent(b)
     ? (b.agent.name + ' \u00b7 ' + (b.agent.transport === 'acp' ? 'ACP' : 'CLI'))
-    : (live ? (modelLabel(providerModelForBot(b)) + ' \u00b7 已接入') : '未接入 \u00b7 不生成回复');
+    : (live ? (modelLabel(providerModelForBot(b)) + ' \u00b7 已接入') : '未接入');
   var headerAvatar = window.OpenBotAvatars
     ? window.OpenBotAvatars.markup(b.avatar, safeColor(b.color), { size:'header', active:true })
     : '<div class="avatar" style="background:'+safeColor(b.color)+'">'+esc(initial(b.name))+'</div>';
   $('#bot-header').innerHTML =
     headerAvatar
-    + '<div><div class="hd-name">'+esc(b.name)+(b.id===state.primaryBotId?'<span class="primary-mark">主 bot</span>':'')+'</div>'
+    + '<div><div class="hd-name">'+(state.view === 'board' ? 'Bot 画布' : esc(b.name)+(b.id===state.primaryBotId?'<span class="primary-mark">主 bot</span>':''))+'</div>'
     + '<div class="hd-sub">'+esc(botHasAgent(b) ? (b.agent.name + ' \u00b7 ' + (b.agent.transport === 'acp' ? 'ACP' : 'CLI')) : modelLabel(providerModelForBot(b)))+' \u00b7 '+(b.persona?'已设人设':'未设人设')+' \u00b7 '+esc(b.files.length)+' 个文件 \u00b7 '+esc(b.skills.length)+' 个技能</div></div>'
-    + '<div class="view-switch"><button class="view-tab'+(state.view==='chat'?' on':'')+'" data-view="chat">聊天</button><button class="view-tab'+(state.view==='space'?' on':'')+'" data-view="space">空间</button></div>'
+    + '<div class="view-switch" role="group" aria-label="视图"><button class="view-tab'+(state.view==='chat'?' on':'')+'" data-view="chat" aria-pressed="'+(state.view==='chat')+'">聊天</button><button class="view-tab'+(state.view==='space'?' on':'')+'" data-view="space" aria-pressed="'+(state.view==='space')+'">空间</button><button class="view-tab'+(state.view==='board'?' on':'')+'" data-view="board" aria-pressed="'+(state.view==='board')+'">画布</button></div>'
     + '<div style="margin-left:6px;display:flex;gap:6px">'+badges+'</div>'
     + '<div class="header-spacer"></div>'
     + '<span class="badge'+(live?' ok':'')+'" id="llm-badge" title="'+(live?'真实模型调用已就绪':'点「设置」填入 API Key')+'">'+esc(badgeTxt)+'</span>'
-    + '<button class="btn" id="btn-task" title="把重活交给本机执行层">派单</button>'
-    + '<button class="btn" id="btn-organize" title="展开机器人、任务、屏幕与审计">展开工作</button>'
-    + '<button class="btn" id="btn-ctx">上下文</button>'
+    + '<button class="btn" id="btn-organize" title="展开机器人、任务、屏幕与审计">工作区</button>'
+    + '<details class="header-more" id="header-more"><summary id="header-more-toggle" aria-label="更多操作" title="更多操作"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="5" cy="12" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="19" cy="12" r="1.5" fill="currentColor"/></svg></summary><div class="header-more-menu"><button type="button" class="btn" id="btn-task" title="把重活交给本机执行层">派单任务</button><button type="button" class="btn" id="btn-ctx">查看上下文</button></div></details>'
     + '<button class="btn" id="btn-settings">设置</button>'
     + '<button class="btn" id="toggle-config">'+(state.configOpen?'隐藏配置':'配置')+'</button>';
   $('#toggle-config').addEventListener('click', function(){
-    state.configOpen = !state.configOpen;
+    if(document.body.dataset.chatFocus==='true'){window.OpenBotChatLayout.exitFocus();state.configOpen=true;}
+    else state.configOpen = !state.configOpen;
     renderAll();
   });
   $('#btn-settings').addEventListener('click', openSettings);
-  $('#btn-ctx').addEventListener('click', openContext);
-  $('#btn-task').addEventListener('click', openTaskModal);
+  $('#btn-ctx').addEventListener('click', function(){ $('#header-more').open=false; openContext(); });
+  $('#btn-task').addEventListener('click', function(){ $('#header-more').open=false; openTaskModal(); });
   $('#btn-organize').addEventListener('click', openOrgDrawer);
   Array.prototype.forEach.call(document.querySelectorAll('.view-tab'), function(el){
-    el.addEventListener('click', function(){ state.view = el.dataset.view; renderAll(); });
+    el.addEventListener('click', function(){ state.view = el.dataset.view; renderAll(); var tab=document.querySelector('.view-tab[data-view="'+state.view+'"]');if(tab)tab.focus({preventScroll:true}); });
   });
 }
 
@@ -1544,7 +1734,9 @@ function hintHTML(title, sub, chips, action){
   if (action === 'setup'){
     tail += '<div class="hint-chips"><button class="hint-action" data-action="setup">打开设置</button><button class="hint-action" data-action="agent">接入本机智能体</button></div>';
   }
-  return '<div class="chat-hint">' + HINT_MARK
+  var hintBot=activeBot();
+  var hintCharacter=hintBot && window.OpenBotAvatars ? '<div class="hint-character">'+window.OpenBotAvatars.markup(hintBot.avatar,safeColor(hintBot.color),{size:'companion'})+'</div>' : HINT_MARK;
+  return '<div class="chat-hint">' + hintCharacter
     + '<div class="hint-title">' + esc(title) + '</div>'
     + '<div class="hint-sub">' + esc(sub) + '</div>'
     + tail + '</div>';
@@ -1556,6 +1748,7 @@ function bindHintChips(){
       var input = $('#chat-input');
       if (!input) return;
       input.value = el.dataset.prompt || '';
+      window.OpenBotChatLayout.resize();
       input.focus();
       try { input.setSelectionRange(input.value.length, input.value.length); } catch(e){}
     });
@@ -1563,7 +1756,7 @@ function bindHintChips(){
   Array.prototype.forEach.call(document.querySelectorAll('#messages .hint-action'), function(el){
     el.addEventListener('click', function(){
       if (el.dataset.action === 'agent') openAgents();
-      else openSettings();
+      else openSettings('model');
     });
   });
 }
@@ -1627,14 +1820,21 @@ function appendTyping(){
 function ensurePendingUi(cur){
   if (!cur || !activeBot() || cur.botId !== activeBot().id) return;
   if (cur.node && cur.node.isConnected) return;
+  cur.node = null;
+  if (cur.text){
+    if (cur.typing && cur.typing.isConnected) cur.typing.remove();
+    clearPendingStatus(cur);
+    cur.node = appendMsg('bot streaming',cur.text);
+    return;
+  }
   if (state.showProgress === false) return;
   if (cur.typing && cur.typing.isConnected) return;
   cur.typing = appendTyping();
 }
 
-function appendToolUi(b){
+function appendToolUi(b, target){
   if (!b) return;
-  var box = $('#messages');
+  var box = target || $('#messages');
   if (!box) return;
   // 普通聊天只保留当前待批卡；已处理的审批仍在审计与“显示工具调用细节”里可查。
   var approvals = (toolApprovalsByBot[b.id] || []).filter(function(req){
@@ -1692,6 +1892,7 @@ function bindToolUi(box, b){
       list.forEach(function(req){ if (req.id === id) req.state = 'cancelled'; });
       stopStreamingFor(b.id, true);
       renderChat();
+      refreshBoard();
     });
   });
 }
@@ -1700,6 +1901,8 @@ function bindToolUi(box, b){
 function setPendingStatus(text){
   var cur = activePending();
   if (!cur) return;
+  cur.statusText = text;
+  refreshBoard();
   if (!state.showProgress){ clearPendingStatus(cur); return; }
   if (cur.statusNode && !cur.statusNode.isConnected) cur.statusNode = null;
   if (!cur.statusNode){
@@ -1736,7 +1939,8 @@ function showNoEngineNotice(bot){
   var message = bridge
     ? '尚未接入模型：请点「设置」配置 API Key，或接入本机智能体。OpenBot 不会在未接入时生成模拟回复。'
     : '浏览器演示不会调用模型或本机执行器。请使用桌面版后，在「设置」中接入模型，或绑定本机智能体。';
-  var d = appendMsg('error', message);
+  boardNotices[bot.id] = message; refreshBoard();
+  var d = state.activeId === bot.id ? appendMsg('error', message) : null;
   if (d) d.setAttribute('role', 'status');
   toast(bridge ? '请先接入模型或本机智能体' : '浏览器演示仅展示界面');
 }
@@ -1744,7 +1948,7 @@ function showNoEngineNotice(bot){
 function startReal(bot, text){
   var ctx = CTX.assemble(bot);
   bot.lastCtx = ctx.stats;
-  var typing = state.showProgress === false ? null : appendTyping();
+  var typing = state.showProgress === false || state.activeId !== bot.id ? null : appendTyping();
   var streamId = 'st_' + now().toString(36) + Math.random().toString(36).slice(2,5);
   setPendingFor(bot.id, { id: streamId, botId: bot.id, text: '', node: null, typing: typing, startedAt: now() });
   updateActiveBusy();
@@ -1752,6 +1956,8 @@ function startReal(bot, text){
   // 否则主进程可能读到上一版 bot 配置，尤其会把工具轮次降级成普通聊天。
   flush().then(function(result){
     if (result && result.ok === false) throw new Error(result.message || '状态保存失败');
+    // The user can stop while the save is in flight; never dispatch that cancelled turn.
+    if (!pendingFor(bot.id) || pendingFor(bot.id).id !== streamId) return {ok:true};
     return bridge.chat({
       streamId: streamId,
       messages: ctx.messages,
@@ -1763,15 +1969,18 @@ function startReal(bot, text){
       toolsEnabled: bot.toolsEnabled === true
     });
   })
-    .then(function(r){ if (!r || !r.ok) failPending((r && r.message) || '调用失败', bot.id); })
-    .catch(function(e){ failPending((e && e.message) || String(e), bot.id); });
+    .then(function(r){ if ((!r || !r.ok) && pendingFor(bot.id) && pendingFor(bot.id).id === streamId) failPending((r && r.message) || '调用失败', bot.id); })
+    .catch(function(e){ if (pendingFor(bot.id) && pendingFor(bot.id).id === streamId) failPending((e && e.message) || String(e), bot.id); });
 }
 
 function failPending(message, botId){
   var cur = pendingFor(botId || (activeBot() && activeBot().id));
+  if (cur) presenceOutcomes[cur.botId] = {status:'failed',at:now()};
   if (cur) setPendingFor(cur.botId, null);
   updateActiveBusy();
   if (!cur) { toast(message); return; }
+  boardNotices[cur.botId] = '调用失败：' + message;
+  refreshBoard();
   if (cur.typing && cur.typing.parentNode) cur.typing.parentNode.removeChild(cur.typing);
   clearPendingStatus(cur);
   if (cur.node && cur.node.parentNode) cur.node.parentNode.removeChild(cur.node);
@@ -1784,16 +1993,24 @@ function failPending(message, botId){
 
 function sendMessage(){
   var input = $('#chat-input');
-  var text = input.value.trim();
   var bot = activeBot();
-  if (!text || !bot || activePending()) return;
+  if (!bot || !sendBotMessage(bot.id,input.value)) return;
+  input.value = '';
+  window.OpenBotChatLayout.resize();
+  input.focus();
+}
+
+function sendBotMessage(botId,value){
+  var bot = botById(botId), text = String(value || '').trim();
+  if (!text || !bot || pendingFor(botId)) return false;
+  delete boardNotices[botId];
   bot.messages.push({role:'user', text:text, ts:now()});
   save();
-  appendMsg('user', text);
-  input.value = '';
-  input.focus();
+  if (state.activeId === botId) appendMsg('user', text);
   if (botLive(bot)) startReal(bot, text);
   else showNoEngineNotice(bot);
+  refreshBoard();
+  return true;
 }
 
 function stopStreaming(){
@@ -1810,6 +2027,8 @@ function stopStreamingFor(botId, silent){
     else if (bridge && bridge.abort) bridge.abort(cur.id);
   } catch(e){}
   updateActiveBusy();
+  clearPendingStatus(cur);
+  boardNotices[botId] = '已停止生成';
   if (cur.typing && cur.typing.parentNode) cur.typing.parentNode.removeChild(cur.typing);
   var text = String(cur.text || '').trim();
   var bot = botById(cur.botId);
@@ -1831,6 +2050,7 @@ function stopStreamingFor(botId, silent){
     if (cur.node && cur.node.parentNode) cur.node.parentNode.removeChild(cur.node);
     if (!silent) toast('已停止生成');
   }
+  refreshBoard();
 }
 
 /* ---------- 摘要（滚动折叠） ---------- */
@@ -1950,6 +2170,7 @@ function channelRow(type, b){
   return '<div class="ch-row">'
     + '<div class="ch-head"><span class="ch-name">Telegram</span><span class="status'+(st.on?' on':'')+'">'+esc(st.text)+'</span></div>'
     + '<div class="ch-meta" id="ch-tg-meta">' + esc(tgMeta(st)) + '</div>'
+    + telegramPushRow(b)
     + '<div><button class="btn" id="ch-tg-disconnect">断开连接</button></div>'
     + '<div class="channel-access">'
     + '<label for="ch-tg-ids">允许的 Chat ID</label>'
@@ -1958,6 +2179,232 @@ function channelRow(type, b){
     + '<div class="ch-hint">用逗号或空格分隔，可填负群 ID。未设置任何 ID 时不会调用模型或执行器；给机器人发送 /start 查看自己的 Chat ID。远程 ACP 工具权限默认拒绝，需要确认的操作请在桌面发起。</div>'
     + '</div>'
     + '</div>';
+}
+
+/* 派单结论推到 Telegram：目标只能是「跟它说过话的会话」——bot 不能主动找陌生人 */
+function telegramPushRow(b){
+  var s = chStatus[b.id] || {};
+  var t = s.telegramPush;
+  if (!t) return '';
+  var info = s.push || null;
+  var on = !!t.pushTasks;
+  var chats = t.chats || [];
+  var chosen = t.chosen || '';
+  // 群优先是硬口径：开了 Telegram 也可能收不到，界面必须当场说清，不能等用户发现
+  var groupWins = on && info && info.channel === 'webhook' && (info.candidates || []).indexOf('telegram') >= 0;
+  var note;
+  if (!chats.length) note = '还没有任何 Telegram 会话：先在 Telegram 里给机器人发一句话，才知道结论该推给谁。';
+  else if (!on) note = '已关闭：派单跑完只在 App 里留一条，不往手机推。';
+  else if (groupWins) note = '已打开，但群机器人现在优先（一条派单只推一处）；群推失败会重试群，不会改投到这里。';
+  else note = '派单跑完把结论摘要推到 Telegram，人不在电脑前也能看到。';
+
+  var pending = (info && info.pending) || 0;
+  var err = (info && info.channel === 'telegram' && info.lastError) ? info.lastError : '';
+
+  var options = ['<option value=""'+(chosen?'':' selected')+'>跟随最近活跃会话</option>']
+    .concat(chats.map(function(c){
+      return '<option value="'+esc(String(c.chatId))+'"'+(String(c.chatId)===String(chosen)?' selected':'')+'>'+esc(truncate(c.title || String(c.chatId), 28))+'</option>';
+    })).join('');
+
+  return '<div class="ch-head" style="margin-top:10px"><span class="ch-name">派单结束推到 Telegram</span>'
+    + '<span class="status'+(on?' on':'')+'" id="ch-tg-push-state">'+(on?'开':'关')+'</span></div>'
+    + '<div class="ch-hint" id="ch-tg-push-note">'+esc(note)+'</div>'
+    + (chats.length
+      ? '<label class="f" for="ch-tg-push-target">推到哪个会话</label>'
+        + '<select class="t" id="ch-tg-push-target" aria-describedby="ch-tg-push-note">'+options+'</select>'
+      : '')
+    + (pending ? '<div class="ch-hint" id="ch-tg-push-pending">'+pending+' 条没发出去，正在重投</div>' : '')
+    + (err ? '<div class="ch-hint" id="ch-tg-push-error">上次推送失败：'+esc(truncate(err, 160))+'</div>' : '')
+    + '<div><button class="btn" id="ch-tg-push"'+(chats.length?'':' disabled')+'>'+(on?'关掉派单推送':'打开派单推送')+'</button>'
+    + (pending ? '<button class="btn" id="ch-tg-push-retry">立刻重试</button>' : '')
+    + '</div>';
+}
+
+/* ---------- 群机器人（只能发）：企业微信 / 钉钉 / 飞书 / 通用 webhook ---------- */
+var HOOK_PLATFORMS = [
+  { id:'wecom', label:'企业微信群机器人' },
+  { id:'dingtalk', label:'钉钉群机器人' },
+  { id:'feishu', label:'飞书群机器人' },
+  { id:'generic', label:'通用 Webhook' }
+];
+
+function hookStatus(b){
+  var s = chStatus[b.id] || {};
+  return s.webhook || null;
+}
+
+function hookRow(b){
+  var st = hookStatus(b);
+  if (!bridge){
+    return '<div class="ch-row"><div class="ch-head"><span class="ch-name">群机器人</span><span class="status">浏览器演示 · 不可用</span></div>'
+      + '<div class="ch-hint">群机器人只能在桌面版绑定，浏览器演示不会调用任何外部渠道。</div></div>';
+  }
+  if (!st){
+    return '<div class="ch-row"><div class="ch-head"><span class="ch-name">群机器人</span><span class="status">未绑定</span></div>'
+      + '<label class="f" for="ch-hook-platform">平台</label>'
+      + '<select class="t" id="ch-hook-platform">'
+      + HOOK_PLATFORMS.map(function(p){ return '<option value="'+p.id+'">'+esc(p.label)+'</option>'; }).join('')
+      + '</select>'
+      + '<label class="f" for="ch-hook-url">Webhook 地址</label>'
+      + '<input class="t" id="ch-hook-url" placeholder="https://…（从群设置里复制的那个地址）" autocomplete="off">'
+      + '<div><button class="btn primary" id="ch-hook-connect">绑定</button></div>'
+      + '<div class="ch-hint">只能发：可以让这个 bot 把结论、告警推到群里，但它<b>收不到</b>群消息，也不会有人在群里跟它对话。地址本身就是凭据，只存本机（600）。</div></div>';
+  }
+  var bad = st.missing || st.lastError;
+  var text = st.missing ? '地址丢失 · 需要重新绑定' : (st.lastError ? '上次发送失败' : '已绑定 · 只能发');
+  var pushOn = st.pushTasks !== false;
+  var pushNote = pushOn
+    ? '每次派单跑完，把结论摘要推到群里（人不在电脑前也能看到）。'
+    : '已关闭：只有你点「发测试消息」时才发。';
+  if (st.pushCount) pushNote += ' 已推 ' + st.pushCount + ' 条';
+  if (st.lastPushAt) pushNote += ' · 上次 ' + timeAgo(st.lastPushAt);
+  return '<div class="ch-row">'
+    + '<div class="ch-head"><span class="ch-name">'+esc(st.name || st.label)+'</span><span class="status'+(bad?'':' on')+'">'+esc(text)+'</span></div>'
+    + '<div class="ch-meta" id="ch-hook-meta">'+(st.target ? esc(st.target) : '没有可用地址')+(st.lastSentAt ? ' · 上次发送 ' + timeAgo(st.lastSentAt) : ' · 还没发过')+'</div>'
+    + (st.lastError ? '<div class="ch-hint" id="ch-hook-error">失败原因：'+esc(truncate(st.lastError, 160))+'</div>' : '')
+    + '<div class="ch-head" style="margin-top:10px"><span class="ch-name">派单结束推送到群</span><span class="status'+(pushOn?' on':'')+'" id="ch-hook-push-state">'+(pushOn?'开':'关')+'</span></div>'
+    + '<div class="ch-hint" id="ch-hook-push-note">'+esc(pushNote)+'</div>'
+    + (st.lastPushError ? '<div class="ch-hint" id="ch-hook-push-error">上次推送失败：'+esc(truncate(st.lastPushError, 160))+'</div>' : '')
+    + '<div><button class="btn" id="ch-hook-push">'+(pushOn?'关掉派单推送':'打开派单推送')+'</button>'
+    + '<button class="btn" id="ch-hook-test">发测试消息</button><button class="btn" id="ch-hook-disconnect">解绑</button></div>'
+    + '<div class="ch-hint">平台：'+esc(st.label)+' · 单向渠道，收不到群里的消息。换群就重新绑定一次。</div>'
+    + '</div>';
+}
+
+function connectHook(b){
+  if (!bridge || !bridge.bindWebhook){ toast('浏览器演示不能绑定群机器人'); return; }
+  var sel = $('#ch-hook-platform');
+  var input = $('#ch-hook-url');
+  var platform = sel ? sel.value : 'wecom';
+  var url = input ? input.value.trim() : '';
+  if (!url){ toast('请先粘贴群机器人的 Webhook 地址'); return; }
+  var btn = $('#ch-hook-connect');
+  if (btn){ btn.disabled = true; btn.textContent = '绑定中…'; }
+  bridge.bindWebhook(b.id, { platform:platform, url:url }).then(function(r){
+    if (!r || !r.ok){
+      toast('绑定失败：' + ((r && r.message) || '未知错误'));
+      var el = $('#ch-hook-connect');
+      if (el){ el.disabled = false; el.textContent = '绑定'; }
+      return;
+    }
+    b.channels = b.channels || {};
+    b.channels.webhook = { connected:true, platform:r.platform || platform, name:r.name || r.label || '' };
+    chStatus[b.id] = Object.assign({}, chStatus[b.id] || { botId:b.id }, { webhook:r });
+    save();
+    renderAll();
+    toast('已绑定「' + (r.name || r.label || '群机器人') + '」；它只能往群里发，收不到消息');
+  }).catch(function(e){
+    toast('绑定失败：' + ((e && e.message) || e));
+    var el = $('#ch-hook-connect');
+    if (el){ el.disabled = false; el.textContent = '绑定'; }
+  });
+}
+
+function testHook(b){
+  if (!bridge || !bridge.sendWebhook) return;
+  var btn = $('#ch-hook-test');
+  if (btn){ btn.disabled = true; btn.textContent = '发送中…'; }
+  bridge.sendWebhook(b.id, 'OpenBot 渠道测试：如果你在群里看到这条，说明这个机器人的外发渠道是通的。').then(function(r){
+    if (!r || !r.ok){
+      toast('发送失败：' + ((r && r.message) || '未知错误'));
+    } else {
+      toast('已发到群里（' + (r.parts > 1 ? r.parts + ' 段' : '1 条') + '）');
+    }
+    return refreshChannelStatus();
+  }).catch(function(e){
+    toast('发送失败：' + ((e && e.message) || e));
+    return refreshChannelStatus();
+  });
+}
+
+/* 派单推送开关：关掉后群机器人仍可手动发，只是不再自动推派单结论 */
+function toggleHookPush(b){
+  if (!bridge || !bridge.setWebhookPush){ toast('浏览器演示不能改派单推送'); return; }
+  var st = hookStatus(b);
+  var next = !(st && st.pushTasks !== false);
+  var btn = $('#ch-hook-push');
+  if (btn){ btn.disabled = true; btn.textContent = '保存中…'; }
+  bridge.setWebhookPush(b.id, next).then(function(r){
+    if (!r || !r.ok){
+      toast('设置失败：' + ((r && r.message) || '未知错误'));
+      return refreshChannelStatus();
+    }
+    if (chStatus[b.id] && chStatus[b.id].webhook) chStatus[b.id].webhook.pushTasks = !!r.pushTasks;
+    renderConfig();
+    toast(next ? '派单跑完会推到群里' : '已关掉派单推送，群机器人仍可手动发送');
+    return refreshChannelStatus();
+  }).catch(function(e){
+    toast('设置失败：' + ((e && e.message) || e));
+    return refreshChannelStatus();
+  });
+}
+
+function disconnectHook(b){
+  if (!bridge || !bridge.unbindWebhook) return;
+  var btn = $('#ch-hook-disconnect');
+  if (btn){ btn.disabled = true; btn.textContent = '解绑中…'; }
+  bridge.unbindWebhook(b.id).then(function(r){
+    if (r && r.ok === false) throw new Error(r.message || '解绑失败');
+    b.channels = b.channels || {};
+    delete b.channels.webhook;
+    if (chStatus[b.id]) delete chStatus[b.id].webhook;
+    save();
+    renderAll();
+    toast('已解绑群机器人，地址已从本机删除');
+  }).catch(function(e){ toast('解绑失败：' + ((e && e.message) || e)); });
+}
+
+/* Telegram 出口：派单结论推到手机。目标只能选「跟它说过话的会话」 */
+function toggleTelegramPush(b){
+  if (!bridge || !bridge.setTelegramPush){ toast('浏览器演示不能改派单推送'); return; }
+  var t = (chStatus[b.id] || {}).telegramPush || {};
+  var next = !t.pushTasks;
+  var btn = $('#ch-tg-push');
+  if (btn){ btn.disabled = true; btn.textContent = '保存中…'; }
+  var sel = $('#ch-tg-push-target');
+  var req = { enabled: next };
+  if (next && sel) req.chatId = sel.value;   // 空 = 跟随最近活跃会话
+  bridge.setTelegramPush(b.id, req).then(function(r){
+    if (!r || !r.ok){
+      toast('设置失败：' + ((r && r.message) || '未知错误'));
+      return refreshChannelStatus();
+    }
+    renderConfig();
+    toast(next ? '派单跑完会推到 Telegram' : '已关掉 Telegram 派单推送');
+    return refreshChannelStatus();
+  }).catch(function(e){
+    toast('设置失败：' + ((e && e.message) || e));
+    return refreshChannelStatus();
+  });
+}
+
+/* 换目标会话：空值就是「跟随最近活跃会话」，不猜一个没说过话的 id */
+function setTelegramPushTarget(b, chatId){
+  if (!bridge || !bridge.setTelegramPush) return;
+  bridge.setTelegramPush(b.id, { chatId: chatId || '' }).then(function(r){
+    if (!r || !r.ok){ toast('换不了：' + ((r && r.message) || '未知错误')); return refreshChannelStatus(); }
+    toast(chatId ? '派单结论会推到那个会话' : '派单结论推给最近活跃的会话');
+    return refreshChannelStatus();
+  }).catch(function(e){
+    toast('换不了：' + ((e && e.message) || e));
+    return refreshChannelStatus();
+  });
+}
+
+/* 积压的通知立刻再投一次，不用等下一拍 */
+function retryPushNow(){
+  if (!bridge || !bridge.retryPush) return;
+  var btn = $('#ch-tg-push-retry');
+  if (btn){ btn.disabled = true; btn.textContent = '重投中…'; }
+  bridge.retryPush().then(function(r){
+    if (!r || !r.ok) toast('重投失败：' + ((r && r.message) || '未知错误'));
+    else if (!r.tried) toast('没有待重投的消息');
+    else toast('重投 ' + r.tried + ' 条：成功 ' + r.sent + '，放弃 ' + r.dead);
+    return refreshChannelStatus();
+  }).catch(function(e){
+    toast('重投失败：' + ((e && e.message) || e));
+    return refreshChannelStatus();
+  });
 }
 
 function connectTelegram(b){
@@ -2140,6 +2587,7 @@ function rerenderScreenWorkspace(b){
   var next = holder.firstElementChild;
   if (!next) return;
   old.replaceWith(next);
+  window.OpenBotInspector.updateScreen(panel,screenStateLabel(screenFor(b.id)));
   bindScreenWorkspace(b);
   if (focusId){
     var nextFocus = document.getElementById(focusId);
@@ -2172,7 +2620,9 @@ function rerenderScreenCard(b){
 
 function refreshScreenUi(b){
   if (!b) return;
-  if (state.configOpen) rerenderScreenWorkspace(b);
+  refreshBoard();
+  if (state.activeId !== b.id) return;
+  if (state.configOpen && state.view !== 'board') rerenderScreenWorkspace(b);
   if (state.view === 'space') rerenderScreenCard(b);
 }
 
@@ -2200,8 +2650,8 @@ function renderConfig(){
   var b = activeBot();
   var p = $('#config-panel');
   p.classList.toggle('collapsed', !state.configOpen);
-  var swatches = COLORS.map(function(c){
-    return '<div class="swatch'+(c===b.color?' sel':'')+'" data-c="'+c+'" style="background:'+c+'"></div>';
+  var swatches = COLORS.map(function(c,index){
+    return '<button type="button" class="swatch'+(c===b.color?' sel':'')+'" data-c="'+c+'" style="background:'+c+'" aria-label="选择'+COLOR_LABELS[index]+'" aria-pressed="'+(c===b.color)+'"></button>';
   }).join('');
   var avatarPicker = window.OpenBotAvatars
     ? window.OpenBotAvatars.picker(b.avatar, safeColor(b.color))
@@ -2213,10 +2663,11 @@ function renderConfig(){
   var customModel = (!isKnownModel(b.model) && b.model !== 'custom') ? b.model : '';
   var live = botLive(b);
   var provider = providerForBot(b);
+  window.OpenBotInspector.capture(p);
   p.innerHTML = screenWorkspaceHtml(b)
     + '<div class="cfg-section"><div class="cfg-title">基本信息</div>'
     + '<div class="cfg-row"><label class="f">名称</label><input class="t" id="cfg-name" value="'+esc(b.name)+'" maxlength="20"></div>'
-    + '<div class="cfg-row"><label class="f">头像颜色</label><div class="swatches">'+swatches+'</div></div>'
+    + '<div class="cfg-row"><label class="f" id="cfg-color-label">头像颜色</label><div class="swatches" role="group" aria-labelledby="cfg-color-label">'+swatches+'</div></div>'
     + '<div class="cfg-row"><label class="f" id="cfg-avatar-label">头像角色</label><div class="avatar-picker" role="group" aria-labelledby="cfg-avatar-label">'+avatarPicker+'</div><div class="cfg-note avatar-note">'+esc(window.OpenBotAvatars ? window.OpenBotAvatars.meta[window.OpenBotAvatars.normalize(b.avatar)].desc : 'OpenBot 角色')+'</div></div></div>'
     + (botHasAgent(b)
         ? '<div class="cfg-section"><div class="cfg-title">智能体</div>'
@@ -2242,14 +2693,14 @@ function renderConfig(){
           + '<div class="cfg-note">Key 存在本机 config.json（600 权限），只由主进程使用；对话请求在主进程发起，浏览器界面拿不到明文。未接入前不会生成回复。</div></div>')
     + renderBotProviderSection(b)
     + '<div class="cfg-section"><div class="cfg-title">工具执行</div>'
-    + '<label class="f" for="cfg-harness">Harness 执行内核</label><select class="t" id="cfg-harness" aria-describedby="cfg-harness-note">'
+    + '<label class="tool-switch"><input type="checkbox" id="cfg-tools-enabled"'+(b.toolsEnabled===true?' checked':'')+'><span class="tool-switch-main"><span class="tool-switch-title">启用工具执行</span><span class="tool-switch-note">默认关闭。开启后，这个 bot 才能调用自己的浏览器屏幕工具；主 bot 可按权限管理全体。</span></span></label>'
+    + '<div class="cfg-harness-row"><label class="f" for="cfg-harness">执行内核</label><select class="t" id="cfg-harness" aria-describedby="cfg-harness-note">'
     + '<option value=""'+(!b.harness?' selected':'')+'>跟随应用默认</option>'
     + '<option value="pi"'+(b.harness==='pi'?' selected':'')+'>Pi Agent</option>'
     + '<option value="legacy"'+(b.harness==='legacy'?' selected':'')+'>OpenBot 工具循环</option>'
     + (b.harness && ['pi','legacy'].indexOf(b.harness)<0 ? '<option value="'+esc(b.harness)+'" selected>未接入：'+esc(b.harness)+'</option>' : '')
-    + '</select><div class="cfg-note" id="cfg-harness-note">仅用于这个 bot 的 API 工具任务，下次任务生效。未开启工具时，使用普通模型聊天或已绑定的本机智能体。</div>'
+    + '</select><div class="cfg-note" id="cfg-harness-note">仅用于这个 bot 的 API 工具任务，下次任务生效。未开启工具时，使用普通模型聊天或已绑定的本机智能体。</div></div>'
     + runtimeHealthHtml(b)
-    + '<label class="tool-switch"><input type="checkbox" id="cfg-tools-enabled"'+(b.toolsEnabled===true?' checked':'')+'><span class="tool-switch-main"><span class="tool-switch-title">启用工具执行</span><span class="tool-switch-note">默认关闭。开启后，这个 bot 才能调用自己的浏览器屏幕工具；主 bot 可按权限管理全体。</span></span></label>'
     + '<div class="primary-setting"><span class="cfg-note" style="margin:0;flex:1">'+(b.id===state.primaryBotId?'当前是主 bot，已置顶。':'主 bot 负责组织与派单。')+'</span><button class="btn" id="cfg-primary"'+(b.id===state.primaryBotId?' disabled':'')+'>设为主 bot</button></div></div>'
     + '<div class="cfg-section"><div class="cfg-title">人设（系统提示词）</div>'
     + '<textarea class="t" id="cfg-persona" placeholder="用一段话描述这个机器人是谁、怎么说话、边界是什么">'+esc(b.persona)+'</textarea></div>'
@@ -2258,11 +2709,14 @@ function renderConfig(){
     + '<input type="range" id="cfg-temp" min="0" max="1" step="0.1" value="'+esc(b.temperature)+'"></div>'
     + '<div class="cfg-section"><div class="cfg-title">渠道绑定</div>'
     + channelRow('telegram', b)
-    + '<div class="cfg-note boundary">Discord 暂未支持。</div></div>'
+    + hookRow(b)
+    + '<div class="cfg-note boundary">Discord 暂未支持。群机器人只做外发；企业微信/钉钉/飞书的应用消息（能收）还没接。</div></div>'
     + '<div class="cfg-section"><div class="cfg-title">危险区</div>'
     + '<button class="btn danger" id="btn-del">删除这个机器人</button>'
     + '<div class="del-confirm hidden" id="del-confirm"><span class="txt">确认删除？会话一起清掉，不可恢复。</span>'
     + '<button class="btn danger" id="del-yes">删除</button><button class="btn" id="del-no">取消</button></div></div>';
+
+  window.OpenBotInspector.mount(p,b,screenStateLabel(screenFor(b.id)),botHasAgent(b)?'API 可选':live?'已连接':'未连接');
 
   $('#cfg-name').addEventListener('input', function(e){
     b.name = e.target.value; save(); renderSidebar(); renderHeader();
@@ -2348,7 +2802,7 @@ function renderConfig(){
     save();
   });
   var llmBtn = $('#cfg-llm');
-  if (llmBtn) llmBtn.addEventListener('click', openSettings);
+  if (llmBtn) llmBtn.addEventListener('click', function(){ openSettings('model'); });
   var tgConnect = $('#ch-tg-connect');
   if (tgConnect) tgConnect.addEventListener('click', function(){ connectTelegram(b); });
   var tgInput = $('#ch-telegram');
@@ -2357,9 +2811,27 @@ function renderConfig(){
   if (tgOff) tgOff.addEventListener('click', function(){ disconnectTelegram(b); });
   var tgAccessSave = $('#ch-tg-access-save');
   if (tgAccessSave) tgAccessSave.addEventListener('click', function(){ saveChannelAccess(b); });
+  var tgPush = $('#ch-tg-push');
+  if (tgPush) tgPush.addEventListener('click', function(){ toggleTelegramPush(b); });
+  var tgPushTarget = $('#ch-tg-push-target');
+  if (tgPushTarget) tgPushTarget.addEventListener('change', function(){ setTelegramPushTarget(b, tgPushTarget.value); });
+  var tgPushRetry = $('#ch-tg-push-retry');
+  if (tgPushRetry) tgPushRetry.addEventListener('click', function(){ retryPushNow(); });
+  var hookConnect = $('#ch-hook-connect');
+  if (hookConnect) hookConnect.addEventListener('click', function(){ connectHook(b); });
+  var hookUrl = $('#ch-hook-url');
+  if (hookUrl) hookUrl.addEventListener('keydown', function(e){ if (e.key === 'Enter'){ e.preventDefault(); connectHook(b); } });
+  var hookTest = $('#ch-hook-test');
+  if (hookTest) hookTest.addEventListener('click', function(){ testHook(b); });
+  var hookOff = $('#ch-hook-disconnect');
+  if (hookOff) hookOff.addEventListener('click', function(){ disconnectHook(b); });
+  var hookPush = $('#ch-hook-push');
+  if (hookPush) hookPush.addEventListener('click', function(){ toggleHookPush(b); });
   Array.prototype.forEach.call(p.querySelectorAll('.swatch'), function(el){
     el.addEventListener('click', function(){
       b.color = el.dataset.c; save(); renderConfig(); renderSidebar(); renderHeader();
+      var next = p.querySelector('.swatch[data-c="'+b.color+'"]');
+      if (next) next.focus({ preventScroll:true });
     });
   });
   Array.prototype.forEach.call(p.querySelectorAll('.avatar-option'), function(el){
@@ -2431,7 +2903,7 @@ function screenCardHtml(b){
         ? '还没有画面。<br>打开地址后，bot 可在工具执行中继续操作；你可随时接管。'
         : '浏览器演示不提供浏览器屏幕；请使用桌面版。') + '</div>';
 
-  return '<div class="space-card screen-card">'
+  return '<div class="space-card screen-card" data-screen-empty="'+(!running && !st.shot?'true':'false')+'">'
     + '<div class="space-card-head"><span class="space-card-title">浏览器屏幕</span>'
     + '<span class="screen-boundary">开启工具执行后 bot 可操作；你可随时接管。完整 OS 桌面暂不支持。</span>'
     + '<span class="space-count"><span class="scr-dot ' + dot + '"></span><span id="scr-state">' + esc(stateText) + '</span>'
@@ -2640,6 +3112,11 @@ function applyScreenStatus(raw, fallbackBotId){
   var st = screenFor(botId);
   var incomingGeneration = Number(item.generation || 0);
   if (incomingGeneration && st.generation && incomingGeneration < st.generation) return st;
+  if (item.running === false || (incomingGeneration && incomingGeneration !== st.generation)){
+    st.shot = null;
+    st.captureToken = (st.captureToken || 0) + 1;
+    st.capturedAt = 0;
+  }
   Object.keys(item).forEach(function(k){
     if (k === 'shot' || k === 'dataUrl' || k === 'screenshot') return;
     st[k] = item[k];
@@ -2662,6 +3139,8 @@ function applyScreenUpdate(update){
     scr = screenFor(activeBot().id);
     refreshScreenUi(activeBot());
   }
+  refreshBoard();
+  refreshBoardScreens();
   scheduleScreenRefresh();
 }
 
@@ -2674,21 +3153,21 @@ function refreshScreenList(){
     if (activeBot()){
       scr = screenFor(activeBot().id);
       refreshScreenUi(activeBot());
-      if (screenFor(activeBot().id).running) screenTakeShot(activeBot(), false);
+      if (state.view !== 'board' && screenFor(activeBot().id).running) screenTakeShot(activeBot(), false);
     }
+    refreshBoard();
+    refreshBoardScreens();
   }).catch(function(){}).then(function(){ screenRefreshBusy = false; scheduleScreenRefresh(); });
 }
 
 function scheduleScreenRefresh(){
   clearTimeout(screenRefreshTimer);
   screenRefreshTimer = 0;
-  if (!bridge || document.hidden || !state.configOpen) return;
+  if (!bridge || document.hidden || (!state.configOpen && state.view !== 'board' && state.view !== 'space')) return;
   var anyRunning = state.bots.some(function(b){ return screenFor(b.id).running; });
   if (!anyRunning) return;
   screenRefreshTimer = setTimeout(function(){
     refreshScreenList();
-    var b = activeBot();
-    if (b && screenFor(b.id).running) screenTakeShot(b, false);
   }, 2500);
 }
 
@@ -2737,15 +3216,17 @@ function screenOpenUrl(b){
 function screenTakeShot(b, loud){
   if (!bridge) return;
   var st = screenFor(b.id);
+  if (st.captureLoading){ if (loud) st.captureAgain = true; return; }
+  st.captureLoading = true;
   var requestedGeneration = Number(st.generation || 0);
   st.captureToken = (st.captureToken || 0) + 1;
   var token = st.captureToken;
   var args = loud ? [b.id] : [b.id, { persist:false }];
   screenCall('captureScreen', args).then(function(r){
-    if (!r || !r.ok){ if (loud) toast((r && r.message) || '截图失败'); return; }
     var current = screenFor(b.id);
     if (token !== current.captureToken) return;
-    if (r.generation && requestedGeneration && Number(r.generation) < requestedGeneration) return;
+    if (!r || !r.ok) throw new Error((r && r.message) || '截图失败');
+    if (r.generation && Number(r.generation) < Math.max(requestedGeneration,Number(current.generation || 0))) return;
     var shot = r.shot && typeof r.shot === 'object' ? r.shot : r;
     current.shot = shot;
     current.running = true;
@@ -2755,11 +3236,17 @@ function screenTakeShot(b, loud){
     current.url = r.url || shot.url || current.url;
     current.title = r.title || shot.title || current.title;
     current.error = '';
-    if (activeBot() && activeBot().id === b.id){
-      scr = current;
-      refreshScreenUi(activeBot());
-    }
-  }).catch(function(e){ if (loud) toast((e && e.message) || '截图失败'); });
+    current.captureError = '';
+    if (activeBot() && activeBot().id === b.id) scr = current;
+    refreshScreenUi(b);
+  }).catch(function(e){
+    if (token === st.captureToken) st.captureError = (e && e.message) || '截图失败';
+    if (loud) toast((e && e.message) || '截图失败');
+  }).then(function(){
+    st.captureLoading=false;st.capturedAt=now();refreshBoard();
+    var again=st.captureAgain;st.captureAgain=false;
+    if (again && st.running && botById(b.id)) screenTakeShot(b,true);
+  });
 }
 
 function screenAct(b, action, shotAfter){
@@ -2776,8 +3263,9 @@ function screenAct(b, action, shotAfter){
 function screenControl(b, action){
   if (!bridge || !bridge.screenControl) { toast('当前桌面版还不支持接管'); return; }
   var st = screenFor(b.id);
+  if (st.controlState === 'loading') return;
   st.controlState = 'loading';
-  rerenderScreenWorkspace(b);
+  refreshScreenUi(b);
   screenCall('screenControl', [b.id, action]).then(function(r){
     if (!r || r.ok === false) throw new Error((r && r.message) || '屏幕控制没有生效');
     applyScreenStatus(r.status || r, b.id);
@@ -2785,19 +3273,21 @@ function screenControl(b, action){
     next.owner = action === 'takeover' ? 'human' : 'agent';
     next.controlState = '';
     next.windowVisible = action === 'release' ? false : next.windowVisible;
-    if (activeBot() && activeBot().id === b.id){ refreshScreenUi(b); }
+    refreshScreenUi(b);
     toast(action === 'takeover' ? '已接管浏览器屏幕' : '已交还给 bot');
   }).catch(function(e){ st.controlState = ''; st.error = (e && e.message) || '屏幕控制没有生效'; refreshScreenUi(b); toast(st.error); });
 }
 
 function screenShowWindow(b, visible){
   var st = screenFor(b.id);
+  if (st.controlState === 'loading') return;
+  st.controlState = 'loading'; st.error = ''; refreshScreenUi(b);
   var ensure = st.owner === 'human' ? Promise.resolve() : (bridge && bridge.screenControl ? screenCall('screenControl', [b.id, 'takeover']).then(function(r){ if (!r || r.ok === false) throw new Error((r && r.message)||'接管失败'); applyScreenStatus(r.status || r,b.id); st.owner='human'; }) : Promise.reject(new Error('先接管这个 bot 的浏览器屏幕')));
   ensure.then(function(){ return screenCall('screenShow', [b.id, !!visible]); }).then(function(r){
     if (r && r.ok === false) throw new Error(r.message || '操作窗没有生效');
     st.windowVisible = !!visible;
-    if (activeBot() && activeBot().id === b.id){ refreshScreenUi(b); }
-  }).catch(function(e){ toast((e && e.message) || '操作窗没有生效'); });
+  }).catch(function(e){ st.error = (e && e.message) || '操作窗没有生效'; toast(st.error); })
+    .then(function(){st.controlState='';refreshScreenUi(b);});
 }
 
 /* 看一眼：截一张图交给视觉模型 → 结果当成这个 bot 的一条消息留在会话里 */
@@ -2929,7 +3419,7 @@ function openContext(){
   $('#ctx-close').focus();
 }
 
-function closeContext(){ $('#ctx-mask').classList.add('hidden'); restoreFocus($('#btn-ctx')); }
+function closeContext(){ $('#ctx-mask').classList.add('hidden'); restoreFocus($('#header-more-toggle')); }
 
 /* ---------- 派单（常驻层 → 执行层） ---------- */
 var taskCache = [];      // 当前 bot 的任务列表（主进程为准，这里只做展示）
@@ -2939,8 +3429,13 @@ function taskActive(t){ return t && (t.status === 'queued' || t.status === 'runn
 
 function loadTasks(botId){
   if (!bridge || !bridge.listTasks || !botId) return;
+  var epoch = presenceTaskEpoch[botId] || 0;
   bridge.listTasks(botId).then(function(r){
-    if (r && r.ok && state.activeId === botId){ taskCache = r.tasks || []; refreshTaskStrip(); }
+    if (r && r.ok && botById(botId) && epoch === (presenceTaskEpoch[botId] || 0)){
+      taskCache = taskCache.filter(function(t){ return t.botId !== botId; }).concat(r.tasks || []);
+      if (state.activeId === botId) refreshTaskStrip();
+      refreshPresence();
+    }
   }).catch(function(){});
 }
 
@@ -2982,7 +3477,8 @@ function openTaskModal(){
   $('#task-mask').classList.remove('hidden');
   $('#task-title').value = '';
   $('#task-instruction').value = '';
-  $('#task-start').disabled = false;
+  $('#task-start').disabled = true;
+  $('#task-options').open = false;
   $('#task-note').textContent = '跑在这个 bot 自己的工作目录下，结果回写会话，结论进记忆。';
 
   var sel = $('#task-agent');
@@ -2990,7 +3486,7 @@ function openTaskModal(){
   var mine = (b.files || []);
   filesBox.innerHTML = mine.length
     ? mine.map(function(f){
-        return '<label class="task-file"><input type="checkbox" value="'+esc(f.name)+'">'+esc(truncate(f.name, 24))+'</label>';
+        return '<label class="task-file"><input type="checkbox" value="'+esc(f.name)+'">'+esc(f.name)+'</label>';
       }).join('')
     : '<span class="cfg-note">这个 bot 的空间里还没有文件</span>';
   Array.prototype.forEach.call(filesBox.querySelectorAll('.task-file input'), function(inp){
@@ -2998,6 +3494,7 @@ function openTaskModal(){
       inp.parentNode.classList.toggle('on', inp.checked);
     });
   });
+  window.OpenBotDialogs.taskOptions();
 
   var defaultId = botHasAgent(b) ? b.agent.id : '';
   sel.innerHTML = '<option value="">正在探测 PATH…</option>';
@@ -3014,16 +3511,18 @@ function openTaskModal(){
         var pick = (a.id === defaultId) ? ' selected' : '';
         return '<option value="'+esc(a.id)+'"'+pick+'>'+esc(a.name)+(a.vendor ? ' · '+esc(a.vendor) : '')+(a.version ? ' · v'+esc(a.version) : '')+'</option>';
       }).join('');
-      $('#task-note').textContent = '只带「摘要 + 记忆 + 指令」。工作目录：spaces/' + b.id + '/work，结果回写会话、结论进记忆。';
+      $('#task-start').disabled = false;
+      $('#task-note').textContent = '在这个 Bot 的独立工作区执行，结果回到对话，结论存入记忆。';
     }).catch(function(e){
       sel.innerHTML = '<option value="">探测失败</option>';
+      $('#task-start').disabled = true;
       $('#task-note').textContent = '探测失败：' + ((e && e.message) || e);
     });
   }
-  $('#task-title').focus();
+  $('#task-instruction').focus();
 }
 
-function closeTaskModal(){ $('#task-mask').classList.add('hidden'); restoreFocus($('#btn-task')); }
+function closeTaskModal(){ $('#task-mask').classList.add('hidden'); restoreFocus($('#header-more-toggle')); }
 
 function submitTask(){
   var b = activeBot();
@@ -3066,6 +3565,7 @@ function submitTask(){
 function onTaskUpdate(p){
   if (!p || !p.task) return;
   var t = p.task;
+  presenceTaskEpoch[t.botId] = (presenceTaskEpoch[t.botId] || 0) + 1;
   var hit = false;
   for (var i = 0; i < taskCache.length; i++){
     if (taskCache[i].id === t.id){ taskCache[i] = t; hit = true; break; }
@@ -3087,6 +3587,7 @@ function onTaskUpdate(p){
   }
   if (activeBot() && activeBot().id === t.botId) renderAll();
   else renderSidebar();
+  refreshPresence();
 }
 
 /* ---------- 云上节点 / 共享仓库 / 配置包 ---------- */
@@ -3101,6 +3602,7 @@ function desktopOnly(what){
 function openNode(){
   rememberFocus();
   $('#node-mask').classList.remove('hidden');
+  $('#node-url').focus();
   $('#fleet-status').textContent = '';
   if (desktopOnly('云上节点')){
     $('#node-status').textContent = '浏览器模式下只能看界面：节点连接、共享仓库与配置包都在桌面版里。';
@@ -3322,6 +3824,10 @@ function pullVaultFromNode(){
 
 /* ---------- 设置（模型接入） ---------- */
 function syncDisplayPreferences(){
+  var desktop = $('#set-desktop-companion');
+  if (desktop){ desktop.checked = desktopCompanionState.enabled; desktop.disabled = desktopCompanionBusy || !bridge || !bridge.setDesktopCompanion; }
+  var mode = $('#set-companion-mode');
+  if (mode) mode.value = window.OpenBotCompanion.normalizeMode(state.companionMode);
   var progress = $('#set-show-progress');
   var details = $('#set-show-tool-details');
   if (progress) progress.checked = state.showProgress !== false;
@@ -3385,14 +3891,14 @@ function setDisplayPreference(key, value){
   syncDisplayPreferences();
 }
 
-function openSettings(){
+function openSettings(section){
   rememberFocus();
   $('#set-key').value = '';
   $('#set-status').classList.remove('error');
   syncSettingsProfile();
   syncDisplayPreferences();
   $('#set-mask').classList.remove('hidden');
-  $('#set-key').focus();
+  window.OpenBotDialogs.settings(section, true);
 }
 function closeSettings(){ $('#set-mask').classList.add('hidden'); restoreFocus($('#btn-settings')); }
 
@@ -3420,6 +3926,7 @@ function testConn(){
   }).catch(function(e){
     $('#set-status').textContent = '❌ ' + ((e && e.message) || e);
     $('#set-status').classList.add('error');
+    if (!$('#set-mask').classList.contains('hidden')) window.OpenBotDialogs.settings('model');
   }).then(function(){
     btn.disabled = false;
     btn.textContent = '测试连接';
@@ -3449,6 +3956,7 @@ function saveSettings(){
   }).catch(function(e){
     $('#set-status').textContent = '❌ 保存失败：' + ((e && e.message) || e);
     $('#set-status').classList.add('error');
+    if (!$('#set-mask').classList.contains('hidden')) window.OpenBotDialogs.settings('model');
     toast('保存失败：' + ((e && e.message) || e));
   }).then(function(){
     if (btn){ btn.disabled = false; btn.textContent = '保存'; }
@@ -3459,6 +3967,8 @@ function saveSettings(){
 
 /* ---------- 通用 ---------- */
 function renderAll(){
+  document.body.dataset.view = state.view;
+  if(state.view!=='chat' && window.OpenBotChatLayout)window.OpenBotChatLayout.exitFocus();
   renderSidebar();
   if (!state.activeId && state.bots.length) state.activeId = state.bots[0].id;
   var b = activeBot();
@@ -3468,10 +3978,11 @@ function renderAll(){
     renderHeader(); renderChat(); renderConfig();
     $('#chat-view').classList.toggle('hidden', state.view !== 'chat');
     $('#space-view').classList.toggle('hidden', state.view !== 'space');
+    $('#board-view').classList.toggle('hidden', state.view !== 'board');
+    refreshBoard();
     if (state.view === 'space') renderSpace();
     if (b.id !== taskBotId){
       taskBotId = b.id;
-      taskCache = [];
       loadTasks(b.id);
     }
     refreshTaskStrip();
@@ -3480,6 +3991,7 @@ function renderAll(){
   if (bridge && b) refreshScreenList();
   scheduleScreenRefresh();
   syncDisplayPreferences();
+  refreshCompanion();
   renderOrgDrawer();
   save();
 }
@@ -3494,14 +4006,16 @@ function toast(msg){
 }
 
 function renderModalColors(){
-  $('#m-colors').innerHTML = COLORS.map(function(c){
-    return '<div class="swatch'+(c===state.modalColor?' sel':'')+'" data-c="'+c+'" style="background:'+c+'"></div>';
+  $('#m-colors').innerHTML = COLORS.map(function(c,index){
+    return '<button type="button" class="swatch'+(c===state.modalColor?' sel':'')+'" data-c="'+c+'" style="background:'+c+'" aria-label="选择'+COLOR_LABELS[index]+'" aria-pressed="'+(c===state.modalColor)+'"></button>';
   }).join('');
   Array.prototype.forEach.call($('#m-colors').querySelectorAll('.swatch'), function(el){
     el.addEventListener('click', function(){
       state.modalColor = el.dataset.c;
       renderModalColors();
       renderModalAvatars();
+      var next = $('#m-colors').querySelector('[data-c="'+state.modalColor+'"]');
+      if (next) next.focus({ preventScroll:true });
     });
   });
 }
@@ -3510,6 +4024,7 @@ function renderModalAvatars(){
   var box = $('#m-avatars');
   if (!box || !window.OpenBotAvatars) return;
   box.innerHTML = window.OpenBotAvatars.picker(state.modalAvatar, state.modalColor);
+  $('#m-appearance-preview').innerHTML = window.OpenBotAvatars.markup(state.modalAvatar,state.modalColor,{size:'mini'})+'<span>'+esc(window.OpenBotAvatars.label(state.modalAvatar))+'</span>';
   Array.prototype.forEach.call(box.querySelectorAll('.avatar-option'), function(el){
     el.addEventListener('click', function(){
       var selectedId = el.dataset.avatar;
@@ -3530,6 +4045,7 @@ function openModal(){
   $('#m-model-custom').classList.add('hidden');
   state.modalColor = COLORS[0];
   state.modalAvatar = 'orbit';
+  $('#m-appearance').open = false;
   renderModalColors();
   renderModalAvatars();
   $('#modal-mask').classList.remove('hidden');
@@ -3564,6 +4080,7 @@ var agentCache = null;   // 探测结果（打开弹窗时刷新）
 function openAgents(){
   rememberFocus();
   $('#agent-mask').classList.remove('hidden');
+  $('#agent-refresh').focus();
   renderAgentList();
 }
 function closeAgents(){ $('#agent-mask').classList.add('hidden'); restoreFocus($('#btn-agents')); }
@@ -3600,9 +4117,7 @@ function paintAgents(){
     box.innerHTML = '<div class="agent-empty">一个都没探测到。装好之后点「重新检测」。</div>';
     return;
   }
-  var have = 0;
-  box.innerHTML = list.map(function(a){
-    if (a.installed) have++;
+  function agentRow(a){
     var tags = '<span class="agent-tag' + (a.transports.cli ? ' on' : '') + '">CLI</span>'
       + '<span class="agent-tag' + (a.transports.acp ? ' on' : '') + '">ACP</span>';
     return '<div class="agent-row' + (a.installed ? '' : ' dim') + '">'
@@ -3613,13 +4128,15 @@ function paintAgents(){
           ? '<div class="a-path">' + esc(a.path) + (a.acpNote ? ' · ' + esc(a.acpNote) : '') + '</div>'
           : '<div class="a-path">未安装（找不到 ' + esc(a.bin) + '）</div>')
       + '</div>'
-      + '<div class="a-act">' + (a.installed
-          ? '<button class="btn" data-agent="' + esc(a.id) + '">生成 bot</button>'
-          : '<button class="btn" disabled>不可用</button>') + '</div>'
+      + (a.installed ? '<div class="a-act"><button class="btn" data-agent="' + esc(a.id) + '">生成 bot</button></div>' : '')
       + '</div>';
-  }).join('')
-    + '<div class="agent-loading">探测到 ' + have + ' 个已安装 / 共 ' + list.length + ' 个已知智能体。'
-    + '生成后默认用 CLI；想走 ACP，在右侧「运行方式」里切。</div>';
+  }
+  var available=list.filter(function(a){return a.installed;});
+  var missing=list.filter(function(a){return !a.installed;});
+  $('#agent-refresh').classList.toggle('primary',available.length===0);
+  box.innerHTML=(available.length ? available.map(agentRow).join('') : '<div class="agent-empty">还没有可用的本机智能体。安装后点「重新检测」。</div>')
+    + (missing.length ? '<details class="dialog-disclosure" id="agent-unavailable"><summary>其他支持的智能体 <span class="disclosure-meta">'+missing.length+' 个未安装</span></summary><div class="disclosure-body">'+missing.map(agentRow).join('')+'</div></details>' : '')
+    + '<div class="agent-loading">'+available.length+' 个可接入 · 生成后默认使用 CLI，运行方式可在配置中调整。</div>';
 
   Array.prototype.forEach.call(box.querySelectorAll('[data-agent]'), function(el){
     el.addEventListener('click', function(){ createAgentBot(el.dataset.agent); });
@@ -3685,6 +4202,7 @@ function showToolApproval(req){
   else { list.push({ id:req.id, runId:req.runId || '', botId:botId, title:req.title || '工具执行需要授权', summary:req.summary || '', args:sanitizeApprovalArgs(req.args), risk:req.risk || '', state:'pending' }); }
   if (state.activeId === botId){ renderChat(); scrollChat(); }
   else { unread[botId] = (unread[botId] || 0) + 1; renderSidebar(); }
+  refreshPresence();
 }
 
 function resolveToolApproval(botId, id, allow){
@@ -3692,15 +4210,18 @@ function resolveToolApproval(botId, id, allow){
   var req = list.filter(function(x){ return x.id === id; })[0];
   if (!req) return;
   req.state = allow ? 'allowed' : 'denied';
+  refreshPresence();
   if (bridge && bridge.toolApprove){
     Promise.resolve(bridge.toolApprove({ id:id, allow:!!allow })).then(function(r){
       if (!r || r.ok === false){ req.state = 'pending'; toast((r && r.message) || '授权没有生效'); }
       renderChat();
-    }).catch(function(e){ req.state = 'pending'; toast((e && e.message) || '授权没有生效'); renderChat(); });
+      refreshPresence();
+    }).catch(function(e){ req.state = 'pending'; toast((e && e.message) || '授权没有生效'); renderChat(); refreshPresence(); });
   } else {
     req.state = 'denied';
     toast('当前没有授权通道，已拒绝这次工具执行');
     renderChat();
+    refreshPresence();
   }
 }
 
@@ -3716,6 +4237,11 @@ function showToolEvent(ev){
   botId = botId || (activeBot() && activeBot().id);
   if (!botId) return;
   var eventKind = String(ev.kind || ev.type || ev.event || '');
+  var presenceTurn = pendingFor(botId);
+  if (presenceTurn && (!ev.streamId || ev.streamId === presenceTurn.id)){
+    if (eventKind === 'call') presenceTurn.activity = 'tool';
+    else if (eventKind === 'result' || eventKind === 'denied') presenceTurn.activity = '';
+  }
   if (/approval[-_]?resolved/i.test(eventKind) && ev.id){
     var approvals = toolApprovalsByBot[botId] || [];
     approvals.forEach(function(req){
@@ -3730,6 +4256,7 @@ function showToolEvent(ev){
     if (list.length > 12) list.splice(0, list.length - 12);
   }
   if (state.activeId === botId){ renderChat(); scrollChat(); }
+  refreshPresence();
 }
 
 function applyRemoteState(next){
@@ -3738,9 +4265,16 @@ function applyRemoteState(next){
   var previousView = state.view;
   var previousConfigOpen = state.configOpen;
   var previousOrgMinimal = state.orgMinimal;
+  var previousDrafts = state.boardDrafts;
+  var previousLayout = state.boardLayout;
+  var previousCanvas = state.boardCanvas;
   applySnapshot(next);
+  // Runtime pushes carry conversations, not authority to overwrite an editor draft.
+  state.boardDrafts = normalizeBoardDrafts(previousDrafts);
+  state.boardLayout = previousLayout;
+  state.boardCanvas = window.OpenBotCanvasLayout.normalize(previousCanvas,state.bots.map(function(b){return b.id;}));
   if (botById(previous)) state.activeId = previous;
-  if (next.view == null) state.view = previousView;
+  state.view = previousView;
   if (next.configOpen == null) state.configOpen = previousConfigOpen;
   if (next.orgMinimal == null) state.orgMinimal = previousOrgMinimal;
   renderAll();
@@ -3762,11 +4296,18 @@ function renderOrgDrawer(){
   var drawer = $('#org-drawer');
   var body = $('#org-body');
   if (!drawer || drawer.classList.contains('hidden') || !body) return;
-  Array.prototype.forEach.call(drawer.querySelectorAll('.org-tab'), function(tab){ tab.classList.toggle('on', tab.dataset.orgTab === orgTab); });
+  Array.prototype.forEach.call(drawer.querySelectorAll('.org-tab'), function(tab){ tab.classList.toggle('on', tab.dataset.orgTab === orgTab); tab.setAttribute('aria-selected', String(tab.dataset.orgTab === orgTab)); });
   var html = '';
-  if (orgTab === 'bots'){
+  if (orgTab === 'companion'){
+    var companionBot = activeBot();
+    html = window.OpenBotCompanion.panel(companionBot, companionBot ? presenceFor(companionBot.id) : {}, companionAvatar, state.companionMode, companionBot ? companionReaction(companionBot.id) : null, {enabled:desktopCompanionState.enabled,busy:desktopCompanionBusy});
+  } else if (orgTab === 'office'){
+    html = window.OpenBotPresence.office(state.bots, presenceFor, function(b){
+      return window.OpenBotAvatars.markup(b.avatar, safeColor(b.color), {size:'office',pose:presenceFor(b.id).status});
+    }, state.activeId);
+  } else if (orgTab === 'bots'){
     html = '<div class="org-section"><div class="org-section-title">常驻机器人</div>'
-      + (state.bots.length ? state.bots.map(function(b){ return '<div class="org-row"><div class="org-row-main"><div class="org-row-title">'+esc(b.name)+(b.id===state.primaryBotId?'<span class="primary-mark">主 bot</span>':'')+'</div><div class="org-row-sub">'+esc(botHasAgent(b)?b.agent.name:modelLabel(providerModelForBot(b)))+'</div></div><span class="org-row-status">'+(b.toolsEnabled?'工具已启用':'工具关闭')+'</span></div>'; }).join('') : '<div class="org-empty">还没有机器人。</div>')
+      + (state.bots.length ? state.bots.map(function(b){var presence=presenceFor(b.id);return '<button type="button" class="org-row org-bot-row" data-office-bot="'+esc(b.id)+'" aria-label="打开'+esc(b.name)+'的聊天">'+window.OpenBotAvatars.markup(b.avatar,safeColor(b.color),{size:'list',pose:presence.status})+'<span class="org-row-main"><span class="org-row-title">'+esc(b.name)+(b.id===state.primaryBotId?'<span class="primary-mark">主 bot</span>':'')+'</span><span class="org-row-sub">'+esc(botHasAgent(b)?b.agent.name:'模型聊天')+'</span></span><span class="org-row-status">'+esc(presence.label)+'</span></button>';}).join('') : '<div class="org-empty">还没有机器人。</div>')
       + '</div>';
   } else if (orgTab === 'tasks'){
     html = '<div class="org-section"><div class="org-section-title">当前任务</div>'
@@ -3789,7 +4330,19 @@ function renderOrgDrawer(){
       + (orgAudit.events && orgAudit.events.length ? orgAudit.events.filter(function(ev){ return safeToolSummary(ev) || !/screenshot|capture|secret|token|password|key/i.test(String(ev.kind||ev.type||'')); }).slice(-30).reverse().map(function(ev){ return '<div class="org-audit"><div class="org-audit-title">'+esc(toolEventLabel(ev))+'</div><div class="org-audit-meta">'+esc(safeToolSummary(ev) || '已记录事件')+'</div></div>'; }).join('') : '<div class="org-empty">暂无可展开的审计记录。</div>')
       + '</div>';
   }
+  var focused = body.contains(document.activeElement) ? document.activeElement : null;
+  var focusAction = focused && focused.dataset.companionAction;
+  var focusMode = focused && focused.dataset.companionMode;
+  var focusId = focused ? focused.dataset.officeBot : null;
   body.innerHTML = html;
+  if (focusAction || focusMode) Array.prototype.some.call(body.querySelectorAll('[data-companion-action], [data-companion-mode]'), function(button){
+    if ((focusAction && button.dataset.companionAction === focusAction) || (focusMode && button.dataset.companionMode === focusMode)) { button.focus({preventScroll:true}); return true; }
+    return false;
+  });
+  if (focusId) Array.prototype.some.call(body.querySelectorAll('[data-office-bot]'), function(button){
+    if (button.dataset.officeBot === focusId){ button.focus({preventScroll:true}); return true; }
+    return false;
+  });
 }
 
 function loadAudit(){
@@ -3802,21 +4355,36 @@ function loadAudit(){
 
 function loadOrgTasks(){
   if (!bridge || !bridge.listTasks) return;
-  var calls = state.bots.map(function(b){ return screenCall('listTasks', [b.id]).then(function(r){ return (r && r.tasks) || []; }).catch(function(){ return []; }); });
+  var calls = state.bots.map(function(b){
+    var epoch = presenceTaskEpoch[b.id] || 0;
+    return screenCall('listTasks', [b.id]).then(function(r){
+      return r && r.ok !== false && Array.isArray(r.tasks) ? {botId:b.id,tasks:r.tasks,epoch:epoch} : null;
+    }).catch(function(){ return null; });
+  });
   Promise.all(calls).then(function(groups){
-    var merged = [];
-    groups.forEach(function(items){ items.forEach(function(t){ if (!merged.some(function(x){ return x.id === t.id; })) merged.push(t); }); });
-    taskCache = merged;
+    groups.forEach(function(group){
+      if (!group || !botById(group.botId) || group.epoch !== (presenceTaskEpoch[group.botId] || 0)) return;
+      taskCache = taskCache.filter(function(t){ return t.botId !== group.botId; }).concat(group.tasks);
+    });
     renderOrgDrawer();
+    refreshPresence();
   });
 }
 
 function wireBridge(){
   if (!bridge) return;
+  if (bridge.desktopCompanionStatus) bridge.desktopCompanionStatus().then(applyDesktopCompanionStatus).catch(function(){});
+  if (bridge.onDesktopCompanionChanged) bridge.onDesktopCompanionChanged(applyDesktopCompanionStatus);
+  if (bridge.onCompanionOpenBot) bridge.onCompanionOpenBot(function(value){
+    if (value && value.botId && botById(value.botId)) state.activeId=value.botId;
+    state.view='chat'; closeOrgDrawer(); renderAll(); $('#chat-input').focus();
+  });
   bridge.onDelta(function(p){
     var cur = pendingFromEvent(p);
     if (!cur || !p) return;
-    if (state.activeId !== cur.botId) { cur.text += String(p.text || ''); return; }
+    cur.text += String(p.text || '');
+    refreshBoard();
+    if (state.activeId !== cur.botId) return;
     ensurePendingUi(cur);
     if (!cur.node){
       if (cur.typing && cur.typing.parentNode) cur.typing.parentNode.removeChild(cur.typing);
@@ -3826,13 +4394,13 @@ function wireBridge(){
       $('#messages').appendChild(d);
       cur.node = d;
     }
-    cur.text += String(p.text || '');
     cur.node.textContent = cur.text;
     scrollChat();
   });
   bridge.onDone(function(p){
     var cur = pendingFromEvent(p);
     if (!cur || !p) return;
+    presenceOutcomes[cur.botId] = {status:'done',at:now()};
     setPendingFor(cur.botId, null);
     if (cur.typing && cur.typing.parentNode) cur.typing.parentNode.removeChild(cur.typing);
     cur.typing = null;
@@ -3860,6 +4428,7 @@ function wireBridge(){
       save();
     }
     if (state.activeId === cur.botId) renderChat();
+    refreshBoard();
     scrollChat();
     maybeSummarize(bot);
   });
@@ -3881,6 +4450,7 @@ function wireBridge(){
         var sessionNode = activeBot() && activeBot().id === botId ? $('#agent-session-status') : null;
         if (sessionNode) sessionNode.textContent = statusText;
       }
+      if (cur && statusText){ cur.statusText = statusText; refreshBoard(); }
       if (!cur || state.activeId !== cur.botId) return;
       if (statusText) setPendingStatus(statusText);
     });
@@ -3894,6 +4464,13 @@ function wireBridge(){
   // 派单事件：排队 / 开始 / 结束（结束时会带回消息、产出文件与最新记忆）
   if (bridge.onTaskUpdate){
     bridge.onTaskUpdate(function(p){ onTaskUpdate(p); });
+  }
+  if (bridge.onTaskPush){
+    bridge.onTaskPush(function(p){
+      if (!p) return;
+      toast(p.ok ? '派单结论已推到群里' : ('推送失败：' + (p.message || '未知原因')));
+      refreshChannelStatus();
+    });
   }
 
   // 渠道运行时事件：状态变化 / 有消息进出
@@ -3923,6 +4500,18 @@ function wireBridge(){
 }
 
 function init(){
+  window.OpenBotBoard.init({
+    state:function(){return state;},pending:pendingFor,presence:presenceFor,screen:screenFor,
+    avatar:function(b,size,pose){return window.OpenBotAvatars.markup(b.avatar,safeColor(b.color),{size:size,pose:pose});},
+    notice:function(id){return boardNotices[id] || '';},
+    toolsKey:function(id){return JSON.stringify([toolApprovalsByBot[id],toolEventsByBot[id],state.showToolDetails,state.showProgress]);},
+    tools:appendToolUi,send:sendBotMessage,stop:function(id){stopStreamingFor(id,false);},
+    draft:function(id,value){state.boardDrafts[id]=value;save();},
+    canvas:function(value){state.boardCanvas=window.OpenBotCanvasLayout.normalize(value,state.bots.map(function(b){return b.id;}));save();},
+    open:function(id,view){if(!botById(id))return;state.activeId=id;state.view=view;unread[id]=0;renderAll();var input=$(view==='space'?'#scr-url':'#chat-input');if(input)input.focus();},
+    control:function(id,action){var b=botById(id);if(!b)return;if(action==='release')screenControl(b,'release');else screenShowWindow(b,true);},
+    visible:refreshBoardScreens
+  });
   document.addEventListener('visibilitychange', function(){
     document.body.dataset.pageHidden = document.hidden ? 'true' : 'false';
   });
@@ -3942,6 +4531,23 @@ function init(){
   Array.prototype.forEach.call(document.querySelectorAll('.org-tab'), function(tab){
     tab.addEventListener('click', function(){ orgTab = tab.dataset.orgTab || 'bots'; renderOrgDrawer(); if (orgTab === 'audit') loadAudit(); });
   });
+  document.addEventListener('click', onCompanionClick);
+  $('#org-body').addEventListener('pointermove', onCompanionPointer);
+  $('#org-body').addEventListener('pointerout', resetCompanionPointer);
+  $('#org-body').addEventListener('click', function(e){
+    var button = e.target.closest('[data-office-bot]');
+    if (!button || !botById(button.dataset.officeBot)) return;
+    state.activeId = button.dataset.officeBot;
+    unread[state.activeId] = 0;
+    state.view = 'chat';
+    save();
+    closeOrgDrawer();
+    renderAll();
+    $('#chat-input').focus();
+  });
+  // Small state projections only; unchanged offices keep their DOM and focus.
+  setInterval(refreshPresence, 1000);
+  document.addEventListener('visibilitychange', refreshPresence);
   $('#org-minimal').addEventListener('change', function(e){
     state.orgMinimal = !!e.target.checked;
     if (state.orgMinimal && state.primaryBotId && botById(state.primaryBotId)) state.activeId = state.primaryBotId;
@@ -3964,13 +4570,18 @@ function init(){
   $('#btn-send').addEventListener('click', function(){
     if (activePending()) stopStreaming(); else sendMessage();
   });
+  window.OpenBotChatLayout.init();
+  window.OpenBotDialogs.init();
   $('#chat-input').addEventListener('keydown', function(e){
+    if (e.isComposing || e.keyCode === 229) return;
     if (e.key === 'Enter' && !e.shiftKey){ e.preventDefault(); if (!activePending()) sendMessage(); }
   });
 
   $('#set-node').addEventListener('click', function(){ closeSettings(); openNode(); });
   $('#set-fleet-export').addEventListener('click', exportFleet);
   $('#set-fleet-import').addEventListener('click', importFleet);
+  $('#set-desktop-companion').addEventListener('change', function(e){ setDesktopCompanionEnabled(e.target.checked); });
+  $('#set-companion-mode').addEventListener('change', function(e){ setCompanionMode(e.target.value); });
   $('#set-show-progress').addEventListener('change', function(e){ setDisplayPreference('showProgress', e.target.checked); });
   $('#set-show-tool-details').addEventListener('change', function(e){ setDisplayPreference('showToolDetails', e.target.checked); });
 
@@ -4031,18 +4642,18 @@ function init(){
 
   document.addEventListener('keydown', function(e){
     if (e.key !== 'Escape') return;
-    closeSettings();
-    closeContext();
-    closeAgents();
-    closeTaskModal();
-    closeNode();
-    closeModal();
+    var dialogs=[['node-mask',closeNode],['task-mask',closeTaskModal],['agent-mask',closeAgents],['ctx-mask',closeContext],['set-mask',closeSettings],['modal-mask',closeModal]];
+    for(var i=0;i<dialogs.length;i++){
+      if(!$('#'+dialogs[i][0]).classList.contains('hidden')){e.preventDefault();dialogs[i][1]();return;}
+    }
+    var more=$('#header-more');if(more && more.open){more.open=false;$('#header-more-toggle').focus();return;}
     closeOrgDrawer();
   });
   document.addEventListener('visibilitychange', function(){
     if (document.hidden){ clearTimeout(screenRefreshTimer); screenRefreshTimer = 0; }
     else { refreshScreenList(); }
   });
+  document.addEventListener('click',function(e){var more=$('#header-more');if(more && more.open && !more.contains(e.target))more.open=false;});
   window.addEventListener('beforeunload', flush);
 
   wireBridge();
@@ -4064,6 +4675,7 @@ function init(){
       });
 
   boot.then(function(){
+    state.configOpen=false;
     if (bridge && bridge.getConfig){
       return bridge.getConfig().then(function(c){ if (c) applyConfigView(c); }).catch(function(){});
     }

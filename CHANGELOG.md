@@ -1,6 +1,19 @@
 # 变更记录
 
-以真实变更和验收登记版本。当前 0.0.4 已本地交付，真实服务套件仍为 FAILED 7/8，GitHub Release 按用户要求暂缓；最近的 GitHub 发布为 0.0.3，产物与验收见发布清单；未来版本规划见 [路线图](docs/roadmap.md)，编号与交付规则见 [versioning](docs/versioning.md)，机器可读记录见 [发布清单](releases/manifest.json)。
+以真实变更和验收登记版本。当前 main 线 **0.0.8** 已本地交付并打包（四步闸门全绿，没有红套件）。需要说明的一处编号事实：`0.0.5`–`0.0.7` 已被并行实现线（`codex/0.0.5-action-budgets`、`codex/0.0.6-simple-chat`、`codex/0.0.7-execution-hosts` 分支，走的是 action-budget / execution-hosts / delegation-graph）占用且各有标签，所以 main 线跳到 0.0.8，避免同一个号对应两份不同产物。GitHub Release 按用户要求暂缓；最近的 GitHub 发布为 0.0.3，产物与验收见发布清单；未来版本规划见 [路线图](docs/roadmap.md)，编号与交付规则见 [versioning](docs/versioning.md)，机器可读记录见 [发布清单](releases/manifest.json)。
+
+## 0.0.8 — 2026-10-18（main 线第 5 次预览迭代，本地交付）
+
+编号说明：main 线上一版是 0.0.4。0.0.5–0.0.7 由并行分支占用（另一条实现线，未合入 main），本版因此取 0.0.8，不抢号、不改写别人的标签。两条线目前是**分叉**而不是叠加：codex 线有 action-contract / action-ledger / execution-hosts / delegation-graph，main 线有 primary.js / task-push.js / push-route / connectors（codex 线没有这些），合并前不能互相替代。
+
+- 主 bot 三条语义落到后端（`src/primary.js`）：启动默认选中、派单默认调度者、渠道消息兜底接收者。删除绑着 Telegram 的机器人时由主 bot 接管（Token / 允许名单并集 / 会话 / offset，留 `adoptedFrom`），接管不成退化为释放，不留死凭据；派单不再编造 `default` 机器人，指定不存在的机器人时报错而不改派。见 [主 bot 三条语义](docs/primary-bot.md)。
+- 推送攒批（`src/task-push.js` 的 `BATCH` / `shouldFlush` / `formatDigest` + `hub.pushResults` + 主进程 `pushBatches`）：同一个机器人连着跑完几件活合成一条摘要，判据是「这个 bot 还有没有排队/在跑的任务」，队列空了才发，最多攒 3 分钟；单件仍逐字用老格式，判重仍按件，失败整批进重投队列，`pushCount` 按消息算。见 [派单推送](docs/task-push.md)。
+- 渠道冷启动恢复改以**凭据**为准（`hub.sync`）：原先要求 `bots.json` 里 `channels.telegram.connected` 为真，而这个镜像由渲染层回存，回存失败或 App 被杀就会过期 —— 表现为「重启后机器人悄悄不再收消息」。Token 只在绑定成功时写入、解绑时删除，所以「有 Token」才是可信信号。
+- UI 驱动的三套端到端改为 IPC 驱动（`test/webhook-channel.e2e.js`、`test/telegram-channel.e2e.js`、`test/task-push.e2e.js`）：断言的是渠道与推送的行为，不是某个面板的选择器。渲染层并发改造时不再整片变红，红掉的套件没人看等于没有闸门。
+- computer-use 端到端按新界面入口修回（`test/computer-use.e2e.js`）：配置面板现在默认折叠、内部按「工具与权限」分组折叠，套件先展开面板再展开分组才碰得到 Harness 开关。**这是本版最后一处红**，修完 16/16 全绿。
+- 侧栏版本标签随版本升到 `v0.0.8`：浏览器冒烟的「发布品牌」断言拿它和 `package.json` 对比，标签不同步会被当场抓住。
+- 验证：单元 **669/669**、浏览器冒烟 **105/105**、打包 App 冒烟 **100 passed / 0 failed**、真 Electron `test:computer-use` **16/16**、`test:taskpush` **28/28**、`test:webhook` **15/15**、`test:telegram` **15/15**、`test:primary` **25/25**；`scripts/release-check.js` 通过（源码/ASAR 指纹、87 个生产依赖、ad-hoc 签名、DMG 校验、只读挂载一致）。
+- 仍未做：真实模型视觉矩阵仍是 0.0.4 留下的 **FAILED 7/8**（Qwen 重复点击，本版未重跑也未据此改口）；推送不做跨机器人合并；Telegram 出口只在本机假 Bot API 验过；双向应用消息、贾维斯形态与手机端未接。
 
 ## 0.0.4 — 2026-10-18（第 4 次预览迭代，本地交付）
 

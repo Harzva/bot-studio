@@ -1,7 +1,7 @@
 {
   "name": "openbot",
   "productName": "OpenBot",
-  "version": "0.0.4",
+  "version": "0.0.8",
   "description": "OpenBot - local AI bots, private workspaces and task execution",
   "main": "main.js",
   "license": "MIT",
@@ -10,13 +10,21 @@
     "start": "electron .",
     "test": "node test/run-tests.js",
     "test:web": "node test/smoke-web.js",
+    "test:presence": "node --test test/presence.test.js test/companion.test.js test/desktop-companion.test.js",
     "test:computer-use": "node test/computer-use.e2e.js",
     "test:live": "node test/live-providers.e2e.js",
     "test:app": "bash test/smoke-app.sh",
     "build:mac": "bash scripts/build-mac.sh",
     "test:release": "node scripts/release-check.js",
     "node": "node node/index.js",
-    "test:observation": "node test/screen-observation.e2e.js"
+    "test:observation": "node test/screen-observation.e2e.js",
+    "test:webhook": "node test/webhook-channel.e2e.js",
+    "test:taskpush": "node test/task-push.e2e.js",
+    "test:desktop-companion": "node test/desktop-companion.e2e.js",
+    "test:telegram": "node test/telegram-channel.e2e.js",
+    "test:avatars": "node test/avatars.e2e.js",
+    "test:chat-layout": "node test/chat-layout.e2e.js",
+    "test:primary": "node test/primary-bot.e2e.js"
   },
   "devDependencies": {
     "@electron/packager": "^20.3.0",
