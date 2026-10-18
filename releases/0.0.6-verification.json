@@ -7,7 +7,7 @@
   "generatedAt": "2026-10-18T04:44:58.512738+00:00",
   "runtimeSourceCommit": "2b7c99a8aabc65f6470f20b2ee3b05066093642f",
   "verifiedSourceCommit": "e58e46df102f80730bfbcf3d35719460eee57bf0",
-  "sourceRef": null,
+  "sourceRef": "refs/tags/v0.0.6",
   "sourceSha256": "a597b3de69b251f8a83489b3c89dcd3587aa6f6d2d52eadab3eb103b98feb482",
   "productionSha256": "74ea31aa2b4720cc816da314c860a447fe23c28b2d680a8280ef59ce1225e50b",
   "dmgSha256": "76e1d4efe52891c7fb8555fe077b29837759753613514b2d70534635c6a2a896",
@@ -733,7 +733,7 @@
     }
   ],
   "priorAttempts": "releases/0.0.6-prior-attempts.json",
-  "acceptanceDecision": "Required deterministic and packaged checks passed; ready for local source freeze. Real-provider tests were not repeated or relabeled as this version.",
+  "acceptanceDecision": "Required deterministic and packaged checks passed; preview delivered locally. No new paid tests or remote publication.",
   "limitations": [
     "Current screens are Chromium browsers, not full OS desktops.",
     "Budgets constrain declared browser input counts; they do not provide arbitrary business exactly-once outcomes or cover all external tools.",
@@ -815,5 +815,7 @@
     "filesScanned": 137,
     "leaks": 0,
     "scope": "Tracked/new source, metadata and final packaged App ASAR before source freeze."
-  }
+  },
+  "sourceCommit": "3901373ac844b46f07eaa0ce77c0f49e701216c1",
+  "sourceArchiveNote": "The source tag contains the verified pre-delivery record; this post-delivery sidecar adds actual source-tag and delivery metadata without changing runtime files."
 }

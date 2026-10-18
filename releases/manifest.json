@@ -11,7 +11,7 @@
     "version": "0.0.6",
     "iteration": 6,
     "stage": "preview",
-    "status": "verified",
+    "status": "released",
     "date": "2026-10-18",
     "features": [
       "collapsed advanced settings by default",
@@ -81,17 +81,79 @@
       {
         "kind": "macOS-arm64-dmg",
         "file": "OpenBot-0.0.6-arm64.dmg",
-        "status": "verified-local",
+        "status": "local-delivered",
         "sha256": "76e1d4efe52891c7fb8555fe077b29837759753613514b2d70534635c6a2a896",
         "bytes": 158066826
+      },
+      {
+        "kind": "source-archive",
+        "file": "OpenBot-0.0.6-source.zip",
+        "status": "local-delivered",
+        "sha256": "45c9456ce74e3bcd156df8f6bb024cdf6db01ac568db843f79505936c2d20af9",
+        "bytes": 3551067
       }
     ],
-    "sourceCommit": null,
-    "sourceRef": null,
-    "tag": null,
+    "sourceCommit": "3901373ac844b46f07eaa0ce77c0f49e701216c1",
+    "sourceRef": "refs/tags/v0.0.6",
+    "tag": "v0.0.6",
     "delivery": {
       "kind": "local",
-      "status": "pending"
+      "status": "delivered",
+      "directory": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/outputs",
+      "assetsVerified": true,
+      "assets": [
+        {
+          "name": "OpenBot-0.0.6-app-tests.log",
+          "size": 4946,
+          "sha256": "201c1ec394d92415254b3885f063571d0410c26940cbb09c0a0de190510d069c"
+        },
+        {
+          "name": "OpenBot-0.0.6-arm64.dmg",
+          "size": 158066826,
+          "sha256": "76e1d4efe52891c7fb8555fe077b29837759753613514b2d70534635c6a2a896"
+        },
+        {
+          "name": "OpenBot-0.0.6-notes.txt",
+          "size": 2383,
+          "sha256": "64a26d7738d6d08ada3606c3ef75c9641fc63647b347edaa6680d2467a0d089b"
+        },
+        {
+          "name": "OpenBot-0.0.6-preview.png",
+          "size": 94258,
+          "sha256": "15a771ceaa7f9dc5715d746634815b826aeb70fc43bfbd3fde85b0a0b37e7b59"
+        },
+        {
+          "name": "OpenBot-0.0.6-prior-attempts.json",
+          "size": 1548,
+          "sha256": "3b747cf971691dc42221421cb2da59e96e90aa93f1c4e55aea327a7b64f2289c"
+        },
+        {
+          "name": "OpenBot-0.0.6-source.zip",
+          "size": 3551067,
+          "sha256": "45c9456ce74e3bcd156df8f6bb024cdf6db01ac568db843f79505936c2d20af9"
+        },
+        {
+          "name": "OpenBot-0.0.6-unit-tests.log",
+          "size": 44644,
+          "sha256": "4d617b0bdbdf7b172044cbb4c75f13d52677bbfbfe1e1efa0fc67c3aad376474"
+        },
+        {
+          "name": "OpenBot-0.0.6-verification.json",
+          "size": 28920,
+          "sha256": "3e07d1d7e8add621f2780853a895ef6a4f32e5e81c1a00c50c21a617bb218238"
+        },
+        {
+          "name": "OpenBot-0.0.6-web-tests.log",
+          "size": 4478,
+          "sha256": "98e751724b7d157eab42038cfaa6dfa9066cd9d58bc4c7333a84a179cbaa7188"
+        },
+        {
+          "name": "OpenBot-0.0.6-SHA256SUMS.txt",
+          "size": 844,
+          "sha256": "b533609e8b9d53dc7bb4e9414bc3c6b3b5c4afb0b354b22dcf281e65b5efa900"
+        }
+      ],
+      "integration": "Isolated local release branch; concurrent WorkBuddy main-worktree edits were left untouched."
     },
     "publication": {
       "status": "deferred",
@@ -109,7 +171,8 @@
     ],
     "runtimeSourceCommit": "2b7c99a8aabc65f6470f20b2ee3b05066093642f",
     "sourceSha256": "a597b3de69b251f8a83489b3c89dcd3587aa6f6d2d52eadab3eb103b98feb482",
-    "productionSha256": "74ea31aa2b4720cc816da314c860a447fe23c28b2d680a8280ef59ce1225e50b"
+    "productionSha256": "74ea31aa2b4720cc816da314c860a447fe23c28b2d680a8280ef59ce1225e50b",
+    "deliveredAt": "2026-10-18T04:45:57.254745+00:00"
   },
   "history": [
     {
