@@ -2,6 +2,15 @@
 
 以真实变更和验收登记版本。当前 main 线 **0.0.11** 已本地交付并打包（四步闸门全绿，没有红套件；新的首屏套件在源码与打包产物上各跑一遍）。需要说明的一处编号事实：`0.0.5`–`0.0.7` 已被并行实现线（`codex/0.0.5-action-budgets`、`codex/0.0.6-simple-chat`、`codex/0.0.7-execution-hosts` 分支，走的是 action-budget / execution-hosts / delegation-graph）占用且各有标签，所以 main 线从 0.0.4 跳到 0.0.8，避免同一个号对应两份不同产物。GitHub Release 按用户要求暂缓；最近的 GitHub 发布为 0.0.3，产物与验收见发布清单；未来版本规划见 [路线图](docs/roadmap.md)，编号与交付规则见 [versioning](docs/versioning.md)，机器可读记录见 [发布清单](releases/manifest.json)。
 
+## 未发布（0.0.12 在制）
+
+- **侧栏分组**（`src/sidebar-groups.js` + 侧栏组头 + 配置面板「分组」）：机器人多了以后能把列表分成几段。分组只影响侧栏怎么摆 —— 一个 bot 跟组的关系只有一个 `groupId` 字段，**删组只删组**，组里的机器人回落到未分组，一个都不删。见 [侧栏分组](docs/sidebar-groups.md)。
+- **主 bot 不参与分组**：它永远在最上面，即便身上还留着 `groupId`；配置面板里它那一栏是灰的并写明原因（主 bot 的位置不该被分组挤走）。
+- **一个组都没有时，列表与没有这个功能时完全一样**：不画组头，也不画「未分组」标题。加了分组才会出现段名；未分组那段保持原顺序，只有组内按最近活跃（最后一条消息或 `createdAt`，贾维斯那段也算）排序。
+- **收起状态随快照落盘**：`groups[].collapsed` 写进 `bots.json`，重启还是收着的。组名唯一（不区分大小写）、最长 24 字、最多 20 个组；空组照样画出来（否则刚建好就看不见）。
+- 验证：单元 **791/791**（新增 `test/sidebar-groups.test.js` 22 项）、浏览器冒烟 **139/139**（新增 18 项）、真 Electron `npm run test:groups` **15/15**（新增，断言全落在真实 `bots.json`）。`scripts/verify.sh` 三步通过。证据图 `docs/app-groups.png`（浏览器）、`docs/app-groups-desktop.png`（真 App）。
+- 仍未做：拖拽换组、组顺序可拖、分组跨设备合并规则。
+
 ## 0.0.11 — 2026-10-19（main 线第 8 次预览迭代，本地交付）
 
 - **第一屏：零机器人时给就绪清单**（`src/onboarding.js` + `onboarding:readiness` + `#onboarding`）：三步 —— 接模型 / 建机器人 / 接渠道（可选），标出「下一步」与「还差几步」。判据只用确实知道的事：`config.effective().apiKey` 有值不等于能连通，所以文案只写「Key 已保存，能不能连通以『测试连接』为准」，不写「已验证」；环境变量里的 Key 单独说明；「接入本机执行器」是并行的第二条路，不勾掉模型这步。渠道是可选，不计入「还差 N 步」。见 [第一屏](docs/onboarding.md)。

@@ -12,6 +12,7 @@ const fs = require('fs');
 const path = require('path');
 const { readJson, writeJson, validBotId } = require('./persistence');
 const { normalize: normalizeBoardCanvas } = require('./board-layout');
+const { normalize: normalizeGroups } = require('./sidebar-groups');
 
 const VERSION = 3;
 
@@ -54,6 +55,8 @@ class Store {
         boardLayout: state.boardLayout === 'stack' ? 'stack' : 'grid',
         boardDrafts: Object.fromEntries(state.bots.filter(b => b && state.boardDrafts && Object.hasOwn(state.boardDrafts,b.id) && typeof state.boardDrafts[b.id] === 'string').map(b => [b.id,state.boardDrafts[b.id]])),
         boardCanvas: normalizeBoardCanvas(state.boardCanvas,state.bots.filter(Boolean).map(b=>b.id)),
+        // 侧栏分组：只影响列表怎么摆，所以在这里洗一遍就够（坏条目丢掉，不拦整份快照）。
+        groups: normalizeGroups(state.groups),
         shared: state.shared || { files: [], skills: [] }
       };
       if (state.bots.some((b) => !b || !validBotId(b.id))) throw new Error('机器人 ID 无效');

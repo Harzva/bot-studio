@@ -628,6 +628,7 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
 <link rel="stylesheet" href="openbot-settings.css">
 <link rel="stylesheet" href="openbot-board.css">
 <link rel="stylesheet" href="openbot-jarvis.css">
+<link rel="stylesheet" href="openbot-sidebar-groups.css">
 </head>
 <body>
 <script>if(navigator.userAgent.indexOf('Electron')>-1){document.body.classList.add('desktop');}</script>
@@ -638,7 +639,7 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
       <div class="name">OpenBot</div>
       <div class="tag" id="app-ver">v0.0.11</div>
     </div>
-    <div class="side-label">机器人</div>
+    <div class="side-label"><span>机器人</span><button type="button" class="side-mini hidden" id="btn-new-group" title="把机器人分成几组（只影响侧栏怎么摆）">+ 分组</button></div>
     <div id="bot-list"></div>
     <button class="side-action" id="btn-agents">接入本机智能体</button>
     <button class="new-bot-btn" id="btn-new-bot">+ 新建机器人</button>
@@ -889,6 +890,7 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
 <script src="../src/jarvis.js"></script>
 <script src="../src/onboarding.js"></script>
 <script src="../src/board-layout.js"></script>
+<script src="../src/sidebar-groups.js"></script>
 <script src="openbot-produce-characters.js"></script>
 <script src="openbot-characters.js"></script>
 <script src="openbot-avatars.js"></script>
@@ -924,7 +926,7 @@ var CTX = window.GrokContext;
 var bridge = window.grokbot || null;
 if (bridge) document.getElementById('browser-demo-note').hidden = true;
 
-var state = { bots:[], activeId:null, primaryBotId:null, configOpen:false, orgMinimal:false, showProgress:true, showToolDetails:false, companionMode:'natural', modalColor:COLORS[0], modalAvatar:'orbit', view:'chat', boardLayout:'grid', boardDrafts:{}, jarvis:{active:false}, shared:{files:[],skills:[]} };
+var state = { bots:[], groups:[], activeId:null, primaryBotId:null, configOpen:false, orgMinimal:false, showProgress:true, showToolDetails:false, companionMode:'natural', modalColor:COLORS[0], modalAvatar:'orbit', view:'chat', boardLayout:'grid', boardDrafts:{}, jarvis:{active:false}, shared:{files:[],skills:[]} };
 var cfg = { hasKey:false, apiKeyMasked:'', baseUrl:'https://api.x.ai/v1', source:'none', summaryModel:'grok-3-mini', profiles:[], activeProfileId:'' };
 var chStatus = {};   // botId -> 主进程回报的渠道运行状态
 var tgAccess = {};   // botId -> 主进程保存的 Telegram Chat ID 白名单
@@ -1582,6 +1584,8 @@ function normalizeBot(b){
     b.avatar = 'orbit';
   }
   if (!Array.isArray(b.messages)) b.messages = [];
+  // 分组只是侧栏的摆放：这里只保证字段形状，指向不存在的组由 sidebar-groups 排版时忽略。
+  if (typeof b.groupId !== 'string' || !b.groupId) b.groupId = null;
   // 贾维斯会话与主对话分开存；老快照没有这个字段，由纯函数补齐（不在这里重写规则）。
   if (window.GrokJarvis) window.GrokJarvis.normalizeBot(b);
   if (!Array.isArray(b.files)) b.files = [];
@@ -1661,6 +1665,9 @@ function applySnapshot(d){
     return true;
   }
   state.bots = d.bots.map(normalizeBot).filter(Boolean);
+  // 分组只是侧栏的容器：坏数据在这里洗掉，bot 身上指向不存在分组的 groupId 由
+  // sidebar-groups 在排版时忽略（不在这里改动 bot，免得把别人的数据写坏）。
+  state.groups = window.OpenBotSidebarGroups ? window.OpenBotSidebarGroups.normalize(d.groups) : [];
   state.primaryBotId = d.primaryBotId || state.primaryBotId || null;
   if (!state.primaryBotId || !botById(state.primaryBotId)) state.primaryBotId = state.bots[0] ? state.bots[0].id : null;
   if (typeof d.orgMinimal === 'boolean') state.orgMinimal = d.orgMinimal;
@@ -1696,7 +1703,7 @@ function ensureData(){
 }
 
 function snapshot(){
-  return { version:7, bots:state.bots, activeId:state.activeId, primaryBotId:state.primaryBotId, orgMinimal:state.orgMinimal, showProgress:state.showProgress, showToolDetails:state.showToolDetails, companionMode:state.companionMode, configOpen:state.configOpen, view:state.view, boardLayout:state.boardLayout, boardDrafts:state.boardDrafts, boardCanvas:state.boardCanvas, jarvis:state.jarvis, shared:state.shared };
+  return { version:8, bots:state.bots, groups:state.groups, activeId:state.activeId, primaryBotId:state.primaryBotId, orgMinimal:state.orgMinimal, showProgress:state.showProgress, showToolDetails:state.showToolDetails, companionMode:state.companionMode, configOpen:state.configOpen, view:state.view, boardLayout:state.boardLayout, boardDrafts:state.boardDrafts, boardCanvas:state.boardCanvas, jarvis:state.jarvis, shared:state.shared };
 }
 
 function save(){
@@ -1728,31 +1735,72 @@ function flush(){
 }
 
 /* ---------- 侧栏 ---------- */
+function botItemHtml(b){
+  var cls = b.id===state.activeId ? 'bot-item active' : 'bot-item';
+  var n = chCount(b);
+  var sub = (botHasAgent(b) ? b.agent.name + ' \u00b7 ' + (b.agent.transport === 'acp' ? 'ACP' : 'CLI') : modelLabel(providerModelForBot(b)))
+    + (n ? ' \u00b7 ' + n + ' 个渠道' : '');
+  var u = unread[b.id] || 0;
+  var dot = u ? '<span class="unread" title="有新消息">'+esc(u>9?'9+':u)+'</span>' : '';
+  var avatar = window.OpenBotAvatars
+    ? window.OpenBotAvatars.markup(b.avatar, safeColor(b.color), { size:'list', active:b.id===state.activeId })
+    : '<div class="avatar" style="background:'+safeColor(b.color)+'">'+esc(initial(b.name))+'</div>';
+  var primary = b.id === state.primaryBotId ? '<span class="primary-mark">主 bot</span>' : '';
+  return '<div class="'+cls+'" data-id="'+esc(b.id)+'" role="button" tabindex="0" aria-label="切换到 '+esc(b.name)+'">'
+    + avatar
+    + '<div class="meta"><div class="bname">'+esc(b.name)+'</div>'+(primary?'<span class="primary-mark">主 bot</span>':'')+'<div class="bsub">'+esc(sub)+'</div></div>'
+    + dot
+    + '</div>';
+}
+
+// 一个分组：组头（折叠 / 改名 / 删除）+ 组内的机器人。
+// 组可以空着 —— 空组照样画出来，否则刚建好的组会立刻看不见。
+function groupSectionHtml(sec){
+  var editing = state.editingGroup === sec.id;
+  var name = editing
+    ? '<input class="group-name-input" id="group-name-input" value="'+esc(sec.name)+'" maxlength="'+esc(window.OpenBotSidebarGroups.MAX_NAME)+'" aria-label="分组名">'
+    : '<span class="gname">'+esc(sec.name)+'</span>';
+  var acts = editing ? '' : '<span class="group-acts">'
+    + '<button type="button" class="group-act" data-gact="rename" data-gid="'+esc(sec.id)+'">重命名</button>'
+    + '<button type="button" class="group-act" data-gact="delete" data-gid="'+esc(sec.id)+'">删除</button>'
+    + '</span>';
+  var body = sec.bots.length
+    ? sec.bots.map(botItemHtml).join('')
+    : '<div class="bot-group-empty">空的。设置 → 基本信息 → 分组</div>';
+  return '<div class="bot-group'+(sec.collapsed?' collapsed':'')+'" data-gid="'+esc(sec.id)+'">'
+    + '<div class="bot-group-head" data-gid="'+esc(sec.id)+'" role="button" tabindex="0" aria-expanded="'+(sec.collapsed?'false':'true')+'" aria-label="分组 '+esc(sec.name)+'，'+esc(sec.bots.length)+' 个机器人">'
+    + '<svg class="gchev" viewBox="0 0 12 12" aria-hidden="true"><path d="M4.5 2.5 8 6l-3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+    + name
+    + '<span class="gcount">'+esc(sec.bots.length)+'</span>'
+    + acts
+    + '</div>'
+    + '<div class="bot-group-body">'+body+'</div>'
+    + '</div>';
+}
+
 function renderSidebar(){
-  var bots = state.bots.slice().sort(function(a,b){
-    if (a.id === state.primaryBotId) return -1;
-    if (b.id === state.primaryBotId) return 1;
-    return 0;
-  });
-  var html = bots.map(function(b){
-    var cls = b.id===state.activeId ? 'bot-item active' : 'bot-item';
-    var n = chCount(b);
-    var sub = (botHasAgent(b) ? b.agent.name + ' \u00b7 ' + (b.agent.transport === 'acp' ? 'ACP' : 'CLI') : modelLabel(providerModelForBot(b)))
-      + (n ? ' \u00b7 ' + n + ' 个渠道' : '');
-    var u = unread[b.id] || 0;
-    var dot = u ? '<span class="unread" title="有新消息">'+esc(u>9?'9+':u)+'</span>' : '';
-    var avatar = window.OpenBotAvatars
-      ? window.OpenBotAvatars.markup(b.avatar, safeColor(b.color), { size:'list', active:b.id===state.activeId })
-      : '<div class="avatar" style="background:'+safeColor(b.color)+'">'+esc(initial(b.name))+'</div>';
-    var primary = b.id === state.primaryBotId ? '<span class="primary-mark">主 bot</span>' : '';
-    return '<div class="'+cls+'" data-id="'+esc(b.id)+'" role="button" tabindex="0" aria-label="切换到 '+esc(b.name)+'">'
-      + avatar
-      + '<div class="meta"><div class="bname">'+esc(b.name)+'</div>'+(primary?'<span class="primary-mark">主 bot</span>':'')+'<div class="bsub">'+esc(sub)+'</div></div>'
-      + dot
-      + '</div>';
+  var G = window.OpenBotSidebarGroups;
+  var sections = G
+    ? G.layout({ bots:state.bots, groups:state.groups, primaryBotId:state.primaryBotId })
+    // 分组模块没加载（旧页面 / 浏览器兜底）时退回原来的平铺列表。
+    : [{ kind:'ungrouped', labeled:false, bots: state.bots.slice().sort(function(a,b){
+        if (a.id === state.primaryBotId) return -1;
+        if (b.id === state.primaryBotId) return 1;
+        return 0;
+      }) }];
+  var html = sections.map(function(sec){
+    if (sec.kind === 'primary') return botItemHtml(sec.bot);
+    if (sec.kind === 'ungrouped') {
+      return (sec.labeled ? '<div class="bot-group-label">未分组</div>' : '') + sec.bots.map(botItemHtml).join('');
+    }
+    return groupSectionHtml(sec);
   }).join('');
   var list = $('#bot-list');
   list.innerHTML = html;
+
+  var newGroupBtn = $('#btn-new-group');
+  if (newGroupBtn) newGroupBtn.classList.toggle('hidden', !state.bots.length);
+
   Array.prototype.forEach.call(list.querySelectorAll('.bot-item'), function(el){
     el.addEventListener('click', function(){
       if (state.view !== 'board' && state.orgMinimal && state.primaryBotId && el.dataset.id !== state.primaryBotId){ openOrgDrawer(); return; }
@@ -1769,7 +1817,108 @@ function renderSidebar(){
       el.click();
     });
   });
+
+  // 组头：点一下折叠/展开。改名输入框和「重命名 / 删除」不触发折叠。
+  Array.prototype.forEach.call(list.querySelectorAll('.bot-group-head'), function(head){
+    function toggle(){ toggleGroup(head.dataset.gid); }
+    head.addEventListener('click', function(e){
+      if (e.target.closest('.group-act') || e.target.closest('.group-name-input')) return;
+      toggle();
+    });
+    head.addEventListener('keydown', function(e){
+      if (e.target.closest('.group-name-input')) return;
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      e.preventDefault();
+      toggle();
+    });
+  });
+
+  Array.prototype.forEach.call(list.querySelectorAll('.group-act'), function(btn){
+    btn.addEventListener('click', function(e){
+      e.stopPropagation();
+      if (btn.dataset.gact === 'rename') startGroupRename(btn.dataset.gid);
+      else deleteGroup(btn.dataset.gid);
+    });
+  });
+
+  var nameInput = $('#group-name-input');
+  if (nameInput){
+    nameInput.focus();
+    try { nameInput.select(); } catch(e){}
+    nameInput.addEventListener('keydown', function(e){
+      if (e.key === 'Enter'){ e.preventDefault(); commitGroupRename(nameInput.value); }
+      else if (e.key === 'Escape'){ e.preventDefault(); cancelGroupRename(); }
+    });
+    // 点到别处也算确认（改了一半就切走不该白改）；Esc 先取消，blur 时已经没有待改的组。
+    nameInput.addEventListener('blur', function(){ if (state.editingGroup) commitGroupRename(nameInput.value); });
+  }
+
   refreshPresence();
+}
+
+/* ---------- 分组：只是侧栏的容器，删组不删机器人 ---------- */
+function toggleGroup(gid){
+  var g = (state.groups || []).filter(function(x){ return x.id === gid; })[0];
+  if (!g || !window.OpenBotSidebarGroups) return;
+  state.groups = window.OpenBotSidebarGroups.setCollapsed(state.groups, gid, !g.collapsed);
+  save();
+  renderSidebar();
+}
+
+function newGroup(){
+  var G = window.OpenBotSidebarGroups;
+  if (!G) return;
+  var name = '新分组';
+  var n = 1;
+  var taken = function(v){ return state.groups.some(function(g){ return g.name.toLowerCase() === v.toLowerCase(); }); };
+  while (taken(name)) { n++; name = '新分组 ' + n; }
+  var r = G.create(state.groups, name, { seed: Date.now() });
+  if (!r.ok){ toast(r.message); return; }
+  state.groups = r.groups;
+  // 建完直接进改名状态：默认名本来就要改，省一次点击。
+  state.editingGroup = r.group.id;
+  save();
+  renderSidebar();
+}
+
+function startGroupRename(gid){
+  if (!gid) return;
+  state.editingGroup = gid;
+  renderSidebar();
+}
+
+function commitGroupRename(value){
+  var G = window.OpenBotSidebarGroups;
+  var gid = state.editingGroup;
+  if (!G || !gid) return;
+  state.editingGroup = null;
+  var r = G.rename(state.groups, gid, value);
+  if (!r.ok){ toast(r.message); renderSidebar(); return; }
+  state.groups = r.groups;
+  save();
+  renderSidebar();
+}
+
+function cancelGroupRename(){
+  state.editingGroup = null;
+  renderSidebar();
+}
+
+function deleteGroup(gid){
+  var G = window.OpenBotSidebarGroups;
+  if (!G) return;
+  var g = (state.groups || []).filter(function(x){ return x.id === gid; })[0];
+  if (!g) return;
+  var moved = state.bots.filter(function(b){ return b.groupId === gid; }).length;
+  var r = G.remove(state.groups, state.bots, gid);
+  if (!r.ok){ toast(r.message); return; }
+  state.groups = r.groups;
+  // 就地清 groupId，不换对象：正在跑的那轮回复可能还握着这个 bot 的引用。
+  state.bots.forEach(function(b){ if (b.groupId === gid) b.groupId = null; });
+  state.editingGroup = null;
+  save();
+  renderAll();
+  toast(moved ? '已删除分组「' + g.name + '」，' + moved + ' 个机器人回到未分组' : '已删除分组「' + g.name + '」');
 }
 
 /* ---------- 头部 ---------- */
@@ -2818,6 +2967,14 @@ function renderConfig(){
   p.innerHTML = screenWorkspaceHtml(b)
     + '<div class="cfg-section"><div class="cfg-title">基本信息</div>'
     + '<div class="cfg-row"><label class="f" for="cfg-name">名称</label><input class="t" id="cfg-name" value="'+esc(b.name)+'" maxlength="20"></div>'
+    // 分组是侧栏的摆放，不是机器人的身份：主 bot 固定在顶部，所以它这一栏只读。
+    + '<div class="cfg-row"><label class="f" for="cfg-group">分组</label><select class="t" id="cfg-group"'+(b.id===state.primaryBotId?' disabled':'')+'>'
+    + '<option value=""'+(b.groupId?'':' selected')+'>未分组</option>'
+    + state.groups.map(function(g){ return '<option value="'+esc(g.id)+'"'+(b.groupId===g.id?' selected':'')+'>'+esc(g.name)+'</option>'; }).join('')
+    + '</select></div>'
+    + (b.id===state.primaryBotId
+        ? '<div class="cfg-note">主 bot 固定在列表最上面，不参与分组。</div>'
+        : (state.groups.length ? '' : '<div class="cfg-note">还没有分组。侧栏「机器人」右边可以新建。</div>'))
     + '<div class="cfg-row"><label class="f" id="cfg-color-label">头像颜色</label><div class="swatches" role="group" aria-labelledby="cfg-color-label">'+swatches+'</div></div>'
     + '<div class="cfg-row"><label class="f" id="cfg-avatar-label">头像角色</label><div class="avatar-picker" role="group" aria-labelledby="cfg-avatar-label">'+avatarPicker+'</div><div class="cfg-note avatar-note">'+esc(window.OpenBotAvatars ? window.OpenBotAvatars.meta[window.OpenBotAvatars.normalize(b.avatar)].desc : 'OpenBot 角色')+'</div></div></div>'
     + (botHasAgent(b)
@@ -2872,6 +3029,15 @@ function renderConfig(){
 
   $('#cfg-name').addEventListener('input', function(e){
     b.name = e.target.value; save(); renderSidebar(); renderHeader();
+  });
+  var cfgGroup = $('#cfg-group');
+  if (cfgGroup) cfgGroup.addEventListener('change', function(e){
+    var pick = window.OpenBotSidebarGroups
+      ? window.OpenBotSidebarGroups.assignable(e.target.value || null, state.groups)
+      : { ok:true, groupId: e.target.value || null };
+    if (!pick.ok){ toast(pick.message || '分组不存在'); renderConfig(); return; }
+    b.groupId = pick.groupId;
+    save(); renderSidebar(); renderHeader();
   });
   var modelSel = $('#cfg-model');
   if (modelSel) modelSel.addEventListener('change', function(e){
@@ -4857,6 +5023,7 @@ function init(){
   });
 
   $('#btn-new-bot').addEventListener('click', function(){ openModal({ primary: state.bots.length === 0 }); });
+  $('#btn-new-group').addEventListener('click', newGroup);
   // 第一屏的三步（#ob-steps 是重画的，用委托，避免每次重画都重挂）
   $('#ob-steps').addEventListener('click', function(e){
     var btn = e.target.closest('[data-ob-action]');

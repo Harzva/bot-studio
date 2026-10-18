@@ -49,6 +49,7 @@ const jarvisTest = require('./jarvis.test');
 const usageTest = require('./usage.test');
 const runSummaryTest = require('./run-summary.test');
 const onboardingTest = require('./onboarding.test');
+const sidebarGroupsTest = require('./sidebar-groups.test');
 
 (async () => {
   let all = [];
@@ -94,6 +95,7 @@ const onboardingTest = require('./onboarding.test');
   all = all.concat(await usageTest.run());
   all = all.concat(await runSummaryTest.run());
   all = all.concat(await onboardingTest.run());
+  all = all.concat(await sidebarGroupsTest.run());
 
   const fails = all.filter((r) => r.startsWith('FAIL'));
   console.log(all.join('\n'));

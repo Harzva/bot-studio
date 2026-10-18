@@ -86,9 +86,11 @@ function exePath() {
     await page.evaluate(() => document.activeElement && document.activeElement.matches('.avatar-option[data-avatar="pebble"]')));
 
   /* --- 1. 首次使用引导与无假回复边界 --- */
-  check('侧栏只提供机器人、新建、接入智能体',
-    (await page.locator('#sidebar .bot-item, #sidebar button').count()) === 3);
-  check('唯一板块标题是「机器人」', (await page.locator('.side-label').innerText()) === '机器人');
+  check('侧栏只提供机器人、分组、新建、接入智能体',
+    (await page.locator('#sidebar .bot-item').count()) === 1 &&
+    (await page.locator('#sidebar button').count()) === 3);
+  check('唯一板块标题是「机器人」（「+ 分组」是它的一个动作，不是第二个板块）',
+    (await page.locator('.side-label > span').innerText()) === '机器人');
   check('首屏明确引导设置或绑定本机智能体',
     (await page.locator('#messages').innerText()).includes('开始使用 OpenBot') &&
     (await page.locator('#messages').innerText()).includes('不会生成回复'));
@@ -967,6 +969,142 @@ function exePath() {
     await jvPage.evaluate(() => window.__saved.jarvis && window.__saved.jarvis.active === false));
   check('贾维斯 mock 无运行时错误', jvErrors.length === 0);
   await jvPage.close();
+
+  /* --- 侧栏分组：只是列表怎么摆，删组不删机器人 --- */
+  const gpPage = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const gpErrors = [];
+  gpPage.on('pageerror', (e) => gpErrors.push('pageerror: ' + e.message));
+  gpPage.on('console', (m) => { if (m.type() === 'error') gpErrors.push('console: ' + m.text()); });
+  await gpPage.addInitScript(() => {
+    const noop = () => {};
+    const mk = (id, name, ts) => ({
+      id, name, color: '#5b8cff', avatar: 'pal-peek', model: 'grok-4', temperature: 0.7,
+      persona: '', toolsEnabled: false, groupId: null,
+      channels: { telegram: { connected: false, token: '' } },
+      messages: ts ? [{ role: 'user', text: '你好', ts }] : [],
+      files: [], skills: [], memory: { profile: '', journal: [] }, summary: null, createdAt: 1
+    });
+    window.__saved = {
+      version: 8, primaryBotId: 'bot_p', activeId: 'bot_p',
+      groups: [{ id: 'g1', name: '工作', collapsed: false }],
+      bots: [mk('bot_p', '主 bot', 0), mk('bot_a', '写作助手', Date.now() - 1000), mk('bot_b', '客服助手', Date.now() - 9000)],
+      shared: { files: [], skills: [] }
+    };
+    window.__saved.bots[1].groupId = 'g1';
+    window.__saved.bots[2].groupId = 'g1';
+    try {
+      const prev = sessionStorage.getItem('__openbot_groups_state');
+      if (prev) window.__saved = JSON.parse(prev);
+    } catch (e) {}
+    window.grokbot = {
+      isDesktop: true,
+      loadState: async () => window.__saved,
+      saveState: async (next) => {
+        window.__saved = next;
+        try { sessionStorage.setItem('__openbot_groups_state', JSON.stringify(next)); } catch (e) {}
+        return { ok: true };
+      },
+      getConfig: async () => ({ hasKey: false, apiKeyMasked: '', baseUrl: 'https://api.x.ai/v1', source: 'none', profiles: [], activeProfileId: '' }),
+      channelStatus: async () => ({}),
+      getChannelAccess: async () => ({ ok: true, allowedChatIds: [] }),
+      listTasks: async () => ({ ok: true, tasks: [] }),
+      onDelta: noop, onDone: noop, onError: noop, onStatus: noop,
+      onChannelStatus: noop, onChannelMessage: noop, onTaskUpdate: noop, onTaskPush: noop
+    };
+  });
+  await gpPage.goto(FILE, { waitUntil: 'load' });
+  await gpPage.waitForTimeout(500);
+  const gpSide = () => gpPage.locator('#sidebar').innerText();
+  check('分组：主 bot 仍在最上面，组头在它下面',
+    await gpPage.evaluate(() => {
+      const first = document.querySelector('#bot-list .bot-item');
+      return first && first.dataset.id === 'bot_p';
+    }) &&
+    (await gpPage.locator('.bot-group-head').first().innerText()).includes('工作'));
+  check('分组：组头报这一组有几个机器人',
+    (await gpPage.locator('.bot-group-head .gcount').first().innerText()) === '2');
+  check('分组：组内按最近活跃排序（刚说过话的在前面）',
+    await gpPage.evaluate(() => Array.from(document.querySelectorAll('.bot-group-body .bot-item')).map((el) => el.dataset.id).join(',') ) === 'bot_a,bot_b');
+  check('分组：全都有组时不再画「未分组」段',
+    (await gpPage.locator('.bot-group-label').count()) === 0);
+
+  // 折叠：点组头就收起，主 bot 不受影响；收起状态要落盘
+  await gpPage.locator('.bot-group-head').first().click();
+  await gpPage.waitForTimeout(160);
+  check('分组：点一下收起，组内机器人看不到了',
+    (await gpPage.locator('.bot-group').first().getAttribute('class')).includes('collapsed') &&
+    (await gpPage.locator('.bot-group-body .bot-item').first().isHidden()));
+  check('分组：收起不影响主 bot 的位置', await gpPage.locator('.bot-item[data-id="bot_p"]').isVisible());
+  await gpPage.waitForTimeout(400);
+  check('分组：收起状态写进了快照（重启还记得）',
+    await gpPage.evaluate(() => window.__saved.groups[0].collapsed === true));
+  await gpPage.reload({ waitUntil: 'load' });
+  await gpPage.waitForTimeout(500);
+  check('分组：刷新后仍然是收着的，说明状态真的落盘了',
+    (await gpPage.locator('.bot-group').first().getAttribute('class')).includes('collapsed') &&
+    await gpPage.locator('.bot-group-body .bot-item').first().isHidden());
+  await gpPage.locator('.bot-group-head').first().click();
+  await gpPage.waitForTimeout(160);
+
+  // 通过配置面板把机器人换组：主 bot 那一栏是只读的
+  await gpPage.click('.bot-item[data-id="bot_a"]');
+  await gpPage.click('#toggle-config');
+  await gpPage.waitForTimeout(200);
+  check('分组：配置面板里有「分组」一栏，当前是「工作」',
+    (await gpPage.locator('#cfg-group').count()) === 1 &&
+    (await gpPage.locator('#cfg-group').inputValue()) === 'g1');
+  await gpPage.click('.bot-item[data-id="bot_p"]');
+  await gpPage.waitForTimeout(200);
+  check('分组：主 bot 的分组是灰的（它固定在最上面）',
+    await gpPage.locator('#cfg-group').isDisabled() &&
+    /不参与分组/.test(await gpPage.locator('#config-panel').innerText()));
+
+  // 新建分组：点「+ 分组」直接进改名状态
+  await gpPage.click('#btn-new-group');
+  await gpPage.waitForTimeout(160);
+  check('分组：新建后直接给你改名字（默认名本来就要改）',
+    (await gpPage.locator('#group-name-input').count()) === 1 &&
+    (await gpPage.locator('#group-name-input').isVisible()));
+  await gpPage.fill('#group-name-input', '生活');
+  await gpPage.press('#group-name-input', 'Enter');
+  await gpPage.waitForTimeout(220);
+  check('分组：新组出现在侧栏，里面是空的',
+    (await gpPage.locator('.bot-group-head').count()) === 2 &&
+    (await gpPage.locator('.bot-group').nth(1).innerText()).includes('生活') &&
+    /空的/.test(await gpPage.locator('.bot-group-body').nth(1).innerText()));
+  await gpPage.screenshot({ path: path.join(DOCS, 'app-groups.png') });
+
+  // 重名：拒绝，保留原来的名字，不产生第二个同名组
+  await gpPage.locator('.bot-group-head').nth(1).hover();
+  await gpPage.locator('.bot-group').nth(1).locator('.group-act[data-gact="rename"]').click();
+  await gpPage.fill('#group-name-input', '工作');
+  await gpPage.press('#group-name-input', 'Enter');
+  await gpPage.waitForTimeout(220);
+  check('分组：重名被拒，不会出现两个「工作」',
+    (await gpPage.locator('.bot-group-head').count()) === 2 &&
+    !(await gpPage.locator('.bot-group').nth(1).innerText()).includes('工作'));
+
+  // 删除分组：组没了，机器人一个不少，全部回到未分组
+  const gpBefore = await gpPage.locator('.bot-item').count();
+  await gpPage.locator('.bot-group-head').nth(1).hover();
+  await gpPage.locator('.bot-group').nth(1).locator('.group-act[data-gact="delete"]').click();
+  await gpPage.waitForTimeout(300);
+  check('分组：删掉空组后只剩一个组',
+    (await gpPage.locator('.bot-group-head').count()) === 1);
+  await gpPage.locator('.bot-group-head').first().hover();
+  await gpPage.locator('.bot-group').first().locator('.group-act[data-gact="delete"]').click();
+  await gpPage.waitForTimeout(400);
+  check('分组：删组不删机器人，一个都没少',
+    (await gpPage.locator('.bot-item').count()) === gpBefore &&
+    await gpPage.evaluate(() => window.__saved.bots.length === 3));
+  check('分组：组没了以后回到那时的普通列表（没有组头、没有「未分组」标题）',
+    (await gpPage.locator('.bot-group-head').count()) === 0 &&
+    (await gpPage.locator('.bot-group-label').count()) === 0 &&
+    await gpPage.evaluate(() => window.__saved.groups.length === 0));
+  check('分组：那个机器人也真的回到未分组（不是还挂着一个不存在的组）',
+    await gpPage.evaluate(() => window.__saved.bots.every((b) => !b.groupId)));
+  check('分组 mock 无运行时错误', gpErrors.length === 0);
+  await gpPage.close();
 
   await page.evaluate(() => localStorage.clear());
   await page.reload({ waitUntil: 'load' });

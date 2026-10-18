@@ -1,0 +1,112 @@
+/* 侧栏分组。只影响列表怎么摆，不改变机器人本身的归属。
+   颜色全部走 openbot-macos.css 的变量，浅色 / 深色两套自动跟随，不在这里另写一套。 */
+
+/* 「机器人」标题右侧的「+ 分组」：不抢眼，鼠标移上去才明显 */
+.side-label { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.side-mini {
+  border: 0;
+  background: transparent;
+  color: var(--text-3);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1.4;
+  padding: 1px 6px;
+  border-radius: 5px;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+.side-mini:hover { background: var(--bg-hover); color: var(--text); }
+.side-mini:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.bot-group { margin-bottom: 2px; }
+
+.bot-group-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  color: var(--text-3);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: .02em;
+  user-select: none;
+}
+.bot-group-head:hover { background: var(--bg-hover); color: var(--text-2); }
+.bot-group-head:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+.gchev {
+  width: 11px;
+  height: 11px;
+  flex: none;
+  transform: rotate(90deg);
+  transition: transform .12s ease;
+}
+.bot-group.collapsed .gchev { transform: rotate(0deg); }
+
+.gname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gcount { font-variant-numeric: tabular-nums; font-weight: 500; font-size: 11px; color: var(--text-3); }
+
+/* 重命名 / 删除只在悬停或键盘聚焦时出现，平时让位给组名和数量 */
+.group-acts {
+  display: none;
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  align-items: center;
+  gap: 2px;
+  padding-left: 6px;
+  background: var(--bg-side);
+}
+.bot-group-head:hover .group-acts,
+.bot-group-head:focus-within .group-acts { display: flex; }
+.bot-group-head:hover .gcount,
+.bot-group-head:focus-within .gcount { visibility: hidden; }
+
+.group-act {
+  border: 0;
+  background: transparent;
+  color: var(--text-3);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  padding: 2px 4px;
+  border-radius: 4px;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+.group-act:hover { background: var(--bg-active); color: var(--text); }
+
+.bot-group.collapsed .bot-group-body { display: none; }
+
+.bot-group-label {
+  padding: 9px 8px 3px;
+  font-size: 11px;
+  color: var(--text-3);
+  letter-spacing: .02em;
+}
+
+.bot-group-empty {
+  padding: 3px 10px 7px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--text-3);
+}
+
+.group-name-input {
+  flex: 1;
+  min-width: 0;
+  box-sizing: border-box;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 2px 6px;
+  border: 1px solid var(--accent);
+  border-radius: 5px;
+  background: var(--bg);
+  color: var(--text);
+  outline: none;
+}
