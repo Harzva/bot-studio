@@ -185,7 +185,7 @@ async function launch() {
   await page.evaluate(({ toolId, nextModel }) => {
     window.__intentEvents = []; window.__intentApprovals = []; window.__intentBindings = {};
     for (const [method, kind] of [['onDelta', 'delta'], ['onDone', 'done'], ['onError', 'error']]) {
-      window.grokbot[method](event => window.__intentEvents.push({ kind, ...event }));
+      window.grokbot[method](event => window.__intentEvents.push({ ...event, eventKind: event.kind || null, kind }));
     }
     window.grokbot.onToolApproval(async request => {
       const allow = request.name === 'bots_update' && request.botId === toolId && request.args.botId === toolId && request.args.model === nextModel;
