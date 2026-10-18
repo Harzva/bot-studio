@@ -20,11 +20,12 @@ STAGE="${TMPDIR:-/tmp}/grokbot-dmg-stage-$TS"
 # 先做一份源码快照再从快照打包：
 # - 构建期间别的进程（编辑器、另一个自动化）改了工作区，产物也不会半新半旧；
 # - build-info.json 的指纹和 asar 里的内容来自同一份快照，发布检查才对得上。
-SNAP="${TMPDIR:-/tmp}/openbot-src-$TS"
-rm -rf "$SNAP"
-mkdir -p "$SNAP"
-cp main.js preload.js package.json package-lock.json LICENSE "$SNAP"/
+SNAP=$(mktemp -d "${TMPDIR:-/tmp}/openbot-src.XXXXXX")
+cp main.js preload.js package.json package-lock.json LICENSE THIRD_PARTY_LICENSES.txt "$SNAP"/
 cp -R src renderer scripts "$SNAP"/
+# 只在快照中从 lockfile 安装生产依赖；禁止生命周期脚本，也不触及工作区的 Electron。
+# 不能直接复制工作区 node_modules，否则会把开发依赖或未锁定的本地修改带进产物。
+npm --prefix "$SNAP" ci --omit=dev --ignore-scripts --engine-strict --no-audit --no-fund
 node "$SNAP/scripts/build-manifest.js"
 # build-info.json 同时留在工作区，便于对照「这份产物对应哪次构建」
 cp "$SNAP/build-info.json" build-info.json
@@ -36,6 +37,7 @@ ZIP=$(find "$HOME/Library/Caches/electron" -maxdepth 2 -name "electron-v${ELECTR
 ZIP_ARG=()
 [ -n "$ZIP" ] && ZIP_ARG=(--electron-zip-dir="$(dirname "$ZIP")")
 
+# 已由 npm ci --omit=dev 得到生产闭包；packager 的二次 prune 会查找快照中刻意未安装的开发依赖。
 ./node_modules/.bin/electron-packager "$SNAP" "$APP_NAME" \
   --platform=darwin \
   --arch=arm64 \
@@ -45,7 +47,7 @@ ZIP_ARG=()
   --app-version="$VERSION" \
   --electron-version="$ELECTRON_VER" \
   --asar \
-  --prune=true \
+  --prune=false \
   "${ZIP_ARG[@]}" \
   --ignore="^/dist" \
   --ignore="^/scripts" \

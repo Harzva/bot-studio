@@ -599,7 +599,7 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
     <div class="brand">
       <div class="logo"><svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.4 13 12.6 3" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/><path d="M8.6 13 12.6 8.6" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/></svg></div>
       <div class="name">OpenBot</div>
-      <div class="tag" id="app-ver">v0.0.2</div>
+      <div class="tag" id="app-ver">v0.0.3</div>
     </div>
     <div class="side-label">机器人</div>
     <div id="bot-list"></div>
@@ -790,6 +790,7 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
 
 <script src="../src/context.js"></script>
 <script src="openbot-avatars.js"></script>
+<script src="openbot-icons.js"></script>
 
 <script>
 (function(){
@@ -815,6 +816,12 @@ var cfg = { hasKey:false, apiKeyMasked:'', baseUrl:'https://api.x.ai/v1', source
 var chStatus = {};   // botId -> 主进程回报的渠道运行状态
 var tgAccess = {};   // botId -> 主进程保存的 Telegram Chat ID 白名单
 var agentSessionStatus = {}; // botId -> ACP/agent session recovery status
+var runtimeHealthByBot = Object.create(null); // botId -> cached model + harness receipt
+var runtimeHealthLoads = Object.create(null); // botId -> cached inspection in flight
+var runtimeHealthChecks = Object.create(null); // botId -> explicit probe in flight
+var runtimeHealthEpoch = Object.create(null); // botId -> cancels stale async UI updates
+var runtimeHealthExpiryTimer = 0;
+var runtimeDriverInfo = null; // desktop metadata for the selected bundled harness
 var unread = {};     // botId -> 从渠道进来的未读条数
 /* 每个 bot 自己的一轮执行；切换 bot 只切换可见 turn，不中止其它 bot。 */
 var pendingByBot = Object.create(null);
@@ -934,6 +941,7 @@ function applyConfigView(raw){
   else if (typeof next.activeProfileId !== 'string') next.activeProfileId = '';
   if (Array.isArray(view.profiles) && next.activeProfileId && !next.profiles.some(function(p){ return p.id === next.activeProfileId; })) next.activeProfileId = '';
   cfg = next;
+  state.bots.forEach(function(b){ invalidateRuntimeHealth(b, '模型配置已变化，请重新检测'); });
   syncFollowDefaultModels(previousModel, activeProfile());
   return cfg;
 }
@@ -952,6 +960,228 @@ function providerModelForBot(b){
   // bot 的模型是显式选择；profile.model 只作为没有模型时的默认值。
   return (b && b.model) || (provider && provider.model) || '';
 }
+var RUNTIME_HEALTH_LABELS = {
+  unknown: '未检测',
+  checking: '检测中',
+  healthy: '已验证可用',
+  unavailable: '不可用',
+  stale: '需重新检测'
+};
+function runtimeHealthKey(b){
+  if (!b) return '';
+  var provider = providerForBot(b) || {};
+  var agent = b.agent && typeof b.agent === 'object' ? {
+    id: String(b.agent.id || ''),
+    transport: String(b.agent.transport || ''),
+    model: String(b.agent.model || '')
+  } : null;
+  // Keep this key credential-free while still invalidating a receipt when the
+  // selected profile, endpoint, model, harness, tools, or CLI transport moves.
+  return JSON.stringify({
+    providerId: String(b.providerId || ''),
+    profileId: String(provider.id || cfg.activeProfileId || ''),
+    baseUrl: String(provider.baseUrl || ''),
+    apiKeyMasked: String(provider.apiKeyMasked || ''),
+    model: String(providerModelForBot(b) || ''),
+    harness: String(b.harness || ''),
+    toolsEnabled: b.toolsEnabled === true,
+    agent: agent
+  });
+}
+function runtimeHealthEpochFor(id){ return runtimeHealthEpoch[id] || 0; }
+function runtimeHealthEmpty(key, reason){
+  return { key:key, status:'unknown', checkedAt:null, expiresAt:null, reason:String(reason || '') };
+}
+function runtimeHealthStatus(status){
+  return RUNTIME_HEALTH_LABELS[status] || RUNTIME_HEALTH_LABELS.unknown;
+}
+function normalizeRuntimeHealth(raw, key, fallbackStatus){
+  var value = raw && typeof raw === 'object' ? raw : {};
+  var allowed = ['unknown','checking','healthy','unavailable','stale'];
+  var status = allowed.indexOf(value.status) >= 0 ? value.status : (fallbackStatus || 'unknown');
+  return {
+    key:key,
+    status:status,
+    checkedAt:Number.isFinite(value.checkedAt) ? value.checkedAt : null,
+    expiresAt:Number.isFinite(value.expiresAt) ? value.expiresAt : null,
+    reason:typeof value.reason === 'string' ? value.reason : '',
+    fingerprint:typeof value.fingerprint === 'string' ? value.fingerprint : '',
+    usage:value.usage && typeof value.usage === 'object' ? value.usage : null
+  };
+}
+function runtimeHealthState(b){
+  var key = runtimeHealthKey(b);
+  var hit = b && runtimeHealthByBot[b.id];
+  if (hit && hit.key === key && ['healthy','unavailable'].indexOf(hit.status) >= 0 &&
+      ((Number.isFinite(hit.expiresAt) && Date.now() >= hit.expiresAt) || (Number.isFinite(hit.checkedAt) && Date.now() < hit.checkedAt))){
+    return Object.assign({}, hit, { status:'stale', reason:'上次检测已过期，请重新检测' });
+  }
+  return hit && hit.key === key ? hit : runtimeHealthEmpty(key);
+}
+function invalidateRuntimeHealth(b, reason){
+  if (!b || !b.id) return 0;
+  var id = b.id;
+  runtimeHealthEpoch[id] = runtimeHealthEpochFor(id) + 1;
+  delete runtimeHealthLoads[id];
+  runtimeHealthByBot[id] = runtimeHealthEmpty(runtimeHealthKey(b), reason || '');
+  return runtimeHealthEpoch[id];
+}
+function runtimeHealthCurrent(b, key, epoch){
+  if (!b || !b.id || runtimeHealthEpochFor(b.id) !== epoch) return false;
+  var current = botById(b.id);
+  return !!current && runtimeHealthKey(current) === key;
+}
+function runtimeHealthModelText(b){
+  if (botHasAgent(b) && b.toolsEnabled !== true) return b.agent.model || '执行器默认模型';
+  return providerModelForBot(b) || '未填写模型';
+}
+function runtimeHealthHarnessText(b){
+  if (botHasAgent(b) && b.toolsEnabled !== true) return (b.agent.name || b.agent.id || '本机智能体') + ' · ' + (b.agent.transport === 'acp' ? 'ACP' : 'CLI');
+  if (b.harness === 'pi') return runtimeDriverLabel('Pi Agent', 'pi');
+  if (b.harness === 'legacy') return 'OpenBot 工具循环';
+  return runtimeDriverInfo && runtimeDriverInfo.id === 'pi'
+    ? '应用默认执行内核 · ' + runtimeDriverLabel('Pi Agent', 'pi')
+    : '应用默认执行内核';
+}
+function runtimeDriverLabel(label, id){
+  var info = runtimeDriverInfo;
+  if (!info || (id && info.id && info.id !== id)) return label;
+  var bits = [];
+  if (info.version) bits.push('v' + info.version);
+  if (info.adapterVersion) bits.push('适配器 ' + info.adapterVersion);
+  return bits.length ? label + ' · ' + bits.join(' · ') : label;
+}
+function runtimeHealthTargetText(b){
+  return '模型：' + runtimeHealthModelText(b) + ' · 执行内核：' + runtimeHealthHarnessText(b);
+}
+function runtimeHealthCheckedText(h){
+  return h && Number.isFinite(h.checkedAt) ? '上次检测：' + timeAgo(h.checkedAt) : '上次检测：未检测';
+}
+function runtimeHealthReasonText(h){
+  if (!h || !h.reason) return '';
+  return String(h.reason).replace(/[\u0000-\u001f]/g, '').slice(0, 280);
+}
+function updateRuntimeHealthUi(b){
+  var card = $('#cfg-health');
+  if (!card || !b || !activeBot() || activeBot().id !== b.id) return;
+  var h = runtimeHealthState(b);
+  clearTimeout(runtimeHealthExpiryTimer);
+  if (['healthy','unavailable'].indexOf(h.status) >= 0 && Number.isFinite(h.expiresAt)){
+    runtimeHealthExpiryTimer = setTimeout(function(){ updateRuntimeHealthUi(b); }, Math.max(1, Math.min(h.expiresAt - Date.now() + 1, 2147483647)));
+  }
+  var status = $('#cfg-health-status');
+  var target = $('#cfg-health-target');
+  var checked = $('#cfg-health-checked');
+  var reason = $('#cfg-health-reason');
+  var button = $('#cfg-health-check');
+  if (status){
+    status.textContent = runtimeHealthStatus(h.status);
+    status.classList.toggle('on', h.status === 'healthy');
+    status.dataset.healthStatus = h.status;
+  }
+  if (target) target.textContent = runtimeHealthTargetText(b);
+  if (checked) checked.textContent = runtimeHealthCheckedText(h);
+  if (reason){
+    var reasonText = runtimeHealthReasonText(h);
+    reason.textContent = reasonText;
+    reason.classList.toggle('hidden', !reasonText);
+  }
+  if (button){
+    var checking = h.status === 'checking';
+    button.disabled = checking || !bridge || typeof bridge.checkRuntimeHealth !== 'function';
+    button.textContent = checking ? '检测中…' : '检测当前组合';
+  }
+  card.setAttribute('aria-busy', h.status === 'checking' ? 'true' : 'false');
+}
+function loadRuntimeHealth(b){
+  if (!b || !bridge || typeof bridge.runtimeHealth !== 'function') return;
+  var id = b.id;
+  var key = runtimeHealthKey(b);
+  var epoch = runtimeHealthEpochFor(id);
+  var activeLoad = runtimeHealthLoads[id];
+  if (activeLoad && activeLoad.key === key) return;
+  var activeCheck = runtimeHealthChecks[id];
+  if (activeCheck && activeCheck.key === key) return;
+  if (!runtimeHealthByBot[id] || runtimeHealthByBot[id].key !== key){
+    runtimeHealthByBot[id] = runtimeHealthEmpty(key);
+  }
+  runtimeHealthLoads[id] = { key:key, epoch:epoch };
+  updateRuntimeHealthUi(b);
+  Promise.resolve(flush()).then(function(saved){
+    if (!runtimeHealthCurrent(b, key, epoch)) return null;
+    if (saved && saved.ok === false) throw new Error(saved.message || '状态保存失败，无法读取当前组合');
+    return bridge.runtimeHealth(id);
+  }).then(function(result){
+    if (!result || !runtimeHealthCurrent(b, key, epoch)) return;
+    var health = result.health || (result.ok === false ? { status:'unavailable', reason:result.message || '健康状态读取失败' } : null);
+    runtimeHealthByBot[id] = normalizeRuntimeHealth(health, key, result.ok === false ? 'unavailable' : 'unknown');
+    updateRuntimeHealthUi(b);
+  }).catch(function(error){
+    if (!runtimeHealthCurrent(b, key, epoch)) return;
+    runtimeHealthByBot[id] = normalizeRuntimeHealth({ status:'unavailable', reason:(error && error.message) || '健康状态读取失败' }, key, 'unavailable');
+    updateRuntimeHealthUi(b);
+  }).then(function(){
+    if (runtimeHealthLoads[id] && runtimeHealthLoads[id].key === key && runtimeHealthLoads[id].epoch === epoch){
+      delete runtimeHealthLoads[id];
+      updateRuntimeHealthUi(b);
+    }
+  });
+}
+function checkRuntimeHealth(b){
+  if (!b || !bridge || typeof bridge.checkRuntimeHealth !== 'function') return;
+  var id = b.id;
+  var key = runtimeHealthKey(b);
+  var epoch = invalidateRuntimeHealth(b);
+  runtimeHealthByBot[id] = normalizeRuntimeHealth({ status:'checking', reason:'正在测试模型与执行内核' }, key, 'checking');
+  runtimeHealthChecks[id] = { key:key, epoch:epoch };
+  updateRuntimeHealthUi(b);
+  Promise.resolve(flush()).catch(function(error){
+    var saveError = new Error((error && error.message) || '状态保存失败，未执行健康检测');
+    saveError.saveFailed = true;
+    throw saveError;
+  }).then(function(saved){
+    if (!runtimeHealthCurrent(b, key, epoch)) return null;
+    if (saved && saved.ok === false){
+      var saveError = new Error(saved.message || '状态保存失败，未执行健康检测');
+      saveError.saveFailed = true;
+      throw saveError;
+    }
+    return bridge.checkRuntimeHealth(id);
+  }).then(function(result){
+    if (!result || !runtimeHealthCurrent(b, key, epoch)) return;
+    var health = result.health || { status:result.ok === false ? 'unavailable' : 'unknown', reason:result.message || '' };
+    if (result.ok === false && health.status === 'healthy') health.status = 'unavailable';
+    runtimeHealthByBot[id] = normalizeRuntimeHealth(health, key, result.ok === false ? 'unavailable' : 'unknown');
+    updateRuntimeHealthUi(b);
+    if (result.ok === false && result.message) toast(result.message);
+  }).catch(function(error){
+    if (!runtimeHealthCurrent(b, key, epoch)) return;
+    if (error && error.saveFailed){
+      runtimeHealthByBot[id] = runtimeHealthEmpty(key, error.message);
+    } else {
+      runtimeHealthByBot[id] = normalizeRuntimeHealth({ status:'unavailable', reason:(error && error.message) || '健康检测失败' }, key, 'unavailable');
+      toast((error && error.message) || '健康检测失败');
+    }
+    updateRuntimeHealthUi(b);
+  }).then(function(){
+    if (runtimeHealthChecks[id] && runtimeHealthChecks[id].key === key && runtimeHealthChecks[id].epoch === epoch){
+      delete runtimeHealthChecks[id];
+      updateRuntimeHealthUi(b);
+    }
+  });
+}
+function runtimeHealthHtml(b){
+  var h = runtimeHealthState(b);
+  var checking = h.status === 'checking';
+  var disabled = checking || !bridge || typeof bridge.checkRuntimeHealth !== 'function';
+  return '<div class="runtime-health" id="cfg-health" aria-labelledby="cfg-health-title" aria-describedby="cfg-health-note" aria-busy="'+(checking?'true':'false')+'">'
+    + '<div class="runtime-health-head"><div><div class="runtime-health-title" id="cfg-health-title">组合健康</div><div class="runtime-health-target" id="cfg-health-target">'+esc(runtimeHealthTargetText(b))+'</div></div>'
+    + '<span class="status runtime-health-status" id="cfg-health-status" role="status" aria-live="polite" aria-atomic="true" data-health-status="'+esc(h.status)+'">'+esc(runtimeHealthStatus(h.status))+'</span></div>'
+    + '<div class="runtime-health-meta" id="cfg-health-checked">'+esc(runtimeHealthCheckedText(h))+'</div>'
+    + '<div class="cfg-note runtime-health-reason'+(h.reason?'':' hidden')+'" id="cfg-health-reason">'+esc(runtimeHealthReasonText(h))+'</div>'
+    + '<div class="runtime-health-action"><button class="btn" id="cfg-health-check"'+(disabled?' disabled':'')+'>'+ (checking?'检测中…':'检测当前组合') +'</button></div>'
+    + '<div class="cfg-note runtime-health-note" id="cfg-health-note">仅点击检测时，会发送一个很小的自检请求并使用当前配置的额度；CLI 订阅也会实际执行一次最小请求。</div></div>';
+}
 function syncFollowDefaultModels(previousModel, nextProfile){
   var nextModel = nextProfile && String(nextProfile.model || '').trim();
   if (!nextModel) return false;
@@ -962,7 +1192,7 @@ function syncFollowDefaultModels(previousModel, nextProfile){
     var current = String(b.model || '').trim();
     // grok-4 是旧 seed / 新建 bot 的默认值；其余显式模型（含 custom）保留。
     if (!current || current === previous || (!previous && current === 'grok-4')){
-      if (current !== nextModel){ b.model = nextModel; changed = true; }
+      if (current !== nextModel){ b.model = nextModel; invalidateRuntimeHealth(b, '模型配置已变化，请重新检测'); changed = true; }
     }
   });
   if (changed) save();
@@ -1069,6 +1299,7 @@ function normalizeBot(b){
   if (!Array.isArray(b.skills)) b.skills = [];
   b.toolsEnabled = b.toolsEnabled === true;
   if (typeof b.providerId !== 'string') b.providerId = '';
+  if (typeof b.harness !== 'string') b.harness = '';
   if (!b.channels || typeof b.channels !== 'object') b.channels = {};
   ['telegram'].forEach(function(k){
     if (!b.channels[k]) b.channels[k] = { connected:false, token:'' };
@@ -2011,6 +2242,13 @@ function renderConfig(){
           + '<div class="cfg-note">Key 存在本机 config.json（600 权限），只由主进程使用；对话请求在主进程发起，浏览器界面拿不到明文。未接入前不会生成回复。</div></div>')
     + renderBotProviderSection(b)
     + '<div class="cfg-section"><div class="cfg-title">工具执行</div>'
+    + '<label class="f" for="cfg-harness">Harness 执行内核</label><select class="t" id="cfg-harness" aria-describedby="cfg-harness-note">'
+    + '<option value=""'+(!b.harness?' selected':'')+'>跟随应用默认</option>'
+    + '<option value="pi"'+(b.harness==='pi'?' selected':'')+'>Pi Agent</option>'
+    + '<option value="legacy"'+(b.harness==='legacy'?' selected':'')+'>OpenBot 工具循环</option>'
+    + (b.harness && ['pi','legacy'].indexOf(b.harness)<0 ? '<option value="'+esc(b.harness)+'" selected>未接入：'+esc(b.harness)+'</option>' : '')
+    + '</select><div class="cfg-note" id="cfg-harness-note">仅用于这个 bot 的 API 工具任务，下次任务生效。未开启工具时，使用普通模型聊天或已绑定的本机智能体。</div>'
+    + runtimeHealthHtml(b)
     + '<label class="tool-switch"><input type="checkbox" id="cfg-tools-enabled"'+(b.toolsEnabled===true?' checked':'')+'><span class="tool-switch-main"><span class="tool-switch-title">启用工具执行</span><span class="tool-switch-note">默认关闭。开启后，这个 bot 才能调用自己的浏览器屏幕工具；主 bot 可按权限管理全体。</span></span></label>'
     + '<div class="primary-setting"><span class="cfg-note" style="margin:0;flex:1">'+(b.id===state.primaryBotId?'当前是主 bot，已置顶。':'主 bot 负责组织与派单。')+'</span><button class="btn" id="cfg-primary"'+(b.id===state.primaryBotId?' disabled':'')+'>设为主 bot</button></div></div>'
     + '<div class="cfg-section"><div class="cfg-title">人设（系统提示词）</div>'
@@ -2039,12 +2277,16 @@ function renderConfig(){
       b.model = e.target.value;
       if (custom) custom.classList.add('hidden');
     }
+    invalidateRuntimeHealth(b, '模型配置已变化，请重新检测');
+    updateRuntimeHealthUi(b);
     save(); renderSidebar(); renderHeader();
   });
   var customModelInput = $('#cfg-model-custom');
   if (customModelInput) customModelInput.addEventListener('input', function(e){
     var value = e.target.value.trim();
     if (value) b.model = value;
+    invalidateRuntimeHealth(b, '模型配置已变化，请重新检测');
+    updateRuntimeHealthUi(b);
     save(); renderSidebar(); renderHeader();
   });
   var providerSel = $('#cfg-provider');
@@ -2052,12 +2294,14 @@ function renderConfig(){
     b.providerId = e.target.value || '';
     var selected = profileById(b.providerId);
     if (selected && !botHasAgent(b) && selected.model) b.model = selected.model;
+    invalidateRuntimeHealth(b, 'API 配置已变化，请重新检测');
     save(); renderConfig(); renderSidebar(); renderHeader();
     toast(selected ? '已为「'+b.name+'」选择 '+selected.name : '已改为跟随默认 API 配置');
   });
   var transportSel = $('#cfg-transport');
   if (transportSel) transportSel.addEventListener('change', function(e){
     b.agent.transport = e.target.value === 'acp' ? 'acp' : 'cli';
+    invalidateRuntimeHealth(b, 'CLI/ACP 运行方式已变化，请重新检测');
     save(); renderConfig(); renderHeader();
     toast('运行方式改为 ' + (b.agent.transport === 'acp' ? 'ACP' : 'CLI'));
   });
@@ -2066,11 +2310,13 @@ function renderConfig(){
     var value = sanitizeAgentModel(e.target.value);
     if (e.target.value !== value) e.target.value = value;
     b.agent.model = value;
+    invalidateRuntimeHealth(b, '执行器模型已变化，请重新检测');
+    updateRuntimeHealthUi(b);
     save();
   });
   var unbind = $('#cfg-unbind');
   if (unbind) unbind.addEventListener('click', function(){
-    b.agent = null; save(); renderAll();
+    b.agent = null; invalidateRuntimeHealth(b, '运行方式已变化，请重新检测'); save(); renderAll();
     toast('已解除智能体绑定，这个 bot 回到模型 API 模式');
   });
   var resetSession = $('#cfg-reset-session');
@@ -2080,9 +2326,20 @@ function renderConfig(){
   });
   $('#cfg-tools-enabled').addEventListener('change', function(e){
     b.toolsEnabled = !!e.target.checked;
+    invalidateRuntimeHealth(b, '工具开关已变化，请重新检测');
+    updateRuntimeHealthUi(b);
     save();
     toast(b.toolsEnabled ? '已启用这个 bot 的工具执行' : '已关闭这个 bot 的工具执行');
   });
+  $('#cfg-harness').addEventListener('change', function(e){
+    b.harness = e.target.value;
+    invalidateRuntimeHealth(b, '执行内核已变化，请重新检测');
+    updateRuntimeHealthUi(b);
+    save();
+    toast('已保存这个 bot 的执行内核，下次工具任务生效');
+  });
+  var healthBtn = $('#cfg-health-check');
+  if (healthBtn) healthBtn.addEventListener('click', function(){ checkRuntimeHealth(b); });
   var primaryBtn = $('#cfg-primary');
   if (primaryBtn) primaryBtn.addEventListener('click', function(){ setPrimaryBot(b); });
   $('#cfg-temp').addEventListener('input', function(e){
@@ -2128,6 +2385,7 @@ function renderConfig(){
   });
   loadChannelAccess(b);
   bindScreenWorkspace(b);
+  loadRuntimeHealth(b);
 }
 
 /* ---------- 空间视图 ---------- */
@@ -3089,6 +3347,13 @@ function syncSettingsProfile(){
   }
 }
 
+function applyAppInfo(info){
+  if (!info || typeof info !== 'object') return;
+  var version = $('#app-ver');
+  if (version && info.version) version.textContent = 'v' + String(info.version);
+  if (info.agentDriver && typeof info.agentDriver === 'object') runtimeDriverInfo = info.agentDriver;
+}
+
 function selectProfile(id){
   var nextId = String(id || '');
   var previousProfile = activeProfile();
@@ -3806,6 +4071,10 @@ function init(){
     // 渠道状态以主进程为准（界面可能刚被重启过）
     if (bridge && bridge.channelStatus){
       return bridge.channelStatus().then(function(s){ if (s && typeof s === 'object') chStatus = s; }).catch(function(){});
+    }
+  }).then(function(){
+    if (bridge && bridge.info){
+      return bridge.info().then(applyAppInfo).catch(function(){});
     }
   }).then(function(){
     renderAll();

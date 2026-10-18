@@ -442,6 +442,53 @@ function exePath() {
     const bot = window.__prefState.bots[0];
     return bot.providerId === 'aliyun-token-plan' && bot.model === 'deepseek-v4-pro';
   }) && (await prefsPage.locator('#bot-header').innerText()).includes('deepseek-v4-pro'));
+  await prefsPage.selectOption('#cfg-harness', 'legacy');
+  await prefsPage.waitForTimeout(350);
+  check('bot可独立保存Harness而不改变所选模型和服务', await prefsPage.evaluate(() => {
+    const bot = window.__prefSaved.at(-1).bots[0];
+    return bot.harness === 'legacy' && bot.providerId === 'aliyun-token-plan' && bot.model === 'deepseek-v4-pro';
+  }));
+  await prefsPage.evaluate(() => {
+    window.__healthChecks = [];
+    window.grokbot.runtimeHealth = async () => ({ ok:true, health:{status:'unknown'} });
+    window.grokbot.checkRuntimeHealth = async id => {
+      window.__healthChecks.push({id, bot:JSON.parse(JSON.stringify(window.__prefSaved.at(-1).bots[0]))});
+      return { ok:true, health:{status:'healthy',checkedAt:Date.now(),expiresAt:Date.now()+1800000,reason:''} };
+    };
+  });
+  await prefsPage.selectOption('#cfg-harness', 'pi');
+  await prefsPage.locator('#cfg-health-check').click();
+  await prefsPage.waitForFunction(() => document.querySelector('#cfg-health-status').textContent.includes('已验证可用'));
+  check('健康检测显式点击且先保存最新模型与Harness', await prefsPage.evaluate(() => {
+    const checks = window.__healthChecks;
+    return checks.length === 1 && checks[0].id === 'bot_pref' && checks[0].bot.harness === 'pi' && checks[0].bot.model === 'deepseek-v4-pro';
+  }));
+  await prefsPage.evaluate(() => {
+    const original = window.grokbot.checkRuntimeHealth;
+    window.grokbot.checkRuntimeHealth = async id => {
+      const result = await original(id);
+      result.health.expiresAt = Date.now() + 150;
+      return result;
+    };
+  });
+  await prefsPage.locator('#cfg-health-check').click();
+  await prefsPage.waitForFunction(() => document.querySelector('#cfg-health-status').textContent.includes('需重新检测'));
+  check('健康结果到期自动失效，过期不会自动发送付费请求', await prefsPage.evaluate(() => window.__healthChecks.length === 2));
+  await prefsPage.evaluate(() => { window.__prefSaveFailure = true; });
+  await prefsPage.locator('#cfg-health-check').click();
+  await prefsPage.waitForFunction(() => document.querySelector('#cfg-health-status').textContent.includes('未检测'));
+  check('健康检测保存失败不发探测请求', await prefsPage.evaluate(() => window.__healthChecks.length === 2));
+  await prefsPage.evaluate(() => {
+    window.__prefSaveFailure = false;
+    window.grokbot.checkRuntimeHealth = id => new Promise(resolve => { window.__resolveHealth = resolve; });
+  });
+  await prefsPage.locator('#cfg-health-check').click();
+  await prefsPage.waitForFunction(() => typeof window.__resolveHealth === 'function');
+  await prefsPage.selectOption('#cfg-harness', 'legacy');
+  await prefsPage.evaluate(() => window.__resolveHealth({ok:true,health:{status:'healthy',checkedAt:Date.now(),expiresAt:Date.now()+1800000}}));
+  await prefsPage.waitForTimeout(100);
+  check('检测期间切换Harness后，旧健康回执不会覆盖新组合', (await prefsPage.locator('#cfg-health-status').innerText()).includes('未检测'));
+  await prefsPage.selectOption('#cfg-harness', 'pi');
   check('profile 元数据保存不包含明文 Key', await prefsPage.evaluate(() => {
     const text = JSON.stringify(window.__prefSaved);
     return !text.includes('sk-deepseek-real') && !text.includes('sk-aliyun-real') && text.includes('aliyun-token-plan');

@@ -681,8 +681,8 @@ function appendObservations(messages, observations, maxImages) {
   }
 }
 
-/** Run an ephemeral multimodal tool conversation; callers persist only public events, not messages/images. */
-async function runToolLoop(opts) {
+/** Shared execution policy. Drivers own scheduling; authorization and effects stay here. */
+function createToolPolicy(opts) {
   const o = opts || {};
   if (typeof o.callModel !== 'function') throw failure('没有模型调用通道', 'NO_MODEL');
   const deps = o.deps || {};
@@ -708,16 +708,23 @@ async function runToolLoop(opts) {
   };
   const calls = [], denied = new Set();
   let steps = 0, errors = 0, lastSig = '', repeats = 0, text = '', usage = null, stop = 'done';
-  try {
-    for (let step = 0; step < maxSteps; step++) {
+  let observations = [];
+  const policy = {
+    available, schemas, messages, maxSteps, modelTimeoutMs,
+    get steps() { return steps; },
+    get stop() { return stop; },
+    get text() { return text; },
+    async beforeModel() {
       checkAbort(o.signal);
       if (typeof o.beforeModel === 'function') {
         await bounded((signal) => o.beforeModel({ messages, signal }), o.signal, boundedNumber(o.beforeModelTimeoutMs, 600000, 1, 600000), '等待屏幕控制权');
         appendObservations(messages, [], maxImages);
       }
-      const reply = normalizeReply(await bounded((signal) => o.callModel({ messages: messages.slice(), tools: schemas, signal }), o.signal, modelTimeoutMs, '模型调用'));
+    },
+    acceptReply(response) {
+      const reply = normalizeReply(response);
       checkAbort(o.signal);
-      steps = step + 1;
+      const step = steps++;
       usage = addUsage(usage, reply.usage);
       if (reply.usage) emit({ type: 'usage', usage });
       if (reply.content) text = reply.content;
@@ -726,83 +733,114 @@ async function runToolLoop(opts) {
       const reasoning = typeof reply.reasoning_content === 'string' ? { reasoning_content: reply.reasoning_content } : {};
       if (!reply.tool_calls.length) {
         if (reply.content || typeof reply.reasoning_content === 'string') messages.push({ role: 'assistant', content: reply.content, ...reasoning });
-        break;
+        return [];
       }
       if (reply.tool_calls.length > LIMITS.maxCallsPerStep) {
         stop = 'too-many-calls';
         text = '模型一次请求了过多操作，已停止；请缩小任务范围。';
-        break;
+        return [];
       }
       const batch = reply.tool_calls.map((raw, index) => {
         const fn = raw && (raw.function || raw) || {};
         return { id: raw && raw.id || 'call_' + step + '_' + index, type: 'function', function: { name: String(fn.name || ''), arguments: typeof fn.arguments === 'string' ? fn.arguments : JSON.stringify(fn.arguments || {}) } };
       });
       messages.push({ role: 'assistant', content: reply.content || '', tool_calls: batch, ...reasoning });
-      const observations = [];
-      for (const raw of batch) {
-        checkAbort(o.signal);
-        const callId = raw.id, name = normalizeName(raw.function.name), tool = getTool(name);
-        const parsed = parseArgs(raw.function.arguments), args = parsed.args;
-        rememberSecrets(args, secrets);
-        if (name === 'screen_type' && typeof args.text === 'string') secrets.add(args.text);
-        const summary = summarizeCall(name, args);
-        const sig = name + ':' + (parsed.ok ? canonical(args) : raw.function.arguments);
-        emit({ type: 'call', id: callId, name, title: tool ? tool.title : name, risk: tool ? tool.risk : RISK.danger, args, summary });
-        repeats = sig === lastSig ? repeats + 1 : 1;
-        lastSig = sig;
-        let outcome;
-        if (repeats >= repeatLimit) {
-          stop = 'loop';
-          outcome = { ok: false, error: '同一个调用已经连续重复出现 ' + repeats + ' 次，已在执行前停止，请说明卡在哪里。', code: 'REPEAT_LIMIT' };
-        } else if (!tool) outcome = { ok: false, error: '没有这个工具：' + name + '。可用工具见系统说明。', code: 'UNKNOWN_TOOL' };
-        else if (!availableNames.has(name)) outcome = { ok: false, error: '这个工具本轮未开放，不能执行。', code: 'TOOL_NOT_ALLOWED' };
-        else if (!parsed.ok) outcome = { ok: false, error: '参数不是合法 JSON，请重新发一次这个调用', code: 'BAD_ARGS' };
-        else {
-          const missing = missingRequired(tool, args), invalid = invalidArgs(tool, args);
-          if (missing.length) outcome = { ok: false, error: '缺少必填参数：' + missing.join('、'), code: 'BAD_ARGS' };
-          else if (invalid) outcome = { ok: false, error: invalid, code: 'BAD_ARGS' };
-          else if (denied.has(sig)) {
-            outcome = { ok: false, error: '该操作本轮已被拒绝，不能再次请求或执行，请改用其它方式。', code: 'ALREADY_DENIED' };
-            emit({ type: 'denied', id: callId, name, reason: outcome.error });
+      observations = [];
+      return batch;
+    },
+    async executeCall(raw) {
+      // A driver may already have queued a batch. A stopped policy never
+      // executes its remaining effects, even if the driver asks for them.
+      if (stop !== 'done') return null;
+      checkAbort(o.signal);
+      const callId = raw.id, name = normalizeName(raw.function.name), tool = getTool(name);
+      const parsed = parseArgs(raw.function.arguments), args = parsed.args;
+      rememberSecrets(args, secrets);
+      if (name === 'screen_type' && typeof args.text === 'string') secrets.add(args.text);
+      const summary = summarizeCall(name, args);
+      const sig = name + ':' + (parsed.ok ? canonical(args) : raw.function.arguments);
+      emit({ type: 'call', id: callId, name, title: tool ? tool.title : name, risk: tool ? tool.risk : RISK.danger, args, summary });
+      repeats = sig === lastSig ? repeats + 1 : 1;
+      lastSig = sig;
+      let outcome;
+      if (repeats >= repeatLimit) {
+        stop = 'loop';
+        outcome = { ok: false, error: '同一个调用已经连续重复出现 ' + repeats + ' 次，已在执行前停止，请说明卡在哪里。', code: 'REPEAT_LIMIT' };
+      } else if (!tool) outcome = { ok: false, error: '没有这个工具：' + name + '。可用工具见系统说明。', code: 'UNKNOWN_TOOL' };
+      else if (!availableNames.has(name)) outcome = { ok: false, error: '这个工具本轮未开放，不能执行。', code: 'TOOL_NOT_ALLOWED' };
+      else if (!parsed.ok) outcome = { ok: false, error: '参数不是合法 JSON，请重新发一次这个调用', code: 'BAD_ARGS' };
+      else {
+        const missing = missingRequired(tool, args), invalid = invalidArgs(tool, args);
+        if (missing.length) outcome = { ok: false, error: '缺少必填参数：' + missing.join('、'), code: 'BAD_ARGS' };
+        else if (invalid) outcome = { ok: false, error: invalid, code: 'BAD_ARGS' };
+        else if (denied.has(sig)) {
+          outcome = { ok: false, error: '该操作本轮已被拒绝，不能再次请求或执行，请改用其它方式。', code: 'ALREADY_DENIED' };
+          emit({ type: 'denied', id: callId, name, reason: outcome.error });
+        } else {
+          let decision = { ok: true };
+          if (tool.risk !== RISK.safe) {
+            decision = await requestApproval(o.approve, { id: callId, name, title: tool.title, args, risk: tool.risk, desc: tool.desc, summary }, o.signal, approvalTimeoutMs);
+            emit({ type: 'approval', id: callId, name, ok: decision.ok, reason: decision.reason || '', risk: tool.risk });
+          }
+          if (!decision.ok) {
+            denied.add(sig);
+            emit({ type: 'denied', id: callId, name, reason: decision.reason });
+            outcome = { ok: false, error: '用户没有同意这次操作（' + decision.reason + '），不要重试同一件事，换别的方式或直接问用户。', code: 'DENIED' };
           } else {
-            let decision = { ok: true };
-            if (tool.risk !== RISK.safe) {
-              decision = await requestApproval(o.approve, { id: callId, name, title: tool.title, args, risk: tool.risk, desc: tool.desc, summary }, o.signal, approvalTimeoutMs);
-              emit({ type: 'approval', id: callId, name, ok: decision.ok, reason: decision.reason || '', risk: tool.risk });
-            }
-            if (!decision.ok) {
-              denied.add(sig);
-              emit({ type: 'denied', id: callId, name, reason: decision.reason });
-              outcome = { ok: false, error: '用户没有同意这次操作（' + decision.reason + '），不要重试同一件事，换别的方式或直接问用户。', code: 'DENIED' };
-            } else {
-              const context = { ...(o.context || {}), callId, toolName: name };
-              outcome = await execute(tool, args, deps, o.signal, toolTimeoutMs, context);
-            }
+            const context = { ...(o.context || {}), callId, toolName: name };
+            outcome = await execute(tool, args, deps, o.signal, toolTimeoutMs, context);
           }
         }
-        if (outcome.ok && name.startsWith('screen_')) {
-          try {
-            const image = observation(outcome.data);
-            if (image) observations.push({ url: image, metadata: redact(outcome.data) });
-          } catch (error) { outcome = { ok: false, code: error.code, error: error.message }; }
-        }
-        const content = encodeResult(outcome.ok, outcome.ok ? outcome.data : outcome.error, secrets);
-        messages.push({ role: 'tool', tool_call_id: callId, content });
-        calls.push({ id: callId, name, ok: outcome.ok, code: outcome.code || '', args: publicArgs(name, args, secrets), summary: scrubSecrets(summary, secrets), actionApplied: !!(outcome.data && outcome.data.actionApplied) });
-        emit({ type: 'result', id: callId, name, ok: outcome.ok, code: outcome.code || '', error: outcome.ok ? '' : outcome.error, actionApplied: !!(outcome.data && outcome.data.actionApplied), data: redact(outcome.data) });
-        if (outcome.code === 'TIMEOUT') stop = 'tool-timeout';
-        errors = outcome.ok ? 0 : errors + 1;
-        if (errors >= maxErrors && stop === 'done') stop = 'too-many-errors';
-        if (stop !== 'done') break;
       }
+      if (outcome.ok && name.startsWith('screen_')) {
+        try {
+          const image = observation(outcome.data);
+          if (image) observations.push({ url: image, metadata: redact(outcome.data) });
+        } catch (error) { outcome = { ok: false, code: error.code, error: error.message }; }
+      }
+      const content = encodeResult(outcome.ok, outcome.ok ? outcome.data : outcome.error, secrets);
+      messages.push({ role: 'tool', tool_call_id: callId, content });
+      calls.push({ id: callId, name, ok: outcome.ok, code: outcome.code || '', args: publicArgs(name, args, secrets), summary: scrubSecrets(summary, secrets), actionApplied: !!(outcome.data && outcome.data.actionApplied) });
+      emit({ type: 'result', id: callId, name, ok: outcome.ok, code: outcome.code || '', error: outcome.ok ? '' : outcome.error, actionApplied: !!(outcome.data && outcome.data.actionApplied), data: redact(outcome.data) });
+      if (outcome.code === 'TIMEOUT') stop = 'tool-timeout';
+      errors = outcome.ok ? 0 : errors + 1;
+      if (errors >= maxErrors && stop === 'done') stop = 'too-many-errors';
+      return { outcome, content };
+    },
+    finishBatch() {
       appendObservations(messages, observations, maxImages);
-      if (stop !== 'done') break;
-      if (step === maxSteps - 1) stop = 'max-steps';
+      observations = [];
+      if (steps >= maxSteps && stop === 'done') stop = 'max-steps';
+    },
+    finish(error) {
+      emit(error ? { type: 'final', stop: error.code === 'ABORTED' ? 'aborted' : 'error', steps, calls: calls.length, usage, code: error.code || 'ERROR' }
+        : { type: 'final', stop, steps, calls: calls.length, usage });
+      return { text, stop, steps, calls, messages, usage };
     }
-    emit({ type: 'final', stop, steps, calls: calls.length, usage });
-    return { text, stop, steps, calls, messages, usage };
+  };
+  return policy;
+}
+
+/** Run an ephemeral multimodal tool conversation; callers persist only public events, not messages/images. */
+async function runToolLoop(opts) {
+  const o = opts || {};
+  const policy = createToolPolicy(o);
+  try {
+    for (let step = 0; step < policy.maxSteps; step++) {
+      await policy.beforeModel();
+      const reply = await bounded((signal) => o.callModel({ messages: policy.messages.slice(), tools: policy.schemas, signal }), o.signal, policy.modelTimeoutMs, '模型调用');
+      const batch = policy.acceptReply(reply);
+      if (!batch.length) break;
+      for (const raw of batch) {
+        await policy.executeCall(raw);
+        if (policy.stop !== 'done') break;
+      }
+      policy.finishBatch();
+      if (policy.stop !== 'done') break;
+    }
+    return policy.finish();
   } catch (error) {
-    emit({ type: 'final', stop: error.code === 'ABORTED' ? 'aborted' : 'error', steps, calls: calls.length, usage, code: error.code || 'ERROR' });
+    policy.finish(error);
     throw error;
   }
 }
@@ -839,5 +877,8 @@ async function execute(tool, args, deps, signal, timeoutMs, context) {
 
 module.exports = {
   LIMITS, RISK, RISK_TEXT, TOOLS, getTool, toolSchemas, needsApproval, summarizeCall,
-  runToolLoop, normalizeReply, parseArgs, missingRequired, invalidArgs, encodeResult, redact
+  runToolLoop, normalizeReply, parseArgs, missingRequired, invalidArgs, encodeResult, redact,
+  // Internal driver seam: shared policy prevents alternate runtimes bypassing
+  // approvals, audit events, deadlines, redaction or screen observation rules.
+  createToolPolicy, bounded, checkAbort, failure
 };

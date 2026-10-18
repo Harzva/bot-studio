@@ -12,6 +12,8 @@ const { Secrets } = require('../src/secrets');
 const { selectDataDirectory } = require('../src/migration');
 const { mergeTaskResults } = require('../src/state');
 const { TaskBoard, newTask } = require('../src/tasks');
+const { productionFingerprint, hash } = require('../scripts/build-manifest');
+const { verifyPackagedApp } = require('../scripts/release-check');
 
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 function deferred() {
@@ -42,6 +44,67 @@ async function run() {
     try { await fn(); results.push('PASS | ' + name); }
     catch (e) { results.push('FAIL | ' + name + ' :: ' + e.message); }
   };
+
+  await check('生产依赖：锁定完整闭包、忽略开发依赖并检测缺失、换版或字节修改', async () => temporary(async (dir) => {
+    const packages = { '': {}, 'node_modules/runtime': { version: '1.0.0', integrity: 'sha512-runtime' },
+      'node_modules/runtime/node_modules/nested': { version: '2.0.0', integrity: 'sha512-nested' },
+      'node_modules/developer': { version: '3.0.0', dev: true } };
+    fs.writeFileSync(path.join(dir, 'package-lock.json'), JSON.stringify({ packages }));
+    for (const [name, item] of Object.entries(packages)) {
+      if (!name) continue;
+      fs.mkdirSync(path.join(dir, name), { recursive: true });
+      fs.writeFileSync(path.join(dir, name, 'package.json'), JSON.stringify({ version: item.version }));
+      fs.writeFileSync(path.join(dir, name, 'index.js'), 'original');
+    }
+    const first = productionFingerprint(dir);
+    assert.deepStrictEqual(Object.keys(first.productionDependencies), ['node_modules/runtime', 'node_modules/runtime/node_modules/nested']);
+    assert.ok(!Object.keys(first.productionFiles).some((name) => name.includes('developer')));
+    fs.writeFileSync(path.join(dir, 'node_modules/developer/index.js'), 'development change');
+    assert.strictEqual(productionFingerprint(dir).productionSha256, first.productionSha256);
+    fs.writeFileSync(path.join(dir, 'node_modules/runtime/node_modules/nested/index.js'), 'runtime change');
+    assert.notStrictEqual(productionFingerprint(dir).productionSha256, first.productionSha256);
+    fs.writeFileSync(path.join(dir, 'node_modules/runtime/package.json'), '{"version":"9.0.0"}');
+    assert.throws(() => productionFingerprint(dir), /version mismatch/);
+    fs.unlinkSync(path.join(dir, 'node_modules/runtime/package.json'));
+    assert.throws(() => productionFingerprint(dir), /Missing production dependency/);
+  }));
+
+  await check('发布归档：Pi 入口与依赖逐字节校验，拒绝漏包、篡改、开发包和本地凭据', async () => {
+    const pkg = { name: 'openbot', version: '0.0.3', main: 'main.js', dependencies: {
+      '@earendil-works/pi-agent-core': '1.3.0', '@earendil-works/pi-ai': '1.3.0' } };
+    const files = { 'package.json': JSON.stringify(pkg), 'THIRD_PARTY_LICENSES.txt': 'retained upstream notice' };
+    const lock = { packages: {} }, productionDependencies = {}, productionFiles = {};
+    for (const name of Object.keys(pkg.dependencies)) {
+      const base = 'node_modules/' + name;
+      lock.packages[base] = { version: '1.3.0', integrity: 'sha512-fixture' };
+      productionDependencies[base] = { ...lock.packages[base] };
+      files[base + '/package.json'] = JSON.stringify({ name, version: '1.3.0' });
+      files[base + '/dist/index.js'] = 'export const runtime = true;';
+    }
+    for (const [name, bytes] of Object.entries(files)) if (name.startsWith('node_modules/')) productionFiles[name] = hash(bytes);
+    const build = { sourceSha256: 'source-fixture', files: { 'THIRD_PARTY_LICENSES.txt': hash(files['THIRD_PARTY_LICENSES.txt']) },
+      productionDependencies, productionFiles, productionSha256: hash(JSON.stringify({ productionDependencies, productionFiles })) };
+    files['build-info.json'] = JSON.stringify(build);
+    const asar = { extractFile: (_archive, name) => {
+      if (!(name in files)) throw new Error('Missing archive file: ' + name);
+      return Buffer.from(files[name]);
+    }, listPackage: () => Object.keys(files).map((name) => '/' + name) };
+    assert.strictEqual(verifyPackagedApp(asar, 'fixture', build, pkg, lock).dependencyCount, 2);
+    const entry = 'node_modules/@earendil-works/pi-ai/dist/index.js', original = files[entry];
+    delete files[entry];
+    assert.throws(() => verifyPackagedApp(asar, 'fixture', build, pkg, lock), /Missing archive file/);
+    files[entry] = 'tampered runtime';
+    assert.throws(() => verifyPackagedApp(asar, 'fixture', build, pkg, lock), /dependency digest mismatch/);
+    files[entry] = original;
+    files['node_modules/electron/package.json'] = '{"version":"44.0.0"}';
+    assert.throws(() => verifyPackagedApp(asar, 'fixture', build, pkg, lock), /Unexpected dependency/);
+    delete files['node_modules/electron/package.json'];
+    files['.env'] = 'API_KEY=must-not-be-packaged';
+    assert.throws(() => verifyPackagedApp(asar, 'fixture', build, pkg, lock), /credentials or user data/);
+    delete files['.env'];
+    files['THIRD_PARTY_LICENSES.txt'] = 'removed attribution';
+    assert.throws(() => verifyPackagedApp(asar, 'fixture', build, pkg, lock), /source digest mismatch/);
+  });
 
   await check('原子存储：新文件、覆盖文件及备份均为 0600，成功后无临时文件', async () => temporary(async (dir) => {
     const file = path.join(dir, 'nested', 'state.json');

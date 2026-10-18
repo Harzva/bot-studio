@@ -12,7 +12,9 @@ const tasksLib = require('./src/tasks');
 const llm = require('./src/llm');
 const { AgentRuntime } = require('./src/agent-runtime');
 const toolLib = require('./src/tools');
+const agentDriver = require('./src/agent-driver');
 const { ToolHistory } = require('./src/tool-history');
+const { AgentHealth } = require('./src/agent-health');
 const { DesktopTools, normalizePrimary } = require('./src/desktop-tools');
 const crypto = require('crypto');
 const { readJson, writeJson, validBotId } = require('./src/persistence');
@@ -35,6 +37,8 @@ let screens = null;
 let board = null;
 let agentRuntime = null;
 let toolHistory = null;
+let runtimeHealth = null;
+const healthChecks = new Map();
 let desktopTools = null;
 let currentState = { bots: [] };
 let vaultCache = null;
@@ -226,11 +230,78 @@ function requestToolPermission(req, run, signal) {
   });
 }
 
+// Health is observed for one exact model/framework configuration. It never
+// grants permissions, supplies credentials to another Bot, or retries work.
+function botHealthPlan(bot) {
+  if (bot.toolsEnabled !== true && bot.agent && bot.agent.id) {
+    const spec = agents.getSpec(bot.agent.id);
+    if (!spec) throw new Error('找不到绑定的智能体，请重新选择');
+    const transport = bot.agent.transport === 'acp' ? 'acp' : 'cli';
+    return {
+      identity: { harness: spec.id + ':' + transport, engineVersion: require('./package.json').version, adapterVersion: '0.1.0',
+        providerId: spec.id, baseUrl: spec.bin, model: bot.agent.model || '执行器默认模型', apiKey: '' },
+      probe: async ({ signal }) => {
+        const nonce = 'OB_HEALTH_' + crypto.randomBytes(6).toString('hex');
+        const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-health-'));
+        try {
+          const result = await agents.runAgent({ spec, transport, model: bot.agent.model, cwd, signal,
+            prompt: '连接自检。不要调用工具、不要读取或修改文件。只回复此校验串：' + nonce,
+            timeoutMs: 60000, maxOutputBytes: 65536, onPermission: () => null });
+          if (String(result.text || '').trim() !== nonce) throw new Error('执行器未返回预期自检结果，请检查登录、模型和运行配置');
+          return { ok: true, modelReady: true, harnessReady: true };
+        } finally { fs.rmSync(cwd, { recursive: true, force: true }); }
+      }
+    };
+  }
+  const driver = agentDriver.describeAgentDriver(bot.harness || undefined);
+  const eff = config.effective(bot.providerId);
+  if (!eff.apiKey) throw new Error('未配置所选模型服务的凭据');
+  const model = bot.model || eff.model;
+  if (!model || model === 'custom') throw new Error('请先填写模型名称');
+  return {
+    identity: { harness: driver.id, engineVersion: driver.version, adapterVersion: driver.adapterVersion, providerId: bot.providerId || eff.profileId || '',
+      baseUrl: eff.baseUrl, model, apiKey: eff.apiKey },
+    probe: async ({ signal }) => {
+      const nonce = 'OB_HEALTH_' + crypto.randomBytes(6).toString('hex');
+      const result = await agentDriver.runAgentTools({ signal, allowedTools: [], maxSteps: 1, modelTimeoutMs: 45000,
+        messages: [{ role: 'user', content: '连接自检，不调用工具，只回复此校验串：' + nonce }],
+        callModel: ({ messages, tools, signal }) => llm.chatOnce({ apiKey: eff.apiKey, baseUrl: eff.baseUrl,
+          model, temperature: 0, maxTokens: 512, messages, tools, signal }) }, driver.id);
+      if (result.stop !== 'done' || result.calls.length || String(result.text || '').trim() !== nonce) {
+        throw new Error('所选模型与执行内核未完成最小自检，请检查模型兼容性');
+      }
+      return { ok: true, modelReady: true, harnessReady: true, usage: result.usage };
+    }
+  };
+}
+
+async function inspectBotHealth(botId, check = false) {
+  let plan;
+  try {
+    const bot = currentState.bots.find(b => b.id === botId);
+    if (!bot || !validBotId(botId)) throw new Error('找不到这个机器人');
+    plan = botHealthPlan(bot);
+    if (!check) return { ok: true, health: runtimeHealth.inspect(plan.identity) };
+    if (healthChecks.has(botId)) return { ok: false, health: { ...runtimeHealth.inspect(plan.identity), status: 'unknown',
+      reason: '这个 Bot 的上一次检测仍在进行，请结束后重试' }, message: '这个 Bot 的上一次检测仍在进行，请结束后重试' };
+    const controller = new AbortController();
+    healthChecks.set(botId, controller);
+    try {
+      const health = await runtimeHealth.check(plan.identity, plan.probe, { signal: controller.signal });
+      return { ok: health.status === 'healthy', health };
+    } finally { if (healthChecks.get(botId) === controller) healthChecks.delete(botId); }
+  } catch (error) {
+    const health = error.receipt || (plan && runtimeHealth.inspect(plan.identity)) || { status: 'unavailable', reason: error.message };
+    return { ok: false, health, message: error.message || '健康检测失败' };
+  }
+}
+
 function runDesktopToolChat(event, streamId, req, bot, eff) {
   if (toolRuns.has(bot.id)) throw new Error('这个机器人的上一轮工具任务尚未结束');
   if (screenClaims.has(bot.id)) throw new Error('这个工作屏幕正在被另一轮任务使用');
   const controller = new AbortController();
-  const run = { id: streamId, botId: bot.id };
+  const driver = agentDriver.describeAgentDriver(bot.harness || undefined);
+  const run = { id: streamId, botId: bot.id, engine: driver.id, engineVersion: driver.version, adapterVersion: driver.adapterVersion };
   toolHistory.begin({ ...run, model: bot.model });
   streams.set(streamId, controller); toolRuns.set(bot.id, run);
   screenClaims.set(bot.id, streamId);
@@ -246,7 +317,7 @@ function runDesktopToolChat(event, streamId, req, bot, eff) {
   };
   trackExecution((async () => {
     try {
-      const output = await toolLib.runToolLoop({
+      const output = await agentDriver.runAgentTools({
         messages: [{ role: 'system', content: '你在 OpenBot 中执行用户明确交办的任务。当前机器人 ID：' + bot.id +
           '；主机器人 ID：' + currentState.primaryBotId + '。使用工具前先确认对象。屏幕是独立浏览器，不是完整操作系统。' +
           '图像坐标使用截图原始像素。不要输入密码、验证码或绕过人工验证；需要时请用户接管。' +
@@ -290,7 +361,7 @@ function runDesktopToolChat(event, streamId, req, bot, eff) {
         },
         callModel: ({ messages, tools, signal }) => llm.chatOnce({ apiKey: eff.apiKey, baseUrl: eff.baseUrl, model: bot.model,
           temperature: bot.temperature, messages, tools, signal, maxTokens: 2048 })
-      });
+      }, driver.id);
       const notes = { 'max-steps': '达到本轮步骤上限，尚未完成的工作没有自动重跑。', loop: '检测到重复操作，已停止本轮执行。',
         'too-many-errors': '连续操作失败，已停止本轮执行。', 'tool-timeout': '工具超时，已停止本轮；请核查底层动作状态。' };
       const text = String(output.text || '').trim() + (notes[output.stop] ? '\n\n' + notes[output.stop] : '');
@@ -573,7 +644,8 @@ function registerIpc() {
     userData: app.getPath('userData'),
     platform: process.platform,
     packaged: app.isPackaged,
-    recoveryWarning: [dataDirectory.warning, store.lastError, config.lastError, secrets.lastError, hub.lastError].filter(Boolean).join('\n')
+    agentDriver: agentDriver.describeAgentDriver(),
+    recoveryWarning: [dataDirectory.warning, store.lastError, config.lastError, secrets.lastError, hub.lastError, runtimeHealth.warning].filter(Boolean).join('\n')
   }));
 
   handle('state:load', () => {
@@ -635,6 +707,8 @@ function registerIpc() {
       return { ok: false, message: e.message, agents: [] };
     }
   });
+  handle('agents:health', (_event, botId) => inspectBotHealth(botId));
+  handle('agents:health-check', (_event, botId) => trackExecution(inspectBotHealth(botId, true)));
 
   handle('agents:reset-session', async (_e, botId) => {
     if (!validBotId(botId) || !currentState.bots.some((b) => b.id === botId)) return { ok: false, message: '找不到这个机器人' };
@@ -1577,6 +1651,7 @@ app.whenReady().then(() => {
   secrets = new Secrets(app.getPath('userData'));
   agentRuntime = new AgentRuntime({ dir: app.getPath('userData') });
   toolHistory = new ToolHistory(app.getPath('userData'));
+  runtimeHealth = new AgentHealth(app.getPath('userData'));
   const prev = store.load();
   if (prev && Array.isArray(prev.bots)) currentState = normalizePrimary(prev);
   hub = new ChannelHub({
@@ -1684,6 +1759,7 @@ app.on('before-quit', (event) => {
   shutdownStarted = true;
   if (hub) hub.stopAll();
   streams.forEach((controller) => controller.abort());
+  healthChecks.forEach((controller) => controller.abort());
   if (screens) screens.closeAll();
   // 正在跑的执行层任务：进程跟着退出，状态留给下次启动标成「中断」
   if (board) {

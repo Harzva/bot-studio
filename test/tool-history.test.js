@@ -10,7 +10,7 @@ async function run() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-audit-'));
   try {
     const h = new ToolHistory(dir);
-    h.begin({ id: 'one', botId: 'a', model: 'vision' });
+    h.begin({ id: 'one', botId: 'a', model: 'vision', engine: 'pi', engineVersion: '1.3.0' });
     h.record({ runId: 'one', botId: 'a', type: 'approval', decision: 'denied', args: { token: 'secret-token', text: 'private input', url: 'https://example.com/path?key=secret#secret', dataUrl: 'data:image/png;base64,secret' } });
     check('审计不保存凭据、输入正文、网址参数或截图', () => {
       const text = fs.readFileSync(h.file, 'utf8');
@@ -21,6 +21,7 @@ async function run() {
     check('重启将未完成工具轮次标为中断，不重放动作', () => {
       const r = recovered.list().runs[0]; assert.equal(r.status, 'interrupted'); assert.equal(r.stop, 'restart');
       assert.equal(recovered.list().events[0].decision, 'denied');
+      assert.equal(r.engine, 'pi'); assert.equal(r.engineVersion, '1.3.0');
     });
     recovered.begin({ id: 'two', botId: 'b', model: 'vision' });
     recovered.finish('two', { usage: { prompt_tokens: 12, completion_tokens: 8 }, steps: 2 });

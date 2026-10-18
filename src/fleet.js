@@ -74,6 +74,7 @@ function exportBot(bot, mode) {
       ? { avatar: bot.avatar } : {}),
     model: str(bot.model, 120) || '',
     ...(typeof bot.providerId === 'string' ? { providerId: str(bot.providerId, 80) } : {}),
+    ...(typeof bot.harness === 'string' ? { harness: str(bot.harness, 80) } : {}),
     temperature: typeof bot.temperature === 'number' ? Math.max(0, Math.min(2, bot.temperature)) : 0.7,
     persona: str(bot.persona, 8000),
     skills: (Array.isArray(bot.skills) ? bot.skills : []).map(cleanSkill).filter(Boolean).slice(0, 30),
@@ -216,6 +217,7 @@ function importBundle(bundle, state, opts) {
         if (incoming.avatar) existing.avatar = incoming.avatar;
         existing.model = incoming.model || existing.model;
         if (typeof incoming.providerId === 'string') existing.providerId = incoming.providerId;
+        if (typeof incoming.harness === 'string') existing.harness = incoming.harness;
         existing.temperature = incoming.temperature;
         existing.persona = incoming.persona;
         existing.skills = incoming.skills;

@@ -12,7 +12,7 @@ const assert = require('assert');
 
 const {
   LIMITS, RISK, TOOLS, getTool, toolSchemas, needsApproval, summarizeCall,
-  runToolLoop, parseArgs, missingRequired, redact
+  runToolLoop: defaultRunner, parseArgs, missingRequired, redact
 } = require('../src/tools');
 
 /* ---------------------------- 假件 ---------------------------- */
@@ -91,7 +91,7 @@ function scripted(replies) {
   return fn;
 }
 
-async function run() {
+async function run(runToolLoop = defaultRunner) {
   const results = [];
   async function check(name, fn) {
     try {

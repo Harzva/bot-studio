@@ -38,7 +38,13 @@ const server = http.createServer(async (req, res) => {
   }
   try {
     let raw = ''; for await (const chunk of req) raw += chunk;
-    const body = JSON.parse(raw); const model = body.model; const n = counts[model] = (counts[model] || 0) + 1;
+    const body = JSON.parse(raw); const model = body.model;
+    const healthPrompt = body.messages.find(m => m.role === 'user')?.content;
+    if (typeof healthPrompt === 'string' && healthPrompt.startsWith('连接自检') && /OB_HEALTH_[a-f0-9]{12}/.test(healthPrompt)) {
+      assert.equal((body.tools || []).length, 0, 'health probe cannot expose tools');
+      return reply(res, null, healthPrompt.match(/OB_HEALTH_[a-f0-9]{12}/)[0]);
+    }
+    const n = counts[model] = (counts[model] || 0) + 1;
     const frames = body.messages.flatMap(m => Array.isArray(m.content) ? m.content.filter(c => c.type === 'image_url') : []);
     requests.push({ model, step: n, images: frames.length, tools: (body.tools || []).length });
     if (model === 'fixture-a') {
@@ -87,14 +93,21 @@ const server = http.createServer(async (req, res) => {
   fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ apiKey: 'fixture-key', baseUrl: origin + '/v1' }), { mode: 0o600 });
   fs.writeFileSync(path.join(dir, 'bots.json'), JSON.stringify({ version: 3, primaryBotId: 'alpha', activeId: 'alpha', bots: [make('alpha', 'fixture-a', '环环 · Alpha'),
     make('beta', 'fixture-b', '芽芽 · Beta'), make('denied', 'fixture-deny', '权限验证')], shared: { files: [], skills: [] } }));
-  const env = { ...process.env, OPENBOT_USERDATA: dir }; delete env.ELECTRON_RUN_AS_NODE; delete env.NODE_OPTIONS;
+  const env = { ...process.env, OPENBOT_USERDATA: dir, OPENBOT_AGENT_ENGINE: 'pi' }; delete env.ELECTRON_RUN_AS_NODE; delete env.NODE_OPTIONS;
   const executable = process.env.OPENBOT_E2E_APP;
   const launch = () => _electron.launch({ executablePath: executable || require('electron'), args: executable ? [] : [root], cwd: root, env, timeout: 20000 });
   try {
     app = await launch(); let page = await app.firstWindow(); await page.waitForSelector('.bot-item');
+    const driver = (await page.evaluate(() => window.grokbot.info())).agentDriver;
+    record('默认工具执行内核为固定版本 Pi Agent', driver.id === 'pi' && driver.version === require('../package.json').dependencies['@earendil-works/pi-agent-core']);
     await page.locator('#btn-settings').click();
     record('桌面聊天默认显示进度、隐藏工具细节', await page.locator('#set-show-progress').isChecked() && !await page.locator('#set-show-tool-details').isChecked());
     await page.locator('#set-close').click();
+    const healthBefore = await page.evaluate(() => window.grokbot.runtimeHealth('alpha'));
+    const health = await page.evaluate(() => window.grokbot.checkRuntimeHealth('alpha'));
+    record('模型与Harness实际最小自检后才标为健康', healthBefore.health.status === 'unknown' && health.ok && health.health.status === 'healthy');
+    await page.locator('.bot-item[data-id="beta"]').click();
+    await page.selectOption('#cfg-harness', 'legacy');
     await page.evaluate(() => {
       window.__cuEvents = []; window.__approvals = [];
       window.grokbot.onToolApproval(r => { window.__approvals.push(r); window.grokbot.toolApprove({ id: r.id, allow: r.botId !== 'denied' }); });
@@ -128,6 +141,7 @@ const server = http.createServer(async (req, res) => {
     const list = await page.evaluate(() => window.grokbot.screenList());
     record('拒绝后不执行副作用，也不重复弹授权', !list.some(s => s.botId === 'denied') && await page.evaluate(() => window.__approvals.filter(a => a.botId === 'denied').length) === 1);
     const audit = await page.evaluate(() => window.grokbot.auditList({ limit: 200 }));
+    record('两个Bot分别使用Pi与OpenBot循环，模型与内核不串台', audit.runs.some(r => r.botId === 'alpha' && r.engine === 'pi') && audit.runs.some(r => r.botId === 'beta' && r.engine === 'legacy'));
     record('授权与拒绝已持久化，真实多步token累计', audit.events.some(e => e.decision === 'denied') && audit.usage.total_tokens >= 200 && audit.usage.cost === null);
     // A test-only execution adapter is injected into this isolated process.
     // It writes one fixture file; it never invokes a model or a real account.
@@ -175,7 +189,8 @@ const server = http.createServer(async (req, res) => {
     record('最终工具结论持久化且每轮只保存一次', saved.bots.find(b => b.id === 'alpha').messages.filter(m => m.kind === 'tool-run' && m.text.includes('Alpha 完成')).length === 1);
     app = await launch(); page = await app.firstWindow(); await page.waitForSelector('.bot-item');
     const restored = await page.evaluate(() => window.grokbot.auditList({ limit: 200 }));
-    record('冷启动恢复主Bot、执行结论和审计，未自动重跑', (await page.evaluate(() => window.grokbot.loadState())).primaryBotId === 'beta' && restored.runs.length === 5 && counts['fixture-a'] === 4 && counts['fixture-scope'] === 2);
+    const reloaded = await page.evaluate(() => window.grokbot.loadState());
+    record('冷启动恢复主Bot、执行结论和审计，未自动重跑', reloaded.primaryBotId === 'beta' && restored.runs.length === 5 && counts['fixture-a'] === 4 && counts['fixture-scope'] === 2 && reloaded.bots.find(b => b.id === 'beta').harness === 'legacy');
     await page.locator('#btn-settings').click();
     record('显示偏好经真实IPC落盘并在冷启动后恢复', !await page.locator('#set-show-progress').isChecked() && await page.locator('#set-show-tool-details').isChecked());
     fs.writeFileSync(path.join(output, 'computer-use-receipt.json'), JSON.stringify({ ok: true, version: require('../package.json').version,

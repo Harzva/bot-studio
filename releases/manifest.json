@@ -8,214 +8,53 @@
     "releaseByIterationCount": false
   },
   "current": {
-    "version": "0.0.2",
-    "iteration": 2,
+    "version": "0.0.3",
+    "iteration": 3,
     "stage": "preview",
-    "status": "released",
+    "status": "candidate",
     "date": "2026-10-18",
     "repository": "https://github.com/Harzva/openbot",
-    "sourceCommit": "6072bdd672a67f00955b1048c310dc42783c69c7",
-    "tag": "v0.0.2",
-    "deliveredAt": "2026-10-18T02:23:02.425628+00:00",
     "features": [
-      "per-bot Chromium work screens",
-      "human takeover and hand-back",
-      "multimodal authorized tool loop",
-      "primary Bot delegation and revocation",
-      "persistent tool audit and reported token usage",
-      "persistent chat display preferences",
-      "original animated SVG avatars",
-      "named API profiles with isolated credentials and per-Bot providerId binding",
-      "DeepSeek thinking tool protocol support",
-      "desktop model requests through the system-network adapter"
+      "thin Pi Agent adapter with shared OpenBot tool policy",
+      "per-Bot model and Harness selection",
+      "explicit model/framework and CLI subscription health probes",
+      "pinned framework and adapter versions with runtime provenance",
+      "production dependency packaging and verification",
+      "execution-host choice and three-market architecture"
     ],
+    "framework": {
+      "id": "pi",
+      "package": "@earendil-works/pi-agent-core",
+      "version": "1.3.0",
+      "adapterVersion": "0.1.0",
+      "updatePolicy": "verified-release"
+    },
     "validation": {
       "unit": {
-        "command": "npm test",
-        "target": "Final source; includes profile isolation, provider protocol and Fleet references",
-        "status": "passed",
-        "evidence": "releases/0.0.2-verification.json",
-        "passed": 428,
-        "total": 428
+        "status": "pending"
       },
       "web": {
-        "command": "npm run test:web",
-        "target": "Current renderer after named API profile and save/send timing changes",
-        "status": "passed",
-        "evidence": "releases/0.0.2-verification.json",
-        "passed": 82,
-        "total": 82
+        "status": "pending"
       },
       "packagedNative": {
-        "command": "npm run test:computer-use",
-        "target": "New packaged Electron App containing the current runtime and UI",
-        "status": "passed",
-        "evidence": "releases/0.0.2-verification.json",
-        "passed": 12,
-        "total": 12
+        "status": "pending"
       },
       "appSmoke": {
-        "command": "npm run test:app",
-        "target": "New packaged Electron App containing the current runtime and UI",
-        "status": "passed",
-        "evidence": "releases/0.0.2-verification.json",
-        "passed": 100,
-        "failed": 0
+        "status": "pending"
       },
       "releaseIntegrity": {
-        "command": "npm run test:release",
-        "target": "New App, source fingerprint, source archive and DMG",
-        "status": "passed",
-        "evidence": "releases/0.0.2-verification.json",
-        "checks": [
-          "runtime source/ASAR fingerprint",
-          "ad-hoc code signature",
-          "DMG integrity",
-          "read-only mounted App matches build"
-        ]
-      },
-      "liveProviders": {
-        "target": "Source-launched native Electron App using real DeepSeek and Aliyun APIs; not the final packaged App",
-        "status": "passed",
-        "passed": 6,
-        "total": 6,
-        "evidence": "work/0.2.0/live-source-fixed/live-providers-receipt.json",
-        "authentication": [
-          {
-            "provider": "DeepSeek",
-            "test": "GET /models",
-            "status": "passed",
-            "httpStatus": 200
-          },
-          {
-            "provider": "Aliyun",
-            "test": "GET /models",
-            "status": "passed",
-            "httpStatus": 200
-          }
-        ],
-        "checks": [
-          {
-            "provider": "DeepSeek",
-            "model": "deepseek-flash",
-            "test": "Real streaming chat",
-            "status": "passed"
-          },
-          {
-            "provider": "DeepSeek",
-            "model": "deepseek-flash",
-            "test": "Real authorized owned-test-file write and final reply",
-            "status": "passed"
-          },
-          {
-            "provider": "DeepSeek",
-            "model": "deepseek-flash",
-            "test": "Real screenshot input and visual click",
-            "status": "passed",
-            "targetClicks": 1,
-            "otherClicks": 0
-          },
-          {
-            "provider": "Aliyun",
-            "model": "qwen3.7-plus",
-            "test": "Real streaming chat",
-            "status": "passed"
-          },
-          {
-            "provider": "Aliyun",
-            "model": "qwen3.7-plus",
-            "test": "Real authorized owned-test-file write and final reply",
-            "status": "passed"
-          },
-          {
-            "provider": "Aliyun",
-            "model": "qwen3.7-plus",
-            "test": "Real screenshot input and visual click",
-            "status": "passed",
-            "targetClicks": 1,
-            "otherClicks": 0
-          }
-        ],
-        "note": "The native test first exposed a race between debounced UI saving and immediate send. After the fix, all six source-native real-provider cases passed. This covers only the named models and bounded test tasks, not a full compatibility matrix. Credentials remain outside the repository and evidence."
+        "status": "pending"
       },
       "packagedLiveProviders": {
-        "command": "node test/live-providers.e2e.js",
-        "target": "New final packaged App using real DeepSeek and Aliyun APIs",
-        "status": "passed",
-        "evidence": "releases/0.0.2-verification.json",
-        "passed": 6,
-        "total": 6
+        "status": "pending"
       }
     },
-    "artifacts": [
-      {
-        "kind": "macOS-arm64-dmg",
-        "file": "OpenBot-0.0.2-arm64.dmg",
-        "sha256": "d3565d2ceba237cf664bf11450d484b674f935c0b5dd896fc1f582084dfa4730",
-        "status": "released",
-        "bytes": 141463498
-      },
-      {
-        "kind": "source-archive",
-        "file": "OpenBot-0.0.2-source.zip",
-        "status": "released",
-        "sha256": "ace7f2fd343d8a2528ffb5fb229f6c323d3dd249fdb4ff666606719bd6743664",
-        "bytes": 3429048
-      }
-    ],
+    "artifacts": [],
     "limitations": [
-      "Browser work screens are not a full operating-system desktop.",
-      "No paid-provider compatibility matrix or cloud long-running acceptance is claimed.",
-      "Full cross-device and L3/L4 acceptance remains open."
-    ],
-    "sourceSha256": "7612afd4c1746c8e30e9c7080451d51a9e98fb466b2f9c1bf9c5583369719706",
-    "repositoryVisibility": "private",
-    "publication": {
-      "status": "published",
-      "tag": "v0.0.2",
-      "releaseUrl": "https://github.com/Harzva/openbot/releases/tag/v0.0.2",
-      "prerelease": true,
-      "assetsVerified": true,
-      "assets": [
-        {
-          "name": "OpenBot-0.0.2-verification.json",
-          "size": 7340,
-          "downloadUrl": "https://github.com/Harzva/openbot/releases/download/v0.0.2/OpenBot-0.0.2-verification.json"
-        },
-        {
-          "name": "OpenBot-0.0.2-notes.txt",
-          "size": 1447,
-          "downloadUrl": "https://github.com/Harzva/openbot/releases/download/v0.0.2/OpenBot-0.0.2-notes.txt"
-        },
-        {
-          "name": "OpenBot-0.0.2-live-tests.json",
-          "size": 1796,
-          "downloadUrl": "https://github.com/Harzva/openbot/releases/download/v0.0.2/OpenBot-0.0.2-live-tests.json"
-        },
-        {
-          "name": "OpenBot-0.0.2-arm64.dmg",
-          "size": 141463498,
-          "downloadUrl": "https://github.com/Harzva/openbot/releases/download/v0.0.2/OpenBot-0.0.2-arm64.dmg"
-        },
-        {
-          "name": "OpenBot-0.0.2-source.zip",
-          "size": 3429048,
-          "downloadUrl": "https://github.com/Harzva/openbot/releases/download/v0.0.2/OpenBot-0.0.2-source.zip"
-        },
-        {
-          "name": "OpenBot-0.0.2-SHA256SUMS.txt",
-          "size": 935,
-          "downloadUrl": "https://github.com/Harzva/openbot/releases/download/v0.0.2/OpenBot-0.0.2-SHA256SUMS.txt"
-        },
-        {
-          "name": "OpenBot-0.0.2-preview.png",
-          "size": 199455,
-          "downloadUrl": "https://github.com/Harzva/openbot/releases/download/v0.0.2/OpenBot-0.0.2-preview.png"
-        }
-      ]
-    },
-    "sourceRef": "refs/tags/v0.0.2",
-    "releaseUrl": "https://github.com/Harzva/openbot/releases/tag/v0.0.2"
+      "Browser work screens remain Chromium rather than full operating-system desktops.",
+      "DeepSeek Harness adapter, full marketplaces, runtime framework updater and remote screen execution are not implemented.",
+      "Health is a time-limited minimal request check, not a full tool or vision compatibility matrix."
+    ]
   },
   "history": [
     {
@@ -232,13 +71,223 @@
         "OpenBot-0.1.0-SHA256SUMS.txt"
       ],
       "note": "Frozen artifacts predate the unified numbering scheme. Preserve filenames, embedded versions and checksums; do not relabel or invent a 0.0.1 Git tag. The source archive was exactly imported by the recorded historical commit."
+    },
+    {
+      "version": "0.0.2",
+      "iteration": 2,
+      "stage": "preview",
+      "status": "released",
+      "date": "2026-10-18",
+      "repository": "https://github.com/Harzva/openbot",
+      "sourceCommit": "6072bdd672a67f00955b1048c310dc42783c69c7",
+      "tag": "v0.0.2",
+      "deliveredAt": "2026-10-18T02:23:02.425628+00:00",
+      "features": [
+        "per-bot Chromium work screens",
+        "human takeover and hand-back",
+        "multimodal authorized tool loop",
+        "primary Bot delegation and revocation",
+        "persistent tool audit and reported token usage",
+        "persistent chat display preferences",
+        "original animated SVG avatars",
+        "named API profiles with isolated credentials and per-Bot providerId binding",
+        "DeepSeek thinking tool protocol support",
+        "desktop model requests through the system-network adapter"
+      ],
+      "validation": {
+        "unit": {
+          "command": "npm test",
+          "target": "Final source; includes profile isolation, provider protocol and Fleet references",
+          "status": "passed",
+          "evidence": "releases/0.0.2-verification.json",
+          "passed": 428,
+          "total": 428
+        },
+        "web": {
+          "command": "npm run test:web",
+          "target": "Current renderer after named API profile and save/send timing changes",
+          "status": "passed",
+          "evidence": "releases/0.0.2-verification.json",
+          "passed": 82,
+          "total": 82
+        },
+        "packagedNative": {
+          "command": "npm run test:computer-use",
+          "target": "New packaged Electron App containing the current runtime and UI",
+          "status": "passed",
+          "evidence": "releases/0.0.2-verification.json",
+          "passed": 12,
+          "total": 12
+        },
+        "appSmoke": {
+          "command": "npm run test:app",
+          "target": "New packaged Electron App containing the current runtime and UI",
+          "status": "passed",
+          "evidence": "releases/0.0.2-verification.json",
+          "passed": 100,
+          "failed": 0
+        },
+        "releaseIntegrity": {
+          "command": "npm run test:release",
+          "target": "New App, source fingerprint, source archive and DMG",
+          "status": "passed",
+          "evidence": "releases/0.0.2-verification.json",
+          "checks": [
+            "runtime source/ASAR fingerprint",
+            "ad-hoc code signature",
+            "DMG integrity",
+            "read-only mounted App matches build"
+          ]
+        },
+        "liveProviders": {
+          "target": "Source-launched native Electron App using real DeepSeek and Aliyun APIs; not the final packaged App",
+          "status": "passed",
+          "passed": 6,
+          "total": 6,
+          "evidence": "work/0.2.0/live-source-fixed/live-providers-receipt.json",
+          "authentication": [
+            {
+              "provider": "DeepSeek",
+              "test": "GET /models",
+              "status": "passed",
+              "httpStatus": 200
+            },
+            {
+              "provider": "Aliyun",
+              "test": "GET /models",
+              "status": "passed",
+              "httpStatus": 200
+            }
+          ],
+          "checks": [
+            {
+              "provider": "DeepSeek",
+              "model": "deepseek-flash",
+              "test": "Real streaming chat",
+              "status": "passed"
+            },
+            {
+              "provider": "DeepSeek",
+              "model": "deepseek-flash",
+              "test": "Real authorized owned-test-file write and final reply",
+              "status": "passed"
+            },
+            {
+              "provider": "DeepSeek",
+              "model": "deepseek-flash",
+              "test": "Real screenshot input and visual click",
+              "status": "passed",
+              "targetClicks": 1,
+              "otherClicks": 0
+            },
+            {
+              "provider": "Aliyun",
+              "model": "qwen3.7-plus",
+              "test": "Real streaming chat",
+              "status": "passed"
+            },
+            {
+              "provider": "Aliyun",
+              "model": "qwen3.7-plus",
+              "test": "Real authorized owned-test-file write and final reply",
+              "status": "passed"
+            },
+            {
+              "provider": "Aliyun",
+              "model": "qwen3.7-plus",
+              "test": "Real screenshot input and visual click",
+              "status": "passed",
+              "targetClicks": 1,
+              "otherClicks": 0
+            }
+          ],
+          "note": "The native test first exposed a race between debounced UI saving and immediate send. After the fix, all six source-native real-provider cases passed. This covers only the named models and bounded test tasks, not a full compatibility matrix. Credentials remain outside the repository and evidence."
+        },
+        "packagedLiveProviders": {
+          "command": "node test/live-providers.e2e.js",
+          "target": "New final packaged App using real DeepSeek and Aliyun APIs",
+          "status": "passed",
+          "evidence": "releases/0.0.2-verification.json",
+          "passed": 6,
+          "total": 6
+        }
+      },
+      "artifacts": [
+        {
+          "kind": "macOS-arm64-dmg",
+          "file": "OpenBot-0.0.2-arm64.dmg",
+          "sha256": "d3565d2ceba237cf664bf11450d484b674f935c0b5dd896fc1f582084dfa4730",
+          "status": "released",
+          "bytes": 141463498
+        },
+        {
+          "kind": "source-archive",
+          "file": "OpenBot-0.0.2-source.zip",
+          "status": "released",
+          "sha256": "ace7f2fd343d8a2528ffb5fb229f6c323d3dd249fdb4ff666606719bd6743664",
+          "bytes": 3429048
+        }
+      ],
+      "limitations": [
+        "Browser work screens are not a full operating-system desktop.",
+        "No paid-provider compatibility matrix or cloud long-running acceptance is claimed.",
+        "Full cross-device and L3/L4 acceptance remains open."
+      ],
+      "sourceSha256": "7612afd4c1746c8e30e9c7080451d51a9e98fb466b2f9c1bf9c5583369719706",
+      "repositoryVisibility": "private",
+      "publication": {
+        "status": "published",
+        "tag": "v0.0.2",
+        "releaseUrl": "https://github.com/Harzva/openbot/releases/tag/v0.0.2",
+        "prerelease": true,
+        "assetsVerified": true,
+        "assets": [
+          {
+            "name": "OpenBot-0.0.2-verification.json",
+            "size": 7340,
+            "downloadUrl": "https://github.com/Harzva/openbot/releases/download/v0.0.2/OpenBot-0.0.2-verification.json"
+          },
+          {
+            "name": "OpenBot-0.0.2-notes.txt",
+            "size": 1447,
+            "downloadUrl": "https://github.com/Harzva/openbot/releases/download/v0.0.2/OpenBot-0.0.2-notes.txt"
+          },
+          {
+            "name": "OpenBot-0.0.2-live-tests.json",
+            "size": 1796,
+            "downloadUrl": "https://github.com/Harzva/openbot/releases/download/v0.0.2/OpenBot-0.0.2-live-tests.json"
+          },
+          {
+            "name": "OpenBot-0.0.2-arm64.dmg",
+            "size": 141463498,
+            "downloadUrl": "https://github.com/Harzva/openbot/releases/download/v0.0.2/OpenBot-0.0.2-arm64.dmg"
+          },
+          {
+            "name": "OpenBot-0.0.2-source.zip",
+            "size": 3429048,
+            "downloadUrl": "https://github.com/Harzva/openbot/releases/download/v0.0.2/OpenBot-0.0.2-source.zip"
+          },
+          {
+            "name": "OpenBot-0.0.2-SHA256SUMS.txt",
+            "size": 935,
+            "downloadUrl": "https://github.com/Harzva/openbot/releases/download/v0.0.2/OpenBot-0.0.2-SHA256SUMS.txt"
+          },
+          {
+            "name": "OpenBot-0.0.2-preview.png",
+            "size": 199455,
+            "downloadUrl": "https://github.com/Harzva/openbot/releases/download/v0.0.2/OpenBot-0.0.2-preview.png"
+          }
+        ]
+      },
+      "sourceRef": "refs/tags/v0.0.2",
+      "releaseUrl": "https://github.com/Harzva/openbot/releases/tag/v0.0.2"
     }
   ],
   "planning": {
     "status": "planned",
-    "firstFutureIteration": 3,
+    "firstFutureIteration": 4,
     "lastPlannedIteration": 100,
-    "firstFutureVersion": "0.0.3",
+    "firstFutureVersion": "0.0.4",
     "lastPlannedVersion": "0.0.100",
     "createTagsInAdvance": false,
     "countEmptyCommitsAsIterations": false,

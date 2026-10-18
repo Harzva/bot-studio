@@ -235,6 +235,19 @@ async function run() {
     }
   });
 
+  await check('不同Bot的模型与Harness独立往返，旧配置包不清除现有Harness', async () => {
+    const original = state({ bots: [bot({ id: 'pi_bot', model: 'deepseek-fixture', providerId: 'ds', harness: 'pi' }), bot({ id: 'legacy_bot', model: 'qwen-fixture', providerId: 'ali', harness: 'legacy' })] });
+    const bundle = exportBundle(original, { mode: 'config' });
+    const restored = importBundle(bundle, { bots: [] }, { strategy: 'merge' });
+    assert.deepStrictEqual(restored.state.bots.map(b => [b.id,b.model,b.providerId,b.harness]), original.bots.map(b => [b.id,b.model,b.providerId,b.harness]));
+    const old = exportBundle(state({ bots: [bot({ id: 'pi_bot' })] }), { mode: 'config' });
+    delete old.bots[0].harness;
+    const replaced = importBundle(old, original, { strategy: 'replace' });
+    assert.strictEqual(replaced.state.bots[0].harness, 'pi');
+    const future = exportBundle(state({ bots: [bot({ harness: 'future-driver' })] }), { mode: 'config' });
+    assert.strictEqual(importBundle(future, { bots: [] }).state.bots[0].harness, 'future-driver');
+  });
+
   return results;
 }
 
