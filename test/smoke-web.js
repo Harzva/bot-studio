@@ -776,6 +776,164 @@ function exePath() {
   check('偏好 bridge mock 无运行时错误', prefsErrors.length === 0);
   await prefsPage.close();
 
+  /* --- 13. 0.4.1 任务抽屉与虚拟屏幕竞态（延迟 bridge mock） --- */
+  const v041Page = await browser.newPage({ viewport: { width: 1200, height: 760 } });
+  const v041Errors = [];
+  v041Page.on('pageerror', (e) => v041Errors.push(e.message));
+  await v041Page.addInitScript(() => {
+    const botA = {
+      id: 'bot_a', name: '调度 Bot', color: '#5b8cff', avatar: 'orbit', model: 'grok-4', temperature: 0.7,
+      persona: '', toolsEnabled: false, channels: { telegram: { connected: false, token: '' } },
+      messages: [], files: [], skills: [], memory: { profile: '', journal: [] }, summary: null
+    };
+    const botB = {
+      id: 'bot_b', name: '执行 Bot', color: '#8b5cf6', avatar: 'nook', model: 'grok-4', temperature: 0.7,
+      persona: '', toolsEnabled: false, channels: { telegram: { connected: false, token: '' } },
+      messages: [], files: [], skills: [], memory: { profile: '', journal: [] }, summary: null
+    };
+    const state = { version: 6, activeId: 'bot_a', primaryBotId: 'bot_a', configOpen: false, view: 'chat',
+      showProgress: true, showToolDetails: false, bots: [botA, botB], shared: { files: [], skills: [] } };
+    const snapshots = {
+      bot_a: [{ id: 'task_a', botId: 'bot_a', botName: '调度 Bot', agentName: 'Codex', title: '同步结果', status: 'running', statusText: '执行中', preview: '', error: '' }],
+      bot_b: [
+        { id: 'task_b', botId: 'bot_b', botName: '执行 Bot', agentName: 'Pi Agent', title: '整理清单', status: 'done', statusText: '完成', preview: '已整理两项结果', error: '' },
+        { id: 'task_c', botId: 'bot_b', botName: '执行 Bot', agentName: 'Pi Agent', title: '中断任务', status: 'interrupted', statusText: '中断', preview: '', error: '应用退出，任务没跑完' }
+      ]
+    };
+    const handlers = { task: [], screen: [] };
+    const ctl = {
+      state, snapshots, handlers, listPending: {}, deferBotA: true, capturePending: null, controlPending: null,
+      screenState: {
+        bot_a: { botId: 'bot_a', owner: 'agent', running: true, generation: 1, screenId: 'screen-a', url: 'https://a.test', title: 'A', shot: null },
+        bot_b: { botId: 'bot_b', owner: 'human', running: true, generation: 1, screenId: 'screen-b', url: 'https://b.test', title: 'B', shot: null }
+      }
+    };
+    ctl.resolveList = (id, tasks) => {
+      const resolve = ctl.listPending[id];
+      delete ctl.listPending[id];
+      if (resolve) resolve({ ok: true, tasks });
+    };
+    ctl.emitTask = (task, extra = {}) => {
+      if (task && task.botId) {
+        const current = ctl.snapshots[task.botId] || [];
+        const index = current.findIndex((item) => item.id === task.id);
+        ctl.snapshots[task.botId] = index >= 0
+          ? current.map((item, itemIndex) => itemIndex === index ? { ...item, ...task } : item)
+          : [...current, task];
+      }
+      handlers.task.forEach((fn) => fn({ task, ...extra }));
+    };
+    ctl.emitScreen = (update) => {
+      const screen = update.screen || update;
+      if (screen && screen.botId) ctl.screenState[screen.botId] = { ...ctl.screenState[screen.botId], ...screen };
+      handlers.screen.forEach((fn) => fn(update));
+    };
+    ctl.resolveCapture = (result) => {
+      const pending = ctl.capturePending;
+      ctl.capturePending = null;
+      if (pending) pending.resolve(result);
+    };
+    ctl.rejectControl = (message) => {
+      const pending = ctl.controlPending;
+      ctl.controlPending = null;
+      if (pending) pending.reject(new Error(message || '控制失败'));
+    };
+    window.__v041 = ctl;
+    const listTasks = (id) => {
+      if (id === 'bot_a' && ctl.deferBotA) {
+        ctl.deferBotA = false;
+        return new Promise((resolve) => { ctl.listPending[id] = resolve; });
+      }
+      return Promise.resolve({ ok: true, tasks: ctl.snapshots[id] || [] });
+    };
+    window.grokbot = {
+      isDesktop: true,
+      loadState: async () => state,
+      saveState: async () => ({ ok: true }),
+      getConfig: async () => ({ hasKey: false, apiKeyMasked: '', baseUrl: 'https://fixture.invalid/v1', source: 'test' }),
+      channelStatus: async () => ({}),
+      info: async () => ({ version: '0.4.1' }),
+      listTasks,
+      screenList: async () => ({ screens: Object.values(ctl.screenState) }),
+      screenStatus: async (id) => ({ ok: true, ...ctl.screenState[id] }),
+      captureScreen: () => new Promise((resolve, reject) => { ctl.capturePending = { resolve, reject }; }),
+      screenControl: (id, action) => new Promise((resolve, reject) => { ctl.controlPending = { id, action, resolve, reject }; }),
+      onDelta: () => {}, onDone: () => {}, onError: () => {}, onStatus: () => {},
+      onToolApproval: () => {}, onToolEvent: () => {}, onStateChanged: () => {},
+      onChannelStatus: () => {}, onChannelMessage: () => {},
+      onTaskUpdate: (fn) => handlers.task.push(fn), onScreenUpdate: (fn) => handlers.screen.push(fn)
+    };
+  });
+  await v041Page.goto(FILE, { waitUntil: 'load' });
+  await v041Page.waitForFunction(() => !!window.__v041.listPending.bot_a);
+  await v041Page.evaluate(() => {
+    const finalTask = { id: 'task_a', botId: 'bot_a', botName: '调度 Bot', agentName: 'Codex', title: '同步结果', status: 'done', statusText: '完成', preview: '最终结果摘要', resultPending: true, resultError: '写盘失败，等待重试' };
+    const staleSnapshot = window.__v041.snapshots.bot_a.map((task) => ({ ...task }));
+    window.__v041.emitTask(finalTask);
+    // The first response is the stale payload captured before the event;
+    // later list calls read the authoritative snapshot updated by emitTask.
+    window.__v041.resolveList('bot_a', staleSnapshot);
+  });
+  await v041Page.waitForTimeout(120);
+  await v041Page.locator('.bot-item[data-id="bot_b"]').click();
+  await v041Page.waitForTimeout(160);
+  await v041Page.click('#btn-organize');
+  await v041Page.click('[data-org-tab="tasks"]');
+  await v041Page.waitForTimeout(160);
+  const taskDrawerText = await v041Page.locator('#org-body').innerText();
+  check('任务抽屉按全组织保留晚到快照前的实时结果',
+    taskDrawerText.includes('同步结果') && taskDrawerText.includes('最终结果摘要') &&
+    taskDrawerText.includes('结果保存失败') && taskDrawerText.includes('整理清单') && taskDrawerText.includes('中断任务'));
+  check('任务抽屉展示中文状态、所属 Bot 与中断说明',
+    taskDrawerText.includes('已完成') && taskDrawerText.includes('已中断') &&
+    taskDrawerText.includes('所属 Bot：调度 Bot') && taskDrawerText.includes('所属 Bot：执行 Bot') &&
+    taskDrawerText.includes('应用退出，任务没跑完'));
+  check('任务可以定位到原 Bot 会话',
+    await v041Page.locator('[data-task-open="bot_a"]').count() === 1);
+  await v041Page.locator('[data-task-open="bot_a"]').click();
+  await v041Page.waitForTimeout(100);
+  check('打开会话后抽屉关闭并切回原 Bot',
+    await v041Page.locator('#org-drawer').isHidden() &&
+    await v041Page.locator('.bot-item.active[data-id="bot_a"]').count() === 1);
+  await v041Page.evaluate(() => window.__v041.emitTask({ id: 'task_progress', botId: 'bot_a', botName: '调度 Bot', agentName: 'Codex', title: '进度任务', status: 'running', statusText: '执行中' }));
+  await v041Page.waitForTimeout(100);
+  check('任务进度默认可见', await v041Page.locator('#task-strip').isVisible());
+  await v041Page.click('#btn-settings');
+  await v041Page.waitForTimeout(100);
+  await v041Page.locator('#set-show-progress').uncheck();
+  await v041Page.waitForTimeout(100);
+  check('关闭显示进度偏好后隐藏任务进度条', await v041Page.locator('#task-strip').isHidden());
+  await v041Page.locator('#set-show-progress').check();
+  await v041Page.click('#set-close');
+
+  // The first capture is held while a newer generation closes the screen.
+  await v041Page.evaluate(() => setTimeout(() => document.querySelector('.view-tab[data-view="space"]').click(), 0));
+  await v041Page.waitForTimeout(120);
+  await v041Page.evaluate(() => window.__v041.emitScreen({ botId: 'bot_a', generation: 1, running: true, owner: 'agent', shot: null }));
+  await v041Page.evaluate(() => setTimeout(() => document.querySelector('#ws-screen-shot').click(), 0));
+  await v041Page.waitForFunction(() => !!window.__v041.capturePending);
+  await v041Page.evaluate(() => window.__v041.emitScreen({ botId: 'bot_a', generation: 2, running: false, owner: 'agent', shot: null }));
+  await v041Page.evaluate(() => window.__v041.resolveCapture({ ok: true, generation: 1, shot: { dataUrl: 'data:image/png;base64,OLD', width: 10, height: 10 } }));
+  await v041Page.waitForTimeout(140);
+  const closedScreenText = await v041Page.locator('#config-panel .screen-workspace').innerText();
+  check('过时代次截图回包不会复活已关闭屏幕',
+    (await v041Page.locator('#config-panel #ws-screen-img').count()) === 0 && /未启动/.test(closedScreenText));
+
+  // A failed control request for A must not repaint the currently selected B workspace.
+  await v041Page.evaluate(() => window.__v041.emitScreen({ botId: 'bot_a', generation: 3, running: true, owner: 'agent', shot: null }));
+  await v041Page.evaluate(() => window.__v041.resolveCapture({ ok: true, generation: 3, shot: { dataUrl: 'data:image/png;base64,NEW', width: 10, height: 10 } }));
+  await v041Page.waitForTimeout(100);
+  await v041Page.locator('#ws-screen-control').click();
+  await v041Page.locator('[data-screen-select="bot_b"]').click();
+  await v041Page.waitForTimeout(100);
+  await v041Page.evaluate(() => window.__v041.rejectControl('A 控制失败'));
+  await v041Page.waitForTimeout(120);
+  check('切换 Bot 后旧屏幕控制失败不覆盖当前屏幕',
+    await v041Page.locator('[data-screen-select="bot_b"].selected').count() === 1 &&
+    (await v041Page.locator('#ws-screen-control').innerText()) === '交还 bot');
+  check('0.4.1 延迟 bridge 回归无运行时错误', v041Errors.length === 0);
+  await v041Page.close();
+
   /* --- 14. 云上节点 / 共享仓库 / 配置包：浏览器里如实降级 --- */
   await page.click('#btn-settings');
   await page.waitForTimeout(140);

@@ -326,9 +326,35 @@ echo "$OUT_I" | grep -q '派单完成 · 整理竞品定价表' && ok "结果回
 echo "$OUT_I" | grep -q '"taskStatus":"done"' && ok "任务状态落成 done" || no "任务状态不对：$OUT_I"
 echo "$OUT_I" | grep -q '"errors":0' && ok "派单过程没有错误气泡" || no "出现了错误气泡：$OUT_I"
 
-TASKFILE="$UD_I/spaces/bot_task/files/派单-整理竞品定价表.md"
+TASKFILE=$(python3 - "$UD_I" <<'PYTASK'
+import json, os, sys
+ud = sys.argv[1]
+tasks = json.load(open(os.path.join(ud, 'tasks.json'))).get('tasks') or []
+matched = [t for t in tasks if t.get('botId') == 'bot_task' and t.get('title') == '整理竞品定价表']
+assert len(matched) == 1, '派单任务必须按 Bot 与标题唯一定位'
+task = matched[0]
+assert task.get('status') == 'done', '派单尚未完成'
+bot = next(b for b in json.load(open(os.path.join(ud, 'bots.json')))['bots'] if b['id'] == 'bot_task')
+files = [f for f in bot.get('files', []) if f.get('id') == 'f_' + task['id'] or f.get('taskId') == task['id']]
+assert len(files) == 1, '必须按稳定任务 ID 找到唯一产出元数据'
+name = files[0]['name']
+assert name == os.path.basename(name) and name not in ('', '.', '..'), '产出文件名无效'
+print(os.path.join(ud, 'spaces', 'bot_task', 'files', name))
+PYTASK
+)
 [ -f "$TASKFILE" ] && ok "产出落成 bot 私有文件（之后可 @ 再读）" || no "产出文件没写出来：$TASKFILE"
-grep -q 'price.md' "$TASKFILE" 2>/dev/null && ok "产出文件里有执行层的结论" || no "产出文件内容不对"
+python3 - "$UD_I" "$TASKFILE" <<'PYTASK'
+import json, os, sys
+ud, target = sys.argv[1:]
+tasks = json.load(open(os.path.join(ud, 'tasks.json'))).get('tasks') or []
+task = next(t for t in tasks if t.get('botId') == 'bot_task' and t.get('title') == '整理竞品定价表')
+bot = next(b for b in json.load(open(os.path.join(ud, 'bots.json')))['bots'] if b['id'] == 'bot_task')
+artifact = next(f for f in bot.get('files', []) if f.get('id') == 'f_' + task['id'] or f.get('taskId') == task['id'])
+assert os.path.basename(target) == artifact['name'], '实际文件名与任务产出元数据不一致'
+content = open(target, encoding='utf-8').read()
+assert content == artifact['content'] and 'price.md' in content, '实际产出与元数据或执行层结论不一致'
+PYTASK
+[ $? -eq 0 ] && ok "产出文件里有执行层的结论" || no "产出文件内容不对"
 [ -d "$UD_I/spaces/bot_task/work" ] && ok "执行层在 bot 自己的工作目录里跑" || no "work 目录没建出来"
 
 python3 - "$UD_I" <<'PY2'
