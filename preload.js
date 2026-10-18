@@ -1,0 +1,95 @@
+/**
+ * 渲染层 ↔ 主进程的唯一通道。
+ * 渲染层不接触 Node、不接触文件系统、拿不到明文 API Key。
+ */
+'use strict';
+
+const { contextBridge, ipcRenderer } = require('electron');
+
+function subscribe(channel, cb) {
+  if (typeof cb !== 'function') return () => {};
+  const handler = (_event, payload) => cb(payload);
+  ipcRenderer.on(channel, handler);
+  return () => ipcRenderer.removeListener(channel, handler);
+}
+
+contextBridge.exposeInMainWorld('grokbot', {
+  isDesktop: true,
+  platform: process.platform,
+
+  info: () => ipcRenderer.invoke('app:info'),
+
+  loadState: () => ipcRenderer.invoke('state:load'),
+  saveState: (state) => ipcRenderer.invoke('state:save', state),
+
+  getConfig: () => ipcRenderer.invoke('config:get'),
+  setConfig: (patch) => ipcRenderer.invoke('config:set', patch),
+  testConnection: () => ipcRenderer.invoke('llm:test'),
+
+  chat: (req) => ipcRenderer.invoke('llm:chat', req),
+  // 本机异构智能体：探测 PATH（只读），生成 bot 后由 llm:chat 分流过去
+  listAgents: () => ipcRenderer.invoke('agents:list'),
+  resetAgentSession: (botId) => ipcRenderer.invoke('agents:reset-session', botId),
+  abort: (streamId) => ipcRenderer.invoke('llm:abort', streamId),
+  summarize: (req) => ipcRenderer.invoke('llm:summarize', req),
+
+  importFile: (botId) => ipcRenderer.invoke('space:import', botId),
+  revealSpace: (botId) => ipcRenderer.invoke('space:reveal', botId),
+
+  // 虚拟屏幕（bot 的眼睛和手）：离屏窗口在主进程，渲染层只拿到截图与状态
+  openScreen: (botId, url) => ipcRenderer.invoke('screen:open', { botId, url }),
+  captureScreen: (botId) => ipcRenderer.invoke('screen:capture', botId),
+  actScreen: (botId, action) => ipcRenderer.invoke('screen:act', { botId, action }),
+  closeScreen: (botId) => ipcRenderer.invoke('screen:close', botId),
+  screenStatus: (botId) => ipcRenderer.invoke('screen:status', botId),
+  screenShots: (botId) => ipcRenderer.invoke('screen:shots', botId),
+  revealScreens: (botId) => ipcRenderer.invoke('screen:reveal', botId),
+  describeScreen: (req) => ipcRenderer.invoke('screen:describe', req),
+
+  // 派单：把重活交给执行层（本机智能体），只带摘要 + 记忆 + 指令
+  dispatchTask: (req) => ipcRenderer.invoke('task:dispatch', req),
+  listTasks: (botId) => ipcRenderer.invoke('task:list', botId),
+  cancelTask: (id) => ipcRenderer.invoke('task:cancel', id),
+  revealTask: (id) => ipcRenderer.invoke('task:reveal', id),
+
+  // 云上节点：把机器人放到自己的服务器上跑 24 小时，多端连同一个节点
+  nodeGet: () => ipcRenderer.invoke('node:get'),
+  nodeSet: (patch) => ipcRenderer.invoke('node:set', patch),
+  nodeTest: (req) => ipcRenderer.invoke('node:test', req),
+  nodePushFleet: () => ipcRenderer.invoke('node:push-fleet'),
+  nodePullFleet: () => ipcRenderer.invoke('node:pull-fleet'),
+  nodeVaultList: () => ipcRenderer.invoke('node:vault-list'),
+  tailscaleStatus: () => ipcRenderer.invoke('tailscale:status'),
+
+  // 配置包：换电脑 / 换节点，一键带走人设、模型、技能与记忆（凭据不进包）
+  exportFleet: (opts) => ipcRenderer.invoke('fleet:export', opts),
+  importFleet: (req) => ipcRenderer.invoke('fleet:import', req),
+
+  // 共享仓库：指向网盘同步目录 / NAS / 节点目录
+  vaultInfo: () => ipcRenderer.invoke('vault:info'),
+  vaultList: () => ipcRenderer.invoke('vault:list'),
+  vaultWrite: (req) => ipcRenderer.invoke('vault:write', req),
+  vaultRead: (name) => ipcRenderer.invoke('vault:read', name),
+  vaultRemove: (name) => ipcRenderer.invoke('vault:remove', name),
+  vaultPick: () => ipcRenderer.invoke('vault:pick'),
+  vaultAddBotFile: (req) => ipcRenderer.invoke('vault:add-bot-file', req),
+  vaultPush: (name) => ipcRenderer.invoke('vault:push', name),
+  vaultPull: (name) => ipcRenderer.invoke('vault:pull', name),
+
+  // 渠道（Telegram）：Token 只在这一刻交给主进程，之后渲染层拿不到
+  bindChannel: (botId, token) => ipcRenderer.invoke('channel:bind', { botId, token }),
+  unbindChannel: (botId) => ipcRenderer.invoke('channel:unbind', botId),
+  probeChannel: (token) => ipcRenderer.invoke('channel:probe', token),
+  channelStatus: () => ipcRenderer.invoke('channel:status'),
+  channelChats: (botId) => ipcRenderer.invoke('channel:chats', botId),
+  getChannelAccess: (botId) => ipcRenderer.invoke('channel:access', botId),
+  setChannelAccess: (botId, allowedChatIds) => ipcRenderer.invoke('channel:set-access', { botId, allowedChatIds }),
+
+  onDelta: (cb) => subscribe('llm:delta', cb),
+  onDone: (cb) => subscribe('llm:done', cb),
+  onError: (cb) => subscribe('llm:error', cb),
+  onStatus: (cb) => subscribe('llm:status', cb),
+  onChannelStatus: (cb) => subscribe('channel:status', cb),
+  onChannelMessage: (cb) => subscribe('channel:message', cb),
+  onTaskUpdate: (cb) => subscribe('task:update', cb)
+});

@@ -1,0 +1,131 @@
+/**
+ * 数据持久化：机器人数据 + 每个 bot 的虚拟空间目录
+ *
+ *   <userData>/bots.json                  机器人 / 共享空间 / 界面状态
+ *   <userData>/spaces/<botId>/files/      该 bot 的私有文件（真实落盘）
+ *
+ * 写盘用 tmp + rename，避免写到一半崩溃把数据写坏。
+ */
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const { readJson, writeJson, validBotId } = require('./persistence');
+
+const VERSION = 3;
+
+function safeName(name) {
+  const s = String(name || 'file').replace(/[\/\\:*?"<>|\u0000-\u001f]/g, '_').trim();
+  return (!s || s === '.' || s === '..' ? 'file' : s).slice(0, 120);
+}
+
+class Store {
+  constructor(dir) {
+    this.dir = dir;
+    this.file = path.join(dir, 'bots.json');
+    this.spacesDir = path.join(dir, 'spaces');
+  }
+
+  load() {
+    const result = readJson(this.file, null, (d) => d && Array.isArray(d.bots));
+    this.lastError = result.warning;
+    return result.value;
+  }
+
+  save(state) {
+    if (!state || !Array.isArray(state.bots)) {
+      return { ok: false, message: '数据结构不对' };
+    }
+    try {
+      fs.mkdirSync(this.dir, { recursive: true });
+      const payload = {
+        version: VERSION,
+        savedAt: Date.now(),
+        bots: state.bots,
+        activeId: state.activeId || null,
+        configOpen: state.configOpen !== false,
+        view: state.view === 'space' ? 'space' : 'chat',
+        shared: state.shared || { files: [], skills: [] }
+      };
+      if (state.bots.some((b) => !b || !validBotId(b.id))) throw new Error('机器人 ID 无效');
+      if (new Set(state.bots.map((b) => b.id)).size !== state.bots.length) throw new Error('机器人 ID 重复');
+      writeJson(this.file, payload);
+      return { ok: true, path: this.file };
+    } catch (e) {
+      return { ok: false, message: e.message };
+    }
+  }
+
+  spaceRoot(botId) {
+    if (!validBotId(botId)) throw new Error('机器人 ID 无效');
+    const target = path.join(this.spacesDir, botId);
+    this._assertInside(target);
+    return target;
+  }
+
+  _assertInside(target) {
+    const base = path.resolve(this.spacesDir);
+    const rejectLink = (p) => {
+      let stat;
+      try { stat = fs.lstatSync(p); } catch (e) { if (e.code === 'ENOENT') return; throw e; }
+      if (stat.isSymbolicLink()) throw new Error('空间内不允许符号链接');
+    };
+    rejectLink(base);
+    let next = path.resolve(target);
+    while (next !== base) {
+      if (!next.startsWith(base + path.sep)) throw new Error('路径超出机器人空间');
+      rejectLink(next);
+      next = path.dirname(next);
+    }
+  }
+
+  spaceDir(botId) {
+    return path.join(this.spaceRoot(botId), 'files');
+  }
+
+  /**
+   * 执行层的工作目录：派单出去的任务在这里干活（可以写文件、跑脚本）。
+   * 和 files/ 分开，避免执行层的中间产物把「用户文件」列表弄脏。
+   */
+  workDir(botId) {
+    return path.join(this.spaceRoot(botId), 'work');
+  }
+
+  ensureWork(botId) {
+    const dir = this.workDir(botId);
+    this._assertInside(dir);
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    return dir;
+  }
+
+  ensureSpace(botId) {
+    const dir = this.spaceDir(botId);
+    this._assertInside(dir);
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    return dir;
+  }
+
+  writeFile(botId, name, content) {
+    const dir = this.ensureSpace(botId);
+    const target = path.join(dir, safeName(name));
+    try {
+      this._assertInside(target);
+      fs.writeFileSync(target, String(content == null ? '' : content), { mode: 0o600 });
+      return { ok: true, path: target, bytes: Buffer.byteLength(String(content || '')) };
+    } catch (e) {
+      return { ok: false, message: e.message };
+    }
+  }
+
+  readFile(botId, name) {
+    try {
+      const target = path.join(this.spaceDir(botId), safeName(name));
+      this._assertInside(target);
+      return fs.readFileSync(target, 'utf8');
+    } catch (e) {
+      return '';
+    }
+  }
+}
+
+module.exports = { Store, safeName, VERSION };

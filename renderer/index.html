@@ -1,0 +1,2829 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'none'">
+<title>OpenBot</title>
+<style>
+:root{
+  --bg:#0e1014; --bg-side:#14171c; --bg-panel:#181c22; --bg-hover:#1f242c; --bg-active:#232a34;
+  --border:#262c35; --text:#e8ebef; --text-2:#9aa3b0; --text-3:#6b7482;
+  --accent:#5b8cff; --accent-soft:rgba(91,140,255,.14); --danger:#e5534b; --ok:#4ade80;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{height:100%}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);font-size:14px;overflow:hidden}
+button{font-family:inherit}
+.hidden{display:none!important}
+#app{display:flex;height:100vh;width:100vw}
+
+/* ===== 左侧栏：只管机器人 ===== */
+#sidebar{width:264px;background:var(--bg-side);border-right:1px solid var(--border);display:flex;flex-direction:column;flex-shrink:0}
+.brand{padding:18px 16px 12px;display:flex;align-items:center;gap:9px}
+.brand .logo{width:22px;height:22px;border-radius:6px;background:var(--accent);display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:800;color:#fff}
+.brand .name{font-size:15.5px;font-weight:700;letter-spacing:.4px}
+.brand .tag{font-size:12px;font-weight:600;color:var(--accent);background:var(--accent-soft);padding:2px 6px;border-radius:4px}
+.side-label{padding:8px 16px 4px;font-size:12px;color:var(--text-3);letter-spacing:.5px}
+#bot-list{flex:1;overflow-y:auto;padding:4px 8px}
+.bot-item{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:9px;cursor:pointer;margin-bottom:2px}
+.bot-item:hover{background:var(--bg-hover)}
+.bot-item.active{background:var(--bg-active)}
+.avatar{width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px;color:#fff;flex-shrink:0}
+.bot-item .meta{min-width:0;flex:1}
+.bot-item .bname{font-weight:600;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bot-item .bsub{font-size:12px;color:var(--text-3);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.new-bot-btn{margin:8px 12px;padding:9px;border:1px dashed var(--border);background:transparent;color:var(--text-2);border-radius:9px;cursor:pointer;font-size:13px}
+.new-bot-btn:hover{color:var(--accent);border-color:var(--accent)}
+.side-footer{padding:11px 16px 13px;font-size:12px;color:var(--text-3);border-top:1px solid var(--border);line-height:1.6}
+
+/* ===== 主区域 ===== */
+#main{flex:1;display:flex;flex-direction:column;min-width:0}
+#bot-header{height:58px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:12px;padding:0 20px;background:var(--bg-panel);flex-shrink:0}
+.hd-name{font-weight:600;font-size:14.5px}
+.hd-sub{font-size:12px;color:var(--text-3);margin-top:1px}
+.header-spacer{flex:1}
+.badge{font-size:12px;padding:3px 8px;border-radius:5px;background:var(--bg-hover);color:var(--text-2);border:1px solid var(--border);white-space:nowrap}
+.badge.ok{color:var(--ok);border-color:rgba(74,222,128,.35)}
+.btn{padding:8px 14px;border-radius:8px;border:1px solid var(--border);background:var(--bg-panel);color:var(--text);cursor:pointer;font-size:13px;white-space:nowrap}
+.btn:hover{background:var(--bg-hover)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+.btn.primary:hover{filter:brightness(1.12)}
+.btn.danger{color:var(--danger);border-color:rgba(229,83,75,.4)}
+.btn.danger:hover{background:rgba(229,83,75,.1)}
+.work-body{flex:1;display:flex;min-height:0}
+#workspace{flex:1;display:flex;flex-direction:column;min-height:0}
+
+/* ===== 聊天 ===== */
+#chat-panel{flex:1;display:flex;flex-direction:column;min-width:0}
+#messages{flex:1;overflow-y:auto;padding:18px 22px;display:flex;flex-direction:column;gap:12px}
+.msg{max-width:74%;padding:9px 13px;border-radius:12px;line-height:1.6;font-size:13.5px;white-space:pre-wrap;word-break:break-word;animation:pop .18s ease}
+@keyframes pop{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.msg.user{align-self:flex-end;background:var(--accent);color:#fff;border-bottom-right-radius:4px}
+.msg.bot{align-self:flex-start;background:var(--bg-panel);border:1px solid var(--border);border-bottom-left-radius:4px}
+.typing{align-self:flex-start;display:flex;gap:4px;padding:13px 14px;background:var(--bg-panel);border:1px solid var(--border);border-radius:12px;border-bottom-left-radius:4px}
+.typing span{width:6px;height:6px;border-radius:50%;background:var(--text-3)}
+.chat-hint{margin:auto;color:var(--text-3);font-size:12.5px;text-align:center;line-height:1.8}
+.chat-input-bar{padding:12px 22px 16px;border-top:1px solid var(--border);display:flex;gap:10px;flex-shrink:0}
+#chat-input{flex:1;background:var(--bg-panel);border:1px solid var(--border);border-radius:10px;padding:10px 14px;color:var(--text);font-size:13.5px;resize:none;outline:none;font-family:inherit;height:44px;line-height:1.4}
+#chat-input:focus{border-color:var(--accent)}
+.send-btn{background:var(--accent);color:#fff;border:none;border-radius:10px;padding:0 20px;font-size:13.5px;cursor:pointer;font-weight:600}
+.send-btn:hover{filter:brightness(1.12)}
+
+/* ===== 右侧配置 ===== */
+#config-panel{width:336px;border-left:1px solid var(--border);background:var(--bg-side);overflow-y:auto;padding:20px;flex-shrink:0}
+#config-panel.collapsed{display:none}
+.cfg-section{margin-bottom:24px}
+.cfg-title{font-size:12px;color:var(--text-3);margin-bottom:10px;letter-spacing:.8px}
+.cfg-row{margin-bottom:10px}
+label.f{display:block;font-size:12px;color:var(--text-2);margin-bottom:5px}
+input.t,textarea.t,select.t{width:100%;background:var(--bg-panel);border:1px solid var(--border);border-radius:8px;padding:8px 10px;color:var(--text);font-size:13px;outline:none;font-family:inherit}
+input.t:focus,textarea.t:focus,select.t:focus{border-color:var(--accent)}
+input.t:disabled{color:var(--text-3)}
+textarea.t{resize:vertical;min-height:92px;line-height:1.55}
+select.t{appearance:none;-webkit-appearance:none;background-image:url("data:image/svg+xml;charset=utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%239aa3b0' fill='none' stroke-width='1.5'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 12px center;padding-right:30px}
+.swatches{display:flex;gap:8px;flex-wrap:wrap}
+.swatch{width:24px;height:24px;border-radius:50%;cursor:pointer;border:2px solid transparent}
+.swatch.sel{border-color:#fff}
+.cfg-note{font-size:12px;color:var(--text-3);line-height:1.6;margin-top:8px}
+input[type=range]{width:100%;accent-color:var(--accent)}
+.ch-row{border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:10px;background:var(--bg-panel)}
+.ch-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+.ch-name{font-weight:600;font-size:13px}
+.status{font-size:12px;color:var(--text-3)}
+.status.on{color:var(--ok)}
+.ch-row .btn{margin-top:8px}
+.ch-meta{font-size:12px;color:var(--text-3);margin-bottom:2px}
+.ch-hint{font-size:12px;color:var(--text-3);line-height:1.5;margin-top:8px}
+.unread{min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--accent);color:#fff;font-size:12px;line-height:18px;text-align:center;margin-left:auto;flex:none}
+.del-confirm{margin-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.del-confirm .txt{font-size:12px;color:var(--danger)}
+
+/* ===== 空状态 ===== */
+.empty-state{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:40px}
+.es-title{font-size:16px;color:var(--text-2);font-weight:600}
+.es-sub{font-size:12.5px;color:var(--text-3);text-align:center;line-height:1.8;max-width:340px}
+
+/* ===== 弹窗 ===== */
+#modal-mask,#set-mask,#ctx-mask,#agent-mask,#task-mask,#node-mask{position:fixed;inset:0;background:rgba(0,0,0,.62);display:flex;align-items:center;justify-content:center;z-index:50}
+.modal{width:460px;max-width:calc(100vw - 40px);background:var(--bg-side);border:1px solid var(--border);border-radius:14px;padding:24px;box-shadow:0 20px 60px rgba(0,0,0,.5)}
+.modal h3{font-size:16px;margin-bottom:4px}
+.modal .m-sub{font-size:12px;color:var(--text-3);margin-bottom:18px}
+.modal-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:20px}
+
+/* ===== toast ===== */
+#toast{position:fixed;bottom:26px;left:50%;transform:translateX(-50%);background:var(--bg-active);border:1px solid var(--border);color:var(--text);padding:9px 16px;border-radius:8px;font-size:13px;opacity:0;transition:opacity .25s;pointer-events:none;z-index:100}
+#toast.show{opacity:1}
+
+/* ===== 桌面模式（Electron） ===== */
+.desktop .brand{padding-top:46px;-webkit-app-region:drag}
+.desktop #bot-header{-webkit-app-region:drag}
+.desktop button,.desktop input,.desktop textarea,.desktop select,.desktop .bot-item,.desktop .swatch,.desktop .view-tab{-webkit-app-region:no-drag}
+
+/* ===== 视图切换 ===== */
+.view-switch{display:flex;background:var(--bg-hover);border-radius:8px;padding:2px;margin-left:6px}
+.view-tab{border:none;background:transparent;color:var(--text-3);font-size:12.5px;padding:5px 12px;border-radius:6px;cursor:pointer}
+.view-tab.on{background:var(--bg-panel);color:var(--text);box-shadow:0 1px 2px rgba(0,0,0,.3)}
+#chat-view{display:flex;flex-direction:column;flex:1;min-height:0}
+
+/* ===== 空间视图 ===== */
+#space-view{flex:1;overflow-y:auto;padding:18px 22px;display:grid;grid-template-columns:1fr 1fr;gap:14px;align-content:start}
+.space-card{border:1px solid var(--border);background:var(--bg-panel);border-radius:12px;padding:14px;display:flex;flex-direction:column;min-height:176px;height:max-content}
+.space-card.wide{grid-column:1 / -1;min-height:140px}
+.space-card-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;gap:8px}
+.space-card-title{font-size:13px;font-weight:600}
+.space-count{font-size:12px;color:var(--text-3);white-space:nowrap}
+.space-desc{font-size:12px;color:var(--text-3);line-height:1.6;margin-bottom:10px}
+.space-list{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:6px;margin-bottom:10px;min-height:36px}
+.space-item{display:flex;align-items:center;gap:8px;padding:7px 9px;background:var(--bg-side);border:1px solid var(--border);border-radius:8px;font-size:12.5px}
+.space-item .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.space-item .mini{border:none;background:transparent;color:var(--text-3);font-size:12px;cursor:pointer;padding:2px 4px;border-radius:4px;white-space:nowrap}
+.space-item .mini:hover{color:var(--accent);background:var(--bg-hover)}
+.space-item .mini.del:hover{color:var(--danger)}
+.space-add{display:flex;gap:6px;flex-wrap:wrap}
+.space-add input{flex:1 1 96px;background:var(--bg-side);border:1px solid var(--border);border-radius:7px;padding:6px 9px;color:var(--text);font-size:12.5px;outline:none;font-family:inherit;min-width:0}
+.space-add input:focus{border-color:var(--accent)}
+.space-add button{border:1px solid var(--border);background:var(--bg-hover);color:var(--text-2);border-radius:7px;padding:6px 9px;font-size:12px;cursor:pointer;white-space:nowrap;flex:0 0 auto}
+.space-add button:hover{color:var(--accent);border-color:var(--accent)}
+.space-empty{font-size:12px;color:var(--text-3);padding:6px 2px;line-height:1.6}
+.space-tag{font-size:12px;color:var(--accent);background:var(--accent-soft);padding:1px 6px;border-radius:4px;white-space:nowrap}
+.screen-status{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text-3);margin-bottom:10px}
+.screen-dot{width:7px;height:7px;border-radius:50%;background:var(--text-3)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+
+/* ===== v0.2：真实模型接入 / 记忆 / 上下文 ===== */
+.msg.streaming{opacity:.95}
+.msg.streaming::after{content:'▍';margin-left:2px;animation:caret 1s steps(1) infinite;color:var(--text-3)}
+@keyframes caret{0%,50%{opacity:1}51%,100%{opacity:0}}
+.msg.error{align-self:flex-start;background:rgba(229,83,75,.08);border:1px solid rgba(229,83,75,.35);color:#f2b8b4;font-size:12.5px}
+.msg .meta{display:block;margin-top:5px;font-size:12px;color:var(--text-3)}
+.send-btn.stop{background:var(--danger)}
+.conn-row{display:flex;align-items:center;justify-content:space-between;gap:8px;border:1px solid var(--border);border-radius:9px;padding:9px 11px;background:var(--bg-panel);margin-bottom:8px}
+.conn-row .status{font-size:12px}
+.key-hint{font-size:12px;color:var(--text-3);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;word-break:break-all}
+textarea.mem-profile{min-height:74px;margin-bottom:8px;font-size:12.5px}
+.pill-row{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px}
+.pill{font-size:12px;color:var(--text-2);background:var(--bg-hover);border:1px solid var(--border);border-radius:5px;padding:2px 7px}
+.pill.on{color:var(--ok);border-color:rgba(74,222,128,.35)}
+.space-item .mini.on{color:var(--accent)}
+.ctx-stat{display:flex;gap:18px;margin-bottom:14px;flex-wrap:wrap}
+.ctx-stat .k{font-size:12px;color:var(--text-3);display:block}
+.ctx-stat .v{font-size:15px;font-weight:600;margin-top:2px}
+.ctx-layer{border:1px solid var(--border);border-radius:9px;padding:10px 12px;margin-bottom:8px;background:var(--bg-panel)}
+.ctx-layer-head{display:flex;align-items:center;gap:8px}
+.ctx-layer-title{font-size:12.5px;font-weight:600}
+.ctx-layer-desc{font-size:12px;color:var(--text-3);margin-top:2px}
+.ctx-layer pre{margin-top:8px;max-height:132px;overflow:auto;font-size:12px;line-height:1.55;color:var(--text-2);white-space:pre-wrap;word-break:break-word;background:var(--bg);border-radius:6px;padding:8px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.ctx-layer .tokens{margin-left:auto;font-size:12px;color:var(--text-3);white-space:nowrap}
+.modal.wide{width:620px;max-height:82vh;display:flex;flex-direction:column}
+.modal.wide .modal-body{overflow-y:auto;margin-top:6px;padding-right:4px}
+.modal.wide .modal-actions{margin-top:14px;flex-shrink:0}
+input.t[type=password]{letter-spacing:.5px}
+@media (max-width:1180px){ #bot-header .badge.ch{display:none} }
+@media (max-width:1040px){ #bot-header .btn{padding:7px 10px;font-size:12.5px} }
+
+/* ===== v1.0 发布边界与窄窗口兜底 ===== */
+.brand .tag,.space-tag,.agent-tag{font-size:12px}
+.side-footer{font-size:12px}
+.cfg-title{font-size:12px}
+.msg .meta,.key-hint,.screen-boundary{font-size:12px}
+.modal{max-height:calc(100vh - 32px);overflow:auto}
+.modal.wide{overflow:hidden}
+.modal.wide .modal-body{min-height:0}
+.inline-notice{align-self:flex-start;max-width:620px;color:var(--text-2);font-size:12.5px;line-height:1.7;padding:10px 12px;border:1px solid rgba(255,255,255,.12);border-radius:10px;background:rgba(255,255,255,.035)}
+.inline-notice strong{color:var(--text)}
+.inline-notice button{margin-left:8px}
+.screen-boundary{font-size:12px;color:var(--text-3);line-height:1.45;text-align:right;max-width:290px}
+.cfg-note.boundary{color:var(--text-2);border-left:1px solid rgba(255,255,255,.18);padding-left:9px}
+.cfg-note.error{color:#f2b8b4}
+.cfg-note.success{color:var(--ok)}
+input[aria-invalid="true"], textarea[aria-invalid="true"], select[aria-invalid="true"]{border-color:var(--danger)!important}
+button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, [tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.hint-action{border:1px solid rgba(255,255,255,.16);background:transparent;color:var(--text);padding:7px 12px;border-radius:8px;cursor:pointer;font:inherit}
+.hint-action:hover{background:rgba(255,255,255,.07)}
+.model-custom{margin-top:8px}
+.channel-access{margin-top:10px;padding-top:10px;border-top:1px solid var(--border-soft)}
+.channel-access label{display:block;font-size:12px;color:var(--text-2);margin-bottom:5px}
+.channel-access .access-actions{display:flex;align-items:center;gap:8px;margin-top:7px}
+.channel-access .access-status{font-size:12px;color:var(--text-3);line-height:1.5}
+.agent-session{display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap}
+.agent-session .status{flex:1;min-width:130px;line-height:1.45}
+@media (max-width:1100px){
+  #sidebar{width:220px}
+  #config-panel{width:300px;padding:18px 14px 24px}
+  #bot-header{padding:0 14px}
+  #bot-header .badge.ch{display:none}
+  .hd-sub{max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .view-switch{margin-left:2px}
+  .view-tab{padding-left:9px;padding-right:9px}
+}
+@media (max-width:980px){
+  #sidebar{width:208px}
+  #config-panel{width:286px}
+  #bot-header .btn{padding:7px 8px;font-size:12px}
+  #bot-header .badge#llm-badge{display:none}
+  .screen-boundary{display:block;flex:1 1 180px;text-align:left}
+}
+@media (max-height:680px){
+  .brand{padding-top:12px}
+  .cfg-section{margin-bottom:16px}
+  #messages{padding-top:12px;padding-bottom:12px}
+}
+
+/* ===== v0.4：虚拟屏幕（bot 的眼睛和手） ===== */
+.space-card.screen-card{grid-column:1 / -1;min-height:318px}
+.scr-body{display:flex;gap:14px;flex:1;min-height:0;margin-top:4px;flex-wrap:wrap}
+.scr-left{width:352px;flex:0 0 352px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.scr-url-row{display:flex;gap:6px}
+.scr-url-row input{flex:1;background:var(--bg-side);border:1px solid var(--border);border-radius:7px;padding:7px 9px;color:var(--text);font-size:12.5px;outline:none;font-family:inherit;min-width:0}
+.scr-url-row input:focus{border-color:var(--accent)}
+.scr-url-row button{border:1px solid var(--border);background:var(--bg-hover);color:var(--text-2);border-radius:7px;padding:7px 11px;font-size:12px;cursor:pointer;white-space:nowrap;flex:0 0 auto}
+.scr-url-row button:hover{color:var(--accent);border-color:var(--accent)}
+.scr-url-row button:disabled{opacity:.45;cursor:not-allowed}
+.scr-meta{font-size:12px;color:var(--text-3);line-height:1.55;word-break:break-all;min-height:17px}
+.scr-meta.err{color:#f2b8b4}
+.scr-actions{display:flex;gap:6px;flex-wrap:wrap}
+.scr-actions button{border:1px solid var(--border);background:var(--bg-side);color:var(--text-2);border-radius:7px;padding:6px 10px;font-size:12px;cursor:pointer;white-space:nowrap}
+.scr-actions button:hover:not(:disabled){color:var(--accent);border-color:var(--accent)}
+.scr-actions button:disabled{opacity:.42;cursor:not-allowed}
+.scr-preview{flex:1 1 300px;min-width:260px;max-height:330px;border:1px solid var(--border);border-radius:8px;background:var(--bg);display:flex;align-items:center;justify-content:center;overflow:hidden;min-height:190px;position:relative}
+.scr-preview img{max-width:100%;max-height:100%;display:block;cursor:crosshair}
+.scr-ph{font-size:12px;color:var(--text-3);padding:16px;text-align:center;line-height:1.75}
+.scr-dot{width:7px;height:7px;border-radius:50%;background:var(--text-3);display:inline-block;margin-right:5px;vertical-align:middle}
+.scr-dot.on{background:var(--ok)}
+.scr-dot.err{background:var(--danger)}
+.msg.look{border-color:rgba(91,140,255,.42);background:linear-gradient(180deg,rgba(91,140,255,.07),var(--bg-panel))}
+.msg.look .meta{color:var(--accent)}
+
+::-webkit-scrollbar{width:8px;height:8px}::-webkit-scrollbar-thumb{background:#2a3038;border-radius:4px}
+::-webkit-scrollbar-track{background:transparent}
+
+/* =====================================================================
+   v0.5 设计语言：参考 Grok 的界面
+   - 近黑底、无彩色主调，白色才是「动作色」
+   - 只有用户消息是气泡；机器人回复是正文，直接落在底色上
+   - 输入框是一整块大圆角，发送键是白色圆形箭头
+   - 分隔靠 1px 的微光而不是重边框，卡片用 16px 圆角
+   ===================================================================== */
+:root{
+  --bg:#0a0a0b; --bg-side:#08080a; --bg-panel:#111113; --bg-hover:#191919; --bg-active:#232325;
+  --border:#232326; --border-soft:rgba(255,255,255,.07);
+  --text:#f4f4f5; --text-2:#b2b2ba; --text-3:#8f8f98;
+  --accent:#ffffff; --accent-soft:rgba(255,255,255,.09); --accent-ink:#0a0a0b;
+  --danger:#e5534b; --ok:#5bd39a;
+  --radius-card:16px; --radius-ctl:10px;
+}
+body{
+  font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  letter-spacing:-.002em; -webkit-font-smoothing:antialiased;
+  background:
+    radial-gradient(900px 420px at 50% -180px, rgba(255,255,255,.055), transparent 70%),
+    var(--bg);
+}
+
+/* ---- 左栏：与主区同底色，只靠一条微光分隔 ---- */
+#sidebar{width:264px;background:var(--bg-side);border-right:1px solid var(--border-soft)}
+.brand{padding:18px 16px 10px;gap:10px}
+.brand .logo{
+  width:24px;height:24px;color:#fff;
+  display:flex;align-items:center;justify-content:center;flex:0 0 24px;
+}
+.brand .logo svg{width:20px;height:20px;display:block}
+.brand .name{font-size:14.5px;font-weight:650;letter-spacing:.2px}
+.brand .tag{font-size:12px;color:var(--text-3);background:rgba(255,255,255,.06);padding:2px 7px;border-radius:999px;font-weight:500}
+.side-label{padding:14px 18px 6px;font-size:12px;color:var(--text-3);letter-spacing:.02em}
+#bot-list{padding:2px 8px}
+.bot-item{padding:8px 10px;border-radius:12px;gap:10px;transition:background .14s ease}
+.bot-item:hover{background:rgba(255,255,255,.05)}
+.bot-item.active{background:rgba(255,255,255,.095)}
+.avatar{width:32px;height:32px;border-radius:10px;font-size:13px;font-weight:650}
+.bot-item .bname{font-size:13px;font-weight:600}
+.bot-item .bsub{font-size:12px;color:var(--text-3);margin-top:1px}
+.new-bot-btn{
+  margin:8px 12px;padding:9px;border:1px dashed rgba(255,255,255,.13);color:var(--text-2);
+  border-radius:12px;font-size:12.5px;transition:all .14s ease;
+}
+.new-bot-btn:hover{color:var(--text);border-color:rgba(255,255,255,.26);background:rgba(255,255,255,.035)}
+.side-footer{padding:12px 18px 14px;font-size:12px;color:var(--text-3);border-top:1px solid var(--border-soft);line-height:1.7}
+
+/* ---- 顶栏 ---- */
+#bot-header{height:60px;padding:0 22px;background:transparent;border-bottom:1px solid var(--border-soft);gap:11px}
+#bot-header .avatar{width:30px;height:30px;border-radius:9px;font-size:12.5px}
+.hd-name{font-size:14px;font-weight:600}
+.hd-sub{font-size:12px;color:var(--text-3);margin-top:2px}
+.badge{
+  font-size:12px;padding:4px 9px;border-radius:999px;background:rgba(255,255,255,.055);
+  color:var(--text-2);border:1px solid transparent;font-weight:500;
+}
+.badge.ok{color:#8fe0b6;background:rgba(91,211,154,.1)}
+.btn{
+  padding:7px 14px;border-radius:999px;border:1px solid rgba(255,255,255,.13);
+  background:transparent;color:var(--text);font-size:12.5px;transition:all .14s ease;
+}
+.btn:hover{background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.2)}
+.btn.primary{background:#fff;border-color:#fff;color:var(--accent-ink);font-weight:600}
+.btn.primary:hover{background:#e8e8ea;border-color:#e8e8ea;filter:none}
+.btn.danger{color:#ff8d86;border-color:rgba(229,83,75,.34)}
+.btn.danger:hover{background:rgba(229,83,75,.12)}
+.btn:disabled{opacity:.38;cursor:not-allowed}
+
+/* ---- 视图切换：分段控件 ---- */
+.view-switch{flex:0 0 auto;background:rgba(255,255,255,.06);border-radius:11px;padding:3px;margin-left:8px}
+.view-tab{flex:0 0 auto;white-space:nowrap;font-size:12px;padding:5px 13px;border-radius:9px;color:var(--text-3);transition:all .14s ease}
+#bot-header>div{min-width:0}
+.hd-sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.view-tab:hover{color:var(--text-2)}
+.view-tab.on{background:rgba(255,255,255,.13);color:var(--text);box-shadow:none}
+
+/* ---- 聊天：单列 800px，只有用户说话才有气泡 ---- */
+#messages{max-width:800px;width:100%;margin:0 auto;padding:28px 24px 10px;gap:22px}
+.msg{max-width:100%;padding:0;border-radius:0;font-size:14.5px;line-height:1.72;background:transparent;border:none}
+.msg.user{
+  align-self:flex-end;max-width:78%;padding:10px 16px;border-radius:20px;border-bottom-right-radius:7px;
+  background:#26262a;color:#f5f5f6;
+}
+.msg.bot{align-self:stretch;background:transparent;border:none;padding:0;color:#ececed}
+.msg .meta{margin-top:8px;font-size:12px;color:var(--text-3);opacity:.85;letter-spacing:.01em}
+.msg.streaming::after{color:#fff}
+.msg.error{align-self:stretch;background:rgba(229,83,75,.09);border:1px solid rgba(229,83,75,.3);border-radius:14px;padding:10px 14px}
+.msg.look{border:1px solid rgba(255,255,255,.13);background:#101013;border-radius:14px;padding:12px 15px}
+.msg.look .meta{color:var(--text-3)}
+
+/* 智能体干活时的状态行 */
+.msg.status{align-self:flex-start;display:flex;align-items:center;gap:7px;font-size:12px;color:var(--text-3);padding:0;background:transparent;border:none}
+.msg.status::before{content:'';width:6px;height:6px;border-radius:50%;background:var(--text-3)}
+.typing{align-self:flex-start;padding:6px 0;background:transparent;border:none;border-radius:0}
+.typing span{width:6px;height:6px;background:var(--text-2)}
+.chat-hint{margin:auto;max-width:460px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:0}
+.chat-hint .hint-mark{color:rgba(255,255,255,.9);margin-bottom:18px;opacity:.92}
+.chat-hint .hint-mark svg{width:30px;height:30px;display:block}
+.chat-hint .hint-title{font-size:21px;font-weight:600;color:var(--text);letter-spacing:-.015em;line-height:1.35}
+.chat-hint .hint-sub{font-size:13px;color:var(--text-3);line-height:1.8;margin-top:8px}
+.chat-hint .hint-chips{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:22px}
+.chat-hint .chip{
+  padding:7px 13px;border-radius:999px;border:1px solid rgba(255,255,255,.12);
+  background:transparent;color:var(--text-2);font-size:12.5px;cursor:pointer;
+  transition:all .14s ease;font-family:inherit;
+}
+.chat-hint .chip:hover{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.22);color:var(--text)}
+
+/* ---- 输入区：一整块大圆角 ---- */
+.chat-input-bar{
+  max-width:800px;width:100%;margin:0 auto;padding:6px 24px 22px;
+  border-top:none;background:transparent;
+}
+.composer{
+  flex:1;width:100%;display:flex;align-items:flex-end;gap:8px;padding:8px 8px 8px 18px;
+  background:#141416;border:1px solid rgba(255,255,255,.11);border-radius:26px;
+  transition:border-color .16s ease, box-shadow .16s ease;
+}
+.composer:focus-within{border-color:rgba(255,255,255,.24);box-shadow:0 0 0 4px rgba(255,255,255,.035)}
+#chat-input{
+  flex:1;background:transparent;border:none;border-radius:0;padding:9px 0;height:auto;
+  max-height:180px;font-size:14.5px;line-height:1.5;color:var(--text);resize:none;
+}
+#chat-input:focus{border:none}
+#chat-input::placeholder{color:var(--text-3)}
+.send-btn{
+  flex:0 0 34px;width:34px;height:34px;padding:0;border-radius:50%;background:#fff;color:#0a0a0b;
+  display:flex;align-items:center;justify-content:center;font-size:0;border:none;
+  transition:transform .12s ease, background .14s ease;
+}
+.send-btn::before{content:'\2191';font-size:17px;font-weight:700;line-height:1}
+.send-btn:hover{background:#e8e8ea;transform:translateY(-1px);filter:none}
+.send-btn.stop{background:var(--danger);color:#fff}
+.send-btn.stop::before{content:'';width:10px;height:10px;border-radius:2px;background:#fff}
+.send-btn:disabled{opacity:.3;transform:none}
+
+/* ---- 右栏配置 ---- */
+#config-panel{width:344px;padding:20px 18px 28px;background:#0b0b0d;border-left:1px solid var(--border-soft)}
+.cfg-title{font-size:12px;color:var(--text-3);letter-spacing:.08em;margin-bottom:9px;font-weight:600}
+label.f{font-size:12px;color:var(--text-2);margin-bottom:6px}
+input.t,textarea.t,select.t{background:#141416;border:1px solid rgba(255,255,255,.09);border-radius:11px;padding:9px 11px;font-size:12.5px}
+input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26);box-shadow:0 0 0 3px rgba(255,255,255,.03)}
+.ch-row{background:#101013;border:1px solid var(--border-soft);border-radius:14px;padding:13px}
+.conn-row{background:#101013;border:1px solid var(--border-soft);border-radius:12px}
+.unread{background:#fff;color:#0a0a0b;font-weight:600}
+.pill{background:rgba(255,255,255,.06);border:none;border-radius:999px;padding:3px 8px}
+.pill.on{background:rgba(91,211,154,.12);color:#8fe0b6}
+.space-count,.ch-meta,.ch-hint,.cfg-note{color:var(--text-3)}
+
+/* ---- 空间 ---- */
+#space-view{padding:22px;gap:14px}
+.space-card{background:#0f0f12;border:1px solid var(--border-soft);border-radius:var(--radius-card);padding:16px}
+.space-card-title{font-size:13px;font-weight:600}
+.space-desc{font-size:12px;color:var(--text-3);line-height:1.65}
+.space-item{background:rgba(255,255,255,.03);border:1px solid var(--border-soft);border-radius:10px}
+.space-item .mini{border-radius:6px}
+.space-add input{background:#141416;border:1px solid rgba(255,255,255,.09);border-radius:9px}
+.space-add button{background:rgba(255,255,255,.06);border:none;border-radius:9px;color:var(--text-2)}
+.space-add button:hover{background:rgba(255,255,255,.12);color:var(--text)}
+.space-tag{background:rgba(255,255,255,.07);color:var(--text-2);border-radius:999px;padding:2px 8px}
+.scr-url-row input{background:#141416;border:1px solid rgba(255,255,255,.09);border-radius:9px}
+.scr-url-row button,.scr-actions button{background:rgba(255,255,255,.06);border:none;border-radius:9px;color:var(--text-2)}
+.scr-url-row button:hover,.scr-actions button:hover:not(:disabled){background:rgba(255,255,255,.12);color:var(--text)}
+.scr-preview{border:1px solid var(--border-soft);border-radius:12px;background:#08080a}
+
+/* ---- 弹窗 / toast / 滚动条 ---- */
+#modal-mask,#set-mask,#ctx-mask,#agent-mask,#task-mask,#node-mask{background:rgba(0,0,0,.72);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.modal{background:#131315;border:1px solid rgba(255,255,255,.09);border-radius:20px;padding:26px;box-shadow:0 30px 90px rgba(0,0,0,.75)}
+.modal h3{font-size:17px;font-weight:650;letter-spacing:-.01em}
+.modal .m-sub{font-size:12px;color:var(--text-3);line-height:1.7;margin-bottom:18px}
+.modal-actions{margin-top:22px}
+.ctx-layer{background:#101013;border:1px solid var(--border-soft);border-radius:12px}
+.ctx-layer pre{background:#08080a;border-radius:9px}
+#toast{position:fixed;top:76px;bottom:auto;background:#1c1c20;border:1px solid rgba(255,255,255,.1);border-radius:999px;padding:10px 18px;font-size:12.5px;box-shadow:0 12px 40px rgba(0,0,0,.6)}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-thumb{background:rgba(255,255,255,.1);border-radius:999px;border:3px solid transparent;background-clip:content-box}
+::-webkit-scrollbar-thumb:hover{background:rgba(255,255,255,.2);background-clip:content-box}
+/* ---- 智能体接入 ---- */
+.side-action{
+  margin:8px 12px 0;padding:9px;border:1px solid rgba(255,255,255,.13);background:rgba(255,255,255,.05);
+  color:var(--text);border-radius:12px;cursor:pointer;font-size:12.5px;font-weight:500;transition:all .14s ease;
+}
+.side-action:hover{background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.24)}
+.agent-list{display:flex;flex-direction:column;gap:8px}
+.agent-row{
+  display:flex;align-items:center;gap:12px;padding:11px 13px;border:1px solid var(--border-soft);
+  border-radius:12px;background:#101013;
+}
+.agent-row.dim{opacity:.45}
+.agent-row .a-main{flex:1;min-width:0}
+.agent-row .a-top{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.agent-row .a-name{font-size:13px;font-weight:600}
+.agent-row .a-vendor{font-size:12px;color:var(--text-3)}
+.agent-row .a-desc{font-size:12px;color:var(--text-3);margin-top:3px;line-height:1.5}
+.agent-row .a-path{font-size:12px;color:var(--text-3);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;margin-top:3px;word-break:break-all}
+.agent-tag{font-size:12px;padding:2px 7px;border-radius:999px;background:rgba(255,255,255,.06);color:var(--text-3)}
+.agent-tag.on{background:rgba(91,211,154,.12);color:#8fe0b6}
+.agent-row .a-act{flex:0 0 auto}
+.agent-loading,.agent-empty{font-size:12.5px;color:var(--text-3);padding:12px 4px;line-height:1.7}
+.empty-state .es-title{font-size:18px;color:var(--text);font-weight:600}
+.empty-state .es-sub{font-size:12.5px;color:var(--text-3);line-height:1.9;max-width:360px}
+
+/* ---- 派单（常驻层 → 执行层） ---- */
+#task-strip{display:flex;flex-direction:column;gap:8px;flex:0 0 auto;max-width:800px;width:100%;margin:0 auto;padding:12px 24px 0}
+.task-item{display:flex;align-items:center;gap:10px;background:#101013;border:1px solid var(--border-soft);border-radius:12px;padding:9px 12px}
+.task-item.run{border-color:rgba(91,211,154,.26)}
+.ti-dot{width:7px;height:7px;border-radius:50%;background:rgba(255,255,255,.24);flex:0 0 auto}
+.task-item.run .ti-dot{background:#5bd39a;animation:tiPulse 1.7s ease-out infinite}
+@keyframes tiPulse{0%{box-shadow:0 0 0 0 rgba(91,211,154,.5)}70%{box-shadow:0 0 0 8px rgba(91,211,154,0)}100%{box-shadow:0 0 0 0 rgba(91,211,154,0)}}
+.ti-main{flex:1;min-width:0}
+.ti-title{font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ti-sub{font-size:12px;color:var(--text-3);margin-top:2px}
+.btn.tiny{padding:4px 10px;font-size:12px;border-radius:8px}
+.task-files{display:flex;flex-wrap:wrap;gap:6px}
+.task-file{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text-3);background:rgba(255,255,255,.03);border:1px solid var(--border-soft);border-radius:999px;padding:5px 10px;cursor:pointer}
+.task-file input{margin:0;accent-color:#5bd39a}
+.task-file.on{border-color:rgba(91,211,154,.3);color:var(--text-2)}
+.modal.task-modal{width:560px;max-width:92vw}
+#task-mask textarea.t{min-height:110px;resize:vertical}
+
+/* ---- 云上节点 / 共享仓库 / 配置包 ---- */
+.node-sec{margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid var(--border-soft)}
+.node-sec:last-child{border-bottom:0;padding-bottom:0;margin-bottom:0}
+.node-hd{font-size:12.5px;font-weight:600;letter-spacing:.02em;margin-bottom:8px;display:flex;align-items:baseline;gap:8px}
+.node-hint{font-size:11px;font-weight:400;color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:340px}
+.btn-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}
+.btn-row select.t{flex:1 1 120px;min-width:110px}
+.btn-row.tools{margin-top:2px}
+.vault-list{display:flex;flex-direction:column;gap:6px;max-height:132px;overflow:auto;margin-top:8px}
+.vault-item{display:flex;align-items:center;gap:8px;background:rgba(255,255,255,.03);border:1px solid var(--border-soft);border-radius:10px;padding:8px 11px}
+.vault-item .vi-main{flex:1;min-width:0}
+.vault-item .vi-name{font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vault-item .vi-sub{font-size:11px;color:var(--text-3);margin-top:2px}
+.vault-empty{font-size:12px;color:var(--text-3);padding:10px 2px;line-height:1.6}
+#node-mask .modal{width:680px;max-height:88vh}
+#node-mask .modal .m-sub{margin-bottom:12px}
+#node-mask .cfg-row{margin-bottom:8px}
+</style>
+</head>
+<body>
+<script>if(navigator.userAgent.indexOf('Electron')>-1){document.body.classList.add('desktop');}</script>
+<div id="app">
+  <aside id="sidebar">
+    <div class="brand">
+      <div class="logo"><svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.4 13 12.6 3" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/><path d="M8.6 13 12.6 8.6" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/></svg></div>
+      <div class="name">OpenBot</div>
+      <div class="tag" id="app-ver">v0.1.0</div>
+    </div>
+    <div class="side-label">机器人</div>
+    <div id="bot-list"></div>
+    <button class="side-action" id="btn-agents">接入本机智能体</button>
+    <button class="new-bot-btn" id="btn-new-bot">+ 新建机器人</button>
+    <div class="side-footer">聊天是主场景 · 左侧只管机器人<br>浏览器模式仅供演示；真实接入请用桌面版</div>
+  </aside>
+  <main id="main">
+    <div id="empty-state" class="empty-state hidden">
+      <div class="es-title">还没有机器人</div>
+      <div class="es-sub">机器人是这里唯一的管理对象：人设、模型、渠道、会话，以及它自己的空间（文件与技能），全部挂在它下面。</div>
+      <button class="btn primary" id="empty-new">新建机器人</button>
+    </div>
+    <div id="workspace" class="hidden">
+      <header id="bot-header"></header>
+      <div class="work-body">
+        <section id="chat-panel">
+          <div id="chat-view">
+            <div id="task-strip" class="hidden"></div>
+            <div id="messages"></div>
+            <div class="chat-input-bar">
+              <div class="composer">
+                <textarea id="chat-input" placeholder="发一句话，试试这个机器人" rows="1"></textarea>
+                <button class="send-btn" id="btn-send" aria-label="发送" title="发送（Enter）"></button>
+              </div>
+            </div>
+          </div>
+          <div id="space-view" class="hidden"></div>
+        </section>
+        <aside id="config-panel"></aside>
+      </div>
+    </div>
+  </main>
+</div>
+
+<div id="modal-mask" class="hidden">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="new-bot-title" aria-describedby="new-bot-sub">
+    <h3 id="new-bot-title">新建机器人</h3>
+    <div class="m-sub" id="new-bot-sub">一个机器人 = 人设 + 模型 + 渠道。创建后可在右侧随时改。</div>
+    <div class="cfg-row"><label class="f" for="m-name">名称</label><input class="t" id="m-name" placeholder="例如：工作助手" maxlength="20"></div>
+    <div class="cfg-row"><label class="f">头像颜色</label><div class="swatches" id="m-colors"></div></div>
+    <div class="cfg-row"><label class="f" for="m-model">模型</label><select class="t" id="m-model"></select><input class="t model-custom hidden" id="m-model-custom" placeholder="例如：gpt-4.1-mini" maxlength="120"></div>
+    <div class="cfg-row"><label class="f">人设（系统提示词，可稍后补）</label><textarea class="t" id="m-persona" placeholder="用一段话描述这个机器人是谁、怎么说话、边界是什么"></textarea></div>
+    <div class="modal-actions">
+      <button class="btn" id="m-cancel">取消</button>
+      <button class="btn primary" id="m-create">创建机器人</button>
+    </div>
+  </div>
+</div>
+
+<div id="set-mask" class="hidden">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="set-title" aria-describedby="set-sub">
+    <h3 id="set-title">接入模型</h3>
+    <div class="m-sub" id="set-sub">支持 OpenAI 兼容网关与本地网关。Key 只由桌面主进程保存和使用，渲染层永远拿不到明文。</div>
+    <div class="cfg-row"><label class="f" for="set-key">API Key</label><input class="t" type="password" id="set-key" placeholder="留空表示不改，已有 Key 会保留" autocomplete="off"></div>
+    <div class="cfg-row"><label class="f" for="set-base">Base URL</label><input class="t" id="set-base" placeholder="https://api.x.ai/v1" inputmode="url" autocomplete="url"></div>
+    <div class="cfg-note" id="set-status">也可以指向任意 OpenAI 兼容网关；本地模型同理。</div>
+    <div class="btn-row tools">
+      <button class="btn" id="set-node">云上节点 / 共享仓库</button>
+      <button class="btn" id="set-fleet-export">导出配置包</button>
+      <button class="btn" id="set-fleet-import">导入配置包</button>
+    </div>
+    <div class="modal-actions">
+      <button class="btn" id="set-test">测试连接</button>
+      <button class="btn" id="set-save">保存</button>
+      <button class="btn primary" id="set-close">关闭</button>
+    </div>
+  </div>
+</div>
+
+<div id="ctx-mask" class="hidden">
+  <div class="modal wide" role="dialog" aria-modal="true" aria-labelledby="ctx-title" aria-describedby="ctx-sub">
+    <h3 id="ctx-title">这次请求带上了什么</h3>
+    <div class="m-sub" id="ctx-sub">四层上下文按需组装：人设/技能卡 + 记忆 + 滚动摘要 + 最近原文（必要时再读文件）。技能卡只提供上下文，不是可执行工具。</div>
+    <div class="modal-body">
+      <div class="ctx-stat" id="ctx-stats"></div>
+      <div id="ctx-layers"></div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn primary" id="ctx-close">关闭</button>
+    </div>
+  </div>
+</div>
+
+<div id="agent-mask" class="hidden">
+  <div class="modal wide" role="dialog" aria-modal="true" aria-labelledby="agent-title" aria-describedby="agent-sub">
+    <h3 id="agent-title">接入本机智能体</h3>
+    <div class="m-sub" id="agent-sub">探测 PATH 里已经装好的智能体，一键为它生成专属 bot；CLI 是一次性调用，ACP 可复用支持恢复的会话。只读探测，不安装、不改任何配置。</div>
+    <div class="modal-body">
+      <div id="agent-list" class="agent-list"></div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn" id="agent-close">关闭</button>
+      <button class="btn primary" id="agent-refresh">重新检测</button>
+    </div>
+  </div>
+</div>
+
+<div id="task-mask" class="hidden">
+  <div class="modal task-modal" role="dialog" aria-modal="true" aria-labelledby="task-title-heading" aria-describedby="task-sub">
+    <h3 id="task-title-heading">派个活给执行层</h3>
+    <div class="m-sub" id="task-sub">只在桌面版调用本机智能体；浏览器演示不会派出任务。技能卡只作为上下文说明，不会被当作工具执行。</div>
+    <div class="cfg-row"><label class="f">执行者（一次性调用，跑完就退）</label><select class="t" id="task-agent"></select></div>
+    <div class="cfg-row"><label class="f">任务名（会出现在会话与产出文件名里）</label><input class="t" id="task-title" placeholder="例如：调研三家竞品的定价" maxlength="60"></div>
+    <div class="cfg-row"><label class="f">要它做什么</label><textarea class="t" id="task-instruction" placeholder="写清交付物：要什么结果、写到哪、什么算做完"></textarea></div>
+    <div class="cfg-row"><label class="f">随任务带上这些文件（可选）</label><div class="task-files" id="task-files"></div></div>
+    <div class="cfg-note" id="task-note">跑在这个 bot 自己的工作目录下，结果回写会话，结论进记忆。</div>
+    <div class="modal-actions">
+      <button class="btn" id="task-cancel">取消</button>
+      <button class="btn primary" id="task-start">派出去</button>
+    </div>
+  </div>
+</div>
+
+<div id="node-mask" class="hidden">
+  <div class="modal wide" role="dialog" aria-modal="true" aria-labelledby="node-title" aria-describedby="node-sub">
+    <h3 id="node-title">云上节点</h3>
+    <div class="m-sub" id="node-sub">让机器人跑在自己的服务器上 24 小时；这台电脑、另一台电脑、手机都连同一个节点。共享仓库与配置包也都在这页，且不依赖节点。</div>
+    <div class="modal-body">
+      <div class="node-sec">
+        <div class="node-hd">连接节点</div>
+        <div class="cfg-row"><label class="f" for="node-url">节点地址</label><input class="t" id="node-url" placeholder="http://100.64.0.5:4718" inputmode="url" autocomplete="off"></div>
+        <div class="cfg-row"><label class="f" for="node-token">访问令牌</label><input class="t" type="password" id="node-token" placeholder="留空表示不改（节点上运行 node node/index.js token 查看）" autocomplete="off"></div>
+        <div class="cfg-note hidden" id="node-ts"></div>
+        <div class="cfg-note" id="node-status">还没有配置节点。</div>
+        <div class="btn-row">
+          <button class="btn" id="node-test">测试连接</button>
+          <button class="btn primary" id="node-save">保存</button>
+        </div>
+      </div>
+
+      <div class="node-sec">
+        <div class="node-hd">共享仓库 <span class="node-hint" id="vault-dir"></span></div>
+        <div class="cfg-note">指一个多台设备都能拿到的目录：网盘同步目录（iCloud / 坚果云 / Dropbox）或 NAS 挂载点。同名不同内容不覆盖，另存一份。</div>
+        <div id="vault-list" class="vault-list"></div>
+        <div class="btn-row">
+          <button class="btn" id="vault-pick">换一个目录</button>
+          <button class="btn" id="vault-sync">从节点同步</button>
+        </div>
+        <div class="btn-row">
+          <select class="t" id="vault-bot" aria-label="选择机器人"></select>
+          <select class="t" id="vault-file" aria-label="选择机器人文件"></select>
+          <button class="btn" id="vault-add">加入共享</button>
+        </div>
+      </div>
+
+      <div class="node-sec">
+        <div class="node-hd">配置包 · 换电脑 / 换节点</div>
+        <div class="cfg-note">带走人设、模型、技能与记忆；凭据不进包。导入默认不覆盖本机数据，同名会生成副本。</div>
+        <div class="btn-row">
+          <button class="btn" id="fleet-export">导出配置包</button>
+          <button class="btn" id="fleet-import">导入配置包</button>
+          <button class="btn" id="fleet-push">推到节点</button>
+          <button class="btn" id="fleet-pull">从节点拉取</button>
+        </div>
+        <div class="cfg-note" id="fleet-status"></div>
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn primary" id="node-close">关闭</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script src="../src/context.js"></script>
+
+<script>
+(function(){
+'use strict';
+
+var $ = function(s){ return document.querySelector(s); };
+var LS_KEY = 'openbot.release.v1';
+var MODELS = [
+  { id:'grok-4', label:'Grok 4' },
+  { id:'grok-4-fast', label:'Grok 4 Fast' },
+  { id:'grok-3', label:'Grok 3' },
+  { id:'grok-3-mini', label:'Grok 3 mini' },
+  { id:'custom', label:'自定义模型' }
+];
+var COLORS = ['#5b8cff','#8b5cf6','#0ea5a4','#f59e0b','#ec4899','#22c55e','#ef4444','#64748b'];
+var CH_LABEL = { telegram:'Telegram' };
+var CH_PLACEHOLDER = { telegram:'BotFather 分配的 Token' };
+var CTX = window.GrokContext;
+var bridge = window.grokbot || null;
+
+var state = { bots:[], activeId:null, configOpen:true, modalColor:COLORS[0], view:'chat', shared:{files:[],skills:[]} };
+var cfg = { hasKey:false, apiKeyMasked:'', baseUrl:'https://api.x.ai/v1', source:'none', summaryModel:'grok-3-mini' };
+var chStatus = {};   // botId -> 主进程回报的渠道运行状态
+var tgAccess = {};   // botId -> 主进程保存的 Telegram Chat ID 白名单
+var agentSessionStatus = {}; // botId -> ACP/agent session recovery status
+var unread = {};     // botId -> 从渠道进来的未读条数
+var pending = null;
+var saveTimer = null;
+var settingsBusy = false;
+var channelAccessBusy = {};
+var agentResetBusy = {};
+var modalFocus = null;
+var bootRecoveryWarning = '';
+
+/* 虚拟屏幕的界面状态（真正开着的窗口在主进程，这里只放"看到什么"） */
+var scr = {
+  botId: '', running: false, loading: false, busy: false,
+  url: '', title: '', shots: 0, at: 0, error: '', shot: null
+};
+
+/* ---------- 基础工具 ---------- */
+function uid(){ return 'bot_' + Math.random().toString(36).slice(2,9); }
+function now(){ return Date.now(); }
+function esc(s){
+  return String(s==null?'':s).replace(/[&<>"']/g, function(c){
+    return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+  });
+}
+function safeColor(c){
+  return COLORS.indexOf(c) >= 0 ? c : COLORS[0];
+}
+function sanitizeAgentModel(value){
+  return String(value==null?'':value).trim().slice(0,120).replace(/[^A-Za-z0-9._:/@+-]/g,'');
+}
+function modelLabel(id){
+  for (var i=0;i<MODELS.length;i++){ if (MODELS[i].id===id) return MODELS[i].label; }
+  return id || '未选择模型';
+}
+function initial(name){
+  var m = String(name||'').match(/[A-Za-z0-9\u4e00-\u9fa5]/);
+  return m ? m[0].toUpperCase() : 'G';
+}
+function truncate(s,n){ return s.length>n ? s.slice(0,n)+'\u2026' : s; }
+function activeBot(){
+  for (var i=0;i<state.bots.length;i++){ if (state.bots[i].id===state.activeId) return state.bots[i]; }
+  return null;
+}
+function botById(id){
+  for (var i=0;i<state.bots.length;i++){ if (state.bots[i].id===id) return state.bots[i]; }
+  return null;
+}
+function chCount(b){
+  var n=0;
+  for (var k in b.channels){ if (b.channels[k] && b.channels[k].connected) n++; }
+  return n;
+}
+function botHasAgent(b){ return !!(b && b.agent && b.agent.id); }
+function isCodexCli(b){ return !!(b && b.agent && b.agent.id === 'codex' && b.agent.transport === 'cli'); }
+function isLive(){ return !!(bridge && cfg.hasKey); }
+/* 这个 bot 能不能真跑：有 API Key，或者绑了本机智能体 */
+function botLive(b){ return !!(bridge && (botHasAgent(b) || cfg.hasKey)); }
+
+function isKnownModel(id){
+  return MODELS.some(function(m){ return m.id === id && m.id !== 'custom'; });
+}
+
+function modelOptionValue(id){
+  return isKnownModel(id) ? id : 'custom';
+}
+
+function rememberFocus(){
+  var el = document.activeElement;
+  modalFocus = (el && el !== document.body) ? el : null;
+}
+
+function restoreFocus(fallback){
+  var el = modalFocus;
+  modalFocus = null;
+  if (el && el.isConnected && typeof el.focus === 'function'){
+    try { el.focus(); return; } catch(e){}
+  }
+  if (fallback && typeof fallback.focus === 'function'){
+    try { fallback.focus(); } catch(e){}
+  }
+}
+
+/* 渠道真实状态：以主进程为准（界面自己记的 connected 只代表「配过」） */
+function tgStatus(b){
+  var s = chStatus[b.id] || {};
+  var c = b.channels.telegram || {};
+  var user = s.username || c.username || '';
+  if (!c.connected) return { on:false, text:'未绑定', chats:0, messages:0, lastActive:0 };
+  if (!bridge) return { on:false, text:'浏览器演示 · 不可用', chats:0, messages:0, lastActive:0 };
+  if (s.lastError) return { on:false, text:'异常 · ' + truncate(s.lastError, 26), chats:s.chats||0, messages:s.messages||0, lastActive:s.lastActive||0 };
+  if (s.running) return { on:true, text:(user ? '@'+user : '接收中') + (s.chats ? ' · '+s.chats+' 个会话' : ''), chats:s.chats||0, messages:s.messages||0, lastActive:s.lastActive||0 };
+  return { on:false, text:'已绑定 · 未在接收', chats:s.chats||0, messages:s.messages||0, lastActive:s.lastActive||0 };
+}
+
+function tgMeta(st){
+  if (!st.chats) return '还没有人给它发消息';
+  return st.chats + ' 个会话 · ' + st.messages + ' 条消息' + (st.lastActive ? ' · 最近 ' + timeAgo(st.lastActive) : '');
+}
+
+/* 只改渠道相关的两处文字，不动输入框（避免用户正在输入时被重渲染打断） */
+function refreshChannelBadges(){
+  var b = activeBot();
+  if (!b) return;
+  var st = tgStatus(b);
+  var badge = $('#tg-badge');
+  if (badge){
+    badge.textContent = 'Telegram ' + st.text;
+    badge.title = st.text;
+    badge.classList.toggle('ok', st.on);
+  }
+  var meta = $('#ch-tg-meta');
+  if (meta) meta.textContent = tgMeta(st);
+  if (!b.messages.length && !pending) renderChat();
+}
+
+function timeAgo(ts){
+  if (!ts) return '';
+  var d = Math.max(0, now() - ts);
+  if (d < 60000) return '刚刚';
+  if (d < 3600000) return Math.floor(d/60000) + ' 分钟前';
+  if (d < 86400000) return Math.floor(d/3600000) + ' 小时前';
+  return Math.floor(d/86400000) + ' 天前';
+}
+
+/* ---------- 数据模型 ---------- */
+function normalizeBot(b){
+  if (!b || typeof b !== 'object') return null;
+  if (!Array.isArray(b.messages)) b.messages = [];
+  if (!Array.isArray(b.files)) b.files = [];
+  if (!Array.isArray(b.skills)) b.skills = [];
+  if (!b.channels || typeof b.channels !== 'object') b.channels = {};
+  ['telegram'].forEach(function(k){
+    if (!b.channels[k]) b.channels[k] = { connected:false, token:'' };
+  });
+  // Discord is intentionally unsupported in OpenBot 1.0; keep legacy data inert.
+  delete b.channels.discord;
+  if (!b.memory || typeof b.memory !== 'object') b.memory = { profile:'', journal:[] };
+  if (typeof b.memory.profile !== 'string') b.memory.profile = '';
+  if (!Array.isArray(b.memory.journal)) b.memory.journal = [];
+  if (b.summary && typeof b.summary.upTo !== 'number') b.summary = null;
+  // 绑了本机智能体：id 决定跑谁，transport 决定怎么跑（CLI 一次性 / ACP 服务）
+  if (b.agent && typeof b.agent === 'object' && b.agent.id) {
+    var acpSupported = b.agent.id === 'opencode' || b.agent.acpSupported === true;
+    b.agent = {
+      id: String(b.agent.id),
+      name: String(b.agent.name || b.agent.id),
+      transport: b.agent.transport === 'acp' && acpSupported ? 'acp' : 'cli',
+      acpSupported: acpSupported,
+      // Codex CLI 的可选执行器模型独立于 bot.model；传给主进程前只保留安全字符。
+      model: sanitizeAgentModel(b.agent.model)
+    };
+  } else {
+    b.agent = null;
+  }
+  return b;
+}
+
+function seed(){
+  var t = now();
+  return {
+    bots: [{
+      id: uid(), name:'我的 OpenBot', color:'#5b8cff', model:'grok-4', temperature:0.7,
+      persona:'',
+      channels:{ telegram:{connected:false,token:''} },
+      messages:[], files:[], skills:[],
+      memory:{ profile:'', journal:[] }, summary:null, createdAt:t
+    }],
+    shared:{ files:[], skills:[] }
+  };
+}
+
+function readLocal(){
+  try {
+    var raw = localStorage.getItem(LS_KEY);
+    if (!raw) return null;
+    var d = JSON.parse(raw);
+    if (d && Array.isArray(d.bots)) return d;
+  } catch(e){}
+  return null;
+}
+
+function applySnapshot(d){
+  if (!d || !Array.isArray(d.bots)) return false;
+  // v0.x shipped two fictional seed bots. Migrate that exact untouched seed
+  // to the release onboarding state so 1.0 never opens with invented chat.
+  var legacySeed = d.version < 4 && d.bots.length === 2
+    && d.bots.some(function(x){ return x && x.name === 'Grok 助手'; })
+    && d.bots.some(function(x){ return x && x.name === '英语陪练 Emma'; });
+  if (legacySeed){
+    var fresh = seed();
+    state.bots = fresh.bots;
+    state.shared = fresh.shared;
+    state.activeId = state.bots[0].id;
+    state.view = 'chat';
+    return true;
+  }
+  state.bots = d.bots.map(normalizeBot).filter(Boolean);
+  if (typeof d.configOpen === 'boolean') state.configOpen = d.configOpen;
+  state.view = d.view === 'space' ? 'space' : 'chat';
+  state.shared = (d.shared && Array.isArray(d.shared.files) && Array.isArray(d.shared.skills))
+    ? d.shared : { files:[], skills:[] };
+  if (!state.bots.length) state.activeId = null;
+  else if (!d.activeId || !botById(d.activeId)) state.activeId = state.bots[0].id;
+  else state.activeId = d.activeId;
+  return true;
+}
+
+function ensureData(){
+  if (state.bots.length) return;
+  var s = seed();
+  state.bots = s.bots;
+  state.shared = s.shared;
+  state.activeId = state.bots[0].id;
+  save();
+}
+
+function snapshot(){
+  return { version:4, bots:state.bots, activeId:state.activeId, configOpen:state.configOpen, view:state.view, shared:state.shared };
+}
+
+function save(){
+  var snap = snapshot();
+  // 浏览器分支是受限演示：不宣称本机文件落盘，也不写入持久化状态。
+  if (!bridge) return;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(function(){
+    try { bridge.saveState(snap).catch(function(){}); } catch(e){}
+  }, 300);
+}
+
+function flush(){
+  if (!bridge) return;
+  clearTimeout(saveTimer);
+  try { bridge.saveState(snapshot()); } catch(e){}
+}
+
+/* ---------- 侧栏 ---------- */
+function renderSidebar(){
+  var html = state.bots.map(function(b){
+    var cls = b.id===state.activeId ? 'bot-item active' : 'bot-item';
+    var n = chCount(b);
+    var sub = (botHasAgent(b) ? b.agent.name + ' \u00b7 ' + (b.agent.transport === 'acp' ? 'ACP' : 'CLI') : modelLabel(b.model))
+      + (n ? ' \u00b7 ' + n + ' 个渠道' : '');
+    var u = unread[b.id] || 0;
+    var dot = u ? '<span class="unread" title="有新消息">'+esc(u>9?'9+':u)+'</span>' : '';
+    return '<div class="'+cls+'" data-id="'+esc(b.id)+'">'
+      + '<div class="avatar" style="background:'+safeColor(b.color)+'">'+esc(initial(b.name))+'</div>'
+      + '<div class="meta"><div class="bname">'+esc(b.name)+'</div><div class="bsub">'+esc(sub)+'</div></div>'
+      + dot
+      + '</div>';
+  }).join('');
+  var list = $('#bot-list');
+  list.innerHTML = html;
+  Array.prototype.forEach.call(list.querySelectorAll('.bot-item'), function(el){
+    el.addEventListener('click', function(){
+      state.activeId = el.dataset.id;
+      unread[el.dataset.id] = 0;
+      renderAll();
+    });
+  });
+}
+
+/* ---------- 头部 ---------- */
+function renderHeader(){
+  var b = activeBot();
+  var tgs = tgStatus(b);
+  var badges = '<span class="badge ch'+(tgs.on?' ok':'')+'" id="tg-badge" title="'+esc(tgs.text)+'">Telegram '+esc(tgs.text)+'</span>';
+  var live = botLive(b);
+  var badgeTxt = botHasAgent(b)
+    ? (b.agent.name + ' \u00b7 ' + (b.agent.transport === 'acp' ? 'ACP' : 'CLI'))
+    : (live ? (modelLabel(b.model) + ' \u00b7 已接入') : '未接入 \u00b7 不生成回复');
+  $('#bot-header').innerHTML =
+    '<div class="avatar" style="background:'+safeColor(b.color)+'">'+esc(initial(b.name))+'</div>'
+    + '<div><div class="hd-name">'+esc(b.name)+'</div>'
+    + '<div class="hd-sub">'+esc(botHasAgent(b) ? (b.agent.name + ' \u00b7 ' + (b.agent.transport === 'acp' ? 'ACP' : 'CLI')) : modelLabel(b.model))+' \u00b7 '+(b.persona?'已设人设':'未设人设')+' \u00b7 '+esc(b.files.length)+' 个文件 \u00b7 '+esc(b.skills.length)+' 个技能</div></div>'
+    + '<div class="view-switch"><button class="view-tab'+(state.view==='chat'?' on':'')+'" data-view="chat">聊天</button><button class="view-tab'+(state.view==='space'?' on':'')+'" data-view="space">空间</button></div>'
+    + '<div style="margin-left:6px;display:flex;gap:6px">'+badges+'</div>'
+    + '<div class="header-spacer"></div>'
+    + '<span class="badge'+(live?' ok':'')+'" id="llm-badge" title="'+(live?'真实模型调用已就绪':'点「设置」填入 API Key')+'">'+esc(badgeTxt)+'</span>'
+    + '<button class="btn" id="btn-task" title="把重活交给本机执行层">派单</button>'
+    + '<button class="btn" id="btn-ctx">上下文</button>'
+    + '<button class="btn" id="btn-settings">设置</button>'
+    + '<button class="btn" id="toggle-config">'+(state.configOpen?'隐藏配置':'配置')+'</button>';
+  $('#toggle-config').addEventListener('click', function(){
+    state.configOpen = !state.configOpen;
+    renderAll();
+  });
+  $('#btn-settings').addEventListener('click', openSettings);
+  $('#btn-ctx').addEventListener('click', openContext);
+  $('#btn-task').addEventListener('click', openTaskModal);
+  Array.prototype.forEach.call(document.querySelectorAll('.view-tab'), function(el){
+    el.addEventListener('click', function(){ state.view = el.dataset.view; renderAll(); });
+  });
+}
+
+/* ---------- 聊天 ---------- */
+function scrollChat(){ var box=$('#messages'); if (box) box.scrollTop = box.scrollHeight; }
+
+function metaBits(model, usage, ctx){
+  if (!model) return [];
+  var bits = [modelLabel(model)];
+  if (usage && usage.total_tokens) bits.push(usage.total_tokens + ' tokens');
+  if (ctx && ctx.tokens) bits.push('上下文 ' + ctx.tokens + ' tokens');
+  return bits;
+}
+
+function fillBubble(node, text, bits){
+  if (!node) return;
+  node.textContent = text;
+  if (bits && bits.length){
+    var meta = document.createElement('span');
+    meta.className = 'meta';
+    meta.textContent = bits.join(' \u00b7 ');
+    node.appendChild(meta);
+  }
+}
+
+var HINT_MARK = '<div class="hint-mark"><svg viewBox="0 0 16 16" fill="none" aria-hidden="true">'
+  + '<path d="M3.4 13 12.6 3" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/>'
+  + '<path d="M8.6 13 12.6 8.6" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/></svg></div>';
+
+function hintHTML(title, sub, chips, action){
+  var tail = '';
+  if (chips && chips.length){
+    tail = '<div class="hint-chips">' + chips.map(function(c){
+      return '<button class="chip" data-prompt="' + esc(c) + '">' + esc(c) + '</button>';
+    }).join('') + '</div>';
+  }
+  if (action === 'setup'){
+    tail += '<div class="hint-chips"><button class="hint-action" data-action="setup">打开设置</button><button class="hint-action" data-action="agent">接入本机智能体</button></div>';
+  }
+  return '<div class="chat-hint">' + HINT_MARK
+    + '<div class="hint-title">' + esc(title) + '</div>'
+    + '<div class="hint-sub">' + esc(sub) + '</div>'
+    + tail + '</div>';
+}
+
+function bindHintChips(){
+  Array.prototype.forEach.call(document.querySelectorAll('#messages .chip'), function(el){
+    el.addEventListener('click', function(){
+      var input = $('#chat-input');
+      if (!input) return;
+      input.value = el.dataset.prompt || '';
+      input.focus();
+      try { input.setSelectionRange(input.value.length, input.value.length); } catch(e){}
+    });
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('#messages .hint-action'), function(el){
+    el.addEventListener('click', function(){
+      if (el.dataset.action === 'agent') openAgents();
+      else openSettings();
+    });
+  });
+}
+
+function renderChat(){
+  var b = activeBot();
+  var box = $('#messages');
+  if (!b.messages.length){
+    var tg = tgStatus(b);
+    if (tg.chats){
+      box.innerHTML = hintHTML('桌面端这里还没有对话',
+        '这个机器人的 ' + tg.chats + ' 个 Telegram 会话在 Telegram 里，人设与记忆与这边共用', []);
+    } else {
+      box.innerHTML = botLive(b)
+        ? hintHTML('还没有对话', '发一句话开始使用这个机器人',
+          ['你是谁？', '帮我写一段开场白', '这个 bot 的记忆里有什么'])
+        : hintHTML('开始使用 OpenBot', '先在右侧接入模型，或绑定本机智能体；未接入前不会生成回复。', [], 'setup');
+      bindHintChips();
+    }
+    return;
+  }
+  box.innerHTML = b.messages.map(function(m){
+    if (m.role === 'user') return '<div class="msg user">'+esc(m.text)+'</div>';
+    var bits = metaBits(m.model, m.usage, m.ctx);
+    if (m.kind === 'task') bits.unshift('派单 · ' + (m.agent || '执行层'));
+    if (m.look) bits.unshift('看一眼' + (m.shotAt ? ' · ' + timeAgo(m.shotAt) + '的屏幕' : ''));
+    var meta = bits.length ? '<span class="meta">'+esc(bits.join(' \u00b7 '))+'</span>' : '';
+    return '<div class="msg bot'+(m.look ? ' look' : '')+'">'+esc(m.text)+meta+'</div>';
+  }).join('');
+  scrollChat();
+}
+
+function appendMsg(role, text){
+  var box = $('#messages');
+  if (!box) return null;
+  var hint = box.querySelector('.chat-hint');
+  if (hint) hint.remove();
+  var d = document.createElement('div');
+  d.className = 'msg ' + role;
+  d.textContent = text;
+  box.appendChild(d);
+  scrollChat();
+  return d;
+}
+function appendTyping(){
+  var box = $('#messages');
+  var hint = box.querySelector('.chat-hint');
+  if (hint) hint.remove();
+  var d = document.createElement('div');
+  d.className = 'typing';
+  d.innerHTML = '<span></span><span></span><span></span>';
+  box.appendChild(d);
+  scrollChat();
+  return d;
+}
+
+/* 智能体干活时的状态行（「思考中…」「跑测试」这类），不混进正文 */
+function setPendingStatus(text){
+  if (!pending) return;
+  if (!pending.statusNode){
+    var d = document.createElement('div');
+    d.className = 'msg status';
+    var box = $('#messages');
+    if (pending.typing && pending.typing.parentNode) pending.typing.parentNode.insertBefore(d, pending.typing);
+    else if (box) box.appendChild(d);
+    pending.statusNode = d;
+  }
+  pending.statusNode.textContent = text;
+  scrollChat();
+}
+
+function clearPendingStatus(cur){
+  if (cur && cur.statusNode && cur.statusNode.parentNode) cur.statusNode.parentNode.removeChild(cur.statusNode);
+  if (cur) cur.statusNode = null;
+}
+
+function setBusy(busy){
+  var btn = $('#btn-send');
+  if (!btn) return;
+  btn.classList.toggle('stop', !!busy);
+  // 按钮本身是白色圆形箭头（CSS 画），文字只留给读屏与提示
+  btn.setAttribute('aria-label', busy ? '停止生成' : '发送');
+  btn.setAttribute('title', busy ? '停止生成' : '发送（Enter）');
+  var input = $('#chat-input');
+  if (input) input.disabled = false;
+}
+
+function showNoEngineNotice(bot){
+  var message = bridge
+    ? '尚未接入模型：请点「设置」配置 API Key，或接入本机智能体。OpenBot 不会在未接入时生成模拟回复。'
+    : '浏览器演示不会调用模型或本机执行器。请使用桌面版后，在「设置」中接入模型，或绑定本机智能体。';
+  var d = appendMsg('error', message);
+  if (d) d.setAttribute('role', 'status');
+  toast(bridge ? '请先接入模型或本机智能体' : '浏览器演示仅展示界面');
+}
+
+function startReal(bot, text){
+  var ctx = CTX.assemble(bot);
+  bot.lastCtx = ctx.stats;
+  var typing = appendTyping();
+  var streamId = 'st_' + now().toString(36) + Math.random().toString(36).slice(2,5);
+  pending = { id: streamId, botId: bot.id, text: '', node: null, typing: typing, startedAt: now() };
+  setBusy(true);
+  bridge.chat({
+    streamId: streamId,
+    messages: ctx.messages,
+    model: bot.model,
+    temperature: bot.temperature,
+    botId: bot.id,
+    agent: bot.agent || null
+  })
+    .then(function(r){ if (!r || !r.ok) failPending((r && r.message) || '调用失败'); })
+    .catch(function(e){ failPending((e && e.message) || String(e)); });
+}
+
+function failPending(message){
+  var cur = pending;
+  pending = null;
+  setBusy(false);
+  if (!cur) { toast(message); return; }
+  if (cur.typing && cur.typing.parentNode) cur.typing.parentNode.removeChild(cur.typing);
+  clearPendingStatus(cur);
+  if (cur.node && cur.node.parentNode) cur.node.parentNode.removeChild(cur.node);
+  if (state.activeId === cur.botId) {
+    var d = appendMsg('error', '调用失败：' + message + '\n（点「设置」检查 Key 与 Base URL，或再发一次重试）');
+    if (d) d.classList.remove('user');
+  }
+  toast(message);
+}
+
+function sendMessage(){
+  var input = $('#chat-input');
+  var text = input.value.trim();
+  var bot = activeBot();
+  if (!text || !bot || pending) return;
+  bot.messages.push({role:'user', text:text, ts:now()});
+  save();
+  appendMsg('user', text);
+  input.value = '';
+  input.focus();
+  if (botLive(bot)) startReal(bot, text);
+  else showNoEngineNotice(bot);
+}
+
+function stopStreaming(){
+  if (!pending) return;
+  var cur = pending;
+  pending = null;
+  try { bridge.abort(cur.id); } catch(e){}
+  setBusy(false);
+  if (cur.typing && cur.typing.parentNode) cur.typing.parentNode.removeChild(cur.typing);
+  var text = String(cur.text || '').trim();
+  var bot = botById(cur.botId);
+  if (text){
+    // 保留已经生成的部分，标明被中止，不当成错误
+    var shown = text + '\u2026（已停止）';
+    if (cur.node){
+      cur.node.classList.remove('streaming');
+      fillBubble(cur.node, shown, []);
+    } else if (state.activeId === cur.botId){
+      appendMsg('bot', shown);
+    }
+    if (bot){
+      bot.messages.push({ role:'bot', text: shown, ts:now(), model: bot.model, stopped:true });
+      save();
+    }
+    toast('已停止生成，保留已生成的部分');
+  } else {
+    if (cur.node && cur.node.parentNode) cur.node.parentNode.removeChild(cur.node);
+    toast('已停止生成');
+  }
+}
+
+/* ---------- 摘要（滚动折叠） ---------- */
+function maybeSummarize(bot){
+  if (!isLive() || !bot) return;
+  var c = CTX.assemble(bot);
+  if (!c.stats.needsSummary) return;
+  var slice = bot.messages.slice(c.stats.covered, c.stats.splitAt)
+    .filter(function(m){ return m.role === 'user' || m.role === 'bot'; })
+    .slice(-40)
+    .map(function(m){ return { role: m.role, text: m.text }; });
+  if (!slice.length) return;
+  var upTo = c.stats.splitAt;
+  bridge.summarize({ messages: slice }).then(function(r){
+    if (r && r.ok && r.text){
+      bot.summary = { text:r.text, upTo:upTo, ts:now() };
+      save();
+      if (!$('#ctx-mask').classList.contains('hidden')) openContext();
+    }
+  }).catch(function(){});
+}
+
+/* ---------- 右侧配置 ---------- */
+function channelIds(b){
+  var a = tgAccess[b.id];
+  return a && Array.isArray(a.allowedChatIds) ? a.allowedChatIds : [];
+}
+
+function parseChatIds(value){
+  var raw = String(value || '').trim();
+  if (!raw) return { ids:[], error:'' };
+  var parts = raw.split(/[\s,]+/).filter(Boolean);
+  var bad = parts.filter(function(x){ return !/^-?\d+$/.test(x); });
+  if (bad.length) return { ids:[], error:'Chat ID 只能填写数字，可为负数：' + bad.slice(0,3).join('、') };
+  var seen = {};
+  var ids = [];
+  parts.forEach(function(x){ if (!seen[x]){ seen[x] = true; ids.push(x); } });
+  return { ids:ids, error:'' };
+}
+
+function loadChannelAccess(b){
+  if (!bridge || !bridge.getChannelAccess || !b || !(b.channels.telegram || {}).connected) return;
+  bridge.getChannelAccess(b.id).then(function(r){
+    if (!r || r.ok === false){
+      tgAccess[b.id] = { allowedChatIds:[], error:(r && r.message) || '读取白名单失败' };
+    } else {
+      tgAccess[b.id] = { allowedChatIds:Array.isArray(r.allowedChatIds) ? r.allowedChatIds.map(String) : [] };
+    }
+    if (activeBot() && activeBot().id === b.id){
+      var input = $('#ch-tg-ids');
+      var status = $('#ch-tg-access-status');
+      if (input) input.value = channelIds(b).join(', ');
+      if (status) status.textContent = tgAccess[b.id].error || (channelIds(b).length ? '仅允许列表中的 Chat ID 收到处理' : '未设置任何 ID：Telegram 消息不会调用模型或执行器');
+    }
+  }).catch(function(e){
+    tgAccess[b.id] = { allowedChatIds:[], error:(e && e.message) || '读取白名单失败' };
+    var status = $('#ch-tg-access-status');
+    if (status && activeBot() && activeBot().id === b.id) status.textContent = tgAccess[b.id].error;
+  });
+}
+
+function saveChannelAccess(b){
+  var input = $('#ch-tg-ids');
+  var btn = $('#ch-tg-access-save');
+  var status = $('#ch-tg-access-status');
+  if (!bridge || !bridge.setChannelAccess || !input) return;
+  var parsed = parseChatIds(input.value);
+  if (parsed.error){
+    input.setAttribute('aria-invalid','true');
+    if (status) status.textContent = parsed.error;
+    toast(parsed.error);
+    return;
+  }
+  input.removeAttribute('aria-invalid');
+  if (channelAccessBusy[b.id]) return;
+  channelAccessBusy[b.id] = true;
+  if (btn){ btn.disabled = true; btn.textContent = '保存中…'; }
+  bridge.setChannelAccess(b.id, parsed.ids).then(function(r){
+    if (!r || r.ok === false) throw new Error((r && r.message) || '保存 Chat ID 失败');
+    var ids = Array.isArray(r.allowedChatIds) ? r.allowedChatIds.map(String) : parsed.ids;
+    tgAccess[b.id] = { allowedChatIds:ids };
+    input.value = ids.join(', ');
+    if (status) status.textContent = ids.length ? '仅允许列表中的 Chat ID 收到处理' : '未设置任何 ID：Telegram 消息不会调用模型或执行器';
+    toast(ids.length ? 'Telegram Chat ID 白名单已保存' : '已清空白名单，Telegram 不会调用模型或执行器');
+  }).catch(function(e){
+    if (status) status.textContent = '保存失败：' + ((e && e.message) || e);
+    toast('保存失败：' + ((e && e.message) || e));
+  }).then(function(){
+    channelAccessBusy[b.id] = false;
+    if (btn){ btn.disabled = false; btn.textContent = '保存允许列表'; }
+  });
+}
+
+function channelRow(type, b){
+  if (type !== 'telegram') return '';
+  if (!bridge){
+    return '<div class="ch-row">'
+      + '<div class="ch-head"><span class="ch-name">Telegram</span><span class="status">浏览器演示 · 不可用</span></div>'
+      + '<div class="ch-hint">浏览器演示不会绑定 Telegram，也不会调用外部渠道。使用桌面版后再绑定 Bot Token。</div>'
+      + '</div>';
+  }
+  var st = tgStatus(b);
+  if (!(b.channels.telegram || {}).connected){
+    return '<div class="ch-row">'
+      + '<div class="ch-head"><span class="ch-name">Telegram</span><span class="status">未绑定</span></div>'
+      + '<label class="f" for="ch-telegram">Bot Token</label>'
+      + '<input class="t" id="ch-telegram" placeholder="BotFather 给的 Token（123456789:AA...）" autocomplete="off">'
+      + '<div><button class="btn primary" id="ch-tg-connect">连接</button></div>'
+      + '<div class="ch-hint">Token 只交给主进程保存。绑定后默认拒绝所有 Chat ID，先设置允许列表。</div>'
+      + '</div>';
+  }
+  var ids = channelIds(b);
+  var accessStatus = tgAccess[b.id] && tgAccess[b.id].error
+    ? tgAccess[b.id].error
+    : (ids.length ? '仅允许列表中的 Chat ID 收到处理' : '未设置任何 ID：Telegram 消息不会调用模型或执行器');
+  return '<div class="ch-row">'
+    + '<div class="ch-head"><span class="ch-name">Telegram</span><span class="status'+(st.on?' on':'')+'">'+esc(st.text)+'</span></div>'
+    + '<div class="ch-meta" id="ch-tg-meta">' + esc(tgMeta(st)) + '</div>'
+    + '<div><button class="btn" id="ch-tg-disconnect">断开连接</button></div>'
+    + '<div class="channel-access">'
+    + '<label for="ch-tg-ids">允许的 Chat ID</label>'
+    + '<input class="t" id="ch-tg-ids" placeholder="例如 123456789, -1001234567890" value="'+esc(ids.join(', '))+'" aria-describedby="ch-tg-access-status">'
+    + '<div class="access-actions"><button class="btn" id="ch-tg-access-save">保存允许列表</button><span class="access-status" id="ch-tg-access-status">'+esc(accessStatus)+'</span></div>'
+    + '<div class="ch-hint">用逗号或空格分隔，可填负群 ID。未设置任何 ID 时不会调用模型或执行器；给机器人发送 /start 查看自己的 Chat ID。远程 ACP 工具权限默认拒绝，需要确认的操作请在桌面发起。</div>'
+    + '</div>'
+    + '</div>';
+}
+
+function connectTelegram(b){
+  var input = $('#ch-telegram');
+  var token = input ? input.value.trim() : '';
+  if (!token){ toast('请先粘贴 Telegram Bot Token'); return; }
+  if (!bridge || !bridge.bindChannel) { toast('浏览器演示不能绑定 Telegram'); return; }
+  var btn = $('#ch-tg-connect');
+  if (btn){ btn.disabled = true; btn.textContent = '连接中…'; }
+  bridge.bindChannel(b.id, token).then(function(r){
+    if (!r || !r.ok){
+      toast('连接失败：' + ((r && r.message) || '未知错误'));
+      var el = $('#ch-tg-connect');
+      if (el){ el.disabled = false; el.textContent = '连接'; }
+      return;
+    }
+    b.channels.telegram = { connected:true, username:r.username || '' };
+    tgAccess[b.id] = { allowedChatIds:[] };
+    chStatus[b.id] = { botId:b.id, running:true, username:r.username || '', chats:0, messages:0, lastActive:0, lastError:'' };
+    save();
+    renderAll();
+    loadChannelAccess(b);
+    toast('Telegram 已连接' + (r.username ? ' · @' + r.username : '') + '；请先设置允许的 Chat ID');
+  }).catch(function(e){
+    toast('连接失败：' + ((e && e.message) || e));
+    var el = $('#ch-tg-connect');
+    if (el){ el.disabled = false; el.textContent = '连接'; }
+  });
+}
+
+function disconnectTelegram(b){
+  if (!bridge || !bridge.unbindChannel) return;
+  var btn = $('#ch-tg-disconnect');
+  if (btn){ btn.disabled = true; btn.textContent = '断开中…'; }
+  bridge.unbindChannel(b.id).then(function(r){
+    if (r && r.ok === false) throw new Error(r.message || '断开失败');
+    b.channels.telegram = { connected:false, token:'' };
+    delete chStatus[b.id];
+    delete tgAccess[b.id];
+    save();
+    renderAll();
+    toast('已断开 Telegram，不再收消息');
+  }).catch(function(e){ toast('断开失败：' + ((e && e.message) || e)); });
+}
+
+function refreshChannelStatus(){
+  if (!bridge || !bridge.channelStatus) return Promise.resolve();
+  return bridge.channelStatus().then(function(s){
+    if (s && typeof s === 'object') chStatus = s;
+    renderAll();
+  }).catch(function(){});
+}
+
+function resetAgentSession(b){
+  if (!b || !b.agent || b.agent.transport !== 'acp') return;
+  if (!bridge || !bridge.resetAgentSession){
+    toast('当前版本没有提供 ACP 会话重置接口');
+    return;
+  }
+  if (agentResetBusy[b.id]) return;
+  agentResetBusy[b.id] = true;
+  var btn = $('#cfg-reset-session');
+  var status = $('#agent-session-status');
+  if (btn){ btn.disabled = true; btn.textContent = '重置中…'; }
+  if (status) status.textContent = '正在重置 ACP 执行会话…';
+  bridge.resetAgentSession(b.id).then(function(r){
+    if (!r || r.ok === false) throw new Error((r && r.message) || '重置失败');
+    agentSessionStatus[b.id] = r.message || 'ACP 会话已重置，下次调用将新建会话';
+    if (status) status.textContent = agentSessionStatus[b.id];
+    toast(agentSessionStatus[b.id]);
+  }).catch(function(e){
+    agentSessionStatus[b.id] = '重置失败：' + ((e && e.message) || e);
+    if (status) status.textContent = agentSessionStatus[b.id];
+    toast(agentSessionStatus[b.id]);
+  }).then(function(){
+    agentResetBusy[b.id] = false;
+    if (btn){ btn.disabled = false; btn.textContent = '重置执行会话'; }
+  });
+}
+
+function renderConfig(){
+  var b = activeBot();
+  var p = $('#config-panel');
+  p.classList.toggle('collapsed', !state.configOpen);
+  var swatches = COLORS.map(function(c){
+    return '<div class="swatch'+(c===b.color?' sel':'')+'" data-c="'+c+'" style="background:'+c+'"></div>';
+  }).join('');
+  var modelValue = modelOptionValue(b.model);
+  var options = MODELS.map(function(m){
+    return '<option value="'+m.id+'"'+(m.id===modelValue?' selected':'')+'>'+m.label+'</option>';
+  }).join('');
+  var customModel = (!isKnownModel(b.model) && b.model !== 'custom') ? b.model : '';
+  var live = isLive();
+  p.innerHTML =
+    '<div class="cfg-section"><div class="cfg-title">基本信息</div>'
+    + '<div class="cfg-row"><label class="f">名称</label><input class="t" id="cfg-name" value="'+esc(b.name)+'" maxlength="20"></div>'
+    + '<div class="cfg-row"><label class="f">头像颜色</label><div class="swatches">'+swatches+'</div></div></div>'
+    + (botHasAgent(b)
+        ? '<div class="cfg-section"><div class="cfg-title">智能体</div>'
+          + '<div class="conn-row"><span class="status on">'+esc(b.agent.name)+' · '+(b.agent.transport==='acp'?'ACP':'CLI')+'</span>'
+          + '<button class="btn" id="cfg-unbind">解除</button></div>'
+          + '<label class="f">运行方式</label>'
+          + '<select class="t" id="cfg-transport">'
+          + '<option value="cli"'+(b.agent.transport==='cli'?' selected':'')+'>CLI · 一次性调用，用完就退</option>'
+          + '<option value="acp"'+(b.agent.transport==='acp'?' selected':'')+(b.agent.acpSupported?'':' disabled')+'>ACP · 复用/恢复会话（仅支持的智能体）</option>'
+          + '</select>'
+          + (isCodexCli(b)
+              ? '<div class="cfg-row agent-model-row"><label class="f" for="cfg-agent-model">执行器模型</label><input class="t" id="cfg-agent-model" value="'+esc(b.agent.model || '')+'" maxlength="120" pattern="[A-Za-z0-9._:/@+-]*" autocomplete="off" placeholder="留空沿用 Codex CLI 配置" aria-describedby="cfg-agent-model-note"><div class="cfg-note" id="cfg-agent-model-note">仅当前机器人、仅 Codex CLI 生效；留空沿用本机 CLI 配置，不会改模型 API 的模型名称。</div></div>'
+              : '')
+          + '<div class="cfg-note">这一轮由本机智能体执行，不经过模型 API，也不需要 Key；工作目录是它自己的空间（spaces/'+esc(b.id)+'/files）。CLI 每次调用后退出；ACP 仅在支持时复用/恢复会话。</div>'
+          + '<div class="agent-session"><span class="status" id="agent-session-status">'+esc(agentSessionStatus[b.id] || (b.agent.transport==='acp' ? 'ACP 会话状态：等待首次调用' : 'CLI：一次性调用，不保留连续会话'))+'</span>'
+          + '<button class="btn" id="cfg-reset-session"'+(b.agent.transport==='acp'?'':' disabled')+'>'+ (b.agent.transport==='acp' ? '重置执行会话' : 'CLI 无连续会话') +'</button></div></div>'
+        : '<div class="cfg-section"><div class="cfg-title">模型</div>'
+          + '<label class="f" for="cfg-model">模型名称</label><select class="t" id="cfg-model">'+options+'</select>'
+          + '<input class="t model-custom'+(modelValue==='custom'?'':' hidden')+'" id="cfg-model-custom" value="'+esc(customModel || (modelValue==='custom' ? '' : ''))+'" placeholder="例如：gpt-4.1-mini" maxlength="120"></div>'
+          + '<div class="cfg-section"><div class="cfg-title">模型接入</div>'
+          + '<div class="conn-row"><span class="status'+(live?' on':'')+'">'+(live?'已接入 · '+esc(cfg.apiKeyMasked||'')+(cfg.source==='env'?'（环境变量）':'')+(bridge?'':' · 当前为浏览器模式'):'未接入 · 不生成回复')+'</span>'
+          + '<button class="btn" id="cfg-llm">设置</button></div>'
+          + '<div class="cfg-note">Key 存在本机 config.json（600 权限），只由主进程使用；对话请求在主进程发起，浏览器界面拿不到明文。未接入前不会生成回复。</div></div>')
+    + '<div class="cfg-section"><div class="cfg-title">人设（系统提示词）</div>'
+    + '<textarea class="t" id="cfg-persona" placeholder="用一段话描述这个机器人是谁、怎么说话、边界是什么">'+esc(b.persona)+'</textarea></div>'
+    + '<div class="cfg-section"><div class="cfg-title">生成参数</div>'
+    + '<label class="f">随机度 temperature：<b id="temp-val">'+esc(b.temperature)+'</b></label>'
+    + '<input type="range" id="cfg-temp" min="0" max="1" step="0.1" value="'+esc(b.temperature)+'"></div>'
+    + '<div class="cfg-section"><div class="cfg-title">渠道绑定</div>'
+    + channelRow('telegram', b)
+    + '<div class="cfg-note boundary">Discord 暂未支持。</div></div>'
+    + '<div class="cfg-section"><div class="cfg-title">危险区</div>'
+    + '<button class="btn danger" id="btn-del">删除这个机器人</button>'
+    + '<div class="del-confirm hidden" id="del-confirm"><span class="txt">确认删除？会话一起清掉，不可恢复。</span>'
+    + '<button class="btn danger" id="del-yes">删除</button><button class="btn" id="del-no">取消</button></div></div>';
+
+  $('#cfg-name').addEventListener('input', function(e){
+    b.name = e.target.value; save(); renderSidebar(); renderHeader();
+  });
+  var modelSel = $('#cfg-model');
+  if (modelSel) modelSel.addEventListener('change', function(e){
+    var custom = $('#cfg-model-custom');
+    if (e.target.value === 'custom'){
+      if (custom) { custom.classList.remove('hidden'); custom.focus(); }
+      if (!b.model || isKnownModel(b.model)) b.model = 'custom';
+    } else {
+      b.model = e.target.value;
+      if (custom) custom.classList.add('hidden');
+    }
+    save(); renderSidebar(); renderHeader();
+  });
+  var customModelInput = $('#cfg-model-custom');
+  if (customModelInput) customModelInput.addEventListener('input', function(e){
+    var value = e.target.value.trim();
+    if (value) b.model = value;
+    save(); renderSidebar(); renderHeader();
+  });
+  var transportSel = $('#cfg-transport');
+  if (transportSel) transportSel.addEventListener('change', function(e){
+    b.agent.transport = e.target.value === 'acp' ? 'acp' : 'cli';
+    save(); renderConfig(); renderHeader();
+    toast('运行方式改为 ' + (b.agent.transport === 'acp' ? 'ACP' : 'CLI'));
+  });
+  var agentModelInput = $('#cfg-agent-model');
+  if (agentModelInput) agentModelInput.addEventListener('input', function(e){
+    var value = sanitizeAgentModel(e.target.value);
+    if (e.target.value !== value) e.target.value = value;
+    b.agent.model = value;
+    save();
+  });
+  var unbind = $('#cfg-unbind');
+  if (unbind) unbind.addEventListener('click', function(){
+    b.agent = null; save(); renderAll();
+    toast('已解除智能体绑定，这个 bot 回到模型 API 模式');
+  });
+  var resetSession = $('#cfg-reset-session');
+  if (resetSession && b.agent && b.agent.transport === 'acp') resetSession.addEventListener('click', function(){ resetAgentSession(b); });
+  $('#cfg-persona').addEventListener('input', function(e){
+    b.persona = e.target.value; save(); renderHeader();
+  });
+  $('#cfg-temp').addEventListener('input', function(e){
+    b.temperature = parseFloat(e.target.value);
+    $('#temp-val').textContent = b.temperature;
+    save();
+  });
+  var llmBtn = $('#cfg-llm');
+  if (llmBtn) llmBtn.addEventListener('click', openSettings);
+  var tgConnect = $('#ch-tg-connect');
+  if (tgConnect) tgConnect.addEventListener('click', function(){ connectTelegram(b); });
+  var tgInput = $('#ch-telegram');
+  if (tgInput) tgInput.addEventListener('keydown', function(e){ if (e.key === 'Enter'){ e.preventDefault(); connectTelegram(b); } });
+  var tgOff = $('#ch-tg-disconnect');
+  if (tgOff) tgOff.addEventListener('click', function(){ disconnectTelegram(b); });
+  var tgAccessSave = $('#ch-tg-access-save');
+  if (tgAccessSave) tgAccessSave.addEventListener('click', function(){ saveChannelAccess(b); });
+  Array.prototype.forEach.call(p.querySelectorAll('.swatch'), function(el){
+    el.addEventListener('click', function(){
+      b.color = el.dataset.c; save(); renderConfig(); renderSidebar(); renderHeader();
+    });
+  });
+  $('#btn-del').addEventListener('click', function(){ $('#del-confirm').classList.remove('hidden'); });
+  $('#del-no').addEventListener('click', function(){ $('#del-confirm').classList.add('hidden'); });
+  $('#del-yes').addEventListener('click', function(){
+    var id = b.id;
+    var name = b.name;
+    state.bots = state.bots.filter(function(x){ return x.id !== id; });
+    if (state.activeId === id) state.activeId = state.bots.length ? state.bots[0].id : null;
+    save(); renderAll();
+    toast('已删除「'+name+'」');
+  });
+  loadChannelAccess(b);
+}
+
+/* ---------- 空间视图 ---------- */
+function fileRow(f){
+    return '<div class="space-item" data-fid="'+esc(f.id)+'">'
+    + '<span class="nm">'+esc(f.name)+'</span>'
+    + (f.content ? '<span class="space-tag">可读</span>' : '')
+    + '<button class="mini" data-share-file="'+esc(f.id)+'">共享</button>'
+    + '<button class="mini del" data-del-file="'+esc(f.id)+'">删除</button>'
+    + '</div>';
+}
+function skillRow(s){
+  return '<div class="space-item" data-sid="'+esc(s.id)+'">'
+    + '<span class="nm">'+esc(s.name)+'</span>'
+    + '<button class="mini" data-share-skill="'+esc(s.id)+'">共享</button>'
+    + '<button class="mini del" data-del-skill="'+esc(s.id)+'">删除</button>'
+    + '</div>';
+}
+
+function screenCardHtml(b){
+  var st = scr;
+  var mine = st.botId === b.id;
+  var running = mine && st.running;
+  var err = mine ? st.error : '';
+  var shots = mine ? st.shots : 0;
+  var at = mine ? st.at : 0;
+  var url = mine ? (st.url || '') : '';
+  var title = mine ? (st.title || '') : '';
+
+  var dot = running ? 'on' : (err ? 'err' : '');
+  var stateText = running
+    ? '运行中' + (title ? ' · ' + truncate(title, 22) : '')
+    : (err ? '异常 · ' + truncate(err, 24) : '未启动');
+
+  var meta = running
+    ? esc(url) + (shots ? ' · 截图 ' + shots + ' 张' + (at ? ' · 最近 ' + timeAgo(at) : '') : ' · 还没截图')
+    : (err ? esc(err) : (bridge ? '每个 bot 一块独立沙箱（独立 cookie / 登录态）· 只放行 http / https' : '浏览器演示不打开网页、不调用本机窗口，也不会把截图写入本机'));
+
+  var preview = (mine && st.shot)
+    ? '<img id="scr-img" src="' + esc(st.shot.dataUrl) + '" alt="虚拟屏幕截图">'
+    : '<div class="scr-ph">' + (bridge
+        ? '还没有画面。<br>在桌面版里由你输入地址并点「打开」，再由你主动点击、输入或截图。'
+        : '浏览器演示不提供网页屏幕；请使用桌面版。') + '</div>';
+
+  return '<div class="space-card screen-card">'
+    + '<div class="space-card-head"><span class="space-card-title">网页屏幕</span>'
+    + '<span class="screen-boundary">仅响应你的打开、点击、输入、截图；当前没有自主循环。</span>'
+    + '<span class="space-count"><span class="scr-dot ' + dot + '"></span><span id="scr-state">' + esc(stateText) + '</span></span></div>'
+    + '<div class="scr-body">'
+    +   '<div class="scr-left">'
+    +     '<div class="scr-url-row">'
+    +       '<input id="scr-url" placeholder="example.com 或 https://…" value="' + esc(url) + '"' + (bridge ? '' : ' disabled') + '>'
+    +       '<button id="scr-open"' + (bridge && !st.loading ? '' : ' disabled') + '>' + (st.loading ? '打开中…' : '打开') + '</button>'
+    +     '</div>'
+    +     '<div class="scr-meta' + (err ? ' err' : '') + '" id="scr-meta">' + meta + '</div>'
+    +     '<div class="scr-actions">'
+    +       '<button id="scr-shot"' + (running ? '' : ' disabled') + '>截图</button>'
+    +       '<button id="scr-reload"' + (running ? '' : ' disabled') + '>重新载入</button>'
+    +       '<button id="scr-look"' + (running && isLive() ? '' : ' disabled') + ' title="把这张截图交给已接入的模型读取">读取这张截图</button>'
+    +       '<button id="scr-reveal"' + (bridge ? '' : ' disabled') + '>截图文件夹</button>'
+    +       '<button id="scr-close"' + (running ? '' : ' disabled') + '>关掉</button>'
+    +     '</div>'
+    +     '<div class="scr-url-row">'
+    +       '<input id="scr-text" placeholder="在这里打字，回车敲到页面上"' + (running ? '' : ' disabled') + '>'
+    +       '<button id="scr-send"' + (running ? '' : ' disabled') + '>输入</button>'
+    +     '</div>'
+    +     '<div class="scr-meta">' + (bridge ? '点截图上的位置 = 按你的指令点击那里；输入框与截图都只在桌面版屏幕会话中生效。' : '浏览器演示仅展示受限界面，不绑定网页、不落盘截图。') + (running && !isLive() ? ' 读取截图需要先填 API Key。' : '') + '</div>'
+    +   '</div>'
+    +   '<div class="scr-preview" id="scr-preview">' + preview + '</div>'
+    + '</div>'
+    + '</div>';
+}
+
+function renderSpace(){
+  var b = activeBot();
+  if (!b) return;
+  var el = $('#space-view');
+  var shared = state.shared;
+  var journal = b.memory.journal;
+  el.innerHTML =
+    screenCardHtml(b)
+    + '<div class="space-card">'
+      + '<div class="space-card-head"><span class="space-card-title">私有文件</span><span class="space-count">'+esc(b.files.length)+' 个</span></div>'
+      + '<div class="space-desc">这个 bot 自己的工作区，默认隔离。带「可读」的文件会在对话里 @ 到它时按需读进上下文。'+(!bridge?'浏览器演示只在当前页面内临时展示，不写入本机文件。':'')+'</div>'
+      + '<div class="space-list">'+(b.files.length ? b.files.map(fileRow).join('') : '<div class="space-empty">还没有文件</div>')+'</div>'
+      + '<div class="space-add"><input id="new-file" placeholder="文件名，如 需求.md"><button id="add-file">添加</button><button id="import-file"'+(bridge?'':' disabled')+' title="从本机导入文本文件（桌面版）">导入</button></div>'
+    + '</div>'
+    + '<div class="space-card">'
+      + '<div class="space-card-head"><span class="space-card-title">私有技能</span><span class="space-count">'+esc(b.skills.length)+' 个</span></div>'
+      + '<div class="space-desc">只给这个 bot 用的人设技能，会作为技能卡进每次上下文；技能卡不是可执行工具。</div>'
+      + '<div class="space-list">'+(b.skills.length ? b.skills.map(skillRow).join('') : '<div class="space-empty">还没有技能</div>')+'</div>'
+      + '<div class="space-add"><input id="new-skill" placeholder="技能名，如 查天气"><button id="add-skill">添加</button></div>'
+    + '</div>'
+    + '<div class="space-card">'
+      + '<div class="space-card-head"><span class="space-card-title">记忆</span><span class="space-count">画像 + '+esc(journal.length)+' 条 journal</span></div>'
+      + '<div class="space-desc">跨会话带上的长期记忆，每次都进上下文；摘要放不下时，靠它们保证连续性。</div>'
+      + '<textarea class="t mem-profile" id="mem-profile" placeholder="用户画像：他是谁、偏好什么、不要什么">'+esc(b.memory.profile)+'</textarea>'
+      + '<div class="space-list" id="mem-journal">'+(journal.length ? journal.slice(-5).map(function(j){
+          return '<div class="space-item"><span class="nm">'+esc(j.text)+'</span><button class="mini del" data-del-journal="'+esc(j.id)+'">删除</button></div>';
+        }).join('') : '<div class="space-empty">还没有记录</div>')+'</div>'
+      + '<div class="space-add"><input id="new-journal" placeholder="记一条事件…"><button id="add-journal">记录</button></div>'
+    + '</div>'
+    + '<div class="space-card wide">'
+      + '<div class="space-card-head"><span class="space-card-title">共享空间</span><span class="space-count">所有 bot 可见 · '+esc(shared.files.length + shared.skills.length)+' 项</span></div>'
+      + '<div class="space-list">'
+      + (shared.files.length || shared.skills.length
+        ? shared.files.map(function(f){
+            return '<div class="space-item"><span class="space-tag">文件</span><span class="nm">'+esc(f.name)+'</span><span class="space-count">来自 '+esc(f.from||'未知')+'</span><button class="mini" data-import-file="'+esc(f.id)+'">引入</button><button class="mini del" data-remove-shared-file="'+esc(f.id)+'">移除</button></div>';
+          }).join('')
+          + shared.skills.map(function(s){
+            return '<div class="space-item"><span class="space-tag">技能</span><span class="nm">'+esc(s.name)+'</span><span class="space-count">来自 '+esc(s.from||'未知')+'</span><button class="mini" data-import-skill="'+esc(s.id)+'">引入</button><button class="mini del" data-remove-shared-skill="'+esc(s.id)+'">移除</button></div>';
+          }).join('')
+        : '<div class="space-empty">共享空间还是空的。把上面任一项点「共享」，其他机器人就能看到。</div>')
+      + '</div>'
+    + '</div>';
+
+  $('#add-file').addEventListener('click', function(){
+    var v = $('#new-file').value.trim();
+    if (!v){ toast('给文件起个名字'); return; }
+    b.files.unshift({ id: uid(), name: v, content:'' });
+    save(); renderSpace(); toast('已添加文件「'+v+'」');
+  });
+  $('#new-file').addEventListener('keydown', function(e){ if (e.key === 'Enter'){ e.preventDefault(); $('#add-file').click(); } });
+
+  $('#import-file').addEventListener('click', function(){
+    if (!bridge){ toast('浏览器模式不能读本机文件，用桌面版'); return; }
+    bridge.importFile(b.id).then(function(r){
+      if (!r || !r.ok){
+        if (r && r.canceled) return;
+        toast((r && r.message) || '导入失败');
+        return;
+      }
+      b.files.unshift({ id: uid(), name: r.name, content: r.content, size: r.size, ts: now() });
+      save(); renderSpace();
+      toast('已导入「'+r.name+'」，对话里 @'+r.name+' 就会读到');
+    }).catch(function(e){ toast('导入失败：' + ((e && e.message) || e)); });
+  });
+
+  $('#add-skill').addEventListener('click', function(){
+    var v = $('#new-skill').value.trim();
+    if (!v){ toast('给技能起个名字'); return; }
+    b.skills.unshift({ id: uid(), name: v });
+    save(); renderSpace(); toast('已添加技能「'+v+'」');
+  });
+  $('#new-skill').addEventListener('keydown', function(e){ if (e.key === 'Enter'){ e.preventDefault(); $('#add-skill').click(); } });
+
+  var profile = $('#mem-profile');
+  profile.addEventListener('input', function(e){
+    b.memory.profile = e.target.value;
+    save();
+  });
+
+  $('#add-journal').addEventListener('click', function(){
+    var v = $('#new-journal').value.trim();
+    if (!v){ toast('写点什么再记'); return; }
+    b.memory.journal.push({ id: uid(), ts: now(), text: v });
+    save(); renderSpace(); toast('已记入 journal');
+  });
+  $('#new-journal').addEventListener('keydown', function(e){ if (e.key === 'Enter'){ e.preventDefault(); $('#add-journal').click(); } });
+
+  Array.prototype.forEach.call(el.querySelectorAll('[data-del-journal]'), function(x){
+    x.addEventListener('click', function(){
+      b.memory.journal = b.memory.journal.filter(function(j){ return j.id !== x.dataset.delJournal; });
+      save(); renderSpace();
+    });
+  });
+  Array.prototype.forEach.call(el.querySelectorAll('[data-del-file]'), function(x){
+    x.addEventListener('click', function(){
+      b.files = b.files.filter(function(f){ return f.id !== x.dataset.delFile; });
+      save(); renderSpace();
+    });
+  });
+  Array.prototype.forEach.call(el.querySelectorAll('[data-del-skill]'), function(x){
+    x.addEventListener('click', function(){
+      b.skills = b.skills.filter(function(s){ return s.id !== x.dataset.delSkill; });
+      save(); renderSpace();
+    });
+  });
+  Array.prototype.forEach.call(el.querySelectorAll('[data-share-file]'), function(x){
+    x.addEventListener('click', function(){
+      var f = b.files.filter(function(y){ return y.id === x.dataset.shareFile; })[0];
+      if (!f) return;
+      state.shared.files.unshift({ id: uid(), name: f.name, from: b.name });
+      save(); renderSpace(); toast('「'+f.name+'」已加入共享空间');
+    });
+  });
+  Array.prototype.forEach.call(el.querySelectorAll('[data-share-skill]'), function(x){
+    x.addEventListener('click', function(){
+      var s = b.skills.filter(function(y){ return y.id === x.dataset.shareSkill; })[0];
+      if (!s) return;
+      state.shared.skills.unshift({ id: uid(), name: s.name, from: b.name });
+      save(); renderSpace(); toast('「'+s.name+'」已加入共享空间');
+    });
+  });
+  Array.prototype.forEach.call(el.querySelectorAll('[data-import-file]'), function(x){
+    x.addEventListener('click', function(){
+      var f = state.shared.files.filter(function(y){ return y.id === x.dataset.importFile; })[0];
+      if (!f) return;
+      b.files.unshift({ id: uid(), name: f.name, content: f.content || '' });
+      save(); renderSpace(); toast('已引入「'+f.name+'」到本 bot');
+    });
+  });
+  Array.prototype.forEach.call(el.querySelectorAll('[data-import-skill]'), function(x){
+    x.addEventListener('click', function(){
+      var s = state.shared.skills.filter(function(y){ return y.id === x.dataset.importSkill; })[0];
+      if (!s) return;
+      b.skills.unshift({ id: uid(), name: s.name });
+      save(); renderSpace(); toast('已引入技能「'+s.name+'」');
+    });
+  });
+  Array.prototype.forEach.call(el.querySelectorAll('[data-remove-shared-file]'), function(x){
+    x.addEventListener('click', function(){
+      state.shared.files = state.shared.files.filter(function(y){ return y.id !== x.dataset.removeSharedFile; });
+      save(); renderSpace();
+    });
+  });
+  Array.prototype.forEach.call(el.querySelectorAll('[data-remove-shared-skill]'), function(x){
+    x.addEventListener('click', function(){
+      state.shared.skills = state.shared.skills.filter(function(y){ return y.id !== x.dataset.removeSharedSkill; });
+      save(); renderSpace();
+    });
+  });
+
+  bindScreen(b);
+  // 切到某个 bot 时，先把它的屏幕状态拉回来（可能上轮就在跑）
+  if (bridge && scr.botId !== b.id) { scr.botId = b.id; screenHydrate(b); }
+}
+
+/* ---------- 虚拟屏幕：bot 的眼睛和手 ---------- */
+function scrSet(patch){ for (var k in patch){ if (Object.prototype.hasOwnProperty.call(patch, k)) scr[k] = patch[k]; } }
+
+function screenHydrate(b){
+  if (!bridge) return;
+  bridge.screenStatus(b.id).then(function(s){
+    if (!s || !s.running) return;
+    scrSet({ botId:b.id, running:true, url:s.url||'', title:s.title||'', shots:s.shots||0, at:s.lastAt||0, error:s.lastError||'' });
+    renderSpace();
+    screenTakeShot(b, false);
+  }).catch(function(){});
+}
+
+function screenOpenUrl(b){
+  if (!bridge){ toast('虚拟屏幕需要桌面版'); return; }
+  var input = $('#scr-url');
+  var v = input ? input.value.trim() : '';
+  if (!v){ toast('先填一个网址'); return; }
+  scrSet({ botId:b.id, url:v, title:'', error:'', running:false, loading:true, shot:null, busy:true });
+  renderSpace();
+  bridge.openScreen(b.id, v).then(function(r){
+    if (!r || !r.ok){
+      scrSet({ running:false, loading:false, busy:false, botId:b.id, error:(r&&r.message)||'打开失败' });
+      renderSpace();
+      toast((r && r.message) || '打开失败');
+      return;
+    }
+    scrSet({ running:true, loading:false, busy:false, botId:b.id, url:r.url||v, title:r.title||'', error:'' });
+    renderSpace();
+    screenTakeShot(b, false);   // 打开就顺手截一张，省得再点
+  }).catch(function(e){
+    scrSet({ running:false, loading:false, busy:false, botId:b.id, error:(e&&e.message)||'打开失败' });
+    renderSpace();
+    toast((e && e.message) || '打开失败');
+  });
+}
+
+function screenTakeShot(b, loud){
+  if (!bridge) return;
+  bridge.captureScreen(b.id).then(function(r){
+    if (!r || !r.ok){ if (loud) toast((r && r.message) || '截图失败'); return; }
+    scrSet({
+      botId:b.id, running:true, shot:r,
+      shots:r.shots || (scr.shots + 1), at:r.at || now(),
+      url:r.url || scr.url, title:r.title || scr.title, error:''
+    });
+    renderSpace();
+  }).catch(function(e){ if (loud) toast((e && e.message) || '截图失败'); });
+}
+
+function screenAct(b, action, shotAfter){
+  if (!bridge) return;
+  bridge.actScreen(b.id, action).then(function(r){
+    if (!r || !r.ok){ toast((r && r.message) || '操作没生效'); return; }
+    if (shotAfter !== false) setTimeout(function(){ screenTakeShot(b, false); }, 300);
+  }).catch(function(e){ toast((e && e.message) || '操作没生效'); });
+}
+
+/* 看一眼：截一张图交给视觉模型 → 结果当成这个 bot 的一条消息留在会话里 */
+function screenLook(b){
+  if (!bridge) return;
+  if (!isLive()){ toast('看一眼需要视觉模型，先点「设置」填 API Key'); return; }
+  var btn = $('#scr-look');
+  if (btn){ btn.disabled = true; btn.textContent = '看一眼…'; }
+  bridge.describeScreen({ botId:b.id, model:b.model }).then(function(r){
+    if (!r || !r.ok){
+      toast((r && r.message) || '看一眼失败');
+      if (btn){ btn.disabled = false; btn.textContent = '让 bot 看一眼'; }
+      return;
+    }
+    b.messages.push({
+      role:'bot', text:r.text, ts:now(), model:b.model, usage:r.usage, look:true,
+      shotAt: (r.shot && r.shot.at) || now()
+    });
+    save();
+    renderAll();
+    toast('bot 看了一眼这页，结论已留在对话里');
+  }).catch(function(e){
+    toast((e && e.message) || '看一眼失败');
+    if (btn){ btn.disabled = false; btn.textContent = '让 bot 看一眼'; }
+  });
+}
+
+function bindScreen(b){
+  var el = $('#space-view');
+  if (!el || !bridge) return;
+
+  var open = $('#scr-open');
+  if (open) open.addEventListener('click', function(){ screenOpenUrl(b); });
+  var urlInput = $('#scr-url');
+  if (urlInput) urlInput.addEventListener('keydown', function(e){
+    if (e.key === 'Enter'){ e.preventDefault(); screenOpenUrl(b); }
+  });
+
+  var shot = $('#scr-shot');
+  if (shot) shot.addEventListener('click', function(){ screenTakeShot(b, true); });
+
+  var reload = $('#scr-reload');
+  if (reload) reload.addEventListener('click', function(){
+    if (!scr.url){ toast('还没有打开过地址'); return; }
+    screenOpenUrl(b);
+  });
+
+  var look = $('#scr-look');
+  if (look) look.addEventListener('click', function(){ screenLook(b); });
+
+  var reveal = $('#scr-reveal');
+  if (reveal) reveal.addEventListener('click', function(){
+    bridge.revealScreens(b.id).then(function(r){
+      if (r && r.ok === false) toast(r.message || '打不开文件夹');
+    }).catch(function(){});
+  });
+
+  var close = $('#scr-close');
+  if (close) close.addEventListener('click', function(){
+    bridge.closeScreen(b.id).then(function(){
+      scrSet({ running:false, shot:null, error:'', loading:false });
+      renderSpace();
+      toast('已关掉这个 bot 的虚拟屏幕');
+    }).catch(function(){});
+  });
+
+  var send = $('#scr-send');
+  if (send) send.addEventListener('click', function(){
+    var t = ($('#scr-text') || {}).value || '';
+    t = t.trim();
+    if (!t){ toast('先在输入框里写点东西'); return; }
+    bridge.actScreen(b.id, { type:'type', text:t }).then(function(r){
+      if (!r || !r.ok){ toast((r && r.message) || '输入没生效'); return; }
+      return bridge.actScreen(b.id, { type:'key', key:'Enter' });
+    }).then(function(){
+      var box = $('#scr-text');
+      if (box) box.value = '';
+      setTimeout(function(){ screenTakeShot(b, false); }, 350);
+    }).catch(function(e){ toast((e && e.message) || '输入没生效'); });
+  });
+  var textInput = $('#scr-text');
+  if (textInput) textInput.addEventListener('keydown', function(e){
+    if (e.key === 'Enter'){ e.preventDefault(); if (send) send.click(); }
+  });
+
+  // 点截图 = 让 bot 点那里：按「真实视口 / 显示尺寸」的比例换算坐标
+  var img = $('#scr-img');
+  if (img && scr.shot) {
+    img.addEventListener('click', function(ev){
+      var box = img.getBoundingClientRect();
+      if (!box.width || !box.height) return;
+      var x = Math.round((ev.clientX - box.left) * (scr.shot.width / box.width));
+      var y = Math.round((ev.clientY - box.top) * (scr.shot.height / box.height));
+      if (x < 0 || y < 0 || x > scr.shot.width || y > scr.shot.height) return;
+      screenAct(b, { type:'click', x:x, y:y });
+    });
+  }
+}
+
+/* ---------- 上下文查看 ---------- */
+function openContext(){
+  var b = activeBot();
+  if (!b) return;
+  rememberFocus();
+  var c = CTX.assemble(b);
+  var s = c.stats;
+  $('#ctx-stats').innerHTML =
+    '<div><span class="k">请求消息</span><span class="v">'+c.messages.length+'</span></div>'
+    + '<div><span class="k">最近原文</span><span class="v">'+esc(s.kept)+' / '+esc(s.total)+'</span></div>'
+    + '<div><span class="k">已折叠</span><span class="v">'+esc(s.folded)+'</span></div>'
+    + '<div><span class="k">估算 tokens</span><span class="v">'+esc(s.tokens)+'</span></div>'
+    + '<div><span class="k">按需读文件</span><span class="v">'+esc(s.files)+'</span></div>';
+  $('#ctx-layers').innerHTML = c.layers.map(function(l){
+    return '<div class="ctx-layer">'
+      + '<div class="ctx-layer-head"><span class="ctx-layer-title">'+esc(l.title)+'</span>'
+      + '<span class="tokens">'+esc(l.tokens)+' tokens · '+esc(l.chars)+' 字</span></div>'
+      + '<div class="ctx-layer-desc">'+esc(l.desc)+'</div>'
+      + '<pre>'+esc(l.preview)+'</pre>'
+      + '</div>';
+  }).join('') + (s.needsSummary ? '<div class="cfg-note">有 '+esc(s.pending)+' 条旧消息待摘要：下一轮回复后会自动压缩（也可在这里看到当前用的本地压缩）。</div>' : '');
+  $('#ctx-mask').classList.remove('hidden');
+  $('#ctx-close').focus();
+}
+
+function closeContext(){ $('#ctx-mask').classList.add('hidden'); restoreFocus($('#btn-ctx')); }
+
+/* ---------- 派单（常驻层 → 执行层） ---------- */
+var taskCache = [];      // 当前 bot 的任务列表（主进程为准，这里只做展示）
+var taskBotId = null;
+
+function taskActive(t){ return t && (t.status === 'queued' || t.status === 'running'); }
+
+function loadTasks(botId){
+  if (!bridge || !bridge.listTasks || !botId) return;
+  bridge.listTasks(botId).then(function(r){
+    if (r && r.ok && state.activeId === botId){ taskCache = r.tasks || []; refreshTaskStrip(); }
+  }).catch(function(){});
+}
+
+function refreshTaskStrip(){
+  var el = $('#task-strip');
+  if (!el) return;
+  var b = activeBot();
+  if (!b){ el.classList.add('hidden'); el.innerHTML = ''; return; }
+  var act = taskCache.filter(function(t){ return t.botId === b.id && taskActive(t); });
+  if (!act.length){ el.classList.add('hidden'); el.innerHTML = ''; return; }
+  el.classList.remove('hidden');
+  el.innerHTML = act.map(function(t){
+    return '<div class="task-item'+(t.status === 'running' ? ' run' : '')+'">'
+      + '<span class="ti-dot"></span>'
+      + '<div class="ti-main"><div class="ti-title">'+esc(t.title)+'</div>'
+      + '<div class="ti-sub">'+(t.status === 'running' ? '执行中' : '排队中')+' · '+esc(t.agentName||'执行层')+' · 一次性调用</div></div>'
+      + '<button class="btn tiny" data-task-cancel="'+esc(t.id)+'">停</button>'
+      + '</div>';
+  }).join('');
+  Array.prototype.forEach.call(el.querySelectorAll('[data-task-cancel]'), function(btn){
+    btn.addEventListener('click', function(){
+      if (!bridge || !bridge.cancelTask) return;
+      btn.disabled = true;
+      bridge.cancelTask(btn.dataset.taskCancel).then(function(r){
+        if (!r || !r.ok) toast((r && r.message) || '取消失败');
+      }).catch(function(e){ toast('取消失败：'+((e && e.message) || e)); });
+    });
+  });
+}
+
+function openTaskModal(){
+  if (!bridge || !bridge.dispatchTask){
+    toast('派单需要桌面版：浏览器里没有本机执行层');
+    return;
+  }
+  var b = activeBot();
+  if (!b) return;
+  rememberFocus();
+  $('#task-mask').classList.remove('hidden');
+  $('#task-title').value = '';
+  $('#task-instruction').value = '';
+  $('#task-start').disabled = false;
+  $('#task-note').textContent = '跑在这个 bot 自己的工作目录下，结果回写会话，结论进记忆。';
+
+  var sel = $('#task-agent');
+  var filesBox = $('#task-files');
+  var mine = (b.files || []);
+  filesBox.innerHTML = mine.length
+    ? mine.map(function(f){
+        return '<label class="task-file"><input type="checkbox" value="'+esc(f.name)+'">'+esc(truncate(f.name, 24))+'</label>';
+      }).join('')
+    : '<span class="cfg-note">这个 bot 的空间里还没有文件</span>';
+  Array.prototype.forEach.call(filesBox.querySelectorAll('.task-file input'), function(inp){
+    inp.addEventListener('change', function(){
+      inp.parentNode.classList.toggle('on', inp.checked);
+    });
+  });
+
+  var defaultId = botHasAgent(b) ? b.agent.id : '';
+  sel.innerHTML = '<option value="">正在探测 PATH…</option>';
+  if (bridge.listAgents){
+    bridge.listAgents().then(function(r){
+      var installed = (r && r.ok ? r.agents : []).filter(function(a){ return a.installed; });
+      if (!installed.length){
+        sel.innerHTML = '<option value="">没检测到本机智能体</option>';
+        $('#task-start').disabled = true;
+        $('#task-note').textContent = 'PATH 里没找到可用的智能体。先点侧栏「接入本机智能体」看看本机装了什么。';
+        return;
+      }
+      sel.innerHTML = installed.map(function(a){
+        var pick = (a.id === defaultId) ? ' selected' : '';
+        return '<option value="'+esc(a.id)+'"'+pick+'>'+esc(a.name)+(a.vendor ? ' · '+esc(a.vendor) : '')+(a.version ? ' · v'+esc(a.version) : '')+'</option>';
+      }).join('');
+      $('#task-note').textContent = '只带「摘要 + 记忆 + 指令」。工作目录：spaces/' + b.id + '/work，结果回写会话、结论进记忆。';
+    }).catch(function(e){
+      sel.innerHTML = '<option value="">探测失败</option>';
+      $('#task-note').textContent = '探测失败：' + ((e && e.message) || e);
+    });
+  }
+  $('#task-title').focus();
+}
+
+function closeTaskModal(){ $('#task-mask').classList.add('hidden'); restoreFocus($('#btn-task')); }
+
+function submitTask(){
+  var b = activeBot();
+  if (!b || !bridge || !bridge.dispatchTask) return;
+  var agentId = $('#task-agent').value;
+  var title = $('#task-title').value.trim();
+  var instruction = $('#task-instruction').value.trim();
+  if (!agentId){ toast('没有可用的执行者'); return; }
+  if (!instruction){ toast('写清要它做什么'); $('#task-instruction').focus(); return; }
+  var attach = Array.prototype.map.call(
+    $('#task-files').querySelectorAll('input:checked'),
+    function(i){ return i.value; }
+  );
+  var btn = $('#task-start');
+  btn.disabled = true;
+  btn.textContent = '派出中…';
+  bridge.dispatchTask({
+    botId: b.id, agentId: agentId, title: title || truncate(instruction, 20),
+    instruction: instruction, attach: attach
+  }).then(function(r){
+    btn.disabled = false;
+    btn.textContent = '派出去';
+    if (!r || !r.ok){ toast((r && r.message) || '派单失败'); return; }
+    closeTaskModal();
+    taskCache = [r.task].concat(taskCache.filter(function(t){ return t.id !== r.task.id; }));
+    refreshTaskStrip();
+    toast('已派出去，跑完会回到这个会话');
+  }).catch(function(e){
+    btn.disabled = false;
+    btn.textContent = '派出去';
+    toast('派单失败：'+((e && e.message) || e));
+  });
+}
+
+/**
+ * 主进程推来的任务变化。
+ * 终结时会带 message / file / memory：主进程已经落盘，这里只做就地合并，
+ * 不额外 save（避免用渲染层的旧快照把主进程刚写的 journal 覆盖掉）。
+ */
+function onTaskUpdate(p){
+  if (!p || !p.task) return;
+  var t = p.task;
+  var hit = false;
+  for (var i = 0; i < taskCache.length; i++){
+    if (taskCache[i].id === t.id){ taskCache[i] = t; hit = true; break; }
+  }
+  if (!hit) taskCache.unshift(t);
+
+  var b = botById(t.botId);
+  if (b){
+    if (p.message){
+      b.messages = b.messages || [];
+      var has = b.messages.some(function(m){ return m && m.id === p.message.id; });
+      if (!has) b.messages.push(p.message);
+    }
+    if (p.file && !(b.files || []).some(function(f){ return f && f.name === p.file.name; })){
+      b.files = b.files || [];
+      b.files.push({ id: 'f_' + t.id, name: p.file.name, content: p.file.content, size: p.file.size || 0, ts: now() });
+    }
+    if (p.memory) b.memory = p.memory;
+  }
+  if (activeBot() && activeBot().id === t.botId) renderAll();
+  else renderSidebar();
+}
+
+/* ---------- 云上节点 / 共享仓库 / 配置包 ---------- */
+var nodeInfo = { cfg:null, vault:[] };
+
+function desktopOnly(what){
+  if (bridge && bridge.nodeGet) return false;
+  toast(what + '需要桌面版：浏览器里既没有本机文件，也连不了节点。');
+  return true;
+}
+
+function openNode(){
+  rememberFocus();
+  $('#node-mask').classList.remove('hidden');
+  $('#fleet-status').textContent = '';
+  if (desktopOnly('云上节点')){
+    $('#node-status').textContent = '浏览器模式下只能看界面：节点连接、共享仓库与配置包都在桌面版里。';
+    return;
+  }
+  $('#node-status').textContent = '正在读取本机配置…';
+  bridge.nodeGet().then(function(n){
+    nodeInfo.cfg = n || {};
+    $('#node-url').value = (n && n.url) || '';
+    $('#node-token').value = '';
+    $('#node-status').textContent = (n && n.hasToken)
+      ? ('已保存令牌 ' + n.tokenMasked + (n.url ? ' · ' + n.url : ' · 还没填地址'))
+      : '还没有配置节点。没有服务器也可以先用共享仓库与配置包。';
+    $('#node-status').classList.remove('error');
+  }).catch(function(e){
+    $('#node-status').textContent = '读取配置失败：' + ((e && e.message) || e);
+  });
+  loadTailscale();
+  loadVault();
+  renderVaultBotPicker();
+}
+
+function closeNode(){ $('#node-mask').classList.add('hidden'); restoreFocus($('#btn-settings')); }
+
+function loadTailscale(){
+  var box = $('#node-ts');
+  box.classList.add('hidden');
+  box.innerHTML = '';
+  if (!bridge || !bridge.tailscaleStatus) return;
+  bridge.tailscaleStatus().then(function(t){
+    if (!t || t.ok === false || !t.running || !t.suggested) return;
+    box.classList.remove('hidden');
+    box.innerHTML = '检测到 Tailscale：' + esc(t.dnsName || t.ipv4) + ' · 建议地址 <span class="key-hint">' + esc(t.suggested) + '</span>'
+      + ' <button class="btn tiny" id="node-ts-use">用这个地址</button>';
+    var use = $('#node-ts-use');
+    if (use) use.addEventListener('click', function(){
+      $('#node-url').value = t.suggested;
+      toast('已填入 Tailscale 地址');
+    });
+  }).catch(function(){});
+}
+
+function testNode(){
+  if (desktopOnly('连接节点')) return;
+  var url = $('#node-url').value.trim();
+  var token = $('#node-token').value.trim();
+  if (!url){ $('#node-status').textContent = '先填节点地址，例如 http://100.64.0.5:4718'; return; }
+  var btn = $('#node-test');
+  btn.disabled = true;
+  btn.textContent = '连接中…';
+  $('#node-status').classList.remove('error');
+  $('#node-status').textContent = '正在连接…';
+  bridge.nodeTest({ url:url, token: token || undefined }).then(function(r){
+    if (!r || r.ok === false) throw new Error((r && r.message) || '连不上节点');
+    $('#node-status').innerHTML = '✅ 已连接 <b>' + esc(r.name || '节点') + '</b> · ' + esc(r.bots) + ' 个机器人 · 渠道 '
+      + esc((r.channels || []).length) + ' 个 · 共享文件 ' + esc((r.vault && r.vault.files) || 0) + ' 个';
+    renderHeader();
+  }).catch(function(e){
+    $('#node-status').textContent = '❌ ' + ((e && e.message) || e);
+    $('#node-status').classList.add('error');
+  }).then(function(){
+    btn.disabled = false;
+    btn.textContent = '测试连接';
+  });
+}
+
+function saveNode(){
+  if (desktopOnly('保存节点')) return;
+  var url = $('#node-url').value.trim();
+  var token = $('#node-token').value.trim();
+  bridge.nodeSet({ url:url, token: token || undefined }).then(function(r){
+    if (!r || r.ok === false) throw new Error((r && r.message) || '保存失败');
+    nodeInfo.cfg = r;
+    $('#node-token').value = '';
+    $('#node-status').textContent = r.url ? ('已保存 · ' + r.url) : '已保存（还没填地址）';
+    toast('节点配置已保存');
+    loadVault();
+  }).catch(function(e){
+    $('#node-status').textContent = '❌ ' + ((e && e.message) || e);
+    $('#node-status').classList.add('error');
+  });
+}
+
+function fmtSize(n){
+  n = Number(n) || 0;
+  if (n < 1024) return n + ' B';
+  if (n < 1048576) return (n / 1024).toFixed(1) + ' KB';
+  return (n / 1048576).toFixed(1) + ' MB';
+}
+
+function renderVaultList(){
+  var box = $('#vault-list');
+  if (!nodeInfo.vault.length){
+    box.innerHTML = '<div class="vault-empty">还没有共享文件。可以从下面的「机器人文件」里挑一个加进来，或直接往这个目录里放文件（网盘会帮你同步）。</div>';
+    return;
+  }
+  box.innerHTML = nodeInfo.vault.map(function(f){
+    return '<div class="vault-item"><div class="vi-main"><div class="vi-name">' + esc(f.name) + '</div>'
+      + '<div class="vi-sub">' + fmtSize(f.size) + ' · ' + timeAgo(f.updatedAt) + (f.updatedBy ? ' · ' + esc(f.updatedBy) : '') + '</div></div>'
+      + '<button class="btn tiny vault-push" data-name="' + esc(f.name) + '">传到节点</button>'
+      + '<button class="btn tiny vault-del" data-name="' + esc(f.name) + '">移出</button></div>';
+  }).join('');
+}
+
+function loadVault(){
+  if (!bridge || !bridge.vaultInfo) return;
+  bridge.vaultInfo().then(function(v){
+    if (!v || v.ok === false) throw new Error((v && v.message) || '读取共享仓库失败');
+    nodeInfo.vault = v.files || [];
+    $('#vault-dir').textContent = v.dir || '';
+    $('#vault-dir').title = v.dir || '';
+    renderVaultList();
+  }).catch(function(e){
+    $('#vault-list').innerHTML = '<div class="vault-empty">' + esc((e && e.message) || e) + '</div>';
+  });
+}
+
+function renderVaultBotPicker(){
+  var botSel = $('#vault-bot');
+  if (!botSel) return;
+  botSel.innerHTML = state.bots.length
+    ? state.bots.map(function(b){ return '<option value="' + esc(b.id) + '">' + esc(b.name) + '</option>'; }).join('')
+    : '<option value="">（还没有机器人）</option>';
+  fillVaultFiles();
+}
+
+function fillVaultFiles(){
+  var id = $('#vault-bot').value;
+  var b = null;
+  for (var i = 0; i < state.bots.length; i++){ if (state.bots[i].id === id) b = state.bots[i]; }
+  var files = (b && b.files) || [];
+  $('#vault-file').innerHTML = files.length
+    ? files.map(function(f){ return '<option value="' + esc(f.id) + '">' + esc(f.name) + '</option>'; }).join('')
+    : '<option value="">（这个机器人还没有文件）</option>';
+}
+
+function addVaultFile(){
+  if (desktopOnly('共享仓库')) return;
+  var botId = $('#vault-bot').value;
+  var fileId = $('#vault-file').value;
+  if (!botId || !fileId){ toast('先选一个机器人文件'); return; }
+  bridge.vaultAddBotFile({ botId:botId, fileId:fileId }).then(function(r){
+    if (!r || r.ok === false) throw new Error((r && r.message) || '加入失败');
+    toast(r.action === 'conflict' ? ('同名文件已存在，另存为：' + r.name) : ('已加入共享仓库：' + r.name));
+    loadVault();
+  }).catch(function(e){ toast((e && e.message) || e); });
+}
+
+function fleetReportText(rep){
+  var r = rep || {};
+  return '新增 ' + (r.added || []).length + ' · 覆盖 ' + (r.replaced || []).length + ' · 重命名 ' + (r.renamed || []).length
+    + ' · 跳过 ' + (r.skipped || []).length + ' · 现在共 ' + (r.totalBots || 0) + ' 个机器人';
+}
+
+function exportFleet(){
+  if (desktopOnly('导出配置包')) return;
+  bridge.exportFleet({ mode:'config' }).then(function(r){
+    if (!r || r.ok === false) throw new Error((r && r.message) || '导出失败');
+    $('#fleet-status').textContent = '已导出 ' + r.bots + ' 个机器人 → ' + r.path;
+    toast('配置包已导出（不含任何 Key / Token）');
+  }).catch(function(e){
+    $('#fleet-status').textContent = '导出失败：' + ((e && e.message) || e);
+  });
+}
+
+function importFleet(){
+  if (desktopOnly('导入配置包')) return;
+  bridge.importFleet({}).then(function(r){
+    if (!r || r.canceled) return;
+    if (r.ok === false) throw new Error((r && r.message) || '导入失败');
+    if (r.state) applySnapshot(r.state);
+    renderAll();
+    $('#fleet-status').textContent = '导入完成：' + fleetReportText(r.report);
+    toast('配置包已导入');
+  }).catch(function(e){
+    $('#fleet-status').textContent = '导入失败：' + ((e && e.message) || e);
+  });
+}
+
+function pushFleet(){
+  if (desktopOnly('推到节点')) return;
+  if (!nodeInfo.cfg || !nodeInfo.cfg.hasToken){ $('#fleet-status').textContent = '先在上面保存节点地址与令牌'; return; }
+  $('#fleet-status').textContent = '正在推到节点…';
+  bridge.nodePushFleet().then(function(r){
+    if (!r || r.ok === false) throw new Error((r && r.message) || '推送失败');
+    $('#fleet-status').textContent = '已推到节点：' + fleetReportText(r.report);
+    toast('节点上的配置已更新');
+  }).catch(function(e){ $('#fleet-status').textContent = '推送失败：' + ((e && e.message) || e); });
+}
+
+function pullFleet(){
+  if (desktopOnly('从节点拉取')) return;
+  if (!nodeInfo.cfg || !nodeInfo.cfg.hasToken){ $('#fleet-status').textContent = '先在上面保存节点地址与令牌'; return; }
+  $('#fleet-status').textContent = '正在从节点拉取…';
+  bridge.nodePullFleet().then(function(r){
+    if (!r || r.ok === false) throw new Error((r && r.message) || '拉取失败');
+    if (r.state) applySnapshot(r.state);
+    renderAll();
+    $('#fleet-status').textContent = '已从节点拉取：' + fleetReportText(r.report);
+    toast('已合并节点上的配置');
+  }).catch(function(e){ $('#fleet-status').textContent = '拉取失败：' + ((e && e.message) || e); });
+}
+
+function pullVaultFromNode(){
+  if (desktopOnly('从节点同步共享文件')) return;
+  if (!nodeInfo.cfg || !nodeInfo.cfg.hasToken){ toast('先在上面保存节点地址与令牌'); return; }
+  bridge.nodeVaultList().then(function(r){
+    if (!r || r.ok === false) throw new Error((r && r.message) || '读不到节点上的共享文件');
+    var files = (r.files || []);
+    if (!files.length){ toast('节点上的共享仓库还是空的'); return Promise.resolve(); }
+    return files.reduce(function(chain, f){
+      return chain.then(function(){ return bridge.vaultPull(f.name); });
+    }, Promise.resolve()).then(function(){
+      toast('已从节点同步 ' + files.length + ' 个文件（同名冲突会另存一份）');
+      loadVault();
+    });
+  }).catch(function(e){ toast((e && e.message) || e); });
+}
+
+/* ---------- 设置（模型接入） ---------- */
+function openSettings(){
+  rememberFocus();
+  $('#set-key').value = '';
+  $('#set-base').value = cfg.baseUrl || 'https://api.x.ai/v1';
+  $('#set-status').innerHTML = cfg.hasKey
+    ? '当前已配置：<span class="key-hint">'+esc(cfg.apiKeyMasked)+'</span>'+(cfg.source==='env'?'（来自环境变量，保存会覆盖）':'')
+    : '还没有配置 API Key。填好保存后，聊天就走真实模型。';
+  $('#set-status').classList.remove('error');
+  $('#set-mask').classList.remove('hidden');
+  $('#set-key').focus();
+}
+function closeSettings(){ $('#set-mask').classList.add('hidden'); restoreFocus($('#btn-settings')); }
+
+function testConn(){
+  if (!bridge){ $('#set-status').textContent = '浏览器模式下无法测试，请使用桌面版。'; return; }
+  if (settingsBusy) return;
+  settingsBusy = true;
+  var btn = $('#set-test');
+  var saveBtn = $('#set-save');
+  btn.disabled = true;
+  if (saveBtn) saveBtn.disabled = true;
+  btn.textContent = '测试中…';
+  $('#set-status').textContent = '正在连接…';
+  // 先保存当前输入的 base url / key，测试才反映出用户填的值
+  var key = $('#set-key').value.trim();
+  var base = $('#set-base').value.trim();
+  bridge.setConfig({ apiKey: key || undefined, baseUrl: base }).then(function(c){
+    if (c && c.ok === false) throw new Error(c.message || '配置保存失败');
+    cfg = c || cfg;
+    return bridge.testConnection();
+  }).then(function(r){
+    if (!r || r.ok === false) throw new Error((r && r.message) || '连接测试失败');
+    $('#set-status').textContent = '✅ ' + (r.message || '连接成功') + (r.ms ? ' · ' + r.ms + 'ms' : '');
+    renderHeader(); renderConfig();
+  }).catch(function(e){
+    $('#set-status').textContent = '❌ ' + ((e && e.message) || e);
+    $('#set-status').classList.add('error');
+  }).then(function(){
+    btn.disabled = false;
+    btn.textContent = '测试连接';
+    if (saveBtn) saveBtn.disabled = false;
+    settingsBusy = false;
+  });
+}
+
+function saveSettings(){
+  if (!bridge){ toast('浏览器模式不能保存 Key，用桌面版'); return; }
+  if (settingsBusy) return;
+  settingsBusy = true;
+  var key = $('#set-key').value.trim();
+  var base = $('#set-base').value.trim();
+  var btn = $('#set-save');
+  var testBtn = $('#set-test');
+  if (btn){ btn.disabled = true; btn.textContent = '保存中…'; }
+  if (testBtn) testBtn.disabled = true;
+  $('#set-status').classList.remove('error');
+  $('#set-status').textContent = '正在保存…';
+  bridge.setConfig({ apiKey: key || undefined, baseUrl: base }).then(function(c){
+    if (c && c.ok === false) throw new Error(c.message || '配置保存失败');
+    cfg = c || cfg;
+    closeSettings();
+    renderAll();
+    toast(cfg.hasKey ? '已接入模型，聊天走真实调用' : '已保存，但尚未接入模型；不会生成回复');
+  }).catch(function(e){
+    $('#set-status').textContent = '❌ 保存失败：' + ((e && e.message) || e);
+    $('#set-status').classList.add('error');
+    toast('保存失败：' + ((e && e.message) || e));
+  }).then(function(){
+    if (btn){ btn.disabled = false; btn.textContent = '保存'; }
+    if (testBtn) testBtn.disabled = false;
+    settingsBusy = false;
+  });
+}
+
+/* ---------- 通用 ---------- */
+function renderAll(){
+  renderSidebar();
+  if (!state.activeId && state.bots.length) state.activeId = state.bots[0].id;
+  var b = activeBot();
+  $('#empty-state').classList.toggle('hidden', !!b);
+  $('#workspace').classList.toggle('hidden', !b);
+  if (b){
+    renderHeader(); renderChat(); renderConfig();
+    $('#chat-view').classList.toggle('hidden', state.view !== 'chat');
+    $('#space-view').classList.toggle('hidden', state.view !== 'space');
+    if (state.view === 'space') renderSpace();
+    if (b.id !== taskBotId){
+      taskBotId = b.id;
+      taskCache = [];
+      loadTasks(b.id);
+    }
+    refreshTaskStrip();
+  }
+  save();
+}
+
+var toastTimer = null;
+function toast(msg){
+  var t = $('#toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(function(){ t.classList.remove('show'); }, 2400);
+}
+
+function renderModalColors(){
+  $('#m-colors').innerHTML = COLORS.map(function(c){
+    return '<div class="swatch'+(c===state.modalColor?' sel':'')+'" data-c="'+c+'" style="background:'+c+'"></div>';
+  }).join('');
+  Array.prototype.forEach.call($('#m-colors').querySelectorAll('.swatch'), function(el){
+    el.addEventListener('click', function(){
+      state.modalColor = el.dataset.c;
+      renderModalColors();
+    });
+  });
+}
+
+function openModal(){
+  rememberFocus();
+  $('#m-name').value = '';
+  $('#m-persona').value = '';
+  $('#m-model').value = 'grok-4';
+  $('#m-model-custom').value = '';
+  $('#m-model-custom').classList.add('hidden');
+  state.modalColor = COLORS[0];
+  renderModalColors();
+  $('#modal-mask').classList.remove('hidden');
+  $('#m-name').focus();
+}
+function closeModal(){ $('#modal-mask').classList.add('hidden'); restoreFocus($('#btn-new-bot')); }
+
+function createBot(){
+  var name = $('#m-name').value.trim();
+  if (!name){ toast('给机器人起个名字'); return; }
+  var bot = normalizeBot({
+    id: uid(), name: name, color: state.modalColor,
+    model: $('#m-model').value === 'custom' ? ($('#m-model-custom').value.trim() || 'custom') : $('#m-model').value,
+    temperature: 0.7, persona: $('#m-persona').value.trim(),
+    channels: { telegram:{connected:false,token:''} },
+    messages: [], files: [], skills: [],
+    memory: { profile:'', journal:[] },
+    summary: null,
+    createdAt: now()
+  });
+  state.bots.unshift(bot);
+  state.activeId = bot.id;
+  closeModal(); renderAll();
+}
+
+/* ---------- 接入本机智能体 ---------- */
+var agentCache = null;   // 探测结果（打开弹窗时刷新）
+
+function openAgents(){
+  rememberFocus();
+  $('#agent-mask').classList.remove('hidden');
+  renderAgentList();
+}
+function closeAgents(){ $('#agent-mask').classList.add('hidden'); restoreFocus($('#btn-agents')); }
+
+function renderAgentList(){
+  var box = $('#agent-list');
+  if (!box) return;
+  if (!bridge || !bridge.listAgents){
+    box.innerHTML = '<div class="agent-empty">接入本机智能体需要桌面版：浏览器里没有执行本机命令的权限。<br>'
+      + '桌面版会扫描 PATH，把已安装的 ' + (window.AGENT_CATALOG ? window.AGENT_CATALOG.length : '十来个') + ' 种智能体列出来。</div>';
+    return;
+  }
+  if (agentCache){ paintAgents(); return; }
+  box.innerHTML = '<div class="agent-loading">正在探测 PATH 里的智能体…（不安装、不联网）</div>';
+  bridge.listAgents().then(function(r){
+    if (!r || !r.ok){
+      box.innerHTML = '<div class="agent-empty">探测失败：' + esc((r && r.message) || '未知原因') + '</div>';
+      return;
+    }
+    agentCache = r.agents || [];
+    paintAgents();
+  }).catch(function(e){
+    box.innerHTML = '<div class="agent-empty">探测失败：' + esc((e && e.message) || String(e)) + '</div>';
+  });
+}
+
+function paintAgents(){
+  var box = $('#agent-list');
+  var list = (agentCache || []).slice().sort(function(a, b){
+    if (a.installed !== b.installed) return a.installed ? -1 : 1;
+    return a.name.localeCompare(b.name);
+  });
+  if (!list.length){
+    box.innerHTML = '<div class="agent-empty">一个都没探测到。装好之后点「重新检测」。</div>';
+    return;
+  }
+  var have = 0;
+  box.innerHTML = list.map(function(a){
+    if (a.installed) have++;
+    var tags = '<span class="agent-tag' + (a.transports.cli ? ' on' : '') + '">CLI</span>'
+      + '<span class="agent-tag' + (a.transports.acp ? ' on' : '') + '">ACP</span>';
+    return '<div class="agent-row' + (a.installed ? '' : ' dim') + '">'
+      + '<div class="a-main"><div class="a-top"><span class="a-name">' + esc(a.name) + '</span>'
+      + '<span class="a-vendor">' + esc(a.vendor || '') + (a.version ? ' · v' + esc(a.version) : '') + '</span>' + tags + '</div>'
+      + '<div class="a-desc">' + esc(a.desc || '') + '</div>'
+      + (a.installed
+          ? '<div class="a-path">' + esc(a.path) + (a.acpNote ? ' · ' + esc(a.acpNote) : '') + '</div>'
+          : '<div class="a-path">未安装（找不到 ' + esc(a.bin) + '）</div>')
+      + '</div>'
+      + '<div class="a-act">' + (a.installed
+          ? '<button class="btn" data-agent="' + esc(a.id) + '">生成 bot</button>'
+          : '<button class="btn" disabled>不可用</button>') + '</div>'
+      + '</div>';
+  }).join('')
+    + '<div class="agent-loading">探测到 ' + have + ' 个已安装 / 共 ' + list.length + ' 个已知智能体。'
+    + '生成后默认用 CLI；想走 ACP，在右侧「运行方式」里切。</div>';
+
+  Array.prototype.forEach.call(box.querySelectorAll('[data-agent]'), function(el){
+    el.addEventListener('click', function(){ createAgentBot(el.dataset.agent); });
+  });
+}
+
+function createAgentBot(id){
+  var a = null;
+  (agentCache || []).forEach(function(x){ if (x.id === id) a = x; });
+  if (!a || !a.installed){ toast('这个智能体还没装，先把命令装到 PATH 里'); return; }
+  var transport = 'cli';   // CLI 兼容面最广；ACP 在配置里可切
+  var bot = normalizeBot({
+    id: uid(), name: a.name, color: COLORS[state.bots.length % COLORS.length],
+    model: a.id, temperature: 0.6,
+    persona: '你是通过 ' + a.name + ' 接入的常驻助手。回答直接、可执行；不确定就说不确定，不编造。',
+    channels: { telegram:{connected:false,token:''} },
+    messages: [], files: [], skills: [],
+    memory: { profile:'', journal:[] },
+    summary: null,
+    agent: { id: a.id, name: a.name, transport: transport, model: '', acpSupported: !!(a.transports && a.transports.acp) },
+    createdAt: now()
+  });
+  state.bots.unshift(bot);
+  state.activeId = bot.id;
+  save(); closeAgents(); renderAll();
+  toast('已生成「' + a.name + '」专属 bot · ' + (transport === 'acp' ? 'ACP' : 'CLI'));
+}
+
+function wireBridge(){
+  if (!bridge) return;
+  bridge.onDelta(function(p){
+    if (!pending || !p || p.streamId !== pending.id) return;
+    if (!pending.node){
+      if (pending.typing && pending.typing.parentNode) pending.typing.parentNode.removeChild(pending.typing);
+      clearPendingStatus(pending);
+      var d = document.createElement('div');
+      d.className = 'msg bot streaming';
+      $('#messages').appendChild(d);
+      pending.node = d;
+    }
+    pending.text += p.text;
+    pending.node.textContent = pending.text;
+    scrollChat();
+  });
+  bridge.onDone(function(p){
+    if (!pending || !p || p.streamId !== pending.id) return;
+    var cur = pending;
+    pending = null;
+    clearPendingStatus(cur);
+    setBusy(false);
+    var finalText = String(p.text || cur.text || '').trim();
+    if (!finalText) finalText = '（这次没有返回内容）';
+    var bot = botById(cur.botId);
+    if (bot){
+      bot.messages.push({
+        role:'bot', text: finalText, ts: now(),
+        model: p.model || bot.model,
+        usage: p.usage || null,
+        ctx: bot.lastCtx || null
+      });
+      save();
+    }
+    if (cur.node) {
+      cur.node.classList.remove('streaming');
+      fillBubble(cur.node, finalText, metaBits(p.model || (bot && bot.model), p.usage, bot && bot.lastCtx));
+    } else if (state.activeId === cur.botId) {
+      var d = appendMsg('bot', finalText);
+      if (d) fillBubble(d, finalText, metaBits(p.model || (bot && bot.model), p.usage, bot && bot.lastCtx));
+    }
+    scrollChat();
+    maybeSummarize(bot);
+  });
+  bridge.onError(function(p){
+    if (!pending || !p || p.streamId !== pending.id) return;
+    failPending(p.message || '调用失败');
+  });
+  if (bridge.onStatus){
+    bridge.onStatus(function(p){
+      if (!p) return;
+      var botId = p.botId || (pending && p.streamId === pending.id ? pending.botId : '');
+      var statusText = typeof p.status === 'string' ? p.status : '';
+      if (!statusText && p.resumed === true) statusText = 'ACP 会话已恢复';
+      if (!statusText && p.recoveryWarning) statusText = '会话恢复提醒：' + p.recoveryWarning;
+      if (botId && statusText){
+        agentSessionStatus[botId] = statusText;
+        var sessionNode = activeBot() && activeBot().id === botId ? $('#agent-session-status') : null;
+        if (sessionNode) sessionNode.textContent = statusText;
+      }
+      if (!pending || p.streamId !== pending.id) return;
+      if (statusText) setPendingStatus(statusText);
+    });
+  }
+
+  // 派单事件：排队 / 开始 / 结束（结束时会带回消息、产出文件与最新记忆）
+  if (bridge.onTaskUpdate){
+    bridge.onTaskUpdate(function(p){ onTaskUpdate(p); });
+  }
+
+  // 渠道运行时事件：状态变化 / 有消息进出
+  if (bridge.onChannelStatus){
+    bridge.onChannelStatus(function(s){
+      if (!s || !s.botId) return;
+      chStatus[s.botId] = s;
+      if (activeBot() && activeBot().id === s.botId) refreshChannelBadges();
+      renderSidebar();
+    });
+  }
+  if (bridge.onChannelMessage){
+    bridge.onChannelMessage(function(m){
+      if (!m || !m.botId) return;
+      if (m.dir === 'in'){
+        unread[m.botId] = (unread[m.botId] || 0) + 1;
+        toast('Telegram · ' + (m.title || '新会话') + '：' + truncate(String(m.text||''), 36));
+      }
+      if (!bridge.channelStatus) return;
+      bridge.channelStatus().then(function(s){
+        if (s && typeof s === 'object') chStatus = s;
+        refreshChannelBadges();
+        renderSidebar();
+      }).catch(function(){});
+    });
+  }
+}
+
+function init(){
+  $('#m-model').innerHTML = MODELS.map(function(m){
+    return '<option value="'+m.id+'">'+m.label+'</option>';
+  }).join('');
+  $('#m-model').addEventListener('change', function(){
+    $('#m-model-custom').classList.toggle('hidden', this.value !== 'custom');
+    if (this.value === 'custom') $('#m-model-custom').focus();
+  });
+
+  $('#btn-new-bot').addEventListener('click', openModal);
+  $('#empty-new').addEventListener('click', openModal);
+  var agentsBtn = $('#btn-agents');
+  if (agentsBtn) agentsBtn.addEventListener('click', openAgents);
+  $('#agent-close').addEventListener('click', closeAgents);
+  $('#agent-refresh').addEventListener('click', function(){ agentCache = null; renderAgentList(); });
+  $('#agent-mask').addEventListener('click', function(e){ if (e.target === this) closeAgents(); });
+  $('#task-cancel').addEventListener('click', closeTaskModal);
+  $('#task-start').addEventListener('click', submitTask);
+  $('#task-mask').addEventListener('click', function(e){ if (e.target === this) closeTaskModal(); });
+  $('#m-cancel').addEventListener('click', closeModal);
+  $('#m-create').addEventListener('click', createBot);
+  $('#modal-mask').addEventListener('click', function(e){ if (e.target === this) closeModal(); });
+
+  $('#btn-send').addEventListener('click', function(){
+    if (pending) stopStreaming(); else sendMessage();
+  });
+  $('#chat-input').addEventListener('keydown', function(e){
+    if (e.key === 'Enter' && !e.shiftKey){ e.preventDefault(); if (!pending) sendMessage(); }
+  });
+
+  $('#set-node').addEventListener('click', function(){ closeSettings(); openNode(); });
+  $('#set-fleet-export').addEventListener('click', exportFleet);
+  $('#set-fleet-import').addEventListener('click', importFleet);
+
+  $('#node-close').addEventListener('click', closeNode);
+  $('#node-mask').addEventListener('click', function(e){ if (e.target === this) closeNode(); });
+  $('#node-test').addEventListener('click', testNode);
+  $('#node-save').addEventListener('click', saveNode);
+  $('#vault-pick').addEventListener('click', function(){
+    if (desktopOnly('选择共享目录')) return;
+    bridge.vaultPick().then(function(r){
+      if (!r || r.canceled) return;
+      if (r.ok === false) throw new Error(r.message || '选择失败');
+      $('#vault-dir').textContent = r.dir;
+      nodeInfo.vault = r.files || [];
+      renderVaultList();
+      toast('共享仓库已指向 ' + r.dir);
+    }).catch(function(e){ toast((e && e.message) || e); });
+  });
+  $('#vault-sync').addEventListener('click', pullVaultFromNode);
+  $('#vault-add').addEventListener('click', addVaultFile);
+  $('#vault-bot').addEventListener('change', fillVaultFiles);
+  $('#vault-list').addEventListener('click', function(e){
+    var btn = e.target && e.target.closest ? e.target.closest('button') : null;
+    if (!btn) return;
+    var name = btn.getAttribute('data-name');
+    if (btn.classList.contains('vault-del')){
+      bridge.vaultRemove(name).then(function(r){
+        if (!r || r.ok === false) throw new Error((r && r.message) || '移出失败');
+        toast('已移出共享仓库：' + name);
+        loadVault();
+      }).catch(function(err){ toast((err && err.message) || err); });
+      return;
+    }
+    if (btn.classList.contains('vault-push')){
+      if (!nodeInfo.cfg || !nodeInfo.cfg.hasToken){ toast('先在上面配好节点，再往节点传'); return; }
+      btn.disabled = true;
+      bridge.vaultPush(name).then(function(r){
+        if (!r || r.ok === false) throw new Error((r && r.message) || '上传失败');
+        toast('已传到节点：' + (r.name || name));
+      }).catch(function(err){ toast('上传失败：' + ((err && err.message) || err)); })
+        .then(function(){ btn.disabled = false; });
+    }
+  });
+  $('#fleet-export').addEventListener('click', exportFleet);
+  $('#fleet-import').addEventListener('click', importFleet);
+  $('#fleet-push').addEventListener('click', pushFleet);
+  $('#fleet-pull').addEventListener('click', pullFleet);
+
+  $('#set-close').addEventListener('click', closeSettings);
+  $('#set-save').addEventListener('click', saveSettings);
+  $('#set-test').addEventListener('click', testConn);
+  $('#set-mask').addEventListener('click', function(e){ if (e.target === this) closeSettings(); });
+  $('#set-base').addEventListener('keydown', function(e){ if (e.key === 'Enter') saveSettings(); });
+
+  $('#ctx-close').addEventListener('click', closeContext);
+  $('#ctx-mask').addEventListener('click', function(e){ if (e.target === this) closeContext(); });
+
+  document.addEventListener('keydown', function(e){
+    if (e.key !== 'Escape') return;
+    closeSettings();
+    closeContext();
+    closeAgents();
+    closeTaskModal();
+    closeNode();
+    closeModal();
+  });
+  window.addEventListener('beforeunload', flush);
+
+  wireBridge();
+
+  var boot = bridge
+    ? bridge.loadState().then(function(remote){
+        if (remote && remote.recoveryWarning) bootRecoveryWarning = String(remote.recoveryWarning);
+        if (remote && Array.isArray(remote.bots) && remote.bots.length){ applySnapshot(remote); return; }
+        var local = readLocal();
+        if (local){ applySnapshot(local); save(); return; }  // v0.1 数据迁移
+        ensureData();
+      }).catch(function(){
+        var local = readLocal();
+        if (local) applySnapshot(local);
+        ensureData();
+      })
+    : Promise.resolve().then(function(){
+        ensureData();
+      });
+
+  boot.then(function(){
+    if (bridge && bridge.getConfig){
+      return bridge.getConfig().then(function(c){ if (c) cfg = c; }).catch(function(){});
+    }
+  }).then(function(){
+    // 渠道状态以主进程为准（界面可能刚被重启过）
+    if (bridge && bridge.channelStatus){
+      return bridge.channelStatus().then(function(s){ if (s && typeof s === 'object') chStatus = s; }).catch(function(){});
+    }
+  }).then(function(){
+    renderAll();
+    if (bootRecoveryWarning) toast('数据恢复提醒：' + bootRecoveryWarning);
+  }).catch(function(e){
+    document.body.insertAdjacentHTML('beforeend', '<div style="position:fixed;bottom:10px;right:10px;color:#f66;font-size:12px">启动失败：'+esc(String(e && e.message || e))+'</div>');
+  });
+}
+
+if (document.readyState === 'loading'){ document.addEventListener('DOMContentLoaded', init); }
+else { init(); }
+})();
+</script>
+</body>
+</html>

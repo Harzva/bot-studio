@@ -1,0 +1,412 @@
+/**
+ * 执行层派单（dispatch）。
+ *
+ * 定位（产品上最关键的一条）：BOT 是常驻调度层，Codex / Claude 这类单次任务
+ * Agent 是执行层。派单不是「把整段对话再问一遍」，而是按协议只给执行者：
+ *
+ *   任务指令 + 背景摘要 + 相关记忆 + 可用文件 + 工作目录 + 输出格式
+ *
+ * 为什么这么切：常驻助手的特点是会话很长，而执行层一次只该看到「这件事需要
+ * 知道的东西」。整段对话塞过去既贵又噪。摘要与记忆本来就一直在维护，这里直接复用。
+ *
+ * 这个文件只做纯逻辑（拼提示词 / 取结论 / 队列与状态），不碰 fs、不碰 UI：
+ * 落盘由 main.js 注入的 persist，弹事件由 notify。
+ */
+'use strict';
+
+const context = require('./context');
+
+const LIMITS = {
+  keepPerBot: 30,        // 每个 bot 最多留 30 条任务记录（终结态的旧的自动清）
+  maxInstruction: 6000,  // 单条任务指令上限
+  maxOutput: 20000,      // 结果正文入库上限（再长就落文件）
+  timeoutMs: 15 * 60 * 1000,
+  parallel: 2            // 全局同时跑 2 个；同一个 bot 永远只跑 1 个
+};
+
+const STATUS_TEXT = {
+  queued: '排队中',
+  running: '执行中',
+  done: '完成',
+  failed: '失败',
+  canceled: '已取消',
+  interrupted: '中断'
+};
+
+function clip(s, n) {
+  const str = String(s == null ? '' : s);
+  const cap = n || 200;
+  return str.length > cap ? str.slice(0, cap) + '…' : str;
+}
+
+function oneLine(s, n) {
+  return clip(String(s == null ? '' : s).replace(/\s+/g, ' ').trim(), n || 90);
+}
+
+/* ---------------------------- 任务对象 ---------------------------- */
+
+function newTask(input) {
+  const i = input || {};
+  return {
+    id: i.id || 'task_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+    botId: String(i.botId || 'default'),
+    botName: String(i.botName || ''),
+    agentId: String(i.agentId || ''),
+    agentName: String(i.agentName || i.agentId || ''),
+    model: String(i.model || '').slice(0, 120),
+    transport: i.transport === 'acp' ? 'acp' : 'cli',
+    title: clip(oneLine(i.title, 60), 60) || '未命名任务',
+    instruction: clip(String(i.instruction || '').trim(), LIMITS.maxInstruction),
+    prompt: String(i.prompt || ''),
+    cwd: String(i.cwd || ''),
+    attach: Array.isArray(i.attach) ? i.attach.slice(0, 8) : [],
+    status: 'queued',
+    createdAt: i.createdAt || Date.now(),
+    startedAt: 0,
+    endedAt: 0,
+    output: '',
+    error: '',
+    chars: 0,
+    ms: 0,
+    timeoutMs: i.timeoutMs || LIMITS.timeoutMs
+  };
+}
+
+/** 渲染层只该看到这些字段（prompt 可能含记忆，不回传界面） */
+function publicTask(t) {
+  if (!t) return null;
+  return {
+    id: t.id,
+    botId: t.botId,
+    botName: t.botName,
+    agentId: t.agentId,
+    agentName: t.agentName,
+    model: t.model || '',
+    transport: t.transport,
+    title: t.title,
+    instruction: t.instruction,
+    cwd: t.cwd,
+    attach: t.attach,
+    status: t.status,
+    statusText: STATUS_TEXT[t.status] || t.status,
+    createdAt: t.createdAt,
+    startedAt: t.startedAt,
+    endedAt: t.endedAt,
+    chars: t.chars,
+    ms: t.ms,
+    error: t.error,
+    preview: clip(t.output, 400)
+  };
+}
+
+/* ---------------------------- 提示词 ---------------------------- */
+
+/**
+ * 派单的提示词协议。刻意写成「任务书」而不是「聊天」：
+ * 执行层拿到就能动手，不需要反问，也不需要知道整段会话的来龙去脉。
+ */
+function composeDispatchPrompt(opts) {
+  const o = opts || {};
+  const bot = o.bot || {};
+  const task = o.task || {};
+  const files = Array.isArray(o.files) ? o.files : [];
+
+  const lines = [];
+  lines.push('你是「' + (bot.name || task.botName || '常驻机器人') + '」派出的执行者。');
+  lines.push('这是一个单次任务：做完就交，不要客套，不要反问。');
+
+  lines.push('');
+  lines.push('# 任务');
+  lines.push(task.title || '（未命名任务）');
+  lines.push(String(task.instruction || '').trim());
+
+  const persona = String((bot.persona || '')).trim();
+  if (persona) {
+    lines.push('');
+    lines.push('# 派单者的口吻与边界（产出请与之一致）');
+    lines.push(clip(persona, 600));
+  }
+
+  const bg = backgroundText(bot);
+  if (bg) {
+    lines.push('');
+    lines.push('# 背景：这个常驻机器人最近在做什么（摘要，不是原话）');
+    lines.push(bg);
+  }
+
+  const mem = memoryText(bot);
+  if (mem) {
+    lines.push('');
+    lines.push('# 已知的长期记忆（别重复问用户已经说过的事）');
+    lines.push(mem);
+  }
+
+  const skills = (bot.skills || []).filter((s) => s && s.name);
+  if (skills.length) {
+    lines.push('');
+    lines.push('# 这个机器人会的手艺（能复用就复用）');
+    lines.push(skills.map((s) => '- ' + s.name + (s.desc ? '：' + s.desc : '')).join('\n'));
+  }
+
+  if (files.length) {
+    lines.push('');
+    lines.push('# 随任务附上的文件');
+    files.forEach((f) => {
+      const body = clip(String(f.content || ''), 1800);
+      lines.push('## ' + f.name);
+      lines.push(body || '（文件是空的）');
+    });
+  }
+
+  lines.push('');
+  lines.push('# 工作目录');
+  lines.push(task.cwd || '（当前目录）');
+  lines.push('要产出文件就写在这里，路径用相对路径。');
+
+  lines.push('');
+  lines.push('# 输出要求');
+  lines.push('1. 直接动手，不要反问；信息不全就按最合理的假设做，并把假设写进结论。');
+  lines.push('2. 做完在最后用「## 结论」开头写 3 行以内：做了什么、结果或产物在哪、还有什么没做。');
+  lines.push('3. 不要输出过程流水账与客套话，正文只留结果。');
+
+  return lines.join('\n');
+}
+
+/** 背景：优先用滚动摘要；没有就用最近几条对话压成一行行（不搬原文） */
+function backgroundText(bot) {
+  const s = bot && bot.summary;
+  if (s && String(s.text || '').trim()) return clip(String(s.text).trim(), 1600);
+  const msgs = ((bot && bot.messages) || []).filter((m) => m && m.text).slice(-8);
+  if (!msgs.length) return '';
+  return msgs.map((m) => (m.role === 'user' ? '用户：' : '机器人：') + oneLine(m.text, 90)).join('\n');
+}
+
+/** 记忆：profile + 最近 journal（和四层上下文同一口径） */
+function memoryText(bot) {
+  const mem = (bot && bot.memory) || {};
+  const profile = String(mem.profile || '').trim();
+  const journal = (mem.journal || []).filter((j) => j && j.text).slice(-6);
+  const out = [];
+  if (profile) out.push('## 用户画像\n' + clip(profile, 800));
+  if (journal.length) {
+    out.push('## 事件记录\n' + journal.map((j) => '- ' + oneLine(j.text, 120)).join('\n'));
+  }
+  return out.join('\n\n');
+}
+
+/**
+ * 从执行者的输出里取「结论」，用于写进 journal。
+ * 优先「## 结论」段；没有就取最后一段。取不到就退回首行。
+ */
+function pickConclusion(text, max) {
+  const raw = String(text || '').trim();
+  if (!raw) return '';
+  const cap = max || 240;
+
+  const m = raw.match(/(?:^|\n)[ \t]*#{1,4}[ \t]*结论[ \t]*\n([\s\S]*)/);
+  if (m) {
+    let body = m[1];
+    const next = body.search(/\n[ \t]*#{1,4}[ \t]*\S/);
+    if (next >= 0) body = body.slice(0, next);
+    const t = body.replace(/^\s*[-*]\s*/gm, '').trim();
+    if (t) return clip(oneLine(t, cap), cap);
+  }
+
+  const paras = raw.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
+  const last = paras.length ? paras[paras.length - 1] : raw;
+  return clip(oneLine(last, cap), cap);
+}
+
+/* ---------------------------- 任务板 ---------------------------- */
+
+/** 终态任务按 bot 分组，只留最近 keep 条；运行中/排队中的不动 */
+function pruneTasks(tasks, keep) {
+  const cap = keep || LIMITS.keepPerBot;
+  const groups = new Map();
+  (tasks || []).forEach((t) => {
+    if (!t || !t.id) return;
+    const k = t.botId || 'default';
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(t);
+  });
+  const drop = new Set();
+  groups.forEach((list) => {
+    const ended = list
+      .filter((t) => t.status !== 'running' && t.status !== 'queued')
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    ended.slice(cap).forEach((t) => drop.add(t.id));
+  });
+  if (!drop.size) return tasks;
+  return tasks.filter((t) => !drop.has(t.id));
+}
+
+class TaskBoard {
+  /**
+   * @param {object} opts
+   * @param {function} [opts.persist]  把任务数组落盘
+   * @param {function} [opts.notify]   任务变化（第二个参数 {final:true} 表示终结）
+   * @param {function} [opts.runner]   (task, {signal}) => Promise<{text}>
+   */
+  constructor(opts) {
+    const o = opts || {};
+    this.tasks = [];
+    this.limits = Object.assign({}, LIMITS, o.limits || {});
+    this.persist = typeof o.persist === 'function' ? o.persist : function () {};
+    this.notify = typeof o.notify === 'function' ? o.notify : function () {};
+    this.runner = typeof o.runner === 'function' ? o.runner : null;
+    this.live = new Map(); // taskId -> AbortController
+  }
+
+  /**
+   * 恢复上次的队列。上次退出时没跑完的一律如实标成「中断」——
+   * 不静默重跑（会重复产生副作用），也不假装还在跑。
+   */
+  load(list) {
+    const arr = Array.isArray(list) ? list : [];
+    this.tasks = arr
+      .filter((t) => t && t.id && t.botId)
+      .map((t) => Object.assign(newTask({ id: t.id, botId: t.botId }), t));
+    let changed = false;
+    this.tasks.forEach((t) => {
+      if (t.status === 'running' || t.status === 'queued') {
+        t.status = 'interrupted';
+        t.error = t.error || '应用退出，任务没跑完（可复制指令重新派）';
+        t.endedAt = t.endedAt || Date.now();
+        changed = true;
+      }
+    });
+    if (changed) this.save();
+    return this.tasks;
+  }
+
+  list(botId) {
+    return this.tasks
+      .filter((t) => !botId || t.botId === botId)
+      .slice()
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  }
+
+  get(id) {
+    return this.tasks.find((t) => t.id === id) || null;
+  }
+
+  /** 还没结束的任务（渲染层用来画状态条） */
+  active(botId) {
+    return this.tasks.filter((t) => {
+      if (t.status !== 'queued' && t.status !== 'running') return false;
+      return !botId || t.botId === botId;
+    });
+  }
+
+  enqueue(task) {
+    if (!task || !task.id) throw new Error('任务对象不对');
+    const before = this.tasks;
+    this.tasks = pruneTasks(this.tasks.concat(task), this.limits.keepPerBot);
+    try { this.save(); } catch (e) { this.tasks = before; throw e; }
+    this.notify(publicTask(task));
+    this.pump();
+    return task;
+  }
+
+  /** 同时最多 2 个；同一个 bot 一次只跑一个（它的空间/屏幕不该被两个活同时改） */
+  pump() {
+    if (!this.runner) return;
+    for (;;) {
+      // A cancelled runner still owns its workspace until its process settles.
+      if (this.live.size >= this.limits.parallel) return;
+      const busy = new Set(Array.from(this.live.keys()).map((id) => this.get(id)).filter(Boolean).map((t) => t.botId));
+      const next = this.tasks
+        .filter((t) => t.status === 'queued' && !busy.has(t.botId))
+        .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0))[0];
+      if (!next) return;
+      this.start(next);
+    }
+  }
+
+  start(task) {
+    task.status = 'running';
+    task.startedAt = Date.now();
+    task.error = '';
+    const ctrl = new AbortController();
+    this.live.set(task.id, ctrl);
+    try { this.save(); } catch (e) {
+      this.live.delete(task.id);
+      task.status = 'failed'; task.error = '任务状态保存失败，未启动执行器：' + e.message;
+      this.notify(publicTask(task), { final: true });
+      return;
+    }
+    this.notify(publicTask(task));
+
+    Promise.resolve()
+      .then(() => this.runner(task, { signal: ctrl.signal }))
+      .then((res) => this.finish(task.id, null, res))
+      .catch((err) => this.finish(task.id, err));
+  }
+
+  finish(id, err, res) {
+    const t = this.get(id);
+    if (!t) return;
+    this.live.delete(id);
+    t.endedAt = Date.now();
+    t.ms = t.endedAt - (t.startedAt || t.endedAt);
+
+    // 取消是用户意图，不是失败：先被 cancel() 标过就保持 canceled
+    if (t.status === 'canceled') {
+      try { this.save(); } catch (e) { this.lastError = e.message; }
+      setImmediate(() => this.pump());
+      return;
+    }
+    if (err) {
+      t.status = 'failed';
+      t.error = clip(err.message || String(err), 800);
+      t.output = '';
+    } else {
+      const text = String((res && res.text) || '').trim();
+      t.status = text ? 'done' : 'failed';
+      t.output = clip(text, this.limits.maxOutput);
+      t.chars = t.output.length;
+      if (!text) t.error = t.error || '执行者没有返回任何内容';
+    }
+    try { this.save(); } catch (e) { t.status = 'failed'; t.error = '结果保存失败：' + e.message; this.lastError = e.message; }
+    try { this.notify(publicTask(t), { final: true }); } catch (e) { this.lastError = e.message; }
+    setImmediate(() => this.pump());
+  }
+
+  cancel(id) {
+    const t = this.get(id);
+    if (!t) return { ok: false, message: '没有这个任务' };
+    if (t.status !== 'queued' && t.status !== 'running') {
+      return { ok: false, message: '这个任务已经结束了' };
+    }
+    const wasQueued = t.status === 'queued';
+    t.status = 'canceled';
+    t.endedAt = Date.now();
+    const ctrl = this.live.get(id);
+    if (ctrl) {
+      try { ctrl.abort(); } catch (e) {}
+    }
+    this.save();
+    this.notify(publicTask(t), { final: true });
+    if (wasQueued) setImmediate(() => this.pump());
+    return { ok: true, task: publicTask(t) };
+  }
+
+  save() {
+    const result = this.persist(this.tasks);
+    if (result === false || (result && result.ok === false)) throw new Error((result && result.message) || '无法保存任务记录');
+  }
+}
+
+module.exports = {
+  LIMITS,
+  STATUS_TEXT,
+  newTask,
+  publicTask,
+  composeDispatchPrompt,
+  backgroundText,
+  memoryText,
+  pickConclusion,
+  pruneTasks,
+  TaskBoard,
+  clip
+};

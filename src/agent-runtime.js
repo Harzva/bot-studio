@@ -1,0 +1,238 @@
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const { AcpClient, runAgent, findBin } = require('./agents');
+
+const stopped = () => new Error('已停止');
+const stable = (value) => {
+  if (Array.isArray(value)) return value.map(stable);
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.keys(value).sort().map((key) => [key, stable(value[key])]));
+};
+
+/**
+ * Persistent conversation ownership for ACP; CLI is deliberately one-shot.
+ * The file contains identifiers and provider/cwd metadata, never prompts, output,
+ * credentials or environment variables. ACP session/load may replay history; its
+ * replay is suppressed here, so callers receive only this turn's new text.
+ */
+class AgentRuntime {
+  constructor(opts = {}) {
+    this.dir = opts.dir;
+    this.file = this.dir ? path.join(this.dir, 'agent-sessions.json') : null;
+    this.Client = opts.AcpClient || AcpClient;
+    this.runAgent = opts.runAgent || runAgent;
+    this.clientOptions = opts.clientOptions || {};
+    this.sessions = new Map();
+    this.queues = new Map();
+    this.operations = new Set();
+    this.saved = Object.create(null);
+    this.closed = false;
+    this.loadWarning = '';
+    if (this.file) {
+      try {
+        const stat = fs.statSync(this.file);
+        if (stat.size > 1024 * 1024) throw new Error('会话索引超过上限');
+        const data = JSON.parse(fs.readFileSync(this.file, 'utf8'));
+        if (!data || data.version !== 1 || !data.sessions || typeof data.sessions !== 'object') throw new Error('会话索引格式无效');
+        for (const [key, value] of Object.entries(data.sessions)) {
+          if (value && typeof value.sessionId === 'string' && typeof value.provider === 'string' && typeof value.cwd === 'string') {
+            this.saved[key] = { sessionId: value.sessionId, provider: value.provider, cwd: value.cwd };
+          }
+        }
+      } catch (e) { if (e.code !== 'ENOENT') this.loadWarning = '会话索引无法读取，使用新会话：' + e.message; }
+    }
+  }
+
+  persist() {
+    if (!this.file) return;
+    fs.mkdirSync(this.dir, { recursive: true, mode: 0o700 });
+    const temporary = this.file + '.' + process.pid + '.' + crypto.randomBytes(6).toString('hex') + '.tmp';
+    try {
+      fs.writeFileSync(temporary, JSON.stringify({ version: 1, sessions: this.saved }, null, 2), { mode: 0o600, flag: 'wx' });
+      fs.renameSync(temporary, this.file);
+    } finally { try { fs.unlinkSync(temporary); } catch (e) {} }
+  }
+
+  status(sessionKey) {
+    const state = this.sessions.get(sessionKey);
+    const saved = this.saved[sessionKey];
+    return { sessionId: (state && state.sessionId) || (saved && saved.sessionId) || null,
+      provider: (state && state.provider) || (saved && saved.provider) || null,
+      cwd: (state && state.cwd) || (saved && saved.cwd) || null,
+      active: !!(state && !state.client.closed),
+      queued: [...this.operations].filter((op) => op.key === sessionKey).length };
+  }
+
+  run(opts = {}) {
+    if (this.closed) return Promise.reject(new Error('智能体运行时已关闭'));
+    if (typeof opts.sessionKey !== 'string' || !opts.sessionKey) return Promise.reject(new Error('没有指定 sessionKey'));
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    if (opts.signal) {
+      if (opts.signal.aborted) controller.abort();
+      else opts.signal.addEventListener('abort', abort, { once: true });
+    }
+    const operation = { key: opts.sessionKey, controller, started: false };
+    this.operations.add(operation);
+    const previous = this.queues.get(opts.sessionKey) || Promise.resolve();
+    const work = previous.catch(() => {}).then(() => {
+      if (controller.signal.aborted || this.closed) throw stopped();
+      operation.started = true;
+      return this.execute({ ...opts, signal: controller.signal });
+    });
+    const tail = work.catch(() => {});
+    this.queues.set(opts.sessionKey, tail);
+    const settled = work.finally(() => {
+      this.operations.delete(operation);
+      if (opts.signal) opts.signal.removeEventListener('abort', abort);
+      if (this.queues.get(opts.sessionKey) === tail) this.queues.delete(opts.sessionKey);
+    });
+    operation.promise = settled;
+    // An aborted queued request must finish promptly even while the preceding
+    // turn is waiting on an agent. It is still retained in the internal queue.
+    const cancelled = new Promise((resolve, reject) => {
+      const listener = () => { if (!operation.started) reject(stopped()); };
+      operation.abortListener = listener;
+      controller.signal.addEventListener('abort', listener, { once: true });
+      if (controller.signal.aborted) listener();
+    });
+    return Promise.race([settled, cancelled]).finally(() => controller.signal.removeEventListener('abort', operation.abortListener));
+  }
+
+  async execute(opts) {
+    const { sessionKey, spec, signal } = opts;
+    if (!spec) throw new Error('没有指定智能体');
+    if (typeof opts.prompt !== 'string' || !opts.prompt.trim()) throw new Error('提示词是空的');
+    const transport = opts.transport === 'acp' ? 'acp' : 'cli';
+    const cwd = fs.realpathSync(path.resolve(opts.cwd || process.cwd()));
+    if (!fs.statSync(cwd).isDirectory()) throw new Error('工作目录无效');
+    const bin = opts.bin || findBin(spec.bin, opts.pathEnv || process.env.PATH) || spec.bin;
+    // Include all spec fields and the actual executable, so changing a preset,
+    // arguments, transport or directory cannot attach to an unrelated session.
+    const provider = crypto.createHash('sha256').update(JSON.stringify(stable({ spec, bin, transport, cwd }))).digest('hex');
+    const status = (message) => { if (typeof opts.onStatus === 'function') opts.onStatus(message); };
+    if (this.loadWarning) { status(this.loadWarning); this.loadWarning = ''; }
+    let state = this.sessions.get(sessionKey);
+    const saved = this.saved[sessionKey];
+    if ((state && state.provider !== provider) || (saved && saved.provider !== provider)) {
+      if (state) await state.client.close();
+      state = null;
+      this.sessions.delete(sessionKey);
+      delete this.saved[sessionKey];
+      this.persist();
+      status('智能体配置或工作目录已变更，创建独立会话');
+    }
+    if (signal.aborted) throw stopped();
+    if (transport === 'cli') {
+      if (state) { await state.client.close(); this.sessions.delete(sessionKey); }
+      return this.runAgent({ ...opts, cwd, bin });
+    }
+    if (!spec.acp) throw new Error(spec.name + ' 没有配置 ACP 方式');
+    let sessionMode = 'new';
+    let resumed = false;
+    let text = '';
+    let outputBytes = 0;
+    let deliver = false;
+    const maxOutputBytes = opts.maxOutputBytes || 8 * 1024 * 1024;
+    const onUpdate = (update) => {
+      if (!deliver || signal.aborted) return;
+      if (update.text) {
+        outputBytes += Buffer.byteLength(update.text);
+        if (outputBytes > maxOutputBytes) throw new Error('智能体输出超过上限');
+        text += update.text;
+        if (typeof opts.onDelta === 'function') opts.onDelta(update.text);
+      }
+      if (update.status) status(update.status);
+    };
+    if (state && state.client.closed) { await state.client.close(); this.sessions.delete(sessionKey); state = null; }
+    if (!state) {
+      const client = new this.Client({ ...this.clientOptions, ...opts, bin, cwd, args: spec.acp.args || [], onUpdate });
+      state = { client, provider, cwd, sessionId: null };
+      this.sessions.set(sessionKey, state);
+    } else {
+      state.client.onUpdate = onUpdate;
+      state.client.onPermission = opts.onPermission;
+      resumed = true;
+      sessionMode = 'reused';
+    }
+    const client = state.client;
+    const onAbort = () => { client.cancel(state.sessionId); client.close(stopped()).catch(() => {}); };
+    signal.addEventListener('abort', onAbort, { once: true });
+    const timeoutMs = opts.timeoutMs || 180000;
+    const timer = setTimeout(() => client.close(new Error('智能体超时')).catch(() => {}), timeoutMs);
+    try {
+      if (signal.aborted) throw stopped();
+      if (!client.started) {
+        await client.start();
+        const init = await client.initialize(timeoutMs);
+        if (signal.aborted) throw stopped();
+        const prior = this.saved[sessionKey];
+        if (prior && prior.provider === provider && init.agentCapabilities && init.agentCapabilities.loadSession === true) {
+          status('正在恢复 ACP 历史会话');
+          try {
+            state.sessionId = await client.loadSession(prior.sessionId, cwd, timeoutMs);
+            resumed = true;
+            sessionMode = 'loaded';
+            status('ACP 历史会话已恢复');
+          } catch (e) {
+            if (signal.aborted || client.closed) throw e;
+            delete this.saved[sessionKey];
+            this.persist();
+            status('ACP 会话恢复失败，创建新会话：' + e.message);
+          }
+        } else if (prior) status('智能体未声明 loadSession 支持，创建新会话');
+        if (!state.sessionId) {
+          state.sessionId = await client.newSession(cwd, timeoutMs);
+          status('ACP 新会话已创建');
+        }
+        if (signal.aborted) throw stopped();
+        this.saved[sessionKey] = { sessionId: state.sessionId, provider, cwd };
+        this.persist();
+      } else status('继续使用 ACP 当前会话');
+      if (signal.aborted) throw stopped();
+      deliver = true;
+      // A prompt is submitted exactly once. Errors never trigger an automatic
+      // retry because an agent may already have executed effects for this turn.
+      const result = await client.prompt(state.sessionId, opts.prompt, timeoutMs);
+      if (signal.aborted || (result && result.stopReason === 'cancelled')) throw stopped();
+      if (!text.trim()) throw new Error('ACP 智能体没有返回文本');
+      return { text, model: spec.name + ' · ACP', transport, sessionId: state.sessionId, resumed, sessionMode };
+    } catch (e) {
+      await client.close(e);
+      if (this.sessions.get(sessionKey) === state) this.sessions.delete(sessionKey);
+      throw e;
+    } finally {
+      deliver = false;
+      clearTimeout(timer);
+      signal.removeEventListener('abort', onAbort);
+      client.onUpdate = () => {};
+      client.onPermission = undefined;
+    }
+  }
+
+  async reset(sessionKey) {
+    const operations = [...this.operations].filter((op) => op.key === sessionKey);
+    operations.forEach((op) => op.controller.abort());
+    const state = this.sessions.get(sessionKey);
+    this.sessions.delete(sessionKey);
+    delete this.saved[sessionKey];
+    this.persist();
+    if (state) await state.client.close();
+    await Promise.allSettled(operations.map((op) => op.promise));
+  }
+
+  async closeAll() {
+    this.closed = true;
+    const operations = [...this.operations];
+    operations.forEach((operation) => operation.controller.abort());
+    const clients = [...this.sessions.values()].map((state) => state.client);
+    this.sessions.clear();
+    await Promise.all(clients.map((client) => client.close()));
+    await Promise.allSettled(operations.map((operation) => operation.promise));
+  }
+}
+
+module.exports = { AgentRuntime };

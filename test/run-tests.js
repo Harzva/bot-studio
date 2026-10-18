@@ -1,0 +1,53 @@
+#!/usr/bin/env node
+/**
+ * 单元测试入口：node test/run-tests.js
+ * 覆盖四层上下文组装 + 模型调用层 + Telegram 客户端 + 渠道运行时 + 虚拟屏幕 + 异构智能体 + 派单队列
+ *    + 共享仓库 + Fleet 配置包 + 凭据网关 + 自托管节点 + Tailscale 探路
+ * （全部打本地假服务器，不花 token、不联网）
+ */
+'use strict';
+
+const contextTest = require('./context.test');
+const llmTest = require('./llm.test');
+const telegramTest = require('./telegram.test');
+const channelTest = require('./channel-hub.test');
+const screenTest = require('./screen.test');
+const agentsTest = require('./agents.test');
+const tasksTest = require('./tasks.test');
+const runtimeTest = require('./agent-runtime.test');
+const releaseTest = require('./release.test');
+const environmentTest = require('./environment.test');
+const vaultTest = require('./vault.test');
+const fleetTest = require('./fleet.test');
+const keysTest = require('./keys.test');
+const nodeTest = require('./node.test');
+const tailscaleTest = require('./tailscale.test');
+const remoteTest = require('./remote.test');
+
+(async () => {
+  let all = [];
+  all = all.concat(contextTest.run());
+  all = all.concat(await llmTest.run());
+  all = all.concat(await telegramTest.run());
+  all = all.concat(await channelTest.run());
+  all = all.concat(await screenTest.run());
+  all = all.concat(await agentsTest.run());
+  all = all.concat(await tasksTest.run());
+  all = all.concat(await runtimeTest.run());
+  all = all.concat(await releaseTest.run());
+  all = all.concat(await environmentTest.run());
+  all = all.concat(await vaultTest.run());
+  all = all.concat(await fleetTest.run());
+  all = all.concat(await keysTest.run());
+  all = all.concat(await nodeTest.run());
+  all = all.concat(await tailscaleTest.run());
+  all = all.concat(await remoteTest.run());
+
+  const fails = all.filter((r) => r.startsWith('FAIL'));
+  console.log(all.join('\n'));
+  console.log('\n' + (all.length - fails.length) + '/' + all.length + ' passed');
+  if (fails.length) process.exit(1);
+})().catch((e) => {
+  console.error('FATAL', e);
+  process.exit(2);
+});

@@ -1,0 +1,349 @@
+/**
+ * 派单层测试。
+ * 重点不是「能跑」，而是协议对不对：给执行者的到底是「任务 + 摘要 + 记忆」，
+ * 还是把整段会话倒过去；以及队列/取消/中断恢复这些会咬人的地方。
+ */
+'use strict';
+
+const assert = require('assert');
+
+const {
+  LIMITS, newTask, publicTask, composeDispatchPrompt, backgroundText, memoryText,
+  pickConclusion, pruneTasks, TaskBoard
+} = require('../src/tasks');
+
+function tick(ms) {
+  return new Promise((r) => setTimeout(r, ms || 0));
+}
+
+function deferred() {
+  let resolve, reject;
+  const p = new Promise((res, rej) => { resolve = res; reject = rej; });
+  return { promise: p, resolve, reject };
+}
+
+function makeBot(extra) {
+  return Object.assign({
+    id: 'bot_t1',
+    name: '调研员',
+    persona: '你是我的调研助手，回答要短、要有出处。',
+    skills: [{ name: '竞品调研', desc: '按定价/功能/渠道对比' }],
+    memory: {
+      profile: '用户是某景区项目的 CTO，关心获客成本。',
+      journal: [{ ts: Date.now(), text: '上周定了三家竞品作为对标' }]
+    },
+    summary: { upTo: 40, text: '用户在筹备一个景区 AI 导览产品，正在做竞品调研。' },
+    messages: [
+      { role: 'user', text: '这是一段很长的历史原话，里面有很多细节，不应该整段出现在派单提示词里。'.repeat(6) },
+      { role: 'bot', text: '收到，我先把竞品列出来。' }
+    ],
+    files: [{ id: 'f1', name: '竞品.md', content: 'A 家 199 元，B 家 299 元。' }]
+  }, extra || {});
+}
+
+function makeTask(bot, extra) {
+  return newTask(Object.assign({
+    botId: bot.id,
+    botName: bot.name,
+    agentId: 'codex',
+    agentName: 'Codex',
+    title: '对比三家竞品定价',
+    instruction: '把 A/B/C 三家的定价整理成表格，写到 price.md',
+    cwd: '/tmp/work'
+  }, extra || {}));
+}
+
+async function run() {
+  const results = [];
+  async function check(name, fn) {
+    try {
+      await fn();
+      results.push('PASS | ' + name);
+    } catch (e) {
+      results.push('FAIL | ' + name + ' → ' + (e && e.message));
+    }
+  }
+
+  /* ---------------- 提示词协议 ---------------- */
+
+  await check('提示词：任务名与指令都在，并且明确是「单次任务」', async () => {
+    const bot = makeBot();
+    const p = composeDispatchPrompt({ bot, task: makeTask(bot) });
+    assert.ok(p.indexOf('对比三家竞品定价') >= 0);
+    assert.ok(p.indexOf('把 A/B/C 三家的定价整理成表格') >= 0);
+    assert.ok(/单次任务/.test(p), '要说明这是单次任务');
+    assert.ok(p.indexOf('# 任务') >= 0 && p.indexOf('# 输出要求') >= 0);
+  });
+
+  await check('提示词：不把整段历史原话倒过去（只带摘要）', async () => {
+    const bot = makeBot();
+    const p = composeDispatchPrompt({ bot, task: makeTask(bot) });
+    assert.ok(p.indexOf('正在做竞品调研') >= 0, '摘要要在');
+    assert.ok(p.indexOf('不应该整段出现在派单提示词里') < 0, '历史原话不该整段出现');
+    assert.ok(p.length < 3000, '提示词不该被历史撑大：' + p.length);
+  });
+
+  await check('提示词：带人设、技能、工作目录', async () => {
+    const bot = makeBot();
+    const p = composeDispatchPrompt({ bot, task: makeTask(bot) });
+    assert.ok(p.indexOf('调研助手') >= 0);
+    assert.ok(p.indexOf('竞品调研') >= 0);
+    assert.ok(p.indexOf('/tmp/work') >= 0);
+  });
+
+  await check('提示词：记忆（画像 + journal）进提示词', async () => {
+    const bot = makeBot();
+    const p = composeDispatchPrompt({ bot, task: makeTask(bot) });
+    assert.ok(p.indexOf('景区项目的 CTO') >= 0);
+    assert.ok(p.indexOf('三家竞品作为对标') >= 0);
+  });
+
+  await check('提示词：附件文件内容进提示词，超长截断', async () => {
+    const bot = makeBot();
+    const p = composeDispatchPrompt({
+      bot,
+      task: makeTask(bot),
+      files: [{ name: '长文.md', content: 'x'.repeat(5000) }]
+    });
+    assert.ok(p.indexOf('长文.md') >= 0);
+    assert.ok(p.length < 5000 + 2000, '文件要被截断：' + p.length);
+  });
+
+  await check('提示词：没有摘要时退化成「一行一条」，不是原话', async () => {
+    const long = '很长的原话'.repeat(60);
+    const bot = makeBot({ summary: null, messages: [{ role: 'user', text: long }] });
+    const bg = backgroundText(bot);
+    assert.ok(bg.length < 200, '压缩后不该很长：' + bg.length);
+    assert.ok(bg.indexOf('…') >= 0, '要能看出被截断');
+  });
+
+  await check('提示词：记忆为空时不硬凑段落', async () => {
+    assert.strictEqual(memoryText({ memory: { profile: '', journal: [] } }), '');
+    assert.strictEqual(memoryText({}), '');
+  });
+
+  /* ---------------- 结论提取 ---------------- */
+
+  await check('结论：优先取「## 结论」段', async () => {
+    const out = '干了一堆活。\n\n## 结论\n定价已完成，见 price.md\n还有一家没查到\n\n## 备注\n别的';
+    const c = pickConclusion(out, 200);
+    assert.ok(c.indexOf('price.md') >= 0, c);
+    assert.ok(c.indexOf('别的') < 0, '不能把下一段也吞进来：' + c);
+  });
+
+  await check('结论：没有结论段就取最后一段', async () => {
+    const c = pickConclusion('第一段。\n\n最后一段才是结果。', 100);
+    assert.ok(/最后一段才是结果/.test(c), c);
+  });
+
+  await check('结论：空输出返回空串（不编）', async () => {
+    assert.strictEqual(pickConclusion('', 100), '');
+    assert.strictEqual(pickConclusion(null, 100), '');
+  });
+
+  /* ---------------- 任务对象 ---------------- */
+
+  await check('任务：默认排队、标题裁剪、id 唯一', async () => {
+    const a = newTask({ botId: 'b1', title: '  ' });
+    const b = newTask({ botId: 'b1', title: 'x' });
+    assert.strictEqual(a.status, 'queued');
+    assert.strictEqual(a.title, '未命名任务');
+    assert.notStrictEqual(a.id, b.id);
+    const long = newTask({ botId: 'b1', title: 'y'.repeat(200) });
+    assert.ok(long.title.length <= 61, '标题要裁剪：' + long.title.length);
+  });
+
+  await check('任务：publicTask 不回传 prompt（里面可能有记忆）', async () => {
+    const t = newTask({ botId: 'b1', title: 't', instruction: 'i' });
+    t.prompt = '里面有用户记忆';
+    const pub = publicTask(t);
+    assert.strictEqual(pub.prompt, undefined);
+    assert.ok(!JSON.stringify(pub).includes('用户记忆'));
+    assert.strictEqual(pub.statusText, '排队中');
+  });
+
+  /* ---------------- 队列 ---------------- */
+
+  await check('队列：同一个 bot 同时只跑一个', async () => {
+    const started = [];
+    const gates = {};
+    const board = new TaskBoard({
+      runner: (t) => { started.push(t.id); gates[t.id] = deferred(); return gates[t.id].promise; }
+    });
+    const a = newTask({ botId: 'b1', title: 'A' });
+    const b = newTask({ botId: 'b1', title: 'B', createdAt: a.createdAt + 1 });
+    board.enqueue(a);
+    board.enqueue(b);
+    await tick(10);
+    assert.deepStrictEqual(started, [a.id], '只该先跑 A：' + JSON.stringify(started));
+    assert.strictEqual(board.get(b.id).status, 'queued');
+    gates[a.id].resolve({ text: 'done A' });
+    await tick(10);
+    assert.deepStrictEqual(started, [a.id, b.id], 'A 完了才轮到 B');
+    gates[b.id].resolve({ text: 'done B' });
+    await tick(10);
+  });
+
+  await check('队列：不同 bot 可以并行（上限 2）', async () => {
+    const started = [];
+    const board = new TaskBoard({
+      runner: (t) => { started.push(t.botId); return new Promise(() => {}); }
+    });
+    board.enqueue(newTask({ botId: 'b1', title: 'A' }));
+    board.enqueue(newTask({ botId: 'b2', title: 'B' }));
+    board.enqueue(newTask({ botId: 'b3', title: 'C' }));
+    await tick(10);
+    assert.deepStrictEqual(started.sort(), ['b1', 'b2']);
+    assert.strictEqual(board.active().length, 3, '三个都还没结束');
+    assert.strictEqual(board.list('b3')[0].status, 'queued');
+  });
+
+  await check('队列：先派先跑（FIFO）', async () => {
+    const order = [];
+    const board = new TaskBoard({
+      runner: (t) => { order.push(t.title); return Promise.resolve({ text: 'ok' }); }
+    });
+    board.enqueue(newTask({ botId: 'b1', title: 'first', createdAt: 1 }));
+    board.enqueue(newTask({ botId: 'b1', title: 'second', createdAt: 2 }));
+    await tick(20);
+    assert.deepStrictEqual(order, ['first', 'second']);
+  });
+
+  /* ---------------- 结果与失败 ---------------- */
+
+  await check('结果：完成后状态 done，正文入库、时长有值', async () => {
+    const board = new TaskBoard({ runner: () => Promise.resolve({ text: '产出：price.md' }) });
+    const t = newTask({ botId: 'b1', title: 'A' });
+    board.enqueue(t);
+    await tick(20);
+    const got = board.get(t.id);
+    assert.strictEqual(got.status, 'done');
+    assert.ok(got.output.indexOf('price.md') >= 0);
+    assert.ok(got.endedAt >= got.startedAt);
+    assert.ok(got.chars > 0);
+  });
+
+  await check('结果：执行者报错 → failed，错误原文保留', async () => {
+    const board = new TaskBoard({ runner: () => Promise.reject(new Error('codex 退出（code 1）')) });
+    const t = newTask({ botId: 'b1', title: 'A' });
+    board.enqueue(t);
+    await tick(20);
+    const got = board.get(t.id);
+    assert.strictEqual(got.status, 'failed');
+    assert.ok(/code 1/.test(got.error), got.error);
+  });
+
+  await check('结果：空输出算失败，不假装完成', async () => {
+    const board = new TaskBoard({ runner: () => Promise.resolve({ text: '   ' }) });
+    const t = newTask({ botId: 'b1', title: 'A' });
+    board.enqueue(t);
+    await tick(20);
+    assert.strictEqual(board.get(t.id).status, 'failed');
+    assert.ok(/没有返回/.test(board.get(t.id).error));
+  });
+
+  await check('取消：跑着的任务变 canceled，不会被迟到的失败覆盖', async () => {
+    let abortSignal = null;
+    const gate = deferred();
+    const board = new TaskBoard({
+      runner: (t, ctx) => { abortSignal = ctx.signal; return gate.promise; }
+    });
+    const t = newTask({ botId: 'b1', title: 'A' });
+    board.enqueue(t);
+    await tick(10);
+    board.cancel(t.id);
+    assert.strictEqual(board.get(t.id).status, 'canceled');
+    assert.ok(abortSignal && abortSignal.aborted, '要真的把中止信号传下去');
+    gate.reject(new Error('被杀了'));
+    await tick(10);
+    assert.strictEqual(board.get(t.id).status, 'canceled', '取消不是失败');
+  });
+
+  await check('取消：排队中的任务不会被执行', async () => {
+    const started = [];
+    const board = new TaskBoard({
+      runner: (t) => { started.push(t.title); return new Promise(() => {}); }
+    });
+    const a = newTask({ botId: 'b1', title: 'A' });
+    const b = newTask({ botId: 'b1', title: 'B', createdAt: a.createdAt + 1 });
+    board.enqueue(a);
+    board.enqueue(b);
+    await tick(10);
+    board.cancel(b.id);
+    assert.strictEqual(board.get(b.id).status, 'canceled');
+    assert.deepStrictEqual(started, ['A']);
+  });
+
+  await check('取消：已经结束的任务给出明确拒绝', async () => {
+    const board = new TaskBoard({ runner: () => Promise.resolve({ text: 'ok' }) });
+    const t = newTask({ botId: 'b1', title: 'A' });
+    board.enqueue(t);
+    await tick(20);
+    const r = board.cancel(t.id);
+    assert.strictEqual(r.ok, false);
+    assert.ok(/已经结束/.test(r.message));
+  });
+
+  /* ---------------- 持久化 / 恢复 ---------------- */
+
+  await check('恢复：上次没跑完的标成 interrupted，不静默重跑', async () => {
+    const saved = [];
+    const board = new TaskBoard({ runner: () => Promise.resolve({ text: 'ok' }), persist: (l) => saved.push(l) });
+    board.load([
+      { id: 't1', botId: 'b1', title: '跑着的', status: 'running', createdAt: 1 },
+      { id: 't2', botId: 'b1', title: '排队的', status: 'queued', createdAt: 2 },
+      { id: 't3', botId: 'b1', title: '完成的', status: 'done', output: 'x', createdAt: 3 }
+    ]);
+    assert.strictEqual(board.get('t1').status, 'interrupted');
+    assert.strictEqual(board.get('t2').status, 'interrupted');
+    assert.strictEqual(board.get('t3').status, 'done');
+    assert.ok(/没跑完/.test(board.get('t1').error));
+    assert.ok(saved.length >= 1, '恢复后要落盘');
+  });
+
+  await check('落盘：每次状态变化都会 persist', async () => {
+    let writes = 0;
+    const board = new TaskBoard({
+      runner: () => Promise.resolve({ text: 'ok' }),
+      persist: () => { writes++; }
+    });
+    const t = newTask({ botId: 'b1', title: 'A' });
+    board.enqueue(t);        // 入队 1 次
+    await tick(20);          // 开始 + 结束各 1 次
+    assert.ok(writes >= 2, '至少要写几次：' + writes);
+  });
+
+  await check('清理：每个 bot 只留最近 N 条终结态，进行中的不动', async () => {
+    const list = [];
+    for (let i = 0; i < 8; i++) {
+      list.push({ id: 'old' + i, botId: 'b1', status: 'done', createdAt: i });
+    }
+    list.push({ id: 'run1', botId: 'b1', status: 'running', createdAt: 100 });
+    const kept = pruneTasks(list, 3);
+    const ids = kept.map((t) => t.id);
+    assert.ok(ids.includes('run1'), '进行中的不能被清掉');
+    assert.deepStrictEqual(ids.filter((x) => x.indexOf('old') === 0).sort(), ['old5', 'old6', 'old7']);
+  });
+
+  await check('事件：终结时 notify 带 final 标记', async () => {
+    const events = [];
+    const board = new TaskBoard({
+      runner: () => Promise.resolve({ text: 'ok' }),
+      notify: (t, extra) => events.push({ status: t.status, final: !!(extra && extra.final) })
+    });
+    board.enqueue(newTask({ botId: 'b1', title: 'A' }));
+    await tick(20);
+    assert.ok(events.some((e) => e.status === 'queued' && !e.final));
+    assert.ok(events.some((e) => e.status === 'running' && !e.final));
+    assert.ok(events.some((e) => e.status === 'done' && e.final));
+  });
+
+  await check('上限：指令超长会被裁掉（避免把整篇文档塞进 argv）', async () => {
+    const t = newTask({ botId: 'b1', title: 'A', instruction: 'x'.repeat(LIMITS.maxInstruction + 500) });
+    assert.ok(t.instruction.length <= LIMITS.maxInstruction + 1);
+  });
+
+  return results;
+}
+
+module.exports = { run };

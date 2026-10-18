@@ -1,0 +1,245 @@
+/**
+ * 四层上下文组装（纯函数，主进程与渲染层共用）
+ *
+ * 设计目标：不把整段对话无限加长，每次请求按需组装四层：
+ *   1. 人设卡 / 技能卡     —— 人格一致性，必带
+ *   2. 记忆层             —— profile（长期画像）+ journal（事件日志）
+ *   3. 滚动摘要           —— 更早对话折叠成摘要，随对话更新
+ *   4. 按需再读           —— 被折叠的原文细节、被引用的文件内容
+ *
+ * 用法（Node）：const ctx = require('./context'); ctx.assemble(bot)
+ * 用法（浏览器）：<script src="../src/context.js"> → window.GrokContext
+ */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.GrokContext = factory();
+})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+  'use strict';
+
+  var DEFAULTS = {
+    windowTurns: 12,     // 最近保留原文的消息条数
+    charBudget: 9000,    // 最近原文的字符预算
+    fileBudget: 1800,    // 单个被引用文件注入的最大字符数
+    journalLimit: 6,     // journal 注入条数
+    digestChars: 900     // 本地降级摘要的最大字符数
+  };
+
+  // 中文/日文等按字计，拉丁按 ~3.6 字符 1 token 粗估
+  function estTokens(s) {
+    if (!s) return 0;
+    var str = String(s);
+    var cjk = (str.match(/[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/g) || []).length;
+    var rest = str.length - cjk;
+    return Math.ceil(cjk + rest / 3.6);
+  }
+
+  // 本地降级摘要：抽取式，不花钱、不联网，先把尾巴收住
+  function digest(messages, maxChars) {
+    var cap = maxChars || DEFAULTS.digestChars;
+    var lines = [];
+    for (var i = 0; i < messages.length; i++) {
+      var m = messages[i];
+      if (!m || !m.text) continue;
+      var who = m.role === 'user' ? '用户' : '机器人';
+      var t = String(m.text).replace(/\s+/g, ' ').trim();
+      if (t.length > 90) t = t.slice(0, 90) + '…';
+      lines.push(who + '：' + t);
+    }
+    var out = lines.join('\n');
+    if (out.length > cap) out = '…' + out.slice(out.length - cap);
+    return out;
+  }
+
+  function baseName(name) {
+    return String(name || '').replace(/\.[^.]+$/, '');
+  }
+
+  // 按需再读：用户这条消息里提到了哪个文件（@文件名 / 文件名 / 去扩展名的名字）
+  function matchFiles(bot, text) {
+    var files = (bot && bot.files) || [];
+    var t = String(text || '');
+    if (!t || !files.length) return [];
+    var hits = [];
+    for (var i = 0; i < files.length; i++) {
+      var f = files[i];
+      if (!f || !f.name) continue;
+      var full = f.name;
+      var base = baseName(f.name);
+      var isAt = t.indexOf('@' + full) >= 0 || t.indexOf('@' + base) >= 0;
+      var mentioned = full.length >= 2 && t.indexOf(full) >= 0;
+      var baseMentioned = base.length >= 3 && t.indexOf(base) >= 0;
+      if (isAt || mentioned || baseMentioned) hits.push(f);
+      if (hits.length >= 2) break;
+    }
+    return hits;
+  }
+
+  function layer(key, title, desc, text) {
+    var s = text || '';
+    return {
+      key: key,
+      title: title,
+      desc: desc,
+      chars: s.length,
+      tokens: estTokens(s),
+      preview: s.length > 400 ? s.slice(0, 400) + '\n…' : s
+    };
+  }
+
+  /**
+   * 组装一次请求的上下文。
+   * @param {object} bot 机器人（persona / skills / memory / summary / messages / files）
+   * @param {object} [opts]
+   * @returns {object} { messages, stats, layers }
+   */
+  function assemble(bot, opts) {
+    opts = opts || {};
+    var win = opts.windowTurns || DEFAULTS.windowTurns;
+    var budget = opts.charBudget || DEFAULTS.charBudget;
+    var fileBudget = opts.fileBudget || DEFAULTS.fileBudget;
+    var journalLimit = opts.journalLimit || DEFAULTS.journalLimit;
+
+    var all = ((bot && bot.messages) || []).filter(function (m) {
+      return m && m.text && (m.role === 'user' || m.role === 'bot');
+    });
+
+    // 1) 切分：更早的（折叠） vs 最近原文
+    var splitAt = Math.max(0, all.length - win);
+    var older = all.slice(0, splitAt);
+    var recent = all.slice(splitAt);
+
+    // 最近原文也受字符预算约束（从最新往前取）
+    var used = 0;
+    var kept = [];
+    for (var i = recent.length - 1; i >= 0; i--) {
+      var len = String(recent[i].text).length;
+      if (used + len > budget && kept.length >= 2) break;
+      used += len;
+      kept.unshift(recent[i]);
+    }
+    var droppedRecent = recent.length - kept.length;
+    if (droppedRecent > 0) {
+      splitAt += droppedRecent;
+      older = all.slice(0, splitAt);
+    }
+
+    // 2) 摘要层：已覆盖的前缀用 LLM 摘要，未覆盖但已被折叠的用本地 digest 兜住
+    var summary = (bot && bot.summary) || null;
+    var covered = summary && typeof summary.upTo === 'number' ? Math.min(summary.upTo, splitAt) : 0;
+    var summaryText = covered > 0 ? String(summary.text || '') : '';
+    var uncovered = older.slice(covered);
+    var staleDigest = uncovered.length ? digest(uncovered) : '';
+    var needsSummary = uncovered.length >= 4;
+
+    // 3) 人设卡 / 技能卡 / 记忆层：都并入同一条 system 消息，但分开统计与展示
+    var persona = String((bot && bot.persona) || '').trim();
+    var parts = [];
+    parts.push({
+      key: 'persona',
+      title: '人设卡',
+      desc: persona ? '系统提示词：这个 bot 是谁、怎么说话' : '没写人设，用默认兜底',
+      text: persona || '你是一个 AI 助手。保持人格一致，回答简洁、准确；不确定的事直说。'
+    });
+
+    var skills = (bot && bot.skills) || [];
+    if (skills.length) {
+      parts.push({
+        key: 'skills',
+        title: '技能卡',
+        desc: skills.length + ' 个私有技能随每次请求带上',
+        text: '## 可用技能\n' + skills.map(function (s) {
+          return '- ' + s.name + (s.desc ? '：' + s.desc : '');
+        }).join('\n')
+      });
+    }
+
+    var mem = (bot && bot.memory) || {};
+    var profile = String(mem.profile || '').trim();
+    var journal = (mem.journal || []).filter(function (j) { return j && j.text; }).slice(-journalLimit);
+    var memBlocks = [];
+    if (profile) memBlocks.push('## 关于用户的长期记忆（画像）\n' + profile);
+    if (journal.length) {
+      memBlocks.push('## 长期事件记录（journal，按时间顺序）\n' + journal.map(function (j) {
+        var d = j.ts ? new Date(j.ts) : null;
+        var stamp = d ? (d.getMonth() + 1) + '/' + d.getDate() : '';
+        return '- ' + (stamp ? '[' + stamp + '] ' : '') + j.text;
+      }).join('\n'));
+    }
+    parts.push({
+      key: 'memory',
+      title: '记忆层',
+      desc: profile || journal.length
+        ? '画像' + (journal.length ? ' + ' + journal.length + ' 条 journal' : '') + '，跨会话常驻'
+        : '还没写：空间 → 记忆里可以补',
+      text: memBlocks.join('\n\n')
+    });
+
+    var messages = [{ role: 'system', content: parts.map(function (p) { return p.text; }).filter(Boolean).join('\n\n') }];
+    var layers = parts.map(function (p) { return layer(p.key, p.title, p.desc, p.text); });
+
+    if (summaryText) {
+      var sMsg = '## 较早对话的摘要（已折叠的原话，细节可按需再读）\n' + summaryText;
+      messages.push({ role: 'system', content: sMsg });
+      layers.push(layer('summary', '滚动摘要', '覆盖前 ' + covered + ' 条消息，来自上一次摘要', sMsg));
+    }
+    if (staleDigest) {
+      var dMsg = '## 更早对话要点（本地压缩，待摘要更新）\n' + staleDigest;
+      messages.push({ role: 'system', content: dMsg });
+      layers.push(layer('digest', '待摘要的旧对话', uncovered.length + ' 条消息已折叠，等待生成摘要', dMsg));
+    }
+
+    // 5) 按需再读：命中的文件内容
+    var lastUser = null;
+    for (var k = kept.length - 1; k >= 0; k--) {
+      if (kept[k].role === 'user') { lastUser = kept[k]; break; }
+    }
+    var hits = lastUser ? matchFiles(bot, lastUser.text) : [];
+    if (hits.length) {
+      var fileBlocks = hits.map(function (f) {
+        var body = String(f.content || '');
+        if (!body) return '### ' + f.name + '\n（这个文件还没有内容）';
+        if (body.length > fileBudget) body = body.slice(0, fileBudget) + '\n…（已截断）';
+        return '### ' + f.name + '\n' + body;
+      }).join('\n\n');
+      var fMsg = '## 用户这条消息引用的文件（按需读取）\n' + fileBlocks;
+      messages.push({ role: 'system', content: fMsg });
+      layers.push(layer('files', '按需再读', '命中 ' + hits.length + ' 个文件：' + hits.map(function (f) { return f.name; }).join('、'), fMsg));
+    }
+
+    // 6) 最近原文
+    for (var j = 0; j < kept.length; j++) {
+      messages.push({ role: kept[j].role === 'bot' ? 'assistant' : 'user', content: String(kept[j].text) });
+    }
+    layers.push(layer('recent', '最近原文', '最近 ' + kept.length + ' 条消息逐字保留', kept.map(function (m) {
+      return (m.role === 'user' ? '用户：' : '机器人：') + m.text;
+    }).join('\n')));
+
+    var tokens = 0;
+    for (var n = 0; n < messages.length; n++) tokens += estTokens(messages[n].content);
+
+    return {
+      messages: messages,
+      layers: layers,
+      stats: {
+        total: all.length,
+        kept: kept.length,
+        folded: older.length,
+        covered: covered,
+        splitAt: splitAt,
+        needsSummary: needsSummary,
+        pending: uncovered.length,
+        files: hits.length,
+        tokens: tokens,
+        chars: messages.reduce(function (a, m) { return a + m.content.length; }, 0)
+      }
+    };
+  }
+
+  return {
+    assemble: assemble,
+    estTokens: estTokens,
+    digest: digest,
+    matchFiles: matchFiles,
+    DEFAULTS: DEFAULTS
+  };
+});

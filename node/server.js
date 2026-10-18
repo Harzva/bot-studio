@@ -1,0 +1,339 @@
+/**
+ * OpenBot Node 的 HTTP 接口。
+ *
+ * 设计口径：
+ * - 只有 `/api/v1/ping` 不需要令牌（用来确认「这是个 OpenBot 节点」），其余全部要 Bearer 令牌。
+ * - 令牌比较用定长摘要 + timingSafeEqual；令牌不写进 URL、不写进响应、不写日志。
+ * - 默认只监听 127.0.0.1。要让 Tailscale 上的设备连进来，显式传 `--host 0.0.0.0`，
+ *   并配合安全组/防火墙只放行 Tailscale 网段——代码不替用户做这个决定。
+ * - 请求体上限 2MB，超了直接 413；读写都是同步的，节点不是高并发服务，胜在简单可审计。
+ */
+'use strict';
+
+const http = require('http');
+const crypto = require('crypto');
+const fleet = require('../src/fleet');
+const { NodeRuntime, VERSION } = require('./runtime');
+
+const MAX_BODY = 2 * 1024 * 1024;
+const PING = '/api/v1/ping';
+
+function digest(s) {
+  return crypto.createHash('sha256').update(String(s)).digest();
+}
+
+function sameToken(a, b) {
+  if (!a || !b) return false;
+  try { return crypto.timingSafeEqual(digest(a), digest(b)); } catch (e) { return false; }
+}
+
+function json(res, status, payload) {
+  const body = JSON.stringify(payload);
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Length': Buffer.byteLength(body),
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff'
+  });
+  res.end(body);
+}
+
+function html(res, status, body) {
+  res.writeHead(status, {
+    'Content-Type': 'text/html; charset=utf-8',
+    'Content-Length': Buffer.byteLength(body),
+    'Cache-Control': 'no-store'
+  });
+  res.end(body);
+}
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    let done = false;
+    req.on('data', (c) => {
+      if (done) return;
+      size += c.length;
+      if (size > MAX_BODY) {
+        done = true;
+        reject(Object.assign(new Error('请求体超过 2MB'), { status: 413 }));
+        req.destroy();
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on('end', () => { if (!done) resolve(Buffer.concat(chunks)); });
+    req.on('error', (e) => { if (!done) { done = true; reject(e); } });
+  });
+}
+
+function parseJsonBody(buf) {
+  if (!buf || !buf.length) return {};
+  try { return JSON.parse(buf.toString('utf8')); } catch (e) {
+    throw Object.assign(new Error('请求体不是有效的 JSON'), { status: 400 });
+  }
+}
+
+/** 固定窗口限流：够挡住误用和手滑循环，不假装是抗攻击方案 */
+function makeLimiter(perMinute) {
+  const hits = new Map();
+  return (ip) => {
+    if (!perMinute) return true;
+    const now = Date.now();
+    const rec = hits.get(ip);
+    if (!rec || now >= rec.reset) {
+      hits.set(ip, { count: 1, reset: now + 60000 });
+      if (hits.size > 5000) hits.clear();
+      return true;
+    }
+    rec.count += 1;
+    return rec.count <= perMinute;
+  };
+}
+
+function tokenFrom(req) {
+  const auth = String(req.headers.authorization || '');
+  if (/^Bearer\s+/i.test(auth)) return auth.replace(/^Bearer\s+/i, '').trim();
+  return String(req.headers['x-openbot-token'] || '').trim();
+}
+
+function createNodeServer(opts) {
+  const o = opts || {};
+  const log = o.log || (() => {});
+  const runtime = o.runtime || new NodeRuntime({
+    home: o.home,
+    log,
+    startChannels: o.startChannels,
+    device: o.device,
+    keysPassphrase: o.keysPassphrase
+  });
+  const allow = makeLimiter(o.rateLimit === undefined ? 240 : o.rateLimit);
+  const token = o.token || runtime.token;
+
+  const server = http.createServer(async (req, res) => {
+    const ip = (req.socket && req.socket.remoteAddress) || 'local';
+    let pathname = '/';
+    try {
+      pathname = new URL(req.url || '/', 'http://node').pathname;
+    } catch (e) {
+      json(res, 400, { ok: false, message: '请求地址不合法' });
+      return;
+    }
+
+    if (req.method === 'GET' && pathname === '/') {
+      html(res, 200,
+        '<!doctype html><meta charset="utf-8"><title>OpenBot Node</title>' +
+        '<body style="font:15px/1.7 -apple-system,sans-serif;background:#0b0b0d;color:#e8e8ea;padding:40px">' +
+        '<h1 style="font-size:20px">OpenBot Node 正在运行</h1>' +
+        '<p style="color:#9a9aa2">这是一个自托管的 OpenBot 节点。桌面端在「设置 → 云上节点」里填入地址与访问令牌即可接入。</p>' +
+        '<p style="color:#9a9aa2">接口需要令牌；健康检查：<code>GET /api/v1/health</code></p></body>');
+      return;
+    }
+
+    if (!allow(ip)) {
+      json(res, 429, { ok: false, message: '请求太频繁，稍后再试' });
+      return;
+    }
+
+    if (pathname === PING && req.method === 'GET') {
+      json(res, 200, {
+        ok: true,
+        app: 'OpenBot Node',
+        version: VERSION,
+        name: runtime.name,
+        auth: 'bearer'
+      });
+      return;
+    }
+
+    if (!pathname.startsWith('/api/v1/')) {
+      json(res, 404, { ok: false, message: '没有这个接口' });
+      return;
+    }
+
+    const given = tokenFrom(req);
+    const master = sameToken(given, token);
+
+    try {
+      /* ---------- 健康与机器人（只读） ---------- */
+      if (pathname === '/api/v1/health' && req.method === 'GET') {
+        if (!master) { json(res, 401, { ok: false, message: '令牌不对' }); return; }
+        json(res, 200, { ok: true, ...runtime.info() });
+        return;
+      }
+
+      if (pathname === '/api/v1/bots' && req.method === 'GET') {
+        if (!master) { json(res, 401, { ok: false, message: '令牌不对' }); return; }
+        const bots = runtime.state.bots.map((b) => ({
+          id: b.id,
+          name: b.name,
+          model: b.model || '',
+          agent: b.agent ? b.agent.name || b.agent.id : '',
+          persona: String(b.persona || '').slice(0, 120),
+          messages: Array.isArray(b.messages) ? b.messages.length : 0,
+          files: Array.isArray(b.files) ? b.files.length : 0,
+          skills: Array.isArray(b.skills) ? b.skills.length : 0,
+          channels: Object.keys(b.channels || {}).filter((k) => b.channels[k] && b.channels[k].connected)
+        }));
+        json(res, 200, { ok: true, bots, vault: runtime.vaultInfo() });
+        return;
+      }
+
+      /* ---------- 配置包 ---------- */
+      if (pathname === '/api/v1/fleet' && req.method === 'GET') {
+        if (!master) { json(res, 401, { ok: false, message: '令牌不对' }); return; }
+        const mode = new URL(req.url, 'http://node').searchParams.get('mode') === 'full' ? 'full' : 'config';
+        const bundle = fleet.exportBundle(runtime.state, {
+          mode,
+          device: runtime.device,
+          appVersion: String(o.appVersion || '')
+        });
+        json(res, 200, { ok: true, bundle });
+        return;
+      }
+
+      if (pathname === '/api/v1/fleet' && req.method === 'POST') {
+        if (!master) { json(res, 401, { ok: false, message: '令牌不对' }); return; }
+        const body = parseJsonBody(await readBody(req));
+        const result = fleet.importBundle(body.bundle, runtime.state, { strategy: body.strategy });
+        if (!result.ok) { json(res, 400, { ok: false, message: result.message }); return; }
+        const saved = runtime.replaceState(result.state);
+        if (!saved.ok) { json(res, 500, { ok: false, message: saved.message }); return; }
+        log('fleet import · ' + JSON.stringify(result.report));
+        json(res, 200, { ok: true, report: result.report });
+        return;
+      }
+
+      /* ---------- 共享仓库 ---------- */
+      if (pathname === '/api/v1/vault' && req.method === 'GET') {
+        if (!master) { json(res, 401, { ok: false, message: '令牌不对' }); return; }
+        json(res, 200, { ok: true, info: runtime.vaultInfo(), files: runtime.vault.list() });
+        return;
+      }
+
+      if (pathname.startsWith('/api/v1/vault/')) {
+        if (!master) { json(res, 401, { ok: false, message: '令牌不对' }); return; }
+        const name = decodeURIComponent(pathname.slice('/api/v1/vault/'.length));
+        if (req.method === 'GET') {
+          const file = runtime.vault.read(name);
+          if (!file) { json(res, 404, { ok: false, message: '共享仓库里没有这个文件' }); return; }
+          json(res, 200, { ok: true, ...file });
+          return;
+        }
+        if (req.method === 'PUT') {
+          const body = parseJsonBody(await readBody(req));
+          const written = runtime.vault.write(name, body.content, { device: body.device });
+          json(res, written.ok ? 200 : 400, written);
+          return;
+        }
+        if (req.method === 'DELETE') {
+          const removed = runtime.vault.remove(name);
+          json(res, removed.ok ? 200 : 404, removed);
+          return;
+        }
+      }
+
+      /* ---------- 凭据网关 ---------- */
+      if (pathname === '/api/v1/keys' && req.method === 'GET') {
+        if (!master) { json(res, 401, { ok: false, message: '令牌不对' }); return; }
+        json(res, 200, {
+          ok: true,
+          unlocked: runtime.keys.ready,
+          entries: runtime.keys.list(),
+          agents: runtime.keys.listAgents(),
+          hint: runtime.keys.ready ? '' : '节点启动时没有设置 OPENBOT_KEYS_PASSPHRASE，凭据网关处于关闭状态'
+        });
+        return;
+      }
+
+      if (pathname.startsWith('/api/v1/keys/')) {
+        const rest = pathname.slice('/api/v1/keys/'.length);
+        const parts = rest.split('/').map((p) => decodeURIComponent(p));
+        const name = parts[0];
+        if (parts[1] === 'value' && req.method === 'GET') {
+          // 主令牌或作用域令牌都能取，但作用域令牌只能取自己 allow 里的名字
+          if (!master && !runtime.keys.authorize(given, name)) {
+            json(res, 401, { ok: false, message: '这个令牌没有读取「' + name + '」的权限' });
+            return;
+          }
+          const got = runtime.keys.get(name);
+          if (!got.ok) { json(res, got.message.indexOf('主口令') >= 0 ? 409 : 404, got); return; }
+          const who = master ? 'master' : (runtime.keys.agentLabel(given) || 'agent');
+          log('keys read · ' + name + ' · ' + who + ' · ' + ip);
+          json(res, 200, got);
+          return;
+        }
+        if (!master) { json(res, 401, { ok: false, message: '令牌不对' }); return; }
+        if (req.method === 'PUT') {
+          const body = parseJsonBody(await readBody(req));
+          const out = runtime.keys.set(name, body.value, body.note);
+          json(res, out.ok ? 200 : 400, out);
+          return;
+        }
+        if (req.method === 'DELETE') {
+          const out = runtime.keys.remove(name);
+          json(res, out.ok ? 200 : 404, out);
+          return;
+        }
+      }
+
+      if (pathname === '/api/v1/agents') {
+        if (!master) { json(res, 401, { ok: false, message: '令牌不对' }); return; }
+        if (req.method === 'GET') {
+          json(res, 200, { ok: true, agents: runtime.keys.listAgents() });
+          return;
+        }
+        if (req.method === 'POST') {
+          const body = parseJsonBody(await readBody(req));
+          const made = runtime.keys.createAgent(body.label, body.allow);
+          if (!made.ok) { json(res, 400, made); return; }
+          log('agent token created · ' + made.label + ' · ' + made.allow.join(','));
+          json(res, 200, made);
+          return;
+        }
+      }
+
+      if (pathname.startsWith('/api/v1/agents/') && req.method === 'DELETE') {
+        if (!master) { json(res, 401, { ok: false, message: '令牌不对' }); return; }
+        const id = decodeURIComponent(pathname.slice('/api/v1/agents/'.length));
+        const out = runtime.keys.removeAgent(id);
+        json(res, out.ok ? 200 : 404, out);
+        return;
+      }
+
+      json(res, 404, { ok: false, message: '没有这个接口' });
+    } catch (e) {
+      const status = e && e.status ? e.status : 500;
+      if (status === 500) log('request error ' + req.method + ' ' + pathname + ' · ' + (e && e.message));
+      json(res, status, { ok: false, message: (e && e.status ? e.message : '节点处理失败') });
+    }
+  });
+
+  function listen(port, host) {
+    const p = Number(port) || 0;
+    const h = host || '127.0.0.1';
+    return new Promise((resolve, reject) => {
+      const onError = (e) => reject(e);
+      server.once('error', onError);
+      server.listen(p, h, () => {
+        server.removeListener('error', onError);
+        const addr = server.address();
+        resolve({ port: addr.port, host: addr.address });
+      });
+    });
+  }
+
+  function close() {
+    return new Promise((resolve) => {
+      try { runtime.stop(); } catch (e) {}
+      server.close(() => resolve());
+      // 有 keep-alive 连接时 close 不会立刻回调，兜一下
+      setTimeout(resolve, 1500).unref();
+    });
+  }
+
+  return { server, runtime, listen, close, token };
+}
+
+module.exports = { createNodeServer, MAX_BODY, PING, VERSION };

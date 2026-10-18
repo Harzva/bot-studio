@@ -1,0 +1,1491 @@
+const { app, BrowserWindow, Menu, shell, screen, ipcMain, dialog } = require('electron');
+const path = require('path');
+const fs = require('fs');
+
+const { Config } = require('./src/config');
+const { Store } = require('./src/store');
+const { Secrets } = require('./src/secrets');
+const { ChannelHub } = require('./src/channel-hub');
+const { ScreenManager } = require('./src/screen');
+const agents = require('./src/agents');
+const tasksLib = require('./src/tasks');
+const llm = require('./src/llm');
+const { AgentRuntime } = require('./src/agent-runtime');
+const { readJson, writeJson, validBotId } = require('./src/persistence');
+const { selectDataDirectory } = require('./src/migration');
+const { mergeTaskResults } = require('./src/state');
+const { desktopEnvironment } = require('./src/environment');
+const fleetLib = require('./src/fleet');
+const { Vault } = require('./src/vault');
+const { NodeClient } = require('./src/remote');
+const tailscale = require('./src/tailscale');
+const os = require('os');
+
+const APP_NAME = 'OpenBot';
+let win = null;
+let store = null;
+let config = null;
+let secrets = null;
+let hub = null;
+let screens = null;
+let board = null;
+let agentRuntime = null;
+let currentState = { bots: [] };
+let vaultCache = null;
+
+// 独立 userData：避免与已安装的「Grok Bot」在大小写不敏感的文件系统上共用目录，
+// 导致单实例锁冲突、应用启动即退出。测试可显式指定目录。
+const dataDirectory = selectDataDirectory(app.getPath('appData'));
+app.setPath('userData', dataDirectory.dir);
+
+// 单实例：再次打开时聚焦已有窗口
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (win) {
+      if (win.isMinimized()) win.restore();
+      win.focus();
+    }
+  });
+}
+
+function stateFile() {
+  return path.join(app.getPath('userData'), 'window-state.json');
+}
+
+function loadState() {
+  try {
+    const s = JSON.parse(fs.readFileSync(stateFile(), 'utf8'));
+    if (s && typeof s.width === 'number' && typeof s.height === 'number') return s;
+  } catch (e) {}
+  return { width: 1280, height: 820 };
+}
+
+function saveState() {
+  if (!win || win.isDestroyed()) return;
+  try {
+    fs.writeFileSync(stateFile(), JSON.stringify(win.getBounds()));
+  } catch (e) {}
+}
+
+// 防止窗口被拖到屏幕外
+function ensureOnScreen(bounds) {
+  try {
+    const displays = screen.getAllDisplays();
+    const visible = displays.some((d) => {
+      const wa = d.workArea;
+      return (
+        bounds.x < wa.x + wa.width - 120 &&
+        bounds.x + bounds.width > wa.x + 120 &&
+        bounds.y < wa.y + wa.height - 80 &&
+        bounds.y + bounds.height > wa.y + 80
+      );
+    });
+    if (!visible) {
+      delete bounds.x;
+      delete bounds.y;
+    }
+  } catch (e) {}
+  return bounds;
+}
+
+function buildMenu() {
+  const isDev = !app.isPackaged;
+  const template = [
+    {
+      label: APP_NAME,
+      submenu: [
+        { role: 'about', label: '关于 ' + APP_NAME },
+        { type: 'separator' },
+        { role: 'hide', label: '隐藏 ' + APP_NAME },
+        { role: 'hideOthers', label: '隐藏其他' },
+        { role: 'unhide', label: '显示全部' },
+        { type: 'separator' },
+        { role: 'quit', label: '退出 ' + APP_NAME }
+      ]
+    },
+    {
+      label: '编辑',
+      submenu: [
+        { role: 'undo', label: '撤销' },
+        { role: 'redo', label: '重做' },
+        { type: 'separator' },
+        { role: 'cut', label: '剪切' },
+        { role: 'copy', label: '复制' },
+        { role: 'paste', label: '粘贴' },
+        { role: 'selectAll', label: '全选' }
+      ]
+    },
+    {
+      label: '视图',
+      submenu: [
+        { role: 'reload', label: '重新载入' },
+        ...(isDev ? [{ role: 'toggleDevTools', label: '开发者工具' }] : []),
+        { type: 'separator' },
+        { role: 'resetZoom', label: '实际大小' },
+        { role: 'zoomIn', label: '放大' },
+        { role: 'zoomOut', label: '缩小' },
+        { type: 'separator' },
+        { role: 'togglefullscreen', label: '切换全屏' }
+      ]
+    },
+    {
+      label: '窗口',
+      submenu: [
+        { role: 'minimize', label: '最小化' },
+        { role: 'zoom', label: '缩放' },
+        { type: 'separator' },
+        { role: 'close', label: '关闭窗口' }
+      ]
+    }
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
+/* ============================================================
+ * IPC：数据 / 配置 / 模型调用 / 空间
+ * 渲染层拿不到明文 Key，也拿不到 fs。
+ * ============================================================ */
+
+const streams = new Map();
+const executions = new Set();
+function trackExecution(promise) {
+  executions.add(promise);
+  promise.finally(() => executions.delete(promise)).catch(() => {});
+  return promise;
+}
+
+let permissionChain = Promise.resolve();
+function requestAgentPermission(params) {
+  const ask = async () => {
+    if (!win || win.isDestroyed()) return null;
+    const options = Array.isArray(params && params.options) ? params.options : [];
+    const allow = options.find((o) => o.kind === 'allow_once');
+    if (!allow) return null;
+    const tool = (params && params.toolCall) || {};
+    const answer = await dialog.showMessageBox(win, {
+      type: 'question', title: 'OpenBot 执行权限',
+      message: String(tool.title || '智能体请求执行工具').slice(0, 200),
+      detail: '仅允许这一次操作。拒绝后智能体会收到取消结果。\n' +
+        String(tool.kind || '') + '\n' + JSON.stringify(tool.locations || []).slice(0, 1200),
+      buttons: ['拒绝', '仅允许一次'], defaultId: 0, cancelId: 0, noLink: true
+    });
+    return answer.response === 1 ? allow.optionId : null;
+  };
+  const result = permissionChain.catch(() => {}).then(ask);
+  permissionChain = result.catch(() => {});
+  return result;
+}
+
+/**
+ * 把一轮对话交给本机智能体（CLI 或 ACP）。
+ * 走的还是 llm:delta / llm:done / llm:error 三个事件，渲染层不需要区分来源。
+ */
+async function runAgentChat(event, streamId, r) {
+  const id = String(r.agent.id);
+  const spec = agents.getSpec(id);
+  if (!spec) throw new Error('未知的智能体：' + id);
+  const transport = r.agent.transport === 'acp' ? 'acp' : 'cli';
+  const sender = event.sender;
+  const controller = new AbortController();
+  streams.set(streamId, controller);
+
+  const botId = String(r.botId || 'default');
+  let cwd = store && store.ensureSpace ? store.ensureSpace(botId) : process.cwd();
+
+  trackExecution((async () => {
+    try {
+      const out = await agentRuntime.run({
+        sessionKey: 'desktop:' + botId,
+        spec,
+        transport,
+        model: r.agent.model,
+        prompt: agents.composePrompt(Array.isArray(r.messages) ? r.messages : []),
+        cwd,
+        signal: controller.signal,
+        timeoutMs: Number(r.timeoutMs) || 180000,
+        onPermission: requestAgentPermission,
+        onDelta: (text) => {
+          if (!sender.isDestroyed()) sender.send('llm:delta', { streamId, text });
+        },
+        onStatus: (status) => {
+          if (!sender.isDestroyed()) sender.send('llm:status', { streamId, status });
+        }
+      });
+      if (!sender.isDestroyed()) {
+        sender.send('llm:done', { streamId, text: out.text, usage: null, model: out.model });
+      }
+    } catch (e) {
+      if (!sender.isDestroyed()) {
+        sender.send('llm:error', {
+          streamId,
+          message: e.message || '智能体调用失败',
+          code: e.code || 'AGENT_ERROR'
+        });
+      }
+    } finally {
+      streams.delete(streamId);
+    }
+  })());
+
+  return { ok: true, streamId, agent: spec.id, transport, cwd };
+}
+
+/* ============================================================
+ * 派单：把重活交给执行层（Codex / Claude / Kimi 这类单次任务智能体）
+ *
+ * 只给执行者「任务指令 + 摘要 + 记忆 + 附带的文件 + 工作目录」，
+ * 不塞整段会话。跑完把结果写回会话，结论沉淀进 journal，
+ * 完整产出落成 bot 私有文件（之后可以 @ 它再读）。
+ * ============================================================ */
+
+function tasksFile() {
+  return path.join(app.getPath('userData'), 'tasks.json');
+}
+
+function readTasks() {
+  const r = readJson(tasksFile(), { tasks: [] }, (d) => Array.isArray(d) || (d && Array.isArray(d.tasks)));
+  if (r.warning) console.warn(r.warning);
+  return Array.isArray(r.value) ? r.value : r.value.tasks;
+}
+
+function writeTasks(list) {
+  writeJson(tasksFile(), { version: 1, tasks: list });
+}
+
+function uniqueFileName(bot, base) {
+  const names = new Set(((bot && bot.files) || []).map((f) => f && f.name));
+  if (!names.has(base)) return base;
+  const dot = base.lastIndexOf('.');
+  const stem = dot > 0 ? base.slice(0, dot) : base;
+  const ext = dot > 0 ? base.slice(dot) : '';
+  for (let i = 2; i < 200; i++) {
+    const cand = stem + '-' + i + ext;
+    if (!names.has(cand)) return cand;
+  }
+  return stem + '-' + Date.now() + ext;
+}
+
+/**
+ * 任务结束后把结果接回会话：一条 bot 消息 + 一个私有文件 + 一条 journal。
+ * 返回 { message, file } 给渲染层就地合并（它已经由主进程落盘了，不需要再存一次）。
+ */
+function ingestTaskResult(task) {
+  const st = currentState && Array.isArray(currentState.bots) ? currentState : (store.load() || { bots: [] });
+  const bot = (st.bots || []).find((b) => b && b.id === task.botId);
+  if (!bot) return null;
+
+  const ok = task.status === 'done';
+  const head = ok
+    ? '派单完成 · ' + task.title
+    : (task.status === 'canceled' ? '派单已取消 · ' + task.title : '派单失败 · ' + task.title);
+  const body = ok
+    ? clipText(task.output, 6000)
+    : (task.status === 'canceled' ? '用户中止了这个任务，执行者已停下。' : (task.error || '未知原因'));
+  const foot = ok
+    ? '\n\n—— ' + task.agentName + ' 在 ' + (task.ms ? Math.round(task.ms / 1000) + ' 秒内交回' : '本机')
+    : '';
+  const text = head + '\n\n' + body + foot;
+
+  bot.messages = Array.isArray(bot.messages) ? bot.messages : [];
+  if (bot.messages.some((m) => m && m.id === 'msg_' + task.id)) return null;
+  const msg = {
+    id: 'msg_' + task.id,
+    role: 'bot',
+    text,
+    ts: Date.now(),
+    kind: 'task',
+    taskId: task.id,
+    agent: task.agentName
+  };
+  if (!bot.messages.some((m) => m && m.id === msg.id)) bot.messages.push(msg);
+
+  let file = null;
+  if (ok && task.output) {
+    const name = uniqueFileName(bot, '派单-' + task.title + '.md');
+    const content = '# ' + task.title + '\n\n> 派单给 ' + task.agentName +
+      ' · ' + new Date(task.endedAt || Date.now()).toLocaleString('zh-CN') +
+      (task.attach && task.attach.length ? ' · 附文件：' + task.attach.join('、') : '') +
+      '\n\n' + task.output + '\n';
+    const w = store.writeFile(task.botId, name, content);
+    if (w.ok) {
+      bot.files = Array.isArray(bot.files) ? bot.files : [];
+      bot.files.push({
+        id: 'f_' + task.id,
+        name,
+        content,
+        size: content.length,
+        ts: Date.now()
+      });
+      file = { name, content, size: content.length };
+    }
+  }
+
+  if (ok) {
+    bot.memory = bot.memory || { profile: '', journal: [] };
+    bot.memory.journal = Array.isArray(bot.memory.journal) ? bot.memory.journal : [];
+    bot.memory.journal.push({
+      ts: Date.now(),
+      taskId: task.id,
+      text: '派单「' + task.title + '」给 ' + task.agentName + '：' + tasksLib.pickConclusion(task.output, 160)
+    });
+    if (bot.memory.journal.length > 30) bot.memory.journal = bot.memory.journal.slice(-30);
+  }
+
+  currentState = st;
+  const saved = store.save(st);
+  if (!saved.ok) throw new Error(saved.message);
+  // memory 一并回传：渲染层拿到同一份，随后 save 不会把新 journal 冲掉
+  return { message: msg, file, memory: bot.memory };
+}
+
+function clipText(s, n) {
+  const str = String(s == null ? '' : s);
+  return str.length > n ? str.slice(0, n) + '\n…（完整内容见空间里的产出文件）' : str;
+}
+
+/* ---------- 云上节点 / 共享仓库 / 配置包 ---------- */
+
+function deviceName() {
+  const saved = config.nodeView().device;
+  return saved || (os.hostname() || 'device').replace(/\.local$/i, '').slice(0, 40);
+}
+
+function vaultDir() {
+  return config.nodeView().vaultDir || path.join(app.getPath('userData'), 'vault');
+}
+
+function getVault() {
+  const dir = path.resolve(vaultDir());
+  if (!vaultCache || vaultCache.dir !== dir) vaultCache = new Vault({ dir, device: deviceName() });
+  return vaultCache;
+}
+
+function nodeClient(override) {
+  return new NodeClient({ ...config.nodeConfig(override), timeout: 6000 });
+}
+
+function fleetBundle(mode) {
+  return fleetLib.exportBundle(currentState, {
+    mode: mode === 'full' ? 'full' : 'config',
+    device: deviceName(),
+    appVersion: app.getVersion()
+  });
+}
+
+/** 导入结果落盘并让渠道跟着对齐（导入不等同于重启，运行中的渠道要立刻看到新配置） */
+function applyImportedState(next) {
+  try {
+    if (!next || !Array.isArray(next.bots) || next.bots.length > 500 || next.bots.some((b) => !b || !validBotId(b.id))) {
+      return { ok: false, message: '配置包中的机器人数据无效' };
+    }
+    next.bots.forEach((b) => store.ensureSpace(b.id));
+  } catch (e) { return { ok: false, message: '无法准备机器人空间：' + e.message }; }
+  const saved = store.save(next);
+  if (!saved.ok) return { ok: false, message: saved.message };
+  currentState = next;
+  try { hub.sync(next.bots); } catch (e) {}
+  return { ok: true };
+}
+
+function stampName() {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, '0');
+  return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes());
+}
+
+function registerIpc() {
+  const handle = (channel, handler) => ipcMain.handle(channel, (event, ...args) => {
+    if (!win || win.isDestroyed() || event.sender !== win.webContents ||
+        (event.senderFrame && event.senderFrame !== win.webContents.mainFrame)) throw new Error('拒绝非工作台窗口的请求');
+    return handler(event, ...args);
+  });
+  handle('app:info', () => ({
+    version: app.getVersion(),
+    userData: app.getPath('userData'),
+    platform: process.platform,
+    packaged: app.isPackaged,
+    recoveryWarning: [dataDirectory.warning, store.lastError, config.lastError, secrets.lastError, hub.lastError].filter(Boolean).join('\n')
+  }));
+
+  handle('state:load', () => {
+    const st = store.load();
+    if (st) currentState = st;
+    return st;
+  });
+
+  handle('state:save', (_e, state) => {
+    if (!state || !Array.isArray(state.bots)) return { ok: false, message: '数据结构不对' };
+    if (state.bots.length > 500) return { ok: false, message: '机器人数量异常' };
+    if (state.bots.some((b) => !b || !validBotId(b.id))) return { ok: false, message: '机器人 ID 无效' };
+    state = mergeTaskResults(state, currentState);
+    const res = store.save(state);
+    if (res.ok) {
+      // 保证每个 bot 有自己的空间目录（真实落盘）
+      state.bots.forEach((b) => { if (b && b.id) store.ensureSpace(b.id); });
+      // 渠道跟着数据走：新绑定的开始轮询，解绑/删除的停下来
+      currentState = state;
+      try { hub.sync(state.bots); } catch (e) {}
+      // 机器人删了，它的虚拟屏幕也要关掉（否则窗口留着占内存）
+      try {
+        const alive = new Set(state.bots.map((b) => b && b.id));
+        Array.from(screens.sessions.keys()).forEach((id) => { if (!alive.has(id)) screens.close(id); });
+        if (agentRuntime) {
+          const sessionKeys = new Set([...agentRuntime.sessions.keys(), ...Object.keys(agentRuntime.saved || {})]);
+          Array.from(sessionKeys).forEach((key) => {
+            const parts = key.split(':');
+            if (!alive.has(parts[1])) agentRuntime.reset(key).catch(() => {});
+          });
+        }
+      } catch (e) {}
+    }
+    return res;
+  });
+
+  handle('config:get', () => config.view());
+
+  handle('config:set', (_e, patch) => config.set(patch));
+
+  handle('llm:test', async () => {
+    const eff = config.effective();
+    return llm.testConnection({ apiKey: eff.apiKey, baseUrl: eff.baseUrl });
+  });
+
+  handle('agents:list', async () => {
+    try {
+      const list = await agents.detectAgents();
+      return { ok: true, agents: list };
+    } catch (e) {
+      return { ok: false, message: e.message, agents: [] };
+    }
+  });
+
+  handle('agents:reset-session', async (_e, botId) => {
+    if (!validBotId(botId) || !currentState.bots.some((b) => b.id === botId)) return { ok: false, message: '找不到这个机器人' };
+    try { await agentRuntime.reset('desktop:' + botId); return { ok: true, message: '执行会话已重置；下一轮使用新会话' }; }
+    catch (e) { return { ok: false, message: e.message }; }
+  });
+
+  /* ---------- 派单：常驻调度层 → 执行层 ---------- */
+  handle('task:dispatch', (_e, req) => {
+    const r = req || {};
+    const st = currentState && Array.isArray(currentState.bots) && currentState.bots.length
+      ? currentState
+      : (store.load() || { bots: [] });
+    const bot = (st.bots || []).find((b) => b && b.id === String(r.botId || ''));
+    if (!bot) return { ok: false, message: '找不到这个机器人' };
+
+    const instruction = String(r.instruction || '').trim();
+    if (!instruction) return { ok: false, message: '先说清要它做什么' };
+
+    const agentId = String(r.agentId || (bot.agent && bot.agent.id) || '');
+    const spec = agents.getSpec(agentId);
+    if (!spec) return { ok: false, message: '先选一个本机智能体（点侧栏「接入本机智能体」）' };
+
+    const transport = r.transport === 'acp' ? 'acp' : 'cli';
+    if (transport === 'acp' && !spec.acp) {
+      return { ok: false, message: spec.name + ' 没有 ACP 模式，改用 CLI 派单' };
+    }
+
+    const attachNames = Array.isArray(r.attach) ? r.attach.slice(0, 8).map(String) : [];
+    const files = (bot.files || []).filter((f) => f && attachNames.indexOf(f.name) >= 0);
+    const cwd = store.ensureWork(bot.id);
+
+    const task = tasksLib.newTask({
+      botId: bot.id,
+      botName: bot.name,
+      agentId: spec.id,
+      agentName: spec.name,
+      model: bot.agent && bot.agent.id === spec.id ? bot.agent.model : '',
+      transport,
+      title: r.title,
+      instruction,
+      cwd,
+      attach: files.map((f) => f.name),
+      timeoutMs: Number(r.timeoutMs) || tasksLib.LIMITS.timeoutMs
+    });
+    task.prompt = tasksLib.composeDispatchPrompt({ bot, task, files });
+    try { board.enqueue(task); } catch (e) { return { ok: false, message: '任务未能保存：' + e.message }; }
+    return { ok: true, task: tasksLib.publicTask(task) };
+  });
+
+  handle('task:list', (_e, botId) => ({
+    ok: true,
+    tasks: board.list(botId ? String(botId) : '').map(tasksLib.publicTask)
+  }));
+
+  handle('task:cancel', (_e, id) => board.cancel(String(id || '')));
+
+  handle('task:reveal', (_e, id) => {
+    const t = board.get(String(id || ''));
+    if (!t) return { ok: false, message: '没有这个任务' };
+    try {
+      fs.mkdirSync(t.cwd, { recursive: true });
+      shell.showItemInFolder(t.cwd);
+      return { ok: true, dir: t.cwd };
+    } catch (e) {
+      return { ok: false, message: e.message };
+    }
+  });
+
+  handle('llm:chat', async (event, req) => {
+    const r = req || {};
+    const streamId = String(r.streamId || '');
+    const messages = Array.isArray(r.messages) ? r.messages : [];
+    if (!streamId) throw new Error('缺少 streamId');
+    if (!messages.length) throw new Error('没有可发送的消息');
+    if (streams.has(streamId)) throw new Error('这条请求已在执行');
+    if (Buffer.byteLength(JSON.stringify(messages)) > 2 * 1024 * 1024) throw new Error('本轮上下文过大，请缩短消息或附件');
+    const bot = currentState.bots.find((b) => b.id === r.botId);
+    if (!bot || !validBotId(r.botId)) throw new Error('找不到这个机器人');
+    r.agent = bot.agent || null;
+
+    // 绑了本机智能体的 bot：走 CLI / ACP，不经过模型 API，也不需要 API Key
+    if (r.agent && r.agent.id) return runAgentChat(event, streamId, r);
+
+    const eff = config.effective();
+    if (!eff.apiKey) throw new Error('未配置 API Key');
+
+    const sender = event.sender;
+    const controller = new AbortController();
+    streams.set(streamId, controller);
+
+    (async () => {
+      try {
+        const out = await llm.streamChat({
+          apiKey: eff.apiKey,
+          baseUrl: eff.baseUrl,
+          model: r.model,
+          temperature: r.temperature,
+          messages,
+          signal: controller.signal,
+          onDelta: (text) => {
+            if (!sender.isDestroyed()) sender.send('llm:delta', { streamId, text });
+          }
+        });
+        if (!sender.isDestroyed()) {
+          sender.send('llm:done', {
+            streamId,
+            text: out.text,
+            usage: out.usage,
+            model: out.model
+          });
+        }
+      } catch (e) {
+        if (!sender.isDestroyed()) {
+          sender.send('llm:error', {
+            streamId,
+            message: e.message || '调用失败',
+            code: e.code || 'ERROR'
+          });
+        }
+      } finally {
+        streams.delete(streamId);
+      }
+    })();
+
+    return { ok: true, streamId };
+  });
+
+  handle('llm:abort', (_e, streamId) => {
+    const c = streams.get(String(streamId || ''));
+    if (c) {
+      c.abort();
+      return { ok: true };
+    }
+    return { ok: false, message: '没有这个流' };
+  });
+
+  handle('llm:summarize', async (_e, req) => {
+    const r = req || {};
+    const texts = Array.isArray(r.messages) ? r.messages : [];
+    if (!texts.length) return { ok: false, message: '没有需要摘要的内容' };
+    const eff = config.effective();
+    if (!eff.apiKey) return { ok: false, message: '未配置 API Key' };
+
+    const body = texts.map((m) => (m.role === 'user' ? '用户：' : '机器人：') + String(m.text || '')).join('\n');
+    try {
+      const out = await llm.chatOnce({
+        apiKey: eff.apiKey,
+        baseUrl: eff.baseUrl,
+        model: config.view().summaryModel,
+        maxTokens: 400,
+        messages: [
+          {
+            role: 'system',
+            content:
+              '你在压缩一段较早的对话，供后续对话继续使用。只输出摘要正文，不要寒暄、不要标题。' +
+              '保留：用户的偏好与目标、已确认的决定、未完成的事、关键事实与数字。' +
+              '删掉：寒暄与重复。用第三人称陈述，控制在 200 字以内。'
+          },
+          { role: 'user', content: body }
+        ]
+      });
+      return { ok: true, text: String(out.text || '').trim() };
+    } catch (e) {
+      return { ok: false, message: e.message };
+    }
+  });
+
+  handle('space:import', async (_e, botId) => {
+    if (!botId) return { ok: false, message: '缺少机器人 id' };
+    const res = await dialog.showOpenDialog(win, {
+      title: '导入文件到这个机器人的空间',
+      properties: ['openFile'],
+      filters: [
+        { name: '文本 / 代码', extensions: ['md', 'txt', 'json', 'csv', 'yml', 'yaml', 'js', 'ts', 'py', 'html', 'css', 'log'] },
+        { name: '全部文件', extensions: ['*'] }
+      ]
+    });
+    if (res.canceled || !res.filePaths.length) return { ok: false, canceled: true };
+    const p = res.filePaths[0];
+    try {
+      const stat = fs.statSync(p);
+      if (stat.size > 512 * 1024) return { ok: false, message: '文件超过 512KB，先拆一下再导入' };
+      const content = fs.readFileSync(p, 'utf8');
+      const name = path.basename(p);
+      store.writeFile(botId, name, content);
+      return { ok: true, name, content, size: stat.size };
+    } catch (e) {
+      return { ok: false, message: '读取失败：' + e.message };
+    }
+  });
+
+  handle('space:reveal', (_e, botId) => {
+    const dir = store.ensureSpace(botId);
+    shell.showItemInFolder(dir);
+    return { ok: true, dir };
+  });
+
+  /* ---------- 云上节点：24 小时值守 / 多端接入 ---------- */
+  handle('node:get', () => config.nodeView());
+
+  handle('node:set', (_e, patch) => config.setNode(patch));
+
+  handle('node:test', async (_e, req) => {
+    const r = req || {};
+    const client = nodeClient({ url: r.url, token: r.token });
+    const ping = await client.ping();
+    if (!ping.ok) return ping;
+    const health = await client.health();
+    if (!health.ok) return health;
+    const ts = tailscale.detect();
+    return {
+      ok: true,
+      name: health.name || ping.name,
+      version: ping.version,
+      bots: health.bots || 0,
+      channels: health.channels || [],
+      vault: health.vault || null,
+      keys: health.keys || null,
+      tailscale: ts.running ? tailscale.suggestedUrl(ts, 4718) : ''
+    };
+  });
+
+  handle('node:push-fleet', async () => {
+    const client = nodeClient();
+    const r = await client.importFleet(fleetBundle('config'), 'merge');
+    if (!r.ok) return r;
+    return { ok: true, report: r.report };
+  });
+
+  handle('node:pull-fleet', async () => {
+    const client = nodeClient();
+    const got = await client.exportFleet('config');
+    if (!got.ok) return got;
+    const result = fleetLib.importBundle(got.bundle, currentState, { strategy: 'merge' });
+    if (!result.ok) return { ok: false, message: result.message };
+    const applied = applyImportedState(result.state);
+    if (!applied.ok) return applied;
+    return { ok: true, report: result.report, state: result.state };
+  });
+
+  /* ---------- 配置包：换电脑 / 换节点 ---------- */
+  handle('fleet:export', (_e, opts) => {
+    const mode = (opts && opts.mode) === 'full' ? 'full' : 'config';
+    const bundle = fleetBundle(mode);
+    const dir = path.join(app.getPath('userData'), 'exports');
+    const file = path.join(dir, 'openbot-fleet-' + stampName() + '.json');
+    try {
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+      fs.writeFileSync(file, JSON.stringify(bundle, null, 2) + '\n', { mode: 0o600 });
+    } catch (e) {
+      return { ok: false, message: '导出失败：' + e.message };
+    }
+    if (!process.env.GROKBOT_SMOKE) shell.showItemInFolder(file);
+    return { ok: true, path: file, bots: bundle.bots.length, mode };
+  });
+
+  handle('fleet:import', async (_e, req) => {
+    const r = req || {};
+    let bundle = r.json || null;
+    if (!bundle) {
+      let file = r.path || '';
+      if (!file) {
+        const picked = await dialog.showOpenDialog(win, {
+          title: '导入 OpenBot 配置包',
+          properties: ['openFile'],
+          filters: [{ name: 'OpenBot 配置包', extensions: ['json'] }]
+        });
+        if (picked.canceled || !picked.filePaths.length) return { ok: false, canceled: true };
+        file = picked.filePaths[0];
+      }
+      try { bundle = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) {
+        return { ok: false, message: '读不到配置包：' + e.message };
+      }
+    }
+    const result = fleetLib.importBundle(bundle, currentState, { strategy: r.strategy });
+    if (!result.ok) return { ok: false, message: result.message };
+    const applied = applyImportedState(result.state);
+    if (!applied.ok) return applied;
+    return { ok: true, report: result.report, state: result.state };
+  });
+
+  /* ---------- 共享仓库：本机目录 / 节点目录 ---------- */
+  handle('vault:info', () => {
+    const v = getVault();
+    let files = [];
+    let warning = '';
+    try { files = v.list(); } catch (e) { warning = e.message; }
+    return { ok: true, dir: v.dir, device: deviceName(), files, warning };
+  });
+
+  handle('vault:list', () => ({ ok: true, files: getVault().list() }));
+
+  handle('vault:write', (_e, req) => {
+    const r = req || {};
+    const out = getVault().write(r.name, r.content, { device: deviceName() });
+    return out;
+  });
+
+  handle('vault:read', (_e, name) => {
+    const file = getVault().read(name);
+    return file ? { ok: true, ...file } : { ok: false, message: '共享仓库里没有这个文件' };
+  });
+
+  handle('vault:remove', (_e, name) => getVault().remove(name));
+
+  handle('vault:pick', async () => {
+    const picked = await dialog.showOpenDialog(win, {
+      title: '选择共享仓库目录（网盘同步目录 / NAS 挂载点）',
+      properties: ['openDirectory', 'createDirectory']
+    });
+    if (picked.canceled || !picked.filePaths.length) return { ok: false, canceled: true };
+    const dir = picked.filePaths[0];
+    const saved = config.setNode({ vaultDir: dir });
+    if (saved.ok === false) return saved;
+    vaultCache = null;
+    return { ok: true, dir, files: getVault().list() };
+  });
+
+  handle('vault:add-bot-file', (_e, req) => {
+    const r = req || {};
+    const bot = (currentState.bots || []).find((b) => b && b.id === r.botId);
+    const file = bot && (bot.files || []).find((f) => f && f.id === r.fileId);
+    if (!file) return { ok: false, message: '找不到这个文件' };
+    return getVault().write(file.name, file.content || '', { device: deviceName() });
+  });
+
+  handle('vault:push', async (_e, name) => {
+    const file = getVault().read(name);
+    if (!file) return { ok: false, message: '共享仓库里没有这个文件' };
+    return nodeClient().vaultWrite(file.name, file.content);
+  });
+
+  handle('vault:pull', async (_e, name) => {
+    const remote = await nodeClient().vaultRead(name);
+    if (!remote.ok) return remote;
+    return getVault().write(remote.name, remote.content, { device: deviceName() });
+  });
+
+  handle('node:vault-list', async () => nodeClient().vaultList());
+
+  handle('tailscale:status', () => {
+    const info = tailscale.detect();
+    return { ok: true, ...info, suggested: tailscale.suggestedUrl(info, 4718) };
+  });
+
+  /* ---------- 渠道：Telegram 长轮询 ---------- */
+  handle('channel:status', () => hub.list());
+  handle('channel:chats', (_e, botId) => hub.chats(botId, 10));
+  handle('channel:access', (_e, botId) => hub.access(String(botId || '')));
+  handle('channel:set-access', (_e, req) => {
+    if (!req || !currentState.bots.some((b) => b.id === req.botId)) return { ok: false, message: '找不到这个机器人' };
+    return hub.setAccess(req.botId, req.allowedChatIds);
+  });
+
+  // 绑定：先拿 Token 换 bot 身份（getMe 验证），成功才开始收消息
+  handle('channel:bind', async (_e, req) => {
+    const r = req || {};
+    const botId = String(r.botId || '');
+    if (!validBotId(botId) || !currentState.bots.some((b) => b.id === botId)) return { ok: false, message: '找不到这个机器人' };
+    return hub.bind(botId, r.token);
+  });
+
+  handle('channel:unbind', (_e, botId) => hub.unbind(String(botId || '')));
+
+  // 单独验证 Token（不落盘、不启动轮询），用于「测试」按钮
+  handle('channel:probe', async (_e, token) => {
+    try {
+      const info = await require('./src/telegram').getMe(String(token || ''), {
+        apiBase: config.effective().telegramApiBase
+      });
+      return { ok: true, username: info.username, botName: info.firstName };
+    } catch (e) {
+      return { ok: false, message: e.message };
+    }
+  });
+
+  /* ---------- 虚拟屏幕：bot 的眼睛和手 ---------- */
+  handle('screen:open', async (_e, req) => {
+    const r = req || {};
+    return screens.navigate(String(r.botId || ''), r.url);
+  });
+
+  handle('screen:capture', async (_e, botId) => screens.capture(String(botId || '')));
+
+  handle('screen:act', async (_e, req) => {
+    const r = req || {};
+    return screens.act(String(r.botId || ''), r.action);
+  });
+
+  handle('screen:close', (_e, botId) => screens.close(String(botId || '')));
+  handle('screen:status', (_e, botId) => screens.status(String(botId || '')));
+  handle('screen:shots', (_e, botId) => screens.shots(String(botId || ''), 8));
+
+  handle('screen:reveal', (_e, botId) => {
+    const dir = screens.shotsDir(String(botId || ''));
+    try {
+      fs.mkdirSync(dir, { recursive: true });
+      shell.showItemInFolder(dir);
+      return { ok: true, dir };
+    } catch (e) {
+      return { ok: false, message: e.message };
+    }
+  });
+
+  // 看一眼：截图 → 交给视觉模型 → 返回描述。这是 bot「眼睛」的最小闭环。
+  handle('screen:describe', async (_e, req) => {
+    const r = req || {};
+    return describeScreen(String(r.botId || ''), r.model, r.prompt);
+  });
+}
+
+/**
+ * 截一张图交给视觉模型读。图片走 data URL（OpenAI 兼容格式），
+ * 用的是缩略图（宽 ≤900）而不是原图：够看清，token 也不至于爆。
+ */
+async function describeScreen(botId, model, prompt) {
+  const eff = config.effective();
+  if (!eff.apiKey) return { ok: false, message: '还没有配置模型，看一眼需要视觉模型' };
+
+  const shot = await screens.capture(botId);
+  if (!shot.ok) return shot;
+
+  const ask = String(prompt || '描述这块屏幕：这是什么页面、关键内容是什么、接下来能做什么。中文，120 字以内，只讲图上真有的东西。');
+  try {
+    const out = await llm.chatOnce({
+      apiKey: eff.apiKey,
+      baseUrl: eff.baseUrl,
+      model: model || 'grok-4',
+      maxTokens: 500,
+      messages: [
+        {
+          role: 'system',
+          content:
+            '你正在看一块虚拟屏幕（无头浏览器）的截图，这就是你的眼睛。' +
+            '只描述截图上真实存在的内容，看不清就说看不清，不要脑补。'
+        },
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: ask },
+            { type: 'image_url', image_url: { url: shot.dataUrl } }
+          ]
+        }
+      ]
+    });
+    return {
+      ok: true,
+      text: String(out.text || '').trim(),
+      usage: out.usage || null,
+      shot: {
+        path: shot.path,
+        bytes: shot.bytes,
+        width: shot.width,
+        height: shot.height,
+        at: shot.at,
+        url: shot.url,
+        title: shot.title
+      }
+    };
+  } catch (e) {
+    return { ok: false, message: e.message };
+  }
+}
+
+/* ============================================================
+ * 冒烟测试辅助（仅设置环境变量时启用）
+ * ============================================================ */
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function smokeChat() {
+  const before = await win.webContents.executeJavaScript("document.querySelectorAll('.msg').length");
+  const message = process.env.GROKBOT_SMOKE_MESSAGE || '你好，用一句话介绍你自己';
+  await win.webContents.executeJavaScript(
+    "document.querySelector('#chat-input').value=" + JSON.stringify(message) + ";" +
+    "document.querySelector('#chat-input').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));"
+  );
+  let reply = '';
+  const started = Date.now();
+  const deadline = Math.min(Number(process.env.GROKBOT_SMOKE_CHAT_TIMEOUT) || 12000, 120000);
+  while (Date.now() - started < deadline) {
+    await sleep(300);
+    const info = await win.webContents.executeJavaScript(
+      "({n:document.querySelectorAll('.msg').length, last:(document.querySelector('.msg.bot:last-child')||{}).textContent||'', streaming:!!document.querySelector('.msg.streaming'), btn:(document.querySelector('#btn-send')||{}).getAttribute ? (document.querySelector('#btn-send').getAttribute('aria-label')||'') : '', err:(document.querySelector('.msg.error')||{}).textContent||''})"
+    );
+    reply = info.last;
+    if (info.err) { reply = info.err; break; }
+    if (info.n >= before + 2 && !info.streaming && info.btn === '发送' && reply) break;
+  }
+  // 等一帧稳定再交回，避免截图拿到流式过程中的旧帧
+  await sleep(450);
+  return { reply, ms: Date.now() - started };
+}
+
+/**
+ * 本机智能体冒烟：走界面（打开「接入本机智能体」→ 一键生成 bot → 发一句话）。
+ * 证明「探测 → 建 bot → 用 CLI/ACP 真跑一轮」这条链是通的。
+ */
+async function smokeAgentUI() {
+  const js = (code) => win.webContents.executeJavaScript(code);
+  const out = { rows: 0, names: [], created: '', botCount: 0, badge: '', reply: '', err: '', transport: '' };
+  const botCount = async () => js("document.querySelectorAll('.bot-item').length");
+  out.botCountBefore = await botCount();
+
+  await js("document.querySelector('#btn-agents').click()");
+
+  for (let i = 0; i < 60; i++) {
+    await sleep(250);
+    out.rows = await js("document.querySelectorAll('#agent-list .agent-row').length");
+    if (out.rows) break;
+  }
+  out.names = await js(
+    "Array.prototype.map.call(document.querySelectorAll('#agent-list .agent-row'), function(r){var n=r.querySelector('.a-name'); return n?n.textContent:'';});"
+  );
+
+  if (process.env.GROKBOT_SMOKE_AGENT_SHOT) {
+    const img = await win.webContents.capturePage();
+    fs.writeFileSync(process.env.GROKBOT_SMOKE_AGENT_SHOT, img.toPNG());
+  }
+
+  const hasBtn = await js("document.querySelectorAll('#agent-list [data-agent]').length");
+  out.hasAction = hasBtn;
+  if (!hasBtn) { out.err = '没有可用的智能体按钮'; return out; }
+
+  // 指定智能体时按 id 点（默认取列表第一个已安装的）
+  const pick = process.env.GROKBOT_SMOKE_AGENT_ID || '';
+  const sel = pick ? '[data-agent="' + pick + '"]' : '[data-agent]';
+  await js("document.querySelector('#agent-list " + sel + "').click()");
+  await sleep(600);
+  out.botCount = await botCount();
+  out.created = await js("(document.querySelector('.bot-item.active .bname')||{}).textContent||''");
+  out.badge = await js("(document.querySelector('#llm-badge')||{}).textContent||''");
+  out.transport = await js("(document.querySelector('#cfg-transport')||{}).value||''");
+
+  // 发一句话，等智能体回
+  await js(
+    "(function(){var i=document.querySelector('#chat-input'); i.value='你好';" +
+    "i.dispatchEvent(new Event('input',{bubbles:true})); document.querySelector('#btn-send').click(); return 'ok';})()"
+  );
+  for (let i = 0; i < 60; i++) {
+    await sleep(250);
+    const r = await js(
+      "({reply:(document.querySelector('.msg.bot:last-child')||{}).textContent||'', streaming:!!document.querySelector('.msg.streaming'), err:(document.querySelector('.msg.error')||{}).textContent||'', status:(document.querySelector('.msg.status')||{}).textContent||''})"
+    );
+    if (r.err) { out.err = r.err; break; }
+    if (r.reply && !r.streaming) { out.reply = r.reply; break; }
+    if (r.status) out.status = r.status;
+  }
+  await sleep(300);
+  return out;
+}
+
+/**
+ * 派单冒烟：全程走界面（点「派单」→ 填任务 → 派出去 → 等结果回到会话）。
+ * 证明「常驻层 → 执行层 → 结果回写」这条链真的通，而不是只在单测里通。
+ */
+async function smokeTaskUI() {
+  const js = (code) => win.webContents.executeJavaScript(code);
+  const out = {
+    dispatched: false, sawRunning: false, stripTitle: '', msg: '', tasks: 0,
+    taskStatus: '', statusText: '', errors: 0
+  };
+
+  await js("document.querySelector('#btn-task').click()");
+  await sleep(250);
+
+  // 等探测 PATH 完成、下拉里有可选项
+  for (let i = 0; i < 50; i++) {
+    await sleep(200);
+    const n = await js("document.querySelectorAll('#task-agent option').length");
+    const disabled = await js("(document.querySelector('#task-start')||{}).disabled");
+    if (n > 0 && !disabled) break;
+  }
+
+  await js(
+    "(function(){" +
+    "document.querySelector('#task-title').value='整理竞品定价表';" +
+    "document.querySelector('#task-instruction').value='把三家竞品的定价整理成表格，写到 price.md，并在结论里写清数据来源。';" +
+    "var cb=document.querySelector('#task-files input'); if(cb) cb.click();" +
+    "document.querySelector('#task-start').click(); return 'ok';})()"
+  );
+  out.dispatched = true;
+
+  // 先看状态条（执行中 / 排队中），再等结果消息
+  for (let i = 0; i < 160; i++) {
+    await sleep(250);
+    const s = await js(
+      "({strip:!!document.querySelector('#task-strip .task-item'), sub:(document.querySelector('#task-strip .ti-sub')||{}).textContent||'', title:(document.querySelector('#task-strip .ti-title')||{}).textContent||''})"
+    );
+    if (s.strip) {
+      out.sawRunning = true;
+      out.stripTitle = s.title || out.stripTitle;
+      out.statusText = s.sub || out.statusText;
+    }
+    const done = await js(
+      "Array.prototype.some.call(document.querySelectorAll('.msg'), function(m){ return m.textContent.indexOf('派单完成') >= 0; })"
+    );
+    if (done) {
+      out.msg = await js(
+        "Array.prototype.filter.call(document.querySelectorAll('.msg'), function(m){ return m.textContent.indexOf('派单完成') >= 0; })[0].textContent"
+      );
+      break;
+    }
+  }
+
+  const info = await js(
+    "(async function(){" +
+    "var r = await window.grokbot.listTasks((document.querySelector('.bot-item.active')||{dataset:{}}).dataset.id);" +
+    "var t = (r&&r.tasks&&r.tasks[0])||null;" +
+    "return {tasks:(r&&r.tasks)?r.tasks.length:0, taskStatus:t?t.status:'', errors:document.querySelectorAll('.msg.error').length};" +
+    "})()"
+  );
+  out.tasks = info.tasks;
+  out.taskStatus = info.taskStatus;
+  out.errors = info.errors;
+  await sleep(300);
+  return out;
+}
+
+/**
+ * 云上节点冒烟：设置 → 云上节点 → 填地址/令牌 → 测试 → 导出配置包 → 推到节点 → 共享文件传到节点。
+ * 这一段必须走界面 + 真节点进程：只有这样才能证明「桌面 App ↔ 自建节点」这条路是通的。
+ */
+async function smokeNodeUI(cfg) {
+  const js = (code) => win.webContents.executeJavaScript(code);
+  const out = {
+    connected: false, statusText: '', saved: false, exported: false, exportPath: '',
+    pushed: false, pushText: '', vaultAdded: false, vaultCount: 0, vaultPushed: false, toast: ''
+  };
+  const text = (sel) => js('(document.querySelector(' + JSON.stringify(sel) + ')||{}).textContent||\'\'');
+
+  await js("document.querySelector('#btn-settings').click()");
+  await sleep(300);
+  await js("document.querySelector('#set-node').click()");
+  await sleep(700);
+
+  await js(
+    "(function(){document.querySelector('#node-url').value=" + JSON.stringify(cfg.url) +
+    ";document.querySelector('#node-token').value=" + JSON.stringify(cfg.token) + ";return 'ok';})()"
+  );
+  await js("document.querySelector('#node-test').click()");
+
+  for (let i = 0; i < 60; i++) {
+    await sleep(250);
+    const st = await text('#node-status');
+    if (st.indexOf('已连接') >= 0) { out.connected = true; out.statusText = st; break; }
+    if (st.indexOf('❌') >= 0) { out.statusText = st; break; }
+  }
+
+  if (process.env.GROKBOT_SMOKE_NODE_SHOT) {
+    const img = await win.webContents.capturePage();
+    fs.writeFileSync(process.env.GROKBOT_SMOKE_NODE_SHOT, img.toPNG());
+  }
+
+  await js("document.querySelector('#node-save').click()");
+  await sleep(500);
+  out.saved = /已保存/.test(await text('#node-status'));
+
+  await js("document.querySelector('#fleet-export').click()");
+  for (let i = 0; i < 40; i++) {
+    await sleep(200);
+    const t = await text('#fleet-status');
+    if (t.indexOf('已导出') >= 0) {
+      out.exported = true;
+      const parts = t.split('→');
+      out.exportPath = String(parts[parts.length - 1] || '').trim();
+      out.exportText = t;
+      break;
+    }
+  }
+
+  await js("document.querySelector('#fleet-push').click()");
+  for (let i = 0; i < 60; i++) {
+    await sleep(250);
+    const t = await text('#fleet-status');
+    if (t.indexOf('已推到节点') >= 0) { out.pushed = true; out.pushText = t; break; }
+    if (t.indexOf('失败') >= 0) { out.pushText = t; break; }
+  }
+
+  await js("(function(){var b=document.querySelector('#vault-bot'); if(!b) return 'no'; b.selectedIndex=0; b.dispatchEvent(new Event('change')); return 'ok';})()");
+  await sleep(250);
+  await js("document.querySelector('#vault-add').click()");
+  for (let i = 0; i < 30; i++) {
+    await sleep(200);
+    const n = await js("document.querySelectorAll('#vault-list .vault-item').length");
+    if (n > 0) { out.vaultAdded = true; out.vaultCount = n; break; }
+  }
+
+  await js("(function(){var b=document.querySelector('.vault-push'); if(!b) return 'no'; b.click(); return 'ok';})()");
+  for (let i = 0; i < 40; i++) {
+    await sleep(200);
+    const t = await text('#toast');
+    if (t.indexOf('已传到节点') >= 0) { out.vaultPushed = true; out.toast = t; break; }
+  }
+
+  return out;
+}
+
+/**
+ * 虚拟屏幕冒烟：全程走界面（填地址 → 打开 → 截图 → 看一眼），
+ * 只有这样才能证明渲染层 ↔ IPC ↔ 离屏窗口这条链是通的。
+ */
+async function smokeScreenUI(url) {
+  const js = (code) => win.webContents.executeJavaScript(code);
+  const out = { url, opened: false, title: '', shots: 0, imgLen: 0, state: '', look: '', shotPath: '', clicked: false };
+
+  await js("document.querySelector('.view-tab[data-view=\"space\"]').click()");
+  await sleep(350);
+  out.botId = await js("(document.querySelector('.bot-item.active')||{dataset:{}}).dataset.id || ''");
+
+  await js(
+    "(function(){var i=document.querySelector('#scr-url'); if(!i) return 'no-input'; i.value=" +
+    JSON.stringify(url) + "; document.querySelector('#scr-open').click(); return 'ok';})()"
+  );
+
+  for (let i = 0; i < 50; i++) {
+    await sleep(300);
+    const st = await js("(document.querySelector('#scr-state')||{}).textContent||''");
+    if (/运行中/.test(st)) { out.opened = true; out.state = st; break; }
+    if (/打不开|失败|不允许|超时/.test(st)) { out.state = st; break; }
+  }
+
+  await js("(document.querySelector('#scr-shot')||{click:function(){}}).click()");
+  for (let i = 0; i < 30; i++) {
+    await sleep(250);
+    const imgLen = await js(
+      "(function(){var i=document.querySelector('#scr-preview img'); return i && i.getAttribute('src') ? i.getAttribute('src').length : 0;})()"
+    );
+    if (imgLen > 1000) { out.imgLen = imgLen; break; }
+  }
+
+  out.title = await js("(document.title||'') + '|' + ((document.querySelector('#scr-meta')||{}).textContent||'')");
+
+  // 点截图上的按钮 → 页面真的变了（这条最值钱：证明"眼睛"和"手"是同一块屏）
+  if (out.opened && out.imgLen && out.botId) {
+    try {
+      const s0 = screens.sessions.get(out.botId);
+      const vp = screens.status(out.botId).viewport || { width: 1280, height: 820 };
+      const target = await s0.win.webContents.executeJavaScript(
+        "(function(){var b=document.getElementById('b'); if(!b) return null; var r=b.getBoundingClientRect(); return {x:r.x+r.width/2, y:r.y+r.height/2};})()"
+      );
+      if (target) {
+        // 在预览图上按「页面坐标 → 显示坐标」的比例派发一次真实点击
+        await js(
+          "(function(){var img=document.querySelector('#scr-img'); if(!img) return 'no-img';" +
+          "var r=img.getBoundingClientRect();" +
+          "var cx=r.left+" + target.x + "*(r.width/" + vp.width + ")," +
+          "    cy=r.top+" + target.y + "*(r.height/" + vp.height + ");" +
+          "img.dispatchEvent(new MouseEvent('click',{bubbles:true,clientX:cx,clientY:cy}));" +
+          "return 'clicked';})()"
+        );
+        for (let i = 0; i < 20; i++) {
+          await sleep(200);
+          const t = await s0.win.webContents.executeJavaScript(
+            "(function(){var o=document.getElementById('o'); return o?o.textContent:'';})()"
+          );
+          if (/点击/.test(t)) { out.clicked = true; break; }
+        }
+      }
+    } catch (e) {
+      out.clickError = e.message;
+    }
+  }
+
+  if (process.env.GROKBOT_SMOKE_LOOK && out.imgLen) {
+    await js("(document.querySelector('#scr-look')||{click:function(){}}).click()");
+    for (let i = 0; i < 40; i++) {
+      await sleep(250);
+      const t = await js(
+        "(function(){var n=document.querySelectorAll('.msg.look'); if(!n.length) return ''; return n[n.length-1].textContent||'';})()"
+      );
+      if (t) { out.look = t; break; }
+    }
+    // 「看一眼」的结论落在聊天区，顺手多存一张聊天视图截图（看得见才算数）
+    if (out.look) {
+      await js("document.querySelector('.view-tab[data-view=\"chat\"]').click()");
+      await sleep(450);
+      try {
+        const img = await win.webContents.capturePage();
+        const p = String(process.env.GROKBOT_SMOKE).replace(/\.png$/i, '') + '-look.png';
+        fs.writeFileSync(p, img.toPNG());
+      } catch (e) {}
+      await js("document.querySelector('.view-tab[data-view=\"space\"]').click()");
+      await sleep(400);
+    }
+  }
+
+  if (out.botId) {
+    const st = screens.status(out.botId);
+    out.shots = st.shots || 0;
+    out.shotPath = st.lastShot || '';
+  }
+  return out;
+}
+
+async function smokeSetKey() {
+  const key = process.env.GROKBOT_SMOKE_KEY || 'smoke-key-1234';
+  const base = process.env.GROKBOT_SMOKE_BASE || '';
+  await win.webContents.executeJavaScript("document.querySelector('#btn-settings').click()");
+  await sleep(250);
+  await win.webContents.executeJavaScript(
+    "(function(){document.querySelector('#set-key').value=" + JSON.stringify(key) + ";" +
+    "document.querySelector('#set-base').value=" + JSON.stringify(base) + ";" +
+    "document.querySelector('#set-save').click();})()"
+  );
+  await sleep(700);
+}
+
+function createWindow() {
+  const state = ensureOnScreen(loadState());
+
+  win = new BrowserWindow({
+    x: state.x,
+    y: state.y,
+    width: state.width,
+    height: state.height,
+    minWidth: 980,
+    minHeight: 640,
+    title: APP_NAME,
+    backgroundColor: '#0e1014',
+    titleBarStyle: 'hiddenInset',
+    trafficLightPosition: { x: 16, y: 18 },
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true
+    }
+  });
+
+  win.once('ready-to-show', () => win.show());
+  win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+
+  win.on('resize', saveState);
+  win.on('move', saveState);
+  win.on('close', saveState);
+
+  // 外部链接交给系统浏览器
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:/i.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  win.webContents.on('will-navigate', (e, url) => {
+    if (url !== win.webContents.getURL()) e.preventDefault();
+  });
+
+  // 冒烟测试模式：渲染完成后截图并退出（仅在设置环境变量时启用）
+  if (process.env.GROKBOT_SMOKE) {
+    win.webContents.once('did-finish-load', async () => {
+      try {
+        await sleep(1200);
+        if (process.env.GROKBOT_SMOKE_SETTINGS) await smokeSetKey();
+        let chat = null;
+        if (process.env.GROKBOT_SMOKE_CHAT) chat = await smokeChat();
+        let screenInfo = null;
+        if (process.env.GROKBOT_SMOKE_SCREEN) screenInfo = await smokeScreenUI(process.env.GROKBOT_SMOKE_SCREEN);
+        let agentInfo = null;
+        if (process.env.GROKBOT_SMOKE_AGENT) agentInfo = await smokeAgentUI();
+        let taskInfo = null;
+        if (process.env.GROKBOT_SMOKE_TASK) taskInfo = await smokeTaskUI();
+        let nodeInfo = null;
+        if (process.env.GROKBOT_SMOKE_NODE) {
+          nodeInfo = await smokeNodeUI({
+            url: process.env.GROKBOT_NODE_URL || '',
+            token: process.env.GROKBOT_NODE_TOKEN || ''
+          });
+        }
+        // 需要等异步链路（摘要 / 渠道收发）落地时，多留一会儿再截图
+        if (process.env.GROKBOT_SMOKE_HOLD) {
+          await sleep(Math.min(Number(process.env.GROKBOT_SMOKE_HOLD) || 1000, 15000));
+        }
+        const info = await win.webContents.executeJavaScript(
+          "({ title: document.title, bots: document.querySelectorAll('.bot-item').length, msgs: document.querySelectorAll('.msg').length, desktop: document.body.classList.contains('desktop'), height: document.querySelector('#app').getBoundingClientRect().height, badge: (document.querySelector('#llm-badge')||{}).textContent||'', tg: (document.querySelector('#tg-badge')||{}).textContent||'', streaming: !!document.querySelector('.msg.streaming'), errors: document.querySelectorAll('.msg.error').length, scr: (document.querySelector('#scr-state')||{}).textContent||'', look: document.querySelectorAll('.msg.look').length })"
+        );
+        if (process.env.GROKBOT_SMOKE_VIEW === 'space') {
+          await win.webContents.executeJavaScript("document.querySelector('.view-tab[data-view=\"space\"]').click()");
+          await sleep(400);
+        }
+        const img = await win.webContents.capturePage();
+        fs.writeFileSync(process.env.GROKBOT_SMOKE, img.toPNG());
+        console.log('SMOKE_OK ' + JSON.stringify({ ...info, chat, screen: screenInfo, agent: agentInfo, task: taskInfo, node: nodeInfo }));
+      } catch (err) {
+        console.log('SMOKE_FAIL ' + err.message);
+      }
+      setTimeout(() => app.quit(), 120);
+    });
+  }
+
+  win.on('closed', () => {
+    win = null;
+  });
+}
+
+app.whenReady().then(() => {
+  // Finder does not inherit the interactive shell's PATH or HTTP proxy vars.
+  Object.assign(process.env, desktopEnvironment());
+  app.setName(APP_NAME);
+  store = new Store(app.getPath('userData'));
+  config = new Config(app.getPath('userData'));
+  secrets = new Secrets(app.getPath('userData'));
+  agentRuntime = new AgentRuntime({ dir: app.getPath('userData') });
+  const prev = store.load();
+  if (prev && Array.isArray(prev.bots)) currentState = prev;
+  hub = new ChannelHub({
+    dir: app.getPath('userData'),
+    config,
+    secrets,
+    getState: () => currentState,
+    agentRunner: ({ bot, chatId, messages, signal }) => {
+      const spec = agents.getSpec(bot.agent && bot.agent.id);
+      if (!spec) return Promise.reject(new Error('找不到绑定的本机智能体'));
+      return agentRuntime.run({ sessionKey: 'telegram:' + bot.id + ':' + chatId,
+        spec, transport: bot.agent.transport, model: bot.agent.model, prompt: agents.composePrompt(messages),
+        cwd: store.ensureWork(bot.id), signal, timeoutMs: 180000 });
+    },
+    tgApi: config.effective().telegramApiBase,
+    log: (m) => console.log('[channel] ' + m)
+  });
+  screens = new ScreenManager({
+    dir: app.getPath('userData'),
+    log: (m) => console.log('[screen] ' + m)
+  });
+
+  // 派单：执行层跑在 bot 自己的工作目录，结果回写会话
+  board = new tasksLib.TaskBoard({
+    persist: (list) => writeTasks(list),
+    notify: (task, extra) => {
+      let payload = { task };
+      if (extra && extra.final) {
+        const full = board.get(task.id);
+        if (full) {
+          try {
+            const ing = ingestTaskResult(full);
+            payload = {
+              task: tasksLib.publicTask(full),
+              message: ing ? ing.message : null,
+              file: ing ? ing.file : null,
+              memory: ing ? ing.memory : null
+            };
+          } catch (e) {
+            console.log('[task] 结果回写失败：' + e.message);
+          }
+        }
+      }
+      if (win && !win.isDestroyed()) win.webContents.send('task:update', payload);
+    },
+    runner: (task, ctx) => {
+      const spec = agents.getSpec(task.agentId);
+      if (!spec) return Promise.reject(new Error('未知的智能体：' + task.agentId));
+      return trackExecution(agents.runAgent({
+        spec,
+        transport: task.transport,
+        model: task.model,
+        prompt: task.prompt,
+        cwd: task.cwd,
+        signal: ctx.signal,
+        timeoutMs: task.timeoutMs,
+        onPermission: requestAgentPermission
+      }));
+    }
+  });
+  board.load(readTasks());
+  board.tasks.filter((task) => ['done', 'failed', 'canceled', 'interrupted'].includes(task.status)).forEach((task) => {
+    try { ingestTaskResult(task); } catch (e) { console.warn('恢复任务结果失败：' + e.message); }
+  });
+  hub.on('status', (s) => {
+    if (win && !win.isDestroyed()) win.webContents.send('channel:status', s);
+  });
+  hub.on('message', (m) => {
+    if (win && !win.isDestroyed()) win.webContents.send('channel:message', m);
+  });
+
+  registerIpc();
+  buildMenu();
+  createWindow();
+
+  // 上次绑定过的渠道：启动即恢复轮询（Token 在 secrets.json）
+  if (prev && Array.isArray(prev.bots)) {
+    currentState = prev;
+    try { hub.sync(prev.bots); } catch (e) {}
+  }
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+  });
+});
+
+let shutdownComplete = false;
+let shutdownStarted = false;
+app.on('before-quit', (event) => {
+  if (shutdownComplete) return;
+  event.preventDefault();
+  if (shutdownStarted) return;
+  shutdownStarted = true;
+  if (hub) hub.stopAll();
+  streams.forEach((controller) => controller.abort());
+  if (screens) screens.closeAll();
+  // 正在跑的执行层任务：进程跟着退出，状态留给下次启动标成「中断」
+  if (board) {
+    Array.from(board.live.values()).forEach((c) => { try { c.abort(); } catch (e) {} });
+  }
+  (async () => {
+    const cleanup = [agentRuntime && agentRuntime.closeAll(), agents.shutdownAgents && agents.shutdownAgents()];
+    const results = await Promise.allSettled(cleanup.filter(Boolean));
+    const failed = results.find((result) => result.status === 'rejected');
+    if (failed) {
+      shutdownStarted = false;
+      console.warn('执行器退出清理未完成：' + failed.reason.message);
+      await dialog.showMessageBox({ type: 'error', title: 'OpenBot 暂未退出',
+        message: '执行器进程尚未确认停止。', detail: '请稍后再次退出。OpenBot 会继续等待并重试清理。\n' + failed.reason.message,
+        buttons: ['知道了'] });
+      return;
+    }
+    // Aborting active work normally rejects its result; cleanup failures above
+    // are separate and must never be mistaken for these expected rejections.
+    await Promise.allSettled(Array.from(executions));
+    shutdownComplete = true;
+    app.quit();
+  })().catch((e) => {
+    shutdownStarted = false;
+    console.warn('退出清理未完成：' + e.message);
+  });
+});
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit();
+});

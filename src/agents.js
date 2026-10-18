@@ -1,0 +1,891 @@
+/**
+ * 异构智能体接入层。
+ *
+ * 一个 bot 除了「模型 API」之外，还可以直接挂一个本机智能体：
+ *   - transport = 'cli'：一次性非交互调用（codex exec / kimi -p / grok -p …），
+ *     读 stdout 的 NDJSON 事件，把文本增量吐出来；
+ *   - transport = 'acp'：起一个 ACP（Agent Client Protocol）stdio 服务，
+ *     走 JSON-RPC：initialize → session/new → session/prompt，收 session/update。
+ *
+ * 这里只做「怎么找到它、怎么跟它说话」，不碰 UI 与持久化。
+ * 目录（CATALOG）是数据，不是逻辑：新增一个智能体只要加一条。
+ */
+'use strict';
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawn } = require('child_process');
+
+const IS_WIN = process.platform === 'win32';
+
+/**
+ * 已知智能体目录。
+ * cli.args 里 `{prompt}` 会被替换成提示词；cli.stdin 为 true 时提示词走 stdin。
+ * acp.args 是「以 ACP 服务方式启动」的参数；没有 acp 字段表示该工具暂无 ACP。
+ */
+const CATALOG = [
+  {
+    id: 'codex',
+    name: 'Codex',
+    vendor: 'OpenAI',
+    bin: 'codex',
+    desc: '一次性 exec 调用，使用 Codex workspace-write 沙箱；批准策略沿用本机配置',
+    site: 'https://github.com/openai/codex',
+    cli: { args: ['exec', '--json', '--skip-git-repo-check', '--sandbox', 'workspace-write', '--color', 'never', '-'], stdin: true },
+    acp: null,
+    appserver: { args: ['app-server'], note: 'Codex 自己的 app-server 协议（非 ACP），下一轮接' }
+  },
+  {
+    id: 'claude',
+    name: 'Claude Code',
+    vendor: 'Anthropic',
+    bin: 'claude',
+    desc: 'Anthropic 官方编码 CLI，stream-json 事件流',
+    site: 'https://docs.anthropic.com/en/docs/claude-code',
+    cli: { args: ['-p', '--output-format', 'stream-json', '--verbose'] , stdin: true },
+    acp: null,
+    acpNote: 'Claude Code 本体未配置 ACP；请使用经验证的独立 ACP 适配器和启动参数。'
+  },
+  {
+    id: 'gemini',
+    name: 'Gemini CLI',
+    vendor: 'Google',
+    bin: 'gemini',
+    desc: 'Google 开源 CLI；此预设使用一次性命令行调用',
+    site: 'https://github.com/google-gemini/gemini-cli',
+    cli: { args: ['-p', '{prompt}', '--output-format', 'json'], stdin: false },
+    acp: null,
+    acpNote: 'ACP 启动方式因版本而异；此预设未验证，需配置独立适配器。'
+  },
+  {
+    id: 'kimi',
+    name: 'Kimi Code',
+    vendor: 'Moonshot',
+    bin: 'kimi',
+    desc: 'Kimi 编码 CLI；ACP 需按已安装版本配置',
+    site: 'https://kimi.com',
+    cli: { args: ['-p', '{prompt}', '--output-format', 'stream-json'], stdin: false },
+    acp: null,
+    acpNote: '此预设未验证 ACP 版本兼容性；可配置自定义 ACP 命令。'
+  },
+  {
+    id: 'qwen',
+    name: 'Qwen Code',
+    vendor: 'Alibaba',
+    bin: 'qwen',
+    desc: '通义千问 CLI；此预设使用一次性命令行调用',
+    site: 'https://github.com/QwenLM/qwen-code',
+    cli: { args: ['-p', '{prompt}', '--output-format', 'stream-json'], stdin: false },
+    acp: null,
+    acpNote: 'ACP 启动方式因版本而异；此预设未验证，需配置独立适配器。'
+  },
+  {
+    id: 'grok',
+    name: 'Grok Build',
+    vendor: 'xAI',
+    bin: 'grok',
+    desc: 'Grok 构建型 CLI；输出解析兼容部分 JSON 事件，未声明 ACP',
+    site: 'https://x.ai',
+    cli: { args: ['-p', '{prompt}', '--output-format', 'streaming-json'], stdin: false },
+    acp: null
+  },
+  {
+    id: 'agy',
+    name: 'Agy',
+    vendor: 'Community',
+    bin: 'agy',
+    desc: '支持 stream-json 双工的单文件 agent CLI',
+    site: '',
+    cli: { args: ['--output-format', 'stream-json', '--print', '{prompt}'], stdin: false },
+    acp: null
+  },
+  {
+    id: 'pi',
+    name: 'Pi',
+    vendor: 'Earendil',
+    bin: 'pi',
+    desc: 'pi-coding-agent，非交互 -p + json 输出',
+    site: 'https://github.com/earendil-works/pi',
+    cli: { args: ['-p', '--mode', 'json'], stdin: true },
+    acp: null
+  },
+  {
+    id: 'opencode',
+    name: 'OpenCode',
+    vendor: 'SST',
+    bin: 'opencode',
+    desc: '开源编码智能体，可起 ACP 服务',
+    site: 'https://opencode.ai',
+    cli: { args: ['run', '{prompt}'], stdin: false },
+    acp: { args: ['acp'] }
+  },
+  {
+    id: 'cursor-agent',
+    name: 'Cursor Agent',
+    vendor: 'Cursor',
+    bin: 'cursor-agent',
+    desc: 'Cursor 的命令行智能体',
+    site: 'https://cursor.com',
+    cli: { args: ['--print', '--output-format', 'stream-json', '{prompt}'], stdin: false },
+    acp: null
+  },
+  {
+    id: 'goose',
+    name: 'Goose',
+    vendor: 'Block',
+    bin: 'goose',
+    desc: 'Block 开源智能体；此预设使用一次性命令行调用',
+    site: 'https://block.github.io/goose',
+    cli: { args: ['run', '-t', '{prompt}'], stdin: false },
+    acp: null,
+    acpNote: '此预设未验证 ACP 版本兼容性；可配置自定义 ACP 命令。'
+  },
+  {
+    id: 'copilot',
+    name: 'Copilot CLI',
+    vendor: 'GitHub',
+    bin: 'copilot',
+    desc: 'GitHub Copilot 的命令行智能体',
+    site: 'https://github.com/github/copilot-cli',
+    cli: { args: ['-p', '{prompt}'], stdin: false },
+    acp: null
+  },
+  {
+    id: 'amp',
+    name: 'Amp',
+    vendor: 'Sourcegraph',
+    bin: 'amp',
+    desc: 'Sourcegraph 的终端智能体',
+    site: 'https://ampcode.com',
+    cli: { args: ['-x', '{prompt}'], stdin: false },
+    acp: null
+  },
+  {
+    id: 'aider',
+    name: 'Aider',
+    vendor: 'Aider',
+    bin: 'aider',
+    desc: '老牌结对编程 CLI，一问一答模式',
+    site: 'https://aider.chat',
+    cli: { args: ['--message', '{prompt}', '--yes', '--no-stream'], stdin: false },
+    acp: null
+  }
+];
+
+// OpenBot is a protocol client, not a sandbox for arbitrary third-party CLIs.
+CATALOG.forEach((spec) => {
+  if (spec.id !== 'codex') spec.desc += '；权限由该 CLI 自身配置管理';
+});
+
+/* ------------------------------ 探测 ------------------------------ */
+
+function splitPath(pathEnv) {
+  return String(pathEnv || '').split(IS_WIN ? ';' : ':').filter(Boolean);
+}
+
+function findBin(bin, pathEnv) {
+  if (!bin) return '';
+  if (bin.indexOf('/') >= 0 || (IS_WIN && bin.indexOf('\\') >= 0)) {
+    try {
+      fs.accessSync(bin, fs.constants.X_OK);
+      return bin;
+    } catch (e) {
+      return '';
+    }
+  }
+  const dirs = splitPath(pathEnv);
+  for (let i = 0; i < dirs.length; i++) {
+    const p = path.join(dirs[i], bin + (IS_WIN ? '.cmd' : ''));
+    try {
+      fs.accessSync(p, fs.constants.X_OK);
+      return p;
+    } catch (e) { /* 继续找 */ }
+  }
+  return '';
+}
+
+/**
+ * 版本行里只留版本号：`codex-cli 0.149.0` → `0.149.0`，`1.0.60 (01a8e1c)` → `1.0.60`。
+ * 拿不到就返回空串（界面上不显示版本，不假装知道）。
+ */
+function pickVersion(text) {
+  const line = String(text || '').split('\n').map((x) => x.trim()).filter(Boolean)[0] || '';
+  const m = line.match(/(\d+\.\d+(?:\.\d+)?(?:[-+][0-9A-Za-z.]+)?)/);
+  return m ? m[1] : '';
+}
+
+/** 跑一次 `bin --version`，超时就当拿不到版本（不影响「已安装」判定） */
+function probeVersion(bin, timeoutMs) {
+  return new Promise((resolve) => {
+    let done = false;
+    let out = '';
+    let child;
+    const finish = (v) => {
+      if (done) return;
+      done = true;
+      stopOwnedChild(child, 0).then(() => resolve(v), () => resolve(''));
+    };
+    try {
+      if (shuttingDown) return resolve('');
+      child = spawn(bin, ['--version'], { detached: !IS_WIN, stdio: ['ignore', 'pipe', 'pipe'] });
+      ownChild(child);
+    } catch (e) {
+      return resolve('');
+    }
+    const timer = setTimeout(() => finish(''), timeoutMs || 2500);
+    const onData = (b) => { out += b.toString('utf8'); if (out.length > 400) out = out.slice(0, 400); };
+    if (child.stdout) child.stdout.on('data', onData);
+    if (child.stderr) child.stderr.on('data', onData);
+    child.on('error', () => { clearTimeout(timer); finish(''); });
+    child.on('close', () => {
+      clearTimeout(timer);
+      finish(pickVersion(out));
+    });
+  });
+}
+
+/** 探测本机装了哪些智能体。pathEnv 可注入（测试用），默认进程 PATH。 */
+async function detectAgents(opts) {
+  const o = opts || {};
+  const pathEnv = o.pathEnv || process.env.PATH || '';
+  const list = o.catalog || CATALOG;
+  const res = await Promise.all(list.map(async (spec) => {
+    const found = findBin(spec.bin, pathEnv);
+    const version = found ? await probeVersion(found, o.versionTimeout || 2500) : '';
+    return {
+      id: spec.id,
+      name: spec.name,
+      vendor: spec.vendor,
+      desc: spec.desc,
+      bin: spec.bin,
+      path: found,
+      installed: !!found,
+      version,
+      transports: {
+        cli: !!spec.cli,
+        acp: !!spec.acp
+      },
+      acpNote: spec.acpNote || (spec.acp && spec.acp.note) || '',
+      appserverNote: spec.appserver ? spec.appserver.note : ''
+    };
+  }));
+  return res;
+}
+
+function getSpec(id) {
+  return CATALOG.find((s) => s.id === id) || null;
+}
+
+/* --------------------------- 输出解析 --------------------------- */
+
+/**
+ * 从一条 NDJSON 事件里抠出「模型说的新文本」。
+ * 各家格式不一，这里按已知形状匹配；匹配不到就返回空串（不猜）。
+ */
+function extractEventText(o) {
+  if (!o || typeof o !== 'object') return '';
+
+  // ACP session/update（grok 的 streaming-json 就是这个形状）
+  const up = o.update || (o.params && o.params.update);
+  if (up && up.sessionUpdate === 'agent_message_chunk' && up.content) {
+    if (typeof up.content.text === 'string') return up.content.text;
+  }
+
+  // Claude Code / agy / qwen：assistant 消息（整段）
+  if (o.type === 'assistant' && o.message && Array.isArray(o.message.content)) {
+    return o.message.content
+      .filter((c) => c && c.type === 'text' && typeof c.text === 'string')
+      .map((c) => c.text)
+      .join('');
+  }
+
+  // Claude Code：stream_event → content_block_delta（增量）
+  if (o.type === 'stream_event' && o.event) {
+    const e = o.event;
+    if (e.type === 'content_block_delta' && e.delta && typeof e.delta.text === 'string') return e.delta.text;
+    return '';
+  }
+
+  // Codex：item.completed / 旧版 msg
+  if (o.type === 'item.completed' && o.item && o.item.type === 'agent_message') return o.item.text || '';
+  if (o.msg && o.msg.type === 'agent_message') return o.msg.message || '';
+
+  // 通用兜底
+  if (o.type === 'text' && typeof o.text === 'string') return o.text;
+  if (typeof o.delta === 'string') return o.delta;
+  if (o.type === 'content_block_delta' && o.delta && typeof o.delta.text === 'string') return o.delta.text;
+
+  return '';
+}
+
+/** 最终结果型事件（只在没流到增量时兜底使用） */
+function extractFinalText(o) {
+  if (!o || typeof o !== 'object') return '';
+  if (o.type === 'result' && typeof o.result === 'string') return o.result;
+  if (o.type === 'result' && o.result && typeof o.result.text === 'string') return o.result.text;
+  return '';
+}
+
+/** ACP 的 session/update → { text, status } */
+function readAcpUpdate(params) {
+  const u = (params && params.update) || null;
+  if (!u) return { text: '', status: '' };
+  if (u.sessionUpdate === 'agent_message_chunk' && u.content && typeof u.content.text === 'string') {
+    return { text: u.content.text, status: '' };
+  }
+  if (u.sessionUpdate === 'agent_thought_chunk' && u.content && typeof u.content.text === 'string') {
+    return { text: '', status: '思考中…' };
+  }
+  if (u.sessionUpdate === 'tool_call' || u.sessionUpdate === 'tool_call_update') {
+    const title = u.title || (u.kind ? u.kind : '工具调用');
+    return { text: '', status: String(title).slice(0, 60) };
+  }
+  if (u.sessionUpdate === 'plan') return { text: '', status: '规划中…' };
+  return { text: '', status: '' };
+}
+
+/* --------------------------- ACP 客户端 --------------------------- */
+
+// Every owned process has its own process group. A cancelled request settles
+// only after close has been observed and that group has stopped executing.
+const ownedChildren = new Map();
+let shuttingDown = false;
+function ownChild(child, cancel, cwd) {
+  if (ownedChildren.has(child)) {
+    const existing = ownedChildren.get(child);
+    if (cancel) existing.cancel = cancel;
+    return existing;
+  }
+  const record = { child, cancel, cwd: cwd && path.resolve(cwd), closed: false, stopping: null, cleanupFailed: false };
+  record.closePromise = new Promise((resolve) => child.once('close', () => { record.closed = true; resolve(); }));
+  ownedChildren.set(child, record);
+  // An exited leader can leave descendants holding inherited pipes open.
+  // Stop the remaining group so close can be observed without a timeout.
+  child.once('exit', () => { if (groupRunning(record)) stopOwnedChild(child).catch(() => {}); });
+  return record;
+}
+function terminateChild(child, signal) {
+  if (!child) return;
+  try {
+    if (!IS_WIN && child.pid) { process.kill(-child.pid, signal); return; }
+  } catch (e) { /* fall back to the child itself */ }
+  if (child.exitCode !== null || child.signalCode) return;
+  try { child.kill(signal); } catch (e) {}
+}
+function groupRunning(record) {
+  const child = record.child;
+  if (IS_WIN || !child.pid) return !record.closed;
+  try { process.kill(-child.pid, 0); return true; }
+  catch (e) { return e.code !== 'ESRCH'; }
+}
+async function waitForStopped(record, durationMs) {
+  const until = Date.now() + durationMs;
+  while (!record.closed || groupRunning(record)) {
+    if (Date.now() >= until) return false;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  return true;
+}
+function stopOwnedChild(child, graceMs = 300) {
+  if (!child) return Promise.resolve();
+  const record = ownedChildren.get(child);
+  if (!record) return Promise.resolve();
+  if (record.stopping) return record.stopping;
+  record.stopping = (async () => {
+    terminateChild(child, 'SIGTERM');
+    if (!(await waitForStopped(record, graceMs))) {
+      terminateChild(child, 'SIGKILL');
+      if (!(await waitForStopped(record, 2000))) {
+        const error = new Error('智能体进程未能终止（pid ' + (child.pid || 'unknown') + '），请先结束该进程再重试');
+        error.code = 'AGENT_CLEANUP_FAILED';
+        throw error;
+      }
+    }
+    ownedChildren.delete(child);
+  })().catch((error) => {
+    record.stopping = null;
+    record.cleanupFailed = true;
+    throw error;
+  });
+  return record.stopping;
+}
+async function shutdownAgents() {
+  shuttingDown = true;
+  try {
+    const errors = [];
+    const records = [...ownedChildren.values()];
+    records.forEach((record) => { if (record.cancel) { try { record.cancel(); } catch (e) {} } });
+    const results = await Promise.allSettled(records.map((record) => stopOwnedChild(record.child)));
+    results.forEach((result) => { if (result.status === 'rejected') errors.push(result.reason); });
+    if (errors.length) throw new AggregateError(errors, '部分智能体进程未能终止');
+  } finally { shuttingDown = false; }
+}
+function redactAgentError(text) {
+  return String(text || '')
+    .replace(/(Bearer\s+)[^\s"']+/gi, '$1[REDACTED]')
+    .replace(/\b(?:sk|xai)-[A-Za-z0-9_-]{12,}\b/g, '[REDACTED]')
+    .replace(/([?&](?:api[_-]?key|token|access_token)=)[^&\s"']+/gi, '$1[REDACTED]')
+    .replace(/((?:api[_-]?key|access[_-]?token|authorization|password|secret)\s*[=:]\s*)["']?[^\s,"'}]+/gi, '$1[REDACTED]')
+    .slice(0, 1000);
+}
+
+class AcpClient {
+  constructor(opts) {
+    const o = opts || {};
+    this.bin = o.bin;
+    this.args = o.args || [];
+    this.cwd = path.resolve(o.cwd || process.cwd());
+    this.env = o.env || process.env;
+    this.spawn = o.spawn || spawn;
+    this.maxBufferBytes = o.maxBufferBytes || 1024 * 1024;
+    this.maxFileBytes = o.maxFileBytes || 1024 * 1024;
+    this.permissionTimeoutMs = o.permissionTimeoutMs || 60000;
+    this.killGraceMs = o.killGraceMs || 300;
+    this.child = null;
+    this.seq = 0;
+    this.pending = new Map();
+    this.permissions = new Map();
+    this.buf = '';
+    this.onUpdate = o.onUpdate || (() => {});
+    this.onPermission = o.onPermission;
+    this.onLog = o.onLog || (() => {});
+    this.stderr = '';
+    this.closed = false;
+    this.started = false;
+    this.closePromise = null;
+  }
+
+  start() {
+    if (shuttingDown) return Promise.reject(new Error('智能体服务正在关闭'));
+    if (this.closed) return Promise.reject(new Error('ACP 客户端已关闭'));
+    if (this.child) return Promise.reject(new Error('ACP 服务已经启动'));
+    return new Promise((resolve, reject) => {
+      let child;
+      try {
+        child = this.spawn(this.bin, this.args, {
+          cwd: this.cwd, env: this.env, detached: !IS_WIN,
+          stdio: ['pipe', 'pipe', 'pipe']
+        });
+      } catch (e) {
+        this.closed = true;
+        return reject(new Error('启动 ACP 服务失败：' + e.message));
+      }
+      this.child = child;
+      ownChild(child, () => this.close(new Error('智能体服务正在关闭')).catch(() => {}), this.cwd);
+      // Install every listener before waiting for spawn; ENOENT is asynchronous.
+      child.once('spawn', () => { this.started = true; resolve(true); });
+      child.on('error', (e) => {
+        const err = new Error('ACP 进程起不来：' + e.message);
+        this.close(err).catch(() => {});
+        reject(err);
+      });
+      child.stdin.on('error', (e) => this.close(new Error('ACP 输入通道已关闭：' + e.message)).catch(() => {}));
+      child.stdout.setEncoding('utf8');
+      child.stdout.on('data', (chunk) => this.feed(chunk));
+      child.stderr.setEncoding('utf8');
+      child.stderr.on('data', (chunk) => { this.stderr = (this.stderr + chunk).slice(-4000); });
+      this.exitPromise = new Promise((done) => child.once('close', (code, signal) => {
+        this.closed = true;
+        const tail = this.stderr.trim().split('\n').slice(-2).join(' ');
+        const err = new Error('ACP 进程退出（code ' + code + (signal ? ', ' + signal : '') + '）' + (tail ? '：' + tail : ''));
+        this.failAll(err);
+        this.cancelPermissions();
+        this.close(err).catch(() => {});
+        if (!this.started) reject(err);
+        done();
+      }));
+    });
+  }
+
+  feed(chunk) {
+    if (this.closed) return;
+    this.buf += chunk;
+    let idx;
+    while ((idx = this.buf.indexOf('\n')) >= 0) {
+      const line = this.buf.slice(0, idx).trim();
+      this.buf = this.buf.slice(idx + 1);
+      if (Buffer.byteLength(line, 'utf8') > this.maxBufferBytes) {
+        this.close(new Error('ACP 协议行超过缓冲上限')).catch(() => {}); return;
+      }
+      if (line) this.handleLine(line);
+      if (this.closed) return;
+    }
+    if (Buffer.byteLength(this.buf, 'utf8') > this.maxBufferBytes) this.close(new Error('ACP 缓冲超过上限')).catch(() => {});
+  }
+
+  handleLine(line) {
+    let msg;
+    try { msg = JSON.parse(line); } catch (e) { return; }
+    if (!msg || typeof msg !== 'object' || Array.isArray(msg)) return;
+    const hasId = Object.prototype.hasOwnProperty.call(msg, 'id') && msg.id !== null;
+    if (hasId && (msg.result !== undefined || msg.error !== undefined) && !msg.method) {
+      const pending = this.pending.get(msg.id);
+      if (pending) {
+        this.pending.delete(msg.id);
+        clearTimeout(pending.timer);
+        if (msg.error) pending.reject(new Error(msg.error.message || 'ACP 调用失败'));
+        else pending.resolve(msg.result);
+      }
+      return;
+    }
+    if (typeof msg.method === 'string') {
+      if (hasId) this.answerRequest(msg).catch(() => this.respondError(msg.id, -32000, '客户端请求失败'));
+      else this.handleNotification(msg);
+    }
+  }
+
+  async answerRequest(msg) {
+    const params = msg.params || {};
+    if (this.sessionId && params.sessionId !== this.sessionId) {
+      this.respondError(msg.id, -32602, '会话 ID 不匹配'); return;
+    }
+    if (msg.method === 'session/request_permission') {
+      if (this.permissions.has(msg.id)) { this.respondError(msg.id, -32600, '重复的请求 ID'); return; }
+      if (this.permissions.size >= 32) { this.respond(msg.id, { outcome: { outcome: 'cancelled' } }); return; }
+      const options = Array.isArray(params.options) ? params.options : [];
+      return new Promise((done) => {
+        const finish = (choice) => {
+          if (!this.permissions.has(msg.id)) return;
+          const entry = this.permissions.get(msg.id);
+          clearTimeout(entry.timer);
+          this.permissions.delete(msg.id);
+          let matches = [];
+          if (typeof choice === 'string') matches = options.filter((o) => o && o.optionId === choice);
+          else if (choice && typeof choice.optionId === 'string') matches = options.filter((o) => o && o.optionId === choice.optionId && (!choice.kind || o.kind === choice.kind));
+          else if (choice && typeof choice.kind === 'string') matches = options.filter((o) => o && o.kind === choice.kind);
+          const pick = matches.length === 1 && typeof matches[0].optionId === 'string' ? matches[0] : null;
+          this.respond(msg.id, { outcome: pick ? { outcome: 'selected', optionId: pick.optionId } : { outcome: 'cancelled' } });
+          done();
+        };
+        const timer = setTimeout(() => finish(null), this.permissionTimeoutMs);
+        this.permissions.set(msg.id, { finish, timer });
+        if (typeof this.onPermission !== 'function') { finish(null); return; }
+        Promise.resolve().then(() => this.onPermission(params)).then(finish, () => finish(null));
+      });
+    }
+    if (msg.method === 'fs/read_text_file') {
+      try { this.respond(msg.id, { content: this.readTextFile(params) }); }
+      catch (e) { this.respondError(msg.id, -32000, e.message); }
+      return;
+    }
+    this.respondError(msg.id, -32601, '不支持的方法：' + msg.method);
+  }
+
+  readTextFile(params) {
+    if (typeof params.path !== 'string' || !path.isAbsolute(params.path)) throw new Error('文件路径必须是绝对路径');
+    const root = fs.realpathSync(this.cwd);
+    const target = fs.realpathSync(params.path);
+    const relative = path.relative(root, target);
+    if (relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) throw new Error('文件超出工作目录');
+    const line = params.line === undefined ? 1 : params.line;
+    const limit = params.limit;
+    if (!Number.isSafeInteger(line) || line < 1 || (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1))) throw new Error('文件行范围无效');
+    const fd = fs.openSync(target, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
+    try {
+      const stat = fs.fstatSync(fd);
+      if (!stat.isFile()) throw new Error('仅支持普通文本文件');
+      if (stat.size > this.maxFileBytes) throw new Error('文件超过读取上限');
+      const bytes = Buffer.alloc(this.maxFileBytes + 1);
+      let count = 0;
+      while (count < bytes.length) {
+        const got = fs.readSync(fd, bytes, count, bytes.length - count, null);
+        if (!got) break;
+        count += got;
+      }
+      if (count > this.maxFileBytes) throw new Error('文件超过读取上限');
+      const text = bytes.subarray(0, count).toString('utf8');
+      if (text.includes('\0')) throw new Error('仅支持文本文件');
+      if (line === 1 && limit === undefined) return text;
+      return text.split(/(?<=\n)/).slice(line - 1, limit === undefined ? undefined : line - 1 + limit).join('');
+    } finally { fs.closeSync(fd); }
+  }
+
+  handleNotification(msg) {
+    if (msg.method !== 'session/update') return;
+    if (this.sessionId && (!msg.params || msg.params.sessionId !== this.sessionId)) return;
+    const update = readAcpUpdate(msg.params);
+    if (update.text || update.status) {
+      try { this.onUpdate(update); } catch (e) { this.close(e).catch(() => {}); }
+    }
+  }
+
+  respond(id, result) { this.write({ jsonrpc: '2.0', id, result }); }
+  respondError(id, code, message) { this.write({ jsonrpc: '2.0', id, error: { code, message } }); }
+
+  write(obj) {
+    if (this.closed || !this.child || !this.child.stdin || this.child.stdin.destroyed || !this.child.stdin.writable) return false;
+    try { this.child.stdin.write(JSON.stringify(obj) + '\n'); return true; }
+    catch (e) { this.close(new Error('ACP 写入失败：' + e.message)).catch(() => {}); return false; }
+  }
+
+  request(method, params, timeoutMs) {
+    if (this.closed || !this.started) return Promise.reject(new Error('ACP 服务未运行'));
+    if (this.pending.size >= 128) return Promise.reject(new Error('ACP 请求过多'));
+    const id = this.seq++;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        const pending = this.pending.get(id);
+        if (!pending) return;
+        this.pending.delete(id);
+        const err = new Error('ACP 调用超时：' + method);
+        reject(err);
+        this.close(err).catch(() => {});
+      }, timeoutMs || 180000);
+      this.pending.set(id, { resolve, reject, timer });
+      if (!this.write({ jsonrpc: '2.0', id, method, params: params || {} })) {
+        this.failAll(new Error('ACP 输入通道不可用'));
+      }
+    });
+  }
+
+  notify(method, params) { this.write({ jsonrpc: '2.0', method, params: params || {} }); }
+  failAll(err) {
+    this.pending.forEach((pending) => { clearTimeout(pending.timer); pending.reject(err); });
+    this.pending.clear();
+  }
+  cancelPermissions() { [...this.permissions.values()].forEach((p) => p.finish(null)); }
+
+  async initialize(timeoutMs) {
+    const res = await this.request('initialize', {
+      protocolVersion: 1,
+      clientInfo: { name: 'openbot', version: '0.1.0' },
+      clientCapabilities: { fs: { readTextFile: true, writeTextFile: false }, terminal: false }
+    }, timeoutMs || 20000);
+    if (!res || res.protocolVersion !== 1) throw new Error('ACP 协议版本不兼容');
+    this.capabilities = res.agentCapabilities || {};
+    return res;
+  }
+  async newSession(cwd, timeoutMs) {
+    const res = await this.request('session/new', { cwd: cwd || this.cwd, mcpServers: [] }, timeoutMs || 30000);
+    if (!res || typeof res.sessionId !== 'string' || !res.sessionId) throw new Error('ACP 没有返回 sessionId');
+    this.sessionId = res.sessionId;
+    return res.sessionId;
+  }
+  async loadSession(sessionId, cwd, timeoutMs) {
+    if (!this.capabilities || this.capabilities.loadSession !== true) throw new Error('ACP 未声明 loadSession 支持');
+    this.sessionId = sessionId;
+    try { await this.request('session/load', { sessionId, cwd: cwd || this.cwd, mcpServers: [] }, timeoutMs || 30000); }
+    catch (e) { this.sessionId = null; throw e; }
+    return sessionId;
+  }
+  prompt(sessionId, text, timeoutMs) {
+    this.sessionId = sessionId;
+    return this.request('session/prompt', { sessionId, prompt: [{ type: 'text', text }] }, timeoutMs || 180000);
+  }
+  cancel(sessionId) {
+    this.cancelPermissions();
+    if (sessionId) this.notify('session/cancel', { sessionId });
+  }
+  close(err) {
+    if (this.closePromise) return this.closePromise;
+    this.cancelPermissions();
+    this.closed = true;
+    this.buf = '';
+    this.failAll(err || new Error('ACP 会话已关闭'));
+    this.closePromise = stopOwnedChild(this.child, this.killGraceMs).catch((error) => {
+      this.closePromise = null;
+      throw error;
+    });
+    return this.closePromise;
+  }
+
+}
+
+/* ---------------------------- 组装提示词 ---------------------------- */
+
+/** 把四层上下文（system + 最近对话）压成智能体能吃的一段提示词 */
+function composePrompt(messages) {
+  const list = Array.isArray(messages) ? messages.filter((m) => m && typeof m.content === 'string') : [];
+  if (!list.length) return '';
+  const sys = list.filter((m) => m.role === 'system').map((m) => m.content.trim()).filter(Boolean).join('\n\n');
+  const convo = list.filter((m) => m.role !== 'system');
+  if (!convo.length) return sys;
+  if (convo.length === 1) return sys ? sys + '\n\n' + convo[0].content : convo[0].content;
+  const history = convo.slice(0, -1).map((m) => (m.role === 'user' ? '用户：' : '你：') + m.content).join('\n');
+  const last = convo[convo.length - 1].content;
+  return (sys ? sys + '\n\n' : '') + '（以下是你和用户之前的对话）\n' + history + '\n\n用户：' + last + '\n\n直接回答用户最后这句话，不要复述上文。';
+}
+
+/* ---------------------------- 执行 ---------------------------- */
+
+function buildCliArgs(spec, prompt) {
+  const tpl = (spec.cli && spec.cli.args) || [];
+  const useStdin = !!(spec.cli && spec.cli.stdin);
+  const args = [];
+  tpl.forEach((a) => {
+    if (a === '{prompt}') {
+      if (!useStdin) args.push(prompt);
+      return;
+    }
+    args.push(a);
+  });
+  return args;
+}
+
+/**
+ * 跑一次智能体。
+ * @returns {Promise<{text:string, model:string, transport:string}>}
+ */
+async function runAgent(opts) {
+  const o = opts || {};
+  const spec = o.spec;
+  if (shuttingDown) throw new Error('智能体服务正在关闭');
+  if (!spec) throw new Error('没有指定智能体');
+  const bin = o.bin || findBin(spec.bin, o.pathEnv || process.env.PATH) || spec.bin;
+  const prompt = typeof o.prompt === 'string' ? o.prompt : '';
+  if (!prompt.trim()) throw new Error('提示词是空的');
+  if (o.signal && o.signal.aborted) throw new Error('已停止');
+  const transport = o.transport === 'acp' ? 'acp' : 'cli';
+  const cwd = o.cwd || process.cwd();
+  for (const record of ownedChildren.values()) {
+    if (record.cleanupFailed && record.cwd === path.resolve(cwd)) await stopOwnedChild(record.child);
+  }
+  const timeoutMs = o.timeoutMs || 180000;
+  const onDelta = o.onDelta || (() => {});
+  const onStatus = o.onStatus || (() => {});
+  const signal = o.signal;
+  const maxOutputBytes = o.maxOutputBytes || 8 * 1024 * 1024;
+  const maxBufferBytes = o.maxBufferBytes || 1024 * 1024;
+
+  if (transport === 'acp') {
+    if (!spec.acp) throw new Error(spec.name + ' 没有配置 ACP 方式');
+    let text = '';
+    let outputBytes = 0;
+    const client = new AcpClient({
+      ...o, bin, args: spec.acp.args || [], cwd,
+      onUpdate: (update) => {
+        if (update.text) {
+          outputBytes += Buffer.byteLength(update.text);
+          if (outputBytes > maxOutputBytes) throw new Error('智能体输出超过上限');
+          text += update.text; onDelta(update.text);
+        }
+        if (update.status) onStatus(update.status);
+      }
+    });
+    const onAbort = () => { client.cancel(client.sessionId); client.close(new Error('已停止')).catch(() => {}); };
+    const timer = setTimeout(() => client.close(new Error('智能体超时')).catch(() => {}), timeoutMs);
+    if (signal) signal.addEventListener('abort', onAbort, { once: true });
+    try {
+      await client.start();
+      await client.initialize(timeoutMs);
+      const sessionId = await client.newSession(cwd, timeoutMs);
+      const result = await client.prompt(sessionId, prompt, timeoutMs);
+      if (signal && signal.aborted) throw new Error('已停止');
+      if (result && result.stopReason === 'cancelled') throw new Error('已停止');
+      if (!text.trim()) throw new Error('ACP 智能体没有返回文本');
+      return { text, model: spec.name + ' · ACP', transport, sessionId, resumed: false, sessionMode: 'oneshot' };
+    } finally {
+      clearTimeout(timer);
+      if (signal) signal.removeEventListener('abort', onAbort);
+      await client.close();
+    }
+  }
+
+  if (!spec.cli) throw new Error(spec.name + ' 没有配置 CLI 方式');
+  const args = buildCliArgs(spec, prompt);
+  if (spec.id === 'codex' && o.model !== undefined && o.model !== null) {
+    if (typeof o.model !== 'string') throw new Error('Codex 模型名无效');
+    const model = o.model.trim();
+    if (model) {
+      if (!/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}$/.test(model)) throw new Error('Codex 模型名无效');
+      args.push('--model', model);
+    }
+  }
+  const useStdin = !!spec.cli.stdin;
+  onStatus('CLI 一次性运行；上下文由本次提示词提供');
+  return new Promise((resolve, reject) => {
+    let child;
+    try {
+      child = (o.spawn || spawn)(bin, args, { cwd, env: o.env || process.env, detached: !IS_WIN, stdio: ['pipe', 'pipe', 'pipe'] });
+    } catch (e) { reject(new Error('启动失败：' + e.message)); return; }
+    const record = ownChild(child, null, cwd);
+    let buf = '', text = '', errBuf = '', protocolError = '', outputBytes = 0;
+    let finished = false;
+    const done = (err) => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      if (signal) signal.removeEventListener('abort', onAbort);
+      stopOwnedChild(child, o.killGraceMs || 300).then(() => {
+        if (err) reject(err);
+        else resolve({ text, model: spec.name + ' · CLI', transport, sessionId: null, resumed: false, sessionMode: 'oneshot' });
+      }, reject);
+    };
+    record.cancel = () => done(new Error('智能体服务正在关闭'));
+    const timer = setTimeout(() => done(new Error('智能体超时（' + Math.round(timeoutMs / 1000) + 's）')), timeoutMs);
+    const onAbort = () => done(new Error('已停止'));
+    if (signal) signal.addEventListener('abort', onAbort, { once: true });
+    const emit = (chunk) => {
+      outputBytes += Buffer.byteLength(chunk);
+      if (outputBytes > maxOutputBytes) throw new Error('智能体输出超过上限');
+      text += chunk; onDelta(chunk);
+    };
+    const take = (raw) => {
+      const line = raw.trim();
+      if (!line) return;
+      let obj;
+      try { obj = JSON.parse(line); } catch (e) {}
+      if (!obj) { emit(line + '\n'); return; }
+      if (obj.type === 'error' || obj.type === 'turn.failed' || (obj.type === 'result' && obj.is_error === true)) {
+        const detail = (typeof obj.message === 'string' && obj.message) || (obj.error && obj.error.message) || (typeof obj.result === 'string' && obj.result) || '智能体报告执行失败';
+        if (detail && !protocolError) {
+          protocolError = redactAgentError(detail);
+          if (prompt.length >= 8) protocolError = protocolError.split(prompt).join('[PROMPT OMITTED]');
+        }
+        return;
+      }
+      const chunk = extractEventText(obj);
+      if (chunk) { emit(chunk); return; }
+      const final = extractFinalText(obj);
+      if (final && !text.trim()) emit(final);
+    };
+    child.stdin.on('error', (e) => { if (!finished) done(new Error('智能体输入失败：' + e.message)); });
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', (chunk) => {
+      if (finished) return;
+      try {
+        buf += chunk;
+        let index;
+        while ((index = buf.indexOf('\n')) >= 0) {
+          if (Buffer.byteLength(buf.slice(0, index)) > maxBufferBytes) throw new Error('智能体协议行超过缓冲上限');
+          take(buf.slice(0, index));
+          buf = buf.slice(index + 1);
+        }
+        if (Buffer.byteLength(buf) > maxBufferBytes) throw new Error('智能体缓冲超过上限');
+      } catch (e) { done(e); }
+    });
+    child.stderr.setEncoding('utf8');
+    child.stderr.on('data', (chunk) => { errBuf = (errBuf + chunk).slice(-3000); });
+    child.on('error', (e) => done(new Error('启动失败：' + e.message)));
+    child.on('close', (code) => {
+      if (finished) return;
+      try { if (buf.trim()) take(buf); } catch (e) { done(e); return; }
+      if (protocolError || code !== 0) {
+        const tail = protocolError || redactAgentError(errBuf.trim().split('\n').slice(-3).join(' ')).slice(0, 300);
+        done(new Error('智能体退出（code ' + code + '）' + (tail ? '：' + tail : ''))); return;
+      }
+      if (!text.trim()) { done(new Error('CLI 智能体没有返回文本')); return; }
+      done();
+    });
+    if (signal && signal.aborted) { onAbort(); return; }
+    try { child.stdin.end(useStdin ? prompt : undefined); }
+    catch (e) { done(new Error('智能体输入失败：' + e.message)); }
+  });
+}
+
+module.exports = {
+  CATALOG,
+  detectAgents,
+  getSpec,
+  findBin,
+  buildCliArgs,
+  composePrompt,
+  pickVersion,
+  extractEventText,
+  extractFinalText,
+  readAcpUpdate,
+  AcpClient,
+  runAgent,
+  shutdownAgents
+};

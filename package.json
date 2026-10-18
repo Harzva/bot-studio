@@ -1,0 +1,26 @@
+{
+  "name": "openbot",
+  "productName": "OpenBot",
+  "version": "0.1.0",
+  "description": "OpenBot - local AI bots, private workspaces and task execution",
+  "main": "main.js",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "test": "node test/run-tests.js",
+    "test:web": "node test/smoke-web.js",
+    "test:app": "bash test/smoke-app.sh",
+    "build:mac": "bash scripts/build-mac.sh",
+    "test:release": "node scripts/release-check.js",
+    "node": "node node/index.js"
+  },
+  "devDependencies": {
+    "@electron/packager": "^20.3.0",
+    "electron": "^44.0.0",
+    "playwright-core": "1.62.1"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  }
+}

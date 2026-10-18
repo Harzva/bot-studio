@@ -1,0 +1,27 @@
+'use strict';
+
+// Renderer snapshots can arrive after a task has written a result. Keep the
+// main-process-owned task results without resurrecting deleted bots.
+function mergeTaskResults(incoming, current) {
+  const previous = new Map(((current && current.bots) || []).map((b) => [b.id, b]));
+  return { ...incoming, bots: incoming.bots.map((bot) => {
+    const old = previous.get(bot.id);
+    if (!old) return bot;
+    const messages = Array.isArray(bot.messages) ? bot.messages.slice() : [];
+    const ids = new Set(messages.map((m) => m.id));
+    const taskMessages = (old.messages || []).filter((m) => m.kind === 'task' && m.id);
+    taskMessages.forEach((m) => { if (!ids.has(m.id)) messages.push(m); });
+    const files = Array.isArray(bot.files) ? bot.files.slice() : [];
+    const fileIds = new Set(files.map((f) => f.id));
+    (old.files || []).filter((f) => typeof f.id === 'string' && f.id.startsWith('f_task_')).forEach((f) => { if (!fileIds.has(f.id)) files.push(f); });
+    const memory = { ...(bot.memory || {}), journal: ((bot.memory && bot.memory.journal) || []).slice() };
+    const journalKeys = new Set(memory.journal.map((j) => String(j.ts) + ':' + j.text));
+    ((old.memory && old.memory.journal) || []).filter((j) => j.taskId).forEach((j) => {
+      if (!journalKeys.has(String(j.ts) + ':' + j.text)) memory.journal.push(j);
+    });
+    memory.journal = memory.journal.slice(-30);
+    return { ...bot, messages, files, memory };
+  }) };
+}
+
+module.exports = { mergeTaskResults };

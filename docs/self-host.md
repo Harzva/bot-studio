@@ -1,0 +1,289 @@
+> 当前属于 0.1.0 预览功能。本机服务集成已测试，真实 Linux 部署、长期运行和多设备同步仍需单独验收。
+
+# 自建节点（OpenBot Node）
+
+OpenBot 的桌面版是「你正在用的那台机器」：聊天、派单、虚拟屏幕都在本地。
+**节点**是另一件事——把机器人放到一台一直开着的机器上（云服务器、家里的 NAS、树莓派），
+让 Telegram 之类的渠道 24 小时有人回；共享仓库和凭据也挂在同一个地方。
+
+节点不需要 Electron，也不需要图形界面。它复用桌面版同一套 `src/` 逻辑（数据格式一致），
+所以「桌面上的机器人」和「节点上的机器人」是同一个概念，可以互相搬。
+
+---
+
+## 1. 什么时候需要节点
+
+| 你的情况 | 用不用节点 |
+| --- | --- |
+| 只在自己的 Mac 上用 | 不用。共享仓库与配置包在桌面版里就能用 |
+| 想让机器人在你合盖、关机时也回 Telegram | 需要 |
+| 想两台电脑 + 手机共用一套机器人配置 | 需要（或者只用共享仓库 + 配置包） |
+| 想给智能体发「按名字取凭据」的令牌，不把 Key 写进每个工具 | 需要 |
+
+节点不做的事：虚拟屏幕（要有真窗口）、派单（要本机执行器）。这两件事留在你正在用的那台机器上。
+
+---
+
+## 2. 准备
+
+- Linux / macOS 均可，Node.js **22.12+**（不需要 npm install，节点只依赖标准库）
+- 一个能放数据的目录，默认 `~/.openbot`
+- 网络：**推荐用 Tailscale 组网**，不要直接把端口暴露到公网（见第 5 节）
+
+把仓库放到服务器上，例如 `/opt/openbot`，然后：
+
+```bash
+cd /opt/openbot
+node node/index.js serve
+```
+
+第一次启动会打印节点名、地址和**访问令牌**（存在 `~/.openbot/node.json`，权限 0600）：
+
+```
+  OpenBot Node 0.1.0  ·  aliyun-hk
+  ──────────────────────────────────────────────
+  数据目录  /root/.openbot
+  机器人    1 个
+  地址      http://127.0.0.1:4718
+            http://100.64.0.5:4718   （Tailscale · aliyun-hk.tailnet-xxxx.ts.net）
+  访问令牌  obn_xxxxxxxxxxxxxxxxxxxxxxxx
+```
+
+常用参数：
+
+```bash
+node node/index.js serve --host 0.0.0.0 --port 4718   # 让 Tailscale 上的设备连进来
+node node/index.js serve --no-channels                # 只做仓库与凭据，不轮询渠道
+node node/index.js token                              # 再看一次令牌
+node node/index.js export --out fleet.json            # 导出节点上的配置
+node node/index.js import --in fleet.json             # 导入配置（--strategy merge|replace|skip）
+```
+
+环境变量：`OPENBOT_HOME`、`OPENBOT_NODE_HOST`、`OPENBOT_NODE_PORT`、`OPENBOT_KEYS_PASSPHRASE`。
+
+---
+
+## 3. 开机自启（systemd）
+
+`/etc/systemd/system/openbot-node.service`：
+
+```ini
+[Unit]
+Description=OpenBot Node
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=openbot
+WorkingDirectory=/opt/openbot
+Environment=OPENBOT_HOME=/var/lib/openbot
+Environment=OPENBOT_NODE_HOST=0.0.0.0
+Environment=OPENBOT_NODE_PORT=4718
+# 凭据网关的主口令：不要写在这个文件里，单独放一个 0600 的 env 文件
+EnvironmentFile=/etc/openbot/keys.env
+ExecStart=/usr/bin/node /opt/openbot/node/index.js serve
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+sudo mkdir -p /var/lib/openbot /etc/openbot
+sudo chown openbot:openbot /var/lib/openbot
+printf 'OPENBOT_KEYS_PASSPHRASE=%s\n' "$(openssl rand -base64 24)" | sudo tee /etc/openbot/keys.env
+sudo chmod 600 /etc/openbot/keys.env
+sudo systemctl enable --now openbot-node
+journalctl -u openbot-node -f
+```
+
+主口令丢了，已有凭据就解不开了（没有后门）。这是设计，不是缺陷；代价是必须自己备份 `keys.json` 与口令。
+
+---
+
+## 4. 桌面端接入
+
+1. 打开 OpenBot → **设置 → 云上节点 / 共享仓库**。
+2. 填节点地址（`http://100.64.0.5:4718` 或你自己的域名）与访问令牌。
+3. 点**测试连接**：会显示节点名、机器人数量、渠道数量、共享文件数量。
+4. 点**保存**。
+
+之后的动作：
+
+- **推到节点 / 从节点拉取**：把本机的机器人配置推到节点（或把节点的配置拉回来）。
+  这是显式动作，不是实时双向同步——两边同时改同一个机器人时，`merge` 会生成副本而不是覆盖。
+- **共享仓库**：见下一节。
+- **从节点同步**：把节点仓库里的文件拉到本机仓库，同名冲突会另存。
+
+同一台机器上也可以直接跑节点做试验，地址填 `http://127.0.0.1:4718`。
+
+---
+
+## 5. 网络：优先 Tailscale，不要裸奔公网
+
+节点默认只监听 `127.0.0.1`。要让别的设备连上，有两种做法：
+
+**A. Tailscale（推荐）**
+
+```bash
+tailscale up                    # 服务器与各设备加入同一个 tailnet
+node node/index.js serve --host 0.0.0.0 --port 4718
+```
+
+桌面版会自己探测：
+
+- 启动时打印 `http://100.64.0.5:4718（Tailscale · xxx.ts.net）`
+- 界面里「节点地址」下面会出现「检测到 Tailscale」与「用这个地址」按钮
+
+Tailscale 给你的是设备间的加密隧道，节点不需要公网 IP、不需要证书，也不用把 4718 开放给整个互联网。
+安全边界交给 tailnet 的 ACL：只让需要的设备访问这台机器的 4718。
+
+**B. 公网 + 反向代理**
+
+如果你确实要暴露公网，请放在 Caddy / Nginx 后面加 TLS，并在前面加访问控制。节点自己的令牌是最后一道门，不是唯一一道。
+
+无论哪种方式，都建议：
+- 换令牌：删掉 `node.json` 里的 `token` 字段后重启
+- 不要把令牌贴进群聊、issue、截图
+- 定期看日志里 `keys read · <名字> · <谁>` 的记录
+
+---
+
+## 6. 共享仓库（Vault）
+
+一个目录，多台设备共用。实现上只有三件事：定位文件、校验内容、冲突不丢数据。
+
+**三种放法，选一种：**
+
+1. **网盘同步目录（最通用）**：iCloud Drive / 坚果云 / Dropbox / OneDrive / Nextcloud 已经在本机同步的文件夹。
+   把仓库指向它，跨设备同步交给网盘客户端。OpenBot 不申请任何网盘 OAuth、不接触你的网盘账号。
+2. **NAS 挂载点**：SMB / NFS 挂到本机后的路径。
+3. **节点仓库**：放在节点的 `~/.openbot/vault`，各端通过节点 API 读写（对应界面上的「传到节点 / 从节点同步」）。
+
+**冲突语义**：同名且内容相同 → 什么都不做；同名但内容不同 → **不覆盖**，另存为
+`原名 (来自 设备 20261018-1530).扩展名`，两份都保留。共享目录里最贵的是别人刚写的那份。
+
+**目录结构**：
+
+```
+<vault>/
+  manifest.json   { files: [{ name, sha256, size, ts, updatedAt, updatedBy }] }
+  files/          真实文件（资源管理器 / 网盘里直接可见）
+```
+
+别的设备通过网盘放进来的文件，在下次列目录时会被 `scan` 发现并登记；用户在文件管理器里删掉的文件也会从清单里移除。
+超过 4MB 的文件会被拒绝——共享仓库是资料交换区，不是备份盘。
+
+---
+
+## 7. 配置包（Fleet）
+
+**设置 → 导出配置包**（或节点面板里的同名按钮）会生成：
+
+```
+<userData>/exports/openbot-fleet-YYYYMMDD-HHmm.json   0600
+```
+
+内容：
+
+```json
+{
+  "schema": "openbot.fleet/1",
+  "app": "OpenBot",
+  "appVersion": "0.1.0",
+  "exportedAt": 1792280000000,
+  "device": "mac-studio",
+  "mode": "config",
+  "bots": [{ "id": "...", "name": "...", "persona": "...", "model": "...", "skills": [], "memory": {}, "summary": {} }],
+  "shared": { "skills": [], "files": [] }
+}
+```
+
+- **`config` 粒度**（默认）：人设、模型、参数、技能、记忆（profile + journal）、滚动摘要、文件索引。不带对话与文件内容。
+- **`full` 粒度**：额外带对话与文件内容（命令行 `export --mode full`）。
+- **凭据永远不进包**：模型 Key、Telegram Token、节点令牌都不写。导入后在本机重新填。
+
+导入策略：
+
+| 策略 | 同名机器人 | 适用 |
+| --- | --- | --- |
+| `merge`（默认） | 另存为 `id-2` + 名字加序号，两份都在 | 不确定时用这个 |
+| `replace` | 换人设/模型/技能，**保留本机对话与记忆** | 同步配置，不想丢使用痕迹 |
+| `skip` | 完全不动 | 只补新机器人 |
+
+---
+
+## 8. 凭据网关（Composio / agentkey 的自建平替）
+
+解决的问题：智能体要登录各种服务，Key 散落在每个工具的配置里，换机器就要重配一遍。
+
+做法：把凭据按**名字**存在自己的节点上（加密），智能体拿**作用域令牌**按名字取用。
+
+```bash
+# 1. 存一条（主令牌 = node.json 里的访问令牌）
+curl -X PUT http://127.0.0.1:4718/api/v1/keys/github \
+  -H "Authorization: Bearer $OPENBOT_NODE_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"value":"ghp_xxx","note":"只读令牌"}'
+
+# 2. 建一个只能读 github 的智能体令牌（原文只返回一次）
+curl -X POST http://127.0.0.1:4718/api/v1/agents \
+  -H "Authorization: Bearer $OPENBOT_NODE_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"label":"调研 agent","allow":["github"]}'
+# → {"ok":true,"token":"obk_...","allow":["github"]}
+
+# 3. 智能体侧：不需要主令牌
+curl http://127.0.0.1:4718/api/v1/keys/github/value -H "Authorization: Bearer obk_..."
+# → {"ok":true,"name":"github","value":"ghp_xxx"}
+```
+
+边界（不吹）：
+
+- 落盘加密：`scrypt(主口令) → AES-256-GCM`，每条独立 IV；主口令不落盘。
+- 智能体令牌只存 SHA-256 摘要，原文只在创建时出现一次；只能读 `allow` 里的名字（`*` 需显式选择）。
+- 作用域令牌不能当主令牌用：读不了 `/health`、不能建新令牌。
+- 这不是操作系统的密钥链，也不替代磁盘加密。节点被 root 拿下、主口令泄露，凭据就没了。
+- 没有做多用户与审计导出：单用户、单人维护的自建服务，够用就好。
+
+---
+
+## 9. 数据与备份
+
+```
+~/.openbot/
+  bots.json        机器人（与桌面版同一格式）
+  config.json      模型 Key / Base URL（0600）
+  secrets.json     渠道 Token（0600）
+  channels.json    渠道会话、offset、收件回执
+  tasks.json       派单记录（节点上通常为空）
+  node.json        节点名与访问令牌（0600）
+  keys.json        凭据（加密，0600）
+  vault/           共享仓库（manifest + files）
+  spaces/<botId>/  机器人空间（files / work / screens）
+```
+
+备份：整个 `~/.openbot` 打包即可，注意它包含凭据与令牌，按私密数据处理。
+
+---
+
+## 10. 排查
+
+```bash
+curl -s http://127.0.0.1:4718/api/v1/ping                  # 不需要令牌
+curl -s -H "Authorization: Bearer $TOKEN" \
+     http://127.0.0.1:4718/api/v1/health                   # 机器人数 / 渠道 / 仓库 / 凭据状态
+journalctl -u openbot-node -n 100 --no-pager
+```
+
+| 现象 | 原因 |
+| --- | --- |
+| 桌面端点「测试连接」说连不上 | 节点只听 127.0.0.1；加 `--host 0.0.0.0`，或确认 Tailscale 在同一 tailnet |
+| 401 令牌不对 | 节点重建过数据目录，`node.json` 换了新令牌 |
+| 409 主口令不对 | `OPENBOT_KEYS_PASSPHRASE` 与 `keys.json` 不匹配 |
+| 渠道不跑 | 机器人 `channels.telegram.connected` 为 true 且 `secrets.json` 有 Token；看日志 `channel <bot> running` |
+| 共享文件名带「来自 …」 | 同名冲突，两份都保留了，按需合并 |
