@@ -11,7 +11,7 @@
     "version": "0.1.0",
     "iteration": 8,
     "stage": "preview",
-    "status": "verified",
+    "status": "released",
     "date": "2026-10-18",
     "features": [
       "API model selection in the existing first-connection dialog",
@@ -87,14 +87,21 @@
       {
         "kind": "macOS-arm64-dmg",
         "file": "OpenBot-0.1.0-arm64.dmg",
-        "status": "verified-local",
+        "status": "local-delivered",
         "sha256": "152d50557571f7c70a70ec545898dd16e4956469c0bdad5831c4937a6f433236",
         "bytes": 158066193
+      },
+      {
+        "kind": "source-archive",
+        "file": "OpenBot-0.1.0-source.zip",
+        "status": "local-delivered",
+        "sha256": "9640ebbd3e274fd3e10e06eceb1e1ef0789be7c5ff1eb71efe36eb56136de063",
+        "bytes": 3631565
       }
     ],
-    "sourceCommit": null,
-    "sourceRef": null,
-    "tag": null,
+    "sourceCommit": "186cdaf35768bc03df8c64401cc09138ab9d92ce",
+    "sourceRef": "refs/tags/v0.1.0",
+    "tag": "v0.1.0",
     "publication": {
       "status": "deferred",
       "reason": "Local prototype first; no new request to publish.",
@@ -112,7 +119,73 @@
     "historicalArtifacts": "Earlier legacy-labelled OpenBot-0.1.0 files remain unchanged in outputs/. This iteration will be delivered separately in outputs/0.1.0-preview-8/.",
     "runtimeSourceCommit": "ebfe54133fb290fc91306f637e77e659484f0c2b",
     "sourceSha256": "8971288a76948f03342ac152f76c3e44c8fcbf01680914c07f9804e77b59ccf2",
-    "productionSha256": "74ea31aa2b4720cc816da314c860a447fe23c28b2d680a8280ef59ce1225e50b"
+    "productionSha256": "74ea31aa2b4720cc816da314c860a447fe23c28b2d680a8280ef59ce1225e50b",
+    "deliveredAt": "2026-10-18T07:01:26.220888+00:00",
+    "delivery": {
+      "kind": "local",
+      "status": "delivered",
+      "directory": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/outputs/0.1.0-preview-8",
+      "assetsVerified": true,
+      "assets": [
+        {
+          "name": "OpenBot-0.1.0-app-tests.log",
+          "size": 4946,
+          "sha256": "60e041f0beb61cfb403027109b6c4a05bb0bf57f8d878a8a5eb79517794b0856"
+        },
+        {
+          "name": "OpenBot-0.1.0-arm64.dmg",
+          "size": 158066193,
+          "sha256": "152d50557571f7c70a70ec545898dd16e4956469c0bdad5831c4937a6f433236"
+        },
+        {
+          "name": "OpenBot-0.1.0-live-tests.json",
+          "size": 5405,
+          "sha256": "e9f9d2db356fe57f93dc9a879de32a3f871437df992d541bf72b64a0c29f6043"
+        },
+        {
+          "name": "OpenBot-0.1.0-notes.txt",
+          "size": 3071,
+          "sha256": "1eca95e758c1719b16bbe595205749afd05923a3ebd037735b38785dc91c9b04"
+        },
+        {
+          "name": "OpenBot-0.1.0-preview.png",
+          "size": 94120,
+          "sha256": "14ff1bcbb8090dd41391200d62751f9fd4795b5ed22988a1a2f9c9a07372dfd6"
+        },
+        {
+          "name": "OpenBot-0.1.0-prior-attempts.json",
+          "size": 1730,
+          "sha256": "e8f73638a6a639f9f01b33cdeededec0ed0acc0400b05d17c851f3e4494ae149"
+        },
+        {
+          "name": "OpenBot-0.1.0-source.zip",
+          "size": 3631565,
+          "sha256": "9640ebbd3e274fd3e10e06eceb1e1ef0789be7c5ff1eb71efe36eb56136de063"
+        },
+        {
+          "name": "OpenBot-0.1.0-unit-tests.log",
+          "size": 49874,
+          "sha256": "5ecc4cd91c04b489d3a9c4e64bd565b013755029b837953ea3cdd9f917cd9c52"
+        },
+        {
+          "name": "OpenBot-0.1.0-verification.json",
+          "size": 45315,
+          "sha256": "f104adae8384bf4b115fdad7e0c5fd324417047758e7ee8434289f96d3718600"
+        },
+        {
+          "name": "OpenBot-0.1.0-web-tests.log",
+          "size": 5053,
+          "sha256": "e438b9bdc4dd75f2a1128f2480debebdc36b39606cdeecc2dde57bab1b8cac44"
+        },
+        {
+          "name": "OpenBot-0.1.0-SHA256SUMS.txt",
+          "size": 940,
+          "sha256": "083303ced91b418d3dd1270e77a01354d28bba4b84ea81879ee282a3fdbd1fa7"
+        }
+      ],
+      "integration": "Isolated local release branch; concurrent WorkBuddy main-worktree changes left untouched.",
+      "historicalLabelCollision": "Legacy outputs/OpenBot-0.1.0-* files were retained unchanged; current artifacts use this separate directory."
+    }
   },
   "history": [
     {

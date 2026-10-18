@@ -2,7 +2,7 @@
 
 OpenBot 是一个本地运行的常驻 Bot 原型。先把一条主线做好：**通过对话交办 → 在浏览器中执行 → 随时人工接管 → 留下可核查记录**。每个 Bot 有自己的对话、记忆和文件空间，执行内核通过薄 Adapter 接入。
 
-当前源码 **0.1.0 已通过原型验收，准备本地交付**：首次接入模型和删除 Bot 的派单收尾已验证。按用户要求从0.0.7直接升级，只计一次真实迭代；最近已交付仍为0.0.7，共7次。日常对话与高级设置保持原有结构。GitHub 仓库目前私有，处于社区共创原型准备阶段，后续版本先维护本地 Git 与产物；最近的 GitHub 预览发布仍为 0.0.3。实际状态见[发布清单](releases/manifest.json)。
+当前源码 **0.1.0 已完成原型验收与本地交付**：首次接入模型和删除 Bot 的派单收尾已验证。按用户要求从0.0.7直接升级，只计一次真实迭代；本轮已完成第8次实际交付，标签为`v0.1.0`。日常对话与高级设置保持原有结构。GitHub 仓库目前私有，处于社区共创原型准备阶段，后续版本先维护本地 Git 与产物；最近的 GitHub 预览发布仍为 0.0.3。实际状态见[发布清单](releases/manifest.json)。
 
 旧编号的同名0.1.0历史包继续留在原位置；本轮新包使用独立`outputs/0.1.0-preview-8/`目录，提交与校验值分别登记。
 
@@ -31,13 +31,13 @@ OpenBot 的 open 也包含执行环境的选择权：可以在自己的 Mac、�
 
 ## 版本记录与迭代
 
-当前源码仓库为 [Harzva/openbot](https://github.com/Harzva/openbot)（私有）。源码候选为 **0.1.0**，已验收待本地交付；最近已交付为 **0.0.7**，保存在本地发布分支，旧版本的标签与产物继续保留。并行 WorkBuddy 工作区未提交的改动保持原样，未混入冻结包。版本记录见 [CHANGELOG](CHANGELOG.md)、[编号与交付规则](docs/versioning.md)及[发布清单](releases/manifest.json)。此前冻结的 `OpenBot-0.1.0-*` 是旧编号的历史交付物，保留原文件、版本标识和校验值；历史包、失败和验收记录不改写。
+当前源码仓库为 [Harzva/openbot](https://github.com/Harzva/openbot)（私有）。源码版本为 **0.1.0**，已完成第8次实际本地交付，保存在本地发布分支，旧版本的标签与产物继续保留。并行 WorkBuddy 工作区未提交的改动保持原样，未混入冻结包。版本记录见 [CHANGELOG](CHANGELOG.md)、[编号与交付规则](docs/versioning.md)及[发布清单](releases/manifest.json)。此前冻结的 `OpenBot-0.1.0-*` 是旧编号的历史交付物，保留原文件、版本标识和校验值；历史包、失败和验收记录不改写。
 
 先持续打磨可运行、内核扎实的原型，再由实际需求决定后续切片。历史 100 次迭代规划保留在[开发总计划](docs/development-plan.md)，它不增加已完成数量，也不作为 1.0.0 的发布承诺；每次仍以实际变更、验证和交付登记。
 
 ## 安装与首次使用
 
-本轮本地安装包为 `OpenBot-0.0.7-arm64.dmg`，验证与交付位置见[发布清单](releases/manifest.json)。当前仅维护本地 Git 与产物，GitHub 附件暂缓上传。适用于 Apple 芯片 Mac。打开后将 OpenBot 拖入 Applications，再从 Applications 启动。
+本轮本地安装包为 `outputs/0.1.0-preview-8/OpenBot-0.1.0-arm64.dmg`，验证与交付位置见[发布清单](releases/manifest.json)。当前仅维护本地 Git 与产物，GitHub 附件暂缓上传。适用于 Apple 芯片 Mac。打开后将 OpenBot 拖入 Applications，再从 Applications 启动。
 
 当前预览包使用本地 ad-hoc 签名，未进行 Apple Developer ID 公证。首次运行可在系统提供的“隐私与安全性”入口确认打开；本项目不要求关闭 Gatekeeper，也不要求删除系统隔离属性。
 

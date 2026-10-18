@@ -7,7 +7,7 @@
   "generatedAt": "2026-10-18T06:59:35.642248+00:00",
   "runtimeSourceCommit": "ebfe54133fb290fc91306f637e77e659484f0c2b",
   "verifiedSourceCommit": "ebfe54133fb290fc91306f637e77e659484f0c2b",
-  "sourceRef": null,
+  "sourceRef": "refs/tags/v0.1.0",
   "sourceSha256": "8971288a76948f03342ac152f76c3e44c8fcbf01680914c07f9804e77b59ccf2",
   "productionSha256": "74ea31aa2b4720cc816da314c860a447fe23c28b2d680a8280ef59ce1225e50b",
   "dmgSha256": "152d50557571f7c70a70ec545898dd16e4956469c0bdad5831c4937a6f433236",
@@ -1267,7 +1267,7 @@
   "versionDecision": "User requested a direct move from 0.0.7 to 0.1.0. This is one actual iteration; skipped patch labels are not counted or created.",
   "historicalArtifacts": "Earlier legacy-labelled OpenBot-0.1.0 files remain unchanged in outputs/. This iteration will be delivered separately in outputs/0.1.0-preview-8/.",
   "priorAttempts": "releases/0.1.0-prior-attempts.json",
-  "acceptanceDecision": "Focused 0.1.0 preview prototype acceptance passed on the final packaged App. Ready for local freeze; full OS desktops, remote routing and complete L3/L4 are not claimed.",
+  "acceptanceDecision": "Focused 0.1.0 preview prototype delivered locally as actual iteration 8. Required final App checks and two bounded real-provider suites passed; no remote publication.",
   "limitations": [
     "Screens are Chromium browsers, not full OS desktops.",
     "Local host identity belongs to a data installation, not globally unique hardware.",
@@ -1396,5 +1396,9 @@
       "bytes": 207,
       "sha256": "361bb8e9302a49c5f841ad45f0744664e5f89bfde24471ab3964618ea88316be"
     }
-  ]
+  ],
+  "sourceCommit": "186cdaf35768bc03df8c64401cc09138ab9d92ce",
+  "tag": "v0.1.0",
+  "deliveryStatus": "delivered",
+  "sourceArchiveNote": "The actual tag contains the verified pre-delivery record; this sidecar adds actual tag and delivery metadata. Runtime files are identical."
 }
