@@ -14,7 +14,7 @@
     "status": "verified",
     "date": "2026-10-18",
     "repository": "https://github.com/Harzva/openbot",
-    "sourceCommit": null,
+    "sourceCommit": "6072bdd672a67f00955b1048c310dc42783c69c7",
     "tag": "v0.0.2",
     "deliveredAt": null,
     "features": [
