@@ -1,15 +1,16 @@
 # 变更记录
 
-以真实变更和验收登记版本。当前 main 线 **0.0.9** 已本地交付并打包（四步闸门全绿，没有红套件；computer-use 在源码与打包产物上各跑一遍）。需要说明的一处编号事实：`0.0.5`–`0.0.7` 已被并行实现线（`codex/0.0.5-action-budgets`、`codex/0.0.6-simple-chat`、`codex/0.0.7-execution-hosts` 分支，走的是 action-budget / execution-hosts / delegation-graph）占用且各有标签，所以 main 线从 0.0.4 跳到 0.0.8，避免同一个号对应两份不同产物。GitHub Release 按用户要求暂缓；最近的 GitHub 发布为 0.0.3，产物与验收见发布清单；未来版本规划见 [路线图](docs/roadmap.md)，编号与交付规则见 [versioning](docs/versioning.md)，机器可读记录见 [发布清单](releases/manifest.json)。
+以真实变更和验收登记版本。当前 main 线 **0.0.10** 已本地交付并打包（四步闸门全绿，没有红套件；computer-use 在源码与打包产物上各跑一遍）。需要说明的一处编号事实：`0.0.5`–`0.0.7` 已被并行实现线（`codex/0.0.5-action-budgets`、`codex/0.0.6-simple-chat`、`codex/0.0.7-execution-hosts` 分支，走的是 action-budget / execution-hosts / delegation-graph）占用且各有标签，所以 main 线从 0.0.4 跳到 0.0.8，避免同一个号对应两份不同产物。GitHub Release 按用户要求暂缓；最近的 GitHub 发布为 0.0.3，产物与验收见发布清单；未来版本规划见 [路线图](docs/roadmap.md)，编号与交付规则见 [versioning](docs/versioning.md)，机器可读记录见 [发布清单](releases/manifest.json)。
 
-## 未发布（0.0.10 在制）
+## 0.0.10 — 2026-10-19（main 线第 7 次预览迭代，本地交付）
 
+- **闸门进了界面**（`src/run-summary.js` + 收工消息 + 审计）：动作预算与完成条件的结论原先只躺在 `tool-history.json` 里，用户看得见的只有模型自己说「完成了」。现在收工那条回复下面、以及「展开工作区 → 审计 → 最近几轮工具任务」里，都有一行 `本轮 7/24 个动作 · 完成条件已核对通过`。只报知道的事：没有动作数就不写动作数，没有核对结论就不写结论，两者都没有就什么都不加；`unverified` 写作「**没核对成**」，测试专门断言这句话不含「通过」二字 —— 否则界面上等于把「没查」说成「查过」。这一行同时写进消息对象，重启后仍在。见 [收工后那句实话](docs/run-summary.md)。
 - **用量账本**（`src/usage.js` + `usage:summary` + `usage:changed`）：对话、工具轮次、摘要、渠道回复都记一笔；模型没给 `usage` 就记「未计量」，不当成 0；价格由用户自己填（元 / 百万 token），没填时金额是 `null`（界面写「金额未设置」），填了才按 `(输入单价×输入 + 输出单价×输出) / 1e6` 算。价格**不追溯**：填之前花掉的调用仍算未计价。日明细留 90 天，累计与分账号不清零，落 `usage.json`（0600，原子写 + `.bak`）。见 [用量与花费](docs/usage.md)。
 - **流式请求显式要 usage**（`src/llm.js`）：OpenAI 兼容的流式响应默认不带 `usage`，请求体加 `stream_options.include_usage`；少数网关把它当未知字段拒掉（400/422/501 且报错点名 `stream_options`）时去掉字段重试一次，不掩盖鉴权或限流。不加这一条，账本会一直显示「未计量」而没有任何报错。
 - **界面**：贾维斯状态行常驻「今日 N tokens · ¥x」（只在知道时显示）；「展开工作区 → 审计」改成账本口径并注明边界；设置 → 模型接入新增「输入价格 / 输出价格」，留空即不算金额。
 - **渠道侧接账**：`ChannelHub` 多一个 `onUsage` 钩子，渠道回复与渠道侧摘要都记账；没接账本的调用方（如自托管节点）行为不变。
-- 验证：单元 **743/743**（新增 `test/usage.test.js` 13 项、`test/llm.test.js` 3 项）、浏览器冒烟 **121/121**、真 Electron `test:usage` **20/20**、`test:computer-use` **22/22**、`test:taskpush` **28/28**、`test:webhook` **15/15**、`test:telegram` **15/15**、`test:primary` **25/25**。
-- 仍未做：本机 CLI 执行器的 token 仍然量不到（记「未计量」，不猜）；金额是本地记账，不是对账 —— 与供应商后台账单的差异没有核对过；预算上限与完成条件仍只在审计里，没进状态行。
+- 验证：单元 **756/756**（新增 `test/run-summary.test.js` 13 项、`test/usage.test.js` 13 项、`test/llm.test.js` 3 项）、浏览器冒烟 **121/121**、打包 App 冒烟 **100 passed / 0 failed**、真 Electron `test:computer-use` **24/24**（源码与打包产物各跑一遍；新增「动作预算与核对结论进了消息」「审计里能按轮看到用量与核对结论」）、`test:usage` **20/20**、`test:taskpush` **28/28**、`test:webhook` **15/15**、`test:telegram` **15/15**、`test:primary` **25/25**、`test:avatars` **4/4**、`test:character-family` **43/43**、`test:chat-layout` **16/16**、`test:desktop-companion` **16/16**、`test:dialog-layout` **50/50**。
+- 仍未做：本机 CLI 执行器的 token 仍然量不到（记「未计量」，不猜）；金额是本地记账，不是对账 —— 与供应商后台账单的差异没有核对过；完成条件仍只认页面声明，不验后端；真实模型视觉矩阵未重跑（仍是 0.0.4 留下的 **FAILED 7/8**），预算机制成立不等于模型变准。
 
 ## 0.0.9 — 2026-10-19（main 线第 6 次预览迭代，本地交付）
 

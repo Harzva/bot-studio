@@ -17,6 +17,7 @@ const toolLib = require('./src/tools');
 const agentDriver = require('./src/agent-driver');
 const { ToolHistory } = require('./src/tool-history');
 const usageLib = require('./src/usage');
+const runSummary = require('./src/run-summary');
 const { AgentHealth } = require('./src/agent-health');
 const { DesktopTools, normalizePrimary } = require('./src/desktop-tools');
 const crypto = require('crypto');
@@ -430,6 +431,11 @@ function runDesktopToolChat(event, streamId, req, bot, eff) {
         'too-many-errors': '连续操作失败，已停止本轮执行。', 'tool-timeout': '工具超时，已停止本轮；请核查底层动作状态。' };
       const text = String(output.text || '').trim() + (notes[output.stop] ? '\n\n' + notes[output.stop] : '') + postconditionNote(output.postcondition);
       const finalText = text.trim() || '本轮工具执行已结束，请查看操作记录。';
+      if (output.stop !== 'done') controller.companionResult = 'interrupted';
+      // 先把这一轮记完结，再把「花了几个动作、核对过没有」一起写进消息：
+      // 界面上能看见的东西才约束得住模型，藏进审计文件里的闸门等于没有闸门。
+      const finished = toolHistory.finish(streamId, { status: output.stop === 'done' ? 'done' : 'stopped', stop: output.stop, usage: output.usage, steps: output.steps, budget: output.budget, postcondition: output.postcondition });
+      const runView = runSummary.summarizeRun(finished);
       const messageId = 'msg_tool_' + streamId;
       const live = currentState.bots.find(b => b.id === bot.id);
       if (live) {
@@ -444,13 +450,12 @@ function runDesktopToolChat(event, streamId, req, bot, eff) {
           box = live.messages;
         }
         if (!box.some(m => m.id === messageId)) box.push({ id: messageId, role: 'bot', text: finalText,
-          ts: Date.now(), kind: 'tool-run', runId: streamId, model: bot.model, usage: output.usage || null });
+          ts: Date.now(), kind: 'tool-run', runId: streamId, model: bot.model, usage: output.usage || null,
+          ...(runView ? { run: runView } : {}) });
         const saved = store.save(currentState); if (!saved.ok) throw new Error(saved.message);
       }
-      if (output.stop !== 'done') controller.companionResult = 'interrupted';
-      toolHistory.finish(streamId, { status: output.stop === 'done' ? 'done' : 'stopped', stop: output.stop, usage: output.usage, steps: output.steps, budget: output.budget, postcondition: output.postcondition });
       recordUsage({ botId: bot.id, kind: 'tools', model: bot.model, usage: output.usage, profileId: bot.providerId });
-      if (!event.sender.isDestroyed()) event.sender.send('llm:done', { streamId, text: finalText, usage: output.usage, model: bot.model, messageId, kind: 'tool-run' });
+      if (!event.sender.isDestroyed()) event.sender.send('llm:done', { streamId, text: finalText, usage: output.usage, model: bot.model, messageId, kind: 'tool-run', ...(runView ? { run: runView } : {}) });
     } catch (error) {
       controller.companionResult = 'failed';
       try { toolHistory.finish(streamId, { status: controller.signal.aborted ? 'canceled' : 'failed', stop: error.code || 'ERROR' }); } catch (_) {}
@@ -1345,7 +1350,10 @@ function registerIpc() {
     toolHistory.record({ botId: String(id || ''), type: 'primary-set', decision: 'human' });
     return desktopTools.setPrimary(String(id || ''));
   });
-  handle('tool:audit', (_e, req) => toolHistory.list(req || {}));
+  handle('tool:audit', (_e, req) => {
+    const list = toolHistory.list(req || {});
+    return { ...list, runs: runSummary.decorateRuns(list.runs) };
+  });
   handle('usage:summary', (_e, req) => (usageLedger ? usageLedger.summary(req || {}) : { ok: false, message: '账本未就绪' }));
   handle('tool:approve', (_e, req) => {
     const approval = approvals.get(String(req && req.id || ''));

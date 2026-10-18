@@ -273,6 +273,20 @@ const server = http.createServer(async (req, res) => {
       await verifyPage.locator('#state').innerText() === '提交成功' &&
       verifyRun.postcondition && verifyRun.postcondition.status === 'met' &&
       verifyAudit.events.some(e => e.botId === 'verify' && e.type === 'postcondition' && e.status === 'unmet' && !!e.summary));
+    // 闸门必须看得见：动作用量、上限、核对结论要同时出现在「审计」和收工那条消息上。
+    // 只写进 tool-history.json 的闸门，用户看不到，模型也不会被它约束。
+    const verifyLine = verifyRun.summary && verifyRun.summary.line || '';
+    const expectLine = '本轮 ' + verifyRun.actions + '/24 个动作 · 完成条件已核对通过';
+    record('动作预算与核对结论进了消息',
+      verifyRun.actions >= 1 && verifyRun.actionLimit === 24 &&
+      verifyRun.summary && verifyRun.summary.tone === 'ok' && verifyLine === expectLine &&
+      (await page.locator('#messages').innerText()).includes(expectLine));
+    await page.locator('#btn-organize').click();
+    await page.locator('[data-org-tab="audit"]').click();
+    const drawerText = await page.locator('#org-body').innerText();
+    await page.locator('#org-close').click();
+    record('审计里能按轮看到用量与核对结论，并说明「没核对成不等于通过」',
+      drawerText.includes(expectLine) && drawerText.includes('跑完') && drawerText.includes('完成条件只认页面证据'));
     await page.screenshot({ path: path.join(output, 'computer-use-desktop.png') });
     await page.locator('#btn-settings').click();
     await page.locator('#set-show-progress').uncheck();

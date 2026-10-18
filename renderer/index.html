@@ -157,6 +157,10 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 @keyframes caret{0%,50%{opacity:1}51%,100%{opacity:0}}
 .msg.error{align-self:flex-start;background:rgba(229,83,75,.08);border:1px solid rgba(229,83,75,.35);color:#f2b8b4;font-size:12.5px}
 .msg .meta{display:block;margin-top:5px;font-size:12px;color:var(--text-3)}
+.run-line{display:block;margin-top:6px;font-size:12px;line-height:1.5;color:var(--text-3)}
+.run-line.ok{color:var(--ok)}
+.run-line.warn{color:var(--warn,#e5b567)}
+.org-audit .run-line{margin-top:3px;font-size:11.5px}
 .send-btn.stop{background:var(--danger)}
 .conn-row{display:flex;align-items:center;justify-content:space-between;gap:8px;border:1px solid var(--border);border-radius:9px;padding:9px 11px;background:var(--bg-panel);margin-bottom:8px}
 .conn-row .status{font-size:12px}
@@ -270,7 +274,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   --border:#232326; --border-soft:rgba(255,255,255,.07);
   --text:#f4f4f5; --text-2:#b2b2ba; --text-3:#8f8f98;
   --accent:#ffffff; --accent-soft:rgba(255,255,255,.09); --accent-ink:#0a0a0b;
-  --danger:#e5534b; --ok:#5bd39a;
+  --danger:#e5534b; --ok:#5bd39a; --warn:#e5b567;
   --radius-card:16px; --radius-ctl:10px;
 }
 body{
@@ -606,7 +610,7 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
     <div class="brand">
       <div class="logo" aria-hidden="true"><img src="assets/openbot-mark.svg" width="32" height="24" alt=""></div>
       <div class="name">OpenBot</div>
-      <div class="tag" id="app-ver">v0.0.9</div>
+      <div class="tag" id="app-ver">v0.0.10</div>
     </div>
     <div class="side-label">机器人</div>
     <div id="bot-list"></div>
@@ -1845,6 +1849,13 @@ function refreshAppearance(){
   refreshCompanion();
 }
 
+function runLine(run){
+  // 主进程写好的一行实话（动作用量 / 上限 / 完成条件），这里只负责摆，不重新判断。
+  if (!run || !run.line) return '';
+  var tone = run.tone === 'ok' ? ' ok' : run.tone === 'warn' ? ' warn' : '';
+  return '<span class="run-line'+tone+'">'+esc(String(run.line))+'</span>';
+}
+
 function renderChat(){
   var b = activeBot();
   var box = $('#messages');
@@ -1878,7 +1889,8 @@ function renderChat(){
     if (state.showToolDetails === true && m.kind === 'task') bits.unshift('派单 · ' + (m.agent || '执行层'));
     if (state.showToolDetails === true && m.look) bits.unshift('看一眼' + (m.shotAt ? ' · ' + timeAgo(m.shotAt) + '的屏幕' : ''));
     var meta = bits.length ? '<span class="meta">'+esc(bits.join(' \u00b7 '))+'</span>' : '';
-    return '<div class="msg bot'+(m.look ? ' look' : '')+'">'+esc(m.text)+meta+'</div>';
+    var run = m.kind === 'tool-run' ? runLine(m.run) : '';
+    return '<div class="msg bot'+(m.look ? ' look' : '')+'">'+esc(m.text)+run+meta+'</div>';
   }).join('');
   appendToolUi(b);
   ensurePendingUi(activePending());
@@ -4349,6 +4361,21 @@ function pendingFromEvent(p){
   return found;
 }
 
+function runStatusLabel(r){
+  var status = String((r && r.status) || '');
+  var StopText = { 'max-steps':'步骤到上限', 'action-budget':'动作到上限', 'loop':'检测到重复操作', 'too-many-errors':'连续失败', 'tool-timeout':'工具超时', 'restart':'App 重启打断' };
+  var stop = r && r.stop ? String(r.stop) : '';
+  if (status === 'done') return '跑完';
+  if (status === 'stopped') return '停下 · ' + (Object.prototype.hasOwnProperty.call(StopText, stop) ? StopText[stop] : (stop || '原因未记'));
+  if (status === 'failed') return '失败' + (stop ? ' · ' + stop.slice(0, 20) : '');
+  if (status === 'canceled') return '被取消';
+  if (status === 'interrupted') return '被重启打断';
+  if (status === 'running') return '还在跑';
+  if (status === 'paused') return '人工接管中';
+  if (status === 'approval') return '等待授权';
+  return status || '状态未记';
+}
+
 function toolEventLabel(ev){
   var kind = String((ev && (ev.kind || ev.type || ev.event)) || 'tool');
   var labels = { call:'调用工具', result:'工具完成', denied:'工具被拒绝', paused:'工具已暂停', resumed:'工具已恢复', approval:'等待授权' };
@@ -4494,7 +4521,19 @@ function renderOrgDrawer(){
     var cumulative = u.total || null;
     var usageLine = (today && today.calls) ? today.label : '今天还没有模型调用';
     if (cumulative && cumulative.calls) usageLine += '；累计 ' + cumulative.label;
+    var runRows = (orgAudit.runs || []).slice(0, 8);
     html = '<div class="org-section"><div class="org-section-title">用量 · 全部模型调用</div><div class="org-empty">'+esc(usageLine)+'</div><div class="cfg-note boundary">只记这台机器上真的发出去的调用（对话、工具轮次、渠道回复、摘要）。本机 CLI 执行器与供应商后台账单不在其中；金额按你填的价格算，没填就只报 token。</div></div>'
+      + '<div class="org-section"><div class="org-section-title">最近几轮工具任务</div>'
+      + (runRows.length ? runRows.map(function(r){
+          var bot = botById(r.botId);
+          var title = (bot ? bot.name : '已删除的机器人') + ' · ' + runStatusLabel(r);
+          var tokens = r.usage && r.usage.total_tokens ? r.usage.total_tokens + ' tokens' : '';
+          return '<div class="org-audit"><div class="org-audit-title">'+esc(title)+'</div>'
+            + runLine(r.summary)
+            + (tokens ? '<div class="org-audit-meta">'+esc(tokens)+'</div>' : '')
+            + '</div>';
+        }).join('') : '<div class="org-empty">这台机器上还没有跑过工具任务。</div>')
+      + '<div class="cfg-note boundary">动作数是这一轮真的发出去了几个动作（对上限），不是模型自称做了几件事；完成条件只认页面证据，「没核对成」不等于通过。</div></div>'
       + '<div class="org-section"><div class="org-section-title">工具与运行记录</div>'
       + (orgAudit.events && orgAudit.events.length ? orgAudit.events.filter(function(ev){ return safeToolSummary(ev) || !/screenshot|capture|secret|token|password|key/i.test(String(ev.kind||ev.type||'')); }).slice(-30).reverse().map(function(ev){ return '<div class="org-audit"><div class="org-audit-title">'+esc(toolEventLabel(ev))+'</div><div class="org-audit-meta">'+esc(safeToolSummary(ev) || '已记录事件')+'</div></div>'; }).join('') : '<div class="org-empty">暂无可展开的审计记录。</div>')
       + '</div>';
@@ -4595,6 +4634,7 @@ function wireBridge(){
         };
         if (p.messageId) message.id = p.messageId;
         if (p.kind) message.kind = p.kind;
+        if (p.run) message.run = p.run;
         thread.push(message);
       }
       save();

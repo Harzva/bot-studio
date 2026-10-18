@@ -47,6 +47,7 @@ const primaryTest = require('./primary.test');
 const channelAdoptTest = require('./channel-adopt.test');
 const jarvisTest = require('./jarvis.test');
 const usageTest = require('./usage.test');
+const runSummaryTest = require('./run-summary.test');
 
 (async () => {
   let all = [];
@@ -90,6 +91,7 @@ const usageTest = require('./usage.test');
   all = all.concat(await channelAdoptTest.run());
   all = all.concat(await jarvisTest.run());
   all = all.concat(await usageTest.run());
+  all = all.concat(await runSummaryTest.run());
 
   const fails = all.filter((r) => r.startsWith('FAIL'));
   console.log(all.join('\n'));

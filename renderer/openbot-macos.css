@@ -16,6 +16,7 @@
   --accent-ink: #fff;
   --danger: #bd332c;
   --ok: #237344;
+  --warn: #8a6100;
   --mac-control: #fff;
   --mac-inset: #f0f0f3;
   --mac-selection: #dce8f8;
@@ -42,6 +43,7 @@
     --accent-soft: #303e54;
     --danger: #ff9d94;
     --ok: #87d6aa;
+    --warn: #e8c07a;
     --mac-control: #353538;
     --mac-inset: #2c2c30;
     --mac-selection: #374963;
