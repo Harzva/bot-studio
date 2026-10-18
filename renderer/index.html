@@ -99,10 +99,38 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 .del-confirm{margin-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .del-confirm .txt{font-size:12px;color:var(--danger)}
 
-/* ===== 空状态 ===== */
-.empty-state{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:40px}
-.es-title{font-size:16px;color:var(--text-2);font-weight:600}
-.es-sub{font-size:12.5px;color:var(--text-3);text-align:center;line-height:1.8;max-width:340px}
+/* ===== 第一屏：零机器人时的就绪清单 ===== */
+.onboarding{flex:1;display:flex;align-items:center;justify-content:center;padding:32px 24px;overflow-y:auto}
+.ob-card{width:100%;max-width:560px;background:var(--bg-panel);border:1px solid var(--border);border-radius:16px;padding:26px 28px 22px}
+.ob-kicker{font-size:11.5px;letter-spacing:.08em;color:var(--text-3);text-transform:uppercase;margin-bottom:8px}
+.ob-headline{font-size:20px;font-weight:650;color:var(--text);line-height:1.35;letter-spacing:-.01em}
+.ob-sub{font-size:13px;color:var(--text-2);line-height:1.75;margin-top:8px}
+.ob-steps{list-style:none;margin:20px 0 0;display:flex;flex-direction:column;gap:2px;counter-reset:ob}
+.ob-step{display:flex;gap:12px;padding:14px 2px;border-top:1px solid var(--border-soft)}
+.ob-step:first-child{border-top:none;padding-top:4px}
+.ob-num{flex:0 0 auto;width:22px;height:22px;border-radius:50%;border:1px solid var(--border);color:var(--text-3);font-size:11.5px;font-weight:600;display:flex;align-items:center;justify-content:center;margin-top:1px}
+.ob-step[data-done="true"] .ob-num{border-color:var(--ok);color:var(--ok)}
+.ob-step[data-next="true"] .ob-num{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
+.ob-main{min-width:0;flex:1}
+.ob-row{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.ob-title{font-size:13.5px;font-weight:600;color:var(--text)}
+.ob-step[data-done="true"] .ob-title{color:var(--text-2)}
+.ob-flag{font-size:11px;padding:1px 6px;border-radius:999px;border:1px solid var(--border);color:var(--text-3);white-space:nowrap}
+.ob-flag.done{color:var(--ok);border-color:var(--ok)}
+.ob-flag.next{color:var(--accent);border-color:var(--accent)}
+.ob-flag.optional{color:var(--text-3)}
+.ob-detail{font-size:12.5px;color:var(--text-3);line-height:1.7;margin-top:5px}
+.ob-acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.ob-acts .btn{font-size:12.5px;padding:6px 12px}
+/* 安静界面会把 .btn 的边框与底色抹掉；首屏上的按钮必须是「看得见能点」的 */
+.ob-acts .btn:not(.primary){background:var(--bg);border:1px solid var(--border);color:var(--text-2)}
+.ob-acts .btn:not(.primary):hover{background:var(--bg-hover);color:var(--text)}
+.ob-foot{font-size:11.5px;color:var(--text-3);line-height:1.7;margin-top:18px;padding-top:14px;border-top:1px solid var(--border-soft)}
+@media (max-width:720px){
+  .onboarding{padding:16px 12px}
+  .ob-card{padding:20px 18px 16px;border-radius:12px}
+  .ob-headline{font-size:18px}
+}
 
 /* ===== 弹窗 ===== */
 #modal-mask,#set-mask,#ctx-mask,#agent-mask,#task-mask,#node-mask{position:fixed;inset:0;background:rgba(0,0,0,.62);display:flex;align-items:center;justify-content:center;z-index:50}
@@ -462,8 +490,6 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
 .agent-tag.on{background:rgba(91,211,154,.12);color:#8fe0b6}
 .agent-row .a-act{flex:0 0 auto}
 .agent-loading,.agent-empty{font-size:12.5px;color:var(--text-3);padding:12px 4px;line-height:1.7}
-.empty-state .es-title{font-size:18px;color:var(--text);font-weight:600}
-.empty-state .es-sub{font-size:12.5px;color:var(--text-3);line-height:1.9;max-width:360px}
 
 /* ---- 派单（常驻层 → 执行层） ---- */
 #task-strip{display:flex;flex-direction:column;gap:8px;flex:0 0 auto;max-width:800px;width:100%;margin:0 auto;padding:12px 24px 0}
@@ -610,7 +636,7 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
     <div class="brand">
       <div class="logo" aria-hidden="true"><img src="assets/openbot-mark.svg" width="32" height="24" alt=""></div>
       <div class="name">OpenBot</div>
-      <div class="tag" id="app-ver">v0.0.10</div>
+      <div class="tag" id="app-ver">v0.0.11</div>
     </div>
     <div class="side-label">机器人</div>
     <div id="bot-list"></div>
@@ -619,10 +645,14 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
     <div class="side-footer"><span id="browser-demo-note">浏览器模式仅供演示；真实接入请用桌面版</span></div>
   </aside>
   <main id="main">
-    <div id="empty-state" class="empty-state hidden">
-      <div class="es-title">还没有机器人</div>
-      <div class="es-sub">机器人是这里唯一的管理对象：人设、模型、渠道、会话，以及它自己的空间（文件与技能），全部挂在它下面。</div>
-      <button class="btn primary" id="empty-new">新建机器人</button>
+    <div id="onboarding" class="onboarding hidden">
+      <div class="ob-card">
+        <div class="ob-kicker">开始</div>
+        <h2 class="ob-headline" id="ob-headline">先把主机器人立起来</h2>
+        <p class="ob-sub" id="ob-subline"></p>
+        <ol class="ob-steps" id="ob-steps"></ol>
+        <p class="ob-foot">没有模型凭据时，它会在对话里直说缺什么，不会假装回答。</p>
+      </div>
     </div>
     <div id="workspace" class="hidden">
       <div id="jarvis-bar" class="hidden">
@@ -857,6 +887,7 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
 
 <script src="../src/context.js"></script>
 <script src="../src/jarvis.js"></script>
+<script src="../src/onboarding.js"></script>
 <script src="../src/board-layout.js"></script>
 <script src="openbot-produce-characters.js"></script>
 <script src="openbot-characters.js"></script>
@@ -4106,6 +4137,76 @@ function saveSettings(){
   });
 }
 
+/* ---------- 第一屏：零机器人时的就绪清单 ---------- */
+var onboardingView = null;   // 主进程算好的三步（src/onboarding.js），渲染层只画
+var onboardingInFlight = null;
+
+function localReadiness(){
+  // 浏览器分支没有主进程：按手上确实有的东西算，不假装探测过渠道与 Key 的有效性。
+  return window.OpenBotOnboarding.readiness({
+    model: { hasKey: !!(cfg && cfg.hasKey), source: (cfg && cfg.source) || 'none', model: (cfg && cfg.model) || '' },
+    bots: state.bots.map(function(b){ return { id:b.id, name:b.name }; }),
+    primaryBotId: state.primaryBotId || '',
+    channels: {}
+  });
+}
+
+function refreshOnboarding(){
+  if (!bridge || !bridge.onboardingReadiness){
+    onboardingView = localReadiness();
+    paintOnboarding();
+    return Promise.resolve(onboardingView);
+  }
+  if (onboardingInFlight) return onboardingInFlight;
+  onboardingInFlight = Promise.resolve(bridge.onboardingReadiness()).then(function(r){
+    onboardingView = r && r.ok !== false ? r : localReadiness();
+    paintOnboarding();
+    onboardingInFlight = null;
+    return onboardingView;
+  }).catch(function(){
+    // 拿不到就按本地口径画，但不假装这是主进程的判断
+    onboardingView = localReadiness();
+    paintOnboarding();
+    onboardingInFlight = null;
+    return onboardingView;
+  });
+  return onboardingInFlight;
+}
+
+function paintOnboarding(){
+  var box = $('#onboarding');
+  if (!box || !onboardingView) return;
+  var v = onboardingView;
+  $('#ob-headline').textContent = v.headline;
+  $('#ob-subline').textContent = v.subline;
+  var html = v.steps.map(function(s, i){
+    var flag = s.done ? '<span class="ob-flag done">已完成</span>'
+      : (s.optional ? '<span class="ob-flag optional">可选</span>'
+        : (v.next && v.next.id === s.id ? '<span class="ob-flag next">下一步</span>' : '<span class="ob-flag">待做</span>'));
+    var acts = '';
+    if (s.action) acts += '<button type="button" class="btn'+(v.next && v.next.id === s.id ? ' primary' : '')+'" data-ob-action="'+esc(s.action.id)+'">'+esc(s.action.label)+'</button>';
+    if (s.alt) acts += '<button type="button" class="btn" data-ob-action="'+esc(s.alt.id)+'">'+esc(s.alt.label)+'</button>';
+    return '<li class="ob-step" data-step="'+esc(s.id)+'" data-done="'+(s.done?'true':'false')+'" data-next="'+(v.next && v.next.id === s.id ? 'true':'false')+'">'
+      + '<span class="ob-num">'+(s.done ? '✓' : (i+1))+'</span>'
+      + '<div class="ob-main">'
+      +   '<div class="ob-row"><span class="ob-title">'+esc(s.title)+'</span>'+flag+'</div>'
+      +   '<div class="ob-detail">'+esc(s.detail)+'</div>'
+      +   (acts ? '<div class="ob-acts">'+acts+'</div>' : '')
+      + '</div></li>';
+  }).join('');
+  $('#ob-steps').innerHTML = html;
+}
+
+function onboardingAction(id){
+  if (id === 'open-model'){ openSettings('model'); return; }
+  if (id === 'open-agents'){ openAgents(); return; }
+  if (id === 'create-bot'){
+    // 第一个机器人：预填主机器人的名字与人设，用户可以直接改
+    openModal({ primary: state.bots.length === 0 });
+    return;
+  }
+}
+
 /* ---------- 通用 ---------- */
 function renderAll(){
   document.body.dataset.view = state.view;
@@ -4113,7 +4214,8 @@ function renderAll(){
   renderSidebar();
   if (!state.activeId && state.bots.length) state.activeId = state.bots[0].id;
   var b = activeBot();
-  $('#empty-state').classList.toggle('hidden', !!b);
+  $('#onboarding').classList.toggle('hidden', !!b);
+  if (!b) refreshOnboarding();
   $('#workspace').classList.toggle('hidden', !b);
   if (b){
     renderHeader(); renderChat(); renderConfig();
@@ -4219,10 +4321,18 @@ function renderModalAvatars(){
   });
 }
 
-function openModal(){
+function openModal(opts){
+  var o = opts || {};
   rememberFocus();
-  $('#m-name').value = '';
-  $('#m-persona').value = '';
+  // 第一个机器人：预填名字与人设，且说清它会成为主机器人。用户仍可以改。
+  $('#m-name').value = o.primary ? '主机器人' : '';
+  $('#m-persona').value = o.primary
+    ? '你是我的常驻助手：先问清目标，再决定自己做还是派给执行层；不确定就说不确定。'
+    : '';
+  $('#new-bot-title').textContent = o.primary ? '建立主机器人' : '新建机器人';
+  $('#new-bot-sub').textContent = o.primary
+    ? '第一个机器人就是主机器人：打开应用默认落在它，派单没说派给谁就派给它。名字和人设都可以改。'
+    : '起个名字，告诉它要做什么。其他设置可以稍后调整。';
   $('#m-model').value = 'grok-4';
   $('#m-model-custom').value = '';
   $('#m-model-custom').classList.add('hidden');
@@ -4233,6 +4343,7 @@ function openModal(){
   renderModalAvatars();
   $('#modal-mask').classList.remove('hidden');
   $('#m-name').focus();
+  if (o.primary){ try { $('#m-name').select(); } catch(e){} }
 }
 function closeModal(){ $('#modal-mask').classList.add('hidden'); restoreFocus($('#btn-new-bot')); }
 
@@ -4254,6 +4365,9 @@ function createBot(){
   });
   state.bots.unshift(bot);
   state.activeId = bot.id;
+  // 第一个机器人自动是主机器人（与主进程 primary.resolve 的 only-bot 规则一致）。
+  // 在这里显式写一次，否则列表上的「主 bot」标记要等下次启动才出现。
+  if (!state.primaryBotId || !botById(state.primaryBotId)) state.primaryBotId = bot.id;
   closeModal(); renderAll();
 }
 
@@ -4742,8 +4856,13 @@ function init(){
     if (this.value === 'custom') $('#m-model-custom').focus();
   });
 
-  $('#btn-new-bot').addEventListener('click', openModal);
-  $('#empty-new').addEventListener('click', openModal);
+  $('#btn-new-bot').addEventListener('click', function(){ openModal({ primary: state.bots.length === 0 }); });
+  // 第一屏的三步（#ob-steps 是重画的，用委托，避免每次重画都重挂）
+  $('#ob-steps').addEventListener('click', function(e){
+    var btn = e.target.closest('[data-ob-action]');
+    if (!btn) return;
+    onboardingAction(btn.dataset.obAction);
+  });
   $('#org-close').addEventListener('click', closeOrgDrawer);
   $('#org-drawer').addEventListener('click', function(e){ if (e.target === this) closeOrgDrawer(); });
   Array.prototype.forEach.call(document.querySelectorAll('.org-tab'), function(tab){
@@ -4880,10 +4999,12 @@ function init(){
   var boot = bridge
     ? bridge.loadState().then(function(remote){
         if (remote && remote.recoveryWarning) bootRecoveryWarning = String(remote.recoveryWarning);
-        if (remote && Array.isArray(remote.bots) && remote.bots.length){ applySnapshot(remote); return; }
+        // 数据文件在就按它来：bots 为空说明用户把机器人删光了 —— 不能偷偷种一个回来。
+        // （以前这里要求 bots.length，于是删光后重启会复活一个「我的 OpenBot」，比空态更糟。）
+        if (remote && Array.isArray(remote.bots)){ applySnapshot(remote); return; }
         var local = readLocal();
         if (local){ applySnapshot(local); save(); return; }  // v0.1 数据迁移
-        ensureData();
+        ensureData();   // 真的没有任何数据（新装）：给一个能改的起点
       }).catch(function(){
         var local = readLocal();
         if (local) applySnapshot(local);

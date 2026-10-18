@@ -25,6 +25,7 @@ const { readJson, writeJson, validBotId } = require('./src/persistence');
 const { selectDataDirectory } = require('./src/migration');
 const { mergeTaskResults } = require('./src/state');
 const primary = require('./src/primary');
+const onboarding = require('./src/onboarding');
 const { DesktopCompanion, companionView } = require('./src/companion-window');
 const { desktopEnvironment } = require('./src/environment');
 const fleetLib = require('./src/fleet');
@@ -880,6 +881,32 @@ function registerIpc() {
   });
   handle('config:profile-upsert', (_e, patch) => config.upsertProfile(patch || {}));
   handle('config:profile-select', (_e, id) => config.selectProfile(String(id || '')));
+
+  /**
+   * 第一屏（零机器人）还差什么。判定全在 src/onboarding.js，这里只负责取事实：
+   *   - 有没有模型凭据：config.effective()（环境变量也算，source 会带出去）
+   *   - 有没有机器人：currentState.bots
+   *   - 接没接渠道：以活着的绑定为准（轮询在跑 / Token 标着已连 / 群机器人地址还在）
+   */
+  handle('onboarding:readiness', () => {
+    const eff = config.effective();
+    const bots = Array.isArray(currentState.bots) ? currentState.bots : [];
+    const channels = { telegram: 0, webhook: 0 };
+    let statuses = {};
+    try { statuses = hub.list() || {}; } catch (e) {}
+    bots.forEach((b) => {
+      const st = statuses[b.id] || {};
+      const tg = (b.channels && b.channels.telegram) || {};
+      if (st.running === true || tg.connected === true) channels.telegram += 1;
+      if (st.webhook && !st.webhook.missing) channels.webhook += 1;
+    });
+    return onboarding.readiness({
+      model: { hasKey: !!eff.apiKey, source: eff.source || 'none', model: eff.model || '' },
+      bots: bots.map((b) => ({ id: b.id, name: b.name || '' })),
+      primaryBotId: primary.resolve(currentState).botId || '',
+      channels
+    });
+  });
 
   handle('llm:test', async () => {
     const eff = config.effective();

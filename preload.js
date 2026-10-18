@@ -27,6 +27,8 @@ contextBridge.exposeInMainWorld('grokbot', {
   saveState: (state) => ipcRenderer.invoke('state:save', state),
 
   getConfig: () => ipcRenderer.invoke('config:get'),
+  // 第一屏：零机器人时「还差什么」（有 Key / 有机器人 / 渠道可选）
+  onboardingReadiness: () => ipcRenderer.invoke('onboarding:readiness'),
   setConfig: (patch) => ipcRenderer.invoke('config:set', patch),
   profileUpsert: (patch) => ipcRenderer.invoke('config:profile-upsert', patch),
   profileSelect: (id) => ipcRenderer.invoke('config:profile-select', id),

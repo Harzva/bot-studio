@@ -2,6 +2,14 @@
 
 以真实变更和验收登记版本。当前 main 线 **0.0.10** 已本地交付并打包（四步闸门全绿，没有红套件；computer-use 在源码与打包产物上各跑一遍）。需要说明的一处编号事实：`0.0.5`–`0.0.7` 已被并行实现线（`codex/0.0.5-action-budgets`、`codex/0.0.6-simple-chat`、`codex/0.0.7-execution-hosts` 分支，走的是 action-budget / execution-hosts / delegation-graph）占用且各有标签，所以 main 线从 0.0.4 跳到 0.0.8，避免同一个号对应两份不同产物。GitHub Release 按用户要求暂缓；最近的 GitHub 发布为 0.0.3，产物与验收见发布清单；未来版本规划见 [路线图](docs/roadmap.md)，编号与交付规则见 [versioning](docs/versioning.md)，机器可读记录见 [发布清单](releases/manifest.json)。
 
+## 未发布（0.0.11 在制）
+
+- **第一屏：零机器人时给就绪清单**（`src/onboarding.js` + `onboarding:readiness` + `#onboarding`）：三步 —— 接模型 / 建机器人 / 接渠道（可选），标出「下一步」与「还差几步」。判据只用确实知道的事：`config.effective().apiKey` 有值不等于能连通，所以文案只写「Key 已保存，能不能连通以『测试连接』为准」，不写「已验证」；环境变量里的 Key 单独说明；「接入本机执行器」是并行的第二条路，不勾掉模型这步。渠道是可选，不计入「还差 N 步」。见 [第一屏](docs/onboarding.md)。
+- **建立主机器人**：「建立主机器人」打开同一个新建弹窗，但预填名字（全选可直接改）与一段可用人设，标题与副标题写明「第一个机器人就是主机器人」；建完立刻落盘 `primaryBotId`，侧栏当场显示「主 bot」标记。
+- **修一处真 bug：删光机器人后重启会复活**。启动判据原来是 `remote.bots.length`，于是用户在界面上把机器人全删了、重启后又出现一个「我的 OpenBot」（数据文件里明明是空的）。改成「数据文件在就按它来」，只有真的没有任何数据（新装）才种一个可改的起点 —— 空态从此是可停留的状态。
+- 验证：单元 **769/769**（新增 `test/onboarding.test.js` 13 项）、浏览器冒烟 **121/121**、真 Electron `test:onboarding` **31/31**（新增：删光重启不复活、预填、落盘、没 Key 时直说缺什么、填 Key 后模型这步才算完成）、`test:computer-use` 24、`test:primary` 25、`test:usage` 20、`test:taskpush` 28、`test:webhook` 15、`test:telegram` 15、`test:chat-layout` 16、`test:dialog-layout` 50、`test:desktop-companion` 16、`test:avatars` 4、`test:character-family` 43；`scripts/verify.sh` 三步通过。证据图 `docs/app-onboarding.png`。
+- 仍未做：新装（真的没有任何数据）仍种一个「我的 OpenBot」，清单只在删光机器人后出现 —— 要不要连新装也走清单是产品取舍，未定；渠道这步只报数量，不区分在线状态；真实模型视觉矩阵未重跑（仍 0.0.4 的 FAILED 7/8）；两条实现线未合并。
+
 ## 0.0.10 — 2026-10-19（main 线第 7 次预览迭代，本地交付）
 
 - **闸门进了界面**（`src/run-summary.js` + 收工消息 + 审计）：动作预算与完成条件的结论原先只躺在 `tool-history.json` 里，用户看得见的只有模型自己说「完成了」。现在收工那条回复下面、以及「展开工作区 → 审计 → 最近几轮工具任务」里，都有一行 `本轮 7/24 个动作 · 完成条件已核对通过`。只报知道的事：没有动作数就不写动作数，没有核对结论就不写结论，两者都没有就什么都不加；`unverified` 写作「**没核对成**」，测试专门断言这句话不含「通过」二字 —— 否则界面上等于把「没查」说成「查过」。这一行同时写进消息对象，重启后仍在。见 [收工后那句实话](docs/run-summary.md)。
