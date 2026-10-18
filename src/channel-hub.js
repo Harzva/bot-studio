@@ -71,6 +71,7 @@ class ChannelHub extends EventEmitter {
     this.file = path.join(this.dir, 'channels.json');
     this.data = this._load();
     this.running = new Map();   // botId -> { stopped, token, info, lastError }
+    this.pendingBindings = new Map(); // botId -> 尚在验证的绑定意图
     this.pausedBindings = new Set(); // 凭据删除失败后，本次运行不由 sync 自动恢复
     this.chains = new Map();    // `${botId}:${chatId}` -> Promise（串行队列）
     this.typers = new Map();
@@ -197,26 +198,58 @@ class ChannelHub extends EventEmitter {
     if (!/^\d{5,}:[A-Za-z0-9_-]{20,}$/.test(t)) {
       return { ok: false, message: 'Token 格式不对，应该像 123456789:AA....（BotFather 给的整串）' };
     }
-    let info;
+    if (!(this.getState().bots || []).some(bot => bot.id === botId)) {
+      return { ok: false, code: 'BOT_REMOVED', message: '找不到这个机器人，未保存绑定' };
+    }
+    this._cancelBinding(botId);
+    const operation = { controller: new AbortController() };
+    this.pendingBindings.set(botId, operation);
+    const stop = () => operation.controller.abort();
+    if (opts.signal) opts.signal.addEventListener('abort', stop, { once: true });
+    const invalid = () => {
+      if (opts.signal && opts.signal.aborted) return { ok: false, code: 'ABORTED', message: '绑定已取消，未保存凭据' };
+      if (this.pendingBindings.get(botId) !== operation) return {
+        ok: false, code: 'BIND_SUPERSEDED', message: '绑定请求已失效，未保存凭据或启动渠道'
+      };
+      if (!(this.getState().bots || []).some(bot => bot.id === botId)) return {
+        ok: false, code: 'BOT_REMOVED', message: '机器人已删除，未保存绑定'
+      };
+      return null;
+    };
     try {
-      info = await tg.getMe(t, { apiBase: this.tgApi, signal: opts.signal });
-    } catch (e) {
-      return { ok: false, message: e.message };
+      let info;
+      try {
+        info = await tg.getMe(t, { apiBase: this.tgApi, signal: operation.controller.signal });
+      } catch (e) {
+        return invalid() || { ok: false, code: e.code, message: e.message };
+      }
+      const stopped = invalid();
+      if (stopped) return stopped;
+      const rec = this.record(botId);
+      const previousInfo = rec.info;
+      rec.info = info;
+      // Token 是恢复绑定的依据；先保存渠道状态，避免失败的绑定留下可恢复的新凭据。
+      if (!this._persist()) { rec.info = previousInfo; return { ok: false, message: '渠道状态保存失败，请检查数据目录权限' }; }
+      if (!this.secrets.set(botId, 'telegram', t)) {
+        rec.info = previousInfo;
+        this._persist();
+        return { ok: false, message: 'Token 保存失败，请检查数据目录权限' };
+      }
+      this.pausedBindings.delete(botId);
+      this.start(botId, t, info);
+      return { ok: true, username: info.username, botName: info.firstName, id: info.id };
+    } finally {
+      if (opts.signal) opts.signal.removeEventListener('abort', stop);
+      if (this.pendingBindings.get(botId) === operation) this.pendingBindings.delete(botId);
     }
-    if (opts.signal && opts.signal.aborted) return { ok: false, code: 'ABORTED', message: '绑定已取消，未保存凭据' };
-    const rec = this.record(botId);
-    const previousInfo = rec.info;
-    rec.info = info;
-    // Token 是恢复绑定的依据；先保存渠道状态，避免失败的绑定留下可恢复的新凭据。
-    if (!this._persist()) { rec.info = previousInfo; return { ok: false, message: '渠道状态保存失败，请检查数据目录权限' }; }
-    if (!this.secrets.set(botId, 'telegram', t)) {
-      rec.info = previousInfo;
-      this._persist();
-      return { ok: false, message: 'Token 保存失败，请检查数据目录权限' };
-    }
-    this.pausedBindings.delete(botId);
-    this.start(botId, t, info);
-    return { ok: true, username: info.username, botName: info.firstName, id: info.id };
+  }
+
+  _cancelBinding(botId) {
+    const operation = this.pendingBindings.get(botId);
+    if (!operation) return false;
+    this.pendingBindings.delete(botId);
+    operation.controller.abort();
+    return true;
   }
 
   unbind(botId) {
@@ -238,7 +271,7 @@ class ChannelHub extends EventEmitter {
     if (this.running.has(botId)) {
       const cur = this.running.get(botId);
       if (!cur.stopped && cur.token === t) return true;
-      this.stop(botId);
+      this._stopRun(botId);
     }
     const st = { botId, stopped: false, token: t, info: info || (this.data.bots[botId] || {}).info || null, lastError: '', controller: new AbortController() };
     this.running.set(botId, st);
@@ -259,6 +292,11 @@ class ChannelHub extends EventEmitter {
   }
 
   stop(botId) {
+    const canceled = this._cancelBinding(botId);
+    return this._stopRun(botId) || canceled;
+  }
+
+  _stopRun(botId) {
     const st = this.running.get(botId);
     if (!st) return false;
     st.stopped = true;
@@ -269,12 +307,14 @@ class ChannelHub extends EventEmitter {
   }
 
   stopAll() {
-    Array.from(this.running.keys()).forEach((id) => this.stop(id));
+    new Set([...this.pendingBindings.keys(), ...this.running.keys()]).forEach(id => this.stop(id));
   }
 
   /** 以现存 Bot 和真实 Token 恢复绑定；渲染层的 connected 镜像可能尚未回存。 */
   sync(bots) {
     const list = Array.isArray(bots) ? bots : [];
+    const alive = new Set(list.filter(bot => bot && bot.id).map(bot => bot.id));
+    for (const id of this.pendingBindings.keys()) if (!alive.has(id)) this.stop(id);
     const wanted = new Set();
     list.forEach((b) => {
       if (!b || !b.id) return;
@@ -282,7 +322,7 @@ class ChannelHub extends EventEmitter {
       if (token && !this.pausedBindings.has(b.id)) { wanted.add(b.id); this.start(b.id, token); }
     });
     Array.from(this.running.keys()).forEach((id) => {
-      if (!wanted.has(id)) this.stop(id);
+      if (!wanted.has(id)) this._stopRun(id);
     });
     return Array.from(wanted);
   }
@@ -309,7 +349,7 @@ class ChannelHub extends EventEmitter {
         this._persist();
         this._emitStatus(botId);
         // Token 失效：继续轮询只会无限报错，直接停下等用户重填
-        if (e.status === 401 || e.status === 404) { this.stop(botId); break; }
+        if (e.status === 401 || e.status === 404) { this._stopRun(botId); break; }
         const wait = e.retryAfter ? Math.max(backoff, e.retryAfter * 1000) : backoff;
         await sleep(wait, st.controller.signal);
         backoff = Math.min(Math.round(backoff * 1.8), 30000);
@@ -329,7 +369,7 @@ class ChannelHub extends EventEmitter {
         const u = updates[i];
         if (!u || !Number.isSafeInteger(u.update_id) || u.update_id < 0) {
           st.lastError = 'Telegram 返回了无效的消息编号，渠道已停止';
-          this.stop(botId); break;
+          this._stopRun(botId); break;
         }
         if (u.update_id < (rec.offset || 0)) continue;
         const receiptId = String(u.update_id);
@@ -337,7 +377,7 @@ class ChannelHub extends EventEmitter {
         if (rec.receipts[receiptId]) continue;
         rec.receipts[receiptId] = { status: 'processing', at: Date.now() };
         if (typeof u.update_id === 'number') rec.offset = Math.max(rec.offset || 0, u.update_id + 1);
-        if (!this._persist()) { this.stop(botId); throw new Error('渠道收件记录未保存，已停止执行'); }
+        if (!this._persist()) { this._stopRun(botId); throw new Error('渠道收件记录未保存，已停止执行'); }
         try {
           await this._handleUpdate(botId, st, u);
           rec.receipts[receiptId].status = 'done';
@@ -437,7 +477,7 @@ class ChannelHub extends EventEmitter {
     const before = Array.isArray(rec.outbox) ? rec.outbox : [];
     if (before.length >= 200) throw new Error('渠道待发送队列已满，请先恢复网络连接');
     rec.outbox = before.concat({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), chatId, text, retryAt: 0 });
-    if (!this._persist()) { rec.outbox = before; this.stop(botId); throw new Error('回复未能保存，已停止发送'); }
+    if (!this._persist()) { rec.outbox = before; this._stopRun(botId); throw new Error('回复未能保存，已停止发送'); }
     await this._flushOutbox(botId, st);
   }
 
@@ -462,7 +502,7 @@ class ChannelHub extends EventEmitter {
 
     if (!bot) {
       await this._send(st, chatId, '这个机器人已经被删除了，连接失效。');
-      this.stop(botId);
+      this._stopRun(botId);
       return;
     }
     if (!this._allowed(botId, chatId)) return;

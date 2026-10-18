@@ -106,6 +106,40 @@ async function unreliableTelegram() {
   };
 }
 
+// Hold getMe responses to order binding intent independently of network timing.
+async function heldTelegram() {
+  const pending = [], methods = [];
+  let rejectPolls = false;
+  const server = http.createServer((req, res) => {
+    let body = ''; req.on('data', chunk => { body += chunk; });
+    req.on('end', () => {
+      const method = String(req.url).split('/').pop(); methods.push(method);
+      const send = result => {
+        if (res.destroyed) return;
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, result }));
+      };
+      if (method === 'getMe') pending.push({
+        release: username => send({ id: 123, is_bot: true, username: username || 'held_fixture_bot', first_name: 'Held fixture' }),
+        closed: () => res.destroyed
+      });
+      else if (method === 'getUpdates') setTimeout(() => {
+        if (res.destroyed) return;
+        if (rejectPolls) {
+          res.writeHead(401, { 'Content-Type': 'application/json' });
+          return res.end(JSON.stringify({ ok: false, error_code: 401, description: 'Owned old token rejected' }));
+        }
+        send([]);
+      }, 5);
+      else send(true);
+    });
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  return { url: 'http://127.0.0.1:' + server.address().port, pending, methods,
+    rejectPolls: value => { rejectPolls = value; },
+    close: () => { server.closeAllConnections(); return new Promise(resolve => server.close(resolve)); } };
+}
+
 async function fixture(opts, fn) {
   const o = opts || {};
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-channel-release-'));
@@ -296,6 +330,117 @@ async function run() {
       });
     });
   }
+
+  for (const action of ['unbind', 'delete', 'stopAll', 'stop']) {
+    await check('异步绑定：验证中' + action + '使旧请求失效，不保存Token或恢复轮询', async () => {
+      const tg = await heldTelegram();
+      await fixture({ start: false, tg }, async ({ hub, bot, dir, secrets }) => {
+        const binding = hub.bind(bot.id, TOKEN);
+        await waitFor(() => tg.pending.length === 1, 'getMe 请求等待');
+        if (action === 'delete') hub.sync([]);
+        else if (action === 'stopAll') hub.stopAll();
+        else hub[action](bot.id);
+        await waitFor(() => tg.pending[0].closed(), '失效验证的HTTP连接已取消');
+        tg.pending[0].release();
+        const result = await binding;
+        assert.strictEqual(result.ok, false, '已取消的绑定不能在迟到后成功');
+        assert.strictEqual(result.code, 'BIND_SUPERSEDED');
+        assert.strictEqual(hub.pendingBindings.size, 0);
+        assert.strictEqual(secrets.get(bot.id, 'telegram'), '');
+        assert.strictEqual(new Secrets(dir).get(bot.id, 'telegram'), '');
+        assert.strictEqual(hub.status(bot.id).running, false);
+        assert.strictEqual(tg.methods.filter(method => method === 'getUpdates').length, 0);
+      });
+    });
+  }
+
+  await check('异步绑定：两个Token反序返回时仅最后一次绑定生效', async () => {
+    const tg = await heldTelegram(), newerToken = '123456789:' + 'C'.repeat(35);
+    await fixture({ start: false, tg }, async ({ hub, bot, dir, secrets }) => {
+      const older = hub.bind(bot.id, TOKEN);
+      await waitFor(() => tg.pending.length === 1, '较早 getMe');
+      const newer = hub.bind(bot.id, newerToken);
+      await waitFor(() => tg.pending.length === 2, '较新 getMe');
+      tg.pending[1].release('newer_fixture_bot');
+      assert.strictEqual((await newer).ok, true);
+      tg.pending[0].release('older_fixture_bot');
+      const result = await older;
+      assert.strictEqual(result.ok, false);
+      assert.strictEqual(result.code, 'BIND_SUPERSEDED');
+      assert.strictEqual(secrets.get(bot.id, 'telegram'), newerToken);
+      assert.strictEqual(new Secrets(dir).get(bot.id, 'telegram'), newerToken);
+      assert.strictEqual(hub.status(bot.id).username, 'newer_fixture_bot');
+      assert.strictEqual(hub.running.get(bot.id).token, newerToken);
+      assert.strictEqual(hub.status(bot.id).running, true);
+    });
+  });
+
+  await check('异步绑定：普通状态同步不因旧connected或尚无Token取消有效验证', async () => {
+    const tg = await heldTelegram();
+    await fixture({ start: false, tg }, async ({ hub, bot, secrets }) => {
+      bot.channels.telegram.connected = false;
+      const binding = hub.bind(bot.id, TOKEN);
+      await waitFor(() => tg.pending.length === 1, '同步前 getMe');
+      assert.deepStrictEqual(hub.sync([bot]), []);
+      delete bot.channels;
+      assert.deepStrictEqual(hub.sync([bot]), []);
+      tg.pending[0].release();
+      assert.strictEqual((await binding).ok, true);
+      assert.strictEqual(secrets.get(bot.id, 'telegram'), TOKEN);
+      assert.strictEqual(hub.status(bot.id).running, true);
+    });
+  });
+
+  await check('异步绑定：实际状态删除但尚未同步时，落盘前再次核对Bot存在', async () => {
+    const tg = await heldTelegram();
+    await fixture({ start: false, tg }, async ({ hub, bot, secrets }) => {
+      const binding = hub.bind(bot.id, TOKEN);
+      await waitFor(() => tg.pending.length === 1, '删除前 getMe');
+      hub.getState = () => ({ bots: [] });
+      tg.pending[0].release();
+      const result = await binding;
+      assert.strictEqual(result.ok, false);
+      assert.strictEqual(result.code, 'BOT_REMOVED');
+      assert.strictEqual(secrets.get(bot.id, 'telegram'), '');
+      assert.strictEqual(hub.status(bot.id).running, false);
+      assert.strictEqual(hub.pendingBindings.size, 0);
+    });
+  });
+
+  await check('异步绑定：旧轮询401只停止旧连接，不取消正在验证的新Token', async () => {
+    const tg = await heldTelegram(), newerToken = '123456789:' + 'C'.repeat(35);
+    await fixture({ start: false, tg }, async ({ hub, bot, secrets }) => {
+      assert.strictEqual(secrets.set(bot.id, 'telegram', TOKEN), true);
+      hub.start(bot.id, TOKEN, { username: 'old_fixture_bot' });
+      const binding = hub.bind(bot.id, newerToken);
+      await waitFor(() => tg.pending.length === 1, '新Token验证中');
+      tg.rejectPolls(true);
+      await waitFor(() => !hub.status(bot.id).running, '旧Token轮询401停止');
+      assert.strictEqual(hub.pendingBindings.size, 1);
+      assert.strictEqual(tg.pending[0].closed(), false, '旧连接失败不能取消新Token验证');
+      tg.rejectPolls(false);
+      tg.pending[0].release('newer_fixture_bot');
+      assert.strictEqual((await binding).ok, true);
+      assert.strictEqual(secrets.get(bot.id, 'telegram'), newerToken);
+      assert.strictEqual(hub.status(bot.id).running, true);
+      assert.strictEqual(hub.status(bot.id).username, 'newer_fixture_bot');
+    });
+  });
+
+  await check('异步绑定：调用方取消信号中止验证且不保存凭据', async () => {
+    const tg = await heldTelegram();
+    await fixture({ start: false, tg }, async ({ hub, bot, secrets }) => {
+      const controller = new AbortController();
+      const binding = hub.bind(bot.id, TOKEN, { signal: controller.signal });
+      await waitFor(() => tg.pending.length === 1, '取消前 getMe');
+      controller.abort();
+      const result = await binding;
+      assert.strictEqual(result.ok, false);
+      assert.strictEqual(result.code, 'ABORTED');
+      assert.strictEqual(secrets.get(bot.id, 'telegram'), '');
+      assert.strictEqual(hub.status(bot.id).running, false);
+    });
+  });
 
   await check('凭据恢复：connected 为 true 但没有 Token 时不启动', async () => {
     await fixture({ start: false }, async ({ hub, bot, tg }) => {

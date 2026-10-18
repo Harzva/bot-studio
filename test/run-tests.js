@@ -42,6 +42,8 @@ const screenDriverTest = require('./screen-driver.test');
 const executionLineageTest = require('./execution-lineage.test');
 const nativePermissionTest = require('./native-permission.test');
 const botLifecycleTest = require('./bot-lifecycle.test');
+const chatIntentTest = require('./chat-intent.test');
+const botApiRoutingTest = require('./bot-api-routing.test');
 const connectionRoutingTest = require('./connection-routing.test');
 const fleetHygieneTest = require('./fleet-hygiene.test');
 const fleetHygieneIntegrationTest = require('./fleet-hygiene-integration.test');
@@ -90,6 +92,8 @@ const watchdog = setTimeout(() => { console.error('FATAL: unit suite did not fin
   all = all.concat(await executionLineageTest.run());
   all = all.concat(await nativePermissionTest.run());
   all = all.concat(await botLifecycleTest.run());
+  all = all.concat(await chatIntentTest.run());
+  all = all.concat(await botApiRoutingTest.run());
   all = all.concat(await connectionRoutingTest.run());
   all = all.concat(await fleetHygieneTest.run());
   all = all.concat(await fleetHygieneIntegrationTest.run());

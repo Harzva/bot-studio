@@ -333,16 +333,16 @@ function botHealthPlan(bot) {
   const driver = agentDriver.describeAgentDriver(bot.harness || undefined);
   const eff = config.effective(bot.providerId);
   if (!eff.apiKey) throw new Error('未配置所选模型服务的凭据');
-  const model = bot.model || eff.model;
-  if (!model || model === 'custom') throw new Error('请先填写模型名称');
+  const api = botApiSettings(bot, eff);
+  const model = api.model;
   return {
     identity: { harness: driver.id, engineVersion: driver.version, adapterVersion: driver.adapterVersion, providerId: bot.providerId || eff.profileId || '',
-      baseUrl: eff.baseUrl, model, apiKey: eff.apiKey },
+      baseUrl: api.baseUrl, model, apiKey: api.apiKey },
     probe: async ({ signal }) => {
       const nonce = 'OB_HEALTH_' + crypto.randomBytes(6).toString('hex');
       const result = await executionHost.runAgentTask({ signal, allowedTools: [], maxSteps: 1, modelTimeoutMs: 45000,
         messages: [{ role: 'user', content: '连接自检，不调用工具，只回复此校验串：' + nonce }],
-        callModel: ({ messages, tools, signal }) => llm.chatOnce({ apiKey: eff.apiKey, baseUrl: eff.baseUrl,
+        callModel: ({ messages, tools, signal }) => llm.chatOnce({ apiKey: api.apiKey, baseUrl: api.baseUrl,
           model, temperature: 0, maxTokens: 512, messages, tools, signal }) }, driver.id);
       return completeHealthProbe(result, nonce);
     }
@@ -373,6 +373,21 @@ async function inspectBotHealth(botId, check = false) {
 const executionTarget = value => Object.fromEntries(['hostId', 'screenDriverId']
   .filter(key => value && value[key] !== undefined).map(key => [key, value[key]]));
 
+// Resolve once per turn from saved Bot/profile state. Renderer payloads cannot
+// choose another model, and in-flight tool rounds keep this exact API target.
+function botApiSettings(bot, effective) {
+  if (bot.model != null && typeof bot.model !== 'string') {
+    throw Object.assign(new Error('模型名称必须是文字'), { code: 'INVALID_MODEL' });
+  }
+  const override = typeof bot.model === 'string' ? bot.model.trim() : '';
+  const model = override || (typeof effective.model === 'string' ? effective.model.trim() : effective.model);
+  if (typeof model !== 'string' || !model || model === 'custom') {
+    throw Object.assign(new Error('请先填写模型名称'), { code: 'INVALID_MODEL' });
+  }
+  return { apiKey: effective.apiKey, baseUrl: effective.baseUrl, model,
+    temperature: Number.isFinite(bot.temperature) ? bot.temperature : undefined };
+}
+
 function assertScreenTarget(botId, request = {}) {
   executionHost.requireCapability('browser-screen', executionTarget(request));
   const target = screens.status(botId);
@@ -388,6 +403,7 @@ function runDesktopToolChat(event, streamId, req, bot, eff) {
   const host = executionHost.describe(), screenDriverId = screens.describe().id;
   if (toolRuns.has(bot.id)) throw new Error('这个机器人的上一轮工具任务尚未结束');
   if (screenClaims.has(bot.id)) throw new Error('这个工作屏幕正在被另一轮任务使用');
+  const api = botApiSettings(bot, eff);
   const controller = new AbortController();
   const driver = agentDriver.describeAgentDriver(bot.harness || undefined);
   // Budget authority comes from the user's saved message, never role labels
@@ -408,7 +424,7 @@ function runDesktopToolChat(event, streamId, req, bot, eff) {
   };
   const run = { id: streamId, taskId: actionTask.id, botId: bot.id, actionTaskId: actionTask.id, sourceMessageId: source.id,
     hostId: host.id, screenDriverId, engine: driver.id, engineVersion: driver.version, adapterVersion: driver.adapterVersion };
-  try { toolHistory.begin({ ...run, model: bot.model }); }
+  try { toolHistory.begin({ ...run, model: api.model }); }
   catch (error) {
     // A failed audit startup must neither execute input nor leave a phantom
     // active task that cannot be explicitly resumed after storage repair.
@@ -478,8 +494,8 @@ function runDesktopToolChat(event, streamId, req, bot, eff) {
             }
           }
         },
-        callModel: ({ messages, tools, signal }) => llm.chatOnce({ apiKey: eff.apiKey, baseUrl: eff.baseUrl, model: bot.model,
-          temperature: bot.temperature, messages, tools, signal, maxTokens: 2048 })
+        callModel: ({ messages, tools, signal }) => llm.chatOnce({ apiKey: api.apiKey, baseUrl: api.baseUrl, model: api.model,
+          temperature: api.temperature, messages, tools, signal, maxTokens: 2048 })
       }, driver.id, executionTarget(run));
       const completion = await checkActionCompletion({ task: actionLedger.inspect(actionTask.id), screens, observations,
         assertScope: id => desktopTools.assertScope(bot.id, id), signal: controller.signal });
@@ -495,11 +511,11 @@ function runDesktopToolChat(event, streamId, req, bot, eff) {
       if (live) {
         live.messages = live.messages || [];
         if (!live.messages.some(m => m.id === messageId)) live.messages.push({ id: messageId, role: 'bot', text: finalText,
-          ts: Date.now(), kind: 'tool-run', runId: streamId, model: bot.model, usage: output.usage || null });
+          ts: Date.now(), kind: 'tool-run', runId: streamId, model: api.model, usage: output.usage || null });
         const saved = store.save(currentState); if (!saved.ok) throw new Error(saved.message);
       }
       toolHistory.finish(streamId, { status: runDone ? 'done' : 'stopped', stop: output.stop, usage: output.usage, steps: output.steps, completion });
-      if (!event.sender.isDestroyed()) event.sender.send('llm:done', { streamId, text: finalText, usage: output.usage, model: bot.model, messageId, kind: 'tool-run' });
+      if (!event.sender.isDestroyed()) event.sender.send('llm:done', { streamId, text: finalText, usage: output.usage, model: api.model, messageId, kind: 'tool-run' });
     } catch (error) {
       try { actionLedger.finish(actionTask.id, { status: controller.signal.aborted ? 'canceled' : 'failed' }); } catch (_) {}
       try { toolHistory.finish(streamId, { status: controller.signal.aborted ? 'canceled' : 'failed', stop: error.code || 'ERROR' }); } catch (_) {}
@@ -994,6 +1010,7 @@ function registerIpc() {
 
     const eff = config.effective(bot.providerId);
     if (!eff.apiKey) throw new Error('未配置 API Key');
+    const api = botApiSettings(bot, eff);
 
     const sender = event.sender;
     const controller = new AbortController();
@@ -1003,10 +1020,10 @@ function registerIpc() {
     trackExecution((async () => {
       try {
         const out = await llm.streamChat({
-          apiKey: eff.apiKey,
-          baseUrl: eff.baseUrl,
-          model: r.model,
-          temperature: r.temperature,
+          apiKey: api.apiKey,
+          baseUrl: api.baseUrl,
+          model: api.model,
+          temperature: api.temperature,
           messages,
           signal: controller.signal,
           onDelta: (text) => {

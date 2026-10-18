@@ -708,7 +708,7 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
     <div class="brand">
       <div class="logo"><svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.4 13 12.6 3" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/><path d="M8.6 13 12.6 8.6" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/></svg></div>
       <div class="name">OpenBot</div>
-    <div class="tag" id="app-ver">v0.6.1</div>
+    <div class="tag" id="app-ver">v0.6.2</div>
     </div>
     <div class="side-label">机器人</div>
     <div id="bot-list"></div>
@@ -1869,6 +1869,9 @@ function startReal(bot, text){
   // profile / toolsEnabled 刚在界面改动后，必须先把同一份快照写成功，再派发模型请求。
   // 否则主进程可能读到上一版 bot 配置，尤其会把工具轮次降级成普通聊天。
   flush().then(function(result){
+    // The user may have stopped or replaced this round while its snapshot saved.
+    var cur = pendingFor(bot.id);
+    if (!cur || cur.id !== streamId) return;
     if (result && result.ok === false) throw new Error(result.message || '状态保存失败');
     return bridge.chat({
       streamId: streamId,
@@ -1882,12 +1885,17 @@ function startReal(bot, text){
       toolsEnabled: bot.toolsEnabled === true
     });
   })
-    .then(function(r){ if (!r || !r.ok) failPending((r && r.message) || '调用失败', bot.id); })
-    .catch(function(e){ failPending((e && e.message) || String(e), bot.id); });
+    .then(function(r){
+      var cur = pendingFor(bot.id);
+      if (!cur || cur.id !== streamId) return;
+      if (!r || !r.ok) failPending((r && r.message) || '调用失败', bot.id, streamId);
+    })
+    .catch(function(e){ failPending((e && e.message) || String(e), bot.id, streamId); });
 }
 
-function failPending(message, botId){
+function failPending(message, botId, expectedStreamId){
   var cur = pendingFor(botId || (activeBot() && activeBot().id));
+  if (expectedStreamId && (!cur || cur.id !== expectedStreamId)) return;
   if (cur) setPendingFor(cur.botId, null);
   updateActiveBusy();
   if (!cur) { toast(message); return; }
@@ -4210,8 +4218,10 @@ function pendingFromEvent(p){
       if (pendingByBot[id] && pendingByBot[id].id === p.streamId){ found = pendingByBot[id]; return true; }
       return false;
     });
+    // An explicitly identified old stream cannot fall back to the Bot's new round.
+    return found;
   }
-  if (!found && p.botId) found = pendingFor(p.botId);
+  if (p.botId) found = pendingFor(p.botId);
   return found;
 }
 
@@ -4555,7 +4565,7 @@ function wireBridge(){
   bridge.onError(function(p){
     var cur = pendingFromEvent(p);
     if (!cur || !p) return;
-    failPending(p.message || '调用失败', cur.botId);
+    failPending(p.message || '调用失败', cur.botId, cur.id);
   });
   if (bridge.onStatus){
     bridge.onStatus(function(p){
