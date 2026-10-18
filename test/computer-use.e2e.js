@@ -109,6 +109,8 @@ const server = http.createServer(async (req, res) => {
     const health = await page.evaluate(() => window.grokbot.checkRuntimeHealth('alpha'));
     record('模型与Harness实际最小自检后才标为健康', healthBefore.health.status === 'unknown' && health.ok && health.health.status === 'healthy');
     await page.locator('.bot-item[data-id="beta"]').click();
+    await page.locator('#btn-more').click();
+    await page.locator('#toggle-config').click();
     await page.selectOption('#cfg-harness', 'legacy');
     await page.evaluate(() => {
       window.__cuEvents = []; window.__approvals = [];

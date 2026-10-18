@@ -139,6 +139,10 @@ const server = http.createServer((_req, res) => {
     record(p.id, 'real streaming chat and per-Bot provider routing', true, { model: p.model, ms: Date.now() - started });
     await page.evaluate(() => { window.__liveErrors = []; });
     assert((await page.evaluate(id => window.grokbot.primarySet(id), bot.id)).ok);
+    if (!await page.locator('#cfg-tools-enabled').isVisible()) {
+      await page.locator('#btn-more').click();
+      await page.locator('#toggle-config').click();
+    }
     await page.locator('#cfg-tools-enabled').check();
     await send(bot.id, '在当前机器人自己的文件空间完成一个真实编程验收。你必须调用 files_write 创建 live-acceptance.txt，content必须精确为 ' + nonce + '。只写这个文件一次，不创建机器人、不派单、不操作渠道。完成后简短报告。');
     await until(async () => {

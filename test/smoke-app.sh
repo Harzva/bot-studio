@@ -255,7 +255,7 @@ echo "$OUT_H" | grep -q SMOKE_OK && ok "智能体场景 App 正常启动（没�
 echo "$OUT_H" | grep -q '"rows":[1-9]' && ok "探测到了 PATH 里的智能体" || no "没探测到智能体：$OUT_H"
 echo "$OUT_H" | grep -q '"Kimi Code"' && ok "按名字认出来是 Kimi Code" || no "智能体名单不对"
 echo "$OUT_H" | grep -q '"created":"Kimi Code"' && ok "一键生成了专属 bot 并切过去" || no "没有生成 bot：$OUT_H"
-echo "$OUT_H" | grep -q '"transport":"cli"' && ok "默认用 CLI 方式（可在右侧切 ACP）" || no "运行方式不对"
+echo "$OUT_H" | grep -q '"badge":"[^"]*CLI' && ok "默认 CLI 方式在聊天标题可见（高级设置中可切 ACP）" || no "运行方式提示不对"
 echo "$OUT_H" | grep -q 'Kimi Code · CLI' && ok "头部标明这个 bot 挂的是哪个智能体" || no "头部徽章不对"
 echo "$OUT_H" | grep -q '假智能体收到' && ok "发一句话，智能体真的回了（CLI 全链路）" || no "智能体没有回：$OUT_H"
 echo "$OUT_H" | grep -q '没收到提示词' && no "提示词没传到智能体" || ok "提示词（人设 + 上下文）真的传到了智能体"
