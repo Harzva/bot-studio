@@ -416,6 +416,8 @@ function exePath() {
     window.__prefSaved = [];
     window.__prefChat = null;
     window.__prefProfileSelect = [];
+    window.__prefProfileUpsert = [];
+    window.__prefProfileUpsertFailure = false;
     window.__prefSetConfig = [];
     window.__prefTestConnection = [];
     window.__prefSaveEvents = [];
@@ -447,8 +449,25 @@ function exePath() {
         }
         return { ok: true, view: config };
       },
-      testConnection: async () => {
-        window.__prefTestConnection.push(true);
+      profileUpsert: async (patch) => {
+        window.__prefProfileUpsert.push({ ...patch });
+        if (window.__prefProfileUpsertFailure) throw new Error('fixture profile save failed');
+        const index = config.profiles.findIndex((p) => p.id === patch.id);
+        const previous = index >= 0 ? config.profiles[index] : null;
+        const next = {
+          id: patch.id,
+          name: patch.name || (previous && previous.name) || patch.id,
+          baseUrl: patch.baseUrl || (previous && previous.baseUrl) || 'https://fixture.invalid/v1',
+          apiKeyMasked: patch.apiKey ? 'sk-…new' : (previous && previous.apiKeyMasked) || '',
+          hasKey: !!(patch.apiKey || (previous && previous.hasKey)),
+          model: patch.model !== undefined ? patch.model : (previous && previous.model) || ''
+        };
+        if (index >= 0) config.profiles[index] = next;
+        else config.profiles.push(next);
+        return { ok: true, view: config, profile: next };
+      },
+      testConnection: async (args) => {
+        window.__prefTestConnection.push(args || {});
         return { ok: true, message: '连接正常', models: ['deepseek-chat'], ms: 5 };
       },
       profileSelect: async (id) => {
@@ -487,7 +506,7 @@ function exePath() {
   await prefsPage.click('#btn-settings');
   await prefsPage.waitForTimeout(100);
   check('设置列出已保存的 DeepSeek / 阿里云配置',
-    await prefsPage.locator('#set-profile option').count() === 3 &&
+    await prefsPage.locator('#set-profile option').count() === 4 &&
     (await prefsPage.locator('#set-profile').innerText()).includes('DeepSeek') &&
     (await prefsPage.locator('#set-profile').innerText()).includes('阿里云 Token Plan'));
   check('设置不回填 API Key，只显示掩码',
@@ -523,28 +542,93 @@ function exePath() {
   check('重新打开设置读回当前 Bot 模型', (await prefsPage.locator('#set-model').inputValue()) === 'deepseek-chat');
   await prefsPage.click('#set-test');
   await prefsPage.waitForFunction(() => document.querySelector('#set-status').innerText.includes('仍需发送一条对话验证模型'));
-  check('测试连接只说明接口可访问且提示仍需对话验证', await prefsPage.evaluate(() => window.__prefTestConnection.length === 1) &&
+  check('测试连接只说明接口可访问且提示仍需对话验证', await prefsPage.evaluate(() =>
+    window.__prefTestConnection.length === 1 && window.__prefTestConnection[0].profileId === '') &&
     (await prefsPage.locator('#set-status').innerText()).includes('仍需发送一条对话验证模型'));
   await prefsPage.selectOption('#set-profile', 'deepseek');
   await prefsPage.waitForTimeout(160);
-  check('切换 DeepSeek 配置调用 bridge 并更新模型信息', await prefsPage.evaluate(() => {
+  check('切换 DeepSeek 只绑定当前 Bot，不改变全局默认', await prefsPage.evaluate(() => {
     const bot = window.__prefState.bots[0];
-    return window.__prefProfileSelect[window.__prefProfileSelect.length - 1] === 'deepseek' &&
-      window.__prefConfig.activeProfileId === 'deepseek' &&
-      bot.model === 'deepseek-flash';
+    return window.__prefProfileSelect.length === 0 &&
+      window.__prefConfig.activeProfileId === '' &&
+      bot.providerId === 'deepseek' && bot.model === 'deepseek-chat';
   }) &&
     (await prefsPage.locator('#set-base').inputValue()) === 'https://api.deepseek.test/v1' &&
     (await prefsPage.locator('#set-key').inputValue()) === '');
-  check('命名 profile 模型只读且不改其他 Bot 或 CLI 模型', await prefsPage.evaluate(() => {
+  check('命名 profile 模型仍可编辑且不改其他 Bot 或 CLI 模型', await prefsPage.evaluate(() => {
     const bot = window.__prefState.bots[0];
-    return document.querySelector('#set-model').disabled &&
-      document.querySelector('#set-model').value === 'deepseek-flash' &&
-      bot.model === 'deepseek-flash' &&
+    return !document.querySelector('#set-model').disabled &&
+      document.querySelector('#set-model').value === 'deepseek-chat' &&
+      bot.model === 'deepseek-chat' &&
       window.__prefState.bots[1].model === 'grok-4' &&
       window.__prefState.bots[2].agent.model === 'gpt-6.1-sol' &&
       window.__prefConfig.profiles.find((p) => p.id === 'deepseek').model === 'deepseek-flash';
   }));
+  await prefsPage.fill('#set-model', 'bot-deepseek-model');
+  await prefsPage.click('#set-save');
+  await prefsPage.waitForFunction(() => document.querySelector('#set-mask').classList.contains('hidden'));
+  check('Bot 模型覆盖命名 profile 默认且不改 profile.model', await prefsPage.evaluate(() => {
+    const bot = window.__prefState.bots[0];
+    return bot.providerId === 'deepseek' && bot.model === 'bot-deepseek-model' &&
+      window.__prefConfig.profiles.find((p) => p.id === 'deepseek').model === 'deepseek-flash' &&
+      window.__prefConfig.activeProfileId === '';
+  }));
+  await prefsPage.evaluate(() => { window.__prefState.bots[0].providerId = 'missing-profile'; });
+  await prefsPage.click('#btn-settings');
+  await prefsPage.waitForTimeout(100);
+  check('未知显式 profile 显示未找到且不回退默认', await prefsPage.evaluate(() =>
+    document.querySelector('#set-profile').value === 'missing-profile' &&
+    document.querySelector('#set-status').innerText.includes('未找到') &&
+    document.querySelector('#set-base').value === '' &&
+    window.__prefConfig.activeProfileId === ''));
+  await prefsPage.selectOption('#set-profile', 'deepseek');
+  await prefsPage.waitForTimeout(160);
+  await prefsPage.evaluate(() => { window.__prefState.bots[0].model = 'grok-4'; });
+  await prefsPage.selectOption('#set-profile', '__new__');
+  await prefsPage.fill('#set-profile-name', '新连接验收');
+  await prefsPage.fill('#set-base', 'https://new-profile.test/v1');
+  await prefsPage.fill('#set-key', 'sk-new-secret');
+  await prefsPage.fill('#set-model', 'new-profile-model');
+  check('新增模式显示名称字段并保留草稿', await prefsPage.evaluate(() =>
+    document.querySelector('#set-profile').value === '__new__' &&
+    !document.querySelector('#set-profile-name-row').classList.contains('hidden') &&
+    document.querySelector('#set-profile-name').value === '新连接验收'));
+  await prefsPage.click('#set-test');
+  await prefsPage.waitForFunction(() => document.querySelector('#set-status').innerText.includes('仍需发送一条对话验证模型'));
+  const newProfileId = await prefsPage.evaluate(() => window.__prefProfileUpsert.at(-1).id);
+  check('新建连接测试创建并绑定当前 Bot，传实际 profileId', await prefsPage.evaluate((id) => {
+    const bot = window.__prefState.bots[0];
+    return /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(id) &&
+      bot.providerId === id && bot.model === 'new-profile-model' &&
+      window.__prefTestConnection.at(-1).profileId === id &&
+      window.__prefConfig.activeProfileId === '' &&
+      !JSON.stringify(window.__prefSaved).includes('sk-new-secret');
+  }, newProfileId));
+  check('新建连接测试成功后转为当前 Bot 的已绑定连接', await prefsPage.evaluate((id) =>
+    !document.querySelector('#set-mask').classList.contains('hidden') &&
+    document.querySelector('#set-profile').value === id &&
+    document.querySelector('#set-profile-name-row').classList.contains('hidden'), newProfileId));
+  await prefsPage.evaluate(() => { window.__prefProfileUpsertFailure = true; });
+  await prefsPage.click('#set-save');
+  await prefsPage.waitForTimeout(100);
+  check('命名连接保存失败保留窗口且重试复用同一 ID', await prefsPage.evaluate((id) =>
+    !document.querySelector('#set-mask').classList.contains('hidden') &&
+    window.__prefProfileUpsert.at(-1).id === id &&
+    document.querySelector('#set-status').innerText.includes('保存失败'), newProfileId));
+  await prefsPage.evaluate(() => { window.__prefProfileUpsertFailure = false; });
+  await prefsPage.click('#set-save');
+  await prefsPage.waitForFunction(() => document.querySelector('#set-mask').classList.contains('hidden'));
+  check('命名连接成功后只新增一套并保留 Bot/CLI 隔离', await prefsPage.evaluate((id) => {
+    const bot = window.__prefState.bots[0];
+    return window.__prefConfig.profiles.filter((p) => p.id === id).length === 1 &&
+      bot.providerId === id && bot.model === 'new-profile-model' &&
+      window.__prefState.bots[1].model === 'grok-4' &&
+      window.__prefState.bots[2].agent.model === 'gpt-6.1-sol' &&
+      !JSON.stringify(window.__prefSaved).includes('sk-new-secret');
+  }, newProfileId));
   await prefsPage.screenshot({ path: path.join(DOCS, 'app-profiles-settings.png') });
+  await prefsPage.click('#btn-settings');
+  await prefsPage.waitForTimeout(100);
   await prefsPage.selectOption('#set-profile', '');
   await prefsPage.waitForTimeout(160);
   await prefsPage.fill('#set-model', '');
@@ -566,8 +650,8 @@ function exePath() {
   await prefsPage.waitForTimeout(160);
   check('bot 可单独绑定阿里云配置并使用其模型', await prefsPage.evaluate(() => {
     const bot = window.__prefState.bots[0];
-    return bot.providerId === 'aliyun-token-plan' && bot.model === 'qwen3.7-plus';
-  }) && (await prefsPage.locator('#bot-header').innerText()).includes('qwen3.7-plus'));
+    return bot.providerId === 'aliyun-token-plan' && bot.model === 'default-model-v2';
+  }) && (await prefsPage.locator('#bot-header').innerText()).includes('default-model-v2'));
   await prefsPage.selectOption('#cfg-model', 'custom');
   await prefsPage.fill('#cfg-model-custom', 'deepseek-v4-pro');
   await prefsPage.waitForTimeout(140);

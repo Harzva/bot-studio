@@ -26,7 +26,7 @@ contextBridge.exposeInMainWorld('grokbot', {
   setConfig: (patch) => ipcRenderer.invoke('config:set', patch),
   profileUpsert: (patch) => ipcRenderer.invoke('config:profile-upsert', patch),
   profileSelect: (id) => ipcRenderer.invoke('config:profile-select', id),
-  testConnection: () => ipcRenderer.invoke('llm:test'),
+  testConnection: (request) => ipcRenderer.invoke('llm:test', request),
 
   chat: (req) => ipcRenderer.invoke('llm:chat', req),
   // 本机异构智能体：探测 PATH（只读），生成 bot 后由 llm:chat 分流过去

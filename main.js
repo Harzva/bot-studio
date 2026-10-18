@@ -824,8 +824,8 @@ function registerIpc() {
   handle('config:profile-upsert', (_e, patch) => config.upsertProfile(patch || {}));
   handle('config:profile-select', (_e, id) => config.selectProfile(String(id || '')));
 
-  handle('llm:test', async () => {
-    const eff = config.effective();
+  handle('llm:test', async (_e, request) => {
+    const eff = config.effective(request?.profileId);
     return llm.testConnection({ apiKey: eff.apiKey, baseUrl: eff.baseUrl });
   });
 

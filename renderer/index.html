@@ -613,7 +613,7 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
     <div class="brand">
       <div class="logo"><svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.4 13 12.6 3" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/><path d="M8.6 13 12.6 8.6" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/></svg></div>
       <div class="name">OpenBot</div>
-      <div class="tag" id="app-ver">v0.1.0</div>
+    <div class="tag" id="app-ver">v0.2.0</div>
     </div>
     <div class="side-label">机器人</div>
     <div id="bot-list"></div>
@@ -688,7 +688,8 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
     <div class="cfg-row"><label class="f" for="set-key">API Key</label><input class="t" type="password" id="set-key" placeholder="留空表示不改，已有 Key 会保留" autocomplete="off"></div>
     <div class="cfg-row"><label class="f" for="set-base">Base URL</label><input class="t" id="set-base" placeholder="https://api.x.ai/v1" inputmode="url" autocomplete="url"></div>
     <div class="cfg-row"><label class="f" for="set-model">模型</label><input class="t" id="set-model" placeholder="例如：deepseek-chat" maxlength="160" autocomplete="off" aria-describedby="set-model-note"><div class="cfg-note" id="set-model-note">仅保存到当前 Bot；命名 API 配置和 CLI 模型不受影响。</div></div>
-    <div class="cfg-row"><label class="f" for="set-profile">API 配置</label><select class="t" id="set-profile" aria-describedby="set-profile-note"><option value="">默认配置</option></select><div class="cfg-note" id="set-profile-note">可切换已保存配置；密钥只显示掩码，不会回填。</div></div>
+    <div class="cfg-row"><label class="f" for="set-profile">API 配置</label><select class="t" id="set-profile" aria-describedby="set-profile-note"><option value="">跟随默认配置</option></select><div class="cfg-note" id="set-profile-note">空值跟随全局默认；选择后只绑定当前 Bot，不会改变全局默认配置。</div></div>
+    <div class="cfg-row hidden" id="set-profile-name-row"><label class="f" for="set-profile-name">连接名称</label><input class="t" id="set-profile-name" placeholder="例如：DeepSeek 工作区" maxlength="80" autocomplete="off" aria-describedby="set-profile-name-note"><div class="cfg-note" id="set-profile-name-note">保存后创建命名连接，并只分配给当前 Bot；共享连接的 URL / Key 修改会影响使用它的 Bot。</div></div>
     <div class="cfg-note" id="set-status">也可以指向任意 OpenAI 兼容网关；本地模型同理。</div>
     <div class="cfg-section"><div class="cfg-title">聊天显示</div>
       <label class="preference-switch"><input type="checkbox" id="set-show-progress"><span class="preference-switch-main"><span class="preference-switch-title">显示执行进度</span><span class="preference-switch-note">聊天里显示简短的执行状态；关闭后仍保留错误、审批请求和最终回复。</span></span></label>
@@ -846,6 +847,8 @@ var saveChain = Promise.resolve(); // 按顺序写入快照，发送前可等待
 var settingsBusy = false;
 // 设置弹窗属于打开它的 Bot。保存/测试期间不要把模型改到后来被选中的另一个 Bot。
 var settingsBotId = null;
+var settingsNewProfileId = null;
+var SETTINGS_NEW_PROFILE = '__new__';
 var channelAccessBusy = {};
 var agentResetBusy = {};
 var modalFocus = null;
@@ -949,8 +952,6 @@ function configPayload(raw){
 function applyConfigView(raw){
   var view = configPayload(raw);
   if (!view) return cfg;
-  var previousProfile = activeProfile();
-  var previousModel = previousProfile && previousProfile.model;
   var next = Object.assign({}, cfg, view);
   if (Array.isArray(view.profiles)) next.profiles = view.profiles.map(normalizeProfile).filter(Boolean);
   else next.profiles = Array.isArray(cfg.profiles) ? cfg.profiles : [];
@@ -960,7 +961,6 @@ function applyConfigView(raw){
   if (Array.isArray(view.profiles) && next.activeProfileId && !next.profiles.some(function(p){ return p.id === next.activeProfileId; })) next.activeProfileId = '';
   cfg = next;
   state.bots.forEach(function(b){ invalidateRuntimeHealth(b, '模型配置已变化，请重新检测'); });
-  syncFollowDefaultModels(previousModel, activeProfile(), settingsBotId || (activeBot() && activeBot().id));
   return cfg;
 }
 function profileById(id){
@@ -970,11 +970,11 @@ function profileById(id){
 function activeProfile(){ return profileById(cfg.activeProfileId); }
 function profileLabel(p){ return p ? (p.name + (p.model ? ' · ' + p.model : '')) : '默认配置'; }
 function providerForBot(b){
-  var selected = b && b.providerId ? profileById(b.providerId) : null;
-  return selected || activeProfile() || cfg;
+  if (b && b.providerId) return profileById(b.providerId);
+  return activeProfile() || cfg;
 }
 function providerModelForBot(b){
-  var provider = providerForBot(b);
+  var provider = providerForBot(b) || {};
   // bot 的模型是显式选择；profile.model 只作为没有模型时的默认值。
   return (b && b.model) || (provider && provider.model) || '';
 }
@@ -1200,28 +1200,9 @@ function runtimeHealthHtml(b){
     + '<div class="runtime-health-action"><button class="btn" id="cfg-health-check"'+(disabled?' disabled':'')+'>'+ (checking?'检测中…':'检测当前组合') +'</button></div>'
     + '<div class="cfg-note runtime-health-note" id="cfg-health-note">仅点击检测时，会发送一个很小的自检请求并使用当前配置的额度；CLI 订阅也会实际执行一次最小请求。</div></div>';
 }
-function syncFollowDefaultModels(previousModel, nextProfile, targetBotId){
-  var nextModel = nextProfile && String(nextProfile.model || '').trim();
-  if (!nextModel) return false;
-  var previous = String(previousModel || '').trim();
-  var targetId = String(targetBotId || (activeBot() && activeBot().id) || '');
-  var changed = false;
-  state.bots.forEach(function(b){
-    if (!b || (targetId && b.id !== targetId) || b.providerId || (botHasAgent(b) && b.toolsEnabled !== true)) return;
-    var current = String(b.model || '').trim();
-    // Selecting a named profile is an explicit route change: its own model is
-    // authoritative for the current default-API Bot. Other Bots, explicitly
-    // bound profiles, and CLI/ACP Bots are left untouched by the target guard.
-    if (targetId || !current || current === previous || (!previous && current === 'grok-4')){
-      if (current !== nextModel){ b.model = nextModel; invalidateRuntimeHealth(b, '模型配置已变化，请重新检测'); changed = true; }
-    }
-  });
-  if (changed) save();
-  return changed;
-}
-function isLive(){ return !!(bridge && (activeBot() ? providerForBot(activeBot()).hasKey : cfg.hasKey)); }
+function isLive(){ var provider = activeBot() ? providerForBot(activeBot()) : cfg; return !!(bridge && provider && provider.hasKey); }
 /* 这个 bot 能不能真跑：有 API Key，或者绑了本机智能体 */
-function botLive(b){ return !!(bridge && (botHasAgent(b) || providerForBot(b).hasKey)); }
+function botLive(b){ var provider = providerForBot(b); return !!(bridge && (botHasAgent(b) || (provider && provider.hasKey))); }
 
 function isKnownModel(id){
   return MODELS.some(function(m){ return m.id === id && m.id !== 'custom'; });
@@ -2233,9 +2214,13 @@ function refreshScreenUi(b){
 
 function profileOptions(selectedId, followLabel){
   var active = activeProfile();
+  var selected = String(selectedId || '');
   var html = '<option value="">'+esc(followLabel || ('跟随默认'+(active ? '（'+profileLabel(active)+'）' : '配置')))+'</option>';
+  if (selected && !profileById(selected)){
+    html += '<option value="'+esc(selected)+'" selected>未找到：'+esc(selected)+'</option>';
+  }
   (cfg.profiles || []).forEach(function(p){
-    html += '<option value="'+esc(p.id)+'"'+(p.id === selectedId ? ' selected' : '')+'>'+esc(profileLabel(p))+'</option>';
+    html += '<option value="'+esc(p.id)+'"'+(p.id === selected ? ' selected' : '')+'>'+esc(profileLabel(p))+'</option>';
   });
   return html;
 }
@@ -2244,7 +2229,7 @@ function renderBotProviderSection(b){
   if (!cfg.profiles || !cfg.profiles.length){
     return '<div class="cfg-section"><div class="cfg-title">API 配置</div><div class="cfg-note">当前使用默认 API 配置。接入 DeepSeek 或阿里云后，可在“设置”里切换已保存配置。</div></div>';
   }
-  var disabled = botHasAgent(b) ? ' disabled' : '';
+  var disabled = botHasAgent(b) && b.toolsEnabled !== true ? ' disabled' : '';
   return '<div class="cfg-section"><div class="cfg-title">API 配置</div>'
     + '<label class="f" for="cfg-provider">这个 bot 使用</label>'
     + '<select class="t" id="cfg-provider"'+disabled+'>'+profileOptions(b.providerId, '跟随默认配置')+'</select>'
@@ -2272,13 +2257,13 @@ function renderConfig(){
   }).join('');
   var customModel = (!isKnownModel(b.model) && b.model !== 'custom') ? b.model : '';
   var live = botLive(b);
-  var provider = providerForBot(b);
+  var provider = providerForBot(b) || {};
   p.innerHTML = screenWorkspaceHtml(b)
     + '<div class="cfg-section"><div class="cfg-title">基本信息</div>'
     + '<div class="cfg-row"><label class="f">名称</label><input class="t" id="cfg-name" value="'+esc(b.name)+'" maxlength="20"></div>'
     + '<div class="cfg-row"><label class="f">头像颜色</label><div class="swatches">'+swatches+'</div></div>'
     + '<div class="cfg-row"><label class="f" id="cfg-avatar-label">头像角色</label><div class="avatar-picker" role="group" aria-labelledby="cfg-avatar-label">'+avatarPicker+'</div><div class="cfg-note avatar-note">'+esc(window.OpenBotAvatars ? window.OpenBotAvatars.meta[window.OpenBotAvatars.normalize(b.avatar)].desc : 'OpenBot 角色')+'</div></div></div>'
-    + (botHasAgent(b)
+    + (botHasAgent(b) && b.toolsEnabled !== true
         ? '<div class="cfg-section"><div class="cfg-title">智能体</div>'
           + '<div class="conn-row"><span class="status on">'+esc(b.agent.name)+' · '+(b.agent.transport==='acp'?'ACP':'CLI')+'</span>'
           + '<button class="btn" id="cfg-unbind">解除</button></div>'
@@ -2353,7 +2338,7 @@ function renderConfig(){
   if (providerSel) providerSel.addEventListener('change', function(e){
     b.providerId = e.target.value || '';
     var selected = profileById(b.providerId);
-    if (selected && !botHasAgent(b) && selected.model) b.model = selected.model;
+    if (selected && selected.model && modelCanAdoptProfile(b.model)) b.model = selected.model;
     invalidateRuntimeHealth(b, 'API 配置已变化，请重新检测');
     save(); renderConfig(); renderSidebar(); renderHeader();
     toast(selected ? '已为「'+b.name+'」选择 '+selected.name : '已改为跟随默认 API 配置');
@@ -3410,22 +3395,32 @@ function settingsModelSource(b){
       note:'模型来自 '+String((b.agent && b.agent.name) || '本机智能体')+' '+(b.agent && b.agent.transport === 'acp' ? 'ACP' : 'CLI')+'；此处不改 CLI 模型。'
     };
   }
-  if (b.providerId){
-    var bound = profileById(b.providerId);
+  var bound = b.providerId ? profileById(b.providerId) : null;
+  var provider = providerForBot(b);
+  var model = String((b.model || (provider && provider.model) || '')).trim();
+  if (b.providerId && !bound){
     return {
-      editable:false,
+      editable:true,
       required:true,
-      value:String(providerModelForBot(b) || ''),
-      note:'此 Bot 绑定'+(bound ? '「'+bound.name+'」' : '命名配置')+'；模型按绑定配置使用。'
+      value:model,
+      note:'当前 Bot 绑定的 API 配置「'+String(b.providerId)+'」未找到；请选择其他配置或新增连接。模型仍只保存到当前 Bot。'
+    };
+  }
+  if (bound){
+    return {
+      editable:true,
+      required:true,
+      value:model,
+      note:'模型仅保存到当前 Bot「'+String(b.name || '')+'」；共享连接的 URL / Key 修改会影响使用它的 Bot。'
     };
   }
   if (cfg.activeProfileId){
     var selected = activeProfile();
     return {
-      editable:false,
+      editable:true,
       required:true,
-      value:String(providerModelForBot(b) || (selected && selected.model) || ''),
-      note:'当前使用'+(selected ? '「'+selected.name+'」' : '命名配置')+'；模型来自配置，不改所有 Bot。'
+      value:model,
+      note:'仅保存到当前 Bot「'+String(b.name || '')+'」；当前跟随默认连接「'+String(selected && selected.name || '命名配置')+'」，不改其他 Bot 或连接默认模型。'
     };
   }
   return {
@@ -3436,32 +3431,99 @@ function settingsModelSource(b){
   };
 }
 
-function syncSettingsProfile(){
-  var select = $('#set-profile');
-  var view = activeProfile() || cfg;
-  if (select){
-    select.innerHTML = profileOptions(cfg.activeProfileId, '默认配置');
-    select.value = cfg.activeProfileId || '';
+function freshProfileId(){
+  var id = '';
+  do {
+    var seed = window.crypto && typeof window.crypto.randomUUID === 'function'
+      ? window.crypto.randomUUID().replace(/[^A-Za-z0-9]/g, '')
+      : Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+    id = 'profile_' + seed.slice(0, 24);
+  } while (profileById(id));
+  return id;
+}
+
+function settingsProfileOptions(b){
+  var selected = String(b && b.providerId || '');
+  var html = '<option value="">跟随默认配置</option>';
+  if (selected && !profileById(selected)){
+    html += '<option value="'+esc(selected)+'" selected>未找到：'+esc(selected)+'</option>';
   }
+  (cfg.profiles || []).forEach(function(p){
+    html += '<option value="'+esc(p.id)+'"'+(p.id === selected ? ' selected' : '')+'>'+esc(profileLabel(p))+'</option>';
+  });
+  html += '<option value="'+SETTINGS_NEW_PROFILE+'">＋新增 API 连接</option>';
+  return html;
+}
+
+function settingsChoice(){
+  var select = $('#set-profile');
+  return select ? String(select.value || '') : '';
+}
+
+function settingsProfileView(choice, b){
+  if (choice === SETTINGS_NEW_PROFILE) return activeProfile() || cfg;
+  if (choice) return profileById(choice);
+  if (b && b.providerId) return profileById(b.providerId);
+  return activeProfile() || cfg;
+}
+
+function settingsActualProfileId(choice){
+  if (choice === SETTINGS_NEW_PROFILE) return settingsNewProfileId || '';
+  return choice || cfg.activeProfileId || '';
+}
+
+function syncSettingsProfile(preserveDraft){
+  var b = settingsTargetBot();
+  var select = $('#set-profile');
+  if (select && !preserveDraft){
+    select.innerHTML = settingsProfileOptions(b);
+    select.value = String(b && b.providerId || '');
+  }
+  var choice = settingsChoice();
+  var creating = choice === SETTINGS_NEW_PROFILE;
+  var nameRow = $('#set-profile-name-row');
+  var nameInput = $('#set-profile-name');
+  if (nameRow) nameRow.classList.toggle('hidden', !creating);
+  if (creating && !settingsNewProfileId) settingsNewProfileId = freshProfileId();
+  if (creating && nameInput && !preserveDraft) nameInput.value = '';
+  var view = settingsProfileView(choice, b);
   var base = $('#set-base');
-  if (base) base.value = view.baseUrl || 'https://api.x.ai/v1';
+  var key = $('#set-key');
+  if (base && !preserveDraft) base.value = view && view.baseUrl ? view.baseUrl : (creating ? (cfg.baseUrl || 'https://api.x.ai/v1') : '');
+  if (key && !preserveDraft) key.value = '';
   var model = $('#set-model');
   var modelNote = $('#set-model-note');
-  var source = settingsModelSource(settingsTargetBot());
+  var source = settingsModelSource(b);
   if (model){
     model.value = source.value;
     model.disabled = !source.editable;
     model.readOnly = !source.editable;
     model.setAttribute('aria-readonly', source.editable ? 'false' : 'true');
   }
-  if (modelNote) modelNote.textContent = source.note;
+  if (modelNote) modelNote.textContent = creating
+    ? '新连接的模型会作为当前 Bot 的初始模型；之后仍可只改当前 Bot。'
+    : source.note;
+  if (select) select.disabled = !!(b && botHasAgent(b) && b.toolsEnabled !== true);
+  var profileNote = $('#set-profile-note');
+  if (profileNote){
+    if (creating) profileNote.textContent = '填写名称后创建命名连接；保存只分配给当前 Bot，不会改变全局默认配置。';
+    else if (b && b.providerId && !view) profileNote.textContent = '已绑定的连接「'+String(b.providerId)+'」未找到；请选择其他配置或新增连接，不能回退到默认配置。';
+    else if (choice) profileNote.textContent = '当前 Bot 使用这个命名连接；修改 URL / Key 会影响使用它的 Bot。';
+    else profileNote.textContent = '空值跟随全局默认；选择后只绑定当前 Bot，不会改变全局默认配置。';
+  }
   var status = $('#set-status');
   if (!status) return;
-  if (view.hasKey){
-    var name = activeProfile() ? '「'+esc(activeProfile().name)+'」' : '';
-    status.innerHTML = name+'当前已配置：<span class="key-hint">'+esc(view.apiKeyMasked || '')+'</span>'+(view.source==='env'?'（来自环境变量，保存会覆盖）':'');
+  status.classList.remove('error');
+  if (creating){
+    status.textContent = '新增连接不会回填 Key；保存后仍需发送一条对话验证模型。';
+  } else if (choice && !view){
+    status.textContent = '❌ 未找到已绑定的 API 配置，请重新选择或新增连接。';
+    status.classList.add('error');
+  } else if (view && view.hasKey){
+    var viewName = choice ? '「'+esc(view.name || choice)+'」' : '';
+    status.innerHTML = viewName+'当前已配置：<span class="key-hint">'+esc(view.apiKeyMasked || '')+'</span>'+(view.source==='env'?'（来自环境变量，保存会覆盖）':'');
   } else {
-    status.textContent = activeProfile() ? '这个 API 配置还没有可用密钥。' : '还没有配置 API Key。填好保存后，聊天就走真实模型。';
+    status.textContent = choice ? '这个 API 配置还没有可用密钥。' : '还没有配置 API Key。填好保存后，聊天就走真实模型。';
   }
 }
 
@@ -3472,27 +3534,57 @@ function applyAppInfo(info){
   if (info.agentDriver && typeof info.agentDriver === 'object') runtimeDriverInfo = info.agentDriver;
 }
 
-function selectProfile(id){
+function modelCanAdoptProfile(value){
+  var current = String(value || '').trim();
+  return !current || current === 'grok-4';
+}
+
+function selectBotProfile(id){
   var nextId = String(id || '');
-  var previousProfile = activeProfile();
-  var previousModel = previousProfile && previousProfile.model;
-  var apply = function(result){
-    if (result && result.ok === false) throw new Error(result.message || 'API 配置没有切换');
-    if (result) applyConfigView(result);
-    cfg.activeProfileId = nextId;
-    var selected = activeProfile();
-    syncFollowDefaultModels(previousModel, selected, settingsBotId || (activeBot() && activeBot().id));
-    syncSettingsProfile();
-    renderAll();
-    toast(selected ? '已切换到「'+selected.name+'」' : '已切换到默认 API 配置');
-  };
-  if (bridge && bridge.profileSelect){
-    var select = $('#set-profile');
-    if (select) select.disabled = true;
-    Promise.resolve(bridge.profileSelect(nextId)).then(apply).catch(function(e){ toast((e && e.message) || 'API 配置没有切换'); syncSettingsProfile(); }).then(function(){ if (select) select.disabled = false; });
-  } else {
-    try { apply(null); } catch(e){ toast((e && e.message) || 'API 配置没有切换'); }
+  if (nextId === SETTINGS_NEW_PROFILE){
+    if (!settingsNewProfileId) settingsNewProfileId = freshProfileId();
+    var newSelect = $('#set-profile');
+    if (newSelect) newSelect.value = SETTINGS_NEW_PROFILE;
+    syncSettingsProfile(true);
+    var nameInput = $('#set-profile-name');
+    if (nameInput) nameInput.value = '';
+    return;
   }
+  if (settingsBusy) return;
+  var target = settingsTargetBot();
+  var select = $('#set-profile');
+  if (!target){
+    settingsModelError('没有找到打开设置时的当前 Bot，请关闭后重新打开设置。');
+    syncSettingsProfile(true);
+    return;
+  }
+  if (nextId && !profileById(nextId)){
+    settingsModelError('未找到这个 API 配置，请重新选择或新增连接。');
+    syncSettingsProfile(true);
+    return;
+  }
+  var previous = { providerId:String(target.providerId || ''), model:String(target.model || '') };
+  var selected = nextId ? profileById(nextId) : null;
+  target.providerId = nextId;
+  if (selected && modelCanAdoptProfile(target.model) && selected.model) target.model = selected.model;
+  invalidateRuntimeHealth(target, '模型配置已变化，请重新检测');
+  settingsBusy = true;
+  if (select) select.disabled = true;
+  Promise.resolve(flush()).then(function(result){
+    if (!botById(target.id)) throw new Error('设置目标 Bot 已删除，未分配 API 配置。');
+    if (result && result.ok === false) throw new Error(result.message || 'Bot 配置保存失败');
+    syncSettingsProfile(false);
+    renderSidebar(); renderHeader(); renderConfig();
+    toast(selected ? '已将当前 Bot 绑定到「'+selected.name+'」' : '当前 Bot 已跟随默认 API 配置');
+  }).catch(function(e){
+    var current = botById(target.id);
+    if (current === target){ current.providerId = previous.providerId; current.model = previous.model; invalidateRuntimeHealth(current, '模型配置已变化，请重新检测'); }
+    syncSettingsProfile(false);
+    settingsModelError((e && e.message) || 'API 配置没有切换');
+  }).then(function(){
+    settingsBusy = false;
+    if (select) select.disabled = !!(target && botHasAgent(target) && target.toolsEnabled !== true);
+  });
 }
 
 function setDisplayPreference(key, value){
@@ -3507,9 +3599,11 @@ function openSettings(){
   rememberFocus();
   var target = activeBot();
   settingsBotId = target ? target.id : null;
+  settingsNewProfileId = null;
   $('#set-key').value = '';
+  $('#set-profile-name').value = '';
   $('#set-status').classList.remove('error');
-  syncSettingsProfile();
+  syncSettingsProfile(false);
   syncDisplayPreferences();
   $('#set-mask').classList.remove('hidden');
   $('#set-key').focus();
@@ -3517,6 +3611,7 @@ function openSettings(){
 function closeSettings(){
   $('#set-mask').classList.add('hidden');
   settingsBotId = null;
+  settingsNewProfileId = null;
   restoreFocus($('#btn-settings'));
 }
 
@@ -3548,6 +3643,28 @@ function validateSettingsModel(){
   return { bot:b, source:source, model:model };
 }
 
+function validateSettingsConnection(validated){
+  if (!validated || !validated.bot) return null;
+  var choice = settingsChoice();
+  if (choice === SETTINGS_NEW_PROFILE){
+    var nameInput = $('#set-profile-name');
+    var name = nameInput ? nameInput.value.trim() : '';
+    if (!name){
+      var status = $('#set-status');
+      if (status){ status.textContent = '❌ 请填写连接名称后再保存或测试。'; status.classList.add('error'); }
+      if (nameInput){ nameInput.setAttribute('aria-invalid', 'true'); nameInput.focus(); }
+      return null;
+    }
+    if (!settingsNewProfileId) settingsNewProfileId = freshProfileId();
+    return { choice:choice, profileId:settingsNewProfileId, name:name };
+  }
+  if (choice && !profileById(choice)){
+    settingsModelError('未找到这个 API 配置，请重新选择或新增连接。');
+    return null;
+  }
+  return { choice:choice, profileId:settingsActualProfileId(choice), name:'' };
+}
+
 function persistSettingsModel(validated){
   if (!validated || !validated.source.editable) return Promise.resolve({ ok:true, skipped:true });
   var b = botById(settingsBotId || validated.bot.id);
@@ -3566,10 +3683,90 @@ function persistSettingsModel(validated){
   });
 }
 
+function applyProfileResult(result){
+  if (!result || result.ok === false) throw new Error((result && result.message) || 'API 配置保存失败');
+  applyConfigView(result.view || result);
+  return result;
+}
+
+function upsertSettingsProfile(selection, base, key, model){
+  var existing = selection.profileId ? profileById(selection.profileId) : null;
+  var patch = {
+    id: selection.profileId,
+    name: selection.choice === SETTINGS_NEW_PROFILE ? selection.name : (existing ? existing.name : selection.profileId),
+    baseUrl: base,
+    apiKey: key || undefined
+  };
+  // Bot 模型是显式值。只有新建连接时才写入 profile.model；编辑共享连接
+  // 只更新它的凭据与地址，避免覆盖其它 Bot 的模型选择。
+  if (selection.choice === SETTINGS_NEW_PROFILE) patch.model = model;
+  if (!bridge || typeof bridge.profileUpsert !== 'function') return Promise.reject(new Error('当前桌面版不支持保存命名 API 连接'));
+  return Promise.resolve(bridge.profileUpsert(patch)).then(applyProfileResult);
+}
+
+function prepareSettingsConnection(validated, selection, base, key){
+  var model = validated.model;
+  if (selection.choice === SETTINGS_NEW_PROFILE){
+    return upsertSettingsProfile(selection, base, key, model).then(function(result){
+      return { result:result, profileId:selection.profileId, isNew:true };
+    });
+  }
+  if (selection.profileId){
+    return persistSettingsModel(validated).then(function(){
+      return upsertSettingsProfile(selection, base, key, model).then(function(result){
+        return { result:result, profileId:selection.profileId, isNew:false };
+      });
+    });
+  }
+  return persistSettingsModel(validated).then(function(){
+    return bridge.setConfig({ apiKey:key || undefined, baseUrl:base }).then(function(result){
+      if (result && result.ok === false) throw new Error(result.message || '配置保存失败');
+      applyConfigView(result || cfg);
+      return { result:result, profileId:'', isNew:false };
+    });
+  });
+}
+
+function bindNewProfileToTarget(validated, profileId){
+  var target = settingsTargetBot();
+  if (!target || !botById(target.id)) return Promise.reject(new Error('设置目标 Bot 已删除，未分配 API 配置。'));
+  var profile = profileById(profileId);
+  if (!profile) return Promise.reject(new Error('新建的 API 配置没有返回，请重试。'));
+  var previous = { providerId:String(target.providerId || ''), model:String(target.model || '') };
+  target.providerId = profileId;
+  target.model = String(validated && validated.model || profile.model || '').trim();
+  invalidateRuntimeHealth(target, '模型配置已变化，请重新检测');
+  return Promise.resolve(flush()).then(function(result){
+    if (!botById(target.id)) throw new Error('设置目标 Bot 已删除，未分配 API 配置。');
+    if (result && result.ok === false) throw new Error(result.message || 'Bot 配置保存失败');
+    return { target:target, previous:previous };
+  }).catch(function(error){
+    var current = botById(target.id);
+    if (current === target){
+      current.providerId = previous.providerId;
+      current.model = previous.model;
+      invalidateRuntimeHealth(current, '模型配置已变化，请重新检测');
+    }
+    throw error;
+  });
+}
+
+function finishNewProfileBinding(profileId){
+  // A successful test leaves the modal open, but the connection is now a
+  // normal bound profile. Clear the draft ID so a later “新增” gets a fresh
+  // ID instead of overwriting the connection just created.
+  settingsNewProfileId = null;
+  var select = $('#set-profile');
+  if (select) select.value = String(profileId || '');
+  syncSettingsProfile(false);
+}
+
 function testConn(){
   if (settingsBusy) return;
   var validated = validateSettingsModel();
   if (!validated) return;
+  var selection = validateSettingsConnection(validated);
+  if (!selection) return;
   if (!bridge){ $('#set-status').textContent = '浏览器模式下无法测试，请使用桌面版。'; return; }
   settingsBusy = true;
   var btn = $('#set-test');
@@ -3581,12 +3778,11 @@ function testConn(){
   // 先保存当前输入的 base url / key，测试才反映出用户填的值
   var key = $('#set-key').value.trim();
   var base = $('#set-base').value.trim();
-  persistSettingsModel(validated).then(function(){
-    return bridge.setConfig({ apiKey: key || undefined, baseUrl: base, profileId: cfg.activeProfileId || '' });
-  }).then(function(c){
-    if (c && c.ok === false) throw new Error(c.message || '配置保存失败');
-    applyConfigView(c || cfg);
-    return bridge.testConnection();
+  prepareSettingsConnection(validated, selection, base, key).then(function(prepared){
+    if (prepared.isNew) return bindNewProfileToTarget(validated, prepared.profileId).then(function(){ finishNewProfileBinding(prepared.profileId); return prepared; });
+    return prepared;
+  }).then(function(prepared){
+    return bridge.testConnection({ profileId:prepared.profileId || '' });
   }).then(function(r){
     if (!r || r.ok === false) throw new Error((r && r.message) || '连接测试失败');
     $('#set-status').classList.remove('error');
@@ -3607,6 +3803,8 @@ function saveSettings(){
   if (settingsBusy) return;
   var validated = validateSettingsModel();
   if (!validated) return;
+  var selection = validateSettingsConnection(validated);
+  if (!selection) return;
   if (!bridge){ toast('浏览器模式不能保存 Key，用桌面版'); return; }
   settingsBusy = true;
   var key = $('#set-key').value.trim();
@@ -3617,14 +3815,16 @@ function saveSettings(){
   if (testBtn) testBtn.disabled = true;
   $('#set-status').classList.remove('error');
   $('#set-status').textContent = '正在保存…';
-  persistSettingsModel(validated).then(function(){
-    return bridge.setConfig({ apiKey: key || undefined, baseUrl: base, profileId: cfg.activeProfileId || '' });
-  }).then(function(c){
-    if (c && c.ok === false) throw new Error(c.message || '配置保存失败');
-    applyConfigView(c || cfg);
+  prepareSettingsConnection(validated, selection, base, key).then(function(prepared){
+    if (prepared.isNew) return bindNewProfileToTarget(validated, prepared.profileId).then(function(){ return prepared; });
+    if (!botById(settingsBotId || validated.bot.id)) throw new Error('设置目标 Bot 已删除，未分配 API 配置。');
+    return prepared;
+  }).then(function(prepared){
+    applyConfigView(prepared.result || cfg);
     closeSettings();
     renderAll();
-    toast((activeProfile() || cfg).hasKey ? '已接入模型，聊天走真实调用' : '已保存，但尚未接入模型；不会生成回复');
+    var provider = prepared.profileId ? profileById(prepared.profileId) : (activeProfile() || cfg);
+    toast(provider && provider.hasKey ? '已接入模型，聊天走真实调用' : '已保存，但尚未接入模型；不会生成回复');
   }).catch(function(e){
     $('#set-status').textContent = '❌ 保存失败：' + ((e && e.message) || e);
     $('#set-status').classList.add('error');
@@ -4208,7 +4408,11 @@ function init(){
   $('#set-save').addEventListener('click', saveSettings);
   $('#set-test').addEventListener('click', testConn);
   $('#set-mask').addEventListener('click', function(e){ if (e.target === this) closeSettings(); });
-  $('#set-profile').addEventListener('change', function(e){ selectProfile(e.target.value); });
+  $('#set-profile').addEventListener('change', function(e){ selectBotProfile(e.target.value); });
+  $('#set-profile-name').addEventListener('input', function(){
+    this.removeAttribute('aria-invalid');
+    $('#set-status').classList.remove('error');
+  });
   $('#set-model').addEventListener('input', function(){
     this.removeAttribute('aria-invalid');
     $('#set-status').classList.remove('error');
