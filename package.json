@@ -1,7 +1,7 @@
 {
   "name": "openbot",
   "productName": "OpenBot",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "description": "OpenBot - local AI bots, private workspaces and task execution",
   "main": "main.js",
   "license": "MIT",
@@ -26,7 +26,8 @@
     "test:lifecycle": "node test/lifecycle.e2e.js",
     "test:intent": "node test/intent.e2e.js",
     "test:jarvis": "node test/jarvis.e2e.js",
-    "test:worker-computer-use": "node test/worker-computer-use.e2e.js"
+    "test:worker-computer-use": "node test/worker-computer-use.e2e.js",
+    "test:brain-motion": "node test/brain-motion.e2e.js"
   },
   "devDependencies": {
     "@electron/packager": "^20.3.0",

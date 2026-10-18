@@ -487,6 +487,53 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
 .ti-title{font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ti-sub{font-size:12px;color:var(--text-3);margin-top:2px}
 .btn.tiny{padding:4px 10px;font-size:12px;border-radius:8px}
+
+/* ---- 贾维斯主脑活动反馈：只在真实执行时占位，不覆盖聊天 ---- */
+#brain-activity{
+  --brain-accent:var(--accent);
+  --brain-muted:var(--text-2);
+  --brain-glow:var(--accent-soft);
+  display:flex;align-items:center;justify-content:center;gap:10px;
+  flex:0 0 auto;width:100%;max-width:800px;margin:0 auto;padding:11px 24px 1px;
+  color:var(--brain-muted);transition:opacity .18s ease,color .18s ease;
+}
+#brain-activity[hidden]{display:none}
+#brain-activity[data-state="approval"]{--brain-accent:var(--danger);--brain-muted:var(--text-2);--brain-glow:rgba(189,51,44,.14)}
+#brain-activity[data-state="paused"]{--brain-accent:var(--text-2);--brain-muted:var(--text-3);--brain-glow:var(--border)}
+.brain-activity-visual{position:relative;display:grid;place-items:center;width:72px;height:34px;flex:0 0 72px;color:var(--brain-accent)}
+.brain-activity-visual::before{content:'';position:absolute;width:26px;height:26px;border:1px solid var(--brain-glow);border-radius:50%;box-shadow:0 0 14px var(--brain-glow);opacity:.9}
+.brain-activity-svg{position:relative;z-index:1;width:72px;height:34px;overflow:visible}
+.brain-activity-wave{fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:3 7;opacity:.58}
+.brain-activity-wave-a{stroke-width:2;stroke-dasharray:2 6}
+.brain-activity-wave-b{opacity:.33;transform:translateY(2px) scale(.92);transform-origin:36px 16px}
+.brain-activity-dot{fill:currentColor;opacity:.9}
+.brain-activity-copy{display:flex;align-items:baseline;gap:7px;min-width:0;line-height:1.35}
+.brain-activity-label{font-size:12px;font-weight:600;color:var(--brain-accent);white-space:nowrap}
+.brain-activity-sub{font-size:11px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#brain-activity[data-state="thinking"] .brain-activity-wave-a{animation:brainWave 2.4s ease-in-out infinite}
+#brain-activity[data-state="thinking"] .brain-activity-wave-b{animation:brainWaveSoft 3.2s ease-in-out -.7s infinite}
+#brain-activity[data-state="thinking"] .brain-activity-visual::before{animation:brainHalo 2.4s ease-in-out infinite}
+#brain-activity[data-state="executing"] .brain-activity-wave-a{animation:brainWave 1.15s linear infinite}
+#brain-activity[data-state="executing"] .brain-activity-wave-b{animation:brainWaveSoft 1.7s linear -.35s infinite}
+#brain-activity[data-state="executing"] .brain-activity-visual::before{animation:brainHalo 1.3s ease-in-out infinite}
+#brain-activity[data-state="approval"] .brain-activity-wave-a{animation:brainWave 2.7s ease-in-out infinite}
+#brain-activity[data-state="approval"] .brain-activity-wave-b{animation:none;opacity:.24}
+#brain-activity[data-state="approval"] .brain-activity-visual::before{animation:brainHalo 2.7s ease-in-out infinite}
+#brain-activity[data-state="paused"] .brain-activity-wave-a{opacity:.72}
+#brain-activity[data-state="paused"] .brain-activity-wave-b{opacity:.18}
+@keyframes brainWave{0%,100%{stroke-dashoffset:0;transform:translateX(-1px)}50%{stroke-dashoffset:-18px;transform:translateX(1px)}}
+@keyframes brainWaveSoft{0%,100%{stroke-dashoffset:-8px;opacity:.2}50%{stroke-dashoffset:8px;opacity:.46}}
+@keyframes brainHalo{0%,100%{transform:scale(.84);opacity:.52}50%{transform:scale(1.08);opacity:1}}
+@media (max-width:560px){
+  #brain-activity{padding-left:16px;padding-right:16px}
+  .brain-activity-sub{display:none}
+}
+@media (prefers-reduced-motion:reduce){
+  #brain-activity *{animation:none!important;transition:none!important}
+  #brain-activity .brain-activity-visual::before{animation:none!important}
+  #brain-activity[data-state="thinking"] .brain-activity-wave-a,
+  #brain-activity[data-state="executing"] .brain-activity-wave-a{opacity:.85}
+}
 .task-files{display:flex;flex-wrap:wrap;gap:6px}
 .task-file{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text-3);background:rgba(255,255,255,.03);border:1px solid var(--border-soft);border-radius:999px;padding:5px 10px;cursor:pointer}
 .task-file input{margin:0;accent-color:#5bd39a}
@@ -726,7 +773,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
     <div class="brand">
       <div class="logo"><svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.4 13 12.6 3" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/><path d="M8.6 13 12.6 8.6" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/></svg></div>
       <div class="name">OpenBot</div>
-    <div class="tag" id="app-ver">v0.8.0</div>
+    <div class="tag" id="app-ver">v0.8.1</div>
     </div>
     <div class="side-label">机器人</div>
     <div id="bot-list"></div>
@@ -746,6 +793,19 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
         <section id="chat-panel">
           <div id="chat-view">
             <div id="task-strip" class="hidden"></div>
+            <div id="brain-activity" class="hidden" data-state="idle" role="status" aria-live="polite" aria-atomic="true" aria-label="超级大脑状态" hidden>
+              <span class="brain-activity-visual" aria-hidden="true">
+                <svg class="brain-activity-svg" viewBox="0 0 72 34" focusable="false">
+                  <path class="brain-activity-wave brain-activity-wave-a" d="M5 17c4 0 4-7 8-7s4 14 8 14 4-16 8-16 4 18 8 18 4-15 8-15 4 10 8 10 4-4 8-4"/>
+                  <path class="brain-activity-wave brain-activity-wave-b" d="M5 17c4 0 4-4 8-4s4 8 8 8 4-10 8-10 4 12 8 12 4-9 8-9 4 6 8 6 4-3 8-3"/>
+                  <circle class="brain-activity-dot" cx="36" cy="17" r="1.7"/>
+                </svg>
+              </span>
+              <span class="brain-activity-copy">
+                <strong class="brain-activity-label">正在思考</strong>
+                <span class="brain-activity-sub">主脑正在协调</span>
+              </span>
+            </div>
             <div id="messages"></div>
             <div class="chat-input-bar">
               <div class="composer">
@@ -989,6 +1049,7 @@ var jarvisOrgTasksLoaded = false;
 var orgAudit = { events:[], usage:null, runs:[] };
 var toolApprovalsByBot = Object.create(null);
 var toolEventsByBot = Object.create(null);
+var brainPausedRuns = Object.create(null);
 
 function pendingFor(botId){ return botId ? (pendingByBot[botId] || null) : null; }
 function activePending(){ return activeBot() ? pendingFor(activeBot().id) : null; }
@@ -1050,6 +1111,117 @@ function jarvisPrimary(){
     return state.bots[0];
   }
   return null;
+}
+
+/*
+ * The central Jarvis activity surface has one job: tell the truth about the
+ * primary context's current work without turning the chat into a tool log.
+ * It reads the same pending stream, task board, and approval records that the
+ * compact progress UI already uses.  A browser window being open is not an
+ * execution signal; the task board remains the source of truth for workers.
+ */
+var BRAIN_ACTIVITY_COPY = {
+  idle:      { label:'已就绪', sub:'主脑等待下一步' },
+  thinking:  { label:'正在思考', sub:'正在处理这轮请求' },
+  executing: { label:'正在执行', sub:'主脑正在推进本轮工作' },
+  approval:  { label:'等待授权', sub:'有一步需要你的确认' },
+  paused:    { label:'已暂停', sub:'可在展开工作里继续' }
+};
+function brainTaskBelongsToPrimary(task, primaryId){
+  if (!task || !primaryId || !taskActive(task)) return false;
+  if (String(task.botId || '') === String(primaryId)) return true;
+  // Active children remain this entity's responsibility after its reply ends.
+  return task.dispatchSource === 'bot' && !!task.parentRunId
+    && String(task.delegatorBotId || '') === String(primaryId);
+}
+function brainEventRunId(value){
+  if (!value || typeof value !== 'object') return '';
+  return String(value.runId || value.streamId || '');
+}
+function brainApprovalMatchesTask(req, ownerId, task){
+  if (!req || (req.state && req.state !== 'pending') || !taskActive(task)
+      || String(ownerId) !== String(task.botId)) return false;
+  var runId = brainEventRunId(req), taskRun = String(task.runId || task.id || '');
+  if (runId && runId !== taskRun) return false;
+  if (req.sourceTaskId && String(req.sourceTaskId) !== String(task.id)) return false;
+  if (req.taskId && [String(task.id), String(task.actionTaskId || '')].indexOf(String(req.taskId)) < 0) return false;
+  return !!runId || (!!req.sourceTaskId && String(req.sourceTaskId) === String(task.id));
+}
+function brainApprovalRelevant(req, ownerId, primaryId){
+  if (!req || (req.state && req.state !== 'pending')) return false;
+  var current = pendingFor(primaryId), runId = brainEventRunId(req);
+  if (String(ownerId) === String(primaryId) && current && runId === String(current.id)) return true;
+  return Array.isArray(taskCache) && taskCache.some(function(task){
+    return brainTaskBelongsToPrimary(task, primaryId) && brainApprovalMatchesTask(req, ownerId, task);
+  });
+}
+function brainTaskPaused(task){
+  if (!taskActive(task)) return false;
+  var pause = brainPausedRuns[String(task.runId || task.id || '')];
+  return !!(pause && pause.botId === task.botId && pause.active);
+}
+function brainRunIsActive(botId, event){
+  var runId = brainEventRunId(event), current = pendingFor(botId);
+  if (!runId) return false;
+  if (current && String(current.id) === runId) return true;
+  return Array.isArray(taskCache) && taskCache.some(function(task){
+    return taskActive(task) && task.botId === botId && String(task.runId || task.id) === runId
+      && (!event.sourceTaskId || String(event.sourceTaskId) === String(task.id));
+  });
+}
+function brainActivitySnapshot(){
+  var b = activeBot(), primary = jarvisPrimary(), primaryId = primary && primary.id;
+  var empty = { state:'idle', botId:primaryId || '', label:BRAIN_ACTIVITY_COPY.idle.label, sub:BRAIN_ACTIVITY_COPY.idle.sub };
+  if (!b || !primaryId || state.orgMinimal !== true || b.id !== primaryId
+      || state.showProgress === false || state.view !== 'chat') return empty;
+  var related = Array.isArray(taskCache) ? taskCache.filter(function(task){ return brainTaskBelongsToPrimary(task, primaryId); }) : [];
+  var hasApproval = state.bots.some(function(owner){
+    return (toolApprovalsByBot[owner.id] || []).some(function(req){ return brainApprovalRelevant(req, owner.id, primaryId); });
+  });
+  var running = false, paused = false, queued = false;
+  related.forEach(function(task){
+    var approval = (toolApprovalsByBot[task.botId] || []).some(function(req){ return brainApprovalMatchesTask(req, task.botId, task); });
+    if (brainTaskPaused(task)) paused = true;
+    else if (approval) return;
+    else if (task.status === 'running') running = true;
+    else if (task.status === 'queued') queued = true;
+  });
+  var current = pendingFor(primaryId), phase = current && current.phase;
+  var ownApproval = !!(current && (toolApprovalsByBot[primaryId] || []).some(function(req){
+    return (!req.state || req.state === 'pending') && brainEventRunId(req) === String(current.id);
+  }));
+  // A tasks_wait call is waiting on children, so it cannot mask their blocked
+  // state. Another genuinely running child can still keep the flow alive.
+  var ownExecuting = current && !ownApproval && phase === 'executing' && current.brainToolName !== 'tasks_wait';
+  var snapshotState = running || ownExecuting ? 'executing'
+    : hasApproval ? 'approval'
+    : paused || (current && phase === 'paused') ? 'paused'
+    : current || queued ? 'thinking' : 'idle';
+  var copy = BRAIN_ACTIVITY_COPY[snapshotState] || BRAIN_ACTIVITY_COPY.idle;
+  return { state:snapshotState, botId:primaryId, label:copy.label, sub:copy.sub };
+}
+function syncBrainActivity(){
+  var el = $('#brain-activity');
+  if (!el) return;
+  var snapshot = brainActivitySnapshot();
+  var hidden = snapshot.state === 'idle';
+  el.dataset.state = snapshot.state;
+  el.dataset.botId = snapshot.botId || '';
+  el.hidden = hidden;
+  el.classList.toggle('hidden', hidden);
+  el.removeAttribute('aria-busy');
+  var label = el.querySelector('.brain-activity-label');
+  var sub = el.querySelector('.brain-activity-sub');
+  if (label) label.textContent = snapshot.label;
+  if (sub) sub.textContent = snapshot.sub;
+  el.setAttribute('aria-label', '超级大脑：' + snapshot.label);
+}
+function setBrainActivityPhase(botId, phase, event){
+  var current = pendingFor(botId), eventRunId = brainEventRunId(event);
+  if (!current || !eventRunId || String(current.id) !== eventRunId) return;
+  current.phase = ['thinking','executing','paused'].indexOf(phase) >= 0 ? phase : 'thinking';
+  current.brainToolName = phase === 'executing' ? String(event.name || '') : '';
+  syncBrainActivity();
 }
 function normalizeJarvisView(){
   if (!state.orgMinimal) return;
@@ -1995,6 +2167,7 @@ function bindToolUi(box, b){
       var list = toolApprovalsByBot[ownerId] || [];
       var req = list.filter(function(item){ return item.id === id; })[0];
       if (req) req.state = 'cancelled';
+      syncBrainActivity();
       // A queued worker has no renderer pending stream. Its sourceTaskId (or
       // a matching active task snapshot) is the TaskBoard id; taskId on a
       // direct chat approval is an action-ledger id and must never be sent to
@@ -2069,7 +2242,8 @@ function startReal(bot, text){
   bot.lastCtx = ctx.stats;
   var typing = state.showProgress === false ? null : appendTyping();
   var streamId = 'st_' + now().toString(36) + Math.random().toString(36).slice(2,5);
-  setPendingFor(bot.id, { id: streamId, botId: bot.id, text: '', node: null, typing: typing, startedAt: now() });
+  setPendingFor(bot.id, { id: streamId, botId: bot.id, text: '', node: null, typing: typing, startedAt: now(), phase:'thinking' });
+  syncBrainActivity();
   updateActiveBusy();
   // profile / toolsEnabled 刚在界面改动后，必须先把同一份快照写成功，再派发模型请求。
   // 否则主进程可能读到上一版 bot 配置，尤其会把工具轮次降级成普通聊天。
@@ -2101,7 +2275,8 @@ function startReal(bot, text){
 function failPending(message, botId, expectedStreamId){
   var cur = pendingFor(botId || (activeBot() && activeBot().id));
   if (expectedStreamId && (!cur || cur.id !== expectedStreamId)) return;
-  if (cur) setPendingFor(cur.botId, null);
+  if (cur){ setPendingFor(cur.botId, null); delete brainPausedRuns[String(cur.id)]; }
+  syncBrainActivity();
   updateActiveBusy();
   if (!cur) { toast(message); return; }
   if (cur.typing && cur.typing.parentNode) cur.typing.parentNode.removeChild(cur.typing);
@@ -2137,6 +2312,8 @@ function stopStreamingFor(botId, silent){
   var cur = pendingFor(botId);
   if (!cur) return;
   setPendingFor(botId, null);
+  delete brainPausedRuns[String(cur.id)];
+  syncBrainActivity();
   try {
     if (bridge && bridge.llmStop) bridge.llmStop(cur.id);
     else if (bridge && bridge.abort) bridge.abort(cur.id);
@@ -3473,6 +3650,7 @@ function loadTasks(botId){
 }
 
 function refreshTaskStrip(){
+  syncBrainActivity();
   var el = $('#task-strip');
   if (!el) return;
   if (state.showProgress === false){ el.classList.add('hidden'); el.innerHTML = ''; return; }
@@ -3617,6 +3795,10 @@ function onTaskUpdate(p){
   if (!p || !p.task) return;
   var t = p.task;
   recordTask(t, true);
+  if (['done','failed','canceled','cancelled','interrupted','stopped'].indexOf(String(t.status || '').toLowerCase()) >= 0){
+    [t.runId, t.actionRunId, t.actionTaskId, t.id].filter(Boolean).forEach(function(id){ delete brainPausedRuns[String(id)]; });
+  }
+  syncBrainActivity();
 
   var b = botById(t.botId);
   if (b){
@@ -4361,6 +4543,7 @@ function renderAll(){
       loadOrgTasks();
     }
     refreshTaskStrip();
+    syncBrainActivity();
   }
   updateActiveBusy();
   if (bridge && b) refreshScreenList();
@@ -4589,6 +4772,8 @@ function showToolApproval(req){
   else {
     list.push(Object.assign(link, { title:req.title || '工具执行需要授权', summary:req.summary || '', args:sanitizeApprovalArgs(req.args), risk:req.risk || '', state:'pending' }));
   }
+  setBrainActivityPhase(botId, 'approval', req);
+  syncBrainActivity();
   if (state.activeId === botId || (state.orgMinimal === true && state.primaryBotId === state.activeId)){ renderChat(); scrollChat(); }
   else { unread[botId] = (unread[botId] || 0) + 1; renderSidebar(); }
 }
@@ -4598,13 +4783,15 @@ function resolveToolApproval(botId, id, allow){
   var req = list.filter(function(x){ return x.id === id; })[0];
   if (!req) return;
   req.state = allow ? 'allowed' : 'denied';
+  syncBrainActivity();
   if (bridge && bridge.toolApprove){
     Promise.resolve(bridge.toolApprove({ id:id, allow:!!allow })).then(function(r){
-      if (!r || r.ok === false){ req.state = 'pending'; toast((r && r.message) || '授权没有生效'); }
+      if (!r || r.ok === false){ req.state = 'pending'; syncBrainActivity(); toast((r && r.message) || '授权没有生效'); }
       renderChat();
-    }).catch(function(e){ req.state = 'pending'; toast((e && e.message) || '授权没有生效'); renderChat(); });
+    }).catch(function(e){ req.state = 'pending'; syncBrainActivity(); toast((e && e.message) || '授权没有生效'); renderChat(); });
   } else {
     req.state = 'denied';
+    syncBrainActivity();
     toast('当前没有授权通道，已拒绝这次工具执行');
     renderChat();
   }
@@ -4622,6 +4809,15 @@ function showToolEvent(ev){
   botId = botId || (activeBot() && activeBot().id);
   if (!botId) return;
   var eventKind = String(ev.kind || ev.type || ev.event || '');
+  var eventRunId = brainEventRunId(ev);
+  if (brainRunIsActive(botId, ev)){
+    if (eventKind === 'paused') brainPausedRuns[eventRunId] = { botId:botId, active:true };
+    if (['resumed','final','completion'].indexOf(eventKind) >= 0) delete brainPausedRuns[eventRunId];
+    var eventPhase = eventKind === 'paused' ? 'paused'
+      : eventKind === 'call' || (eventKind === 'approval-resolved' && ev.ok === true) ? 'executing'
+      : ['result','resumed','final','completion','approval-resolved'].indexOf(eventKind) >= 0 ? 'thinking' : '';
+    if (eventPhase) setBrainActivityPhase(botId, eventPhase, ev);
+  }
   if (/approval[-_]?resolved/i.test(eventKind) && ev.id){
     var approvals = toolApprovalsByBot[botId] || [];
     approvals.forEach(function(req){
@@ -4635,6 +4831,7 @@ function showToolEvent(ev){
     list.push({ kind:eventKind || 'tool', summary:safeToolSummary(ev), ts:ev.ts || now() });
     if (list.length > 12) list.splice(0, list.length - 12);
   }
+  syncBrainActivity();
   if (state.activeId === botId || (state.orgMinimal === true && state.primaryBotId === state.activeId)){ renderChat(); scrollChat(); }
 }
 
@@ -4907,6 +5104,8 @@ function wireBridge(){
     var cur = pendingFromEvent(p);
     if (!cur || !p) return;
     setPendingFor(cur.botId, null);
+    delete brainPausedRuns[String(cur.id)];
+    syncBrainActivity();
     if (cur.typing && cur.typing.parentNode) cur.typing.parentNode.removeChild(cur.typing);
     cur.typing = null;
     clearPendingStatus(cur);
@@ -4951,9 +5150,12 @@ function wireBridge(){
       if (!statusText && p.recoveryWarning) statusText = '会话恢复提醒：' + p.recoveryWarning;
       if (botId && statusText){
         agentSessionStatus[botId] = statusText;
+        // Free-form native-agent status is displayed as received, but is not
+        // evidence of an OpenBot authorization or pause event.
         var sessionNode = activeBot() && activeBot().id === botId ? $('#agent-session-status') : null;
         if (sessionNode) sessionNode.textContent = statusText;
       }
+      syncBrainActivity();
       if (!cur || state.activeId !== cur.botId) return;
       if (statusText) setPendingStatus(statusText);
     });
