@@ -1,0 +1,54 @@
+{
+  "version": "0.6.0",
+  "policy": "Preserve earlier failures and logs. No automatic paid reruns; one final real-provider batch.",
+  "attempts": [
+    {
+      "stage": "build-attempt-1",
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.6.0/final-verification/prior-attempts/build-attempt-1.json",
+      "sha256": "28b1d7fa82cd27d85d295cb56f3ad0f08841cd698f6d4c4fb2e8d785358e5046",
+      "detail": {
+        "status": "failed",
+        "stage": "electron-packager",
+        "error": "ENOTEMPTY while removing an SDK directory in the unique temporary Electron staging app",
+        "sourceCodeChangedForRetry": false,
+        "nextAttempt": "Use a new owned TMPDIR, preserving the original staging directory and log; do not modify dependencies or retry paid requests."
+      }
+    },
+    {
+      "stage": "build-attempt-1",
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.6.0/final-verification/prior-attempts/build-attempt-1.log",
+      "sha256": "3063eeee9c27f4819e390fb980c5e13b4e2cf4fd102fabd0a68ec05694a353e9"
+    },
+    {
+      "stage": "source-install-wrapper-attempt-1",
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.6.0/final-verification/prior-attempts/source-install-wrapper-attempt-1.json",
+      "sha256": "b8976c080a7052971968065e593e0e81bb9e48afa0f1d0a3bee9708114330840",
+      "detail": {
+        "status": "harness-failed",
+        "npmWasRun": false,
+        "reason": "Host Python tarfile.extractall has no filter keyword; switched helper to system tar for the trusted Git archive. No project source or installation instructions changed."
+      }
+    },
+    {
+      "stage": "source-install-wrapper-attempt-1",
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.6.0/final-verification/prior-attempts/source-install-wrapper-attempt-1.log",
+      "sha256": "7d38b4e90d5029468db6d1f9ffeeeecb30cf836d3678c3ba07cc661267a5fa5e"
+    },
+    {
+      "stage": "web-fixture-private-variable",
+      "status": "harness-failed",
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.6.0/ui-verification/smoke-web-prior-attempt-1.log",
+      "sha256": "5e9fb1790b98a227493a92ce909da1a7947b3ded737decc5e71503016bac5301",
+      "reason": "The first new test attempted to access closure-private cfg. It was changed to use the existing public bridge fixture; product code was not changed for this harness error."
+    },
+    {
+      "stage": "upgrade-identity-order",
+      "status": "harness-failed",
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.6.0/final-verification/native-upgrade/command.log",
+      "sha256": "cf8cdf97a16b6c12e39e612cb8cdab2c96738f995345e96244229a8158b96b9c",
+      "passed": 2,
+      "total": 8,
+      "reason": "The first fixture assumed original array order in the sidebar, which correctly puts the primary Bot first. The test now compares unique identities without imposing that order; final package unchanged."
+    }
+  ]
+}

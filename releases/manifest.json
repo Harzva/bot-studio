@@ -12,12 +12,117 @@
     "version": "0.6.0",
     "iteration": 11,
     "stage": "prerelease",
-    "status": "candidate",
+    "status": "verified",
     "sourceCommit": null,
     "sourceRef": null,
     "tag": null,
-    "checks": {},
-    "artifacts": [],
+    "checks": {
+      "unit": {
+        "status": "passed",
+        "passed": 750,
+        "total": 750,
+        "evidence": "releases/0.6.0-verification.json",
+        "logSha256": "6a61f8c3d106334c3eaa4905de27c524a44bc2f3bf5c3db9c57f48a7390d456a"
+      },
+      "web": {
+        "status": "passed",
+        "passed": 132,
+        "total": 132,
+        "evidence": "releases/0.6.0-verification.json",
+        "logSha256": "64fe00b480443056d06dc8170b7da6dd223a2cd50ea8ccb18f11644d849de4b2"
+      },
+      "packagedFleetHygiene": {
+        "status": "passed",
+        "passed": 8,
+        "total": 8,
+        "evidence": "releases/0.6.0-verification.json"
+      },
+      "packagedTaskResults": {
+        "status": "passed",
+        "passed": 8,
+        "total": 8,
+        "evidence": "releases/0.6.0-verification.json"
+      },
+      "packagedConnections": {
+        "status": "passed",
+        "passed": 9,
+        "total": 9,
+        "evidence": "releases/0.6.0-verification.json"
+      },
+      "packagedPrototype": {
+        "status": "passed",
+        "passed": 8,
+        "total": 8,
+        "evidence": "releases/0.6.0-verification.json"
+      },
+      "packagedNative": {
+        "status": "passed",
+        "passed": 23,
+        "total": 23,
+        "evidence": "releases/0.6.0-verification.json"
+      },
+      "packagedActionBudget": {
+        "status": "passed",
+        "passed": 15,
+        "total": 15,
+        "evidence": "releases/0.6.0-verification.json"
+      },
+      "packagedObservation": {
+        "status": "passed",
+        "passed": 8,
+        "total": 8,
+        "evidence": "releases/0.6.0-verification.json"
+      },
+      "packagedUpgrade": {
+        "status": "passed",
+        "passed": 8,
+        "total": 8,
+        "evidence": "releases/0.6.0-verification.json"
+      },
+      "packagedLiveProviders": {
+        "status": "passed",
+        "passed": 8,
+        "total": 8,
+        "evidence": "releases/0.6.0-verification.json",
+        "automaticReruns": 0,
+        "maxModelRequests": 36
+      },
+      "appSmoke": {
+        "status": "passed",
+        "passed": 100,
+        "failed": 0,
+        "total": 100,
+        "evidence": "releases/0.6.0-verification.json"
+      },
+      "releaseIntegrity": {
+        "status": "passed",
+        "dependencyCount": 87,
+        "evidence": "releases/0.6.0-verification.json"
+      },
+      "freshSourceInstall": {
+        "status": "passed",
+        "npmCi": true,
+        "unit": {
+          "passed": 750,
+          "total": 750
+        },
+        "npmStart": true,
+        "evidence": "releases/0.6.0-verification.json"
+      },
+      "ui": {
+        "status": "passed",
+        "evidence": "releases/0.6.0-verification.json"
+      }
+    },
+    "artifacts": [
+      {
+        "kind": "macOS-arm64-dmg",
+        "file": "OpenBot-0.6.0-arm64.dmg",
+        "status": "verified-local",
+        "sha256": "2e3fda04b918817f54d9bbad42448feec57b00e1f266340baf94b0ae73afae19",
+        "bytes": 158099372
+      }
+    ],
     "publication": {
       "status": "deferred",
       "reason": "Local Git and artifacts only; user has not requested remote publication.",
@@ -25,7 +130,29 @@
       "releaseAssetsUploaded": false
     },
     "versionDecision": "User requested a direct upgrade to 0.6.0. Installation/contribution preparation and skeleton acceptance are one actual delivery after 0.4.1. No 0.5.0 delivery or tag is invented. Two verified graph development candidates are integrated, not counted as separate releases.",
-    "scope": "Mac arm64 usable-skeleton prerelease: local browser screens and thin Harness adapters, with original Bot-avatar delegation graph. Final acceptance pending."
+    "scope": "Mac arm64 usable-skeleton prerelease: per-Bot API/Harness, authorized tasks/results, browser screens/takeover, persistent upgrade without replay, Bot-avatar directed delegation graph, reproducible source install.",
+    "runtimeSourceCommit": "9f7afddb537f1a2e9ff94e6fcb85339390575269",
+    "sourceSha256": "daf353f56c40ecfce700746f0bbb5b3093abbb8a2b1194812e016bfaef974122",
+    "productionSha256": "74ea31aa2b4720cc816da314c860a447fe23c28b2d680a8280ef59ce1225e50b",
+    "limitations": [
+      "Mac arm64 and local Chromium browser screens are verified; full OS desktop, remote screens and cross-machine handoff are not implemented.",
+      "Complete marketplaces, new Harness update platforms, full L3/L4 acceptance and long-running reliability remain future work.",
+      "Fleet naming v4 is independent of application version; Monday routines remain declarations without a scheduler.",
+      "Local API credentials use existing plaintext0600 files, not a system keychain; protect full-directory backups.",
+      "Shared connection URL/Key edits affect all referencing Bots; model overrides are per Bot.",
+      "CLI internal tools remain outside ACP approval audit visibility, and a forcibly killed App can leave its external CLI alive.",
+      "Task-result compensation never reruns executors; persistent disk failure still requires repair.",
+      "Mac package is ad-hoc signed and not Apple notarized.",
+      "The 8/8 real-provider batch covers selected models and controlled tasks, not all providers or long-term reliability."
+    ],
+    "features": [
+      "preserve saved legacy Bot identities instead of resetting fleets by names",
+      "faithful new-Bot default/explicit model choice with blank custom validation",
+      "structured redacted model/Harness health diagnostics without relaxing probes",
+      "unique Bot avatars connected by actual directed delegation arrows with task detail only",
+      "isolated local regression environment and honest missing-App gates",
+      "backup/upgrade/quickstart/contribution documentation and fresh source install proof"
+    ]
   },
   "history": [
     {
