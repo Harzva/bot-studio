@@ -15,6 +15,8 @@
  *   node scripts/plan.js stages              # 按 S1–S6 汇总，看哪一段没条目
  *   node scripts/plan.js check               # 校验台账（重复 id / 环 / 缺证据）
  *   node scripts/plan.js claim <id>          # 开工：todo → doing
+ *   node scripts/plan.js begin               # 取运行锁（上一轮没结束时本轮直接退出）
+ *   node scripts/plan.js end                 # 放运行锁（每轮收尾必做，成功失败都要）
  *   node scripts/plan.js note  <id> --text="做到哪了"   # 15 分钟一片的进度，不结项
  *   node scripts/plan.js done  <id> --evidence="单元 800/800; docs/x.md"
  *   node scripts/plan.js block <id> --reason="需要企业微信应用凭证"
@@ -31,6 +33,7 @@ const fs = require('fs');
 const path = require('path');
 
 const DEFAULT_FILE = path.join(__dirname, '..', 'docs', 'long-term-plan.json');
+const LOCK_FILE = path.join(__dirname, '..', '.loop.lock');
 const STATUSES = ['todo', 'doing', 'done', 'blocked'];
 const PRIORITIES = ['P0', 'P1', 'P2'];
 const PRIORITY_RANK = { P0: 0, P1: 1, P2: 2 };
@@ -302,6 +305,38 @@ function block(plan, id, reason, now) {
   return item;
 }
 
+/** 运行锁：10 分钟一档的定时器不感知上一轮结束没有，两轮同时改同一批文件是
+ *  最难查的状态。锁只做一件事：上一轮还在跑，本轮**立刻退出**（不做任何写入），
+ *  下一档再来。锁超过 budget 分钟视为上一轮已死，可覆盖。
+ */
+function lockState(file, now) {
+  const target = file || LOCK_FILE;
+  let raw;
+  try { raw = fs.readFileSync(target, 'utf8'); } catch (e) { return { held: false }; }
+  let info = {};
+  try { info = JSON.parse(raw); } catch (e) { info = {}; }
+  const at = Date.parse(info.at || '');
+  const minutes = Number.isNaN(at) ? Infinity : Math.max(0, Math.round(((now ? new Date(now).getTime() : Date.now()) - at) / 60000));
+  return { held: true, minutes, pid: info.pid, note: info.note };
+}
+
+function beginLock(file, now, budgetMinutes) {
+  const target = file || LOCK_FILE;
+  const state = lockState(target, now);
+  const budget = Number(budgetMinutes) || 12;
+  if (state.held && state.minutes < budget) return { ok: false, holder: state, budget };
+  fs.writeFileSync(target, JSON.stringify({
+    at: now || new Date().toISOString(),
+    pid: process.pid,
+    note: state.held ? 'overran ' + state.minutes + 'm' : ''
+  }) + '\n', 'utf8');
+  return { ok: true, tookOver: !!state.held, budget };
+}
+
+function endLock(file) {
+  try { fs.unlinkSync(file || LOCK_FILE); return true; } catch (e) { return false; }
+}
+
 /** 这一轮真正该干的事：有未超时的 doing 就接着它，否则取 ready 的第一条。
  *  分开返回 resume，是因为「接着做」和「开工」在提示词里是两条不同的指令，
  *  混在一起会让人一边读「下一条：X」一边去 claim X，然后被 claim 拒绝。
@@ -404,6 +439,21 @@ function main(argv) {
     return 0;
   }
 
+  if (args.cmd === 'begin') {
+    const res = beginLock(args.flags.lock, null, args.flags.minutes);
+    if (!res.ok) {
+      console.log('BUSY：上一轮还在跑（' + res.holder.minutes + ' 分钟前取的锁，预算 ' + res.budget + ' 分钟）。');
+      console.log('本轮不做任何写入，直接结束 —— 下一档再来。不要在这里抢文件，也不要调用 end（那把锁不是你的）。');
+      return 3;
+    }
+    console.log('已取运行锁' + (res.tookOver ? '（上一轮超时，已覆盖）' : '') + '，单轮预算 ' + res.budget + ' 分钟。');
+    return 0;
+  }
+  if (args.cmd === 'end') {
+    console.log(endLock(args.flags.lock) ? '已放运行锁。' : '没有运行锁（可能上一轮已放或从未取）。');
+    return 0;
+  }
+
   if (args.cmd === 'claim' || args.cmd === 'done' || args.cmd === 'block' ||
       args.cmd === 'note' || args.cmd === 'takeover') {
     if (!args.id) throw new Error(args.cmd + ' 需要条目 id');
@@ -497,7 +547,8 @@ function main(argv) {
 
 module.exports = {
   load, save, validate, ready, next, nextAction, counts, claim, done, block, note, takeover,
-  isReady, doing, stale, staleMinutes, stageSummary, STAGES, DEFAULT_FILE
+  isReady, doing, stale, staleMinutes, stageSummary, lockState, beginLock, endLock,
+  STAGES, DEFAULT_FILE, LOCK_FILE
 };
 
 if (require.main === module) {

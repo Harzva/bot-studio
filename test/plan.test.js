@@ -365,6 +365,46 @@ async function run() {
     assert.strictEqual(plan.nextAction(p).top.id, 'early');
   });
 
+  /* ---------- 六、10 分钟一档的运行锁 ---------- */
+
+  await check('上一轮还在跑时，本轮取锁失败且不写文件', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-lock-'));
+    const lock = path.join(dir, 'loop.lock');
+    const first = plan.beginLock(lock, '2026-10-19T07:00:00Z', 12);
+    assert.strictEqual(first.ok, true);
+    const second = plan.beginLock(lock, '2026-10-19T07:06:00Z', 12);
+    assert.strictEqual(second.ok, false);
+    assert.strictEqual(second.holder.minutes, 6);
+    fs.unlinkSync(lock);
+    fs.rmdirSync(dir);
+  });
+
+  await check('上一轮超过预算视为已死，可以覆盖锁', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-lock-'));
+    const lock = path.join(dir, 'loop.lock');
+    plan.beginLock(lock, '2026-10-19T07:00:00Z', 12);
+    const again = plan.beginLock(lock, '2026-10-19T07:30:00Z', 12);
+    assert.strictEqual(again.ok, true);
+    assert.strictEqual(again.tookOver, true);
+    fs.unlinkSync(lock);
+    fs.rmdirSync(dir);
+  });
+
+  await check('end 放锁后可以立刻再取', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-lock-'));
+    const lock = path.join(dir, 'loop.lock');
+    plan.beginLock(lock, '2026-10-19T07:00:00Z', 12);
+    assert.strictEqual(plan.endLock(lock), true);
+    assert.strictEqual(plan.lockState(lock, '2026-10-19T07:01:00Z').held, false);
+    assert.strictEqual(plan.beginLock(lock, '2026-10-19T07:01:00Z', 12).ok, true);
+    fs.unlinkSync(lock);
+    fs.rmdirSync(dir);
+  });
+
+  await check('没有锁时 end 也不报错', () => {
+    assert.strictEqual(plan.endLock('/tmp/definitely-no-such-loop.lock'), false);
+  });
+
   return results;
 }
 
