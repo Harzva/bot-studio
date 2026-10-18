@@ -360,6 +360,21 @@ function exePath() {
   check('执行器模型留空沿用 CLI 配置',
     (await agentPage.locator('#cfg-agent-model').inputValue()) === '' &&
     await agentPage.evaluate(() => window.__openbotMockState.bots[0].agent.model === ''));
+  await agentPage.click('#btn-settings');
+  await agentPage.waitForTimeout(80);
+  check('CLI 路由在接入模型弹窗中保持只读来源说明',
+    await agentPage.locator('#set-model').isDisabled() &&
+    (await agentPage.locator('#set-model-note').innerText()).includes('CLI'));
+  await agentPage.click('#set-close');
+  await agentPage.locator('#cfg-tools-enabled').check();
+  await agentPage.waitForTimeout(100);
+  await agentPage.click('#btn-settings');
+  await agentPage.waitForTimeout(80);
+  check('agent 绑定且开启 API 工具时仍可编辑 API 模型',
+    !(await agentPage.locator('#set-model').isDisabled()) &&
+    (await agentPage.locator('#set-model').inputValue()) === 'grok-4' &&
+    (await agentPage.locator('#set-model-note').innerText()).includes('当前 Bot'));
+  await agentPage.click('#set-close');
   check('Codex mock bridge 无运行时错误', agentErrors.length === 0);
   await agentPage.close();
 
@@ -375,6 +390,15 @@ function exePath() {
         id: 'bot_pref', name: '偏好验收', color: '#5b8cff', avatar: 'orbit', model: 'grok-4', temperature: 0.7,
         persona: '', toolsEnabled: true, channels: { telegram: { connected: false, token: '' } },
         messages: [], files: [], skills: [], memory: { profile: '', journal: [] }, summary: null
+      }, {
+        id: 'bot_other', name: '其他 Bot', color: '#8b5cf6', avatar: 'nook', model: 'grok-4', temperature: 0.7,
+        persona: '', toolsEnabled: false, channels: { telegram: { connected: false, token: '' } },
+        messages: [], files: [], skills: [], memory: { profile: '', journal: [] }, summary: null
+      }, {
+        id: 'bot_cli', name: 'CLI Bot', color: '#0ea5a4', avatar: 'pebble', model: 'grok-4', temperature: 0.7,
+        persona: '', toolsEnabled: false, channels: { telegram: { connected: false, token: '' } },
+        messages: [], files: [], skills: [], memory: { profile: '', journal: [] }, summary: null,
+        agent: { id: 'codex', name: 'Codex', transport: 'cli', acpSupported: false, model: 'gpt-6.1-sol' }
       }], shared: { files: [], skills: [] }
     };
     const config = {
@@ -392,6 +416,8 @@ function exePath() {
     window.__prefSaved = [];
     window.__prefChat = null;
     window.__prefProfileSelect = [];
+    window.__prefSetConfig = [];
+    window.__prefTestConnection = [];
     window.__prefSaveEvents = [];
     window.__prefSaveFailure = false;
     window.grokbot = {
@@ -404,12 +430,27 @@ function exePath() {
           window.__prefSaveEvents.push('save:fail');
           throw new Error('fixture save failed');
         }
-        window.__prefSaved.push(next);
+        window.__prefSaved.push(JSON.parse(JSON.stringify(next)));
         Object.assign(state, next);
         window.__prefSaveEvents.push('save:done');
         return { ok: true };
       },
       getConfig: async () => config,
+      setConfig: async (patch) => {
+        window.__prefSaveEvents.push('set-config');
+        window.__prefSetConfig.push({ ...patch });
+        if (patch && patch.baseUrl) config.baseUrl = patch.baseUrl;
+        if (patch && patch.apiKey) {
+          config.hasKey = true;
+          config.apiKeyMasked = 'sk-…real';
+          config.source = 'input';
+        }
+        return { ok: true, view: config };
+      },
+      testConnection: async () => {
+        window.__prefTestConnection.push(true);
+        return { ok: true, message: '连接正常', models: ['deepseek-chat'], ms: 5 };
+      },
       profileSelect: async (id) => {
         const next = String(id || '');
         window.__prefProfileSelect.push(next);
@@ -452,6 +493,38 @@ function exePath() {
   check('设置不回填 API Key，只显示掩码',
     (await prefsPage.locator('#set-key').inputValue()) === '' &&
     (await prefsPage.locator('#set-status').innerText()).includes('••••'));
+  check('默认 API 设置显示当前 Bot 模型且可编辑',
+    (await prefsPage.locator('#set-model').inputValue()) === 'grok-4' &&
+    !(await prefsPage.locator('#set-model').isDisabled()) &&
+    (await prefsPage.locator('#set-model-note').innerText()).includes('当前 Bot'));
+  await prefsPage.fill('#set-model', 'deepseek-chat');
+  await prefsPage.fill('#set-key', 'sk-default-real');
+  await prefsPage.click('#set-save');
+  await prefsPage.waitForFunction(() => document.querySelector('#set-mask').classList.contains('hidden'));
+  check('默认模型保存先落盘 Bot 再保存 API 配置且不写入明文 Key', await prefsPage.evaluate(() => {
+    const events = window.__prefSaveEvents;
+    const saveDone = events.lastIndexOf('save:done');
+    const text = JSON.stringify(window.__prefSaved);
+    return window.__prefState.bots[0].model === 'deepseek-chat' &&
+      window.__prefSaved.at(-1).bots[0].model === 'deepseek-chat' &&
+      window.__prefState.bots[1].model === 'grok-4' &&
+      window.__prefState.bots[2].agent.model === 'gpt-6.1-sol' &&
+      saveDone >= 0 && events.lastIndexOf('set-config') > saveDone &&
+      !text.includes('sk-default-real');
+  }));
+  await prefsPage.fill('#chat-input', '用刚保存的模型发送');
+  await prefsPage.click('#btn-send');
+  await prefsPage.waitForFunction(() => !!window.__prefChat);
+  check('保存后立即发送携带当前 Bot 模型', await prefsPage.evaluate(() => window.__prefChat.model === 'deepseek-chat'));
+  await prefsPage.evaluate(() => window.grokbot.emitDone({ botId: 'bot_pref', streamId: window.__prefChat.streamId, text: 'fixture reply', messageId: 'model-save-final' }));
+  await prefsPage.waitForTimeout(80);
+  await prefsPage.click('#btn-settings');
+  await prefsPage.waitForTimeout(80);
+  check('重新打开设置读回当前 Bot 模型', (await prefsPage.locator('#set-model').inputValue()) === 'deepseek-chat');
+  await prefsPage.click('#set-test');
+  await prefsPage.waitForFunction(() => document.querySelector('#set-status').innerText.includes('仍需发送一条对话验证模型'));
+  check('测试连接只说明接口可访问且提示仍需对话验证', await prefsPage.evaluate(() => window.__prefTestConnection.length === 1) &&
+    (await prefsPage.locator('#set-status').innerText()).includes('仍需发送一条对话验证模型'));
   await prefsPage.selectOption('#set-profile', 'deepseek');
   await prefsPage.waitForTimeout(160);
   check('切换 DeepSeek 配置调用 bridge 并更新模型信息', await prefsPage.evaluate(() => {
@@ -462,9 +535,33 @@ function exePath() {
   }) &&
     (await prefsPage.locator('#set-base').inputValue()) === 'https://api.deepseek.test/v1' &&
     (await prefsPage.locator('#set-key').inputValue()) === '');
+  check('命名 profile 模型只读且不改其他 Bot 或 CLI 模型', await prefsPage.evaluate(() => {
+    const bot = window.__prefState.bots[0];
+    return document.querySelector('#set-model').disabled &&
+      document.querySelector('#set-model').value === 'deepseek-flash' &&
+      bot.model === 'deepseek-flash' &&
+      window.__prefState.bots[1].model === 'grok-4' &&
+      window.__prefState.bots[2].agent.model === 'gpt-6.1-sol' &&
+      window.__prefConfig.profiles.find((p) => p.id === 'deepseek').model === 'deepseek-flash';
+  }));
   await prefsPage.screenshot({ path: path.join(DOCS, 'app-profiles-settings.png') });
-  await prefsPage.click('#set-close');
+  await prefsPage.selectOption('#set-profile', '');
+  await prefsPage.waitForTimeout(160);
+  await prefsPage.fill('#set-model', '');
+  const setConfigBeforeEmpty = await prefsPage.evaluate(() => window.__prefSetConfig.length);
+  await prefsPage.click('#set-save');
   await prefsPage.waitForTimeout(100);
+  check('空模型保存失败时保留设置窗口并可恢复', await prefsPage.evaluate((before) =>
+    !document.querySelector('#set-mask').classList.contains('hidden') &&
+    document.querySelector('#set-status').innerText.includes('请填写模型名称') &&
+    window.__prefSetConfig.length === before, setConfigBeforeEmpty));
+  await prefsPage.fill('#set-model', 'default-model-v2');
+  await prefsPage.click('#set-save');
+  await prefsPage.waitForFunction(() => document.querySelector('#set-mask').classList.contains('hidden'));
+  check('模型校验恢复后只更新当前 Bot', await prefsPage.evaluate(() =>
+    window.__prefState.bots[0].model === 'default-model-v2' &&
+    window.__prefState.bots[1].model === 'grok-4' &&
+    window.__prefState.bots[2].agent.model === 'gpt-6.1-sol'));
   await prefsPage.selectOption('#cfg-provider', 'aliyun-token-plan');
   await prefsPage.waitForTimeout(160);
   check('bot 可单独绑定阿里云配置并使用其模型', await prefsPage.evaluate(() => {

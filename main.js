@@ -184,10 +184,29 @@ function cancelInvalidToolRuns(previousPrimary) {
   }
 }
 
+function cancelDeletedBotTasks() {
+  if (!board) return;
+  const alive = new Set(currentState.bots.map(bot => bot.id));
+  for (const task of board.list()) {
+    if (alive.has(task.botId) || !['queued', 'running'].includes(task.status)) continue;
+    // cancel() aborts a running process before persisting. A disk failure for
+    // one task must not leave other deleted Bots' work running.
+    try { board.cancel(task.id); }
+    catch (error) { console.warn('[task] 删除 Bot 后取消派单记录失败：' + error.message); }
+  }
+}
+
+function assertTaskBot(task) {
+  if (!currentState.bots.some(bot => bot.id === task.botId)) {
+    throw Object.assign(new Error('机器人已删除，未启动派单执行器'), { code: 'BOT_REMOVED' });
+  }
+}
+
 function replaceCurrentState(next) {
   const previousPrimary = currentState.primaryBotId;
   currentState = next;
   cancelInvalidToolRuns(previousPrimary);
+  cancelDeletedBotTasks();
 }
 
 function changeScreenControl(botId, action) {
@@ -628,7 +647,7 @@ function ingestTaskResult(task) {
     : (task.status === 'canceled' ? '派单已取消 · ' + task.title : '派单失败 · ' + task.title);
   const body = ok
     ? clipText(task.output, 6000)
-    : (task.status === 'canceled' ? '用户中止了这个任务，执行者已停下。' : (task.error || '未知原因'));
+    : (task.status === 'canceled' ? '已请求停止这个任务；已经发生的操作仍需核查。' : (task.error || '未知原因'));
   const foot = ok
     ? '\n\n—— ' + task.agentName + ' 在 ' + (task.ms ? Math.round(task.ms / 1000) + ' 秒内交回' : '本机')
     : '';
@@ -1848,6 +1867,7 @@ app.whenReady().then(() => {
       if (win && !win.isDestroyed()) win.webContents.send('task:update', payload);
     },
     runner: (task, ctx) => {
+      assertTaskBot(task);
       if (!task.hostId) return Promise.reject(Object.assign(new Error('任务缺少已核实的执行主机，未启动执行器'), { code: 'EXECUTION_TARGET_REQUIRED' }));
       executionHost.requireCapability('native-agent', executionTarget(task));
       const spec = agents.getSpec(task.agentId);
@@ -1856,16 +1876,19 @@ app.whenReady().then(() => {
         parentRunId: task.parentRunId, parentTaskId: task.parentTaskId, dispatchApprovalId: task.dispatchApprovalId,
         engine: task.agentId + ':' + task.transport };
       toolHistory.begin({ ...run, model: task.model });
-      return trackExecution(Promise.resolve().then(() => executionHost.runNativeTask({
-        spec,
-        transport: task.transport,
-        model: task.model,
-        prompt: task.prompt,
-        cwd: task.cwd,
-        signal: ctx.signal,
-        timeoutMs: task.timeoutMs,
-        onPermission: (params, operation) => requestAgentPermission(params, run, operation && operation.signal || ctx.signal)
-      }, executionTarget(run))).then(result => {
+      return trackExecution(Promise.resolve().then(() => {
+        assertTaskBot(task);
+        return executionHost.runNativeTask({
+          spec,
+          transport: task.transport,
+          model: task.model,
+          prompt: task.prompt,
+          cwd: task.cwd,
+          signal: ctx.signal,
+          timeoutMs: task.timeoutMs,
+          onPermission: (params, operation) => requestAgentPermission(params, run, operation && operation.signal || ctx.signal)
+        }, executionTarget(run));
+      }).then(result => {
         toolHistory.finish(run.id, { status: ctx.signal.aborted ? 'canceled' : 'done' }); return result;
       }, error => {
         try { toolHistory.finish(run.id, { status: ctx.signal.aborted ? 'canceled' : 'failed', stop: error.code || 'AGENT_ERROR' }); } catch (_) {}

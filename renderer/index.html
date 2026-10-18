@@ -110,6 +110,14 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 .modal h3{font-size:16px;margin-bottom:4px}
 .modal .m-sub{font-size:12px;color:var(--text-3);margin-bottom:18px}
 .modal-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:20px}
+#set-mask .modal{max-height:calc(100vh - 24px);overflow-y:auto;padding:20px}
+#set-mask .modal .m-sub{margin-bottom:10px}
+#set-mask .cfg-row{margin-bottom:8px}
+#set-mask .cfg-note{margin-top:4px}
+#set-mask .cfg-section{margin-bottom:12px}
+#set-mask .preference-switch{padding:7px 8px;margin-bottom:4px}
+#set-mask .preference-switch-note{line-height:1.35}
+#set-mask .modal-actions{margin-top:10px}
 
 /* ===== toast ===== */
 #toast{position:fixed;bottom:26px;left:50%;transform:translateX(-50%);background:var(--bg-active);border:1px solid var(--border);color:var(--text);padding:9px 16px;border-radius:8px;font-size:13px;opacity:0;transition:opacity .25s;pointer-events:none;z-index:100}
@@ -605,7 +613,7 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
     <div class="brand">
       <div class="logo"><svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.4 13 12.6 3" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/><path d="M8.6 13 12.6 8.6" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/></svg></div>
       <div class="name">OpenBot</div>
-      <div class="tag" id="app-ver">v0.0.7</div>
+      <div class="tag" id="app-ver">v0.1.0</div>
     </div>
     <div class="side-label">机器人</div>
     <div id="bot-list"></div>
@@ -679,6 +687,7 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
     <div class="m-sub" id="set-sub">支持 OpenAI 兼容网关与本地网关。Key 只由桌面主进程保存和使用，渲染层永远拿不到明文。</div>
     <div class="cfg-row"><label class="f" for="set-key">API Key</label><input class="t" type="password" id="set-key" placeholder="留空表示不改，已有 Key 会保留" autocomplete="off"></div>
     <div class="cfg-row"><label class="f" for="set-base">Base URL</label><input class="t" id="set-base" placeholder="https://api.x.ai/v1" inputmode="url" autocomplete="url"></div>
+    <div class="cfg-row"><label class="f" for="set-model">模型</label><input class="t" id="set-model" placeholder="例如：deepseek-chat" maxlength="160" autocomplete="off" aria-describedby="set-model-note"><div class="cfg-note" id="set-model-note">仅保存到当前 Bot；命名 API 配置和 CLI 模型不受影响。</div></div>
     <div class="cfg-row"><label class="f" for="set-profile">API 配置</label><select class="t" id="set-profile" aria-describedby="set-profile-note"><option value="">默认配置</option></select><div class="cfg-note" id="set-profile-note">可切换已保存配置；密钥只显示掩码，不会回填。</div></div>
     <div class="cfg-note" id="set-status">也可以指向任意 OpenAI 兼容网关；本地模型同理。</div>
     <div class="cfg-section"><div class="cfg-title">聊天显示</div>
@@ -835,6 +844,8 @@ var pendingByBot = Object.create(null);
 var saveTimer = null;
 var saveChain = Promise.resolve(); // 按顺序写入快照，发送前可等待最新状态落盘
 var settingsBusy = false;
+// 设置弹窗属于打开它的 Bot。保存/测试期间不要把模型改到后来被选中的另一个 Bot。
+var settingsBotId = null;
 var channelAccessBusy = {};
 var agentResetBusy = {};
 var modalFocus = null;
@@ -949,7 +960,7 @@ function applyConfigView(raw){
   if (Array.isArray(view.profiles) && next.activeProfileId && !next.profiles.some(function(p){ return p.id === next.activeProfileId; })) next.activeProfileId = '';
   cfg = next;
   state.bots.forEach(function(b){ invalidateRuntimeHealth(b, '模型配置已变化，请重新检测'); });
-  syncFollowDefaultModels(previousModel, activeProfile());
+  syncFollowDefaultModels(previousModel, activeProfile(), settingsBotId || (activeBot() && activeBot().id));
   return cfg;
 }
 function profileById(id){
@@ -1189,16 +1200,19 @@ function runtimeHealthHtml(b){
     + '<div class="runtime-health-action"><button class="btn" id="cfg-health-check"'+(disabled?' disabled':'')+'>'+ (checking?'检测中…':'检测当前组合') +'</button></div>'
     + '<div class="cfg-note runtime-health-note" id="cfg-health-note">仅点击检测时，会发送一个很小的自检请求并使用当前配置的额度；CLI 订阅也会实际执行一次最小请求。</div></div>';
 }
-function syncFollowDefaultModels(previousModel, nextProfile){
+function syncFollowDefaultModels(previousModel, nextProfile, targetBotId){
   var nextModel = nextProfile && String(nextProfile.model || '').trim();
   if (!nextModel) return false;
   var previous = String(previousModel || '').trim();
+  var targetId = String(targetBotId || (activeBot() && activeBot().id) || '');
   var changed = false;
   state.bots.forEach(function(b){
-    if (!b || b.providerId || botHasAgent(b)) return;
+    if (!b || (targetId && b.id !== targetId) || b.providerId || (botHasAgent(b) && b.toolsEnabled !== true)) return;
     var current = String(b.model || '').trim();
-    // grok-4 是旧 seed / 新建 bot 的默认值；其余显式模型（含 custom）保留。
-    if (!current || current === previous || (!previous && current === 'grok-4')){
+    // Selecting a named profile is an explicit route change: its own model is
+    // authoritative for the current default-API Bot. Other Bots, explicitly
+    // bound profiles, and CLI/ACP Bots are left untouched by the target guard.
+    if (targetId || !current || current === previous || (!previous && current === 'grok-4')){
       if (current !== nextModel){ b.model = nextModel; invalidateRuntimeHealth(b, '模型配置已变化，请重新检测'); changed = true; }
     }
   });
@@ -3377,6 +3391,51 @@ function syncDisplayPreferences(){
   if (details) details.checked = state.showToolDetails === true;
 }
 
+function settingsTargetBot(){
+  return settingsBotId ? botById(settingsBotId) : activeBot();
+}
+
+function settingsModelSource(b){
+  if (!b){
+    return { editable:false, required:true, value:'', note:'没有可保存的当前 Bot。请关闭后重新打开设置。' };
+  }
+  // Main routes an agent-bound Bot through the local CLI/ACP only while tool
+  // execution is off. With tools enabled it still uses the API model, so the
+  // settings field must remain editable for that actual route.
+  if (botHasAgent(b) && b.toolsEnabled !== true){
+    return {
+      editable:false,
+      required:false,
+      value:String((b.agent && b.agent.model) || ''),
+      note:'模型来自 '+String((b.agent && b.agent.name) || '本机智能体')+' '+(b.agent && b.agent.transport === 'acp' ? 'ACP' : 'CLI')+'；此处不改 CLI 模型。'
+    };
+  }
+  if (b.providerId){
+    var bound = profileById(b.providerId);
+    return {
+      editable:false,
+      required:true,
+      value:String(providerModelForBot(b) || ''),
+      note:'此 Bot 绑定'+(bound ? '「'+bound.name+'」' : '命名配置')+'；模型按绑定配置使用。'
+    };
+  }
+  if (cfg.activeProfileId){
+    var selected = activeProfile();
+    return {
+      editable:false,
+      required:true,
+      value:String(providerModelForBot(b) || (selected && selected.model) || ''),
+      note:'当前使用'+(selected ? '「'+selected.name+'」' : '命名配置')+'；模型来自配置，不改所有 Bot。'
+    };
+  }
+  return {
+    editable:true,
+    required:true,
+    value:String(b.model || ''),
+    note:'仅保存到当前 Bot「'+String(b.name || '')+'」；不改命名配置或 CLI 模型。'
+  };
+}
+
 function syncSettingsProfile(){
   var select = $('#set-profile');
   var view = activeProfile() || cfg;
@@ -3386,6 +3445,16 @@ function syncSettingsProfile(){
   }
   var base = $('#set-base');
   if (base) base.value = view.baseUrl || 'https://api.x.ai/v1';
+  var model = $('#set-model');
+  var modelNote = $('#set-model-note');
+  var source = settingsModelSource(settingsTargetBot());
+  if (model){
+    model.value = source.value;
+    model.disabled = !source.editable;
+    model.readOnly = !source.editable;
+    model.setAttribute('aria-readonly', source.editable ? 'false' : 'true');
+  }
+  if (modelNote) modelNote.textContent = source.note;
   var status = $('#set-status');
   if (!status) return;
   if (view.hasKey){
@@ -3412,7 +3481,7 @@ function selectProfile(id){
     if (result) applyConfigView(result);
     cfg.activeProfileId = nextId;
     var selected = activeProfile();
-    syncFollowDefaultModels(previousModel, selected);
+    syncFollowDefaultModels(previousModel, selected, settingsBotId || (activeBot() && activeBot().id));
     syncSettingsProfile();
     renderAll();
     toast(selected ? '已切换到「'+selected.name+'」' : '已切换到默认 API 配置');
@@ -3436,6 +3505,8 @@ function setDisplayPreference(key, value){
 
 function openSettings(){
   rememberFocus();
+  var target = activeBot();
+  settingsBotId = target ? target.id : null;
   $('#set-key').value = '';
   $('#set-status').classList.remove('error');
   syncSettingsProfile();
@@ -3443,11 +3514,63 @@ function openSettings(){
   $('#set-mask').classList.remove('hidden');
   $('#set-key').focus();
 }
-function closeSettings(){ $('#set-mask').classList.add('hidden'); restoreFocus($('#btn-settings')); }
+function closeSettings(){
+  $('#set-mask').classList.add('hidden');
+  settingsBotId = null;
+  restoreFocus($('#btn-settings'));
+}
+
+function settingsModelError(message){
+  var status = $('#set-status');
+  if (status){
+    status.textContent = '❌ ' + message;
+    status.classList.add('error');
+  }
+  var model = $('#set-model');
+  if (model && !model.disabled){
+    model.setAttribute('aria-invalid', 'true');
+    model.focus();
+  }
+  return null;
+}
+
+function validateSettingsModel(){
+  var b = settingsTargetBot();
+  if (!b) return settingsModelError('没有找到打开设置时的当前 Bot，请关闭后重新打开设置。');
+  var source = settingsModelSource(b);
+  var input = $('#set-model');
+  var model = source.editable && input ? input.value.trim() : String(source.value || '').trim();
+  if (source.required && !model) return settingsModelError('请填写模型名称后再保存或测试。');
+  if (source.editable && input){
+    input.value = model;
+    input.removeAttribute('aria-invalid');
+  }
+  return { bot:b, source:source, model:model };
+}
+
+function persistSettingsModel(validated){
+  if (!validated || !validated.source.editable) return Promise.resolve({ ok:true, skipped:true });
+  var b = botById(settingsBotId || validated.bot.id);
+  if (!b || b.id !== validated.bot.id) return Promise.reject(new Error('设置目标 Bot 已变化，请关闭后重新打开设置。'));
+  if (String(b.model || '') !== validated.model){
+    b.model = validated.model;
+    invalidateRuntimeHealth(b, '模型配置已变化，请重新检测');
+    renderSidebar();
+    renderHeader();
+  }
+  // Model changes are part of the Bot snapshot, so wait for the real write
+  // before saving API credentials or starting a connection test.
+  return Promise.resolve(flush()).then(function(result){
+    if (result && result.ok === false) throw new Error(result.message || 'Bot 模型保存失败');
+    return result;
+  });
+}
 
 function testConn(){
-  if (!bridge){ $('#set-status').textContent = '浏览器模式下无法测试，请使用桌面版。'; return; }
   if (settingsBusy) return;
+  var validated = validateSettingsModel();
+  if (!validated) return;
+  if (!bridge){ $('#set-status').textContent = '浏览器模式下无法测试，请使用桌面版。'; return; }
   settingsBusy = true;
   var btn = $('#set-test');
   var saveBtn = $('#set-save');
@@ -3458,13 +3581,16 @@ function testConn(){
   // 先保存当前输入的 base url / key，测试才反映出用户填的值
   var key = $('#set-key').value.trim();
   var base = $('#set-base').value.trim();
-  bridge.setConfig({ apiKey: key || undefined, baseUrl: base, profileId: cfg.activeProfileId || '' }).then(function(c){
+  persistSettingsModel(validated).then(function(){
+    return bridge.setConfig({ apiKey: key || undefined, baseUrl: base, profileId: cfg.activeProfileId || '' });
+  }).then(function(c){
     if (c && c.ok === false) throw new Error(c.message || '配置保存失败');
     applyConfigView(c || cfg);
     return bridge.testConnection();
   }).then(function(r){
     if (!r || r.ok === false) throw new Error((r && r.message) || '连接测试失败');
-    $('#set-status').textContent = '✅ ' + (r.message || '连接成功') + (r.ms ? ' · ' + r.ms + 'ms' : '');
+    $('#set-status').classList.remove('error');
+    $('#set-status').textContent = '✅ ' + (r.message || '接口可访问') + (r.ms ? ' · ' + r.ms + 'ms' : '') + '；仍需发送一条对话验证模型。';
     renderHeader(); renderConfig();
   }).catch(function(e){
     $('#set-status').textContent = '❌ ' + ((e && e.message) || e);
@@ -3478,8 +3604,10 @@ function testConn(){
 }
 
 function saveSettings(){
-  if (!bridge){ toast('浏览器模式不能保存 Key，用桌面版'); return; }
   if (settingsBusy) return;
+  var validated = validateSettingsModel();
+  if (!validated) return;
+  if (!bridge){ toast('浏览器模式不能保存 Key，用桌面版'); return; }
   settingsBusy = true;
   var key = $('#set-key').value.trim();
   var base = $('#set-base').value.trim();
@@ -3489,7 +3617,9 @@ function saveSettings(){
   if (testBtn) testBtn.disabled = true;
   $('#set-status').classList.remove('error');
   $('#set-status').textContent = '正在保存…';
-  bridge.setConfig({ apiKey: key || undefined, baseUrl: base, profileId: cfg.activeProfileId || '' }).then(function(c){
+  persistSettingsModel(validated).then(function(){
+    return bridge.setConfig({ apiKey: key || undefined, baseUrl: base, profileId: cfg.activeProfileId || '' });
+  }).then(function(c){
     if (c && c.ok === false) throw new Error(c.message || '配置保存失败');
     applyConfigView(c || cfg);
     closeSettings();
@@ -4079,6 +4209,10 @@ function init(){
   $('#set-test').addEventListener('click', testConn);
   $('#set-mask').addEventListener('click', function(e){ if (e.target === this) closeSettings(); });
   $('#set-profile').addEventListener('change', function(e){ selectProfile(e.target.value); });
+  $('#set-model').addEventListener('input', function(){
+    this.removeAttribute('aria-invalid');
+    $('#set-status').classList.remove('error');
+  });
   $('#set-base').addEventListener('keydown', function(e){ if (e.key === 'Enter') saveSettings(); });
 
   $('#ctx-close').addEventListener('click', closeContext);

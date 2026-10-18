@@ -1,0 +1,70 @@
+'use strict';
+const assert = require('assert/strict');
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+const { TaskBoard, newTask } = require('../src/tasks');
+
+const turn = () => new Promise(resolve => setImmediate(resolve));
+function helpers(board, state, extras = {}) {
+  const source = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+  const start = source.indexOf('\nfunction cancelInvalidToolRuns('), end = source.indexOf('\nfunction changeScreenControl(', start);
+  return vm.runInNewContext(source.slice(start, end) + '\n({replaceCurrentState, assertTaskBot});', {
+    board, currentState: state, streams: new Map(), toolRuns: new Map(), console: { warn() {} }, ...extras
+  });
+}
+
+async function run() {
+  const results = [];
+  async function test(name, fn) {
+    try { await fn(); results.push('PASS | ' + name); }
+    catch (error) { results.push('FAIL | ' + name + ': ' + error.message); }
+  }
+  await test('删除状态取消运行与排队派单，其他Bot继续，迟到结果及重启不复活任务', async () => {
+    const started = [], controls = new Map(); let persisted;
+    const board = new TaskBoard({ persist: list => { persisted = JSON.parse(JSON.stringify(list)); },
+      runner: (task, ctx) => new Promise(resolve => { started.push(task.id); controls.set(task.id, { signal: ctx.signal, resolve }); }) });
+    const h = helpers(board, { primaryBotId: 'victim', bots: [{ id: 'victim' }, { id: 'survivor' }] });
+    board.enqueue(newTask({ id: 'victim_running', botId: 'victim' }));
+    board.enqueue(newTask({ id: 'victim_queued', botId: 'victim' }));
+    board.enqueue(newTask({ id: 'survivor_task', botId: 'survivor' }));
+    await turn(); assert.equal(board.get('victim_queued').status, 'queued');
+    h.replaceCurrentState({ primaryBotId: 'survivor', bots: [{ id: 'survivor' }] });
+    assert(controls.get('victim_running').signal.aborted); assert(!controls.get('survivor_task').signal.aborted);
+    assert.equal(board.get('victim_queued').status, 'canceled');
+    controls.get('victim_running').resolve({ text: 'late output must not be ingested' });
+    controls.get('survivor_task').resolve({ text: 'independent work finished' }); await turn(); await turn();
+    assert.deepEqual(started.sort(), ['survivor_task', 'victim_running']);
+    assert.equal(board.get('victim_running').status, 'canceled'); assert.equal(board.get('victim_running').output, '');
+    assert.equal(board.get('survivor_task').status, 'done');
+    let replayed = 0; const restarted = new TaskBoard({ runner: () => { replayed++; } }); restarted.load(persisted); restarted.pump(); await turn();
+    assert.equal(replayed, 0); assert.equal(restarted.get('victim_queued').status, 'canceled');
+  });
+  await test('取消记录保存失败时仍逐个中止已删除Bot，队列不因单个异常继续执行', async () => {
+    const controls = new Map(); let failSave = false;
+    const board = new TaskBoard({ persist: () => { if (failSave) throw new Error('disk unavailable'); },
+      runner: (task, ctx) => new Promise(resolve => controls.set(task.id, { signal: ctx.signal, resolve })) });
+    const h = helpers(board, { primaryBotId: 'a', bots: [{ id: 'a' }, { id: 'b' }] });
+    board.enqueue(newTask({ id: 'a_running', botId: 'a' })); board.enqueue(newTask({ id: 'b_running', botId: 'b' }));
+    board.enqueue(newTask({ id: 'a_queued', botId: 'a' })); await turn(); failSave = true;
+    h.replaceCurrentState({ primaryBotId: null, bots: [] });
+    assert(controls.get('a_running').signal.aborted); assert(controls.get('b_running').signal.aborted);
+    assert(board.list().every(task => task.status === 'canceled'));
+    failSave = false; controls.forEach(control => control.resolve({ text: 'late' })); await turn(); await turn();
+    assert.equal(controls.size, 2);
+  });
+  await test('仅切换主角色不取消仍存在Bot的派单，删除后派发检查明确拒绝', async () => {
+    const canceled = [], controller = new AbortController();
+    const board = { list: () => [{ id: 'kept_task', botId: 'kept', status: 'running' }], cancel: id => canceled.push(id) };
+    const h = helpers(board, { primaryBotId: 'kept', bots: [{ id: 'kept' }, { id: 'next' }] }, {
+      streams: new Map([['old_primary_run', controller]]), toolRuns: new Map([['kept', { id: 'old_primary_run' }]]) });
+    h.replaceCurrentState({ primaryBotId: 'next', bots: [{ id: 'kept' }, { id: 'next' }] });
+    assert(controller.signal.aborted); assert.deepEqual(canceled, []); h.assertTaskBot({ botId: 'kept' });
+    h.replaceCurrentState({ primaryBotId: 'next', bots: [{ id: 'next' }] });
+    assert.deepEqual(canceled, ['kept_task']);
+    assert.throws(() => h.assertTaskBot({ botId: 'kept' }), error => error.code === 'BOT_REMOVED');
+  });
+  return results;
+}
+module.exports = { run };
+if (require.main === module) run().then(results => { console.log(results.join('\n')); if (results.some(line => line.startsWith('FAIL'))) process.exitCode = 1; });
