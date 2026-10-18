@@ -405,6 +405,94 @@ async function run() {
     assert.strictEqual(plan.endLock('/tmp/definitely-no-such-loop.lock'), false);
   });
 
+  /* ---------- 七、中途自适应微调（改计划要留痕） ---------- */
+
+  const spec = (id, extra) => Object.assign({
+    id,
+    title: '发现的缺口',
+    stage: 'S2',
+    priority: 'P1',
+    size: 'S',
+    acceptance: '有断言',
+    reason: '跑到一半发现计划里没有'
+  }, extra || {});
+
+  await check('add 新条目并写进 changelog', () => {
+    const p = make([item('a')]);
+    const got = plan.addItem(p, spec('new-one'), '2026-10-19T07:20:00Z');
+    assert.strictEqual(got.status, 'todo');
+    assert.deepStrictEqual(got.dependsOn, []);
+    assert.strictEqual(p.items.length, 2);
+    assert.strictEqual(p.changelog.length, 1);
+    assert.strictEqual(p.changelog[0].action, 'add');
+    assert.strictEqual(p.changelog[0].at, '2026-10-19T07:20:00Z');
+  });
+
+  await check('add 不写原因被拦住', () => {
+    const p = make([item('a')]);
+    assert.throws(() => plan.addItem(p, spec('n', { reason: '  ' })), /必须写 --reason/);
+    assert.strictEqual(p.items.length, 1);
+  });
+
+  await check('add 重复 id 被拦住，指向 amend', () => {
+    const p = make([item('a')]);
+    assert.throws(() => plan.addItem(p, spec('a')), /已经有这条/);
+  });
+
+  await check('add 缺验收时不落盘（回滚干净）', () => {
+    const p = make([item('a')]);
+    assert.throws(() => plan.addItem(p, spec('bad', { acceptance: '' })), /不合规/);
+    assert.strictEqual(p.items.length, 1);
+    assert.strictEqual((p.changelog || []).length, 0);
+  });
+
+  await check('add 的新条目立刻能进可开工队列', () => {
+    const p = make([item('a', { stage: 'S2' })]);
+    plan.addItem(p, spec('hotfix', { stage: 'S1', priority: 'P0' }));
+    assert.strictEqual(plan.ready(p)[0].id, 'hotfix');
+  });
+
+  await check('amend 改大小与优先级，并记下改了哪些字段', () => {
+    const p = make([item('a')]);
+    const got = plan.amendItem(p, 'a', { size: 'L', priority: 'P1' }, '比预计大', '2026-10-19T07:25:00Z');
+    assert.strictEqual(got.size, 'L');
+    assert.strictEqual(got.priority, 'P1');
+    assert.strictEqual(got.adjustedAt, '2026-10-19T07:25:00Z');
+    assert.deepStrictEqual(p.changelog[0].fields, ['size', 'priority']);
+    assert.strictEqual(p.changelog[0].reason, '比预计大');
+  });
+
+  await check('amend 必须写原因，且不能改状态字段', () => {
+    const p = make([item('a')]);
+    assert.throws(() => plan.amendItem(p, 'a', { size: 'L' }, ''), /必须写 --reason/);
+    assert.throws(() => plan.amendItem(p, 'a', { status: 'done' }, '想直接标完成'), /不能改这些字段/);
+  });
+
+  await check('amend 造成依赖成环时回滚，原值不变', () => {
+    const p = make([item('a', { dependsOn: ['b'] }), item('b')]);
+    assert.throws(() => plan.amendItem(p, 'b', { dependsOn: ['a'] }, '排错了'), /已回滚/);
+    assert.deepStrictEqual(p.items[1].dependsOn, []);
+  });
+
+  await check('已做完的条目不让 amend，要求新开一条更正', () => {
+    const p = make([item('a', { status: 'done', evidence: ['单元 1/1'] })]);
+    assert.throws(() => plan.amendItem(p, 'a', { acceptance: '改口径' }, '写错了'), /新开一条更正/);
+  });
+
+  await check('changelog 缺原因会被 check 拦住', () => {
+    const p = make([item('a')]);
+    p.changelog = [{ action: 'amend', id: 'a', at: '2026-10-19T07:00:00Z' }];
+    assert.ok(plan.validate(p).some((e) => e.includes('changelog') && e.includes('reason')),
+      plan.validate(p).join(' / '));
+  });
+
+  await check('changelog 只留最近 50 条', () => {
+    const p = make([item('a')]);
+    for (let i = 0; i < 55; i++) plan.logChange(p, { action: 'amend', id: 'a', reason: 'r' + i });
+    assert.strictEqual(p.changelog.length, 50);
+    assert.strictEqual(p.changelog[49].reason, 'r54');
+  });
+
   return results;
 }
 

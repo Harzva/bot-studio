@@ -154,6 +154,15 @@ function validate(plan) {
   if (!Array.isArray(plan.items) || plan.items.length === 0) {
     return ['items 必须是非空数组'];
   }
+  if (plan.changelog !== undefined && !Array.isArray(plan.changelog)) {
+    errors.push('changelog 必须是数组');
+  }
+  (Array.isArray(plan.changelog) ? plan.changelog : []).forEach((c, i) => {
+    if (!c || typeof c !== 'object') { errors.push('changelog[' + i + '] 不是对象'); return; }
+    if (!c.action) errors.push('changelog[' + i + '] 缺 action');
+    if (!c.reason) errors.push('changelog[' + i + '] 缺 reason（改计划必须留原因）');
+    if (!c.at) errors.push('changelog[' + i + '] 缺 at');
+  });
 
   const seen = new Set();
   const ids = new Set();
@@ -305,6 +314,92 @@ function block(plan, id, reason, now) {
   return item;
 }
 
+/** 时间统一按本地时区显示：文件里存 ISO（UTC），打给人看的要换回本地，
+ *  否则早上七点改的计划会显示成前一天晚上十一点。 */
+function fmtTime(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return String(iso || '').slice(0, 16).replace('T', ' ');
+  const p = (n) => String(n).padStart(2, '0');
+  return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+}
+
+/** 改计划也要留痕：中途发现「这条验收写错了」「这个缺口得单开一条」时，
+ *  调整本身是对的，但必须能回答「谁在什么时候、为什么改了计划」。
+ */
+function logChange(plan, entry, now) {
+  if (!Array.isArray(plan.changelog)) plan.changelog = [];
+  plan.changelog.push(Object.assign({ at: now || new Date().toISOString() }, entry));
+  if (plan.changelog.length > 50) plan.changelog = plan.changelog.slice(-50);
+}
+
+const AMENDABLE = ['title', 'acceptance', 'size', 'priority', 'stage', 'dependsOn', 'ref', 'track'];
+
+/** 新开一条：发现了计划里没有的缺口。 */
+function addItem(plan, spec, now) {
+  const s = spec || {};
+  const id = String(s.id || '').trim();
+  if (!id) throw new Error('add 需要 --id');
+  if (byId(plan).has(id)) throw new Error('已经有这条：' + id + '，要改内容用 amend');
+  const reason = String(s.reason || '').trim();
+  if (!reason) throw new Error('add 必须写 --reason：为什么计划里原来没有这一条');
+  const item = {
+    id,
+    title: String(s.title || '').trim(),
+    track: String(s.track || 'K/新增').trim(),
+    stage: String(s.stage || '').trim(),
+    priority: String(s.priority || '').trim(),
+    size: String(s.size || 'M').trim(),
+    status: 'todo',
+    dependsOn: Array.isArray(s.dependsOn) ? s.dependsOn : String(s.dependsOn || '').split(',').map((x) => x.trim()).filter(Boolean),
+    acceptance: String(s.acceptance || '').trim(),
+    ref: String(s.ref || '').trim()
+  };
+  if (!item.ref) delete item.ref;
+  const beforeErrors = new Set(validate(plan));
+  plan.items.push(item);
+  const fresh = validate(plan).filter((e) => !beforeErrors.has(e));
+  if (fresh.length) {
+    plan.items.pop();
+    throw new Error('新条目不合规：' + fresh.join(' / '));
+  }
+  logChange(plan, { action: 'add', id, reason }, now);
+  return item;
+}
+
+/** 改一条：验收写错了、比预计大、顺序排错了、依赖挂错了。 */
+function amendItem(plan, id, patch, reason, now) {
+  const item = byId(plan).get(id);
+  if (!item) throw new Error('没有这条：' + id);
+  if (item.status === 'done') throw new Error(id + ' 已做完，不能改；发现验收不对就新开一条更正');
+  const why = String(reason || '').trim();
+  if (!why) throw new Error('amend 必须写 --reason：改了什么、为什么');
+  const keys = Object.keys(patch || {}).filter((k) => patch[k] !== undefined);
+  if (!keys.length) throw new Error('amend 至少改一个字段（' + AMENDABLE.join('/') + '）');
+  const bad = keys.filter((k) => !AMENDABLE.includes(k));
+  if (bad.length) throw new Error('不能改这些字段：' + bad.join(', ') + '（可改 ' + AMENDABLE.join('/') + '）');
+
+  const before = JSON.parse(JSON.stringify(item));
+  const beforeErrors = new Set(validate(plan));
+  keys.forEach((k) => {
+    if (k === 'dependsOn') {
+      item.dependsOn = Array.isArray(patch[k]) ? patch[k] : String(patch[k]).split(',').map((x) => x.trim()).filter(Boolean);
+    } else if (k === 'ref') {
+      if (patch[k]) item.ref = String(patch[k]).trim(); else delete item.ref;
+    } else {
+      item[k] = String(patch[k]).trim();
+    }
+  });
+  const fresh = validate(plan).filter((e) => !beforeErrors.has(e));
+  if (fresh.length) {
+    Object.keys(item).forEach((k) => delete item[k]);
+    Object.assign(item, before);
+    throw new Error('改完计划不自洽，已回滚：' + fresh.join(' / '));
+  }
+  item.adjustedAt = now || new Date().toISOString();
+  logChange(plan, { action: 'amend', id, fields: keys, reason: why }, now);
+  return item;
+}
+
 /** 运行锁：10 分钟一档的定时器不感知上一轮结束没有，两轮同时改同一批文件是
  *  最难查的状态。锁只做一件事：上一轮还在跑，本轮**立刻退出**（不做任何写入），
  *  下一档再来。锁超过 budget 分钟视为上一轮已死，可覆盖。
@@ -358,7 +453,7 @@ function formatItem(item, extra) {
   if (item.ref) out += '\n  参考：' + item.ref;
   if (Array.isArray(item.progress) && item.progress.length) {
     const last = item.progress[item.progress.length - 1];
-    out += '\n  上一步：' + String(last.at).slice(0, 16).replace('T', ' ') + ' ' + last.text;
+    out += '\n  上一步：' + fmtTime(last.at) + ' ' + last.text;
   }
   return out;
 }
@@ -451,6 +546,44 @@ function main(argv) {
   }
   if (args.cmd === 'end') {
     console.log(endLock(args.flags.lock) ? '已放运行锁。' : '没有运行锁（可能上一轮已放或从未取）。');
+    return 0;
+  }
+
+  if (args.cmd === 'changes') {
+    const list = Array.isArray(plan.changelog) ? plan.changelog : [];
+    if (!list.length) { console.log('还没有改过计划。'); return 0; }
+    list.slice(-15).forEach((c) => {
+      console.log(fmtTime(c.at) + '  ' + c.action + ' ' + (c.id || '') +
+        (c.fields ? ' [' + c.fields.join(',') + ']' : '') + ' — ' + c.reason);
+    });
+    return 0;
+  }
+
+  if (args.cmd === 'add') {
+    const item = addItem(plan, {
+      id: args.flags.id,
+      title: args.flags.title,
+      track: args.flags.track,
+      stage: args.flags.stage,
+      priority: args.flags.priority,
+      size: args.flags.size,
+      dependsOn: args.flags.dependsOn,
+      acceptance: args.flags.acceptance,
+      ref: args.flags.ref,
+      reason: args.flags.reason
+    });
+    save(plan, file);
+    console.log('已新增：' + formatItem(item));
+    return 0;
+  }
+
+  if (args.cmd === 'amend') {
+    if (!args.id) throw new Error('amend 需要条目 id');
+    const patch = {};
+    AMENDABLE.forEach((k) => { if (args.flags[k] !== undefined) patch[k] = args.flags[k]; });
+    const item = amendItem(plan, args.id, patch, args.flags.reason);
+    save(plan, file);
+    console.log('已调整：' + formatItem(item));
     return 0;
   }
 
@@ -547,6 +680,7 @@ function main(argv) {
 
 module.exports = {
   load, save, validate, ready, next, nextAction, counts, claim, done, block, note, takeover,
+  addItem, amendItem, logChange, AMENDABLE,
   isReady, doing, stale, staleMinutes, stageSummary, lockState, beginLock, endLock,
   STAGES, DEFAULT_FILE, LOCK_FILE
 };

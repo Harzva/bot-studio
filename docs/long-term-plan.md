@@ -34,11 +34,37 @@ node scripts/plan.js stages   # 六段各有多少条、现在有几条能开工
    ```
 3. **一整条的验收全部满足**才 `done`，而且必须带证据：
    ```bash
-   node scripts/plan.js done <id> --evidence="单元 839/839; 真 Electron 15/15; docs/xxx.md"
+   node scripts/plan.js done <id> --evidence="单元 850/850; 真 Electron 15/15; docs/xxx.md"
    ```
    证据要可核对：测试数字、e2e 套件名、文件路径。`check` 会验 `done` 有没有证据、证据里的路径在不在。
 4. **做不动** → `block <id> --reason="缺什么、谁能解"`，再取下一条。原因必须具体，否则下一轮还会撞一次。
 5. **收尾必须 `node scripts/plan.js end`**（成功、失败、提前退出都要）。锁不释放，后面几档全被挡掉。
+
+## 中途微调（计划是活的，但要留痕）
+
+跑的过程中发现计划不对，**就改计划**，不要硬着头皮按错的验收做完。三条命令：
+
+```bash
+node scripts/plan.js add --id=xxx --title="…" --stage=S1 --priority=P1 --size=S \
+  --acceptance="…" --reason="为什么计划里原来没有这一条" [--dependsOn=a,b] [--ref=docs/x.md]
+node scripts/plan.js amend <id> --size=L --reason="干起来比 M 大"      # 可改 title/acceptance/size/priority/stage/dependsOn/ref/track
+node scripts/plan.js changes                                          # 最近 15 条改动
+```
+
+| 发现 | 动作 |
+| --- | --- |
+| 一条 M 干起来像 L | `amend --size=L`；需要跨多轮就拆成子条目，父条目 `dependsOn` 挂上去 |
+| 验收写了拿不到的证据 | `amend --acceptance` |
+| 发现计划外的缺口 | `add` 一条，挂到真正的前置后面 |
+| 依赖挂错 / 顺序错了 | `amend --dependsOn`；成环会被回滚 |
+| 被外部条件卡死 | `block --reason`，不要 amend 成 todo 骗自己 |
+
+护栏：
+
+- **必须写 `--reason`**，`check` 会拦住没有原因的记录；changelog 留最近 50 条。
+- 改完脚本整体自检，**不自洽就回滚**（依赖成环、id 冲突、ref 不存在都过不去）。
+- **已 done 的条目不许 amend** —— 发现验收写错就新开一条「更正」，历史不改写。
+- 一轮最多改 2 次计划；改计划和改代码尽量不要混在同一个提交里。
 
 ## 运行锁（为什么需要）
 
@@ -98,4 +124,4 @@ node scripts/plan.js stages   # 六段各有多少条、现在有几条能开工
 node scripts/plan.js check
 ```
 
-会拦住：重复 id、依赖不存在、依赖成环、`done` 没证据、`done` 的证据路径不存在、`blocked` 没原因、`doing` 没时间、同时两条 `doing`、未知 `stage`、`ref` 指向不存在的文件。单测在 `test/plan.test.js`（48 项），随 `npm test` 一起跑。
+会拦住：重复 id、依赖不存在、依赖成环、`done` 没证据、`done` 的证据路径不存在、`blocked` 没原因、`doing` 没时间、同时两条 `doing`、未知 `stage`、`ref` 指向不存在的文件。单测在 `test/plan.test.js`（59 项），随 `npm test` 一起跑。
