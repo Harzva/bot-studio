@@ -45,7 +45,7 @@
 - [x] 证据登记：单元 **743/743**（新增 `test/usage.test.js` 13 项、`test/llm.test.js` 3 项）、浏览器冒烟 **121/121**、真 Electron `test:usage` **20/20**（含「价格不追溯」与冷启动后状态行仍读得到）、`test:computer-use` 22 / `test:taskpush` 28 / `test:webhook` 15 / `test:telegram` 15 / `test:primary` 25 复跑全绿。
 - [ ] 金额是**本地记账，不是对账**：与供应商后台账单的差异没有核对过，界面也不该说成「本月账单」。
 - [x] 动作预算与完成条件进界面：`src/run-summary.js` 把「本轮 N/上限 个动作」与核对结论合成一行，收工那条回复下面和「展开工作区 → 审计 → 最近几轮工具任务」里都能看到；`unverified` 写作「没核对成」，测试断言这句不含「通过」二字。见[收工后那句实话](run-summary.md)。
-- [x] 本地交付：`dist/OpenBot-0.0.10-arm64.dmg`（sha256 `6cf2c4c2…`，158,161,385 B），`release-check` 通过。GitHub Release 按用户要求暂缓。
+- [x] 本地交付：`dist/OpenBot-0.0.10-arm64.dmg`（sha256 `2f999636…`，158,160,339 B），`release-check` 通过。GitHub Release 按用户要求暂缓。
 - [x] 证据登记（本轮复跑，全绿）：单元 **756/756**、浏览器冒烟 **121/121**、打包 App 冒烟 **100 passed / 0 failed**、真 Electron `test:computer-use` **24/24**（源码与打包产物各一遍）、`test:usage` **20**、`test:taskpush` 28、`test:webhook` 15、`test:telegram` 15、`test:primary` 25、`test:avatars` 4、`test:character-family` 43、`test:chat-layout` 16、`test:desktop-companion` 16、`test:dialog-layout` 50。
 - [ ] 本机 CLI 执行器的 token 仍然量不到（记 `unmeasured` / `cli-agent`，不猜）。
 

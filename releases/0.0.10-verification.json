@@ -1,0 +1,68 @@
+{
+  "product": "OpenBot",
+  "version": "0.0.10",
+  "line": "main",
+  "iteration": 7,
+  "stage": "preview",
+  "generatedAt": "2026-10-18T19:40:00+00:00",
+  "runtimeSourceCommit": "9c5b16e",
+  "sourceRef": "refs/tags/v0.0.10",
+  "sourceSha256": "e40721e0016fb5f03332b93244355bd91a910451135d11782f3b600bcd4d8131",
+  "productionSha256": "74ea31aa2b4720cc816da314c860a447fe23c28b2d680a8280ef59ce1225e50b",
+  "dmgSha256": "2f999636962076f24252c06c3e701f2da4b2d14318a1423a5ab122d76d5884ae",
+  "dmgBytes": 158160339,
+  "signature": "ad-hoc; not notarized",
+  "framework": {
+    "id": "pi",
+    "package": "@earendil-works/pi-agent-core",
+    "version": "1.3.0",
+    "adapterVersion": "0.1.0"
+  },
+  "productionDependencyCount": 87,
+  "checks": {
+    "unit": { "status": "passed", "passed": 756, "total": 756, "note": "13 of these are test/run-summary.test.js; 13 usage; 3 llm usage wiring" },
+    "web": { "status": "passed", "passed": 121, "total": 121 },
+    "appSmoke": { "status": "passed", "passed": 100, "failed": 0 },
+    "packagedNative": {
+      "status": "passed",
+      "passed": 24,
+      "total": 24,
+      "note": "test/computer-use.e2e.js against the packaged 0.0.10 bundle; the source-tree run of the same suite also passed 24/24. Two checks are new this round: the run line appears under the tool-run message, and the audit drawer lists per-run actions plus verdict."
+    },
+    "nativeUsage": { "status": "passed", "passed": 20, "total": 20 },
+    "nativeTaskPush": { "status": "passed", "passed": 28, "total": 28 },
+    "nativeWebhook": { "status": "passed", "passed": 15, "total": 15 },
+    "nativeTelegram": { "status": "passed", "passed": 15, "total": 15 },
+    "nativePrimary": { "status": "passed", "passed": 25, "total": 25 },
+    "nativeAvatars": { "status": "passed", "passed": 4, "total": 4 },
+    "nativeCharacterFamily": { "status": "passed", "passed": 43, "total": 43 },
+    "nativeChatLayout": { "status": "passed", "passed": 16, "total": 16 },
+    "nativeDesktopCompanion": { "status": "passed", "passed": 16, "total": 16 },
+    "nativeDialogLayout": { "status": "passed", "passed": 50, "total": 50 },
+    "releaseIntegrity": {
+      "status": "passed",
+      "checks": [
+        "runtime source/ASAR fingerprint",
+        "87 production dependency packages",
+        "ad-hoc signature",
+        "DMG integrity",
+        "read-only mounted App matches build"
+      ]
+    },
+    "packagedLiveProviders": {
+      "status": "not-run",
+      "note": "Paid real-provider suite not re-run in 0.0.10. 0.0.4 evidence remains FAILED 7/8; surfacing the budget does not make the model accurate."
+    }
+  },
+  "fixedThisRound": [
+    "Action-budget usage and postcondition verdicts were stored in tool-history.json but rendered nowhere: the audit drawer ignored the runs array entirely. src/run-summary.js now produces the single honest line, the main process writes it onto the persisted message and the llm:done event, and tool:audit decorates each run for the drawer.",
+    "The warn tone needed a theme-aware colour: --warn added to both the light and the dark palette (light #8a6100, dark #e8c07a) instead of one hard-coded amber that was unreadable on white."
+  ],
+  "redSuites": [],
+  "numberingNote": "0.0.5-0.0.7 are consumed and tagged by the parallel codex/* line; main skipped them so one version string never maps to two artifacts.",
+  "acceptanceDecision": "Deliver the main-line 0.0.10 preview locally. The usage ledger, explicit stream usage and the surfacing of action budget / postcondition into the interface are verified through four gates with no red suites on both the source tree and the packaged bundle. Real-provider vision matrix is still not green and was not re-run.",
+  "dmgMount": {
+    "status": "passed",
+    "note": "mounted read-only and compared against the build output"
+  }
+}
