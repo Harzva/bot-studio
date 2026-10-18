@@ -11,7 +11,7 @@
     "version": "0.0.5",
     "iteration": 5,
     "stage": "preview",
-    "status": "verified",
+    "status": "released",
     "date": "2026-10-18",
     "features": [
       "durable per-task browser input budgets",
@@ -83,17 +83,24 @@
       {
         "kind": "macOS-arm64-dmg",
         "file": "OpenBot-0.0.5-arm64.dmg",
-        "status": "verified-local",
+        "status": "local-delivered",
         "sha256": "0aaeed26df5ad9d6a3ab4b35c9ec5567884979fb9c4fe817f7c61b920a6d4406",
         "bytes": 158060885
+      },
+      {
+        "kind": "source-archive",
+        "file": "OpenBot-0.0.5-source.zip",
+        "status": "local-delivered",
+        "sha256": "1381681d0845ba865fbe2fe49f805b53b24f637c7369fc7b192652e07456610c",
+        "bytes": 3594757
       }
     ],
     "runtimeSourceCommit": "255d8b7cdec92e13725c39b7c119e2c1b90e6838",
     "sourceSha256": "814108bfea9a341be2aa31d35609be4e25a89cb826f0591cf36830c083832f3a",
     "productionSha256": "74ea31aa2b4720cc816da314c860a447fe23c28b2d680a8280ef59ce1225e50b",
-    "sourceCommit": null,
-    "sourceRef": null,
-    "tag": null,
+    "sourceCommit": "a8ade2de9ee9db455fb83ca7b8ad35d05777b97b",
+    "sourceRef": "refs/tags/v0.0.5",
+    "tag": "v0.0.5",
     "limitations": [
       "Current screens are Chromium browsers, not full OS desktops.",
       "Budgets constrain declared browser input counts; they do not provide arbitrary business exactly-once outcomes or cover all external tools.",
@@ -104,14 +111,75 @@
     ],
     "delivery": {
       "kind": "local",
-      "status": "pending"
+      "status": "delivered",
+      "directory": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/outputs",
+      "assetsVerified": true,
+      "assets": [
+        {
+          "name": "OpenBot-0.0.5-app-tests.log",
+          "size": 4922,
+          "sha256": "461edc9d3343fd7c684384fa952d7a8820496996518ad2e884a79d1f3094268c"
+        },
+        {
+          "name": "OpenBot-0.0.5-arm64.dmg",
+          "size": 158060885,
+          "sha256": "0aaeed26df5ad9d6a3ab4b35c9ec5567884979fb9c4fe817f7c61b920a6d4406"
+        },
+        {
+          "name": "OpenBot-0.0.5-live-tests.json",
+          "size": 5404,
+          "sha256": "6ba89cb2a5261cdf8a82cab11505c2d59ff6aa3cc635476702f31d9053b9f82d"
+        },
+        {
+          "name": "OpenBot-0.0.5-notes.txt",
+          "size": 2576,
+          "sha256": "391dc677a4dd3e60011b29ec6035910c77d011237b35d4491fff76fac2ca7e7a"
+        },
+        {
+          "name": "OpenBot-0.0.5-preview.png",
+          "size": 195101,
+          "sha256": "b9089c257d22901e03b9d7025b91c04075d0f050799c6de3f528042aa1084328"
+        },
+        {
+          "name": "OpenBot-0.0.5-prior-attempts.json",
+          "size": 1907,
+          "sha256": "73923838760a6ff92aa6137ccddd77df1faf515968712a58423c5fad4bb95737"
+        },
+        {
+          "name": "OpenBot-0.0.5-source.zip",
+          "size": 3594757,
+          "sha256": "1381681d0845ba865fbe2fe49f805b53b24f637c7369fc7b192652e07456610c"
+        },
+        {
+          "name": "OpenBot-0.0.5-unit-tests.log",
+          "size": 44644,
+          "sha256": "360045e4526e7f4ed5b325e8c856d1364f7d2fc1c5c5332a670f9c00b98b1889"
+        },
+        {
+          "name": "OpenBot-0.0.5-verification.json",
+          "size": 28594,
+          "sha256": "d50727924cf0e989b810e123c754de4eb92eb84ea4f2f5134486db13fc03e407"
+        },
+        {
+          "name": "OpenBot-0.0.5-web-tests.log",
+          "size": 4195,
+          "sha256": "8d34302f393104ed212653087329e42d85963f01e412d1c47b72dfff06427224"
+        },
+        {
+          "name": "OpenBot-0.0.5-SHA256SUMS.txt",
+          "size": 940,
+          "sha256": "7482e82480056b42b4cfa37bc755d5762fdc0a2d1d499cee1182759ea23d861c"
+        }
+      ],
+      "integration": "Isolated release branch; concurrent WorkBuddy main-worktree edits were left untouched."
     },
     "publication": {
       "status": "deferred",
       "reason": "Local Git only until a new explicit user request.",
       "releaseCreated": false,
       "releaseAssetsUploaded": false
-    }
+    },
+    "deliveredAt": "2026-10-18T04:31:53.730897+00:00"
   },
   "history": [
     {

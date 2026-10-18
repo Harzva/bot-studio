@@ -7,7 +7,7 @@
   "generatedAt": "2026-10-18T04:24:01.679483+00:00",
   "runtimeSourceCommit": "255d8b7cdec92e13725c39b7c119e2c1b90e6838",
   "verifiedSourceCommit": "72d517767f4c4358b929b80ea450004c2de4709b",
-  "sourceRef": null,
+  "sourceRef": "refs/tags/v0.0.5",
   "sourceSha256": "814108bfea9a341be2aa31d35609be4e25a89cb826f0591cf36830c083832f3a",
   "productionSha256": "74ea31aa2b4720cc816da314c860a447fe23c28b2d680a8280ef59ce1225e50b",
   "dmgSha256": "0aaeed26df5ad9d6a3ab4b35c9ec5567884979fb9c4fe817f7c61b920a6d4406",
@@ -63,7 +63,7 @@
       "automaticReruns": 0
     }
   },
-  "acceptanceDecision": "All recorded final-App checks passed. Verified preview is ready for local source freeze and artifact delivery; no remote publication is authorized.",
+  "acceptanceDecision": "Verified preview delivered locally from the recorded source tag; no remote publication is authorized.",
   "dmgMount": {
     "ok": true,
     "version": "0.0.5",
@@ -957,5 +957,7 @@
     "newUserControls": false,
     "mechanicalWarnings": 2,
     "scope": "Existing small version badge typography; no interface redesign in this candidate."
-  }
+  },
+  "sourceCommit": "a8ade2de9ee9db455fb83ca7b8ad35d05777b97b",
+  "sourceArchiveNote": "The frozen tag contains the verified pre-delivery record. This post-delivery sidecar adds the actual source tag and delivery metadata without changing runtime files."
 }
