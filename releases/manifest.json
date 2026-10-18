@@ -5,7 +5,7 @@
   "target": {
     "version": "0.8.0",
     "criterion": "delegated-worker-browser-computer-use-and-real-result-summary",
-    "delivered": false,
+    "delivered": true,
     "stage": "prerelease",
     "releaseByIterationCount": false
   },
@@ -14,11 +14,11 @@
     "version": "0.8.0",
     "iteration": 15,
     "stage": "prerelease",
-    "status": "verified",
+    "status": "released",
     "date": "2026-10-18",
-    "tag": null,
-    "sourceCommit": null,
-    "sourceRef": null,
+    "tag": "v0.8.0",
+    "sourceCommit": "52c4dd67962ae92fa2870b775dd505bafb8cd0f8",
+    "sourceRef": "refs/tags/v0.8.0",
     "checks": {
       "unit": {
         "status": "passed",
@@ -160,9 +160,16 @@
       {
         "kind": "macOS-arm64-dmg",
         "file": "OpenBot-0.8.0-arm64.dmg",
-        "status": "verified-local",
+        "status": "local-delivered",
         "sha256": "c2c21ed586614fed679b40683d5af72e21fcc2630053f05d4c6f124c58307f74",
         "bytes": 158117817
+      },
+      {
+        "kind": "source-archive",
+        "file": "OpenBot-0.8.0-source.zip",
+        "status": "local-delivered",
+        "sha256": "e95d29310002e3649beb5ce84b2ff91676e5174db7e59fe3e88db63b5e36726f",
+        "bytes": 4064321
       }
     ],
     "scope": "Mac arm64 local browser-worker prerelease: explicit API browser assignments on the receiving Bot own Chromium screen, its model/profile/Harness, six scoped tools and existing approval/takeover. Host-verifiable completion, real sourceTaskId and shared finite parent pre-allocation; text default stays tool-free. No OS desktop or remote expansion.",
@@ -200,7 +207,122 @@
       "host-confirmed conditions or observed read-only completion; unknown/unmet and exhausted budgets fail honestly",
       "real dispatch source task, shared finite parent pre-allocation and no quota refund on cancel/enqueue failure; unsafe parent conditions reject",
       "configuration and permission guards, durable results, no restart replay, and pre-upgrade full-backup downgrade boundary"
-    ]
+    ],
+    "deliveredAt": "2026-10-18T14:43:19.907128+00:00",
+    "delivery": {
+      "kind": "local",
+      "status": "delivered",
+      "directory": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/outputs/0.8.0-prerelease-15",
+      "assetsVerified": true,
+      "assets": [
+        {
+          "name": "OpenBot-0.8.0-app-tests.log",
+          "size": 5107,
+          "sha256": "14f3caac3bb2f430755e3d5d5b03d693c8bf93c3200256ed79a8ff720d4877da"
+        },
+        {
+          "name": "OpenBot-0.8.0-arm64.dmg",
+          "size": 158117817,
+          "sha256": "c2c21ed586614fed679b40683d5af72e21fcc2630053f05d4c6f124c58307f74"
+        },
+        {
+          "name": "OpenBot-0.8.0-chat-preview.png",
+          "size": 134322,
+          "sha256": "f4e863303e691800e82bd5dacf5a9cb67ae76cac3824c7ee759bb41bcc4ec141"
+        },
+        {
+          "name": "OpenBot-0.8.0-intent-tests.json",
+          "size": 9416,
+          "sha256": "5ab29cd971cee76cd81daa44b69ff75c294503a5f6c99193eeb0b413e9e90413"
+        },
+        {
+          "name": "OpenBot-0.8.0-jarvis-tests.json",
+          "size": 11699,
+          "sha256": "f2ef6238ecb48d9bdad9471db19261297b3d1a8670eafad63a8a8c3ef30c4603"
+        },
+        {
+          "name": "OpenBot-0.8.0-lifecycle-tests.json",
+          "size": 10623,
+          "sha256": "762647aacfc8e88ab007851fe359ae0cf6b3a4327b7cf15d08c520e21bf726bb"
+        },
+        {
+          "name": "OpenBot-0.8.0-live-initial-attempt.json",
+          "size": 4862,
+          "sha256": "dee655aa33170324b7cd706acc6e0583859ac9ee56b60cbf0fe69f98f3fd6800"
+        },
+        {
+          "name": "OpenBot-0.8.0-live-tests.json",
+          "size": 17565,
+          "sha256": "612fec81d996e63cfe42dcec9ae8b88954a0dbbd26fc6329e9e25f3b3745ef91"
+        },
+        {
+          "name": "OpenBot-0.8.0-live-worker-phase-tests.json",
+          "size": 11596,
+          "sha256": "3a014bcfbee50a7a55ee32b0505307fe4395c802f3d3467a102f52dbc5e46e9d"
+        },
+        {
+          "name": "OpenBot-0.8.0-notes.txt",
+          "size": 2362,
+          "sha256": "36b465fea90acf7cfc82b0389e490e51e9bfedc17757859880eb9f2a7b5fcc8a"
+        },
+        {
+          "name": "OpenBot-0.8.0-preview.png",
+          "size": 149813,
+          "sha256": "b567e7c6c345d9fd6d5c7f364841889a88342e345c24d08010fb6b0611e1560c"
+        },
+        {
+          "name": "OpenBot-0.8.0-prior-attempts.json",
+          "size": 6371,
+          "sha256": "47ab3e42c513a28ba61da96ce5850f575722e25986d8d7d09f34447ff056b5fb"
+        },
+        {
+          "name": "OpenBot-0.8.0-quickstart.md",
+          "size": 4492,
+          "sha256": "6345dfc72364094bcdf6491cd3746d7a6c4672ef20bac447386cc2917113f3c6"
+        },
+        {
+          "name": "OpenBot-0.8.0-source.zip",
+          "size": 4064321,
+          "sha256": "e95d29310002e3649beb5ce84b2ff91676e5174db7e59fe3e88db63b5e36726f"
+        },
+        {
+          "name": "OpenBot-0.8.0-unit-tests.log",
+          "size": 65990,
+          "sha256": "ab7596a94eebce17f93a903b10b83ca4ec62abe467b0c158f606d82b24360842"
+        },
+        {
+          "name": "OpenBot-0.8.0-upgrade-tests.json",
+          "size": 5278,
+          "sha256": "00244f9999f61ce7d3fd647c25a470c1cd4c2251d7b86b483b43032008ba598d"
+        },
+        {
+          "name": "OpenBot-0.8.0-upgrading.md",
+          "size": 6211,
+          "sha256": "8fc4d516ead60af7d6079975fe94a46f28030d5b9d4203d64844480db03e7b2d"
+        },
+        {
+          "name": "OpenBot-0.8.0-verification.json",
+          "size": 415282,
+          "sha256": "4611d49be4d5b38d6b64560e1fb4509ccf5f489d457d05f0f6bebb18b0c7afaa"
+        },
+        {
+          "name": "OpenBot-0.8.0-web-tests.log",
+          "size": 7054,
+          "sha256": "ae24c07d0735d1e68fab327f57e80c7cc74123aa1ec25ab3475d6831d7e29cdd"
+        },
+        {
+          "name": "OpenBot-0.8.0-worker-computer-use-tests.json",
+          "size": 40406,
+          "sha256": "b6f666bd2ec4736666a536ff6a715acd6cfcde488d7f4195c1b5fb4d152594e5"
+        },
+        {
+          "name": "OpenBot-0.8.0-SHA256SUMS.txt",
+          "size": 1946,
+          "sha256": "0fe074910210d41b728b0a3438496f3913de7609c3e6e06157ad04ce2fb9bbb9"
+        }
+      ],
+      "integration": "Isolated local0.8.0 release branch; concurrent WorkBuddy edits and all earlier outputs preserved."
+    }
   },
   "history": [
     {
@@ -2836,12 +2958,8 @@
     }
   ],
   "planning": {
-    "status": "in_progress",
-    "target": "0.8.0 delegated worker Computer Use prerelease",
-    "milestones": [
-      "worker-screen-execution",
-      "native-and-real-provider-acceptance",
-      "local-artifact-delivery"
-    ]
+    "status": "completed",
+    "target": "0.8.0 browser-worker prerelease delivered locally",
+    "milestones": []
   }
 }

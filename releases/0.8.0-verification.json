@@ -7,10 +7,10 @@
   "generatedAt": "2026-10-18T14:42:30.619689+00:00",
   "runtimeSourceCommit": "8ecdb3c475034a66060e3ee0d51b3079cd7c5859",
   "acceptanceHarnessCommit": "77971bd51e1e8f3998aee731925a4e270a0d2655",
-  "verifiedSourceCommit": "8ecdb3c475034a66060e3ee0d51b3079cd7c5859",
-  "sourceCommit": null,
-  "sourceRef": null,
-  "tag": null,
+  "verifiedSourceCommit": "52c4dd67962ae92fa2870b775dd505bafb8cd0f8",
+  "sourceCommit": "52c4dd67962ae92fa2870b775dd505bafb8cd0f8",
+  "sourceRef": "refs/tags/v0.8.0",
+  "tag": "v0.8.0",
   "sourceSha256": "e467deab9ddf8d1cbef515adcf8ae2ea5997648b36c8b5153f7d38cbe111ba66",
   "productionSha256": "74ea31aa2b4720cc816da314c860a447fe23c28b2d680a8280ef59ce1225e50b",
   "dmgSha256": "c2c21ed586614fed679b40683d5af72e21fcc2630053f05d4c6f124c58307f74",
@@ -6957,6 +6957,16 @@
       "status": "passed",
       "privateCredentialCount": 2,
       "appAsarLeakCount": 0
+    },
+    "sourceArchive": {
+      "status": "passed",
+      "privateCredentialCount": 2,
+      "sourceArchiveEntries": 199,
+      "archiveRuntimeFilesMatched": 48,
+      "leakCount": 0,
+      "scanMode": "exact private keys in every decoded ZIP file entry",
+      "sourceCommit": "52c4dd67962ae92fa2870b775dd505bafb8cd0f8",
+      "sourceArchiveSha256": "e95d29310002e3649beb5ce84b2ff91676e5174db7e59fe3e88db63b5e36726f"
     }
   },
   "evidence": {
@@ -7426,6 +7436,24 @@
     "webLog": {
       "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.8.0/ui-verification/smoke-web-final.log",
       "sha256": "ae24c07d0735d1e68fab327f57e80c7cc74123aa1ec25ab3475d6831d7e29cdd"
+    },
+    "taggedSource": {
+      "tag": "v0.8.0",
+      "sourceCommit": "52c4dd67962ae92fa2870b775dd505bafb8cd0f8",
+      "runtimeSourceCommit": "8ecdb3c475034a66060e3ee0d51b3079cd7c5859",
+      "preDeliveryVerificationSha256": "c2107b2f27e58c3745881c62b755be42670a0c91626049d091c5490971dec117",
+      "archiveSha256": "e95d29310002e3649beb5ce84b2ff91676e5174db7e59fe3e88db63b5e36726f",
+      "runtimeFilesMatched": 48,
+      "actualApp": {
+        "sourceSha256": "e467deab9ddf8d1cbef515adcf8ae2ea5997648b36c8b5153f7d38cbe111ba66",
+        "productionSha256": "74ea31aa2b4720cc816da314c860a447fe23c28b2d680a8280ef59ce1225e50b",
+        "runtimeFileCount": 48,
+        "dependencyCount": 87,
+        "asarSha256": "c2d3699b02cf5f22fbc6674494ce1f2bb10a031e69d32cdbc161664d42a3467b"
+      }
     }
-  }
+  },
+  "deliveryStatus": "local-delivered",
+  "sourceArchiveSha256": "e95d29310002e3649beb5ce84b2ff91676e5174db7e59fe3e88db63b5e36726f",
+  "sourceArchiveNote": "Source archive comes from the actual local tag and contains the tagged pre-delivery verification record. The external sidecar adds actual tag, archive hash and delivery provenance; runtime files exactly match the verified App."
 }
