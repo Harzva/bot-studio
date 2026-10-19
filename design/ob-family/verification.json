@@ -1,0 +1,267 @@
+{
+  "schema": "openbot.ob-family-verification/1",
+  "source": "renderer/openbot-brand.js",
+  "package": {
+    "svgAssets": 28,
+    "paletteCombinations": 24,
+    "reverseWhiteAssets": 4,
+    "masterExact": true
+  },
+  "assets": {
+    "allTransparent": true,
+    "allOneEvenOddPath": true,
+    "allHaveThreeCountersAndOutline": true,
+    "reverseWhiteExplicit": true,
+    "details": {
+      "ob-calm-amber.svg": {
+        "transparentBackground": true,
+        "onePath": true,
+        "evenOdd": true,
+        "countersAndOutline": true,
+        "whiteReverse": null
+      },
+      "ob-calm-brandblue.svg": {
+        "transparentBackground": true,
+        "onePath": true,
+        "evenOdd": true,
+        "countersAndOutline": true,
+        "whiteReverse": null
+      },
+      "ob-calm-coral.svg": {
+        "transparentBackground": true,
+        "onePath": true,
+        "evenOdd": true,
+        "countersAndOutline": true,
+        "whiteReverse": null
+      },
+      "ob-calm-green.svg": {
+        "transparentBackground": true,
+        "onePath": true,
+        "evenOdd": true,
+        "countersAndOutline": true,
+        "whiteReverse": null
+      },
+      "ob-calm-ink.svg": {
+        "transparentBackground": true,
+        "onePath": true,
+        "evenOdd": true,
+        "countersAndOutline": true,
+        "whiteReverse": null
+      },
+      "ob-calm-purple.svg": {
+        "transparentBackground": true,
+        "onePath": true,
+        "evenOdd": true,
+        "countersAndOutline": true,
+        "whiteReverse": null
+      },
+      "ob-calm-reverse-white.svg": {
+        "transparentBackground": true,
+        "onePath": true,
+        "evenOdd": true,
+        "countersAndOutline": true,
+        "whiteReverse": true
+      },
+      "ob-creative-amber.svg": {
+        "transparentBackground": true,
+        "onePath": true,
+        "evenOdd": true,
+        "countersAndOutline": true,
+        "whiteReverse": null
+      },
+      "ob-creative-brandblue.svg": {
+        "transparentBackground": true,
+        "onePath": true,
+        "evenOdd": true,
+        "countersAndOutline": true,
+        "whiteReverse": null
+      },
+      "ob-creative-coral.svg": {
+        "transparentBackground": true,
+        "onePath": true,
+        "evenOdd": true,
+        "countersAndOutline": true,
+        "whiteReverse": null
+      },
+      "ob-creative-green.svg": {
+        "transparentBackground": true,
+        "onePath": true,
+        "evenOdd": true,
+        "countersAndOutline": true,
+        "whiteReverse": null
+      },
+      "ob-creative-ink.svg": {
+        "transparentBackground": true,
+        "onePath": true,
+        "evenOdd": true,
+        "countersAndOutline": true,
+        "whiteReverse": null
+      },
+      "ob-creative-purple.svg": {
+        "transparentBackground": true,
+        "onePath": true,
+        "evenOdd": true,
+        "countersAndOutline": true,
+        "whiteReverse": null
+      },
+      "ob-creative-reverse-white.svg": {
+        "transparentBackground": true,
+        "onePath": true,
+        "evenOdd": true,
+        "countersAndOutline": true,
+        "whiteReverse": true
+      },
+      "ob-engineering-amber.svg": {
+        "transparentBackground": true,
+        "onePath": true,
+        "evenOdd": true,
+        "countersAndOutline": true,
+        "whiteReverse": null
+      },
+      "ob-engineering-brandblue.svg": {
+        "transparentBackground": true,
+        "onePath": true,
+        "evenOdd": true,
+        "countersAndOutline": true,
+        "whiteReverse": null
+      },
+      "ob-engineering-coral.svg": {
+        "transparentBackground": true,
+        "onePath": true,
+        "evenOdd": true,
+        "countersAndOutline": true,
+        "whiteReverse": null
+      },
+      "ob-engineering-green.svg": {
+        "transparentBackground": true,
+        "onePath": true,
+        "evenOdd": true,
+        "countersAndOutline": true,
+        "whiteReverse": null
+      },
+      "ob-engineering-ink.svg": {
+        "transparentBackground": true,
+        "onePath": true,
+        "evenOdd": true,
+        "countersAndOutline": true,
+        "whiteReverse": null
+      },
+      "ob-engineering-purple.svg": {
+        "transparentBackground": true,
+        "onePath": true,
+        "evenOdd": true,
+        "countersAndOutline": true,
+        "whiteReverse": null
+      },
+      "ob-engineering-reverse-white.svg": {
+        "transparentBackground": true,
+        "onePath": true,
+        "evenOdd": true,
+        "countersAndOutline": true,
+        "whiteReverse": true
+      },
+      "ob-master-amber.svg": {
+        "transparentBackground": true,
+        "onePath": true,
+        "evenOdd": true,
+        "countersAndOutline": true,
+        "whiteReverse": null
+      },
+      "ob-master-brandblue.svg": {
+        "transparentBackground": true,
+        "onePath": true,
+        "evenOdd": true,
+        "countersAndOutline": true,
+        "whiteReverse": null
+      },
+      "ob-master-coral.svg": {
+        "transparentBackground": true,
+        "onePath": true,
+        "evenOdd": true,
+        "countersAndOutline": true,
+        "whiteReverse": null
+      },
+      "ob-master-green.svg": {
+        "transparentBackground": true,
+        "onePath": true,
+        "evenOdd": true,
+        "countersAndOutline": true,
+        "whiteReverse": null
+      },
+      "ob-master-ink.svg": {
+        "transparentBackground": true,
+        "onePath": true,
+        "evenOdd": true,
+        "countersAndOutline": true,
+        "whiteReverse": null
+      },
+      "ob-master-purple.svg": {
+        "transparentBackground": true,
+        "onePath": true,
+        "evenOdd": true,
+        "countersAndOutline": true,
+        "whiteReverse": null
+      },
+      "ob-master-reverse-white.svg": {
+        "transparentBackground": true,
+        "onePath": true,
+        "evenOdd": true,
+        "countersAndOutline": true,
+        "whiteReverse": true
+      }
+    }
+  },
+  "interaction": {
+    "previewImages": 29,
+    "previewImagesLoaded": 29,
+    "sizeBoundsPx": {
+      "16": [
+        16,
+        16
+      ],
+      "20": [
+        20,
+        20
+      ],
+      "32": [
+        32,
+        32
+      ],
+      "44": [
+        44,
+        44
+      ]
+    },
+    "chineseShapeLabels": [
+      "原型",
+      "方正",
+      "舒展",
+      "紧凑"
+    ],
+    "darkSurfaceInkGridUsesReverseWhite": true,
+    "selectedExample": "舒展 · 紫色",
+    "darkSurfaceInkSelection": {
+      "hero": "svg/ob-master-reverse-white.svg",
+      "note": "墨色仅适用于浅色表面；深色表面请使用反白（#FFFFFF）。",
+      "allInkGridReverse": true
+    },
+    "reducedMotion": "Preview tested with prefers-reduced-motion: reduce; no transitions or animations are introduced.",
+    "fileProtocol": {
+      "loadedImages": 29,
+      "totalImages": 29,
+      "darkInkHero": "svg/ob-master-reverse-white.svg"
+    }
+  },
+  "screenshots": [
+    "screenshots/overview-light.png",
+    "screenshots/overview-dark.png",
+    "screenshots/verification-compact-light.png",
+    "screenshots/verification-compact-dark.png",
+    "screenshots/specimen-sheet.png"
+  ],
+  "notes": [
+    "Master geometry matches the incumbent product mark byte-for-byte at the path-data level.",
+    "The four silhouettes are separate geometry variants; color remains a separate asset choice.",
+    "Ink is explicitly light-surface only; dark preview and specimen guidance use per-shape reverse-white assets."
+  ]
+}

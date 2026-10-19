@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OpenBot OB 形态家族</title>
+  <style>
+    :root { color-scheme: light; --canvas: #f7f8fb; --surface: #fff; --surface-quiet: #f0f2f6; --ink: #24262b; --muted: #5b6470; --line: #d9dde5; --focus: #075bff; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; min-height: 100%; }
+    body { background: var(--canvas); color: var(--ink); font: 14px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif; }
+    body.dark { color-scheme: dark; --canvas: #17181b; --surface: #202226; --surface-quiet: #292b30; --ink: #f5f7fb; --muted: #b6bdc9; --line: #3a3d45; --focus: #74a4ff; }
+    main { width: min(1400px, calc(100% - 48px)); margin: 0 auto; padding: 48px 0 64px; }
+    header { display: flex; align-items: end; justify-content: space-between; gap: 24px; margin-bottom: 32px; }
+    h1 { margin: 0; font-size: clamp(28px, 4vw, 48px); line-height: 1.05; letter-spacing: -0.03em; }
+    .intro { max-width: 62ch; color: var(--muted); margin: 12px 0 0; }
+    .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+    .control-label { color: var(--muted); font-size: 12px; font-weight: 600; letter-spacing: .02em; }
+    select, button { font: inherit; }
+    select, .surface-button { min-height: 36px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); padding: 0 12px; }
+    button { cursor: pointer; }
+    button:focus-visible, select:focus-visible { outline: 3px solid color-mix(in srgb, var(--focus) 42%, transparent); outline-offset: 2px; }
+    .surface-button[aria-pressed="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+    .layout { display: grid; grid-template-columns: minmax(380px, 0.82fr) minmax(480px, 1.18fr); gap: 24px; align-items: start; }
+    .panel { border: 1px solid var(--line); background: var(--surface); border-radius: 14px; }
+    .detail { padding: 28px; }
+    .mark-stage { min-height: 284px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-quiet); }
+    .mark-stage img { width: min(100%, 340px); height: auto; display: block; }
+    .selected { margin: 18px 0 0; display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+    .selected strong { font-size: 18px; }
+    .selected span { color: var(--muted); font-variant-numeric: tabular-nums; }
+    .sizes { display: flex; align-items: end; gap: 18px; margin-top: 24px; }
+    .size-item { display: grid; justify-items: center; gap: 7px; color: var(--muted); font-size: 11px; }
+    .size-item img { display: block; width: var(--size); height: var(--size); }
+    .note { margin: 20px 0 0; color: var(--muted); min-height: 42px; }
+    .palette { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+    .color-button { display: inline-flex; align-items: center; gap: 8px; min-height: 34px; border: 1px solid var(--line); border-radius: 8px; padding: 0 10px; background: var(--surface); color: var(--ink); }
+    .color-button[aria-pressed="true"] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+    .swatch { width: 14px; height: 14px; border-radius: 50%; border: 1px solid color-mix(in srgb, var(--ink) 20%, transparent); }
+    .grid-wrap { overflow: hidden; }
+    .grid-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 20px 22px 14px; }
+    .grid-head h2 { margin: 0; font-size: 16px; }
+    .grid-head span { color: var(--muted); font-size: 12px; }
+    .specimen-grid { display: grid; grid-template-columns: 96px repeat(6, minmax(56px, 1fr)); border-top: 1px solid var(--line); }
+    .specimen-grid > div { min-height: 74px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); display: grid; place-items: center; }
+    .specimen-grid > div:nth-child(7n) { border-right: 0; }
+    .grid-label { padding: 8px; color: var(--muted); font-size: 12px; text-align: center; }
+    .grid-color { padding: 8px 4px; color: var(--muted); font-size: 11px; text-align: center; }
+    .grid-cell img { width: 56px; height: 36px; object-fit: contain; }
+    .grid-cell { background: var(--surface); }
+    footer { margin-top: 20px; color: var(--muted); font-size: 12px; }
+    @media (max-width: 900px) {
+      main { width: min(100% - 28px, 700px); padding-top: 28px; }
+      header { display: block; }
+      .controls { margin-top: 20px; }
+      .layout { grid-template-columns: 1fr; }
+      .specimen-grid { grid-template-columns: 72px repeat(6, minmax(44px, 1fr)); }
+      .grid-cell img { width: 44px; height: 32px; }
+      .grid-color { font-size: 10px; }
+    }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; animation: none !important; } }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div>
+        <h1>OpenBot OB 形态家族</h1>
+        <p class="intro">四个相连的 OB 轮廓、六种纯色方案，以及清晰的浅色/深色表面用法。三个孔洞保持透明，标志无需背景色块也能使用。</p>
+      </div>
+      <div class="controls" role="group" aria-label="Preview controls">
+        <label class="control-label" for="shape">形状</label>
+        <select id="shape" aria-label="Select OB shape">
+          <option value="master">原型</option><option value="engineering">方正</option><option value="creative">舒展</option><option value="calm">紧凑</option>
+        </select>
+        <span class="control-label">表面</span>
+        <button class="surface-button" type="button" data-surface="light" aria-pressed="true">浅色</button>
+        <button class="surface-button" type="button" data-surface="dark" aria-pressed="false">深色</button>
+      </div>
+    </header>
+
+    <section class="layout" aria-label="OB family preview">
+      <article class="panel detail">
+        <div class="mark-stage"><img id="hero" alt="当前 OpenBot OB 标志"></div>
+        <div class="selected"><strong id="selection-name">Master · Brand blue</strong><span id="selection-hex">#075BFF</span></div>
+        <div class="sizes" aria-label="当前标志的界面尺寸">
+          <div class="size-item"><img id="size-44" alt="" width="44" height="44" style="--size:44px"><span>44 px</span></div>
+          <div class="size-item"><img id="size-32" alt="" width="32" height="32" style="--size:32px"><span>32 px</span></div>
+          <div class="size-item"><img id="size-20" alt="" width="20" height="20" style="--size:20px"><span>20 px</span></div>
+          <div class="size-item"><img id="size-16" alt="" width="16" height="16" style="--size:16px"><span>16 px</span></div>
+        </div>
+        <p class="note" id="shape-note">Exact incumbent rounded OB silhouette.</p>
+        <div class="palette" id="palette" role="group" aria-label="选择 OB 颜色"></div>
+      </article>
+
+      <article class="panel grid-wrap">
+        <div class="grid-head"><h2>形状 × 颜色样本</h2><span>24 个透明 SVG 资产</span></div>
+        <div class="specimen-grid" id="specimen-grid"></div>
+      </article>
+    </section>
+    <footer id="surface-note">Ink is approved for light surfaces. On dark surfaces, use reverse white (#FFFFFF).</footer>
+  </main>
+  <script>
+    const colors = {
+      brandblue: { name: '品牌蓝', hex: '#075BFF' }, green: { name: '绿色', hex: '#087F5B' }, amber: { name: '琥珀', hex: '#B85C00' },
+      purple: { name: '紫色', hex: '#6842C5' }, coral: { name: '珊瑚', hex: '#C8454B' }, ink: { name: '墨色', hex: '#24262B' }
+    };
+    const shapes = {
+      master: { name: '原型', note: '当前产品使用的圆润 OB 轮廓。' }, engineering: { name: '方正', note: '方正肩线、明确转角与更稳的工程比例。' },
+      creative: { name: '舒展', note: '舒展的不对称曲线，保留一体相连的 OB 结构。' }, calm: { name: '紧凑', note: '更窄、更高、更安静的比例，适合紧凑界面。' }
+    };
+    const colorOrder = Object.keys(colors), shapeOrder = Object.keys(shapes);
+    let selectedColor = 'brandblue';
+    const $ = id => document.getElementById(id);
+    function file(shape, color) { return document.body.classList.contains('dark') && color === 'ink' ? `svg/ob-${shape}-reverse-white.svg` : `svg/ob-${shape}-${color}.svg`; }
+    function render() {
+      const shape = $('shape').value, color = colors[selectedColor];
+      const src = file(shape, selectedColor);
+      $('hero').src = src; $('hero').alt = `OpenBot ${shapes[shape].name} ${color.name}`;
+      for (const size of [44, 32, 20, 16]) $("size-" + size).src = src;
+      $('selection-name').textContent = `${shapes[shape].name} · ${color.name}`; $('selection-hex').textContent = color.hex; $('shape-note').textContent = shapes[shape].note;
+      $('surface-note').textContent = selectedColor === 'ink' && document.body.classList.contains('dark') ? '墨色仅适用于浅色表面；深色表面请使用反白（#FFFFFF）。' : '当前标志使用纯色填充，并保留三个透明孔洞。';
+      document.querySelectorAll('.color-button').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.color === selectedColor)));
+    }
+    function mountPalette() {
+      const palette = $('palette');
+      for (const id of colorOrder) {
+        const button = document.createElement('button'); button.className = 'color-button'; button.type = 'button'; button.dataset.color = id; button.setAttribute('aria-pressed', String(id === selectedColor));
+        button.innerHTML = `<span class="swatch" style="background:${colors[id].hex}"></span><span>${colors[id].name}</span>`;
+        button.addEventListener('click', () => { selectedColor = id; render(); }); palette.append(button);
+      }
+    }
+    function mountGrid() {
+      const grid = $('specimen-grid'); grid.replaceChildren(); grid.append(Object.assign(document.createElement('div'), { className: 'grid-label', textContent: '形状' }));
+      for (const id of colorOrder) grid.append(Object.assign(document.createElement('div'), { className: 'grid-color', textContent: colors[id].name }));
+      for (const shape of shapeOrder) {
+        grid.append(Object.assign(document.createElement('div'), { className: 'grid-label', textContent: shapes[shape].name }));
+        for (const color of colorOrder) { const cell = document.createElement('div'); cell.className = 'grid-cell'; const img = document.createElement('img'); img.src = file(shape, color); img.alt = `${shapes[shape].name} ${colors[color].name}`; cell.append(img); grid.append(cell); }
+      }
+    }
+    $('shape').addEventListener('change', render);
+    document.querySelectorAll('[data-surface]').forEach(button => button.addEventListener('click', () => { const dark = button.dataset.surface === 'dark'; document.body.classList.toggle('dark', dark); document.querySelectorAll('[data-surface]').forEach(item => item.setAttribute('aria-pressed', String(item === button))); mountGrid(); render(); }));
+    mountPalette(); mountGrid(); render();
+  </script>
+</body>
+</html>
