@@ -1238,3 +1238,12 @@ Native DSH E2E additionally checks safe default export, unsupported workbench re
 首次退出/并行观察重新打开旧App均被停止守卫拒绝，未覆盖正在运行实例；正常退出后重做全部校验。最终高级设置首次17项后菜单隐藏超时，原样复跑21/21，原因未证实，不改断言。共享临时目录/旧manifest8MiB等中间失败和pre-Meta包均保留，未推广。最终DMG b053a2049df4a6c570e15d49045b389024450b88e155f049bfaf630910f61464，ad-hoc本地预览未公证。
 
 汇总见dsh-core-verification.json，私有原件work/native-mainline-evidence/20261020-dsh-core；runtime归档c36e7716e769固定38文件与当前源逐项一致，原生交付回执明确不进入runtime包，避免构建引用循环。私人openbot-dsh保存底座和可复放消费端补丁，公有GitHub未推送，生产Node/Hub/微信/Android未部署；自定义Harness完整迁移、任意市场兼容、原生工作台组件和自动学习尚未交付。WorkBuddy/其他树WIP保留；agent-workspace已合DSH核心，后续整合沿此主线重验，不能回退Pi默认。
+
+
+## MARKET-ECOSYSTEM 统一资产架构（2026-10-20）
+
+用户补充模型、Harness、Bot、Fleet、Profile、Preset、工作台、Skill、CLI与控制的生态方向。本轮更新现有docs/markets.md，统一成一个资产目录、多分类、共同版本/依赖/装配/运行控制；补插件/工具作为实际能力提供者。Profile市场分发完整可移植模板，私人Profile实例留本机；Preset是受schema约束的局部参数变体，当前无通用API。Bot/Fleet是组合模板，安装生成独立实例，既有含记忆等数据的Fleet配置不能直接公开分发。控制台属于共同宿主，控件归工作台、执行能力归插件，市场声明不授予权限。
+
+复用DSH format1索引与prepare/admit/Profile/Workbench、现有Meta定义与恢复经验，明确通用目录/Profile安全格式/复合事务/原生工作台与市场UI为后续实现。架构示例不表示自动安装或迁移凭据，也不放开Meta v1对自定义DSH的拒绝。两个explorer只读核查底座/原生契约，其中独立文档复核无必须修正点。6个本地链接、diff-check、代码块检查、UI68/1inline守卫通过，运行source3c2456725保持。
+
+仅docs/markets.md与本日志，无运行代码/依赖/renderer/真实App/用户资料或生产服务变更，不占版本、不构建、不重复产品测试。private runtime及38文件归档未改，DSH实际安装回执仍指前轮冻结；没有推公有GitHub或改其他树。完整统一市场属于规划，不能把这次文档当成功能交付。
