@@ -1154,6 +1154,24 @@ function exePath() {
     await gpPage.evaluate(() => document.getElementById('primary-console').classList.contains('hidden')));
   await gpPage.close();
 
+  /* --- 发车前的花费量级：能算就算，算不出就明说 --- */
+  const cost = await page.evaluate(() => {
+    const read = (id) => { const el = document.getElementById(id); return { text: el.textContent, hidden: el.hidden }; };
+    window.OpenBotSpendUi.render({ tokens: 1200, rates: null });
+    const noPrice = read('composer-cost');
+    window.OpenBotSpendUi.render({ tokens: 1200, rates: { in: 2, out: 8 } });
+    const priced = read('composer-cost');
+    const jarvis = read('jarvis-cost');
+    window.OpenBotSpendUi.refresh();
+    return { noPrice, priced, jarvis };
+  });
+  check('发车前没填价格：明说估不出，不显示「约 ¥0」',
+    !cost.noPrice.hidden && /估不出/.test(cost.noPrice.text) && !/¥0/.test(cost.noPrice.text));
+  check('发车前填了价格：给量级，并写明回复是按 500 tokens 估的',
+    !cost.priced.hidden && /约 ¥/.test(cost.priced.text) && /500/.test(cost.priced.text));
+  check('同一句话也出现在贾维斯状态行（只剩对话时仍看得到）',
+    cost.jarvis.text === cost.priced.text && !cost.jarvis.hidden);
+
   await page.evaluate(() => localStorage.clear());
   await page.reload({ waitUntil: 'load' });
   await page.waitForTimeout(450);

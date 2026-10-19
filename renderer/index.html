@@ -666,6 +666,7 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
         <span class="jarvis-hint" id="jarvis-hint"></span>
         <span class="jarvis-usage" id="jarvis-usage" aria-live="off"></span>
         <span class="jarvis-budget" id="jarvis-budget" aria-live="off"></span>
+        <span class="jarvis-cost" id="jarvis-cost" aria-live="off" title="按上下文估算，真实花费看账本"></span>
         <div class="header-spacer"></div>
         <button type="button" class="btn" id="jarvis-expand" title="看机器人、任务、屏幕与审计">展开工作区</button>
         <button type="button" class="btn" id="jarvis-exit" title="回到完整界面">退出</button>
@@ -685,6 +686,7 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
               </div>
               <div class="composer-tools" role="toolbar" aria-label="输入与阅读布局">
                 <div class="composer-tools-actions"><button type="button" id="composer-expand" aria-controls="chat-input" aria-expanded="false">展开输入</button><button type="button" id="composer-focus" aria-pressed="false" title="临时收起左右侧栏，退出后恢复">专注对话</button></div>
+                <span class="composer-cost" id="composer-cost" aria-live="off"></span>
                 <span class="composer-hint">Enter 发送 · Shift+Enter 换行</span>
               </div>
             </div>
@@ -911,6 +913,7 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
 <script src="openbot-canvas.js"></script>
 <script src="openbot-board.js"></script>
 <script src="openbot-jarvis.js"></script>
+<script src="openbot-spend.js"></script>
 <script src="openbot-mobile.js"></script>
 <script src="openbot-primary-console.js"></script>
 
@@ -1242,6 +1245,8 @@ function applyConfigView(raw){
   cfg = next;
   state.bots.forEach(function(b){ invalidateRuntimeHealth(b, '模型配置已变化，请重新检测'); });
   syncFollowDefaultModels(previousModel, activeProfile());
+  // 价格变了，发车前的估算跟着变（这里是唯一能拿到新价格的地方）。
+  refreshComposerCost();
   return cfg;
 }
 function profileById(id){
@@ -4449,6 +4454,7 @@ function renderAll(){
   renderOrgDrawer();
   syncJarvis();
   renderMobileFirstScreen();
+  refreshComposerCost();
   save();
 }
 
@@ -4485,8 +4491,30 @@ function refreshUsage(){
   }).catch(function(){});
 }
 
-/* 贾维斯状态行：只报系统确实知道的事（在等授权、在干活、刚才没成），不编造进度。 */
-function syncJarvis(){
+/* 发车前的一句量级：上下文估算 token × 用户自己填的价格。
+   说法在 src/spend-view.js（与账本共用），DOM 在 renderer/openbot-spend.js；
+   这里只负责把数字凑齐：没有模型 / 没有价格 / 还没有上下文，都明说估不出，绝不显示「约 ¥0」。 */
+function composerCostInput(){
+  var b = activeBot();
+  if (!b || !b.model) return null;
+  var tokens = 0;
+  try { var ctx = CTX.assemble(chatView(b)); tokens = ctx && ctx.stats ? ctx.stats.tokens : 0; } catch (e) { tokens = 0; }
+  var p = providerForBot(b) || {};
+  var rates = { in: p.priceIn, out: p.priceOut };
+  if (rates.in == null && rates.out == null) rates = { in: cfg.priceIn, out: cfg.priceOut };
+  return { tokens: tokens, rates: rates };
+}
+var composerCostTimer = null;
+function refreshComposerCost(){
+  if (window.OpenBotSpendUi) window.OpenBotSpendUi.refresh();
+}
+/* 打字时不必每一键都重算上下文（长对话会卡）：停手 350ms 再算一次。 */
+function scheduleComposerCost(){
+  if (composerCostTimer) clearTimeout(composerCostTimer);
+  composerCostTimer = setTimeout(function(){ composerCostTimer = null; refreshComposerCost(); }, 350);
+}
+
+/* 贾维斯状态行：只报系统确实知道的事（在等授权、在干活、刚才没成），不编造进度。 */function syncJarvis(){
   if (!window.OpenBotJarvis) return;
   var b = activeBot();
   var on = jarvisOn();
@@ -5152,9 +5180,11 @@ function init(){
   $('#btn-send').addEventListener('click', function(){
     if (activePending()) stopStreaming(); else sendMessage();
   });
+  $('#chat-input').addEventListener('input', scheduleComposerCost);
   window.OpenBotChatLayout.init();
   window.OpenBotDialogs.init();
   if (window.OpenBotJarvis) window.OpenBotJarvis.init({ onToggle: setJarvis, onWorkspace: openOrgDrawer });
+  if (window.OpenBotSpendUi) window.OpenBotSpendUi.init({ read: composerCostInput });
   $('#chat-input').addEventListener('keydown', function(e){
     if (e.isComposing || e.keyCode === 229) return;
     if (e.key === 'Enter' && !e.shiftKey){ e.preventDefault(); if (!activePending()) sendMessage(); }
