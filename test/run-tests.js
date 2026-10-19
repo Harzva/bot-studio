@@ -51,6 +51,7 @@ const runSummaryTest = require('./run-summary.test');
 const onboardingTest = require('./onboarding.test');
 const sidebarGroupsTest = require('./sidebar-groups.test');
 const mobileFirstScreenTest = require('./mobile-first-screen.test');
+const primaryConsoleTest = require('./primary-console.test');
 const planTest = require('./plan.test');
 const buildPreflightTest = require('./build-preflight.test');
 
@@ -100,6 +101,7 @@ const buildPreflightTest = require('./build-preflight.test');
   all = all.concat(await onboardingTest.run());
   all = all.concat(await sidebarGroupsTest.run());
   all = all.concat(await mobileFirstScreenTest.run());
+  all = all.concat(await primaryConsoleTest.run());
   all = all.concat(await planTest.run());
   all = all.concat(await buildPreflightTest.run());
 
