@@ -58,13 +58,34 @@
     "note": "profile 已就位，但服务未以 --with-model 重启，因此本回执里模型调用仍为 0"
   },
   "evidence": {
-    "private": "~/Documents/Codex/2026-10-18/grok-bot/work/external-gateway-evidence/android-lan-wb-01/",
-    "files": ["android-pairing-verification.json", "phone-paired-webview.png", "phone-final-webview.png"],
+    "private": "~/Documents/Codex/2026-10-18/grok-bot/work/external-gateway-evidence/",
+    "pairing": "android-lan-wb-01/ → android-pairing-verification.json、phone-paired-webview.png、phone-final-webview.png",
+    "uiClick": "android-ui-click-wb-01/ → phone-typed.png、phone-scrolled.png、phone-resumed.png",
     "git": "不含截图与原始序列号"
   },
   "browserFixture": {
     "suite": "npm run test:android-mobile-ui",
     "result": "16/16 通过（新增 3 项：输入框随内容增高到上限、轮询重绘保留阅读位置、历史不再是 live region）",
     "boundary": "Chrome + 受控本地 API 夹具，不是 Android 真机证据"
+  },
+  "uiClickTest": {
+    "question": "在真机上真的点过界面了吗",
+    "answer": "点了。以下全部是在 ELP-AN00 上用 adb input 产生真实触摸与按键事件、再读回页面与夹具计数得到的，不是浏览器模拟。",
+    "boundary": "页面来自 127.0.0.1:18899 的本地夹具，经 adb reverse 到达手机；不经过 LAN TLS、不经过真实 Hub、不触发任何模型。因此它只证明「手机上的点击与渲染」，不能替换上面的 7/7 LAN 配对结论。",
+    "steps": [
+      { "name": "点「连接 Hub」进入对话页", "did": "adb shell input tap", "observed": "页面渲染 12 条历史 + 1 条 running；夹具 polls 0→13→42→55→61→76→87 持续增长" },
+      { "name": "点输入框弹出键盘并输入长交办", "did": "input tap 300 2340 后 input text", "observed": "输入框由 1 行增高到 6 行（约 150px 上限内），停止与发送按钮完整可见、无被键盘或底栏遮挡", "evidence": "android-ui-click-wb-01/phone-typed.png" },
+      { "name": "点发送", "did": "input tap 990 1438", "observed": "夹具 turns 12→13，界面出现「已交给主 Bot」；输入框回到单行空态", "evidence": "android-ui-click-wb-01/phone-resumed.png 里能看到刚发出的那条长交办与「执行中」" },
+      { "name": "滚到历史中部后等一轮轮询", "did": "滑动后静置 5 秒", "observed": "同一区域前后截图 diff 无差异，说明 1.6 秒一次的重绘没有把阅读位置拽回顶或底", "evidence": "android-ui-click-wb-01/phone-scrolled.png" },
+      { "name": "前后台切换后的恢复", "did": "KEYCODE_HOME 静置 6 秒，再 am start 回前台静置 5 秒", "observed": "夹具 polls 116 →（后台 6 秒）116 →（回前台 5 秒）120：后台不空转轮询，回前台自动接上；页面保留 13 条回合与刚发出的长交办，滚动位置不变，没有重新加载成空白", "evidence": "android-ui-click-wb-01/phone-resumed.png" }
+    ],
+    "failures": [
+      "第一次按无障碍标签找发送按钮没找到：WebView 把它暴露成 content-desc，dump 输出又被合并，最终改用截图坐标点击。这属于测试手法问题，不是页面缺陷；但说明「按钮只有 aria-label」在部分自动化路径上不易定位。"
+    ],
+    "notCovered": [
+      "真实 LAN TLS 下的同一套点击（上面的 7/7 已证明连接与撤销，但没有逐项点输入框、发送与滚动）",
+      "物理拔线、Mac 合盖、长时间后台（超过数十秒的 Doze）",
+      "横屏、分屏、超大字号与读屏 TalkBack 实机走查"
+    ]
   }
 }
