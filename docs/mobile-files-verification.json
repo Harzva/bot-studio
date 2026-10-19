@@ -1,9 +1,9 @@
 {
   "round": "MOBILE-FILES",
   "date": "2026-10-20",
-  "baseCommit": "eb1c9e1（FILE-VIEWER 收尾后）",
+  "baseCommit": "e8359e1（0.9.6 已安装后的树。本轮工作期间并行线完成 b1e586e 合并——把 FILE-VIEWER 的 0.9.5 经安全评审加固后并入 0.9.6 并安装：令牌换文件/关闭即吊销、每次取流重新校验路径（O_NOFOLLOW+固定 inode）、渲染/切原文 AbortController 防晚到覆盖；基线演进为 codex-parity/65 文件。本轮与其唯一文件重叠是 package.json，两方改动共存）",
   "feature": "文件能力上服务端：Node 暴露 Bot 空间文件列出/流式接口，Hub 预览层同源代理，android-preview 手机网页新增「文件」入口（MD 渲染 / HTML 禁脚本沙箱 / 图片 / 音视频 / 文本），手机点开即看",
-  "versionNote": "本轮不改应用版本、不出 DMG（先例 external-gateway 轮：未改 main.js/renderer，已安装 App 零变化；node/preview 是独立运行的服务）",
+  "versionNote": "本轮不改应用版本、不出 DMG：未改 main.js/renderer，本轮提交对已安装 App 零变化（安装 App 在本轮开始时已被并行线更新为 0.9.6，含加固版文件查看器——桌面侧文件浏览因此已随 0.9.6 落地）",
   "implementation": {
     "nodeApi": {
       "routes": [
@@ -21,17 +21,33 @@
       "wiring": "scripts/android-hub-preview.js：files 面在前、chat 面兜底的组合 handler（不匹配路径返回 false 链式落回）；mobileRoutes CSP 增加 media-src 'self' 与 frame-src 'self'"
     },
     "mobileWeb": {
-      "files": ["integrations/android-preview/web/index.html", "app.js", "styles.css"],
+      "files": [
+        "integrations/android-preview/web/index.html",
+        "app.js",
+        "styles.css"
+      ],
       "ui": "头部「文件」入口 → 按 Bot 分组的文件列表（kind 图标/大小/派单产物标记/未落盘标注）→ 查看器按类型分流：MD 渲染（复用 app.js 的 renderMarkdown，零依赖零 innerHTML）+ 看原文切换、HTML sandbox=\"\" iframe + 看源码、图片/音视频原生标签（playsinline）、文本 pre、PDF/未知给下载",
       "indexCsp": "index.html meta CSP 增加 media-src 'self'; frame-src 'self'",
       "seed": "android-hub-preview 首次建 home 时自动种 使用指南.md + 联调便签.txt，手机开箱有内容可看"
     }
   },
   "verification": {
-    "nodeFilesUnit": { "command": "node test/node-files.test.js", "result": "8/8（列表对账/令牌门槛/404/MIME/字节完整/Range 206+416/HTML+SVG CSP/穿越拒绝/bot 隔离）" },
-    "hubFilesUnit": { "command": "node --test test/hub-files-preview.test.js", "result": "6/6（真 Node+真 HubStore：列表汇总/401/受限账号隔离/内容与 Range 透传/404+400+参数严格/405）" },
-    "androidPreviewGroup": { "command": "npm run test:android-preview", "result": "42 项 37 过 5 skip 0 fail（含本轮新增 6 项）" },
-    "fullSuite": { "command": "npm test", "result": "938/938 通过（+8 node-files）" },
+    "nodeFilesUnit": {
+      "command": "node test/node-files.test.js",
+      "result": "8/8（列表对账/令牌门槛/404/MIME/字节完整/Range 206+416/HTML+SVG CSP/穿越拒绝/bot 隔离）"
+    },
+    "hubFilesUnit": {
+      "command": "node --test test/hub-files-preview.test.js",
+      "result": "6/6（真 Node+真 HubStore：列表汇总/401/受限账号隔离/内容与 Range 透传/404+400+参数严格/405）"
+    },
+    "androidPreviewGroup": {
+      "command": "npm run test:android-preview",
+      "result": "42 项 37 过 5 skip 0 fail（含本轮新增 6 项）"
+    },
+    "fullSuite": {
+      "command": "npm test",
+      "result": "938/938 通过（+8 node-files）"
+    },
     "liveSmoke": {
       "what": "真起 android-hub-preview（loopback HTTP），Chrome 手机视口 390×844（isMobile+hasTouch+iOS UA）：页内登录 → 文件列表 → MD 渲染 → 文本 → 注入 html/png 后重启 preview（模拟服务器上多出素材）→ HTML 沙箱（iframe sandbox 属性实采为空串）→ 图片 → Esc 关闭",
       "evidence": "native-mainline-evidence/20261020-mobile-files/（6 张截图 + smoke-result.json + smoke-script.js）",
