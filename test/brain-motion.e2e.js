@@ -83,7 +83,7 @@ async function inspectBuild() {
     const load = process.getBuiltinModule('module').createRequire(app.getAppPath() + '/package.json');
     const fs = load('fs'), path = load('path'), crypto = load('crypto'), files = {}, hash = value => crypto.createHash('sha256').update(value).digest('hex');
     const visit = name => { const p = path.join(app.getAppPath(), name); if (fs.statSync(p).isDirectory()) fs.readdirSync(p).sort().forEach(child => visit(name + '/' + child)); else files[name] = hash(fs.readFileSync(p)); };
-    ['main.js', 'preload.js', 'LICENSE', 'THIRD_PARTY_LICENSES.txt', 'src', 'renderer'].forEach(visit);
+    ['main.js', 'preload.js', 'LICENSE', 'THIRD_PARTY_LICENSES.txt', 'src', 'renderer', 'node', 'cloud-resources'].forEach(visit);
     const info = path.join(app.getAppPath(), 'build-info.json'), build = fs.existsSync(info) ? JSON.parse(fs.readFileSync(info)) : null, pkg = load(app.getAppPath() + '/package.json');
     return { version: app.getVersion(), packaged: app.isPackaged, executablePath: process.execPath, appPath: app.getAppPath(), userData: app.getPath('userData'),
       runtimeSha256: hash(JSON.stringify(files)), packageIdentity: { name: pkg.name, version: pkg.version, main: pkg.main, dependencies: pkg.dependencies }, sourceSha256: build?.sourceSha256 || null };

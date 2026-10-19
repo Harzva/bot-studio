@@ -490,22 +490,18 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
 
 /* ---- 贾维斯主脑活动反馈：只在真实执行时占位，不覆盖聊天 ---- */
 #brain-activity{
-  --brain-accent:var(--accent);
+  --brain-accent:var(--text-2);
   --brain-muted:var(--text-2);
-  --brain-glow:var(--accent-soft);
   display:flex;align-items:center;justify-content:center;gap:10px;
   flex:0 0 auto;width:100%;max-width:800px;min-height:47px;margin:0 auto;padding:8px 24px 1px;
   box-sizing:border-box;
   color:var(--brain-muted);transition:opacity .18s ease,color .18s ease;
 }
 #brain-activity[hidden]{display:none}
-#brain-activity[data-state="approval"]{--brain-accent:#b7791f;--brain-muted:var(--text-2);--brain-glow:rgba(183,121,31,.16)}
-#brain-activity[data-state="paused"]{--brain-accent:var(--text-2);--brain-muted:var(--text-3);--brain-glow:var(--border)}
-#brain-activity[data-state="dispatching"]{--brain-accent:#6b65c3;--brain-glow:rgba(107,101,195,.16)}
-#brain-activity[data-state="summarizing"]{--brain-accent:#4d8f76;--brain-glow:rgba(77,143,118,.16)}
-#brain-activity[data-state="waiting"]{--brain-accent:#9a7a36;--brain-glow:rgba(154,122,54,.14)}
+#brain-activity[data-state="approval"]{--brain-accent:#986512}
+#brain-activity[data-state="paused"]{--brain-muted:var(--text-3)}
+@media(prefers-color-scheme:dark){#brain-activity[data-state="approval"]{--brain-accent:#d8b264}}
 .brain-activity-visual{position:relative;display:grid;place-items:center;width:72px;height:34px;flex:0 0 72px;color:var(--brain-accent)}
-.brain-activity-visual::before{content:'';position:absolute;width:26px;height:26px;border:1px solid var(--brain-glow);border-radius:50%;box-shadow:0 0 14px var(--brain-glow);opacity:.9;transition:border-color .18s ease,box-shadow .18s ease}
 .brain-activity-svg{position:relative;z-index:1;width:72px;height:34px;overflow:visible}
 .brain-activity-wave{fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:3 7;opacity:.58}
 .brain-activity-wave-a{stroke-width:2;stroke-dasharray:2 6}
@@ -515,42 +511,30 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
 .brain-activity-label{font-size:12px;font-weight:600;color:var(--brain-accent);white-space:nowrap}
 .brain-activity-sub{font-size:11px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .brain-activity-workers{display:flex;align-items:center;min-width:0;min-height:24px;margin-left:2px;padding-left:10px;border-left:1px solid var(--border-soft);}
-.brain-activity-worker{position:relative;display:grid;place-items:center;width:24px;height:24px;margin-left:-4px;border:1px solid var(--border);border-radius:50%;background:var(--bg-panel);box-shadow:0 0 0 2px var(--bg);overflow:visible;}
+.brain-activity-worker{position:relative;display:grid;place-items:center;width:24px;height:24px;margin-left:2px;border:1px solid transparent;border-radius:50%;background:transparent;overflow:visible;}
 .brain-activity-worker:first-child{margin-left:0}
 .brain-activity-worker .ob-avatar{width:22px;height:22px}
-.brain-activity-worker[data-status="running"]{border-color:#5b9f82}
 .brain-activity-worker[data-status="approval"]{border-color:#b7791f}
-.brain-activity-worker[data-status="paused"]{border-color:var(--text-3)}
-.brain-activity-worker[data-status="queued"]{border-color:#8a83d2}
-.brain-activity-worker[data-status="done"]{border-color:#6aa889}
 .brain-activity-worker[data-status="failed"],.brain-activity-worker[data-status="canceled"],.brain-activity-worker[data-status="interrupted"]{border-color:var(--danger)}
 .brain-activity-worker-count{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:20px;margin-left:4px;color:var(--text-3);font-size:11px;white-space:nowrap}
 #brain-activity[data-state="planning"] .brain-activity-wave-a{animation:brainWave 2.4s ease-in-out infinite}
 #brain-activity[data-state="planning"] .brain-activity-wave-b{animation:brainWaveSoft 3.2s ease-in-out -.7s infinite}
-#brain-activity[data-state="planning"] .brain-activity-visual::before{animation:brainHalo 2.4s ease-in-out infinite}
 #brain-activity[data-state="dispatching"] .brain-activity-wave-a{animation:brainWave 1.8s ease-in-out infinite}
 #brain-activity[data-state="dispatching"] .brain-activity-wave-b{animation:brainWaveSoft 2.1s ease-in-out -.4s infinite}
-#brain-activity[data-state="dispatching"] .brain-activity-visual::before{animation:brainHalo 1.9s ease-in-out infinite}
 #brain-activity[data-state="thinking"] .brain-activity-wave-a{animation:brainWave 2.4s ease-in-out infinite}
 #brain-activity[data-state="thinking"] .brain-activity-wave-b{animation:brainWaveSoft 3.2s ease-in-out -.7s infinite}
-#brain-activity[data-state="thinking"] .brain-activity-visual::before{animation:brainHalo 2.4s ease-in-out infinite}
 #brain-activity[data-state="executing"] .brain-activity-wave-a{animation:brainWave 1.15s linear infinite}
 #brain-activity[data-state="executing"] .brain-activity-wave-b{animation:brainWaveSoft 1.7s linear -.35s infinite}
-#brain-activity[data-state="executing"] .brain-activity-visual::before{animation:brainHalo 1.3s ease-in-out infinite}
 #brain-activity[data-state="approval"] .brain-activity-wave-a{animation:brainWave 2.7s ease-in-out infinite}
 #brain-activity[data-state="approval"] .brain-activity-wave-b{animation:none;opacity:.24}
-#brain-activity[data-state="approval"] .brain-activity-visual::before{animation:brainHalo 2.7s ease-in-out infinite}
 #brain-activity[data-state="summarizing"] .brain-activity-wave-a{animation:brainWave 2.1s ease-in-out infinite}
 #brain-activity[data-state="summarizing"] .brain-activity-wave-b{animation:brainWaveSoft 2.8s ease-in-out -.8s infinite}
-#brain-activity[data-state="summarizing"] .brain-activity-visual::before{animation:brainHalo 2.2s ease-in-out infinite}
 #brain-activity[data-state="waiting"] .brain-activity-wave-a{opacity:.64;animation:brainWaveSoft 3.5s ease-in-out infinite}
 #brain-activity[data-state="waiting"] .brain-activity-wave-b{opacity:.2;animation:none}
-#brain-activity[data-state="waiting"] .brain-activity-visual::before{animation:brainHalo 3.5s ease-in-out infinite}
 #brain-activity[data-state="paused"] .brain-activity-wave-a{opacity:.72}
 #brain-activity[data-state="paused"] .brain-activity-wave-b{opacity:.18}
 @keyframes brainWave{0%,100%{stroke-dashoffset:0;transform:translateX(-1px)}50%{stroke-dashoffset:-18px;transform:translateX(1px)}}
 @keyframes brainWaveSoft{0%,100%{stroke-dashoffset:-8px;opacity:.2}50%{stroke-dashoffset:8px;opacity:.46}}
-@keyframes brainHalo{0%,100%{transform:scale(.84);opacity:.52}50%{transform:scale(1.08);opacity:1}}
 @media (max-width:560px){
   #brain-activity{padding-left:16px;padding-right:16px}
   .brain-activity-sub{display:none}
@@ -558,7 +542,6 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
 }
 @media (prefers-reduced-motion:reduce){
   #brain-activity *{animation:none!important;transition:none!important}
-  #brain-activity .brain-activity-visual::before{animation:none!important}
   #brain-activity[data-state="thinking"] .brain-activity-wave-a,
   #brain-activity[data-state="executing"] .brain-activity-wave-a{opacity:.85}
 }
@@ -2108,11 +2091,9 @@ function renderSidebar(){
       + '</div>';
   }).join('');
   if (state.orgMinimal === true && state.bots.length){
-    var workerText = hiddenWorkers ? hiddenWorkers + ' 个执行 Bot 在后台工作' : '执行 Bot 会在这里后台待命';
-    html += '<div class="jarvis-sidebar-note" role="status">'
-      + '<div class="jarvis-sidebar-note-title">贾维斯模式 · 主脑视图</div>'
-      + '<div class="jarvis-sidebar-note-sub">'+esc(workerText)+'</div>'
-      + '<button type="button" data-open-jarvis-work>展开工作与执行 Bot</button>'
+    var workerText = hiddenWorkers ? hiddenWorkers + ' 位伙伴' : '查看工作区';
+    html += '<div class="jarvis-sidebar-note">'
+      + '<button type="button" data-open-jarvis-work aria-label="查看工作区中的执行 Bot">'+esc(workerText)+'<span class="jarvis-work-chevron" aria-hidden="true"></span></button>'
       + '</div>';
   }
   var list = $('#bot-list');
@@ -2193,6 +2174,16 @@ function renderHeader(){
       e.preventDefault();
       if (!moreMenuOpen) setMoreMenu(true, true);
     }
+  });
+  $('#more-menu').addEventListener('keydown', function(e){
+    if (['ArrowDown','ArrowUp','Home','End'].indexOf(e.key) < 0) return;
+    e.preventDefault();
+    var items = Array.prototype.slice.call(this.querySelectorAll('.more-item'));
+    var index = items.indexOf(document.activeElement);
+    if (e.key === 'Home') index = 0;
+    else if (e.key === 'End') index = items.length - 1;
+    else index = (index + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+    items[index].focus();
   });
   $('#toggle-config').addEventListener('click', function(){
     if(document.body.dataset.chatFocus==='true'){window.OpenBotChatLayout.exitFocus();state.configOpen=true;}
@@ -3409,7 +3400,7 @@ function screenCardHtml(b){
 
   var meta = running
     ? esc(url) + (shots ? ' · 截图 ' + shots + ' 张' + (at ? ' · 最近 ' + timeAgo(at) : '') : ' · 还没截图')
-    : (err ? esc(err) : (bridge ? '每个 bot 一块独立沙箱（独立 cookie / 登录态）· 只放行 http / https' : '浏览器演示不打开网页、不调用本机窗口，也不会把截图写入本机'));
+    : (err ? esc(err) : (bridge ? '' : '浏览器演示不打开网页、不调用本机窗口，也不会把截图写入本机'));
 
   var preview = (st.shot && st.shot.dataUrl && st.previewVisible !== false)
     ? '<img id="scr-img" src="' + esc(st.shot.dataUrl) + '" alt="浏览器屏幕截图">'
@@ -3421,11 +3412,11 @@ function screenCardHtml(b){
     + '<div class="space-card-head"><span class="space-card-title">浏览器屏幕</span>'
     + '<span class="space-count"><span class="scr-dot ' + dot + '"></span><span id="scr-state">' + esc(stateText) + '</span>'
     + '<span class="screen-owner ' + (st.owner === 'human' ? 'human' : '') + '">' + (st.owner === 'human' ? '人工接管' : 'bot 控制') + '</span></span></div>'
-    + '<p class="screen-boundary">开启工具执行后 bot 可操作；你可随时接管。完整 OS 桌面暂不支持。</p>'
+    + '<p class="screen-boundary">每个 Bot 使用独立的浏览器，你可以随时接管。</p>'
     + '<div class="scr-body">'
     +   '<div class="scr-left">'
     +     '<div class="scr-url-row">'
-    +       '<input id="scr-url" placeholder="example.com 或 https://…" value="' + esc(url) + '"' + (bridge ? '' : ' disabled') + '>'
+    +       '<input id="scr-url" aria-label="网页地址" placeholder="输入网页地址…" value="' + esc(url) + '"' + (bridge ? '' : ' disabled') + '>'
     +       '<button id="scr-open"' + (bridge && !st.loading ? '' : ' disabled') + '>' + (st.loading ? '打开中…' : '打开') + '</button>'
     +     '</div>'
     +     '<div class="scr-meta' + (err ? ' err' : '') + '" id="scr-meta">' + meta + '</div>'
@@ -3433,7 +3424,6 @@ function screenCardHtml(b){
     +       '<button id="scr-shot"' + (running ? '' : ' disabled') + '>截图</button>'
     +       '<button id="scr-reload"' + (running ? '' : ' disabled') + '>重新载入</button>'
     +       '<button id="scr-look"' + (running && isLive() ? '' : ' disabled') + ' title="把这张截图交给已接入的模型读取">读取这张截图</button>'
-    +       '<button id="scr-reveal"' + (bridge ? '' : ' disabled') + '>截图文件夹</button>'
     +       '<button id="scr-close"' + (running ? '' : ' disabled') + '>关掉</button>'
     +       '<button id="scr-control"' + (controllable ? '' : ' disabled') + '>' + (st.owner === 'human' ? '交还 bot' : '接管') + '</button>'
     +       '<button id="scr-show"' + (running ? '' : ' disabled') + '>' + (st.windowVisible ? '隐藏操作窗' : '打开操作窗') + '</button>'
@@ -3446,6 +3436,8 @@ function screenCardHtml(b){
     +   '</div>'
     +   '<div class="scr-preview" id="scr-preview">' + preview + '</div>'
     + '</div>'
+    + '<details class="space-help"><summary>浏览器说明</summary><div>开启工具执行后，Bot 才能操作网页。各 Bot 的登录状态彼此隔离，支持 http / https 地址；暂不支持完整系统桌面。</div>'
+    + '<button class="btn" id="scr-reveal"'+(bridge?'':' disabled')+'>打开截图文件夹</button></details>'
     + '</div>';
 }
 
@@ -3458,28 +3450,29 @@ function renderSpace(){
   el.innerHTML =
     screenCardHtml(b)
     + '<div class="space-card">'
-      + '<div class="space-card-head"><span class="space-card-title">私有文件</span><span class="space-count">'+esc(b.files.length)+' 个</span></div>'
-      + '<div class="space-desc">这个 bot 自己的工作区，默认隔离。带「可读」的文件会在对话里 @ 到它时按需读进上下文。'+(!bridge?'浏览器演示只在当前页面内临时展示，不写入本机文件。':'')+'</div>'
+      + '<div class="space-card-head"><span class="space-card-title">私有文件</span><span class="space-count">'+(b.files.length?esc(b.files.length)+' 个':'')+'</span></div>'
+      + '<div class="space-desc">仅这个 Bot 可见。标记为「可读」的文件可在对话中 @ 引用。'+(!bridge?'浏览器演示仅临时保存。':'')+'</div>'
       + '<div class="space-list">'+(b.files.length ? b.files.map(fileRow).join('') : '<div class="space-empty">还没有文件</div>')+'</div>'
       + '<details class="space-create" id="file-create"><summary>添加文件</summary><div class="space-add"><input id="new-file" aria-label="文件名" placeholder="文件名，如 需求.md"><button id="add-file">添加</button><button id="import-file"'+(bridge?'':' disabled')+' title="从本机导入文本文件（桌面版）">导入</button></div></details>'
     + '</div>'
     + '<div class="space-card">'
-      + '<div class="space-card-head"><span class="space-card-title">私有技能</span><span class="space-count">'+esc(b.skills.length)+' 个</span></div>'
-      + '<div class="space-desc">只给这个 bot 用的人设技能，会作为技能卡进每次上下文；技能卡不是可执行工具。</div>'
+      + '<div class="space-card-head"><span class="space-card-title">私有技能</span><span class="space-count">'+(b.skills.length?esc(b.skills.length)+' 个':'')+'</span></div>'
+      + '<div class="space-desc">随对话使用的做事方法。技能卡不会直接执行工具。</div>'
       + '<div class="space-list">'+(b.skills.length ? b.skills.map(skillRow).join('') : '<div class="space-empty">还没有技能</div>')+'</div>'
       + '<details class="space-create" id="skill-create"><summary>添加技能</summary><div class="space-add"><input id="new-skill" aria-label="技能名" placeholder="技能名，如 查天气"><button id="add-skill">添加</button></div></details>'
     + '</div>'
     + '<div class="space-card">'
-      + '<div class="space-card-head"><span class="space-card-title">记忆</span><span class="space-count">画像 + '+esc(journal.length)+' 条 journal</span></div>'
-      + '<div class="space-desc">跨会话带上的长期记忆，每次都进上下文；摘要放不下时，靠它们保证连续性。</div>'
-      + '<textarea class="t mem-profile" id="mem-profile" placeholder="用户画像：他是谁、偏好什么、不要什么">'+esc(b.memory.profile)+'</textarea>'
+      + '<div class="space-card-head"><span class="space-card-title">记忆</span><span class="space-count">'+(journal.length?esc(journal.length)+' 条记录':'')+'</span></div>'
+      + '<div class="space-desc">保存偏好和重要约定，供这个 Bot 在后续对话中使用。</div>'
+      + '<details class="space-create memory-profile" id="profile-edit"><summary>偏好与背景<span class="profile-excerpt">'+esc(truncate(b.memory.profile,60))+'</span></summary>'
+      + '<textarea class="t mem-profile" id="mem-profile" aria-label="偏好与背景" placeholder="例如：称呼、回复习惯、需要记住的背景…">'+esc(b.memory.profile)+'</textarea></details>'
       + '<div class="space-list" id="mem-journal">'+(journal.length ? journal.slice(-5).map(function(j){
           return '<div class="space-item"><span class="nm">'+esc(j.text)+'</span><button class="mini del" data-del-journal="'+esc(j.id)+'">删除</button></div>';
-        }).join('') : '<div class="space-empty">还没有记录</div>')+'</div>'
+        }).join('') : '')+'</div>'
       + '<details class="space-create" id="journal-create"><summary>记录事件</summary><div class="space-add"><input id="new-journal" aria-label="事件内容" placeholder="记一条事件…"><button id="add-journal">记录</button></div></details>'
     + '</div>'
     + '<div class="space-card wide">'
-      + '<div class="space-card-head"><span class="space-card-title">共享空间</span><span class="space-count">所有 bot 可见 · '+esc(shared.files.length + shared.skills.length)+' 项</span></div>'
+      + '<div class="space-card-head"><span class="space-card-title">共享空间</span><span class="space-count">所有 Bot 可见'+(shared.files.length + shared.skills.length?' · '+esc(shared.files.length + shared.skills.length)+' 项':'')+'</span></div>'
       + '<div class="space-list">'
       + (shared.files.length || shared.skills.length
         ? shared.files.map(function(f){
@@ -3488,7 +3481,7 @@ function renderSpace(){
           + shared.skills.map(function(s){
             return '<div class="space-item"><span class="space-tag">技能</span><span class="nm">'+esc(s.name)+'</span><span class="space-count">来自 '+esc(s.from||'未知')+'</span><button class="mini" data-import-skill="'+esc(s.id)+'">引入</button><button class="mini del" data-remove-shared-skill="'+esc(s.id)+'">移除</button></div>';
           }).join('')
-        : '<div class="space-empty">共享空间还是空的。把上面任一项点「共享」，其他机器人就能看到。</div>')
+        : '<div class="space-empty">共享后的文件和技能会出现在这里。</div>')
       + '</div>'
     + '</div>';
 
@@ -3525,6 +3518,7 @@ function renderSpace(){
   var profile = $('#mem-profile');
   profile.addEventListener('input', function(e){
     b.memory.profile = e.target.value;
+    $('#profile-edit .profile-excerpt').textContent = truncate(b.memory.profile,60);
     save();
   });
 
@@ -3532,7 +3526,7 @@ function renderSpace(){
     var v = $('#new-journal').value.trim();
     if (!v){ toast('写点什么再记'); return; }
     b.memory.journal.push({ id: uid(), ts: now(), text: v });
-    save(); renderSpace(); toast('已记入 journal');
+    save(); renderSpace(); toast('已记入记忆');
   });
   $('#new-journal').addEventListener('keydown', function(e){ if (e.key === 'Enter'){ e.preventDefault(); $('#add-journal').click(); } });
 
@@ -4047,7 +4041,7 @@ function openContext(){
   $('#ctx-close').focus();
 }
 
-function closeContext(){ $('#ctx-mask').classList.add('hidden'); restoreFocus($('#header-more-toggle')); }
+function closeContext(){ $('#ctx-mask').classList.add('hidden'); restoreFocus($('#btn-more')); }
 
 /* ---------- 派单（常驻层 → 执行层） ---------- */
 var taskCache = [];      // 全组织任务缓存；主进程为准，这里只做展示
@@ -4294,7 +4288,7 @@ function openTaskModal(){
   $('#task-instruction').focus();
 }
 
-function closeTaskModal(){ $('#task-mask').classList.add('hidden'); restoreFocus($('#header-more-toggle')); }
+function closeTaskModal(){ $('#task-mask').classList.add('hidden'); restoreFocus($('#btn-more')); }
 
 function submitTask(){
   var b = activeBot();
@@ -6086,14 +6080,12 @@ function init(){
     for(var i=0;i<dialogs.length;i++){
       if(!$('#'+dialogs[i][0]).classList.contains('hidden')){e.preventDefault();dialogs[i][1]();return;}
     }
-    var more=$('#header-more');if(more && more.open){more.open=false;$('#header-more-toggle').focus();return;}
     closeOrgDrawer();
   });
   document.addEventListener('visibilitychange', function(){
     if (document.hidden){ clearTimeout(screenRefreshTimer); screenRefreshTimer = 0; }
     else { refreshScreenList(); }
   });
-  document.addEventListener('click',function(e){var more=$('#header-more');if(more && more.open && !more.contains(e.target))more.open=false;});
   window.addEventListener('beforeunload', flush);
 
   wireBridge();

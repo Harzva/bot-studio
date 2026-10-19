@@ -8,7 +8,7 @@
   var IDS=LEGACY_IDS.concat(FAMILY_IDS);
   var META={
     peek:{name:'门门',desc:'躲在门后，也一直在你身边',tone:'#2878f2'},
-    orbit:{name:'环环',desc:'接住你的想法，陪你转一转',tone:'#719be9'},
+    orbit:{name:'环环',desc:'安静听你说，认真把事做好',tone:'#719be9'},
     sprout:{name:'芽芽',desc:'慢慢长大，小事也认真',tone:'#7fb690'},
     pebble:{name:'石仔',desc:'稳稳当当，是个可靠的小家伙',tone:'#d5a36f'},
     wink:{name:'眨眨',desc:'有一点机灵，有一点小得意',tone:'#d78da9'},
@@ -45,10 +45,8 @@
       +'<g class="ob-peeker">'+feet(23,32,39)+body('M19 30c-3-7 1-15 8-16 4-.6 8 1 9 4v22H24c-6 0-9-2-9-5 0-2 1-4 4-5Z')
       +face(27,24,false)+path('ob-hand ob-peek-hand','M35 29q-5-1-5 2t5 2')+'</g>'
       +path('ob-portal-front','M39 23v16')+path('ob-portal-glint','M13 15q4-6 9-6'),
-    orbit:feet(19,30,39)+hands('M13 29q-5 0-5 4','M35 29q5-1 5-5')
-      +body('M12 27c0-8 5-14 12-14s12 6 12 14v5c0 6-5 9-12 9s-12-3-12-9Z')
-      +path('ob-orbit-band','M10 29C4 23 7 12 20 10s22 4 20 13')+path('ob-orbit-tip','M39 14l2 3-3 1')
-      +'<circle class="ob-accent-fill ob-orbit-moon" cx="11" cy="15" r="2.6"/>'+face(24,26,false),
+    orbit:body('M8 23C8 13 14 7 24 7c4 0 7 1 10 3l4-2v10c1.3 2.8 2 6 2 9v3c0 7-5 11-13 11h-6C13 41 8 37 8 30Z')
+      +'<g transform="translate(-6 -6) scale(1.25)">'+face(24,24,false)+'</g>',
     sprout:feet(19,29,39)+hands('M13 30q-5 0-5 3','M35 30q4-2 5 1')
       +path('ob-stem','M24 16V10')+path('ob-leaf ob-leaf-left','M23 13C13 15 11 8 12 7c6-2 11 1 11 6Z')+path('ob-leaf ob-leaf-right','M24 12C24 5 31 3 35 5c1 5-4 9-11 7Z')
       +body('M12 29c0-9 5-15 12-15s12 6 12 15c0 8-4 12-12 12s-12-4-12-12Z')
