@@ -8,6 +8,8 @@
 
 DSH 固定官方 `0.2.1-rc.2`，私人桥梁 runtime 为 `0.6.0`。底座以 Cordis 插件、能力与任务配置装配不同 Bot 的执行环境；模型网关、身份、授权、文件、任务和长期记忆由 OpenBot 继续持有。DeepSeek Harness 的选择不等于必须使用 DeepSeek 模型。
 
+[系统级 Memory 契约](system-memory.md)规定组织/共享/Bot 私有记忆由共同宿主服务授权，DSH 与 Pi 使用同一接口；四域核心已在独立分支实现，全路径接线与可选 Hy-Memory provider 尚待完成。
+
 | 责任 | 持有方 |
 | --- | --- |
 | 一轮模型与工具调度、已审核插件生命周期 | 默认 DSH；明确选择时使用 Pi 或兼容循环 |

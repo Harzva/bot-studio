@@ -1256,3 +1256,14 @@ Native DSH E2E additionally checks safe default export, unsupported workbench re
 路线按依赖设P0最小契约目录、P1单Bot可用闭环、P2单Bot扩展维护与最小工作台、P3Fleet事务、P4开放发布；每期列可核验门槛，不虚设日期。首期P0+P1只做精选Bot需要的最小类型，不先实现全部十类；同模板双实例隔离、权限/失败恢复/停止重启是门槛。配置/产物待恢复时禁止执行，第三方授权与工具副作用不冒称本地回退可撤销。市场状态按目标Bot/宿主/装配与权限修订验证，模型连通不证明整套能力。
 
 两个explorer只读挑战分期和产品导航，采纳P0范围过宽的唯一必须收紧点。6本地链接、代码块、diff-check、UI68/1inline守卫及运行输入source3c2456725保持检查通过。仅市场规划与本日志，不改renderer/src/package/runtime归档，不构建或触碰AGENT-WORKSPACE0.10.1推广窗口、App/用户home/生产服务和其他WIP，不占版本、无GitHub推送。此次交付仍是规划，首个市场可用版本待按P1门槛实现。
+
+
+## SYSTEM-MEMORY 系统契约（2026-10-20）
+
+用户要求核对腾讯 Hy-Memory 并设定组织/共享/独立的层级 Memory。新增system-memory.md，Agent内核和常驻Bot工程各窄链入。明确OpenBot宿主的MemoryService为统一权威：组织共同、空间共享、指定共享、Bot私有、Bot×空间私有是权限域，任务Context及事件/事实/经验/偏好是另一维度；上级管理不继承私人正文读取权。DSH仍为默认底座、Pi辅助，双方及CLI/插件通过同一服务，不把学习记忆混入可分发Profile。
+
+只读核对当前主线旧profile/journal、上下文、任务、摘要、渠道、CLI/ACP及Node路径，保留其尚未统一的事实。复用native-org-memory-core已提交13e6494的四域核心/持久store；0835227后的桌面接线由原负责人持有，本轮不修改或代其提交WIP。新增组织域语义、原始证据、有效期/冲突、显式发布、迁移和全路径治理按M0..M3列实施门槛，不能当成已安装能力。现有主Bot管理写权与读取权、私有来源不能删provenance后公开、完整群受众、退群/重入和撤权后上下文失效分别约束。
+
+官方Hy-Memory固定核验0afe787c95b64fd0f25f0eb9ba012fde3472f213/SDK2.0.4/Python>=3.9/Apache-2.0，适配为可选Python provider。L0仅user_id聚合，因此按授权域/代次由宿主铸造独立SDK user_id或存储；不能只用agent_id或meta/source隔离。输出回源读取权威正文，提炼先提候选，删除演化链头可能恢复旧前驱时仍受OpenBot墓碑约束；写入/查询/演化/重建前均核验数据、用途与LLM/embedding端点，lite不等于离线。当前无SDK接线/安装或真实数据处理。
+
+两项独立只读复核完成：修正已有组织模块名为organization，并补namespace的真实隔离键和embedding出站范围。Markdown本地链接/代码块/diff-check通过，UI68/1inline守卫及运行source3c2456725保持。此轮仅四个文档，无运行代码/依赖/renderer/版本/runtime归档/App/用户home/生产服务变更，不构建/启动/替换App，不触碰AGENT-WORKSPACE0.10.1安装窗口或其他WIP，不推GitHub。完整系统和Hy provider留待按契约接线验收。
