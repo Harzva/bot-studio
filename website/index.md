@@ -11,9 +11,12 @@ OpenBot 是开源常驻 Bot 工作台。你可以给每个 Bot 选择模型和 H
 
 ## 先选择运行方式
 
+先用自己的 Mac，需要多端访问或长期在线时再增加部署。每档需要准备什么，见[使用门槛与运行方式](/guide/requirements)。
+
 | 你的目标 | 从这里开始 | 当前状态 |
 | --- | --- | --- |
 | 先在自己的 Mac 上使用 | [本机快速开始](/guide/quickstart) | 已支持，Mac arm64 |
+| 手机连同一 Wi-Fi 下的 Mac | [Mac 作为 Bot 服务器](/guide/requirements#第二档-mac-就是你的-bot-服务器) | 产品目标，配对与手机任务入口尚未交付 |
 | 把执行放到自己的服务器 | [部署 Linux Node](/deployment/self-host) | 已支持，Docker 与独立浏览器 |
 | 连接已有云端节点 | [连接与网络](/deployment/network) | 已支持 SSH 隧道与节点令牌 |
 | 使用官方维护的运行环境 | [官方托管的边界](/deployment/hosted) | 规划中，尚未开放 |
@@ -58,4 +61,4 @@ curl --fail --silent --show-error   http://127.0.0.1:14718/api/v1/ping
 - **部署者**：[运行环境](/deployment/overview) → [Linux Node](/deployment/self-host) → [连接与网络](/deployment/network)。
 - **开发者**：[架构](/concepts/architecture) → [Harness](/guide/harness) → [API](/reference/node-api) → [参与贡献](/development/contributing)。
 
-账号登录、扫码配对、手机端与自动节点发现属于下一阶段的 Hub 方案。文档中的“规划中”不代表当前安装包已有对应功能。
+账号登录、扫码配对、手机端与自动节点发现属于下一阶段的 Hub 方案。Hub 可运行在用户自己的 Mac 或服务器上；手机同 Wi-Fi 连接 Mac 不以购买云服务器为前提。文档中的“规划中”不代表当前安装包已有对应功能。

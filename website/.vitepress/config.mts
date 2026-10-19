@@ -14,7 +14,7 @@ export default defineConfig({
     siteTitle: 'OpenBot',
     nav: [
       { text: '开发者文档', link: '/', activeMatch: '^/(guide|concepts|$)' },
-      { text: '云端部署', link: '/deployment/overview', activeMatch: '^/deployment/' },
+      { text: '部署与连接', link: '/deployment/overview', activeMatch: '^/deployment/' },
       { text: 'API 参考', link: '/reference/node-api', activeMatch: '^/reference/' },
       { text: '参与贡献', link: '/development/contributing', activeMatch: '^/development/contributing' },
       { text: 'v0.9.1', link: '/development/changelog', activeMatch: '^/development/changelog' }
@@ -22,6 +22,7 @@ export default defineConfig({
     sidebar: [
       { text: '开始使用', items: [
         { text: 'OpenBot 简介', link: '/' },
+        { text: '使用门槛与运行方式', link: '/guide/requirements' },
         { text: '本机快速开始', link: '/guide/quickstart' },
         { text: '接入你的模型', link: '/guide/models' }
       ] },

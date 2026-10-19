@@ -15,7 +15,7 @@ const executablePath = process.env.OPENBOT_DOCS_BROWSER || [
   '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'
 ].find(existsSync)
 assert(executablePath, 'Set OPENBOT_DOCS_BROWSER to an installed Chromium/Chrome executable')
-const routes = ['/', '/guide/quickstart', '/guide/models', '/guide/harness', '/guide/computer-use', '/guide/jarvis',
+const routes = ['/', '/guide/requirements', '/guide/quickstart', '/guide/models', '/guide/harness', '/guide/computer-use', '/guide/jarvis',
   '/deployment/overview', '/deployment/self-host', '/deployment/network', '/deployment/hosted', '/concepts/architecture',
   '/reference/node-api', '/reference/configuration', '/reference/errors', '/development/contributing', '/development/changelog']
 const checks = [], errors = [], failedRequests = [], documents = new Map()
@@ -40,7 +40,7 @@ try {
       links: Array.from(document.querySelectorAll('main a[href]'), el => el.href)
     })))
   }
-  pass('16 built documentation routes render with a title and heading')
+  pass(`${routes.length} built documentation routes render with a title and heading`)
   let anchors = 0
   for (const [from, document] of documents) for (const href of document.links) {
     const url = new URL(href)
