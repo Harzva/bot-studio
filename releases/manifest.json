@@ -14,11 +14,139 @@
     "version": "0.8.2",
     "iteration": 17,
     "stage": "prerelease",
-    "status": "candidate",
+    "status": "verified",
     "date": "2026-10-19",
-    "tag": null,
+    "tag": "v0.8.2",
     "sourceCommit": null,
-    "checks": {},
+    "checks": {
+      "brainStateUnit": {
+        "status": "passed",
+        "passed": 10,
+        "total": 10,
+        "evidence": {
+          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.8.2/verification/brain-state-tests.log",
+          "sha256": "a27780d01a3e8ba8d789481ef67c7704dbc3c8542fb2f245e24311c73ffddab8"
+        }
+      },
+      "uiUnit": {
+        "status": "passed",
+        "passed": 15,
+        "total": 15,
+        "evidence": {
+          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.8.2/verification/ui-unit-tests.log",
+          "sha256": "9cea5a51426dbaa4083596fba1e6d840cce3db9b7ccf87940631fc98e4042fc4"
+        }
+      },
+      "sourceOrchestration": {
+        "status": "passed",
+        "passed": 9,
+        "total": 9,
+        "modelRequests": 23,
+        "realProviders": false,
+        "evidence": {
+          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.8.2/verification/source-orchestration-attempt-1/orchestration-motion-receipt.json",
+          "sha256": "5235d982b5a7d3efd102d694d7a6efaad09fd3810d9f09e5ac1adc7eb11b5a3e"
+        }
+      },
+      "packagedOrchestration": {
+        "status": "passed",
+        "passed": 9,
+        "total": 9,
+        "modelRequests": 23,
+        "realProviders": false,
+        "syntheticGuardEvents": 3,
+        "evidence": {
+          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.8.2/verification/packaged-orchestration/orchestration-motion-receipt.json",
+          "sha256": "ffebdd0361115398eb48f9b45e647009b8d2e27706d98ef5ed395a19dde2e37a"
+        }
+      },
+      "packagedLifecycle": {
+        "status": "passed",
+        "passed": 8,
+        "total": 8,
+        "modelRequests": 14,
+        "realProviders": false,
+        "syntheticGuardEvents": 3,
+        "evidence": {
+          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.8.2/verification/packaged-brain-lifecycle/brain-motion-receipt.json",
+          "sha256": "97172ca3c10406f9aa781078e6dea3a5a42869c98c1ff5e05b4239fb603440b4"
+        }
+      },
+      "releaseIntegrity": {
+        "status": "passed",
+        "ok": true,
+        "version": "0.8.2",
+        "app": "/tmp/openbot-v082-build.eeWzmz5X//grokbot-build-1792368836/OpenBot-darwin-arm64/OpenBot.app",
+        "dmg": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.8.2-dev/dist/OpenBot-0.8.2-arm64.dmg",
+        "sourceSha256": "7aad0b8b39fadcff4facc84f3d6f05b407f64e2adc24c08040a3b57773af8e6e",
+        "dependencyCount": 87,
+        "productionSha256": "74ea31aa2b4720cc816da314c860a447fe23c28b2d680a8280ef59ce1225e50b",
+        "dmgSha256": "a336bec3ee01d610f7060c61c15b92507bbf7c1f7a237945b7394f4e0ad0ca9d",
+        "signature": "ad-hoc; not notarized",
+        "evidence": {
+          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.8.2/verification/release-check.log",
+          "sha256": "26bc7d13d1f0f6c28b054aa9eb35dfc5d085994c514558e8c9a92e288aa4e952"
+        }
+      },
+      "readOnlyDmg": {
+        "status": "passed",
+        "ok": true,
+        "version": "0.8.2",
+        "dmgSha256": "a336bec3ee01d610f7060c61c15b92507bbf7c1f7a237945b7394f4e0ad0ca9d",
+        "asarSha256": "3f13c464d1f832aec0914b5eca918d39a97fe8a0ef9e9f25bef5fee68a7a2e3d",
+        "readOnly": true,
+        "signatureVerified": true,
+        "applicationsEntry": true,
+        "evidence": {
+          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.8.2/verification/readonly-dmg.json",
+          "sha256": "83ce3c1e0a8bcd4f380d85a7597bfc5fc9f7ef23e4023441f5cda19b41bc2242"
+        }
+      },
+      "visual": {
+        "status": "reviewed",
+        "evidence": {
+          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.8.2/verification/packaged-orchestration/final-visual-review.json",
+          "sha256": "8cab4b6b4d6498cbe6701efc283f55387d1e0b224c5ba5ec62df15de6ce0edb0"
+        },
+        "scope": "Actual packaged native owned-fixture screenshots; separate synthetic helper checks are not real model execution."
+      },
+      "backendIdentity": {
+        "status": "passed",
+        "baseCommit": "9a6e5bf",
+        "fileCount": 41
+      },
+      "legacyWeb": {
+        "status": "failed",
+        "completedChecks": 45,
+        "passed": 43,
+        "failedAssertions": 2,
+        "remaining": "not_run",
+        "category": "legacy-web-fixture-outdated",
+        "migrationIncluded": false,
+        "evidence": {
+          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.8.2/verification/web-compat-attempt-1/classification.json",
+          "sha256": "60fa4abe15e9fc68b31597194b0db216916d0426eeb25dc5d11e6bea79c44cc1"
+        }
+      },
+      "viewHelper": {
+        "status": "passed",
+        "kind": "synthetic-headless-web-fixture",
+        "checks": {
+          "threeAvatarsPlusOverflow": true,
+          "dataBrainWorkerHook": true,
+          "workerStatusStylingHook": true,
+          "maliciousNameRenderedAsText": true,
+          "ariaIncludesWorkerNamesAndStatus": true,
+          "identicalRenderKeepsNodes": true,
+          "changedNameAvatarRefreshes": true,
+          "compactLayout": true,
+          "reducedMotion": true,
+          "quietUiPaletteObserved": true
+        },
+        "evidence": "../0.8.2/verification/ui/brain-view-helper-check.json",
+        "note": "Synthetic presentation contract checks; not real task execution. Earlier fixture diagnostics retained separately."
+      }
+    },
     "artifacts": [],
     "features": [
       "single brain activity feedback linked to real delegation and worker states",
@@ -28,7 +156,17 @@
     "publication": {
       "github": "deferred",
       "reason": "User requested local Git only."
-    }
+    },
+    "sourceRef": "refs/tags/v0.8.2",
+    "runtimeSourceCommit": "f1fbcf004073188b865961f1792e3db3f05dd0ba",
+    "sourceSha256": "7aad0b8b39fadcff4facc84f3d6f05b407f64e2adc24c08040a3b57773af8e6e",
+    "knownLimitations": [
+      "Legacy Web suite remains incompatible with the approved quiet UI; 43/45 completed checks after bounded adaptation, remainder not run.",
+      "Browser work screens remain local Chromium rather than a full OS desktop.",
+      "Ad-hoc signature; no Apple notarization."
+    ],
+    "verification": "releases/0.8.2-verification.json",
+    "priorAttempts": "releases/0.8.2-prior-attempts.json"
   },
   "history": [
     {
@@ -3177,7 +3315,8 @@
     }
   ],
   "planning": {
-    "status": "in_progress",
-    "target": "0.8.2 orchestration activity feedback"
+    "status": "completed",
+    "target": "0.8.2 orchestration feedback",
+    "note": "Scoped native/logic/packaging checks complete; known legacy Web failures retained. Local tag and artifacts recorded after delivery."
   }
 }

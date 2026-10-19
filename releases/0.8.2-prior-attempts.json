@@ -1,0 +1,76 @@
+{
+  "version": "0.8.2",
+  "paidRequests": 0,
+  "attempts": [
+    {
+      "id": "initial-legacy-web",
+      "status": "failed",
+      "category": "legacy-web-fixture-outdated",
+      "evidence": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.8.2/verification/ui/web-smoke.log",
+        "sha256": "aef7aefd9450e750a92bce9992b008b323a310ffeef3cf308f15f3011ffc8c16"
+      },
+      "reason": "Legacy suite requires a directly visible classic wink role; approved32+7 role picker folds classic roles."
+    },
+    {
+      "id": "bounded-legacy-web-adaptation",
+      "status": "failed",
+      "category": "legacy-web-fixture-outdated",
+      "completedChecks": 45,
+      "passedChecks": 43,
+      "failedChecks": [
+        "FAIL | 改人设后头部显示已设人设",
+        "FAIL | 自定义模型名称可编辑并显示"
+      ],
+      "unattemptedChecks": "Remaining legacy suite after private-file add/share step",
+      "fatal": {
+        "control": "[data-share-file]",
+        "reason": "Playwright direct click waits on pointer-events:none until parent .space-item is hovered/focused; approved quiet UI deliberately reveals secondary actions on region hover/focus.",
+        "productionEvidence": "renderer/openbot-quiet-ui.css:107-111"
+      },
+      "failedAssertionReasons": [
+        {
+          "check": "改人设后头部显示已设人设",
+          "reason": "Approved quiet UI intentionally hides header .hd-sub; renderer/openbot-quiet-ui.css:6."
+        },
+        {
+          "check": "自定义模型名称可编辑并显示",
+          "reason": "Same hidden secondary header copy; model control editable but old assertion requires its header text to be visible."
+        }
+      ],
+      "boundedAdaptation": {
+        "productionFilesChanged": [],
+        "fixtureFile": "test/smoke-web.js",
+        "changes": [
+          "Explicitly opens inspector appearance/classic roles and current 32+7 role structure",
+          "Default role follows approved pal-peek baseline",
+          "Settings navigate real general/model/data tabs",
+          "Inspector tools/connection/danger groups use real summary controls",
+          "Retains original model, permission, data isolation and no-fake-reply assertions",
+          "Writes checks.json to preserve partial progress on legacy FATAL"
+        ]
+      },
+      "rerun": false,
+      "reasonStopped": "Root requested bounded entry-point adaptation and honest outdated-suite classification instead of rebuilding all legacy UI assertions.",
+      "commandLogSha256": "f588135f1074849b254ce1ffba9bcdfca7629d5e9fa2275717bee69069ef8e60",
+      "evidence": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.8.2/verification/web-compat-attempt-1/command.log",
+        "sha256": "f588135f1074849b254ce1ffba9bcdfca7629d5e9fa2275717bee69069ef8e60"
+      },
+      "migrationIncludedInRelease": false,
+      "note": "Partial fixture patch retained in evidence; production UI and legacy test file baseline preserved. Remaining legacy tests not attempted."
+    },
+    {
+      "id": "synthetic-view-helper-callback",
+      "status": "failed",
+      "category": "test-fixture-failed",
+      "evidence": {
+        "path": "../0.8.2/verification/ui/brain-view-helper-check-attempt-2-callback.json",
+        "sha256": "d830f27c9b39ce8b2f1e8c84b45fad69c1764a9d914cec77c93e6b06b793903f"
+      },
+      "reason": "Avatar update callback assertion failed in synthetic fixture. Final helper contract check passed without changing production source; actual packaged native screens passed separately."
+    }
+  ],
+  "listedRawEvidencePreserved": true,
+  "retentionNote": "Initial helper diagnostic output remains in tool transcript; its file path was reused by visual agent before raw retention. Only attempt2 callback raw JSON and final helper JSON are claimed as preserved. All native and legacy Web receipts are retained."
+}

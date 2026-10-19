@@ -2,11 +2,11 @@
 
 OpenBot 是一个在本机运行的常驻 Bot 应用：**对话交办 → 授权执行 → 浏览器中查看或接管 → 找到结果与记录**。每个 Bot 有自己的身份、模型、Harness、记忆、对话和文件空间。
 
-当前开发 **0.8.2 协作动效候选（第17次迭代）**：主脑的一处反馈随真实梳理、分配、执行与结果汇总变化，并显示关联执行 Bot 的现有头像及状态。界面沿用已确认的0.8.1极简基线、矩阵和动态角色；最终验证与本地交付待完成。实际状态见[发布清单](releases/manifest.json)。
+当前版本 **0.8.2 协作动效预发布（第17次迭代）**：主脑的一行反馈随真实梳理、分配、执行与结果汇总变化，关联执行 Bot 的原有头像分别显示状态。只有本轮结果实际读回后才进入汇总。继续沿用0.8.1极简界面、矩阵和角色；验收及已知测试限制见[本轮记录](releases/0.8.2-verification.json)，实际交付见[发布清单](releases/manifest.json)。
 
 ## 五分钟开始
 
-本次界面集成位于 `codex/0.8.1-brain-motion`，统一产物放在仓库外 `outputs/OpenBot-0.8.1-unified-ui-20261018/`。此前的 `v0.8.1` 标签及 `outputs/0.8.1-prerelease-16/` 安装包属于历史交付，不会自动包含本次 UI；历史证据保留在[发布清单](releases/manifest.json)。Mac 安装、模型配置和首个受控网页任务见[快速开始](docs/quickstart.md)。现阶段验证范围为 **Apple 芯片 Mac、本机 Chromium 浏览器工作屏幕**；完整操作系统桌面和远程屏幕仍待实现。
+0.8.2 最终包已通过本轮原生协作与生命周期验收。本地交付使用 `v0.8.2` 与 `outputs/0.8.2-prerelease-17/`，包含已确认的极简界面、矩阵和角色。此前标签与产物保持冻结，校验值及实际状态见[发布清单](releases/manifest.json)。安装与配置见[快速开始](docs/quickstart.md)。当前支持 Apple 芯片 Mac 和本机 Chromium 浏览器工作屏幕。
 
 源码运行需要 Node.js 22.19+ 与 npm：
 
@@ -35,7 +35,7 @@ OPENBOT_USERDATA="$(mktemp -d "${TMPDIR:-/tmp}/openbot-dev.XXXXXX")" npm start
 
 ## 支持范围
 
-0.8.1 是可运行骨架上的界面维护预发布，1.0.0 留给后续正式版。完整市场、远程/跨机器屏幕、完整 OS 桌面、复杂组织调度和长期 L3/L4 验收不属于本轮承诺。架构与后续工作见[开发计划](docs/development-plan.md)及[待做](docs/todo.md)。
+0.8.2 是可运行骨架上的界面维护预发布，1.0.0 留给后续正式版。完整市场、远程/跨机器屏幕、完整 OS 桌面、复杂组织调度和长期 L3/L4 验收不属于本轮承诺。架构与后续工作见[开发计划](docs/development-plan.md)及[待做](docs/todo.md)。
 
 Mac 包使用 ad-hoc 签名，尚未 Apple 公证；按系统提供的打开流程处理，不要求关闭 Gatekeeper。API 凭据沿用本地0600配置文件，不是系统钥匙串；升级前备份应保护整个数据目录。
 
@@ -75,6 +75,6 @@ npm run test:release
 
 ## 版本与共创
 
-本地交付历史、校验值、已知失败见[发布清单](releases/manifest.json)、[CHANGELOG](CHANGELOG.md)和[版本规则](docs/versioning.md)。截至0.8.0的产物、标签和失败记录保持冻结；此前图标关系图开发候选已纳入0.6.0，不另算正式交付次数。
+本地交付历史、校验值、已知失败见[发布清单](releases/manifest.json)、[CHANGELOG](CHANGELOG.md)和[版本规则](docs/versioning.md)。截至0.8.1的产物、标签和失败记录保持冻结；此前图标关系图开发候选已纳入0.6.0，不另算正式交付次数。
 
 工程底座是[常驻 Bot 工程](docs/why-bot-engineering.md)：OpenBot 持有身份、记忆和责任边界，执行框架与模型保持可替换。贡献先围绕一条具体主线改进，复用现有模块，避免把内部能力变成更多用户按钮。自有代码使用 [MIT](LICENSE) 许可。
