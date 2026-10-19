@@ -1,0 +1,14 @@
+**
+!package.json
+!package-lock.json
+!LICENSE
+!THIRD_PARTY_LICENSES.txt
+!src/
+!src/**
+!node/
+!node/**
+!deploy/
+!deploy/node/
+!deploy/node/Dockerfile
+!deploy/node/Dockerfile.dockerignore
+!deploy/node/entrypoint.sh

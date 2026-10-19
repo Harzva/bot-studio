@@ -3,223 +3,219 @@
   "product": "OpenBot",
   "numberingScheme": "semver-with-actual-iterations-v2",
   "target": {
-    "version": "0.9.0",
-    "criterion": "self-hosted-browser-workers-with-truthful-results-and-explicit-control",
+    "version": "0.9.1",
+    "criterion": "real-cloud-browser-workers-restart-recovery-and-mac-takeover",
     "delivered": true,
     "stage": "prerelease",
     "releaseByIterationCount": false
   },
   "current": {
     "product": "OpenBot",
-    "version": "0.9.0",
-    "iteration": 18,
+    "version": "0.9.1",
+    "iteration": 19,
     "stage": "prerelease",
-    "status": "released-locally",
+    "status": "released-locally-and-deployed",
     "date": "2026-10-19",
-    "tag": "v0.9.0",
-    "sourceRef": "refs/tags/v0.9.0",
-    "sourceSha256": "ed453873220d5bd0d80158ffd78a57bc8e93e39f7dbecf2a4a82e3ac7ff3ccc6",
+    "tag": "v0.9.1",
+    "sourceRef": "refs/tags/v0.9.1",
+    "sourceSha256": "da8504ff2e843ab23cc818b4129c5a3997bf5a85ea5a6e85b70a717f15a5a69f",
     "checks": {
-      "unit": {
+      "cloudSource": {
         "status": "passed",
-        "passed": 864,
-        "total": 864,
         "evidence": {
-          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.0/verification/unit-frozen.log",
-          "sha256": "b0e379d2214e5173d00dedf6df92c4b7fd36d37b8ee844d3fef537effd50a498"
-        }
-      },
-      "remoteNative": {
-        "status": "passed",
+          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.1/verification/cloud-progress-source-final/cloud-node-receipt.json",
+          "sha256": "923c1f393f38f41034d24c74929a89ed27aa3389cd342199e698372e93c7e6e3"
+        },
         "passed": 7,
         "total": 7,
-        "modelRequests": 8,
-        "realProviders": false,
-        "evidence": {
-          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.0/verification/remote-node-packaged/remote-node-receipt.json",
-          "sha256": "02b7488a57db35521237ff7740ea895e28c046a2c13341cc97d2c49ac48c25a6"
-        }
+        "realProviders": false
       },
-      "localOrchestration": {
+      "cloudPackaged": {
         "status": "passed",
-        "passed": 9,
-        "total": 9,
-        "modelRequests": 23,
-        "realProviders": false,
         "evidence": {
-          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.0/verification/local-orchestration-packaged/orchestration-motion-receipt.json",
-          "sha256": "f5bb9b0e83777ac2c09c75a0bd44306d0d032ecf115b0e86e94813ec06dea3a0"
-        }
+          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.1/verification/cloud-progress-packaged-final/cloud-node-receipt.json",
+          "sha256": "ddbe716c34f8f180faf164047a14b9f19a32af82ebaba912c70cf2e61e1ca354"
+        },
+        "passed": 7,
+        "total": 7,
+        "realProviders": false
       },
-      "realBrowserAdapter": {
+      "cloudLifecycle": {
         "status": "passed",
-        "groups": 6,
         "evidence": {
-          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.0/verification/browser-adapter-frozen/results.json",
-          "sha256": "982eb6a0bf0847ed46f89f8d8bd5c74db7490cfcc7ded2a29580af097f929229"
-        }
-      },
-      "nodeRealBrowser": {
-        "status": "passed",
-        "bots": 2,
-        "harnesses": [
-          "legacy",
-          "pi"
-        ],
-        "confirmedAppliedActionsPerBot": 1,
-        "modelRequests": 4,
-        "realProviders": false,
-        "evidence": {
-          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.0/verification/node-execution-frozen/node-execution.json",
-          "sha256": "96d530ece9abee16f7aa78c5d91a982f55d48a8ea7ba71b94bd975edb70728a7"
-        }
-      },
-      "cli": {
-        "status": "passed",
+          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.1/verification/cloud-lifecycle-packaged-final/cloud-lifecycle-receipt.json",
+          "sha256": "644373c7db46c302c6a11b986edf83a5d1c10bad64aa1755e53b2a22771218ea"
+        },
         "passed": 3,
         "total": 3,
-        "evidence": {
-          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.0/verification/node-cli.json",
-          "sha256": "a0b91c1eea5130eff5a2979f646384a50f2b9aaaf6c320c7ec6caaef3868d04e"
-        }
+        "realProviders": false,
+        "physicalMacSleepTested": false
       },
-      "dialogLayout": {
+      "realProviders": {
         "status": "passed",
-        "passed": 50,
-        "total": 50,
-        "fixture": "browser DOM bridge fixture",
         "evidence": {
-          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.0/verification/ui-dialog/dialog-verification.json",
-          "sha256": "ab051958117ce4c00e6b06e3313a64ae9327236f47d8c474692e25f3d6520d5a"
-        }
+          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.1/verification/cloud-live-packaged/cloud-live-receipt.json",
+          "sha256": "93c602a9818ad18a0f6b4f7249ff72ceb3a747fe930047269dc3dea82c8fab37"
+        },
+        "passed": 4,
+        "total": 4,
+        "actualModelRequests": 7,
+        "maxModelRequests": 12,
+        "realProviders": true,
+        "automaticReruns": 0,
+        "appScope": "Before renderer-only progress fix; unchanged model/Node runtime separately fingerprinted; final native owned workflow repeats after fix."
       },
-      "chatLayout": {
+      "progressUnit": {
         "status": "passed",
+        "evidence": {
+          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.1/verification/progress-unit-final.log",
+          "sha256": "7f489e5419c810d19d369ab18ab93da1c4ab08b97d6ab0e53d0ec8ab29240ee5"
+        },
         "passed": 16,
-        "total": 16,
-        "fixture": "browser DOM bridge fixture",
+        "total": 16
+      },
+      "unit": {
+        "status": "passed",
         "evidence": {
-          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.0/verification/ui-layout/chat-layout-verification.json",
-          "sha256": "1bd0ff473bf05142c0b492995a789e266130a9fd825880af1fea57a10368e667"
+          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.1/verification/unit-final.log",
+          "sha256": "951e3754d5018ca43bbb8923ffcb5eee3321c50fbd50f904db2cc83707b99f23"
+        },
+        "passed": 864,
+        "total": 864
+      },
+      "linuxSandbox": {
+        "status": "passed",
+        "evidence": {
+          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.1/verification/linux-sandbox-final.json",
+          "sha256": "57b43f116ac98cdc76572e95c612e57d6e003f6d62777bb615ce4489466fab22"
         }
       },
-      "visual": {
-        "status": "passed-with-explicit-coverage-limits",
+      "profileCrashRecreate": {
+        "status": "passed",
         "evidence": {
-          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.0/verification/packaged-visual-review.json",
-          "sha256": "9cd709707a13cfc7f5c15b4e950af789eb184f27268d40122f68374f8a3346f2"
+          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.1/verification/browser-profile-crash-recreate-final.json",
+          "sha256": "4be3fc1357db7b478dacf8c1102423bd0767d4bef2d366cc1043bb93c153f8f3"
+        }
+      },
+      "instanceLock": {
+        "status": "passed",
+        "evidence": {
+          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.1/verification/container-instance-lock.json",
+          "sha256": "0442135073926c2cb913278f1a09368f8578a7db60d2f8cf8d9f70cd67cd8dfc"
         }
       },
       "release": {
         "status": "passed",
-        "runtimeFiles": 84,
-        "productionDependencies": 88,
         "evidence": {
-          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.0/verification/release-check.log",
-          "sha256": "f672ee2886c6808caa33435b452cd7d9b93c6725c29173c528d3f50a03f22835"
+          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.1/verification/release-check-final.log",
+          "sha256": "7f7441deb7cfda892df9a8cecb52411cda79a6c686c7acda6d7f664002eeecf5"
         }
       },
-      "readonlyDisk": {
+      "readonlyDmg": {
         "status": "passed",
         "evidence": {
-          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.0/verification/readonly-dmg.json",
-          "sha256": "bde6d171fcca287c2623db2504a82bd4d9b10a53c8be9bcc8ca8f8f7c975bac6"
+          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.1/verification/readonly-dmg-final.json",
+          "sha256": "6a9f74312445b5070bb832b51ddbf6c1a3b6a4b724de7d6b28c937e5deeb5967"
+        }
+      },
+      "visual": {
+        "status": "passed-with-static-coverage-limits",
+        "evidence": {
+          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.1/verification/final-visual-review.json",
+          "sha256": "4b82f8cfef4dd71d07bef96ff0a098060e6392357aa30a6275fec1f74ef6e75e"
+        }
+      },
+      "runtimeSource": {
+        "status": "passed",
+        "evidence": {
+          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.1/verification/server-runtime-source-final.json",
+          "sha256": "fa6010129ea9440f30cc4089b2a17eeff1016e1374c001379ea491869c5439be"
+        }
+      },
+      "containerPolicy": {
+        "status": "passed",
+        "evidence": {
+          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.1/verification/container-policy-final.json",
+          "sha256": "47f2c32e55d6a3bf4a7971fff3f585795713c6e477d47f077181a203d3194df3"
+        }
+      },
+      "existingServices": {
+        "status": "passed",
+        "evidence": {
+          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.1/verification/existing-services-final.json",
+          "sha256": "5a8c97550b8292dab92c805f5ed2a876b556001f875553fed7deb05a58302989"
         }
       },
       "credentialScan": {
         "status": "passed",
-        "matches": 0,
         "evidence": {
-          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.0/verification/credential-scan.json",
-          "sha256": "7e11d3a101fcff99670e021ce66928af049ffee74d8e43c85dc7b485bccebc07"
+          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.1/verification/credential-scan-final.json",
+          "sha256": "83e64fb8fdc21eee8b5525ac83f3bbb532c53318e869591ad3106c74afb2cce8"
         }
       },
-      "workspaceAndPackagedDependencies": {
+      "paidBatchApplicability": {
         "status": "passed",
         "evidence": {
-          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.0/verification/source-dependencies.json",
-          "sha256": "372fcced650adfe7b24e4d7260c84ed7ddefd0bd40266e2f8c58bdb68a61e970"
+          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.1/verification/paid-batch-applicability.json",
+          "sha256": "c1a605af43bbe24c53e9cc22cda930a0b3425b3e732f31703739a1542691574d"
         }
       },
-      "sourceArchive": {
+      "macInstall": {
         "status": "passed",
-        "runtimeFiles": 84,
         "evidence": {
-          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.0/verification/source-archive.json",
-          "sha256": "6b8d70c54caeda5e0fedb3e1d03a0f176c6366ed51447ac9203b806ec73d8a35"
+          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.1/verification/mac-install.json",
+          "sha256": "ac6c449658e59dce17e95ef01880d6e9d6530e079a5a3a660da4afb4250a4811"
+        }
+      },
+      "macSetup": {
+        "status": "passed",
+        "evidence": {
+          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.1/verification/mac-setup.json",
+          "sha256": "132f06d34bfad1f57f166151654737f6c865f1f0e0268ec725180430c0b70c84"
+        }
+      },
+      "legacyWeb": {
+        "status": "failed",
+        "scope": "Old avatar picker selector unavailable; suite stopped before progress checks; not counted as passed.",
+        "evidence": {
+          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.1/verification/tool-progress-smoke-web.log",
+          "sha256": "57897f563db389130cefa6cd3d5b18deaa4f7e0aab34e93d3698b94e5600ab7b"
+        }
+      },
+      "installedGui": {
+        "status": "passed",
+        "evidence": {
+          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.1/verification/mac-installed-ui.json",
+          "sha256": "521eaa66d66e8a6297daf4e84cef3bc0a4ac7288017c07186c197668dddd5d2a"
         }
       }
     },
-    "verification": "releases/0.9.0-verification.json",
-    "priorAttempts": "releases/0.9.0-prior-attempts.json",
+    "verification": "releases/0.9.1-verification.json",
+    "priorAttempts": "releases/0.9.1-prior-attempts.json",
     "delivery": {
-      "directory": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/outputs/0.9.0-prerelease-18",
-      "githubPublished": false,
-      "checksumFile": "OpenBot-0.9.0-SHA256SUMS.txt",
-      "checksumSha256": "b679bdc27495565c160bef5e8cd9bb524e74e477a27595ec7a92a0dfdcaa50fa"
+      "directory": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/outputs/0.9.1-prerelease-19",
+      "githubPublished": false
+    },
+    "deployment": {
+      "hostAlias": "wave-aliyun",
+      "release": "/opt/openbot/releases/0.9.1-a25b3a4b62ab",
+      "imageId": "sha256:e667ca834b107d4402d4a7dacfbdd946ff6d59fc21fd43517ae8551c8266d016",
+      "systemdService": "openbot-node.service",
+      "enabled": true,
+      "serverBinding": "127.0.0.1:4718",
+      "macNodeURL": "http://127.0.0.1:14718",
+      "macApp": "/Users/mac/Applications/OpenBot.app",
+      "modelCalls": 7,
+      "unrelatedServicesRestarted": false
     },
     "limitations": [
-      "No real Aliyun/Linux deployment or long-running residency acceptance in this iteration.",
-      "Browser screens only; no native OS desktop or isolated virtual machines.",
-      "One controller per node; disconnect pauses authorization/input gates, reconnect requires explicit handback.",
-      "Desktop direct chat stays local; node tasks use node-owned models, Harness and credentials.",
-      "Cross-host delegation from a parent with finite action rules or page postconditions is rejected before enqueue.",
-      "Fleet does not automatically transfer credentials, memories, files or live browser sessions.",
-      "macOS package uses ad-hoc signing and is not Apple notarized.",
-      "Packaged screenshot review covers quiet chat and summary layout; remote setting/preview controls have separate fixture/IPC coverage."
-    ],
-    "sourceCommit": "5a45896d88edfb74e272707ec02ea5f54f5acd54",
-    "assets": [
-      {
-        "file": "OpenBot-0.9.0-arm64.dmg",
-        "bytes": 161900640,
-        "sha256": "7aa2baf5096c65f73f0a1879207f6b11c18528479806ad75c3309df45c15c736"
-      },
-      {
-        "file": "OpenBot-0.9.0-evidence.zip",
-        "bytes": 4514047,
-        "sha256": "604e6f5c333e3763b4ed84c04b32d82b92cd4af0603e4f4dc6f8380d654b1c7e"
-      },
-      {
-        "file": "OpenBot-0.9.0-local-tests.json",
-        "bytes": 72535,
-        "sha256": "f5bb9b0e83777ac2c09c75a0bd44306d0d032ecf115b0e86e94813ec06dea3a0"
-      },
-      {
-        "file": "OpenBot-0.9.0-native-tests.json",
-        "bytes": 43447,
-        "sha256": "02b7488a57db35521237ff7740ea895e28c046a2c13341cc97d2c49ac48c25a6"
-      },
-      {
-        "file": "OpenBot-0.9.0-notes.txt",
-        "bytes": 1230,
-        "sha256": "168d364d0cd0a9fcb4422e4104f9230c74070b31447fab09883c9a0e3c491499"
-      },
-      {
-        "file": "OpenBot-0.9.0-preview.png",
-        "bytes": 68479,
-        "sha256": "b1789040f2cdedfa59600db18b1f2e9338e7574f46329eedb20661f115a34966"
-      },
-      {
-        "file": "OpenBot-0.9.0-prior-attempts.json",
-        "bytes": 1350,
-        "sha256": "ffaf2a3e716b1f5f026b729b81d08b0302fc9bfd024de844bc0ba259323bd371"
-      },
-      {
-        "file": "OpenBot-0.9.0-source.zip",
-        "bytes": 4703000,
-        "sha256": "6d1621664daabfa932a1884b897f079a1545e3cc1266687095f67829c3467267"
-      },
-      {
-        "file": "OpenBot-0.9.0-verification.json",
-        "bytes": 6238,
-        "sha256": "ad37ebcabf717ad8c0c5ec2dc2ea3f45c95b4844b181fb92c00aa79bfba58b0b"
-      },
-      {
-        "file": "OpenBot-0.9.0-visual-review.json",
-        "bytes": 4554,
-        "sha256": "9cd709707a13cfc7f5c15b4e950af789eb184f27268d40122f68374f8a3346f2"
-      }
+      "Browser screens only, not complete operating system desktops or virtual machines.",
+      "One control client per Node; reconnect and fresh explicit handback are required after authority loss.",
+      "Physical Mac lid closure and72-hour residency have not been tested.",
+      "Parent tasks with finite action rules or page postconditions cannot be delegated across hosts.",
+      "Hub, third-party login, device pairing, mobile client and automatic node discovery remain an unimplemented next-stage design.",
+      "The Mac package has an ad-hoc signature and is not Apple notarized.",
+      "Legacy broad web suite stopped on an obsolete hidden avatar selector; only relevant targeted and native workflows passed."
     ]
   },
   "history": [
@@ -3605,11 +3601,225 @@
         "sourceArchiveRuntimeVerified": true,
         "github": "deferred"
       }
+    },
+    {
+      "product": "OpenBot",
+      "version": "0.9.0",
+      "iteration": 18,
+      "stage": "prerelease",
+      "status": "released-locally",
+      "date": "2026-10-19",
+      "tag": "v0.9.0",
+      "sourceRef": "refs/tags/v0.9.0",
+      "sourceSha256": "ed453873220d5bd0d80158ffd78a57bc8e93e39f7dbecf2a4a82e3ac7ff3ccc6",
+      "checks": {
+        "unit": {
+          "status": "passed",
+          "passed": 864,
+          "total": 864,
+          "evidence": {
+            "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.0/verification/unit-frozen.log",
+            "sha256": "b0e379d2214e5173d00dedf6df92c4b7fd36d37b8ee844d3fef537effd50a498"
+          }
+        },
+        "remoteNative": {
+          "status": "passed",
+          "passed": 7,
+          "total": 7,
+          "modelRequests": 8,
+          "realProviders": false,
+          "evidence": {
+            "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.0/verification/remote-node-packaged/remote-node-receipt.json",
+            "sha256": "02b7488a57db35521237ff7740ea895e28c046a2c13341cc97d2c49ac48c25a6"
+          }
+        },
+        "localOrchestration": {
+          "status": "passed",
+          "passed": 9,
+          "total": 9,
+          "modelRequests": 23,
+          "realProviders": false,
+          "evidence": {
+            "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.0/verification/local-orchestration-packaged/orchestration-motion-receipt.json",
+            "sha256": "f5bb9b0e83777ac2c09c75a0bd44306d0d032ecf115b0e86e94813ec06dea3a0"
+          }
+        },
+        "realBrowserAdapter": {
+          "status": "passed",
+          "groups": 6,
+          "evidence": {
+            "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.0/verification/browser-adapter-frozen/results.json",
+            "sha256": "982eb6a0bf0847ed46f89f8d8bd5c74db7490cfcc7ded2a29580af097f929229"
+          }
+        },
+        "nodeRealBrowser": {
+          "status": "passed",
+          "bots": 2,
+          "harnesses": [
+            "legacy",
+            "pi"
+          ],
+          "confirmedAppliedActionsPerBot": 1,
+          "modelRequests": 4,
+          "realProviders": false,
+          "evidence": {
+            "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.0/verification/node-execution-frozen/node-execution.json",
+            "sha256": "96d530ece9abee16f7aa78c5d91a982f55d48a8ea7ba71b94bd975edb70728a7"
+          }
+        },
+        "cli": {
+          "status": "passed",
+          "passed": 3,
+          "total": 3,
+          "evidence": {
+            "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.0/verification/node-cli.json",
+            "sha256": "a0b91c1eea5130eff5a2979f646384a50f2b9aaaf6c320c7ec6caaef3868d04e"
+          }
+        },
+        "dialogLayout": {
+          "status": "passed",
+          "passed": 50,
+          "total": 50,
+          "fixture": "browser DOM bridge fixture",
+          "evidence": {
+            "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.0/verification/ui-dialog/dialog-verification.json",
+            "sha256": "ab051958117ce4c00e6b06e3313a64ae9327236f47d8c474692e25f3d6520d5a"
+          }
+        },
+        "chatLayout": {
+          "status": "passed",
+          "passed": 16,
+          "total": 16,
+          "fixture": "browser DOM bridge fixture",
+          "evidence": {
+            "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.0/verification/ui-layout/chat-layout-verification.json",
+            "sha256": "1bd0ff473bf05142c0b492995a789e266130a9fd825880af1fea57a10368e667"
+          }
+        },
+        "visual": {
+          "status": "passed-with-explicit-coverage-limits",
+          "evidence": {
+            "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.0/verification/packaged-visual-review.json",
+            "sha256": "9cd709707a13cfc7f5c15b4e950af789eb184f27268d40122f68374f8a3346f2"
+          }
+        },
+        "release": {
+          "status": "passed",
+          "runtimeFiles": 84,
+          "productionDependencies": 88,
+          "evidence": {
+            "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.0/verification/release-check.log",
+            "sha256": "f672ee2886c6808caa33435b452cd7d9b93c6725c29173c528d3f50a03f22835"
+          }
+        },
+        "readonlyDisk": {
+          "status": "passed",
+          "evidence": {
+            "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.0/verification/readonly-dmg.json",
+            "sha256": "bde6d171fcca287c2623db2504a82bd4d9b10a53c8be9bcc8ca8f8f7c975bac6"
+          }
+        },
+        "credentialScan": {
+          "status": "passed",
+          "matches": 0,
+          "evidence": {
+            "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.0/verification/credential-scan.json",
+            "sha256": "7e11d3a101fcff99670e021ce66928af049ffee74d8e43c85dc7b485bccebc07"
+          }
+        },
+        "workspaceAndPackagedDependencies": {
+          "status": "passed",
+          "evidence": {
+            "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.0/verification/source-dependencies.json",
+            "sha256": "372fcced650adfe7b24e4d7260c84ed7ddefd0bd40266e2f8c58bdb68a61e970"
+          }
+        },
+        "sourceArchive": {
+          "status": "passed",
+          "runtimeFiles": 84,
+          "evidence": {
+            "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.0/verification/source-archive.json",
+            "sha256": "6b8d70c54caeda5e0fedb3e1d03a0f176c6366ed51447ac9203b806ec73d8a35"
+          }
+        }
+      },
+      "verification": "releases/0.9.0-verification.json",
+      "priorAttempts": "releases/0.9.0-prior-attempts.json",
+      "delivery": {
+        "directory": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/outputs/0.9.0-prerelease-18",
+        "githubPublished": false,
+        "checksumFile": "OpenBot-0.9.0-SHA256SUMS.txt",
+        "checksumSha256": "b679bdc27495565c160bef5e8cd9bb524e74e477a27595ec7a92a0dfdcaa50fa"
+      },
+      "limitations": [
+        "No real Aliyun/Linux deployment or long-running residency acceptance in this iteration.",
+        "Browser screens only; no native OS desktop or isolated virtual machines.",
+        "One controller per node; disconnect pauses authorization/input gates, reconnect requires explicit handback.",
+        "Desktop direct chat stays local; node tasks use node-owned models, Harness and credentials.",
+        "Cross-host delegation from a parent with finite action rules or page postconditions is rejected before enqueue.",
+        "Fleet does not automatically transfer credentials, memories, files or live browser sessions.",
+        "macOS package uses ad-hoc signing and is not Apple notarized.",
+        "Packaged screenshot review covers quiet chat and summary layout; remote setting/preview controls have separate fixture/IPC coverage."
+      ],
+      "sourceCommit": "5a45896d88edfb74e272707ec02ea5f54f5acd54",
+      "assets": [
+        {
+          "file": "OpenBot-0.9.0-arm64.dmg",
+          "bytes": 161900640,
+          "sha256": "7aa2baf5096c65f73f0a1879207f6b11c18528479806ad75c3309df45c15c736"
+        },
+        {
+          "file": "OpenBot-0.9.0-evidence.zip",
+          "bytes": 4514047,
+          "sha256": "604e6f5c333e3763b4ed84c04b32d82b92cd4af0603e4f4dc6f8380d654b1c7e"
+        },
+        {
+          "file": "OpenBot-0.9.0-local-tests.json",
+          "bytes": 72535,
+          "sha256": "f5bb9b0e83777ac2c09c75a0bd44306d0d032ecf115b0e86e94813ec06dea3a0"
+        },
+        {
+          "file": "OpenBot-0.9.0-native-tests.json",
+          "bytes": 43447,
+          "sha256": "02b7488a57db35521237ff7740ea895e28c046a2c13341cc97d2c49ac48c25a6"
+        },
+        {
+          "file": "OpenBot-0.9.0-notes.txt",
+          "bytes": 1230,
+          "sha256": "168d364d0cd0a9fcb4422e4104f9230c74070b31447fab09883c9a0e3c491499"
+        },
+        {
+          "file": "OpenBot-0.9.0-preview.png",
+          "bytes": 68479,
+          "sha256": "b1789040f2cdedfa59600db18b1f2e9338e7574f46329eedb20661f115a34966"
+        },
+        {
+          "file": "OpenBot-0.9.0-prior-attempts.json",
+          "bytes": 1350,
+          "sha256": "ffaf2a3e716b1f5f026b729b81d08b0302fc9bfd024de844bc0ba259323bd371"
+        },
+        {
+          "file": "OpenBot-0.9.0-source.zip",
+          "bytes": 4703000,
+          "sha256": "6d1621664daabfa932a1884b897f079a1545e3cc1266687095f67829c3467267"
+        },
+        {
+          "file": "OpenBot-0.9.0-verification.json",
+          "bytes": 6238,
+          "sha256": "ad37ebcabf717ad8c0c5ec2dc2ea3f45c95b4844b181fb92c00aa79bfba58b0b"
+        },
+        {
+          "file": "OpenBot-0.9.0-visual-review.json",
+          "bytes": 4554,
+          "sha256": "9cd709707a13cfc7f5c15b4e950af789eb184f27268d40122f68374f8a3346f2"
+        }
+      ]
     }
   ],
   "planning": {
-    "status": "completed",
-    "target": "0.9.0 self-hosted browser execution",
-    "note": "Local prerelease with separate-process acceptance. Real cloud/Linux and long-term operation remain unverified; GitHub deferred."
+    "status": "planned",
+    "target": "Cloud connection wizard and self-hosted Hub",
+    "document": "docs/cloud-onboarding.md",
+    "note": "Not implemented in0.9.1; Hub+Node may share the user server, QR first connection, optional official directory later."
   }
 }

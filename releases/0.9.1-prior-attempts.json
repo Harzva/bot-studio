@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "version": "0.9.1",
+  "paidBatchAutomaticReruns": 0,
+  "attempts": [
+    {
+      "id": "lifecycle-fixture-json-shape",
+      "status": "failed",
+      "evidence": "../0.9.1/verification/cloud-lifecycle-packaged-attempt1/cloud-lifecycle-receipt.json",
+      "passed": 0,
+      "total": 3,
+      "classification": "test reader expected an array; persisted document is {version,tasks}",
+      "resolution": "Corrected only new lifecycle test reader; preserved failed evidence, final lifecycle rerun separately."
+    },
+    {
+      "id": "terminal-worker-progress",
+      "status": "visual-defect-confirmed",
+      "evidence": "../0.9.1/verification/cloud-live-packaged/cloud-live-dom.txt",
+      "classification": "Quiet renderer retained worker paused/final events after authoritative task done; final fallback said running. Real execution/summary batch still passed 4/4 with7 actual requests.",
+      "resolution": "Keep event run/task ownership, clear only matching terminal progress, filter late stale events. Six targeted regressions plus final native owned cloud workflow; no paid rerun."
+    },
+    {
+      "id": "cloud-profile-random-hostname",
+      "status": "failed",
+      "evidence": "../0.9.1/verification/cloud-progress-source/cloud-node-receipt.json",
+      "passed": 2,
+      "total": 7,
+      "classification": "Chromium profile SingletonLock pointed at retired random container hostname. Both screen_open operations returned SCREEN_CLOSED before page requests.",
+      "resolution": "Persistent dedicated hostname plus exclusive instance flock and startup removal of only transient Chromium symlinks."
+    },
+    {
+      "id": "fixed-hostname-only-crash-recreate",
+      "status": "failed",
+      "evidence": "current Codex tool transcript; no standalone raw file was produced",
+      "classification": "Two actual Chromium contexts were killed with the whole QA container. Same-hostname recreated profile launch timed out at15s; hostname alone did not handle stale singleton/PID reuse.",
+      "resolution": "Entrypoint flock held across Node exec; clear only transient symlinks after exclusive lock. Final forced crash/recreate verifies both real profiles reopen and persistent per-Bot cookies remain isolated."
+    },
+    {
+      "id": "legacy-web-avatar-selector",
+      "status": "failed",
+      "evidence": "../0.9.1/verification/tool-progress-smoke-web.log",
+      "classification": "Existing broad web smoke timed out at hidden old avatar selector before reaching progress logic.",
+      "resolution": "No unrelated layout or legacy test rewrite; broad web suite is not counted as passed. Targeted state tests and final native workflow provide this change coverage."
+    },
+    {
+      "id": "initial-browser-sandbox-diagnostics",
+      "status": "failed-development-probes",
+      "evidence": "server private /var/lib/openbot-deploy/sandbox-smoke-* logs",
+      "classification": "All-capabilities-dropped browser failed namespace chroot; separate diagnostic without writable HOME also failed.",
+      "resolution": "Ordinary uid10001, only SYS_CHROOT bounding capability, upstream seccomp unchanged, no-new-privileges. Final chrome://sandbox reports Namespace/PID/Network/Seccomp enabled; effective/permitted capabilities zero."
+    },
+    {
+      "id": "deployment-receipt-inspect-race",
+      "status": "failed-receipt-only",
+      "evidence": "../0.9.1/verification/stable-hostname-migration.json",
+      "classification": "Immediately after systemd start, untyped docker inspect selected the same-name network before the container existed. Deployment had already completed.",
+      "resolution": "Waited for explicit --type container and read back actual hostname/image. No repeat destructive deployment."
+    }
+  ]
+}

@@ -2358,7 +2358,10 @@ function appendToolUi(b, target){
   eventOwners.forEach(function(owner){
     var events = toolEventsByBot[owner.id] || [];
     if (state.showToolDetails === true) events = events.slice(-8);
-    else if (state.showProgress === true && events.length) events = [events[events.length - 1]];
+    else if (state.showProgress === true){
+      events = events.filter(function(ev){ return toolProgressIsActive(owner.id, ev); });
+      if (events.length) events = [events[events.length - 1]];
+    }
     else events = [];
     events.forEach(function(ev){ eventEntries.push({ bot:owner, event:ev }); });
   });
@@ -4207,6 +4210,7 @@ function onTaskUpdate(p){
   recordTask(t, true);
   if (['done','failed','canceled','cancelled','interrupted','stopped'].indexOf(String(t.status || '').toLowerCase()) >= 0){
     [t.runId, t.actionRunId, t.actionTaskId, t.id].filter(Boolean).forEach(function(id){ delete brainPausedRuns[String(id)]; });
+    clearToolProgress(t.botId, t);
   }
   syncBrainActivity();
 
@@ -5246,14 +5250,39 @@ function pendingFromEvent(p){
 
 function toolEventLabel(ev){
   var kind = String((ev && (ev.kind || ev.type || ev.event)) || 'tool');
-  var labels = { call:'调用工具', result:'工具完成', denied:'工具被拒绝', paused:'工具已暂停', resumed:'工具已恢复', approval:'等待授权', completion:'完成核查' };
+  var labels = { call:'调用工具', result:'工具完成', final:'工具完成', denied:'工具被拒绝', paused:'工具已暂停', resumed:'工具已恢复', approval:'等待授权', completion:'完成核查' };
   return labels[kind] || '工具事件';
 }
 
 function progressEventLabel(ev){
   var kind = String((ev && (ev.kind || ev.type || ev.event)) || 'tool');
-  var labels = { denied:'未获授权', paused:'已暂停', resumed:'已继续', approval:'等待你的确认', completion:'正在确认结果', result:'这一步已处理' };
+  var labels = { denied:'未获授权', paused:'已暂停', resumed:'已继续', approval:'等待你的确认', completion:'正在确认结果', result:'这一步已处理', final:'已完成' };
   return labels[kind] || '正在处理';
+}
+
+function toolProgressMatches(ev, scope){
+  if (!ev || !scope || (ev.botId && scope.botId && ev.botId !== scope.botId)) return false;
+  // A queued task's explicit source id is stronger than a coincident run id.
+  if (ev.sourceTaskId && scope.status && scope.id) return String(ev.sourceTaskId) === String(scope.id);
+  var keys = ['streamId','runId','sourceTaskId','taskId','actionTaskId','actionRunId'];
+  var ids = [scope.id].concat(keys.map(function(key){ return scope[key]; })).filter(Boolean).map(String);
+  return keys.some(function(key){ return ev[key] && ids.indexOf(String(ev[key])) >= 0; });
+}
+
+function clearToolProgress(botId, scope){
+  if (state.showToolDetails === true) return;
+  // Another task or a newer chat round can be using the same Bot.
+  var events = (toolEventsByBot[botId] || []).filter(function(ev){ return !toolProgressMatches(ev, scope); });
+  if (events.length) toolEventsByBot[botId] = events;
+  else delete toolEventsByBot[botId];
+}
+
+function toolProgressIsActive(botId, ev){
+  var turn = pendingFor(botId);
+  if (turn && toolProgressMatches(ev, turn)) return true;
+  // Late tool events remain available in details, but cannot revive a task's
+  // quiet progress after its authoritative task:update has reached terminal.
+  return taskCache.some(function(task){ return task.botId === botId && taskActive(task) && toolProgressMatches(ev, task); });
 }
 
 function safeToolSummary(ev){
@@ -5345,7 +5374,9 @@ function showToolEvent(ev){
   // 审批卡本身承担等待/结果展示，避免把 approval 事件再堆成一条聊天记录。
   if (!/approval[-_]?resolved|^approval$/i.test(eventKind)) {
     var list = toolEventsByBot[botId] || (toolEventsByBot[botId] = []);
-    list.push({ kind:eventKind || 'tool', summary:safeToolSummary(ev), ts:ev.ts || now() });
+    var entry = { kind:eventKind || 'tool', summary:safeToolSummary(ev), ts:ev.ts || now(), botId:botId };
+    ['streamId','runId','sourceTaskId','taskId','actionTaskId','actionRunId'].forEach(function(key){ if (ev[key]) entry[key] = String(ev[key]); });
+    list.push(entry);
     if (list.length > 12) list.splice(0, list.length - 12);
   }
   syncBrainActivity();
@@ -5663,7 +5694,7 @@ function wireBridge(){
     cur.typing = null;
     clearPendingStatus(cur);
     // 普通聊天不保留已结束的进度行；打开工具细节后仍可查看本轮事件。
-    if (state.showToolDetails !== true) delete toolEventsByBot[cur.botId];
+    clearToolProgress(cur.botId, cur);
     updateActiveBusy();
     var finalText = String(p.text || cur.text || '').trim();
     var bot = botById(cur.botId);

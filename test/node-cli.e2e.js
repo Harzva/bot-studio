@@ -20,6 +20,7 @@ async function scenario(name, args, expected) {
       assert(!ended && Date.now() < deadline, 'CLI did not start'); await delay(20);
     }
     const token = JSON.parse(fs.readFileSync(path.join(home, 'node.json'), 'utf8')).token;
+    assert(!stdout.includes(token) && !stderr.includes(token), 'CLI must not expose node token in service logs');
     const denied = await fetch(address + '/api/v1/execution/describe'); assert.equal(denied.status, 401);
     const response = await fetch(address + '/api/v1/execution/describe', { headers: { Authorization: 'Bearer ' + token } });
     const body = await response.json(); assert.equal(response.status, expected.status);

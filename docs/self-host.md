@@ -9,6 +9,8 @@ OpenBot 桌面默认在本机聊天与执行；可以逐 Bot 将任务和浏览�
 节点不需要 Electron，也不需要图形界面。它复用桌面版同一套 `src/` 逻辑（数据格式一致），
 所以「桌面上的机器人」和「节点上的机器人」是同一个概念，可以互相搬。
 
+已有 Docker 的服务器可直接采用[独立容器部署步骤](../deploy/node/README.md)：固定浏览器镜像、独立持久目录、普通用户和单个 systemd 服务。入口默认只绑定服务器环回地址，Mac 用 SSH 隧道接入；首次配置只需准备节点模型与 Bot、保存连接、选择执行位置。
+
 ---
 
 ## 1. 什么时候需要节点
@@ -39,7 +41,7 @@ npm ci --omit=dev --ignore-scripts
 node node/index.js serve
 ```
 
-第一次启动会打印节点名、地址和**访问令牌**（存在 `~/.openbot/node.json`，权限 0600）：
+第一次启动会打印节点名和地址。**访问令牌**保存在 `~/.openbot/node.json`（权限0600），启动日志不打印明文；通过受信任终端显式运行 `node node/index.js token` 查看，然后私下填入桌面设置。
 
 ```
   OpenBot Node 0.0.3  ·  aliyun-hk
@@ -48,7 +50,7 @@ node node/index.js serve
   机器人    1 个
   地址      http://127.0.0.1:4718
             http://100.64.0.5:4718   （Tailscale · aliyun-hk.tailnet-xxxx.ts.net）
-  访问令牌  obn_xxxxxxxxxxxxxxxxxxxxxxxx
+  访问令牌  已保存在节点数据目录（运行 token 命令查看）
 ```
 
 常用参数：

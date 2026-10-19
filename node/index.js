@@ -65,10 +65,10 @@ function banner(urls, token, runtime) {
     '  数据目录  ' + runtime.home,
     '  机器人    ' + runtime.state.bots.length + ' 个',
     '  地址      ' + urls.join('\n            '),
-    '  访问令牌  ' + token,
+    '  访问令牌  已保存（运行 node node/index.js token 查看）',
     '',
     '  在桌面端「设置 → 云上节点」里填入地址与令牌即可接入。',
-    '  令牌等同于这台节点的钥匙，别贴到公开的地方；换令牌删掉 node.json 里的 token 再启动。',
+    '  令牌不写入启动日志；请在节点本机使用 token 命令读取。',
     ''
   ];
   process.stdout.write(lines.join('\n') + '\n');
