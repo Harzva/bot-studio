@@ -6,7 +6,7 @@ OpenBot 是一个在本机运行的常驻 Bot 应用：**对话交办 → 授权
 
 支持 Mac 本机浏览器工作屏幕，以及显式启用的自建 Node 浏览器任务、屏幕预览和人工接管。Node 使用自己的模型、Harness、持久任务与审批记录；桌面不自动复制模型凭据。已在阿里云 Linux 上完成两 Bot 浏览器、Mac 接管、真实模型读屏汇总和断线恢复验收。见[执行机器](docs/execution-hosts.md)。
 
-当前版本 **0.9.1 云端部署预发布（第19次迭代）**：复用 Docker 与 systemd 常驻运行 Node，两个执行 Bot 使用各自模型、Harness 和独立浏览器。Mac 通过 SSH 隧道交办、审批与接管，主脑读回实际结果后汇总；沿用极简对话和进度偏好。见[本轮记录](releases/0.9.1-verification.json)及[发布清单](releases/manifest.json)。
+当前版本 **0.9.2 桌面云端向导预发布（第20次迭代）**：从Mac检查、确认并首次安装自己的Node，连接两个Bot，在独立浏览器执行、接管后由主脑汇总。已在隔离Ubuntu 24.04 ARM64虚拟机通过安装与断网/重启恢复验收；wave当前服务保留。见[本轮记录](releases/0.9.2-verification.json)、[连接云端](docs/cloud-onboarding.md)及[发布清单](releases/manifest.json)。
 
 ## 五分钟开始
 
