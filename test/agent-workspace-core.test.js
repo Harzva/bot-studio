@@ -8,6 +8,16 @@ const native = require('../src/agents.js');
 const { AgentWorkspace, Store } = require('../src/agent-workspace/index.cjs');
 const { unknownQuota } = require('../src/agent-workspace/quota.cjs');
 const { createOpenBotBridge, createIntegrationPlan } = require('../src/agent-workspace/openbot-bridge.cjs');
+const { inspectCodex } = require('../src/agent-workspace/codex-inspector.cjs');
+const { spawn } = require('node:child_process');
+
+const deferred = () => { let resolve, reject; const promise = new Promise((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; };
+function inventory(remaining, time, name = 'fixture-model') {
+  return { models: [{ id: name, name, reasoningEfforts: ['high'] }], modelStatus: 'live', inspectedAt: time,
+    quota: { status: 'known', source: 'codex:account/rateLimits/read', observedAt: time,
+      buckets: [{ id: 'codex:primary', limitId: 'codex', usedPercent: 100 - remaining, remainingPercent: remaining,
+        resetAt: new Date(Date.now() + 3600000).toISOString() }], restrictions: [] } };
+}
 
 function setup(t, { agentId = 'codex', realRunner = false } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aw-test-'));
@@ -92,6 +102,142 @@ test('failed refresh does not erase unexpired known exhaustion', async t => {
   await x.workspace.refresh(bot.id); x.setQuota(unknownQuota('unavailable'));
   await assert.rejects(x.workspace.run(bot.id, { prompt: 'test' }), { code: 'QUOTA_EXHAUSTED' });
   assert.equal(x.calls.length, 0);
+});
+
+test('overlapping manual inventory reads share only the current request and retry after failure', async t => {
+  const x = setup(t); await x.workspace.onboard(); const id = x.workspace.snapshot().bots[0].id;
+  let calls = 0, gate = deferred();
+  x.workspace.inspector = () => { calls++; return gate.promise; };
+  const first = x.workspace.refresh(id), second = x.workspace.refresh(id);
+  assert.equal(calls, 1);
+  gate.resolve(inventory(80, new Date().toISOString())); await Promise.all([first, second]);
+  gate = deferred(); const third = x.workspace.refresh(id), fourth = x.workspace.refresh(id);
+  assert.equal(calls, 2);
+  gate.reject(new Error('fixture unavailable')); await Promise.all([assert.rejects(third), assert.rejects(fourth)]);
+  gate = deferred(); const retry = x.workspace.refresh(id); assert.equal(calls, 3);
+  gate.resolve(inventory(70, new Date().toISOString())); await retry;
+});
+
+test('every task owns a new quota read even while a manual read is pending or just completed', async t => {
+  const x = setup(t); await x.workspace.onboard(); const id = x.workspace.snapshot().bots[0].id;
+  const reads = [];
+  x.workspace.inspector = () => { const gate = deferred(); reads.push(gate); return gate.promise; };
+  const manual = x.workspace.refresh(id), firstRun = x.workspace.run(id, { prompt: 'first' });
+  assert.equal(reads.length, 2);
+  reads[1].resolve(inventory(80, new Date().toISOString())); await firstRun;
+  const secondRun = x.workspace.run(id, { prompt: 'second' }); assert.equal(reads.length, 3);
+  reads[2].resolve(inventory(70, new Date().toISOString())); await secondRun;
+  reads[0].resolve(inventory(90, new Date().toISOString())); await manual;
+  assert.equal(x.calls.length, 2);
+  assert.equal(x.workspace.snapshot().bots[0].quotaSummary.remainingPercent, 70);
+});
+
+test('an older in-flight read cannot overwrite newer exhausted quota or live models', async t => {
+  const x = setup(t); await x.workspace.onboard(); const id = x.workspace.snapshot().bots[0].id;
+  const reads = [];
+  x.workspace.inspector = () => { const gate = deferred(); reads.push(gate); return gate.promise; };
+  const older = x.workspace.refresh(id), newer = x.workspace.refresh(id, { independent: true });
+  const time = new Date().toISOString();
+  reads[1].resolve(inventory(0, time, 'new-model')); await newer;
+  reads[0].resolve(inventory(80, time, 'old-model')); await older;
+  const bot = x.workspace.snapshot().bots[0];
+  assert.equal(bot.quotaSummary.state, 'exhausted'); assert.equal(bot.models[0].id, 'new-model');
+  await assert.rejects(x.workspace.run(id, { prompt: 'cannot execute', signal: AbortSignal.abort() }), { code: 'ABORT_ERR' });
+  assert.equal(x.calls.length, 0);
+});
+
+test('shared-context quota is ordered independently from each installation model catalog', async t => {
+  const x = setup(t); await x.workspace.onboard(); const first = x.workspace.snapshot().bots[0];
+  const otherId = first.id + '_other';
+  x.workspace.store.update(state => {
+    const source = state.agents[0], id = source.id + '_other';
+    state.agents.push({ ...source, id });
+    state.bots.push({ ...structuredClone(state.bots[0]), id: otherId, binding: { ...first.binding, agentInstanceId: id } });
+    return state;
+  });
+  const reads = [];
+  x.workspace.inspector = () => { const gate = deferred(); reads.push(gate); return gate.promise; };
+  const older = x.workspace.refresh(first.id), newer = x.workspace.refresh(otherId);
+  reads[1].resolve(inventory(0, new Date().toISOString(), 'other-install-model')); await newer;
+  reads[0].resolve(inventory(80, new Date().toISOString(), 'first-install-model')); await older;
+  const bots = x.workspace.snapshot().bots;
+  assert.ok(bots.every(bot => bot.quotaSummary.state === 'exhausted'));
+  assert.equal(bots.find(bot => bot.id === first.id).models[0].id, 'first-install-model');
+  assert.equal(bots.find(bot => bot.id === otherId).models[0].id, 'other-install-model');
+});
+
+test('a stale observation cannot replace persisted newer inventory after a workspace restart', async t => {
+  const x = setup(t); await x.workspace.onboard(); const id = x.workspace.snapshot().bots[0].id;
+  const latest = new Date().toISOString(), older = new Date(Date.now() - 1000).toISOString();
+  x.workspace.inspector = async () => inventory(0, latest, 'new-model'); await x.workspace.refresh(id);
+  const restarted = new AgentWorkspace({ dir: x.workspace.store.dir, runtime: x.runtime, env: x.env,
+    inspector: async () => inventory(80, older, 'old-model') });
+  await restarted.refresh(id);
+  const bot = restarted.snapshot().bots[0];
+  assert.equal(bot.quotaSummary.state, 'exhausted'); assert.equal(bot.models[0].id, 'new-model');
+});
+
+test('a pre-cancelled task starts no inventory read or task and leaves no run lock', async t => {
+  const x = setup(t); await x.workspace.onboard(); const id = x.workspace.snapshot().bots[0].id;
+  let inspected = 0; x.workspace.inspector = async () => { inspected++; return x.inspector(); };
+  await assert.rejects(x.workspace.run(id, { prompt: 'never start', signal: AbortSignal.abort() }), { name: 'AbortError', code: 'ABORT_ERR' });
+  assert.equal(inspected, 0); assert.equal(x.calls.length, 0);
+  assert.ok(!fs.readdirSync(x.workspace.store.dir).some(file => file.startsWith('run-')));
+});
+
+test('cancelling a real inventory subprocess preserves saved data, closes it and releases the run lock', { timeout: 5000 }, async t => {
+  const x = setup(t); await x.workspace.onboard(); const id = x.workspace.snapshot().bots[0].id;
+  await x.workspace.refresh(id); const saved = fs.readFileSync(x.workspace.store.file, 'utf8');
+  const ready = deferred(), closed = deferred(); let child;
+  const exitMarker = path.join(x.dir, 'inspector-exited');
+  fs.writeFileSync(x.bin, '#!/usr/bin/env node\n' + `
+const fs = require('node:fs');
+process.on('SIGTERM', () => { fs.writeFileSync(${JSON.stringify(exitMarker)}, 'term'); process.exit(0); });
+let buffer = ''; process.stdin.on('data', chunk => { buffer += chunk;
+  let newline; while ((newline = buffer.indexOf('\\n')) >= 0) {
+    const message = JSON.parse(buffer.slice(0, newline)); buffer = buffer.slice(newline + 1);
+    const reply = result => process.stdout.write(JSON.stringify({ id: message.id, result }) + '\\n');
+    if (message.method === 'initialize') reply({});
+    if (message.method === 'account/rateLimits/read') {
+      reply({ rateLimits: { limitId: 'codex', primary: { usedPercent: 100 } } });
+      process.stdout.write(JSON.stringify({ method: 'fixture/ready' }) + '\\n');
+    }
+  }
+});
+`);
+  x.workspace.inspector = options => inspectCodex({ ...options, spawn: (...args) => {
+    child = spawn(...args); child.on('close', (code, signal) => closed.resolve({ code, signal }));
+    child.stdout.on('data', chunk => { if (chunk.toString().includes('fixture/ready')) ready.resolve(); });
+    return child;
+  } });
+  t.after(() => { if (child && child.exitCode === null && child.signalCode === null) child.kill('SIGKILL'); });
+  const controller = new AbortController();
+  const running = x.workspace.run(id, { prompt: 'never execute', signal: controller.signal });
+  const rejected = assert.rejects(running, { name: 'AbortError', code: 'ABORT_ERR' });
+  await ready.promise; const started = Date.now(); controller.abort(); await rejected;
+  assert.ok(Date.now() - started < 2000, 'stop should not wait for the 12-second inspection timeout');
+  assert.deepEqual(await closed.promise, { code: 0, signal: null });
+  assert.equal(fs.readFileSync(exitMarker, 'utf8'), 'term');
+  assert.equal(fs.readFileSync(x.workspace.store.file, 'utf8'), saved);
+  assert.equal(x.calls.length, 0); assert.ok(!fs.readdirSync(x.workspace.store.dir).some(file => file.startsWith('run-')));
+  x.workspace.inspector = x.inspector; await x.workspace.run(id, { prompt: 'next task' }); assert.equal(x.calls.length, 1);
+});
+
+test('cancelling an independent task read does not cancel a pending manual refresh', async t => {
+  const x = setup(t); await x.workspace.onboard(); const id = x.workspace.snapshot().bots[0].id;
+  const manual = deferred(), started = deferred(); let calls = 0;
+  x.workspace.inspector = ({ signal }) => {
+    calls++;
+    if (!signal) return manual.promise;
+    return new Promise((resolve, reject) => { signal.addEventListener('abort', () => reject(Object.assign(new Error('已停止'), { name: 'AbortError', code: 'ABORT_ERR' })), { once: true }); started.resolve(); });
+  };
+  const refresh = x.workspace.refresh(id), controller = new AbortController();
+  const run = x.workspace.run(id, { prompt: 'cancel own inspection', signal: controller.signal });
+  const stopped = assert.rejects(run, { code: 'ABORT_ERR' });
+  await started.promise; controller.abort(); await stopped;
+  manual.resolve(inventory(60, new Date().toISOString())); await refresh;
+  assert.equal(calls, 2); assert.equal(x.calls.length, 0);
+  assert.equal(x.workspace.snapshot().bots[0].quotaSummary.remainingPercent, 60);
 });
 
 test('real local subprocess receives the bound cwd/model/effort and prompt on stdin', async t => {

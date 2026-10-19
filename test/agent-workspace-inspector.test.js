@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { EventEmitter } = require('node:events');
+const { EventEmitter, getEventListeners } = require('node:events');
 const { PassThrough, Writable } = require('node:stream');
 const { inspectCodex } = require('../src/agent-workspace/codex-inspector.cjs');
 
@@ -81,6 +81,36 @@ test('timeout cleans up a stuck server and keeps statuses explicit', async () =>
   const result = await inspectCodex({ spawn: server.spawn, timeoutMs: 10 });
   assert.equal(result.modelStatus, 'unavailable'); assert.equal(result.quotaStatus, 'unavailable');
   assert.equal(server.killed, true);
+});
+
+test('a pre-aborted inspection never spawns and exposes only the fixed cancellation result', async () => {
+  let spawned = false;
+  const signal = AbortSignal.abort(new Error('private abort reason'));
+  await assert.rejects(inspectCodex({ signal, spawn: () => { spawned = true; throw new Error('unexpected spawn'); } }),
+    error => error.name === 'AbortError' && error.code === 'ABORT_ERR' && error.message === '已停止');
+  assert.equal(spawned, false); assert.equal(getEventListeners(signal, 'abort').length, 0);
+});
+
+test('abort interrupts pending readonly requests, cleans its child and removes its listener', async () => {
+  const controller = new AbortController(); let ready;
+  const started = new Promise(resolve => ready = resolve);
+  const server = fakeServer(request => { if (request.method === 'model/list') ready(); });
+  const inspection = inspectCodex({ spawn: server.spawn, signal: controller.signal });
+  const rejected = assert.rejects(inspection, { name: 'AbortError', code: 'ABORT_ERR' });
+  await started; const before = Date.now(); controller.abort(); await rejected;
+  assert.ok(Date.now() - before < 1000); assert.equal(server.killed, true);
+  assert.equal(getEventListeners(controller.signal, 'abort').length, 0);
+});
+
+test('successful inspection removes its abort listener before later cancellation', async () => {
+  const controller = new AbortController();
+  const server = fakeServer((request, reply) => {
+    if (request.method === 'model/list') reply({ result: { data: [model('a')], nextCursor: null } });
+    if (request.method === 'account/rateLimits/read') reply({ result: quota });
+  });
+  assert.equal((await inspectCodex({ spawn: server.spawn, signal: controller.signal })).quotaStatus, 'live');
+  assert.equal(getEventListeners(controller.signal, 'abort').length, 0);
+  controller.abort();
 });
 
 test('bad protocol and malformed catalog safely degrade without unhandled failures', async () => {

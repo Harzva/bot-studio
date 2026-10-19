@@ -12,11 +12,15 @@ const hash = value => crypto.createHash('sha256').update(value).digest('hex').sl
 const stamp = () => new Date().toISOString();
 const must = state => { if (!state) throw fail('NOT_INITIALIZED', '请先初始化智能体工作空间'); return state; };
 const botById = (state, id) => { const bot = state.bots.find(b => b.id === id); if (!bot) throw fail('BOT_NOT_FOUND', '找不到这个 Bot'); return bot; };
+const checkAbort = signal => { if (signal?.aborted) throw Object.assign(fail('ABORT_ERR', '已停止'), { name: 'AbortError' }); };
+const notOlder = (value, previous) => !Number.isFinite(Date.parse(previous)) ||
+  (Number.isFinite(Date.parse(value)) && Date.parse(value) >= Date.parse(previous));
 
 class AgentWorkspace {
   constructor({ dir = path.join(os.homedir(), '.openbot-agent-workspace'), runtime = bundled,
     inspector = inspectCodex, env = process.env } = {}) {
     this.store = new Store(dir); this.runtime = runtime; this.inspector = inspector; this.env = { ...env };
+    this.refreshing = new Map(); this.inspectionSequence = 0; this.committedInspections = new Map();
   }
   contextKey(agentId) {
     const home = path.resolve(this.env.HOME || os.homedir());
@@ -75,26 +79,51 @@ class AgentWorkspace {
         quota, quotaSummary: summarizeQuota(quota) };
     }) };
   }
-  async refresh(botId) {
+  async refresh(botId, { signal, independent = false } = {}) {
+    checkAbort(signal);
     const state = must(this.store.read());
     const bot = botById(state, botId);
     const agent = state.agents.find(a => a.id === bot.binding.agentInstanceId);
     if (this.contextKey(bot.binding.agentId) !== bot.binding.scopeKey) throw fail('CONTEXT_MISMATCH', '本地登录配置目录已变化，请在独立工作空间重新绑定');
     if (!agent?.installed) throw fail('AGENT_UNAVAILABLE', '绑定的本地智能体当前不可用，请重新扫描');
     if (bot.binding.agentId !== 'codex') return this.snapshot();
-    const inventory = await this.inspector({ bin: bot.binding.executable, cwd: state.root, env: this.env });
-    return this.store.update(old => {
+    const key = agent.id + '\0' + bot.binding.scopeKey;
+    // Coalesce only overlapping manual reads. A task always owns a fresh,
+    // separately cancellable inspection; completed inventory is never a cache.
+    if (!signal && !independent && this.refreshing.has(key)) return this.refreshing.get(key);
+    const work = this.inspect(bot, agent, state, signal);
+    if (signal || independent) return work;
+    this.refreshing.set(key, work);
+    try { return await work; }
+    finally { if (this.refreshing.get(key) === work) this.refreshing.delete(key); }
+  }
+  async inspect(bot, agent, state, signal) {
+    const sequence = ++this.inspectionSequence;
+    const inventory = await this.inspector({ bin: bot.binding.executable, cwd: state.root, env: this.env,
+      scopeKey: bot.binding.scopeKey, signal });
+    checkAbort(signal);
+    const modelKey = 'model:' + agent.id, quotaKey = 'quota:' + bot.binding.scopeKey;
+    let wroteModels = false, wroteQuota = false;
+    const updated = this.store.update(old => {
       const next = must(old);
       const current = next.agents.find(a => a.id === agent.id);
-      current.models = inventory.models; current.modelStatus = inventory.modelStatus;
-      current.inspectedAt = inventory.inspectedAt;
-      const pool = next.pools.find(p => p.scopeKey === bot.binding.scopeKey);
-      if (inventory.quota.status === 'known' || pool.quota.status !== 'known') {
-        pool.quota = { ...inventory.quota, scopeKey: pool.scopeKey };
+      if (sequence >= (this.committedInspections.get(modelKey) || 0) && notOlder(inventory.inspectedAt, current.inspectedAt)) {
+        current.models = inventory.models; current.modelStatus = inventory.modelStatus;
+        current.inspectedAt = inventory.inspectedAt; wroteModels = true;
       }
-      pool.refreshStatus = inventory.quota.status === 'known' ? 'live' : 'unavailable';
+      const pool = next.pools.find(p => p.scopeKey === bot.binding.scopeKey);
+      if (sequence >= (this.committedInspections.get(quotaKey) || 0) &&
+        (inventory.quota.status !== 'known' || notOlder(inventory.quota.observedAt, pool.quota.observedAt))) {
+        if (inventory.quota.status === 'known' || pool.quota.status !== 'known') {
+          pool.quota = { ...inventory.quota, scopeKey: pool.scopeKey };
+        }
+        pool.refreshStatus = inventory.quota.status === 'known' ? 'live' : 'unavailable'; wroteQuota = true;
+      }
       return next;
     });
+    if (wroteModels) this.committedInspections.set(modelKey, sequence);
+    if (wroteQuota) this.committedInspections.set(quotaKey, sequence);
+    return updated;
   }
   configure(botId, patch) {
     if (!patch || Object.keys(patch).some(key => !['name', 'model', 'reasoningEffort', 'specialties'].includes(key))) {
@@ -123,11 +152,13 @@ class AgentWorkspace {
   }
   async run(botId, { prompt, signal, onDelta, onStatus, beforeExecute, timeoutMs } = {}) {
     if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 200000) throw fail('INVALID_PROMPT', '任务不能为空或过长');
+    checkAbort(signal);
     const state = must(this.store.read()); const bot = botById(state, botId);
     const unlock = this.store.lock('run-' + hash(botId));
     try {
       // Share live quota across bots in the same local credential context before every Codex task.
-      if (bot.binding.agentId === 'codex') await this.refresh(botId);
+      if (bot.binding.agentId === 'codex') await this.refresh(botId, { signal, independent: true });
+      checkAbort(signal);
       const fresh = must(this.store.read()); const current = botById(fresh, botId);
       this.validateSettings(fresh, current);
       const agent = fresh.agents.find(a => a.id === current.binding.agentInstanceId);

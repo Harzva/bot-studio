@@ -21,17 +21,18 @@ function normalizeModels(response) {
 }
 
 /** Read-only JSONL client. It never starts threads/turns or reads auth files. */
-async function inspectCodex({ bin = 'codex', cwd, env = process.env, timeoutMs = 12000, spawn = spawnChild, scopeKey = null } = {}) {
+async function inspectCodex({ bin = 'codex', cwd, env = process.env, timeoutMs = 12000, spawn = spawnChild, scopeKey = null, signal } = {}) {
   const inspectedAt = new Date().toISOString();
   const result = { models: [], quota: unknownQuota(), modelStatus: 'unavailable', quotaStatus: 'unavailable', inspectedAt };
   const duration = Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : 12000;
-  let child, buffer = '', nextId = 1, closed = false, failure = null, totalBytes = 0;
+  let child, buffer = '', nextId = 1, closed = false, failure = null, totalBytes = 0, aborted = false;
   const pending = new Map();
   const fail = () => {
     failure = new Error('inspection-unavailable');
     for (const { reject } of pending.values()) reject(failure);
     pending.clear();
   };
+  const onAbort = () => { aborted = true; fail(); };
   let deadline;
   const request = (method, params = {}) => new Promise((resolve, reject) => {
     if (failure || closed) { reject(new Error('inspection-unavailable')); return; }
@@ -59,6 +60,8 @@ async function inspectCodex({ bin = 'codex', cwd, env = process.env, timeoutMs =
     });
   };
   try {
+    signal?.addEventListener('abort', onAbort, { once: true });
+    if (signal?.aborted) { onAbort(); return; }
     child = spawn(bin, ['app-server'], { cwd, env, detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'] });
     child.on('error', fail);
     child.on('close', () => { closed = true; fail(); });
@@ -120,7 +123,12 @@ async function inspectCodex({ bin = 'codex', cwd, env = process.env, timeoutMs =
   } catch {
     // Public results contain fixed statuses only; raw server errors stay private.
   } finally {
-    clearTimeout(deadline); fail(); await stop();
+    clearTimeout(deadline); fail();
+    try { await stop(); }
+    finally {
+      signal?.removeEventListener('abort', onAbort);
+      if (aborted) throw Object.assign(new Error('已停止'), { name: 'AbortError', code: 'ABORT_ERR' });
+    }
   }
   return result;
 }
