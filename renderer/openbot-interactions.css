@@ -4,7 +4,8 @@
  * Root/renderer contract:
  * - .bot-avatar-stack wraps the main .ob-avatar (its direct child).
  * - .bot-peer-overlay is a passive, decorative priority-peer avatar. It may
- *   contain one .ob-avatar and an optional .bot-peer-count (for example +1).
+ *   carry data-peer-direction="outgoing" or "incoming", contain one .ob-avatar,
+ *   an optional .bot-peer-count, and a small .bot-peer-arrow SVG.
  * - .bot-task-route contains the delegator and worker avatars as direct
  *   .ob-avatar children. Its parent .task-item owns data-interaction-phase.
  *
@@ -16,6 +17,7 @@
 .bot-avatar-stack{
   --bot-stack-size:32px;
   --bot-peer-size:14px;
+  --bot-peer-arrow-color:var(--text-3);
   position:relative;
   display:inline-grid;
   place-items:center;
@@ -33,6 +35,10 @@
   height:100%;
   min-width:0;
   min-height:0;
+}
+.bot-avatar-stack > :is(.ob-avatar,.avatar){
+  position:relative;
+  z-index:0;
 }
 .bot-peer-overlay{
   position:absolute;
@@ -52,6 +58,16 @@
   background:var(--mac-control,var(--bg-panel));
   overflow:visible;
   pointer-events:none;
+}
+.bot-peer-overlay[data-peer-direction="incoming"]{
+  top:-2px;
+  right:-2px;
+  bottom:auto;
+}
+.bot-peer-overlay[data-peer-direction="outgoing"]{
+  top:auto;
+  right:-2px;
+  bottom:-2px;
 }
 .bot-peer-overlay[hidden],
 .bot-peer-count[hidden]{display:none}
@@ -85,6 +101,98 @@
   line-height:10px;
   white-space:nowrap;
   pointer-events:none;
+}
+.bot-peer-overlay[data-peer-direction="incoming"] .bot-peer-count{
+  top:-8px;
+  right:-8px;
+  bottom:auto;
+}
+.bot-peer-overlay[data-peer-direction="outgoing"] .bot-peer-count{
+  top:auto;
+  right:-8px;
+  bottom:-8px;
+}
+
+/* Direction is carried by a quiet arrow between the main face and its peer.
+   The renderer keeps each SVG a passive sibling of its overlay, so the
+   arrow remains behind the peer badge and never changes the row hit area. */
+.bot-avatar-stack > .bot-peer-arrow{
+  position:absolute;
+  /* Keep the short arrowhead visible where the peer badge overlaps the
+     primary face; the line remains passive and visually quiet. */
+  z-index:3;
+  display:block;
+  width:14px;
+  height:14px;
+  margin:0;
+  overflow:visible;
+  color:var(--bot-peer-arrow-color);
+  fill:currentColor;
+  stroke:currentColor;
+  stroke-width:1.35;
+  stroke-linecap:round;
+  stroke-linejoin:round;
+  opacity:.82;
+  pointer-events:none;
+}
+.bot-avatar-stack > .bot-peer-arrow[hidden]{display:none!important}
+.bot-avatar-stack > .bot-peer-arrow :is(path,polyline,polygon,line){
+  vector-effect:non-scaling-stroke;
+}
+.bot-avatar-stack > .bot-peer-arrow[data-peer-direction="outgoing"]{
+  left:calc(50% + 2px);
+  top:calc(50% + 2px);
+  transform-origin:0 50%;
+  transform:rotate(45deg);
+}
+.bot-avatar-stack > .bot-peer-arrow[data-peer-direction="incoming"]{
+  left:calc(100% - 6px);
+  top:-2px;
+  transform-origin:0 50%;
+  transform:rotate(135deg);
+}
+.bot-peer-overlay[data-interaction-phase="running"]{
+  --bot-peer-arrow-color:color-mix(in srgb,var(--ok) 66%,var(--text-3));
+}
+.bot-peer-overlay[data-interaction-phase="approval"]{
+  --bot-peer-arrow-color:#986512;
+}
+@media(prefers-color-scheme:dark){
+  .bot-peer-overlay[data-interaction-phase="approval"]{
+    --bot-peer-arrow-color:#d8b264;
+  }
+}
+.bot-peer-overlay > .bot-peer-arrow{
+  position:absolute;
+  z-index:0;
+  display:block;
+  width:14px;
+  height:14px;
+  overflow:visible;
+  color:var(--bot-peer-arrow-color);
+  fill:currentColor;
+  stroke:currentColor;
+  stroke-width:1.35;
+  stroke-linecap:round;
+  stroke-linejoin:round;
+  pointer-events:none;
+}
+.bot-peer-overlay > .bot-peer-arrow[data-peer-direction="outgoing"]{
+  left:-8px;
+  top:-8px;
+  transform-origin:0 50%;
+  transform:rotate(45deg);
+}
+.bot-peer-overlay > .bot-peer-arrow[data-peer-direction="incoming"]{
+  left:-8px;
+  top:4px;
+  transform-origin:0 50%;
+  transform:rotate(135deg);
+}
+.bot-peer-overlay > :is(.ob-avatar,.avatar),
+.bot-peer-overlay > .bot-peer-count{
+  position:relative;
+  z-index:1;
 }
 
 /* The sidebar remains a full-row control. The visual stack never steals a

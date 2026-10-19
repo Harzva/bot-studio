@@ -87,7 +87,22 @@ const state = () => page.evaluate(() => window.grokbot.loadState());
 const tasks = async () => (await page.evaluate(() => window.grokbot.listTasks())).tasks;
 const sideStack = id => page.locator('#bot-list .bot-item[data-id="' + id + '"] .bot-avatar-stack[data-owner-bot="' + id + '"]');
 const headerStack = id => page.locator('#header-bot-switcher .bot-avatar-stack[data-owner-bot="' + id + '"]');
-const peer = stack => stack.locator('.bot-peer-overlay');
+const peer = (stack, direction = 'outgoing') => stack.locator('.bot-peer-overlay[data-peer-direction="' + direction + '"]');
+async function directionalGeometry(stack, direction) {
+  return stack.evaluate((node, expected) => {
+    const main = node.querySelector(':scope > .ob-avatar').getBoundingClientRect();
+    const overlay = node.querySelector('.bot-peer-overlay[data-peer-direction="' + expected + '"]');
+    const mini = overlay.querySelector('.ob-avatar--peer').getBoundingClientRect();
+    const opposite = node.querySelector('.bot-peer-overlay[data-peer-direction="' + (expected === 'outgoing' ? 'incoming' : 'outgoing') + '"]');
+    const arrow = node.querySelector(':scope > svg.bot-peer-arrow[data-peer-direction="' + expected + '"]');
+    const oppositeArrow = node.querySelector(':scope > svg.bot-peer-arrow[data-peer-direction="' + (expected === 'outgoing' ? 'incoming' : 'outgoing') + '"]');
+    return { direction: expected, peer: overlay.dataset.peerBot, right: mini.x + mini.width / 2 > main.x + main.width / 2,
+      vertical: expected === 'outgoing' ? mini.y + mini.height / 2 > main.y + main.height / 2 : mini.y + mini.height / 2 < main.y + main.height / 2,
+      main: { x: main.x, y: main.y, width: main.width, height: main.height }, mini: { x: mini.x, y: mini.y, width: mini.width, height: mini.height },
+      arrowVisible: Boolean(arrow && !arrow.hasAttribute('hidden') && arrow.getBoundingClientRect().width > 0 && arrow.getBoundingClientRect().height > 0),
+      oppositeHidden: opposite.hidden && !opposite.dataset.peerBot && !opposite.querySelector('.ob-avatar--peer') && Boolean(oppositeArrow?.hasAttribute('hidden')) };
+  }, direction);
+}
 const route = id => page.locator('#task-strip .task-item[data-interaction-task="' + id + '"]');
 async function taskStatus(id, status) { return until(async () => (await tasks()).find(task => task.id === id && task.status === status), 'task ' + id + ' ' + status); }
 async function child(role) { return until(async () => (await tasks()).find(task => task.botId === ids[role] && task.delegatorBotId === ids.brain), 'child ' + role); }
@@ -102,11 +117,20 @@ async function progress(enabled) {
   await page.locator('#set-show-progress').setChecked(enabled); await page.locator('#set-close').click();
   await until(async () => (await state()).showProgress === enabled, 'progress preference');
 }
+async function interactions(enabled, screenshot) {
+  await appAction(page, '#btn-settings'); await page.locator('#set-tab-general').click();
+  await page.locator('#set-show-bot-interactions').setChecked(enabled);
+  await until(async () => (await state()).showBotInteractions === enabled, 'interaction preference');
+  if (screenshot) await capture(screenshot);
+  await page.locator('#set-close').click();
+}
 async function capture(label) {
   await page.waitForTimeout(120);
   snapshots.push({ label, stacks: await page.locator('.bot-avatar-stack[data-owner-bot]').evaluateAll(stacks => stacks.map(stack => ({
-    owner: stack.dataset.ownerBot, phase: stack.dataset.interactionPhase || '', peer: stack.querySelector('.bot-peer-overlay').dataset.peerBot || '',
-    peerHidden: stack.querySelector('.bot-peer-overlay').hidden, count: stack.querySelector('.bot-peer-count')?.textContent || '' }))),
+    owner: stack.dataset.ownerBot, phase: stack.dataset.interactionPhase || '',
+    peers: Array.from(stack.querySelectorAll('.bot-peer-overlay')).map(overlay => ({ direction: overlay.dataset.peerDirection,
+      peer: overlay.dataset.peerBot || '', hidden: overlay.hidden, count: overlay.querySelector('.bot-peer-count')?.textContent || '' })),
+    arrows: Array.from(stack.querySelectorAll(':scope > svg.bot-peer-arrow')).map(arrow => ({ direction: arrow.dataset.peerDirection, hidden: arrow.hasAttribute('hidden') })) }))),
     routes: await page.locator('#task-strip [data-interaction-task]').evaluateAll(rows => rows.map(row => ({ id: row.dataset.interactionTask, phase: row.dataset.interactionPhase, text: row.querySelector('.ti-sub').textContent }))) });
   const file = label + '.png'; await page.screenshot({ path: path.join(output, file) }); screenshots.push(file);
 }
@@ -133,7 +157,7 @@ async function launch() {
   seed(); await launch();
   await until(async () => await sideStack(ids.beta).count() === 1, 'three ordinary Bot rows');
   check('Idle ordinary chat shows the existing Bot avatars without invented interaction peers',
-    await page.locator('#header-bot-switcher').count() === 0 && await page.locator('#bot-list .bot-peer-overlay .ob-avatar--peer').count() === 0 && await page.locator('#bot-list .bot-peer-overlay[data-peer-bot]').count() === 0);
+    await page.locator('#header-bot-switcher').count() === 0 && await page.locator('#bot-list .bot-peer-overlay .ob-avatar--peer').count() === 0 && await page.locator('#bot-list .bot-peer-overlay[data-peer-bot]').count() === 0 && await page.locator('svg.bot-peer-arrow:visible').count() === 0);
   const blocking = await page.evaluate(botId => window.grokbot.dispatchTask({ botId, title: '独立阻塞任务', instruction: 'INTERACT_BLOCK_ALPHA 等待文字结果。' }), ids.alpha);
   assert(blocking.ok); await taskStatus(blocking.task.id, 'running'); await until(() => gates.has('BLOCK_ALPHA'), 'owned independent blocker');
   check('An actual standalone task does not fabricate a Bot-to-Bot relationship', await page.locator('#bot-list .bot-peer-overlay .ob-avatar--peer').count() === 0 && await page.locator('#bot-list .bot-peer-overlay[data-peer-bot]').count() === 0);
@@ -145,13 +169,20 @@ async function launch() {
   const alpha = await child('alpha'), beta = await child('beta');
   assert(alpha.parentRunId && alpha.parentRunId === beta.parentRunId && alpha.delegatorBotId === ids.brain);
   await taskStatus(alpha.id, 'queued'); await taskStatus(beta.id, 'running'); await until(() => gates.has('CHILD_BETA') && gates.has('ACCEPTED'), 'held actual child and parent');
-  await until(async () => await peer(sideStack(ids.alpha)).getAttribute('data-peer-bot') === ids.brain && await peer(sideStack(ids.beta)).getAttribute('data-peer-bot') === ids.brain, 'reciprocal peers');
+  await until(async () => await peer(sideStack(ids.alpha), 'incoming').getAttribute('data-peer-bot') === ids.brain && await peer(sideStack(ids.beta), 'incoming').getAttribute('data-peer-bot') === ids.brain, 'reciprocal peers');
   check('Real accepted dispatches produce reciprocal counterpart avatars on source and both executors',
     [ids.alpha, ids.beta].includes(await peer(sideStack(ids.brain)).getAttribute('data-peer-bot')) &&
     await sideStack(ids.brain).locator('.ob-avatar--peer').count() === 1 && await sideStack(ids.alpha).locator('.ob-avatar--peer').count() === 1 && await sideStack(ids.beta).locator('.ob-avatar--peer').count() === 1);
   check('Two real collaborators share one mini avatar plus an explicit additional-peer count',
-    (await sideStack(ids.brain).locator('.bot-peer-count').innerText()) === '+1' &&
+    (await peer(sideStack(ids.brain)).locator('.bot-peer-count').innerText()) === '+1' &&
     (await sideStack(ids.brain).getAttribute('title')).includes(names.alpha) && (await sideStack(ids.brain).getAttribute('title')).includes(names.beta));
+  const directions = await Promise.all([
+    directionalGeometry(sideStack(ids.brain), 'outgoing'),
+    directionalGeometry(sideStack(ids.alpha), 'incoming'),
+    directionalGeometry(sideStack(ids.beta), 'incoming')
+  ]);
+  check('Actual dispatch direction places targets at the lower right and delegators at the upper right with matching arrows and no invented opposite relationship',
+    directions.every(item => item.right && item.vertical && item.arrowVisible && item.oppositeHidden), { directions });
   check('Queued and running badges come from the actual queue rather than the busy presence of another task',
     await sideStack(ids.alpha).getAttribute('data-interaction-phase') === 'queued' && await sideStack(ids.beta).getAttribute('data-interaction-phase') === 'running');
   for (const [task, role, expected] of [[alpha, 'alpha', 'queued'], [beta, 'beta', 'running']]) {
@@ -177,12 +208,12 @@ async function launch() {
   const rename = page.locator('#bot-list .bot-name-input'), renameNode = await rename.elementHandle();
   await rename.fill('未提交的伙伴名称');
   const canceled = await page.evaluate(id => window.grokbot.cancelTask(id), beta.id); assert(canceled.ok); await taskStatus(beta.id, 'canceled');
-  await until(async () => await peer(sideStack(ids.beta)).isHidden(), 'canceled executor peer clears');
+  await until(async () => await peer(sideStack(ids.beta), 'incoming').isHidden(), 'canceled executor peer clears');
   check('Cancellation refreshes peers in place without interrupting an unsubmitted sidebar name edit',
     await renameNode.evaluate(node => node.isConnected && document.activeElement === node && node.value === '未提交的伙伴名称'));
   await rename.press('Escape');
   check('Canceled work clears only its relationship and removes the extra-peer count',
-    await sideStack(ids.brain).locator('.bot-peer-count').count() === 0 &&
+    await peer(sideStack(ids.brain)).locator('.bot-peer-count').count() === 0 &&
     await peer(sideStack(ids.brain)).getAttribute('data-peer-bot') === ids.alpha && await route(beta.id).count() === 0 && await route(alpha.id).count() === 1);
   await until(() => gates.get('CHILD_BETA').entry.closed, 'actual canceled provider request closes'); release('CHILD_BETA', 'LATE_CANCELED_BETA_RESULT');
 
@@ -195,12 +226,28 @@ async function launch() {
       computedAvatarWidth: getComputedStyle(avatar).width };
   }));
   check('Jarvis reuses the actual reciprocal relationship while keeping its existing larger primary avatar',
-    await peer(headerStack(ids.alpha)).getAttribute('data-peer-bot') === ids.brain &&
-    sizes.find(item => item.primary).width === 44 && sizes.filter(item => !item.primary).every(item => item.width === 26), { sizes });
+    await peer(headerStack(ids.alpha), 'incoming').getAttribute('data-peer-bot') === ids.brain &&
+    sizes.find(item => item.primary).width === 44 && sizes.filter(item => !item.primary).every(item => item.width === 26) &&
+    (await directionalGeometry(headerStack(ids.brain), 'outgoing')).vertical && (await directionalGeometry(headerStack(ids.alpha), 'incoming')).vertical, { sizes });
   await (await app.browserWindow(page)).evaluate(win => win.setSize(1024, 780)); await capture('jarvis-dark-narrow-running');
   await page.emulateMedia({ reducedMotion: 'reduce' });
   check('Reduced motion keeps peer identity visible without running badge animation',
     await peer(headerStack(ids.brain)).isVisible() && await headerStack(ids.brain).evaluate(node => node.getAnimations({ subtree: true }).filter(animation => animation.playState === 'running' && animation.effect.getComputedTiming().duration > 1).length === 0));
+  const preferenceRequestCount = requests.length;
+  await interactions(false, 'interaction-preference-general-off');
+  await page.reload(); await page.locator('#chat-input').waitFor();
+  await until(async () => await route(alpha.id).isVisible(), 'task progress survives disabled interaction preference');
+  check('Interaction display can be disabled and remains disabled after reload without canceling work or hiding task progress',
+    (await state()).showBotInteractions === false && await page.locator('.bot-peer-overlay:visible').count() === 0 &&
+    await page.locator('svg.bot-peer-arrow:visible').count() === 0 && (await tasks()).find(task => task.id === alpha.id).status === 'running' &&
+    requests.length === preferenceRequestCount);
+  await capture('jarvis-dark-narrow-interactions-off');
+  await interactions(true);
+  await until(async () => await peer(headerStack(ids.brain)).getAttribute('data-peer-bot') === ids.alpha && await peer(headerStack(ids.brain)).isVisible(), 'interaction preference restores outgoing peer');
+  check('Re-enabling interaction display restores both genuine directions and arrows without restarting the task',
+    (await state()).showBotInteractions === true && await peer(headerStack(ids.alpha), 'incoming').getAttribute('data-peer-bot') === ids.brain &&
+    (await directionalGeometry(headerStack(ids.brain), 'outgoing')).arrowVisible && (await directionalGeometry(headerStack(ids.alpha), 'incoming')).arrowVisible &&
+    (await tasks()).find(task => task.id === alpha.id).status === 'running' && requests.length === preferenceRequestCount);
   await progress(false);
   check('The existing progress preference hides task routes without canceling real work',
     await page.locator('#task-strip').isHidden() && (await tasks()).find(task => task.id === alpha.id).status === 'running');
@@ -216,9 +263,9 @@ async function launch() {
   check('Ordinary renderer startup restores actual in-flight relationships from a display-only task snapshot',
     await sideStack(ids.alpha).getAttribute('data-interaction-phase') === 'running' && requests.length === requestCount && (await tasks()).find(task => task.id === alpha.id).status === 'running');
   release('CHILD_ALPHA', 'ALPHA_ACTUAL_RESULT：完成这项自有文字任务。'); await taskStatus(alpha.id, 'done');
-  await until(async () => await peer(sideStack(ids.brain)).isHidden() && await peer(sideStack(ids.alpha)).isHidden() && await page.locator('#task-strip').isHidden(), 'completed relationships clear');
+  await until(async () => await peer(sideStack(ids.brain)).isHidden() && await peer(sideStack(ids.alpha), 'incoming').isHidden() && await page.locator('#task-strip').isHidden(), 'completed relationships clear');
   check('Actual completion removes reciprocal mini avatars and task routes without a lingering busy relationship',
-    await page.locator('#bot-list .bot-peer-overlay .ob-avatar--peer').count() === 0 && await page.locator('#task-strip [data-interaction-task]').count() === 0);
+    await page.locator('#bot-list .bot-peer-overlay .ob-avatar--peer').count() === 0 && await page.locator('#bot-list .bot-peer-overlay[data-peer-bot]').count() === 0 && await page.locator('svg.bot-peer-arrow:visible').count() === 0 && await page.locator('#task-strip [data-interaction-task]').count() === 0);
   const final = await state();
   check('Late canceled output does not revive a relationship or rewrite the worker result',
     (await tasks()).find(task => task.id === beta.id).status === 'canceled' && !JSON.stringify(final.bots.find(bot => bot.id === ids.beta).messages).includes('LATE_CANCELED_BETA_RESULT'));
@@ -232,9 +279,11 @@ async function launch() {
     await page.screenshot({ path: path.join(output, 'failure.png') }).catch(() => {});
     failure.ui = await page.evaluate(() => ({
       stacks: Array.from(document.querySelectorAll('.bot-avatar-stack')).map(stack => ({ owner: stack.dataset.ownerBot,
-        phase: stack.dataset.interactionPhase || '', peer: stack.querySelector('.bot-peer-overlay')?.dataset.peerBot || '',
-        hidden: stack.querySelector('.bot-peer-overlay')?.hidden, avatarSizes: Array.from(stack.querySelectorAll('.ob-avatar')).map(avatar => ({ class: avatar.className, width: avatar.getBoundingClientRect().width, height: avatar.getBoundingClientRect().height })), avatarClasses: Array.from(stack.querySelectorAll('.ob-avatar')).map(avatar => avatar.className),
-        count: stack.querySelector('.bot-peer-count')?.textContent || '' })),
+        phase: stack.dataset.interactionPhase || '',
+        peers: Array.from(stack.querySelectorAll('.bot-peer-overlay')).map(overlay => ({ direction: overlay.dataset.peerDirection,
+          peer: overlay.dataset.peerBot || '', hidden: overlay.hidden, count: overlay.querySelector('.bot-peer-count')?.textContent || '' })),
+        avatarSizes: Array.from(stack.querySelectorAll('.ob-avatar')).map(avatar => ({ class: avatar.className, width: avatar.getBoundingClientRect().width, height: avatar.getBoundingClientRect().height })), avatarClasses: Array.from(stack.querySelectorAll('.ob-avatar')).map(avatar => avatar.className) })),
+      arrows: Array.from(document.querySelectorAll('svg.bot-peer-arrow')).map(arrow => ({ direction: arrow.dataset.peerDirection, hidden: arrow.hasAttribute('hidden'), parentOwner: arrow.parentElement?.dataset.ownerBot })),
       routes: Array.from(document.querySelectorAll('#task-strip [data-interaction-task]')).map(row => ({ id: row.dataset.interactionTask,
         phase: row.dataset.interactionPhase, text: row.querySelector('.ti-sub')?.textContent || '' })),
       focus: document.activeElement && { tag: document.activeElement.tagName, id: document.activeElement.id, class: document.activeElement.className }

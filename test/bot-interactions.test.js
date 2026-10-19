@@ -58,3 +58,24 @@ test('projection has no side effects and reprojects deletion and fresh snapshots
  assert.equal(view([task()],{bots:bots.filter(b=>b.id!=='alpha')}).edges.length,0);
  assert.equal(view([]).edges.length,0);assert.equal(interactions.project().edges.length,0);
 });
+
+test('incoming and outgoing lanes keep distinct phases for the same counterpart',()=>{
+ const v=view([task('out'),task('in',{botId:'brain',delegatorBotId:'alpha',status:'queued'})]);
+ assert.deepEqual(interactions.peersForDirection(v.byBot.brain,'outgoing'),[{botId:'alpha',phase:'running',taskCount:1}]);
+ assert.deepEqual(interactions.peersForDirection(v.byBot.brain,'incoming'),[{botId:'alpha',phase:'queued',taskCount:1}]);
+ assert.deepEqual(interactions.peersForDirection(v.byBot.brain,'unknown'),[]);
+});
+test('each direction independently deduplicates partners, counts tasks and prioritizes attention',()=>{
+ const v=view([task('out'),task('out2'),task('in',{botId:'brain',delegatorBotId:'beta',status:'queued'}),task('back',{botId:'brain',delegatorBotId:'alpha'})],{approvals:{brain:[{runId:'run-in'}]}});
+ assert.deepEqual(interactions.peersForDirection(v.byBot.brain,'outgoing'),[{botId:'alpha',phase:'running',taskCount:2}]);
+ assert.deepEqual(interactions.peersForDirection(v.byBot.brain,'incoming'),[{botId:'beta',phase:'approval',taskCount:1},{botId:'alpha',phase:'running',taskCount:1}]);
+ const ended=view([task('out',{status:'done'})]);assert.deepEqual(interactions.peersForDirection(ended.byBot.other,'incoming'),[]);
+});
+test('avatar preference survives actual Store saves and retained task state updates, with a legacy-on default',t=>{
+ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),{Store}=require('../src/store');
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'openbot-interaction-pref-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const store=new Store(dir);assert.equal(store.save({bots:[]}).ok,true);assert.equal(store.load().showBotInteractions,true);
+ assert.equal(store.save({...store.load(),showBotInteractions:false}).ok,true);
+ const retained=store.load();retained.savedAt=123;retained.showProgress=false;assert.equal(store.save(retained).ok,true);
+ assert.equal(new Store(dir).load().showBotInteractions,false);
+});

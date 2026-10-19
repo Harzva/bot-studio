@@ -934,6 +934,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
     <div class="settings-panel" id="set-panel-general" role="tabpanel" aria-labelledby="set-tab-general">
     <section class="settings-section" aria-labelledby="set-chat-heading"><h4 id="set-chat-heading">聊天</h4><div class="settings-group">
       <label class="setting-row preference-switch" data-setting="显示执行进度" data-setting-control="set-show-progress" data-setting-keywords="聊天 状态 任务 progress"><span class="preference-switch-main"><span class="preference-switch-title" id="set-progress-label">显示执行进度</span><span class="preference-switch-note" id="set-progress-note">在对话中显示简短的执行状态。关闭后仍显示错误、审批和最终回复。</span></span><input type="checkbox" role="switch" id="set-show-progress" aria-labelledby="set-progress-label" aria-describedby="set-progress-note"></label>
+      <label class="setting-row preference-switch" data-setting="显示头像旁的派发关系" data-setting-control="set-show-bot-interactions" data-setting-keywords="机器人 Bot 头像 派发 被派发 协作 角标 简洁"><span class="preference-switch-main"><span class="preference-switch-title" id="set-interactions-label">显示头像旁的派发关系</span><span class="preference-switch-note" id="set-interactions-note">右下角显示任务派给谁，右上角显示谁派来了任务。关闭可保持头像简洁，不影响执行。</span></span><input type="checkbox" role="switch" id="set-show-bot-interactions" aria-labelledby="set-interactions-label" aria-describedby="set-interactions-note"></label>
       <label class="setting-row preference-switch" data-setting="显示工具调用细节" data-setting-control="set-show-tool-details" data-setting-keywords="聊天 tools 调用 详情"><span class="preference-switch-main"><span class="preference-switch-title" id="set-tools-label">显示工具调用细节</span><span class="preference-switch-note" id="set-tools-note">显示调用摘要、结果和审批参数。审批目的与风险始终可见。</span></span><input type="checkbox" role="switch" id="set-show-tool-details" aria-labelledby="set-tools-label" aria-describedby="set-tools-note"></label>
       <div class="setting-row" data-setting="聊天导航位置" data-setting-control="s-history-side" data-setting-keywords="聊天 记录 侧边 刻度 导航 位置 左侧 右侧 history navigation position"><div class="setting-copy"><label for="s-history-side">聊天导航位置</label><p id="s-history-side-note">选择聊天记录刻度与问题目录显示在哪一侧。</p></div><select class="t" id="s-history-side" aria-describedby="s-history-side-note"><option value="left">左侧</option><option value="right">右侧</option></select></div>
     </div></section>
@@ -1210,7 +1211,7 @@ function modelContextOptions(bot){
 var bridge = window.grokbot || null;
 if (bridge) document.getElementById('browser-demo-note').hidden = true;
 
-var state = { bots:[], activeId:null, primaryBotId:null, orgPreviousActiveId:null, configOpen:false, orgMinimal:false, showProgress:true, showToolDetails:false, chatHistorySide:'left', companionMode:'natural', modalColor:COLORS[0], modalAvatar:'orbit', view:'chat', boardLayout:'grid', boardDrafts:{}, shared:{files:[],skills:[]} };
+var state = { bots:[], activeId:null, primaryBotId:null, orgPreviousActiveId:null, configOpen:false, orgMinimal:false, showProgress:true, showToolDetails:false, showBotInteractions:true, chatHistorySide:'left', companionMode:'natural', modalColor:COLORS[0], modalAvatar:'orbit', view:'chat', boardLayout:'grid', boardDrafts:{}, shared:{files:[],skills:[]} };
 var moreMenuOpen = false;
 var cfg = { hasKey:false, apiKeyMasked:'', baseUrl:'https://api.x.ai/v1', source:'none', summaryModel:'grok-3-mini', profiles:[], activeProfileId:'' };
 var chStatus = {};   // botId -> 主进程回报的渠道运行状态
@@ -2007,6 +2008,7 @@ function applySnapshot(d){
     : null;
   if (typeof d.showProgress === 'boolean') state.showProgress = d.showProgress;
   if (typeof d.showToolDetails === 'boolean') state.showToolDetails = d.showToolDetails;
+  if (typeof d.showBotInteractions === 'boolean') state.showBotInteractions = d.showBotInteractions;
   if (d.chatHistorySide === 'left' || d.chatHistorySide === 'right') state.chatHistorySide = d.chatHistorySide;
   state.companionMode = window.OpenBotCompanion.normalizeMode(d.companionMode);
   state.view = ['chat','space','board'].indexOf(d.view) >= 0 ? d.view : 'chat';
@@ -2033,7 +2035,7 @@ function ensureData(){
 }
 
 function snapshot(){
-  return { version:6, bots:state.bots, activeId:state.activeId, primaryBotId:state.primaryBotId, orgPreviousActiveId:state.orgPreviousActiveId, orgMinimal:state.orgMinimal, showProgress:state.showProgress, showToolDetails:state.showToolDetails, chatHistorySide:state.chatHistorySide, companionMode:state.companionMode, configOpen:state.configOpen, view:state.view, boardLayout:state.boardLayout, boardDrafts:state.boardDrafts, boardCanvas:state.boardCanvas, shared:state.shared };
+  return { version:6, bots:state.bots, activeId:state.activeId, primaryBotId:state.primaryBotId, orgPreviousActiveId:state.orgPreviousActiveId, orgMinimal:state.orgMinimal, showProgress:state.showProgress, showToolDetails:state.showToolDetails, showBotInteractions:state.showBotInteractions, chatHistorySide:state.chatHistorySide, companionMode:state.companionMode, configOpen:state.configOpen, view:state.view, boardLayout:state.boardLayout, boardDrafts:state.boardDrafts, boardCanvas:state.boardCanvas, shared:state.shared };
 }
 
 function save(){
@@ -2137,7 +2139,10 @@ function bindBotNames(container){
 // Counterpart avatars are passive siblings of the main avatar. Updating only
 // this overlay preserves the row button, rename input and IME composition.
 function botAvatarStack(bot, avatar){
-  return '<span class="bot-avatar-stack" data-owner-bot="'+esc(bot.id)+'">'+avatar+'<span class="bot-peer-overlay" aria-hidden="true" hidden></span></span>';
+  return '<span class="bot-avatar-stack" data-owner-bot="'+esc(bot.id)+'">'+avatar+['outgoing','incoming'].map(function(direction){
+    return '<span class="bot-peer-overlay" data-peer-direction="'+direction+'" aria-hidden="true" hidden></span>'
+      +'<svg class="bot-peer-arrow" data-peer-direction="'+direction+'" viewBox="0 0 12 12" aria-hidden="true" hidden><path d="M2 6h8m-3-3 3 3-3 3" fill="none"/></svg>';
+  }).join('')+'</span>';
 }
 function botInteractionSnapshot(){
   return window.OpenBotInteractions.project({bots:state.bots,tasks:(taskCache || []).filter(taskViewBelongs),approvals:toolApprovalsByBot,pausedRuns:brainPausedRuns});
@@ -2155,30 +2160,37 @@ function refreshBotInteractions(snapshot){
   if (!window.OpenBotInteractions) return;
   snapshot = snapshot || botInteractionSnapshot();
   Array.prototype.forEach.call(document.querySelectorAll('.bot-avatar-stack[data-owner-bot]'),function(stack){
-    var id=stack.dataset.ownerBot, peers=snapshot.byBot[id] || [], peer=peers[0], bot=peer && botById(peer.botId);
-    var overlay=stack.querySelector('.bot-peer-overlay');
-    overlay.hidden=!bot;
-    if (bot) overlay.dataset.peerBot=bot.id;
-    else delete overlay.dataset.peerBot;
-    var signature=JSON.stringify(peers.map(function(p){var b=botById(p.botId);return [p.botId,p.phase,p.incoming,p.outgoing,b.name,b.avatar,b.color];}));
-    if (stack.__peerSignature !== signature){
-      stack.__peerSignature=signature;
-      overlay.innerHTML=bot ? window.OpenBotAvatars.markup(bot.avatar,safeColor(bot.color),{size:'peer',pose:'idle'})
-        +(peers.length > 1 ? '<span class="bot-peer-count">+'+(peers.length-1)+'</span>' : '') : '';
-      if (peer) stack.dataset.interactionPhase=peer.phase;
-      else delete stack.dataset.interactionPhase;
-    }
-    var text=peers.length ? '协作伙伴：'+botInteractionText(peers) : '';
+    var id=stack.dataset.ownerBot, peers=state.showBotInteractions === false ? [] : snapshot.byBot[id] || [];
+    var descriptions=[];
+    ['outgoing','incoming'].forEach(function(direction){
+      var lane=window.OpenBotInteractions.peersForDirection(peers,direction), peer=lane[0], bot=peer && botById(peer.botId);
+      var overlay=stack.querySelector('.bot-peer-overlay[data-peer-direction="'+direction+'"]');
+      var arrow=stack.querySelector('.bot-peer-arrow[data-peer-direction="'+direction+'"]');
+      overlay.hidden=!bot; arrow.toggleAttribute('hidden',!bot);
+      if (bot) { overlay.dataset.peerBot=bot.id; overlay.dataset.interactionPhase=arrow.dataset.interactionPhase=peer.phase; }
+      else { delete overlay.dataset.peerBot; delete overlay.dataset.interactionPhase; delete arrow.dataset.interactionPhase; }
+      var signature=JSON.stringify(lane.map(function(p){var b=botById(p.botId);return [p.botId,p.phase,p.taskCount,b.name,b.avatar,b.color];}));
+      if (overlay.__peerSignature !== signature){
+        overlay.__peerSignature=signature;
+        overlay.innerHTML=bot ? window.OpenBotAvatars.markup(bot.avatar,safeColor(bot.color),{size:'peer',pose:'idle'})
+          +(lane.length > 1 ? '<span class="bot-peer-count">+'+(lane.length-1)+'</span>' : '') : '';
+      }
+      if (lane.length) descriptions.push((direction === 'outgoing' ? '派发给：' : '接到派单：')+botInteractionText(lane));
+    });
+    if (peers.length) stack.dataset.interactionPhase=peers[0].phase;
+    else delete stack.dataset.interactionPhase;
+    var text=descriptions.join('；');
     var row=stack.closest('.bot-item'), option=stack.closest('.header-bot-option');
     stack.title=text;
     if (row){
-      var owner=botById(id), presence=presenceFor(id);
-      var select=row.querySelector('.bot-select');
+      var owner=botById(id), presence=presenceFor(id), select=row.querySelector('.bot-select');
       select.setAttribute('aria-label','切换到 '+(owner && owner.name || '')+'，'+presence.label+(text?'，'+text:''));
       select.title=text ? owner.name+' · '+text : '';
     }
     if (option){
-      var ownerBot=botById(id), action=id===state.primaryBotId?'回到主脑对话':'查看伙伴工作';
+      var ownerBot=botById(id);
+      if (!ownerBot) return;
+      var action=id===state.primaryBotId?'回到主脑对话':'查看伙伴工作';
       option.title=ownerBot.name+' · '+action+(text?' · '+text:'');
       option.setAttribute('aria-label',action+'：'+ownerBot.name+(text?'，'+text:''));
     }
@@ -5012,6 +5024,8 @@ function syncDisplayPreferences(){
   var details = $('#set-show-tool-details');
   if (progress) progress.checked = state.showProgress !== false;
   if (details) details.checked = state.showToolDetails === true;
+  var interactions = $('#set-show-bot-interactions');
+  if (interactions) interactions.checked = state.showBotInteractions !== false;
 }
 
 function settingsTargetBot(){
@@ -5234,6 +5248,7 @@ function setDisplayPreference(key, value){
   else renderAll();
   refreshTaskStrip();
   syncDisplayPreferences();
+  refreshPresence();
 }
 
 function openSettings(section){
@@ -5886,6 +5901,7 @@ function applyRemoteState(next){
   var previousConfigOpen = state.configOpen;
   var previousOrgMinimal = state.orgMinimal;
   var previousHistorySide = state.chatHistorySide;
+  var previousShowBotInteractions = state.showBotInteractions;
   var previousDrafts = state.boardDrafts;
   var previousLayout = state.boardLayout;
   var previousCanvas = state.boardCanvas;
@@ -5899,6 +5915,7 @@ function applyRemoteState(next){
   if (botById(previous)) state.activeId = previous;
   state.view = previousView;
   state.chatHistorySide = previousHistorySide;
+  state.showBotInteractions = previousShowBotInteractions;
   if (next.configOpen == null) state.configOpen = previousConfigOpen;
   if (next.orgMinimal == null) state.orgMinimal = previousOrgMinimal;
   renderAll();
@@ -6402,6 +6419,7 @@ function init(){
     window.OpenBotChatLayout.historySideChanged();
     syncDisplayPreferences();save();
   });
+  $('#set-show-bot-interactions').addEventListener('change', function(e){ setDisplayPreference('showBotInteractions', e.target.checked); });
   $('#set-show-progress').addEventListener('change', function(e){ setDisplayPreference('showProgress', e.target.checked); });
   $('#set-show-tool-details').addEventListener('change', function(e){ setDisplayPreference('showToolDetails', e.target.checked); });
 

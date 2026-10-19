@@ -49,6 +49,7 @@ class Store {
         orgMinimal: state.orgMinimal === true,
         orgPreviousActiveId: state.bots.some(bot => bot.id === state.orgPreviousActiveId) ? state.orgPreviousActiveId : null,
         showProgress: state.showProgress !== false,
+        showBotInteractions: state.showBotInteractions !== false,
         showToolDetails: state.showToolDetails === true,
         chatHistorySide: state.chatHistorySide === 'right' ? 'right' : 'left',
         companionMode: ['quiet','natural','lively'].includes(state.companionMode) ? state.companionMode : 'natural',

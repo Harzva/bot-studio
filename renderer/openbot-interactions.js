@@ -28,8 +28,10 @@
       [[edge.sourceId,edge.targetId,'outgoing'],[edge.targetId,edge.sourceId,'incoming']].forEach(function(pair){
         var peers = byBot[pair[0]] || (byBot[pair[0]] = []);
         var peer = peers.filter(function(p){return p.botId === pair[1];})[0];
-        if (!peer) { peer = {botId:pair[1],phase:phase,incoming:0,outgoing:0,taskIds:[]}; peers.push(peer); }
+        if (!peer) { peer = {botId:pair[1],phase:phase,incoming:0,outgoing:0,incomingPhase:'',outgoingPhase:'',taskIds:[]}; peers.push(peer); }
         if (ORDER.indexOf(phase) < ORDER.indexOf(peer.phase)) peer.phase = phase;
+        var lane = pair[2]+'Phase';
+        if (!peer[lane] || ORDER.indexOf(phase) < ORDER.indexOf(peer[lane])) peer[lane] = phase;
         peer[pair[2]]++; peer.taskIds.push(t.id);
       });
     });
@@ -38,5 +40,10 @@
     });
     return {edges:edges,byTask:byTask,byBot:byBot};
   }
-  return {project:project,labels:LABELS};
+  return {project:project,labels:LABELS,peersForDirection:function(peers,direction){
+    if (direction !== 'incoming' && direction !== 'outgoing') return [];
+    return (peers || []).filter(function(peer){return peer[direction] > 0;}).map(function(peer){
+      return {botId:peer.botId,phase:peer[direction+'Phase'],taskCount:peer[direction]};
+    }).sort(function(a,b){return ORDER.indexOf(a.phase)-ORDER.indexOf(b.phase) || a.botId.localeCompare(b.botId);});
+  }};
 });
