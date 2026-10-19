@@ -1,0 +1,78 @@
+{
+  "recordedAt": "2026-10-19T14:38:29+08:00",
+  "scope": "Mac Node primary identity and CLI lifecycle development slice",
+  "branch": "codex/openbot-external-gateway",
+  "baseCommit": "4e5a76b",
+  "environment": {
+    "platform": "Darwin",
+    "architecture": "arm64",
+    "node": "v22.22.3"
+  },
+  "checks": [
+    {
+      "command": "npm test",
+      "passed": 910,
+      "total": 910,
+      "kind": "local fixtures"
+    },
+    {
+      "command": "npm run test:integrations",
+      "passed": 50,
+      "total": 50,
+      "kind": "local HTTP/MCP fixtures"
+    },
+    {
+      "command": "npm run test:node-lifecycle",
+      "passed": 23,
+      "total": 23,
+      "kind": "real local child processes and controlled runtime fixtures"
+    },
+    {
+      "command": "git diff --check",
+      "passed": true
+    }
+  ],
+  "sourceSha256": {
+    "src/primary-identity.js": "42c390bcdd92742558b7f1b4c86448176c5b8e17f8a05c28967a6bc34c669dcf",
+    "src/node-instance-lock.js": "903996a2126e1a798063c16362231561b684d9c517422db6d31f7ad35504619e",
+    "src/channel-hub.js": "ace8ad8fe48093cc1a113c004455375fc922ecc02252b070e4899d5f2c98a721",
+    "src/external-executor.js": "5a7553df031a35b8f9356bafd174f757976642eb916b08a5a4f441fd6c59eec8",
+    "src/external-gateway.js": "86a739ce9e4385e91cbb1bf81f20db699c53a4cf79cc6bb9b7ea087c9318c32e",
+    "node/index.js": "cc7ee1f05c08b0741d23a31809a51cfc60bbf48fad9ff88bf9e027d9d7f89a79",
+    "node/runtime.js": "1a0840452b18b18dcef908225c592be7151fd113ce187d447919d257efcfc6d8",
+    "node/server.js": "52aaa8dd8e2a0620cb7935eecb1a5cdb34c0a7ce56e4404c0b16fb32ee0666b3",
+    "node/execution.js": "81a8b28f14c5817d6c6503ff8c8f6042148004c96cde0d44260498187b519add",
+    "test/run-tests.js": "3832ab32a12e1121f640b9ea24291f6bf1b31cc84758e1e426e7f1e465431f2a",
+    "test/primary-identity.test.js": "0c9e3518b9155a9bfafd90366b9f35b8ac56f9b1ba237ede679700e4b2617310",
+    "test/node-instance-lock.test.js": "b02c9e0276d2839a5dfd4c2a4b7dda8cd7e16d978419c82f756be4a2b7f5531d",
+    "test/node-cli-lifecycle.test.js": "f1c04f4dff922726cc0dcb645830e14147cbeacda4092de08f69c7df4a81469f",
+    "test/node-server-shutdown.test.js": "a5dd0e33f4008b4f684c81f652ec73db24ff23396dcc9dbcccdc570aac75cf08",
+    "test/node-runtime-shutdown.test.js": "c141c3c6089e5f7de3d1a13479c3da768d3f1c743d3ab4368c8abe88aa05de50",
+    "test/channel-shutdown.test.js": "620e62aafe99650edc854a9bdc42ac84b2d93b6104da2412912e1c329bd634b7",
+    "test/external-gateway.test.js": "fe164f208b6c1c1697a47970380d4c85eeda92272f723dfc8234122442b77767",
+    "package.json": "9d7edc15f308ed5ca07e1e51da950c08556bfe51dce347434ca6bdbb1cdb918d"
+  },
+  "attempts": [
+    "Incomplete-upload shutdown originally hung because request aborted was not handled; fixed and regression passed.",
+    "Parallel implementation transiently lacked ChannelHub.close; final integrated lifecycle passed.",
+    "Updated repeated shutdown failure test to retain the same rejection, rather than treat the second close as success.",
+    "Original core 903/903 passed; registered seven channel shutdown cases, final core 910/910 passed."
+  ],
+  "paidModelCalls": 0,
+  "productionChanged": false,
+  "installedAppChanged": false,
+  "uiChanged": false,
+  "githubPushed": false,
+  "notVerified": [
+    "Linux new CLI lock runtime/container/host-reboot recovery",
+    "Physical phone-to-Mac pairing and tasks",
+    "Mac physical sleep and wake",
+    "72-hour persistence"
+  ],
+  "limits": [
+    "CLI guard does not replace a single authority for embedded NodeRuntime and Electron.",
+    "Fixed gate collisions, corrupt metadata and foreign host/boot/namespace records reject conservatively.",
+    "Hub WIP and WorkBuddy real adapter remain separate pending integration.",
+    "Production primary wave_scout and Mac wave_brain have not been migrated to one authority."
+  ]
+}

@@ -65,6 +65,12 @@ node node/index.js import --in fleet.json             # 导入配置（--strateg
 
 环境变量：`OPENBOT_HOME`、`OPENBOT_NODE_HOST`、`OPENBOT_NODE_PORT`、`OPENBOT_KEYS_PASSPHRASE`。
 
+开发分支为 `serve` 和 `import` 增加同数据目录的单写保护，在创建运行时之前获取所有权；重复启动或边运行边离线导入会被拒绝。正常停止会等待 HTTP、渠道和执行任务结束后释放；5 秒仍未结束则退出进程，保留锁记录供下次核实恢复，不把超时当成功。
+
+`token` 和 `export` 只读取现有数据，不再创建节点身份或重写任务状态。未初始化时会明确报错；`export --out` 必须指向数据目录以外，不能覆盖数据目录中的文件。该保护只覆盖这两个 CLI 写入入口，程序内嵌的 `NodeRuntime` 和桌面 App 仍需由调用方确保只有一个写入实例，不能与 CLI 共用 App userData。
+
+锁复用系统回环监听与进程身份校验，无新增依赖。固定端口冲突、损坏或跨主机/启动周期/Linux namespace 的记录会保守拒绝，需核对旧实例已停止再人工处理；不要直接删除运行中实例的锁。已验证 Mac 子进程生命周期，Linux 容器更新和主机重启恢复仍待单独验收，不据此替换生产服务。详见[当前开发日志](WORKLOG.md)。
+
 启用浏览器任务，例如以独立普通用户运行：
 
 ```bash

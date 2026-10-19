@@ -22,7 +22,7 @@ const seed = () => ({ version: 6, primaryBotId: 'brain', activeId: 'writer', sha
     persona: id, files: [], skills: [], toolsEnabled: id === 'brain' })) });
 const input = (requestId = 'one', patch = {}) => ({ requestId, conversationId: 'chat-one', userId: 'alice', text: '请处理这件事 ' + requestId, ...patch });
 
-async function fixture(fn, execute) {
+async function fixture(fn, execute, expectedCloseError) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-owned-gateway-'));
   const runtime = new NodeRuntime({ home, startChannels: false, device: 'owned-gateway-test' });
   assert.equal(runtime.replaceState(seed()).ok, true);
@@ -45,7 +45,8 @@ async function fixture(fn, execute) {
   const read = (binding, id) => call('GET', '/api/v1/integrations/requests/' + id, undefined, binding.token);
   try { await fn({ home, runtime, gateway, node, url, calls, call, create, submit, read }); }
   finally {
-    await node.close();
+    if (expectedCloseError) await assert.rejects(node.close(), expectedCloseError);
+    else await node.close();
     try { await until(() => gateway.active.size === 0, 'owned gateway shutdown'); }
     finally { fs.rmSync(home, { recursive: true, force: true }); }
   }
@@ -360,9 +361,9 @@ test('shutdown still closes the executor and aborts running turns when its final
     assert.equal(closed, 1);
     assert.equal(f.calls[0].signal.aborted, true);
     await until(() => f.gateway.active.size === 0);
-    await f.gateway.close();
+    await assert.rejects(f.gateway.close(), { code: 'INTEGRATIONS_STORAGE_UNAVAILABLE' });
     assert.equal(closed, 1, 'repeat shutdown must remain idempotent');
   }, options => new Promise((_resolve, reject) => {
     options.signal.addEventListener('abort', () => reject(Object.assign(new Error('owned shutdown'), { code: 'ABORTED' })), { once: true });
-  }));
+  }), { code: 'INTEGRATIONS_STORAGE_UNAVAILABLE' });
 });

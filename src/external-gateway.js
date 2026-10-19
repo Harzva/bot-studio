@@ -6,6 +6,7 @@ const crypto = require('crypto');
 const path = require('path');
 const { readJson, writeJson, validBotId } = require('./persistence');
 const { ExternalExecutor } = require('./external-executor');
+const { primaryIdentity } = require('./primary-identity');
 
 const hash = value => crypto.createHash('sha256').update(value).digest('hex');
 const terminal = status => ['done', 'failed', 'canceled', 'interrupted'].includes(status);
@@ -90,16 +91,18 @@ class ExternalGateway {
     return binding;
   }
   route(binding) {
-    const id = binding.target.mode === 'primary' ? this.runtime.state.primaryBotId : binding.target.botId;
-    const bot = this.runtime.state.bots.find(value => value.id === id);
-    if (!bot) fail('请先设置可用的主 Bot 或指定 Bot', 'BOT_NOT_FOUND', 409);
-    return bot;
+    const id = binding.target.mode === 'primary' ? primaryIdentity(this.runtime.state).primaryBotId : binding.target.botId;
+    const matches = this.runtime.state.bots.filter(value => value && value.id === id);
+    if (!id || !matches.length) fail('请先设置可用的主 Bot 或指定 Bot', 'BOT_NOT_FOUND', 409);
+    if (matches.length !== 1) fail('机器人身份重复，请先核对配置', 'BOT_IDENTITY_AMBIGUOUS', 409);
+    return matches[0];
   }
   identity(binding) {
     this.ready(); const current = this.binding(binding.id);
+    const primary = primaryIdentity(this.runtime.state);
     let bot = null;
-    try { const selected = this.route(current); bot = { id: selected.id, name: selected.name }; } catch (_) {}
-    return { ok: true, integration: this.publicBinding(current), bot };
+    try { const selected = this.route(current); bot = { id: selected.id, name: selected.name, isPrimary: selected.id === primary.primaryBotId }; } catch (_) {}
+    return { ok: true, integration: this.publicBinding(current), ...primary, bot };
   }
   revoke(id) {
     this.change(() => {
@@ -250,17 +253,27 @@ class ExternalGateway {
       }
     }
   }
-  async close() {
-    if (this.closed) return;
-    try {
-      if (!this.warning) this.change(() => {
-        for (const job of this.data.jobs) if (!terminal(job.status)) Object.assign(job, { status: 'interrupted', updatedAt: Date.now(), progress: '已中断' });
-      });
-    } finally {
+  close() {
+    if (this.closePromise) return this.closePromise;
+    this.closePromise = (async () => {
+      let failure;
+      try {
+        if (!this.warning) this.change(() => {
+          for (const job of this.data.jobs) if (!terminal(job.status)) Object.assign(job, { status: 'interrupted', updatedAt: Date.now(), progress: '已中断' });
+        });
+      } catch (error) { failure = error; }
       this.closed = true;
       for (const entry of this.active.values()) entry.controller.abort();
-      await this.executor.close?.();
-    }
+      // Drain both ingress receipts and executor-owned writes, including on failure.
+      const results = await Promise.allSettled([
+        ...Array.from(this.active.values(), entry => entry.promise),
+        Promise.resolve().then(() => this.executor.close?.())
+      ]);
+      if (failure) throw failure;
+      const rejected = results.find(result => result.status === 'rejected');
+      if (rejected) throw rejected.reason;
+    })();
+    return this.closePromise;
   }
 }
 

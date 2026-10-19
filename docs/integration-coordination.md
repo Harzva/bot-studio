@@ -1,6 +1,6 @@
 # OpenBot 当前协作入口
 
-更新：2026-10-19 13:28（Asia/Shanghai）。本轮授权来自当前 OpenBot 对话：按四步完成主脑统一、真实 Codex 交办、Computer Use 审批、微信 ClawBot 实测，并将 WorkBuddy 的任务写入 MD；右侧侧栏已有独立优化工作，必须避免冲突。
+更新：2026-10-19 14:37（Asia/Shanghai）。本轮授权来自当前 OpenBot 对话：按四步完成主脑统一、真实 Codex 交办、Computer Use 审批、微信 ClawBot 实测，并将 WorkBuddy 的任务写入 MD；右侧侧栏已有独立优化工作，必须避免冲突。
 
 ## 写入边界
 
@@ -19,10 +19,10 @@
 
 | 顺序 | 本轮 Codex 负责 | 完成证据 | 状态 |
 | --- | --- | --- | --- |
-| 1 | 修复 Node 自己执行带 `executionLocation=node` 的 Bot 时误走远程；确定同一个组织主 Bot 的 ID 与所属 Node | Node/桌面双向路由回归、主 Bot 身份回读、部署前后备份 | 进行中 |
-| 2 | 真实 Codex/MCP → 主 Bot → 两个 Bot → 真实结果；验证取消、响应丢失与重启不重做 | 真实客户端与模型请求回执；夹具证据单列 | 待第1步 |
-| 3 | 外部浏览器任务复用现有 Node 控制租约、逐次审批、接管与取消 | 无审批不输入、拒绝不重试、接管失效旧输入、真实执行回执 | 设计/后端接线中；界面只登记交接 |
-| 4 | 微信 ClawBot 官方扫码与本人私聊闭环；配置复杂项保留高级入口 | 用户本人扫码、入站/结果关联、停机与重连状态回读 | 待前序；扫码完成才计真账号验收 |
+| 1 | Node 执行路由与主 Bot 身份 | 路由回归；本轮 Node/执行/外部入口统一角色字段 | 后端已实现；Mac/生产的权威身份与版本迁移待整合 |
+| 2 | 实际 Codex/MCP → 主 Bot → 两个 Bot → 结果 | 实际 CLI 与两家模型通过；取消、丢响应和重启为夹具证据 | 隔离云闭环已验证，不冒充生产替换 |
+| 3 | 外部浏览器租约、逐次审批、接管与取消 | 两个实际云 Chromium 与旧帧拒绝；审批由验收控制器操作 | 后端已验证；已安装 App 的新外部审批 UI 待整合 |
+| 4 | 微信 ClawBot 官方扫码与本人私聊 | WX-1019 入站、两子任务、结果发送；用户确认收到汇总 | 真实闭环已验证；正式常驻和简单入口待整合 |
 
 ## WorkBuddy 具体请求（尚待 WorkBuddy 读取并认领）
 
@@ -90,3 +90,18 @@ WorkBuddy 继续独占 `openbot-multiplatform-start/**`。本轮 Codex 不修改
 
 
 2026-10-19: WX-1019 owner confirmed receipt in Weixin. Actual Codex CLI exit=0; unit=903/903, integrations=50/50; native remote fixture=7/7. Developer docs local/public=17 pages, 121 anchors, 11 browser checks. Production Node and installed App remain unchanged.
+
+
+## 2026-10-19 14:37：Personal Bot Harness 与 Mac 常驻底座
+
+- 用户确认方向：Personal Bot Harness；Bot 管长期身份、记忆、权限、屏幕和恢复，每 Bot 可选执行 Harness，主脑协调委派。具体实现和验证持续写入 `/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/external-gateway/docs/WORKLOG.md`。
+- 本轮新增统一主 Bot 描述，以及 CLI 同目录单写、只读 token/export、真实关闭等待；新接口字段见 `/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/external-gateway/docs/external-integrations.md`。此轮不发布、不更换 App，不改右侧侧栏。
+- Node 已提供 primaryBotId/primaryBot/primaryStatus 与 Bot.isPrimary，Hub WIP 尚未转发，WB v1 schema 尚未扩展。固定入口的 bot 可以与组织 primaryBot 不同。Hub 必须按授权目录过滤，不泄露未获准 Bot，也不由角色字段授予屏幕控制租约。
+- WB-01/04 仍待 WorkBuddy 明确认领：请先提交真实 Hub 适配/鉴权差异与 LAN 证书方案，保持现有 v1 请求体；会话 bootstrap 必须已有设备授权，不能匿名发账号凭据。不要把删除旧 session 映射为撤销当前新设备，也不要创建会话时自动获取 Node 控制租约。
+- Hub 下一棒：先提交可审查基线，再整合单一运行时/明确迁移、同源手机 Web 与设备撤销。Hub 未提交 WIP 继续只读；CLI 锁不能代替 Electron/Node 单运行时设计。
+- 手机同 Wi-Fi 实际配对/交办、Mac 物理休眠恢复、Linux 新锁跨启动周期/容器恢复尚未验收。生产 primary=wave_scout 与 Mac wave_brain 的差异仍保留，不能据隔离云测试宣布已统一。
+
+
+### 2026-10-19 14:39 最终验收留档
+
+本轮 Mac 回归：`npm test` 910/910；`npm run test:integrations` 50/50；`npm run test:node-lifecycle` 23/23；`git diff --check` 通过。新生命周期套件包含真实 Mac 子进程竞争/强杀恢复，后台与 HTTP 使用可控夹具，无付费调用。完整日志：`/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/external-gateway/docs/WORKLOG.md`；脱敏来源指纹与限制：`/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/external-gateway/docs/node-lifecycle-verification.json`。未变更 App、生产 Node、UI、Hub WIP 或 WorkBuddy 源码。

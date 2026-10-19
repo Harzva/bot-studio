@@ -10,6 +10,7 @@ const { TaskBoard, newTask, publicTask, composeDispatchPrompt, LIMITS } = requir
 const { ActionLedger } = require('../src/action-ledger');
 const { ToolHistory } = require('../src/tool-history');
 const { LocalExecutionHost } = require('../src/execution-hosts');
+const { primaryIdentity } = require('../src/primary-identity');
 const { BrowserScreenDriver } = require('../src/screen-driver');
 const { ScreenManager } = require('../src/screen');
 const { DesktopTools } = require('../src/desktop-tools');
@@ -123,15 +124,17 @@ class NodeExecution {
   describe() {
     let available = true, warning = '';
     try { this.ready(); } catch (error) { available = false; warning = error.message; }
+    const primary = primaryIdentity(this.runtime.state);
     const bots = this.runtime.state.bots.map(bot => {
-      const out = { id: bot.id, name: bot.name, toolsEnabled: bot.toolsEnabled === true };
+      const out = { id: bot.id, name: bot.name, toolsEnabled: bot.toolsEnabled === true,
+        isPrimary: primary.primaryBotId !== null && bot.id === primary.primaryBotId };
       if (available) {
         try { out.plan = this.current(bot).plan; out.available = true; }
         catch (error) { out.available = false; out.code = error.code || 'BOT_EXECUTION_UNAVAILABLE'; out.warning = '请在节点上配置可用的模型、Harness 和工具权限'; }
       }
       return out;
     });
-    return { ok: true, protocol: 1, available, warning, host: { ...this.host.describe(), name: this.runtime.name, remote: true, connection: 'node' },
+    return { ok: true, protocol: 1, available, warning, ...primary, host: { ...this.host.describe(), name: this.runtime.name, remote: true, connection: 'node' },
       screenDriver: this.screens ? { ...this.screens.describe(), name: '节点 Chromium 浏览器', remote: true } : null, leaseMs: this.leaseMs, bots };
   }
   emit(channel, payload) {
@@ -611,14 +614,18 @@ class NodeExecution {
       if (this.claims.get(task.botId) === run.id) this.claims.delete(task.botId);
     }
   }
-  async close() {
-    if (this.closed) return;
-    this.closed = true; this.board.close(); this.expire('节点正在停止');
-    for (const resume of [...this.waiters]) resume();
-    try { this.screens?.closeAll(); } catch (_) {}
-    await this.browserWindows?.closeAll();
-    const deadline = Date.now() + 1500;
-    while (this.board.live.size && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
+  close() {
+    if (this.closePromise) return this.closePromise;
+    this.closed = true;
+    this.closePromise = (async () => {
+      this.board.close(); this.expire('节点正在停止');
+      for (const resume of [...this.waiters]) resume();
+      try { this.screens?.closeAll(); } catch (_) {}
+      await this.browserWindows?.closeAll();
+      // Aborting requests shutdown; the runner still owns its files until it settles.
+      while (this.board.live.size) await new Promise(resolve => setTimeout(resolve, 10));
+    })();
+    return this.closePromise;
   }
 }
 

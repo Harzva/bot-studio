@@ -4,6 +4,12 @@
 
 默认上手顺序调整为「Mac 本机 → 手机同 Wi-Fi 访问 Mac → 持续在线主机」。云服务器、官方账号和 Tailscale 均不是本机入门条件。手机配对与任务入口尚未整合，不得写成已交付。公开说明位于 `website/guide/requirements.md`，首页、快速开始与网络页均链接。
 
+后续开发与验证持续记录在 [WORKLOG.md](WORKLOG.md)。定位为 Personal Bot Harness，新增功能先服务长期个人 Bot 的交办、权限和恢复。
+
+本轮 Node 已为 `health / bots / execution/describe / integrations/identity` 提供统一角色字段，见[字段契约](external-integrations.md)。Hub 尚未转发这些字段；WorkBuddy v1 尚需明确扩展，不能直接忽略 schema 限制后称为联通。Hub 需按设备允许目录过滤主 Bot；`isPrimary` 不授予任何控制权限。
+
+CLI 新增独占写入与真实关闭屏障，详见[部署说明](self-host.md)。它不能代替 App 与 Node 的单运行时整合，不可把 CLI 指向正在使用的 App userData。
+
 ## WB-04：手机连接自己的 Mac（待 WorkBuddy 读取认领）
 
 WorkBuddy 继续独占 `openbot-multiplatform-start/**`。本轮 Codex 不修改其源码、PLAN、STATUS 或工作锁。

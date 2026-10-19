@@ -326,10 +326,15 @@ class ExternalExecutor {
   }
 
   close() {
-    if (this.closed) return;
-    for (const run of this.active.values()) { run.controller.abort(); this.cancelChildren(run.id); }
+    if (this.closePromise) return this.closePromise;
     this.closed = true;
-    this.board.close();
+    this.closePromise = (async () => {
+      for (const run of this.active.values()) { run.controller.abort(); this.cancelChildren(run.id); }
+      this.board.close();
+      // Late model/worker completions can still persist interruption records.
+      while (this.active.size || this.board.live.size) await new Promise(resolve => setTimeout(resolve, 10));
+    })();
+    return this.closePromise;
   }
 }
 

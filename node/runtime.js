@@ -22,6 +22,7 @@ const { ChannelHub } = require('../src/channel-hub');
 const { Vault } = require('../src/vault');
 const { KeyStore } = require('../src/keys');
 const { readJson, writeJson } = require('../src/persistence');
+const { primaryIdentity } = require('../src/primary-identity');
 
 const VERSION = 1;
 const DEFAULT_PORT = 4718;
@@ -154,10 +155,10 @@ class NodeRuntime {
   }
 
   stop() {
-    try { this.hub.stopAll(); } catch (e) {}
+    const channels = this.hub.close();
     this.startedAt = 0;
     const execution = this.execution ? this.execution.close() : undefined;
-    return this.integrations ? Promise.all([execution, this.integrations.close()]) : execution;
+    return Promise.all([channels, execution, this.integrations?.close()]);
   }
 
   /** 替换机器人状态（导入配置包时用），并让渠道跟着对齐 */
@@ -195,6 +196,7 @@ class NodeRuntime {
       device: this.device,
       uptime: this.startedAt ? Date.now() - this.startedAt : 0,
       bots: this.state.bots.length,
+      ...primaryIdentity(this.state),
       channels: Array.from(this.hub.running.keys()),
       channelsEnabled: this.startChannels,
       integrations: { enabled: !!this.integrations },

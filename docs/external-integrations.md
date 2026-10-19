@@ -12,6 +12,10 @@ Codex / Claude Code ── MCP ──┐
 
 默认目标保存为 `primary`，每次新任务解析当前 `primaryBotId`，不跟随桌面当前选中的 Bot。高级配置可以固定某个 Bot。已接受的任务记录实际 Bot 身份，切换主 Bot 不会把旧任务静默转交或重跑。
 
+开发分支的已鉴权 `health`、`bots`、`execution/describe` 和接入 `identity` 统一返回 `primaryBotId`、`primaryBot: {id,name}` 与 `primaryStatus`；Bot 行的 `isPrimary` 由同一角色配置计算。`primaryStatus` 为 `ready / unconfigured / invalid / missing / ambiguous`，不可用时主 Bot 字段为 `null`，不猜列表第一项、昵称或当前选中项。固定入口的 `bot` 仍是固定目标，可以与 `primaryBot` 不同；目标不可用时 `identity.bot=null`，实际新交办拒绝执行。
+
+这些字段供后续 Hub/手机 adapter 核对权威 Node 的角色，不增加管理或屏幕控制权限，也不代表手机 API 已接通。Hub 转发时必须先按设备允许的 Bot 目录过滤；主 Bot 不在授权范围内就不能转发其身份。不同 Node 上的同名或同 ID Bot 也不能据此自动合并，仍需节点身份绑定。
+
 ## 最短 MCP 接入
 
 需要 Node.js 22.19+。在仓库根目录执行：
