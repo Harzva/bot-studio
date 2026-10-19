@@ -24,6 +24,11 @@ const ui = {
   stop: $("stop-button"),
   submitStatus: $("submit-status"),
   jumpLatest: $("jump-latest"),
+  textSheet: $("text-sheet"),
+  sheetBody: $("sheet-body"),
+  sheetCopy: $("sheet-copy"),
+  sheetClose: $("sheet-close"),
+  sheetStatus: $("sheet-status"),
 };
 
 const REQUEST_TIMEOUT_MS = 12000;
@@ -34,6 +39,10 @@ const MAX_COMPOSER_HEIGHT = 150;
 // 离底部超过这个距离才算「翻上去了」，才给「回到最新」；比贴底判定的 72px 更宽，
 // 免得只是差一点点也弹按钮。
 const JUMP_AWAY_PX = 200;
+// 草稿存在本机 localStorage：WebView 被系统回收再回来时，用户打了一半的长交办不该没。
+// 这不是从 Rakazo 借的——它的草稿只在内存里。授权失效时必须清掉（见 showAuth）。
+const DRAFT_KEY = "openbot.mobile.draft";
+const DRAFT_SAVE_DELAY_MS = 250;
 
 const ACTIVE_STATUSES = new Set(["queued", "pending", "accepted", "running", "executing", "canceling", "pending_check"]);
 const TERMINAL_STATUSES = new Set(["done", "completed", "success", "failed", "error", "canceled", "cancelled", "interrupted", "rejected"]);
@@ -494,6 +503,14 @@ function appendText(parent, className, value) {
   return node;
 }
 
+// 长结果或多段结果才需要「全文」入口；短消息不加控件，界面保持干净。
+const SHEET_BLOCK = /(^|\n)\s*(#{1,3}\s|[-*+]\s|\d+[.)]\s|>|```)/;
+function needsSheet(value) {
+  const source = text(value);
+  if (!source) return false;
+  return source.length > 300 || SHEET_BLOCK.test(source);
+}
+
 function workingBubble() {
   const row = document.createElement("div");
   row.className = "turn-message turn-bot";
@@ -575,6 +592,16 @@ function renderTurn(turn, index) {
     cancel.addEventListener("click", () => cancelRequest(turn.requestId));
     meta.appendChild(cancel);
   }
+  if (turn.text && needsSheet(turn.text)) {
+    const openSheetButton = document.createElement("button");
+    openSheetButton.type = "button";
+    openSheetButton.className = "sheet-open";
+    openSheetButton.dataset.sheet = String(index);
+    openSheetButton.textContent = "全文";
+    openSheetButton.setAttribute("aria-label", "查看这条结果的全文，可选中复制");
+    openSheetButton.addEventListener("click", () => openSheet(turn));
+    meta.appendChild(openSheetButton);
+  }
   article.appendChild(meta);
 
   if (turn.progress && isActive(turn)) appendText(article, "turn-progress", turn.progress);
@@ -629,6 +656,99 @@ function jumpToLatest() {
   const root = scrollingRoot();
   root.scrollTop = root.scrollHeight;
   updateJumpLatest();
+}
+
+// ── 草稿 ──────────────────────────────────────────────────────────────────
+let draftTimer = null;
+
+function writeDraft(value) {
+  try {
+    if (value) window.localStorage.setItem(DRAFT_KEY, value);
+    else window.localStorage.removeItem(DRAFT_KEY);
+  } catch {
+    // 隐私模式或配额满：草稿存不下就算了，绝不能因此耽误发送。
+  }
+}
+
+function readDraft() {
+  try {
+    return window.localStorage.getItem(DRAFT_KEY) || "";
+  } catch {
+    return "";
+  }
+}
+
+function scheduleDraftSave() {
+  clearTimeout(draftTimer);
+  draftTimer = setTimeout(() => {
+    draftTimer = null;
+    writeDraft(ui.input.value);
+  }, DRAFT_SAVE_DELAY_MS);
+}
+
+// 页面被关掉/切到后台时立刻落盘，别等防抖。reload 前只剩这一下机会。
+function flushDraft() {
+  clearTimeout(draftTimer);
+  draftTimer = null;
+  writeDraft(ui.input.value);
+}
+
+function clearDraft() {
+  clearTimeout(draftTimer);
+  draftTimer = null;
+  writeDraft("");
+}
+
+// ── 全文面板 ───────────────────────────────────────────────────────────────
+let sheetReturnFocus = null;
+
+function setSheetStatus(message) {
+  if (ui.sheetStatus) ui.sheetStatus.textContent = text(message);
+}
+
+function openSheet(turn) {
+  if (!ui.textSheet || !turn?.text) return;
+  ui.sheetBody.textContent = turn.text;
+  setSheetStatus("");
+  sheetReturnFocus = document.activeElement;
+  setVisible(ui.textSheet, true);
+  ui.sheetClose.focus();
+}
+
+function closeSheet() {
+  if (!ui.textSheet || ui.textSheet.hidden) return;
+  setVisible(ui.textSheet, false);
+  ui.sheetBody.textContent = "";
+  setSheetStatus("");
+  const target = sheetReturnFocus;
+  sheetReturnFocus = null;
+  if (target && typeof target.focus === "function") target.focus();
+}
+
+async function copySheetText() {
+  const value = ui.sheetBody.textContent || "";
+  if (!value) return;
+  try {
+    if (!navigator.clipboard?.writeText) throw new Error("clipboard unavailable");
+    await navigator.clipboard.writeText(value);
+    setSheetStatus("已复制");
+  } catch {
+    // 剪贴板被拒时不能让按钮看起来没反应：退回 execCommand 并如实说结果。
+    const area = document.createElement("textarea");
+    area.value = value;
+    area.setAttribute("readonly", "true");
+    area.className = "sr-only";
+    document.body.appendChild(area);
+    area.select();
+    let copied = false;
+    try {
+      copied = document.execCommand("copy");
+    } catch {
+      copied = false;
+    }
+    area.remove();
+    setSheetStatus(copied ? "已复制" : "复制失败，请长按选中后复制");
+  }
 }
 
 // 历史不再是 live region（整段重建会把同一段话反复念给读屏用户），
@@ -712,7 +832,12 @@ function showAuth(error) {
   state.sending = false;
   ui.history.replaceChildren();
   setVisible(ui.empty, false);
+  // 全文面板里是主 Bot 的完整结果：授权失效时不清掉，私有内容会留在屏幕上。
+  closeSheet();
   ui.input.value = "";
+  // 授权失效/读不到主 Bot 时连草稿一起清：这是「设备上不留私有文本」的一部分，
+  // 否则下一次打开会把用户写的内容原样恢复出来。
+  clearDraft();
   setSubmitStatus("");
   setVisible(ui.retry, false);
   setVisible(ui.reconnect, false);
@@ -738,7 +863,12 @@ function showLoadError(error) {
   state.sending = false;
   ui.history.replaceChildren();
   setVisible(ui.empty, false);
+  // 全文面板里是主 Bot 的完整结果：授权失效时不清掉，私有内容会留在屏幕上。
+  closeSheet();
   ui.input.value = "";
+  // 授权失效/读不到主 Bot 时连草稿一起清：这是「设备上不留私有文本」的一部分，
+  // 否则下一次打开会把用户写的内容原样恢复出来。
+  clearDraft();
   setSubmitStatus("");
   setVisible(ui.loading, false);
   setVisible(ui.chat, false);
@@ -1036,12 +1166,16 @@ async function cancelRequest(requestId) {
 
 // 提交一条本地回合。首次发送与「重新发送」共用这一条路径，免得两份重试逻辑
 // 在「结果未知时不许换编号」这条规则上分叉。
-async function deliver(requestId, instruction) {
+// clearInput 只给首次发送用：点「重新发送」时用户可能正在打下一句，不能顺手清掉。
+async function deliver(requestId, instruction, { clearInput = false } = {}) {
   const generation = state.generation;
   const pending = localTurn(requestId, instruction);
   state.turns.push(pending);
-  ui.input.value = "";
-  resizeInput();
+  if (clearInput) {
+    ui.input.value = "";
+    clearDraft();
+    resizeInput();
+  }
   state.sending = true;
   setSubmitStatus("正在提交…");
   renderTurns({ pin: "bottom" });
@@ -1107,7 +1241,7 @@ async function submitMessage(event) {
     setSubmitStatus("Hub 尚未连接，点击重新连接后再发送。", "error");
     return;
   }
-  await deliver(makeRequestId(), instruction);
+  await deliver(makeRequestId(), instruction, { clearInput: true });
 }
 
 // 重发一条被明确拒绝的交办。原地替换那一条（服务端从未接受过它，没必要在屏幕上
@@ -1257,7 +1391,10 @@ function setupKeyboardInsets() {
 }
 
 ui.form.addEventListener("submit", submitMessage);
-ui.input.addEventListener("input", resizeInput);
+ui.input.addEventListener("input", () => {
+  resizeInput();
+  scheduleDraftSave();
+});
 ui.input.addEventListener("keydown", (event) => {
   if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
     event.preventDefault();
@@ -1271,13 +1408,29 @@ ui.stop.addEventListener("click", () => {
 ui.retry.addEventListener("click", retryConnection);
 ui.reconnect.addEventListener("click", retryConnection);
 ui.jumpLatest.addEventListener("click", jumpToLatest);
+ui.sheetCopy.addEventListener("click", copySheetText);
+ui.sheetClose.addEventListener("click", closeSheet);
+ui.textSheet.addEventListener("click", (event) => {
+  // 点遮罩关闭；点面板内部不关。
+  if (event.target === ui.textSheet) closeSheet();
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") closeSheet();
+});
 window.addEventListener("scroll", updateJumpLatest, { passive: true });
 window.addEventListener("resize", updateJumpLatest);
 window.addEventListener("online", onOnline);
 window.addEventListener("offline", onOffline);
-document.addEventListener("visibilitychange", attemptForegroundRecovery);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) flushDraft();
+  attemptForegroundRecovery();
+});
+// pagehide 是 reload/关闭前最后一个可靠时机，草稿在这里同步落盘。
+window.addEventListener("pagehide", flushDraft);
 window.addEventListener("pageshow", attemptForegroundRecovery);
 
+const restored = readDraft();
+if (restored) ui.input.value = restored;
 setupKeyboardInsets();
 resizeInput();
 renderNetwork();

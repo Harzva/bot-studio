@@ -79,6 +79,20 @@
         <p class="composer-hint">工具细节默认隐藏 · 进度会显示在对话中</p>
       </footer>
     </div>
+
+    <!-- 全文面板：Markdown 把结果拆成多段之后，在气泡里选中文本跨不了段落，
+         所以给一个整段纯文本、可选、可复制的视图（参考 Rakazo 的 select-text-sheet）。 -->
+    <div id="text-sheet" class="sheet-backdrop" hidden>
+      <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+        <header class="sheet-head">
+          <p id="sheet-title" class="sheet-title">全文</p>
+          <button id="sheet-copy" class="sheet-action" type="button">复制</button>
+          <button id="sheet-close" class="sheet-action sheet-close" type="button">关闭</button>
+        </header>
+        <p id="sheet-status" class="sheet-status" aria-live="polite"></p>
+        <div id="sheet-body" class="sheet-body"></div>
+      </section>
+    </div>
   </main>
   <script type="module" src="/mobile.js"></script>
 </body>

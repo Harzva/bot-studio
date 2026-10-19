@@ -567,3 +567,95 @@ test('a long code line scrolls inside its block instead of widening the page', {
   assert(overflow.preX > 0, '代码块自己要能横向滚，而不是把内容裁掉');
   assert.equal(state.posts.length, 0);
 });
+
+test('an unfinished instruction survives a reload but is cleared when authorization ends', { timeout: 30000 }, async t => {
+  // 用一个执行中的回合，这样刷完页仍有轮询在跑 —— 401 只能由一次真实请求暴露出来。
+  const { page, state } = await fixture(t, { turns: [turn({ status: 'running', progress: 'Fixture task running' })] });
+  await page.goto(state.origin);
+  await ready(page);
+  const input = page.locator('#message-input');
+  await input.fill('写到一半的长交办');
+  await page.waitForTimeout(450); // 草稿写入有 250ms 防抖
+  // 先直接看落盘结果：只靠 reload 观察的话，pagehide 那条兜底也会写进去，
+  // 防抖写入本身就没被验证到（变异实测过：关掉防抖保存仍然全绿）。
+  assert.equal(await page.evaluate(() => localStorage.getItem('openbot.mobile.draft')), '写到一半的长交办',
+    '输入后要真的落到本机，不能只靠 pagehide 兜底');
+  await page.reload();
+  await ready(page);
+  assert.equal(await input.inputValue(), '写到一半的长交办', '刷新后草稿不能丢');
+
+  state.mode = '401';
+  await page.waitForFunction(() => !document.getElementById('auth-screen').hidden, undefined, { timeout: 15000 });
+  assert.equal(await page.evaluate(() => localStorage.getItem('openbot.mobile.draft')), null,
+    '授权失效后本机不能留着用户写的私有文本');
+  await page.reload();
+  await page.locator('#auth-screen').waitFor({ state: 'visible', timeout: 15000 });
+  assert.equal(await page.locator('#message-input').inputValue(), '', '重新打开也不能把失效设备的草稿恢复出来');
+});
+
+test('a long result opens a selectable text sheet that copies the whole answer', { timeout: 25000 }, async t => {
+  const answer = '# 标题\n- 甲\n- 乙\n\n' + 'x'.repeat(400);
+  const { page, state, context } = await fixture(t, { turns: [turn({ text: answer })] });
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: state.origin });
+  await page.goto(state.origin);
+  await ready(page);
+  const opener = page.locator('.sheet-open');
+  assert.equal(await opener.count(), 1, '长结果才给「全文」入口');
+  await opener.click();
+  const sheet = page.locator('#text-sheet');
+  await sheet.waitFor({ state: 'visible', timeout: 5000 });
+  const dialog = sheet.locator('.sheet');
+  assert.equal(await dialog.getAttribute('role'), 'dialog');
+  assert.equal(await dialog.getAttribute('aria-modal'), 'true');
+  assert.equal(await page.locator('#sheet-body').textContent(), answer,
+    '面板里必须是完整原文，不是渲染后的碎片 —— 这也正是加它的原因：气泡里选不跨段');
+  await page.locator('#sheet-copy').click();
+  await page.waitForFunction(() => document.getElementById('sheet-status').textContent === '已复制', undefined, { timeout: 5000 });
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), answer, '复制出来的必须是完整原文');
+  await page.locator('#sheet-close').click();
+  await sheet.waitFor({ state: 'hidden', timeout: 5000 });
+  assert.equal(await page.evaluate(() => document.activeElement?.classList.contains('sheet-open')), true,
+    '关闭后焦点要回到触发按钮');
+  assert.equal(state.posts.length, 0);
+});
+
+test('a short result does not add a full-text control', { timeout: 20000 }, async t => {
+  const { page, state } = await fixture(t, { turns: [turn({ text: '很短的一句结果。' })] });
+  await page.goto(state.origin);
+  await ready(page);
+  assert.equal(await page.locator('.sheet-open').count(), 0, '短消息不该多出一个控件');
+  assert.equal(state.posts.length, 0);
+});
+
+test('resending a refused instruction does not clear what the user is typing', { timeout: 25000 }, async t => {
+  // deliver 清空输入框必须只发生在「首次发送」；重发顺手清掉正在打的下一句是回归。
+  const { page, state } = await fixture(t, { rejectPosts: true, rejectStatus: 400 });
+  await page.goto(state.origin);
+  await ready(page);
+  await page.locator('#message-input').fill('这条会被拒绝');
+  await page.locator('#send-button').click();
+  const retry = page.locator('.retry-turn');
+  await retry.waitFor({ state: 'visible', timeout: 8000 });
+  await page.locator('#message-input').fill('我正在打下一句');
+  state.rejectPosts = false;
+  await retry.click();
+  await page.getByText(RECOVERED_TEXT, { exact: true }).waitFor({ state: 'visible', timeout: 15000 });
+  assert.equal(await page.locator('#message-input').inputValue(), '我正在打下一句', '重发不能顺手清掉用户正在打的字');
+  assert.equal(state.acceptedJobs, 1);
+});
+
+test('authorization loss closes the full-text sheet so the answer does not stay on screen', { timeout: 25000 }, async t => {
+  const answer = '# 私有结论\n- 甲\n- 乙\n\n' + 'y'.repeat(400);
+  const { page, state } = await fixture(t, { turns: [turn({ status: 'running', progress: 'Fixture task running', text: answer })] });
+  await page.goto(state.origin);
+  await ready(page);
+  await page.locator('.sheet-open').first().click();
+  await page.locator('#text-sheet').waitFor({ state: 'visible', timeout: 5000 });
+  assert.equal(await page.locator('#sheet-body').textContent(), answer);
+  state.mode = '401';
+  await page.locator('#auth-screen').waitFor({ state: 'visible', timeout: 15000 });
+  assert.equal(await page.locator('#text-sheet').isVisible(), false, '授权失效后面板必须收起');
+  assert.equal(await page.locator('#sheet-body').textContent(), '', '面板里不能留下结果正文');
+  assert(!(await page.locator('body').textContent()).includes('私有结论'));
+  assert(!(await page.locator('body').textContent()).includes('yyyyyyyyyy'));
+});

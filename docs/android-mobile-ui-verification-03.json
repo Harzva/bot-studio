@@ -1,0 +1,89 @@
+{
+  "scope": "手机对话体验第四批（P1）：长结果的「全文」面板与复制、输入草稿保留。继续参考 Rakazo 手机端",
+  "baselineCommit": "9a7775b",
+  "recordedAt": "2026-10-19T09:20:00.000Z",
+  "reference": {
+    "repo": "https://github.com/elie222/rakazo/tree/main/apps/mobile",
+    "commit": "535de9600bdd90530aa7cd954bf2d29b4a083aaf",
+    "license": "Apache-2.0",
+    "borrowed": [
+      "components/select-text-sheet.tsx —— 单独给一个「整段可选」的纯文本视图。它源码里的注释说得很直接：气泡里的选择跨不了段落。我们上一批把结果拆成多段 Markdown 之后，这个问题更明显了。"
+    ],
+    "ownJudgment": [
+      "输入草稿本机保留：**不是**从 Rakazo 借的，它的 draft 只是组件内存里的 useState，没有持久化。这是我自己判断该补的——WebView 被系统回收后，用户打了一半的长交办会整段消失。"
+    ],
+    "notBorrowed": "Rakazo 的 message-action-menu 里还有表情回应、转发等动作，我们没有对应后端语义，不照搬控件。全文面板只做「看全文 / 复制」两件事。"
+  },
+  "changes": [
+    {
+      "id": "fulltext-sheet",
+      "what": "长结果（>300 字或含块级 Markdown）在元信息行多一个「全文」入口，打开底部面板显示完整原文，可跨段选中、可一键复制",
+      "why": "Markdown 把结果拆成多段之后，在气泡里选中文本跨不了段落；长结果也没法整体复制",
+      "guard": "短消息不出入口（界面保持干净）；面板 role=dialog + aria-modal，打开时焦点进关闭键、关闭后回到触发按钮；复制走 navigator.clipboard，被拒时退回 execCommand 并如实说成功/失败",
+      "files": ["integrations/android-preview/web/index.html", "integrations/android-preview/web/app.js", "integrations/android-preview/web/styles.css"]
+    },
+    {
+      "id": "draft-persistence",
+      "what": "输入框内容 250ms 防抖写进 localStorage，reload 后恢复；授权失效或读不到主 Bot 时连草稿一起清",
+      "why": "WebView 被系统回收、或用户手滑刷新，打了一半的长交办就没了",
+      "guard": "私密性：showAuth / showLoadError 里 clearDraft()，失效设备下次打开不能把内容恢复出来；localStorage 抛错（隐私模式/配额）时静默降级，不影响发送",
+      "files": ["integrations/android-preview/web/app.js"]
+    },
+    {
+      "id": "retry-keeps-typing",
+      "what": "deliver() 增加 clearInput 选项：只有首次发送才清空输入框与草稿；「重新发送」不再顺手清掉用户正在打的下一句",
+      "why": "把清空逻辑抽成共用函数时，重发路径会误伤正在输入的内容",
+      "guard": "有用例专门守：点重发前先输入一句，重发后输入框内容必须还在",
+      "files": ["integrations/android-preview/web/app.js"]
+    },
+    {
+      "id": "sheet-closed-on-auth-loss",
+      "what": "授权失效/读不到主 Bot 时关闭全文面板并清空正文",
+      "why": "面板里是主 Bot 的完整结果，不关的话私有内容会留在已失效设备的屏幕上",
+      "guard": "用例断言面板收起、正文为空、页面全文里搜不到那段内容",
+      "files": ["integrations/android-preview/web/app.js"]
+    }
+  ],
+  "browserSuite": {
+    "command": "node --test test/android-mobile-ui.e2e.mjs",
+    "result": "30/30 通过（上一批 25 + 本批 5）",
+    "newCases": [
+      "an unfinished instruction survives a reload but is cleared when authorization ends",
+      "a long result opens a selectable text sheet that copies the whole answer",
+      "a short result does not add a full-text control",
+      "resending a refused instruction does not clear what the user is typing",
+      "authorization loss closes the full-text sheet so the answer does not stay on screen"
+    ],
+    "boundary": "真 Chromium + 受控本地 HTTP 夹具，读仓库里实际发布的三个文件。剪贴板断言用的是 Chromium 授权后的真实 navigator.clipboard。不是 Android 真机证据。"
+  },
+  "mutationCheck": [
+    { "id": "m12_draft_never_saved", "broke": "输入后不写草稿", "result": "红（fail 1）——第一次没咬住，见下" },
+    { "id": "m13_draft_kept_on_auth_end", "broke": "授权失效后不清草稿", "result": "红（fail 1），失败信息正是「授权失效后本机不能留着用户写的私有文本」" },
+    { "id": "m14_copy_truncated", "broke": "复制只写前 100 字符", "result": "红（fail 1）" },
+    { "id": "m15_retry_clears_input", "broke": "重发时也清空输入框", "result": "红（fail 1），失败信息正是「重发不能顺手清掉用户正在打的字」" },
+    { "id": "m16_short_result_gets_sheet", "broke": "短消息也给「全文」入口", "result": "红（fail 1）" },
+    { "id": "m17_sheet_survives_auth_loss", "broke": "授权失效时不关面板", "result": "红（fail 1），失败信息正是「授权失效后面板必须收起」" },
+    {
+      "id": "m12 第一次未咬住的原因",
+      "detail": "原用例只靠 reload 观察草稿，而 reload 会触发 pagehide → flushDraft，那条兜底路径把值写进去了，所以关掉防抖保存仍然全绿。改成先直接断言 localStorage 的值，再 reload，才真正观察到防抖写入。教训：同一个行为有两条写入路径时，只测最终结果等于两条都没测。"
+    }
+  ],
+  "designDecision": {
+    "rawTextInSheet": "面板里显示的是**原始 Markdown 文本**，不是渲染后的富文本。理由是它的用途是「复制出去」和「跨段选中」，原始文本更忠实；要读好看的版本在对话里已经有了。",
+    "entryPlacement": "「全文」放在元信息行（已完成 / 时间 旁边），不浮在气泡上，也不给每条消息加角落按钮 —— 短消息完全没有这个控件。"
+  },
+  "realDevice": {
+    "executed": false,
+    "why": "adb devices 仍为空（设备自前面几轮起已断开）。两张图是 412×823 浏览器夹具，不是真机证据。"
+  },
+  "notDone": [
+    { "item": "真机上看全文面板与草稿恢复", "state": "未执行", "why": "设备已断开" },
+    { "item": "真机上的剪贴板行为", "state": "未执行", "why": "WebView 里 navigator.clipboard 需要用户手势与 https/loopback 上下文，真机是 https LAN，夹具是 http loopback，两者不能互相替代" },
+    { "item": "一次有界真实模型交办", "state": "未执行", "why": "LAN 预览服务仍是停的（见 WORKLOG 16:35）" }
+  ],
+  "evidence": {
+    "private": "~/Documents/Codex/2026-10-18/grok-bot/work/external-gateway-evidence/android-mobile-ui-wb-04/",
+    "files": ["browser-fixture-fulltext-entry.png", "browser-fixture-fulltext-sheet.png"],
+    "label": "浏览器夹具 412x823 截图，不是真机"
+  }
+}
