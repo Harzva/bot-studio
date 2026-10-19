@@ -1060,3 +1060,12 @@ v22.22.3。两次被拦的启动不计作测试通过。
 - 独立安装20/20通过；only canonical有效/普通PID53236。Luna实际包左右/亮暗/1024工作区/多帧/reduced均通过，原生traffic lights不在CDP范围。完整收据docs/history-motion-verification.json。
 - 0.9.4下载尚未公开：REST core配额至15:33:54UTC恢复，官方WEB发布页虽然加载但AX/DOM持续超时，未读到表单/未确认登录身份，因此没有提交/上传。最终GraphQL确认新tag/release均null，旧0.9.3仍公开；本地DMG/构建JSON/SHA256SUMS已准备并验。后续只需发布冻结包：精确target e169085…，先draft/3附件服务器digest核对，再prerelease=true/make_latest=false；不覆盖旧release，操作前重读有无新draft/tag避免重复。
 - 交付后另一个Agent继续推进file-viewer/markdown切片，已有main.js/preload.js未提交与新renderer/src/test文件；完全未stage或并入本次冻结/公开/安装。保留并行WIP，不能据当前主线全目录指纹声称与已安装一致；复现本次用work/native-history-motion冻结树。root仅stage这次文档/回执，不全量add。HISTORY-MOTION实现/测试文件所有权释放。
+
+## 2026-10-19：文件查看器与 files_present（FILE-VIEWER，源码完成，未安装）
+
+- 以 9dfe819 为干净起点（HISTORY-MOTION 检查点之后开工，所有权已在工作区协调文档登记）。用户交办「通过 Bot 浏览各种文件」。新版本号 **0.9.5**（0.9.4 已被 HISTORY-MOTION 预约，package/lock 同步）。
+- 新增独立查看窗口：`src/file-viewer.js`（类型嗅探/空间路径解析/一次性令牌表）、`src/file-viewer-preload.js`、`renderer/file-viewer.html|css|js`、`renderer/openbot-markdown.js`（自 Android 端移植的零 innerHTML 渲染器，补表格）。协议 `openbot-view://view/<token>/<名>`：令牌表在主进程（上限 8），渲染层拿不到真实路径；令牌外一律 404，HTML 响应叠加 CSP 与 iframe sandbox 双保险；Range 206/416 支持视频拖动。实测 Electron 44 渲染进程 fetch 自定义方案必须 `corsEnabled:true`（否则 ERR_UNKNOWN_URL_SCHEME，与沙箱无关），协议处理器需同时注册默认与 partition session。
+- 入口三处：空间文件列表「查看」按钮；聊天任务产物卡片（kind==='task' 且 bot.files 有对应 taskId）；新工具 `files_present`（risk: safe）把空间文件以卡片放进对话——推送 `file:card`，渲染层落成持久消息并自行落盘，主进程不代写消息。`files_read` 对明确二进制扩展名（图片/视频/音频/pdf）拒绝并指路 files_present；无扩展名照旧放行（既有闸门测试口径不变）。`space:import` 扩媒体导入：文本仍 512KB，媒体 ≤200MB 复制落盘不进内存，bot.files 只记元数据；其余扩展名明确拒绝。
+- 版本边界：不碰 openbot-chat-layout.js|css、设置样式、伙伴窗口；index.html 仅 fileRow/任务卡片/file:card 订阅三处接线，内联样式未动。
+- 验证：单元 930/930（新增 file-viewer 8 项 + 工具守卫 1 项）；e2e 9/9（源码树与实际打包 .app 各跑一遍， playwright 真窗口断言沙箱属性、无 node/无主窗桥、页面无真实路径、WAV 真解码、file-card 落盘）；`check:ui-baseline` 全程绿；`test:release` ok。产物 dist/OpenBot-0.9.5-arm64.dmg（SHA256 7b1d6935…，ad-hoc 未公证），sourceSHA e9a67ccf…，证据 work/native-mainline-evidence/20261019-file-viewer/，回执 docs/file-viewer-verification.json。
+- 边界与未做：HTML 单文件静态预览（不执行脚本、不加载相对资源）；Markdown 链接不可点击；PDF/未知类型引导系统打开；Vault 查看与任意磁盘浏览未做。基线未扩展（HISTORY-MOTION 独占基线更新权）：新增 5 个 renderer 文件待下一基线评审并入。**本轮未替换已安装 App**（仍为 0.9.3/a0d26c18）；覆盖安装按既定流程另行确认后执行。
