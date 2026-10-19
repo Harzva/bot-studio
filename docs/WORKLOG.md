@@ -1235,3 +1235,17 @@ Native DSH E2E additionally checks safe default export, unsupported workbench re
 初轮源码实际Electron11项与7图通过，真实本地CLI夹具验证模型/强度/聊天files目录/任务work目录、停止、额度耗尽不spawn及重启；外部模型/HTTP/renderer异常0。模块与兼容专项单列后续最终回执，不与核心941计数相加。首次核心934/941的7项为原VM测试未注入新边界helper，已保留原断言并补依赖注入，相关6+8+13组重验通过。原始失败日志保留在本轮E。
 
 本条为实现检查点；最终包、安装与并行主线核对以agent-workspace-verification.json及本轮证据回执为准，不把源码通过当安装成功。N/Android/Hub/其他右栏/DSH/desktop-pins工作树未改；没有发布公网或部署生产服务。
+
+AGENT-WORKSPACE组合冻结：初候选1c27c25e已通过workspace12/Meta13与Luna9图，但安装守卫捕获canonical被DSH升级为0.10.0/source3c245672/ASARdf38b2dc，未覆盖。随后在本独立树merge已提交DSH72d2125（e5b25cd），保留其默认内核/每Bot可信宿主、Meta安全导出、兼容Node22.23.3及vendor/物理解包，不导入其文档WIP。当前运行源码78916460d2b96c9dcd5fa0a3c61ee2f45594082b60957b032ed75afa00a3a6f4、UI70/8d58951e；原68资源及inline样式未变。Fleet旧迁移兼容口也保存便携期望并强制重新绑定，旧包不能将现有工作空间Bot降级绕过额度。
+
+组合后core941+额外39、workspace/Meta/DSH/runtime/guard249、明确指向锁定runtime的消费者46通过；源码workspace12及DSH13、实际包workspace12/Meta13/DSH13及兼容Node1通过。每个最终App测试都有真实exit0/null与产品before/will/quit证据，外部模型请求0（DSH仅5次自有回环响应）。早期Playwright只关client仍留Node Inspector server，r2-r5失败保留；最终先断client、关其server、正常app.quit、观测真实退出才close测试上下文，不将强杀作为成功。DSH测试的自有HTTP服务改为原13断言完成后先关，再正常退出；首次退出失败保留。初次DMG verify因本轮create遗留自身disk18写者返回资源暂时不可用；核nonce路径/inode后仅eject本轮镜像，再完整release通过，未碰历史镜像。最终App/DMG及锁定620生产依赖/兼容Node/签名校验通过，Luna最终合包9图及DSH保护截图无阻碍。正式安装和默认资料/普通启动/终审另附最终回执。
+
+## AGENT-WORKSPACE 0.10.1 最终安装交付（2026-10-20）
+
+已同路径安装 /Users/mac/Applications/OpenBot.app，builtAt2026-10-19T18:43:53.975Z，source78916460d2b96c9dcd5fa0a3c61ee2f45594082b60957b032ed75afa00a3a6f4，ASAR5ee0fe30674ef12d638275444c76730dec2197fd77c1e0c58830510ac8f8a545。原生普通启动PID3247/PPID1/exact无args，AX实际v0.10.1/canonical URL，并打开智能体工作空间观察真实5个已安装CLI、0个绑定Bot；没有替用户一键建Bot、查询订阅或发模型任务。
+
+实际默认资料核对保留5Bot全部原对象字段、8消息、主Bot/显式内核/权限/记忆/文件/显示偏好及凭据字节；原DSH私有目录不存在，不虚称验证过已有DSH会话迁移。installed verifier真实正常exit0/null，原生普通启动另证；Luna复核最终包9图、DSH迁移拒绝和实际默认资料两图，无可见阻碍。只读安装终审19/19：179源码、66977生产文件/620包、UI70/8d58951e、签名、DMG、唯一正式App/有效LS/普通进程、原资料与双备份/ZIP/清理时序全过。
+
+完整私有备份 /Users/mac/Library/Application Support/OpenBot Backups/20261020025732-agent-workspace，双home111/77条目、74/53文件manifest一致。保留旧0.10.0 ZIP并核ZIP内旧ASAR df38b2dc；实际运行证明通过后才移除自身rollback bundle，无强杀、未清理其他任务App或镜像。DMG位于本轮E/final-artifacts/OpenBot-0.10.1-6943df4-arm64.dmg，SHA64e23ed34b3fff3a59a66fa45d0f54e6ca0183e887b1ff3bd1b6a2803640d04b，ad-hoc本地预览未公证。最终摘要见agent-workspace-verification.json；原始回执/截图/备份均留私有E，不进入公开树。
+
+本轮仅本地提交与同路径安装，无远程推送/公开发布/生产Node、Hub、手机或微信部署。CURRENT转本树主线；P组织/记忆/品牌设计及其他并行WIP保留各自来源。root/service/UI/路由/测试/交付脚本所有权释放，后续从最新实际source继续，不能用pre-DSH的1c27旧候选覆盖当前组合。
