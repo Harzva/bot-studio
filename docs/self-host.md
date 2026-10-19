@@ -1,4 +1,4 @@
-> 0.9.0 增加 Node 浏览器任务、预览和接管。已验收同一 Mac 上的独立 Node/Electron 进程与真实 Chromium；以下 Linux 命令是部署步骤，真实阿里云/Linux、长期运行和完整多设备协同尚未验收。
+> 0.9.1 已完成阿里云 Linux 节点双浏览器、Mac 交办与接管验收，见[交付清单](../releases/manifest.json)。物理 Mac 合盖、72 小时常驻及完整多端协同仍需分别验收；新源码或候选包不会自动更新已部署节点。
 
 # 自建节点（OpenBot Node）
 
@@ -64,6 +64,11 @@ node node/index.js import --in fleet.json             # 导入配置（--strateg
 ```
 
 环境变量：`OPENBOT_HOME`、`OPENBOT_NODE_HOST`、`OPENBOT_NODE_PORT`、`OPENBOT_KEYS_PASSPHRASE`。
+
+更新后的 CLI 支持 `node node/index.js --help`、`serve --help` 与 `--version`（短参数 `-h`、`-v`）：
+这些入口只输出帮助或软件版本，不创建数据目录、不获取写入锁，也不启动节点、渠道或浏览器。
+较旧构建曾把长参数误当作默认启动；核查未知旧包时，直接在包目录运行
+`node -p 'require("./package.json").version'`，不要依赖旧入口的长参数。
 
 开发分支为 `serve` 和 `import` 增加同数据目录的单写保护，在创建运行时之前获取所有权；重复启动或边运行边离线导入会被拒绝。正常停止会等待 HTTP、渠道和执行任务结束后释放；5 秒仍未结束则退出进程，保留锁记录供下次核实恢复，不把超时当成功。
 

@@ -1,0 +1,421 @@
+{
+  "schema": 1,
+  "checkpoint": "RUNTIME-ROLLOUT-20261019",
+  "phase": "candidate-verified-not-installed",
+  "recordedAt": "2026-10-19T10:25:23.413Z",
+  "codeCommit": "4bb3062e964c791db66eb1d4181736a814eb0a1a",
+  "appVersion": "0.9.2",
+  "branch": "codex/openbot-external-gateway",
+  "preservedConcurrentCommit": "5ec221d",
+  "inventory": {
+    "observedDate": "2026-10-19",
+    "sourceCommit": "0e368b414bedfd4aa5fd992438e76a3fbefc94af",
+    "installedMac": {
+      "path": "/Users/mac/Applications/OpenBot.app",
+      "appVersion": "0.9.2",
+      "builtAt": "2026-10-19T08:58:43.267Z",
+      "sourceSha256": "2433c187e5e66f464616ee209a97f8d3e20cc86d8f7f58e2e01e0e5904b8f407",
+      "productionSha256": "455a8706bcc1a41f141e559821a3d1aa5c3fd21a172ae60d0eb90c517c74c5c2",
+      "runningPid": 39879,
+      "diskPrimaryBotId": "wave_brain",
+      "diskBotCount": 5,
+      "missingRecentModules": [
+        "src/primary-identity.js",
+        "src/runtime-info.js",
+        "src/remote-task-projection.js",
+        "src/screen-resource-config.js"
+      ],
+      "selfConsistency": {
+        "codesign": "verified-deep-strict",
+        "embeddedManifestAndProductionLock": "passed",
+        "productionDependencyCount": 88
+      },
+      "limitations": [
+        "Role is saved on disk, not confirmed through running App IPC.",
+        "Self-consistency is not equality with current source.",
+        "No installed App or home was mutated."
+      ]
+    },
+    "productionNode": {
+      "observedAt": "2026-10-19T10:14:15.378Z",
+      "container": "openbot-node",
+      "appVersion": "0.9.1",
+      "healthHttpStatus": 200,
+      "healthy": true,
+      "protocol": 1,
+      "hostId": "local_3aa41a58-d03a-4bc8-8af1-f071cfd0a7e8",
+      "diskPrimaryBotId": "wave_scout",
+      "diskBotCount": 2,
+      "executionBotIds": [
+        "wave_scout",
+        "wave_verify"
+      ],
+      "tasks": {
+        "count": 2,
+        "byStatus": {
+          "done": 2
+        }
+      },
+      "runtimeMetadataReported": false,
+      "limitations": [
+        "Old health/describe omit primary/runtime metadata; disk primary is not a new authenticated runtime report.",
+        "All HTTP calls were GET; no session opened or task submitted."
+      ]
+    },
+    "ssh": {
+      "alias": "wave-aliyun",
+      "strictHostKeyChecking": true,
+      "verifiedEd25519Fingerprint": "SHA256:iHGI+cd9R32Vx2qTcvx528pqMY9YvTmp2AVyGxW+34g"
+    },
+    "correction": "Initial GET /api/v1/execution returned 404; the existing /api/v1/execution/describe and /tasks endpoints both returned 200. This was a probe-path error, not evidence of unavailable execution."
+  },
+  "fix": {
+    "issue": "Long help/version options were dispatched to default serve and could create home, identity and a listening runtime.",
+    "behavior": "Boolean help/version flags return before any command, home resolution, lock, runtime or server operation; help wins. Existing default serve and original commands are retained.",
+    "tests": "Three new real subprocess groups, 11 argv cases each: missing, existing and actively owned home; guard fails on any lock/runtime/server call, file metadata/digests stay unchanged, running owner survives.",
+    "reproductionAndReview": {
+      "observer": "node_cli_readonly_flags",
+      "kind": "worker-reported-real-isolated-baseline-reproduction",
+      "cases": [
+        {
+          "argv": [
+            "--help"
+          ],
+          "result": "started runtime; node.json created"
+        },
+        {
+          "argv": [
+            "serve",
+            "--help"
+          ],
+          "result": "started runtime; node.json created"
+        },
+        {
+          "argv": [
+            "--version"
+          ],
+          "result": "started runtime; node.json created"
+        }
+      ],
+      "casesConfirmed": 3,
+      "temporaryHomesOnly": true,
+      "childrenAndHomesCleaned": true,
+      "productionTouched": false,
+      "review": {
+        "observer": "runtime_rollout_map",
+        "scope": "only node/index.js and node-cli-lifecycle.test.js",
+        "result": "No reproducible P1/P2 after fix; flags are boolean, help has precedence, original dispatch remains, real child assertions fail on lock/runtime/server calls."
+      }
+    }
+  },
+  "artifact": {
+    "ok": true,
+    "version": "0.9.2",
+    "app": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/external-gateway-evidence/runtime-rollout-20261019-10/artifacts/OpenBot-darwin-arm64/OpenBot.app",
+    "dmg": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/external-gateway-evidence/runtime-rollout-20261019-10/candidate-source/dist/OpenBot-0.9.2-arm64.dmg",
+    "sourceSha256": "4107bd7da7e670bcd50afc55797551fd7647b4676dd74afe5a85889403d99d83",
+    "dependencyCount": 88,
+    "productionSha256": "455a8706bcc1a41f141e559821a3d1aa5c3fd21a172ae60d0eb90c517c74c5c2",
+    "dmgSha256": "0b331a32911df6da62b14c65b73185b2ffda267afbae50c809a50b6da45cb105",
+    "signature": "ad-hoc; not notarized",
+    "deliveryDmg": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/external-gateway-evidence/runtime-rollout-20261019-10/artifacts/OpenBot-0.9.2-4bb3062-arm64.dmg",
+    "deliverySha256": "0b331a32911df6da62b14c65b73185b2ffda267afbae50c809a50b6da45cb105",
+    "sourceScope": "desktop-source-v1",
+    "builtAt": "2026-10-19T10:22:13.182Z",
+    "frozenCheckout": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/external-gateway-evidence/runtime-rollout-20261019-10/candidate-source",
+    "trackedCheckoutChangesAfterBuild": [],
+    "productionInstall": "npm ci --omit=dev --ignore-scripts --engine-strict --no-audit --no-fund inside the build source snapshot",
+    "temporaryDevToolLink": "The isolated checkout uses existing development tools via node_modules symlink; shipped production dependencies are installed fresh from the lockfile.",
+    "includes": [
+      "src/primary-identity.js",
+      "src/runtime-info.js",
+      "src/remote-task-projection.js",
+      "src/screen-resource-config.js"
+    ],
+    "comparison": "Same 0.9.2 software label as installed App; distinct build timestamp and verified source digest.",
+    "releaseVerification": "Existing release-check verifies package/source/dependency bytes, lock consistency, codesign deep strict and hdiutil verify; delivery copy matches its DMG digest."
+  },
+  "checks": [
+    {
+      "label": "lifecycle",
+      "command": [
+        "npm",
+        "run",
+        "test:node-lifecycle"
+      ],
+      "exitCode": 0,
+      "durationSeconds": 10.342,
+      "status": "passed",
+      "passed": 26,
+      "failed": 0,
+      "log": "../external-gateway-evidence/runtime-rollout-20261019-10/lifecycle.log",
+      "cwd": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/external-gateway"
+    },
+    {
+      "label": "core",
+      "command": [
+        "npm",
+        "test"
+      ],
+      "exitCode": 0,
+      "durationSeconds": 43.485,
+      "status": "passed",
+      "passed": 928,
+      "failed": 0,
+      "log": "../external-gateway-evidence/runtime-rollout-20261019-10/core.log",
+      "cwd": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/external-gateway"
+    },
+    {
+      "label": "upgrade-source",
+      "command": [
+        "npm",
+        "run",
+        "test:upgrade"
+      ],
+      "exitCode": 0,
+      "durationSeconds": 6.134,
+      "status": "passed",
+      "passed": 8,
+      "failed": 0,
+      "log": "../external-gateway-evidence/runtime-rollout-20261019-10/upgrade-source.log",
+      "cwd": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/external-gateway"
+    },
+    {
+      "label": "build-mac",
+      "command": [
+        "npm",
+        "run",
+        "build:mac"
+      ],
+      "exitCode": 0,
+      "durationSeconds": 32.433,
+      "status": "passed",
+      "log": "../external-gateway-evidence/runtime-rollout-20261019-10/build-mac.log",
+      "cwd": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/external-gateway-evidence/runtime-rollout-20261019-10/candidate-source"
+    },
+    {
+      "label": "release",
+      "command": [
+        "npm",
+        "run",
+        "test:release"
+      ],
+      "exitCode": 0,
+      "durationSeconds": 4.618,
+      "status": "passed",
+      "log": "../external-gateway-evidence/runtime-rollout-20261019-10/release.log",
+      "cwd": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/external-gateway-evidence/runtime-rollout-20261019-10/candidate-source"
+    },
+    {
+      "label": "upgrade-packaged",
+      "command": [
+        "npm",
+        "run",
+        "test:upgrade"
+      ],
+      "exitCode": 0,
+      "durationSeconds": 11.573,
+      "status": "passed",
+      "passed": 8,
+      "failed": 0,
+      "log": "../external-gateway-evidence/runtime-rollout-20261019-10/upgrade-packaged.log",
+      "cwd": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/external-gateway-evidence/runtime-rollout-20261019-10/candidate-source"
+    }
+  ],
+  "countsAreNotAdditive": true,
+  "environments": {
+    "DEVELOPER_DIR": "/Library/Developer/CommandLineTools",
+    "build": {
+      "GROKBOT_BUILD_OUT": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/external-gateway-evidence/runtime-rollout-20261019-10/artifacts"
+    },
+    "packagedUpgrade": {
+      "OPENBOT_E2E_APP": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/external-gateway-evidence/runtime-rollout-20261019-10/artifacts/OpenBot-darwin-arm64/OpenBot.app",
+      "OPENBOT_E2E_OUT": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/external-gateway-evidence/runtime-rollout-20261019-10/upgrade-packaged"
+    },
+    "sourceUpgrade": {
+      "OPENBOT_E2E_OUT": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/external-gateway-evidence/runtime-rollout-20261019-10/upgrade-source"
+    }
+  },
+  "packagedUpgrade": {
+    "passed": 8,
+    "failed": 0,
+    "actualBuild": {
+      "version": "0.9.2",
+      "packageVersion": "0.9.2",
+      "packaged": true,
+      "appPath": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/external-gateway-evidence/runtime-rollout-20261019-10/artifacts/OpenBot-darwin-arm64/OpenBot.app/Contents/Resources/app.asar",
+      "userData": "/var/folders/t5/7s2qd_ds6fz40jv3r39nb8n40000gn/T/openbot-upgrade-owned-157WTx/Application Support/openbot",
+      "executablePath": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/external-gateway-evidence/runtime-rollout-20261019-10/artifacts/OpenBot-darwin-arm64/OpenBot.app/Contents/MacOS/OpenBot",
+      "buildInfoVersion": "0.9.2",
+      "sourceSha256": "4107bd7da7e670bcd50afc55797551fd7647b4676dd74afe5a85889403d99d83",
+      "candidateSource": false,
+      "versionMeaning": "Actual packaged App and current runtime fingerprint verified"
+    },
+    "launches": [
+      {
+        "launch": 1,
+        "pid": 68609,
+        "sourceSha256": "4107bd7da7e670bcd50afc55797551fd7647b4676dd74afe5a85889403d99d83",
+        "hostId": "local_84f6a369-c555-45b5-a747-e1f46ffdc411",
+        "runtimeId": "runtime_429a78c0-9cec-4096-96b5-61f64f7dcfa3",
+        "buildStatus": "manifest-recorded",
+        "primaryBotId": "retained_emma"
+      },
+      {
+        "launch": 2,
+        "pid": 68704,
+        "sourceSha256": "4107bd7da7e670bcd50afc55797551fd7647b4676dd74afe5a85889403d99d83",
+        "hostId": "local_84f6a369-c555-45b5-a747-e1f46ffdc411",
+        "runtimeId": "runtime_57d12da0-6efb-4f93-bb67-ee4921f62784",
+        "buildStatus": "manifest-recorded",
+        "primaryBotId": "retained_emma"
+      }
+    ],
+    "legacySourceUnchanged": true,
+    "userDataIsolated": true,
+    "modelRequests": 0,
+    "cliExecutions": [],
+    "runtimeErrors": [],
+    "results": [
+      {
+        "name": "真实旧目录迁移保留全部文件并限制权限，原目录字节不变",
+        "ok": true,
+        "fileCount": 9
+      },
+      {
+        "name": "实际App身份与源码指纹通过核对，使用隔离迁移目录及原本机身份",
+        "ok": true,
+        "packaged": true,
+        "sourceSha256": "4107bd7da7e670bcd50afc55797551fd7647b4676dd74afe5a85889403d99d83"
+      },
+      {
+        "name": "旧默认名字不会触发重置，ID、头像、模型、Harness、会话、记忆和文件全部保留",
+        "ok": true
+      },
+      {
+        "name": "API配置和渠道凭据保留在各自0600文件，界面仅掩码且原连接绑定不串台",
+        "ok": true,
+        "routes": [
+          {
+            "botId": "retained_grok",
+            "profileId": "upgrade_a",
+            "model": "upgrade-model-0",
+            "keySha256": "c14041c5bfcd060ea4857f6d3ac18163acdd2a05e713374d341f0a1095dcc788"
+          },
+          {
+            "botId": "retained_emma",
+            "profileId": "upgrade_b",
+            "model": "upgrade-model-1",
+            "keySha256": "af9de64c21fb653d32bed5eb15976470284d4cd691392888f1ae0004e9a71bb3"
+          }
+        ]
+      },
+      {
+        "name": "旧running和queued任务如实标中断，审计保留且无CLI或模型重放",
+        "ok": true
+      },
+      {
+        "name": "升级后真实界面开关可保存，对话默认细节偏好不改变Bot身份或模型绑定",
+        "ok": true
+      },
+      {
+        "name": "冷启动保留升级后数据与新偏好，结果消息去重且不重跑任何执行器",
+        "ok": true
+      },
+      {
+        "name": "迁移后使用与重启均未改写旧目录，保留浏览器分区及可恢复原件",
+        "ok": true
+      }
+    ],
+    "addedAssertions": "app:info reports manifest-recorded, matching desktop scope/version/digest and saved primary; cold restarts keep hostId/primary while runtimeId changes.",
+    "temporaryUserDataRemoved": true
+  },
+  "boundedArtifactReview": {
+    "observer": "installed_mac_inventory",
+    "status": "passed",
+    "modulesPresent": 4,
+    "icon": {
+      "plistCFBundleIconFile": "electron.icns",
+      "resourceExists": true,
+      "sizeBytes": 125595,
+      "renderingVerified": false
+    },
+    "installedApp": {
+      "originalPid": 39879,
+      "stillRunning": true,
+      "manifestUnchanged": true
+    },
+    "scope": "Finite manifest fields, module/icon resource presence and original process identity only."
+  },
+  "environmentConservation": {
+    "observedAt": "2026-10-19T10:24:38.276Z",
+    "containers": [
+      {
+        "name": "/openbot-node",
+        "id": "5160726a1326044040a628658fa989138272d45dd4be3d5013b60a0aef9f13db",
+        "image": "sha256:e667ca834b107d4402d4a7dacfbdd946ff6d59fc21fd43517ae8551c8266d016",
+        "startedAt": "2026-10-19T03:52:15.487870427Z",
+        "running": true
+      },
+      {
+        "name": "/openbot-external-verify",
+        "id": "ee42873494d75462ca140352fd82411bc205f9d19d83f937c3d2811354b51429",
+        "image": "sha256:e667ca834b107d4402d4a7dacfbdd946ff6d59fc21fd43517ae8551c8266d016",
+        "startedAt": "2026-10-19T06:04:26.856711555Z",
+        "running": true
+      },
+      {
+        "name": "/openbot-weixin-verify",
+        "id": "92e3012dcf5880c7a5486eb475ff4dd4a2a9307f190c39b071be4017a5fe08b0",
+        "image": "sha256:e667ca834b107d4402d4a7dacfbdd946ff6d59fc21fd43517ae8551c8266d016",
+        "startedAt": "2026-10-19T06:07:16.973266548Z",
+        "running": true
+      }
+    ],
+    "productionService": {
+      "mainPid": 1326507,
+      "activeState": "active",
+      "subState": "running"
+    },
+    "unchangedFromBaseline": true,
+    "installedAppReplaced": false,
+    "productionNodeUpgraded": false,
+    "verificationContainersRestarted": false,
+    "realUserOrProductionHomeBackedUpOrMigrated": false
+  },
+  "buildWarnings": [
+    {
+      "message": "Optional .icon format not found",
+      "resolution": "Existing electron.icns resource is present and declared in Info.plist; no visual rendering claim."
+    },
+    {
+      "message": "Upstream node-domexception deprecation",
+      "resolution": "No dependency update; locked production dependency manifest passes."
+    }
+  ],
+  "boundaries": {
+    "releasePublished": false,
+    "githubPushed": false,
+    "installedAppUpdated": false,
+    "productionDeployed": false,
+    "accountsUnified": false,
+    "primaryRolesUnified": false,
+    "phoneValidated": false,
+    "paidModelRequests": 0,
+    "realTasksSubmitted": 0,
+    "realBrowserTasks": 0,
+    "notes": [
+      "Candidate is ad-hoc signed, not notarized; no official release or semantic version bump.",
+      "Packaged upgrade uses owned sanitized legacy fixtures, not the real user home or accounts.",
+      "Saved roles on existing Mac/Node differ; inventory is not an automatic migration or proof of a shared main Bot.",
+      "No existing App or production/Weixin verification service was stopped or replaced; existing preview services were not restarted.",
+      "Docs are local source updates; the public documentation site was not redeployed."
+    ]
+  },
+  "next": [
+    "Use a controlled idle exit and private full-home backup before installing this exact verified Mac candidate; then read back its runtime digest and saved identity.",
+    "Test the same Node code with an independent home/loopback port before a separately verified production switch; preserve original home, tokens, hostId and primaryBotId.",
+    "Keep Weixin verification and Android/right-sidebar work separate; never copy a verification home over production."
+  ],
+  "rawEvidenceDirectory": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/external-gateway-evidence/runtime-rollout-20261019-10"
+}

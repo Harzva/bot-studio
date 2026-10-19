@@ -896,3 +896,16 @@ v22.22.3。两次被拦的启动不计作测试通过。
 - 修复明确P2门槛问题：--help / serve --help / --version被默认serve处理。工作者在隔离临时home真实复现3/3均误启动并创建node.json，已清理。现--help/-h/--version/-v为布尔信息参数，help优先且在任何命令/home/lock/runtime/server操作前返回；无信息参数的默认serve及原start/token/export/import不变，无新status服务或第二实例。
 - 根独立结果：lifecycle26/26（CLI9，新增3组33个实际子进程场景覆盖不存在/已有/运行owner的home；副作用guard、完整文件摘要/mtime、owner存活均检查）；core928/928；实际源码Electron隔离升级8/8。独立窄审查无新增/未修P1/P2。根在既有upgrade测试中补实际app:info的软件版本、build范围/状态/摘要、保存主角色与跨冷启动新runtimeId断言；不把源码验收当打包结果。
 - 原始有限盘点与测试输出：同级 external-gateway-evidence/runtime-rollout-20261019-10/。本检查点只提交CLI/回归/日志，下一步从固定提交建独立checkout，复用build:mac、test:release和隔离test:upgrade产出候选包；不让共享WIP混入或覆盖既有同版本dist。本轮未退出/替换现有App、未重启生产/微信验收容器、无付费模型或真实任务、未上传/发版。
+
+
+## 2026-10-19：冻结候选 App 构建与旧数据验收完成（RUNTIME-ROLLOUT-20261019，检查点B）
+
+- **本轮状态**：candidate-verified-not-installed。CLI修复已提交4bb3062e964c791db66eb1d4181736a814eb0a1a；从这个固定提交建立独立detached checkout构建0.9.2候选，不混入共享工作树的后续Android WIP，不覆盖共享dist/安装App。WorkBuddy的5ec221d及其后styles.css等改动保留。
+- **复用路径**：直接使用现有build:mac和test:release。构建先同步既有云资源/图标，独立源码快照按lock执行生产npm ci（omit dev、ignore scripts、engine strict），88个生产依赖；开发工具仅复用现有node_modules链接，未将开发依赖复制进交付闭包。构建后独立checkout无tracked差异。
+- **候选证据**：builtAt=2026-10-19T10:22:13.182Z；desktop-source-v1 SHA=4107bd7da7e670bcd50afc55797551fd7647b4676dd74afe5a85889403d99d83；production SHA=455a8706bcc1a41f141e559821a3d1aa5c3fd21a172ae60d0eb90c517c74c5c2。候选包含之前安装包缺的primary-identity/runtime-info/remote-task-projection/screen-resource-config四模块；同为0.9.2仍是不同构建，不按版本标签推断已安装。
+- **交付文件**：同级 external-gateway-evidence/runtime-rollout-20261019-10/artifacts/OpenBot-0.9.2-4bb3062-arm64.dmg；DMG SHA256=0b331a32911df6da62b14c65b73185b2ffda267afbae50c809a50b6da45cb105。独立checkout的原始DMG与交付副本哈希一致；App在artifacts/OpenBot-darwin-arm64/OpenBot.app。这是ad-hoc签名、未公证的本地候选，未标记正式发布或改版本号。
+- **最终验收（不相加）**：core928/928、lifecycle26/26、源码隔离upgrade8/8；build:mac退出0、test:release通过（包与源码逐文件/依赖锁/签名deep strict/DMG均校验），真实打包App隔离upgrade8/8。升级实际保留原Bot/主角色/hostId/模型/历史/浏览器分区，旧running/queued如实interrupted，无CLI/model重放；app:info准确报告manifest-recorded、范围和摘要，冷启动runtimeId改变而主角色/hostId保持。测试均用自有脱敏夹具，非用户home/真实账号，模型请求0。
+- **窄复核与警告**：独立Agent确认新模块存在、Info.plist指向的electron.icns文件存在（125595字节），可选.icon warning未造成icns遗漏；未声称实际图标渲染已验。上游node-domexception弃用提示不改锁依赖，发布依赖验收通过。CLI入口独立窄审查未发现未修P1/P2；源码/打包升级分开留证，不把源码测试当安装结果。
+- **环境回读**：旧安装App PID39879/原启动时间与内嵌manifest三字段未变，仍是较旧0.9.2；生产Node仍0.9.1。openbot-node、external-verify、weixin-verify的容器ID/image/启动时间与生产systemd MainPID均与盘点基线一致，未重启或换home。磁盘Mac wave_brain、生产wave_scout是不同已保存角色；本轮没有自动统一账号、主脑或执行路由。
+- **文档与回执**：docs/upgrading.md新增实际构建核对与候选/安装区分；docs/self-host.md补无副作用CLI信息入口并纠正旧Linux尚未验收文案。精确命令/cwd/有限环境/产物/盘点/限制见docs/runtime-rollout-verification.json；原始日志、upgrade回执和候选源码在同级external-gateway-evidence/runtime-rollout-20261019-10/。公开文档站未重新部署。
+- **下一棒**：先确认任务静止、正常退出旧App、整目录私有备份，再替换这个具体已校验Mac候选并回读运行digest/身份；不能直接覆盖正在写入的目录。Node先在独立home/回环端口试验同一代码，再单独做受控备份/切换，保持原token、hostId、primaryBotId，不能复制验收home覆盖生产。微信验收进程保持独立，Android/右侧栏继续归WorkBuddy。手机LAN真实交办、物理合盖/断网/长期运行仍须另验。本轮未安装、生产部署、上传GitHub或正式发布，无付费调用/真实任务/浏览器操作。

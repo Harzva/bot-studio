@@ -271,3 +271,13 @@ ANDROID-01（待 WorkBuddy认领）：真机资源现在可用，先确认ADB状
 - openbot-external-verify / openbot-weixin-verify仍独立运行，本轮不重启/替换、不混用验收与生产home。不自动改主脑身份、账号或授权。先复用现有build/release-check，任何切换前先明确产物和运行中任务；不能把新源码快照当安装/生产已更新。
 
 - CLI所有权补充：node_cli_readonly_flags独占node/index.js与test/node-cli-lifecycle.test.js，修复 --help/--version 被默认serve误处理的具体缺陷，只增加无副作用信息入口与实际CLI回归；根不并行编辑这两文件。候选App需等其freeze后构建/产物校验，尚未切换安装或云端。
+
+
+## 2026-10-19：实际运行盘点与候选包验收完成（Codex，RUNTIME-ROLLOUT-20261019）
+
+- 修复CLI信息长参数误启动，代码提交4bb3062；从此固定提交独立checkout构建0.9.2候选，未替换正在运行的Mac App或云Node。原安装App虽同为0.9.2，build摘要2433c187…、缺近期内核；新候选4107bd7d…包含primary/runtime/projection/resource模块。
+- 最终core928、lifecycle26、源码upgrade8、真实打包App upgrade8均通过且不相加；build:mac与test:release通过，88生产依赖、逐文件源码/lock/签名/DMG校验。冷启动保留主角色/hostId，runtimeId更新；旧任务interrupted不重放，0模型/真实任务。
+- 交付DMG：同级external-gateway-evidence/runtime-rollout-20261019-10/artifacts/OpenBot-0.9.2-4bb3062-arm64.dmg，SHA256 0b331a32911df6da62b14c65b73185b2ffda267afbae50c809a50b6da45cb105。ad-hoc候选未公证/未发版；候选源码保留在同目录candidate-source。
+- 生产Node仍0.9.1；Mac磁盘wave_brain与生产wave_scout未改、不自动合并。旧Mac PID及manifest、三个OpenBot容器ID/启动时间和生产MainPID回读一致。未动微信验收home/进程、预览服务、安装App/生产、公开文档站，无GitHub上传。
+- 完整WORKLOG检查点A/B；契约docs/upgrading.md、docs/self-host.md，准确回执docs/runtime-rollout-verification.json。WorkBuddy的5ec221d及之后Android样式WIP保留，不混入本轮提交。
+- 下一棒先任务静止/正常退出/整目录私有备份后安装该Mac候选并回读runtime；Node先隔离home验收再受控切换，保留原身份/token/host/角色，禁止验收home覆盖生产。Android/右侧栏、LAN真机和长期运行另验。不要重跑已绿矩阵，除非新代码/失败/未解问题。
