@@ -336,3 +336,13 @@ ANDROID-01（待 WorkBuddy认领）：真机资源现在可用，先确认ADB状
 - 用户截图建议贾维斯模式不再显示左侧对话/Bot列表，按此模式隐藏整左栏，伙伴/任务/屏幕仍经现有工作区展开，全局设置与连接转入更多；退出恢复普通模式。以最新5cdd4c7原生主线开工，clean且guard通过。
 - CX Luna jarvis_sidebar_visual负责renderer/index布局/menu与必要CSS限定片段；根负责测试、基线审核、构建及交接，jarvis_layout_map只读探索。不得覆盖WorkBuddy Android/Hub/其他右栏WIP，不改身份/权限/执行协议或自动派任务。
 - 证据独立放native-mainline-evidence/20261019-jarvis-sidebar/；暂不替换运行安装App、用户home或生产服务，不注册额外候选App系统入口。
+
+
+## 2026-10-19：贾维斯隐藏左栏完成并覆盖安装（JARVIS-SIDEBAR）
+
+- 功能提交89224bc；实际包builtAt12:46:39.452Z，sourceSHA9d5f4d101e7bae865f03eaca40bea0840d3baa55f432a9e30298ede73e148b34。UI保护摘要660a6d8b…，仅3保护文件变化，其余32与inline样式保留。独立树native-jarvis-sidebar固定该功能，主线继续codex/0.9.2-native-ui。
+- 最终源码原生31、高级19、工作区22、升级8、core928、guard13；实际包原生31/31、升级8/8与release通过，计数不相加。CX Luna复核六张实际包图，无新增可见问题；窗口按钮本身不在CDP截图，安全区以DOM几何另验。完整命令、初次失败/修正及限制见docs/jarvis-sidebar-verification.json。
+- 固定覆盖/Users/mac/Applications/OpenBot.app，未增加并行安装。正常退出后私有完整备份两数据目录，逐文件核验；旧App ZIP验证保留。备份/Users/mac/Library/Application Support/OpenBot Backups/20261019205551。新包签名/ASAR与候选相符，真实默认home启动保留5Bot/4消息、主脑及所有原字段和凭据，左栏隐藏、全局入口与工作区可用，renderer异常0。
+- 验收后才卸载旧bundle，ZIP可回滚。当前普通启动mainPID71989、parent1、无调试flag。独立审计仅canonical有效注册和正式安装，本轮候选无注册、证据保留；另有一条launch-disabled历史记录。AGENTS和升级说明固定以后覆盖同一App，防止验收产物成为日常入口。
+- 首次10s退出观察未完成，未备份/替换；后经原生菜单正常退出，无强杀。ASAR库旧路径缓存导致替换后读取JSON失败，独立新进程确认候选字节完全一致，修正脚本清缓存，无第二次替换。重复注销-10814因候选已不在注册表。最终收据进程过滤曾误计Helper，修正为完整可执行路径，失败未改变App或数据。
+- WorkBuddy Android/Hub/其他右栏WIP、生产Node/微信、模型与任务、GitHub均未动。用户新增下一项：Bot聊天窗口侧边消息导航，按当前Bot问题锚点跳转，作为下一独立代码检查点推进，不恢复Jarvis左侧Bot列表。

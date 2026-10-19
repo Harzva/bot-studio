@@ -4,11 +4,16 @@
 
 本机已按用户要求卸载旧应用并安装最新原生 UI 构建，唯一入口为
 `/Users/mac/Applications/OpenBot.app`。版本仍是 0.9.2，构建时间为
-`2026-10-19T11:15:07.791Z`，源码摘要为
-`280c176e2ed76f6a26224377cc3373e8fec61c7a01a87f70b9d5fc90eb94519f`。
-原 Bot、对话、主脑和凭据保留；5 个验收 App 的重复系统注册已注销，证据文件保留。
-实际安装与正常启动验证见[安装回执](installed-desktop-verification.json)。
+`2026-10-19T12:46:39.452Z`，源码摘要为
+`9d5f4d101e7bae865f03eaca40bea0840d3baa55f432a9e30298ede73e148b34`。
+包含高级设置和贾维斯模式隐藏左栏；原 Bot、对话、主脑和凭据保留。
+本轮验收 App 已注销，只有 canonical 有效安装入口，证据文件保留。
+实际安装与正常启动验证见[最新回执](jarvis-sidebar-verification.json)；
+[上一轮安装](installed-desktop-verification.json)作为历史记录保留。
 早先“候选未安装”的记录仅指当时状态。
+
+默认升级直接覆盖这一安装位置，不安装多个不同名字的 OpenBot。
+构建和验收目录只保存产物，不能当作日常启动入口；同版本号也要核对源码摘要。
 
 ## 先核对实际构建
 

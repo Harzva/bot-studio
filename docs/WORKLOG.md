@@ -981,3 +981,13 @@ v22.22.3。两次被拦的启动不计作测试通过。
 - 首轮upgrade1/8因旧测试等待已隐藏sidebar可见，改等实际可见header而保留身份/升级断言后8/8。首轮workbench20项后hover工具被parent拦点击，未改生产或放宽断言，串行重跑完整22通过，保留初轮证据，不将偶发输入时序说成已证明产品bug。机械detector仅原有h2→h4跳级warning，输出/退出2留档。
 - 经Luna实际隔离视觉与行为审阅，明确更新chat-layout.css/cloud.js/icons.js三保护文件，其余32文件及inline style不变；新基线openbot-native-ui-20261019-jarvis-sidebar，起点5cdd4c7、安装来源280c176e、保护摘要660a6d8b…；不自动接受未知hash。测试helper集中global appAction，旧E2E导航仅适配，未跑套件不宣称全绿。
 - Luna负责视觉和限定CSS/菜单/焦点切片，根收尾菜单可见项逻辑、基线、构建与交接；worker负责native测试，explorer只读复核。WorkBuddy Android/Hub/其他右栏WIP未动。证据同级native-mainline-evidence/20261019-jarvis-sidebar/；先冻结源码再构建实际包，当前尚未替换安装App，不用源码截图冒充新运行。
+
+
+## 2026-10-19：贾维斯隐藏左栏完成并覆盖安装（JARVIS-SIDEBAR）
+
+- 功能提交89224bc；实际包builtAt12:46:39.452Z，sourceSHA9d5f4d101e7bae865f03eaca40bea0840d3baa55f432a9e30298ede73e148b34。UI保护摘要660a6d8b…，仅3保护文件变化，其余32与inline样式保留。独立树native-jarvis-sidebar固定该功能，主线继续codex/0.9.2-native-ui。
+- 最终源码原生31、高级19、工作区22、升级8、core928、guard13；实际包原生31/31、升级8/8与release通过，计数不相加。CX Luna复核六张实际包图，无新增可见问题；窗口按钮本身不在CDP截图，安全区以DOM几何另验。完整命令、初次失败/修正及限制见docs/jarvis-sidebar-verification.json。
+- 固定覆盖/Users/mac/Applications/OpenBot.app，未增加并行安装。正常退出后私有完整备份两数据目录，逐文件核验；旧App ZIP验证保留。备份/Users/mac/Library/Application Support/OpenBot Backups/20261019205551。新包签名/ASAR与候选相符，真实默认home启动保留5Bot/4消息、主脑及所有原字段和凭据，左栏隐藏、全局入口与工作区可用，renderer异常0。
+- 验收后才卸载旧bundle，ZIP可回滚。当前普通启动mainPID71989、parent1、无调试flag。独立审计仅canonical有效注册和正式安装，本轮候选无注册、证据保留；另有一条launch-disabled历史记录。AGENTS和升级说明固定以后覆盖同一App，防止验收产物成为日常入口。
+- 首次10s退出观察未完成，未备份/替换；后经原生菜单正常退出，无强杀。ASAR库旧路径缓存导致替换后读取JSON失败，独立新进程确认候选字节完全一致，修正脚本清缓存，无第二次替换。重复注销-10814因候选已不在注册表。最终收据进程过滤曾误计Helper，修正为完整可执行路径，失败未改变App或数据。
+- WorkBuddy Android/Hub/其他右栏WIP、生产Node/微信、模型与任务、GitHub均未动。用户新增下一项：Bot聊天窗口侧边消息导航，按当前Bot问题锚点跳转，作为下一独立代码检查点推进，不恢复Jarvis左侧Bot列表。
