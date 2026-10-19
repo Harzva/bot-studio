@@ -138,3 +138,230 @@
 }
 @media(prefers-reduced-motion:reduce){#set-mask .preference-switch input,#set-mask .preference-switch input::after,:is(#config-panel .tool-switch input,#org-minimal),:is(#config-panel .tool-switch input,#org-minimal)::after{transition:none}}
 @media(forced-colors:active){#set-mask .preference-switch input,:is(#config-panel .tool-switch input,#org-minimal){appearance:auto;-webkit-appearance:auto}#set-mask .preference-switch input::after,:is(#config-panel .tool-switch input,#org-minimal)::after{display:none}}
+
+/* Application connections stay inside the native settings surface. The cards
+   are deliberately quiet: only the connection action is emphasized, while
+   provider-specific setup remains inside an explicit guide disclosure. */
+#set-panel-apps .apps-intro{
+  max-width:62ch;
+  margin:0 0 20px;
+  color:var(--settings-muted,var(--text-3));
+  font-size:13px;
+  line-height:1.7;
+}
+#set-panel-apps .apps-target{
+  display:flex;
+  align-items:center;
+  gap:10px;
+  min-width:0;
+  margin:0 0 22px;
+  padding:10px 12px;
+  border:1px solid var(--settings-line,var(--border-soft));
+  border-radius:9px;
+  background:var(--settings-control,var(--mac-control));
+  color:var(--text);
+}
+#set-panel-apps .apps-target .ob-avatar,
+#set-panel-apps .apps-target .ob-avatar--list{
+  width:30px;
+  height:30px;
+  flex:0 0 30px;
+}
+#set-panel-apps .apps-target>*{min-width:0}
+#set-panel-apps .apps-target strong,
+#set-panel-apps .apps-target h3{
+  display:block;
+  min-width:0;
+  margin:0;
+  overflow:hidden;
+  color:var(--text);
+  font-size:13px;
+  font-weight:600;
+  line-height:1.45;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+#set-panel-apps .apps-target p{
+  margin:2px 0 0;
+  color:var(--settings-muted,var(--text-3));
+  font-size:12px;
+  line-height:1.5;
+}
+#set-panel-apps .apps-grid{
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:12px;
+  min-width:0;
+  margin:0;
+}
+#set-panel-apps .apps-card{
+  display:flex;
+  flex-direction:column;
+  min-width:0;
+  min-height:182px;
+  padding:14px;
+  border:1px solid var(--settings-line,var(--border-soft));
+  border-radius:10px;
+  background:var(--settings-control,var(--mac-control));
+  color:var(--text);
+}
+#set-panel-apps .apps-card>header{
+  display:flex;
+  align-items:flex-start;
+  gap:10px;
+  min-width:0;
+  margin:0 0 10px;
+}
+#set-panel-apps .app-connection-icon{
+  display:grid;
+  place-items:center;
+  width:32px;
+  height:32px;
+  flex:0 0 32px;
+  border:1px solid var(--settings-line,var(--border-soft));
+  border-radius:8px;
+  background:var(--mac-inset);
+  color:var(--text-2);
+}
+#set-panel-apps .app-connection-icon svg,
+#set-panel-apps .app-connection-icon .ob-icon{
+  width:18px;
+  height:18px;
+}
+#set-panel-apps .apps-card>header>div{
+  display:flex;
+  align-items:baseline;
+  justify-content:space-between;
+  gap:8px;
+  min-width:0;
+  flex:1;
+}
+#set-panel-apps .apps-card h3{
+  min-width:0;
+  margin:0;
+  color:var(--text);
+  font-size:14px;
+  font-weight:600;
+  line-height:1.45;
+}
+#set-panel-apps .apps-status{
+  flex:0 0 auto;
+  color:var(--settings-muted,var(--text-3));
+  font-size:11px;
+  line-height:1.45;
+  white-space:nowrap;
+}
+#set-panel-apps .apps-card.is-connected .apps-status,
+#set-panel-apps .apps-status[data-state="connected"]{color:var(--ok)}
+#set-panel-apps .apps-card.is-unavailable .apps-status,
+#set-panel-apps .apps-status[data-state="setup"]{color:var(--settings-muted,var(--text-3))}
+#set-panel-apps .apps-description{
+  margin:0 0 14px;
+  color:var(--settings-muted,var(--text-3));
+  font-size:12.5px;
+  line-height:1.6;
+  overflow-wrap:anywhere;
+}
+#set-panel-apps .apps-card>.btn,
+#set-panel-apps #apps-telegram{
+  align-self:flex-start;
+  min-height:30px;
+  margin-top:auto;
+  padding:5px 11px;
+  font-size:12px;
+}
+#set-panel-apps .apps-guide{
+  margin-top:auto;
+  border-top:1px solid var(--settings-line,var(--border-soft));
+  padding-top:8px;
+}
+#set-panel-apps .apps-guide>summary{
+  display:flex;
+  align-items:center;
+  gap:7px;
+  min-height:28px;
+  padding:3px 2px;
+  border-radius:5px;
+  color:var(--text-2);
+  font-size:12px;
+  line-height:1.5;
+  list-style:none;
+  cursor:pointer;
+}
+#set-panel-apps .apps-guide>summary::-webkit-details-marker{display:none}
+#set-panel-apps .apps-guide>summary::after{
+  content:"";
+  width:5px;
+  height:5px;
+  flex:0 0 5px;
+  margin-left:auto;
+  margin-right:3px;
+  border-right:1px solid currentColor;
+  border-bottom:1px solid currentColor;
+  transform:rotate(-45deg);
+}
+#set-panel-apps .apps-guide[open]>summary::after{transform:rotate(45deg)}
+#set-panel-apps .apps-guide>summary:hover{background:var(--bg-hover);color:var(--text)}
+#set-panel-apps .apps-guide>summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#set-panel-apps .apps-guide>p{
+  margin:8px 2px 0;
+  color:var(--settings-muted,var(--text-3));
+  font-size:12px;
+  line-height:1.6;
+  overflow-wrap:anywhere;
+}
+#set-panel-apps .apps-guide code,
+#set-panel-apps .apps-guide pre{
+  font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
+  font-size:11px;
+}
+#set-panel-apps .apps-guide code{
+  padding:1px 4px;
+  border-radius:4px;
+  background:var(--mac-inset);
+  color:var(--text-2);
+}
+#set-panel-apps .apps-guide pre{
+  max-height:150px;
+  margin:8px 0 0;
+  padding:8px 9px;
+  overflow:auto;
+  border:1px solid var(--settings-line,var(--border-soft));
+  border-radius:6px;
+  background:var(--mac-inset);
+  color:var(--text-2);
+  line-height:1.55;
+  white-space:pre-wrap;
+  overflow-wrap:anywhere;
+}
+#set-panel-apps .apps-empty{
+  margin:0;
+  padding:16px;
+  border:1px dashed var(--settings-line,var(--border-soft));
+  border-radius:9px;
+  color:var(--settings-muted,var(--text-3));
+  font-size:13px;
+  line-height:1.65;
+  text-align:center;
+}
+#set-panel-apps .apps-cooperation{
+  margin-top:22px;
+  padding-top:18px;
+  border-top:1px solid var(--settings-line,var(--border-soft));
+}
+#set-panel-apps .apps-cooperation p{
+  margin:3px 0 0;
+  color:var(--settings-muted,var(--text-3));
+  font-size:12.5px;
+  line-height:1.55;
+}
+#set-panel-apps .apps-cooperation .btn:focus-visible,
+#set-panel-apps .apps-card .btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media(max-width:680px){
+  #set-panel-apps .apps-grid{grid-template-columns:minmax(0,1fr);gap:10px}
+  #set-panel-apps .apps-card{min-height:0}
+}
+@media(prefers-reduced-motion:reduce){
+  #set-panel-apps .apps-card .btn,
+  #set-panel-apps .apps-guide>summary{transition:none}
+}

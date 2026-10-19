@@ -1,0 +1,321 @@
+'use strict';
+
+// Real Electron, preload, main and disk. Owned fixtures never bind a channel,
+// open an external link, call a model, or use the installed App's user profile.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { _electron } = require('playwright-core');
+const { Store } = require('../src/store');
+const { appAction, more, revealInspector } = require('./ui-helpers');
+
+const repo = path.resolve(__dirname, '..');
+const appPath = process.argv[2] && path.resolve(process.argv[2]);
+const out = process.env.OPENBOT_APPS_EVIDENCE || fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-apps-evidence-'));
+const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-apps-profile-'));
+const primaryId = 'apps_primary', workerId = 'apps_worker';
+const primaryName = '主脑<b>& "plain"';
+const checks = [], errors = [], requests = [], screenshots = [], identities = [], sensitiveCalls = [];
+let app, page, failure;
+fs.mkdirSync(out, { recursive: true });
+
+function fixture(id, name) {
+  return { id, name, avatar: 'pal-sprout', color: '#5b8cff', model: 'grok-4',
+    temperature: .7, toolsEnabled: false, containerEnabled: false, permissionRevision: 0,
+    executionLocation: 'local', providerId: '', harness: '', agent: null, persona: 'Owned application-connections fixture.',
+    messages: [{ id: id + '_user', role: 'user', text: '保留这段历史。', ts: 1700000000000 },
+      { id: id + '_bot', role: 'bot', text: '这是已有消息，不应触发重放。', ts: 1700000001000 }],
+    files: [], skills: [], channels: { telegram: { connected: false, token: '' } },
+    memory: { profile: '保持原有记忆。', journal: [] } };
+}
+const bots = [fixture(workerId, '应用页伙伴'), fixture(primaryId, primaryName)];
+assert.equal(new Store(profile).save({ bots, activeId: workerId, primaryBotId: primaryId,
+  orgMinimal: false, configOpen: false, view: 'chat', shared: { files: [], skills: [] } }).ok, true);
+// An inert, owned node credential with no URL proves that reading the page does
+// not rewrite credentials. Telegram has no token, and cannot start polling.
+fs.writeFileSync(path.join(profile, 'config.json'), JSON.stringify({
+  node: { url: '', token: 'OWNED_INERT_APPS_FIXTURE_NO_ENDPOINT' }, device: 'Owned apps fixture'
+}, null, 2) + '\n', { mode: 0o600 });
+fs.writeFileSync(path.join(profile, 'secrets.json'), '{}\n', { mode: 0o600 });
+fs.writeFileSync(path.join(profile, 'channels.json'), '{"version":1,"bots":{}}\n', { mode: 0o600 });
+const credentialFiles = ['config.json', 'secrets.json', 'channels.json'];
+const credentialBytes = credentialFiles.map(file => fs.readFileSync(path.join(profile, file)));
+const originalHistory = bots.map(bot => ({ id: bot.id, messages: bot.messages, memory: bot.memory }));
+
+const env = { ...process.env };
+for (const key of Object.keys(env)) {
+  if (/^(?:OPENBOT_|GROKBOT_)/.test(key) || /^(?:ELECTRON_RUN_AS_NODE|NODE_OPTIONS)$/.test(key) ||
+      /(?:API_KEY|API_BASE|BASE_URL|TOKEN|SECRET|PASSWORD)$/.test(key)) delete env[key];
+}
+env.OPENBOT_USERDATA = profile;
+const saved = () => JSON.parse(fs.readFileSync(path.join(profile, 'bots.json'), 'utf8'));
+const apps = () => page.locator('#set-panel-apps');
+const telegram = () => page.locator('button#apps-telegram, #apps-telegram button');
+function check(name, condition) {
+  assert.ok(condition, name);
+  checks.push({ name, ok: true });
+  console.log('PASS | ' + name);
+}
+async function until(fn, label) {
+  const end = Date.now() + 6000;
+  while (Date.now() < end) {
+    if (await fn()) return;
+    await new Promise(resolve => setTimeout(resolve, 35));
+  }
+  throw new Error('Timeout: ' + label);
+}
+async function shot(name) {
+  await page.screenshot({ path: path.join(out, name + '.png') });
+  screenshots.push(name + '.png');
+}
+async function launch() {
+  app = await _electron.launch({
+    executablePath: appPath ? path.join(appPath, 'Contents/MacOS/OpenBot') : require('electron'),
+    args: appPath ? [] : [repo], cwd: repo, env, timeout: 45000
+  });
+  page = await app.firstWindow();
+  page.setDefaultTimeout(6000);
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('request', request => { if (/^https?:/.test(request.url())) requests.push(request.url()); });
+  await page.locator('#btn-settings').waitFor();
+  await (await app.browserWindow(page)).evaluate(win => win.setSize(1440, 940));
+  await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
+  const identity = await app.evaluate(({ app }) => ({ packaged: app.isPackaged,
+    appPath: app.getAppPath(), userData: app.getPath('userData'), version: app.getVersion() }));
+  assert.equal(identity.userData, profile);
+  assert.equal(identity.packaged, Boolean(appPath));
+  const info = await page.evaluate(() => window.grokbot.info());
+  assert.equal(info.runtime?.build.scope, 'desktop-source-v1');
+  assert.equal(info.runtime.build.status, appPath ? 'manifest-recorded' : 'source-snapshot');
+  assert.match(info.runtime.build.sourceSha256, /^[a-f0-9]{64}$/);
+  identity.build = { scope: info.runtime.build.scope, status: info.runtime.build.status,
+    sourceSha256: info.runtime.build.sourceSha256 };
+  identities.push(identity);
+  assert.equal((await page.evaluate(() => window.grokbot.getConfig())).hasKey, false);
+  // Observe the existing main handlers without replacing their behavior or the
+  // preload bridge. An accidental channel/action request remains a test failure.
+  await app.evaluate(({ ipcMain }) => {
+    global.__appsAcceptanceCalls = [];
+    const channels = ['channel:bind', 'channel:unbind', 'channel:probe', 'channel:set-access',
+      'llm:chat', 'llm:test', 'llm:summarize', 'task:dispatch', 'screen:open',
+      'node:test', 'node:execution-connect', 'config:set', 'config:profile-upsert', 'node:set'];
+    for (const channel of channels) {
+      const handler = ipcMain._invokeHandlers.get(channel);
+      if (!handler) throw new Error('Missing main IPC handler: ' + channel);
+      ipcMain._invokeHandlers.set(channel, (...args) => {
+        global.__appsAcceptanceCalls.push(channel);
+        return handler(...args);
+      });
+    }
+  });
+}
+async function closeApp() {
+  if (!app) return;
+  sensitiveCalls.push(...await app.evaluate(() => global.__appsAcceptanceCalls || []));
+  await app.close();
+  app = null;
+}
+async function openApps() {
+  await appAction(page, '#btn-settings');
+  await page.locator('#set-mask').waitFor({ state: 'visible' });
+  await page.locator('#set-tab-apps').click();
+  await apps().waitFor({ state: 'visible' });
+}
+async function selectBot(id) {
+  const button = page.locator('.bot-item[data-id="' + id + '"] .bot-select');
+  await button.focus();
+  await button.press('Enter');
+}
+function credentialsUnchanged() {
+  return credentialFiles.every((file, index) => fs.readFileSync(path.join(profile, file)).equals(credentialBytes[index]));
+}
+function historyUnchanged() {
+  return JSON.stringify(saved().bots.map(bot => ({ id: bot.id, messages: bot.messages, memory: bot.memory }))) === JSON.stringify(originalHistory);
+}
+
+async function run() {
+  await launch();
+  await appAction(page, '#btn-settings');
+  check('Ordinary sidebar settings exposes a real Application Connections tab and associated panel',
+    await page.locator('#set-tab-apps').isVisible() &&
+    await page.locator('#set-tab-apps').getAttribute('role') === 'tab' &&
+    await page.locator('#set-tab-apps').getAttribute('aria-controls') === 'set-panel-apps' &&
+    await apps().getAttribute('aria-labelledby') === 'set-tab-apps');
+  await page.locator('#set-tab-apps').click();
+  const cardTypes = await apps().locator('.apps-card[data-app]').evaluateAll(cards => cards.map(card => card.dataset.app).sort());
+  check('Three service cards target the explicit primary Bot while another Bot remains selected',
+    JSON.stringify(cardTypes) === JSON.stringify(['feishu', 'telegram', 'weixin']) &&
+    await page.locator('#apps-primary-name').textContent() === primaryName &&
+    saved().primaryBotId === primaryId && saved().activeId === workerId);
+  check('The primary name is rendered literally as plain text with no injected markup',
+    await page.locator('#apps-primary-name').textContent() === primaryName &&
+    await page.locator('#apps-primary-name b, #apps-primary-name img, #apps-primary-name script').count() === 0);
+  check('Unbound Telegram reports its real state and global settings contains no duplicate channel controls',
+    /未绑定|未连接/.test(await page.locator('#apps-telegram-status').innerText()) &&
+    /连接/.test(await telegram().innerText()) && await telegram().isEnabled() &&
+    await apps().locator('#ch-telegram, #ch-tg-ids, #ch-tg-connect').count() === 0 &&
+    await page.locator('#ch-telegram').count() === 1);
+  const weixinCard = apps().locator('[data-app="weixin"]'), feishuCard = apps().locator('[data-app="feishu"]');
+  check('Weixin and Feishu state their real setup requirements and expose guides without fake authorization actions',
+    /自建节点/.test(await weixinCard.innerText()) && /应用配置/.test(await feishuCard.innerText()) &&
+    !/已连接|已授权/.test(await weixinCard.innerText() + await feishuCard.innerText()) &&
+    await weixinCard.locator('button').count() === 0 && await feishuCard.locator('button').count() === 0 &&
+    await page.locator('#apps-weixin-guide').getAttribute('open') === null &&
+    await page.locator('#apps-feishu-guide').getAttribute('open') === null);
+  await shot('apps-light');
+  await page.locator('#set-close').click();
+  const draft = '无需连接也可以关闭应用页。';
+  await page.locator('#chat-input').fill(draft);
+  await openApps();
+  await page.locator('#set-close').click();
+  check('The page closes without configuring a channel, preserves the draft and restores its sidebar trigger',
+    await page.locator('#set-mask').isHidden() && await page.locator('#chat-input').inputValue() === draft &&
+    await page.locator('#btn-settings').evaluate(element => document.activeElement === element) && credentialsUnchanged());
+  await page.locator('#chat-input').fill('');
+
+  await openApps();
+  await page.locator('#set-tab-apps').focus();
+  await page.keyboard.press('Home');
+  const tabs = await page.locator('[data-settings-tab]').evaluateAll(items => items.map(item => item.id));
+  const keyboardVisited = [];
+  for (let index = 0; index < tabs.length; index++) {
+    keyboardVisited.push(await page.evaluate(() => document.activeElement.id));
+    const selected = page.locator('[data-settings-tab][aria-selected="true"]');
+    assert.equal(await selected.count(), 1);
+    assert.equal(await selected.evaluate(element => document.activeElement === element), true);
+    await page.keyboard.press('ArrowDown');
+  }
+  await page.keyboard.press('End');
+  check('Application Connections participates in the existing keyboard tab order, selection and Home/End navigation',
+    JSON.stringify(keyboardVisited) === JSON.stringify(tabs) && keyboardVisited.includes('set-tab-apps') &&
+    await page.locator('#' + tabs.at(-1)).evaluate(element => document.activeElement === element));
+
+  await page.locator('#set-search').fill('apps');
+  await page.locator('#set-search-list button').first().waitFor();
+  await page.locator('#set-search').press('ArrowDown');
+  await page.keyboard.press('Enter');
+  check('Searching apps finds the application page through the real keyboard search-result path',
+    await apps().isVisible() && await page.locator('#set-tab-apps').getAttribute('aria-selected') === 'true' &&
+    await page.locator('#set-search').inputValue() === '');
+  await page.locator('#set-search').fill('飞书');
+  await page.locator('#set-search-list button').filter({ hasText: '飞书' }).first().click();
+  assert.equal(await page.locator('#apps-feishu-open').evaluate(element => document.activeElement === element), true);
+  await page.keyboard.press('Enter');
+  check('Searching Feishu focuses its application disclosure and Enter reveals the real setup guide',
+    await apps().isVisible() && await page.locator('#apps-feishu-guide').getAttribute('open') !== null &&
+    /飞书/.test(await page.locator('#apps-feishu-guide').innerText()) &&
+    await page.locator('#apps-feishu-open').evaluate(element => document.activeElement === element));
+  await page.locator('#apps-weixin-open').focus();
+  await page.keyboard.press('Enter');
+  check('The Weixin disclosure opens an actual self-host guide with no credential or access-list write',
+    await page.locator('#apps-weixin-guide').getAttribute('open') !== null &&
+    /节点/.test(await page.locator('#apps-weixin-guide').innerText()) && credentialsUnchanged() &&
+    (await app.evaluate(() => global.__appsAcceptanceCalls)).length === 0);
+  await page.locator('#set-search').fill('飞书');
+  await page.locator('#set-search').press('Escape');
+  const searchCleared = await page.locator('#set-search').inputValue() === '' && await apps().isVisible();
+  await page.keyboard.press('Escape');
+  check('Escape clears a search first, then closes settings and returns keyboard focus to the sidebar',
+    searchCleared && await page.locator('#set-mask').isHidden() &&
+    await page.locator('#btn-settings').evaluate(element => document.activeElement === element));
+
+  // Exercise the Jarvis More entrance as well as the ordinary sidebar entrance.
+  await more(page, '#btn-jarvis-toggle');
+  await page.locator('#sidebar').waitFor({ state: 'hidden' });
+  await openApps();
+  await page.locator('#set-close').click();
+  check('Jarvis More opens Application Connections and closing restores the visible More trigger',
+    await page.locator('#sidebar').isHidden() && await page.locator('#set-mask').isHidden() &&
+    await page.locator('#btn-more').evaluate(element => document.activeElement === element));
+  await more(page, '#btn-jarvis-toggle');
+  await selectBot(workerId);
+  await openApps();
+  await telegram().click();
+  await page.locator('#ch-telegram').waitFor({ state: 'visible' });
+  await until(() => saved().activeId === primaryId, 'Telegram route selects the primary Bot');
+  check('Telegram opens the primary Bot existing advanced channel editor and focuses its original empty token field',
+    await page.locator('#set-mask').isHidden() && await page.locator('#cfg-name').inputValue() === primaryName &&
+    await page.locator('#inspector-advanced-toggle').getAttribute('aria-expanded') === 'true' &&
+    await page.locator('#inspector-advanced').isVisible() && await page.locator('#ch-telegram').count() === 1 &&
+    await page.locator('#ch-telegram').inputValue() === '' &&
+    await page.locator('#ch-telegram').evaluate(element => document.activeElement === element) &&
+    (await app.evaluate(() => global.__appsAcceptanceCalls)).length === 0 && credentialsUnchanged());
+
+  await more(page, '#btn-jarvis-toggle');
+  await page.locator('.chat-input-bar').hover();
+  await page.locator('#composer-focus').click();
+  assert.equal(await page.locator('body').getAttribute('data-chat-focus'), 'true');
+  assert.equal(await page.locator('#composer-focus').getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.locator('#config-panel').isHidden(), true);
+  await more(page, '#menu-app-settings');
+  await page.locator('#set-tab-apps').click();
+  await telegram().click();
+  await page.locator('#ch-telegram').waitFor({ state: 'visible' });
+  check('Focused conversation More-to-Apps Telegram exits focus and reveals the original primary advanced channel editor',
+    await page.locator('body').getAttribute('data-chat-focus') === 'false' &&
+    await page.locator('#composer-focus').getAttribute('aria-pressed') === 'false' &&
+    await page.locator('#set-mask').isHidden() && await page.locator('#config-panel').isVisible() &&
+    await page.locator('#cfg-name').inputValue() === primaryName && saved().activeId === primaryId &&
+    await page.locator('#inspector-advanced-toggle').getAttribute('aria-expanded') === 'true' &&
+    await page.locator('#inspector-advanced').isVisible() && await page.locator('#ch-telegram').count() === 1 &&
+    await page.locator('#ch-telegram').inputValue() === '' &&
+    await page.locator('#ch-telegram').evaluate(element => document.activeElement === element) &&
+    (await app.evaluate(() => global.__appsAcceptanceCalls)).length === 0 &&
+    requests.length === 0 && credentialsUnchanged());
+  await shot('apps-focused-telegram-route');
+  await more(page, '#btn-jarvis-toggle');
+
+  await closeApp();
+  await launch();
+  await openApps();
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await (await app.browserWindow(page)).evaluate(win => win.setSize(1024, 780));
+  await shot('apps-compact-dark');
+  check('Cold restart preserves both histories, memories, primary identity and credential bytes without claiming a connection',
+    historyUnchanged() && credentialsUnchanged() && saved().primaryBotId === primaryId &&
+    await page.locator('#apps-primary-name').textContent() === primaryName &&
+    /未绑定|未连接/.test(await page.locator('#apps-telegram-status').innerText()) &&
+    identities.length === 2 && identities[0].build.sourceSha256 === identities[1].build.sourceSha256);
+
+  // Reach the no-primary state through the real, reversible deletion UI. These
+  // are owned disposable Bots, after their history-preservation checks above.
+  await page.locator('#set-close').click();
+  for (const id of [workerId, primaryId]) {
+    await selectBot(id);
+    await revealInspector(page, '#btn-del');
+    await page.locator('#btn-del').click();
+    await page.locator('#del-yes').click();
+    await until(() => !saved().bots.some(bot => bot.id === id), 'fixture Bot deleted: ' + id);
+  }
+  await openApps();
+  const noPrimary = await apps().locator('.apps-empty').isVisible() && await telegram().isDisabled();
+  const screens = await page.evaluate(() => window.grokbot.screenList());
+  const tasks = await page.evaluate(() => window.grokbot.listTasks());
+  const calls = [...sensitiveCalls, ...await app.evaluate(() => global.__appsAcceptanceCalls)];
+  check('With no primary Bot the page disables Telegram, while the entire flow starts no channel, model, task or screen',
+    noPrimary && saved().bots.length === 0 && screens.length === 0 && tasks.tasks.length === 0 &&
+    calls.length === 0 && errors.length === 0 && requests.length === 0 && credentialsUnchanged());
+  await shot('apps-no-primary');
+}
+
+(async () => {
+  try { await run(); }
+  catch (error) {
+    failure = error;
+    console.error(error.stack);
+    if (page) await shot('failure').catch(() => {});
+  } finally {
+    if (app) await closeApp().catch(error => { failure ||= error; app.process().kill('SIGKILL'); });
+    fs.rmSync(profile, { recursive: true, force: true });
+    const receipt = { ok: !failure, at: new Date().toISOString(), sourceRoot: repo, selectedApp: appPath || null,
+      environment: 'Real isolated Electron DOM/preload/main/disk; owned inert fixtures; no Telegram token or model API key',
+      identities, temporaryProfileRemoved: !fs.existsSync(profile), passed: checks.length, failed: failure ? 1 : 0,
+      checks, errors, requests, sensitiveCalls, screenshots,
+      limitation: 'No third-party OAuth, real channel connectivity, or packet-capture claim. Screenshot visual acceptance belongs to CX Luna.' };
+    if (failure) receipt.failure = failure.message;
+    fs.writeFileSync(path.join(out, 'app-connections-verification.json'), JSON.stringify(receipt, null, 2) + '\n');
+    console.log(checks.length + (failure ? ' checks passed before failure' : '/' + checks.length + ' passed'));
+    if (failure) process.exitCode = 1;
+  }
+})();

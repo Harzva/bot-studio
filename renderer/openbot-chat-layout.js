@@ -1,6 +1,6 @@
 (function(root){
   'use strict';
-  var input,observer,lastWidth=-1,frame=0;
+  var input,observer,lastWidth=-1,frame=0,history;
   function resize(){
     if(!input)return;
     input.style.height='auto';
@@ -15,6 +15,212 @@
     if(button){button.setAttribute('aria-pressed',String(value));button.textContent=value?'退出专注':'专注对话';}
     schedule();
   }
+  function createHistory(){
+    var box=document.getElementById('messages'),surface=document.getElementById('chat-history-surface');
+    var nav=document.getElementById('chat-history-navigation'),toggle=document.getElementById('chat-history-toggle');
+    var panel=document.getElementById('chat-history-panel'),list=document.getElementById('chat-history-list');
+    var rail=document.getElementById('chat-history-rail'),preview=document.getElementById('chat-history-preview');
+    var railButtons=[],previews=[],previewTarget=null;
+    var latest=document.getElementById('chat-history-latest'),records=new Map();
+    var current=null,bot=null,nodes=[],buttons=[],epoch=0,restoreFrame=0,scrollFrame=0,restoring=false,manualUntil=0;
+    function visible(){return box.clientHeight>0&&box.getClientRects().length>0;}
+    function atEnd(){return box.scrollHeight-box.clientHeight-box.scrollTop<12;}
+    function currentIndex(){
+      if(!nodes.length)return -1;
+      if(atEnd())return nodes.length-1;
+      var y=box.getBoundingClientRect().top+32,lo=0,hi=nodes.length-1;
+      while(lo<hi){var mid=Math.ceil((lo+hi)/2);if(nodes[mid].getBoundingClientRect().top<=y)lo=mid;else hi=mid-1;}
+      return lo;
+    }
+    function update(){
+      nav.hidden=nodes.length<2;
+      rail.hidden=nodes.length<2;
+      latest.hidden=!current||current.follow||!visible()||box.scrollHeight<=box.clientHeight+12;
+      var selected=visible()?currentIndex():-1;
+      buttons.forEach(function(button,i){if(i===selected)button.setAttribute('aria-current','location');else button.removeAttribute('aria-current');});
+      railButtons.forEach(function(button,i){if(i===selected)button.setAttribute('aria-current','location');else button.removeAttribute('aria-current');});
+    }
+    function closePreview(){
+      preview.hidden=true;
+      if(previewTarget)previewTarget.removeAttribute('aria-describedby');
+      previewTarget=null;
+    }
+    function showPreview(item){
+      var index=Number(item.dataset.questionIndex),value=previews[index];
+      if(!value||rail.hidden||!visible())return;
+      closePreview();
+      preview.querySelector('.chat-history-preview-question').textContent=value.question;
+      var streaming=index===previews.length-1?box.querySelector('.msg.bot.streaming'):null;
+      preview.querySelector('.chat-history-preview-answer').textContent=value.answer||(streaming?streaming.textContent:'')||'点击查看这一段对话';
+      var bounds=surface.getBoundingClientRect(),target=item.getBoundingClientRect(),right=bounds.right;
+      var drawer=document.getElementById('org-drawer');
+      if(drawer&&drawer.getClientRects().length){var edge=drawer.getBoundingClientRect();if(edge.left>bounds.left&&edge.left<right)right=edge.left;}
+      var left=Math.max(bounds.left+8,target.right+8),width=Math.min(280,right-left-8);
+      if(width<80)return;
+      preview.style.minWidth='0';preview.style.width=width+'px';preview.style.maxWidth=width+'px';
+      preview.style.maxHeight=Math.min(220,Math.max(0,bounds.height-16))+'px';preview.hidden=false;
+      preview.style.left=(left-bounds.left)+'px';
+      preview.style.top=(Math.max(bounds.top+8,Math.min(target.top-16,bounds.bottom-preview.offsetHeight-8))-bounds.top)+'px';
+      previewTarget=item;item.setAttribute('aria-describedby',preview.id);
+    }
+    function capture(){
+      if(!current||!visible()||restoring)return;
+      current.top=box.scrollTop;
+      var i=currentIndex();
+      current.anchor=i;
+      current.offset=i<0?0:nodes[i].getBoundingClientRect().top-box.getBoundingClientRect().top;
+    }
+    function close(focus){
+      var wasOpen=!panel.hidden;
+      panel.hidden=true;toggle.setAttribute('aria-expanded','false');
+      if(focus&&wasOpen&&!nav.hidden)toggle.focus({preventScroll:true});
+    }
+    function setOpen(value){
+      if(!value){close(true);return;}
+      if(nav.hidden)return;
+      panel.hidden=false;toggle.setAttribute('aria-expanded','true');
+      var selected=buttons[Math.max(0,currentIndex())];
+      if(selected){selected.focus({preventScroll:true});selected.scrollIntoView({block:'nearest'});}
+    }
+    function restore(){
+      if(!current||!visible())return;
+      restoring=true;
+      if(current.follow)box.scrollTop=box.scrollHeight;
+      else if(nodes[current.anchor])box.scrollTop+=nodes[current.anchor].getBoundingClientRect().top-box.getBoundingClientRect().top-current.offset;
+      else box.scrollTop=current.top;
+      var generation=epoch;
+      cancelAnimationFrame(restoreFrame);
+      restoreFrame=requestAnimationFrame(function(){
+        if(generation!==epoch)return;
+        restoring=false;capture();update();
+      });
+      update();
+    }
+    function beforeRender(next){
+      capture();
+      if(current){var focused=document.activeElement;current.focusedIndex=box.contains(focused)&&focused.matches('.msg.user[data-question-index]')?Number(focused.dataset.questionIndex):-1;}
+      if(!next){close(false);closePreview();current=null;bot=null;nodes=[];buttons=[];railButtons=[];nav.hidden=true;rail.hidden=true;latest.hidden=true;epoch++;return;}
+      if(!bot||bot.id!==next.id){close(false);closePreview();manualUntil=0;}
+      bot=next;
+      var entry=records.get(next.id);
+      // IPC snapshots replace Bot objects even when history is unchanged. Keep
+      // reading state by Bot identity; validate the history prefix below.
+      if(!entry){entry={follow:true,top:0,anchor:-1,offset:0,signatures:[]};records.set(next.id,entry);}
+      current=entry;restoring=false;epoch++;
+    }
+    function afterRender(next){
+      if(!next)return;
+      if(!bot||bot.id!==next.id)beforeRender(next);
+      var questions=(next.messages||[]).filter(function(m){return m.role==='user';});
+      var signatures=questions.map(function(m){return JSON.stringify([m.id||'',m.ts||'',m.text||'']);});
+      // Prefix checks only detect history replacement; ordinal anchors locate
+      // DOM nodes, including identical questions and imported duplicate IDs.
+      if(current.anchor>=0&&!current.follow){
+        for(var i=0;i<=current.anchor;i++)if(current.signatures[i]!==signatures[i]){current.follow=true;current.focusedIndex=-1;break;}
+      }
+      current.signatures=signatures;
+      nodes=Array.prototype.slice.call(box.querySelectorAll('.msg.user'));
+      var focused=list.contains(document.activeElement)?Number(document.activeElement.dataset.questionIndex):-1;
+      var railFocused=rail.contains(document.activeElement)?Number(document.activeElement.dataset.questionIndex):-1;
+      closePreview();list.replaceChildren();rail.replaceChildren();buttons=[];railButtons=[];previews=[];epoch++;
+      var segment=null;
+      (next.messages||[]).forEach(function(message){
+        if(message.role==='user'){segment={question:Array.from(String(message.text||'').replace(/\s+/g,' ').trim()).slice(0,180).join(''),answer:''};previews.push(segment);}
+        else if(segment&&!segment.answer&&message.kind!=='task'&&(message.role==='bot'||message.role==='assistant'))segment.answer=Array.from(String(message.text||'').replace(/\s+/g,' ').trim()).slice(0,260).join('');
+      });
+      nodes.forEach(function(node,i){
+        node.id='chat-question-'+epoch+'-'+i;node.dataset.questionIndex=String(i);node.tabIndex=-1;
+        var message=questions[i],text=String(message?message.text:node.textContent).replace(/\s+/g,' ').trim()||'空白消息';
+        var summary=Array.from(text).slice(0,120).join('');
+        var button=document.createElement('button'),number=document.createElement('span'),label=document.createElement('span');
+        button.type='button';button.className='chat-history-item';button.dataset.questionIndex=String(i);
+        button.setAttribute('aria-controls',node.id);button.setAttribute('aria-label','第'+(i+1)+'条问题：'+summary);button.title=summary;
+        number.className='number';number.textContent=String(i+1);number.setAttribute('aria-hidden','true');
+        label.className='label';label.textContent=summary;button.append(number,label);list.appendChild(button);buttons.push(button);
+        var tick=document.createElement('button');tick.type='button';tick.className='chat-history-rail-item';tick.dataset.questionIndex=String(i);
+        tick.setAttribute('aria-label','第'+(i+1)+'条问题：'+summary);tick.setAttribute('aria-controls',node.id);rail.appendChild(tick);railButtons.push(tick);
+      });
+      toggle.title='聊天记录（'+nodes.length+'条问题）';
+      if(nodes.length<2)close(false);
+      if(focused>=0&&!panel.hidden&&buttons[focused])buttons[focused].focus({preventScroll:true});
+      if(railFocused>=0&&railButtons[railFocused])railButtons[railFocused].focus({preventScroll:true});
+      if(document.activeElement===document.body&&nodes[current.focusedIndex])nodes[current.focusedIndex].focus({preventScroll:true});
+      restore();
+    }
+    function follow(force){
+      if(!current)return;
+      if(force){current.follow=true;manualUntil=0;close(false);closePreview();}
+      if(current.follow&&visible())box.scrollTop=box.scrollHeight;
+      update();
+    }
+    function jump(index){
+      var target=nodes[index];if(!target||!current||!visible())return;
+      closePreview();
+      current.follow=false;restoring=true;
+      box.scrollTop+=target.getBoundingClientRect().top-box.getBoundingClientRect().top-28;
+      current.anchor=index;current.offset=target.getBoundingClientRect().top-box.getBoundingClientRect().top;current.top=box.scrollTop;
+      close(false);target.focus({preventScroll:true});target.classList.add('chat-history-target');
+      setTimeout(function(){target.classList.remove('chat-history-target');},600);
+      restoring=false;update();
+    }
+    toggle.addEventListener('click',function(){setOpen(panel.hidden);});
+    document.getElementById('chat-history-close').addEventListener('click',function(){close(true);});
+    latest.addEventListener('click',function(){follow(true);input.focus({preventScroll:true});});
+    list.addEventListener('click',function(event){var item=event.target.closest('.chat-history-item');if(item&&list.contains(item))jump(Number(item.dataset.questionIndex));});
+    rail.addEventListener('click',function(event){var item=event.target.closest('.chat-history-rail-item');if(item)jump(Number(item.dataset.questionIndex));});
+    rail.addEventListener('pointerover',function(event){var item=event.target.closest('.chat-history-rail-item');if(item)showPreview(item);});
+    rail.addEventListener('pointerleave',function(){if(!rail.contains(document.activeElement))closePreview();});
+    rail.addEventListener('focusin',function(event){var item=event.target.closest('.chat-history-rail-item');if(item)showPreview(item);});
+    rail.addEventListener('focusout',function(event){if(!rail.contains(event.relatedTarget))closePreview();});
+    rail.addEventListener('keydown',function(event){
+      if(event.key==='Escape'){event.preventDefault();event.stopPropagation();closePreview();return;}
+      var index=railButtons.indexOf(event.target),next=index;if(index<0)return;
+      if(event.key==='ArrowDown')next=Math.min(index+1,railButtons.length-1);
+      else if(event.key==='ArrowUp')next=Math.max(index-1,0);
+      else if(event.key==='Home')next=0;
+      else if(event.key==='End')next=railButtons.length-1;
+      else return;
+      event.preventDefault();railButtons[next].focus({preventScroll:true});railButtons[next].scrollIntoView({block:'nearest'});
+    });
+    nav.addEventListener('keydown',function(event){
+      if(event.key==='Escape'&&!panel.hidden){event.preventDefault();event.stopPropagation();close(true);return;}
+      if(panel.hidden&&event.target===toggle&&['ArrowDown','ArrowUp'].includes(event.key)){event.preventDefault();setOpen(true);return;}
+      var item=event.target.closest('.chat-history-item');if(!item||!buttons.length)return;
+      var index=buttons.indexOf(item),next=index;
+      if(event.key==='ArrowDown')next=Math.min(index+1,buttons.length-1);
+      else if(event.key==='ArrowUp')next=Math.max(index-1,0);
+      else if(event.key==='Home')next=0;
+      else if(event.key==='End')next=buttons.length-1;
+      else return;
+      event.preventDefault();buttons[next].focus({preventScroll:true});buttons[next].scrollIntoView({block:'nearest'});
+    });
+    document.addEventListener('pointerdown',function(event){if(!panel.hidden&&!nav.contains(event.target))close(false);});
+    box.addEventListener('scroll',function(){
+      if(current&&!restoring&&Date.now()<manualUntil&&!atEnd())current.follow=false;
+      cancelAnimationFrame(scrollFrame);
+      scrollFrame=requestAnimationFrame(function(){
+        if(!current||!visible()||restoring)return;
+        if(atEnd())current.follow=true;
+        else if(Date.now()<manualUntil)current.follow=false;
+        // Layout changes and arriving text also emit scroll events. They must
+        // not turn automatic following off as though the user scrolled up.
+        else if(current.follow)box.scrollTop=box.scrollHeight;
+        capture();update();
+      });
+    },{passive:true});
+    box.addEventListener('wheel',function(event){manualUntil=Date.now()+400;if(current&&event.deltaY<0)current.follow=false;},{passive:true});
+    box.addEventListener('touchmove',function(){manualUntil=Date.now()+400;if(current)current.follow=false;},{passive:true});
+    box.addEventListener('pointerdown',function(){manualUntil=Date.now()+1500;});
+    box.addEventListener('keydown',function(event){
+      if(['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(event.key)){
+        manualUntil=Date.now()+400;
+        if(current&&['ArrowUp','PageUp','Home'].includes(event.key))current.follow=false;
+      }
+    });
+    if(typeof ResizeObserver==='function'){var readingObserver=new ResizeObserver(function(){restore();});readingObserver.observe(surface);readingObserver.observe(box);}
+    return {beforeRender:beforeRender,afterRender:afterRender,follow:follow,visible:function(){if(!visible()){close(false);closePreview();}restore();}};
+  }
+  function getHistory(){if(!history)history=createHistory();return history;}
   function init(){
     if(input)return;input=document.getElementById('chat-input');if(!input)return;
     var expand=document.getElementById('composer-expand'),focus=document.getElementById('composer-focus');
@@ -32,7 +238,11 @@
       observer=new ResizeObserver(function(entries){var width=entries[0].contentRect.width;if(Math.abs(width-lastWidth)<.5)return;lastWidth=width;schedule();});
       observer.observe(input.parentElement);
     }
-    resize();
+    getHistory();resize();
   }
-  root.OpenBotChatLayout={init:init,resize:resize,exitFocus:function(){setFocus(false);}};
+  root.OpenBotChatLayout={init:init,resize:resize,exitFocus:function(){setFocus(false);},
+    beforeChatRender:function(bot){getHistory().beforeRender(bot);},
+    afterChatRender:function(bot){getHistory().afterRender(bot);},
+    followLatest:function(force){getHistory().follow(force===true);},
+    chatVisibilityChanged:function(){getHistory().visible();}};
 })(window);

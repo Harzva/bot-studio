@@ -346,3 +346,18 @@ ANDROID-01（待 WorkBuddy认领）：真机资源现在可用，先确认ADB状
 - 验收后才卸载旧bundle，ZIP可回滚。当前普通启动mainPID71989、parent1、无调试flag。独立审计仅canonical有效注册和正式安装，本轮候选无注册、证据保留；另有一条launch-disabled历史记录。AGENTS和升级说明固定以后覆盖同一App，防止验收产物成为日常入口。
 - 首次10s退出观察未完成，未备份/替换；后经原生菜单正常退出，无强杀。ASAR库旧路径缓存导致替换后读取JSON失败，独立新进程确认候选字节完全一致，修正脚本清缓存，无第二次替换。重复注销-10814因候选已不在注册表。最终收据进程过滤曾误计Helper，修正为完整可执行路径，失败未改变App或数据。
 - WorkBuddy Android/Hub/其他右栏WIP、生产Node/微信、模型与任务、GitHub均未动。用户新增下一项：Bot聊天窗口侧边消息导航，按当前Bot问题锚点跳转，作为下一独立代码检查点推进，不恢复Jarvis左侧Bot列表。
+
+
+## 2026-10-19：CHAT-HISTORY-NAV 开工与所有权
+
+- 从原生主线a3f40fb（当前安装SHA9d5f4d10）继续，开工clean且UI守卫通过。用户要求Bot聊天窗口侧边消息导航，索引当前Bot的用户问题，点击定位，当前阅读位置与回到最新；保持Jarvis隐藏Bot列表。
+- root独占renderer/index.html与openbot-chat-layout.js功能/滚动接线、package脚本/测试挂接、基线审核和交付文档；CX Luna仅openbot-chat-layout.css导航样式和真实视觉验收；jarvis_sidebar_test仅新test/chat-history-navigation.e2e.js。不改WorkBuddy工作区/Android/Hub及其他WIP。
+- 阅读状态仅UI会话内存，不改历史消息ID、权限、身份或持久化格式。沿用当前正式App，先源码和真实包验收，再正常退出并覆盖同一canonical位置；不额外安装并行App。
+
+
+## 2026-10-19：CHAT-HISTORY-NAV 范围澄清与应用连接页
+
+- 用户第二张Codex截图明确要求聊天左缘细刻度、悬停问答预览、点击跳转；原大目录仅保留为键盘/触屏备用入口，默认采用rail。第一张应用卡片图经用户确认是OpenBot内的应用连接页，并非另建独立App。
+- root继续独占index/chat-layout.js，新增dialogs.js和package脚本语义；Luna负责chat-layout.css与settings.css中apps限定样式；history worker只history新E2E，app_connections_test只app-connections.e2e.js。WorkBuddy右工作区、Android、Hub不动。
+- 页面复用现有Settings shell/search与Telegram原高级配置，不复制渠道DOM，不创建新OAuth/账号系统。微信ClawBot/飞书现只有独立Node适配器，卡片真实标注自建要求并展开指南；桌面主Bot与自建节点主Bot分别说明，不能把MCP交办入口冒充读取Codex/Claude项目历史的数据连接。
+- 最终source-rail-r3/r4均22/22（含原18滚动与真实SSE），Apps-source-r2 15/15。初期CSS hidden特异性和Apps英文搜索alias已修，失败原件保留；rail-r2预览组合瞬态失败后两轮未重现，不臆造另一已定位bug。最终视觉/构建/安装待后续检查点。

@@ -829,7 +829,19 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
               </span>
               <span class="brain-activity-workers" aria-label="执行 Bot" aria-live="off"></span>
             </div>
-            <div id="messages"></div>
+            <div id="chat-history-surface">
+              <div id="messages"></div>
+              <aside id="chat-history-rail" aria-label="聊天记录快速跳转" hidden></aside>
+              <section id="chat-history-preview" role="tooltip" aria-label="消息预览" hidden><strong class="chat-history-preview-question"></strong><p class="chat-history-preview-answer"></p></section>
+              <nav id="chat-history-navigation" aria-label="聊天记录导航" hidden>
+                <button type="button" id="chat-history-toggle" aria-label="聊天记录" title="聊天记录" aria-expanded="false" aria-controls="chat-history-panel"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M7 5h10M7 10h10M7 15h10M3 5h.01M3 10h.01M3 15h.01" stroke-linecap="round"/></svg></button>
+                <section id="chat-history-panel" aria-label="聊天记录" hidden>
+                  <header><strong>聊天记录</strong><button type="button" id="chat-history-close" aria-label="关闭聊天记录"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15" stroke-linecap="round"/></svg></button></header>
+                  <div id="chat-history-list"></div>
+                </section>
+              </nav>
+              <button type="button" id="chat-history-latest" hidden>回到最新</button>
+            </div>
             <div class="chat-input-bar">
               <div class="composer">
                 <textarea id="chat-input" placeholder="发一句话，试试这个机器人" rows="1"></textarea>
@@ -898,6 +910,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
     <div class="settings-tabs" role="tablist" aria-label="设置分类" aria-orientation="vertical">
       <button type="button" id="set-tab-general" role="tab" data-settings-tab="general" aria-controls="set-panel-general" aria-selected="true"><span data-settings-icon="settings"></span><span>常规</span></button>
       <button type="button" id="set-tab-model" role="tab" data-settings-tab="model" aria-controls="set-panel-model" aria-selected="false" tabindex="-1"><span data-settings-icon="plug"></span><span>模型接入</span></button>
+      <button type="button" id="set-tab-apps" role="tab" data-settings-tab="apps" aria-controls="set-panel-apps" aria-selected="false" tabindex="-1"><span data-settings-icon="chat"></span><span>应用连接</span></button>
       <button type="button" id="set-tab-data" role="tab" data-settings-tab="data" aria-controls="set-panel-data" aria-selected="false" tabindex="-1"><span data-settings-icon="folder"></span><span>数据与同步</span></button>
     </div>
     </aside>
@@ -926,6 +939,42 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
     <div class="setting-row" data-setting="陪伴方式" data-setting-control="set-companion-mode" data-setting-keywords="宠物 pet 安静 自然 活泼 动画"><div class="setting-copy"><label for="set-companion-mode">陪伴方式</label><p id="set-companion-mode-note">只改变界面互动，不改变 Bot 人设、模型或权限。</p></div><select class="t" id="set-companion-mode" aria-describedby="set-companion-mode-note"><option value="quiet">安静</option><option value="natural">自然</option><option value="lively">活泼</option></select></div>
     </div></section>
     <p class="settings-auto-note" id="set-auto-note">偏好更改即时生效</p>
+    </div>
+    <div class="settings-panel" id="set-panel-apps" role="tabpanel" aria-labelledby="set-tab-apps" hidden>
+      <p class="apps-intro">连接常用的消息入口，把任务交给主 Bot。</p>
+      <p class="apps-target">桌面主 Bot <strong id="apps-primary-name"></strong></p>
+      <p class="apps-empty" id="apps-empty" hidden>先创建并设置主 Bot，再连接应用。</p>
+      <div class="apps-grid">
+        <article class="apps-card" data-app="telegram" data-setting="Telegram" data-setting-control="apps-telegram" data-setting-keywords="apps application 应用 连接 消息 主Bot telegram">
+          <header><span class="app-connection-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="m3 10 18-7-5 18-5-7-8-4Zm8 4L21 3"/></svg></span><div><h3>Telegram</h3><span class="apps-status" id="apps-telegram-status" role="status">未连接</span></div></header>
+          <p class="apps-description">在 Telegram 中与主 Bot 对话，接收任务结果。</p>
+          <button type="button" class="btn" id="apps-telegram">连接</button>
+        </article>
+        <article class="apps-card" data-app="weixin" data-setting="微信 ClawBot" data-setting-control="apps-weixin-open" data-setting-keywords="apps application 应用 连接 微信 wechat weixin clawbot 扫码 消息 自建节点">
+          <header><span class="app-connection-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M14 14a7 7 0 1 0-9 1l-1 4 4-2h2M17 10c-4 0-7 2-7 5s3 5 7 5h1l3 2-1-4c1-1 2-2 2-3 0-3-2-5-5-5Z"/><path d="M7 8h.01M12 8h.01M14 14h.01M18 14h.01" stroke-linecap="round"/></svg></span><div><h3>微信 ClawBot</h3><span class="apps-status">需自建节点</span></div></header>
+          <p class="apps-description">通过微信文字私聊交办任务，主 Bot 汇总后回复。</p>
+          <details class="apps-guide" id="apps-weixin-guide"><summary id="apps-weixin-open">查看接入方式</summary>
+            <p>在已启用外部接入的自建节点中配置。以下命令在 OpenBot 源码目录运行；扫码需由你在微信确认。</p>
+            <pre><code>npm ci --prefix integrations
+node integrations/channels/weixin.mjs login</code></pre>
+            <p>使用登录返回的 ownerId 创建 weixin 专用入口。为适配器设置节点地址 OPENBOT_NODE_URL、专用入口凭据 OPENBOT_INTEGRATION_TOKEN，再运行：</p>
+            <pre><code>node integrations/channels/weixin.mjs run</code></pre>
+            <p>入口目标跟随自建节点的主 Bot，连接前请核对该节点的目标。扫码凭据保存在节点私有目录；当前支持文字私聊。</p>
+          </details>
+        </article>
+        <article class="apps-card" data-app="feishu" data-setting="飞书" data-setting-control="apps-feishu-open" data-setting-keywords="apps application 应用 连接 飞书 feishu lark 消息 机器人 自建节点">
+          <header><span class="app-connection-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="m3 4 9 6 9-4-6 9-8 5-4-9 9 3 9-8M7 20l5-10"/></svg></span><div><h3>飞书</h3><span class="apps-status">需应用配置</span></div></header>
+          <p class="apps-description">在飞书应用机器人中交办任务，接收主 Bot 的回复。</p>
+          <details class="apps-guide" id="apps-feishu-guide"><summary id="apps-feishu-open">查看接入方式</summary>
+            <p>需要自建节点及飞书应用。先启用应用机器人、消息权限和 im.message.receive_v1 事件，选择长连接。</p>
+            <p>创建 feishu 专用入口，配置节点地址、专用入口凭据、OPENBOT_FEISHU_APP_ID、OPENBOT_FEISHU_APP_SECRET 和允许用户 OPENBOT_FEISHU_ALLOWED_USERS。</p>
+            <pre><code>npm ci --prefix integrations
+node integrations/channels/feishu.mjs run</code></pre>
+            <p>默认交由自建节点的主 Bot 处理，连接前请核对目标。群聊还需配置允许的群与机器人身份；只有名单内用户的有效消息才会处理。</p>
+          </details>
+        </article>
+      </div>
+      <details class="apps-cooperation apps-guide"><summary>Codex / Claude Code 协作</summary><p>可以把 OpenBot 主 Bot 作为它们可调用的子智能体。请在自建节点创建独立的 MCP 入口，再将 integrations/mcp.mjs 和该入口的凭据文件加入客户端配置；每个客户端使用自己的入口。此连接用于交办任务。</p></details>
     </div>
     <div class="settings-panel" id="set-panel-data" role="tabpanel" aria-labelledby="set-tab-data" hidden>
       <section class="settings-section" aria-labelledby="set-sync-heading"><h4 id="set-sync-heading">同步</h4><div class="settings-group">
@@ -2292,7 +2341,7 @@ function openBotAppearance(id, anchor){
 }
 
 /* ---------- 聊天 ---------- */
-function scrollChat(){ var box=$('#messages'); if (box) box.scrollTop = box.scrollHeight; }
+function scrollChat(){ window.OpenBotChatLayout.followLatest(); }
 
 function metaBits(model, usage, ctx){
   if (state.showToolDetails !== true) return [];
@@ -2377,6 +2426,7 @@ function refreshAppearance(){
 function renderChat(){
   var b = activeBot();
   var box = $('#messages');
+  window.OpenBotChatLayout.beforeChatRender(b);
   if (!b.messages.length){
     var tg = tgStatus(b);
     if (tg.chats){
@@ -2412,6 +2462,7 @@ function renderChat(){
     }
     appendToolUi(b);
     ensurePendingUi(activePending());
+    window.OpenBotChatLayout.afterChatRender(b);
     return;
   }
   box.innerHTML = b.messages.map(function(m){
@@ -2424,6 +2475,7 @@ function renderChat(){
   }).join('');
   appendToolUi(b);
   ensurePendingUi(activePending());
+  window.OpenBotChatLayout.afterChatRender(b);
   scrollChat();
 }
 
@@ -2436,6 +2488,7 @@ function appendMsg(role, text){
   d.className = 'msg ' + role;
   d.textContent = text;
   box.appendChild(d);
+  window.OpenBotChatLayout.afterChatRender(activeBot());
   scrollChat();
   return d;
 }
@@ -2696,6 +2749,7 @@ function sendMessage(){
 function sendBotMessage(botId,value){
   var bot = botById(botId), text = String(value || '').trim();
   if (!text || !bot || pendingFor(botId)) return false;
+  if (state.activeId === botId) window.OpenBotChatLayout.followLatest(true);
   delete boardNotices[botId];
   bot.messages.push({id:'msg_user_'+now().toString(36)+'_'+Math.random().toString(36).slice(2,10), role:'user', text:text, ts:now()});
   save();
@@ -2801,10 +2855,12 @@ function loadChannelAccess(b){
       if (input) input.value = channelIds(b).join(', ');
       if (status) status.textContent = tgAccess[b.id].error || (channelIds(b).length ? '仅允许列表中的 Chat ID 收到处理' : '未设置任何 ID：Telegram 消息不会调用模型或执行器');
     }
+    renderAppConnections();
   }).catch(function(e){
     tgAccess[b.id] = { allowedChatIds:[], error:(e && e.message) || '读取白名单失败' };
     var status = $('#ch-tg-access-status');
     if (status && activeBot() && activeBot().id === b.id) status.textContent = tgAccess[b.id].error;
+    renderAppConnections();
   });
 }
 
@@ -5017,6 +5073,9 @@ function openSettings(section){
   $('#set-status').classList.remove('error');
   syncSettingsProfile(false);
   syncDisplayPreferences();
+  renderAppConnections();
+  var primary = botById(state.primaryBotId);
+  if (primary) loadChannelAccess(primary);
   $('#set-mask').classList.remove('hidden');
   window.OpenBotDialogs.settings(section, true);
 }
@@ -5025,6 +5084,36 @@ function closeSettings(){
   settingsBotId = null;
   settingsNewProfileId = null;
   restoreFocus($('#btn-settings'));
+}
+
+function renderAppConnections(){
+  var target=botById(state.primaryBotId),name=$('#apps-primary-name'),status=$('#apps-telegram-status'),button=$('#apps-telegram');
+  if (!name || !status || !button) return;
+  name.textContent=target?target.name:'尚未设置主 Bot';
+  $('#apps-empty').hidden=!!target;
+  button.disabled=!target||!bridge||!bridge.bindChannel;
+  button.textContent=target&&(target.channels.telegram||{}).connected?'管理连接':'连接';
+  var text='未连接',tone='idle';
+  if(!target)text='先设置主 Bot';
+  else if(!bridge)text='桌面版可连接';
+  else if((target.channels.telegram||{}).connected){
+    var runtime=chStatus[target.id]||{},access=Object.prototype.hasOwnProperty.call(tgAccess,target.id)?tgAccess[target.id]:null;
+    if(runtime.lastError){text='连接异常 · '+truncate(String(runtime.lastError),60);tone='error';}
+    else if(!runtime.running){text='已绑定 · 未在接收';tone='pending';}
+    else if(!access){text='已连接 · 访问权限待确认';tone='pending';}
+    else if(access.error){text='已连接 · 访问名单读取失败';tone='pending';}
+    else if(!access.allowedChatIds.length){text='已连接 · 尚未授权用户';tone='pending';}
+    else {text='已连接'+(runtime.username?' · @'+runtime.username:'');tone='connected';}
+  }
+  status.textContent=text;status.dataset.state=tone;
+}
+
+function configureAppTelegram(){
+  var target=botById(state.primaryBotId);
+  if(!target||!bridge||!bridge.bindChannel)return;
+  window.OpenBotChatLayout.exitFocus();
+  closeSettings();closeOrgDrawer();state.activeId=target.id;state.configOpen=true;renderAll();
+  window.OpenBotInspector.reveal($('#ch-telegram')||$('#ch-tg-ids'));
 }
 
 function settingsModelError(message){
@@ -5266,6 +5355,7 @@ function renderAll(){
     $('#chat-view').classList.toggle('hidden', state.view !== 'chat');
     $('#space-view').classList.toggle('hidden', state.view !== 'space');
     $('#board-view').classList.toggle('hidden', state.view !== 'board');
+    window.OpenBotChatLayout.chatVisibilityChanged();
     refreshBoard();
     if (state.view === 'space') renderSpace();
     if (b.id !== taskBotId){
@@ -5279,12 +5369,14 @@ function renderAll(){
     refreshTaskStrip();
     syncBrainActivity();
   }
+  else window.OpenBotChatLayout.beforeChatRender(null);
   updateActiveBusy();
   if (bridge && b) refreshScreenList();
   scheduleScreenRefresh();
   syncDisplayPreferences();
   refreshCompanion();
   renderOrgDrawer();
+  renderAppConnections();
   save();
 }
 
@@ -5999,6 +6091,7 @@ function wireBridge(){
       if (!s || !s.botId) return;
       chStatus[s.botId] = s;
       if (activeBot() && activeBot().id === s.botId) refreshChannelBadges();
+      renderAppConnections();
       renderSidebar();
     });
   }
@@ -6013,6 +6106,7 @@ function wireBridge(){
       bridge.channelStatus().then(function(s){
         if (s && typeof s === 'object') chStatus = s;
         refreshChannelBadges();
+        renderAppConnections();
         renderSidebar();
       }).catch(function(){});
     });
@@ -6101,6 +6195,7 @@ function init(){
   });
 
   $('#set-node').addEventListener('click', function(){ closeSettings(); openNode(); });
+  $('#apps-telegram').addEventListener('click', configureAppTelegram);
   $('#set-fleet-export').addEventListener('click', exportFleet);
   $('#set-fleet-import').addEventListener('click', importFleet);
   $('#set-desktop-companion').addEventListener('change', function(e){ setDesktopCompanionEnabled(e.target.checked); });

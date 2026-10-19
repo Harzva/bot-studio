@@ -62,7 +62,9 @@
     "test:runtime-identity": "node --test test/runtime-info.test.js test/node-runtime-identity.test.js test/remote-runtime-identity.test.js test/renderer-runtime-identity.test.js",
     "test:runtime-identity-renderer": "node test/runtime-identity-renderer.e2e.js",
     "check:ui-baseline": "node scripts/check-ui-baseline.js",
-    "test:ui-baseline": "node --test test/ui-baseline.test.js"
+    "test:ui-baseline": "node --test test/ui-baseline.test.js",
+    "test:chat-history": "node test/chat-history-navigation.e2e.js",
+    "test:app-connections": "node test/app-connections.e2e.js"
   },
   "devDependencies": {
     "@electron/packager": "^20.3.0",
