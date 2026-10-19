@@ -9,11 +9,19 @@
       "track": "交付",
       "priority": "P0",
       "size": "S",
-      "status": "todo",
+      "status": "doing",
       "dependsOn": [],
       "acceptance": "版本号、CHANGELOG、manifest 同步到 0.0.12；dmg 出包且 release-check 通过；打包产物上 test:groups 15/15、App 冒烟 100/0；证据写进 releases/0.0.12-verification.json。",
       "ref": "docs/todo.md#C-侧栏分组",
-      "stage": "S1"
+      "stage": "S1",
+      "claimedAt": "2026-10-19T00:43:07.294Z",
+      "progress": [
+        {
+          "at": "2026-10-19T00:43:37.937Z",
+          "text": "第 1 片完成：package.json 与侧栏版本标签升到 0.0.12（提交 356c9b8）。下一片：打包，出 dmg 后登记 sha256。"
+        }
+      ],
+      "updatedAt": "2026-10-19T00:43:37.938Z"
     },
     {
       "id": "mobile-first-screen",
@@ -421,7 +429,27 @@
       ],
       "acceptance": "每一项都有可复核的验证记录；没验的写「未验」而不是留空；与 README 声明一致。",
       "ref": "docs/roadmap.md#S6-正式候选"
+    },
+    {
+      "id": "build-temp-hygiene",
+      "title": "打包不留垃圾：清理临时目录 + 空间预检，空间不足就别出包",
+      "track": "K/新增",
+      "stage": "S1",
+      "priority": "P1",
+      "size": "S",
+      "status": "todo",
+      "dependsOn": [],
+      "acceptance": "build-mac.sh 退出时删除 SNAP 与 DMG 暂存目录（保留 OUT 供冒烟）；开工前检查可用空间，低于 3GB 直接失败并说明差多少；连续两次构建后 /var/folders/t5/7s2qd_ds6fz40jv3r39nb8n40000gn/T/ 下不留 grokbot-dmg-stage-* / openbot-src.* 残留；有单测覆盖空间预检的判定函数。",
+      "ref": "scripts/build-mac.sh"
     }
   ],
-  "staleMinutes": 20
+  "staleMinutes": 20,
+  "changelog": [
+    {
+      "at": "2026-10-19T00:48:24.578Z",
+      "action": "add",
+      "id": "build-temp-hygiene",
+      "reason": "本轮 0.0.12 打包在磁盘 100% 满时完成，dmg 结构看起来正常但解码失败（verify/convert 均报 EAGAIN），release-check 卡住；根因是每次打包残留约 485MB（.app 380MB + 源码快照 105MB），累积 92 个把盘占满。"
+    }
+  ]
 }
