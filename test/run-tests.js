@@ -3,6 +3,7 @@
  * 单元测试入口：node test/run-tests.js
  * 覆盖四层上下文组装 + 模型调用层 + Telegram 客户端 + 渠道运行时 + 虚拟屏幕 + 异构智能体 + 派单队列
  *    + 共享仓库 + Fleet 配置包 + 凭据网关 + 自托管节点 + Tailscale 探路 + 渠道连接器（含 Telegram 双向）
+ *    + 诚实降级（缺模型 / 缺执行器 / 缺渠道）
  * （全部打本地假服务器，不花 token、不联网）
  */
 'use strict';
@@ -52,6 +53,7 @@ const onboardingTest = require('./onboarding.test');
 const sidebarGroupsTest = require('./sidebar-groups.test');
 const mobileFirstScreenTest = require('./mobile-first-screen.test');
 const primaryConsoleTest = require('./primary-console.test');
+const degradationTest = require('./degradation.test');
 const planTest = require('./plan.test');
 const buildPreflightTest = require('./build-preflight.test');
 
@@ -102,6 +104,7 @@ const buildPreflightTest = require('./build-preflight.test');
   all = all.concat(await sidebarGroupsTest.run());
   all = all.concat(await mobileFirstScreenTest.run());
   all = all.concat(await primaryConsoleTest.run());
+  all = all.concat(await degradationTest.run());
   all = all.concat(await planTest.run());
   all = all.concat(await buildPreflightTest.run());
 
