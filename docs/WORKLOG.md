@@ -1252,3 +1252,16 @@ explorer只读确认：primaryBotId目前是唯一管理者；section/title/grou
 存储explorer确认profile/journal、summary、任务memoryText及完成journal均按Bot，直接注入而无记忆关键词检索/ACL；现有文件名匹配和state.shared文件/技能不等同于共享记忆。memory写入仍限全局admin；旧快照会合回任务journal，故分域写回、持久修订/删除状态和恢复不可复活一并列为待实现。已采纳复核修正，将“现有文本/关键词检索”改为复用文本存储并新增最小关键词检索，未冒称已有能力。
 
 后续实现先持久多空间成员与会话范围，再统一分域记忆接口和窄入口，分API/派单、CLI/外部/远端逐项验收；不要求新向量数据库。MetaProfile的配置迁移仍排除学习记忆/聊天/摘要/凭据，旧Fleet仍带memory/summary需单独兼容，不能因共享名称而偷带内容。当前仅文档/代码核查，不改运行代码、App/用户资料/权限/生产服务或其他并行树，不占版本、不推GitHub；运行摘要07967d保持不变。路由与记忆explorer均复核边界通过，root最终静态检查后归档释放所有权。
+
+
+## 2026-10-20：组织与记忆方案收尾
+
+用户要求继续收尾。起点bcd7365、工作树干净；已回读CURRENT/COORDINATION并观察DSH正式推广窗口和agent-workspace交付预告，不并发构建或替换App。此次仅文档与私有交接，运行输入07967d未改。实际App只读观测时间2026-10-19T18:29:59Z，仍0.9.9/source07967d/ASAR59841abc；这不是后续安装状态的永久声明。
+
+独立explorer查出并复核四处修正：todo首页不再停留于0.8，补当前观测/能力状态/下一轮清单，旧验收及暂缓GitHub表述标明历史；组织方案改为可信会话/上下文/摘要/记忆/结果隔离先验，再接通受限派单；brand统一复用avatar/color，去掉暗示新增外观迁移字段的措辞；Linux双屏待办标为部署验收，统一链接todo。原生UI、角色资源和右栏未改。
+
+下一轮顺序收敛为：按届时最新安装主线整合→组织/群聊身份→隔离闸门→分域记忆闭环→分层派单/取消恢复→窄UI与实际包验收。可并行纯模块与夹具，main/Store/上下文/任务/迁移接线由单一集成人处理，开工再登记所有权，不替其他线程认领文件、不在本轮派发新执行任务。
+
+静态验收31个本地文档链接、diff-check、原运行源码不变、私有Supervisor目录被忽略均通过，68资源/1inline UI基线通过，独立文档复核通过。回执work/native-mainline-evidence/20261020-org-memory-closeout/verification.json保留文档哈希与实际App观测；未把新功能标为通过，不重复产品测试。使用harzva-supervisor:handoff的本地helper建立org-memory-closeout检查点和摘要寻址交接，文件在被忽略的.codex/supervisor/handoffs，交接正文须核对后复用，不转移权限/创建会话/原生Goal/任务派发。检查点与当前交接路径以helper status为准，后续checkpoint会使旧指针失效。
+
+本轮root所有权包括todo、organization及brand窄措辞、WORKLOG、.gitignore和私有交接；explorer只审阅文档。未修改其他工作树/WorkBuddy WIP、用户home/凭据/生产服务，未占版本或推GitHub；收尾归档后所有权释放。组织群聊、分域记忆与OB头像接入仍是明确待实现项，不能把收尾交接当成功能已安装。
