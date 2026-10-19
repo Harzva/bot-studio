@@ -111,6 +111,7 @@ function createNodeServer(opts) {
   const allow = makeLimiter(o.rateLimit === undefined ? 240 : o.rateLimit);
   const token = o.token || runtime.token;
   if (o.execution) runtime.enableExecution(o.execution === true ? {} : o.execution);
+  if (o.integrations) runtime.enableIntegrations(o.integrations === true ? {} : o.integrations);
 
   const server = http.createServer(async (req, res) => {
     const ip = (req.socket && req.socket.remoteAddress) || 'local';
@@ -157,6 +158,26 @@ function createNodeServer(opts) {
     const master = sameToken(given, token);
 
     try {
+      // Each external ingress gets a dedicated credential and a Bot target;
+      // it cannot use this credential for Node administration or browser control.
+      if (pathname.startsWith('/api/v1/integrations/')) {
+        const gateway = runtime.integrations;
+        if (!gateway) { json(res, 503, { ok: false, code: 'INTEGRATIONS_DISABLED', message: '请显式启用外部接入服务' }); return; }
+        const route = pathname.slice('/api/v1/integrations/'.length);
+        if (route === 'bindings' || /^bindings\/[^/]+\/revoke$/.test(route)) {
+          if (!master) { json(res, 401, { ok: false, code: 'UNAUTHORIZED', message: '此操作需要节点管理凭据' }); return; }
+          if (route === 'bindings' && req.method === 'GET') { json(res, 200, { ok: true, integrations: gateway.bindings() }); return; }
+          if (route === 'bindings' && req.method === 'POST') { json(res, 201, gateway.createBinding(parseJsonBody(await readBody(req)))); return; }
+          if (req.method === 'POST' && route.endsWith('/revoke')) { json(res, 200, gateway.revoke(decodeURIComponent(route.split('/')[1]))); return; }
+        } else {
+          const binding = gateway.authenticate(given);
+          if (route === 'identity' && req.method === 'GET') { json(res, 200, gateway.identity(binding)); return; }
+          if (route === 'requests' && req.method === 'POST') { json(res, 200, gateway.submit(binding, parseJsonBody(await readBody(req)))); return; }
+          if (/^requests\/[^/]+$/.test(route) && req.method === 'GET') { json(res, 200, gateway.get(binding, decodeURIComponent(route.split('/')[1]))); return; }
+          if (/^requests\/[^/]+\/cancel$/.test(route) && req.method === 'POST') { json(res, 200, gateway.cancel(binding, decodeURIComponent(route.split('/')[1]))); return; }
+        }
+        json(res, 404, { ok: false, code: 'NOT_FOUND', message: '没有这个接入接口' }); return;
+      }
       /* Node-owned model and browser execution. Never accept API credentials. */
       if (pathname.startsWith('/api/v1/execution/')) {
         if (!master) { json(res, 401, { ok: false, code: 'UNAUTHORIZED', message: '令牌不对' }); return; }

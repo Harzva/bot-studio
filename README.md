@@ -48,6 +48,10 @@ OpenBot 为独立实现，不是 xAI 官方客户端。上游项目仅作行为�
 
 ## 开发与验收
 
+### 外部接入预览
+
+开发分支支持 MCP、飞书与微信 ClawBot 文本适配，默认路由主 Bot，保持各外部会话独立。外部智能体可交办、查询与取消；显式授权后，主 Bot 能委派最多两个文字子任务并汇总。本地协议与内核测试不等于真实账号验收；尚未安装到已交付 App 或云节点。启用、配置和边界见[对外接入说明](docs/external-integrations.md)。
+
 ### 开发者文档站
 
 开发者文档使用独立的 VitePress 项目，包含模型接入、Harness、浏览器屏幕、自建部署与 Node API。运行 `npm ci --prefix website` 后，以 `npm run dev --prefix website` 在本机 `http://127.0.0.1:4176/` 预览；构建、检查与静态托管说明见 [website/README.md](website/README.md)。当前官方托管、Hub和账号配对仍为规划，不会由文档页面变为已实现能力。

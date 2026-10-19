@@ -1,0 +1,18 @@
+{
+  "name": "openbot-integrations",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "Optional channel adapters and the OpenBot MCP stdio bridge",
+  "scripts": {
+    "mcp": "node mcp.mjs",
+    "test:mcp": "node --test ../test/external-mcp.test.mjs"
+  },
+  "engines": { "node": ">=22.19.0" },
+  "dependencies": {
+    "@larksuiteoapi/node-sdk": "1.76.0",
+    "@modelcontextprotocol/sdk": "1.32.1",
+    "zod": "4.6.7"
+  }
+}

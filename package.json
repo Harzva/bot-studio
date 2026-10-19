@@ -39,7 +39,8 @@
     "test:node-execution": "node test/node-execution.test.js",
     "test:node-browser": "node test/node-browser-window.test.js",
     "test:remote-node": "node test/remote-node.e2e.js",
-    "test:cloud-onboarding": "node --test test/cloud-onboarding.test.js && python3 test/cloud-installer.test.py"
+    "test:cloud-onboarding": "node --test test/cloud-onboarding.test.js && python3 test/cloud-installer.test.py",
+    "test:integrations": "node --test test/external-gateway.test.js test/external-mcp.test.mjs test/external-mcp-gateway.e2e.mjs test/external-channels.test.mjs test/integration-cli.test.js"
   },
   "devDependencies": {
     "@electron/packager": "^20.3.0",

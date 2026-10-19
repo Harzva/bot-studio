@@ -1,0 +1,80 @@
+{
+  "schemaVersion": 1,
+  "checkedAt": "2026-10-19T05:09:03.652493+00:00",
+  "status": "development-preview",
+  "baseAppVersion": "0.9.2",
+  "installedAppVersionUnchanged": "0.9.1",
+  "defaultTarget": "primaryBotId",
+  "githubPublished": false,
+  "checks": {
+    "existingAndExecutorUnitTests": {
+      "passed": 876,
+      "failed": 0
+    },
+    "integrationTests": {
+      "passed": 41,
+      "failed": 0,
+      "skipped": 0
+    },
+    "mcpTransport": "Official SDK Client over actual stdio child process",
+    "wholeChain": "MCP -> NodeRuntime -> ExternalGateway -> primary Bot tool loop -> two model HTTP fixtures (Pi and legacy) -> summarized result",
+    "wholeChainFixtureModelRequests": 6,
+    "duplicateSubmissionAdditionalRequests": 0,
+    "coverage": [
+      "default primary differs from active Bot",
+      "explicit fixed target",
+      "primary changes and missing primary",
+      "deduplication and conflict",
+      "recovery marks interrupted without replay",
+      "conversation and binding separation",
+      "separate integration credential denies Node administration",
+      "allowlists and revoked credentials",
+      "bounded text delegation",
+      "cancellation and late results",
+      "persistence failures and shutdown",
+      "private credentials via file",
+      "Feishu trusted sender and group mention filtering",
+      "Weixin QR and authenticated protocol fixtures",
+      "outbound delivery uncertainty",
+      "limited polling and recoverable 408/429"
+    ]
+  },
+  "permissions": {
+    "defaultTextDelegation": false,
+    "maxTextChildrenPerTurn": 2,
+    "browserFromExternalIngress": false,
+    "nativeCliFromExternalIngress": false,
+    "desktopPrivateHistoryIncluded": false,
+    "bindingTokenScope": "trusted adapter, not an end-user account session"
+  },
+  "realPaidModelCalls": 0,
+  "realMessagesSent": 0,
+  "realFeishuLoginVerified": false,
+  "realWeixinQrLoginVerified": false,
+  "actualCodexClientConfigured": false,
+  "actualClaudeCodeClientConfigured": false,
+  "cloudExecutionNodeModified": false,
+  "installedDesktopAppModified": false,
+  "sourceFilesSha256": {
+    "src/external-gateway.js": "3438e581d7b69696b3abed6f248d15657d21f91ad82338a62a2d482dec9eaf41",
+    "src/external-executor.js": "bcda3bbd080296ef6673bcbcec31e1b7ed8fa733a6c33e46d207c5fc3c772958",
+    "node/integration-cli.js": "af092be5b00a89925e2d1f44bd552eb424a7bfdcd4126b8171290c71e03c680b",
+    "node/runtime.js": "4ddf310f1c61cf10e521f946453c59201625cfcfd88be42c60bd34e948a3b524",
+    "node/server.js": "2fe078e5203eb1f00dac8373bd951ad74000bb0e5b9214be6c419ae1f196a92c",
+    "node/index.js": "ee0d49cc8f0ca7b0ba20719ba2e0b66bf755da82894cd3797e1048be7c575a40",
+    "integrations/mcp.mjs": "aca76835bf8cb8637c4980f04d6f65f6f2236591ab2ed9e83bff9d6b2143042f",
+    "integrations/client.mjs": "1c051bcba3119ba3f2a070d12ca1eddc6e9f971ce6cd649a7b87eaa370ce77ac",
+    "integrations/channels/delivery-store.mjs": "1938a22c8de6381bb12f53f0055e4889162263280a1f1280747e243c741dd5dc",
+    "integrations/channels/feishu.mjs": "80d435d594fc92655dce57f94455fc5597968998f3b581d5e235e67b10367572",
+    "integrations/channels/weixin.mjs": "df1c11091637e53edb1edfd22474e3ecb0091149683cfae10692a5d7cc0cc3d8",
+    "integrations/package.json": "10031ec2735284059234d9c069c4ed3756763aad6bee05041d687a9b815608c2",
+    "integrations/package-lock.json": "9a41385d50b1ab268857f9deb27e872dc00f349baf104239b80490552eb96d40"
+  },
+  "sources": {
+    "grokBotCommunityBridge": "https://github.com/quabug/grok-bot-mcp#agent-bridge",
+    "tencentProtocol": "https://github.com/Tencent/openclaw-weixin/blob/main/docs/protocol.md",
+    "feishuSdk": "https://github.com/larksuite/node-sdk",
+    "codexMcp": "https://learn.chatgpt.com/docs/extend/mcp?surface=cli",
+    "claudeCodeMcp": "https://code.claude.com/docs/en/mcp"
+  }
+}

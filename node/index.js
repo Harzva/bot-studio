@@ -2,7 +2,7 @@
 /**
  * OpenBot Node · 命令行入口
  *
- *   node node/index.js serve [--port 4718] [--host 127.0.0.1] [--home DIR] [--no-channels] [--with-browser]
+ *   node node/index.js serve [--port 4718] [--host 127.0.0.1] [--home DIR] [--no-channels] [--with-browser] [--with-integrations]
  *   node node/index.js token
  *   node node/index.js export --out fleet.json [--mode full]
  *   node node/index.js import --in fleet.json [--strategy merge|replace|skip]
@@ -85,6 +85,7 @@ async function cmdServe(args) {
     startChannels: args.channels !== false,
     device: args.device || os.hostname(),
     keysPassphrase: process.env.OPENBOT_KEYS_PASSPHRASE || '',
+    integrations: args['with-integrations'] === true,
     execution: args['with-browser'] === true ? { executablePath: String(args.browser || process.env.OPENBOT_BROWSER_EXECUTABLE || ''), headless: true } : false
   });
   const started = runtime.start();
