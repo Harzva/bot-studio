@@ -1,0 +1,176 @@
+/**
+ * 文件查看窗口逻辑。内容一律经 openbot-view: 协议取（令牌在主进程），
+ * 本文件不做任何路径拼接。Markdown/HTML 文本用 fetch 取回后本地渲染。
+ */
+'use strict';
+
+(function () {
+  const $ = (sel) => document.querySelector(sel);
+  const el = {
+    icon: $('#fv-icon'), name: $('#fv-name'), meta: $('#fv-meta'),
+    toggle: $('#fv-toggle'), reveal: $('#fv-reveal'), system: $('#fv-system'),
+    body: $('#fv-body'), foot: $('#fv-foot')
+  };
+  const KIND_ICONS = { markdown: 'MD', html: '<>', image: '🖼', video: '▶', audio: '♪', text: 'TXT', pdf: 'PDF', unknown: '?' };
+  const KIND_LABELS = { markdown: 'Markdown', html: 'HTML（脚本不执行）', image: '图片', video: '视频', audio: '音频', text: '文本', pdf: 'PDF（不预览）', unknown: '未知类型（不预览）' };
+  const BIG_TEXT_BYTES = 1024 * 1024;
+
+  let current = null;   // 主进程推送的 { viewUrl, name, kind, mime, size, botName, ts }
+  let showingSource = false;
+
+  function formatSize(bytes) {
+    if (!Number.isFinite(bytes) || bytes < 0) return '';
+    if (bytes < 1024) return bytes + ' B';
+    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+    if (bytes < 1024 * 1024 * 1024) return (bytes / 1024 / 1024).toFixed(1) + ' MB';
+    return (bytes / 1024 / 1024 / 1024).toFixed(2) + ' GB';
+  }
+
+  function clear(elBody) {
+    while (elBody.firstChild) elBody.removeChild(elBody.firstChild);
+  }
+
+  function div(className, textContent) {
+    const node = document.createElement('div');
+    if (className) node.className = className;
+    if (textContent != null) node.textContent = textContent;
+    return node;
+  }
+
+  function pre(className, content) {
+    const node = document.createElement('pre');
+    node.className = className;
+    node.textContent = String(content == null ? '' : content);
+    return node;
+  }
+
+  async function fetchText(url, label) {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(label + '读取失败（' + res.status + '）');
+    return res.text();
+  }
+
+  function mediaFallback(kind) {
+    return div('fv-error', '这类' + (KIND_LABELS[kind] || '文件') + '无法在窗口内播放，可以用右上角「用系统应用打开」。');
+  }
+
+  function renderMedia(tagName, className) {
+    const wrap = div('fv-media-wrap');
+    const media = document.createElement(tagName);
+    if (className) media.className = className;
+    media.controls = tagName !== 'img';
+    media.src = current.viewUrl;
+    media.addEventListener('error', () => wrap.replaceChildren(mediaFallback(current.kind)));
+    wrap.appendChild(media);
+    return wrap;
+  }
+
+  function renderTextInto(body, content, truncated) {
+    body.appendChild(pre('fv-text', content));
+    if (truncated) body.appendChild(div('fv-note', '文件较大，这里只显示前 1 MB；完整内容请用「用系统应用打开」。'));
+  }
+
+  function renderStatic(kind, content) {
+    clear(el.body);
+    showingSource = false;
+    if (kind === 'markdown' && window.OpenBotMarkdown) {
+      const wrap = div('fv-md');
+      wrap.appendChild(window.OpenBotMarkdown.render(content));
+      el.body.appendChild(wrap);
+      return;
+    }
+    renderTextInto(el.body, content);
+  }
+
+  function showSource(content) {
+    clear(el.body);
+    el.body.appendChild(pre('fv-source', content));
+    showingSource = true;
+  }
+
+  async function render() {
+    if (!current) return;
+    el.icon.textContent = KIND_ICONS[current.kind] || '?';
+    el.name.textContent = current.name;
+    const parts = [KIND_LABELS[current.kind] || '文件', formatSize(current.size)];
+    if (current.botName) parts.push('来自 ' + current.botName);
+    el.meta.textContent = parts.join(' · ');
+    el.reveal.disabled = false;
+    el.system.disabled = false;
+
+    // 大文本提示；PDF/未知类型不预览。
+    if (current.kind === 'pdf' || current.kind === 'unknown') {
+      clear(el.body);
+      el.body.appendChild(div('fv-note', 'OpenBot 不预览这类文件，用右上角「用系统应用打开」即可。'));
+      el.toggle.hidden = true;
+      el.foot.hidden = true;
+      return;
+    }
+    if (current.size > BIG_TEXT_BYTES && ['markdown', 'html', 'text'].includes(current.kind)) {
+      clear(el.body);
+      el.body.appendChild(div('fv-note', '文件超过 1 MB，查看器不载入；用右上角「用系统应用打开」。'));
+      el.toggle.hidden = true;
+      el.foot.hidden = true;
+      return;
+    }
+
+    el.toggle.hidden = !(current.kind === 'markdown' || current.kind === 'html');
+    el.toggle.textContent = current.kind === 'html' ? '看源码' : '看原文';
+
+    try {
+      if (current.kind === 'image') { clear(el.body); el.body.appendChild(renderMedia('img', 'fv-media')); }
+      else if (current.kind === 'video') { clear(el.body); el.body.appendChild(renderMedia('video')); }
+      else if (current.kind === 'audio') { clear(el.body); el.body.appendChild(renderMedia('audio')); }
+      else if (current.kind === 'html') {
+        clear(el.body);
+        const wrap = div('fv-frame-wrap');
+        const frame = document.createElement('iframe');
+        frame.className = 'fv-frame';
+        // sandbox 不含任何 token：脚本不执行、同源访问被禁止，静态渲染而已。
+        frame.setAttribute('sandbox', '');
+        frame.src = current.viewUrl;
+        wrap.appendChild(frame);
+        const note = div('fv-note', 'HTML 预览不执行脚本、不加载页面里引用的其他资源。');
+        wrap.appendChild(note);
+        el.body.appendChild(wrap);
+        el.foot.hidden = false;
+        el.foot.textContent = '沙箱预览：脚本禁用 · 相对路径资源不加载';
+      } else {
+        const content = await fetchText(current.viewUrl, '文件');
+        if (current.kind === 'text' && current.size > BIG_TEXT_BYTES) {
+          clear(el.body);
+          renderTextInto(el.body, content.slice(0, BIG_TEXT_BYTES), true);
+        } else {
+          renderStatic(current.kind, content);
+        }
+        el.foot.hidden = true;
+      }
+    } catch (error) {
+      clear(el.body);
+      el.body.appendChild(div('fv-error', '内容读取失败：' + (error && error.message ? error.message : error)));
+    }
+  }
+
+  el.toggle.addEventListener('click', async () => {
+    if (!current || el.toggle.hidden) return;
+    try {
+      if (showingSource) { await render(); return; }
+      const content = await fetchText(current.viewUrl, '文件');
+      showSource(content);
+      el.toggle.textContent = current.kind === 'html' ? '看预览' : '看渲染';
+    } catch (error) {
+      clear(el.body);
+      el.body.appendChild(div('fv-error', '内容读取失败：' + (error && error.message ? error.message : error)));
+    }
+  });
+  el.reveal.addEventListener('click', () => { if (current && window.openbotViewer) window.openbotViewer.reveal(); });
+  el.system.addEventListener('click', () => { if (current && window.openbotViewer) window.openbotViewer.systemOpen(); });
+
+  if (window.openbotViewer) {
+    window.openbotViewer.onOpen((payload) => {
+      if (!payload || !payload.viewUrl) return;
+      current = payload;
+      render();
+    });
+  }
+})();

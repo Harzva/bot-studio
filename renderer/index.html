@@ -779,6 +779,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
 <link rel="stylesheet" href="openbot-office.css">
 <link rel="stylesheet" href="openbot-companion.css">
 <link rel="stylesheet" href="openbot-chat-layout.css">
+<link rel="stylesheet" href="openbot-file-cards.css">
 <link rel="stylesheet" href="openbot-quiet-ui.css">
 <link rel="stylesheet" href="openbot-settings.css">
 <link rel="stylesheet" href="openbot-board.css">
@@ -2468,6 +2469,21 @@ function refreshAppearance(){
   refreshCompanion();
 }
 
+// 消息附属的文件卡片：任务产物（bot.files 里 taskId 对得上的那个）或
+// files_present 推来的 fileView。名字以 bot.files 落盘的为准，文件没了就不渲染。
+function messageFileCard(b, m){
+  if (!bridge) return '';
+  var name = '';
+  if (m.fileView && m.fileView.name) name = m.fileView.name;
+  else if (m.kind === 'task' && m.taskId){
+    var f = (b.files || []).filter(function(y){ return y && y.name && (y.taskId === m.taskId || y.id === 'f_' + m.taskId); })[0];
+    if (f) name = f.name;
+  }
+  if (!name) return '';
+  return '<div class="msg-file"><span class="msg-file-name">📄 '+esc(name)+'</span>'
+    + '<button class="mini" data-view-msg-file="'+esc(name)+'">查看</button></div>';
+}
+
 function renderChat(){
   var b = activeBot();
   var box = $('#messages');
@@ -2516,8 +2532,16 @@ function renderChat(){
     if (state.showToolDetails === true && m.kind === 'task') bits.unshift('派单 · ' + (m.agent || '执行层'));
     if (state.showToolDetails === true && m.look) bits.unshift('看一眼' + (m.shotAt ? ' · ' + timeAgo(m.shotAt) + '的屏幕' : ''));
     var meta = bits.length ? '<span class="meta">'+esc(bits.join(' \u00b7 '))+'</span>' : '';
-    return '<div class="msg bot'+(m.look ? ' look' : '')+'">'+esc(m.text)+meta+'</div>';
+    return '<div class="msg bot'+(m.look ? ' look' : '')+'">'+esc(m.text)+meta+messageFileCard(b, m)+'</div>';
   }).join('');
+  Array.prototype.forEach.call(box.querySelectorAll('[data-view-msg-file]'), function(x){
+    x.addEventListener('click', function(){
+      if (!bridge){ toast('浏览器模式看不了文件，用桌面版'); return; }
+      bridge.viewSpaceFile(b.id, x.dataset.viewMsgFile).then(function(r){
+        if (!r || r.ok === false) toast((r && r.message) || '打不开这个文件');
+      }).catch(function(e){ toast('打不开这个文件：' + ((e && e.message) || e)); });
+    });
+  });
   appendToolUi(b);
   ensurePendingUi(activePending());
   window.OpenBotChatLayout.afterChatRender(b);
@@ -3504,6 +3528,7 @@ function fileRow(f){
     return '<div class="space-item" data-fid="'+esc(f.id)+'">'
     + '<span class="nm">'+esc(f.name)+'</span>'
     + (f.content ? '<span class="space-tag">可读</span>' : '')
+    + '<button class="mini" data-view-file="'+esc(f.id)+'">查看</button>'
     + '<button class="mini" data-share-file="'+esc(f.id)+'">共享</button>'
     + '<button class="mini del" data-del-file="'+esc(f.id)+'">删除</button>'
     + '</div>';
@@ -3637,9 +3662,11 @@ function renderSpace(){
         toast((r && r.message) || '导入失败');
         return;
       }
-      b.files.unshift({ id: uid(), name: r.name, content: r.content, size: r.size, ts: now() });
+      var entry = { id: uid(), name: r.name, size: r.size, ts: now() };
+      if (!r.media) entry.content = r.content;
+      b.files.unshift(entry);
       save(); renderSpace();
-      toast('已导入「'+r.name+'」，对话里 @'+r.name+' 就会读到');
+      toast(r.media ? '已导入「'+r.name+'」，点「查看」即可打开' : '已导入「'+r.name+'」，对话里 @'+r.name+' 就会读到');
     }).catch(function(e){ toast('导入失败：' + ((e && e.message) || e)); });
   });
 
@@ -3676,6 +3703,16 @@ function renderSpace(){
     x.addEventListener('click', function(){
       b.files = b.files.filter(function(f){ return f.id !== x.dataset.delFile; });
       save(); renderSpace();
+    });
+  });
+  Array.prototype.forEach.call(el.querySelectorAll('[data-view-file]'), function(x){
+    x.addEventListener('click', function(){
+      if (!bridge){ toast('浏览器模式看不了文件，用桌面版'); return; }
+      var f = b.files.filter(function(y){ return y.id === x.dataset.viewFile; })[0];
+      if (!f) return;
+      bridge.viewSpaceFile(b.id, f.name).then(function(r){
+        if (!r || r.ok === false) toast((r && r.message) || '打不开这个文件');
+      }).catch(function(e){ toast('打不开这个文件：' + ((e && e.message) || e)); });
     });
   });
   Array.prototype.forEach.call(el.querySelectorAll('[data-del-skill]'), function(x){
@@ -6129,6 +6166,25 @@ function wireBridge(){
   if (bridge.onToolEvent) bridge.onToolEvent(function(ev){ showToolEvent(ev); });
   if (bridge.onScreenUpdate) bridge.onScreenUpdate(function(update){ applyScreenUpdate(update); });
   if (bridge.onStateChanged) bridge.onStateChanged(function(next){ applyRemoteState(next); });
+
+  // files_present：bot 把空间文件递给你。卡片作为持久消息落盘（渲染层是
+  // bots.json 的写入方，主进程只推送、不代写消息，避免两边互相覆盖）。
+  if (bridge.onFileCard) bridge.onFileCard(function(card){
+    if (!card || !card.botId || !card.name) return;
+    var bot = state.bots.filter(function(x){ return x.id === card.botId; })[0];
+    if (!bot) return;
+    bot.messages.push({
+      id: 'msg_present_' + Date.now() + '_' + Math.floor(Math.random() * 1e4),
+      role: 'bot',
+      kind: 'file-card',
+      text: '把文件「' + card.name + '」递给你查看。',
+      fileView: { name: card.name, kind: card.kind || '' },
+      ts: now()
+    });
+    if (state.activeId === bot.id){ renderChat(); scrollChat(); }
+    else { unread[bot.id] = (unread[bot.id] || 0) + 1; renderSidebar(); toast('「' + bot.name + '」递来文件「' + card.name + '」'); }
+    save();
+  });
 
   // 派单事件：排队 / 开始 / 结束（结束时会带回消息、产出文件与最新记忆）
   if (bridge.onTaskUpdate){

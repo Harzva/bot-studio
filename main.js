@@ -1,6 +1,7 @@
-const { app, BrowserWindow, Menu, shell, screen, ipcMain, dialog } = require('electron');
+const { app, BrowserWindow, Menu, shell, screen, ipcMain, dialog, protocol, session } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const { Readable } = require('node:stream');
 
 const { Config } = require('./src/config');
 const { Store, safeName } = require('./src/store');
@@ -37,6 +38,7 @@ const { nextPermissionRevision } = require('./src/bot-permissions');
 const { desktopEnvironment } = require('./src/environment');
 const fleetLib = require('./src/fleet');
 const { Vault } = require('./src/vault');
+const fileViewerLib = require('./src/file-viewer');
 const { NodeClient } = require('./src/remote');
 const { RemoteExecution } = require('./src/remote-execution');
 const { CloudOnboarding } = require('./src/cloud-onboarding');
@@ -70,11 +72,21 @@ let executionClosing = false;
 let desktopTools = null;
 let currentState = { bots: [] };
 let vaultCache = null;
+let viewerWindow = null;
+let viewerPayload = null;
+const viewerTokens = fileViewerLib.createTokenStore();
 
 // 独立 userData：避免与已安装的「Grok Bot」在大小写不敏感的文件系统上共用目录，
 // 导致单实例锁冲突、应用启动即退出。测试可显式指定目录。
 const dataDirectory = selectDataDirectory(app.getPath('appData'));
 app.setPath('userData', dataDirectory.dir);
+
+// 文件查看协议必须在 ready 前注册为特权方案；内容只从令牌表放行。
+// corsEnabled 是实测要求：Electron 44 里没有它，渲染进程 fetch 自定义方案一律
+// ERR_UNKNOWN_URL_SCHEME（沙箱与否无关）。
+protocol.registerSchemesAsPrivileged([
+  { scheme: fileViewerLib.VIEW_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } }
+]);
 
 // 单实例：再次打开时聚焦已有窗口
 if (!app.requestSingleInstanceLock()) {
@@ -215,6 +227,53 @@ function sendWorkbench(channel, payload) {
     if (controller && payload.type === 'call') controller.companionReceived = true;
   }
   if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
+}
+
+/* ---------- 文件查看器：独立窗口 + openbot-view 协议 ---------- */
+
+// payload 发给渲染层，绝不含真实路径；路径只存在令牌表里。
+function presentFileToViewer(resolved, context) {
+  const token = viewerTokens.issue({ filePath: resolved.filePath, mime: resolved.mime });
+  const payload = {
+    viewUrl: fileViewerLib.buildViewUrl(token, resolved.name),
+    name: resolved.name, kind: resolved.kind, mime: resolved.mime, size: resolved.size,
+    botName: (context && context.botName) || '', ts: Date.now()
+  };
+  viewerPayload = payload;
+  if (viewerWindow && !viewerWindow.isDestroyed()) {
+    viewerWindow.show(); viewerWindow.focus();
+    viewerWindow.webContents.send('viewer:open', payload);
+    return payload;
+  }
+  const w = new BrowserWindow({
+    width: 980, height: 720, minWidth: 560, minHeight: 380,
+    title: '文件查看 · ' + resolved.name, show: false,
+    backgroundColor: '#f5f6f8',
+    webPreferences: {
+      preload: path.join(__dirname, 'src', 'file-viewer-preload.js'),
+      contextIsolation: true, nodeIntegration: false, sandbox: true,
+      partition: 'openbot-file-viewer'
+    }
+  });
+  viewerWindow = w;
+  w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  w.webContents.on('will-navigate', (e) => e.preventDefault());
+  w.once('ready-to-show', () => w.show());
+  w.webContents.on('did-finish-load', () => { if (viewerPayload && !w.isDestroyed()) w.webContents.send('viewer:open', viewerPayload); });
+  w.on('closed', () => { if (viewerWindow === w) viewerWindow = null; });
+  w.loadFile(path.join(__dirname, 'renderer', 'file-viewer.html'));
+  return payload;
+}
+
+function viewerFileByToken() {
+  if (!viewerPayload) return null;
+  const parsed = fileViewerLib.parseViewUrl(viewerPayload.viewUrl);
+  const entry = parsed && viewerTokens.resolve(parsed.token);
+  return entry ? { ...entry, name: viewerPayload.name } : null;
+}
+
+function botById(botId) {
+  return currentState.bots.find((b) => b && b.id === botId) || null;
 }
 
 function assertExecutionOpen() {
@@ -1494,22 +1553,111 @@ function registerIpc() {
       title: '导入文件到这个机器人的空间',
       properties: ['openFile'],
       filters: [
-        { name: '文本 / 代码', extensions: ['md', 'txt', 'json', 'csv', 'yml', 'yaml', 'js', 'ts', 'py', 'html', 'css', 'log'] },
+        { name: '文本 / 代码', extensions: ['md', 'markdown', 'txt', 'json', 'csv', 'yml', 'yaml', 'js', 'ts', 'py', 'html', 'css', 'log'] },
+        { name: '图片 / 视频 / 音频 / PDF', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'avif', 'bmp', 'ico', 'mp4', 'm4v', 'webm', 'mov', 'mkv', 'mp3', 'wav', 'm4a', 'ogg', 'oga', 'flac', 'aac', 'opus', 'pdf'] },
         { name: '全部文件', extensions: ['*'] }
       ]
     });
     if (res.canceled || !res.filePaths.length) return { ok: false, canceled: true };
     const p = res.filePaths[0];
+    const name = path.basename(p);
+    const importKind = fileViewerLib.importKindForFile(name);
+    if (importKind === 'rejected') return { ok: false, message: 'OpenBot 只导入文本/代码或常见媒体文件' };
     try {
       const stat = fs.statSync(p);
-      if (stat.size > 512 * 1024) return { ok: false, message: '文件超过 512KB，先拆一下再导入' };
-      const content = fs.readFileSync(p, 'utf8');
-      const name = path.basename(p);
-      store.writeFile(botId, name, content);
-      return { ok: true, name, content, size: stat.size };
+      const limit = fileViewerLib.IMPORT_LIMITS[importKind];
+      if (stat.size > limit) return { ok: false, message: '文件超过 ' + Math.round(limit / 1024 / 1024) + 'MB 上限，先拆一下再导入' };
+      if (importKind === 'text') {
+        const content = fs.readFileSync(p, 'utf8');
+        store.writeFile(botId, name, content);
+        return { ok: true, name, content, size: stat.size, media: false };
+      }
+      // 媒体只复制落盘，不读进内存，也不进 bots.json（bot.files 只记元数据）。
+      const dir = store.ensureSpace(botId);
+      const target = path.join(dir, safeName(name));
+      store._assertInside(target);
+      fs.copyFileSync(p, target);
+      return { ok: true, name, size: stat.size, media: true, kind: fileViewerLib.sniffKind(name).kind };
     } catch (e) {
       return { ok: false, message: '读取失败：' + e.message };
     }
+  });
+
+  /* ---------- 文件查看器 IPC ---------- */
+  // 协议处理：令牌表之外一律 404；HTML 响应再加一层 CSP（与 iframe sandbox 双保险）。
+  // 默认 session 与查看窗口的 partition session 都要注册，后者不继承前者的处理器。
+  const openbotViewHandler = (request) => {
+    const parsed = fileViewerLib.parseViewUrl(request.url);
+    const entry = parsed && viewerTokens.resolve(parsed.token);
+    if (!entry) return new Response('Not Found', { status: 404 });
+    let stat;
+    try { stat = fs.statSync(entry.filePath); } catch (e) { return new Response('Not Found', { status: 404 }); }
+    if (!stat.isFile()) return new Response('Not Found', { status: 404 });
+    const headers = {
+      'content-type': entry.mime,
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
+      'accept-ranges': 'bytes'
+    };
+    if (entry.mime.startsWith('text/html')) headers['content-security-policy'] = "default-src 'none'; style-src 'unsafe-inline'";
+    const range = request.headers.get('range');
+    if (range) {
+      const m = /^bytes=(\d*)-(\d*)$/.exec(String(range).trim());
+      if (m && (m[1] !== '' || m[2] !== '')) {
+        let start; let end;
+        if (m[1] === '') { start = Math.max(0, stat.size - parseInt(m[2], 10)); end = stat.size - 1; }
+        else { start = parseInt(m[1], 10); end = m[2] === '' ? stat.size - 1 : parseInt(m[2], 10); }
+        if (!Number.isSafeInteger(start) || start < 0 || start >= stat.size || end < start) {
+          return new Response(null, { status: 416, headers: { 'content-range': 'bytes */' + stat.size } });
+        }
+        end = Math.min(end, stat.size - 1);
+        return new Response(Readable.toWeb(fs.createReadStream(entry.filePath, { start, end })), {
+          status: 206,
+          headers: { ...headers, 'content-range': 'bytes ' + start + '-' + end + '/' + stat.size, 'content-length': String(end - start + 1) }
+        });
+      }
+    }
+    return new Response(Readable.toWeb(fs.createReadStream(entry.filePath)), { status: 200, headers });
+  };
+  protocol.handle(fileViewerLib.VIEW_SCHEME, openbotViewHandler);
+  session.fromPartition('openbot-file-viewer').protocol.handle(fileViewerLib.VIEW_SCHEME, openbotViewHandler);
+
+  handle('viewer:open-space', (_e, req) => {
+    const bot = botById(req && req.botId);
+    if (!bot) return { ok: false, message: '找不到这个机器人' };
+    const resolved = fileViewerLib.resolveSpaceFile(store, bot.id, req.name);
+    presentFileToViewer(resolved, { botName: bot.name });
+    return { ok: true, name: resolved.name, kind: resolved.kind };
+  });
+
+  handle('viewer:open-task', (_e, req) => {
+    const bot = botById(req && req.botId);
+    if (!bot) return { ok: false, message: '找不到这个机器人' };
+    const file = (bot.files || []).find((f) => f && (f.taskId === req.taskId || f.id === 'f_' + req.taskId));
+    if (!file || !file.name) return { ok: false, message: '这个任务没有留下产物文件' };
+    const resolved = fileViewerLib.resolveSpaceFile(store, bot.id, file.name);
+    presentFileToViewer(resolved, { botName: bot.name });
+    return { ok: true, name: resolved.name, kind: resolved.kind };
+  });
+
+  // 下面三个只认查看窗口自己的请求（companion 同款发送方校验）。
+  const viewerHandle = (channel, fn) => handle(channel, (event) => {
+    if (!viewerWindow || viewerWindow.isDestroyed() || event.sender !== viewerWindow.webContents) {
+      throw new Error('拒绝非文件查看窗口的请求');
+    }
+    return fn();
+  });
+  viewerHandle('viewer:reveal', () => {
+    const entry = viewerFileByToken();
+    if (!entry) return { ok: false, message: '没有正在查看的文件' };
+    shell.showItemInFolder(entry.filePath);
+    return { ok: true };
+  });
+  viewerHandle('viewer:system-open', () => {
+    const entry = viewerFileByToken();
+    if (!entry) return { ok: false, message: '没有正在查看的文件' };
+    shell.openPath(entry.filePath).then(() => {});
+    return { ok: true };
   });
 
   handle('space:reveal', (_e, botId) => {
@@ -2429,6 +2577,12 @@ app.whenReady().then(() => {
   cloudOnboarding.restore().catch(()=>{});
   desktopTools = new DesktopTools({ store, screens, executionHost, board, hub, getState: () => currentState,
     prepareApiDispatch, beforeBrowserEnqueue, remoteDispatch: dispatchRemote,
+    presentFile: (botId, name) => {
+      const bot = botById(botId);
+      const resolved = fileViewerLib.resolveSpaceFile(store, botId, name);
+      sendWorkbench('file:card', { botId, name: resolved.name, kind: resolved.kind });
+      return { ok: true, name: resolved.name, kind: resolved.kind, note: '文件卡片已放进对话，是否打开由用户决定' };
+    },
     primaryChanged: previous => cancelInvalidToolRuns(previous),
     claimScreen: (id, runId) => {
       const owner = screenClaims.get(id);

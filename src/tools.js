@@ -21,6 +21,7 @@
 'use strict';
 
 const fleetHygiene = require('./fleet-hygiene');
+const viewer = require('./file-viewer');
 
 const LIMITS = {
   maxSteps: 8,          // 一轮对话最多几个「模型 → 工具」往返
@@ -454,14 +455,20 @@ const TOOLS = [
     name: 'files_read',
     title: '读文件',
     risk: RISK.safe,
-    desc: '按文件名读某个机器人空间里的文件内容。',
+    desc: '按文件名读某个机器人空间里的文件内容（只支持文本；二进制文件用 files_present 呈现给用户）。',
     params: {
       type: 'object',
       properties: { botId: { type: 'string' }, name: { type: 'string' } },
       required: ['botId', 'name'],
       additionalProperties: false
     },
-    run: async (args, deps, context) => call(deps, 'readFile', [args.botId, args.name], context)
+    run: async (args, deps, context) => {
+      // 只拦「扩展名明确是二进制」的；无扩展名/认不出的照旧读（文本为主，不替用户猜）。
+      if (['image', 'video', 'audio', 'pdf'].includes(viewer.sniffKind(args.name).kind)) {
+        throw failure('「' + args.name + '」不是文本文件，读出来只会是乱码；要让用户看它就用 files_present。', 'BAD_ARGS');
+      }
+      return call(deps, 'readFile', [args.botId, args.name], context);
+    }
   },
   {
     name: 'files_write',
@@ -479,6 +486,19 @@ const TOOLS = [
       additionalProperties: false
     },
     run: async (args, deps, context) => call(deps, 'writeFile', [{ botId: args.botId, name: args.name, content: args.content }], context)
+  },
+  {
+    name: 'files_present',
+    title: '把文件递给用户看',
+    risk: RISK.safe,
+    desc: '把你自己空间里的一个文件以可点击的卡片放进对话（Markdown 渲染、HTML 静态预览、媒体可播放）。只负责呈现，打开与否由用户决定；不能读取文件内容。',
+    params: {
+      type: 'object',
+      properties: { botId: { type: 'string' }, name: { type: 'string' } },
+      required: ['botId', 'name'],
+      additionalProperties: false
+    },
+    run: async (args, deps, context) => call(deps, 'presentFile', [args.botId, args.name], context)
   }
 ];
 
