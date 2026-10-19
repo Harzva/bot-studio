@@ -8,7 +8,7 @@ const { validBotId } = require('./persistence');
 const { createToolPolicy, bounded, checkAbort, failure, normalizeReply, getTool, RISK } = require('./tools');
 
 const DSH_VERSION = '0.2.1-rc.2';
-const DSH_RUNTIME_VERSION = '0.3.0';
+const DSH_RUNTIME_VERSION = '0.4.0';
 const PROXY_TOOL = 'openbot_policy_execute';
 
 function resolveBotId(options) {
@@ -103,10 +103,18 @@ function assertExpectedWorkbench(expected, profile, plan) {
   }
 }
 
-/** Inspect an existing BOT's selected capabilities without creating or changing its profile. */
-async function inspectDshCapabilities(options = {}) {
+/** Backend composition helper: read an existing BOT without creating its environment. */
+async function readDshProfileContext(options = {}) {
+  checkAbort(options.signal);
   const botId = resolveBotId(options), rootDir = resolveRuntimeHome(options), runtime = await loadRuntime(options);
   const profile = await new runtime.BotProfileStore({ rootDir, pluginCatalog: options.dshPluginCatalog || [] }).get(botId);
+  return { runtime, profile };
+}
+
+/** Inspect an existing BOT's selected capabilities without creating or changing its profile. */
+async function inspectDshCapabilities(options = {}) {
+  const { runtime, profile } = await readDshProfileContext(options);
+  const botId = profile.botId;
   const plan = createTaskPlan(runtime, profile, options);
   const visiblePlan = publicHarnessPlan(profile, plan);
   return { botId, profileRevision: profile.revision, dshVersion: profile.dshVersion,
@@ -271,4 +279,5 @@ async function runDshAgent(options = {}, expectedWorkbench) {
   }
 }
 
-module.exports = { runDshAgent, inspectDshCapabilities, DSH_VERSION, DSH_RUNTIME_VERSION };
+module.exports = { runDshAgent, inspectDshCapabilities, DSH_VERSION, DSH_RUNTIME_VERSION,
+  _dshHost: Object.freeze({ readDshProfileContext, normalizedAllowedTools, workbenchSnapshot }) };
