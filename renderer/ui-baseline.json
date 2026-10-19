@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "id": "openbot-native-ui-20261020-bot-directions",
-  "uiSourceCommit": "21797d6f94870a3d1c6f25c1bbb7f93c8e11debf",
+  "id": "openbot-native-ui-20261020-agent-workspace",
+  "uiSourceCommit": "093dbfca8463c2f65413c8860cb66783d07f352c",
   "kernelSourceCommit": "b421d7fe951be878a0dc5c36244b0ede1b35930d",
-  "installedSourceSha256": "36bea13fbcc34b2fd66b57a4ccc75fa8b1bbb3878066362e5a5e26c4db98be30",
+  "installedSourceSha256": "07967d738ad03592b45ee7a945b0a7251f6daee160965b61394b135dc2fd81bb",
   "files": {
     "src/board-layout.js": "7ecc7bb8eb45e125adc79c94dd2b2a7c57d41b922ca9792b2411983ab6b2d094",
     "renderer/assets/openbot-icon.png": "d656a08e7a7a0f598ca6f0a88766f917554b2cb075b316e430e4dc413a35840e",
@@ -72,7 +72,9 @@
     "renderer/assets/app-logos/figma.svg": "bab8ad980363b63553e061d0429c0979daef3590ac872bde7d8dea54c61357dd",
     "renderer/openbot-history-media.js": "1f37aaafd385572767ad144ff61b8882a414db586bb0bf506677de739245ea81",
     "renderer/openbot-interactions.js": "bc52d3447b1f97d12b9be16fd9a87146004fa285ed932af0578fdba7bc8fdd10",
-    "renderer/openbot-interactions.css": "0fe3ddf713bd9727942eebc08e08d1468a840dbb980101c9d42e0e866be8e012"
+    "renderer/openbot-interactions.css": "0fe3ddf713bd9727942eebc08e08d1468a840dbb980101c9d42e0e866be8e012",
+    "renderer/openbot-agent-workspace.js": "7f4e46f57b6002e3ced3ee207545765e0f6fed3b7ddc0986776f87c6c9d9d336",
+    "renderer/openbot-agent-workspace.css": "a4595f4a44d7e8e1e458cf04af876aae3695ce71a3fc1a8cb6eb5412e4cb6dd9"
   },
   "inlineStyles": {
     "file": "renderer/index.html",
