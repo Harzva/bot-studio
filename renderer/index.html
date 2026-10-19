@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'none'">
 <title>OpenBot</title>
+<link rel="stylesheet" href="openbot-agent-workspace.css">
 <style>
 :root{
   --bg:#0e1014; --bg-side:#14171c; --bg-panel:#181c22; --bg-hover:#1f242c; --bg-active:#232a34;
@@ -799,7 +800,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
     <div id="bot-list"></div>
     <div class="side-navigation" aria-label="应用操作">
       <button class="side-action" id="btn-cloud">连接云端</button>
-      <button class="side-action" id="btn-agents">接入本机智能体</button>
+      <button class="side-action" id="btn-agents">智能体工作空间</button>
       <button class="side-action" id="btn-settings">设置</button>
     </div>
     <div class="side-footer"><span id="browser-demo-note">浏览器模式仅供演示；真实接入请用桌面版</span></div>
@@ -1012,18 +1013,47 @@ node integrations/channels/feishu.mjs run</code></pre>
   </div>
 </div>
 
-<div id="agent-mask" class="hidden">
-  <div class="modal wide" role="dialog" aria-modal="true" aria-labelledby="agent-title" aria-describedby="agent-sub">
-    <h3 id="agent-title">接入本机智能体</h3>
-    <div class="m-sub" id="agent-sub">探测 PATH 里已经装好的智能体，一键为它生成专属 bot；CLI 是一次性调用，ACP 可复用支持恢复的会话。只读探测，不安装、不改任何配置。</div>
-    <div class="modal-body">
-      <div id="agent-list" class="agent-list"></div>
+<div id="agent-mask" class="hidden" aria-hidden="true">
+  <section class="modal wide aw-dialog" role="dialog" aria-modal="true" aria-labelledby="aw-title" aria-describedby="aw-sub" tabindex="-1">
+    <header class="aw-header">
+      <div class="aw-heading">
+        <h3 id="aw-title">智能体工作空间</h3>
+        <p class="m-sub" id="aw-sub">把本机已安装的智能体绑定为专属 Bot。每个 Bot 只管理一个本地智能体，模型、思考强度和额度以智能体实际返回的信息为准。</p>
+      </div>
+      <button class="aw-icon-btn" type="button" data-aw-close aria-label="关闭智能体工作空间" title="关闭">×</button>
+    </header>
+    <div class="aw-toolbar">
+      <div class="aw-toolbar-copy">
+        <strong id="aw-workspace-title">智能体工作空间</strong>
+        <span id="aw-workspace-meta">正在读取工作空间</span>
+      </div>
+      <div class="aw-toolbar-actions">
+        <button class="btn" type="button" id="aw-refresh">刷新状态</button>
+        <button class="btn primary" type="button" id="aw-onboard">一键接入已安装智能体</button>
+      </div>
     </div>
-    <div class="modal-actions">
-      <button class="btn" id="agent-close">关闭</button>
-      <button class="btn primary" id="agent-refresh">重新检测</button>
+    <p class="aw-status" id="aw-status" role="status" aria-live="polite"></p>
+    <div class="modal-body aw-body">
+      <div class="aw-state aw-loading" id="aw-loading" role="status" aria-live="polite">正在读取本机智能体…</div>
+      <div class="aw-state aw-error" id="aw-error" role="alert" hidden>
+        <strong>读取智能体工作空间失败</strong>
+        <span id="aw-error-message"></span>
+        <button class="btn" type="button" id="aw-error-retry">重试</button>
+      </div>
+      <div class="aw-state aw-empty" id="aw-empty" hidden>
+        <strong>暂未检测到可接入的本机智能体</strong>
+        <span>安装支持的智能体后，点击“刷新状态”重新检测。OpenBot 不会替你安装程序，也不会修改本机配置。</span>
+      </div>
+      <div id="aw-agent-list" class="aw-agent-list" aria-live="polite"></div>
+      <details class="aw-missing" id="aw-missing" hidden>
+        <summary>未安装或暂不可用的智能体 <span class="aw-disclosure-count" id="aw-missing-count"></span></summary>
+        <div id="aw-missing-list" class="aw-missing-list"></div>
+      </details>
     </div>
-  </div>
+    <div class="modal-actions aw-actions">
+      <button class="btn" type="button" id="agent-close" data-aw-close>关闭</button>
+    </div>
+  </section>
 </div>
 
 <div id="task-mask" class="hidden">
@@ -1181,6 +1211,7 @@ node integrations/channels/feishu.mjs run</code></pre>
 <script src="openbot-canvas.js"></script>
 <script src="openbot-board.js"></script>
 <script src="openbot-cloud.js"></script>
+<script src="openbot-agent-workspace.js"></script>
 
 <script>
 (function(){
@@ -1211,7 +1242,7 @@ function modelContextOptions(bot){
 var bridge = window.grokbot || null;
 if (bridge) document.getElementById('browser-demo-note').hidden = true;
 
-var state = { bots:[], activeId:null, primaryBotId:null, orgPreviousActiveId:null, configOpen:false, orgMinimal:false, showProgress:true, showToolDetails:false, showBotInteractions:true, chatHistorySide:'left', companionMode:'natural', modalColor:COLORS[0], modalAvatar:'orbit', view:'chat', boardLayout:'grid', boardDrafts:{}, shared:{files:[],skills:[]} };
+var state = { agentWorkspaceRevision:0, bots:[], activeId:null, primaryBotId:null, orgPreviousActiveId:null, configOpen:false, orgMinimal:false, showProgress:true, showToolDetails:false, showBotInteractions:true, chatHistorySide:'left', companionMode:'natural', modalColor:COLORS[0], modalAvatar:'orbit', view:'chat', boardLayout:'grid', boardDrafts:{}, shared:{files:[],skills:[]} };
 var moreMenuOpen = false;
 var cfg = { hasKey:false, apiKeyMasked:'', baseUrl:'https://api.x.ai/v1', source:'none', summaryModel:'grok-3-mini', profiles:[], activeProfileId:'' };
 var chStatus = {};   // botId -> 主进程回报的渠道运行状态
@@ -1988,6 +2019,7 @@ function applySnapshot(d){
   // Saved names are user data, never evidence that a whole fleet may be reset.
   // Only ensureData() seeds an installation without any saved Bots.
   state.bots = d.bots.map(normalizeBot).filter(Boolean);
+  state.agentWorkspaceRevision = Number.isSafeInteger(d.agentWorkspaceRevision) && d.agentWorkspaceRevision >= 0 ? d.agentWorkspaceRevision : 0;
   state.primaryBotId = d.primaryBotId || state.primaryBotId || null;
   if (!state.primaryBotId || !botById(state.primaryBotId)) state.primaryBotId = state.bots[0] ? state.bots[0].id : null;
   if (typeof d.orgMinimal === 'boolean') state.orgMinimal = d.orgMinimal;
@@ -2036,7 +2068,7 @@ function ensureData(){
 }
 
 function snapshot(){
-  return { version:6, bots:state.bots, activeId:state.activeId, primaryBotId:state.primaryBotId, orgPreviousActiveId:state.orgPreviousActiveId, orgMinimal:state.orgMinimal, showProgress:state.showProgress, showToolDetails:state.showToolDetails, showBotInteractions:state.showBotInteractions, chatHistorySide:state.chatHistorySide, companionMode:state.companionMode, configOpen:state.configOpen, view:state.view, boardLayout:state.boardLayout, boardDrafts:state.boardDrafts, boardCanvas:state.boardCanvas, shared:state.shared };
+  return { version:6, agentWorkspaceRevision:state.agentWorkspaceRevision, bots:state.bots, activeId:state.activeId, primaryBotId:state.primaryBotId, orgPreviousActiveId:state.orgPreviousActiveId, orgMinimal:state.orgMinimal, showProgress:state.showProgress, showToolDetails:state.showToolDetails, showBotInteractions:state.showBotInteractions, chatHistorySide:state.chatHistorySide, companionMode:state.companionMode, configOpen:state.configOpen, view:state.view, boardLayout:state.boardLayout, boardDrafts:state.boardDrafts, boardCanvas:state.boardCanvas, shared:state.shared };
 }
 
 function save(){
@@ -2319,7 +2351,7 @@ function renderHeader(){
   }
   var jarvisGlobalActions = state.orgMinimal === true
     ? '<button class="more-item" id="menu-cloud" role="menuitem" title="连接自己的云端节点">连接云端</button>'
-      + '<button class="more-item" id="menu-agents" role="menuitem" title="接入本机智能体">接入本机智能体</button>'
+      + '<button class="more-item" id="menu-agents" role="menuitem" title="智能体工作空间">智能体工作空间</button>'
       + '<button class="more-item" id="menu-app-settings" role="menuitem" title="打开应用设置">设置</button>'
     : '';
   $('#bot-header').innerHTML =
@@ -4556,7 +4588,7 @@ function openTaskModal(){
       if (!installed.length){
         sel.innerHTML = '<option value="">没检测到本机智能体</option>';
         $('#task-start').disabled = true;
-        $('#task-note').textContent = 'PATH 里没找到可用的智能体。先点侧栏「接入本机智能体」看看本机装了什么。';
+        $('#task-note').textContent = 'PATH 里没找到可用的智能体。先打开「智能体工作空间」看看本机装了什么。';
         return;
       }
       sel.innerHTML = installed.map(function(a){
@@ -5669,95 +5701,37 @@ function createBot(){
   closeModal(); renderAll();
 }
 
-/* ---------- 接入本机智能体 ---------- */
-var agentCache = null;   // 探测结果（打开弹窗时刷新）
-
+/* ---------- 智能体工作空间 ---------- */
+var agentWorkspaceInitialized = false;
+function initAgentWorkspace(){
+  if (agentWorkspaceInitialized || !window.OpenBotAgentWorkspace) return;
+  window.OpenBotAgentWorkspace.init({
+    bridge: bridge,
+    onState: function(){
+      if (!bridge || !bridge.loadState) return;
+      clearTimeout(saveTimer); saveTimer = 0;
+      return bridge.loadState().then(function(next){ applyRemoteState(next); }).catch(function(error){ toast(error.message || '工作空间已保存，请重新打开核查'); });
+    },
+    onOpenBot: function(id){
+      var ready = bridge && bridge.loadState ? bridge.loadState().then(function(next){ applyRemoteState(next); }) : Promise.resolve();
+      ready.then(function(){
+        closeAgents(); openOrgTaskSession(id);
+        var input = $('#chat-input'); if (input) input.focus();
+      }).catch(function(error){ toast(error.message || '无法打开这个 Bot 的对话'); });
+    },
+    onClose: function(){ restoreFocus($('#btn-agents')); },
+    esc: esc
+  });
+  agentWorkspaceInitialized = true;
+}
 function openAgents(){
-  rememberFocus();
-  $('#agent-mask').classList.remove('hidden');
-  $('#agent-refresh').focus();
-  renderAgentList();
+  rememberFocus(); initAgentWorkspace();
+  if (!window.OpenBotAgentWorkspace){ toast('智能体工作空间未加载，请重启 OpenBot'); return; }
+  return flush().then(function(){ return window.OpenBotAgentWorkspace.open(); }).catch(function(error){ toast(error.message || '智能体工作空间暂不可用'); });
 }
-function closeAgents(){ $('#agent-mask').classList.add('hidden'); restoreFocus($('#btn-agents')); }
-
-function renderAgentList(){
-  var box = $('#agent-list');
-  if (!box) return;
-  if (!bridge || !bridge.listAgents){
-    box.innerHTML = '<div class="agent-empty">接入本机智能体需要桌面版：浏览器里没有执行本机命令的权限。<br>'
-      + '桌面版会扫描 PATH，把已安装的 ' + (window.AGENT_CATALOG ? window.AGENT_CATALOG.length : '十来个') + ' 种智能体列出来。</div>';
-    return;
-  }
-  if (agentCache){ paintAgents(); return; }
-  box.innerHTML = '<div class="agent-loading">正在探测 PATH 里的智能体…（不安装、不联网）</div>';
-  bridge.listAgents().then(function(r){
-    if (!r || !r.ok){
-      box.innerHTML = '<div class="agent-empty">探测失败：' + esc((r && r.message) || '未知原因') + '</div>';
-      return;
-    }
-    agentCache = r.agents || [];
-    paintAgents();
-  }).catch(function(e){
-    box.innerHTML = '<div class="agent-empty">探测失败：' + esc((e && e.message) || String(e)) + '</div>';
-  });
-}
-
-function paintAgents(){
-  var box = $('#agent-list');
-  var list = (agentCache || []).slice().sort(function(a, b){
-    if (a.installed !== b.installed) return a.installed ? -1 : 1;
-    return a.name.localeCompare(b.name);
-  });
-  if (!list.length){
-    box.innerHTML = '<div class="agent-empty">一个都没探测到。装好之后点「重新检测」。</div>';
-    return;
-  }
-  function agentRow(a){
-    var tags = '<span class="agent-tag' + (a.transports.cli ? ' on' : '') + '">CLI</span>'
-      + '<span class="agent-tag' + (a.transports.acp ? ' on' : '') + '">ACP</span>';
-    return '<div class="agent-row' + (a.installed ? '' : ' dim') + '">'
-      + '<div class="a-main"><div class="a-top"><span class="a-name">' + esc(a.name) + '</span>'
-      + '<span class="a-vendor">' + esc(a.vendor || '') + (a.version ? ' · v' + esc(a.version) : '') + '</span>' + tags + '</div>'
-      + '<div class="a-desc">' + esc(a.desc || '') + '</div>'
-      + (a.installed
-          ? '<div class="a-path">' + esc(a.path) + (a.acpNote ? ' · ' + esc(a.acpNote) : '') + '</div>'
-          : '<div class="a-path">未安装（找不到 ' + esc(a.bin) + '）</div>')
-      + '</div>'
-      + (a.installed ? '<div class="a-act"><button class="btn" data-agent="' + esc(a.id) + '">生成 bot</button></div>' : '')
-      + '</div>';
-  }
-  var available=list.filter(function(a){return a.installed;});
-  var missing=list.filter(function(a){return !a.installed;});
-  $('#agent-refresh').classList.toggle('primary',available.length===0);
-  box.innerHTML=(available.length ? available.map(agentRow).join('') : '<div class="agent-empty">还没有可用的本机智能体。安装后点「重新检测」。</div>')
-    + (missing.length ? '<details class="dialog-disclosure" id="agent-unavailable"><summary>其他支持的智能体 <span class="disclosure-meta">'+missing.length+' 个未安装</span></summary><div class="disclosure-body">'+missing.map(agentRow).join('')+'</div></details>' : '')
-    + '<div class="agent-loading">'+available.length+' 个可接入 · 生成后默认使用 CLI，运行方式可在配置中调整。</div>';
-
-  Array.prototype.forEach.call(box.querySelectorAll('[data-agent]'), function(el){
-    el.addEventListener('click', function(){ createAgentBot(el.dataset.agent); });
-  });
-}
-
-function createAgentBot(id){
-  var a = null;
-  (agentCache || []).forEach(function(x){ if (x.id === id) a = x; });
-  if (!a || !a.installed){ toast('这个智能体还没装，先把命令装到 PATH 里'); return; }
-  var transport = 'cli';   // CLI 兼容面最广；ACP 在配置里可切
-  var bot = normalizeBot({
-    id: uid(), name: a.name, color: COLORS[state.bots.length % COLORS.length], avatar: window.OpenBotAvatars ? window.OpenBotAvatars.newForIndex(state.bots.length) : 'orbit',
-    model: a.id, temperature: 0.6,
-    persona: '你是通过 ' + a.name + ' 接入的常驻助手。回答直接、可执行；不确定就说不确定，不编造。', toolsEnabled:false,
-    channels: { telegram:{connected:false,token:''} },
-    messages: [], files: [], skills: [],
-    memory: { profile:'', journal:[] },
-    summary: null,
-    agent: { id: a.id, name: a.name, transport: transport, model: '', acpSupported: !!(a.transports && a.transports.acp) },
-    createdAt: now()
-  });
-  state.bots.unshift(bot);
-  state.activeId = bot.id;
-  save(); closeAgents(); renderAll();
-  toast('已生成「' + a.name + '」专属 bot · ' + (transport === 'acp' ? 'ACP' : 'CLI'));
+function closeAgents(){
+  if (window.OpenBotAgentWorkspace) window.OpenBotAgentWorkspace.close();
+  else { $('#agent-mask').classList.add('hidden'); restoreFocus($('#btn-agents')); }
 }
 
 function pendingFromEvent(p){
@@ -6402,9 +6376,7 @@ function init(){
   });
   var agentsBtn = $('#btn-agents');
   if (agentsBtn) agentsBtn.addEventListener('click', openAgents);
-  $('#agent-close').addEventListener('click', closeAgents);
-  $('#agent-refresh').addEventListener('click', function(){ agentCache = null; renderAgentList(); });
-  $('#agent-mask').addEventListener('click', function(e){ if (e.target === this) closeAgents(); });
+  initAgentWorkspace();
   $('#task-cancel').addEventListener('click', closeTaskModal);
   $('#task-start').addEventListener('click', submitTask);
   $('#task-mask').addEventListener('click', function(e){ if (e.target === this) closeTaskModal(); });

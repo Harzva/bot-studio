@@ -11,6 +11,7 @@ const { Store } = require('../src/store');
 const { readJson, writeJson } = require('../src/persistence');
 const { DesktopTools } = require('../src/desktop-tools');
 const { runToolLoop } = require('../src/tools');
+const { assertWorkspaceDispatch } = require('../src/agent-workspace-binding');
 
 const mainSource = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
 const provenanceKeys = ['dispatchSource', 'delegatorBotId', 'delegatorBotName'];
@@ -38,7 +39,7 @@ function dispatchHandler(fixture) {
   assert(directoryStart >= 0 && directoryEnd > directoryStart);
   let handler;
   vm.runInNewContext(mainSource.slice(directoryStart, directoryEnd) + mainSource.slice(browserStart, browserEnd) + mainSource.slice(start, end), {
-    delegation: require('../src/delegation'),
+    delegation: require('../src/delegation'), assertWorkspaceDispatch,
     handle(name, callback) { assert.equal(name, 'task:dispatch'); handler = callback; },
     currentState: fixture.state, store: fixture.store, board: fixture.board, agents, tasksLib: tasks,
     botDirectoryContext: require('../src/bot-directory-context'), remoteExecution: null, process,

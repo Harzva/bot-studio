@@ -16,6 +16,8 @@ const { screenResourceOptions } = require('./src/screen-resource-config');
 const { BrowserScreenDriver } = require('./src/screen-driver');
 const { LocalExecutionHost } = require('./src/execution-hosts');
 const agents = require('./src/agents');
+const { AgentWorkspaceService } = require('./src/agent-workspace-service');
+const { hasWorkspaceBinding, protectWorkspaceBindings, assertWorkspaceDispatch, sessionBotId } = require('./src/agent-workspace-binding');
 const tasksLib = require('./src/tasks');
 const llm = require('./src/llm');
 const { AgentRuntime } = require('./src/agent-runtime');
@@ -67,6 +69,7 @@ let board = null;
 let remoteExecution = null;
 let cloudOnboarding = null;
 let agentRuntime = null;
+let agentWorkspace = null;
 let toolHistory = null;
 let actionLedger = null;
 let runtimeHealth = null;
@@ -364,7 +367,7 @@ function resetDeletedAgentSessions() {
   const keys = new Set([...agentRuntime.sessions.keys(), ...Object.keys(agentRuntime.saved || {}),
     ...Array.from(agentRuntime.operations, operation => operation.key)]);
   for (const key of keys) {
-    if (!alive.has(key.split(':')[1])) agentRuntime.reset(key).catch(error => {
+    if (!alive.has(sessionBotId(key))) agentRuntime.reset(key).catch(error => {
       console.warn('[agent] 已删除Bot的会话清理失败：' + error.message);
     });
   }
@@ -382,7 +385,14 @@ function saveRendererState(incoming) {
   if (!incoming || !Array.isArray(incoming.bots)) return { ok: false, message: '数据结构不对' };
   if (incoming.bots.length > 500) return { ok: false, message: '机器人数量异常' };
   if (incoming.bots.some(b => !b || !validBotId(b.id))) return { ok: false, message: '机器人 ID 无效' };
-  const state = mergeTaskResults(incoming, currentState);
+  let state;
+  try { state = protectWorkspaceBindings(mergeTaskResults(incoming, currentState), currentState); }
+  catch (error) {
+    sendWorkbench('state:changed', currentState);
+    return { ok: false, code: error.code || 'AGENT_WORKSPACE_STALE', message: error.message };
+  }
+  const refreshWorkspaceBindings = state.bots.some((bot, index) => JSON.stringify([bot.workspaceBinding, bot.agent, bot.toolsEnabled, bot.executionLocation]) !==
+    JSON.stringify([incoming.bots[index].workspaceBinding, incoming.bots[index].agent, incoming.bots[index].toolsEnabled, incoming.bots[index].executionLocation]));
   const refreshPermissions = state.bots.some((bot, index) =>
     ['containerEnabled', 'toolsEnabled', 'permissionRevision'].some(key => bot[key] !== incoming.bots[index][key]));
   const bindings = value => JSON.stringify(value.bots.filter(bot => bot.executionLocation === 'node')
@@ -411,7 +421,7 @@ function saveRendererState(incoming) {
       remoteTaskProjection.clear();
       sendWorkbench('task:snapshot', { epoch: remoteExecution?.status().epoch });
     });
-    if (refreshPermissions || refreshNodeBindings) afterCommit(() => sendWorkbench('state:changed', state));
+    if (refreshPermissions || refreshNodeBindings || refreshWorkspaceBindings) afterCommit(() => sendWorkbench('state:changed', state));
     if (notificationFailed) return { ...result, warning: '状态已保存，部分界面或运行状态同步失败，请重新读取当前状态核查' };
   }
   return result;
@@ -1465,12 +1475,25 @@ function registerIpc() {
       return { ok: false, message: e.message, agents: [] };
     }
   });
+  const workspaceRequest = async action => {
+    try { assertExecutionOpen(); return await trackExecution(Promise.resolve().then(action)); }
+    catch (error) { return { ok: false, code: error.code || 'AGENT_WORKSPACE_ERROR', message: error.message || '智能体工作空间暂不可用，请重试' }; }
+  };
+  handle('agents:workspace-snapshot', () => workspaceRequest(() => agentWorkspace.snapshot()));
+  handle('agents:workspace-onboard', (_event, request) => workspaceRequest(() => agentWorkspace.onboard(request || {})));
+  handle('agents:workspace-refresh', (_event, request) => workspaceRequest(() => agentWorkspace.refresh(request || {})));
+  handle('agents:workspace-configure', (_event, request) => workspaceRequest(() => agentWorkspace.configure(request || {})));
   handle('agents:health', (_event, botId) => inspectBotHealth(botId));
   handle('agents:health-check', (_event, botId) => trackExecution(inspectBotHealth(botId, true)));
 
   handle('agents:reset-session', async (_e, botId) => {
     if (!validBotId(botId) || !currentState.bots.some((b) => b.id === botId)) return { ok: false, message: '找不到这个机器人' };
-    try { await agentRuntime.reset('desktop:' + botId); return { ok: true, message: '执行会话已重置；下一轮使用新会话' }; }
+    try {
+      const keys = new Set(['desktop:' + botId, ...agentRuntime.sessions.keys(), ...Object.keys(agentRuntime.saved || {}),
+        ...Array.from(agentRuntime.operations, operation => operation.key)]);
+      await Promise.all(Array.from(keys).filter(key => sessionBotId(key) === botId).map(key => agentRuntime.reset(key)));
+      return { ok: true, message: '执行会话已重置；下一轮使用新会话' };
+    }
     catch (e) { return { ok: false, message: e.message }; }
   });
 
@@ -1483,6 +1506,8 @@ function registerIpc() {
       : (store.load() || { bots: [] });
     const bot = (st.bots || []).find((b) => b && b.id === String(r.botId || ''));
     if (!bot) return { ok: false, message: '找不到这个机器人' };
+    try { assertWorkspaceDispatch(bot, r); }
+    catch (error) { return { ok: false, code: error.code, message: error.message }; }
     if (bot.executionLocation === 'node') {
       try { return { ok: true, task: dispatchRemote(bot, r) }; }
       catch (error) { return { ok: false, code: error.code || 'REMOTE_TASK_UNAVAILABLE', message: error.message }; }
@@ -1571,6 +1596,7 @@ function registerIpc() {
     if (Buffer.byteLength(JSON.stringify(messages)) > 2 * 1024 * 1024) throw new Error('本轮上下文过大，请缩短消息或附件');
     const bot = currentState.bots.find((b) => b.id === r.botId);
     if (!bot || !validBotId(r.botId)) throw new Error('找不到这个机器人');
+    assertWorkspaceDispatch(bot);
     messages = r.messages = botDirectoryContext.prepend(messages, bot, desktopContextOptions(bot));
     r.agent = bot.agent || null;
 
@@ -2206,26 +2232,30 @@ async function smokeAgentUI() {
 
   for (let i = 0; i < 60; i++) {
     await sleep(250);
-    out.rows = await js("document.querySelectorAll('#agent-list .agent-row').length");
+    out.rows = await js("document.querySelectorAll('#agent-mask .aw-candidate-row').length");
+    if (!out.rows) out.rows = await js("document.querySelectorAll('#agent-mask [data-aw-bot]').length");
     if (out.rows) break;
   }
-  out.names = await js(
-    "Array.prototype.map.call(document.querySelectorAll('#agent-list .agent-row'), function(r){var n=r.querySelector('.a-name'); return n?n.textContent:'';});"
-  );
+  const inventory = await agentWorkspace.snapshot();
+  out.rows = inventory.agents.length;
+  out.names = inventory.agents.filter(agent => agent.installed).map(agent => agent.name);
 
   if (process.env.GROKBOT_SMOKE_AGENT_SHOT) {
     const img = await win.webContents.capturePage();
     fs.writeFileSync(process.env.GROKBOT_SMOKE_AGENT_SHOT, img.toPNG());
   }
 
-  const hasBtn = await js("document.querySelectorAll('#agent-list [data-agent]').length");
-  out.hasAction = hasBtn;
-  if (!hasBtn) { out.err = '没有可用的智能体按钮'; return out; }
-
-  // 指定智能体时按 id 点（默认取列表第一个已安装的）
+  await js("document.querySelector('#aw-onboard').click()");
+  for (let i = 0; i < 120; i++) {
+    await sleep(250);
+    if (await js("document.querySelectorAll('#agent-mask [data-aw-chat]:not(:disabled)').length")) break;
+  }
+  const bound = await agentWorkspace.snapshot();
   const pick = process.env.GROKBOT_SMOKE_AGENT_ID || '';
-  const sel = pick ? '[data-agent="' + pick + '"]' : '[data-agent]';
-  await js("document.querySelector('#agent-list " + sel + "').click()");
+  const bot = bound.bots.find(bot => !bot.needsSetup && bot.workspaceBotId && (!pick || bot.agentId === pick));
+  out.hasAction = Boolean(bot);
+  if (!bot) { out.err = '没有可用的智能体工作空间 Bot'; return out; }
+  await js("document.querySelector(" + JSON.stringify('[data-aw-bot="' + bot.id + '"] [data-aw-chat]') + ").click()");
   await sleep(600);
   out.botCount = await botCount();
   out.created = await js("(document.querySelector('.bot-item.active .bname')||{}).textContent||''");
@@ -2673,13 +2703,46 @@ app.whenReady().then(() => {
     runAgentTask: (...args) => { assertExecutionOpen(); return dshHost.runAgentTools(...args); },
     runNativeTask: options => {
       assertExecutionOpen();
+      const originalGuard = options.beforeExecute;
       const guarded = { ...options, beforeExecute: () => {
         assertExecutionOpen();
         executionHost.requireCapability('native-agent', executionTarget(options));
-        if (options.botId) assertTaskBot(options);
+        if (options.botId) {
+          assertTaskBot(options);
+          assertWorkspaceDispatch(currentState.bots.find(value => value.id === options.botId));
+        }
+        agents.checkBeforeExecute({ signal: options.signal, beforeExecute: originalGuard });
       } };
+      const bot = currentState.bots.find(value => value.id === options.botId);
+      assertWorkspaceDispatch(bot);
+      if (hasWorkspaceBinding(bot)) return agentWorkspace.run(guarded);
       return options.sessionKey ? agentRuntime.run(guarded) : agents.runAgent(guarded);
     } });
+
+  agentWorkspace = new AgentWorkspaceService({
+    dir: path.join(app.getPath('userData'), 'agent-workspace'), runtime: agents, env: process.env,
+    getState: () => currentState,
+    commitState: next => {
+      assertExecutionOpen();
+      normalizePrimary(next);
+      const saved = store.save(next);
+      if (!saved.ok) throw Object.assign(new Error(saved.message || '智能体工作空间配置未保存'), { code: 'AGENT_WORKSPACE_SAVE_FAILED' });
+      replaceCurrentState(next);
+      try { syncChannels(next.bots); sendWorkbench('state:changed', next); } catch (_) {}
+      return saved;
+    },
+    assertAllowed: hostBotId => {
+      assertExecutionOpen();
+      executionHost.requireCapability('native-agent');
+      const bot = currentState.bots.find(value => value.id === hostBotId);
+      if (!bot) throw Object.assign(new Error('机器人已删除'), { code: 'BOT_REMOVED' });
+      assertWorkspaceDispatch(bot);
+      return true;
+    },
+    executeNative: options => options.sessionKey ? agentRuntime.run(options) : agents.runAgent(options),
+    isBusy: hostBotId => Array.from(streams.values()).some(stream => stream.botId === hostBotId) ||
+      toolRuns.has(hostBotId) || healthChecks.has(hostBotId) || !!board?.list().some(task => task.botId === hostBotId && ['queued', 'running'].includes(task.status))
+  });
 
   // 派单：执行层跑在 bot 自己的工作目录，结果回写会话
   board = new tasksLib.TaskBoard({

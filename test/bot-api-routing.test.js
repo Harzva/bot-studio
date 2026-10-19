@@ -17,6 +17,7 @@ const { ScreenManager } = require('../src/screen');
 const { BrowserScreenDriver } = require('../src/screen-driver');
 const { ScreenRunHolds } = require('../src/screen-run-holds');
 const llm = require('../src/llm');
+const { assertWorkspaceDispatch } = require('../src/agent-workspace-binding');
 async function until(predicate) {
   const deadline = Date.now() + 2000;
   while (!predicate()) {
@@ -39,7 +40,7 @@ function mainHandlers(globals) {
   return vm.runInNewContext(source.slice(directoryStart, directoryEnd) + finish + source.slice(start, end) + source.slice(chatStart, chatEnd) +
     '\n({botHealthPlan, runDesktopToolChat, chat: handlers.get("llm:chat")});', {
     desktopCompanion:null, companionOutcomes:new Map(), organization: require('../src/organization'), delegation: require('../src/delegation'), handlers, handle: (name, fn) => handlers.set(name, fn), AbortController, Buffer, validBotId, crypto,
-    botDirectoryContext: require('../src/bot-directory-context'), remoteExecution: null, process,
+    botDirectoryContext: require('../src/bot-directory-context'), remoteExecution: null, process, assertWorkspaceDispatch,
     desktopRuntimeInfo: { runtimeId: 'runtime_owned_api_routing', platform: process.platform },
     require: name => { assert.equal(name, './package.json'); return require('../package.json'); }, ...globals
   });

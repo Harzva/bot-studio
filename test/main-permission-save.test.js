@@ -7,6 +7,7 @@ const path = require('path');
 const vm = require('vm');
 const { mergeTaskResults } = require('../src/state');
 const { validBotId } = require('../src/persistence');
+const { protectWorkspaceBindings } = require('../src/agent-workspace-binding');
 
 const copy = value => JSON.parse(JSON.stringify(value));
 const source = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
@@ -16,7 +17,7 @@ function fixture() {
   const context = {
     currentState: { primaryBotId: 'brain', bots: [{ id: 'brain', toolsEnabled: true, containerEnabled: false, permissionRevision: 0 },
       { id: 'worker', toolsEnabled: false, containerEnabled: false, permissionRevision: 0 }] },
-    mergeTaskResults, validBotId,
+    mergeTaskResults, validBotId, protectWorkspaceBindings,
     normalizePrimary() {},
     store: { save(state) { if (!writable) return { ok: false, message: 'fixture write failed' }; saved.push(copy(state)); return { ok: true }; },
       ensureSpace(id) { ensured.push(id); } },

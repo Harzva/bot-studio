@@ -5,6 +5,7 @@
 const { exportBot } = require('./fleet');
 const { effectiveBotPermissions } = require('./bot-permissions');
 const { sanitizeHost } = require('./bot-directory-context');
+const { validatePortableProfile } = require('./agent-workspace-portable');
 
 const SCHEMA = 'openbot.meta-profile/1';
 const MAX_BOTS = 500;
@@ -19,7 +20,7 @@ const PREF_ENUMS = { chatHistorySide: ['left', 'right'], companionMode: ['quiet'
   view: ['chat', 'space', 'board'], boardLayout: ['grid', 'stack'] };
 const BOT_FIELDS = ['id', 'name', 'title', 'section', 'avatar', 'color', 'persona', 'model',
   'providerId', 'harness', 'temperature', 'skills', 'agent', 'toolsEnabled', 'containerEnabled',
-  'channels', 'bindingHint', 'originHost'];
+  'channels', 'bindingHint', 'originHost', 'agentWorkspaceProfile'];
 
 const plain = value => !!value && typeof value === 'object' && !Array.isArray(value) &&
   [Object.prototype, null].includes(Object.getPrototypeOf(value));
@@ -96,6 +97,13 @@ function bot(value) {
     if (own(value.agent, 'model') && (typeof value.agent.model !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}$/.test(value.agent.model))) fail('执行 Agent 模型无效');
   }
   bool(value.toolsEnabled, '屏幕权限'); bool(value.containerEnabled, '容器权限');
+  if (own(value, 'agentWorkspaceProfile')) {
+    validatePortableProfile(value.agentWorkspaceProfile);
+    if (!value.agent || value.agent.id !== value.agentWorkspaceProfile.agentId || value.agent.transport !== 'cli' || value.toolsEnabled ||
+      (value.agent.model || null) !== value.agentWorkspaceProfile.model) {
+      fail('智能体工作空间期望配置与执行器不一致');
+    }
+  }
   array(value.channels, 30, '渠道'); value.channels.forEach(channel => id(channel, 64, '渠道')); unique(value.channels, '渠道');
   if (own(value, 'bindingHint')) binding(value.bindingHint);
   if (own(value, 'originHost')) origin(value.originHost);
@@ -216,6 +224,7 @@ function exportProfile(state, configData, opts = {}) {
     if (own(raw, 'executionLocation') || own(raw, 'nodeHostId')) selected.bindingHint = {
       executionLocation: raw.executionLocation || 'unknown', nodeHostId: raw.nodeHostId || null };
     if (own(raw, 'originHost')) selected.originHost = sanitizeHost(raw.originHost);
+    if (own(raw, 'agentWorkspaceProfile')) selected.agentWorkspaceProfile = validatePortableProfile(raw.agentWorkspaceProfile);
     bot(selected); // Check first: legacy sanitization must not silently truncate.
     const cleaned = exportBot({ ...selected, channels: {}, files: [], memory: {}, messages: [] }, 'config');
     const result = {};
@@ -274,6 +283,7 @@ function planImport(profile, currentState, currentConfigData, opts = {}) {
       const mapped = uniqueId(value.id, botIds, 80); botIds.add(mapped); botIdMap[value.id] = mapped;
       const imported = clone(value);
       delete imported.bindingHint;
+      if (value.agentWorkspaceProfile) imported.agentWorkspaceNeedsSetup = true;
       imported.id = mapped; imported.name = uniqueName(value.name, names); names.add(imported.name);
       imported.providerId = providerIdMap[value.providerId];
       imported.executionLocation = 'local'; imported.nodeHostId = '';
@@ -286,6 +296,9 @@ function planImport(profile, currentState, currentConfigData, opts = {}) {
       for (const channel of value.channels) if (!report.channelTypes.includes(channel)) report.channelTypes.push(channel);
       if (value.harness && !report.harnessesRequired.some(item => item.id === value.harness)) report.harnessesRequired.push({ id: value.harness, known: ['dsh', 'pi', 'legacy'].includes(value.harness) });
       if (value.agent && !report.agentsRequired.some(item => item.id === value.agent.id && item.transport === value.agent.transport)) report.agentsRequired.push({ id: value.agent.id, transport: value.agent.transport });
+    }
+    if (profile.bots.some(value => value.agentWorkspaceProfile)) {
+      state.agentWorkspaceRevision = (Number.isSafeInteger(currentState.agentWorkspaceRevision) && currentState.agentWorkspaceRevision >= 0 ? currentState.agentWorkspaceRevision : 0) + 1;
     }
     if (!state.shared) state.shared = { skills: [], files: [] };
     if (!Array.isArray(state.shared.skills)) state.shared.skills = [];

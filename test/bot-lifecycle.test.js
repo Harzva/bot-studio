@@ -4,13 +4,14 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 const { TaskBoard, newTask } = require('../src/tasks');
+const { sessionBotId } = require('../src/agent-workspace-binding');
 
 const turn = () => new Promise(resolve => setImmediate(resolve));
 function helpers(board, state, extras = {}) {
   const source = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
   const start = source.indexOf('\nfunction cancelInvalidToolRuns('), end = source.indexOf('\nfunction changeScreenControl(', start);
   return vm.runInNewContext(source.slice(start, end) + '\n({replaceCurrentState, assertTaskBot});', {
-    board, currentState: state, streams: new Map(), toolRuns: new Map(), healthChecks: new Map(), agentRuntime: null, console: { warn() {} }, ...extras
+    board, currentState: state, streams: new Map(), toolRuns: new Map(), healthChecks: new Map(), agentRuntime: null, sessionBotId, console: { warn() {} }, ...extras
   });
 }
 

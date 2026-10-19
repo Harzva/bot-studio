@@ -10,15 +10,16 @@ const SHA = /^[a-f0-9]{64}$/;
 const COMMIT = /^[a-f0-9]{40}$/;
 const LIMIT = 8 * 1024 * 1024;
 const APPROVED = Object.freeze({
-  id: 'openbot-native-ui-20261020-bot-directions',
-  uiSourceCommit: '21797d6f94870a3d1c6f25c1bbb7f93c8e11debf',
+  id: 'openbot-native-ui-20261020-agent-workspace',
+  uiSourceCommit: '093dbfca8463c2f65413c8860cb66783d07f352c',
   kernelSourceCommit: 'b421d7fe951be878a0dc5c36244b0ede1b35930d',
-  installedSourceSha256: '36bea13fbcc34b2fd66b57a4ccc75fa8b1bbb3878066362e5a5e26c4db98be30'
+  installedSourceSha256: '07967d738ad03592b45ee7a945b0a7251f6daee160965b61394b135dc2fd81bb'
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
 const FILES = Object.freeze([
   'src/board-layout.js',
+  'renderer/openbot-agent-workspace.js', 'renderer/openbot-agent-workspace.css',
   'renderer/assets/openbot-icon.png', 'renderer/assets/openbot-icon.svg',
   'renderer/assets/openbot-mark-ink.svg', 'renderer/assets/openbot-mark-white.svg',
   'renderer/assets/openbot-mark.png', 'renderer/assets/openbot-mark.svg',

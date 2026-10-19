@@ -28,6 +28,7 @@ const model = role => 'owned-dsh-native-' + role;
 const marker = role => 'OWNED_DSH_NATIVE_' + role.toUpperCase();
 const reply = role => 'Native framework reply for ' + role + '.';
 const checks = [], requests = [], errors = [], externalRequests = [], screenshots = [], profiles = [];
+const teardown = [];
 let app, page, origin, identity, health, failure, appClosed = false;
 fs.mkdirSync(output, { recursive: true });
 fs.mkdirSync(data, { recursive: true, mode: 0o700 });
@@ -93,6 +94,99 @@ function seed() {
     orgMinimal: false, showProgress: true, shared: { files: [], skills: [] } }).ok, true);
 }
 
+async function close() {
+  if (!app) return;
+  const closing = app, child = closing.process(); app = null; page = null;
+  const startedAt = Date.now();
+  const lifecycleFile = path.join(output, 'quit-' + child.pid + '.jsonl');
+  const entry = { pid: child.pid, graceful: false, method: 'scheduled-app-quit-and-detached-test-debuggers',
+    lifecycleFile: path.basename(lifecycleFile), processSignalSent: false };
+  teardown.push(entry);
+  const exited = new Promise(resolve => {
+    if (child.exitCode !== null || child.signalCode !== null) resolve({ code: child.exitCode, signal: child.signalCode });
+    else child.once('exit', (code, signal) => resolve({ code, signal }));
+  });
+  let timer;
+  try {
+    entry.activeHandleTypesBeforeQuit = await closing.evaluate(() =>
+      (process._getActiveHandles?.() || []).map(handle => handle?.constructor?.name || 'unknown').sort());
+    // Playwright 1.62.1 waits for its Runtime.evaluate(app.quit()) reply before
+    // closing the Node debugger and leaves Chromium's debugger attached. With
+    // Electron 44 the App can emit quit yet the owned process stays alive at
+    // "Debugger ending". After ACK, detach the test Node client, close its
+    // inspector server from the scheduled callback, and request normal quit.
+    // Detach Chromium only after the real quit event. Never signal/app.exit.
+    // This private compatibility seam is deliberately pinned and shape-checked.
+    const playwrightVersion = require('playwright-core/package.json').version;
+    const implementation = closing._connection?.toImpl?.(closing);
+    const nodeSocket = implementation?._nodeConnection?._transport?._ws;
+    const browserSocket = implementation?._browserContext?._browser?._connection?._transport?._ws;
+    if (playwrightVersion !== '1.62.1' || typeof nodeSocket?.terminate !== 'function' || typeof browserSocket?.terminate !== 'function') {
+      throw new Error('Playwright teardown transport changed; review the pinned Electron debugger detach adapter');
+    }
+    entry.playwrightVersion = playwrightVersion;
+    entry.quitRequest = await closing.evaluate(({ app }, file) => {
+      const fs = process.getBuiltinModule('node:fs');
+      const inspector = process.getBuiltinModule('node:inspector');
+      const record = (event, code) => fs.appendFileSync(file, JSON.stringify({ event, at: Date.now(), ...(code == null ? {} : { code }) }) + '\n');
+      for (const event of ['before-quit', 'will-quit', 'quit']) app.on(event, (_event, code) => record(event, code));
+      setTimeout(() => {
+        // Closing inspector with its own live client can block. The parent
+        // detaches that client after this evaluation's ACK and before this timer.
+        record('node-inspector-server-close-start');
+        inspector.close();
+        if (inspector.url() !== undefined) throw new Error('Owned inspector server did not close');
+        record('node-inspector-server-closed');
+        record('scheduled-app-quit'); app.quit();
+      }, 500);
+      return { scheduled: true, delayMs: 500, closesTestInspectorServer: true };
+    }, lifecycleFile);
+    assert.equal(entry.quitRequest.scheduled, true);
+    nodeSocket.terminate();
+    entry.testDebuggerSocketsDetached = ['node'];
+    // Chromium must stay attached until the normal product quit event: dropping
+    // both sockets before before-quit runs can race Electron's own teardown.
+    // The file is written by the actual App lifecycle, not a fabricated flag.
+    await until(() => {
+      if (!fs.existsSync(lifecycleFile)) return false;
+      return fs.readFileSync(lifecycleFile, 'utf8').split('\n').filter(Boolean).map(JSON.parse).some(event => event.event === 'quit');
+    }, 'normal App quit before Chromium debugger detach', 45000);
+    entry.appQuitObservedBeforeChromiumDetach = true;
+    browserSocket.terminate();
+    entry.testDebuggerSocketsDetached.push('chromium');
+    const outcome = await Promise.race([exited, new Promise(resolve => {
+      timer = setTimeout(() => resolve(null), 45000); timer.unref();
+    })]).finally(() => clearTimeout(timer));
+    entry.exitCode = child.exitCode; entry.signalCode = child.signalCode;
+    entry.durationMs = Date.now() - startedAt;
+    entry.lifecycle = fs.existsSync(lifecycleFile) ? fs.readFileSync(lifecycleFile, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse) : [];
+    if (!outcome) throw new Error('Owned isolated Electron failed graceful shutdown after debugger detach');
+    assert.equal(outcome.code, 0, 'owned App must actually exit successfully');
+    assert.equal(outcome.signal, null, 'owned App exit must not be caused by a process signal');
+    assert(entry.lifecycle.some(event => event.event === 'node-inspector-server-closed'), 'the owned Node inspector server must be closed before quit');
+    assert(entry.lifecycle.some(event => event.event === 'before-quit'), 'normal product before-quit cleanup must run');
+    assert(entry.lifecycle.some(event => event.event === 'will-quit'), 'normal product cleanup must reach will-quit');
+    assert(entry.lifecycle.some(event => event.event === 'quit'), 'normal product cleanup must reach quit');
+    // Process exit is already proved. Public cleanup now only releases the
+    // collocated Playwright context; it cannot be mistaken for exit evidence.
+    await closing.close();
+    entry.playwrightContextClosedAfterExit = true;
+    entry.graceful = true;
+  } catch (error) {
+    entry.error = error.message;
+    entry.exitCode = child.exitCode; entry.signalCode = child.signalCode;
+    entry.durationMs = Date.now() - startedAt;
+    entry.lifecycle = fs.existsSync(lifecycleFile) ? fs.readFileSync(lifecycleFile, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse) : [];
+    // Failure cleanup is limited to this launch's owned fixture process. It is
+    // always recorded as failed, never converted to a successful graceful quit.
+    if (child.exitCode === null && child.signalCode === null) {
+      entry.forcedFailureCleanup = true; entry.processSignalSent = true; child.kill('SIGKILL');
+      await exited;
+      entry.failureCleanupExitCode = child.exitCode; entry.failureCleanupSignalCode = child.signalCode;
+    }
+    throw error;
+  }
+}
 async function launch() {
   const env = { ...process.env };
   for (const key of Object.keys(env)) if (/^(OPENBOT_|GROKBOT_)/.test(key) || /API_KEY|API_BASE|BASE_URL|TOKEN|SECRET|PASSWORD/.test(key)
@@ -222,16 +316,20 @@ async function capture(name) { await page.screenshot({ path: path.join(output, n
     retained.ok === false && /自定义 DSH/.test(retained.message) && exportedCount() === beforeExports);
 })().catch(error => { failure = { message: error.message, stack: error.stack }; console.error(error.stack); }).finally(async () => {
   if (page && failure) await page.screenshot({ path: path.join(output, 'failure.png') }).catch(() => {});
+  // All model replies and assertions have settled. Close only this parent's
+  // owned fixture gateway before asking the App to quit, so its idle test
+  // connections cannot outlive the completed model calls during teardown.
+  if (server.listening) { server.closeIdleConnections(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
   if (app) {
-    try { await app.close(); appClosed = true; }
+    try { await close(); appClosed = true; }
     catch (error) { if (!failure) failure = { message: error.message }; }
   }
-  if (server.listening) { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
-  if (!app || appClosed) fs.rmSync(owned, { recursive: true, force: true });
+  if (appClosed && !failure) fs.rmSync(owned, { recursive: true, force: true });
   fs.writeFileSync(path.join(output, 'dsh-native-verification.json'), JSON.stringify({ schema: 1, ok: !failure,
     version: pkg.version, identity, passed: checks.length, checks, requests, profiles,
     health: health ? { ok: health.ok, status: health.health?.status } : null,
-    errors, externalRequests, screenshots, temporaryProfileRemoved: !fs.existsSync(owned), failure,
+    errors, externalRequests, screenshots, teardown, temporaryProfileRemoved: !fs.existsSync(owned),
+    retainedFailureFixtures: failure && fs.existsSync(owned) ? owned : null, failure,
     fixture: 'Actual isolated Electron/preload/IPC/composer/health execution against an owned SSE/JSON loopback gateway. File-manager reveal is explicitly stubbed; actual Meta Profile IPC is exercised. No actual provider credentials, installed App replacement, user data changes, screen inputs or visual judgment.' }, null, 2) + '\n');
   console.log(checks.length + ' checks; evidence ' + output);
   process.exitCode = failure ? 1 : 0;

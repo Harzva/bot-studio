@@ -1308,3 +1308,16 @@ scripts/org-memory.js提供明确私有--home的init/write/query/organization命
 pre-DSH与合DSH后的npm test均941核心+39补充+48专项通过，最终专项包含纯模块、真实私有目录/多CLI进程、来源/共享/撤权、故障与锁边界；没有删减断言或付费模型请求。UI68资源/1inline守卫、diff-check和25本地文档链接通过，独立复核关键问题封闭。新核只改3个新src与1个新CLI，DSH原生产文件相对72d未改，package除测试脚本外精确一致。候选source0a5a9a83d8fe91496e1900b50b4adcad30cc88cf5235e9013163cae290378d92；这是未安装候选，不是App源码摘要。
 
 证据work/native-mainline-evidence/20261020-org-memory-core/verification.json与npm-test*.log；使用说明org-memory-core.md。最终只读App观测仍0.10.0，安装/生产服务/默认资料不动，不抢DSH/agent-workspace推广窗口、不占新App版本、不推GitHub。下一步按隔离闸门合届时最新已安装底座，再由现有会话/上下文/任务/原生入口集成；本候选不能整树覆盖其他线。root、organization worker、memory worker、只读reviewer所有权归档后全部释放。
+
+
+## 2026-10-20：AGENT-WORKSPACE 原生完整接入
+
+用户要求完成此前独立模块的实际产品接入。本轮从已安装0.9.9 Meta Profile fe1ad9f/source07967d在隔离native-agent-workspace继续；保留原生方向头像UI、配置迁移和现有Bot资料。模块放src/agent-workspace随原生source fingerprint/快照分发；直接复用当前agents.js，未引入外部依赖或复制CodexHost LGPL源码。
+
+一键接入和管理复用原智能体入口；工作空间Bot固定本机安装/登录上下文，模型/强度来自Codex官方只读目录，额度与reset分别保留窗口/来源/时间。其他CLI未接额度接口的如实未知。唯一LocalExecutionHost native边界统一接聊天、任务/主脑派单、Telegram和health，保留各入口的可信cwd/审批/取消/输出限制/原guard；显式换agent/ACP/browser入队拒绝。机器绑定由主进程持有，独立revision防陈旧renderer删除新Bot或切API/远端绕额度；新session key解析和reset跟随宿主Bot。
+
+兼容Meta Profile：只携带安全期望配置，迁移后需用户明确重新绑定，不带原宿主实例、paths/HOME/凭据/额度/会话。重绑保留宿主Bot身份与原资料，验证实际安装和模型支持；未完成前封闭执行。构建临时目录按已核Packager机制隔离，避免并行打包互删stage。
+
+初轮源码实际Electron11项与7图通过，真实本地CLI夹具验证模型/强度/聊天files目录/任务work目录、停止、额度耗尽不spawn及重启；外部模型/HTTP/renderer异常0。模块与兼容专项单列后续最终回执，不与核心941计数相加。首次核心934/941的7项为原VM测试未注入新边界helper，已保留原断言并补依赖注入，相关6+8+13组重验通过。原始失败日志保留在本轮E。
+
+本条为实现检查点；最终包、安装与并行主线核对以agent-workspace-verification.json及本轮证据回执为准，不把源码通过当安装成功。N/Android/Hub/其他右栏/DSH/desktop-pins工作树未改；没有发布公网或部署生产服务。

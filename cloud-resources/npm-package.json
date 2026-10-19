@@ -1,7 +1,7 @@
 {
   "name": "openbot",
   "productName": "OpenBot",
-  "version": "0.10.0",
+  "version": "0.10.1",
   "description": "OpenBot - local AI bots, private workspaces and task execution",
   "main": "main.js",
   "license": "MIT",
@@ -75,7 +75,9 @@
     "test:chat-history-media": "node --test test/chat-history-media.test.js && node test/chat-history-media.e2e.js",
     "test:bot-interactions": "node --test test/bot-interactions.test.js && node test/bot-interactions.e2e.js",
     "test:meta-profile": "node --test test/meta-profile.test.js test/meta-profile-transaction.test.js test/meta-profile-host.test.js test/meta-profile-cli.test.js",
-    "test:meta-profile-app": "node test/meta-profile.e2e.js"
+    "test:meta-profile-app": "node test/meta-profile.e2e.js",
+    "test:agent-workspace": "node --test test/agent-workspace-*.test.js",
+    "test:agent-workspace-ui": "node test/agent-workspace.e2e.js"
   },
   "devDependencies": {
     "@electron/packager": "^20.3.0",

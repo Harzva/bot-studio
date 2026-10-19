@@ -1,7 +1,7 @@
 {
   "name": "openbot",
   "productName": "OpenBot",
-  "version": "0.10.0",
+  "version": "0.10.1",
   "description": "OpenBot - local AI bots, private workspaces and task execution",
   "main": "main.js",
   "license": "MIT",
@@ -76,6 +76,8 @@
     "test:bot-interactions": "node --test test/bot-interactions.test.js && node test/bot-interactions.e2e.js",
     "test:meta-profile": "node --test test/meta-profile.test.js test/meta-profile-transaction.test.js test/meta-profile-host.test.js test/meta-profile-cli.test.js",
     "test:meta-profile-app": "node test/meta-profile.e2e.js",
+    "test:agent-workspace": "node --test test/agent-workspace-*.test.js",
+    "test:agent-workspace-ui": "node test/agent-workspace.e2e.js",
     "test:org-memory": "node --test test/organization-scopes.test.js test/scoped-memory-core.test.js test/org-memory-store.test.js test/org-memory-cli.test.js"
   },
   "devDependencies": {
