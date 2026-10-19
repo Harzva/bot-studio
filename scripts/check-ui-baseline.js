@@ -10,10 +10,10 @@ const SHA = /^[a-f0-9]{64}$/;
 const COMMIT = /^[a-f0-9]{40}$/;
 const LIMIT = 8 * 1024 * 1024;
 const APPROVED = Object.freeze({
-  id: 'openbot-native-ui-20261019-history-motion',
-  uiSourceCommit: '262fc8b58a3f9e5e1f6f526a6f0155fa32d9c439',
+  id: 'openbot-native-ui-20261019-file-viewer',
+  uiSourceCommit: '9dfe81934ef50d75ca0d0fe6f0d709d968a0301d',
   kernelSourceCommit: 'b421d7fe951be878a0dc5c36244b0ede1b35930d',
-  installedSourceSha256: 'a0d26c180d91c752946ea5573174062c2c1a180bf8acc5c65a4e73bb96beb69b'
+  installedSourceSha256: '7f6a5584f4843727d1d61d3fcc6f84a607bfb0cc3d78ff031a845f6ad029d878'
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
@@ -23,11 +23,13 @@ const FILES = Object.freeze([
   'renderer/assets/openbot-mark-ink.svg', 'renderer/assets/openbot-mark-white.svg',
   'renderer/assets/openbot-mark.png', 'renderer/assets/openbot-mark.svg',
   'renderer/delegation-graph-view.js', 'renderer/desktop-pet.css', 'renderer/desktop-pet.html', 'renderer/desktop-pet.js',
+  'renderer/file-viewer.css', 'renderer/file-viewer.html', 'renderer/file-viewer.js',
   'renderer/openbot-avatars.css', 'renderer/openbot-avatars.js', 'renderer/openbot-board.css', 'renderer/openbot-board.js',
   'renderer/openbot-brain-view.js', 'renderer/openbot-brain.js', 'renderer/openbot-brand.js', 'renderer/openbot-canvas.js',
   'renderer/openbot-characters.js', 'renderer/openbot-chat-layout.css', 'renderer/openbot-chat-layout.js',
   'renderer/openbot-cloud.css', 'renderer/openbot-cloud.js', 'renderer/openbot-companion.css', 'renderer/openbot-companion.js',
-  'renderer/openbot-dialogs.js', 'renderer/openbot-icons.js', 'renderer/openbot-inspector.js', 'renderer/openbot-macos.css',
+  'renderer/openbot-dialogs.js', 'renderer/openbot-file-cards.css', 'renderer/openbot-icons.js', 'renderer/openbot-inspector.js',
+  'renderer/openbot-macos.css', 'renderer/openbot-markdown.js',
   'renderer/openbot-office.css', 'renderer/openbot-presence.js', 'renderer/openbot-produce-characters.js',
   'renderer/openbot-quiet-ui.css', 'renderer/openbot-settings.css'
 ]);
