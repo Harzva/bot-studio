@@ -125,7 +125,7 @@
       "track": "B1/B3",
       "priority": "P1",
       "size": "S",
-      "status": "doing",
+      "status": "done",
       "dependsOn": [],
       "acceptance": "贾维斯状态行能看到本轮动作预算与剩余；发车前给出「大概还要花多少」的量级或明说估不出；预算耗尽时停止新增动作并说明。",
       "ref": "docs/todo.md#B1-形态本身",
@@ -137,7 +137,15 @@
           "text": "预算行与 budget-state 事件已通（状态行见 1/24），下一片做发车前的花费量级"
         }
       ],
-      "updatedAt": "2026-10-19T05:47:45.451Z"
+      "updatedAt": "2026-10-19T05:47:45.451Z",
+      "evidence": [
+        "单元 905/905",
+        "test:computer-use 26/26",
+        "浏览器冒烟 148/148",
+        "test:chat-layout 16/16",
+        "docs/usage.md"
+      ],
+      "completedAt": "2026-10-19T05:52:26.676Z"
     },
     {
       "id": "group-drag",
