@@ -1,6 +1,6 @@
 # OpenBot 系统级 Memory
 
-状态：2026-10-20，M0 有界空间文字路径已随本机0.10.2同路径安装，包含四种权限域、独立群聊/私聊及显式记忆管理，见[桌面边界](org-workspaces-desktop.md)和[安装验收](org-workspaces-verification.json)。本文其余部分定义系统契约与后续接线目标；完整系统服务、旧资料迁移、自动学习与 Hy-Memory provider 尚未实现。实际安装来源继续以工作区 `OPENBOT-CURRENT.md` 为准。
+状态：2026-10-20，M0 有界空间文字路径从0.10.2起已在本机安装，包含四种权限域、独立群聊/私聊及显式记忆管理，见[桌面边界](org-workspaces-desktop.md)和[安装验收](org-workspaces-verification.json)。本文其余部分定义系统契约与后续接线目标；完整系统服务、旧资料迁移、自动学习与 Hy-Memory provider 尚未实现。实际安装来源继续以工作区 `OPENBOT-CURRENT.md` 为准。
 
 ## 系统归属
 

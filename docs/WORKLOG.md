@@ -1437,3 +1437,21 @@ AGENT-WORKSPACE组合冻结：初候选1c27c25e已通过workspace12/Meta13与Lun
 最终运行source fa70b9da00d2cb8c29393ff128f2dee3e8e152c4ccdd502eb40acf0da446470d：113专项、核心941+45、53智能体旧回归、受控15、真实7全部过（交集不累加）；最终Kimi聊天与TaskBoard各一个真实nonce模型任务，绑定/bin/files与work目录、同Bot回写/completed2及完整重启不重放均经真实UI+被动runtime观察器核实。实际Codex耗尽0 native调用，不计推理成功；Kimi额度及模型/强度切换仍unknown。两组最终App各两次正常quit0/null、无强杀，profiles清理，Luna接受最终6图，无renderer异常；renderer无HTTP不等于CLI无网络，未测CLI内部重试/计费请求数。整个真实验证阶段4次native尝试（保留r1/r2，最终轮2次）；r2因/var别名比较误报，改双边realpath后闭环通过。
 
 初并行核心940/941为Telegram模拟超时，42原断言独立复验过；临时包装误将字符串结果当对象导致exit1单列保留，最终仓库原生npm入口串行941+45且实际exit0。运行源码最终未漂移。完整新回执agent-workspace-closed-loop-verification.json和说明agent-workspace-closed-loop.md；私有E=work/native-mainline-evidence/20261020-agent-workspace-closed-loop保留所有原件/真实脚本/证据SHA，不能将失败覆盖成成功。测试期间ORG已安装正式0.10.2/source de16348...，逐核5运行文件仍与原b3d1e33一致，未包含本轮优化和Kimi修复；本轮未启动/退出/替换canonical或写默认OpenBot资料，安装态闭环仍待最新组合合入验包与统一推广，不冒称已安装。
+
+## ORG-PROFILE 0.10.3 离线迁移修复与安装收尾（2026-10-20）
+
+从已安装0.10.2的a22d57b继续，首先修正organization-workspaces、scoped-memory仍写未安装的说明，以及Meta Profile配置迁移与组织身份限制。只读复核进一步发现离线`import-profile`没有走已有组织guard，可在组织已初始化后切换全局主脑；仅改说明不能完成收尾。产品提交3cbce1c89d9c280b14f2e3d5e3866cf2bc529c09复用assertOrgWorkspaceCompatibility，分别在成功预览前和确认后实际commitProfile前检查，原writer-lock的finally保持；没有另造权限层/运行时或修改旧Node/Fleet其他写路径。组织初始化即冻结主脑，空组织也检查；保留主脑的合法配置导入继续成功。完整组织导出/导入仍未支持，不把配置迁移宣传成环境/记忆迁移。
+
+- 新增9个真实子CLI回归：未修复的基线选定项2过7失败，固定后CLI/组织guard28通过、Meta Profile95通过、相关集成86通过。预览后组织变化使用确定性自有stdout hook，强断言完整目标快照；补强后单项1/1重验。各组有交集，不累加，旧0.10.2全量结果仅保留为历史。基线记录为所选原始工具transcript，不冒称完整raw运行日志。两项独立静态复核无阻碍。
+- 实际最终包使用自己的Electron和ASAR入口执行CLI7/7；组织UI21/21、Meta UI13/13通过，7次测试App均正常exit0/null、renderer异常0。仅组织6次自有回环模型响应，无外部付费模型/真实用户任务。Luna接受5张最终包图、2张真实默认资料图和普通启动图；原生图有不遮挡内容的紫色悬浮胶囊，来源未确认，不据此改他人UI。
+- 运行输入188项中只改变node/index.js和4份版本文件；所有renderer/其他内核输入保持，UI72资源/1inline与SHA3949981c1671e89c8b203215954a9814bc012ad34e0eed10aae9061fd88f8703一致。620生产包/66977物理依赖文件逐字与0.10.2相同。实际源码37f46f60428e65c0cd20cd24115472c82f99579a6236f449bb1a472f8ca233af，ASAR f9e3f32b406a11fc3b9cb60377406ee1f8eadde4d59dfae8831a54865b24f846，builtAt2026-10-19T19:53:42.250Z；版本号本身不作为身份依据。
+
+已同路径覆盖/Users/mac/Applications/OpenBot.app到0.10.3。升级前原生正常quit，后续UI观察曾见旧版被再次激活为新PID；最终重新选择正常退出后核主进程实际消失才安装，没有发送强杀信号，也不把首次无窗口当退出证明。完整私有备份Application Support/OpenBot Backups/20261020040703-org-profile-closeout：双home115/77条目、76/53文件manifest一致。保留旧0.10.2完整ZIP并核其原ASAR，真实默认运行证明通过后才移除本轮rollback bundle。
+
+真实资料验证保留原5Bot全部原对象字段、8消息、权限/显示偏好和凭据字节，savedAt安全不倒退；实际智能体库存5安装/0绑定，Meta/24应用/交互显示偏好/组织入口可见。未打开新组织入口初始化、接入本机CLI、触发模型/任务/onboard/额度刷新；实际DSH资料目录原本不存在，不虚称迁移了真实DSH会话。验证进程正常exit0/null、关闭测试Inspector并走产品quit生命周期；随后原生普通启动AX已见v0.10.3/canonical URL，PID69628/parent1/exact无args或debug为该次观测，App保持可用。
+
+只读DMG挂载核ASAR/完整源码/物理解包/签名后已卸载，最终交付work/native-mainline-evidence/20261020-org-profile-closeout/final-artifacts/OpenBot-0.10.3-3cbce1c-arm64.dmg，SHA295955cefe1ff6946a95055c5834e51dc57e21310eeef5cd95558ff203998848。为本地ad-hoc预览，未公证/公开发布。独立安装审计与最终状态见org-profile-closeout-verification.json；保留首轮审计和所有失败记录，不通过删断言掩盖并行候选注册。
+
+磁盘紧张时仅清自己已完成且字节核实的source快照/DMG stage及上一轮冗余候选App阶段，旧完整App仍在已验DMG，所有回执/用户备份保留；未清其他线产物。本轮owned临时clone能力探针返回ENOSYS并清理探针，正式安装沿用已验ditto，不声称采用clone。0.10.4 agent-workspace集成候选由另一线负责且已合入3cb补丁；本轮不覆盖其产物/WIP，也不把它当本次正式安装。无GitHub推送、生产Node/Hub/微信/手机部署，原始用户截图/备份/AX/私有交接不入公开树。后续须读CURRENT并窄合当前组合；组织M1/M3、自动学习、CLI/Computer Use空间执行、完整组织迁移等仍未完成。
+
+最终11份交付说明核129个本地链接/锚点与代码围栏通过，独立文档复核接受，diff-check/UI72与188运行输入source37f46f60保持。当前App与并行下一版候选各有准确来源，最终系统注册终审单列记录，不将候选误写成第二个正式安装。

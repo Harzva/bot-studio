@@ -4,7 +4,7 @@
 
 ## 当前入口与收尾状态（2026-10-20）
 
-当前本机已沿原路径安装0.10.2，冻结产品 `1261224`，继承 agent-workspace `6943df4`/交付记录 `b3d1e33`、默认 DSH `72d2125` 与系统 Memory 契约 `47431bd`。M0独立空间文字、群私聊与四域显式记忆管理已验收；默认5个Bot、8条消息、凭据和偏好保留，普通启动已核对版本。实际包与安装细节见[回执](org-workspaces-verification.json)。本轮没有推送GitHub、公开发布0.10.2或更新生产服务。后续开发/推广先回读工作区 `OPENBOT-CURRENT.md` 与 `OPENBOT-COORDINATION.md`，再核对真实App及新主线。
+当前本机已沿原路径安装0.10.3，冻结产品 `3cbce1c`，继承 agent-workspace `6943df4`/交付记录 `b3d1e33`、默认 DSH `72d2125` 与系统 Memory 契约 `47431bd`。M0独立空间文字、群私聊与四域显式记忆管理已验收；默认5个Bot、8条消息、凭据和偏好保留，普通启动已核对版本。实际包与安装细节见[补丁回执](org-profile-closeout-verification.json)，原M0文字闭环见[0.10.2回执](org-workspaces-verification.json)。本轮没有推送GitHub、公开发布0.10.3或更新生产服务。后续开发/推广先回读工作区 `OPENBOT-CURRENT.md` 与 `OPENBOT-COORDINATION.md`，再核对真实App及新主线。
 
 | 交付 | 本轮确认的状态 | 入口 |
 | --- | --- | --- |
