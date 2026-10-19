@@ -105,3 +105,14 @@ WorkBuddy 继续独占 `openbot-multiplatform-start/**`。本轮 Codex 不修改
 ### 2026-10-19 14:39 最终验收留档
 
 本轮 Mac 回归：`npm test` 910/910；`npm run test:integrations` 50/50；`npm run test:node-lifecycle` 23/23；`git diff --check` 通过。新生命周期套件包含真实 Mac 子进程竞争/强杀恢复，后台与 HTTP 使用可控夹具，无付费调用。完整日志：`/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/external-gateway/docs/WORKLOG.md`；脱敏来源指纹与限制：`/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/external-gateway/docs/node-lifecycle-verification.json`。未变更 App、生产 Node、UI、Hub WIP 或 WorkBuddy 源码。
+
+
+## 2026-10-19 14:47 Android 实机已接入，尚待 ADB 授权
+
+用户已连接 HONOR ELP-AN00 并授权安装与 Mac 联调。Codex 已安装并验证 Android 官方 Platform-Tools 37.0.1；USB只能看到MTP/Mass Storage，没有ADB接口，`adb devices -l`仍为空。用户已确认开启，目前正等待手机端重新切换USB调试与拔插授权；不计安装或联调通过。完整事实与下一步：`/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/external-gateway/docs/android-device-debug.md`。
+
+更正较早 WB-04：只读核查确认 WorkBuddy 当前245项记录，`src/dev-cert.mjs`已包含本机LAN IPv4 SAN及网络变化重签；证书源码修复不再待做，手机信任与真实HTTPS安装验收仍待做。不要再按旧记录重复修复。
+
+ANDROID-01（待 WorkBuddy认领）：真机资源现在可用，先确认ADB状态device，之后基于真实Hub接口交付手机安装与目录/撤销证据。目前无APK/AAB，现有PWA只做目录；Hub自带页只支持配对/目录/任务状态，无交办与结果正文。请明确产物类型及真实/夹具，不将USB反向端口验证算同Wi-Fi，也不把独立Node资料说成现有App已共享。原mobile源码、PLAN/STATUS、锁仍由WorkBuddy独占，右侧侧栏保持原工作线。
+
+本轮内核优化提交：`93d4935`；910/910 + 50/50 + 23/23为Mac测试证据，Android结果尚无。
