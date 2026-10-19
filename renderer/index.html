@@ -942,7 +942,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
     <p class="settings-auto-note" id="set-auto-note">偏好更改即时生效</p>
     </div>
     <div class="settings-panel" id="set-panel-apps" role="tabpanel" aria-labelledby="set-tab-apps" hidden>
-      <p class="apps-intro">连接常用的消息入口，把任务交给主 Bot。</p>
+      <p class="apps-intro">连接常用应用，把任务与资料交给主 Bot。</p>
       <p class="apps-target">桌面主 Bot <strong id="apps-primary-name"></strong></p>
       <p class="apps-empty" id="apps-empty" hidden>先创建并设置主 Bot，再连接应用。</p>
       <div class="apps-grid">
@@ -1155,7 +1155,9 @@ node integrations/channels/feishu.mjs run</code></pre>
 <div id="toast" role="status" aria-live="polite"></div>
 <span id="bot-name-help" class="ob-canvas-sr">名称最多 20 个字符。Enter 保存，Esc 取消；点击其他位置也会保存。名称不能为空。</span>
 
+<script src="../src/bot-directory-context.js"></script>
 <script src="../src/context.js"></script>
+<script src="openbot-app-catalog.js"></script>
 <script src="../src/delegation-graph.js"></script>
 <script src="../src/board-layout.js"></script>
 <script src="openbot-produce-characters.js"></script>
@@ -1193,6 +1195,14 @@ var COLOR_LABELS = ['蓝色','紫色','青色','橙色','粉色','绿色','红�
 var CH_LABEL = { telegram:'Telegram' };
 var CH_PLACEHOLDER = { telegram:'BotFather 分配的 Token' };
 var CTX = window.GrokContext;
+function modelContextOptions(bot){
+  var local=nodeInfo&&nodeInfo.local||{},host=local.executionHost||{},remote=nodeInfo&&nodeInfo.execution||{};
+  var hosts=[host];
+  if(remote.connected&&remote.host)hosts.push(Object.assign({},remote.host,{platform:remote.runtime&&remote.runtime.platform||remote.host.platform,connection:'remote'}));
+  return {directory:{bots:state.bots,primaryBotId:state.primaryBotId,hosts:hosts},
+    runtime:{runtimeId:local.runtime&&local.runtime.runtimeId,hostId:host.id,displayName:host.name,
+      platform:local.runtime&&local.runtime.platform||local.platform,executionLocation:'local',connection:'local'}};
+}
 var bridge = window.grokbot || null;
 if (bridge) document.getElementById('browser-demo-note').hidden = true;
 
@@ -2180,12 +2190,13 @@ function selectVisibleBot(id){
 }
 
 function headerBotSwitcher(){
-  if (state.view !== 'chat' || state.orgMinimal || state.bots.length < 2) return '';
+  if (state.view !== 'chat' || !state.orgMinimal || state.bots.length < 2) return '';
   var bots = state.bots.slice().sort(function(a,b){return a.id===state.primaryBotId?-1:b.id===state.primaryBotId?1:0;});
   return '<div id="header-bot-switcher" role="group" aria-label="切换机器人">'+bots.map(function(bot){
     var primary=bot.id===state.primaryBotId,selected=bot.id===state.activeId;
     var avatar=window.OpenBotAvatars ? window.OpenBotAvatars.markup(bot.avatar,safeColor(bot.color),{size:'list',active:selected}) : '<span class="avatar">'+esc(initial(bot.name))+'</span>';
-    return '<button type="button" class="header-bot-option" data-bot-id="'+esc(bot.id)+'" data-primary="'+primary+'" aria-pressed="'+selected+'" title="'+esc(bot.name)+(primary?' · 主 Bot':'')+'" aria-label="切换到 '+esc(bot.name)+(primary?'，主 Bot':'')+'">'+avatar+'</button>';
+    var action=primary?'回到主脑对话':'查看伙伴工作';
+    return '<button type="button" class="header-bot-option" data-bot-id="'+esc(bot.id)+'" data-primary="'+primary+'" aria-pressed="'+selected+'" title="'+esc(bot.name)+' · '+action+'" aria-label="'+action+'：'+esc(bot.name)+'">'+avatar+'</button>';
   }).join('')+'</div>';
 }
 
@@ -2260,6 +2271,12 @@ function renderHeader(){
       var option=event.target.closest('.header-bot-option');
       if (!option || !this.contains(option)) return;
       var id=option.dataset.botId;
+      if(state.orgMinimal&&id!==state.primaryBotId){
+        orgTab='bots';openOrgDrawer();
+        var worker=Array.prototype.find.call(document.querySelectorAll('[data-org-bot-open]'),function(button){return button.dataset.orgBotOpen===id;});
+        if(worker){worker.focus({preventScroll:true});worker.scrollIntoView({block:'nearest'});}
+        return;
+      }
       if (selectVisibleBot(id)){
         var target=Array.prototype.find.call(document.querySelectorAll('.header-bot-option'),function(button){return button.dataset.botId===id;});
         if (target){target.focus({preventScroll:true});target.scrollIntoView({block:'nearest',inline:'nearest'});}
@@ -2726,7 +2743,7 @@ function showNoEngineNotice(bot){
 }
 
 function startReal(bot, text){
-  var ctx = CTX.assemble(bot);
+  var ctx = CTX.assemble(bot,modelContextOptions(bot));
   bot.lastCtx = ctx.stats;
   var typing = state.showProgress === false || state.activeId !== bot.id ? null : appendTyping();
   var streamId = 'st_' + now().toString(36) + Math.random().toString(36).slice(2,5);
@@ -2851,7 +2868,7 @@ function stopStreamingFor(botId, silent){
 function maybeSummarize(bot){
   // 完成事件可能来自后台 bot；按该 bot 的 profile 判断，避免切换会话后漏掉摘要。
   if (!bot || !botLive(bot)) return;
-  var c = CTX.assemble(bot);
+  var c = CTX.assemble(bot,modelContextOptions(bot));
   if (!c.stats.needsSummary) return;
   var slice = bot.messages.slice(c.stats.covered, c.stats.splitAt)
     .filter(function(m){ return m.role === 'user' || m.role === 'bot'; })
@@ -4157,7 +4174,7 @@ function openContext(){
   if (!b) return;
   rememberFocus();
   if (moreMenuOpen){ modalFocus = $('#btn-more'); setMoreMenu(false, false); }
-  var c = CTX.assemble(b);
+  var c = CTX.assemble(b,modelContextOptions(b));
   var s = c.stats;
   $('#ctx-stats').innerHTML =
     '<div><span class="k">请求消息</span><span class="v">'+c.messages.length+'</span></div>'
@@ -5134,6 +5151,7 @@ function closeSettings(){
 }
 
 function renderAppConnections(){
+  if(window.OpenBotAppCatalog){var grid=$('#set-panel-apps .apps-grid');window.OpenBotAppCatalog.mount(grid);window.OpenBotAppCatalog.applyExistingLogos(grid);}
   var target=botById(state.primaryBotId),name=$('#apps-primary-name'),status=$('#apps-telegram-status'),button=$('#apps-telegram');
   if (!name || !status || !button) return;
   name.textContent=target?target.name:'尚未设置主 Bot';
@@ -5797,7 +5815,7 @@ function captureOrgDrawerView(drawer, body){
   if (!drawer || !body) return snapshot;
   var active = document.activeElement;
   if (!active || !drawer.contains(active)) return snapshot;
-  var focusAttrs = ['data-graph-task', 'data-graph-node', 'data-graph-relation', 'data-graph-edge-select', 'data-task-view', 'data-graph-open'];
+  var focusAttrs = ['data-org-bot-open', 'data-graph-task', 'data-graph-node', 'data-graph-relation', 'data-graph-edge-select', 'data-task-view', 'data-graph-open'];
   for (var i = 0; i < focusAttrs.length; i++){
     var attr = focusAttrs[i];
     if (active.hasAttribute(attr)){
@@ -5813,7 +5831,7 @@ function restoreOrgDrawerView(body, snapshot){
   if (snapshot.focus){
     // Keep the selector static and compare the dataset value directly. Task
     // ids are persisted data and must never become selector syntax.
-    var candidates = body.querySelectorAll('[data-graph-task], [data-graph-node], [data-graph-relation], [data-graph-edge-select], [data-task-view], [data-graph-open]');
+    var candidates = body.querySelectorAll('[data-org-bot-open], [data-graph-task], [data-graph-node], [data-graph-relation], [data-graph-edge-select], [data-task-view], [data-graph-open]');
     for (var i = 0; i < candidates.length; i++){
       if (candidates[i].getAttribute(snapshot.focus.attr) === snapshot.focus.value){
         target = candidates[i];

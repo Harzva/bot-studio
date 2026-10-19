@@ -172,7 +172,7 @@ async function noLatePreview(label) {
     await rail().locator('[aria-describedby="chat-history-preview"]').count() === 0;
 }
 async function selectBot(id) {
-  const button = page.locator('#header-bot-switcher .header-bot-option[data-bot-id="' + id + '"]');
+  const button = page.locator('#bot-list .bot-item[data-id="' + id + '"] .bot-select');
   await button.focus();
   await page.keyboard.press('Enter');
   await until(() => saved().activeId === id, 'Bot selected: ' + id);
@@ -315,7 +315,7 @@ async function run() {
   assert.equal(intact(), true, 'restore only the explicit owned snapshot text fixture');
 
   await closePreview();
-  await page.locator('#header-bot-switcher .header-bot-option[data-bot-id="' + otherId + '"]').focus();
+  await page.locator('#bot-list .bot-item[data-id="' + otherId + '"] .bot-select').focus();
   await point(c);
   await page.keyboard.press('Enter');
   await until(() => saved().activeId === otherId, 'pending hover switches Bot');

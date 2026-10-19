@@ -11,9 +11,9 @@
  * 用法（浏览器）：<script src="../src/context.js"> → window.GrokContext
  */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory();
-  else root.GrokContext = factory();
-})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./bot-directory-context'));
+  else root.GrokContext = factory(root.OpenBotDirectoryContext);
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (directoryContext) {
   'use strict';
 
   var DEFAULTS = {
@@ -134,6 +134,9 @@
     // 3) 人设卡 / 技能卡 / 记忆层：都并入同一条 system 消息，但分开统计与展示
     var persona = String((bot && bot.persona) || '').trim();
     var parts = [];
+    if (directoryContext && bot && typeof bot.id === 'string') parts.push({ key: 'identity', title: '身份与机器',
+      desc: '当前Bot、可见伙伴目录与实际运行宿主；不共享其他Bot私有记忆',
+      text: directoryContext.build(bot, opts).text });
     parts.push({
       key: 'persona',
       title: '人设卡',
@@ -174,7 +177,9 @@
       text: memBlocks.join('\n\n')
     });
 
-    var messages = [{ role: 'system', content: parts.map(function (p) { return p.text; }).filter(Boolean).join('\n\n') }];
+    var messages = [{ role: 'system', content: parts.filter(function (p) { return p.key !== 'identity'; }).map(function (p) { return p.text; }).filter(Boolean).join('\n\n') }];
+    var identityPart = parts.find(function (p) { return p.key === 'identity'; });
+    if (identityPart) messages.push({ role: 'system', content: identityPart.text });
     var layers = parts.map(function (p) { return layer(p.key, p.title, p.desc, p.text); });
 
     if (summaryText) {

@@ -65,6 +65,10 @@ class ChannelHub extends EventEmitter {
     this.config = o.config;
     this.secrets = o.secrets;
     this.getState = o.getState || (() => ({ bots: [] }));
+    // Channels expose only their bound Bot unless their host explicitly
+    // supplies a narrower/authorized directory. No implicit global roster.
+    this.getContextOptions = typeof o.getContextOptions === 'function' ? o.getContextOptions :
+      (bot => ({ directory: { bots: [bot] }, runtime: { platform: process.platform, executionLocation: 'local' } }));
     this.log = o.log || (() => {});
     this.tgApi = o.tgApi || '';   // 空 = 官方地址；测试指向本地假 Telegram
     this.agentRunner = o.agentRunner || null;
@@ -556,6 +560,10 @@ class ChannelHub extends EventEmitter {
     }
 
     const view = {
+      id: bot.id, name: bot.name, title: bot.title, model: bot.model, harness: bot.harness, agent: bot.agent,
+      executionLocation: bot.executionLocation, nodeHostId: bot.nodeHostId,
+      toolsEnabled: bot.toolsEnabled, containerEnabled: bot.containerEnabled,
+      originHost: bot.originHost,
       persona: bot.persona,
       skills: bot.skills || [],
       memory: bot.memory || {},
@@ -563,7 +571,7 @@ class ChannelHub extends EventEmitter {
       messages: chat.messages,
       summary: chat.summary
     };
-    const ctx = context.assemble(view);
+    const ctx = context.assemble(view, this.getContextOptions(bot));
     const controller = new AbortController();
     const onStop = () => controller.abort();
     st.controller.signal.addEventListener('abort', onStop, { once: true });

@@ -104,6 +104,7 @@ class NodeRuntime {
       config: this.config,
       secrets: this.secrets,
       getState: () => this.state,
+      getContextOptions: bot => this.contextOptions(bot, { bots: [bot] }),
       log: this.log,
       tgApi: this.config.effective().telegramApiBase
     });
@@ -191,6 +192,15 @@ class NodeRuntime {
   }
 
   runtimeDescriptor() { return structuredClone(this._runtimeInfo); }
+
+  contextOptions(bot, options = {}) {
+    const host = options.host || this.execution?.host?.describe();
+    const bots = Array.isArray(options.bots) ? options.bots : this.state.bots;
+    const primary = bots.some(value => value.id === this.state.primaryBotId) ? this.state.primaryBotId : null;
+    return { directory: { bots, primaryBotId: primary, hosts: host ? [host] : [] },
+      runtime: { ...this.runtimeDescriptor(), hostId: host?.id || null, displayName: this.name,
+        executionLocation: 'node', connection: 'node' }, delegation: options.delegation };
+  }
 
   info() {
     return {

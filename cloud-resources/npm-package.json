@@ -1,14 +1,14 @@
 {
   "name": "openbot",
   "productName": "OpenBot",
-  "version": "0.9.4",
+  "version": "0.9.6",
   "description": "OpenBot - local AI bots, private workspaces and task execution",
   "main": "main.js",
   "license": "MIT",
   "private": true,
   "scripts": {
     "start": "electron .",
-    "test": "node test/run-tests.js",
+    "test": "node test/run-tests.js && node --test test/bot-directory-context.test.js test/app-catalog.test.js",
     "test:web": "node test/smoke-web.js",
     "test:computer-use": "node test/computer-use.e2e.js",
     "test:live": "node test/live-providers.e2e.js",
@@ -66,7 +66,10 @@
     "test:chat-history": "node test/chat-history-navigation.e2e.js",
     "test:app-connections": "node test/app-connections.e2e.js",
     "test:chat-appearance": "node test/chat-appearance.e2e.js",
-    "test:chat-history-motion": "node test/chat-history-motion.e2e.js"
+    "test:chat-history-motion": "node test/chat-history-motion.e2e.js",
+    "test:codex-parity": "node test/codex-parity.e2e.js",
+    "test:bot-directory": "node --test test/bot-directory-context.test.js",
+    "test:app-catalog": "node --test test/app-catalog.test.js"
   },
   "devDependencies": {
     "@electron/packager": "^20.3.0",

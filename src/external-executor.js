@@ -95,6 +95,20 @@ class ExternalExecutor {
     return { api, driver, plan };
   }
 
+  contextOptions(bot, bots, task) {
+    const directory = Array.isArray(bots) ? bots : [bot];
+    const host = this.host.describe();
+    const details = { bots: directory, host, delegation: task
+      ? { taskId: task.id, fromBotId: task.delegatorBotId, toBotId: task.botId } : undefined };
+    if (typeof this.runtime.contextOptions === 'function') return this.runtime.contextOptions(bot, details);
+    const descriptor = typeof this.runtime.runtimeDescriptor === 'function' ? this.runtime.runtimeDescriptor() : {};
+    return { directory: { bots: directory, primaryBotId: directory.some(b => b.id === this.runtime.state.primaryBotId)
+      ? this.runtime.state.primaryBotId : null, hosts: [host] },
+      runtime: { ...descriptor, platform: descriptor.platform || process.platform, hostId: host.id,
+        displayName: this.runtime.name || host.name, executionLocation: 'node', connection: 'node' },
+      delegation: details.delegation };
+  }
+
   progress(id, event) {
     const callback = this.active.get(id)?.onProgress;
     if (typeof callback === 'function') {
@@ -219,6 +233,8 @@ class ExternalExecutor {
       taskId: task.id, parentRunId: task.parentRunId, dispatchApprovalId: task.dispatchApprovalId });
     try {
       const result = await delegation.runApiDispatch(task, ctx, { api, driver: current.driver,
+        modelContext: { bot: this.bot(task.botId), options: this.contextOptions(this.bot(task.botId),
+          this.runtime.state.bots.filter(b => !(b.agent && b.agent.id)), task) },
         executionHost: this.host, llm: this.llm, beforeModel: guard });
       this.history.finish(task.id, { status: 'done', usage: result.usage, steps: result.steps });
       return result;
@@ -267,7 +283,8 @@ class ExternalExecutor {
       const isolated = isolatedBot(bot, options.messages.map(message => ({ role: message.role, text: message.text })));
       // Identity/persona remain useful; private local memory/files never cross
       // into an external principal's conversation by implicit context assembly.
-      const assembled = context.assemble(isolated);
+      const visibleBots = toolsEnabled ? this.runtime.state.bots.filter(value => !(value.agent && value.agent.id)) : [bot];
+      const assembled = context.assemble(isolated, this.contextOptions(bot, visibleBots));
       const instructions = toolsEnabled
         ? '你是外部入口接入的 OpenBot 主 Bot。简单问题直接回答。只在必要时用 bots_list 选择现有 API Bot，'
           + '以 tasks_dispatch 委派最多两个任务，再用 tasks_wait 读取真实结果后汇总。'

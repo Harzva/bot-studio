@@ -1060,3 +1060,12 @@ v22.22.3。两次被拦的启动不计作测试通过。
 - 独立安装20/20通过；only canonical有效/普通PID53236。Luna实际包左右/亮暗/1024工作区/多帧/reduced均通过，原生traffic lights不在CDP范围。完整收据docs/history-motion-verification.json。
 - 0.9.4下载尚未公开：REST core配额至15:33:54UTC恢复，官方WEB发布页虽然加载但AX/DOM持续超时，未读到表单/未确认登录身份，因此没有提交/上传。最终GraphQL确认新tag/release均null，旧0.9.3仍公开；本地DMG/构建JSON/SHA256SUMS已准备并验。后续只需发布冻结包：精确target e169085…，先draft/3附件服务器digest核对，再prerelease=true/make_latest=false；不覆盖旧release，操作前重读有无新draft/tag避免重复。
 - 交付后另一个Agent继续推进file-viewer/markdown切片，已有main.js/preload.js未提交与新renderer/src/test文件；完全未stage或并入本次冻结/公开/安装。保留并行WIP，不能据当前主线全目录指纹声称与已安装一致；复现本次用work/native-history-motion冻结树。root仅stage这次文档/回执，不全量add。HISTORY-MOTION实现/测试文件所有权释放。
+
+## 2026-10-19 CODEX-PARITY / APPS-24 / BOT-CONTEXT（实现验收中）
+
+- 从最新原生719f2d3建立同谱系隔离native-codex-parity，保持FILE-VIEWER 0.9.5 WIP；本轮拟0.9.6。root main/index/header/JS与守卫，Luna historyCSS与像素，Apps worker24logo目录，context worker公共纯函数与Node等入口，测试改动分别登记。
+- 可见导航按用户Codex截图测量；原生Codex CUA访问被拒绝，蓝线来源和精确动画运行态不宣称已证。保留原截图/夹具，根JS卡片cap320。普通无头像条、贾维斯有伙伴/主脑更大，伙伴点击只展开工作区。
+- 24目录/24离线品牌Logo，3现有入口/21待接入；真实Electron逐img.decode通过。Ant inline缺xmlns导致钉钉/QQ初轮失败，已修复并重算manifest，root UI确认所有Logo真加载。源与许可记录随包保存。
+- 身份上下文已在实际desktop普通/工具模型请求验证；其他Bot私有persona/memory/files未泄露，机器由宿主采集，未知remote不猜。追加Node/channel/external/dispatch/CLI与screen-describe接线，渠道主BotID越界在窄审后置空。旧Persona第一system约定保留，身份专段可去重重建。
+- 新UI真实14检查通过；适配旧appearance23、motion22、apps19通过；新增context13/Apps7，重点context19/tasks36/API9/external12/channel42/Node9通过（不相加）。完整core与实际包后续分别记录。UI保护35扩60，原3资源明确审核、32其余及inline保持，新增catalog+24Logo纳入，守卫16过。
+- 原生工作区点击中心曾命中重命名，测试修正真实键盘/leadingedge操作；workspace快照恢复遗漏伙伴焦点selector已修。原始失败按E/source-ui-r*与adapted-tests保留。证据同级native-mainline-evidence/20261019-codex-parity，含私有原生观察，不导出用户截图/配置。

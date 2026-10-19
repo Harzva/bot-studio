@@ -122,7 +122,7 @@
       preview.querySelector('.chat-history-preview-answer').textContent=value.answer||(streaming?streaming.textContent:'')||'点击查看这一段对话';
       var bounds=layoutBounds(),target=item.getBoundingClientRect();
       var onRight=document.body.dataset.historySide==='right';
-      var width=Math.min(280,onRight?target.left-bounds.left-16:bounds.right-target.right-16);
+      var width=Math.min(320,onRight?target.left-bounds.left-16:bounds.right-target.right-16);
       if(width<80){closePreview();return;}
       var left=onRight?target.left-width-8:target.right+8;
       left=Math.max(bounds.left+8,Math.min(left,bounds.right-width-8));

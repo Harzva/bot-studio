@@ -15,6 +15,7 @@
 'use strict';
 
 const context = require('./context');
+const directoryContext = require('./bot-directory-context');
 const { validBotId } = require('./persistence');
 const { validateApiExecution } = require('./delegation');
 const { validateRemoteExecution } = require('./remote-execution');
@@ -185,6 +186,10 @@ function composeDispatchPrompt(opts) {
   lines.push(task.transport === 'api' ? '你是接收任务的常驻机器人「' + (bot.name || task.botName || 'Bot') + '」。'
     : '你是「' + (bot.name || task.botName || '常驻机器人') + '」派出的执行者。');
   lines.push('这是一个单次任务：做完就交，不要客套，不要反问。');
+
+  lines.push('');
+  lines.push(directoryContext.build(bot, { directory: o.directory, runtime: o.runtime, originHost: o.originHost,
+    delegation: { taskId: task.id, fromBotId: task.delegatorBotId, toBotId: task.botId } }).text);
 
   lines.push('');
   lines.push('# 任务');

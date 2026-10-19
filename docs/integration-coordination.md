@@ -389,3 +389,11 @@ Mac原生主线功能7b01894，sourceSHA c0d96f2293c3a383a0e3692a98664ee3005a5f5
 - 发现并行untracked src/file-viewer.js/test/file-viewer.test.js：不触碰、不stage、不导入公有/安装。本轮产物从独立work/native-history-motion冻结树构建；不能把当前工作目录全部fingerprint声称等于已装包。WorkBuddy右栏/Android/Hub仍归原任务。root后续仅写交付文档/回执，history JS/CSS和新测试所有权释放。
 
 最终下载状态：0.9.4新tag/release均未创建、附件未上传（REST quota+官方浏览器DOM超时）；旧0.9.3保持。本地冻结包与3附件manifest留E供后续发布。另一个Agent的file-viewer/markdown WIP现含main/preload及renderer/src/test新文件，全部保留并排除本次交付。
+
+## CODEX-PARITY / APPS-24 / BOT-CONTEXT 开工（2026-10-19）
+
+用户明确要求1:1 Codex聊天刻度导航、至少20应用独立Logo、头像条仅贾维斯显示、模型认识其他Bot及机器。为保护FILE-VIEWER 0.9.5并行WIP，建立干净同原生谱系work/native-codex-parity / codex/0.9.6-codex-parity，base719f2d3，初始guard通过；本轮拟0.9.6，不含未验的file-viewer/markdown，不替换/覆盖其源码。root只在P负责index/header/chatJS、main desktop context、appsCSS、基线/版本/测试/交付；Luna仅P chat-layout.css history块及像素证据；apps worker仅新catalog/assets/test/provenance；context worker仅context/new目录模块/tests+已批准Node/channel/external/tasks的context小hunks。所有文件所有权在P生效，N文件viewer/main/preload/tools/package/index WIP继续由WorkBuddy保留。最终只合审过的hunks，不整树覆盖renderer。实际包/安装/公有分别验，不自动更新生产节点或手机。
+
+## CODEX-PARITY / BOT-CONTEXT ownership（2026-10-19）
+
+子代理bot_machine_context在隔离native-codex-parity负责src/context.js、新bot-directory-context.js及新测试，并经root批准仅context小hunks扩至src/channel-hub.js、src/external-executor.js、src/tasks.js、src/delegation.js、node/runtime.js、node/execution.js。不改tools/auth、main/preload/index/package，不碰WorkBuddy FILE-VIEWER WIP。目录只用调用方授权集合与白名单身份元数据；真实执行runtime、配置目标和来源分别记录，未知机器不猜。root负责桌面模型入口权威注入及renderer预览接线。

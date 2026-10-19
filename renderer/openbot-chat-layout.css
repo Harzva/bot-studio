@@ -257,33 +257,51 @@ body[data-chat-focus="true"] #messages,body[data-chat-focus="true"] .chat-input-
   .msg.chat-history-target{transition:none!important;animation:none!important}
 }
 
-/* Codex-like history rail. The rail is a quiet, left-edge index for the
-   current reading column; the full list remains available from the small
-   directory button for keyboard and touch users. */
+/* Codex parity rail. The measured reference uses a full-height two-pixel
+   spine, six-pixel ticks on a ten-pixel rhythm, and a 26-pixel active tick.
+   The complete directory remains available from the small button for
+   keyboard and touch users. */
 #chat-history-surface{
-  --ob-history-rail-width:22px;
-  --ob-history-rail-gap:10px;
+  --ob-history-rail-width:42px;
+  --ob-history-rail-gap:20px;
+  --ob-history-rail-tick-left:16px;
+  --ob-history-rail-row:10px;
   --ob-history-rail-left:max(8px,calc((100% - min(var(--ob-history-reading-max),calc(100% - 32px))) / 2 - var(--ob-history-rail-width) - var(--ob-history-rail-gap)));
 }
 #chat-history-rail[hidden],
 #chat-history-preview[hidden]{display:none}
+#chat-history-surface::before{display:none}
+#chat-history-surface:has(>#chat-history-rail:not([hidden]))::before{
+  content:"";
+  position:absolute;
+  top:0;
+  bottom:0;
+  left:var(--ob-history-rail-left);
+  z-index:4;
+  display:block;
+  width:2px;
+  background:#678ce5;
+  background:var(--ob-history-spine,color-mix(in srgb,var(--accent) 62%,var(--bg)));
+  pointer-events:none;
+}
 #chat-history-surface>#chat-history-rail{
   position:absolute;
-  top:50%;
-  bottom:auto;
+  top:0;
+  bottom:0;
   left:var(--ob-history-rail-left);
   z-index:5;
   display:flex;
   flex-direction:column;
   align-items:stretch;
   justify-content:flex-start;
+  box-sizing:border-box;
   width:var(--ob-history-rail-width);
-  height:auto;
-  max-height:calc(100% - 88px);
+  height:100%;
+  max-height:100%;
   min-height:0;
-  padding:10px 0;
-  gap:15px;
-  transform:translateY(-50%);
+  padding:47px 0 0;
+  gap:0;
+  transform:none;
   overflow-y:auto;
   overflow-x:hidden;
   overscroll-behavior:contain;
@@ -299,11 +317,12 @@ body[data-chat-focus="true"] #messages,body[data-chat-focus="true"] .chat-input-
   position:relative;
   z-index:1;
   display:flex;
-  flex:0 0 12px;
+  flex:0 0 var(--ob-history-rail-row);
   align-items:center;
   justify-content:flex-start;
   min-width:var(--ob-history-rail-width);
-  min-height:12px;
+  min-height:var(--ob-history-rail-row);
+  height:var(--ob-history-rail-row);
   margin:0;
   padding:0;
   border:0;
@@ -317,15 +336,16 @@ body[data-chat-focus="true"] #messages,body[data-chat-focus="true"] .chat-input-
 #chat-history-rail .chat-history-rail-item::before{
   content:"";
   display:block;
-  width:8px;
+  width:6px;
   height:2px;
-  margin-left:8px;
-  border-radius:999px;
-  background:var(--border,var(--border-soft));
-  opacity:.42;
-  transform:scaleX(calc(1 + var(--ob-history-hover,0)));
+  margin-left:var(--ob-history-rail-tick-left);
+  border-radius:0;
+  background:#d2d3d3;
+  background:var(--ob-history-tick,color-mix(in srgb,var(--text-3) 36%,var(--bg)));
+  opacity:1;
+  transform:scaleX(calc(1 + (var(--ob-history-hover,0) * 3.333)));
   transform-origin:left center;
-  transition:transform 140ms cubic-bezier(.16,1,.3,1),opacity 140ms ease,background-color 140ms ease;
+  transition:transform 140ms cubic-bezier(.16,1,.3,1),background-color 140ms ease;
 }
 #chat-history-rail .chat-history-rail-item:hover,
 #chat-history-rail .chat-history-rail-item:focus-visible{
@@ -333,24 +353,27 @@ body[data-chat-focus="true"] #messages,body[data-chat-focus="true"] .chat-input-
 }
 #chat-history-rail .chat-history-rail-item:hover::before,
 #chat-history-rail .chat-history-rail-item:focus-visible::before{
-  background:var(--text-2);
-  opacity:.9;
+  background:var(--text);
 }
 #chat-history-rail .chat-history-rail-item[aria-current="location"]::before{
-  width:16px;
+  width:26px;
   background:var(--text);
-  opacity:.92;
   transform:none;
 }
 #chat-history-rail .chat-history-rail-item[aria-current="location"]:hover::before,
 #chat-history-rail .chat-history-rail-item[aria-current="location"]:focus-visible::before{
-  width:18px;
+  width:26px;
   background:var(--text);
-  opacity:1;
 }
 #chat-history-rail .chat-history-rail-item:focus-visible{
   outline:2px solid var(--accent);
   outline-offset:3px;
+}
+@media(prefers-color-scheme:dark){
+  #chat-history-surface{
+    --ob-history-spine:#6f98ed;
+    --ob-history-tick:#55565b;
+  }
 }
 
 /* Keep the complete directory discoverable without making it compete with
@@ -402,16 +425,16 @@ body[data-chat-focus="true"] #messages,body[data-chat-focus="true"] .chat-input-
   display:flex;
   flex-direction:column;
   gap:4px;
-  width:min(280px,calc(100vw - 48px));
-  min-width:min(200px,calc(100vw - 48px));
-  max-height:min(200px,calc(100vh - 144px));
+  width:min(320px,calc(100vw - 48px));
+  min-width:min(240px,calc(100vw - 48px));
+  max-height:min(220px,calc(100vh - 144px));
   overflow:hidden;
-  padding:9px 10px;
+  padding:12px;
   border:1px solid var(--border);
-  border-radius:8px;
+  border-radius:12px;
   background:var(--mac-control,var(--bg-panel));
   color:var(--text);
-  box-shadow:0 6px 16px rgb(0 0 0 / 10%);
+  box-shadow:0 10px 26px rgb(0 0 0 / 14%);
   pointer-events:none;
   backface-visibility:hidden;
 }
@@ -447,21 +470,23 @@ body[data-chat-focus="true"] #messages,body[data-chat-focus="true"] .chat-input-
 }
 
 @container workbench (max-width:760px){
+  #chat-history-surface:has(>#chat-history-rail:not([hidden]))::before{left:4px}
   #chat-history-surface>#chat-history-rail{
-    --ob-history-rail-width:20px;
+    --ob-history-rail-width:30px;
     --ob-history-rail-gap:4px;
+    --ob-history-rail-tick-left:10px;
     left:4px;
-    max-height:calc(100% - 64px);
-    gap:12px;
+    max-height:100%;
+    padding-top:36px;
   }
-  #chat-history-rail .chat-history-rail-item::before{margin-left:5px;width:7px}
-  #chat-history-rail .chat-history-rail-item[aria-current="location"]::before{width:14px}
+  #chat-history-rail .chat-history-rail-item::before{margin-left:10px;width:6px}
+  #chat-history-rail .chat-history-rail-item[aria-current="location"]::before{width:20px}
   #chat-history-rail .chat-history-rail-item[aria-current="location"]:hover::before,
-  #chat-history-rail .chat-history-rail-item[aria-current="location"]:focus-visible::before{width:16px}
-  #chat-history-surface>#chat-history-navigation{left:28px}
+  #chat-history-rail .chat-history-rail-item[aria-current="location"]:focus-visible::before{width:20px}
+  #chat-history-surface>#chat-history-navigation{left:38px}
   #chat-history-surface>#chat-history-preview{
-    width:min(260px,calc(100vw - 40px));
-    min-width:min(180px,calc(100vw - 40px));
+    width:min(300px,calc(100vw - 40px));
+    min-width:min(200px,calc(100vw - 40px));
   }
 }
 @container workbench (max-width:580px){
@@ -520,15 +545,28 @@ body[data-history-side="right"] #chat-history-surface>#chat-history-rail .chat-h
 }
 body[data-history-side="right"] #chat-history-surface>#chat-history-rail .chat-history-rail-item::before{
   margin-left:0;
-  margin-right:8px;
+  margin-right:var(--ob-history-rail-tick-left);
   transform-origin:right center;
 }
+body[data-history-side="right"] #chat-history-surface>#chat-history-rail::before{
+  display:none;
+}
+body[data-history-side="right"] #chat-history-surface:has(>#chat-history-rail:not([hidden]))::before{
+  right:calc(
+    var(--ob-history-right-inset,var(--ob-history-drawer-width,0px)) +
+    max(8px,calc((100% - min(var(--ob-history-reading-max),calc(100% - 32px))) / 2 - var(--ob-history-rail-width) - var(--ob-history-rail-gap)))
+  );
+  left:auto;
+}
 @container workbench (max-width:760px){
-  body[data-history-side="right"] #chat-history-surface>#chat-history-rail .chat-history-rail-item::before{margin-right:5px}
+  body[data-history-side="right"] #chat-history-surface>#chat-history-rail .chat-history-rail-item::before{margin-right:10px}
+  body[data-history-side="right"] #chat-history-surface:has(>#chat-history-rail:not([hidden]))::before{
+    right:calc(var(--ob-history-right-inset,var(--ob-history-drawer-width,0px)) + 4px);
+  }
 }
 
-/* Bot identity strip.  It stays a compact control group in ordinary chat;
-   Jarvis deliberately keeps only the primary identity in the header. */
+/* Jarvis identity strip: the primary stays prominent, companions open their
+   workspace; ordinary chat uses the existing Bot list. */
 #bot-header:has(#header-bot-switcher){
   grid-template-columns:minmax(0,1fr) auto auto minmax(0,1fr);
 }
@@ -611,7 +649,6 @@ body[data-history-side="right"] #chat-history-surface>#chat-history-rail .chat-h
   min-width:0;
   min-height:0;
 }
-body[data-jarvis-mode="true"] #bot-header #header-bot-switcher .header-bot-option[data-primary="false"]{display:none}
 
 /* #btn-avatar remains the current identity control.  Its size follows the
    same hierarchy when the renderer annotates it with data-primary. */

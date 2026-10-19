@@ -108,6 +108,7 @@ async function launch() {
   await settle();
 }
 const option = id => page.locator('#header-bot-switcher .header-bot-option[data-bot-id="' + id + '"]');
+const sidebarOption = id => page.locator('#bot-list .bot-item[data-id="' + id + '"] .bot-select');
 const tick = index => page.locator('#chat-history-rail .chat-history-rail-item[data-question-index="' + index + '"]');
 async function avatarSize(id) {
   return option(id).locator('.ob-avatar').first().evaluate(element => {
@@ -117,8 +118,8 @@ async function avatarSize(id) {
 }
 async function selected(id) {
   await until(() => saved().activeId === id, 'selected Bot saved: ' + id);
-  return await option(id).getAttribute('aria-pressed') === 'true' &&
-    await page.locator('#header-bot-switcher .header-bot-option[aria-pressed="true"]').count() === 1;
+  return await page.locator('#bot-list .bot-item.active').getAttribute('data-id') === id &&
+    await page.locator('#bot-list .bot-item.active').count() === 1;
 }
 async function setSide(side) {
   if (await page.locator('#org-drawer').isVisible()) await page.locator('#org-close').click();
@@ -197,37 +198,34 @@ async function run() {
     JSON.stringify(await page.locator('#s-history-side option').evaluateAll(options => options.map(item => item.value).sort())) === JSON.stringify(['left', 'right']) &&
     await page.locator('label[for="s-history-side"]').count() === 1);
   await page.locator('#set-close').click();
-  check('The top Bot group identifies the selected conversation and explicit primary Bot',
-    await page.locator('#header-bot-switcher').getAttribute('role') === 'group' &&
-    await page.locator('#header-bot-switcher .header-bot-option').count() === 3 && await selected(alphaId) &&
-    await option(primaryId).getAttribute('data-primary') === 'true' && saved().primaryBotId === primaryId);
-  const alphaSelected = await avatarSize(alphaId), betaIdle = await avatarSize(betaId), primaryIdle = await avatarSize(primaryId);
-  check('Rendered avatar bounds make the selected Bot and the primary Bot larger than an idle worker',
-    alphaSelected.width > betaIdle.width + 1 && alphaSelected.height > betaIdle.height + 1 &&
-    primaryIdle.width > betaIdle.width + 1 && primaryIdle.height > betaIdle.height + 1,
-    { alphaSelected, betaIdle, primaryIdle });
+  check('Ordinary chat keeps Bot navigation in the visible left list without a duplicate header avatar strip',
+    await page.locator('#header-bot-switcher').count() === 0 && await page.locator('#sidebar').isVisible() &&
+    await page.locator('#bot-list .bot-item').count() === 3 && await selected(alphaId) &&
+    await page.locator('#bot-list .bot-item[data-id="' + primaryId + '"] .primary-mark').count() === 1 &&
+    saved().primaryBotId === primaryId);
   const draft = '保留当前输入框里尚未发送的草稿。';
   await page.locator('#chat-input').fill(draft);
-  await option(betaId).click();
-  const betaSelected = await avatarSize(betaId), alphaIdle = await avatarSize(alphaId);
-  check('Clicking a top avatar selects its actual conversation and updates its actual size while retaining the current DOM draft',
+  // The name has its own rename button; use the real selection area at the
+  // row's leading edge rather than the overlapping name affordance.
+  await sidebarOption(betaId).click({ position: { x: 8, y: 8 } });
+  check('Clicking an ordinary sidebar Bot selects its actual existing conversation while retaining the current DOM draft',
     await selected(betaId) && (await page.locator('#messages').innerText()).includes('写作问题 18') &&
     !(await page.locator('#messages').innerText()).includes('资料问题') && await page.locator('#chat-input').inputValue() === draft &&
-    betaSelected.width > alphaIdle.width + 1 && originalsIntact() && saved().primaryBotId === primaryId,
-    { betaSelected, alphaIdle });
-  await option(primaryId).focus();
+    await page.locator('#header-bot-switcher').count() === 0 && originalsIntact() && saved().primaryBotId === primaryId);
+  await sidebarOption(primaryId).focus();
   await page.keyboard.press('Enter');
-  const primarySelected = await avatarSize(primaryId);
-  check('Enter on the primary avatar opens its existing conversation with the most prominent avatar and unchanged identity',
+  const primarySelected = await page.locator('#btn-avatar .ob-avatar').first().boundingBox();
+  const idleWorker = await page.locator('#bot-list .bot-item[data-id="' + betaId + '"] .ob-avatar').first().boundingBox();
+  check('Enter on the primary sidebar Bot opens its existing conversation with a prominent header identity',
     await selected(primaryId) && (await page.locator('#messages').innerText()).includes('主脑问题 18') &&
-    primarySelected.width > betaSelected.width + 1 && primarySelected.height > betaSelected.height + 1 &&
-    await page.locator('#chat-input').inputValue() === draft && originalsIntact(), { primarySelected, betaSelected });
-  await option(alphaId).focus();
+    primarySelected.width > idleWorker.width + 1 && primarySelected.height > idleWorker.height + 1 &&
+    await page.locator('#chat-input').inputValue() === draft && originalsIntact(), { primarySelected, idleWorker });
+  await sidebarOption(alphaId).focus();
   await page.keyboard.press('Space');
-  check('Space activates another existing Bot without sending the draft or changing the primary role or permissions',
+  check('Space on the ordinary sidebar activates another Bot without sending the draft or changing identity or permissions',
     await selected(alphaId) && (await page.locator('#messages').innerText()).includes('资料问题 18') &&
     await page.locator('#chat-input').inputValue() === draft && originalsIntact() && saved().primaryBotId === primaryId);
-  await shot('top-avatar-switcher-light');
+  await shot('ordinary-sidebar-light');
 
   for (const side of ['left', 'right']) {
     await setSide(side);
@@ -239,7 +237,6 @@ async function run() {
   }
   await page.emulateMedia({ colorScheme: 'dark' });
   await shot('right-navigation-compact-dark');
-  await page.locator('#chat-input').fill('');
   await more(page, '#btn-jarvis-toggle');
   await settle();
   const visibleWorkers = await page.locator('#header-bot-switcher .header-bot-option').evaluateAll(options =>
@@ -248,13 +245,38 @@ async function run() {
   const jarvisSize = await page.locator('#btn-avatar .ob-avatar').first().evaluate(element => {
     const rect = element.getBoundingClientRect(); return { width: rect.width, height: rect.height };
   });
-  check('Jarvis keeps workers out of the visible top switcher and gives the real primary avatar prominence',
-    await page.locator('#sidebar').isHidden() && visibleWorkers === 0 && saved().activeId === primaryId &&
-    saved().primaryBotId === primaryId && jarvisSize.width > betaSelected.width + 1 &&
-    (await page.locator('#bot-header .bot-name-text').innerText()) === '外观主脑' && originalsIntact(), { visibleWorkers, jarvisSize, betaSelected });
+  const primaryStripSize = await avatarSize(primaryId), workerStripSize = await avatarSize(betaId);
+  check('Only Jarvis shows the complete top Bot avatar group with the primary Bot selected and larger than its partners',
+    await page.locator('#sidebar').isHidden() && visibleWorkers === 2 && saved().activeId === primaryId &&
+    saved().primaryBotId === primaryId && await page.locator('#header-bot-switcher').getAttribute('role') === 'group' &&
+    await page.locator('#header-bot-switcher .header-bot-option').count() === 3 &&
+    await option(primaryId).getAttribute('aria-pressed') === 'true' && await option(primaryId).getAttribute('data-primary') === 'true' &&
+    primaryStripSize.width > workerStripSize.width + 1 && jarvisSize.width > workerStripSize.width + 1 &&
+    (await page.locator('#bot-header .bot-name-text').innerText()) === '外观主脑' &&
+    await page.locator('#chat-input').inputValue() === draft && originalsIntact(), { visibleWorkers, jarvisSize, primaryStripSize, workerStripSize });
+  await option(betaId).click();
+  await page.locator('#org-drawer').waitFor({ state: 'visible' });
+  check('Clicking a Jarvis partner opens and focuses its workspace entry while preserving the primary conversation and draft',
+    await page.locator('[data-org-bot-open="' + betaId + '"]').evaluate(element => document.activeElement === element) &&
+    saved().orgMinimal === true && saved().activeId === primaryId &&
+    (await page.locator('#messages').innerText()).includes('主脑问题 18') &&
+    !(await page.locator('#messages').innerText()).includes('写作问题') &&
+    await page.locator('#chat-input').inputValue() === draft && originalsIntact());
+  await page.locator('#org-close').click();
+  await option(alphaId).focus();
+  await page.keyboard.press('Space');
+  await page.locator('#org-drawer').waitFor({ state: 'visible' });
+  check('Space on a Jarvis partner exposes its workspace through the same authorized route without switching hidden chats',
+    await page.locator('[data-org-bot-open="' + alphaId + '"]').evaluate(element => document.activeElement === element) &&
+    saved().orgMinimal === true && saved().activeId === primaryId && saved().primaryBotId === primaryId &&
+    await page.locator('#chat-input').inputValue() === draft && originalsIntact());
+  await page.locator('#org-close').click();
+  await option(primaryId).focus();
+  await page.keyboard.press('Enter');
+  check('Enter on the primary Jarvis avatar keeps the real primary identity selected and retains its draft',
+    await option(primaryId).getAttribute('aria-pressed') === 'true' && saved().activeId === primaryId &&
+    await page.locator('#chat-input').inputValue() === draft && originalsIntact());
   await shot('jarvis-primary-avatar');
-  await more(page, '#btn-jarvis-toggle');
-  await settle();
   const beforeRuntime = saved(), activeBeforeRuntime = beforeRuntime.activeId;
   await option(activeBeforeRuntime).focus();
   // Explicit owned main→preload runtime snapshot fixture: this exercises the
@@ -264,7 +286,8 @@ async function run() {
   await until(() => saved().savedAt > beforeRuntime.savedAt, 'runtime snapshot redraw saved');
   check('A real runtime snapshot cannot overwrite the local right-side preference or steal the existing avatar keyboard focus',
     saved().chatHistorySide === 'right' && await page.locator('body').getAttribute('data-history-side') === 'right' &&
-    saved().activeId === activeBeforeRuntime && await selected(activeBeforeRuntime) && originalsIntact() &&
+    saved().activeId === activeBeforeRuntime && saved().orgMinimal === true &&
+    await option(activeBeforeRuntime).getAttribute('aria-pressed') === 'true' && originalsIntact() &&
     await option(activeBeforeRuntime).evaluate(element => document.activeElement === element));
   await app.close(); app = null;
   await launch();

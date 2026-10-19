@@ -34,9 +34,13 @@ function mainHandlers(globals) {
   assert(start >= 0 && end > start && chatStart > end && chatEnd > chatStart);
   const handlers = new Map();
   const finish = source.slice(source.indexOf('function finishCompanionRun('), source.indexOf('function openCompanionBot('));
-  return vm.runInNewContext(finish + source.slice(start, end) + source.slice(chatStart, chatEnd) +
+  const directoryStart = source.indexOf('function desktopContextOptions('), directoryEnd = source.indexOf('// 独立 userData', directoryStart);
+  assert(directoryStart >= 0 && directoryEnd > directoryStart);
+  return vm.runInNewContext(source.slice(directoryStart, directoryEnd) + finish + source.slice(start, end) + source.slice(chatStart, chatEnd) +
     '\n({botHealthPlan, runDesktopToolChat, chat: handlers.get("llm:chat")});', {
     desktopCompanion:null, companionOutcomes:new Map(), organization: require('../src/organization'), delegation: require('../src/delegation'), handlers, handle: (name, fn) => handlers.set(name, fn), AbortController, Buffer, validBotId, crypto,
+    botDirectoryContext: require('../src/bot-directory-context'), remoteExecution: null, process,
+    desktopRuntimeInfo: { runtimeId: 'runtime_owned_api_routing', platform: process.platform },
     require: name => { assert.equal(name, './package.json'); return require('../package.json'); }, ...globals
   });
 }

@@ -4,6 +4,7 @@
 const crypto = require('crypto');
 const { fingerprint } = require('./agent-health');
 const { validBotId } = require('./persistence');
+const directoryContext = require('./bot-directory-context');
 
 const FIELDS = ['version', 'kind', 'botId', 'providerId', 'model', 'harness', 'engineVersion', 'adapterVersion', 'temperature', 'fingerprint'];
 const BROWSER_FIELDS = [...FIELDS, 'mode', 'screenDriverId'];
@@ -68,7 +69,7 @@ function resolveApiDispatch(task, bot, api, driver) {
   return { apiKey: api.apiKey, baseUrl: api.baseUrl, model: api.model, temperature: api.temperature, providerId: current.providerId };
 }
 function check(signal) { if (signal && signal.aborted) fail('派单已停止', 'ABORTED'); }
-async function runApiDispatch(task, context, { api, driver, executionHost, llm, beforeModel, runBrowserTask }) {
+async function runApiDispatch(task, context, { api, driver, executionHost, llm, beforeModel, runBrowserTask, modelContext }) {
   const signal = context && context.signal;
   check(signal);
   // Resolve is still required by the host immediately before this call. This
@@ -86,7 +87,9 @@ async function runApiDispatch(task, context, { api, driver, executionHost, llm, 
       const guarded = beforeModel();
       if (guarded && typeof guarded.then === 'function') fail('派单执行前检查必须同步', 'BAD_EXECUTION_GUARD');
     }
-    return llm.chatOnce({ ...fixed, messages, tools, signal: requestSignal || signal, maxTokens: 2048 });
+    const contextual = modelContext && modelContext.bot
+      ? directoryContext.prepend(messages, modelContext.bot, modelContext.options) : messages;
+    return llm.chatOnce({ ...fixed, messages: contextual, tools, signal: requestSignal || signal, maxTokens: 2048 });
   };
   if (mode === 'browser' && typeof runBrowserTask !== 'function') fail('浏览器派单尚未接入执行宿主', 'BROWSER_TASK_NOT_WIRED');
   const result = mode === 'browser' ? await runBrowserTask(task, context || {}, { driver, callModel }) : await executionHost.runAgentTask({

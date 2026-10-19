@@ -144,10 +144,24 @@ async function run() {
     await apps().getAttribute('aria-labelledby') === 'set-tab-apps');
   await page.locator('#set-tab-apps').click();
   const cardTypes = await apps().locator('.apps-card[data-app]').evaluateAll(cards => cards.map(card => card.dataset.app).sort());
-  check('Three service cards target the explicit primary Bot while another Bot remains selected',
-    JSON.stringify(cardTypes) === JSON.stringify(['feishu', 'telegram', 'weixin']) &&
+  check('Twenty-four unique service cards keep the original three routes targeting the explicit primary Bot',
+    cardTypes.length === 24 && new Set(cardTypes).size === 24 && ['feishu', 'telegram', 'weixin'].every(id => cardTypes.includes(id)) &&
     await page.locator('#apps-primary-name').textContent() === primaryName &&
     saved().primaryBotId === primaryId && saved().activeId === workerId);
+  await until(() => apps().locator('.apps-card img.app-connection-logo').evaluateAll(images =>
+    images.length === 24 && images.every(image => image.complete && image.naturalWidth > 0)), 'all local application logos decode');
+  const logos = await apps().locator('.apps-card img.app-connection-logo').evaluateAll(images => images.map(image => ({
+    source: image.getAttribute('src'), alt: image.getAttribute('alt'), width: image.naturalWidth, height: image.naturalHeight
+  })));
+  check('Each application has its own locally loaded recognizable logo with a nonempty image alternative',
+    new Set(logos.map(logo => logo.source)).size === 24 && logos.every(logo =>
+      /^assets\/app-logos\/[a-z0-9-]+\.(?:svg|png)$/.test(logo.source) && logo.alt && logo.width > 0 && logo.height > 0));
+  const planned = apps().locator('.apps-catalog-card');
+  check('The twenty-one planned integrations state pending availability and offer guidance without fake authorization',
+    await planned.count() === 21 && await planned.locator('button, input').count() === 0 &&
+    await planned.locator('.apps-status').evaluateAll(statuses => statuses.every(status => status.textContent === '待接入')) &&
+    await planned.locator('.apps-guide').count() === 21 && await planned.locator('a.apps-developer-link').count() === 21 &&
+    (await app.evaluate(() => global.__appsAcceptanceCalls)).length === 0);
   check('The primary name is rendered literally as plain text with no injected markup',
     await page.locator('#apps-primary-name').textContent() === primaryName &&
     await page.locator('#apps-primary-name b, #apps-primary-name img, #apps-primary-name script').count() === 0);

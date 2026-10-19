@@ -168,6 +168,8 @@ async function run() {
     const source = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
     const start = source.indexOf('\nasync function runBrowserQueuedTask('), end = source.indexOf('\n/* ============================================================', start);
     assert(start >= 0 && end > start);
+    const directoryStart = source.indexOf('function desktopContextOptions('), directoryEnd = source.indexOf('// 独立 userData', directoryStart);
+    assert(directoryStart >= 0 && directoryEnd > directoryStart);
     for (const [output, expected] of [
       [{ stop: 'done', calls: [{ name: 'files_write', ok: false }, { name: 'screen_capture', ok: true }], text: '页面已核查' }, 'failed'],
       [{ stop: 'done', calls: [{ name: 'screen_capture', ok: true }], text: '  ' }, 'failed'],
@@ -177,14 +179,18 @@ async function run() {
       const screens = { status: () => ({ running: false }) };
       const screenRunHolds = new ScreenRunHolds(() => screens);
       const finish = source.slice(source.indexOf('function finishCompanionRun('), source.indexOf('function openCompanionBot('));
-      const runMain = vm.runInNewContext(finish + source.slice(start, end) + '\nrunBrowserQueuedTask', {
+      const runMain = vm.runInNewContext(source.slice(directoryStart, directoryEnd) + finish + source.slice(start, end) + '\nrunBrowserQueuedTask', {
         desktopCompanion:null, companionOutcomes:new Map(), delegation: require('../src/delegation'), toolLib: require('../src/tools'), tasksLib: require('../src/tasks'),
+        botDirectoryContext: require('../src/bot-directory-context'), remoteExecution: null, process,
+        desktopRuntimeInfo: { runtimeId: 'runtime_owned_worker_browser', platform: process.platform },
+        currentState: { primaryBotId: 'worker', bots: [{ id: 'worker', name: 'Owned worker', executionLocation: 'local' }] },
         contractForDispatch: require('../src/action-contract').contractForDispatch,
         assertScreenTarget() {}, AbortController, Map, Set, setTimeout, clearTimeout, streams, toolRuns, screenClaims,
         actionLedger: { open: () => ({ id: 'action_child' }), inspect: () => ({ reservations: [] }), finish: (_id, result) => ledger.push(result) },
         toolHistory: { begin() {}, finish: (_id, result) => history.push(result) }, board: { save() {} }, sendWorkbench() {},
         browserToolOptions: ({ observations, run }) => { observations.set(run.botId, { generation: 1 }); return {}; },
-        executionHost: { runAgentTask: async () => output }, executionTarget: () => ({}), screens, screenRunHolds,
+        executionHost: { describe: () => ({ id: HOST, name: 'Owned worker host', platform: process.platform }),
+          runAgentTask: async () => output }, executionTarget: () => ({}), screens, screenRunHolds,
         checkActionCompletion: async () => ({ status: 'confirmed', checks: [] })
       });
       const task = newTask({ botId: 'worker', dispatchSource: 'user', instruction: '检查当前网页' });

@@ -8,19 +8,28 @@ function deferred() { let resolve, reject; const promise = new Promise((yes, no)
 function fixture() {
   const source = fs.readFileSync(path.join(__dirname, '../renderer/index.html'), 'utf8');
   const slice = (from, to) => { const a = source.indexOf(from), b = source.indexOf(to, a); assert(a >= 0 && b > a); return source.slice(a, b); };
-  const code = slice('function startReal(', 'function sendMessage(') + '\n' + slice('function stopStreamingFor(', '/* ---------- 摘要') + '\n({startReal,stopStreamingFor});';
+  const code = slice('function modelContextOptions(', 'var bridge =') + '\n' +
+    slice('function startReal(', 'function sendMessage(') + '\n' + slice('function stopStreamingFor(', '/* ---------- 摘要') + '\n({startReal,stopStreamingFor});';
   const bots = [{ id: 'a', model: 'a-model', messages: [{ id: 'user-a', role: 'user', text: 'task a' }] },
     { id: 'b', model: 'b-model', messages: [{ id: 'user-b', role: 'user', text: 'task b' }] }];
   const pending = new Map(), saves = [], calls = [], acks = [], aborts = [], failures = [];
   let time = 1000;
   const context = { console, Math, brainPausedRuns:Object.create(null), presenceOutcomes:Object.create(null), boardNotices:Object.create(null),
-    syncBrainActivity() {}, refreshBoard() {}, refreshPresence() {}, state: { activeId: 'a', showProgress: false },
-    CTX: { assemble: bot => ({ stats: { n: bot.id }, messages: [{ role: 'user', content: bot.messages[0].text }] }) },
+    syncBrainActivity() {}, refreshBoard() {}, refreshPresence() {}, state: { bots, primaryBotId: 'a', activeId: 'a', showProgress: false },
+    CTX: require('../src/context'),
+    nodeInfo: { local: { runtime: { runtimeId: 'runtime_owned_intent', platform: process.platform },
+      executionHost: { id: 'local_owned_intent', name: 'Owned intent host', platform: process.platform } }, execution: null },
     now: () => ++time, pendingFor: id => pending.get(id), setPendingFor: (id, value) => { if (value) pending.set(id, value); else pending.delete(id); },
     updateActiveBusy() {}, activeBot: () => bots[0], botById: id => bots.find(bot => bot.id === id),
     appendTyping() { throw new Error('Progress disabled'); }, providerModelForBot: bot => bot.model,
     flush: () => { const gate = deferred(); saves.push(gate); return gate.promise; },
-    bridge: { chat: request => { calls.push(request); const ack = deferred(); acks.push(ack); return ack.promise; },
+    bridge: { chat: request => {
+      const marker = require('../src/bot-directory-context').MARKER;
+      const identity = request.messages.find(m => m.role === 'system' && m.content.startsWith(marker + '\n'));
+      assert(identity, 'real renderer assembly supplies identity while retaining save/cancel ordering');
+      const data = JSON.parse(identity.content.slice(identity.content.indexOf('\n{') + 1));
+      assert.equal(data.self.id, request.botId); assert.equal(data.runtime.platform, process.platform);
+      calls.push(request); const ack = deferred(); acks.push(ack); return ack.promise; },
       abort: id => { aborts.push(id); return Promise.resolve({ ok: false, message: 'not started' }); } },
     appendMsg: (role, text) => { failures.push({ role, text }); return { classList: { remove() {} } }; },
     toast: text => failures.push(text), clearPendingStatus() {}, save() {}, fillBubble() {} };

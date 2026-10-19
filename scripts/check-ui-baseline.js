@@ -10,10 +10,10 @@ const SHA = /^[a-f0-9]{64}$/;
 const COMMIT = /^[a-f0-9]{40}$/;
 const LIMIT = 8 * 1024 * 1024;
 const APPROVED = Object.freeze({
-  id: 'openbot-native-ui-20261019-history-motion',
-  uiSourceCommit: '262fc8b58a3f9e5e1f6f526a6f0155fa32d9c439',
+  id: 'openbot-native-ui-20261019-codex-parity',
+  uiSourceCommit: '719f2d339fa1523c37d18ed28474585c3b64c14a',
   kernelSourceCommit: 'b421d7fe951be878a0dc5c36244b0ede1b35930d',
-  installedSourceSha256: 'a0d26c180d91c752946ea5573174062c2c1a180bf8acc5c65a4e73bb96beb69b'
+  installedSourceSha256: '7f6a5584f4843727d1d61d3fcc6f84a607bfb0cc3d78ff031a845f6ad029d878'
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
@@ -29,7 +29,32 @@ const FILES = Object.freeze([
   'renderer/openbot-cloud.css', 'renderer/openbot-cloud.js', 'renderer/openbot-companion.css', 'renderer/openbot-companion.js',
   'renderer/openbot-dialogs.js', 'renderer/openbot-icons.js', 'renderer/openbot-inspector.js', 'renderer/openbot-macos.css',
   'renderer/openbot-office.css', 'renderer/openbot-presence.js', 'renderer/openbot-produce-characters.js',
-  'renderer/openbot-quiet-ui.css', 'renderer/openbot-settings.css'
+  'renderer/openbot-quiet-ui.css', 'renderer/openbot-settings.css',
+  'renderer/openbot-app-catalog.js',
+  'renderer/assets/app-logos/telegram.svg',
+  'renderer/assets/app-logos/weixin.svg',
+  'renderer/assets/app-logos/feishu.png',
+  'renderer/assets/app-logos/dingtalk.svg',
+  'renderer/assets/app-logos/qq.svg',
+  'renderer/assets/app-logos/slack.svg',
+  'renderer/assets/app-logos/discord.svg',
+  'renderer/assets/app-logos/teams.svg',
+  'renderer/assets/app-logos/notion.svg',
+  'renderer/assets/app-logos/obsidian.svg',
+  'renderer/assets/app-logos/github.svg',
+  'renderer/assets/app-logos/gitlab.svg',
+  'renderer/assets/app-logos/google-drive.svg',
+  'renderer/assets/app-logos/gmail.svg',
+  'renderer/assets/app-logos/google-calendar.svg',
+  'renderer/assets/app-logos/outlook.svg',
+  'renderer/assets/app-logos/onedrive.svg',
+  'renderer/assets/app-logos/microsoft-365.svg',
+  'renderer/assets/app-logos/todoist.svg',
+  'renderer/assets/app-logos/dropbox.svg',
+  'renderer/assets/app-logos/zoom.svg',
+  'renderer/assets/app-logos/linear.svg',
+  'renderer/assets/app-logos/jira.svg',
+  'renderer/assets/app-logos/figma.svg'
 ]);
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const plain = value => value && typeof value === 'object' && !Array.isArray(value);

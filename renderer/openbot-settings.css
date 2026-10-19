@@ -228,6 +228,16 @@
   width:18px;
   height:18px;
 }
+#set-panel-apps .app-connection-icon:has(img){
+  background:#fff;
+  border-color:#e5e5e5;
+}
+#set-panel-apps .app-connection-icon img{
+  display:block;
+  width:24px;
+  height:24px;
+  object-fit:contain;
+}
 #set-panel-apps .apps-card>header>div{
   display:flex;
   align-items:baseline;

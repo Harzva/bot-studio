@@ -34,11 +34,15 @@ function dispatchHandler(fixture) {
   const browserEnd = mainSource.indexOf('\nfunction assertScreenTarget(', browserStart);
   assert(start >= 0 && end > start);
   assert(browserStart >= 0 && browserEnd > browserStart);
+  const directoryStart = mainSource.indexOf('function desktopContextOptions('), directoryEnd = mainSource.indexOf('// 独立 userData', directoryStart);
+  assert(directoryStart >= 0 && directoryEnd > directoryStart);
   let handler;
-  vm.runInNewContext(mainSource.slice(browserStart, browserEnd) + mainSource.slice(start, end), {
+  vm.runInNewContext(mainSource.slice(directoryStart, directoryEnd) + mainSource.slice(browserStart, browserEnd) + mainSource.slice(start, end), {
     delegation: require('../src/delegation'),
     handle(name, callback) { assert.equal(name, 'task:dispatch'); handler = callback; },
     currentState: fixture.state, store: fixture.store, board: fixture.board, agents, tasksLib: tasks,
+    botDirectoryContext: require('../src/bot-directory-context'), remoteExecution: null, process,
+    desktopRuntimeInfo: { runtimeId: 'runtime_owned_dispatch_provenance', platform: process.platform },
     executionHost: { requireCapability() {}, describe: () => ({ id: 'local_test' }) },
     executionTarget: value => Object.fromEntries(['hostId', 'screenDriverId'].filter(key => value[key] !== undefined).map(key => [key, value[key]]))
   }, { timeout: 1000 });
