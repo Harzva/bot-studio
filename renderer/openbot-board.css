@@ -59,18 +59,18 @@ body[data-view="board"] #bot-header #btn-avatar{display:none}
 .ob-board-screen-title{font-size:11px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ob-board-screen-meta{font-size:11px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ob-board-screen-bar button{font-size:12px;padding:6px;min-height:32px;flex-shrink:0}
-.ob-board-chat{padding:0 14px 14px;display:flex;flex-direction:column;flex:1;min-height:calc(var(--ob-draft-height,48px) + 64px)}
+.ob-board-chat{padding:0 14px 14px;display:flex;flex-direction:column;flex:1;min-height:calc(var(--ob-draft-height,32px) + 64px)}
 .ob-board-transcript{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:8px 0;scrollbar-gutter:stable;overflow-wrap:anywhere;touch-action:pan-y;cursor:text}
 .ob-board-message,.ob-board-stream{font-size:14px;line-height:1.75;white-space:pre-wrap;margin:0 0 14px;color:var(--text)}
 .ob-board-message.user{margin-left:auto;background:var(--mac-inset);padding:8px 12px;border-radius:8px;max-width:calc(100% - 20px);width:fit-content}
 .ob-board-notice{font-size:12px;line-height:1.65;color:var(--text-2);white-space:pre-wrap;margin:10px 0}
 .ob-board-notice.error{color:var(--danger)}
 .ob-board-progress{font-size:11px;line-height:1.5;color:var(--text-3);padding-bottom:8px;max-height:48px;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;flex:0 0 auto;overflow-wrap:anywhere}
-.ob-board-composer{display:flex;align-items:flex-end;flex:0 0 auto;background:var(--mac-inset);border-radius:8px;padding:6px 8px 6px 12px;gap:8px;margin-top:auto}
+.ob-board-composer{display:flex;align-items:flex-end;flex:0 0 auto;background:var(--mac-inset);border-radius:8px;padding:8px 10px 8px 12px;gap:8px;margin-top:auto}
 .ob-board-composer:focus-within{box-shadow:inset 0 -2px var(--accent)}
-.ob-board-composer textarea{flex:1;min-width:0;min-height:48px;max-height:120px;resize:none;overflow:auto;border:0;background:transparent;color:var(--text);font:inherit;font-size:14px;line-height:1.6;padding:2px 0;outline:none;touch-action:pan-y}
+.ob-board-composer textarea{flex:1;min-width:0;min-height:32px;max-height:120px;resize:none;overflow:auto;border:0;background:transparent;color:var(--text);font:inherit;font-size:14px;line-height:22px;padding:5px 0;outline:none;touch-action:pan-y}
 .ob-board-composer textarea:focus-visible{outline:none}
-.ob-board-panel .ob-board-send{width:32px;height:32px;flex:0 0 32px;display:grid;place-items:center;background:var(--mac-action);color:white;margin-bottom:3px}
+.ob-board-panel .ob-board-send{width:32px;height:32px;flex:0 0 32px;display:grid;place-items:center;background:var(--mac-action);color:white;margin:0}
 .ob-board-panel .ob-board-send:hover:not(:disabled){background:var(--mac-action);color:white;filter:brightness(1.1)}
 .ob-board-panel .ob-board-send:disabled{background:transparent;color:var(--text-3);cursor:default;opacity:1}
 .ob-board-tools .tool-approval{margin:10px 0;padding:12px;background:var(--bg);border-color:var(--border)}
