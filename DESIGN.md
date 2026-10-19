@@ -18,6 +18,7 @@
 - [创建弹窗](docs/ui-baseline/0.8.1/native-dialog.png)
 - [空屏幕状态](docs/ui-baseline/0.8.1/native-screens.png)
 - [本轮整套界面与实际包验收](docs/ui-baseline/0.8.1/native-workbench.json)
+- [Bot 名称原位编辑](docs/ui-baseline/0.8.1/bot-names.png) · [窄窗口编辑](docs/ui-baseline/0.8.1/bot-name-editor.png) · [改名验收](docs/ui-baseline/0.8.1/bot-names.json)
 - [完整的横向菜单](docs/ui-baseline/0.8.1/layout-menu.png)
 - [上一轮布局与功能回归验收](docs/ui-baseline/0.8.1/layout-refinement.json)
 - [矩阵与动态角色接入验收](docs/ui-baseline/0.8.1/matrix-refinement.json)
