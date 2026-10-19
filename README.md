@@ -1,157 +1,108 @@
+<p align="center">
+  <img src="renderer/assets/openbot-mark.svg" width="80" height="80" alt="OpenBot 标志">
+</p>
+
 # OpenBot
 
-OpenBot 是面向个人的开源 AI 机器人工作台：每个机器人拥有独立的人设、对话、记忆与文件空间，可以连接 OpenAI 兼容模型，也可以把聊天或任务交给本机已经安装的智能体。
+**你的机器人，运行在你的设备上。**
 
-当前 **0.0.4 预览版已本地交付**，重点补强动作后的屏幕观察与失败恢复；确定性检查通过，真实服务套件仍为 **FAILED，7/8**，存在已知模型决策限制。本轮先维护本地 Git，GitHub Release 附件按用户要求暂缓。最近的 GitHub 发布为 **0.0.3 预览版**，包含轻量 Pi Adapter、逐 Bot Harness 选择与组合健康检测；[GitHub Release](https://github.com/Harzva/openbot/releases/tag/v0.0.3) 与[发布清单](releases/manifest.json)记录产物和验收结果。尚未达到未来 **1.0.0 正式版**的成熟度。现有多 Bot 浏览器工作屏幕、人工接管与交还、视觉工具执行、持久审计及命名 API 配置继续保留；共享仓库与自建节点仍未完成真实云服务器长时间运行与多设备同步验收。
+面向个人的常驻 Bot 工作台：让多个 Bot 分工，在独立浏览器屏幕里工作，随时接管；模型、执行框架和运行机器由你选择。
 
-这是独立实现的开源应用，不是 xAI 官方客户端。原版 Grok Bot 的静态取证仅用于理解行为与架构，没有把其专有代码放入本项目。
+*A personal bot workspace with persistent identities, browser work screens, and your choice of models and execution environments.*
 
-## 工程思想
+[产品官网](https://harzva.github.io/openbot/) · [快速开始](https://harzva.github.io/openbot/guide/quickstart.html) · [开发者文档](https://harzva.github.io/openbot/guide/overview.html) · [开发者工具](https://harzva.github.io/openbot/tools.html) · [版本记录](CHANGELOG.md)
 
-OpenBot 的思想底座是[常驻 Bot 工程](docs/why-bot-engineering.md)：L1 关注一次调用，L2 关注一次任务，L3 关注长期实体的身份、记忆与责任，L4 关注多个实体的分工与问责。衡量标准随之转向「敢不敢把事交给它」。
+> **预览阶段，尚未达到 1.0.0。** 项目使用 MIT 许可，源码仓库目前按邀请开放。官网公开可读；源码访问、Issues 和 Pull Requests 需要仓库权限。
 
-产品目标是环境配置好后，用户通过一个稳定的主 Bot 入口持续委托工作，由系统组织项目、对话、机器与 Bot。多虚拟屏与 Computer Use 承担执行和人工接管；用户随时可以展开查看谁在工作、成本和审批记录。
+![OpenBot 聊天界面，展示独立 Bot 与简洁对话](website/public/screens/chat.png)
 
-OpenBot 的 open 也包含执行环境的选择权：可以在自己的 Mac、本地独立机器或自选云服务器上运行。模型服务、Agent 执行器、执行机器和屏幕后端分别选择；云是可选部署位置。当前本机浏览器多屏已接通，远程节点的屏幕执行和 Mac 原生桌面仍待实现，具体约定见[可选择执行机器的架构](docs/execution-hosts.md)。
+*来自 0.8.1 界面基线的隔离验收截图；不是实时演示，也不代表所有分支包含相同功能。*
 
-「默认持久、默认记账、默认可撤」以及 L3/L4 验收是建设标准，当前预览版仍需逐项完成；实现进度与证据见[待做目标](docs/todo.md)。
+## 为什么做 OpenBot
 
-## 版本记录与迭代
+你需要的是一个长期在场的工作伙伴：有自己的身份和记忆，知道任务做到哪一步，也能在需要时把控制权交还给你。
 
-当前源码仓库为 [Harzva/openbot](https://github.com/Harzva/openbot)（私有）。当前编号为 **0.0.4 预览版（第 4 次实际交付，本地）**；最近已发布 0.0.3，为第 3 次实际交付。0.0.2 的发布记录与产物原样保留。版本记录见 [CHANGELOG](CHANGELOG.md)、[编号与交付规则](docs/versioning.md)及[发布清单](releases/manifest.json)。此前冻结的 `OpenBot-0.1.0-*` 是旧编号的历史交付物，保留原文件、版本标识和校验值；0.0.3 已从本轮源码重新构建并登记独立证据，通过验收与已发布分别记录。
+- **多个 Bot，各有分工。** 为每个 Bot 设置职责、模型和 Harness；主脑可以拆解任务、委派工作，再读回结果。
+- **多个屏幕，随时接管。** Bot 使用自己的浏览器工作环境；你可以查看画面、处理登录，再交还控制。
+- **运行位置由你选择。** 先在 Mac 上使用，也可以把执行放到自己的 Linux / Docker 节点。
+- **状态和责任留下记录。** 对话、任务、审批与执行证据持久保存；中断任务明确标记，不静默重跑。
+- **界面保持简单。** 默认只显示对话和必要进度，工具细节与复杂配置按需展开。
 
-通往 1.0.0 计划进行 100 次真实迭代，每次以实际变更、验证和交付登记。0.0.4 已登记独立验证与已知失败，发布状态单独记录；后续 `0.0.5` 至 `0.0.100` 为规划范围，不预造标签、空提交或完成记录；第 100 次也须通过完整验收，才考虑发布 1.0.0。阶段方向见[路线图](docs/roadmap.md)。
+工程原则是[默认持久、默认记账、默认可撤](docs/why-bot-engineering.md)。完整 OS 桌面、官方托管、手机端和统一账号仍需继续建设。
 
-## 安装与首次使用
+## 先选对分支
 
-本轮本地安装包为 `OpenBot-0.0.4-arm64.dmg`，产物目录与校验值见[发布清单](releases/manifest.json)。GitHub 附件暂缓上传。适用于 Apple 芯片 Mac。打开后将 OpenBot 拖入 Applications，再从 Applications 启动。
+目前有两条独立开发线，尚未合并；版本号不能直接代表同一条线的新旧。
 
-当前预览包使用本地 ad-hoc 签名，未进行 Apple Developer ID 公证。首次运行可在系统提供的“隐私与安全性”入口确认打开；本项目不要求关闭 Gatekeeper，也不要求删除系统隔离属性。
+| 分支 | 适合做什么 | 当前范围 |
+| --- | --- | --- |
+| [`main`](https://github.com/Harzva/openbot/tree/main) | 桌面交互和产品开发 | `0.0.12` 基线，含侧栏分组、主 Bot、预算与进度等后续改进 |
+| [`codex/browser-resource-lifecycle`](https://github.com/Harzva/openbot/tree/codex/browser-resource-lifecycle) | 体验云节点、多屏调度与恢复 | `0.9.2` 基线加资源管理，默认两个活跃浏览器、独立持久资料、空闲回收与中断保护 |
 
-首次打开后：
+官网中的远程部署与 Node API 文档对应**云节点开发分支**。本次官网更新没有合并两条应用开发线，也没有发布新安装包。
 
-1. 创建或选择机器人。
-2. 在“设置”填写默认模型 Base URL、API Key，或切换已保存的命名 API 配置，并测试连接；也可点击“接入本机智能体”。
-3. 在机器人配置的“API 配置”中选择已保存的服务，或选择“跟随默认配置”；命名配置使用自身保存的模型，默认配置可使用机器人填写的模型名。
-4. 直接聊天；复杂工作可点击“派单”，选择执行器、任务说明与需要提供的文件。
-5. 想多台设备共用资料，打开“设置 → 云上节点 / 共享仓库”：指一个网盘同步目录，或连一台自建节点。
+## 从源码开始
 
-没有配置模型或执行器时，应用会给出明确提示，不生成模拟回复。API Key 与本机 CLI 账号由用户自行提供，本应用不附带模型额度。
-
-## 功能范围
-
-0.0.4 补强 Computer Use 的观察顺序：输入前消费旧观察，动作后等待有序的新重绘；没有有效新图时保留“动作已发出”证据，并在重新观察前拦截继续输入。Pi 与原有循环共用策略，确定性与最终 App 原生观察检查已通过；Qwen 在取得有效新图后仍可能跨轮请求超出用户规定次数的动作，真实视觉验收尚有失败。该限制不证明网页异步业务已完成，也不提供业务动作恰好一次保证；详见[动作与观察约定](docs/computer-use-observations.md)。
-
-0.0.3 新增逐 Bot 的 Harness 选择与主动健康检测：Pi Agent 1.3.0 通过 Adapter 接入，模型网关和工具策略继续由 OpenBot 持有。API 模型或已绑定 CLI/ACP 的订阅须实际完成最小请求才标为健康，查看缓存不发请求；结果 30 分钟过期。详细范围见 [Agent 内核](docs/agent-runtime.md)，API / Harness / Bot 三个市场的规划见 [市场架构](docs/markets.md)。
-
-- **聊天**：OpenAI 兼容接口、流式输出、停止、超时、断流与 API 错误提示。
-- **命名 API 配置**：按名字独立保存服务地址、Key 与模型，设置中可切换已保存配置。每 Bot 通过 `providerId` 绑定一套配置，留空跟随默认；CLI/ACP 不经过这里。命名配置缺少 Key 或引用失效时明确报错，不借用其他配置的凭据。当前界面支持选择及编辑已有配置，新建命名配置的完整界面仍待补齐。
-- **机器人头像**：六款原创 SVG 小伙伴，左侧列表与对话标题保持一致；可选择角色与颜色，选择随配置包保留。动效包含轻微眨眼和呼吸，并尊重系统“减少动态效果”设置。
-- **上下文**：人设与提示词技能卡、profile/journal、滚动摘要、最近对话、按文件名命中的资料引用。记忆可查看和编辑；没有宣称向量检索或自动记住每个细节。
-- **空间**：每个机器人独立的文件、任务工作目录和网页截图。应用文件接口拒绝路径穿越与符号链接。
-- **执行器**：探测本机 CLI；CLI 每轮启动一个进程，ACP 复用活会话。重启后仅当服务明确支持 `session/load` 时尝试恢复，否则创建新会话并告知。
-- **任务**：任务书、同机器人串行、全局并发上限、取消、结果写回聊天/文件/journal。重启后未完成任务标为中断，不自动重放可能产生副作用的指令。
-- **Telegram**：长轮询、每个 Chat ID 独立对话、共享机器人人设与记忆；按机器人绑定路由至模型或本机执行器。
-- **浏览器工作屏幕**：每个 Bot 独立 Chromium 分区与操作队列，可并行工作。右侧显示真实预览，可人工接管、打开操作窗口，再交还 Bot；交还后重新观察，旧 AI 输入不会重放。连续预览不写截图文件，手动截图可保存。
-- **视觉工具执行**：在机器人配置中显式开启，默认关闭。API 模型可开网页、看图、点击、输入、按键和滚动；当前主 Bot 另可管理机器人、执行器派单、文件和记忆。普通 Bot 的屏幕操作限制在自身。模型服务须支持工具调用与图像输入；CLI/ACP 自身能力不会自动获得这套屏幕接口。
-- **授权与审计**：改状态动作逐次确认，无授权通道时拒绝。接管时暂停自动观察与输入；用户仍可主动提交当前截图识别。工具轮次、允许/拒绝/中止与模型报告的 token 用量保存在本机，重启后未完成轮次标记中断，不自动重放。审计保留最近 300 轮与 3000 条事件；金额未知时不估造费用，不代表所有 CLI 或账号的总账单。
-- **聊天显示偏好**：默认隐藏工具调用细节，只显示对话和简短进度；可在设置中分别切换进度与工具细节。审批请求始终可见，组织展开中的审计记录不受隐藏偏好影响。
-- **共享仓库（预览）**：一个目录多端共用。可以指向 iCloud Drive / 坚果云 / Dropbox 的同步目录、NAS 挂载点，或自建节点的仓库。同名不同内容不覆盖，另存为「原名 (来自 设备 时间).扩展名」，两份都保留。
-- **配置包（预览）**：一键导出人设、模型、技能、记忆与文件索引为 `openbot.fleet/1` JSON；导入支持 merge / replace / skip，默认不毁本机数据。凭据（模型 Key、渠道 Token、节点令牌）不进包。
-- **自建节点（预览）**：`node/` 是纯 Node 服务，不需要 Electron，可直接放在阿里云 / 腾讯云 / NAS / 树莓派上跑 Telegram 渠道，24 小时在线。桌面端在「设置 → 云上节点」填地址与令牌接入；支持 Tailscale 组网探测与地址建议。
-- **凭据网关（预览）**：把账号/Key 按名字加密存在节点上，智能体用作用域令牌按名字取用（`obk_` 前缀，只存 SHA-256 摘要，只能读 allow 列表里的名字）。当前仅提供命名凭据读取与作用域令牌原型，不包含第三方账号 OAuth 或连接器平台。
-
-CLI 预设表示启动参数适配，不代表已经代替用户安装、登录或验证了全部供应商版本。当前 ACP 预设保守标注；不可用的方式不会假装接通。Codex 明确使用 `workspace-write`。其他 CLI 的工具权限、网络和文件边界由该 CLI 的配置管理，OpenBot 的私有目录不是操作系统级沙箱。
-
-Codex 可在机器人配置里填写「执行器模型」，只对该机器人的本次 CLI 调用传入 `--model`，聊天、Telegram 和派单均使用该设置；留空沿用 CLI 配置，不会修改全局配置。模型是否可用由当前登录账号决定，服务拒绝时会显示实际错误。桌面网络使用系统代理，CLI 启动时继承环境代理，并补充 macOS 显式 HTTP/HTTPS 代理及常用命令目录。
-
-## Telegram 的访问控制
-
-绑定 Token 后，默认不接受任何 Chat ID 的模型或执行器请求。
-
-1. 在 Telegram 给自己的 Bot 发送 `/start`，取得 Chat ID。
-2. 在 OpenBot 机器人配置中保存允许的 Chat ID，多个用空格或逗号分隔。
-3. 之后才会响应该会话的普通文字消息。群组使用负数 Chat ID；授权一个群组意味着该群中的成员可以向机器人提出请求。
-
-远程 ACP 工具权限默认拒绝，需要批准的操作应在桌面端发起。桌面权限对话框仅允许当前一次操作，不自动授予长期权限。
-
-解绑或退出会取消在途请求。回复先保存在本地待发送队列，网络恢复后再尝试投递；Telegram 不提供这里所需的幂等发送键，因此在“已发送但回执未落盘”的极短崩溃窗口中，重试仍可能重复投递。执行指令不会因此自动重新运行。收件处理时崩溃的消息保留中断状态，需要用户重发。
-
-## 使用浏览器 Computer Use
-
-1. 配置一个支持图像与工具调用的 OpenAI 兼容模型；在 Bot 配置中开启「工具执行」。主 Bot 可管理全体，其他 Bot 仅使用自己的浏览器屏幕。
-2. 在对话中交办网页任务，逐次检查并允许工具操作。可切换到另一个 Bot 继续聊天，后台任务保留。
-3. 在右侧查看当前画面与其他 Bot 屏幕。需要登录或人工处理时点「接管」，可打开真实浏览器操作窗口；完成后点「交还」，Bot 会基于新画面继续。
-4. 需要中止时停止当前轮次。停止不会撤销已经发生的网页操作；超时也不能证明不合作的底层依赖已停止，请按记录核查。
-
-这些屏幕是浏览器工作环境，不是 macOS 或 Linux 的完整桌面。关闭应用进程会停止本机执行；远程节点目前没有这套浏览器执行循环。
-
-## 数据、升级与备份
-
-默认数据目录：`~/Library/Application Support/openbot/`。
-
-首次升级会复制旧的 `grok-bot-desktop` 数据目录内相关文件，保留原目录；复制失败时继续使用旧目录并提示。升级前请退出旧版并做好备份。
-
-- `bots.json`：机器人、对话、配置、记忆和文件索引；`providerId` 仅保存所选 API 配置的引用。
-- `config.json` / `secrets.json`：默认及命名 API 配置、模型 Key 与 Telegram Token；明文保存在本机，权限 0600，没有宣称钥匙串或加密存储。配置读取回执只提供 Key 掩码，保存的明文 Key 不回填至界面。
-- `channels.json`：渠道独立会话、允许名单、收件回执与待发送回复。
-- `agent-sessions.json`：ACP 会话 ID 与执行器/工作目录标识，不保存提示词或凭据。
-- `agent-health.json`：组合的脱敏指纹、检测结果、时间和已报告 token 用量；不存凭据或探测回复。
-- `tool-history.json`：工具轮次、脱敏动作标识、授权决定与已报告的 token 统计，不保存截图和输入正文。
-- `tasks.json`：任务状态、任务书与产出。
-- `spaces/<botId>/files`、`work`、`screens`：资料、执行工作目录与截图。
-- `vault/`：本机共享仓库（`manifest.json` + `files/`），可以整体指向网盘同步目录。
-- `exports/`：一键导出的 Fleet 配置包（0600）。
-
-自建节点使用独立数据目录（默认 `~/.openbot`），格式与桌面版一致，另含 `node.json`（节点令牌）、`keys.json`（加密凭据）。部署、systemd、Tailscale、共享仓库语义与凭据网关的完整说明见 [docs/self-host.md](docs/self-host.md)。
-
-机器人、配置、渠道和任务等核心 JSON 通过临时文件和原子替换写入，并保留上一份备份。发现损坏时优先恢复有效备份，原始损坏文件不会被静默丢弃。备份整个数据目录即可迁移；备份也包含凭据，应按私有数据保管。
-
-测试时可用 `OPENBOT_USERDATA` 指定独立目录；旧的 `GROKBOT_USERDATA` 仍兼容。模型环境变量可用 `OPENBOT_API_KEY`、`OPENBOT_API_BASE`，也兼容原来的 XAI/GROK 变量。
-
-## 明确未包含
-
-尚未支持 Discord、微信/飞书/钉钉接入、定时调度或完整操作系统桌面的 Computer Use。已接通的视觉工具循环仅用于桌面端 API 模型与浏览器工作屏幕。技能卡是提示词资料，不是已安装的可执行工具。浏览器打开 renderer 页面只用于受限界面演示，不能运行本机执行器、渠道或网页屏幕。
-
-关于「同步」的边界：共享仓库靠你自己的网盘目录或自建节点，不是我们提供的云账号体系；桌面与节点之间是显式的「推送 / 拉取」，不是实时双向同步，两边同时改同一个机器人会生成副本而不是静默合并。没有网盘 OAuth 对接（用各家客户端同步目录代替），也没有多用户权限与审计导出。凭据网关是单用户的自建服务，不替代操作系统密钥链或磁盘加密。
-
-当前 Node 节点尚未接通屏幕与派单执行。这是现有实现范围；后续将按节点能力接入远程执行与屏幕后端，见[执行机器架构约定](docs/execution-hosts.md)。
-
-## 开发与验收
-
-需要 Node.js 22.19+、npm；构建 Mac 包还需 macOS 的 codesign 与 hdiutil。运行时使用 Electron 自带 Node。
+需要 Apple 芯片 Mac、Node.js **22.19+** 和 npm。取得仓库权限后：
 
 ```bash
+git clone https://github.com/Harzva/openbot.git
+cd openbot
 npm ci
-npm test
-npm run test:web
-npm run test:computer-use
-npm run build:mac
-npm run test:app
-npm run test:release
-npm start
-npm run node          # 在本机起一个自建节点（默认 127.0.0.1:4718）
+OPENBOT_USERDATA="$HOME/Library/Application Support/openbot-dev" npm start
 ```
 
-`test:web` 使用开发依赖 playwright-core 与本机 Chrome。默认单元和打包冒烟测试使用独立临时数据、本地假模型、假 Telegram、假执行器，不连接真实账号。真实模型验收单独进行，会使用服务额度；凭据留在仓库外，不进入测试记录或发布产物。发布证据区分测试替身、真实执行器和真实模型，不把假服务通过等同线上服务已验证。
+这会使用独立开发数据目录。进入设置，填写自己的 API Base URL、Key 和模型名，先核对一次真实回复；使用本机 CLI 则需自行安装并登录对应执行器。
 
-打包前会生成 `build-info.json`，记录运行源码的 SHA-256；发布检查核对 ASAR 内容、源码指纹、代码签名和 DMG 完整性。开发文件、测试和本地工作资料不会放入 App。第三方依赖保留各自许可；应用代码采用 MIT，见 LICENSE。
+需要云节点与资源调度时，在新的目录检出对应分支：
 
-单元 **543/543**、Web **87/87**、最终 App 原生链路 **16/16**、新增原生观察链路 **8/8**、App 回归 **100 passed / 0 failed**；源码/ASAR、生产依赖、签名、DMG 与只读挂载检查通过。
+```bash
+git clone --branch codex/browser-resource-lifecycle \
+  https://github.com/Harzva/openbot.git openbot-cloud
+cd openbot-cloud
+npm ci
+OPENBOT_USERDATA="$HOME/Library/Application Support/openbot-cloud-dev" npm start
+```
 
-最终 App 真实服务套件仍为 **FAILED，7/8**：DeepSeek 4/4、阿里云 Qwen 3/4。Qwen `qwen3.7-plus` 已收到目标计数为 1、显示“目标已点击”的新截图，下一轮独立模型回复仍请求相同点击，最终目标计数为 2，预期为 1。记录未发现自动重放证据；未付费重跑以取得全绿，也不据此解释 0.0.3 的历史失败。完整证据见 [0.0.4 验证记录](releases/0.0.4-verification.json)。本预览版交付确定性的观察与证据补强，保留上述失败，不宣称全部视觉场景通过。
+之后按[自建 Linux Node](https://harzva.github.io/openbot/deployment/self-host.html)连接自己的服务器。模型订阅和服务器由你提供，OpenBot 不附带额度。
 
-历史 0.0.3 验收：单元 **521/521**、Web **87/87**、打包 App 多屏、双 Harness、健康与冷启动链路 **16/16**、App 回归 **100 passed / 0 failed**，源码/ASAR 指纹、生产依赖、签名、DMG 与只读挂载检查通过。最终 App 使用真实 DeepSeek `deepseek-flash` 和阿里云 `qwen3.7-plus`，各完成模型/Harness 健康检测、流式聊天、授权文件写入及截图视觉点击，合计 **8/8**。证据见 [0.0.3 验收记录](releases/0.0.3-verification.json)。
+Mac 预览安装包采用 ad-hoc 签名，尚未 Apple 公证；实际产物和校验值以各分支的 `releases/manifest.json` 为准。[GitHub Releases](https://github.com/Harzva/openbot/releases) 中的旧附件不等于当前开发分支。
 
-初次候选曾出现阿里云重复点击，结果为 7/8；定向诊断 4/4，首轮原因未确定。独立修复同批屏幕多次输入缺口后，重新构建的最终包通过 8/8，失败记录仍保留。动作后观察顺序的补强在 0.0.4 候选中独立实现和验收，不把它作为首次失败的归因。这些历史结果覆盖指定模型与受控任务，不能代表完整供应商兼容或长期运行可靠性。
+## 开发者工具
 
-历史 0.0.2 验收：单元 **428/428**、Web **82/82**、打包 App 多屏与冷启动链路 **12/12**、App 回归 **100 passed / 0 failed**，源码/ASAR 指纹、签名、DMG 与只读挂载检查通过。最终打包 App 使用真实 DeepSeek `deepseek-flash` 和阿里云 `qwen3.7-plus`，各完成流式聊天、授权文件写入及截图视觉点击，合计 **6/6**。这些结果仅覆盖指定模型和受控任务，完整供应商与云端长期运行验收仍待完成。
+这些公开项目围绕智能体开发中的具体问题，独立安装和维护：
 
-详细证据见 [0.0.2 验收记录](releases/0.0.2-verification.json)。可用 `OPENBOT_LIVE_PROVIDERS_FILE=/仓库外的私有配置.json npm run test:live` 显式运行真实测试；会使用服务额度，凭据文件不得放进仓库。每个 Bot 的显式模型选择优先于服务默认模型。
+| 工具 | 用途 | 入口 |
+| --- | --- | --- |
+| **CodexHome Manager** | 管理多个独立 `CODEX_HOME`，区分配置、技能空间与专用智能体环境 | [项目](https://github.com/Harzva/codexhome-manager) |
+| **AgentWorkOS** | 为智能体工作区扫描、锁定、同步和检查上下文配置 | [项目](https://github.com/Harzva/AgentWorkOS) |
+| **DSH SuperTerminal** | 面向 DeepSeek Harness 的多面板终端、智能体库与命令建议 | [官网](https://harzva.github.io/dsh-superterminal/) · [项目](https://github.com/Harzva/dsh-superterminal) |
 
-## 规范参考
+[了解这些工具](https://harzva.github.io/openbot/tools.html)，或从[开发者工具导航](https://harzva.github.io/harzva-pages-hub/)继续探索。
 
-- ACP：https://agentclientprotocol.com/protocol/initialization
-- 会话恢复：https://agentclientprotocol.com/protocol/session-setup
-- Codex 非交互与工作区权限：https://learn.chatgpt.com/docs/non-interactive-mode
-- REA 静态取证：https://github.com/morluto/rea
+## 参与共创
+
+先选一个范围清楚的问题：模型 / Harness Adapter、浏览器与任务恢复、部署体验、界面简化，或文档。请在功能分支上修改，并说明行为变化与验证结果。
+
+```bash
+npm test
+npm run test:web
+```
+
+涉及原生屏幕时再运行 `npm run test:computer-use`。测试默认使用隔离数据和本地夹具；真实模型测试单独显式运行，会消耗额度。源码检查、安装包验收与真实服务结果分别记录，不能互相替代。
+
+只改官网时，使用独立文档工程：
+
+```bash
+npm ci --prefix website
+npm run dev --prefix website
+npm run build --prefix website
+```
+
+[贡献指南](CONTRIBUTING.md) · [架构与接口](https://harzva.github.io/openbot/concepts/architecture.html) · [官网维护](website/README.md)
+
+## 数据与许可
+
+Bot 身份、对话、任务和浏览器资料保存在所选执行设备的数据目录。配置包不包含 API Key 或浏览器登录资料，不能代替完整备份。凭据、私人对话、登录状态与真实测试配置不得提交到 Git。
+
+自有代码采用 [MIT](LICENSE)。第三方依赖遵守各自许可，见 [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt)。OpenBot 是独立实现的项目；Grok Bot 等产品用于行为研究与架构参考，未引入其专有代码。

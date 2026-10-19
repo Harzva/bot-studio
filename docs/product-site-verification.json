@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-10-19",
+  "scope": "README, product website, public developer tools and GitHub Pages workflow",
+  "baseCommit": "331aaee836122f36a0a4a50849a6d37a1e50b78d",
+  "documentationSourceCommit": "0f712238a5edd953f0b1a8bf366ea249273da4c1",
+  "publicBase": "/openbot/",
+  "checks": {
+    "build": "passed",
+    "site": {
+      "passed": 13,
+      "routes": 18,
+      "anchors": 244,
+      "widths": [
+        390,
+        768,
+        1440
+      ]
+    },
+    "sourceCredentialScan": {
+      "files": 41,
+      "findings": 0
+    },
+    "builtArtifactScan": {
+      "files": 86,
+      "findings": 0
+    },
+    "designDetectorFindings": 0
+  },
+  "realModelCalls": 0,
+  "appRuntimeChanged": false,
+  "repositoryVisibility": "private",
+  "siteVisibility": "public",
+  "independentVisualReview": "not_run; side conversation does not allow sub-agents",
+  "notes": [
+    "The initial browser fixture expected a documentation-only main element on the product homepage; the selector was corrected to .VPContent h1. Original failure evidence is preserved outside the repository.",
+    "Cloud execution docs refer to codex/browser-resource-lifecycle; main remains the 0.0.12 desktop line.",
+    "No new App package or cloud runtime deployment."
+  ]
+}
