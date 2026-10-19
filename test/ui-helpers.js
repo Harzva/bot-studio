@@ -6,6 +6,13 @@ async function more(page, selector) {
   await page.locator(selector).click();
 }
 
+async function appAction(page, selector) {
+  if (await page.locator(selector).isVisible()) return page.locator(selector).click();
+  const menu = { '#btn-settings': '#menu-app-settings', '#btn-cloud': '#menu-cloud', '#btn-agents': '#menu-agents' }[selector];
+  if (!menu) throw new Error('Unknown application action: ' + selector);
+  await more(page, menu);
+}
+
 async function revealInspector(page, selector) {
   if (!await page.locator('#cfg-name').isVisible()) await more(page, '#toggle-config');
   const insideAdvanced = await page.locator(selector).evaluate(element => !!element.closest('#inspector-advanced'));
@@ -23,4 +30,4 @@ async function revealInspector(page, selector) {
   await page.locator(selector).waitFor({ state: 'visible' });
 }
 
-module.exports = { more, revealInspector };
+module.exports = { more, revealInspector, appAction };

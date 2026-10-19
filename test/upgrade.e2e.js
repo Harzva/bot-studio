@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-const {more}=require('./ui-helpers');
+const {more, appAction}=require('./ui-helpers');
 // Upgrade acceptance uses only sanitized old data, an owned local HTTP sink
 // and a CLI trap. No user installation, external account or paid API is used.
 const assert = require('assert/strict');
@@ -141,7 +141,7 @@ async function launch() {
   const child = app.process();
   for (const [stream, pipe] of [['stdout', child.stdout], ['stderr', child.stderr]]) if (pipe) pipe.on('data', chunk => nativeLogs.push({ launch: launchCount, stream, text: String(chunk) }));
   page = await app.firstWindow(); page.on('pageerror', error => runtimeErrors.push({ launch: launchCount, message: error.message }));
-  await page.locator('.bot-item').first().waitFor();
+  await page.locator('#btn-more').waitFor();
   const build = await inspectBuild(); if (actualBuild) assert.deepEqual(build, actualBuild); else actualBuild = build;
   const info = await page.evaluate(() => window.grokbot.info());
   assert.equal(info.appVersion, expectedVersion);
@@ -245,7 +245,7 @@ function preserved(snapshot) {
   assert.equal(requests.length, 0); assert.equal(cliEvents().length, 0);
   record('旧running和queued任务如实标中断，审计保留且无CLI或模型重放');
 
-  await page.locator('#btn-settings').click();
+  await appAction(page, '#btn-settings');
   assert.equal(await page.locator('#set-show-progress').isChecked(), false); assert.equal(await page.locator('#set-show-tool-details').isChecked(), true);
   await page.locator('#set-show-progress').check(); await page.locator('#set-show-tool-details').uncheck();
   await page.locator('#set-close').click();

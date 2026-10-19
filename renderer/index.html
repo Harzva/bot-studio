@@ -1772,11 +1772,19 @@ function rememberFocus(){
 function restoreFocus(fallback){
   var el = modalFocus;
   modalFocus = null;
-  if (el && el.isConnected && el.getClientRects().length && (!el.checkVisibility || el.checkVisibility()) && typeof el.focus === 'function'){
+  var visibleTarget = function(target){
+    return !!(target && target.isConnected && target.getClientRects().length && (!target.checkVisibility || target.checkVisibility()) && typeof target.focus === 'function');
+  };
+  if (visibleTarget(el)){
     try { el.focus(); return; } catch(e){}
   }
-  if (fallback && typeof fallback.focus === 'function'){
-    try { fallback.focus(); } catch(e){}
+  var target = visibleTarget(fallback) ? fallback : null;
+  if (!target){
+    var more = $('#btn-more');
+    if (visibleTarget(more)) target = more;
+  }
+  if (target){
+    try { target.focus(); } catch(e){}
   }
 }
 
@@ -2123,7 +2131,9 @@ function setMoreMenu(open, focusFirst){
   menu.classList.toggle('hidden', !moreMenuOpen);
   trigger.setAttribute('aria-expanded', moreMenuOpen ? 'true' : 'false');
   if (moreMenuOpen && focusFirst){
-    var first = menu.querySelector('.more-item');
+    var first = Array.prototype.find.call(menu.querySelectorAll('.more-item'), function(item){
+      return !item.disabled && item.getClientRects().length && (!item.checkVisibility || item.checkVisibility());
+    });
     if (first) first.focus();
   } else if (!moreMenuOpen && focusFirst){
     trigger.focus();
@@ -2151,6 +2161,11 @@ function renderHeader(){
       ? '<span class="jarvis-mode-badge" title="主 bot 负责规划与派单；执行 Bot 在展开工作里查看">贾维斯模式 <span class="jarvis-mode-state">· '+jarvisState+'</span></span>'
       : '<button class="jarvis-mode-badge" id="jarvis-open-tools" title="打开主 bot 设置，配置 API 主脑或工具执行">贾维斯模式 <span class="jarvis-mode-state">· '+jarvisState+'</span></button>';
   }
+  var jarvisGlobalActions = state.orgMinimal === true
+    ? '<button class="more-item" id="menu-cloud" role="menuitem" title="连接自己的云端节点">连接云端</button>'
+      + '<button class="more-item" id="menu-agents" role="menuitem" title="接入本机智能体">接入本机智能体</button>'
+      + '<button class="more-item" id="menu-app-settings" role="menuitem" title="打开应用设置">设置</button>'
+    : '';
   $('#bot-header').innerHTML =
     '<div class="header-identity"><button type="button" id="btn-avatar" title="更换形象" aria-label="更换 '+esc(b.name)+' 的形象">'+headerAvatar+'</button>'
     + '<div class="hd-identity"><div class="hd-name">'+(state.view === 'board' ? 'Bot 矩阵' : botNameMarkup(b)+(b.id===state.primaryBotId?'<span class="primary-mark">主 bot</span>':''))+'</div>'
@@ -2166,6 +2181,7 @@ function renderHeader(){
     + '<button class="more-item" id="btn-jarvis-toggle" role="menuitemcheckbox" aria-checked="'+(state.orgMinimal===true)+'" title="'+(state.orgMinimal?'退出贾维斯模式，恢复上一次 Bot':'只展示主 bot；执行 Bot 在后台运行')+'">'+(state.orgMinimal?'退出贾维斯模式':'贾维斯模式')+'</button>'
     + '<button class="more-item" id="btn-ctx" role="menuitem">上下文</button>'
     + '<button class="more-item" id="toggle-config" role="menuitem">'+(state.configOpen?'收起 Bot 设置':'Bot 设置')+'</button>'
+    + jarvisGlobalActions
     + '</div></div></div>';
   $('#btn-avatar').addEventListener('click', function(){ openBotAppearance(b.id, this); });
   bindBotNames($('#bot-header'));
@@ -2179,7 +2195,10 @@ function renderHeader(){
   $('#more-menu').addEventListener('keydown', function(e){
     if (['ArrowDown','ArrowUp','Home','End'].indexOf(e.key) < 0) return;
     e.preventDefault();
-    var items = Array.prototype.slice.call(this.querySelectorAll('.more-item'));
+    var items = Array.prototype.filter.call(this.querySelectorAll('.more-item'), function(item){
+      return !item.disabled && item.getClientRects().length && (!item.checkVisibility || item.checkVisibility());
+    });
+    if (!items.length) return;
     var index = items.indexOf(document.activeElement);
     if (e.key === 'Home') index = 0;
     else if (e.key === 'End') index = items.length - 1;
@@ -2209,6 +2228,21 @@ function renderHeader(){
     setJarvisMode(enabled);
     var trigger=$('#btn-more');if(trigger)trigger.focus();
     toast(enabled ? '已进入贾维斯模式：主 bot 负责规划与派单' : '已退出贾维斯模式');
+  });
+  var moreCloud = $('#menu-cloud');
+  if (moreCloud) moreCloud.addEventListener('click', function(){
+    setMoreMenu(false, true);
+    window.OpenBotCloud.open();
+  });
+  var moreAgents = $('#menu-agents');
+  if (moreAgents) moreAgents.addEventListener('click', function(){
+    setMoreMenu(false, true);
+    openAgents();
+  });
+  var moreSettings = $('#menu-app-settings');
+  if (moreSettings) moreSettings.addEventListener('click', function(){
+    setMoreMenu(false, true);
+    openSettings('general');
   });
   $('#btn-organize').addEventListener('click', openOrgDrawer);
   Array.prototype.forEach.call(document.querySelectorAll('.view-tab'), function(el){
@@ -5224,6 +5258,7 @@ function renderAll(){
   renderSidebar();
   if (!state.activeId && state.bots.length) state.activeId = state.bots[0].id;
   var b = activeBot();
+  document.body.dataset.jarvisMode = state.orgMinimal === true && !!b ? 'true' : 'false';
   $('#empty-state').classList.toggle('hidden', !!b);
   $('#workspace').classList.toggle('hidden', !b);
   if (b){

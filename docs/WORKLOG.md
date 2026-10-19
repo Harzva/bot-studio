@@ -970,3 +970,14 @@ v22.22.3。两次被拦的启动不计作测试通过。
 - 实际安装App使用原默认home，packaged与运行指纹正确；5 Bot/4消息/主脑身份、模型与Agent绑定、权限、记忆、文件等原字段保留，配置凭据字节未改。真实高级按钮可开关，无renderer错误；没有模型或任务交办。
 - 关闭验收实例后普通open重启，最终mainPID44605、parent1、canonical路径，不留自动化/调试flag。独立审计确认唯一安装、唯一注册、唯一主进程。完整回执docs/installed-desktop-verification.json；有限原始证据/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/installed-20261019-201138。
 - 云Node/微信/Android/WorkBuddy WIP/GitHub未改；历史候选“未安装”声明保留为当时事实。文档记录曾因stdin编码和补丁上下文失败，未改App或数据，后已修正。后续从原生主线继续，别用旧主树或注册验收App造成重复入口。
+
+
+## 2026-10-19：贾维斯隐藏左栏（JARVIS-SIDEBAR，源码检查点）
+
+- 基于已安装280c176e对应主线5cdd4c7，用户截图要求主脑模式不再重复左侧Bot列表。仅orgMinimal且存在active Bot时投影body.dataset.jarvisMode，CSS隐藏整栏并归还宽度；普通模式和空组织保留原导航，不动身份、权限、任务或执行协议。伙伴仍从工作区展开，原worker打开流程退出Jarvis。
+- 三个更多代理入口复用设置/云连接/本机智能体处理函数，不复制ID或搬走init绑定的footer。Cloud.close及restoreFocus回到可见的当前More；设置更换profile重绘header后仍可正确恢复。Mac隐藏sidebar后为traffic lights声明92px左安全区，1440/1024与窄工作区实测identity.left=92，无头部组重叠；页面截图不冒充OS按钮像素验收。
+- 独立explorer发现工作区隐藏Bot设置导致菜单箭头卡住、Jarvis矩阵原本隐藏More；根修过滤不可见/禁用项和空数组，Luna仅Jarvis board显示More，普通board不变。最终独立窄审查无未修可复现P1/P2。
+- 源码真实Electron原生31/31，含隐藏/宽度、7项菜单、工作区键盘过滤、矩阵全局设置、原Bot/当前未发送输入、重启模式、模型页重绘后的焦点与窗口避让；高级19/19、普通工作区22/22、隔离升级8/8、core928/928、guard13/13，计数不相加。单聊草稿仍是当前DOM草稿，不宣称已有跨Bot独立或冷重启持久化；空组织冷启动会自动创建默认Bot，未伪造夹具声称覆盖删除最后Bot。
+- 首轮upgrade1/8因旧测试等待已隐藏sidebar可见，改等实际可见header而保留身份/升级断言后8/8。首轮workbench20项后hover工具被parent拦点击，未改生产或放宽断言，串行重跑完整22通过，保留初轮证据，不将偶发输入时序说成已证明产品bug。机械detector仅原有h2→h4跳级warning，输出/退出2留档。
+- 经Luna实际隔离视觉与行为审阅，明确更新chat-layout.css/cloud.js/icons.js三保护文件，其余32文件及inline style不变；新基线openbot-native-ui-20261019-jarvis-sidebar，起点5cdd4c7、安装来源280c176e、保护摘要660a6d8b…；不自动接受未知hash。测试helper集中global appAction，旧E2E导航仅适配，未跑套件不宣称全绿。
+- Luna负责视觉和限定CSS/菜单/焦点切片，根收尾菜单可见项逻辑、基线、构建与交接；worker负责native测试，explorer只读复核。WorkBuddy Android/Hub/其他右栏WIP未动。证据同级native-mainline-evidence/20261019-jarvis-sidebar/；先冻结源码再构建实际包，当前尚未替换安装App，不用源码截图冒充新运行。

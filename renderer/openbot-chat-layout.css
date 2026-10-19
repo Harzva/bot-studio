@@ -16,6 +16,12 @@
 .composer-hint{font-size:11px;line-height:1.5;white-space:nowrap}
 body[data-input-expanded="true"] .composer #chat-input{min-height:min(240px,38vh);max-height:min(380px,45vh)}
 body[data-chat-focus="true"] #sidebar,body[data-chat-focus="true"] #config-panel{display:none}
+/* Jarvis is a single primary-Bot surface; its workers remain in the work drawer. */
+body[data-jarvis-mode="true"] #sidebar{display:none}
+/* hiddenInset leaves the native traffic lights over the top-left header area. */
+body.desktop[data-jarvis-mode="true"] #bot-header{padding-left:92px}
+/* The board hides low-frequency controls in ordinary mode; Jarvis still needs its global More entry. */
+body[data-jarvis-mode="true"][data-view="board"] #header-more{display:block}
 body[data-chat-focus="true"] #messages,body[data-chat-focus="true"] .chat-input-bar{max-width:960px}
 @media(max-width:1100px){.composer-hint{display:none}.composer-tools{justify-content:flex-start}}
 @media(max-height:650px){.chat-input-bar{padding-bottom:10px}#messages{padding-top:18px;gap:22px}}

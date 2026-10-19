@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-const {more, revealInspector}=require('./ui-helpers');
+const {more, revealInspector, appAction}=require('./ui-helpers');
 // Actual App, saved API Bots, TaskBoard, Pi/legacy and native Chromium input.
 // All model endpoints, pages, credentials and side effects belong to this test.
 const assert = require('assert/strict');
@@ -226,7 +226,7 @@ async function setTools(id, enabled) {
   await until(async () => (await state()).bots.find(b => b.id === id).toolsEnabled === enabled, 'explicit saved tools setting: ' + id);
 }
 async function setProgress(enabled) {
-  await closeDrawer(); await page.locator('#btn-settings').click(); await page.locator('#set-show-progress').setChecked(enabled); await page.locator('#set-close').click();
+  await closeDrawer(); await appAction(page, '#btn-settings'); await page.locator('#set-show-progress').setChecked(enabled); await page.locator('#set-close').click();
   await until(async () => (await state()).showProgress === enabled, 'display preference saved');
 }
 async function sendRoot(label) {

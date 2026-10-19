@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-const {revealInspector}=require('./ui-helpers');
+const {revealInspector, appAction}=require('./ui-helpers');
 // Jarvis mode on the actual Electron application. Every model endpoint and file
 // belongs to this test; the primary and workers use the real saved Harnesses.
 const assert = require('assert/strict');
@@ -186,7 +186,7 @@ async function setModel(id, model) {
   await until(async () => (await state()).bots.find(b => b.id === id).model === model, 'actual model setting saved for ' + id);
 }
 async function setProgress(enabled) {
-  await page.locator('#btn-settings').click(); await page.locator('#set-show-progress').setChecked(enabled); await page.locator('#set-close').click();
+  await appAction(page, '#btn-settings'); await page.locator('#set-show-progress').setChecked(enabled); await page.locator('#set-close').click();
   await until(async () => (await state()).showProgress === enabled, 'actual display preference saved');
 }
 async function dispatch(botId, title, instruction) { const r = await page.evaluate(req => window.grokbot.dispatchTask(req), { botId, title, instruction }); assert(r.ok, JSON.stringify(r)); return r.task; }

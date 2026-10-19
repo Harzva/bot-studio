@@ -53,6 +53,7 @@
     var mappings = {
       'btn-cloud':'cloud', 'btn-agents':'terminal', 'btn-new-bot':'plus', 'empty-new':'plus',
       'btn-task':'dispatch', 'btn-organize':'organization', 'btn-jarvis-toggle':'organization', 'btn-ctx':'context', 'btn-settings':'settings', 'btn-more':'more',
+      'menu-cloud':'cloud', 'menu-agents':'terminal', 'menu-app-settings':'settings',
       'ws-screen-shot':'refresh', 'ws-screen-send':'send', 'set-node':'cloud',
       'set-fleet-export':'download', 'set-fleet-import':'upload', 'set-test':'plug', 'set-save':'check',
       'org-close':'close', 'ctx-close':'close', 'agent-refresh':'refresh',

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const {appAction}=require('./ui-helpers');
 // Real Electron IPC and its task queue against a separate Node process's real
 // HTTP executor, owned model replies and real Chromium. No subscription keys.
 const assert = require('assert/strict');
@@ -150,7 +151,7 @@ async function snapshot(label) { await page.screenshot({ path: path.join(output,
   await new Promise(resolve => fixture.listen(0, '127.0.0.1', resolve)); origin = 'http://127.0.0.1:' + fixture.address().port;
   await seed(); await launch();
   if (useCloudWizard) {
-    await page.locator('#btn-cloud').click(); await page.locator('#cloud-existing').waitFor(); await snapshot('cloud-entry');
+    await appAction(page, '#btn-cloud'); await page.locator('#cloud-existing').waitFor(); await snapshot('cloud-entry');
     await page.locator('#cloud-new').click();
     assert.equal(await page.locator('#cloud-server-target').isVisible(), true);
     assert.equal(await page.locator('.cloud-providers a').count(), 3);

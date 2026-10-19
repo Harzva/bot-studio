@@ -329,3 +329,10 @@ ANDROID-01（待 WorkBuddy认领）：真机资源现在可用，先确认ADB状
 - 实际安装App使用原默认home，packaged与运行指纹正确；5 Bot/4消息/主脑身份、模型与Agent绑定、权限、记忆、文件等原字段保留，配置凭据字节未改。真实高级按钮可开关，无renderer错误；没有模型或任务交办。
 - 关闭验收实例后普通open重启，最终mainPID44605、parent1、canonical路径，不留自动化/调试flag。独立审计确认唯一安装、唯一注册、唯一主进程。完整回执docs/installed-desktop-verification.json；有限原始证据/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/installed-20261019-201138。
 - 云Node/微信/Android/WorkBuddy WIP/GitHub未改；历史候选“未安装”声明保留为当时事实。文档记录曾因stdin编码和补丁上下文失败，未改App或数据，后已修正。后续从原生主线继续，别用旧主树或注册验收App造成重复入口。
+
+
+## 2026-10-19：JARVIS-SIDEBAR 开工与所有权
+
+- 用户截图建议贾维斯模式不再显示左侧对话/Bot列表，按此模式隐藏整左栏，伙伴/任务/屏幕仍经现有工作区展开，全局设置与连接转入更多；退出恢复普通模式。以最新5cdd4c7原生主线开工，clean且guard通过。
+- CX Luna jarvis_sidebar_visual负责renderer/index布局/menu与必要CSS限定片段；根负责测试、基线审核、构建及交接，jarvis_layout_map只读探索。不得覆盖WorkBuddy Android/Hub/其他右栏WIP，不改身份/权限/执行协议或自动派任务。
+- 证据独立放native-mainline-evidence/20261019-jarvis-sidebar/；暂不替换运行安装App、用户home或生产服务，不注册额外候选App系统入口。

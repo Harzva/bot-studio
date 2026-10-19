@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const {appAction}=require('./ui-helpers');
 // Actual Electron UI/IPC, task queue, adapters and Chromium. Every model,
 // credential, page and side effect here belongs to this bounded local fixture.
 const assert = require('assert/strict');
@@ -151,7 +152,7 @@ async function snapshot(label) {
   }
   assert.equal(requests.length, before, 'Capturing frames adds no model request');
 }
-async function progress(enabled) { await closeDrawer(); await page.locator('#btn-settings').click(); await page.locator('#set-tab-general').click(); await page.locator('#set-show-progress').setChecked(enabled); await page.locator('#set-close').click(); await until(async () => (await state()).showProgress === enabled, 'progress preference'); }
+async function progress(enabled) { await closeDrawer(); await appAction(page, '#btn-settings'); await page.locator('#set-tab-general').click(); await page.locator('#set-show-progress').setChecked(enabled); await page.locator('#set-close').click(); await until(async () => (await state()).showProgress === enabled, 'progress preference'); }
 async function approval(name, botId = ids.brain) { return until(async () => (await page.evaluate(() => window.__orchApprovals)).find(r => r.name === name && r.botId === botId && !r.__used), 'actual approval ' + name + '/' + botId); }
 async function decide(req, decision = 'allow') { await closeDrawer(); const button = page.locator('[data-approval-' + decision + '="' + req.id + '"]'); await button.waitFor(); assert.equal(await button.getAttribute('data-approval-bot'), req.botId); await button.click(); await page.evaluate(id => { const request = window.__orchApprovals.find(r => r.id === id); if (request) request.__used = true; }, req.id); }
 async function waitTask(id, status) { return until(async () => { const task = (await tasks()).find(t => t.id === id); return task?.status === status ? task : false; }, 'actual task ' + id + ' -> ' + status); }
