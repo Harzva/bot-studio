@@ -72,7 +72,9 @@
           <label class="sr-only" for="message-input">给主 Bot 交代任务</label>
           <textarea id="message-input" rows="1" maxlength="6000" autocomplete="off" spellcheck="true" enterkeyhint="send" placeholder="交代一件事…"></textarea>
           <div class="composer-actions">
-            <button id="stop-button" class="stop-button" type="button" hidden>停止</button>
+            <!-- 屏幕上有两个「停止」：回合上的那个停的是那一条，这个停的是最新一条。
+                 读屏要能分开，所以两边都带 aria-label，不用同名。 -->
+            <button id="stop-button" class="stop-button" type="button" aria-label="停止最新一条交办" hidden>停止</button>
             <button id="send-button" class="send-button" type="submit" aria-label="发送">发送</button>
           </div>
         </form>

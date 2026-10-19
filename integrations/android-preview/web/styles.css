@@ -728,7 +728,21 @@ a { color: var(--blue); }
   display: flex;
   flex: 0 0 auto;
   align-items: center;
-  gap: 4px;
+  /* 「停止」和「发送」之间必须留够距离：这两个都在输入条右下角，离得太近时
+     想发下一句、结果手一偏把正在跑的任务停了。真机上 4px 时只有 8 物理像素。 */
+  gap: 12px;
+}
+
+/* 输入条里的「停止」和「发送」同高，但只描边不填色：破坏性操作不该和主操作长一个样。
+   底色不在这里写死，交给上面 .stop-button 的默认透明 + :hover 那一组，
+   免得这条把它压成一直透明、按下去没有任何反馈。 */
+.composer-actions .stop-button {
+  min-height: 38px;
+  min-width: 44px;
+  padding: 0 11px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  font-size: 13px;
 }
 
 .send-button {

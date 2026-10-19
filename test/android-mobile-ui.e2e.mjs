@@ -35,7 +35,7 @@ function turn(overrides = {}) {
 
 async function fixture(t, initial = {}) {
   const state = { mode: 'ok', turns: [turn()], historyBot: BOT, identityBot: BOT, loseNextPost: false,
-    log: [], posts: [], acceptedJobs: 0, aborted: 0, heldPoll: null, ...initial };
+    log: [], posts: [], cancels: [], acceptedJobs: 0, aborted: 0, heldPoll: null, ...initial };
   const sockets = new Set();
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://fixture');
@@ -108,6 +108,16 @@ async function fixture(t, initial = {}) {
         return;
       }
       return send(200, { ok: true, request: result });
+    }
+    // 取消端点：只记录「页面要停的是哪一条」，然后把那一条置为已停止。
+    // 没有它，停止按钮那条路径在夹具里从来没被走过。
+    if (req.method === 'POST' && url.pathname.startsWith('/api/hub/chat/requests/') && url.pathname.endsWith('/cancel')) {
+      const id = decodeURIComponent(url.pathname.slice('/api/hub/chat/requests/'.length, -'/cancel'.length));
+      state.cancels.push(id);
+      const result = state.turns.find(item => item.id === id);
+      if (result) { result.status = 'canceled'; result.progress = ''; }
+      return result ? send(200, { ok: true, request: result })
+        : send(404, { ok: false, code: 'FIXTURE_REQUEST_NOT_FOUND' });
     }
     if (req.method === 'GET' && url.pathname.startsWith('/api/hub/chat/requests/')) {
       const id = decodeURIComponent(url.pathname.slice('/api/hub/chat/requests/'.length));
@@ -658,4 +668,80 @@ test('authorization loss closes the full-text sheet so the answer does not stay 
   assert.equal(await page.locator('#sheet-body').textContent(), '', '面板里不能留下结果正文');
   assert(!(await page.locator('body').textContent()).includes('私有结论'));
   assert(!(await page.locator('body').textContent()).includes('yyyyyyyyyy'));
+});
+
+// Hub 允许同一会话同时 3 条任务在跑（src/hub-chat-preview.js 的 quota 是 busy>=3 才拒）。
+// 所以「屏幕上有两条在跑」不是理论情形，下面两条用例就是守这个场景。
+function runningPair() {
+  return [
+    turn({ id: 'fixture-old-running', clientRequestId: 'fixture-old-running-client', status: 'running',
+      text: '', progress: '第一条还在跑', createdAt: '2026-10-19T00:00:00.000Z', updatedAt: '2026-10-19T00:00:02.000Z' }),
+    turn({ id: 'fixture-new-running', clientRequestId: 'fixture-new-running-client', status: 'running',
+      text: '', progress: '第二条还在跑', createdAt: '2026-10-19T00:05:00.000Z', updatedAt: '2026-10-19T00:05:02.000Z' }),
+  ];
+}
+
+test('the composer stop cancels the newest running turn, not the oldest one', { timeout: 25000 }, async t => {
+  const { page, state } = await fixture(t, { turns: runningPair() });
+  await page.goto(state.origin);
+  await ready(page);
+  const stop = page.locator('#stop-button');
+  await stop.waitFor({ state: 'visible', timeout: 8000 });
+  await stop.click();
+  await until(() => state.cancels.length >= 1, '点输入条的停止必须真的发出一条取消请求', 8000);
+  assert.deepEqual(state.cancels, ['fixture-new-running'],
+    '输入条的停止要停最新那条在跑的交办：停在最早那条等于把用户正在等的那条留在屏幕上继续跑');
+});
+
+test('a finished turn hands polling to the next running turn instead of stopping dead', { timeout: 30000 }, async t => {
+  const { page, state } = await fixture(t, { turns: runningPair() });
+  const reads = id => state.log.filter(item => item.method === 'GET' && item.path === '/api/hub/chat/requests/' + id).length;
+  await page.goto(state.origin);
+  await ready(page);
+  await until(() => reads('fixture-new-running') > 0, '最新那条在跑的回合必须被轮询到', 8000);
+  // 最新那条跑完了，旧那条还在跑：轮询要接力过去，否则旧那条永远停在「执行中」。
+  state.turns = state.turns.map(item => item.id === 'fixture-new-running' ? { ...item, status: 'done', text: RECOVERED_TEXT } : item);
+  await until(() => reads('fixture-old-running') > 0, '一条终结后轮询要交给下一条还在跑的回合', 12000);
+  assert(reads('fixture-new-running') > 0, '两条都必须被轮询过');
+  // 接力不能变成空转：正常节奏是 1.6 秒一次，3.2 秒里最多两次。
+  const settled = reads('fixture-old-running');
+  await delay(3200);
+  const extra = reads('fixture-old-running') - settled;
+  assert(extra <= 3, `接力后轮询要按 1.6 秒节奏走，不该空转（3.2 秒里多读了 ${extra} 次）`);
+});
+
+test('the composer stop is tall enough and far enough from send to survive a stray thumb', { timeout: 20000 }, async t => {
+  const { page, state } = await fixture(t, { turns: [turn({ status: 'running', progress: 'Fixture task running' })] });
+  await page.goto(state.origin);
+  await ready(page);
+  const stop = page.locator('#stop-button');
+  await stop.waitFor({ state: 'visible', timeout: 8000 });
+  const stopBox = await stop.boundingBox();
+  const sendBox = await page.locator('#send-button').boundingBox();
+  const gap = sendBox.x - (stopBox.x + stopBox.width);
+  // 4px 时真机上只有 8 物理像素：想发下一句、手一偏就把正在跑的任务停了。
+  assert(gap >= 11.5, `停止与发送之间至少要 12px，现在只有 ${gap.toFixed(1)}px`);
+  assert(stopBox.height >= 37.5, `停止按钮要够高（现在 ${stopBox.height.toFixed(1)}px），不然只是个小字`);
+});
+
+test('polling does not hand over to a pending_check turn, which would spin between two unknowns', { timeout: 30000 }, async t => {
+  // pending_check 的含义就是「别再查了，等用户手动刷新」。如果接力把它也算进去，
+  // 两条待核查回合会每 1.6 秒互相踢一次，永远停不下来。
+  const turns = [
+    turn({ id: 'fixture-unknown', clientRequestId: 'fixture-unknown-client', status: 'pending_check',
+      text: '', progress: '提交结果待核查', createdAt: '2026-10-19T00:00:00.000Z', updatedAt: '2026-10-19T00:00:02.000Z' }),
+    turn({ id: 'fixture-live', clientRequestId: 'fixture-live-client', status: 'running',
+      text: '', progress: '还在跑', createdAt: '2026-10-19T00:05:00.000Z', updatedAt: '2026-10-19T00:05:02.000Z' }),
+  ];
+  const { page, state } = await fixture(t, { turns });
+  const reads = id => state.log.filter(item => item.method === 'GET' && item.path === '/api/hub/chat/requests/' + id).length;
+  await page.goto(state.origin);
+  await ready(page);
+  await until(() => reads('fixture-live') > 0, '在跑的那条必须先被轮询到', 8000);
+  state.turns = state.turns.map(item => item.id === 'fixture-live' ? { ...item, status: 'done', text: RECOVERED_TEXT } : item);
+  // 等到终结结果真的画到屏幕上（接力就在这一拍发生），再给两个轮询间隔看有没有去碰待核查那条。
+  await page.getByText(RECOVERED_TEXT, { exact: true }).waitFor({ state: 'visible', timeout: 8000 });
+  await delay(3200);
+  assert.equal(reads('fixture-unknown'), 0,
+    '待核查的回合不该被轮询接力——两条待核查会互相踢、每 1.6 秒白转一次且停不下来');
 });

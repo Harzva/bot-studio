@@ -808,9 +808,9 @@ function renderLinkNotice(connected) {
 }
 
 function renderComposer() {
-  const stoppable = state.turns.some((turn) => isActive(turn) && turn.requestId);
-  ui.stop.hidden = !stoppable;
-  ui.stop.disabled = !stoppable || state.reconnecting || !state.online || !state.hubReachable;
+  const target = stoppableTurn();
+  ui.stop.hidden = !target;
+  ui.stop.disabled = !target || state.reconnecting || !state.online || !state.hubReachable;
   ui.send.textContent = state.sending ? "发送中" : "发送";
   renderNetwork();
 }
@@ -973,8 +973,26 @@ function makeRequestId() {
   return "mobile-" + Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("") + "-" + Date.now().toString(36);
 }
 
+// 「当前回合」按屏幕顺序取**最新**那条还在跑的。state.turns 是历史顺序（旧 → 新），
+// 所以要从后往前找：Hub 允许同时 3 条在跑，取到最早那条等于答非所问（见 stoppableTurn）。
 function currentActive() {
-  return state.turns.find((turn) => isActive(turn) && (turn.requestId || turn.clientRequestId)) || null;
+  for (let i = state.turns.length - 1; i >= 0; i -= 1) {
+    const turn = state.turns[i];
+    if (isActive(turn) && (turn.requestId || turn.clientRequestId)) return turn;
+  }
+  return null;
+}
+
+// 输入条上的「停止」要停哪一条。只有拿到服务端编号的回合才停得掉：
+// 刚发出去、回执还没回来的那条只有本地编号，对它发取消等于对着空气点。
+// 这个函数同时决定按钮显不显示、可不可点、点了停哪条 —— 三件事必须是同一个判据，
+// 原来是 some() 判可见、find() 定目标，一旦有多条在跑就会「看得见、点下去停错了」。
+function stoppableTurn() {
+  for (let i = state.turns.length - 1; i >= 0; i -= 1) {
+    const turn = state.turns[i];
+    if (isActive(turn) && turn.requestId) return turn;
+  }
+  return null;
 }
 
 function schedulePoll(requestId, delay = 1600) {
@@ -1014,7 +1032,14 @@ async function pollRequest(requestId) {
     renderTurns();
     renderComposer();
     if (turn && !isTerminal(turn) && state.pollAttempts < 120) schedulePoll(turn.requestId || turn.clientRequestId, 1600);
-    else stopPolling();
+    else {
+      stopPolling();
+      // 一次只轮一条，但这条终结后要把轮询交给下一条还在跑的回合。原来这里直接停手，
+      // 于是同时发两条时，第二条会永远停在「执行中」——Hub 允许 3 条并发，
+      // 所以这不是理论情形。只接力「终结」的这一条：pending_check 不接力，
+      // 否则两条待核查回合会每 1.6 秒互相踢一次、永远停不下来。
+      if (turn && isTerminal(turn)) chainPolling(turn.requestId || requestId);
+    }
   } catch (error) {
     if (!authorizedGenerationCurrent(generation)) return;
     if (error.auth) {
@@ -1053,6 +1078,21 @@ function startPolling(requestId, reconcile = false) {
   clearTimeout(state.pollTimer);
   state.pollRequestId = requestId;
   pollRequest(requestId);
+}
+
+// 一条回合终结后，把轮询交给另一条还在跑的回合（倒序找最新的那条）。
+// finishedId 排掉刚轮完的那条，免得原地重开；pending_check 跳过 ——
+// 那种状态的含义就是「别再查了，等用户手动刷新」，接力会变成两条互相踢。
+function chainPolling(finishedId) {
+  for (let i = state.turns.length - 1; i >= 0; i -= 1) {
+    const turn = state.turns[i];
+    const id = turn.requestId || turn.clientRequestId;
+    if (!id || id === finishedId || !isActive(turn)) continue;
+    if (statusKey(turn.status) === "pending_check") continue;
+    startPolling(id);
+    return true;
+  }
+  return false;
 }
 
 async function refreshHistory({ resume = true, force = false } = {}) {
@@ -1402,8 +1442,8 @@ ui.input.addEventListener("keydown", (event) => {
   }
 });
 ui.stop.addEventListener("click", () => {
-  const active = currentActive();
-  if (active?.requestId) cancelRequest(active.requestId);
+  const target = stoppableTurn();
+  if (target?.requestId) cancelRequest(target.requestId);
 });
 ui.retry.addEventListener("click", retryConnection);
 ui.reconnect.addEventListener("click", retryConnection);
