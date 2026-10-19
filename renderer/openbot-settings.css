@@ -105,6 +105,14 @@
 #config-panel .runtime-health-title{font-size:13px}
 #config-panel .primary-setting{gap:10px;align-items:center}
 #config-panel .primary-setting .btn{flex-shrink:0;font-size:12px}
+#config-panel .inspector-advanced{margin-top:6px}
+#config-panel .inspector-advanced-toggle{display:flex;align-items:center;width:100%;min-height:44px;margin:0;padding:4px 2px;border:0;border-radius:5px;background:transparent;color:var(--text);font:inherit;font-size:13px;font-weight:500;text-align:left;cursor:pointer}
+#config-panel .inspector-advanced-toggle::after{content:"";width:5px;height:5px;flex:0 0 5px;margin-left:auto;margin-right:4px;border-right:1px solid var(--text-3);border-bottom:1px solid var(--text-3);transform:rotate(-45deg)}
+#config-panel .inspector-advanced-toggle[aria-expanded="true"]::after{transform:rotate(45deg)}
+#config-panel .inspector-advanced-toggle:hover{background:var(--bg-hover)}
+#config-panel .inspector-advanced-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#config-panel .inspector-advanced-body{padding-top:6px}
+#config-panel .inspector-advanced-body>.inspector-disclosure:last-child{margin-bottom:0}
 @media(max-width:1100px){
   .settings-panels{padding:48px 32px 28px}
   #set-mask .settings-footer{padding:12px 32px 24px}

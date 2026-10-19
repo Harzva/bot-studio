@@ -5,6 +5,8 @@
     if(!panel||!panel.dataset.inspectorBot)return;
     var state=sessions[panel.dataset.inspectorBot]||(sessions[panel.dataset.inspectorBot]={sections:Object.create(null),scroll:0});
     panel.querySelectorAll('[data-inspector-section]').forEach(function(el){state.sections[el.dataset.inspectorSection]=el.open;});
+    var advancedBody=panel.querySelector('#inspector-advanced'),advancedToggle=panel.querySelector('#inspector-advanced-toggle');
+    if(advancedBody&&advancedToggle)state.advanced=advancedBody.hidden===false&&advancedToggle.getAttribute('aria-expanded')==='true';
     state.scroll=panel.scrollTop;
   }
   function mount(panel,bot,status,connection){
@@ -46,12 +48,41 @@
     });
     var screen=panel.querySelector('#inspector-screen'),generation=panel.querySelector('#inspector-generation');
     if(screen && generation)generation.after(screen);
+    var advancedNodes=[
+      panel.querySelector('#inspector-connection'),
+      panel.querySelector('#inspector-tools'),
+      panel.querySelector('#cfg-transport')&&panel.querySelector('#cfg-transport').closest('.cfg-section'),
+      panel.querySelector('#cfg-persona')&&panel.querySelector('#cfg-persona').closest('.cfg-section'),
+      panel.querySelector('#inspector-generation'),
+      panel.querySelector('#inspector-screen'),
+      panel.querySelector('#inspector-channels'),
+      panel.querySelector('#inspector-danger')
+    ].filter(function(node,index,nodes){return node&&nodes.indexOf(node)===index;});
+    var advancedShell=document.createElement('section');advancedShell.className='inspector-advanced';advancedShell.setAttribute('aria-label','高级设置');
+    var advancedToggle=document.createElement('button');advancedToggle.type='button';advancedToggle.className='inspector-advanced-toggle';advancedToggle.id='inspector-advanced-toggle';advancedToggle.setAttribute('aria-expanded',state.advanced===true?'true':'false');advancedToggle.setAttribute('aria-controls','inspector-advanced');advancedToggle.textContent='高级设置';
+    var advancedBody=document.createElement('div');advancedBody.id='inspector-advanced';advancedBody.className='inspector-advanced-body';advancedBody.setAttribute('role','region');advancedBody.setAttribute('aria-labelledby','inspector-advanced-toggle');advancedBody.hidden=state.advanced!==true;
+    advancedNodes.forEach(function(node){advancedBody.appendChild(node);});
+    advancedShell.appendChild(advancedToggle);advancedShell.appendChild(advancedBody);panel.appendChild(advancedShell);
+    advancedToggle.addEventListener('click',function(){
+      var expanded=advancedBody.hidden;
+      if(!expanded&&advancedBody.contains(document.activeElement))advancedToggle.focus();
+      state.advanced=expanded;
+      advancedBody.hidden=!expanded;
+      advancedToggle.setAttribute('aria-expanded',expanded?'true':'false');
+    });
     var heading=document.createElement('h3');heading.className='inspector-heading';heading.textContent='Bot 设置';panel.prepend(heading);
     panel.scrollTop=state.scroll;
   }
   function updateScreen(panel,status){var node=panel&&panel.querySelector('#inspector-screen .inspector-screen-status');if(node)node.textContent=status;}
   function reveal(control){
     if(!control)return;
+    var panel=control.closest&&control.closest('#config-panel'),advancedBody=panel&&panel.querySelector('#inspector-advanced'),advancedToggle=panel&&panel.querySelector('#inspector-advanced-toggle');
+    if(advancedBody&&advancedToggle&&advancedBody.contains(control)){
+      advancedBody.hidden=false;
+      advancedToggle.setAttribute('aria-expanded','true');
+      var state=panel.dataset.inspectorBot&&(sessions[panel.dataset.inspectorBot]||(sessions[panel.dataset.inspectorBot]={sections:Object.create(null),scroll:0}));
+      if(state)state.advanced=true;
+    }
     for(var parent=control.parentElement;parent;parent=parent.parentElement){if(parent.tagName==='DETAILS')parent.open=true;}
     control.focus();
   }

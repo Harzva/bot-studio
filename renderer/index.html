@@ -2165,7 +2165,7 @@ function renderHeader(){
     + '<button class="more-item" id="btn-task" role="menuitem" title="把重活交给本机执行层">派单</button>'
     + '<button class="more-item" id="btn-jarvis-toggle" role="menuitemcheckbox" aria-checked="'+(state.orgMinimal===true)+'" title="'+(state.orgMinimal?'退出贾维斯模式，恢复上一次 Bot':'只展示主 bot；执行 Bot 在后台运行')+'">'+(state.orgMinimal?'退出贾维斯模式':'贾维斯模式')+'</button>'
     + '<button class="more-item" id="btn-ctx" role="menuitem">上下文</button>'
-    + '<button class="more-item" id="toggle-config" role="menuitem">'+(state.configOpen?'收起高级设置':'高级设置')+'</button>'
+    + '<button class="more-item" id="toggle-config" role="menuitem">'+(state.configOpen?'收起 Bot 设置':'Bot 设置')+'</button>'
     + '</div></div></div>';
   $('#btn-avatar').addEventListener('click', function(){ openBotAppearance(b.id, this); });
   bindBotNames($('#bot-header'));
@@ -4231,7 +4231,7 @@ function openTaskModal(){
     state.configOpen = true;
     renderAll();
     var target = botHasAgent(b) ? $('#cfg-provider') : $('#cfg-tools-enabled');
-    if (target && target.focus) target.focus();
+    window.OpenBotInspector.reveal(target);
     toast(botHasAgent(b) ? '当前只能对话规划；需配置 API 主脑后才能派单' : '当前只能对话规划；先在主 bot 设置里开启工具执行');
     return;
   }

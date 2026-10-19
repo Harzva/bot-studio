@@ -55,7 +55,7 @@ function exePath() {
   check('更多入口支持键盘打开并提供低频动作',
     await page.locator('#more-menu').isVisible() &&
     await page.locator('#more-menu [role="menuitem"]').count() === 3 &&
-    (await page.locator('#toggle-config').innerText()) === '高级设置');
+    (await page.locator('#toggle-config').innerText()) === 'Bot 设置');
   await page.keyboard.press('Escape');
   check('Escape 收起更多并把焦点还给入口',
     await page.locator('#more-menu').isHidden() &&

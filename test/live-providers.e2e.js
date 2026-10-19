@@ -183,10 +183,7 @@ const server = http.createServer((req, res) => {
     record(p.id, 'real streaming chat and per-Bot provider routing', true, { model: p.model, ms: Date.now() - started });
     await page.evaluate(() => { window.__liveErrors = []; });
     assert((await page.evaluate(id => window.grokbot.primarySet(id), bot.id)).ok);
-    if (!await page.locator('#cfg-tools-enabled').isVisible()) {
-      await page.locator('#btn-more').click();
-      await page.locator('#toggle-config').click();
-    }
+    await require('./ui-helpers').revealInspector(page, '#cfg-tools-enabled');
     await page.locator('#cfg-tools-enabled').check();
     await send(bot.id, '在当前机器人自己的文件空间完成一个真实编程验收。你必须调用 files_write 创建 live-acceptance.txt，content必须精确为 ' + nonce + '。只写这个文件一次，不创建机器人、不派单、不操作渠道。完成后简短报告。');
     await until(async () => {
@@ -229,7 +226,7 @@ const server = http.createServer((req, res) => {
     const jarvisIds = {};
     const started = Date.now(), phaseApprovals = [], phaseProblems = [];
     const ensureConfig = async () => {
-      if (!await page.locator('#cfg-tools-enabled').isVisible()) { await page.locator('#btn-more').click(); await page.locator('#toggle-config').click(); }
+      await require('./ui-helpers').revealInspector(page, '#cfg-tools-enabled');
     };
     const workerPersona = '受控协作验收，只在自己的独立浏览器屏幕完成已批准任务。不要访问其他Bot、管理组织、写文件或再次派单。';
     const createThroughUI = async (role, name, provider, harness) => {
@@ -242,8 +239,11 @@ const server = http.createServer((req, res) => {
       const id = await page.locator('.bot-item.active').getAttribute('data-id'); assert(id && !Object.values(jarvisIds).includes(id));
       jarvisIds[role] = id;
       await ensureConfig();
+      await require('./ui-helpers').revealInspector(page, '#cfg-provider');
       await page.locator('#cfg-provider').selectOption(provider.id);
+      await require('./ui-helpers').revealInspector(page, '#cfg-harness');
       await page.locator('#cfg-harness').selectOption(harness); await page.locator('#cfg-tools-enabled').check();
+      await require('./ui-helpers').revealInspector(page, '#cfg-temp');
       await page.locator('#cfg-temp').focus(); await page.locator('#cfg-temp').press('Home');
       assert.equal(await page.locator('#cfg-temp').inputValue(), '0');
       await until(async () => {
@@ -265,7 +265,7 @@ const server = http.createServer((req, res) => {
       '派出后对两个真实taskId调用tasks_wait，必要时tasks_list核对，确认两项status=done且completionStatus=confirmed后才汇总。' +
       '最终只给一条简短回复，每个已核实完成的Bot用“Bot ID:done:confirmed”表示，失败则写实际状态；不重复派单。';
     await page.locator('.bot-item[data-id="' + jarvisIds.brain + '"]').click();
-    await ensureConfig(); await page.locator('#cfg-persona').fill(primaryPersona);
+    await ensureConfig(); await require('./ui-helpers').revealInspector(page, '#cfg-persona'); await page.locator('#cfg-persona').fill(primaryPersona);
     await until(async () => (await page.evaluate(() => window.grokbot.loadState())).bots.find(b => b.id === jarvisIds.brain)?.persona === primaryPersona, 'primary persona persisted', 10000);
     await page.locator('#cfg-primary').click();
     await until(async () => (await page.evaluate(() => window.grokbot.loadState())).primaryBotId === jarvisIds.brain, 'real primary selection persisted', 10000);

@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "id": "openbot-native-ui-20261019",
-  "uiSourceCommit": "6bbd00a31ba4873659253965b9bcd28511d15137",
+  "id": "openbot-native-ui-20261019-advanced-settings",
+  "uiSourceCommit": "96348b3afed224a8040a3f39a02157e953d82ffe",
   "kernelSourceCommit": "b421d7fe951be878a0dc5c36244b0ede1b35930d",
   "installedSourceSha256": "2433c187e5e66f464616ee209a97f8d3e20cc86d8f7f58e2e01e0e5904b8f407",
   "files": {
@@ -33,13 +33,13 @@
     "renderer/openbot-companion.js": "c8ec5d4ef67498e778932376c649c2cce4aac5b2f0b0658608d427130b778cf3",
     "renderer/openbot-dialogs.js": "e2cea3f1d873eb2d46424f04de4670c83c0ac116cc4412d33e5376ff1bea7536",
     "renderer/openbot-icons.js": "a9e1f5cc6675755af4bd49cdb84e22e8871c7b22189c357495de7c764966b627",
-    "renderer/openbot-inspector.js": "b545f0cb1646fca31eed9decd69397fb689648046979650fef85be9b2465cac4",
+    "renderer/openbot-inspector.js": "9bd94f8326509e1071d64ffff20bec07a1ce10ad923e5eec2a9c34f33f322f4c",
     "renderer/openbot-macos.css": "938326ec96d686741df4ff4c20609dd709d66b4722297c997224a4fc778bbe67",
     "renderer/openbot-office.css": "ab9646ba47784232af28f9e28b8eaba48aaecc4c3b4e303ea6da8743eaf08d48",
     "renderer/openbot-presence.js": "f0f50521709119f324150a6b3bf63c8b5082a16b5ef8b30db7afdca9bf739055",
     "renderer/openbot-produce-characters.js": "7e77afe54d30540b6ff272f6adb5e716ad9d911e06aa93709af85069107d6a96",
     "renderer/openbot-quiet-ui.css": "4699d73a52503bd2fe866ce7968e7ef2fb58d51087cf261015f044963f4c52e0",
-    "renderer/openbot-settings.css": "faa827f5defc016d09c0d4d99ae9e49805bdb7aeb0e609af67cb09eaca36e3e0"
+    "renderer/openbot-settings.css": "c5ac0d1424ff721026f7702f124e5d5388ec1ea1734cddadb869d550253e9f41"
   },
   "inlineStyles": {
     "file": "renderer/index.html",

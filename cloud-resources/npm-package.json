@@ -34,6 +34,7 @@
     "test:workbench": "node test/workbench.e2e.js",
     "test:native-ui": "node test/native-ui.e2e.js",
     "test:bot-names": "node test/bot-names.e2e.js",
+    "test:bot-settings-advanced": "node test/bot-settings-advanced.e2e.js",
     "test:board": "node test/board.e2e.js && node test/board-desktop.e2e.js",
     "test:desktop-companion": "node test/desktop-companion.e2e.js",
     "test:ui-unit": "node --test test/presence.test.js test/companion.test.js test/desktop-companion.test.js test/board-store.test.js",

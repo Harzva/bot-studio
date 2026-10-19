@@ -101,7 +101,8 @@ async function run() {
   await page.locator('.bot-item[data-id="' + workerId + '"]').click();
   await page.locator('#btn-more').click();
   await page.locator('#toggle-config').click();
-  await page.locator('#inspector-tools-toggle').click();
+  const { revealInspector } = require('./ui-helpers');
+  await revealInspector(page, '#cfg-tools-enabled');
   await page.locator('#cfg-tools-enabled').waitFor({ state: 'visible' });
   await assertSettles('startup');
   const stale = await page.evaluate(() => window.grokbot.loadState());

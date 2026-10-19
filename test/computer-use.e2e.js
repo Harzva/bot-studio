@@ -155,6 +155,7 @@ const server = http.createServer(async (req, res) => {
     await page.locator('.bot-item[data-id="beta"]').click();
     await page.locator('#btn-more').click();
     await page.locator('#toggle-config').click();
+    await require('./ui-helpers').revealInspector(page, '#cfg-harness');
     await page.selectOption('#cfg-harness', 'legacy');
     await page.evaluate(() => {
       window.__cuEvents = []; window.__approvals = [];

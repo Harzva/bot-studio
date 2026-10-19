@@ -301,3 +301,11 @@ ANDROID-01（待 WorkBuddy认领）：真机资源现在可用，先确认ADB状
 - **入口与限制**：屏幕调度/排队/接管在工作区；权限在Bot设置；运行主角色/版本/指纹在云连接高级信息。主Bot完整管理权限与“启用工具执行”的模式开关分开，复核后未将checkbox误改成权限推导。容器仍只有授权边界，尚非完整容器执行器；账号统一、跨主机配额和新的扫码UI不在本次声明内。外部适配器已合入后端，生产入口未切换。
 - **并行工作**：WorkBuddy后续Android4435ae4/295c2d4/cdd6c69及app.js/styles.css/测试WIP留在external-gateway，未复制、回退或混进此Mac验收包。原旧主树、Hub和右栏设计WIP保持。修正过的integrations依赖缺失与旧截图硬编码问题见检查点A及回执，保留初轮结果，不伪造旧证据。
 - **运行与交接**：最终只读回看安装App仍PID39879/17:42:13启动，manifest时间08:58:43.267Z、SHA2433c187…未变；未退出/替换安装包或用户home，未改生产Node/微信、未上传GitHub。完整命令/实际结果/产物/范围见 docs/native-mainline-verification.json，原始日志在同级 native-mainline-evidence/20261019-01/。最终文档提交后，仅在原native-ui仍干净且HEAD=6bbd00a时快进；实际结果、最终commit及两树摘要另留该证据目录 promotion.json 和工作区 OPENBOT-CURRENT.md。后续桌面开发回到 codex/0.9.2-native-ui，先核对这些入口，不能再从旧 grok-bot-desktop 或外部内核 renderer 开始。
+
+
+## 2026-10-19：BOT-SETTINGS-ADVANCED 开工与所有权
+
+- 用户明确授权简化右侧Bot设置，新增高级设置按钮。基于权威 codex/0.9.2-native-ui@96348b3，开工树clean且UI基线通过。
+- CX Luna独占openbot-inspector.js与其CSS内inspector限定片段；根负责必要index数据接线、独立行为测试、明确审阅后的UI基线更新、实际App构建与日志；ui_kernel_port_map只读审查行为路径。
+- 默认仅名称/形象/模型；低频连接、Harness、权限、人设、生成参数、浏览器、渠道等进入高级区。保留保存/审批/reveal功能。未经视觉与行为验收不更新baseline。
+- WorkBuddy Android/Hub/其他右侧栏设计仍保留，本轮仅该主线Bot设置内部；不替换运行App/用户home/生产服务，不推GitHub。证据另存 native-mainline-evidence/20261019-advanced/，不覆盖上一轮。

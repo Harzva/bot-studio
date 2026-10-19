@@ -8,6 +8,10 @@ async function more(page, selector) {
 
 async function revealInspector(page, selector) {
   if (!await page.locator('#cfg-name').isVisible()) await more(page, '#toggle-config');
+  const insideAdvanced = await page.locator(selector).evaluate(element => !!element.closest('#inspector-advanced'));
+  if (insideAdvanced && await page.locator('#inspector-advanced-toggle').getAttribute('aria-expanded') === 'false') {
+    await page.locator('#inspector-advanced-toggle').click();
+  }
   const sections = await page.locator(selector).evaluate(element => {
     const result = [];
     for (let parent = element.parentElement; parent; parent = parent.parentElement) {

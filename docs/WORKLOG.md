@@ -932,3 +932,14 @@ v22.22.3。两次被拦的启动不计作测试通过。
 - **入口与限制**：屏幕调度/排队/接管在工作区；权限在Bot设置；运行主角色/版本/指纹在云连接高级信息。主Bot完整管理权限与“启用工具执行”的模式开关分开，复核后未将checkbox误改成权限推导。容器仍只有授权边界，尚非完整容器执行器；账号统一、跨主机配额和新的扫码UI不在本次声明内。外部适配器已合入后端，生产入口未切换。
 - **并行工作**：WorkBuddy后续Android4435ae4/295c2d4/cdd6c69及app.js/styles.css/测试WIP留在external-gateway，未复制、回退或混进此Mac验收包。原旧主树、Hub和右栏设计WIP保持。修正过的integrations依赖缺失与旧截图硬编码问题见检查点A及回执，保留初轮结果，不伪造旧证据。
 - **运行与交接**：最终只读回看安装App仍PID39879/17:42:13启动，manifest时间08:58:43.267Z、SHA2433c187…未变；未退出/替换安装包或用户home，未改生产Node/微信、未上传GitHub。完整命令/实际结果/产物/范围见 docs/native-mainline-verification.json，原始日志在同级 native-mainline-evidence/20261019-01/。最终文档提交后，仅在原native-ui仍干净且HEAD=6bbd00a时快进；实际结果、最终commit及两树摘要另留该证据目录 promotion.json 和工作区 OPENBOT-CURRENT.md。后续桌面开发回到 codex/0.9.2-native-ui，先核对这些入口，不能再从旧 grok-bot-desktop 或外部内核 renderer 开始。
+
+
+## 2026-10-19：Bot 设置简化与高级入口（BOT-SETTINGS-ADVANCED，源码检查点）
+
+- 从用户指定新版原生UI主线 codex/0.9.2-native-ui@96348b3 继续，开工clean且守卫通过。CX Luna独占inspector.js和settings.css的限定增量，根做菜单/派单定位接线、既有测试导航、基线审核、日志和最终验收；独立worker新增真实Electron行为测试，explorer只读审查，无未修可复现P1/P2。Android/Hub和WorkBuddy其他右栏WIP未触及。
+- 右侧基础区保留名称、形象和模型；增加44px键盘可达的“高级设置”按钮，默认关闭。连接、工具权限、Harness/执行位置、Agent、人设、生成参数、屏幕、渠道与删除移入高级区，移动原DOM而不复制控件或改变保存协议。更多菜单入口改名“Bot 设置”，避免两处“高级设置”含义混淆。
+- 高级展开只存每Bot当前应用会话的内存状态，不进Bot持久化数据；capture先保存旧Bot，mount再读取新Bot。真实button与hidden region同步aria，内部details继续独立保存。reveal会依次打开高级和子详情、聚焦目标；修复贾维斯“更多→派单”缺工具时只focus隐藏控件的入口。折叠时焦点不会遗留在隐藏区，重启默认收起但配置保留。
+- 源码最终18/18（真实DOM/preload/main/磁盘、冷重启、实际主脑配置引导），权限5/5，工作区22项，改名20项，core928/928，守卫13/13；不相加。没有模型请求/屏幕/真实任务。源码回执在同级 native-mainline-evidence/20261019-advanced/，不会覆盖前轮证据。行为测试首轮第8组后因鼠标中心点被原悬停改名按钮拦截，改为真实键盘选Bot；初轮与17项中间回执保留，最终18项为准。
+- CX Luna对照当前原生Inspector，源码实际Electron亮/暗1440和浅色1024的基础/高级截图保持现有布局，无可见横向溢出/裁切/旧UI回退；静态截图不替代键盘/动画。机械detector已按技能执行一次，仅报旧index的常规h2→连接h4跳级warning，原始退出2/输出留档；本次改动未增加该结构，不扩展成无关云连接重构。
+- 经实际行为与视觉审核，仅明确批准inspector.js（9bd94f83…）和settings.css（c5ac0d14…）两个保护文件摘要；其余33文件和inline-style摘要不变。基线ID为openbot-native-ui-20261019-advanced-settings，保护摘要58611f16…。uiSourceCommit=96348b3表示本次干净开发起点，不声称该提交已包含新控件；完整交付以最终sourceSha和实际包为准。安装基线SHA2433c187与冻结内核b421d7f来源保留，未跳过或弱化守卫。
+- 新增test:bot-settings-advanced；package与cloud资源镜像同步，依赖/锁/版本不变。旧helper和调用工具/生成参数的测试改走真实高级入口，未force click或改DOM绕导航；付费live及其他旧套件未因此宣称复测。DESIGN/quiet-ui/mainline/CHANGELOG已更新。下一步从本源码固定提交独立构建并做实际包验收，不用源码截图冒充包效果；不替换运行安装App、不改用户home/生产Node/微信、不推GitHub。
