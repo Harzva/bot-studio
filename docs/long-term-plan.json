@@ -40,11 +40,27 @@
       "track": "A2",
       "priority": "P0",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "dependsOn": [],
       "acceptance": "390×844 下首屏不滚动即可看到主 bot 并点进主对话；bot 列表收成一条时主 bot 入口常驻；桌面宽度布局不变（chat-layout 仍 16/16）；新增真 Electron 断言 + 截图 docs/app-mobile-first.png。",
       "ref": "docs/todo.md#A2-手机端首屏",
-      "stage": "S1"
+      "stage": "S1",
+      "claimedAt": "2026-10-19T02:04:31.642Z",
+      "progress": [
+        {
+          "at": "2026-10-19T02:10:15.299Z",
+          "text": "纯逻辑 + 10 项单测已提交（3fb7004）；顺手修了 plan.test 一条数据巧合断言（80ef924）。下一步：窄屏 CSS + 顶栏/抽屉。"
+        }
+      ],
+      "updatedAt": "2026-10-19T02:10:15.299Z",
+      "evidence": [
+        "test/mobile-first-screen.e2e.js",
+        "test/mobile-first-screen.test.js",
+        "src/mobile-first-screen.js",
+        "docs/app-mobile-first.png",
+        "真 Electron 11 项；单元 869/869；Web 冒烟 139/139；chat-layout 16、groups 15、primary 25、onboarding 31 全绿"
+      ],
+      "completedAt": "2026-10-19T02:17:04.214Z"
     },
     {
       "id": "primary-console",
@@ -460,6 +476,20 @@
         "预检打印「空间预检通过：可用空间 64GB」"
       ],
       "completedAt": "2026-10-19T00:55:18.549Z"
+    },
+    {
+      "id": "mobile-header-actions",
+      "title": "窄屏头部动作的手机版入口（工作区/贾维斯/派单/上下文）",
+      "track": "K/新增",
+      "stage": "S1",
+      "priority": "P2",
+      "size": "S",
+      "status": "todo",
+      "dependsOn": [
+        "mobile-first-screen"
+      ],
+      "acceptance": "390×844 下四个动作都能从手机版入口进入，不靠横向滚动；桌面头部一个像素不变；新增真 Electron 断言。",
+      "ref": "docs/todo.md"
     }
   ],
   "staleMinutes": 20,
@@ -469,6 +499,12 @@
       "action": "add",
       "id": "build-temp-hygiene",
       "reason": "本轮 0.0.12 打包在磁盘 100% 满时完成，dmg 结构看起来正常但解码失败（verify/convert 均报 EAGAIN），release-check 卡住；根因是每次打包残留约 485MB（.app 380MB + 源码快照 105MB），累积 92 个把盘占满。"
+    },
+    {
+      "at": "2026-10-19T02:17:00.189Z",
+      "action": "add",
+      "id": "mobile-header-actions",
+      "reason": "做 mobile-first-screen 时把头部这些按钮在窄屏藏起来了（否则 390 宽横向溢出），功能能进但没入口"
     }
   ]
 }

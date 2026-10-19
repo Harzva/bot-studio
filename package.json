@@ -28,6 +28,7 @@
     "test:usage": "node test/usage.e2e.js",
     "test:onboarding": "node test/onboarding.e2e.js",
     "test:groups": "node test/sidebar-groups.e2e.js",
+    "test:mobile": "node test/mobile-first-screen.e2e.js",
     "plan": "node scripts/plan.js",
     "plan:check": "node scripts/plan.js check"
   },
