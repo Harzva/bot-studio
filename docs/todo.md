@@ -10,8 +10,8 @@
 | --- | --- | --- |
 | Meta Profile配置迁移 | 0.9.9已安装，验收见原回执 | [用法](meta-profile.md)、[验收](meta-profile-verification.json) |
 | OB四轮廓×六色 | SVG与交互预览已完成，尚未接入App头像选择器 | [品牌约定](brand.md)、[设计预览](../design/ob-family/preview.html) |
-| 主脑→空间负责人→成员Bot | 三层定义已确认，支持多空间成员的方案已完成，运行时待实现 | [组织空间](organization-workspaces.md) |
-| 每空间群聊与四种记忆范围 | 设计与代码缺口核查完成，运行时和管理入口待实现 | [分域记忆](scoped-memory.md) |
+| 主脑→空间负责人→成员Bot | 组织关系与scope核心已实现，桌面会话及任务接线待实现 | [组织空间](organization-workspaces.md) |
+| 每空间群聊与四种记忆范围 | 分域记忆核心/私有持久/CLI已实现；群聊、模型及管理入口待接入 | [分域记忆](scoped-memory.md)、[核心使用说明](org-memory-core.md) |
 | 本地智能体绑定、DSH、矩阵/宠物、市场 | 分别在独立线程交付；当前组合/安装状态须看协调日志 | [原生主线说明](mainline.md)及工作区CURRENT/COORDINATION |
 
 ## 下一轮最小实现顺序（未开始）

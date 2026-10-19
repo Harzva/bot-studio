@@ -8,7 +8,7 @@
   "private": true,
   "scripts": {
     "start": "electron .",
-    "test": "node test/run-tests.js && node --test test/bot-directory-context.test.js test/app-catalog.test.js test/chat-history-media.test.js test/bot-interactions.test.js",
+    "test": "node test/run-tests.js && node --test test/bot-directory-context.test.js test/app-catalog.test.js test/chat-history-media.test.js test/bot-interactions.test.js && npm run test:org-memory",
     "test:web": "node test/smoke-web.js",
     "test:computer-use": "node test/computer-use.e2e.js",
     "test:live": "node test/live-providers.e2e.js",
@@ -75,7 +75,8 @@
     "test:chat-history-media": "node --test test/chat-history-media.test.js && node test/chat-history-media.e2e.js",
     "test:bot-interactions": "node --test test/bot-interactions.test.js && node test/bot-interactions.e2e.js",
     "test:meta-profile": "node --test test/meta-profile.test.js test/meta-profile-transaction.test.js test/meta-profile-host.test.js test/meta-profile-cli.test.js",
-    "test:meta-profile-app": "node test/meta-profile.e2e.js"
+    "test:meta-profile-app": "node test/meta-profile.e2e.js",
+    "test:org-memory": "node --test test/organization-scopes.test.js test/scoped-memory-core.test.js test/org-memory-store.test.js test/org-memory-cli.test.js"
   },
   "devDependencies": {
     "@electron/packager": "^20.3.0",
