@@ -35,7 +35,7 @@ OpenBot 的 open 包含执行环境的选择权。用户可以让 Bot 在自己�
 | 部分 | 决定什么 | 边界 |
 | --- | --- | --- |
 | 模型服务 | 使用哪家模型、模型名、接口和凭据 | 本机执行可以调用远程模型；本机执行不等于完全离线 |
-| Agent 执行器 | 如何执行一项任务、调用工具和处理上下文 | Pi 与原有循环已可逐 Bot 选择；CLI/ACP 保留独立入口；DSH 待适配 |
+| Agent 执行器 | 如何执行一项任务、调用工具和处理上下文 | 桌面 API 默认 DSH，Pi/legacy 可逐 Bot 显式选择；本机 CLI/ACP 保留独立入口，Node 以实际部署版本为准 |
 | 执行机器 | 文件、进程和工具副作用实际发生在哪里 | 本机 Mac、其他本地机器、自建或云端节点按能力接入 |
 | 屏幕后端 | 如何提供画面、输入和人工交接 | 浏览器、原生桌面、隔离虚拟桌面分别声明能力并验收 |
 
@@ -54,7 +54,7 @@ OpenBot 的 open 包含执行环境的选择权。用户可以让 Bot 在自己�
 
 ## 适配边界
 
-- `AgentDriver`：已有 `src/agent-driver.js` 选择 Pi 或原有循环，仍经过 OpenBot 的授权、审计、取消、步数和重复调用限制；能力与生命周期契约继续扩展。
+- `AgentDriver`：桌面 `src/agent-driver.js` 默认选择 DSH，也支持显式 Pi/legacy，复用已有授权、审计、取消与执行约束；各内核能力按其已适配路径声明，Node 按实际部署版本核验。上面的0.9.1服务器记录保留当时的 Pi/legacy 范围。
 - `ExecutionHost`：`src/execution-hosts.js` 的 `LocalExecutionHost` 固定每份安装的数据身份；桌面与 Node 各持自己的实际身份。`src/remote-execution.js` 只代理已绑定节点的任务、结果与屏幕，不将远程请求回退本机。
 - `ScreenDriver`：`src/screen-driver.js` 的 `BrowserScreenDriver` 标记实际主机与 `chromium-browser` 后端；观察、输入、接管与窗口生命周期仍由现有 ScreenManager 管理，不复制队列、观察许可或输入权。
 

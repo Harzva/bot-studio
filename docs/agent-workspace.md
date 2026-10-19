@@ -1,6 +1,6 @@
 # 智能体工作空间
 
-本页功能及接入、额度查询、草稿同步优化与 Kimi 文本输出修复，已集成到本机正式路径的 **0.10.4 预览**。当前开发入口为 `native-agent-workspace-release` / `codex/agent-workspace-release`；真实包、CLI 和默认资料保留验收见[集成交付](agent-workspace-integrated.md)及[最终回执](agent-workspace-integrated-verification.json)。[早前收尾](agent-workspace-closeout.md)和[源码闭环](agent-workspace-closed-loop.md)保留各自当时的验证与安装状态。实际 App 来源同时以工作区 `OPENBOT-CURRENT.md` 为准。
+本页功能及接入、额度查询、草稿同步优化与 Kimi 文本输出修复，最初集成于 **0.10.4 预览**。当前桌面开发入口与安装来源见[统一主线](mainline.md)及工作区 `OPENBOT-CURRENT.md`；当时真实包、CLI 和默认资料保留验收见[0.10.4集成交付](agent-workspace-integrated.md)及[回执](agent-workspace-integrated-verification.json)。[早前收尾](agent-workspace-closeout.md)和[源码闭环](agent-workspace-closed-loop.md)保留各自当时的验证与安装状态。
 
 在侧栏底部打开 **智能体工作空间**，点击 **一键接入已安装智能体**。OpenBot 会为检测到的本机智能体创建专属 Bot，并立即只读查询新接入 Codex 的模型与额度；重复接入不会重复创建或重复查询，原有 Bot、主脑身份、对话和权限保留。查询失败仍保留已接入的 Bot，并明确提示哪些状态尚未读到。
 

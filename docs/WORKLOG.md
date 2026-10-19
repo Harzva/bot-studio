@@ -1,5 +1,12 @@
 # OpenBot 开发与交接日志
 
+## 2026-10-20 — LOCAL-FIRST 本地版定位与双路径上手
+
+- 用户确认本地版优先：无需服务器即可把 OpenBot 作为 Agent 使用，复用内置 Bot、本机智能体绑定、主脑派单与可选 Node/MCP。新增[本地版说明](local-mode.md)，README 和[上手说明](quickstart.md)增加“已有本机智能体 / 模型 API”两条起步路径。
+- 对齐执行机器页两处过时DSH描述和智能体页旧“当前”指针，保留0.9.1服务器历史。明确本地不等于离线、目录不等于所有 Agent 已验收；现有自动派单仍需 API 主脑，空间 M0 仍不支持 CLI/Node/Computer Use。外部 MCP 当前经单独 Node，可在本机环回运行，不等同于桌面自动开放服务或跨安装自动同步身份。
+- 核 HEAD256229c/clean、source3462221f/实际0.10.7与ASAR5d4aec1b，复用现有代码，不增加运行时/依赖/界面/权限。root仅改本轮六份文档和协调入口，explorer只读核绑定/派单/网关事实；其他 WorkBuddy WIP 保留。
+- 本轮仅文档：不改版本/manifest，不重建或替换 App，不使用真实CLI/模型/账号/用户资料。已检查六份文档的90个本地文件链接与围栏、diff、UI守卫和运行source保持；0.10.7已有实际包验收仍按原回执，不宣称本轮重跑。
+
 ## 2026-10-20 — SPACE-POLISH 0.10.7 收尾交付
 
 - 基于实际0.10.6/a7d614e原生主线新建 `work/native-space-polish` / `codex/space-polish-native`；未覆盖 Android、Hub、右栏或其他树 WIP。只优化现有功能。
