@@ -289,3 +289,15 @@ ANDROID-01（待 WorkBuddy认领）：真机资源现在可用，先确认ADB状
 - 新隔离整合树：/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline，分支codex/openbot-native-mainline-20261019；从6bbd00a起合入external-gateway@b421d7f，保留完整UI谱系，不能拷贝旧renderer覆盖。只有CHANGELOG/self-host文字冲突已人工保留双方记录；代码自动合并后仍须测试/视觉验收。
 - 根认领整合、main/preload数据接线核对、构建入口、实际App/升级/内核验收和日志；ui_baseline_origin/ui_kernel_port_map只读；CX Luna只读基线截图与整合后视觉复核。即将补字节级UI基线构建守卫，保护CSS/角色/布局模块及原生样式，明确基线更新流程。
 - WorkBuddy Android仍留external-gateway的styles.css/测试WIP；原grok-bot-desktop主树及0.9.3Hub存在独立WIP，不复制、不覆盖。已安装App/用户数据/生产/微信验收节点不修改。最终验证后若0.9.2-native-ui仍干净且HEAD未移动，再将已验证整合提交快进回该UI主线；否则保留独立结果，避免覆盖并行工作。
+
+
+## 2026-10-19：原生主线打包验收完成（NATIVE-MAINLINE-20261019，检查点B）
+
+- **明确基线**：安装包的新版原生 UI 为权威；源码合并提交 cd8129998296235d618809bdcf8665041d095a96 同时包含原生 UI 6bbd00a 和冻结内核 b421d7f 两条谱系。构建/发布守卫已启用，防止再次从独立内核旧界面直接交付。同为0.9.2不表示同一构建。
+- **实际候选**：从干净整合提交构建并保留独立产物，builtAt=2026-10-19T10:50:06.447Z，desktop-source-v1 SHA=2f9a67629e2cfd2c1a8e8b3ef3e6ef6eba64207d49ff71b552d9a811d5d94542。DMG为同级 native-mainline-evidence/20261019-01/artifacts/OpenBot-0.9.2-native-mainline-cd81299-arm64.dmg，SHA256=87ad7587e5d549a79b68c67adfd4960603f6820231dbfad125b21dbbafb7068d。交付副本与原始DMG一致，ad-hoc签名、未公证，状态 verified-native-ui-candidate-not-installed。
+- **最终验证（不相加）**：core928/928、guard13/13；资源43、身份29、投影18、恢复18、生命周期26、integrations50、cloud Node15+Python6；源码Electron投影7、runtime7、权限5。真实打包App：原生UI24、工作区22、改名20、旧数据升级8、双浏览器节点7全部通过。build:mac及release通过，源码/ASAR逐文件、88个生产依赖锁及内容、UI基线、codesign deep strict和DMG均核验。
+- **执行证据边界**：本轮双浏览器确为打包Electron+独立loopback Node+实际Chromium屏幕，使用自有本地模型/页面HTTP夹具，两个任务真实完成后主脑才汇总；审批前页面访问为零，旧帧输入拒绝，新帧接管点击有效，取消传播至在途请求，断开后不重放。付费模型、用户账号及生产云端未调用。不能把本地受控流程宣称为生产模型或手机/合盖/长期运行验收。
+- **视觉与交互**：CX Luna只读对照实际聊天、深色空间、云连接、矩阵、Bot设置和工作区屏幕/任务/审计截图，未见旧UI、旧角色、明显裁切或布局溢出。任务/审计无对应旧截图，仅按原生外壳判断；静态图不证明动态/键盘/滚动。真实打包行为另验32角色可达与动画、reduced-motion、焦点、IME、工作区键盘和不同宽度布局。
+- **入口与限制**：屏幕调度/排队/接管在工作区；权限在Bot设置；运行主角色/版本/指纹在云连接高级信息。主Bot完整管理权限与“启用工具执行”的模式开关分开，复核后未将checkbox误改成权限推导。容器仍只有授权边界，尚非完整容器执行器；账号统一、跨主机配额和新的扫码UI不在本次声明内。外部适配器已合入后端，生产入口未切换。
+- **并行工作**：WorkBuddy后续Android4435ae4/295c2d4/cdd6c69及app.js/styles.css/测试WIP留在external-gateway，未复制、回退或混进此Mac验收包。原旧主树、Hub和右栏设计WIP保持。修正过的integrations依赖缺失与旧截图硬编码问题见检查点A及回执，保留初轮结果，不伪造旧证据。
+- **运行与交接**：最终只读回看安装App仍PID39879/17:42:13启动，manifest时间08:58:43.267Z、SHA2433c187…未变；未退出/替换安装包或用户home，未改生产Node/微信、未上传GitHub。完整命令/实际结果/产物/范围见 docs/native-mainline-verification.json，原始日志在同级 native-mainline-evidence/20261019-01/。最终文档提交后，仅在原native-ui仍干净且HEAD=6bbd00a时快进；实际结果、最终commit及两树摘要另留该证据目录 promotion.json 和工作区 OPENBOT-CURRENT.md。后续桌面开发回到 codex/0.9.2-native-ui，先核对这些入口，不能再从旧 grok-bot-desktop 或外部内核 renderer 开始。

@@ -33,3 +33,19 @@ UI 基线一致，并继续校验源码、ASAR、生产依赖、签名和 DMG。
 
 每次交付同时记录 UI 来源、内核来源、源码摘要、实际产物和验收范围。
 同版本号、测试源码或打好 DMG，都不代表已安装或云端正在运行的程序已更新。
+
+
+## 本次可复核交付
+
+整合代码提交为 `cd8129998296235d618809bdcf8665041d095a96`，原生 UI 和冻结
+内核均为它的祖先。实际打包、旧数据升级、双 Chromium 屏幕与视觉结果见
+[`native-mainline-verification.json`](native-mainline-verification.json)。
+
+桌面后续入口为同级 `work/0.9.2-native-ui` / `codex/0.9.2-native-ui`，
+本轮验收产物保存在独立 `work/native-mainline-evidence/20261019-01/`。
+最终分支快进结果在该目录 `promotion.json` 和工作区 `OPENBOT-CURRENT.md`，
+不是按“最后修改时间”猜测。旧的忽略目录 `dist/` 或 `build-info.json` 不能
+当成已更新产物；重新构建，或使用回执指定的已核验候选。
+
+候选仍为 `0.9.2` 开发整合，未替换用户安装 App、未升级生产 Node 或微信入口。
+WorkBuddy 冻结点之后的安卓提交与未提交修改留在其分支，按其验收单独整合。
