@@ -10,10 +10,10 @@ const SHA = /^[a-f0-9]{64}$/;
 const COMMIT = /^[a-f0-9]{40}$/;
 const LIMIT = 8 * 1024 * 1024;
 const APPROVED = Object.freeze({
-  id: 'openbot-native-ui-20261020-history-media',
-  uiSourceCommit: 'e8359e1482dc1712c104b4ef31d4b2c7ddfbf608',
+  id: 'openbot-native-ui-20261020-bot-interaction',
+  uiSourceCommit: 'b808d4db97c22a7570a1cd3c7ff4a8e58f5a7264',
   kernelSourceCommit: 'b421d7fe951be878a0dc5c36244b0ede1b35930d',
-  installedSourceSha256: '47f533e4ea8abebe90536dfa0b70b3eaf19263297b071b168f9ebad8731d0b01'
+  installedSourceSha256: '36bea13fbcc34b2fd66b57a4ccc75fa8b1bbb3878066362e5a5e26c4db98be30'
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
@@ -33,6 +33,7 @@ const FILES = Object.freeze([
   'renderer/openbot-office.css', 'renderer/openbot-presence.js', 'renderer/openbot-produce-characters.js',
   'renderer/openbot-quiet-ui.css', 'renderer/openbot-settings.css',
   'renderer/openbot-app-catalog.js', 'renderer/openbot-history-media.js',
+  'renderer/openbot-interactions.js', 'renderer/openbot-interactions.css',
   'renderer/assets/app-logos/telegram.svg',
   'renderer/assets/app-logos/weixin.svg',
   'renderer/assets/app-logos/feishu.png',

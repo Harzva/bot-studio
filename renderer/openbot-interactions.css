@@ -1,0 +1,295 @@
+/*
+ * OpenBot interaction cues
+ *
+ * Root/renderer contract:
+ * - .bot-avatar-stack wraps the main .ob-avatar (its direct child).
+ * - .bot-peer-overlay is a passive, decorative priority-peer avatar. It may
+ *   contain one .ob-avatar and an optional .bot-peer-count (for example +1).
+ * - .bot-task-route contains the delegator and worker avatars as direct
+ *   .ob-avatar children. Its parent .task-item owns data-interaction-phase.
+ *
+ * These cues keep the existing row/button hit areas and message hierarchy.
+ * They only expose a relationship when the renderer has real peer/task data.
+ */
+
+/* ---------- Bot identity stacks ---------- */
+.bot-avatar-stack{
+  --bot-stack-size:32px;
+  --bot-peer-size:14px;
+  position:relative;
+  display:inline-grid;
+  place-items:center;
+  flex:0 0 var(--bot-stack-size);
+  width:var(--bot-stack-size);
+  height:var(--bot-stack-size);
+  min-width:var(--bot-stack-size);
+  min-height:var(--bot-stack-size);
+  overflow:visible;
+  pointer-events:none;
+}
+.bot-avatar-stack > :is(.ob-avatar,.avatar){
+  grid-area:1 / 1;
+  width:100%;
+  height:100%;
+  min-width:0;
+  min-height:0;
+}
+.bot-peer-overlay{
+  position:absolute;
+  z-index:2;
+  right:-2px;
+  bottom:-2px;
+  display:grid;
+  place-items:center;
+  box-sizing:border-box;
+  width:var(--bot-peer-size);
+  height:var(--bot-peer-size);
+  min-width:var(--bot-peer-size);
+  min-height:var(--bot-peer-size);
+  padding:0;
+  border:1px solid var(--mac-control,var(--bg-side));
+  border-radius:50%;
+  background:var(--mac-control,var(--bg-panel));
+  overflow:visible;
+  pointer-events:none;
+}
+.bot-peer-overlay[hidden],
+.bot-peer-count[hidden]{display:none}
+/* This narrow invariant wins over list/header avatar rules that target every
+   descendant .ob-avatar; the main face above remains free to keep its state. */
+.bot-peer-overlay > :is(.ob-avatar,.avatar){
+  width:var(--bot-peer-size)!important;
+  height:var(--bot-peer-size)!important;
+  min-width:var(--bot-peer-size)!important;
+  min-height:var(--bot-peer-size)!important;
+  flex:0 0 var(--bot-peer-size)!important;
+}
+.bot-peer-count{
+  position:absolute;
+  z-index:3;
+  right:-8px;
+  top:-8px;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  box-sizing:border-box;
+  min-width:12px;
+  height:12px;
+  padding:0 3px;
+  border:1px solid var(--border);
+  border-radius:7px;
+  background:var(--mac-control,var(--bg-panel));
+  color:var(--text-2);
+  font-size:9px;
+  font-weight:600;
+  line-height:10px;
+  white-space:nowrap;
+  pointer-events:none;
+}
+
+/* The sidebar remains a full-row control. The visual stack never steals a
+   click or creates a second tab stop. */
+#bot-list .bot-item .bot-avatar-stack{
+  --bot-stack-size:32px;
+  flex-basis:32px;
+  width:32px;
+  height:32px;
+  min-width:32px;
+  min-height:32px;
+}
+#bot-list .bot-item>.bot-select{z-index:1}
+#bot-list .bot-item .bot-avatar-stack{z-index:0}
+
+/* The primary identity keeps the established large face. A header-strip
+   companion stays compact while its peer overlay remains protected at 12px. */
+#bot-header #btn-avatar .bot-avatar-stack{
+  --bot-stack-size:44px;
+  --bot-peer-size:14px;
+  width:44px;
+  height:44px;
+  flex-basis:44px;
+}
+#bot-header #header-bot-switcher .header-bot-option{
+  overflow:visible;
+}
+#bot-header #header-bot-switcher .header-bot-option .bot-avatar-stack{
+  --bot-stack-size:26px;
+  --bot-peer-size:12px;
+  width:26px;
+  height:26px;
+  min-width:26px;
+  min-height:26px;
+  flex-basis:26px;
+}
+#bot-header #header-bot-switcher .header-bot-option[data-primary="true"] .bot-avatar-stack,
+#bot-header #header-bot-switcher .header-bot-option[data-primary="true"][aria-pressed="true"] .bot-avatar-stack{
+  --bot-stack-size:44px;
+  --bot-peer-size:14px;
+  width:44px;
+  height:44px;
+  min-width:44px;
+  min-height:44px;
+  flex-basis:44px;
+}
+#bot-header #header-bot-switcher .header-bot-option .bot-avatar-stack > :is(.ob-avatar,.avatar){
+  width:100%;
+  height:100%;
+  min-width:0;
+  min-height:0;
+}
+#bot-header #header-bot-switcher .bot-peer-overlay > :is(.ob-avatar,.avatar){
+  width:var(--bot-peer-size)!important;
+  height:var(--bot-peer-size)!important;
+}
+
+/* ---------- Delegation route inside the existing task strip ---------- */
+#task-strip .bot-task-route{
+  --bot-route-color:var(--text-3);
+  --bot-route-line:var(--border);
+  position:relative;
+  display:inline-flex;
+  align-items:center;
+  justify-content:space-between;
+  flex:0 0 54px;
+  width:54px;
+  min-width:54px;
+  height:24px;
+  margin:-1px 0;
+  isolation:isolate;
+  pointer-events:none;
+}
+#task-strip .bot-task-route::before{
+  content:"";
+  position:absolute;
+  z-index:-1;
+  left:12px;
+  right:12px;
+  top:50%;
+  height:1px;
+  background:var(--bot-route-line);
+  transform:translateY(-50%);
+  transform-origin:left center;
+}
+#task-strip .bot-task-route::after{
+  content:"";
+  position:absolute;
+  z-index:-1;
+  top:50%;
+  right:9px;
+  width:5px;
+  height:5px;
+  border-top:1px solid var(--bot-route-color);
+  border-right:1px solid var(--bot-route-color);
+  transform:translateY(-50%) rotate(45deg);
+}
+#task-strip .bot-task-route > :is(.ob-avatar,.avatar){
+  position:relative;
+  z-index:1;
+  flex:0 0 auto;
+  overflow:visible;
+  background:var(--mac-control,var(--bg-panel));
+  outline:1px solid var(--mac-control,var(--bg-panel));
+  outline-offset:0;
+}
+#task-strip .bot-task-route > :is(.ob-avatar,.avatar):first-child{
+  width:20px;
+  height:20px;
+}
+#task-strip .bot-task-route > :is(.ob-avatar,.avatar):last-child{
+  width:22px;
+  height:22px;
+}
+#task-strip .bot-task-route[data-interaction-phase="queued"],
+#task-strip .task-item[data-interaction-phase="queued"] .bot-task-route{
+  --bot-route-color:var(--text-3);
+}
+#task-strip .bot-task-route[data-interaction-phase="running"],
+#task-strip .task-item[data-interaction-phase="running"] .bot-task-route{
+  --bot-route-color:var(--ok);
+  --bot-route-line:color-mix(in srgb,var(--ok) 54%,var(--border));
+}
+#task-strip .bot-task-route[data-interaction-phase="approval"],
+#task-strip .task-item[data-interaction-phase="approval"] .bot-task-route{
+  --bot-route-color:#986512;
+  --bot-route-line:color-mix(in srgb,#986512 42%,var(--border));
+}
+#task-strip .bot-task-route[data-interaction-phase="paused"],
+#task-strip .task-item[data-interaction-phase="paused"] .bot-task-route{
+  --bot-route-color:var(--text-3);
+  --bot-route-line:var(--border);
+  opacity:.78;
+}
+@media(prefers-color-scheme:dark){
+  #task-strip .bot-task-route[data-interaction-phase="approval"],
+  #task-strip .task-item[data-interaction-phase="approval"] .bot-task-route{
+    --bot-route-color:#d8b264;
+    --bot-route-line:color-mix(in srgb,#d8b264 48%,var(--border));
+  }
+}
+
+/* Only a real running phase gets motion: a short arrival and a restrained
+   transfer pulse. Approval and paused states remain still and inspectable. */
+@keyframes bot-task-route-enter{
+  from{opacity:.35;transform:translateX(-3px)}
+  to{opacity:1;transform:none}
+}
+@keyframes bot-task-route-transfer{
+  0%,100%{opacity:.62;transform:translateY(-50%) scaleX(.72)}
+  50%{opacity:1;transform:translateY(-50%) scaleX(1)}
+}
+#task-strip .bot-task-route[data-interaction-phase="running"],
+#task-strip .task-item[data-interaction-phase="running"] .bot-task-route{
+  animation:bot-task-route-enter 180ms ease-out both;
+}
+#task-strip .bot-task-route[data-interaction-phase="running"]::before,
+#task-strip .task-item[data-interaction-phase="running"] .bot-task-route::before{
+  animation:bot-task-route-transfer 1.8s ease-in-out 180ms infinite;
+}
+#task-strip .bot-task-route[data-interaction-phase="running"]::after,
+#task-strip .task-item[data-interaction-phase="running"] .bot-task-route::after{
+  animation:bot-task-route-arrow 1.8s ease-in-out 180ms infinite;
+}
+@keyframes bot-task-route-arrow{
+  0%,100%{opacity:.62;transform:translate(-2px,-50%) rotate(45deg)}
+  50%{opacity:1;transform:translate(1px,-50%) rotate(45deg)}
+}
+#task-strip .bot-task-route[data-interaction-phase="approval"],
+#task-strip .bot-task-route[data-interaction-phase="paused"],
+#task-strip .task-item[data-interaction-phase="approval"] .bot-task-route,
+#task-strip .task-item[data-interaction-phase="paused"] .bot-task-route,
+#task-strip .bot-task-route[data-interaction-phase="approval"]::before,
+#task-strip .bot-task-route[data-interaction-phase="paused"]::before,
+#task-strip .task-item[data-interaction-phase="approval"] .bot-task-route::before,
+#task-strip .task-item[data-interaction-phase="paused"] .bot-task-route::before,
+#task-strip .bot-task-route[data-interaction-phase="approval"]::after,
+#task-strip .bot-task-route[data-interaction-phase="paused"]::after,
+#task-strip .task-item[data-interaction-phase="approval"] .bot-task-route::after,
+#task-strip .task-item[data-interaction-phase="paused"] .bot-task-route::after{
+  animation:none;
+}
+@media(prefers-reduced-motion:reduce){
+  .bot-avatar-stack *,
+  #task-strip .bot-task-route,
+  #task-strip .bot-task-route::before,
+  #task-strip .bot-task-route::after{
+    animation:none!important;
+    transition:none!important;
+  }
+}
+body[data-companion-mode="quiet"] .bot-avatar-stack *,
+body[data-companion-mode="quiet"] #task-strip .bot-task-route,
+body[data-companion-mode="quiet"] #task-strip .bot-task-route::before,
+body[data-companion-mode="quiet"] #task-strip .bot-task-route::after{
+  animation:none!important;
+  transition:none!important;
+}
+
+@media(max-width:560px){
+  #task-strip .bot-task-route{
+    flex-basis:50px;
+    width:50px;
+    min-width:50px;
+  }
+  #task-strip .bot-task-route::before{left:11px;right:11px}
+  #task-strip .bot-task-route::after{right:8px}
+}

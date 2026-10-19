@@ -100,3 +100,7 @@ UI基线openbot-native-ui-20261019-chat-appearance，保护摘要faf39146…；
 本轮产品冻结b1e586e、source47f533e4…，实际canonical已覆盖并保留默认数据；完整回执[codex-parity-verification](codex-parity-verification.json)。Codex截图导航、24项品牌应用目录、仅Jarvis伙伴头像与Bot/机器上下文已验收。已合入完成的FILE-VIEWER0.9.5且做生命周期修复；不能用不含它的中间f404包覆盖。
 
 桌面继续原生N分支（已ff到41bf353）；现含MOBILE-FILES并行WIP，按OPENBOT-COORDINATION分文件协同。冻结发布源码保留work/native-codex-parity，指纹47f533e4…；N当前完整树不等于该冻结指纹。真实安装/发布与当前Git HEAD不混为一谈，本轮未更新GitHub下载或云节点。
+
+## 2026-10-20：0.9.8 Bot 协作细节
+
+开发树为同级 `work/native-bot-interaction`，从当前原生a2efaa2继续，并纳入已完成的手机/Hub提交至b808d4d。侧栏右下角伙伴小头像与聊天任务关系取自真实Bot委派，保留简洁界面与原位焦点；Jarvis使用既有顶部头像条。完整实际包与安装回执见本轮`bot-interactions-verification.json`，不按目录名或版本号判断来源。原生N继续作为开发入口；Android、Hub和其他右栏WIP按工作区协调日志分别负责。

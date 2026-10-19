@@ -1140,3 +1140,12 @@ HISTORY-MEDIA最终冻结前检测到原生主线已完成MOBILE-FILES c5fac4a/0
 - Hub 列表代理并行化（Promise.all；单 bot 上游错误仍隔离在自己名下）；内容代理 CSP 兜底（Node 漏发时 Hub 补上，HTML/SVG 永远拿不到脚本执行权）。
 - 手机端：查看器取文本期间「正在载入…」反馈；打开文件面板自动清残留搜索词（旧过滤不再让新列表看起来是空的）；分组标题带文件数；图片查看支持原生捏合缩放。
 - 验证：hub-files 6/6、node-files 11/11、全量 941/941、smoke v3 复跑全过。提交 4cf9794。
+
+
+## 2026-10-20：BOT-INTERACTION 0.9.8 源码检查点
+
+以最新已提交原生a2efaa2及已装0.9.7/36bea13为起点，在隔离work/native-bot-interaction开发。新增纯展示投影，严格取dispatchSource=bot、已知且不同双方、queued/running的真实任务；审批复用Brain精确Bot/run/task关联，暂停同样按run归属核对。终态不残留；没有新任务/通信/权限/消息写入。侧栏与Jarvis既有头像条原位更新伙伴小头像，多伙伴一个头像+额外数量；聊天复用task-strip，以双方头像、箭头与文字状态表明关系，停止路线仍指向原任务。普通启动补全组织只读快照，沿用epoch/代次/实时变更守卫。非当前任务更新不重建侧栏，保留改名和IME。
+
+root负责index接线、新pure模块/单元、版本和交付；Luna只新interactions CSS与视觉验收；worker只新E2E；explorer只读来源与代码复核。保留原生媒体导航、24应用目录、主Bot大头像与右栏；未导入Android/Hub/Node测试WIP。单元新8+Brain10+Presence4通过；真实源码与实际包交互/视觉、构建安装另留最终回执，不将源码完成当成已安装。
+
+BOT-INTERACTION首轮真实UI发现avatar组件尺寸白名单会把peer/task-peer回退成list；仅扩展两个明确尺寸，保留身份与表达逻辑。初轮失败回执留E/source-ui，未改断言绕过。随后纳入N已完成且干净的87964d1/4cf9794/b808d4d（手机素材浏览与Hub并发优化），保留提交历史和双方日志；未导入未提交WIP。UI仍是同一原生媒体基线。最终验证以纳入后的冻结包为准，生产手机/Node服务没有部署。

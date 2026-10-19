@@ -781,6 +781,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
 <link rel="stylesheet" href="openbot-chat-layout.css">
 <link rel="stylesheet" href="openbot-file-cards.css">
 <link rel="stylesheet" href="openbot-quiet-ui.css">
+<link rel="stylesheet" href="openbot-interactions.css">
 <link rel="stylesheet" href="openbot-settings.css">
 <link rel="stylesheet" href="openbot-board.css">
 <link rel="stylesheet" href="openbot-cloud.css">
@@ -1171,6 +1172,7 @@ node integrations/channels/feishu.mjs run</code></pre>
 <script src="openbot-dialogs.js"></script>
 <script src="openbot-presence.js"></script>
 <script src="openbot-brain.js"></script>
+<script src="openbot-interactions.js"></script>
 <script src="openbot-companion.js"></script>
 <script src="openbot-brand.js"></script>
 <script src="openbot-icons.js"></script>
@@ -1388,6 +1390,7 @@ function refreshPresence(){
     if (avatar){ avatar.dataset.presence = p.status; avatar.title = p.label; window.OpenBotAvatars.setExpression(avatar,p.status); }
     if (el.classList.contains('bot-item')) el.querySelector('.bot-select').setAttribute('aria-label', '切换到 '+((botById(id)||{}).name || '')+'，'+p.label);
   });
+  refreshBotInteractions();
   var drawer = $('#org-drawer');
   if (!drawer || drawer.classList.contains('hidden') || (orgTab !== 'office' && orgTab !== 'bots')) return;
   var signature = JSON.stringify(state.bots.map(function(b){ return [b.id,b.name,b.avatar,b.color,presenceFor(b.id)]; }).concat([state.activeId,orgTab]));
@@ -2131,6 +2134,64 @@ function bindBotNames(container){
   });
 }
 
+// Counterpart avatars are passive siblings of the main avatar. Updating only
+// this overlay preserves the row button, rename input and IME composition.
+function botAvatarStack(bot, avatar){
+  return '<span class="bot-avatar-stack" data-owner-bot="'+esc(bot.id)+'">'+avatar+'<span class="bot-peer-overlay" aria-hidden="true" hidden></span></span>';
+}
+function botInteractionSnapshot(){
+  return window.OpenBotInteractions.project({bots:state.bots,tasks:(taskCache || []).filter(taskViewBelongs),approvals:toolApprovalsByBot,pausedRuns:brainPausedRuns});
+}
+function botInteractionText(peers){
+  return peers.map(function(peer){
+    var bot=botById(peer.botId);
+    return (bot ? bot.name : '')+'（'+window.OpenBotInteractions.labels[peer.phase]+'）';
+  }).join('、');
+}
+function botTaskRelationText(edge){
+  return botById(edge.sourceId).name+' → '+botById(edge.targetId).name+' · '+edge.label;
+}
+function refreshBotInteractions(snapshot){
+  if (!window.OpenBotInteractions) return;
+  snapshot = snapshot || botInteractionSnapshot();
+  Array.prototype.forEach.call(document.querySelectorAll('.bot-avatar-stack[data-owner-bot]'),function(stack){
+    var id=stack.dataset.ownerBot, peers=snapshot.byBot[id] || [], peer=peers[0], bot=peer && botById(peer.botId);
+    var overlay=stack.querySelector('.bot-peer-overlay');
+    overlay.hidden=!bot;
+    if (bot) overlay.dataset.peerBot=bot.id;
+    else delete overlay.dataset.peerBot;
+    var signature=JSON.stringify(peers.map(function(p){var b=botById(p.botId);return [p.botId,p.phase,p.incoming,p.outgoing,b.name,b.avatar,b.color];}));
+    if (stack.__peerSignature !== signature){
+      stack.__peerSignature=signature;
+      overlay.innerHTML=bot ? window.OpenBotAvatars.markup(bot.avatar,safeColor(bot.color),{size:'peer',pose:'idle'})
+        +(peers.length > 1 ? '<span class="bot-peer-count">+'+(peers.length-1)+'</span>' : '') : '';
+      if (peer) stack.dataset.interactionPhase=peer.phase;
+      else delete stack.dataset.interactionPhase;
+    }
+    var text=peers.length ? '协作伙伴：'+botInteractionText(peers) : '';
+    var row=stack.closest('.bot-item'), option=stack.closest('.header-bot-option');
+    stack.title=text;
+    if (row){
+      var owner=botById(id), presence=presenceFor(id);
+      var select=row.querySelector('.bot-select');
+      select.setAttribute('aria-label','切换到 '+(owner && owner.name || '')+'，'+presence.label+(text?'，'+text:''));
+      select.title=text ? owner.name+' · '+text : '';
+    }
+    if (option){
+      var ownerBot=botById(id), action=id===state.primaryBotId?'回到主脑对话':'查看伙伴工作';
+      option.title=ownerBot.name+' · '+action+(text?' · '+text:'');
+      option.setAttribute('aria-label',action+'：'+ownerBot.name+(text?'，'+text:''));
+    }
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('#task-strip [data-interaction-task]'),function(row){
+    var edge=snapshot.byTask[row.dataset.interactionTask];
+    if (!edge) return;
+    row.dataset.interactionPhase=edge.phase;
+    var sub=row.querySelector('.ti-sub'), text=botTaskRelationText(edge);
+    if (sub.textContent !== text) sub.textContent=text;
+  });
+}
+
 /* ---------- 侧栏 ---------- */
 function renderSidebar(){
   // Background task updates must not interrupt an in-progress name/IME edit.
@@ -2157,7 +2218,7 @@ function renderSidebar(){
       : '<div class="avatar" style="background:'+safeColor(b.color)+'">'+esc(initial(b.name))+'</div>';
     var primary = b.id === state.primaryBotId ? '<span class="primary-mark">主 bot</span>' : '';
     return '<div class="'+cls+'" data-id="'+esc(b.id)+'">'
-      + '<button type="button" class="bot-select" aria-label="切换到 '+esc(b.name)+'"></button>'+avatar
+      + '<button type="button" class="bot-select" aria-label="切换到 '+esc(b.name)+'"></button>'+botAvatarStack(b,avatar)
       + '<div class="meta"><div class="bname">'+botNameMarkup(b)+'</div>'+(primary?'<span class="primary-mark">主 bot</span>':'')+'<div class="bsub">'+esc(sub)+'</div></div>'
       + dot
       + '</div>';
@@ -2198,7 +2259,7 @@ function headerBotSwitcher(){
     var primary=bot.id===state.primaryBotId,selected=bot.id===state.activeId;
     var avatar=window.OpenBotAvatars ? window.OpenBotAvatars.markup(bot.avatar,safeColor(bot.color),{size:'list',active:selected}) : '<span class="avatar">'+esc(initial(bot.name))+'</span>';
     var action=primary?'回到主脑对话':'查看伙伴工作';
-    return '<button type="button" class="header-bot-option" data-bot-id="'+esc(bot.id)+'" data-primary="'+primary+'" aria-pressed="'+selected+'" title="'+esc(bot.name)+' · '+action+'" aria-label="'+action+'：'+esc(bot.name)+'">'+avatar+'</button>';
+    return '<button type="button" class="header-bot-option" data-bot-id="'+esc(bot.id)+'" data-primary="'+primary+'" aria-pressed="'+selected+'" title="'+esc(bot.name)+' · '+action+'" aria-label="'+action+'：'+esc(bot.name)+'">'+botAvatarStack(bot,avatar)+'</button>';
   }).join('')+'</div>';
 }
 
@@ -4370,32 +4431,42 @@ function loadTasks(botId){
 function refreshTaskStrip(){
   taskCache = taskCache.filter(taskViewBelongs);
   syncBrainActivity();
+  var interactions = botInteractionSnapshot();
+  refreshBotInteractions(interactions);
   var el = $('#task-strip');
   if (!el) return;
   if (state.showProgress === false){ el.classList.add('hidden'); el.innerHTML = ''; return; }
   var b = activeBot();
   if (!b){ el.classList.add('hidden'); el.innerHTML = ''; return; }
-  var primaryId = state.primaryBotId || b.id;
+  var focusedCancel = el.contains(document.activeElement) && document.activeElement.dataset.taskCancel;
   var act = taskCache.filter(function(t){
     if (!taskActive(t)) return false;
     if (t.botId === b.id) return true;
-    // In Jarvis mode, the primary chat is the compact progress surface for
-    // child tasks it delegated. The task keeps its real botId/runId so the
-    // drawer and cancellation path still address the executing worker.
-    return state.orgMinimal === true && b.id === primaryId && t.delegatorBotId === primaryId;
+    // The source chat and the executor share the same real task, including
+    // its original cancellation route. User dispatches never imply a Bot peer.
+    var edge = interactions.byTask[t.id];
+    return !!edge && edge.sourceId === b.id;
   });
   if (!act.length){ el.classList.add('hidden'); el.innerHTML = ''; return; }
   el.classList.remove('hidden');
   el.innerHTML = act.map(function(t){
     var owner = botById(t.botId);
     var ownerLabel = owner && owner.id !== b.id ? owner.name : '';
-    return '<div class="task-item'+(t.status === 'running' ? ' run' : '')+'">'
-      + '<span class="ti-dot"></span>'
+    var edge = interactions.byTask[t.id];
+    var route = edge ? '<span class="bot-task-route" aria-hidden="true">'
+      + window.OpenBotAvatars.markup(botById(edge.sourceId).avatar,safeColor(botById(edge.sourceId).color),{size:'task-peer',pose:'idle'})
+      + window.OpenBotAvatars.markup(botById(edge.targetId).avatar,safeColor(botById(edge.targetId).color),{size:'task-peer',pose:'idle'})+'</span>' : '<span class="ti-dot"></span>';
+    return '<div class="task-item'+(t.status === 'running' ? ' run' : '')+'"'+(edge ? ' data-interaction-task="'+esc(t.id)+'" data-interaction-phase="'+edge.phase+'"' : '')+'>'
+      + route
       + '<div class="ti-main"><div class="ti-title">'+esc(t.title || t.id)+'</div>'
-      + '<div class="ti-sub">'+esc(taskMetaLabel(t, ownerLabel || '执行层'))+' · 一次性调用</div></div>'
-      + (t.readOnly === true ? '' : '<button class="btn tiny" data-task-cancel="'+esc(t.id)+'">停</button>')
+      + '<div class="ti-sub">'+esc(edge ? botTaskRelationText(edge) : taskMetaLabel(t, ownerLabel || '执行层')+' · 一次性调用')+'</div></div>'
+      + (t.readOnly === true ? '' : '<button class="btn tiny" data-task-cancel="'+esc(t.id)+'" aria-label="停止任务：'+esc(t.title || t.id)+'">停</button>')
       + '</div>';
   }).join('');
+  if (focusedCancel){
+    var restore=Array.prototype.find.call(el.querySelectorAll('[data-task-cancel]'),function(btn){return btn.dataset.taskCancel === focusedCancel;});
+    if (restore) restore.focus({preventScroll:true});
+  }
   Array.prototype.forEach.call(el.querySelectorAll('[data-task-cancel]'), function(btn){
     btn.addEventListener('click', function(){
       if (!bridge || !bridge.cancelTask) return;
@@ -4557,7 +4628,7 @@ function onTaskUpdate(p){
   else if (state.orgMinimal === true && activeBot() && activeBot().id === state.primaryBotId && t.delegatorBotId === state.primaryBotId){
     renderChat();
     refreshTaskStrip();
-  } else renderSidebar();
+  } else refreshTaskStrip();
   renderOrgDrawer();
   refreshPresence();
 }
@@ -6459,6 +6530,9 @@ function init(){
     }
   }).then(function(){
     renderAll();
+    // A single display-only organization snapshot restores every sidebar peer
+    // in ordinary mode too. Existing version/epoch guards reject late replies.
+    loadOrgTasks();
     if (bootRecoveryWarning) toast('数据恢复提醒：' + bootRecoveryWarning);
   }).catch(function(e){
     document.body.insertAdjacentHTML('beforeend', '<div style="position:fixed;bottom:10px;right:10px;color:#f66;font-size:12px">启动失败：'+esc(String(e && e.message || e))+'</div>');
