@@ -140,13 +140,23 @@
           "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.0/verification/source-dependencies.json",
           "sha256": "372fcced650adfe7b24e4d7260c84ed7ddefd0bd40266e2f8c58bdb68a61e970"
         }
+      },
+      "sourceArchive": {
+        "status": "passed",
+        "runtimeFiles": 84,
+        "evidence": {
+          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.0/verification/source-archive.json",
+          "sha256": "6b8d70c54caeda5e0fedb3e1d03a0f176c6366ed51447ac9203b806ec73d8a35"
+        }
       }
     },
     "verification": "releases/0.9.0-verification.json",
     "priorAttempts": "releases/0.9.0-prior-attempts.json",
     "delivery": {
       "directory": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/outputs/0.9.0-prerelease-18",
-      "githubPublished": false
+      "githubPublished": false,
+      "checksumFile": "OpenBot-0.9.0-SHA256SUMS.txt",
+      "checksumSha256": "b679bdc27495565c160bef5e8cd9bb524e74e477a27595ec7a92a0dfdcaa50fa"
     },
     "limitations": [
       "No real Aliyun/Linux deployment or long-running residency acceptance in this iteration.",
@@ -157,6 +167,59 @@
       "Fleet does not automatically transfer credentials, memories, files or live browser sessions.",
       "macOS package uses ad-hoc signing and is not Apple notarized.",
       "Packaged screenshot review covers quiet chat and summary layout; remote setting/preview controls have separate fixture/IPC coverage."
+    ],
+    "sourceCommit": "5a45896d88edfb74e272707ec02ea5f54f5acd54",
+    "assets": [
+      {
+        "file": "OpenBot-0.9.0-arm64.dmg",
+        "bytes": 161900640,
+        "sha256": "7aa2baf5096c65f73f0a1879207f6b11c18528479806ad75c3309df45c15c736"
+      },
+      {
+        "file": "OpenBot-0.9.0-evidence.zip",
+        "bytes": 4514047,
+        "sha256": "604e6f5c333e3763b4ed84c04b32d82b92cd4af0603e4f4dc6f8380d654b1c7e"
+      },
+      {
+        "file": "OpenBot-0.9.0-local-tests.json",
+        "bytes": 72535,
+        "sha256": "f5bb9b0e83777ac2c09c75a0bd44306d0d032ecf115b0e86e94813ec06dea3a0"
+      },
+      {
+        "file": "OpenBot-0.9.0-native-tests.json",
+        "bytes": 43447,
+        "sha256": "02b7488a57db35521237ff7740ea895e28c046a2c13341cc97d2c49ac48c25a6"
+      },
+      {
+        "file": "OpenBot-0.9.0-notes.txt",
+        "bytes": 1230,
+        "sha256": "168d364d0cd0a9fcb4422e4104f9230c74070b31447fab09883c9a0e3c491499"
+      },
+      {
+        "file": "OpenBot-0.9.0-preview.png",
+        "bytes": 68479,
+        "sha256": "b1789040f2cdedfa59600db18b1f2e9338e7574f46329eedb20661f115a34966"
+      },
+      {
+        "file": "OpenBot-0.9.0-prior-attempts.json",
+        "bytes": 1350,
+        "sha256": "ffaf2a3e716b1f5f026b729b81d08b0302fc9bfd024de844bc0ba259323bd371"
+      },
+      {
+        "file": "OpenBot-0.9.0-source.zip",
+        "bytes": 4703000,
+        "sha256": "6d1621664daabfa932a1884b897f079a1545e3cc1266687095f67829c3467267"
+      },
+      {
+        "file": "OpenBot-0.9.0-verification.json",
+        "bytes": 6238,
+        "sha256": "ad37ebcabf717ad8c0c5ec2dc2ea3f45c95b4844b181fb92c00aa79bfba58b0b"
+      },
+      {
+        "file": "OpenBot-0.9.0-visual-review.json",
+        "bytes": 4554,
+        "sha256": "9cd709707a13cfc7f5c15b4e950af789eb184f27268d40122f68374f8a3346f2"
+      }
     ]
   },
   "history": [

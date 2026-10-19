@@ -147,5 +147,6 @@
     "macOS package uses ad-hoc signing and is not Apple notarized.",
     "Packaged screenshot review covers quiet chat and summary layout; remote setting/preview controls have separate fixture/IPC coverage."
   ],
-  "priorAttempts": "releases/0.9.0-prior-attempts.json"
+  "priorAttempts": "releases/0.9.0-prior-attempts.json",
+  "sourceCommit": "5a45896d88edfb74e272707ec02ea5f54f5acd54"
 }
