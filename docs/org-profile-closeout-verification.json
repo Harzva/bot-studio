@@ -1,7 +1,7 @@
 {
   "schema": "openbot.org-profile-closeout-verification/1",
   "version": "0.10.3",
-  "status": "installed-runtime-verified-registration-cleanup-pending",
+  "status": "installed-and-independent-audit-verified",
   "productCommit": "3cbce1c89d9c280b14f2e3d5e3866cf2bc529c09",
   "sourceSha256": "37f46f60428e65c0cd20cd24115472c82f99579a6236f449bb1a472f8ca233af",
   "previousDelivery": "org-workspaces-verification.json",
@@ -38,7 +38,9 @@
     "independentStaticReviewers": 2,
     "actionableIssues": 0,
     "independentDocsReview": true,
-    "docsRequiredFixes": 0
+    "docsRequiredFixes": 0,
+    "independentInstallationReviewer": true,
+    "installationAuditRequiredFixes": 0
   },
   "runtimeInputs": {
     "count": 188,
@@ -170,8 +172,18 @@
   },
   "independentInstallAudit": {
     "checks": 23,
-    "passed": 22,
-    "ok": false,
-    "pending": "An independently tested parallel 0.10.4 candidate still has an effective LaunchServices record. Canonical Applications installation and main process are unique. Candidate owner notified in shared coordination log; no other task artifacts or registrations changed."
+    "passed": 23,
+    "ok": true,
+    "checkedAt": "2026-10-19T20:19:30.350Z",
+    "readOnly": true,
+    "soleEffectiveRegistration": true,
+    "singleFormalInstallation": true,
+    "uniqueCanonicalOrdinaryProcess": true,
+    "initialAudit": {
+      "checks": 23,
+      "passed": 22,
+      "ok": false,
+      "reason": "A parallel 0.10.4 test candidate had an effective LaunchServices registration; its owner unregistered only their own stopped candidate and retained the App, DMG and evidence. Unchanged audit passed after cleanup; original failed receipt retained."
+    }
   }
 }
