@@ -1188,3 +1188,12 @@ META-PROFILE冻结前：最终串行 npm test 核心941/941 + 额外39/39通过�
 - DMG /Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261020-meta-profile/final-artifacts/OpenBot-0.9.9-fe1ad9f-arm64.dmg，SHA 93b089e12438614443e7a51bd71055c28b750c5146f059e54342323c9efd6f0c；ad-hoc未公证本地预览。未推公有GitHub、未部署生产Node/Hub/微信/Android，版本不代表公开Releases。内部日志/回执/备份不得进公有树。
 - 桌面后续入口改为本树native-meta-profile/codex/0.9.9-meta-profile。N文件浏览WIP原负责人保留；DSH-core与desktop-pins推广前须先合本轮提交历史再验组合，保留迁移入口/格式与0.9.8方向UI。DSH新增profile/工作台字段需显式安全迁移适配，本轮不声称迁移尚未集成字段。
 - 完整合并回执meta-profile-verification.json；原件 /Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261020-meta-profile。本轮root/schema/transaction/test/explorer/Luna文件所有权全部释放；没有覆盖其他Agent工作。
+
+
+## 2026-10-20：自托管账号连接与授权方向（研究/设计）
+
+- 用户提出自有服务器可以提供AgentKey/Composio式账号信息保存。已核官方AgentKey安全/仓库与Composio认证/连接/托管文档，并由独立explorer只读核查当前KeyStore/Node接口。产品方向与最小范围记录在account-connections-plan.md，状态是设计，不是已上线功能。
+- 选择复用现有Node+KeyStore+应用连接入口；参考AgentKey的申请/批准/撤销和Composio的OAuth生命周期/服务端代调用。明确AgentKey当前会向Agent发明文凭据；Composio Cloud保管第三方凭据，自有OAuth app不改变该边界，官方自托管列为企业安排。本轮未复制第三方源码/安装依赖。
+- 现有keys网关加密存储/按凭据名allowlist可复用，但值接口返回明文、未绑定真实Bot/owner/action、无通用OAuth/刷新/持久审计；模型和Telegram凭据仍独立私有明文，浏览器分区会话另算。只读代码检查发现remove/removeAgent未检查持久化成功，读取恢复提示也需接入阻断；正式承载账号前先做故障注入修复，不声称本轮已修或部署。
+- 下一实现顺序：可靠撤销/恢复及一个API连接 → 一个提供商完整OAuth → 可信身份下按Bot/动作授权与代理 → 复用应用页/MCP。第一版单拥有者自托管，不扩成完整多租户平台；主脑分配已有授权，用户完成第三方授权。Meta Profile继续不带凭据，未来连接引用不等于权限恢复。
+- 本轮只新增方案与日志；0.9.9运行源码/安装/用户资料/权限/生产Node未改，无版本预约，不占DSH/agent-workspace/desktop-pins的并行所有权。未读取真实凭据、未做真实第三方授权、未推送GitHub。所有权释放。
