@@ -1335,3 +1335,46 @@ AGENT-WORKSPACE组合冻结：初候选1c27c25e已通过workspace12/Meta13与Lun
 完整私有备份 /Users/mac/Library/Application Support/OpenBot Backups/20261020025732-agent-workspace，双home111/77条目、74/53文件manifest一致。保留旧0.10.0 ZIP并核ZIP内旧ASAR df38b2dc；实际运行证明通过后才移除自身rollback bundle，无强杀、未清理其他任务App或镜像。DMG位于本轮E/final-artifacts/OpenBot-0.10.1-6943df4-arm64.dmg，SHA64e23ed34b3fff3a59a66fa45d0f54e6ca0183e887b1ff3bd1b6a2803640d04b，ad-hoc本地预览未公证。最终摘要见agent-workspace-verification.json；原始回执/截图/备份均留私有E，不进入公开树。
 
 本轮仅本地提交与同路径安装，无远程推送/公开发布/生产Node、Hub、手机或微信部署。CURRENT转本树主线；P组织/记忆/品牌设计及其他并行WIP保留各自来源。root/service/UI/路由/测试/交付脚本所有权释放，后续从最新实际source继续，不能用pre-DSH的1c27旧候选覆盖当前组合。
+
+## DSH-CORE 0.10.0 最终交付（2026-10-20）
+
+产品冻结72d2125dd7c9ccd142aeb77928bd3a29b14ad953，基于实际0.9.9 Meta Profile 4fdc4f2；source3c2456725ec9e3ac18997a8a6222294023d643a3886194feea2db39b66829785。正式/Users/mac/Applications/OpenBot.app已同路径更新0.10.0，builtAt2026-10-19T18:11:28.057Z，ASARdf38b2dca8efebe1b8e5bc73d8d90428206dc2f47fe64bbc84736ecbc95b5f64。后续README/Agent内核约定/主线/验收文档不改变这份运行指纹。默认DSH，Pi为显式辅助选项；旧明确Pi/legacy与CLI/ACP保持，首次DSH执行按Bot创建独立环境，没有强行改写全部现有选择。
+
+最终源码核心941+额外39、相关DSH/Meta179（与全量有交集）、runtime127、云安装6通过；真实最终包SDK双Bot/取消1、原生DSH13、Meta13、高级设置21、任务交互21通过。原生DSH/Meta源码各13、高级设置源码21；回环夹具验证协议，无外部模型调用。Meta恢复封闭的预期拒绝单列，非预期renderer错误0。保护UI68/inline摘要faccfd68不变，Luna复核最终包亮/暗窄设置、核心聊天、Meta拒绝提示及实际默认资料界面。
+
+完整双home75/53文件与旧0.9.9 App可恢复ZIP经逐字节验证，私有备份/Users/mac/Library/Application Support/OpenBot Backups/20261020023417-dsh-core。实际5Bot/8消息、全部原Bot字段/显式Harness选择、凭据字节和空间/profile/历史home保留，24应用、配置迁移及工作区入口正常；没有真实任务/模型/DSH环境创建。自动验收正常退出后CUA普通启动，AX v0.10.0/canonicalURL；PID73148、parent1、无args/debug是本次观测。
+
+独立终审逐hash核169源码、66977物理依赖及1项npm元数据，包内版本/签名、原资料与普通进程/唯一有效LS登记均通过。审计脚本的Helper误识别及Store正常savedAt更新误判仅修正其识别和时间戳有限/不倒退断言，所有Bot字段/其余持久字段/唯一性断言保留。原失败和LS拒绝回执保留；最后仅注销已停止的另一负责人pre-DSH旧候选精确LS入口（0.10.1/source1c27c25e），未改/删其产物、源码或数据，未终止进程，已在协调日志留档。
+
+首次退出/并行观察重新打开旧App均被停止守卫拒绝，未覆盖正在运行实例；正常退出后重做全部校验。最终高级设置首次17项后菜单隐藏超时，原样复跑21/21，原因未证实，不改断言。共享临时目录/旧manifest8MiB等中间失败和pre-Meta包均保留，未推广。最终DMG b053a2049df4a6c570e15d49045b389024450b88e155f049bfaf630910f61464，ad-hoc本地预览未公证。
+
+汇总见dsh-core-verification.json，私有原件work/native-mainline-evidence/20261020-dsh-core；runtime归档c36e7716e769固定38文件与当前源逐项一致，原生交付回执明确不进入runtime包，避免构建引用循环。私人openbot-dsh保存底座和可复放消费端补丁，公有GitHub未推送，生产Node/Hub/微信/Android未部署；自定义Harness完整迁移、任意市场兼容、原生工作台组件和自动学习尚未交付。WorkBuddy/其他树WIP保留；agent-workspace已合DSH核心，后续整合沿此主线重验，不能回退Pi默认。
+
+
+## MARKET-ECOSYSTEM 统一资产架构（2026-10-20）
+
+用户补充模型、Harness、Bot、Fleet、Profile、Preset、工作台、Skill、CLI与控制的生态方向。本轮更新现有docs/markets.md，统一成一个资产目录、多分类、共同版本/依赖/装配/运行控制；补插件/工具作为实际能力提供者。Profile市场分发完整可移植模板，私人Profile实例留本机；Preset是受schema约束的局部参数变体，当前无通用API。Bot/Fleet是组合模板，安装生成独立实例，既有含记忆等数据的Fleet配置不能直接公开分发。控制台属于共同宿主，控件归工作台、执行能力归插件，市场声明不授予权限。
+
+复用DSH format1索引与prepare/admit/Profile/Workbench、现有Meta定义与恢复经验，明确通用目录/Profile安全格式/复合事务/原生工作台与市场UI为后续实现。架构示例不表示自动安装或迁移凭据，也不放开Meta v1对自定义DSH的拒绝。两个explorer只读核查底座/原生契约，其中独立文档复核无必须修正点。6个本地链接、diff-check、代码块检查、UI68/1inline守卫通过，运行source3c2456725保持。
+
+仅docs/markets.md与本日志，无运行代码/依赖/renderer/真实App/用户资料或生产服务变更，不占版本、不构建、不重复产品测试。private runtime及38文件归档未改，DSH实际安装回执仍指前轮冻结；没有推公有GitHub或改其他树。完整统一市场属于规划，不能把这次文档当成功能交付。
+
+
+## MARKET-PLAN 入口与分期规划（2026-10-20）
+
+用户明确要求合理规划多个市场。本轮将docs/markets.md细化为一个市场入口、四个内部分类：Bot与团队、技能与工具、配置与工作台、模型与运行环境；跨类型搜索、同一资产规范记录与依赖来源共享。Profile对普通用户显示装配模板，Preset显示模式预设；我的资产是管理视图，控制/任务仍回原生日常入口。补使用者/已有Bot管理者/创建者三条动线、获取/装配/验证三维状态，复用模型/应用/本机智能体绑定，不重复账号登录和凭据存储。
+
+路线按依赖设P0最小契约目录、P1单Bot可用闭环、P2单Bot扩展维护与最小工作台、P3Fleet事务、P4开放发布；每期列可核验门槛，不虚设日期。首期P0+P1只做精选Bot需要的最小类型，不先实现全部十类；同模板双实例隔离、权限/失败恢复/停止重启是门槛。配置/产物待恢复时禁止执行，第三方授权与工具副作用不冒称本地回退可撤销。市场状态按目标Bot/宿主/装配与权限修订验证，模型连通不证明整套能力。
+
+两个explorer只读挑战分期和产品导航，采纳P0范围过宽的唯一必须收紧点。6本地链接、代码块、diff-check、UI68/1inline守卫及运行输入source3c2456725保持检查通过。仅市场规划与本日志，不改renderer/src/package/runtime归档，不构建或触碰AGENT-WORKSPACE0.10.1推广窗口、App/用户home/生产服务和其他WIP，不占版本、无GitHub推送。此次交付仍是规划，首个市场可用版本待按P1门槛实现。
+
+
+## SYSTEM-MEMORY 系统契约（2026-10-20）
+
+用户要求核对腾讯 Hy-Memory 并设定组织/共享/独立的层级 Memory。新增system-memory.md，Agent内核和常驻Bot工程各窄链入。明确OpenBot宿主的MemoryService为统一权威：组织共同、空间共享、指定共享、Bot私有、Bot×空间私有是权限域，任务Context及事件/事实/经验/偏好是另一维度；上级管理不继承私人正文读取权。DSH仍为默认底座、Pi辅助，双方及CLI/插件通过同一服务，不把学习记忆混入可分发Profile。
+
+只读核对当前主线旧profile/journal、上下文、任务、摘要、渠道、CLI/ACP及Node路径，保留其尚未统一的事实。复用native-org-memory-core已提交13e6494的四域核心/持久store；0835227后的桌面接线由原负责人持有，本轮不修改或代其提交WIP。新增组织域语义、原始证据、有效期/冲突、显式发布、迁移和全路径治理按M0..M3列实施门槛，不能当成已安装能力。现有主Bot管理写权与读取权、私有来源不能删provenance后公开、完整群受众、退群/重入和撤权后上下文失效分别约束。
+
+官方Hy-Memory固定核验0afe787c95b64fd0f25f0eb9ba012fde3472f213/SDK2.0.4/Python>=3.9/Apache-2.0，适配为可选Python provider。L0仅user_id聚合，因此按授权域/代次由宿主铸造独立SDK user_id或存储；不能只用agent_id或meta/source隔离。输出回源读取权威正文，提炼先提候选，删除演化链头可能恢复旧前驱时仍受OpenBot墓碑约束；写入/查询/演化/重建前均核验数据、用途与LLM/embedding端点，lite不等于离线。当前无SDK接线/安装或真实数据处理。
+
+两项独立只读复核完成：修正已有组织模块名为organization，并补namespace的真实隔离键和embedding出站范围。Markdown本地链接/代码块/diff-check通过，UI68/1inline守卫及运行source3c2456725保持。此轮仅四个文档，无运行代码/依赖/renderer/版本/runtime归档/App/用户home/生产服务变更，不构建/启动/替换App，不触碰AGENT-WORKSPACE0.10.1安装窗口或其他WIP，不推GitHub。完整系统和Hy provider留待按契约接线验收。
