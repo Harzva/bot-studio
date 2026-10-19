@@ -1104,6 +1104,54 @@ function exePath() {
   check('分组：那个机器人也真的回到未分组（不是还挂着一个不存在的组）',
     await gpPage.evaluate(() => window.__saved.bots.every((b) => !b.groupId)));
   check('分组 mock 无运行时错误', gpErrors.length === 0);
+
+  // ---- 主 bot 控制台：数字口径 ----
+  // 真机里 window.grokbot 是 contextBridge 暴露的冻结对象（改不动，也不该能改），
+  // 所以「拿不到事实时写未知」这条只能在浏览器这边伪造一次读失败来验；
+  // 界面代码是同一份（renderer/openbot-primary-console.js）。
+  const pcCells = () => gpPage.evaluate(() => Array.prototype.map.call(
+    document.querySelectorAll('#primary-console .pc-cell'),
+    (el) => ({
+      label: (el.querySelector('.pc-label') || {}).textContent || '',
+      value: (el.querySelector('.pc-num') || {}).textContent || '',
+      unknown: el.classList.contains('unknown')
+    })
+  ));
+  await gpPage.evaluate(() => {
+    window.grokbot.primaryConsole = async () => ({ ok: true, facts: { bots: 3, running: 0, queued: 0, channels: 0 } });
+    window.OpenBotPrimaryConsoleUi.refresh(true);
+  });
+  await gpPage.waitForTimeout(150);
+  let pcNow = await pcCells();
+  check('主 bot 控制台：三格数字来自主进程事实（不是界面自己数的）',
+    pcNow.length === 3 && pcNow.map((c) => c.value).join(',') === '3,0,0');
+  check('主 bot 控制台：没接渠道时写 0（这是事实，不是「不知道」）',
+    pcNow[2].value === '0' && pcNow[2].unknown === false);
+
+  await gpPage.evaluate(() => {
+    window.grokbot.primaryConsole = async () => ({ ok: true, facts: { bots: 3, running: null, queued: null, channels: 0 } });
+    window.OpenBotPrimaryConsoleUi.refresh(true);
+  });
+  await gpPage.waitForTimeout(150);
+  pcNow = await pcCells();
+  check('主 bot 控制台：读不到的格子写「未知」，另外两格照旧给真数',
+    pcNow[0].value === '3' && pcNow[1].value === '未知' && pcNow[1].unknown === true && pcNow[2].value === '0');
+  check('主 bot 控制台：有未知时状态是 warn（看不见就不画成安稳）',
+    await gpPage.evaluate(() => document.getElementById('primary-console').dataset.tone === 'warn'));
+
+  await gpPage.evaluate(() => {
+    window.grokbot.primaryConsole = () => Promise.reject(new Error('boom'));
+    window.OpenBotPrimaryConsoleUi.refresh(true);
+  });
+  await gpPage.waitForTimeout(200);
+  pcNow = await pcCells();
+  check('主 bot 控制台：IPC 抛错时整条变未知（不沿用上一次的旧数字）',
+    pcNow.length === 3 && pcNow.every((c) => c.unknown));
+
+  await gpPage.click('.bot-item[data-id="bot_a"]');
+  await gpPage.waitForTimeout(200);
+  check('主 bot 控制台：换到别人的会话就收起',
+    await gpPage.evaluate(() => document.getElementById('primary-console').classList.contains('hidden')));
   await gpPage.close();
 
   await page.evaluate(() => localStorage.clear());

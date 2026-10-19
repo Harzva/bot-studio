@@ -21,6 +21,7 @@
   var ctx = null;
   var inflight = false;
   var lastAt = 0;
+  var lastKey = '';
   var pendingForce = false;
   var wired = false;
 
@@ -64,6 +65,10 @@
     delete box.dataset.tone;
     box.removeAttribute('title');
     box.removeAttribute('aria-label');
+    // 收起来 = 这条已经不在眼前了，节流状态跟着清掉：
+    // 下次再亮出来必须是刚读到的数字，不是「上次亮着时那 1.2 秒窗口里没读完的」
+    lastKey = '';
+    lastAt = 0;
   }
 
   function refresh(force) {
@@ -74,8 +79,11 @@
     if (!bridge || !bridge.primaryConsole) { clear(); return; }
 
     var now = Date.now();
-    var willFetch = force || now - lastAt >= THROTTLE_MS;
-    // 节流只省 IPC：有旧内容就先亮着（那也是真读到的），没内容就等下一次，别留一条空条
+    // 换了会话就必须重读：节流是为了省 IPC，不是为了让新会话顶着上一条的空条
+    var key = ctx.botId + '|' + ctx.primaryBotId;
+    var switched = key !== lastKey;
+    var willFetch = force || switched || now - lastAt >= THROTTLE_MS;
+    // 有旧内容就先亮着（那也是真读到的），没内容就等下一次，别留一条空条
     if (!willFetch && !box.innerHTML) return;
     box.classList.remove('hidden');
     if (!willFetch) return;
@@ -83,6 +91,7 @@
 
     inflight = true;
     lastAt = now;
+    lastKey = key;
     bridge.primaryConsole().then(function (r) {
       inflight = false;
       // 期间换了机器人：这次结果已经不属于当前对话，丢掉（别把 A 的数字画在 B 头上）
@@ -93,7 +102,8 @@
       inflight = false;
       paint(PC.build(null));
       pendingForce = false;
-    });  }
+    });
+  }
 
   function wire(b) {
     if (wired || !b) return;
