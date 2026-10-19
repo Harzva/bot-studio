@@ -1228,3 +1228,14 @@ META-PROFILE冻结前：最终串行 npm test 核心941/941 + 额外39/39通过�
 首轮真实渲染发现轮廓差异偏小且尺寸样本CSS变量缺失，未按通过交付；修订后方正/舒展/紧凑可区分，44/32/20/16px按实际DOM尺寸检查，29/29预览图片载入，深色墨色切换对应反白资源。最终完整对照图及紧凑深色图由root审阅，Luna交互/渲染回执在design/ob-family/verification.json；初轮截图和root独立静态复核原件位于work/native-mainline-evidence/20261020-ob-family。静态检查不等同于已经在真实Bot头像里验收。
 
 设计资源尚未接入App，不占正式版本、不重装、不改变用户资料或生产服务。未来在原有头像选择器增加OB分组，复用avatar/color并保留原32角色；同步safeColor色板、选择器容器、统一渲染及两端MetaProfile兼容。具体注意点见brand.md，不另建外观控制台，也不让外观修改人设/记忆/执行绑定。运行输入仍07967d、生产标志源未变；本轮文件所有权在归档后释放。
+
+
+## 2026-10-20：组织工作空间与负责人方案
+
+用户提出空间分组、每空间一位负责人及多个成员Bot，由全局主脑统筹。基于已提交原生7af703a核查并新增organization-workspaces.md，why-bot-engineering.md的L4增加链接。主脑与主Bot是否为两个全局角色已异步询问，未确认前暂按同一个角色整理，不提前新增管理员或执行层。
+
+explorer只读确认：primaryBotId目前是唯一管理者；section/title/groupId不能提供空间权限；desktop-tools派发/等待/取消及main工具过滤仍限全局主Bot；已有父run/task/审批关联可复用，但取消与Brain主要只投影直接子任务。Store过滤未知顶层、MetaProfile严格字段，须后续同时扩展与事务保存/ID重映射，不能只加UI。
+
+方案先做一层组织空间、负责人必须为成员、Bot单一归属与旧Bot未分组。全局主脑保留管理权，负责人仅获得本空间派单范围，不赋予全局manageBots；每次执行重核关系/权限，取消沿任务后代传播。空间共用屏幕池，身份/私有记忆/机器/agent-workspace登录配置边界独立；组织空间命名与workspaceBinding区分。外部入口不因组织身份而扩大记忆或工具授权。
+
+后续实现分持久关系与安全迁移、受限多级派单、取消/撤权/重启、现有左栏与组织入口的小幅接入，并给出真实验收条件。当前仅设计文档，不修改renderer/src/package、App、默认资料或生产服务，不触碰WorkBuddy右栏/Android/Hub/DSH/agent-workspace等并行WIP，不占版本；运行源码07967d与68资源UI基线保持不变。root/explorer所有权归档后释放。
