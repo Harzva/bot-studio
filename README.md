@@ -8,9 +8,11 @@ OpenBot 是一个在本机运行的常驻 Bot 应用：**对话交办 → 授权
 
 支持 Mac 本机浏览器工作屏幕，以及显式启用的自建 Node 浏览器任务、屏幕预览和人工接管。Node 使用自己的模型、Harness、持久任务与审批记录；桌面不自动复制模型凭据。已在阿里云 Linux 上完成两 Bot 浏览器、Mac 接管、真实模型读屏汇总和断线恢复验收。见[执行机器](docs/execution-hosts.md)。
 
-当前本机已安装 **0.10.2 预览**，沿原路径升级并保留原资料。DeepSeek Harness 继续作为 API Bot 的默认底座，Pi Agent 保留为显式辅助选项。每 Bot 独立 profile、插件与能力选择、工作目录和运行锁，沿用原生 Mac 界面与 [Meta Profile 配置迁移](docs/meta-profile.md)。接入与边界见 [DSH 底座](docs/dsh-runtime-integration.md)。自建 Node 的安装与连接见[连接云端](docs/cloud-onboarding.md)。本次没有推送 GitHub、公开发布0.10.2或更新生产服务；公开下载以 [GitHub Releases](https://github.com/Harzva/openbot/releases) 为准。1.0.0 仍是后续正式版。
+当前本机已安装 **0.10.3 预览**，沿原路径升级并保留原资料。DeepSeek Harness 继续作为 API Bot 的默认底座，Pi Agent 保留为显式辅助选项。每 Bot 独立 profile、插件与能力选择、工作目录和运行锁，沿用原生 Mac 界面与 [Meta Profile 配置迁移](docs/meta-profile.md)。接入与边界见 [DSH 底座](docs/dsh-runtime-integration.md)。自建 Node 的安装与连接见[连接云端](docs/cloud-onboarding.md)。本次没有推送 GitHub、公开发布0.10.3或更新生产服务；公开下载以 [GitHub Releases](https://github.com/Harzva/openbot/releases) 为准。1.0.0 仍是后续正式版。
 
 0.10.2 已接通[组织工作空间](docs/org-workspaces-desktop.md)：从「设置 → 数据与同步 → 工作空间」打开，每空间群聊与 Bot 私聊分开，支持四种范围的显式记忆管理。本入口仅运行本机 API Bot 的无工具文字会话；CLI、工作空间绑定 Bot、Computer Use、节点会话、自动派单/学习和完整组织迁移仍未接通。实际包与默认资料保留验收见[0.10.2回执](docs/org-workspaces-verification.json)。
+
+0.10.3补齐离线配置导入的组织身份检查：预览及提交前均核验主 Bot 与空间成员，保留主 Bot 的合法导入继续可用。迁移限制见[Meta Profile说明](docs/meta-profile.md)，实际包与安装见[补丁回执](docs/org-profile-closeout-verification.json)。
 
 桌面开发沿用已安装版对应的原生 UI，近期内核改进在这条主线上整合；不是用独立内核分支的旧界面替换安装版。原生界面资源和内联样式由 `npm run check:ui-baseline` 检查；它不替代实际交互和视觉验收。开发候选、已安装 App 和云端分别验收，同版本号不代表同一构建。
 
@@ -47,7 +49,7 @@ OPENBOT_USERDATA="$(mktemp -d "${TMPDIR:-/tmp}/openbot-dev.XXXXXX")" npm start
 
 ## 支持范围
 
-0.10.2 是本机已安装的预览版，1.0.0 留给后续正式版。远程屏幕限定为浏览器；不是完整 OS 桌面。带有限动作次数或页面完成条件的主任务暂不跨主机委派，独立节点任务继续执行自己的约束。已验证实际连接中断、租约到期、客户端崩溃及 Node 容器重启；物理 Mac 合盖与 72 小时常驻尚未实测。完整市场、多人同时控制、自动跨机器迁移记忆与文件、长期 L3/L4 验收仍待完成。见[执行机器](docs/execution-hosts.md)。
+0.10.3 是本机已安装的预览版，1.0.0 留给后续正式版。远程屏幕限定为浏览器；不是完整 OS 桌面。带有限动作次数或页面完成条件的主任务暂不跨主机委派，独立节点任务继续执行自己的约束。已验证实际连接中断、租约到期、客户端崩溃及 Node 容器重启；物理 Mac 合盖与 72 小时常驻尚未实测。完整市场、多人同时控制、自动跨机器迁移记忆与文件、长期 L3/L4 验收仍待完成。见[执行机器](docs/execution-hosts.md)。
 
 Mac 包使用 ad-hoc 签名，尚未 Apple 公证；按系统提供的打开流程处理，不要求关闭 Gatekeeper。API 凭据沿用本地0600配置文件，不是系统钥匙串；升级前备份应保护整个数据目录。
 

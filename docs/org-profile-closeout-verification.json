@@ -1,0 +1,177 @@
+{
+  "schema": "openbot.org-profile-closeout-verification/1",
+  "version": "0.10.3",
+  "status": "installed-runtime-verified-registration-cleanup-pending",
+  "productCommit": "3cbce1c89d9c280b14f2e3d5e3866cf2bc529c09",
+  "sourceSha256": "37f46f60428e65c0cd20cd24115472c82f99579a6236f449bb1a472f8ca233af",
+  "previousDelivery": "org-workspaces-verification.json",
+  "previousInstalled": {
+    "version": "0.10.2",
+    "sourceSha256": "de16348bca07cad78f804d2dc19c1c271257041f676f96cab8ae4cddf3cf4a30",
+    "asarSha256": "d603e95e5f40d6972d078de52ca114a5224c5b4bb8c25dc4c8671d81b9f4dbea"
+  },
+  "problem": "Offline import-profile did not apply the existing organization identity guard; a primary switch could strand initialized workspaces.",
+  "change": "Reuse assertOrgWorkspaceCompatibility before successful preview and immediately before commitProfile. No new runtime, permission model, migration format or workspace execution feature.",
+  "checks": {
+    "newRealChildRegressions": 9,
+    "cliAndOrgGuards": 28,
+    "metaProfileSuite": 95,
+    "profileIntegrationSuite": 86,
+    "strengthenedRaceRerun": 1,
+    "docsLinksAndAnchors": 16,
+    "note": "Groups overlap and are not added. Full 0.10.2 product tests remain historical evidence; they are not claimed as rerun on this patch.",
+    "packaged": {
+      "cli": 7,
+      "workspace": 21,
+      "metaProfile": 13,
+      "normalUiQuits": 7,
+      "rendererErrors": 0,
+      "workspaceLoopbackModelResponses": 6,
+      "externalModelRequests": 0
+    },
+    "finalDocsLinksAndAnchors": 129,
+    "finalDocsFiles": 11,
+    "finalSourceAndUiUnchanged": true
+  },
+  "review": {
+    "root": true,
+    "independentStaticReviewers": 2,
+    "actionableIssues": 0,
+    "independentDocsReview": true,
+    "docsRequiredFixes": 0
+  },
+  "runtimeInputs": {
+    "count": 188,
+    "changed": [
+      "cloud-resources/npm-lock.json",
+      "cloud-resources/npm-package.json",
+      "node/index.js",
+      "package-lock.json",
+      "package.json"
+    ],
+    "allRendererAndOtherCoreInputsUnchanged": true
+  },
+  "uiBaseline": {
+    "id": "openbot-native-ui-20261020-org-workspaces",
+    "protectedFiles": 72,
+    "inlineStyleBlocks": 1,
+    "protectedSha256": "3949981c1671e89c8b203215954a9814bc012ad34e0eed10aae9061fd88f8703"
+  },
+  "coverage": [
+    "empty initialized and populated organizations",
+    "preview and confirmation refusal before new writes",
+    "keep-primary success preserves organization, old Bots and credentials",
+    "missing members, damaged metadata, symlinks and backup-only data fail closed",
+    "recheck after preview before transaction creation; writer lock released"
+  ],
+  "limitations": [
+    "full organization export/import remains unsupported by Meta Profile v1",
+    "new workspace execution is still local API text-only; no CLI, bound-workspace Bot, Node, Computer Use or automatic delegation",
+    "legacy Fleet/other Node mutation paths are not newly adapted by this patch",
+    "no automatic learning, old-memory migration, full system Memory or Hy provider"
+  ],
+  "evidence": {
+    "directory": "work/native-mainline-evidence/20261020-org-profile-closeout",
+    "unit": "meta-profile-unit-95.log",
+    "integration": "profile-integration-unit.log",
+    "baselineObservation": "baseline-regression.transcript.log (selected original tool transcript; not a raw full-run log)",
+    "independentReview": "profile-cli-independent-review.txt",
+    "runtimeDiff": "runtime-diff-verification.json",
+    "docs": "docs-check.json",
+    "packagedCli": "packaged-profile-cli-verification.json",
+    "orgUi": "packaged-org-ui/verification.json",
+    "metaUi": "packaged-meta/meta-profile-verification.json",
+    "release": "release-verification.json",
+    "dmgContent": "dmg-content-verification.json",
+    "productionEquivalence": "production-equivalence.json",
+    "installation": "installation.json",
+    "runtime": "installed-runtime-verification.json",
+    "preservedData": "preserved-data-verification.json",
+    "normalLaunch": "normal-launch-verification.json",
+    "audit": "independent-install-audit.json",
+    "finalDocs": "final-docs-check.json",
+    "firstAudit": "independent-install-audit-first.json"
+  },
+  "externalActions": {
+    "paidModelCalls": 0,
+    "githubPush": false,
+    "publicRelease": false,
+    "productionDeploy": false,
+    "canonicalInstalled": true
+  },
+  "installedObserved": {
+    "path": "/Users/mac/Applications/OpenBot.app",
+    "version": "0.10.3",
+    "builtAt": "2026-10-19T19:53:42.250Z",
+    "sourceSha256": "37f46f60428e65c0cd20cd24115472c82f99579a6236f449bb1a472f8ca233af",
+    "asarSha256": "f9e3f32b406a11fc3b9cb60377406ee1f8eadde4d59dfae8831a54865b24f846",
+    "ordinaryLaunch": {
+      "pid": 69628,
+      "parentPid": 1,
+      "arguments": false,
+      "nativeAxVersion": "0.10.3",
+      "canonicalUrlVerified": true
+    }
+  },
+  "artifact": {
+    "dmg": "work/native-mainline-evidence/20261020-org-profile-closeout/final-artifacts/OpenBot-0.10.3-3cbce1c-arm64.dmg",
+    "dmgSha256": "295955cefe1ff6946a95055c5834e51dc57e21310eeef5cd95558ff203998848",
+    "signature": "ad-hoc; not notarized",
+    "productionDependencies": 620,
+    "productionFiles": 66977,
+    "allProductionFilesIdenticalToPrevious": true,
+    "readOnlyDmgContentVerified": true,
+    "dmgDetached": true
+  },
+  "actualUserData": {
+    "originalBots": 5,
+    "originalMessages": 8,
+    "allOriginalBotFieldsRetained": true,
+    "credentialsByteIdentical": true,
+    "preferencesRetained": true,
+    "orgEntryOpened": false,
+    "modelTriggered": false,
+    "taskTriggered": false,
+    "onboardTriggered": false,
+    "quotaRefreshTriggered": false,
+    "gracefulShutdown": {
+      "verified": true,
+      "exitCode": 0,
+      "signal": null,
+      "forced": false
+    }
+  },
+  "backup": {
+    "directoryName": "20261020040703-org-profile-closeout",
+    "homes": [
+      {
+        "name": "openbot",
+        "entries": 115,
+        "files": 76,
+        "verified": true
+      },
+      {
+        "name": "grok-bot-desktop",
+        "entries": 77,
+        "files": 53,
+        "verified": true
+      }
+    ],
+    "previousAppZipRetained": true,
+    "previousZipAsarVerified": true,
+    "oldBundleRemovedAfterRuntimeProof": true
+  },
+  "visualReview": {
+    "actualPackagedScreenshots": 5,
+    "actualUserDataScreenshots": 2,
+    "ordinaryNativeScreenshot": 1,
+    "requiredFixes": 0,
+    "note": "Luna accepted all; a non-obstructing purple capsule is visible in native capture, origin not confirmed; no UI code was changed."
+  },
+  "independentInstallAudit": {
+    "checks": 23,
+    "passed": 22,
+    "ok": false,
+    "pending": "An independently tested parallel 0.10.4 candidate still has an effective LaunchServices record. Canonical Applications installation and main process are unique. Candidate owner notified in shared coordination log; no other task artifacts or registrations changed."
+  }
+}

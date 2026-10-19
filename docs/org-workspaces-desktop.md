@@ -1,6 +1,8 @@
 # 桌面工作空间
 
-0.10.2 已在本机沿原路径安装，把[组织与分域记忆核心](org-memory-core.md)接到原生桌面独立入口。冻结产品为 `1261224`，继承 agent-workspace `6943df4`/交付记录 `b3d1e33`、DSH `72d2125` 与系统 Memory 契约 `47431bd`。本轮交付是有界的 M0 本机 API 文字会话，不代表完整系统 Memory 或 Hy-Memory provider 已接通；没有推送 GitHub、公开发布0.10.2或更新生产服务。安装来源与实际包证据见[验收回执](org-workspaces-verification.json)。
+工作空间从0.10.2起在本机提供，把[组织与分域记忆核心](org-memory-core.md)接到原生桌面独立入口。M0冻结产品为 `1261224`，继承 agent-workspace `6943df4`/交付记录 `b3d1e33`、DSH `72d2125` 与系统 Memory 契约 `47431bd`。本轮交付是有界的 M0 本机 API 文字会话，不代表完整系统 Memory 或 Hy-Memory provider 已接通；没有推送 GitHub、公开发布0.10.2或更新生产服务。安装来源与实际包证据见[验收回执](org-workspaces-verification.json)。
+
+0.10.3后继补丁仅补齐离线配置导入检查，本文的空间文字执行边界保持不变；当前安装与补丁验收见[主线](mainline.md)及[补丁回执](org-profile-closeout-verification.json)。
 
 ## 使用方式
 

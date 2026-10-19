@@ -1,6 +1,16 @@
 # 原生 UI 与内核统一主线
 
-当前唯一正式安装为 **0.10.2 本地预览**：`/Users/mac/Applications/OpenBot.app`。开发来源树为 `native-org-memory-core` / `codex/org-memory-core`，产品冻结 `12612246e8067a26aa0e8764053deb44defb565b`；实际运行源码摘要 `de16348bca07cad78f804d2dc19c1c271257041f676f96cab8ae4cddf3cf4a30`，ASAR 字节摘要 `d603e95e5f40d6972d078de52ca114a5224c5b4bb8c25dc4c8671d81b9f4dbea`，builtAt `2026-10-19T19:18:11.166Z`。源码摘要与 ASAR 摘要各有用途，不按版本号猜来源。
+当前唯一正式安装为 **0.10.3 本地预览**：`/Users/mac/Applications/OpenBot.app`。开发树仍为 `native-org-memory-core` / `codex/org-memory-core`；产品冻结 `3cbce1c89d9c280b14f2e3d5e3866cf2bc529c09`，完整运行源码摘要 `37f46f60428e65c0cd20cd24115472c82f99579a6236f449bb1a472f8ca233af`，ASAR字节摘要 `f9e3f32b406a11fc3b9cb60377406ee1f8eadde4d59dfae8831a54865b24f846`，builtAt `2026-10-19T19:53:42.250Z`。完整继承0.10.2组织文字闭环、0.10.1智能体工作空间和0.10.0默认DSH。
+
+本补丁修复离线 `import-profile` 未经过组织身份预检的问题：预览和提交前复用已有guard，组织初始化后拒绝更换主Bot或丢失空间成员；合法 `--keep-primary` 导入继续保留原资料。3份遗漏说明已修正，配置迁移不冒称完整组织/环境迁移。用法见[Meta Profile](meta-profile.md)，最终交付见[补丁回执](org-profile-closeout-verification.json)。
+
+188个运行输入仅CLI入口与4份版本文件改变；所有renderer、其他内核输入和66977生产文件逐字未变，UI仍72资源/1inline SHA3949981c1671e89c8b203215954a9814bc012ad34e0eed10aae9061fd88f8703。实际包CLI7、组织21/Meta13及默认资料运行验收通过；具体组间交集、原始回执和独立终审记录以补丁回执为准。普通启动PID69628/parent1/exact无args为本轮观测，原5Bot/8消息、偏好与凭据保留。没有触发用户模型任务、创建空间或接入CLI。
+
+源代码、实际包和安装记录分别核对；后续先读共享CURRENT/协调日志及HEAD/WIP，窄合其他已提交候选，不能用旧renderer或旧0.10.1整树覆盖。此次为本地Git与ad-hoc预览安装，未公证、公开发布或部署生产。新空间仍只支持本机API文字，完整组织迁移、CLI/Node/Computer Use空间执行、自动委派/学习和系统Memory全路径统一仍待完成。
+
+## 历史0.10.2组织工作空间主线
+
+该轮正式安装为 **0.10.2 本地预览**：`/Users/mac/Applications/OpenBot.app`。开发来源树为 `native-org-memory-core` / `codex/org-memory-core`，产品冻结 `12612246e8067a26aa0e8764053deb44defb565b`；实际运行源码摘要 `de16348bca07cad78f804d2dc19c1c271257041f676f96cab8ae4cddf3cf4a30`，ASAR 字节摘要 `d603e95e5f40d6972d078de52ca114a5224c5b4bb8c25dc4c8671d81b9f4dbea`，builtAt `2026-10-19T19:18:11.166Z`。源码摘要与 ASAR 摘要各有用途，不按版本号猜来源。
 
 已同路径覆盖并保留 5 个 Bot、8 条消息及全部原字段、偏好与凭据；独立验收和交付说明见[组织空间回执](org-workspaces-verification.json)及[桌面用法](org-workspaces-desktop.md)。设置 → 数据与同步 → 工作空间提供独立的群聊、私聊与四类显式记忆。新入口当前只支持本机 API 文字执行；CLI、Computer Use、远程空间会话及完整组织迁移仍待接线。
 

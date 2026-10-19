@@ -1,6 +1,6 @@
 # 组织空间与分域记忆核心
 
-组织空间与四域记忆核心已随本机0.10.2同路径安装，接通独立空间文字会话和显式记忆管理，见[桌面使用与边界](org-workspaces-desktop.md)及[实际安装回执](org-workspaces-verification.json)。核心最初从原生 `d841f06` 继续，现已合入 agent-workspace、默认 DSH `72d2125`、Meta Profile 迁移守卫与系统 Memory 契约；冻结产品为 `1261224`。节点、模型 CLI 空间执行、Computer Use、自动派单/学习及完整组织迁移仍未接通，本轮没有推送 GitHub、公开发布0.10.2或更新生产服务。
+组织空间与四域记忆核心从0.10.2起已在本机安装，接通独立空间文字会话和显式记忆管理，见[桌面使用与边界](org-workspaces-desktop.md)及[实际安装回执](org-workspaces-verification.json)。核心最初从原生 `d841f06` 继续，现已合入 agent-workspace、默认 DSH `72d2125`、Meta Profile 迁移守卫与系统 Memory 契约；M0冻结产品为 `1261224`，后继补丁与当前安装来源见[主线](mainline.md)。节点、模型 CLI 空间执行、Computer Use、自动派单/学习及完整组织迁移仍未接通，本轮没有推送 GitHub、公开发布0.10.2或更新生产服务。
 
 ## 已实现的边界
 
