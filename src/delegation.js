@@ -16,7 +16,7 @@ function validateApiExecution(value) {
       Object.keys(value).some(key => !fields.includes(key)) || ![1, 2].includes(value.version) || value.kind !== 'api' ||
       !validBotId(value.botId) || typeof value.providerId !== 'string' || value.providerId.length > 160 ||
       typeof value.model !== 'string' || !value.model.trim() || value.model === 'custom' || value.model.length > 160 ||
-      !['pi', 'legacy'].includes(value.harness) || typeof value.engineVersion !== 'string' || !value.engineVersion || value.engineVersion.length > 160 ||
+      !['pi', 'legacy', 'dsh'].includes(value.harness) || typeof value.engineVersion !== 'string' || !value.engineVersion || value.engineVersion.length > 160 ||
       typeof value.adapterVersion !== 'string' || !value.adapterVersion || value.adapterVersion.length > 160 ||
       !(value.temperature === null || Number.isFinite(value.temperature)) || !/^[a-f0-9]{64}$/.test(value.fingerprint) ||
       (value.version === 2 && (value.mode !== 'browser' || typeof value.screenDriverId !== 'string' ||
@@ -93,7 +93,7 @@ async function runApiDispatch(task, context, { api, driver, executionHost, llm, 
   };
   if (mode === 'browser' && typeof runBrowserTask !== 'function') fail('浏览器派单尚未接入执行宿主', 'BROWSER_TASK_NOT_WIRED');
   const result = mode === 'browser' ? await runBrowserTask(task, context || {}, { driver, callModel }) : await executionHost.runAgentTask({
-    signal, allowedTools: [], maxSteps: 1,
+    signal, botId: task.botId, context: { botId: task.botId, taskId: task.id }, allowedTools: [], maxSteps: 1,
     modelTimeoutMs: Math.min(Math.max(Number(task.timeoutMs) || 60000, 1), 60000),
     messages: [{ role: 'system', content: '你是接收派单的OpenBot。只完成这份任务书中的分析、写作或文字工作。' +
       '本轮没有工具，不能浏览网页、读取或写入文件、操作屏幕、派发任务或修改状态。' +
