@@ -28,6 +28,7 @@ const crypto = require('crypto');
 const { readJson, writeJson, validBotId } = require('./src/persistence');
 const { selectDataDirectory } = require('./src/migration');
 const { mergeTaskResults } = require('./src/state');
+const { nextPermissionRevision } = require('./src/bot-permissions');
 const { desktopEnvironment } = require('./src/environment');
 const fleetLib = require('./src/fleet');
 const { Vault } = require('./src/vault');
@@ -274,6 +275,38 @@ function replaceCurrentState(next) {
   cancelInvalidToolRuns(previousPrimary);
   cancelDeletedBotTasks();
   resetDeletedAgentSessions();
+}
+
+function saveRendererState(incoming) {
+  if (!incoming || !Array.isArray(incoming.bots)) return { ok: false, message: '数据结构不对' };
+  if (incoming.bots.length > 500) return { ok: false, message: '机器人数量异常' };
+  if (incoming.bots.some(b => !b || !validBotId(b.id))) return { ok: false, message: '机器人 ID 无效' };
+  const state = mergeTaskResults(incoming, currentState);
+  const refreshPermissions = state.bots.some((bot, index) =>
+    ['containerEnabled', 'toolsEnabled', 'permissionRevision'].some(key => bot[key] !== incoming.bots[index][key]));
+  // Role changes use the existing explicit main-process action.
+  if (state.bots.some(b => b.id === currentState.primaryBotId)) state.primaryBotId = currentState.primaryBotId;
+  normalizePrimary(state);
+  const result = store.save(state);
+  if (result.ok) {
+    // The transaction is committed. Notification/setup trouble must not turn
+    // that permission edit into an apparent retryable write failure.
+    let notificationFailed = false;
+    const afterCommit = action => { try { action(); } catch (_) { notificationFailed = true; } };
+    afterCommit(() => replaceCurrentState(state));
+    state.bots.forEach(bot => afterCommit(() => store.ensureSpace(bot.id)));
+    afterCommit(() => syncChannels(state.bots));
+    afterCommit(() => {
+      const alive = new Set(state.bots.map(bot => bot.id));
+      for (const id of Array.from(screenManager.sessions.keys())) if (!alive.has(id)) screens.close(id);
+    });
+    // A successful tools toggle increments the authoritative revision. Return
+    // it through the existing state channel so the next explicit toggle can
+    // use that version without a restart or a new renderer subscription.
+    if (refreshPermissions) afterCommit(() => sendWorkbench('state:changed', state));
+    if (notificationFailed) return { ...result, warning: '状态已保存，部分界面或运行状态同步失败，请重新读取当前状态核查' };
+  }
+  return result;
 }
 
 function changeScreenControl(botId, action) {
@@ -1110,9 +1143,10 @@ async function cloudConnect(result) {
     if (!bot) {
       bot={id:remote.id,name:remote.name,avatar:'orbit',color:'#075BFF',persona:'云端执行 Bot，使用节点自己的模型与权限。',
         providerId:'node_unconfigured_'+crypto.createHash('sha256').update(remote.id).digest('hex').slice(0,16),model:'',agent:null,
-        messages:[],files:[],skills:[],channels:{},memory:{profile:'',journal:[]}};
+        containerEnabled:false,permissionRevision:0,messages:[],files:[],skills:[],channels:{},memory:{profile:'',journal:[]}};
       next.bots.push(bot);
     }
+    if ((bot.toolsEnabled===true)!==(remote.toolsEnabled===true)) bot.permissionRevision=nextPermissionRevision(bot);
     bot.executionLocation='node';bot.nodeHostId=result.hostId;bot.toolsEnabled=remote.toolsEnabled===true;
   }
   const applied=applyImportedState(next);
@@ -1176,29 +1210,7 @@ function registerIpc() {
     return st;
   });
 
-  handle('state:save', (_e, state) => {
-    if (!state || !Array.isArray(state.bots)) return { ok: false, message: '数据结构不对' };
-    if (state.bots.length > 500) return { ok: false, message: '机器人数量异常' };
-    if (state.bots.some((b) => !b || !validBotId(b.id))) return { ok: false, message: '机器人 ID 无效' };
-    state = mergeTaskResults(state, currentState);
-    // Changing the primary role goes through an explicit main-process action.
-    if (state.bots.some(b => b.id === currentState.primaryBotId)) state.primaryBotId = currentState.primaryBotId;
-    normalizePrimary(state);
-    const res = store.save(state);
-    if (res.ok) {
-      // 保证每个 bot 有自己的空间目录（真实落盘）
-      state.bots.forEach((b) => { if (b && b.id) store.ensureSpace(b.id); });
-      // 渠道跟着数据走：新绑定的开始轮询，解绑/删除的停下来
-      replaceCurrentState(state);
-      try { syncChannels(state.bots); } catch (e) {}
-      // 机器人删了，它的虚拟屏幕也要关掉（否则窗口留着占内存）
-      try {
-        const alive = new Set(state.bots.map((b) => b && b.id));
-        Array.from(screenManager.sessions.keys()).forEach((id) => { if (!alive.has(id)) screens.close(id); });
-      } catch (e) {}
-    }
-    return res;
-  });
+  handle('state:save', (_e, state) => saveRendererState(state));
 
   handle('companion:status', () => desktopCompanion.status());
   handle('companion:set-enabled', (_e, enabled) => { assertExecutionOpen(); return desktopCompanion.setEnabled(enabled); });

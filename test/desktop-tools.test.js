@@ -13,7 +13,7 @@ const { ScreenManager } = require('../src/screen');
 const { BrowserScreenDriver } = require('../src/screen-driver');
 
 function navigationFixture(dir) {
-  const state = { primaryBotId: 'brain', bots: [{ id: 'brain' }, { id: 'worker', model: 'owned-model' }] };
+  const state = { primaryBotId: 'brain', bots: [{ id: 'brain' }, { id: 'worker', model: 'owned-model', toolsEnabled: true }] };
   const navigations = [], order = [];
   const manager = new ScreenManager({ dir, createWindow(botId) {
     let url = '';
@@ -38,7 +38,7 @@ async function run() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-desktop-tools-'));
   try {
     const store = new Store(dir);
-    const state = normalizePrimary({ bots: [{ id: 'primary', name: '主 Bot', messages: [] }, { id: 'worker', name: '执行 Bot', messages: [] }] });
+    const state = normalizePrimary({ bots: [{ id: 'primary', name: '主 Bot', messages: [] }, { id: 'worker', name: '执行 Bot', toolsEnabled: true, messages: [] }] });
     let action;
     const screens = { capture: async id => ({ ok: true, botId: id, generation: 7, inputRevision: 3, dataUrl: 'data:image/png;base64,AA==' }),
       act: async (id, act, options) => { action = { id, act, options }; return { ok: true }; }, close() {} };

@@ -182,3 +182,24 @@ ANDROID-01（待 WorkBuddy认领）：真机资源现在可用，先确认ADB状
 - 明确剩余：host级 `execution:reset` 被现有main的Bot guard丢弃，preload也无订阅；现有逐任务poll仍权威，本轮不能称桌面/Hub UI完整恢复。下一Agent先登记main/preload/renderer文件所有权，再做host/Bot过滤、终态/删除对账与迟到响应失效，验收不得重复提交或复活旧审批。
 - Electron/Node单一运行时、账号/home迁移、Hub可分发基线、手机LAN CA和物理休眠仍是分开的工作。未改右侧栏/已安装App/生产、未重启旧USB/LAN预览服务，未上传GitHub或发版本。
 - 本地整合日志提交由根紧接补充；共享工作树含WorkBuddy并行WIP时，不宣称整个目录干净，不使用 `git add .`。
+
+
+## 2026-10-19：常驻身份与按需资源权限（Codex执行中）
+
+- 用户明确：新Bot只创建身份；普通Bot容器权限默认关闭且可后续开启，当前主Bot有完整管理权，可调整子Bot权限，授权不等于启动资源。
+- 本轮最小完整实现为权限闭环：bot_permission_impl认领src/bot-permissions.js、src/desktop-tools.js、src/tools.js和其权限/工具测试；根认领src/state.js及旧快照/Fleet边界测试、必要的Node/main后端接线、package与协议/交接日志。基线6abc64b。
+- 复用实际primaryIdentity、既有bots_create/bots_update、风险审批、ToolHistory和保存回滚；不新建容器编排器或第二权限账本。普通Bot containerEnabled默认false；主角色权限即时计算并随主脑转移，模型/功能开关/宿主能力/逐次审批照常校验。
+- 全局屏幕名额、idle释放、独立登录态策略仍需真实lease与异步关闭确认，不能把任务parallel=2或新增配置冒充已限制屏幕。现有Node级Docker启动已带显式CPU/内存/PID限制；每Bot独占容器后端仍未实现。
+- WorkBuddy继续独占Android范围，同树index.html WIP保留；不改renderer/右侧栏、preload、Hub WIP或生产/安装App。原reset UI消费本轮延后，不与权限改动混杂；只读核查所得契约留档。
+
+
+## 2026-10-19：主 Bot 权限管理闭环完成（Codex）
+
+- 实现当前唯一主Bot的有效管理/屏幕/容器权限，普通Bot containerEnabled默认false；bots_create/bots_update可由主脑经过既有审批开启/关闭toolsEnabled/containerEnabled，授权只保存配置，不启动执行环境。主角色权限随身份转移，普通Bot不能自提权。
+- 新增permissionRevision和主进程快照保护：旧/未来revision不能复活工具授权，全量界面/Fleet不能夹带容器grant。主进程回传新版本，真实Electron连续DOM开关已验证；未改renderer/右侧栏/preload。
+- 修复真实Store复现的P2：磁盘已提交后通知抛错导致内存错误回滚。现在已提交返回安全warning且内存/磁盘一致；真正写失败仍完整回滚。新Bot创建/授权0浏览器/容器调用。
+- 根最终结果：权限38/38、core916/916、integrations50/50、lifecycle23/23、recovery18/18、cloud Node15/15+Python6/6；真实源码Electron5/5（单工作台/0屏幕/0任务、已清临时home），diff检查通过。core首轮915及折叠组测试首轮超时都留档，重复结果不加总。
+- 合同docs/bot-permissions.md、源SHA与准确命令docs/bot-permissions-verification.json、交接docs/WORKLOG.md最新“主 Bot 权限管理与按需资源边界”。package与cloud-resources/npm-package已同步，依赖锁/应用版本不变。共享树保留WorkBuddy Android WIP，只提交本轮认领范围。
+- 下一任务是统一screen resource lease：所有入口共享限额、可取消队列、重验授权、实际异步关闭确认后释放名额，再接idle/登录态策略。每Bot容器执行器仍无后端，containerBackend明确unavailable；不能把grant、parallel=2或现有Node级Docker限制当实现了每Bot独占/屏幕上限。
+- reset桌面任务快照另做只读连接投影，不调用TaskBoard重建执行/结果；Mac/Node/手机统一运行时、物理休眠和长期运行仍待验收。
+- WorkBuddy期间提交eb94ffe/583a55c及后续Android WIP均保留。它最新LAN手机配对7/7和真机本地夹具点击是独立证据；它报告LAN模型预览服务当前停着，真实LAN模型交办未执行。Codex本轮没有操作这些服务、生产或已安装App，没有付费模型请求/上传/发布。最终本地提交号另附。

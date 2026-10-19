@@ -293,3 +293,46 @@ node scripts/android-hub-preview.js --home ~/.local/share/openbot/honor-lan-prev
 1. **仍需用户**：以 `--with-model` 重启 LAN 预览服务后跑一次有界真实交办（命令见上一节，本会话禁 `/bin/ps` 起不来）。
 2. 真实 LAN TLS 下把这五步再点一遍，把「连接通过」升级成「连接后能干活」。
 3. P2 屏幕观看/审批/接管。
+
+
+## 2026-10-19：主 Bot 权限管理与按需资源边界（完成）
+
+### 本轮落地
+
+- 用户明确常驻指身份/记忆/责任持续，不为新Bot自动分配环境；普通Bot容器权限默认关闭，当前主Bot有完整权限并能开启/关闭子Bot权限。本轮实现创建与后续授权闭环，继续复用现有Bot、Store、bots_create/bots_update、风险审批和ToolHistory。
+- 新增有效权限helper，只认当前实例唯一有效primaryBotId。主角色授予管理、屏幕和容器权限，角色转移即时生效，不给旧主脑落永久grant；普通Bot containerEnabled缺失/false均无授权，screen沿现有toolsEnabled显式配置。
+- bots_create可传严格boolean toolsEnabled/containerEnabled，默认false；只创建身份/空间，不启动容器、浏览器或桌面。bots_update可后续授权/撤权，普通Bot直接调用依赖也被拒；屏幕申请及原生输入前核查目标权限。主角色不绕过模型/功能开关、宿主、租约、旧帧和逐次审批。
+- permissionRevision由主进程维护，真实权限变更递增。旧/超前/畸形界面快照不能恢复已撤销工具权限，container grant不接受全量界面快照或Fleet输入；现有界面明确切换工具开关仍可用，通过既有state:changed回送新版本，不改renderer/右侧栏或preload。
+- 修复独立复核发现的P2：保存已成功而changed通知抛错时，旧实现错误回滚内存、磁盘却保留授权。现在明确持久提交成功，后续通知/目录准备异常返回固定warning，不报告成可重试写失败；真正写失败仍完整回滚字段与revision。
+- 云Bot镜像的工具配置变化也推进版本，新镜像不复制容器grant。同步cloud-resources/npm-package.json与当前package脚本，锁文件和应用版本不变。
+
+### 并行与所有权
+
+- Codex起点6abc64b；同树期间WorkBuddy已提交eb94ffe和583a55c的Android成果，均保留。bot_permission_impl负责权限模块/工具与16项专项；permission_state_tests负责15项快照/Fleet/Store及5项真实Electron；screen_resource_map独立只读复核，另两explorer完成reset路径说明后停止扩展；根负责state/main、组合验证、包资源、日志与最终提交。
+- Codex仅改后端状态/权限与本轮测试文档。WorkBuddy当前Android web和android-mobile-ui测试WIP不覆盖、不纳入本轮提交；不使用git add .。Hub WIP、已安装App、生产服务和桌面布局维持各自工作线。
+
+### 验证结果
+
+| 命令 | 结果 | 范围 |
+| --- | --- | --- |
+| npm run test:bot-permissions | 38/38，0跳过 | 权限16、快照/Fleet/真实Store15、实际main helper7 |
+| npm test | 916/916 | 根最终复跑；首轮915/916错误码兼容问题已修 |
+| npm run test:integrations | 50/50，0跳过 | 外部网关/MCP/渠道/CLI |
+| npm run test:node-lifecycle | 23/23，0跳过 | 进程/单写/关闭 |
+| npm run test:execution-recovery | 18/18，0跳过 | 持久通知/重启对账 |
+| npm run test:cloud-onboarding | Node15/15及Python6/6 | 包资源一致性与安装夹具，非新Ubuntu部署 |
+| npm run test:permission-renderer | 5/5 | 根在最终脚本上复跑，真实隔离源码Electron/preload/DOM，非已安装App升级 |
+| git diff --check | 通过 | 本轮补丁与独立权限模块 |
+
+真实Electron通过DOM开关保存revision1/2，经实际state:changed/applyRemoteState回读；2次推送后稳定，旧revision0夹带grant拒绝后累计3次推送再稳定。最终18/24是fs.watch通知数，不能当保存事务数；无无限反馈。始终1个工作台窗口、0屏幕、0任务，App已关闭且临时home删除。无模型付费调用、容器或浏览器屏幕启动。
+
+失败留档：独立复核实际重现通知后错误回滚；核心首轮被新通用屏幕错误码抢先，调整校验顺序保留原专用guard及原断言后916项通过；首轮Electron测试未展开现有“工具与权限”折叠组而超时，只修测试步骤后通过。重复套件不加总。来源SHA、耗时与限制见 [bot-permissions-verification.json](bot-permissions-verification.json)；实际权限合同与JSON示例见 [bot-permissions.md](bot-permissions.md)。原始根日志在Git外相邻external-gateway-evidence/bot-permissions-20261019-06/。
+
+### 下一棒与未完成边界
+
+1. 当前只有Node级共享容器部署；每Bot容器后端未实现。containerEnabled是有效授权记录，目录明确containerBackend:unavailable，不能说已启动独占容器。CLI/ACP依宿主OS权限，此字段不替代OS沙箱。
+2. 全局屏幕限额仍待实现。TaskBoard parallel=2不限制打开的屏幕；下一Agent统一任务/直接工具/人工入口的资源lease，排队可取消并重验权限，名额必须等Node异步浏览器实际关闭才释放。
+3. idle释放须排除执行、模型思考、审批/交还等待、人工可见屏幕；保留身份/记忆/任务。登录态单独配置目前未做；两端仍使用持久浏览器资料。独占/CPU/内存/并发只在真实后端强制时才报生效，高级设置另做，日常聊天保持简单。
+4. execution:reset桌面任务快照消费另做：只读连接投影，不能board.load/enqueue/finish重建状态（会pump队列/写结果）；本机终态优先，跨host/Bot/connectionKey/driver/epoch隔离，独立远端ID需命名空间，缺失不伪造成功或自动重派。原逐任务GET仍权威。
+5. WorkBuddy最新独立记录已完成手机CA/LAN配对7/7与USB本地夹具的真机点击5步；其报告LAN预览服务为重启模型暂停且受该会话进程权限限制未起，真实LAN模型交办未执行。Codex本轮没有复测手机、操作该服务或复制私有配置；接手先核对最新协调日志，不沿用旧PID判断在线。
+6. 本轮不上传GitHub、不发正式标签、不替换已安装App或生产Node；物理合盖、长时运行、统一权威运行时及每Bot资源编排均未验收。最终本地提交号紧接追加共享协调记录。

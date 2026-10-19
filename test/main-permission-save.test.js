@@ -1,0 +1,119 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+const { mergeTaskResults } = require('../src/state');
+const { validBotId } = require('../src/persistence');
+
+const copy = value => JSON.parse(JSON.stringify(value));
+const source = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+function fixture() {
+  const saved = [], pushed = [], ensured = [], closed = [];
+  let writable = true;
+  const context = {
+    currentState: { primaryBotId: 'brain', bots: [{ id: 'brain', toolsEnabled: true, containerEnabled: false, permissionRevision: 0 },
+      { id: 'worker', toolsEnabled: false, containerEnabled: false, permissionRevision: 0 }] },
+    mergeTaskResults, validBotId,
+    normalizePrimary() {},
+    store: { save(state) { if (!writable) return { ok: false, message: 'fixture write failed' }; saved.push(copy(state)); return { ok: true }; },
+      ensureSpace(id) { ensured.push(id); } },
+    syncChannels() {},
+    screenManager: { sessions: new Map() },
+    screens: { close(id) { closed.push(id); }, open() { throw Error('must not acquire a resource'); } },
+    sendWorkbench(channel, state) { pushed.push({ channel, state: copy(state) }); }
+  };
+  context.replaceCurrentState = state => { context.currentState = state; };
+  const start = source.indexOf('\nfunction saveRendererState(');
+  const end = source.indexOf('\nfunction changeScreenControl(', start);
+  assert(start >= 0 && end > start);
+  const save = vm.runInNewContext(source.slice(start, end) + '\nsaveRendererState', context);
+  return { context, saved, pushed, ensured, closed, save, failWrites() { writable = false; } };
+}
+
+test('actual main save acknowledges revisions so consecutive explicit UI toggles work', () => {
+  assert.match(source, /handle\('state:save',\s*\(_e, state\) => saveRendererState\(state\)\)/);
+  const f = fixture();
+  const first = copy(f.context.currentState);
+  first.bots[1].toolsEnabled = true;
+  assert.equal(f.save(first).ok, true);
+  assert.equal(f.saved[0].bots[1].permissionRevision, 1);
+  assert.equal(f.pushed[0].channel, 'state:changed');
+  const acknowledged = copy(f.pushed[0].state);
+  acknowledged.bots[1].toolsEnabled = false;
+  assert.equal(f.save(acknowledged).ok, true);
+  assert.equal(f.context.currentState.bots[1].permissionRevision, 2);
+  assert.equal(f.context.currentState.bots[1].toolsEnabled, false);
+  assert.equal(f.ensured.length, 4);
+  assert.deepEqual(f.closed, []);
+});
+
+test('actual main save rejects stale grants and returns current permission revision', () => {
+  const f = fixture();
+  const stale = copy(f.context.currentState);
+  stale.bots[1].toolsEnabled = true;
+  stale.bots[1].containerEnabled = true;
+  f.context.currentState.bots[1].permissionRevision = 3;
+  assert.equal(f.save(stale).ok, true);
+  assert.equal(f.context.currentState.bots[1].toolsEnabled, false);
+  assert.equal(f.context.currentState.bots[1].containerEnabled, false);
+  assert.equal(f.pushed[0].state.bots[1].permissionRevision, 3);
+  assert.equal(stale.bots[1].containerEnabled, true, 'caller snapshot remains untouched');
+});
+
+test('failed permission save does not acknowledge or replace current state', () => {
+  const f = fixture(), before = copy(f.context.currentState), requested = copy(before);
+  requested.bots[1].toolsEnabled = true;
+  f.failWrites();
+  assert.equal(f.save(requested).ok, false);
+  assert.deepEqual(f.context.currentState, before);
+  assert.deepEqual(f.pushed, []);
+  assert.deepEqual(f.saved, []);
+  assert.deepEqual(f.ensured, []);
+});
+
+test('unchanged permissions do not push a new renderer state or start resources', () => {
+  const f = fixture(), requested = copy(f.context.currentState);
+  requested.bots[1].name = 'edited by user';
+  assert.equal(f.save(requested).ok, true);
+  assert.equal(f.saved[0].bots[1].name, 'edited by user');
+  assert.deepEqual(f.pushed, []);
+  assert.deepEqual(f.closed, []);
+});
+
+test('post-commit notification failure keeps stored and in-memory permissions consistent', () => {
+  const f = fixture(), requested = copy(f.context.currentState);
+  requested.bots[1].toolsEnabled = true;
+  f.context.sendWorkbench = () => { throw Error('private notification failure'); };
+  const result = f.save(requested);
+  assert.equal(result.ok, true);
+  assert.match(result.warning, /已保存/);
+  assert(!result.warning.includes('private'));
+  assert.equal(f.context.currentState.bots[1].toolsEnabled, true);
+  assert.equal(f.saved[0].bots[1].toolsEnabled, true);
+  assert.equal(f.context.currentState.bots[1].permissionRevision, 1);
+  // Re-reading an old snapshot cannot undo the committed version.
+  assert.equal(f.save(requested).ok, true);
+  assert.equal(f.context.currentState.bots[1].permissionRevision, 1);
+});
+
+test('space setup failure after commit does not report the permission edit as unwritten', () => {
+  const f = fixture(), requested = copy(f.context.currentState);
+  requested.bots[1].toolsEnabled = true;
+  f.context.store.ensureSpace = () => { throw Error('fixture directory failure'); };
+  const result = f.save(requested);
+  assert.equal(result.ok, true);
+  assert.match(result.warning, /已保存/);
+  assert.equal(f.context.currentState.bots[1].toolsEnabled, true);
+  assert.equal(f.saved[0].bots[1].permissionRevision, 1);
+});
+
+test('invalid snapshots do not write or acquire resources', () => {
+  const f = fixture();
+  for (const requested of [null, { bots: null }, { bots: [{ id: '../invalid' }] }]) assert.equal(f.save(requested).ok, false);
+  assert.deepEqual(f.saved, []);
+  assert.deepEqual(f.pushed, []);
+  assert.deepEqual(f.ensured, []);
+});
