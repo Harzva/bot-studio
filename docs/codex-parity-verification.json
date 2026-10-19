@@ -1,0 +1,215 @@
+{
+  "round": "CODEX-PARITY",
+  "completedOn": "2026-10-20",
+  "version": "0.9.6",
+  "source": {
+    "codeCommit": "b1e586e20a4fcd09364aa2017b65558ea6cbed57",
+    "version": "0.9.6",
+    "sourceSha256": "47f533e4ea8abebe90536dfa0b70b3eaf19263297b071b168f9ebad8731d0b01",
+    "uiBaseline": {
+      "ok": true,
+      "schema": 1,
+      "id": "openbot-native-ui-20261019-codex-parity",
+      "uiSourceCommit": "719f2d339fa1523c37d18ed28474585c3b64c14a",
+      "kernelSourceCommit": "b421d7fe951be878a0dc5c36244b0ede1b35930d",
+      "installedSourceSha256": "7f6a5584f4843727d1d61d3fcc6f84a607bfb0cc3d78ff031a845f6ad029d878",
+      "protectedFiles": 65,
+      "inlineStyleBlocks": 1,
+      "protectedSha256": "161a7fb488d6d03ede664ffa476bcfa353022c350cceb65f710cd44e5d91da98"
+    },
+    "checkout": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-codex-parity",
+    "baseCommit": "719f2d339fa1523c37d18ed28474585c3b64c14a",
+    "completedFileViewerMerged": "eb1c9e1e8eea091635a3efd0f77a6c872f314bcb",
+    "nativeCodexDirectObservation": "blocked; supplied screenshot geometry only"
+  },
+  "nativeMainline": {
+    "ok": true,
+    "method": "fast-forward with strictly disjoint MOBILE-FILES WIP preserved byte-for-byte",
+    "before": "eb1c9e1e8eea091635a3efd0f77a6c872f314bcb",
+    "after": "41bf3530dbd603c8f9fab7d9b1c120d5a167c9fb",
+    "worktree": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.2-native-ui",
+    "parallelFilesRetained": {
+      "node/server.js": true,
+      "test/run-tests.js": true,
+      "test/node-files.test.js": true
+    },
+    "uiBaseline": {
+      "ok": true,
+      "schema": 1,
+      "id": "openbot-native-ui-20261019-codex-parity",
+      "uiSourceCommit": "719f2d339fa1523c37d18ed28474585c3b64c14a",
+      "kernelSourceCommit": "b421d7fe951be878a0dc5c36244b0ede1b35930d",
+      "installedSourceSha256": "7f6a5584f4843727d1d61d3fcc6f84a607bfb0cc3d78ff031a845f6ad029d878",
+      "protectedFiles": 65,
+      "inlineStyleBlocks": 1,
+      "protectedSha256": "161a7fb488d6d03ede664ffa476bcfa353022c350cceb65f710cd44e5d91da98"
+    },
+    "frozenSourceSha256": "47f533e4ea8abebe90536dfa0b70b3eaf19263297b071b168f9ebad8731d0b01",
+    "warning": "N includes unapproved MOBILE-FILES backend WIP; full N fingerprint is not the frozen installed source. Build this release from P frozen checkout."
+  },
+  "features": {
+    "conversationNavigation": "Screenshot-measured Codex-style full spine, compact ticks and bounded preview; left/right preference, keyboard, cancellation, snapshots and reduced motion retained",
+    "applicationCatalog": {
+      "count": 24,
+      "logos": "24 distinct local licensed/provenance-recorded brand assets",
+      "existingEntries": 3,
+      "pendingConnectors": 21
+    },
+    "jarvis": "Companion avatars only in Jarvis chat; primary44px, peers26px; peer opens workspace retaining main conversation",
+    "modelContext": "Fresh host-authoritative authorized Bot metadata and actual/configured/reported-origin machine context; unknown stays unknown; no peer private persona/history/memory/files/credentials",
+    "fileViewer": "Merged completed native0.9.5; revoke on switch/close, checked FD on stream, abort/epoch on async file change"
+  },
+  "verification": {
+    "core": {
+      "passed": 930,
+      "evidence": "final-core.json",
+      "extraNodeTests": 20
+    },
+    "uiGuard": {
+      "passed": 16,
+      "protectedFiles": 65,
+      "evidence": "final-guard.json"
+    },
+    "fileViewerUnit": {
+      "passed": 10,
+      "evidence": "file-viewer-integration-review.md"
+    },
+    "actualPackage": {
+      "motion": 22,
+      "appearance": 23,
+      "applications": 19,
+      "parityAndActualRequestCapture": 14,
+      "fileViewer": 14,
+      "evidence": [
+        "final-adapted-package-tests-verification.json",
+        "final-parity/verification.json",
+        "final-viewer/file-viewer-verification.json"
+      ],
+      "note": "Counts overlap; do not sum reruns or coverage groups"
+    },
+    "visual": {
+      "ownedFixtureScreenshots": 6,
+      "directory": "final-packaged-visual",
+      "result": "light/dark 1024 Apps/Jarvis/rail popup accepted"
+    },
+    "realModel": {
+      "provider": "DeepSeek",
+      "requests": 1,
+      "fixture": true,
+      "evidence": "real-model-context-verification.json",
+      "meaning": "Windows/Linux are configured synthetic peers, not connected devices; actual request process reports darwin"
+    },
+    "release": {
+      "ok": true,
+      "version": "0.9.6",
+      "app": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-codex-parity/artifacts/OpenBot-darwin-arm64/OpenBot.app",
+      "dmg": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-codex-parity/dist/OpenBot-0.9.6-arm64.dmg",
+      "sourceSha256": "47f533e4ea8abebe90536dfa0b70b3eaf19263297b071b168f9ebad8731d0b01",
+      "uiBaseline": {
+        "ok": true,
+        "schema": 1,
+        "id": "openbot-native-ui-20261019-codex-parity",
+        "uiSourceCommit": "719f2d339fa1523c37d18ed28474585c3b64c14a",
+        "kernelSourceCommit": "b421d7fe951be878a0dc5c36244b0ede1b35930d",
+        "installedSourceSha256": "7f6a5584f4843727d1d61d3fcc6f84a607bfb0cc3d78ff031a845f6ad029d878",
+        "protectedFiles": 65,
+        "inlineStyleBlocks": 1,
+        "protectedSha256": "161a7fb488d6d03ede664ffa476bcfa353022c350cceb65f710cd44e5d91da98"
+      },
+      "dependencyCount": 88,
+      "productionSha256": "455a8706bcc1a41f141e559821a3d1aa5c3fd21a172ae60d0eb90c517c74c5c2",
+      "dmgSha256": "045215499594e0aaeab238a2358327a5cdc8019a8dfe70983e68fdc8e2929a86",
+      "signature": "ad-hoc; not notarized"
+    }
+  },
+  "installation": {
+    "ok": true,
+    "installedApp": "/Users/mac/Applications/OpenBot.app",
+    "backupDirectory": "/Users/mac/Library/Application Support/OpenBot Backups/20261020001116",
+    "rollbackBundle": "/Users/mac/Library/Application Support/OpenBot Backups/20261020001116/OpenBot-old.bundle",
+    "delivery": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-codex-parity/artifacts/OpenBot-0.9.6-b1e586e-arm64.dmg",
+    "version": "0.9.6",
+    "builtAt": "2026-10-19T16:03:48.716Z",
+    "sourceSha256": "47f533e4ea8abebe90536dfa0b70b3eaf19263297b071b168f9ebad8731d0b01",
+    "asarSha256": "7b645336a82f167329a30d2c10bb835a20ffa1ff8ac2cedc1041b048fdaa4392",
+    "normalQuit": true,
+    "shutdownMethod": "native application menu normal quit, checked stopped before replacement; no forced termination",
+    "canonicalStoppedBeforeReplacement": true,
+    "taskCountAtPreflight": 0,
+    "activeTasksAtPreflight": 0,
+    "runtimeVerification": "passed",
+    "normalQuitObservation": "Refreshed native application menu Quit; exact canonical executable absent before replacement. Earlier shortcut/menu stale-state attempts did not stop process; install preflight twice refused without replacing.",
+    "previousAppArchiveRetained": true,
+    "rollbackBundleRemovedAfterRuntimeProof": true,
+    "candidateRegistrations": [
+      {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-codex-parity/artifacts/OpenBot-darwin-arm64/OpenBot.app",
+        "unregisteredOrAbsent": true
+      },
+      {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-codex-parity/artifacts-intermediate-f404/OpenBot-darwin-arm64/OpenBot.app",
+        "unregisteredOrAbsent": true
+      }
+    ]
+  },
+  "installedRuntime": {
+    "ok": true,
+    "actualRuntime": {
+      "packaged": true,
+      "appPath": "/Users/mac/Applications/OpenBot.app/Contents/Resources/app.asar",
+      "userData": "/Users/mac/Library/Application Support/openbot",
+      "executable": "/Users/mac/Applications/OpenBot.app/Contents/MacOS/OpenBot",
+      "pid": 4995
+    },
+    "version": "0.9.6",
+    "botCount": 5,
+    "messageCount": 8,
+    "allOriginalBotFieldsRetained": true,
+    "credentialFileBytesRetained": true,
+    "checkedCredentialFileCount": 1,
+    "displayPreferenceRetained": true,
+    "jarvisSidebarHidden": false,
+    "chatHistoryNavigationVerified": true,
+    "applicationConnectionsAccessible": true,
+    "headerAvatarSwitcherVerified": true,
+    "historyPositionPreferenceRetained": true,
+    "workspaceAccessible": true,
+    "visibleFocusRestored": true,
+    "rendererErrorCount": 0,
+    "modelRequestTriggered": false,
+    "userTaskTriggered": false,
+    "rawEvidence": "installed-runtime-verification.json"
+  },
+  "normalLaunch": {
+    "ok": true,
+    "canonicalApp": "/Users/mac/Applications/OpenBot.app",
+    "pid": 5724,
+    "parentPid": 1,
+    "command": "/Users/mac/Applications/OpenBot.app/Contents/MacOS/OpenBot",
+    "debugFlagsAbsent": true,
+    "launchMethod": "CUA normal application launch after canonical ASAR/default-profile verification",
+    "axObservedVersion": "0.9.6",
+    "ordinaryHeaderCompanionStripAbsent": true
+  },
+  "independentInstallationAudit": {
+    "ok": true,
+    "passed": 18,
+    "evidence": "independent-install-audit.json",
+    "uniqueEffectiveRegistration": true,
+    "normalMainPid": 5724,
+    "scope": "Canonical versus candidate ASAR, frozen source, dependency hashes, manifests, archive and original data/preferences/credentials; read-only"
+  },
+  "limits": [
+    "Native Codex CUA access denied. Supplied screenshot geometry rebuilt; no direct native pixel or animation-timeline equivalence claim.",
+    "21 catalog applications remain pending connectors, not logged-in integrations.",
+    "This release did not deploy Node/Hub/Android/cloud/Weixin changes. Current native worktree has parallel MOBILE-FILES WIP, not part of this frozen artifact.",
+    "Public source/downloads were not updated by this round."
+  ],
+  "attempts": [
+    "Intermediate f404 package preserved under artifacts-intermediate-f404 with failed motion driver stimuli; final product includes completed FILE-VIEWER instead.",
+    "Critical motion tests now precompute physical coordinates and record real trusted input timestamps. First valid final trials49.5ms<70/33.3ms<80 passed unchanged strict assertions; invalid driver trials never count as product passes.",
+    "Viewer first2 extra tests had observation/new-window setup errors, corrected test fixtures, source r3 and final actual package14 passed.",
+    "First2 installation preflights refused a still-running old process, without replacing or backing up. Fresh native menu Quit succeeded; r3 backed up and installed; no force termination.",
+    "Initial native integration preflight found new MOBILE-FILES WIP and stopped. Disjoint-path check then fast-forwarded while preserving each WIP file SHA."
+  ]
+}

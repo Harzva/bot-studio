@@ -1090,3 +1090,16 @@ v22.22.3。两次被拦的启动不计作测试通过。
 导航时序验收改进（仅测试）：预先量好鼠标坐标，关键两次移动间不再插入定位/布局RPC；记录Chromium真实trusted pointer事件时间，最多3次只重取无效输入（驱动超70/80ms不算产品通过或失败）。第一个有效输入立即接受原no-flash/stayedVisible严格断言，不降低产品阈值或跳过。最终47f533实际包motion22/22，首试快速滑过49.5ms<70、退出再进入33.3ms<80，隐藏变更均0。早期并发/串行中间包失败全部保留，不伪称改了生产动效修复这些测试输入错误。
 
 文件查看源码窄审后单元10/10、真实Electron14/14；新协议用例实证换文件/关闭令牌404、已签发后符号链接替换404，沙箱/音频/卡片和独立Chromium晚到内容保护都过。初轮两次是测试观测机制/新窗口定位错误，原件保留，最终修测试不改生产绕过。实际合并包另验，不借源码或0.9.5旧回执冒充最终结果。
+
+## 2026-10-20：CODEX-PARITY 0.9.6 已覆盖安装
+
+- 本轮四项需求完成：截图对照的Codex细刻度/预览；24项独立本地Logo应用目录（21项明确待接入）；伙伴头像仅Jarvis聊天、主44/伙伴26px，点击伙伴展开工作区不抢主脑会话；真实模型入口注入授权Bot目录及实际/配置/已报告来源机器上下文，未知不猜，伙伴私聊/记忆/文件/凭据不共享。不是新建机器同步/授权协议。
+- 合并已完成的0.9.5文件查看功能并修复令牌/路径/异步晚到三项缺陷，保留其贡献历史。最终冻结b1e586e20a4fcd09364aa2017b65558ea6cbed57，测试41bf353；source47f533e4ea8abebe90536dfa0b70b3eaf19263297b071b168f9ebad8731d0b01，builtAt2026-10-19T16:03:48.716Z。UI保护65资源、inline不变，摘要161a7fb488d6d03ede664ffa476bcfa353022c350cceb65f710cd44e5d91da98。DMG SHA045215499594e0aaeab238a2358327a5cdc8019a8dfe70983e68fdc8e2929a86；本地预览非1.0。
+- 最终core930+新增目录/Logo20、guard16、查看器单元10通过。实际包motion22/appearance23/Apps19/parity与实际请求捕获14/查看器14及release通过，组间覆盖重叠不相加。Luna复核6张自有夹具亮暗/1024/预览图，无裁切/Logo/侧栏回归。真实DeepSeek1次/1528ms验证身份与机器语义，Windows/Linux为合成目标不是物理连接设备，未读取或发送用户会话。
+- 原生Codex窗口读取被CUA策略拒绝，未绕过；只能确认用户截图可见几何和OpenBot的实际交互，不能宣称原生逐像素/时序1:1已证。截图中蓝线来源和完整卡片宽度不可确证；70/140/120/80ms为当前OpenBot实现，不冒充Codex测量值。
+- 固定覆盖/Users/mac/Applications/OpenBot.app，实际默认home保留5Bot/8消息、原身份/模型/权限/记忆/文件和凭据字节及显示偏好，renderer异常0。先正常菜单退出，完整私有备份两数据目录并逐文件验；旧App ZIP验证保留在/Users/mac/Library/Application Support/OpenBot Backups/20261020001116，实际运行验收后才清理自身旧bundle。普通启动PID5724/parent1/无debug，只有本次PID不作为后续永久标识。
+- 两次前置安装因旧进程仍活直接拒绝，未替换；刷新原生菜单真实退出后r3成功，无强杀。回执含原件和失败。安装/源码/公有三者分别记录，本轮未发布GitHub或升级生产Node/微信/手机。
+- 已将P源码ff合回N原生主线41bf353；新MOBILE-FILES WIP与本轮路径无交集，node/server.js、test/run-tests.js、test/node-files.test.js三份字节前后保持，未stash/覆盖。N现带其后端WIP，完整树不等于47f533冻结包；正式包来自干净P，后续不得用N未审WIP重打同一来源。WorkBuddy右栏/Android/Hub/独立运行时其他线保持各自所有权。
+- 完整回执docs/codex-parity-verification.json，原始证据同级native-mainline-evidence/20261019-codex-parity；独立安装审计最后补入回执。后续先读工作区OPENBOT-CURRENT，保持原生谱系与同一canonical覆盖，不能再从旧grok-bot-desktop整树搬renderer。
+
+独立安装终审18/18通过：canonical0.9.6唯一正式安装/有效app.openbot.desktop注册，9条launch-disabled历史记录单列；两个已完成0.9.5临时构建残留入口由root只注销注册，文件证据不删。实际mainPID5724/parent1/无args/debug，ASAR与候选逐字节一致；153个包内原始源码文件和12250个依赖文件摘要验证。两完整数据备份70/53文件manifest、旧App ZIP有效且哈希相符，旧bundle已在真实运行证后移除。原5Bot/8消息/全部原偏好和1凭据文件字节保持。初轮审计工具把Helper当main导致17/18，修collector只按ps真实可执行路径后18/18，不改变系统/产品。回执及可重跑脚本留E，内部证据不公开上传。

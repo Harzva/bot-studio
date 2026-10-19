@@ -94,3 +94,9 @@ UI基线openbot-native-ui-20261019-chat-appearance，保护摘要faf39146…；
 ## 2026-10-19：0.9.4聊天导航动效
 
 当前唯一正式App已覆盖为0.9.4，原生主线冻结9dfe819；sourceSHA7f6a5584…、UI baseline history-motion/d0b6bb12…，不是旧0.9.3或旧renderer。短刻度、邻近展开、连续问题预览与取消/快照保护保留左右选择和主Bot大头像。详细交付见WORKLOG的HISTORY-MOTION条目与后续history-motion-verification.json；云端和手机版本分别计。
+
+## 2026-10-20：0.9.6 已安装
+
+本轮产品冻结b1e586e、source47f533e4…，实际canonical已覆盖并保留默认数据；完整回执[codex-parity-verification](codex-parity-verification.json)。Codex截图导航、24项品牌应用目录、仅Jarvis伙伴头像与Bot/机器上下文已验收。已合入完成的FILE-VIEWER0.9.5且做生命周期修复；不能用不含它的中间f404包覆盖。
+
+桌面继续原生N分支（已ff到41bf353）；现含MOBILE-FILES并行WIP，按OPENBOT-COORDINATION分文件协同。冻结发布源码保留work/native-codex-parity，指纹47f533e4…；N当前完整树不等于该冻结指纹。真实安装/发布与当前Git HEAD不混为一谈，本轮未更新GitHub下载或云节点。

@@ -397,3 +397,9 @@ Mac原生主线功能7b01894，sourceSHA c0d96f2293c3a383a0e3692a98664ee3005a5f5
 ## CODEX-PARITY / BOT-CONTEXT ownership（2026-10-19）
 
 子代理bot_machine_context在隔离native-codex-parity负责src/context.js、新bot-directory-context.js及新测试，并经root批准仅context小hunks扩至src/channel-hub.js、src/external-executor.js、src/tasks.js、src/delegation.js、node/runtime.js、node/execution.js。不改tools/auth、main/preload/index/package，不碰WorkBuddy FILE-VIEWER WIP。目录只用调用方授权集合与白名单身份元数据；真实执行runtime、配置目标和来源分别记录，未知机器不猜。root负责桌面模型入口权威注入及renderer预览接线。
+
+## CODEX-PARITY 0.9.6 交接完成（2026-10-20）
+
+四项需求及已完成的FILE-VIEWER已整合验收，source47f533e4…/冻结b1e586e，canonical已覆盖、正常启动，5Bot/8消息/配置与偏好保留，独立安装18/18。只canonical有效注册，所有候选保留文件但注销入口；完整私有备份20261020001116。实际包和源码证据见docs/codex-parity-verification.json，公有/云/手机版本本轮未发布。
+
+N已ff到41bf353并保留MOBILE-FILES并行WIP，原生UI最新；最终交接MD将再ff合入无交集文档，或在有冲突时由OPENBOT-CURRENT指向P保留，不覆盖他人WORKLOG。当前所有本轮renderer/main/context/catalog/fileviewer测试所有权释放；后续继续原生主线，按OPENBOT-CURRENT核源码摘要与运行实例。不要从0.9.5旧包或中间f404回退，也不要把N未提交手机文件接口混入当前冻结包。原生Codex读取受限的1:1限制、21连接器待接入边界均明确记录。
