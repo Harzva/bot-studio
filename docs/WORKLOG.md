@@ -1120,3 +1120,5 @@ v22.22.3。两次被拦的启动不计作测试通过。
 
 
 HISTORY-MEDIA最终冻结前检测到原生主线已完成MOBILE-FILES c5fac4a/0dfd6d0且树干净，因此合入这两份已验收提交，不导入新的未提交工作。package脚本自动合并并保留0.9.7；WORKLOG保留双方段落。导航产品JS/CSS/新分类模块未变，UI guard66仍一致；首个1f7f8a包单列中间产物，不安装。该合并不部署手机/Node服务，完整最终包重新核源码/交互。
+
+最终构建来源核对发现：build-mac的sync-cloud-resources把已合并的主package中android-preview测试命令同步到cloud-resources/npm-package.json（仅增加hub-files-preview.test.js一段），使构建前a30指纹变为36bea13。首个实际包preflight和lineage校验因此正确拒绝旧期望值；当前完整R源码、包内build-info与release-check三者都确认为36bea13，产品UI/内核逻辑没有在构建后变化。明确提交该生成镜像并更新冻结回执，保留旧期望/preflight失败，不以相同版本号略过。最终以实际包36bea13与匹配的源码提交为准。后续冻结前先同步cloud资源，避免再把生成前摘要当最终来源。
