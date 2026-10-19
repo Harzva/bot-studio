@@ -1040,3 +1040,9 @@ v22.22.3。两次被拦的启动不计作测试通过。
 - 完整回执docs/chat-appearance-verification.json；原始证据/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-avatar-position。后续沿本原生主线，公有贡献从最新公共main分支，勿强推3d5383验证提交或内部私有日志历史。当前功能/新测试/CSS/开源切片所有权释放，WorkBuddy Android/Hub/其他右栏继续其任务。
 
 - 独立公有交付终审12项全过：main/tag bd0aa7e、430 blob path/SHA/mode与已测公有tree全等，4个新shell100755，118个runtime输入a0d26c18；原50站点/Pages/历史文件与旧v0.9.2 tag不变。3附件GitHub SHA256及最终v0.9.3下载URL相符，CI在最终bd0 main上success。E/github-independent-public-audit.json为最终回读，不用草稿URL或本地commit冒充公网。
+
+## 2026-10-19：聊天记录导航动效收敛（HISTORY-MOTION，开发中）
+
+- 以当前安装0.9.3/source a0d26c18 与干净HEAD262fc8b为起点，保留新版原生UI。Root负责chat-layout JS与版本/基线/最终交付；Luna只负责同CSS的history区域，测试worker只负责新motion E2E；WorkBuddy Android/Hub/右栏不动。
+- 改为紧凑刻度、邻近展开、延迟意图与连续预览。真实输入测试发现并修复Esc后移出重开、重建focused tick触发focusout闪烁，以及换Bot后静止指针命中新刻度自动弹出；原始失败与修复后结果分别留存。
+- 新版本号0.9.4，package/lock/cloud镜像同步，无依赖变化。后续明确视觉审核基线、隔离构建、包验收后才覆盖唯一canonical；尚不把源码或候选称作已安装。证据位于同级native-mainline-evidence/20261019-history-motion。

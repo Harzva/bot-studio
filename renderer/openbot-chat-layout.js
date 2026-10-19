@@ -21,6 +21,10 @@
     var panel=document.getElementById('chat-history-panel'),list=document.getElementById('chat-history-list');
     var rail=document.getElementById('chat-history-rail'),preview=document.getElementById('chat-history-preview');
     var railButtons=[],previews=[],previewTarget=null;
+    var previewAnimation=null,previewOpenTimer=0,previewHideTimer=0,previewRequest=0;
+    var previewSource=null,pointerInside=false,hoverMarked=[],restoringRailFocus=false;
+    var pointerX=null,pointerY=null;
+    var reducedMotion=root.matchMedia?root.matchMedia('(prefers-reduced-motion: reduce)'):{matches:false};
     var latest=document.getElementById('chat-history-latest'),records=new Map();
     var current=null,bot=null,nodes=[],buttons=[],epoch=0,restoreFrame=0,scrollFrame=0,restoring=false,manualUntil=0;
     function visible(){return box.clientHeight>0&&box.getClientRects().length>0;}
@@ -58,30 +62,97 @@
       var selected=visible()?currentIndex():-1;
       buttons.forEach(function(button,i){if(i===selected)button.setAttribute('aria-current','location');else button.removeAttribute('aria-current');});
       railButtons.forEach(function(button,i){if(i===selected)button.setAttribute('aria-current','location');else button.removeAttribute('aria-current');});
+      if(!pointerInside&&!rail.contains(document.activeElement)&&railButtons[selected])ensureTickVisible(railButtons[selected]);
     }
-    function closePreview(){
-      preview.hidden=true;
+    function ensureTickVisible(item){
+      if(!item||rail.scrollHeight<=rail.clientHeight+1)return;
+      var top=item.offsetTop,bottom=top+item.offsetHeight;
+      if(top<rail.scrollTop+6||bottom>rail.scrollTop+rail.clientHeight-6)
+        rail.scrollTop=Math.max(0,Math.min(rail.scrollHeight-rail.clientHeight,top-rail.clientHeight/2+item.offsetHeight/2));
+    }
+    function clearHover(){
+      hoverMarked.forEach(function(item){item.style.removeProperty('--ob-history-hover');});
+      hoverMarked=[];rail.dataset.peeking='false';
+    }
+    function emphasize(index){
+      clearHover();if(index<0)return;
+      rail.dataset.peeking='true';
+      for(var i=Math.max(0,index-3);i<=Math.min(railButtons.length-1,index+3);i++){
+        var item=railButtons[i],distance=Math.abs(i-index);
+        item.style.setProperty('--ob-history-hover',String([1,.75,.5,.32][distance]));hoverMarked.push(item);
+      }
+    }
+    function cancelIntent(){
+      clearTimeout(previewOpenTimer);previewOpenTimer=0;
+      clearTimeout(previewHideTimer);previewHideTimer=0;previewRequest++;
+    }
+    function cancelPreviewAnimation(){
+      if(previewAnimation){previewAnimation.cancel();previewAnimation=null;}
+    }
+    function closePreview(soft){
+      cancelIntent();
       if(previewTarget)previewTarget.removeAttribute('aria-describedby');
-      previewTarget=null;
+      previewTarget=null;previewSource=null;clearHover();
+      preview.setAttribute('aria-hidden','true');
+      if(!soft||preview.hidden||reducedMotion.matches){
+        cancelPreviewAnimation();preview.hidden=true;preview.dataset.motion='closed';return;
+      }
+      var opacity=Number(getComputedStyle(preview).opacity);cancelPreviewAnimation();
+      preview.dataset.motion='closing';
+      var request=previewRequest;
+      function finish(){
+        if(request!==previewRequest||preview.dataset.motion!=='closing')return;
+        clearTimeout(previewHideTimer);previewHideTimer=0;
+        preview.hidden=true;preview.dataset.motion='closed';cancelPreviewAnimation();
+      }
+      previewAnimation=preview.animate([{opacity:opacity},{opacity:0}],{duration:80,easing:'ease-out',fill:'forwards'});
+      previewAnimation.onfinish=finish;
+      previewHideTimer=setTimeout(finish,110);
     }
-    function showPreview(item){
+    function showPreview(item,source){
       var index=Number(item.dataset.questionIndex),value=previews[index];
-      if(!value||rail.hidden||!visible())return;
-      closePreview();
+      if(!value||!item.isConnected||!rail.contains(item)||rail.hidden||!visible()){closePreview();return;}
+      cancelIntent();
+      var previous=preview.hidden?null:preview.getBoundingClientRect();
+      var opacity=previous?Number(getComputedStyle(preview).opacity):0;
+      cancelPreviewAnimation();
+      if(previewTarget)previewTarget.removeAttribute('aria-describedby');
       preview.querySelector('.chat-history-preview-question').textContent=value.question;
       var streaming=index===previews.length-1?box.querySelector('.msg.bot.streaming'):null;
       preview.querySelector('.chat-history-preview-answer').textContent=value.answer||(streaming?streaming.textContent:'')||'点击查看这一段对话';
       var bounds=layoutBounds(),target=item.getBoundingClientRect();
       var onRight=document.body.dataset.historySide==='right';
       var width=Math.min(280,onRight?target.left-bounds.left-16:bounds.right-target.right-16);
+      if(width<80){closePreview();return;}
       var left=onRight?target.left-width-8:target.right+8;
       left=Math.max(bounds.left+8,Math.min(left,bounds.right-width-8));
-      if(width<80)return;
       preview.style.minWidth='0';preview.style.width=width+'px';preview.style.maxWidth=width+'px';
       preview.style.maxHeight=Math.min(220,Math.max(0,bounds.height-16))+'px';preview.hidden=false;
-      preview.style.left=(left-bounds.left)+'px';
-      preview.style.top=(Math.max(bounds.top+8,Math.min(target.top-16,bounds.bottom-preview.offsetHeight-8))-bounds.top)+'px';
-      previewTarget=item;item.setAttribute('aria-describedby',preview.id);
+      var top=Math.max(bounds.top+8,Math.min(target.top-16,bounds.bottom-preview.offsetHeight-8));
+      preview.style.left=(left-bounds.left)+'px';preview.style.top=(top-bounds.top)+'px';
+      preview.dataset.motion='open';preview.setAttribute('aria-hidden','false');
+      previewTarget=item;previewSource=source||'keyboard';item.setAttribute('aria-describedby',preview.id);emphasize(index);
+      if(reducedMotion.matches)return;
+      // Continue from the visible in-flight rectangle instead of restarting a
+      // new entrance on every neighboring question or native state snapshot.
+      var dx=previous?Math.max(bounds.left+8,Math.min(previous.left,bounds.right-width-8))-left:(onRight?4:-4);
+      var dy=previous?Math.max(bounds.top+8,Math.min(previous.top,bounds.bottom-preview.offsetHeight-8))-top:0;
+      if(previous&&Math.abs(dx)<.5&&Math.abs(dy)<.5&&opacity>.99)return;
+      var animation=preview.animate([{opacity:opacity,transform:'translate('+dx+'px,'+dy+'px)'},{opacity:1,transform:'translate(0,0)'}],
+        {duration:previous?120:140,easing:'cubic-bezier(.2,.8,.2,1)'});
+      previewAnimation=animation;
+      animation.onfinish=function(){if(previewAnimation===animation)previewAnimation=null;};
+    }
+    function requestPreview(item){
+      pointerInside=true;emphasize(Number(item.dataset.questionIndex));
+      if(!preview.hidden){showPreview(item,'pointer');return;}
+      cancelIntent();
+      var request=previewRequest,generation=epoch;
+      previewOpenTimer=setTimeout(function(){
+        previewOpenTimer=0;
+        if(request!==previewRequest||generation!==epoch||!pointerInside||!item.isConnected)return;
+        showPreview(item,'pointer');
+      },70);
     }
     function capture(){
       if(!current||!visible()||restoring)return;
@@ -120,7 +191,7 @@
       capture();
       if(current){var focused=document.activeElement;current.focusedIndex=box.contains(focused)&&focused.matches('.msg.user[data-question-index]')?Number(focused.dataset.questionIndex):-1;}
       if(!next){close(false);closePreview();current=null;bot=null;nodes=[];buttons=[];railButtons=[];nav.hidden=true;rail.hidden=true;latest.hidden=true;epoch++;return;}
-      if(!bot||bot.id!==next.id){close(false);closePreview();manualUntil=0;}
+      if(!bot||bot.id!==next.id){close(false);closePreview();pointerInside=false;manualUntil=0;}
       bot=next;
       var entry=records.get(next.id);
       // IPC snapshots replace Bot objects even when history is unchanged. Keep
@@ -131,6 +202,9 @@
     function afterRender(next){
       if(!next)return;
       if(!bot||bot.id!==next.id)beforeRender(next);
+      var previewIndex=previewTarget?Number(previewTarget.dataset.questionIndex):-1;
+      var previewSignature=current.signatures[previewIndex],keepPreview=!preview.hidden&&preview.dataset.motion==='open';
+      var previousPreviewSource=previewSource;
       var questions=(next.messages||[]).filter(function(m){return m.role==='user';});
       var signatures=questions.map(function(m){return JSON.stringify([m.id||'',m.ts||'',m.text||'']);});
       // Prefix checks only detect history replacement; ordinal anchors locate
@@ -142,7 +216,10 @@
       nodes=Array.prototype.slice.call(box.querySelectorAll('.msg.user'));
       var focused=list.contains(document.activeElement)?Number(document.activeElement.dataset.questionIndex):-1;
       var railFocused=rail.contains(document.activeElement)?Number(document.activeElement.dataset.questionIndex):-1;
-      closePreview();list.replaceChildren();rail.replaceChildren();buttons=[];railButtons=[];previews=[];epoch++;
+      cancelIntent();
+      if(previewTarget)previewTarget.removeAttribute('aria-describedby');previewTarget=null;
+      clearHover();restoringRailFocus=true;
+      list.replaceChildren();rail.replaceChildren();buttons=[];railButtons=[];previews=[];epoch++;
       var segment=null;
       (next.messages||[]).forEach(function(message){
         if(message.role==='user'){segment={question:Array.from(String(message.text||'').replace(/\s+/g,' ').trim()).slice(0,180).join(''),answer:''};previews.push(segment);}
@@ -163,9 +240,15 @@
       toggle.title='聊天记录（'+nodes.length+'条问题）';
       if(nodes.length<2)close(false);
       if(focused>=0&&!panel.hidden&&buttons[focused])buttons[focused].focus({preventScroll:true});
-      if(railFocused>=0&&railButtons[railFocused])railButtons[railFocused].focus({preventScroll:true});
+      if(railFocused>=0&&railButtons[railFocused]){
+        ensureTickVisible(railButtons[railFocused]);railButtons[railFocused].focus({preventScroll:true});
+      }
+      restoringRailFocus=false;
       if(document.activeElement===document.body&&nodes[current.focusedIndex])nodes[current.focusedIndex].focus({preventScroll:true});
       restore();
+      if(keepPreview&&railButtons[previewIndex]&&signatures[previewIndex]===previewSignature&&
+          (previousPreviewSource==='keyboard'||pointerInside))showPreview(railButtons[previewIndex],previousPreviewSource);
+      else closePreview();
     }
     function follow(force){
       if(!current)return;
@@ -188,10 +271,21 @@
     latest.addEventListener('click',function(){follow(true);input.focus({preventScroll:true});});
     list.addEventListener('click',function(event){var item=event.target.closest('.chat-history-item');if(item&&list.contains(item))jump(Number(item.dataset.questionIndex));});
     rail.addEventListener('click',function(event){var item=event.target.closest('.chat-history-rail-item');if(item)jump(Number(item.dataset.questionIndex));});
-    rail.addEventListener('pointerover',function(event){var item=event.target.closest('.chat-history-rail-item');if(item)showPreview(item);});
-    rail.addEventListener('pointerleave',function(){if(!rail.contains(document.activeElement))closePreview();});
-    rail.addEventListener('focusin',function(event){var item=event.target.closest('.chat-history-rail-item');if(item)showPreview(item);});
-    rail.addEventListener('focusout',function(event){if(!rail.contains(event.relatedTarget))closePreview();});
+    // Replacing rail buttons can generate hit-test over events beneath an
+    // unmoving pointer. Only actual movement may open a new pointer preview.
+    root.addEventListener('pointermove',function(event){
+      var moved=event.clientX!==pointerX||event.clientY!==pointerY;pointerX=event.clientX;pointerY=event.clientY;
+      if(!moved||!rail.contains(event.target))return;
+      var item=event.target.closest('.chat-history-rail-item');
+      if(item&&(item!==previewTarget||preview.hidden))requestPreview(item);
+    },{passive:true});
+    rail.addEventListener('pointerleave',function(){
+      pointerInside=false;
+      var focused=railButtons.find(function(item){return item===document.activeElement;});
+      if(focused&&!preview.hidden&&preview.dataset.motion==='open')showPreview(focused,'keyboard');else closePreview(true);
+    });
+    rail.addEventListener('focusin',function(event){var item=event.target.closest('.chat-history-rail-item');if(item&&!restoringRailFocus)showPreview(item,'keyboard');});
+    rail.addEventListener('focusout',function(event){if(!restoringRailFocus&&!rail.contains(event.relatedTarget))closePreview();});
     rail.addEventListener('keydown',function(event){
       if(event.key==='Escape'){event.preventDefault();event.stopPropagation();closePreview();return;}
       var index=railButtons.indexOf(event.target),next=index;if(index<0)return;
@@ -200,7 +294,7 @@
       else if(event.key==='Home')next=0;
       else if(event.key==='End')next=railButtons.length-1;
       else return;
-      event.preventDefault();railButtons[next].focus({preventScroll:true});railButtons[next].scrollIntoView({block:'nearest'});
+      event.preventDefault();ensureTickVisible(railButtons[next]);railButtons[next].focus({preventScroll:true});
     });
     nav.addEventListener('keydown',function(event){
       if(event.key==='Escape'&&!panel.hidden){event.preventDefault();event.stopPropagation();close(true);return;}
@@ -236,6 +330,9 @@
         manualUntil=Date.now()+400;
         if(current&&['ArrowUp','PageUp','Home'].includes(event.key))current.follow=false;
       }
+    });
+    if(reducedMotion.addEventListener)reducedMotion.addEventListener('change',function(){
+      if(preview.dataset.motion==='closing')closePreview();else cancelPreviewAnimation();
     });
     var drawer=document.getElementById('org-drawer');
     if(drawer&&typeof MutationObserver==='function'){new MutationObserver(function(){closePreview();update();}).observe(drawer,{attributes:true,attributeFilter:['class']});}

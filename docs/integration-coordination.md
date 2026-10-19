@@ -376,3 +376,8 @@ Mac原生主线功能7b01894，sourceSHA c0d96f2293c3a383a0e3692a98664ee3005a5f5
 ### 0.9.3交付与开源完成
 
 功能e422438/实际App a0d26c18已覆盖canonical；public main bd0aa7e9c2808afe0d3101433744ab8355ea8959 / tree 91fa60e982af1bfd2725172d905e0d4ec5062091、v0.9.3预览已发布，CI通过。root/Luna/新测试/公有文档切片完成释放，WorkBuddy Android/Hub/其他右栏WIP未改。下一公开贡献从远程main开始，私有N保留操作日志，不推该完整历史。完整交接docs/chat-appearance-verification.json。
+
+
+## HISTORY-MOTION 开工（2026-10-19）
+
+基于当前原生262fc8b/0.9.3已安装a0d26c18，用户要求聊天记录侧导航更精致并参考Codex动效。开工clean且guard通过。root独占chat-layout.js行为/微小必要index/测试脚本/版本/基线/构建交付；Luna独占chat-layout.css中的history rail/preview/directory部分与实际多帧视觉，不动顶部头像或WorkBuddy右栏；测试worker只新chat-history-motion.e2e.js。保持左右选择、keyboard/Escape/问题跳转和阅读跟随。方向紧凑短刻度、移除满高尺线、邻项柔和展开、预览连续与可打断/无迟到复活，reduced-motion与长聊天有界。动效仅CSS/WAAPI、无依赖与持续rAF循环。证据native-mainline-evidence/20261019-history-motion。不能覆盖已发布0.9.3标签；本轮完成后新源码/候选与安装分别验收、再按既有授权同步公开更新，不推内部日志历史。
