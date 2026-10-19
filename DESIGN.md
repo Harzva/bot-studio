@@ -6,6 +6,13 @@
 
 ## 实际界面参考
 
+当前 0.9.2 的验收界面继承下面的 0.8.1 基线，并停用旧版黑色机器人。后续开发优先对照这组最新截图：
+
+- [主脑聊天与彩色角色](docs/ui-baseline/0.9.2/chat.png) · [角色选择器](docs/ui-baseline/0.9.2/characters.png)
+- [空间页](docs/ui-baseline/0.9.2/space.png) · [深色空间页](docs/ui-baseline/0.9.2/space-dark.png)
+- [Bot 矩阵](docs/ui-baseline/0.9.2/matrix.png) · [全窗口设置](docs/ui-baseline/0.9.2/settings.png) · [更多菜单](docs/ui-baseline/0.9.2/menu.png)
+- [0.9.2 实际包验收记录](docs/ui-baseline/0.9.2/verification.json) · [后续分支集成说明](docs/ui-integration-0.9.2.md)
+
 以下截图来自已经打包验收的 OpenBot 0.8.1，作为后续界面调整的对照。使用六个隔离预览角色；最新聊天和矩阵截图包含明确用于排版验收的示例消息，不代表真实模型回复或执行进度。
 
 - [聊天与统一导航](docs/ui-baseline/0.8.1/native-chat.png)
