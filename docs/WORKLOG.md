@@ -1232,7 +1232,7 @@ META-PROFILE冻结前：最终串行 npm test 核心941/941 + 额外39/39通过�
 
 ## 2026-10-20：组织工作空间与负责人方案
 
-用户提出空间分组、每空间一位负责人及多个成员Bot，由全局主脑统筹。基于已提交原生7af703a核查并新增organization-workspaces.md，why-bot-engineering.md的L4增加链接。主脑与主Bot是否为两个全局角色已异步询问，未确认前暂按同一个角色整理，不提前新增管理员或执行层。
+用户提出空间分组、每空间一位负责人及多个成员Bot，由全局主脑统筹。基于已提交原生7af703a核查并新增organization-workspaces.md，why-bot-engineering.md的L4增加链接。用户异步明确确认主脑与主Bot为同一角色，最终采用“主脑 → 空间负责人 → 成员Bot”三层关系，不增加第二个全局管理员或执行层。
 
 explorer只读确认：primaryBotId目前是唯一管理者；section/title/groupId不能提供空间权限；desktop-tools派发/等待/取消及main工具过滤仍限全局主Bot；已有父run/task/审批关联可复用，但取消与Brain主要只投影直接子任务。Store过滤未知顶层、MetaProfile严格字段，须后续同时扩展与事务保存/ID重映射，不能只加UI。
 
