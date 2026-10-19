@@ -4,7 +4,7 @@
   "version": "0.9.2",
   "date": "2026-10-19",
   "stage": "local-candidate",
-  "status": "locally-validated-first-cloud-install-pending",
+  "status": "superseded-by-verified-0.9.2-local-release",
   "branch": "codex/0.9.2-cloud-onboarding",
   "baseCommit": "cc2f500",
   "currentDeliveredVersion": "0.9.1",
@@ -152,5 +152,6 @@
         }
       ]
     }
-  ]
+  ],
+  "supersededBy": "releases/0.9.2-verification.json"
 }

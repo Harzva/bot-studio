@@ -20,6 +20,9 @@ const results = [], brainRequests = [], runtimeErrors = [], logs = [], toolEvent
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const sha = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 let app, page, origin, actualBuild, failure, nodeToken = '', fixtureToken = '', cloudDescription, lastFixtureState, finalNodeTasks, finalAudits;
+const manualBeforeSummary=process.env.OPENBOT_CLOUD_TAKEOVER_BEFORE_SUMMARY==='1';
+let releaseSummary;const summaryGate=new Promise(resolve=>releaseSummary=resolve);
+const sequence=[];
 function privateToken(name) {
   const file = process.env[name]; assert(file && fs.existsSync(file), name + ' is required');
   const stat = fs.statSync(file); assert.equal(stat.mode & 0o077, 0, name + ' must be private');
@@ -80,6 +83,7 @@ const brainFixture = http.createServer(async (req, res) => {
     assert(completed.every(task => task.status === 'done'));
     for (const role of ['alpha', 'beta']) assert(completed.some(task => task.conclusion.includes('CLOUD_' + role.toUpperCase() + '_ACTUAL_TITLE_' + run)));
     entry.phase = 'summary'; entry.readResults = completed.map(task => ({ id: task.id, botId: task.botId, status: task.status, conclusion: task.conclusion }));
+    if(manualBeforeSummary)await summaryGate;sequence.push({phase:'brain-summary',at:Date.now()});
     return reply(res, body, 'CLOUD_REAL_SUMMARY ' + ['ALPHA', 'BETA'].map(role => 'CLOUD_' + role + '_ACTUAL_TITLE_' + run).join(' + '));
   } catch (error) { entry.fixtureError = String(error.message).split('\n')[0]; json(res, { error: { message: 'Owned brain fixture rejected request' } }, 503); }
 });
@@ -138,6 +142,24 @@ async function approve(name, botId) {
 }
 const target = screen => ({ hostId: screen.hostId, screenDriverId: screen.screenDriverId, screenId: screen.screenId, generation: screen.generation, inputRevision: screen.inputRevision });
 const snapshot = label => page.screenshot({ path: path.join(output, 'cloud-node-' + label + '.png') });
+async function performManual(connected) {
+  const before = await page.evaluate(id => window.grokbot.captureScreen(id, { persist: false }), ids.alpha); assert(before.ok, clean(before));
+  assert.equal(before.hostId, connected.host.id); assert(!('path' in before)); assert(before.dataUrl.startsWith('data:image/png;base64,'));
+  const takeover = await page.evaluate(({ id, target }) => window.grokbot.screenControl(id, 'takeover', target), { id: ids.alpha, target: target(before) }); assert(takeover.ok && takeover.owner === 'human', clean(takeover));
+  const stale = await page.evaluate(({ id, target }) => window.grokbot.actScreen(id, { type: 'click', x: 60, y: 40 }, target), { id: ids.alpha, target: target(before) }); assert.equal(stale.ok, false);
+  assert.equal((await state()).effects.length, 0);
+  const human = await page.evaluate(id => window.grokbot.captureScreen(id, { persist: false }), ids.alpha); assert(human.ok);
+  const clicked = await page.evaluate(({ id, target }) => window.grokbot.actScreen(id, { type: 'click', x: 60, y: 40 }, target), { id: ids.alpha, target: target(human) }); assert(clicked.ok, clean(clicked));
+  await until(async () => (await state()).effects.length === 1, 'one actual cloud page effect'); await sleep(150);
+  lastFixtureState = await state(); assert.equal(lastFixtureState.effects[0].role, 'alpha'); assert.equal(lastFixtureState.effects[0].cookieRole, 'alpha');
+  assert.equal(lastFixtureState.pages.filter(item => item.role === 'beta').length, 1, 'Other Bot browser remains undisturbed');
+  const after = await page.evaluate(id => window.grokbot.captureScreen(id, { persist: false }), ids.alpha); assert(after.ok); assert.notEqual(after.dataUrl, human.dataUrl);
+  fs.writeFileSync(path.join(output, 'cloud-node-manual-frame.png'), Buffer.from(after.dataUrl.split(',')[1], 'base64'));
+  assert((await page.evaluate(({ id, target }) => window.grokbot.screenControl(id, 'release', target), { id: ids.alpha, target: target(after) })).ok);
+  record('Mac 接管一块云屏，旧帧点击被拒，新画面点击实际生效且独立 cookie 与另一 Bot 屏幕保持隔离');
+
+  sequence.push({phase:'manual-takeover-complete',at:Date.now()});
+}
 (async () => {
   assert.notEqual(process.env.OPENBOT_CLOUD_LIVE, '1', 'Paid provider tests require their separate bounded harness');
   nodeToken = privateToken('OPENBOT_CLOUD_TOKEN_FILE'); fixtureToken = privateToken('OPENBOT_CLOUD_FIXTURE_TOKEN_FILE');
@@ -174,6 +196,7 @@ const snapshot = label => page.screenshot({ path: path.join(output, 'cloud-node-
     const approval = await approve('screen_open', ids[role]); assert.equal(approval.hostId, connected.host.id); assert(approval.remote);
   }
   record('主脑派单与两台云端浏览器的逐次授权均经真实 App 审批，批准前没有页面访问');
+  if(manualBeforeSummary){await until(()=>brainRequests.some(item=>item.phase==='summary'),'real results read before manual takeover',60000);await performManual(connected);releaseSummary();}
   const final = await until(async () => {
     const state = await page.evaluate(() => window.grokbot.loadState());
     return state.bots.find(item => item.id === ids.brain).messages.find(item => item.role === 'bot' && item.text.includes('CLOUD_REAL_SUMMARY'));
@@ -198,20 +221,7 @@ const snapshot = label => page.screenshot({ path: path.join(output, 'cloud-node-
   await snapshot('summary'); fs.writeFileSync(path.join(output, 'cloud-node-summary-dom.txt'), clean(await page.locator('body').innerText()));
   record('Mac 主脑通过 tasks_wait 读回两条真实结果并汇总，两个终态事件抵达后不残留执行 Bot 进度');
 
-  const before = await page.evaluate(id => window.grokbot.captureScreen(id, { persist: false }), ids.alpha); assert(before.ok, clean(before));
-  assert.equal(before.hostId, connected.host.id); assert(!('path' in before)); assert(before.dataUrl.startsWith('data:image/png;base64,'));
-  const takeover = await page.evaluate(({ id, target }) => window.grokbot.screenControl(id, 'takeover', target), { id: ids.alpha, target: target(before) }); assert(takeover.ok && takeover.owner === 'human', clean(takeover));
-  const stale = await page.evaluate(({ id, target }) => window.grokbot.actScreen(id, { type: 'click', x: 60, y: 40 }, target), { id: ids.alpha, target: target(before) }); assert.equal(stale.ok, false);
-  assert.equal((await state()).effects.length, 0);
-  const human = await page.evaluate(id => window.grokbot.captureScreen(id, { persist: false }), ids.alpha); assert(human.ok);
-  const clicked = await page.evaluate(({ id, target }) => window.grokbot.actScreen(id, { type: 'click', x: 60, y: 40 }, target), { id: ids.alpha, target: target(human) }); assert(clicked.ok, clean(clicked));
-  await until(async () => (await state()).effects.length === 1, 'one actual cloud page effect'); await sleep(150);
-  lastFixtureState = await state(); assert.equal(lastFixtureState.effects[0].role, 'alpha'); assert.equal(lastFixtureState.effects[0].cookieRole, 'alpha');
-  assert.equal(lastFixtureState.pages.filter(item => item.role === 'beta').length, 1, 'Other Bot browser remains undisturbed');
-  const after = await page.evaluate(id => window.grokbot.captureScreen(id, { persist: false }), ids.alpha); assert(after.ok); assert.notEqual(after.dataUrl, human.dataUrl);
-  fs.writeFileSync(path.join(output, 'cloud-node-manual-frame.png'), Buffer.from(after.dataUrl.split(',')[1], 'base64'));
-  assert((await page.evaluate(({ id, target }) => window.grokbot.screenControl(id, 'release', target), { id: ids.alpha, target: target(after) })).ok);
-  record('Mac 接管一块云屏，旧帧点击被拒，新画面点击实际生效且独立 cookie 与另一 Bot 屏幕保持隔离');
+  if(!manualBeforeSummary)await performManual(connected);
 
   const cancel = await page.evaluate(({ id, run }) => window.grokbot.dispatchTask({ botId: id, title: 'Cloud owned cancel ' + run, mode: 'browser',
     instruction: 'CLOUD_CANCEL_' + run + '_ALPHA 只读取自己的屏幕标题并等待，不点击、不输入。' }), { id: ids.alpha, run }); assert(cancel.ok, clean(cancel));
@@ -223,6 +233,7 @@ const snapshot = label => page.screenshot({ path: path.join(output, 'cloud-node-
   await until(async () => (await state()).requests.some(item => item.held && item.closed), 'cloud node aborts in-flight model request');
   record('Mac 取消传播到实际云节点，停止持久任务并中止模型 HTTP 请求');
 
+  if(manualBeforeSummary)assert(sequence.findIndex(e=>e.phase==='manual-takeover-complete')<sequence.findIndex(e=>e.phase==='brain-summary'));
   const count = (await node('tasks')).tasks.length, modelCount = (await state()).requests.length;
   assert.equal((await page.evaluate(() => window.grokbot.nodeExecutionDisconnect())).connected, false);
   const rejected = await page.evaluate(id => window.grokbot.dispatchTask({ botId: id, title: 'Must not replay', mode: 'browser', instruction: '读取自己的页面，不点击、不输入。' }), ids.beta); assert.equal(rejected.ok, false);
@@ -238,13 +249,14 @@ const snapshot = label => page.screenshot({ path: path.join(output, 'cloud-node-
     toolEvents.push(...await page.evaluate(() => window.__cloudTools || []));
     taskUpdates.push(...await page.evaluate(() => window.__cloudTasks || []));
   } catch (_) {}
+  releaseSummary();
   if (app) await app.close().catch(error => { failure ||= { message: clean(error.message) }; process.exitCode = 1; });
   if (nodeToken) try { finalNodeTasks = (await node('tasks')).tasks.filter(task => task.instruction.includes(run));
     finalAudits = await Promise.all(['alpha', 'beta'].map(role => node('audit?botId=' + ids[role] + '&limit=100'))); } catch (_) {}
   if (fixtureToken) try { lastFixtureState = await state(); } catch (_) {}
   brainFixture.closeAllConnections(); await new Promise(resolve => brainFixture.close(resolve));
   fs.writeFileSync(path.join(output, 'cloud-node-receipt.json'), clean({ version: pkg.version, run, actualBuild, cloudDescription,
-    realProviders: false, paidProviderCalls: 0, environment: 'Actual native Mac Electron App, SSH tunnel, remote Linux Node and Chromium; owned local-to-each-host model protocol fixtures.',
+    manualBeforeSummary, sequence, realProviders: false, paidProviderCalls: 0, environment: 'Actual native Mac Electron App, SSH tunnel, remote Linux Node and Chromium; owned local-to-each-host model protocol fixtures.',
     passed: results.length, totalPlanned: 7, failed: failure ? 1 : 0, results, brainRequests, fixture: lastFixtureState, runtimeErrors,
     nodeTasks: finalNodeTasks, audits: finalAudits, toolEvents, taskUpdates, ...(failure ? { failure } : {}) }) + '\n');
   for (const stream of ['stdout', 'stderr']) fs.writeFileSync(path.join(output, 'cloud-node-' + stream + '.log'), clean(logs.filter(item => item.stream === stream).map(item => item.text).join('')));

@@ -20,6 +20,10 @@ const desktopDir = path.join(owned, 'desktop'), run = crypto.randomBytes(9).toSt
 const ids = { brain: 'wave_brain', alpha: 'wave_scout', beta: 'wave_verify' };
 const nodeUrl = 'http://127.0.0.1:15718', fixtureUrl = 'http://127.0.0.1:15720';
 const remoteNodePort = String(process.env.OPENBOT_CLOUD_LIFECYCLE_REMOTE_PORT || '4718');
+const sshTarget=process.env.OPENBOT_CLOUD_LIFECYCLE_SSH_TARGET||'wave-aliyun';
+const isolatedVM=sshTarget==='openbot-092-ubuntu-test';
+assert(sshTarget==='wave-aliyun'||isolatedVM,'Only previously configured acceptance targets are allowed');
+let fixtureRemoteHost='127.0.0.1';
 assert(/^\d{1,5}$/.test(remoteNodePort) && Number(remoteNodePort) >= 1 && Number(remoteNodePort) <= 65535, 'Invalid lifecycle remote Node port');
 const results = [], events = [], runtimeErrors = [], appLogs = [], tunnels = [], fixtureSnapshots = [], builds = [], ownedTasks = [];
 const timeline = [], sshOperations = [];
@@ -55,9 +59,10 @@ function record(name, detail = {}) { results.push({ name, ok: true, ...detail })
 function mark(phase, detail = {}) { timeline.push({ phase, at: Date.now(), ...detail }); }
 async function startTunnel() {
   assert(!tunnel || tunnel.exited, 'Own tunnel must stop before restart');
+  if(isolatedVM){const {stdout}=await exec('ssh',['-o','BatchMode=yes','-o','StrictHostKeyChecking=yes',sshTarget,"sudo docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' openbot-node"]);fixtureRemoteHost=stdout.trim();assert(/^172\.\d+\.\d+\.\d+$/.test(fixtureRemoteHost),'Owned VM Docker bridge address');}
   const child = spawn('ssh', ['-N', '-T', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-o', 'ControlMaster=no',
     '-o', 'ControlPath=none', '-o', 'ConnectTimeout=10', '-o', 'ExitOnForwardFailure=yes', '-o', 'ServerAliveInterval=10',
-    '-o', 'ServerAliveCountMax=2', '-L', '127.0.0.1:15718:127.0.0.1:' + remoteNodePort, '-L', '127.0.0.1:15720:127.0.0.1:4720', 'wave-aliyun'],
+    '-o', 'ServerAliveCountMax=2', '-L', '127.0.0.1:15718:127.0.0.1:' + remoteNodePort, '-L', '127.0.0.1:15720:'+fixtureRemoteHost+':4720', sshTarget],
     { stdio: ['ignore', 'ignore', 'pipe'] });
   const current = tunnel = { child, pid: child.pid, startedAt: Date.now(), exited: false, stderr: '' };
   tunnels.push(current); child.stderr.on('data', chunk => { current.stderr += clean(String(chunk)); });
@@ -151,15 +156,24 @@ async function waitLeaseSince(start) {
 }
 async function restartOwnedContainer(name) {
   assert(['openbot-node-acceptance', 'openbot-node-fixture'].includes(name), 'Only owned acceptance containers may restart');
-  const { stdout } = await exec('ssh', ['-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', 'wave-aliyun', 'docker', 'restart', name], { timeout: 45000, maxBuffer: 1024 * 1024 });
+  if(isolatedVM&&name==='openbot-node-acceptance'){
+    await exec('ssh',['-o','BatchMode=yes','-o','StrictHostKeyChecking=yes',sshTarget,'sudo','docker','kill','--signal','KILL','openbot-node'],{timeout:15000});
+    await until(async()=>{try{await exec('ssh',['-o','BatchMode=yes','-o','StrictHostKeyChecking=yes',sshTarget,'sudo','docker','inspect','openbot-node'],{timeout:5000});return (await fetch(nodeUrl+'/api/v1/ping',{signal:AbortSignal.timeout(2000)})).ok;}catch{return false;}},'systemd recreates the owned VM Node container',30000);
+    sshOperations.push({operation:'docker kill + systemd recovery',container:'openbot-node',target:sshTarget,at:Date.now()});return;
+  }
+  if(isolatedVM&&name==='openbot-node-fixture'){
+    const command="set -eu\nsudo docker rm -f openbot-node-fixture >/dev/null\nimage=$(sudo docker inspect --format '{{.Image}}' openbot-node)\nsudo docker run -d --name openbot-node-fixture --network container:openbot-node --user 10001:10001 --read-only --cpus 0.5 --memory 256m --pids-limit 64 --cap-drop ALL --security-opt no-new-privileges:true --mount type=bind,src=/var/lib/openbot-acceptance,dst=/fixture,readonly --env OPENBOT_FIXTURE_CONTROL_TOKEN_FILE=/fixture/control-token --env OPENBOT_FIXTURE_HOST=0.0.0.0 --entrypoint node \"$image\" /fixture/fixture.js";
+    await exec('ssh',['-o','BatchMode=yes','-o','StrictHostKeyChecking=yes',sshTarget,command],{timeout:15000});sshOperations.push({operation:'recreate owned fixture in new Node namespace',container:name,target:sshTarget,at:Date.now()});return;
+  }
+  const { stdout } = await exec('ssh', ['-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', sshTarget, ...(isolatedVM?['sudo']:[]), 'docker', 'restart', name], { timeout: 45000, maxBuffer: 1024 * 1024 });
   assert.equal(stdout.trim(), name); sshOperations.push({ operation: 'docker restart', container: name, at: Date.now() });
 }
 (async () => {
   assert.notEqual(process.env.OPENBOT_CLOUD_LIVE, '1', 'Lifecycle tests must not use paid provider profiles');
   nodeToken = token(process.env.OPENBOT_CLOUD_TOKEN_FILE || path.join(privateDir, 'node-token'));
   fixtureToken = token(process.env.OPENBOT_CLOUD_FIXTURE_TOKEN_FILE || path.join(privateDir, 'fixture-token'));
-  const { stdout: sshConfig } = await exec('ssh', ['-G', 'wave-aliyun']);
-  assert(/^hostname 47\.96\.68\.131$/m.test(sshConfig) && /^user root$/m.test(sshConfig) && /^stricthostkeychecking true$/m.test(sshConfig), 'Expected pinned SSH alias');
+  const { stdout: sshConfig } = await exec('ssh', ['-G', sshTarget]);
+  assert((isolatedVM?/^hostname 127\.0\.0\.1$/m.test(sshConfig)&&/^user mac$/m.test(sshConfig):/^hostname 47\.96\.68\.131$/m.test(sshConfig)&&/^user root$/m.test(sshConfig)) && /^stricthostkeychecking true$/m.test(sshConfig), 'Expected pinned SSH alias');
   fs.mkdirSync(output, { recursive: true }); await startTunnel();
   description = await node('describe'); assert(description.available && description.host.platform === 'linux'); assert.equal(description.leaseMs, 30000);
   assert.equal(description.bots.find(bot => bot.id === ids.alpha)?.plan?.apiExecution?.model, 'owned-cloud-alpha');
@@ -190,6 +204,7 @@ async function restartOwnedContainer(name) {
   assert.equal(beforeRestart.requests.length, 2); assert.equal(beforeRestart.effects.length, 0);
   await restartOwnedContainer('openbot-node-acceptance');
   await restartOwnedContainer('openbot-node-fixture');
+  if(isolatedVM){await stopTunnel();await startTunnel();}
   await until(async () => { try { return (await fetch(nodeUrl + '/api/v1/ping', { signal: AbortSignal.timeout(2000) })).ok; } catch (_) { return false; } }, 'Node restarted');
   await until(async () => { try { return (await fetch(fixtureUrl + '/health', { signal: AbortSignal.timeout(2000) })).ok; } catch (_) { return false; } }, 'owned fixture joined fresh network namespace');
   const restarted = await node('describe'); assert.equal(restarted.host.id, description.host.id);
