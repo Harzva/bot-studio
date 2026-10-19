@@ -1,6 +1,16 @@
 # 原生 UI 与内核统一主线
 
-当前唯一正式安装为 **0.10.3 本地预览**：`/Users/mac/Applications/OpenBot.app`。开发树仍为 `native-org-memory-core` / `codex/org-memory-core`；产品冻结 `3cbce1c89d9c280b14f2e3d5e3866cf2bc529c09`，完整运行源码摘要 `37f46f60428e65c0cd20cd24115472c82f99579a6236f449bb1a472f8ca233af`，ASAR字节摘要 `f9e3f32b406a11fc3b9cb60377406ee1f8eadde4d59dfae8831a54865b24f846`，builtAt `2026-10-19T19:53:42.250Z`。完整继承0.10.2组织文字闭环、0.10.1智能体工作空间和0.10.0默认DSH。
+当前唯一正式安装为 **0.10.4 本地预览**：`/Users/mac/Applications/OpenBot.app`。开发入口为 `work/native-agent-workspace-release` / `codex/agent-workspace-release`，产品冻结 `e8d7dfb532a1bb0268f1318662b282c0987c4819`；后续文档合并不改变运行输入。完整运行源码摘要 `0cb22684ad276eed5890dd767a055f1ec5c1bd25bb9804526b644ec3427846bf`，ASAR 字节摘要 `0e7b6decbd198ca4348733e23c50b3ad79dd54378ef685db5b69d21c55aa1b29`，builtAt `2026-10-19T20:01:10.624Z`。
+
+本次窄合智能体工作空间接入、查询与草稿优化及 Kimi 文本输出修复，保留 0.10.3 的离线导入组织身份 guard、0.10.2 组织文字闭环、Meta Profile 与默认 DSH。侧栏底部「智能体工作空间」管理本机 CLI；设置 → 数据与同步 →「工作空间」管理组织文字会话。两个入口的执行范围分别见[智能体说明](agent-workspace.md)与[组织说明](org-workspaces-desktop.md)。准确交付和边界见[集成交付](agent-workspace-integrated.md)与[最终回执](agent-workspace-integrated-verification.json)。
+
+UI 基线 `openbot-native-ui-20261020-workspace-integrated`：72 资源 / 1 inline，保护摘要 `49f48a38601b78261d628b0f6374fdf40478eedb0b1bbdf255d935317efb36b0`。相对组织主线仅工作空间脚本改变，其余 71 资源与内联样式保持。源码/包交互、真实 CLI 和 Luna 视觉复核通过；独立安装终审 **24/24**，原 5 Bot 的全部字段、8 消息、偏好和凭据字节保留。默认资料观察到 5 个安装、0 个绑定，没有替用户接入、查询额度、发任务或初始化组织空间。
+
+默认资料验证实例正常 `exit 0 / signal null` 后，已通过原生普通启动核 canonical URL 和 v0.10.4。终审时观测 PID80849 / parent1 / exact 无参数无 debug，唯一有效精确 ID 注册指向正式路径。开发前继续读工作区 CURRENT、协调日志与 HEAD/WIP；其他候选窄合后重验，不覆盖并行源码。仅本地 Git 与 ad-hoc 预览安装，未公证、推 GitHub、更新公开下载或部署生产服务。下文保留各历史轮次，“当前”仅指相应轮次。
+
+## 历史 0.10.3 离线配置导入补丁
+
+该轮唯一正式安装为 **0.10.3 本地预览**：`/Users/mac/Applications/OpenBot.app`。开发来源树为 `native-org-memory-core` / `codex/org-memory-core`；产品冻结 `3cbce1c89d9c280b14f2e3d5e3866cf2bc529c09`，完整运行源码摘要 `37f46f60428e65c0cd20cd24115472c82f99579a6236f449bb1a472f8ca233af`，ASAR字节摘要 `f9e3f32b406a11fc3b9cb60377406ee1f8eadde4d59dfae8831a54865b24f846`，builtAt `2026-10-19T19:53:42.250Z`。完整继承0.10.2组织文字闭环、0.10.1智能体工作空间和0.10.0默认DSH。
 
 本补丁修复离线 `import-profile` 未经过组织身份预检的问题：预览和提交前复用已有guard，组织初始化后拒绝更换主Bot或丢失空间成员；合法 `--keep-primary` 导入继续保留原资料。3份遗漏说明已修正，配置迁移不冒称完整组织/环境迁移。用法见[Meta Profile](meta-profile.md)，最终交付见[补丁回执](org-profile-closeout-verification.json)。
 
@@ -18,7 +28,7 @@
 
 每次开工先读工作区 `OPENBOT-CURRENT.md`、核实际 App、Git HEAD/WIP 和文件所有权。其他树的已提交优化按窄范围合流并重验；不能以旧候选整树覆盖此组合。此次仅本地安装与 Git，未推公开下载或部署生产服务；ad-hoc 包未经公证。下文保留历次谱系，历史“当前”只指对应条目的日期。
 
-本轮集成候选在此正式组织主线上合入智能体工作空间优化与 Kimi 文本修复，保留全部组织/DSH/Meta 与原生72资源；正在重新验收源码与实际包。候选和正式安装分别核对，最终推广前纳入当前 ORG-PROFILE 补丁，不以旧0.10.1树覆盖。
+此后在组织主线上窄合智能体工作空间优化与 Kimi 文本修复，并纳入 ORG-PROFILE 补丁，已完成本文顶部所列 0.10.4 集成交付；全部组织/DSH/Meta 与原生 72 资源保持完整谱系。
 
 ## 历史 0.10.0 DSH 主线
 
