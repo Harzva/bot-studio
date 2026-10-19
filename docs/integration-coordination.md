@@ -371,3 +371,8 @@ Mac原生主线功能7b01894，sourceSHA c0d96f2293c3a383a0e3692a98664ee3005a5f5
 ## CHAT-APPEARANCE + OPEN-SOURCE 开工（2026-10-19）
 
 从最新原生主线16878d8/实际安装c0d96f继续，开工clean且UI guard通过。用户授权聊天导航左右位置、顶部选中Bot头像放大、主Bot更突出，并在完成后开源。root独占renderer/index.html与openbot-chat-layout.js、src/store.js、脚本/基线/构建交付；Luna限chat-layout.css/settings.css/必要新switcher CSS与真实视觉；test worker只新chat-appearance.e2e.js；public_readiness只开源文档/只读远程与凭据审计，不发布。保持WorkBuddy Android/Hub/其他右栏WIP，不改权限或自动执行。新证据/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-avatar-position；最终先实际包验收、canonical覆盖保留数据，再发布经检查的公开源码，不直接推未审私有历史。
+
+
+### 0.9.3交付与开源完成
+
+功能e422438/实际App a0d26c18已覆盖canonical；public main bd0aa7e9c2808afe0d3101433744ab8355ea8959 / tree 91fa60e982af1bfd2725172d905e0d4ec5062091、v0.9.3预览已发布，CI通过。root/Luna/新测试/公有文档切片完成释放，WorkBuddy Android/Hub/其他右栏WIP未改。下一公开贡献从远程main开始，私有N保留操作日志，不推该完整历史。完整交接docs/chat-appearance-verification.json。

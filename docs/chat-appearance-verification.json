@@ -1,0 +1,312 @@
+{
+  "schema": 1,
+  "status": "installed-verified-source-and-preview-published",
+  "verifiedAt": "2026-10-19T14:42:51.941Z",
+  "version": "0.9.3",
+  "nativeCodeCommit": "e422438cea02ae47d7748e4f3908475ca76342e4",
+  "publicCommit": "bd0aa7e9c2808afe0d3101433744ab8355ea8959",
+  "publicTree": "91fa60e982af1bfd2725172d905e0d4ec5062091",
+  "publicParent": "6d0f0732dfde02723d3fede4a68c131f706a3145",
+  "sourceSha256": "a0d26c180d91c752946ea5573174062c2c1a180bf8acc5c65a4e73bb96beb69b",
+  "builtAt": "2026-10-19T14:21:09.149Z",
+  "uiBaseline": {
+    "ok": true,
+    "schema": 1,
+    "id": "openbot-native-ui-20261019-chat-appearance",
+    "uiSourceCommit": "16878d83e57ced295a926881301268cb0e42460c",
+    "kernelSourceCommit": "b421d7fe951be878a0dc5c36244b0ede1b35930d",
+    "installedSourceSha256": "c0d96f2293c3a383a0e3692a98664ee3005a5f57a334fe6e7b4f44a5e6428c85",
+    "protectedFiles": 35,
+    "inlineStyleBlocks": 1,
+    "protectedSha256": "faf39146b41379bad9bc1f778c1ea8e1cb305041f0e397654074dbaef5b66121"
+  },
+  "productionSha256": "455a8706bcc1a41f141e559821a3d1aa5c3fd21a172ae60d0eb90c517c74c5c2",
+  "dependencyCount": 88,
+  "app": "/Users/mac/Applications/OpenBot.app",
+  "candidateApp": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-avatar-position/artifacts/OpenBot-darwin-arm64/OpenBot.app",
+  "dmg": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-avatar-position/artifacts/OpenBot-0.9.3-e422438-arm64.dmg",
+  "dmgSha256": "946c36a8167bf42eb77d8e6f03f5036c6e8035edb64492f9795e893ec2328284",
+  "signature": "ad-hoc; not notarized",
+  "evidenceRoot": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-avatar-position",
+  "features": {
+    "historyPlacement": "Settings General Chat navigation left/right, persisted through Store and cold restart; runtime snapshots keep local preference",
+    "avatarSwitcher": "Top of ordinary chat, primary first and larger; selected Bot enlarged, keyboard switch; same Bot identity and memory",
+    "jarvis": "Only primary identity, larger main avatar; workers remain in workspace",
+    "geometry": "Preview faces inward, directory and rail clamp to visible chat; 1024 workspace uses header second row"
+  },
+  "checks": [
+    {
+      "name": "source-appearance",
+      "passed": 21,
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-avatar-position/appearance-source/chat-appearance-verification.json",
+      "scope": "before final UI baseline metadata approval; same final functional CSS/JS"
+    },
+    {
+      "name": "source-history",
+      "passed": 22,
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-avatar-position/history-source/chat-history-navigation-verification.json"
+    },
+    {
+      "name": "source-apps",
+      "passed": 17,
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-avatar-position/apps-source/app-connections-verification.json"
+    },
+    {
+      "name": "source-native",
+      "passed": 31,
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-avatar-position/native-source/native-ui-verification.json"
+    },
+    {
+      "name": "packaged-appearance",
+      "passed": 21,
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-avatar-position/appearance-packaged/chat-appearance-verification.json"
+    },
+    {
+      "name": "packaged-native",
+      "passed": 31,
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-avatar-position/native-packaged/native-ui-verification.json"
+    },
+    {
+      "name": "packaged-upgrade",
+      "passed": 8,
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-avatar-position/upgrade-packaged/upgrade-receipt.json"
+    },
+    {
+      "name": "public-source-core",
+      "passed": 928,
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-avatar-position/public-validation/core.json"
+    },
+    {
+      "name": "UI-guard-unit",
+      "passed": 13,
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-avatar-position/guard.json"
+    },
+    {
+      "name": "release",
+      "ok": true,
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-avatar-position/release-verification.json"
+    }
+  ],
+  "countsAreNotAdditive": true,
+  "publicSourceValidation": {
+    "freshDependencyInstall": {
+      "command": [
+        "npm",
+        "ci",
+        "--no-audit",
+        "--no-fund"
+      ],
+      "cwd": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-avatar-position/public-source",
+      "env": {
+        "DEVELOPER_DIR": "/Library/Developer/CommandLineTools"
+      },
+      "exitCode": 0,
+      "packagesInstalled": 133,
+      "npmReportedDuration": "3s",
+      "capture": "exact stdout/stderr copied from completed exec tool transcript; not a rerun"
+    },
+    "core": {
+      "command": [
+        "npm",
+        "test"
+      ],
+      "cwd": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-avatar-position/public-source",
+      "env": {
+        "DEVELOPER_DIR": "/Library/Developer/CommandLineTools",
+        "OPENBOT_and_GROKBOT_variables": "removed"
+      },
+      "exitCode": 0,
+      "durationSeconds": 41.729,
+      "passed": 928
+    },
+    "uiBaselineCheck": {
+      "command": [
+        "npm",
+        "run",
+        "check:ui-baseline"
+      ],
+      "cwd": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-avatar-position/public-source",
+      "env": {
+        "DEVELOPER_DIR": "/Library/Developer/CommandLineTools",
+        "OPENBOT_and_GROKBOT_variables": "removed"
+      },
+      "exitCode": 0,
+      "durationSeconds": 0.174
+    },
+    "uiBaselineUnit": {
+      "command": [
+        "npm",
+        "run",
+        "test:ui-baseline"
+      ],
+      "cwd": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-avatar-position/public-source",
+      "env": {
+        "DEVELOPER_DIR": "/Library/Developer/CommandLineTools",
+        "OPENBOT_and_GROKBOT_variables": "removed"
+      },
+      "exitCode": 0,
+      "durationSeconds": 0.837,
+      "passed": 13
+    },
+    "runtimeWorkflow": "YAML syntax/6 steps parsed; exact commands validated locally; GitHub job has not run",
+    "node": "v22.22.3",
+    "platform": "darwin",
+    "actualPackageScope": "Parent owns actual packaged and installed App checks; these checks apply to public source tree only"
+  },
+  "visualReview": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-avatar-position/appearance-packaged/packaged-visual-review.md",
+  "installation": {
+    "ok": true,
+    "installedApp": "/Users/mac/Applications/OpenBot.app",
+    "backupDirectory": "/Users/mac/Library/Application Support/OpenBot Backups/20261019222914",
+    "rollbackBundle": "/Users/mac/Library/Application Support/OpenBot Backups/20261019222914/OpenBot-old.bundle",
+    "delivery": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-avatar-position/artifacts/OpenBot-0.9.3-e422438-arm64.dmg",
+    "version": "0.9.3",
+    "builtAt": "2026-10-19T14:21:09.149Z",
+    "sourceSha256": "a0d26c180d91c752946ea5573174062c2c1a180bf8acc5c65a4e73bb96beb69b",
+    "asarSha256": "b85949ff46e45d3623cd0a0aeb84678a8c9a05bf9640d1440ffb16b39ffcaab8",
+    "normalQuit": true,
+    "shutdownMethod": "native menu request then normal Cmd+Q from chat",
+    "canonicalStoppedBeforeReplacement": true,
+    "taskCountAtPreflight": 0,
+    "activeTasksAtPreflight": 0,
+    "runtimeVerification": "passed with actual original default home",
+    "previousBundleRemovedAfterRuntimeProof": true,
+    "previousAppArchiveRetained": true,
+    "originalBotCount": 5,
+    "originalMessageCount": 6,
+    "allOriginalBotFieldsRetained": true,
+    "credentialFileBytesRetained": true,
+    "displayPreferenceRetained": true,
+    "historyPositionPreferenceRetained": true,
+    "headerAvatarSwitcherVerified": true,
+    "rendererErrors": 0,
+    "runtimeEvidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-avatar-position/installed-runtime-verification.json",
+    "normalLaunchAudit": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-avatar-position/independent-final-audit.json",
+    "mainProcesses": [
+      {
+        "pid": 29544,
+        "ppid": 1,
+        "command": "/Users/mac/Applications/OpenBot.app/Contents/MacOS/OpenBot",
+        "canonical": true,
+        "debugFlags": false
+      }
+    ],
+    "effectiveLaunchServicesPaths": [
+      "/Users/mac/Applications/OpenBot.app"
+    ]
+  },
+  "publication": {
+    "ok": true,
+    "repository": "Harzva/openbot",
+    "publicUrl": "https://github.com/Harzva/openbot",
+    "publicCommit": "bd0aa7e9c2808afe0d3101433744ab8355ea8959",
+    "publicTree": "91fa60e982af1bfd2725172d905e0d4ec5062091",
+    "publicParent": "6d0f0732dfde02723d3fede4a68c131f706a3145",
+    "nativeCodeCommit": "e422438cea02ae47d7748e4f3908475ca76342e4",
+    "sourceSha256": "a0d26c180d91c752946ea5573174062c2c1a180bf8acc5c65a4e73bb96beb69b",
+    "allPublicTreeContentAndModesMatchLocalTestedSnapshot": true,
+    "privateHistoryPushed": false,
+    "forceUsed": false,
+    "mainReadbackMatched": true,
+    "transport": "Harzva authenticated GitHub GraphQL blobs then REST full tree preserving file modes",
+    "newExecutableModesRetained": 4,
+    "release": {
+      "ok": true,
+      "tag": "v0.9.3",
+      "url": "https://github.com/Harzva/openbot/releases/tag/v0.9.3",
+      "publishedAt": "2026-10-19T14:39:24Z",
+      "draft": false,
+      "prerelease": true,
+      "targetCommit": "bd0aa7e9c2808afe0d3101433744ab8355ea8959",
+      "tagRefMatchesPublicCommit": true,
+      "sourceSha256": "a0d26c180d91c752946ea5573174062c2c1a180bf8acc5c65a4e73bb96beb69b",
+      "assets": [
+        {
+          "name": "OpenBot-0.9.3-arm64.dmg",
+          "bytes": 162043044,
+          "sha256": "946c36a8167bf42eb77d8e6f03f5036c6e8035edb64492f9795e893ec2328284",
+          "githubDigestVerified": true,
+          "download": "https://github.com/Harzva/openbot/releases/download/v0.9.3/OpenBot-0.9.3-arm64.dmg"
+        },
+        {
+          "name": "OpenBot-0.9.3-build.json",
+          "bytes": 918,
+          "sha256": "69ac08cfdadfb4d6c94ecafe5185abe336cd4ab4b688231e34d5b807873f351d",
+          "githubDigestVerified": true,
+          "download": "https://github.com/Harzva/openbot/releases/download/v0.9.3/OpenBot-0.9.3-build.json"
+        },
+        {
+          "name": "SHA256SUMS",
+          "bytes": 181,
+          "sha256": "c205aa1472467ae808c078da156263c423c9c05f58eec5c501bcbbbbce73045a",
+          "githubDigestVerified": true,
+          "download": "https://github.com/Harzva/openbot/releases/download/v0.9.3/SHA256SUMS"
+        }
+      ],
+      "previousTagsAndReleasesUnchanged": true,
+      "assetsVerifiedBeforePublicRelease": true,
+      "postPublicationAssetUrlsReRead": true
+    },
+    "ci": {
+      "name": "Runtime core",
+      "id": 39270267672,
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/Harzva/openbot/actions/runs/39270267672"
+    },
+    "privateInternalHistoryPushed": false,
+    "publicSourceLocalValidationCommit": "3d5383d1e7813ecc838a920c7a6c598028e387b0",
+    "validatedTreeMatchesPublishedTree": true,
+    "preservedRemoteFileCount": 50,
+    "independentPublicAudit": {
+      "ok": true,
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-avatar-position/github-independent-public-audit.json",
+      "passedChecks": 12,
+      "fullPublicBlobTreeAndModesMatch": true,
+      "runtimeFiles": 118,
+      "previousTagRetained": true,
+      "releaseAssetDigestsAndStableUrlsVerified": true,
+      "ciOnFinalPublicCommit": true
+    }
+  },
+  "corrections": [
+    {
+      "issue": "First native menu quit observation expired after45s",
+      "resolution": "No replacement then; normal Cmd+Q from chat completed, process absence checked; no force termination",
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-avatar-position/normal-quit.json"
+    },
+    {
+      "issue": "Runner label installation reused installation.json filename after successful replacement",
+      "resolution": "Preserved runner metadata separately, restored exact receipt from full successful installation.log; failed runtime read happened before app launch; second actual runtime validation passed; no reinstall",
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-avatar-position/receipt-runner-correction.json"
+    },
+    {
+      "issue": "GitHub.com HTTPS Git transport unreachable and REST core quota temporarily exhausted",
+      "resolution": "Authenticated Harzva GraphQL uploaded approved public blobs; after quota reset REST full tree preserved all modes, exact tree verified, nonforce main advance. Connector account was read-only and not used to publish; no new credentials/permissions or system SSH config",
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-avatar-position/github-publication.json"
+    },
+    {
+      "issue": "GraphQL FileAddition new scripts lacked executable bit",
+      "resolution": "Never advanced main to that tree; built full REST tree with all original modes, exact91fa60e tree matched tested snapshot; removed only own temporary staging ref",
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-avatar-position/github-staging-cleanup.json"
+    },
+    {
+      "issue": "Draft asset URLs differ after release publication",
+      "resolution": "Read public v0.9.3 URLs again and rechecked all three GitHub SHA256 digests before final receipt",
+      "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-avatar-position/github-release-verification.json"
+    }
+  ],
+  "limitations": [
+    "0.9.3 preview, ad-hoc signed Mac arm64; not notarized or 1.0 stable",
+    "Chat reading position remains session UI memory, not cold-restart persisted reading offsets; placement preference is persisted",
+    "No new per-Bot or cold-restart draft persistence",
+    "Weixin/Feishu require self-hosted adapters; no claimed native OAuth or already connected account",
+    "Computer Use remains browser-scoped; production Node and Weixin service were not deployed here",
+    "Frozen experimental Android stays separate; WorkBuddy Android/Hub/right workspace WIP not imported",
+    "Preserved website/Pages may describe previous UI, separately scoped follow-up",
+    "Native OS traffic-light pixels excluded from CDP screenshots, geometry checked separately"
+  ],
+  "workBuddyWipChanged": false,
+  "githubPublished": true,
+  "next": "Continue authoritative native mainline. Public main is bd0aa7e; validation checkout3d5383 is metadata-different sibling with exact same tree; never force-push it or private operational history. Start future public contribution branches from latest public main."
+}

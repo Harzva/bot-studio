@@ -69,21 +69,24 @@ WorkBuddy 冻结点之后的安卓提交与未提交修改留在其分支，按�
 不能把上一轮整合树当成最新入口。最终候选未替换当前正在运行的安装 App。
 
 
-## 当前安装状态
+## 当前安装与开源状态
 
-2026-10-19已覆盖唯一正式入口 `/Users/mac/Applications/OpenBot.app`。
-当前代码 `7b01894236ac1152cbf9655922f8caceba94754b`、sourceSHA
-`c0d96f2293c3a383a0e3692a98664ee3005a5f57a334fe6e7b4f44a5e6428c85`，
-builtAt `2026-10-19T13:58:52.244Z`。Codex式聊天刻度与问答预览、阅读位置保护及
-原生设置“应用连接”已实际安装。主脑模式隐藏Bot左栏，普通模式仍保留导航；
-没有把用户已切换的模式强制改回。原数据保留，实际包和运行见
-[最新回执](chat-history-apps-verification.json)。
+2026-10-19已覆盖唯一正式入口 `/Users/mac/Applications/OpenBot.app`，版本0.9.3，
+builtAt `2026-10-19T14:21:09.149Z`，功能提交 `e422438cea02ae47d7748e4f3908475ca76342e4`，sourceSHA
+`a0d26c180d91c752946ea5573174062c2c1a180bf8acc5c65a4e73bb96beb69b`。顶部Bot头像可切换、选中放大、主Bot更突出，
+贾维斯只显示主脑大头像。聊天刻度在设置常规中选左/右并跨重启保留，
+原工作区和原身份/对话/凭据保留。实际安装与公开交付见
+[最新回执](chat-appearance-verification.json)。
 
-UI基线 `openbot-native-ui-20261019-chat-navigation-apps`，保护摘要 `e414616b…`；
-明确审查4个保护文件，其他31个及inline样式不变。干净起点 `a3f40fb` 和冻结内核
-`b421d7f` 的谱系保留。构建树 `work/native-chat-history` 固定7b01894，最终产物在
-`work/native-mainline-evidence/20261019-chat-history/artifacts-r2/`；首包feb9749在最后
-草稿保护补丁前，仅保留为已作废候选证据。日常开发始终回本原生主线。
+公共仓库 [Harzva/openbot](https://github.com/Harzva/openbot) 的main为
+`bd0aa7e9c2808afe0d3101433744ab8355ea8959`，公开树 `91fa60e982af1bfd2725172d905e0d4ec5062091`
+与独立安装/测试的public-source本地tree完全相同，runtime源码摘要与App一致。
+[0.9.3预览下载](https://github.com/Harzva/openbot/releases/tag/v0.9.3)已发布，3附件GitHub摘要逐项相符，
+[Runtime core CI](https://github.com/Harzva/openbot/actions/runs/39270267672)通过。MIT、README、贡献、安全与SOURCE说明已完善；
+保留原网站/Pages/历史releases，不推内部操作历史。下一公开贡献从公共main开始，
+不能强推本地验证提交3d5383或本私有完整分支。
 
-[上轮贾维斯回执](jarvis-sidebar-verification.json)与[此前安装回执](installed-desktop-verification.json)
-保留历史事实。后续不根据版本号/忽略dist猜最新，不覆盖WorkBuddy Android/Hub/其他右栏WIP。
+UI基线openbot-native-ui-20261019-chat-appearance，保护摘要faf39146…；
+仅3个经视觉与行为审核的保护资源变化，其他32和inline样式保留。
+构建树work/native-avatar-position固定e422438，证据work/native-mainline-evidence/20261019-avatar-position。
+历史0.9.2回执保留当时事实；WorkBuddy Android/Hub/其他右栏WIP未合并/改动。

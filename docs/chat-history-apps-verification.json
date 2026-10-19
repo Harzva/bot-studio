@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "status": "installed-verified-and-running",
+  "status": "historical-installation-superseded",
   "verifiedAt": "2026-10-19T14:05:26.963Z",
   "codeCommit": "7b01894236ac1152cbf9655922f8caceba94754b",
   "version": "0.9.2",
@@ -204,5 +204,6 @@
     "historicalDisabledCount": 1,
     "candidatesUnregisteredAndPreserved": true,
     "installedSourceFilesVerified": 116
-  }
+  },
+  "supersededBy": "chat-appearance-verification.json"
 }

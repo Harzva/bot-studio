@@ -1027,3 +1027,16 @@ v22.22.3。两次被拦的启动不计作测试通过。
 - 明确审核3保护文件chat-layout JS/CSS与settings CSS，其余32及inline样式不变；新IDopenbot-native-ui-20261019-chat-appearance，保护摘要faf39146b41379bad9bc1f778c1ea8e1cb305041f0e397654074dbaef5b66121，uiSourceCommit16878d8为干净起点、安装来源c0d96f，冻结内核b421d7f不换谱系。
 - 用户授权完成后开源。public_readiness审计已有PUBLIC Harzva/openbot，main6d0f/package0.0.12与native分歧；已有v0.9.2标签，故新版本0.9.3预览，不覆盖旧tag。tracked快照与222可达提交/1939blob未发现高置信实际密钥，内部本机日志/生产部署收据仍须排除；准备在最新远程main上发布完整受测native快照，保留原站点/Pages/历史releases，不推内部123历史、不force。README/贡献与SECURITY已准备。当前尚未发布或替换App，不动WorkBuddy Android/Hub/右栏WIP。
 - E=/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-avatar-position；失败/范围和后续真实包、安装、公有树验证分别记账。
+
+
+## 2026-10-19：0.9.3完成、覆盖安装并开源发布（CHAT-APPEARANCE-PUBLIC）
+
+- 冻结e422438，builtAt2026-10-19T14:21:09.149Z，sourceSHA a0d26c180d91c752946ea5573174062c2c1a180bf8acc5c65a4e73bb96beb69b；UI baseline chat-appearance/faf39146…，仅3保护资源变化、其他32与inline样式保持。最终App21/31/8及release通过；source21/22/17/31与guard13分别留档，不相加；公开源码fresh npm ci、core928、guard13通过，实际GitHub Runtime core run39270267672 success。Luna复核实际包头像/左右/1024/Jarvis亮暗关键图，fixture截图1张供公有README。
+- 同一canonical覆盖0.9.3，完整私有备份/Users/mac/Library/Application Support/OpenBot Backups/20261019222914、旧App ZIP验证保留；真实默认home5Bot/6消息、原字段/凭据/模式和当前选择保留，顶部头像/Apps/工作区可用、renderer异常0。11项独立安装终审全过，普通PID29544/parent1/无debug，唯一正式安装与有效注册。旧bundle仅运行验证后移除，验收候选注销并保留。
+- 第一次原生菜单退出45秒观察未结束，未替换；正常Cmd+Q完成后验证进程停止，无强杀。安装runner命名误覆盖自己的installation.json结果文件，完整stdout恢复原记录且runner元数据另存；第一次runtime在启动App前读记录失败，修正后真实验收通过，没有重复安装或更改用户内容。全部错误原件保留。
+- 已公开main bd0aa7e9c2808afe0d3101433744ab8355ea8959，parent6d0f0732dfde02723d3fede4a68c131f706a3145、tree91fa60e982af1bfd2725172d905e0d4ec5062091精确匹配独立受测公有快照（本地3d5383只metadata不同）。430公有tracked文件，50个原website/Pages/history release文件逐SHA保持，内部日志/安装收据/用户配置/本机证书排除，不推内部123提交历史、不force；冻结Android为实验，WorkBuddy WIP未搬。README/CONTRIBUTING/SECURITY/SOURCE与CI可供GitHub协作。
+- Git HTTPS超时、REST额度0期间用Harzva现有GraphQL上传312个公开blob；新的4个shell mode不能从GraphQL设置，故先仅在自有staging branch准备，REST恢复后全tree按mode构建、精确tree匹配才非force推进main。独立账号connector仅只读，未用它发布；SSH443只用官方指纹验证的临时knownhosts测试而无可用授权，没加凭据/系统配置。仅清理自己临时staging ref。
+- https://github.com/Harzva/openbot/releases/tag/v0.9.3 已公开，prerelease=true、draft=false，tag精确指向public main；3附件先以GitHub服务器SHA256逐项比对本地，再发布并回读v0.9.3最终下载URL。DMG SHA 946c36a8167bf42eb77d8e6f03f5036c6e8035edb64492f9795e893ec2328284；旧v0.9.2和所有历史tag/releases保持。源码/包/App/GitHub分别验收，非1.0正式/未公证，不宣称云Node/微信/移动端生产升级。
+- 完整回执docs/chat-appearance-verification.json；原始证据/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-avatar-position。后续沿本原生主线，公有贡献从最新公共main分支，勿强推3d5383验证提交或内部私有日志历史。当前功能/新测试/CSS/开源切片所有权释放，WorkBuddy Android/Hub/其他右栏继续其任务。
+
+- 独立公有交付终审12项全过：main/tag bd0aa7e、430 blob path/SHA/mode与已测公有tree全等，4个新shell100755，118个runtime输入a0d26c18；原50站点/Pages/历史文件与旧v0.9.2 tag不变。3附件GitHub SHA256及最终v0.9.3下载URL相符，CI在最终bd0 main上success。E/github-independent-public-audit.json为最终回读，不用草稿URL或本地commit冒充公网。
