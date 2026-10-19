@@ -12,7 +12,7 @@ function fingerprint(base = root) {
       fs.readdirSync(p).sort().forEach((child) => visit(name + '/' + child));
     } else files[name] = hash(fs.readFileSync(p));
   };
-  ['main.js', 'preload.js', 'package.json', 'package-lock.json', 'LICENSE', 'THIRD_PARTY_LICENSES.txt', 'src', 'renderer', 'node'].forEach(visit);
+  ['main.js', 'preload.js', 'package.json', 'package-lock.json', 'LICENSE', 'THIRD_PARTY_LICENSES.txt', 'src', 'renderer', 'node', 'cloud-resources'].forEach(visit);
   return { files, sourceSha256: hash(JSON.stringify(files)) };
 }
 

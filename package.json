@@ -1,7 +1,7 @@
 {
   "name": "openbot",
   "productName": "OpenBot",
-  "version": "0.9.1",
+  "version": "0.9.2",
   "description": "OpenBot - local AI bots, private workspaces and task execution",
   "main": "main.js",
   "license": "MIT",
@@ -38,7 +38,8 @@
     "test:brain-state": "node --test test/brain-state.test.js",
     "test:node-execution": "node test/node-execution.test.js",
     "test:node-browser": "node test/node-browser-window.test.js",
-    "test:remote-node": "node test/remote-node.e2e.js"
+    "test:remote-node": "node test/remote-node.e2e.js",
+    "test:cloud-onboarding": "node --test test/cloud-onboarding.test.js && python3 test/cloud-installer.test.py"
   },
   "devDependencies": {
     "@electron/packager": "^20.3.0",

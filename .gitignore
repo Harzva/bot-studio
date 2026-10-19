@@ -10,3 +10,5 @@ build-info.json
 !.env.example
 coverage/
 verification/
+
+__pycache__/

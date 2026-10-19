@@ -33,6 +33,7 @@ const fleetLib = require('./src/fleet');
 const { Vault } = require('./src/vault');
 const { NodeClient } = require('./src/remote');
 const { RemoteExecution } = require('./src/remote-execution');
+const { CloudOnboarding } = require('./src/cloud-onboarding');
 const tailscale = require('./src/tailscale');
 const os = require('os');
 
@@ -47,6 +48,7 @@ let screenManager = null;
 let executionHost = null;
 let board = null;
 let remoteExecution = null;
+let cloudOnboarding = null;
 let agentRuntime = null;
 let toolHistory = null;
 let actionLedger = null;
@@ -1063,7 +1065,60 @@ function getVault() {
 }
 
 function nodeClient(override) {
+  if (!override && cloudOnboarding) cloudOnboarding.guard(config.nodeConfig().url);
   return new NodeClient({ ...config.nodeConfig(override), timeout: 6000 });
+}
+
+function cloudChoices() {
+  return currentState.bots.map(bot => {
+    try {
+      const api = botApiSettings(bot, config.effective(bot.providerId));
+      return { id:bot.id, name:bot.name, model:api.model, harness:agentDriver.describeAgentDriver(bot.harness).id,
+        available:!bot.agent?.id && bot.toolsEnabled===true && !!api.apiKey && !!api.model };
+    } catch (_) { return { id:bot.id, name:bot.name, available:false }; }
+  });
+}
+function cloudMaterial(ids) {
+  const profiles=[], bots=[];
+  for (const id of ids) {
+    const bot=currentState.bots.find(b=>b.id===id);
+    if (!bot || bot.agent?.id || bot.toolsEnabled!==true) throw new Error('先为所选执行 Bot 配置模型并开启工具');
+    if (board.list().some(t=>t.botId===id && ['queued','running'].includes(t.status))) throw new Error('所选 Bot 仍有任务，请先停止或等待');
+    const api=botApiSettings(bot,config.effective(bot.providerId));
+    if (!api.apiKey || !api.model) throw new Error('所选 Bot 缺少模型或 API 凭据');
+    const providerId='cloud_'+crypto.createHash('sha256').update(id).digest('hex').slice(0,20);
+    profiles.push({id:providerId,name:bot.name,baseUrl:api.baseUrl,apiKey:api.apiKey,model:api.model});
+    bots.push({id:bot.id,name:bot.name,avatar:bot.avatar,color:bot.color,persona:bot.persona || '',model:api.model,providerId,
+      harness:agentDriver.describeAgentDriver(bot.harness).id,temperature:api.temperature,toolsEnabled:true,executionLocation:'local',agent:null,
+      messages:[],files:[],skills:[],channels:{},memory:{profile:'',journal:[]}});
+  }
+  return {bots:{version:3,bots,activeId:bots[0].id,primaryBotId:bots[0].id,orgMinimal:false,shared:{files:[],skills:[]}},
+    config:{profiles,activeProfileId:profiles[0].id}};
+}
+async function cloudConnect(result) {
+  if (board.list().some(t=>t.executorKind==='remote' && (['queued','running'].includes(t.status)||t.remoteCancelPending||['sending','unknown'].includes(t.remoteSubmission)) && t.remoteExecution?.hostId!==result.hostId)) return {ok:false,message:'原节点仍有执行或待核查任务，请先连接原节点处理后再切换'};
+  for (const remote of result.bots) {
+    const local=currentState.bots.find(b=>b.id===remote.id);
+    if (local?.nodeHostId && local.nodeHostId!==result.hostId) return {ok:false,message:'同 ID Bot 已绑定另一节点，未覆盖身份'};
+    if (board.list().some(t=>t.botId===remote.id && t.executorKind!=='remote' && ['queued','running'].includes(t.status))) return {ok:false,message:'所选 Bot 仍有任务，请先停止或等待'};
+  }
+  const saved=config.setNode({url:result.url,token:result.token});if(saved.ok===false)return saved;
+  try { await remoteExecution.connect(); } catch(error) { return {ok:false,message:'连接已保存；执行会话未建立：'+error.message}; }
+  const next=JSON.parse(JSON.stringify(currentState));
+  for (const remote of result.bots) {
+    let bot=next.bots.find(b=>b.id===remote.id);
+    if (!bot) {
+      bot={id:remote.id,name:remote.name,avatar:'orbit',color:'#075BFF',persona:'云端执行 Bot，使用节点自己的模型与权限。',
+        providerId:'node_unconfigured_'+crypto.createHash('sha256').update(remote.id).digest('hex').slice(0,16),model:'',agent:null,
+        messages:[],files:[],skills:[],channels:{},memory:{profile:'',journal:[]}};
+      next.bots.push(bot);
+    }
+    bot.executionLocation='node';bot.nodeHostId=result.hostId;bot.toolsEnabled=remote.toolsEnabled===true;
+  }
+  const applied=applyImportedState(next);
+  if (!applied.ok) { await remoteExecution.disconnect(); return applied; }
+  sendWorkbench('state:changed',currentState);
+  return {ok:true};
 }
 
 function fleetBundle(mode) {
@@ -1401,6 +1456,23 @@ function registerIpc() {
   });
 
   /* ---------- 云上节点：24 小时值守 / 多端接入 ---------- */
+  const cloudHandle = fn => async (_e, req) => {
+    try { assertExecutionOpen(); return await fn(req || {}); }
+    catch(error) {
+      let message=String(error.message || '云端操作没有完成');
+      const hidden=[config.nodeConfig().token,...(config.data.profiles || []).map(p=>p.apiKey),config.data.apiKey].filter(Boolean);
+      for(const value of hidden)for(const secret of [String(value),encodeURIComponent(String(value))])message=message.split(secret).join('[redacted]');
+      return {ok:false,code:error.code || 'CLOUD_SETUP_FAILED',message};
+    }
+  };
+  handle('cloud:choices', cloudHandle(() => cloudOnboarding.choices()));
+  handle('cloud:inspect', cloudHandle(req => cloudOnboarding.inspect(req)));
+  handle('cloud:prepare', cloudHandle(req => cloudOnboarding.prepare(req)));
+  handle('cloud:deploy', cloudHandle(req => cloudOnboarding.deploy(req)));
+  handle('cloud:tunnel', cloudHandle(req => cloudOnboarding.startTunnel(req.target)));
+  handle('cloud:review', cloudHandle(req => cloudOnboarding.review(req)));
+  handle('cloud:finish', cloudHandle(req => cloudOnboarding.finish(req)));
+  handle('cloud:cancel', cloudHandle(() => cloudOnboarding.cancel()));
   handle('node:get', () => config.nodeView());
 
   handle('node:set', async (_e, patch) => {
@@ -2268,7 +2340,7 @@ app.whenReady().then(() => {
     }
   });
   board.load(readTasks());
-  remoteExecution = new RemoteExecution({ getClient: () => nodeClient(), getTasks: () => board.list(), saveTasks: () => board.save(),
+  remoteExecution = new RemoteExecution({ getClient: () => nodeClient(), getBotHost:id=>currentState.bots.find(b=>b.id===id)?.nodeHostId || '', getTasks: () => board.list(), saveTasks: () => board.save(),
     onEvent: (channel, payload) => {
       if (channel === 'screen:update') {
         const items = Array.isArray(payload.screens) ? payload.screens : [payload.screen || payload];
@@ -2276,6 +2348,12 @@ app.whenReady().then(() => {
       } else if (isNodeBot(payload.botId)) sendWorkbench(channel, payload);
     },
     onStatus: status => { sendWorkbench('node:execution-status', status); workbenchScreenList().then(list => sendWorkbench('screen:update', { screens: list })).catch(() => {}); } });
+  cloudOnboarding = new CloudOnboarding({root:app.getAppPath(),dir:app.getPath('userData'),config,
+    getMaterial:cloudMaterial,getChoices:cloudChoices,onConnect:cloudConnect,
+    canReplaceTunnel:()=>!board.list().some(t=>t.executorKind==='remote'&&(['queued','running'].includes(t.status)||t.remoteCancelPending||['sending','unknown'].includes(t.remoteSubmission))),
+    onProgress:event=>sendWorkbench('cloud:progress',event)});
+  // Transport can be restored; execution authority is always connected explicitly.
+  cloudOnboarding.restore().catch(()=>{});
   desktopTools = new DesktopTools({ store, screens, executionHost, board, hub, getState: () => currentState,
     prepareApiDispatch, beforeBrowserEnqueue, remoteDispatch: dispatchRemote,
     primaryChanged: previous => cancelInvalidToolRuns(previous),
@@ -2334,7 +2412,7 @@ app.on('before-quit', (event) => {
   if (screens) screens.closeAll();
   // 正在跑的执行层任务：进程跟着退出，状态留给下次启动标成「中断」
   (async () => {
-    const cleanup = [agentRuntime && agentRuntime.closeAll(), agents.shutdownAgents && agents.shutdownAgents(), remoteExecution && remoteExecution.disconnect()];
+    const cleanup = [cloudOnboarding && cloudOnboarding.close(), agentRuntime && agentRuntime.closeAll(), agents.shutdownAgents && agents.shutdownAgents(), remoteExecution && remoteExecution.disconnect()];
     const results = await Promise.allSettled(cleanup.filter(Boolean));
     const failed = results.find((result) => result.status === 'rejected');
     if (failed) {

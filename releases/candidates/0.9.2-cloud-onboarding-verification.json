@@ -1,0 +1,156 @@
+{
+  "schemaVersion": 1,
+  "product": "OpenBot",
+  "version": "0.9.2",
+  "date": "2026-10-19",
+  "stage": "local-candidate",
+  "status": "locally-validated-first-cloud-install-pending",
+  "branch": "codex/0.9.2-cloud-onboarding",
+  "baseCommit": "cc2f500",
+  "currentDeliveredVersion": "0.9.1",
+  "sourceSha256": "4b06d3f2e2102e7cf647d8e8cdf84d97617ec15222ba42d5d44455c8356cfb8a",
+  "scope": [
+    "Desktop cloud onboarding: existing Node authentication, explicit Bot selection and execution session",
+    "SSH preflight, reviewed first-install plan, explicit selected API credential copy, pinned installer resources",
+    "Owned loopback SSH transport, server and Bot host binding, cancellation and interrupted-state journal"
+  ],
+  "checks": {
+    "unit": {
+      "passed": 865,
+      "total": 865,
+      "evidence": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.2-cloud-onboarding-evidence/unit-final.log",
+        "sha256": "61a5b8e71b74195194a9c95100b77f03d1f5020f9817cddeb7ec950ae62e5f8e"
+      }
+    },
+    "cloudOnboarding": {
+      "passed": 15,
+      "total": 15,
+      "evidence": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.2-cloud-onboarding-evidence/cloud-final.log",
+        "sha256": "37eebedfb68162f08f3eec6b74d598c939ed2687be1c2075f43e652bdf54468d"
+      }
+    },
+    "installer": {
+      "passed": 6,
+      "total": 6,
+      "environment": "Temporary filesystem and mocked privileged/Docker/systemd commands; no server changed",
+      "evidence": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.2-cloud-onboarding-evidence/cloud-final.log",
+        "sha256": "37eebedfb68162f08f3eec6b74d598c939ed2687be1c2075f43e652bdf54468d"
+      }
+    },
+    "nodeBinding": {
+      "status": "passed",
+      "evidence": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.2-cloud-onboarding-evidence/node-binding-final.log",
+        "sha256": "b6cb620dbd2230bb55f131e2087fd4708a3f7eb1c1e3dfe024137a658c4352b3"
+      }
+    },
+    "finalPackaged": {
+      "passed": 10,
+      "total": 10,
+      "realProviders": false,
+      "ownedModelRequests": 8,
+      "environment": "Real native Electron IPC + separate Node process HTTP executor + two actual persistent Chromium contexts + owned loopback model/page fixtures",
+      "evidence": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.2-cloud-onboarding-evidence/packaged-native-final/remote-node-receipt.json",
+        "sha256": "bb1ad5beb03baa14cc2a4986ce3902798a14ae90327f8abdf22c718fd400c59e"
+      }
+    },
+    "build": {
+      "status": "passed",
+      "evidence": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.2-cloud-onboarding-evidence/build-final.log",
+        "sha256": "1699123a3fca6fe98f0fd3193e1599909c102136c1fe984e12121ca755e6c23b"
+      }
+    },
+    "release": {
+      "status": "passed",
+      "ok": true,
+      "version": "0.9.2",
+      "app": "/var/folders/t5/7s2qd_ds6fz40jv3r39nb8n40000gn/T//grokbot-build-1792384474/OpenBot-darwin-arm64/OpenBot.app",
+      "dmg": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.2-cloud-onboarding/dist/OpenBot-0.9.2-arm64.dmg",
+      "sourceSha256": "4b06d3f2e2102e7cf647d8e8cdf84d97617ec15222ba42d5d44455c8356cfb8a",
+      "dependencyCount": 88,
+      "productionSha256": "455a8706bcc1a41f141e559821a3d1aa5c3fd21a172ae60d0eb90c517c74c5c2",
+      "dmgSha256": "62b528f8531b3b5871865a37080167ec794655b59aaaa95b9eb7b603bcea7284",
+      "signature": "ad-hoc; not notarized",
+      "evidence": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.2-cloud-onboarding-evidence/release-final.log",
+        "sha256": "6cebb67e0de7bf824c27eb2beb446363fdfc9f5113b64b7e14340660e923c907"
+      }
+    },
+    "visual": {
+      "status": "reviewed",
+      "screenshots": [
+        {
+          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.2-cloud-onboarding-evidence/packaged-native-final/remote-node-cloud-entry.png",
+          "sha256": "f2188a30c7bccae1f0a26c224c544336fa553003de38bcb9aa0ac8759f359933"
+        },
+        {
+          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.2-cloud-onboarding-evidence/packaged-native-final/remote-node-cloud-new-node.png",
+          "sha256": "1d9eeb12716a0f550a1c0be4ec41b8445928e6d73d55520fc05e037b338a8705"
+        },
+        {
+          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.2-cloud-onboarding-evidence/packaged-native-final/remote-node-cloud-node-review.png",
+          "sha256": "99f4ce42c7944202a3d38a67750b71835dbd4a15c3f11d5bb0789a68278b2b9a"
+        }
+      ],
+      "reviewer": "Root assistant; no delegated agents"
+    },
+    "dmgReadonly": {
+      "status": "passed",
+      "evidence": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.2-cloud-onboarding-evidence/dmg-readonly-final.json",
+        "sha256": "2d9562442e3dfa01e31515c4b0943ab1c6c363beb96707627b36eb4684038246"
+      }
+    }
+  },
+  "pending": [
+    "First deployment on a fresh Ubuntu cloud server with actual Docker and systemd",
+    "Installation interruption and network failure on a real remote server",
+    "Physical Mac sleep and long-running cloud installation behavior",
+    "Self-hosted Hub, device pairing, per-device credentials and revocation",
+    "Mobile client and third-party login"
+  ],
+  "environmentBoundaries": {
+    "productionWaveChanged": false,
+    "installedAppReplaced": false,
+    "githubPublished": false,
+    "releaseTagCreated": false,
+    "paidProviderRequests": 0
+  },
+  "limitations": [
+    "Only first installation on Ubuntu 22.04+ with Docker, Python 3, systemd and root or passwordless sudo",
+    "API workers only; one or two configured tools-enabled Bots, no CLI/ACP subscription migration",
+    "At least 5 GiB RAM and 10 GiB free disk; dedicated UID/GID 10001 must be free",
+    "Browser work screens, not full OS desktops",
+    "Cancellation preserves partial files and possibly already-started service for manual inspection; no automatic retry or rollback",
+    "Signing is ad-hoc, not Apple notarization"
+  ],
+  "priorAttempts": [
+    {
+      "kind": "test-fixture-failure",
+      "description": "Installer fixture initially compared /var and /private/var paths on macOS; corrected test comparison to resolved paths. Final isolated installer run passes 6/6. Initial console-only failure output was not saved as a file."
+    },
+    {
+      "kind": "superseded-builds",
+      "description": "Earlier local source test and build runs preceded final Node-host binding and SSH machine pin checks; not used as proof for final runtime.",
+      "evidence": [
+        {
+          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.2-cloud-onboarding-evidence/build.log",
+          "sha256": "c9d658e5f45d50e5d7c938ace9583355fbe7adf5908d0a8023b70a0c79d50ce6"
+        },
+        {
+          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.2-cloud-onboarding-evidence/build-before-final-binding.log",
+          "sha256": "5c5aa23357797ac8aa89370d7fecc6a44fc181a1f731ccbe2f52d7d9c78b8bc9"
+        },
+        {
+          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.2-cloud-onboarding-evidence/build-before-machine-pin.log",
+          "sha256": "9e5f7fc0a616df0d01f155a1b5ab805e107aa147bea604bf6cdc80d16135cfc6"
+        }
+      ]
+    }
+  ]
+}

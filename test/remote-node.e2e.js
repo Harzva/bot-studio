@@ -13,6 +13,8 @@ const root = path.resolve(__dirname, '..'), pkg = require('../package.json');
 const selected = process.env.OPENBOT_E2E_APP && path.resolve(process.env.OPENBOT_E2E_APP);
 const executable = selected && (selected.endsWith('.app') ? path.join(selected, 'Contents/MacOS/OpenBot') : selected);
 const browserExecutable = process.env.OPENBOT_TEST_BROWSER_EXECUTABLE;
+const useCloudWizard = process.env.OPENBOT_E2E_CLOUD_WIZARD === '1', totalPlanned = useCloudWizard ? 10 : 7;
+let wizardNodeURL;
 const output = path.resolve(process.env.OPENBOT_E2E_OUT || fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-remote-node-evidence-')));
 const owned = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-remote-node-owned-'));
 const desktopDir = path.join(owned, 'desktop'), nodeDir = path.join(owned, 'node');
@@ -93,9 +95,10 @@ async function seed() {
   const config = new Config(desktopDir);
   assert(config.upsertProfile({ id: 'owned_brain', name: 'Desktop Brain', apiKey: keys.brain, baseUrl: origin + '/brain/v1', model: 'owned-remote-brain' }).ok);
   assert(config.selectProfile('owned_brain').ok);
-  assert(config.setNode({ url: 'http://127.0.0.1:' + bound.port, token: runtime.token }).ok);
+  wizardNodeURL = 'http://127.0.0.1:' + bound.port;
+  if (!useCloudWizard) assert(config.setNode({ url:wizardNodeURL, token:runtime.token }).ok);
   fs.writeFileSync(path.join(desktopDir, 'bots.json'), JSON.stringify({ version: 6, activeId: ids.brain, primaryBotId: ids.brain, orgMinimal: true,
-    showProgress: true, showToolDetails: false, configOpen: false, bots: ['brain', 'alpha', 'beta'].map(n => bot(n, false)), shared: { files: [], skills: [] } }), { mode: 0o600 });
+    showProgress: true, showToolDetails: false, configOpen: false, bots: (useCloudWizard ? ['brain'] : ['brain','alpha','beta']).map(n => bot(n, false)), shared: { files: [], skills: [] } }), { mode: 0o600 });
   const localConfig = fs.readFileSync(path.join(desktopDir, 'config.json'), 'utf8');
   assert(!localConfig.includes(keys.alpha) && !localConfig.includes(keys.beta), 'node model credentials never seeded on desktop');
 }
@@ -146,7 +149,32 @@ async function snapshot(label) { await page.screenshot({ path: path.join(output,
   fs.mkdirSync(output, { recursive: true }); fs.mkdirSync(desktopDir, { recursive: true, mode: 0o700 });
   await new Promise(resolve => fixture.listen(0, '127.0.0.1', resolve)); origin = 'http://127.0.0.1:' + fixture.address().port;
   await seed(); await launch();
-  const connected = await page.evaluate(() => window.grokbot.nodeExecutionConnect()); assert(connected.connected, JSON.stringify(connected));
+  if (useCloudWizard) {
+    await page.locator('#btn-cloud').click(); await page.locator('#cloud-existing').waitFor(); await snapshot('cloud-entry');
+    await page.locator('#cloud-new').click();
+    assert.equal(await page.locator('#cloud-server-target').isVisible(), true);
+    assert.equal(await page.locator('.cloud-providers a').count(), 3);
+    assert.equal(await page.locator('#cloud-start-deploy').isVisible(), false);
+    await snapshot('cloud-new-node');
+    await page.locator('[data-cloud-step="server"] [data-cloud-back="choose"]').click();
+    record('桌面一个连接云端入口提供新部署与已有节点；新部署先检查再确认，官方云商链接可见');
+    await page.locator('#cloud-existing').click(); await page.locator('#cloud-node-address').fill(wizardNodeURL);
+    await page.locator('#cloud-access-token').fill('OWNED_WRONG_TOKEN'); await page.locator('#cloud-test-existing').click();
+    await until(async()=> (await page.locator('#cloud-status').innerText()).includes('令牌不对'), 'wrong node token visible');
+    assert.equal(new Config(desktopDir).nodeConfig().token, ''); assert.equal((await page.evaluate(()=>window.grokbot.nodeExecutionStatus())).connected,false);
+    record('已有节点的无效令牌如实失败，不保存配置、不建立执行会话');
+    await page.locator('#cloud-access-token').fill(runtime.token); await page.locator('#cloud-test-existing').click();
+    await page.locator('#cloud-remote-bots .cloud-bot-row').first().waitFor();
+    assert.equal(await page.locator('input[name="cloud-remote-bot"]:checked').count(),2);
+    await snapshot('cloud-node-review'); await page.locator('#cloud-finish-connect').click();
+    await page.locator('[data-cloud-step="ready"]:visible').waitFor(); await snapshot('cloud-ready');
+    const mirrored=await page.evaluate(()=>window.grokbot.loadState());
+    assert.equal(mirrored.bots.length,3); assert(mirrored.bots.filter(b=>b.id!==ids.brain).every(b=>b.executionLocation==='node' && b.nodeHostId));
+    const privateConfig=fs.readFileSync(path.join(desktopDir,'config.json'),'utf8');assert(!privateConfig.includes(keys.alpha)&&!privateConfig.includes(keys.beta));
+    await page.locator('#cloud-done').click();
+    record('从只有主脑的桌面通过真实向导认证，选中两个节点Bot并保持ID；节点模型密钥与历史未下载');
+  }
+  const connected = await page.evaluate(wizard => wizard ? window.grokbot.nodeExecutionStatus() : window.grokbot.nodeExecutionConnect(),useCloudWizard); assert(connected.connected, JSON.stringify(connected));
   assert.notEqual(app.process().pid, process.pid, 'Node executor and Electron run in separate OS processes');
   const plans = connected.bots.map(b => b.plan.apiExecution);
   assert(plans.some(p => p.model === 'owned-remote-alpha' && p.harness === 'legacy'));
@@ -214,7 +242,7 @@ async function snapshot(label) { await page.screenshot({ path: path.join(output,
   fixture.closeAllConnections(); await new Promise(resolve => fixture.close(resolve));
   fs.writeFileSync(path.join(output, 'remote-node-receipt.json'), JSON.stringify({ version: pkg.version, actualBuild, realProviders: false,
     environment: 'Real native Electron IPC + separate Node process HTTP executor + two actual persistent Chromium contexts + owned loopback model/page fixtures',
-    passed: results.length, totalPlanned: 7, failed: failure ? 1 : 0, results, requests, pageRequests, runtimeErrors, nodeTasks, nodeHistory, toolEvents, ...(failure ? { failure } : {}) }, null, 2) + '\n');
+    passed: results.length, totalPlanned, cloudWizard:useCloudWizard, failed: failure ? 1 : 0, results, requests, pageRequests, runtimeErrors, nodeTasks, nodeHistory, toolEvents, ...(failure ? { failure } : {}) }, null, 2) + '\n');
   for (const stream of ['stdout', 'stderr']) fs.writeFileSync(path.join(output, 'remote-node-' + stream + '.log'), logs.filter(l => l.stream === stream).map(l => l.text).join(''));
-  fs.rmSync(owned, { recursive: true, force: true }); console.log(results.length + '/7 passed' + (failure ? '; failed' : ''));
+  fs.rmSync(owned, { recursive: true, force: true }); console.log(results.length + '/'+totalPlanned+' passed' + (failure ? '; failed' : ''));
 });

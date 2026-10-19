@@ -52,6 +52,21 @@ async function run() {
     assert.throws(() => f.bridge._live(descriptor), /断开/); assert.strictEqual(f.count(), 0);
     assert.notStrictEqual(connectionKey(f.client), descriptor.connectionKey);
   });
+  await check('同 ID Bot 的节点绑定阻止跨主机派单、屏幕、审计与授权串台', async f => {
+    f.bridge.getBotHost = () => 'local_other_host';
+    f.events.push({channel:'tool:event',payload:{botId:f.bot.id,type:'started'}});
+    f.events.push({channel:'screen:update',payload:{screens:[{botId:f.bot.id}]}});
+    f.events.push({channel:'tool:approval',payload:{id:'foreign',botId:f.bot.id,sourceTaskId:'node_task',sessionId:'session_fixture'}});
+    f.client.executionEvents = async () => ({ok:true,events:f.events,approvals:[{id:'foreign_list',botId:f.bot.id,sourceTaskId:'node_task',sessionId:'session_fixture'}]});
+    f.client.executionScreens = async () => ({ok:true,screens:[{botId:f.bot.id}]});
+    await f.bridge.connect();
+    assert.throws(() => f.bridge.plan(f.bot.id), error => error.code === 'REMOTE_TARGET_MISMATCH');
+    await assert.rejects(f.bridge.screen(f.bot.id,'status'), error => error.code === 'REMOTE_TARGET_MISMATCH');
+    await assert.rejects(f.bridge.audit(f.bot.id), error => error.code === 'REMOTE_TARGET_MISMATCH');
+    assert.deepStrictEqual(await f.bridge.screens(),[]);assert.strictEqual(f.forwarded.length,1);assert.deepStrictEqual(f.forwarded[0].payload.screens,[]);assert.strictEqual(f.bridge.approvals.size,0);assert.strictEqual(f.calls.length,0);
+    f.bridge.approvals.set('stale',{botId:f.bot.id});await assert.rejects(f.bridge.approve('stale',true),error=>error.code==='REMOTE_TARGET_MISMATCH');assert.strictEqual(f.calls.length,0);
+    f.bridge.getBotHost = () => f.host.id;assert(f.bridge.plan(f.bot.id));
+  });
   await check('提交响应丢失只提交一次，并保留 unknown 记录供核查', async f => {
     await f.bridge.connect(); const d = f.bridge.plan(f.bot.id);
     f.client.executionSubmit = async input => { f.calls.push(input); return { ok: false, message: '响应丢失' }; };

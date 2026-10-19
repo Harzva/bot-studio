@@ -799,6 +799,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
 <link rel="stylesheet" href="openbot-quiet-ui.css">
 <link rel="stylesheet" href="openbot-settings.css">
 <link rel="stylesheet" href="openbot-board.css">
+<link rel="stylesheet" href="openbot-cloud.css">
 </head>
 <body>
 <script>if(navigator.userAgent.indexOf('Electron')>-1){document.body.classList.add('desktop');}</script>
@@ -811,6 +812,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
     </div>
     <div class="side-label">机器人</div>
     <div id="bot-list"></div>
+    <button class="side-action" id="btn-cloud">连接云端</button>
     <button class="side-action" id="btn-agents">接入本机智能体</button>
     <button class="new-bot-btn" id="btn-new-bot">+ 新建机器人</button>
     <div class="side-footer"><span id="browser-demo-note">浏览器模式仅供演示；真实接入请用桌面版</span></div>
@@ -1007,7 +1009,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
 <div id="node-mask" class="hidden">
   <div class="modal wide" role="dialog" aria-modal="true" aria-labelledby="node-title" aria-describedby="node-sub">
     <h3 id="node-title">云上节点</h3>
-    <div class="m-sub" id="node-sub">让机器人跑在自己的服务器上 24 小时；这台电脑、另一台电脑、手机都连同一个节点。共享仓库与配置包也都在这页，且不依赖节点。</div>
+    <div class="m-sub" id="node-sub">节点使用自己的模型与浏览器，本机负责交办和接管。当前支持桌面客户端；共享仓库与配置包也可独立使用。</div>
     <div class="modal-body">
       <div class="node-sec">
         <div class="node-hd">连接节点</div>
@@ -1063,6 +1065,57 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
   </div>
 </div>
 
+<div id="cloud-mask" class="hidden">
+  <section class="modal cloud-modal" role="dialog" aria-modal="true" aria-labelledby="cloud-title" aria-describedby="cloud-sub">
+    <h3 id="cloud-title">连接云端</h3>
+    <p class="m-sub" id="cloud-sub">在你选择的服务器上运行 Bot，保留自己的模型与 Harness。</p>
+    <div class="cloud-body">
+      <div data-cloud-step="choose">
+        <div class="cloud-options">
+          <button class="cloud-choice" id="cloud-existing" data-cloud-action><strong>连接已有节点</strong><span>填写节点地址与访问令牌，或使用本机 SSH 配置连接。</span></button>
+          <button class="cloud-choice" id="cloud-new" data-cloud-action><strong>部署新节点</strong><span>检查自己的服务器，确认后安装节点与独立浏览器工作屏幕。</span></button>
+        </div>
+        <p class="cloud-note">账号登录、二维码配对和手机端还在后续阶段。本向导使用现有节点令牌和 SSH。</p>
+      </div>
+      <div data-cloud-step="existing" hidden>
+        <h4>连接已有节点</h4>
+        <label class="cloud-check"><input type="checkbox" id="cloud-use-ssh">通过本机 SSH 配置连接服务器</label>
+        <div id="cloud-direct-address" class="cloud-field"><label for="cloud-node-address">节点地址</label><input class="t" id="cloud-node-address" placeholder="https://node.example.com 或 http://127.0.0.1:14718" autocomplete="off"></div>
+        <div id="cloud-ssh-existing" hidden><div class="cloud-field"><label for="cloud-existing-target">SSH 别名或 user@主机</label><input class="t" id="cloud-existing-target" placeholder="my-server 或 ubuntu@192.0.2.10" autocomplete="off"></div><p class="cloud-note">沿用本机密钥与 SSH agent。首次连接先在终端核对服务器指纹；本向导不会跳过主机密钥核验。</p></div>
+        <div class="cloud-field"><label for="cloud-access-token">节点访问令牌</label><input class="t" id="cloud-access-token" type="password" autocomplete="off" placeholder="节点访问令牌"></div>
+        <div class="btn-row"><button class="btn" data-cloud-back="choose" data-cloud-action>返回</button><button class="btn primary" id="cloud-test-existing" data-cloud-action>检查连接</button></div>
+      </div>
+      <div data-cloud-step="server" hidden>
+        <h4>部署到自己的服务器</h4>
+        <div class="cloud-field"><label for="cloud-server-target">SSH 别名或 user@主机</label><input class="t" id="cloud-server-target" placeholder="my-server 或 ubuntu@192.0.2.10" autocomplete="off"></div>
+        <p class="cloud-note">首版支持 Ubuntu 22.04 或更新版本、已安装 Docker、root 或免密 sudo。使用本机 SSH 密钥或 agent，不填写服务器密码。建议至少 2 核、8 GiB 内存。</p>
+        <p class="cloud-note">还没有服务器？在云商官网自行选择与购买：</p>
+        <div class="cloud-providers"><a href="https://www.aliyun.com/" target="_blank" rel="noopener noreferrer">阿里云</a><a href="https://cloud.tencent.com/" target="_blank" rel="noopener noreferrer">腾讯云</a><a href="https://www.huaweicloud.com/" target="_blank" rel="noopener noreferrer">华为云</a></div>
+        <button class="btn" id="cloud-check-server" data-cloud-action>检查环境</button>
+        <ul class="cloud-list" id="cloud-checks"></ul>
+        <div id="cloud-deploy-options" hidden>
+          <h4>选择一至两个执行 Bot</h4><div id="cloud-local-bots"></div>
+          <label class="cloud-check"><input type="checkbox" id="cloud-copy-models"><span>将所选 Bot 的人设、模型地址、API Key 与工具配置复制到这台服务器。对话、记忆、文件与渠道凭据不复制。</span></label>
+          <button class="btn primary" id="cloud-prepare" data-cloud-action>查看部署计划</button>
+        </div>
+        <p><button class="btn" data-cloud-back="choose" data-cloud-action>返回</button></p>
+      </div>
+      <div data-cloud-step="deploy-review" hidden>
+        <h4>确认部署内容</h4><p class="cloud-summary">目标：<strong id="cloud-plan-host"></strong></p>
+        <ul class="cloud-list" id="cloud-plan-bots"></ul>
+        <details class="dialog-disclosure"><summary>安装范围与资源</summary><ul class="cloud-list" id="cloud-plan-changes"></ul><p class="cloud-note" id="cloud-plan-resources"></p></details>
+        <p class="cloud-note">确认后会下载浏览器镜像、创建 OpenBot 专用目录与服务，并写入上面所选的模型凭据。已有 OpenBot 安装会拒绝覆盖。</p>
+        <div class="btn-row"><button class="btn" data-cloud-back="server" data-cloud-action>返回修改</button><button class="btn primary" id="cloud-start-deploy" data-cloud-action>确认部署</button></div>
+      </div>
+      <div data-cloud-step="progress" hidden><h4>正在部署节点</h4><div class="cloud-progress"><progress aria-label="云端部署进度"></progress></div><p class="cloud-note">首次下载与构建镜像需要一些时间。关闭窗口不会停止部署；使用下方“停止”请求取消。已发生的安装会保留，不会自动重试。</p></div>
+      <div data-cloud-step="connect-review" hidden><h4>确认节点与机器人</h4><p class="cloud-summary"><strong id="cloud-found-host"></strong><br><code id="cloud-found-url"></code></p><div id="cloud-remote-bots"></div><p class="cloud-note">所选 Bot 的任务与屏幕改用该节点。本机已有的对话、记忆与文件保留；新节点 Bot 的历史与模型凭据不下载。本次连接会占用节点的执行控制会话。</p><button class="btn primary" id="cloud-finish-connect" data-cloud-action>连接所选 Bot</button></div>
+      <div data-cloud-step="ready" hidden><h4>已连接 <span id="cloud-ready-host"></span></h4><p class="cloud-summary"><span id="cloud-ready-count"></span> 个云端 Bot 已准备好。可以交办任务，查看或接管各自的浏览器屏幕。</p><p class="cloud-note">节点自身运行模型与 Harness。连接检查只验证执行通道，实际模型可用性由首次任务或主动健康检测确认。</p><button class="btn primary" id="cloud-done" data-cloud-action>完成</button></div>
+      <div id="cloud-status" role="status" aria-live="polite"></div>
+    </div>
+    <div class="cloud-actions"><button class="btn cloud-secondary" id="cloud-advanced" data-cloud-action>高级设置</button><button class="btn" id="cloud-stop" hidden>停止</button><button class="btn" id="cloud-close">关闭</button></div>
+  </section>
+</div>
+
 <div id="toast" role="status" aria-live="polite"></div>
 
 <script src="../src/context.js"></script>
@@ -1083,6 +1136,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
 <script src="delegation-graph-view.js"></script>
 <script src="openbot-canvas.js"></script>
 <script src="openbot-board.js"></script>
+<script src="openbot-cloud.js"></script>
 
 <script>
 (function(){
@@ -5848,6 +5902,8 @@ function init(){
   });
   window.OpenBotChatLayout.init();
   window.OpenBotDialogs.init();
+  window.OpenBotCloud.init({bridge:bridge,onAdvanced:openNode});
+  $('#btn-cloud').addEventListener('click', window.OpenBotCloud.open);
   $('#chat-input').addEventListener('keydown', function(e){
     if (e.isComposing || e.keyCode === 229) return;
     if (e.key === 'Enter' && !e.shiftKey){ e.preventDefault(); if (!activePending()) sendMessage(); }

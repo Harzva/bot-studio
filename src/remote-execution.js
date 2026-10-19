@@ -27,8 +27,8 @@ const pause = (ms, signal) => new Promise((resolve, reject) => {
 });
 
 class RemoteExecution {
-  constructor({ getClient, getTasks = () => [], saveTasks = () => {}, onEvent = () => {}, onStatus = () => {}, pollMs = 1500 }) {
-    this.getClient = getClient; this.onEvent = onEvent; this.onStatus = onStatus; this.pollMs = pollMs;
+  constructor({ getClient, getBotHost = () => '', getTasks = () => [], saveTasks = () => {}, onEvent = () => {}, onStatus = () => {}, pollMs = 1500 }) {
+    this.getClient = getClient; this.getBotHost = getBotHost; this.onEvent = onEvent; this.onStatus = onStatus; this.pollMs = pollMs;
     this.getTasks = getTasks; this.saveTasks = saveTasks;
     this.epoch = 0; this.connection = null; this.timer = null; this.busy = false;
     this.proxies = new Map(); this.approvals = new Map(); this.lastError = '';
@@ -102,8 +102,12 @@ class RemoteExecution {
     if (c) await c.client.executionClose(c.sessionId);
     return this.status();
   }
+  assertBotHost(botId, c) {
+    const pinned=this.getBotHost(botId);
+    if(pinned && pinned!==c.description.host.id) fail('这个 Bot 属于另一节点，请连接它原来的节点', 'REMOTE_TARGET_MISMATCH');
+  }
   plan(botId) {
-    const c = this._live();
+    const c = this._live(); this.assertBotHost(botId,c);
     const bot = c.description.bots.find(b => b.id === botId);
     if (!bot?.plan) fail(bot?.message || '节点上没有同 ID 且模型可用的 Bot，请同步配置并在节点配置模型', 'REMOTE_BOT_UNAVAILABLE');
     return validateRemoteExecution({ version: 1, hostId: c.description.host.id, botId,
@@ -129,6 +133,8 @@ class RemoteExecution {
       for (const event of events.events || []) {
         if (!['tool:event', 'tool:approval', 'screen:update'].includes(event.channel)) continue;
         const payload = this._map(event.payload);
+        if(payload.botId && this.getBotHost(payload.botId) && this.getBotHost(payload.botId)!==c.description.host.id) continue;
+        if(Array.isArray(payload.screens))payload.screens=payload.screens.filter(item=>!this.getBotHost(item.botId)||this.getBotHost(item.botId)===c.description.host.id);
         if (event.channel === 'tool:approval' && payload.sessionId !== c.sessionId) continue;
         if (event.channel === 'tool:approval' && !payload.remoteTaskId) continue;
         if (event.channel === 'tool:approval') this.approvals.set(payload.id, payload);
@@ -137,6 +143,7 @@ class RemoteExecution {
       }
       for (const raw of events.approvals || []) {
         const payload = this._map(raw);
+        if(payload.botId && this.getBotHost(payload.botId) && this.getBotHost(payload.botId)!==c.description.host.id) continue;
         if (payload.remoteTaskId && payload.sessionId === c.sessionId && !this.approvals.has(payload.id)) { this.approvals.set(payload.id, payload); this.onEvent('tool:approval', payload); }
       }
       c.cursor = events.cursor || c.cursor;
@@ -145,12 +152,13 @@ class RemoteExecution {
   async approve(id, allow) {
     if (!this.approvals.has(id)) return { ok: false, message: '这次节点授权已经结束' };
     const c = this._live();
+    this.assertBotHost(this.approvals.get(id).botId,c);
     const result = await c.client.executionApprove(c.sessionId, id, allow);
     // An uncertain approval is never sent again automatically.
     this.approvals.delete(id); return result;
   }
   async screen(botId, operation, request = {}) {
-    const c = this._live();
+    const c = this._live(); this.assertBotHost(botId,c);
     if (!c.description.bots.some(bot => bot.id === botId)) fail('节点上没有这个 Bot', 'REMOTE_BOT_UNAVAILABLE');
     if (request.hostId !== undefined && request.hostId !== c.description.host.id) fail('屏幕主机已变化', 'REMOTE_TARGET_MISMATCH');
     const keys = ['hostId', 'screenDriverId', 'screenId', 'generation', 'inputRevision', 'url', 'command', 'action'];
@@ -162,14 +170,15 @@ class RemoteExecution {
   }
   async screens() {
     const c = this._live();
-    try { const result = await c.client.executionScreens(); this._current(c); return unwrap(result).screens || []; }
+    try { const result = await c.client.executionScreens(); this._current(c); return (unwrap(result).screens || []).filter(item=>!this.getBotHost(item.botId)||this.getBotHost(item.botId)===c.description.host.id); }
     catch (error) { this._lost(error, c); throw error; }
   }
-  async audit(botId) { const c = this._live(); return c.client.executionAudit(botId); }
+  async audit(botId) { const c = this._live(); this.assertBotHost(botId,c); return c.client.executionAudit(botId); }
   async run(task, { signal, save }) {
     const descriptor = validateRemoteExecution(task.remoteExecution);
     if (task.remoteSubmission) fail('这份远程派单已经提交过，未重复执行', 'REMOTE_ALREADY_SUBMITTED');
     const c = this._live(descriptor);
+    this.assertBotHost(task.botId,c);
     if (signal?.aborted) fail('任务已停止', 'ABORTED');
     task.remoteSubmission = 'sending'; save();
     // Exactly one POST. Even on a timeout the durable request ID can be checked

@@ -67,6 +67,15 @@ contextBridge.exposeInMainWorld('grokbot', {
   revealTask: (id) => ipcRenderer.invoke('task:reveal', id),
 
   // 云上节点：把机器人放到自己的服务器上跑 24 小时，多端连同一个节点
+  cloudChoices: () => ipcRenderer.invoke('cloud:choices'),
+  cloudInspect: (req) => ipcRenderer.invoke('cloud:inspect', req),
+  cloudPrepare: (req) => ipcRenderer.invoke('cloud:prepare', req),
+  cloudDeploy: (req) => ipcRenderer.invoke('cloud:deploy', req),
+  cloudTunnel: (req) => ipcRenderer.invoke('cloud:tunnel', req),
+  cloudReview: (req) => ipcRenderer.invoke('cloud:review', req),
+  cloudFinish: (req) => ipcRenderer.invoke('cloud:finish', req),
+  cloudCancel: () => ipcRenderer.invoke('cloud:cancel'),
+  onCloudProgress: (cb) => subscribe('cloud:progress', cb),
   nodeGet: () => ipcRenderer.invoke('node:get'),
   nodeSet: (patch) => ipcRenderer.invoke('node:set', patch),
   nodeTest: (req) => ipcRenderer.invoke('node:test', req),
