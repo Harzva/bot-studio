@@ -61,7 +61,7 @@ class ExternalGateway {
   createBinding(input) {
     exact(input, ['id', 'name', 'channel', 'allowedUsers', 'botId', 'allowTextDelegation', 'allowBrowserDelegation']);
     const id = text(input.id, 'id', 80);
-    if (!validBotId(id) || !['mcp', 'feishu', 'weixin'].includes(input.channel)) fail('入口标识或渠道无效', 'INVALID_INTEGRATION_REQUEST');
+    if (!validBotId(id) || !['mcp', 'feishu', 'weixin', 'hub'].includes(input.channel)) fail('入口标识或渠道无效', 'INVALID_INTEGRATION_REQUEST');
     if (this.data.bindings.some(binding => binding.id === id)) fail('入口已经存在，请使用独立标识', 'INTEGRATION_EXISTS', 409);
     if (!Array.isArray(input.allowedUsers) || !input.allowedUsers.length || input.allowedUsers.length > 100) fail('请显式配置允许的用户', 'ALLOWED_USERS_REQUIRED');
     const allowedUsers = [...new Set(input.allowedUsers.map(user => text(user, 'allowedUsers')))];
@@ -116,10 +116,10 @@ class ExternalGateway {
     return { ok: true };
   }
   publicJob(job) {
-    return structuredClone(Object.fromEntries(['id', 'botId', 'botName', 'status', 'progress', 'text', 'error', 'createdAt', 'updatedAt']
+    return structuredClone(Object.fromEntries(['id', 'clientRequestId', 'botId', 'botName', 'status', 'progress', 'text', 'error', 'createdAt', 'updatedAt']
       .filter(key => job[key] !== undefined).map(key => [key, job[key]])));
   }
-  submit(binding, input) {
+  submit(binding, input, options = {}) {
     this.ready(); const current = this.binding(binding.id);
     exact(input, ['requestId', 'conversationId', 'userId', 'text']);
     const requestId = text(input.requestId, 'requestId'), conversationId = text(input.conversationId, 'conversationId');
@@ -130,16 +130,20 @@ class ExternalGateway {
     const digest = hash(JSON.stringify([conversationId, input.text]));
     const saved = this.data.requests[key];
     if (saved) {
-      if (saved.digest !== digest) fail('相同请求标识已有不同内容，未重复执行', 'REQUEST_CONFLICT', 409);
       const existing = this.data.jobs.find(job => job.id === saved.id);
+      if (existing && options.beforeReceipt) options.beforeReceipt(existing);
+      if (saved.digest !== digest) fail('相同请求标识已有不同内容，未重复执行', 'REQUEST_CONFLICT', 409);
       if (!existing) fail('该请求已归档，未重新执行', 'REQUEST_ARCHIVED', 410);
       return { ok: true, duplicate: true, request: this.publicJob(existing) };
     }
     if (Object.keys(this.data.requests).length >= 10000) fail('接入回执已达上限，请先归档数据', 'INTEGRATION_RECEIPTS_FULL', 503);
     if (this.data.jobs.filter(job => !terminal(job.status)).length >= 40) fail('任务队列已满', 'INTEGRATION_QUEUE_FULL', 429);
     const bot = this.route(current), now = Date.now();
+    // Server adapters may check their own authenticated principal and quotas.
+    // Existing receipts/conflicts above never invoke this hook or execute again.
+    if (options.beforeEnqueue) options.beforeEnqueue(bot);
     const sessionKey = hash(JSON.stringify([current.id, userId, conversationId, bot.id]));
-    const job = { id: 'ext_' + crypto.randomUUID(), bindingId: current.id, userId, conversationId, sessionKey,
+    const job = { id: 'ext_' + crypto.randomUUID(), clientRequestId: requestId, bindingId: current.id, userId, conversationId, sessionKey,
       botId: bot.id, botName: bot.name, status: 'queued', progress: '排队中', instruction: input.text,
       createdAt: now, updatedAt: now, text: '' };
     this.change(() => {
@@ -151,21 +155,36 @@ class ExternalGateway {
     queueMicrotask(() => this.pump());
     return { ok: true, duplicate: false, request: this.publicJob(job) };
   }
-  get(binding, id) {
-    this.ready(); this.binding(binding.id);
-    const job = this.data.jobs.find(value => value.id === id && value.bindingId === binding.id);
+  get(binding, id, options = {}) {
+    this.ready(); const current = this.binding(binding.id);
+    exact(options, ['userId']);
+    const userId = options.userId === undefined ? null : text(options.userId, 'userId');
+    if (userId && !current.allowedUsers.includes(userId)) fail('该用户未获准使用此入口', 'USER_NOT_ALLOWED', 403);
+    const job = this.data.jobs.find(value => value.id === id && value.bindingId === binding.id && (!userId || value.userId === userId));
     if (!job) fail('没有这个入口的任务', 'REQUEST_NOT_FOUND', 404);
     return { ok: true, request: this.publicJob(job) };
   }
-  cancel(binding, id) {
-    const result = this.get(binding, id);
+  cancel(binding, id, options = {}) {
+    const result = this.get(binding, id, options);
     if (terminal(result.request.status)) return result;
     this.change(() => {
-      const job = this.data.jobs.find(value => value.id === id);
+      const job = this.data.jobs.find(value => value.id === id && value.bindingId === binding.id &&
+        (options.userId === undefined || value.userId === options.userId));
       Object.assign(job, { status: 'canceled', updatedAt: Date.now(), progress: '已取消' });
     });
     this.active.get(id)?.controller.abort();
-    return this.get(binding, id);
+    return this.get(binding, id, options);
+  }
+  conversation(binding, input) {
+    this.ready(); const current = this.binding(binding.id);
+    exact(input, ['userId', 'conversationId']);
+    const userId = text(input.userId, 'userId'), conversationId = text(input.conversationId, 'conversationId');
+    if (!current.allowedUsers.includes(userId)) fail('该用户未获准使用此入口', 'USER_NOT_ALLOWED', 403);
+    const bot = this.route(current);
+    const turns = this.data.jobs.filter(job => job.bindingId === current.id && job.userId === userId &&
+      job.conversationId === conversationId && job.botId === bot.id).slice(-30)
+      .map(job => ({ ...this.publicJob(job), instruction: job.instruction }));
+    return { ok: true, conversationId, bot: { id: bot.id, name: bot.name }, turns };
   }
   sync() {
     for (const [id, entry] of this.active) {

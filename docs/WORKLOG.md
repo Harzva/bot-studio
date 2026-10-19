@@ -54,3 +54,50 @@
 - 已核实移动端当前只有 WorkBuddy PWA 外壳，没有 APK；真实 Hub 页面可做配对/目录/撤销，尚无手机交办或结果正文。不会把外壳预览写成真实聊天联动。
 - WorkBuddy 现为245项测试记录，LAN SAN 已修复；此前“仅127.0.0.1证书”请求更新为待真机信任验证，不重复要求修已完成的代码。
 - 未在手机安装软件、未启动新的 Hub/Node、未修改 App 资料或运行中的其他服务。下一步与确切命令见 [android-device-debug.md](android-device-debug.md)。
+
+
+## 2026-10-19：Android 主 Bot 对话原型与真实 Mac 联调（完成）
+
+- 起点 `30f53dc`，仍在 `codex/openbot-external-gateway`；本切片未升级正式应用版本、未发标签、未上传 GitHub。
+- 用户同意多个子智能体并行：android_build 负责聊天后端与执行权限，android_hub_preview 负责同源资源/隔离启动及关闭屏障，android_ui（Luna）负责手机页面和像素验收；根执行真实设备、订阅模型、统一验证和最终提交。改动范围均已收回根验收。
+- ADB 已在用户重新开启调试/拔插并批准后成为 `device`。构建并安装自有 Java WebView APK `com.openbot.preview` 0.9.2-dev.1，Android 15 实机启动；只有 INTERNET 权限、禁止备份，API26兼容分支有显式保护。安装使用目标设备和 user0，不访问其他资料用户。
+
+### 本轮实现
+
+1. 新增 `integrations/android-preview/`：轻量自行编写的原生外壳、校验构建脚本、只读同源手机页面。工具来源、公开指纹与本地签名边界在该目录README；未复制参考App代码或素材。
+2. 新增 `scripts/android-hub-preview.js`：显式隔离home、Node/Hub双锁、同源手机资源和 `/account` 原管理页；引用而不复制Hub WIP。关闭等待新chat与原Hub登录真正收尾，半包上传关闭不会迟到入队。兼容层在授权过滤前移除旧Hub不认识的全局主Bot字段。
+3. 新增 `src/hub-chat-preview.js`：复用真实Hub账号/设备授权，提供显式主Bot、最近30回合、提交、状态、取消。账号由会话派生，严格Origin/CSRF；慢上传后再次认证，权限不足时不透露Bot。只读访问不创建绑定。
+4. 复用ExternalGateway持久任务和既有Harness：账户隔离绑定，持久clientRequestId，同ID同内容回原任务、不同内容409；新提交每账号10/min和最多3项未终结。重启不重跑，分钟限流窗口会重置，回执与任务不重置。
+5. 手机通道在执行器强制纯文字，主Bot即便开启工具也不暴露目录、派单、文件或浏览器工具。私有桌面对话不混入外部会话。设备撤销拒绝该设备访问，账号任务由其他获准设备继续读取。
+6. 手机默认只有对话、真实进度、发送/停止，高级入口管理配对和设备。网络未知不重发POST，以clientRequestId读历史；401/403与主Bot变化清理旧私有内容。
+7. 模型默认彻底禁用；显式 `--with-model` 仅接受专用home已有0600命名profile，校验key/baseUrl/model，不取环境兜底、不复制App节点凭据。根只将已有DeepSeek命名profile的三项连接数据私下暂存到专用home，未修改原App配置，密钥不进入手机/仓库。
+
+### 真实设备及付费边界
+
+- 最终APK21,063字节，SHA-256 `014540efab840c022b62cdf771fe490fa71d8f9fa8653eb8236f815006d8061e`；六项成品校验通过，源码指纹与已安装APK回执一致。
+- 第一阶段模型禁用：配对7/7、USB中断/后台恢复4/4，另一次Node/Hub正常重启身份验证1/1。新手机入口整合后再次配对7/7、恢复4/4。
+- 唯一真实DeepSeek新任务通过手机表单发送，模型 `deepseek-flash`、legacy Harness、无工具/无委派。实际回复在手机展示；同ID原回执、改正文409；Mac同账号读相同结果；刷新和Node/Hub正常重启后身份/正文保留，任务数与任务更新时间不变。对话验收7/7。
+- 没有额外发付费任务测试取消，也不把新任务数1当上游HTTP或账单调用数1；上游请求次数未单独埋点。取消、迟到结果和重启中断用可控本地执行器覆盖。
+- Luna只读像素验收无P1：真实用户气泡、回复、完成状态、输入、发送与高级入口均可见；长标题的“联调”后缀可能省略，属P2。恢复空态图没有历史，真实历史恢复的证据来自实际任务GET与重启后截图，不能混用。
+
+### 最终验证
+
+| 命令/检查 | 结果 | 范围 |
+| --- | --- | --- |
+| `npm test` | 911/911 | 本地内核与执行器，包括新增Hub强制无工具 |
+| `npm run test:integrations` | 50/50 | 既有网关/MCP/渠道/CLI回归；最终权限hook后相关28项再验 |
+| `npm run test:node-lifecycle` | 23/23 | 本机子进程、独占写与真实关闭 |
+| `OPENBOT_HUB_SOURCE=… npm run test:android-preview` | 17/17，0跳过 | 真实本地HubStore/HTTP，受控执行器，无付费请求；含Origin/CSRF、跨账号、撤权、配额、重启去重、半包关闭 |
+| `node --test test/hub-chat-preview.test.js test/external-gateway.test.js` | 28/28 | 最终scope hook及Gateway回归，子智能体执行 |
+| `node test/external-executor.test.js` | 12/12 | 执行器切片，子智能体执行；同项也由911套件覆盖 |
+| Android配置/成品/补丁 | 通过 | Python源码策略、APK六项、语法及diff空白 |
+
+并行复核发现并修正：主Bot开启tools时只读目录仍可能暴露给手机；主Bot换代且设备缩权后旧clientRequestId的冲突先于权限检查。现已在执行层强制Hub无工具，旧回执/冲突先校验实际Bot权限。原生初次签名EOF、初版APK与早期无ADB阻碍保留历史，不当作未发生。
+
+### 交接与运行状态
+
+- 代码与脱敏来源指纹：[android-device-verification.json](android-device-verification.json)。可重复命令、API与限制：[android-device-debug.md](android-device-debug.md)。公开Android参考：[android-reference.md](android-reference.md)。
+- 私有证据在工作树旁 `external-gateway-evidence/android-20261019-02/`；APK、截图、原始序列号、模型/账号/签名文件均不提交Git。设备验收脚本为 `verify-android-pairing.mjs`、`verify-android-recovery.mjs`、`verify-android-chat.mjs`；最后一个只允许显式付费且同输出已有回执拒绝重跑。
+- 留运行中的专用home：`~/.local/share/openbot/honor-preview`，Node14728、Hub14828均只回环；根本轮结束前PID44088（以后以receipt核实）。保留ADB14828反向端口方便用户继续试用。已停掉本轮临时18878静态服务并移除其反向端口，清除本项目临时UI XML。
+- 未改renderer/main/preload/右侧栏/已安装App或生产Node；WorkBuddy源码、PLAN/STATUS/锁保持其独占，只追加COORDINATION交接。Hub WIP不复制、不提交。
+- 下一棒顺序：提交可分发Hub基线并整合同一权威运行时 → 真手机LAN HTTPS/信任/无USB验收 → 物理Mac休眠与长后台 → 手机浏览器审批/虚拟屏幕观看与接管。当前是隔离USB文字原型，不能写成已共享桌面Bot或已完成多屏手机控制。

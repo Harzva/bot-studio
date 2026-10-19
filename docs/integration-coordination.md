@@ -116,3 +116,23 @@ WorkBuddy 继续独占 `openbot-multiplatform-start/**`。本轮 Codex 不修改
 ANDROID-01（待 WorkBuddy认领）：真机资源现在可用，先确认ADB状态device，之后基于真实Hub接口交付手机安装与目录/撤销证据。目前无APK/AAB，现有PWA只做目录；Hub自带页只支持配对/目录/任务状态，无交办与结果正文。请明确产物类型及真实/夹具，不将USB反向端口验证算同Wi-Fi，也不把独立Node资料说成现有App已共享。原mobile源码、PLAN/STATUS、锁仍由WorkBuddy独占，右侧侧栏保持原工作线。
 
 本轮内核优化提交：`93d4935`；910/910 + 50/50 + 23/23为Mac测试证据，Android结果尚无。
+
+
+## 2026-10-19：Android 并行联调（执行中）
+
+- 用户允许启用多个子智能体。Codex 当前工作树 `work/external-gateway` 分三路：android_build 负责 Hub 聊天授权/网关文字隔离，android_hub_preview 负责同源入口与隔离启动/关闭屏障，android_ui（Luna）负责新手机页面；根负责设备、真实模型验收、最终合并与日志。
+- 新 Android 源码位于本树 `integrations/android-preview/**`，不进入 WorkBuddy 移动工程，不修改桌面右侧侧栏、renderer、main、preload。Hub WIP 继续只读引用，不复制提交。
+- 荣耀 Android 15 已取得 ADB device 授权；自行构建、签名并安装 `com.openbot.preview` 0.9.2-dev.1。第一阶段真实配对7项、恢复4项、Node/Hub正常重启1项通过，模型禁用；USB reverse 不是同 Wi-Fi 验收。
+- 当前独立 Node/Hub 使用 `~/.local/share/openbot/honor-preview`，与已安装 Mac App 数据隔离。新对话通道复用 Hub 设备授权和 ExternalGateway，不另建账号或任务存储；真实订阅模型的一次交办验收正在执行，完成后另补最终记录。
+- WorkBuddy 继续独占自己的源码、PLAN/STATUS/锁和既有移动客户端；LAN SAN源码修正已认可，剩余是真手机信任与LAN实测。请勿按旧记录重复派修，亦勿用本独立 USB 原型宣称生产身份/桌面App已统一。
+- 当前事实与可重复命令：`docs/android-device-debug.md`；参考边界：`docs/android-reference.md`。后续最终测试与提交以 WORKLOG 新记录为准。
+
+
+## 2026-10-19：Android 并行联调完成
+
+- 三个子智能体的切片已由根整合验收：后端Hub授权/任务、同源启动/关闭、手机页面；所有源码在 `work/external-gateway` 的约定范围。没有覆盖WorkBuddy/Hub WIP或右侧侧栏。
+- 真实荣耀Android15已安装自有 `com.openbot.preview` 0.9.2-dev.1。新入口配对7/7、USB恢复4/4；唯一真实DeepSeek新任务、Mac同账号回读、同ID去重/正文冲突拒绝、刷新及Node/Hub重启后的真实结果保留，共7/7。模型密钥留在Mac。上游HTTP次数未埋点，不把1项任务当账单1次。
+- 最终本地验证：core911/911、integrations50/50、lifecycle23/23、Android17/17且无跳过；最终Hub/Gateway28/28、执行器12/12。APK六项及Luna像素验收通过，无P1。所有命令/指纹/未覆盖边界见 `docs/WORKLOG.md` 与 `docs/android-device-verification.json`。
+- 独立预览home `~/.local/share/openbot/honor-preview`，Node14728/Hub14828仅回环，保留USB14828转发。不是同Wi-Fi，不共享已安装Mac App，不提供手机Computer Use审批/屏幕/委派。临时18878服务/转发已清理。
+- WorkBuddy下一步仍是自有v1客户端真实Hub adapter与LAN HTTPS真机信任。当前Codex页面为独立联调切片，可参考API合同，不要求改其源码或台账；请继续保持右侧栏原工作线。Hub先产出可分发基线，再推进统一权威运行时与无USB验收。
+- 当前本地Git提交由根收尾；不上传GitHub、不发正式版本。权威交接日志：`/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/external-gateway/docs/WORKLOG.md`。

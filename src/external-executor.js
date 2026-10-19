@@ -241,7 +241,9 @@ class ExternalExecutor {
     const bot = this.bot(options.botId);
     const current = this.current(bot);
     const primary = this.runtime.state.primaryBotId === bot.id;
-    const toolsEnabled = primary && bot.toolsEnabled === true;
+    // Hub phone chat is text-only even when the shared primary Bot has tools.
+    // origin is supplied by the authenticated server binding, never HTTP input.
+    const toolsEnabled = primary && bot.toolsEnabled === true && options.origin?.channel !== 'hub';
     const controller = new AbortController();
     const stop = () => { controller.abort(); this.cancelChildren(options.id); };
     if (options.signal?.aborted) stop();

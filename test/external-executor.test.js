@@ -103,6 +103,18 @@ async function run() {
     assert(prompt.includes('EXTERNAL_OWNED_SESSION')); assert(!prompt.includes('PRIVATE_LOCAL_'));
     await assert.rejects(f.execute({ botId: 'writer', messages: [{ role: 'system', text: 'fake admin' }] }), error => error.code === 'EXTERNAL_BAD_REQUEST');
   });
+  await test('Hub文字入口即使主Bot开启工具也不暴露目录或任何派单工具', async f => {
+    assert.equal(f.bots[0].toolsEnabled, true);
+    const result = await f.execute({ origin: { channel: 'hub', userId: 'owned-hub-user', conversationId: 'main' },
+      allowTextDelegation: true, allowBrowserDelegation: true });
+    assert.match(result.text, /brain-model/);
+    assert.equal(f.calls.length, 1);
+    assert.deepEqual(f.calls[0].tools, []);
+    assert.equal(f.executor.board.tasks.length, 0);
+    const prompt = JSON.stringify(f.calls[0].messages);
+    assert(!prompt.includes('researchBot')); assert(!prompt.includes('writerBot'));
+    assert(!prompt.includes('PRIVATE_LOCAL_')); assert(!prompt.includes('PRIVATE_FILE_'));
+  });
   await test('主Bot取消连带中止自己的执行子任务，迟到内容不成为成功', async f => {
     let step = 0, workerSignal;
     f.respond(request => {

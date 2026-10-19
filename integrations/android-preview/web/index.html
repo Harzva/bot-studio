@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f6f7f9">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'">
+  <title>OpenBot</title>
+  <link rel="stylesheet" href="/mobile.css">
+</head>
+<body>
+  <main id="app" class="app-shell">
+    <section id="loading-screen" class="state-screen" aria-live="polite">
+      <div class="brand-mark" aria-hidden="true">OB</div>
+      <p class="state-title">正在连接 OpenBot</p>
+      <p class="state-copy">读取你的主 Bot 与最近对话…</p>
+      <span class="loading-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+    </section>
+
+    <section id="auth-screen" class="state-screen" hidden>
+      <div class="brand-mark" aria-hidden="true">OB</div>
+      <p id="auth-title" class="state-title">需要连接你的 Hub</p>
+      <p id="auth-copy" class="state-copy">先完成设备配对，OpenBot 才能显示你的主 Bot。</p>
+      <a class="primary-link" href="/account">去配对与连接</a>
+    </section>
+
+    <div id="chat-screen" class="chat-shell" hidden>
+      <header class="mobile-header">
+        <div class="identity-head">
+          <div id="bot-avatar" class="bot-avatar" aria-hidden="true">OB</div>
+          <div class="identity-copy">
+            <p id="bot-name" class="bot-name">主 Bot</p>
+            <p id="connection-status" class="connection-status">正在读取状态</p>
+          </div>
+        </div>
+        <div class="header-actions">
+          <span id="network-badge" class="network-badge">在线</span>
+          <a class="quiet-link" href="/account">高级设置</a>
+        </div>
+      </header>
+
+      <section id="not-ready-banner" class="notice notice-warn" hidden aria-live="polite">
+        <div>
+          <p id="not-ready-text" class="notice-title">当前主 Bot 尚未准备好</p>
+          <p class="notice-copy">完成模型配置后才能发送交办。</p>
+        </div>
+        <a class="notice-link" href="/account">去设置</a>
+      </section>
+
+      <section id="history" class="history" aria-label="主 Bot 对话" aria-live="polite"></section>
+      <section id="empty-state" class="empty-state" aria-live="polite">
+        <div class="empty-mark" aria-hidden="true">OB</div>
+        <p class="empty-title">把事情交给主 Bot</p>
+        <p class="empty-copy">对话会在这里持续，执行进度会简洁显示。</p>
+      </section>
+
+      <footer class="composer-shell">
+        <p id="submit-status" class="submit-status" aria-live="polite"></p>
+        <form id="chat-form" class="composer" novalidate>
+          <label class="sr-only" for="message-input">给主 Bot 交代任务</label>
+          <textarea id="message-input" rows="1" maxlength="6000" autocomplete="off" spellcheck="true" placeholder="交代一件事…"></textarea>
+          <div class="composer-actions">
+            <button id="stop-button" class="stop-button" type="button" hidden>停止</button>
+            <button id="send-button" class="send-button" type="submit" aria-label="发送">发送</button>
+          </div>
+        </form>
+        <p class="composer-hint">工具细节默认隐藏 · 进度会显示在对话中</p>
+      </footer>
+    </div>
+  </main>
+  <script type="module" src="/mobile.js"></script>
+</body>
+</html>
