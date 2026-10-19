@@ -1516,3 +1516,18 @@ AGENT-WORKSPACE组合冻结：初候选1c27c25e已通过workspace12/Meta13与Lun
 本项仍在开发候选验收，暂未更新受保护UI基线、构建或替换正式App。准备0.10.5版本记录；正式安装、实际产物、默认资料保留和唯一运行证明完成后另记。E=work/native-mainline-evidence/20261020-org-chart，各轮原件不回填。组织M0仍仅本机API无工具文字；完整负责人目录、自动委派/学习、CLI/Node/Computer Use空间执行、统计和完整组织迁移不在本轮。未触Android/Hub/右栏或其他并行WIP、用户home、云端、GitHub/公开下载。
 
 第三轮实际图已由Luna逐张复核并接受：CEO分支正交箭头、负责人到成员局部连接槽/下行接头真实可见，避开名字/模型，深浅/紧凑/窄窗/长名多成员通过；保持静态组织含义。20/20主回归及2实例正常0/null，source e4dfddb84cf4473ad6ecdbb2108383df42c0dd449beeeb031a366c36e3d73ae8起止一致。另修same-view新建表单回图与observer/RAF释放。一次机械detector的新图文件无发现；原index的heading跳级与既有进度pulse两警告原样留档，未改其他受保护样式。额外边界夹具首个像素probe因data: fetch被CSP拒绝准确失败并正常退出，原件保留，修测试后另测，不将其写成产品失败。
+
+
+## ORG-CHART 0.10.5 实际包、同路径安装与交接完成（2026-10-20）
+
+产品冻结2b0e9c084033a622382f3b4e966246021df5db20，source34df0f789da624ab3f0b0cb07345738b4b56d2a47bdd3a99be3b9f756c98fc25/191inputs；实际ASAR441fd1424576d8e6fa10cc9aa86e11b06809bad38786593826db717d239ee2fc，builtAt2026-10-19T21:01:23.165Z。UI75/1inline SHA502b6e3adffc4f14cc900c937d02a5ae7f822ec3079bbf4baed78be15512f27c，审阅起点为实际0.10.4/source0cb；新3文件及org-workspaces接线经过三轮真实截图优化，原其他71资源与inline保持。root模型/service/menu与独立静态+内存导航复核无必修，Jarvis worker专路径未加真实UI验收，不拿VM当设备验证。
+
+完整npm941+45/记忆48/空间48/新图8，workspace+Meta187、UI26及source49（7正常退出）原件绑定9471c7e/source3d80。构建首sync发现漏同步cloud npm-package的test脚本镜像，唯一差异收敛为最终2b0/source34df，sync幂等、相关Node15/installer6通过，依赖/执行/renderer无变化；旧证据不改摘要。首次build ENOSPC退出1，私有原log/info保留，仅清本轮失败根。第二次新npmci后按完整一致的生产manifest，owned snapshot23397文件849083898bytes原子改成APFS clone并逐字/mode核对，减少临时占用；未改产品代码或放宽release/签名守卫。完整620包/66977物理文件、Node22.23.3/SDK、191源码、签名和只读DMG均通过并正常卸载。
+
+实际最终候选91/91：chart20/edges8/org21/workspace15/Meta13/DSH13/Node1，13次App真实normal0/null，兼容Node另正常0/null。图0模型0runs；org6、DSH5仅自有回环，外部/付费0、renderer意外0，Meta5预期恢复拒绝单列。候选ASAR/源/7公开harness+privateextra起止冻结；Luna候选8图及最终default/普通启动3图接受。首probe CSP拒绝保留，改测试Blob解码后8/8，产品CSP不变。
+
+已安装/Users/mac/Applications/OpenBot.app，同路径0.10.5。键盘退出未证明进程消失，原pending观测保留；经原生菜单“退出OpenBot”后实际旧主进程为0，再安装，无强杀或运行中覆盖。完整双home备份及旧0.10.4 App ZIP位于Application Support/OpenBot Backups/20261020051230-org-chart，manifest一致；cp -cRp staging后核源/ASAR/严格签名。原5Bot全对象、8消息、偏好/凭据保留；默认5安装0绑定，图菜单只确认可见不点击，未组织初始化/接入/派单/模型/额度刷新。原dsh/org-workspaces不存在仍无，agent-workspace3条目逐字保留。default验证实例normal0/null、3树和保留ZIP内旧ASAR核对后才删自己rollback，完整ZIP/home备份保留。
+
+原生普通启动AX实见v0.10.5与canonicalURL，本轮观测PID12989/parent1/exact无args/debug，App保持普通打开。独立未修改helper终审24/24通过：实际App/189非package源码（总191）/66977依赖/75UI/签名/实际DMG、唯一App/有效注册/进程、原资料/双home/旧ZIP/清理顺序。最终DMG E/delivery/final-artifacts/OpenBot-0.10.5-2b0e9c0-arm64.dmg，SHAa83b33a5e818475635aa68d32fffd439ee720f484a45e120d99c9db6e962d451，ad-hoc本地预览未公证。
+
+用法和回执见[组织图](org-chart.md)、[验收JSON](org-chart-verification.json)，releases/manifest current修为真实0.10.5并完整保留旧0.9.2 current历史；不补造中间迭代号或标签。当前源码入口native-org-chart/codex/org-chart-native，运行冻结与后续文档HEAD分别登记。E=work/native-mainline-evidence/20261020-org-chart，用户截图/AX/原始测试回执/备份保持私有。静态组织图不等于实时派单、健康或自动学习；完整目录/统计/CLI/Node/Computer Use空间执行/组织迁移仍待后续。没有GitHub推送、公开下载或生产部署，不覆盖Android/Hub/右栏及其他并行WIP。

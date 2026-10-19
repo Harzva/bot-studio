@@ -1,5 +1,19 @@
 # 原生 UI 与内核统一主线
 
+当前唯一正式安装为 **0.10.5 本地预览**：`/Users/mac/Applications/OpenBot.app`。开发树 `work/native-org-chart` / `codex/org-chart-native`，产品冻结 `2b0e9c084033a622382f3b4e966246021df5db20`；后续交付文档不改变运行输入。source `34df0f789da624ab3f0b0cb07345738b4b56d2a47bdd3a99be3b9f756c98fc25`，ASAR `441fd1424576d8e6fa10cc9aa86e11b06809bad38786593826db717d239ee2fc`，builtAt `2026-10-19T21:01:23.165Z`。
+
+聊天顶部「更多 → 组织架构」展示真实主脑、空间负责人和成员头像节点，也可在设置 → 数据与同步 → 工作空间切换组织图。静态组织关系支持折叠与同Bot跨空间关联，详情可进入原有范围对话。继承0.10.4智能体工作空间、组织M0、Meta Profile与DSH，不改右栏/矩阵/已有动态任务图。用法与边界见[组织图](org-chart.md)，源、实际包、默认资料与独立终审见[交付回执](org-chart-verification.json)。
+
+UI基线 `openbot-native-ui-20261020-org-chart`：75资源/1inline，保护SHA `502b6e3adffc4f14cc900c937d02a5ae7f822ec3079bbf4baed78be15512f27c`；新增3图文件，仅原org-workspaces脚本改变，其余71资源与inline逐字保留。descriptor的installedSourceSha256=0cb22684是0.10.4审阅起点，不是当前运行来源。实际浅/暗/窄窗/长名多成员三轮打磨，源码、候选8图和默认普通启动视觉复核接受。实际包91项通过（13次App正常0/null，另Node22.23.3 SDK兼容1项）；org6/DSH5仅自有回环，不是付费模型。
+
+已正常退出旧版、完整备份双home与旧App ZIP后同路径覆盖；原5Bot全部字段、8消息、偏好和凭据保留。默认验证只确认图菜单可见，未打开/初始化组织，未接入CLI、查额度或派任务。原dsh/org-workspaces不存在仍不存在，agent-workspace3条目逐字保留。新版本验证实例正常0/null后，原生普通启动AX实见v0.10.5及canonical URL，PID12989/parent1/exact无args为本轮观测；独立终审24/24通过，实际最终DMG路径/字节、唯一正式安装与有效注册、双home/旧ZIP/三私有树逐项核查；细节以回执为准。
+
+原941+45/组织记忆48/空间48/新图8、workspace+Meta187、UI26和source49绑定9471c7e/source3d80原回执。构建同步后唯一运行差异是cloud npm-package镜像已测试root脚本，收敛为上述2b0e9c0/source34df；重新sync幂等，相关Node15/installer6通过，新包91另核新输入，不回填旧摘要。完整实际191源码输入、620包/66977文件、物理解包SDK/兼容Node、签名及只读DMG均核验并正常卸载。首构建ENOSPC与首probe CSP失败原件保留；修本机临时占用/测试方法后分别通过，没有放宽守卫或修改产品限制。
+
+默认仍是本地ad-hoc预览，未公证、推GitHub、更新公开下载或部署生产。后续先读共享CURRENT和协调日志、核HEAD/WIP与实际App，保留其他Android/Hub/右栏及并行树。完整负责人目录、自动委派/学习、CLI/Node/Computer Use空间执行、统计与完整组织迁移仍待后续。
+
+## 历史0.10.4集成交付
+
 当前唯一正式安装为 **0.10.4 本地预览**：`/Users/mac/Applications/OpenBot.app`。开发入口为 `work/native-agent-workspace-release` / `codex/agent-workspace-release`，产品冻结 `e8d7dfb532a1bb0268f1318662b282c0987c4819`；后续文档合并不改变运行输入。完整运行源码摘要 `0cb22684ad276eed5890dd767a055f1ec5c1bd25bb9804526b644ec3427846bf`，ASAR 字节摘要 `0e7b6decbd198ca4348733e23c50b3ad79dd54378ef685db5b69d21c55aa1b29`，builtAt `2026-10-19T20:01:10.624Z`。
 
 本次窄合智能体工作空间接入、查询与草稿优化及 Kimi 文本输出修复，保留 0.10.3 的离线导入组织身份 guard、0.10.2 组织文字闭环、Meta Profile 与默认 DSH。侧栏底部「智能体工作空间」管理本机 CLI；设置 → 数据与同步 →「工作空间」管理组织文字会话。两个入口的执行范围分别见[智能体说明](agent-workspace.md)与[组织说明](org-workspaces-desktop.md)。准确交付和边界见[集成交付](agent-workspace-integrated.md)与[最终回执](agent-workspace-integrated-verification.json)。

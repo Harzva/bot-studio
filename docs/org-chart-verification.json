@@ -1,0 +1,234 @@
+{
+  "schema": 1,
+  "status": "locally-installed-preview",
+  "version": "0.10.5",
+  "date": "2026-10-20",
+  "productCommit": "2b0e9c084033a622382f3b4e966246021df5db20",
+  "sourceSha256": "34df0f789da624ab3f0b0cb07345738b4b56d2a47bdd3a99be3b9f756c98fc25",
+  "sourceInputCount": 191,
+  "asarSha256": "441fd1424576d8e6fa10cc9aa86e11b06809bad38786593826db717d239ee2fc",
+  "builtAt": "2026-10-19T21:01:23.165Z",
+  "uiBaseline": {
+    "ok": true,
+    "schema": 1,
+    "id": "openbot-native-ui-20261020-org-chart",
+    "uiSourceCommit": "4b9eea4fb05a49f0878c4e4c1fea720972a47482",
+    "kernelSourceCommit": "4b9eea4fb05a49f0878c4e4c1fea720972a47482",
+    "installedSourceSha256": "0cb22684ad276eed5890dd767a055f1ec5c1bd25bb9804526b644ec3427846bf",
+    "protectedFiles": 75,
+    "inlineStyleBlocks": 1,
+    "protectedSha256": "502b6e3adffc4f14cc900c937d02a5ae7f822ec3079bbf4baed78be15512f27c"
+  },
+  "previousInstalled": {
+    "version": "0.10.4",
+    "sourceSha256": "0cb22684ad276eed5890dd767a055f1ec5c1bd25bb9804526b644ec3427846bf",
+    "asarSha256": "0e7b6decbd198ca4348733e23c50b3ad79dd54378ef685db5b69d21c55aa1b29"
+  },
+  "production": {
+    "packages": 620,
+    "files": 66977,
+    "sha256": "b37a414510f78a4b4fbed5a854163824449c98a38941052cad02d04b25a60a33",
+    "physicalUnpackVerified": true,
+    "nodeVersion": "22.23.3",
+    "sdkRequireVerified": true
+  },
+  "sourceChecks": {
+    "productCommit": "9471c7ea92f113630de473d381ec7e456c20148a",
+    "sourceSha256": "3d80c9e89a036a7cc9ceec181916586b14da8376812da16e6e7023d6e3a8f56b",
+    "core": 941,
+    "supplemental": 45,
+    "orgMemory": 48,
+    "orgWorkspaces": 48,
+    "orgChart": 8,
+    "workspaceAndMetaCombined": 187,
+    "uiBaseline": 26,
+    "uiChecks": 49,
+    "normalAppExits": 7,
+    "overlapNotSummed": true
+  },
+  "generatedCloudSync": {
+    "priorCommit": "9471c7ea92f113630de473d381ec7e456c20148a",
+    "priorSourceSha256": "3d80c9e89a036a7cc9ceec181916586b14da8376812da16e6e7023d6e3a8f56b",
+    "onlyChangedRuntimeInput": "cloud-resources/npm-package.json",
+    "change": "Mirror already-tested root package test scripts; no dependency, execution or renderer changes",
+    "idempotent": true
+  },
+  "postSyncCloudChecks": {
+    "node": 15,
+    "isolatedInstaller": 6
+  },
+  "visual": {
+    "rounds": 3,
+    "sourceRound1": 17,
+    "sourceRound2": 20,
+    "sourceRound3": 20,
+    "sourceRound3Edges": 8,
+    "accepted": true,
+    "actualCandidateScreenshots": 8,
+    "actualInstalledScreenshots": 3,
+    "pixelProbe": {
+      "ceoArrowChangedPixels": 30,
+      "memberConnectorChangedPixels": 508
+    }
+  },
+  "packagedChecks": {
+    "total": 91,
+    "chart": 20,
+    "edges": 8,
+    "orgWorkspaces": 21,
+    "agentWorkspace": 15,
+    "metaProfile": 13,
+    "dsh": 13,
+    "nodeCompatibility": 1,
+    "normalAppExits": 13,
+    "exitCode": 0,
+    "signal": null,
+    "forcedTermination": false,
+    "unexpectedRendererErrors": 0,
+    "externalModelRequests": 0,
+    "ownedLoopbackRequests": {
+      "organization": 6,
+      "dsh": 5
+    },
+    "expectedMetaRecoveryRejections": 5,
+    "sourceAndHarnessFrozen": true
+  },
+  "installed": {
+    "canonical": "/Users/mac/Applications/OpenBot.app",
+    "sourceSha256": "34df0f789da624ab3f0b0cb07345738b4b56d2a47bdd3a99be3b9f756c98fc25",
+    "asarSha256": "441fd1424576d8e6fa10cc9aa86e11b06809bad38786593826db717d239ee2fc",
+    "botCount": 5,
+    "messageCount": 8,
+    "fullOriginalBotObjectsRetained": true,
+    "preferencesAndCredentialsRetained": true,
+    "orgChartEntryVisible": true,
+    "orgChartOpened": false,
+    "modelTaskOnboardQuotaRefreshTriggered": false,
+    "defaultVerificationNormalExit": {
+      "code": 0,
+      "signal": null
+    },
+    "privateTrees": [
+      {
+        "name": "dsh",
+        "existedBefore": false,
+        "existsAfter": false,
+        "retained": true
+      },
+      {
+        "name": "org-workspaces",
+        "existedBefore": false,
+        "existsAfter": false,
+        "retained": true
+      },
+      {
+        "name": "agent-workspace",
+        "existedBefore": true,
+        "existsAfter": true,
+        "retained": true
+      }
+    ],
+    "backupDirectory": "/Users/mac/Library/Application Support/OpenBot Backups/20261020051230-org-chart",
+    "backupHomes": [
+      {
+        "name": "openbot",
+        "entries": 114,
+        "fileCount": 75,
+        "bytes": 7815105,
+        "verified": true
+      },
+      {
+        "name": "grok-bot-desktop",
+        "entries": 77,
+        "fileCount": 53,
+        "bytes": 7682421,
+        "verified": true
+      }
+    ],
+    "previousAppZipRetained": true,
+    "previousAppZipAsarVerified": true,
+    "rollbackRemovedAfterRuntimeProof": true,
+    "ordinaryLaunch": {
+      "pid": 12989,
+      "parentPid": 1,
+      "noArguments": true,
+      "noDebug": true,
+      "nativeAxVersion": "0.10.5",
+      "nativeAxUrl": "file:///Users/mac/Applications/OpenBot.app/Contents/Resources/app.asar/renderer/index.html"
+    },
+    "independentAudit": {
+      "passed": 24,
+      "total": 24
+    }
+  },
+  "delivery": {
+    "dmg": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261020-org-chart/delivery/final-artifacts/OpenBot-0.10.5-2b0e9c0-arm64.dmg",
+    "sha256": "a83b33a5e818475635aa68d32fffd439ee720f484a45e120d99c9db6e962d451",
+    "signature": "ad-hoc",
+    "notarized": false,
+    "published": false,
+    "githubPushed": false,
+    "productionDeployed": false
+  },
+  "knownAttempts": [
+    {
+      "kind": "owned pixel probe",
+      "result": "initial data: fetch rejected by CSP; Blob decoding fixed test; original failure retained"
+    },
+    {
+      "kind": "first build",
+      "result": "ENOSPC; only owned failed roots removed; second build used byte-verified APFS clones after fresh npm ci; complete release and signature checks passed"
+    },
+    {
+      "kind": "native keyboard quit",
+      "result": "did not prove process exit; native Quit menu then exact process absence verified; no forced termination"
+    }
+  ],
+  "limits": [
+    "Static organization relationships, not automatic task dispatch or execution health",
+    "New workspace execution remains local API text-only M0; CLI/Node/Computer Use not added here",
+    "Complete leader metadata directory, automatic learning, statistics and full organization migration remain future work"
+  ],
+  "privateEvidence": {
+    "directory": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261020-org-chart",
+    "receipts": [
+      {
+        "path": "source-freeze.json",
+        "sha256": "4c8f372bf898ef97334d0d1841175a215768ffbf91ec6beeabc6d1e5a055e516"
+      },
+      {
+        "path": "unit-verification.json",
+        "sha256": "74a364486866e53d00f444ce5926358975005fba4a9604ce16c9cdd0d8b3cd94"
+      },
+      {
+        "path": "final-source-e2e-summary.json",
+        "sha256": "03ed786bf15b9550a5d13c866b10019bc3642ee2af5fa4b7411ffeb3f6f61477"
+      },
+      {
+        "path": "delivery/candidate-e2e-summary.json",
+        "sha256": "8ddc1e9975da907b80015564f7b9728cb705fc699e0931a609b0e43cd6c961fb"
+      },
+      {
+        "path": "delivery/dmg-content-verification.json",
+        "sha256": "c20c4fe4d90e39c60e781d21cf71190812a92ecc6556b74fe587f7eba83dcad5"
+      },
+      {
+        "path": "delivery/installed-runtime-verification.json",
+        "sha256": "82bf8fc15cecb124e601afd5946cc572d5d8b3285738d3fe494a44f789b16205"
+      },
+      {
+        "path": "delivery/preserved-data-verification.json",
+        "sha256": "2c0064f5a525dfecf420f02764dcdebba1f81cce707470fac9517baa74916f7b"
+      },
+      {
+        "path": "delivery/normal-launch-verification.json",
+        "sha256": "ec11d1b0188484b40fa6163cac5778779111f117240663c1393650dc9b26fe91"
+      },
+      {
+        "path": "delivery/independent-install-audit.json",
+        "sha256": "1b0403ea699855e2c1ae80c508f2ebe01d0c15a8733d7733e1adc940e3b508f5"
+      }
+    ],
+    "userScreenshotsCredentialsAndBackupsNotCommitted": true
+  }
+}
