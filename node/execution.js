@@ -4,6 +4,7 @@
 // desktop is an authorization/control channel, never the model/tool runner.
 const path = require('path');
 const crypto = require('crypto');
+const { performance } = require('perf_hooks');
 const { readJson, writeJson, validBotId } = require('../src/persistence');
 const { TaskBoard, newTask, publicTask, composeDispatchPrompt, LIMITS } = require('../src/tasks');
 const { ActionLedger } = require('../src/action-ledger');
@@ -139,7 +140,7 @@ class NodeExecution {
       reset: !!cursor && cursor < first - 1, approvals: this.pendingApprovals() };
   }
   active() {
-    if (this.session && this.session.expiresAt <= Date.now()) this.expire('授权连接已失效');
+    if (this.session && this.session.expiresTick <= performance.now()) this.expire('授权连接已失效');
     return this.session;
   }
   requireSession(id) {
@@ -153,7 +154,7 @@ class NodeExecution {
     const previous = this.active();
     if (previous && previous.clientId !== request.clientId) fail('节点已有控制客户端，请先关闭原连接', 'EXECUTION_SESSION_BUSY', 409);
     if (previous) this.expire('授权连接已替换');
-    const session = { id: 'session_' + crypto.randomUUID(), clientId: request.clientId, expiresAt: Date.now() + this.leaseMs,
+    const session = { id: 'session_' + crypto.randomUUID(), clientId: request.clientId, expiresAt: Date.now() + this.leaseMs, expiresTick: performance.now() + this.leaseMs,
       controller: new AbortController() };
     this.session = session;
     this.armLease();
@@ -162,12 +163,12 @@ class NodeExecution {
   }
   armLease() {
     clearTimeout(this.leaseTimer);
-    this.leaseTimer = setTimeout(() => this.active(), Math.max(1, this.session.expiresAt - Date.now()));
+    this.leaseTimer = setTimeout(() => { if (this.active()) this.armLease(); }, Math.max(1, this.session.expiresTick - performance.now()));
     this.leaseTimer.unref?.();
   }
   heartbeat(request) {
     const session = this.requireSession(request.sessionId);
-    session.expiresAt = Date.now() + this.leaseMs; this.armLease();
+    session.expiresAt = Date.now() + this.leaseMs; session.expiresTick = performance.now() + this.leaseMs; this.armLease();
     return { ok: true, expiresAt: session.expiresAt, leaseMs: this.leaseMs };
   }
   closeSession(request) { this.requireSession(request.sessionId); this.expire('授权连接已关闭'); return { ok: true }; }
