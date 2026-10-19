@@ -1214,3 +1214,12 @@ META-PROFILE冻结前：最终串行 npm test 核心941/941 + 额外39/39通过�
 已实际调用当前20.3.0 CLI parser复核：--tmpdir=路径被其boolean声明解析为false，不能按文档类型推断；最终用TMPDIR=独立根且保留默认tmpdir=true，baseTempDir实际指向该根/electron-packager。OUT、DMG stage及临时镜像文件也统一使用mktemp唯一nonce，消除秒级名称碰撞。先前CLI形式的候选保留为中间证据，最终按正确配置另构建。
 
 真实包Electron/兼容Node/双Bot/取消检查已通过，但原生IPC验收在来源断言明确拒绝：DSH生产依赖有66977文件，build-info为10562663字节，超过旧8MiB运行信息读取上限，导致来源null。仅把仍有限的上限调为16MiB，保留来源摘要/版本/schema/路径/符号链接检查；真实规模67000文件清单的有效来源与超16MiB拒绝回归通过。runtime-info12及Node/remote/renderer identity18通过。旧无来源候选不安装，最终包按此修正和正确独立TMPDIR重新构建。
+
+
+## DSH-CORE integrated with installed Meta Profile 0.9.9
+
+Pre-install audit found canonical had advanced to 0.9.9/source07967d738ad03592b45ee7a945b0a7251f6daee160965b61394b135dc2fd81bb. Earlier0.9.8 candidates remain unpromoted. Preserved codex/dsh-core-pre-meta and rebased the eight narrow DSH commits onto4fdc4f25d45a9c9f629d467cb03bebc79721bf09, retainingfe1ad9f product/recovery history and excluding the other owner's uncommitted account-connection document. Versions0.10.0 and both logs resolved; main/index merged cleanly and an independent explorer verified recovery precedes DSH/Store/channels and all execution/write guards survive.
+
+Meta v1 now recognizes/defaults DSH, preserving explicitPi. Import reserves every valid retained home/dsh identity, including file/link entries, and rejects unsafe roots. Export checks every Bot's existing DSH descriptor before writing in both desktop and Node; custom or unverifiable plugins/capabilities/workbench/specialization, including retained profiles of Pi Bots, explicitly refuse export. v1 carries driver selection only and does not claim full Harness migration. Serializer24, host10, real orphan-importDSH1, CLI14, transaction38 pass; the actual imported brain-2 uses a fresh environment and one controlled model callback while the old orphan tree remains byte-identical. All native/Meta/runtime Bot IDs agree at1..80ASCIIcharacters.
+
+Native DSH E2E additionally checks safe default export, unsupported workbench refusal, its visible explanation and inactivePi profile protection. CurrentUI68/inline baseline is retained. Finalcombinedsource/App/Meta/release/install acceptance is recorded separately; no public push or production deploy.

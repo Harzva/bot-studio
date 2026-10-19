@@ -1,6 +1,6 @@
 # DSH BOT 底座的 OpenBot 接入
 
-当前消费端从已安装0.9.8原生主线 `9c75ed62eb3828883f5b7b38cb50dc776d856e07` 继续，保留其原生界面、派发关系、应用连接和全部受保护资源。独立私人底座是 [Harzva/openbot-dsh](https://github.com/Harzva/openbot-dsh)，runtime `0.6.0`，固定官方 DSH `0.2.1-rc.2`。这是0.10.0的 DSH 主内核接入。
+当前消费端从已安装0.9.9 Meta Profile原生主线 `4fdc4f25d45a9c9f629d467cb03bebc79721bf09` 继续，保留其原生界面、配置迁移与恢复、派发关系、应用连接和全部受保护资源。独立私人底座是 [Harzva/openbot-dsh](https://github.com/Harzva/openbot-dsh)，runtime `0.6.0`，固定官方 DSH `0.2.1-rc.2`。这是0.10.0的 DSH 主内核接入。
 
 ## 默认执行与每 BOT 环境
 
@@ -139,3 +139,10 @@ OPENBOT_DSH_TEST_RUNTIME_MODULE=/absolute/openbot-dsh/src/index.js \
 此前46项插件、工作台、垂直任务与质量检查继续保留。0.6新增默认内核、可信宿主覆盖、实际渠道与 Node 接线、物理解包及 Electron 兼容 Node 验证。真实原生 Electron 验收验证默认 Bot 流式聊天、第二 Bot 隔离、显式 Pi、工具路线及健康探针，使用自有回环模型网关。
 
 底座自身127项测试与原生接入的独立证据分别记录在私人底座 `docs/verification.json` 和 `docs/dsh-core-verification.json`。App 构建、包内实际执行、UI 及安装状态必须以独立交付回执为准，不能仅凭源码版本号判断。原生保护基线仍为 `openbot-native-ui-20261020-bot-directions`，68项资源摘要 `faccfd681d116d37e120406a6e9abe207a14ba2e70359769f92ec625a66cf1a6`。
+
+
+## 与 Meta Profile 配置迁移衔接
+
+保留0.9.9主线的原有确认、双文件事务、启动恢复和封闭执行语义。Meta Profile v1支持DSH内核选择并实化应用默认，显式Pi保留；导入避让实际dsh目录下所有既有身份，即使Bot已从列表删除，也不让新Bot接管旧profile、插件配置、workspace或会话。
+
+v1尚不包含私有DSH自定义插件/能力/工作台/领域任务声明。桌面及Node导出在写文件前核查全部已有Bot的DSH描述，包含当前选择Pi的Bot；发现自定义配置或无法安全核实时拒绝，不产生丢配置的便携包。只有默认空配置或未创建环境可以迁移内核选择。运行目录/模块路径/凭据/历史不进入Meta Profile；未来完整Harness迁移需另行定义安全格式和事务。

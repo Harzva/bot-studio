@@ -41,7 +41,7 @@ const { desktopEnvironment } = require('./src/environment');
 const fleetLib = require('./src/fleet');
 const metaProfile = require('./src/meta-profile');
 const { commitProfile, recoverProfileTransaction } = require('./src/meta-profile-transaction');
-const { readProfileFile, reservedBotIds, retainedRecords, MAX_PROFILE_BYTES } = require('./src/meta-profile-host');
+const { readProfileFile, reservedBotIds, retainedRecords, assertDshProfilesExportable, MAX_PROFILE_BYTES } = require('./src/meta-profile-host');
 const { Vault } = require('./src/vault');
 const fileViewerLib = require('./src/file-viewer');
 const { NodeClient } = require('./src/remote');
@@ -1872,6 +1872,7 @@ function registerIpc() {
   /* ---------- 配置包：换电脑 / 换节点 ---------- */
   handle('meta-profile:export', () => {
     try {
+      assertDshProfilesExportable(app.getPath('userData'), currentState.bots.map(bot => bot.id));
       const effective = config.effective();
       const profile = metaProfile.exportProfile(currentState, config.data, { appVersion: app.getVersion(),
         device: deviceName(), platform: process.platform, arch: process.arch,
@@ -1884,7 +1885,11 @@ function registerIpc() {
       fs.writeFileSync(file, JSON.stringify(profile, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
       if (!process.env.GROKBOT_SMOKE) shell.showItemInFolder(file);
       return { ok: true, path: file, bots: profile.bots.length, profiles: profile.profiles.length };
-    } catch (_) { return { ok: false, message: '导出失败，请检查 Bot 配置和导出目录。' }; }
+    } catch (error) {
+      if (error.code === 'DSH_META_PROFILE_UNSUPPORTED') return { ok: false, message: '当前配置迁移无法完整携带自定义 DSH 设置，或无法安全核对现有环境。未生成配置包，请保留原有 DSH 环境。' };
+      if (error.code === 'DSH_META_PROFILE_UNSAFE') return { ok: false, message: '无法安全核对 Bot 的 DSH 配置，未生成配置包。请检查运行环境后重试。' };
+      return { ok: false, message: '导出失败，请检查 Bot 配置和导出目录。' };
+    }
   });
   handle('meta-profile:import', (_e, req) => importMetaProfile(req));
   handle('fleet:export', (_e, opts) => {

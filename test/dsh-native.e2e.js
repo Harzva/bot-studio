@@ -191,6 +191,35 @@ async function capture(name) { await page.screenshot({ path: path.join(output, n
   await page.reload(); await page.locator('#chat-input').waitFor();
   await page.locator('#bot-list .bot-item[data-id="' + id('tools') + '"]').click();
   await capture('dsh-tools-record.png');
+
+  // File-manager reveal is an explicit fixture, matching the Meta Profile E2E.
+  await app.evaluate(({ shell }) => { shell.showItemInFolder = () => {}; });
+  const exported = await page.evaluate(() => window.grokbot.exportMetaProfile());
+  assert.equal(exported.ok, true);
+  const portable = JSON.parse(fs.readFileSync(exported.path));
+  check('Meta Profile exports default DSH choices and explicit Pi without runtime state or model credentials',
+    portable.bots.filter(bot => bot.harness === 'dsh').length === 3 && portable.bots.find(bot => bot.id === id('pi')).harness === 'pi'
+    && !JSON.stringify(portable).includes(token) && !JSON.stringify(portable).includes(path.join(data, 'dsh')));
+  const { BotProfileStore } = await import('@openbot/bot-agent-runtime');
+  const configured = new BotProfileStore({ rootDir: path.join(data, 'dsh'), pluginCatalog: [] });
+  const exportedCount = () => fs.readdirSync(path.join(data, 'exports')).length;
+  const beforeExports = exportedCount();
+  await configured.configure({ botId: id('beta'), workbench: { title: 'Owned custom workbench', panelIds: [] } });
+  const custom = await page.evaluate(() => window.grokbot.exportMetaProfile());
+  check('Meta Profile refuses an unsupported custom DSH workbench without creating a lossy export',
+    custom.ok === false && /自定义 DSH/.test(custom.message) && exportedCount() === beforeExports);
+  await page.locator('#btn-settings').click();
+  await page.locator('#set-tab-data').click();
+  await page.locator('#set-fleet-export').click();
+  await until(async () => /自定义 DSH/.test(await page.locator('#meta-profile-status').textContent()), 'visible migration export guard');
+  check('The retained native migration UI explains the unsupported DSH configuration without writing an export', exportedCount() === beforeExports);
+  await capture('dsh-meta-export-guard.png');
+  await page.locator('#set-close').click();
+  await configured.configure({ botId: id('beta') });
+  await configured.configure({ botId: id('pi'), workbench: { title: 'Retained optional Pi DSH workbench', panelIds: [] } });
+  const retained = await page.evaluate(() => window.grokbot.exportMetaProfile());
+  check('The export guard also protects retained DSH configuration while a BOT explicitly uses Pi',
+    retained.ok === false && /自定义 DSH/.test(retained.message) && exportedCount() === beforeExports);
 })().catch(error => { failure = { message: error.message, stack: error.stack }; console.error(error.stack); }).finally(async () => {
   if (page && failure) await page.screenshot({ path: path.join(output, 'failure.png') }).catch(() => {});
   if (app) {
@@ -203,7 +232,7 @@ async function capture(name) { await page.screenshot({ path: path.join(output, n
     version: pkg.version, identity, passed: checks.length, checks, requests, profiles,
     health: health ? { ok: health.ok, status: health.health?.status } : null,
     errors, externalRequests, screenshots, temporaryProfileRemoved: !fs.existsSync(owned), failure,
-    fixture: 'Actual isolated Electron/preload/IPC/composer/health execution against an owned SSE/JSON loopback gateway. No actual provider credentials, installed App replacement, user data changes, screen inputs or visual judgment.' }, null, 2) + '\n');
+    fixture: 'Actual isolated Electron/preload/IPC/composer/health execution against an owned SSE/JSON loopback gateway. File-manager reveal is explicitly stubbed; actual Meta Profile IPC is exercised. No actual provider credentials, installed App replacement, user data changes, screen inputs or visual judgment.' }, null, 2) + '\n');
   console.log(checks.length + ' checks; evidence ' + output);
   process.exitCode = failure ? 1 : 0;
 });

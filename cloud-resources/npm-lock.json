@@ -11,7 +11,7 @@
       "dependencies": {
         "@earendil-works/pi-agent-core": "1.3.0",
         "@earendil-works/pi-ai": "1.3.0",
-        "@openbot/bot-agent-runtime": "file:vendor/openbot-bot-agent-runtime-0.6.0-ea70fd0a7a66.tgz",
+        "@openbot/bot-agent-runtime": "file:vendor/openbot-bot-agent-runtime-0.6.0-c36e7716e769.tgz",
         "playwright-core": "1.62.1"
       },
       "devDependencies": {
@@ -7167,8 +7167,8 @@
     },
     "node_modules/@openbot/bot-agent-runtime": {
       "version": "0.6.0",
-      "resolved": "file:vendor/openbot-bot-agent-runtime-0.6.0-ea70fd0a7a66.tgz",
-      "integrity": "sha512-7royIjykqK5kDuIjnMT6CE/YWtAKUkCl3TwkJDjx3VgamHnkXBpmvM4MUJ5lnL8qYFJWUFL/XOh6bWauKBi3kA==",
+      "resolved": "file:vendor/openbot-bot-agent-runtime-0.6.0-c36e7716e769.tgz",
+      "integrity": "sha512-02y/GlNxx729OkwR/ldEw3z7tje88LiEjVqo14klgihbNDkdh4pD4Ki2+3M0qpeBwkrDGbrPK+zdOw48L/y5OA==",
       "dependencies": {
         "@deepseek-ai/dsh": "0.2.1-rc.2",
         "@deepseek-ai/dsh-llm": "0.2.1-rc.2",

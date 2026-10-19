@@ -87,7 +87,7 @@
   "dependencies": {
     "@earendil-works/pi-agent-core": "1.3.0",
     "@earendil-works/pi-ai": "1.3.0",
-    "@openbot/bot-agent-runtime": "file:vendor/openbot-bot-agent-runtime-0.6.0-ea70fd0a7a66.tgz",
+    "@openbot/bot-agent-runtime": "file:vendor/openbot-bot-agent-runtime-0.6.0-c36e7716e769.tgz",
     "playwright-core": "1.62.1"
   },
   "optionalDependencies": {
