@@ -1,6 +1,6 @@
 # DSH BOT 底座的 OpenBot 接入
 
-这份后端适配基于公开 OpenBot `e1690852703762ae68927c66466b64c5b05bdce7`，保持原生 renderer、主进程入口和默认 Pi 执行器。独立私人底座仓库是 [Harzva/openbot-dsh](https://github.com/Harzva/openbot-dsh)，底座版本 `0.2.0`，固定 DSH `0.2.1-rc.2`。当前为源码集成，不表示已安装 App 或生产 Node 已切换。
+这份后端适配基于公开 OpenBot `e1690852703762ae68927c66466b64c5b05bdce7`，保持原生 renderer、主进程入口和默认 Pi 执行器。独立私人底座仓库是 [Harzva/openbot-dsh](https://github.com/Harzva/openbot-dsh)，底座版本 `0.3.0`，固定 DSH `0.2.1-rc.2`。当前为源码集成，不表示已安装 App 或生产 Node 已切换。
 
 ## 显式启用
 
@@ -62,19 +62,51 @@ DSH 子进程负责模型与工具轮次，OpenBot 的 `createToolPolicy` 保留
 
 DSH 调度会话不接收网关密钥或临时 `reasoning_content`，原提供方协议历史只保留在 OpenBot 当前轮内。公开事件仍由现有工具策略发出，不转发原始 DSH session 事件。DSH 持久会话本身按私人资料管理。
 
+## 每 BOT 工作台与任务适配
+
+可信目录可为能力声明 `taskTypes`，并为插件声明纯 JSON `workbench.panels`。面板通过 `capabilityId` 关联自己的能力，每个 action 仅引用该能力的工具；不接收 HTML、脚本、远程 URL 或前端模块入口。BOT 配置可独立设置工作台标题、`panelIds` 与顺序。
+
+`runAgentTools(options, 'dsh')` 可使用 `dshTaskType`、`dshCapabilityIds`，结合原有 `allowedTools` 生成本轮计划。计划只收窄 profile 已选插件能力；OpenBot 自带宿主工具仍由原有策略管理。`result.dsh.harnessPlan` 提供公开选择条件、能力和 `decisions`；`result.dsh.workbench` 提供对应快照。没有任务注解的旧 profile 保留默认行为，持久文件不因运行而修改。
+
+新增 `src/dsh-workbench.js`：
+
+```js
+const { inspectDshWorkbench, runDshWorkbenchAction } = require('./src/dsh-workbench');
+const options = {
+  botId: 'my_bot', dshRuntimeRoot: runtimeHome,
+  dshRuntimeModule: '/absolute/openbot-dsh/src/index.js',
+  dshPluginCatalog: catalog, dshTaskType: 'research',
+  allowedTools: ['bot_identity'],
+};
+const view = await inspectDshWorkbench(options);
+const result = await runDshWorkbenchAction({
+  ...options, workbenchRevision: view.revision,
+  panelId: 'identity/identity', actionId: 'show', arguments: {},
+  approve: existingOpenBotApproval, signal,
+});
+```
+
+该示例要求可信 identity 插件事先审核了对应工作台面板。仅有工具不会自动生成任意按钮。公开面板带包含 BOT、插件、面板及 schema 版本的 `stateKey`，供原生 UI 按 BOT 隔离状态；尚未接入实际组件渲染或状态持久化。
+
+读取操作不创建 profile。快照 revision 绑定 BOT、持久 profile、任务与工具范围；任务或宿主工具范围变化时，即使可见面板相同，旧快照也会失效。它用于并发/刷新检查，不是访问授权凭证。宿主仍负责认证 BOT 访问、提供可信目录与批准操作。
+
+action 从宿主重读的当前快照解析真实工具，进入 Agent 时再核对预期修订号；Runner 在运行锁内重新验证 profile 和计划。读取后配置变更、跨 BOT/任务旧快照、动作环境消失均拒绝，动作路径不重建空环境。参数校验、审批、拒绝、预算、审计、取消与插件执行沿用现有策略。按钮路径使用内部确定性调度，不调用外部模型；返回的 `ok` 来自实际工具结果，拒绝或参数错误不会被最终文字掩盖。
+
+此阶段按宿主提供的任务类型选择已授权工具与面板，不自动推断任务类型、安装插件、扩大权限或修改持久 profile。DSH 已装配插件仍可执行启动代码；工具范围收窄不等于动态卸载或操作系统沙箱。
+
 ## 验证
 
 安装独立底座依赖后运行：
 
 ```sh
 OPENBOT_DSH_TEST_RUNTIME_MODULE=/absolute/openbot-dsh/src/index.js \
-  node --test test/dsh-runtime-integration.test.js test/dsh-marketplace-integration.test.js
+  node --test test/dsh-runtime-integration.test.js test/dsh-marketplace-integration.test.js test/dsh-workbench-integration.test.js
 ```
 
 测试只使用本地模型夹具与临时目录，实际启动官方 DSH 子进程，覆盖批准和拒绝的文件工具、重复提供方调用 ID、未知工具与非法参数、步骤预算、双 Bot 隔离、模型等待取消、运行时超时后的晚审批拒绝及已有描述损坏不覆盖。每个宿主回调期间都会把 DSH 请求的取消信号转发至 OpenBot 策略，回调结束即移除监听；运行时自己的超时或断线也会中止正在等待的审批。进行中的取消通过停止底座子进程与中止宿主回调完成；这不等于已经适配 ACP 的会话恢复、关闭或跨设备控制协议。
 
 原有 9 项集成测试继续保留；新增本轮独立工具注册表校验、A 启用/B 禁用的真实身份插件执行、批准/拒绝与重复调用审计、显式工具范围和禁用能力限制、执行中插件派发取消。复核曾发现运行时自己的超时未取消宿主审批等待，已用逐请求信号转发修复；“超时结束后再批准，写入仍为零”的回归继续保留。描述损坏、工作目录缺失和已有环境缺少描述均不会被自动空配置覆盖。
 
-本轮完整 17 项测试已通过，包含插件 schema 私密资料拦截、启动错误脱敏，以及一条 format-1 索引 → SRI 校验 → 真实 npm 安装 → 准入目录 → 标准 DSH bundle → BOT A 审批执行/BOT B 停用的端到端测试。网络响应、插件与模型为受控本地夹具，npm 安装与 DSH 子进程真实执行，没有调用真实模型或原生 Codex。
+完整 26 项测试已通过，包含 9 项工作台/任务适配测试、插件 schema 私密资料拦截、启动错误脱敏，以及一条 format-1 索引 → SRI 校验 → 真实 npm 安装 → 准入目录 → 标准 DSH bundle → BOT A 审批执行/BOT B 停用的端到端测试。网络响应、插件与模型为受控本地夹具，npm 安装与 DSH 子进程真实执行，没有调用真实模型或原生 Codex。
 
 本轮没有修改原生界面，也未更换当前 App；桌面设置中的 DSH 选项、真实模型、最终打包和已安装 App 验收另行完成。

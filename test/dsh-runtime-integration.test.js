@@ -321,7 +321,7 @@ test('allowedTools and disabled profile capabilities both prevent plugin dispatc
     return ++requests === 1 ? { tool_calls: [tool('bot_identity', {})] } : { content: '本轮不可用。' };
   };
   const narrowed = await runAgentTools({ ...options, allowedTools: [], callModel, approve: async () => { approvals++; return true; } }, 'dsh');
-  assert.equal(narrowed.calls[0].code, 'TOOL_NOT_ALLOWED');
+  assert.equal(narrowed.calls[0].code, 'UNKNOWN_TOOL');
   assert.equal(narrowed.dsh.pluginCalls, 0);
   assert.deepEqual(narrowed.dsh.capabilities[0].allowedTools, []);
   await store.configure({ botId: 'bot_a', plugins: [{ id: 'identity' }], capabilityIds: [] });
@@ -393,7 +393,7 @@ export function apply(ctx,config){ctx.effect(()=>ctx.tools.register({name:'priva
 test('runtime startup errors expose only sanitized message and safe error metadata', async t => {
   const { options, modulePath } = await pluginFixture(t);
   const runtimeUrl = path.isAbsolute(runtimeModule) ? pathToFileURL(runtimeModule).href : runtimeModule;
-  const stub = 'data:text/javascript,' + encodeURIComponent(`export {BotProfileStore,DSH_VERSION,RUNTIME_VERSION} from ${JSON.stringify(runtimeUrl)};
+  const stub = 'data:text/javascript,' + encodeURIComponent(`export {BotProfileStore,DSH_VERSION,RUNTIME_VERSION,createHarnessPlan,verifyHarnessPlan} from ${JSON.stringify(runtimeUrl)};
 export async function runDshProfile({profile}){const plugin=profile.plugins[0];const error=new Error('startup failed '+plugin.modulePath+' '+plugin.config.apiKey);error.code='DSH_STARTUP_FAILED';error.name='DshStartupFixtureError';error.actionApplied=true;error.cause={privatePath:plugin.modulePath,privateToken:plugin.config.apiKey};throw error;}`);
   let requests = 0;
   await assert.rejects(runAgentTools({ ...options, dshRuntimeModule: stub,

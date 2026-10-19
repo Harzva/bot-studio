@@ -2,12 +2,13 @@
 
 const path = require('path');
 const os = require('os');
+const { createHash } = require('node:crypto');
 const { pathToFileURL } = require('url');
 const { validBotId } = require('./persistence');
 const { createToolPolicy, bounded, checkAbort, failure, normalizeReply, getTool, RISK } = require('./tools');
 
 const DSH_VERSION = '0.2.1-rc.2';
-const DSH_RUNTIME_VERSION = '0.2.0';
+const DSH_RUNTIME_VERSION = '0.3.0';
 const PROXY_TOOL = 'openbot_policy_execute';
 
 function resolveBotId(options) {
@@ -34,7 +35,8 @@ async function loadRuntime(options) {
   catch (error) {
     throw Object.assign(failure('DSH BOT 底座尚未安装或无法加载', 'DSH_RUNTIME_UNAVAILABLE'), { cause: error });
   }
-  if (runtime.DSH_VERSION !== DSH_VERSION || runtime.RUNTIME_VERSION !== DSH_RUNTIME_VERSION || typeof runtime.BotProfileStore !== 'function' || typeof runtime.runDshProfile !== 'function') {
+  if (runtime.DSH_VERSION !== DSH_VERSION || runtime.RUNTIME_VERSION !== DSH_RUNTIME_VERSION || typeof runtime.BotProfileStore !== 'function'
+    || typeof runtime.runDshProfile !== 'function' || typeof runtime.createHarnessPlan !== 'function' || typeof runtime.verifyHarnessPlan !== 'function') {
     throw failure('DSH BOT 底座版本或接口不匹配', 'DSH_RUNTIME_VERSION_MISMATCH');
   }
   return runtime;
@@ -64,25 +66,56 @@ function scrubPluginData(value, privateStrings) {
   return value;
 }
 
-function capabilityInventory(profile, allowedTools) {
-  const allowed = Array.isArray(allowedTools) ? new Set(allowedTools.map(name => String(name || '').trim().replace(/[.\s/]+/g, '_').toLowerCase())) : null;
+function normalizedAllowedTools(allowedTools) {
+  return Array.isArray(allowedTools) ? [...new Set(allowedTools.map(name => String(name || '').trim().replace(/[.\s/]+/g, '_').toLowerCase()).filter(Boolean))] : undefined;
+}
+
+function capabilityInventory(profile, allowedTools, capabilities = profile.capabilities) {
+  const allowed = Array.isArray(allowedTools) ? new Set(normalizedAllowedTools(allowedTools)) : null;
   const privateStrings = privatePluginStrings(profile);
-  return profile.capabilities.map(capability => ({ id: capability.id, pluginId: capability.pluginId,
+  return capabilities.map(capability => ({ id: capability.id, pluginId: capability.pluginId,
     title: scrubPluginData(capability.title || capability.id, privateStrings), tools: capability.tools.slice(),
     allowedTools: capability.tools.filter(name => !allowed || allowed.has(name)) }));
+}
+
+function createTaskPlan(runtime, profile, options) {
+  return runtime.createHarnessPlan({ profile, taskType: options.dshTaskType, capabilityIds: options.dshCapabilityIds,
+    allowedTools: normalizedAllowedTools(options.allowedTools) });
+}
+
+function publicHarnessPlan(profile, plan) {
+  return scrubPluginData({ schema: plan.schema, botId: plan.botId, profileRevision: plan.profileRevision,
+    revision: plan.revision, selection: structuredClone(plan.selection), allowedTools: plan.allowedTools.slice(),
+    capabilities: capabilityInventory(profile, plan.allowedTools, plan.capabilities), decisions: structuredClone(plan.decisions),
+    workbench: structuredClone(plan.workbench) }, privatePluginStrings(profile));
+}
+
+function workbenchSnapshot(plan) {
+  const view = structuredClone(plan.workbench);
+  return { ...view, planRevision: plan.revision,
+    revision: createHash('sha256').update(JSON.stringify([view.revision, plan.revision])).digest('hex') };
+}
+
+function assertExpectedWorkbench(expected, profile, plan) {
+  if (expected && (expected.botId !== profile.botId || expected.profileRevision !== profile.revision
+    || expected.planRevision !== plan.revision || expected.workbenchRevision !== workbenchSnapshot(plan).revision)) {
+    throw failure('工作台或任务能力已变化，请刷新后重新操作', 'DSH_WORKBENCH_STALE');
+  }
 }
 
 /** Inspect an existing BOT's selected capabilities without creating or changing its profile. */
 async function inspectDshCapabilities(options = {}) {
   const botId = resolveBotId(options), rootDir = resolveRuntimeHome(options), runtime = await loadRuntime(options);
   const profile = await new runtime.BotProfileStore({ rootDir, pluginCatalog: options.dshPluginCatalog || [] }).get(botId);
+  const plan = createTaskPlan(runtime, profile, options);
+  const visiblePlan = publicHarnessPlan(profile, plan);
   return { botId, profileRevision: profile.revision, dshVersion: profile.dshVersion,
     plugins: profile.plugins.map(plugin => ({ id: plugin.id, version: plugin.version })),
-    capabilities: capabilityInventory(profile, options.allowedTools) };
+    capabilities: capabilityInventory(profile, plan.allowedTools, plan.capabilities), harnessPlan: visiblePlan, workbench: workbenchSnapshot(visiblePlan) };
 }
 
 /** Run DSH scheduling while OpenBot retains the provider transcript and every tool effect. */
-async function runDshAgent(options = {}) {
+async function runDshAgent(options = {}, expectedWorkbench) {
   if (options.extraTools !== undefined) throw failure('DSH 插件工具必须通过受信任插件目录装配', 'DSH_PLUGIN_CATALOG_REQUIRED');
   const botId = resolveBotId(options);
   const rootDir = resolveRuntimeHome(options);
@@ -93,8 +126,11 @@ async function runDshAgent(options = {}) {
   try { profile = await profiles.get(botId); }
   catch (error) {
     if (error.code !== 'PROFILE_NOT_FOUND') throw error;
+    if (expectedWorkbench) throw failure('工作台所用的 BOT 环境已移除，请刷新后重新操作', 'DSH_WORKBENCH_STALE');
     profile = await profiles.configure({ botId, plugins: [] });
   }
+  const harnessPlan = createTaskPlan(runtime, profile, options);
+  assertExpectedWorkbench(expectedWorkbench, profile, harnessPlan);
   const controller = new AbortController();
   const signal = options.signal ? AbortSignal.any([options.signal, controller.signal]) : controller.signal;
   const privateStrings = privatePluginStrings(profile);
@@ -113,7 +149,7 @@ async function runDshAgent(options = {}) {
   };
   const initializePolicy = modelTools => {
     if (!Array.isArray(modelTools)) throw failure('DSH 没有提供插件工具清单', 'DSH_PLUGIN_SCHEMA_INVALID');
-    const selected = new Set(profile.allowedTools);
+    const selected = new Set(harnessPlan.allowedTools);
     const definitions = [], seen = new Set();
     for (const raw of modelTools) {
       const tool = raw && raw.function;
@@ -212,7 +248,7 @@ async function runDshAgent(options = {}) {
   try {
     const latestUser = [...(options.messages || [])].reverse().find(message => message.role === 'user');
     const prompt = typeof latestUser?.content === 'string' ? latestUser.content : '执行当前 OpenBot 用户任务。';
-    const result = await runtime.runDshProfile({ profile, prompt, signal, callModel, executeTool,
+    const result = await runtime.runDshProfile({ profile, harnessPlan, prompt, signal, callModel, executeTool,
       tools: [{ type: 'function', function: { name: PROXY_TOOL, description: 'Execute one already-resolved OpenBot policy call.',
         parameters: { type: 'object', properties: {}, additionalProperties: false } } }],
       ...(Number.isFinite(options.dshTimeoutMs) ? { timeoutMs: options.dshTimeoutMs } : {}) });
@@ -222,7 +258,8 @@ async function runDshAgent(options = {}) {
     if (!policy) throw failure('DSH 未启动模型调度', 'DSH_MODEL_NOT_STARTED');
     if (batchOpen) policy.finishBatch();
     return { ...policy.finish(), dsh: { sessionId: result.sessionId, profileRevision: result.profileRevision,
-      capabilities: capabilityInventory(profile, options.allowedTools), modelCalls: result.modelCalls, toolCalls: result.toolCalls, pluginCalls: result.pluginCalls } };
+      capabilities: capabilityInventory(profile, harnessPlan.allowedTools, harnessPlan.capabilities), harnessPlan: publicHarnessPlan(profile, harnessPlan),
+      workbench: workbenchSnapshot(harnessPlan), modelCalls: result.modelCalls, toolCalls: result.toolCalls, pluginCalls: result.pluginCalls } };
   } catch (error) {
     const original = fatalError || (options.signal?.aborted ? failure('已取消', 'ABORTED') : error);
     const finalError = failure(scrubPluginData(original?.message || String(original), privateStrings),
