@@ -101,6 +101,60 @@ test('onboard is idempotent and preserves the original primary, data, permission
   assert.equal(x.state().agentWorkspaceRevision, 1);
 });
 
+test('first onboarding reads Codex capabilities and quota once without running a task or changing existing Bots', async t => {
+  const x = fixture(t); let inspections = 0;
+  x.setInspector(async () => {
+    inspections++;
+    return { models: fixtureModels, modelStatus: 'live',
+      quota: normalizeCodexQuota({ rateLimits: { limitId: 'codex', primary: { usedPercent: 23 } } }),
+      inspectedAt: new Date().toISOString() };
+  });
+  const first = await x.service.onboard();
+  const codex = first.bots.find(bot => bot.agentId === 'codex');
+  assert.equal(codex.modelStatus, 'live'); assert.equal(codex.models[0].id, 'fixture-model');
+  assert.equal(codex.quotaSummary.remainingPercent, 77);
+  assert.equal(first.errors, undefined); assert.equal(inspections, 1); assert.equal(x.calls.length, 0);
+  assert.deepEqual(x.state().bots.slice(0, 2), x.initial.bots);
+  await x.service.onboard(); assert.equal(inspections, 1, 'idempotent onboarding does not inspect again');
+});
+
+test('first inspection failure preserves newly created bindings and returns only fixed diagnostics', async t => {
+  const x = fixture(t);
+  x.setInspector(async () => { throw new Error('PRIVATE_ACCOUNT_TOKEN'); });
+  const first = await x.service.onboard();
+  assert.equal(first.created, 2); assert.equal(first.bots.length, 2);
+  assert.equal(first.errors[0].code, 'INSPECTION_UNAVAILABLE');
+  assert.doesNotMatch(JSON.stringify(first), /PRIVATE_ACCOUNT_TOKEN/);
+  assert.ok(first.bots.every(bot => bot.configurationSynced)); assert.equal(x.calls.length, 0);
+});
+
+test('overlapping snapshots share one discovery but later opens scan again, including after failure', async t => {
+  const x = fixture(t); const entered = deferred(), release = deferred(); let scans = 0;
+  const detect = x.service.workspace.runtime.detectAgents;
+  x.service.workspace.runtime.detectAgents = async () => { scans++; entered.resolve(); await release.promise; return detect(); };
+  const first = x.service.snapshot(); await entered.promise;
+  const second = x.service.snapshot(); release.resolve();
+  assert.deepEqual(await first, await second); assert.equal(scans, 1);
+  x.setInstalled(false); const later = await x.service.snapshot();
+  assert.equal(scans, 2); assert.ok(later.agents.every(agent => !agent.installed));
+  x.service.workspace.runtime.detectAgents = async () => { throw new Error('discovery fixture unavailable'); };
+  await assert.rejects(x.service.snapshot(), /discovery fixture/);
+  x.service.workspace.runtime.detectAgents = detect; x.setInstalled(true);
+  assert.ok((await x.service.snapshot()).agents.every(agent => agent.installed));
+});
+
+test('partial read failures are visible while unexpired known exhaustion remains authoritative', async t => {
+  const x = fixture(t);
+  x.setQuota(normalizeCodexQuota({ rateLimits: { limitId: 'codex', primary: { usedPercent: 100, resetsAt: Date.now() / 1000 + 3600 } } }));
+  await x.service.onboard();
+  x.setInspector(async () => ({ models: fixtureModels, modelStatus: 'live',
+    quota: { status: 'unknown', reason: 'unavailable' }, inspectedAt: new Date().toISOString() }));
+  const result = await x.service.refresh();
+  assert.equal(result.errors[0].code, 'INSPECTION_PARTIAL'); assert.match(result.errors[0].message, /最新额度/);
+  assert.equal(result.bots.find(bot => bot.agentId === 'codex').quotaSummary.state, 'exhausted');
+  await assert.rejects(x.run('codex'), { code: 'QUOTA_EXHAUSTED' }); assert.equal(x.calls.length, 0);
+});
+
 test('onboarding re-reads authoritative host state after asynchronous detection', async t => {
   const x = fixture(t); const entered = deferred(), release = deferred(); x.setScanDelay({ entered, release });
   const work = x.service.onboard(); await entered.promise;
