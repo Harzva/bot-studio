@@ -1261,3 +1261,11 @@ AGENT-WORKSPACE组合冻结：初候选1c27c25e已通过workspace12/Meta13与Lun
 ## 智能体工作空间源码收尾（2026-10-20）
 
 用户要求收尾后，独立只读终审核原始107专项、116兼容、941+39核心与15项真实Electron记录，确认源码SHA5bf29d80与验收一致，无未完成源码项、无本轮测试进程或临时资料。补齐agent-workspace-closeout.md，并在使用说明与mainline明确基础0.10.1已安装、本轮优化尚未构建安装，避免混淆同版本号。未修改运行源码、依赖、UI基线或重复无必要的全量测试；原始验收证据保留并在私有E/closeout-audit.json记录摘要。ORG0.10.2窗口仍持有，发布待最新组合窄合和真实包/安装终审，本轮不覆盖其App、资料或指针。源码任务关闭，发布待办明确留档。
+
+## 智能体工作空间真实闭环验证与 Kimi 修复（2026-10-20）
+
+用户要求重新验证闭环。初轮受控15/15和专项107通过，真实Codex官方只读模型/逐模型思考项/额度可读且实际耗尽守卫在native前阻止；真实Kimi首次无可见回复，不计成功，原件保留。核出现有stream-json解析不兼容，复用本机团队线已验证的text输出机制，并增加显式文本路径以保留合法JSON/空白/UTF8，不改其他NDJSON、权限/取消/超时/输出限额。78611fe只改agents与新6项真实本地子进程回归，2699ba3将回归加入npm/test:agent-workspace，未改版本/依赖或UI基线。
+
+最终运行source fa70b9da00d2cb8c29393ff128f2dee3e8e152c4ccdd502eb40acf0da446470d：113专项、核心941+45、53智能体旧回归、受控15、真实7全部过（交集不累加）；最终Kimi聊天与TaskBoard各一个真实nonce模型任务，绑定/bin/files与work目录、同Bot回写/completed2及完整重启不重放均经真实UI+被动runtime观察器核实。实际Codex耗尽0 native调用，不计推理成功；Kimi额度及模型/强度切换仍unknown。两组最终App各两次正常quit0/null、无强杀，profiles清理，Luna接受最终6图，无renderer异常；renderer无HTTP不等于CLI无网络，未测CLI内部重试/计费请求数。整个真实验证阶段4次native尝试（保留r1/r2，最终轮2次）；r2因/var别名比较误报，改双边realpath后闭环通过。
+
+初并行核心940/941为Telegram模拟超时，42原断言独立复验过；临时包装误将字符串结果当对象导致exit1单列保留，最终仓库原生npm入口串行941+45且实际exit0。运行源码最终未漂移。完整新回执agent-workspace-closed-loop-verification.json和说明agent-workspace-closed-loop.md；私有E=work/native-mainline-evidence/20261020-agent-workspace-closed-loop保留所有原件/真实脚本/证据SHA，不能将失败覆盖成成功。测试期间ORG已安装正式0.10.2/source de16348...，逐核5运行文件仍与原b3d1e33一致，未包含本轮优化和Kimi修复；本轮未启动/退出/替换canonical或写默认OpenBot资料，安装态闭环仍待最新组合合入验包与统一推广，不冒称已安装。

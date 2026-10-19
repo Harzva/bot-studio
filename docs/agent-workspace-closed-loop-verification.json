@@ -1,0 +1,105 @@
+{
+  "schema": 1,
+  "status": "source-closed-loop-passed",
+  "verifiedAt": "2026-10-19T19:46:54.615Z",
+  "codeCommit": "2699ba38abea062347230e80b466b32c2fe22397",
+  "sourceSha256": "fa70b9da00d2cb8c29393ff128f2dee3e8e152c4ccdd502eb40acf0da446470d",
+  "fixCommit": "78611fe",
+  "uiBaseline": {
+    "ok": true,
+    "schema": 1,
+    "id": "openbot-native-ui-20261020-agent-workspace-optimization",
+    "uiSourceCommit": "1e47e2eb10508ea4a682fdfae59332052e9dda84",
+    "kernelSourceCommit": "b421d7fe951be878a0dc5c36244b0ede1b35930d",
+    "installedSourceSha256": "78916460d2b96c9dcd5fa0a3c61ee2f45594082b60957b032ed75afa00a3a6f4",
+    "protectedFiles": 70,
+    "inlineStyleBlocks": 1,
+    "protectedSha256": "268d8e94773b37dd452a66b98bee1d4b5435c2c6250ed4dbac94c2fb7a3a363d"
+  },
+  "verification": {
+    "workspaceUnit": 86,
+    "textCliRegression": 6,
+    "uiBaseline": 21,
+    "combinedSpecialists": 113,
+    "core": 941,
+    "additionalCore": 45,
+    "existingAgentRegression": 53,
+    "controlledElectron": 15,
+    "realCliLoop": 7,
+    "groupsOverlap": true,
+    "finalElectronNormalExits": 4,
+    "rendererErrors": 0,
+    "rendererHttpRequests": 0,
+    "quotaStopFixtureMs": 40,
+    "visualReview": {
+      "accepted": true,
+      "reviewer": "cxluna",
+      "finalLiveScreenshots": 3,
+      "finalControlledScreenshots": 3
+    }
+  },
+  "realCli": {
+    "codex": {
+      "liveModelCount": 3,
+      "modelReasoningOptionsRead": true,
+      "officialQuotaRead": true,
+      "actualExhaustionGuardVerified": true,
+      "nativeExecutionCalls": 0,
+      "inferenceSucceeded": false
+    },
+    "kimi": {
+      "chatSucceeded": true,
+      "taskBoardSucceeded": true,
+      "sameBotResultWriteback": true,
+      "pinnedExecutableVerified": true,
+      "chatFilesDirectoryVerified": true,
+      "taskWorkDirectoryVerified": true,
+      "bindingAndCompletedCountPersisted": true,
+      "completedRuns": 2,
+      "restartReplayCalls": 0,
+      "quota": "unknown",
+      "modelOrReasoningSwitchingVerified": false
+    },
+    "finalRoundNativeAttempts": 2,
+    "allRoundsNativeAttempts": 4,
+    "cliInternalHttpRetryAndBillingRequestCountsMeasured": false,
+    "observerReturnsOriginalExecutionResult": true,
+    "copiedCredentials": false,
+    "defaultOpenBotDataUsed": false,
+    "temporaryProfilesRemoved": true
+  },
+  "failureHistory": [
+    {
+      "evidence": "live-r1",
+      "status": "failed",
+      "detail": "Real Kimi attempt did not produce a visible nonce response. Later inspection found a stream-json compatibility gap; explicit text mode was verified after the fix. Original raw CLI events/errors were not retained, so the first failure is not uniquely attributed."
+    },
+    {
+      "evidence": "live-r2",
+      "status": "harness-failed-after-real-response",
+      "detail": "macOS /var and /private/var were compared as raw strings; both sides now use realpath"
+    },
+    {
+      "evidence": "core-after-kimi-fix.tap",
+      "status": "failed",
+      "detail": "Parallel first full run: simulated Telegram reply timed out (940/941); all original assertions retained, targeted 42 checks and final repository-native serial 941+45 passed"
+    },
+    {
+      "evidence": "channel-hub-recheck-summary.json",
+      "status": "ad-hoc-runner-error",
+      "detail": "42 custom runner string results passed; ad hoc object-style result interpretation gave exit1. Final npm test used the original correct runner and exited0."
+    }
+  ],
+  "installed": {
+    "version": "0.10.2",
+    "sourceSha256": "de16348bca07cad78f804d2dc19c1c271257041f676f96cab8ae4cddf3cf4a30",
+    "asarSha256": "d603e95e5f40d6972d078de52ca114a5224c5b4bb8c25dc4c8671d81b9f4dbea",
+    "optimizedRuntimeFilesMatching": 0,
+    "originalBaseRuntimeFilesMatching": 5,
+    "includesThisOptimization": false,
+    "thisTaskStartedOrModifiedCanonical": false
+  },
+  "releasePending": true,
+  "scopeNote": "Real authenticated CLI validation ran in an isolated source Electron App. Kimi final chat and task succeeded; Codex real quota exhausted and no inference was executed. Renderer request counts do not describe CLI network traffic. This is not a packaged or installed optimization verification.",
+  "privateEvidenceDirectory": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261020-agent-workspace-closed-loop"
+}

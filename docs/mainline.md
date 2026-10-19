@@ -1,8 +1,8 @@
 # 原生 UI 与内核统一主线
 
-当前已安装原生版本为 **0.10.1**，本树 `native-agent-workspace` / `codex/agent-workspace-native` 已合入正式 DSH `72d2125`，并接入智能体工作空间。实际运行源码为 `78916460d2b96c9dcd5fa0a3c61ee2f45594082b60957b032ed75afa00a3a6f4`；交付与安装证明见 [智能体工作空间验收回执](agent-workspace-verification.json)。每次开工仍先读工作区 `OPENBOT-CURRENT.md`、核实际 App 与 HEAD/WIP；下文保留历次原生 UI 谱系，旧候选不代表当前安装。
+最近闭环验证期间，正式 App 已由组织工作空间任务升级为 **0.10.2** / source `de16348bca07cad78f804d2dc19c1c271257041f676f96cab8ae4cddf3cf4a30`，尚未包含本树后续优化。每次开工先读工作区 `OPENBOT-CURRENT.md`、核实际 App 与 HEAD/WIP，不能用本树版本号推断当前安装。本树此前 0.10.1 已合入正式 DSH `72d2125` 并交付基础智能体工作空间，历史安装源码 `78916460d2b96c9dcd5fa0a3c61ee2f45594082b60957b032ed75afa00a3a6f4` 及证明见 [原验收回执](agent-workspace-verification.json)。下文保留历次原生 UI 谱系，旧候选不代表当前安装。
 
-智能体工作空间的后续优化已完成源码收尾，功能交付提交 `7b69c2a`、源码摘要 `5bf29d807e00bd5563a1795747267f4e2684429c71d8a2255c2d9484c1c890ed`，尚未构建安装。具体交付、验收和与组织工作空间版本的合入要求见 [收尾记录](agent-workspace-closeout.md)。
+智能体工作空间后续优化经真实 CLI 闭环发现并修复 Kimi 输出兼容问题，当前运行输入 `2699ba3`、源码摘要 `fa70b9da00d2cb8c29393ff128f2dee3e8e152c4ccdd502eb40acf0da446470d`，尚未构建安装。最新结果见 [闭环测试](agent-workspace-closed-loop.md)，此前交付与合入要求保留在 [收尾记录](agent-workspace-closeout.md)。
 
 开发以用户指定的 `/Users/mac/Applications/OpenBot.app` 原生 UI 为视觉基线。
 它的完整源码对应 `codex/0.9.2-native-ui` 的 `6bbd00a`，安装记录的源码摘要为

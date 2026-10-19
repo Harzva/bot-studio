@@ -79,5 +79,7 @@
     "releasePending": true,
     "releaseReason": "Existing ORG-WORKSPACES 0.10.2 release window; latest combined source and package must be verified before canonical replacement",
     "record": "agent-workspace-closeout.md"
-  }
+  },
+  "followupVerification": "agent-workspace-closed-loop-verification.json",
+  "followupNote": "Historical source 5bf29d80 receipt retained. Real CLI testing later identified and fixed Kimi output compatibility; see follow-up for the newer verified source and current installation boundary."
 }
