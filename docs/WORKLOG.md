@@ -1004,3 +1004,5 @@ v22.22.3。两次被拦的启动不计作测试通过。
 - 所有权和完整失败/成功原件见同级native-mainline-evidence/20261019-chat-history/。root负责语义/基线/构建，Luna限CSS，两个worker分别限新E2E，explorer只读。WorkBuddy Android/Hub/其他右工作区WIP未改。当前实际用户App仍9d5f，仅源码完成；下一步固定提交构建同一候选、真实包复验后覆盖同一个canonical安装位置。无真实模型/用户任务/屏幕/生产Node/微信或GitHub操作。
 
 - 源码末次复核补齐专注模式组合入口：Apps→Telegram先统一退出专注再展开原高级字段，避免聚焦被CSS隐藏的面板。原15项保留并新增真实组合，最终Apps-source-r3为16/16，无HTTP/敏感IPC。当前指定范围无剩余可复现P1/P2。
+
+- 最终设置只读刷新补丁：Apps打开时仅读Telegram访问状态缓存，不回写原高级表单，避免覆盖未保存名单草稿。新增第二隔离profile（connected镜像=true但无token），真实输入→开关Apps→核对原值和status、磁盘名单未改；apps-source-r4原16项保持，17/17通过、HTTP/敏感IPC/errors为0。首候选feb9749构建成功但未发布/未安装，明确作废交付选择；从7b01894重新冻结并输出artifacts-r2，不把首包当最终。
