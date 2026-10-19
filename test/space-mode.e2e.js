@@ -49,6 +49,7 @@ function seed() {
     persona: 'PERSONA_' + id, temperature: 0.5, executionLocation: id === 'remote' ? 'node' : 'local',
     agent: id === 'clibot' ? { id: 'codex', name: 'Codex', transport: 'cli' } : null,
     toolsEnabled: false, containerEnabled: false, skills: [],
+    ...(id === 'remote' ? { tags: Array.from({ length: 24 }, (_, index) => ({ type: 'custom', label: '已有标签' + (index + 1) })) } : {}),
     messages: [{ id: 'global_' + id, role: 'user', text: 'GLOBAL_CHAT_SECRET_' + id, ts: 1 }],
     files: [{ id: 'global_file_' + id, name: 'global-private.txt', content: 'GLOBAL_FILE_SECRET_' + id }],
     memory: { profile: 'GLOBAL_MEMORY_SECRET_' + id, journal: [] }, createdAt: 1 }));
@@ -161,11 +162,20 @@ async function taskStatus(id, status) { return until(async () => (await listTask
     const b = await invoke('orgWorkspaceCreate', { name: '研发空间', leaderBotId: 'dshbot', memberBotIds: ['dshbot', 'shared', 'remote', 'clibot'] });
     assert(!b.rejected, b.message); const spaceB = b.spaces.at(-1); spaces = { a: spaceA.id, b: spaceB.id };
 
+    await more(page, '#btn-space-mode'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('Escape');
+    assert.equal(await page.locator('#space-mode-menu').isVisible(), false);
+    assert.equal(await page.locator('#btn-more').getAttribute('aria-expanded'), 'false');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'btn-more');
     await chooseSpace(spaces.a, true);
     const modeToast = page.locator('#toast');
     assert.equal(await modeToast.isVisible() && /贾维斯模式/.test(await modeToast.innerText()), false,
       'space entry must clear the previous mode toast without waiting for its timeout');
     record('entering space mode clears the previous Jarvis toast immediately');
+    await page.locator('#space-mode-trigger').click(); await page.keyboard.press('ArrowDown'); await page.keyboard.press('Escape');
+    assert.equal(await page.locator('#space-mode-menu').isVisible(), false);
+    assert.equal(await page.locator('#space-mode-trigger').getAttribute('aria-expanded'), 'false');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'space-mode-trigger');
+    record('Escape returns mode-picker focus to its actual more or badge trigger and clears expanded');
     assert.deepEqual((await visibleBots()).sort(), ['pibot', 'shared']);
     assert.equal(await page.locator('#org-workspaces-bot').inputValue(), 'pibot');
     assert.equal(await page.locator('#chat-view').isVisible(), false);
@@ -250,8 +260,54 @@ async function taskStatus(id, status) { return until(async () => (await listTask
     await screenshot('01-advanced-typed-tags');
     await page.locator('#cfg-tag-add').click();
     await until(() => json(path.join(home, 'bots.json')).bots.find(bot => bot.id === 'pibot')?.tags?.some(tag => tag.type === 'style' && tag.label === '严谨'), 'typed tag persisted');
+    assert.equal(await page.locator('#cfg-tag-label').inputValue(), '');
+    assert.equal(await page.locator('#cfg-tag-type').inputValue(), 'style');
     assert.equal(await page.locator('#cfg-tag-type option[value="space"]').count(), 0);
     record('Advanced settings save typed tags without offering a forged space authority');
+
+    const storedTags = botId => json(path.join(home, 'bots.json')).bots.find(bot => bot.id === botId)?.tags || [];
+    await page.locator('#cfg-tag-type').selectOption('skill'); await page.locator('#cfg-tag-label').fill('PENDING_PI_TAG_DRAFT');
+    await page.locator('#cfg-tags [data-tag-remove="0"]').click(); await until(() => storedTags('pibot').length === 0, 'saved tag deletion');
+    assert.equal(await page.locator('#cfg-tag-label').inputValue(), 'PENDING_PI_TAG_DRAFT');
+    assert.equal(await page.locator('#cfg-tag-type').inputValue(), 'skill');
+    await chooseBot('dshbot'); await revealInspector(page, '#cfg-tag-type');
+    assert.equal(await page.locator('#cfg-tag-label').inputValue(), '');
+    await page.locator('#cfg-tag-type').selectOption('custom'); await page.locator('#cfg-tag-label').fill('PENDING_DSH_TAG_DRAFT');
+    await chooseBot('pibot');
+    assert.equal(await page.locator('#cfg-tag-label').inputValue(), 'PENDING_PI_TAG_DRAFT');
+    assert.equal(await page.locator('#cfg-tag-type').inputValue(), 'skill');
+    await chooseBot('dshbot');
+    assert.equal(await page.locator('#cfg-tag-label').inputValue(), 'PENDING_DSH_TAG_DRAFT');
+    assert.equal(await page.locator('#cfg-tag-type').inputValue(), 'custom');
+    await sleep(400);
+    assert.doesNotMatch(fs.readFileSync(path.join(home, 'bots.json'), 'utf8'), /PENDING_PI_TAG_DRAFT|PENDING_DSH_TAG_DRAFT/);
+    record('unsent tag text and type survive saved-tag deletion and Bot switching without persistence or crossing Bots');
+
+    await chooseBot('pibot'); await page.locator('#cfg-tag-label').fill('协同测试'); await page.locator('#cfg-tag-add').click();
+    await until(() => storedTags('pibot').length === 1, 'successful draft add');
+    assert.equal(await page.locator('#cfg-tag-label').inputValue(), ''); assert.equal(await page.locator('#cfg-tag-type').inputValue(), 'skill');
+    await page.locator('#cfg-tag-label').fill('协同测试'); await page.locator('#cfg-tag-add').click();
+    assert.equal(await page.locator('#cfg-tag-label').inputValue(), '协同测试'); assert.equal(await page.locator('#cfg-tag-type').inputValue(), 'skill');
+    assert.equal(await page.locator('#cfg-tag-label').getAttribute('aria-invalid'), 'true');
+    assert.match(await page.locator('#inspector-tags [role="status"]').innerText(), /已存在/);
+    await sleep(400); assert.equal(storedTags('pibot').length, 1);
+    await page.locator('#cfg-tag-label').fill('修改后清除错误');
+    assert.notEqual(await page.locator('#cfg-tag-label').getAttribute('aria-invalid'), 'true');
+    assert.equal(await page.locator('#inspector-tags [role="status"]').isVisible(), false);
+    await chooseBot('remote'); await revealInspector(page, '#cfg-tag-type');
+    const fullTags = storedTags('remote'); assert.equal(fullTags.length, 24);
+    await page.locator('#cfg-tag-type').selectOption('skill'); await page.locator('#cfg-tag-label').fill('容量恢复后添加');
+    await page.locator('#cfg-tag-add').click();
+    assert.equal(await page.locator('#cfg-tag-label').inputValue(), '容量恢复后添加'); assert.equal(await page.locator('#cfg-tag-type').inputValue(), 'skill');
+    assert.equal(await page.locator('#cfg-tag-label').getAttribute('aria-invalid'), 'true');
+    assert.match(await page.locator('#inspector-tags [role="status"]').innerText(), /24/);
+    await sleep(400); assert.deepEqual(storedTags('remote'), fullTags);
+    await page.locator('#cfg-tags [data-tag-remove="0"]').click(); await until(() => storedTags('remote').length === 23, 'tag capacity released');
+    assert.equal(await page.locator('#cfg-tag-label').inputValue(), '容量恢复后添加'); assert.equal(await page.locator('#cfg-tag-type').inputValue(), 'skill');
+    await page.locator('#cfg-tag-add').click(); await until(() => storedTags('remote').some(tag => tag.label === '容量恢复后添加'), 'tag add after capacity release');
+    assert.equal(storedTags('remote').length, 24); assert.equal(await page.locator('#cfg-tag-label').inputValue(), '');
+    assert.equal(await page.locator('#cfg-tag-type').inputValue(), 'skill'); assert.equal(await page.locator('#inspector-tags [role="status"]').isVisible(), false);
+    record('duplicate and full tag lists retain rejected drafts with feedback; only successful additions clear text');
 
     // The main-process dispatch path creates the real task instances. A model
     // request is held until both instances have entered the loopback handler.
