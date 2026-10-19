@@ -1,11 +1,11 @@
 # Source provenance
 
-This public snapshot is OpenBot **0.9.3 preview**. It updates the existing public repository through a new commit whose parent is `6d0f0732dfde02723d3fede4a68c131f706a3145`; the earlier public history and release tags remain intact.
+This public snapshot is OpenBot **0.9.4 preview**. It updates the existing public repository through a new commit whose parent is `bd0aa7e9c2808afe0d3101433744ab8355ea8959`; the earlier public history and release tags remain intact.
 
-The native application source was frozen at internal source identifier `e422438cea02ae47d7748e4f3908475ca76342e4`. Its desktop-source-v1 fingerprint is:
+The native application source was frozen at internal source identifier `9dfe81934ef50d75ca0d0fe6f0d709d968a0301d`. Its desktop-source-v1 fingerprint is:
 
 ```text
-a0d26c180d91c752946ea5573174062c2c1a180bf8acc5c65a4e73bb96beb69b
+7f6a5584f4843727d1d61d3fcc6f84a607bfb0cc3d78ff031a845f6ad029d878
 ```
 
 The public snapshot contains byte-identical native runtime inputs: `main.js`, `preload.js`, `package.json`, `package-lock.json`, `LICENSE`, `THIRD_PARTY_LICENSES.txt`, `src/`, `renderer/`, `node/` and `cloud-resources/`. Build helpers and synthetic tests are included to reproduce the checks. Generic public documentation, contributor instructions and CI may differ from internal working notes.

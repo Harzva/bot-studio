@@ -1,7 +1,7 @@
 {
   "name": "openbot",
   "productName": "OpenBot",
-  "version": "0.9.3",
+  "version": "0.9.4",
   "description": "OpenBot - local AI bots, private workspaces and task execution",
   "main": "main.js",
   "license": "MIT",
@@ -65,7 +65,8 @@
     "test:ui-baseline": "node --test test/ui-baseline.test.js",
     "test:chat-history": "node test/chat-history-navigation.e2e.js",
     "test:app-connections": "node test/app-connections.e2e.js",
-    "test:chat-appearance": "node test/chat-appearance.e2e.js"
+    "test:chat-appearance": "node test/chat-appearance.e2e.js",
+    "test:chat-history-motion": "node test/chat-history-motion.e2e.js"
   },
   "devDependencies": {
     "@electron/packager": "^20.3.0",
