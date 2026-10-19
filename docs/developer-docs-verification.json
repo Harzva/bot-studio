@@ -1,0 +1,63 @@
+{
+  "documentSiteVersion": "0.1.0",
+  "appVersion": "0.9.1",
+  "date": "2026-10-19",
+  "status": "ready-locally",
+  "framework": {
+    "name": "VitePress",
+    "version": "1.6.4",
+    "license": "MIT"
+  },
+  "reference": "https://api-docs.deepseek.com/",
+  "preview": "http://127.0.0.1:4176/",
+  "pages": 16,
+  "apiExampleChecks": 5,
+  "browserChecks": 11,
+  "articleAnchorsChecked": 113,
+  "checks": {
+    "build": {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/developer-docs-evidence/build-delivery.log",
+      "sha256": "f858b78640027da6236d359bd7fb712929772f37b5c42d68172cb1c7c32a7e90"
+    },
+    "examples": {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/developer-docs-evidence/api-examples.log",
+      "sha256": "94f0bf3ca8dbfa406ce2483662c8cf5955f819bd289efb5e0ddc87914b3616cc"
+    },
+    "browser": {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/developer-docs-evidence/delivery/site-verification.json",
+      "sha256": "41a673e86e8ab91f5221c3dfac7bee8629e5161a5cb43261e082d9d83c6e1e19"
+    }
+  },
+  "knownCredentialMatches": 0,
+  "appRuntimeSourceSha256": "da8504ff2e843ab23cc818b4129c5a3997bf5a85ea5a6e85b70a717f15a5a69f",
+  "appRuntimeFilesUnchanged": 84,
+  "paidModelCalls": 0,
+  "serverChanges": false,
+  "githubPublished": false,
+  "limitations": [
+    "Official hosting, Hub, account/device pairing and mobile clients remain planned; site content explicitly labels them.",
+    "Pixel-level visual refinement/audit was not performed: three cxluna tasks failed at model capacity before execution. Mature default theme plus OpenBot brand variables was adopted; no pixel-perfect reproduction claimed."
+  ],
+  "developmentAttempts": [
+    {
+      "kind": "cua-reference-capture",
+      "result": "timeout before navigation; reference images later captured with owned Playwright Chrome"
+    },
+    {
+      "kind": "api-test-loader",
+      "result": "relative createRequire base corrected; no endpoint or model changes"
+    },
+    {
+      "kind": "preview-port",
+      "result": "duplicate CLI port arguments produced array; preview script now accepts one explicit port"
+    },
+    {
+      "kind": "site-test-selector",
+      "result": "first run stopped at obsolete private search-button class after6 passed checks; changed to accessible button name; final11 checks passed",
+      "evidence": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/developer-docs-evidence/site-attempt1/site-verification.json",
+        "sha256": "441a77498867efcb3b14d28f1da18be0920b69ed272b0864467675248d8e574a"
+      }
+    }
+  ]
+}

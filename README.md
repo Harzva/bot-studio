@@ -48,6 +48,10 @@ OpenBot 为独立实现，不是 xAI 官方客户端。上游项目仅作行为�
 
 ## 开发与验收
 
+### 开发者文档站
+
+开发者文档使用独立的 VitePress 项目，包含模型接入、Harness、浏览器屏幕、自建部署与 Node API。运行 `npm ci --prefix website` 后，以 `npm run dev --prefix website` 在本机 `http://127.0.0.1:4176/` 预览；构建、检查与静态托管说明见 [website/README.md](website/README.md)。当前官方托管、Hub和账号配对仍为规划，不会由文档页面变为已实现能力。
+
 ```bash
 npm test
 npm run test:web
