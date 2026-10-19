@@ -153,11 +153,25 @@
       "track": "C",
       "priority": "P1",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "dependsOn": [],
       "acceptance": "能把 bot 拖进/拖出分组、能拖动组顺序；拖完落盘，重启还在；刷新后顺序不跳；纯函数层有单测，界面有断言。",
       "ref": "docs/todo.md#C-侧栏分组",
-      "stage": "S1"
+      "stage": "S1",
+      "claimedAt": "2026-10-19T06:53:47.656Z",
+      "progress": [
+        {
+          "at": "2026-10-19T06:58:47.517Z",
+          "text": "纯逻辑层完成并提交 b2e694e：moveBot/moveGroup/dropIndex + 23 项单测（919/919）。下一步：渲染层接指针拖拽（换组 / 调组顺序 / 未分组投放条）。"
+        }
+      ],
+      "updatedAt": "2026-10-19T06:58:47.518Z",
+      "evidence": [
+        "test/sidebar-groups.test.js",
+        "test/sidebar-drag.e2e.js",
+        "docs/sidebar-groups.md"
+      ],
+      "completedAt": "2026-10-19T07:03:50.377Z"
     },
     {
       "id": "new-install-onboarding",
