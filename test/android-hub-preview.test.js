@@ -6,6 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const net = require('node:net');
 const http = require('node:http');
+const https = require('node:https');
 const { startPreview, argsOf } = require('../scripts/android-hub-preview');
 
 test('Android preview requires explicit isolated home/source and rejects unknown or duplicate flags', async () => {
@@ -17,6 +18,23 @@ test('Android preview requires explicit isolated home/source and rejects unknown
   assert.throws(() => argsOf(['--with-model', 'false']), /Use --home/);
   assert.deepEqual(argsOf(['--home', 'one', '--hub-source', 'two']), { home: 'one', 'hub-source': 'two' });
   assert.deepEqual(argsOf(['--home', 'one', '--hub-source', 'two', '--with-model']), { home: 'one', 'hub-source': 'two', 'with-model': true });
+  assert.deepEqual(argsOf(['--hub-host', '192.168.1.2', '--tls-cert', 'chain.pem', '--tls-key', 'key.pem']),
+    { 'hub-host': '192.168.1.2', 'tls-cert': 'chain.pem', 'tls-key': 'key.pem' });
+  assert.throws(() => argsOf(['--hub-host', '127.0.0.1', '--hub-host', '192.168.1.2']), /Duplicate/);
+});
+
+test('network options reject implicit LAN, wildcard and incomplete TLS before creating a home', async () => {
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'obhp-args-'));
+  const home = path.join(parent, 'never-created');
+  try {
+    for (const hubHost of ['0.0.0.0', 'localhost', '::1', '', 123])
+      await assert.rejects(startPreview({ home, hubSource: 'unused', hubHost }), /specific IPv4/);
+    for (const hubHost of ['192.168.1.2', '127.0.0.2'])
+      await assert.rejects(startPreview({ home, hubSource: 'unused', hubHost }), /requires explicit TLS/);
+    for (const options of [{ tlsCert: 'chain.pem' }, { tlsKey: 'key.pem' }, { tlsCert: '', tlsKey: '' }])
+      await assert.rejects(startPreview({ home, hubSource: 'unused', ...options }), /supplied together/);
+    assert(!fs.existsSync(home));
+  } finally { fs.rmSync(parent, { recursive: true, force: true }); }
 });
 
 const source = process.env.OPENBOT_HUB_SOURCE;
@@ -56,6 +74,9 @@ test('real local Hub preview pairs, filters, revokes and restarts without replac
   for (const dir of ['', 'node', 'hub']) assert.equal(fs.statSync(path.join(home, dir)).mode & 0o777, 0o700);
   assert.equal(first.existingAppShared, false);
   assert.equal(first.modelCallsEnabled, false);
+  assert.equal(first.hubHost, '127.0.0.1');
+  assert.equal(first.tls, null);
+  assert.equal(first.network, 'loopback/USB reverse, not Wi-Fi');
   assert.equal(first.primaryBotId, 'android_brain');
   assert(!JSON.stringify(first).includes(owner.password));
   assert(!JSON.stringify(first).includes(nodeToken));
@@ -148,6 +169,120 @@ test('real local Hub preview pairs, filters, revokes and restarts without replac
   await assert.rejects(startPreview(options), /Hub socket already exists/);
   assert.equal(fs.readFileSync(socket, 'utf8'), 'do not steal');
   fs.unlinkSync(socket);
+});
+
+test('explicit HTTPS trusts only the supplied CA, retains its issuer and refuses home migration', {
+  timeout: 15000,
+  skip: !source || !fs.existsSync(browser) ? 'Requires explicit OPENBOT_HUB_SOURCE development worktree and local browser executable.' : false
+}, async () => {
+  const { ensurePreviewCertificate } = require('../src/preview-tls');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'obhp-tls-'));
+  const httpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'obhp-http-'));
+  const certDir = fs.mkdtempSync(path.join(os.tmpdir(), 'obhp-cert-'));
+  const nodePort = await freePort();
+  let hubPort;
+  do { hubPort = await freePort(); } while (hubPort === nodePort);
+  let preview, httpPreview;
+  const material = ensurePreviewCertificate({ dir: certDir, host: '127.0.0.1', days: 1 });
+  const ca = fs.readFileSync(material.caCertFile);
+  const options = { home, hubSource: source, browser, nodePort, hubPort, hubHost: '127.0.0.1',
+    tlsCert: material.certFile, tlsKey: material.keyFile };
+  function snapshot(dir) {
+    const files = {};
+    function walk(base, prefix = '') {
+      for (const entry of fs.readdirSync(base, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+        const relative = prefix + entry.name, file = path.join(base, entry.name);
+        if (entry.isDirectory()) walk(file, relative + '/');
+        else files[relative] = fs.readFileSync(file).toString('base64');
+      }
+    }
+    walk(dir);
+    return files;
+  }
+  async function request(url, { trust = ca, body, token, cookie, headers = {} } = {}) {
+    return new Promise((resolve, reject) => {
+      const bytes = body === undefined ? null : Buffer.from(JSON.stringify(body));
+      const req = https.request(url, { ca: trust, agent: false, method: bytes ? 'POST' : 'GET', headers: {
+        ...(bytes ? { 'Content-Type': 'application/json', 'Content-Length': bytes.length, Origin: new URL(url).origin } : {}),
+        ...(token ? { Authorization: 'Bearer ' + token } : {}), ...(cookie ? { Cookie: cookie } : {}), ...headers
+      } }, res => {
+        const chunks = [];
+        res.on('data', chunk => chunks.push(chunk));
+        res.on('error', reject);
+        res.on('end', () => {
+          const text = Buffer.concat(chunks).toString('utf8');
+          resolve({ status: res.statusCode, text, headers: res.headers,
+            data: res.headers['content-type']?.includes('application/json') ? JSON.parse(text) : null });
+        });
+      });
+      req.on('error', reject);
+      req.end(bytes);
+    });
+  }
+  try {
+    preview = await startPreview(options);
+    const first = preview.receipt, ownerBytes = fs.readFileSync(first.credentialFile);
+    const owner = JSON.parse(ownerBytes);
+    assert.equal(first.hubUrl, 'https://127.0.0.1:' + hubPort);
+    assert.equal(first.nodeUrl, 'http://127.0.0.1:' + nodePort, 'TLS never exposes the Node listener');
+    assert.equal(first.hubHost, '127.0.0.1');
+    assert.deepEqual(first.tls, material.metadata);
+    assert.equal(first.existingAppShared, false);
+    assert(!JSON.stringify(first).includes(owner.password));
+    assert(!JSON.stringify(first).includes('BEGIN PRIVATE KEY'));
+    const call = (route, input) => request(first.hubUrl + route, input);
+    await assert.rejects(request(first.hubUrl + '/api/hub/info', { trust: [] }), /self.signed|certificate|unable to verify/i);
+    assert.equal((await call('/api/hub/info')).data.issuer, first.hubUrl);
+    assert.match((await call('/')).text, /mobile\.js/);
+    assert.match((await call('/account')).text, /hub\.js/);
+    assert.equal((await call('/mobile.js')).status, 200);
+    const login = await call('/api/hub/login', { body: { username: owner.username, password: owner.password,
+      name: 'Trusted TLS fixture', kind: 'native' } });
+    assert.equal(login.status, 200);
+    const pair = await call('/api/hub/pairing/start', { body: { name: 'TLS browser fixture', kind: 'browser' } });
+    assert.equal((await call('/api/hub/pairing/confirm', { token: login.data.token,
+      body: { userCode: pair.data.userCode, approve: true, bots: ['android_brain'] } })).status, 200);
+    const paired = await call('/api/hub/pairing/token', { body: { deviceCode: pair.data.deviceCode } });
+    assert.equal(paired.status, 200);
+    assert.equal(paired.data.token, undefined);
+    const setCookie = paired.headers['set-cookie'][0], cookie = setCookie.split(';')[0];
+    assert.match(setCookie, /^__Host-openbot_hub=/);
+    for (const attribute of ['Path=/', 'HttpOnly', 'SameSite=Strict', 'Secure']) assert(setCookie.includes(attribute));
+    assert.deepEqual((await call('/api/hub/bots', { cookie })).data.bots.map(bot => bot.id), ['android_brain']);
+    const me = await call('/api/hub/me', { cookie });
+    assert.equal(me.status, 200);
+    const chat = { requestId: 'tls-no-model', conversationId: 'main', text: 'Do not invoke a model.' };
+    assert.equal((await call('/api/hub/chat/requests', { cookie, body: chat })).status, 403);
+    assert.equal((await call('/api/hub/chat/requests', { cookie, body: chat,
+      headers: { Origin: 'https://127.0.0.1:9', 'X-OpenBot-CSRF': me.data.csrf } })).status, 403);
+    assert([409, 503].includes((await call('/api/hub/chat/requests', { cookie, body: chat,
+      headers: { 'X-OpenBot-CSRF': me.data.csrf } })).status));
+    assert.equal((await call('/api/hub/logout', { cookie, body: {}, headers: { 'X-OpenBot-CSRF': me.data.csrf } })).status, 200);
+    assert.equal((await call('/api/hub/bots', { cookie })).status, 401);
+    await preview.close();
+    const unchanged = snapshot(home);
+    await assert.rejects(startPreview({ ...options, tlsCert: undefined, tlsKey: undefined }), /preview issuer/);
+    assert.deepEqual(snapshot(home), unchanged, 'changing scheme must not write existing identity or runtime state');
+    let differentPort;
+    do { differentPort = await freePort(); } while ([nodePort, hubPort].includes(differentPort));
+    await assert.rejects(startPreview({ ...options, hubPort: differentPort }), /preview issuer/);
+    assert.deepEqual(snapshot(home), unchanged, 'changing issuer port must not write existing data');
+    preview = await startPreview(options);
+    assert.equal(preview.receipt.hostId, first.hostId);
+    assert.equal(preview.receipt.hubId, first.hubId);
+    assert.deepEqual(fs.readFileSync(first.credentialFile), ownerBytes);
+    await preview.close();
+    const httpOptions = { home: httpHome, hubSource: source, browser, nodePort, hubPort };
+    httpPreview = await startPreview(httpOptions);
+    await httpPreview.close();
+    const oldHttp = snapshot(httpHome);
+    await assert.rejects(startPreview({ ...options, home: httpHome }), /preview issuer/);
+    assert.deepEqual(snapshot(httpHome), oldHttp, 'existing USB HTTP profiles are never upgraded in place');
+  } finally {
+    await preview?.close();
+    await httpPreview?.close();
+    for (const dir of [home, httpHome, certDir]) fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('model opt-in requires a private explicit named profile and never borrows ambient credentials', {

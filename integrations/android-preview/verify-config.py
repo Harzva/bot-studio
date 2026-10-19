@@ -11,8 +11,8 @@ root = Path(__file__).resolve().parent
 android = '{http://schemas.android.com/apk/res/android}'
 manifest = ET.parse(root / 'AndroidManifest.xml').getroot()
 assert manifest.attrib['package'] == 'com.openbot.preview'
-assert manifest.attrib[android + 'versionCode'] == '1'
-assert manifest.attrib[android + 'versionName'] == '0.9.2-dev.1'
+assert manifest.attrib[android + 'versionCode'] == '2'
+assert manifest.attrib[android + 'versionName'] == '0.9.2-dev.2'
 assert android + 'sharedUserId' not in manifest.attrib
 permissions = [item.attrib[android + 'name'] for item in manifest
                if item.tag.startswith('uses-permission')]

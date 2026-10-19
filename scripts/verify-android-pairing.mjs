@@ -6,11 +6,12 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
+import { createPreviewApi } from './preview-verification-api.mjs';
 const require = createRequire(import.meta.url);
 const { _android } = require('playwright-core');
 const args = process.argv.slice(2), options = {};
 for (let i = 0; i < args.length; i += 2) {
-  assert(['--serial', '--home', '--out'].includes(args[i]) && args[i + 1], 'Use --serial DEVICE --home PREVIEW_HOME --out PRIVATE_DIR');
+  assert(['--serial', '--home', '--out', '--ca'].includes(args[i]) && args[i + 1], 'Use --serial DEVICE --home PREVIEW_HOME --out PRIVATE_DIR [--ca CA_CERT]');
   assert(!options[args[i].slice(2)], 'Duplicate option');
   options[args[i].slice(2)] = args[i + 1];
 }
@@ -28,22 +29,17 @@ assert.equal(receipt.mode, 'openbot-android-preview');
 assert.equal(owner.kind, receipt.mode);
 assert.equal(receipt.existingAppShared, false);
 assert.equal(typeof receipt.modelCallsEnabled, 'boolean');
-const origin = new URL(receipt.hubUrl).origin;
+const nativeApi = createPreviewApi(receipt, options.ca), { origin } = nativeApi;
 assert.equal(origin, owner.issuer);
-assert.equal(new URL(origin).hostname, '127.0.0.1', 'This verifier is only for a local development Hub');
-const checks = [], evidence = { app: 'OpenBot Android preview', version: '0.9.2-dev.1',
+const checks = [], evidence = { app: 'OpenBot Android preview', version: '0.9.2-dev.2',
   device: { model: 'ELP-AN00', serialSha256: crypto.createHash('sha256').update(options.serial).digest('hex') },
-  network: 'USB adb reverse', realPhysicalDevice: true, existingAppShared: false, modelCalls: 0,
+  network: nativeApi.network, realPhysicalDevice: true, existingAppShared: false, modelCalls: 0,
   serverModelCallsEnabled: receipt.modelCallsEnabled,
   hubId: receipt.hubId, hostId: receipt.hostId, checks };
 const record = (name, detail = {}) => { checks.push({ name, ok: true, ...detail }); console.log('PASS | ' + name); };
 let device, page, token, phoneId, completed = false;
 async function api(route, body) {
-  const response = await fetch(origin + '/api/hub/' + route, { method: body === undefined ? 'GET' : 'POST',
-    headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json', Origin: origin }),
-      ...(token ? { Authorization: 'Bearer ' + token } : {}) },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(10000) });
-  const value = await response.json();
+  const response = await nativeApi.request('/api/hub/' + route, body, token), value = response.body;
   assert.equal(response.status, 200, route + ' returned ' + response.status + '/' + (value.code || 'UNKNOWN'));
   return value;
 }

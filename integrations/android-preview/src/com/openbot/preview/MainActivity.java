@@ -256,7 +256,7 @@ public final class MainActivity extends Activity {
         statusParams.topMargin = dp(16);
         connectionPage.addView(connectionStatus, statusParams);
 
-        TextView build = text("预览版 · 0.9.2-dev.1", 12, Color.rgb(111, 117, 128));
+        TextView build = text("预览版 · 0.9.2-dev.2", 12, Color.rgb(111, 117, 128));
         build.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams buildParams = wrap();
         buildParams.topMargin = dp(28);
@@ -492,21 +492,46 @@ public final class MainActivity extends Activity {
         @Override
         public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
             handler.cancel();
-            showConnectionPage("HTTPS 证书验证失败，连接已停止。请检查 Hub 地址。");
+            showConnectionPage(sslFailureMessage(error));
         }
 
         @Override
         public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
             if (request.isForMainFrame()) {
-                showConnectionPage("Hub 暂时无法访问，请检查网络后重试。");
+                showConnectionPage(networkFailureMessage(request.getUrl()));
             }
         }
 
         @Override
         @SuppressWarnings("deprecation")
         public void onReceivedError(WebView view, int errorCode, String description, String failingUrl) {
-            showConnectionPage("Hub 暂时无法访问，请检查网络后重试。");
+            showConnectionPage(networkFailureMessage(currentHub));
         }
+    }
+
+    private static String sslFailureMessage(SslError error) {
+        if (error == null) {
+            return "HTTPS 证书验证失败，连接已停止。请检查 Hub 地址和证书后重试。";
+        }
+        switch (error.getPrimaryError()) {
+            case SslError.SSL_UNTRUSTED:
+                return "HTTPS 证书不受信任。请在手机上安装并信任 Mac 导出的 CA 后重试。";
+            case SslError.SSL_IDMISMATCH:
+                return "HTTPS 地址与证书不匹配。请使用 Mac 显示的完整 HTTPS 地址后重试。";
+            case SslError.SSL_DATE_INVALID:
+            case SslError.SSL_EXPIRED:
+            case SslError.SSL_NOTYETVALID:
+                return "HTTPS 证书日期无效。请校准手机时间或更新证书后重试。";
+            default:
+                return "HTTPS 证书验证失败，连接已停止。请检查 Hub 地址和证书后重试。";
+        }
+    }
+
+    private static String networkFailureMessage(Uri target) {
+        if (target != null && isLoopback(target.getHost())) {
+            return "USB 调试连接失败。请确认 ADB reverse 和 Mac Hub 仍在运行，再点「连接 Hub」。";
+        }
+        return "Hub 暂时无法访问。请确认手机与 Hub 网络可达、Hub 仍在运行，再点「连接 Hub」。";
     }
 
     private static Uri validateHubUri(String raw) {

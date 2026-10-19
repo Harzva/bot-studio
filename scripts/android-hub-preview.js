@@ -24,8 +24,8 @@ function argsOf(argv) {
       result['with-model'] = true;
       continue;
     }
-    if (!['--home', '--hub-source', '--browser', '--node-port', '--hub-port'].includes(key) || !argv[i + 1] || argv[i + 1].startsWith('--'))
-      fail('Use --home DIR --hub-source DIR [--browser FILE] [--node-port PORT] [--hub-port PORT] [--with-model].');
+    if (!['--home', '--hub-source', '--browser', '--node-port', '--hub-port', '--hub-host', '--tls-cert', '--tls-key'].includes(key) || !argv[i + 1] || argv[i + 1].startsWith('--'))
+      fail('Use --home DIR --hub-source DIR [--browser FILE] [--node-port PORT] [--hub-port PORT] [--hub-host IPV4 --tls-cert FILE --tls-key FILE] [--with-model].');
     if (Object.hasOwn(result, key.slice(2))) fail('Duplicate option: ' + key);
     result[key.slice(2)] = argv[++i];
   }
@@ -168,6 +168,18 @@ function seed() {
 async function startPreview(options = {}) {
   if (!options.home || !options.hubSource) fail('Explicit --home and --hub-source are required. Existing App data is never adopted.');
   if (options.withModel !== undefined && typeof options.withModel !== 'boolean') fail('withModel must be a boolean; use the explicit --with-model flag.');
+  const hubHost = options.hubHost === undefined ? '127.0.0.1' : options.hubHost;
+  if (typeof hubHost !== 'string' || !net.isIPv4(hubHost) || hubHost === '0.0.0.0')
+    fail('--hub-host must be a specific IPv4 address; wildcard addresses and hostnames are not accepted.');
+  const certGiven = options.tlsCert !== undefined, keyGiven = options.tlsKey !== undefined;
+  if (certGiven !== keyGiven || (certGiven && [options.tlsCert, options.tlsKey].some(value => typeof value !== 'string' || !value)))
+    fail('--tls-cert and --tls-key must be supplied together as explicit file paths.');
+  // The existing Hub permits cleartext only on its exact loopback listener.
+  // No flag, inferred interface or certificate generation opens a LAN socket.
+  if (hubHost !== '127.0.0.1' && !certGiven) fail('A non-default Hub IPv4 listener requires explicit TLS certificate and key files.');
+  const loadedTls = certGiven ? await require('../src/preview-tls').loadPreviewTls({
+    certFile: path.resolve(options.tlsCert), keyFile: path.resolve(options.tlsKey), host: hubHost
+  }) : null;
   const inputHome = path.resolve(options.home);
   const hubSource = fs.realpathSync(path.resolve(options.hubSource));
   for (const file of ['src/hub-store.js', 'node/hub-server.js']) {
@@ -183,11 +195,17 @@ async function startPreview(options = {}) {
   const marker = privateJson(markerFile);
   if (marker ? marker.kind !== KIND || marker.version !== 1 : fs.readdirSync(home).length)
     fail('Home must be empty or an existing marked Android preview; refusing unrelated data.');
+  const credentialFile = path.join(home, 'owner.json'), receiptFile = path.join(home, 'receipt.json');
+  const nodeUrl = 'http://127.0.0.1:' + nodePort, hubUrl = (loadedTls ? 'https://' : 'http://') + hubHost + ':' + hubPort;
+  let owner = privateJson(credentialFile);
+  // Issuer is an identity boundary, not a listener setting to migrate on restart.
+  // Reject before starting either writer; use a separate LAN development home.
+  if (owner && (owner.kind !== KIND || owner.version !== 1 || owner.username !== 'owner' || owner.issuer !== hubUrl ||
+      typeof owner.password !== 'string' || owner.password.length < 32))
+    fail('Owner record does not match this preview issuer; use a separate home instead of migrating existing accounts.');
   const nodeHome = path.join(home, 'node'), hubHome = path.join(home, 'hub');
   if (Buffer.byteLength(path.join(hubHome, 'hub-instance.sock')) > 100) fail('Hub socket path is too long; use a shorter dedicated --home.');
   privateDir(nodeHome); privateDir(hubHome);
-  const credentialFile = path.join(home, 'owner.json'), receiptFile = path.join(home, 'receipt.json');
-  const nodeUrl = 'http://127.0.0.1:' + nodePort, hubUrl = 'http://127.0.0.1:' + hubPort;
   let nodeLock, hubLock, runtime, node, hub, hubBarrier, closing, receipt;
   function close() {
     if (closing) return closing;
@@ -212,7 +230,8 @@ async function startPreview(options = {}) {
     nodeLock = await acquireNodeInstanceLock(nodeHome);
     hubLock = await hubSocket(hubHome);
     if (!marker) writeJson(markerFile, { kind: KIND, version: 1, createdAt: new Date().toISOString() });
-    runtime = new NodeRuntime({ home: nodeHome, startChannels: false, device: 'Android USB preview', log() {} });
+    runtime = new NodeRuntime({ home: nodeHome, startChannels: false,
+      device: loadedTls ? 'Android HTTPS preview' : 'Android USB preview', log() {} });
     // An explicit opt-in reads this preview's private named profile only;
     // default directory/permission checks never borrow ambient credentials.
     configureModels(runtime, options.withModel === true);
@@ -235,7 +254,6 @@ async function startPreview(options = {}) {
     const { createHubServer } = require(path.join(hubSource, 'node/hub-server.js'));
     const { NodeClient } = require(path.join(hubSource, 'src/remote.js'));
     const store = new HubStore(hubHome);
-    let owner = privateJson(credentialFile);
     if (!owner) {
       if (store.data || store.warning) fail('Existing Hub has no matching private owner record; inspect manually.');
       owner = { version: 1, kind: KIND, username: 'owner', password: crypto.randomBytes(30).toString('base64url'), issuer: hubUrl };
@@ -262,14 +280,18 @@ async function startPreview(options = {}) {
         return description;
       }
     }
-    hub = createHubServer({ store, clientFactory: options => new PreviewNodeClient(options) });
+    hub = createHubServer({ store, tls: loadedTls?.tls, clientFactory: options => new PreviewNodeClient(options) });
     const { createHubChatPreview } = require('../src/hub-chat-preview');
     hubBarrier = hubRequestBarrier(hub, createHubChatPreview({ store, gateway }));
-    await hub.listen(hubPort, '127.0.0.1');
+    await hub.listen(hubPort, hubHost);
     receipt = { ok: true, mode: KIND, status: 'listening', pid: process.pid, startedAt: new Date().toISOString(),
       nodeUrl, hubUrl, credentialFile, receiptFile, home, hostId: description.host.id, hubId: store.data.id,
       primaryBotId: runtime.state.primaryBotId, bots: runtime.state.bots.map(bot => ({ id: bot.id, name: bot.name })),
-      modelCallsEnabled: options.withModel === true, existingAppShared: false, network: 'loopback/USB reverse, not Wi-Fi',
+      modelCallsEnabled: options.withModel === true, existingAppShared: false, hubHost, tls: loadedTls?.metadata || null,
+      network: hubHost !== '127.0.0.1' ? 'explicit IPv4 HTTPS listener; Wi-Fi reachability requires device verification'
+        : loadedTls ? 'TLS loopback, not Wi-Fi' : 'loopback/USB reverse, not Wi-Fi',
+      profile: hubHost !== '127.0.0.1' ? 'independent LAN HTTPS development profile' : 'independent loopback development profile',
+      accountScope: 'This dedicated home only; no existing App or other preview account synchronization.',
       primaryMetadataProjection: 'Global fields omitted before legacy Hub filtering; authorized Bot rows retained.',
       hubSource: { path: hubSource, dependency: 'separate development worktree; not copied or bundled',
         sha256: Object.fromEntries(['src/hub-store.js', 'node/hub-server.js'].map(file => [file,
@@ -297,7 +319,8 @@ async function main() {
   process.once('SIGTERM', () => stop('SIGTERM'));
   process.once('SIGINT', () => stop('SIGINT'));
   starting = startPreview({ home: args.home, hubSource: args['hub-source'], browser: args.browser,
-    nodePort: args['node-port'], hubPort: args['hub-port'], withModel: args['with-model'] === true });
+    nodePort: args['node-port'], hubPort: args['hub-port'], hubHost: args['hub-host'],
+    tlsCert: args['tls-cert'], tlsKey: args['tls-key'], withModel: args['with-model'] === true });
   const preview = await starting;
   if (!stopRequested) process.stdout.write(JSON.stringify(preview.receipt) + '\n');
 }

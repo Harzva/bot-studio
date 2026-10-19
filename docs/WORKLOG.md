@@ -101,3 +101,29 @@
 - 留运行中的专用home：`~/.local/share/openbot/honor-preview`，Node14728、Hub14828均只回环；根本轮结束前PID44088（以后以receipt核实）。保留ADB14828反向端口方便用户继续试用。已停掉本轮临时18878静态服务并移除其反向端口，清除本项目临时UI XML。
 - 未改renderer/main/preload/右侧栏/已安装App或生产Node；WorkBuddy源码、PLAN/STATUS/锁保持其独占，只追加COORDINATION交接。Hub WIP不复制、不提交。
 - 下一棒顺序：提交可分发Hub基线并整合同一权威运行时 → 真手机LAN HTTPS/信任/无USB验收 → 物理Mac休眠与长后台 → 手机浏览器审批/虚拟屏幕观看与接管。当前是隔离USB文字原型，不能写成已共享桌面Bot或已完成多屏手机控制。
+
+
+## 2026-10-19：LAN HTTPS与Android dev.2（代码完成，手机CA待确认）
+
+- 起点 `fad29ee`，原分支保留；未发正式版本或上传GitHub。并行分工：android_hub_preview负责启动器与协议测试，lan_cert负责开发CA/DER导出与真实TLS验证，Luna负责自有native提示与像素验收，根负责实际构建/装机/网络、验收客户端与文档。未触WorkBuddy源码、Hub WIP、桌面右栏或生产。
+- 新增 `src/preview-tls.js` 与证书CLI：使用现有OpenSSL和Node X509Certificate，没有新依赖。私有目录、单IPv4 SAN、CA/leaf链、serverAuth、有效期与私钥匹配均校验；生成/导出不得在Git树内，已有材料只读复用，不覆盖未知文件。`--export-ca`导出短名DER公钥，同内容不改写；两个私钥从不传手机。
+- bootstrap增加 `--hub-host`、`--tls-cert`、`--tls-key`，默认为原USB回环；非回环需明确IPv4+TLS，拒绝通配监听。Node管理端仍只回环。receipt含脱敏TLS和独立配置说明；旧issuer不可就地自动变更，失败不改原home。
+- 真实设备验收脚本通过新 `preview-verification-api.mjs` 支持 `--ca`，保持正常证书链与地址验证；未使用TLS校验关闭参数或系统trust修改。模型真实验收仍需显式 `--allow-model`，本轮尚未发起任何模型任务。
+- Android提升为0.9.2-dev.2/versionCode2，错误提示区分未信任/地址不符/日期无效/USB与远程网络；所有SSL分支继续cancel。实际构建25,159字节，SHA-256 `ec7353c4524fe359aa08f56cd14d58e34c4f9b01e6b8c83d3aae8f5577f4e333`，沿用原调试签名；六项成品检查通过，已覆盖安装。Luna核对连接页及实际SSL_UNTRUSTED截图，地址、两行提示和重试按钮无截断/遮挡，无P1。
+
+### 最终本地与真实网络证据
+
+- `OPENBOT_HUB_SOURCE=… npm run test:android-preview`：29/29、0失败/0跳过，另Python策略校验通过。拆分为bootstrap7、Hub chat12、TLS8、验证客户端2。测试使用真实本地HTTP/HTTPS与HubStore，模型为可控执行器，无付费请求。
+- 实际Mac LAN HTTPS检查3/3：指定CA正常链/地址验证、未登录401、授权后读显式主Bot且模型未配置、历史为空不生成任务。此项是Mac客户端，不是Android成功。
+- 手机WLAN与Mac实际ping互通；已移除本项目14828 adb reverse。自有App实际访问LAN URL后显示SSL_UNTRUSTED，不能计作HTTPS连接成功。
+- 用户先确认安装，但回读截图实际停在“更多WLAN设置”；已说明与系统CA入口不同。核对下载中原PEM公钥1119字节，另导出DER `OpenBot-CA.cer` 786字节并刷新媒体索引，指纹相同，未传私钥。用户询问证书名称时已说明：文件OpenBot-CA.cer、自填名称OpenBot CA、真实主题OpenBot Preview Local CA。
+- 最后ADB列表为空，调试连接已中断；不能据此断言手机离线或已物理拔线。手机系统CA信任、LAN配对/聊天/撤销/恢复均仍待实际验收。本轮真实模型调用0；上一轮USB真实DeepSeek任务结果保留，不重复报为本轮Wi-Fi成果。
+- 中间失败保留：热启动未回到native连接表单导致首次验收0项超时，随后冷启动纠正；第二次停在SSL_UNTRUSTED，之后ADB丢失。没有把这些失败写成通过。证书测试中macOS /var与/private/var规范路径差异已修测试预期后再过。
+
+### 接手与下一步
+
+- 说明与精确命令：[android-lan-debug.md](android-lan-debug.md)。脱敏构建、源指纹和状态：[android-lan-verification.json](android-lan-verification.json)。原始证据位于Git外 `external-gateway-evidence/android-lan-20261019-03/`，含APK、错误截图、Mac-only验收与失败尝试。
+- 新LAN专用home `~/.local/share/openbot/honor-lan-preview`，Node14729回环，Hub14829仅Mac指定LAN IP，模型禁用，PID50911（以receipt核实）；原USBhome/PID44088保留，但其14828 reverse已移除。两套开发账号/实体独立，未自动同步，更未接入已安装App。
+- 下一位Agent先确认手机CA在“受信任的凭据→用户”中且App真正通过TLS；重新连接调试设备后再跑pairing `--ca`。如用户只用WLAN，可手动连接完整地址并回读实际配对码，不能自动批准未知LAN请求。
+- 只有配对成功后才准备LAN私有模型profile并显式启用一次真实任务；不要重发上一轮已完成任务。随后做正常重启、授权撤销与停止，再评估统一权威运行时、物理Mac休眠和手机Computer Use审批/屏幕。
+- WorkBuddy已另增com.openbot.app工程与311项历史记录，装机仍属它自己的工作线；本preview不混用其代码/测试或替它改台账。协同记录只追加COORDINATION。

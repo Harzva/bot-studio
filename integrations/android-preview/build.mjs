@@ -93,7 +93,7 @@ try {
   run(path.join(tools, 'd8'), ['--lib', androidJar, '--min-api', '26', '--output', dex, jar]);
   run('/usr/bin/zip', ['-q', '-j', unsigned, ...walk(dex, '.dex')]);
   run(path.join(tools, 'zipalign'), ['-f', '4', unsigned, aligned]);
-  const material = signingMaterial(), apk = path.join(output, 'openbot-preview-0.9.2-dev.1.apk'), candidate = path.join(work, 'signed.apk');
+  const material = signingMaterial(), apk = path.join(output, 'openbot-preview-0.9.2-dev.2.apk'), candidate = path.join(work, 'signed.apk');
   run(path.join(tools, 'apksigner'), ['sign', '--ks', material.key, '--ks-key-alias', 'openbot-preview',
     '--ks-pass', 'file:' + material.password, '--out', candidate, aligned]);
   const signature = run(path.join(tools, 'apksigner'), ['verify', '--verbose', '--print-certs', candidate]);
@@ -101,7 +101,7 @@ try {
   const badging = run(path.join(tools, 'aapt2'), ['dump', 'badging', candidate]);
   const permissions = [...badging.matchAll(/uses-permission: name='([^']+)'/g)].map(match => match[1]);
   if (JSON.stringify(permissions) !== JSON.stringify(['android.permission.INTERNET'])) throw Error('Unexpected APK permission set.');
-  if (!badging.includes("package: name='com.openbot.preview' versionCode='1' versionName='0.9.2-dev.1'")) throw Error('Unexpected APK identity.');
+  if (!badging.includes("package: name='com.openbot.preview' versionCode='2' versionName='0.9.2-dev.2'")) throw Error('Unexpected APK identity.');
   if (!badging.includes('application-debuggable')) throw Error('This build must remain an explicitly debuggable preview.');
   const network = run(path.join(tools, 'aapt2'), ['dump', 'xmltree', '--file', 'res/xml/network_security_config.xml', candidate]);
   const domains = [...network.matchAll(/T: '([^']+)'/g)].map(match => match[1]);
@@ -121,7 +121,7 @@ try {
   fs.renameSync(staged, apk);
   const inputs = ['AndroidManifest.xml', 'build.mjs', 'verify-config.py', ...walk(path.join(project, 'res'), '').map(file => path.relative(project, file)),
     ...walk(path.join(project, 'src'), '.java').map(file => path.relative(project, file))];
-  const metadata = { app: 'OpenBot 预览', package: 'com.openbot.preview', version: '0.9.2-dev.1', versionCode: 1,
+  const metadata = { app: 'OpenBot 预览', package: 'com.openbot.preview', version: '0.9.2-dev.2', versionCode: 2,
     debugOnly: true, minSdk: 26, targetSdk: 35, permissions, apk, apkSha256: sha(apk), bytes: fs.statSync(apk).size,
     certificateSha256: signature.match(/Signer #1 certificate SHA-256 digest: (\S+)/)?.[1] || null,
     toolVersions: { javac: run(path.join(javaHome, 'bin', 'javac'), ['-version']).trim(),

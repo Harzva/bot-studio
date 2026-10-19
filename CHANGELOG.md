@@ -2,6 +2,7 @@
 
 ## 未发布 — 外部接入预览（2026-10-19）
 
+- Android 调试预览更新为0.9.2-dev.2：区分证书未信任、地址/日期错误与网络错误；新增显式IPv4 HTTPS开发入口、私有CA生成和DER公钥导出。保留正常系统TLS校验，旧home与账号不自动迁移；真机LAN验收状态见[开发日志](docs/WORKLOG.md)。
 - 新增 Android 0.9.2-dev.1 调试外壳和简洁主 Bot 对话页，复用真实 Hub 设备授权及持久任务网关；已在荣耀 Android 15 通过 USB 完成真实 DeepSeek文字交办、结果同步、去重及重启恢复。模型凭据留在Mac，高级入口保留配对/设备管理；独立资料不冒充现有App数据，同Wi-Fi与手机屏幕审批仍待验收。见[Android记录](docs/android-device-debug.md)。
 - 明确 Personal Bot Harness 定位：围绕个人 Bot 的长期身份、记忆、权限、屏幕与恢复构建底座，每 Bot 仍可选择模型和执行 Harness；日常界面继续简洁。
 - Node 健康、目录、执行描述与外部身份统一返回显式主 Bot 元数据，缺失或重复身份不猜测；为后续 Hub/手机 adapter 提供核对依据，生产主脑迁移另行验收。

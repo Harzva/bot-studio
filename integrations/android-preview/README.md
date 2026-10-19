@@ -1,6 +1,6 @@
 # OpenBot Android 调试预览
 
-这是用于用户已授权真机联调的最小 APK：系统 WebView 承载自己的 Hub 页面，不附带模型、执行框架或服务器密钥。包名 `com.openbot.preview`、版本 `0.9.2-dev.1`，与正式产品分开安装。它不是商店发布版。配套开发启动器已接通真实主 Bot 文字交办与持久结果；详细证据及尚未接入的屏幕/审批能力见主工程联调日志。
+这是用于用户已授权真机联调的最小 APK：系统 WebView 承载自己的 Hub 页面，不附带模型、执行框架或服务器密钥。包名 `com.openbot.preview`、当前版本 `0.9.2-dev.2`，与正式产品分开安装。它不是商店发布版。配套开发启动器已接通真实主 Bot 文字交办与持久结果；详细证据及尚未接入的屏幕/审批能力见主工程联调日志。
 
 ## 构建
 
@@ -25,7 +25,7 @@ node integrations/android-preview/build.mjs --out /path/to/private-output
 - 安装需要用户的 Android 调试授权。先 `adb devices -l`，再显式指定目标与 `--user 0`，不自动操作其他用户或工作资料。
 
 ```bash
-adb -s DEVICE_SERIAL install --user 0 -r /path/to/openbot-preview-0.9.2-dev.1.apk
+adb -s DEVICE_SERIAL install --user 0 -r /path/to/openbot-preview-0.9.2-dev.2.apk
 ```
 
 ## 本次工具来源
@@ -55,3 +55,9 @@ Luna 完成兼容与生命周期修正后，07:03:32Z 的 canonical 重编为21,
 `web/` 是本工程独立的手机主 Bot 页面，由 `scripts/android-hub-preview.js` 同源提供。默认显示对话、实际状态与停止；高级入口 `/account` 复用原 Hub 配对/设备管理。`/api/hub/chat/*` 仅凭已有 Hub 设备会话访问，写请求需要 Origin 与 CSRF 校验，不把 Node token 或 API key 交给前端。
 
 默认模型禁用；专用 Mac home 配好0600命名 profile，再显式传 `--with-model`。此预览不自动共享已安装桌面 App 的数据，需显式提供真实 Hub 源码工作树，不能当作独立产品安装器。具体命令、私有证据和边界见 [Android 联调日志](../../docs/android-device-debug.md)。
+
+## dev.2：LAN HTTPS 与可执行提示
+
+dev.2/versionCode2 增加证书未信任、地址不符、日期无效和连接失败的对应提示；所有 SSL 错误仍直接取消。2026-10-19 成品为25,159字节，APK SHA-256 `ec7353c4524fe359aa08f56cd14d58e34c4f9b01e6b8c83d3aae8f5577f4e333`，与 dev.1 同一调试签名；六项成品检查通过并已覆盖安装。
+
+开发启动器支持显式IPv4和TLS，新证书CLI支持单独导出短名DER公钥，减少手机文件选择困惑。见 [LAN HTTPS 步骤](../../docs/android-lan-debug.md)。LAN 与 USB 的开发home独立，不自动迁移账号或同步旧App；实际真机信任结果以开发日志为准，不能由安装成功或 ping 成功推定。

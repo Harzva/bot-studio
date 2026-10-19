@@ -136,3 +136,20 @@ ANDROID-01（待 WorkBuddy认领）：真机资源现在可用，先确认ADB状
 - 独立预览home `~/.local/share/openbot/honor-preview`，Node14728/Hub14828仅回环，保留USB14828转发。不是同Wi-Fi，不共享已安装Mac App，不提供手机Computer Use审批/屏幕/委派。临时18878服务/转发已清理。
 - WorkBuddy下一步仍是自有v1客户端真实Hub adapter与LAN HTTPS真机信任。当前Codex页面为独立联调切片，可参考API合同，不要求改其源码或台账；请继续保持右侧栏原工作线。Hub先产出可分发基线，再推进统一权威运行时与无USB验收。
 - 当前本地Git提交由根收尾；不上传GitHub、不发正式版本。权威交接日志：`/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/external-gateway/docs/WORKLOG.md`。
+
+
+## 2026-10-19：LAN HTTPS与Android dev.2（执行中）
+
+- Codex在 `work/external-gateway` 并行实现：android_hub_preview 负责显式IPv4/TLS bootstrap；lan_cert 负责独立开发CA与真实TLS校验；Luna仅改自有preview的错误提示与dev.2版本。根负责USB/LAN真机、模型边界和日志。WB android/（com.openbot.app）与本preview（com.openbot.preview）保持独立，不混用其装机证据。
+- dev.2 APK已成品校验并覆盖安装，增加未信任/地址不符/日期/网络提示，仍一律取消SSL错误。Mac192.168.31.169与荣耀手机WLAN192.168.31.110已ping互通；测试14828 USB反向端口已暂时移除。
+- 新LAN开发home为 `~/.local/share/openbot/honor-lan-preview`，Node14729只回环、Hub14829仅指定IP的HTTPS，原USB home不迁移不改写。两者是不同开发账号/身份，不能写成旧App或旧USB账号自动同步。
+- 真实CA已导出公钥到手机Download，原长名PEM.crt另补短名DER `OpenBot-CA.cer` 并刷新媒体索引。用户首次选择“已安装”，但实际App仍SSL_UNTRUSTED；截图显示停在更多WLAN设置，而非系统CA信任入口。已解释正确入口并等用户完成，当前不计Wi-Fi HTTPS成功。
+- 本地实际TLS/鉴权/锁/重复任务边界已过：bootstrap7、Hubchat12、TLS7、验收client2；最终组合复验与真机结果稍后追加。Hub WIP与WB源码保持只读，未动renderer/右栏或生产。
+
+
+## 2026-10-19：dev.2与LAN HTTPS代码验收留档（手机信任待完成）
+
+- scoped最终29/29、0跳过，Python策略与APK六项通过；dev.2已真机覆盖安装，Luna核对实际SSL_UNTRUSTED界面无P1。Mac客户端真实LAN HTTPS3项通过，模型禁用/无新模型调用。
+- 不记手机LAN成功：用户在寻找证书/名称，已提供Download/OpenBot-CA.cer（786字节DER），可自填OpenBot CA、主题OpenBot Preview Local CA；系统CA信任实际尚未通过。ADB列表现为空，原USB端口转发已移除。
+- 新LAN home/PID50911独立且Hub14829仅指定IPv4 TLS、Node14729只回环；旧USBhome不迁移，旧App不共享。用户完成系统CA信任后先跑真实pairing --ca，再做一次有界模型任务；不自动批准未知LAN设备。
+- 当前代码/API/故障步骤见 `docs/android-lan-debug.md`，源指纹与明确未通过项见 `docs/android-lan-verification.json`，交接顺序见 `docs/WORKLOG.md` 最新章节。WB与Hub WIP源码仍保持原所有者，仅追加本协调文件。

@@ -1,5 +1,7 @@
 # Android 真机与 Mac 联调
 
+当前新增 dev.2 与显式局域网 HTTPS 入口，步骤见 [android-lan-debug.md](android-lan-debug.md)，本轮实际状态见 WORKLOG 最新章节。以下 dev.1 的 USB 实测与 APK 指纹为已提交的历史证据，不代表 LAN 证书已被手机信任。
+
 2026-10-19 当前状态：荣耀 ELP-AN00（Android 15）已授权 ADB，OpenBot 调试 APK 已构建、安装并启动。真实手机通过 USB 连接独立 Mac Node/Hub，配对、同一授权目录、撤销和恢复已验证。已通过手机表单交办一条真实 DeepSeek 文字任务，实际回复、Mac 同账号读取、去重、刷新及服务重启恢复均通过。最终回执见 [android-device-verification.json](android-device-verification.json)，交接见 [WORKLOG.md](WORKLOG.md)。
 
 ## 已验证的原型

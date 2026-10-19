@@ -6,13 +6,14 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import { createPreviewApi } from './preview-verification-api.mjs';
 const { _android } = createRequire(import.meta.url)('playwright-core');
 const options = {}, args = process.argv.slice(2);
 for (let i = 0; i < args.length; i++) {
   const key = args[i].slice(2);
   assert(!Object.hasOwn(options, key), 'Duplicate option');
   if (args[i] === '--allow-model') { options[key] = true; continue; }
-  assert(['--serial', '--home', '--out'].includes(args[i]) && args[i + 1], 'Use --serial DEVICE --home PREVIEW_HOME --out PRIVATE_DIR --allow-model');
+  assert(['--serial', '--home', '--out', '--ca'].includes(args[i]) && args[i + 1], 'Use --serial DEVICE --home PREVIEW_HOME --out PRIVATE_DIR [--ca CA_CERT] --allow-model');
   options[key] = args[++i];
 }
 assert(options.serial && options.home && options.out && options['allow-model'] === true, 'One paid task requires explicit --allow-model and isolated target');
@@ -31,12 +32,11 @@ assert.equal(owner.kind, receipt.mode);
 assert.equal(receipt.existingAppShared, false);
 assert.equal(receipt.modelCallsEnabled, true);
 assert.equal(receipt.status, 'listening');
-const origin = new URL(receipt.hubUrl).origin;
+const nativeApi = createPreviewApi(receipt, options.ca), { origin } = nativeApi;
 assert.equal(origin, owner.issuer);
-assert.equal(new URL(origin).hostname, '127.0.0.1');
 const marker = 'ANDROID-LIVE-' + Date.now().toString(36).toUpperCase() + '-' + crypto.randomBytes(3).toString('hex').toUpperCase();
 const evidenceFile = path.join(output, 'android-chat-verification.json');
-const evidence = { version: 1, realPhysicalDevice: true, network: 'USB adb reverse; not Wi-Fi',
+const evidence = { version: 1, realPhysicalDevice: true, network: nativeApi.network,
   existingAppShared: false, modelMode: 'explicit private Mac profile; no provider key on phone',
   marker, deviceSerialSha256: crypto.createHash('sha256').update(options.serial).digest('hex'),
   maxNewTasks: 1, submittedNewTasks: 0, upstreamRequestCount: 'not instrumented', checks: [] };
@@ -46,11 +46,7 @@ fs.writeFileSync(evidenceFile, JSON.stringify(evidence, null, 2) + '\n', { flag:
 const record = (name, detail = {}) => { evidence.checks.push({ name, ok: true, ...detail }); console.log('PASS | ' + name); };
 let device, page, macToken;
 async function macApi(route, body) {
-  const response = await fetch(origin + route, { method: body === undefined ? 'GET' : 'POST',
-    headers: { Accept: 'application/json', ...(body === undefined ? {} : { 'Content-Type': 'application/json', Origin: origin }),
-      ...(macToken ? { Authorization: 'Bearer ' + macToken } : {}) },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(10000) });
-  const value = await response.json();
+  const response = await nativeApi.request(route, body, macToken), value = response.body;
   assert.equal(response.status, 200, route + ' status=' + response.status + '/' + (value.code || 'UNKNOWN'));
   return value;
 }
