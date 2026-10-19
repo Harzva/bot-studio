@@ -7,6 +7,8 @@ const { Store, safeName } = require('./src/store');
 const { Secrets } = require('./src/secrets');
 const { ChannelHub } = require('./src/channel-hub');
 const { ScreenManager } = require('./src/screen');
+const { ScreenRunHolds } = require('./src/screen-run-holds');
+const { screenResourceOptions } = require('./src/screen-resource-config');
 const { BrowserScreenDriver } = require('./src/screen-driver');
 const { LocalExecutionHost } = require('./src/execution-hosts');
 const agents = require('./src/agents');
@@ -46,6 +48,7 @@ let secrets = null;
 let hub = null;
 let screens = null;
 let screenManager = null;
+const screenRunHolds = new ScreenRunHolds(() => screens);
 let executionHost = null;
 let board = null;
 let remoteExecution = null;
@@ -559,7 +562,12 @@ function browserToolOptions({ run, signal, actionTask, observations, touched, gu
     actionAuthority,
     afterAction: ({ signal: operationSignal }) => checkActionCompletion({ task: actionLedger.inspect(actionTask.id), screens, observations, assertScope, signal: operationSignal }),
     allowedTools: selfOnly || currentState.primaryBotId !== run.botId ? delegation.BROWSER_TOOLS : undefined,
-    deps: desktopTools.depsFor(run.botId, observations, touched, { selfOnly, beforeScreen: assertScope }),
+    deps: desktopTools.depsFor(run.botId, observations, touched, { selfOnly, beforeScreen: assertScope,
+      onResourceWaiting: (id, waiting) => {
+        if (signal?.aborted) return;
+        onEvent?.({ type: waiting ? 'paused' : 'resumed', name: 'screen_resource', screenBotId: id,
+          summary: waiting ? '等待可用工作屏幕' : '工作屏幕申请已结束' });
+      } }),
     approve: request => requestToolPermission(request, run, request.signal || signal, () => {
       guard(); toolLib.checkAbort(signal);
       if (request.name.startsWith('screen_')) assertScope(request.args.botId);
@@ -576,6 +584,7 @@ function browserToolOptions({ run, signal, actionTask, observations, touched, gu
             if (observations.has(id)) throw Object.assign(new Error('工作屏幕已关闭，本轮未自动重开'), { code: 'SCREEN_CLOSED' });
             break;
           }
+          screenRunHolds.touch(run.id, id);
           if (before.owner === 'human') { toolHistory.status(run.id, 'paused'); onEvent({ type: 'paused', screenBotId: id }); }
           const state = await screens.waitForAgent(id, { signal: operationSignal });
           assertScope(id);
@@ -649,6 +658,7 @@ function runDesktopToolChat(event, streamId, req, bot, eff) {
   };
   trackExecution((async () => {
     try {
+      if (screens.status(bot.id).running) screenRunHolds.touch(streamId, bot.id);
       const output = await executionHost.runAgentTask({
         messages: [{ role: 'system', content: '你在 OpenBot 中执行用户明确交办的任务。当前机器人 ID：' + bot.id +
           '；主机器人 ID：' + currentState.primaryBotId + '。使用工具前先确认对象。屏幕是独立浏览器，不是完整操作系统。' +
@@ -691,6 +701,7 @@ function runDesktopToolChat(event, streamId, req, bot, eff) {
       controller.signal.removeEventListener('abort', stopChildren);
       finishCompanionRun(streamId, controller); toolRuns.delete(bot.id);
       for (const [id, owner] of screenClaims) if (owner === streamId) screenClaims.delete(id);
+      screenRunHolds.release(streamId);
     }
   })());
   return { ok: true, streamId };
@@ -870,6 +881,7 @@ async function runBrowserQueuedTask(task, ctx, { driver, callModel, api, run, gu
     toolHistory.begin({ ...run, model: api.model });
     controller.botId = task.botId;
     streams.set(run.id, controller); toolRuns.set(task.botId, run); screenClaims.set(task.botId, run.id);
+    if (screens.status(task.botId).running) screenRunHolds.touch(run.id, task.botId);
     sendWorkbench('task:update', { task: tasksLib.publicTask(task) });
     timer = setTimeout(() => { timedOut = true; controller.abort(); }, Math.min(Math.max(Number(task.timeoutMs) || tasksLib.LIMITS.timeoutMs, 1), tasksLib.LIMITS.timeoutMs));
     const eventLink = { ...run }; delete eventLink.id; delete eventLink.selfOnly;
@@ -929,6 +941,7 @@ async function runBrowserQueuedTask(task, ctx, { driver, callModel, api, run, gu
     if (streams.get(run.id) === controller) finishCompanionRun(run.id, controller);
     if (toolRuns.get(task.botId) === run) toolRuns.delete(task.botId);
     if (screenClaims.get(task.botId) === run.id) screenClaims.delete(task.botId);
+    screenRunHolds.release(run.id);
   }
 }
 
@@ -1705,7 +1718,8 @@ function registerIpc() {
     if (r.hostId !== undefined || r.screenDriverId !== undefined || r.screenId !== undefined) assertScreenTarget(id, r);
     const control = changeScreenControl(id, 'takeover');
     if (!control.ok) return control;
-    return screens.navigate(id, r.url, { actor: 'human' });
+    const validate = () => { assertExecutionOpen(); desktopTools.bot(id); assertScreenTarget(id, r); };
+    return screens.navigate(id, r.url, { actor: 'human', beforeAcquire: validate, beforeDispatch: validate });
   });
 
   handle('screen:capture', async (_e, req) => {
@@ -2286,6 +2300,7 @@ app.whenReady().then(() => {
   });
   screenManager = new ScreenManager({
     dir: app.getPath('userData'),
+    ...screenResourceOptions(),
     log: (m) => console.log('[screen] ' + m)
   });
   screens = new BrowserScreenDriver({ manager: screenManager });
@@ -2373,6 +2388,7 @@ app.whenReady().then(() => {
       const owner = screenClaims.get(id);
       if (!runId || (owner && owner !== runId)) throw Object.assign(new Error('这个屏幕正由另一轮任务使用'), { code: 'SCREEN_BUSY' });
       screenClaims.set(id, runId);
+      screenRunHolds.touch(runId, id);
     },
     changed: state => { cancelInvalidToolRuns(); cancelDeletedBotTasks(); resetDeletedAgentSessions();
       try { syncChannels(state.bots); } catch (_) {} sendWorkbench('state:changed', state); } });
@@ -2421,10 +2437,10 @@ app.on('before-quit', (event) => {
   if (hub) hub.stopAll();
   streams.forEach((controller) => controller.abort());
   healthChecks.forEach((controller) => controller.abort());
-  if (screens) screens.closeAll();
   // 正在跑的执行层任务：进程跟着退出，状态留给下次启动标成「中断」
   (async () => {
-    const cleanup = [cloudOnboarding && cloudOnboarding.close(), agentRuntime && agentRuntime.closeAll(), agents.shutdownAgents && agents.shutdownAgents(), remoteExecution && remoteExecution.disconnect()];
+    const cleanup = [screens && (typeof screens.shutdown === 'function' ? screens.shutdown() : screens.closeAll()),
+      cloudOnboarding && cloudOnboarding.close(), agentRuntime && agentRuntime.closeAll(), agents.shutdownAgents && agents.shutdownAgents(), remoteExecution && remoteExecution.disconnect()];
     const results = await Promise.allSettled(cleanup.filter(Boolean));
     const failed = results.find((result) => result.status === 'rejected');
     if (failed) {

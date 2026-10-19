@@ -146,11 +146,14 @@ async function run() {
         const pending = deps.screenOpen('worker', 'https://owned.test/must-not-open', {
           hostId: f.host.describe().id, screenDriverId: f.screens.describe().id
         });
+        // Resource acquisition now crosses an async boundary even when this
+        // Bot already owns a screen. Wait for the real native queue entry.
+        await new Promise(resolve => setImmediate(resolve));
         assert.equal(session.pending, 1);
         f.state.bots[1].model = 'revoked-model'; release();
         await assert.rejects(pending, error => error.code === 'API_TASK_CONFIG_CHANGED');
         assert.deepStrictEqual(f.navigations, [{ botId: 'worker', url: 'https://owned.test/seed' }]);
-      } finally { release?.(); f.screens.closeAll(); }
+      } finally { release?.(); await f.screens.closeAll(); }
     });
     await test('正常导航沿现有Driver执行，原生导航前复核相同host与浏览器能力，异地目标拒绝', async () => {
       const f = navigationFixture(fs.mkdtempSync(path.join(dir, 'navigation-owned-')));
@@ -165,7 +168,7 @@ async function run() {
         await assert.rejects(deps.screenOpen('worker', 'https://owned.test/foreign', { ...target, hostId: 'local_00000000-0000-4000-8000-000000000099' }), error => error.code === 'UNKNOWN_EXECUTION_HOST');
         await assert.rejects(deps.screenOpen('worker', 'https://owned.test/wrong-driver', { ...target, screenDriverId: 'other-driver' }), error => error.code === 'UNKNOWN_SCREEN_DRIVER');
         assert.equal(f.navigations.length, 1);
-      } finally { f.screens.closeAll(); }
+      } finally { await f.screens.closeAll(); }
     });
     const routingFixture = nodeLocalExecution => {
       const ownedDir = fs.mkdtempSync(path.join(dir, 'routing-'));

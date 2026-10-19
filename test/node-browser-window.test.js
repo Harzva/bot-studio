@@ -53,7 +53,9 @@ async function run() {
       const header = Buffer.alloc(24); Buffer.from([137,80,78,71,13,10,26,10]).copy(header); header.writeUInt32BE(1280,16); header.writeUInt32BE(820,20);
       Object.assign(wc, { getURL: () => 'http://owned.test/', getTitle: () => 'Owned', capturePage: async () => pngImage(header),
         prepareInput: () => { entered(); return waiting; }, sendInputEvent: () => { sent++; }, session: new EventEmitter() });
-      const win = new EventEmitter(); Object.assign(win, { webContents: wc, loadURL: async () => {}, isDestroyed: () => false, destroy: () => {}, hide: () => {} });
+      let destroyed = false;
+      const win = new EventEmitter(); Object.assign(win, { webContents: wc, loadURL: async () => {}, isDestroyed: () => destroyed,
+        destroy: () => { destroyed = true; win.emit('closed'); }, hide: () => {} });
       const mgr = new ScreenManager({ dir: path.join(dir, 'async-screens'), createWindow: () => win });
       assert.strictEqual((await mgr.navigate('alpha', 'http://owned.test/')).ok, true);
       const frame = await mgr.agentCapture('alpha'); assert.strictEqual(frame.ok, true);

@@ -58,11 +58,13 @@ function secureDirectory(base, child) {
 }
 
 class BrowserWindowShim extends EventEmitter {
-  constructor(owner, botId, previousClose) {
+  constructor(owner, botId) {
     super();
     this.owner = owner; this.botId = botId; this.closed = false; this.visible = false;
     this.url = ''; this.title = ''; this._context = null; this._page = null; this._cdp = null;
     this._navSequence = 0; this._paintSequence = 0; this._buttons = 0;
+    this._closePromise = null; this._closePending = false; this._closeFailed = false;
+    this._contextClosed = false; this._physicallyClosed = false; this._closedWaiters = new Set();
     const wc = this.webContents = new EventEmitter();
     wc.session = new EventEmitter();
     wc.session.setPermissionRequestHandler = () => {};
@@ -78,11 +80,20 @@ class BrowserWindowShim extends EventEmitter {
     wc.prepareInput = () => this.prepareInput();
     wc.sendInputEvent = event => this.sendInput(event);
     wc.insertText = text => this.insertText(text);
-    this._ready = this.launch(previousClose).catch(async cause => {
+    // The raw launch promise never depends on its cleanup. Closing a window
+    // while it is starting can therefore wait for launch without a promise
+    // cycle through _ready's failure handler.
+    this._launchPromise = this.launch();
+    this._ready = this._launchPromise.catch(async cause => {
       this.owner.lastError = String(cause && cause.message || '节点浏览器启动失败');
-      if (!this.closed) { this.closed = true; this.emit('closed'); }
-      await this._context?.close().catch(() => {});
-      if (this.owner.windows.get(this.botId) === this) this.owner.windows.delete(this.botId);
+      const first = !this.closed;
+      this.closed = true;
+      const closing = this._beginClose();
+      if (first) this._notifyClosed();
+      // Keep the launch error for the operation that was waiting for it. A
+      // cleanup failure remains observable through whenClosed/closeAll, and
+      // ownership is retained until an explicit successful cleanup.
+      try { await closing; } catch (_) {}
       throw cause;
     });
     this._ready.catch(() => {});
@@ -91,8 +102,7 @@ class BrowserWindowShim extends EventEmitter {
   assertOpen() {
     if (this.closed) throw error('节点工作屏幕已关闭', 'SCREEN_CLOSED');
   }
-  async launch(previousClose) {
-    if (previousClose) await previousClose;
+  async launch() {
     this.assertOpen();
     const dir = secureDirectory(this.owner.dir, this.botId);
     const chromium = this.owner.chromium || require('playwright-core').chromium;
@@ -102,7 +112,22 @@ class BrowserWindowShim extends EventEmitter {
       permissions: [], serviceWorkers: 'block', timeout: this.owner.launchTimeout,
       args: ['--deny-permission-prompts', '--disable-extensions']
     });
-    if (this.closed) { await context.close(); throw error('节点工作屏幕已关闭', 'SCREEN_CLOSED'); }
+    // Install this before any other async setup, including the start/close
+    // race. The shim's own early "closed" event is deliberately not proof.
+    if (typeof context.on === 'function') context.on('close', () => {
+      this._contextClosed = true;
+      // An explicit close still waits for its own acknowledgement. A natural
+      // context close can confirm exit immediately when no close is in flight.
+      if (!this._closePending) {
+        const first = !this.closed;
+        this.closed = true; this._navSequence++; this._paintSequence++;
+        const previous = this._closePromise;
+        this._closePromise = Promise.resolve();
+        this._confirmClosed(previous);
+        if (first) this._notifyClosed();
+      }
+    });
+    if (this.closed) throw error('节点工作屏幕已关闭', 'SCREEN_CLOSED');
     const pages = context.pages();
     const page = this._page = pages[0] || await context.newPage();
     for (const extra of pages.slice(1)) await extra.close().catch(() => {});
@@ -141,10 +166,6 @@ class BrowserWindowShim extends EventEmitter {
       this.webContents.emit('did-navigate', {}, url);
     });
     page.on('close', () => { if (!this.closed) this.destroy(); });
-    context.on('close', () => {
-      if (!this.closed) { this.closed = true; this.emit('closed'); }
-      if (this.owner.windows.get(this.botId) === this) this.owner.windows.delete(this.botId);
-    });
     this._cdp = await context.newCDPSession(page);
     this.owner.lastError = '';
     this.owner.started = true;
@@ -230,16 +251,58 @@ class BrowserWindowShim extends EventEmitter {
   isVisible() { return false; }
   show() { throw error('远程浏览器只能通过客户端预览接管', 'SCREEN_WINDOW_UNAVAILABLE'); }
   hide() { this.visible = false; }
-  destroy() {
-    if (this.closed) return this._closePromise || this._ready.catch(() => {});
-    this.closed = true; this._navSequence++; this._paintSequence++;
-    this.emit('closed');
-    const close = this._closePromise = this._ready.catch(() => {}).then(() => this._context && this._context.close()).catch(() => {});
-    this.owner.closing.set(this.botId, close);
-    close.finally(() => {
-      if (this.owner.closing.get(this.botId) === close) this.owner.closing.delete(this.botId);
-      if (this.owner.windows.get(this.botId) === this) this.owner.windows.delete(this.botId);
+  _notifyClosed() {
+    try { this.emit('closed'); } catch (_) { this.owner.lastError = '浏览器关闭已发起，但状态通知未送达'; }
+  }
+  _confirmClosed(expectedClose) {
+    if (this._physicallyClosed) return;
+    this._physicallyClosed = true; this._closePending = false; this._closeFailed = false;
+    if (this.owner.closing.get(this.botId) === expectedClose) this.owner.closing.delete(this.botId);
+    if (this.owner.windows.get(this.botId) === this) this.owner.windows.delete(this.botId);
+    for (const waiter of this._closedWaiters) waiter.resolve();
+    this._closedWaiters.clear();
+    // Physical exit is already confirmed. A notification listener cannot turn
+    // that fact back into a failed acknowledgement or a retry of native close.
+    try { this.emit('close-confirmed'); } catch (_) { this.owner.lastError = '浏览器已退出，但关闭通知未送达'; }
+  }
+  _beginClose() {
+    if (this._physicallyClosed) return this._closePromise || Promise.resolve();
+    if (this._closePending) return this._closePromise;
+    this._closePending = true; this._closeFailed = false;
+    const close = this._closePromise = Promise.resolve().then(async () => {
+      await this._launchPromise.catch(() => {});
+      if (!this._contextClosed && this._context) {
+        try { await this._context.close(); }
+        catch (cause) { if (!this._contextClosed) throw cause; }
+      }
+    }).then(() => this._confirmClosed(close), cause => {
+      this._closePending = false; this._closeFailed = true;
+      this.owner.lastError = String(cause && cause.message || '节点浏览器关闭失败');
+      for (const waiter of this._closedWaiters) waiter.reject(cause);
+      this._closedWaiters.clear();
+      throw cause;
     });
+    this.owner.closing.set(this.botId, close);
+    // Older callers deliberately fire-and-forget destroy(). Observe rejection
+    // internally while returning the original rejected acknowledgement to
+    // resource owners and shutdown barriers.
+    close.catch(() => {});
+    return close;
+  }
+  whenClosed() {
+    if (this._closePromise) return this._closePromise;
+    if (this._physicallyClosed) return Promise.resolve();
+    const waiting = new Promise((resolve, reject) => this._closedWaiters.add({ resolve, reject }));
+    waiting.catch(() => {});
+    return waiting;
+  }
+  destroy() {
+    if (this._physicallyClosed) return this._closePromise || Promise.resolve();
+    if (this._closePending) return this._closePromise;
+    const first = !this.closed;
+    this.closed = true; this._navSequence++; this._paintSequence++;
+    const close = this._beginClose();
+    if (first) this._notifyClosed();
     return close;
   }
 }
@@ -265,14 +328,22 @@ class NodeBrowserWindows {
     if (!this.available()) throw error('节点浏览器未配置或不可执行，请设置 OPENBOT_BROWSER_EXECUTABLE 指向 Chromium/Chrome', 'BROWSER_UNAVAILABLE');
     const existing = this.windows.get(botId);
     if (existing && !existing.closed) return existing;
-    const window = new BrowserWindowShim(this, botId, this.closing.get(botId));
+    if (existing || this.closing.has(botId)) throw error(
+      existing && existing._closeFailed ? '节点浏览器关闭失败，请先重试关闭并确认退出' : '节点浏览器尚未确认退出，请等待关闭完成',
+      existing && existing._closeFailed ? 'BROWSER_CLOSE_FAILED' : 'BROWSER_CLOSING');
+    const window = new BrowserWindowShim(this, botId);
     this.windows.set(botId, window);
     return window;
   }
   async closeAll() {
     const closes = [];
-    for (const window of this.windows.values()) { const close = window.destroy(); if (close) closes.push(close); }
-    await Promise.allSettled([...closes, ...this.closing.values()]);
+    for (const window of this.windows.values()) {
+      try { const close = window.destroy(); if (close) closes.push(close); }
+      catch (cause) { closes.push(Promise.reject(cause)); }
+    }
+    const results = await Promise.allSettled([...new Set([...closes, ...this.closing.values()])]);
+    const failures = results.filter(result => result.status === 'rejected').map(result => result.reason);
+    if (failures.length) throw Object.assign(new AggregateError(failures, '节点浏览器尚未全部确认退出，请重试关闭'), { code: 'BROWSER_CLOSE_FAILED' });
   }
 }
 

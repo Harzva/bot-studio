@@ -173,6 +173,34 @@ async function run() {
     assert.deepEqual(driver.shots('alpha', 3), [{ name: 'one.png', bytes: 42 }]);
     assert.deepEqual(calls[1].args, ['alpha', 3]);
   });
+  await check('屏幕Driver：资源等待后的guard重新核对身份，不提前调用派发回调', () => {
+    let queuedOptions, valid = true, acquisitions = 0, dispatched = 0;
+    const { manager } = managerFixture({ navigate(_id, _url, options) { queuedOptions = options; return { ok: true }; } });
+    const driver = new BrowserScreenDriver({ manager });
+    driver.bindHost(ID, { assertAvailable() { if (!valid) throw Object.assign(Error('changed host'), { code: 'HOST_IDENTITY_UNAVAILABLE' }); } });
+    const signal = new AbortController().signal;
+    driver.navigate('alpha', 'https://example.test', { actor: 'agent', signal, holderId: 'run',
+      beforeAcquire() { acquisitions++; }, beforeDispatch() { dispatched++; } });
+    assert.equal(dispatched, 0); assert.equal(queuedOptions.signal, signal); assert.equal(queuedOptions.holderId, 'run');
+    queuedOptions.beforeAcquire(); assert.equal(acquisitions, 1);
+    valid = false; assert.throws(() => queuedOptions.beforeAcquire(), { code: 'HOST_IDENTITY_UNAVAILABLE' });
+    assert.equal(acquisitions, 1); assert.equal(dispatched, 0);
+    assert.throws(() => driver.navigate('alpha', 'https://example.test', { actor: 'human', beforeAcquire: true }), { code: 'BAD_RESOURCE_GUARD' });
+  });
+  await check('屏幕Driver：资源名额、hold和物理关闭等待只薄转发', async () => {
+    const waiting = Promise.resolve({ ok: true, closed: true }); let released = 0;
+    const { manager } = managerFixture({ resources: () => ({ maxScreens: 2, inUse: 1 }),
+      hold: (id, run) => { assert.equal(id, 'alpha'); assert.equal(run, 'run'); return () => released++; },
+      whenClosed: () => waiting, closeAndWait: () => waiting, shutdown: () => waiting });
+    const driver = new BrowserScreenDriver({ manager, hostId: ID });
+    assert.deepEqual(driver.describe().resources, { maxScreens: 2, inUse: 1 });
+    assert.deepEqual(driver.resources(), { maxScreens: 2, inUse: 1 });
+    driver.hold('alpha', 'run')(); assert.equal(released, 1);
+    assert.strictEqual(driver.whenClosed('alpha'), waiting);
+    assert.strictEqual(driver.closeAndWait('alpha'), waiting);
+    assert.strictEqual(driver.shutdown(), waiting);
+    await waiting;
+  });
   return results;
 }
 

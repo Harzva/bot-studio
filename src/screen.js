@@ -14,6 +14,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { validBotId } = require('./persistence');
+const { ScreenResources } = require('./screen-resources');
 
 const VIEWPORT = { width: 1280, height: 820 };
 const PREVIEW_WIDTH = 900;      // 回传界面的预览宽度（磁盘上仍存原图）
@@ -203,6 +204,7 @@ class ScreenManager {
     this.createWindow = typeof o.createWindow === 'function' ? o.createWindow : defaultCreateWindow;
     this.sessions = new Map();
     this.generations = new Map();
+    this.resourcePool = new ScreenResources(this, o);
   }
 
   shotsDir(botId) {
@@ -251,7 +253,9 @@ class ScreenManager {
     }
   }
 
-  _ensure(botId) {
+  _ensure(botId) { return this.resourcePool.ensureSync(botId); }
+
+  _createSession(botId, lease) {
     if (!validBotId(botId)) return { error: '机器人 ID 无效' };
     const id = safeId(botId);
     let s = this.sessions.get(id);
@@ -259,6 +263,7 @@ class ScreenManager {
     let win;
     try {
       win = this.createWindow(id);
+      lease.window = win;
     } catch (e) {
       return { error: e.message || '虚拟屏幕启动失败' };
     }
@@ -267,6 +272,7 @@ class ScreenManager {
       screenId: 'screen_' + id,
       generation: this._nextGeneration(id),
       owner: 'agent',
+      humanProtected: false,
       visible: false,
       observedGeneration: null,
       inputRevision: 0,
@@ -291,6 +297,11 @@ class ScreenManager {
       lastFrameGeneration: null,
       loading: false
     };
+    lease.session = s;
+    if (typeof win.on === 'function') {
+      win.on('closed', () => this.resourcePool.windowClosed(lease));
+      win.on('close-confirmed', () => this.resourcePool.windowClosed(lease));
+    }
     // Cached paints are scoped to the current input revision and control epoch.
     // Post-input Agent observations additionally require their own repaint fence.
     try {
@@ -311,11 +322,9 @@ class ScreenManager {
       });
     } catch (e) {}
     try { this._secureWindow(win, s); } catch (e) {
-      try { win.destroy(); } catch (_) {}
       return { error: '虚拟屏幕安全策略初始化失败' };
     }
     this.sessions.set(id, s);
-    if (typeof win.on === 'function') win.on('closed', () => this._dispose(s));
     this.log('screen 启动 ' + id);
     return s;
   }
@@ -388,6 +397,7 @@ class ScreenManager {
       inputRevision: Number.isInteger(o.inputRevision) ? o.inputRevision : s.inputRevision, needsObservation: !!needsObservation,
       actionState: o.actionState, beforeDispatch: o.beforeDispatch };
     s.pending++;
+    this.resourcePool.touch(s.botId);
     const pending = s.queue.then(async () => {
       this._guard(s, ticket, !!needsObservation);
       const controller = new AbortController();
@@ -402,7 +412,9 @@ class ScreenManager {
         if (o.signal) o.signal.removeEventListener('abort', forwardAbort);
         if (s.activeOperation === active) s.activeOperation = null;
       }
-    }).catch((error) => this._error(error, ticket)).finally(() => { s.pending--; });
+    }).catch((error) => this._error(error, ticket)).finally(() => {
+      s.pending--; this.resourcePool.touch(s.botId); this.resourcePool.schedule();
+    });
     s.queue = pending.then(() => undefined, () => undefined);
     return o.signal ? this._await(pending, o.signal).catch((error) => this._error(error, ticket)) : pending;
   }
@@ -411,10 +423,11 @@ class ScreenManager {
   async navigate(botId, rawUrl, opts) {
     const v = normalizeUrl(rawUrl);
     if (!v.ok) return { ok: false, code: 'BAD_URL', message: v.message };
-    try { this._opts(opts); } catch (e) { return this._error(e); }
-    const s = this._ensure(botId);
-    if (s.error) return { ok: false, code: 'SCREEN_NOT_RUNNING', message: s.error };
-    return this._enqueue(s, opts, async (ticket, signal) => {
+    let acquired;
+    try { acquired = await this.resourcePool.acquire(botId, this._opts(opts)); }
+    catch (e) { return this._error(e); }
+    const s = acquired.session;
+    try { return this._enqueue(s, opts, async (ticket, signal) => {
       this._guard(s, ticket, true);
       if (ticket.beforeDispatch) {
         const result = ticket.beforeDispatch();
@@ -455,7 +468,7 @@ class ScreenManager {
         signal.removeEventListener('abort', stop);
         s.loading = false;
       }
-    }, false);
+    }, false); } finally { acquired.release(); }
   }
 
   open(botId, rawUrl, opts) { return this.navigate(botId, rawUrl, opts); }
@@ -710,10 +723,12 @@ class ScreenManager {
     let s = this.sessions.get(botId);
     if (!s && action === 'takeover' && opts && opts.create === true) {
       s = this._ensure(botId);
-      if (s.error) return { ok: false, code: 'SCREEN_NOT_RUNNING', message: s.error };
+      if (s.error) return { ok: false, code: s.code || 'SCREEN_NOT_RUNNING', message: s.error };
     }
     if (!s || s.closed) return { ok: false, code: 'SCREEN_NOT_RUNNING', message: '虚拟屏幕还没启动' };
     const owner = action === 'takeover' ? 'human' : 'agent';
+    s.humanProtected = owner === 'human' && (!opts || opts.protectResource !== false);
+    this.resourcePool.touch(botId);
     // A disconnected remote controller must invalidate its displayed frame
     // even when it already owned the screen. Ownership itself stays human.
     if (s.owner === owner) {
@@ -725,6 +740,7 @@ class ScreenManager {
       if (!hidden.ok) return hidden;
     }
     s.owner = owner;
+    this.resourcePool.touch(botId);
     this._invalidate(s, this._failure('STALE_SCREEN', owner === 'human' ? '用户已接管屏幕，旧操作已取消' : '屏幕已交还，请重新截图后继续'));
     if (owner === 'agent') {
       this.show(botId, false);
@@ -744,6 +760,7 @@ class ScreenManager {
       if (typeof s.win[fn] !== 'function') return { ok: false, code: 'SCREEN_WINDOW_UNAVAILABLE', message: '当前屏幕不能显示原生操作窗口' };
       s.win[fn]();
       s.visible = visible !== false;
+      this.resourcePool.touch(botId);
       return this.status(botId);
     } catch (error) { return this._error(error); }
   }
@@ -787,16 +804,17 @@ class ScreenManager {
   }
 
   close(botId) {
-    if (!validBotId(botId)) return { ok: false, closed: false, message: '机器人 ID 无效' };
-    const s = this.sessions.get(botId);
-    if (!s) return { ok: true, closed: false };
-    this._dispose(s);
-    try { if (!s.win.isDestroyed()) s.win.destroy(); } catch (_) {}
-    this.log('screen 关闭 ' + botId);
-    return { ok: true, closed: true, ...this.status(botId) };
+    const result = this.resourcePool.close(botId);
+    if (result.closed) this.log('screen 关闭 ' + botId);
+    return { ...result, ...(result.closed ? this.status(botId) : {}) };
   }
 
-  closeAll() { Array.from(this.sessions.keys()).forEach((id) => this.close(id)); }
+  resources() { return this.resourcePool.resources(); }
+  hold(botId, holderId) { return this.resourcePool.hold(botId, holderId); }
+  whenClosed(botId) { return this.resourcePool.whenClosed(botId); }
+  closeAndWait(botId) { return this.resourcePool.closeAndWait(botId); }
+  closeAll() { return this.resourcePool.closeAll(); }
+  shutdown() { return this.resourcePool.shutdown(); }
 
   /** 最近的截图（给界面做历史，也给"按需再读"用） */
   shots(botId, limit) {

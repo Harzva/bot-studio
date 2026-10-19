@@ -14,6 +14,8 @@ const { LocalExecutionHost } = require('../src/execution-hosts');
 const { primaryIdentity } = require('../src/primary-identity');
 const { BrowserScreenDriver } = require('../src/screen-driver');
 const { ScreenManager } = require('../src/screen');
+const { ScreenRunHolds } = require('../src/screen-run-holds');
+const { screenResourceOptions } = require('../src/screen-resource-config');
 const { DesktopTools } = require('../src/desktop-tools');
 const { contractForDispatch } = require('../src/action-contract');
 const { checkActionCompletion } = require('../src/action-completion');
@@ -102,7 +104,10 @@ class NodeExecution {
           executablePath: o.executablePath || process.env.OPENBOT_BROWSER_EXECUTABLE, headless: true });
         const available = this.browserWindows.describe();
         if (available.available === false || available.executableAvailable === false) throw new Error(available.warning || available.message || '请设置 OPENBOT_BROWSER_EXECUTABLE 指向可执行的 Chromium/Chrome');
-        const manager = new ScreenManager({ dir: this.runtime.home,
+        const manager = new ScreenManager({ dir: this.runtime.home, ...screenResourceOptions(),
+          ...(o.maxScreens !== undefined ? { maxScreens: o.maxScreens } : {}),
+          ...(o.idleMs !== undefined ? { idleMs: o.idleMs } : {}),
+          ...(o.waitMs !== undefined ? { waitMs: o.waitMs } : {}),
           createWindow: botId => this.browserWindows.createWindow(botId), log: this.runtime.log });
         this.screens = new BrowserScreenDriver({ manager });
       } catch (error) { this.unavailable = error.message || '节点浏览器不可用'; }
@@ -122,11 +127,13 @@ class NodeExecution {
       runner: (task, context) => this.run(task, context)
     });
     this.board.load(loaded.value.tasks);
+    this.resourceHolds = new ScreenRunHolds(() => this.screens);
     this.tools = new DesktopTools({ store: this.runtime.store, screens: this.screens, executionHost: this.host, nodeLocalExecution: true,
       board: this.board, getState: () => this.runtime.state,
       claimScreen: (id, runId) => {
         const owner = this.claims.get(id);
         if (owner && owner !== runId) fail('屏幕正在执行另一项任务', 'SCREEN_BUSY', 409);
+        this.resourceHolds.touch(runId, id);
       } });
     // A client returning from an older runtime must reconcile current task and
     // control state, even when its previous cursor was the last durable event.
@@ -226,7 +233,7 @@ class NodeExecution {
     session.controller.abort();
     for (const approval of [...this.approvals.values()]) if (approval.sessionId === session.id) approval.finish(false, reason);
     // Taking over changes generations and cancels queued/in-flight old input.
-    if (this.screens) for (const screen of this.screens.list()) if (screen.running) this.screens.control(screen.botId, 'takeover', { invalidate: true });
+    if (this.screens) for (const screen of this.screens.list()) if (screen.running) this.screens.control(screen.botId, 'takeover', { invalidate: true, protectResource: false });
     for (const runId of this.claims.values()) this.history.status(runId, 'paused');
     this.emit('screen:update', { screens: this.screenList() });
     this.emit('tool:event', { type: 'paused', code: 'EXECUTION_SESSION_REQUIRED', reason });
@@ -466,6 +473,8 @@ class NodeExecution {
     if (command === 'capture') {
       const session = this.requireSession(request.sessionId);
       if (['hostId', 'screenDriverId', 'screenId', 'generation'].some(key => request[key] !== undefined)) this.screenTarget(botId, request);
+      const current = this.screens.status(botId);
+      if (current.running && current.owner === 'human') this.screens.control(botId, 'takeover', { protectResource: true });
       const result = await this.screens.capture(botId, { actor: 'human', persist: false, signal: session.controller.signal });
       this.requireSession(request.sessionId); return remoteValue(result);
     }
@@ -478,9 +487,10 @@ class NodeExecution {
       if (!screen.running) {
         const claimed = this.screens.control(botId, 'takeover', { create: true });
         if (claimed.ok === false) return remoteValue(claimed);
-      }
+      } else this.screens.control(botId, 'takeover', { protectResource: true });
       const navigationTarget = this.screens.status(botId);
       const result = await this.screens.navigate(botId, request.url, { actor: 'human', signal: session.controller.signal,
+        beforeAcquire: () => { this.ready(); this.requireSession(request.sessionId); this.bot(botId); },
         beforeDispatch: () => {
           this.requireSession(request.sessionId);
           const current = this.screens.status(botId);
@@ -503,6 +513,7 @@ class NodeExecution {
     }
     if (command === 'input') {
       if (!plain(request.action) || Object.keys(request).some(key => !['sessionId', 'action', 'hostId', 'screenDriverId', 'screenId', 'generation', 'inputRevision'].includes(key))) fail('屏幕输入包含未开放字段');
+      if (screen.running && screen.owner === 'human') this.screens.control(botId, 'takeover', { protectResource: true });
       const result = await this.screens.act(botId, request.action, { actor: 'human', signal: session.controller.signal,
         generation: request.generation, inputRevision: request.inputRevision,
         beforeDispatch: () => { this.screenTarget(botId, request, true);
@@ -553,6 +564,7 @@ class NodeExecution {
       actionTask = this.ledger.open({ botId: task.botId, sourceTaskId: task.id, runId: run.id, contract, ...targetOf(run) });
       task.actionTaskId = actionTask.id; run.actionTaskId = actionTask.id; this.board.save();
       this.history.begin({ ...run, model: api.model }); this.claims.set(task.botId, run.id);
+      if (this.screens.status(task.botId).running) this.resourceHolds.touch(run.id, task.botId);
       const eventLink = { ...run }; delete eventLink.id;
       const onEvent = event => {
         if (event.type === 'usage' && event.usage) this.history.updateUsage(run.id, event.usage);
@@ -561,8 +573,19 @@ class NodeExecution {
         catch (error) { controller.abort(); throw error; }
         this.emit('tool:event', { ...saved, type: event.type, ...executionLink(run) });
       };
-      const beforeScreen = id => { scope(id); this.requireSession(this.active()?.id); };
-      const dependencies = this.tools.depsFor(task.botId, observations, touched, { selfOnly: true, beforeScreen });
+      const beforeScreen = (id, context = {}) => {
+        scope(id); const session = this.requireSession(this.active()?.id);
+        if (context.approvalId) {
+          const approval = this.decisions.get(context.approvalId);
+          if (!approval || approval.kind !== 'screen' || !approval.decision.ok || approval.sessionId !== session.id) fail('屏幕申请的原授权连接已失效', 'APPROVAL_EXPIRED', 409);
+        }
+      };
+      const dependencies = this.tools.depsFor(task.botId, observations, touched, { selfOnly: true, beforeScreen,
+        onResourceWaiting: (id, waiting) => {
+          if (signal.aborted) return;
+          this.emit('tool:event', { type: waiting ? 'paused' : 'resumed', name: 'screen_resource', screenBotId: id,
+            ...executionLink(run), summary: waiting ? '等待可用工作屏幕' : '工作屏幕申请已结束' });
+        } });
       const deps = Object.fromEntries(Object.entries(dependencies).map(([name, fn]) => [name, async (...args) => {
         await this.waitSession(signal, run); scope(args[0]);
         if (name === 'screenOpen') safeWebUrl(args[1]);
@@ -592,6 +615,7 @@ class NodeExecution {
         for (;;) {
           guard(); await this.waitSession(modelSignal, run);
           const status = this.screens.status(task.botId);
+          if (status.running) this.resourceHolds.touch(run.id, task.botId);
           if (status.running && status.owner === 'human') {
             this.history.status(run.id, 'paused'); this.emit('tool:event', { type: 'paused', ...executionLink(run), reason: '等待交还屏幕' });
             this.delegatedProgress(run, { phase: 'waiting-control', taskId: task.id, status: 'paused' });
@@ -600,6 +624,7 @@ class NodeExecution {
           guard(); await this.waitSession(modelSignal, run); this.history.status(run.id, 'running');
           this.delegatedProgress(run, { phase: 'executing', taskId: task.id, status: 'running' });
           const now = this.screens.status(task.botId), previous = observations.get(task.botId);
+          if (now.running) this.resourceHolds.touch(run.id, task.botId);
           if (now.running && (!previous || previous.generation !== now.generation || previous.inputRevision !== now.inputRevision)) {
             const shot = await this.screens.capture(task.botId, { actor: 'agent', persist: false, signal: modelSignal });
             if (!shot.ok) {
@@ -649,6 +674,7 @@ class NodeExecution {
     } finally {
       clearTimeout(timer); context.signal.removeEventListener('abort', stop);
       if (this.claims.get(task.botId) === run.id) this.claims.delete(task.botId);
+      this.resourceHolds.release(run.id);
     }
   }
   close() {
@@ -657,11 +683,17 @@ class NodeExecution {
     this.closePromise = (async () => {
       this.board.close(); this.expire('节点正在停止');
       for (const resume of [...this.waiters]) resume();
-      try { this.screens?.closeAll(); } catch (_) {}
-      await this.browserWindows?.closeAll();
+      const cleanup = await Promise.allSettled([
+        typeof this.screens?.shutdown === 'function' ? this.screens.shutdown() : this.screens?.closeAll(),
+        this.browserWindows?.closeAll()
+      ]);
+      const failure = cleanup.find(result => result.status === 'rejected');
+      if (failure) throw failure.reason;
       // Aborting requests shutdown; the runner still owns its files until it settles.
       while (this.board.live.size) await new Promise(resolve => setTimeout(resolve, 10));
     })();
+    const closing = this.closePromise;
+    closing.catch(() => { if (this.closePromise === closing) this.closePromise = null; });
     return this.closePromise;
   }
 }

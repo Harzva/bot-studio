@@ -146,6 +146,10 @@ class DesktopTools {
       if (self.executionHost) self.executionHost.requireCapability('browser-screen', executionTarget(ctx));
       const observed = observations.get(id);
       return { actor: 'agent', signal: ctx && ctx.signal,
+        holderId: ctx && ctx.runId,
+        onWaiting: waiting => {
+          try { if (typeof options.onResourceWaiting === 'function') options.onResourceWaiting(id, waiting, ctx); } catch (_) {}
+        },
         generation: observed && typeof observed === 'object' ? observed.generation : observed,
         ...(input && observed && typeof observed === 'object' ? { inputRevision: observed.inputRevision } : {}),
         ...(input && ctx && ctx.actionState ? { actionState: ctx.actionState } : {}) };
@@ -245,10 +249,14 @@ class DesktopTools {
       screenOpen: async (id, url, ctx) => {
         claim(id, ctx); check(ctx && ctx.signal);
         const options = screenOptions(id, ctx);
-        options.beforeDispatch = () => {
+        const validate = () => {
           beforeScreen(id, ctx);
           if (self.executionHost) self.executionHost.requireCapability('browser-screen', executionTarget(ctx));
         };
+        // Resource waiting is not navigation. This independent, side-effect
+        // free gate is checked again before creating a window after a wait.
+        options.beforeAcquire = validate;
+        options.beforeDispatch = validate;
         const result = unwrap(await self.screens.navigate(id, url, options));
         beforeScreen(id, ctx); return result;
       },

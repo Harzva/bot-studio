@@ -203,3 +203,23 @@ ANDROID-01（待 WorkBuddy认领）：真机资源现在可用，先确认ADB状
 - 下一任务是统一screen resource lease：所有入口共享限额、可取消队列、重验授权、实际异步关闭确认后释放名额，再接idle/登录态策略。每Bot容器执行器仍无后端，containerBackend明确unavailable；不能把grant、parallel=2或现有Node级Docker限制当实现了每Bot独占/屏幕上限。
 - reset桌面任务快照另做只读连接投影，不调用TaskBoard重建执行/结果；Mac/Node/手机统一运行时、物理休眠和长期运行仍待验收。
 - WorkBuddy期间提交eb94ffe/583a55c及后续Android WIP均保留。它最新LAN手机配对7/7和真机本地夹具点击是独立证据；它报告LAN模型预览服务当前停着，真实LAN模型交办未执行。Codex本轮没有操作这些服务、生产或已安装App，没有付费模型请求/上传/发布。最终本地提交号另附。
+
+
+## 2026-10-19：统一屏幕资源调度（Codex执行中）
+
+- 用户继续授权优化并留档。本轮从e796d2d权限闭环继续，实现每执行宿主的默认2屏幕上限、可取消/有界等待、真实关闭确认和空闲回收；不将TaskBoard parallel冒充屏幕数。
+- screen_pool_impl独占src/screen.js、src/screen-driver.js、可选screen-resources模块及屏幕/池测试；browser_close_impl独占src/node-browser-window.js和Node关闭测试；根负责main.js、node/execution.js、src/desktop-tools.js的运行hold/权限重验/退出屏障、独立配置与接线测试、package和日志。其他explorer只读核查后停止。
+- 复用既有屏幕、控制代次、租约、TaskBoard和进度事件；只补单一资源名额。Bot创建与hold都不启动资源，active/starting/closing/close-failed全计数，异步关闭失败保持占用，人工同步open满额明确拒绝。
+- Agent navigate可排队，出队后独立beforeAcquire重验权限/宿主/会话，不提前消费或重复调用导航审计beforeDispatch。运行hold从首次触屏到runner finally，等待模型/审批/交还不回收；人工屏幕默认保护，Node失联的逻辑接管允许单独释放人工保护，活跃run仍被hold保护。
+- WorkBuddy Android web/测试WIP及新提交（包括17cf1d9）完整保留；不改renderer/右侧栏/preload、Hub WIP、生产或已安装App，不重启既有预览。容器后端、跨多主机总配额、独立登录态策略和reset界面消费不混入本轮。
+
+
+## 2026-10-19：统一屏幕资源调度完成（Codex，SCREEN-RESOURCES-20261019）
+
+- 本轮完成每宿主默认2屏、可取消有界队列、出队权限/宿主/原审批连接重验、真实关闭确认、空闲回收、运行hold与人工重连保护。Bot创建和hold均不启动环境；跨Mac/Node总额不是本轮范围。
+- 根已独立验证：普通core920/920、资源43/43、真实Chrome6/6（峰值2最终0）、integrations50、lifecycle23、recovery18、permissions38、隔离Electron5、cloud Node15+Python6。计数有包含关系，不相加。初始核心旧夹具同步时序失败已修，普通模式最终全过。
+- 两项审查P2已修：有效重连人工capture/open/input重新pin；实际run在首模型前hold已有屏。取消未settle仍占hold，状态轮询不续pin。Node关闭失败可显式重试，不释放未确认资源。
+- 新规范和回执：/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/external-gateway/docs/screen-resources.md 与 docs/screen-resources-verification.json；完整日志 docs/WORKLOG.md。原始输出：同级 external-gateway-evidence/screen-resources-20261019-07/。
+- 所有权收尾：池/Driver、Node关闭、main/Node/DesktopTools接线、配置、资源/Chrome/runtime测试；根补actual-main VM注入与test/desktop-tools.test.js异步入队等待。版本/依赖不变，打包npm元数据同步。
+- WorkBuddy Android提交17cf1d9/9a7775b/17f2144完整保留；Android/右侧栏/renderer/preload/Hub WIP未改，未升级安装App/云端、未调用付费模型、未重启预览。LAN预览此前已停止，本轮未声称在线或完成LAN模型交办。
+- 下一棒：execution:reset只读任务快照消费与单一运行版本归属；不以Board.load/enqueue/finish更新客户端视图。另需后续容器执行器、跨主机配额、独立登录态政策和高级快捷配置。WorkBuddy继续独占Android UI，不复制资源预算权威。

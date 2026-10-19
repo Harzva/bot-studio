@@ -512,3 +512,75 @@ Rakazo 的 `draft` 只是组件内存里的 `useState`，没有持久化。**所
 1. 真机上看：面板里的长按选中手感、复制是否真的进系统剪贴板（夹具是 http loopback，真机是 https LAN，两者不能互相替代）。
 2. 草稿的真实场景：Android 把 WebView 回收之后再回到前台。
 3. 仍卡在用户手上：LAN 服务以 `--with-model` 重启后做一次有界真实交办。
+
+
+## 2026-10-19：统一屏幕资源调度完成（Codex，SCREEN-RESOURCES-20261019）
+
+本轮在 e796d2d 权限闭环上实现“身份常驻、执行环境按需”。源码仍为
+0.9.2 未发布候选，不改版本号，不上传 GitHub，不替换已安装 App 或生产 Node。
+WorkBuddy 并行提交 17cf1d9、9a7775b、17f2144 已保留。
+
+### 已实现
+
+- 每台执行主机一个 ScreenManager 资源预算，默认最多两屏；创建 Bot 和
+  运行 hold 不创建环境。任务 parallel 继续负责任务并发，不能冒充屏幕预算。
+- 自动导航有界、可取消排队，同 Bot 等待者共享创建、分别校验和取消。
+  人工同步打开满额明确拒绝，没有隐藏队列；捕获/输入不偷偷创建屏幕。
+- 出队前独立 beforeAcquire 重验权限、宿主和原审批连接，保留原
+  beforeDispatch 导航审计顺序；旧连接批准的排队导航不能借新连接执行。
+- starting / active / closing / close-failed 均占名额。Node BrowserWindowShim
+  的逻辑 closed 不代表实际退出；等官方 context.close 确认后释放。
+  关闭失败保留占用与 profile 所有权，显式重试可收尾，迟到旧回调不影响新租约。
+- 空闲默认五分钟释放；压力时可提前回收真正空闲的屏幕。实际任务在首次
+  模型前持有已有屏幕，首次触屏后继续持有；模型、审批、人工交还与重连
+  等待不算空闲。取消后 runner 未真正结束仍持有，finally 才释放。
+- 人工接管保护资源；Node 控制租约失效解除该客户端人工保护并取消旧输入。
+  有效新连接 capture/open/input 恢复保护，status/list 查询不续保护，旧连接
+  不能续保护。活跃任务的独立 hold 不受失联影响。
+- Mac 与 Node 退出等待真实关闭确认；失败不谎报成功，Node 清理 Promise
+  失败后可显式重试，仍禁止新执行。关闭屏幕不删除 Bot、记忆或任务状态。
+- 复用现有进度事件，无日常按钮或右侧栏改动。高级环境变量：
+  OPENBOT_MAX_SCREENS / OPENBOT_SCREEN_IDLE_MS / OPENBOT_SCREEN_WAIT_MS；
+  严格正整数范围，非法值不回退成无限额。打包 package 元数据同步，锁文件
+  与依赖不变。
+
+### 验证
+
+| 检查 | 结果 |
+| --- | --- |
+| 核心普通 npm test | 920/920 |
+| 资源专项：池18、物理关闭14、实际Node接线11 | 43/43 |
+| 本机真实 Chrome / 临时资料 / 回环 HTTP | 6/6；创建4个上下文、峰值2、最终0 |
+| 外部入口 / 生命周期 / 重启恢复 | 50/50、23/23、18/18 |
+| 权限 / 真实隔离 Electron 权限保存 | 38/38、5/5 |
+| 云安装器受控测试 | Node15/15、Python6/6 |
+
+数量不可叠加：核心已含既有 screen58、driver14 和实际 main 的新回归；
+重复运行不累计。Chrome 验收由子 Agent 首跑、根独立复跑，均非云端/真机验收。
+没有付费模型调用、容器启动或公网导航。
+
+独立只读审查发现两项 P2 并已修正：重连人工屏未重新 pin；首次工具前模型
+等待未 hold 已有屏。回归覆盖有效 capture/input/open 恢复保护、旧连接拒绝、
+status 不续 pin、实际 Node submit 后模型等待/压力防回收、取消未 settle 前
+仍保护，以及真实 main 首次模型前持有/完成释放/无屏零创建。
+完整核心首跑因旧测试同步断言 pending=1 失败并触发未接住的取消拒绝；
+改为等待真实入队并等待关闭，原“撤权后零导航”断言保留，普通模式重跑全绿。
+诊断 warn 模式的919/920不算验收通过。
+
+### 交接与后续
+
+- 规范与配置：[screen-resources.md](screen-resources.md)；
+  命令、SHA256、失败记录与实测边界：[验收回执](screen-resources-verification.json)。
+  原始输出在 Git 外同级 external-gateway-evidence/screen-resources-20261019-07/。
+- 所有权：screen_pool_impl 完成池/Driver与screen测试；browser_close_impl
+  完成Node实际关闭和真实Chrome验收；根完成main/Node/DesktopTools接线、
+  配置、runtime测试、VM夹具和DesktopTools异步断言、文档及最终验证。
+  未改 renderer、preload、Android UI、右侧栏或 Hub WIP。
+- 尚未实现：跨主机统一总额、每Bot独占容器/CPU/内存强制限制、独立登录态
+  保留策略与设置入口、云安装器资源参数快捷入口。当前持久profile仍保留。
+- 下一内核切片优先处理 execution:reset 的桌面/Hub只读任务快照消费及
+  运行版本归属；禁止通过 Board.load/enqueue/finish 恢复客户端投影，以免重派
+  或重发。容器授权不应标成容器执行后端已完成。
+- WorkBuddy继续独占Android/手机UI；只读资源统计可从现有driver描述取得，
+  不另造配额权威，也不要默认展开工具明细。真机/LAN真实模型交办、物理合盖、
+  云端长跑和安装版升级均需独立实测；既有LAN预览此前已停止，本轮未重启。

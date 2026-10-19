@@ -7,6 +7,7 @@ const { planApiDispatch, resolveApiDispatch, runApiDispatch, validateApiExecutio
 const { describeAgentDriver, runAgentTools } = require('../src/agent-driver');
 const { TOOLS, runToolLoop } = require('../src/tools');
 const { Store } = require('../src/store');
+const { ScreenRunHolds } = require('../src/screen-run-holds');
 const llm = require('../src/llm');
 const vm = require('vm');
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aFuQAAAAASUVORK5CYII=';
@@ -173,6 +174,8 @@ async function run() {
       [{ stop: 'done', calls: [{ name: 'screen_capture', ok: true }], text: ' 页面已核查 ' }, 'done']
     ]) {
       const ledger = [], history = [], streams = new Map(), toolRuns = new Map(), screenClaims = new Map();
+      const screens = { status: () => ({ running: false }) };
+      const screenRunHolds = new ScreenRunHolds(() => screens);
       const finish = source.slice(source.indexOf('function finishCompanionRun('), source.indexOf('function openCompanionBot('));
       const runMain = vm.runInNewContext(finish + source.slice(start, end) + '\nrunBrowserQueuedTask', {
         desktopCompanion:null, companionOutcomes:new Map(), delegation: require('../src/delegation'), toolLib: require('../src/tools'), tasksLib: require('../src/tasks'),
@@ -181,7 +184,7 @@ async function run() {
         actionLedger: { open: () => ({ id: 'action_child' }), inspect: () => ({ reservations: [] }), finish: (_id, result) => ledger.push(result) },
         toolHistory: { begin() {}, finish: (_id, result) => history.push(result) }, board: { save() {} }, sendWorkbench() {},
         browserToolOptions: ({ observations, run }) => { observations.set(run.botId, { generation: 1 }); return {}; },
-        executionHost: { runAgentTask: async () => output }, executionTarget: () => ({}), screens: {},
+        executionHost: { runAgentTask: async () => output }, executionTarget: () => ({}), screens, screenRunHolds,
         checkActionCompletion: async () => ({ status: 'confirmed', checks: [] })
       });
       const task = newTask({ botId: 'worker', dispatchSource: 'user', instruction: '检查当前网页' });
@@ -191,6 +194,7 @@ async function run() {
       else assert.equal((await pending).text, '页面已核查');
       assert.equal(ledger.length, 1); assert.equal(ledger[0].status, expected); assert.equal(history.length, 1); assert.equal(history[0].status, expected);
       assert.equal(history[0].completion.status, 'confirmed'); assert.equal(streams.size + toolRuns.size + screenClaims.size, 0);
+      assert.equal(screenRunHolds.byRun.size, 0);
     }
   });
   return results;

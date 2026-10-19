@@ -6,13 +6,24 @@ const path = require('path');
 const vm = require('vm');
 const http = require('http');
 const crypto = require('crypto');
+const { EventEmitter } = require('events');
 const { Config } = require('../src/config');
 const { Store } = require('../src/store');
 const { ActionLedger } = require('../src/action-ledger');
 const { ToolHistory } = require('../src/tool-history');
 const { contractForMessage } = require('../src/action-contract');
 const { validBotId } = require('../src/persistence');
+const { ScreenManager } = require('../src/screen');
+const { BrowserScreenDriver } = require('../src/screen-driver');
+const { ScreenRunHolds } = require('../src/screen-run-holds');
 const llm = require('../src/llm');
+async function until(predicate) {
+  const deadline = Date.now() + 2000;
+  while (!predicate()) {
+    if (Date.now() >= deadline) throw new Error('Owned main hold fixture timeout');
+    await new Promise(resolve => setTimeout(resolve, 5));
+  }
+}
 
 // Execute actual main entrypoints and the real model gateway against a server
 // owned by each test; no installed CLI, external account or paid model is used.
@@ -32,9 +43,12 @@ function mainHandlers(globals) {
 async function fixture(fn, rounds = 1) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-api-routing-'));
   const requests = [], executions = [], events = [];
+  let beforeReply = async () => {};
   const server = http.createServer(async (req, res) => {
     let raw = ''; for await (const chunk of req) raw += chunk;
     const body = JSON.parse(raw); requests.push({ url: req.url, authorization: req.headers.authorization, ...body });
+    await beforeReply(body);
+    if (res.destroyed) return;
     if (body.stream) {
       res.writeHead(200, { 'Content-Type': 'text/event-stream' });
       res.end('data: ' + JSON.stringify({ choices: [{ delta: { content: 'owned answer' }, finish_reason: 'stop' }] }) + '\n\ndata: [DONE]\n\n');
@@ -44,6 +58,7 @@ async function fixture(fn, rounds = 1) {
     }
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  let screens;
   try {
     const base = 'http://127.0.0.1:' + server.address().port;
     const config = new Config(dir), store = new Store(dir), ledger = new ActionLedger(dir), history = new ToolHistory(dir);
@@ -54,9 +69,28 @@ async function fixture(fn, rounds = 1) {
       messages: [{ id: 'owned_user', role: 'user', text: '只回答这个受控测试，不执行外部操作' }] };
     const currentState = { bots: [bot], primaryBotId: bot.id }, streams = new Map(), toolRuns = new Map(), screenClaims = new Map();
     const hostId = 'local_00000000-0000-4000-8000-000000000062';
+    const launches = [];
+    const manager = new ScreenManager({ dir, maxScreens: 1, idleMs: 25, waitMs: 1000,
+      createWindow(id) {
+        launches.push(id);
+        const win = new EventEmitter(), wc = new EventEmitter();
+        let url = '', destroyed = false, closeAck;
+        const closed = new Promise(resolve => { closeAck = resolve; });
+        const image = { isEmpty: () => false, getSize: () => ({ width: 1280, height: 820 }), toPNG: () => Buffer.from('OWNED_PNG') };
+        image.resize = () => image;
+        Object.assign(wc, { session: new EventEmitter(), getURL: () => url, getTitle: () => id,
+          capturePage: async () => image, stop() {}, setWindowOpenHandler() {},
+          invalidate: () => wc.emit('paint', {}, image) });
+        Object.assign(win, { webContents: wc, isDestroyed: () => destroyed, hide() {}, show() {},
+          loadURL: async value => { url = value; }, whenClosed: () => closed,
+          destroy() { destroyed = true; win.emit('closed'); closeAck(); return closed; } });
+        return win;
+      } });
+    screens = new BrowserScreenDriver({ manager, hostId });
+    const screenRunHolds = new ScreenRunHolds(() => screens);
     let between = () => {}, nativeCalls = 0;
     const sender = { isDestroyed: () => false, send: (channel, payload) => events.push({ channel, payload }) };
-    const api = mainHandlers({ config, llm, store, currentState, streams, toolRuns, screenClaims,
+    const api = mainHandlers({ config, llm, store, currentState, streams, toolRuns, screenClaims, screenRunHolds,
       trackExecution: promise => { executions.push(promise); return promise; },
       actionLedger: ledger, toolHistory: history, contractForMessage,
       checkActionCompletion: async () => ({ status: 'not-required' }),
@@ -64,21 +98,24 @@ async function fixture(fn, rounds = 1) {
       executionHost: { requireCapability() {}, describe: () => ({ id: hostId }),
         runAgentTask: async opts => {
           for (let i = 0; i < rounds; i++) {
+            await opts.beforeModel({ messages: opts.messages, signal: opts.signal });
             await opts.callModel({ messages: opts.messages, tools: [], signal: opts.signal });
             if (i === 0) between();
           }
           return { stop: 'done', text: 'owned complete', usage: null, steps: rounds };
         } },
-      screens: { describe: () => ({ id: 'chromium-browser' }), status: id => ({ screenId: 'screen_' + id, running: false }) },
+      screens,
       desktopTools: { depsFor: () => ({}), assertScope() {} },
       toolLib: require('../src/tools'), sendWorkbench() {}, requestToolPermission() { throw new Error('No permission needed by fixture'); },
       runAgentChat: async () => { nativeCalls++; return { ok: true, native: true }; }
     });
-    const f = { ...api, bot, config, store, ledger, history, currentState, streams, requests, events, sender,
+    const f = { ...api, bot, config, store, ledger, history, currentState, streams, requests, events, sender, screens, manager, launches, screenRunHolds,
       event: { sender }, executions, base, setBetween: fn => { between = fn; }, nativeCalls: () => nativeCalls,
+      setBeforeReply: fn => { beforeReply = fn; },
       wait: async () => { await Promise.all(executions); } };
     await fn(f);
   } finally {
+    if (screens) await screens.shutdown();
     server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -134,6 +171,53 @@ async function run() {
     assert.equal(f.events.find(e => e.channel === 'llm:done').payload.model, 'owned-default-b');
     assert.equal(f.bot.messages.find(m => m.kind === 'tool-run').model, 'owned-default-b');
   }, 2);
+  await check('真实main在首次模型调用前持有已有屏，模型等待期间不会回收，完成后才释放给排队Bot', async f => {
+    assert.equal((await f.screens.navigate(f.bot.id, 'http://owned.test/existing')).ok, true);
+    let resume;
+    const response = new Promise(resolve => { resume = resolve; });
+    f.setBeforeReply(() => response);
+    const waitingController = new AbortController();
+    let waiting;
+    try {
+      f.runDesktopToolChat(f.event, 'owned_screen_model_wait', { messages: [{ role: 'user', content: 'owned prompt' }] }, f.bot, f.config.effective(f.bot.providerId));
+      assert.equal(f.requests.length, 0, 'hold is acquired before the first model request');
+      assert.equal(f.manager.resources().holders, 1);
+      assert.equal(f.screenRunHolds.byRun.size, 1);
+      await until(() => f.requests.length === 1);
+      waiting = f.screens.navigate('queued_bot', 'http://owned.test/queued', { actor: 'agent', signal: waitingController.signal });
+      await until(() => f.manager.resources().queued === 1);
+      await new Promise(resolve => setTimeout(resolve, 40));
+      assert.equal(f.screens.status(f.bot.id).running, true, 'model thinking survives the idle deadline');
+      assert.deepEqual(f.launches, [f.bot.id], 'pressure cannot reclaim an active main run');
+      resume(); await f.wait();
+      assert.equal((await waiting).ok, true);
+      assert.equal(f.screenRunHolds.byRun.size, 0); assert.equal(f.manager.resources().holders, 0);
+      assert.deepEqual(f.launches, [f.bot.id, 'queued_bot']);
+      assert(f.events.some(event => event.channel === 'llm:done'));
+    } finally {
+      resume(); waitingController.abort();
+      await f.wait(); if (waiting) await waiting;
+    }
+  });
+  await check('真实main取消模型等待时释放持有，未打开屏幕的工具轮次不分配执行资源', async f => {
+    f.runDesktopToolChat(f.event, 'owned_no_screen', { messages: [{ role: 'user', content: 'owned prompt' }] }, f.bot, f.config.effective(f.bot.providerId));
+    await f.wait();
+    assert.equal(f.manager.resources().inUse, 0); assert.equal(f.manager.resources().holders, 0);
+    assert.equal(f.screenRunHolds.byRun.size, 0); assert.deepEqual(f.launches, []);
+    f.bot.messages.push({ id: 'owned_cancel_user', role: 'user', text: '观察已有屏幕，取消时停止' });
+    assert.equal((await f.screens.navigate(f.bot.id, 'http://owned.test/existing')).ok, true);
+    let resume;
+    const response = new Promise(resolve => { resume = resolve; });
+    f.setBeforeReply(() => response);
+    try {
+      f.runDesktopToolChat(f.event, 'owned_screen_cancel', { messages: [{ role: 'user', content: 'owned prompt' }] }, f.bot, f.config.effective(f.bot.providerId));
+      await until(() => f.requests.length === 2);
+      assert.equal(f.manager.resources().holders, 1);
+      f.streams.get('owned_screen_cancel').abort(); await f.wait();
+      assert.equal(f.screenRunHolds.byRun.size, 0); assert.equal(f.manager.resources().holders, 0);
+      assert(f.events.some(event => event.channel === 'llm:error' && event.payload.streamId === 'owned_screen_cancel'));
+    } finally { resume(); }
+  });
   await check('缺模型或占位模型在请求与执行账目前拒绝，renderer不能补造模型', async f => {
     assert(f.config.upsertProfile({ id: 'b', model: '' }).ok);
     for (const model of ['', '   ', 'custom', {}, 0]) {
