@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const {more}=require('./ui-helpers');
 // Opt-in only: uses real provider quota. Credentials must live outside the repo.
 // OPENBOT_LIVE_PROVIDERS_FILE is a private JSON array: id/name/baseUrl/apiKey/model.
 const fs = require('fs');
@@ -270,7 +271,7 @@ const server = http.createServer((req, res) => {
     await until(async () => (await page.evaluate(() => window.grokbot.loadState())).primaryBotId === jarvisIds.brain, 'real primary selection persisted', 10000);
     assert.equal(await page.locator('.bot-item').count(), bots.length + 3);
     await page.locator('#btn-more').click(); await page.locator('#toggle-config').click();
-    await page.locator('#btn-jarvis-toggle').click();
+    await more(page, '#btn-jarvis-toggle');
     await until(async () => {
       const state = await page.evaluate(() => window.grokbot.loadState());
       return state.orgMinimal === true && state.activeId === jarvisIds.brain && await page.locator('.bot-item').count() === 1;

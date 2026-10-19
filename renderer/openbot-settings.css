@@ -1,15 +1,13 @@
 /* Settings are a destination: navigation on the left, aligned controls on the right. */
 #set-mask{
-  --settings-surface:#fff;--settings-sidebar:#fafafa;--settings-line:#eaeaea;
-  --settings-selected:#eeeeef;--settings-control:#fff;--settings-muted:#67676b;
+  --settings-surface:var(--bg);--settings-sidebar:var(--bg-side);--settings-line:var(--border-soft);
+  --settings-selected:var(--bg-hover);--settings-control:var(--mac-control);--settings-muted:var(--text-3);
   background:var(--settings-surface);backdrop-filter:none;-webkit-backdrop-filter:none;
   color:var(--text);align-items:stretch;justify-content:stretch;
 }
-@media(prefers-color-scheme:dark){
-  #set-mask{--settings-surface:#232325;--settings-sidebar:#28282a;--settings-line:#3b3b3e;--settings-selected:#38383b;--settings-control:#2b2b2e;--settings-muted:#b2b2b9}
-}
-#set-mask .settings-modal{position:relative;display:grid;grid-template-columns:248px minmax(0,1fr);width:100%;max-width:none;height:100%;max-height:none;padding:0;margin:0;border:0;border-radius:0;background:var(--settings-surface);box-shadow:none;overflow:hidden}
+#set-mask .settings-modal{position:relative;display:grid;grid-template-columns:var(--ob-sidebar-width) minmax(0,1fr);width:100%;max-width:none;height:100%;max-height:none;padding:0;margin:0;border:0;border-radius:0;background:var(--settings-surface);box-shadow:none;overflow:hidden}
 .settings-sidebar{min-width:0;overflow:auto;padding:28px 14px;background:var(--settings-sidebar);border-right:1px solid var(--settings-line)}
+.desktop .settings-sidebar{padding-top:48px}
 #set-title{font-size:17px;font-weight:600;line-height:24px;margin:0 8px 20px;-webkit-app-region:drag}
 .settings-search{display:flex;align-items:center;gap:8px;padding:0 10px;min-height:36px;border-radius:8px;background:var(--settings-selected);color:var(--settings-muted);margin:0 0 24px}
 .settings-search .ob-icon{width:15px;height:15px;flex:0 0 15px}
@@ -25,15 +23,15 @@
 [data-settings-icon]{display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto}
 .settings-tabs .ob-icon{width:16px;height:16px;flex-basis:16px;stroke-width:1.5}
 .settings-main{display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden}
-.settings-panels{flex:1;min-height:0;overflow:auto;padding:72px 44px 32px;scroll-padding:24px;scrollbar-gutter:stable}
-.settings-page-head,.settings-panel,.settings-search-results{max-width:740px;margin:0 auto}
-.settings-page-head{margin-bottom:44px;-webkit-app-region:drag}
-.settings-page-head h2{margin:0;font-size:26px;font-weight:600;line-height:1.3;letter-spacing:-.02em}
+.settings-panels{flex:1;min-height:0;overflow:auto;padding:56px 40px 32px;scroll-padding:24px;scrollbar-gutter:stable;overscroll-behavior:contain}
+.settings-page-head,.settings-panel,.settings-search-results{max-width:var(--ob-reading-width);margin:0 auto}
+.settings-page-head{margin-bottom:32px;-webkit-app-region:drag}
+.settings-page-head h2{margin:0;font-size:24px;font-weight:600;line-height:1.4;letter-spacing:0}
 .settings-panel[hidden],.settings-search-results[hidden],.settings-model-actions[hidden],.settings-auto-note[hidden],#set-footer[hidden],#set-search-list[hidden]{display:none}
-.settings-section{margin:0 0 36px}
+.settings-section{margin:0 0 28px}
 .settings-section h4{font-size:14px;line-height:1.5;font-weight:500;color:var(--text);margin:0 0 12px}
-.settings-group{border:1px solid var(--settings-line);border-radius:14px;padding:0 16px;background:transparent;overflow:hidden}
-#set-mask .setting-row{display:flex;align-items:center;gap:28px;min-width:0;min-height:76px;margin:0;padding:14px 0;border:0;border-bottom:1px solid var(--settings-line);border-radius:0;background:transparent;box-shadow:none}
+.settings-group{border:1px solid var(--settings-line);border-radius:10px;padding:0 16px;background:transparent;overflow:hidden}
+#set-mask .setting-row{display:flex;align-items:center;gap:24px;min-width:0;min-height:68px;margin:0;padding:12px 0;border:0;border-bottom:1px solid var(--settings-line);border-radius:0;background:transparent;box-shadow:none}
 #set-mask .setting-row:last-child{border-bottom:0}
 .setting-copy,.settings-panel .preference-switch-main{flex:1;min-width:0}
 .setting-copy label,.setting-label,.settings-panel .preference-switch-title{display:block;color:var(--text);font-size:14px;font-weight:500;line-height:1.5;margin:0}
@@ -48,7 +46,7 @@
 #set-mask .settings-intro{font-size:13px;line-height:1.7;color:var(--settings-muted);margin:0 0 28px}
 #set-mask #set-status{font-size:12px;line-height:1.65;color:var(--settings-muted);margin-top:-20px;overflow-wrap:anywhere}
 #set-mask #set-status.error{color:var(--danger)}
-#set-mask .settings-footer{display:flex;align-items:center;flex:0 0 auto;width:100%;max-width:828px;min-height:68px;margin:0 auto;padding:12px 44px 24px;border:0;background:var(--settings-surface)}
+#set-mask .settings-footer{display:flex;align-items:center;flex:0 0 auto;width:100%;max-width:calc(var(--ob-reading-width) + 80px);min-height:68px;margin:0 auto;padding:12px 40px 24px;border:0;background:var(--settings-surface)}
 .settings-model-actions{display:flex;align-items:center;gap:8px;margin-left:auto}
 .settings-model-actions .btn{min-height:32px;border-radius:7px;font-size:12px;padding:6px 12px}
 .settings-model-actions .ob-icon{display:none}
@@ -65,14 +63,14 @@
 .settings-tabs button:focus-visible,#set-mask .setting-row:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 
 /* One switch treatment in both application settings and the Bot inspector. */
-#set-mask .preference-switch input,#config-panel .tool-switch input{
+#set-mask .preference-switch input,:is(#config-panel .tool-switch input,#org-minimal){
   appearance:none;-webkit-appearance:none;position:relative;order:1;flex:0 0 32px;width:32px;height:20px;margin:0;padding:0;border:0;border-radius:10px;background:#b2b2b7;cursor:pointer;transition:background-color 140ms ease;
 }
-#set-mask .preference-switch input::after,#config-panel .tool-switch input::after{content:"";position:absolute;left:2px;top:2px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgb(0 0 0 / 12%);transition:transform 140ms ease}
-#set-mask .preference-switch input:checked,#config-panel .tool-switch input:checked{background:var(--mac-action)}
-#set-mask .preference-switch input:checked::after,#config-panel .tool-switch input:checked::after{transform:translateX(12px)}
-#set-mask .preference-switch input:disabled,#config-panel .tool-switch input:disabled{opacity:.5;cursor:default}
-#set-mask .preference-switch input:focus-visible,#config-panel .tool-switch input:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+#set-mask .preference-switch input::after,:is(#config-panel .tool-switch input,#org-minimal)::after{content:"";position:absolute;left:2px;top:2px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgb(0 0 0 / 12%);transition:transform 140ms ease}
+#set-mask .preference-switch input:checked,:is(#config-panel .tool-switch input,#org-minimal):checked{background:var(--mac-action)}
+#set-mask .preference-switch input:checked::after,:is(#config-panel .tool-switch input,#org-minimal):checked::after{transform:translateX(12px)}
+#set-mask .preference-switch input:disabled,:is(#config-panel .tool-switch input,#org-minimal):disabled{opacity:.5;cursor:default}
+#set-mask .preference-switch input:focus-visible,:is(#config-panel .tool-switch input,#org-minimal):focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 
 /* The compact inspector uses the same rows, type and control alignment. */
 #config-panel{padding:24px 20px;background:var(--bg);border-left-color:var(--border-soft)}
@@ -108,8 +106,7 @@
 #config-panel .primary-setting{gap:10px;align-items:center}
 #config-panel .primary-setting .btn{flex-shrink:0;font-size:12px}
 @media(max-width:1100px){
-  #set-mask .settings-modal{grid-template-columns:220px minmax(0,1fr)}
-  .settings-panels{padding:64px 32px 28px}
+  .settings-panels{padding:48px 32px 28px}
   #set-mask .settings-footer{padding:12px 32px 24px}
   #config-panel{padding:20px 16px}
 }
@@ -131,5 +128,5 @@
   #set-mask .settings-footer{padding:12px 20px 20px;min-height:56px}
   #set-close{top:14px;right:14px}
 }
-@media(prefers-reduced-motion:reduce){#set-mask .preference-switch input,#set-mask .preference-switch input::after,#config-panel .tool-switch input,#config-panel .tool-switch input::after{transition:none}}
-@media(forced-colors:active){#set-mask .preference-switch input,#config-panel .tool-switch input{appearance:auto;-webkit-appearance:auto}#set-mask .preference-switch input::after,#config-panel .tool-switch input::after{display:none}}
+@media(prefers-reduced-motion:reduce){#set-mask .preference-switch input,#set-mask .preference-switch input::after,:is(#config-panel .tool-switch input,#org-minimal),:is(#config-panel .tool-switch input,#org-minimal)::after{transition:none}}
+@media(forced-colors:active){#set-mask .preference-switch input,:is(#config-panel .tool-switch input,#org-minimal){appearance:auto;-webkit-appearance:auto}#set-mask .preference-switch input::after,:is(#config-panel .tool-switch input,#org-minimal)::after{display:none}}

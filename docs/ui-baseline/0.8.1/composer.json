@@ -1,0 +1,20 @@
+{
+  "version": "0.8.1",
+  "runtimeCommit": "9ea914dc4cdfd0e6cac59b8025aada05de0f54f8",
+  "sourceSha256": "c94018032c28e5ba6da0a03d0d3f0f247a3d268169c9fa5ce0757ca75c33f71a",
+  "app": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/outputs/OpenBot-0.8.1-composer-20261019/OpenBot.app",
+  "packagedChecks": {
+    "composer": {
+      "checks": 8,
+      "report": "packaged-composer/composer-verification.json"
+    },
+    "nativeBoard": {
+      "checks": 12,
+      "report": "packaged-board/board-desktop-verification.json"
+    }
+  },
+  "packagedCheckCount": 20,
+  "screenshot": "composer-detail.png",
+  "signature": "ad-hoc; not notarized",
+  "published": false
+}

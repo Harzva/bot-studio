@@ -52,6 +52,14 @@ async function seed(page){
   const page=await browser.newPage({viewport:{width:1440,height:900},colorScheme:'light',reducedMotion:'reduce'});
   await seed(page);
   await capture(page,'01-empty-chat');
+  for(const width of [1440,1024]){
+    await page.setViewportSize({width,height:900});await page.click('#btn-more');
+    check('More menu has full-width, single-line labeled actions at '+width+'px',await page.locator('#more-menu .more-item').evaluateAll(items=>items.length===4 && items.every(e=>{const label=e.querySelector('.ob-action-label'),r=e.getBoundingClientRect(),l=label.getBoundingClientRect();return r.width>150 && getComputedStyle(label).display!=='none' && l.height>10 && l.height<28 && l.right<=r.right;})));
+    await page.keyboard.press('Escape');
+  }
+  await page.setViewportSize({width:1440,height:900});
+  await more(page,'#btn-jarvis-toggle');await more(page,'#btn-jarvis-toggle');
+  check('Main-bot mode remains reachable through More and returns keyboard focus there',await page.locator('#btn-more').evaluate(e=>document.activeElement===e) && await page.locator('#btn-jarvis-toggle').getAttribute('aria-checked')==='false');
   await page.click('#btn-settings');
   check('Settings opens on everyday preferences; credentials and model actions stay out of the initial view',await page.locator('#set-show-progress').isVisible() && await page.locator('#set-key').isHidden() && await page.locator('#set-save').isHidden());
   await capture(page,'02-general-settings','#set-mask .modal');
