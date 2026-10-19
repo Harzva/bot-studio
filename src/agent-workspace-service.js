@@ -52,6 +52,7 @@ class AgentWorkspaceService {
     this.active = new Set();
     this.mutations = Promise.resolve();
     this.detected = null;
+    this.scanning = null;
     this.bridge = createOpenBotBridge({ dir: this.dir, runtime, env, inspector,
       getHostBot: id => this._state().bots.find(bot => bot.id === id),
       assertAllowed: (hostBotId, workspaceBotId) => {
@@ -150,7 +151,16 @@ class AgentWorkspaceService {
 
   async snapshot({ scan = true } = {}) {
     this._ensure();
-    if (scan) this.detected = await this.workspace.scan();
+    if (scan) {
+      // Share only work already in flight. Opening again must discover actual
+      // installation changes; this is not an inventory or quota TTL cache.
+      if (!this.scanning) {
+        const work = this.workspace.scan().then(found => { this.detected = found; });
+        this.scanning = work;
+        work.finally(() => { if (this.scanning === work) this.scanning = null; }).catch(() => {});
+      }
+      await this.scanning;
+    }
     const state = this.workspace.snapshot();
     const bots = [];
     for (const host of this._state().bots.filter(bot => hasWorkspaceBinding(bot) && bot.agentWorkspaceNeedsSetup !== true)) {
@@ -220,6 +230,7 @@ class AgentWorkspaceService {
       const current = this._state();
       const next = clone(current);
       let created = 0, changed = 0;
+      const addedRows = [];
       for (const bot of state.bots.filter(item => item.installed)) {
         const matches = next.bots.filter(host => sameBinding(host.workspaceBinding, state.id, bot));
         if (matches.length > 1) throw fail('AGENT_WORKSPACE_DUPLICATE_BINDING', '同一智能体绑定了多个宿主 Bot，请先核查配置');
@@ -241,10 +252,14 @@ class AgentWorkspaceService {
           if (next.bots.some(host => host.id === added.id)) throw fail('BOT_ID_CONFLICT', '新 Bot 标识与现有资料冲突，请核查后重试');
         }
         next.bots.push(added); created++; changed++;
+        if (bot.binding.agentId === 'codex') addedRows.push({ id: added.id, workspaceBotId: bot.id });
       }
       if (next.bots.length > 500) throw fail('BOT_LIMIT', 'Bot 数量已达到上限，未增加新 Bot');
       if (changed) { next.agentWorkspaceRevision = revision(current) + 1; this._commit(next); }
-      return { ...await this.snapshot({ scan: false }), created, changed };
+      // A first click should yield a useful Codex card without a second manual
+      // refresh. Read-only inspection failure never undoes the created Bot.
+      const errors = await this._refreshRows(addedRows);
+      return { ...await this.snapshot({ scan: false }), created, changed, ...(errors.length ? { errors } : {}) };
     });
   }
 
@@ -307,19 +322,40 @@ class AgentWorkspaceService {
     const initial = await this.snapshot({ scan: true });
     const selected = botId ? initial.bots.filter(bot => bot.id === botId) : initial.bots;
     if (botId && !selected.length) throw fail('BINDING_REQUIRED', '这个 Bot 尚未接入智能体工作空间');
+    const errors = await this._refreshRows(selected, { explicit: !!botId });
+    return { ...await this.snapshot({ scan: false }), ...(errors.length ? { errors } : {}) };
+  }
+
+  async _refreshRows(selected, { explicit = false } = {}) {
     const errors = [], scopes = new Set();
     for (const row of selected) {
       if (row.needsSetup) {
-        if (botId) errors.push({ botId: row.id, code: 'AGENT_WORKSPACE_REBIND_REQUIRED', message: '请先重新绑定本机智能体，再刷新模型与额度' });
+        if (explicit) errors.push({ botId: row.id, code: 'AGENT_WORKSPACE_REBIND_REQUIRED', message: '请先重新绑定本机智能体，再刷新模型与额度' });
         continue;
       }
       const core = this.workspace.snapshot().bots.find(bot => bot.id === row.workspaceBotId);
+      if (!core) {
+        errors.push({ botId: row.id, code: 'BINDING_REQUIRED', message: '这个 Bot 的本机绑定已变化，请重新检测' });
+        continue;
+      }
       if (scopes.has(core.binding.scopeKey)) continue;
       scopes.add(core.binding.scopeKey);
-      try { await this.workspace.refresh(core.id); }
-      catch (error) { errors.push({ botId: row.id, code: error.code || 'INSPECTION_UNAVAILABLE', message: '无法刷新这个智能体，请重新检测后重试' }); }
+      try {
+        await this.workspace.refresh(core.id);
+        if (core.binding.agentId !== 'codex') continue;
+        const updated = this.workspace.snapshot();
+        const agent = updated.agents.find(item => item.id === core.binding.agentInstanceId);
+        const pool = updated.pools.find(item => item.scopeKey === core.binding.scopeKey);
+        const missing = [];
+        if (agent?.modelStatus !== 'live') missing.push('模型信息');
+        if (pool?.refreshStatus !== 'live') missing.push('额度');
+        if (missing.length) errors.push({ botId: row.id, code: 'INSPECTION_PARTIAL',
+          message: '未能读取最新' + missing.join('与') + '；已有额度仅保留至观测有效期，请稍后重试' });
+      } catch (_) {
+        errors.push({ botId: row.id, code: 'INSPECTION_UNAVAILABLE', message: '无法刷新这个智能体，请重新检测后重试' });
+      }
     }
-    return { ...await this.snapshot({ scan: false }), ...(errors.length ? { errors } : {}) };
+    return errors;
   }
 
   async configure(request) {

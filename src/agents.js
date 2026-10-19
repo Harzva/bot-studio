@@ -63,9 +63,9 @@ const CATALOG = [
     name: 'Kimi Code',
     vendor: 'Moonshot',
     bin: 'kimi',
-    desc: 'Kimi 编码 CLI；ACP 需按已安装版本配置',
+    desc: 'Kimi 编码 CLI，原样流式文本输出；ACP 需按已安装版本配置',
     site: 'https://kimi.com',
-    cli: { args: ['-p', '{prompt}', '--output-format', 'stream-json'], stdin: false },
+    cli: { args: ['-p', '{prompt}', '--output-format', 'text'], stdin: false, output: 'text' },
     acp: null,
     acpNote: '此预设未验证 ACP 版本兼容性；可配置自定义 ACP 命令。'
   },
@@ -812,6 +812,7 @@ async function runAgent(opts) {
     }
   }
   const useStdin = !!spec.cli.stdin;
+  const textOutput = spec.cli.output === 'text';
   onStatus('CLI 一次性运行；上下文由本次提示词提供');
   return new Promise((resolve, reject) => {
     let child;
@@ -866,6 +867,10 @@ async function runAgent(opts) {
     child.stdout.on('data', (chunk) => {
       if (finished) return;
       try {
+        // Some CLIs return model text rather than protocol events. Preserve
+        // arbitrary JSON, whitespace and UTF-8 chunks as text in that mode;
+        // only explicitly marked adapters bypass the NDJSON parser.
+        if (textOutput) { emit(chunk); return; }
         buf += chunk;
         let index;
         while ((index = buf.indexOf('\n')) >= 0) {

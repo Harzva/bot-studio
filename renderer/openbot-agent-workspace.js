@@ -130,7 +130,13 @@
     queryAll('button:not([data-aw-close]), select, textarea', state.root).forEach(function(control){
       if (control === onboard || control === refresh) return;
       if (state.busy) {
-        control.setAttribute('data-aw-busy-disabled', control.disabled ? 'true' : 'false');
+        // Requests can overlap (for example a refresh followed immediately by
+        // closing and reopening the dialog). Preserve the original disabled
+        // state only once; overwriting it on every setBusy(true) call would
+        // turn a temporarily disabled control into a permanently disabled one.
+        if (!control.hasAttribute('data-aw-busy-disabled')) {
+          control.setAttribute('data-aw-busy-disabled', control.disabled ? 'true' : 'false');
+        }
         control.disabled = true;
       } else {
         var previous = control.getAttribute('data-aw-busy-disabled');
@@ -191,14 +197,58 @@
 
   function draftFor(bot){
     var id = bot && bot.id != null ? String(bot.id) : '';
-    if (id && state.drafts[id]) return state.drafts[id];
-    var draft = {
+    var canonical = {
       model: bot && bot.model != null ? String(bot.model) : '',
       reasoningEffort: bot && bot.reasoningEffort != null ? String(bot.reasoningEffort) : '',
       specialties: list(bot && bot.specialties)
     };
-    if (id) state.drafts[id] = draft;
-    return draft;
+    var existing = id ? state.drafts[id] : null;
+    if (!existing) {
+      return { model:canonical.model, reasoningEffort:canonical.reasoningEffort,
+        specialties:canonical.specialties.slice(), baseline:canonical,
+        dirty:{ model:false, reasoningEffort:false, specialties:false } };
+    }
+    // A refresh may replace the authoritative value while the user is editing
+    // another field. Adopt every clean field from the new snapshot and retain
+    // only the values that are genuinely unsaved.
+    existing.baseline = existing.baseline || {};
+    existing.dirty = existing.dirty || {};
+    ['model', 'reasoningEffort', 'specialties'].forEach(function(field){
+      var matchesCanonical = field === 'specialties' ? sameList(existing[field], canonical[field]) : String(existing[field] == null ? '' : existing[field]) === canonical[field];
+      if (existing.dirty[field] === true && matchesCanonical) {
+        existing.dirty[field] = false;
+      }
+      if (existing.dirty[field] !== true) {
+        existing[field] = field === 'specialties' ? canonical[field].slice() : canonical[field];
+        existing.baseline[field] = field === 'specialties' ? canonical[field].slice() : canonical[field];
+        existing.dirty[field] = false;
+      }
+    });
+    if (!existing.dirty.model && !existing.dirty.reasoningEffort && !existing.dirty.specialties) {
+      delete state.drafts[id];
+      return { model:canonical.model, reasoningEffort:canonical.reasoningEffort,
+        specialties:canonical.specialties.slice(), baseline:canonical,
+        dirty:{ model:false, reasoningEffort:false, specialties:false } };
+    }
+    return existing;
+  }
+
+  function sameList(left, right){
+    left = list(left); right = list(right);
+    if (left.length !== right.length) return false;
+    for (var index = 0; index < left.length; index += 1) if (left[index] !== right[index]) return false;
+    return true;
+  }
+
+  function setDraftField(draft, field, value){
+    var next = field === 'specialties' ? list(value) : String(value == null ? '' : value);
+    var baseline = draft.baseline && draft.baseline[field];
+    var equal = field === 'specialties' ? sameList(next, baseline) : next === String(baseline == null ? '' : baseline);
+    draft[field] = next;
+    draft.dirty = draft.dirty || {};
+    draft.dirty[field] = !equal;
+    if (!draft.dirty.model && !draft.dirty.reasoningEffort && !draft.dirty.specialties) return false;
+    return true;
   }
 
   function modelStatusLabel(status){
@@ -386,7 +436,10 @@
     var setupNote = needsSetup ? '<p class="aw-setup-note">工作空间配置已导入；重新绑定本机智能体后，才能打开对话或修改模型、思考强度和擅长任务。</p>' : '';
     var setupAction = needsSetup ? '<div class="aw-setup-actions"><button class="btn primary" type="button" data-aw-rebind' + (available ? '' : ' disabled') + '>重新绑定本机智能体</button><span>' + (available ? '确认当前本机程序后恢复执行与配置编辑。' : '本机程序当前不可用，恢复安装后再绑定。') + '</span></div>' : '';
     var modelDisabled = !canChooseModel || needsSetup;
-    var effortDisabled = !canEdit;
+    // A reasoning selector with no real options should be inert. This also
+    // prevents a stale effort from being submitted after switching to the
+    // adapter's default model.
+    var effortDisabled = !canEdit || !efforts.length;
     return '<article class="aw-agent-card" data-aw-bot="' + escapeHtml(botId) + '" data-installed="' + (available ? 'true' : 'false') + '" data-needs-setup="' + (needsSetup ? 'true' : 'false') + '">' +
       '<div class="aw-agent-card-header"><div class="aw-agent-card-heading"><div class="aw-agent-name">' + escapeHtml(name) + '</div><div class="aw-agent-meta">' + escapeHtml(meta) + (bot && bot.agentId != null ? ' · 智能体 ' + escapeHtml(bot.agentId) : '') + '</div></div><span class="aw-state-chip" data-tone="' + statusTone + '">' + escapeHtml(statusLabel) + '</span></div>' +
       '<p class="aw-agent-description">' + escapeHtml(description) + '</p>' +
@@ -513,7 +566,14 @@
   function acceptSnapshot(snapshot, message, tone){
     render(snapshot);
     notifyParent(snapshot);
-    if (message) setStatus(message, tone || 'ok');
+    var errors = snapshot && Array.isArray(snapshot.errors) ? snapshot.errors.filter(function(item){ return item && (item.message || item.code); }) : [];
+    if (errors.length) {
+      var detail = errors.slice(0, 2).map(function(item){ return text(item.message, item.code || '读取失败'); }).join('；');
+      if (errors.length > 2) detail += '；另有 ' + (errors.length - 2) + ' 项未完成';
+      setStatus((message || '工作空间已更新') + '，但部分状态未读取：' + detail, 'warn');
+    } else if (message) {
+      setStatus(message, tone || 'ok');
+    }
   }
 
   function request(method, payload, busyMessage, successMessage){
@@ -575,7 +635,9 @@
     if (!state.root) return;
     state.requestId += 1;
     state.open = false;
-    state.busy = false;
+    // Restore controls before hiding the dialog. The in-flight promise is
+    // invalidated above, so its eventual completion cannot re-disable them.
+    setBusy(false);
     state.root.classList.add('hidden');
     state.root.setAttribute('aria-hidden', 'true');
     state.root.removeAttribute('aria-busy');
@@ -595,7 +657,7 @@
 
   function onboard(){
     ensureInitialized();
-    return expose(request('onboardAgentWorkspace', {}, '正在为已安装智能体创建 Bot…', '已更新智能体工作空间'));
+    return expose(request('onboardAgentWorkspace', {}, '正在接入智能体并读取可用状态…', '已更新智能体工作空间'));
   }
 
   function botFromEvent(target){
@@ -617,9 +679,11 @@
     var model = query('[data-aw-model]', item.card);
     var effort = query('[data-aw-effort]', item.card);
     var specialties = query('[data-aw-specialties]', item.card);
-    if (model) draft.model = model.value || '';
-    if (effort) draft.reasoningEffort = effort.value || '';
-    if (specialties) draft.specialties = parseSpecialties(specialties.value);
+    if (model) setDraftField(draft, 'model', model.value || '');
+    if (effort) setDraftField(draft, 'reasoningEffort', effort.value || '');
+    if (specialties) setDraftField(draft, 'specialties', parseSpecialties(specialties.value));
+    if (draft.dirty && (draft.dirty.model || draft.dirty.reasoningEffort || draft.dirty.specialties)) state.drafts[item.id] = draft;
+    else delete state.drafts[item.id];
     return draft;
   }
 
@@ -632,7 +696,13 @@
     effort.innerHTML = options;
     var model = findModel(item.bot, draft.model);
     var efforts = model && Array.isArray(model.reasoningEfforts) ? list(model.reasoningEfforts) : [];
-    if (draft.reasoningEffort && efforts.length && efforts.indexOf(draft.reasoningEffort) < 0) draft.reasoningEffort = model.defaultReasoningEffort && efforts.indexOf(String(model.defaultReasoningEffort)) >= 0 ? String(model.defaultReasoningEffort) : '';
+    var nextEffort = '';
+    if (model && efforts.length) {
+      nextEffort = efforts.indexOf(draft.reasoningEffort) >= 0 ? draft.reasoningEffort :
+        (model.defaultReasoningEffort && efforts.indexOf(String(model.defaultReasoningEffort)) >= 0 ? String(model.defaultReasoningEffort) : '');
+    }
+    if (draft.reasoningEffort !== nextEffort) setDraftField(draft, 'reasoningEffort', nextEffort);
+    effort.disabled = !efforts.length || item.bot.installed !== true || item.bot.needsSetup === true;
     effort.value = draft.reasoningEffort || '';
   }
 
@@ -670,12 +740,17 @@
     // Preserve an existing model when the adapter has not returned a live
     // inventory. Sending it back for validation would turn a specialties-only
     // edit into a false MODEL_UNAVAILABLE failure.
-    if (modelControl && !modelControl.disabled) payload.model = draft.model || null;
-    if (effortControl && !effortControl.disabled) payload.reasoningEffort = draft.reasoningEffort || null;
+    if (modelControl && !modelControl.disabled) {
+      payload.model = draft.model || null;
+      // Selecting the default model also clears any previously selected
+      // reasoning effort, even while the effort control is disabled because
+      // the default has no model-specific options.
+      payload.reasoningEffort = effortControl && !effortControl.disabled ? (draft.reasoningEffort || null) : null;
+    } else if (effortControl && !effortControl.disabled) {
+      payload.reasoningEffort = draft.reasoningEffort || null;
+    }
     setRowStatus(item.card, '正在保存…');
     request('configureAgentWorkspace', payload, '正在保存 Bot 配置…', '已保存 Bot 配置').then(function(){
-      delete state.drafts[item.id];
-    }).then(function(){
       setRowStatus(item.card, '已保存', 'ok');
     }).catch(function(error){ setRowStatus(item.card, error.message || '保存失败', 'error'); });
   }

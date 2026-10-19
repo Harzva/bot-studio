@@ -52,7 +52,7 @@ function protocol() {
   return fs.existsSync(markerFile) ? fs.readFileSync(markerFile, 'utf8').split('\n').filter(Boolean).map(JSON.parse) : [];
 }
 const runs = () => protocol().filter(item => item.event === 'exec-start');
-function setQuota(usedPercent) { write(quotaFile, { usedPercent }); }
+function setQuota(usedPercent, options = {}) { write(quotaFile, { usedPercent, ...options }); }
 const current = () => page.evaluate(() => window.grokbot.loadState());
 const snapshot = () => page.evaluate(() => window.grokbot.agentWorkspaceSnapshot());
 const card = id => page.locator('[data-aw-bot="' + id + '"]');
@@ -110,6 +110,13 @@ if (args[0] === 'app-server') {
   else if (r.method === 'model/list') send({ id: r.id, result: { data: [{ id: '${modelId}', model: '${modelId}', displayName: '本地验收模型', supportedReasoningEfforts: [{ reasoningEffort: 'low' }, { reasoningEffort: 'high' }], defaultReasoningEffort: 'low', hidden: false }], nextCursor: null } });
   else if (r.method === 'account/rateLimits/read') {
    const state = JSON.parse(fs.readFileSync(process.env.AW_E2E_QUOTA, 'utf8'));
+   if (state.hold) {
+    record({ event: 'inspect-held' });
+    const interval = setInterval(() => {}, 100);
+    process.once('SIGTERM', () => { record({ event: 'inspect-cancel' }); clearInterval(interval); process.exit(0); });
+    return;
+   }
+   if (state.readError) { send({ id: r.id, error: { code: -32000, message: 'OWNED_PRIVATE_ACCOUNT_ERROR' } }); return; }
    send({ id: r.id, result: { rateLimits: { limitId: 'codex', primary: { usedPercent: state.usedPercent, windowDurationMins: 300, resetsAt: Math.floor(Date.now()/1000)+3600 }, secondary: { usedPercent: 35, windowDurationMins: 10080, resetsAt: Math.floor(Date.now()/1000)+86400 } } } });
   } else send({ id: r.id, error: { code: -32601, message: 'Fixture only permits read-only inspection' } });
  });
@@ -316,6 +323,10 @@ async function assertOriginalPreserved() {
   const onboarded = await snapshot();
   codexId = onboarded.bots.find(bot => bot.agentId === 'codex').id;
   grokId = onboarded.bots.find(bot => bot.agentId === 'grok').id;
+  const firstCodex = onboarded.bots.find(bot => bot.id === codexId);
+  assert.equal(firstCodex.modelStatus, 'live', 'first onboarding must discover models without a second click');
+  assert.equal(firstCodex.quotaSummary.state, 'available', 'first onboarding must read actual fixture quota');
+  assert(firstCodex.models.some(model => model.id === modelId));
   const onboardCount = (await current()).bots.length;
   assert(onboardCount >= initialCount + 2);
   await page.locator('#aw-onboard').click();
@@ -324,7 +335,7 @@ async function assertOriginalPreserved() {
   assert.equal((await snapshot()).bots.find(bot => bot.agentId === 'codex').id, codexId);
   await assertOriginalPreserved();
   await capture('02-workspace-bound');
-  record('Visible one-click onboarding durably creates corresponding Bots, repeats without duplicates and preserves the pre-existing primary, private data and settings', { boundCount: onboarded.bots.length });
+  record('Visible one-click onboarding durably creates corresponding Bots with live Codex models/quota, repeats without duplicates and preserves the pre-existing primary, private data and settings', { boundCount: onboarded.bots.length });
 
   await card(codexId).locator('[data-aw-inspect]').click();
   await until(async () => (await snapshot()).bots.find(bot => bot.id === codexId).modelStatus === 'live', 'live fixture model discovery');
@@ -346,6 +357,34 @@ async function assertOriginalPreserved() {
   await showDetails(grokId); assert.match(await card(grokId).innerText(), /额度未知/);
   await capture('03-workspace-configured-light');
   record('Visible model, per-model reasoning and specialties controls save actual discovered values; quota shows authoritative source/windows while unsupported CLI quota remains unknown');
+
+  const draftText = '代码审查\n工作空间验收\n未保存职责草稿';
+  await card(codexId).locator('[data-aw-specialties]').fill(draftText);
+  const background = await invoke('configureAgentWorkspace', { botId: codexId, model: null, reasoningEffort: null });
+  assert.equal(background.ok, true);
+  await page.locator('#aw-refresh').click();
+  await until(async () => !await page.locator('#aw-refresh').isDisabled(), 'refresh with unsaved draft finishes');
+  await showDetails(codexId);
+  assert.equal(await card(codexId).locator('[data-aw-specialties]').inputValue(), draftText);
+  assert.equal(await card(codexId).locator('[data-aw-model]').inputValue(), '', 'untouched model follows authoritative configuration');
+  assert.equal(await card(codexId).locator('[data-aw-effort]').inputValue(), '', 'untouched effort follows authoritative configuration');
+  assert(!(await snapshot()).bots.find(bot => bot.id === codexId).specialties.includes('未保存职责草稿'));
+  await capture('10-workspace-draft-preserved');
+  await card(codexId).locator('[data-aw-save]').click();
+  await until(async () => (await snapshot()).bots.find(bot => bot.id === codexId).specialties.includes('未保存职责草稿'), 'draft is explicitly saved');
+  await until(async () => !await page.locator('#aw-refresh').isDisabled(), 'draft save finishes');
+  await page.keyboard.press('Escape'); await showWorkspace(); await showDetails(codexId);
+  assert.equal(await card(codexId).locator('[data-aw-specialties]').inputValue(), draftText);
+  await card(codexId).locator('[data-aw-model]').selectOption(modelId);
+  await card(codexId).locator('[data-aw-effort]').selectOption('high');
+  await card(codexId).locator('[data-aw-specialties]').fill('代码审查\n工作空间验收');
+  await card(codexId).locator('[data-aw-save]').click();
+  await until(async () => {
+    const bot = (await snapshot()).bots.find(bot => bot.id === codexId);
+    return bot.model === modelId && bot.reasoningEffort === 'high' && !bot.specialties.includes('未保存职责草稿');
+  }, 'restored visible settings save');
+  await until(async () => !await page.locator('#aw-refresh').isDisabled(), 'restored save finishes');
+  record('Refresh preserves unsaved responsibilities while synchronizing untouched model/reasoning fields, and explicit Save survives closing and reopening');
 
   await card(codexId).locator('[data-aw-chat]').click();
   await until(async () => !await page.locator('#agent-mask').isVisible(), 'workspace opens native Bot conversation');
@@ -379,11 +418,36 @@ async function assertOriginalPreserved() {
   await until(async () => !await page.locator('#btn-send.stop').count(), 'composer leaves running state');
   record('The existing visible Stop action cancels the actual bound child process and releases the composer');
 
+  setQuota(20, { hold: true }); const beforeInspectionCancel = runs().length;
+  const heldBefore = protocol().filter(entry => entry.event === 'inspect-held').length;
+  const canceledBefore = protocol().filter(entry => entry.event === 'inspect-cancel').length;
+  await sendVisible('[AW_CHAT] 在额度读取期间停止，不应启动模型任务。');
+  await until(() => protocol().filter(entry => entry.event === 'inspect-held').length > heldBefore, 'quota inspection reaches owned held fixture');
+  assert.equal(runs().length, beforeInspectionCancel);
+  const stopStarted = Date.now();
+  await page.locator('#btn-send').click();
+  await until(() => protocol().filter(entry => entry.event === 'inspect-cancel').length > canceledBefore, 'Stop reaches owned quota inspector', 3000);
+  await until(async () => !await page.locator('#btn-send.stop').count(), 'quota cancellation releases composer promptly', 3000);
+  const quotaStopMs = Date.now() - stopStarted;
+  assert(quotaStopMs < 3000, 'quota cancellation must not wait for the 12-second inspection timeout');
+  assert.equal(runs().length, beforeInspectionCancel, 'canceling inspection must never start the task process');
+  setQuota(20);
+  record('Visible Stop cancels a held read-only quota inspection promptly, releases the composer and never spawns or retries the native task', { quotaStopMs });
+
   setQuota(100); const beforeExhausted = runs().length;
   await showWorkspace(); await card(codexId).locator('[data-aw-inspect]').click();
   await until(async () => (await snapshot()).bots.find(bot => bot.id === codexId).quotaSummary.state === 'exhausted', 'exhausted quota read');
   await showDetails(codexId); assert.match(await card(codexId).innerText(), /额度已耗尽/);
   await capture('05-quota-exhausted');
+  setQuota(100, { readError: true });
+  await page.locator('#aw-refresh').click();
+  await until(async () => !await page.locator('#aw-refresh').isDisabled(), 'partial quota refresh finishes');
+  assert.equal(await page.locator('#aw-status').getAttribute('data-tone'), 'warn');
+  assert.match(await page.locator('#aw-status').innerText(), /额度|读取|更新|失败/);
+  assert.doesNotMatch(await page.locator('#agent-mask').innerText(), /OWNED_PRIVATE_ACCOUNT_ERROR/);
+  assert.equal((await snapshot()).bots.find(bot => bot.id === codexId).quotaSummary.state, 'exhausted');
+  await showDetails(codexId); await capture('11-workspace-partial-refresh-warning');
+  record('Partial refresh failure is visibly marked as a warning, hides raw account errors and retains unexpired known exhaustion');
   await card(codexId).locator('[data-aw-chat]').click();
   await sendVisible('[AW_CHAT] 此任务必须被额度检查拦截。');
   await until(async () => (await page.evaluate(() => window.__workspaceE2E.errors)).some(event => /额度/.test(event.message || '')), 'quota rejection reaches native chat error channel');
