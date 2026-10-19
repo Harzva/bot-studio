@@ -3531,11 +3531,12 @@ function rerenderScreenWorkspace(b){
   var panel = $('#config-panel');
   var old = panel && panel.querySelector('.screen-workspace');
   if (!old){ renderConfig(); return; }
-  var focused = document.activeElement;
+  var focused = old.contains(document.activeElement) ? document.activeElement : null;
   var focusId = focused && focused.id;
   var focusValue = focused && typeof focused.value === 'string' ? focused.value : null;
   var start = focused && typeof focused.selectionStart === 'number' ? focused.selectionStart : null;
   var end = focused && typeof focused.selectionEnd === 'number' ? focused.selectionEnd : null;
+  var direction = focused && focused.selectionDirection;
   var holder = document.createElement('div');
   holder.innerHTML = screenWorkspaceHtml(b);
   var next = holder.firstElementChild;
@@ -3547,7 +3548,7 @@ function rerenderScreenWorkspace(b){
     var nextFocus = document.getElementById(focusId);
     if (nextFocus){
       if (focusValue != null) nextFocus.value = focusValue;
-      try { nextFocus.focus({ preventScroll:true }); if (start != null) nextFocus.setSelectionRange(start, end); } catch(e){ nextFocus.focus(); }
+      try { nextFocus.focus({ preventScroll:true }); if (start != null) nextFocus.setSelectionRange(start, end, direction); } catch(e){ nextFocus.focus(); }
     }
   }
 }
@@ -3583,7 +3584,7 @@ function rerenderScreenCard(b){
   var view = $('#space-view');
   var old = view && view.querySelector('.screen-card');
   if (!old){ renderSpace(); return; }
-  var focused = document.activeElement;
+  var focused = old.contains(document.activeElement) ? document.activeElement : null;
   var focusId = focused && focused.id;
   var focusValue = focused && typeof focused.value === 'string' ? focused.value : null;
   var holder = document.createElement('div');
