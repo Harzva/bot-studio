@@ -268,7 +268,7 @@ async function openOrgWorkspaceService({ home, getBots, getPrimaryBotId, runText
       memories: store.query(selected.handle, { query: '', limit: 100 }) };
   }
   function state() {
-    const bots = synchronize(), snapshot = store.snapshot();
+    const bots = synchronize(false), snapshot = store.snapshot();
     return { revision: document.revision + snapshot.revision,
       bots: bots.map(bot => ({ id: bot.id, name: String(bot.name || bot.id).slice(0, 120),
         avatar: String(bot.avatar || '').slice(0, 300), color: String(bot.color || '').slice(0, 80),

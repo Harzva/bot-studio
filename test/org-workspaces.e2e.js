@@ -11,6 +11,9 @@ const { exportProfile } = require('../src/meta-profile');
 const { fingerprint } = require('../src/build-fingerprint');
 const root = path.resolve(__dirname, '..');
 const sourceStart = fingerprint(root);
+const selectedApp = process.env.OPENBOT_E2E_APP && path.resolve(process.env.OPENBOT_E2E_APP);
+if (selectedApp && (!selectedApp.endsWith('.app') || selectedApp === '/Users/mac/Applications/OpenBot.app')) throw new Error('Use an owned candidate .app, never the canonical/default-data App');
+const executable = selectedApp && path.join(selectedApp, 'Contents/MacOS/OpenBot');
 const output = path.resolve(process.env.OPENBOT_E2E_OUT || fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-org-evidence-')));
 const owned = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-org-owned-'));
 const home = path.join(owned, 'data'), userHome = path.join(owned, 'user');
@@ -26,11 +29,13 @@ async function capture(name) {await sleep(120);await page.screenshot({path:path.
 async function launch(label) {
  const env={...process.env};for(const key of Object.keys(env))if(/^(?:OPENBOT_|GROKBOT_)/.test(key)||/API_KEY|API_BASE|BASE_URL|TOKEN|SECRET|PASSWORD/.test(key)||['NODE_OPTIONS','ELECTRON_RUN_AS_NODE','CODEX_HOME','CLAUDE_CONFIG_DIR','KIMI_HOME'].includes(key))delete env[key];
  Object.assign(env,{OPENBOT_USERDATA:home,HOME:userHome,PATH:'/usr/bin:/bin'});
- app=await _electron.launch({executablePath:require('electron'),args:[root],cwd:root,env,timeout:35000});
+ app=await _electron.launch({executablePath:executable||require('electron'),args:executable?[]:[root],cwd:root,env,timeout:35000});
  page=await app.firstWindow();page.setDefaultTimeout(9000);page.on('pageerror',e=>errors.push(e.message));
  await page.locator('#chat-input').waitFor();await(await app.browserWindow(page)).evaluate(win=>win.setSize(1380,920));
  await page.emulateMedia({colorScheme:'light'});
- const identity=await app.evaluate(({app})=>({path:app.getAppPath(),home:app.getPath('userData'),version:app.getVersion(),packaged:app.isPackaged,pid:process.pid}));assert.equal(identity.path,root);assert.equal(identity.home,home);assert.equal(identity.packaged,false);identities.push({label,...identity});await sleep(500);
+ const identity=await app.evaluate(({app})=>({path:app.getAppPath(),home:app.getPath('userData'),version:app.getVersion(),packaged:app.isPackaged,pid:process.pid}));assert.equal(identity.path,selectedApp?path.join(selectedApp,'Contents/Resources/app.asar'):root);assert.equal(identity.home,home);assert.equal(identity.packaged,Boolean(selectedApp));
+ if(selectedApp){const info=await invoke('info');assert.equal(identity.version,require('../package.json').version);assert.equal(info.runtime.build.sourceSha256,sourceStart.sourceSha256);identity.sourceSha256=info.runtime.build.sourceSha256;}
+ identities.push({label,...identity});await sleep(500);
 }
 async function settled(selection,runId,status='done') {return until(async()=>{const view=await invoke('orgWorkspaceView',selection);const run=view.runs?.find(run=>run.id===runId);if(run&&run.status!=='running'){assert.equal(run.status,status,JSON.stringify(run));return view;}return false;},'run '+runId+' '+status);}
 async function close() {
@@ -213,7 +218,7 @@ async function close() {
  finally{
   try{await close();}catch(error){failure ||= error;}
   if(server){server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
-  write(path.join(output,'verification.json'),{ok:!failure,sourceRoot:root,sourceSha256:sourceStart.sourceSha256,sourceFrozen:fingerprint(root).sourceSha256===sourceStart.sourceSha256,home,checks,screenshots,identities,teardown,rendererErrors:errors,modelRequestCount:requests.length,modelRequests:requests.map(({messages,model,path,closed})=>({messages,model,path,closed})),error:failure?.stack||null,installed:false});
+  write(path.join(output,'verification.json'),{ok:!failure,sourceRoot:root,sourceSha256:sourceStart.sourceSha256,sourceFrozen:fingerprint(root).sourceSha256===sourceStart.sourceSha256,home,checks,screenshots,identities,teardown,rendererErrors:errors,modelRequestCount:requests.length,modelRequests:requests.map(({messages,model,path,closed})=>({messages,model,path,closed})),error:failure?.stack||null,installed:false,packaged:Boolean(selectedApp),candidateApp:selectedApp||null});
   console.log('Evidence: '+output);if(failure)process.exitCode=1;
  }
 })();

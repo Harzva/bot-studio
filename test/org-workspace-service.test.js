@@ -219,7 +219,7 @@ test('actual Bot changes, missing selected Bot and a deleted group member cannot
   assert.equal(f.host.calls.length, 1);
 });
 
-test('new actual Bots synchronize without replacing existing organization; primary drift seals the service', async t => {
+test('new actual Bots appear in the read-only directory; primary drift seals the service', async t => {
   const f = await fixture(t);
   const space = create(f.service);
   f.host.bots.push({ id: 'artist', name: 'ArtistBot' });
@@ -229,12 +229,38 @@ test('new actual Bots synchronize without replacing existing organization; prima
   assert.equal(fs.readFileSync(organizationFile, 'utf8'), beforeSwitch);
   const state = f.service.state();
   assert(state.bots.some(bot => bot.id === 'artist'));
+  assert.equal(fs.readFileSync(organizationFile, 'utf8'), beforeSwitch);
   assert.equal(state.spaces[0].id, space.id);
   f.host.primary = 'artist';
   assert.throws(() => f.service.state(), { code: 'ORG_PRIMARY_CHANGED' });
   assert.throws(() => f.service.view(scene(space)), { code: 'ORG_RECOVERY_REQUIRED' });
   await f.service.close();
   await assert.rejects(openOrgWorkspaceService(f.options), { code: 'ORG_PRIMARY_CHANGED' });
+});
+
+test('reading a newly discovered Bot preserves in-flight scope and organization bytes; explicit create can use it', async t => {
+  const pending = deferred();
+  const f = await fixture(t, () => pending.promise);
+  const original = create(f.service);
+  const submitted = send(f.service, original, 'inflight_directory_refresh', 'KEEP_ORIGINAL_SCOPE');
+  await tick();
+  const file = path.join(f.home, 'organization-memory.json');
+  const before = fs.readFileSync(file, 'utf8'), beforeRevision = f.service.state().revision;
+  f.host.bots.push({ id: 'artist', name: 'ArtistBot' });
+  const refreshed = f.service.state();
+  assert(refreshed.bots.some(bot => bot.id === 'artist'));
+  assert.equal(refreshed.revision, beforeRevision);
+  assert.equal(fs.readFileSync(file, 'utf8'), before);
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).revision, JSON.parse(before).revision);
+  assert.equal(f.host.calls[0].beforeModel(), true);
+  pending.resolve({ text: 'ORIGINAL_SCOPE_COMPLETED' });
+  assert.equal((await f.service.wait(submitted.runId)).status, 'done');
+  assert.equal(f.service.view(scene(original)).messages.at(-1).text, 'ORIGINAL_SCOPE_COMPLETED');
+  const created = f.service.createSpace({ name: '设计', leaderBotId: 'artist', memberBotIds: ['artist', 'worker'] });
+  const organization = JSON.parse(fs.readFileSync(file, 'utf8')).organization;
+  assert(organization.botIds.includes('artist'));
+  assert.equal(created.spaces.at(-1).leaderBotId, 'artist');
+  assert.deepEqual(created.spaces.at(-1).memberBotIds, ['artist', 'worker']);
 });
 
 test('memory edits enforce selected owner and never expose owner administration to model calls', async t => {
