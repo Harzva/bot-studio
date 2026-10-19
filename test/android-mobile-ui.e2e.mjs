@@ -474,3 +474,96 @@ test('the jump control appears when scrolled away and returns to the newest turn
   assert.equal(await jump.isVisible(), false, '回到最新之后按钮要收起');
   assert.equal(state.posts.length, 0, '回到最新不能触发任何提交');
 });
+
+test('a bot result renders a safe Markdown subset while user text stays literal', { timeout: 20000 }, async t => {
+  const answer = [
+    '# 结论',
+    '正文里有 **重点** 和 `inline code`。',
+    '- 第一条',
+    '- 第二条',
+    '1. 步骤一',
+    '2. 步骤二',
+    '> 引用一句',
+    '---',
+    '```js',
+    'const a = 1;',
+    '```',
+  ].join('\n');
+  const { page, state } = await fixture(t, { turns: [turn({ instruction: '原话里的 **星号** 不该变粗', text: answer })] });
+  await page.goto(state.origin);
+  await ready(page);
+  const bot = page.locator('.turn-bubble.md');
+  assert.equal(await bot.count(), 1, '主 Bot 的气泡必须走 Markdown 渲染');
+  assert.equal(await bot.locator('strong').textContent(), '重点');
+  assert.equal(await bot.locator('code.md-code').textContent(), 'inline code');
+  assert.equal((await bot.locator('.md-pre code').textContent()).trim(), 'const a = 1;');
+  assert.equal(await bot.locator('ul.md-list li').count(), 2);
+  assert.equal(await bot.locator('ol.md-list li').count(), 2);
+  assert.equal(await bot.locator('.md-quote').textContent(), '引用一句');
+  assert.equal(await bot.locator('.md-rule').count(), 1);
+  const heading = bot.locator('.md-heading');
+  assert.equal(await heading.textContent(), '结论');
+  assert.equal(await heading.getAttribute('role'), 'heading');
+  assert.equal(await heading.getAttribute('aria-level'), '4');
+
+  // 用户说的话保持字面：Rakazo 的 MessageCaption 也是这么分的。
+  const userBubble = page.locator('.turn-user .turn-bubble');
+  assert((await userBubble.textContent()).includes('**星号**'), '用户原话里的星号必须原样留着');
+  assert.equal(await userBubble.locator('strong').count(), 0);
+  assert.equal(state.posts.length, 0);
+});
+
+test('raw HTML inside a result is shown as text and never parsed', { timeout: 20000 }, async t => {
+  const payload = '<img src=x onerror="window.__xss=1"><script>window.__xss=2</script>';
+  const { page, state } = await fixture(t, { turns: [turn({ text: payload })] });
+  await page.goto(state.origin);
+  await ready(page);
+  assert.equal(await page.locator('#history img').count(), 0, '结果里的 img 不能被创建成元素');
+  assert.equal(await page.locator('#history script').count(), 0);
+  assert.equal(await page.evaluate(() => globalThis.__xss), undefined, '结果里的脚本不能执行');
+  assert((await page.locator('.turn-bubble.md').textContent()).includes('<img src=x'), '原文必须原样显示出来');
+  assert.equal(state.posts.length, 0);
+});
+
+test('a disconnection shows an alert notice above the conversation and hides it on recovery', { timeout: 25000 }, async t => {
+  const { page, state } = await fixture(t, { turns: [turn({ status: 'running', progress: 'Fixture task running' })] });
+  await page.goto(state.origin);
+  await ready(page);
+  const notice = page.locator('#link-notice');
+  assert.equal(await notice.isVisible(), false, '连着的时候不该有提示条');
+  state.mode = 'disconnect';
+  await notice.waitFor({ state: 'visible', timeout: 12000 });
+  assert.equal(await notice.getAttribute('role'), 'alert');
+  assert.equal(await notice.getAttribute('aria-live'), 'assertive');
+  assert.match(await notice.textContent(), /Hub|离线/);
+  // 提示条是进流的：不能盖在列表第一行上（最初做成浮层时实测压住了日期分隔）。
+  const overlap = await page.evaluate(() => {
+    const rect = document.getElementById('link-notice').getBoundingClientRect();
+    const first = document.querySelector('#history > *');
+    if (!first) return 0;
+    const other = first.getBoundingClientRect();
+    const vertical = Math.min(rect.bottom, other.bottom) - Math.max(rect.top, other.top);
+    const horizontal = Math.min(rect.right, other.right) - Math.max(rect.left, other.left);
+    return vertical > 0 && horizontal > 0 ? vertical : 0;
+  });
+  assert.equal(overlap, 0, '提示条不能压在对话内容上');
+  state.mode = 'ok';
+  await notice.waitFor({ state: 'hidden', timeout: 15000 });
+  assert.equal(await notice.textContent(), '');
+  assert.equal(state.posts.length, 0, '断连提示不能触发提交');
+});
+
+test('a long code line scrolls inside its block instead of widening the page', { timeout: 20000 }, async t => {
+  const long = 'x'.repeat(240);
+  const { page, state } = await fixture(t, { turns: [turn({ text: '结果：\n```\n' + long + '\n```' })] });
+  await page.goto(state.origin);
+  await ready(page);
+  const overflow = await page.evaluate(() => {
+    const root = document.documentElement;
+    const pre = document.querySelector('.md-pre');
+    return { pageX: root.scrollWidth - root.clientWidth, preX: pre.scrollWidth - pre.clientWidth };
+  });
+  assert(overflow.pageX <= 1, '整页不该被长代码行撑出横向滚动');
+  assert(overflow.preX > 0, '代码块自己要能横向滚，而不是把内容裁掉');
+  assert.equal(state.posts.length, 0);
+});

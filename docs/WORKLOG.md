@@ -397,3 +397,61 @@ node scripts/android-hub-preview.js --home ~/.local/share/openbot/honor-lan-prev
 1. 设备接回来后：把这三张图对应的界面在真机上再看一遍（尤其「回到最新」浮在输入条上方时会不会压住最后一条消息）。
 2. 仍卡在用户手上：以 `--with-model` 重启 LAN 预览服务，做一次有界真实交办（命令见 16:35 章节）。
 3. P2 屏幕观看 / 审批 / 接管。
+
+## 2026-10-19 17:10：手机对话第三批 —— 结果按 Markdown 渲染、断连有提示条
+
+接着上一批继续参考 Rakazo。这批挑的是**最影响「能不能读」**的两件事，不是再加装饰。
+
+### 一、主 Bot 的结果按 Markdown 子集渲染
+
+原来的气泡是 `textContent` + `white-space: pre-wrap`，模型返回的 `**粗体**`、`- 列表`、代码块全是原文——主 Bot 的答案基本读不下去。
+Rakazo 的 `message-caption.tsx` 就是这么分的：**主 Bot 消息走 Markdown，用户消息保持字面**。照这个分法做。
+
+支持：`#`–`###` 标题、`-`/`*`/`+` 无序列表、`1.`/`1)` 有序列表、`>` 引用、`---` 分隔线、围栏代码块、行内 `**粗体**` 与 `` `代码` ``。认不出来的一律当普通段落。
+
+三条硬约束：
+
+1. **零 innerHTML**。全部 `createTextNode` / `setAttribute` 构造。结果正文来自模型，不能当 HTML 信任 —— 用例里塞了 `<img src=x onerror=...><script>...`，断言 `#history img` 数为 0、`window.__xss` 仍是 undefined。
+2. **没有引入 Markdown 依赖**。CSP 是 `script-src 'self'`，而且为一个子集背一个解析器不划算。
+3. **链接不渲染成可点的 `<a>`**。这个 WebView 没有 JS 桥，点进去会直接离开对话。「外部链接怎么处理」还没定，先不做半成品。
+
+长代码行只在代码块内横向滚（`overflow-x: auto`），用例断言整页 `scrollWidth - clientWidth <= 1` 且代码块自己 `> 0`。
+
+### 二、断连提示条
+
+原来只有 header 里 11px 的「未连接」和一行 12px 的状态字，断网很容易整段错过。Rakazo 的 `thread-error-notice.tsx` 是 `role=alert` 单独一条。
+
+**这里我照抄后立刻返工了**：Rakazo 那条是「浮在 header 下方、不占列表空间」，我按它做成 `position: fixed` 之后，在 412px 宽下截图一看——**它压住了列表第一行的日期分隔「今天」**，两边都读不清。
+改成进流（和已有的「未就绪」提示条一样）：宁可把列表顶下去 30px，也不盖住正文。这个取舍用**几何断言**守着：提示条矩形不能与 `#history` 第一行相交，改回 float 就会红（已验证）。
+
+顺便去掉了重复：`onOffline` 原来会在提交状态行再写一句「已离线…」，和提示条说同一件事；现在只在提示条那一处说。
+
+### 验证
+
+| 项 | 结果 | 边界 |
+| --- | --- | --- |
+| `node --test test/android-mobile-ui.e2e.mjs` | **25/25**（上一批 21 + 本批 4） | 真 Chromium + 本地夹具 |
+| 变异 | 6 项里 5 项咬住，1 项失败并删掉了那条断言 | 见下 |
+| 真机 | **未执行** | `adb devices` 仍为空 |
+
+| 变异 | 结果 |
+| --- | --- |
+| 用户原话也当 Markdown 渲染 | 红 |
+| 用 `innerHTML` 塞模型结果 | 红（img 元素真被创建了） |
+| 提示条永不出现 | 红 |
+| 代码块 `overflow-x: visible` | 红 |
+| 提示条改回 `fixed` 浮层 | 红（几何断言） |
+| 断连时状态行再重复一遍 | **绿 —— 没咬住，断言已删** |
+
+最后一项要解释清楚：`onOffline` 写的状态行会在几十毫秒内被随后的 poll 失败（`markHubUnavailable`）覆盖，DOM 上稳定观察不到重复。**那条断言在给假象站岗，所以删掉**；代码里的去重保留，但回执里不声称它被闸门覆盖。宁可少一条闸门，也不留一条假闸门。
+
+### 截图
+
+`external-gateway-evidence/android-mobile-ui-wb-03/`：`browser-fixture-markdown.png`、`browser-fixture-offline-notice.png`。
+**412×823 浏览器夹具，不是真机** —— 设备从上一轮起就断了。
+
+### 下一棒
+
+1. 设备接回来后：真机上看 Markdown 的代码块与长列表（横向滚的手感）、断连提示条的进流顶起是否突兀。
+2. 链接可点：需要先定「外部链接在 App 里怎么处理」。
+3. 仍卡在用户手上：LAN 服务以 `--with-model` 重启后做一次有界真实交办。

@@ -16,6 +16,7 @@ const ui = {
   notReadyText: $("not-ready-text"),
   history: $("history"),
   progressLive: $("progress-live"),
+  linkNotice: $("link-notice"),
   empty: $("empty-state"),
   form: $("chat-form"),
   input: $("message-input"),
@@ -340,6 +341,151 @@ function dayLabel(value) {
     : { year: "numeric", month: "long", day: "numeric" }).format(date);
 }
 
+// ── 主 Bot 结果的 Markdown 子集 ───────────────────────────────────────────
+// 只认下面这几种；认不出来的一律当普通段落。全部用 createTextNode/setAttribute
+// 构造，**任何地方都不用 innerHTML** —— 结果正文来自模型，不能当 HTML 信任。
+// 链接故意不渲染成可点的 <a>：这个 WebView 没有 JS 桥，点进去会直接离开对话。
+const MD_FENCE = /^\s*```(.*)$/;
+const MD_HEADING = /^\s*(#{1,3})\s+(.*)$/;
+const MD_QUOTE = /^\s*>\s?(.*)$/;
+const MD_BULLET = /^\s*[-*+]\s+(.*)$/;
+const MD_ORDERED = /^\s*\d+[.)]\s+(.*)$/;
+const MD_RULE = /^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/;
+
+// 行内只处理 **粗体** 和 `代码`。需求没到的地方宁可不认，也不要猜错把正文吃掉。
+function appendInline(parent, source) {
+  const pattern = /\*\*([^*]+)\*\*|`([^`]+)`/g;
+  let cursor = 0;
+  for (const match of source.matchAll(pattern)) {
+    if (match.index > cursor) parent.appendChild(document.createTextNode(source.slice(cursor, match.index)));
+    if (match[1] !== undefined) {
+      const strong = document.createElement("strong");
+      strong.textContent = match[1];
+      parent.appendChild(strong);
+    } else {
+      const code = document.createElement("code");
+      code.className = "md-code";
+      code.textContent = match[2];
+      parent.appendChild(code);
+    }
+    cursor = match.index + match[0].length;
+  }
+  if (cursor < source.length) parent.appendChild(document.createTextNode(source.slice(cursor)));
+}
+
+function renderMarkdown(source) {
+  const fragment = document.createDocumentFragment();
+  const lines = text(source).split(/\r?\n/);
+  let index = 0;
+  let paragraph = [];
+
+  const flushParagraph = () => {
+    if (!paragraph.length) return;
+    const node = document.createElement("p");
+    node.className = "md-p";
+    appendInline(node, paragraph.join("\n"));
+    fragment.appendChild(node);
+    paragraph = [];
+  };
+
+  while (index < lines.length) {
+    const line = lines[index];
+
+    const fence = line.match(MD_FENCE);
+    if (fence) {
+      flushParagraph();
+      const body = [];
+      index += 1;
+      while (index < lines.length && !MD_FENCE.test(lines[index])) {
+        body.push(lines[index]);
+        index += 1;
+      }
+      // 没有收尾围栏时 index 已经到末尾，这里多走一格也没关系。
+      index += 1;
+      const pre = document.createElement("pre");
+      pre.className = "md-pre";
+      const code = document.createElement("code");
+      const language = fence[1].trim();
+      if (language) code.dataset.lang = language;
+      code.textContent = body.join("\n");
+      pre.appendChild(code);
+      fragment.appendChild(pre);
+      continue;
+    }
+
+    if (!line.trim()) {
+      flushParagraph();
+      index += 1;
+      continue;
+    }
+
+    if (MD_RULE.test(line)) {
+      flushParagraph();
+      const rule = document.createElement("hr");
+      rule.className = "md-rule";
+      fragment.appendChild(rule);
+      index += 1;
+      continue;
+    }
+
+    const heading = line.match(MD_HEADING);
+    if (heading) {
+      flushParagraph();
+      const node = document.createElement("p");
+      node.className = "md-heading";
+      node.setAttribute("role", "heading");
+      node.setAttribute("aria-level", String(3 + heading[1].length));
+      appendInline(node, heading[2]);
+      fragment.appendChild(node);
+      index += 1;
+      continue;
+    }
+
+    const bullet = line.match(MD_BULLET);
+    const ordered = line.match(MD_ORDERED);
+    if (bullet || ordered) {
+      flushParagraph();
+      const tag = bullet ? "ul" : "ol";
+      const pattern = bullet ? MD_BULLET : MD_ORDERED;
+      const list = document.createElement(tag);
+      list.className = "md-list";
+      while (index < lines.length) {
+        const item = lines[index].match(pattern);
+        if (!item) break;
+        const li = document.createElement("li");
+        appendInline(li, item[1]);
+        list.appendChild(li);
+        index += 1;
+      }
+      fragment.appendChild(list);
+      continue;
+    }
+
+    const quote = line.match(MD_QUOTE);
+    if (quote) {
+      flushParagraph();
+      const node = document.createElement("blockquote");
+      node.className = "md-quote";
+      const inner = [];
+      while (index < lines.length) {
+        const item = lines[index].match(MD_QUOTE);
+        if (!item) break;
+        inner.push(item[1]);
+        index += 1;
+      }
+      appendInline(node, inner.join("\n"));
+      fragment.appendChild(node);
+      continue;
+    }
+
+    paragraph.push(line);
+    index += 1;
+  }
+
+  flushParagraph();
+  return fragment;
+}
+
 function appendText(parent, className, value) {
   const node = document.createElement("p");
   node.className = className;
@@ -400,8 +546,9 @@ function renderTurn(turn, index) {
     const botRow = document.createElement("div");
     botRow.className = "turn-message turn-bot";
     const botBubble = document.createElement("div");
-    botBubble.className = "turn-bubble";
-    botBubble.textContent = turn.text;
+    botBubble.className = "turn-bubble md";
+    // 主 Bot 的结果按 Markdown 子集渲染；用户说的话仍按字面显示（见上面的 userBubble）。
+    botBubble.appendChild(renderMarkdown(turn.text));
     botRow.appendChild(botBubble);
     article.appendChild(botRow);
   } else if (isActive(turn)) {
@@ -522,6 +669,22 @@ function renderNetwork() {
   const canSend = connected && state.ready && !state.sending && !state.loading && !state.refreshInFlight;
   ui.input.disabled = !canSend;
   ui.send.disabled = !canSend;
+  renderLinkNotice(connected);
+}
+
+// 断连提示条。renderNetwork 每轮轮询都会走到这里，所以**文案没变就不写 DOM**：
+// role=alert 是 assertive，重复写入同一句话会把读屏用户烦死。
+function renderLinkNotice(connected) {
+  if (!ui.linkNotice) return;
+  const message = connected || ui.chat.hidden
+    ? ""
+    : !state.online
+      ? "已离线 · 屏幕上的记录不会消失"
+      : state.reconnecting
+        ? "正在重新连接 Hub…"
+        : "Hub 暂时连不上 · 点右上角重新连接";
+  if (ui.linkNotice.textContent !== message) ui.linkNotice.textContent = message;
+  setVisible(ui.linkNotice, message !== "");
 }
 
 function renderComposer() {
@@ -1062,7 +1225,9 @@ function onOffline() {
   clearReconnect();
   stopPolling();
   renderNetwork();
-  if (state.authorized) setSubmitStatus("已离线，当前记录仍保留在屏幕上。", "error");
+  // 断连只在提示条那一处说（它已经是 role=alert）。这里再写一遍 submit-status
+  // 会让同一句话出现在屏幕上两遍、也被念两遍。
+  if (ui.submitStatus.classList.contains("error")) setSubmitStatus("");
 }
 
 function attemptForegroundRecovery() {

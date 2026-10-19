@@ -41,6 +41,10 @@
         </div>
       </header>
 
+      <!-- 连接断了才出现的一条浮动提示：不占列表空间，role=alert 只在文案变化时播报。
+           原来只有 header 里 11px 的「未连接」和一行 12px 的状态字，容易整段错过。 -->
+      <div id="link-notice" class="link-notice" role="alert" aria-live="assertive" hidden></div>
+
       <section id="not-ready-banner" class="notice notice-warn" hidden aria-live="polite">
         <div>
           <p id="not-ready-text" class="notice-title">当前主 Bot 尚未准备好</p>
