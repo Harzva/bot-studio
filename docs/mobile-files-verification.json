@@ -1,0 +1,54 @@
+{
+  "round": "MOBILE-FILES",
+  "date": "2026-10-20",
+  "baseCommit": "eb1c9e1（FILE-VIEWER 收尾后）",
+  "feature": "文件能力上服务端：Node 暴露 Bot 空间文件列出/流式接口，Hub 预览层同源代理，android-preview 手机网页新增「文件」入口（MD 渲染 / HTML 禁脚本沙箱 / 图片 / 音视频 / 文本），手机点开即看",
+  "versionNote": "本轮不改应用版本、不出 DMG（先例 external-gateway 轮：未改 main.js/renderer，已安装 App 零变化；node/preview 是独立运行的服务）",
+  "implementation": {
+    "nodeApi": {
+      "routes": [
+        "GET /api/v1/bots/<id>/files — master 令牌；bot.files 元数据 + 磁盘 stat 对账（onDisk 如实标注），sniffKind 分类 + MIME + media 标记 + taskId（派单产物）",
+        "GET /api/v1/bots/<id>/files/<name> — master 令牌；resolveSpaceFile 路径守卫（穿越/符号链接）→ 流式内容：Range 206/416、no-store、nosniff、accept-ranges；HTML/SVG 响应叠加 CSP default-src 'none'"
+      ],
+      "reuse": "src/file-viewer.js 纯逻辑（FILE-VIEWER 轮产物），只 import 未改动"
+    },
+    "hubProxy": {
+      "module": "src/hub-files-preview.js（新）",
+      "routes": [
+        "GET /api/hub/files — Hub 设备会话鉴权 + 用户 bots 白名单 → 汇总各 bot 文件列表（单 bot 上游错误记 error 不整体失败）",
+        "GET /api/hub/files/content?botId=&name= — 会话 + 白名单 → 服务端持 Node 令牌转发（Range 头透传）→ 管道回传；查询参数严格校验"
+      ],
+      "wiring": "scripts/android-hub-preview.js：files 面在前、chat 面兜底的组合 handler（不匹配路径返回 false 链式落回）；mobileRoutes CSP 增加 media-src 'self' 与 frame-src 'self'"
+    },
+    "mobileWeb": {
+      "files": ["integrations/android-preview/web/index.html", "app.js", "styles.css"],
+      "ui": "头部「文件」入口 → 按 Bot 分组的文件列表（kind 图标/大小/派单产物标记/未落盘标注）→ 查看器按类型分流：MD 渲染（复用 app.js 的 renderMarkdown，零依赖零 innerHTML）+ 看原文切换、HTML sandbox=\"\" iframe + 看源码、图片/音视频原生标签（playsinline）、文本 pre、PDF/未知给下载",
+      "indexCsp": "index.html meta CSP 增加 media-src 'self'; frame-src 'self'",
+      "seed": "android-hub-preview 首次建 home 时自动种 使用指南.md + 联调便签.txt，手机开箱有内容可看"
+    }
+  },
+  "verification": {
+    "nodeFilesUnit": { "command": "node test/node-files.test.js", "result": "8/8（列表对账/令牌门槛/404/MIME/字节完整/Range 206+416/HTML+SVG CSP/穿越拒绝/bot 隔离）" },
+    "hubFilesUnit": { "command": "node --test test/hub-files-preview.test.js", "result": "6/6（真 Node+真 HubStore：列表汇总/401/受限账号隔离/内容与 Range 透传/404+400+参数严格/405）" },
+    "androidPreviewGroup": { "command": "npm run test:android-preview", "result": "42 项 37 过 5 skip 0 fail（含本轮新增 6 项）" },
+    "fullSuite": { "command": "npm test", "result": "938/938 通过（+8 node-files）" },
+    "liveSmoke": {
+      "what": "真起 android-hub-preview（loopback HTTP），Chrome 手机视口 390×844（isMobile+hasTouch+iOS UA）：页内登录 → 文件列表 → MD 渲染 → 文本 → 注入 html/png 后重启 preview（模拟服务器上多出素材）→ HTML 沙箱（iframe sandbox 属性实采为空串）→ 图片 → Esc 关闭",
+      "evidence": "native-mainline-evidence/20261020-mobile-files/（6 张截图 + smoke-result.json + smoke-script.js）",
+      "result": "PASS，iframe sandbox=\"\" 实采确认"
+    }
+  },
+  "security": {
+    "credentialFlow": "手机只有 Hub 会话 Cookie；Node 主令牌仅在 Hub→Node 服务端使用，任何响应不含令牌（测试断言）",
+    "pathSafety": "Node 侧 resolveSpaceFile（safeName+_assertInside 防穿越/符号链接）；Hub 侧参数严格校验（长度/控制字符/查询键集合）",
+    "htmlScriptPolicy": "双保险：sandbox iframe 不给脚本权限 + 内容响应 CSP default-src 'none'（HTML 与 SVG 都带）",
+    "readonly": "文件面只读（非 GET 405），不提供任何写路径"
+  },
+  "notVerified": [
+    "真实手机经 LAN HTTPS（--hub-host + TLS 证书 + 手机信任 CA）走查——代码路径与 loopback 相同，但需用户真机操作",
+    "iOS Safari 对视频 Range 代理的拖动行为（Android Chrome 无虞；代理已透传 Range 并回传 206/Content-Range）",
+    "WorkBuddy PWA 侧文件浏览（协议 v1 冻结、无文件路径，需协议 v1.x + 真实 Hub 实现，跨仓库另立工作线）"
+  ],
+  "scopeNote": "手机看到的是 Node home（服务器侧）Bot 的文件：执行写入/派单产物/导入素材/预览种子。桌面 App 私有空间与 Node home 是两个数据域（单写者约定），互为镜像不是本轮语义。",
+  "fixture": "全部测试与 smoke 打本地夹具；不调用付费模型；preview 用独立临时 home，不触已有 App 数据"
+}
