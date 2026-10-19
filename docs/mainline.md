@@ -67,3 +67,11 @@ WorkBuddy 冻结点之后的安卓提交与未提交修改留在其分支，按�
 独立构建树为同级 `work/native-settings-advanced`，证据为
 `work/native-mainline-evidence/20261019-advanced/`。日常开发仍在本原生主线，
 不能把上一轮整合树当成最新入口。最终候选未替换当前正在运行的安装 App。
+
+
+## 当前安装状态
+
+2026-10-19已按用户要求完成卸载重装，唯一正式入口为
+`/Users/mac/Applications/OpenBot.app`，实际运行已核对为280c176e构建，原数据保留。
+此前未安装声明是历史候选状态。见[安装回执](installed-desktop-verification.json)。
+开发主线与UI基线继续沿用本文件。

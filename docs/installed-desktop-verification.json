@@ -1,0 +1,70 @@
+{
+  "schema": 1,
+  "status": "installed-verified-and-running",
+  "verifiedAt": "2026-10-19T12:17:34.345Z",
+  "timeZone": "Asia/Shanghai",
+  "app": "/Users/mac/Applications/OpenBot.app",
+  "version": "0.9.2",
+  "builtAt": "2026-10-19T11:15:07.791Z",
+  "sourceSha256": "280c176e2ed76f6a26224377cc3373e8fec61c7a01a87f70b9d5fc90eb94519f",
+  "codeCommit": "c43040b2627896fe86bf4d642c38b83f719a4152",
+  "asarSha256": "6b67978cbf5097432bc7bc51e6efd7fe00255c88e499d5591b3d7a026bc7ef90",
+  "releaseValidation": "Release-check passed: source/ASAR,88 locked production dependencies,approved UI baseline,codesign deep strict and DMG. Installed ASAR matched candidate bytes and installed signature was reverified.",
+  "runtimeValidation": {
+    "actualInstalledAppExecuted": true,
+    "packaged": true,
+    "defaultUserData": true,
+    "runtimeBuildMatched": true,
+    "originalPrimaryPreserved": true,
+    "botCount": 5,
+    "messageCount": 4,
+    "allOriginalBotFieldsPreserved": true,
+    "credentialFileBytesPreserved": true,
+    "advancedButtonVerified": true,
+    "rendererExceptions": 0,
+    "noModelOrTaskTestTriggered": true
+  },
+  "deduplication": {
+    "physicalInstallationsBefore": 1,
+    "duplicateRegisteredArtifactsBefore": 5,
+    "artifactsUnregistered": 5,
+    "evidenceFilesDeleted": false,
+    "launchServicesPathsAfter": [
+      "/Users/mac/Applications/OpenBot.app"
+    ],
+    "physicalInstallationsAfter": 1,
+    "dockOldPersistentEntries": 0,
+    "mountedOpenBotVolumes": 0,
+    "audit": "Independent read-only explorer verified before/after registry,installation paths and final process."
+  },
+  "normalLaunch": {
+    "ok": true,
+    "normalLaunch": true,
+    "launchMethod": "open canonical App; no automation/debug flags",
+    "onlyRunningOpenBotMainProcess": {
+      "pid": 44605,
+      "parentPid": 1,
+      "executable": "/Users/mac/Applications/OpenBot.app/Contents/MacOS/OpenBot"
+    },
+    "defaultDataRetained": true
+  },
+  "rollback": {
+    "privateBackup": "/Users/mac/Library/Application Support/OpenBot Backups/20261019-201138",
+    "oldAppZipVerified": true,
+    "completeDataDirectoriesBackedUp": 2,
+    "backupTreeDigestsVerified": true,
+    "removedOldAppBundleAfterSuccessfulVerification": true,
+    "retainedOldAppZip": true,
+    "userDataDeleted": false
+  },
+  "evidenceRoot": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/installed-20261019-201138",
+  "boundaries": {
+    "githubPushed": false,
+    "cloudNodeChanged": false,
+    "weixinServiceChanged": false,
+    "androidOrWorkBuddyWipChanged": false,
+    "userTasksSubmitted": false,
+    "APIOrPermissionsChanged": false
+  },
+  "next": "Continue from codex/0.9.2-native-ui. Canonical installed App now updated; earlier candidate-only boundaries remain historical. Keep verification Apps out of LaunchServices entries."
+}

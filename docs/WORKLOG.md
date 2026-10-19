@@ -960,3 +960,13 @@ v22.22.3。两次被拦的启动不计作测试通过。
 - CX Luna复核最终实际App五图：1440浅色基础区及1024浅/深基础/高级，未见原生布局回退、遮挡、越界或横向溢出；高级区下方正常纵向滚动，测试toast未遮控件。Bot数/名字/模型为自有夹具，不冒充用户真实状态。静态图的键盘/保存限制由19项行为验收另覆盖。
 - 构建r2首轮因ENOSPC失败，甚至runner JSON写失败；只保留原始log并另记failure回执，不编造成功。复制初包DMG的113704960字节半文件已删除；初包完整DMG另以哈希核验硬链接保留。仅清理3个manifest明确匹配本轮8f8e/280c源码的可重建临时snapshot/stage，原始记录temporary-build-cleanup.json；安装App、用户home、Git源码和历史证据未删。清出空间后重试25.995秒通过，最终产物重新验收，不交付截断文件。其余测试fixture修正见前段和完整JSON。
 - 完整机器回执docs/bot-settings-advanced-verification.json、设计规则DESIGN/quiet-ui/mainline与CHANGELOG已留档；原始证据同级native-mainline-evidence/20261019-advanced。安装App仍由原PID39879运行，未替换/退出；无生产Node/微信/手机/付费模型/GitHub变更。WorkBuddy Android/Hub/其他右栏WIP保留。后续Agent先读工作区OPENBOT-CURRENT.md和本主线AGENTS，再按UI守卫与真实App验收继续，不能从旧主树覆盖renderer。
+
+
+## 2026-10-19：卸载重装与重复入口清理（DESKTOP-INSTALL-20261019，完成）
+
+- 用户明确授权卸载旧版、安装最新并继续。实际安装目录原本仅一份；独立审计发现5个仓库/临时验收App的LaunchServices注册造成重复入口。仅注销注册，不删验收证据。最终独立回读仅canonical一条，无旧Dock项或挂载OpenBot卷。
+- 安装前无运行OpenBot。完整备份openbot/grok-bot-desktop两套数据目录并逐文件验证；旧App压ZIP后完整验证。私有备份：/Users/mac/Library/Application Support/OpenBot Backups/20261019-201138，不提交Git、不输出凭据。
+- 已校验候选复制stage，ASAR一致与codesign deep strict通过后原子替换 /Users/mac/Applications/OpenBot.app；真实启动成功后才卸载旧bundle，ZIP回滚保留。版本0.9.2，实际builtAt=2026-10-19T11:15:07.791Z，源码SHA280c176e…，包含简洁Bot设置和高级按钮。
+- 实际安装App使用原默认home，packaged与运行指纹正确；5 Bot/4消息/主脑身份、模型与Agent绑定、权限、记忆、文件等原字段保留，配置凭据字节未改。真实高级按钮可开关，无renderer错误；没有模型或任务交办。
+- 关闭验收实例后普通open重启，最终mainPID44605、parent1、canonical路径，不留自动化/调试flag。独立审计确认唯一安装、唯一注册、唯一主进程。完整回执docs/installed-desktop-verification.json；有限原始证据/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/installed-20261019-201138。
+- 云Node/微信/Android/WorkBuddy WIP/GitHub未改；历史候选“未安装”声明保留为当时事实。文档记录曾因stdin编码和补丁上下文失败，未改App或数据，后已修正。后续从原生主线继续，别用旧主树或注册验收App造成重复入口。
