@@ -108,6 +108,8 @@ async function close() {
   });
   let timer;
   try {
+    entry.activeHandleTypesBeforeQuit = await closing.evaluate(() =>
+      (process._getActiveHandles?.() || []).map(handle => handle?.constructor?.name || 'unknown').sort());
     // Playwright 1.62.1 waits for its Runtime.evaluate(app.quit()) reply before
     // closing the Node debugger and leaves Chromium's debugger attached. With
     // Electron 44 the App can emit quit yet the owned process stays alive at
@@ -314,11 +316,14 @@ async function capture(name) { await page.screenshot({ path: path.join(output, n
     retained.ok === false && /自定义 DSH/.test(retained.message) && exportedCount() === beforeExports);
 })().catch(error => { failure = { message: error.message, stack: error.stack }; console.error(error.stack); }).finally(async () => {
   if (page && failure) await page.screenshot({ path: path.join(output, 'failure.png') }).catch(() => {});
+  // All model replies and assertions have settled. Close only this parent's
+  // owned fixture gateway before asking the App to quit, so its idle test
+  // connections cannot outlive the completed model calls during teardown.
+  if (server.listening) { server.closeIdleConnections(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
   if (app) {
     try { await close(); appClosed = true; }
     catch (error) { if (!failure) failure = { message: error.message }; }
   }
-  if (server.listening) { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
   if (appClosed && !failure) fs.rmSync(owned, { recursive: true, force: true });
   fs.writeFileSync(path.join(output, 'dsh-native-verification.json'), JSON.stringify({ schema: 1, ok: !failure,
     version: pkg.version, identity, passed: checks.length, checks, requests, profiles,
