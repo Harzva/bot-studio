@@ -89,5 +89,6 @@ test('packaged installer resources are byte-identical to canonical source and ex
 });
 test('node source payload carries the original lock and pinned Docker assets, never desktop data',async()=>{
  const f=fixture();let payload;try{f.manager.run=runProcess;payload=await f.manager.payload();assert(payload.bytes.length>0);const names=Object.keys(payload.files);for(const name of ['package-lock.json','src/tools.js','node/index.js','deploy/node/seccomp_profile.json'])assert(names.includes(name));assert(!names.some(n=>/^(config|bots|secrets)\.json$|node_modules|userData/.test(n)));assert(!payload.bytes.includes(Buffer.from(secret)));const lock=JSON.parse(fs.readFileSync(path.join(payload.temp,'source/package-lock.json')));assert.equal(lock.version,'0.9.2');
+ const listed=await runProcess('/usr/bin/tar',['-tzf',path.join(payload.temp,'source.tgz')]);assert.equal(listed.code,0);const archived=listed.stdout.trim().split('\n').filter(n=>!n.endsWith('/')).map(n=>n.replace(/^\.\//,''));assert.deepEqual(archived.sort(),names.sort());assert(!archived.some(n=>n.split('/').some(p=>p.startsWith('._'))),'AppleDouble metadata must never enter the install manifest');
  }finally{if(payload)fs.rmSync(payload.temp,{recursive:true,force:true});await f.cleanup();}
 });

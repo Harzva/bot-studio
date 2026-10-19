@@ -96,7 +96,10 @@ class CloudOnboarding {
     for(const name of ['src','node'])copy(path.join(this.root,name),name);
     for(const name of ['LICENSE','THIRD_PARTY_LICENSES.txt'])copy(path.join(this.root,name),name);
     copy(path.join(this.resources,'npm-package.json'),'package.json');copy(path.join(this.resources,'npm-lock.json'),'package-lock.json');copy(path.join(this.resources,'node'),'deploy/node');
-    const archive=path.join(temp,'source.tgz');const made=await this.run('/usr/bin/tar',['-czf',archive,'-C',stage,'.'],{timeout:30000});if(made.code!==0)fail('无法打包节点源码');
+    // BSD tar otherwise emits AppleDouble files for macOS provenance xattrs,
+    // which are not source files and must not enter the verified manifest.
+    const archive=path.join(temp,'source.tgz'),metadata=process.platform==='darwin'?['--no-mac-metadata','--no-xattrs']:[];
+    const made=await this.run('/usr/bin/tar',[...metadata,'-czf',archive,'-C',stage,'.'],{timeout:30000});if(made.code!==0)fail('无法打包节点源码');
     const bytes=fs.readFileSync(archive),digest=hash(bytes),version=JSON.parse(this.resource('npm-package.json')).version;
     return {temp,bytes,files,archiveSha256:digest,release:version+'-'+digest.slice(0,12)};
   }

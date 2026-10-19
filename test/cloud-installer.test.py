@@ -31,7 +31,9 @@ class InstallerTests(unittest.TestCase):
         ok=types.SimpleNamespace(returncode=1)
         response=io.BytesIO(b'{"ok":true}')
         output=io.StringIO()
-        with patch('os.geteuid',return_value=0),patch('pwd.getpwnam',side_effect=KeyError),patch('pwd.getpwuid',side_effect=KeyError),patch('grp.getgrgid',side_effect=KeyError),patch('grp.getgrnam',side_effect=KeyError),patch('os.chown'),patch('socket.socket'),patch('subprocess.run',return_value=ok),patch('subprocess.Popen',process),patch('subprocess.check_output',return_value='sha256:'+'b'*64),patch('urllib.request.urlopen',return_value=response),contextlib.redirect_stdout(output):
+        def checked(args,**kwargs):
+            return 'sha256:'+'b'*64 if args[:3]==['docker','image','inspect'] else '/ms-playwright/chromium-1234/chrome-linux/chrome'
+        with patch('os.geteuid',return_value=0),patch('pwd.getpwnam',side_effect=KeyError),patch('pwd.getpwuid',side_effect=KeyError),patch('grp.getgrgid',side_effect=KeyError),patch('grp.getgrnam',side_effect=KeyError),patch('os.chown'),patch('socket.socket'),patch('subprocess.run',return_value=ok),patch('subprocess.Popen',process),patch('subprocess.check_output',side_effect=checked),patch('urllib.request.urlopen',return_value=response),contextlib.redirect_stdout(output):
             module['install'](req)
         return output.getvalue()
     def test_full_install_is_scoped_private_and_returns_token_only_on_private_final_channel(self):
@@ -43,6 +45,7 @@ class InstallerTests(unittest.TestCase):
             self.assertFalse(any('token' in r for r in rows[:-1]));self.assertTrue(rows[-1]['ok'])
             self.assertEqual((root/'var/lib/openbot/config.json').stat().st_mode&0o777,0o600)
             self.assertEqual((root/'var/lib/openbot').stat().st_mode&0o777,0o700)
+            self.assertIn('/ms-playwright/chromium-1234/chrome-linux/chrome',(root/'etc/openbot/node.env').read_text())
             self.assertEqual(json.loads((root/'var/lib/openbot/config.json').read_text())['profiles'][0]['apiKey'],'OWNED_INSTALLER_KEY')
             self.assertEqual((root/'opt/openbot/current').resolve(),(root/'opt/openbot/releases/0.9.2-owned').resolve())
             self.assertFalse(any(any(x in ['nginx','reboot','restart'] for x in c) for c in commands))
