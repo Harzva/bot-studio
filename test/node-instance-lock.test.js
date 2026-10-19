@@ -14,10 +14,10 @@ const helper = require.resolve('../src/node-instance-lock');
 function owner(home) {
   const code = `const {acquireNodeInstanceLock}=require(${JSON.stringify(helper)});
     acquireNodeInstanceLock(process.argv[1]).then(lock=>{
-      process.stdout.write('LOCKED\\n');
       process.on('SIGTERM',()=>lock.release().then(()=>process.exit(0),e=>{
         process.stderr.write(e.message);process.exit(2);
       }));
+      process.stdout.write('LOCKED\\n');
     }).catch(e=>{process.stderr.write(e.message);process.exit(1)});`;
   const child = spawn(process.execPath, ['-e', code, home], { stdio: ['ignore', 'pipe', 'pipe'] });
   const result = { child, output: '', ended: false };

@@ -1,0 +1,59 @@
+{
+  "recorded_at": "2026-10-19T16:08:57.825073+08:00",
+  "base_commit": "fad29ee",
+  "branch": "codex/rakazo-durable-events",
+  "source_sha256": {
+    "src/execution-event-log.js": "2a490c02c2c991b1538f04b3c892e3c162a2481a94328cd193137a696b720a35",
+    "node/execution.js": "08c876bd033289a3167e51d19741a6497b37c448c08cd37acbc1c7102be15be3",
+    "src/remote-execution.js": "196d4ac2b82b1a40f9790520cbcd646884ae958fc053c290ec5375f12b5df5ba",
+    "test/execution-event-log.test.js": "aa774747b367c6952b48fa0c9489d40283d17ca4fb01289cc3ea59bfd82752c9",
+    "test/node-event-replay.test.js": "750667df1021aa3c4b09b6113b37c722d1ef1b2cc8d2b4025323185dba517fe2",
+    "test/remote-execution.test.js": "647cd64c4a386f91c63341dc2eaca18e2927923e884dd7d80fc997ec3752e791",
+    "test/node-instance-lock.test.js": "e18c30a17dc76b012d773d4aab4f6498720f3f5b6aea2ffe8aba686f9b7964e3"
+  },
+  "checks": [
+    {
+      "command": "npm test",
+      "passed": 916,
+      "failed": 0
+    },
+    {
+      "command": "npm run test:integrations",
+      "passed": 50,
+      "failed": 0
+    },
+    {
+      "command": "npm run test:node-lifecycle",
+      "passed": 23,
+      "failed": 0
+    },
+    {
+      "command": "node --test test/execution-event-log.test.js test/node-event-replay.test.js",
+      "passed": 18,
+      "failed": 0
+    },
+    {
+      "command": "node test/remote-execution.test.js",
+      "passed": 27,
+      "failed": 0
+    },
+    {
+      "command": "git diff --check",
+      "result": "passed"
+    }
+  ],
+  "counts_are_not_additive": true,
+  "paid_models_used_for_validation": false,
+  "real_browser_started": false,
+  "independent_review": "Found and fixed cursor reuse after atomic replacement failure; follow-up review found no remaining P1/P2 in the reviewed changes.",
+  "initial_failures_and_corrections": [
+    "New worktree lacked installed Pi/MCP dependencies; reused the existing matching dependency directories without changing lockfiles.",
+    "Lock-process fixture announced readiness before installing SIGTERM handler; moved announcement after handler registration, then reran the lifecycle suite successfully."
+  ],
+  "limits": [
+    "Does not unify Electron and Node data ownership.",
+    "Does not replace the installed app or production Node.",
+    "Does not validate mobile LAN, physical sleep or WorkBuddy quota usage.",
+    "Complete loss of both journal documents cannot prove all historical cursor identifiers unique."
+  ]
+}

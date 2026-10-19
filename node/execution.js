@@ -6,6 +6,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { performance } = require('perf_hooks');
 const { readJson, writeJson, validBotId } = require('../src/persistence');
+const { ExecutionEventLog } = require('../src/execution-event-log');
 const { TaskBoard, newTask, publicTask, composeDispatchPrompt, LIMITS } = require('../src/tasks');
 const { ActionLedger } = require('../src/action-ledger');
 const { ToolHistory } = require('../src/tool-history');
@@ -42,6 +43,34 @@ function remoteValue(value) {
     .map(([key, item]) => [key, remoteValue(item)]));
 }
 
+// Notification history is a projection, not a second transcript or authority.
+// Input text, tool args, screenshots, URLs and control sessions stay out of it.
+function eventMetadata(value) {
+  const out = {};
+  if (!plain(value)) return out;
+  for (const key of ['id', 'callId', 'type', 'name', 'kind', 'code', 'status', 'owner', 'botId', 'runId', 'taskId',
+    'sourceTaskId', 'hostId', 'screenDriverId', 'screenId', 'actionTaskId', 'parentRunId', 'parentTaskId',
+    'delegatorBotId', 'externalRequestId', 'bindingId', 'reservationId', 'approvalId', 'dispatchApprovalId']) {
+    if (typeof value[key] === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(value[key])) out[key] = value[key];
+  }
+  for (const key of ['at', 'startedAt', 'endedAt', 'createdAt', 'generation', 'inputRevision', 'observedRevision', 'paintSequence', 'steps']) {
+    if (Number.isSafeInteger(value[key]) && value[key] >= 0) out[key] = value[key];
+  }
+  for (const key of ['ok', 'actionApplied', 'requiresObservation', 'running', 'available']) {
+    if (typeof value[key] === 'boolean') out[key] = value[key];
+  }
+  return out;
+}
+function persistedEvent(event) {
+  let payload;
+  if (event.channel === 'tool:event' || event.channel === 'execution:checkpoint') payload = eventMetadata(event.payload);
+  else if (event.channel === 'task:update') payload = { task: eventMetadata(event.payload.task) };
+  else if (event.channel === 'screen:update') payload = { screens: Array.isArray(event.payload.screens)
+    ? event.payload.screens.map(eventMetadata) : [] };
+  else return null; // In particular, never restore an actionable tool:approval.
+  return { sequence: event.sequence, channel: event.channel, payload, replayed: true };
+}
+
 class NodeExecution {
   constructor(options = {}) {
     const o = options;
@@ -49,7 +78,10 @@ class NodeExecution {
     this.runtime = o.runtime;
     this.closed = false;
     this.leaseMs = Math.max(100, Math.min(Number(o.leaseMs) || 30000, 120000));
-    this.events = []; this.sequence = Date.now() * 1000; this.eventLimit = 500;
+    this.eventLimit = 500;
+    this.eventLog = new ExecutionEventLog({ file: path.join(this.runtime.home, 'execution-events.json'),
+      limit: this.eventLimit, project: persistedEvent });
+    this.replayBoundary = this.eventLog.sequence;
     this.session = null; this.waiters = new Set(); this.approvals = new Map(); this.decisions = new Map();
     this.claims = new Map();
     this.delegatedControls = new Map();
@@ -96,6 +128,9 @@ class NodeExecution {
         const owner = this.claims.get(id);
         if (owner && owner !== runId) fail('屏幕正在执行另一项任务', 'SCREEN_BUSY', 409);
       } });
+    // A client returning from an older runtime must reconcile current task and
+    // control state, even when its previous cursor was the last durable event.
+    this.emit('execution:checkpoint', { type: 'restart' });
   }
 
   ready() {
@@ -138,17 +173,19 @@ class NodeExecution {
       screenDriver: this.screens ? { ...this.screens.describe(), name: '节点 Chromium 浏览器', remote: true } : null, leaseMs: this.leaseMs, bots };
   }
   emit(channel, payload) {
-    const event = { sequence: ++this.sequence, channel, payload: remoteValue(payload) };
-    this.events.push(event); if (this.events.length > this.eventLimit) this.events.shift();
-    return event;
+    return this.eventLog.append(channel, remoteValue(payload));
   }
+  get events() { return this.eventLog.events; }
+  get sequence() { return this.eventLog.sequence; }
   poll(after = 0) {
-    const cursor = Number(after);
-    if (!Number.isSafeInteger(cursor) || cursor < 0) fail('事件游标无效');
     this.active();
-    const first = this.events[0]?.sequence || this.sequence;
-    return { ok: true, events: this.events.filter(event => event.sequence > cursor), cursor: this.sequence,
-      reset: !!cursor && cursor < first - 1, approvals: this.pendingApprovals() };
+    const page = this.eventLog.poll(after);
+    const reset = page.reset || Number(after) > 0 && Number(after) <= this.replayBoundary;
+    const approvals = this.pendingApprovals();
+    return { ok: true, events: page.events, cursor: page.cursor, reset, approvals,
+      ...(page.warning ? { warning: page.warning } : {}),
+      ...(!Number(after) || reset ? { snapshot: { cursor: page.cursor, tasks: this.tasks().tasks,
+        screens: this.screenList(), approvals } } : {}) };
   }
   active() {
     if (this.session && this.session.expiresTick <= performance.now()) this.expire('授权连接已失效');

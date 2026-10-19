@@ -166,6 +166,28 @@ class RemoteExecution {
     }
     return this._nodeExternalApproval(raw, c);
   }
+  _reconcileSnapshot(snapshot, c) {
+    if (!snapshot || !Array.isArray(snapshot.tasks) || !Array.isArray(snapshot.screens)) {
+      fail('节点事件已过期，但未提供完整的当前状态，请重新连接核查', 'REMOTE_SNAPSHOT_REQUIRED');
+    }
+    const belongs = item => item && validBotId(item.botId) && c.description.bots.some(bot => bot.id === item.botId) &&
+      (!item.hostId || item.hostId === c.description.host.id) &&
+      (!this.getBotHost(item.botId) || this.getBotHost(item.botId) === c.description.host.id);
+    // Missing history never revives an approval. Only the current, authenticated
+    // session's pending list below may create an actionable request again.
+    for (const [id, payload] of this.approvals) this.onEvent('tool:event', { ...payload, id,
+      type: 'approval-resolved', ok: false, reason: '节点事件已重新对账，请以当前授权请求为准' });
+    this.approvals.clear();
+    const tasks = snapshot.tasks.filter(task => belongs(task) && identity(task.id)).map(task => {
+      const proxy = this.proxies.get(task.id);
+      const linked = proxy && proxy.botId === task.botId && proxy.remoteExecution?.hostId === c.description.host.id &&
+        proxy.remoteExecution.connectionKey === c.key;
+      return { ...(linked ? this._map({ ...task, taskId: task.id, sourceTaskId: task.id }) : { ...task, remote: true }),
+        id: linked ? proxy.id : task.id, remoteTaskId: task.id };
+    });
+    this.onEvent('execution:reset', { remote: true, hostId: c.description.host.id, cursor: snapshot.cursor, tasks });
+    this.onEvent('screen:update', { screens: snapshot.screens.filter(belongs).map(screen => ({ ...screen, remote: true })) });
+  }
   async _poll() {
     if (this.busy || !this.connection) return;
     const c = this._live(); this.busy = true;
@@ -176,7 +198,23 @@ class RemoteExecution {
       const events = unwrap(await c.client.executionEvents(c.cursor));
       if (this.connection !== c) return;
       this._current(c);
-      for (const event of events.events || []) {
+      let snapshot = events.snapshot;
+      if (events.reset && !snapshot) {
+        // Compatibility with older nodes: reset already existed, but its
+        // consumer must actually re-query current state before advancing.
+        const [tasks, screens] = await Promise.all([c.client.executionTasks(), c.client.executionScreens()]);
+        this._current(c);
+        snapshot = { cursor: events.cursor, tasks: unwrap(tasks).tasks, screens: unwrap(screens).screens };
+      }
+      if (snapshot) {
+        if (!Number.isSafeInteger(snapshot.cursor) || snapshot.cursor < 0 || snapshot.cursor !== events.cursor) {
+          fail('节点快照与事件游标不一致', 'REMOTE_SNAPSHOT_INVALID');
+        }
+        this._reconcileSnapshot(snapshot, c);
+      }
+      // A snapshot at this cursor supersedes old progress/control events. Full
+      // task results still come from the Node's authoritative task endpoint.
+      for (const event of snapshot ? [] : events.events || []) {
         if (!['tool:event', 'tool:approval', 'screen:update'].includes(event.channel)) continue;
         const payload = event.channel === 'tool:approval' ? this._mapApproval(event.payload, c) : this._map(event.payload);
         if (!payload) continue;
@@ -194,7 +232,7 @@ class RemoteExecution {
         if(payload.botId && this.getBotHost(payload.botId) && this.getBotHost(payload.botId)!==c.description.host.id) continue;
         if (payload.remoteTaskId && payload.sessionId === c.sessionId && !this.approvals.has(payload.id)) { this.approvals.set(payload.id, payload); this.onEvent('tool:approval', payload); }
       }
-      c.cursor = events.cursor || c.cursor;
+      if (Number.isSafeInteger(events.cursor) && events.cursor >= 0) c.cursor = events.cursor;
     } finally { this.busy = false; }
   }
   async approve(id, allow) {
