@@ -8,8 +8,14 @@
     var advancedBody=panel.querySelector('#inspector-advanced'),advancedToggle=panel.querySelector('#inspector-advanced-toggle');
     if(advancedBody&&advancedToggle)state.advanced=advancedBody.hidden===false&&advancedToggle.getAttribute('aria-expanded')==='true';
     state.scroll=panel.scrollTop;
+    var label=panel.querySelector('#cfg-tag-label'),type=panel.querySelector('#cfg-tag-type'),feedback=panel.querySelector('#cfg-tag-status');
+    if(label&&type)state.tagDraft={label:label.value,type:type.value,message:feedback?feedback.textContent:''};
+    var focused=document.activeElement;
+    return {botId:panel.dataset.inspectorBot,tagFocus:focused===label||focused===type?{
+      id:focused.id,start:focused.selectionStart,end:focused.selectionEnd,direction:focused.selectionDirection
+    }:null};
   }
-  function mount(panel,bot,status,connection){
+  function mount(panel,bot,status,connection,previous){
     panel.dataset.inspectorBot=bot.id;
     var state=sessions[bot.id]||(sessions[bot.id]={sections:Object.create(null),scroll:0});
     panel.querySelectorAll('details[data-inspector-section]').forEach(function(details){
@@ -73,6 +79,19 @@
     });
     var heading=document.createElement('h3');heading.className='inspector-heading';heading.textContent='Bot 设置';panel.prepend(heading);
     panel.scrollTop=state.scroll;
+    var label=panel.querySelector('#cfg-tag-label'),type=panel.querySelector('#cfg-tag-type'),feedback=panel.querySelector('#cfg-tag-status');
+    if(state.tagDraft&&label&&type){
+      label.value=state.tagDraft.label;
+      type.value=['role','style','skill','custom'].includes(state.tagDraft.type)?state.tagDraft.type:'role';
+      if(feedback){feedback.textContent=state.tagDraft.message||'';feedback.hidden=!feedback.textContent;feedback.classList.toggle('error',Boolean(feedback.textContent));}
+      if(state.tagDraft.message)label.setAttribute('aria-invalid','true');
+    }
+    var focus=previous&&previous.botId===bot.id&&previous.tagFocus;
+    var control=focus&&panel.querySelector('#'+focus.id);
+    if(control&&control.getClientRects().length){
+      control.focus({preventScroll:true});
+      if(typeof focus.start==='number'&&typeof control.setSelectionRange==='function')control.setSelectionRange(focus.start,focus.end,focus.direction);
+    }
   }
   function updateScreen(panel,status){var node=panel&&panel.querySelector('#inspector-screen .inspector-screen-status');if(node)node.textContent=status;}
   function reveal(control){

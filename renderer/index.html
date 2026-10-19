@@ -207,6 +207,7 @@ input.t[type=password]{letter-spacing:.5px}
 .screen-boundary{font-size:12px;color:var(--text-3);line-height:1.45;text-align:right;max-width:290px}
 .cfg-note.boundary{color:var(--text-2);border-left:1px solid rgba(255,255,255,.18);padding-left:9px}
 .cfg-note.error{color:#f2b8b4}
+.cfg-note.bot-tag-feedback.error{color:var(--danger)}
 .cfg-note.success{color:var(--ok)}
 input[aria-invalid="true"], textarea[aria-invalid="true"], select[aria-invalid="true"]{border-color:var(--danger)!important}
 button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, [tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
@@ -1267,6 +1268,7 @@ var moreMenuOpen = false;
 // changed. Keep that late reply from reopening a stale menu or stealing focus.
 var spaceModePickerEpoch = 0;
 var spaceModePickerOpenIntent = false;
+var spaceModeOpenerId = '';
 var cfg = { hasKey:false, apiKeyMasked:'', baseUrl:'https://api.x.ai/v1', source:'none', summaryModel:'grok-3-mini', profiles:[], activeProfileId:'' };
 var chStatus = {};   // botId -> 主进程回报的渠道运行状态
 var tgAccess = {};   // botId -> 主进程保存的 Telegram Chat ID 白名单
@@ -2413,6 +2415,8 @@ function openSpaceModeMenu(anchor){
   if(!menu){toast('组织空间尚未加载');return;}
   setMoreMenu(false,false);
   var hidden=menu.classList.contains('hidden');
+  if(!hidden){closeSpaceModeMenu();return;}
+  spaceModeOpenerId=(anchor&&anchor.id)||'space-mode-trigger';
   var pickerEpoch=++spaceModePickerEpoch;
   spaceModePickerOpenIntent=hidden;
   menu.innerHTML=spaceModeOptionsHtml();
@@ -2431,7 +2435,7 @@ function openSpaceModeMenu(anchor){
       if(!currentMenu)return;
       currentMenu.innerHTML=spaceModeOptionsHtml();
       currentMenu.classList.remove('hidden');
-      var currentTrigger=$('#space-mode-trigger') || $('#btn-more');
+      var currentTrigger=(spaceModeOpenerId&&document.getElementById(spaceModeOpenerId)) || $('#space-mode-trigger') || $('#btn-more');
       if(currentTrigger)currentTrigger.setAttribute('aria-expanded','true');
       bindSpaceModeMenuKeyboard(currentMenu);
       var currentFirst=currentMenu.querySelector('[data-space-mode-all], [data-space-mode-select], [data-space-mode-manage]');
@@ -2442,7 +2446,7 @@ function openSpaceModeMenu(anchor){
       if(!currentMenu)return;
       currentMenu.innerHTML='<div class="space-mode-empty">读取失败：'+esc((error&&error.message)||error)+'</div>';
       currentMenu.classList.remove('hidden');
-      var currentTrigger=$('#space-mode-trigger') || $('#btn-more');
+      var currentTrigger=(spaceModeOpenerId&&document.getElementById(spaceModeOpenerId)) || $('#space-mode-trigger') || $('#btn-more');
       if(currentTrigger)currentTrigger.setAttribute('aria-expanded','true');
     });
   }
@@ -2470,11 +2474,14 @@ function bindSpaceModeMenuKeyboard(menu){
     items[index].focus({preventScroll:true});
   });
 }
-function closeSpaceModeMenu(){
+function closeSpaceModeMenu(restoreFocus){
   spaceModePickerEpoch++;
   spaceModePickerOpenIntent=false;
   var menu=$('#space-mode-menu');if(menu)menu.classList.add('hidden');
-  var trigger=$('#space-mode-trigger') || $('#btn-more');if(trigger)trigger.setAttribute('aria-expanded','false');
+  var trigger=(spaceModeOpenerId&&document.getElementById(spaceModeOpenerId)) || $('#space-mode-trigger') || $('#btn-more');
+  ['#space-mode-trigger','#btn-more'].forEach(function(id){var button=$(id);if(button)button.setAttribute('aria-expanded','false');});
+  if(restoreFocus&&trigger&&trigger.getClientRects().length)trigger.focus({preventScroll:true});
+  spaceModeOpenerId='';
 }
 
 /* ---------- 头部 ---------- */
@@ -2645,7 +2652,7 @@ function renderHeader(){
     toast(enabled ? '已进入贾维斯模式：主 bot 负责规划与派单' : '已退出贾维斯模式');
   });
   $('#btn-space-mode').addEventListener('click', function(){
-    openSpaceModeMenu($('#space-mode-trigger') || $('#btn-more'));
+    openSpaceModeMenu($('#btn-more'));
   });
   var moreCloud = $('#menu-cloud');
   if (moreCloud) moreCloud.addEventListener('click', function(){
@@ -3625,7 +3632,7 @@ function botTagTypeLabel(type){ return ({role:'角色',style:'风格',skill:'技
 function botTagsEditorHtml(b){
   var tags=Array.isArray(b.tags)?b.tags:[];
   var chips=tags.length ? tags.map(function(tag,index){return '<span class="bot-tag-editor-chip" data-tag-type="'+esc(tag.type)+'"><span>'+esc(botTagTypeLabel(tag.type))+' · '+esc(tag.label)+'</span><button type="button" data-tag-remove="'+index+'" aria-label="删除标签 '+esc(tag.label)+'">×</button></span>';}).join('') : '<span class="cfg-note">还没有类型标签。标签只用于描述 Bot，不会授予空间权限。</span>';
-  return '<div class="cfg-section" id="inspector-tags"><div class="cfg-title">类型标签</div><div class="bot-tag-editor" id="cfg-tags">'+chips+'</div><div class="bot-tag-add"><select class="t" id="cfg-tag-type" aria-label="标签类型"><option value="role">角色</option><option value="style">风格</option><option value="skill">技能</option><option value="custom">自定义</option></select><input class="t" id="cfg-tag-label" maxlength="40" placeholder="例如：研究、简洁、代码" aria-label="标签名称"><button type="button" class="btn" id="cfg-tag-add">添加</button></div><div class="cfg-note">空间所属标签由组织快照派生；修改标签不会改变成员关系。</div></div>';
+  return '<div class="cfg-section" id="inspector-tags"><div class="cfg-title">类型标签</div><div class="bot-tag-editor" id="cfg-tags">'+chips+'</div><div class="bot-tag-add"><select class="t" id="cfg-tag-type" aria-label="标签类型"><option value="role">角色</option><option value="style">风格</option><option value="skill">技能</option><option value="custom">自定义</option></select><input class="t" id="cfg-tag-label" maxlength="40" placeholder="例如：研究、简洁、代码" aria-label="标签名称" aria-describedby="cfg-tag-status"><button type="button" class="btn" id="cfg-tag-add">添加</button></div><div class="cfg-note bot-tag-feedback" id="cfg-tag-status" role="status" aria-live="polite" hidden></div><div class="cfg-note">空间所属标签由组织快照派生；修改标签不会改变成员关系。</div></div>';
 }
 
 function renderConfig(){
@@ -3645,7 +3652,7 @@ function renderConfig(){
   var customModel = (!isKnownModel(b.model) && b.model !== 'custom') ? b.model : '';
   var live = botLive(b);
   var provider = providerForBot(b) || {};
-  window.OpenBotInspector.capture(p);
+  var inspectorView=window.OpenBotInspector.capture(p);
   p.innerHTML = screenWorkspaceHtml(b)
     + '<div class="cfg-section"><div class="cfg-title">基本信息</div>'
     + '<div class="cfg-row"><label class="f" for="cfg-name">名称</label><input class="t" id="cfg-name" value="'+esc(b.name)+'" maxlength="20"></div>'
@@ -3703,7 +3710,7 @@ function renderConfig(){
     + '<div class="del-confirm hidden" id="del-confirm"><span class="txt">确认删除？会话一起清掉，不可恢复。</span>'
     + '<button class="btn danger" id="del-yes">删除</button><button class="btn" id="del-no">取消</button></div></div>';
 
-  window.OpenBotInspector.mount(p,b,screenStateLabel(screenFor(b.id)),botHasAgent(b)?'API 可选':live?'已连接':'未连接');
+  window.OpenBotInspector.mount(p,b,screenStateLabel(screenFor(b.id)),botHasAgent(b)?'API 可选':live?'已连接':'未连接',inspectorView);
   window.OpenBotAvatars.revealSelection(p);
 
   Array.prototype.forEach.call(p.querySelectorAll('[data-tag-remove]'),function(button){
@@ -3712,16 +3719,31 @@ function renderConfig(){
       var index=parseInt(button.dataset.tagRemove,10);
       if (!Number.isFinite(index)) return;
       b.tags.splice(index,1); if (window.OpenBotScope) b.tags=window.OpenBotScope.normalizeTags(b.tags);
+      tagFeedback('');
       save(); renderConfig(); renderSidebar();
+      var input=$('#cfg-tag-label');if(input)input.focus();
     });
   });
   var addTag=$('#cfg-tag-add'),tagType=$('#cfg-tag-type'),tagLabel=$('#cfg-tag-label');
+  function tagFeedback(message){
+    var feedback=$('#cfg-tag-status');
+    if(feedback){feedback.textContent=message;feedback.hidden=!message;feedback.classList.toggle('error',Boolean(message));}
+    var input=$('#cfg-tag-label');
+    if(input){if(message)input.setAttribute('aria-invalid','true');else input.removeAttribute('aria-invalid');}
+  }
+  if(tagLabel)tagLabel.addEventListener('input',function(){tagFeedback('');});
+  if(tagType)tagType.addEventListener('change',function(){tagFeedback('');});
   if (addTag) addTag.addEventListener('click',function(){
     var label=tagLabel && tagLabel.value.trim(),type=tagType && tagType.value;
-    if (!label || ['role','style','skill','custom'].indexOf(type)<0){if(tagLabel)tagLabel.focus();return;}
-    if (!Array.isArray(b.tags)) b.tags=[];
-    b.tags.push({type:type,label:label});
-    if (window.OpenBotScope) b.tags=window.OpenBotScope.normalizeTags(b.tags);
+    if (!label || ['role','style','skill','custom'].indexOf(type)<0){tagFeedback('请输入标签名称');if(tagLabel)tagLabel.focus();return;}
+    var tags=window.OpenBotScope.normalizeTags(b.tags),tag=window.OpenBotScope.normalizeTags([{type:type,label:label}])[0];
+    if(!tag){tagFeedback('请输入标签名称');tagLabel.focus();return;}
+    if(tags.some(function(item){return item.type===tag.type&&item.label===tag.label;})){
+      tagFeedback('标签“'+tag.label+'”已存在');tagLabel.focus();return;
+    }
+    if(tags.length>=window.OpenBotScope.MAX_TAGS){tagFeedback('类型标签最多 '+window.OpenBotScope.MAX_TAGS+' 个');tagLabel.focus();return;}
+    b.tags=tags.concat([tag]);
+    tagLabel.value='';tagFeedback('');
     save(); renderConfig(); renderSidebar();
     var input=$('#cfg-tag-label');if(input)input.focus();
   });
@@ -6846,7 +6868,7 @@ function init(){
     }
     if (e.key === 'Escape' && $('#space-mode-menu') && !$('#space-mode-menu').classList.contains('hidden')){
       e.preventDefault();
-      closeSpaceModeMenu();
+      closeSpaceModeMenu(true);
       return;
     }
     if (e.key !== 'Escape') return;
