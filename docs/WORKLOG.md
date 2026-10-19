@@ -1103,3 +1103,7 @@ v22.22.3。两次被拦的启动不计作测试通过。
 - 完整回执docs/codex-parity-verification.json，原始证据同级native-mainline-evidence/20261019-codex-parity；独立安装审计最后补入回执。后续先读工作区OPENBOT-CURRENT，保持原生谱系与同一canonical覆盖，不能再从旧grok-bot-desktop整树搬renderer。
 
 独立安装终审18/18通过：canonical0.9.6唯一正式安装/有效app.openbot.desktop注册，9条launch-disabled历史记录单列；两个已完成0.9.5临时构建残留入口由root只注销注册，文件证据不删。实际mainPID5724/parent1/无args/debug，ASAR与候选逐字节一致；153个包内原始源码文件和12250个依赖文件摘要验证。两完整数据备份70/53文件manifest、旧App ZIP有效且哈希相符，旧bundle已在真实运行证后移除。原5Bot/8消息/全部原偏好和1凭据文件字节保持。初轮审计工具把Helper当main导致17/18，修collector只按ps真实可执行路径后18/18，不改变系统/产品。回执及可重跑脚本留E，内部证据不公开上传。
+
+## 2026-10-20：HISTORY-MEDIA 0.9.7 源码检查点
+
+基于当前已安装0.9.6/47f533与原生e8359e1在隔离同谱系work/native-history-media开发；不混入MOBILE-FILES/Android/Hub/其他右栏WIP。文字灰、视频红、图片蓝、音频紫；多模态同问答分段编码，悬停和可访问名称表达类型，保留Codex参考几何、位置和取消/快照逻辑。新renderer纯模块按fileView、taskId对应files和明确@已知文件分类；扩展名与既有查看器逐个对照，文字提词/普通URL/未引用空间文件不误标。来源仅元数据，不读文件、不请求网络、无新权限。新8项纯函数验证通过，实际UI/基线/包/安装随后验收，不以源码完成冒充已安装。

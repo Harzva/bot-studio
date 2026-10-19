@@ -10,10 +10,10 @@ const SHA = /^[a-f0-9]{64}$/;
 const COMMIT = /^[a-f0-9]{40}$/;
 const LIMIT = 8 * 1024 * 1024;
 const APPROVED = Object.freeze({
-  id: 'openbot-native-ui-20261019-codex-parity',
-  uiSourceCommit: '719f2d339fa1523c37d18ed28474585c3b64c14a',
+  id: 'openbot-native-ui-20261020-history-media',
+  uiSourceCommit: 'e8359e1482dc1712c104b4ef31d4b2c7ddfbf608',
   kernelSourceCommit: 'b421d7fe951be878a0dc5c36244b0ede1b35930d',
-  installedSourceSha256: '7f6a5584f4843727d1d61d3fcc6f84a607bfb0cc3d78ff031a845f6ad029d878'
+  installedSourceSha256: '47f533e4ea8abebe90536dfa0b70b3eaf19263297b071b168f9ebad8731d0b01'
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
@@ -32,7 +32,7 @@ const FILES = Object.freeze([
   'renderer/openbot-macos.css', 'renderer/openbot-markdown.js',
   'renderer/openbot-office.css', 'renderer/openbot-presence.js', 'renderer/openbot-produce-characters.js',
   'renderer/openbot-quiet-ui.css', 'renderer/openbot-settings.css',
-  'renderer/openbot-app-catalog.js',
+  'renderer/openbot-app-catalog.js', 'renderer/openbot-history-media.js',
   'renderer/assets/app-logos/telegram.svg',
   'renderer/assets/app-logos/weixin.svg',
   'renderer/assets/app-logos/feishu.png',
