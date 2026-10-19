@@ -1,0 +1,324 @@
+{
+  "schema": 1,
+  "checkpoint": "BOT-SETTINGS-ADVANCED-20261019",
+  "status": "verified-candidate-not-installed",
+  "version": "0.9.2",
+  "lineage": {
+    "uiBaseline": {
+      "ok": true,
+      "schema": 1,
+      "id": "openbot-native-ui-20261019-advanced-settings",
+      "uiSourceCommit": "96348b3afed224a8040a3f39a02157e953d82ffe",
+      "kernelSourceCommit": "b421d7fe951be878a0dc5c36244b0ede1b35930d",
+      "installedSourceSha256": "2433c187e5e66f464616ee209a97f8d3e20cc86d8f7f58e2e01e0e5904b8f407",
+      "protectedFiles": 35,
+      "inlineStyleBlocks": 1,
+      "protectedSha256": "58611f16992dddb17ee0d54196d399ebd5fc075aab3e1029f392e949efe162ca"
+    },
+    "sourceSha256": "280c176e2ed76f6a26224377cc3373e8fec61c7a01a87f70b9d5fc90eb94519f",
+    "codeCommit": "c43040b2627896fe86bf4d642c38b83f719a4152",
+    "sourceTree": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.2-native-ui",
+    "buildTree": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-settings-advanced"
+  },
+  "change": {
+    "base": "96348b3afed224a8040a3f39a02157e953d82ffe",
+    "basic": [
+      "name",
+      "appearance",
+      "model"
+    ],
+    "advanced": [
+      "connection",
+      "tools/permissions",
+      "Agent/Harness/execution location",
+      "persona",
+      "generation",
+      "browser",
+      "channels",
+      "delete"
+    ],
+    "state": "Per-Bot current-process memory only; restart collapsed, persisted configuration unchanged.",
+    "automaticReveal": "Opens advanced and child details, synchronizes ARIA/session and focuses actual control. First API setup without profiles targets the existing connection summary."
+  },
+  "uiBaselineReview": {
+    "id": "openbot-native-ui-20261019-advanced-settings",
+    "reviewedChangedFiles": [
+      "renderer/openbot-inspector.js",
+      "renderer/openbot-settings.css"
+    ],
+    "otherProtectedFilesUnchanged": 33,
+    "inlineStylesUnchanged": true,
+    "uiSourceCommitMeaning": "96348b3 is the clean starting point for this authorized UI refinement; it does not itself contain the new controls. Full final source/build SHA identifies delivered bytes.",
+    "protectedSha256": "58611f16992dddb17ee0d54196d399ebd5fc075aab3e1029f392e949efe162ca"
+  },
+  "release": {
+    "ok": true,
+    "version": "0.9.2",
+    "app": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-advanced/artifacts-r2-final/OpenBot-darwin-arm64/OpenBot.app",
+    "dmg": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-settings-advanced/dist/OpenBot-0.9.2-arm64.dmg",
+    "sourceSha256": "280c176e2ed76f6a26224377cc3373e8fec61c7a01a87f70b9d5fc90eb94519f",
+    "uiBaseline": {
+      "ok": true,
+      "schema": 1,
+      "id": "openbot-native-ui-20261019-advanced-settings",
+      "uiSourceCommit": "96348b3afed224a8040a3f39a02157e953d82ffe",
+      "kernelSourceCommit": "b421d7fe951be878a0dc5c36244b0ede1b35930d",
+      "installedSourceSha256": "2433c187e5e66f464616ee209a97f8d3e20cc86d8f7f58e2e01e0e5904b8f407",
+      "protectedFiles": 35,
+      "inlineStyleBlocks": 1,
+      "protectedSha256": "58611f16992dddb17ee0d54196d399ebd5fc075aab3e1029f392e949efe162ca"
+    },
+    "dependencyCount": 88,
+    "productionSha256": "455a8706bcc1a41f141e559821a3d1aa5c3fd21a172ae60d0eb90c517c74c5c2",
+    "dmgSha256": "5d22173463d4458fac74cc374a82b0c7f1c9b407961c6c32e518e45fbb77737d",
+    "signature": "ad-hoc; not notarized",
+    "builtAt": "2026-10-19T11:15:07.791Z",
+    "deliveryDmg": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-advanced/artifacts-r2-final/OpenBot-0.9.2-advanced-c43040b-arm64.dmg",
+    "deliverySha256": "5d22173463d4458fac74cc374a82b0c7f1c9b407961c6c32e518e45fbb77737d",
+    "deliveryMethod": "Verified hard link on same filesystem; build script replaces dist DMG atomically. This avoids a redundant full copy under low disk space."
+  },
+  "verification": {
+    "countsAreNotAdditive": true,
+    "checks": [
+      {
+        "command": [
+          "npm",
+          "test"
+        ],
+        "exitCode": 0,
+        "durationSeconds": 44.29,
+        "label": "core-final-r2",
+        "cwd": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.2-native-ui",
+        "log": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-advanced/core-final-r2.log",
+        "passed": 928,
+        "sourceRevision": "c43040b / final source280c176e"
+      },
+      {
+        "command": [
+          "npm",
+          "run",
+          "test:ui-baseline"
+        ],
+        "exitCode": 0,
+        "durationSeconds": 0.66,
+        "label": "guard",
+        "cwd": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.2-native-ui",
+        "log": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-advanced/guard.log",
+        "passed": 13,
+        "sourceRevision": "2eef0cc / source8f8ed0f2; UI resource hashes identical to final"
+      },
+      {
+        "command": [
+          "npm",
+          "run",
+          "test:permission-renderer"
+        ],
+        "exitCode": 0,
+        "durationSeconds": 11.302,
+        "label": "permission-source",
+        "cwd": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.2-native-ui",
+        "log": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-advanced/permission-source.log",
+        "passed": 5,
+        "sourceRevision": "2eef0cc / source8f8ed0f2; UI resource hashes identical to final"
+      },
+      {
+        "command": [
+          "npm",
+          "run",
+          "test:workbench"
+        ],
+        "exitCode": 0,
+        "durationSeconds": 18.204,
+        "label": "workbench-source",
+        "cwd": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.2-native-ui",
+        "log": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-advanced/workbench-source.log",
+        "passed": 22,
+        "sourceRevision": "2eef0cc / source8f8ed0f2; UI resource hashes identical to final"
+      },
+      {
+        "command": [
+          "npm",
+          "run",
+          "test:bot-names"
+        ],
+        "exitCode": 0,
+        "durationSeconds": 11.67,
+        "label": "names-source",
+        "cwd": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.2-native-ui",
+        "log": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-advanced/names-source.log",
+        "passed": 20,
+        "sourceRevision": "2eef0cc / source8f8ed0f2; UI resource hashes identical to final"
+      },
+      {
+        "command": [
+          "npm",
+          "run",
+          "test:bot-settings-advanced"
+        ],
+        "exitCode": 0,
+        "durationSeconds": 5.45,
+        "label": "advanced-source-final-r2",
+        "cwd": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.2-native-ui",
+        "log": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-advanced/advanced-source-final-r2.log",
+        "passed": 19,
+        "sourceRevision": "c43040b / final source280c176e"
+      },
+      {
+        "command": [
+          "npm",
+          "run",
+          "test:bot-settings-advanced",
+          "--",
+          "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-advanced/artifacts-r2-final/OpenBot-darwin-arm64/OpenBot.app"
+        ],
+        "exitCode": 0,
+        "durationSeconds": 11.095,
+        "label": "advanced-packaged-r2",
+        "cwd": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.2-native-ui",
+        "log": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-advanced/advanced-packaged-r2.log",
+        "passed": 19,
+        "sourceRevision": "c43040b / final source280c176e"
+      },
+      {
+        "command": [
+          "npm",
+          "run",
+          "test:workbench",
+          "--",
+          "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-advanced/artifacts-r2-final/OpenBot-darwin-arm64/OpenBot.app"
+        ],
+        "exitCode": 0,
+        "durationSeconds": 19.59,
+        "label": "workbench-packaged-r2",
+        "cwd": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.2-native-ui",
+        "log": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-advanced/workbench-packaged-r2.log",
+        "passed": 22,
+        "sourceRevision": "c43040b / final source280c176e"
+      },
+      {
+        "command": [
+          "npm",
+          "run",
+          "test:native-ui",
+          "--",
+          "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-advanced/artifacts/OpenBot-darwin-arm64/OpenBot.app"
+        ],
+        "exitCode": 0,
+        "durationSeconds": 26.558,
+        "label": "native-packaged",
+        "cwd": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.2-native-ui",
+        "log": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-advanced/native-packaged.log",
+        "passed": 24,
+        "sourceRevision": "2eef0cc / source8f8ed0f2; UI resource hashes identical to final"
+      },
+      {
+        "command": [
+          "npm",
+          "run",
+          "build:mac"
+        ],
+        "exitCode": 0,
+        "durationSeconds": 25.995,
+        "label": "build-mac-r2-retry",
+        "cwd": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-settings-advanced",
+        "log": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-advanced/build-mac-r2-retry.log",
+        "sourceRevision": "c43040b / final source280c176e"
+      },
+      {
+        "command": [
+          "npm",
+          "run",
+          "test:release"
+        ],
+        "exitCode": 0,
+        "durationSeconds": 4.017,
+        "label": "release-r2",
+        "cwd": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-settings-advanced",
+        "log": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-advanced/release-r2.log",
+        "sourceRevision": "c43040b / final source280c176e"
+      }
+    ],
+    "environment": {
+      "DEVELOPER_DIR": "/Library/Developer/CommandLineTools",
+      "node": "22.22.3",
+      "electron": "44.9.0",
+      "GROKBOT_BUILD_OUT": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-advanced/artifacts-r2-final",
+      "OPENBOT_ADVANCED_EVIDENCE": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-advanced/behavior-packaged-r2",
+      "OPENBOT_WORKBENCH_EVIDENCE": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-advanced/workbench-packaged-r2"
+    },
+    "advancedReceipt": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-advanced/behavior-packaged-r2/bot-settings-advanced-verification.json",
+    "workbenchReceipt": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-advanced/workbench-packaged-r2/workbench-verification.json",
+    "finalPackagedBuild": {
+      "scope": "desktop-source-v1",
+      "status": "manifest-recorded",
+      "sourceSha256": "280c176e2ed76f6a26224377cc3373e8fec61c7a01a87f70b9d5fc90eb94519f"
+    },
+    "modelRequests": 0,
+    "screenAllocations": 0,
+    "tasksDispatched": 0
+  },
+  "review": {
+    "code": "Independent explorer reviewed preserved DOM/event binding, capture/mount ordering, per-Bot memory, reveal/focus and three first-profile fallbacks; no reproducible unresolved P1/P2.",
+    "sourceVisual": "CX Luna reviewed light/dark 1440 and light1024 screenshots from real source Electron, preserving native structure and finding no visible clipping/overflow/regression.",
+    "packagedVisual": "CX Luna reviewed five real final-App captures: 1440 light basic, 1024 light/dark basic and advanced. Native three-column structure and compact settings preserved, no visible horizontal overflow, occlusion or old-UI regression. Advanced lower content scrolls vertically as expected; fixture status toast did not hide controls. Narrow secondary Bot description ellipsis remained inside its row.",
+    "limits": "Static visual review cannot prove every animation, hover or scroll state; real keyboard/persistence/geometry and cold restart checked separately.",
+    "detector": {
+      "exitCode": 2,
+      "warnings": 1,
+      "newFindings": 0,
+      "existingFinding": "Unchanged index.html h2 General -> h4 Connection heading level skip",
+      "output": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-advanced/impeccable-detect.json"
+    },
+    "packagedScreenshots": [
+      "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-advanced/behavior-packaged-r2/basic-light.png",
+      "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-advanced/behavior-packaged-r2/compact-basic-light.png",
+      "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-advanced/behavior-packaged-r2/compact-advanced-light.png",
+      "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-advanced/behavior-packaged-r2/compact-basic-dark.png",
+      "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-advanced/behavior-packaged-r2/compact-advanced-dark.png"
+    ]
+  },
+  "correctedRuns": [
+    {
+      "run": "behavior-source-initial",
+      "problem": "Test mouse center hit an existing hover rename button after eight groups.",
+      "correction": "Use real keyboard selection of Bot button; initial/intermediate receipts retained."
+    },
+    {
+      "run": "advanced-packaged",
+      "problem": "A stricter test required cfg-provider to exist even in a fixture without saved API profiles. It failed after first group.",
+      "correction": "Assert the actual connection section exists and is hidden; no production state was fabricated. 18-case first package run and final 19-case package run pass. This check also motivated the real missing-profile reveal fix."
+    },
+    {
+      "run": "build-mac-r2",
+      "problem": "Electron packager ENOSPC; even the runner JSON receipt write failed. Raw build log retained. A redundant first-DMG copy also hit ENOSPC; only its incomplete113704960-byte destination was removed.",
+      "correction": "Removed exactly three disposable source/staging directories with manifests matching this task SHA8f8ed0f2/280c176e; preserved source, user data, installed App, prior evidence, first candidate App and verified hard-linked first DMG. Retry passed25.995s. Cleanup evidence is temporary-build-cleanup.json; no user/project files removed."
+    }
+  ],
+  "supersededCandidate": {
+    "code": "2eef0cc82913d0f79c8da9f43691701164e0e84d",
+    "sourceSha256": "8f8ed0f24602f1d215a8bb8c2eaa27e8a8298bae6b224f1f6a7b5ccf606e669d",
+    "meaning": "First advanced-settings package; final c43040b includes initial API-profile reveal fix. First App/receipts retained; do not install in preference to final candidate."
+  },
+  "boundaries": {
+    "installedAppReplaced": false,
+    "installedAppStopped": false,
+    "productionNodeOrWeixinChanged": false,
+    "userDataChanged": false,
+    "androidOrHubChanged": false,
+    "paidModelsUsed": false,
+    "githubPushed": false,
+    "versionBumped": false,
+    "oldPaidOrLegacySuitesClaimedAsRetested": false
+  },
+  "handoff": {
+    "canonicalTree": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.2-native-ui",
+    "branch": "codex/0.9.2-native-ui",
+    "readFirst": [
+      "AGENTS.md",
+      "docs/mainline.md",
+      "docs/WORKLOG.md"
+    ],
+    "currentPointer": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/OPENBOT-CURRENT.md",
+    "next": "Continue from this mainline and guard. Candidate installation is separate; currently running user App still uses original installed build."
+  }
+}

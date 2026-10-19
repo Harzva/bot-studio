@@ -950,3 +950,13 @@ v22.22.3。两次被拦的启动不计作测试通过。
 - 首轮实际包release、原生UI24及工作区22通过。根增强高级控件存在性断言后发现fixture未配置profiles时根本不渲染cfg-provider，打包测试1项后失败；这是断言错误，按真实存在的连接section改验，原18/18通过，失败原件保留。
 - 此检查也暴露Agent主脑的首次API配置引导会找不到selector。三处API引导改用selector或连接summary的可见目标，再走统一reveal；不是添加假API配置。新增真实Agent夹具，实际UI设主Bot、贾维斯派单引导验证不执行任务，源码19/19通过。
 - 此小修改变index功能接线，inspector/styles受审摘要未变，守卫仍保护同一UI；重新冻结源码、独立输出r2实际包，不覆盖初轮候选或假称初轮已包含修复。最终验收以r2回执为准。
+
+
+## 2026-10-19：Bot 高级设置实际包验收完成（BOT-SETTINGS-ADVANCED，完成）
+
+- 最终代码冻结为c43040b2627896fe86bf4d642c38b83f719a4152，包含初次API配置缺selector时的可见连接summary引导。仍为0.9.2开发改进，未冒充正式发布。权威开发分支继续codex/0.9.2-native-ui；独立构建树native-settings-advanced固定此代码，文档提交后App源码摘要仍应完全相同。
+- 最终实际App sourceSha256=280c176e2ed76f6a26224377cc3373e8fec61c7a01a87f70b9d5fc90eb94519f，UI保护摘要58611f16…；DMG SHA256=5d22173463d4458fac74cc374a82b0c7f1c9b407961c6c32e518e45fbb77737d。交付同级native-mainline-evidence/20261019-advanced/artifacts-r2-final/OpenBot-0.9.2-advanced-c43040b-arm64.dmg，ad-hoc签名、未公证、未安装。为避免磁盘满重复复制，以同盘已核验硬链接保留；构建脚本对dist原子替换，不原地改写交付inode。
+- 最终core928/928、源码高级19/19、实际包高级19/19与工作区22项通过；守卫13/13、源码权限5/5/改名20项和首包原生UI24项单独记录，不把不同源码/包或重跑相加。实际包19项核对manifest-recorded/desktop-source-v1/sourceSha280c…，真实保存/冷重启与两种主脑引导都过，无模型/屏幕/任务。source/build/ASAR、88锁定生产依赖、UI基线、deep strict签名和DMG验收通过；源码及两树tracked状态干净。
+- CX Luna复核最终实际App五图：1440浅色基础区及1024浅/深基础/高级，未见原生布局回退、遮挡、越界或横向溢出；高级区下方正常纵向滚动，测试toast未遮控件。Bot数/名字/模型为自有夹具，不冒充用户真实状态。静态图的键盘/保存限制由19项行为验收另覆盖。
+- 构建r2首轮因ENOSPC失败，甚至runner JSON写失败；只保留原始log并另记failure回执，不编造成功。复制初包DMG的113704960字节半文件已删除；初包完整DMG另以哈希核验硬链接保留。仅清理3个manifest明确匹配本轮8f8e/280c源码的可重建临时snapshot/stage，原始记录temporary-build-cleanup.json；安装App、用户home、Git源码和历史证据未删。清出空间后重试25.995秒通过，最终产物重新验收，不交付截断文件。其余测试fixture修正见前段和完整JSON。
+- 完整机器回执docs/bot-settings-advanced-verification.json、设计规则DESIGN/quiet-ui/mainline与CHANGELOG已留档；原始证据同级native-mainline-evidence/20261019-advanced。安装App仍由原PID39879运行，未替换/退出；无生产Node/微信/手机/付费模型/GitHub变更。WorkBuddy Android/Hub/其他右栏WIP保留。后续Agent先读工作区OPENBOT-CURRENT.md和本主线AGENTS，再按UI守卫与真实App验收继续，不能从旧主树覆盖renderer。
