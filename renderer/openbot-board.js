@@ -9,11 +9,11 @@
   function resize(input){input.style.height='auto';var height=Math.min(120,Math.max(48,input.scrollHeight));input.style.height=height+'px';input.closest('.ob-board-panel').style.setProperty('--ob-draft-height',height+'px');}
   function create(bot){
     var el=document.createElement('article');el.className='ob-board-panel';el.dataset.botId=bot.id;
-    el.innerHTML='<header class="ob-board-panel-head" tabindex="0" aria-describedby="ob-canvas-help"><button type="button" class="ob-board-avatar"></button><div class="ob-board-identity"><h2></h2><span class="ob-board-presence"></span></div><button type="button" class="ob-board-launch">'+icon('monitor')+'</button><button type="button" class="ob-board-open">'+icon('external')+'</button></header>'
+    el.innerHTML='<header class="ob-board-panel-head" tabindex="0" aria-describedby="ob-canvas-help"><button type="button" class="ob-board-avatar"></button><div class="ob-board-identity"><h2>'+api.nameMarkup(bot)+'</h2><span class="ob-board-presence"></span></div><button type="button" class="ob-board-launch">'+icon('monitor')+'</button><button type="button" class="ob-board-open">'+icon('external')+'</button></header>'
       +'<section class="ob-board-stage"><img class="ob-board-screen" hidden><div class="ob-board-wait"><button type="button" class="ob-board-character"></button><p hidden></p></div><div class="ob-board-screen-bar" hidden><div><span class="ob-board-screen-title"></span><span class="ob-board-screen-meta"></span></div><button type="button" class="ob-board-takeover"></button><button type="button" class="ob-board-release" hidden>交还 Bot</button></div></section>'
       +'<section class="ob-board-chat"><div class="ob-board-transcript" role="region" tabindex="0"><div class="ob-board-history"></div><div class="ob-board-stream" hidden></div><div class="ob-board-tools"></div><p class="ob-board-notice" role="status" hidden></p></div><div class="ob-board-progress" role="status" hidden></div><form class="ob-board-composer"><textarea rows="2"></textarea><button type="submit" class="ob-board-send">'+icon('arrowUp')+'</button></form></section>';
     var q=function(s){return el.querySelector(s);};
-    var card={el:el,avatar:q('.ob-board-avatar'),name:q('h2'),presence:q('.ob-board-presence'),open:q('.ob-board-open'),stage:q('.ob-board-stage'),image:q('img'),wait:q('.ob-board-wait'),character:q('.ob-board-character'),welcome:q('.ob-board-wait p'),launch:q('.ob-board-launch'),screenBar:q('.ob-board-screen-bar'),screenTitle:q('.ob-board-screen-title'),screenMeta:q('.ob-board-screen-meta'),takeover:q('.ob-board-takeover'),release:q('.ob-board-release'),transcript:q('.ob-board-transcript'),history:q('.ob-board-history'),stream:q('.ob-board-stream'),tools:q('.ob-board-tools'),notice:q('.ob-board-notice'),progress:q('.ob-board-progress'),form:q('form'),input:q('textarea'),send:q('.ob-board-send'),historyKey:null,toolsKey:null,identityKey:null,pinned:true};
+    var card={el:el,avatar:q('.ob-board-avatar'),name:q('.bot-name-text'),rename:q('.bot-rename'),presence:q('.ob-board-presence'),open:q('.ob-board-open'),stage:q('.ob-board-stage'),image:q('img'),wait:q('.ob-board-wait'),character:q('.ob-board-character'),welcome:q('.ob-board-wait p'),launch:q('.ob-board-launch'),screenBar:q('.ob-board-screen-bar'),screenTitle:q('.ob-board-screen-title'),screenMeta:q('.ob-board-screen-meta'),takeover:q('.ob-board-takeover'),release:q('.ob-board-release'),transcript:q('.ob-board-transcript'),history:q('.ob-board-history'),stream:q('.ob-board-stream'),tools:q('.ob-board-tools'),notice:q('.ob-board-notice'),progress:q('.ob-board-progress'),form:q('form'),input:q('textarea'),send:q('.ob-board-send'),historyKey:null,toolsKey:null,identityKey:null,pinned:true};
     card.input.value=api.state().boardDrafts[bot.id] || '';
     card.input.addEventListener('input',function(){api.draft(bot.id,card.input.value);resize(card.input);syncSend(card,bot.id);});
     card.input.addEventListener('keydown',function(e){
@@ -28,6 +28,7 @@
     }
     card.form.addEventListener('submit',function(e){e.preventDefault();submit();});
     card.open.addEventListener('click',function(){api.open(bot.id,'chat');});
+    card.rename.addEventListener('click',function(){api.rename(bot.id,card.rename);});
     [card.avatar,card.character].forEach(function(button){button.addEventListener('click',function(){api.appearance(bot.id,button);});});
     card.launch.addEventListener('click',function(){api.open(bot.id,'space');});
     card.takeover.addEventListener('click',function(){api.control(bot.id,'open');});
@@ -53,6 +54,7 @@
       card.character.innerHTML=api.avatar(bot,'companion',presence.status);
     }
     text(card.name,bot.name);card.name.title=bot.name;
+    card.rename.setAttribute('aria-label','重命名 '+bot.name);
     card.el.setAttribute('aria-label',bot.name+' 的工作面板');
     card.el.querySelector('.ob-board-panel-head').setAttribute('aria-label','移动 '+bot.name+' 的窗口');
     text(card.presence,presence.label);

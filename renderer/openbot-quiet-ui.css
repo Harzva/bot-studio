@@ -14,6 +14,32 @@
 .bot-item .ob-avatar--list{width:32px;height:32px}
 .bot-item .bname{font-weight:500}
 .bot-item.active .bname{font-weight:600}
+/* Bot names are quiet labels until the user chooses to edit one. */
+.bot-item{position:relative}
+.bot-item>.bot-select{position:absolute;inset:0;width:100%;height:100%;padding:0;border:0;border-radius:inherit;background:transparent;cursor:pointer}
+.bot-item>.bot-select:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.bot-item>.ob-avatar,.bot-item>.avatar,.bot-item>.meta,.bot-item>.unread{pointer-events:none}
+.bot-item .bot-rename,.bot-item .bot-name-input{position:relative;z-index:1;pointer-events:auto}
+.bot-name{display:inline-flex;align-items:center;gap:2px;max-width:100%;min-width:0;height:20px;vertical-align:middle}
+.bot-name-text{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.bot-rename{display:inline-grid;place-items:center;flex:0 0 24px;width:24px;height:24px;margin-block:-2px;padding:5px;border:0;border-radius:5px;background:transparent;color:var(--text-3);opacity:0;pointer-events:none;cursor:pointer}
+.bot-rename .ob-icon{width:14px;height:14px;margin:0}
+:is(.bot-item,.header-identity,.ob-board-panel-head):is(:hover,:focus-within) .bot-rename{opacity:1;pointer-events:auto}
+.bot-rename:hover{background:var(--bg-hover);color:var(--text)}
+.bot-rename:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.bot-name.is-editing{width:100%}
+.bot-name.is-editing>.bot-name-text,.bot-name.is-editing>.bot-rename{display:none}
+.bot-name-input{width:100%;min-width:0;height:24px;box-sizing:border-box;margin-block:-2px;padding:1px 5px;border:1px solid var(--accent);border-radius:4px;background:var(--mac-control);color:var(--text);font:inherit;line-height:20px;caret-color:var(--accent)}
+.bot-name-input:focus{outline:1px solid var(--accent);outline-offset:-1px}
+.bot-name-input[aria-invalid="true"]{border-color:var(--danger);outline-color:var(--danger)}
+.bot-item .bname{overflow:visible}
+.bot-item .bot-name{display:flex}
+.bot-item:has(.is-editing) .meta{grid-template-columns:minmax(0,1fr)}
+.bot-item:has(.is-editing) .primary-mark,#bot-header .hd-name:has(.is-editing)>.primary-mark{display:none}
+#bot-header .hd-name>.primary-mark{flex-shrink:0;margin:0}
+.ob-board-identity h2:has(.bot-name){overflow:visible}
+.ob-board-identity .bot-name{display:flex}
+@media(hover:none),(pointer:coarse){.bot-rename{opacity:1;pointer-events:auto}}
 .side-navigation{display:flex;flex-direction:column;gap:2px;flex:0 0 auto;padding:12px 10px 16px}
 .side-navigation .side-action{margin:0;min-height:34px;width:100%;padding:7px 12px;font-weight:400;gap:9px}
 .side-navigation .side-action .ob-icon{margin:0}
@@ -24,9 +50,8 @@
 #bot-header .header-actions #btn-organize{padding:6px 9px}
 #bot-header #btn-more{display:grid;place-items:center;width:32px;height:32px;padding:6px}
 #bot-header .hd-sub{display:none}
-#bot-header .hd-name{white-space:nowrap}
+#bot-header .hd-name{display:flex;align-items:center;gap:6px;white-space:nowrap;overflow:visible}
 #bot-header .hd-identity{min-width:72px;max-width:240px;flex:0 1 auto}
-#bot-header .hd-name{overflow:hidden;text-overflow:ellipsis}
 .header-channels{display:flex;gap:6px;margin-left:6px}
 #bot-header .primary-mark{display:inline-flex;white-space:nowrap;border:0;background:transparent;padding:0 2px}
 #bot-header .jarvis-mode-badge{display:none}

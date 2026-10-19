@@ -92,7 +92,21 @@ async function shot(page,name){await page.waitForFunction(()=>!document.querySel
   check('Interleaved chunks stay in their own panel without replacing the editor',/alpha/.test(await panel('alpha').locator('.ob-board-stream').innerText()) && !/beta/.test(await panel('alpha').locator('.ob-board-stream').innerText()) && await input('beta').evaluate(e=>e===document.activeElement && e.selectionStart===3));
   await input('beta').press('Enter');check('Enter during generation preserves the next draft and does not stop',await input('beta').inputValue()==='下一条先留作草稿' && await page.evaluate(()=>window.__boardFixture.stops.length)===0);
   await shot(page,'02-concurrent-replies');
+  await clickPanel('beta','.bot-rename');await page.locator('.bot-name-input').fill('芽芽搭档');
+  await page.evaluate(()=>{const f=window.__boardFixture;f.events.state(structuredClone(f.state));});await page.waitForTimeout(100);
+  check('A runtime state push preserves an in-progress matrix name edit',await page.locator('.bot-name-input').evaluate(e=>document.activeElement===e&&e.value==='芽芽搭档'));
+  await page.locator('.bot-name-input').press('Enter');
+  await page.waitForFunction(()=>window.__boardFixture.state.bots.find(b=>b.id==='beta').name==='芽芽搭档');
+  check('Renaming a generating Bot preserves streams, next drafts and request ownership',await send('beta').getAttribute('data-busy')==='true' && await input('beta').inputValue()==='下一条先留作草稿' && await panel('beta').locator('.ob-board-stream').textContent()==='beta 正在回复' && await page.evaluate(()=>window.__boardFixture.stops.length===0&&window.__boardFixture.requests.length===2));
+  await clickPanel('beta','.bot-rename');await page.locator('.bot-name-input').fill('芽芽');await page.locator('.bot-name-input').press('Enter');
+  await page.waitForFunction(()=>window.__boardFixture.state.bots.find(b=>b.id==='beta').name==='芽芽');
   await clickPanel('beta','.ob-board-open');check('Expand opens the correct single Bot with its in-flight text',/芽芽/.test(await page.locator('#bot-header').innerText()) && /beta 正在回复/.test(await page.locator('#messages').innerText()));
+  for(const scope of ['#bot-header','#bot-list [data-id="beta"]']){
+    await page.locator(scope+' .bot-rename').focus();await page.keyboard.press('Enter');await page.locator('.bot-name-input').fill('暂时还在编辑');
+    await page.evaluate(()=>{const f=window.__boardFixture;f.events.state(structuredClone(f.state));});await page.waitForTimeout(100);
+    check('Background updates preserve focus and name drafts in '+scope,await page.locator('.bot-name-input').evaluate(e=>document.activeElement===e&&e.value==='暂时还在编辑'));
+    await page.locator('.bot-name-input').press('Escape');
+  }
   await page.click('#bot-list [data-id="alpha"]');await page.click('#bot-list [data-id="beta"]');
   await page.evaluate(()=>{const f=window.__boardFixture,r=f.requests[1];f.events.delta({id:r.streamId,botId:r.botId,text:'，继续生成'});});
   check('Switching Bots mid-stream restores a connected bubble with all chunks',/beta 正在回复，继续生成/.test(await page.locator('#messages .streaming').innerText()));

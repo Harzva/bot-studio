@@ -1027,6 +1027,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
 </div>
 
 <div id="toast" role="status" aria-live="polite"></div>
+<span id="bot-name-help" class="ob-canvas-sr">名称最多 20 个字符。Enter 保存，Esc 取消；点击其他位置也会保存。名称不能为空。</span>
 
 <script src="../src/context.js"></script>
 <script src="../src/delegation-graph.js"></script>
@@ -1244,7 +1245,7 @@ function refreshPresence(){
     var p = presenceFor(id);
     var avatar = el.querySelector('.ob-avatar');
     if (avatar){ avatar.dataset.presence = p.status; avatar.title = p.label; window.OpenBotAvatars.setExpression(avatar,p.status); }
-    if (el.classList.contains('bot-item')) el.setAttribute('aria-label', '切换到 '+((botById(id)||{}).name || '')+'，'+p.label);
+    if (el.classList.contains('bot-item')) el.querySelector('.bot-select').setAttribute('aria-label', '切换到 '+((botById(id)||{}).name || '')+'，'+p.label);
   });
   var drawer = $('#org-drawer');
   if (!drawer || drawer.classList.contains('hidden') || (orgTab !== 'office' && orgTab !== 'bots')) return;
@@ -1983,8 +1984,80 @@ function flush(){
   return persistSnapshot(snapshot());
 }
 
+/* Names are presentation only: the stable Bot ID owns conversations and work. */
+var botNameEdit = null;
+function botNameMarkup(b){
+  return '<span class="bot-name" data-bot-name="'+esc(b.id)+'"><span class="bot-name-text" title="'+esc(b.name)+'">'+esc(b.name)+'</span><button type="button" class="bot-rename" title="重命名" aria-label="重命名 '+esc(b.name)+'">'+window.OpenBotIcons.svg('pencil')+'</button></span>';
+}
+function renameBot(id, value){
+  var b = botById(id), name = String(value || '').trim();
+  if (!b || !name || name.length > 20) return false;
+  b.name = name;
+  // Update labels in place: never replace a composer or a running conversation.
+  document.querySelectorAll('[data-bot-name]').forEach(function(el){
+    if (el.dataset.botName !== id) return;
+    var label = el.querySelector('.bot-name-text');
+    label.textContent = name; label.title = name;
+    el.querySelector('.bot-rename').setAttribute('aria-label', '重命名 '+name);
+  });
+  if (id === state.activeId){
+    var field = $('#cfg-name'); if (field && document.activeElement !== field) field.value = name;
+    var avatar = $('#btn-avatar'); if (avatar) avatar.setAttribute('aria-label', '更换 '+name+' 的形象');
+  }
+  refreshPresence(); refreshBoard();
+  // These views contain no unsubmitted editors; other tabs read names on opening.
+  if (['bots','office','companion'].indexOf(orgTab) >= 0) renderOrgDrawer();
+  flush().then(function(result){
+    if (result && result.ok === false) throw new Error('Name persistence failed');
+  }).catch(function(){ toast('名称尚未保存，请重新编辑名称并按 Enter 重试'); });
+  return true;
+}
+function startBotRename(id, anchor){
+  var b = botById(id), host = anchor && anchor.closest('[data-bot-name]');
+  if (!b || !host) return;
+  if (botNameEdit) botNameEdit.finish(true, false);
+  var input = document.createElement('input');
+  input.className = 'bot-name-input'; input.type = 'text'; input.maxLength = 20;
+  input.value = b.name; input.setAttribute('aria-label', 'Bot 名称');
+  input.setAttribute('aria-describedby', 'bot-name-help'); input.autocomplete = 'off';
+  input.spellcheck = false;
+  var composing = false, finished = false;
+  function finish(commit, restoreFocus){
+    if (finished) return;
+    var valid = !!input.value.trim() && input.value.trim().length <= 20;
+    if (commit && !valid && restoreFocus){
+      input.setAttribute('aria-invalid','true');
+      toast('请输入 1–20 个字符的名称'); input.focus(); return;
+    }
+    finished = true; botNameEdit = null;
+    if (commit && valid) renameBot(id,input.value);
+    else if (commit && !valid) toast('名称不能为空，已保留原名称');
+    host.classList.remove('is-editing'); input.remove();
+    if (restoreFocus && anchor.isConnected) anchor.focus({preventScroll:true});
+  }
+  botNameEdit = {input:input,finish:finish};
+  host.classList.add('is-editing'); host.appendChild(input);
+  input.addEventListener('compositionstart',function(){composing=true;});
+  input.addEventListener('compositionend',function(){composing=false;});
+  input.addEventListener('input',function(){input.removeAttribute('aria-invalid');});
+  input.addEventListener('keydown',function(e){
+    e.stopPropagation();
+    if (composing || e.isComposing || e.keyCode===229) return;
+    if (e.key==='Enter' || e.key==='Escape'){e.preventDefault();finish(e.key==='Enter',true);}
+  });
+  input.addEventListener('blur',function(){finish(true,false);});
+  input.focus({preventScroll:true}); input.select();
+}
+function bindBotNames(container){
+  container.querySelectorAll('.bot-rename').forEach(function(button){
+    button.addEventListener('click',function(e){e.stopPropagation();startBotRename(button.closest('[data-bot-name]').dataset.botName,button);});
+  });
+}
+
 /* ---------- 侧栏 ---------- */
 function renderSidebar(){
+  // Background task updates must not interrupt an in-progress name/IME edit.
+  if (botNameEdit && $('#bot-list').contains(botNameEdit.input)) return;
   var bots = state.bots.slice().sort(function(a,b){
     if (a.id === state.primaryBotId) return -1;
     if (b.id === state.primaryBotId) return 1;
@@ -2006,9 +2079,9 @@ function renderSidebar(){
       ? window.OpenBotAvatars.markup(b.avatar, safeColor(b.color), { size:'list', active:b.id===state.activeId })
       : '<div class="avatar" style="background:'+safeColor(b.color)+'">'+esc(initial(b.name))+'</div>';
     var primary = b.id === state.primaryBotId ? '<span class="primary-mark">主 bot</span>' : '';
-    return '<div class="'+cls+'" data-id="'+esc(b.id)+'" role="button" tabindex="0" aria-label="切换到 '+esc(b.name)+'">'
-      + avatar
-      + '<div class="meta"><div class="bname">'+esc(b.name)+'</div>'+(primary?'<span class="primary-mark">主 bot</span>':'')+'<div class="bsub">'+esc(sub)+'</div></div>'
+    return '<div class="'+cls+'" data-id="'+esc(b.id)+'">'
+      + '<button type="button" class="bot-select" aria-label="切换到 '+esc(b.name)+'"></button>'+avatar
+      + '<div class="meta"><div class="bname">'+botNameMarkup(b)+'</div>'+(primary?'<span class="primary-mark">主 bot</span>':'')+'<div class="bsub">'+esc(sub)+'</div></div>'
       + dot
       + '</div>';
   }).join('');
@@ -2023,19 +2096,15 @@ function renderSidebar(){
   var list = $('#bot-list');
   list.innerHTML = html;
   Array.prototype.forEach.call(list.querySelectorAll('.bot-item'), function(el){
-    el.addEventListener('click', function(){
+    el.querySelector('.bot-select').addEventListener('click', function(){
       if (state.view !== 'board' && state.orgMinimal && state.primaryBotId && el.dataset.id !== state.primaryBotId){ openOrgDrawer(); return; }
       state.activeId = el.dataset.id;
       unread[el.dataset.id] = 0;
       renderAll();
       if (state.view === 'board') window.OpenBotBoard.focusBot(el.dataset.id);
     });
-    el.addEventListener('keydown', function(e){
-      if (e.key !== 'Enter' && e.key !== ' ') return;
-      e.preventDefault();
-      el.click();
-    });
   });
+  bindBotNames(list);
   var workButton = list.querySelector('[data-open-jarvis-work]');
   if (workButton) workButton.addEventListener('click', function(){ openOrgDrawer(); });
   refreshPresence();
@@ -2058,6 +2127,7 @@ function setMoreMenu(open, focusFirst){
 }
 
 function renderHeader(){
+  if (botNameEdit && $('#bot-header').contains(botNameEdit.input)) return;
   moreMenuOpen = false;
   var b = activeBot();
   var tgs = tgStatus(b);
@@ -2079,7 +2149,7 @@ function renderHeader(){
   }
   $('#bot-header').innerHTML =
     '<div class="header-identity"><button type="button" id="btn-avatar" title="更换形象" aria-label="更换 '+esc(b.name)+' 的形象">'+headerAvatar+'</button>'
-    + '<div class="hd-identity"><div class="hd-name" title="'+esc(state.view === 'board' ? 'Bot 矩阵' : b.name)+'">'+(state.view === 'board' ? 'Bot 矩阵' : esc(b.name)+(b.id===state.primaryBotId?'<span class="primary-mark">主 bot</span>':''))+'</div>'
+    + '<div class="hd-identity"><div class="hd-name">'+(state.view === 'board' ? 'Bot 矩阵' : botNameMarkup(b)+(b.id===state.primaryBotId?'<span class="primary-mark">主 bot</span>':''))+'</div>'
     + '<span class="badge'+(live?' ok':'')+'" id="llm-badge" title="'+(live?'真实模型调用已就绪':'点「设置」填入 API Key')+'">'+esc(badgeTxt)+'</span></div></div>'
     + '<div class="view-switch" role="group" aria-label="视图"><button class="view-tab'+(state.view==='chat'?' on':'')+'" data-view="chat" aria-pressed="'+(state.view==='chat')+'">聊天</button><button class="view-tab'+(state.view==='space'?' on':'')+'" data-view="space" aria-pressed="'+(state.view==='space')+'">空间</button><button class="view-tab'+(state.view==='board'?' on':'')+'" data-view="board" aria-pressed="'+(state.view==='board')+'">矩阵</button></div>'
     + '<div class="header-actions"><div class="header-channels">'+badges+'</div>'
@@ -2094,6 +2164,7 @@ function renderHeader(){
     + '<button class="more-item" id="toggle-config" role="menuitem">'+(state.configOpen?'收起高级设置':'高级设置')+'</button>'
     + '</div></div></div>';
   $('#btn-avatar').addEventListener('click', function(){ openBotAppearance(b.id, this); });
+  bindBotNames($('#bot-header'));
   $('#btn-more').addEventListener('click', function(){ setMoreMenu(!moreMenuOpen, true); });
   $('#btn-more').addEventListener('keydown', function(e){
     if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' '){
@@ -3118,8 +3189,14 @@ function renderConfig(){
   window.OpenBotInspector.mount(p,b,screenStateLabel(screenFor(b.id)),botHasAgent(b)?'API 可选':live?'已连接':'未连接');
   window.OpenBotAvatars.revealSelection(p);
 
-  $('#cfg-name').addEventListener('input', function(e){
-    b.name = e.target.value; save(); renderSidebar(); renderHeader();
+  $('#cfg-name').addEventListener('change', function(e){
+    if (!renameBot(b.id,e.target.value)) toast('请输入 1–20 个字符的名称');
+    e.target.value = (botById(b.id) || b).name;
+  });
+  $('#cfg-name').addEventListener('keydown', function(e){
+    if (e.isComposing || e.keyCode===229) return;
+    if (e.key==='Enter'){e.preventDefault();this.blur();}
+    if (e.key==='Escape'){e.preventDefault();e.stopPropagation();this.value=(botById(b.id) || b).name;this.blur();}
   });
   var modelSel = $('#cfg-model');
   if (modelSel) modelSel.addEventListener('change', function(e){
@@ -5583,7 +5660,7 @@ function init(){
   window.OpenBotBoard.init({
     state:function(){return state;},pending:pendingFor,presence:presenceFor,screen:screenFor,
     avatar:function(b,size,pose){return window.OpenBotAvatars.markup(b.avatar,safeColor(b.color),{size:size,pose:pose});},
-    appearance:openBotAppearance,
+    appearance:openBotAppearance, nameMarkup:botNameMarkup, rename:startBotRename,
     notice:function(id){return boardNotices[id] || '';},
     toolsKey:function(id){return JSON.stringify([toolApprovalsByBot[id],toolEventsByBot[id],state.showToolDetails,state.showProgress]);},
     tools:appendToolUi,send:sendBotMessage,stop:function(id){stopStreamingFor(id,false);},
