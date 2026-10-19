@@ -110,3 +110,40 @@
   color: var(--text);
   outline: none;
 }
+
+/* ---------- 拖拽：换组 / 调组顺序 ----------
+   提示只用两种形状：整块高亮（丢进这个组）和一条线（插到这个位置）。
+   不给「拖动中的幽灵」——条目够小，跟着光标跑反而看不清落在哪。 */
+.bot-item, .bot-group-head { cursor: grab; }
+.bot-item[data-nodrag] { cursor: pointer; }
+
+body.sidebar-dragging { cursor: grabbing; }
+body.sidebar-dragging .bot-item, body.sidebar-dragging .bot-group-head { cursor: grabbing; }
+
+/* 拖动中的源：还留在原位（它没动，只是被拖着），淡一点表示「这是被拿起来的那个」 */
+#bot-list.drag-bot .bot-item.drag-src,
+#bot-list.drag-group .bot-group.drag-src { opacity: .45; }
+
+/* 落点：整块高亮 */
+#bot-list.drag-bot .bot-group.drop-here,
+#bot-list.drag-bot .bot-ungrouped.drop-here,
+#bot-list.drag-bot .bot-drop-strip.drop-here {
+  background: var(--bg-active);
+  box-shadow: inset 0 0 0 1px var(--accent);
+  border-radius: 7px;
+}
+#bot-list.drag-bot .bot-group.drop-here .bot-group-head { color: var(--text); }
+
+/* 「移出分组」的落点条：只在拖机器人时出现，平时不占位 */
+.bot-drop-strip { display: none; margin: 4px 0 2px; padding: 7px 10px; border: 1px dashed var(--border); border-radius: 7px;
+  font-size: 11px; color: var(--text-3); text-align: center; }
+#bot-list.drag-bot .bot-drop-strip { display: block; }
+
+/* 组顺序的落点线 */
+.dnd-gap {
+  height: 2px;
+  margin: 2px 6px;
+  border-radius: 1px;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+}

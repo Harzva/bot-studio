@@ -1767,8 +1767,12 @@ function botItemHtml(b){
   var avatar = window.OpenBotAvatars
     ? window.OpenBotAvatars.markup(b.avatar, safeColor(b.color), { size:'list', active:b.id===state.activeId })
     : '<div class="avatar" style="background:'+safeColor(b.color)+'">'+esc(initial(b.name))+'</div>';
-  var primary = b.id === state.primaryBotId ? '<span class="primary-mark">主 bot</span>' : '';
-  return '<div class="'+cls+'" data-id="'+esc(b.id)+'" role="button" tabindex="0" aria-label="切换到 '+esc(b.name)+'">'
+  var primary = b.id === state.primaryBotId;
+  // 主 bot 不参与分组，所以也拖不动：不给一个拖了没反应的假手势，直接把原因写在 title 上。
+  var dragAttr = primary
+    ? ' data-nodrag="1" title="主 bot 常驻最上面，不参与分组"'
+    : ' draggable="false"';
+  return '<div class="'+cls+'" data-id="'+esc(b.id)+'" role="button" tabindex="0" aria-label="切换到 '+esc(b.name)+'"'+dragAttr+'>'
     + avatar
     + '<div class="meta"><div class="bname">'+esc(b.name)+'</div>'+(primary?'<span class="primary-mark">主 bot</span>':'')+'<div class="bsub">'+esc(sub)+'</div></div>'
     + dot
@@ -1789,7 +1793,7 @@ function groupSectionHtml(sec){
   var body = sec.bots.length
     ? sec.bots.map(botItemHtml).join('')
     : '<div class="bot-group-empty">空的。设置 → 基本信息 → 分组</div>';
-  return '<div class="bot-group'+(sec.collapsed?' collapsed':'')+'" data-gid="'+esc(sec.id)+'">'
+  return '<div class="bot-group'+(sec.collapsed?' collapsed':'')+'" data-gid="'+esc(sec.id)+'" data-drop="group">'
     + '<div class="bot-group-head" data-gid="'+esc(sec.id)+'" role="button" tabindex="0" aria-expanded="'+(sec.collapsed?'false':'true')+'" aria-label="分组 '+esc(sec.name)+'，'+esc(sec.bots.length)+' 个机器人">'
     + '<svg class="gchev" viewBox="0 0 12 12" aria-hidden="true"><path d="M4.5 2.5 8 6l-3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>'
     + name
@@ -1813,10 +1817,18 @@ function renderSidebar(){
   var html = sections.map(function(sec){
     if (sec.kind === 'primary') return botItemHtml(sec.bot);
     if (sec.kind === 'ungrouped') {
-      return (sec.labeled ? '<div class="bot-group-label">未分组</div>' : '') + sec.bots.map(botItemHtml).join('');
+      // 未分组这段本身就是「拖出去」的落点。有没有标题都包一层，拖拽才有地方接。
+      return '<div class="bot-ungrouped" data-drop="ungrouped">'
+        + (sec.labeled ? '<div class="bot-group-label">未分组</div>' : '')
+        + sec.bots.map(botItemHtml).join('')
+        + '</div>';
     }
     return groupSectionHtml(sec);
   }).join('');
+  // 全部机器人都在组里时，未分组那段不存在 —— 拖动时补一条落点，否则没法拖出来。
+  if (state.groups.length) {
+    html += '<div class="bot-drop-strip" data-drop="ungrouped" aria-hidden="true">拖到这里 = 移出分组</div>';
+  }
   var list = $('#bot-list');
   list.innerHTML = html;
 
@@ -1825,6 +1837,8 @@ function renderSidebar(){
 
   Array.prototype.forEach.call(list.querySelectorAll('.bot-item'), function(el){
     el.addEventListener('click', function(){
+      // 刚拖完的那一次点击不算「切换机器人」，否则松手就顺手换了对话。
+      if (dndJustEnded()) return;
       if (state.view !== 'board' && state.orgMinimal && state.primaryBotId && el.dataset.id !== state.primaryBotId){ openOrgDrawer(); return; }
       // 在贾维斯里换人 = 离开贾维斯再换，不然「只剩主 bot」就名不副实。
       if (jarvisOn() && el.dataset.id !== state.activeId) state.jarvis = { active:false };
@@ -1838,11 +1852,15 @@ function renderSidebar(){
       e.preventDefault();
       el.click();
     });
+    if (el.dataset.nodrag) return;
+    el.addEventListener('pointerdown', function(e){
+      if (dndBegin(e, 'bot', el.dataset.id)) dnd.el = el;
+    });
   });
 
   // 组头：点一下折叠/展开。改名输入框和「重命名 / 删除」不触发折叠。
   Array.prototype.forEach.call(list.querySelectorAll('.bot-group-head'), function(head){
-    function toggle(){ toggleGroup(head.dataset.gid); }
+    function toggle(){ if (dndJustEnded()) return; toggleGroup(head.dataset.gid); }
     head.addEventListener('click', function(e){
       if (e.target.closest('.group-act') || e.target.closest('.group-name-input')) return;
       toggle();
@@ -1852,6 +1870,10 @@ function renderSidebar(){
       if (e.key !== 'Enter' && e.key !== ' ') return;
       e.preventDefault();
       toggle();
+    });
+    // 拖组头 = 调组顺序（不是折叠）。移动超过 5px 才算拖，否则仍然是一次点击。
+    head.addEventListener('pointerdown', function(e){
+      if (dndBegin(e, 'group', head.dataset.gid)) dnd.el = head.closest('.bot-group');
     });
   });
 
@@ -1876,6 +1898,145 @@ function renderSidebar(){
   }
 
   refreshPresence();
+}
+
+/* ---------- 侧栏拖拽：只做两件事（换组 / 调组顺序） ----------
+   用指针事件而不是 HTML5 DnD：拖拽中要能知道落在哪儿、要能中途取消，pointer 更可控。
+   触摸不参与（会和滚动抢手势）：手机上仍然走配置面板换组，这是取舍不是漏做。
+   判定全在 src/sidebar-groups.js，这里只负责「拖到哪儿、画什么提示、落地后写什么」。 */
+var dnd = null;
+var dndEndAt = 0;
+var dndHintEl = null;
+
+function dndJustEnded(){ return Date.now() < dndEndAt; }
+
+function dndBegin(e, kind, id){
+  if (dnd) return false;
+  if (e.pointerType && e.pointerType !== 'mouse') return false;
+  if (typeof e.button === 'number' && e.button !== 0) return false;
+  if (e.target.closest('button, input, .group-act, .group-name-input')) return false;
+  if (!window.OpenBotSidebarGroups) return false;
+  dnd = { kind:kind, id:id, x:e.clientX, y:e.clientY, active:false, target:null, el:null, heads:null, index:0, gap:null, gapAt:-1 };
+  return true;
+}
+
+// 光标下面是哪个落点。跳过源元素本身（它还压在光标底下），也跳过组头的操作按钮。
+function dndTargetAt(list, x, y){
+  var hits = document.elementsFromPoint(x, y) || [];
+  for (var i = 0; i < hits.length; i++){
+    var el = hits[i];
+    if (!list.contains(el)) continue;
+    if (dnd.el && (el === dnd.el || dnd.el.contains(el))) continue;
+    var zone = el.closest ? el.closest('[data-drop]') : null;
+    if (!zone || !list.contains(zone)) continue;
+    return zone.dataset.drop === 'group'
+      ? { kind:'group', gid: zone.dataset.gid, el: zone }
+      : { kind:'ungrouped', el: zone };
+  }
+  return null;
+}
+
+function dndPaint(target){
+  if (dndHintEl) dndHintEl.classList.remove('drop-here');
+  dndHintEl = target ? target.el : null;
+  if (dndHintEl) dndHintEl.classList.add('drop-here');
+}
+
+// 组顺序的落点线：插在「其余组」里的第 index 个前面。坐标在拖动开始时已经量好，
+// 不再每次重算 —— 插入这条线本身会挪动布局，边拖边量会让落点在两格之间来回跳。
+function dndGap(list){
+  if (!dnd.gap){
+    dnd.gap = document.createElement('div');
+    dnd.gap.className = 'dnd-gap';
+    dnd.gap.setAttribute('aria-hidden', 'true');
+  }
+  if (dnd.gapAt === dnd.index && dnd.gap.parentNode === list) return;
+  var others = [];
+  Array.prototype.forEach.call(list.children, function(el){
+    if (el.classList && el.classList.contains('bot-group') && el.dataset.gid !== dnd.id) others.push(el);
+  });
+  var at = others[dnd.index] || null;
+  if (at) list.insertBefore(dnd.gap, at); else list.appendChild(dnd.gap);
+  dnd.gapAt = dnd.index;
+}
+
+function dndMove(e){
+  if (!dnd) return;
+  var list = $('#bot-list');
+  if (!list){ dndCleanup(); return; }
+  if (!dnd.active){
+    if (Math.abs(e.clientX - dnd.x) < 5 && Math.abs(e.clientY - dnd.y) < 5) return;
+    dnd.active = true;
+    document.body.classList.add('sidebar-dragging');
+    list.classList.add('drag-' + dnd.kind);
+    if (dnd.el) dnd.el.classList.add('drag-src');
+    if (dnd.kind === 'group'){
+      dnd.heads = [];
+      Array.prototype.forEach.call(list.querySelectorAll('.bot-group'), function(el){
+        if (el.dataset.gid === dnd.id) return;
+        var r = el.getBoundingClientRect();
+        dnd.heads.push({ id: el.dataset.gid, top: r.top, bottom: r.bottom });
+      });
+    }
+  }
+  if (dnd.kind === 'group'){
+    dnd.index = window.OpenBotSidebarGroups.dropIndex(dnd.heads, e.clientY);
+    dndGap(list);
+    return;
+  }
+  dnd.target = dndTargetAt(list, e.clientX, e.clientY);
+  dndPaint(dnd.target);
+}
+
+function dndCleanup(){
+  if (dnd){
+    if (dnd.gap && dnd.gap.parentNode) dnd.gap.parentNode.removeChild(dnd.gap);
+    if (dnd.el) dnd.el.classList.remove('drag-src');
+  }
+  if (dndHintEl) dndHintEl.classList.remove('drop-here');
+  dndHintEl = null;
+  var list = $('#bot-list');
+  if (list) list.classList.remove('drag-bot', 'drag-group');
+  document.body.classList.remove('sidebar-dragging');
+  dnd = null;
+}
+
+function dndEnd(){
+  var st = dnd;
+  dndCleanup();
+  if (!st || !st.active) return;      // 没动过 = 就是一次普通点击
+  dndEndAt = Date.now() + 250;        // 紧跟着的 click 不算点击
+  var G = window.OpenBotSidebarGroups;
+  if (!G) return;
+
+  if (st.kind === 'bot'){
+    if (!st.target) return;           // 丢在空白处：什么都不做，也不假装成功
+    var gid = st.target.kind === 'group' ? st.target.gid : null;
+    var r = G.moveBot(state.bots, { botId:st.id, groupId:gid, groups:state.groups, primaryBotId:state.primaryBotId });
+    if (!r.ok){ toast(r.message); return; }
+    if (!r.changed) return;
+    var b = botById(st.id);
+    if (!b) return;
+    // 就地改，不换对象：正在跑的那轮回复可能还握着这个 bot 的引用。
+    b.groupId = r.groupId;
+    if (r.groupId){
+      // 拖进一个收着的组，用户看不到结果 —— 顺手展开，别让人以为没成。
+      var g = (state.groups || []).filter(function(x){ return x.id === r.groupId; })[0];
+      if (g && g.collapsed) state.groups = G.setCollapsed(state.groups, r.groupId, false);
+    }
+    save();
+    renderSidebar();
+    var name = r.groupId ? ((state.groups || []).filter(function(x){ return x.id === r.groupId; })[0] || {}).name : '';
+    toast(r.groupId ? '已移到「' + name + '」' : '已移出分组');
+    return;
+  }
+
+  var rg = G.moveGroup(state.groups, st.id, st.index);
+  if (!rg.ok){ toast(rg.message); return; }
+  if (!rg.changed) return;
+  state.groups = rg.groups;
+  save();
+  renderSidebar();
 }
 
 /* ---------- 分组：只是侧栏的容器，删组不删机器人 ---------- */
@@ -5142,6 +5303,11 @@ function init(){
     tab.addEventListener('click', function(){ orgTab = tab.dataset.orgTab || 'bots'; renderOrgDrawer(); if (orgTab === 'audit') loadAudit(); });
   });
   document.addEventListener('click', onCompanionClick);
+  // 侧栏拖拽只挂一次（列表是重画的，挂在 document 上不会被重画带走）
+  document.addEventListener('pointermove', dndMove);
+  document.addEventListener('pointerup', dndEnd);
+  document.addEventListener('pointercancel', dndCleanup);
+  window.addEventListener('blur', dndCleanup);
   $('#org-body').addEventListener('pointermove', onCompanionPointer);
   $('#org-body').addEventListener('pointerout', resetCompanionPointer);
   $('#org-body').addEventListener('click', function(e){

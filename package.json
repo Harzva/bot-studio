@@ -28,6 +28,7 @@
     "test:usage": "node test/usage.e2e.js",
     "test:onboarding": "node test/onboarding.e2e.js",
     "test:groups": "node test/sidebar-groups.e2e.js",
+    "test:drag": "node test/sidebar-drag.e2e.js",
     "test:mobile": "node test/mobile-first-screen.e2e.js",
     "test:console": "node test/primary-console.e2e.js",
     "test:degrade": "node test/degradation.e2e.js",
