@@ -30,6 +30,10 @@
   var memoryUi = { open:false, editor:null, access:null };
   var view = 'chat';
   var chartController = null;
+  var dashboardController = null;
+  var dashboardSnapshot = null;
+  var dashboardQuery = null;
+  var dashboardEpoch = 0;
   var dom = Object.create(null);
   var unsubscribe = null;
   // The scoped conversation surface can temporarily leave the modal and live
@@ -244,6 +248,10 @@
     if (chartController && typeof chartController.destroy === 'function') chartController.destroy();
     chartController = null;
   }
+  function destroyDashboard(){
+    if (dashboardController && typeof dashboardController.destroy === 'function') dashboardController.destroy();
+    dashboardController = null;
+  }
   function openSpaceFromChart(target){
     var space = target && spaceById(target.spaceId);
     if (!space) return;
@@ -263,8 +271,53 @@
     closeDialog();
     if (typeof callback === 'function') setTimeout(function(){ callback(idFor(botId)); }, 0);
   }
+  function openDashboardFromChart(target){
+    var botId = target && target.botId ? idFor(target.botId) : '';
+    dashboardQuery = {};
+    if (target && target.view) dashboardQuery.view = target.view;
+    if (botId) dashboardQuery.botId = botId;
+    view = 'dashboard';
+    showCreate = false;
+    viewEpoch++;
+    stateEpoch++;
+    syncViewSwitch();
+    renderMain();
+    loadDashboardSnapshot(lifeEpoch);
+  }
+  function openBotFromDashboard(botId){
+    var callback = onOpenBot;
+    closeDialog();
+    if (typeof callback === 'function') setTimeout(function(){ callback(idFor(botId)); }, 0);
+  }
+  function selectDashboardBot(botId){
+    var id = idFor(botId);
+    if (!id || view !== 'dashboard') return;
+    dashboardQuery = { botId:id };
+    loadDashboardSnapshot(lifeEpoch);
+  }
+  function openSpaceFromDashboard(target){
+    var spaceId = target && idFor(target.spaceId);
+    if (!spaceId) return;
+    // Dashboard rows are backed by the new snapshot and deliberately do not
+    // hydrate the ordinary organization model. Switching to a conversation
+    // is an explicit user action, so it is the point where the existing
+    // orgWorkspaceState/orgWorkspaceView flow is allowed to resume.
+    rememberComposer();
+    view = 'chat';
+    dashboardQuery = null;
+    dashboardSnapshot = null;
+    dashboardEpoch++;
+    showCreate = false;
+    pane = null;
+    current = { spaceId:spaceId, botId:idFor(target.botId), mode:target.mode === 'private' ? 'private' : 'group' };
+    viewEpoch++;
+    syncViewSwitch();
+    renderMain();
+    loadState();
+  }
   function renderChartView(){
     destroyChart();
+    destroyDashboard();
     var host = el('div','org-chart-host');
     host.id = 'org-chart-host';
     dom.main.appendChild(host);
@@ -282,13 +335,34 @@
       snapshot:model,
       onOpenSpace:openSpaceFromChart,
       onOpenBot:openBotFromChart,
+      onOpenDashboard:openDashboardFromChart,
       onRetry:function(){ loadState(); }
     });
   }
+  function renderDashboardView(){
+    destroyChart();
+    destroyDashboard();
+    var host = el('div','org-bot-dashboard-host');
+    host.id = 'org-bot-dashboard-host';
+    dom.main.appendChild(host);
+    if (!root.OpenBotBotDashboard || typeof root.OpenBotBotDashboard.mount !== 'function') {
+      host.appendChild(el('p','org-workspaces-error','Bot 数据模块未加载，请重新打开工作空间。'));
+      return;
+    }
+    dashboardController = root.OpenBotBotDashboard.mount(host, {
+      snapshot:dashboardSnapshot || { loading:true },
+      query:dashboardQuery || {},
+      onOpenSpace:openSpaceFromDashboard,
+      onOpenBot:openBotFromDashboard,
+      onSelectBot:selectDashboardBot,
+      onRefresh:function(){ loadDashboardSnapshot(lifeEpoch); }
+    });
+  }
   function setView(next){
-    var nextView = next === 'chart' ? 'chart' : 'chat';
+    var nextView = next === 'chart' ? 'chart' : next === 'dashboard' ? 'dashboard' : 'chat';
     if (view === nextView){
       if (nextView === 'chart' && showCreate){ showCreate=false; renderMain(); }
+      if (nextView === 'dashboard' && !dashboardQuery) dashboardQuery = current.botId ? { botId:current.botId } : {};
       syncViewSwitch();
       return;
     }
@@ -297,11 +371,14 @@
     // The chart is an explicit browsing view. Leaving a create form must not
     // submit or mutate it; the existing createDraft remains intact so the
     // user can return to the form from the New button.
-    if (nextView === 'chart') showCreate = false;
+    if (nextView === 'chart' || nextView === 'dashboard') showCreate = false;
+    if (nextView === 'dashboard' && !dashboardQuery) dashboardQuery = current.botId ? { botId:current.botId } : {};
+    if (nextView === 'dashboard') stateEpoch++;
     view = nextView;
     syncViewSwitch();
     renderMain();
-    if (view === 'chat' && current.spaceId) loadCurrentView(lifeEpoch);
+    if (view === 'dashboard') loadDashboardSnapshot(lifeEpoch);
+    else loadState();
   }
   function createModal(){
     if (dom.overlay) return;
@@ -315,7 +392,8 @@
     var viewSwitch = el('div','org-workspaces-view-switch'); viewSwitch.setAttribute('role','tablist'); viewSwitch.setAttribute('aria-label','工作空间视图');
     var chatView = button('org-workspaces-view-chat','', '对话'); chatView.dataset.view='chat'; chatView.setAttribute('role','tab'); chatView.setAttribute('aria-selected','true'); chatView.addEventListener('click',function(){setView('chat');});
     var chartView = button('org-workspaces-view-chart','', '组织图'); chartView.dataset.view='chart'; chartView.setAttribute('role','tab'); chartView.setAttribute('aria-selected','false'); chartView.addEventListener('click',function(){setView('chart');});
-    viewSwitch.append(chatView,chartView);
+    var dashboardView = button('org-workspaces-view-dashboard','', '数据面板'); dashboardView.dataset.view='dashboard'; dashboardView.setAttribute('role','tab'); dashboardView.setAttribute('aria-selected','false'); dashboardView.addEventListener('click',function(){setView('dashboard');});
+    viewSwitch.append(chatView,chartView,dashboardView);
     var close = button('org-workspaces-close','org-workspaces-close','×'); close.setAttribute('aria-label','关闭工作空间'); close.title='关闭';
     header.append(heading,viewSwitch,close);
     var status = el('p','org-workspaces-status'); status.id='org-workspaces-status'; status.setAttribute('role','status'); status.setAttribute('aria-live','polite');
@@ -393,7 +471,13 @@
     } : null;
     rememberComposer();
     destroyChart();
+    destroyDashboard();
+    if (dom.layout) dom.layout.classList.toggle('is-dashboard', view === 'dashboard');
     dom.main.replaceChildren();
+    if (view === 'dashboard' && !showCreate){
+      renderDashboardView();
+      return;
+    }
     if (view === 'chart' && !showCreate){
       renderChartView();
       return;
@@ -586,6 +670,31 @@
       var run=pane.runs.filter(function(item){return item.status==='running';}).slice(-1)[0];if(run)activeRuns[key]=run.runId;else delete activeRuns[key];setStatus('');renderSpaces();if(view==='chat')renderConversation(false);else renderMain();return value;
     }).catch(function(error){if(!open||ticket!==lifeEpoch||viewTicket!==viewEpoch)return;pane=null;setStatus('读取会话失败：'+safeText(error && error.message,error),'error');if(view==='chat')renderConversation(false);else renderMain();});
   }
+  function loadDashboardSnapshot(ticket){
+    if(!open || ticket!==lifeEpoch || view!=='dashboard') return Promise.resolve();
+    var requestEpoch=++dashboardEpoch;
+    var query=Object.assign({},dashboardQuery||{});
+    // The dashboard bridge has its own projection and must be the only data
+    // source while this view is open. Keep the initial query sparse: the host
+    // decides whether an omitted botId means CEO or another default.
+    if(!query.botId) delete query.botId;
+    if(!query.view) delete query.view;
+    dashboardSnapshot={loading:true};
+    setStatus('正在读取 Bot 数据…');
+    if(dashboardController&&typeof dashboardController.update==='function') dashboardController.update(dashboardSnapshot);
+    return apiCall('botDashboardSnapshot',query).then(function(value){
+      if(!open||ticket!==lifeEpoch||view!=='dashboard'||requestEpoch!==dashboardEpoch)return value;
+      dashboardSnapshot=value&&typeof value==='object'?value:{ok:false,message:'Bot 数据返回无效。'};
+      if(dashboardController&&typeof dashboardController.update==='function') dashboardController.update(dashboardSnapshot); else renderMain();
+      setStatus('');
+      return value;
+    }).catch(function(error){
+      if(!open||ticket!==lifeEpoch||view!=='dashboard'||requestEpoch!==dashboardEpoch)return;
+      dashboardSnapshot={ok:false,code:error&&error.code,message:safeText(error&&error.message,error)||'读取 Bot 数据失败。'};
+      if(dashboardController&&typeof dashboardController.update==='function') dashboardController.update(dashboardSnapshot); else renderMain();
+      setStatus('读取 Bot 数据失败：'+safeText(error&&error.message,error),'error');
+    });
+  }
   function loadState(){
     if(!open)return Promise.resolve();var ticket=lifeEpoch,stateTicket=++stateEpoch,hadSpaces=model.spaces.length>0,requestedSpaceId=current.spaceId;stateBusy=true;setStatus('正在读取工作空间…');
     return apiCall('orgWorkspaceState').then(function(value){
@@ -672,7 +781,7 @@
     if(inlineRoot && inlineRoot.parentNode) inlineRoot.parentNode.removeChild(inlineRoot);
     if(dom.layout && dom.main && dom.main.parentNode!==dom.layout) dom.layout.appendChild(dom.main);
     inlineMounted=false; inlineHost=null; inlineRoot=null; inlineSpaceSelect=null; inlineSelectionRequired=false; dom.inlineStatus=null;
-    open=false; lifeEpoch++; viewEpoch++; stateEpoch++; destroyChart(); pane=null; setStatus('');
+    open=false; lifeEpoch++; viewEpoch++; stateEpoch++; dashboardEpoch++; destroyChart(); destroyDashboard(); dashboardSnapshot=null; dashboardQuery=null; pane=null; setStatus('');
     if(!options.keepSession)inlineResume=null;
     return true;
   }
@@ -697,15 +806,27 @@
       // another space. mountInline(resume) restores the callback on close.
       onSelectionChange=null;
     }
-    focusBefore=document.activeElement;view=options&&options.view==='graph'?'chart':'chat';syncViewSwitch();open=true;lifeEpoch++;showCreate=false;pane=null;memoryUi={open:false,editor:null,access:null};dom.overlay.hidden=false;dom.overlay.setAttribute('aria-hidden','false');renderSpaces();renderMain();loadState();setTimeout(function(){if(dom.close)dom.close.focus();},0);
+    var opener=options&&options.opener;
+    focusBefore=opener&&opener.isConnected&&typeof opener.focus==='function'&&!opener.hidden?opener:document.activeElement;
+    var requestedView=options&&options.view;
+    view=requestedView==='graph'||requestedView==='chart'?'chart':requestedView==='dashboard'?'dashboard':'chat';
+    dashboardQuery=null;
+    if(view==='dashboard'){
+      dashboardQuery={};
+      if(options&&options.dashboardQuery&&typeof options.dashboardQuery==='object') dashboardQuery=Object.assign({},options.dashboardQuery);
+      if(options&&Object.prototype.hasOwnProperty.call(options,'botId')&&options.botId) dashboardQuery.botId=idFor(options.botId);
+    }
+    syncViewSwitch();open=true;lifeEpoch++;dashboardEpoch++;showCreate=false;pane=null;dashboardSnapshot=null;memoryUi={open:false,editor:null,access:null};dom.overlay.hidden=false;dom.overlay.setAttribute('aria-hidden','false');
+    if(view==='dashboard'){renderMain();loadDashboardSnapshot(lifeEpoch);}else{renderSpaces();renderMain();loadState();}
+    setTimeout(function(){if(dom.close)dom.close.focus();},0);
   }
   function closeDialog(){
     if(inlineMounted){unmountInline();return;}
-    if(!open)return;rememberComposer();open=false;lifeEpoch++;viewEpoch++;stateEpoch++;destroyChart();dom.overlay.hidden=true;dom.overlay.setAttribute('aria-hidden','true');setStatus('');var entry=document.getElementById('org-workspaces-open');var target=(focusBefore&&focusBefore.isConnected?focusBefore:null)||(entry&&entry.isConnected?entry:null);if(target&&typeof target.focus==='function')target.focus();focusBefore=null;
+    if(!open)return;rememberComposer();open=false;lifeEpoch++;viewEpoch++;stateEpoch++;dashboardEpoch++;destroyChart();destroyDashboard();dashboardSnapshot=null;dashboardQuery=null;dom.overlay.hidden=true;dom.overlay.setAttribute('aria-hidden','true');setStatus('');var entry=document.getElementById('org-workspaces-open');var target=(focusBefore&&focusBefore.isConnected?focusBefore:null)||(entry&&entry.isConnected?entry:null);if(target&&typeof target.focus==='function')target.focus();focusBefore=null;
     if(inlineResume){var resume=inlineResume;inlineResume=null;mountInline(resume);}
   }
   function handleChanged(){
-    if(!open)return;if(composing){refreshQueued=true;return;}rememberComposer();loadState();
+    if(!open)return;if(composing){refreshQueued=true;return;}rememberComposer();if(view==='dashboard'){loadDashboardSnapshot(lifeEpoch);return;}loadState();
   }
   function init(options){
     if(initialized)return root.OpenBotOrgWorkspaces;initialized=true;

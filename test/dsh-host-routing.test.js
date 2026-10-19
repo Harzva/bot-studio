@@ -16,7 +16,7 @@ const api = { apiKey: 'PRIVATE_MODEL_GATEWAY_KEY', baseUrl: 'http://127.0.0.1:9/
 
 function desktopChatFixture({ harness, agent, streamChat } = {}) {
   const bot = { id: 'alpha', providerId: 'owned', harness, agent, toolsEnabled: false };
-  const streams = new Map(), pending = [], sent = [], dispatches = [];
+  const streams = new Map(), pending = [], sent = [], dispatches = [], calls = [];
   let handler, nativeCalls = 0;
   const start = mainSource.indexOf("  handle('llm:chat',");
   const end = mainSource.indexOf("\n  handle('llm:abort',", start);
@@ -24,6 +24,7 @@ function desktopChatFixture({ harness, agent, streamChat } = {}) {
   const globals = { Buffer, AbortController, streams, currentState: { bots: [bot] },
     validBotId: value => value === 'alpha',
     assertWorkspaceDispatch: require('../src/agent-workspace-binding').assertWorkspaceDispatch,
+    recordBotCall: (botId, source) => calls.push({ botId, source }),
     botDirectoryContext: { prepend: messages => messages }, desktopContextOptions: () => ({}),
     config: { effective: () => api }, botApiSettings: () => api,
     agentDriver: { describeAgentDriver: fixtureDriver },
@@ -41,7 +42,7 @@ function desktopChatFixture({ harness, agent, streamChat } = {}) {
     handle: (_name, fn) => { handler = fn; }
   };
   vm.runInNewContext(mainSource.slice(start, end), globals, { filename: 'main.js:llm:chat' });
-  return { bot, streams, pending, dispatches, sent, nativeCalls: () => nativeCalls,
+  return { bot, streams, pending, dispatches, sent, calls, nativeCalls: () => nativeCalls,
     call: req => handler({ sender: { isDestroyed: () => false, send: (name, payload) => sent.push({ name, payload }) } },
       { streamId: 'owned-stream', botId: bot.id, messages: [{ role: 'user', content: 'Owned input' }], ...req }) };
 }
@@ -64,6 +65,7 @@ test('ordinary desktop chat uses the BOT framework and preserves streamed delta/
   assert.equal(f.sent.at(-1).payload.text, 'part two');
   assert.equal(f.sent.at(-1).payload.model, api.model);
   assert.equal(f.streams.size, 0);
+  assert.deepEqual(f.calls, [{ botId: 'alpha', source: 'chat' }]);
 });
 
 test('explicit Pi and native CLI bindings retain their selected routes', async () => {
@@ -74,6 +76,8 @@ test('explicit Pi and native CLI bindings retain their selected routes', async (
   assert.equal((await native.call()).native, true);
   assert.equal(native.nativeCalls(), 1);
   assert.equal(native.dispatches.length, 0);
+  assert.deepEqual(pi.calls, [{ botId: 'alpha', source: 'chat' }]);
+  assert.deepEqual(native.calls, [{ botId: 'alpha', source: 'chat' }]);
 });
 
 test('ordinary desktop chat cancellation retains the existing error event and stream cleanup', async () => {

@@ -71,6 +71,8 @@
 #org-workspaces-dialog .org-chart-detail-open{min-height:30px;padding:5px 9px;border:1px solid var(--accent,#5b8cff);border-radius:7px;background:var(--accent,#5b8cff);color:#fff;font:inherit;font-size:11px;cursor:pointer;white-space:nowrap}
 #org-workspaces-dialog .org-chart-detail-open:hover{filter:brightness(1.08)}
 #org-workspaces-dialog .org-chart-detail-open:disabled{opacity:.45;cursor:not-allowed;filter:none}
+#org-workspaces-dialog .org-chart-detail-data{min-height:30px;padding:5px 9px;border:1px solid var(--border,#262c35);border-radius:7px;background:transparent;color:var(--text-2,#9aa3b0);font:inherit;font-size:11px;cursor:pointer;white-space:nowrap}
+#org-workspaces-dialog .org-chart-detail-data:hover{background:var(--bg-hover,#1f242c);color:var(--text,#e8ebef)}
 #org-workspaces-dialog .org-chart-detail-empty{color:var(--text-3,#6b7482);font-size:11px;line-height:1.45}
 #org-workspaces-dialog .org-chart-detail button:focus-visible,#org-workspaces-dialog .org-chart-fit:focus-visible,#org-workspaces-dialog .org-workspaces-view-switch button:focus-visible{outline:2px solid var(--accent,#5b8cff);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){#org-workspaces-dialog .org-chart *{scroll-behavior:auto}}

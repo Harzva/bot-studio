@@ -26,6 +26,7 @@ contextBridge.exposeInMainWorld('grokbot', {
   loadState: () => ipcRenderer.invoke('state:load'),
   saveState: (state) => ipcRenderer.invoke('state:save', state),
 
+  botDashboardSnapshot: (request) => ipcRenderer.invoke('bot-dashboard:snapshot', request || {}),
   orgWorkspaceState: () => ipcRenderer.invoke('org-workspaces:state'),
   orgWorkspaceCreate: (input) => ipcRenderer.invoke('org-workspaces:create', input),
   orgWorkspaceAddMember: (input) => ipcRenderer.invoke('org-workspaces:add-member', input),

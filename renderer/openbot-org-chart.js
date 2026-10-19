@@ -245,6 +245,18 @@
       open.title = node.unsupportedReason;
     }
     actions.appendChild(open);
+    if (node.botId && typeof state.options.onOpenDashboard === 'function') {
+      var dashboard = el('button', 'org-chart-detail-data', '查看数据');
+      dashboard.type = 'button';
+      dashboard.id = 'org-chart-view-data';
+      dashboard.dataset.nodeAction = 'open-dashboard';
+      dashboard.setAttribute('aria-label', '查看数据：' + text(node.name, 'Bot'));
+      dashboard.addEventListener('click', function () {
+        var scope = node.kind === 'ceo' ? 'ceo' : node.kind === 'leader' ? 'leader' : 'bot';
+        state.options.onOpenDashboard({ view: scope, botId: node.botId, spaceId: node.spaceId || '' });
+      });
+      actions.appendChild(dashboard);
+    }
     detail.appendChild(actions);
     return detail;
   }

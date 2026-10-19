@@ -40,14 +40,14 @@ function mainHandlers(globals) {
   return vm.runInNewContext(source.slice(directoryStart, directoryEnd) + finish + source.slice(start, end) + source.slice(chatStart, chatEnd) +
     '\n({botHealthPlan, runDesktopToolChat, chat: handlers.get("llm:chat")});', {
     desktopCompanion:null, companionOutcomes:new Map(), organization: require('../src/organization'), delegation: require('../src/delegation'), handlers, handle: (name, fn) => handlers.set(name, fn), AbortController, Buffer, validBotId, crypto,
-    botDirectoryContext: require('../src/bot-directory-context'), remoteExecution: null, process, assertWorkspaceDispatch,
+    botDirectoryContext: require('../src/bot-directory-context'), remoteExecution: null, process, assertWorkspaceDispatch, recordBotCall() {},
     desktopRuntimeInfo: { runtimeId: 'runtime_owned_api_routing', platform: process.platform },
     require: name => { assert.equal(name, './package.json'); return require('../package.json'); }, ...globals
   });
 }
 async function fixture(fn, rounds = 1) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-api-routing-'));
-  const requests = [], executions = [], events = [];
+  const requests = [], executions = [], events = [], calls = [];
   let beforeReply = async () => {};
   const server = http.createServer(async (req, res) => {
     let raw = ''; for await (const chunk of req) raw += chunk;
@@ -96,6 +96,7 @@ async function fixture(fn, rounds = 1) {
     let between = () => {}, nativeCalls = 0;
     const sender = { isDestroyed: () => false, send: (channel, payload) => events.push({ channel, payload }) };
     const api = mainHandlers({ config, llm, store, currentState, streams, toolRuns, screenClaims, screenRunHolds,
+      recordBotCall: (botId, source) => calls.push({ botId, source }),
       trackExecution: promise => { executions.push(promise); return promise; },
       actionLedger: ledger, toolHistory: history, contractForMessage,
       checkActionCompletion: async () => ({ status: 'not-required' }),
@@ -115,7 +116,7 @@ async function fixture(fn, rounds = 1) {
       toolLib: require('../src/tools'), sendWorkbench() {}, requestToolPermission() { throw new Error('No permission needed by fixture'); },
       runAgentChat: async () => { nativeCalls++; return { ok: true, native: true }; }
     });
-    const f = { ...api, bot, config, store, ledger, history, currentState, streams, requests, events, sender, screens, manager, launches, screenRunHolds,
+    const f = { ...api, bot, config, store, ledger, history, currentState, streams, requests, events, calls, sender, screens, manager, launches, screenRunHolds,
       event: { sender }, executions, base, setBetween: fn => { between = fn; }, nativeCalls: () => nativeCalls,
       setBeforeReply: fn => { beforeReply = fn; },
       wait: async () => { await Promise.all(executions); } };
@@ -151,7 +152,16 @@ async function run() {
     assert.equal(f.requests[0].model, 'owned-default-b'); assert.equal(f.requests[0].temperature, 0.4);
     assert.equal(f.requests[0].url, '/b/v1/chat/completions'); assert.equal(f.requests[0].authorization, 'Bearer owned-key-b');
     assert.equal(f.events.find(e => e.channel === 'llm:done').payload.model, 'owned-default-b'); assert.equal(f.nativeCalls(), 0);
+    assert.deepEqual(f.calls, [{ botId: f.bot.id, source: 'chat' }]);
   });
+  await check('顶层工具聊天只记录一次调用，多轮真实模型请求不重复计数', async f => {
+    f.bot.toolsEnabled = true;
+    assert((await f.chat(f.event, { streamId: 'owned_counted_tool_chat', botId: f.bot.id,
+      messages: [{ role: 'user', content: 'owned no-side-effect tool fixture' }] })).ok);
+    await f.wait();
+    assert.equal(f.requests.length, 2);
+    assert.deepEqual(f.calls, [{ botId: f.bot.id, source: 'chat' }]);
+  }, 2);
   await check('Bot明确覆盖模型优先于连接默认，健康、普通与工具请求均使用覆盖值', async f => {
     f.bot.model = 'owned-bot-override';
     assert.equal(f.botHealthPlan(f.bot).identity.model, 'owned-bot-override');

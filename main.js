@@ -26,6 +26,9 @@ const toolLib = require('./src/tools');
 const agentDriver = require('./src/agent-driver');
 const { createDshHost } = require('./src/dsh-host');
 const { openOrgWorkspaceService } = require('./src/org-workspace-service');
+const { BotCallStats } = require('./src/bot-call-stats');
+const { buildBotDashboard } = require('./src/bot-dashboard');
+const { readExistingDashboardOrganization } = require('./src/bot-dashboard-host');
 const { createOrgWorkspaceExecutor } = require('./src/org-workspace-executor');
 const { ToolHistory } = require('./src/tool-history');
 const { ActionLedger } = require('./src/action-ledger');
@@ -75,6 +78,7 @@ let cloudOnboarding = null;
 let agentRuntime = null;
 let agentWorkspace = null;
 let toolHistory = null;
+let botCallStats = null;
 let actionLedger = null;
 let runtimeHealth = null;
 let desktopCompanion = null;
@@ -323,6 +327,13 @@ function assertExecutionOpen() {
 
 // Initialized only when the owner opens the dedicated workspace entry. It
 // never reuses ordinary chat history, DSH profiles or CLI sessions.
+// One top-level host request/attempt, never a model/tool loop or UI refresh.
+// Statistics failure must not retry or prevent the actual user operation.
+function recordBotCall(botId, source, options) {
+  if (!botCallStats || !validBotId(botId) || !botById(botId)) return;
+  try { botCallStats.record(botId, source, options || {}); } catch (_) {}
+}
+
 function getOrgWorkspaceService() {
   assertExecutionOpen();
   if (!orgWorkspaceServicePromise) {
@@ -338,7 +349,10 @@ function getOrgWorkspaceService() {
       home,
       getBots: () => currentState.bots.map(bot => ({ ...bot, unsupportedReason: executor.unsupportedReason(bot) })),
       getPrimaryBotId: () => primaryIdentity(currentState).primaryBotId,
-      runText: options => trackExecution(executor.runText(options)),
+      runText: options => {
+        recordBotCall(options.bot && options.bot.id, 'space', { spaceId: options.scope && options.scope.orgSpaceId });
+        return trackExecution(executor.runText(options));
+      },
       onChanged: payload => sendWorkbench('org-workspaces:changed', payload)
     });
   }
@@ -1489,6 +1503,14 @@ function registerIpc() {
 
   handle('state:save', (_e, state) => saveRendererState(state));
 
+  handle('bot-dashboard:snapshot', (_event, request) => buildBotDashboard({
+    state: currentState,
+    tasks: workbenchTasks(),
+    organization: readExistingDashboardOrganization(app.getPath('userData'), currentState),
+    calls: botCallStats ? botCallStats.snapshot() : { status: 'unavailable', warning: '调用统计尚未就绪' },
+    generatedAt: Date.now()
+  }, request || {}));
+
   for (const [channel, method] of Object.entries({
     'org-workspaces:state': 'state', 'org-workspaces:create': 'createSpace',
     'org-workspaces:add-member': 'addMember',
@@ -1652,6 +1674,7 @@ function registerIpc() {
     const bot = currentState.bots.find((b) => b.id === r.botId);
     if (!bot || !validBotId(r.botId)) throw new Error('找不到这个机器人');
     assertWorkspaceDispatch(bot);
+    recordBotCall(bot.id, 'chat');
     messages = r.messages = botDirectoryContext.prepend(messages, bot, desktopContextOptions(bot));
     r.agent = bot.agent || null;
 
@@ -2709,6 +2732,7 @@ app.whenReady().then(() => {
   config = new Config(app.getPath('userData'));
   secrets = new Secrets(app.getPath('userData'));
   agentRuntime = new AgentRuntime({ dir: app.getPath('userData') });
+  botCallStats = new BotCallStats({ dir: app.getPath('userData') });
   toolHistory = new ToolHistory(app.getPath('userData'));
   actionLedger = new ActionLedger(app.getPath('userData'));
   runtimeHealth = new AgentHealth(app.getPath('userData'));
@@ -2823,6 +2847,7 @@ app.whenReady().then(() => {
     },
     runner: (task, ctx) => {
       assertTaskBot(task);
+      recordBotCall(task.botId, 'task');
       if (task.executorKind === 'remote') {
         if (!isNodeBot(task.botId)) throw Object.assign(new Error('Bot 执行位置已变化，未将任务移到本机执行'), { code: 'REMOTE_TARGET_MISMATCH' });
         return trackExecution(remoteExecution.run(task, { ...ctx, save: () => board.save() }));

@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="openbot-agent-workspace.css">
 <link rel="stylesheet" href="openbot-org-workspaces.css">
 <link rel="stylesheet" href="openbot-org-chart.css">
+<link rel="stylesheet" href="openbot-bot-dashboard.css">
 <style>
 :root{
   --bg:#0e1014; --bg-side:#14171c; --bg-panel:#181c22; --bg-hover:#1f242c; --bg-active:#232a34;
@@ -1225,6 +1226,7 @@ node integrations/channels/feishu.mjs run</code></pre>
 <script src="openbot-agent-workspace.js"></script>
 <script src="org-chart-model.js"></script>
 <script src="openbot-org-chart.js"></script>
+<script src="openbot-bot-dashboard.js"></script>
 <script src="openbot-org-workspaces.js"></script>
 <script src="../src/bot-scope.js"></script>
 
@@ -2553,6 +2555,7 @@ function renderHeader(){
     + '<button class="more-item" id="btn-space-mode" role="menuitemradio" aria-checked="'+(state.botMode==='space')+'" title="只展示所选空间的实际成员">空间模式</button>'
     + (state.botMode === 'space' ? '' : '<button class="more-item" id="btn-ctx" role="menuitem">上下文</button>')
     + '<button class="more-item" id="btn-org-chart" role="menuitem">组织架构</button>'
+    + '<button class="more-item" id="btn-bot-dashboard" role="menuitem">数据面板</button>'
     + (state.botMode === 'space' ? '' : '<button class="more-item" id="toggle-config" role="menuitem">'+(state.configOpen?'收起 Bot 设置':'Bot 设置')+'</button>')
     + jarvisGlobalActions
     + '</div></div></div>';
@@ -2641,7 +2644,11 @@ function renderHeader(){
   if (contextButton) contextButton.addEventListener('click', openContext);
   $('#btn-org-chart').addEventListener('click', function(){
     setMoreMenu(false, false);
-    window.OpenBotOrgWorkspaces.open({view:'graph'});
+    window.OpenBotOrgWorkspaces.open({view:'graph',opener:$('#btn-more')});
+  });
+  $('#btn-bot-dashboard').addEventListener('click', function(){
+    setMoreMenu(false, false);
+    window.OpenBotOrgWorkspaces.open({view:'dashboard',botId:activeBot() && activeBot().id,opener:$('#btn-more')});
   });
   var taskButton=$('#btn-task');
   if (taskButton) taskButton.addEventListener('click', openTaskModal);
