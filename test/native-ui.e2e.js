@@ -22,7 +22,10 @@ async function launch(){
 }
 (async()=>{
   await launch();await page.mouse.click(240,90);await shot('harvis-chat');
-  check('Existing orbit identity uses the simplified vector without data migration',await page.locator('#btn-avatar [data-avatar="orbit"] .ob-shadow').count()===1&&saved().bots[0].avatar==='orbit');
+  check('Existing primary identity displays the approved blue role without rewriting saved data',await page.locator('#btn-avatar [data-avatar="orbit"] svg[data-character="capsule"]').count()===1&&saved().bots[0].avatar==='orbit');
+  await page.click('#btn-avatar');
+  check('Retired black roles are absent from the character picker',await page.locator('#bot-appearance-popover .avatar-option').count()===32&&await page.locator('#bot-appearance-popover .avatar-legacy').count()===0&&await page.locator('#bot-appearance-popover button.avatar-option[data-avatar="pal-capsule"]').getAttribute('aria-pressed')==='true');
+  await shot('approved-character-picker');await page.keyboard.press('Escape');
   check('Four idle workers are discoverable without claiming they are working',await page.locator('[data-open-jarvis-work]').innerText()==='4 位伙伴'&&!/后台工作/.test(await page.locator('#bot-list').innerText()));
   await page.click('[data-open-jarvis-work]');await page.click('[data-org-tab="bots"]');
   check('The quiet worker entry still opens the actual organization',await page.locator('#org-drawer').isVisible()&&await page.locator('#org-body .org-bot-row').count()===5);
@@ -57,7 +60,7 @@ async function launch(){
   }
   await shot('harvis-space-compact');await (await app.browserWindow(page)).evaluate(w=>w.setSize(1440,940));
   await page.emulateMedia({colorScheme:'dark'});await shot('harvis-space-dark');await page.click('[data-view="chat"]');await shot('harvis-chat-dark');
-  check('Main character keeps at least 3:1 surface contrast in dark mode',await page.locator('#btn-avatar .ob-shadow').evaluate(e=>{
+  check('Main character keeps at least 3:1 surface contrast in dark mode',await page.locator('#btn-avatar .obf-body>path').first().evaluate(e=>{
     const lum=color=>color.match(/[\d.]+/g).slice(0,3).map(Number).map(v=>v/255).map(v=>v<=.04045?v/12.92:Math.pow((v+.055)/1.055,2.4)).reduce((sum,v,i)=>sum+v*[.2126,.7152,.0722][i],0);
     const a=lum(getComputedStyle(e).fill),b=lum(getComputedStyle(document.querySelector('#bot-header')).backgroundColor);
     return (Math.max(a,b)+.05)/(Math.min(a,b)+.05)>=3;
