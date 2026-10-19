@@ -1206,3 +1206,14 @@ META-PROFILE冻结前：最终串行 npm test 核心941/941 + 额外39/39通过�
 契约是宿主Bot.workspaceBinding:{workspaceId,botId,agentInstanceId}（内部botId与宿主BotID分开）；实例和scopeKey依赖源机运行器/配置上下文，不代表全局核验账户。多个Bot共享来源上下文额度，不复制/相加；同账号不同配置目录目前不能自动去重；仅Codex已有真实模型/思考强度/额度探测，其余未知不猜。新机迁移只能携带期望配置与来源提示，需重新发现/官方登录/显式绑定；不提取或导出原CLI凭据。
 
 后续交给原生agent-workspace接入负责人：在自己树显式扩展Meta Profile的安全workspace绑定引用，保留上下文隔离/可信宿主Bot映射与需重连状态，测试多Bot额度共源、导入不能串会话、原CLI账号变化不能静默fallback。目前独立31+桥接4不代表已安装0.9.9具备新批量界面；本轮仅文档对齐，不抢其main/preload/UI/执行所有权，不占版本、不构建/重装App或部署服务。原运行摘要07967d不变，所有权释放。
+
+
+## 2026-10-20：Bot标签、工作风格与独立记忆约定
+
+用户补充每Bot应有独立标签、性格/风格与记忆，例如设计师侧重想象力、工程师侧重严谨。已由explorer只读核对当前persona/title/section/skills/memory/context、CLI与排队任务以及MetaProfile边界；没有检查真实用户资料或改其他工作树。约定加入why-bot-engineering.md第六节，状态为设计。
+
+复用persona承载可观察的工作方式、复用memory.profile/journal/summary各层，不另造人格或记忆系统；新增有界tags与可编辑工作风格预设待实现，title/section不是tags。风格影响探索/验证/表达，实际能力继续由模型/Harness/工具/权限和经验支撑，temperature不能单独当人格。主脑可参考公开标签/简要风格派单，伙伴目录不自动复制私有记忆；外部入口维持既有授权范围。
+
+给后续实现者的具体交接：不覆盖WorkBuddy右栏/DSH/原生agent-workspace WIP；确定文件所有权后在既有高级设置窄接标签/人设预设，保持日常简洁；跨API/CLI/任务透传宿主人设和获准记忆（当前排队persona取前600字，应保证简短风格摘要且实际验证一致性）；tags同步严格MetaProfile校验/迁移，配置模式仍排除学习记忆/聊天文件。验收重启/换框架保留、临时任务不改长期风格、无跨Bot私有记忆、相同任务流程可辨与导入字段不丢。
+
+本轮仅设计文档和日志；运行源码07967d、安装版、UI/权限/生产服务均未变，不预约版本。未声明标签/预设已实现或完成原生验收。git diff --check通过，文档变更不重复执行产品测试。root/explorer文件所有权释放。
