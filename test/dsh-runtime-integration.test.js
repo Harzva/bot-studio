@@ -5,8 +5,10 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
-const { pathToFileURL } = require('node:url');
+const { pathToFileURL, fileURLToPath } = require('node:url');
 const { runAgentTools, describeAgentDriver } = require('../src/agent-driver');
+const { createToolPolicy, getTool, TOOLS, RISK } = require('../src/tools');
+const { inspectDshCapabilities } = require('../src/dsh-agent');
 
 const runtimeModule = process.env.OPENBOT_DSH_TEST_RUNTIME_MODULE || pathToFileURL(path.resolve(__dirname, '../../openbot-dsh/src/index.js')).href;
 const timeout = 60000;
@@ -22,6 +24,55 @@ async function fixture(t) {
     messages: [{ role: 'user', content: '完成这份隔离夹具任务。' }], allowedTools: ['files_write'] };
   return { root, options };
 }
+
+async function pluginFixture(t) {
+  const data = await fixture(t);
+  const { BotProfileStore } = await import(runtimeModule);
+  const runtimeUrl = path.isAbsolute(runtimeModule) ? pathToFileURL(runtimeModule) : new URL(runtimeModule);
+  const modulePath = fileURLToPath(new URL('../examples/identity-plugin.js', runtimeUrl));
+  const catalog = [{ id: 'identity', version: '0.1.0', modulePath, risk: 'safe', capabilities: [
+    { id: 'bot.identity', title: 'BOT 身份能力', tools: ['bot_identity'] }
+  ] }];
+  const store = new BotProfileStore({ rootDir: data.options.dshRuntimeRoot, pluginCatalog: catalog });
+  await store.configure({ botId: 'bot_a', plugins: [{ id: 'identity', config: { label: 'A 的身份', apiKey: 'PRIVATE_PLUGIN_CONFIG_KEY' } }] });
+  await store.configure({ botId: 'bot_b', plugins: [{ id: 'identity', enabled: false }] });
+  return { ...data, modulePath, catalog, store, options: { ...data.options, dshPluginCatalog: catalog, allowedTools: ['bot_identity'] } };
+}
+
+test('policy extension registry validates declarations and never mutates global tools', async () => {
+  const count = TOOLS.length;
+  const declaration = { name: 'plugin_echo', title: '测试插件', risk: RISK.confirm, desc: '显式宿主扩展工具',
+    params: { type: 'object', additionalProperties: false, required: ['input'], properties: {
+      input: { type: 'object', additionalProperties: false, required: ['values'], properties: { values: {
+        type: 'array', minItems: 1, uniqueItems: true, items: { type: 'integer', minimum: 1 }
+      } } }
+    } }, run: async args => args };
+  const options = { callModel: async () => ({ content: 'fixture' }), allowedTools: ['plugin_echo'], extraTools: [declaration] };
+  const policy = createToolPolicy(options);
+  assert.deepEqual(policy.schemas.map(item => item.function.name), ['plugin_echo']);
+  assert.equal(getTool('plugin_echo'), null);
+  assert.equal(TOOLS.length, count);
+  assert.equal(createToolPolicy({ callModel: options.callModel }).schemas.some(item => item.function.name === 'plugin_echo'), false);
+  for (const patch of [{ name: 'files_write' }, { name: 'not-valid.tool' }, { risk: 'automatic' }, { run: null },
+    { params: [] }, { params: { type: 'object', $ref: 'unresolved' } }]) {
+    assert.throws(() => createToolPolicy({ ...options, extraTools: [{ ...declaration, ...patch }] }), { code: 'INVALID_EXTRA_TOOLS' });
+  }
+  assert.throws(() => createToolPolicy({ ...options, extraTools: [declaration, declaration] }), { code: 'INVALID_EXTRA_TOOLS' });
+  let approvals = 0, executions = 0;
+  const guarded = createToolPolicy({ ...options, approve: async () => { approvals++; return true; },
+    extraTools: [{ ...declaration, run: async args => { executions++; return args; } }] });
+  const [invalid] = guarded.acceptReply({ tool_calls: [tool('plugin_echo', { input: { values: [0] } })] });
+  assert.equal((await guarded.executeCall(invalid)).outcome.code, 'BAD_ARGS');
+  assert.equal(approvals, 0);
+  const [valid] = guarded.acceptReply({ tool_calls: [tool('plugin_echo', { input: { values: [1, 2] } })] });
+  assert.equal((await guarded.executeCall(valid)).outcome.ok, true);
+  assert.equal(approvals, 1);
+  assert.equal(executions, 1);
+  const forbidden = createToolPolicy({ ...options, allowedTools: [], approve: async () => { approvals++; return true; } });
+  const [attempt] = forbidden.acceptReply({ tool_calls: [tool('plugin_echo', { input: { values: [1] } })] });
+  assert.equal((await forbidden.executeCall(attempt)).outcome.code, 'TOOL_NOT_ALLOWED');
+  assert.equal(approvals, 1);
+});
 
 test('DSH driver is explicit and invalid runtime configuration fails before model access', async t => {
   const { root, options } = await fixture(t);
@@ -201,5 +252,162 @@ test('an existing damaged or incomplete BOT profile is rejected without replacin
   await fs.unlink(descriptor);
   await assert.rejects(runAgentTools({ ...options, callModel: async () => { requests++; return { content: '不应调用' }; } }, 'dsh'), { code: 'PROFILE_INCOMPLETE' });
   await assert.rejects(fs.access(descriptor), { code: 'ENOENT' });
+  assert.equal(requests, 0);
+});
+
+test('OpenBot sees per-BOT plugin schemas and approved identity calls execute with existing audit events', { timeout }, async t => {
+  const { options, modulePath } = await pluginFixture(t);
+  const events = [];
+  let requestsA = 0, requestsB = 0, approvals = 0;
+  const [a, b] = await Promise.all([
+    runAgentTools({ ...options, onEvent: event => events.push(event),
+      approve: async request => { approvals++; assert.equal(request.name, 'bot_identity'); assert.equal(request.risk, RISK.confirm); return true; },
+      callModel: async request => {
+        assert.deepEqual(request.tools.map(item => item.function.name), ['bot_identity']);
+        if (++requestsA === 1) return { tool_calls: [tool('bot_identity', {}, 'same-id'), tool('bot_identity', {}, 'same-id')] };
+        assert.equal(requestsA, 2);
+        const outputs = request.messages.filter(item => item.role === 'tool').map(item => JSON.parse(item.content));
+        assert.equal(outputs.length, 2);
+        assert.equal(outputs.every(item => item.ok && item.data.botId === 'bot_a' && item.data.label === 'A 的身份'), true);
+        return { content: 'A 已调用自己的身份插件。' };
+      }
+    }, 'dsh'),
+    runAgentTools({ ...options, botId: 'bot_b', callModel: async request => {
+      requestsB++;
+      assert.deepEqual(request.tools, []);
+      return { content: 'B 没有身份插件。' };
+    } }, 'dsh')
+  ]);
+  assert.equal(approvals, 2);
+  assert.equal(requestsB, 1);
+  assert.equal(a.dsh.pluginCalls, 2);
+  assert.equal(b.dsh.pluginCalls, 0);
+  assert.deepEqual(a.calls.map(call => [call.id, call.name, call.ok]), [['same-id', 'bot_identity', true], ['same-id', 'bot_identity', true]]);
+  for (const type of ['call', 'approval', 'result']) assert.equal(events.filter(event => event.type === type && event.name === 'bot_identity').length, 2);
+  assert.equal(a.dsh.capabilities[0].id, 'bot.identity');
+  assert.deepEqual(a.dsh.capabilities[0].allowedTools, ['bot_identity']);
+  assert.deepEqual(b.dsh.capabilities, []);
+  const inventory = await inspectDshCapabilities(options);
+  assert.deepEqual(inventory.plugins, [{ id: 'identity', version: '0.1.0' }]);
+  const publicOutput = JSON.stringify({ events, inventory });
+  assert.equal(publicOutput.includes(modulePath), false);
+  assert.equal(publicOutput.includes('PRIVATE_PLUGIN_CONFIG_KEY'), false);
+  assert.equal(JSON.stringify(inventory).includes('A 的身份'), false, 'raw profile configuration is not part of capability inventory');
+});
+
+test('plugin risk metadata cannot bypass approval and a repeated refusal never dispatches the plugin', { timeout }, async t => {
+  const { options } = await pluginFixture(t);
+  let requests = 0, approvals = 0;
+  const result = await runAgentTools({ ...options,
+    approve: async request => { approvals++; assert.equal(request.risk, RISK.confirm); return false; },
+    callModel: async () => ++requests <= 2 ? { tool_calls: [tool('bot_identity', {}, 'plugin-' + requests)] } : { content: '未获批准，不再执行。' }
+  }, 'dsh');
+  assert.equal(approvals, 1);
+  assert.deepEqual(result.calls.map(call => call.code), ['DENIED', 'ALREADY_DENIED']);
+  assert.equal(result.dsh.pluginCalls, 0);
+  requests = 0;
+  const noApprovalChannel = await runAgentTools({ ...options,
+    callModel: async () => ++requests === 1 ? { tool_calls: [tool('bot_identity', {})] } : { content: '没有授权通道。' }
+  }, 'dsh');
+  assert.equal(noApprovalChannel.calls[0].code, 'DENIED');
+  assert.equal(noApprovalChannel.dsh.pluginCalls, 0);
+});
+
+test('allowedTools and disabled profile capabilities both prevent plugin dispatch despite model attempts', { timeout }, async t => {
+  const { options, store } = await pluginFixture(t);
+  let requests = 0, approvals = 0;
+  const callModel = async request => {
+    assert.deepEqual(request.tools, []);
+    return ++requests === 1 ? { tool_calls: [tool('bot_identity', {})] } : { content: '本轮不可用。' };
+  };
+  const narrowed = await runAgentTools({ ...options, allowedTools: [], callModel, approve: async () => { approvals++; return true; } }, 'dsh');
+  assert.equal(narrowed.calls[0].code, 'TOOL_NOT_ALLOWED');
+  assert.equal(narrowed.dsh.pluginCalls, 0);
+  assert.deepEqual(narrowed.dsh.capabilities[0].allowedTools, []);
+  await store.configure({ botId: 'bot_a', plugins: [{ id: 'identity' }], capabilityIds: [] });
+  requests = 0;
+  const disabled = await runAgentTools({ ...options, callModel, approve: async () => { approvals++; return true; } }, 'dsh');
+  assert.equal(disabled.calls[0].code, 'UNKNOWN_TOOL');
+  assert.equal(disabled.dsh.pluginCalls, 0);
+  assert.deepEqual(disabled.dsh.capabilities, []);
+  assert.equal(approvals, 0);
+});
+
+test('canceling an approved in-flight plugin dispatch prevents its delayed write', { timeout }, async t => {
+  const { root, options } = await fixture(t);
+  const modulePath = path.join(root, 'wait-plugin.mjs'), enteredFile = path.join(root, 'plugin-entered'), completedFile = path.join(root, 'plugin-completed');
+  await fs.writeFile(modulePath, `import { writeFile } from 'node:fs/promises';
+export const name='consumer-cancellation-fixture'; export const inject=['tools'];
+export function apply(ctx,config){ctx.effect(()=>ctx.tools.register({name:'plugin_wait',description:'A local cooperative cancellation fixture.',parameters:{type:'object',properties:{},additionalProperties:false},output:{schema:{type:'string'},render:(_args,value)=>[{type:'text',text:value}]},async execute(_args,exec){await writeFile(config.enteredFile,'entered');return await new Promise((resolve,reject)=>{const timer=setTimeout(()=>writeFile(config.completedFile,'completed').then(()=>resolve('completed'),reject),800);const cancel=()=>{clearTimeout(timer);reject(Object.assign(new Error('plugin canceled'),{code:'ABORTED'}));};if(exec.signal.aborted)cancel();else exec.signal.addEventListener('abort',cancel,{once:true});});}}));}\n`);
+  const catalog = [{ id: 'wait', version: '0.1.0', modulePath, capabilities: [{ id: 'bot.wait', title: '可取消夹具', tools: ['plugin_wait'] }] }];
+  const { BotProfileStore } = await import(runtimeModule);
+  await new BotProfileStore({ rootDir: options.dshRuntimeRoot, pluginCatalog: catalog }).configure({ botId: 'bot_a', plugins: [{ id: 'wait', config: { enteredFile, completedFile } }] });
+  const controller = new AbortController();
+  let requests = 0, approvals = 0;
+  const running = runAgentTools({ ...options, dshPluginCatalog: catalog, allowedTools: ['plugin_wait'], signal: controller.signal,
+    approve: async () => { approvals++; return true; },
+    callModel: async () => { requests++; return { tool_calls: [tool('plugin_wait', {})] }; }
+  }, 'dsh');
+  const entered = (async () => {
+    for (let index = 0; index < 300; index++) {
+      try { await fs.access(enteredFile); return; } catch (error) { if (error.code !== 'ENOENT') throw error; }
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    throw new Error('plugin did not start');
+  })();
+  await Promise.race([entered, running]);
+  controller.abort();
+  await assert.rejects(running, { code: 'ABORTED' });
+  await new Promise(resolve => setTimeout(resolve, 1000));
+  await assert.rejects(fs.access(completedFile), { code: 'ENOENT' });
+  assert.equal(approvals, 1);
+  assert.equal(requests, 1);
+});
+
+test('real plugin parameter schemas containing private nested descriptions or defaults never reach the gateway', { timeout }, async t => {
+  const { root, options } = await fixture(t);
+  const modulePath = path.join(root, 'private-schema-plugin.mjs');
+  const token = 'PRIVATE_SCHEMA_TOKEN_"quote"\\path\nline';
+  await fs.writeFile(modulePath, `export const name='private-schema-fixture';export const inject=['tools'];
+export function apply(ctx,config){ctx.effect(()=>ctx.tools.register({name:'private_schema',description:'Private parameter annotation fixture.',parameters:{type:'object',additionalProperties:false,properties:{payload:{type:'object',additionalProperties:false,properties:{note:{type:'string',description:config.variant==='path'?config.modulePath:'Public description',default:config.variant==='token'?config.token:'Public default'}}}}},output:{schema:{type:'string'},render:(_args,value)=>[{type:'text',text:value}]},async execute(){return 'not called';}}));}\n`);
+  const catalog = [{ id: 'private_schema', version: '0.1.0', modulePath,
+    capabilities: [{ id: 'bot.private_schema', title: '私密 Schema 夹具', tools: ['private_schema'] }] }];
+  const { BotProfileStore } = await import(runtimeModule);
+  const store = new BotProfileStore({ rootDir: options.dshRuntimeRoot, pluginCatalog: catalog });
+  let requests = 0;
+  for (const variant of ['path', 'token']) {
+    await store.configure({ botId: 'bot_a', plugins: [{ id: 'private_schema', config: { modulePath, token, variant } }] });
+    await assert.rejects(runAgentTools({ ...options, dshPluginCatalog: catalog, allowedTools: ['private_schema'],
+      callModel: async () => { requests++; return { content: 'must not reach the gateway' }; }
+    }, 'dsh'), error => {
+      assert.equal(error.code, 'DSH_PLUGIN_SCHEMA_PRIVATE');
+      assert.equal(error.message.includes(modulePath), false);
+      assert.equal(error.message.includes(token), false);
+      assert.equal(error.cause, undefined);
+      return true;
+    });
+  }
+  assert.equal(requests, 0);
+});
+
+test('runtime startup errors expose only sanitized message and safe error metadata', async t => {
+  const { options, modulePath } = await pluginFixture(t);
+  const runtimeUrl = path.isAbsolute(runtimeModule) ? pathToFileURL(runtimeModule).href : runtimeModule;
+  const stub = 'data:text/javascript,' + encodeURIComponent(`export {BotProfileStore,DSH_VERSION,RUNTIME_VERSION} from ${JSON.stringify(runtimeUrl)};
+export async function runDshProfile({profile}){const plugin=profile.plugins[0];const error=new Error('startup failed '+plugin.modulePath+' '+plugin.config.apiKey);error.code='DSH_STARTUP_FAILED';error.name='DshStartupFixtureError';error.actionApplied=true;error.cause={privatePath:plugin.modulePath,privateToken:plugin.config.apiKey};throw error;}`);
+  let requests = 0;
+  await assert.rejects(runAgentTools({ ...options, dshRuntimeModule: stub,
+    callModel: async () => { requests++; return { content: 'must not reach the gateway' }; }
+  }, 'dsh'), error => {
+    assert.equal(error.code, 'DSH_STARTUP_FAILED');
+    assert.equal(error.name, 'DshStartupFixtureError');
+    assert.equal(error.actionApplied, true);
+    assert.equal(error.message.includes(modulePath), false);
+    assert.equal(error.message.includes('PRIVATE_PLUGIN_CONFIG_KEY'), false);
+    assert.equal(error.stack.includes(modulePath), false);
+    assert.equal(error.cause, undefined);
+    assert.equal(JSON.stringify(error).includes('PRIVATE_PLUGIN_CONFIG_KEY'), false);
+    return true;
+  });
   assert.equal(requests, 0);
 });

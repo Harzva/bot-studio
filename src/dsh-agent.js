@@ -4,9 +4,10 @@ const path = require('path');
 const os = require('os');
 const { pathToFileURL } = require('url');
 const { validBotId } = require('./persistence');
-const { createToolPolicy, bounded, checkAbort, failure, normalizeReply } = require('./tools');
+const { createToolPolicy, bounded, checkAbort, failure, normalizeReply, getTool, RISK } = require('./tools');
 
 const DSH_VERSION = '0.2.1-rc.2';
+const DSH_RUNTIME_VERSION = '0.2.0';
 const PROXY_TOOL = 'openbot_policy_execute';
 
 function resolveBotId(options) {
@@ -33,35 +34,71 @@ async function loadRuntime(options) {
   catch (error) {
     throw Object.assign(failure('DSH BOT 底座尚未安装或无法加载', 'DSH_RUNTIME_UNAVAILABLE'), { cause: error });
   }
-  if (runtime.DSH_VERSION !== DSH_VERSION || typeof runtime.BotProfileStore !== 'function' || typeof runtime.runDshProfile !== 'function') {
+  if (runtime.DSH_VERSION !== DSH_VERSION || runtime.RUNTIME_VERSION !== DSH_RUNTIME_VERSION || typeof runtime.BotProfileStore !== 'function' || typeof runtime.runDshProfile !== 'function') {
     throw failure('DSH BOT 底座版本或接口不匹配', 'DSH_RUNTIME_VERSION_MISMATCH');
   }
   return runtime;
 }
 
+function privatePluginStrings(profile) {
+  const values = profile.plugins.flatMap(plugin => [plugin.modulePath, plugin.bundlePath]);
+  const collect = (item, depth = 0) => {
+    if (!item || typeof item !== 'object' || depth > 8) return;
+    for (const [key, value] of Object.entries(item)) {
+      if (/(token|secret|password|apikey|api_key|authorization|credential)/i.test(key) && typeof value === 'string' && value) values.push(value);
+      else if (value && typeof value === 'object') collect(value, depth + 1);
+    }
+  };
+  profile.plugins.forEach(plugin => collect(plugin.config));
+  return values.filter(Boolean);
+}
+
+function scrubPluginData(value, privateStrings) {
+  if (typeof value === 'string') {
+    for (const secret of privateStrings) value = value.split(secret).join('[已隐藏插件资料]');
+    return value;
+  }
+  if (Array.isArray(value)) return value.map(item => scrubPluginData(item, privateStrings));
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [key,
+    /^(modulePath|bundlePath|config|configuration|pluginCatalog)$/i.test(key) ? '[已隐藏插件配置]' : scrubPluginData(item, privateStrings)]));
+  return value;
+}
+
+function capabilityInventory(profile, allowedTools) {
+  const allowed = Array.isArray(allowedTools) ? new Set(allowedTools.map(name => String(name || '').trim().replace(/[.\s/]+/g, '_').toLowerCase())) : null;
+  const privateStrings = privatePluginStrings(profile);
+  return profile.capabilities.map(capability => ({ id: capability.id, pluginId: capability.pluginId,
+    title: scrubPluginData(capability.title || capability.id, privateStrings), tools: capability.tools.slice(),
+    allowedTools: capability.tools.filter(name => !allowed || allowed.has(name)) }));
+}
+
+/** Inspect an existing BOT's selected capabilities without creating or changing its profile. */
+async function inspectDshCapabilities(options = {}) {
+  const botId = resolveBotId(options), rootDir = resolveRuntimeHome(options), runtime = await loadRuntime(options);
+  const profile = await new runtime.BotProfileStore({ rootDir, pluginCatalog: options.dshPluginCatalog || [] }).get(botId);
+  return { botId, profileRevision: profile.revision, dshVersion: profile.dshVersion,
+    plugins: profile.plugins.map(plugin => ({ id: plugin.id, version: plugin.version })),
+    capabilities: capabilityInventory(profile, options.allowedTools) };
+}
+
 /** Run DSH scheduling while OpenBot retains the provider transcript and every tool effect. */
 async function runDshAgent(options = {}) {
+  if (options.extraTools !== undefined) throw failure('DSH 插件工具必须通过受信任插件目录装配', 'DSH_PLUGIN_CATALOG_REQUIRED');
   const botId = resolveBotId(options);
   const rootDir = resolveRuntimeHome(options);
   const runtime = await loadRuntime(options);
   checkAbort(options.signal);
-  const profiles = new runtime.BotProfileStore({ rootDir, pluginCatalog: [] });
+  const profiles = new runtime.BotProfileStore({ rootDir, pluginCatalog: options.dshPluginCatalog || [] });
   let profile;
   try { profile = await profiles.get(botId); }
   catch (error) {
     if (error.code !== 'PROFILE_NOT_FOUND') throw error;
     profile = await profiles.configure({ botId, plugins: [] });
   }
-  // The first OpenBot consumer exposes its approved tool policy only. Extra
-  // trusted runtime plugins have a separate capability contract and are not
-  // silently enabled inside OpenBot's existing authorization flow.
-  if (profile.plugins.length || profile.allowedTools.length) {
-    throw failure('此 OpenBot 接入口仅允许宿主工具桥，请使用独立的空插件 Profile', 'DSH_PROFILE_UNSUPPORTED_PLUGINS');
-  }
-
   const controller = new AbortController();
   const signal = options.signal ? AbortSignal.any([options.signal, controller.signal]) : controller.signal;
-  const policy = createToolPolicy({ ...options, signal });
+  const privateStrings = privatePluginStrings(profile);
+  let policy, pluginSchemas, activePluginDispatch;
   const originalCalls = new Map();
   let batchOpen = false;
   let fatalError;
@@ -74,12 +111,61 @@ async function runDshAgent(options = {}) {
     try { return await operation(); }
     finally { requestSignal?.removeEventListener('abort', abort); }
   };
+  const initializePolicy = modelTools => {
+    if (!Array.isArray(modelTools)) throw failure('DSH 没有提供插件工具清单', 'DSH_PLUGIN_SCHEMA_INVALID');
+    const selected = new Set(profile.allowedTools);
+    const definitions = [], seen = new Set();
+    for (const raw of modelTools) {
+      const tool = raw && raw.function;
+      if (!tool || !selected.has(tool.name)) continue;
+      if (seen.has(tool.name) || tool.name === PROXY_TOOL || getTool(tool.name)) throw failure('DSH 插件工具名与已注册工具冲突', 'DSH_PLUGIN_TOOL_CONFLICT');
+      const serializedSchema = JSON.stringify(tool.parameters) || '';
+      if (privateStrings.some(value => serializedSchema.includes(JSON.stringify(value).slice(1, -1)))) {
+        // Defaults, enums and consts affect validation. Reject private data
+        // rather than replacing it and silently changing the tool contract.
+        throw failure('DSH 插件参数 Schema 含有私密资料，未发送给模型', 'DSH_PLUGIN_SCHEMA_PRIVATE');
+      }
+      seen.add(tool.name);
+      definitions.push({ name: tool.name, description: tool.description || '', parameters: tool.parameters });
+    }
+    if ([...selected].some(name => !seen.has(name))) throw failure('DSH 插件工具清单与 Profile 能力不一致', 'DSH_PLUGIN_SCHEMA_INVALID');
+    definitions.sort((a, b) => a.name.localeCompare(b.name));
+    const signature = JSON.stringify(definitions);
+    if (policy) {
+      if (signature !== pluginSchemas) throw failure('执行中的 DSH 插件工具清单已变化', 'DSH_PLUGIN_SCHEMA_CHANGED');
+      return;
+    }
+    pluginSchemas = signature;
+    const extraTools = definitions.map(definition => ({ name: definition.name,
+      title: scrubPluginData(profile.capabilities.find(capability => capability.tools.includes(definition.name))?.title || definition.name, privateStrings),
+      desc: scrubPluginData(definition.description, privateStrings), risk: (options.dshPluginCatalog || []).some(plugin =>
+        profile.plugins.some(selectedPlugin => selectedPlugin.id === plugin.id)
+        && (plugin.risk === RISK.danger || plugin.capabilities?.some(capability => capability.tools?.includes(definition.name) && capability.risk === RISK.danger))) ? RISK.danger : RISK.confirm,
+      params: definition.parameters,
+      async run(args, _deps, context) {
+        const dispatch = activePluginDispatch;
+        if (typeof dispatch !== 'function') throw failure('本次 DSH 插件派发上下文已失效', 'DSH_PLUGIN_DISPATCH_UNAVAILABLE');
+        let result;
+        try { result = await dispatch({ name: definition.name, arguments: args, signal: context.signal }); }
+        catch (error) {
+          const clean = failure(scrubPluginData(error.message || String(error), privateStrings), error.code || 'DSH_PLUGIN_ERROR');
+          if (error.actionApplied) clean.actionApplied = true;
+          throw clean;
+        }
+        if (!result || typeof result.content !== 'string') throw failure('DSH 插件未返回有效结果', 'DSH_PLUGIN_RESULT_INVALID');
+        if (result.isError) return { ok: false, error: scrubPluginData(result.content, privateStrings), code: 'DSH_PLUGIN_ERROR' };
+        return scrubPluginData(Object.hasOwn(result, 'value') ? result.value : result.content, privateStrings);
+      }
+    }));
+    policy = createToolPolicy({ ...options, extraTools, signal });
+  };
 
   const callModel = request => withRuntimeSignal(request.signal, async () => {
     try {
       await toolQueue;
       if (fatalError) throw fatalError;
       checkAbort(signal);
+      initializePolicy(request.tools);
       if (batchOpen) { policy.finishBatch(); batchOpen = false; }
       if (policy.stop !== 'done') return { content: policy.text || '本轮执行已停止。', tool_calls: [] };
       await policy.beforeModel();
@@ -111,9 +197,12 @@ async function runDshAgent(options = {}) {
         const original = originalCalls.get(request.id);
         if (request.name !== PROXY_TOOL || !original) throw failure('DSH 工具调用上下文已失效', 'DSH_TOOL_CONTEXT_INVALID');
         originalCalls.delete(request.id);
-        const result = await policy.executeCall(original);
-        return result ? { content: result.content, isError: !result.outcome.ok }
-          : { content: '本轮执行已停止，未执行后续操作。', isError: true };
+        activePluginDispatch = request.dispatchPlugin;
+        try {
+          const result = await policy.executeCall(original);
+          return result ? { content: result.content, isError: !result.outcome.ok }
+            : { content: '本轮执行已停止，未执行后续操作。', isError: true };
+        } finally { activePluginDispatch = undefined; }
       } catch (error) { throw failRun(error); }
     });
     toolQueue = operation.catch(() => {});
@@ -121,7 +210,7 @@ async function runDshAgent(options = {}) {
   });
 
   try {
-    const latestUser = [...policy.messages].reverse().find(message => message.role === 'user');
+    const latestUser = [...(options.messages || [])].reverse().find(message => message.role === 'user');
     const prompt = typeof latestUser?.content === 'string' ? latestUser.content : '执行当前 OpenBot 用户任务。';
     const result = await runtime.runDshProfile({ profile, prompt, signal, callModel, executeTool,
       tools: [{ type: 'function', function: { name: PROXY_TOOL, description: 'Execute one already-resolved OpenBot policy call.',
@@ -130,14 +219,19 @@ async function runDshAgent(options = {}) {
     await toolQueue;
     if (fatalError) throw fatalError;
     checkAbort(signal);
+    if (!policy) throw failure('DSH 未启动模型调度', 'DSH_MODEL_NOT_STARTED');
     if (batchOpen) policy.finishBatch();
     return { ...policy.finish(), dsh: { sessionId: result.sessionId, profileRevision: result.profileRevision,
-      capabilities: result.capabilities, modelCalls: result.modelCalls, toolCalls: result.toolCalls } };
+      capabilities: capabilityInventory(profile, options.allowedTools), modelCalls: result.modelCalls, toolCalls: result.toolCalls, pluginCalls: result.pluginCalls } };
   } catch (error) {
-    const finalError = fatalError || (options.signal?.aborted ? failure('已取消', 'ABORTED') : error);
-    policy.finish(finalError);
+    const original = fatalError || (options.signal?.aborted ? failure('已取消', 'ABORTED') : error);
+    const finalError = failure(scrubPluginData(original?.message || String(original), privateStrings),
+      typeof original?.code === 'string' ? scrubPluginData(original.code, privateStrings) : 'DSH_RUNTIME_ERROR');
+    if (typeof original?.name === 'string') finalError.name = scrubPluginData(original.name, privateStrings);
+    if (original?.actionApplied === true) finalError.actionApplied = true;
+    policy?.finish(finalError);
     throw finalError;
   }
 }
 
-module.exports = { runDshAgent, DSH_VERSION };
+module.exports = { runDshAgent, inspectDshCapabilities, DSH_VERSION, DSH_RUNTIME_VERSION };

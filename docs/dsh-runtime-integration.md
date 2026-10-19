@@ -1,6 +1,6 @@
 # DSH BOT 底座的 OpenBot 接入
 
-这份后端适配基于公开 OpenBot `e1690852703762ae68927c66466b64c5b05bdce7`，保持原生 renderer、主进程入口和默认 Pi 执行器。独立私人底座仓库是 [Harzva/openbot-dsh](https://github.com/Harzva/openbot-dsh)，固定 DSH `0.2.1-rc.2`。当前为源码集成，不表示已安装 App 或生产 Node 已切换。
+这份后端适配基于公开 OpenBot `e1690852703762ae68927c66466b64c5b05bdce7`，保持原生 renderer、主进程入口和默认 Pi 执行器。独立私人底座仓库是 [Harzva/openbot-dsh](https://github.com/Harzva/openbot-dsh)，底座版本 `0.2.0`，固定 DSH `0.2.1-rc.2`。当前为源码集成，不表示已安装 App 或生产 Node 已切换。
 
 ## 显式启用
 
@@ -22,13 +22,43 @@ const result = await runAgentTools({
 
 Bot 身份来自 `botId`、`context.botId` 或 `bot.id`，同时出现时必须一致，不从提示词推断。浏览器及外部执行上下文已有该字段；文字派单在 `runApiDispatch` 处补齐。尚无 Bot 身份的旧健康检测入口不能直接作为 DSH 的健康证明。
 
+## 选用 BOT 插件
+
+宿主先审核并批准安装一个插件，将其固定版本、文件摘要和能力声明加入受信任目录，然后显式修改目标 BOT 的 profile。目录支持受信任模块和已审核的 DSH bundle；网上市场条目不会自动安装、导入或执行。
+
+```js
+const { BotProfileStore } = await import('/absolute/openbot-dsh/src/index.js');
+const catalog = [{
+  id: 'identity', version: '0.1.0',
+  modulePath: '/absolute/openbot-dsh/examples/identity-plugin.js',
+  capabilities: [{ id: 'bot.identity', title: 'BOT 身份', tools: ['bot_identity'] }],
+}];
+const profiles = new BotProfileStore({ rootDir: runtimeHome, pluginCatalog: catalog });
+await profiles.configure({ botId: 'my_bot', plugins: [{ id: 'identity' }] });
+const result = await runAgentTools({
+  botId: 'my_bot', dshRuntimeRoot: runtimeHome,
+  dshRuntimeModule: '/absolute/openbot-dsh/src/index.js',
+  dshPluginCatalog: catalog,
+  allowedTools: ['bot_identity'],
+  messages: [{ role: 'user', content: '核对你自己的身份' }],
+  approve: existingOpenBotApproval,
+  callModel: existingOpenBotModelGateway,
+}, 'dsh');
+```
+
+运行时只读取已有选择，不在开始任务时偷偷开启插件或能力。首次缺少 BOT 环境时仍创建空 profile；已有环境损坏或目录缺失会拒绝运行。`allowedTools: []` 继续禁止本轮全部工具；未提供该字段时，保留原有策略的默认工具范围，插件调用仍须审批。
+
+`inspectDshCapabilities(options)` 从 `src/dsh-agent.js` 导出，只读取 profile，返回 BOT ID、环境修订号、插件 ID/版本、能力 ID/标题和工具名。每项能力的 `allowedTools` 表示当前调用范围内获准使用的工具；该目录不代表一次工具操作已经获批。它不会创建环境、改配置或输出模块路径、原始插件配置和凭据。
+
 ## 调度与授权
 
 DSH 子进程负责模型与工具轮次，OpenBot 的 `createToolPolicy` 保留实际模型网关、提供方临时历史、工具参数校验、预算、审批、拒绝去重、屏幕观察和脱敏记录。
 
-模型仍收到 OpenBot 原来的工具 schema。DSH 的调度会话只看到一个不带原始参数的内部代理工具，适配器以唯一内部调用 ID 映射回原始工具请求。因此供应商重复 ID、未知工具及非法 JSON 仍交由现有策略核查，不由 SDK 的参数强制转换代替。工具审批与执行串行进行。
+模型收到 OpenBot 原有工具与这个 BOT 所选插件的实际 schema，并继续受 `allowedTools` 过滤。插件 schema 只从本次 DSH 初始工具清单取得，工具名必须属于 profile 的能力白名单；重名、覆盖内置工具或执行中改变 schema 均拒绝。共享策略新增的 `extraTools` 注册表只属于本轮，不改变全局工具目录。支持的 schema 约束由共享策略递归校验，不支持的约束明确失败。
 
-每 Bot 使用独立的持久 profile、HOME、DSH_HOME 和工作目录。首次缺少 profile 时创建空插件 profile；损坏、篡改或已有额外插件的 profile 明确拒绝，不静默覆盖。当前 OpenBot 接入口仅启用宿主工具桥；独立底座已提供的额外目录插件及能力过滤，不会因此自动获得 OpenBot 工具权限。市场插件接入现有 App 仍需后续授权契约与工作台接线。
+每个模型工具请求先转换为不带原始参数的内部代理调用，再以唯一 ID 映射回原始请求。因此供应商重复 ID、未知工具及非法 JSON 仍由现有策略核查。插件的 schema、参数、批准、拒绝去重、步骤与错误预算、取消和事件均经过同一 `createToolPolicy`。插件至少按 `confirm` 风险处理，目录声称 `safe` 不会跳过审批；宿主声明的 `danger` 保留，没有审批通道则默认拒绝。
+
+审批通过后，当前代理调用的一次性 `dispatchPlugin` 才通过 DSH 执行真实注册工具。派发票据属于当前 BOT 和本次调用，不能用于另一请求；工具审批与执行串行进行。每 Bot 的持久 profile、HOME、DSH_HOME 和工作目录继续独立。插件是受信任 Node 代码，目录分离及工具审批不等于操作系统沙箱，安装前的人工或宿主审核仍然必要。
 
 DSH 调度会话不接收网关密钥或临时 `reasoning_content`，原提供方协议历史只保留在 OpenBot 当前轮内。公开事件仍由现有工具策略发出，不转发原始 DSH session 事件。DSH 持久会话本身按私人资料管理。
 
@@ -38,11 +68,13 @@ DSH 调度会话不接收网关密钥或临时 `reasoning_content`，原提供�
 
 ```sh
 OPENBOT_DSH_TEST_RUNTIME_MODULE=/absolute/openbot-dsh/src/index.js \
-  node --test test/dsh-runtime-integration.test.js
+  node --test test/dsh-runtime-integration.test.js test/dsh-marketplace-integration.test.js
 ```
 
 测试只使用本地模型夹具与临时目录，实际启动官方 DSH 子进程，覆盖批准和拒绝的文件工具、重复提供方调用 ID、未知工具与非法参数、步骤预算、双 Bot 隔离、模型等待取消、运行时超时后的晚审批拒绝及已有描述损坏不覆盖。每个宿主回调期间都会把 DSH 请求的取消信号转发至 OpenBot 策略，回调结束即移除监听；运行时自己的超时或断线也会中止正在等待的审批。进行中的取消通过停止底座子进程与中止宿主回调完成；这不等于已经适配 ACP 的会话恢复、关闭或跨设备控制协议。
 
-本轮 9 项集成测试通过。复核曾发现运行时自己的超时未取消宿主审批等待，修复为逐请求转发取消信号后，新增“超时结束后再批准，写入仍为零”的真实回归通过。描述损坏、工作目录缺失和已有环境缺少描述均不会被自动空配置覆盖。
+原有 9 项集成测试继续保留；新增本轮独立工具注册表校验、A 启用/B 禁用的真实身份插件执行、批准/拒绝与重复调用审计、显式工具范围和禁用能力限制、执行中插件派发取消。复核曾发现运行时自己的超时未取消宿主审批等待，已用逐请求信号转发修复；“超时结束后再批准，写入仍为零”的回归继续保留。描述损坏、工作目录缺失和已有环境缺少描述均不会被自动空配置覆盖。
+
+本轮完整 17 项测试已通过，包含插件 schema 私密资料拦截、启动错误脱敏，以及一条 format-1 索引 → SRI 校验 → 真实 npm 安装 → 准入目录 → 标准 DSH bundle → BOT A 审批执行/BOT B 停用的端到端测试。网络响应、插件与模型为受控本地夹具，npm 安装与 DSH 子进程真实执行，没有调用真实模型或原生 Codex。
 
 本轮没有修改原生界面，也未更换当前 App；桌面设置中的 DSH 选项、真实模型、最终打包和已安装 App 验收另行完成。
