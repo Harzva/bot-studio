@@ -140,7 +140,7 @@ async function shot(page,name){await page.waitForFunction(()=>!document.querySel
   await page.evaluate(()=>{const f=window.__boardFixture;delete f.finishCapture;f.captureGate=true;f.screens=[{botId:'beta',running:true,generation:2,owner:'agent'}];f.events.screen(f.screens);});await page.waitForFunction(()=>!!window.__boardFixture.finishCapture);
   await clickPanel('beta','.ob-board-open');await page.click('[data-view="space"]');await page.click('#scr-shot');
   await page.evaluate(()=>{const f=window.__boardFixture;f.captureGate=false;f.finishCapture({ok:true,generation:2,dataUrl:'data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg"/>')});});
-  await page.waitForFunction(()=>window.__boardFixture.captures.some(c=>c.id==='beta' && !c.options));check('Manual screenshot still saves when an automatic preview is already in flight',await page.evaluate(()=>window.__boardFixture.captures.filter(c=>!c.options).length)===1);await page.click('[data-view="board"]');
+  await page.waitForFunction(()=>window.__boardFixture.captures.some(c=>c.id==='beta' && c.options?.persist===true));check('Manual screenshot still saves when an automatic preview is already in flight',await page.evaluate(()=>window.__boardFixture.captures.filter(c=>c.options?.persist===true).length)===1);await page.click('[data-view="board"]');
   await input('alpha').fill('测试一次失败');await send('alpha').click();await page.waitForFunction(()=>window.__boardFixture.requests.length===3);
   await page.evaluate(()=>{const f=window.__boardFixture,r=f.requests.at(-1);f.events.error({id:r.streamId,botId:r.botId,message:'本地验收服务暂不可用，请稍后重试。'});});
   await page.waitForFunction(()=>document.querySelector('[data-bot-id="alpha"] .ob-board-notice').textContent.includes('暂不可用'));

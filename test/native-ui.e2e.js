@@ -52,6 +52,7 @@ async function launch(){
   for(const width of [1280,1024]){
     await (await app.browserWindow(page)).evaluate((w,n)=>w.setSize(n,820),width);await page.click('[data-view="space"]');
     check('Workspace fits without horizontal clipping at '+width+'px',await page.locator('#space-view').evaluate(e=>e.scrollWidth<=e.clientWidth));
+    check('HarvisBrain name remains fully readable at '+width+'px',await page.locator('#bot-list .bot-name-text').evaluate(e=>e.scrollWidth<=e.clientWidth));
     await page.click('#btn-more');check('Menu stays inside the window at '+width+'px',await page.locator('#more-menu').evaluate(e=>{const b=e.getBoundingClientRect();return b.left>=0&&b.right<=innerWidth;}));await page.keyboard.press('Escape');
   }
   await shot('harvis-space-compact');await (await app.browserWindow(page)).evaluate(w=>w.setSize(1440,940));
