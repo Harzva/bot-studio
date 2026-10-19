@@ -78,11 +78,13 @@ async function run() {
   await test('退出封闭执行入口，普通状态读取不依赖执行许可', async () => {
     const source = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
     const start = source.indexOf('function assertExecutionOpen('), end = source.indexOf('function syncChannels(', start);
-    const context = vm.createContext({ executionClosing: false });
+    const context = vm.createContext({ executionClosing: false, profileWriteBlocked: false });
     const guard = vm.runInContext(source.slice(start, end) + '\nassertExecutionOpen', context);
     guard(); context.executionClosing = true;
     assert.throws(guard, error => error.code === 'APP_SHUTTING_DOWN');
     assert.throws(guard, /重新打开/);
+    context.executionClosing = false; context.profileWriteBlocked = true;
+    assert.throws(guard, error => error.code === 'META_PROFILE_RECOVERY_REQUIRED');
   });
   await test('删除状态统一清理闲置ACP、持久会话与排队CLI，保留其他Bot的会话', async () => {
     const reset = [];

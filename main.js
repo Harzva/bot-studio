@@ -38,6 +38,9 @@ const { mergeTaskResults } = require('./src/state');
 const { nextPermissionRevision } = require('./src/bot-permissions');
 const { desktopEnvironment } = require('./src/environment');
 const fleetLib = require('./src/fleet');
+const metaProfile = require('./src/meta-profile');
+const { commitProfile, recoverProfileTransaction } = require('./src/meta-profile-transaction');
+const { readProfileFile, reservedBotIds, retainedRecords, MAX_PROFILE_BYTES } = require('./src/meta-profile-host');
 const { Vault } = require('./src/vault');
 const fileViewerLib = require('./src/file-viewer');
 const { NodeClient } = require('./src/remote');
@@ -70,6 +73,7 @@ const companionOutcomes = new Map();
 const healthChecks = new Map();
 // Once exit starts, cleanup may be retried but new work requires a restart.
 let executionClosing = false;
+let profileWriteBlocked = false;
 let desktopTools = null;
 let currentState = { bots: [] };
 let vaultCache = null;
@@ -109,7 +113,8 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 // 单实例：再次打开时聚焦已有窗口
-if (!app.requestSingleInstanceLock()) {
+const ownsInstanceLock = app.requestSingleInstanceLock();
+if (!ownsInstanceLock) {
   app.quit();
 } else {
   app.on('second-instance', () => {
@@ -303,6 +308,7 @@ function botById(botId) {
 }
 
 function assertExecutionOpen() {
+  if (profileWriteBlocked) throw Object.assign(new Error('配置恢复尚未完成，请重启 OpenBot 后再操作。'), { code: 'META_PROFILE_RECOVERY_REQUIRED' });
   if (executionClosing) throw Object.assign(new Error('APP_SHUTTING_DOWN：应用正在退出，请重新打开后再执行'), { code: 'APP_SHUTTING_DOWN' });
 }
 
@@ -1313,10 +1319,98 @@ function stampName() {
   return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes());
 }
 
+function profileIdle() {
+  return !executionClosing && !streams.size && !toolRuns.size && !screenClaims.size && !healthChecks.size && !executions.size &&
+    !hub.chains.size && !hub.turns.size && !hub.pendingBindings.size && !cloudOnboarding?.active &&
+    !board.list().some(t => ['queued', 'running'].includes(t.status) || t.remoteCancelPending || ['sending', 'unknown'].includes(t.remoteSubmission));
+}
+
+function profileRevision() {
+  return crypto.createHash('sha256').update(JSON.stringify([currentState, config.data])).digest('hex');
+}
+
+function profileImportPlan(bundle, useImportedPrimary) {
+  const records = retainedRecords(app.getPath('userData'));
+  return metaProfile.planImport(bundle, currentState, config.data, { useImportedPrimary, applyPreferences: true,
+    reservedBotIds: [...reservedBotIds(app.getPath('userData'), secrets.data, board.list()), ...records.botIds] });
+}
+
+async function blockProfileWrites() {
+  profileWriteBlocked = true;
+  executionClosing = true;
+  if (board) board.close();
+  if (hub) await hub.close().catch(() => {});
+}
+
+async function importMetaProfile(req) {
+  if (!profileIdle()) return { ok: false, message: '请先停止任务、对话和健康检测，再导入配置。' };
+  const revision = profileRevision();
+  let bundle = req && req.json;
+  if (bundle) {
+    try { if (Buffer.byteLength(JSON.stringify(bundle)) > MAX_PROFILE_BYTES) throw new Error(); }
+    catch (_) { return { ok: false, message: '配置文件超过 16 MB 或格式无效。' }; }
+  } else {
+    let file = req && req.path;
+    if (!file) {
+      const picked = await dialog.showOpenDialog(win, { title: '导入 OpenBot 配置', properties: ['openFile'],
+        filters: [{ name: 'OpenBot Meta Profile / Fleet', extensions: ['json'] }] });
+      if (picked.canceled || !picked.filePaths.length) return { ok: false, canceled: true };
+      file = picked.filePaths[0];
+    }
+    try { bundle = readProfileFile(file); }
+    catch (error) { return { ok: false, message: error.message }; }
+  }
+  // The previous Fleet format remains available through this same entry.
+  const legacy = typeof bundle?.schema === 'string' && bundle.schema.startsWith('openbot.fleet/');
+  let preview;
+  try { preview = legacy ? fleetLib.importBundle(bundle, currentState, { strategy: 'merge' }) : profileImportPlan(bundle, true); }
+  catch (error) { return { ok: false, message: error.message }; }
+  if (!preview.ok) return { ok: false, message: preview.message || '配置文件无效。' };
+  const report = preview.report;
+  const primary = !legacy && bundle.bots.find(bot => bot.id === bundle.primaryBotId);
+  const detail = legacy ? '这是旧版 Fleet 配置包，将按原合并规则导入。它可能包含记忆内容，请只使用可信文件。' :
+    '新增 ' + report.counts.bots + ' 个 Bot、' + report.counts.profiles + ' 个模型连接；保留现有 Bot 和资料。\n' +
+    '屏幕权限 ' + report.counts.screenEnabled + ' 个，容器权限 ' + report.counts.containerEnabled + ' 个。\n' +
+    '模型 Key、渠道凭据和本机智能体需重新配置；原机器绑定不会自动连接。\n' +
+    '人设和技能是自由文本，导入前请确认文件来源。';
+  const answer = await dialog.showMessageBox(win, { type: 'question', title: '导入 OpenBot 配置', message: '确认导入这份配置？', detail,
+    buttons: ['取消', '导入'], defaultId: 0, cancelId: 0, noLink: true,
+    ...(!legacy && primary ? { checkboxLabel: '使用 ' + primary.name + ' 作为主 Bot（拥有组织管理、屏幕及容器能力）', checkboxChecked: true } : {}) });
+  if (answer.response !== 1) return { ok: false, canceled: true };
+  if (!profileIdle() || profileRevision() !== revision) return { ok: false, message: '预览期间配置或任务已变化，请重新导入。' };
+  if (legacy) {
+    const applied = applyImportedState(preview.state);
+    return applied.ok ? { ok: true, state: currentState, report, legacy: true } : applied;
+  }
+  let planned;
+  try { planned = profileImportPlan(bundle, primary ? answer.checkboxChecked : false); }
+  catch (error) { return { ok: false, message: error.message }; }
+  if (!planned.ok) return { ok: false, message: planned.message };
+  try {
+    // Recover completed cleanup from a prior successful import before another commit.
+    recoverProfileTransaction(app.getPath('userData'));
+  } catch (_) {
+    await blockProfileWrites();
+    return { ok: false, message: '配置恢复未完成，已停止执行和写入。请重启 OpenBot 后再操作。' };
+  }
+  try {
+    commitProfile(app.getPath('userData'), { state: planned.state, configData: planned.configData });
+  } catch (error) {
+    if (error.code === 'META_PROFILE_RECOVERY_REQUIRED' || fs.existsSync(path.join(app.getPath('userData'), '.meta-profile-transaction.json'))) await blockProfileWrites();
+    return { ok: false, message: profileWriteBlocked ? '配置恢复未完成，已停止执行和写入。请重启 OpenBot。' : '导入未成功，原有配置保持不变。请检查数据目录后重试。' };
+  }
+  config.data = planned.configData;
+  replaceCurrentState(planned.state);
+  try { syncChannels(currentState.bots); } catch (_) {}
+  sendWorkbench('state:changed', currentState);
+  return { ok: true, state: currentState, report: planned.report, metaProfile: true };
+}
+
 function registerIpc() {
   const handle = (channel, handler) => ipcMain.handle(channel, (event, ...args) => {
     if (!win || win.isDestroyed() || event.sender !== win.webContents ||
         (event.senderFrame && event.senderFrame !== win.webContents.mainFrame)) throw new Error('拒绝非工作台窗口的请求');
+    if (profileWriteBlocked && !['app:info', 'state:load', 'config:get', 'llm:abort', 'task:cancel', 'screen:close', 'screen:status', 'screen:list'].includes(channel)) assertExecutionOpen();
     if (['llm:chat', 'llm:test', 'llm:summarize', 'agents:health-check', 'task:dispatch',
       'screen:open', 'screen:act', 'screen:describe', 'channel:bind', 'channel:probe'].includes(channel)) assertExecutionOpen();
     return handler(event, ...args);
@@ -1336,6 +1430,7 @@ function registerIpc() {
   }));
 
   handle('state:load', () => {
+    if (profileWriteBlocked) return currentState;
     const st = store.load();
     if (st) replaceCurrentState(normalizePrimary(st));
     return st;
@@ -1766,6 +1861,23 @@ function registerIpc() {
   });
 
   /* ---------- 配置包：换电脑 / 换节点 ---------- */
+  handle('meta-profile:export', () => {
+    try {
+      const effective = config.effective();
+      const profile = metaProfile.exportProfile(currentState, config.data, { appVersion: app.getVersion(),
+        device: deviceName(), platform: process.platform, arch: process.arch,
+        defaultHarness: agentDriver.describeAgentDriver().id,
+        defaultProvider: { baseUrl: effective.baseUrl, model: config.view().model } });
+      const dir = path.join(app.getPath('userData'), 'exports');
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+      if (fs.lstatSync(dir).isSymbolicLink()) throw new Error('导出目录不可为符号链接。');
+      const file = path.join(dir, 'OpenBot-Meta-Profile-' + Date.now() + '-' + crypto.randomBytes(3).toString('hex') + '.json');
+      fs.writeFileSync(file, JSON.stringify(profile, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
+      if (!process.env.GROKBOT_SMOKE) shell.showItemInFolder(file);
+      return { ok: true, path: file, bots: profile.bots.length, profiles: profile.profiles.length };
+    } catch (_) { return { ok: false, message: '导出失败，请检查 Bot 配置和导出目录。' }; }
+  });
+  handle('meta-profile:import', (_e, req) => importMetaProfile(req));
   handle('fleet:export', (_e, opts) => {
     const mode = (opts && opts.mode) === 'full' ? 'full' : 'config';
     const bundle = fleetBundle(mode);
@@ -2467,6 +2579,14 @@ function createWindow() {
 }
 
 app.whenReady().then(() => {
+  if (!ownsInstanceLock) return;
+  try { recoverProfileTransaction(app.getPath('userData')); }
+  catch (_) {
+    profileWriteBlocked = true;
+    dialog.showErrorBox('OpenBot 配置需要恢复', '配置迁移尚未安全恢复，未启动 Bot 或渠道。请保留数据目录并联系维护者检查迁移日志。');
+    app.quit();
+    return;
+  }
   desktopRuntimeInfo = createRuntimeInfo({ root: app.getAppPath(), kind: 'desktop', packaged: app.isPackaged, appVersion: app.getVersion() });
   // Finder does not inherit the interactive shell's PATH or HTTP proxy vars.
   Object.assign(process.env, desktopEnvironment());

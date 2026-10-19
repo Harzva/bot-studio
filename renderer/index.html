@@ -985,9 +985,9 @@ node integrations/channels/feishu.mjs run</code></pre>
         <div class="setting-row" data-setting="云上节点与共享仓库" data-setting-control="set-node" data-setting-keywords="节点 node 云端 同步 共享仓库"><div class="setting-copy"><span class="setting-label">云上节点与共享仓库</span><p>连接自己的节点，管理共享文件。</p></div><button class="btn" id="set-node" aria-label="设置云上节点与共享仓库">设置</button></div>
       </div></section>
       <section class="settings-section" aria-labelledby="set-migrate-heading"><h4 id="set-migrate-heading">配置迁移</h4><div class="settings-group">
-        <div class="setting-row" data-setting="导出配置包" data-setting-control="set-fleet-export" data-setting-keywords="导出 export 迁移"><div class="setting-copy"><span class="setting-label">导出配置包</span><p>将配置保存为文件。</p></div><button class="btn" id="set-fleet-export" aria-label="导出配置包">导出</button></div>
-        <div class="setting-row" data-setting="导入配置包" data-setting-control="set-fleet-import" data-setting-keywords="导入 import 迁移"><div class="setting-copy"><span class="setting-label">导入配置包</span><p>选择要导入的配置包。</p></div><button class="btn" id="set-fleet-import" aria-label="导入配置包">导入</button></div>
-      </div></section>
+        <div class="setting-row" data-setting="导出 Meta Profile" data-setting-control="set-fleet-export" data-setting-keywords="导出 export 迁移 profile 备份"><div class="setting-copy"><span class="setting-label">导出 Meta Profile</span><p>保存所有 Bot、人设、模型、Harness、权限及显示偏好。不含聊天、文件及连接密钥字段。</p></div><button class="btn" id="set-fleet-export" aria-label="导出 Meta Profile">导出</button></div>
+        <div class="setting-row" data-setting="导入配置" data-setting-control="set-fleet-import" data-setting-keywords="导入 import 迁移 profile fleet"><div class="setting-copy"><span class="setting-label">导入配置</span><p>换机后恢复 Bot 配置；模型密钥与本机执行环境需要重新连接。兼容旧版配置包。</p></div><button class="btn" id="set-fleet-import" aria-label="导入配置">导入</button></div>
+      </div><p class="m-sub" id="meta-profile-status" role="status" aria-live="polite"></p></section>
     </div>
     </div>
     <div class="modal-actions settings-footer" id="set-footer">
@@ -4944,29 +4944,44 @@ function fleetReportText(rep){
     + ' · 跳过 ' + (r.skipped || []).length + ' · 现在共 ' + (r.totalBots || 0) + ' 个机器人';
 }
 
+var profileBusy = false;
+function profileStatus(text){
+  ['fleet-status','meta-profile-status'].forEach(function(id){ var el=document.getElementById(id);if(el)el.textContent=text; });
+}
+function profileBusyState(value){
+  profileBusy=value;
+  ['set-fleet-export','set-fleet-import','fleet-export','fleet-import'].forEach(function(id){var el=document.getElementById(id);if(el)el.disabled=value;});
+}
 function exportFleet(){
-  if (desktopOnly('导出配置包')) return;
-  bridge.exportFleet({ mode:'config' }).then(function(r){
+  if (desktopOnly('导出 Meta Profile') || profileBusy) return;
+  profileBusyState(true);profileStatus('正在导出…');
+  bridge.exportMetaProfile().then(function(r){
     if (!r || r.ok === false) throw new Error((r && r.message) || '导出失败');
-    $('#fleet-status').textContent = '已导出 ' + r.bots + ' 个机器人 → ' + r.path;
-    toast('配置包已导出（不含任何 Key / Token）');
+    profileStatus('已导出 ' + r.bots + ' 个 Bot、' + r.profiles + ' 个模型连接，已在 Finder 中显示文件。');
+    toast('Meta Profile 已导出');
   }).catch(function(e){
-    $('#fleet-status').textContent = '导出失败：' + ((e && e.message) || e);
-  });
+    profileStatus('导出失败：' + ((e && e.message) || e));
+  }).finally(function(){profileBusyState(false);});
 }
 
 function importFleet(){
-  if (desktopOnly('导入配置包')) return;
-  bridge.importFleet({}).then(function(r){
-    if (!r || r.canceled) return;
+  if (desktopOnly('导入配置') || profileBusy) return;
+  profileBusyState(true);profileStatus('请选择配置文件，并核对导入摘要。');
+  bridge.importMetaProfile({}).then(function(r){
+    if (!r || r.canceled) {profileStatus('已取消导入，配置未改变。');return;}
     if (r.ok === false) throw new Error((r && r.message) || '导入失败');
     if (r.state) applySnapshot(r.state);
     renderAll();
-    $('#fleet-status').textContent = '导入完成：' + fleetReportText(r.report);
+    if(r.metaProfile){
+      profileStatus('已导入 ' + r.report.counts.bots + ' 个 Bot。下一步：在模型设置中填写密钥，再连接所需的本机智能体和渠道。');
+      settingsBotId=activeBot()?activeBot().id:null;
+      return bridge.getConfig().then(function(c){applyConfigView(c);syncSettingsProfile(false);toast('Meta Profile 已导入');});
+    }
+    profileStatus('导入完成：' + fleetReportText(r.report));
     toast('配置包已导入');
   }).catch(function(e){
-    $('#fleet-status').textContent = '导入失败：' + ((e && e.message) || e);
-  });
+    profileStatus('导入失败：' + ((e && e.message) || e));
+  }).finally(function(){profileBusyState(false);});
 }
 
 function pushFleet(){

@@ -106,3 +106,8 @@ UI基线openbot-native-ui-20261019-chat-appearance，保护摘要faf39146…；
 开发树为同级 `work/native-bot-interaction`，从当前原生a2efaa2继续，并纳入已完成的手机/Hub提交至b808d4d。侧栏右下角伙伴小头像与聊天任务关系取自真实Bot委派，保留简洁界面与原位焦点；Jarvis使用既有顶部头像条。完整实际包与安装回执见本轮`bot-interactions-verification.json`，不按目录名或版本号判断来源。原生N继续作为开发入口；Android、Hub和其他右栏WIP按工作区协调日志分别负责。
 
 当前0.9.8已完成覆盖安装，完整source0f3f76ec4746a84a2756a76c64cbf7855d478dd52d045401fb9087e3256e4197。由于N的src/store.js出现并行WIP，与新UI偏好字段相交，桌面UI后续先使用work/native-bot-interaction；N后端WIP保留，待负责人提交后按bot-interactions-integration.md合流，不能拿N旧0.9.7UI覆盖当前安装。最终21项真实包交互、19项独立安装检查及原5Bot/8消息保留见bot-interactions-verification.json。
+
+
+## META-PROFILE 0.9.9 当前候选
+
+本树从0.9.8原生交接9c75ed6继续，新增[Meta Profile配置迁移](meta-profile.md)，保留0.9.8头像方向/显示偏好及68资源/inline UI基线不变。所有权与实际验收见WORKLOG；安装前回读OPENBOT-CURRENT，防止并行DSH-core/desktop-pins候选覆盖彼此新功能。未导入N五项文件浏览WIP，未改Android/Hub/右栏。实际安装以新独立回执为准。

@@ -1163,3 +1163,16 @@ BOT-INTERACTION首轮真实UI发现avatar组件尺寸白名单会把peer/task-pe
 - 完整来源、验收、安装与独立审计见 bot-interactions-verification.json，原件位于同级 native-mainline-evidence/20261020-bot-interaction。未推公有GitHub、未更新生产Node/Hub/微信/手机。本轮内部日志/回执/备份不得带入公开树。
 
 独立安装审计最终19/19通过：157份原始包内源码与12250依赖文件逐哈希、唯一正式安装/有效注册/主进程及原用户字段/偏好/凭据均过；10条launch-disabled历史单列，无extra有效入口。初轮18/19仅因安装回执遗漏“运行验收后删除旧bundle、保留旧ZIP”两个字段；实际时序与ZIP/hash均已由原命令核对，补录既有证据后同脚本重跑19/19，初轮原件保留。没有再次删除或改变系统来通过检查。
+
+
+## 2026-10-20：META-PROFILE 0.9.9 配置迁移
+
+- 用户明确配置迁移：所有 Bot、人设、模型/Harness 与权限，不带聊天文件。本树基于原生交接9c75ed6建立，安装基线0.9.8/0f3f76；未混入旧 renderer、N 文件浏览WIP、desktop-pins或DSH-core侧线。
+- 复用设置“数据与同步”两行迁移入口；原 Fleet/云推拉不变。新纯格式模块补明确主 Bot、全部 API profile 定义/绑定、源默认 Harness/模型实化、权限及显示偏好。学习记忆/摘要/聊天/文件元数据/草稿/会话/健康检测/命令路径/专用凭据不进文件；人设技能为自由文本，分享者需检查手动内容。
+- 导入先核对摘要和主 Bot，新增而非覆盖；所有 API profile 新建且清空 Key，已有全局默认不变。Bot ID 避让既有 Bot、残留空间、渠道凭据与记录、Node/桌面/外部任务、审计及 ACP session key，防止新身份关联旧私有数据。源机器绑定仅作未连接提示。
+- bots/config 私有双文件事务支持精确回滚、fsync/持久提交标记和启动恢复，恢复在 Store/Config/身份/任务/渠道前。运行中恢复失败封闭写入/执行并永久关闭渠道。导入文件16MB普通文件边界，拒绝FIFO/符号链接；Node CLI复用写者锁，离线预览/--yes确认，不创建节点身份或浏览器。
+- 所有权：schema worker只新meta-profile模块/单元；transaction worker只新事务模块/单元与CLI测试；root main/preload/index窄接线、host边界/测试、Node接线、版本/文档/交付；E2E worker只新meta-profile.e2e.js；Luna只读截图。bot-lifecycle旧vm测试补guard新依赖及恢复阻断断言。他人工作保留。
+- 专项77/77、Node生命周期26通过。首轮core940/941为旧vm夹具缺profileWriteBlocked依赖，补夹具单独6/6通过；第二轮并发负载下两项既有回环fetch/抗终止进程时序失败，保留原件，待串行复验，不改原断言。真实Electron与打包/安装尚在验收，不能把源码完成当已交付。
+
+
+META-PROFILE冻结前：最终串行 npm test 核心941/941 + 额外39/39通过，原两项失败断言未改；先前失败原件保留。最终77专项、Node生命周期26、UI守卫19/68通过。真实源码13/13，三次隔离App正常退出，源SHA07967d738ad03592b45ee7a945b0a7251f6daee160965b61394b135dc2fd81bb；4个预期封闭IPC错误单列，非预期renderer错误/HTTP请求0。原生选择文件/确认/Finder响应为显式自动夹具，忙碌测试为一个TaskBoard只读队列夹具；没有声称人手点了原生弹窗。四状态Luna视觉通过0阻碍；本次未改CSS/inline/图标基线。后续同源码实际包再验与安装另记。

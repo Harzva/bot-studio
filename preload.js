@@ -92,7 +92,10 @@ contextBridge.exposeInMainWorld('grokbot', {
   nodeVaultList: () => ipcRenderer.invoke('node:vault-list'),
   tailscaleStatus: () => ipcRenderer.invoke('tailscale:status'),
 
-  // 配置包：换电脑 / 换节点，一键带走人设、模型、技能与记忆（凭据不进包）
+  // Meta Profile 配置迁移（不带聊天、文件、学习记忆或专用凭据）。
+  exportMetaProfile: () => ipcRenderer.invoke('meta-profile:export'),
+  importMetaProfile: (req) => ipcRenderer.invoke('meta-profile:import', req),
+  // 旧 Fleet 接口供现有集成继续使用。
   exportFleet: (opts) => ipcRenderer.invoke('fleet:export', opts),
   importFleet: (req) => ipcRenderer.invoke('fleet:import', req),
 
