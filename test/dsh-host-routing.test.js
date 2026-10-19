@@ -23,6 +23,7 @@ function desktopChatFixture({ harness, agent, streamChat } = {}) {
   assert.ok(start >= 0 && end > start);
   const globals = { Buffer, AbortController, streams, currentState: { bots: [bot] },
     validBotId: value => value === 'alpha',
+    assertWorkspaceDispatch: require('../src/agent-workspace-binding').assertWorkspaceDispatch,
     botDirectoryContext: { prepend: messages => messages }, desktopContextOptions: () => ({}),
     config: { effective: () => api }, botApiSettings: () => api,
     agentDriver: { describeAgentDriver: fixtureDriver },
