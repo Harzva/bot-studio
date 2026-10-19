@@ -1,0 +1,181 @@
+{
+  "schema": 1,
+  "status": "installed-local-preview-verified",
+  "verifiedAt": "2026-10-19T18:45:27.964421+00:00",
+  "appVersion": "0.10.0",
+  "runtimeVersion": "0.6.0",
+  "dshVersion": "0.2.1-rc.2",
+  "defaultDriver": "dsh",
+  "optionalDrivers": [
+    "pi",
+    "legacy"
+  ],
+  "privateRuntimeRepository": "https://github.com/Harzva/openbot-dsh",
+  "source": {
+    "sourceRoot": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-dsh-core",
+    "codeCommit": "72d2125dd7c9ccd142aeb77928bd3a29b14ad953",
+    "sourceSha256": "3c2456725ec9e3ac18997a8a6222294023d643a3886194feea2db39b66829785",
+    "previousInstalledSourceSha256": "07967d738ad03592b45ee7a945b0a7251f6daee160965b61394b135dc2fd81bb",
+    "version": "0.10.0",
+    "runtimeVersion": "0.6.0",
+    "nativeBaselineCommit": "4fdc4f25d45a9c9f629d467cb03bebc79721bf09",
+    "uiBaseline": "openbot-native-ui-20261020-bot-directions",
+    "codeTree": "97a5a9c881d5235482102715959711ec457c00db"
+  },
+  "release": {
+    "sourceSha256": "3c2456725ec9e3ac18997a8a6222294023d643a3886194feea2db39b66829785",
+    "uiBaseline": {
+      "ok": true,
+      "schema": 1,
+      "id": "openbot-native-ui-20261020-bot-directions",
+      "uiSourceCommit": "21797d6f94870a3d1c6f25c1bbb7f93c8e11debf",
+      "kernelSourceCommit": "b421d7fe951be878a0dc5c36244b0ede1b35930d",
+      "installedSourceSha256": "36bea13fbcc34b2fd66b57a4ccc75fa8b1bbb3878066362e5a5e26c4db98be30",
+      "protectedFiles": 68,
+      "inlineStyleBlocks": 1,
+      "protectedSha256": "faccfd681d116d37e120406a6e9abe207a14ba2e70359769f92ec625a66cf1a6"
+    },
+    "dependencyCount": 620,
+    "productionSha256": "b37a414510f78a4b4fbed5a854163824449c98a38941052cad02d04b25a60a33",
+    "dshRuntime": {
+      "version": "0.6.0",
+      "unpacked": true,
+      "nodeVersion": "22.23.3"
+    },
+    "dmgSha256": "b053a2049df4a6c570e15d49045b389024450b88e155f049bfaf630910f61464",
+    "signature": "ad-hoc; not notarized"
+  },
+  "installed": {
+    "app": "/Users/mac/Applications/OpenBot.app",
+    "sourceSha256": "3c2456725ec9e3ac18997a8a6222294023d643a3886194feea2db39b66829785",
+    "asarSha256": "df38b2dca8efebe1b8e5bc73d8d90428206dc2f47fe64bbc84736ecbc95b5f64",
+    "botCount": 5,
+    "messageCount": 8,
+    "allOriginalBotFieldsRetained": true,
+    "explicitHarnessChoicesRetained": true,
+    "credentialFileBytesRetained": true,
+    "historicalHomeRetained": true,
+    "fullPrivateBackupsVerified": true,
+    "previousAppArchiveRestoredBytesVerified": true,
+    "normalGuiLaunchVerified": true,
+    "uniqueCanonicalProcessAndRegistration": true,
+    "sourceFilesVerified": 169,
+    "physicalProductionFilesVerified": 66977
+  },
+  "checks": [
+    {
+      "suite": "runtime",
+      "passed": 127,
+      "failed": 0,
+      "logSha256": "487f54add6f5f83123e083c95705cb0e99434dc788dea1645d0f10394b108fc9"
+    },
+    {
+      "suite": "native core",
+      "passed": 941,
+      "failed": 0,
+      "additionalChecks": 39,
+      "logSha256": "5af3bb0b23b8a59ee9ae8d7f62ca613e6706f2867e6e089bef2dbb546a24c90b"
+    },
+    {
+      "suite": "related DSH/Meta tests (subset, not additive)",
+      "passed": 179,
+      "failed": 0,
+      "logSha256": "91ddb2f7c545b93116e908e5b7275b6d9e78c479af73501447f7dd581d95e28f"
+    },
+    {
+      "suite": "cloud installer",
+      "passed": 6,
+      "failed": 0,
+      "logSha256": "8b32977ece22e9bd7d2577ece2e3a949a15cfb328f3df21fd85cf397670d1aa2"
+    },
+    {
+      "suite": "actual packaged DSH child process, two Bots and cancel",
+      "passed": 1,
+      "failed": 0,
+      "logSha256": "c4cb6052bf389c3327df09dfc3ea78f695334d8d1ba698b86bdb3e92daacc8e4"
+    },
+    {
+      "suite": "native DSH, actual package",
+      "passed": 13,
+      "failed": 0,
+      "receipt": "native-packaged/dsh-native-verification.json",
+      "receiptSha256": "bb08b39c4449ce1b71f100786af3bddc3821cec8acf2697a42b0f17f3b5c82af"
+    },
+    {
+      "suite": "Meta Profile, actual package",
+      "passed": 13,
+      "failed": 0,
+      "receipt": "meta-packaged/meta-profile-verification.json",
+      "receiptSha256": "ed98befb8d5e52eb16546c74f25c524923a252ad69c90cdf78c445ce6c3201e8"
+    },
+    {
+      "suite": "advanced settings, actual package",
+      "passed": 21,
+      "failed": 0,
+      "receipt": "advanced-packaged-final/bot-settings-advanced-verification.json",
+      "receiptSha256": "8839d94962a565ab3968b55f214a7765056a8f75b33e85923d46129a1d4df217"
+    },
+    {
+      "suite": "task interaction, actual package",
+      "passed": 21,
+      "failed": 0,
+      "receipt": "interactions-packaged/bot-interactions-verification.json",
+      "receiptSha256": "6af1ab51e248011c34f79c2141fd61b1c14dcdd1065cbad29a22b5d69c143649"
+    },
+    {
+      "suite": "native DSH, source",
+      "passed": 13,
+      "failed": 0,
+      "receipt": "native-source-frozen/dsh-native-verification.json",
+      "receiptSha256": "bcfbccc8342b85a07e3404bd884634b961afe106d2cf6dae3296d898000a44c3"
+    },
+    {
+      "suite": "Meta Profile, source",
+      "passed": 13,
+      "failed": 0,
+      "receipt": "meta-source/meta-profile-verification.json",
+      "receiptSha256": "6f8f5d39ca886c629cea5ad45b748de27ba7b7f7f7102aa774d2befa455e71b6"
+    },
+    {
+      "suite": "advanced settings, source",
+      "passed": 21,
+      "failed": 0,
+      "receipt": "advanced-source-meta/bot-settings-advanced-verification.json",
+      "receiptSha256": "58349e853aca8fc2b11a27b68fa34418ac74932b061dbbdab24fba6cbd84994e"
+    },
+    {
+      "suite": "independent installed audit",
+      "ok": true,
+      "receiptSha256": "282bfa4e556a1d36afb1139b924f2dc16c927969ba35ac44915a5dcca65b82b0"
+    },
+    {
+      "suite": "CX Luna packaged visual review",
+      "ok": true,
+      "reportSha256": "c6c3b0d317a559c0dc1a0cc227318e891251a0586e22bd323dbb3ba4e1111bb0"
+    }
+  ],
+  "executionScope": {
+    "controlledLoopbackModelFixtures": true,
+    "externalModelRequests": 0,
+    "productionServicesDeployed": false,
+    "userHomeModelsOrTasksTriggeredDuringInstallVerification": false,
+    "temporaryTestProfilesRemoved": true,
+    "protectedNativeUiRetained": true,
+    "metaProfile099Retained": true
+  },
+  "retainedFailures": [
+    "Intermediate packaging failed in shared packager temp directory; build now uses a unique TMPDIR and output nonce.",
+    "An intermediate manifest exceeded the old 8MiB runtime-info bound; final validates up to 16MiB and rejects excess.",
+    "First final-package advanced UI attempt passed17 checks then timed out on the hidden menu target after restart. Unchanged rerun passed21/21; no product change or weakened assertion. Cause is unconfirmed.",
+    "An initial Quit left the old process alive; the installer refused. After normal Quit, a separate read-only observer reopened canonical during staging; the stopped-state guard refused before replacement. Backups and both failures were retained; normal Quit and full preconditions were repeated."
+  ],
+  "limitations": [
+    "Existing explicitly selected Pi/legacy Bots retain their choices; each DSH environment is created lazily on first DSH execution.",
+    "Meta Profile v1 carries the driver choice only; custom or unsafe DSH configuration refuses export before writing.",
+    "Trusted plugins and separate directories do not provide an OS sandbox.",
+    "Workbench descriptors and task adaptation do not imply implemented native custom panels or automatic learning.",
+    "Marketplace support is restricted to reviewed, pinned packages; arbitrary third-party compatibility is not implied.",
+    "Fixed SDK internal process descriptor and compatible Node require reverification when upgraded; other Electron platforms are unverified.",
+    "This is a local ad-hoc signed preview, not a public release or production Node deployment."
+  ]
+}

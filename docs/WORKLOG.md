@@ -1223,3 +1223,18 @@ Pre-install audit found canonical had advanced to 0.9.9/source07967d738ad03592b4
 Meta v1 now recognizes/defaults DSH, preserving explicitPi. Import reserves every valid retained home/dsh identity, including file/link entries, and rejects unsafe roots. Export checks every Bot's existing DSH descriptor before writing in both desktop and Node; custom or unverifiable plugins/capabilities/workbench/specialization, including retained profiles of Pi Bots, explicitly refuse export. v1 carries driver selection only and does not claim full Harness migration. Serializer24, host10, real orphan-importDSH1, CLI14, transaction38 pass; the actual imported brain-2 uses a fresh environment and one controlled model callback while the old orphan tree remains byte-identical. All native/Meta/runtime Bot IDs agree at1..80ASCIIcharacters.
 
 Native DSH E2E additionally checks safe default export, unsupported workbench refusal, its visible explanation and inactivePi profile protection. CurrentUI68/inline baseline is retained. Finalcombinedsource/App/Meta/release/install acceptance is recorded separately; no public push or production deploy.
+
+
+## DSH-CORE 0.10.0 最终交付（2026-10-20）
+
+产品冻结72d2125dd7c9ccd142aeb77928bd3a29b14ad953，基于实际0.9.9 Meta Profile 4fdc4f2；source3c2456725ec9e3ac18997a8a6222294023d643a3886194feea2db39b66829785。正式/Users/mac/Applications/OpenBot.app已同路径更新0.10.0，builtAt2026-10-19T18:11:28.057Z，ASARdf38b2dca8efebe1b8e5bc73d8d90428206dc2f47fe64bbc84736ecbc95b5f64。后续README/Agent内核约定/主线/验收文档不改变这份运行指纹。默认DSH，Pi为显式辅助选项；旧明确Pi/legacy与CLI/ACP保持，首次DSH执行按Bot创建独立环境，没有强行改写全部现有选择。
+
+最终源码核心941+额外39、相关DSH/Meta179（与全量有交集）、runtime127、云安装6通过；真实最终包SDK双Bot/取消1、原生DSH13、Meta13、高级设置21、任务交互21通过。原生DSH/Meta源码各13、高级设置源码21；回环夹具验证协议，无外部模型调用。Meta恢复封闭的预期拒绝单列，非预期renderer错误0。保护UI68/inline摘要faccfd68不变，Luna复核最终包亮/暗窄设置、核心聊天、Meta拒绝提示及实际默认资料界面。
+
+完整双home75/53文件与旧0.9.9 App可恢复ZIP经逐字节验证，私有备份/Users/mac/Library/Application Support/OpenBot Backups/20261020023417-dsh-core。实际5Bot/8消息、全部原Bot字段/显式Harness选择、凭据字节和空间/profile/历史home保留，24应用、配置迁移及工作区入口正常；没有真实任务/模型/DSH环境创建。自动验收正常退出后CUA普通启动，AX v0.10.0/canonicalURL；PID73148、parent1、无args/debug是本次观测。
+
+独立终审逐hash核169源码、66977物理依赖及1项npm元数据，包内版本/签名、原资料与普通进程/唯一有效LS登记均通过。审计脚本的Helper误识别及Store正常savedAt更新误判仅修正其识别和时间戳有限/不倒退断言，所有Bot字段/其余持久字段/唯一性断言保留。原失败和LS拒绝回执保留；最后仅注销已停止的另一负责人pre-DSH旧候选精确LS入口（0.10.1/source1c27c25e），未改/删其产物、源码或数据，未终止进程，已在协调日志留档。
+
+首次退出/并行观察重新打开旧App均被停止守卫拒绝，未覆盖正在运行实例；正常退出后重做全部校验。最终高级设置首次17项后菜单隐藏超时，原样复跑21/21，原因未证实，不改断言。共享临时目录/旧manifest8MiB等中间失败和pre-Meta包均保留，未推广。最终DMG b053a2049df4a6c570e15d49045b389024450b88e155f049bfaf630910f61464，ad-hoc本地预览未公证。
+
+汇总见dsh-core-verification.json，私有原件work/native-mainline-evidence/20261020-dsh-core；runtime归档c36e7716e769固定38文件与当前源逐项一致，原生交付回执明确不进入runtime包，避免构建引用循环。私人openbot-dsh保存底座和可复放消费端补丁，公有GitHub未推送，生产Node/Hub/微信/Android未部署；自定义Harness完整迁移、任意市场兼容、原生工作台组件和自动学习尚未交付。WorkBuddy/其他树WIP保留；agent-workspace已合DSH核心，后续整合沿此主线重验，不能回退Pi默认。

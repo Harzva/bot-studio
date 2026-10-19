@@ -1,5 +1,17 @@
 # 原生 UI 与内核统一主线
 
+## 0.10.0 DSH 主线
+
+产品冻结 `72d2125dd7c9ccd142aeb77928bd3a29b14ad953`，完整运行源码摘要 `3c2456725ec9e3ac18997a8a6222294023d643a3886194feea2db39b66829785`。从已安装 0.9.9 Meta Profile 的 `4fdc4f25d45a9c9f629d467cb03bebc79721bf09` 整合窄 DSH 改动，保留配置迁移、恢复封闭与原生布局。下文 0.9.2 等条目是历史记录，不能当当前安装入口。
+
+默认 DSH 0.2.1-rc.2 / 私人桥梁 runtime 0.6.0，Pi 为显式辅助选项；每 Bot 独立环境，已有明确选择保留。UI 基线仍为 `openbot-native-ui-20261020-bot-directions`，68 资源及 inline 保护摘要为 `faccfd681d116d37e120406a6e9abe207a14ba2e70359769f92ec625a66cf1a6`。接口与边界见 [DSH 接入](dsh-runtime-integration.md)。
+
+源码、真实包、默认资料安装和普通启动分别核验，结果见 [本轮回执](dsh-core-verification.json)。实际 App 来源与开发树以工作区 `OPENBOT-CURRENT.md` 为准；升级窗口内只读核对 ASAR，避免自动启动 App。未部署生产 Node/Hub/手机或发布公网。
+
+同级 native-meta-profile 的组织、分域记忆和品牌设计文档仍保留在原树。本轮未覆盖并行工作，未将设计标为已上线；后续整合文档、agent-workspace、pins 或矩阵时须保留 DSH 底座并重验组合。
+
+## 历史原生主线起点
+
 开发以用户指定的 `/Users/mac/Applications/OpenBot.app` 原生 UI 为视觉基线。
 它的完整源码对应 `codex/0.9.2-native-ui` 的 `6bbd00a`，安装记录的源码摘要为
 `2433c187e5e66f464616ee209a97f8d3e20cc86d8f7f58e2e01e0e5904b8f407`。
