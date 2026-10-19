@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "status": "installed-verified-and-running",
+  "status": "historical-installation-superseded",
   "verifiedAt": "2026-10-19T13:01:53.391Z",
   "codeCommit": "89224bc0490e99c8ade2e20fb54a7348b0ff006d",
   "version": "0.9.2",
@@ -231,5 +231,6 @@
   ],
   "workBuddyWipChanged": false,
   "githubPushed": false,
-  "next": "Separate user-requested current-Bot chat navigation from this completed Jarvis sidebar checkpoint."
+  "next": "Continue current native mainline from chat-history-apps-verification.json; this receipt remains historical.",
+  "supersededBy": "chat-history-apps-verification.json"
 }

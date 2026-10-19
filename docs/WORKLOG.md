@@ -1006,3 +1006,14 @@ v22.22.3。两次被拦的启动不计作测试通过。
 - 源码末次复核补齐专注模式组合入口：Apps→Telegram先统一退出专注再展开原高级字段，避免聚焦被CSS隐藏的面板。原15项保留并新增真实组合，最终Apps-source-r3为16/16，无HTTP/敏感IPC。当前指定范围无剩余可复现P1/P2。
 
 - 最终设置只读刷新补丁：Apps打开时仅读Telegram访问状态缓存，不回写原高级表单，避免覆盖未保存名单草稿。新增第二隔离profile（connected镜像=true但无token），真实输入→开关Apps→核对原值和status、磁盘名单未改；apps-source-r4原16项保持，17/17通过、HTTP/敏感IPC/errors为0。首候选feb9749构建成功但未发布/未安装，明确作废交付选择；从7b01894重新冻结并输出artifacts-r2，不把首包当最终。
+
+
+## 2026-10-19：聊天导航与应用连接完成并覆盖安装（CHAT-HISTORY-APPS）
+
+- 最终功能提交7b01894（首功能feb9749后补只读状态/草稿保护），builtAt13:58:52.244Z，sourceSHA c0d96f2293c3a383a0e3692a98664ee3005a5f57a334fe6e7b4f44a5e6428c85。构建树native-chat-history冻结7b01894，最终输出artifacts-r2；首包构建成功但在最后补丁前，未发布/未安装。版本仍0.9.2开发构建，ad-hoc未公证。
+- 实际包聊天22/22、Apps17/17、原生UI31/31、升级8/8及release通过；最终代码core928/928。源码聊天22连续两轮、Apps最终17、guard13分别留档，不把重跑或交叉套件相加。CX Luna只读复核7张实际包关键图，无可见P1/P2；原生窗口按钮像素不在CDP截图，几何另验。完整命令/cwd/环境/失败/限制在docs/chat-history-apps-verification.json。
+- 固定覆盖/Users/mac/Applications/OpenBot.app，未新增并行安装。最终preflight App已退出，未强杀；任务0/streaming=false后私有整目录备份并逐文件验证，旧App ZIP完整验证保留，备份目录/Users/mac/Library/Application Support/OpenBot Backups/20261019220152。新ASAR/来源/签名匹配，真实默认home保留5Bot/6消息、主脑与所有原字段和凭据，Apps/原生设置/工作区可用、异常0。运行验证后才移除旧bundle，ZIP可回滚。
+- 首DMG verify因本轮diskimages-helper仍可写占用临时镜像报资源暂不可用；核实UDIF尾标及lsof，仅读取/卸载本轮/dev/disk18后完整release重验通过，未动其他历史挂载。首次installed验收误假定上轮Jarvis=true；最新备份实际为普通模式/ScoutBot，脚本改对照实际preflight身份/偏好，真实数据保持不变，第二次验证通过，原失败保留。文档准备步骤一次python被默认Xcode license拦住，未写log；后用CommandLineTools环境完成，无系统license修改。
+- 当前Bot至少两次用户提问才显示刻度；阅读位置仅会话内，未宣称跨冷启动/跨Bot草稿持久化。Telegram为真实主Bot原配置入口，微信/飞书仅已有自建Node适配器指引，不宣称OAuth/原生扫码/生产服务已接通。无模型/用户任务/屏幕/生产Node/微信/Android/Hub/GitHub动作；WorkBuddy其他右栏WIP未改。独立普通启动与入口唯一性结论见同回执normalLaunchAudit。
+
+- 独立普通启动终审10项全过：mainPID11870/parent1、canonical且无调试flag；正式roots及Volumes深度3只一份安装，有效LS一条canonical，历史launch-disabled一条不算入口。本轮两候选均注销并保留；116项实际ASAR源码校验及manifest重算、最终候选ASAR逐摘要一致。审计回执independent-final-audit.json。设置→应用连接已通过正常启动的原生AX实见，不以自动化实例冒充日常运行。

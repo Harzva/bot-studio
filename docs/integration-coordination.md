@@ -361,3 +361,8 @@ ANDROID-01（待 WorkBuddy认领）：真机资源现在可用，先确认ADB状
 - root继续独占index/chat-layout.js，新增dialogs.js和package脚本语义；Luna负责chat-layout.css与settings.css中apps限定样式；history worker只history新E2E，app_connections_test只app-connections.e2e.js。WorkBuddy右工作区、Android、Hub不动。
 - 页面复用现有Settings shell/search与Telegram原高级配置，不复制渠道DOM，不创建新OAuth/账号系统。微信ClawBot/飞书现只有独立Node适配器，卡片真实标注自建要求并展开指南；桌面主Bot与自建节点主Bot分别说明，不能把MCP交办入口冒充读取Codex/Claude项目历史的数据连接。
 - 最终source-rail-r3/r4均22/22（含原18滚动与真实SSE），Apps-source-r2 15/15。初期CSS hidden特异性和Apps英文搜索alias已修，失败原件保留；rail-r2预览组合瞬态失败后两轮未重现，不臆造另一已定位bug。最终视觉/构建/安装待后续检查点。
+
+
+### CHAT-HISTORY-APPS 最终交接（2026-10-19）
+
+Mac原生主线功能7b01894，sourceSHA c0d96f2293c3a383a0e3692a98664ee3005a5f57a334fe6e7b4f44a5e6428c85已覆盖canonical。聊天导航与应用连接代码/测试所有权本轮完成释放。后续先读docs/chat-history-apps-verification.json和工作区OPENBOT-CURRENT.md；只沿本原生主线继续，不从旧grok-bot-desktop整树搬renderer。WorkBuddy继续Android/Hub/其他右栏各自WIP。Apps自建接入指南不表示云端或微信服务升级；真实互通需另验。不推GitHub。

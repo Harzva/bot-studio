@@ -18,7 +18,7 @@
 | 按需开屏、默认每宿主两屏、排队和回收 | 工作区 → 屏幕；既有进度 | 使用同一资源池，不为每个 Bot 自动创建环境；跨宿主总额另验 |
 | 任务恢复与只读远程任务 | 工作区 → 任务/审计 | 保留原生任务行；连接重取仅更新视图，不重派或恢复旧审批 |
 | 主 Bot、运行版本和构建范围 | 连接云端 → 高级设置中的节点信息 | 运行信息默认折叠，不改变两侧角色或迁移账号 |
-| 外部 MCP、飞书与微信适配 | 后端外部入口；后续可复用消息渠道高级项 | 合入现有适配器；本轮不宣称新增扫码界面或已升级生产入口 |
+| 外部 MCP、飞书与微信适配 | 设置 → 应用连接；后端外部入口 | Telegram转原主Bot高级配置；微信ClawBot/飞书为自建指南，不宣称原生扫码或已升级生产入口 |
 
 右侧 Bot 设置沿用这套原生界面，默认保留名称、形象和模型；其余细项集中在
 “高级设置”按钮后。表中的工具、连接等 Bot 配置入口均位于该高级区。
@@ -71,9 +71,19 @@ WorkBuddy 冻结点之后的安卓提交与未提交修改留在其分支，按�
 
 ## 当前安装状态
 
-2026-10-19已按用户要求覆盖更新，唯一正式入口为
-`/Users/mac/Applications/OpenBot.app`，当前源码摘要9d5f4d10…，功能提交89224bc。
-贾维斯模式隐藏整左栏，全局连接/设置移入“更多”，伙伴/任务/屏幕从工作区展开，
-普通模式恢复原布局。原数据保留；当前构建与真实运行见[最新回执](jarvis-sidebar-verification.json)。
-此前候选与[安装回执](installed-desktop-verification.json)保留为历史事实。
-开发主线与UI基线继续沿用本文件。
+2026-10-19已覆盖唯一正式入口 `/Users/mac/Applications/OpenBot.app`。
+当前代码 `7b01894236ac1152cbf9655922f8caceba94754b`、sourceSHA
+`c0d96f2293c3a383a0e3692a98664ee3005a5f57a334fe6e7b4f44a5e6428c85`，
+builtAt `2026-10-19T13:58:52.244Z`。Codex式聊天刻度与问答预览、阅读位置保护及
+原生设置“应用连接”已实际安装。主脑模式隐藏Bot左栏，普通模式仍保留导航；
+没有把用户已切换的模式强制改回。原数据保留，实际包和运行见
+[最新回执](chat-history-apps-verification.json)。
+
+UI基线 `openbot-native-ui-20261019-chat-navigation-apps`，保护摘要 `e414616b…`；
+明确审查4个保护文件，其他31个及inline样式不变。干净起点 `a3f40fb` 和冻结内核
+`b421d7f` 的谱系保留。构建树 `work/native-chat-history` 固定7b01894，最终产物在
+`work/native-mainline-evidence/20261019-chat-history/artifacts-r2/`；首包feb9749在最后
+草稿保护补丁前，仅保留为已作废候选证据。日常开发始终回本原生主线。
+
+[上轮贾维斯回执](jarvis-sidebar-verification.json)与[此前安装回执](installed-desktop-verification.json)
+保留历史事实。后续不根据版本号/忽略dist猜最新，不覆盖WorkBuddy Android/Hub/其他右栏WIP。
