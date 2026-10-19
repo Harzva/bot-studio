@@ -9,7 +9,7 @@
       "track": "交付",
       "priority": "P0",
       "size": "S",
-      "status": "doing",
+      "status": "done",
       "dependsOn": [],
       "acceptance": "版本号、CHANGELOG、manifest 同步到 0.0.12；dmg 出包且 release-check 通过；打包产物上 test:groups 15/15、App 冒烟 100/0；证据写进 releases/0.0.12-verification.json。",
       "ref": "docs/todo.md#C-侧栏分组",
@@ -21,7 +21,18 @@
           "text": "第 1 片完成：package.json 与侧栏版本标签升到 0.0.12（提交 356c9b8）。下一片：打包，出 dmg 后登记 sha256。"
         }
       ],
-      "updatedAt": "2026-10-19T00:43:37.938Z"
+      "updatedAt": "2026-10-19T00:43:37.938Z",
+      "evidence": [
+        "单元 859/859",
+        "浏览器 139/139",
+        "打包产物 test:groups 15/15",
+        "App 冒烟 100/0",
+        "release-check ok",
+        "dist/OpenBot-0.0.12-arm64.dmg sha256 06a8c959…",
+        "releases/0.0.12-verification.json",
+        "标签 v0.0.12"
+      ],
+      "completedAt": "2026-10-19T00:55:18.512Z"
     },
     {
       "id": "mobile-first-screen",
@@ -437,10 +448,18 @@
       "stage": "S1",
       "priority": "P1",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "dependsOn": [],
       "acceptance": "build-mac.sh 退出时删除 SNAP 与 DMG 暂存目录（保留 OUT 供冒烟）；开工前检查可用空间，低于 3GB 直接失败并说明差多少；连续两次构建后 /var/folders/t5/7s2qd_ds6fz40jv3r39nb8n40000gn/T/ 下不留 grokbot-dmg-stage-* / openbot-src.* 残留；有单测覆盖空间预检的判定函数。",
-      "ref": "scripts/build-mac.sh"
+      "ref": "scripts/build-mac.sh",
+      "evidence": [
+        "scripts/build-preflight.js",
+        "scripts/build-mac.sh",
+        "单元 859/859（test/build-preflight.test.js 9 项）",
+        "构建 1792371068 退出后 $TMPDIR 无 grokbot-dmg-stage-1792371068 与 openbot-src.*",
+        "预检打印「空间预检通过：可用空间 64GB」"
+      ],
+      "completedAt": "2026-10-19T00:55:18.549Z"
     }
   ],
   "staleMinutes": 20,
