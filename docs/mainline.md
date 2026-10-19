@@ -2,6 +2,8 @@
 
 当前已安装原生版本为 **0.10.1**，本树 `native-agent-workspace` / `codex/agent-workspace-native` 已合入正式 DSH `72d2125`，并接入智能体工作空间。实际运行源码为 `78916460d2b96c9dcd5fa0a3c61ee2f45594082b60957b032ed75afa00a3a6f4`；交付与安装证明见 [智能体工作空间验收回执](agent-workspace-verification.json)。每次开工仍先读工作区 `OPENBOT-CURRENT.md`、核实际 App 与 HEAD/WIP；下文保留历次原生 UI 谱系，旧候选不代表当前安装。
 
+智能体工作空间的后续优化已完成源码收尾，功能交付提交 `7b69c2a`、源码摘要 `5bf29d807e00bd5563a1795747267f4e2684429c71d8a2255c2d9484c1c890ed`，尚未构建安装。具体交付、验收和与组织工作空间版本的合入要求见 [收尾记录](agent-workspace-closeout.md)。
+
 开发以用户指定的 `/Users/mac/Applications/OpenBot.app` 原生 UI 为视觉基线。
 它的完整源码对应 `codex/0.9.2-native-ui` 的 `6bbd00a`，安装记录的源码摘要为
 `2433c187e5e66f464616ee209a97f8d3e20cc86d8f7f58e2e01e0e5904b8f407`。

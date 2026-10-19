@@ -66,5 +66,18 @@
     "releaseWindow": "ORG-WORKSPACES 0.10.2 owned by its existing task",
     "instructions": "Merge this bounded commit range into the latest verified native mainline; preserve organization workspace code and its additive protected resources. Reconcile only the reviewed agent-workspace script digest and baseline provenance, then reverify the combined source and actual package. Package and lockfile are unchanged.",
     "canonicalReplaced": false
+  },
+  "closeout": {
+    "sourceTaskClosed": true,
+    "closedAt": "2026-10-19T19:28:44.592Z",
+    "sourceDeliveryCommit": "7b69c2ac46ece15428e5c921b3e6d662d1905c8a",
+    "independentEvidenceAuditPassed": true,
+    "remainingSourceFixes": 0,
+    "testProcessesRemaining": 0,
+    "temporaryProfilesRemaining": 0,
+    "sourceUnchangedSinceFinalAcceptance": true,
+    "releasePending": true,
+    "releaseReason": "Existing ORG-WORKSPACES 0.10.2 release window; latest combined source and package must be verified before canonical replacement",
+    "record": "agent-workspace-closeout.md"
   }
 }
