@@ -319,3 +319,12 @@ journalctl -u openbot-node -n 100 --no-pager
 | 409 主口令不对 | `OPENBOT_KEYS_PASSPHRASE` 与 `keys.json` 不匹配 |
 | 渠道不跑 | 机器人 `channels.telegram.connected` 为 true 且 `secrets.json` 有 Token；看日志 `channel <bot> running` |
 | 共享文件名带「来自 …」 | 同名冲突，两份都保留了，按需合并 |
+
+## 11. 手机浏览 Bot 文件
+
+节点自 v0.9.5 起提供 Bot 空间文件的只读接口，Hub 预览层做了同源代理：
+
+- `GET /api/v1/bots/<id>/files` — 文件列表（名称/类型/大小/是否派单产物），需要节点令牌
+- `GET /api/v1/bots/<id>/files/<name>` — 文件内容流；支持 Range（音视频拖动）、HEAD；HTML/SVG 响应强制禁脚本的 CSP
+
+手机端入口在 android 预览网页的「文件」按钮：Markdown 渲染、HTML 沙箱静态预览（脚本不执行）、图片/音视频播放、文本查看、PDF 与未知类型给下载。鉴权走 Hub 设备会话；节点令牌不离开服务器。只读——文件由 Bot 执行写入、派单产出或经桌面端导入，节点不提供 HTTP 写入口。注意节点 home 与桌面 App 的 userData 是两个数据域，手机看到的是节点侧的素材。

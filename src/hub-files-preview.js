@@ -79,19 +79,19 @@ function createHubFilesPreview({ store, gateway, fetchImpl } = {}) {
         if ([...url.searchParams.keys()].length) fail('文件列表不接受查询参数', 'HUB_FILES_INVALID');
         const state = gateway.runtime.state;
         const node = nodeTarget();
-        const bots = [];
-        for (const botId of principal.bots) {
+        // 各 bot 并行取；单个 bot 的上游错误只记到它自己名下，不拖垮整份列表。
+        const bots = await Promise.all(principal.bots.map(async (botId) => {
           const bot = state.bots.find(b => b && b.id === botId);
-          if (!bot) continue;
+          if (!bot) return null;
           try {
             const listed = await nodeList(node, botId);
-            bots.push({ id: botId, name: bot.name, files: listed.files });
+            return { id: botId, name: bot.name, files: listed.files };
           } catch (error) {
-            bots.push({ id: botId, name: bot.name, files: [],
-              error: /^[A-Z][A-Z0-9_]{0,79}$/.test(error.code || '') ? error.code : 'HUB_FILES_UPSTREAM' });
+            return { id: botId, name: bot.name, files: [],
+              error: /^[A-Z][A-Z0-9_]{0,79}$/.test(error.code || '') ? error.code : 'HUB_FILES_UPSTREAM' };
           }
-        }
-        send(res, 200, { ok: true, bots });
+        }));
+        send(res, 200, { ok: true, bots: bots.filter(Boolean) });
         return true;
       }
 
@@ -115,6 +115,10 @@ function createHubFilesPreview({ store, gateway, fetchImpl } = {}) {
         for (const key of ['content-type', 'content-length', 'content-range', 'accept-ranges', 'content-security-policy']) {
           const value = upstream.headers.get(key);
           if (value) headers[key] = value;
+        }
+        // 双保险：即使 Node 侧漏发，Hub 也不给 HTML/SVG 内容脚本执行权。
+        if ((headers['content-type'] || '').startsWith('text/html') || headers['content-type'] === 'image/svg+xml') {
+          headers['content-security-policy'] = headers['content-security-policy'] || "default-src 'none'; style-src 'unsafe-inline'";
         }
         res.writeHead(upstream.status, headers);
         if (!upstream.body) { res.end(); return true; }

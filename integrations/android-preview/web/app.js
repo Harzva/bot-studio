@@ -903,6 +903,7 @@ let filesReturnFocus = null;
 
 function openFiles() {
   filesReturnFocus = document.activeElement;
+  if (ui.filesSearch.value) ui.filesSearch.value = "";
   setVisible(ui.filesSheet, true);
   ui.filesClose.focus();
   loadFiles();
@@ -949,7 +950,7 @@ function renderFilesList() {
     group.className = "files-group";
     const head = document.createElement("p");
     head.className = "files-group-title";
-    head.textContent = text(bot.name || bot.id);
+    head.textContent = text(bot.name || bot.id) + (files.length ? " · " + files.length : "");
     group.appendChild(head);
     if (bot.error) {
       const bad = document.createElement("p");
@@ -1070,6 +1071,7 @@ async function renderViewer(showSource) {
     setViewerStatus("");
     return;
   }
+  if (["markdown", "html", "text"].includes(kind)) setViewerStatus("正在载入…");
   try {
     if (kind === "markdown" || kind === "text") {
       const raw = await fetchFileText(url);
