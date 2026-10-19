@@ -260,7 +260,7 @@ function createNodeServer(opts) {
 
       /* ---------- Bot 空间文件（只读：列表 + 流式内容，供移动端预览） ---------- */
       const botFiles = pathname.match(/^\/api\/v1\/bots\/([^/]+)\/files(\/.*)?$/);
-      if (botFiles && req.method === 'GET') {
+      if (botFiles && (req.method === 'GET' || req.method === 'HEAD')) {
         if (!master) { json(res, 401, { ok: false, code: 'UNAUTHORIZED', message: '令牌不对' }); return; }
         const botId = decodeURIComponent(botFiles[1]);
         const bot = runtime.state.bots.find((b) => b && b.id === botId);
@@ -278,25 +278,36 @@ function createNodeServer(opts) {
               size, onDisk, media: !['markdown', 'html', 'text'].includes(info.kind),
               taskId: f.taskId || null, ts: f.ts || null };
           });
+          // 移动端按「新在前」读最顺；没有时间戳的排最后，同类之间保持元数据顺序。
+          entries.sort((a, b) => (b.ts || 0) - (a.ts || 0));
           json(res, 200, { ok: true, botId, botName: bot.name, files: entries });
           return;
         }
         const name = decodeURIComponent(botFiles[2].slice(1));
-        let resolved;
-        try { resolved = fileViewer.resolveSpaceFile(runtime.store, botId, name); }
+        // openSpaceFile：lstat 校验 + O_NOFOLLOW 打开 + fstat/lstat inode 钉住，
+        // stat 与读取之间被换成符号链接/别的文件都会被拒（与桌面查看器同一套守卫）。
+        let pinned;
+        try { pinned = fileViewer.openSpaceFile(runtime.store, botId, name); }
         catch (e) {
           if (e && e.code === 'ENOENT') { json(res, 404, { ok: false, code: 'NOT_FOUND', message: '空间里没有这个文件' }); return; }
           throw Object.assign(new Error('文件路径不合法'), { status: 400 });
         }
+        const resolved = { size: pinned.size, mime: pinned.mime };
         const headers = {
-          'Content-Type': resolved.mime,
+          'Content-Type': pinned.mime,
           'Cache-Control': 'no-store',
           'X-Content-Type-Options': 'nosniff',
           'Accept-Ranges': 'bytes'
         };
         // HTML/SVG 即便是被授权方直接打开也不该拿到脚本执行权（查看器本来就用沙箱/图片方式渲染）。
-        if (resolved.mime.startsWith('text/html') || resolved.mime === 'image/svg+xml') {
+        if (pinned.mime.startsWith('text/html') || pinned.mime === 'image/svg+xml') {
           headers['Content-Security-Policy'] = "default-src 'none'; style-src 'unsafe-inline'";
+        }
+        if (req.method === 'HEAD') {
+          res.writeHead(200, { ...headers, 'Content-Length': String(resolved.size) });
+          res.end();
+          fs.closeSync(pinned.fd);
+          return;
         }
         const range = String(req.headers.range || '');
         const match = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
@@ -305,6 +316,7 @@ function createNodeServer(opts) {
           if (match[1] === '') { start = Math.max(0, resolved.size - parseInt(match[2], 10)); end = resolved.size - 1; }
           else { start = parseInt(match[1], 10); end = match[2] === '' ? resolved.size - 1 : parseInt(match[2], 10); }
           if (!Number.isSafeInteger(start) || start < 0 || start >= resolved.size || end < start) {
+            fs.closeSync(pinned.fd);
             res.writeHead(416, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Range': 'bytes */' + resolved.size,
               'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
             res.end(JSON.stringify({ ok: false, code: 'RANGE_INVALID', message: '范围不对' }));
@@ -313,11 +325,11 @@ function createNodeServer(opts) {
           end = Math.min(end, resolved.size - 1);
           res.writeHead(206, { ...headers, 'Content-Range': 'bytes ' + start + '-' + end + '/' + resolved.size,
             'Content-Length': String(end - start + 1) });
-          fs.createReadStream(resolved.filePath, { start, end }).on('error', () => res.destroy()).pipe(res);
+          fs.createReadStream(pinned.filePath, { fd: pinned.fd, start, end, autoClose: true }).on('error', () => res.destroy()).pipe(res);
           return;
         }
         res.writeHead(200, { ...headers, 'Content-Length': String(resolved.size) });
-        fs.createReadStream(resolved.filePath).on('error', () => res.destroy()).pipe(res);
+        fs.createReadStream(pinned.filePath, { fd: pinned.fd, autoClose: true }).on('error', () => res.destroy()).pipe(res);
         return;
       }
 

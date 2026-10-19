@@ -66,5 +66,22 @@
     "WorkBuddy PWA 侧文件浏览（协议 v1 冻结、无文件路径，需协议 v1.x + 真实 Hub 实现，跨仓库另立工作线）"
   ],
   "scopeNote": "手机看到的是 Node home（服务器侧）Bot 的文件：执行写入/派单产物/导入素材/预览种子。桌面 App 私有空间与 Node home 是两个数据域（单写者约定），互为镜像不是本轮语义。",
-  "fixture": "全部测试与 smoke 打本地夹具；不调用付费模型；preview 用独立临时 home，不触已有 App 数据"
+  "fixture": "全部测试与 smoke 打本地夹具；不调用付费模型；preview 用独立临时 home，不触已有 App 数据",
+  "optimizationRound": {
+    "date": "2026-10-20",
+    "changes": [
+      "Node 内容端点换用 openSpaceFile（复用并行线加固的助手）：lstat 校验 + O_NOFOLLOW 打开 + fstat/lstat inode 钉住，stat 与读取之间被换成符号链接/别的文件都会被拒——消除 TOCTOU 窗口；fd 生命周期全程受控（autoClose/416/HEAD 显式关闭）",
+      "Node 列表按时间新在前排序（无时间戳排最后）",
+      "Node 内容端点支持 HEAD（媒体播放器/客户端探测常用）",
+      "renderMarkdown 补表格支持（安卓 web 端聊天与文件查看器共用；与桌面 0.9.5 渲染器对齐），窄屏横向滚动",
+      "文件面板加「刷新」按钮（原需关开面板才能看到服务器上新素材）",
+      "seed 示例 md 加表格，开箱可见表格渲染效果"
+    ],
+    "tests": {
+      "nodeFiles": "11/11（+3：HEAD、列表排序、TOCTOU 符号链接替换拒绝且外部内容零字节外泄）",
+      "androidPreviewGroup": "37 pass 0 fail",
+      "fullSuite": "941/941"
+    },
+    "evidence": "native-mainline-evidence/20261020-mobile-files/ 更新（07-files-refreshed.png 新增；03-markdown-rendered.png 现含表格渲染）"
+  }
 }

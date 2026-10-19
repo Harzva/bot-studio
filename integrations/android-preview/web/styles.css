@@ -944,3 +944,26 @@ audio.viewer-media { width: 100%; margin-top: 18px; }
   color: var(--muted-strong);
   font-size: 0.75rem;
 }
+
+/* Markdown 表格（聊天与文件查看器共用）：窄屏横向滚动，不挤压正文列。 */
+.md-table {
+  display: block;
+  width: 100%;
+  margin: 9px 0;
+  overflow-x: auto;
+  border-collapse: collapse;
+  font-size: 0.8125rem;
+}
+
+.md-table th,
+.md-table td {
+  border: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+  padding: 4px 9px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.md-table th {
+  background: color-mix(in srgb, var(--line) 35%, transparent);
+  font-weight: 700;
+}

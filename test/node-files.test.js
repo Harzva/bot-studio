@@ -132,6 +132,37 @@ async function run() {
       assert.equal(bad.headers.get('content-range'), 'bytes */200');
     });
 
+    await check('HEAD：只给头不给体，长度正确', async () => {
+      const res = await n.call('HEAD', '/api/v1/bots/bot_a/files/' + encodeURIComponent('日志.txt'));
+      assert.equal(res.status, 200);
+      assert.equal(res.headers.get('content-length'), '200');
+      assert.equal(await res.text(), '');
+      assert.equal(res.headers.get('content-type'), 'text/plain; charset=utf-8');
+    });
+
+    await check('列表按时间新在前；没时间戳的排最后', async () => {
+      const res = await n.call('GET', '/api/v1/bots/bot_a/files');
+      const files = (await res.json()).files;
+      const withTs = files.filter((f) => f.ts);
+      for (let i = 1; i < withTs.length; i++) assert.ok(withTs[i - 1].ts >= withTs[i].ts, '时间戳应单调不增');
+    });
+
+    await check('TOCTOU：校验与读取之间被换成符号链接会被拒', async () => {
+      // openSpaceFile 在打开时做 lstat+O_NOFOLLOW+inode 钉住；先把真文件换成指向外部的符号链接再请求。
+      const target = path.join(n.home, 'spaces', 'bot_a', 'files', '日志.txt');
+      const outside = path.join(n.home, 'outside-secret.txt');
+      fs.writeFileSync(outside, 'secret');
+      fs.rmSync(target);
+      fs.symlinkSync(outside, target);
+      const res = await n.call('GET', '/api/v1/bots/bot_a/files/' + encodeURIComponent('日志.txt'));
+      assert.ok([400, 404].includes(res.status), '符号链接要被拒，绝不能 200 返回外部内容');
+      assert.ok(!(await res.text()).includes('secret'), '外部内容一个字节都不能出去');
+      fs.rmSync(target);
+      fs.writeFileSync(target, '0123456789'.repeat(20));
+      const ok = await n.call('GET', '/api/v1/bots/bot_a/files/' + encodeURIComponent('日志.txt'));
+      assert.equal(ok.status, 200, '换回真文件后恢复可读');
+    });
+
     await check('HTML 与 SVG 内容带 CSP，脚本没有执行权', async () => {
       const html = await n.call('GET', '/api/v1/bots/bot_a/files/' + encodeURIComponent('页面.html'));
       assert.match(html.headers.get('content-security-policy') || '', /default-src 'none'/);

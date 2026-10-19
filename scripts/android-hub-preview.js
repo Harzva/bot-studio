@@ -169,7 +169,7 @@ function seed() {
 // 预览开箱自带的两份示例文件：手机「文件」入口第一眼就有东西可看。
 // 元数据进 bots.json，字节走 store.writeFile（同一套路径守卫）。
 function seedFiles(runtime) {
-  const guide = '# 欢迎使用 OpenBot 文件浏览\n\n这是服务器端 Bot 空间里的一个 Markdown 示例。\n\n- 手机点开即可渲染\n- 桌面端查看器同一种口径\n- 执行 Bot 产出的文件也会出现在这里\n\n```js\nconsole.log("hello from the node home");\n```\n';
+  const guide = '# 欢迎使用 OpenBot 文件浏览\n\n这是服务器端 Bot 空间里的一个 Markdown 示例。\n\n- 手机点开即可渲染\n- 桌面端查看器同一种口径\n- 执行 Bot 产出的文件也会出现在这里\n\n| 入口 | 位置 |\n| --- | --- |\n| 文件列表 | 头部「文件」 |\n| 查看器 | 点任意文件 |\n\n```js\nconsole.log("hello from the node home");\n```\n';
   const notes = '联调便签：这份文件在 Node home 的 spaces 目录里，经 Hub 同源代理送达手机。\n';
   const written = runtime.store.writeFile(BOT_IDS[0], '使用指南.md', guide);
   if (written.ok) {

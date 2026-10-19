@@ -30,6 +30,7 @@ const ui = {
   sheetClose: $("sheet-close"),
   sheetStatus: $("sheet-status"),
   filesOpen: $("files-open"),
+  filesRefresh: $("files-refresh"),
   filesSheet: $("files-sheet"),
   filesClose: $("files-close"),
   filesStatus: $("files-status"),
@@ -366,12 +367,14 @@ function dayLabel(value) {
 // 只认下面这几种；认不出来的一律当普通段落。全部用 createTextNode/setAttribute
 // 构造，**任何地方都不用 innerHTML** —— 结果正文来自模型，不能当 HTML 信任。
 // 链接故意不渲染成可点的 <a>：这个 WebView 没有 JS 桥，点进去会直接离开对话。
-const MD_FENCE = /^\s*```(.*)$/;
-const MD_HEADING = /^\s*(#{1,3})\s+(.*)$/;
-const MD_QUOTE = /^\s*>\s?(.*)$/;
-const MD_BULLET = /^\s*[-*+]\s+(.*)$/;
-const MD_ORDERED = /^\s*\d+[.)]\s+(.*)$/;
-const MD_RULE = /^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/;
+  const MD_FENCE = /^\s*```(.*)$/;
+  const MD_HEADING = /^\s*(#{1,3})\s+(.*)$/;
+  const MD_QUOTE = /^\s*>\s?(.*)$/;
+  const MD_BULLET = /^\s*[-*+]\s+(.*)$/;
+  const MD_ORDERED = /^\s*\d+[.)]\s+(.*)$/;
+  const MD_RULE = /^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/;
+  const MD_TABLE_ROW = /^\s*\|.*\|\s*$/;
+  const MD_TABLE_SEP = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?\s*$/;
 
 // 行内只处理 **粗体** 和 `代码`。需求没到的地方宁可不认，也不要猜错把正文吃掉。
 function appendInline(parent, source) {
@@ -409,6 +412,44 @@ function renderMarkdown(source) {
     paragraph = [];
   };
 
+  // 表格：表头行 + |---|---| 分隔行才成表；认不出分隔行的竖线段落照旧按正文走。
+  function appendTable(start) {
+    const head = splitRow(lines[start]);
+    let cursor = start + 1;
+    if (cursor >= lines.length || !MD_TABLE_SEP.test(lines[cursor])) return null;
+    cursor += 1;
+    const table = document.createElement("table");
+    table.className = "md-table";
+    const thead = document.createElement("thead");
+    const headRow = document.createElement("tr");
+    for (const cell of head) {
+      const th = document.createElement("th");
+      appendInline(th, cell);
+      headRow.appendChild(th);
+    }
+    thead.appendChild(headRow);
+    table.appendChild(thead);
+    const tbody = document.createElement("tbody");
+    while (cursor < lines.length && MD_TABLE_ROW.test(lines[cursor])) {
+      const cells = splitRow(lines[cursor]);
+      const tr = document.createElement("tr");
+      for (let column = 0; column < head.length; column++) {
+        const td = document.createElement("td");
+        if (cells[column] !== undefined) appendInline(td, cells[column]);
+        tr.appendChild(td);
+      }
+      tbody.appendChild(tr);
+      cursor += 1;
+    }
+    table.appendChild(tbody);
+    fragment.appendChild(table);
+    return cursor;
+  }
+
+  function splitRow(line) {
+    return line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((cell) => cell.trim());
+  }
+
   while (index < lines.length) {
     const line = lines[index];
 
@@ -432,6 +473,15 @@ function renderMarkdown(source) {
       pre.appendChild(code);
       fragment.appendChild(pre);
       continue;
+    }
+
+    if (MD_TABLE_ROW.test(line)) {
+      const consumed = appendTable(index);
+      if (consumed !== null) {
+        flushParagraph();
+        index = consumed;
+        continue;
+      }
     }
 
     if (!line.trim()) {
@@ -1769,6 +1819,7 @@ ui.textSheet.addEventListener("click", (event) => {
 });
 ui.filesOpen.addEventListener("click", openFiles);
 ui.filesClose.addEventListener("click", closeFiles);
+ui.filesRefresh.addEventListener("click", () => loadFiles());
 ui.filesSheet.addEventListener("click", (event) => {
   if (event.target === ui.filesSheet) closeFiles();
 });
