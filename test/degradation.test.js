@@ -123,6 +123,29 @@ async function run() {
     assert.equal(dg.reply(dg.KINDS.CHANNEL, f2), null);
   });
 
+  await check('明确要往外发的这句话才认出来', () => {
+    ['把结论发到群里', '推到企业微信', '通知到飞书群', '同步到 Telegram', '转发给我钉钉群'].forEach((t) => {
+      assert.equal(dg.detectIntent(t), 'channel', t);
+    });
+  });
+
+  await check('只是提到群/平台、没要求外发时不介入', () => {
+    ['群里讨论过这个功能吗', '总结一下我们刚才的对话', '企业微信这个产品怎么做的', ''].forEach((t) => {
+      assert.equal(dg.detectIntent(t), null, t);
+    });
+  });
+
+  await check('lastUserText 只取最后一句用户话，多模态只认 text 段', () => {
+    const msgs = [
+      { role: 'user', content: '第一句' },
+      { role: 'bot', content: '上一轮回答' },
+      { role: 'user', content: [{ type: 'text', text: '把结果发到群里' }, { type: 'image', data: 'x' }] }
+    ];
+    assert.equal(dg.lastUserText(msgs), '把结果发到群里');
+    assert.equal(dg.lastUserText([]), '');
+    assert.equal(dg.lastUserText(null), '');
+  });
+
   return results;
 }
 

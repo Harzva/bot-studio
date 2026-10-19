@@ -177,4 +177,33 @@ function hasFakeSuccess(text) {
   return FORBIDDEN.filter((w) => s.indexOf(w) >= 0);
 }
 
-module.exports = { KINDS, FORBIDDEN, normalize, gaps, reply, report, hasFakeSuccess };
+/** 取最后一句话（多模态消息只认 text 段）。 */
+function lastUserText(messages) {
+  if (!Array.isArray(messages)) return '';
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i];
+    if (!m || m.role !== 'user') continue;
+    if (typeof m.content === 'string') return m.content;
+    if (Array.isArray(m.content)) {
+      return m.content.filter((p) => p && typeof p.text === 'string').map((p) => p.text).join('\n');
+    }
+    return '';
+  }
+  return '';
+}
+
+// 只认「明确要往外发」的说法。宁可漏，不可乱拦：一个都没匹配上就不介入。
+const CHANNEL_ASK = /(发|推|发到|推到|转发|通知|同步|同步到)\s*(到|给|进)?\s*(我|我们)?\s*(群里|群聊|群|企业微信|企微|钉钉|飞书|telegram|电报)/i;
+
+/**
+ * 这句话是不是在要求「把东西发到某个群/渠道」。
+ * 只在真的没绑渠道时才用来回话；绑了就完全不介入，照常交给模型。
+ */
+function detectIntent(text) {
+  const s = String(text == null ? '' : text);
+  return CHANNEL_ASK.test(s) ? KINDS.CHANNEL : null;
+}
+
+module.exports = {
+  KINDS, FORBIDDEN, normalize, gaps, reply, report, hasFakeSuccess, detectIntent, lastUserText
+};

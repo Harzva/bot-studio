@@ -101,6 +101,13 @@ const fakeIn = (text) => FAKE_SUCCESS.filter((w) => String(text || '').includes(
     const second = await chat('那现在能做什么', 'dg_e2e_2');
     record('第二轮仍然是同一种诚实回答（不是一次性的）', second.r && second.r.degraded === 'model' && second.err === null);
 
+    // ---- 4b. 要求往群里发，但一个渠道都没绑：直说发不出去 ----
+    const ch = await chat('把这条结论发到群里', 'dg_e2e_ch');
+    record('要外发但没有渠道 → 这一轮是 channel 降级', ch.r && ch.r.degraded === 'channel');
+    const tc = String((ch.done && ch.done.text) || '');
+    record('渠道回复说清没绑渠道', tc.includes('没有绑渠道'));
+    record('渠道回复没有暗示已经发出去了', fakeIn(tc).length === 0 && !tc.includes('已经发出'));
+
     // ---- 5. 绑一个「没装在这台机器上」的执行器：说法换成派不出去 ----
     const agentsList = await page.evaluate(() => window.grokbot.listAgents());
     const missing = (agentsList.agents || []).find((a) => !a.installed);
@@ -141,7 +148,7 @@ const fakeIn = (text) => FAKE_SUCCESS.filter((w) => String(text || '').includes(
     const after = await page.evaluate(() => window.grokbot.loadState());
     const bot2 = after.bots.find((b) => b.id === botId);
     const kept = (bot2.messages || []).filter((m) => m && m.kind === 'degraded');
-    record('重启后降级回答仍在会话里', kept.length >= 2);
+    record('重启后降级回答仍在会话里', kept.length >= 3);
     record('重启后没有多出别的机器人', after.bots.length === state0.bots.length);
 
     await app.close();

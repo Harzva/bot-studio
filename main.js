@@ -1154,6 +1154,13 @@ function registerIpc() {
     if (!bot || !validBotId(r.botId)) throw new Error('找不到这个机器人');
     r.agent = bot.agent || null;
 
+    // 用户明确要把东西发到群里/某个渠道，而这个 bot 一个渠道都没绑：
+    // 直接说发不出去，别让模型或工具循环编一句「已推送」。
+    if (degradation.detectIntent(degradation.lastUserText(messages)) === degradation.KINDS.CHANNEL) {
+      const out = replyDegraded(event, streamId, r, bot, degradation.KINDS.CHANNEL, degradationFacts(bot, null));
+      if (out) return out;
+    }
+
     if (bot.toolsEnabled === true) {
       const eff = config.effective(bot.providerId);
       if (!eff.apiKey) {
