@@ -1247,3 +1247,12 @@ Native DSH E2E additionally checks safe default export, unsupported workbench re
 复用DSH format1索引与prepare/admit/Profile/Workbench、现有Meta定义与恢复经验，明确通用目录/Profile安全格式/复合事务/原生工作台与市场UI为后续实现。架构示例不表示自动安装或迁移凭据，也不放开Meta v1对自定义DSH的拒绝。两个explorer只读核查底座/原生契约，其中独立文档复核无必须修正点。6个本地链接、diff-check、代码块检查、UI68/1inline守卫通过，运行source3c2456725保持。
 
 仅docs/markets.md与本日志，无运行代码/依赖/renderer/真实App/用户资料或生产服务变更，不占版本、不构建、不重复产品测试。private runtime及38文件归档未改，DSH实际安装回执仍指前轮冻结；没有推公有GitHub或改其他树。完整统一市场属于规划，不能把这次文档当成功能交付。
+
+
+## MARKET-PLAN 入口与分期规划（2026-10-20）
+
+用户明确要求合理规划多个市场。本轮将docs/markets.md细化为一个市场入口、四个内部分类：Bot与团队、技能与工具、配置与工作台、模型与运行环境；跨类型搜索、同一资产规范记录与依赖来源共享。Profile对普通用户显示装配模板，Preset显示模式预设；我的资产是管理视图，控制/任务仍回原生日常入口。补使用者/已有Bot管理者/创建者三条动线、获取/装配/验证三维状态，复用模型/应用/本机智能体绑定，不重复账号登录和凭据存储。
+
+路线按依赖设P0最小契约目录、P1单Bot可用闭环、P2单Bot扩展维护与最小工作台、P3Fleet事务、P4开放发布；每期列可核验门槛，不虚设日期。首期P0+P1只做精选Bot需要的最小类型，不先实现全部十类；同模板双实例隔离、权限/失败恢复/停止重启是门槛。配置/产物待恢复时禁止执行，第三方授权与工具副作用不冒称本地回退可撤销。市场状态按目标Bot/宿主/装配与权限修订验证，模型连通不证明整套能力。
+
+两个explorer只读挑战分期和产品导航，采纳P0范围过宽的唯一必须收紧点。6本地链接、代码块、diff-check、UI68/1inline守卫及运行输入source3c2456725保持检查通过。仅市场规划与本日志，不改renderer/src/package/runtime归档，不构建或触碰AGENT-WORKSPACE0.10.1推广窗口、App/用户home/生产服务和其他WIP，不占版本、无GitHub推送。此次交付仍是规划，首个市场可用版本待按P1门槛实现。
