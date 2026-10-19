@@ -68,11 +68,27 @@
       "track": "A3",
       "priority": "P0",
       "size": "S",
-      "status": "todo",
+      "status": "done",
       "dependsOn": [],
       "acceptance": "主 bot 会话能看到：几个 bot、几个在跑的派单、几条渠道在线；数字来自主进程事实（IPC），拿不到就写「未知」而不是 0；有单测与一项界面断言。",
       "ref": "docs/todo.md#A3-主-bot-是管理入口",
-      "stage": "S1"
+      "stage": "S1",
+      "claimedAt": "2026-10-19T03:27:35.999Z",
+      "progress": [
+        {
+          "at": "2026-10-19T03:29:56.892Z",
+          "text": "三片全完成：纯逻辑(2c87dd3)、IPC+界面(a7e7dc2)、e2e+冒烟(4769c37)。单元 879、Web 145、test:console 9、computer-use 24、primary 25、mobile 11。docs/primary-console.md 已写。"
+        }
+      ],
+      "updatedAt": "2026-10-19T03:29:56.893Z",
+      "evidence": [
+        "src/primary-console.js",
+        "renderer/openbot-primary-console.js",
+        "test/primary-console.test.js",
+        "test/primary-console.e2e.js",
+        "docs/primary-console.md"
+      ],
+      "completedAt": "2026-10-19T03:30:00.312Z"
     },
     {
       "id": "honest-degradation",
