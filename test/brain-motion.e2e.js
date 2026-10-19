@@ -109,7 +109,7 @@ async function state() { return page.evaluate(() => window.grokbot.loadState());
 async function tasks() { return (await page.evaluate(() => window.grokbot.listTasks())).tasks; }
 async function closeDrawer() { if (await page.locator('#org-close').isVisible()) await page.locator('#org-close').click(); }
 async function mode(enabled) { await closeDrawer(); if ((await state()).orgMinimal !== enabled) await more(page, '#btn-jarvis-toggle'); await until(async () => (await state()).orgMinimal === enabled, 'Jarvis mode ' + enabled); }
-async function send(id, text) { await closeDrawer(); const item = page.locator('.bot-item[data-id="' + id + '"]'); await item.click(); await page.locator('#btn-send:not(.stop)').waitFor(); await page.locator('#chat-input').fill(text); await page.locator('#btn-send').click(); }
+async function send(id, text) { await closeDrawer(); const item = page.locator('.bot-item[data-id="' + id + '"]'); await item.locator('.bot-select').click({position:{x:16,y:16}}); assert.equal(await page.locator('.bot-item.active').getAttribute('data-id'),id); await page.locator('#btn-send:not(.stop)').waitFor(); await page.locator('#chat-input').fill(text); await page.locator('#btn-send').click(); }
 async function activity(expected, visible = true) { await until(async () => {
   const element = page.locator('#brain-activity'); if (!await element.count()) return false;
   if (!visible) return !await element.isVisible(); return await element.isVisible() && await element.getAttribute('data-state') === expected;
@@ -219,7 +219,7 @@ async function finalReply(text) { await until(async () => (await state()).bots.f
   record('其他Bot的真实待批项仍可访问，但不会冒充当前超级大脑的执行状态');
 
   await send(ids.brain, 'MOTION_ROLE 在切换主角色前等待。'); await until(() => held.has('ROLE'), 'old primary real pending'); await activity('planning'); await mode(false);
-  await page.locator('.bot-item[data-id="' + ids.worker + '"]').click();
+  await page.locator('.bot-item[data-id="' + ids.worker + '"] .bot-select').click({position:{x:16,y:16}});
   await revealInspector(page, '#cfg-primary');
   await page.locator('#cfg-primary').click(); await until(async () => (await state()).primaryBotId === ids.worker, 'actual primary role changed'); await mode(true); await idle();
   assert.equal(await page.locator('.bot-item.active').getAttribute('data-id'), ids.worker); release('ROLE', 'OLD_PRIMARY_LATE_REPLY'); await sleep(100); await idle();

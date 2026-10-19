@@ -217,7 +217,7 @@ async function mode(enabled) {
 async function configForBot(id) {
   await closeDrawer(); let item = page.locator('.bot-item[data-id="' + id + '"]');
   if (!await item.count()) { await openDrawer('bots'); await page.locator('[data-org-bot-open="' + id + '"]').click(); await until(async () => !(await state()).orgMinimal, 'explicit worker configuration opens its real conversation'); }
-  else await item.click();
+  else await item.locator('.bot-select').click({position:{x:16,y:16}});
   assert.equal(await active(), id);
   await revealInspector(page, '#cfg-tools-enabled');
 }
