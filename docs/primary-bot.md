@@ -79,5 +79,8 @@
 
 - 界面上的可见提示：接管发生时只回了一个 `channels` 数组给调用方，`Bot 配置`里还没有
   「这个渠道是从 X 接管的」那一行（渲染层正被并发改造，等它稳定）。
-- 零机器人时的建 bot 引导（A1 第四条）是界面活，未做。
-- 手机端 A2（主 bot 首屏可见）未做。
+- 三格控制台之外的"管理入口"能力：看得到数字，但点不进去（见 [主 bot 控制台](primary-console.md)）。
+- 零机器人时的建 bot 引导：首屏清单已经在（`src/onboarding.js`），但新装仍直接种一个
+  「我的 OpenBot」，两种默认的取舍没定（台账 `new-install-onboarding`，blocked）。
+- 手机端 A2（主 bot 首屏可见）已做：`src/mobile-first-screen.js` + `renderer/openbot-mobile.css`，
+  随 0.0.13 发布。
