@@ -5,7 +5,7 @@
   "target": {
     "version": "0.8.2",
     "criterion": "truthful-delegation-worker-and-summary-motion-with-simple-chat",
-    "delivered": false,
+    "delivered": true,
     "stage": "prerelease",
     "releaseByIterationCount": false
   },
@@ -14,10 +14,10 @@
     "version": "0.8.2",
     "iteration": 17,
     "stage": "prerelease",
-    "status": "verified",
+    "status": "released",
     "date": "2026-10-19",
     "tag": "v0.8.2",
-    "sourceCommit": null,
+    "sourceCommit": "1442c68fbacae3bfbbbf5899d756cfc82ad257f9",
     "checks": {
       "brainStateUnit": {
         "status": "passed",
@@ -147,7 +147,80 @@
         "note": "Synthetic presentation contract checks; not real task execution. Earlier fixture diagnostics retained separately."
       }
     },
-    "artifacts": [],
+    "artifacts": [
+      {
+        "file": "OpenBot-0.8.2-SHA256SUMS.txt",
+        "sha256": "2aa61ed3e6eb41cae160fa1d74c03a565dee1169e4b6da7928414b06800a2008",
+        "bytes": 1043,
+        "status": "released"
+      },
+      {
+        "file": "OpenBot-0.8.2-arm64.dmg",
+        "sha256": "a336bec3ee01d610f7060c61c15b92507bbf7c1f7a237945b7394f4e0ad0ca9d",
+        "bytes": 158168351,
+        "status": "released"
+      },
+      {
+        "file": "OpenBot-0.8.2-evidence.zip",
+        "sha256": "ea2e887942b8321772b838a3136655adc24d7514e0fb7c401e857b396393a9f5",
+        "bytes": 4194397,
+        "status": "released"
+      },
+      {
+        "file": "OpenBot-0.8.2-lifecycle-tests.json",
+        "sha256": "97172ca3c10406f9aa781078e6dea3a5a42869c98c1ff5e05b4239fb603440b4",
+        "bytes": 4599,
+        "status": "released"
+      },
+      {
+        "file": "OpenBot-0.8.2-motion.mp4",
+        "sha256": "49285c681ec5a3fa84cd0996237461900156304e42144ad3797e41b178f32783",
+        "bytes": 77174,
+        "status": "released"
+      },
+      {
+        "file": "OpenBot-0.8.2-native-tests.json",
+        "sha256": "ffebdd0361115398eb48f9b45e647009b8d2e27706d98ef5ed395a19dde2e37a",
+        "bytes": 80510,
+        "status": "released"
+      },
+      {
+        "file": "OpenBot-0.8.2-notes.txt",
+        "sha256": "da9fbedd4df491128f40535534a819cb7904d9fbcd4bc82e8a0c2f16212c9cdd",
+        "bytes": 1558,
+        "status": "released"
+      },
+      {
+        "file": "OpenBot-0.8.2-preview.png",
+        "sha256": "07360907c6e9529f522782d03a7daab9c18153b38e8e3433e775680b191d1544",
+        "bytes": 98723,
+        "status": "released"
+      },
+      {
+        "file": "OpenBot-0.8.2-prior-attempts.json",
+        "sha256": "3247832ec624e9f5af0e93dc7643e3606d45871779ac36cc2372bd0217d449a6",
+        "bytes": 3914,
+        "status": "released"
+      },
+      {
+        "file": "OpenBot-0.8.2-source.zip",
+        "sha256": "46e36047882d964628dc44f246212037fbbdca414ff99a9560069f84d6484c39",
+        "bytes": 4639732,
+        "status": "released"
+      },
+      {
+        "file": "OpenBot-0.8.2-verification.json",
+        "sha256": "2073116212eea11fb006b8629818d8b401c2cf61e9eaebcfb3e0f9b31427c9b2",
+        "bytes": 15502,
+        "status": "released"
+      },
+      {
+        "file": "OpenBot-0.8.2-visual-review.json",
+        "sha256": "8cab4b6b4d6498cbe6701efc283f55387d1e0b224c5ba5ec62df15de6ce0edb0",
+        "bytes": 5860,
+        "status": "released"
+      }
+    ],
     "features": [
       "single brain activity feedback linked to real delegation and worker states",
       "result aggregation only after current-run task results are read",
@@ -166,7 +239,14 @@
       "Ad-hoc signature; no Apple notarization."
     ],
     "verification": "releases/0.8.2-verification.json",
-    "priorAttempts": "releases/0.8.2-prior-attempts.json"
+    "priorAttempts": "releases/0.8.2-prior-attempts.json",
+    "deliveredAt": "2026-10-19T00:22:51.766Z",
+    "localDelivery": {
+      "directory": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/outputs/0.8.2-prerelease-17",
+      "tagVerified": true,
+      "sourceArchiveRuntimeVerified": true,
+      "github": "deferred"
+    }
   },
   "history": [
     {
@@ -3317,6 +3397,6 @@
   "planning": {
     "status": "completed",
     "target": "0.8.2 orchestration feedback",
-    "note": "Scoped native/logic/packaging checks complete; known legacy Web failures retained. Local tag and artifacts recorded after delivery."
+    "note": "Scoped feature verified and locally delivered; known legacy Web failures retained, GitHub deferred."
   }
 }

@@ -4,11 +4,11 @@
   "iteration": 17,
   "date": "2026-10-19",
   "stage": "prerelease",
-  "status": "verified",
+  "status": "released",
   "generatedAt": "2026-10-19T00:21:11.389Z",
   "runtimeSourceCommit": "f1fbcf004073188b865961f1792e3db3f05dd0ba",
   "sourceRef": "refs/tags/v0.8.2",
-  "sourceCommit": null,
+  "sourceCommit": "1442c68fbacae3bfbbbf5899d756cfc82ad257f9",
   "tag": "v0.8.2",
   "sourceSha256": "7aad0b8b39fadcff4facc84f3d6f05b407f64e2adc24c08040a3b57773af8e6e",
   "asarSha256": "3f13c464d1f832aec0914b5eca918d39a97fe8a0ef9e9f25bef5fee68a7a2e3d",
@@ -255,5 +255,21 @@
   "publication": {
     "github": "deferred",
     "reason": "User requested local Git only."
+  },
+  "verifiedSourceCommit": "1442c68fbacae3bfbbbf5899d756cfc82ad257f9",
+  "deliveredAt": "2026-10-19T00:22:51.766Z",
+  "delivery": {
+    "directory": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/outputs/0.8.2-prerelease-17",
+    "localTagVerified": true,
+    "sourceArchiveSha256": "46e36047882d964628dc44f246212037fbbdca414ff99a9560069f84d6484c39",
+    "sourceArchiveRuntimeFilesVerified": 78,
+    "oldTagsPreserved": true,
+    "credentialScan": {
+      "ok": true,
+      "secretCount": 2,
+      "sourceAndEvidenceArchives": true,
+      "asarVerifiedBeforeTag": true
+    },
+    "github": "deferred"
   }
 }
