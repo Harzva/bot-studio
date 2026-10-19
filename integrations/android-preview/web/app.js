@@ -29,6 +29,18 @@ const ui = {
   sheetCopy: $("sheet-copy"),
   sheetClose: $("sheet-close"),
   sheetStatus: $("sheet-status"),
+  filesOpen: $("files-open"),
+  filesSheet: $("files-sheet"),
+  filesClose: $("files-close"),
+  filesStatus: $("files-status"),
+  filesBody: $("files-body"),
+  viewerSheet: $("viewer-sheet"),
+  viewerTitle: $("viewer-title"),
+  viewerToggle: $("viewer-toggle"),
+  viewerDownload: $("viewer-download"),
+  viewerClose: $("viewer-close"),
+  viewerStatus: $("viewer-status"),
+  viewerBody: $("viewer-body"),
 };
 
 const REQUEST_TIMEOUT_MS = 12000;
@@ -798,6 +810,260 @@ async function copySheetText() {
   }
 }
 
+// ── 文件浏览（服务器端 Bot 空间文件） ─────────────────────────────────────
+// 列表与内容都走 /api/hub/files：会话 Cookie 鉴权，Node 令牌只在服务端。
+// 渲染口径与桌面查看器一致：MD 渲染、HTML 沙箱 iframe（脚本不执行）、媒体原生标签。
+const FILE_KIND_META = {
+  markdown: { icon: "MD", label: "Markdown" },
+  html: { icon: "<>", label: "网页（脚本不执行）" },
+  image: { icon: "图", label: "图片" },
+  video: { icon: "播", label: "视频" },
+  audio: { icon: "声", label: "音频" },
+  text: { icon: "TXT", label: "文本" },
+  pdf: { icon: "PDF", label: "PDF" },
+  unknown: { icon: "?", label: "文件" },
+};
+
+function fileMeta(kind) {
+  return FILE_KIND_META[kind] || FILE_KIND_META.unknown;
+}
+
+function fileContentUrl(botId, name) {
+  return "/api/hub/files/content?botId=" + encodeURIComponent(botId) + "&name=" + encodeURIComponent(name);
+}
+
+function formatFileSize(bytes) {
+  const value = Number(bytes);
+  if (!Number.isFinite(value) || value < 0) return "";
+  if (value < 1024) return value + " B";
+  if (value < 1024 * 1024) return (value / 1024).toFixed(1) + " KB";
+  return (value / 1024 / 1024).toFixed(1) + " MB";
+}
+
+function setFilesStatus(message) {
+  ui.filesStatus.textContent = text(message);
+}
+
+function setViewerStatus(message) {
+  ui.viewerStatus.textContent = text(message);
+}
+
+let filesReturnFocus = null;
+
+function openFiles() {
+  filesReturnFocus = document.activeElement;
+  setVisible(ui.filesSheet, true);
+  ui.filesClose.focus();
+  loadFiles();
+}
+
+function closeFiles() {
+  if (ui.filesSheet.hidden) return;
+  closeViewer(true);
+  setVisible(ui.filesSheet, false);
+  ui.filesBody.textContent = "";
+  setFilesStatus("");
+  const target = filesReturnFocus;
+  filesReturnFocus = null;
+  if (target && typeof target.focus === "function") target.focus();
+}
+
+async function loadFiles() {
+  setFilesStatus("正在读取文件…");
+  ui.filesBody.textContent = "";
+  try {
+    const data = await api("/api/hub/files");
+    ui.filesBody.textContent = "";
+    let total = 0;
+    for (const bot of Array.isArray(data.bots) ? data.bots : []) {
+      const group = document.createElement("section");
+      group.className = "files-group";
+      const head = document.createElement("p");
+      head.className = "files-group-title";
+      head.textContent = text(bot.name || bot.id);
+      group.appendChild(head);
+      if (bot.error) {
+        const bad = document.createElement("p");
+        bad.className = "files-group-error";
+        bad.textContent = "这一位的文件暂时读不到";
+        group.appendChild(bad);
+      }
+      const files = Array.isArray(bot.files) ? bot.files : [];
+      const list = document.createElement("div");
+      list.className = "files-list";
+      if (!files.length && !bot.error) {
+        const empty = document.createElement("p");
+        empty.className = "files-empty";
+        empty.textContent = "这位 Bot 暂时没有文件";
+        list.appendChild(empty);
+      }
+      for (const file of files) {
+        if (!file?.name) continue;
+        total += 1;
+        const meta = fileMeta(file.kind);
+        const row = document.createElement("button");
+        row.type = "button";
+        row.className = "file-row";
+        const icon = document.createElement("span");
+        icon.className = "file-icon";
+        icon.setAttribute("aria-hidden", "true");
+        icon.textContent = meta.icon;
+        const copy = document.createElement("span");
+        copy.className = "file-copy";
+        const name = document.createElement("span");
+        name.className = "file-name";
+        name.textContent = file.name;
+        const sub = document.createElement("span");
+        sub.className = "file-sub";
+        sub.textContent = [meta.label, formatFileSize(file.size), file.taskId ? "派单产物" : ""]
+          .filter(Boolean).join(" · ") + (file.onDisk === false ? " · 未落盘" : "");
+        copy.append(name, sub);
+        row.append(icon, copy);
+        row.addEventListener("click", () => openFile(text(bot.id), file));
+        list.appendChild(row);
+      }
+      group.appendChild(list);
+      ui.filesBody.appendChild(group);
+    }
+    setFilesStatus(total ? "" : "还没有可浏览的文件");
+  } catch (error) {
+    setFilesStatus(error instanceof HubError || error instanceof AuthError
+      ? text(error.message) : "文件列表读取失败，请稍后再试");
+  }
+}
+
+let viewerState = null; // { botId, file, showingSource }
+
+function closeViewer(keepFiles) {
+  if (ui.viewerSheet.hidden) return;
+  setVisible(ui.viewerSheet, false);
+  ui.viewerBody.textContent = "";
+  setViewerStatus("");
+  ui.viewerToggle.hidden = true;
+  ui.viewerDownload.hidden = true;
+  viewerState = null;
+  if (!keepFiles) {
+    const target = filesReturnFocus;
+    if (target && typeof target.focus === "function") target.focus();
+  }
+}
+
+async function fetchFileText(url) {
+  // fetchWithTimeout 返回的 body 已经是文本，不能再 .text()。
+  const { response, body } = await fetchWithTimeout(url, { credentials: "same-origin", cache: "no-store" });
+  if (!response.ok) throw new HubError("内容读取失败（" + response.status + "）", { status: response.status });
+  return body;
+}
+
+function clearViewerBody() {
+  ui.viewerBody.textContent = "";
+}
+
+function viewerFallback(kind) {
+  const note = document.createElement("p");
+  note.className = "viewer-note";
+  note.textContent = kind === "pdf"
+    ? "PDF 不在页面里预览，用下面的下载按钮拿原文件。"
+    : "这类文件不预览，用下面的下载按钮拿原文件。";
+  ui.viewerBody.appendChild(note);
+}
+
+async function renderViewer(showSource) {
+  const { botId, file } = viewerState;
+  const kind = file.kind;
+  const url = fileContentUrl(botId, file.name);
+  clearViewerBody();
+  try {
+    if (kind === "markdown" || kind === "text") {
+      const raw = await fetchFileText(url);
+      if (viewerState.showingSource || kind === "text") {
+        const pre = document.createElement("pre");
+        pre.className = "viewer-source";
+        pre.textContent = raw;
+        ui.viewerBody.appendChild(pre);
+      } else {
+        const article = document.createElement("article");
+        article.className = "viewer-md";
+        article.appendChild(renderMarkdown(raw));
+        ui.viewerBody.appendChild(article);
+      }
+      setViewerStatus("");
+      return;
+    }
+    if (kind === "html") {
+      if (viewerState.showingSource) {
+        const raw = await fetchFileText(url);
+        const pre = document.createElement("pre");
+        pre.className = "viewer-source";
+        pre.textContent = raw;
+        ui.viewerBody.appendChild(pre);
+      } else {
+        const frame = document.createElement("iframe");
+        frame.className = "viewer-frame";
+        // sandbox 不给任何权限：脚本不执行，纯静态渲染。
+        frame.setAttribute("sandbox", "");
+        frame.src = url;
+        ui.viewerBody.appendChild(frame);
+        const note = document.createElement("p");
+        note.className = "viewer-note";
+        note.textContent = "静态预览：脚本不执行，页面引用的其他资源不加载。";
+        ui.viewerBody.appendChild(note);
+      }
+      setViewerStatus("");
+      return;
+    }
+    if (kind === "image" || kind === "video" || kind === "audio") {
+      const tag = kind === "image" ? "img" : kind;
+      const media = document.createElement(tag);
+      media.className = "viewer-media";
+      if (tag !== "img") {
+        media.controls = true;
+        media.setAttribute("playsinline", "");
+        media.preload = "metadata";
+      }
+      media.src = url;
+      media.addEventListener("error", () => {
+        clearViewerBody();
+        viewerFallback(kind);
+      });
+      ui.viewerBody.appendChild(media);
+      setViewerStatus("");
+      return;
+    }
+    viewerFallback(kind);
+  } catch (error) {
+    clearViewerBody();
+    setViewerStatus(error instanceof HubError ? text(error.message) : "内容读取失败，请稍后再试");
+  }
+}
+
+function openFile(botId, file) {
+  if (!botId || !file?.name || file.onDisk === false) {
+    setFilesStatus(file && file.onDisk === false ? "这个文件只在列表里，还没有落到服务器磁盘" : "");
+    return;
+  }
+  const kind = file.kind;
+  viewerState = { botId, file, showingSource: false };
+  ui.viewerTitle.textContent = file.name;
+  const toggleLabel = kind === "html" ? "看源码" : "看原文";
+  ui.viewerToggle.hidden = !(kind === "markdown" || kind === "html");
+  ui.viewerToggle.textContent = toggleLabel;
+  ui.viewerDownload.hidden = !(kind === "pdf" || kind === "unknown");
+  if (!ui.viewerDownload.hidden) ui.viewerDownload.href = fileContentUrl(botId, file.name);
+  setVisible(ui.viewerSheet, true);
+  ui.viewerClose.focus();
+  renderViewer(false);
+}
+
+function toggleViewer() {
+  if (!viewerState || ui.viewerToggle.hidden) return;
+  viewerState.showingSource = !viewerState.showingSource;
+  ui.viewerToggle.textContent = viewerState.file.kind === "html"
+    ? (viewerState.showingSource ? "看预览" : "看源码")
+    : (viewerState.showingSource ? "看渲染" : "看原文");
+  renderViewer(viewerState.showingSource);
+}
+
 // 历史不再是 live region（整段重建会把同一段话反复念给读屏用户），
 // 状态改由这里单独播报；同一句话不重复念。
 let lastAnnounced = "";
@@ -1501,8 +1767,21 @@ ui.textSheet.addEventListener("click", (event) => {
   // 点遮罩关闭；点面板内部不关。
   if (event.target === ui.textSheet) closeSheet();
 });
+ui.filesOpen.addEventListener("click", openFiles);
+ui.filesClose.addEventListener("click", closeFiles);
+ui.filesSheet.addEventListener("click", (event) => {
+  if (event.target === ui.filesSheet) closeFiles();
+});
+ui.viewerClose.addEventListener("click", () => closeViewer(false));
+ui.viewerToggle.addEventListener("click", toggleViewer);
+ui.viewerSheet.addEventListener("click", (event) => {
+  if (event.target === ui.viewerSheet) closeViewer(false);
+});
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape") closeSheet();
+  if (event.key === "Escape") {
+    if (!ui.viewerSheet.hidden) closeViewer(false);
+    else closeSheet();
+  }
 });
 window.addEventListener("scroll", updateJumpLatest, { passive: true });
 window.addEventListener("resize", updateJumpLatest);

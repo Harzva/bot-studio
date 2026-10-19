@@ -26,6 +26,7 @@ const vaultTest = require('./vault.test');
 const fleetTest = require('./fleet.test');
 const keysTest = require('./keys.test');
 const nodeTest = require('./node.test');
+const nodeFilesTest = require('./node-files.test');
 const tailscaleTest = require('./tailscale.test');
 const remoteTest = require('./remote.test');
 const toolHistoryTest = require('./tool-history.test');
@@ -91,6 +92,7 @@ const watchdog = setTimeout(() => { console.error('FATAL: unit suite did not fin
   all = all.concat(await fleetTest.run());
   all = all.concat(await keysTest.run());
   all = all.concat(await nodeTest.run());
+  all = all.concat(await nodeFilesTest.run());
   all = all.concat(await tailscaleTest.run());
   all = all.concat(await remoteTest.run());
   all = all.concat(await toolHistoryTest.run());

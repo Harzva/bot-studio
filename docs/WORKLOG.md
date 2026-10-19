@@ -1107,3 +1107,16 @@ v22.22.3。两次被拦的启动不计作测试通过。
 ## 2026-10-20：HISTORY-MEDIA 0.9.7 源码检查点
 
 基于当前已安装0.9.6/47f533与原生e8359e1在隔离同谱系work/native-history-media开发；不混入MOBILE-FILES/Android/Hub/其他右栏WIP。文字灰、视频红、图片蓝、音频紫；多模态同问答分段编码，悬停和可访问名称表达类型，保留Codex参考几何、位置和取消/快照逻辑。新renderer纯模块按fileView、taskId对应files和明确@已知文件分类；扩展名与既有查看器逐个对照，文字提词/普通URL/未引用空间文件不误标。来源仅元数据，不读文件、不请求网络、无新权限。新8项纯函数验证通过，实际UI/基线/包/安装随后验收，不以源码完成冒充已安装。
+
+## 2026-10-20：文件浏览上服务端与手机预览（MOBILE-FILES，源码完成）
+
+- 以 eb1c9e1 为起点（所有权已登记）。用户交办核心：服务器端要支持多媒体素材的预览与浏览，其他移动端点击即可看。
+- Node 侧（`node/server.js` +2 只读路由，复用 FILE-VIEWER 的 `src/file-viewer.js`）：`GET /api/v1/bots/<id>/files` 列表（元数据+磁盘对账，onDisk 如实标注）与 `GET .../files/<name>` 流式内容（Range 206/416、no-store、HTML/SVG 叠加 CSP）。路径守卫走同一套 resolveSpaceFile。
+- Hub 预览侧：新 `src/hub-files-preview.js`（照 hub-chat-preview 模式：会话 Cookie 鉴权 + bots 白名单 + 查询参数严格），服务端持 Node 令牌代理列表与内容流（Range 透传），手机拿不到 Node 凭据。`scripts/android-hub-preview.js` 三处小改：组合 handler（files 在前 chat 兜底）、mobileRoutes CSP 加 media-src/frame-src、seed 加示例文件。
+- 手机网页（`integrations/android-preview/web/`）：头部「文件」入口 → 按 Bot 分组列表（kind 图标/大小/派单产物/未落盘标注）→ 查看器：MD 渲染（复用 renderMarkdown）+看原文、HTML sandbox="" iframe+看源码、媒体原生标签（playsinline）、文本 pre、PDF/未知给下载。index.html meta CSP 同步加 media-src/frame-src。
+- 修复过程留痕：fetchWithTimeout 返回的 body 已是文本，查看器再 .text() 会 TypeError（初轮 e2e 抓到并修复）；preview 的 Hub socket 路径长度与 mkdtemp 位置相关（smoke 改用短路径）。
+- 验证：node-files 8/8、hub-files 6/6（真 Node+真 HubStore+真网关）、test:android-preview 42 项 0 fail、全量 `npm test` 938/938。真起 preview + Chrome 手机视口（390×844）走查：登录→列表→MD 渲染→文本→注入 html/png 后重启（模拟服务器多出素材）→HTML 沙箱（iframe sandbox 实采空串）→图片→Esc 关闭，全部通过。证据 work/native-mainline-evidence/20261020-mobile-files/（6 图+smoke 脚本+结果），回执 docs/mobile-files-verification.json。
+- 未做与边界：真实手机 LAN HTTPS 与 iOS Safari 视频拖动需真机走查（代码路径与 loopback 相同）；WorkBuddy PWA 文件浏览需协议 v1.x+真实 Hub 实现，另立工作线；手机看到的是 Node home 侧素材（执行写入/派单产物/导入/种子），不是桌面 App 私有空间镜像——这是「服务器端素材」的正确语义。不改应用版本、不出 DMG（App 零变化）。
+
+
+HISTORY-MEDIA最终冻结前检测到原生主线已完成MOBILE-FILES c5fac4a/0dfd6d0且树干净，因此合入这两份已验收提交，不导入新的未提交工作。package脚本自动合并并保留0.9.7；WORKLOG保留双方段落。导航产品JS/CSS/新分类模块未变，UI guard66仍一致；首个1f7f8a包单列中间产物，不安装。该合并不部署手机/Node服务，完整最终包重新核源码/交互。
