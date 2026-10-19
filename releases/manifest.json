@@ -188,13 +188,23 @@
           "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.1/verification/mac-installed-ui.json",
           "sha256": "521eaa66d66e8a6297daf4e84cef3bc0a4ac7288017c07186c197668dddd5d2a"
         }
+      },
+      "sourceArchive": {
+        "status": "passed",
+        "runtimeFiles": 84,
+        "evidence": {
+          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.1/verification/source-archive-final.json",
+          "sha256": "88a75ab725b43b6d67692afeafed7291f34b8d7cb4a406625926ab332f13c849"
+        }
       }
     },
     "verification": "releases/0.9.1-verification.json",
     "priorAttempts": "releases/0.9.1-prior-attempts.json",
     "delivery": {
       "directory": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/outputs/0.9.1-prerelease-19",
-      "githubPublished": false
+      "githubPublished": false,
+      "checksumFile": "OpenBot-0.9.1-SHA256SUMS.txt",
+      "checksumSha256": "be7ff0c4cd0e468d41571f86529b4928d204667a4e656ce2148b2b1efb82a64c"
     },
     "deployment": {
       "hostAlias": "wave-aliyun",
@@ -216,6 +226,69 @@
       "Hub, third-party login, device pairing, mobile client and automatic node discovery remain an unimplemented next-stage design.",
       "The Mac package has an ad-hoc signature and is not Apple notarized.",
       "Legacy broad web suite stopped on an obsolete hidden avatar selector; only relevant targeted and native workflows passed."
+    ],
+    "sourceCommit": "30c4447a1bfef3041e2a556065d13222e7f13c16",
+    "assets": [
+      {
+        "file": "OpenBot-0.9.1-arm64.dmg",
+        "bytes": 161901552,
+        "sha256": "cd968a7a1c28d6d755718ab6c00dd2c0b9922f41a45bf7fdc6363461a0bb84cb"
+      },
+      {
+        "file": "OpenBot-0.9.1-evidence.zip",
+        "bytes": 2572731,
+        "sha256": "6fed64e461dcebdbeeb047e2362943f8d768289cff118153d20cf9f559041292"
+      },
+      {
+        "file": "OpenBot-0.9.1-installed.png",
+        "bytes": 132041,
+        "sha256": "2bcf2b7dc8b419e2616fa816b3a57dd4d7aa3855ffdbcb74b266872b1dd57d1b"
+      },
+      {
+        "file": "OpenBot-0.9.1-lifecycle-tests.json",
+        "bytes": 107171,
+        "sha256": "644373c7db46c302c6a11b986edf83a5d1c10bad64aa1755e53b2a22771218ea"
+      },
+      {
+        "file": "OpenBot-0.9.1-live-tests.json",
+        "bytes": 59467,
+        "sha256": "93c602a9818ad18a0f6b4f7249ff72ceb3a747fe930047269dc3dea82c8fab37"
+      },
+      {
+        "file": "OpenBot-0.9.1-native-tests.json",
+        "bytes": 142771,
+        "sha256": "ddbe716c34f8f180faf164047a14b9f19a32af82ebaba912c70cf2e61e1ca354"
+      },
+      {
+        "file": "OpenBot-0.9.1-notes.txt",
+        "bytes": 1295,
+        "sha256": "fbc9c1e3af939a34058072a9cd2e0e8d9cce52b24fe83ae9a4b40f6a16ea2225"
+      },
+      {
+        "file": "OpenBot-0.9.1-preview.png",
+        "bytes": 69618,
+        "sha256": "9c4128c9b6bfbe1028385301c6a4a63b2c4825be125dc92ba232514331dbcdc1"
+      },
+      {
+        "file": "OpenBot-0.9.1-prior-attempts.json",
+        "bytes": 3774,
+        "sha256": "d0e9d384c77469b39e37e5c389bce4cc027e14de80f859c045f4482724ecb541"
+      },
+      {
+        "file": "OpenBot-0.9.1-source.zip",
+        "bytes": 4767597,
+        "sha256": "f139a394b4e199ed32e3af0b880fd4b591c0bf15b22ccfb279df0e1bc4bb8094"
+      },
+      {
+        "file": "OpenBot-0.9.1-verification.json",
+        "bytes": 9088,
+        "sha256": "4daf011381cf516dd96bd5a0277267ca93efe136e55587be0abeb56a72f871fa"
+      },
+      {
+        "file": "OpenBot-0.9.1-visual-review.json",
+        "bytes": 4892,
+        "sha256": "4b82f8cfef4dd71d07bef96ff0a098060e6392357aa30a6275fec1f74ef6e75e"
+      }
     ]
   },
   "history": [

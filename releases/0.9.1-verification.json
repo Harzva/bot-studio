@@ -179,6 +179,14 @@
         "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.1/verification/mac-installed-ui.json",
         "sha256": "521eaa66d66e8a6297daf4e84cef3bc0a4ac7288017c07186c197668dddd5d2a"
       }
+    },
+    "sourceArchive": {
+      "status": "passed",
+      "runtimeFiles": 84,
+      "evidence": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.1/verification/source-archive-final.json",
+        "sha256": "88a75ab725b43b6d67692afeafed7291f34b8d7cb4a406625926ab332f13c849"
+      }
     }
   },
   "deployment": {
@@ -204,5 +212,6 @@
   ],
   "priorAttempts": "releases/0.9.1-prior-attempts.json",
   "nextDesign": "docs/cloud-onboarding.md",
-  "githubPublished": false
+  "githubPublished": false,
+  "sourceCommit": "30c4447a1bfef3041e2a556065d13222e7f13c16"
 }
