@@ -1208,3 +1208,7 @@ META-PROFILE冻结前：最终串行 npm test 核心941/941 + 额外39/39通过�
 核心941/941及额外39通过；本轮相关91、底座127、云安装6通过。独立复核发现最后profile写入期间取消仍可能启动插件，已加启动前取消检查；真实插件启动marker不产生、模型0调用且锁释放的回归通过。初轮核心3项失败来自旧测试缝调用beforeModel及旧子Bot继承Pi期望；保留同模型/凭据/HTTP断言并适配无工具入口和新默认后全量通过。
 
 实际打包/运行/安装另看私有交付回执，源码冻结不代替安装证明。Android/Hub/其他右栏WIP、Meta Profile、桌面Pin候选均未覆盖；未推公有GitHub或部署生产服务。
+
+最终候选第一次打包在共享electron-packager临时目录出现文件ENOENT；生产快照与依赖本身完整。已从当前安装的Packager主实现核实ensureTempDir会在启动时递归清空共同base，独立任务并行构建可互相删除stage。build-mac因此每次创建自己的mktemp根，通过该进程TMPDIR隔离Packager；不删除任何其他任务目录，runtime/vendor/源指纹保持。失败日志保留，另建最终包验证。
+
+已实际调用当前20.3.0 CLI parser复核：--tmpdir=路径被其boolean声明解析为false，不能按文档类型推断；最终用TMPDIR=独立根且保留默认tmpdir=true，baseTempDir实际指向该根/electron-packager。OUT、DMG stage及临时镜像文件也统一使用mktemp唯一nonce，消除秒级名称碰撞。先前CLI形式的候选保留为中间证据，最终按正确配置另构建。
