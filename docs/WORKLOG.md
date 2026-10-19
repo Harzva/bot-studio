@@ -814,3 +814,16 @@ v22.22.3。两次被拦的启动不计作测试通过。
 1. 真机复核系统字号（这是本轮唯一没闭环的点）。
 2. 如果真机也不跟随，下一招是 `text-size-adjust` 与原生壳层（`com.openbot.app` 里直接设 `WebSettings.setTextZoom`），而不是继续在 CSS 里绕。
 3. 仍然卡在用户手上：LAN 预览服务以 `--with-model` 重启后做一次有界真实交办。
+
+
+## 2026-10-19：运行版本、构建范围与主 Bot 归属可见性（RUNTIME-IDENTITY-20261019）
+
+- **完成范围**：本地源码仍为 0.9.2 候选。本轮从 821f1c2 继续，期间 WorkBuddy 的 2b54754 Android 字号提交保留。Mac/Node 的版本、构建记录与各自主 Bot 可以在既有节点页核对；这不是账号迁移、运行时合并或发布升级。
+- **版本语义**：Node 原 version:1 保留兼容，新增 appVersion（实际 package 版本）、identitySchemaVersion（身份存储格式）；protocol 单独表示执行协议。旧节点缺新字段显示“未报告”，不猜成软件 v1。匿名 ping 只新增软件版本，完整 runtime/主角色沿已有认证接口返回。
+- **构建证据**：提取既有 build-manifest 的文件顺序/摘要算法到 src/build-fingerprint.js。desktop-source-v1 与 node-source-v1 范围分别标注；不能比较两个不同包的 SHA 是否相等。源码运行记录启动时内容快照，忽略残留 build-info；打包仅校验内嵌声明并标 manifest-recorded，不冒充已验证产物、依赖、加载代码或签名。有限字段白名单不包含源码路径、凭据或用户目录。
+- **连接与角色**：复用 primaryIdentity、已认证 describe/open/heartbeat。主角色变化仅经 execution:identity 更新显示，不触发清审批/任务视图的 onStatus；Mac 与 Node 角色保持各自权威。await 后重验当前连接，已知 host/runtimeId 或固定软件版本矛盾时关闭旧通道，不自动重连/重放；显式不支持的协议在开会话前拒绝。renderer 使用 epoch+identityRevision 拒绝迟到信息。
+- **界面**：仅修改既有节点弹窗的版本摘要与默认折叠“运行信息”，复用现有 disclosure 样式和 textContent。未改右侧栏布局/CSS、Android、Hub 或 preload。CX Luna 只读复核最终 1024×900 折叠/展开截图：版本和两侧主 Bot/摘要可读，长字段无明显溢出/遮挡，测试/保存/断开/关闭按钮可见；静态图不证明键盘或点击可达。
+- **最终验证（不相加）**：普通 core 928/928；runtime-identity 29/29（runtime/fingerprint 11、实际 Node HTTP 5、远程客户端 10、实际 renderer 源码乱序 VM 3）；真实源码 Electron/main/preload/DOM + 实际 loopback NodeRuntime HTTP 7/7；projection/main/renderer 18/18；recovery 18/18；lifecycle 23/23；integrations 50/50；cloud-onboarding Node 15/15 + Python 6/6。package 与 cloud-resources/npm-package 完全同步，依赖锁和版本未改；diff 检查通过。核心含旧 release/execution 等用例，重复运行不累计。
+- **修正与复核**：恢复组首轮 16/18 是窄夹具缺 runtimeDescriptor，补真实 helper 的一次捕获副本后保留原断言全部通过。独立审查发现 P2：心跳省略 runtime 但单报冲突 appVersion 可使摘要/详情矛盾；现先与收到的 runtime/已有 pin 比较，冲突关闭通道，新增回归且审查窄复核通过。Node 工作者首轮重复绑定夹具及误调用不存在 test:cloud 的命令错误也如实保留在回执，最终走既有正确脚本通过。
+- **证据与所有权**：契约 docs/runtime-identity.md；准确命令、源码 SHA、界限与修正记录 docs/runtime-identity-verification.json；原始输出和最终截图在同级 external-gateway-evidence/runtime-identity-20261019-09/。子 Agent 分别负责共享 runtime/fingerprint、Node 接线和独立 Electron 测试；根负责 RemoteExecution/main/renderer 显示接线、竞态/恢复夹具、package、最终回归及日志。
+- **未做与下一棒**：没有付费模型请求、实际任务、浏览器分配、生产部署、安装 App 替换、GitHub 上传或发版；临时 Electron/Node 已关闭并清资料。没有重启旧 USB/LAN 预览，不能声称手机/云端真实交办已复测。WorkBuddy Android 并行 WIP 保留，单独提交；其真机系统字号与 LAN 模型交办仍按其日志验收。下一小步先只读盘点实际安装 Mac 与生产 Node 的版本/主角色，再以经过产物校验的具体包做受控整合，不能用本轮元数据展示替代升级或单一主脑路由验收。容器执行器、跨主机配额和长期运行另验。

@@ -7,13 +7,16 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { NodeExecution } = require('../node/execution');
+const { createRuntimeInfo } = require('../src/runtime-info');
 
 function fixture(home) {
   let hostId;
   const screens = { bindHost(id) { hostId = id; }, describe: () => ({ id: 'fixture-screen', available: true }),
     list: () => [], closeAll() {}, status: botId => ({ botId, hostId, screenDriverId: 'fixture-screen',
       screenId: 'fixture_alpha', generation: 1, inputRevision: 0, owner: 'agent', running: false }) };
-  const runtime = { home, state: { bots: [{ id: 'alpha', name: 'Alpha' }], primaryBotId: 'alpha' }, store: {}, log() {} };
+  const descriptor = createRuntimeInfo({ kind: 'node' });
+  const runtime = { home, state: { bots: [{ id: 'alpha', name: 'Alpha' }], primaryBotId: 'alpha' }, store: {}, log() {},
+    runtimeDescriptor: () => structuredClone(descriptor) };
   return new NodeExecution({ runtime, screens, runAgentTask: async () => {
     fs.writeFileSync(path.join(home, 'unexpected-model-call'), 'called');
     throw new Error('The fixture must never execute a model');

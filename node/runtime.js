@@ -23,6 +23,7 @@ const { Vault } = require('../src/vault');
 const { KeyStore } = require('../src/keys');
 const { readJson, writeJson } = require('../src/persistence');
 const { primaryIdentity } = require('../src/primary-identity');
+const { createRuntimeInfo } = require('../src/runtime-info');
 
 const VERSION = 1;
 const DEFAULT_PORT = 4718;
@@ -81,6 +82,7 @@ class NodeRuntime {
     this.device = String(o.device || os.hostname() || 'node').slice(0, 40);
     this.startChannels = o.startChannels !== false;
     this.startedAt = 0;
+    this._runtimeInfo = createRuntimeInfo({ root: path.resolve(__dirname, '..'), kind: 'node', packaged: false });
 
     fs.mkdirSync(this.home, { recursive: true, mode: 0o700 });
     this.identity = new NodeIdentity(this.home);
@@ -188,10 +190,15 @@ class NodeRuntime {
     };
   }
 
+  runtimeDescriptor() { return structuredClone(this._runtimeInfo); }
+
   info() {
     return {
       app: 'OpenBot Node',
       version: VERSION,
+      identitySchemaVersion: VERSION,
+      appVersion: this._runtimeInfo.appVersion,
+      runtime: this.runtimeDescriptor(),
       name: this.name,
       device: this.device,
       uptime: this.startedAt ? Date.now() - this.startedAt : 0,

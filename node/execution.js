@@ -176,8 +176,12 @@ class NodeExecution {
       }
       return out;
     });
-    return { ok: true, protocol: 1, available, warning, ...primary, host: { ...this.host.describe(), name: this.runtime.name, remote: true, connection: 'node' },
+    return { ok: true, protocol: 1, available, warning, ...this.identityDescription(), ...primary, host: { ...this.host.describe(), name: this.runtime.name, remote: true, connection: 'node' },
       screenDriver: this.screens ? { ...this.screens.describe(), name: '节点 Chromium 浏览器', remote: true } : null, leaseMs: this.leaseMs, bots };
+  }
+  identityDescription() {
+    const runtime = this.runtime.runtimeDescriptor();
+    return { hostId: this.host.describe().id, appVersion: runtime.appVersion, runtime, ...primaryIdentity(this.runtime.state) };
   }
   emit(channel, payload) {
     return this.eventLog.append(channel, remoteValue(payload));
@@ -214,7 +218,7 @@ class NodeExecution {
     this.session = session;
     this.armLease();
     for (const resume of [...this.waiters]) resume();
-    return { ok: true, sessionId: session.id, expiresAt: session.expiresAt, leaseMs: this.leaseMs, approvals: this.pendingApprovals() };
+    return { ok: true, sessionId: session.id, expiresAt: session.expiresAt, leaseMs: this.leaseMs, approvals: this.pendingApprovals(), ...this.identityDescription() };
   }
   armLease() {
     clearTimeout(this.leaseTimer);
@@ -224,7 +228,7 @@ class NodeExecution {
   heartbeat(request) {
     const session = this.requireSession(request.sessionId);
     session.expiresAt = Date.now() + this.leaseMs; session.expiresTick = performance.now() + this.leaseMs; this.armLease();
-    return { ok: true, expiresAt: session.expiresAt, leaseMs: this.leaseMs };
+    return { ok: true, expiresAt: session.expiresAt, leaseMs: this.leaseMs, ...this.identityDescription() };
   }
   closeSession(request) { this.requireSession(request.sessionId); this.expire('授权连接已关闭'); return { ok: true }; }
   expire(reason) {

@@ -162,6 +162,7 @@ function createNodeServer(opts) {
         ok: true,
         app: 'OpenBot Node',
         version: VERSION,
+        appVersion: typeof runtime.runtimeDescriptor === 'function' ? runtime.runtimeDescriptor().appVersion : require('../package.json').version,
         name: runtime.name,
         auth: 'bearer'
       });

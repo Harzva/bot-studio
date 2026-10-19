@@ -1031,6 +1031,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
           <button class="btn" id="node-execution-disconnect" hidden>断开</button>
         </div>
         <div class="cfg-note">远程 Bot 使用节点自己的模型、Harness 和凭据；本机只负责交办、预览和授权输入。断开后不会自动重放动作。</div>
+        <details class="dialog-disclosure" id="node-runtime-details"><summary>运行信息</summary><div class="disclosure-body"><div class="cfg-note" id="node-runtime-info" style="overflow-wrap:anywhere">尚未读取运行信息。</div></div></details>
       </div>
 
       <details class="dialog-disclosure" id="node-vault"><summary>共享仓库</summary><div class="disclosure-body">
@@ -4312,7 +4313,7 @@ function onTaskSnapshot(){
 }
 
 /* ---------- 云上节点 / 共享仓库 / 配置包 ---------- */
-var nodeInfo = { cfg:null, vault:[], execution:null };
+var nodeInfo = { cfg:null, vault:[], execution:null, local:null, localRequest:0 };
 var nodeExecutionSub = null;
 
 function desktopOnly(what){
@@ -4343,6 +4344,7 @@ function openNode(){
     $('#node-status').textContent = '读取配置失败：' + ((e && e.message) || e);
   });
   loadNodeExecution();
+  loadLocalRuntimeInfo();
   loadTailscale();
   loadVault();
   renderVaultBotPicker();
@@ -4350,12 +4352,54 @@ function openNode(){
 
 function closeNode(){ $('#node-mask').classList.add('hidden'); restoreFocus($('#btn-settings')); }
 
+function runtimePrimaryText(info){
+  if (info && info.primaryStatus === 'ready' && info.primaryBot && info.primaryBotId === info.primaryBot.id){
+    return String(info.primaryBot.name || info.primaryBotId) + '（' + String(info.primaryBotId) + '）';
+  }
+  var labels = { unconfigured:'未配置', invalid:'身份无效', missing:'身份不存在', ambiguous:'身份重复', unreported:'未报告' };
+  return labels[info && info.primaryStatus] || '未报告';
+}
+
+function renderNodeRuntimeInfo(){
+  var box = $('#node-runtime-info');
+  if (!box) return;
+  var remote = nodeInfo.execution && nodeInfo.execution.connected === true ? nodeInfo.execution : null;
+  var local = nodeInfo.local;
+  var lines = [];
+  function describe(label, info){
+    var runtime = info && info.runtime;
+    var version = runtime && runtime.appVersion || info && info.appVersion;
+    lines.push(label + '：' + (version ? 'v' + String(version) : '版本未报告'));
+    lines.push(label + '主 Bot：' + runtimePrimaryText(info));
+    if (!runtime){ lines.push(label + '构建：未报告'); return; }
+    var build = runtime.build || {};
+    var labels = { 'source-snapshot':'源码内容快照（启动时）', 'manifest-recorded':'内嵌构建记录（未在此验证产物签名）', 'manifest-missing':'构建记录缺失', 'manifest-invalid':'构建记录无效', unavailable:'构建信息不可用' };
+    lines.push(label + '构建：' + (labels[build.status] || '未报告'));
+    if (build.scope && build.sourceSha256) lines.push(String(build.scope) + ' · ' + String(build.sourceSha256));
+    lines.push(label + '运行实例：' + String(runtime.runtimeId));
+  }
+  describe('本机', local);
+  if (remote) describe('节点', remote); else lines.push('节点：未连接');
+  box.textContent = '';
+  lines.forEach(function(text){ var line = document.createElement('div'); line.textContent = text; box.appendChild(line); });
+}
+
+function loadLocalRuntimeInfo(){
+  if (!bridge || !bridge.info) return;
+  var request = ++nodeInfo.localRequest;
+  bridge.info().then(function(info){ if (nodeInfo.localRequest === request) applyAppInfo(info); }).catch(function(){});
+}
+
 function renderNodeExecutionStatus(result){
   var status = $('#node-execution-status');
   var connect = $('#node-execution-connect');
   var disconnect = $('#node-execution-disconnect');
   if (!status || !connect || !disconnect) return;
+  var previous = nodeInfo.execution;
+  if (previous && result && Number.isSafeInteger(previous.epoch) && Number.isSafeInteger(result.epoch) &&
+      (result.epoch < previous.epoch || result.epoch === previous.epoch && (result.identityRevision || 0) < (previous.identityRevision || 0))) return;
   nodeInfo.execution = result || null;
+  renderNodeRuntimeInfo();
   if (!result || result.available === false){
     status.textContent = result && result.message ? result.message : '当前节点没有可用的浏览器执行能力。';
     status.classList.add('error');
@@ -4367,7 +4411,8 @@ function renderNodeExecutionStatus(result){
   var connected = result.connected === true || !!result.sessionId || (result.session && result.session.connected === true);
   if (connected){
     var host = result.host && (result.host.name || result.host.id) ? ' · '+(result.host.name || result.host.id) : '';
-    status.textContent = '✅ 执行会话已连接'+host+' · 远程屏幕可查看和接管';
+    var localVersion = nodeInfo.local && nodeInfo.local.appVersion;
+    status.textContent = '✅ 执行会话已连接'+host+' · 本机 '+(localVersion ? 'v'+localVersion : '版本未报告')+' / 节点 '+(result.appVersion ? 'v'+result.appVersion : '版本未报告');
     connect.hidden = true;
     disconnect.hidden = false;
   } else {
@@ -4791,6 +4836,8 @@ function applyAppInfo(info){
   var version = $('#app-ver');
   if (version && info.version) version.textContent = 'v' + String(info.version);
   if (info.agentDriver && typeof info.agentDriver === 'object') runtimeDriverInfo = info.agentDriver;
+  nodeInfo.local = info;
+  if (nodeInfo.execution) renderNodeExecutionStatus(nodeInfo.execution); else renderNodeRuntimeInfo();
 }
 
 function modelCanAdoptProfile(value){
@@ -5481,6 +5528,7 @@ function applyRemoteState(next){
   if (next.orgMinimal == null) state.orgMinimal = previousOrgMinimal;
   renderAll();
   loadOrgTasks();
+  if (!$('#node-mask').classList.contains('hidden')) loadLocalRuntimeInfo();
 }
 
 function openOrgDrawer(){

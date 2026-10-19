@@ -4,10 +4,20 @@ const crypto = require('crypto');
 const { performance } = require('perf_hooks');
 const { validateApiExecution, BROWSER_TOOLS } = require('./delegation');
 const { validBotId } = require('./persistence');
+const { sanitizeRuntimeInfo } = require('./runtime-info');
 const identity = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(value);
 function fail(message, code = 'REMOTE_EXECUTION_UNAVAILABLE') { throw Object.assign(new Error(message), { code }); }
 function unwrap(result) { if (!result || result.ok !== true) fail(result?.message || '节点没有返回有效结果', result?.code); return result; }
 function connectionKey(client) { return crypto.createHash('sha256').update(JSON.stringify([client.url, client.token])).digest('hex'); }
+const appVersion = value => typeof value === 'string' && value.length <= 120 && /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(value) ? value : null;
+function reportedPrimary(raw) {
+  if (!raw || !Object.hasOwn(raw, 'primaryStatus')) return null;
+  if (raw.primaryStatus === 'ready' && validBotId(raw.primaryBotId) && raw.primaryBot?.id === raw.primaryBotId && typeof raw.primaryBot.name === 'string') {
+    return { primaryStatus: 'ready', primaryBotId: raw.primaryBotId, primaryBot: { id: raw.primaryBotId, name: raw.primaryBot.name.slice(0, 120) } };
+  }
+  const status = ['unconfigured', 'invalid', 'missing', 'ambiguous'].includes(raw.primaryStatus) ? raw.primaryStatus : 'invalid';
+  return { primaryStatus: status, primaryBotId: null, primaryBot: null };
+}
 const TASK_SNAPSHOT_MS = 15000;
 
 // A proxy pins the node's plan. It never borrows the desktop's API key or
@@ -38,7 +48,32 @@ class RemoteExecution {
   status() {
     const c = this.connection;
     return { ok: true, connected: !!c, epoch: this.epoch, host: c?.description.host || null,
-      bots: c?.description.bots || [], message: c ? '已连接执行节点' : this.lastError || '尚未连接执行节点' };
+      protocol: c?.description.protocol ?? null,
+      identityRevision: c?.identityRevision || 0,
+      ...(c ? structuredClone(c.identity) : { runtime: null, appVersion: null, primaryBotId: null, primaryBot: null, primaryStatus: 'unreported' }),
+      bots: c ? c.description.bots.map(bot => ({ ...bot, isPrimary: c.identity.primaryStatus === 'ready' && bot.id === c.identity.primaryBotId })) : [],
+      message: c ? '已连接执行节点' : this.lastError || '尚未连接执行节点' };
+  }
+  _updateIdentity(c, raw) {
+    const before = JSON.stringify(c.identity);
+    if (raw.hostId !== undefined && raw.hostId !== c.description.host.id) fail('节点执行主机已变化，请重新连接核查', 'REMOTE_TARGET_MISMATCH');
+    const runtime = sanitizeRuntimeInfo(raw.runtime);
+    const version = appVersion(raw.appVersion);
+    if (version && (runtime && version !== runtime.appVersion || c.runtimePin && version !== c.runtimePin.appVersion)) {
+      fail('节点报告的软件版本不一致，请重新连接核查', 'REMOTE_RUNTIME_CHANGED');
+    }
+    if (runtime && runtime.kind !== 'node') fail('节点报告了不匹配的运行类型', 'REMOTE_RUNTIME_CHANGED');
+    if (c.runtimePin && raw.runtime !== undefined && !runtime) fail('节点运行信息已失效，请重新连接核查', 'REMOTE_RUNTIME_CHANGED');
+    if (runtime && c.runtimePin && (runtime.runtimeId !== c.runtimePin.runtimeId || runtime.appVersion !== c.runtimePin.appVersion)) {
+      fail('节点运行实例已变化，原控制通道已停止，请重新连接', 'REMOTE_RUNTIME_CHANGED');
+    }
+    if (runtime) {
+      c.runtimePin ||= { runtimeId: runtime.runtimeId, appVersion: runtime.appVersion };
+      c.identity.runtime = runtime; c.identity.appVersion = runtime.appVersion;
+    } else if (version) c.identity.appVersion = version;
+    const primary = reportedPrimary(raw);
+    if (primary) Object.assign(c.identity, primary);
+    if (JSON.stringify(c.identity) !== before) c.identityRevision = (c.identityRevision || 0) + 1;
   }
   _live(descriptor) {
     const c = this.connection;
@@ -55,12 +90,17 @@ class RemoteExecution {
     const epoch = ++this.epoch, client = this.getClient();
     const description = unwrap(await client.executionDescribe());
     if (!description.available || !identity(description.host?.id) || !Array.isArray(description.bots)) fail('这个节点尚未启用浏览器执行，请用 --with-browser 启动');
+    if (description.protocol !== undefined && description.protocol !== 1) fail('节点执行协议不受支持，请核对客户端与节点版本', 'REMOTE_PROTOCOL_UNSUPPORTED');
     const opened = unwrap(await client.executionOpen('desktop_' + crypto.randomUUID()));
     if (!identity(opened.sessionId)) fail('节点的控制会话无效');
     if (epoch !== this.epoch || connectionKey(this.getClient()) !== connectionKey(client)) {
       await client.executionClose(opened.sessionId); fail('连接设置已变化，请重新连接');
     }
+    const candidate = { client, key: connectionKey(client), description, sessionId: opened.sessionId, cursor: 0, heartbeatAt: 0, epoch,
+      taskSnapshotAt: null, identity: { runtime: null, appVersion: null, primaryBotId: null, primaryBot: null, primaryStatus: 'unreported' } };
     try {
+      this._updateIdentity(candidate, description);
+      this._updateIdentity(candidate, opened);
       const stale = this.getTasks().filter(task => task.executorKind === 'remote' &&
         task.remoteExecution?.hostId === description.host.id &&
         (task.remoteExecution.connectionKey !== connectionKey(client) || task.remoteCancelPending || ['canceled', 'interrupted', 'failed'].includes(task.status)));
@@ -79,7 +119,7 @@ class RemoteExecution {
     } catch (error) {
       await client.executionClose(opened.sessionId); throw error;
     }
-    this.connection = { client, key: connectionKey(client), description, sessionId: opened.sessionId, cursor: 0, heartbeatAt: 0, epoch, taskSnapshotAt: null };
+    this.connection = candidate;
     this.lastError = ''; this.onStatus(this.status());
     this.timer = setInterval(() => this._poll().catch(error => { if (this.connection?.epoch === epoch) this._lost(error); }), this.pollMs); this.timer.unref?.();
     try { await this._poll(); } catch (error) { if (this.connection?.epoch === epoch) this._lost(error); throw error; }
@@ -219,7 +259,15 @@ class RemoteExecution {
     this.busy = c;
     try {
       if (Date.now() - c.heartbeatAt > 4000) {
-        unwrap(await c.client.executionHeartbeat(c.sessionId)); c.heartbeatAt = Date.now();
+        const heartbeat = unwrap(await c.client.executionHeartbeat(c.sessionId));
+        this._current(c);
+        const before = JSON.stringify(c.identity);
+        try { this._updateIdentity(c, heartbeat); }
+        catch (error) { this._lost(error, c); throw error; }
+        c.heartbeatAt = Date.now();
+        // Identity is display data. Updating it must not run the connection
+        // status callback, which intentionally clears task projections.
+        if (JSON.stringify(c.identity) !== before) this.onEvent('execution:identity', { hostId: c.description.host.id, epoch: c.epoch });
       }
       const events = unwrap(await c.client.executionEvents(c.cursor));
       if (this.connection !== c) return;

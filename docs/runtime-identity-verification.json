@@ -1,0 +1,282 @@
+{
+  "schema": 1,
+  "checkpoint": "RUNTIME-IDENTITY-20261019",
+  "status": "verified-source",
+  "recordedAt": "2026-10-19T10:09:21.689Z",
+  "appVersion": "0.9.2",
+  "branch": "codex/openbot-external-gateway",
+  "initialHead": "821f1c2",
+  "preservedConcurrentCommit": "2b54754",
+  "runtimeNodeVersion": "22.22.3",
+  "source": {
+    "desktop": {
+      "scope": "desktop-source-v1",
+      "sourceSha256": "2ff769adba86363e0f78dba3d92d9c508f41d1ebec52e5e403a1675114521d4f"
+    },
+    "node": {
+      "scope": "node-source-v1",
+      "sourceSha256": "4c3093ad1990d2daecaae5fad29e15844587f24a7ba4e9f168983acee9cf362c"
+    },
+    "meaning": "Startup content snapshots of different finite scopes; not interchangeable or a loaded-code/dependency/signature attestation."
+  },
+  "changes": [
+    "Preserve legacy version:1; add appVersion and identitySchemaVersion to separate software, protocol and persisted identity formats.",
+    "Reuse the existing desktop fingerprint order; expose finite startup runtime metadata and a distinct Node fingerprint scope.",
+    "Authenticated describe/open/heartbeat report live primary identity; normal updates preserve approvals and readonly task views.",
+    "Known host/runtime changes and conflicting versions close the old control channel; explicit unsupported protocol fails before opening a session.",
+    "Keep the node page simple: short version summary with runtime/build/primary details collapsed by default; never infer legacy software versions or a primary from selection."
+  ],
+  "checks": [
+    {
+      "label": "core-final",
+      "command": [
+        "npm",
+        "test"
+      ],
+      "exitCode": 0,
+      "durationSeconds": 41.144,
+      "passed": 928,
+      "failed": 0,
+      "scope": "Existing ordinary core suite; includes release-check and prior execution units.",
+      "log": "../external-gateway-evidence/runtime-identity-20261019-09/core-final.log"
+    },
+    {
+      "label": "identity-final",
+      "command": [
+        "npm",
+        "run",
+        "test:runtime-identity"
+      ],
+      "exitCode": 0,
+      "durationSeconds": 0.878,
+      "passed": 29,
+      "failed": 0,
+      "scope": "11 runtime/fingerprint, 5 real Node HTTP, 10 remote-client, 3 actual-source renderer ordering checks.",
+      "log": "../external-gateway-evidence/runtime-identity-20261019-09/identity-final.log"
+    },
+    {
+      "label": "renderer-final",
+      "command": [
+        "npm",
+        "run",
+        "test:runtime-identity-renderer"
+      ],
+      "exitCode": 0,
+      "durationSeconds": 11.527,
+      "passed": 7,
+      "failed": 0,
+      "scope": "Isolated real source Electron/main/preload/DOM and actual loopback NodeRuntime HTTP.",
+      "log": "../external-gateway-evidence/runtime-identity-20261019-09/renderer-final.log"
+    },
+    {
+      "label": "projection",
+      "command": [
+        "npm",
+        "run",
+        "test:task-projection"
+      ],
+      "exitCode": 0,
+      "durationSeconds": 0.826,
+      "passed": 18,
+      "failed": 0,
+      "scope": "Readonly task projection, main bridge and renderer snapshot races.",
+      "log": "../external-gateway-evidence/runtime-identity-20261019-09/projection.log"
+    },
+    {
+      "label": "recovery-final",
+      "command": [
+        "npm",
+        "run",
+        "test:execution-recovery"
+      ],
+      "exitCode": 0,
+      "durationSeconds": 6.77,
+      "passed": 18,
+      "failed": 0,
+      "scope": "Durable events, restart, approvals and retained task state.",
+      "log": "../external-gateway-evidence/runtime-identity-20261019-09/recovery-final.log"
+    },
+    {
+      "label": "lifecycle",
+      "command": [
+        "npm",
+        "run",
+        "test:node-lifecycle"
+      ],
+      "exitCode": 0,
+      "durationSeconds": 9.068,
+      "passed": 23,
+      "failed": 0,
+      "scope": "Primary identity, process ownership, CLI and shutdown boundaries.",
+      "log": "../external-gateway-evidence/runtime-identity-20261019-09/lifecycle.log"
+    },
+    {
+      "label": "integrations",
+      "command": [
+        "npm",
+        "run",
+        "test:integrations"
+      ],
+      "exitCode": 0,
+      "durationSeconds": 8.26,
+      "passed": 50,
+      "failed": 0,
+      "scope": "External gateway, MCP, channels and CLI integration.",
+      "log": "../external-gateway-evidence/runtime-identity-20261019-09/integrations.log"
+    },
+    {
+      "label": "cloud-final",
+      "command": [
+        "npm",
+        "run",
+        "test:cloud-onboarding"
+      ],
+      "exitCode": 0,
+      "durationSeconds": 0.719,
+      "passed": 15,
+      "failed": 0,
+      "scope": "Node cloud-onboarding suite; additionally 6 Python installer tests.",
+      "pythonInstaller": {
+        "passed": 6,
+        "failed": 0
+      },
+      "log": "../external-gateway-evidence/runtime-identity-20261019-09/cloud-final.log"
+    }
+  ],
+  "countsAreNotAdditive": true,
+  "electron": {
+    "passed": 7,
+    "failed": 0,
+    "appClosed": true,
+    "temporaryProfileRemoved": true,
+    "actualNodeHTTP": true,
+    "paidModels": false,
+    "realTaskExecution": false,
+    "browserScreens": 0,
+    "modelExecutions": 0,
+    "remoteTaskWrites": 0,
+    "nodeTaskCount": 0,
+    "screenshots": {
+      "collapsed": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/external-gateway-evidence/runtime-identity-20261019-09/node-runtime-collapsed.png",
+      "expanded": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/external-gateway-evidence/runtime-identity-20261019-09/node-runtime-expanded.png"
+    },
+    "viewport": {
+      "width": 1024,
+      "height": 900
+    },
+    "fixture": "real source Electron/main/preload/DOM with real loopback NodeRuntime HTTP and a browser factory that rejects any allocation",
+    "checks": [
+      {
+        "name": "real source App and authenticated Node report actual package versions and separate startup fingerprint scopes",
+        "ok": true
+      },
+      {
+        "name": "real connection summary uses appVersion while runtime details remain collapsed by default",
+        "ok": true,
+        "viewport": {
+          "width": 1024,
+          "height": 900
+        }
+      },
+      {
+        "name": "expanded runtime information shows independent primary Bots and full scoped digests without private paths",
+        "ok": true
+      },
+      {
+        "name": "authenticated heartbeat refreshes the Node primary without changing the Mac role or delivering task results",
+        "ok": true
+      },
+      {
+        "name": "missing Node primary is explicitly unavailable instead of borrowing the selected or local Bot",
+        "ok": true
+      },
+      {
+        "name": "disconnect removes remote runtime evidence while retaining the local role and startup information",
+        "ok": true
+      },
+      {
+        "name": "all identity reads use zero tasks, model calls and browser allocations, with screenshots saved for separate visual review",
+        "ok": true
+      }
+    ],
+    "sourceSnapshot": {
+      "scope": "desktop-source-v1",
+      "sourceSha256": "2ff769adba86363e0f78dba3d92d9c508f41d1ebec52e5e403a1675114521d4f"
+    },
+    "nodeSourceSnapshot": {
+      "scope": "node-source-v1",
+      "sourceSha256": "4c3093ad1990d2daecaae5fad29e15844587f24a7ba4e9f168983acee9cf362c"
+    }
+  },
+  "review": {
+    "reviewer": "runtime_identity_map",
+    "bounded": true,
+    "acceptedFinding": "P2 standalone appVersion could contradict a known runtime when heartbeat omitted runtime.",
+    "resolution": "Validate standalone appVersion against both received runtime and existing runtime pin before updating metadata; reject and close on mismatch.",
+    "regression": "test/remote-runtime-identity.test.js: missing-runtime conflicting-version heartbeat",
+    "recheck": "Passed; no further reproducible P1/P2 in the bounded review."
+  },
+  "visualReview": {
+    "reviewer": "CX Luna",
+    "status": "passed-bounded-static-review",
+    "viewport": {
+      "width": 1024,
+      "height": 900
+    },
+    "observations": [
+      "Runtime details are collapsed by default; the software version summary remains short.",
+      "Expanded local/Node versions, independent primary names, digests and instance identifiers are legible, with no visible clipping, overlap or horizontal overflow.",
+      "Test, save, disconnect and close controls remain visible and unobstructed."
+    ],
+    "limitations": [
+      "Static screenshots do not verify click or keyboard reachability.",
+      "Digest/UUID character-by-character accuracy was not visually verified.",
+      "No Android, narrow viewport or sidebar visual validation is claimed."
+    ]
+  },
+  "correctedRuns": [
+    {
+      "label": "recovery",
+      "result": "16/18",
+      "cause": "Narrow Node execution fixture lacked the newly required runtimeDescriptor method.",
+      "fix": "Fixture now supplies one captured descriptor via the production helper; all original recovery assertions retained.",
+      "final": "recovery-final 18/18"
+    },
+    {
+      "label": "cloud-command-error",
+      "result": "Command exited 1 before tests",
+      "cause": "Invoked nonexistent test:cloud script.",
+      "fix": "Used the existing test:cloud-onboarding script.",
+      "final": "cloud-final Node 15/15 + Python 6/6"
+    },
+    {
+      "label": "node-worker-initial-fixture",
+      "result": "4/5",
+      "cause": "Restart fixture duplicated an ingress binding on its second boot.",
+      "fix": "Corrected fixture only.",
+      "final": "Node HTTP 5/5 included in identity-final"
+    }
+  ],
+  "boundaries": {
+    "productionDeployment": false,
+    "installedAppUpdated": false,
+    "hubOrAndroidChanged": false,
+    "paidModelRequests": 0,
+    "realBrowserTasks": 0,
+    "physicalPhoneValidation": false,
+    "githubPushed": false,
+    "releasePublished": false,
+    "packagedArtifactVerification": false,
+    "accountOrRuntimeUnification": false,
+    "notes": [
+      "Source Electron test uses temporary profiles and a loopback Node; it closes the App and removes its temporary home.",
+      "manifest-recorded validates the finite embedded declaration only; full artifact/dependency/signature verification remains release-check responsibility.",
+      "Mac and Node primary roles are shown independently, not migrated or automatically unified.",
+      "Cloud installer checks are local tests, not a cloud deployment.",
+      "WorkBuddy Android UI/test changes and prior commits are excluded from this slice; no preview service was restarted.",
+      "This is a local source checkpoint at existing 0.9.2, not a new release or 1.0.0 readiness claim."
+    ]
+  },
+  "next": "Inventory the actually installed Mac and production Node versions read-only, then verify a concrete artifact and explicit primary routing before any controlled rollout; keep Android/LAN real-device work with WorkBuddy.",
+  "rawEvidenceDirectory": "../external-gateway-evidence/runtime-identity-20261019-09"
+}

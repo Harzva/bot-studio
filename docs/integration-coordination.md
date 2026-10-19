@@ -243,3 +243,22 @@ ANDROID-01（待 WorkBuddy认领）：真机资源现在可用，先确认ADB状
 - 契约/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/external-gateway/docs/task-projection.md；回执docs/task-projection-verification.json；WORKLOG最新TASK-PROJECTION-20261019。原始证据同级external-gateway-evidence/task-projection-20261019-08/。
 - 所有权：根main/preload/renderer任务数据接线与只读操作条件、main-permission-save两项及task-results折叠组测试修复；子Agent纯投影、远程刷新、独立Electron新测试。未改右侧栏布局/CSS、Android/Hub WIP、生产或安装App；本地版本仍0.9.2候选，无依赖升级。
 - WorkBuddy的Android源/测试/验收JSON/WORKLOG未提交追加保留，若仍有WIP，根只暂存自己日志段，不打包他人修改。下一棒先做实际运行版本/构建/主Bot归属可见性，账号/运行时统一、容器/跨机配额另验。
+
+
+## 2026-10-19：运行版本与主Bot归属（Codex执行中，RUNTIME-IDENTITY-20261019）
+
+- 用户继续授权优化与留档。基线821f1c2（含WorkBuddy Android停止最新交办更新），初始工作树干净。本轮只读运行描述/连接检查/既有节点页简要信息，不升级安装App/云端/Hub，不合并账号或自动主角色。
+- 发现Node legacy version=1来自NodeIdentity存储/旧协议常量，不能当软件版本。保留旧字段兼容，新增明确appVersion与identitySchemaVersion、runtime有限描述；UI只取appVersion，不推断legacy version。
+- 所有权：runtime_info_impl独占src/runtime-info.js、可选共享build-fingerprint模块、build-manifest薄提取及新单测；node_runtime_identity_impl独占node/runtime.js/node/execution.js/node/server.js与新NodeHTTP单测。根负责RemoteExecution显示信息/迟到守卫、main app:info、既有节点页只读摘要/高级运行信息、接线测试/真实Electron验收、package与日志。Android/右侧栏样式/Hub WIP保留WorkBuddy范围。
+- 复用构建清单与primaryIdentity。源运行忽略残留build-info，启动内容快照明确scope；Node包不含Mac renderer，不能对比两者SHA相等。打包清单只标recorded，不冒充发布校验或签名已过，完整产物校验仍属release-check。
+- session/heartbeat沿既有认证与租约附加当前host/runtime/primary显示信息，无额外写操作；客户端await后核对连接。主Bot改变更新显示，不授权/改写本机角色；已知host或进程runtimeId变化封闭原控制通道，旧节点缺元数据标未报告。不同产品版本可连接，协议与产品版本分开。
+
+
+## 2026-10-19：运行版本与主 Bot 归属完成（Codex，RUNTIME-IDENTITY-20261019）
+
+- 仍为 0.9.2 源码候选：旧 Node version:1 保留，明确 appVersion/identitySchemaVersion/protocol；有限 runtime 固定启动实例与分范围内容摘要，打包只标 manifest-recorded。Mac/Node 主 Bot 分别报告，不自动合并。
+- 认证 session/heartbeat 更新主角色显示；普通 identity 事件不清审批/只读任务投影，host/runtime/版本矛盾关闭旧控制通道；迟到响应有连接代次/身份修订保护。节点页只增简短版本摘要及默认折叠运行信息，不改右侧栏/Android 样式。
+- 最终 core928、identity29、实际 Electron+Node HTTP7、projection18、recovery18、lifecycle23、integrations50、cloud15+6，均通过且不相加。审查发现的缺 runtime 冲突 appVersion P2 已修并窄复核；恢复窄夹具接口补齐。CX Luna 只读确认两张1024×900截图可读、按钮可见，无明显溢出。
+- 契约 docs/runtime-identity.md，精确回执 docs/runtime-identity-verification.json，完整交接 docs/WORKLOG.md 最新 RUNTIME-IDENTITY-20261019；原始证据同级 external-gateway-evidence/runtime-identity-20261019-09/。
+- WorkBuddy 的 2b54754 及后续 Android 测试 WIP 保留，根只提交认领文件/自己的日志段。未更新安装 App/生产/Hub、未重启预览/真机测试、无付费模型或真实任务/浏览器、未上传/发版。
+- 下一棒先只读核对实际安装 Mac/生产 Node 的运行版本与主角色，再做有产物校验的受控整合和真实路由验收；元数据可见性不等于账号/运行时已统一。Android 系统字号真机和 LAN 模型交办继续归 WorkBuddy。

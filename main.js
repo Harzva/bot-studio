@@ -9,6 +9,8 @@ const { ChannelHub } = require('./src/channel-hub');
 const { ScreenManager } = require('./src/screen');
 const { ScreenRunHolds } = require('./src/screen-run-holds');
 const { RemoteTaskProjection } = require('./src/remote-task-projection');
+const { createRuntimeInfo } = require('./src/runtime-info');
+const { primaryIdentity } = require('./src/primary-identity');
 const { screenResourceOptions } = require('./src/screen-resource-config');
 const { BrowserScreenDriver } = require('./src/screen-driver');
 const { LocalExecutionHost } = require('./src/execution-hosts');
@@ -51,6 +53,7 @@ let screens = null;
 let screenManager = null;
 const screenRunHolds = new ScreenRunHolds(() => screens);
 const remoteTaskProjection = new RemoteTaskProjection();
+let desktopRuntimeInfo = null;
 let executionHost = null;
 let board = null;
 let remoteExecution = null;
@@ -1233,6 +1236,9 @@ function registerIpc() {
   });
   handle('app:info', () => ({
     version: app.getVersion(),
+    appVersion: app.getVersion(),
+    runtime: desktopRuntimeInfo ? structuredClone(desktopRuntimeInfo) : null,
+    ...primaryIdentity(currentState),
     userData: app.getPath('userData'),
     platform: process.platform,
     packaged: app.isPackaged,
@@ -1553,6 +1559,7 @@ function registerIpc() {
       ok: true,
       name: health.name || ping.name,
       version: ping.version,
+      appVersion: health.appVersion || ping.appVersion || null,
       bots: health.bots || 0,
       channels: health.channels || [],
       vault: health.vault || null,
@@ -2281,6 +2288,7 @@ function createWindow() {
 }
 
 app.whenReady().then(() => {
+  desktopRuntimeInfo = createRuntimeInfo({ root: app.getAppPath(), kind: 'desktop', packaged: app.isPackaged, appVersion: app.getVersion() });
   // Finder does not inherit the interactive shell's PATH or HTTP proxy vars.
   Object.assign(process.env, desktopEnvironment());
   app.setName(APP_NAME);
@@ -2403,6 +2411,9 @@ app.whenReady().then(() => {
     onEvent: (channel, payload) => {
       if (channel === 'execution:reset' || channel === 'execution:tasks') {
         updateRemoteTaskProjection(payload);
+      } else if (channel === 'execution:identity') {
+        const status = remoteExecution.status();
+        if (status.connected && payload.epoch === status.epoch && payload.hostId === status.host?.id) sendWorkbench('node:execution-status', status);
       } else if (channel === 'screen:update') {
         const items = Array.isArray(payload.screens) ? payload.screens : [payload.screen || payload];
         sendWorkbench(channel, { screens: items.filter(item => isNodeBot(item.botId)).map(item => ({ ...item, remote: true })) });
