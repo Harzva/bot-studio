@@ -84,7 +84,7 @@ function mobileRoutes(handler, chat) {
       const bytes = fs.readFileSync(path.join(web, asset[0]));
       res.writeHead(200, { 'Content-Type': asset[1], 'Content-Length': bytes.length,
         'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
-        'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" });
+        'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self'; frame-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" });
       res.end(req.method === 'HEAD' ? undefined : bytes);
       return;
     }
@@ -157,12 +157,31 @@ function configureModels(runtime, enabled) {
   };
 }
 function seed() {
+  const primary = 'HarvisBrain · 联调';
   return { version: 3, activeId: BOT_IDS[0], primaryBotId: BOT_IDS[0], shared: { files: [], skills: [] },
     showToolDetails: false, showProgress: true, bots: BOT_IDS.map((id, i) => ({ id,
-      name: i ? 'ScoutBot · 联调' : 'HarvisBrain · 联调',
+      name: i ? 'ScoutBot · 联调' : primary,
       persona: '仅用于手机连接与设备授权联调，不是已有桌面 Bot。',
       model: '', harness: 'legacy', toolsEnabled: false, messages: [], files: [], skills: [],
       channels: {}, memory: { profile: '', journal: [] }, createdAt: Date.now() })) };
+}
+
+// 预览开箱自带的两份示例文件：手机「文件」入口第一眼就有东西可看。
+// 元数据进 bots.json，字节走 store.writeFile（同一套路径守卫）。
+function seedFiles(runtime) {
+  const guide = '# 欢迎使用 OpenBot 文件浏览\n\n这是服务器端 Bot 空间里的一个 Markdown 示例。\n\n- 手机点开即可渲染\n- 桌面端查看器同一种口径\n- 执行 Bot 产出的文件也会出现在这里\n\n```js\nconsole.log("hello from the node home");\n```\n';
+  const notes = '联调便签：这份文件在 Node home 的 spaces 目录里，经 Hub 同源代理送达手机。\n';
+  const written = runtime.store.writeFile(BOT_IDS[0], '使用指南.md', guide);
+  if (written.ok) {
+    const bot = runtime.state.bots.find(b => b && b.id === BOT_IDS[0]);
+    if (bot) bot.files.push({ id: 'f_seed_1', name: written.path && require('path').basename(written.path), size: written.bytes, ts: Date.now() });
+  }
+  const notesWritten = runtime.store.writeFile(BOT_IDS[0], '联调便签.txt', notes);
+  if (notesWritten.ok) {
+    const bot = runtime.state.bots.find(b => b && b.id === BOT_IDS[0]);
+    if (bot) bot.files.push({ id: 'f_seed_2', name: require('path').basename(notesWritten.path), size: notesWritten.bytes, ts: Date.now() });
+  }
+  return runtime.replaceState(runtime.state);
 }
 
 async function startPreview(options = {}) {
@@ -239,6 +258,8 @@ async function startPreview(options = {}) {
     if (!fs.existsSync(runtime.store.file)) {
       const saved = runtime.replaceState(seed());
       if (!saved.ok) fail('Cannot initialize preview Bots.');
+      const seededFiles = seedFiles(runtime);
+      if (!seededFiles.ok) fail('Cannot initialize preview sample files.');
     }
     if (runtime.state.primaryBotId !== BOT_IDS[0] || runtime.state.bots.length !== 2 ||
         runtime.state.bots.some(bot => !BOT_IDS.includes(bot.id) || bot.toolsEnabled || bot.agent || bot.model || Object.keys(bot.channels || {}).length))
@@ -282,7 +303,12 @@ async function startPreview(options = {}) {
     }
     hub = createHubServer({ store, tls: loadedTls?.tls, clientFactory: options => new PreviewNodeClient(options) });
     const { createHubChatPreview } = require('../src/hub-chat-preview');
-    hubBarrier = hubRequestBarrier(hub, createHubChatPreview({ store, gateway }));
+    const { createHubFilesPreview } = require('../src/hub-files-preview');
+    // 文件面在前：不匹配 /api/hub/files* 的路径返回 false，落回聊天面。共用同一会话闸门。
+    const chatPreview = createHubChatPreview({ store, gateway });
+    const filesPreview = createHubFilesPreview({ store, gateway });
+    hubBarrier = hubRequestBarrier(hub, (req, res) =>
+      Promise.resolve(filesPreview(req, res)).then(handled => handled || chatPreview(req, res)));
     await hub.listen(hubPort, hubHost);
     receipt = { ok: true, mode: KIND, status: 'listening', pid: process.pid, startedAt: new Date().toISOString(),
       nodeUrl, hubUrl, credentialFile, receiptFile, home, hostId: description.host.id, hubId: store.data.id,

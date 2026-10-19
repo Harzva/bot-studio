@@ -49,7 +49,7 @@
     "test:execution-recovery": "node --test test/execution-event-log.test.js test/node-event-replay.test.js",
     "test:bot-permissions": "node --test test/bot-permissions.test.js test/permission-state.test.js test/main-permission-save.test.js",
     "test:permission-renderer": "node test/permission-renderer.e2e.js",
-    "test:android-preview": "node --test test/android-hub-preview.test.js test/hub-chat-preview.test.js test/preview-tls.test.js test/preview-verification-api.test.mjs test/android-preview-connect.test.mjs && python3 integrations/android-preview/verify-config.py",
+    "test:android-preview": "node --test test/android-hub-preview.test.js test/hub-chat-preview.test.js test/hub-files-preview.test.js test/preview-tls.test.js test/preview-verification-api.test.mjs test/android-preview-connect.test.mjs && python3 integrations/android-preview/verify-config.py",
     "test:android-mobile-ui": "node --test test/android-mobile-ui.e2e.mjs",
     "android:preview": "node scripts/android-hub-preview.js",
     "android:certificate": "node scripts/android-preview-cert.mjs",
