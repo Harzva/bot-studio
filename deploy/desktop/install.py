@@ -1,5 +1,5 @@
 # Executed only after the desktop displays and consumes a reviewed deployment plan.
-import os, sys, json, pathlib, hashlib, tarfile, subprocess, time, signal, shutil, pwd, grp, socket
+import os, sys, json, pathlib, hashlib, tarfile, subprocess, time, signal, shutil, pwd, grp, socket, re
 
 ROOT = pathlib.Path('/')
 class DeploymentInterrupted(Exception): pass
@@ -87,6 +87,9 @@ def install(request):
         run(['docker','build','-f','deploy/node/Dockerfile','-t',image_tag,'.'],cwd=release)
         image=subprocess.check_output(['docker','image','inspect',image_tag,'--format','{{.Id}}'],text=True).strip()
         require(image.startswith('sha256:') and len(image)==71,'镜像校验失败')
+        browser_code="const fs=require('fs'),p=require('playwright-core').chromium.executablePath();if(!fs.existsSync(p))process.exit(1);process.stdout.write(p)"
+        browser=subprocess.check_output(['docker','run','--rm','--network','none','--read-only','--cap-drop','ALL','--security-opt','no-new-privileges:true','--entrypoint','node',image,'-e',browser_code],text=True).strip()
+        require(re.fullmatch(r'/ms-playwright/chromium-[0-9]+/chrome-linux(?:64)?/chrome',browser),'固定镜像的浏览器路径无效')
         step('configure')
         run(['groupadd','--gid','10001','openbot'])
         run(['useradd','--uid','10001','--gid','10001','--home-dir','/var/lib/openbot','--no-create-home','--shell','/usr/sbin/nologin','openbot'])
@@ -95,7 +98,7 @@ def install(request):
         private_json(home/'config.json',request['config'],(10001,10001))
         private_json(home/'node.json',{'version':1,'name':'OpenBot '+os.uname().nodename},(10001,10001))
         envdir=at('/etc/openbot'); envdir.mkdir(mode=0o700)
-        env=envdir/'node.env'; env.write_text('OPENBOT_IMAGE='+image+'\nOPENBOT_DATA_DIR=/var/lib/openbot\nOPENBOT_BROWSER_EXECUTABLE=/ms-playwright/chromium-1234/chrome-linux64/chrome\n'); env.chmod(0o600)
+        env=envdir/'node.env'; env.write_text('OPENBOT_IMAGE='+image+'\nOPENBOT_DATA_DIR=/var/lib/openbot\nOPENBOT_BROWSER_EXECUTABLE='+browser+'\n'); env.chmod(0o600)
         run(['docker','network','create','--driver','bridge','--opt','com.docker.network.bridge.enable_icc=false','openbot-node'])
         link=at('/opt/openbot/.current-next'); link.symlink_to(release); link.replace(at('/opt/openbot/current'))
         shutil.copyfile(release/'deploy/node/openbot-node.service',at('/etc/systemd/system/openbot-node.service'))

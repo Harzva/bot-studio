@@ -17,6 +17,7 @@ try:
     facts['osVersion'] = values.get('VERSION_ID','').strip('"')
     facts['hostId'] = host_id()
     facts['hostname'] = os.uname().nodename
+    facts['architecture'] = os.uname().machine
     facts['root'] = os.geteuid() == 0
     facts['sudo'] = facts['root'] or command(['sudo','-n','true'])
     facts['docker'] = bool(shutil.which('docker')) and command(([] if facts['root'] else ['sudo','-n']) + ['docker','info'])
@@ -26,6 +27,7 @@ try:
     facts['existingNode'] = any(pathlib.Path(p).exists() or pathlib.Path(p).is_symlink() for p in ['/opt/openbot','/etc/openbot','/var/lib/openbot','/etc/systemd/system/openbot-node.service'])
     checks = [
       {'name':'Ubuntu 22.04 或更新版本','ok':facts['os']=='ubuntu' and tuple(map(int,facts['osVersion'].split('.')[:2])) >= (22,4)},
+      {'name':'x86_64 或 ARM64 处理器','ok':facts['architecture'] in ['x86_64','aarch64']},
       {'name':'systemd 服务管理','ok':facts['systemd']},
       {'name':'管理员权限（root 或免密 sudo）','ok':facts['sudo']},
       {'name':'已安装且可用的 Docker','ok':facts['docker']},

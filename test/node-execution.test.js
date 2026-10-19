@@ -183,6 +183,18 @@ async function run() {
       const stopped = n.execution.waitSession(controller.signal); controller.abort(); await assert.rejects(stopped, error => error.code === 'ABORTED');
     } finally { await n.stop(); }
   });
+  await check('租约使用单调时钟，公开到期时间调整不会延长实际控制权', async () => {
+    const n = await boot({ leaseMs: 100 });
+    try {
+      n.execution.screens.control('alpha', 'takeover', { create: true });
+      const shown=n.execution.screens.control('alpha', 'release');
+      n.execution.session.expiresAt += 60000;
+      await delay(180);
+      assert.strictEqual(n.execution.session,null);
+      const expired=n.execution.screens.status('alpha');
+      assert.strictEqual(expired.owner,'human');assert(expired.generation>shown.generation);
+    } finally { await n.stop(); }
+  });
   await check('真实 lease 过期使人工画面失效，并中止已排队旧输入', async () => {
     const n = await boot({ leaseMs: 100 });
     try {
