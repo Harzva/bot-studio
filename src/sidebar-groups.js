@@ -14,6 +14,9 @@
  *      未分组那段保持原有顺序，不因为加了分组就悄悄重排。
  *   4. 组名唯一（不区分大小写）、去首尾空白、最长 24 字，最多 20 个组。
  *      删组时组里的 bot 回落到未分组，一个都不丢。
+ *   5. 拖拽只做两件事：换组、调组顺序。组的顺序就是数组顺序（落盘的就是它），
+ *      **组内顺序仍然按最近活跃**，不因为拖进来就多一个「手动排位」的字段 —— 少一个
+ *      会跟活跃排序互相打架的状态。
  *
  * 用法（Node）：const groups = require('./sidebar-groups')
  * 用法（浏览器）：<script src="../src/sidebar-groups.js"> → window.OpenBotSidebarGroups
@@ -197,6 +200,73 @@
     return hit ? { ok: true, groupId: groupId } : { ok: false, groupId: null, message: '分组不存在' };
   }
 
+  /**
+   * 拖一个机器人到某个分组（或拖出来）—— 只给判定，**不返回新数组**。
+   *
+   * 为什么不下发新对象：正在跑的那轮回复可能还握着这个 bot 的引用，换掉对象会让它的
+   * 回写落到一个已经不在 state 里的副本上（消息就丢了）。所以这里只说「该改成什么」，
+   * 由调用方就地写 `bot.groupId` —— 与删组同一套口径。
+   *
+   * 返回 { ok, changed, groupId, from, message }：
+   *   - 主 bot 拒绝（它常驻最上面，不属于任何分组）；
+   *   - 目标组必须存在，否则拒绝而不是静默塞进未分组；
+   *   - 已经在那一组：ok=true 但 changed=false —— 这不是失败，只是没什么可写盘的。
+   */
+  function moveBot(bots, opts) {
+    var o = opts || {};
+    var list = Array.isArray(bots) ? bots : [];
+    var target = list.filter(function (b) { return b && b.id === o.botId; })[0];
+    if (!target) return { ok: false, changed: false, groupId: null, from: null, message: '机器人不存在' };
+    if (o.primaryBotId && target.id === o.primaryBotId) {
+      return { ok: false, changed: false, groupId: null, from: null, message: '主 bot 常驻最上面，不参与分组' };
+    }
+    var allowed = assignable(o.groupId, o.groups);
+    if (!allowed.ok) return { ok: false, changed: false, groupId: null, from: null, message: allowed.message };
+    var from = groupIdOf(target, o.groups);
+    return { ok: true, changed: from !== allowed.groupId, groupId: allowed.groupId, from: from, message: '' };
+  }
+
+  /**
+   * 把分组挪到新位置。`toIndex` 是**把被拖动的那个拿掉之后**的下标（0..剩下的长度），
+   * 这样界面算落点时不用自己减去一项，也就不会算错一格。
+   *
+   * 越界夹到端点而不报错：手指划出列表是常事，不该算失败；真正该报错的是「这个组不存在」。
+   */
+  function moveGroup(groups, id, toIndex) {
+    var list = normalize(groups);
+    var from = -1;
+    for (var i = 0; i < list.length; i++) { if (list[i].id === id) { from = i; break; } }
+    if (from < 0) return { ok: false, changed: false, groups: list, from: -1, to: -1, message: '分组不存在' };
+    var rest = list.filter(function (g) { return g.id !== id; });
+    var raw = Math.round(Number(toIndex));
+    var to = Number.isFinite(raw) ? Math.max(0, Math.min(rest.length, raw)) : from;
+    var next = rest.slice();
+    next.splice(to, 0, list[from]);
+    return { ok: true, changed: to !== from, groups: next, from: from, to: to, message: '' };
+  }
+
+  /**
+   * 拖到哪两个组之间：给定「其余组头」的上下边界与指针 y，返回插入下标（0..n）。
+   * 落在某个组头的上半 → 插到它前面；下半 → 它后面；都在下方 → 末尾。
+   *
+   * `rects` 必须是当前顺序、且**不含被拖动的那个组**（否则每算一次就偏一格）。
+   * 拿不到坐标（残缺数据 / 指针在列表外）时给末尾，不抛异常。
+   */
+  function dropIndex(rects, y) {
+    var list = Array.isArray(rects) ? rects : [];
+    var point = Number(y);
+    if (!Number.isFinite(point)) return list.length;
+    for (var i = 0; i < list.length; i++) {
+      var r = list[i] || {};
+      var top = Number(r.top);
+      if (!Number.isFinite(top)) top = 0;
+      var bottom = Number(r.bottom);
+      if (!Number.isFinite(bottom)) bottom = top;
+      if (point < top + (bottom - top) / 2) return i;
+    }
+    return list.length;
+  }
+
   return {
     MAX_GROUPS: MAX_GROUPS,
     MAX_NAME: MAX_NAME,
@@ -210,6 +280,9 @@
     rename: rename,
     remove: remove,
     setCollapsed: setCollapsed,
-    assignable: assignable
+    assignable: assignable,
+    moveBot: moveBot,
+    moveGroup: moveGroup,
+    dropIndex: dropIndex
   };
 });

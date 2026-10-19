@@ -218,6 +218,131 @@ async function run() {
     assert.strictEqual(groups.hasGroups([{ id: 'g1', name: '工作' }]), true);
   });
 
+  /* ---------- 六、拖拽换组 ---------- */
+
+  await check('拖进组：ok 且 changed，只说该改成什么、不动传入的对象', () => {
+    const list = [{ id: 'g1', name: '工作' }];
+    const bots = [bot('a'), bot('p')];
+    const r = groups.moveBot(bots, { botId: 'a', groupId: 'g1', groups: list, primaryBotId: 'p' });
+    assert.strictEqual(r.ok, true);
+    assert.strictEqual(r.changed, true);
+    assert.strictEqual(r.groupId, 'g1');
+    assert.strictEqual(r.from, null);
+    assert.strictEqual(bots[0].groupId, undefined, '判定不该就地改数据，写盘由调用方做');
+  });
+
+  await check('拖出组：groupId=null 就是把 groupId 清掉', () => {
+    const list = [{ id: 'g1', name: '工作' }];
+    const bots = [bot('a', { groupId: 'g1' })];
+    const r = groups.moveBot(bots, { botId: 'a', groupId: null, groups: list, primaryBotId: null });
+    assert.strictEqual(r.ok, true);
+    assert.strictEqual(r.changed, true);
+    assert.strictEqual(r.groupId, null);
+    assert.strictEqual(r.from, 'g1');
+  });
+
+  await check('拖回原来那一组：ok 但 changed=false（不算失败，也不用写盘）', () => {
+    const list = [{ id: 'g1', name: '工作' }];
+    const bots = [bot('a', { groupId: 'g1' })];
+    const same = groups.moveBot(bots, { botId: 'a', groupId: 'g1', groups: list, primaryBotId: null });
+    assert.strictEqual(same.ok, true);
+    assert.strictEqual(same.changed, false);
+    // 已经在未分组，再往未分组拖也一样
+    const un = groups.moveBot([bot('b')], { botId: 'b', groupId: null, groups: list, primaryBotId: null });
+    assert.strictEqual(un.ok, true);
+    assert.strictEqual(un.changed, false);
+  });
+
+  await check('主 bot 拖不动：拒绝并说明原因，不悄悄改 groupId', () => {
+    const list = [{ id: 'g1', name: '工作' }];
+    const r = groups.moveBot([bot('p', { groupId: 'g1' })], { botId: 'p', groupId: null, groups: list, primaryBotId: 'p' });
+    assert.strictEqual(r.ok, false);
+    assert.ok(/主 bot/.test(r.message));
+    assert.strictEqual(r.changed, false);
+  });
+
+  await check('拖向一个不存在的组 / 拖一个不存在的机器人：都拒绝，不静默塞进未分组', () => {
+    const list = [{ id: 'g1', name: '工作' }];
+    const gone = groups.moveBot([bot('a')], { botId: 'a', groupId: 'gone', groups: list, primaryBotId: null });
+    assert.strictEqual(gone.ok, false);
+    assert.strictEqual(gone.groupId, null);
+    const ghost = groups.moveBot([bot('a')], { botId: 'nope', groupId: 'g1', groups: list, primaryBotId: null });
+    assert.strictEqual(ghost.ok, false);
+    assert.ok(/不存在/.test(ghost.message));
+  });
+
+  /* ---------- 七、拖拽调组顺序 ---------- */
+
+  const three = [{ id: 'g1', name: '一' }, { id: 'g2', name: '二' }, { id: 'g3', name: '三' }];
+
+  await check('组顺序：末尾的组拖到最前 / 最前的拖到最后', () => {
+    const toTop = groups.moveGroup(three, 'g3', 0);
+    assert.strictEqual(toTop.ok, true);
+    assert.strictEqual(toTop.changed, true);
+    assert.deepStrictEqual(toTop.groups.map((g) => g.id), ['g3', 'g1', 'g2']);
+    const toEnd = groups.moveGroup(three, 'g1', 2);
+    assert.deepStrictEqual(toEnd.groups.map((g) => g.id), ['g2', 'g3', 'g1']);
+  });
+
+  await check('组顺序：toIndex 是「拿掉被拖动的那个之后」的下标', () => {
+    // 三组里把 g1 拿掉剩 [g2,g3]；插到下标 1 = 夹在 g2 与 g3 之间
+    const r = groups.moveGroup(three, 'g1', 1);
+    assert.deepStrictEqual(r.groups.map((g) => g.id), ['g2', 'g1', 'g3']);
+    assert.strictEqual(r.from, 0);
+    assert.strictEqual(r.to, 1);
+  });
+
+  await check('组顺序：越界夹到端点（手指划出列表不算失败）', () => {
+    assert.deepStrictEqual(groups.moveGroup(three, 'g2', 99).groups.map((g) => g.id), ['g1', 'g3', 'g2']);
+    assert.deepStrictEqual(groups.moveGroup(three, 'g2', -5).groups.map((g) => g.id), ['g2', 'g1', 'g3']);
+    assert.deepStrictEqual(groups.moveGroup(three, 'g2', 'x').groups.map((g) => g.id), ['g1', 'g2', 'g3']);
+  });
+
+  await check('组顺序：挪回原位 changed=false，顺序一个字都不动', () => {
+    const r = groups.moveGroup(three, 'g2', 1);
+    assert.strictEqual(r.ok, true);
+    assert.strictEqual(r.changed, false);
+    assert.deepStrictEqual(r.groups.map((g) => g.id), ['g1', 'g2', 'g3']);
+  });
+
+  await check('组顺序：组不存在就报错，原顺序原样退回', () => {
+    const r = groups.moveGroup(three, 'gone', 0);
+    assert.strictEqual(r.ok, false);
+    assert.strictEqual(r.changed, false);
+    assert.deepStrictEqual(r.groups.map((g) => g.id), ['g1', 'g2', 'g3']);
+  });
+
+  await check('组顺序：坏输入（null / 空数组）不抛异常', () => {
+    assert.deepStrictEqual(groups.moveGroup(null, 'g1', 0).groups, []);
+    assert.strictEqual(groups.moveGroup(null, 'g1', 0).ok, false);
+    assert.deepStrictEqual(groups.moveGroup([{ id: 'g1', name: '一' }], 'g1', 0).groups.map((g) => g.id), ['g1']);
+  });
+
+  /* ---------- 八、落点计算 ---------- */
+
+  await check('落点：上半插到它前面，下半插到它后面', () => {
+    const heads = [{ id: 'g1', top: 100, bottom: 130 }, { id: 'g2', top: 130, bottom: 160 }];
+    assert.strictEqual(groups.dropIndex(heads, 90), 0, '落在第一个上面 = 最前');
+    assert.strictEqual(groups.dropIndex(heads, 110), 0, '第一个的上半');
+    assert.strictEqual(groups.dropIndex(heads, 128), 1, '第一个的下半 = 第二个之前');
+    assert.strictEqual(groups.dropIndex(heads, 140), 1, '第二个的上半');
+    assert.strictEqual(groups.dropIndex(heads, 200), 2, '都在下方 = 末尾');
+  });
+
+  await check('落点：只有一个组 / 空名单', () => {
+    assert.strictEqual(groups.dropIndex([], 100), 0);
+    assert.strictEqual(groups.dropIndex(null, 100), 0);
+    assert.strictEqual(groups.dropIndex([{ id: 'g1', top: 10, bottom: 20 }], 5), 0);
+    assert.strictEqual(groups.dropIndex([{ id: 'g1', top: 10, bottom: 20 }], 15), 1);
+  });
+
+  await check('落点：坐标残缺不抛异常（缺坐标当 0 点算，落在它后面）', () => {
+    assert.strictEqual(groups.dropIndex([{ id: 'g1' }], 5), 1);
+    assert.strictEqual(groups.dropIndex([{ id: 'g1', top: 100 }], 120), 1);
+    assert.strictEqual(groups.dropIndex([null, undefined], 120), 2);
+    assert.strictEqual(groups.dropIndex([{ top: 0, bottom: 10 }], NaN), 1);
+  });
+
   return results;
 }
 
