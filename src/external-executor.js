@@ -8,6 +8,7 @@ const crypto = require('crypto');
 const context = require('./context');
 const modelClient = require('./llm');
 const agentDriver = require('./agent-driver');
+const { createDshHost } = require('./dsh-host');
 const delegation = require('./delegation');
 const { DesktopTools } = require('./desktop-tools');
 const { TaskBoard, publicTask } = require('./tasks');
@@ -40,7 +41,8 @@ class ExternalExecutor {
     if (!options.runtime || !options.runtime.home) fail('缺少 OpenBot 运行时', 'EXTERNAL_RUNTIME_REQUIRED');
     this.runtime = options.runtime;
     this.llm = options.llm || modelClient;
-    this.runAgentTools = options.runAgentTools || agentDriver.runAgentTools;
+    this.runAgentTools = createDshHost({ rootDir: path.join(this.runtime.home, 'dsh'),
+      runAgentTools: options.runAgentTools || agentDriver.runAgentTools }).runAgentTools;
     this.approve = options.approve;
     this.closed = false;
     this.active = new Map();

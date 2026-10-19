@@ -1,26 +1,31 @@
 # DSH BOT 底座的 OpenBot 接入
 
-这份后端适配基于公开 OpenBot `e1690852703762ae68927c66466b64c5b05bdce7`，保持原生 renderer、主进程入口和默认 Pi 执行器。独立私人底座仓库是 [Harzva/openbot-dsh](https://github.com/Harzva/openbot-dsh)，底座版本 `0.5.0`，固定 DSH `0.2.1-rc.2`。当前为源码集成，不表示已安装 App 或生产 Node 已切换。
+当前消费端从已安装0.9.8原生主线 `9c75ed62eb3828883f5b7b38cb50dc776d856e07` 继续，保留其原生界面、派发关系、应用连接和全部受保护资源。独立私人底座是 [Harzva/openbot-dsh](https://github.com/Harzva/openbot-dsh)，runtime `0.6.0`，固定官方 DSH `0.2.1-rc.2`。这是0.10.0的 DSH 主内核接入。
 
-## 显式启用
+## 默认执行与每 BOT 环境
 
-开发者安装独立底座后，指定模块与独立资料目录，再显式选择 `dsh`：
+API Bot 的空 `harness` 跟随应用默认 DSH；显式 `dsh` 使用 DSH，已有显式 `pi` 继续使用辅助 Pi。环境变量 `OPENBOT_AGENT_ENGINE` 仍是宿主级显式选择。未知内核、缺少模块、环境损坏和执行错误都明确失败，不自动回退 Pi 或重放任务。已绑定的 CLI/ACP 保留原入口。
+
+桌面普通聊天、工具任务、健康检查、文字/浏览器派单、Node、外部执行和渠道回复均通过可信 `createDshHost`。桌面使用实际 `userData/dsh`，Node 使用实际 `home/dsh`；宿主覆盖请求里的根目录、模块、Node 路径和插件目录。Bot 身份来自已保存的真实 Bot，不从提示词推断。无工具聊天传 `allowedTools:[]`，切换内核不增加权限。摘要等内部模型工具调用沿用原用途。
+
+每个 Bot 在首次使用时建立独立持久 profile、HOME、DSH_HOME、工作目录和运行锁；可分别选择插件、能力、工作台与领域任务配置，依赖只读共享。已有配置损坏或目录缺失时拒绝，不覆盖为空配置。选择 Pi 不删除该 Bot 的 DSH 环境。
+
+高级设置复用现有“执行内核”下拉框，默认标明 DeepSeek Harness，Pi 标明辅助选项；不新增另一套界面。开发底层接口可以直接指定可信模块和运行目录：
 
 ```js
-const { runAgentTools } = require('./src/agent-driver');
-const result = await runAgentTools({
-  botId: 'my_bot',
-  dshRuntimeRoot: '/absolute/private/development-data/bot-runtime',
-  dshRuntimeModule: '/absolute/openbot-dsh/src/index.js',
-  messages: [{ role: 'user', content: '完成这份任务' }],
-  allowedTools: [],
-  callModel: existingOpenBotModelGateway,
-}, 'dsh');
+const { createDshHost } = require('./src/dsh-host');
+const host = createDshHost({ rootDir: '/absolute/private/development-data/dsh' });
+const result = await host.runAgentTools({
+  botId: 'my_bot', messages: [{ role: 'user', content: '完成这份任务' }],
+  allowedTools: [], callModel: existingOpenBotModelGateway,
+});
 ```
 
-也可分别设置 `OPENBOT_DSH_RUNTIME_HOME` 和 `OPENBOT_DSH_RUNTIME_MODULE`。底座作为已安装包时默认加载 `@openbot/bot-agent-runtime`。适配不会把开发机器的私人目录写入 OpenBot package 依赖；模块缺失、接口不匹配、未知内核或未配置独立 root 均明确失败，不回退 Pi 或重放任务。
+## 便携打包
 
-Bot 身份来自 `botId`、`context.botId` 或 `bot.id`，同时出现时必须一致，不从提示词推断。浏览器及外部执行上下文已有该字段；文字派单在 `runApiDispatch` 处补齐。尚无 Bot 身份的旧健康检测入口不能直接作为 DSH 的健康证明。
+私有 runtime tarball 随 `vendor` 固定到生产 lockfile，构建快照、云安装源码与 Docker 都携带该文件；不依赖开发机器路径或 npm 私人凭据。生产依赖在 App 中物理解包，真实 DSH 子进程使用物理 runtime 模块。
+
+DSH 当前加载器不接受 Electron44.9.0 的 Node24.22/V8 指纹。macOS arm64 包固定兼容 Node22.23.3，二进制与 Node.js 官方归档逐字节核验，许可随依赖保留。宿主选择该可执行文件，仍使用固定官方 SDK 的子进程、JSON-RPC、取消和关闭；SDK 内部 process descriptor 在升级时必须复核。普通 Node 宿主使用自己的兼容 Node，其他 Electron 平台尚未完成适配。
 
 ## 选用 BOT 插件
 
@@ -104,7 +109,7 @@ action 从宿主重读的当前快照解析真实工具，进入 Agent 时再核
 
 底座 `evaluateVerticalCases({profile,cases,execute,allowedTools,signal})` 用显式的宿主执行回调复跑案例，在首次执行前验证整个案例集。成功案例要求严格 JSON 预期、正常完成及来源一致。报告区分预检拒绝与实际执行，不默认保存输入输出。品牌资料示例包含支持、反驳、资料缺失三条虚构案例，以及结构正确但业务答案错误必须失败的反例。受控模型只验证协议与判断链路，不能代替真实模型的领域评测。
 
-这是任务预适配，尚无基于反馈的自动学习或持久策略更新；原生工作台组件与已有 App 没有在本轮变更。完整契约与示例见私人底座的 `docs/vertical-agents.md`。
+这是任务预适配，尚无基于反馈的自动学习或持久策略更新；原生工作台组件尚未实现。完整契约与示例见私人底座的 `docs/vertical-agents.md`。
 
 ## 宿主业务校验与版本对比
 
@@ -131,6 +136,6 @@ OPENBOT_DSH_TEST_RUNTIME_MODULE=/absolute/openbot-dsh/src/index.js \
 
 既有 26 项覆盖包含 9 项工作台/任务适配测试、插件 schema 私密资料拦截、启动错误脱敏，以及一条 format-1 索引 → SRI 校验 → 真实 npm 安装 → 准入目录 → 标准 DSH bundle → BOT A 审批执行/BOT B 停用的端到端测试。网络响应、插件与模型为受控本地夹具，npm 安装与 DSH 子进程真实执行，没有调用真实模型或原生 Codex。
 
-本轮完整消费端集成 46/46 通过（原有 37、质量入口 8、品牌质量评估 1）；原有 core 928/928 与 UI 基线检查通过。底座 125 项校验通过，含子测试，具体证据在私人仓库的验收记录。独立复核发现并修复了跨输入输出复用通过判定、成功报告缺失质量通过状态两处一致性问题，并独立复验通过。
+此前46项插件、工作台、垂直任务与质量检查继续保留。0.6新增默认内核、可信宿主覆盖、实际渠道与 Node 接线、物理解包及 Electron 兼容 Node 验证。真实原生 Electron 验收验证默认 Bot 流式聊天、第二 Bot 隔离、显式 Pi、工具路线及健康探针，使用自有回环模型网关。
 
-本轮没有修改原生界面，也未更换当前 App；桌面设置中的 DSH 选项、真实模型、最终打包和已安装 App 验收另行完成。
+底座自身127项测试与原生接入的独立证据分别记录在私人底座 `docs/verification.json` 和 `docs/dsh-core-verification.json`。App 构建、包内实际执行、UI 及安装状态必须以独立交付回执为准，不能仅凭源码版本号判断。原生保护基线仍为 `openbot-native-ui-20261020-bot-directions`，68项资源摘要 `faccfd681d116d37e120406a6e9abe207a14ba2e70359769f92ec625a66cf1a6`。

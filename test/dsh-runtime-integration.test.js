@@ -74,13 +74,13 @@ test('policy extension registry validates declarations and never mutates global 
   assert.equal(approvals, 1);
 });
 
-test('DSH driver is explicit and invalid runtime configuration fails before model access', async t => {
+test('DSH is the default driver and invalid runtime configuration fails before model access', async t => {
   const { root, options } = await fixture(t);
   assert.equal(describeAgentDriver('dsh').version, '0.2.1-rc.2');
   assert.throws(() => describeAgentDriver('unknown-dsh'), { code: 'UNKNOWN_AGENT_ENGINE' });
   const previousEngine = process.env.OPENBOT_AGENT_ENGINE;
   delete process.env.OPENBOT_AGENT_ENGINE;
-  try { assert.equal(describeAgentDriver().id, 'pi'); }
+  try { assert.equal(describeAgentDriver().id, 'dsh'); }
   finally { if (previousEngine !== undefined) process.env.OPENBOT_AGENT_ENGINE = previousEngine; }
   let requests = 0;
   const callModel = async () => { requests++; return { content: '不应调用' }; };

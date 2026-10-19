@@ -18,6 +18,7 @@ const tg = require('./telegram');
 const context = require('./context');
 const llm = require('./llm');
 const { readJson, writeJson, validBotId } = require('./persistence');
+const { createDshHost } = require('./dsh-host');
 
 const VERSION = 1;
 const KEEP_MESSAGES = 60;     // 单会话保留的原文条数（更早的进摘要）
@@ -72,6 +73,7 @@ class ChannelHub extends EventEmitter {
     this.log = o.log || (() => {});
     this.tgApi = o.tgApi || '';   // 空 = 官方地址；测试指向本地假 Telegram
     this.agentRunner = o.agentRunner || null;
+    this.chatRunner = o.chatRunner || createDshHost({ rootDir: path.join(this.dir, 'dsh') }).runAgentTools;
     this.file = path.join(this.dir, 'channels.json');
     this.data = this._load();
     this.running = new Map();   // botId -> { stopped, token, info, lastError }
@@ -588,15 +590,17 @@ class ChannelHub extends EventEmitter {
     try {
       const out = bot.agent ? await (this.agentRunner
         ? this.agentRunner({ bot, chatId, messages: ctx.messages, signal: controller.signal })
-        : Promise.reject(new Error('本机执行器尚未就绪'))) : await llm.chatOnce({
-        apiKey: eff.apiKey,
-        baseUrl: eff.baseUrl,
-        model: bot.model,
-        temperature: typeof bot.temperature === 'number' ? bot.temperature : 0.7,
-        messages: ctx.messages,
-        maxTokens: 1200,
-        signal: controller.signal
-      });
+        : Promise.reject(new Error('本机执行器尚未就绪'))) : await this.chatRunner({
+        botId, context: { botId }, messages: ctx.messages,
+        allowedTools: [], maxSteps: 1, signal: controller.signal,
+        callModel: async ({ messages, signal }) => {
+          const response = await llm.chatOnce({ apiKey: eff.apiKey, baseUrl: eff.baseUrl, model: bot.model,
+            temperature: typeof bot.temperature === 'number' ? bot.temperature : 0.7,
+            messages, maxTokens: 1200, signal });
+          return { content: response.text, usage: response.usage };
+        },
+      }, bot.harness || undefined);
+      if (!bot.agent && out.stop !== 'done') throw Object.assign(new Error('本轮渠道对话未完成'), { code: 'CHAT_INCOMPLETE' });
       reply = String(out.text || '').trim();
     } catch (e) {
       reply = '（出错了）' + e.message;

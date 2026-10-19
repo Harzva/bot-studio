@@ -21,6 +21,7 @@ const llm = require('./src/llm');
 const { AgentRuntime } = require('./src/agent-runtime');
 const toolLib = require('./src/tools');
 const agentDriver = require('./src/agent-driver');
+const { createDshHost } = require('./src/dsh-host');
 const { ToolHistory } = require('./src/tool-history');
 const { ActionLedger } = require('./src/action-ledger');
 const { contractForMessage, contractForDispatch } = require('./src/action-contract');
@@ -61,6 +62,7 @@ const screenRunHolds = new ScreenRunHolds(() => screens);
 const remoteTaskProjection = new RemoteTaskProjection();
 let desktopRuntimeInfo = null;
 let executionHost = null;
+let dshHost = null;
 let board = null;
 let remoteExecution = null;
 let cloudOnboarding = null;
@@ -520,7 +522,7 @@ function botHealthPlan(bot) {
       baseUrl: api.baseUrl, model, apiKey: api.apiKey },
     probe: async ({ signal }) => {
       const nonce = 'OB_HEALTH_' + crypto.randomBytes(6).toString('hex');
-      const result = await executionHost.runAgentTask({ signal, allowedTools: [], maxSteps: 1, modelTimeoutMs: 45000,
+      const result = await executionHost.runAgentTask({ signal, botId: bot.id, context: { botId: bot.id }, allowedTools: [], maxSteps: 1, modelTimeoutMs: 45000,
         messages: [{ role: 'user', content: '连接自检，不调用工具，只回复此校验串：' + nonce }],
         callModel: ({ messages, tools, signal }) => llm.chatOnce({ apiKey: api.apiKey, baseUrl: api.baseUrl,
           model, temperature: 0, maxTokens: 512, messages, tools, signal }) }, driver.id);
@@ -1584,6 +1586,7 @@ function registerIpc() {
     const eff = config.effective(bot.providerId);
     if (!eff.apiKey) throw new Error('未配置 API Key');
     const api = botApiSettings(bot, eff);
+    const driver = agentDriver.describeAgentDriver(bot.harness || undefined);
 
     const sender = event.sender;
     const controller = new AbortController();
@@ -1592,25 +1595,31 @@ function registerIpc() {
 
     trackExecution((async () => {
       try {
-        const out = await llm.streamChat({
-          apiKey: api.apiKey,
-          baseUrl: api.baseUrl,
-          model: api.model,
-          temperature: api.temperature,
+        const out = await executionHost.runAgentTask({
+          botId: bot.id, context: { botId: bot.id, runId: streamId },
+          allowedTools: [], maxSteps: 1,
           messages: organization.isOrganizationTurn(currentState, bot)
             ? [{ role: 'system', content: organization.instructions(currentState, bot, false) }, ...messages] : messages,
           signal: controller.signal,
-          onDelta: (text) => {
-            controller.companionReceived = true;
-            if (!sender.isDestroyed()) sender.send('llm:delta', { streamId, text });
+          callModel: async ({ messages: currentMessages, signal }) => {
+            const response = await llm.streamChat({
+              apiKey: api.apiKey, baseUrl: api.baseUrl, model: api.model,
+              temperature: api.temperature, messages: currentMessages, signal,
+              onDelta: text => {
+                controller.companionReceived = true;
+                if (!sender.isDestroyed()) sender.send('llm:delta', { streamId, text });
+              }
+            });
+            return { content: response.text, usage: response.usage };
           }
-        });
+        }, driver.id, executionTarget(r));
+        if (out.stop !== 'done') throw Object.assign(new Error('本轮对话未完成，请核对执行记录'), { code: 'CHAT_INCOMPLETE' });
         if (!sender.isDestroyed()) {
           sender.send('llm:done', {
             streamId,
             text: out.text,
             usage: out.usage,
-            model: out.model
+            model: api.model
           });
         }
       } catch (e) {
@@ -2596,6 +2605,7 @@ app.whenReady().then(() => {
     if (fs.existsSync(icon)) app.dock.setIcon(icon);
   }
   store = new Store(app.getPath('userData'));
+  dshHost = createDshHost({ rootDir: path.join(app.getPath('userData'), 'dsh') });
   config = new Config(app.getPath('userData'));
   secrets = new Secrets(app.getPath('userData'));
   agentRuntime = new AgentRuntime({ dir: app.getPath('userData') });
@@ -2609,6 +2619,7 @@ app.whenReady().then(() => {
     config,
     secrets,
     getState: () => currentState,
+    chatRunner: (options, engine) => { assertExecutionOpen(); return dshHost.runAgentTools(options, engine); },
     getContextOptions: bot => {
       const options = desktopContextOptions(bot);
       options.directory.bots = [bot];
@@ -2654,7 +2665,7 @@ app.whenReady().then(() => {
   ].map(record => record?.hostId).filter(value => value !== undefined && value !== null && value !== '')));
   executionHost = new LocalExecutionHost({ dir: app.getPath('userData'), screenDriver: screens,
     existingHostIds,
-    runAgentTask: (...args) => { assertExecutionOpen(); return agentDriver.runAgentTools(...args); },
+    runAgentTask: (...args) => { assertExecutionOpen(); return dshHost.runAgentTools(...args); },
     runNativeTask: options => {
       assertExecutionOpen();
       const guarded = { ...options, beforeExecute: () => {

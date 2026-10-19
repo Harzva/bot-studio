@@ -1,0 +1,209 @@
+#!/usr/bin/env node
+'use strict';
+
+// Real Electron/preload/IPC against an owned loopback model gateway. This test
+// captures screenshots for separate visual review; it makes no pixel judgment.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const os = require('node:os');
+const http = require('node:http');
+const crypto = require('node:crypto');
+const { _electron } = require('playwright-core');
+const { Config } = require('../src/config');
+const { Store } = require('../src/store');
+const { fingerprint } = require('../src/build-fingerprint');
+
+const root = path.resolve(__dirname, '..'), pkg = require('../package.json');
+const selected = process.argv[2] || process.env.OPENBOT_E2E_APP;
+const appTarget = selected && path.resolve(selected);
+const executable = appTarget && (appTarget.endsWith('.app') ? path.join(appTarget, 'Contents/MacOS/OpenBot') : appTarget);
+const output = path.resolve(process.env.OPENBOT_DSH_NATIVE_EVIDENCE || fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-dsh-native-evidence-')));
+const owned = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-dsh-native-owned-'))), data = path.join(owned, 'userdata');
+const deniedRoot = path.join(owned, 'untrusted-request-root');
+const token = 'OWNED_DSH_NATIVE_GATEWAY_KEY';
+const roles = ['alpha', 'beta', 'pi', 'tools'];
+const id = role => 'native_dsh_' + role;
+const model = role => 'owned-dsh-native-' + role;
+const marker = role => 'OWNED_DSH_NATIVE_' + role.toUpperCase();
+const reply = role => 'Native framework reply for ' + role + '.';
+const checks = [], requests = [], errors = [], externalRequests = [], screenshots = [], profiles = [];
+let app, page, origin, identity, health, failure, appClosed = false;
+fs.mkdirSync(output, { recursive: true });
+fs.mkdirSync(data, { recursive: true, mode: 0o700 });
+const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+async function until(fn, label, timeout = 45000) {
+  const end = Date.now() + timeout;
+  while (Date.now() < end) { const result = await fn(); if (result) return result; await delay(40); }
+  throw new Error('Timed out: ' + label);
+}
+const check = (name, pass) => { assert.ok(pass, name); checks.push(name); console.log('PASS ' + name); };
+const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
+
+const server = http.createServer(async (req, res) => {
+  if (req.url !== '/v1/chat/completions') { res.writeHead(404); res.end(); return; }
+  try {
+    assert.equal(req.headers.authorization, 'Bearer ' + token);
+    let raw = ''; for await (const chunk of req) { raw += chunk; assert.ok(raw.length <= 2 * 1024 * 1024); }
+    const body = JSON.parse(raw), role = roles.find(value => body.model === model(value));
+    assert.ok(role, 'gateway model belongs to the seeded BOT');
+    const prompt = JSON.stringify(body.messages), nonce = prompt.match(/OB_HEALTH_[a-f0-9]+/)?.[0];
+    const content = nonce || reply(role);
+    if (!nonce) assert.ok(prompt.includes(marker(role)), 'the model receives its BOT-specific input');
+    for (const other of roles.filter(value => value !== role)) assert.equal(prompt.includes(marker(other)), false, 'other BOT input is absent');
+    const entry = { role, stream: body.stream === true, health: Boolean(nonce), toolSchemaCount: body.tools?.length || 0 };
+    requests.push(entry); assert.ok(requests.length <= 6, 'no task/model replay');
+    if (!body.stream) {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ model: body.model, choices: [{ message: { role: 'assistant', content }, finish_reason: 'stop' }],
+        usage: { prompt_tokens: 10, completion_tokens: 4, total_tokens: 14 } }));
+      return;
+    }
+    assert.equal(entry.toolSchemaCount, 0, 'ordinary chats receive no tools');
+    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' });
+    const cut = Math.max(1, Math.floor(content.length / 2));
+    for (const text of [content.slice(0, cut), content.slice(cut)]) {
+      if (res.destroyed) return;
+      res.write('data: ' + JSON.stringify({ choices: [{ delta: { content: text } }] }) + '\n\n');
+      await delay(25);
+    }
+    if (!res.destroyed) {
+      res.write('data: ' + JSON.stringify({ choices: [{ delta: {}, finish_reason: 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 4, total_tokens: 14 } }) + '\n\n');
+      res.end('data: [DONE]\n\n');
+    }
+  } catch (error) {
+    requests.push({ fixtureError: error.message });
+    if (!res.destroyed) { res.writeHead(503, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: { message: 'Owned native gateway rejected the test request.' } })); }
+  }
+});
+
+function seed() {
+  const config = new Config(data);
+  assert.equal(config.upsertProfile({ id: 'owned_native', name: 'Owned loopback gateway', apiKey: token,
+    baseUrl: origin + '/v1', model: model('alpha') }).ok, true);
+  assert.equal(config.selectProfile('owned_native').ok, true);
+  const bots = roles.map((role, index) => ({ id: id(role), name: ['DSH Alpha', 'DSH Beta', 'Optional Pi', 'DSH Tools'][index],
+    providerId: 'owned_native', model: model(role), ...(role === 'pi' ? { harness: 'pi' } : {}), agent: null,
+    toolsEnabled: role === 'tools', temperature: .1, avatar: ['orbit', 'pal-sprout', 'pal-ink', 'pal-sprout'][index], color: '#5b8cff',
+    persona: 'Owned native DSH test BOT. Return only the requested test response.', files: [], skills: [], channels: {},
+    memory: { profile: '', journal: [] },
+    messages: role === 'tools' ? [{ id: 'owned_tool_source', role: 'user', text: marker(role) + ' Only reply with text; do not use tools.', ts: Date.now() }] : [],
+  }));
+  assert.equal(new Store(data).save({ bots, activeId: id('alpha'), primaryBotId: id('alpha'), configOpen: false,
+    orgMinimal: false, showProgress: true, shared: { files: [], skills: [] } }).ok, true);
+}
+
+async function launch() {
+  const env = { ...process.env };
+  for (const key of Object.keys(env)) if (/^(OPENBOT_|GROKBOT_)/.test(key) || /API_KEY|API_BASE|BASE_URL|TOKEN|SECRET|PASSWORD/.test(key)
+    || ['NODE_OPTIONS', 'ELECTRON_RUN_AS_NODE'].includes(key)) delete env[key];
+  env.OPENBOT_USERDATA = data;
+  app = await _electron.launch({ executablePath: executable || require('electron'), args: executable ? [] : [root], cwd: root, env, timeout: 45000 });
+  page = await app.firstWindow(); page.setDefaultTimeout(10000);
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('request', request => { if (/^https?:/.test(request.url()) && !request.url().startsWith(origin + '/')) externalRequests.push(request.url()); });
+  await page.locator('#chat-input').waitFor();
+  await (await app.browserWindow(page)).evaluate(win => win.setSize(1440, 940));
+  identity = await app.evaluate(({ app }) => ({ version: app.getVersion(), packaged: app.isPackaged,
+    executable: process.execPath, appPath: app.getAppPath(), userData: app.getPath('userData'), electronNode: process.versions.node }));
+  assert.equal(identity.userData, data); assert.equal(identity.version, pkg.version); assert.equal(identity.packaged, Boolean(executable));
+  const info = await page.evaluate(() => window.grokbot.info());
+  identity.sourceSha256 = info.runtime.build.sourceSha256;
+  identity.agentDriver = info.agentDriver;
+  if (executable) assert.equal(identity.sourceSha256, fingerprint().sourceSha256);
+  check('Actual App reports DSH as its default execution driver', info.agentDriver.id === 'dsh' && info.agentDriver.adapterVersion === '0.6.0');
+  await page.evaluate(() => {
+    window.__dshNativeEvents = { delta: [], done: [], error: [] };
+    window.grokbot.onDelta(event => window.__dshNativeEvents.delta.push(event));
+    window.grokbot.onDone(event => window.__dshNativeEvents.done.push(event));
+    window.grokbot.onError(event => window.__dshNativeEvents.error.push(event));
+  });
+}
+
+async function completed(streamId, expectedModel) {
+  return until(async () => {
+    const events = await page.evaluate(() => window.__dshNativeEvents);
+    const error = events.error.find(event => streamId ? event.streamId === streamId : true);
+    if (error) throw new Error('Native chat failed: ' + error.code + ': ' + error.message);
+    return events.done.find(event => streamId ? event.streamId === streamId : event.model === expectedModel);
+  }, 'completed native stream ' + (streamId || expectedModel));
+}
+async function rawChat(role, overrides = {}) {
+  const streamId = 'owned_native_stream_' + role;
+  const result = await page.evaluate(request => window.grokbot.chat(request), { streamId, botId: id(role),
+    messages: [{ role: 'user', content: marker(role) + ' Only reply with text; do not use tools.' }],
+    ...(role === 'tools' ? { sourceMessageId: 'owned_tool_source' } : {}), ...overrides });
+  assert.equal(result.ok, true);
+  const done = await completed(streamId);
+  assert.equal(done.text, reply(role));
+  return done;
+}
+function filesBelow(dir) {
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap(entry => entry.isDirectory() ? filesBelow(path.join(dir, entry.name)) : [path.join(dir, entry.name)]);
+}
+function inspectProfiles() {
+  for (const role of ['alpha', 'beta', 'tools']) {
+    const file = path.join(data, 'dsh', id(role), 'profile.json'), bytes = fs.readFileSync(file), profile = JSON.parse(bytes);
+    assert.equal(profile.botId, id(role));
+    for (const key of ['homeDir', 'dshHome', 'workDir', 'profileDir']) assert.ok(profile[key].startsWith(path.join(data, 'dsh', id(role)) + path.sep));
+    const sessionFiles = filesBelow(path.join(profile.dshHome, 'sessions')).filter(file => file.endsWith('.jsonl'));
+    assert.ok(sessionFiles.length > 0);
+    for (const sessionFile of sessionFiles) assert.equal(fs.readFileSync(sessionFile, 'utf8').includes(token), false, 'model gateway key does not enter DSH session logs');
+    profiles.push({ botId: profile.botId, revision: profile.revision, profileSha256: hash(bytes),
+      home: path.relative(data, profile.homeDir), dshHome: path.relative(data, profile.dshHome), workDir: path.relative(data, profile.workDir),
+      sessionIds: [...new Set(sessionFiles.map(file => path.basename(path.dirname(file))))] });
+    assert.equal(fs.existsSync(path.join(data, 'dsh', id(role), 'run.lock')), false);
+  }
+  const sessionSets = profiles.map(profile => new Set(profile.sessionIds));
+  assert.equal(profiles[0].home === profiles[1].home, false);
+  assert.equal(profiles[0].workDir === profiles[1].workDir, false);
+  assert.equal([...sessionSets[0]].some(value => sessionSets[1].has(value)), false);
+}
+async function capture(name) { await page.screenshot({ path: path.join(output, name) }); screenshots.push(name); }
+
+(async () => {
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve)); origin = 'http://127.0.0.1:' + server.address().port;
+  seed(); await launch();
+  await page.locator('#chat-input').fill(marker('alpha') + ' Only reply with text; do not use tools.');
+  await page.locator('#btn-send').click();
+  const alpha = await completed(null, model('alpha'));
+  assert.equal(alpha.text, reply('alpha'));
+  const alphaEvents = await page.evaluate(() => window.__dshNativeEvents);
+  check('A real composer chat preserves streamed updates through the default DSH and existing preload', alphaEvents.delta.filter(event => event.streamId === alpha.streamId).length >= 2);
+  await until(async () => (await page.evaluate(() => window.grokbot.loadState())).bots.find(bot => bot.id === id('alpha')).messages.some(message => message.role === 'bot' && message.text === reply('alpha')), 'renderer saves the completed ordinary chat');
+  await capture('dsh-default-alpha.png');
+
+  await rawChat('beta', { harness: 'pi', dshRuntimeRoot: deniedRoot,
+    dshRuntimeModule: 'data:text/javascript,throw new Error("UNTRUSTED_RENDERER_MODULE")' });
+  check('A second saved default BOT uses DSH despite renderer framework/module/root overrides', fs.existsSync(path.join(data, 'dsh', id('beta'), 'profile.json')) && !fs.existsSync(deniedRoot));
+  await rawChat('pi', { harness: 'dsh' });
+  check('Explicit Pi remains functional and does not create a DSH environment', !fs.existsSync(path.join(data, 'dsh', id('pi'))));
+  await rawChat('tools');
+  const history = JSON.parse(fs.readFileSync(path.join(data, 'tool-history.json')));
+  check('The real tools-enabled native path records DSH without executing a tool', history.runs.some(run => run.botId === id('tools') && run.engine === 'dsh' && run.status === 'done') && !history.events.some(event => event.type === 'call'));
+  health = await page.evaluate(botId => window.grokbot.checkRuntimeHealth(botId), id('alpha'));
+  check('The real no-tool BOT health probe completes through DSH with the BOT identity', health.ok === true && health.health?.status === 'healthy');
+  inspectProfiles();
+  check('Default BOTs retain separate private homes, workspaces and durable DSH sessions', profiles.length === 3 && profiles.every(profile => profile.sessionIds.length > 0));
+  const events = await page.evaluate(() => window.__dshNativeEvents);
+  check('Owned model requests execute once per chat and health probe', requests.length === 5 && requests.filter(request => request.health).length === 1 && !requests.some(request => request.fixtureError));
+  check('Only controlled loopback model requests occur and renderer execution remains error-free', errors.length === 0 && events.error.length === 0 && externalRequests.length === 0);
+  await page.reload(); await page.locator('#chat-input').waitFor();
+  await page.locator('#bot-list .bot-item[data-id="' + id('tools') + '"]').click();
+  await capture('dsh-tools-record.png');
+})().catch(error => { failure = { message: error.message, stack: error.stack }; console.error(error.stack); }).finally(async () => {
+  if (page && failure) await page.screenshot({ path: path.join(output, 'failure.png') }).catch(() => {});
+  if (app) {
+    try { await app.close(); appClosed = true; }
+    catch (error) { if (!failure) failure = { message: error.message }; }
+  }
+  if (server.listening) { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
+  if (!app || appClosed) fs.rmSync(owned, { recursive: true, force: true });
+  fs.writeFileSync(path.join(output, 'dsh-native-verification.json'), JSON.stringify({ schema: 1, ok: !failure,
+    version: pkg.version, identity, passed: checks.length, checks, requests, profiles,
+    health: health ? { ok: health.ok, status: health.health?.status } : null,
+    errors, externalRequests, screenshots, temporaryProfileRemoved: !fs.existsSync(owned), failure,
+    fixture: 'Actual isolated Electron/preload/IPC/composer/health execution against an owned SSE/JSON loopback gateway. No actual provider credentials, installed App replacement, user data changes, screen inputs or visual judgment.' }, null, 2) + '\n');
+  console.log(checks.length + ' checks; evidence ' + output);
+  process.exitCode = failure ? 1 : 0;
+});

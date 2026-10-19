@@ -11,6 +11,7 @@ ENV NODE_ENV=production \
 
 WORKDIR /app
 COPY package.json package-lock.json ./
+COPY vendor ./vendor
 RUN npm ci --omit=dev --ignore-scripts --engine-strict --no-audit --no-fund \
     && npm cache clean --force
 COPY src ./src

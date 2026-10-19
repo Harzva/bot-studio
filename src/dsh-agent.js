@@ -3,12 +3,12 @@
 const path = require('path');
 const os = require('os');
 const { createHash } = require('node:crypto');
-const { pathToFileURL } = require('url');
 const { validBotId } = require('./persistence');
+const { resolveDshRuntimeModule } = require('./dsh-module');
 const { createToolPolicy, bounded, checkAbort, failure, normalizeReply, getTool, RISK } = require('./tools');
 
 const DSH_VERSION = '0.2.1-rc.2';
-const DSH_RUNTIME_VERSION = '0.5.0';
+const DSH_RUNTIME_VERSION = '0.6.0';
 const PROXY_TOOL = 'openbot_policy_execute';
 
 function resolveBotId(options) {
@@ -29,9 +29,8 @@ function resolveRuntimeHome(options) {
 
 async function loadRuntime(options) {
   let location = options.dshRuntimeModule || process.env.OPENBOT_DSH_RUNTIME_MODULE || '@openbot/bot-agent-runtime';
-  if (path.isAbsolute(location)) location = pathToFileURL(location).href;
   let runtime;
-  try { runtime = await import(location); }
+  try { runtime = await import(resolveDshRuntimeModule(location)); }
   catch (error) {
     throw Object.assign(failure('DSH BOT 底座尚未安装或无法加载', 'DSH_RUNTIME_UNAVAILABLE'), { cause: error });
   }
@@ -256,7 +255,7 @@ async function runDshAgent(options = {}, expectedWorkbench) {
   try {
     const latestUser = [...(options.messages || [])].reverse().find(message => message.role === 'user');
     const prompt = typeof latestUser?.content === 'string' ? latestUser.content : '执行当前 OpenBot 用户任务。';
-    const result = await runtime.runDshProfile({ profile, harnessPlan, prompt, signal, callModel, executeTool,
+    const result = await runtime.runDshProfile({ profile, harnessPlan, prompt, signal, callModel, executeTool, nodeExecutable: options.dshNodeExecutable,
       tools: [{ type: 'function', function: { name: PROXY_TOOL, description: 'Execute one already-resolved OpenBot policy call.',
         parameters: { type: 'object', properties: {}, additionalProperties: false } } }],
       ...(Number.isFinite(options.dshTimeoutMs) ? { timeoutMs: options.dshTimeoutMs } : {}) });

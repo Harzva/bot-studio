@@ -1672,10 +1672,11 @@ function runtimeHealthModelText(b){
 }
 function runtimeHealthHarnessText(b){
   if (botHasAgent(b) && b.toolsEnabled !== true) return (b.agent.name || b.agent.id || '本机智能体') + ' · ' + (b.agent.transport === 'acp' ? 'ACP' : 'CLI');
+  if (b.harness === 'dsh') return runtimeDriverLabel('DeepSeek Harness', 'dsh');
   if (b.harness === 'pi') return runtimeDriverLabel('Pi Agent', 'pi');
   if (b.harness === 'legacy') return 'OpenBot 工具循环';
-  return runtimeDriverInfo && runtimeDriverInfo.id === 'pi'
-    ? '应用默认执行内核 · ' + runtimeDriverLabel('Pi Agent', 'pi')
+  return runtimeDriverInfo && ['dsh','pi'].indexOf(runtimeDriverInfo.id) >= 0
+    ? '应用默认执行内核 · ' + runtimeDriverLabel(runtimeDriverInfo.id === 'dsh' ? 'DeepSeek Harness' : 'Pi Agent', runtimeDriverInfo.id)
     : '应用默认执行内核';
 }
 function runtimeDriverLabel(label, id){
@@ -3435,11 +3436,12 @@ function renderConfig(){
     + '<div class="cfg-section"><div class="cfg-title">工具执行</div>'
     + '<label class="tool-switch"><input type="checkbox" role="switch" id="cfg-tools-enabled" aria-labelledby="cfg-tools-label" aria-describedby="cfg-tools-note"'+(b.toolsEnabled===true?' checked':'')+'><span class="tool-switch-main"><span class="tool-switch-title" id="cfg-tools-label">启用工具执行</span><span class="tool-switch-note" id="cfg-tools-note">默认关闭。开启后，这个 bot 才能调用自己的浏览器屏幕工具；主 bot 可按权限管理全体。</span></span></label>'
     + '<div class="cfg-harness-row"><label class="f" for="cfg-harness">执行内核</label><select class="t" id="cfg-harness" aria-describedby="cfg-harness-note">'
-    + '<option value=""'+(!b.harness?' selected':'')+'>跟随应用默认</option>'
-    + '<option value="pi"'+(b.harness==='pi'?' selected':'')+'>Pi Agent</option>'
+    + '<option value=""'+(!b.harness?' selected':'')+'>跟随应用默认 · DeepSeek Harness</option>'
+    + '<option value="dsh"'+(b.harness==='dsh'?' selected':'')+'>DeepSeek Harness</option>'
+    + '<option value="pi"'+(b.harness==='pi'?' selected':'')+'>Pi Agent · 辅助选项</option>'
     + '<option value="legacy"'+(b.harness==='legacy'?' selected':'')+'>OpenBot 工具循环</option>'
-    + (b.harness && ['pi','legacy'].indexOf(b.harness)<0 ? '<option value="'+esc(b.harness)+'" selected>未接入：'+esc(b.harness)+'</option>' : '')
-    + '</select><div class="cfg-note" id="cfg-harness-note">仅用于这个 bot 的 API 工具任务，下次任务生效。未开启工具时，使用普通模型聊天或已绑定的本机智能体。</div></div>'
+    + (b.harness && ['dsh','pi','legacy'].indexOf(b.harness)<0 ? '<option value="'+esc(b.harness)+'" selected>未接入：'+esc(b.harness)+'</option>' : '')
+    + '</select><div class="cfg-note" id="cfg-harness-note">用于这个 Bot 的 API 聊天与工具任务，下次任务生效。默认使用独立的 DeepSeek Harness 环境；Pi Agent 为可选辅助。已绑定的 CLI / ACP 保持原有入口。</div></div>'
     + '<div class="cfg-harness-row"><label class="f" for="cfg-execution-location">任务与屏幕位置</label><select class="t" id="cfg-execution-location" aria-describedby="cfg-execution-location-note">'
     + '<option value="local"'+(b.executionLocation !== 'node'?' selected':'')+'>本机 Mac · 浏览器在这台电脑运行</option>'
     + '<option value="node"'+(b.executionLocation === 'node'?' selected':'')+'>自建节点 · 服务器常驻运行</option>'

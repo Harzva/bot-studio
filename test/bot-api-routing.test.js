@@ -102,7 +102,8 @@ async function fixture(fn, rounds = 1) {
       executionHost: { requireCapability() {}, describe: () => ({ id: hostId }),
         runAgentTask: async opts => {
           for (let i = 0; i < rounds; i++) {
-            await opts.beforeModel({ messages: opts.messages, signal: opts.signal });
+            // Tool execution supplies a screen guard; plain no-tool Harness chat does not.
+            if (opts.beforeModel) await opts.beforeModel({ messages: opts.messages, signal: opts.signal });
             await opts.callModel({ messages: opts.messages, tools: [], signal: opts.signal });
             if (i === 0) between();
           }
