@@ -1,0 +1,70 @@
+{
+  "schema": 1,
+  "status": "source-integrated-and-verified",
+  "installed": false,
+  "built": false,
+  "sourceVersion": "0.10.1 (not a new installed release)",
+  "baseCommit": "b3d1e33f35c317b205443f455136ad8c6eb45700",
+  "codeCommit": "677f0cab98cc7c6f51caf92874be99a879d4ccd3",
+  "sourceSha256": "5bf29d807e00bd5563a1795747267f4e2684429c71d8a2255c2d9484c1c890ed",
+  "uiBaseline": {
+    "ok": true,
+    "schema": 1,
+    "id": "openbot-native-ui-20261020-agent-workspace-optimization",
+    "uiSourceCommit": "1e47e2eb10508ea4a682fdfae59332052e9dda84",
+    "kernelSourceCommit": "b421d7fe951be878a0dc5c36244b0ede1b35930d",
+    "installedSourceSha256": "78916460d2b96c9dcd5fa0a3c61ee2f45594082b60957b032ed75afa00a3a6f4",
+    "protectedFiles": 70,
+    "inlineStyleBlocks": 1,
+    "protectedSha256": "268d8e94773b37dd452a66b98bee1d4b5435c2c6250ed4dbac94c2fb7a3a363d"
+  },
+  "changes": [
+    "First onboarding reads new Codex models and quota without an inference request; failure retains Bot with fixed diagnostics",
+    "In-flight manual inspection and installation scan coalescing without completed-result caching; every task still independently checks quota",
+    "Task cancellation reaches read-only inspection, releases locks and never writes cancelled inventory",
+    "Per-installation model and per-context quota ordering prevents older replies and observations replacing newer results",
+    "Field-level dirty drafts survive refresh/save errors and stale saves; clean fields follow current state",
+    "Default model resets reasoning; partial errors warn and repeated close/open restores control availability"
+  ],
+  "verification": {
+    "workspaceUnit": 86,
+    "uiBaseline": 21,
+    "combinedWorkspaceAndBaseline": 107,
+    "core": 941,
+    "additionalCore": 39,
+    "compatibility": 116,
+    "finalSourceElectron": 15,
+    "rendererErrors": 0,
+    "externalHttpRequests": 0,
+    "externalInferenceRequests": 0,
+    "ownedElectronNormalExits": 2,
+    "queryStopFixtureMs": 48,
+    "groupsOverlap": true,
+    "visualReview": {
+      "accepted": true,
+      "reviewer": "cxluna",
+      "screenshots": 6,
+      "cssChanged": false,
+      "protectedResources": 70,
+      "changedProtectedFiles": [
+        "renderer/openbot-agent-workspace.js"
+      ],
+      "unchangedProtectedFiles": 69,
+      "inlineStylesUnchanged": true,
+      "reviewedSourceRendererBytesMatchFinal": true
+    }
+  },
+  "unchangedBoundaries": [
+    "DSH default kernel and original host execution policy",
+    "Meta/Fleet portability and binding guards",
+    "No standalone module modification or new dependencies",
+    "No canonical App, default user data, production service or remote Git operations"
+  ],
+  "evidenceDirectory": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261020-agent-workspace-optimization",
+  "finalSourceEvidence": "source-workspace-final/agent-workspace-verification.json",
+  "integration": {
+    "releaseWindow": "ORG-WORKSPACES 0.10.2 owned by its existing task",
+    "instructions": "Merge this bounded commit range into the latest verified native mainline; preserve organization workspace code and its additive protected resources. Reconcile only the reviewed agent-workspace script digest and baseline provenance, then reverify the combined source and actual package. Package and lockfile are unchanged.",
+    "canonicalReplaced": false
+  }
+}

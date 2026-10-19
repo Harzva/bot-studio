@@ -1249,3 +1249,11 @@ AGENT-WORKSPACE组合冻结：初候选1c27c25e已通过workspace12/Meta13与Lun
 完整私有备份 /Users/mac/Library/Application Support/OpenBot Backups/20261020025732-agent-workspace，双home111/77条目、74/53文件manifest一致。保留旧0.10.0 ZIP并核ZIP内旧ASAR df38b2dc；实际运行证明通过后才移除自身rollback bundle，无强杀、未清理其他任务App或镜像。DMG位于本轮E/final-artifacts/OpenBot-0.10.1-6943df4-arm64.dmg，SHA64e23ed34b3fff3a59a66fa45d0f54e6ca0183e887b1ff3bd1b6a2803640d04b，ad-hoc本地预览未公证。最终摘要见agent-workspace-verification.json；原始回执/截图/备份均留私有E，不进入公开树。
 
 本轮仅本地提交与同路径安装，无远程推送/公开发布/生产Node、Hub、手机或微信部署。CURRENT转本树主线；P组织/记忆/品牌设计及其他并行WIP保留各自来源。root/service/UI/路由/测试/交付脚本所有权释放，后续从最新实际source继续，不能用pre-DSH的1c27旧候选覆盖当前组合。
+
+## 智能体工作空间交互与额度查询优化（2026-10-20）
+
+本轮从正式 0.10.1 的 b3d1e33 继续，复用原 workspace/service、官方只读协议和原生弹层，没有新增依赖或另维护 standalone 副本。首接 Codex 自动读取模型/额度；只合并在途手动查询和安装探测，每个任务仍独立核验。查询可取消、取消不落盘；按安装的模型和按登录上下文的额度分别防止旧结果覆盖新结果。部分失败返回固定诊断并保留仍有效的已知限制。
+
+界面按字段保留未保存修改、同步未编辑配置，部分读取失败显示警告；关闭重开恢复控件，旧保存响应不清除新草稿。切回默认模型同时清思考强度，不保存无效 model/effort 组合。主进程绑定、宿主权限/目录、DSH 默认内核及 Meta/Fleet 边界保持。首次接入查询期间的新聊天、Bot 新增/删除经独立故障时序复核保留，不用旧状态再次提交。
+
+验证与准确源码/基线见 [本轮回执](agent-workspace-optimization-verification.json)。此前 0.10.1 的安装回执保留原件。本轮为已接入工程的源码优化，未构建或替换 canonical App；并行 ORG-WORKSPACES 持有 0.10.2 推广窗口，撤回冲突的版本 WIP，不覆盖其组织/记忆功能、正式指针或用户资料。后续需在届时最新组合中窄合本轮提交，并重新验收实际包；不因目录或版本相同推断已经安装。
