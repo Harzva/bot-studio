@@ -1046,3 +1046,17 @@ v22.22.3。两次被拦的启动不计作测试通过。
 - 以当前安装0.9.3/source a0d26c18 与干净HEAD262fc8b为起点，保留新版原生UI。Root负责chat-layout JS与版本/基线/最终交付；Luna只负责同CSS的history区域，测试worker只负责新motion E2E；WorkBuddy Android/Hub/右栏不动。
 - 改为紧凑刻度、邻近展开、延迟意图与连续预览。真实输入测试发现并修复Esc后移出重开、重建focused tick触发focusout闪烁，以及换Bot后静止指针命中新刻度自动弹出；原始失败与修复后结果分别留存。
 - 新版本号0.9.4，package/lock/cloud镜像同步，无依赖变化。后续明确视觉审核基线、隔离构建、包验收后才覆盖唯一canonical；尚不把源码或候选称作已安装。证据位于同级native-mainline-evidence/20261019-history-motion。
+
+### HISTORY-MOTION：实际包与唯一安装已验收
+
+- 冻结代码9dfe81934ef50d75ca0d0fe6f0d709d968a0301d，版本0.9.4，builtAt 2026-10-19T15:03:03.891Z，sourceSHA 7f6a5584f4843727d1d61d3fcc6f84a607bfb0cc3d78ff031a845f6ad029d878；UI history-motion/d0b6bb12…，只批准chat-layout JS/CSS，其他33资源及inline保持。无依赖变化。
+- 新motion source两轮22/22、实际包22/22，旧history22/source与appearance21/source、appearance21/实际包、guard13与release通过，各范围有交叉不相加。r4一次快速移动超时未复现，r5/r6和实际包同断言通过，原失败保留不假称定位；初轮observer把重复hidden=true误记切换已纠正，只收真实布尔变化。
+- 首次安装preflight见旧进程仍在而拒绝，未备份或替换；focus聊天后正常Cmd+Q、检查停止，无强杀。第二轮完成唯一canonical覆盖，完整私有备份/Users/mac/Library/Application Support/OpenBot Backups/20261019230558及已验证旧App ZIP保留；真实默认home5Bot/8消息、字段/凭据/普通模式/当前Bot/左侧偏好保持，renderer异常0。运行验收后才移除自身rollback bundle，候选产物保留；普通启动CUA已显示v0.9.4。
+- 公有源码与0.9.4新预览正在独立准备，沿原main增量，不覆盖0.9.3；以最终公有回执为准。未改变云端Node、微信入口或WorkBuddy Android/Hub/右栏。
+
+### HISTORY-MOTION 最终公开与交接状态
+
+- 公共main e1690852703762ae68927c66466b64c5b05bdce7、treeeee8f9831e7f24677343b6a736b3cc692e25fb3a，parentbd0aa7e；15个已审变化均644，runtime118构建输入摘要精确7f6a，116包内原文件逐SHA（package.json经packager调整、lock另验）。public验证提交8fb27203只是同树metadata不同兄弟。core928/guard13与最终GitHub CI39275684899成功；50旧网站/Pages/history文件与旧tags保持。
+- 独立安装20/20通过；only canonical有效/普通PID53236。Luna实际包左右/亮暗/1024工作区/多帧/reduced均通过，原生traffic lights不在CDP范围。完整收据docs/history-motion-verification.json。
+- 0.9.4下载尚未公开：REST core配额至15:33:54UTC恢复，官方WEB发布页虽然加载但AX/DOM持续超时，未读到表单/未确认登录身份，因此没有提交/上传。最终GraphQL确认新tag/release均null，旧0.9.3仍公开；本地DMG/构建JSON/SHA256SUMS已准备并验。后续只需发布冻结包：精确target e169085…，先draft/3附件服务器digest核对，再prerelease=true/make_latest=false；不覆盖旧release，操作前重读有无新draft/tag避免重复。
+- 交付后另一个Agent继续推进file-viewer/markdown切片，已有main.js/preload.js未提交与新renderer/src/test文件；完全未stage或并入本次冻结/公开/安装。保留并行WIP，不能据当前主线全目录指纹声称与已安装一致；复现本次用work/native-history-motion冻结树。root仅stage这次文档/回执，不全量add。HISTORY-MOTION实现/测试文件所有权释放。

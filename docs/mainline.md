@@ -90,3 +90,7 @@ UI基线openbot-native-ui-20261019-chat-appearance，保护摘要faf39146…；
 仅3个经视觉与行为审核的保护资源变化，其他32和inline样式保留。
 构建树work/native-avatar-position固定e422438，证据work/native-mainline-evidence/20261019-avatar-position。
 历史0.9.2回执保留当时事实；WorkBuddy Android/Hub/其他右栏WIP未合并/改动。
+
+## 2026-10-19：0.9.4聊天导航动效
+
+当前唯一正式App已覆盖为0.9.4，原生主线冻结9dfe819；sourceSHA7f6a5584…、UI baseline history-motion/d0b6bb12…，不是旧0.9.3或旧renderer。短刻度、邻近展开、连续问题预览与取消/快照保护保留左右选择和主Bot大头像。详细交付见WORKLOG的HISTORY-MOTION条目与后续history-motion-verification.json；云端和手机版本分别计。

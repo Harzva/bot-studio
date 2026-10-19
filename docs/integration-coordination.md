@@ -381,3 +381,11 @@ Mac原生主线功能7b01894，sourceSHA c0d96f2293c3a383a0e3692a98664ee3005a5f5
 ## HISTORY-MOTION 开工（2026-10-19）
 
 基于当前原生262fc8b/0.9.3已安装a0d26c18，用户要求聊天记录侧导航更精致并参考Codex动效。开工clean且guard通过。root独占chat-layout.js行为/微小必要index/测试脚本/版本/基线/构建交付；Luna独占chat-layout.css中的history rail/preview/directory部分与实际多帧视觉，不动顶部头像或WorkBuddy右栏；测试worker只新chat-history-motion.e2e.js。保持左右选择、keyboard/Escape/问题跳转和阅读跟随。方向紧凑短刻度、移除满高尺线、邻项柔和展开、预览连续与可打断/无迟到复活，reduced-motion与长聊天有界。动效仅CSS/WAAPI、无依赖与持续rAF循环。证据native-mainline-evidence/20261019-history-motion。不能覆盖已发布0.9.3标签；本轮完成后新源码/候选与安装分别验收、再按既有授权同步公开更新，不推内部日志历史。
+
+### HISTORY-MOTION 安装与源码公开检查点
+
+- 0.9.4冻结9dfe819、source7f6a5584…；实际包motion22/appearance21/release与Luna像素均通过。canonical已覆盖、普通启动PID53236；独立安装20项通过，数据完整备份且保留5Bot/8消息/凭据/显示偏好。只保留canonical有效入口，本轮候选注销且证据保留。
+- 公有main已增量更新e1690852703762ae68927c66466b64c5b05bdce7/treeeee8f983…（15文件）；public core928/guard13和最终GitHub CI39275684899成功，旧网站/Pages/历史版本50文件与v0.9.2/0.9.3 tag未动。新0.9.4下载附件单独验证，不从源码公开推断已上传。
+- 发现并行untracked src/file-viewer.js/test/file-viewer.test.js：不触碰、不stage、不导入公有/安装。本轮产物从独立work/native-history-motion冻结树构建；不能把当前工作目录全部fingerprint声称等于已装包。WorkBuddy右栏/Android/Hub仍归原任务。root后续仅写交付文档/回执，history JS/CSS和新测试所有权释放。
+
+最终下载状态：0.9.4新tag/release均未创建、附件未上传（REST quota+官方浏览器DOM超时）；旧0.9.3保持。本地冻结包与3附件manifest留E供后续发布。另一个Agent的file-viewer/markdown WIP现含main/preload及renderer/src/test新文件，全部保留并排除本次交付。
