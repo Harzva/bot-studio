@@ -79,7 +79,13 @@ codesign --verify --deep --strict "$APP_PATH"
 
 # 4. DMG（带 Applications 拖拽入口）
 mkdir -p dist "$STAGE"
-cp -R "$APP_PATH" "$STAGE/"
+# On this Mac an APFS clone avoids another full dependency copy while keeping
+# the DMG stage independent. Other filesystems retain the ordinary copy path.
+if [ "${OPENBOT_CLONE_DMG_STAGE:-0}" = "1" ]; then
+  cp -cR "$APP_PATH" "$STAGE/"
+else
+  cp -R "$APP_PATH" "$STAGE/"
+fi
 ln -s /Applications "$STAGE/Applications"
 # 先写到临时名字再原子替换：两个构建同时写同一个 dmg 会互相截断，
 # 得到「recognized as a disk image」都失败的文件。临时名保证每个产出都是完整的。
