@@ -146,11 +146,13 @@ async function taskStatus(id, status) { return until(async () => (await listTask
     assert.deepEqual((await visibleBots()).sort(), bots.map(bot => bot.id).sort());
     assert.equal(fs.existsSync(path.join(home, 'org-workspaces')), false, 'ordinary startup must not initialize organization storage');
     record('all mode starts from the complete Bot directory without creating a model request');
+    await screenshot('00-all-bots');
     await more(page, '#btn-jarvis-toggle');
     assert.deepEqual(await visibleBots(), ['brain']);
     assert.equal(await page.locator('body').getAttribute('data-bot-mode'), 'jarvis');
     assert.equal(fs.existsSync(path.join(home, 'org-workspaces')), false, 'Jarvis navigation must not initialize organization storage');
     record('Jarvis mode renders only the persistent primary Bot without opening organization storage');
+    await screenshot('00-jarvis');
 
     // Spaces are created through the actual desktop-owner bridge, not by
     // constructing a renderer-only membership or inserting a display label.
@@ -160,6 +162,10 @@ async function taskStatus(id, status) { return until(async () => (await listTask
     assert(!b.rejected, b.message); const spaceB = b.spaces.at(-1); spaces = { a: spaceA.id, b: spaceB.id };
 
     await chooseSpace(spaces.a, true);
+    const modeToast = page.locator('#toast');
+    assert.equal(await modeToast.isVisible() && /贾维斯模式/.test(await modeToast.innerText()), false,
+      'space entry must clear the previous mode toast without waiting for its timeout');
+    record('entering space mode clears the previous Jarvis toast immediately');
     assert.deepEqual((await visibleBots()).sort(), ['pibot', 'shared']);
     assert.equal(await page.locator('#org-workspaces-bot').inputValue(), 'pibot');
     assert.equal(await page.locator('#chat-view').isVisible(), false);

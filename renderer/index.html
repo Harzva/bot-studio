@@ -1542,6 +1542,8 @@ function setBotMode(mode, options){
   options = options || {};
   var next = ['all','jarvis','space'].indexOf(mode) >= 0 ? mode : 'all';
   var previous = state.botMode;
+  var selectingSpace = next === 'space' && options.spaceId !== undefined;
+  if (next !== previous || selectingSpace) clearToast();
   syncModeFields();
   if (next === previous && !(next === 'space' && options.spaceId && options.spaceId !== state.activeSpaceId)){
     if (next === 'jarvis') normalizeJarvisView();
@@ -5933,12 +5935,27 @@ function renderAll(){
 }
 
 var toastTimer = null;
+var toastEpoch = 0;
+function clearToast(){
+  toastEpoch += 1;
+  clearTimeout(toastTimer);
+  toastTimer = null;
+  var t = $('#toast');
+  if (!t) return;
+  t.textContent = '';
+  t.classList.remove('show');
+}
 function toast(msg){
+  var epoch = ++toastEpoch;
   var t = $('#toast');
   t.textContent = msg;
   t.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(function(){ t.classList.remove('show'); }, 2400);
+  toastTimer = setTimeout(function(){
+    if (epoch !== toastEpoch) return;
+    t.classList.remove('show');
+    toastTimer = null;
+  }, 2400);
 }
 
 function renderModalColors(){
