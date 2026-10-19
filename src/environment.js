@@ -15,7 +15,7 @@ function proxyFields(text) {
 function desktopEnvironment(env = process.env, options = {}) {
   const out = { ...env };
   const user = options.home || os.homedir();
-  const extra = ['.local/bin', '.grok/bin', '.cargo/bin', '.npm-global/bin'].map((p) => path.join(user, p));
+  const extra = ['.local/bin', '.grok/bin', '.kimi-code/bin', '.opencode/bin', '.bun/bin', '.cargo/bin', '.npm-global/bin'].map((p) => path.join(user, p));
   out.PATH = [...new Set([...(out.PATH || '').split(path.delimiter).filter(Boolean), ...extra, '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin'])].join(path.delimiter);
   if ((options.platform || process.platform) === 'darwin') {
     let fields = {};

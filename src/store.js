@@ -43,6 +43,7 @@ class Store {
       const payload = {
         version: VERSION,
         savedAt: Date.now(),
+        agentWorkspaceRevision: Number.isSafeInteger(state.agentWorkspaceRevision) && state.agentWorkspaceRevision >= 0 ? state.agentWorkspaceRevision : 0,
         bots: state.bots,
         activeId: state.activeId || null,
         primaryBotId: state.bots.some(b => b.id === state.primaryBotId) ? state.primaryBotId : (state.bots[0] && state.bots[0].id) || null,

@@ -11,6 +11,7 @@ async function run() {
   await check('Finder environment discovers user-local CLI directories', () => {
     const env = desktopEnvironment({ PATH: '/usr/bin' }, { home: '/tmp/person', platform: 'darwin', proxyOutput: '' });
     assert(env.PATH.includes('/tmp/person/.local/bin')); assert(env.PATH.includes('/usr/bin'));
+    assert(env.PATH.includes('/tmp/person/.kimi-code/bin')); assert(env.PATH.includes('/tmp/person/.opencode/bin'));
   });
   await check('CLI environment adopts enabled system proxy without global config writes', () => {
     const input = { PATH: '/usr/bin' };

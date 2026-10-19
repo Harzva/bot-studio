@@ -11,9 +11,9 @@ node scripts/check-ui-baseline.js
 
 APP_NAME="OpenBot"
 VERSION=$(node -p "require('./package.json').version")
-TS=$(date +%s)
-OUT="${GROKBOT_BUILD_OUT:-${TMPDIR:-/tmp}/grokbot-build-$TS}"
-STAGE="${TMPDIR:-/tmp}/grokbot-dmg-stage-$TS"
+BUILD_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/openbot-build.XXXXXX")
+OUT="${GROKBOT_BUILD_OUT:-$BUILD_ROOT/output}"
+STAGE="$BUILD_ROOT/dmg-stage"
 
 node scripts/sync-cloud-resources.js
 
@@ -45,7 +45,9 @@ ZIP_ARG=()
 [ -n "$ZIP" ] && ZIP_ARG=(--electron-zip-dir="$(dirname "$ZIP")")
 
 # 已由 npm ci --omit=dev 得到生产闭包；packager 的二次 prune 会查找快照中刻意未安装的开发依赖。
-./node_modules/.bin/electron-packager "$SNAP" "$APP_NAME" \
+PACKAGER_TMP="$BUILD_ROOT/packager"
+mkdir -p "$PACKAGER_TMP"
+TMPDIR="$PACKAGER_TMP" ./node_modules/.bin/electron-packager "$SNAP" "$APP_NAME" \
   --platform=darwin \
   --arch=arm64 \
   --icon=build/icon.icns \
@@ -78,7 +80,7 @@ cp -R "$APP_PATH" "$STAGE/"
 ln -s /Applications "$STAGE/Applications"
 # 先写到临时名字再原子替换：两个构建同时写同一个 dmg 会互相截断，
 # 得到「recognized as a disk image」都失败的文件。临时名保证每个产出都是完整的。
-DMG_TMP="dist/.${APP_NAME}-${VERSION}-arm64.$TS.dmg"
+DMG_TMP="dist/.${APP_NAME}-${VERSION}-arm64.${BUILD_ROOT##*/}.dmg"
 hdiutil create -volname "$APP_NAME" -srcfolder "$STAGE" -ov -format UDZO "$DMG_TMP" > /dev/null
 mv -f "$DMG_TMP" "dist/${APP_NAME}-${VERSION}-arm64.dmg"
 

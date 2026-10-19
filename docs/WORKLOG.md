@@ -1176,3 +1176,15 @@ BOT-INTERACTION首轮真实UI发现avatar组件尺寸白名单会把peer/task-pe
 
 
 META-PROFILE冻结前：最终串行 npm test 核心941/941 + 额外39/39通过，原两项失败断言未改；先前失败原件保留。最终77专项、Node生命周期26、UI守卫19/68通过。真实源码13/13，三次隔离App正常退出，源SHA07967d738ad03592b45ee7a945b0a7251f6daee160965b61394b135dc2fd81bb；4个预期封闭IPC错误单列，非预期renderer错误/HTTP请求0。原生选择文件/确认/Finder响应为显式自动夹具，忙碌测试为一个TaskBoard只读队列夹具；没有声称人手点了原生弹窗。四状态Luna视觉通过0阻碍；本次未改CSS/inline/图标基线。后续同源码实际包再验与安装另记。
+
+## 2026-10-20：AGENT-WORKSPACE 原生完整接入
+
+用户要求完成此前独立模块的实际产品接入。本轮从已安装0.9.9 Meta Profile fe1ad9f/source07967d在隔离native-agent-workspace继续；保留原生方向头像UI、配置迁移和现有Bot资料。模块放src/agent-workspace随原生source fingerprint/快照分发；直接复用当前agents.js，未引入外部依赖或复制CodexHost LGPL源码。
+
+一键接入和管理复用原智能体入口；工作空间Bot固定本机安装/登录上下文，模型/强度来自Codex官方只读目录，额度与reset分别保留窗口/来源/时间。其他CLI未接额度接口的如实未知。唯一LocalExecutionHost native边界统一接聊天、任务/主脑派单、Telegram和health，保留各入口的可信cwd/审批/取消/输出限制/原guard；显式换agent/ACP/browser入队拒绝。机器绑定由主进程持有，独立revision防陈旧renderer删除新Bot或切API/远端绕额度；新session key解析和reset跟随宿主Bot。
+
+兼容Meta Profile：只携带安全期望配置，迁移后需用户明确重新绑定，不带原宿主实例、paths/HOME/凭据/额度/会话。重绑保留宿主Bot身份与原资料，验证实际安装和模型支持；未完成前封闭执行。构建临时目录按已核Packager机制隔离，避免并行打包互删stage。
+
+初轮源码实际Electron11项与7图通过，真实本地CLI夹具验证模型/强度/聊天files目录/任务work目录、停止、额度耗尽不spawn及重启；外部模型/HTTP/renderer异常0。模块与兼容专项单列后续最终回执，不与核心941计数相加。首次核心934/941的7项为原VM测试未注入新边界helper，已保留原断言并补依赖注入，相关6+8+13组重验通过。原始失败日志保留在本轮E。
+
+本条为实现检查点；最终包、安装与并行主线核对以agent-workspace-verification.json及本轮证据回执为准，不把源码通过当安装成功。N/Android/Hub/其他右栏/DSH/desktop-pins工作树未改；没有发布公网或部署生产服务。

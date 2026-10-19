@@ -55,6 +55,7 @@ class DesktopTools {
   async dispatch(req, ctx = {}, delegatorId) {
     check(ctx.signal);
     const bot = this.bot(req.botId);
+    require('./agent-workspace-binding').assertWorkspaceDispatch(bot, req);
     // Only the executing dependency supplies this identity, never tool input.
     const delegator = delegatorId === undefined ? null : this.bot(delegatorId);
     if (delegator && !effectiveBotPermissions(this.getState(), delegator.id).manageBots) fail('只有当前主 Bot 可以派发组织任务', 'SCOPE_DENIED');

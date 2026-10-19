@@ -35,6 +35,10 @@ contextBridge.exposeInMainWorld('grokbot', {
   chat: (req) => ipcRenderer.invoke('llm:chat', req),
   // 本机异构智能体：探测 PATH（只读），生成 bot 后由 llm:chat 分流过去
   listAgents: () => ipcRenderer.invoke('agents:list'),
+  agentWorkspaceSnapshot: () => ipcRenderer.invoke('agents:workspace-snapshot'),
+  onboardAgentWorkspace: (request) => ipcRenderer.invoke('agents:workspace-onboard', request || {}),
+  refreshAgentWorkspace: (request) => ipcRenderer.invoke('agents:workspace-refresh', request || {}),
+  configureAgentWorkspace: (request) => ipcRenderer.invoke('agents:workspace-configure', request || {}),
   runtimeHealth: (botId) => ipcRenderer.invoke('agents:health', botId),
   checkRuntimeHealth: (botId) => ipcRenderer.invoke('agents:health-check', botId),
   resetAgentSession: (botId) => ipcRenderer.invoke('agents:reset-session', botId),
