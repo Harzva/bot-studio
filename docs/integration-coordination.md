@@ -171,3 +171,14 @@ ANDROID-01（待 WorkBuddy认领）：真机资源现在可用，先确认ADB状
 - 用户指定Rakazo mobile参考已固定535de9600bdd90530aa7cd954bf2d29b4a083aaf下载，源码地图在docs/rakazo-mobile-reference.md；未运行Expo/未导入代码素材。
 - Codex本轮提交后冻结mobile三文件、Android薄壳/相关CLI测试文档，WorkBuddy接手前请读WORKLOG并登记认领；原WB源码/台账、Hub WIP、renderer/右侧栏和生产服务保持原所有者。需要后端变更时先登记具体文件范围，避免同时改动。
 - 下一棒顺序P0实际手机CA/LAN闭环，P1结合源码打磨真手机体验，P2沿用Node租约审批接屏幕观看/接管。禁止混算Mac诊断、Chrome夹具与Android真实结果。最终本地提交编号由根另附。
+
+
+## 2026-10-19：持久事件内核整合完成，Android已并行认领
+
+- Codex在 `work/external-gateway` 将源工作线 `73c3722` 完整cherry-pick为 `8542bb0`，保留后续LAN/Android提交。新增有界持久通知、跨重启/缺口快照、远程清旧审批与对账；不自动重跑任务/输入，日志不承载控制授权。源工作树未改写。
+- 当前分支根复跑：core916/916、integrations50/50、lifecycle23/23、recovery18/18；新增 `npm run test:execution-recovery` 再跑同18项通过，不重复累计。既有preview兼容回归36/36及Python策略通过，无新模型/真实浏览器/手机验收。全部7项导入源码SHA与原工作线回执一致。
+- 本轮只提交上述内核切片与恢复脚本入口/日志。协议和当前分支证据：`docs/durable-execution-events.md`、`docs/durable-events-integration-verification.json`；权威交接：`docs/WORKLOG.md`最新“持久执行事件整合”章节。原源树验收JSON保持原样，未当成本树结果。
+- WorkBuddy已于16:25在共享协调文件登记Android认领。收尾检测到同工作树 `integrations/android-preview/web/index.html` 正有其并行修改，Codex不覆盖、不纳入本轮提交；后续手机源码和相关测试/文档继续按WorkBuddy登记范围归其负责。新设备连通/证书状态由其实际验收，Codex本轮未复测。
+- 明确剩余：host级 `execution:reset` 被现有main的Bot guard丢弃，preload也无订阅；现有逐任务poll仍权威，本轮不能称桌面/Hub UI完整恢复。下一Agent先登记main/preload/renderer文件所有权，再做host/Bot过滤、终态/删除对账与迟到响应失效，验收不得重复提交或复活旧审批。
+- Electron/Node单一运行时、账号/home迁移、Hub可分发基线、手机LAN CA和物理休眠仍是分开的工作。未改右侧栏/已安装App/生产、未重启旧USB/LAN预览服务，未上传GitHub或发版本。
+- 本地整合日志提交由根紧接补充；共享工作树含WorkBuddy并行WIP时，不宣称整个目录干净，不使用 `git add .`。

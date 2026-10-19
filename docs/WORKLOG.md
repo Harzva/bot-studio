@@ -169,3 +169,41 @@
 - 根最终验收后将Android前端/薄壳/对应CLI测试文档工作交给WorkBuddy，接手先登记文件认领。原WB工程、Hub WIP、桌面右栏及renderer/main/preload保持原工作线，不直接覆盖。
 - P0：实际手机CA信任→LAN HTTPS配对/真实交办/撤销与恢复；P1：结合Rakazo源码打磨真正手机体验；P2：在既有Node授权与租约上接屏幕观看/审批/接管。完整范围、路径、命令、模型边界和留档要求均在交接提示词。
 - 脱敏回执：[android-reconnect-verification.json](android-reconnect-verification.json)。原始日志/夹具截图/公开参考图在Git外 `external-gateway-evidence/android-reconnect-20261019-04/`，私人凭据和二进制不入Git。本轮不上传GitHub、不发正式标签。
+
+
+## 2026-10-19：持久执行事件整合与恢复边界验收（完成）
+
+### 来源与文件边界
+
+- 用户要求继续优化并留下其他Agent可续接的日志。起点 `1c841e3`，沿用已完成的 `codex/rakazo-durable-events` 工作线：源提交 `73c3722da5c080810f8455d386823d12eda51845`，完整 cherry-pick 为 `8542bb0`，无文本冲突；不复制目录、不迁入未提交Hub WIP。源工作树保持只读。
+- 两路独立只读复核分别负责提交兼容性与恢复/审批/游标边界。根负责整合、当前分支回归、交接日志和本地Git；没有新增可复现P1/P2内核问题。已知桌面消费缺口见下文，不能据本轮验收宣称UI已完整恢复。
+- 核心文件为 `node/execution.js`、`src/execution-event-log.js`、`src/remote-execution.js` 和4个事件/进程测试。另在 `package.json` 只增加 `test:execution-recovery` 命令，不改版本或依赖；文档补充实际消费限制。原SIGTERM fixture修正仅调整测试readiness顺序，不改变运行锁协议。
+- Codex没有修改Android/native/mobile/连接指引、renderer/main/preload/右侧栏或WorkBuddy源码/PLAN/STATUS/锁、Hub WIP。只追加共享COORDINATION；收尾时已读到WorkBuddy于16:25登记认领Android，并检测到它在同一工作树修改手机页面，保持该改动且排除在本轮提交之外。
+
+### 本轮完成的内核行为
+
+1. 每Node home新增有界 `execution-events.json` 与备份，最多500项、单文档2MiB、单事件64KiB。只保留白名单状态元数据；提示词、结果、输入、截图、URL、凭据、control session及审批正文不落通知文件。当前实时事件仍用原有payload，通知不取代TaskBoard/ActionLedger。
+2. 首次连接、跨进程游标、历史缺口、超前游标或存储异常时提供当前任务/屏幕快照。Remote以快照替代该页历史事件，检查host/Bot/连接身份，清掉旧审批；旧Node只返回reset时补查现有接口后才推进游标。原始任务结果继续走权威任务查询。
+3. 重启后的queued/running仍如实标interrupted，不自动重新派单/输入；审批只来自当前session的pending列表，历史通知不能授权或续租。写入异常不能让已经执行的动作变成重试；当前/备份先预留游标范围，耗尽而无法预留时停止发布不安全序号。
+4. 游标可跳跃，不能当事件数量。当前/备份都完全丢失时仍无法证明全部历史ID唯一，未宣称exactly-once或全量审计。
+
+### 当前集成分支验证
+
+| 命令 | 结果 | 说明 |
+| --- | --- | --- |
+| `npm test` | 916/916 | 根在本树执行，含RemoteExecution的27项；不是引用源工作线旧结果 |
+| `npm run test:integrations` | 50/50，0跳过 | 网关/MCP/渠道/CLI，不调用付费模型 |
+| `npm run test:node-lifecycle` | 23/23，0跳过 | 本地实际子进程、单写与关闭屏障 |
+| `node --test test/execution-event-log.test.js test/node-event-replay.test.js` | 18/18，0跳过 | 存储故障、游标预留、两进程重启、旧审批拒绝与私有标记不落盘 |
+| `npm run test:execution-recovery` | 18/18，0跳过 | 新增npm入口复跑同一18项，不重复累计 |
+| `OPENBOT_HUB_SOURCE=… npm run test:android-preview` | 36/36，0跳过；Python策略通过 | 只验证既有preview接口与新Node兼容；读取指定Hub WIP夹具，不是手机实测 |
+| `git diff --check` | 通过 | 最终补丁空白检查 |
+
+各套件分开列出，不做简单加总。新两文件不在旧式core测试runner中，因此改动该协议后除 `npm test` 之外必须跑 `npm run test:execution-recovery`。源工作线原回执 `durable-execution-events-verification.json` 保持原样，当前分支回执另存 [durable-events-integration-verification.json](durable-events-integration-verification.json)，含源码SHA、耗时、Hub测试依赖来源和限制。Git外原始日志在相邻 `external-gateway-evidence/durable-integration-20261019-05/`。
+
+### 下一棒必须知道
+
+- **桌面任务快照尚未消费**：`src/remote-execution.js`发出的`execution:reset`为host级payload，没有botId；`main.js`的现有非screen事件guard要求isNodeBot(payload.botId)，因而丢弃它，preload也无订阅。现有逐任务poll仍查询真实结果/终态，screen:update仍沿原路径；本轮只交付恢复内核。下一Agent先与桌面/侧栏所有者登记 `main.js`、`preload.js`、renderer对应文件，再实现host与Bot过滤、终态/删除对账、连接换代失效，验收断线恢复不重复提交、不复活审批，不能绕过guard或将reset当task:update盲转。
+- **运行时权威仍待统一**：Electron/App、USB preview与LAN preview仍是不同home/实体。不要因新通知文件就宣布Mac、云端、手机已共享身份；Hub需先形成可审查提交，再整合真实客户端及迁移。
+- **Android已由WorkBuddy认领**：16:25在共享协调MD登记基线和文件范围，后续按 [WORKBUDDY-ANDROID-HANDOFF.md](WORKBUDDY-ANDROID-HANDOFF.md) 推进；P0真手机CA信任/LAN HTTPS配对交办，P1移动体验，P2屏幕观看、租约、审批与接管。它的新设备报告为ADB已连接、App仍证书不信任，属于WorkBuddy当前实测，本轮Codex未复测。不要重发此前真实已完成任务。
+- 本轮无新付费请求、真实浏览器、Android设备、物理合盖或长期运行验收；没有重启/升级honor-preview、honor-lan-preview、已安装App或生产Node。仓库更新不能算正在运行的旧进程已更新。没有上传GitHub、发行标签或改应用版本。最终本地整合日志提交号另附协调记录。

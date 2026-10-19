@@ -95,7 +95,7 @@ token; it does not expose execution events to anonymous or ordinary Hub devices.
 ## Verification
 
 ```sh
-node --test test/execution-event-log.test.js test/node-event-replay.test.js
+npm run test:execution-recovery
 node test/node-execution.test.js
 node test/remote-execution.test.js
 npm test
@@ -121,3 +121,25 @@ call paid models, start a real browser, replace the installed application, or
 validate mobile LAN/physical sleep behavior. Runtime unification, Hub/client
 contract integration and persistent routines remain separate implementation
 slices.
+
+## Integration boundary
+
+The kernel slice from `73c3722` was integrated into the external-gateway branch
+as `8542bb0`, preserving the later LAN/TLS and Android handoff commits. The
+original verification JSON describes the source worktree; the combined branch
+has its own [integration receipt](durable-events-integration-verification.json)
+and [work log](WORKLOG.md).
+
+`npm test` includes the remote client regression tests. It does not run the
+separate event-log and two-process recovery tests; run
+`npm run test:execution-recovery` as well when changing this protocol.
+
+The current desktop does not yet consume the `execution:reset` task snapshot.
+Its main-process forwarding guard expects a Bot-specific event, while reset is
+host-scoped; preload has no reset subscription either. Existing task runners
+still query the authoritative task endpoint, and screen updates use their
+existing event path. This slice therefore does not claim that a restarted
+desktop can reconstruct every task card from the new snapshot. Desktop/Hub
+consumers must be implemented in a separately coordinated change, preserving
+host/Bot authorization and applying snapshots without submitting tasks or
+recovering stale approvals.

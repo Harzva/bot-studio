@@ -2,6 +2,7 @@
 
 ## 未发布 — 外部接入预览（2026-10-19）
 
+- 整合持久执行通知与远程快照对账内核：重启/缺口时读取当前任务和屏幕，不自动重跑或恢复旧审批；日志有界且只存元数据，写失败不把已执行动作变成可重试错误。补充独立恢复测试入口，桌面/Hub任务快照消费仍待接线，见[整合验收](docs/durable-events-integration-verification.json)。
 - 手机页面新增只读重连与前台恢复、完整响应超时、身份一致性和迟到响应失效；新连接指引CLI集中显示地址/证书步骤，验收脚本超时保存原任务回执。补齐Chrome回归并整理Rakazo源码参考及WorkBuddy Android交接提示词，真机LAN仍待验收。
 - Android 调试预览更新为0.9.2-dev.2：区分证书未信任、地址/日期错误与网络错误；新增显式IPv4 HTTPS开发入口、私有CA生成和DER公钥导出。保留正常系统TLS校验，旧home与账号不自动迁移；真机LAN验收状态见[开发日志](docs/WORKLOG.md)。
 - 新增 Android 0.9.2-dev.1 调试外壳和简洁主 Bot 对话页，复用真实 Hub 设备授权及持久任务网关；已在荣耀 Android 15 通过 USB 完成真实 DeepSeek文字交办、结果同步、去重及重启恢复。模型凭据留在Mac，高级入口保留配对/设备管理；独立资料不冒充现有App数据，同Wi-Fi与手机屏幕审批仍待验收。见[Android记录](docs/android-device-debug.md)。
