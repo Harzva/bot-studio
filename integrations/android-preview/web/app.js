@@ -529,10 +529,9 @@ function workingBubble() {
   return row;
 }
 
-function renderTurn(turn, index) {
+function renderTurn(turn) {
   const article = document.createElement("article");
   article.className = "turn";
-  article.dataset.turnIndex = String(index);
 
   if (turn.instruction) {
     const userRow = document.createElement("div");
@@ -550,7 +549,6 @@ function renderTurn(turn, index) {
       const retry = document.createElement("button");
       retry.type = "button";
       retry.className = "retry-turn";
-      retry.dataset.retry = String(index);
       retry.textContent = "未发送 · 重新发送";
       retry.setAttribute("aria-label", "重新发送这条交办");
       retry.addEventListener("click", () => retryTurn(turn));
@@ -596,7 +594,6 @@ function renderTurn(turn, index) {
     const openSheetButton = document.createElement("button");
     openSheetButton.type = "button";
     openSheetButton.className = "sheet-open";
-    openSheetButton.dataset.sheet = String(index);
     openSheetButton.textContent = "全文";
     openSheetButton.setAttribute("aria-label", "查看这条结果的全文，可选中复制");
     openSheetButton.addEventListener("click", () => openSheet(turn));
@@ -614,28 +611,78 @@ function scrollingRoot() {
   return document.scrollingElement || document.documentElement;
 }
 
-// 每轮轮询都会重建整段对话。不记位置的话，用户往上翻着看历史，1.6 秒后会被拽回去。
-// 规则：本来就在底部（或刚发出去）就贴着底部；否则原样保留阅读位置。
+// 轮询每 1.6 秒把状态拉一次。原来每次都 replaceChildren 整段重建，代价有两个：
+// 用户长按选中的文字会被抹掉（想复制一段结果时最气人），长对话每次还要重排全部节点。
+// 现在按回合缓存节点：条目与顺序没变，就只替换内容真的变了的那几条。
+const turnNodes = new Map(); // 回合标识 -> { node, sig }
+let turnOrderKey = ""; // 当前 DOM 里回合的顺序，用来判断要不要整表重建
+
+function turnIdentity(turn) {
+  return text(turn.clientRequestId) || text(turn.requestId) || text(turn.id);
+}
+
+// 只放进真正影响 DOM 的字段：状态、进度、正文、错误、能否重发、两个时间戳。
+function turnSignature(turn) {
+  return [
+    statusKey(turn.status),
+    text(turn.progress),
+    text(turn.error),
+    text(turn.text),
+    turn.retryable === true,
+    text(turn.updatedAt),
+    text(turn.createdAt),
+    text(turn.requestId),
+  ].join("\u0001");
+}
+
+// 清空对话（授权失效、切主 Bot、加载失败）时一并忘掉缓存。
+// 说明：这几条路径目前都会让回合顺序也变掉，本来就落到整表重建那条分支，所以这里是兜底。
+// 没有用例能单独咬住它（401 之后页面按设计只能回配对页，页内没有回到对话的路径），
+// 因此不声称它被闸门覆盖。
+function resetTurnRender() {
+  ui.history.replaceChildren();
+  turnNodes.clear();
+  turnOrderKey = "";
+}
+
 function renderTurns({ pin = "auto" } = {}) {
   const root = scrollingRoot();
   const before = { top: root.scrollTop, gap: root.scrollHeight - root.scrollTop - root.clientHeight };
   const wasNearBottom = before.gap < 72;
-  ui.history.replaceChildren();
-  let renderedDay = "";
-  state.turns.forEach((turn, index) => {
-    const key = dayKey(turn.createdAt || turn.updatedAt);
-    // 只在自然日变化时插一条，隔夜的历史才有日期，同一天不重复刷日期。
-    if (key && key !== renderedDay) {
-      renderedDay = key;
-      const separator = document.createElement("p");
-      separator.className = "day-separator";
-      separator.setAttribute("role", "heading");
-      separator.setAttribute("aria-level", "2");
-      separator.textContent = dayLabel(turn.createdAt || turn.updatedAt);
-      ui.history.appendChild(separator);
-    }
-    ui.history.appendChild(renderTurn(turn, index));
-  });
+  const order = state.turns.map(turnIdentity).join("\u0002");
+  if (order !== turnOrderKey) {
+    // 有新回合、少了回合、或顺序变了：这条路径整表重建，缓存跟着重来。
+    resetTurnRender();
+    turnOrderKey = order;
+    let renderedDay = "";
+    state.turns.forEach((turn) => {
+      const key = dayKey(turn.createdAt || turn.updatedAt);
+      // 只在自然日变化时插一条，隔夜的历史才有日期，同一天不重复刷日期。
+      if (key && key !== renderedDay) {
+        renderedDay = key;
+        const separator = document.createElement("p");
+        separator.className = "day-separator";
+        separator.setAttribute("role", "heading");
+        separator.setAttribute("aria-level", "2");
+        separator.textContent = dayLabel(turn.createdAt || turn.updatedAt);
+        ui.history.appendChild(separator);
+      }
+      const node = renderTurn(turn);
+      ui.history.appendChild(node);
+      turnNodes.set(turnIdentity(turn), { node, sig: turnSignature(turn) });
+    });
+  } else {
+    // 只换内容变了的回合，其余节点（连同里面的文本选区）原样留着。
+    state.turns.forEach((turn) => {
+      const identity = turnIdentity(turn);
+      const entry = turnNodes.get(identity);
+      const sig = turnSignature(turn);
+      if (!entry || entry.sig === sig) return;
+      const node = renderTurn(turn);
+      entry.node.replaceWith(node);
+      turnNodes.set(identity, { node, sig });
+    });
+  }
   setVisible(ui.empty, state.turns.length === 0);
   if (pin === "bottom" || (pin === "auto" && wasNearBottom)) root.scrollTop = root.scrollHeight;
   else root.scrollTop = before.top;
@@ -830,7 +877,7 @@ function showAuth(error) {
   state.reconnecting = false;
   state.ready = false;
   state.sending = false;
-  ui.history.replaceChildren();
+  resetTurnRender();
   setVisible(ui.empty, false);
   // 全文面板里是主 Bot 的完整结果：授权失效时不清掉，私有内容会留在屏幕上。
   closeSheet();
@@ -861,7 +908,7 @@ function showLoadError(error) {
   state.reconnecting = false;
   state.ready = false;
   state.sending = false;
-  ui.history.replaceChildren();
+  resetTurnRender();
   setVisible(ui.empty, false);
   // 全文面板里是主 Bot 的完整结果：授权失效时不清掉，私有内容会留在屏幕上。
   closeSheet();
@@ -1144,7 +1191,7 @@ async function refreshHistory({ resume = true, force = false } = {}) {
     clearReconnect();
     if (primaryChanged) {
       stopPolling();
-      ui.history.replaceChildren();
+      resetTurnRender();
     }
     renderHeader();
     renderTurns();

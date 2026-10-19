@@ -764,3 +764,66 @@ test('the conversation follows the device text-size setting instead of pinning p
   assert(meta >= 15, `状态行应跟着放大到约 16.5px，现在 ${meta}px`);
   assert(send >= 18, `发送按钮文案应跟着放大到约 19.5px，现在 ${send}px`);
 });
+
+// 轮询每 1.6 秒跑一次，而 renderTurns 会把整段对话 replaceChildren 重建。
+// 用户正在长按选中一段结果准备复制时，下一次轮询就把它抹掉了。
+// 这条用例盯的是**用户看得见的结果**（选区还在不在），不是实现细节。
+test('a text selection survives a poll that only changes another turn', { timeout: 25000 }, async t => {
+  const turns = [
+    turn({ id: 'fixture-old-done', clientRequestId: 'fixture-old-done-client', status: 'done',
+      text: 'SELECTABLE-OLD-TEXT 这一段是用户正在选中的内容，长度足够跨行显示，方便判断选区是否被重建抹掉。',
+      createdAt: '2026-10-19T00:00:00.000Z', updatedAt: '2026-10-19T00:00:02.000Z' }),
+    turn({ id: 'fixture-live-run', clientRequestId: 'fixture-live-run-client', status: 'running',
+      text: '', progress: '第 1 步', createdAt: '2026-10-19T00:05:00.000Z', updatedAt: '2026-10-19T00:05:02.000Z' }),
+  ];
+  const { page, state } = await fixture(t, { turns });
+  await page.goto(state.origin);
+  await ready(page);
+  const selected = await page.evaluate(() => {
+    const node = [...document.querySelectorAll('.turn-bot')]
+      .map(row => row.querySelector('.md-p'))
+      .find(p => p && p.textContent.includes('SELECTABLE-OLD-TEXT'));
+    if (!node) return '';
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const selection = getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    return selection.toString();
+  });
+  assert(selected.includes('SELECTABLE-OLD-TEXT'), '用例前提：页面上必须真的建立起了选区');
+  // 另一条回合的进度变化 —— 与被选中的那段文字毫无关系。
+  state.turns = state.turns.map(item => item.id === 'fixture-live-run' ? { ...item, progress: '第 2 步' } : item);
+  await page.waitForFunction(() => document.body.textContent.includes('第 2 步'), undefined, { timeout: 12000 });
+  const after = await page.evaluate(() => getSelection().toString());
+  assert.equal(after, selected, '只改另一条回合的进度，不该把用户正在选中的文字抹掉');
+});
+
+test('a poll that changes one turn keeps every other turn node untouched', { timeout: 25000 }, async t => {
+  // 和上一条互补：那条盯用户看得见的选区，这条盯「没有整段重建」这个直接原因。
+  // 给 40 条历史，改最末一条的进度，前面 39 条必须是同一批 DOM 节点。
+  const turns = Array.from({ length: 40 }, (_, i) => turn({
+    id: 'fixture-node-' + i, clientRequestId: 'fixture-node-client-' + i,
+    instruction: '第 ' + i + ' 条指令', status: i === 39 ? 'running' : 'done', text: i === 39 ? '' : '第 ' + i + ' 条结果',
+    progress: i === 39 ? '第 1 步' : '',
+    createdAt: '2026-10-19T00:00:' + String(i % 60).padStart(2, '0') + '.000Z',
+    updatedAt: '2026-10-19T00:00:' + String(i % 60).padStart(2, '0') + '.000Z',
+  }));
+  const { page, state } = await fixture(t, { turns });
+  await page.goto(state.origin);
+  await ready(page);
+  // 给每个节点打上不可伪造的标记，轮询后逐个核对。
+  const count = await page.evaluate(() => {
+    const nodes = [...document.querySelectorAll('#history .turn')];
+    nodes.forEach((node, i) => { node.__probe = 'probe-' + i; });
+    return nodes.length;
+  });
+  assert.equal(count, 40);
+  state.turns = state.turns.map(item => item.id === 'fixture-node-39' ? { ...item, progress: '第 2 步' } : item);
+  await page.waitForFunction(() => document.body.textContent.includes('第 2 步'), undefined, { timeout: 12000 });
+  const survivors = await page.evaluate(() => {
+    const nodes = [...document.querySelectorAll('#history .turn')];
+    return nodes.slice(0, 39).filter((node, i) => node.__probe === 'probe-' + i).length;
+  });
+  assert.equal(survivors, 39, '只有内容变了的那一条该重建，其余 39 条必须还是原来那些节点');
+});
