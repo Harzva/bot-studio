@@ -13,6 +13,7 @@
     folder: '<path d="M3 8V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8Zm0 2h18"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
     minus: '<path d="M5 12h14"/>',
+    more: '<circle cx="5" cy="12" r="1" fill="currentColor"/><circle cx="12" cy="12" r="1" fill="currentColor"/><circle cx="19" cy="12" r="1" fill="currentColor"/>',
     terminal: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="m7 9 3 3-3 3M13 15h4"/>',
     dispatch: '<rect x="3" y="9" width="12" height="12" rx="2.5"/><path d="M10 14 21 3m-7 0h7v7"/>',
     organization: '<rect x="8" y="3" width="8" height="6" rx="1.5"/><rect x="2.5" y="16" width="7" height="5" rx="1.5"/><rect x="14.5" y="16" width="7" height="5" rx="1.5"/><path d="M12 9v4m-6 3v-3h12v3"/>',
@@ -50,7 +51,7 @@
     var observer, queued = false;
     var mappings = {
       'btn-agents':'terminal', 'btn-new-bot':'plus', 'empty-new':'plus',
-      'btn-task':'dispatch', 'btn-organize':'organization', 'btn-jarvis-toggle':'organization', 'btn-ctx':'context', 'btn-settings':'settings',
+      'btn-task':'dispatch', 'btn-organize':'organization', 'btn-jarvis-toggle':'organization', 'btn-ctx':'context', 'btn-settings':'settings', 'btn-more':'more',
       'ws-screen-shot':'refresh', 'ws-screen-send':'send', 'set-node':'cloud',
       'set-fleet-export':'download', 'set-fleet-import':'upload', 'set-test':'plug', 'set-save':'check',
       'org-close':'close', 'ctx-close':'close', 'agent-refresh':'refresh',

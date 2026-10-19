@@ -267,8 +267,7 @@ select.t {
 #bot-header .view-switch { margin-left:8px; }
 #bot-header .view-tab { gap:5px; }
 #bot-header .view-tab .ob-icon { width:14px; height:14px; flex-basis:14px; }
-#bot-header > #btn-settings { width:32px; padding:6px; flex:0 0 32px; }
-#btn-settings .ob-action-label,
+#btn-more .ob-action-label,
 #org-close .ob-action-label {
   position:absolute; width:1px; height:1px; padding:0; overflow:hidden;
   clip:rect(0,0,0,0); white-space:nowrap; border:0;
@@ -324,7 +323,6 @@ select.t {
   #bot-header .view-tab { padding:4px 7px; }
   #bot-header #llm-badge { max-width:130px; }
   #bot-header .btn { gap:5px; padding-left:7px; padding-right:7px; }
-  #bot-header > #btn-settings { padding:6px; }
 }
 @media (max-width:980px) {
   #bot-header { gap:5px; }

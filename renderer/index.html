@@ -781,10 +781,12 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
       <div class="name">OpenBot</div>
     <div class="tag" id="app-ver">v0.8.1</div>
     </div>
-    <div class="side-label">机器人</div>
+    <div class="side-section-head"><div class="side-label">机器人</div><button class="new-bot-btn" id="btn-new-bot" aria-label="新建机器人" title="新建机器人">新建机器人</button></div>
     <div id="bot-list"></div>
-    <button class="side-action" id="btn-agents">接入本机智能体</button>
-    <button class="new-bot-btn" id="btn-new-bot">+ 新建机器人</button>
+    <div class="side-navigation" aria-label="应用操作">
+      <button class="side-action" id="btn-agents">接入本机智能体</button>
+      <button class="side-action" id="btn-settings">设置</button>
+    </div>
     <div class="side-footer"><span id="browser-demo-note">浏览器模式仅供演示；真实接入请用桌面版</span></div>
   </aside>
   <main id="main">
@@ -836,9 +838,8 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
 
 <aside id="org-drawer" class="hidden" aria-label="组织工作展开">
   <div class="org-head">
-    <div><h3>工作区</h3><div class="org-sub">机器人、任务、浏览器屏幕与审计</div></div>
+    <h3>工作区</h3>
     <div class="header-spacer"></div>
-    <label class="org-mode" title="只在聊天主场景展示主 bot；执行 Bot 仍在后台运行"><input type="checkbox" id="org-minimal"> 贾维斯模式</label>
     <button class="org-close" id="org-close" aria-label="关闭工作展开">关闭</button>
   </div>
   <div class="org-tabs" role="tablist">
@@ -850,6 +851,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
     <button class="org-tab" data-org-tab="audit" role="tab">审计</button>
   </div>
   <div class="org-body" id="org-body"></div>
+  <div class="org-footer"><label class="org-mode" title="只在聊天主场景展示主 bot；执行 Bot 仍在后台运行"><span>贾维斯模式</span><input type="checkbox" id="org-minimal"></label></div>
 </aside>
 
 <div id="modal-mask" class="hidden">
@@ -2076,23 +2078,21 @@ function renderHeader(){
       : '<button class="jarvis-mode-badge" id="jarvis-open-tools" title="打开主 bot 设置，配置 API 主脑或工具执行">贾维斯模式 <span class="jarvis-mode-state">· '+jarvisState+'</span></button>';
   }
   $('#bot-header').innerHTML =
-    '<button type="button" id="btn-avatar" title="更换形象" aria-label="更换 '+esc(b.name)+' 的形象">'+headerAvatar+'</button>'
+    '<div class="header-identity"><button type="button" id="btn-avatar" title="更换形象" aria-label="更换 '+esc(b.name)+' 的形象">'+headerAvatar+'</button>'
     + '<div class="hd-identity"><div class="hd-name" title="'+esc(state.view === 'board' ? 'Bot 矩阵' : b.name)+'">'+(state.view === 'board' ? 'Bot 矩阵' : esc(b.name)+(b.id===state.primaryBotId?'<span class="primary-mark">主 bot</span>':''))+'</div>'
-    + '<span class="badge'+(live?' ok':'')+'" id="llm-badge" title="'+(live?'真实模型调用已就绪':'点「设置」填入 API Key')+'">'+esc(badgeTxt)+'</span></div>'
+    + '<span class="badge'+(live?' ok':'')+'" id="llm-badge" title="'+(live?'真实模型调用已就绪':'点「设置」填入 API Key')+'">'+esc(badgeTxt)+'</span></div></div>'
     + '<div class="view-switch" role="group" aria-label="视图"><button class="view-tab'+(state.view==='chat'?' on':'')+'" data-view="chat" aria-pressed="'+(state.view==='chat')+'">聊天</button><button class="view-tab'+(state.view==='space'?' on':'')+'" data-view="space" aria-pressed="'+(state.view==='space')+'">空间</button><button class="view-tab'+(state.view==='board'?' on':'')+'" data-view="board" aria-pressed="'+(state.view==='board')+'">矩阵</button></div>'
-    + '<div class="header-channels">'+badges+'</div>'
-    + '<div class="header-spacer"></div>'
+    + '<div class="header-actions"><div class="header-channels">'+badges+'</div>'
     + jarvisBadge
     + '<button class="btn" id="btn-organize" title="展开机器人、任务、屏幕与审计">工作区</button>'
-    + '<button class="btn" id="btn-settings">设置</button>'
     + '<div class="header-more" id="header-more">'
-    + '<button class="btn" id="btn-more" aria-haspopup="menu" aria-expanded="false" aria-controls="more-menu">更多</button>'
+    + '<button class="btn" id="btn-more" aria-label="更多操作" title="更多操作" aria-haspopup="menu" aria-expanded="false" aria-controls="more-menu">更多</button>'
     + '<div class="more-menu hidden" id="more-menu" role="menu" aria-label="更多操作">'
     + '<button class="more-item" id="btn-task" role="menuitem" title="把重活交给本机执行层">派单</button>'
     + '<button class="more-item" id="btn-jarvis-toggle" role="menuitemcheckbox" aria-checked="'+(state.orgMinimal===true)+'" title="'+(state.orgMinimal?'退出贾维斯模式，恢复上一次 Bot':'只展示主 bot；执行 Bot 在后台运行')+'">'+(state.orgMinimal?'退出贾维斯模式':'贾维斯模式')+'</button>'
     + '<button class="more-item" id="btn-ctx" role="menuitem">上下文</button>'
     + '<button class="more-item" id="toggle-config" role="menuitem">'+(state.configOpen?'收起高级设置':'高级设置')+'</button>'
-    + '</div></div>';
+    + '</div></div></div>';
   $('#btn-avatar').addEventListener('click', function(){ openBotAppearance(b.id, this); });
   $('#btn-more').addEventListener('click', function(){ setMoreMenu(!moreMenuOpen, true); });
   $('#btn-more').addEventListener('keydown', function(e){
@@ -2110,7 +2110,6 @@ function renderHeader(){
     if (trigger) trigger.focus();
   });
   $('#btn-more').setAttribute('aria-expanded', moreMenuOpen ? 'true' : 'false');
-  $('#btn-settings').addEventListener('click', openSettings);
   var jarvisTools = $('#jarvis-open-tools');
   if (jarvisTools) jarvisTools.addEventListener('click', function(){
     state.configOpen = true;
@@ -2206,9 +2205,10 @@ function hintHTML(title, sub, chips, action){
     }).join('') + '</div>';
   }
   if (action === 'setup'){
-    tail += '<div class="hint-chips"><button class="hint-action" data-action="setup">打开设置</button><button class="hint-action" data-action="tools">打开主 bot 设置</button></div>';
+    var configureTools = state.orgMinimal === true && botLive(activeBot());
+    tail += '<div class="hint-chips"><button class="hint-action" data-action="'+(configureTools?'tools':'setup')+'">'+(configureTools?'主 Bot 设置':'接入模型')+'</button></div>';
   } else if (action === 'setup-api'){
-    tail += '<div class="hint-chips"><button class="hint-action" data-action="setup">打开设置</button><button class="hint-action" data-action="api">配置 API 主脑</button></div>';
+    tail += '<div class="hint-chips"><button class="hint-action" data-action="api">配置 API 主脑</button></div>';
   }
   var hintBot=activeBot();
   var hintCharacter=hintBot && window.OpenBotAvatars ? '<div class="hint-character">'+window.OpenBotAvatars.markup(hintBot.avatar,safeColor(hintBot.color),{size:'companion'})+'</div>' : HINT_MARK;
@@ -2864,7 +2864,7 @@ function screenWorkspaceHtml(active, options){
     return '<div class="screen-bot-row'+(b.id===selectedId?' selected':'')+'" data-screen-select="'+esc(b.id)+'" role="button" tabindex="0" aria-label="选择 '+esc(b.name)+' 的浏览器屏幕">'
       + '<div class="screen-bot-avatar">'+avatar+'</div><div class="screen-bot-main"><div class="screen-bot-name">'+esc(b.name)+(b.id===state.primaryBotId?'<span class="primary-mark">主</span>':'')+'</div>'
       + '<div class="screen-bot-state">'+esc(screenStateLabel(st))+(st.title?' · '+esc(truncate(st.title,18)):'')+'</div></div>'
-      + '<span class="screen-owner '+(st.owner==='human'?'human':'')+'">'+screenOwnerLabel(st)+'</span></div>';
+      + (screenRunning(st)?'<span class="screen-owner '+(st.owner==='human'?'human':'')+'">'+screenOwnerLabel(st)+'</span>':'')+'</div>';
   }).join('');
   var preview = selected.shot && selected.shot.dataUrl && selected.previewVisible !== false
     ? '<img id="'+idPrefix+'img" src="'+esc(selected.shot.dataUrl || '')+'" alt="浏览器屏幕预览">'
@@ -2873,9 +2873,9 @@ function screenWorkspaceHtml(active, options){
   var scopeNote = drawerSurface
     ? '保持主脑聊天不变 · 这里查看或接管执行 Bot 的独立屏幕'
     : '按 bot 身份保存 · 预览关闭不会停止任务'+(state.orgMinimal === true ? ' · 其他屏幕在展开工作里查看' : '');
-  return '<section class="screen-workspace'+(drawerSurface?' org-screen-workspace':'')+'"'+(drawerSurface?' data-org-screen-workspace':'')+' aria-label="浏览器屏幕工作区">'
+  return '<section class="screen-workspace'+(drawerSurface?' org-screen-workspace':'')+'" data-screen-empty="'+(!running&&!selected.shot&&!selected.error)+'"'+(drawerSurface?' data-org-screen-workspace':'')+' aria-label="浏览器屏幕工作区">'
     + '<div class="screen-workspace-head"><div><div class="screen-workspace-title">浏览器屏幕</div><div class="screen-workspace-sub">'+scopeNote+'</div></div>'
-    + '<span class="screen-owner '+(canAct?'human':'')+'">'+screenOwnerLabel(selected)+'</span></div>'
+    + (running?'<span class="screen-owner '+(canAct?'human':'')+'">'+screenOwnerLabel(selected)+'</span>':'')+'</div>'
     + '<div class="screen-workspace-list">'+(rows || '<div class="screen-empty">还没有机器人</div>')+'</div>'
     + '<div class="screen-workspace-preview" id="'+idPrefix+'preview">'+preview+'</div>'
     + '<div class="screen-workspace-meta"><span>'+meta+'</span><span>'+esc(screenStateLabel(selected))+'</span></div>'
@@ -3292,9 +3292,9 @@ function screenCardHtml(b){
 
   return '<div class="space-card screen-card" data-screen-empty="'+(!running && !st.shot?'true':'false')+'">'
     + '<div class="space-card-head"><span class="space-card-title">浏览器屏幕</span>'
-    + '<span class="screen-boundary">开启工具执行后 bot 可操作；你可随时接管。完整 OS 桌面暂不支持。</span>'
     + '<span class="space-count"><span class="scr-dot ' + dot + '"></span><span id="scr-state">' + esc(stateText) + '</span>'
     + '<span class="screen-owner ' + (st.owner === 'human' ? 'human' : '') + '">' + (st.owner === 'human' ? '人工接管' : 'bot 控制') + '</span></span></div>'
+    + '<p class="screen-boundary">开启工具执行后 bot 可操作；你可随时接管。完整 OS 桌面暂不支持。</p>'
     + '<div class="scr-body">'
     +   '<div class="scr-left">'
     +     '<div class="scr-url-row">'
@@ -3334,13 +3334,13 @@ function renderSpace(){
       + '<div class="space-card-head"><span class="space-card-title">私有文件</span><span class="space-count">'+esc(b.files.length)+' 个</span></div>'
       + '<div class="space-desc">这个 bot 自己的工作区，默认隔离。带「可读」的文件会在对话里 @ 到它时按需读进上下文。'+(!bridge?'浏览器演示只在当前页面内临时展示，不写入本机文件。':'')+'</div>'
       + '<div class="space-list">'+(b.files.length ? b.files.map(fileRow).join('') : '<div class="space-empty">还没有文件</div>')+'</div>'
-      + '<div class="space-add"><input id="new-file" placeholder="文件名，如 需求.md"><button id="add-file">添加</button><button id="import-file"'+(bridge?'':' disabled')+' title="从本机导入文本文件（桌面版）">导入</button></div>'
+      + '<details class="space-create" id="file-create"><summary>添加文件</summary><div class="space-add"><input id="new-file" aria-label="文件名" placeholder="文件名，如 需求.md"><button id="add-file">添加</button><button id="import-file"'+(bridge?'':' disabled')+' title="从本机导入文本文件（桌面版）">导入</button></div></details>'
     + '</div>'
     + '<div class="space-card">'
       + '<div class="space-card-head"><span class="space-card-title">私有技能</span><span class="space-count">'+esc(b.skills.length)+' 个</span></div>'
       + '<div class="space-desc">只给这个 bot 用的人设技能，会作为技能卡进每次上下文；技能卡不是可执行工具。</div>'
       + '<div class="space-list">'+(b.skills.length ? b.skills.map(skillRow).join('') : '<div class="space-empty">还没有技能</div>')+'</div>'
-      + '<div class="space-add"><input id="new-skill" placeholder="技能名，如 查天气"><button id="add-skill">添加</button></div>'
+      + '<details class="space-create" id="skill-create"><summary>添加技能</summary><div class="space-add"><input id="new-skill" aria-label="技能名" placeholder="技能名，如 查天气"><button id="add-skill">添加</button></div></details>'
     + '</div>'
     + '<div class="space-card">'
       + '<div class="space-card-head"><span class="space-card-title">记忆</span><span class="space-count">画像 + '+esc(journal.length)+' 条 journal</span></div>'
@@ -3349,7 +3349,7 @@ function renderSpace(){
       + '<div class="space-list" id="mem-journal">'+(journal.length ? journal.slice(-5).map(function(j){
           return '<div class="space-item"><span class="nm">'+esc(j.text)+'</span><button class="mini del" data-del-journal="'+esc(j.id)+'">删除</button></div>';
         }).join('') : '<div class="space-empty">还没有记录</div>')+'</div>'
-      + '<div class="space-add"><input id="new-journal" placeholder="记一条事件…"><button id="add-journal">记录</button></div>'
+      + '<details class="space-create" id="journal-create"><summary>记录事件</summary><div class="space-add"><input id="new-journal" aria-label="事件内容" placeholder="记一条事件…"><button id="add-journal">记录</button></div></details>'
     + '</div>'
     + '<div class="space-card wide">'
       + '<div class="space-card-head"><span class="space-card-title">共享空间</span><span class="space-count">所有 bot 可见 · '+esc(shared.files.length + shared.skills.length)+' 项</span></div>'
@@ -5258,7 +5258,7 @@ function renderOrgDrawer(){
   if (mode) mode.checked = state.orgMinimal === true;
   drawer.classList.toggle('org-graph-open', orgTab === 'tasks' && orgTaskView === 'graph');
   var viewSnapshot = captureOrgDrawerView(drawer, body);
-  Array.prototype.forEach.call(drawer.querySelectorAll('.org-tab'), function(tab){ tab.classList.toggle('on', tab.dataset.orgTab === orgTab); tab.setAttribute('aria-selected', String(tab.dataset.orgTab === orgTab)); });
+  Array.prototype.forEach.call(drawer.querySelectorAll('.org-tab'), function(tab){ var selected=tab.dataset.orgTab === orgTab; tab.classList.toggle('on', selected); tab.setAttribute('aria-selected', String(selected)); tab.tabIndex=selected?0:-1; });
   var html = '';
   var orgScreenBot = null;
   if (orgTab === 'companion'){
@@ -5269,7 +5269,7 @@ function renderOrgDrawer(){
       return window.OpenBotAvatars.markup(b.avatar, safeColor(b.color), {size:'office',pose:presenceFor(b.id).status});
     }, state.activeId);
   } else if (orgTab === 'bots'){
-    html = '<div class="org-section"><div class="org-section-title">常驻机器人</div>'
+    html = '<div class="org-section">'
       + (state.bots.length ? state.bots.map(function(b){var presence=presenceFor(b.id);return '<button type="button" class="org-row org-bot-row" data-org-bot-open="'+esc(b.id)+'" aria-label="打开'+esc(b.name)+'的聊天">'+window.OpenBotAvatars.markup(b.avatar,safeColor(b.color),{size:'list',pose:presence.status})+'<span class="org-row-main"><span class="org-row-title">'+esc(b.name)+(b.id===state.primaryBotId?'<span class="primary-mark">主 bot</span>':'')+'</span><span class="org-row-sub">'+esc(botHasAgent(b)?b.agent.name:'模型聊天')+'</span></span><span class="org-row-status">'+esc(presence.label)+'</span></button>';}).join('') : '<div class="org-empty">还没有机器人。</div>')
       + '</div>';
   } else if (orgTab === 'tasks'){
@@ -5292,11 +5292,11 @@ function renderOrgDrawer(){
         + '</div><div class="org-task-side"><span class="org-row-status">'+esc(status)+'</span>'
         + cancelButton + '<button type="button" class="org-task-open"'+openAttrs+'>'+openLabel+'</button></div></div>';
     }).join('') : '<div class="org-empty">当前没有任务。</div>';
-    html = '<div class="org-section"><div class="org-section-title">当前任务</div>'
+    html = '<div class="org-section">'
       + '<div class="org-task-tools"><div class="org-task-view-tabs" role="tablist" aria-label="任务展示方式">'
       + '<button type="button" class="org-task-view-tab'+(orgTaskView === 'list' ? ' on' : '')+'" data-task-view="list" role="tab" aria-selected="'+(orgTaskView === 'list' ? 'true' : 'false')+'">列表</button>'
       + '<button type="button" class="org-task-view-tab'+(orgTaskView === 'graph' ? ' on' : '')+'" data-task-view="graph" role="tab" aria-selected="'+(orgTaskView === 'graph' ? 'true' : 'false')+'">关系图</button>'
-      + '</div><div class="org-task-view-note">关系图只在展开工作时显示</div></div>'
+      + '</div></div>'
       + '<div id="org-task-content">'+(orgTaskView === 'list' ? taskList : '')+'</div></div>';
   } else if (orgTab === 'screens'){
     if (!orgScreenBotId || !botById(orgScreenBotId)) orgScreenBotId = state.primaryBotId || (state.bots[0] && state.bots[0].id) || null;
@@ -5606,11 +5606,19 @@ function init(){
   });
 
   $('#btn-new-bot').addEventListener('click', openModal);
+  $('#btn-settings').addEventListener('click', openSettings);
   $('#empty-new').addEventListener('click', openModal);
   $('#org-close').addEventListener('click', closeOrgDrawer);
   $('#org-drawer').addEventListener('click', function(e){ if (e.target === this) closeOrgDrawer(); });
   Array.prototype.forEach.call(document.querySelectorAll('.org-tab'), function(tab){
     tab.addEventListener('click', function(){ orgTab = tab.dataset.orgTab || 'bots'; renderOrgDrawer(); if (orgTab === 'audit') loadAudit(); });
+    tab.addEventListener('keydown', function(e){
+      if (!['ArrowLeft','ArrowRight','Home','End'].includes(e.key)) return;
+      e.preventDefault();
+      var tabs=Array.prototype.slice.call(document.querySelectorAll('.org-tab'));
+      var index=tabs.indexOf(tab),next=e.key==='Home'?0:e.key==='End'?tabs.length-1:(index+(e.key==='ArrowRight'?1:-1)+tabs.length)%tabs.length;
+      tabs[next].focus();tabs[next].click();
+    });
   });
   document.addEventListener('click', onCompanionClick);
   $('#org-body').addEventListener('pointermove', onCompanionPointer);
