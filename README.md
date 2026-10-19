@@ -8,11 +8,13 @@ OpenBot 是一个在本机运行的常驻 Bot 应用：**对话交办 → 授权
 
 支持 Mac 本机浏览器工作屏幕，以及显式启用的自建 Node 浏览器任务、屏幕预览和人工接管。Node 使用自己的模型、Harness、持久任务与审批记录；桌面不自动复制模型凭据。已在阿里云 Linux 上完成两 Bot 浏览器、Mac 接管、真实模型读屏汇总和断线恢复验收。见[执行机器](docs/execution-hosts.md)。
 
-当前本机已安装 **0.10.3 预览**，沿原路径升级并保留原资料。DeepSeek Harness 继续作为 API Bot 的默认底座，Pi Agent 保留为显式辅助选项。每 Bot 独立 profile、插件与能力选择、工作目录和运行锁，沿用原生 Mac 界面与 [Meta Profile 配置迁移](docs/meta-profile.md)。接入与边界见 [DSH 底座](docs/dsh-runtime-integration.md)。自建 Node 的安装与连接见[连接云端](docs/cloud-onboarding.md)。本次没有推送 GitHub、公开发布0.10.3或更新生产服务；公开下载以 [GitHub Releases](https://github.com/Harzva/openbot/releases) 为准。1.0.0 仍是后续正式版。
+当前本机已安装 **0.10.4 预览**，沿原路径升级并保留原资料。DeepSeek Harness 继续作为 API Bot 的默认底座，Pi Agent 保留为显式辅助选项。每 Bot 独立 profile、插件与能力选择、工作目录和运行锁，沿用原生 Mac 界面与 [Meta Profile 配置迁移](docs/meta-profile.md)。接入与边界见 [DSH 底座](docs/dsh-runtime-integration.md)。自建 Node 的安装与连接见[连接云端](docs/cloud-onboarding.md)。本次没有推送 GitHub、公开发布0.10.4或更新生产服务；公开下载以 [GitHub Releases](https://github.com/Harzva/openbot/releases) 为准。1.0.0 仍是后续正式版。
 
-0.10.2 已接通[组织工作空间](docs/org-workspaces-desktop.md)：从「设置 → 数据与同步 → 工作空间」打开，每空间群聊与 Bot 私聊分开，支持四种范围的显式记忆管理。本入口仅运行本机 API Bot 的无工具文字会话；CLI、工作空间绑定 Bot、Computer Use、节点会话、自动派单/学习和完整组织迁移仍未接通。实际包与默认资料保留验收见[0.10.2回执](docs/org-workspaces-verification.json)。
+此前 0.10.2 已接通[组织工作空间](docs/org-workspaces-desktop.md)：从「设置 → 数据与同步 → 工作空间」打开，每空间群聊与 Bot 私聊分开，支持四种范围的显式记忆管理。本入口仅运行本机 API Bot 的无工具文字会话；CLI、工作空间绑定 Bot、Computer Use、节点会话、自动派单/学习和完整组织迁移仍未接通。实际包与默认资料保留验收见[0.10.2回执](docs/org-workspaces-verification.json)。
 
-0.10.3补齐离线配置导入的组织身份检查：预览及提交前均核验主 Bot 与空间成员，保留主 Bot 的合法导入继续可用。迁移限制见[Meta Profile说明](docs/meta-profile.md)，实际包与安装见[补丁回执](docs/org-profile-closeout-verification.json)。
+此前 0.10.3 补齐离线配置导入的组织身份检查：预览及提交前均核验主 Bot 与空间成员，保留主 Bot 的合法导入继续可用。迁移限制见[Meta Profile说明](docs/meta-profile.md)，实际包与安装见[补丁回执](docs/org-profile-closeout-verification.json)。
+
+0.10.4 已将[智能体工作空间](docs/agent-workspace.md)的接入、额度查询和草稿优化，以及 Kimi 文本输出修复合入当前主线。在侧栏底部打开「智能体工作空间」，可为已安装的本机智能体一键创建固定绑定的 Bot；Codex 支持官方只读模型、逐模型思考强度与额度查询，其他未适配项显示未知。真实包、真实 CLI 与安装闭环见[集成交付](docs/agent-workspace-integrated.md)。
 
 桌面开发沿用已安装版对应的原生 UI，近期内核改进在这条主线上整合；不是用独立内核分支的旧界面替换安装版。原生界面资源和内联样式由 `npm run check:ui-baseline` 检查；它不替代实际交互和视觉验收。开发候选、已安装 App 和云端分别验收，同版本号不代表同一构建。
 
@@ -34,6 +36,7 @@ OPENBOT_USERDATA="$(mktemp -d "${TMPDIR:-/tmp}/openbot-dev.XXXXXX")" npm start
 ## 现在能做什么
 
 - **贾维斯模式**：显式切换为单主脑入口，执行 Bot 留在后台，随时展开任务、审批和关系图。主脑需显式开启工具，每次派单仍须批准；0.8.0可选择已开启工具的 API 执行 Bot 在本屏浏览，原文字派单不增加工具权限。
+- **本机智能体工作空间**：一键接入已安装的智能体，每个 Bot 固定管理对应的本机执行器和登录上下文。查看职责、模型/思考强度和可信额度来源；已知耗尽阻止任务，停止也会取消该任务的额度查询。配置迁移保留期望，换机器后显式重绑。
 - **按 Bot 配置**：保存命名 API 连接，逐 Bot 选择模型与 Harness；默认使用 DSH，Pi 是辅助选项。DSH 环境首次执行时创建，各 Bot 分别装配已审核插件、能力和任务配置；已有明确内核选择、本机 CLI/ACP 入口与权限保持。共享连接的 URL/Key 修改影响引用它的 Bot，模型覆盖仅作用于当前 Bot。
 - **安静的对话**：默认隐藏工具调用细节，可分别开关进度与详细记录。聊天刻度支持悬停预览问答、点击跳转和回到最新；位置可在常规设置里选择。低频配置放在高级设置，审批、停止和接管始终可访问。
 - **应用连接**：设置中集中显示24项应用及独立离线Logo，21个尚无连接器的项目明确标记待接入。Telegram 打开桌面主 Bot 的原渠道配置；微信 ClawBot 和飞书提供自建 Node 适配器指引，不将配置指南显示成已经连接。
@@ -49,7 +52,7 @@ OPENBOT_USERDATA="$(mktemp -d "${TMPDIR:-/tmp}/openbot-dev.XXXXXX")" npm start
 
 ## 支持范围
 
-0.10.3 是本机已安装的预览版，1.0.0 留给后续正式版。远程屏幕限定为浏览器；不是完整 OS 桌面。带有限动作次数或页面完成条件的主任务暂不跨主机委派，独立节点任务继续执行自己的约束。已验证实际连接中断、租约到期、客户端崩溃及 Node 容器重启；物理 Mac 合盖与 72 小时常驻尚未实测。完整市场、多人同时控制、自动跨机器迁移记忆与文件、长期 L3/L4 验收仍待完成。见[执行机器](docs/execution-hosts.md)。
+0.10.4 是本机已安装的预览版，1.0.0 留给后续正式版。远程屏幕限定为浏览器；不是完整 OS 桌面。带有限动作次数或页面完成条件的主任务暂不跨主机委派，独立节点任务继续执行自己的约束。已验证实际连接中断、租约到期、客户端崩溃及 Node 容器重启；物理 Mac 合盖与 72 小时常驻尚未实测。完整市场、多人同时控制、自动跨机器迁移记忆与文件、长期 L3/L4 验收仍待完成。见[执行机器](docs/execution-hosts.md)。
 
 Mac 包使用 ad-hoc 签名，尚未 Apple 公证；按系统提供的打开流程处理，不要求关闭 Gatekeeper。API 凭据沿用本地0600配置文件，不是系统钥匙串；升级前备份应保护整个数据目录。
 
@@ -83,7 +86,7 @@ npm run test:brain-state
 npm run test:orchestration-motion
 ```
 
-原生套件默认使用源码 Electron、本地模型与执行器夹具、独立临时数据。制作 Mac 包后，将 `OPENBOT_E2E_APP` 指向该包的 `Contents/MacOS/OpenBot`，再运行所需套件；源码和最终包证据分别记录。
+原生套件默认使用源码 Electron、本地模型与执行器夹具、独立临时数据。制作 Mac 包后，按对应脚本要求设置 `OPENBOT_E2E_APP`；智能体工作空间、组织空间和 Meta Profile 套件接收候选 `.app` 路径。源码和最终包证据分别记录。
 
 ```bash
 npm run build:mac

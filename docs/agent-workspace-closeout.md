@@ -1,6 +1,10 @@
 # 智能体工作空间收尾记录
 
-后续用户要求重新做闭环测试：已发现并修复 Kimi 输出兼容问题，完成真实 CLI 与界面验证。以下保留原收尾来源；当前源码与最新安装差异以 [闭环测试](agent-workspace-closed-loop.md) 为准。
+2026-10-20 更新：本轮优化和后续 Kimi 输出修复已合入当前组织/DSH/Meta 主线，**0.10.4 已同路径安装**到 `/Users/mac/Applications/OpenBot.app`。组合源码、真实包、真实 CLI、原资料保留与独立安装终审已完成；准确来源和交付结果见[集成交付](agent-workspace-integrated.md)及[最终回执](agent-workspace-integrated-verification.json)。
+
+## 早前源码收尾（历史记录）
+
+以下保留最初源码收尾时的结论，其中“未构建”“未安装”和“后续统一安装”仅对应当时阶段。后续已发现并修复 Kimi 输出兼容问题，完成[源码真实闭环](agent-workspace-closed-loop.md)，再由上述 0.10.4 集成交付完成安装。
 
 2026-10-20：本轮源码开发、优化、验收与交接已完成；无剩余源码修复项。优化尚未构建或安装到正式 App。
 

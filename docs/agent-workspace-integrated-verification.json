@@ -1,0 +1,273 @@
+{
+  "schema": "openbot.agent-workspace-integrated-verification/1",
+  "status": "installed-and-independent-audit-verified",
+  "verifiedAt": "2026-10-19T20:29:02.410Z",
+  "version": "0.10.4",
+  "productCommit": "e8d7dfb532a1bb0268f1318662b282c0987c4819",
+  "sourceSha256": "0cb22684ad276eed5890dd767a055f1ec5c1bd25bb9804526b644ec3427846bf",
+  "asarSha256": "0e7b6decbd198ca4348733e23c50b3ad79dd54378ef685db5b69d21c55aa1b29",
+  "builtAt": "2026-10-19T20:01:10.624Z",
+  "development": {
+    "directory": "work/native-agent-workspace-release",
+    "branch": "codex/agent-workspace-release",
+    "agentCommit": "e308aa1581d0af311a84f6699c33744190246211",
+    "organizationGuardCommit": "3cbce1c89d9c280b14f2e3d5e3866cf2bc529c09",
+    "laterDocumentationChangesRuntimeInputs": false
+  },
+  "uiBaseline": {
+    "id": "openbot-native-ui-20261020-workspace-integrated",
+    "protectedFiles": 72,
+    "inlineStyleBlocks": 1,
+    "protectedSha256": "49f48a38601b78261d628b0f6374fdf40478eedb0b1bbdf255d935317efb36b0",
+    "changedProtectedFiles": [
+      "renderer/openbot-agent-workspace.js"
+    ],
+    "other71AndInlineUnchanged": true
+  },
+  "checks": {
+    "specialists": {
+      "agentWorkspaceAndText": 92,
+      "metaProfile": 95,
+      "uiBaseline": 23
+    },
+    "nativeNpm": {
+      "core": 941,
+      "additional": 45,
+      "organizationMemory": 48,
+      "organizationWorkspace": 48,
+      "exitCode": 0
+    },
+    "sourceElectron": {
+      "agentWorkspace": 15,
+      "organizationWorkspace": 21,
+      "normalExits": 6
+    },
+    "actualPackage": {
+      "agentWorkspace": 15,
+      "organizationWorkspace": 21,
+      "metaProfile": 13,
+      "dshNative": 13,
+      "electronNode": 1,
+      "normalGuiExits": 10,
+      "loopbackResponses": {
+        "organization": 6,
+        "dsh": 5
+      },
+      "externalModelCalls": 0,
+      "unexpectedRendererErrors": 0,
+      "temporaryProfilesRemoved": true
+    },
+    "realCli": {
+      "checks": 7,
+      "fixtureCli": false,
+      "copiedCredentials": false,
+      "defaultOpenBotDataUsed": false,
+      "codexLiveModelCount": 3,
+      "codexReasoningAndOfficialQuotaRead": true,
+      "codexActualExhaustionGuardVerified": true,
+      "codexNativeExecutionCalls": 0,
+      "codexInferenceSucceeded": false,
+      "kimiChatSucceeded": true,
+      "kimiTaskBoardSucceeded": true,
+      "kimiPinnedExecutableAndDirectoriesVerified": true,
+      "kimiSameBotWritebackAndRestartRetention": true,
+      "kimiCompletedRuns": 2,
+      "restartReplayCalls": 0,
+      "kimiQuota": "unknown",
+      "kimiModelOrReasoningSwitchingVerified": false,
+      "nativeInferenceTaskAttempts": 2,
+      "cliInternalHttpRetryAndBillingRequestCountsMeasured": false,
+      "normalExits": 2,
+      "temporaryProfilesRemoved": true
+    },
+    "groupsOverlap": true,
+    "visualReview": {
+      "reviewer": "cxluna",
+      "accepted": true,
+      "sourceScreenshots": 8,
+      "packageScreenshots": 8,
+      "liveScreenshots": 3,
+      "installedAndNormalLaunchScreenshots": 3
+    },
+    "independentInstallationAudit": {
+      "passed": 24,
+      "failed": 0,
+      "readOnly": true,
+      "sourceFilesVerified": 186,
+      "dependencyFilesVerified": 66977,
+      "extraEffectiveRegistrations": []
+    },
+    "documentation": {
+      "markdownFiles": 7,
+      "localLinksAndAnchors": 92,
+      "fencesBalanced": true,
+      "jsonEvidenceReferencesPresent": true,
+      "diffCheckPassed": true,
+      "runtimeSourceUnchanged": true
+    }
+  },
+  "release": {
+    "dmg": "work/native-mainline-evidence/20261020-agent-workspace-integrated-release/final-artifacts/OpenBot-0.10.4-e8d7dfb-arm64.dmg",
+    "dmgSha256": "38502041954c03f313177bb590c8abdd3935f127ba28c1687d6ca77425d988d5",
+    "signature": "ad-hoc; not notarized",
+    "dependencyCount": 620,
+    "productionSha256": "b37a414510f78a4b4fbed5a854163824449c98a38941052cad02d04b25a60a33",
+    "dshRuntime": {
+      "version": "0.6.0",
+      "unpacked": true,
+      "nodeVersion": "22.23.3"
+    },
+    "dmgReadOnlyMountedAndDetached": true,
+    "publicReleaseUpdated": false
+  },
+  "installed": {
+    "app": "/Users/mac/Applications/OpenBot.app",
+    "sourceSha256": "0cb22684ad276eed5890dd767a055f1ec5c1bd25bb9804526b644ec3427846bf",
+    "asarSha256": "0e7b6decbd198ca4348733e23c50b3ad79dd54378ef685db5b69d21c55aa1b29",
+    "previous": {
+      "version": "0.10.3",
+      "sourceSha256": "37f46f60428e65c0cd20cd24115472c82f99579a6236f449bb1a472f8ca233af",
+      "asarSha256": "f9e3f32b406a11fc3b9cb60377406ee1f8eadde4d59dfae8831a54865b24f846"
+    },
+    "canonicalStoppedBeforeReplacement": true,
+    "stagingCopyMethod": "cp -cRp",
+    "originalBotCount": 5,
+    "messageCount": 8,
+    "fullOriginalBotFieldsRetained": true,
+    "credentialBytesRetained": true,
+    "displayPreferencesRetained": true,
+    "savedAtSafeAndNondecreasing": true,
+    "installedCliCount": 5,
+    "boundWorkspaceBotCount": 0,
+    "onboardTriggered": false,
+    "quotaRefreshTriggered": false,
+    "modelRequestTriggered": false,
+    "userTaskTriggered": false,
+    "organizationInitialized": false,
+    "privateTrees": [
+      {
+        "name": "dsh",
+        "existedBefore": false,
+        "existsAfter": false,
+        "entries": 0,
+        "retained": true
+      },
+      {
+        "name": "org-workspaces",
+        "existedBefore": false,
+        "existsAfter": false,
+        "entries": 0,
+        "retained": true
+      },
+      {
+        "name": "agent-workspace",
+        "existedBefore": true,
+        "existsAfter": true,
+        "entries": 3,
+        "retained": true
+      }
+    ],
+    "normalVerificationExit": {
+      "exitCode": 0,
+      "signal": null,
+      "forceKillUsed": false
+    },
+    "normalLaunch": {
+      "pid": 80849,
+      "parentPid": 1,
+      "exactCommand": "/Users/mac/Applications/OpenBot.app/Contents/MacOS/OpenBot",
+      "debugFlagsAbsent": true,
+      "axVersion": "0.10.4",
+      "canonicalUrlObserved": true
+    },
+    "backup": {
+      "directory": "/Users/mac/Library/Application Support/OpenBot Backups/20261020042419-agent-workspace-integrated",
+      "homes": [
+        {
+          "name": "openbot",
+          "entries": 115,
+          "fileCount": 76,
+          "verified": true
+        },
+        {
+          "name": "grok-bot-desktop",
+          "entries": 77,
+          "fileCount": 53,
+          "verified": true
+        }
+      ],
+      "oldAppZipRetained": true,
+      "oldZipAsarVerified": true,
+      "rollbackRemovedOnlyAfterRuntimeAndZipProof": true
+    },
+    "soleEffectiveCanonicalRegistration": true,
+    "candidateOwnedRegistrationUnregistered": true
+  },
+  "failureHistory": [
+    {
+      "evidence": "preflight-first-process-still-exiting.log",
+      "scope": "this release",
+      "status": "rejected-before-installation",
+      "detail": "Old canonical process had not fully exited; original refusal retained. Installation waited for actual process absence, without forced termination. Exit delay cause is unverified."
+    },
+    {
+      "evidence": "agent-workspace-closed-loop-verification.json",
+      "scope": "historical source validation",
+      "status": "retained",
+      "detail": "Earlier CLI failures, raw-path harness error, simulated Telegram timeout and ad hoc runner error remain recorded; final original assertions passed."
+    },
+    {
+      "evidence": "org-profile-closeout-verification.json",
+      "scope": "historical 0.10.3 delivery",
+      "status": "retained",
+      "detail": "Initial 22/23 audit observed this owned candidate registration; owner unregistered it after normal exits. Original assertions reran 23/23; original failure retained."
+    }
+  ],
+  "limitations": [
+    "Unadapted agents retain unknown quota and default model/reasoning behavior; other agents only passed installation detection in the real CLI round.",
+    "Codex real quota was exhausted; no Codex inference success is claimed.",
+    "Organization workspace remains local API text-only M0; CLI/bound workspace Bot/Node/Computer Use/automatic delegation/learning/full organization migration remain unsupported.",
+    "No default user onboarding/model task, GitHub push, public release update or production service deployment."
+  ],
+  "historicalReceipts": [
+    "agent-workspace-verification.json",
+    "agent-workspace-optimization-verification.json",
+    "agent-workspace-closed-loop-verification.json",
+    "org-profile-closeout-verification.json"
+  ],
+  "releasePending": false,
+  "evidence": {
+    "privateDirectory": "work/native-mainline-evidence/20261020-agent-workspace-integrated-release",
+    "integration": [
+      "integration-workspace-unit.tap",
+      "integration-meta-profile.tap",
+      "integration-ui-baseline.tap",
+      "integration-npm-test.log"
+    ],
+    "source": [
+      "source-workspace/agent-workspace-verification.json",
+      "source-org/verification.json"
+    ],
+    "package": [
+      "package-workspace/integrated-package-summary.json",
+      "package-org/verification.json",
+      "package-meta/meta-profile-verification.json",
+      "package-dsh/dsh-native-verification.json",
+      "package-node.tap"
+    ],
+    "realCli": "live-loop-report.json",
+    "release": "release-verification.json",
+    "dmgContent": "dmg-content-verification.json",
+    "installation": "installation.json",
+    "runtime": "installed-runtime-verification.json",
+    "privateTrees": "preserved-data-verification.json",
+    "normalLaunch": "normal-launch-verification.json",
+    "independentAudit": "independent-install-audit.json",
+    "visual": [
+      "source-visual-review.md",
+      "package-visual-review.md",
+      "live-visual-review.md",
+      "installed-visual-review.md"
+    ]
+  }
+}

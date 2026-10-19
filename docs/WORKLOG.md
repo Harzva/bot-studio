@@ -1457,3 +1457,16 @@ AGENT-WORKSPACE组合冻结：初候选1c27c25e已通过workspace12/Meta13与Lun
 最终11份交付说明核129个本地链接/锚点与代码围栏通过，独立文档复核接受，diff-check/UI72与188运行输入source37f46f60保持。当前App与并行下一版候选各有准确来源，最终系统注册终审单列记录，不将候选误写成第二个正式安装。
 
 独立安装终审最终23/23通过：186非package源码、66977生产文件、签名/UI/实际交付DMG、唯一正式安装/有效精确ID注册/普通主进程、原资料/完整备份/旧ZIP与清理顺序全部符合。首轮22/23仅因另一线0.10.4隔离候选仍有效注册；该owner在全部测试进程正常退出后仅注销自己的LS入口，App/DMG/证据保留，root未碰他人注册或文件。沿原断言重审exit0，首轮JSON/log保持，审计脚本摘要未变；不把问题写成0.10.3运行代码失败或静默抹除。
+
+
+## AGENT-WORKSPACE 0.10.4 集成、实际闭环与安装收尾（2026-10-20）
+
+从当前原生组织主线窄合智能体工作空间优化与 Kimi 文本修复，保留 0.10.3 离线导入组织 guard、组织 M0、Meta Profile、默认 DSH 与显式 Pi。产品冻结 e8d7dfb532a1bb0268f1318662b282c0987c4819；开发入口转 work/native-agent-workspace-release / codex/agent-workspace-release，后续 ORG 文档合并不改变运行输入。实际 0.10.4 builtAt2026-10-19T20:01:10.624Z，source0cb22684ad276eed5890dd767a055f1ec5c1bd25bb9804526b644ec3427846bf，ASAR0e7b6decbd198ca4348733e23c50b3ad79dd54378ef685db5b69d21c55aa1b29。UI72/1inline基线 workspace-integrated、SHA49f48a38…；只改工作空间脚本，其余71与inline保持。
+
+本轮 workspace/text92、Meta95、UI23；原生 npm 核心941+45、组织记忆48、桌面空间48，实际exit0。冻结源15/21；真实包workspace15/org21/Meta13/DSH13/Node1通过，10次GUI正常0/null，组织6/DSH5仅own-loopback。实际候选包另做真实CLI7项：Codex读3模型/强度及真实耗尽额度、执行入口0次；Kimi真实聊天/派单各1短任务，绑定执行文件及files/work目录核实，结果回同Bot、重启不重放，2实例正常0/null。各组有交集不累加；Luna源8/包8/live3/默认与普通启动3图均ACCEPT。测试临时资料清理，原失败保持。
+
+已同路径安装 /Users/mac/Applications/OpenBot.app。首次preflight在旧主进程尚未退出时严格拒绝并留原日志，等待真实消失后才安装，延迟原因未证实、无强杀。完整私有备份 Application Support/OpenBot Backups/20261020042419-agent-workspace-integrated，双home115/77条目、76/53文件manifest一致；实际同盘cp -cRp staging并完整复核。原5Bot全对象字段、8消息、偏好/凭据字节与safe savedAt保留；默认5CLI安装/0绑定，未接入、额度刷新、发模型/任务或初始化组织。dsh/org-workspaces原本不存在且仍无，agent-workspace原3条目逐字保留。验证实例normal0/null后核旧ZIP原ASAR，再移除本轮rollback，旧ZIP与备份保留。
+
+原生普通启动AX实见v0.10.4/canonicalURL，终审时PID80849/parent1/exact无args/debug。独立终审24/24核186非package源码、66977生产文件、物理解包/UI/严格签名/只读DMG/唯一App及有效注册、默认资料/私有树/备份/旧ZIP与清理顺序。本轮候选LS由owner正常退出后注销；ORG0.10.3首22/23与最终23/23保持历史。DMG E/final-artifacts/OpenBot-0.10.4-e8d7dfb-arm64.dmg，SHA38502041954c03f313177bb590c8abdd3935f127ba28c1687d6ca77425d988d5，本地ad-hoc未公证。
+
+使用及回执见[集成交付](agent-workspace-integrated.md)、[最终回执](agent-workspace-integrated-verification.json)；E=work/native-mainline-evidence/20261020-agent-workspace-integrated-release，原始失败/用户截图/资料/备份保持私有。早前源码收尾与闭环的“未安装”限定于当时，旧回执不改写。组织入口仍M0本机API无工具文字，CLI/绑定Bot/Node/Computer Use/自动派单学习/完整组织迁移待后续；无GitHub推送、公开下载或生产服务更新，其他并行树与Android/Hub/右栏WIP保留。
