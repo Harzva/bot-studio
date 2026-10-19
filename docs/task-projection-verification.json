@@ -1,0 +1,262 @@
+{
+  "recorded_at": "2026-10-19T17:44:33.663932+08:00",
+  "branch": "codex/openbot-external-gateway",
+  "codex_base_commit": "1b67f9940526f3c733cd4c91148e19704adfce56",
+  "pre_commit_head": "1b67f9940526f3c733cd4c91148e19704adfce56",
+  "source_sha256": {
+    "main.js": "b729beaffba8ad053bb1e0f0847f5317d9efff4793867cdfc296a30be40d1ec4",
+    "preload.js": "dd3e77a7f63002b89e5f503a28d37e06c7d96f4e3e235a8a6e2f3b41b0b33dd4",
+    "renderer/index.html": "af8e38dbfb90facfd27c7e1e491d446365eee40017de64ab4de75a7e67f32ed0",
+    "src/remote-task-projection.js": "49db010e025d30c8bbd3159f368ad703887943ac42502804acec2262ef92cfc1",
+    "src/remote-execution.js": "df03123b7af58ceab1eedbbfa411d639ccfc2c2a436bad3938fff67bb26e6011",
+    "test/remote-task-projection.test.js": "b0cf7bebd099ab97670e085154c6e290609d948318ef9838034c028f62ff62ff",
+    "test/main-task-projection.test.js": "fe2a2b47793a946bf84ca19767cc14e62e0587cebf7111f837aa6a1b270adc7e",
+    "test/renderer-task-snapshot.test.js": "695fd608fab5b43f9a9c952b5a276f74ee925e92765f7a7d56f7422d8b5da5c9",
+    "test/task-projection-renderer.e2e.js": "5f04b70b6b8361a8946031f0971b2ebddd0e3fe170b38ee64d1b64c79e8cb99b",
+    "test/main-permission-save.test.js": "7d440dd01fe0bc39347157c98adc84b974f2fd4f0d1d6cb8ff01cc223b2c83f7",
+    "test/remote-execution.test.js": "3cd516b727c6172a3269b056bce04e7e20dd8a7c793aca19d752acaa0d095bbd",
+    "test/task-results.e2e.js": "b1c958e9355020c573281cf2235af4ff4f9debd3ed597f593701f1b3e7dba92b",
+    "package.json": "2f0754db8bc9bb4e860fe3211bbacf74b4431a497d4eff5ac879b89dba0ae226",
+    "cloud-resources/npm-package.json": "2f0754db8bc9bb4e860fe3211bbacf74b4431a497d4eff5ac879b89dba0ae226"
+  },
+  "checks": [
+    {
+      "check": "core-final",
+      "command": [
+        "npm",
+        "test"
+      ],
+      "exitCode": 0,
+      "durationSeconds": 42.692,
+      "passed": 928,
+      "failed": 0
+    },
+    {
+      "check": "projection-final",
+      "command": [
+        "npm",
+        "run",
+        "test:task-projection"
+      ],
+      "exitCode": 0,
+      "durationSeconds": 0.614,
+      "passed": 18,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "check": "remote",
+      "command": [
+        "node",
+        "test/remote-execution.test.js"
+      ],
+      "exitCode": 0,
+      "durationSeconds": 0.163,
+      "passed": 35,
+      "failed": 0
+    },
+    {
+      "check": "renderer-final",
+      "command": [
+        "npm",
+        "run",
+        "test:task-projection-renderer"
+      ],
+      "exitCode": 0,
+      "durationSeconds": 7.562,
+      "passed": 7,
+      "failed": 0
+    },
+    {
+      "check": "task-results-final",
+      "command": [
+        "npm",
+        "run",
+        "test:task-results"
+      ],
+      "exitCode": 0,
+      "durationSeconds": 14.62,
+      "passed": 8,
+      "failed": 0
+    },
+    {
+      "check": "permissions",
+      "command": [
+        "npm",
+        "run",
+        "test:bot-permissions"
+      ],
+      "exitCode": 0,
+      "durationSeconds": 0.942,
+      "passed": 40,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "check": "recovery",
+      "command": [
+        "npm",
+        "run",
+        "test:execution-recovery"
+      ],
+      "exitCode": 0,
+      "durationSeconds": 13.013,
+      "passed": 18,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "check": "lifecycle",
+      "command": [
+        "npm",
+        "run",
+        "test:node-lifecycle"
+      ],
+      "exitCode": 0,
+      "durationSeconds": 9.04,
+      "passed": 23,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "check": "resources",
+      "command": [
+        "npm",
+        "run",
+        "test:screen-resources"
+      ],
+      "exitCode": 0,
+      "durationSeconds": 5.56,
+      "passed": 43,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "check": "integrations",
+      "command": [
+        "npm",
+        "run",
+        "test:integrations"
+      ],
+      "exitCode": 0,
+      "durationSeconds": 8.725,
+      "passed": 50,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "check": "cloud-final",
+      "command": [
+        "npm",
+        "run",
+        "test:cloud-onboarding"
+      ],
+      "exitCode": 0,
+      "durationSeconds": 1.367,
+      "passed": 15,
+      "failed": 0,
+      "skipped": 0,
+      "additionalPythonInstallerChecks": 6
+    }
+  ],
+  "counts_are_not_additive": true,
+  "count_notes": [
+    "Core928 includes remote client35; projection18 = pure view11 + actual main3 + actual renderer source VM4. The seven new Electron checks use real source main/preload/DOM with a controlled loopback Node API, not real remote task execution. Repeated runs are not added.",
+    "Permissions40 includes two new binding-commit acknowledgement regressions. Existing permission-renderer5 also passed before the final binding acknowledgement addition; it is not included in the final counts."
+  ],
+  "renderer_result": {
+    "passed": 7,
+    "failed": 0,
+    "appClosed": true,
+    "temporaryProfileRemoved": true,
+    "paidModels": false,
+    "realTaskExecution": false,
+    "realBrowserScreens": false,
+    "fixture": "real source Electron/preload/IPC/DOM with controlled loopback Node API",
+    "taskQueries": 3,
+    "localTaskFilesystemNotifications": 0,
+    "remoteTaskWrites": 0,
+    "checks": [
+      {
+        "name": "isolated source App starts with one retained local task and no model key",
+        "ok": true
+      },
+      {
+        "name": "authenticated Node snapshot restores a read-only card through main, preload and DOM",
+        "ok": true
+      },
+      {
+        "name": "both task surfaces omit stop controls and real IPC rejects cancel and reveal",
+        "ok": true
+      },
+      {
+        "name": "task metadata triggers a full read; completion changes the view without delivering a result",
+        "ok": true
+      },
+      {
+        "name": "an empty remote snapshot removes old cards while preserving the local task",
+        "ok": true
+      },
+      {
+        "name": "disconnect clears only the remote view and never removes local task state",
+        "ok": true
+      },
+      {
+        "name": "binding changes discard the previous host without task writes, model calls or browser allocation",
+        "ok": true
+      }
+    ]
+  },
+  "task_results_result": {
+    "passed": 8,
+    "failed": 0,
+    "scope": "real isolated source Electron + native IPC + owned CLI fixture subprocesses + scoped native Store fault injection; no real model/provider",
+    "raw_receipt": "task-results-final/task-results-receipt.json"
+  },
+  "independent_review": "Bounded read-only review found no reproducible P1/P2 in projection scope, epoch/binding guards, data whitelist, readonly action guards or no-Board-write contract. Real Electron separately found a binding-save invalidation gap, fixed before final verification.",
+  "initial_failures_and_corrections": [
+    {
+      "check": "new Electron fixture first agent run",
+      "result": "1 check then fixture error",
+      "correction": "Renderer is inside an IIFE, so taskCache is not page-global. Removed the invalid access assumption and asserted actual public IPC/DOM; no production hook. VM races are tested separately."
+    },
+    {
+      "check": "new Electron binding-save check",
+      "result": "first6 checks passed; binding DOM clear timed out",
+      "correction": "Committed Node binding changes now clear projection and send task:snapshot + state:changed. Failed writes do neither. Final Electron7/7 and permission40/40."
+    },
+    {
+      "check": "existing task result acceptance",
+      "result": "1/8 passed; task-title fill timeout",
+      "raw_log": "task-results.log",
+      "correction": "The existing optional task-name group is collapsed. Test now clicks its actual summary before filling; all original real dispatch/result assertions retained. Final8/8."
+    },
+    {
+      "check": "toolchain environment",
+      "result": "Two validation launch attempts stopped with Xcode license exit69 before test runner",
+      "correction": "Used installed CLT through process-only DEVELOPER_DIR=/Library/Developer/CommandLineTools; no global selection or license change. Final check logs use that override."
+    }
+  ],
+  "package_resources": {
+    "npm_metadata_matches_source": true,
+    "lockfiles_match": true,
+    "version_or_dependency_change": false
+  },
+  "environment": {
+    "node_cli": "v22.22.3",
+    "git": "git version 2.39.2 (Apple Git-143)",
+    "developer_dir_override": "/Library/Developer/CommandLineTools"
+  },
+  "paid_model_calls": 0,
+  "production_or_installed_app_changed": false,
+  "limits": [
+    "Only explicitly host-bound Node Bots are projected; unbound legacy Bots are not silently authorized.",
+    "Existing local proxies retain their original lifecycle/result polling; snapshots do not rewrite their Board status.",
+    "Unmatched remote cards are readonly; use the original task entry point for cancellation or full result access.",
+    "At most the latest500 unique remote records are displayed, with task:list.remoteTruncated; full task history remains at the Node.",
+    "No new Hub/Android adapter, account sync, runtime/version unification, production rollout or packaged App upgrade.",
+    "No real cloud/phone task, real browser task, physical sleep or long-running acceptance in this slice.",
+    "WorkBuddy owns concurrent Android UI/source/test/WORKLOG work; only this slice's own log entry is staged if those changes remain uncommitted."
+  ],
+  "raw_logs": "Git-external sibling external-gateway-evidence/task-projection-20261019-08/"
+}

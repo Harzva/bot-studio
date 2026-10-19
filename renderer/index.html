@@ -3979,8 +3979,15 @@ var taskListVersion = Object.create(null); // 每个 bot 的快照版本，晚�
 var taskAllListVersion = 0; // 全组织快照版本；用于关系图与已删除 Bot 的保留任务
 var taskMutationSeq = 0; // task:update / 本地派单的顺序，保护快照不覆盖实时结果
 var taskMutationAt = Object.create(null); // taskId -> 最近一次实时变更序号
+var taskSnapshotEpoch = 0; // 连接快照替换时，同时废弃所有旧 Bot / 全局请求
 
 function taskActive(t){ return t && (t.status === 'queued' || t.status === 'running'); }
+
+function taskViewBelongs(task){
+  if (!task || task.readOnly !== true) return true;
+  var bot = botById(task.botId);
+  return !!bot && bot.executionLocation === 'node' && bot.nodeHostId === task.hostId;
+}
 
 function queuedApprovalTaskId(req){
   if (!req) return '';
@@ -4048,7 +4055,7 @@ function taskSummaryLabel(t){
 }
 
 function recordTask(task, markMutation){
-  if (!task || !task.id) return null;
+  if (!task || !task.id || !taskViewBelongs(task)) return null;
   var next = Object.assign({}, task);
   var index = -1;
   for (var i = 0; i < taskCache.length; i++){
@@ -4069,11 +4076,12 @@ function loadTasks(botId){
   var version = (taskListVersion[id] || 0) + 1;
   taskListVersion[id] = version;
   var snapshotSeq = taskMutationSeq;
+  var snapshotEpoch = taskSnapshotEpoch;
   var request;
   try { request = bridge.listTasks(id); }
   catch (e){ return Promise.resolve([]); }
   return Promise.resolve(request).then(function(r){
-    if (!r || !r.ok || taskListVersion[id] !== version) return [];
+    if (!r || !r.ok || taskListVersion[id] !== version || taskSnapshotEpoch !== snapshotEpoch) return [];
     var items = Array.isArray(r.tasks) ? r.tasks : [];
     var incoming = Object.create(null);
     items.forEach(function(item){
@@ -4098,6 +4106,7 @@ function loadTasks(botId){
 }
 
 function refreshTaskStrip(){
+  taskCache = taskCache.filter(taskViewBelongs);
   syncBrainActivity();
   var el = $('#task-strip');
   if (!el) return;
@@ -4122,12 +4131,13 @@ function refreshTaskStrip(){
       + '<span class="ti-dot"></span>'
       + '<div class="ti-main"><div class="ti-title">'+esc(t.title || t.id)+'</div>'
       + '<div class="ti-sub">'+esc(taskMetaLabel(t, ownerLabel || '执行层'))+' · 一次性调用</div></div>'
-      + '<button class="btn tiny" data-task-cancel="'+esc(t.id)+'">停</button>'
+      + (t.readOnly === true ? '' : '<button class="btn tiny" data-task-cancel="'+esc(t.id)+'">停</button>')
       + '</div>';
   }).join('');
   Array.prototype.forEach.call(el.querySelectorAll('[data-task-cancel]'), function(btn){
     btn.addEventListener('click', function(){
       if (!bridge || !bridge.cancelTask) return;
+      if (taskCache.some(function(task){ return task.id === btn.dataset.taskCancel && task.readOnly === true; })) return;
       btn.disabled = true;
       bridge.cancelTask(btn.dataset.taskCancel).then(function(r){
         if (!r || !r.ok) toast((r && r.message) || '取消失败');
@@ -4288,6 +4298,17 @@ function onTaskUpdate(p){
   } else renderSidebar();
   renderOrgDrawer();
   refreshPresence();
+}
+
+// Snapshot invalidation is display-only. Never merge transcript, files or
+// memory through onTaskUpdate, or preserve another connection's remote cards.
+function onTaskSnapshot(){
+  taskSnapshotEpoch += 1;
+  taskCache = taskCache.filter(function(task){ return task.readOnly !== true; });
+  refreshTaskStrip();
+  renderOrgDrawer();
+  refreshPresence();
+  loadOrgTasks();
 }
 
 /* ---------- 云上节点 / 共享仓库 / 配置包 ---------- */
@@ -5448,6 +5469,8 @@ function applyRemoteState(next){
   var previousLayout = state.boardLayout;
   var previousCanvas = state.boardCanvas;
   applySnapshot(next);
+  taskSnapshotEpoch += 1;
+  taskCache = taskCache.filter(taskViewBelongs);
   // Runtime pushes carry conversations, not authority to overwrite an editor draft.
   state.boardDrafts = normalizeBoardDrafts(previousDrafts);
   state.boardLayout = previousLayout;
@@ -5457,6 +5480,7 @@ function applyRemoteState(next){
   if (next.configOpen == null) state.configOpen = previousConfigOpen;
   if (next.orgMinimal == null) state.orgMinimal = previousOrgMinimal;
   renderAll();
+  loadOrgTasks();
 }
 
 function openOrgDrawer(){
@@ -5508,6 +5532,7 @@ function restoreOrgDrawerView(body, snapshot){
   body.scrollTop = snapshot.scrollTop;
 }
 function renderOrgDrawer(){
+  taskCache = taskCache.filter(taskViewBelongs);
   var drawer = $('#org-drawer');
   var body = $('#org-body');
   if (!drawer || drawer.classList.contains('hidden') || !body) return;
@@ -5539,7 +5564,7 @@ function renderOrgDrawer(){
         ? ' data-task-open="'+esc(t.botId || '')+'"'
         : ' disabled aria-disabled="true" title="原 Bot 不在当前列表"';
       var openLabel = sourceBot ? '打开会话' : '原 Bot 不在当前列表';
-      var cancelButton = taskActive(t) && bridge && bridge.cancelTask
+      var cancelButton = taskActive(t) && t.readOnly !== true && bridge && bridge.cancelTask
         ? '<button type="button" class="org-task-open" data-task-cancel-drawer="'+esc(t.id)+'">停止</button>'
         : '';
       return '<div class="org-row org-task-row" data-task-id="'+esc(t.id)+'">'
@@ -5631,6 +5656,7 @@ function renderOrgDrawer(){
   Array.prototype.forEach.call(body.querySelectorAll('[data-task-cancel-drawer]'), function(button){
     button.addEventListener('click', function(){
       if (!bridge || !bridge.cancelTask) return;
+      if (taskCache.some(function(task){ return task.id === button.dataset.taskCancelDrawer && task.readOnly === true; })) return;
       button.disabled = true;
       Promise.resolve(bridge.cancelTask(button.dataset.taskCancelDrawer)).then(function(r){
         if (!r || !r.ok) toast((r && r.message) || '取消失败');
@@ -5683,11 +5709,12 @@ function loadOrgTasks(){
   if (!bridge || !bridge.listTasks) return;
   var version = ++taskAllListVersion;
   var snapshotSeq = taskMutationSeq;
+  var snapshotEpoch = taskSnapshotEpoch;
   var request;
   try { request = bridge.listTasks(); }
   catch (e){ return; }
   Promise.resolve(request).then(function(r){
-    if (!r || !r.ok || taskAllListVersion !== version) return;
+    if (!r || !r.ok || taskAllListVersion !== version || taskSnapshotEpoch !== snapshotEpoch) return;
     var items = Array.isArray(r.tasks) ? r.tasks : [];
     var incoming = Object.create(null);
     items.forEach(function(item){
@@ -5810,6 +5837,7 @@ function wireBridge(){
   if (bridge.onTaskUpdate){
     bridge.onTaskUpdate(function(p){ onTaskUpdate(p); });
   }
+  if (bridge.onTaskSnapshot) bridge.onTaskSnapshot(onTaskSnapshot);
   // 渠道运行时事件：状态变化 / 有消息进出
   if (bridge.onChannelStatus){
     bridge.onChannelStatus(function(s){

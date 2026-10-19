@@ -194,6 +194,7 @@ async function run() {
         if (req.method === 'GET' && url.pathname.endsWith('/events')) return reply(200, { ok: true, cursor: 1,
           events: Number(url.searchParams.get('after')) < 1 ? [{ channel: 'tool:approval', payload: approval }] : [],
           approvals: pending ? [approval] : [] });
+        if (req.method === 'GET' && url.pathname.endsWith('/tasks')) return reply(200, { ok: true, tasks: [] });
         if (req.method === 'POST' && url.pathname.endsWith('/approvals')) {
           assert.deepStrictEqual(body, { sessionId: approval.sessionId, id: approval.id, decision: 'approve' });
           pending = false; return reply(200, { ok: true });
@@ -394,6 +395,122 @@ async function run() {
     const task = f.forwarded.find(event => event.channel === 'execution:reset').payload.tasks[0];
     assert.strictEqual(task.id, 'colliding_remote_id'); assert.strictEqual(task.remoteTaskId, 'colliding_remote_id');
     assert.strictEqual(task.sourceTaskId, undefined); assert.strictEqual(f.count(), 0);
+  });
+  await check('首次连接只读恢复当前任务并携带连接epoch，未变更时不重复查询', async f => {
+    bindExternalNode(f); let reads = 0;
+    f.client.executionTasks = async () => { reads++; return { ok: true, tasks: [
+      { id: 'restored_task', botId: f.bot.id, hostId: f.host.id, status: 'running', output: 'current task text' },
+      { id: 'foreign_task', botId: f.bot.id, hostId: 'local_other', status: 'done' },
+      { id: 'unknown_bot_task', botId: 'unknown', hostId: f.host.id, status: 'done' }
+    ] }; };
+    const status = await f.bridge.connect();
+    assert(Number.isSafeInteger(status.epoch) && status.epoch > 0);
+    const snapshot = f.forwarded.find(event => event.channel === 'execution:tasks').payload;
+    assert.strictEqual(snapshot.epoch, status.epoch); assert.strictEqual(snapshot.hostId, f.host.id);
+    assert.strictEqual(snapshot.cursor, 20); assert.deepStrictEqual(snapshot.tasks.map(task => task.id), ['restored_task']);
+    assert.strictEqual(snapshot.tasks[0].remoteTaskId, 'restored_task');
+    await f.bridge._poll(); assert.strictEqual(reads, 1);
+    assert.strictEqual(f.count(), 0); assert.strictEqual(f.calls.length, 0);
+  });
+  await check('一批任务metadata只触发一次完整读取，不伪造结果或清有效审批', async f => {
+    bindExternalNode(f); let reads = 0;
+    f.client.executionTasks = async () => { reads++; return { ok: true, tasks: [
+      { id: 'actual_task', botId: f.bot.id, hostId: f.host.id, status: 'running', output: 'authoritative endpoint result' }
+    ] }; };
+    await f.bridge.connect(); f.forwarded.length = 0;
+    const approval = externalApproval(f, { id: 'still_valid_approval' });
+    f.bridge.approvals.set(approval.id, approval);
+    f.events.push(...[1, 2, 3].map(index => ({ channel: 'task:update', payload: { task: {
+      id: 'metadata_only_' + index, botId: f.bot.id, hostId: f.host.id, status: 'done', output: 'forged metadata result'
+    } } })));
+    await f.bridge._poll();
+    assert.strictEqual(reads, 2, 'one additional GET for the batch');
+    const snapshots = f.forwarded.filter(event => event.channel === 'execution:tasks');
+    assert.strictEqual(snapshots.length, 1);
+    assert.strictEqual(snapshots[0].payload.tasks[0].output, 'authoritative endpoint result');
+    assert.deepStrictEqual(snapshots[0].payload.tasks.map(task => task.id), ['actual_task']);
+    assert.strictEqual(f.bridge.approvals.get(approval.id), approval);
+    assert.strictEqual(f.forwarded.some(event => event.channel === 'task:update' || event.payload.type === 'approval-resolved'), false);
+    assert.strictEqual(f.count(), 0); assert.strictEqual(f.calls.length, 0);
+  });
+  await check('无任务事件的旧节点以有界间隔刷新，空列表也替换旧视图', async f => {
+    bindExternalNode(f); let reads = 0;
+    f.client.executionTasks = async () => ({ ok: true, tasks: ++reads === 1 ? [
+      { id: 'gone_task', botId: f.bot.id, hostId: f.host.id, status: 'done' }
+    ] : [] });
+    await f.bridge.connect(); await f.bridge._poll(); assert.strictEqual(reads, 1);
+    f.bridge.connection.taskSnapshotAt -= 15001;
+    await f.bridge._poll(); assert.strictEqual(reads, 2);
+    const snapshots = f.forwarded.filter(event => event.channel === 'execution:tasks');
+    assert.strictEqual(snapshots.length, 2); assert.deepStrictEqual(snapshots[1].payload.tasks, []);
+    assert.strictEqual(f.count(), 0); assert.strictEqual(f.calls.length, 0);
+  });
+  await check('历史reset自带任务时不重复读取任务接口，仍清理过期审批', async f => {
+    bindExternalNode(f); let reads = 0;
+    f.client.executionTasks = async () => { reads++; throw Error('must reuse the embedded snapshot'); };
+    f.client.executionEvents = async () => ({ ok: true, cursor: 44, reset: true, events: [], approvals: [],
+      snapshot: { cursor: 44, tasks: [{ id: 'embedded_task', botId: f.bot.id, hostId: f.host.id, status: 'done' }], screens: [] } });
+    await f.bridge.connect();
+    const reset = f.forwarded.find(event => event.channel === 'execution:reset').payload;
+    assert.strictEqual(reads, 0); assert.strictEqual(reset.epoch, f.bridge.status().epoch);
+    assert.deepStrictEqual(reset.tasks.map(task => task.id), ['embedded_task']);
+    assert.strictEqual(f.forwarded.some(event => event.channel === 'execution:tasks'), false);
+    assert.strictEqual(f.count(), 0);
+  });
+  await check('普通任务读取迟到时令牌改变则拒绝旧数据，未发布任务快照', async f => {
+    bindExternalNode(f); await f.bridge.connect();
+    let finish;
+    f.client.executionTasks = () => new Promise(resolve => { finish = resolve; });
+    const pending = f.bridge._poll(); await new Promise(resolve => setImmediate(resolve));
+    f.client.token = 'rotated_during_task_read';
+    finish({ ok: true, tasks: [{ id: 'stale_task', botId: f.bot.id, hostId: f.host.id, status: 'done' }] });
+    await assert.rejects(pending, error => error.code === 'REMOTE_DISCONNECTED');
+    assert.strictEqual(f.forwarded.length, 0); assert.strictEqual(f.count(), 0);
+  });
+  await check('普通任务读取后重新核对当前Bot绑定，重绑定的旧数据不进入视图', async f => {
+    bindExternalNode(f); await f.bridge.connect();
+    let finish;
+    f.client.executionTasks = () => new Promise(resolve => { finish = resolve; });
+    const pending = f.bridge._poll(); await new Promise(resolve => setImmediate(resolve));
+    f.bridge.getBotHost = () => 'local_rebound_host';
+    finish({ ok: true, tasks: [{ id: 'rebound_task', botId: f.bot.id, hostId: f.host.id, status: 'done', output: 'old host text' }] });
+    await pending;
+    const snapshot = f.forwarded.find(event => event.channel === 'execution:tasks').payload;
+    assert.deepStrictEqual(snapshot.tasks, []); assert.strictEqual(f.count(), 0); assert.strictEqual(f.calls.length, 0);
+  });
+  await check('旧读取不阻塞重连首次快照，旧finally也不能解除新连接的轮询锁', async f => {
+    bindExternalNode(f); await f.bridge.connect();
+    let finishOld;
+    f.client.executionTasks = () => new Promise(resolve => { finishOld = resolve; });
+    const oldPoll = f.bridge._poll(); await new Promise(resolve => setImmediate(resolve));
+    const oldEpoch = f.bridge.status().epoch;
+    let newReads = 0;
+    f.client.executionTasks = async () => { newReads++; return { ok: true, tasks: [
+      { id: 'new_connection_task', botId: f.bot.id, hostId: f.host.id, status: 'running' }
+    ] }; };
+    await f.bridge.connect();
+    assert.strictEqual(newReads, 1, 'new connection bootstraps while old read is unresolved');
+    const current = f.bridge.connection; assert(current.epoch > oldEpoch);
+    let finishNew;
+    f.client.executionTasks = () => new Promise(resolve => { newReads++; finishNew = resolve; });
+    f.events.push({ channel: 'task:update', payload: { task: { id: 'metadata' } } });
+    const newPoll = f.bridge._poll(); await new Promise(resolve => setImmediate(resolve));
+    finishOld({ ok: true, tasks: [{ id: 'old_connection_task', botId: f.bot.id, hostId: f.host.id, status: 'done' }] });
+    await assert.rejects(oldPoll, error => error.code === 'REMOTE_TARGET_MISMATCH');
+    assert.strictEqual(f.bridge.busy, current);
+    await f.bridge._poll(); assert.strictEqual(newReads, 2, 'new in-flight poll remains deduplicated');
+    finishNew({ ok: true, tasks: [] }); await newPoll;
+    assert.strictEqual(f.bridge.busy, null);
+    const tasks = f.forwarded.filter(event => event.channel === 'execution:tasks');
+    assert(tasks.every(event => event.payload.epoch === current.epoch));
+    assert.strictEqual(tasks.some(event => event.payload.tasks.some(task => task.id === 'old_connection_task')), false);
+    assert.strictEqual(f.count(), 0); assert.strictEqual(f.calls.length, 0);
+  });
+  await check('普通任务读取返回残缺列表时拒绝，不把残缺值当成空快照', async f => {
+    bindExternalNode(f); await f.bridge.connect();
+    f.client.executionTasks = async () => ({ ok: true });
+    await assert.rejects(f.bridge._poll(), error => error.code === 'REMOTE_SNAPSHOT_REQUIRED');
+    assert.strictEqual(f.forwarded.length, 0); assert.strictEqual(f.count(), 0);
   });
   return results;
 }

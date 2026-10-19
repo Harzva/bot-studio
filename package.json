@@ -52,7 +52,9 @@
     "android:connect": "node scripts/android-preview-connect.mjs",
     "android:build": "node integrations/android-preview/build.mjs",
     "test:screen-resources": "node --test test/screen-resources.test.js test/node-browser-close.test.js test/screen-runtime-resources.test.js",
-    "test:screen-resources-browser": "node test/screen-resources-browser.e2e.js"
+    "test:screen-resources-browser": "node test/screen-resources-browser.e2e.js",
+    "test:task-projection": "node --test test/remote-task-projection.test.js test/main-task-projection.test.js test/renderer-task-snapshot.test.js",
+    "test:task-projection-renderer": "node test/task-projection-renderer.e2e.js"
   },
   "devDependencies": {
     "@electron/packager": "^20.3.0",

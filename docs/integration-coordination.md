@@ -223,3 +223,23 @@ ANDROID-01（待 WorkBuddy认领）：真机资源现在可用，先确认ADB状
 - 所有权收尾：池/Driver、Node关闭、main/Node/DesktopTools接线、配置、资源/Chrome/runtime测试；根补actual-main VM注入与test/desktop-tools.test.js异步入队等待。版本/依赖不变，打包npm元数据同步。
 - WorkBuddy Android提交17cf1d9/9a7775b/17f2144完整保留；Android/右侧栏/renderer/preload/Hub WIP未改，未升级安装App/云端、未调用付费模型、未重启预览。LAN预览此前已停止，本轮未声称在线或完成LAN模型交办。
 - 下一棒：execution:reset只读任务快照消费与单一运行版本归属；不以Board.load/enqueue/finish更新客户端视图。另需后续容器执行器、跨主机配额、独立登录态政策和高级快捷配置。WorkBuddy继续独占Android UI，不复制资源预算权威。
+
+
+## 2026-10-19：桌面远程任务快照接线（Codex执行中，TASK-PROJECTION-20261019）
+
+- 用户继续授权优化与日志交接。基线1b67f99，工作树初始干净。本轮只补连接级只读任务视图，不统一安装App/生产Node版本，不触及Hub WIP/Android或部署。
+- 所有权：task_projection_impl独占新src/remote-task-projection.js与单测；remote_tasks_refresh_impl独占src/remote-execution.js与test/remote-execution.test.js；根负责main.js、preload.js、renderer/index.html任务数据订阅/操作保护（不改CSS/布局/右侧栏）、实际main/renderer接线与Electron验收、package元数据及日志。
+- 复用RemoteExecution、task:list、原taskCache/loadTasks/loadOrgTasks、现有请求代次及任务卡片。Node task:update仅触发只读重取，不把持久metadata当完整结果；正常刷新不能清有效审批。
+- 快照不进Board，不load/enqueue/finish，不deliverTaskResult，不补写消息/文件/记忆。既有本机代理保留原生命周期与结果轮询；未知远程任务只读展示，同host/bot/remoteTaskId或requestId去重，显式host+Bot绑定、连接epoch和迟到请求校验。断开/改绑定清旧远程视图，旧审批不复活。
+- renderer仅数据接线：共享快照代次废弃旧Bot/全局请求，host快照触发全局只读reload；只读任务不出现可操作停止按钮，主进程也拒绝cancel/reveal。WorkBuddy继续独占Android与右侧栏设计。
+
+
+## 2026-10-19：桌面远程任务只读投影完成（Codex，TASK-PROJECTION-20261019）
+
+- 完成host级reset→main连接投影→task:list→preload失效通知→renderer快照重读；首次/批任务元数据/15秒兜底均重取权威列表，不拿事件metadata拼结果。正常刷新保留有效审批，旧连接与旧renderer请求有双epoch保护，busy按连接归属。
+- 远程未知任务仅只读显示，已有本机代理去重且保留原生命周期/结果轮询；不Board.load/enqueue/finish、不deliverTaskResult、不因快照派单/取消/重发或补写消息文件记忆。严格当前host+显式Bot绑定；最多500条显示，截断标志可查。
+- 真实Electron发现并修复saveState改节点绑定未即时清卡的P2：成功提交才clear/push，写失败不确认。renderer按钮、旧handler、main cancel/reveal三层只读保护。独立审查复核提交后通知语义，无新P1/P2。
+- 最终：core928/928、projection/main/源码VM18/18、remote35（core内）、真实Electron投影7/7、原生任务结果/取消/重启8/8、permissions40、recovery18、lifecycle23、resources43、integrations50、cloud15+6。不相加；新Electron是受控loopback Node API，VM是独立夹具，无真实云任务/手机/ComputerUse验收。
+- 契约/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/external-gateway/docs/task-projection.md；回执docs/task-projection-verification.json；WORKLOG最新TASK-PROJECTION-20261019。原始证据同级external-gateway-evidence/task-projection-20261019-08/。
+- 所有权：根main/preload/renderer任务数据接线与只读操作条件、main-permission-save两项及task-results折叠组测试修复；子Agent纯投影、远程刷新、独立Electron新测试。未改右侧栏布局/CSS、Android/Hub WIP、生产或安装App；本地版本仍0.9.2候选，无依赖升级。
+- WorkBuddy的Android源/测试/验收JSON/WORKLOG未提交追加保留，若仍有WIP，根只暂存自己日志段，不打包他人修改。下一棒先做实际运行版本/构建/主Bot归属可见性，账号/运行时统一、容器/跨机配额另验。

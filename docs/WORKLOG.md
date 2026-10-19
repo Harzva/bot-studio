@@ -584,3 +584,80 @@ status 不续 pin、实际 Node submit 后模型等待/压力防回收、取消�
 - WorkBuddy继续独占Android/手机UI；只读资源统计可从现有driver描述取得，
   不另造配额权威，也不要默认展开工具明细。真机/LAN真实模型交办、物理合盖、
   云端长跑和安装版升级均需独立实测；既有LAN预览此前已停止，本轮未重启。
+
+
+## 2026-10-19：桌面远程任务只读投影完成（Codex，TASK-PROJECTION-20261019）
+
+基线1b67f99。源码版本仍为0.9.2未发布候选，本轮完成重连任务显示闭环；
+不更新安装版/生产节点，不上传GitHub。WorkBuddy同时进行的Android源、测试、
+验收JSON及WORKLOG追加均保留，不纳入本轮提交。
+
+### 实现与责任边界
+
+- 新RemoteTaskProjection与TaskBoard分离。明确核对当前host、连接epoch、
+  唯一Bot身份、executionLocation=node和nodeHostId。绑定或连接变化后不读
+  原远程视图；显示ID按host+Bot+Node任务派生，避免覆盖本机任务。
+- main接收原先被Bot级转发guard丢弃的host级execution:reset，
+  task:list合并只读远程卡片。已有本机代理通过同host/Bot的remoteTaskId或
+  requestId去重，保留原状态、取消路径与结果轮询，不通过快照改写Board。
+- RemoteExecution首次连接恢复列表；一批task:update元数据只作失效提示，
+  最多重新GET完整tasks一次；旧节点约15秒回查。正常execution:tasks不清
+  有效审批，历史reset仍沿原规则清旧审批/对账屏幕。
+- 每次异步读取后复核连接/凭据与当时绑定。轮询busy由connection对象持有，
+  旧请求不阻塞新连接bootstrap，旧finally不能解除新连接的锁。
+- 新preload.onTaskSnapshot只订阅task:snapshot失效通知。renderer沿原
+  loadTasks/loadOrgTasks刷新；共享taskSnapshotEpoch拒绝reset前的Bot/全局
+  迟到响应，保留实时任务更新序号，防止旧快照覆盖已交付结果。
+- 未匹配本机代理的Node任务为readOnly；进度条与组织任务列表均不提供停止，
+  旧按钮处理器及main cancel/reveal再次拒绝。显示白名单不含完整output、
+  prompt、远程路径、附件、审批参数或凭据；preview最多400字符。
+- 最多保留最新500条唯一远程视图，task:list.remoteTruncated明示截断；
+  不删除Node权威历史。断开时立即移除只读卡片，本机任务保留。
+- 所有快照仅供展示：不Board.load/enqueue/finish、不deliverTaskResult、
+  不自动提交、取消或重发任务，不追加会话/文件/记忆；现有连接前的安全取消
+  对账仍沿既有机制，不属于快照读取副作用。右侧栏布局、CSS及Android未改。
+
+### 实测与修复
+
+| 检查 | 最终结果 |
+| --- | --- |
+| 普通npm test核心 | 928/928（含remote35） |
+| 投影11 + 实际main3 + renderer源码VM竞态4 | 18/18 |
+| 真实源码Electron/preload/IPC/DOM + 回环受控NodeAPI | 7/7 |
+| 原生任务结果、取消、真实文件/Store故障与冷启动恢复 | 8/8 |
+| 权限保存/快照/Fleet | 40/40（新增绑定提交2项） |
+| 恢复 / 生命周期 / 屏幕资源 / 外部入口 | 18/18、23/23、43/43、50/50 |
+| 云安装器 | Node15/15、Python6/6 |
+
+不把包含或重复运行的检查相加。Electron新投影实测taskQueries=3、
+任务文件系统通知=0、远程任务写=0，App与临时home均清理。这里的节点是受控
+HTTP API夹具；不冒充真实云端任务或Computer Use验收。VM竞态4项明确是源码
+函数夹具，不冒充跨IPC网络竞态。原结果8项则使用真实隔离App/原生IPC/自有
+CLI子进程和限定原生Store故障，无付费模型/账号。
+
+真实E2E发现P2：通过saveState提交nodeHostId变化后，主进程list已过滤旧host，
+界面却未收到绑定确认，等下一poll才清卡。现在成功提交才clear投影并发
+task:snapshot + state:changed；写失败不清/不确认，通知失败仍保留已提交状态。
+最终真实E2E与新增保存回归覆盖该路径，独立只读复核未见保存循环或权限回退。
+首次E2E夹具误把IIFE内taskCache当page全局，已改真实DOM/公开IPC观测，无测试
+后门。原任务结果测试先前未展开“任务名称与附件”就fill，补实际summary点击后
+原8项断言全部通过，未改产品界面迁就测试。
+
+过程中Xcode选择变动使系统git/python启动被许可门拦为exit69；未接受许可或
+改全局设置。仅验证/本地Git进程指定DEVELOPER_DIR为已有CLT，Node CLI保持
+v22.22.3。两次被拦的启动不计作测试通过。
+
+### 文件、证据与下一棒
+
+- 合同：[task-projection.md](task-projection.md)；源SHA、准确命令和边界：
+  [task-projection-verification.json](task-projection-verification.json)。
+  原始日志在Git外同级external-gateway-evidence/task-projection-20261019-08/。
+- task_projection_impl负责纯投影/单测；remote_tasks_refresh_impl负责远程
+  刷新/35项测试；task_projection_e2e负责真实Electron新验收。根负责
+  main/preload/renderer数据接线、保存确认修复、源码竞态与main夹具、
+  任务结果旧夹具修正、打包npm元数据、独立复跑和最终验收。无新增依赖/版本。
+- Android/Hub保持WorkBuddy既有责任与权限边界。普通Hub设备没有新增Node
+  主令牌接口；本轮不声称已合并账号、实例身份或运行版本。
+- 下一小切片优先核对Mac/Node实际版本、构建指纹与主Bot归属，形成可核查的
+  运行版本入口，再独立验收安装候选。云端/手机真实任务、物理休眠、长期运行、
+  跨主机资源总额、每Bot容器及独立登录态策略仍需后续实测/实现。

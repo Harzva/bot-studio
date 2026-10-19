@@ -23,6 +23,7 @@ function fixture() {
     syncChannels() {},
     screenManager: { sessions: new Map() },
     screens: { close(id) { closed.push(id); }, open() { throw Error('must not acquire a resource'); } },
+    remoteTaskProjection: { clear() {} }, remoteExecution: { status: () => ({ epoch: 3 }) },
     sendWorkbench(channel, state) { pushed.push({ channel, state: copy(state) }); }
   };
   context.replaceCurrentState = state => { context.currentState = state; };
@@ -81,6 +82,27 @@ test('unchanged permissions do not push a new renderer state or start resources'
   assert.equal(f.saved[0].bots[1].name, 'edited by user');
   assert.deepEqual(f.pushed, []);
   assert.deepEqual(f.closed, []);
+});
+
+test('a committed Node binding change immediately invalidates readonly cards and acknowledges new state', () => {
+  const f = fixture(), requested = copy(f.context.currentState);
+  let cleared = 0; f.context.remoteTaskProjection.clear = () => cleared++;
+  requested.bots[1].executionLocation = 'node'; requested.bots[1].nodeHostId = 'owned_host';
+  assert.equal(f.save(requested).ok, true);
+  assert.equal(cleared, 1);
+  assert.deepEqual(f.pushed.map(event => event.channel), ['task:snapshot', 'state:changed']);
+  assert.equal(f.pushed[1].state.bots[1].nodeHostId, 'owned_host');
+  assert.equal(f.saved[0].bots[1].nodeHostId, 'owned_host');
+  assert.deepEqual(f.closed, []);
+});
+
+test('failed Node binding save neither invalidates cards nor acknowledges an uncommitted host', () => {
+  const f = fixture(), requested = copy(f.context.currentState);
+  let cleared = 0; f.context.remoteTaskProjection.clear = () => cleared++;
+  requested.bots[1].executionLocation = 'node'; requested.bots[1].nodeHostId = 'owned_host';
+  f.failWrites(); assert.equal(f.save(requested).ok, false);
+  assert.equal(cleared, 0); assert.deepEqual(f.pushed, []);
+  assert.equal(f.context.currentState.bots[1].nodeHostId, undefined);
 });
 
 test('post-commit notification failure keeps stored and in-memory permissions consistent', () => {

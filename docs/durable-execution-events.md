@@ -134,12 +134,19 @@ and [work log](WORKLOG.md).
 separate event-log and two-process recovery tests; run
 `npm run test:execution-recovery` as well when changing this protocol.
 
-The current desktop does not yet consume the `execution:reset` task snapshot.
-Its main-process forwarding guard expects a Bot-specific event, while reset is
-host-scoped; preload has no reset subscription either. Existing task runners
-still query the authoritative task endpoint, and screen updates use their
-existing event path. This slice therefore does not claim that a restarted
-desktop can reconstruct every task card from the new snapshot. Desktop/Hub
-consumers must be implemented in a separately coordinated change, preserving
-host/Bot authorization and applying snapshots without submitting tasks or
-recovering stale approvals.
+The desktop now consumes `execution:reset` and ordinary `execution:tasks`
+snapshots through a connection-scoped read-only projection. The main process
+merges that view into `task:list`; a thin `task:snapshot` invalidation reaches
+preload and the existing renderer cache. A batch of task notifications triggers
+one authoritative list read, with a roughly 15-second fallback for older Nodes.
+Ordinary refreshes preserve live approvals. Both connection epochs and renderer
+request epochs reject late results.
+
+Existing local task proxies retain their own lifecycle, polling and delivery;
+unmatched explicitly bound Node tasks become read-only cards. Neither reading a
+snapshot nor displaying a card loads, enqueues or finishes a TaskBoard entry.
+The view omits full output, prompts, remote paths and authorization data. The
+latest 500 unique remote records are retained, with a truncation flag in the
+list response. See the [desktop projection contract](task-projection.md) and
+[verification receipt](task-projection-verification.json). Hub/mobile consumers
+and runtime identity/version unification remain separate work.

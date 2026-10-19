@@ -8,6 +8,7 @@ const { Secrets } = require('./src/secrets');
 const { ChannelHub } = require('./src/channel-hub');
 const { ScreenManager } = require('./src/screen');
 const { ScreenRunHolds } = require('./src/screen-run-holds');
+const { RemoteTaskProjection } = require('./src/remote-task-projection');
 const { screenResourceOptions } = require('./src/screen-resource-config');
 const { BrowserScreenDriver } = require('./src/screen-driver');
 const { LocalExecutionHost } = require('./src/execution-hosts');
@@ -49,6 +50,7 @@ let hub = null;
 let screens = null;
 let screenManager = null;
 const screenRunHolds = new ScreenRunHolds(() => screens);
+const remoteTaskProjection = new RemoteTaskProjection();
 let executionHost = null;
 let board = null;
 let remoteExecution = null;
@@ -287,6 +289,9 @@ function saveRendererState(incoming) {
   const state = mergeTaskResults(incoming, currentState);
   const refreshPermissions = state.bots.some((bot, index) =>
     ['containerEnabled', 'toolsEnabled', 'permissionRevision'].some(key => bot[key] !== incoming.bots[index][key]));
+  const bindings = value => JSON.stringify(value.bots.filter(bot => bot.executionLocation === 'node')
+    .map(bot => [bot.id, bot.nodeHostId || '']).sort((a, b) => a[0].localeCompare(b[0])));
+  const refreshNodeBindings = bindings(state) !== bindings(currentState);
   // Role changes use the existing explicit main-process action.
   if (state.bots.some(b => b.id === currentState.primaryBotId)) state.primaryBotId = currentState.primaryBotId;
   normalizePrimary(state);
@@ -306,7 +311,11 @@ function saveRendererState(incoming) {
     // A successful tools toggle increments the authoritative revision. Return
     // it through the existing state channel so the next explicit toggle can
     // use that version without a restart or a new renderer subscription.
-    if (refreshPermissions) afterCommit(() => sendWorkbench('state:changed', state));
+    if (refreshNodeBindings) afterCommit(() => {
+      remoteTaskProjection.clear();
+      sendWorkbench('task:snapshot', { epoch: remoteExecution?.status().epoch });
+    });
+    if (refreshPermissions || refreshNodeBindings) afterCommit(() => sendWorkbench('state:changed', state));
     if (notificationFailed) return { ...result, warning: '状态已保存，部分界面或运行状态同步失败，请重新读取当前状态核查' };
   }
   return result;
@@ -528,6 +537,22 @@ async function workbenchScreenList() {
   return [...local, ...currentState.bots.filter(bot => bot.executionLocation === 'node').map(bot => ({ botId: bot.id, remote: true,
     running: false, connected: false, owner: 'human', screenId: '', hostId: '', generation: 0, inputRevision: 0,
     error: '执行节点未连接，请到节点设置中连接' }))];
+}
+
+// Display only: this view cannot restore a runner or deliver a result.
+function workbenchTasks(botId = '') {
+  return remoteTaskProjection.list(board.list().map(tasksLib.publicTask),
+    remoteExecution ? remoteExecution.status() : { connected: false }, currentState, botId);
+}
+
+function updateRemoteTaskProjection(payload) {
+  const status = remoteExecution ? remoteExecution.status() : { connected: false };
+  remoteTaskProjection.replace(payload, status, currentState);
+  sendWorkbench('task:snapshot', { epoch: status.epoch });
+}
+
+function readOnlyRemoteTask(id) {
+  return workbenchTasks().some(task => task.id === id && task.readOnly === true);
 }
 
 function assertScreenTarget(botId, request = {}) {
@@ -1322,13 +1347,20 @@ function registerIpc() {
 
   handle('task:list', (_e, botId) => ({
     ok: true,
-    tasks: board.list(botId ? String(botId) : '').map(tasksLib.publicTask)
+    tasks: workbenchTasks(botId ? String(botId) : ''),
+    remoteTruncated: remoteTaskProjection.truncated
   }));
 
-  handle('task:cancel', (_e, id) => board.cancel(String(id || '')));
+  handle('task:cancel', (_e, id) => {
+    const taskId = String(id || '');
+    if (readOnlyRemoteTask(taskId)) return { ok: false, code: 'REMOTE_TASK_READ_ONLY', message: '这是节点任务的只读视图，请在原入口管理任务' };
+    return board.cancel(taskId);
+  });
 
   handle('task:reveal', (_e, id) => {
-    const t = board.get(String(id || ''));
+    const taskId = String(id || '');
+    if (readOnlyRemoteTask(taskId)) return { ok: false, code: 'REMOTE_TASK_READ_ONLY', message: '节点任务的目录不在本机' };
+    const t = board.get(taskId);
     if (!t) return { ok: false, message: '没有这个任务' };
     try {
       fs.mkdirSync(t.cwd, { recursive: true });
@@ -2369,12 +2401,15 @@ app.whenReady().then(() => {
   board.load(readTasks());
   remoteExecution = new RemoteExecution({ getClient: () => nodeClient(), getBotHost:id=>currentState.bots.find(b=>b.id===id)?.nodeHostId || '', getTasks: () => board.list(), saveTasks: () => board.save(),
     onEvent: (channel, payload) => {
-      if (channel === 'screen:update') {
+      if (channel === 'execution:reset' || channel === 'execution:tasks') {
+        updateRemoteTaskProjection(payload);
+      } else if (channel === 'screen:update') {
         const items = Array.isArray(payload.screens) ? payload.screens : [payload.screen || payload];
         sendWorkbench(channel, { screens: items.filter(item => isNodeBot(item.botId)).map(item => ({ ...item, remote: true })) });
       } else if (isNodeBot(payload.botId)) sendWorkbench(channel, payload);
     },
-    onStatus: status => { sendWorkbench('node:execution-status', status); workbenchScreenList().then(list => sendWorkbench('screen:update', { screens: list })).catch(() => {}); } });
+    onStatus: status => { remoteTaskProjection.clear(); sendWorkbench('task:snapshot', { epoch: status.epoch });
+      sendWorkbench('node:execution-status', status); workbenchScreenList().then(list => sendWorkbench('screen:update', { screens: list })).catch(() => {}); } });
   cloudOnboarding = new CloudOnboarding({root:app.getAppPath(),dir:app.getPath('userData'),config,
     getMaterial:cloudMaterial,getChoices:cloudChoices,onConnect:cloudConnect,
     canReplaceTunnel:()=>!board.list().some(t=>t.executorKind==='remote'&&(['queued','running'].includes(t.status)||t.remoteCancelPending||['sending','unknown'].includes(t.remoteSubmission))),

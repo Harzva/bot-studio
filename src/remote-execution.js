@@ -1,12 +1,14 @@
 'use strict';
 
 const crypto = require('crypto');
+const { performance } = require('perf_hooks');
 const { validateApiExecution, BROWSER_TOOLS } = require('./delegation');
 const { validBotId } = require('./persistence');
 const identity = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(value);
 function fail(message, code = 'REMOTE_EXECUTION_UNAVAILABLE') { throw Object.assign(new Error(message), { code }); }
 function unwrap(result) { if (!result || result.ok !== true) fail(result?.message || '节点没有返回有效结果', result?.code); return result; }
 function connectionKey(client) { return crypto.createHash('sha256').update(JSON.stringify([client.url, client.token])).digest('hex'); }
+const TASK_SNAPSHOT_MS = 15000;
 
 // A proxy pins the node's plan. It never borrows the desktop's API key or
 // descriptor, and a changed connection cannot silently become another host.
@@ -30,12 +32,12 @@ class RemoteExecution {
   constructor({ getClient, getBotHost = () => '', getTasks = () => [], saveTasks = () => {}, onEvent = () => {}, onStatus = () => {}, pollMs = 1500 }) {
     this.getClient = getClient; this.getBotHost = getBotHost; this.onEvent = onEvent; this.onStatus = onStatus; this.pollMs = pollMs;
     this.getTasks = getTasks; this.saveTasks = saveTasks;
-    this.epoch = 0; this.connection = null; this.timer = null; this.busy = false;
+    this.epoch = 0; this.connection = null; this.timer = null; this.busy = null;
     this.proxies = new Map(); this.approvals = new Map(); this.lastError = '';
   }
   status() {
     const c = this.connection;
-    return { ok: true, connected: !!c, host: c?.description.host || null,
+    return { ok: true, connected: !!c, epoch: this.epoch, host: c?.description.host || null,
       bots: c?.description.bots || [], message: c ? '已连接执行节点' : this.lastError || '尚未连接执行节点' };
   }
   _live(descriptor) {
@@ -77,7 +79,7 @@ class RemoteExecution {
     } catch (error) {
       await client.executionClose(opened.sessionId); throw error;
     }
-    this.connection = { client, key: connectionKey(client), description, sessionId: opened.sessionId, cursor: 0, heartbeatAt: 0, epoch };
+    this.connection = { client, key: connectionKey(client), description, sessionId: opened.sessionId, cursor: 0, heartbeatAt: 0, epoch, taskSnapshotAt: null };
     this.lastError = ''; this.onStatus(this.status());
     this.timer = setInterval(() => this._poll().catch(error => { if (this.connection?.epoch === epoch) this._lost(error); }), this.pollMs); this.timer.unref?.();
     try { await this._poll(); } catch (error) { if (this.connection?.epoch === epoch) this._lost(error); throw error; }
@@ -166,31 +168,55 @@ class RemoteExecution {
     }
     return this._nodeExternalApproval(raw, c);
   }
-  _reconcileSnapshot(snapshot, c) {
-    if (!snapshot || !Array.isArray(snapshot.tasks) || !Array.isArray(snapshot.screens)) {
-      fail('节点事件已过期，但未提供完整的当前状态，请重新连接核查', 'REMOTE_SNAPSHOT_REQUIRED');
-    }
-    const belongs = item => item && validBotId(item.botId) && c.description.bots.some(bot => bot.id === item.botId) &&
+  _belongs(item, c) {
+    return item && validBotId(item.botId) && c.description.bots.some(bot => bot.id === item.botId) &&
       (!item.hostId || item.hostId === c.description.host.id) &&
       (!this.getBotHost(item.botId) || this.getBotHost(item.botId) === c.description.host.id);
-    // Missing history never revives an approval. Only the current, authenticated
-    // session's pending list below may create an actionable request again.
-    for (const [id, payload] of this.approvals) this.onEvent('tool:event', { ...payload, id,
-      type: 'approval-resolved', ok: false, reason: '节点事件已重新对账，请以当前授权请求为准' });
-    this.approvals.clear();
-    const tasks = snapshot.tasks.filter(task => belongs(task) && identity(task.id)).map(task => {
+  }
+  _snapshotTasks(tasks, c) {
+    return tasks.filter(task => this._belongs(task, c) && identity(task.id)).map(task => {
       const proxy = this.proxies.get(task.id);
       const linked = proxy && proxy.botId === task.botId && proxy.remoteExecution?.hostId === c.description.host.id &&
         proxy.remoteExecution.connectionKey === c.key;
       return { ...(linked ? this._map({ ...task, taskId: task.id, sourceTaskId: task.id }) : { ...task, remote: true }),
         id: linked ? proxy.id : task.id, remoteTaskId: task.id };
     });
-    this.onEvent('execution:reset', { remote: true, hostId: c.description.host.id, cursor: snapshot.cursor, tasks });
-    this.onEvent('screen:update', { screens: snapshot.screens.filter(belongs).map(screen => ({ ...screen, remote: true })) });
+  }
+  _taskSnapshotPayload(tasks, c, cursor) {
+    this._current(c);
+    return { remote: true, hostId: c.description.host.id, epoch: c.epoch, cursor, tasks: this._snapshotTasks(tasks, c) };
+  }
+  _reconcileSnapshot(snapshot, c) {
+    if (!snapshot || !Array.isArray(snapshot.tasks) || !Array.isArray(snapshot.screens)) {
+      fail('节点事件已过期，但未提供完整的当前状态，请重新连接核查', 'REMOTE_SNAPSHOT_REQUIRED');
+    }
+    this._current(c);
+    // Missing history never revives an approval. Only the current, authenticated
+    // session's pending list below may create an actionable request again.
+    for (const [id, payload] of this.approvals) this.onEvent('tool:event', { ...payload, id,
+      type: 'approval-resolved', ok: false, reason: '节点事件已重新对账，请以当前授权请求为准' });
+    this.approvals.clear();
+    this.onEvent('execution:reset', this._taskSnapshotPayload(snapshot.tasks, c, snapshot.cursor));
+    c.taskSnapshotAt = performance.now();
+    this.onEvent('screen:update', { screens: snapshot.screens.filter(item => this._belongs(item, c)).map(screen => ({ ...screen, remote: true })) });
+  }
+  async _refreshTasks(c, cursor) {
+    const result = await c.client.executionTasks();
+    this._current(c);
+    const tasks = unwrap(result).tasks;
+    if (!Array.isArray(tasks)) fail('节点没有返回完整任务列表，请重新连接核查', 'REMOTE_SNAPSHOT_REQUIRED');
+    // A regular refresh replaces a read-only task view only. It must not clear
+    // live approvals or replay terminal delivery as a side effect of reading.
+    this.onEvent('execution:tasks', this._taskSnapshotPayload(tasks, c, cursor));
+    c.taskSnapshotAt = performance.now();
   }
   async _poll() {
-    if (this.busy || !this.connection) return;
-    const c = this._live(); this.busy = true;
+    if (!this.connection) return;
+    const c = this._live();
+    if (this.busy === c) return;
+    // An old connection's delayed read must not block a new connection's
+    // bootstrap or clear that new connection's in-flight poll ownership.
+    this.busy = c;
     try {
       if (Date.now() - c.heartbeatAt > 4000) {
         unwrap(await c.client.executionHeartbeat(c.sessionId)); c.heartbeatAt = Date.now();
@@ -212,9 +238,18 @@ class RemoteExecution {
         }
         this._reconcileSnapshot(snapshot, c);
       }
+      const liveEvents = snapshot ? [] : events.events || [];
+      if (!snapshot && typeof c.client.executionTasks === 'function' &&
+          (c.taskSnapshotAt === null || performance.now() - c.taskSnapshotAt >= TASK_SNAPSHOT_MS ||
+            liveEvents.some(event => event.channel === 'task:update'))) {
+        const cursor = Number.isSafeInteger(events.cursor) && events.cursor >= 0 ? events.cursor : c.cursor;
+        // Persisted task notifications contain metadata, not complete task
+        // records. Treat the whole batch as one invalidation and read once.
+        await this._refreshTasks(c, cursor);
+      }
       // A snapshot at this cursor supersedes old progress/control events. Full
       // task results still come from the Node's authoritative task endpoint.
-      for (const event of snapshot ? [] : events.events || []) {
+      for (const event of liveEvents) {
         if (!['tool:event', 'tool:approval', 'screen:update'].includes(event.channel)) continue;
         const payload = event.channel === 'tool:approval' ? this._mapApproval(event.payload, c) : this._map(event.payload);
         if (!payload) continue;
@@ -233,7 +268,7 @@ class RemoteExecution {
         if (payload.remoteTaskId && payload.sessionId === c.sessionId && !this.approvals.has(payload.id)) { this.approvals.set(payload.id, payload); this.onEvent('tool:approval', payload); }
       }
       if (Number.isSafeInteger(events.cursor) && events.cursor >= 0) c.cursor = events.cursor;
-    } finally { this.busy = false; }
+    } finally { if (this.busy === c) this.busy = null; }
   }
   async approve(id, allow) {
     if (!this.approvals.has(id)) return { ok: false, message: '这次节点授权已经结束' };
