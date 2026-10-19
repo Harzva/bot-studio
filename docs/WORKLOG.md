@@ -1128,3 +1128,9 @@ HISTORY-MEDIA最终冻结前检测到原生主线已完成MOBILE-FILES c5fac4a/0
 - Node 内容端点换用并行线加固的 `openSpaceFile`（lstat + O_NOFOLLOW + fstat/lstat inode 钉住），消除「校验后、读取前」被换文件的 TOCTOU 窗口；fd 全程受控（autoClose，416/HEAD 显式关闭）。列表按时间新在前；内容端点支持 HEAD。新增 3 项测试：HEAD、排序、TOCTOU 符号链接替换（外部内容零字节外泄）→ node-files 11/11。
 - 安卓 web：renderMarkdown 补表格（聊天与文件查看器共用，与桌面渲染器对齐；窄屏横向滚动）；文件面板加「刷新」；seed 示例 md 带表格。test:android-preview 37/37、全量 `npm test` 941/941。
 - 重跑真起 preview 手机视口 smoke：表格渲染实图确认（03 图）、刷新按钮走查（07 图）、HTML 沙箱/图片/Esc 全部复过。证据目录同前（20261020-mobile-files/）。
+
+## 2026-10-20：MOBILE-FILES 体验优化批 2（同日第三轮，完成）
+
+- 手机端：文件列表图片缩略图（≤500KB 懒加载，失败回退图标，大图点开再看）；文件名实时搜索（在已取列表缓存上过滤，零额外请求）；超 2MB 文本/MD/HTML 不在页面载入，给下载按钮 + iOS 长按存储提示；查看 iframe 补无障碍标题。
+- Node：HEAD 覆盖列表接口（测试断言补上）。node-files 12 项断言组 11/11 全过。
+- 验证：全量 `npm test` 941/941（合并 0.9.7 后的树）；smoke v3 重跑——缩略图实图、搜索过滤 4→1 行实图（08）、大文本保护提示+下载按钮实图（09）、原有 HTML 沙箱/图片/表格/刷新/Esc 全部复过。证据与 smoke 脚本同步在 native-mainline-evidence/20261020-mobile-files/。

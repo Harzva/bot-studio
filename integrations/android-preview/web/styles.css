@@ -967,3 +967,46 @@ audio.viewer-media { width: 100%; margin-top: 18px; }
   background: color-mix(in srgb, var(--line) 35%, transparent);
   font-weight: 700;
 }
+
+/* 文件搜索与缩略图 */
+.files-search-wrap { margin: 8px 0 0; }
+
+.files-search {
+  width: 100%;
+  min-height: 38px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 0.875rem;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.files-search:focus-visible {
+  outline: 2px solid var(--accent, #3a6df0);
+  outline-offset: 1px;
+}
+
+.file-thumb {
+  flex: none;
+  width: 42px;
+  height: 42px;
+  border-radius: 8px;
+  object-fit: cover;
+  border: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+  background: color-mix(in srgb, var(--line) 30%, transparent);
+}
+
+.viewer-download-link {
+  display: inline-block;
+  margin-top: 8px;
+  min-height: 40px;
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--ink);
+  font-size: 0.8125rem;
+  font-weight: 650;
+}

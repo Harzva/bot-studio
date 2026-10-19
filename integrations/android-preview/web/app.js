@@ -31,6 +31,7 @@ const ui = {
   sheetStatus: $("sheet-status"),
   filesOpen: $("files-open"),
   filesRefresh: $("files-refresh"),
+  filesSearch: $("files-search"),
   filesSheet: $("files-sheet"),
   filesClose: $("files-close"),
   filesStatus: $("files-status"),
@@ -918,68 +919,96 @@ function closeFiles() {
   if (target && typeof target.focus === "function") target.focus();
 }
 
+let filesCache = null; // 最近一次 /api/hub/files 的数据；搜索在这个缓存上过滤，不再发请求
+
 async function loadFiles() {
   setFilesStatus("正在读取文件…");
   ui.filesBody.textContent = "";
   try {
     const data = await api("/api/hub/files");
-    ui.filesBody.textContent = "";
-    let total = 0;
-    for (const bot of Array.isArray(data.bots) ? data.bots : []) {
-      const group = document.createElement("section");
-      group.className = "files-group";
-      const head = document.createElement("p");
-      head.className = "files-group-title";
-      head.textContent = text(bot.name || bot.id);
-      group.appendChild(head);
-      if (bot.error) {
-        const bad = document.createElement("p");
-        bad.className = "files-group-error";
-        bad.textContent = "这一位的文件暂时读不到";
-        group.appendChild(bad);
-      }
-      const files = Array.isArray(bot.files) ? bot.files : [];
-      const list = document.createElement("div");
-      list.className = "files-list";
-      if (!files.length && !bot.error) {
-        const empty = document.createElement("p");
-        empty.className = "files-empty";
-        empty.textContent = "这位 Bot 暂时没有文件";
-        list.appendChild(empty);
-      }
-      for (const file of files) {
-        if (!file?.name) continue;
-        total += 1;
-        const meta = fileMeta(file.kind);
-        const row = document.createElement("button");
-        row.type = "button";
-        row.className = "file-row";
-        const icon = document.createElement("span");
-        icon.className = "file-icon";
-        icon.setAttribute("aria-hidden", "true");
-        icon.textContent = meta.icon;
-        const copy = document.createElement("span");
-        copy.className = "file-copy";
-        const name = document.createElement("span");
-        name.className = "file-name";
-        name.textContent = file.name;
-        const sub = document.createElement("span");
-        sub.className = "file-sub";
-        sub.textContent = [meta.label, formatFileSize(file.size), file.taskId ? "派单产物" : ""]
-          .filter(Boolean).join(" · ") + (file.onDisk === false ? " · 未落盘" : "");
-        copy.append(name, sub);
-        row.append(icon, copy);
-        row.addEventListener("click", () => openFile(text(bot.id), file));
-        list.appendChild(row);
-      }
-      group.appendChild(list);
-      ui.filesBody.appendChild(group);
-    }
-    setFilesStatus(total ? "" : "还没有可浏览的文件");
+    filesCache = Array.isArray(data.bots) ? data.bots : [];
+    renderFilesList();
   } catch (error) {
     setFilesStatus(error instanceof HubError || error instanceof AuthError
       ? text(error.message) : "文件列表读取失败，请稍后再试");
   }
+}
+
+// 图片缩略图只给小图：大图点开再看，避免列表一次拉一堆原图。
+const THUMBNAIL_MAX_BYTES = 500 * 1024;
+
+function renderFilesList() {
+  const filter = (ui.filesSearch.value || "").trim().toLowerCase();
+  ui.filesBody.textContent = "";
+  let total = 0;
+  for (const bot of filesCache || []) {
+    const files = (Array.isArray(bot.files) ? bot.files : [])
+      .filter(file => file?.name && (!filter || file.name.toLowerCase().includes(filter)));
+    if (filter && !files.length && !bot.error) continue;
+    const group = document.createElement("section");
+    group.className = "files-group";
+    const head = document.createElement("p");
+    head.className = "files-group-title";
+    head.textContent = text(bot.name || bot.id);
+    group.appendChild(head);
+    if (bot.error) {
+      const bad = document.createElement("p");
+      bad.className = "files-group-error";
+      bad.textContent = "这一位的文件暂时读不到";
+      group.appendChild(bad);
+    }
+    const list = document.createElement("div");
+    list.className = "files-list";
+    if (!files.length && !bot.error) {
+      const empty = document.createElement("p");
+      empty.className = "files-empty";
+      empty.textContent = filter ? "没有匹配的文件" : "这位 Bot 暂时没有文件";
+      list.appendChild(empty);
+    }
+    for (const file of files) {
+      total += 1;
+      const meta = fileMeta(file.kind);
+      const row = document.createElement("button");
+      row.type = "button";
+      row.className = "file-row";
+      let lead;
+      if (file.kind === "image" && file.onDisk !== false && Number(file.size) <= THUMBNAIL_MAX_BYTES) {
+        lead = document.createElement("img");
+        lead.className = "file-thumb";
+        lead.loading = "lazy";
+        lead.alt = "";
+        lead.src = fileContentUrl(bot.id, file.name);
+        lead.addEventListener("error", () => {
+          const fallback = document.createElement("span");
+          fallback.className = "file-icon";
+          fallback.setAttribute("aria-hidden", "true");
+          fallback.textContent = meta.icon;
+          lead.replaceWith(fallback);
+        });
+      } else {
+        lead = document.createElement("span");
+        lead.className = "file-icon";
+        lead.setAttribute("aria-hidden", "true");
+        lead.textContent = meta.icon;
+      }
+      const copy = document.createElement("span");
+      copy.className = "file-copy";
+      const name = document.createElement("span");
+      name.className = "file-name";
+      name.textContent = file.name;
+      const sub = document.createElement("span");
+      sub.className = "file-sub";
+      sub.textContent = [meta.label, formatFileSize(file.size), file.taskId ? "派单产物" : ""]
+        .filter(Boolean).join(" · ") + (file.onDisk === false ? " · 未落盘" : "");
+      copy.append(name, sub);
+      row.append(lead, copy);
+      row.addEventListener("click", () => openFile(text(bot.id), file));
+      list.appendChild(row);
+    }
+    group.appendChild(list);
+    ui.filesBody.appendChild(group);
+  }
+  setFilesStatus(total ? "" : (filter ? "没有匹配的文件" : "还没有可浏览的文件"));
 }
 
 let viewerState = null; // { botId, file, showingSource }
@@ -1009,20 +1038,38 @@ function clearViewerBody() {
   ui.viewerBody.textContent = "";
 }
 
-function viewerFallback(kind) {
+function viewerDownloadNote(message) {
+  const wrap = document.createElement("div");
   const note = document.createElement("p");
   note.className = "viewer-note";
-  note.textContent = kind === "pdf"
-    ? "PDF 不在页面里预览，用下面的下载按钮拿原文件。"
-    : "这类文件不预览，用下面的下载按钮拿原文件。";
-  ui.viewerBody.appendChild(note);
+  note.textContent = message + (viewerState ? "（iOS 上如未开始下载，长按按钮选「存储链接」。）" : "");
+  const link = document.createElement("a");
+  link.className = "viewer-download-link";
+  link.href = viewerState ? fileContentUrl(viewerState.botId, viewerState.file.name) : "#";
+  link.setAttribute("download", viewerState ? viewerState.file.name : "");
+  link.textContent = "下载原文件";
+  wrap.append(note, link);
+  return wrap;
 }
+
+function viewerFallback(kind) {
+  ui.viewerBody.appendChild(viewerDownloadNote(kind === "pdf"
+    ? "PDF 不在页面里预览。"
+    : "这类文件不预览。"));
+}
+
+const VIEWER_TEXT_MAX_BYTES = 2 * 1024 * 1024;
 
 async function renderViewer(showSource) {
   const { botId, file } = viewerState;
   const kind = file.kind;
   const url = fileContentUrl(botId, file.name);
   clearViewerBody();
+  if (["markdown", "html", "text"].includes(kind) && Number(file.size) > VIEWER_TEXT_MAX_BYTES) {
+    ui.viewerBody.appendChild(viewerDownloadNote("文件超过 2 MB，页面里不载入；用下面的按钮拿原文件。"));
+    setViewerStatus("");
+    return;
+  }
   try {
     if (kind === "markdown" || kind === "text") {
       const raw = await fetchFileText(url);
@@ -1052,6 +1099,7 @@ async function renderViewer(showSource) {
         frame.className = "viewer-frame";
         // sandbox 不给任何权限：脚本不执行，纯静态渲染。
         frame.setAttribute("sandbox", "");
+        frame.title = "HTML 静态预览";
         frame.src = url;
         ui.viewerBody.appendChild(frame);
         const note = document.createElement("p");
@@ -1820,6 +1868,7 @@ ui.textSheet.addEventListener("click", (event) => {
 ui.filesOpen.addEventListener("click", openFiles);
 ui.filesClose.addEventListener("click", closeFiles);
 ui.filesRefresh.addEventListener("click", () => loadFiles());
+ui.filesSearch.addEventListener("input", () => renderFilesList());
 ui.filesSheet.addEventListener("click", (event) => {
   if (event.target === ui.filesSheet) closeFiles();
 });

@@ -138,6 +138,9 @@ async function run() {
       assert.equal(res.headers.get('content-length'), '200');
       assert.equal(await res.text(), '');
       assert.equal(res.headers.get('content-type'), 'text/plain; charset=utf-8');
+      const list = await n.call('HEAD', '/api/v1/bots/bot_a/files');
+      assert.equal(list.status, 200);
+      assert.equal(await list.text(), '');
     });
 
     await check('列表按时间新在前；没时间戳的排最后', async () => {

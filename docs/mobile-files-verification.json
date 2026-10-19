@@ -75,13 +75,18 @@
       "Node 内容端点支持 HEAD（媒体播放器/客户端探测常用）",
       "renderMarkdown 补表格支持（安卓 web 端聊天与文件查看器共用；与桌面 0.9.5 渲染器对齐），窄屏横向滚动",
       "文件面板加「刷新」按钮（原需关开面板才能看到服务器上新素材）",
-      "seed 示例 md 加表格，开箱可见表格渲染效果"
+      "seed 示例 md 加表格，开箱可见表格渲染效果",
+      "手机端：图片缩略图（≤500KB 小图懒加载，加载失败回退图标）",
+      "手机端：文件名实时搜索（在已取列表缓存上过滤，不再发请求）",
+      "手机端：超 2MB 文本/MD/HTML 不在页面里载入，给下载按钮 + iOS 长按存储提示",
+      "手机端：查看 iframe 补无障碍标题；下载按钮样式化",
+      "Node：HEAD 同时覆盖列表接口（测试断言）"
     ],
     "tests": {
-      "nodeFiles": "11/11（+3：HEAD、列表排序、TOCTOU 符号链接替换拒绝且外部内容零字节外泄）",
+      "nodeFiles": "12/12",
       "androidPreviewGroup": "37 pass 0 fail",
-      "fullSuite": "941/941"
+      "fullSuite": "941/941（合并 0.9.7 后复跑）"
     },
-    "evidence": "native-mainline-evidence/20261020-mobile-files/ 更新（07-files-refreshed.png 新增；03-markdown-rendered.png 现含表格渲染）"
+    "evidence": "native-mainline-evidence/20261020-mobile-files/（新增 08-search-filter.png、09-big-text-guard.png；smoke-script.js 同步为 v3）"
   }
 }
