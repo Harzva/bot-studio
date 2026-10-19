@@ -38,14 +38,18 @@ try {
     assert((await page.title()).includes('OpenBot'), 'Missing brand title on ' + route)
     documents.set(route, await page.evaluate(() => ({
       ids: Array.from(document.querySelectorAll('[id]'), el => el.id),
-      links: Array.from(document.querySelectorAll('.VPContent a[href]'), el => el.href)
+      links: Array.from(document.querySelectorAll('.VPContent a[href]'), el => ({ href: el.href, rawHref: el.getAttribute('href') }))
     })))
   }
   pass(routes.length + ' product, tool and documentation routes render with a title and heading')
   let anchors = 0
-  for (const [from, document] of documents) for (const href of document.links) {
+  for (const [from, document] of documents) for (const link of document.links) {
+    const href = link.href
     const url = new URL(href)
     if (url.origin !== siteUrl.origin) continue
+    const belongsToSite = url.pathname === basePath || url.pathname.startsWith(basePath + '/')
+    // Explicit absolute links can lead to a sibling product on the same Pages host.
+    if (!belongsToSite && /^(?:https?:)?\/\//.test(link.rawHref)) continue
     assert(url.pathname === basePath || url.pathname.startsWith(basePath + '/'), 'Internal link escapes the documentation base from ' + from + ': ' + href)
     const route = url.pathname.slice(basePath.length).replace(/\.html$/, '').replace(/\/$/, '') || '/'
     assert(documents.has(route), 'Unknown internal route from ' + from + ': ' + href)

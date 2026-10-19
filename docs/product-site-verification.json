@@ -25,7 +25,20 @@
       "files": 86,
       "findings": 0
     },
-    "designDetectorFindings": 0
+    "designDetectorFindings": 0,
+    "readOnlyApiExamples": {
+      "passed": 5,
+      "realModelCalls": 0,
+      "scope": "documented ping and authenticated health examples on an isolated local Node"
+    },
+    "publicSite": {
+      "passed": 13,
+      "routes": 18,
+      "anchors": 244,
+      "url": "https://harzva.github.io/openbot/",
+      "anonymous": true,
+      "https": true
+    }
   },
   "realModelCalls": 0,
   "appRuntimeChanged": false,
@@ -35,6 +48,15 @@
   "notes": [
     "The initial browser fixture expected a documentation-only main element on the product homepage; the selector was corrected to .VPContent h1. Original failure evidence is preserved outside the repository.",
     "Cloud execution docs refer to codex/browser-resource-lifecycle; main remains the 0.0.12 desktop line.",
-    "No new App package or cloud runtime deployment."
-  ]
+    "No new App package or cloud runtime deployment.",
+    "The first public-site checker classified an explicit link to a sibling product on harzva.github.io as internal; absolute sibling links are now treated as external. Both local and public checks passed after that fixture correction; the original failure report remains outside the repository."
+  ],
+  "deployment": {
+    "initialSourceCommit": "ad149b9b67290ca26e1cb140aa5800b6bacf04b0",
+    "workflowRun": "https://github.com/Harzva/openbot/actions/runs/39219819094",
+    "conclusion": "success",
+    "repositoryVisibility": "private",
+    "pageVisibility": "public",
+    "httpsEnforced": true
+  }
 }
