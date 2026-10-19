@@ -44,6 +44,11 @@ contextBridge.exposeInMainWorld('grokbot', {
   importFile: (botId) => ipcRenderer.invoke('space:import', botId),
   revealSpace: (botId) => ipcRenderer.invoke('space:reveal', botId),
 
+  // 文件查看器：渲染层只递「哪个 bot 的哪个文件」，路径与令牌都在主进程
+  viewSpaceFile: (botId, name) => ipcRenderer.invoke('viewer:open-space', { botId, name }),
+  viewTaskFile: (botId, taskId) => ipcRenderer.invoke('viewer:open-task', { botId, taskId }),
+  onFileCard: (cb) => subscribe('file:card', cb),
+
   // 虚拟屏幕（bot 的眼睛和手）：离屏窗口在主进程，渲染层只拿到截图与状态
   openScreen: (botId, url, opts) => ipcRenderer.invoke('screen:open', { ...opts, botId, url }),
   captureScreen: (botId, opts) => ipcRenderer.invoke('screen:capture', { ...opts, botId, persist: !opts || opts.persist !== false }),

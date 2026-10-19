@@ -1069,3 +1069,20 @@ v22.22.3。两次被拦的启动不计作测试通过。
 - 身份上下文已在实际desktop普通/工具模型请求验证；其他Bot私有persona/memory/files未泄露，机器由宿主采集，未知remote不猜。追加Node/channel/external/dispatch/CLI与screen-describe接线，渠道主BotID越界在窄审后置空。旧Persona第一system约定保留，身份专段可去重重建。
 - 新UI真实14检查通过；适配旧appearance23、motion22、apps19通过；新增context13/Apps7，重点context19/tasks36/API9/external12/channel42/Node9通过（不相加）。完整core与实际包后续分别记录。UI保护35扩60，原3资源明确审核、32其余及inline保持，新增catalog+24Logo纳入，守卫16过。
 - 原生工作区点击中心曾命中重命名，测试修正真实键盘/leadingedge操作；workspace快照恢复遗漏伙伴焦点selector已修。原始失败按E/source-ui-r*与adapted-tests保留。证据同级native-mainline-evidence/20261019-codex-parity，含私有原生观察，不导出用户截图/配置。
+
+## 2026-10-19：文件查看器与 files_present（FILE-VIEWER，源码完成，未安装）
+
+- 以 9dfe819 为干净起点（HISTORY-MOTION 检查点之后开工，所有权已在工作区协调文档登记）。用户交办「通过 Bot 浏览各种文件」。新版本号 **0.9.5**（0.9.4 已被 HISTORY-MOTION 预约，package/lock 同步）。
+- 新增独立查看窗口：`src/file-viewer.js`（类型嗅探/空间路径解析/一次性令牌表）、`src/file-viewer-preload.js`、`renderer/file-viewer.html|css|js`、`renderer/openbot-markdown.js`（自 Android 端移植的零 innerHTML 渲染器，补表格）。协议 `openbot-view://view/<token>/<名>`：令牌表在主进程（上限 8），渲染层拿不到真实路径；令牌外一律 404，HTML 响应叠加 CSP 与 iframe sandbox 双保险；Range 206/416 支持视频拖动。实测 Electron 44 渲染进程 fetch 自定义方案必须 `corsEnabled:true`（否则 ERR_UNKNOWN_URL_SCHEME，与沙箱无关），协议处理器需同时注册默认与 partition session。
+- 入口三处：空间文件列表「查看」按钮；聊天任务产物卡片（kind==='task' 且 bot.files 有对应 taskId）；新工具 `files_present`（risk: safe）把空间文件以卡片放进对话——推送 `file:card`，渲染层落成持久消息并自行落盘，主进程不代写消息。`files_read` 对明确二进制扩展名（图片/视频/音频/pdf）拒绝并指路 files_present；无扩展名照旧放行（既有闸门测试口径不变）。`space:import` 扩媒体导入：文本仍 512KB，媒体 ≤200MB 复制落盘不进内存，bot.files 只记元数据；其余扩展名明确拒绝。
+- 版本边界：不碰 openbot-chat-layout.js|css、设置样式、伙伴窗口；index.html 仅 fileRow/任务卡片/file:card 订阅三处接线，内联样式未动。
+- 验证：单元 930/930（新增 file-viewer 8 项 + 工具守卫 1 项）；e2e 9/9（源码树与实际打包 .app 各跑一遍， playwright 真窗口断言沙箱属性、无 node/无主窗桥、页面无真实路径、WAV 真解码、file-card 落盘）；`check:ui-baseline` 全程绿；`test:release` ok。产物 dist/OpenBot-0.9.5-arm64.dmg（SHA256 4486b024…，ad-hoc 未公证，基线扩展后从最终提交树重建），sourceSHA 45502b7e…，证据 work/native-mainline-evidence/20261019-file-viewer/，回执 docs/file-viewer-verification.json。
+- 边界与未做：HTML 单文件静态预览（不执行脚本、不加载相对资源）；Markdown 链接不可点击；PDF/未知类型引导系统打开；Vault 查看与任意磁盘浏览未做。基线随本轮验收扩展：id openbot-native-ui-20261019-file-viewer，FILES 35→40（并入 file-viewer.html/css/js、openbot-markdown.js、openbot-file-cards.css），test:ui-baseline 13/13。HISTORY-MOTION 收尾提交 7891482 落在本轮工作期间、所有权已释放。**本轮未替换已安装 App**（覆盖安装时它已为 HISTORY-MOTION 的 0.9.4/7f6a5584…）；覆盖安装按既定流程另行确认后执行。
+
+## 2026-10-20：0.9.6 合并已完成的 FILE-VIEWER
+
+在准备安装时发现原生主线已完成 eb1c9e1（功能8a004cd、文档150e248、基线8339a6a），树干净、所有权释放，尚未覆盖用户App。为避免新版本回退文件查看功能，把该已验收分支合入同原生谱系的0.9.6。main/index仅接线hunk自动合并；版本保留0.9.6并保留双方测试脚本，日志同时保留。基线独立集合取已审核60资源加该轮5个查看器资源=65，原60摘要和inline样式均保持，5个新摘要逐个与已验的eb1c9e1核对；不是自动批准未知视觉修改。首个f404包与相应回归属中间证据，最终以合并后重新冻结/构建/验收为准。
+
+中间包appearance23/apps19/parity14通过；motion并发UI验收在18ms退入场景发现222ms隐藏间隔，原始失败保留，不能据并发native窗口输入时序推定已定位产品问题。最终包将单独串行复验同断言。合并未改聊天导航CSS/JS、头像语义或目录上下文逻辑。真实DeepSeek1次请求/1528ms验证身份与机器语义通过（Windows/Linux为合成目标、非连接设备，未知来源如实unknown），配置未改。
+
+合并窄审修复：文件查看临时令牌换文件/关闭即吊销；每次协议取流按Bot空间重新校验路径，使用O_NOFOLLOW并固定已核对inode的文件描述符；文件渲染与原文切换均有AbortController和代次校验，晚到的A不覆盖B。相关单元新增符号链接替换与已打开描述符测试；UI基线只重新审核file-viewer.js的取消/状态代码摘要d2f74c84…，其他64资源/inline保留。完整预修发现留E/file-viewer-integration-review.md，不用0.9.5回执替代合并版证据。

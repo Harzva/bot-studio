@@ -69,7 +69,9 @@
     "test:chat-history-motion": "node test/chat-history-motion.e2e.js",
     "test:codex-parity": "node test/codex-parity.e2e.js",
     "test:bot-directory": "node --test test/bot-directory-context.test.js",
-    "test:app-catalog": "node --test test/app-catalog.test.js"
+    "test:app-catalog": "node --test test/app-catalog.test.js",
+    "test:file-viewer": "node --test test/file-viewer.test.js",
+    "test:file-viewer-e2e": "node test/file-viewer.e2e.js"
   },
   "devDependencies": {
     "@electron/packager": "^20.3.0",

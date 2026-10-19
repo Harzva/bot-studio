@@ -610,6 +610,20 @@ async function run(runToolLoop = defaultRunner) {
     assert.strictEqual(reads, 2); assert.strictEqual(res.stop, 'loop'); assert.strictEqual(res.steps, 3);
   });
 
+  await check('文件：二进制扩展名拒绝文本读取；files_present 走呈现依赖且不返回内容', async () => {
+    const model = scripted([
+      toolReply([callTool('files_read', { botId: 'b1', name: '图片.png' })]),
+      toolReply([callTool('files_present', { botId: 'b1', name: '报告.md' })]),
+      textReply('已呈现')
+    ]);
+    let presented = null;
+    const res = await runToolLoop({ messages: [{ role: 'user', content: 'x' }], callModel: model, maxErrors: 10,
+      deps: { readFile: async () => { throw new Error('不应读到二进制'); }, presentFile: async (botId, name) => { presented = { botId, name }; return { ok: true, name }; } } });
+    assert.strictEqual(res.calls[0].code, 'BAD_ARGS');
+    assert.strictEqual(res.calls[1].ok, true);
+    assert.deepStrictEqual(presented, { botId: 'b1', name: '报告.md' });
+  });
+
   await check('拒绝：穿插只读调用后，相同副作用也不能再次询问或执行', async () => {
     let asked = 0, removed = 0;
     const model = scripted([

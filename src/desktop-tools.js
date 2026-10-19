@@ -311,6 +311,12 @@ class DesktopTools {
         const safeName = pathName(saved.path);
         const file = { id: 'f_tool_' + crypto.randomBytes(6).toString('hex'), name: safeName, content: String(content), size: String(content).length, ts: Date.now() };
         bot.files = (bot.files || []).filter(f => f.name !== safeName); bot.files.push(file); self.save(); return { ok: true, name: safeName, bytes: saved.bytes };
+      },
+      // 文件呈现：只推卡片给用户，不返回内容。路径校验在注入的实现里（file-viewer）。
+      presentFile: (id, name) => {
+        scoped(id);
+        if (typeof self.presentFile !== 'function') fail('这条执行线不支持把文件呈现给用户', 'UNSUPPORTED');
+        return self.presentFile(id, name);
       }
     };
     return options.selfOnly ? Object.fromEntries(['screenOpen', 'screenCapture', 'screenAct'].map(key => [key, deps[key]])) : deps;
