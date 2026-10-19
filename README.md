@@ -2,7 +2,7 @@
 
 OpenBot 是一个在本机运行的常驻 Bot 应用：**对话交办 → 授权执行 → 浏览器中查看或接管 → 找到结果与记录**。每个 Bot 有自己的身份、模型、Harness、记忆、对话和文件空间。
 
-当前版本 **0.8.1 界面统一预发布**：采用已经反复调整的 **macOS 原生式极简 UI**，作为后续功能开发的固定界面基线。默认突出聊天，低频操作按需展开；全窗口设置、同尺寸 Bot 画布、32 个动态角色和 OB 产品标志使用同一套风格。保留 0.8.1 的主脑真实动效、任务委派、多屏接管与审批。设计约束见 [DESIGN.md](DESIGN.md)，集成范围与验收入口见[界面集成说明](docs/ui-integration-0.8.1.md)。
+当前开发 **0.8.2 协作动效候选（第17次迭代）**：主脑的一处反馈随真实梳理、分配、执行与结果汇总变化，并显示关联执行 Bot 的现有头像及状态。界面沿用已确认的0.8.1极简基线、矩阵和动态角色；最终验证与本地交付待完成。实际状态见[发布清单](releases/manifest.json)。
 
 ## 五分钟开始
 
@@ -57,6 +57,8 @@ npm run test:lifecycle
 npm run test:intent
 npm run test:jarvis
 npm run test:brain-motion
+npm run test:brain-state
+npm run test:orchestration-motion
 ```
 
 原生套件默认使用源码 Electron、本地模型与执行器夹具、独立临时数据。制作 Mac 包后，将 `OPENBOT_E2E_APP` 指向该包的 `Contents/MacOS/OpenBot`，再运行所需套件；源码和最终包证据分别记录。

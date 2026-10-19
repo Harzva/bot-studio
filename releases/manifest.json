@@ -3,208 +3,31 @@
   "product": "OpenBot",
   "numberingScheme": "semver-with-actual-iterations-v2",
   "target": {
-    "version": "0.8.1",
-    "criterion": "truthful-superbrain-activity-motion-with-simple-chat-interface",
-    "delivered": true,
+    "version": "0.8.2",
+    "criterion": "truthful-delegation-worker-and-summary-motion-with-simple-chat",
+    "delivered": false,
     "stage": "prerelease",
     "releaseByIterationCount": false
   },
   "current": {
     "product": "OpenBot",
-    "version": "0.8.1",
-    "iteration": 16,
+    "version": "0.8.2",
+    "iteration": 17,
     "stage": "prerelease",
-    "status": "released",
-    "date": "2026-10-18",
-    "tag": "v0.8.1",
-    "sourceCommit": "55ee1f9e61cc213371f66849937190654eefa600",
-    "sourceRef": "refs/tags/v0.8.1",
-    "checks": {
-      "web": {
-        "status": "passed",
-        "passed": 132,
-        "total": 132,
-        "evidence": {
-          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.8.1/verification/frozen-web/command.log",
-          "sha256": "93ba4e60d4d71510bba4145ff4f3c1aefdfd2b32f9b8c3176470e8833dc8418d"
-        }
-      },
-      "sourceMotion": {
-        "status": "passed",
-        "passed": 8,
-        "total": 8,
-        "sourceSha256": "8308859f471c8376c0304769bd707c27a83cb3e5efb255ace2a900220ae751cf",
-        "evidence": {
-          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.8.1/verification/source-motion-attempt-2/brain-motion-receipt.json",
-          "sha256": "64a59dca50e1d0ab5fa34d601c429df0b52b14ddc2c5929ebc89eae67e93c848"
-        },
-        "note": "Before final approval-promise rejection refresh; final packaged acceptance uses final frozen source."
-      },
-      "packagedMotion": {
-        "status": "passed",
-        "passed": 8,
-        "total": 8,
-        "modelRequests": 14,
-        "realProviders": false,
-        "syntheticStaleGuardEvents": 3,
-        "evidence": {
-          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.8.1/verification/packaged-motion/brain-motion-receipt.json",
-          "sha256": "02060ad89da94b027903cf4bc95c7fc2e03bb6673c922b0eff780cd6f0c160cd"
-        }
-      },
-      "releaseIntegrity": {
-        "status": "passed",
-        "ok": true,
-        "version": "0.8.1",
-        "app": "/tmp/openbot-v081-build.ROMp55Cj//grokbot-build-1792336267/OpenBot-darwin-arm64/OpenBot.app",
-        "dmg": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.8.1-dev/dist/OpenBot-0.8.1-arm64.dmg",
-        "sourceSha256": "3b1b9039044a03e26a970d0193ee5fed9d18912bab31c55996460e5f78575e8d",
-        "dependencyCount": 87,
-        "productionSha256": "74ea31aa2b4720cc816da314c860a447fe23c28b2d680a8280ef59ce1225e50b",
-        "dmgSha256": "39c3676778966c726dba3e41f10b110c8161cbc6c680d7b937836146b3c03fab",
-        "signature": "ad-hoc; not notarized",
-        "evidence": {
-          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.8.1/verification/release-check-verified.log",
-          "sha256": "542148a899974e8ff6f54bc35880a9d1e72c151f3c7adbd8b9409bffa3376a41"
-        }
-      },
-      "readOnlyDmg": {
-        "status": "passed",
-        "ok": true,
-        "version": "0.8.1",
-        "dmgSha256": "39c3676778966c726dba3e41f10b110c8161cbc6c680d7b937836146b3c03fab",
-        "asarSha256": "95464873575defbd347c3bc84020078d13b6ce1f12760168b6b8751546307121",
-        "signatureVerified": true,
-        "readOnlyFlags": {
-          "Writable": false,
-          "WritableMedia": false,
-          "WritableVolume": false
-        },
-        "applicationsLink": "/Applications",
-        "evidence": {
-          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.8.1/verification/readonly-dmg.json",
-          "sha256": "393599f0d6d2170875dac8d901378b2c445b51b741817c7d33960bbf1f3ffe5b"
-        }
-      },
-      "visual": {
-        "status": "passed",
-        "scope": "Read-only CXLuna review of actual packaged native fixture screenshots and execution frames; temporary toast partly occludes early state captures; clean child-running and frames10/20 unobstructed.",
-        "evidence": {
-          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.8.1/verification/packaged-motion/final-visual-review.json",
-          "sha256": "1cdc40f80c0a75cc35516987dc78d7359faa3e16550aca917c02945586a3487b"
-        }
-      },
-      "backendIdentity": {
-        "status": "passed",
-        "fileCount": 38,
-        "baseCommit": "fd5c7ff",
-        "evidence": {
-          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.8.1/verification/backend-identity.json",
-          "sha256": "42c768e7025d8da68ea793dc9afa6b3fba0dda42d268ed5cc458ffefe8e89315"
-        }
-      }
-    },
-    "artifacts": [
-      {
-        "file": "OpenBot-0.8.1-SHA256SUMS.txt",
-        "sha256": "2ddc39a777223dbe8bcdd69bdc9c1a5fc403d5f35714147c2c8df7ae4cd995f1",
-        "bytes": 1140,
-        "status": "released"
-      },
-      {
-        "file": "OpenBot-0.8.1-arm64.dmg",
-        "sha256": "39c3676778966c726dba3e41f10b110c8161cbc6c680d7b937836146b3c03fab",
-        "bytes": 158116199,
-        "status": "released"
-      },
-      {
-        "file": "OpenBot-0.8.1-brain-motion.mp4",
-        "sha256": "d814499f27c6c6c08641615d96c16ae740bfeb31f9328f0700614be34d1590f8",
-        "bytes": 54464,
-        "status": "released"
-      },
-      {
-        "file": "OpenBot-0.8.1-evidence.zip",
-        "sha256": "bb88a6cfbfa3a9b16b42d0f68502514c1c7fccc22e6e59b592b7152fd09df531",
-        "bytes": 4878012,
-        "status": "released"
-      },
-      {
-        "file": "OpenBot-0.8.1-native-tests.json",
-        "sha256": "02060ad89da94b027903cf4bc95c7fc2e03bb6673c922b0eff780cd6f0c160cd",
-        "bytes": 9805,
-        "status": "released"
-      },
-      {
-        "file": "OpenBot-0.8.1-notes.txt",
-        "sha256": "520e1d3c7071382150c399c968c0d776229b450eef465434360b2fc8382bf63f",
-        "bytes": 1394,
-        "status": "released"
-      },
-      {
-        "file": "OpenBot-0.8.1-preview.png",
-        "sha256": "8239906d960daeba7ced2fc93454980258586af7d36afd072aa5e61a86cb23a6",
-        "bytes": 117936,
-        "status": "released"
-      },
-      {
-        "file": "OpenBot-0.8.1-prior-attempts.json",
-        "sha256": "487ab4891728aea07d7f57ef78a7dc6d4082d6f10ace774f37ff3c673108e734",
-        "bytes": 2493,
-        "status": "released"
-      },
-      {
-        "file": "OpenBot-0.8.1-source-tests.json",
-        "sha256": "64a59dca50e1d0ab5fa34d601c429df0b52b14ddc2c5929ebc89eae67e93c848",
-        "bytes": 4425,
-        "status": "released"
-      },
-      {
-        "file": "OpenBot-0.8.1-source.zip",
-        "sha256": "393edc7494023ce7dd3e71f4e7d65533f2441dcc0538e434234378596537de04",
-        "bytes": 4086140,
-        "status": "released"
-      },
-      {
-        "file": "OpenBot-0.8.1-verification.json",
-        "sha256": "9e9d5193239d78b61c1ddfd989c4d77d921d5fbbd1f89871f6999e4d47db7222",
-        "bytes": 11128,
-        "status": "released"
-      },
-      {
-        "file": "OpenBot-0.8.1-visual-review.json",
-        "sha256": "1cdc40f80c0a75cc35516987dc78d7359faa3e16550aca917c02945586a3487b",
-        "bytes": 7082,
-        "status": "released"
-      },
-      {
-        "file": "OpenBot-0.8.1-web-tests.log",
-        "sha256": "93ba4e60d4d71510bba4145ff4f3c1aefdfd2b32f9b8c3176470e8833dc8418d",
-        "bytes": 7054,
-        "status": "released"
-      }
-    ],
-    "scope": "Renderer-only activity feedback plus version metadata; execution runtime and permissions unchanged from0.8.0.",
+    "status": "candidate",
+    "date": "2026-10-19",
+    "tag": null,
+    "sourceCommit": null,
+    "checks": {},
+    "artifacts": [],
     "features": [
-      "central superbrain feedback for actual thinking, execution, approval and pause states",
-      "idle and stopped tasks settle without simulated progress",
-      "motion respects user preferences and reduced-motion settings"
+      "single brain activity feedback linked to real delegation and worker states",
+      "result aggregation only after current-run task results are read",
+      "existing animated Bot characters used for worker feedback"
     ],
     "publication": {
       "github": "deferred",
       "reason": "User requested local Git only."
-    },
-    "runtimeSourceCommit": "3521521e9f72cdab7720aa42dac99c47d7ad377c",
-    "sourceSha256": "3b1b9039044a03e26a970d0193ee5fed9d18912bab31c55996460e5f78575e8d",
-    "productionSha256": "74ea31aa2b4720cc816da314c860a447fe23c28b2d680a8280ef59ce1225e50b",
-    "verification": "releases/0.8.1-verification.json",
-    "priorAttempts": "releases/0.8.1-prior-attempts.json",
-    "deliveredAt": "2026-10-18T15:17:54.009535+00:00",
-    "localDelivery": {
-      "directory": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/outputs/0.8.1-prerelease-16",
-      "tagVerified": true,
-      "sourceArchiveRuntimeVerified": true,
-      "github": "deferred"
     }
   },
   "history": [
@@ -3153,11 +2976,208 @@
         ],
         "integration": "Isolated local0.8.0 release branch; concurrent WorkBuddy edits and all earlier outputs preserved."
       }
+    },
+    {
+      "product": "OpenBot",
+      "version": "0.8.1",
+      "iteration": 16,
+      "stage": "prerelease",
+      "status": "released",
+      "date": "2026-10-18",
+      "tag": "v0.8.1",
+      "sourceCommit": "55ee1f9e61cc213371f66849937190654eefa600",
+      "sourceRef": "refs/tags/v0.8.1",
+      "checks": {
+        "web": {
+          "status": "passed",
+          "passed": 132,
+          "total": 132,
+          "evidence": {
+            "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.8.1/verification/frozen-web/command.log",
+            "sha256": "93ba4e60d4d71510bba4145ff4f3c1aefdfd2b32f9b8c3176470e8833dc8418d"
+          }
+        },
+        "sourceMotion": {
+          "status": "passed",
+          "passed": 8,
+          "total": 8,
+          "sourceSha256": "8308859f471c8376c0304769bd707c27a83cb3e5efb255ace2a900220ae751cf",
+          "evidence": {
+            "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.8.1/verification/source-motion-attempt-2/brain-motion-receipt.json",
+            "sha256": "64a59dca50e1d0ab5fa34d601c429df0b52b14ddc2c5929ebc89eae67e93c848"
+          },
+          "note": "Before final approval-promise rejection refresh; final packaged acceptance uses final frozen source."
+        },
+        "packagedMotion": {
+          "status": "passed",
+          "passed": 8,
+          "total": 8,
+          "modelRequests": 14,
+          "realProviders": false,
+          "syntheticStaleGuardEvents": 3,
+          "evidence": {
+            "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.8.1/verification/packaged-motion/brain-motion-receipt.json",
+            "sha256": "02060ad89da94b027903cf4bc95c7fc2e03bb6673c922b0eff780cd6f0c160cd"
+          }
+        },
+        "releaseIntegrity": {
+          "status": "passed",
+          "ok": true,
+          "version": "0.8.1",
+          "app": "/tmp/openbot-v081-build.ROMp55Cj//grokbot-build-1792336267/OpenBot-darwin-arm64/OpenBot.app",
+          "dmg": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.8.1-dev/dist/OpenBot-0.8.1-arm64.dmg",
+          "sourceSha256": "3b1b9039044a03e26a970d0193ee5fed9d18912bab31c55996460e5f78575e8d",
+          "dependencyCount": 87,
+          "productionSha256": "74ea31aa2b4720cc816da314c860a447fe23c28b2d680a8280ef59ce1225e50b",
+          "dmgSha256": "39c3676778966c726dba3e41f10b110c8161cbc6c680d7b937836146b3c03fab",
+          "signature": "ad-hoc; not notarized",
+          "evidence": {
+            "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.8.1/verification/release-check-verified.log",
+            "sha256": "542148a899974e8ff6f54bc35880a9d1e72c151f3c7adbd8b9409bffa3376a41"
+          }
+        },
+        "readOnlyDmg": {
+          "status": "passed",
+          "ok": true,
+          "version": "0.8.1",
+          "dmgSha256": "39c3676778966c726dba3e41f10b110c8161cbc6c680d7b937836146b3c03fab",
+          "asarSha256": "95464873575defbd347c3bc84020078d13b6ce1f12760168b6b8751546307121",
+          "signatureVerified": true,
+          "readOnlyFlags": {
+            "Writable": false,
+            "WritableMedia": false,
+            "WritableVolume": false
+          },
+          "applicationsLink": "/Applications",
+          "evidence": {
+            "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.8.1/verification/readonly-dmg.json",
+            "sha256": "393599f0d6d2170875dac8d901378b2c445b51b741817c7d33960bbf1f3ffe5b"
+          }
+        },
+        "visual": {
+          "status": "passed",
+          "scope": "Read-only CXLuna review of actual packaged native fixture screenshots and execution frames; temporary toast partly occludes early state captures; clean child-running and frames10/20 unobstructed.",
+          "evidence": {
+            "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.8.1/verification/packaged-motion/final-visual-review.json",
+            "sha256": "1cdc40f80c0a75cc35516987dc78d7359faa3e16550aca917c02945586a3487b"
+          }
+        },
+        "backendIdentity": {
+          "status": "passed",
+          "fileCount": 38,
+          "baseCommit": "fd5c7ff",
+          "evidence": {
+            "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.8.1/verification/backend-identity.json",
+            "sha256": "42c768e7025d8da68ea793dc9afa6b3fba0dda42d268ed5cc458ffefe8e89315"
+          }
+        }
+      },
+      "artifacts": [
+        {
+          "file": "OpenBot-0.8.1-SHA256SUMS.txt",
+          "sha256": "2ddc39a777223dbe8bcdd69bdc9c1a5fc403d5f35714147c2c8df7ae4cd995f1",
+          "bytes": 1140,
+          "status": "released"
+        },
+        {
+          "file": "OpenBot-0.8.1-arm64.dmg",
+          "sha256": "39c3676778966c726dba3e41f10b110c8161cbc6c680d7b937836146b3c03fab",
+          "bytes": 158116199,
+          "status": "released"
+        },
+        {
+          "file": "OpenBot-0.8.1-brain-motion.mp4",
+          "sha256": "d814499f27c6c6c08641615d96c16ae740bfeb31f9328f0700614be34d1590f8",
+          "bytes": 54464,
+          "status": "released"
+        },
+        {
+          "file": "OpenBot-0.8.1-evidence.zip",
+          "sha256": "bb88a6cfbfa3a9b16b42d0f68502514c1c7fccc22e6e59b592b7152fd09df531",
+          "bytes": 4878012,
+          "status": "released"
+        },
+        {
+          "file": "OpenBot-0.8.1-native-tests.json",
+          "sha256": "02060ad89da94b027903cf4bc95c7fc2e03bb6673c922b0eff780cd6f0c160cd",
+          "bytes": 9805,
+          "status": "released"
+        },
+        {
+          "file": "OpenBot-0.8.1-notes.txt",
+          "sha256": "520e1d3c7071382150c399c968c0d776229b450eef465434360b2fc8382bf63f",
+          "bytes": 1394,
+          "status": "released"
+        },
+        {
+          "file": "OpenBot-0.8.1-preview.png",
+          "sha256": "8239906d960daeba7ced2fc93454980258586af7d36afd072aa5e61a86cb23a6",
+          "bytes": 117936,
+          "status": "released"
+        },
+        {
+          "file": "OpenBot-0.8.1-prior-attempts.json",
+          "sha256": "487ab4891728aea07d7f57ef78a7dc6d4082d6f10ace774f37ff3c673108e734",
+          "bytes": 2493,
+          "status": "released"
+        },
+        {
+          "file": "OpenBot-0.8.1-source-tests.json",
+          "sha256": "64a59dca50e1d0ab5fa34d601c429df0b52b14ddc2c5929ebc89eae67e93c848",
+          "bytes": 4425,
+          "status": "released"
+        },
+        {
+          "file": "OpenBot-0.8.1-source.zip",
+          "sha256": "393edc7494023ce7dd3e71f4e7d65533f2441dcc0538e434234378596537de04",
+          "bytes": 4086140,
+          "status": "released"
+        },
+        {
+          "file": "OpenBot-0.8.1-verification.json",
+          "sha256": "9e9d5193239d78b61c1ddfd989c4d77d921d5fbbd1f89871f6999e4d47db7222",
+          "bytes": 11128,
+          "status": "released"
+        },
+        {
+          "file": "OpenBot-0.8.1-visual-review.json",
+          "sha256": "1cdc40f80c0a75cc35516987dc78d7359faa3e16550aca917c02945586a3487b",
+          "bytes": 7082,
+          "status": "released"
+        },
+        {
+          "file": "OpenBot-0.8.1-web-tests.log",
+          "sha256": "93ba4e60d4d71510bba4145ff4f3c1aefdfd2b32f9b8c3176470e8833dc8418d",
+          "bytes": 7054,
+          "status": "released"
+        }
+      ],
+      "scope": "Renderer-only activity feedback plus version metadata; execution runtime and permissions unchanged from0.8.0.",
+      "features": [
+        "central superbrain feedback for actual thinking, execution, approval and pause states",
+        "idle and stopped tasks settle without simulated progress",
+        "motion respects user preferences and reduced-motion settings"
+      ],
+      "publication": {
+        "github": "deferred",
+        "reason": "User requested local Git only."
+      },
+      "runtimeSourceCommit": "3521521e9f72cdab7720aa42dac99c47d7ad377c",
+      "sourceSha256": "3b1b9039044a03e26a970d0193ee5fed9d18912bab31c55996460e5f78575e8d",
+      "productionSha256": "74ea31aa2b4720cc816da314c860a447fe23c28b2d680a8280ef59ce1225e50b",
+      "verification": "releases/0.8.1-verification.json",
+      "priorAttempts": "releases/0.8.1-prior-attempts.json",
+      "deliveredAt": "2026-10-18T15:17:54.009535+00:00",
+      "localDelivery": {
+        "directory": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/outputs/0.8.1-prerelease-16",
+        "tagVerified": true,
+        "sourceArchiveRuntimeVerified": true,
+        "github": "deferred"
+      }
     }
   ],
   "planning": {
-    "status": "completed",
-    "target": "0.8.1 superbrain activity feedback",
-    "note": "Implemented, verified and locally delivered; GitHub publication remains deferred."
+    "status": "in_progress",
+    "target": "0.8.2 orchestration activity feedback"
   }
 }

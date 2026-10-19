@@ -149,9 +149,9 @@ async function finalReply(text) { await until(async () => (await state()).bots.f
   assert.equal(await page.locator('.bot-item').count(), 1); assert.equal(requests.length, 0);
   record('真实App/source/ASAR身份与独立数据一致，空闲主脑不展示运行效果');
 
-  await send(ids.brain, 'MOTION_THINK 请思考这项任务。'); await until(() => held.has('THINK'), 'real primary model pending'); await activity('thinking'); await snap('thinking');
-  await mode(false); await idle(); await mode(true); await activity('thinking');
-  await progress(false); await idle(); assert(await page.locator('#btn-send.stop').isVisible(), 'Stopping stays available when feedback is hidden'); await progress(true); await activity('thinking');
+  await send(ids.brain, 'MOTION_THINK 请思考这项任务。'); await until(() => held.has('THINK'), 'real primary model pending'); await activity('planning'); await snap('thinking');
+  await mode(false); await idle(); await mode(true); await activity('planning');
+  await progress(false); await idle(); assert(await page.locator('#btn-send.stop').isVisible(), 'Stopping stays available when feedback is hidden'); await progress(true); await activity('planning');
   await page.emulateMedia({ reducedMotion: 'reduce' }); await sleep(100);
   const motion = await page.locator('#brain-activity').evaluate(el => el.getAnimations({ subtree: true }).filter(a => a.playState === 'running' && a.effect?.getComputedTiming().duration > 1).length);
   assert.equal(motion, 0, 'Reduced motion stops active decorative animation without hiding actual status');
@@ -159,7 +159,7 @@ async function finalReply(text) { await until(async () => (await state()).bots.f
     const css = getComputedStyle(el, '::before'); return { name: css.animationName, duration: css.animationDuration, state: css.animationPlayState };
   });
   assert(pseudo.name === 'none' || pseudo.state === 'paused' || pseudo.duration.split(',').every(value => parseFloat(value) <= 0.001), 'Reduced motion also disables the visual pseudo-element animation');
-  await activity('thinking'); await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await activity('planning'); await page.emulateMedia({ reducedMotion: 'no-preference' });
   await until(() => page.locator('#brain-activity').evaluate(el => el.getAnimations({ subtree: true }).some(a => a.playState === 'running' && a.effect?.getComputedTiming().duration > 1)), 'normal motion actually animates');
   assert(await page.locator('#chat-input').isEnabled()); release('THINK', 'MOTION_THINK_DONE'); await finalReply('MOTION_THINK_DONE'); await idle();
   record('真实思考态可见，模式/进度偏好即时生效、停止可达，减少动态效果保留静态状态');
@@ -193,9 +193,9 @@ async function finalReply(text) { await until(async () => (await state()).bots.f
   release('UNRELATED', 'MOTION_UNRELATED_DONE'); await waitTask(independent.task.id, 'done');
   record('主脑回复结束后关联执行Bot仍驱动运行反馈，子任务终态后收起，无关独立任务不会点亮主脑');
 
-  await send(ids.brain, 'MOTION_STOP 等待。'); await until(() => held.has('STOP'), 'real stoppable request'); await activity('thinking'); const stoppedRun = (await page.evaluate(() => window.grokbot.auditList())).runs.find(r => r.botId === ids.brain && r.status === 'running'); assert(stoppedRun);
+  await send(ids.brain, 'MOTION_STOP 等待。'); await until(() => held.has('STOP'), 'real stoppable request'); await activity('planning'); const stoppedRun = (await page.evaluate(() => window.grokbot.auditList())).runs.find(r => r.botId === ids.brain && r.status === 'running'); assert(stoppedRun);
   await page.locator('#btn-send.stop').click(); await idle(); await until(() => held.get('STOP').entry.closed, 'aborted request closed'); release('STOP', 'LATE_STOP_REPLY'); await sleep(80); await idle();
-  await send(ids.brain, 'MOTION_STALE 等待新的任务。'); await until(() => held.has('STALE'), 'new exact round'); await activity('thinking');
+  await send(ids.brain, 'MOTION_STALE 等待新的任务。'); await until(() => held.has('STALE'), 'new exact round'); await activity('planning');
   // Isolated synthetic-IPC guard checks, explicitly distinct from engine runs.
   await app.evaluate(({ BrowserWindow }, { oldRun, botId, otherId }) => {
     const main = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().includes('renderer/index.html')); if (!main) throw Error('Main window missing');
@@ -203,7 +203,7 @@ async function finalReply(text) { await until(async () => (await state()).bots.f
     main.webContents.send('tool:event', { type: 'call', botId: otherId, streamId: 'unrelated_old', runId: 'unrelated_old', name: 'screen_open' });
     main.webContents.send('llm:done', { botId, streamId: oldRun, text: 'STALE_SYNTHETIC_DONE' });
   }, { oldRun: stoppedRun.id, botId: ids.brain, otherId: ids.other });
-  await sleep(100); await activity('thinking'); release('STALE', 'MOTION_STALE_DONE'); await finalReply('MOTION_STALE_DONE'); await idle();
+  await sleep(100); await activity('planning'); release('STALE', 'MOTION_STALE_DONE'); await finalReply('MOTION_STALE_DONE'); await idle();
   record('停止立即收起且迟到HTTP不复活；隔离的旧轮次/其他Bot合成IPC不会改变新轮真实状态', { syntheticGuardEvents: 3 });
 
   const errorStarted = Date.now(); await send(ids.brain, 'MOTION_ERROR 受控失败。');
@@ -218,7 +218,7 @@ async function finalReply(text) { await until(async () => (await state()).bots.f
   await until(async () => (await state()).bots.find(b => b.id === ids.other).messages.some(m => m.role === 'bot' && m.text.includes('未获授权')), 'other Bot terminal'); await idle();
   record('其他Bot的真实待批项仍可访问，但不会冒充当前超级大脑的执行状态');
 
-  await send(ids.brain, 'MOTION_ROLE 在切换主角色前等待。'); await until(() => held.has('ROLE'), 'old primary real pending'); await activity('thinking'); await mode(false);
+  await send(ids.brain, 'MOTION_ROLE 在切换主角色前等待。'); await until(() => held.has('ROLE'), 'old primary real pending'); await activity('planning'); await mode(false);
   await page.locator('.bot-item[data-id="' + ids.worker + '"]').click();
   await revealInspector(page, '#cfg-primary');
   await page.locator('#cfg-primary').click(); await until(async () => (await state()).primaryBotId === ids.worker, 'actual primary role changed'); await mode(true); await idle();

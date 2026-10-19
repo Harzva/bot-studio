@@ -1,7 +1,7 @@
 {
   "name": "openbot",
   "productName": "OpenBot",
-  "version": "0.8.1",
+  "version": "0.8.2",
   "description": "OpenBot - local AI bots, private workspaces and task execution",
   "main": "main.js",
   "license": "MIT",
@@ -33,7 +33,9 @@
     "test:dialogs": "node test/dialog-layout.e2e.js",
     "test:board": "node test/board.e2e.js && node test/board-desktop.e2e.js",
     "test:desktop-companion": "node test/desktop-companion.e2e.js",
-    "test:ui-unit": "node --test test/presence.test.js test/companion.test.js test/desktop-companion.test.js test/board-store.test.js"
+    "test:ui-unit": "node --test test/presence.test.js test/companion.test.js test/desktop-companion.test.js test/board-store.test.js",
+    "test:orchestration-motion": "node test/orchestration-motion.e2e.js",
+    "test:brain-state": "node --test test/brain-state.test.js"
   },
   "devDependencies": {
     "@electron/packager": "^20.3.0",
