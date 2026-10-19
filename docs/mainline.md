@@ -108,6 +108,8 @@ UI基线openbot-native-ui-20261019-chat-appearance，保护摘要faf39146…；
 当前0.9.8已完成覆盖安装，完整source0f3f76ec4746a84a2756a76c64cbf7855d478dd52d045401fb9087e3256e4197。由于N的src/store.js出现并行WIP，与新UI偏好字段相交，桌面UI后续先使用work/native-bot-interaction；N后端WIP保留，待负责人提交后按bot-interactions-integration.md合流，不能拿N旧0.9.7UI覆盖当前安装。最终21项真实包交互、19项独立安装检查及原5Bot/8消息保留见bot-interactions-verification.json。
 
 
-## META-PROFILE 0.9.9 当前候选
+## META-PROFILE 0.9.9 已安装主线
 
 本树从0.9.8原生交接9c75ed6继续，新增[Meta Profile配置迁移](meta-profile.md)，保留0.9.8头像方向/显示偏好及68资源/inline UI基线不变。所有权与实际验收见WORKLOG；安装前回读OPENBOT-CURRENT，防止并行DSH-core/desktop-pins候选覆盖彼此新功能。未导入N五项文件浏览WIP，未改Android/Hub/右栏。实际安装以新独立回执为准。
+
+最终canonical已同路径覆盖0.9.9，source07967d738ad03592b45ee7a945b0a7251f6daee160965b61394b135dc2fd81bb；原数据保留、独立安装19/19通过。当前准确入口以工作区OPENBOT-CURRENT为准，详细[交付回执](meta-profile-verification.json)与[迁移用法](meta-profile.md)。本节覆盖前文各历史安装/候选的状态说明。

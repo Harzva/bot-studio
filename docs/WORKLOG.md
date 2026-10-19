@@ -1176,3 +1176,15 @@ BOT-INTERACTION首轮真实UI发现avatar组件尺寸白名单会把peer/task-pe
 
 
 META-PROFILE冻结前：最终串行 npm test 核心941/941 + 额外39/39通过，原两项失败断言未改；先前失败原件保留。最终77专项、Node生命周期26、UI守卫19/68通过。真实源码13/13，三次隔离App正常退出，源SHA07967d738ad03592b45ee7a945b0a7251f6daee160965b61394b135dc2fd81bb；4个预期封闭IPC错误单列，非预期renderer错误/HTTP请求0。原生选择文件/确认/Finder响应为显式自动夹具，忙碌测试为一个TaskBoard只读队列夹具；没有声称人手点了原生弹窗。四状态Luna视觉通过0阻碍；本次未改CSS/inline/图标基线。后续同源码实际包再验与安装另记。
+
+
+## META-PROFILE 0.9.9 最终交付（2026-10-20）
+
+- 产品提交 fe1ad9fbc4e54e7a6630a42047266d2e4724b6f4，源码SHA 07967d738ad03592b45ee7a945b0a7251f6daee160965b61394b135dc2fd81bb；canonical已同路径覆盖0.9.9/builtAt 2026-10-19T17:48:47.097Z，ASAR字节 59841abc6c0067736ec7a5985d8ed0f383c33e7a76880c1da59b641a27311d2b。原生AX观察v0.9.9和canonical URL，普通PID20960/PPID1/无args或debug；不能按版本号猜来源。
+- 实际最终包13/13、源码13/13，均相同07967d源码；源码/包各4图及实际安装设置页Luna复核，0阻碍。预期恢复封闭IPC错误4项单列，非预期renderer错误/HTTP请求0。App三次隔离重启正常退出，测试临时homes清理。原生确认/选择文件/Finder回应为显式自动夹具，忙碌场景为TaskBoard只读fixture，不宣称手动弹窗/真实执行器实测。
+- 最终核心941+额外39串行通过、专项77、Node生命周期26、guard19/68；release真实源码/88生产依赖/签名/DMG通过。此前失败保留原件：vm依赖补充；并行轮既有fetch/进程时序失败，原断言不变的完整串行重验通过。没有用减少断言换通过。
+- 完整双home备份 /Users/mac/Library/Application Support/OpenBot Backups/20261020015229，75/53文件manifest验证。旧0.9.8 App ZIP保留且ZIP内ASAR与旧bundle逐hash一致；实际默认运行通过后才清自身rollbackbundle。初次快捷键仅关窗口，installer在preflight拒绝；后续原生菜单正常Quit且ps0再替换，没有强杀。没有另装版本名App。
+- 实际默认5Bot/8消息、所有原身份/模型/Harness/权限/记忆/文件/偏好及凭据字节保留；迁移两按钮可达、设置关闭回原焦点，工作区/24应用目录仍可用，0renderer错误，未触发真实模型/任务。独立终审19/19，160源码与12250依赖逐hash，唯一正式App/有效LS/正常主进程、extra有效入口0；WorkBuddy的两个N/Electron测试进程未碰。
+- DMG /Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261020-meta-profile/final-artifacts/OpenBot-0.9.9-fe1ad9f-arm64.dmg，SHA 93b089e12438614443e7a51bd71055c28b750c5146f059e54342323c9efd6f0c；ad-hoc未公证本地预览。未推公有GitHub、未部署生产Node/Hub/微信/Android，版本不代表公开Releases。内部日志/回执/备份不得进公有树。
+- 桌面后续入口改为本树native-meta-profile/codex/0.9.9-meta-profile。N文件浏览WIP原负责人保留；DSH-core与desktop-pins推广前须先合本轮提交历史再验组合，保留迁移入口/格式与0.9.8方向UI。DSH新增profile/工作台字段需显式安全迁移适配，本轮不声称迁移尚未集成字段。
+- 完整合并回执meta-profile-verification.json；原件 /Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261020-meta-profile。本轮root/schema/transaction/test/explorer/Luna文件所有权全部释放；没有覆盖其他Agent工作。
