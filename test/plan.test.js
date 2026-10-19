@@ -45,12 +45,17 @@ async function run() {
     const pick = plan.next(real, 3);
     assert.ok(pick.top, '没有可开工的条目');
     // 原来这里写成「每个候选都是 P0」，那断言的是「台账里恰好还剩 3 条以上 P0」这个巧合，
-    // 而不是排序规则：doing 占掉一条 P0 之后候选窗口自然落到 P1，测试就红了（本轮撞上）。
-    // 真正的性质是「不许越过」：一旦 P1 出现，后面不许再冒出 P0。
-    let seenLower = false;
+    // 而不是排序规则：doing 占掉一条 P0 之后候选窗口自然落到 P1，测试就红了（第 31 轮撞上）。
+    // 后来改成「一旦 P1 出现，后面不许再冒 P0」——那也错了：排序是**阶段优先于优先级**，
+    // S1 的 P2 本来就该排在 S2 的 P0 前面（第 35 轮，doing 占掉 S1 最后一条 P0 时撞上）。
+    // 真正无条件的性质只有一条：**同一阶段内**不许出现优先级倒挂。
+    const prio = { P0: 0, P1: 1, P2: 2 };
+    const floorByStage = new Map();
     pick.candidates.forEach((c) => {
-      if (c.priority !== 'P0') seenLower = true;
-      else assert.ok(!seenLower, 'P1 之后又出现 P0：' + c.id + '，排序越过了优先级');
+      const rank = prio[c.priority] ?? 9;
+      const floor = floorByStage.has(c.stage) ? floorByStage.get(c.stage) : -1;
+      assert.ok(rank >= floor, '同阶段里优先级倒挂：' + c.id + '（' + c.stage + ' ' + c.priority + '）');
+      floorByStage.set(c.stage, rank);
     });
     // 同样别再断言「同一阶段至少还剩一条 P0」——那要求台账里恰好有两条以上 P0 可开工，
     // 唯一的一条被 claim 成 doing 就红。排序规则本身可以无条件验：没有任何可开工条目

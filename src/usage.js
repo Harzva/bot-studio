@@ -16,6 +16,8 @@
 
 const path = require('path');
 const { readJson, writeJson, validBotId } = require('./persistence');
+// 数字读成一句话的逻辑只有一处（src/spend-view.js）：界面与账本必须说同一种话。
+const { formatTokens, formatCost } = require('./spend-view');
 
 const VERSION = 1;
 const KEEP_DAYS = 90;
@@ -58,24 +60,6 @@ function costOf(usage, rates) {
   const unit = rates.unit || 1e6;
   const raw = (u.prompt_tokens * (rates.in || 0) + u.completion_tokens * (rates.out || 0)) / unit;
   return Math.round(raw * 1e6) / 1e6;
-}
-
-function formatTokens(n) {
-  const v = Number(n) || 0;
-  if (v < 10000) return String(v);
-  if (v < 1e8) return trim((v / 1e4).toFixed(1)) + ' 万';
-  return trim((v / 1e8).toFixed(2)) + ' 亿';
-}
-
-function trim(text) {
-  return String(text).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
-}
-
-function formatCost(value) {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return '';
-  if (value === 0) return '¥0';
-  if (value < 0.01) return '¥' + value.toFixed(4).replace(/0+$/, '').replace(/\.$/, '');
-  return '¥' + value.toFixed(2);
 }
 
 function emptyBucket() {

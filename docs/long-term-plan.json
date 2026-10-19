@@ -125,11 +125,12 @@
       "track": "B1/B3",
       "priority": "P1",
       "size": "S",
-      "status": "todo",
+      "status": "doing",
       "dependsOn": [],
       "acceptance": "贾维斯状态行能看到本轮动作预算与剩余；发车前给出「大概还要花多少」的量级或明说估不出；预算耗尽时停止新增动作并说明。",
       "ref": "docs/todo.md#B1-形态本身",
-      "stage": "S1"
+      "stage": "S1",
+      "claimedAt": "2026-10-19T05:41:19.691Z"
     },
     {
       "id": "group-drag",
