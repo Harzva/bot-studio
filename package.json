@@ -30,6 +30,7 @@
     "test:groups": "node test/sidebar-groups.e2e.js",
     "test:mobile": "node test/mobile-first-screen.e2e.js",
     "test:console": "node test/primary-console.e2e.js",
+    "test:degrade": "node test/degradation.e2e.js",
     "plan": "node scripts/plan.js",
     "plan:check": "node scripts/plan.js check"
   },

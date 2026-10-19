@@ -26,6 +26,8 @@ const { selectDataDirectory } = require('./src/migration');
 const { mergeTaskResults } = require('./src/state');
 const primary = require('./src/primary');
 const onboarding = require('./src/onboarding');
+// 缺东西时怎么说，全在这个纯模块里；主进程只负责把「真实观察」喂给它
+const degradation = require('./src/degradation');
 const { DesktopCompanion, companionView } = require('./src/companion-window');
 const { desktopEnvironment } = require('./src/environment');
 const fleetLib = require('./src/fleet');
@@ -1038,6 +1040,108 @@ function registerIpc() {
     }
   });
 
+  /* ---------- 诚实降级：缺什么就说什么 ---------- */
+
+  /**
+   * 把「这台机器上真实有什么」整理成降级模块要的形状。
+   * 全部来自现成观察：配置的 Key、PATH 里找得到找不到、渠道状态。
+   * 任何一个都拿不到就按「没有」算 —— 这里不猜、不补乐观值。
+   */
+  function degradationFacts(bot, eff) {
+    let profile = null;
+    try {
+      const view = config.view();
+      profile = (view.profiles || []).find((p) => p.id === (eff && eff.profileId)) || null;
+    } catch (_) {}
+    const pathEnv = process.env.PATH || '';
+    const agentId = bot.agent && bot.agent.id ? String(bot.agent.id) : '';
+    const spec = agentId ? agents.getSpec(agentId) : null;
+    const agent = agentId ? {
+      id: agentId,
+      name: (spec && spec.name) || agentId,
+      bin: (spec && spec.bin) || '',
+      installed: !!(spec && spec.bin && agents.findBin(spec.bin, pathEnv))
+    } : null;
+    const installedAgents = agents.CATALOG
+      .filter((s) => s.bin && agents.findBin(s.bin, pathEnv))
+      .map((s) => ({ id: s.id, name: s.name }));
+    const channels = { telegram: false, webhook: false };
+    try {
+      const st = hub ? hub.status(bot.id) : null;
+      if (st) {
+        channels.telegram = !!(st.running || st.chats > 0 || (st.telegramPush && st.telegramPush.bound));
+        channels.webhook = !!(st.webhook && !st.webhook.missing);
+      }
+    } catch (_) {}
+    return {
+      botName: bot.name || '这个机器人',
+      providerLabel: (profile && profile.name) || (bot.providerId ? '配置 ' + bot.providerId : '默认模型'),
+      model: bot.model || '',
+      hasModelKey: !!(eff && eff.apiKey),
+      agent,
+      installedAgents,
+      channels
+    };
+  }
+
+  /**
+   * 这一轮不调模型，直接以主 bot 的身份把「缺什么 + 下一步」写进会话。
+   * 消息由主进程落盘（渲染层拿到 messageId 直接合并），所以即使界面没开也留得下。
+   */
+  function replyDegraded(event, streamId, req, bot, kind, facts) {
+    const text = degradation.reply(kind, facts);
+    // 环境其实不缺 → 不冒名顶替，交给原来的错误路径
+    if (!text) return null;
+    const inState = !!(currentState && Array.isArray(currentState.bots) && currentState.bots.some((b) => b && b.id === bot.id));
+    const st = inState ? currentState : (store.load() || { bots: [] });
+    const target = (st.bots || []).find((b) => b && b.id === bot.id);
+    if (!target) return null;
+    const msg = {
+      id: 'msg_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+      role: 'bot',
+      text,
+      ts: Date.now(),
+      kind: 'degraded',
+      degraded: kind
+    };
+    if (req && req.jarvis === true) {
+      target.jarvis = target.jarvis || {};
+      target.jarvis.messages = Array.isArray(target.jarvis.messages) ? target.jarvis.messages : [];
+      target.jarvis.messages.push(msg);
+    } else {
+      target.messages = Array.isArray(target.messages) ? target.messages : [];
+      target.messages.push(msg);
+    }
+    currentState = st;
+    const saved = store.save(st);
+    if (!saved.ok) throw new Error(saved.message);
+    // 同步给界面：这条消息是主进程写的，渲染层内存里也得有，
+    // 否则它下一次回存（含关闭窗口时的 flush）会拿旧快照把这条冲掉。
+    sendWorkbench('state:changed', st);
+    const sender = event.sender;
+    if (sender && !sender.isDestroyed()) {
+      sender.send('llm:done', {
+        streamId,
+        text,
+        messageId: msg.id,
+        message: msg,
+        degraded: kind,
+        usage: null,
+        model: ''
+      });
+    }
+    return { ok: true, streamId, degraded: kind };
+  }
+
+  handle('degradation:readiness', (_e, botId) => {
+    const st = currentState && Array.isArray(currentState.bots) ? currentState : (store.load() || { bots: [] });
+    const bot = (st.bots || []).find((b) => b && b.id === botId);
+    if (!bot) return { ok: false, message: '找不到这个机器人' };
+    let eff = null;
+    try { eff = config.effective(bot.providerId); } catch (_) {}
+    return degradation.report(degradationFacts(bot, eff));
+  });
+
   handle('llm:chat', async (event, req) => {
     const r = req || {};
     const streamId = String(r.streamId || '');
@@ -1052,15 +1156,32 @@ function registerIpc() {
 
     if (bot.toolsEnabled === true) {
       const eff = config.effective(bot.providerId);
-      if (!eff.apiKey) throw new Error('工具执行需要配置支持图像与工具调用的模型 API；未配置 API Key');
+      if (!eff.apiKey) {
+        // 工具轮次也要说人话：这条回复由主进程写进会话，界面不会再弹红条
+        const out = replyDegraded(event, streamId, r, bot, degradation.KINDS.MODEL, degradationFacts(bot, eff));
+        if (out) return out;
+        throw new Error('工具执行需要配置支持图像与工具调用的模型 API；未配置 API Key');
+      }
       return runDesktopToolChat(event, streamId, r, bot, eff);
     }
 
     // 绑了本机智能体的 bot：走 CLI / ACP，不经过模型 API，也不需要 API Key
-    if (r.agent && r.agent.id) return runAgentChat(event, streamId, r);
+    if (r.agent && r.agent.id) {
+      // 但「绑了」不等于「装在这台机器上」——没装就直说，不要等 CLI 起不来才报一句看不明白的错
+      const facts = degradationFacts(bot, null);
+      if (facts.agent && !facts.agent.installed) {
+        const out = replyDegraded(event, streamId, r, bot, degradation.KINDS.EXECUTOR, facts);
+        if (out) return out;
+      }
+      return runAgentChat(event, streamId, r);
+    }
 
     const eff = config.effective(bot.providerId);
-    if (!eff.apiKey) throw new Error('未配置 API Key');
+    if (!eff.apiKey) {
+      const out = replyDegraded(event, streamId, r, bot, degradation.KINDS.MODEL, degradationFacts(bot, eff));
+      if (out) return out;
+      throw new Error('未配置 API Key');
+    }
 
     const sender = event.sender;
     const controller = new AbortController();
