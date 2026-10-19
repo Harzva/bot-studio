@@ -4,11 +4,11 @@
 
 ## 当前入口与收尾状态（2026-10-20）
 
-本轮只读核对 `/Users/mac/Applications/OpenBot.app` 为0.9.9，source `07967d738ad03592b45ee7a945b0a7251f6daee160965b61394b135dc2fd81bb`、ASAR `59841abc6c0067736ec7a5985d8ed0f383c33e7a76880c1da59b641a27311d2b`。这是当时观测，不是后续安装许可或永久最新版本；开发/推广前回读工作区 `OPENBOT-CURRENT.md` 与 `OPENBOT-COORDINATION.md`，再核对真实App及新主线。DSH与agent-workspace正在并行交付，不能用本方案树的旧运行代码覆盖它们。
+本核心整合前，于2026-10-19T18:43:06Z只读核对 `/Users/mac/Applications/OpenBot.app` 已为0.10.0，source `3c2456725ec9e3ac18997a8a6222294023d643a3886194feea2db39b66829785`；已合对应已提交DSH基底72d2125，不导入其文档WIP。先前0.9.9是历史交接。这是当时观测，不是后续安装许可或永久最新版本；开发/推广前回读工作区 `OPENBOT-CURRENT.md` 与 `OPENBOT-COORDINATION.md`，再核对真实App及新主线。agent-workspace等仍在并行交付，不能用本候选整树覆盖后续版本。
 
 | 交付 | 本轮确认的状态 | 入口 |
 | --- | --- | --- |
-| Meta Profile配置迁移 | 0.9.9已安装，验收见原回执 | [用法](meta-profile.md)、[验收](meta-profile-verification.json) |
+| Meta Profile配置迁移 | 已随0.9.9交付，0.10.0保留并增加DSH迁移守卫；原回执为历史证据 | [用法](meta-profile.md)、[验收](meta-profile-verification.json) |
 | OB四轮廓×六色 | SVG与交互预览已完成，尚未接入App头像选择器 | [品牌约定](brand.md)、[设计预览](../design/ob-family/preview.html) |
 | 主脑→空间负责人→成员Bot | 组织关系与scope核心已实现，桌面会话及任务接线待实现 | [组织空间](organization-workspaces.md) |
 | 每空间群聊与四种记忆范围 | 分域记忆核心/私有持久/CLI已实现；群聊、模型及管理入口待接入 | [分域记忆](scoped-memory.md)、[核心使用说明](org-memory-core.md) |

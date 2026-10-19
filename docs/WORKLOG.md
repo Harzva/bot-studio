@@ -1291,3 +1291,20 @@ Pre-install audit found canonical had advanced to 0.9.9/source07967d738ad03592b4
 Meta v1 now recognizes/defaults DSH, preserving explicitPi. Import reserves every valid retained home/dsh identity, including file/link entries, and rejects unsafe roots. Export checks every Bot's existing DSH descriptor before writing in both desktop and Node; custom or unverifiable plugins/capabilities/workbench/specialization, including retained profiles of Pi Bots, explicitly refuse export. v1 carries driver selection only and does not claim full Harness migration. Serializer24, host10, real orphan-importDSH1, CLI14, transaction38 pass; the actual imported brain-2 uses a fresh environment and one controlled model callback while the old orphan tree remains byte-identical. All native/Meta/runtime Bot IDs agree at1..80ASCIIcharacters.
 
 Native DSH E2E additionally checks safe default export, unsupported workbench refusal, its visible explanation and inactivePi profile protection. CurrentUI68/inline baseline is retained. Finalcombinedsource/App/Meta/release/install acceptance is recorded separately; no public push or production deploy.
+
+
+## 2026-10-20：ORG-MEMORY-CORE 实际实现与DSH合流
+
+用户再次要求收尾，本轮从方案推进实际可运行核心。独立native-org-memory-core/codex/org-memory-core从原生d841f06继续，功能13e64949419c1c7f50a0d62b2d2dba20dd937fa2。初轮期间只读实际App已升0.10.0/source3c245672，因此合入对应已提交DSH72d2125，组合0ed5c0f；仅WORKLOG追加冲突，完整保留双方历史。没有导入DSH四份文档WIP，不修改其树；package版本/依赖沿0.10.0，只额外增加专项测试脚本，保留默认DSH、MetaProfile迁移保护与全部原生UI。
+
+实现新organization-scopes：多空间成员、每空间唯一负责人和群聊标识、不可伪造会话句柄、按当前成员生成群受众及受限派单判断。新scoped-memory-core：Bot私有/Bot×空间私有/空间共享/指定Bot共享四范围，授权先于关键词检索，群聊全部受众须获准；读写权限分开、乐观版本、删除清正文留墓碑、递归source版本/删除失效。owner无读权时可在合法场景管理/撤销，但不自动获得正文读写权；严格对象/数组不执行getter或iterator。
+
+新org-memory-store复用Node单实例锁、安全有界JSON和原子持久，补目录fsync/写后核验、home/文件属主与私有权限/链接拒绝、不静默用旧.bak。未确认写入封闭当前实例；区分写前失败和rename后不确定，关闭重开核实际文件，不盲目重试。独立审阅先发现锁释放失败CLI可能挂住及目录边界不足，均修复并故障注入；close可显式重试，CLI同步失败回执后退出自己的进程，未释放前不打印成功。
+
+审阅又发现退群后重加会激活旧BotID授权。现组织修改废止全部旧scope，持久retiredMemberships，首版拒绝直接重加已移出成员，重启同样拒绝，待明确历史重授权流程。日常切换空间不是退群，仍正常复用同一身份。纯函数不含持久成员代次，宿主不得绕过store仅替换成员数组提供生产授权。
+
+scripts/org-memory.js提供明确私有--home的init/write/query/organization命令，输入JSON无默认App home、无模型/浏览器/容器/真实任务。实际子进程测试完成跨空间私有读、选定共享、撤销和重启回读；所有数据为临时合成夹具。单个私有文档与bots.json隔离，未接桌面群聊/摘要/现有自动学习/CLI会话/节点协议/MetaProfile，不声称完整产品已启用。
+
+pre-DSH与合DSH后的npm test均941核心+39补充+48专项通过，最终专项包含纯模块、真实私有目录/多CLI进程、来源/共享/撤权、故障与锁边界；没有删减断言或付费模型请求。UI68资源/1inline守卫、diff-check和25本地文档链接通过，独立复核关键问题封闭。新核只改3个新src与1个新CLI，DSH原生产文件相对72d未改，package除测试脚本外精确一致。候选source0a5a9a83d8fe91496e1900b50b4adcad30cc88cf5235e9013163cae290378d92；这是未安装候选，不是App源码摘要。
+
+证据work/native-mainline-evidence/20261020-org-memory-core/verification.json与npm-test*.log；使用说明org-memory-core.md。最终只读App观测仍0.10.0，安装/生产服务/默认资料不动，不抢DSH/agent-workspace推广窗口、不占新App版本、不推GitHub。下一步按隔离闸门合届时最新已安装底座，再由现有会话/上下文/任务/原生入口集成；本候选不能整树覆盖其他线。root、organization worker、memory worker、只读reviewer所有权归档后全部释放。
