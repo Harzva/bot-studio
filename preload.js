@@ -56,6 +56,8 @@ contextBridge.exposeInMainWorld('grokbot', {
   screenList: () => ipcRenderer.invoke('screen:list'),
   screenControl: (botId, action) => ipcRenderer.invoke('screen:control', { botId, action }),
   screenShow: (botId, visible) => ipcRenderer.invoke('screen:show', { botId, visible }),
+  // 主 bot 控制台：它统管几个机器人 / 几个派单在跑 / 几条渠道在线（事实来自主进程）
+  primaryConsole: () => ipcRenderer.invoke('primary:console'),
   primarySet: (botId) => ipcRenderer.invoke('primary:set', botId),
   auditList: (opts) => ipcRenderer.invoke('tool:audit', opts || {}),
   // 用量账本：今日 / 累计 / 单个机器人。金额只在填了价格时才有值。

@@ -630,6 +630,7 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
 <link rel="stylesheet" href="openbot-jarvis.css">
 <link rel="stylesheet" href="openbot-sidebar-groups.css">
 <link rel="stylesheet" href="openbot-mobile.css">
+<link rel="stylesheet" href="openbot-primary-console.css">
 </head>
 <body>
 <script>if(navigator.userAgent.indexOf('Electron')>-1){document.body.classList.add('desktop');}</script>
@@ -673,6 +674,7 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
       <div class="work-body">
         <section id="chat-panel">
           <div id="chat-view">
+            <div id="primary-console" class="hidden" role="status" aria-live="polite"></div>
             <div id="task-strip" class="hidden"></div>
             <div id="messages"></div>
             <div class="chat-input-bar">
@@ -893,6 +895,7 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
 <script src="../src/board-layout.js"></script>
 <script src="../src/sidebar-groups.js"></script>
 <script src="../src/mobile-first-screen.js"></script>
+<script src="../src/primary-console.js"></script>
 <script src="openbot-produce-characters.js"></script>
 <script src="openbot-characters.js"></script>
 <script src="openbot-avatars.js"></script>
@@ -907,6 +910,7 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
 <script src="openbot-board.js"></script>
 <script src="openbot-jarvis.js"></script>
 <script src="openbot-mobile.js"></script>
+<script src="openbot-primary-console.js"></script>
 
 <script>
 (function(){
@@ -4383,6 +4387,27 @@ function onboardingAction(id){
 }
 
 /* ---------- 通用 ---------- */
+// 主 bot 控制台：它统管几个机器人 / 几个派单在跑 / 几条渠道在线。
+// 数字口径在 src/primary-console.js，DOM 在 renderer/openbot-primary-console.js；
+// 这里只把「当前是谁的会话」交过去（主进程才是事实的来源）。
+function renderPrimaryConsole(){
+  var ui = window.OpenBotPrimaryConsoleUi;
+  if (!ui) return;
+  var b = activeBot();
+  ui.render({
+    botId: b ? b.id : '',
+    primaryBotId: state.primaryBotId || '',
+    bridge: bridge
+  });
+  // 不在对话视图时整条藏起来，别让「空间/画布」页顶上挂一条无关的数字；
+  // 回到对话且已有内容就立刻亮回来（别等下一次 IPC 节流窗口）
+  var box = $('#primary-console');
+  if (box) {
+    if (state.view !== 'chat') box.classList.add('hidden');
+    else if (box.innerHTML) box.classList.remove('hidden');
+  }
+}
+
 function renderAll(){
   document.body.dataset.view = state.view;
   if(state.view!=='chat' && window.OpenBotChatLayout)window.OpenBotChatLayout.exitFocus();
@@ -4410,6 +4435,7 @@ function renderAll(){
       loadTasks(b.id);
     }
     refreshTaskStrip();
+    renderPrimaryConsole();
   }
   updateActiveBusy();
   if (bridge && b) refreshScreenList();

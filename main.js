@@ -797,6 +797,42 @@ function stampName() {
   return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes());
 }
 
+/**
+ * 主 bot 控制台的事实：它统管几个机器人、几个派单在跑、几条渠道在线。
+ *
+ * 三项各自独立 try/catch —— 渠道模块出问题时不该把「机器人几个」也变成 0。
+ * 读不到就给 null，界面写「未知」：0 是「真的一条都没有」这条事实，不是「不知道」。
+ */
+function consoleFacts() {
+  const bots = currentState && Array.isArray(currentState.bots)
+    ? currentState.bots.filter((b) => b && b.id)
+    : null;
+
+  let running = null;
+  let queued = null;
+  try {
+    const rows = board.list().map(tasksLib.publicTask);
+    running = rows.filter((t) => t.status === 'running').length;
+    queued = rows.filter((t) => t.status === 'queued').length;
+  } catch (e) { running = null; queued = null; }
+
+  let channels = null;
+  try {
+    if (bots) {
+      const statuses = hub.list() || {};
+      channels = 0;
+      bots.forEach((b) => {
+        const st = statuses[b.id] || {};
+        const tg = (b.channels && b.channels.telegram) || {};
+        if (st.running === true || tg.connected === true) channels += 1;
+        if (st.webhook && !st.webhook.missing) channels += 1;
+      });
+    }
+  } catch (e) { channels = null; }
+
+  return { bots: bots ? bots.length : null, running, queued, channels };
+}
+
 function registerIpc() {
   const handle = (channel, handler) => ipcMain.handle(channel, (event, ...args) => {
     if (!win || win.isDestroyed() || event.sender !== win.webContents ||
@@ -907,6 +943,12 @@ function registerIpc() {
       channels
     });
   });
+
+  /**
+   * 主 bot 控制台：坐在主 bot 的对话里，看见它统管着什么。
+   * 只回事实，判断（未知怎么显示、什么时候显示）全在 src/primary-console.js。
+   */
+  handle('primary:console', () => ({ ok: true, facts: consoleFacts(), at: Date.now() }));
 
   handle('llm:test', async () => {
     const eff = config.effective();
