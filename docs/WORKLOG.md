@@ -1017,3 +1017,13 @@ v22.22.3。两次被拦的启动不计作测试通过。
 - 当前Bot至少两次用户提问才显示刻度；阅读位置仅会话内，未宣称跨冷启动/跨Bot草稿持久化。Telegram为真实主Bot原配置入口，微信/飞书仅已有自建Node适配器指引，不宣称OAuth/原生扫码/生产服务已接通。无模型/用户任务/屏幕/生产Node/微信/Android/Hub/GitHub动作；WorkBuddy其他右栏WIP未改。独立普通启动与入口唯一性结论见同回执normalLaunchAudit。
 
 - 独立普通启动终审10项全过：mainPID11870/parent1、canonical且无调试flag；正式roots及Volumes深度3只一份安装，有效LS一条canonical，历史launch-disabled一条不算入口。本轮两候选均注销并保留；116项实际ASAR源码校验及manifest重算、最终候选ASAR逐摘要一致。审计回执independent-final-audit.json。设置→应用连接已通过正常启动的原生AX实见，不以自动化实例冒充日常运行。
+
+
+## 2026-10-19：0.9.3顶部头像与导航位置（源码完成，待实际包/开源）
+
+- 从16878d8/current installed c0d96f沿原生主线继续；普通聊天新增顶部Bot头像条并复用原选择路径，主Bot优先且更大、选中放大，键盘导航与重绘焦点保留，横向overflow时选中保持可见。Jarvis不露执行Bot列表，放大主脑头像；1024工作区叠加时顶部折第二行。
+- 常规设置新增聊天导航左右选择，Store规范化持久化，runtime快照不能覆盖本机选择；rail、朝内问答预览、完整目录按可见聊天/工作区宽度定位，输入栏避让。无新权限或任务协议。
+- 源码appearance21/21、旧history22/22、Apps17/17、native31/31、core928/928、guard13/13分别通过；未把计数相加。appearance源码在最终基线元数据更新前，CSS/行为相同，最终App将复验，不用source截图替代包验收。Luna actual source light/dark1440/Jarvis1024/右工作区与设置批量复核，detector []，原生窗口按钮像素不在CDP；visual-review.md留档。
+- 明确审核3保护文件chat-layout JS/CSS与settings CSS，其余32及inline样式不变；新IDopenbot-native-ui-20261019-chat-appearance，保护摘要faf39146b41379bad9bc1f778c1ea8e1cb305041f0e397654074dbaef5b66121，uiSourceCommit16878d8为干净起点、安装来源c0d96f，冻结内核b421d7f不换谱系。
+- 用户授权完成后开源。public_readiness审计已有PUBLIC Harzva/openbot，main6d0f/package0.0.12与native分歧；已有v0.9.2标签，故新版本0.9.3预览，不覆盖旧tag。tracked快照与222可达提交/1939blob未发现高置信实际密钥，内部本机日志/生产部署收据仍须排除；准备在最新远程main上发布完整受测native快照，保留原站点/Pages/历史releases，不推内部123历史、不force。README/贡献与SECURITY已准备。当前尚未发布或替换App，不动WorkBuddy Android/Hub/右栏WIP。
+- E=/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-avatar-position；失败/范围和后续真实包、安装、公有树验证分别记账。

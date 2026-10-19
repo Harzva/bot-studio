@@ -933,6 +933,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
     <section class="settings-section" aria-labelledby="set-chat-heading"><h4 id="set-chat-heading">聊天</h4><div class="settings-group">
       <label class="setting-row preference-switch" data-setting="显示执行进度" data-setting-control="set-show-progress" data-setting-keywords="聊天 状态 任务 progress"><span class="preference-switch-main"><span class="preference-switch-title" id="set-progress-label">显示执行进度</span><span class="preference-switch-note" id="set-progress-note">在对话中显示简短的执行状态。关闭后仍显示错误、审批和最终回复。</span></span><input type="checkbox" role="switch" id="set-show-progress" aria-labelledby="set-progress-label" aria-describedby="set-progress-note"></label>
       <label class="setting-row preference-switch" data-setting="显示工具调用细节" data-setting-control="set-show-tool-details" data-setting-keywords="聊天 tools 调用 详情"><span class="preference-switch-main"><span class="preference-switch-title" id="set-tools-label">显示工具调用细节</span><span class="preference-switch-note" id="set-tools-note">显示调用摘要、结果和审批参数。审批目的与风险始终可见。</span></span><input type="checkbox" role="switch" id="set-show-tool-details" aria-labelledby="set-tools-label" aria-describedby="set-tools-note"></label>
+      <div class="setting-row" data-setting="聊天导航位置" data-setting-control="s-history-side" data-setting-keywords="聊天 记录 侧边 刻度 导航 位置 左侧 右侧 history navigation position"><div class="setting-copy"><label for="s-history-side">聊天导航位置</label><p id="s-history-side-note">选择聊天记录刻度与问题目录显示在哪一侧。</p></div><select class="t" id="s-history-side" aria-describedby="s-history-side-note"><option value="left">左侧</option><option value="right">右侧</option></select></div>
     </div></section>
     <section class="settings-section" aria-labelledby="set-companion-heading"><h4 id="set-companion-heading">陪伴</h4><div class="settings-group">
     <label class="setting-row preference-switch" data-setting="桌面悬浮伙伴" data-setting-control="set-desktop-companion" data-setting-keywords="宠物 pet 机器人 形象"><span class="preference-switch-main"><span class="preference-switch-title" id="set-pet-label">桌面悬浮伙伴</span><span class="preference-switch-note" id="set-pet-note">跟随当前 Bot，收起不会停止任务。仅桌面版可用。</span></span><input type="checkbox" role="switch" id="set-desktop-companion" aria-labelledby="set-pet-label" aria-describedby="set-pet-note"></label>
@@ -1195,7 +1196,7 @@ var CTX = window.GrokContext;
 var bridge = window.grokbot || null;
 if (bridge) document.getElementById('browser-demo-note').hidden = true;
 
-var state = { bots:[], activeId:null, primaryBotId:null, orgPreviousActiveId:null, configOpen:false, orgMinimal:false, showProgress:true, showToolDetails:false, companionMode:'natural', modalColor:COLORS[0], modalAvatar:'orbit', view:'chat', boardLayout:'grid', boardDrafts:{}, shared:{files:[],skills:[]} };
+var state = { bots:[], activeId:null, primaryBotId:null, orgPreviousActiveId:null, configOpen:false, orgMinimal:false, showProgress:true, showToolDetails:false, chatHistorySide:'left', companionMode:'natural', modalColor:COLORS[0], modalAvatar:'orbit', view:'chat', boardLayout:'grid', boardDrafts:{}, shared:{files:[],skills:[]} };
 var moreMenuOpen = false;
 var cfg = { hasKey:false, apiKeyMasked:'', baseUrl:'https://api.x.ai/v1', source:'none', summaryModel:'grok-3-mini', profiles:[], activeProfileId:'' };
 var chStatus = {};   // botId -> 主进程回报的渠道运行状态
@@ -1991,6 +1992,7 @@ function applySnapshot(d){
     : null;
   if (typeof d.showProgress === 'boolean') state.showProgress = d.showProgress;
   if (typeof d.showToolDetails === 'boolean') state.showToolDetails = d.showToolDetails;
+  if (d.chatHistorySide === 'left' || d.chatHistorySide === 'right') state.chatHistorySide = d.chatHistorySide;
   state.companionMode = window.OpenBotCompanion.normalizeMode(d.companionMode);
   state.view = ['chat','space','board'].indexOf(d.view) >= 0 ? d.view : 'chat';
   state.boardLayout = d.boardLayout === 'stack' ? 'stack' : 'grid';
@@ -2016,7 +2018,7 @@ function ensureData(){
 }
 
 function snapshot(){
-  return { version:6, bots:state.bots, activeId:state.activeId, primaryBotId:state.primaryBotId, orgPreviousActiveId:state.orgPreviousActiveId, orgMinimal:state.orgMinimal, showProgress:state.showProgress, showToolDetails:state.showToolDetails, companionMode:state.companionMode, configOpen:state.configOpen, view:state.view, boardLayout:state.boardLayout, boardDrafts:state.boardDrafts, boardCanvas:state.boardCanvas, shared:state.shared };
+  return { version:6, bots:state.bots, activeId:state.activeId, primaryBotId:state.primaryBotId, orgPreviousActiveId:state.orgPreviousActiveId, orgMinimal:state.orgMinimal, showProgress:state.showProgress, showToolDetails:state.showToolDetails, chatHistorySide:state.chatHistorySide, companionMode:state.companionMode, configOpen:state.configOpen, view:state.view, boardLayout:state.boardLayout, boardDrafts:state.boardDrafts, boardCanvas:state.boardCanvas, shared:state.shared };
 }
 
 function save(){
@@ -2158,17 +2160,33 @@ function renderSidebar(){
   list.innerHTML = html;
   Array.prototype.forEach.call(list.querySelectorAll('.bot-item'), function(el){
     el.querySelector('.bot-select').addEventListener('click', function(){
-      if (state.view !== 'board' && state.orgMinimal && state.primaryBotId && el.dataset.id !== state.primaryBotId){ openOrgDrawer(); return; }
-      state.activeId = el.dataset.id;
-      unread[el.dataset.id] = 0;
-      renderAll();
-      if (state.view === 'board') window.OpenBotBoard.focusBot(el.dataset.id);
+      selectVisibleBot(el.dataset.id);
     });
   });
   bindBotNames(list);
   var workButton = list.querySelector('[data-open-jarvis-work]');
   if (workButton) workButton.addEventListener('click', function(){ openOrgDrawer(); });
   refreshPresence();
+}
+
+function selectVisibleBot(id){
+  if (!botById(id)) return false;
+  if (state.view !== 'board' && state.orgMinimal && id !== state.primaryBotId){ openOrgDrawer(); return false; }
+  state.activeId = id;
+  unread[id] = 0;
+  renderAll();
+  if (state.view === 'board') window.OpenBotBoard.focusBot(id);
+  return true;
+}
+
+function headerBotSwitcher(){
+  if (state.view !== 'chat' || state.orgMinimal || state.bots.length < 2) return '';
+  var bots = state.bots.slice().sort(function(a,b){return a.id===state.primaryBotId?-1:b.id===state.primaryBotId?1:0;});
+  return '<div id="header-bot-switcher" role="group" aria-label="切换机器人">'+bots.map(function(bot){
+    var primary=bot.id===state.primaryBotId,selected=bot.id===state.activeId;
+    var avatar=window.OpenBotAvatars ? window.OpenBotAvatars.markup(bot.avatar,safeColor(bot.color),{size:'list',active:selected}) : '<span class="avatar">'+esc(initial(bot.name))+'</span>';
+    return '<button type="button" class="header-bot-option" data-bot-id="'+esc(bot.id)+'" data-primary="'+primary+'" aria-pressed="'+selected+'" title="'+esc(bot.name)+(primary?' · 主 Bot':'')+'" aria-label="切换到 '+esc(bot.name)+(primary?'，主 Bot':'')+'">'+avatar+'</button>';
+  }).join('')+'</div>';
 }
 
 /* ---------- 头部 ---------- */
@@ -2190,6 +2208,8 @@ function setMoreMenu(open, focusFirst){
 }
 
 function renderHeader(){
+  var previousHeaderOption=document.activeElement&&document.activeElement.closest('.header-bot-option');
+  var headerFocusId=previousHeaderOption?previousHeaderOption.dataset.botId:null;
   if (botNameEdit && $('#bot-header').contains(botNameEdit.input)) return;
   moreMenuOpen = false;
   var b = activeBot();
@@ -2216,10 +2236,11 @@ function renderHeader(){
       + '<button class="more-item" id="menu-app-settings" role="menuitem" title="打开应用设置">设置</button>'
     : '';
   $('#bot-header').innerHTML =
-    '<div class="header-identity"><button type="button" id="btn-avatar" title="更换形象" aria-label="更换 '+esc(b.name)+' 的形象">'+headerAvatar+'</button>'
+    '<div class="header-identity"><button type="button" id="btn-avatar" data-primary="'+(b.id===state.primaryBotId)+'" title="更换形象" aria-label="更换 '+esc(b.name)+' 的形象">'+headerAvatar+'</button>'
     + '<div class="hd-identity"><div class="hd-name">'+(state.view === 'board' ? 'Bot 矩阵' : botNameMarkup(b)+(b.id===state.primaryBotId?'<span class="primary-mark">主 bot</span>':''))+'</div>'
     + '<span class="badge'+(live?' ok':'')+'" id="llm-badge" title="'+(live?'真实模型调用已就绪':'点「设置」填入 API Key')+'">'+esc(badgeTxt)+'</span></div></div>'
     + '<div class="view-switch" role="group" aria-label="视图"><button class="view-tab'+(state.view==='chat'?' on':'')+'" data-view="chat" aria-pressed="'+(state.view==='chat')+'">聊天</button><button class="view-tab'+(state.view==='space'?' on':'')+'" data-view="space" aria-pressed="'+(state.view==='space')+'">空间</button><button class="view-tab'+(state.view==='board'?' on':'')+'" data-view="board" aria-pressed="'+(state.view==='board')+'">矩阵</button></div>'
+    + headerBotSwitcher()
     + '<div class="header-actions"><div class="header-channels">'+badges+'</div>'
     + jarvisBadge
     + '<button class="btn" id="btn-organize" title="展开机器人、任务、屏幕与审计">工作区</button>'
@@ -2233,6 +2254,29 @@ function renderHeader(){
     + jarvisGlobalActions
     + '</div></div></div>';
   $('#btn-avatar').addEventListener('click', function(){ openBotAppearance(b.id, this); });
+  var botSwitcher=$('#header-bot-switcher');
+  if (botSwitcher){
+    botSwitcher.addEventListener('click',function(event){
+      var option=event.target.closest('.header-bot-option');
+      if (!option || !this.contains(option)) return;
+      var id=option.dataset.botId;
+      if (selectVisibleBot(id)){
+        var target=Array.prototype.find.call(document.querySelectorAll('.header-bot-option'),function(button){return button.dataset.botId===id;});
+        if (target){target.focus({preventScroll:true});target.scrollIntoView({block:'nearest',inline:'nearest'});}
+      }
+    });
+    var selectedHeaderOption=botSwitcher.querySelector('[aria-pressed="true"]');
+    if(selectedHeaderOption)selectedHeaderOption.scrollIntoView({block:'nearest',inline:'nearest'});
+    botSwitcher.addEventListener('keydown',function(event){
+      if (['ArrowLeft','ArrowRight','Home','End'].indexOf(event.key)<0) return;
+      var options=Array.prototype.slice.call(this.querySelectorAll('.header-bot-option'));
+      var index=options.indexOf(document.activeElement);
+      if (index<0) return;
+      event.preventDefault();
+      var next=event.key==='Home'?0:event.key==='End'?options.length-1:(index+(event.key==='ArrowRight'?1:-1)+options.length)%options.length;
+      options[next].focus({preventScroll:true});options[next].scrollIntoView({block:'nearest',inline:'nearest'});
+    });
+  }
   bindBotNames($('#bot-header'));
   $('#btn-more').addEventListener('click', function(){ setMoreMenu(!moreMenuOpen, true); });
   $('#btn-more').addEventListener('keydown', function(e){
@@ -2293,6 +2337,7 @@ function renderHeader(){
     setMoreMenu(false, true);
     openSettings('general');
   });
+  if(headerFocusId&&document.activeElement===document.body){var restoreHeaderOption=Array.prototype.find.call(document.querySelectorAll('.header-bot-option'),function(button){return button.dataset.botId===headerFocusId;});if(restoreHeaderOption)restoreHeaderOption.focus({preventScroll:true});}
   $('#btn-organize').addEventListener('click', openOrgDrawer);
   Array.prototype.forEach.call(document.querySelectorAll('.view-tab'), function(el){
     el.addEventListener('click', function(){ state.view = el.dataset.view; renderAll(); var tab=document.querySelector('.view-tab[data-view="'+state.view+'"]');if(tab)tab.focus({preventScroll:true}); });
@@ -4828,6 +4873,8 @@ function pullVaultFromNode(){
 
 /* ---------- 设置（模型接入） ---------- */
 function syncDisplayPreferences(){
+  var historySide = $('#s-history-side');
+  if (historySide) historySide.value = state.chatHistorySide === 'right' ? 'right' : 'left';
   var desktop = $('#set-desktop-companion');
   if (desktop){ desktop.checked = desktopCompanionState.enabled; desktop.disabled = desktopCompanionBusy || !bridge || !bridge.setDesktopCompanion; }
   var mode = $('#set-companion-mode');
@@ -5343,6 +5390,7 @@ function saveSettings(){
 function renderAll(){
   normalizeJarvisView();
   document.body.dataset.view = state.view;
+  document.body.dataset.historySide = state.chatHistorySide === 'right' ? 'right' : 'left';
   if(state.view!=='chat' && window.OpenBotChatLayout)window.OpenBotChatLayout.exitFocus();
   renderSidebar();
   if (!state.activeId && state.bots.length) state.activeId = state.bots[0].id;
@@ -5710,6 +5758,7 @@ function applyRemoteState(next){
   var previousView = state.view;
   var previousConfigOpen = state.configOpen;
   var previousOrgMinimal = state.orgMinimal;
+  var previousHistorySide = state.chatHistorySide;
   var previousDrafts = state.boardDrafts;
   var previousLayout = state.boardLayout;
   var previousCanvas = state.boardCanvas;
@@ -5722,6 +5771,7 @@ function applyRemoteState(next){
   state.boardCanvas = window.OpenBotCanvasLayout.normalize(previousCanvas,state.bots.map(function(b){return b.id;}));
   if (botById(previous)) state.activeId = previous;
   state.view = previousView;
+  state.chatHistorySide = previousHistorySide;
   if (next.configOpen == null) state.configOpen = previousConfigOpen;
   if (next.orgMinimal == null) state.orgMinimal = previousOrgMinimal;
   renderAll();
@@ -6200,6 +6250,12 @@ function init(){
   $('#set-fleet-import').addEventListener('click', importFleet);
   $('#set-desktop-companion').addEventListener('change', function(e){ setDesktopCompanionEnabled(e.target.checked); });
   $('#set-companion-mode').addEventListener('change', function(e){ setCompanionMode(e.target.value); });
+  $('#s-history-side').addEventListener('change', function(e){
+    state.chatHistorySide = e.target.value === 'right' ? 'right' : 'left';
+    document.body.dataset.historySide = state.chatHistorySide;
+    window.OpenBotChatLayout.historySideChanged();
+    syncDisplayPreferences();save();
+  });
   $('#set-show-progress').addEventListener('change', function(e){ setDisplayPreference('showProgress', e.target.checked); });
   $('#set-show-tool-details').addEventListener('change', function(e){ setDisplayPreference('showToolDetails', e.target.checked); });
 

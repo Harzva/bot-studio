@@ -1,6 +1,6 @@
-# 参与 OpenBot 原型共创
+# 参与 OpenBot 共创
 
-先把一个可运行、可靠的小原型做好。本轮代码、版本记录和交付先在本地 Git 维护，不自动上传 GitHub；获得源码的协作者可按本文运行和验证。
+通过 [GitHub Issues](https://github.com/Harzva/openbot/issues) 讨论问题和具体需求，使用 Pull Request 提交改进。当前是开发预览；一次改动先解决一个可复现的问题，不以补齐所有功能作为贡献门槛。
 
 ## 小范围改动
 
@@ -30,8 +30,16 @@ OPENBOT_E2E_APP="/path/to/OpenBot.app/Contents/MacOS/OpenBot" npm run test:upgra
 
 记录源码、Web、打包 App 与真实服务各自的验证范围。付费模型测试单独、明确运行，不自动重跑以替换失败结果；未运行的项目如实标记。
 
+## Pull Request
+
+从最新 `main` 建立功能分支。标题与说明写清问题、修改后的行为及实际运行的检查；未运行的检查如实说明。界面变更附普通与窄窗口截图，保留当前原生界面和工作区入口，并运行 `npm run check:ui-baseline`。只有经过明确视觉复核的界面变化才更新基线摘要。
+
+请勿提交应用数据目录、开发证书私钥、API Key、安装备份、用户对话或本机验收原始日志。付费模型、云服务器和真实账号测试需要自己的明确配置，普通测试不能默认使用这些资源。
+
 ## 问题与依赖
 
 反馈问题时提供版本、操作系统、模型/Harness 类型、最小复现步骤及脱敏结果。不要在代码、提交、截图、日志或问题描述中放 API Key、Token、会话凭据或私人对话；用占位符替代，真实测试凭据留在仓库外。
 
 新增依赖需说明用途，更新 `package-lock.json`，记录上游来源与版本，并保留其许可和 NOTICE；必要时更新 [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt)。参考其他项目时区分行为借鉴和代码引入，保留实际引入文件的归属。OpenBot 自有代码许可见 [LICENSE](LICENSE)。
+
+安全问题请按 [SECURITY.md](SECURITY.md) 协调，公开 Issue 只保留脱敏后的复现信息。

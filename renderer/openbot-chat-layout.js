@@ -32,7 +32,26 @@
       while(lo<hi){var mid=Math.ceil((lo+hi)/2);if(nodes[mid].getBoundingClientRect().top<=y)lo=mid;else hi=mid-1;}
       return lo;
     }
+    function layoutBounds(){
+      var bounds=surface.getBoundingClientRect(),right=bounds.right;
+      var drawer=document.getElementById('org-drawer');
+      if(drawer&&drawer.getClientRects().length){var edge=drawer.getBoundingClientRect();if(edge.left>bounds.left&&edge.left<right)right=edge.left;}
+      surface.style.setProperty('--ob-history-right-inset',Math.max(0,bounds.right-right)+'px');
+      surface.style.setProperty('--ob-history-visible-width',Math.max(0,right-bounds.left)+'px');
+      return {left:bounds.left,right:right,top:bounds.top,bottom:bounds.bottom,height:bounds.height,width:Math.max(0,right-bounds.left)};
+    }
+    function positionDirectory(bounds){
+      if(panel.hidden)return;
+      bounds=bounds||layoutBounds();
+      var target=nav.getBoundingClientRect(),width=Math.min(260,Math.max(0,bounds.width-16));
+      var desired=document.body.dataset.historySide==='right'?target.right-width:target.left;
+      panel.style.minWidth='0';panel.style.width=width+'px';panel.style.maxWidth=width+'px';
+      panel.style.right='auto';panel.style.left=(Math.max(bounds.left+8,Math.min(desired,bounds.right-width-8))-target.left)+'px';
+      panel.style.maxHeight=Math.max(0,Math.min(420,bounds.bottom-target.bottom-16))+'px';
+    }
     function update(){
+      var bounds=layoutBounds();
+      if(!panel.hidden)positionDirectory(bounds);
       nav.hidden=nodes.length<2;
       rail.hidden=nodes.length<2;
       latest.hidden=!current||current.follow||!visible()||box.scrollHeight<=box.clientHeight+12;
@@ -52,10 +71,11 @@
       preview.querySelector('.chat-history-preview-question').textContent=value.question;
       var streaming=index===previews.length-1?box.querySelector('.msg.bot.streaming'):null;
       preview.querySelector('.chat-history-preview-answer').textContent=value.answer||(streaming?streaming.textContent:'')||'点击查看这一段对话';
-      var bounds=surface.getBoundingClientRect(),target=item.getBoundingClientRect(),right=bounds.right;
-      var drawer=document.getElementById('org-drawer');
-      if(drawer&&drawer.getClientRects().length){var edge=drawer.getBoundingClientRect();if(edge.left>bounds.left&&edge.left<right)right=edge.left;}
-      var left=Math.max(bounds.left+8,target.right+8),width=Math.min(280,right-left-8);
+      var bounds=layoutBounds(),target=item.getBoundingClientRect();
+      var onRight=document.body.dataset.historySide==='right';
+      var width=Math.min(280,onRight?target.left-bounds.left-16:bounds.right-target.right-16);
+      var left=onRight?target.left-width-8:target.right+8;
+      left=Math.max(bounds.left+8,Math.min(left,bounds.right-width-8));
       if(width<80)return;
       preview.style.minWidth='0';preview.style.width=width+'px';preview.style.maxWidth=width+'px';
       preview.style.maxHeight=Math.min(220,Math.max(0,bounds.height-16))+'px';preview.hidden=false;
@@ -78,7 +98,7 @@
     function setOpen(value){
       if(!value){close(true);return;}
       if(nav.hidden)return;
-      panel.hidden=false;toggle.setAttribute('aria-expanded','true');
+      panel.hidden=false;toggle.setAttribute('aria-expanded','true');positionDirectory();
       var selected=buttons[Math.max(0,currentIndex())];
       if(selected){selected.focus({preventScroll:true});selected.scrollIntoView({block:'nearest'});}
     }
@@ -217,8 +237,11 @@
         if(current&&['ArrowUp','PageUp','Home'].includes(event.key))current.follow=false;
       }
     });
+    var drawer=document.getElementById('org-drawer');
+    if(drawer&&typeof MutationObserver==='function'){new MutationObserver(function(){closePreview();update();}).observe(drawer,{attributes:true,attributeFilter:['class']});}
+    window.addEventListener('resize',function(){closePreview();update();});
     if(typeof ResizeObserver==='function'){var readingObserver=new ResizeObserver(function(){restore();});readingObserver.observe(surface);readingObserver.observe(box);}
-    return {beforeRender:beforeRender,afterRender:afterRender,follow:follow,visible:function(){if(!visible()){close(false);closePreview();}restore();}};
+    return {beforeRender:beforeRender,afterRender:afterRender,follow:follow,sideChanged:function(){closePreview();close(false);update();},visible:function(){if(!visible()){close(false);closePreview();}restore();}};
   }
   function getHistory(){if(!history)history=createHistory();return history;}
   function init(){
@@ -244,5 +267,6 @@
     beforeChatRender:function(bot){getHistory().beforeRender(bot);},
     afterChatRender:function(bot){getHistory().afterRender(bot);},
     followLatest:function(force){getHistory().follow(force===true);},
-    chatVisibilityChanged:function(){getHistory().visible();}};
+    chatVisibilityChanged:function(){getHistory().visible();},
+    historySideChanged:function(){getHistory().sideChanged();}};
 })(window);

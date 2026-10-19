@@ -467,3 +467,197 @@ body[data-chat-focus="true"] #messages,body[data-chat-focus="true"] .chat-input-
 /* Keep the DOM hidden contract authoritative over the visible rail rules. */
 #chat-history-surface>#chat-history-rail[hidden],
 #chat-history-surface>#chat-history-preview[hidden]{display:none}
+
+/* The history index can mirror the reading column without becoming a second
+   sidebar.  The renderer supplies the right inset when the work drawer owns
+   the far edge of the window; the fallback keeps the rail on the chat side
+   for older layouts that only expose the drawer width. */
+body[data-history-side="right"] #chat-history-surface>#chat-history-rail{
+  left:auto;
+  right:calc(
+    var(--ob-history-right-inset,var(--ob-history-drawer-width,0px)) +
+    max(8px,calc((100% - min(var(--ob-history-reading-max),calc(100% - 32px))) / 2 - var(--ob-history-rail-width) - var(--ob-history-rail-gap)))
+  );
+}
+body[data-history-side="right"] #chat-history-surface>#chat-history-navigation{
+  left:auto;
+  right:calc(
+    var(--ob-history-right-inset,var(--ob-history-drawer-width,0px)) +
+    max(8px,calc((100% - min(var(--ob-history-reading-max),calc(100% - 32px))) / 2 - var(--ob-history-rail-width) - var(--ob-history-rail-gap))) +
+    var(--ob-history-rail-width) + var(--ob-history-rail-gap)
+  );
+}
+body[data-history-side="right"] #chat-history-surface>#chat-history-navigation #chat-history-panel{
+  left:auto;
+  right:calc(100% + 8px);
+}
+
+/* Bot identity strip.  It stays a compact control group in ordinary chat;
+   Jarvis deliberately keeps only the primary identity in the header. */
+#bot-header:has(#header-bot-switcher){
+  grid-template-columns:minmax(0,1fr) auto auto minmax(0,1fr);
+}
+#bot-header:has(#header-bot-switcher)>#header-bot-switcher{
+  display:flex;
+  align-items:center;
+  justify-content:flex-start;
+  gap:3px;
+  grid-column:3;
+  grid-row:1;
+  align-self:center;
+  justify-self:start;
+  min-width:0;
+  max-width:min(244px,28vw);
+  overflow-x:auto;
+  overscroll-behavior-x:contain;
+  scrollbar-width:none;
+}
+#bot-header:has(#header-bot-switcher)>#header-bot-switcher::-webkit-scrollbar{display:none}
+#bot-header:has(#header-bot-switcher)>#header-bot-switcher>[role="group"]{
+  display:flex;
+  align-items:center;
+  justify-content:flex-start;
+  gap:3px;
+  min-width:0;
+  max-width:100%;
+  overflow-x:auto;
+  overscroll-behavior-x:contain;
+  scrollbar-width:none;
+}
+#bot-header:has(#header-bot-switcher)>#header-bot-switcher>[role="group"]::-webkit-scrollbar{display:none}
+#bot-header:has(#header-bot-switcher)>.header-actions{
+  grid-column:4;
+  grid-row:1;
+  min-width:0;
+}
+#bot-header #header-bot-switcher .header-bot-option{
+  display:grid;
+  place-items:center;
+  width:30px;
+  height:30px;
+  flex:0 0 30px;
+  padding:2px;
+  border:0;
+  border-radius:8px;
+  background:transparent;
+  color:var(--text-2);
+  cursor:pointer;
+  -webkit-app-region:no-drag;
+}
+#bot-header #header-bot-switcher .header-bot-option:hover{background:var(--bg-hover);color:var(--text)}
+#bot-header #header-bot-switcher .header-bot-option:focus-visible{
+  outline:2px solid var(--accent);
+  outline-offset:2px;
+}
+#bot-header #header-bot-switcher .header-bot-option[aria-pressed="true"],
+#bot-header #header-bot-switcher .header-bot-option[selected]{
+  width:38px;
+  height:38px;
+  flex-basis:38px;
+  padding:1px;
+  background:var(--bg-active,var(--bg-hover));
+  color:var(--text);
+}
+#bot-header #header-bot-switcher .header-bot-option[data-primary="true"]{
+  width:42px;
+  height:42px;
+  flex-basis:42px;
+  padding:0;
+}
+#bot-header #header-bot-switcher .header-bot-option[data-primary="true"][aria-pressed="true"],
+#bot-header #header-bot-switcher .header-bot-option[data-primary="true"][selected]{
+  width:44px;
+  height:44px;
+  flex-basis:44px;
+}
+#bot-header #header-bot-switcher .header-bot-option>:is(.avatar,.ob-avatar){
+  width:100%;
+  height:100%;
+  min-width:0;
+  min-height:0;
+}
+body[data-jarvis-mode="true"] #bot-header #header-bot-switcher .header-bot-option[data-primary="false"]{display:none}
+
+/* #btn-avatar remains the current identity control.  Its size follows the
+   same hierarchy when the renderer annotates it with data-primary. */
+#bot-header #btn-avatar[data-primary="false"]>:is(.avatar,.ob-avatar){width:36px;height:36px}
+#bot-header #btn-avatar[data-primary="true"]>:is(.avatar,.ob-avatar){width:44px;height:44px}
+
+@container workbench (max-width:800px){
+  #bot-header:has(#header-bot-switcher){
+    height:100px;
+    grid-template-columns:auto minmax(0,1fr);
+    grid-template-rows:40px 32px;
+    gap:4px 12px;
+    padding:10px 20px;
+  }
+  #bot-header:has(#header-bot-switcher)>.header-identity{grid-column:1;grid-row:1}
+  #bot-header:has(#header-bot-switcher)>.header-actions{grid-column:2;grid-row:1}
+  #bot-header:has(#header-bot-switcher)>.view-switch{grid-column:1;grid-row:2;justify-self:start}
+  #bot-header:has(#header-bot-switcher)>#header-bot-switcher{max-width:min(184px,26vw)}
+  #bot-header #header-bot-switcher .header-bot-option{width:28px;height:28px;flex-basis:28px}
+  #bot-header #header-bot-switcher .header-bot-option[aria-pressed="true"],
+  #bot-header #header-bot-switcher .header-bot-option[selected]{width:34px;height:34px;flex-basis:34px}
+  #bot-header #header-bot-switcher .header-bot-option[data-primary="true"]{width:38px;height:38px;flex-basis:38px}
+  #bot-header #header-bot-switcher .header-bot-option[data-primary="true"][aria-pressed="true"],
+  #bot-header #header-bot-switcher .header-bot-option[data-primary="true"][selected]{width:40px;height:40px;flex-basis:40px}
+}
+@container workbench (max-width:760px){
+  body[data-history-side="right"] #chat-history-surface>#chat-history-rail{
+    right:calc(var(--ob-history-right-inset,var(--ob-history-drawer-width,0px)) + 4px);
+  }
+  body[data-history-side="right"] #chat-history-surface>#chat-history-navigation{
+    right:calc(var(--ob-history-right-inset,var(--ob-history-drawer-width,0px)) + 28px);
+  }
+}
+@container workbench (max-width:580px){
+  #bot-header:has(#header-bot-switcher){
+    grid-template-columns:auto minmax(0,1fr);
+    grid-template-rows:40px 32px;
+    gap:4px 12px;
+  }
+  #bot-header:has(#header-bot-switcher)>#header-bot-switcher{
+    grid-column:2;
+    grid-row:2;
+    align-self:center;
+    justify-self:end;
+    max-width:min(184px,100%);
+  }
+  #bot-header:has(#header-bot-switcher)>.header-identity{grid-column:1;grid-row:1}
+  #bot-header:has(#header-bot-switcher)>.header-actions{grid-column:2;grid-row:1}
+  #bot-header:has(#header-bot-switcher)>.view-switch{grid-column:1;grid-row:2;justify-self:start}
+  body[data-history-side="right"] #chat-history-surface>#chat-history-navigation{
+    right:calc(var(--ob-history-right-inset,var(--ob-history-drawer-width,0px)) + 12px);
+    left:auto;
+  }
+  body[data-history-side="right"] #chat-history-surface>#chat-history-navigation #chat-history-panel{
+    right:calc(100% + 8px);
+    left:auto;
+  }
+}
+@media(prefers-reduced-motion:reduce){
+  #bot-header #header-bot-switcher .header-bot-option,
+  #bot-header #header-bot-switcher .header-bot-option>:is(.avatar,.ob-avatar){transition:none!important}
+}
+
+/* Below the desktop workbench breakpoint the drawer overlays the app instead
+   of resizing its header.  Use the visible chat width for the second row so
+   Bot choices stay reachable instead of being painted underneath the drawer. */
+@media(max-width:1279px){
+  body:has(#org-drawer:not(.hidden)) #bot-header:has(#header-bot-switcher){
+    height:100px;
+    grid-template-columns:auto minmax(0,1fr);
+    grid-template-rows:40px 32px;
+    gap:4px 12px;
+    padding:10px 20px;
+  }
+  body:has(#org-drawer:not(.hidden)) #bot-header:has(#header-bot-switcher)>.header-identity{grid-column:1;grid-row:1}
+  body:has(#org-drawer:not(.hidden)) #bot-header:has(#header-bot-switcher)>.header-actions{grid-column:2;grid-row:1}
+  body:has(#org-drawer:not(.hidden)) #bot-header:has(#header-bot-switcher)>.view-switch{grid-column:1;grid-row:2;justify-self:start}
+  body:has(#org-drawer:not(.hidden)) #bot-header:has(#header-bot-switcher)>#header-bot-switcher{
+    grid-column:2;
+    grid-row:2;
+    justify-self:start;
+    max-width:min(184px,100%);
+  }
+}

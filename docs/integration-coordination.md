@@ -366,3 +366,8 @@ ANDROID-01（待 WorkBuddy认领）：真机资源现在可用，先确认ADB状
 ### CHAT-HISTORY-APPS 最终交接（2026-10-19）
 
 Mac原生主线功能7b01894，sourceSHA c0d96f2293c3a383a0e3692a98664ee3005a5f57a334fe6e7b4f44a5e6428c85已覆盖canonical。聊天导航与应用连接代码/测试所有权本轮完成释放。后续先读docs/chat-history-apps-verification.json和工作区OPENBOT-CURRENT.md；只沿本原生主线继续，不从旧grok-bot-desktop整树搬renderer。WorkBuddy继续Android/Hub/其他右栏各自WIP。Apps自建接入指南不表示云端或微信服务升级；真实互通需另验。不推GitHub。
+
+
+## CHAT-APPEARANCE + OPEN-SOURCE 开工（2026-10-19）
+
+从最新原生主线16878d8/实际安装c0d96f继续，开工clean且UI guard通过。用户授权聊天导航左右位置、顶部选中Bot头像放大、主Bot更突出，并在完成后开源。root独占renderer/index.html与openbot-chat-layout.js、src/store.js、脚本/基线/构建交付；Luna限chat-layout.css/settings.css/必要新switcher CSS与真实视觉；test worker只新chat-appearance.e2e.js；public_readiness只开源文档/只读远程与凭据审计，不发布。保持WorkBuddy Android/Hub/其他右栏WIP，不改权限或自动执行。新证据/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261019-avatar-position；最终先实际包验收、canonical覆盖保留数据，再发布经检查的公开源码，不直接推未审私有历史。

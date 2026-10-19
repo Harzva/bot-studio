@@ -365,3 +365,18 @@
   #set-panel-apps .apps-card .btn,
   #set-panel-apps .apps-guide>summary{transition:none}
 }
+
+/* The history rail is a placement preference, so keep its control beside the
+   copy instead of promoting it to a separate settings card. */
+#set-panel-general #s-history-side{
+  flex:0 1 168px;
+  width:168px;
+  max-width:48%;
+}
+@media(max-width:680px){
+  #set-panel-general #s-history-side{
+    flex:1 1 100%;
+    width:100%;
+    max-width:none;
+  }
+}

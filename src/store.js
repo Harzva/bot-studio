@@ -50,6 +50,7 @@ class Store {
         orgPreviousActiveId: state.bots.some(bot => bot.id === state.orgPreviousActiveId) ? state.orgPreviousActiveId : null,
         showProgress: state.showProgress !== false,
         showToolDetails: state.showToolDetails === true,
+        chatHistorySide: state.chatHistorySide === 'right' ? 'right' : 'left',
         companionMode: ['quiet','natural','lively'].includes(state.companionMode) ? state.companionMode : 'natural',
         configOpen: state.configOpen !== false,
         view: ['chat','space','board'].includes(state.view) ? state.view : 'chat',
