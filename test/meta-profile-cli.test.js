@@ -9,6 +9,7 @@ const crypto = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 const { acquireNodeInstanceLock, LOCK_NAME } = require('../src/node-instance-lock');
 const { Config } = require('../src/config');
+const { openOrgMemoryStore } = require('../src/org-memory-store');
 
 const ENTRY = path.resolve(__dirname, '../node/index.js');
 const TRANSACTION = path.resolve(__dirname, '../src/meta-profile-transaction.js');
@@ -65,14 +66,14 @@ function snapshot(dir) {
   if (!fs.existsSync(dir)) return null;
   return Object.fromEntries(fs.readdirSync(dir).sort().map(name => {
     const file = path.join(dir, name), stat = fs.lstatSync(file);
-    return [name, stat.isDirectory() ? snapshot(file) : { mode: stat.mode,
+    return [name, stat.isSymbolicLink() ? { mode: stat.mode, link: fs.readlinkSync(file) } : stat.isDirectory() ? snapshot(file) : { mode: stat.mode,
       sha256: crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex') }];
   }));
 }
-function run(home, args, cwd) {
+function run(home, args, cwd, nodeArgs = []) {
   const env = { ...process.env, OPENBOT_HOME: home };
   for (const key of ['OPENBOT_API_KEY', 'XAI_API_KEY', 'GROK_API_KEY', 'OPENBOT_API_BASE', 'GROK_API_BASE', 'OPENBOT_KEYS_PASSPHRASE']) delete env[key];
-  const result = spawnSync(process.execPath, [ENTRY, ...args, '--home', home], {
+  const result = spawnSync(process.execPath, [...nodeArgs, ENTRY, ...args, '--home', home], {
     cwd: cwd || path.dirname(home), env, encoding: 'utf8', timeout: 12000, maxBuffer: 128 * 1024
   });
   assert.ifError(result.error);
@@ -95,6 +96,34 @@ function noRuntimeArtifacts(home) {
   for (const name of ['node.json', 'tasks.json', 'secrets.json', 'spaces', LOCK_NAME, '.meta-profile-transaction.json']) {
     assert.equal(fs.existsSync(path.join(home, name)), false, name + ' must not be created by migration');
   }
+}
+async function seedOrg(home, { nested = true, members = [], memory = false } = {}) {
+  const root = nested ? path.join(home, 'org-workspaces') : home;
+  const store = await openOrgMemoryStore({ home: root, organization: {
+    primaryBotId: 'local', botIds: ['local', 'worker'], spaces: members.length ? [{
+      id: 'project', name: 'PRIVATE_SPACE_NAME', leaderBotId: members[0], memberBotIds: members, groupConversationId: 'project-group'
+    }] : []
+  } });
+  try {
+    if (memory) {
+      const scope = store.issueScope({ botId: 'local', orgSpaceId: null, mode: 'private', conversationId: 'local-private' });
+      store.apply(scope, { type: 'remember', record: { id: 'private', kind: 'bot', ownerBotId: 'local', text: 'PRIVATE_MEMORY' } });
+    }
+  } finally { await store.close(); }
+  return root;
+}
+async function refuseOrgImport(f, extra = []) {
+  const before = snapshot(f.root);
+  for (const confirmation of [[], ['--yes']]) {
+    const result = run(f.target, ['import-profile', '--in', f.out, ...extra, ...confirmation], f.root);
+    fail(result, /已有工作空间绑定了主 Bot 与成员/);
+    assert.doesNotMatch(result.stdout, /导入预览|尚未写入|Meta Profile 已导入/);
+    assert.equal((result.stdout + result.stderr).includes('PRIVATE_'), false);
+    assert.deepEqual(snapshot(f.root), before, 'refusal must preserve every file, link and mode, including organization and transaction state');
+  }
+  const lock = await acquireNodeInstanceLock(f.target);
+  await lock.release();
+  assert.deepEqual(snapshot(f.root), before, 'refusal releases the home writer lock');
 }
 
 test('real CLI exports a private, portable configuration and imports all bots into a new home', t => {
@@ -186,6 +215,109 @@ test('--keep-primary retains local identity, private context and credentials acr
   assert.equal(config.data.profiles.find(value => value.id === 'unused').apiKey, '');
   assert.equal(state.bots.find(value => value.id === 'brain').toolsEnabled, false);
   assert.equal(state.bots.find(value => value.id === 'brain').containerEnabled, false);
+});
+
+for (const nested of [true, false]) {
+  const layout = nested ? 'desktop organization directory' : 'offline organization home';
+  test('CLI preview and confirmation refuse a primary switch after empty initialization: ' + layout, async t => {
+    const f = exported(t);
+    seedTarget(f.target);
+    await seedOrg(f.target, { nested });
+    await refuseOrgImport(f);
+  });
+
+  test('CLI keep-primary preserves populated organization bytes, members and local configuration: ' + layout, async t => {
+    const f = exported(t);
+    seedTarget(f.target);
+    const stateFile = path.join(f.target, 'bots.json');
+    const oldState = readJson(stateFile);
+    oldState.bots.push(bot({ id: 'worker', name: 'LocalWorker', agent: null }));
+    writeJson(stateFile, oldState);
+    const orgRoot = await seedOrg(f.target, { nested, members: ['local', 'worker'], memory: true });
+    const orgFiles = () => Object.fromEntries(fs.readdirSync(orgRoot).filter(name => name.startsWith('organization-memory.json'))
+      .map(name => [name, fs.readFileSync(path.join(orgRoot, name))]));
+    const organizationBefore = orgFiles(), configBefore = readJson(path.join(f.target, 'config.json'));
+    const before = snapshot(f.root);
+    const preview = run(f.target, ['import-profile', '--in', f.out, '--keep-primary'], f.root);
+    succeed(preview);
+    assert.match(preview.stdout, /保留当前主 Bot/);
+    assert.deepEqual(snapshot(f.root), before);
+    succeed(run(f.target, ['import-profile', '--in', f.out, '--yes', '--keep-primary'], f.root));
+    assert.deepEqual(orgFiles(), organizationBefore, 'organization, membership, learned memory and backup bytes stay intact');
+    const state = readJson(stateFile), config = new Config(f.target);
+    assert.equal(state.primaryBotId, 'local');
+    assert.equal(state.activeId, 'local');
+    assert.deepEqual(state.bots.slice(0, 2), oldState.bots, 'all original Bot fields and private context remain intact');
+    assert.deepEqual(state.shared.files, oldState.shared.files);
+    assert.deepEqual(config.data.profiles[0], configBefore.profiles[0]);
+    assert.equal(config.data.activeProfileId, configBefore.activeProfileId);
+    assert.equal(config.data.apiKey, configBefore.apiKey);
+    assert.deepEqual(config.data.node, configBefore.node);
+    for (const value of state.bots.slice(2)) {
+      assert.equal(value.providerId, 'api_main-2');
+      assert.equal(config.effective(value.providerId).apiKey, '');
+      assert.deepEqual(value.messages, []);
+      assert.deepEqual(value.memory, { profile: '', journal: [] });
+      assert.equal(value.executionLocation, 'local');
+      assert.equal(value.nodeHostId, '');
+    }
+    noRuntimeArtifacts(f.target);
+  });
+
+  test('CLI keep-primary refuses a plan missing a bound organization member: ' + layout, async t => {
+    const f = exported(t);
+    seedTarget(f.target);
+    await seedOrg(f.target, { nested, members: ['worker'] });
+    await refuseOrgImport(f, ['--keep-primary']);
+  });
+
+  test('CLI preview and confirmation fail closed on damaged or linked organization data: ' + layout, async t => {
+    for (const damage of ['corrupt', 'file-symlink', 'backup-only', ...(nested ? ['directory-symlink'] : [])]) {
+      const f = exported(t);
+      seedTarget(f.target);
+      const orgRoot = await seedOrg(f.target, { nested });
+      const file = path.join(orgRoot, 'organization-memory.json');
+      if (damage === 'corrupt') fs.writeFileSync(file, 'PRIVATE_CORRUPT', { mode: 0o600 });
+      if (damage === 'backup-only') fs.renameSync(file, file + '.bak');
+      if (damage === 'file-symlink') {
+        const outside = path.join(f.root, 'outside-organization.json');
+        fs.renameSync(file, outside);
+        fs.symlinkSync(outside, file);
+      }
+      if (damage === 'directory-symlink') {
+        const outside = path.join(f.root, 'outside-organization');
+        fs.renameSync(orgRoot, outside);
+        fs.symlinkSync(outside, orgRoot, 'dir');
+      }
+      await refuseOrgImport(f, ['--keep-primary']);
+    }
+  });
+}
+
+test('confirmed CLI import rechecks organization identity after preview and before creating a transaction', async t => {
+  const f = exported(t);
+  seedTarget(f.target);
+  const orgRoot = await seedOrg(f.target);
+  const file = path.join(orgRoot, 'organization-memory.json'), changed = readJson(file);
+  changed.organization.primaryBotId = 'worker';
+  const changedBytes = JSON.stringify(changed, null, 2) + '\n';
+  const hook = path.join(f.root, 'change-organization-after-preview.cjs');
+  fs.writeFileSync(hook, `const fs = require('node:fs');
+const write = process.stdout.write;
+process.stdout.write = function(chunk, ...args) {
+  if (String(chunk).includes('导入预览')) fs.writeFileSync(${JSON.stringify(file)}, ${JSON.stringify(changedBytes)}, { mode: 0o600 });
+  return write.call(this, chunk, ...args);
+};\n`, { mode: 0o600 });
+  const before = snapshot(f.target);
+  const result = run(f.target, ['import-profile', '--in', f.out, '--yes', '--keep-primary'], f.root, ['--require', hook]);
+  fail(result, /已有工作空间绑定了主 Bot 与成员/);
+  assert.match(result.stdout, /导入预览/);
+  assert.doesNotMatch(result.stdout, /Meta Profile 已导入/);
+  assert.equal(fs.readFileSync(file, 'utf8'), changedBytes);
+  before['org-workspaces']['organization-memory.json'].sha256 = crypto.createHash('sha256').update(changedBytes).digest('hex');
+  assert.deepEqual(snapshot(f.target), before, 'only the external organization change is allowed; bots, config and transaction state remain untouched');
+  const lock = await acquireNodeInstanceLock(f.target);
+  await lock.release();
 });
 
 test('default confirmed import selects imported primary and reserves orphan secrets, spaces and task bot IDs', t => {

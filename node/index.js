@@ -23,7 +23,7 @@ const { Config } = require('../src/config');
 const { Secrets } = require('../src/secrets');
 const metaProfile = require('../src/meta-profile');
 const { commitProfile, recoverProfileTransaction } = require('../src/meta-profile-transaction');
-const { readProfileFile, reservedBotIds, retainedRecords, assertDshProfilesExportable } = require('../src/meta-profile-host');
+const { readProfileFile, reservedBotIds, retainedRecords, assertDshProfilesExportable, assertOrgWorkspaceCompatibility } = require('../src/meta-profile-host');
 const { acquireNodeInstanceLock } = require('../src/node-instance-lock');
 const fleet = require('../src/fleet');
 const tailscale = require('../src/tailscale');
@@ -237,6 +237,7 @@ async function cmdMetaProfile(args, importing) {
       const planned = metaProfile.planImport(bundle, state, config.data, { useImportedPrimary: args['keep-primary'] !== true,
         applyPreferences: true, reservedBotIds: [...reservedBotIds(lock.home, secrets.data, tasks), ...records.botIds] });
       if (!planned.ok) throw new Error(planned.message);
+      assertOrgWorkspaceCompatibility(lock.home, planned.state);
       const report = planned.report;
       log('导入预览：新增 ' + report.counts.bots + ' 个 Bot、' + report.counts.profiles + ' 个模型连接；屏幕权限 ' + report.counts.screenEnabled +
         ' 个、容器权限 ' + report.counts.containerEnabled + ' 个；' + (report.primaryChanged ? '切换主 Bot。' : '保留当前主 Bot。'));
@@ -244,6 +245,7 @@ async function cmdMetaProfile(args, importing) {
         throw new Error('现有任务尚未结束，请先启动节点停止或核查任务后再导入。');
       }
       if (args.yes !== true) { log('尚未写入。核对配置来源与权限后加 --yes 确认；--keep-primary 可保留当前主 Bot。'); return; }
+      assertOrgWorkspaceCompatibility(lock.home, planned.state);
       commitProfile(lock.home, { state: planned.state, configData: planned.configData });
       log('Meta Profile 已导入。请重新配置模型密钥、本机智能体及渠道，原机器绑定未启用。');
     } else {
