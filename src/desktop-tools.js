@@ -233,9 +233,27 @@ class DesktopTools {
       removeBot: async (id, ctx) => {
         admin(); self.bot(id);
         if (id === runnerId || id === self.getState().primaryBotId) fail('请先显式更换主 Bot，再删除旧主 Bot');
+        const assertRemovalCompatible = () => {
+          if (self.assertStateCompatibility === undefined) return;
+          if (typeof self.assertStateCompatibility !== 'function') fail('删除前配置检查无效', 'BAD_EXECUTION_GUARD');
+          const state = self.getState();
+          const checked = self.assertStateCompatibility({ ...state, bots: state.bots.filter(bot => bot.id !== id) });
+          if (checked && typeof checked.then === 'function') {
+            // This boundary must complete before any effects. Consume a bad
+            // asynchronous guard's rejection without allowing deletion to run.
+            Promise.resolve(checked).catch(() => {});
+            fail('删除前配置检查必须同步', 'BAD_EXECUTION_GUARD');
+          }
+        };
+        assertRemovalCompatible();
         for (const task of self.board.list(id)) if (['queued', 'running'].includes(task.status)) self.board.cancel(task.id);
-        unwrap(await self.hub.unbind(id)); check(ctx && ctx.signal); admin(); self.screens.close(id);
-        self.getState().bots = self.getState().bots.filter(b => b.id !== id); self.save();
+        unwrap(await self.hub.unbind(id)); check(ctx && ctx.signal); admin();
+        assertRemovalCompatible();
+        self.screens.close(id);
+        const state = self.getState(), previousBots = state.bots;
+        state.bots = state.bots.filter(b => b.id !== id);
+        try { self.save(); }
+        catch (error) { state.bots = previousBots; throw error; }
         return { ok: true, botId: id, filesRetained: true };
       },
       getPrimary: () => self.getState().primaryBotId,

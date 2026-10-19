@@ -6,6 +6,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'none'">
 <title>OpenBot</title>
 <link rel="stylesheet" href="openbot-agent-workspace.css">
+<link rel="stylesheet" href="openbot-org-workspaces.css">
 <style>
 :root{
   --bg:#0e1014; --bg-side:#14171c; --bg-panel:#181c22; --bg-hover:#1f242c; --bg-active:#232a34;
@@ -984,6 +985,7 @@ node integrations/channels/feishu.mjs run</code></pre>
     <div class="settings-panel" id="set-panel-data" role="tabpanel" aria-labelledby="set-tab-data" hidden>
       <section class="settings-section" aria-labelledby="set-sync-heading"><h4 id="set-sync-heading">同步</h4><div class="settings-group">
         <div class="setting-row" data-setting="云上节点与共享仓库" data-setting-control="set-node" data-setting-keywords="节点 node 云端 同步 共享仓库"><div class="setting-copy"><span class="setting-label">云上节点与共享仓库</span><p>连接自己的节点，管理共享文件。</p></div><button class="btn" id="set-node" aria-label="设置云上节点与共享仓库">设置</button></div>
+        <div class="setting-row" data-setting="工作空间" data-setting-control="org-workspaces-open" data-setting-keywords="空间 工作空间 组织 群聊 Bot 负责人 成员 记忆"><div class="setting-copy"><span class="setting-label">工作空间</span><p>按空间组织负责人、成员 Bot、群聊与分域记忆。</p></div><button class="btn" id="org-workspaces-open" aria-label="打开工作空间">打开</button></div>
       </div></section>
       <section class="settings-section" aria-labelledby="set-migrate-heading"><h4 id="set-migrate-heading">配置迁移</h4><div class="settings-group">
         <div class="setting-row" data-setting="导出 Meta Profile" data-setting-control="set-fleet-export" data-setting-keywords="导出 export 迁移 profile 备份"><div class="setting-copy"><span class="setting-label">导出 Meta Profile</span><p>保存所有 Bot、人设、模型、Harness、权限及显示偏好。不含聊天、文件及连接密钥字段。</p></div><button class="btn" id="set-fleet-export" aria-label="导出 Meta Profile">导出</button></div>
@@ -1212,6 +1214,7 @@ node integrations/channels/feishu.mjs run</code></pre>
 <script src="openbot-board.js"></script>
 <script src="openbot-cloud.js"></script>
 <script src="openbot-agent-workspace.js"></script>
+<script src="openbot-org-workspaces.js"></script>
 
 <script>
 (function(){
@@ -6377,6 +6380,7 @@ function init(){
   var agentsBtn = $('#btn-agents');
   if (agentsBtn) agentsBtn.addEventListener('click', openAgents);
   initAgentWorkspace();
+  window.OpenBotOrgWorkspaces.init({bridge:bridge});
   $('#task-cancel').addEventListener('click', closeTaskModal);
   $('#task-start').addEventListener('click', submitTask);
   $('#task-mask').addEventListener('click', function(e){ if (e.target === this) closeTaskModal(); });

@@ -24,6 +24,8 @@ const { AgentRuntime } = require('./src/agent-runtime');
 const toolLib = require('./src/tools');
 const agentDriver = require('./src/agent-driver');
 const { createDshHost } = require('./src/dsh-host');
+const { openOrgWorkspaceService } = require('./src/org-workspace-service');
+const { createOrgWorkspaceExecutor } = require('./src/org-workspace-executor');
 const { ToolHistory } = require('./src/tool-history');
 const { ActionLedger } = require('./src/action-ledger');
 const { contractForMessage, contractForDispatch } = require('./src/action-contract');
@@ -43,7 +45,7 @@ const { desktopEnvironment } = require('./src/environment');
 const fleetLib = require('./src/fleet');
 const metaProfile = require('./src/meta-profile');
 const { commitProfile, recoverProfileTransaction } = require('./src/meta-profile-transaction');
-const { readProfileFile, reservedBotIds, retainedRecords, assertDshProfilesExportable, MAX_PROFILE_BYTES } = require('./src/meta-profile-host');
+const { readProfileFile, reservedBotIds, retainedRecords, assertDshProfilesExportable, assertOrgWorkspaceCompatibility, MAX_PROFILE_BYTES } = require('./src/meta-profile-host');
 const { Vault } = require('./src/vault');
 const fileViewerLib = require('./src/file-viewer');
 const { NodeClient } = require('./src/remote');
@@ -65,6 +67,7 @@ const remoteTaskProjection = new RemoteTaskProjection();
 let desktopRuntimeInfo = null;
 let executionHost = null;
 let dshHost = null;
+let orgWorkspaceServicePromise = null;
 let board = null;
 let remoteExecution = null;
 let cloudOnboarding = null;
@@ -317,6 +320,30 @@ function assertExecutionOpen() {
   if (executionClosing) throw Object.assign(new Error('APP_SHUTTING_DOWN：应用正在退出，请重新打开后再执行'), { code: 'APP_SHUTTING_DOWN' });
 }
 
+// Initialized only when the owner opens the dedicated workspace entry. It
+// never reuses ordinary chat history, DSH profiles or CLI sessions.
+function getOrgWorkspaceService() {
+  assertExecutionOpen();
+  if (!orgWorkspaceServicePromise) {
+    const home = path.join(app.getPath('userData'), 'org-workspaces');
+    const executor = createOrgWorkspaceExecutor({
+      rootDir: path.join(home, 'executors'), getBot: botById,
+      getEffectiveConfig: providerId => config.effective(providerId),
+      apiSettings: botApiSettings, assertOpen: assertExecutionOpen
+    });
+    // Retain failed initialization: an uncertain durable write must be inspected
+    // on restart, rather than retried by repeatedly opening the dialog.
+    orgWorkspaceServicePromise = openOrgWorkspaceService({
+      home,
+      getBots: () => currentState.bots.map(bot => ({ ...bot, unsupportedReason: executor.unsupportedReason(bot) })),
+      getPrimaryBotId: () => primaryIdentity(currentState).primaryBotId,
+      runText: options => trackExecution(executor.runText(options)),
+      onChanged: payload => sendWorkbench('org-workspaces:changed', payload)
+    });
+  }
+  return orgWorkspaceServicePromise;
+}
+
 function syncChannels(bots) {
   if (!executionClosing) hub.sync(bots);
 }
@@ -424,6 +451,7 @@ function saveRendererState(incoming) {
     if (refreshPermissions || refreshNodeBindings || refreshWorkspaceBindings) afterCommit(() => sendWorkbench('state:changed', state));
     if (notificationFailed) return { ...result, warning: '状态已保存，部分界面或运行状态同步失败，请重新读取当前状态核查' };
   }
+  if (result.code === 'ORG_CONFIGURATION_IN_USE') sendWorkbench('state:changed', currentState);
   return result;
 }
 
@@ -1398,6 +1426,8 @@ async function importMetaProfile(req) {
   try { planned = profileImportPlan(bundle, primary ? answer.checkboxChecked : false); }
   catch (error) { return { ok: false, message: error.message }; }
   if (!planned.ok) return { ok: false, message: planned.message };
+  try { assertOrgWorkspaceCompatibility(app.getPath('userData'), planned.state); }
+  catch (error) { return { ok: false, code: error.code, message: error.message }; }
   try {
     // Recover completed cleanup from a prior successful import before another commit.
     recoverProfileTransaction(app.getPath('userData'));
@@ -1422,7 +1452,7 @@ function registerIpc() {
   const handle = (channel, handler) => ipcMain.handle(channel, (event, ...args) => {
     if (!win || win.isDestroyed() || event.sender !== win.webContents ||
         (event.senderFrame && event.senderFrame !== win.webContents.mainFrame)) throw new Error('拒绝非工作台窗口的请求');
-    if (profileWriteBlocked && !['app:info', 'state:load', 'config:get', 'llm:abort', 'task:cancel', 'screen:close', 'screen:status', 'screen:list'].includes(channel)) assertExecutionOpen();
+    if (profileWriteBlocked && !['app:info', 'state:load', 'config:get', 'llm:abort', 'task:cancel', 'screen:close', 'screen:status', 'screen:list', 'org-workspaces:stop'].includes(channel)) assertExecutionOpen();
     if (['llm:chat', 'llm:test', 'llm:summarize', 'agents:health-check', 'task:dispatch',
       'screen:open', 'screen:act', 'screen:describe', 'channel:bind', 'channel:probe'].includes(channel)) assertExecutionOpen();
     return handler(event, ...args);
@@ -1449,6 +1479,21 @@ function registerIpc() {
   });
 
   handle('state:save', (_e, state) => saveRendererState(state));
+
+  for (const [channel, method] of Object.entries({
+    'org-workspaces:state': 'state', 'org-workspaces:create': 'createSpace',
+    'org-workspaces:view': 'view', 'org-workspaces:send': 'send',
+    'org-workspaces:memory': 'memory'
+  })) handle(channel, async (_event, input) => {
+    const service = await getOrgWorkspaceService();
+    assertExecutionOpen();
+    return service[method](input);
+  });
+  handle('org-workspaces:stop', async (_event, input) => {
+    // Stopping remains available during recovery/exit and never opens a store.
+    if (!orgWorkspaceServicePromise) return { ok: true };
+    return (await orgWorkspaceServicePromise).stop(input);
+  });
 
   handle('companion:status', () => desktopCompanion.status());
   handle('companion:set-enabled', (_e, enabled) => { assertExecutionOpen(); return desktopCompanion.setEnabled(enabled); });
@@ -1912,6 +1957,7 @@ function registerIpc() {
       if (!process.env.GROKBOT_SMOKE) shell.showItemInFolder(file);
       return { ok: true, path: file, bots: profile.bots.length, profiles: profile.profiles.length };
     } catch (error) {
+      if (error.code === 'ORG_META_PROFILE_UNSUPPORTED') return { ok: false, code: error.code, message: error.message };
       if (error.code === 'DSH_META_PROFILE_UNSUPPORTED') return { ok: false, message: '当前配置迁移无法完整携带自定义 DSH 设置，或无法安全核对现有环境。未生成配置包，请保留原有 DSH 环境。' };
       if (error.code === 'DSH_META_PROFILE_UNSAFE') return { ok: false, message: '无法安全核对 Bot 的 DSH 配置，未生成配置包。请检查运行环境后重试。' };
       return { ok: false, message: '导出失败，请检查 Bot 配置和导出目录。' };
@@ -2055,6 +2101,7 @@ function registerIpc() {
 
   /* ---------- 虚拟屏幕：bot 的眼睛和手 ---------- */
   handle('primary:set', (_e, id) => {
+    assertOrgWorkspaceCompatibility(app.getPath('userData'), { ...currentState, primaryBotId: String(id || '') });
     toolHistory.record({ botId: String(id || ''), type: 'primary-set', decision: 'human' });
     return desktopTools.setPrimary(String(id || ''));
   });
@@ -2640,6 +2687,14 @@ app.whenReady().then(() => {
     if (fs.existsSync(icon)) app.dock.setIcon(icon);
   }
   store = new Store(app.getPath('userData'));
+  const saveBotState = store.save.bind(store);
+  // All normal UI, model-tool and Fleet writers share this pre-commit gate.
+  // Explicit organization identity migration is not supported yet.
+  store.save = next => {
+    try { assertOrgWorkspaceCompatibility(app.getPath('userData'), next); }
+    catch (error) { return { ok: false, code: error.code, message: error.message }; }
+    return saveBotState(next);
+  };
   dshHost = createDshHost({ rootDir: path.join(app.getPath('userData'), 'dsh') });
   config = new Config(app.getPath('userData'));
   secrets = new Secrets(app.getPath('userData'));
@@ -2813,6 +2868,7 @@ app.whenReady().then(() => {
   // Transport can be restored; execution authority is always connected explicitly.
   cloudOnboarding.restore().catch(()=>{});
   desktopTools = new DesktopTools({ store, screens, executionHost, board, hub, getState: () => currentState,
+    assertStateCompatibility: next => assertOrgWorkspaceCompatibility(app.getPath('userData'), next),
     prepareApiDispatch, beforeBrowserEnqueue, remoteDispatch: dispatchRemote,
     presentFile: (botId, name) => {
       const bot = botById(botId);
@@ -2877,7 +2933,8 @@ app.on('before-quit', (event) => {
   // 正在跑的执行层任务：进程跟着退出，状态留给下次启动标成「中断」
   (async () => {
     const cleanup = [screens && (typeof screens.shutdown === 'function' ? screens.shutdown() : screens.closeAll()),
-      cloudOnboarding && cloudOnboarding.close(), agentRuntime && agentRuntime.closeAll(), agents.shutdownAgents && agents.shutdownAgents(), remoteExecution && remoteExecution.disconnect()];
+      cloudOnboarding && cloudOnboarding.close(), agentRuntime && agentRuntime.closeAll(), agents.shutdownAgents && agents.shutdownAgents(), remoteExecution && remoteExecution.disconnect(),
+      orgWorkspaceServicePromise && orgWorkspaceServicePromise.then(service => service.close(), () => undefined)];
     const results = await Promise.allSettled(cleanup.filter(Boolean));
     const failed = results.find((result) => result.status === 'rejected');
     if (failed) {

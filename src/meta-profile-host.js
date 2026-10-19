@@ -32,7 +32,42 @@ function readProfileFile(file) {
   }
 }
 
+// v1 has no organization/membership representation. Refuse an incomplete
+// "all Bot configuration" export before a destination file is ever written.
+function assertOrgWorkspaceCompatibility(home, nextState) {
+  const unsupported = () => nextState
+    ? Object.assign(new Error('已有工作空间绑定了主 Bot 与成员，暂不能更换主 Bot 或删除空间成员；导入配置时请保留当前主 Bot。'), { code: 'ORG_CONFIGURATION_IN_USE' })
+    : Object.assign(new Error('Meta Profile v1 尚不能迁移工作空间配置，请保留原机资料；没有生成不完整的迁移文件。'), { code: 'ORG_META_PROFILE_UNSUPPORTED' });
+  const exists = file => {
+    try { return fs.lstatSync(file); } catch (error) { if (error.code === 'ENOENT') return null; throw error; }
+  };
+  try {
+    const nested = path.join(home, 'org-workspaces');
+    const entry = exists(nested);
+    if (entry && (!entry.isDirectory() || entry.isSymbolicLink())) throw new Error('type');
+    for (const dir of entry ? [home, nested] : [home]) {
+      const file = path.join(dir, 'organization-memory.json');
+      const before = exists(file), backup = exists(file + '.bak');
+      if (!before) { if (backup) throw new Error('recovery'); continue; }
+      // Lazy import avoids the store's bounded-reader dependency cycle.
+      const saved = require('./org-memory-store').normalizeSnapshot(readBoundedJson(file, MAX_PROFILE_BYTES));
+      if (nextState) {
+        const alive = new Set(nextState.bots.map(bot => bot.id));
+        if (nextState.primaryBotId !== saved.organization.primaryBotId ||
+            saved.organization.spaces.some(space => space.memberBotIds.some(botId => !alive.has(botId)))) throw new Error('identity');
+      } else if (saved.organization.spaces.length) throw new Error('unsupported');
+      const after = exists(file);
+      if (!after || after.ino !== before.ino || after.dev !== before.dev || after.size !== before.size || after.mtimeMs !== before.mtimeMs) throw new Error('changed');
+    }
+    if (entry) {
+      const after = exists(nested);
+      if (!after || after.isSymbolicLink() || !after.isDirectory() || after.ino !== entry.ino || after.dev !== entry.dev) throw new Error('changed');
+    }
+  } catch (_) { throw unsupported(); }
+}
+
 function assertDshProfilesExportable(home, botIds) {
+  assertOrgWorkspaceCompatibility(home);
   const unsupported = () => Object.assign(new Error('Meta Profile v1 仅支持默认 DSH 配置，无法迁移现有的自定义或无效 DSH 环境。'), { code: 'DSH_META_PROFILE_UNSUPPORTED' });
   const dsh = path.join(home, 'dsh');
   let root;
@@ -146,4 +181,4 @@ function reservedBotIds(home, secretData, tasks) {
   return Array.from(ids);
 }
 
-module.exports = { readProfileFile, reservedBotIds, retainedRecords, assertDshProfilesExportable, MAX_PROFILE_BYTES };
+module.exports = { readProfileFile, reservedBotIds, retainedRecords, assertDshProfilesExportable, assertOrgWorkspaceCompatibility, MAX_PROFILE_BYTES };

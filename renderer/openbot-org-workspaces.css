@@ -1,0 +1,178 @@
+/*
+ * Organization workspaces are an explicit expansion from Settings → Data &
+ * Sync.  Keep the surface quiet and native: no decorative gradient, no
+ * tool-call wall, and no dependency on the ordinary Bot chat layout.
+ */
+#org-workspaces-dialog[hidden]{display:none!important}
+#org-workspaces-dialog{
+  position:fixed;inset:0;z-index:76;display:flex;align-items:center;justify-content:center;
+  padding:24px;background:rgba(0,0,0,.58);
+}
+#org-workspaces-dialog .org-workspaces-window{
+  width:min(1020px,calc(100vw - 48px));height:min(720px,calc(100vh - 48px));
+  min-height:480px;display:flex;flex-direction:column;overflow:hidden;
+  background:var(--bg-side,#14171c);color:var(--text,#e8ebef);
+  border:1px solid var(--border,#262c35);border-radius:14px;
+  box-shadow:0 18px 56px rgba(0,0,0,.34);
+}
+#org-workspaces-dialog .org-workspaces-header{
+  display:flex;align-items:center;gap:12px;flex:0 0 auto;min-height:66px;
+  padding:16px 20px;border-bottom:1px solid var(--border,#262c35);
+}
+#org-workspaces-dialog .org-workspaces-heading{min-width:0;flex:1}
+#org-workspaces-dialog .org-workspaces-title{font-size:17px;line-height:1.35;font-weight:600;letter-spacing:.01em}
+#org-workspaces-dialog .org-workspaces-subtitle{margin:3px 0 0;color:var(--text-3,#6b7482);font-size:12px;line-height:1.45}
+#org-workspaces-dialog .org-workspaces-close{
+  display:grid;place-items:center;width:30px;height:30px;flex:0 0 30px;
+  border:0;border-radius:7px;background:transparent;color:var(--text-3,#6b7482);
+  font-size:18px;line-height:1;cursor:pointer;
+}
+#org-workspaces-dialog .org-workspaces-close:hover{background:var(--bg-hover,#1f242c);color:var(--text,#e8ebef)}
+#org-workspaces-dialog .org-workspaces-close:focus-visible,
+#org-workspaces-dialog button:focus-visible,
+#org-workspaces-dialog input:focus-visible,
+#org-workspaces-dialog textarea:focus-visible,
+#org-workspaces-dialog select:focus-visible,
+#org-workspaces-dialog summary:focus-visible{outline:2px solid var(--accent,#5b8cff);outline-offset:2px}
+#org-workspaces-dialog .org-workspaces-status{
+  flex:0 0 auto;min-height:0;padding:0 20px;color:var(--text-3,#6b7482);
+  font-size:12px;line-height:1.55;overflow-wrap:anywhere;
+}
+#org-workspaces-dialog .org-workspaces-status:empty{display:none}
+#org-workspaces-dialog .org-workspaces-status[data-tone="error"]{color:var(--danger,#e5534b)}
+#org-workspaces-dialog .org-workspaces-status[data-tone="ok"]{color:var(--ok,#4ade80)}
+#org-workspaces-dialog .org-workspaces-layout{display:grid;grid-template-columns:236px minmax(0,1fr);min-height:0;flex:1}
+#org-workspaces-dialog .org-workspaces-spaces{
+  display:flex;flex-direction:column;min-width:0;min-height:0;padding:14px 10px;
+  background:var(--bg-side,#14171c);border-right:1px solid var(--border,#262c35);
+}
+#org-workspaces-dialog .org-workspaces-spaces-head{display:flex;align-items:center;gap:8px;padding:0 6px 10px}
+#org-workspaces-dialog .org-workspaces-spaces-title{flex:1;min-width:0;color:var(--text-2,#9aa3b0);font-size:12px;letter-spacing:.04em}
+#org-workspaces-dialog .org-workspaces-new{
+  min-height:28px;padding:4px 8px;border:1px solid var(--border,#262c35);border-radius:7px;
+  background:var(--bg-panel,#181c22);color:var(--text-2,#9aa3b0);font:inherit;font-size:12px;cursor:pointer;
+}
+#org-workspaces-dialog .org-workspaces-new:hover{background:var(--bg-hover,#1f242c);color:var(--text,#e8ebef)}
+#org-workspaces-dialog .org-workspaces-space-list{display:flex;flex:1;flex-direction:column;gap:2px;overflow:auto;min-height:0}
+#org-workspaces-dialog .org-workspaces-space-item{
+  display:flex;align-items:center;gap:9px;width:100%;min-height:52px;padding:8px 9px;
+  border:0;border-radius:8px;background:transparent;color:var(--text);text-align:left;cursor:pointer;
+}
+#org-workspaces-dialog .org-workspaces-space-item:hover{background:var(--bg-hover,#1f242c)}
+#org-workspaces-dialog .org-workspaces-space-item[aria-current="true"]{background:var(--bg-active,#232a34)}
+#org-workspaces-dialog .org-workspaces-space-copy{min-width:0;flex:1}
+#org-workspaces-dialog .org-workspaces-space-name{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:600}
+#org-workspaces-dialog .org-workspaces-space-meta{display:block;margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-3,#6b7482);font-size:11px}
+#org-workspaces-dialog .org-workspaces-count{color:var(--text-3,#6b7482);font-size:11px;white-space:nowrap}
+#org-workspaces-dialog .org-workspaces-avatar{
+  display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;flex:0 0 28px;
+  overflow:hidden;border-radius:50%;background:var(--bg-hover,#1f242c);color:#fff;font-size:11px;font-weight:600;
+}
+#org-workspaces-dialog .org-workspaces-avatar .ob-avatar{width:100%;height:100%;font-size:inherit}
+#org-workspaces-dialog .org-workspaces-avatar .ob-avatar svg,
+#org-workspaces-dialog .org-workspaces-avatar .ob-avatar img{width:100%;height:100%;display:block}
+#org-workspaces-dialog .org-workspaces-main{display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--bg,#0e1014)}
+#org-workspaces-dialog .org-workspaces-empty,
+#org-workspaces-dialog .org-workspaces-create-panel{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:12px;min-height:0;flex:1;padding:32px}
+#org-workspaces-dialog .org-workspaces-empty-title{font-size:16px;font-weight:600;color:var(--text-2,#9aa3b0)}
+#org-workspaces-dialog .org-workspaces-empty-note{max-width:360px;color:var(--text-3,#6b7482);font-size:12.5px;line-height:1.7;text-align:center}
+#org-workspaces-dialog .org-workspaces-create-panel{align-items:stretch;justify-content:flex-start;max-width:560px;width:100%;margin:0 auto;padding:30px 40px}
+#org-workspaces-dialog .org-workspaces-create-heading{font-size:16px;font-weight:600}
+#org-workspaces-dialog .org-workspaces-create-note{margin-top:-4px;color:var(--text-3,#6b7482);font-size:12px;line-height:1.55}
+#org-workspaces-dialog .org-workspaces-field{display:flex;flex-direction:column;gap:6px;margin-top:14px}
+#org-workspaces-dialog .org-workspaces-field>label,
+#org-workspaces-dialog .org-workspaces-field>legend{color:var(--text-2,#9aa3b0);font-size:12px}
+#org-workspaces-dialog .org-workspaces-field input,
+#org-workspaces-dialog .org-workspaces-field textarea,
+#org-workspaces-dialog .org-workspaces-field select,
+#org-workspaces-dialog .org-workspaces-memory-editor textarea{
+  width:100%;min-height:34px;padding:7px 10px;border:1px solid var(--border,#262c35);border-radius:8px;
+  background:var(--bg-panel,#181c22);color:var(--text,#e8ebef);font:inherit;font-size:13px;outline:none;
+}
+#org-workspaces-dialog .org-workspaces-field select{appearance:auto}
+#org-workspaces-dialog .org-workspaces-field fieldset{min-width:0;border:0;padding:0;margin:0}
+#org-workspaces-dialog .org-workspaces-member-list{display:flex;flex-wrap:wrap;gap:7px 12px;margin-top:2px}
+#org-workspaces-dialog .org-workspaces-member-option{display:flex;align-items:center;gap:6px;color:var(--text-2,#9aa3b0);font-size:12px}
+#org-workspaces-dialog .org-workspaces-member-option input{width:auto;min-height:0;accent-color:var(--accent,#5b8cff)}
+#org-workspaces-dialog .org-workspaces-form-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}
+#org-workspaces-dialog .org-workspaces-muted{color:var(--text-3,#6b7482);font-size:12px;line-height:1.55}
+#org-workspaces-dialog .org-workspaces-chat-head{display:flex;align-items:center;gap:10px;flex:0 0 auto;min-height:70px;padding:14px 20px;border-bottom:1px solid var(--border,#262c35)}
+#org-workspaces-dialog .org-workspaces-chat-heading{min-width:0;flex:1}
+#org-workspaces-dialog .org-workspaces-chat-name{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;font-weight:600}
+#org-workspaces-dialog .org-workspaces-chat-meta{display:block;margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-3,#6b7482);font-size:12px}
+#org-workspaces-dialog .org-workspaces-controls{display:flex;align-items:center;gap:8px;flex:0 0 auto}
+#org-workspaces-dialog .org-workspaces-controls select{
+  max-width:170px;min-height:32px;padding:6px 28px 6px 9px;border:1px solid var(--border,#262c35);border-radius:7px;
+  background:var(--bg-panel,#181c22);color:var(--text-2,#9aa3b0);font:inherit;font-size:12px;outline:none;
+}
+#org-workspaces-dialog .org-workspaces-mode{display:flex;gap:2px;padding:2px;border-radius:7px;background:var(--bg-hover,#1f242c)}
+#org-workspaces-dialog .org-workspaces-mode button{
+  min-height:27px;padding:4px 8px;border:0;border-radius:5px;background:transparent;color:var(--text-3,#6b7482);font:inherit;font-size:11px;cursor:pointer;
+}
+#org-workspaces-dialog .org-workspaces-mode button[aria-pressed="true"]{background:var(--bg-panel,#181c22);color:var(--text,#e8ebef);box-shadow:0 1px 2px rgba(0,0,0,.18)}
+#org-workspaces-dialog .org-workspaces-unsupported{
+  flex:0 0 auto;margin:12px 20px 0;padding:9px 10px;border-left:2px solid var(--danger,#e5534b);
+  background:rgba(229,83,75,.08);color:var(--text-2,#9aa3b0);font-size:12px;line-height:1.55;
+}
+#org-workspaces-dialog .org-workspaces-unsupported[hidden]{display:none}
+#org-workspaces-dialog .org-workspaces-messages{display:flex;flex:1;flex-direction:column;gap:12px;min-height:0;overflow:auto;padding:20px}
+#org-workspaces-dialog .org-workspaces-message{display:flex;align-items:flex-start;gap:8px;max-width:84%}
+#org-workspaces-dialog .org-workspaces-message[data-role="user"]{align-self:flex-end;flex-direction:row-reverse}
+#org-workspaces-dialog .org-workspaces-message-bubble{min-width:0;padding:9px 12px;border:1px solid var(--border,#262c35);border-radius:11px;background:var(--bg-panel,#181c22);color:var(--text,#e8ebef);font-size:13px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
+#org-workspaces-dialog .org-workspaces-message[data-role="user"] .org-workspaces-message-bubble{background:var(--accent,#5b8cff);border-color:var(--accent,#5b8cff);color:#fff;border-bottom-right-radius:4px}
+#org-workspaces-dialog .org-workspaces-message-meta{margin:0 3px 4px;color:var(--text-3,#6b7482);font-size:11px;line-height:1.35}
+#org-workspaces-dialog .org-workspaces-message[data-role="user"] .org-workspaces-message-meta{text-align:right}
+#org-workspaces-dialog .org-workspaces-message-wrap{min-width:0}
+#org-workspaces-dialog .org-workspaces-chat-empty{margin:auto;max-width:360px;color:var(--text-3,#6b7482);font-size:12.5px;line-height:1.8;text-align:center}
+#org-workspaces-dialog .org-workspaces-progress{display:flex;align-items:center;gap:8px;flex:0 0 auto;min-height:34px;padding:0 20px;color:var(--text-3,#6b7482);font-size:12px}
+#org-workspaces-dialog .org-workspaces-progress[hidden]{display:none}
+#org-workspaces-dialog .org-workspaces-progress-dot{width:6px;height:6px;border-radius:50%;background:var(--accent,#5b8cff);animation:org-workspaces-pulse 1.2s ease-in-out infinite}
+@keyframes org-workspaces-pulse{0%,100%{opacity:.35}50%{opacity:1}}
+#org-workspaces-dialog .org-workspaces-composer{display:flex;align-items:flex-end;gap:8px;flex:0 0 auto;padding:10px 20px 18px;border-top:1px solid var(--border,#262c35)}
+#org-workspaces-dialog .org-workspaces-composer textarea{flex:1;min-height:42px;max-height:116px;resize:vertical;padding:10px 11px;border:1px solid var(--border,#262c35);border-radius:9px;background:var(--bg-panel,#181c22);color:var(--text,#e8ebef);font:inherit;font-size:13px;line-height:1.45;outline:none}
+#org-workspaces-dialog .org-workspaces-composer textarea::placeholder{color:var(--text-3,#6b7482)}
+#org-workspaces-dialog .org-workspaces-send,
+#org-workspaces-dialog .org-workspaces-stop{min-height:34px;padding:7px 12px;border:1px solid var(--border,#262c35);border-radius:8px;background:var(--bg-panel,#181c22);color:var(--text-2,#9aa3b0);font:inherit;font-size:12px;cursor:pointer;white-space:nowrap}
+#org-workspaces-dialog .org-workspaces-send{background:var(--accent,#5b8cff);border-color:var(--accent,#5b8cff);color:#fff;font-weight:600}
+#org-workspaces-dialog .org-workspaces-send:hover{filter:brightness(1.1)}
+#org-workspaces-dialog .org-workspaces-stop{color:var(--danger,#e5534b)}
+#org-workspaces-dialog .org-workspaces-send:disabled,
+#org-workspaces-dialog .org-workspaces-stop:disabled,
+#org-workspaces-dialog .org-workspaces-composer textarea:disabled{opacity:.45;cursor:not-allowed}
+#org-workspaces-dialog .org-workspaces-memory{flex:0 0 auto;margin:0 20px 10px;border-top:1px solid var(--border,#262c35)}
+#org-workspaces-dialog .org-workspaces-memory summary{padding:10px 0 4px;color:var(--text-2,#9aa3b0);font-size:12px;cursor:pointer;list-style-position:inside}
+#org-workspaces-dialog .org-workspaces-memory-body{max-height:220px;overflow:auto;padding:4px 0 8px}
+#org-workspaces-dialog .org-workspaces-memory-toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+#org-workspaces-dialog .org-workspaces-memory-list{display:flex;flex-direction:column;gap:5px}
+#org-workspaces-dialog .org-workspaces-memory-item{display:flex;align-items:flex-start;gap:8px;padding:8px 9px;border:1px solid var(--border,#262c35);border-radius:8px;background:var(--bg-panel,#181c22)}
+#org-workspaces-dialog .org-workspaces-memory-copy{min-width:0;flex:1}
+#org-workspaces-dialog .org-workspaces-memory-text{display:block;color:var(--text-2,#9aa3b0);font-size:12px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere}
+#org-workspaces-dialog .org-workspaces-memory-kind{display:block;margin-top:3px;color:var(--text-3,#6b7482);font-size:11px}
+#org-workspaces-dialog .org-workspaces-memory-actions{display:flex;flex:0 0 auto;gap:4px}
+#org-workspaces-dialog .org-workspaces-memory-actions button,
+#org-workspaces-dialog .org-workspaces-memory-toolbar button{min-height:26px;padding:4px 7px;border:0;border-radius:6px;background:var(--bg-hover,#1f242c);color:var(--text-2,#9aa3b0);font:inherit;font-size:11px;cursor:pointer}
+#org-workspaces-dialog .org-workspaces-memory-actions button:hover,
+#org-workspaces-dialog .org-workspaces-memory-toolbar button:hover{color:var(--text,#e8ebef)}
+#org-workspaces-dialog .org-workspaces-memory-editor{padding:9px;border:1px solid var(--border,#262c35);border-radius:8px;background:var(--bg-panel,#181c22)}
+#org-workspaces-dialog .org-workspaces-memory-editor textarea{min-height:54px;max-height:110px;resize:vertical}
+#org-workspaces-dialog .org-workspaces-memory-editor-actions{display:flex;justify-content:flex-end;gap:6px;margin-top:8px}
+#org-workspaces-dialog .org-workspaces-memory-editor-actions button{min-height:28px;padding:5px 9px;border:1px solid var(--border,#262c35);border-radius:7px;background:var(--bg-side,#14171c);color:var(--text-2,#9aa3b0);font:inherit;font-size:11px;cursor:pointer}
+#org-workspaces-dialog .org-workspaces-memory-editor-actions .primary{background:var(--accent,#5b8cff);border-color:var(--accent,#5b8cff);color:#fff}
+#org-workspaces-dialog .org-workspaces-access{display:flex;flex-wrap:wrap;gap:6px 10px;margin-top:8px}
+#org-workspaces-dialog .org-workspaces-access label{display:flex;align-items:center;gap:5px;color:var(--text-2,#9aa3b0);font-size:11px}
+#org-workspaces-dialog .org-workspaces-access input{accent-color:var(--accent,#5b8cff)}
+#org-workspaces-dialog .org-workspaces-error{padding:22px;color:var(--danger,#e5534b);font-size:12px;line-height:1.65;text-align:center}
+@media (prefers-reduced-motion:reduce){#org-workspaces-dialog .org-workspaces-progress-dot{animation:none}}
+@media (max-width:760px){
+  #org-workspaces-dialog{padding:10px}
+  #org-workspaces-dialog .org-workspaces-window{width:100%;height:100%;max-height:none;min-height:0;border-radius:10px}
+  #org-workspaces-dialog .org-workspaces-layout{grid-template-columns:1fr;grid-template-rows:170px minmax(0,1fr)}
+  #org-workspaces-dialog .org-workspaces-spaces{border-right:0;border-bottom:1px solid var(--border,#262c35);padding:9px 10px}
+  #org-workspaces-dialog .org-workspaces-space-list{flex-direction:row;overflow-x:auto;overflow-y:hidden}
+  #org-workspaces-dialog .org-workspaces-space-item{min-width:190px}
+  #org-workspaces-dialog .org-workspaces-chat-head{padding:12px 14px;flex-wrap:wrap}
+  #org-workspaces-dialog .org-workspaces-controls{width:100%;justify-content:flex-end}
+  #org-workspaces-dialog .org-workspaces-messages{padding:14px}
+  #org-workspaces-dialog .org-workspaces-composer{padding:8px 14px 14px}
+  #org-workspaces-dialog .org-workspaces-memory{margin-left:14px;margin-right:14px}
+}
