@@ -23,7 +23,7 @@ const { Config } = require('../src/config');
 const { Secrets } = require('../src/secrets');
 const metaProfile = require('../src/meta-profile');
 const { commitProfile, recoverProfileTransaction } = require('../src/meta-profile-transaction');
-const { readProfileFile, reservedBotIds, retainedRecords } = require('../src/meta-profile-host');
+const { readProfileFile, reservedBotIds, retainedRecords, assertDshProfilesExportable } = require('../src/meta-profile-host');
 const { acquireNodeInstanceLock } = require('../src/node-instance-lock');
 const fleet = require('../src/fleet');
 const tailscale = require('../src/tailscale');
@@ -248,6 +248,7 @@ async function cmdMetaProfile(args, importing) {
       log('Meta Profile 已导入。请重新配置模型密钥、本机智能体及渠道，原机器绑定未启用。');
     } else {
       if (!state.bots.length) throw new Error('没有可导出的 Bot 配置。');
+      assertDshProfilesExportable(lock.home, state.bots.map(bot => bot.id));
       const effective = config.effective();
       const profile = metaProfile.exportProfile(state, config.data, { appVersion: APP_VERSION, platform: process.platform, arch: process.arch,
         defaultHarness: require('../src/agent-driver').describeAgentDriver().id,

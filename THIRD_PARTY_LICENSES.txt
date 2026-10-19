@@ -340,3 +340,10 @@ Application connection logos
 ----------------------------
 Locally bundled service marks are used to identify their respective services.
 Simple Icons 16.35.0 glyphs: CC0-1.0; SVGL snapshot f9b726cee1d1f3c697a18c880185e89d9a55bb70: MIT; Ant Design Icons SVG 4.6.0: MIT. Complete upstream notices and asset/source hashes are bundled in renderer/assets/app-logos/. The unmodified Feishu/Lark site icon retains its owner copyright and trademark. Service names and marks remain the property of their owners; listing is not an endorsement or an active account connection. Source references: docs/app-logo-sources.md.
+
+
+DSH primary runtime distribution
+
+@openbot/bot-agent-runtime 0.6.0 is supplied as a reviewed private source tarball. It uses fixed DeepSeek Harness0.2.1-rc.2 MIT dependencies and Ajv8.20.0 MIT; license copies are in node_modules/@openbot/bot-agent-runtime/docs/.
+
+The macOS arm64 package includes node-bin-darwin-arm64 22.23.3 (MIT), with its full Node.js and bundled-component notices in node_modules/node-bin-darwin-arm64/LICENSE. The executable bytes were compared with the corresponding nodejs.org v22.23.3 official archive. This separate Node executable runs the official DSH child process; Electron44.9.0 internal V8 is not a supported DSH loader fingerprint.

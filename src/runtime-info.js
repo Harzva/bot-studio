@@ -5,7 +5,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { fingerprint, hash } = require('./build-fingerprint');
 
-const MAX_MANIFEST_BYTES = 8 * 1024 * 1024;
+const MAX_MANIFEST_BYTES = 16 * 1024 * 1024;
 const MAX_PACKAGE_BYTES = 1024 * 1024;
 const BUILD_STATUS = new Set(['source-snapshot', 'manifest-recorded', 'manifest-missing', 'manifest-invalid', 'unavailable']);
 const VERSION = /^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;

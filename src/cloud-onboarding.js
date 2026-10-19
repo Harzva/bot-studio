@@ -95,7 +95,7 @@ class CloudOnboarding {
     const copy=(source,name)=>{const s=fs.lstatSync(source);if(s.isSymbolicLink())fail('安装源码不能包含符号链接');if(s.isDirectory()){fs.mkdirSync(path.join(stage,name),{recursive:true});for(const child of fs.readdirSync(source).sort())copy(path.join(source,child),path.posix.join(name,child));}else if(s.isFile()){const b=fs.readFileSync(source);fs.mkdirSync(path.dirname(path.join(stage,name)),{recursive:true});fs.writeFileSync(path.join(stage,name),b);files[name]=hash(b);}};
     for(const name of ['src','node'])copy(path.join(this.root,name),name);
     for(const name of ['LICENSE','THIRD_PARTY_LICENSES.txt'])copy(path.join(this.root,name),name);
-    copy(path.join(this.resources,'npm-package.json'),'package.json');copy(path.join(this.resources,'npm-lock.json'),'package-lock.json');copy(path.join(this.resources,'node'),'deploy/node');
+    copy(path.join(this.resources,'npm-package.json'),'package.json');copy(path.join(this.resources,'npm-lock.json'),'package-lock.json');copy(path.join(this.resources,'node'),'deploy/node');copy(path.join(this.resources,'vendor'),'vendor');
     // BSD tar otherwise emits AppleDouble files for macOS provenance xattrs,
     // which are not source files and must not enter the verified manifest.
     const archive=path.join(temp,'source.tgz'),metadata=process.platform==='darwin'?['--no-mac-metadata','--no-xattrs']:[];

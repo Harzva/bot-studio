@@ -212,13 +212,13 @@ async function run() {
     }
   });
 
-  await check('驱动默认选择Pi，显式legacy只运行一次，未知值拒绝且不回退', async () => {
+  await check('驱动默认选择DSH，显式Pi和legacy只运行一次，未知值拒绝且不回退', async () => {
     const previous = process.env.OPENBOT_AGENT_ENGINE;
     try {
       delete process.env.OPENBOT_AGENT_ENGINE;
-      assert.strictEqual(describeAgentDriver().id, 'pi');
-      const modelPi = script([{ message: { content: '默认Pi' } }]);
-      const resultPi = await runAgentTools({ messages: [{ role: 'user', content: 'x' }], callModel: modelPi });
+      assert.strictEqual(describeAgentDriver().id, 'dsh');
+      const modelPi = script([{ message: { content: '显式Pi' } }]);
+      const resultPi = await runAgentTools({ messages: [{ role: 'user', content: 'x' }], callModel: modelPi }, 'pi');
       assert.strictEqual(resultPi.engine, 'pi');
       assert.strictEqual(resultPi.engineVersion, '1.3.0');
       assert.strictEqual(modelPi.seen.length, 1);

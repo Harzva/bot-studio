@@ -1265,3 +1265,29 @@ explorer只读确认：primaryBotId目前是唯一管理者；section/title/grou
 静态验收31个本地文档链接、diff-check、原运行源码不变、私有Supervisor目录被忽略均通过，68资源/1inline UI基线通过，独立文档复核通过。回执work/native-mainline-evidence/20261020-org-memory-closeout/verification.json保留文档哈希与实际App观测；未把新功能标为通过，不重复产品测试。使用harzva-supervisor:handoff的本地helper建立org-memory-closeout检查点和摘要寻址交接，文件在被忽略的.codex/supervisor/handoffs，交接正文须核对后复用，不转移权限/创建会话/原生Goal/任务派发。检查点与当前交接路径以helper status为准，后续checkpoint会使旧指针失效。
 
 本轮root所有权包括todo、organization及brand窄措辞、WORKLOG、.gitignore和私有交接；explorer只审阅文档。未修改其他工作树/WorkBuddy WIP、用户home/凭据/生产服务，未占版本或推GitHub；收尾归档后所有权释放。组织群聊、分域记忆与OB头像接入仍是明确待实现项，不能把收尾交接当成功能已安装。
+
+
+## 2026-10-20：DSH-CORE 0.10.0 源码冻结
+
+从已安装0.9.8原生UI的9c75ed6继续，五个窄底座适配提交加本轮主内核接入；默认API Bot使用DSH0.2.1-rc.2/runtime0.6.0，Pi保留为显式辅助选项，未知内核或DSH失败不自动换执行器。每Bot在实际userData/home下独立profile/HOME/DSH_HOME/workspace/运行锁，宿主覆盖请求携带的模块/目录/Node/插件catalog。普通流式聊天、工具、健康、委派、Node、外部入口和渠道均接线；无工具路径没有增加权限。新Bot跟随默认，不继承父Bot的Pi选择。
+
+原生高级设置复用执行内核下拉框，只改选项与说明。68项UI资源与inline保护摘要faccfd681d116d37e120406a6e9abe207a14ba2e70359769f92ec625a66cf1a6保持；源码高级设置与真实原生聊天9项验证通过，Luna源界面复核通过。生产runtime归档固定随vendor/lockfile/云源码/Docker携带，全部依赖物理解包；macArm64固定兼容Node22.23.3，二进制等于官方归档。原SDK仍负责真实子进程/传输/取消，内部process descriptor升级时需复核。
+
+核心941/941及额外39通过；本轮相关91、底座127、云安装6通过。独立复核发现最后profile写入期间取消仍可能启动插件，已加启动前取消检查；真实插件启动marker不产生、模型0调用且锁释放的回归通过。初轮核心3项失败来自旧测试缝调用beforeModel及旧子Bot继承Pi期望；保留同模型/凭据/HTTP断言并适配无工具入口和新默认后全量通过。
+
+实际打包/运行/安装另看私有交付回执，源码冻结不代替安装证明。Android/Hub/其他右栏WIP、Meta Profile、桌面Pin候选均未覆盖；未推公有GitHub或部署生产服务。
+
+最终候选第一次打包在共享electron-packager临时目录出现文件ENOENT；生产快照与依赖本身完整。已从当前安装的Packager主实现核实ensureTempDir会在启动时递归清空共同base，独立任务并行构建可互相删除stage。build-mac因此每次创建自己的mktemp根，通过该进程TMPDIR隔离Packager；不删除任何其他任务目录，runtime/vendor/源指纹保持。失败日志保留，另建最终包验证。
+
+已实际调用当前20.3.0 CLI parser复核：--tmpdir=路径被其boolean声明解析为false，不能按文档类型推断；最终用TMPDIR=独立根且保留默认tmpdir=true，baseTempDir实际指向该根/electron-packager。OUT、DMG stage及临时镜像文件也统一使用mktemp唯一nonce，消除秒级名称碰撞。先前CLI形式的候选保留为中间证据，最终按正确配置另构建。
+
+真实包Electron/兼容Node/双Bot/取消检查已通过，但原生IPC验收在来源断言明确拒绝：DSH生产依赖有66977文件，build-info为10562663字节，超过旧8MiB运行信息读取上限，导致来源null。仅把仍有限的上限调为16MiB，保留来源摘要/版本/schema/路径/符号链接检查；真实规模67000文件清单的有效来源与超16MiB拒绝回归通过。runtime-info12及Node/remote/renderer identity18通过。旧无来源候选不安装，最终包按此修正和正确独立TMPDIR重新构建。
+
+
+## DSH-CORE integrated with installed Meta Profile 0.9.9
+
+Pre-install audit found canonical had advanced to 0.9.9/source07967d738ad03592b45ee7a945b0a7251f6daee160965b61394b135dc2fd81bb. Earlier0.9.8 candidates remain unpromoted. Preserved codex/dsh-core-pre-meta and rebased the eight narrow DSH commits onto4fdc4f25d45a9c9f629d467cb03bebc79721bf09, retainingfe1ad9f product/recovery history and excluding the other owner's uncommitted account-connection document. Versions0.10.0 and both logs resolved; main/index merged cleanly and an independent explorer verified recovery precedes DSH/Store/channels and all execution/write guards survive.
+
+Meta v1 now recognizes/defaults DSH, preserving explicitPi. Import reserves every valid retained home/dsh identity, including file/link entries, and rejects unsafe roots. Export checks every Bot's existing DSH descriptor before writing in both desktop and Node; custom or unverifiable plugins/capabilities/workbench/specialization, including retained profiles of Pi Bots, explicitly refuse export. v1 carries driver selection only and does not claim full Harness migration. Serializer24, host10, real orphan-importDSH1, CLI14, transaction38 pass; the actual imported brain-2 uses a fresh environment and one controlled model callback while the old orphan tree remains byte-identical. All native/Meta/runtime Bot IDs agree at1..80ASCIIcharacters.
+
+Native DSH E2E additionally checks safe default export, unsupported workbench refusal, its visible explanation and inactivePi profile protection. CurrentUI68/inline baseline is retained. Finalcombinedsource/App/Meta/release/install acceptance is recorded separately; no public push or production deploy.

@@ -146,9 +146,9 @@ async function run() {
     const inherited = planApiDispatch({ ...bot, providerId: '' }, { ...api, providerId: 'actual-active-profile' }, driver);
     assert.equal(inherited.apiExecution.providerId, 'actual-active-profile');
   });
-  await test('创建API接收Bot继承父连接与Harness，空模型保持继承而非造grok-4', async f => {
+  await test('创建API接收Bot继承父连接并跟随DSH默认，空模型保持继承而非造grok-4', async f => {
     const bot = await f.admin.createBot({ name: '新分析员' }, {});
-    assert.equal(bot.model, ''); assert.equal(bot.providerId, 'brain-profile'); assert.equal(bot.harness, 'pi'); assert.equal(bot.toolsEnabled, false);
+    assert.equal(bot.model, ''); assert.equal(bot.providerId, 'brain-profile'); assert.equal(bot.harness, ''); assert.equal(bot.toolsEnabled, false);
   });
   return results;
 }

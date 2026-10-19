@@ -11,9 +11,9 @@ node scripts/check-ui-baseline.js
 
 APP_NAME="OpenBot"
 VERSION=$(node -p "require('./package.json').version")
-TS=$(date +%s)
-OUT="${GROKBOT_BUILD_OUT:-${TMPDIR:-/tmp}/grokbot-build-$TS}"
-STAGE="${TMPDIR:-/tmp}/grokbot-dmg-stage-$TS"
+BUILD_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/openbot-build.XXXXXX")
+OUT="${GROKBOT_BUILD_OUT:-$BUILD_ROOT/output}"
+STAGE="$BUILD_ROOT/dmg-stage"
 
 node scripts/sync-cloud-resources.js
 
@@ -28,7 +28,7 @@ node scripts/check-ui-baseline.js
 # - build-info.json 的指纹和 asar 里的内容来自同一份快照，发布检查才对得上。
 SNAP=$(mktemp -d "${TMPDIR:-/tmp}/openbot-src.XXXXXX")
 cp main.js preload.js package.json package-lock.json LICENSE THIRD_PARTY_LICENSES.txt "$SNAP"/
-cp -R src renderer node scripts cloud-resources "$SNAP"/
+cp -R src renderer node scripts cloud-resources vendor "$SNAP"/
 node "$SNAP/scripts/check-ui-baseline.js"
 # 只在快照中从 lockfile 安装生产依赖；禁止生命周期脚本，也不触及工作区的 Electron。
 # 不能直接复制工作区 node_modules，否则会把开发依赖或未锁定的本地修改带进产物。
@@ -44,8 +44,13 @@ ZIP=$(find "$HOME/Library/Caches/electron" -maxdepth 2 -name "electron-v${ELECTR
 ZIP_ARG=()
 [ -n "$ZIP" ] && ZIP_ARG=(--electron-zip-dir="$(dirname "$ZIP")")
 
+# Packager clears its entire temp base at startup. Give this invocation its own
+# base so a parallel native build cannot delete an in-progress dependency copy.
+PACKAGER_TMP="$BUILD_ROOT/packager"
+mkdir -p "$PACKAGER_TMP"
+
 # 已由 npm ci --omit=dev 得到生产闭包；packager 的二次 prune 会查找快照中刻意未安装的开发依赖。
-./node_modules/.bin/electron-packager "$SNAP" "$APP_NAME" \
+TMPDIR="$PACKAGER_TMP" ./node_modules/.bin/electron-packager "$SNAP" "$APP_NAME" \
   --platform=darwin \
   --arch=arm64 \
   --icon=build/icon.icns \
@@ -53,7 +58,7 @@ ZIP_ARG=()
   --app-bundle-id=app.openbot.desktop \
   --app-version="$VERSION" \
   --electron-version="$ELECTRON_VER" \
-  --asar \
+  --asar.unpackDir=node_modules \
   --prune=false \
   "${ZIP_ARG[@]}" \
   --ignore="^/dist" \
@@ -78,7 +83,7 @@ cp -R "$APP_PATH" "$STAGE/"
 ln -s /Applications "$STAGE/Applications"
 # 先写到临时名字再原子替换：两个构建同时写同一个 dmg 会互相截断，
 # 得到「recognized as a disk image」都失败的文件。临时名保证每个产出都是完整的。
-DMG_TMP="dist/.${APP_NAME}-${VERSION}-arm64.$TS.dmg"
+DMG_TMP="dist/.${APP_NAME}-${VERSION}-arm64.${BUILD_ROOT##*/}.dmg"
 hdiutil create -volname "$APP_NAME" -srcfolder "$STAGE" -ov -format UDZO "$DMG_TMP" > /dev/null
 mv -f "$DMG_TMP" "dist/${APP_NAME}-${VERSION}-arm64.dmg"
 

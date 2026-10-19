@@ -6,6 +6,39 @@ const { fingerprint, hash } = require('./build-manifest');
 const { checkUiBaseline } = require('./check-ui-baseline');
 const root = path.resolve(__dirname, '..');
 
+function verifyDshDistribution(asar, archive, build, pkg = {}) {
+  const required = [
+    'node_modules/@openbot/bot-agent-runtime/package.json',
+    'node_modules/@openbot/bot-agent-runtime/src/index.js',
+    'node_modules/@openbot/bot-agent-runtime/src/runner.js',
+    'node_modules/@openbot/bot-agent-runtime/plugins/host-bridge.js',
+    'node_modules/@deepseek-ai/dsh/package.json',
+    'node_modules/@deepseek-ai/dsh/lib/bin.js',
+    'node_modules/@deepseek-ai/dsh-sdk-client/package.json',
+    'node_modules/@deepseek-ai/dsh-sdk-client/lib/index.js',
+  ];
+  if (pkg.optionalDependencies?.['node-bin-darwin-arm64']) required.push('node_modules/node-bin-darwin-arm64/package.json', 'node_modules/node-bin-darwin-arm64/bin/node', 'node_modules/node-bin-darwin-arm64/LICENSE');
+  for (const name of required) if (!build.productionFiles[name]) throw new Error('Required DSH core runtime missing from release: ' + name);
+  const unpacked = archive + '.unpacked';
+  const directory = fs.lstatSync(unpacked);
+  if (!directory.isDirectory() || directory.isSymbolicLink()) throw new Error('DSH dependency directory must be physically unpacked');
+  const actualRoot = fs.realpathSync(unpacked);
+  // The official SDK launches a real child Node process. Verify its entire
+  // dependency closure on disk, including nested packages, rather than only
+  // checking virtual ASAR entries that plain Node cannot load.
+  for (const [name, digest] of Object.entries(build.productionFiles)) {
+    if (!name.startsWith('node_modules/')) throw new Error('Unexpected production dependency path: ' + name);
+    if (!asar.statFile(archive, name).unpacked) throw new Error('DSH dependency is not unpacked: ' + name);
+    const physical = path.join(actualRoot, name);
+    const stat = fs.lstatSync(physical);
+    if (!stat.isFile() || stat.isSymbolicLink() || fs.realpathSync(physical) !== physical) throw new Error('DSH dependency is not a physical regular file: ' + name);
+    if (hash(fs.readFileSync(physical)) !== digest) throw new Error('Unpacked dependency digest mismatch: ' + name);
+  }
+  if (pkg.optionalDependencies?.['node-bin-darwin-arm64']) fs.accessSync(path.join(actualRoot, 'node_modules/node-bin-darwin-arm64/bin/node'), fs.constants.X_OK);
+  return { version: JSON.parse(asar.extractFile(archive, required[0])).version, unpacked: true,
+    ...(pkg.optionalDependencies?.['node-bin-darwin-arm64'] ? { nodeVersion: JSON.parse(asar.extractFile(archive, 'node_modules/node-bin-darwin-arm64/package.json')).version } : {}) };
+}
+
 function verifyPackagedApp(asar, archive, build, pkg, lock) {
   const embedded = JSON.parse(asar.extractFile(archive, 'build-info.json').toString('utf8'));
   if (embedded.sourceSha256 !== build.sourceSha256 || embedded.productionSha256 !== build.productionSha256) {
@@ -27,7 +60,8 @@ function verifyPackagedApp(asar, archive, build, pkg, lock) {
   }
   const packedPkg = JSON.parse(asar.extractFile(archive, 'package.json').toString('utf8'));
   if (packedPkg.name !== pkg.name || packedPkg.version !== pkg.version || packedPkg.main !== pkg.main ||
-      JSON.stringify(packedPkg.dependencies || {}) !== JSON.stringify(pkg.dependencies || {})) {
+      JSON.stringify(packedPkg.dependencies || {}) !== JSON.stringify(pkg.dependencies || {}) ||
+      JSON.stringify(packedPkg.optionalDependencies || {}) !== JSON.stringify(pkg.optionalDependencies || {})) {
     throw new Error('Packaged package.json identity/dependency mismatch: ' + packedPkg.name + '@' + packedPkg.version);
   }
   for (const [name, locked] of Object.entries(lock.packages)) {
@@ -44,6 +78,7 @@ function verifyPackagedApp(asar, archive, build, pkg, lock) {
       throw new Error('Required Pi runtime missing from release: ' + name);
     }
   }
+  const dshRuntime = pkg.dependencies?.['@openbot/bot-agent-runtime'] ? verifyDshDistribution(asar, archive, build, pkg) : undefined;
   for (const [name, digest] of Object.entries(build.productionFiles)) {
     if (hash(asar.extractFile(archive, name)) !== digest) throw new Error('Packaged dependency digest mismatch: ' + name);
   }
@@ -62,7 +97,7 @@ function verifyPackagedApp(asar, archive, build, pkg, lock) {
       if (!build.productionDependencies[base]) throw new Error('Unexpected dependency found in release app: ' + base);
     }
   }
-  return { dependencyCount: Object.keys(build.productionDependencies).length, productionSha256: build.productionSha256 };
+  return { dependencyCount: Object.keys(build.productionDependencies).length, productionSha256: build.productionSha256, ...(dshRuntime ? { dshRuntime } : {}) };
 }
 
 async function main() {
@@ -72,6 +107,8 @@ async function main() {
   if (!/^\d+\.\d+\.\d+$/.test(pkg.version) || pkg.productName !== 'OpenBot') {
     throw new Error('Release identity is not OpenBot with a semver version: ' + pkg.productName + '@' + pkg.version);
   }
+  if (!pkg.dependencies?.['@openbot/bot-agent-runtime']) throw new Error('Release is missing its primary DSH runtime dependency');
+  if (pkg.optionalDependencies?.['node-bin-darwin-arm64'] !== '22.23.3') throw new Error('Release is missing its pinned DSH Node runtime');
   const build = JSON.parse(fs.readFileSync(path.join(root, 'build-info.json'), 'utf8'));
   if (JSON.stringify(build.uiBaseline) !== JSON.stringify(uiBaseline)) throw new Error('Build UI baseline differs from the current approved baseline');
   if (build.sourceSha256 !== fingerprint().sourceSha256) throw new Error('Source changed after build; rebuild before releasing');
@@ -86,4 +123,4 @@ async function main() {
     sourceSha256: build.sourceSha256, uiBaseline, ...dependencies, dmgSha256: hash(fs.readFileSync(dmg)), signature: 'ad-hoc; not notarized' }, null, 2));
 }
 if (require.main === module) main().catch((e) => { console.error(e.message); process.exitCode = 1; });
-module.exports = { verifyPackagedApp };
+module.exports = { verifyPackagedApp, verifyDshDistribution };

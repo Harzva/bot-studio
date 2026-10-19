@@ -38,11 +38,23 @@ const frozen = value => {
 
 test('blank Harness bindings resolve the exporting host default explicitly', () => {
   const source = state({ bots: [bot({ harness: '' })] });
-  assert.equal(exported(source).bots[0].harness, 'pi');
+  assert.equal(exported(source).bots[0].harness, 'dsh');
+  assert.equal(exported(source, config(), { defaultHarness: 'pi' }).bots[0].harness, 'pi');
   assert.equal(exported(source, config(), { defaultHarness: 'legacy' }).bots[0].harness, 'legacy');
   assert.equal(exported(state(), config(), { defaultHarness: 'legacy' }).bots[0].harness, 'pi');
   const profile = exported(source); profile.bots[0].harness = '';
   assert.equal(validateProfile(profile).ok, false);
+});
+
+test('default DSH and explicit Pi round trip as known Harness choices', () => {
+  const source = state({ bots: [bot({ harness: '' }), bot({ id: 'optional_pi', name: 'Optional Pi', harness: 'pi' })] });
+  const profile = exported(source, config(), { defaultHarness: undefined });
+  assert.deepEqual(profile.bots.map(value => value.harness), ['dsh', 'pi']);
+  const result = planImport(profile, empty(), {});
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.state.bots.map(value => value.harness), ['dsh', 'pi']);
+  assert.deepEqual(result.report.harnessesRequired, [{ id: 'dsh', known: true }, { id: 'pi', known: true }]);
+  assert.deepEqual(exported(result.state, result.configData).bots.map(value => value.harness), ['dsh', 'pi']);
 });
 
 test('configuration round trip preserves actual Bot fields, explicit primary and all display preferences', () => {
@@ -76,6 +88,36 @@ test('dedicated secrets, learned state, files, command paths and runtime health 
   assert.equal(profile.bots[0].originHost.platform, 'win32', 'exporting Mac must not rewrite reported Bot provenance');
   assert.equal(profile.bots[0].originHost.hostId, 'reported_windows');
   assert.deepEqual(Object.keys(profile.shared), ['skills']);
+});
+
+test('v1 exports only the Harness choice and rejects imported private DSH/runtime/plugin/workbench fields', () => {
+  const privateFields = {
+    dshRuntimeRoot: '/SECRET_DSH_RUNTIME', dshRuntimeModule: '/SECRET_DSH_MODULE',
+    dshNodeExecutable: '/SECRET_DSH_NODE', dshPluginCatalog: [{ id: 'private', modulePath: '/SECRET_PLUGIN_MODULE' }],
+    dshProfile: { botId: 'brain', homeDir: '/SECRET_PROFILE' }, dsh: { profile: 'SECRET_DSH_STATE' },
+    privateDsh: { token: 'SECRET_DSH_TOKEN' }, profile: { session: 'SECRET_PROFILE_STATE' },
+    configuration: { plugins: ['SECRET_PRIVATE_PLUGIN'] }, envDir: '/SECRET_ENV_DIR', profileDir: '/SECRET_PROFILE_DIR',
+    homeDir: '/SECRET_HOME', dshHome: '/SECRET_DSH_HOME', workDir: '/SECRET_WORK',
+    plugins: [{ id: 'SECRET_PLUGIN', config: { key: 'SECRET_PLUGIN_CONFIG' } }],
+    capabilities: ['SECRET_CAPABILITY'], workbench: { title: 'SECRET_WORKBENCH' },
+    sessions: ['SECRET_SESSION'], sessionId: 'SECRET_SESSION_ID'
+  };
+  const profile = exported(state({ bots: [bot({ harness: 'dsh', ...privateFields })], dsh: privateFields }), config({ dsh: privateFields }));
+  assert.equal(profile.bots[0].harness, 'dsh');
+  assert.equal(JSON.stringify(profile).includes('SECRET_'), false);
+  for (const [key, value] of Object.entries(privateFields)) {
+    assert.equal(Object.hasOwn(profile.bots[0], key), false, key);
+    const imported = copy(profile); imported.bots[0][key] = value;
+    assert.equal(validateProfile(imported).ok, false, key);
+    const planned = planImport(imported, empty(), {});
+    assert.equal(planned.ok, false, key);
+    assert.equal(Object.hasOwn(planned, 'state'), false, key);
+  }
+  for (const target of ['profile', 'provider', 'shared']) {
+    const imported = copy(profile);
+    (target === 'profile' ? imported : target === 'provider' ? imported.profiles[0] : imported.shared).dsh = privateFields;
+    assert.equal(validateProfile(imported).ok, false, target);
+  }
 });
 
 test('privacy promise does not pretend to scrub arbitrary user-entered prose', () => {

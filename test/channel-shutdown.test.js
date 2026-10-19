@@ -22,7 +22,9 @@ async function reached(promise, label) {
   let timer;
   try {
     await Promise.race([promise, new Promise((_resolve, reject) => {
-      timer = setTimeout(() => reject(new Error('fixture did not reach ' + label)), 1000);
+      // The default API turn now starts the real DSH subprocess before it
+      // reaches the controlled model boundary; keep shutdown assertions exact.
+      timer = setTimeout(() => reject(new Error('fixture did not reach ' + label)), 10000);
     })]);
   } finally { clearTimeout(timer); }
 }
@@ -226,7 +228,7 @@ async function run() {
 module.exports = { run };
 
 if (require.main === module) {
-  const watchdog = setTimeout(() => { console.error('FAIL | channel shutdown fixture did not finish'); process.exit(1); }, 5000);
+  const watchdog = setTimeout(() => { console.error('FAIL | channel shutdown fixture did not finish'); process.exit(1); }, 30000);
   run().then(results => {
     clearTimeout(watchdog);
     console.log(results.join('\n'));

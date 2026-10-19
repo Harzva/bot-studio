@@ -21,6 +21,7 @@ const { contractForDispatch } = require('../src/action-contract');
 const { checkActionCompletion } = require('../src/action-completion');
 const delegation = require('../src/delegation');
 const agentDriver = require('../src/agent-driver');
+const { createDshHost } = require('../src/dsh-host');
 const toolLib = require('../src/tools');
 const llm = require('../src/llm');
 
@@ -116,7 +117,8 @@ class NodeExecution {
       .map(record => record.hostId).filter(Boolean))];
     this.host = new LocalExecutionHost({ dir: this.runtime.home, existingHostIds,
       ...(this.screens ? { screenDriver: this.screens } : {}),
-      runAgentTask: o.runAgentTask || agentDriver.runAgentTools });
+      runAgentTask: createDshHost({ rootDir: path.join(this.runtime.home, 'dsh'),
+        runAgentTools: o.runAgentTask || agentDriver.runAgentTools }).runAgentTools });
     this.llm = o.llm || llm;
     this.board = new TaskBoard({
       persist: tasks => writeJson(this.file, { version: 1, tasks, requests: Object.fromEntries(this.requests) }),
