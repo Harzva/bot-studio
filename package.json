@@ -42,9 +42,11 @@
     "test:cloud-onboarding": "node --test test/cloud-onboarding.test.js && python3 test/cloud-installer.test.py",
     "test:integrations": "node --test test/external-gateway.test.js test/external-mcp.test.mjs test/external-mcp-gateway.e2e.mjs test/external-channels.test.mjs test/integration-cli.test.js",
     "test:node-lifecycle": "node --test test/primary-identity.test.js test/node-instance-lock.test.js test/node-cli-lifecycle.test.js test/node-server-shutdown.test.js test/node-runtime-shutdown.test.js",
-    "test:android-preview": "node --test test/android-hub-preview.test.js test/hub-chat-preview.test.js test/preview-tls.test.js test/preview-verification-api.test.mjs && python3 integrations/android-preview/verify-config.py",
+    "test:android-preview": "node --test test/android-hub-preview.test.js test/hub-chat-preview.test.js test/preview-tls.test.js test/preview-verification-api.test.mjs test/android-preview-connect.test.mjs && python3 integrations/android-preview/verify-config.py",
+    "test:android-mobile-ui": "node --test test/android-mobile-ui.e2e.mjs",
     "android:preview": "node scripts/android-hub-preview.js",
     "android:certificate": "node scripts/android-preview-cert.mjs",
+    "android:connect": "node scripts/android-preview-connect.mjs",
     "android:build": "node integrations/android-preview/build.mjs"
   },
   "devDependencies": {

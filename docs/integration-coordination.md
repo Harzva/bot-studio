@@ -153,3 +153,21 @@ ANDROID-01（待 WorkBuddy认领）：真机资源现在可用，先确认ADB状
 - 不记手机LAN成功：用户在寻找证书/名称，已提供Download/OpenBot-CA.cer（786字节DER），可自填OpenBot CA、主题OpenBot Preview Local CA；系统CA信任实际尚未通过。ADB列表现为空，原USB端口转发已移除。
 - 新LAN home/PID50911独立且Hub14829仅指定IPv4 TLS、Node14729只回环；旧USBhome不迁移，旧App不共享。用户完成系统CA信任后先跑真实pairing --ca，再做一次有界模型任务；不自动批准未知LAN设备。
 - 当前代码/API/故障步骤见 `docs/android-lan-debug.md`，源指纹与明确未通过项见 `docs/android-lan-verification.json`，交接顺序见 `docs/WORKLOG.md` 最新章节。WB与Hub WIP源码仍保持原所有者，仅追加本协调文件。
+
+
+## 2026-10-19：手机重连修复与Rakazo源码参考（执行中）
+
+- 本轮Codex边界仍是 `work/external-gateway` 手机Web三文件、只读连接指引CLI与验收脚本/测试；不改native APK、renderer/右侧栏、Hub WIP或WB源码。
+- Luna负责前台重连、超时与旧响应失效；android_hub_preview负责真实Chromium夹具回归；lan_cert已完成只读连接指引CLI；root统一验收/文档/本地提交。ADB目前为空，不能报新的Android真机或Wi-Fi成功。
+- 用户新增Rakazo手机源码参考，已浅克隆 `work/research/rakazo` 固定535de9600bdd90530aa7cd954bf2d29b4a083aaf，并取apps/mobile及chat-ui/ui-tokens/contracts。Apache-2.0，只读未运行/未安装依赖/未导入代码或素材。源码地图见 `docs/rakazo-mobile-reference.md`。
+- 复用重点是检查实例、简洁消息投影、generation防迟到会话响应、显式观看/接管和对话内审批；当前维持显式主Bot、LAN HTTPS和结果不明时只读核查的边界，不照搬其自动重发/宽泛WebView策略。
+- 本地36项scoped检查已过，新浏览器场景仍在整合；Mac连接指引真实GET返回401，模型未启用且没有用户手机信任证明。最终结果稍后追加WORKLOG，不能提前写成手机联调通过。
+
+
+## 2026-10-19：Android待WorkBuddy认领，Codex移动端修改冻结
+
+- 用户要求将Android优化与后续工作交给WorkBuddy，根已写完整提示词：`/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/external-gateway/docs/WORKBUDDY-ANDROID-HANDOFF.md`。此处是待用户转交/接收方认领，不宣称WorkBuddy已接受。
+- 当前已授权修复收尾：Node相关36/36、Chrome本地API夹具13/13，重连/完整响应超时/权限后迟到响应清DOM、连接指引CLI与验收期限留档已过；390px夹具视觉无P1/P2。真实Android/LAN仍待CA信任，ADB为空，没有新模型调用。
+- 用户指定Rakazo mobile参考已固定535de9600bdd90530aa7cd954bf2d29b4a083aaf下载，源码地图在docs/rakazo-mobile-reference.md；未运行Expo/未导入代码素材。
+- Codex本轮提交后冻结mobile三文件、Android薄壳/相关CLI测试文档，WorkBuddy接手前请读WORKLOG并登记认领；原WB源码/台账、Hub WIP、renderer/右侧栏和生产服务保持原所有者。需要后端变更时先登记具体文件范围，避免同时改动。
+- 下一棒顺序P0实际手机CA/LAN闭环，P1结合源码打磨真手机体验，P2沿用Node租约审批接屏幕观看/接管。禁止混算Mac诊断、Chrome夹具与Android真实结果。最终本地提交编号由根另附。

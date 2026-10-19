@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { promisify } from 'node:util';
 import { execFile } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { beginVerificationDeadline } from './preview-verification-api.mjs';
 const { _android } = createRequire(import.meta.url)('playwright-core');
 const execute = promisify(execFile), options = {};
 const args = process.argv.slice(2);
@@ -35,6 +36,7 @@ assert.equal(fs.statSync(output).mode & 0o077, 0);
 const checks = [], result = { realPhysicalDevice: true, model: 'ELP-AN00',
   network: 'USB tunnel interrupted; not a Wi-Fi or Mac sleep test', checks, modelCalls: 0 };
 const record = name => { checks.push({ name, ok: true }); console.log('PASS | ' + name); };
+const finishDeadline = beginVerificationDeadline(path.join(output, 'android-recovery-verification.json'), result);
 let device, tunnelRemoved = false, page;
 async function webPage() {
   const view = await device.webView({ pkg: 'com.openbot.preview' }, { timeout: 10000 });
@@ -106,10 +108,11 @@ try {
   process.exitCode = 1;
 } finally {
   if (tunnelRemoved) await command('reverse', 'tcp:' + port, 'tcp:' + port).catch(() => {});
-  await device?.close();
+  try { await device?.close(); } catch { result.deviceCleanup = 'not confirmed'; }
   result.recordedAt = new Date().toISOString();
   fs.writeFileSync(path.join(output, 'android-recovery-verification.json'), JSON.stringify(result, null, 2) + '\n', { mode: 0o600 });
   const screenshot = path.join(output, 'phone-recovery-webview.png');
   if (fs.existsSync(screenshot)) fs.chmodSync(screenshot, 0o600);
   console.log(checks.length + ' checks; complete=' + result.completed);
+  finishDeadline();
 }

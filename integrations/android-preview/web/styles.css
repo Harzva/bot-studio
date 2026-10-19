@@ -110,6 +110,18 @@ a { color: var(--blue); }
   text-decoration: none;
 }
 
+.retry-button {
+  min-height: 40px;
+  margin-top: 10px;
+  padding: 0 17px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: transparent;
+  color: var(--muted-strong);
+  font-size: 14px;
+  font-weight: 650;
+}
+
 .loading-dots {
   display: inline-flex;
   gap: 5px;
@@ -213,6 +225,7 @@ a { color: var(--blue); }
 }
 
 .network-badge.offline { color: var(--danger); }
+.network-badge.connecting { color: var(--warning); }
 
 .quiet-link,
 .notice-link {
@@ -226,9 +239,11 @@ a { color: var(--blue); }
 }
 
 .quiet-link { padding: 0 6px; }
+.reconnect-link { color: var(--blue); }
 .quiet-link:focus-visible,
 .notice-link:focus-visible,
-.primary-link:focus-visible { outline: 3px solid rgba(7, 91, 255, 0.25); outline-offset: 2px; }
+.primary-link:focus-visible,
+.retry-button:focus-visible { outline: 3px solid rgba(7, 91, 255, 0.25); outline-offset: 2px; }
 
 .notice {
   display: flex;

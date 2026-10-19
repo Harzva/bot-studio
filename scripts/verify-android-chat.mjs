@@ -6,7 +6,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { createPreviewApi } from './preview-verification-api.mjs';
+import { createPreviewApi, beginVerificationDeadline } from './preview-verification-api.mjs';
 const { _android } = createRequire(import.meta.url)('playwright-core');
 const options = {}, args = process.argv.slice(2);
 for (let i = 0; i < args.length; i++) {
@@ -43,6 +43,7 @@ const evidence = { version: 1, realPhysicalDevice: true, network: nativeApi.netw
 // An existing receipt requires human inspection, even if a previous process
 // failed before it could determine whether the server accepted the request.
 fs.writeFileSync(evidenceFile, JSON.stringify(evidence, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
+const finishDeadline = beginVerificationDeadline(evidenceFile, evidence, 180000);
 const record = (name, detail = {}) => { evidence.checks.push({ name, ok: true, ...detail }); console.log('PASS | ' + name); };
 let device, page, macToken;
 async function macApi(route, body) {
@@ -140,8 +141,9 @@ try {
   process.exitCode = 1;
 } finally {
   if (macToken) { try { await macApi('/api/hub/logout', {}); } catch { evidence.macSessionCleanup = 'not confirmed'; } }
-  await device?.close();
+  try { await device?.close(); } catch { evidence.deviceCleanup = 'not confirmed'; }
   evidence.recordedAt = new Date().toISOString();
   fs.writeFileSync(evidenceFile, JSON.stringify(evidence, null, 2) + '\n', { mode: 0o600 });
   console.log(evidence.checks.length + ' checks; complete=' + evidence.completed);
+  finishDeadline();
 }

@@ -26,6 +26,8 @@ npm run android:preview -- --home "$HOME/.local/share/openbot/lan-preview" \
 
 ## 手机证书
 
+Mac可先运行 `npm run android:connect -- --home <专用home> --ca <公开CA.pem或.cer>`，统一查看连接地址、手机文件名、可填写名称和配对步骤。该工具实际检查HTTPS，不读取账号密码、不安装信任，也不把Mac可达写成手机验收通过。
+
 `--export-ca` 会另外导出系统更容易选择的 DER 文件，并返回 `caInstallFile`。导出目录须已存在且0700，必须与签名材料目录分开；同内容只读复用，未知文件拒绝覆盖。
 
 只传公开 CA，不能传 `ca-key.pem` 或 `server-key.pem`。本轮另提供短名 DER `OpenBot-CA.cer`，与 PEM CA 指纹相同，方便系统文件选择器识别。通过 USB 复制文件只是准备材料，后续 HTTPS 数据通道可以走 WLAN。

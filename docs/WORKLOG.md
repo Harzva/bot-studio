@@ -127,3 +127,45 @@
 - 下一位Agent先确认手机CA在“受信任的凭据→用户”中且App真正通过TLS；重新连接调试设备后再跑pairing `--ca`。如用户只用WLAN，可手动连接完整地址并回读实际配对码，不能自动批准未知LAN请求。
 - 只有配对成功后才准备LAN私有模型profile并显式启用一次真实任务；不要重发上一轮已完成任务。随后做正常重启、授权撤销与停止，再评估统一权威运行时、物理Mac休眠和手机Computer Use审批/屏幕。
 - WorkBuddy已另增com.openbot.app工程与311项历史记录，装机仍属它自己的工作线；本preview不混用其代码/测试或替它改台账。协同记录只追加COORDINATION。
+
+
+## 2026-10-19：手机重连收尾、Rakazo参考与WorkBuddy移交（完成）
+
+- 起点 `564a4d9`。用户要求继续优化并留档，随后指定Rakazo手机源码参考，最后要求Android后续交给WorkBuddy。当前已授权切片收尾后冻结，完整提示词见 [WORKBUDDY-ANDROID-HANDOFF.md](WORKBUDDY-ANDROID-HANDOFF.md)。正式App/APK版本保持0.9.2-dev.2，本轮只更新同源手机页面、开发/验收CLI和文档，没有新APK或正式发布。
+- 并行分工：Luna负责手机页面三文件，android_hub_preview负责新Chrome回归；lan_cert负责只读连接指引；explorer核查Rakazo源码；另一Luna只读比较参考图。根负责集成、超时留档、最终测试、交接与本地提交。所有改动现在freeze，不再扩Android功能。
+
+### 已修复和新增
+
+1. 修复Hub不可达后永久离线：同源GET重新核对会话、显式主Bot与历史，成功才恢复输入；手动重连、有限退避、回前台恢复与隐藏页停止轮询。界面默认仍只有主脑对话/真实进度，高级入口保留。
+2. 请求和响应体统一12秒期限；401/403响应头即触发清理。generation使撤权、加载失败或主Bot变化前发出的旧响应失效，身份/历史/回合Bot ID不一致时拒绝显示。没有另加原生Token或任务账本。
+3. 结果未知只读核对原clientRequestId，不由应用换编号重发；保留稳定ID与服务端去重。中间尝试的XHR双通道已移除，最终使用统一fetch，不声称任意网络环境下传输恰好一次。
+4. `npm run android:connect` 提供只读连接指引：实际GET /me、完整URL、公开CA名称/指纹/日期和配对步骤；不读账号密码或模型配置、不改系统trust、不发模型任务。PEM/DER公钥都支持，并按receipt核对指纹。
+5. 验收脚本增加总期限（配对/USB恢复120秒，文字任务180秒）。ADB发现或清理卡住时保存已知请求ID/状态后失败退出；超时不会自动重交办。正常完成会撤销定时器，设备清理失败也保留主验收事实。
+
+### 最终验证
+
+| 检查 | 结果 | 范围 |
+| --- | --- | --- |
+| `OPENBOT_HUB_SOURCE=… npm run test:android-preview` | 36/36，0跳过 | bootstrap7、Hub chat12、TLS8、验收客户端/期限4、连接指引5；真实本地HTTP/HTTPS/HubStore与可控模型 |
+| `npm run test:android-mobile-ui` | 13/13，0跳过 | 真Chrome、受控本地API，最终根复跑43.12秒；恢复/初始失败/正文超时/丢回执/身份不符/401及403迟到响应清DOM |
+| 实际Mac只读连接指引 | 通过 | 当前LAN入口真实401、模型未启用；未读取账号/模型凭据 |
+| 390px视觉检查 | 通过 | Luna核对断线和恢复两张Chrome夹具截图，无截断/遮挡；发送恢复、重连按钮收起 |
+| 语法/补丁检查 | 通过 | 源码语法与空白检查，源指纹回执另附 |
+
+浏览器在HTTP响应头到达前断线时实测自动发出2次传输：同一个clientRequestId、夹具仅接受1个任务。响应头后丢失JSON的case应用提交1次，再按ID读回；刷新不重放。真实BFCache测试仅让受控夹具可缓存，以原document的pageshow验证恢复钩子，不宣称生产no-store一定走BFCache。
+
+中间检查真实发现并修正：加载/刷新finally未恢复发送、只包fetch头部而未限JSON正文、401/403后旧poll正文复活私有DOM，以及旧/me在途响应重新设置授权状态。严格回归先失败后通过，未删掉失败断言。
+
+### Rakazo参考结果
+
+- 用户指定源码已浅克隆到同级 `work/research/rakazo`，固定 `535de9600bdd90530aa7cd954bf2d29b4a083aaf`，取回mobile及相关共享包。Apache-2.0；只读、工作树干净，未安装依赖/运行Expo/导入代码或品牌素材。
+- 源码地图和六项借鉴排序见 [rakazo-mobile-reference.md](rakazo-mobile-reference.md)。现在参考实例探测、generation隔离和消息投影，后续再接真实屏幕租约和对话审批。它没有证明第三方登录后自动发现私人服务器，也不能替代OpenBot显式primaryBotId。
+- 参考README hero经Luna核对是桌面三栏宣传图，不能作为手机布局证据。当前390px图也只证明受控Chrome布局，不是Android装机。
+
+### 移交状态和剩余
+
+- 没有新的Android/Wi-Fi/模型实测：本轮ADB列表为空，手机系统CA实际信任仍未确认。上一轮SSL_UNTRUSTED以及USB真实模型成果保持各自证据，不混为本轮成功。新模型任务0，未改App配置、生产服务或私有模型profile。
+- 专用USB和LAN服务保持原有home；LAN仍模型禁用。`honor-preview`/`honor-lan-preview`是不同开发账号与实体，不能宣称已共享现有Mac App；看receipt和只读探测确认运行状态，不依赖旧PID。
+- 根最终验收后将Android前端/薄壳/对应CLI测试文档工作交给WorkBuddy，接手先登记文件认领。原WB工程、Hub WIP、桌面右栏及renderer/main/preload保持原工作线，不直接覆盖。
+- P0：实际手机CA信任→LAN HTTPS配对/真实交办/撤销与恢复；P1：结合Rakazo源码打磨真正手机体验；P2：在既有Node授权与租约上接屏幕观看/审批/接管。完整范围、路径、命令、模型边界和留档要求均在交接提示词。
+- 脱敏回执：[android-reconnect-verification.json](android-reconnect-verification.json)。原始日志/夹具截图/公开参考图在Git外 `external-gateway-evidence/android-reconnect-20261019-04/`，私人凭据和二进制不入Git。本轮不上传GitHub、不发正式标签。

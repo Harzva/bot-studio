@@ -1,0 +1,314 @@
+// Browser regression only: real Chromium and the shipped mobile files, backed
+// by a controlled loopback HTTP fixture. This is not Android/model evidence.
+import test, { before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+import { setTimeout as delay } from 'node:timers/promises';
+
+const { chromium } = createRequire(import.meta.url)('playwright-core');
+const web = fileURLToPath(new URL('../integrations/android-preview/web/', import.meta.url));
+const executablePath = process.env.OPENBOT_BROWSER || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const BOT = { id: 'fixture_brain', name: 'FixtureBrain' };
+const OTHER = { id: 'fixture_other', name: 'OtherFixtureBrain' };
+const OLD_TEXT = 'Fixture private history retained during an outage.';
+const RECOVERED_TEXT = 'Fixture result recovered through a read-only request.';
+let browser;
+
+before(async () => {
+  assert(fs.existsSync(executablePath), 'Set OPENBOT_BROWSER to an existing Chrome/Chromium executable; this test installs nothing.');
+  browser = await chromium.launch({ executablePath, headless: true,
+    // A real back/forward restoration must exercise pageshow on the original
+    // document, rather than conceal a missing resume hook with a full reload.
+    ignoreDefaultArgs: ['--disable-back-forward-cache'], args: ['--enable-features=BackForwardCache'] });
+});
+after(async () => { await browser?.close(); });
+
+function turn(overrides = {}) {
+  return { id: 'fixture-existing', clientRequestId: 'fixture-existing-client', botId: BOT.id, botName: BOT.name,
+    status: 'done', progress: '', instruction: 'Fixture earlier instruction', text: OLD_TEXT,
+    createdAt: '2026-10-19T00:00:00.000Z', updatedAt: '2026-10-19T00:00:01.000Z', ...overrides };
+}
+
+async function fixture(t, initial = {}) {
+  const state = { mode: 'ok', turns: [turn()], historyBot: BOT, identityBot: BOT, loseNextPost: false,
+    log: [], posts: [], acceptedJobs: 0, aborted: 0, heldPoll: null, ...initial };
+  const sockets = new Set();
+  const server = http.createServer(async (req, res) => {
+    const url = new URL(req.url, 'http://fixture');
+    const record = { method: req.method, path: url.pathname, mode: state.mode };
+    state.log.push(record);
+    const send = (status, value) => {
+      const bytes = Buffer.from(JSON.stringify(value));
+      res.writeHead(status, { 'Content-Type': 'application/json', 'Content-Length': bytes.length, 'Cache-Control': 'no-store' });
+      res.end(bytes);
+    };
+    if (url.pathname === '/away') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end('<!doctype html><title>Local lifecycle fixture</title><p>Controlled browser navigation fixture.</p>');
+      return;
+    }
+    const asset = { '/': ['index.html', 'text/html; charset=utf-8'], '/mobile.js': ['app.js', 'text/javascript; charset=utf-8'],
+      '/mobile.css': ['styles.css', 'text/css; charset=utf-8'] }[url.pathname];
+    if (asset) {
+      const bytes = fs.readFileSync(path.join(web, asset[0]));
+      res.writeHead(200, { 'Content-Type': asset[1], 'Content-Length': bytes.length, 'Cache-Control': state.assetCacheControl || 'no-store' });
+      res.end(bytes);
+      return;
+    }
+    if (!url.pathname.startsWith('/api/hub/')) return send(404, { ok: false, code: 'FIXTURE_NOT_FOUND' });
+    if (state.mode === 'disconnect') return req.socket.destroy();
+    if (state.mode === 'hang' || state.mode === 'hang-body') {
+      res.on('close', () => { if (!res.writableEnded) state.aborted++; });
+      if (state.mode === 'hang-body') {
+        res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Length': '1000' });
+        res.write('{"ok":');
+      }
+      return;
+    }
+    if (state.mode === '401' || state.mode === '403')
+      return send(Number(state.mode), { ok: false, message: 'Fixture device authorization revoked.' });
+    if (req.method === 'GET' && url.pathname === '/api/hub/me')
+      return send(200, { ok: true, csrf: 'fixture-csrf', user: { id: 'fixture-owner', username: 'fixture-owner' },
+        deviceId: 'fixture-device', hubId: 'fixture-hub' });
+    if (req.method === 'GET' && url.pathname === '/api/hub/chat/identity')
+      return send(200, { ok: true, primaryBotId: state.identityBot.id, primaryBot: state.identityBot,
+        primaryStatus: 'ready', available: true });
+    if (req.method === 'GET' && url.pathname === '/api/hub/chat/history')
+      return send(200, { ok: true, conversationId: 'main', bot: state.historyBot, turns: state.turns });
+    if (req.method === 'POST' && url.pathname === '/api/hub/chat/requests') {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      record.body = body;
+      state.posts.push(body);
+      assert.equal(req.headers['x-openbot-csrf'], 'fixture-csrf');
+      assert.equal(req.headers.origin, state.origin);
+      if (state.rejectPosts) return send(503, { ok: false, code: 'FIXTURE_UNAVAILABLE', message: 'Fixture did not accept this instruction.' });
+      let result = state.turns.find(item => item.clientRequestId === body.requestId);
+      if (!result) {
+        result = turn({ id: 'fixture-request-' + (++state.acceptedJobs), clientRequestId: body.requestId,
+          instruction: body.text, text: RECOVERED_TEXT });
+        state.turns.push(result);
+      } else assert.equal(result.instruction, body.text, 'a reused request ID must keep the same instruction');
+      if (state.loseNextPost) {
+        const preHeaders = state.loseNextPost === 'pre-headers';
+        state.loseNextPost = false;
+        if (preHeaders) return req.socket.destroy();
+        // Once response headers are received Chromium cannot transparently
+        // retry the transport. A truncated response then isolates the app's
+        // lost-result reconciliation, where its own POST count must stay one.
+        res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Length': '1000' });
+        res.flushHeaders();
+        res.write('{"ok":');
+        setTimeout(() => res.destroy(), 20);
+        return;
+      }
+      return send(200, { ok: true, request: result });
+    }
+    if (req.method === 'GET' && url.pathname.startsWith('/api/hub/chat/requests/')) {
+      const id = decodeURIComponent(url.pathname.slice('/api/hub/chat/requests/'.length));
+      const result = state.turns.find(item => item.id === id);
+      if (state.holdNextPoll && result) {
+        state.holdNextPoll = false;
+        state.heldPoll = { path: url.pathname, released: false, release() {
+          this.released = true;
+          send(200, { ok: true, request: { ...result, status: 'done', text: state.heldText || OLD_TEXT } });
+        } };
+        return;
+      }
+      return result ? send(200, { ok: true, request: result }) : send(404, { ok: false, code: 'FIXTURE_REQUEST_NOT_FOUND' });
+    }
+    return send(404, { ok: false, code: 'FIXTURE_NOT_FOUND' });
+  });
+  server.on('connection', socket => { sockets.add(socket); socket.on('close', () => sockets.delete(socket)); });
+  await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
+  state.origin = 'http://127.0.0.1:' + server.address().port;
+  const context = await browser.newContext({ viewport: { width: 412, height: 823 } });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.addInitScript(() => {
+    globalThis.browserObserved = { online: 0, pageshow: [] };
+    window.addEventListener('online', () => globalThis.browserObserved.online++);
+    window.addEventListener('pageshow', event => globalThis.browserObserved.pageshow.push(event.persisted));
+  });
+  t.after(async () => {
+    await context.close();
+    for (const socket of sockets) socket.destroy();
+    await new Promise(resolve => server.close(resolve));
+    assert.deepEqual(errors, [], 'the shipped page must not throw an unhandled browser error');
+  });
+  return { state, page, context };
+}
+
+async function ready(page) {
+  await page.locator('#chat-screen').waitFor({ state: 'visible', timeout: 15000 });
+  await page.waitForFunction(() => !document.getElementById('send-button').disabled, undefined, { timeout: 15000 });
+}
+
+async function until(condition, message, timeout = 5000) {
+  const deadline = Date.now() + timeout;
+  while (!condition() && Date.now() < deadline) await delay(20);
+  assert(condition(), message);
+}
+
+test('Hub recovery without a browser online event reconnects read-only and retains displayed history', { timeout: 25000 }, async t => {
+  const { page, state } = await fixture(t, { turns: [turn({ status: 'running', progress: 'Fixture task running' })] });
+  await page.goto(state.origin);
+  await ready(page);
+  state.mode = 'disconnect';
+  await page.waitForFunction(() => document.getElementById('network-badge').classList.contains('offline'), undefined, { timeout: 12000 });
+  assert((await page.locator('#history').textContent()).includes(OLD_TEXT));
+  assert.equal(await page.evaluate(() => navigator.onLine), true, 'Hub loss must not toggle the browser network');
+  state.turns = [turn({ text: RECOVERED_TEXT })];
+  state.mode = 'ok';
+  await page.getByText(RECOVERED_TEXT, { exact: true }).waitFor({ state: 'visible', timeout: 15000 });
+  await ready(page);
+  assert.equal(await page.evaluate(() => browserObserved.online), 0);
+  assert.equal(state.posts.length, 0, 'reconnection must only read existing state');
+});
+
+test('an initial connection failure has an explicit retry without replacing device pairing', { timeout: 20000 }, async t => {
+  const { page, state } = await fixture(t, { mode: 'disconnect' });
+  await page.goto(state.origin);
+  const retry = page.locator('#retry-button');
+  await retry.waitFor({ state: 'visible' });
+  state.mode = 'ok';
+  await retry.click();
+  await ready(page);
+  assert((await page.locator('#history').textContent()).includes(OLD_TEXT));
+  assert.equal(state.posts.length, 0);
+  assert(!state.log.some(item => item.path.includes('/pairing/')), 'retry must not create a new pairing');
+  assert.equal(await page.evaluate(() => browserObserved.online), 0);
+});
+
+for (const mode of ['hang', 'hang-body']) test(`an unresponsive Hub ${mode === 'hang' ? 'connection' : 'JSON body after HTTP headers'} times out and can retry`, { timeout: 35000 }, async t => {
+  const { page, state } = await fixture(t, { mode });
+  await page.goto(state.origin);
+  await page.locator('#retry-button').waitFor({ state: 'visible', timeout: 20000 });
+  assert(state.aborted > 0, 'the page must abort the stalled fetch, not leave it running');
+  state.mode = 'ok';
+  await page.locator('#retry-button').click();
+  await ready(page);
+  assert.equal(state.posts.length, 0);
+});
+
+test('a lost submit response is reconciled by clientRequestId with exactly one POST', { timeout: 20000 }, async t => {
+  const { page, state } = await fixture(t, { loseNextPost: true });
+  await page.goto(state.origin);
+  await ready(page);
+  const readsBefore = state.log.filter(item => item.path === '/api/hub/chat/history').length;
+  const instruction = 'Fixture lost-response instruction: execute once.';
+  await page.locator('#message-input').fill(instruction);
+  await page.locator('#send-button').click();
+  await page.getByText(RECOVERED_TEXT, { exact: true }).waitFor({ state: 'visible', timeout: 15000 });
+  assert.equal(state.posts.length, 1);
+  assert.equal(state.posts[0].conversationId, 'main');
+  assert.equal(state.posts[0].text, instruction);
+  assert(state.posts[0].requestId);
+  assert.equal(await page.getByText(instruction, { exact: true }).count(), 1, 'client and server turns must merge');
+  assert(state.log.filter(item => item.path === '/api/hub/chat/history').length > readsBefore);
+  assert.equal(state.turns.find(item => item.instruction === instruction).clientRequestId, state.posts[0].requestId);
+  assert.equal(state.acceptedJobs, 1);
+  await page.reload();
+  await ready(page);
+  assert.equal(await page.getByText(instruction, { exact: true }).count(), 1);
+  assert.equal(state.posts.length, 1, 'page reload must not replay the accepted instruction');
+});
+
+test('a pre-header transport loss keeps one client request ID and one accepted job', { timeout: 20000 }, async t => {
+  const { page, state } = await fixture(t, { loseNextPost: 'pre-headers' });
+  await page.goto(state.origin);
+  await ready(page);
+  const instruction = 'Fixture pre-header transport loss: one logical instruction.';
+  await page.locator('#message-input').fill(instruction);
+  await page.locator('#send-button').click();
+  await page.getByText(RECOVERED_TEXT, { exact: true }).waitFor({ state: 'visible', timeout: 15000 });
+  assert(state.posts.length >= 1);
+  assert.equal(new Set(state.posts.map(item => item.requestId)).size, 1);
+  assert(state.posts.every(item => item.text === instruction && item.conversationId === 'main'));
+  assert.equal(state.acceptedJobs, 1, 'the fixture must deduplicate transport attempts by clientRequestId');
+  assert.equal(await page.getByText(instruction, { exact: true }).count(), 1);
+  t.diagnostic(JSON.stringify({ transportPostAttempts: state.posts.length, distinctClientRequestIds: 1, acceptedJobs: state.acceptedJobs,
+    boundary: 'Chromium may retry before response headers; the app retains the same instruction ID.' }));
+});
+
+for (const status of ['401', '403']) test(`authorization ${status} clears private history from the DOM`, { timeout: 20000 }, async t => {
+  const { page, state } = await fixture(t, { turns: [turn({ status: 'running' })] });
+  await page.goto(state.origin);
+  await ready(page);
+  await page.locator('#message-input').fill('Fixture unsent private draft');
+  state.mode = status;
+  await page.locator('#auth-screen').waitFor({ state: 'visible', timeout: 12000 });
+  assert.equal(await page.locator('#history').textContent(), '');
+  assert.equal(await page.locator('#message-input').inputValue(), '');
+  assert(!(await page.locator('body').textContent()).includes(OLD_TEXT));
+  assert.equal(await page.locator('#chat-screen').isVisible(), false);
+  assert.equal(state.posts.length, 0);
+});
+
+for (const status of ['401', '403']) test(`a late successful GET cannot revive private DOM after authorization ${status}`, { timeout: 20000 }, async t => {
+  const secret = 'Fixture delayed private response must never revive.';
+  const { page, state } = await fixture(t, { turns: [turn({ status: 'running' })], holdNextPoll: true,
+    heldText: secret, rejectPosts: true });
+  await page.goto(state.origin);
+  await ready(page);
+  await until(() => state.heldPoll, 'the actual browser poll must be held before revocation');
+  // A separate submission gets an explicit 503 without accepting a job. The
+  // actual visible reconnect control then performs a second GET while the
+  // earlier poll remains pending. No app state or synthetic events are used.
+  await page.locator('#message-input').fill('Fixture instruction rejected before acceptance.');
+  await page.locator('#send-button').click();
+  await page.locator('#reconnect-button').waitFor({ state: 'visible' });
+  state.mode = status;
+  await page.locator('#reconnect-button').click();
+  await page.locator('#auth-screen').waitFor({ state: 'visible' });
+  assert.equal(await page.locator('#history').textContent(), '');
+  const responseReceived = page.waitForResponse(response => new URL(response.url()).pathname === state.heldPoll.path && response.status() === 200);
+  state.heldPoll.release();
+  const response = await responseReceived;
+  await response.finished();
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.equal(await page.locator('#history').textContent(), '');
+  assert(!(await page.locator('body').textContent()).includes(secret));
+  assert(!(await page.locator('body').textContent()).includes(OLD_TEXT));
+  assert.equal(await page.locator('#auth-screen').isVisible(), true);
+  assert.equal(await page.locator('#chat-screen').isVisible(), false);
+  assert.equal(state.posts.length, 1);
+  assert.equal(state.acceptedJobs, 0);
+});
+
+for (const mismatch of ['history', 'turn']) test(`an inconsistent primary ${mismatch} snapshot never renders another Bot's text`, { timeout: 20000 }, async t => {
+  const secret = 'Fixture cross-Bot content that must never enter the DOM.';
+  const { page, state } = await fixture(t, { historyBot: mismatch === 'history' ? OTHER : BOT,
+    turns: [turn({ botId: OTHER.id, botName: OTHER.name, text: secret })] });
+  await page.goto(state.origin);
+  await page.locator('#loading-screen').waitFor({ state: 'hidden', timeout: 12000 });
+  assert(!(await page.locator('body').textContent()).includes(secret));
+  assert(!(await page.locator('body').textContent()).includes(OTHER.name));
+  assert.equal(await page.locator('#send-button').isEnabled(), false);
+  assert.equal(state.posts.length, 0);
+});
+
+test('a real back-forward page restoration reads the updated Hub without submitting again', { timeout: 20000 }, async t => {
+  // The bootstrap's no-store policy may deliberately cause a full navigation.
+  // Only this controlled fixture allows caching so the actual browser can
+  // exercise the shipped pageshow handler on a persisted original document.
+  const { page, state } = await fixture(t, { assetCacheControl: 'max-age=60' });
+  await page.goto(state.origin);
+  await ready(page);
+  await page.evaluate(() => { globalThis.originalDocumentMarker = 'fixture-original-document'; });
+  await page.goto(state.origin + '/away');
+  state.turns = [turn({ text: RECOVERED_TEXT })];
+  await page.goBack({ waitUntil: 'commit' });
+  await page.getByText(RECOVERED_TEXT, { exact: true }).waitFor({ state: 'visible', timeout: 15000 });
+  assert.equal(await page.evaluate(() => globalThis.originalDocumentMarker), 'fixture-original-document',
+    'this case must resume the original page rather than pass through a reload');
+  assert((await page.evaluate(() => browserObserved.pageshow)).includes(true), 'Chromium must report a native persisted pageshow');
+  assert.equal(state.posts.length, 0);
+  assert.equal(await page.evaluate(() => browserObserved.online), 0);
+});

@@ -4,9 +4,41 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import https from 'node:https';
+import { spawnSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
+import { X509Certificate } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { createPreviewApi } from '../scripts/preview-verification-api.mjs';
 const { ensurePreviewCertificate } = createRequire(import.meta.url)('../src/preview-tls');
+
+test('a stuck verifier exits with a durable unknown-state receipt and preserves the accepted task ID', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-deadline-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'receipt.json');
+  const module = pathToFileURL(path.resolve('scripts/preview-verification-api.mjs')).href;
+  const source = `import { beginVerificationDeadline } from ${JSON.stringify(module)};
+    beginVerificationDeadline(${JSON.stringify(file)}, { requestId: 'existing-task', submittedNewTasks: 1 }, 100);`;
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', source], { encoding: 'utf8', timeout: 5000 });
+  assert.equal(result.status, 1);
+  const receipt = JSON.parse(fs.readFileSync(file));
+  assert.equal(receipt.completed, false);
+  assert.equal(receipt.deadlineExpired, true);
+  assert.equal(receipt.requestId, 'existing-task');
+  assert.equal(receipt.submittedNewTasks, 1);
+  assert.equal(fs.statSync(file).mode & 0o077, 0);
+});
+
+test('finishing a verifier cancels its deadline without changing its receipt', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-finished-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'receipt.json');
+  const module = pathToFileURL(path.resolve('scripts/preview-verification-api.mjs')).href;
+  const source = `import { beginVerificationDeadline } from ${JSON.stringify(module)};
+    const finish = beginVerificationDeadline(${JSON.stringify(file)}, { completed: true }, 100); finish();`;
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', source], { encoding: 'utf8', timeout: 5000 });
+  assert.equal(result.status, 0);
+  assert.equal(fs.existsSync(file), false);
+});
 
 test('verification refuses remote HTTP, missing CA and credentials embedded in the URL', () => {
   const receipt = hubUrl => ({ mode: 'openbot-android-preview', existingAppShared: false, hubUrl });
@@ -39,6 +71,13 @@ test('verification client uses real CA trust and hostname checks, never a TLS by
   assert.equal(result.body.origin, receipt.hubUrl);
   assert.equal(result.body.authorization, 'Bearer test-native-token');
   assert.deepEqual(result.body.body, { requestId: 'test-id' });
+  const derFile = path.join(root, 'OpenBot-CA.cer');
+  const der = new X509Certificate(fs.readFileSync(good.caCertFile)).raw;
+  fs.writeFileSync(derFile, der, { mode: 0o600 });
+  const derClient = createPreviewApi(receipt, derFile);
+  assert.equal((await derClient.request('/api/hub/echo')).status, 200);
+  fs.writeFileSync(derFile, Buffer.concat([der, Buffer.from([0])]));
+  assert.throws(() => createPreviewApi(receipt, derFile), /exactly one certificate/);
   await assert.rejects(client.request('//another-host/api/hub/echo'));
   assert.throws(() => createPreviewApi(receipt, wrongHost.caCertFile), /CA differs/);
   const badChain = createPreviewApi({ ...receipt, tls: wrongHost.metadata }, wrongHost.caCertFile);

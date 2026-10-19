@@ -6,7 +6,7 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
-import { createPreviewApi } from './preview-verification-api.mjs';
+import { createPreviewApi, beginVerificationDeadline } from './preview-verification-api.mjs';
 const require = createRequire(import.meta.url);
 const { _android } = require('playwright-core');
 const args = process.argv.slice(2), options = {};
@@ -37,6 +37,7 @@ const checks = [], evidence = { app: 'OpenBot Android preview', version: '0.9.2-
   serverModelCallsEnabled: receipt.modelCallsEnabled,
   hubId: receipt.hubId, hostId: receipt.hostId, checks };
 const record = (name, detail = {}) => { checks.push({ name, ok: true, ...detail }); console.log('PASS | ' + name); };
+const finishDeadline = beginVerificationDeadline(path.join(output, 'android-pairing-verification.json'), evidence);
 let device, page, token, phoneId, completed = false;
 async function api(route, body) {
   const response = await nativeApi.request('/api/hub/' + route, body, token), value = response.body;
@@ -123,7 +124,7 @@ try {
     try { await api('logout', {}); } catch { evidence.macSessionCleanup = 'not confirmed'; }
     token = null;
   }
-  await device?.close();
+  try { await device?.close(); } catch { evidence.deviceCleanup = 'not confirmed'; }
   evidence.completed = completed;
   evidence.recordedAt = new Date().toISOString();
   fs.writeFileSync(path.join(output, 'android-pairing-verification.json'), JSON.stringify(evidence, null, 2) + '\n', { mode: 0o600 });
@@ -131,4 +132,5 @@ try {
     const file = path.join(output, name); if (fs.existsSync(file)) fs.chmodSync(file, 0o600);
   }
   console.log(checks.length + ' checks; complete=' + completed);
+  finishDeadline();
 }

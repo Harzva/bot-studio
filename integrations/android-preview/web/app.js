@@ -5,11 +5,13 @@ const ui = {
   auth: $("auth-screen"),
   authTitle: $("auth-title"),
   authCopy: $("auth-copy"),
+  retry: $("retry-button"),
   chat: $("chat-screen"),
   botName: $("bot-name"),
   botAvatar: $("bot-avatar"),
   connectionStatus: $("connection-status"),
   networkBadge: $("network-badge"),
+  reconnect: $("reconnect-button"),
   notReady: $("not-ready-banner"),
   notReadyText: $("not-ready-text"),
   history: $("history"),
@@ -20,6 +22,9 @@ const ui = {
   stop: $("stop-button"),
   submitStatus: $("submit-status"),
 };
+
+const REQUEST_TIMEOUT_MS = 12000;
+const FOREGROUND_RECONNECT_COOLDOWN_MS = 2500;
 
 const ACTIVE_STATUSES = new Set(["queued", "pending", "accepted", "running", "executing", "canceling", "pending_check"]);
 const TERMINAL_STATUSES = new Set(["done", "completed", "success", "failed", "error", "canceled", "cancelled", "interrupted", "rejected"]);
@@ -51,9 +56,17 @@ const state = {
   primaryBotId: "",
   turns: [],
   online: navigator.onLine !== false,
+  hubReachable: false,
   authorized: false,
   ready: false,
   sending: false,
+  reconnecting: false,
+  loading: false,
+  refreshInFlight: false,
+  lastForegroundAttempt: 0,
+  reconnectTimer: null,
+  reconnectAttempts: 0,
+  generation: 0,
   pollTimer: null,
   pollBusy: false,
   pollRequestId: "",
@@ -86,6 +99,35 @@ class HubError extends Error {
   }
 }
 
+async function fetchWithTimeout(path, init) {
+  const controller = typeof AbortController === "function" ? new AbortController() : null;
+  const request = fetch(path, controller ? { ...init, signal: controller.signal } : init);
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      controller?.abort();
+      reject(new NetworkError("Hub 请求超时，请稍后重试"));
+    }, REQUEST_TIMEOUT_MS);
+  });
+  try {
+    const response = await Promise.race([request, timeout]);
+    // Authorization failure is actionable as soon as headers arrive. Do not
+    // wait for a broken/revoked Hub to finish a response body before clearing
+    // private DOM state.
+    if (response.status === 401 || response.status === 403) {
+      controller?.abort();
+      return { response, body: "" };
+    }
+    // Keep the same deadline while draining the body. A Hub that accepts a
+    // connection but stalls while sending JSON is still unavailable to the
+    // mobile client and must be abortable.
+    const body = await Promise.race([response.text(), timeout]);
+    return { response, body };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function text(value) {
   return typeof value === "string" ? value : value == null ? "" : String(value);
 }
@@ -97,6 +139,14 @@ function setVisible(node, visible) {
 function setSubmitStatus(message, kind = "") {
   ui.submitStatus.textContent = text(message);
   ui.submitStatus.className = "submit-status" + (kind ? " " + kind : "");
+}
+
+function generationCurrent(generation) {
+  return generation === state.generation;
+}
+
+function authorizedGenerationCurrent(generation) {
+  return generationCurrent(generation) && state.authorized;
 }
 
 function statusKey(value) {
@@ -135,6 +185,13 @@ function primaryReady(identity) {
 }
 
 async function jsonResponse(response) {
+  if (typeof response === "string") {
+    try {
+      return JSON.parse(response);
+    } catch {
+      return {};
+    }
+  }
   try {
     return await response.json();
   } catch {
@@ -143,22 +200,26 @@ async function jsonResponse(response) {
 }
 
 async function ensureSession() {
-  let response;
+  const generation = state.generation;
+  let result;
   try {
-    response = await fetch("/api/hub/me", {
+    result = await fetchWithTimeout("/api/hub/me", {
       method: "GET",
       credentials: "same-origin",
       cache: "no-store",
       headers: { Accept: "application/json" },
     });
-  } catch {
+  } catch (error) {
+    if (error.network) throw error;
     throw new NetworkError();
   }
-  const data = await jsonResponse(response);
+  const response = result.response;
+  const data = await jsonResponse(result.body);
   if (response.status === 401 || response.status === 403) throw new AuthError(data.message);
   if (!response.ok || data.ok === false || !data.csrf) {
     throw new HubError(data.message || "设备授权未就绪", { status: response.status, code: data.code });
   }
+  if (!generationCurrent(generation)) return data;
   state.csrf = text(data.csrf);
   state.me = data;
   state.authorized = true;
@@ -175,13 +236,15 @@ async function api(path, options = {}) {
     headers["Content-Type"] = "application/json";
   }
   if (method !== "GET" && method !== "HEAD") headers["X-OpenBot-CSRF"] = state.csrf;
-  let response;
+  let result;
   try {
-    response = await fetch(path, init);
-  } catch {
+    result = await fetchWithTimeout(path, init);
+  } catch (error) {
+    if (error.network) throw error;
     throw new NetworkError();
   }
-  const data = await jsonResponse(response);
+  const response = result.response;
+  const data = await jsonResponse(result.body);
   if (response.status === 401 || response.status === 403) throw new AuthError(data.message);
   if (!response.ok || data.ok === false) {
     throw new HubError(data.message || "Hub 请求未完成", {
@@ -218,6 +281,23 @@ function normalizeTurn(raw, index = 0) {
 function normalizeTurns(data) {
   const turns = Array.isArray(data?.turns) ? data.turns : [];
   return turns.map(normalizeTurn).filter(Boolean);
+}
+
+function snapshotIdentity(identity, history) {
+  if (!identity?.primaryBot) {
+    throw new HubError("当前账号没有可用的主 Bot", { code: "BOT_NOT_FOUND" });
+  }
+  const declaredBotId = text(identity.primaryBotId);
+  const primaryBotId = text(identity.primaryBot.id || declaredBotId);
+  const historyBotId = text(history?.bot?.id);
+  if (!primaryBotId || (declaredBotId && declaredBotId !== primaryBotId) || !historyBotId || primaryBotId !== historyBotId) {
+    throw new HubError("主 Bot 状态刚刚变化，请重新连接", { code: "HUB_CHAT_SNAPSHOT_MISMATCH" });
+  }
+  const rawTurns = Array.isArray(history?.turns) ? history.turns : [];
+  if (rawTurns.some((turn) => text(turn?.botId) !== primaryBotId)) {
+    throw new HubError("主 Bot 状态刚刚变化，请重新连接", { code: "HUB_CHAT_SNAPSHOT_MISMATCH" });
+  }
+  return { primaryBotId };
 }
 
 function formatTime(value) {
@@ -306,22 +386,29 @@ function renderHeader() {
 }
 
 function renderNetwork() {
-  ui.networkBadge.textContent = state.online ? "在线" : "离线";
-  ui.networkBadge.className = "network-badge" + (state.online ? "" : " offline");
-  ui.input.disabled = !state.online || !state.ready || state.sending;
-  ui.send.disabled = !state.online || !state.ready || state.sending;
+  const connected = state.online && state.hubReachable;
+  const status = state.reconnecting ? "连接中" : connected ? "在线" : state.online ? "未连接" : "离线";
+  ui.networkBadge.textContent = status;
+  ui.networkBadge.className = "network-badge" + (state.reconnecting ? " connecting" : connected ? "" : " offline");
+  setVisible(ui.reconnect, !state.reconnecting && !connected);
+  ui.reconnect.disabled = state.reconnecting;
+  const canSend = connected && state.ready && !state.sending && !state.loading && !state.refreshInFlight;
+  ui.input.disabled = !canSend;
+  ui.send.disabled = !canSend;
 }
 
 function renderComposer() {
   const stoppable = state.turns.some((turn) => isActive(turn) && turn.requestId);
   ui.stop.hidden = !stoppable;
-  ui.stop.disabled = !stoppable;
+  ui.stop.disabled = !stoppable || state.reconnecting || !state.online || !state.hubReachable;
   ui.send.textContent = state.sending ? "发送中" : "发送";
   renderNetwork();
 }
 
 function showAuth(error) {
+  state.generation += 1;
   stopPolling();
+  clearReconnect();
   state.authorized = false;
   state.csrf = "";
   state.me = null;
@@ -329,11 +416,16 @@ function showAuth(error) {
   state.bot = null;
   state.primaryBotId = "";
   state.turns = [];
+  state.hubReachable = false;
+  state.reconnecting = false;
   state.ready = false;
+  state.sending = false;
   ui.history.replaceChildren();
   setVisible(ui.empty, false);
   ui.input.value = "";
   setSubmitStatus("");
+  setVisible(ui.retry, false);
+  setVisible(ui.reconnect, false);
   setVisible(ui.loading, false);
   setVisible(ui.chat, false);
   setVisible(ui.auth, true);
@@ -342,12 +434,18 @@ function showAuth(error) {
 }
 
 function showLoadError(error) {
+  state.generation += 1;
   stopPolling();
+  clearReconnect();
   state.identity = null;
   state.bot = null;
   state.primaryBotId = "";
   state.turns = [];
+  state.online = false;
+  state.hubReachable = false;
+  state.reconnecting = false;
   state.ready = false;
+  state.sending = false;
   ui.history.replaceChildren();
   setVisible(ui.empty, false);
   ui.input.value = "";
@@ -355,8 +453,49 @@ function showLoadError(error) {
   setVisible(ui.loading, false);
   setVisible(ui.chat, false);
   setVisible(ui.auth, true);
+  setVisible(ui.retry, true);
+  setVisible(ui.reconnect, false);
   ui.authTitle.textContent = error?.network ? "暂时无法连接 Hub" : "暂时无法读取主 Bot";
-  ui.authCopy.textContent = "请检查 Hub 状态后重试；已有配对不会被自动替换。";
+  ui.authCopy.textContent = error?.code === "HUB_CHAT_SNAPSHOT_MISMATCH"
+    ? "主 Bot 状态刚刚变化，请重新读取后再继续。"
+    : "请检查 Hub 状态后重试；已有配对不会被自动替换。";
+}
+
+function markHubUnavailable(message = "Hub 暂时不可达，点击重新连接。") {
+  // Keep browser connectivity separate from the Hub reachability probe. A
+  // stopped/restarting Hub should not tell the user that the phone is offline.
+  state.online = navigator.onLine !== false;
+  state.hubReachable = false;
+  state.reconnecting = false;
+  stopPolling();
+  renderNetwork();
+  renderComposer();
+  if (message) setSubmitStatus(message, "error");
+  scheduleReconnect();
+}
+
+function clearReconnect() {
+  clearTimeout(state.reconnectTimer);
+  state.reconnectTimer = null;
+  state.reconnectAttempts = 0;
+}
+
+function scheduleReconnect() {
+  clearTimeout(state.reconnectTimer);
+  state.reconnectTimer = null;
+  if (document.hidden || navigator.onLine === false || !state.authorized || ui.chat.hidden || state.hubReachable) return;
+  const delay = Math.min(15000, 2500 * 2 ** Math.min(state.reconnectAttempts, 3));
+  state.reconnectAttempts += 1;
+  state.reconnectTimer = setTimeout(() => {
+    state.reconnectTimer = null;
+    if (document.hidden || navigator.onLine === false || !state.authorized || ui.chat.hidden || state.refreshInFlight || state.hubReachable) return;
+    refreshHistory({ resume: true });
+  }, delay);
+}
+
+function clearStaleNetworkStatus() {
+  const message = text(ui.submitStatus.textContent);
+  if (ui.submitStatus.classList.contains("error") && !message.includes("待核查")) setSubmitStatus("");
 }
 
 function mergeRequest(raw) {
@@ -419,6 +558,10 @@ function currentActive() {
 function schedulePoll(requestId, delay = 1600) {
   clearTimeout(state.pollTimer);
   state.pollRequestId = requestId;
+  if (document.hidden) {
+    state.pollTimer = null;
+    return;
+  }
   state.pollTimer = setTimeout(() => pollRequest(requestId), delay);
 }
 
@@ -433,30 +576,34 @@ function stopPolling() {
 
 async function pollRequest(requestId) {
   if (!requestId || state.pollBusy || state.pollRequestId !== requestId) return;
-  if (!state.online) return;
+  if (document.hidden || !state.online || !state.hubReachable) return;
+  const generation = state.generation;
   state.pollBusy = true;
   state.pollAttempts += 1;
   try {
     let turn;
     if (requestId) {
       const data = await api("/api/hub/chat/requests/" + encodeURIComponent(requestId));
+      if (!authorizedGenerationCurrent(generation) || state.pollRequestId !== requestId) return;
       const request = data.request || data;
       turn = mergeRequest(request);
     }
+    if (!authorizedGenerationCurrent(generation) || state.pollRequestId !== requestId) return;
     renderTurns();
     renderComposer();
     if (turn && !isTerminal(turn) && state.pollAttempts < 120) schedulePoll(turn.requestId || turn.clientRequestId, 1600);
     else stopPolling();
   } catch (error) {
+    if (!authorizedGenerationCurrent(generation)) return;
     if (error.auth) {
       showAuth(error);
     } else if (error.network) {
-      state.online = false;
-      renderNetwork();
+      markHubUnavailable("Hub 暂时不可达，点击重新连接；当前记录仍保留在屏幕上。");
     } else if (error.status === 404 && state.pollAttempts < 12) {
       // A lost submit response may leave us with only clientRequestId. Read
       // history to recover the server request id; never POST the task again.
       await refreshHistory({ resume: false });
+      if (!authorizedGenerationCurrent(generation)) return;
       const turn = state.turns.find((item) => item.clientRequestId === requestId || item.requestId === requestId);
       if (turn && turn.requestId && !isTerminal(turn)) schedulePoll(turn.requestId, 1600);
       else if (turn && !isTerminal(turn)) schedulePoll(requestId, 2200);
@@ -473,7 +620,7 @@ async function pollRequest(requestId) {
       stopPolling();
     }
   } finally {
-    state.pollBusy = false;
+    if (generationCurrent(generation)) state.pollBusy = false;
   }
 }
 
@@ -486,20 +633,36 @@ function startPolling(requestId, reconcile = false) {
   pollRequest(requestId);
 }
 
-async function refreshHistory({ resume = true } = {}) {
-  if (!state.authorized || !state.online) return;
+async function refreshHistory({ resume = true, force = false } = {}) {
+  if (!state.authorized || state.refreshInFlight) return false;
+  if (document.hidden && !force) return false;
+  let generation = state.generation;
+  state.refreshInFlight = true;
+  state.reconnecting = true;
+  state.hubReachable = false;
+  renderNetwork();
+  renderComposer();
   try {
+    // Reconfirm the device session before treating the Hub as reachable again.
+    await ensureSession();
+    if (!generationCurrent(generation)) return false;
     const [identity, data] = await Promise.all([
       api("/api/hub/chat/identity"),
       api("/api/hub/chat/history?conversationId=main"),
     ]);
-    if (!identity.primaryBot) throw new HubError("当前账号没有可用的主 Bot", { code: "BOT_NOT_FOUND" });
-    const nextPrimaryId = text(identity.primaryBotId || identity.primaryBot.id || data.bot?.id);
-    const primaryChanged = Boolean(state.primaryBotId && nextPrimaryId && state.primaryBotId !== nextPrimaryId);
+    if (!authorizedGenerationCurrent(generation)) return false;
+    const snapshot = snapshotIdentity(identity, data);
+    const primaryChanged = Boolean(state.primaryBotId && state.primaryBotId !== snapshot.primaryBotId);
     const previous = primaryChanged ? [] : state.turns.filter((turn) => turn.local && isActive(turn));
+    if (primaryChanged) {
+      // In-flight polls for the previous primary must not merge after this
+      // snapshot becomes authoritative.
+      state.generation += 1;
+      generation = state.generation;
+    }
     state.identity = identity;
     state.bot = identity.primaryBot;
-    state.primaryBotId = nextPrimaryId;
+    state.primaryBotId = snapshot.primaryBotId;
     state.ready = primaryReady(identity);
     const turns = normalizeTurns(data);
     for (const pending of previous) {
@@ -509,29 +672,42 @@ async function refreshHistory({ resume = true } = {}) {
       )) turns.push(pending);
     }
     state.turns = turns;
+    state.online = navigator.onLine !== false;
+    state.hubReachable = true;
+    state.reconnecting = false;
+    clearReconnect();
     if (primaryChanged) {
       stopPolling();
       ui.history.replaceChildren();
     }
     renderHeader();
     renderTurns();
+    clearStaleNetworkStatus();
     renderComposer();
     const active = currentActive();
     if (resume && active) startPolling(active.requestId || active.clientRequestId, active.status === "pending_check");
+    return true;
   } catch (error) {
+    if (!generationCurrent(generation)) return false;
     if (error.auth) showAuth(error);
-    else if (error.network) {
-      state.online = false;
-      renderNetwork();
-    } else if (error.code === "BOT_NOT_FOUND") {
+    else if (error.code === "BOT_NOT_FOUND" || error.code === "HUB_CHAT_SNAPSHOT_MISMATCH") {
       showLoadError(error);
+    } else {
+      markHubUnavailable(error.network
+        ? "Hub 暂时不可达，点击重新连接；当前记录仍保留在屏幕上。"
+        : "暂时无法确认 Hub 状态，点击重新连接；当前记录仍保留在屏幕上。");
     }
+    return false;
+  } finally {
+    state.refreshInFlight = false;
+    renderComposer();
   }
 }
 
 async function cancelRequest(requestId) {
   const turn = state.turns.find((item) => item.requestId === requestId || item.clientRequestId === requestId);
   if (!turn || !requestId || turn.status === "canceling") return;
+  const generation = state.generation;
   turn.status = "canceling";
   turn.progress = "正在停止…";
   renderTurns();
@@ -540,18 +716,19 @@ async function cancelRequest(requestId) {
       method: "POST",
       body: {},
     });
+    if (!authorizedGenerationCurrent(generation)) return;
     mergeRequest(data.request || data);
     setSubmitStatus("已发送停止请求");
     renderTurns();
     if (turn && turn.requestId) startPolling(turn.requestId);
   } catch (error) {
+    if (!authorizedGenerationCurrent(generation)) return;
     if (error.auth) return showAuth(error);
     if (error.network || error.unknown) {
       turn.status = "pending_check";
       turn.progress = "停止结果待核查，不会重复操作。";
-      setSubmitStatus("停止结果待核查");
+      markHubUnavailable("停止结果待核查，点击重新连接；不会重复操作。");
       renderTurns();
-      startPolling(turn.requestId || turn.clientRequestId, true);
       return;
     }
     turn.status = "running";
@@ -575,11 +752,12 @@ async function submitMessage(event) {
     setSubmitStatus("当前主 Bot 尚未配置模型，不能发送。", "error");
     return;
   }
-  if (!state.online) {
-    setSubmitStatus("当前离线，恢复连接后再发送。", "error");
+  if (!state.online || !state.hubReachable || state.reconnecting) {
+    setSubmitStatus("Hub 尚未连接，点击重新连接后再发送。", "error");
     return;
   }
   const requestId = makeRequestId();
+  const generation = state.generation;
   const pending = localTurn(requestId, instruction);
   state.turns.push(pending);
   ui.input.value = "";
@@ -593,12 +771,14 @@ async function submitMessage(event) {
       method: "POST",
       body: { requestId, conversationId: "main", text: instruction },
     });
+    if (!authorizedGenerationCurrent(generation)) return;
     const turn = mergeRequest(data.request || data);
     if (turn) turn.local = false;
     setSubmitStatus(data.duplicate ? "已找到这次交办的已有记录" : "已交给主 Bot");
     renderTurns();
     if (turn && !isTerminal(turn)) startPolling(turn.requestId || turn.clientRequestId || requestId);
   } catch (error) {
+    if (!authorizedGenerationCurrent(generation)) return;
     if (error.auth) {
       showAuth(error);
       return;
@@ -607,9 +787,8 @@ async function submitMessage(event) {
     if (turn && (error.network || error.unknown || error.status >= 500)) {
       turn.status = "pending_check";
       turn.progress = "提交结果待核查，不会换编号重试。";
-      setSubmitStatus("提交结果待核查", "error");
+      markHubUnavailable("提交结果待核查，点击重新连接；不会换编号重试。", "error");
       renderTurns();
-      startPolling(requestId, true);
     } else {
       if (turn) {
         turn.status = "error";
@@ -631,42 +810,96 @@ function resizeInput() {
 }
 
 async function load() {
+  if (state.loading) return false;
+  const generation = state.generation;
+  state.loading = true;
+  state.reconnecting = true;
+  state.hubReachable = false;
+  setVisible(ui.loading, true);
+  setVisible(ui.auth, false);
+  setVisible(ui.chat, false);
+  setVisible(ui.retry, false);
+  renderNetwork();
   try {
     await ensureSession();
     const [identity, history] = await Promise.all([
       api("/api/hub/chat/identity"),
       api("/api/hub/chat/history?conversationId=main"),
     ]);
-    if (!identity.primaryBot) throw new HubError("当前账号没有可用的主 Bot");
+    if (!generationCurrent(generation)) return false;
+    const snapshot = snapshotIdentity(identity, history);
     state.identity = identity;
     state.bot = identity.primaryBot;
-    state.primaryBotId = text(identity.primaryBotId || identity.primaryBot.id);
+    state.primaryBotId = snapshot.primaryBotId;
     state.ready = primaryReady(identity);
     state.turns = normalizeTurns(history);
+    state.online = navigator.onLine !== false;
+    state.hubReachable = true;
+    state.reconnecting = false;
+    clearReconnect();
     setVisible(ui.loading, false);
     setVisible(ui.auth, false);
     setVisible(ui.chat, true);
     renderHeader();
     renderTurns();
+    clearStaleNetworkStatus();
     renderComposer();
     const active = currentActive();
     if (active) startPolling(active.requestId || active.clientRequestId, active.status === "pending_check");
+    return true;
   } catch (error) {
+    if (!generationCurrent(generation)) return false;
     if (error.auth) showAuth(error);
+    else if (error.code === "BOT_NOT_FOUND" || error.code === "HUB_CHAT_SNAPSHOT_MISMATCH") showLoadError(error);
     else showLoadError(error);
+    return false;
+  } finally {
+    state.loading = false;
+    renderComposer();
+  }
+}
+
+async function retryConnection() {
+  if (state.loading || state.refreshInFlight) return;
+  clearReconnect();
+  if (ui.chat.hidden) {
+    await load();
+  } else {
+    await refreshHistory({ resume: true, force: true });
   }
 }
 
 function onOnline() {
-  state.online = true;
+  // The browser's online event only says that a network interface exists. Do
+  // not re-enable sending until the Hub session, identity, and history all
+  // complete a fresh read.
+  state.reconnecting = true;
+  state.hubReachable = false;
+  clearReconnect();
   renderNetwork();
-  if (state.authorized) refreshHistory();
+  if (state.authorized) {
+    if (ui.chat.hidden) load();
+    else refreshHistory({ resume: true, force: true });
+  }
 }
 
 function onOffline() {
   state.online = false;
+  state.hubReachable = false;
+  state.reconnecting = false;
+  clearReconnect();
+  stopPolling();
   renderNetwork();
   if (state.authorized) setSubmitStatus("已离线，当前记录仍保留在屏幕上。", "error");
+}
+
+function attemptForegroundRecovery() {
+  if (document.hidden || !state.authorized || state.loading || state.refreshInFlight) return;
+  const now = Date.now();
+  if (now - state.lastForegroundAttempt < FOREGROUND_RECONNECT_COOLDOWN_MS) return;
+  state.lastForegroundAttempt = now;
+  if (ui.chat.hidden) load();
+  else refreshHistory({ resume: true, force: true });
 }
 
 ui.form.addEventListener("submit", submitMessage);
@@ -681,11 +914,12 @@ ui.stop.addEventListener("click", () => {
   const active = currentActive();
   if (active?.requestId) cancelRequest(active.requestId);
 });
+ui.retry.addEventListener("click", retryConnection);
+ui.reconnect.addEventListener("click", retryConnection);
 window.addEventListener("online", onOnline);
 window.addEventListener("offline", onOffline);
-document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && state.authorized) refreshHistory();
-});
+document.addEventListener("visibilitychange", attemptForegroundRecovery);
+window.addEventListener("pageshow", attemptForegroundRecovery);
 
 renderNetwork();
 load();
