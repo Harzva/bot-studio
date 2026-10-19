@@ -200,9 +200,11 @@ class ScreenManager {
     this.loadTimeout = Number.isFinite(o.loadTimeout) && o.loadTimeout > 0 ? o.loadTimeout : LOAD_TIMEOUT;
     this.postInputFrameWaitMs = Number.isFinite(o.postInputFrameWaitMs) && o.postInputFrameWaitMs > 0 ? o.postInputFrameWaitMs : POST_INPUT_FRAME_WAIT_MS;
     this.log = typeof o.log === 'function' ? o.log : () => {};
+    this.onIdle = typeof o.onIdle === 'function' ? o.onIdle : () => {};
     this.createWindow = typeof o.createWindow === 'function' ? o.createWindow : defaultCreateWindow;
     this.sessions = new Map();
     this.generations = new Map();
+    this.generationSeed = Number.isSafeInteger(o.generationSeed) && o.generationSeed >= 0 ? o.generationSeed : 0;
   }
 
   shotsDir(botId) {
@@ -260,7 +262,7 @@ class ScreenManager {
     try {
       win = this.createWindow(id);
     } catch (e) {
-      return { error: e.message || '虚拟屏幕启动失败' };
+      return { error: e.message || '虚拟屏幕启动失败', code: e.code || 'SCREEN_NOT_RUNNING' };
     }
     s = {
       botId: id,
@@ -321,7 +323,8 @@ class ScreenManager {
   }
 
   _nextGeneration(botId) {
-    const next = (this.generations.get(botId) || 0) + 1;
+    const next = (this.generations.get(botId) || this.generationSeed) + 1;
+    if (!Number.isSafeInteger(next) || next - this.generationSeed >= 4294967296) throw this._failure('SCREEN_GENERATION_EXHAUSTED', '屏幕控制版本已用尽，请重启节点');
     this.generations.set(botId, next);
     return next;
   }
@@ -402,7 +405,10 @@ class ScreenManager {
         if (o.signal) o.signal.removeEventListener('abort', forwardAbort);
         if (s.activeOperation === active) s.activeOperation = null;
       }
-    }).catch((error) => this._error(error, ticket)).finally(() => { s.pending--; });
+    }).catch((error) => this._error(error, ticket)).finally(() => {
+      s.pending--;
+      if (!s.pending) { try { this.onIdle(s.botId); } catch (error) { this.log('screen idle: ' + error.message); } }
+    });
     s.queue = pending.then(() => undefined, () => undefined);
     return o.signal ? this._await(pending, o.signal).catch((error) => this._error(error, ticket)) : pending;
   }
@@ -413,7 +419,7 @@ class ScreenManager {
     if (!v.ok) return { ok: false, code: 'BAD_URL', message: v.message };
     try { this._opts(opts); } catch (e) { return this._error(e); }
     const s = this._ensure(botId);
-    if (s.error) return { ok: false, code: 'SCREEN_NOT_RUNNING', message: s.error };
+    if (s.error) return { ok: false, code: s.code || 'SCREEN_NOT_RUNNING', message: s.error };
     return this._enqueue(s, opts, async (ticket, signal) => {
       this._guard(s, ticket, true);
       if (ticket.beforeDispatch) {
@@ -691,7 +697,7 @@ class ScreenManager {
     if (!validBotId(botId)) return { ok: false, running: false, message: '机器人 ID 无效' };
     const id = safeId(botId);
     const s = this.sessions.get(id);
-    const identity = { botId: id, screenId: 'screen_' + id, generation: this.generations.get(id) || 0 };
+    const identity = { botId: id, screenId: 'screen_' + id, generation: this.generations.get(id) || this.generationSeed };
     if (!s || s.closed) return { ok: true, running: false, ...identity, owner: 'agent', viewport: VIEWPORT };
     return {
       ok: true, running: true, ...identity, owner: s.owner, visible: s.visible,
@@ -710,7 +716,7 @@ class ScreenManager {
     let s = this.sessions.get(botId);
     if (!s && action === 'takeover' && opts && opts.create === true) {
       s = this._ensure(botId);
-      if (s.error) return { ok: false, code: 'SCREEN_NOT_RUNNING', message: s.error };
+      if (s.error) return { ok: false, code: s.code || 'SCREEN_NOT_RUNNING', message: s.error };
     }
     if (!s || s.closed) return { ok: false, code: 'SCREEN_NOT_RUNNING', message: '虚拟屏幕还没启动' };
     const owner = action === 'takeover' ? 'human' : 'agent';

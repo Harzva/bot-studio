@@ -12,6 +12,7 @@ const { ToolHistory } = require('../src/tool-history');
 const { LocalExecutionHost } = require('../src/execution-hosts');
 const { BrowserScreenDriver } = require('../src/screen-driver');
 const { ScreenManager } = require('../src/screen');
+const { BrowserResources, nextBrowserEpoch } = require('../src/browser-resources');
 const { DesktopTools } = require('../src/desktop-tools');
 const { contractForDispatch } = require('../src/action-contract');
 const { checkActionCompletion } = require('../src/action-completion');
@@ -46,7 +47,7 @@ class NodeExecution {
     this.leaseMs = Math.max(100, Math.min(Number(o.leaseMs) || 30000, 120000));
     this.events = []; this.sequence = Date.now() * 1000; this.eventLimit = 500;
     this.session = null; this.waiters = new Set(); this.approvals = new Map(); this.decisions = new Map();
-    this.claims = new Map();
+    this.claims = new Map(); this.browserFailures = new Map();
     this.file = path.join(this.runtime.home, 'node-execution.json');
     const loaded = readJson(this.file, { version: 1, tasks: [], requests: {} }, value => value && value.version === 1 &&
       Array.isArray(value.tasks) && plain(value.requests));
@@ -64,8 +65,13 @@ class NodeExecution {
           executablePath: o.executablePath || process.env.OPENBOT_BROWSER_EXECUTABLE, headless: true });
         const available = this.browserWindows.describe();
         if (available.available === false || available.executableAvailable === false) throw new Error(available.warning || available.message || '请设置 OPENBOT_BROWSER_EXECUTABLE 指向可执行的 Chromium/Chrome');
-        const manager = new ScreenManager({ dir: this.runtime.home,
-          createWindow: botId => this.browserWindows.createWindow(botId), log: this.runtime.log });
+        const manager = new ScreenManager({ dir: this.runtime.home, generationSeed: nextBrowserEpoch(this.runtime.home),
+          onIdle: () => setImmediate(() => { if (!this.closed) this.board?.pump(); }),
+          createWindow: botId => {
+            this.resources?.requireSlot(botId);
+            const window = this.browserWindows.createWindow(botId);
+            return this.resources ? this.resources.track(window) : window;
+          }, log: this.runtime.log });
         this.screens = new BrowserScreenDriver({ manager });
       } catch (error) { this.unavailable = error.message || '节点浏览器不可用'; }
     }
@@ -78,9 +84,24 @@ class NodeExecution {
     this.board = new TaskBoard({
       persist: tasks => writeJson(this.file, { version: 1, tasks, requests: Object.fromEntries(this.requests) }),
       notify: task => this.emit('task:update', { task }),
-      runner: (task, context) => this.run(task, context)
+      runner: (task, context) => this.run(task, context),
+      canRun: task => !!this.active() && (!this.resources || this.resources.canStart(task.botId))
     });
     this.board.load(loaded.value.tasks);
+    if (this.browserWindows && this.screens) {
+      this.resources = new BrowserResources({ windows: this.browserWindows, screens: this.screens,
+        maxActive: o.maxActiveBrowsers ?? Number(process.env.OPENBOT_MAX_ACTIVE_BROWSERS || 2),
+        idleMs: o.browserIdleMs ?? Number(process.env.OPENBOT_BROWSER_IDLE_MS || 300000),
+        busyBots: () => [...this.board.live.keys()].map(id => this.board.get(id)?.botId).filter(Boolean),
+        onChange: () => { this.emit('screen:update', { screens: this.screenList() }); this.board.pump(); },
+        onLost: botId => {
+          for (const [id, controller] of this.board.live) {
+            if (this.board.get(id)?.botId !== botId) continue;
+            this.browserFailures.set(id, '浏览器工作环境已关闭或异常退出；任务已中断，请核查已发生的操作后重新交办，不会自动重试');
+            controller.abort();
+          }
+        } });
+    }
     this.tools = new DesktopTools({ store: this.runtime.store, screens: this.screens, executionHost: this.host, nodeLocalExecution: true,
       board: this.board, getState: () => this.runtime.state,
       claimScreen: (id, runId) => {
@@ -124,7 +145,8 @@ class NodeExecution {
       return out;
     });
     return { ok: true, protocol: 1, available, warning, host: { ...this.host.describe(), name: this.runtime.name, remote: true, connection: 'node' },
-      screenDriver: this.screens ? { ...this.screens.describe(), name: '节点 Chromium 浏览器', remote: true } : null, leaseMs: this.leaseMs, bots };
+      screenDriver: this.screens ? { ...this.screens.describe(), name: '节点 Chromium 浏览器', remote: true } : null,
+      ...(this.resources ? { resources: this.resources.describe() } : {}), leaseMs: this.leaseMs, bots };
   }
   emit(channel, payload) {
     const event = { sequence: ++this.sequence, channel, payload: remoteValue(payload) };
@@ -159,6 +181,7 @@ class NodeExecution {
     this.session = session;
     this.armLease();
     for (const resume of [...this.waiters]) resume();
+    this.board.pump();
     return { ok: true, sessionId: session.id, expiresAt: session.expiresAt, leaseMs: this.leaseMs, approvals: this.pendingApprovals() };
   }
   armLease() {
@@ -343,6 +366,7 @@ class NodeExecution {
       this.history.record({ botId, ...targetOf(request), type: 'screen-control', decision: request.command,
         screenId: request.screenId, generation: request.generation, inputRevision: request.inputRevision });
       const result = this.screens.control(botId, request.command);
+      this.board.pump();
       this.emit('screen:update', { screens: this.screenList() }); return remoteValue(result);
     }
     if (command === 'input') {
@@ -470,20 +494,22 @@ class NodeExecution {
       this.history.finish(run.id, { status: 'done', stop: output.stop, usage: output.usage, steps: output.steps, completion });
       return { ...result, completion, model: api.model };
     } catch (error) {
+      if (this.browserFailures.has(task.id)) error = Object.assign(new Error(this.browserFailures.get(task.id)), { code: 'BROWSER_CONTEXT_LOST' });
       if (completion) error.completionStatus = completion.status;
       if (actionTask && !settled) {
-        try { this.ledger.finish(actionTask.id, { status: signal.aborted ? 'canceled' : 'failed', ...(completion ? { completion } : {}) }); } catch (_) {}
+        try { this.ledger.finish(actionTask.id, { status: error.code === 'BROWSER_CONTEXT_LOST' ? 'needs-review' : signal.aborted ? 'canceled' : 'failed', ...(completion ? { completion } : {}) }); } catch (_) {}
       }
-      try { this.history.finish(run.id, { status: signal.aborted ? 'canceled' : 'failed', stop: error.code || 'BROWSER_TASK_ERROR', ...(completion ? { completion } : {}) }); } catch (_) {}
+      try { this.history.finish(run.id, { status: error.code === 'BROWSER_CONTEXT_LOST' ? 'interrupted' : signal.aborted ? 'canceled' : 'failed', stop: error.code || 'BROWSER_TASK_ERROR', ...(completion ? { completion } : {}) }); } catch (_) {}
       throw error;
     } finally {
       clearTimeout(timer); context.signal.removeEventListener('abort', stop);
       if (this.claims.get(task.botId) === run.id) this.claims.delete(task.botId);
+      this.browserFailures.delete(task.id);
     }
   }
   async close() {
     if (this.closed) return;
-    this.closed = true; this.board.close(); this.expire('节点正在停止');
+    this.closed = true; this.resources?.close(); this.board.close(); this.expire('节点正在停止');
     for (const resume of [...this.waiters]) resume();
     try { this.screens?.closeAll(); } catch (_) {}
     await this.browserWindows?.closeAll();

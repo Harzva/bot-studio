@@ -27,5 +27,7 @@ exec /usr/bin/docker run --rm --name openbot-node --hostname openbot-node --init
   --mount "type=bind,src=$data_dir,dst=/var/lib/openbot" \
   --publish 127.0.0.1:4718:4718 \
   --env OPENBOT_BROWSER_EXECUTABLE \
+  --env OPENBOT_MAX_ACTIVE_BROWSERS="${OPENBOT_MAX_ACTIVE_BROWSERS:-2}" \
+  --env OPENBOT_BROWSER_IDLE_MS="${OPENBOT_BROWSER_IDLE_MS:-300000}" \
   --log-driver local --log-opt max-size=10m --log-opt max-file=3 \
   "$OPENBOT_IMAGE"

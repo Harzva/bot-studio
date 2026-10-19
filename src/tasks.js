@@ -328,6 +328,7 @@ class TaskBoard {
     this.persist = typeof o.persist === 'function' ? o.persist : function () {};
     this.notify = typeof o.notify === 'function' ? o.notify : function () {};
     this.runner = typeof o.runner === 'function' ? o.runner : null;
+    this.canRun = typeof o.canRun === 'function' ? o.canRun : () => true;
     this.live = new Map(); // taskId -> AbortController
     this.closed = false;
   }
@@ -397,7 +398,8 @@ class TaskBoard {
       const busy = new Set(Array.from(this.live.keys()).map((id) => this.get(id)).filter(Boolean).map((t) => t.botId));
       const next = this.tasks
         .filter((t) => t.status === 'queued' && !busy.has(t.botId))
-        .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0))[0];
+        .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0))
+        .find(t => { try { return this.canRun(t) === true; } catch (error) { this.lastError = error.message; return false; } });
       if (!next) return;
       this.start(next);
     }
@@ -449,7 +451,7 @@ class TaskBoard {
       t.output = '';
       t.chars = 0;
     } else if (err) {
-      t.status = 'failed';
+      t.status = err.code === 'BROWSER_CONTEXT_LOST' ? 'interrupted' : 'failed';
       t.error = clip(err.message || String(err), 800);
       t.output = '';
       if (typeof err.code === 'string' && /^[A-Z][A-Z0-9_]{0,79}$/.test(err.code)) t.errorCode = err.code;

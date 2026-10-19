@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const { EventEmitter } = require('events');
+const { performance } = require('perf_hooks');
 const { validBotId } = require('./persistence');
 const { VIEWPORT } = require('./screen');
 
@@ -152,6 +153,7 @@ class BrowserWindowShim extends EventEmitter {
   }
 
   async loadURL(url) {
+    this.lastActivity = performance.now();
     const sequence = ++this._navSequence;
     const ev = { url, prevented: false, preventDefault() { this.prevented = true; } };
     this.webContents.emit('will-navigate', ev, url);
@@ -170,6 +172,7 @@ class BrowserWindowShim extends EventEmitter {
     if (this._cdp && !this.closed) this._cdp.send('Page.stopLoading').catch(() => {});
   }
   async capture() {
+    this.lastActivity = performance.now();
     await this._ready; this.assertOpen();
     const bytes = await this._page.screenshot({ type: 'png', timeout: this.owner.captureTimeout });
     this.assertOpen();
@@ -184,6 +187,7 @@ class BrowserWindowShim extends EventEmitter {
     }).catch(() => {});
   }
   async execute(source) {
+    this.lastActivity = performance.now();
     let condition;
     if (source !== BARRIER) condition = conditionFromScript(source);
     await this._ready; this.assertOpen();
@@ -197,7 +201,7 @@ class BrowserWindowShim extends EventEmitter {
       return { matched: !!e && e.getAttribute(c.attribute) === c.expected, truncated: false };
     }, condition);
   }
-  async prepareInput() { await this._ready; this.assertOpen(); }
+  async prepareInput() { this.lastActivity = performance.now(); await this._ready; this.assertOpen(); }
   inputReady() {
     this.assertOpen();
     if (!this._cdp) throw error('节点输入后端尚未就绪', 'BROWSER_NOT_READY');

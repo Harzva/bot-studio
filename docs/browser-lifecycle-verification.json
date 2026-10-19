@@ -1,0 +1,109 @@
+{
+  "status": "verified-development-change",
+  "recordedAt": "2026-10-19T06:19:23.462389+00:00",
+  "baseTag": "v0.9.2",
+  "baseCommit": "38c802471e45e51ae623be32292bb49e063812e4",
+  "branch": "codex/browser-resource-lifecycle",
+  "scope": [
+    "durable per-Bot browser profiles",
+    "bounded browser admission using existing TaskBoard",
+    "LRU and idle reclamation with human/task pinning",
+    "browser crash interruption without replay",
+    "durable control epochs across Node restart",
+    "late screen-operation completion wakes queue"
+  ],
+  "defaults": {
+    "maxActiveBrowsers": 2,
+    "idleTimeoutMs": 300000,
+    "taskParallel": 2
+  },
+  "validation": {
+    "unit": {
+      "passed": 875,
+      "total": 875
+    },
+    "cloudManager": {
+      "passed": 15,
+      "total": 15
+    },
+    "installer": {
+      "passed": 6,
+      "total": 6
+    },
+    "macRealBrowser": {
+      "passed": 8,
+      "total": 8
+    },
+    "ubuntuContainerRealBrowser": {
+      "passed": 8,
+      "total": 8
+    },
+    "actualContainerKillAndRestart": {
+      "ok": true,
+      "platform": "linux",
+      "taskStatus": "interrupted",
+      "persistentLogin": true,
+      "staleInputRejected": true,
+      "before": {
+        "actions": 1,
+        "modelRequests": 3
+      },
+      "after": {
+        "actions": 1,
+        "modelRequests": 3
+      },
+      "paidCalls": 0
+    },
+    "linuxRuntimeFilesMatch": 47,
+    "shellSyntax": true,
+    "diffCheck": true,
+    "paidCalls": 0
+  },
+  "runtimeSha256": "c9485644bf2ff28ee28f92551843103ba5bc3724d601a4c2bf9c7d6a4392668e",
+  "evidence": {
+    "unit-verified.log": "ec1f877d86db88216f96bd3fbc90430b1ddbd470a58a72fbdae2342de442e1c4",
+    "cloud-unit-final.log": "0948e0a2a3ff09cae50fafdb50a9cf56a07313ac159245982f99f194c6115b63",
+    "mac-final.json": "be8a889ebd9d86e3d6117af9f56aa69e322009c3123e446c5e10551af670d487",
+    "mac-final.log": "815ee483c485525dd97fe4f49c153dafb286091b4730ed90c2fde3c3ba42067e",
+    "linux-final.json": "810cadfc8393dc6fb7f3f8ce32b23d77a9b420f4302db30be457aed72ec75009",
+    "linux-final.log": "815ee483c485525dd97fe4f49c153dafb286091b4730ed90c2fde3c3ba42067e",
+    "container-restart.json": "f354c0115016fd9f057e02a2b98374da4632e11c70fa4db8d9038c7046b91865",
+    "container-restart-operations.log": "f748d5dc52ebabab4342f4e45789f1e44d99e0c6a441b9d99bfefd4091cd8f3a",
+    "linux-source-hashes.json": "c5a7ce697cad4ae35ef595af192075d8ecef33ba23a92b1e2473c5027cfae590",
+    "cleanup.json": "5d9a9c1aca377ff57c180bfc92aa846a4f3c5f0c838f297020b2b934f3801ca5"
+  },
+  "evidenceDirectoryRelativeToRepo": "../browser-resource-lifecycle-evidence",
+  "priorAttempts": [
+    {
+      "case": "Mac intentional browser crash",
+      "outcome": "Fixture waited for an acknowledgement from the crashed browser although task already became interrupted. Switched fixture to checking observable task/transport outcomes."
+    },
+    {
+      "case": "First isolated Linux container",
+      "outcome": "Fixture inherited read-only XDG paths from image. Set private writable HOME/XDG paths; retained non-root Chromium sandbox and production resource limits."
+    },
+    {
+      "case": "First container-restart fixture",
+      "outcome": "Recognized completion ended the task after one click, before the intended held model request. Corrected the fixture instruction; reran in fresh owned data."
+    },
+    {
+      "case": "Mac queue timeout",
+      "outcome": "One pre-fix run timed out with no model call for the waiting task. Source review found missing queue wake-up after pending screen operations; fixed onIdle callback and added deterministic regression. Exact timing of the original failure was not captured."
+    },
+    {
+      "case": "Idle-wakeup regression fixture",
+      "outcome": "Initial fixture omitted required actor and therefore never queued a screen operation. Fixed fixture, leaving actor validation intact."
+    },
+    {
+      "case": "Overlapping unit log writers",
+      "outcome": "Earlier overlapping local runs produced a mixed log with both pass/fail summaries. Retained as non-authoritative history; final unit-verified.log is a single completed 875/875 run."
+    }
+  ],
+  "limits": [
+    "Static browser limits, not adaptive memory-pressure scheduling.",
+    "Login tests use owned HTTP fixtures; website expiry/session-only storage is not guaranteed persistent.",
+    "No full native desktop or multi-tenant isolation acceptance.",
+    "No long-duration soak or physical Mac lid-close test in this change.",
+    "No new release package/tag, main-branch merge, daily App replacement, production server deployment, or GitHub push."
+  ]
+}
