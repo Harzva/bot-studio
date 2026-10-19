@@ -745,3 +745,22 @@ test('polling does not hand over to a pending_check turn, which would spin betwe
   assert.equal(reads('fixture-unknown'), 0,
     '待核查的回合不该被轮询接力——两条待核查会互相踢、每 1.6 秒白转一次且停不下来');
 });
+
+test('the conversation follows the device text-size setting instead of pinning pixels', { timeout: 25000 }, async t => {
+  // Android 的系统字号设置会落到 Chrome 的默认字号上（16px → 16×倍率）。
+  // 这里用 CDP 直接把默认字号设成 24px，等价于用户把系统字号调到 1.5 倍。
+  // 页面原来的字号全是 px，用户调了字号页面一个字都不变 —— 这条用例守的就是这件事。
+  const { page, state, context } = await fixture(t);
+  const cdp = await context.newCDPSession(page);
+  await cdp.send('Page.setFontSizes', { fontSizes: { standard: 24, fixed: 24 } });
+  await page.goto(state.origin);
+  await ready(page);
+  const sizeOf = (selector) => page.locator(selector).first()
+    .evaluate(node => parseFloat(getComputedStyle(node).fontSize));
+  const body = await sizeOf('.turn-bot .md-p');
+  const meta = await sizeOf('.turn-meta');
+  const send = await sizeOf('#send-button');
+  assert(body >= 21, `默认字号 24px 下正文应约为 22.5px，现在 ${body}px —— 说明字号又被写死成 px 了`);
+  assert(meta >= 15, `状态行应跟着放大到约 16.5px，现在 ${meta}px`);
+  assert(send >= 18, `发送按钮文案应跟着放大到约 19.5px，现在 ${send}px`);
+});

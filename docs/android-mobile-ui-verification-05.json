@@ -1,0 +1,66 @@
+{
+  "scope": "手机对话第六批：把正文字号从写死的 px 改成 rem，让页面能跟随「浏览器默认字号」；并在安卓上尝试确认系统字号是否传导",
+  "baselineCommit": "821f1c2",
+  "recordedAt": "2026-10-19T10:05:00.000Z",
+  "defect": {
+    "title": "页面所有字号都写死成 px，用户调大字号后一个字都不变",
+    "howFound": "在模拟器上把系统字号调到 1.5 倍再打开页面，页面文字与 1.0 时逐行一致；随后用 CDP 把浏览器默认字号设成 24px，代码层面复现：根字号 24px、正文仍是 15px。",
+    "measuredBefore": {
+      "rootAt16": "15px", "bodyAt24": "15px", "changed": "无（8 个采样点全部不变）"
+    }
+  },
+  "change": {
+    "what": "styles.css 里 34 处正文字号由 px 改为 rem（N/16），装饰性字标（.brand-mark / .bot-avatar / .empty-mark）保持 px —— 那是图形不是文字",
+    "why": "rem 跟着浏览器默认字号走；px 会把这个通道封死",
+    "notChanged": "宽度、内边距、图标尺寸仍用 px；textarea 的 34/150px 是给 JS 用的上下限夹子（取 max(scrollHeight, min)），不参与字号"
+  },
+  "measuredAfter": {
+    "rootAt16": "正文 15px / 状态行 12px / 时间 11px / 提示 10px / 输入框 15px / 发送 13px —— 与改动前逐项相同",
+    "rootAt24": "正文 22.5px / 状态行 18px / 时间 16.5px / 提示 15px / 输入框 22.5px / 发送 19.5px",
+    "pixelDiffAt1x": "824x1646 的 2x 截图，不同像素 1.72%，差异集中在「执行中」的三点脉动动画帧上，布局与文字位置一致"
+  },
+  "browserSuite": {
+    "command": "node --test test/android-mobile-ui.e2e.mjs",
+    "result": "35/35 通过（上一批 34 + 本批 1）",
+    "newCase": "the conversation follows the device text-size setting instead of pinning pixels",
+    "howItEmulates": "context.newCDPSession(page) → Page.setFontSizes({standard:24,fixed:24})。这一步等价于把浏览器默认字号从 16px 提到 24px，也就是 Android 字号缩放落到 Chrome 上的那个量。",
+    "boundary": "证明的是「默认字号通道」；不等于证明了真安卓的系统字号一定会传导到网页，见 unresolved。"
+  },
+  "mutationCheck": [
+    { "id": "m-body-px", "broke": ".turn-bubble 字号改回 15px", "result": "红" },
+    { "id": "m-meta-px", "broke": ".turn-meta 字号改回 11px", "result": "红" },
+    { "id": "m-send-px", "broke": ".send-button 字号改回 13px", "result": "红" },
+    { "id": "restore", "broke": "—", "result": "按 id 备份、逐行校验、还原后逐字节比对、无 .mutbak 残留；还原后全量 35/35 绿" }
+  ],
+  "unresolved": {
+    "item": "真安卓的系统字号设置会不会改变本页字号",
+    "state": "证据互相矛盾，未定论",
+    "detail": [
+      "把系统字号调到 2.0 后，一个最小对照页（同样的 viewport meta、同样的 sans-serif，只是没有本项目的样式表）确实整页变大；",
+      "同一时刻、冷启动（am force-stop 后重开）的对话页在 1.5 与 2.0 下都保持原样；",
+      "期间模拟器反复弹出「Process system isn't responding」，无法排除对话页看到的是渲染进程冻住后的旧帧；",
+      "所以不能写「修好了系统字号无障碍」。这一版的准确说法是：字号跟随浏览器默认字号；真安卓那条通道待真机复核。"
+    ],
+    "nextCheck": "在用户那台真机上把系统字号调到最大，打开 com.openbot.app（https LAN）对比同一段文字的换行位置"
+  },
+  "sideObservation": {
+    "item": "模拟器上对话页反复 ANR",
+    "state": "只记录，不下结论",
+    "detail": "同一台模拟器上轻量对照页不 ANR、对话页反复 ANR。可能与本页每 1.6 秒重建整段对话有关，也可能是软件渲染的模拟器本身扛不住。真机未见此现象，没有据此改代码。"
+  },
+  "notDone": [
+    { "item": "用户真机", "state": "仍未连", "why": "adb devices 只有 emulator-5554" },
+    { "item": "真实模型交办", "state": "仍为 0", "why": "LAN 预览服务没起" }
+  ],
+  "evidence": {
+    "private": "~/Documents/Codex/2026-10-18/grok-bot/work/external-gateway-evidence/android-mobile-ui-wb-06/",
+    "files": [
+      "browser-1x-before-rem.png",
+      "browser-1x-after-rem.png",
+      "browser-1.5x-default-font-size.png",
+      "emulator-control-page-scaled-2x.png",
+      "emulator-app-unchanged-2x.png",
+      "sizes.json"
+    ]
+  }
+}

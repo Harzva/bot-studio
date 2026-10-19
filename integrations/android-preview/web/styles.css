@@ -82,7 +82,7 @@ a { color: var(--blue); }
 
 .state-title {
   margin: 22px 0 7px;
-  font-size: 23px;
+  font-size: 1.4375rem;
   font-weight: 740;
   letter-spacing: -0.03em;
 }
@@ -91,7 +91,7 @@ a { color: var(--blue); }
   max-width: 320px;
   margin: 0;
   color: var(--muted);
-  font-size: 14px;
+  font-size: 0.875rem;
   line-height: 1.6;
 }
 
@@ -105,7 +105,7 @@ a { color: var(--blue); }
   border-radius: 13px;
   background: var(--blue);
   color: #fff;
-  font-size: 15px;
+  font-size: 0.9375rem;
   font-weight: 650;
   text-decoration: none;
 }
@@ -118,7 +118,7 @@ a { color: var(--blue); }
   border-radius: 11px;
   background: transparent;
   color: var(--muted-strong);
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 650;
 }
 
@@ -196,7 +196,7 @@ a { color: var(--blue); }
   overflow: hidden;
   max-width: 38vw;
   color: var(--ink);
-  font-size: 15px;
+  font-size: 0.9375rem;
   font-weight: 720;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -205,7 +205,7 @@ a { color: var(--blue); }
 .connection-status {
   margin-top: 2px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 0.6875rem;
   white-space: nowrap;
 }
 
@@ -220,7 +220,7 @@ a { color: var(--blue); }
 
 .network-badge {
   color: #287446;
-  font-size: 11px;
+  font-size: 0.6875rem;
   white-space: nowrap;
 }
 
@@ -234,7 +234,7 @@ a { color: var(--blue); }
   align-items: center;
   border-radius: 9px;
   color: var(--muted-strong);
-  font-size: 12px;
+  font-size: 0.75rem;
   text-decoration: none;
 }
 
@@ -265,7 +265,7 @@ a { color: var(--blue); }
   border-radius: 12px;
   background: var(--warning-surface);
   color: var(--warning);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   font-weight: 600;
   line-height: 1.45;
   text-align: center;
@@ -278,14 +278,14 @@ a { color: var(--blue); }
 
 .notice-title {
   color: var(--warning);
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 700;
 }
 
 .notice-copy {
   margin-top: 3px;
   color: #80582a;
-  font-size: 12px;
+  font-size: 0.75rem;
   line-height: 1.45;
 }
 
@@ -321,7 +321,7 @@ a { color: var(--blue); }
 
 .empty-title {
   margin-top: 16px;
-  font-size: 18px;
+  font-size: 1.125rem;
   font-weight: 720;
   letter-spacing: -0.025em;
 }
@@ -329,7 +329,7 @@ a { color: var(--blue); }
 .empty-copy {
   margin-top: 6px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .turn {
@@ -344,7 +344,7 @@ a { color: var(--blue); }
 .day-separator {
   margin: 4px 0 14px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 0.6875rem;
   font-weight: 600;
   letter-spacing: 0.02em;
   text-align: center;
@@ -358,7 +358,7 @@ a { color: var(--blue); }
   max-width: min(88%, 600px);
   padding: 11px 14px;
   border-radius: 16px;
-  font-size: 15px;
+  font-size: 0.9375rem;
   line-height: 1.55;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
@@ -397,7 +397,7 @@ a { color: var(--blue); }
 
 .md-heading {
   margin: 12px 0 0;
-  font-size: 15px;
+  font-size: 0.9375rem;
   font-weight: 760;
   line-height: 1.4;
 }
@@ -420,7 +420,7 @@ a { color: var(--blue); }
 
 .md-pre code {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   line-height: 1.55;
   white-space: pre;
 }
@@ -430,7 +430,7 @@ a { color: var(--blue); }
   border-radius: 5px;
   background: #f2f4f7;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .md-quote {
@@ -487,7 +487,7 @@ a { color: var(--blue); }
   border-radius: 9px;
   background: var(--danger-surface);
   color: var(--danger);
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 650;
 }
 
@@ -501,7 +501,7 @@ a { color: var(--blue); }
   gap: 8px;
   padding: 0 3px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 0.6875rem;
 }
 
 .turn-user .turn-meta { justify-content: flex-end; }
@@ -530,7 +530,7 @@ a { color: var(--blue); }
 .turn-progress {
   max-width: 88%;
   color: var(--muted-strong);
-  font-size: 12px;
+  font-size: 0.75rem;
   line-height: 1.45;
 }
 
@@ -547,7 +547,7 @@ a { color: var(--blue); }
 .turn-error {
   max-width: 88%;
   color: var(--danger);
-  font-size: 12px;
+  font-size: 0.75rem;
   line-height: 1.45;
 }
 
@@ -559,7 +559,7 @@ a { color: var(--blue); }
   border-radius: 8px;
   background: transparent;
   color: var(--muted-strong);
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 
 .cancel-button:hover,
@@ -582,7 +582,7 @@ a { color: var(--blue); }
   min-height: 17px;
   padding: 0 4px 5px;
   color: var(--muted-strong);
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 
 /* 浮在输入条正上方。composer-shell 是 sticky，绝对定位以它为包含块，
@@ -597,7 +597,7 @@ a { color: var(--blue); }
   border-radius: 99px;
   background: var(--surface);
   color: var(--muted-strong);
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 650;
   box-shadow: 0 6px 18px rgba(32, 40, 55, 0.12);
 }
@@ -634,7 +634,7 @@ a { color: var(--blue); }
 .sheet-title {
   flex: 1 1 auto;
   margin: 0;
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 720;
 }
 
@@ -645,7 +645,7 @@ a { color: var(--blue); }
   border-radius: 9px;
   background: transparent;
   color: var(--muted-strong);
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 650;
 }
 
@@ -657,7 +657,7 @@ a { color: var(--blue); }
   min-height: 16px;
   margin: 6px 0 0;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 
 .sheet-body {
@@ -665,7 +665,7 @@ a { color: var(--blue); }
   margin-top: 6px;
   overflow-y: auto;
   color: var(--ink);
-  font-size: 15px;
+  font-size: 0.9375rem;
   line-height: 1.6;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
@@ -681,7 +681,7 @@ a { color: var(--blue); }
   border-radius: 99px;
   background: #eceef2;
   color: var(--muted-strong);
-  font-size: 11px;
+  font-size: 0.6875rem;
 }
 
 .sheet-open:focus-visible { outline: 3px solid rgba(7, 91, 255, 0.24); outline-offset: 2px; }
@@ -714,7 +714,7 @@ a { color: var(--blue); }
   outline: 0;
   background: transparent;
   color: var(--ink);
-  font-size: 15px;
+  font-size: 0.9375rem;
   line-height: 1.45;
   overflow-y: auto;
 }
@@ -742,7 +742,7 @@ a { color: var(--blue); }
   padding: 0 11px;
   border: 1px solid var(--line);
   border-radius: 12px;
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .send-button {
@@ -753,7 +753,7 @@ a { color: var(--blue); }
   border-radius: 12px;
   background: var(--blue);
   color: #fff;
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 700;
 }
 
@@ -767,7 +767,7 @@ a { color: var(--blue); }
 .composer-hint {
   padding: 7px 4px 0;
   color: #8a919d;
-  font-size: 10px;
+  font-size: 0.625rem;
   text-align: center;
 }
 
