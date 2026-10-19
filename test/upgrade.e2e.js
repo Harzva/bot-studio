@@ -144,10 +144,21 @@ async function launch() {
   await page.locator('.bot-item').first().waitFor();
   const build = await inspectBuild(); if (actualBuild) assert.deepEqual(build, actualBuild); else actualBuild = build;
   const info = await page.evaluate(() => window.grokbot.info());
+  assert.equal(info.appVersion, expectedVersion);
+  assert.equal(info.runtime?.kind, 'desktop');
+  assert.equal(info.runtime.appVersion, expectedVersion);
+  assert.equal(info.runtime.build.scope, 'desktop-source-v1');
+  assert.equal(info.runtime.build.status, executable ? 'manifest-recorded' : 'source-snapshot');
+  assert.equal(info.runtime.build.sourceSha256, build.sourceSha256);
+  assert.equal(info.primaryStatus, 'ready'); assert.equal(info.primaryBotId, secondId);
+  assert.equal(info.primaryBot.id, secondId, 'saved primary remains authoritative, independently of selection');
+  assert.match(info.runtime.runtimeId, /^runtime_[a-f0-9-]{36}$/);
+  assert(!launches.some(item => item.runtimeId === info.runtime.runtimeId), 'a cold restart gets a new runtime instance');
   assert(info.executionHost.available); assert.equal(info.executionHost.id, identity);
   await until(() => page.evaluate(async () => (await window.grokbot.listTasks()).tasks.every(task => task.status === 'interrupted' && !task.resultPending)), 'old active tasks interrupted and results saved');
   await sleep(450);
-  launches.push({ launch: launchCount, pid: child.pid, sourceSha256: build.sourceSha256, hostId: info.executionHost.id });
+  launches.push({ launch: launchCount, pid: child.pid, sourceSha256: build.sourceSha256, hostId: info.executionHost.id,
+    runtimeId: info.runtime.runtimeId, buildStatus: info.runtime.build.status, primaryBotId: info.primaryBotId });
 }
 async function snapshot(label) {
   const state = await page.evaluate(() => window.grokbot.loadState());

@@ -1,0 +1,115 @@
+{
+  "scope": "手机对话第五批：停止按钮的两处真缺陷（停错了回合、紧贴发送）与轮询接力。本轮第一次在真安卓引擎（模拟器 Chrome）上做点击级验证",
+  "baselineCommit": "17f2144",
+  "recordedAt": "2026-10-19T09:41:00.000Z",
+  "device": {
+    "kind": "Android 模拟器（不是用户手上那台真机）",
+    "serial": "emulator-5554",
+    "android": "15",
+    "size": "1080x2400",
+    "density": 420,
+    "browser": "com.android.chrome",
+    "why": "用户问过「走安卓模拟器可以吗」。模拟器上跑的是真 Chromium 内核 + 真触摸事件，比桌面浏览器夹具更接近 App 内的 WebView，但它仍然不是 com.openbot.app 那个壳：模拟器里 com.openbot.* 两个包都没装。",
+    "howItWasServed": "adb reverse tcp:18899 tcp:18899 把设备 localhost 指到本机夹具；页面按 http://localhost:18899/ 打开（loopback 是安全上下文，剪贴板与 SW 可用）"
+  },
+  "defects": [
+    {
+      "id": "stop-cancels-oldest",
+      "title": "输入条上的「停止」停的是最早那条在跑的交办，不是用户正在等的那条",
+      "evidence": "代码：renderComposer 用 state.turns.some(...) 判断「有可停回合」，点击却走 currentActive() = turns.find(...)，而 state.turns 是历史顺序（旧 → 新），find 拿到的是最早那条。契约：src/hub-chat-preview.js 的 quota 只在 busy>=3 时拒绝，所以同一会话同时有 2~3 条在跑是被允许的，这个分叉不是理论情形。",
+      "fix": "新增 stoppableTurn()（倒序找、且必须有服务端编号），显示 / 可点 / 点哪条三处共用同一个判据；currentActive() 也改成倒序，让「当前回合」指的是最新那条。",
+      "whyThreePlaces": "原来的写法是「可见性判据」与「目标判据」两个函数，只要两条以上在跑就会得出不同答案 —— 看得见按钮，点下去停错条。"
+    },
+    {
+      "id": "stop-crowds-send",
+      "title": "「停止」离「发送」只有 4 个 CSS 像素，且只有 28px 高",
+      "evidence": "模拟器 uiautomator 实测（改动前）：停止 [756,2144][868,2222] = 112x78 物理像素（约 43x30 dp），发送左边缘 876 —— 两者只隔 8 个物理像素。停在这个位置的按钮一旦误触，正在跑的任务就被中断。",
+      "fix": "composer-actions 的 gap 从 4px 改 12px；输入条内的停止按钮改成描边幽灵样式、最小 44x38，与发送同高但不同样。",
+      "measuredAfter": "停止 [714,2133][847,2235] = 133x102 物理像素（约 51x39 dp），与发送间距 29 物理像素；浏览器夹具里按 CSS 断言是 12px。"
+    },
+    {
+      "id": "polling-stops-dead",
+      "title": "一条回合终结后轮询直接停手，另一条还在跑的回合永远停在「执行中」",
+      "evidence": "pollRequest 原来在回合终结时只调 stopPolling()，而轮询一次只跟一个 requestId；Hub 允许 3 条并发，所以第二条的状态与进度再也不会更新，直到用户手动刷新或前后台切换。",
+      "fix": "新增 chainPolling(finishedId)：一条终结后把轮询交给另一条还在跑的回合（倒序找最新）。pending_check 明确跳过 —— 那种状态的含义就是「别再查了」，接力进去会让两条待核查回合每 1.6 秒互相踢一次、永远停不下来。"
+    }
+  ],
+  "changes": [
+    {
+      "id": "stoppable-turn",
+      "what": "stoppableTurn() 统一「显示 / 可点 / 停哪条」；currentActive() 改为倒序取最新",
+      "guard": "只有拿到 requestId 的回合才算可停：刚发出、回执还没回来的那条只有本地编号，对它发取消等于对着空气点",
+      "files": ["integrations/android-preview/web/app.js"]
+    },
+    {
+      "id": "composer-stop-style",
+      "what": "停止与发送间距 4px → 12px；输入条停止按钮独立成描边样式，最小 44x38",
+      "guard": "底色不写在新增选择器里，交给原有的 .stop-button 默认透明 + :hover —— 否则会把 hover 反馈压成一直透明",
+      "files": ["integrations/android-preview/web/styles.css"]
+    },
+    {
+      "id": "stop-aria",
+      "what": "输入条的停止按钮加 aria-label「停止最新一条交办」，与回合上的「停止这次交办」区分",
+      "guard": "可见文案「停止」仍包含在无障碍名里（WCAG 2.5.3 label-in-name）",
+      "files": ["integrations/android-preview/web/index.html"]
+    },
+    {
+      "id": "chain-polling",
+      "what": "一条终结后接力轮询下一条在跑的回合；pending_check 不接力",
+      "guard": "接力不空转：用例在 3.2 秒窗口里断言多读的次数 ≤ 3（正常节奏 1.6 秒一次）",
+      "files": ["integrations/android-preview/web/app.js"]
+    }
+  ],
+  "browserSuite": {
+    "command": "node --test test/android-mobile-ui.e2e.mjs",
+    "result": "34/34 通过（上一批 30 + 本批 4）",
+    "newCases": [
+      "the composer stop cancels the newest running turn, not the oldest one",
+      "a finished turn hands polling to the next running turn instead of stopping dead",
+      "the composer stop is tall enough and far enough from send to survive a stray thumb",
+      "polling does not hand over to a pending_check turn, which would spin between two unknowns"
+    ],
+    "fixtureChange": "夹具新增 POST /api/hub/chat/requests/:id/cancel。在此之前这条路径在夹具里从来没被走过 —— 停止按钮属于「有实现、无覆盖」。",
+    "boundary": "真 Chromium + 受控本地 HTTP 夹具，读仓库里实际发布的文件。"
+  },
+  "mutationCheck": [
+    { "id": "m-stop-oldest", "broke": "stoppableTurn 改回正序（取最早那条）", "result": "红" },
+    { "id": "m-no-chain", "broke": "删掉 chainPolling 调用", "result": "红" },
+    { "id": "m-gap-4", "broke": "间距改回 4px", "result": "红" },
+    { "id": "m-stop-tiny", "broke": "停止按钮高度改回 28px", "result": "红" },
+    { "id": "m-chain-into-pending", "broke": "去掉 pending_check 跳过", "result": "红（第一次是绿的，补了用例才咬住）" },
+    { "id": "restore", "broke": "—", "result": "逐项按 id 备份、还原后逐字节比对、无 .mutbak 残留；还原后全量 34/34 绿" }
+  ],
+  "mutationLessons": [
+    "m-chain-into-pending 第一次没咬住：代码里写了「pending_check 不接力」，但没有任何用例走到那个分支 —— 写好的分支没人调，等于没写。补了一条「待核查回合不该被接力」的用例才咬住。",
+    "变异脚本按变异 id 分快照名，并在还原后逐字节比对、检查有无 .mutbak 残留 —— 上一批踩过两个变异共用快照名、把文件留在变异状态的坑。"
+  ],
+  "realDevice": {
+    "executed": true,
+    "engine": "Android 模拟器上的 Chrome（真 Chromium + 真触摸），不是 com.openbot.app 的 WebView 壳",
+    "steps": [
+      "打开 http://localhost:18899/（adb reverse → 本机夹具）",
+      "夹具给两条 running 回合，输入条「停止」点击一次",
+      "夹具记录到的取消目标是 running2（最新那条），不是 running1"
+    ],
+    "measured": {
+      "before": "停止 112x78 物理像素，与发送间隔 8 物理像素",
+      "after": "停止 133x102 物理像素，与发送间隔 29 物理像素"
+    }
+  },
+  "notDone": [
+    { "item": "用户手上那台真机", "state": "仍未连", "why": "adb devices 只有 emulator-5554；真机上的 https LAN 证书、WebView 壳、系统剪贴板都没在本轮验证" },
+    { "item": "一次有界真实模型交办", "state": "未执行", "why": "LAN 预览服务（带 --with-model）依旧没起；本轮全部是对夹具的点击，没有模型调用" },
+    { "item": "com.openbot.app 装到设备上", "state": "未执行", "why": "android/ 工程没有 gradle wrapper，本机没有 gradle；JDK21 与 SDK(build-tools 35 / android-35) 已在本机就位，但仍缺构建入口。这条不再算「编不出来」，算「构建链没接」" }
+  ],
+  "evidence": {
+    "private": "~/Documents/Codex/2026-10-18/grok-bot/work/external-gateway-evidence/android-mobile-ui-wb-05/",
+    "files": [
+      "emulator-before-stop-4px-from-send.png",
+      "emulator-after-stop-outlined-and-separated.png",
+      "emulator-two-running-turns.png",
+      "emulator-composer-stop-canceled-newest.png"
+    ],
+    "label": "Android 模拟器（emulator-5554）Chrome 截图，1080x2400；不是用户真机"
+  }
+}

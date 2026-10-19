@@ -118,6 +118,7 @@ contextBridge.exposeInMainWorld('grokbot', {
   onChannelStatus: (cb) => subscribe('channel:status', cb),
   onChannelMessage: (cb) => subscribe('channel:message', cb),
   onTaskUpdate: (cb) => subscribe('task:update', cb),
+  onTaskSnapshot: (cb) => subscribe('task:snapshot', cb),
   onScreenUpdate: (cb) => subscribe('screen:update', cb),
   onNodeExecutionStatus: (cb) => subscribe('node:execution-status', cb),
   onToolApproval: (cb) => subscribe('tool:approval', cb),

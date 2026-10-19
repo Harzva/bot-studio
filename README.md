@@ -2,11 +2,15 @@
 
 OpenBot 是一个在本机运行的常驻 Bot 应用：**对话交办 → 授权执行 → 浏览器中查看或接管 → 找到结果与记录**。每个 Bot 有自己的身份、模型、Harness、记忆、对话和文件空间。
 
+产品定位是 **Personal Bot Harness**：为个人 Bot 提供长期运行与责任记录的底座，执行框架保持可选，主脑协调多个 Bot。思想与验收标准见[常驻 Bot 工程](docs/why-bot-engineering.md)，当前实现与交接见[开发日志](docs/WORKLOG.md)。
+
 借鉴 Grok Bot 的多屏工作、常驻身份和个人助手形态，OpenBot 将部署位置、模型和执行框架的选择交给用户。产品方向是让同一套 Bot 在自己的 Mac、常开设备或自选服务器上工作，并由不同客户端交办、查看和接管；身份、记忆、授权与责任记录由 OpenBot 保持连续。
 
 支持 Mac 本机浏览器工作屏幕，以及显式启用的自建 Node 浏览器任务、屏幕预览和人工接管。Node 使用自己的模型、Harness、持久任务与审批记录；桌面不自动复制模型凭据。已在阿里云 Linux 上完成两 Bot 浏览器、Mac 接管、真实模型读屏汇总和断线恢复验收。见[执行机器](docs/execution-hosts.md)。
 
 当前版本 **0.9.2 桌面云端向导预发布（第20次迭代）**：从Mac检查、确认并首次安装自己的Node，连接两个Bot，在独立浏览器执行、接管后由主脑汇总。已在隔离Ubuntu 24.04 ARM64虚拟机通过安装与断网/重启恢复验收；wave当前服务保留。见[本轮记录](releases/0.9.2-verification.json)、[连接云端](docs/cloud-onboarding.md)及[发布清单](releases/manifest.json)。
+
+桌面开发沿用已安装版对应的原生 UI，近期内核改进在这条主线上整合；不是用独立内核分支的旧界面替换安装版。实际基线、功能入口和构建检查见[统一主线](docs/mainline.md)。开发候选、已安装 App 和云端分别验收，同版本号不代表同一构建。
 
 ## 五分钟开始
 
@@ -47,6 +51,14 @@ Mac 包使用 ad-hoc 签名，尚未 Apple 公证；按系统提供的打开流�
 OpenBot 为独立实现，不是 xAI 官方客户端。上游项目仅作行为与架构参考；实际依赖及许可见 [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt)。
 
 ## 开发与验收
+
+### 外部接入预览
+
+开发分支支持 MCP、飞书与微信 ClawBot 文本适配，默认路由主 Bot，保持各外部会话独立。外部智能体可交办、查询与取消；显式授权后，主 Bot 能委派最多两个文字子任务并汇总。本地协议与内核测试不等于真实账号验收；尚未安装到已交付 App 或云节点。启用、配置和边界见[对外接入说明](docs/external-integrations.md)。
+
+### 开发者文档站
+
+开发者文档使用独立的 VitePress 项目，包含模型接入、Harness、浏览器屏幕、自建部署与 Node API。运行 `npm ci --prefix website` 后，以 `npm run dev --prefix website` 在本机 `http://127.0.0.1:4176/` 预览；构建、检查与静态托管说明见 [website/README.md](website/README.md)。当前官方托管、Hub和账号配对仍为规划，不会由文档页面变为已实现能力。
 
 ```bash
 npm test

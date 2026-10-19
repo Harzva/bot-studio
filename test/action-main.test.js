@@ -7,6 +7,7 @@ const vm = require('vm');
 const crypto = require('crypto');
 const { ActionLedger } = require('../src/action-ledger');
 const { contractForMessage } = require('../src/action-contract');
+const { ScreenRunHolds } = require('../src/screen-run-holds');
 
 function run() {
   const results = [];
@@ -20,6 +21,7 @@ function run() {
       const bot = { id: 'alpha', model: 'owned', messages: [{ id: 'user_owned', role: 'user', text: '点击按钮一次且不要重复' }] };
       let auditStarts = 0;
       const hostId = 'local_00000000-0000-4000-8000-000000000007';
+      const screens = { describe: () => ({ id: 'chromium-browser' }), status: id => ({ screenId: 'screen_' + id, running: false }) };
       const helper = vm.runInNewContext(source.slice(start, end) + '\nrunDesktopToolChat;', {
         organization: require('../src/organization'), currentState: { bots: [bot], primaryBotId: bot.id, orgMinimal: false }, toolRuns, streams, screenClaims: new Map(), AbortController, crypto, contractForMessage, actionLedger: ledger,
         agentDriver: { describeAgentDriver: () => ({ id: 'legacy', version: 'owned', adapterVersion: 'owned' }) },
@@ -30,7 +32,7 @@ function run() {
             if (target.screenDriverId !== undefined && target.screenDriverId !== 'chromium-browser') throw Object.assign(new Error('未知的屏幕后端'), { code: 'UNKNOWN_SCREEN_DRIVER' });
           }
         },
-        screens: { describe: () => ({ id: 'chromium-browser' }), status: id => ({ screenId: 'screen_' + id }) },
+        screens, screenRunHolds: new ScreenRunHolds(() => screens),
         toolHistory: { begin() { auditStarts++; throw new Error('owned audit disk failure'); } },
         store: { save: () => ({ ok: true }) }
       });

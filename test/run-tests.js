@@ -11,6 +11,7 @@ const contextTest = require('./context.test');
 const llmTest = require('./llm.test');
 const telegramTest = require('./telegram.test');
 const channelTest = require('./channel-hub.test');
+const channelShutdownTest = require('./channel-shutdown.test');
 const screenTest = require('./screen.test');
 const agentsTest = require('./agents.test');
 const tasksTest = require('./tasks.test');
@@ -58,12 +59,16 @@ const actionAllocationTest = require('./action-allocation.test');
 const remoteExecutionTest = require('./remote-execution.test');
 const nodeBrowserWindowTest = require('./node-browser-window.test');
 const nodeExecutionTest = require('./node-execution.test');
+const externalExecutorTest = require('./external-executor.test');
+const externalBrowserTest = require('./external-browser.test');
 
 // A pending Promise alone does not keep Node alive. Keep a bounded failure
 // guard so an unfulfilled fixture cannot silently exit 0 without a summary.
 const watchdog = setTimeout(() => { console.error('FATAL: unit suite did not finish within 120 seconds'); process.exit(1); }, 120000);
 (async () => {
   let all = [];
+  all = all.concat(await externalExecutorTest.run());
+  all = all.concat(await externalBrowserTest.run());
   all = all.concat(await remoteExecutionTest.run());
   all = all.concat(await nodeBrowserWindowTest.run());
   all = all.concat(await nodeExecutionTest.run());
@@ -71,6 +76,7 @@ const watchdog = setTimeout(() => { console.error('FATAL: unit suite did not fin
   all = all.concat(await llmTest.run());
   all = all.concat(await telegramTest.run());
   all = all.concat(await channelTest.run());
+  all = all.concat(await channelShutdownTest.run());
   all = all.concat(await screenTest.run());
   all = all.concat(await agentsTest.run());
   all = all.concat(await tasksTest.run());

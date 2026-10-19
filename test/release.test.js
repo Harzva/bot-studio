@@ -90,6 +90,15 @@ async function run() {
       return Buffer.from(files[name]);
     }, listPackage: () => Object.keys(files).map((name) => '/' + name) };
     assert.strictEqual(verifyPackagedApp(asar, 'fixture', build, pkg, lock).dependencyCount, 2);
+    build.uiBaseline = { id: 'approved-native-fixture' };
+    files['build-info.json'] = JSON.stringify(build);
+    assert.strictEqual(verifyPackagedApp(asar, 'fixture', build, pkg, lock).dependencyCount, 2);
+    files['build-info.json'] = JSON.stringify({ ...build, uiBaseline: { id: 'older-ui-fixture' } });
+    assert.throws(() => verifyPackagedApp(asar, 'fixture', build, pkg, lock), /UI baseline record/);
+    files['build-info.json'] = JSON.stringify({ ...build, uiBaseline: undefined });
+    assert.throws(() => verifyPackagedApp(asar, 'fixture', build, pkg, lock), /UI baseline record/);
+    delete build.uiBaseline;
+    files['build-info.json'] = JSON.stringify(build);
     const entry = 'node_modules/@earendil-works/pi-ai/dist/index.js', original = files[entry];
     delete files[entry];
     assert.throws(() => verifyPackagedApp(asar, 'fixture', build, pkg, lock), /Missing archive file/);

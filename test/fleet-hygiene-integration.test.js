@@ -72,17 +72,17 @@ async function run() {
       deps: runtime.depsFor('planner', new Map(), new Set()), callModel: async () => replies.shift() });
     assert.equal(result.calls[0].ok, false); assert.equal(result.calls[0].code, 'SCOPE_DENIED');
   });
-  await test('身份修改写盘失败回滚；内部依赖不允许改id、模型凭据或工具权限', async ({ store, state, runtime }) => {
+  await test('身份修改写盘失败回滚；内部依赖不允许改id、模型凭据或权限版本', async ({ store, state, runtime }) => {
     const deps = runtime.depsFor('primary', new Map(), new Set());
     const target = state.bots[1], before = JSON.stringify(target), original = store.save;
     store.save = () => ({ ok: false, message: 'owned disk failure' });
     try { assert.throws(() => deps.updateBot('planner', { name: 'HarvisBrain', title: 'Planning', section: '' }), /owned disk failure/); }
     finally { store.save = original; }
     assert.equal(JSON.stringify(target), before);
-    assert.throws(() => deps.updateBot('planner', { id: 'other', apiKey: 'never-save-fixture', toolsEnabled: true }), error => error.code === 'BAD_ARGS');
+    assert.throws(() => deps.updateBot('planner', { id: 'other', apiKey: 'never-save-fixture', permissionRevision: 99 }), error => error.code === 'BAD_ARGS');
     assert.equal(JSON.stringify(target), before);
-    deps.updateBot('planner', { title: 'Planning', id: 'other', toolsEnabled: true });
-    assert.equal(target.id, 'planner'); assert.equal(target.title, 'Planning'); assert.equal(target.toolsEnabled, undefined);
+    deps.updateBot('planner', { title: 'Planning', id: 'other', permissionRevision: 99 });
+    assert.equal(target.id, 'planner'); assert.equal(target.title, 'Planning'); assert.equal(target.permissionRevision, undefined);
   });
   return results;
 }

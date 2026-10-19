@@ -1,0 +1,118 @@
+'use strict';
+
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const ROOT = path.resolve(__dirname, '..');
+const DESCRIPTOR = 'renderer/ui-baseline.json';
+const HTML = 'renderer/index.html';
+const SHA = /^[a-f0-9]{64}$/;
+const COMMIT = /^[a-f0-9]{40}$/;
+const LIMIT = 8 * 1024 * 1024;
+const APPROVED = Object.freeze({
+  id: 'openbot-native-ui-20261019',
+  uiSourceCommit: '6bbd00a31ba4873659253965b9bcd28511d15137',
+  kernelSourceCommit: 'b421d7fe951be878a0dc5c36244b0ede1b35930d',
+  installedSourceSha256: '2433c187e5e66f464616ee209a97f8d3e20cc86d8f7f58e2e01e0e5904b8f407'
+});
+// The set is deliberately independent of the descriptor: deleting a declared
+// file must not weaken the guard. A reviewed new visual baseline updates both.
+const FILES = Object.freeze([
+  'src/board-layout.js',
+  'renderer/assets/openbot-icon.png', 'renderer/assets/openbot-icon.svg',
+  'renderer/assets/openbot-mark-ink.svg', 'renderer/assets/openbot-mark-white.svg',
+  'renderer/assets/openbot-mark.png', 'renderer/assets/openbot-mark.svg',
+  'renderer/delegation-graph-view.js', 'renderer/desktop-pet.css', 'renderer/desktop-pet.html', 'renderer/desktop-pet.js',
+  'renderer/openbot-avatars.css', 'renderer/openbot-avatars.js', 'renderer/openbot-board.css', 'renderer/openbot-board.js',
+  'renderer/openbot-brain-view.js', 'renderer/openbot-brain.js', 'renderer/openbot-brand.js', 'renderer/openbot-canvas.js',
+  'renderer/openbot-characters.js', 'renderer/openbot-chat-layout.css', 'renderer/openbot-chat-layout.js',
+  'renderer/openbot-cloud.css', 'renderer/openbot-cloud.js', 'renderer/openbot-companion.css', 'renderer/openbot-companion.js',
+  'renderer/openbot-dialogs.js', 'renderer/openbot-icons.js', 'renderer/openbot-inspector.js', 'renderer/openbot-macos.css',
+  'renderer/openbot-office.css', 'renderer/openbot-presence.js', 'renderer/openbot-produce-characters.js',
+  'renderer/openbot-quiet-ui.css', 'renderer/openbot-settings.css'
+]);
+const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
+const plain = value => value && typeof value === 'object' && !Array.isArray(value);
+const keysEqual = (value, keys) => plain(value) && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
+function fail(file, reason, code = 'UI_BASELINE_INVALID') {
+  throw Object.assign(new Error('UI baseline: ' + file + ': ' + reason), { code, file });
+}
+
+// Only fixed, validated paths enter this reader. Check every component before
+// opening a file so neither the descriptor nor a protected directory can point
+// the check outside the source tree. Errors never include file contents.
+function readFile(root, file, limit = LIMIT) {
+  let current = root;
+  const parts = file.split('/');
+  try {
+    for (let i = 0; i < parts.length; i++) {
+      current = path.join(current, parts[i]);
+      const stat = fs.lstatSync(current);
+      if (stat.isSymbolicLink()) fail(file, 'symbolic links are not allowed');
+      if (i < parts.length - 1 ? !stat.isDirectory() : !stat.isFile()) fail(file, 'expected a regular source file');
+      if (i === parts.length - 1 && stat.size > limit) fail(file, 'source file exceeds the size limit');
+    }
+    const flags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0);
+    const fd = fs.openSync(current, flags);
+    try {
+      const bytes = fs.readFileSync(fd);
+      if (bytes.length > limit) fail(file, 'source file exceeds the size limit');
+      return bytes;
+    } finally { fs.closeSync(fd); }
+  } catch (error) {
+    if (error.code?.startsWith('UI_BASELINE_')) throw error;
+    fail(file, error.code === 'ENOENT' ? 'required source file is missing' : 'cannot read a regular source file');
+  }
+}
+
+function checkUiBaseline(root = ROOT) {
+  const base = path.resolve(root);
+  try {
+    const stat = fs.lstatSync(base);
+    if (!stat.isDirectory() || stat.isSymbolicLink()) fail('<root>', 'expected a non-symlink source directory');
+  } catch (error) {
+    if (error.code?.startsWith('UI_BASELINE_')) throw error;
+    fail('<root>', 'source directory is unavailable');
+  }
+  let descriptor;
+  try { descriptor = JSON.parse(readFile(base, DESCRIPTOR, 65536).toString('utf8')); }
+  catch (error) {
+    if (error.code?.startsWith('UI_BASELINE_')) throw error;
+    fail(DESCRIPTOR, 'invalid JSON');
+  }
+  const topKeys = ['schema', ...Object.keys(APPROVED), 'files', 'inlineStyles'];
+  if (!keysEqual(descriptor, topKeys) || descriptor.schema !== 1 ||
+      !COMMIT.test(descriptor.uiSourceCommit) || !COMMIT.test(descriptor.kernelSourceCommit) ||
+      !SHA.test(descriptor.installedSourceSha256) ||
+      Object.entries(APPROVED).some(([key, value]) => descriptor[key] !== value)) {
+    fail(DESCRIPTOR, 'unrecognized approved baseline metadata');
+  }
+  if (!keysEqual(descriptor.files, FILES) || FILES.some(file => typeof descriptor.files[file] !== 'string' || !SHA.test(descriptor.files[file]))) {
+    fail(DESCRIPTOR, 'protected file set or digest is invalid');
+  }
+  const styles = descriptor.inlineStyles;
+  if (!keysEqual(styles, ['file', 'blocks', 'sha256']) || styles.file !== HTML ||
+      !Number.isSafeInteger(styles.blocks) || styles.blocks < 1 || styles.blocks > 64 || !SHA.test(styles.sha256)) {
+    fail(DESCRIPTOR, 'inline style declaration is invalid');
+  }
+  for (const file of FILES) {
+    if (hash(readFile(base, file)) !== descriptor.files[file]) fail(file, 'approved UI bytes changed; review the visual baseline before updating it', 'UI_BASELINE_CHANGED');
+  }
+  const html = readFile(base, HTML).toString('utf8');
+  // Whole tags include media attributes and order. Inline application JS is
+  // intentionally not pinned, so verified backend bindings can be integrated.
+  const blocks = Array.from(html.matchAll(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi), match => match[0]);
+  if (blocks.length !== styles.blocks || hash(JSON.stringify(blocks)) !== styles.sha256) {
+    fail(HTML, 'approved inline styles changed; review the visual baseline before updating it', 'UI_BASELINE_CHANGED');
+  }
+  const files = Object.fromEntries(FILES.map(file => [file, descriptor.files[file]]));
+  const inlineStyles = { file: HTML, blocks: styles.blocks, sha256: styles.sha256 };
+  return { ok: true, schema: 1, ...APPROVED, protectedFiles: FILES.length, inlineStyleBlocks: blocks.length,
+    protectedSha256: hash(JSON.stringify({ files, inlineStyles })) };
+}
+
+if (require.main === module) {
+  try { process.stdout.write(JSON.stringify(checkUiBaseline()) + '\n'); }
+  catch (error) { process.stderr.write(error.message + '\n'); process.exitCode = 1; }
+}
+module.exports = { checkUiBaseline };

@@ -3,6 +3,7 @@ const crypto = require('crypto');
 const agents = require('./agents');
 const tasks = require('./tasks');
 const { validBotId } = require('./persistence');
+const { effectiveBotPermissions, revisionOf, nextPermissionRevision } = require('./bot-permissions');
 
 function normalizePrimary(state) {
   const bots = state.bots || [];
@@ -32,12 +33,16 @@ class DesktopTools {
   }
   assertScope(runnerId, targetId) {
     this.bot(runnerId); this.bot(targetId);
-    if (runnerId !== targetId && this.getState().primaryBotId !== runnerId) fail('只有当前主 Bot 可以访问其他 Bot 的工作屏幕', 'SCOPE_DENIED');
+    if (runnerId !== targetId && !effectiveBotPermissions(this.getState(), runnerId).manageBots) fail('只有当前主 Bot 可以访问其他 Bot 的工作屏幕', 'SCOPE_DENIED');
   }
   save() {
+    this.notificationWarning = '';
     const state = normalizePrimary(this.getState());
     unwrap(this.store.save(state));
-    this.changed(state);
+    // The write already committed. A failed UI notification cannot roll it
+    // back or turn a committed permission change into a retryable failure.
+    try { if (typeof this.changed === 'function') this.changed(state); }
+    catch (_) { this.notificationWarning = '配置已保存，但界面通知未送达；请刷新后核查，不要重复执行。'; }
     return state;
   }
   setPrimary(id) {
@@ -52,12 +57,14 @@ class DesktopTools {
     const bot = this.bot(req.botId);
     // Only the executing dependency supplies this identity, never tool input.
     const delegator = delegatorId === undefined ? null : this.bot(delegatorId);
-    if (delegator && this.getState().primaryBotId !== delegator.id) fail('只有当前主 Bot 可以派发组织任务', 'SCOPE_DENIED');
+    if (delegator && !effectiveBotPermissions(this.getState(), delegator.id).manageBots) fail('只有当前主 Bot 可以派发组织任务', 'SCOPE_DENIED');
     const instruction = String(req.instruction || '').trim();
     if (!instruction) fail('先说清要它做什么');
     const mode = req.mode === undefined ? 'text' : req.mode;
     if (!['text', 'browser'].includes(mode)) fail('派单模式无效', 'BAD_ARGS');
-    if (bot.executionLocation === 'node') {
+    // A Node-owned runtime executes its own Bots locally; this marker only
+    // selects the remote proxy when the caller is the desktop runtime.
+    if (!this.nodeLocalExecution && bot.executionLocation === 'node') {
       if (typeof this.remoteDispatch !== 'function') fail('执行节点尚未连接', 'REMOTE_DISCONNECTED');
       return this.remoteDispatch(bot, req, ctx, delegator);
     }
@@ -117,7 +124,7 @@ class DesktopTools {
     const admin = () => {
       if (self.executionHost) self.executionHost.requireCapability('agent-tools');
       self.bot(runnerId);
-      if (self.getState().primaryBotId !== runnerId) fail('只有当前主 Bot 可以管理组织', 'SCOPE_DENIED');
+      if (!effectiveBotPermissions(self.getState(), runnerId).manageBots) fail('只有当前主 Bot 可以管理组织', 'SCOPE_DENIED');
     };
     const scoped = id => {
       self.bot(runnerId); self.bot(id);
@@ -132,12 +139,17 @@ class DesktopTools {
         const result = options.beforeScreen(id, ctx);
         if (result && typeof result.then === 'function') fail('屏幕执行前检查必须同步', 'BAD_EXECUTION_GUARD');
       }
+      if (!effectiveBotPermissions(self.getState(), id).screen) fail('这个 Bot 尚未获得屏幕操作权限，请由主 Bot 显式开启工具权限', 'SCREEN_PERMISSION_DENIED');
     };
     const screenOptions = (id, ctx, input = false) => {
       beforeScreen(id, ctx);
       if (self.executionHost) self.executionHost.requireCapability('browser-screen', executionTarget(ctx));
       const observed = observations.get(id);
       return { actor: 'agent', signal: ctx && ctx.signal,
+        holderId: ctx && ctx.runId,
+        onWaiting: waiting => {
+          try { if (typeof options.onResourceWaiting === 'function') options.onResourceWaiting(id, waiting, ctx); } catch (_) {}
+        },
         generation: observed && typeof observed === 'object' ? observed.generation : observed,
         ...(input && observed && typeof observed === 'object' ? { inputRevision: observed.inputRevision } : {}),
         ...(input && ctx && ctx.actionState ? { actionState: ctx.actionState } : {}) };
@@ -150,11 +162,16 @@ class DesktopTools {
       observations.set(id, { generation: shot.generation, inputRevision: shot.inputRevision }); return shot;
     };
     const deps = {
-      listBots: () => { admin(); return self.getState().bots.map(b => ({ ...b, primary: b.id === self.getState().primaryBotId })); },
-      getBot: id => { scoped(id); return self.bot(id); },
+      listBots: () => { admin(); return self.getState().bots.map(b => ({ ...b, primary: effectiveBotPermissions(self.getState(), b).manageBots,
+        permissions: effectiveBotPermissions(self.getState(), b), permissionRevision: revisionOf(b) })); },
+      getBot: id => { scoped(id); const bot = self.bot(id); return { ...bot,
+        permissions: effectiveBotPermissions(self.getState(), bot), permissionRevision: revisionOf(bot) }; },
       listAgents: async ctx => { admin(); const found = await agents.detectAgents(); check(ctx && ctx.signal); admin(); return found.filter(a => a.installed); },
       createBot: async (req, ctx) => {
         check(ctx && ctx.signal); admin();
+        for (const key of ['toolsEnabled', 'containerEnabled']) {
+          if (Object.hasOwn(req, key) && typeof req[key] !== 'boolean') fail('权限字段必须是布尔值：' + key, 'BAD_ARGS');
+        }
         let agent = null;
         if (req.agentId) {
           const spec = agents.getSpec(req.agentId);
@@ -166,11 +183,16 @@ class DesktopTools {
         }
         const parent = self.bot(runnerId);
         const bot = { id: 'bot_' + crypto.randomBytes(8).toString('hex'), name: String(req.name).slice(0, 24), persona: String(req.persona || ''),
-          model: req.model || parent.model || '', providerId: parent.providerId || '', harness: parent.harness || '', temperature: 0.7, agent, toolsEnabled: false,
+          model: req.model || parent.model || '', providerId: parent.providerId || '', harness: parent.harness || '', temperature: 0.7, agent,
+          toolsEnabled: req.toolsEnabled === true, containerEnabled: req.containerEnabled === true, permissionRevision: 0,
           color: '#7aa2f7', avatar: 'pal-peek', messages: [], files: [], skills: [],
           memory: { profile: '', journal: [] }, summary: { text: '', upTo: 0 }, channels: {} };
         check(ctx && ctx.signal); admin();
-        self.store.ensureSpace(bot.id); self.getState().bots.push(bot); self.save(); return bot;
+        self.store.ensureSpace(bot.id); self.getState().bots.push(bot);
+        try { self.save(); }
+        catch (error) { self.getState().bots = self.getState().bots.filter(candidate => candidate !== bot); throw error; }
+        return { ...bot, permissions: effectiveBotPermissions(self.getState(), bot),
+          ...(self.notificationWarning ? { warning: self.notificationWarning } : {}) };
       },
       updateBot: (id, patch, ctx) => {
         check(ctx && ctx.signal); admin();
@@ -182,6 +204,18 @@ class DesktopTools {
           if (key === 'name' && !clean[key]) fail('名字不能为空', 'BAD_ARGS');
           previous[key] = { present: Object.hasOwn(bot, key), value: bot[key] };
         }
+        let permissionChanged = false;
+        for (const key of ['toolsEnabled', 'containerEnabled']) {
+          if (!Object.hasOwn(patch || {}, key)) continue;
+          if (typeof patch[key] !== 'boolean') fail('权限字段必须是布尔值：' + key, 'BAD_ARGS');
+          clean[key] = patch[key];
+          previous[key] = { present: Object.hasOwn(bot, key), value: bot[key] };
+          if ((bot[key] === true) !== patch[key]) permissionChanged = true;
+        }
+        if (permissionChanged) {
+          clean.permissionRevision = nextPermissionRevision(bot);
+          previous.permissionRevision = { present: Object.hasOwn(bot, 'permissionRevision'), value: bot.permissionRevision };
+        }
         if (!Object.keys(clean).length) fail('没有要改的配置字段', 'BAD_ARGS');
         Object.assign(bot, clean);
         try { self.save(); }
@@ -192,7 +226,8 @@ class DesktopTools {
           }
           throw error;
         }
-        return { ok: true, botId: id };
+        return { ok: true, botId: id, permissions: effectiveBotPermissions(self.getState(), bot), permissionRevision: revisionOf(bot),
+          ...(self.notificationWarning ? { warning: self.notificationWarning } : {}) };
       },
       removeBot: async (id, ctx) => {
         admin(); self.bot(id);
@@ -213,7 +248,16 @@ class DesktopTools {
       unbindChannel: async (id, ctx) => { check(ctx && ctx.signal); admin(); self.bot(id); return unwrap(await self.hub.unbind(id)); },
       screenOpen: async (id, url, ctx) => {
         claim(id, ctx); check(ctx && ctx.signal);
-        const result = unwrap(await self.screens.navigate(id, url, screenOptions(id, ctx)));
+        const options = screenOptions(id, ctx);
+        const validate = () => {
+          beforeScreen(id, ctx);
+          if (self.executionHost) self.executionHost.requireCapability('browser-screen', executionTarget(ctx));
+        };
+        // Resource waiting is not navigation. This independent, side-effect
+        // free gate is checked again before creating a window after a wait.
+        options.beforeAcquire = validate;
+        options.beforeDispatch = validate;
+        const result = unwrap(await self.screens.navigate(id, url, options));
         beforeScreen(id, ctx); return result;
       },
       screenCapture: capture,

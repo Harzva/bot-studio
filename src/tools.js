@@ -102,6 +102,11 @@ const TOOLS = [
         executorKind: b.agent && b.agent.id ? 'native' : 'api',
         model: typeof b.model === 'string' ? b.model : '',
         harness: typeof b.harness === 'string' ? b.harness : '',
+        permissions: b.permissions || { manageBots: false, container: b.containerEnabled === true, screen: b.toolsEnabled === true },
+        toolsEnabled: b.toolsEnabled === true,
+        containerEnabled: b.containerEnabled === true,
+        permissionRevision: Number.isSafeInteger(b.permissionRevision) && b.permissionRevision >= 0 ? b.permissionRevision : 0,
+        containerBackend: 'unavailable',
         capabilities: b.agent && b.agent.id ? ['native-task'] : ['text', ...(b.toolsEnabled === true ? ['browser'] : [])],
         unread: b.unread || 0,
         note: oneLine(b.persona, 60)
@@ -164,7 +169,7 @@ const TOOLS = [
     name: 'bots_create',
     title: '新建机器人',
     risk: RISK.confirm,
-    desc: '新建一个机器人。人设要写清「它是谁、负责什么、怎么说话」，这是它后续所有对话的依据。',
+    desc: '新建一个机器人，只保存身份与配置，不启动容器、浏览器或桌面。人设要写清「它是谁、负责什么、怎么说话」。toolsEnabled 和 containerEnabled 默认 false，可由当前主 Bot 在本次授权中显式开启；容器权限不代表已有可用的 Bot 级容器执行器。',
     params: {
       type: 'object',
       properties: {
@@ -172,7 +177,9 @@ const TOOLS = [
         persona: { type: 'string', description: '人设 / 职责说明（系统提示词）' },
         model: { type: 'string', description: '可选，模型名' },
         agentId: { type: 'string', description: '可选，先用 agents_list 确认已安装执行器' },
-        transport: { type: 'string', enum: ['cli', 'acp'] }
+        transport: { type: 'string', enum: ['cli', 'acp'] },
+        toolsEnabled: { type: 'boolean', description: '可选，显式允许工具及屏幕操作；默认关闭，不启动屏幕' },
+        containerEnabled: { type: 'boolean', description: '可选，允许按需申请容器；默认关闭，授权不启动容器，实际仍需可用后端' }
       },
       required: ['name'],
       additionalProperties: false
@@ -180,14 +187,21 @@ const TOOLS = [
     run: async (args, deps, context) => {
       const name = String(args.name || '').trim();
       if (!name) throw failure('名字不能为空', 'BAD_ARGS');
-      return call(deps, 'createBot', [{ name: clip(name, 24), persona: String(args.persona || ''), model: args.model || '', ...(args.agentId ? { agentId: args.agentId } : {}), ...(args.transport ? { transport: args.transport } : {}) }], context);
+      const permissions = {};
+      for (const key of ['toolsEnabled', 'containerEnabled']) {
+        if (!Object.hasOwn(args, key)) continue;
+        if (typeof args[key] !== 'boolean') throw failure('权限字段必须是布尔值：' + key, 'BAD_ARGS');
+        permissions[key] = args[key];
+      }
+      return call(deps, 'createBot', [{ name: clip(name, 24), persona: String(args.persona || ''), model: args.model || '', ...permissions,
+        ...(args.agentId ? { agentId: args.agentId } : {}), ...(args.transport ? { transport: args.transport } : {}) }], context);
     }
   },
   {
     name: 'bots_update',
     title: '改机器人配置',
     risk: RISK.confirm,
-    desc: '修改已有 Bot 的名字、人设职责、模型、角色标题或分区。职责描述使用 persona；title 是角色标签，section 是分区。只传要改的字段，等待用户授权；hygiene 不应通过新建代替改名。',
+    desc: '由当前主 Bot 修改已有 Bot 的名字、人设职责、模型、角色标题、分区，或开启/关闭 toolsEnabled、containerEnabled 权限。只传要改的字段并等待用户授权；修改权限只保存配置，不启动执行环境。主 Bot 的管理和资源授权随实际主角色转移，普通 Bot 不得自行提权；容器权限不代表容器后端已可用。',
     params: {
       type: 'object',
       properties: {
@@ -196,7 +210,9 @@ const TOOLS = [
         persona: { type: 'string' },
         model: { type: 'string' },
         title: { type: 'string', maxLength: 80 },
-        section: { type: 'string', maxLength: 80 }
+        section: { type: 'string', maxLength: 80 },
+        toolsEnabled: { type: 'boolean', description: '开启或关闭工具及屏幕操作权限；功能开关、模型和宿主可用性仍需满足' },
+        containerEnabled: { type: 'boolean', description: '开启或关闭按需申请容器的权限；不会启动容器' }
       },
       required: ['botId'],
       additionalProperties: false
@@ -206,6 +222,11 @@ const TOOLS = [
       ['name', 'persona', 'model', 'title', 'section'].forEach((k) => {
         if (typeof args[k] === 'string') patch[k] = args[k];
       });
+      for (const key of ['toolsEnabled', 'containerEnabled']) {
+        if (!Object.hasOwn(args, key)) continue;
+        if (typeof args[key] !== 'boolean') throw failure('权限字段必须是布尔值：' + key, 'BAD_ARGS');
+        patch[key] = args[key];
+      }
       if (!Object.keys(patch).length) throw failure('没有要改的字段', 'BAD_ARGS');
       return call(deps, 'updateBot', [args.botId, patch], context);
     }
@@ -540,7 +561,12 @@ function summarizeCall(name, args) {
     case 'bots_list': return '正在查机器人列表';
     case 'fleet_hygiene': return '正在检查舰队命名与职责';
     case 'bots_get': return '正在看机器人 ' + oneLine(a.botId, 20) + ' 的配置';
-    case 'bots_create': return '正在新建机器人「' + oneLine(a.name, 20) + '」';
+    case 'bots_create': {
+      const permissions = [];
+      if (a.toolsEnabled === true) permissions.push('开启工具与屏幕权限');
+      if (a.containerEnabled === true) permissions.push('开启容器权限');
+      return '正在新建机器人「' + oneLine(a.name, 20) + '」' + (permissions.length ? '：' + permissions.join('；') : '');
+    }
     case 'bots_update': {
       const changes = [];
       for (const [key, label] of [['name', '名字'], ['title', '角色标题'], ['section', '分区']]) {
@@ -548,6 +574,8 @@ function summarizeCall(name, args) {
       }
       if (typeof a.persona === 'string') changes.push('更新职责说明');
       if (typeof a.model === 'string') changes.push('更新模型');
+      if (typeof a.toolsEnabled === 'boolean') changes.push((a.toolsEnabled ? '开启' : '关闭') + '工具与屏幕权限');
+      if (typeof a.containerEnabled === 'boolean') changes.push((a.containerEnabled ? '开启' : '关闭') + '容器权限');
       return '修改机器人 ' + oneLine(a.botId, 20) + '：' + changes.join('；');
     }
     case 'bots_remove': return '正在删除机器人 ' + oneLine(a.botId, 20);
@@ -656,6 +684,7 @@ function invalidArgs(tool, args) {
     if (!rule) { if (schema.additionalProperties === false) return '不允许的参数：' + key; continue; }
     const value = args[key];
     if (rule.type === 'string' && typeof value !== 'string') return key + ' 必须是文字';
+    if (rule.type === 'boolean' && typeof value !== 'boolean') return key + ' 必须是布尔值';
     if (rule.type === 'number' && (typeof value !== 'number' || !Number.isFinite(value))) return key + ' 必须是有限数字';
     if (rule.type === 'integer' && !Number.isInteger(value)) return key + ' 必须是整数';
     if (rule.enum && !rule.enum.includes(value)) return key + ' 不在允许范围内';

@@ -76,6 +76,22 @@ class ChannelHub extends EventEmitter {
     this.chains = new Map();    // `${botId}:${chatId}` -> Promise（串行队列）
     this.typers = new Map();
     this.turns = new Map();
+    this.closed = false;
+    this.inflight = new Set();
+    this.closeController = new AbortController();
+    this.closePromise = null;
+  }
+
+  // Keep the real task, including its late persistence, alive until close drains it.
+  _track(task) {
+    const pending = Promise.resolve(task);
+    this.inflight.add(pending);
+    pending.then(() => this.inflight.delete(pending), () => this.inflight.delete(pending));
+    return pending;
+  }
+
+  async _drain() {
+    while (this.inflight.size) await Promise.allSettled(Array.from(this.inflight));
   }
 
   /* ---------------- 持久化 ---------------- */
@@ -189,7 +205,12 @@ class ChannelHub extends EventEmitter {
   /* ---------------- 绑定 / 启停 ---------------- */
 
   /** 校验 Token 后绑定并开始收消息 */
-  async bind(botId, token, opts = {}) {
+  bind(botId, token, opts = {}) {
+    if (this.closed) return Promise.resolve({ ok: false, code: 'CHANNEL_CLOSED', message: '渠道运行时已关闭' });
+    return this._track(this._bind(botId, token, opts));
+  }
+
+  async _bind(botId, token, opts) {
     if (opts.signal && opts.signal.aborted) return { ok: false, code: 'ABORTED', message: '绑定已取消' };
     if (!botId) return { ok: false, message: '缺少机器人 id' };
     if (!validBotId(botId)) return { ok: false, message: '机器人 ID 无效' };
@@ -207,6 +228,7 @@ class ChannelHub extends EventEmitter {
     const stop = () => operation.controller.abort();
     if (opts.signal) opts.signal.addEventListener('abort', stop, { once: true });
     const invalid = () => {
+      if (this.closed) return { ok: false, code: 'CHANNEL_CLOSED', message: '渠道运行时已关闭，未保存绑定' };
       if (opts.signal && opts.signal.aborted) return { ok: false, code: 'ABORTED', message: '绑定已取消，未保存凭据' };
       if (this.pendingBindings.get(botId) !== operation) return {
         ok: false, code: 'BIND_SUPERSEDED', message: '绑定请求已失效，未保存凭据或启动渠道'
@@ -266,6 +288,7 @@ class ChannelHub extends EventEmitter {
   }
 
   start(botId, token, info) {
+    if (this.closed) return false;
     const t = token || this.secrets.get(botId, 'telegram');
     if (!t) return false;
     if (this.running.has(botId)) {
@@ -277,17 +300,17 @@ class ChannelHub extends EventEmitter {
     this.running.set(botId, st);
     // 从 secrets.json 恢复的绑定没有内存里的 bot 身份，补一次 getMe（界面要显示 @username）
     if (!st.info) {
-      tg.getMe(t, this._tgOpts()).then((me) => {
+      this._track(tg.getMe(t, { ...this._tgOpts(), signal: st.controller.signal }).then((me) => {
         if (st.stopped || this.running.get(botId) !== st) return;
         st.info = me;
         const r = this.record(botId);
         r.info = me;
         this._persist();
         this._emitStatus(botId);
-      }).catch(() => {});
+      }).catch(() => {}));
     }
     this._emitStatus(botId);
-    this._loop(botId, st).catch((e) => this.log('loop crash: ' + e.message));
+    this._track(this._loop(botId, st).catch((e) => this.log('loop crash: ' + e.message)));
     return true;
   }
 
@@ -310,8 +333,21 @@ class ChannelHub extends EventEmitter {
     new Set([...this.pendingBindings.keys(), ...this.running.keys()]).forEach(id => this.stop(id));
   }
 
+  /** Permanent shutdown; unlike stopAll(), this cannot be resumed by sync(). */
+  close() {
+    if (this.closePromise) return this.closePromise;
+    this.closed = true;
+    // Install the shared Promise before emitting stop statuses (listeners can reenter).
+    this.closePromise = Promise.resolve().then(() => this._drain());
+    this.stopAll();
+    this.turns.forEach(turn => turn.controller.abort());
+    this.closeController.abort();
+    return this.closePromise;
+  }
+
   /** 以现存 Bot 和真实 Token 恢复绑定；渲染层的 connected 镜像可能尚未回存。 */
   sync(bots) {
+    if (this.closed) return [];
     const list = Array.isArray(bots) ? bots : [];
     const alive = new Set(list.filter(bot => bot && bot.id).map(bot => bot.id));
     for (const id of this.pendingBindings.keys()) if (!alive.has(id)) this.stop(id);
@@ -334,6 +370,7 @@ class ChannelHub extends EventEmitter {
     while (!st.stopped) {
       const rec = this.record(botId);
       await this._flushOutbox(botId, st);
+      if (st.stopped) break;
       let updates;
       try {
         updates = await tg.getUpdates(st.token, {
@@ -469,7 +506,7 @@ class ChannelHub extends EventEmitter {
   }
 
   _typing(st, chatId) {
-    if (!st.stopped) tg.sendChatAction(st.token, chatId, 'typing', { ...this._tgOpts(), signal: st.controller && st.controller.signal }).catch(() => {});
+    if (!st.stopped) this._track(tg.sendChatAction(st.token, chatId, 'typing', { ...this._tgOpts(), signal: st.controller && st.controller.signal }).catch(() => {}));
   }
 
   async _queueReply(botId, st, chatId, text) {
@@ -578,7 +615,7 @@ class ChannelHub extends EventEmitter {
 
     // 会话变长就折叠成摘要（与桌面端同一套口径）
     if (ctx.stats.needsSummary) {
-      this._summarize(bot, chat, ctx).catch(() => {});
+      this._track(this._summarize(bot, chat, ctx).catch(() => {}));
     }
   }
 
@@ -593,6 +630,7 @@ class ChannelHub extends EventEmitter {
   }
 
   async _summarize(bot, chat, ctx) {
+    if (this.closed) return;
     const eff = this.config.effective(bot.providerId);
     if (!eff.apiKey) return;
     const slice = chat.messages
@@ -608,6 +646,7 @@ class ChannelHub extends EventEmitter {
       baseUrl: eff.baseUrl,
       model: eff.profileId ? (eff.model || bot.model) : this.config.view().summaryModel,
       maxTokens: 400,
+      signal: this.closeController.signal,
       messages: [
         {
           role: 'system',
@@ -619,6 +658,7 @@ class ChannelHub extends EventEmitter {
         { role: 'user', content: body }
       ]
     });
+    if (this.closed) return;
     const text = String(out.text || '').trim();
     if (!text) return;
     chat.summary = { text, upTo: ctx.stats.splitAt, ts: Date.now() };

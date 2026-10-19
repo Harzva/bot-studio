@@ -2,7 +2,15 @@
 
 const path = require('path');
 const crypto = require('crypto');
-const { readJson, writeJson } = require('./persistence');
+const { readJson, writeJson, validBotId } = require('./persistence');
+
+function externalFields(value) {
+  const fields = {};
+  if (typeof value.externalRequestId === 'string' && /^ext_[A-Za-z0-9_.:-]{1,155}$/.test(value.externalRequestId)) fields.externalRequestId = value.externalRequestId;
+  if (typeof value.bindingId === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(value.bindingId)) fields.bindingId = value.bindingId;
+  if (validBotId(value.delegatorBotId)) fields.delegatorBotId = value.delegatorBotId;
+  return fields;
+}
 
 // Keep decisions and identifiers, not tool payloads, screenshots or prompts.
 const OMIT = /token|secret|password|api.?key|authorization|credential|dataurl|content|instruction|persona|profile|^text$/i;
@@ -51,8 +59,9 @@ class ToolHistory {
     writeJson(this.file, this.data);
   }
   begin({ id, botId, model, engine, engineVersion, adapterVersion, actionTaskId, taskId, hostId, screenDriverId, sourceMessageId, sourceTaskId,
-    parentRunId, parentTaskId, dispatchApprovalId }) {
-    const run = { id, botId, model: String(model || '').slice(0, 120), status: 'running', startedAt: Date.now(), usage: null };
+    parentRunId, parentTaskId, dispatchApprovalId, externalRequestId, bindingId, delegatorBotId }) {
+    const run = { id, botId, model: String(model || '').slice(0, 120), status: 'running', startedAt: Date.now(), usage: null,
+      ...externalFields({ externalRequestId, bindingId, delegatorBotId }) };
     if (engine) run.engine = String(engine).slice(0, 40);
     if (engineVersion) run.engineVersion = String(engineVersion).slice(0, 40);
     if (adapterVersion) run.adapterVersion = String(adapterVersion).slice(0, 40);
@@ -63,6 +72,8 @@ class ToolHistory {
   }
   record(event) {
     const e = { id: crypto.randomUUID(), at: Date.now() };
+    Object.assign(e, externalFields(event));
+    if (['delegation', 'screen'].includes(event.kind)) e.kind = event.kind;
     for (const key of ['runId', 'botId', 'type', 'name', 'title', 'risk', 'decision', 'code']) {
       if (event[key] != null) e[key] = String(event[key]).slice(0, 160);
     }

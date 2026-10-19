@@ -249,6 +249,7 @@ async function assertUnpublished(task, kind) {
   await page.locator('#btn-more').click(); await page.locator('#btn-task').click();
   await until(() => page.locator('#task-agent option[value="' + agentId + '"]').count(), 'owned CLI detected by native task dialog');
   await page.locator('#task-agent').selectOption(agentId);
+  await page.locator('#task-options > summary').click();
   await page.locator('#task-title').fill('回写长结果'); await page.locator('#task-instruction').fill('RESULT_CASE_DONE_LONG');
   await page.locator('#task-start').click();
   await page.locator('#task-mask').waitFor({ state: 'hidden' });

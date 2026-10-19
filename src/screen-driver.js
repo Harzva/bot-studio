@@ -32,7 +32,8 @@ class BrowserScreenDriver {
   describe() {
     return { id: DRIVER_ID, name: '本机 Chromium 浏览器', kind: 'browser', hostId: this._hostId,
       capabilities: ['navigate', 'capture', 'input', 'preview', 'takeover', 'page-condition'],
-      nativeDesktop: false, remote: false };
+      nativeDesktop: false, remote: false,
+      ...(typeof this._manager.resources === 'function' ? { resources: this._manager.resources() } : {}) };
   }
 
   _agentReady(options, alwaysAgent = false) {
@@ -66,7 +67,12 @@ class BrowserScreenDriver {
   status(...args) { return this._stamp(this._manager.status(...args)); }
   navigate(botId, url, options) {
     this._agentReady(options);
-    return this._result(this._manager.navigate(botId, url, options));
+    const beforeAcquire = options && options.beforeAcquire;
+    if (beforeAcquire !== undefined && typeof beforeAcquire !== 'function') fail('屏幕资源授权检查必须是同步函数', 'BAD_RESOURCE_GUARD');
+    return this._result(this._manager.navigate(botId, url, { ...(options == null ? { actor: 'agent' } : options), beforeAcquire: () => {
+      this._agentReady(options);
+      if (beforeAcquire) return beforeAcquire();
+    } }));
   }
   open(botId, url, options) { return this.navigate(botId, url, options); }
   capture(botId, options) {
@@ -97,6 +103,11 @@ class BrowserScreenDriver {
   show(...args) { return this._result(this._manager.show(...args)); }
   close(...args) { return this._result(this._manager.close(...args)); }
   closeAll(...args) { return this._manager.closeAll(...args); }
+  resources() { return this._manager.resources ? this._manager.resources() : null; }
+  hold(...args) { return this._manager.hold ? this._manager.hold(...args) : () => {}; }
+  whenClosed(...args) { return this._manager.whenClosed ? this._manager.whenClosed(...args) : Promise.resolve(); }
+  closeAndWait(...args) { return this._manager.closeAndWait ? this._manager.closeAndWait(...args) : this.close(...args); }
+  shutdown(...args) { return this._manager.shutdown ? this._manager.shutdown(...args) : this.closeAll(...args); }
   shots(...args) { return this._manager.shots(...args); }
   shotsDir(...args) { return this._manager.shotsDir(...args); }
 }

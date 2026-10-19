@@ -1,5 +1,22 @@
 'use strict';
 
+// Permission edits have an independent version so an old renderer snapshot
+// cannot undo an approved change. Container grants belong to main-process
+// tools; the existing tools switch can still be changed explicitly by the UI.
+function mergePermissions(incoming, current) {
+  if (!current) return { containerEnabled: false, permissionRevision: 0,
+    toolsEnabled: incoming.toolsEnabled === true };
+  const revision = Number.isSafeInteger(current.permissionRevision) && current.permissionRevision >= 0
+    ? current.permissionRevision : 0;
+  const snapshotRevision = incoming.permissionRevision === undefined ? 0 : incoming.permissionRevision;
+  const previousTools = current.toolsEnabled === true;
+  const changed = typeof incoming.toolsEnabled === 'boolean' && incoming.toolsEnabled !== previousTools;
+  const canEdit = snapshotRevision === revision && revision < Number.MAX_SAFE_INTEGER;
+  return { containerEnabled: current.containerEnabled === true,
+    toolsEnabled: canEdit && changed ? incoming.toolsEnabled : previousTools,
+    permissionRevision: canEdit && changed ? revision + 1 : revision };
+}
+
 // Renderer snapshots can arrive after a task has written a result. Keep the
 // main-process-owned task results and identity metadata without resurrecting
 // bots removed from the renderer's list. UI-editable fields still follow the
@@ -8,7 +25,7 @@ function mergeTaskResults(incoming, current) {
   const previous = new Map(((current && current.bots) || []).map((b) => [b.id, b]));
   return { ...incoming, bots: incoming.bots.map((bot) => {
     const old = previous.get(bot.id);
-    if (!old) return bot;
+    if (!old) return { ...bot, ...mergePermissions(bot) };
     // Only main-process tools edit these fields. Presence matters: an explicit
     // empty value must survive a stale snapshot just like a nonempty value.
     const identity = {};
@@ -35,7 +52,7 @@ function mergeTaskResults(incoming, current) {
       if (!journalKeys.has(String(j.ts) + ':' + j.text)) memory.journal.push(j);
     });
     memory.journal = memory.journal.slice(-30);
-    return { ...bot, ...identity, messages, files, memory };
+    return { ...bot, ...identity, ...mergePermissions(bot, old), messages, files, memory };
   }) };
 }
 
