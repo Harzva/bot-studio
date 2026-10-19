@@ -1,0 +1,14 @@
+/* OpenBot brand tokens; document interactions remain owned by VitePress. */
+:root {
+  --vp-c-brand-1: #075bff;
+  --vp-c-brand-2: #004cde;
+  --vp-c-brand-3: #075bff;
+  --vp-c-brand-soft: rgba(7, 91, 255, .08);
+  --vp-font-family-base: "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", system-ui, sans-serif;
+  --vp-font-family-mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+}
+.dark {
+  --vp-c-brand-1: #8bb4ff;
+  --vp-c-brand-2: #6d9fff;
+  --vp-c-brand-3: #075bff;
+}
