@@ -1,0 +1,91 @@
+{
+  "schema": "openbot.org-workspaces-verification/1",
+  "status": "source-candidate-accepted-not-installed",
+  "version": "0.10.1",
+  "productCommit": "f1bd69454fbd9898cd74f096ba7c5bb4a22375fb",
+  "sourceSha256": "b2fd9632e8ac5bcf66fdf454c2c73099a7a6fc7abc5a1f4d15985f7e51630f3a",
+  "sourceFrozenDuringE2E": true,
+  "base": {
+    "installedRuntime": "6943df4b9f6382caaad4695146c2b704bac6d665",
+    "installedRecord": "b3d1e33f35c317b205443f455136ad8c6eb45700",
+    "dsh": "72d2125dd7c9ccd142aeb77928bd3a29b14ad953",
+    "memoryContract": "47431bd3f673e6ddfcd0b6e46dd768a96aa65ea0"
+  },
+  "installedObserved": {
+    "path": "/Users/mac/Applications/OpenBot.app",
+    "version": "0.10.1",
+    "sourceSha256": "78916460d2b96c9dcd5fa0a3c61ee2f45594082b60957b032ed75afa00a3a6f4",
+    "builtAt": "2026-10-19T18:43:53.975Z",
+    "asarSha256": "5ee0fe30674ef12d638275444c76730dec2197fd77c1e0c58830510ac8f8a545",
+    "access": "read-only; did not open or replace App"
+  },
+  "checks": {
+    "core": 941,
+    "supplemental": 39,
+    "orgMemory": 48,
+    "workspaceUnit": 47,
+    "metaProfileAgentWorkspaceIntegration": 162,
+    "uiGuardTests": 23,
+    "actualElectron": 21,
+    "localMarkdownLinks": 81,
+    "rendererErrors": 0,
+    "fixtureModelRequests": 6,
+    "normalQuits": 4
+  },
+  "uiBaseline": {
+    "ok": true,
+    "schema": 1,
+    "id": "openbot-native-ui-20261020-org-workspaces",
+    "uiSourceCommit": "f1bd69454fbd9898cd74f096ba7c5bb4a22375fb",
+    "kernelSourceCommit": "f1bd69454fbd9898cd74f096ba7c5bb4a22375fb",
+    "installedSourceSha256": "78916460d2b96c9dcd5fa0a3c61ee2f45594082b60957b032ed75afa00a3a6f4",
+    "protectedFiles": 72,
+    "inlineStyleBlocks": 1,
+    "protectedSha256": "3949981c1671e89c8b203215954a9814bc012ad34e0eed10aae9061fd88f8703"
+  },
+  "visualReview": "Luna accepted all 6 final frozen Electron screenshots (light/dark/compact/memory); no mandatory visual fixes",
+  "evidence": {
+    "directory": "work/native-mainline-evidence/20261020-org-workspaces",
+    "unit": "npm-test-final.log",
+    "integration": "integration-unit.log",
+    "electron": "source-ui-final-verified/verification.json",
+    "screenshots": [
+      "01-settings-entry.png",
+      "02-empty.png",
+      "03-memory-private.png",
+      "03-workspace-light.png",
+      "04-workspace-dark.png",
+      "05-workspace-compact.png"
+    ]
+  },
+  "implemented": [
+    "Settings Data & Sync entry with isolated workspace dialog",
+    "one Bot in multiple spaces; leader and explicit members",
+    "separate group and Bot-private text conversations",
+    "four scoped memory kinds with versioned explicit edits and access changes",
+    "existing DSH/Pi/legacy text-only adapters; no model tools",
+    "durable request deduplication, cancellation, interrupted restart and real shutdown barrier",
+    "primary/member lifecycle preflight and explicit refusal of incomplete Meta Profile v1 export"
+  ],
+  "limitations": [
+    "source candidate only; actual packaged artifact, release and installation not done",
+    "CLI, workspace-bound and remote Bots are unavailable in this entry; no API fallback",
+    "no Computer Use, automatic delegation, automatic memory learning or legacy data migration",
+    "no global primary migration, membership management or complete organization export/import",
+    "bounded local storage and keyword retrieval; no semantic provider or cross-device sync"
+  ],
+  "corrections": [
+    "independent review found failed initialization preventing normal quit; fixed with failed-initialization quit E2E",
+    "primary switches/imports and member deletion preflighted before durable commit; model tool deletion guarded before side effects, failed save restores Bot array",
+    "Escape originally closed parent settings; fixed stopImmediatePropagation and focus E2E",
+    "one final E2E rejected unchanged data with normal nondecreasing savedAt; now strictly compares all other fields and validates only that timestamp separately; original failed evidence retained"
+  ],
+  "externalActions": {
+    "paidModelCalls": 0,
+    "productionDeploy": false,
+    "canonicalInstalled": false,
+    "defaultUserDataChanged": false,
+    "githubPush": false,
+    "publicRelease": false
+  }
+}

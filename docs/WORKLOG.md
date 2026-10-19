@@ -1378,3 +1378,21 @@ AGENT-WORKSPACE组合冻结：初候选1c27c25e已通过workspace12/Meta13与Lun
 官方Hy-Memory固定核验0afe787c95b64fd0f25f0eb9ba012fde3472f213/SDK2.0.4/Python>=3.9/Apache-2.0，适配为可选Python provider。L0仅user_id聚合，因此按授权域/代次由宿主铸造独立SDK user_id或存储；不能只用agent_id或meta/source隔离。输出回源读取权威正文，提炼先提候选，删除演化链头可能恢复旧前驱时仍受OpenBot墓碑约束；写入/查询/演化/重建前均核验数据、用途与LLM/embedding端点，lite不等于离线。当前无SDK接线/安装或真实数据处理。
 
 两项独立只读复核完成：修正已有组织模块名为organization，并补namespace的真实隔离键和embedding出站范围。Markdown本地链接/代码块/diff-check通过，UI68/1inline守卫及运行source3c2456725保持。此轮仅四个文档，无运行代码/依赖/renderer/版本/runtime归档/App/用户home/生产服务变更，不构建/启动/替换App，不触碰AGENT-WORKSPACE0.10.1安装窗口或其他WIP，不推GitHub。完整系统和Hy provider留待按契约接线验收。
+
+## 2026-10-20：ORG-WORKSPACES 桌面文字闭环收尾（未安装候选）
+
+本轮从组织/记忆核心继续，先合当前 agent-workspace 已提交6943df4，保留正式DSH72d2125，再合0.10.1安装记录b3d1e33和SYSTEM-MEMORY47431bd契约（仅文档）。WORKLOG保留各线历史，内核约定合并后仍DSH默认、Pi辅助；没有从旧桌面覆盖renderer。功能提交f1bd69454fbd9898cd74f096ba7c5bb4a22375fb，继承0.10.1版本，不另占发布版本。最新只读canonical ASAR确认为0.10.1/source78916460d2b96c9dcd5fa0a3c61ee2f45594082b60957b032ed75afa00a3a6f4/builtAt2026-10-19T18:43:53.975Z，ASAR5ee0fe30674ef12d638275444c76730dec2197fd77c1e0c58830510ac8f8a545；它不包含本候选新空间入口。未启动、替换安装版或触及默认userData。
+
+- 设置→数据与同步只增加「工作空间」一行，展开独立窗口创建名称/负责人/多空间成员、群聊/私聊并管理四类记忆。原Bot稳定身份/人设/模型/Harness复用，创建不启动任何容器或浏览器；旧聊天/profile/journal/摘要/文件/技能附件不带入。右栏、普通聊天、头像及原70个受保护资源和inline字节保持。
+- 新org-workspace-service通过可信宿主确定scope与完整受众；消息按原提交会话回写。旧历史与私有记忆不能因为切Bot或群聊而串入，新增成员不继承历史授权。显式版本化新增/修订/共享/撤销/删除，无自动学习或模型管理员接口。
+- 新org-workspace-executor薄接实际DSH/Pi/legacy，固定空工具和单步；DSH根按空间/会话/模式/Bot隔离。CLI、工作目录绑定和节点Bot明确不可用，不假装API回退。前中后复核Bot/连接/授权/记忆版本，变化后迟到结果不写入。
+- 用户消息/requestId先持久再执行，重启和重复请求不重放。取消保存终态并中止实际SSE，执行器真正退出前拒绝同会话再发。正常quit等待执行、释放锁；崩溃running仅标interrupted。损坏/链接/未确认写入不静默回退备份。
+- Meta Profile v1不能表达组织配置，已有空间时写导出前明确拒绝；初始化空空间仍可导出原配置。主Bot切换和空间成员删除在所有Store写入及Meta事务前拒绝；模型removeBot另在cancel/unbind/关屏前预检，保存失败恢复内存数组。不会先成功变更再把空间封死。
+
+三个Agent分别拥有新服务/执行器/独立UI；root负责窄IPC、实际回归、配置生命周期和最后集成。独立只读审查发现并修复首次初始化失败阻止退出、主脑切换失效及removeBot先副作用后拒绝问题。实际交互发现Escape关掉底层设置，现只关闭顶层并恢复入口焦点；修复记忆编辑刷新丢草稿、只读条目的错误编辑按钮和执行者名称。UI最终由Luna只读复核6张真实源码Electron浅/深/紧凑截图，无必修问题。
+
+最终npm test：941核心、39补充、48组织/记忆、47桌面空间专项分别全过；Meta Profile/agent-workspace相关组合162过（与其它组有交集，不相加）。UI守卫23/23，基线新org-workspaces：72资源/1inline，保护SHA3949981c1671e89c8b203215954a9814bc012ad34e0eed10aae9061fd88f8703；先实际视觉审核，再同时扩独立文件集合与声明，只增加两新资源。81本地文档链接、diff-check通过。
+
+冻结源码Electron最终21/21：实际入口、创建、双空间/群私聊、独立草稿、记忆新增/修订/共享撤回、取消、重启去重、运行中正常退出及损坏初始化后仍可正常quit。真实DSH/Pi路径只连接自有回环SSE，共6请求，0付费/生产调用，0renderer错误；4次正常quit实际退出0且无signal/强杀。source b2fd9632e8ac5bcf66fdf454c2c73099a7a6fc7abc5a1f4d15985f7e51630f3a在全过程冻结。最后一轮曾将renderer恢复拒绝操作后的正常savedAt更新误判成数据变化；只修正为有限/不倒退时间戳、其余所有字段逐项严格相等。原失败保留在source-ui-final，最终通过在source-ui-final-verified；未降低身份、消息、配置或零重放断言。
+
+回执org-workspaces-verification.json，使用/边界org-workspaces-desktop.md，原始证据work/native-mainline-evidence/20261020-org-workspaces。当前仅源码候选验收，不冒称实际包/正式App具备；未构建、注册候选App、更新生产Node/Hub/手机/渠道、推GitHub或公开发布。下一棒先核CURRENT/当时正式App/HEAD与其他WIP，在含DSH+agent-workspace的主线窄合本候选，再独立实际包验收和协调同路径升级。CLI/Computer Use/节点/任务/旧记忆迁移、完整组织生命周期和导入导出仍待实现。继承SYSTEM-MEMORY契约的M0路径，不冒称M3全入口完成或已装Hy-Memory。

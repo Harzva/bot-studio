@@ -155,7 +155,12 @@ async function close() {
   const exportResult=await invoke('exportMetaProfile');assert.equal(exportResult.ok,false);assert.match(exportResult.message,/尚不能迁移工作空间/);assert.equal(fs.existsSync(path.join(home,'exports')),false);
   const profile=exportProfile({primaryBotId:'import_brain',bots:[{...bots[0],id:'import_brain'}]}, {apiKey:'OWNED_UNUSED',baseUrl:'http://127.0.0.1:9/v1',model:'owned-space-model'}, {defaultHarness:'dsh',defaultProvider:{baseUrl:'http://127.0.0.1:9/v1',model:'owned-space-model'}});
   await app.evaluate(({dialog})=>{global.__orgOriginalDialog=dialog.showMessageBox;dialog.showMessageBox=async()=>({response:1,checkboxChecked:true});});
-  const importResult=await invoke('importMetaProfile',{json:profile});await app.evaluate(({dialog})=>{dialog.showMessageBox=global.__orgOriginalDialog;delete global.__orgOriginalDialog;});assert.equal(importResult.ok,false);assert.match(importResult.message,/已有工作空间/);assert.equal((await invoke('loadState')).primaryBotId,'brain');assert.deepEqual(fs.readFileSync(path.join(home,'bots.json')),before);record('identity changes and incomplete migration are refused before writing');
+  const importResult=await invoke('importMetaProfile',{json:profile});await app.evaluate(({dialog})=>{dialog.showMessageBox=global.__orgOriginalDialog;delete global.__orgOriginalDialog;});assert.equal(importResult.ok,false);assert.match(importResult.message,/已有工作空间/);assert.equal((await invoke('loadState')).primaryBotId,'brain');
+  const saved=JSON.parse(fs.readFileSync(path.join(home,'bots.json'),'utf8')),original=JSON.parse(before);
+  // state:changed restores a rejected optimistic edit in the actual renderer;
+  // its normal debounce may save unchanged data with a fresh Store timestamp.
+  assert(Number.isFinite(saved.savedAt)&&Number.isFinite(original.savedAt)&&saved.savedAt>=original.savedAt);
+  const {savedAt:savedClock,...savedData}=saved,{savedAt:originalClock,...originalData}=original;assert.deepEqual(savedData,originalData);record('identity changes and incomplete migration preserve all configuration fields');
 
   const selection={spaceId:a,botId:'worker',mode:'private'},beta={...selection,spaceId:b},group={...selection,mode:'group',botId:'brain'};
   let result=await invoke('orgWorkspaceMemory',{spaceId:a,botId:'worker',command:{type:'remember',record:{id:'mem_private',kind:'bot-space',text:'ALPHA_PRIVATE_MEMORY'}}});assert(!result.rejected,JSON.stringify(result));

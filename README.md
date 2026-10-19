@@ -8,7 +8,9 @@ OpenBot 是一个在本机运行的常驻 Bot 应用：**对话交办 → 授权
 
 支持 Mac 本机浏览器工作屏幕，以及显式启用的自建 Node 浏览器任务、屏幕预览和人工接管。Node 使用自己的模型、Harness、持久任务与审批记录；桌面不自动复制模型凭据。已在阿里云 Linux 上完成两 Bot 浏览器、Mac 接管、真实模型读屏汇总和断线恢复验收。见[执行机器](docs/execution-hosts.md)。
 
-当前本地开发版本 **0.10.0 预览**：DeepSeek Harness 成为 API Bot 的默认底座，Pi Agent 保留为显式辅助选项。每 Bot 独立 profile、插件与能力选择、工作目录和运行锁，沿用原生 Mac 界面与 [Meta Profile 配置迁移](docs/meta-profile.md)。接入与边界见 [DSH 底座](docs/dsh-runtime-integration.md)。自建 Node 的安装与连接见[连接云端](docs/cloud-onboarding.md)，已发布版本及下载以 [GitHub Releases](https://github.com/Harzva/openbot/releases) 为准。1.0.0 仍是后续正式版。
+当前本地开发版本 **0.10.1 预览**：DeepSeek Harness 成为 API Bot 的默认底座，Pi Agent 保留为显式辅助选项。每 Bot 独立 profile、插件与能力选择、工作目录和运行锁，沿用原生 Mac 界面与 [Meta Profile 配置迁移](docs/meta-profile.md)。接入与边界见 [DSH 底座](docs/dsh-runtime-integration.md)。自建 Node 的安装与连接见[连接云端](docs/cloud-onboarding.md)，已发布版本及下载以 [GitHub Releases](https://github.com/Harzva/openbot/releases) 为准。1.0.0 仍是后续正式版。
+
+本树还包含[组织空间文字候选](docs/org-workspaces-desktop.md)：设置中的独立入口、每空间群聊与私聊、显式分域记忆管理。它尚未安装；CLI、Computer Use、节点空间会话和完整组织配置迁移仍待接线，不与正式安装能力混同。
 
 桌面开发沿用已安装版对应的原生 UI，近期内核改进在这条主线上整合；不是用独立内核分支的旧界面替换安装版。原生界面资源和内联样式由 `npm run check:ui-baseline` 检查；它不替代实际交互和视觉验收。开发候选、已安装 App 和云端分别验收，同版本号不代表同一构建。
 
