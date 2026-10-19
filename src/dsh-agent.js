@@ -5,11 +5,34 @@ const os = require('os');
 const { createHash } = require('node:crypto');
 const { validBotId } = require('./persistence');
 const { resolveDshRuntimeModule } = require('./dsh-module');
+const { instanceIdOf, dshInstanceDirectory } = require('./task-instance');
 const { createToolPolicy, bounded, checkAbort, failure, normalizeReply, getTool, RISK } = require('./tools');
 
 const DSH_VERSION = '0.2.1-rc.2';
 const DSH_RUNTIME_VERSION = '0.6.0';
 const PROXY_TOOL = 'openbot_policy_execute';
+const profileInitializations = new Map();
+
+async function readOrCreateProfile(profiles, botId, rootDir, expectedWorkbench) {
+  const key = rootDir + '\0' + botId;
+  const initializing = profileInitializations.get(key);
+  if (initializing) { await initializing; return profiles.get(botId); }
+  try { return await profiles.get(botId); }
+  catch (error) {
+    const existing = profileInitializations.get(key);
+    if (existing) { await existing; return profiles.get(botId); }
+    if (error.code !== 'PROFILE_NOT_FOUND') throw error;
+    if (expectedWorkbench) throw failure('工作台所用的 BOT 环境已移除，请刷新后重新操作', 'DSH_WORKBENCH_STALE');
+    let pending = profileInitializations.get(key);
+    if (!pending) {
+      pending = profiles.configure({ botId, plugins: [] });
+      profileInitializations.set(key, pending);
+      pending.finally(() => { if (profileInitializations.get(key) === pending) profileInitializations.delete(key); }).catch(() => {});
+    }
+    await pending;
+    return profiles.get(botId);
+  }
+}
 
 function resolveBotId(options) {
   const ids = [options.botId, options.context && options.context.botId, options.bot && options.bot.id]
@@ -129,15 +152,38 @@ async function runDshAgent(options = {}, expectedWorkbench) {
   const runtime = await loadRuntime(options);
   checkAbort(options.signal);
   const profiles = new runtime.BotProfileStore({ rootDir, pluginCatalog: options.dshPluginCatalog || [] });
-  let profile;
-  try { profile = await profiles.get(botId); }
-  catch (error) {
-    if (error.code !== 'PROFILE_NOT_FOUND') throw error;
-    if (expectedWorkbench) throw failure('工作台所用的 BOT 环境已移除，请刷新后重新操作', 'DSH_WORKBENCH_STALE');
-    profile = await profiles.configure({ botId, plugins: [] });
+  const canonicalProfile = await readOrCreateProfile(profiles, botId, rootDir, expectedWorkbench);
+  const canonicalPlan = createTaskPlan(runtime, canonicalProfile, options);
+  // Reviewed workbench revisions contain canonical paths. Check them before
+  // deriving the instance revision, whose paths must necessarily differ.
+  assertExpectedWorkbench(expectedWorkbench, canonicalProfile, canonicalPlan);
+  if (options.dshExpectedProfileRevision !== undefined && options.dshExpectedProfileRevision !== canonicalProfile.revision) {
+    throw failure('BOT 配置已变化，请核对后重新执行', 'PROFILE_CHANGED');
   }
-  const harnessPlan = createTaskPlan(runtime, profile, options);
-  assertExpectedWorkbench(expectedWorkbench, profile, harnessPlan);
+  const ids = [options.instanceId, options.context?.instanceId].filter(value => value !== undefined);
+  if (ids.some(id => id !== ids[0]) || ids.length && options.context?.taskId !== undefined && options.context.taskId !== ids[0]) {
+    throw failure('任务执行实例归属无效', 'INVALID_TASK_INSTANCE');
+  }
+  const instanceId = ids.length ? instanceIdOf({ id: ids[0] }) : undefined;
+  if (instanceId && (!Array.isArray(options.allowedTools) || normalizedAllowedTools(options.allowedTools).length)) {
+    throw failure('独立执行实例当前仅支持无工具文字任务', 'DSH_INSTANCE_TEXT_ONLY');
+  }
+  let profile = canonicalProfile, harnessPlan = canonicalPlan;
+  if (instanceId) {
+    const instanceRoot = dshInstanceDirectory({ rootDir, instanceId, create: true });
+    const instanceProfiles = new runtime.BotProfileStore({ rootDir: instanceRoot, pluginCatalog: options.dshPluginCatalog || [] });
+    // Recompile only reviewed declarative configuration. No account homes,
+    // old logs, transcripts, or derived profile paths are copied.
+    profile = await instanceProfiles.configure({ botId, ...structuredClone(canonicalProfile.configuration) });
+    harnessPlan = createTaskPlan(runtime, profile, options);
+  }
+  const assertCanonicalCurrent = async () => {
+    checkAbort(options.signal);
+    if (!instanceId) return;
+    const current = await profiles.get(botId);
+    if (current.revision !== canonicalProfile.revision) throw failure('BOT 配置已变化，请核对后重新执行', 'PROFILE_CHANGED');
+    assertExpectedWorkbench(expectedWorkbench, current, createTaskPlan(runtime, current, options));
+  };
   const controller = new AbortController();
   const signal = options.signal ? AbortSignal.any([options.signal, controller.signal]) : controller.signal;
   const privateStrings = privatePluginStrings(profile);
@@ -208,10 +254,13 @@ async function runDshAgent(options = {}, expectedWorkbench) {
       await toolQueue;
       if (fatalError) throw fatalError;
       checkAbort(signal);
+      await assertCanonicalCurrent();
       initializePolicy(request.tools);
       if (batchOpen) { policy.finishBatch(); batchOpen = false; }
       if (policy.stop !== 'done') return { content: policy.text || '本轮执行已停止。', tool_calls: [] };
       await policy.beforeModel();
+      await assertCanonicalCurrent();
+      checkAbort(signal);
       const response = await bounded(childSignal => options.callModel({
         messages: policy.messages.slice(), tools: policy.schemas, signal: childSignal
       }), request.signal || signal, policy.modelTimeoutMs, '模型调用');
@@ -236,6 +285,7 @@ async function runDshAgent(options = {}, expectedWorkbench) {
       try {
         if (fatalError) throw fatalError;
         checkAbort(signal);
+        await assertCanonicalCurrent();
         if (policy.stop !== 'done') return { content: '本轮执行已停止，未执行后续操作。', isError: true };
         const original = originalCalls.get(request.id);
         if (request.name !== PROXY_TOOL || !original) throw failure('DSH 工具调用上下文已失效', 'DSH_TOOL_CONTEXT_INVALID');
@@ -253,6 +303,7 @@ async function runDshAgent(options = {}, expectedWorkbench) {
   });
 
   try {
+    await assertCanonicalCurrent();
     const latestUser = [...(options.messages || [])].reverse().find(message => message.role === 'user');
     const prompt = typeof latestUser?.content === 'string' ? latestUser.content : '执行当前 OpenBot 用户任务。';
     const result = await runtime.runDshProfile({ profile, harnessPlan, prompt, signal, callModel, executeTool, nodeExecutable: options.dshNodeExecutable,
@@ -262,9 +313,11 @@ async function runDshAgent(options = {}, expectedWorkbench) {
     await toolQueue;
     if (fatalError) throw fatalError;
     checkAbort(signal);
+    await assertCanonicalCurrent();
     if (!policy) throw failure('DSH 未启动模型调度', 'DSH_MODEL_NOT_STARTED');
     if (batchOpen) policy.finishBatch();
     return { ...policy.finish(), dsh: { sessionId: result.sessionId, profileRevision: result.profileRevision,
+      ...(instanceId ? { instanceId, canonicalProfileRevision: canonicalProfile.revision, instanceProfileRevision: profile.revision } : {}),
       capabilities: capabilityInventory(profile, harnessPlan.allowedTools, harnessPlan.capabilities), harnessPlan: publicHarnessPlan(profile, harnessPlan),
       workbench: workbenchSnapshot(harnessPlan), modelCalls: result.modelCalls, toolCalls: result.toolCalls, pluginCalls: result.pluginCalls } };
   } catch (error) {

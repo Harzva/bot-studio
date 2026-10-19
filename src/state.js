@@ -1,4 +1,5 @@
 'use strict';
+const { normalizeTags } = require('./bot-scope');
 
 // Permission edits have an independent version so an old renderer snapshot
 // cannot undo an approved change. Container grants belong to main-process
@@ -25,7 +26,7 @@ function mergeTaskResults(incoming, current) {
   const previous = new Map(((current && current.bots) || []).map((b) => [b.id, b]));
   return { ...incoming, bots: incoming.bots.map((bot) => {
     const old = previous.get(bot.id);
-    if (!old) return { ...bot, ...mergePermissions(bot) };
+    if (!old) return { ...bot, ...(Object.hasOwn(bot, 'tags') ? { tags: normalizeTags(bot.tags) } : {}), ...mergePermissions(bot) };
     // Only main-process tools edit these fields. Presence matters: an explicit
     // empty value must survive a stale snapshot just like a nonempty value.
     const identity = {};
@@ -52,7 +53,9 @@ function mergeTaskResults(incoming, current) {
       if (!journalKeys.has(String(j.ts) + ':' + j.text)) memory.journal.push(j);
     });
     memory.journal = memory.journal.slice(-30);
-    return { ...bot, ...identity, ...mergePermissions(bot, old), messages, files, memory };
+    return { ...bot, ...identity,
+      ...(Object.hasOwn(bot, 'tags') || Object.hasOwn(old, 'tags') ? { tags: normalizeTags(Object.hasOwn(bot, 'tags') ? bot.tags : old.tags) } : {}),
+      ...mergePermissions(bot, old), messages, files, memory };
   }) };
 }
 

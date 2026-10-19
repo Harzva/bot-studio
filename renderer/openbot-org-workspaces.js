@@ -32,6 +32,17 @@
   var chartController = null;
   var dom = Object.create(null);
   var unsubscribe = null;
+  // The scoped conversation surface can temporarily leave the modal and live
+  // inside the main chat column.  Keep one DOM owner so drafts, run epochs and
+  // the existing scoped bridge calls are shared by both presentations.
+  var inlineMounted = false;
+  var inlineHost = null;
+  var inlineRoot = null;
+  var inlineSpaceSelect = null;
+  var inlineSelectionRequired = false;
+  var inlineResume = null;
+  var onStateChange = null;
+  var onSelectionChange = null;
 
   function el(tag, className, text){
     var node = document.createElement(tag);
@@ -75,10 +86,12 @@
     });
   }
   function setStatus(text, tone){
-    if (!dom.status) return;
-    dom.status.textContent = text ? String(text) : '';
-    if (tone) dom.status.dataset.tone = tone;
-    else dom.status.removeAttribute('data-tone');
+    [dom.status,dom.inlineStatus].forEach(function(target){
+      if (!target) return;
+      target.textContent = text ? String(text) : '';
+      if (tone) target.dataset.tone = tone;
+      else target.removeAttribute('data-tone');
+    });
   }
   function botById(id){
     var key = idFor(id);
@@ -92,7 +105,9 @@
   }
   function normalizeState(value){
     value = value && typeof value === 'object' ? value : {};
-    var next = { revision:Number.isSafeInteger(value.revision) ? value.revision : 0, primaryBotId:idFor(value.primaryBotId), bots:[], spaces:[] };
+    var next = { revision:Number.isSafeInteger(value.revision) ? value.revision : 0,
+      organizationRevision:Number.isSafeInteger(value.organizationRevision) ? value.organizationRevision : 0,
+      primaryBotId:idFor(value.primaryBotId), bots:[], spaces:[], organization:null };
     (Array.isArray(value.bots) ? value.bots : []).forEach(function(raw){
       if (!raw || typeof raw !== 'object' || !raw.id) return;
       var item = {
@@ -100,6 +115,13 @@
         color:safeColor(raw.color), model:safeText(raw.model), harness:safeText(raw.harness)
       };
       if (raw.unsupportedReason) item.unsupportedReason = safeText(raw.unsupportedReason);
+      // Keep the optional field absent for legacy Bot records. The renderer
+      // may normalize tags for display, but must not make an old object look
+      // persisted with an empty tags array.
+      if (Object.prototype.hasOwnProperty.call(raw,'tags')){
+        if (root.OpenBotScope && typeof root.OpenBotScope.normalizeTags === 'function') item.tags = root.OpenBotScope.normalizeTags(raw.tags);
+        else item.tags = Array.isArray(raw.tags) ? raw.tags.slice() : [];
+      }
       if (next.bots.some(function(bot){ return bot.id === item.id; })) return;
       next.bots.push(item);
     });
@@ -110,9 +132,16 @@
       if (!members.length || members.indexOf(leader) < 0) return;
       next.spaces.push({
         id:idFor(raw.id), name:safeText(raw.name, '未命名空间'), leaderBotId:leader,
-        memberBotIds:members, groupConversationId:idFor(raw.groupConversationId)
+        memberBotIds:members, groupConversationId:idFor(raw.groupConversationId), tags:Array.isArray(raw.tags) ? raw.tags.slice() : []
       });
     });
+    var suppliedOrganization = value.organization && typeof value.organization === 'object' ? value.organization : null;
+    next.organization = {
+      primaryBotId:next.primaryBotId,
+      botIds:next.bots.map(function(bot){ return bot.id; }),
+      spaces:next.spaces
+    };
+    if (suppliedOrganization && Array.isArray(suppliedOrganization.spaces)) next.organization.spaces = next.spaces;
     return next;
   }
   function botByIdFrom(list, id){
@@ -301,34 +330,61 @@
     var main = el('main','org-workspaces-main'); main.id='org-workspaces-main';
     layout.append(aside,main);
     win.append(header,status,layout); overlay.appendChild(win); document.body.appendChild(overlay);
-    dom.overlay=overlay;dom.window=win;dom.status=status;dom.spaceList=spaceList;dom.main=main;dom.close=close;dom.newButton=newButton;dom.viewSwitch=viewSwitch;
+    dom.overlay=overlay;dom.window=win;dom.status=status;dom.spaceList=spaceList;dom.main=main;dom.layout=layout;dom.close=close;dom.newButton=newButton;dom.viewSwitch=viewSwitch;
     syncViewSwitch();
     close.addEventListener('click',closeDialog);
     newButton.addEventListener('click',function(){ showCreate=true; renderMain(); focusCreateName(); });
     overlay.addEventListener('click',function(event){ if (event.target === overlay) closeDialog(); });
   }
   function renderSpaces(){
-    if (!dom.spaceList) return;
-    dom.spaceList.replaceChildren();
-    if (!model.spaces.length){
-      dom.spaceList.appendChild(el('p','org-workspaces-muted','还没有空间'));
-      return;
+    if (dom.spaceList){
+      dom.spaceList.replaceChildren();
+      if (!model.spaces.length) dom.spaceList.appendChild(el('p','org-workspaces-muted','还没有空间'));
+      else model.spaces.forEach(function(space){
+        var item = button('','org-workspaces-space-item'); item.dataset.spaceId=space.id; item.setAttribute('aria-current',String(space.id === current.spaceId));
+        item.appendChild(avatarFor(botById(space.leaderBotId),'mini'));
+        var copy=el('span','org-workspaces-space-copy'); copy.appendChild(el('span','org-workspaces-space-name',space.name)); copy.appendChild(el('span','org-workspaces-space-meta','负责人 · '+leaderName(space))); item.appendChild(copy);
+        item.appendChild(el('span','org-workspaces-count',String(space.memberBotIds.length)));
+        item.addEventListener('click',function(){ selectSpace(space.id); });
+        dom.spaceList.appendChild(item);
+      });
     }
-    model.spaces.forEach(function(space){
-      var item = button('','org-workspaces-space-item'); item.dataset.spaceId=space.id; item.setAttribute('aria-current',String(space.id === current.spaceId));
-      item.appendChild(avatarFor(botById(space.leaderBotId),'mini'));
-      var copy=el('span','org-workspaces-space-copy'); copy.appendChild(el('span','org-workspaces-space-name',space.name)); copy.appendChild(el('span','org-workspaces-space-meta','负责人 · '+leaderName(space))); item.appendChild(copy);
-      item.appendChild(el('span','org-workspaces-count',String(space.memberBotIds.length)));
-      item.addEventListener('click',function(){ selectSpace(space.id); });
-      dom.spaceList.appendChild(item);
-    });
+    renderInlineSpaceSelect();
   }
   function ensureCurrent(){
     if (!model.spaces.length){ current.spaceId=''; current.botId=''; return; }
     var space=currentSpace();
-    if (!space){ space=model.spaces[0]; current.spaceId=space.id; current.botId=space.leaderBotId; current.mode='group'; }
+    if (!space){
+      if (inlineMounted && inlineSelectionRequired){ current.spaceId=''; current.botId=''; return; }
+      space=model.spaces[0]; current.spaceId=space.id; current.botId=space.leaderBotId; current.mode='group';
+    }
     if (space.memberBotIds.indexOf(current.botId)<0) current.botId=space.leaderBotId;
     if (current.mode!=='private' && current.mode!=='group') current.mode='group';
+  }
+  function renderInlineSpaceSelect(){
+    if (!inlineSpaceSelect) return;
+    inlineSpaceSelect.replaceChildren();
+    if (!model.spaces.length){
+      var empty=el('option','','没有可用空间'); empty.value=''; inlineSpaceSelect.appendChild(empty);
+      inlineSpaceSelect.value=''; inlineSpaceSelect.disabled=true;
+    } else {
+      model.spaces.forEach(function(space){
+        var option=el('option','',space.name+' · '+space.memberBotIds.length+' 个 Bot'); option.value=space.id; inlineSpaceSelect.appendChild(option);
+      });
+      inlineSpaceSelect.disabled=false; inlineSpaceSelect.value=current.spaceId || '';
+    }
+    if (inlineRoot){
+      var count=inlineRoot.querySelector('.org-workspaces-inline-count');
+      if (count) count.textContent=currentSpace() ? currentSpace().memberBotIds.length+' 个 Bot' : '请选择一个空间';
+    }
+  }
+  function renderInlineEmpty(){
+    dom.main.replaceChildren();
+    var panel=el('section','org-workspaces-inline-empty');
+    panel.appendChild(el('h2','org-workspaces-empty-title',model.spaces.length?'选择一个空间':'还没有可用空间'));
+    panel.appendChild(el('p','org-workspaces-empty-note',model.spaces.length?'空间模式只显示所选空间的实际成员。请选择上方空间后开始这个空间的对话。':'当前没有空间成员范围；请先在工作空间中创建空间。'));
+    if (model.error) panel.appendChild(el('p','org-workspaces-error',model.error));
+    dom.main.appendChild(panel);
   }
   function renderMain(){
     var active = document.activeElement;
@@ -340,6 +396,12 @@
     dom.main.replaceChildren();
     if (view === 'chart' && !showCreate){
       renderChartView();
+      return;
+    }
+    if (inlineMounted){
+      if (view === 'chart'){ renderChartView(); return; }
+      if (!currentSpace()){ renderInlineEmpty(); return; }
+      renderConversation(false);
       return;
     }
     if (showCreate || !model.spaces.length){
@@ -497,13 +559,23 @@
     }).catch(function(error){setStatus('记忆更新失败：'+safeText(error && error.message,error),'error');});
   }
   function selectSpace(id){
-    var space=spaceById(id);if(!space)return;rememberComposer();view='chat';syncViewSwitch();current={spaceId:space.id,botId:space.leaderBotId,mode:'group'};pane=null;showCreate=false;viewEpoch++;renderSpaces();renderConversation(true);loadCurrentView(lifeEpoch);
+    var space=spaceById(id);if(!space)return;rememberComposer();view='chat';syncViewSwitch();current={spaceId:space.id,botId:space.leaderBotId,mode:'group'};pane=null;showCreate=false;viewEpoch++;renderSpaces();renderMain();notifySelection();loadCurrentView(lifeEpoch);
+  }
+  function clearSelection(){
+    // An empty or invalid persisted space must clear the old pane before the
+    // host can render again. Keep its draft keyed to the old conversation,
+    // but make every send/stop path fail closed against that old scope.
+    rememberComposer();view='chat';syncViewSwitch();current={spaceId:'',botId:'',mode:'group'};pane=null;showCreate=false;viewEpoch++;renderSpaces();renderMain();notifySelection();
   }
   function selectBot(id){
-    var space=currentSpace();if(!space||space.memberBotIds.indexOf(id)<0)return;rememberComposer();current.botId=id;pane=null;viewEpoch++;renderSpaces();renderConversation(true);loadCurrentView(lifeEpoch);
+    var space=currentSpace();if(!space||space.memberBotIds.indexOf(id)<0)return;rememberComposer();current.botId=id;pane=null;viewEpoch++;renderSpaces();renderMain();notifySelection();loadCurrentView(lifeEpoch);
   }
   function selectMode(mode){
-    if(mode!=='group'&&mode!=='private')return;rememberComposer();current.mode=mode;pane=null;viewEpoch++;renderConversation(true);loadCurrentView(lifeEpoch);
+    if(mode!=='group'&&mode!=='private')return;rememberComposer();current.mode=mode;pane=null;viewEpoch++;renderMain();notifySelection();loadCurrentView(lifeEpoch);
+  }
+  function notifySelection(){
+    if(typeof onSelectionChange!=='function')return;
+    try{onSelectionChange({spaceId:current.spaceId,botId:current.botId,mode:current.mode});}catch(_){ }
   }
   function loadCurrentView(ticket){
     if(!open || ticket!==lifeEpoch || !current.spaceId)return Promise.resolve();
@@ -515,9 +587,18 @@
     }).catch(function(error){if(!open||ticket!==lifeEpoch||viewTicket!==viewEpoch)return;pane=null;setStatus('读取会话失败：'+safeText(error && error.message,error),'error');if(view==='chat')renderConversation(false);else renderMain();});
   }
   function loadState(){
-    if(!open)return Promise.resolve();var ticket=lifeEpoch,stateTicket=++stateEpoch,hadSpaces=model.spaces.length>0;stateBusy=true;setStatus('正在读取工作空间…');
+    if(!open)return Promise.resolve();var ticket=lifeEpoch,stateTicket=++stateEpoch,hadSpaces=model.spaces.length>0,requestedSpaceId=current.spaceId;stateBusy=true;setStatus('正在读取工作空间…');
     return apiCall('orgWorkspaceState').then(function(value){
-      if(!open||ticket!==lifeEpoch||stateTicket!==stateEpoch)return value;model=normalizeState(value);ensureCurrent();stateBusy=false;renderSpaces();
+      if(!open||ticket!==lifeEpoch||stateTicket!==stateEpoch)return value;model=normalizeState(value);
+      if(inlineMounted && inlineSelectionRequired) current.spaceId=requestedSpaceId || '';
+      ensureCurrent();stateBusy=false;renderSpaces();
+      if(typeof onStateChange==='function'){try{onStateChange(model);}catch(_){ }}
+      // A persisted space can disappear while its mode remains selected. The
+      // inline host must stay on its explicit empty state; the modal's create
+      // form is only appropriate when the user deliberately manages spaces.
+      if(inlineMounted && inlineSelectionRequired && !currentSpace()){
+        showCreate=false;renderMain();setStatus(model.spaces.length?'请选择一个空间。':'当前没有可用空间。');return value;
+      }
       // An organization refresh can update the chart in place. The chart
       // controller preserves selected identity, scroll and node focus; a full
       // workspace render would unnecessarily discard that browsing context.
@@ -552,11 +633,76 @@
   function stopRun(){
     var key=conversationKey(),run=activeRun();if(!run)return;var ticket=lifeEpoch;dom.stop.disabled=true;setStatus('正在停止…');apiCall('orgWorkspaceStop',{runId:run.runId}).then(function(){delete activeRuns[key];setStatus('已请求停止这条执行。','ok');return loadCurrentView(ticket);}).catch(function(error){setStatus('停止失败：'+safeText(error && error.message,error),'error');}).then(updateComposerControls);
   }
+  function createInlineSurface(host){
+    inlineRoot=el('div','org-workspaces-inline'); inlineRoot.id='org-workspaces-inline';
+    var bar=el('div','org-workspaces-inline-bar');
+    var copy=el('div','org-workspaces-inline-copy');
+    copy.appendChild(el('span','org-workspaces-inline-kicker','空间模式'));
+    copy.appendChild(el('span','org-workspaces-inline-count','请选择一个空间'));
+    var select=el('select'); select.id='org-workspaces-inline-space'; select.setAttribute('aria-label','选择空间');
+    select.addEventListener('change',function(){selectSpace(select.value);});
+    var status=el('span','org-workspaces-inline-status'); status.id='org-workspaces-inline-status'; status.setAttribute('role','status'); status.setAttribute('aria-live','polite');
+    bar.append(copy,select,status); inlineRoot.append(bar,dom.main); host.appendChild(inlineRoot); inlineSpaceSelect=select; dom.inlineStatus=status; renderInlineSpaceSelect();
+  }
+  function mountInline(options){
+    if(!initialized || !options || !options.host)return false;
+    if(inlineMounted){
+      var hasSpaceId=Object.prototype.hasOwnProperty.call(options,'spaceId');
+      if(hasSpaceId && String(options.spaceId || '')!==current.spaceId){
+        var requestedSpaceId=String(options.spaceId || '');
+        if(requestedSpaceId && spaceById(requestedSpaceId)) selectSpace(requestedSpaceId);
+        else clearSelection();
+      } else if(options.botId && options.botId!==current.botId) selectBot(options.botId);
+      return true;
+    }
+    if(open) closeDialog();
+    focusBefore=document.activeElement;
+    onStateChange=typeof options.onStateChange==='function'?options.onStateChange:onStateChange;
+    onSelectionChange=typeof options.onSelectionChange==='function'?options.onSelectionChange:onSelectionChange;
+    inlineMounted=true; inlineHost=options.host; inlineSelectionRequired=options.requireSpace!==false;
+    view='chat'; syncViewSwitch(); open=true; lifeEpoch++; viewEpoch++; stateEpoch++; showCreate=false; pane=null; memoryUi={open:false,editor:null,access:null};
+    current={spaceId:idFor(options.spaceId),botId:idFor(options.botId),mode:options.mode==='private'?'private':'group'};
+    createInlineSurface(inlineHost); renderSpaces(); renderMain(); loadState();
+    return true;
+  }
+  function unmountInline(options){
+    options=options||{};
+    if(!inlineMounted)return false;
+    rememberComposer();
+    if(inlineRoot && inlineRoot.parentNode) inlineRoot.parentNode.removeChild(inlineRoot);
+    if(dom.layout && dom.main && dom.main.parentNode!==dom.layout) dom.layout.appendChild(dom.main);
+    inlineMounted=false; inlineHost=null; inlineRoot=null; inlineSpaceSelect=null; inlineSelectionRequired=false; dom.inlineStatus=null;
+    open=false; lifeEpoch++; viewEpoch++; stateEpoch++; destroyChart(); pane=null; setStatus('');
+    if(!options.keepSession)inlineResume=null;
+    return true;
+  }
+  function addMember(spaceId,botId){
+    var ticket=lifeEpoch;
+    return apiCall('orgWorkspaceAddMember',{spaceId:idFor(spaceId),botId:idFor(botId),expectedOrganizationRevision:model.organizationRevision}).then(function(next){
+      if(!open||ticket!==lifeEpoch)return next;
+      model=normalizeState(next);ensureCurrent();renderSpaces();renderMain();if(typeof onStateChange==='function'){try{onStateChange(model);}catch(_){ }};notifySelection();return next;
+    });
+  }
+  function refreshSnapshot(){
+    return apiCall('orgWorkspaceState').then(function(value){
+      model=normalizeState(value); if(typeof onStateChange==='function'){try{onStateChange(model);}catch(_){ }} return model;
+    });
+  }
   function openDialog(options){
-    if(!initialized)return;focusBefore=document.activeElement;view=options&&options.view==='graph'?'chart':'chat';syncViewSwitch();open=true;lifeEpoch++;showCreate=false;pane=null;memoryUi={open:false,editor:null,access:null};dom.overlay.hidden=false;dom.overlay.setAttribute('aria-hidden','false');renderSpaces();renderMain();loadState();setTimeout(function(){if(dom.close)dom.close.focus();},0);
+    if(!initialized)return;
+    if(inlineMounted){
+      inlineResume={host:inlineHost,spaceId:current.spaceId,botId:current.botId,mode:current.mode,requireSpace:inlineSelectionRequired,onStateChange:onStateChange,onSelectionChange:onSelectionChange};
+      unmountInline({keepSession:true});
+      // Keep the main-window scope frozen while the modal temporarily browses
+      // another space. mountInline(resume) restores the callback on close.
+      onSelectionChange=null;
+    }
+    focusBefore=document.activeElement;view=options&&options.view==='graph'?'chart':'chat';syncViewSwitch();open=true;lifeEpoch++;showCreate=false;pane=null;memoryUi={open:false,editor:null,access:null};dom.overlay.hidden=false;dom.overlay.setAttribute('aria-hidden','false');renderSpaces();renderMain();loadState();setTimeout(function(){if(dom.close)dom.close.focus();},0);
   }
   function closeDialog(){
+    if(inlineMounted){unmountInline();return;}
     if(!open)return;rememberComposer();open=false;lifeEpoch++;viewEpoch++;stateEpoch++;destroyChart();dom.overlay.hidden=true;dom.overlay.setAttribute('aria-hidden','true');setStatus('');var entry=document.getElementById('org-workspaces-open');var target=(focusBefore&&focusBefore.isConnected?focusBefore:null)||(entry&&entry.isConnected?entry:null);if(target&&typeof target.focus==='function')target.focus();focusBefore=null;
+    if(inlineResume){var resume=inlineResume;inlineResume=null;mountInline(resume);}
   }
   function handleChanged(){
     if(!open)return;if(composing){refreshQueued=true;return;}rememberComposer();loadState();
@@ -566,9 +712,13 @@
     var config=options&&options.bridge!==undefined?options:null;
     bridge=config?config.bridge:(options||root.grokbot||null);
     onOpenBot=config&&typeof config.onOpenBot==='function'?config.onOpenBot:null;
-    createModal();var entry=document.getElementById('org-workspaces-open');if(entry)entry.addEventListener('click',openDialog);document.addEventListener('keydown',function(event){if(!open)return;if(event.key==='Escape'){event.preventDefault();event.stopImmediatePropagation();closeDialog();}});
+    onStateChange=config&&typeof config.onStateChange==='function'?config.onStateChange:onStateChange;
+    onSelectionChange=config&&typeof config.onSelectionChange==='function'?config.onSelectionChange:onSelectionChange;
+    createModal();var entry=document.getElementById('org-workspaces-open');if(entry)entry.addEventListener('click',openDialog);document.addEventListener('keydown',function(event){if(!open||inlineMounted)return;if(event.key==='Escape'){event.preventDefault();event.stopImmediatePropagation();closeDialog();}});
     if(bridge&&typeof bridge.onOrgWorkspaceChanged==='function'){try{unsubscribe=bridge.onOrgWorkspaceChanged(handleChanged);}catch(_){unsubscribe=null;}}
     return root.OpenBotOrgWorkspaces;
   }
-  root.OpenBotOrgWorkspaces={init:init,open:openDialog,close:closeDialog};
+  root.OpenBotOrgWorkspaces={init:init,open:openDialog,close:closeDialog,mountInline:mountInline,unmountInline:unmountInline,
+    select:function(options){options=options||{};if(Object.prototype.hasOwnProperty.call(options,'spaceId')&&String(options.spaceId||'')!==current.spaceId){var requestedSpaceId=String(options.spaceId||'');if(requestedSpaceId&&spaceById(requestedSpaceId))selectSpace(requestedSpaceId);else clearSelection();}else if(options.botId&&options.botId!==current.botId)selectBot(options.botId);if(options.mode)selectMode(options.mode);},
+    addMember:addMember,refresh:refreshSnapshot,getSnapshot:function(){return JSON.parse(JSON.stringify(model));},getSelection:function(){return {spaceId:current.spaceId,botId:current.botId,mode:current.mode};}};
 })(window);

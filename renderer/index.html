@@ -653,6 +653,13 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
 .org-row-title{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .org-row-sub{font-size:11px;color:var(--text-3);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .org-row-status{font-size:11px;color:var(--text-3);white-space:nowrap}
+.org-bot-row{min-height:52px}
+.org-bot-open{display:flex;align-items:center;gap:9px;min-width:0;flex:1;border:0;background:transparent;color:inherit;text-align:left;font:inherit;cursor:pointer;padding:0}
+.org-bot-open:hover .org-row-title{color:var(--accent)}
+.org-space-join{border:1px solid rgba(91,140,255,.32);background:transparent;color:var(--accent);border-radius:6px;padding:4px 7px;cursor:pointer;font:inherit;font-size:11px;white-space:nowrap}
+.org-space-join:hover{background:var(--accent-soft)}
+.org-space-join:disabled{opacity:.55;cursor:wait}
+.org-space-admin-note{margin:0 0 8px}
 .org-task-row{align-items:flex-start}
 .org-task-owner{color:var(--text-2)}
 .org-task-summary{font-size:11px;color:var(--text-2);line-height:1.45;margin-top:5px;white-space:normal;word-break:break-word}
@@ -1218,6 +1225,7 @@ node integrations/channels/feishu.mjs run</code></pre>
 <script src="org-chart-model.js"></script>
 <script src="openbot-org-chart.js"></script>
 <script src="openbot-org-workspaces.js"></script>
+<script src="../src/bot-scope.js"></script>
 
 <script>
 (function(){
@@ -1248,8 +1256,17 @@ function modelContextOptions(bot){
 var bridge = window.grokbot || null;
 if (bridge) document.getElementById('browser-demo-note').hidden = true;
 
-var state = { agentWorkspaceRevision:0, bots:[], activeId:null, primaryBotId:null, orgPreviousActiveId:null, configOpen:false, orgMinimal:false, showProgress:true, showToolDetails:false, showBotInteractions:true, chatHistorySide:'left', companionMode:'natural', modalColor:COLORS[0], modalAvatar:'orbit', view:'chat', boardLayout:'grid', boardDrafts:{}, shared:{files:[],skills:[]} };
+var state = { agentWorkspaceRevision:0, bots:[], activeId:null, primaryBotId:null, orgPreviousActiveId:null, configOpen:false, orgMinimal:false, botMode:'all', activeSpaceId:'', showProgress:true, showToolDetails:false, showBotInteractions:true, chatHistorySide:'left', companionMode:'natural', modalColor:COLORS[0], modalAvatar:'orbit', view:'chat', boardLayout:'grid', boardDrafts:{}, shared:{files:[],skills:[]} };
+var orgWorkspaceSnapshot = { revision:0, organizationRevision:0, primaryBotId:null, bots:[], spaces:[], organization:{primaryBotId:null,botIds:[],spaces:[]} };
+// A persisted space Bot cannot be validated until the explicit organization
+// snapshot arrives. Keep that candidate out of the global chat while the
+// inline surface loads, then accept it only if the snapshot still includes it.
+var pendingSpaceBotId = null;
 var moreMenuOpen = false;
+// A space snapshot may arrive after the picker was closed or the mode was
+// changed. Keep that late reply from reopening a stale menu or stealing focus.
+var spaceModePickerEpoch = 0;
+var spaceModePickerOpenIntent = false;
 var cfg = { hasKey:false, apiKeyMasked:'', baseUrl:'https://api.x.ai/v1', source:'none', summaryModel:'grok-3-mini', profiles:[], activeProfileId:'' };
 var chStatus = {};   // botId -> 主进程回报的渠道运行状态
 var tgAccess = {};   // botId -> 主进程保存的 Telegram Chat ID 白名单
@@ -1317,8 +1334,10 @@ function refreshBoardScreens(){
 
 function presenceFor(botId){
   return window.OpenBotPresence.summarize(botId, {
-    tasks:taskCache || [], pending:pendingFor(botId),
-    approvals:toolApprovalsByBot[botId] || [], outcome:presenceOutcomes[botId]
+    tasks:state.botMode === 'space' ? [] : (taskCache || []),
+    pending:state.botMode === 'space' ? null : pendingFor(botId),
+    approvals:state.botMode === 'space' ? [] : (toolApprovalsByBot[botId] || []),
+    outcome:state.botMode === 'space' ? null : presenceOutcomes[botId]
   });
 }
 var companionReactions = Object.create(null);
@@ -1418,7 +1437,7 @@ function resetCompanionPointer(event){
 
 function refreshPresence(){
   if (!window.OpenBotPresence || document.hidden) return;
-  refreshBoard();
+  if (state.botMode !== 'space') refreshBoard();
   refreshCompanion();
   Array.prototype.forEach.call(document.querySelectorAll('#bot-list .bot-item, #bot-header'), function(el){
     var id = el.dataset.id || state.activeId;
@@ -1489,6 +1508,70 @@ function botById(id){
   for (var i=0;i<state.bots.length;i++){ if (state.bots[i].id===id) return state.bots[i]; }
   return null;
 }
+function organizationSnapshot(){
+  var cached = orgWorkspaceSnapshot && typeof orgWorkspaceSnapshot === 'object' ? orgWorkspaceSnapshot : null;
+  if (cached && Array.isArray(cached.spaces)) return cached.organization || cached;
+  return {primaryBotId:state.primaryBotId,botIds:state.bots.map(function(bot){return bot.id;}),spaces:[]};
+}
+function botScopeProjection(){
+  var mode = ['all','jarvis','space'].indexOf(state.botMode) >= 0 ? state.botMode : (state.orgMinimal === true ? 'jarvis' : 'all');
+  if (window.OpenBotScope && typeof window.OpenBotScope.project === 'function'){
+    return window.OpenBotScope.project({bots:state.bots,primaryBotId:state.primaryBotId,activeId:state.activeId,botMode:mode,activeSpaceId:state.activeSpaceId,organization:organizationSnapshot()});
+  }
+  if (mode === 'space') return {mode:'space',space:null,visibleBotIds:[],activeBotId:null};
+  return {mode:mode,space:null,visibleBotIds:mode==='jarvis'?(state.primaryBotId?[state.primaryBotId]:[]):state.bots.map(function(bot){return bot.id;}),activeBotId:state.activeId || state.primaryBotId};
+}
+function activeSpace(){
+  var projection = botScopeProjection();
+  return projection && projection.mode === 'space' ? projection.space : null;
+}
+function spaceLabel(){
+  var space = activeSpace();
+  return space ? space.name : '未选择空间';
+}
+function botTagsFor(bot){
+  if (!bot) return [];
+  if (window.OpenBotScope && typeof window.OpenBotScope.tagsForBot === 'function') return window.OpenBotScope.tagsForBot(bot,organizationSnapshot());
+  return Array.isArray(bot.tags) ? bot.tags : [];
+}
+function syncModeFields(){
+  state.botMode = ['all','jarvis','space'].indexOf(state.botMode) >= 0 ? state.botMode : (state.orgMinimal === true ? 'jarvis' : 'all');
+  state.orgMinimal = state.botMode === 'jarvis';
+}
+function setBotMode(mode, options){
+  options = options || {};
+  var next = ['all','jarvis','space'].indexOf(mode) >= 0 ? mode : 'all';
+  var previous = state.botMode;
+  syncModeFields();
+  if (next === previous && !(next === 'space' && options.spaceId && options.spaceId !== state.activeSpaceId)){
+    if (next === 'jarvis') normalizeJarvisView();
+    else if (next === 'space') state.view = 'chat';
+    renderAll();
+    return;
+  }
+  if (next === 'jarvis'){
+    var current = activeBot();
+    if (current && current.id !== state.primaryBotId) jarvisReturnBotId = current.id;
+    state.orgPreviousActiveId = jarvisReturnBotId && botById(jarvisReturnBotId) ? jarvisReturnBotId : null;
+    state.botMode = 'jarvis'; state.orgMinimal = true; normalizeJarvisView(); jarvisOrgTasksLoaded = false;
+  } else if (next === 'space'){
+    if (options.spaceId !== undefined) state.activeSpaceId = String(options.spaceId || '');
+    state.botMode = 'space'; state.orgMinimal = false; state.view = 'chat'; state.configOpen = false;
+    var contextMask = $('#ctx-mask');
+    if (contextMask) contextMask.classList.add('hidden');
+    var projection = botScopeProjection();
+    state.activeId = projection.activeBotId || null;
+  } else {
+    state.botMode = 'all'; state.orgMinimal = false;
+    var restoreId = options.restore === false ? null : (jarvisReturnBotId || state.orgPreviousActiveId);
+    jarvisReturnBotId = null; state.orgPreviousActiveId = null;
+    if (restoreId && botById(restoreId)) state.activeId = restoreId;
+    else if (!botById(state.activeId) && state.bots.length) state.activeId = state.bots[0].id;
+  }
+  save(); renderAll();
+  if (next === 'jarvis' && bridge && bridge.listTasks && !jarvisOrgTasksLoaded){ jarvisOrgTasksLoaded = true; loadOrgTasks(); }
+  if (next === 'jarvis' && options.openDrawer) openOrgDrawer();
+}
 function jarvisPrimary(){
   var primary = botById(state.primaryBotId);
   if (primary) return primary;
@@ -1542,34 +1625,8 @@ function normalizeJarvisView(){
 }
 function setJarvisMode(enabled, options){
   options = options || {};
-  var next = !!enabled;
-  var was = state.orgMinimal === true;
-  if (next === was){
-    if (next) normalizeJarvisView();
-    return;
-  }
-  if (next){
-    var current = activeBot();
-    if (current) jarvisReturnBotId = current.id;
-    state.orgMinimal = true;
-    state.orgPreviousActiveId = jarvisReturnBotId && botById(jarvisReturnBotId) ? jarvisReturnBotId : null;
-    normalizeJarvisView();
-    jarvisOrgTasksLoaded = false;
-  } else {
-    state.orgMinimal = false;
-    var restoreId = options.restore === false ? null : (jarvisReturnBotId || state.orgPreviousActiveId);
-    jarvisReturnBotId = null;
-    state.orgPreviousActiveId = null;
-    if (restoreId && botById(restoreId)) state.activeId = restoreId;
-    else if (!botById(state.activeId) && jarvisPrimary()) state.activeId = state.primaryBotId;
-  }
-  save();
-  renderAll();
-  if (next && bridge && bridge.listTasks && !jarvisOrgTasksLoaded){
-    jarvisOrgTasksLoaded = true;
-    loadOrgTasks();
-  }
-  if (next && options.openDrawer) openOrgDrawer();
+  if (enabled) setBotMode('jarvis', options);
+  else setBotMode('all', options);
 }
 function chCount(b){
   var n=0;
@@ -1964,6 +2021,7 @@ function normalizeBot(b){
   if (!Array.isArray(b.messages)) b.messages = [];
   if (!Array.isArray(b.files)) b.files = [];
   if (!Array.isArray(b.skills)) b.skills = [];
+  if (Object.prototype.hasOwnProperty.call(b,'tags') && window.OpenBotScope && typeof window.OpenBotScope.normalizeTags === 'function') b.tags = window.OpenBotScope.normalizeTags(b.tags);
   b.toolsEnabled = b.toolsEnabled === true;
   // 只决定任务与浏览器屏幕的执行位置；聊天仍由当前桌面主进程处理。
   b.executionLocation = b.executionLocation === 'node' ? 'node' : 'local';
@@ -2029,6 +2087,9 @@ function applySnapshot(d){
   state.primaryBotId = d.primaryBotId || state.primaryBotId || null;
   if (!state.primaryBotId || !botById(state.primaryBotId)) state.primaryBotId = state.bots[0] ? state.bots[0].id : null;
   if (typeof d.orgMinimal === 'boolean') state.orgMinimal = d.orgMinimal;
+  state.botMode = ['all','jarvis','space'].indexOf(d.botMode) >= 0 ? d.botMode : (state.orgMinimal === true ? 'jarvis' : 'all');
+  state.orgMinimal = state.botMode === 'jarvis';
+  state.activeSpaceId = typeof d.activeSpaceId === 'string' ? d.activeSpaceId : '';
   if (Object.prototype.hasOwnProperty.call(d, 'orgPreviousActiveId')){
     state.orgPreviousActiveId = d.orgPreviousActiveId && botById(d.orgPreviousActiveId) ? d.orgPreviousActiveId : null;
   } else if (!state.orgMinimal){
@@ -2056,10 +2117,18 @@ function applySnapshot(d){
   state.boardCanvas = window.OpenBotCanvasLayout.normalize(d.boardCanvas,state.bots.map(function(b){return b.id;}));
   state.shared = (d.shared && Array.isArray(d.shared.files) && Array.isArray(d.shared.skills))
     ? d.shared : { files:[], skills:[] };
+  var savedActiveId = d.activeId && botById(d.activeId) ? d.activeId : null;
   if (!state.bots.length) state.activeId = null;
-  else if (!d.activeId || !botById(d.activeId)) state.activeId = state.bots[0].id;
-  else state.activeId = d.activeId;
+  else if (!savedActiveId) state.activeId = state.bots[0].id;
+  else state.activeId = savedActiveId;
+  syncModeFields();
   normalizeJarvisView();
+  if (state.botMode === 'space'){
+    pendingSpaceBotId = savedActiveId;
+    var projection = botScopeProjection();
+    state.activeId = projection.activeBotId || null;
+    state.view = 'chat';
+  } else pendingSpaceBotId = null;
   return true;
 }
 
@@ -2074,7 +2143,8 @@ function ensureData(){
 }
 
 function snapshot(){
-  return { version:6, agentWorkspaceRevision:state.agentWorkspaceRevision, bots:state.bots, activeId:state.activeId, primaryBotId:state.primaryBotId, orgPreviousActiveId:state.orgPreviousActiveId, orgMinimal:state.orgMinimal, showProgress:state.showProgress, showToolDetails:state.showToolDetails, showBotInteractions:state.showBotInteractions, chatHistorySide:state.chatHistorySide, companionMode:state.companionMode, configOpen:state.configOpen, view:state.view, boardLayout:state.boardLayout, boardDrafts:state.boardDrafts, boardCanvas:state.boardCanvas, shared:state.shared };
+  syncModeFields();
+  return { version:7, agentWorkspaceRevision:state.agentWorkspaceRevision, bots:state.bots, activeId:state.activeId, primaryBotId:state.primaryBotId, orgPreviousActiveId:state.orgPreviousActiveId, orgMinimal:state.orgMinimal, botMode:state.botMode, activeSpaceId:state.activeSpaceId, showProgress:state.showProgress, showToolDetails:state.showToolDetails, showBotInteractions:state.showBotInteractions, chatHistorySide:state.chatHistorySide, companionMode:state.companionMode, configOpen:state.configOpen, view:state.view, boardLayout:state.boardLayout, boardDrafts:state.boardDrafts, boardCanvas:state.boardCanvas, shared:state.shared };
 }
 
 function save(){
@@ -2184,6 +2254,7 @@ function botAvatarStack(bot, avatar){
   }).join('')+'</span>';
 }
 function botInteractionSnapshot(){
+  if (state.botMode === 'space') return {byBot:Object.create(null),byTask:Object.create(null)};
   return window.OpenBotInteractions.project({bots:state.bots,tasks:(taskCache || []).filter(taskViewBelongs),approvals:toolApprovalsByBot,pausedRuns:brainPausedRuns});
 }
 function botInteractionText(peers){
@@ -2197,6 +2268,7 @@ function botTaskRelationText(edge){
 }
 function refreshBotInteractions(snapshot){
   if (!window.OpenBotInteractions) return;
+  if (state.botMode === 'space') snapshot={byBot:Object.create(null),byTask:Object.create(null)};
   snapshot = snapshot || botInteractionSnapshot();
   Array.prototype.forEach.call(document.querySelectorAll('.bot-avatar-stack[data-owner-bot]'),function(stack){
     var id=stack.dataset.ownerBot, peers=state.showBotInteractions === false ? [] : snapshot.byBot[id] || [];
@@ -2252,8 +2324,11 @@ function renderSidebar(){
     if (b.id === state.primaryBotId) return 1;
     return 0;
   });
+  var projection = botScopeProjection();
+  var visibleIds = projection.visibleBotIds || [];
+  if (projection.mode === 'space') bots = bots.filter(function(bot){ return visibleIds.indexOf(bot.id) >= 0; });
   var hiddenWorkers = 0;
-  if (state.orgMinimal === true && state.bots.length){
+  if (projection.mode === 'jarvis' && state.bots.length){
     hiddenWorkers = bots.filter(function(b){ return b.id !== state.primaryBotId; }).length;
     bots = bots.filter(function(b){ return b.id === state.primaryBotId; });
   }
@@ -2262,19 +2337,23 @@ function renderSidebar(){
     var n = chCount(b);
     var sub = (botHasAgent(b) ? b.agent.name + ' \u00b7 ' + (b.agent.transport === 'acp' ? 'ACP' : 'CLI') : modelLabel(providerModelForBot(b)))
       + (n ? ' \u00b7 ' + n + ' 个渠道' : '');
-    var u = unread[b.id] || 0;
+    // Space mode has no global-chat unread stream. Do not imply that a
+    // global unread count belongs to the selected organization's conversation.
+    var u = state.botMode === 'space' ? 0 : (unread[b.id] || 0);
     var dot = u ? '<span class="unread" title="有新消息">'+esc(u>9?'9+':u)+'</span>' : '';
     var avatar = window.OpenBotAvatars
       ? window.OpenBotAvatars.markup(b.avatar, safeColor(b.color), { size:'list', active:b.id===state.activeId })
       : '<div class="avatar" style="background:'+safeColor(b.color)+'">'+esc(initial(b.name))+'</div>';
-    var primary = b.id === state.primaryBotId ? '<span class="primary-mark">主 bot</span>' : '';
+    var tags = botTagsFor(b).slice(0,3).map(function(tag){ return '<span class="bot-type-tag" data-tag-type="'+esc(tag.type || 'custom')+'">'+esc(tag.label || '')+'</span>'; }).join('');
     return '<div class="'+cls+'" data-id="'+esc(b.id)+'">'
       + '<button type="button" class="bot-select" aria-label="切换到 '+esc(b.name)+'"></button>'+botAvatarStack(b,avatar)
-      + '<div class="meta"><div class="bname">'+botNameMarkup(b)+'</div>'+(primary?'<span class="primary-mark">主 bot</span>':'')+'<div class="bsub">'+esc(sub)+'</div></div>'
+      + '<div class="meta"><div class="bname">'+botNameMarkup(b)+(b.id===state.primaryBotId?'<span class="primary-mark">主 bot</span>':'')+'</div>'+(tags?'<div class="bot-type-tags" title="类型与所属空间">'+tags+'</div>':'')+'<div class="bsub">'+esc(sub)+'</div></div>'
       + dot
       + '</div>';
   }).join('');
-  if (state.orgMinimal === true && state.bots.length){
+  if (projection.mode === 'space' && !bots.length){
+    html = '<div class="space-sidebar-empty"><strong>当前空间暂无成员</strong><span>空间模式只显示实际成员，选择另一个空间或返回全部 Bot。</span><button type="button" class="side-action" data-open-space-mode>选择空间</button></div>';
+  } else if (projection.mode === 'jarvis' && state.bots.length){
     var workerText = hiddenWorkers ? hiddenWorkers + ' 位伙伴' : '查看工作区';
     html += '<div class="jarvis-sidebar-note">'
       + '<button type="button" data-open-jarvis-work aria-label="查看工作区中的执行 Bot">'+esc(workerText)+'<span class="jarvis-work-chevron" aria-hidden="true"></span></button>'
@@ -2290,21 +2369,25 @@ function renderSidebar(){
   bindBotNames(list);
   var workButton = list.querySelector('[data-open-jarvis-work]');
   if (workButton) workButton.addEventListener('click', function(){ openOrgDrawer(); });
+  var spaceButton = list.querySelector('[data-open-space-mode]');
+  if (spaceButton) spaceButton.addEventListener('click', function(){ openSpaceModeMenu($('#space-mode-trigger') || $('#btn-more')); });
   refreshPresence();
 }
 
 function selectVisibleBot(id){
   if (!botById(id)) return false;
-  if (state.view !== 'board' && state.orgMinimal && id !== state.primaryBotId){ openOrgDrawer(); return false; }
+  var projection = botScopeProjection();
+  if (projection.mode === 'jarvis' && state.view !== 'board' && id !== state.primaryBotId){ openOrgDrawer(); return false; }
+  if (projection.mode === 'space' && projection.visibleBotIds.indexOf(id) < 0) return false;
   state.activeId = id;
-  unread[id] = 0;
+  if (state.botMode !== 'space') unread[id] = 0;
   renderAll();
   if (state.view === 'board') window.OpenBotBoard.focusBot(id);
   return true;
 }
 
 function headerBotSwitcher(){
-  if (state.view !== 'chat' || !state.orgMinimal || state.bots.length < 2) return '';
+  if (state.view !== 'chat' || state.botMode !== 'jarvis' || state.bots.length < 2) return '';
   var bots = state.bots.slice().sort(function(a,b){return a.id===state.primaryBotId?-1:b.id===state.primaryBotId?1:0;});
   return '<div id="header-bot-switcher" role="group" aria-label="切换机器人">'+bots.map(function(bot){
     var primary=bot.id===state.primaryBotId,selected=bot.id===state.activeId;
@@ -2312,6 +2395,84 @@ function headerBotSwitcher(){
     var action=primary?'回到主脑对话':'查看伙伴工作';
     return '<button type="button" class="header-bot-option" data-bot-id="'+esc(bot.id)+'" data-primary="'+primary+'" aria-pressed="'+selected+'" title="'+esc(bot.name)+' · '+action+'" aria-label="'+action+'：'+esc(bot.name)+'">'+botAvatarStack(bot,avatar)+'</button>';
   }).join('')+'</div>';
+}
+
+function spaceModeOptionsHtml(){
+  var spaces = orgWorkspaceSnapshot && Array.isArray(orgWorkspaceSnapshot.spaces) ? orgWorkspaceSnapshot.spaces : [];
+  var all='<button type="button" class="space-mode-option" data-space-mode-all role="menuitemradio" aria-checked="'+(state.botMode==='all')+'"><span>全部 Bot</span><small>全局聊天</small></button>';
+  if (!spaces.length) return all+'<div class="space-mode-empty">暂无可用空间</div><button type="button" class="space-mode-option" data-space-mode-manage role="menuitem">管理空间</button>';
+  return all+spaces.map(function(space){
+    var selected = state.botMode === 'space' && state.activeSpaceId === space.id;
+    return '<button type="button" class="space-mode-option" data-space-mode-select="'+esc(space.id)+'" role="menuitemradio" aria-checked="'+selected+'"><span>'+esc(space.name)+'</span><small>'+esc(String(space.memberBotIds.length))+' 个 Bot</small></button>';
+  }).join('');
+}
+function openSpaceModeMenu(anchor){
+  var menu=$('#space-mode-menu');
+  if(!menu){toast('组织空间尚未加载');return;}
+  setMoreMenu(false,false);
+  var hidden=menu.classList.contains('hidden');
+  var pickerEpoch=++spaceModePickerEpoch;
+  spaceModePickerOpenIntent=hidden;
+  menu.innerHTML=spaceModeOptionsHtml();
+  menu.classList.toggle('hidden',!hidden);
+  var trigger=anchor||$('#space-mode-trigger');
+  if (trigger) trigger.setAttribute('aria-expanded',hidden?'true':'false');
+  if (hidden && (!orgWorkspaceSnapshot.spaces || !orgWorkspaceSnapshot.spaces.length) && window.OpenBotOrgWorkspaces && typeof window.OpenBotOrgWorkspaces.refresh==='function'){
+    menu.innerHTML='<div class="space-mode-empty">正在读取空间…</div>';
+    window.OpenBotOrgWorkspaces.refresh().then(function(next){
+      if (pickerEpoch !== spaceModePickerEpoch || !spaceModePickerOpenIntent) return;
+      orgWorkspaceSnapshot=next;
+      // The explicit refresh can update the inline header and replace the
+      // menu node. Reopen the current picker on whichever node is connected
+      // so a zero-space state still offers the visible “全部 Bot” exit.
+      var currentMenu=$('#space-mode-menu');
+      if(!currentMenu)return;
+      currentMenu.innerHTML=spaceModeOptionsHtml();
+      currentMenu.classList.remove('hidden');
+      var currentTrigger=$('#space-mode-trigger') || $('#btn-more');
+      if(currentTrigger)currentTrigger.setAttribute('aria-expanded','true');
+      bindSpaceModeMenuKeyboard(currentMenu);
+      var currentFirst=currentMenu.querySelector('[data-space-mode-all], [data-space-mode-select], [data-space-mode-manage]');
+      if(currentFirst)currentFirst.focus({preventScroll:true});
+    }).catch(function(error){
+      if (pickerEpoch !== spaceModePickerEpoch || !spaceModePickerOpenIntent) return;
+      var currentMenu=$('#space-mode-menu') || menu;
+      if(!currentMenu)return;
+      currentMenu.innerHTML='<div class="space-mode-empty">读取失败：'+esc((error&&error.message)||error)+'</div>';
+      currentMenu.classList.remove('hidden');
+      var currentTrigger=$('#space-mode-trigger') || $('#btn-more');
+      if(currentTrigger)currentTrigger.setAttribute('aria-expanded','true');
+    });
+  }
+  if (hidden){
+    var first=menu.querySelector('[data-space-mode-all], [data-space-mode-select], [data-space-mode-manage]');
+    if (first) first.focus({preventScroll:true});
+  }
+}
+function bindSpaceModeMenuKeyboard(menu){
+  if (!menu || menu.dataset.spaceModeKeyboard === 'true') return;
+  menu.dataset.spaceModeKeyboard = 'true';
+  menu.addEventListener('keydown',function(event){
+    var items = Array.prototype.filter.call(this.querySelectorAll('button.space-mode-option'),function(item){ return !item.disabled && item.getClientRects().length; });
+    if (!items.length) return;
+    var index = items.indexOf(document.activeElement);
+    if (event.key === 'Enter' || event.key === ' '){
+      if (index >= 0){ event.preventDefault(); items[index].click(); }
+      return;
+    }
+    if (['ArrowDown','ArrowUp','Home','End'].indexOf(event.key) < 0) return;
+    event.preventDefault();
+    if (event.key === 'Home') index = 0;
+    else if (event.key === 'End') index = items.length - 1;
+    else index = (index < 0 ? 0 : index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+    items[index].focus({preventScroll:true});
+  });
+}
+function closeSpaceModeMenu(){
+  spaceModePickerEpoch++;
+  spaceModePickerOpenIntent=false;
+  var menu=$('#space-mode-menu');if(menu)menu.classList.add('hidden');
+  var trigger=$('#space-mode-trigger') || $('#btn-more');if(trigger)trigger.setAttribute('aria-expanded','false');
 }
 
 /* ---------- 头部 ---------- */
@@ -2338,6 +2499,7 @@ function renderHeader(){
   if (botNameEdit && $('#bot-header').contains(botNameEdit.input)) return;
   moreMenuOpen = false;
   var b = activeBot();
+  if (!b){ renderSpaceModeEmptyHeader(); return; }
   var tgs = tgStatus(b);
   var badges = '<span class="badge ch'+(tgs.on?' ok':'')+'" id="tg-badge" title="'+esc(tgs.text)+'">Telegram '+esc(tgs.text)+'</span>';
   var live = botLive(b);
@@ -2348,14 +2510,18 @@ function renderHeader(){
     ? window.OpenBotAvatars.markup(b.avatar, safeColor(b.color), { size:'header', active:true })
     : '<div class="avatar" style="background:'+safeColor(b.color)+'">'+esc(initial(b.name))+'</div>';
   var jarvisBadge = '';
-  if (state.orgMinimal === true){
+  if (state.botMode === 'jarvis'){
     var canJarvisDispatch = jarvisCanDispatch(b);
     var jarvisState = canJarvisDispatch ? '可授权派单' : (botHasAgent(b) ? '可对话规划 · 需 API 主脑派单' : '可对话规划 · 开启主 bot 工具');
     jarvisBadge = canJarvisDispatch
       ? '<span class="jarvis-mode-badge" title="主 bot 负责规划与派单；执行 Bot 在展开工作里查看">贾维斯模式 <span class="jarvis-mode-state">· '+jarvisState+'</span></span>'
       : '<button class="jarvis-mode-badge" id="jarvis-open-tools" title="打开主 bot 设置，配置 API 主脑或工具执行">贾维斯模式 <span class="jarvis-mode-state">· '+jarvisState+'</span></button>';
   }
-  var jarvisGlobalActions = state.orgMinimal === true
+  var spaceBadge = state.botMode === 'space'
+    ? '<button class="space-mode-badge" id="space-mode-trigger" aria-haspopup="menu" aria-expanded="false" title="选择空间">空间模式 · '+esc(spaceLabel())+'</button>'
+    : '';
+  var spaceModeMenu = '<div class="space-mode-menu hidden" id="space-mode-menu" role="menu" aria-label="选择空间">'+spaceModeOptionsHtml()+'</div>';
+  var jarvisGlobalActions = state.botMode === 'jarvis'
     ? '<button class="more-item" id="menu-cloud" role="menuitem" title="连接自己的云端节点">连接云端</button>'
       + '<button class="more-item" id="menu-agents" role="menuitem" title="智能体工作空间">智能体工作空间</button>'
       + '<button class="more-item" id="menu-app-settings" role="menuitem" title="打开应用设置">设置</button>'
@@ -2364,19 +2530,21 @@ function renderHeader(){
     '<div class="header-identity"><button type="button" id="btn-avatar" data-primary="'+(b.id===state.primaryBotId)+'" title="更换形象" aria-label="更换 '+esc(b.name)+' 的形象">'+headerAvatar+'</button>'
     + '<div class="hd-identity"><div class="hd-name">'+(state.view === 'board' ? 'Bot 矩阵' : botNameMarkup(b)+(b.id===state.primaryBotId?'<span class="primary-mark">主 bot</span>':''))+'</div>'
     + '<span class="badge'+(live?' ok':'')+'" id="llm-badge" title="'+(live?'真实模型调用已就绪':'点「设置」填入 API Key')+'">'+esc(badgeTxt)+'</span></div></div>'
-    + '<div class="view-switch" role="group" aria-label="视图"><button class="view-tab'+(state.view==='chat'?' on':'')+'" data-view="chat" aria-pressed="'+(state.view==='chat')+'">聊天</button><button class="view-tab'+(state.view==='space'?' on':'')+'" data-view="space" aria-pressed="'+(state.view==='space')+'">空间</button><button class="view-tab'+(state.view==='board'?' on':'')+'" data-view="board" aria-pressed="'+(state.view==='board')+'">矩阵</button></div>'
+    + '<div class="view-switch" role="group" aria-label="视图"><button class="view-tab'+(state.view==='chat'?' on':'')+'" data-view="chat" aria-pressed="'+(state.view==='chat')+'">聊天</button><button class="view-tab'+(state.view==='space'?' on':'')+'" data-view="space" aria-pressed="'+(state.view==='space')+'"'+(state.botMode==='space'?' hidden disabled aria-hidden="true"':'')+'>空间</button><button class="view-tab'+(state.view==='board'?' on':'')+'" data-view="board" aria-pressed="'+(state.view==='board')+'">矩阵</button></div>'
     + headerBotSwitcher()
     + '<div class="header-actions"><div class="header-channels">'+badges+'</div>'
     + jarvisBadge
+    + spaceBadge + spaceModeMenu
     + '<button class="btn" id="btn-organize" title="展开机器人、任务、屏幕与审计">工作区</button>'
     + '<div class="header-more" id="header-more">'
     + '<button class="btn" id="btn-more" aria-label="更多操作" title="更多操作" aria-haspopup="menu" aria-expanded="false" aria-controls="more-menu">更多</button>'
     + '<div class="more-menu hidden" id="more-menu" role="menu" aria-label="更多操作">'
-    + '<button class="more-item" id="btn-task" role="menuitem" title="把重活交给本机执行层">派单</button>'
-    + '<button class="more-item" id="btn-jarvis-toggle" role="menuitemcheckbox" aria-checked="'+(state.orgMinimal===true)+'" title="'+(state.orgMinimal?'退出贾维斯模式，恢复上一次 Bot':'只展示主 bot；执行 Bot 在后台运行')+'">'+(state.orgMinimal?'退出贾维斯模式':'贾维斯模式')+'</button>'
-    + '<button class="more-item" id="btn-ctx" role="menuitem">上下文</button>'
+    + (state.botMode === 'space' ? '<div class="more-note" role="note">空间模式只显示当前空间的会话与状态</div>' : '<button class="more-item" id="btn-task" role="menuitem" title="把重活交给本机执行层">派单</button>')
+    + '<button class="more-item" id="btn-jarvis-toggle" role="menuitemradio" aria-checked="'+(state.botMode==='jarvis')+'" title="'+(state.botMode==='jarvis'?'退出贾维斯模式，恢复上一次 Bot':'只展示主 bot；执行 Bot 在后台运行')+'">'+(state.botMode==='jarvis'?'退出贾维斯模式':'贾维斯模式')+'</button>'
+    + '<button class="more-item" id="btn-space-mode" role="menuitemradio" aria-checked="'+(state.botMode==='space')+'" title="只展示所选空间的实际成员">空间模式</button>'
+    + (state.botMode === 'space' ? '' : '<button class="more-item" id="btn-ctx" role="menuitem">上下文</button>')
     + '<button class="more-item" id="btn-org-chart" role="menuitem">组织架构</button>'
-    + '<button class="more-item" id="toggle-config" role="menuitem">'+(state.configOpen?'收起 Bot 设置':'Bot 设置')+'</button>'
+    + (state.botMode === 'space' ? '' : '<button class="more-item" id="toggle-config" role="menuitem">'+(state.configOpen?'收起 Bot 设置':'Bot 设置')+'</button>')
     + jarvisGlobalActions
     + '</div></div></div>';
   $('#btn-avatar').addEventListener('click', function(){ openBotAppearance(b.id, this); });
@@ -2430,7 +2598,8 @@ function renderHeader(){
     else index = (index + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
     items[index].focus();
   });
-  $('#toggle-config').addEventListener('click', function(){
+  var toggleConfig=$('#toggle-config');
+  if (toggleConfig) toggleConfig.addEventListener('click', function(){
     if(document.body.dataset.chatFocus==='true'){window.OpenBotChatLayout.exitFocus();state.configOpen=true;}
     else state.configOpen = !state.configOpen;
     setMoreMenu(false, false);
@@ -2439,6 +2608,19 @@ function renderHeader(){
     if (trigger) trigger.focus();
   });
   $('#btn-more').setAttribute('aria-expanded', moreMenuOpen ? 'true' : 'false');
+  var spaceTrigger=$('#space-mode-trigger'), spaceMenu=$('#space-mode-menu');
+  if (spaceTrigger) spaceTrigger.addEventListener('click',function(){openSpaceModeMenu(spaceTrigger);});
+  bindSpaceModeMenuKeyboard(spaceMenu);
+  if (spaceMenu) spaceMenu.addEventListener('click',function(event){
+    var all=event.target.closest('[data-space-mode-all]');
+    if(all){closeSpaceModeMenu();setBotMode('all');return;}
+    var manage=event.target.closest('[data-space-mode-manage]');
+    if(manage){closeSpaceModeMenu();window.OpenBotOrgWorkspaces.open({view:'chat'});return;}
+    var option=event.target.closest('[data-space-mode-select]');
+    if(!option)return;
+    closeSpaceModeMenu();
+    setBotMode('space',{spaceId:option.dataset.spaceModeSelect});
+  });
   var jarvisTools = $('#jarvis-open-tools');
   if (jarvisTools) jarvisTools.addEventListener('click', function(){
     state.configOpen = true;
@@ -2446,17 +2628,22 @@ function renderHeader(){
     var target = botHasAgent(activeBot()) ? ($('#cfg-provider') || $('#inspector-connection > summary')) : $('#cfg-tools-enabled');
     window.OpenBotInspector.reveal(target);
   });
-  $('#btn-ctx').addEventListener('click', openContext);
+  var contextButton=$('#btn-ctx');
+  if (contextButton) contextButton.addEventListener('click', openContext);
   $('#btn-org-chart').addEventListener('click', function(){
     setMoreMenu(false, false);
     window.OpenBotOrgWorkspaces.open({view:'graph'});
   });
-  $('#btn-task').addEventListener('click', openTaskModal);
+  var taskButton=$('#btn-task');
+  if (taskButton) taskButton.addEventListener('click', openTaskModal);
   $('#btn-jarvis-toggle').addEventListener('click', function(){
-    var enabled = state.orgMinimal !== true;
-    setJarvisMode(enabled);
+    var enabled = state.botMode !== 'jarvis';
+    setBotMode(enabled ? 'jarvis' : 'all');
     var trigger=$('#btn-more');if(trigger)trigger.focus();
     toast(enabled ? '已进入贾维斯模式：主 bot 负责规划与派单' : '已退出贾维斯模式');
+  });
+  $('#btn-space-mode').addEventListener('click', function(){
+    openSpaceModeMenu($('#space-mode-trigger') || $('#btn-more'));
   });
   var moreCloud = $('#menu-cloud');
   if (moreCloud) moreCloud.addEventListener('click', function(){
@@ -2476,7 +2663,10 @@ function renderHeader(){
   if(headerFocusId&&document.activeElement===document.body){var restoreHeaderOption=Array.prototype.find.call(document.querySelectorAll('.header-bot-option'),function(button){return button.dataset.botId===headerFocusId;});if(restoreHeaderOption)restoreHeaderOption.focus({preventScroll:true});}
   $('#btn-organize').addEventListener('click', openOrgDrawer);
   Array.prototype.forEach.call(document.querySelectorAll('.view-tab'), function(el){
-    el.addEventListener('click', function(){ state.view = el.dataset.view; renderAll(); var tab=document.querySelector('.view-tab[data-view="'+state.view+'"]');if(tab)tab.focus({preventScroll:true}); });
+    el.addEventListener('click', function(){
+      if (state.botMode === 'space' && el.dataset.view === 'space') return;
+      state.view = el.dataset.view; renderAll(); var tab=document.querySelector('.view-tab[data-view="'+state.view+'"]');if(tab)tab.focus({preventScroll:true});
+    });
   });
 }
 
@@ -3429,6 +3619,12 @@ function renderBotProviderSection(b){
     + '<select class="t" id="cfg-provider"'+disabled+'>'+profileOptions(b.providerId, '跟随默认配置')+'</select>'
     + '<div class="cfg-note">留空跟随设置里的默认配置；选择后会使用该配置的模型。CLI 智能体不经过这里。</div></div>';
 }
+function botTagTypeLabel(type){ return ({role:'角色',style:'风格',skill:'技能',custom:'自定义'})[type] || '类型'; }
+function botTagsEditorHtml(b){
+  var tags=Array.isArray(b.tags)?b.tags:[];
+  var chips=tags.length ? tags.map(function(tag,index){return '<span class="bot-tag-editor-chip" data-tag-type="'+esc(tag.type)+'"><span>'+esc(botTagTypeLabel(tag.type))+' · '+esc(tag.label)+'</span><button type="button" data-tag-remove="'+index+'" aria-label="删除标签 '+esc(tag.label)+'">×</button></span>';}).join('') : '<span class="cfg-note">还没有类型标签。标签只用于描述 Bot，不会授予空间权限。</span>';
+  return '<div class="cfg-section" id="inspector-tags"><div class="cfg-title">类型标签</div><div class="bot-tag-editor" id="cfg-tags">'+chips+'</div><div class="bot-tag-add"><select class="t" id="cfg-tag-type" aria-label="标签类型"><option value="role">角色</option><option value="style">风格</option><option value="skill">技能</option><option value="custom">自定义</option></select><input class="t" id="cfg-tag-label" maxlength="40" placeholder="例如：研究、简洁、代码" aria-label="标签名称"><button type="button" class="btn" id="cfg-tag-add">添加</button></div><div class="cfg-note">空间所属标签由组织快照派生；修改标签不会改变成员关系。</div></div>';
+}
 
 function renderConfig(){
   var b = activeBot();
@@ -3453,6 +3649,7 @@ function renderConfig(){
     + '<div class="cfg-row"><label class="f" for="cfg-name">名称</label><input class="t" id="cfg-name" value="'+esc(b.name)+'" maxlength="20"></div>'
     + '<div class="cfg-row"><label class="f" id="cfg-color-label">头像颜色</label><div class="swatches" role="group" aria-labelledby="cfg-color-label">'+swatches+'</div></div>'
     + '<div class="cfg-row"><label class="f" id="cfg-avatar-label">头像角色</label><div class="avatar-picker" role="group" aria-labelledby="cfg-avatar-label">'+avatarPicker+'</div><div class="cfg-note avatar-note">'+esc(window.OpenBotAvatars ? window.OpenBotAvatars.meta[window.OpenBotAvatars.normalize(b.avatar)].desc : 'OpenBot 角色')+'</div></div></div>'
+    + botTagsEditorHtml(b)
     + (botHasAgent(b) && b.toolsEnabled !== true
         ? '<div class="cfg-section"><div class="cfg-title">智能体</div>'
           + '<div class="conn-row"><span class="status on">'+esc(b.agent.name)+' · '+(b.agent.transport==='acp'?'ACP':'CLI')+'</span>'
@@ -3506,6 +3703,26 @@ function renderConfig(){
 
   window.OpenBotInspector.mount(p,b,screenStateLabel(screenFor(b.id)),botHasAgent(b)?'API 可选':live?'已连接':'未连接');
   window.OpenBotAvatars.revealSelection(p);
+
+  Array.prototype.forEach.call(p.querySelectorAll('[data-tag-remove]'),function(button){
+    button.addEventListener('click',function(){
+      if (!Array.isArray(b.tags)) return;
+      var index=parseInt(button.dataset.tagRemove,10);
+      if (!Number.isFinite(index)) return;
+      b.tags.splice(index,1); if (window.OpenBotScope) b.tags=window.OpenBotScope.normalizeTags(b.tags);
+      save(); renderConfig(); renderSidebar();
+    });
+  });
+  var addTag=$('#cfg-tag-add'),tagType=$('#cfg-tag-type'),tagLabel=$('#cfg-tag-label');
+  if (addTag) addTag.addEventListener('click',function(){
+    var label=tagLabel && tagLabel.value.trim(),type=tagType && tagType.value;
+    if (!label || ['role','style','skill','custom'].indexOf(type)<0){if(tagLabel)tagLabel.focus();return;}
+    if (!Array.isArray(b.tags)) b.tags=[];
+    b.tags.push({type:type,label:label});
+    if (window.OpenBotScope) b.tags=window.OpenBotScope.normalizeTags(b.tags);
+    save(); renderConfig(); renderSidebar();
+    var input=$('#cfg-tag-label');if(input)input.focus();
+  });
 
   $('#cfg-name').addEventListener('change', function(e){
     if (!renameBot(b.id,e.target.value)) toast('请输入 1–20 个字符的名称');
@@ -3739,6 +3956,7 @@ function screenCardHtml(b){
 }
 
 function renderSpace(){
+  if (state.botMode === 'space') return;
   var b = activeBot();
   if (!b) return;
   var el = $('#space-view');
@@ -4326,6 +4544,7 @@ function bindScreen(b){
 
 /* ---------- 上下文查看 ---------- */
 function openContext(){
+  if (state.botMode === 'space') return;
   var b = activeBot();
   if (!b) return;
   rememberFocus();
@@ -4492,10 +4711,15 @@ function refreshTaskStrip(){
   refreshBotInteractions(interactions);
   var el = $('#task-strip');
   if (!el) return;
+  if (state.botMode === 'space'){
+    el.classList.add('hidden');
+    el.innerHTML = '';
+    return;
+  }
   if (state.showProgress === false){ el.classList.add('hidden'); el.innerHTML = ''; return; }
   var b = activeBot();
   if (!b){ el.classList.add('hidden'); el.innerHTML = ''; return; }
-  var focusedCancel = el.contains(document.activeElement) && document.activeElement.dataset.taskCancel;
+  var focusedCancel = el.contains(document.activeElement) && (document.activeElement.dataset.taskCancel || document.activeElement.dataset.taskExpandBot);
   var act = taskCache.filter(function(t){
     if (!taskActive(t)) return false;
     if (t.botId === b.id) return true;
@@ -4506,22 +4730,15 @@ function refreshTaskStrip(){
   });
   if (!act.length){ el.classList.add('hidden'); el.innerHTML = ''; return; }
   el.classList.remove('hidden');
-  el.innerHTML = act.map(function(t){
-    var owner = botById(t.botId);
-    var ownerLabel = owner && owner.id !== b.id ? owner.name : '';
-    var edge = interactions.byTask[t.id];
-    var route = edge ? '<span class="bot-task-route" aria-hidden="true">'
-      + window.OpenBotAvatars.markup(botById(edge.sourceId).avatar,safeColor(botById(edge.sourceId).color),{size:'task-peer',pose:'idle'})
-      + window.OpenBotAvatars.markup(botById(edge.targetId).avatar,safeColor(botById(edge.targetId).color),{size:'task-peer',pose:'idle'})+'</span>' : '<span class="ti-dot"></span>';
-    return '<div class="task-item'+(t.status === 'running' ? ' run' : '')+'"'+(edge ? ' data-interaction-task="'+esc(t.id)+'" data-interaction-phase="'+edge.phase+'"' : '')+'>'
-      + route
-      + '<div class="ti-main"><div class="ti-title">'+esc(t.title || t.id)+'</div>'
-      + '<div class="ti-sub">'+esc(edge ? botTaskRelationText(edge) : taskMetaLabel(t, ownerLabel || '执行层')+' · 一次性调用')+'</div></div>'
-      + (t.readOnly === true ? '' : '<button class="btn tiny" data-task-cancel="'+esc(t.id)+'" aria-label="停止任务：'+esc(t.title || t.id)+'">停</button>')
-      + '</div>';
-  }).join('');
+  var runningCount=act.filter(function(t){return t.status==='running';}).length;
+  var queuedCount=act.filter(function(t){return t.status==='queued';}).length;
+  var label=runningCount ? runningCount+'个任务进行中' : queuedCount ? queuedCount+'个任务排队中' : act.length+'个任务处理中';
+  var latest=act.slice().sort(function(a,b){return Number(b.updatedAt||b.startedAt||0)-Number(a.updatedAt||a.startedAt||0);})[0];
+  var owner=latest && botById(latest.botId), latestText=latest ? taskMetaLabel(latest,owner && owner.id!==b.id?owner.name:'执行层') : '';
+  var route=latest && interactions.byTask[latest.id] ? '<span class="bot-task-route" aria-hidden="true">'+window.OpenBotAvatars.markup(b.avatar,safeColor(b.color),{size:'task-peer',pose:'idle'})+'</span>' : '<span class="ti-dot"></span>';
+  el.innerHTML='<div class="task-item task-summary-item'+(runningCount?' run':'')+'">'+route+'<div class="ti-main"><div class="ti-title">'+esc(label)+'</div><div class="ti-sub">'+esc(latestText || '展开查看进度')+'</div></div><button class="btn tiny" data-task-expand-bot="'+esc(b.id)+'" aria-label="展开当前 Bot 任务">展开</button></div>';
   if (focusedCancel){
-    var restore=Array.prototype.find.call(el.querySelectorAll('[data-task-cancel]'),function(btn){return btn.dataset.taskCancel === focusedCancel;});
+    var restore=Array.prototype.find.call(el.querySelectorAll('[data-task-cancel],[data-task-expand-bot]'),function(btn){return btn.dataset.taskCancel === focusedCancel || btn.dataset.taskExpandBot === focusedCancel;});
     if (restore) restore.focus({preventScroll:true});
   }
   Array.prototype.forEach.call(el.querySelectorAll('[data-task-cancel]'), function(btn){
@@ -4533,6 +4750,9 @@ function refreshTaskStrip(){
         if (!r || !r.ok) toast((r && r.message) || '取消失败');
       }).catch(function(e){ toast('取消失败：'+((e && e.message) || e)); });
     });
+  });
+  Array.prototype.forEach.call(el.querySelectorAll('[data-task-expand-bot]'),function(btn){
+    btn.addEventListener('click',function(){orgTab='tasks';orgTaskView='list';openOrgDrawer();});
   });
 }
 
@@ -5589,17 +5809,99 @@ function saveSettings(){
 }
 
 /* ---------- 通用 ---------- */
+function onInlineOrganizationState(next){
+  if (next && typeof next === 'object') orgWorkspaceSnapshot = next;
+  var projection = botScopeProjection();
+  if (state.botMode === 'space'){
+    var space = projection && projection.space;
+    var pending = pendingSpaceBotId && botById(pendingSpaceBotId) ? pendingSpaceBotId : '';
+    var acceptedPending = pending && space && Array.isArray(space.memberBotIds) && space.memberBotIds.indexOf(pending) >= 0 ? pending : '';
+    // The module receives the saved candidate in mountInline and validates it
+    // against the same snapshot. Mirror that result into the main header only
+    // after membership is known; an invalid candidate falls back to leader.
+    state.activeId = acceptedPending || projection.activeBotId || null;
+    if (space) pendingSpaceBotId = null;
+    save();
+    renderSidebar();
+    renderHeader();
+  }
+}
+function onInlineSelection(selection){
+  // The same singleton also powers the organization modal. While that modal
+  // is suspended from an inline space, its temporary selection must not
+  // rewrite the main window's persisted scope (especially in all/Jarvis mode).
+  if (!selection || state.botMode !== 'space') return;
+  pendingSpaceBotId = null;
+  state.activeSpaceId = String(selection.spaceId || '');
+  state.activeId = selection.botId || null;
+  save();
+  renderSidebar();
+  renderHeader();
+}
+function renderSpaceModeEmptyHeader(){
+  var menu='<div class="space-mode-menu hidden" id="space-mode-menu" role="menu" aria-label="选择空间">'+spaceModeOptionsHtml()+'</div>';
+  $('#bot-header').innerHTML='<div class="header-identity"><div class="hd-identity"><div class="hd-name">空间模式</div><span class="badge">仅展示所选空间成员</span></div></div><div class="header-spacer"></div><div class="header-actions"><button class="space-mode-badge" id="space-mode-trigger" aria-haspopup="menu" aria-expanded="false">空间模式 · '+esc(spaceLabel())+'</button>'+menu+'<button class="btn" id="btn-organize" title="展开机器人、任务、屏幕与审计">工作区</button></div>';
+  var trigger=$('#space-mode-trigger'),spaceMenu=$('#space-mode-menu');
+  trigger.addEventListener('click',function(){openSpaceModeMenu(trigger);});
+  bindSpaceModeMenuKeyboard(spaceMenu);
+  spaceMenu.addEventListener('click',function(event){var all=event.target.closest('[data-space-mode-all]');if(all){closeSpaceModeMenu();setBotMode('all');return;}var manage=event.target.closest('[data-space-mode-manage]');if(manage){closeSpaceModeMenu();window.OpenBotOrgWorkspaces.open({view:'chat'});return;}var option=event.target.closest('[data-space-mode-select]');if(!option)return;closeSpaceModeMenu();setBotMode('space',{spaceId:option.dataset.spaceModeSelect});});
+  $('#btn-organize').addEventListener('click',openOrgDrawer);
+}
+function syncSpaceInline(projection){
+  var chatView=$('#chat-view'),spaceView=$('#space-view'),boardView=$('#board-view'),config=$('#config-panel'),panel=$('#chat-panel');
+  if (state.botMode !== 'space'){
+    if (window.OpenBotOrgWorkspaces && typeof window.OpenBotOrgWorkspaces.unmountInline === 'function') window.OpenBotOrgWorkspaces.unmountInline();
+    if (chatView) chatView.classList.toggle('hidden',state.view!=='chat');
+    if (spaceView) spaceView.classList.toggle('hidden',state.view!=='space');
+    if (boardView) boardView.classList.toggle('hidden',state.view!=='board');
+    if (config) config.classList.toggle('collapsed',!state.configOpen);
+    return;
+  }
+  state.view='chat';
+  if (chatView) chatView.classList.add('hidden');
+  if (spaceView) spaceView.classList.add('hidden');
+  if (boardView) boardView.classList.add('hidden');
+  if (config) config.classList.add('collapsed');
+  if (window.OpenBotOrgWorkspaces && typeof window.OpenBotOrgWorkspaces.mountInline === 'function'){
+    window.OpenBotOrgWorkspaces.mountInline({host:panel,spaceId:state.activeSpaceId,botId:projection.activeBotId||pendingSpaceBotId||'',requireSpace:true,onStateChange:onInlineOrganizationState,onSelectionChange:onInlineSelection});
+  }
+}
 function renderAll(){
-  normalizeJarvisView();
+  // A full header rebuild replaces the picker node. If it was rebuilt by a
+  // mode/state transition, invalidate any pending snapshot reply so it cannot
+  // reopen a menu the user has already left.
+  if (spaceModePickerOpenIntent) closeSpaceModeMenu();
+  syncModeFields();
+  if (state.botMode === 'jarvis') normalizeJarvisView();
+  if (state.botMode === 'space') state.view='chat';
+  var projection = botScopeProjection();
+  if (state.botMode === 'space') state.activeId = projection.activeBotId || null;
   document.body.dataset.view = state.view;
   document.body.dataset.historySide = state.chatHistorySide === 'right' ? 'right' : 'left';
   if(state.view!=='chat' && window.OpenBotChatLayout)window.OpenBotChatLayout.exitFocus();
-  renderSidebar();
-  if (!state.activeId && state.bots.length) state.activeId = state.bots[0].id;
+  if (!state.activeId && state.bots.length && state.botMode !== 'space') state.activeId = state.bots[0].id;
   var b = activeBot();
-  document.body.dataset.jarvisMode = state.orgMinimal === true && !!b ? 'true' : 'false';
-  $('#empty-state').classList.toggle('hidden', !!b);
-  $('#workspace').classList.toggle('hidden', !b);
+  document.body.dataset.jarvisMode = state.botMode === 'jarvis' && !!b ? 'true' : 'false';
+  document.body.dataset.botMode = state.botMode;
+  $('#empty-state').classList.toggle('hidden', state.botMode === 'space' || !!b);
+  $('#workspace').classList.toggle('hidden', state.botMode !== 'space' && !b);
+  renderSidebar();
+  // Keep the singleton surface lifecycle aligned with the mode transition.
+  // This unmounts the scoped DOM before normal chat/task controls are laid out.
+  syncSpaceInline(projection);
+  if (state.botMode === 'space'){
+    if (b) renderHeader(); else renderSpaceModeEmptyHeader();
+    if (window.OpenBotChatLayout) window.OpenBotChatLayout.chatVisibilityChanged();
+    refreshTaskStrip();
+    syncBrainActivity();
+    updateActiveBusy();
+    syncDisplayPreferences();
+    refreshCompanion();
+    renderOrgDrawer();
+    renderAppConnections();
+    save();
+    return;
+  }
   if (b){
     renderHeader(); renderChat(); renderConfig();
     $('#chat-view').classList.toggle('hidden', state.view !== 'chat');
@@ -5826,7 +6128,7 @@ function showToolApproval(req){
   }
   advanceBrainActivity(botId, Object.assign({},req,{type:'approval-pending'}));
   syncBrainActivity();
-  if (state.activeId === botId || (state.orgMinimal === true && state.primaryBotId === state.activeId)){ renderChat(); scrollChat(); }
+  if (state.botMode !== 'space' && (state.activeId === botId || (state.orgMinimal === true && state.primaryBotId === state.activeId))){ renderChat(); scrollChat(); }
   else { unread[botId] = (unread[botId] || 0) + 1; renderSidebar(); }
   refreshPresence();
 }
@@ -5902,6 +6204,8 @@ function applyRemoteState(next){
   var previousView = state.view;
   var previousConfigOpen = state.configOpen;
   var previousOrgMinimal = state.orgMinimal;
+  var previousBotMode = state.botMode;
+  var previousActiveSpaceId = state.activeSpaceId;
   var previousHistorySide = state.chatHistorySide;
   var previousShowBotInteractions = state.showBotInteractions;
   var previousDrafts = state.boardDrafts;
@@ -5920,6 +6224,8 @@ function applyRemoteState(next){
   state.showBotInteractions = previousShowBotInteractions;
   if (next.configOpen == null) state.configOpen = previousConfigOpen;
   if (next.orgMinimal == null) state.orgMinimal = previousOrgMinimal;
+  if (next.botMode == null) state.botMode = previousBotMode;
+  if (next.activeSpaceId == null) state.activeSpaceId = previousActiveSpaceId;
   renderAll();
   loadOrgTasks();
   if (!$('#node-mask').classList.contains('hidden')) loadLocalRuntimeInfo();
@@ -5931,11 +6237,11 @@ function openOrgDrawer(){
   rememberFocus();
   drawer.classList.remove('hidden');
   var mode = $('#org-minimal');
-  if (mode) mode.checked = state.orgMinimal === true;
+  if (mode) mode.checked = state.botMode === 'jarvis';
   renderOrgDrawer();
   loadAudit();
   jarvisOrgTasksLoaded = true;
-  loadOrgTasks();
+  if (state.botMode !== 'space') loadOrgTasks();
 }
 function closeOrgDrawer(){ var drawer=$('#org-drawer'); if (!drawer || drawer.classList.contains('hidden')) return; drawer.classList.add('hidden'); restoreFocus($('#btn-organize')); }
 function captureOrgDrawerView(drawer, body){
@@ -5980,7 +6286,7 @@ function renderOrgDrawer(){
   if (!drawer || drawer.classList.contains('hidden') || !body) return;
   drawer.dataset.workTab=orgTab;
   var mode = $('#org-minimal');
-  if (mode) mode.checked = state.orgMinimal === true;
+  if (mode) mode.checked = state.botMode === 'jarvis';
   drawer.classList.toggle('org-graph-open', orgTab === 'tasks' && orgTaskView === 'graph');
   var viewSnapshot = captureOrgDrawerView(drawer, body);
   Array.prototype.forEach.call(drawer.querySelectorAll('.org-tab'), function(tab){ var selected=tab.dataset.orgTab === orgTab; tab.classList.toggle('on', selected); tab.setAttribute('aria-selected', String(selected)); tab.tabIndex=selected?0:-1; });
@@ -5994,19 +6300,19 @@ function renderOrgDrawer(){
       return window.OpenBotAvatars.markup(b.avatar, safeColor(b.color), {size:'office',pose:presenceFor(b.id).status});
     }, state.activeId);
   } else if (orgTab === 'bots'){
+    var selectedSpace = orgWorkspaceSnapshot && Array.isArray(orgWorkspaceSnapshot.spaces) ? orgWorkspaceSnapshot.spaces.filter(function(space){return space.id===state.activeSpaceId;})[0] : null;
+    var spaceAdminNote = selectedSpace ? '<div class="cfg-note org-space-admin-note">当前空间：'+esc(selectedSpace.name)+' · 成员关系由组织快照控制</div>' : '';
     html = '<div class="org-section">'
-      + (state.bots.length ? state.bots.map(function(b){var presence=presenceFor(b.id);return '<button type="button" class="org-row org-bot-row" data-org-bot-open="'+esc(b.id)+'" aria-label="打开'+esc(b.name)+'的聊天">'+window.OpenBotAvatars.markup(b.avatar,safeColor(b.color),{size:'list',pose:presence.status})+'<span class="org-row-main"><span class="org-row-title">'+esc(b.name)+(b.id===state.primaryBotId?'<span class="primary-mark">主 bot</span>':'')+'</span><span class="org-row-sub">'+esc(botHasAgent(b)?b.agent.name:'模型聊天')+'</span></span><span class="org-row-status">'+esc(presence.label)+'</span></button>';}).join('') : '<div class="org-empty">还没有机器人。</div>')
+      + spaceAdminNote
+      + (state.bots.length ? state.bots.map(function(b){var presence=presenceFor(b.id),member=selectedSpace && selectedSpace.memberBotIds.indexOf(b.id)>=0,join=selectedSpace&&!member?'<button type="button" class="org-space-join" data-space-add-member="'+esc(b.id)+'">加入空间</button>':'';return '<div class="org-row org-bot-row">'+window.OpenBotAvatars.markup(b.avatar,safeColor(b.color),{size:'list',pose:presence.status})+'<button type="button" class="org-bot-open" data-org-bot-open="'+esc(b.id)+'" aria-label="打开'+esc(b.name)+'的聊天"><span class="org-row-main"><span class="org-row-title">'+esc(b.name)+(b.id===state.primaryBotId?'<span class="primary-mark">主 bot</span>':'')+'</span><span class="org-row-sub">'+esc(botHasAgent(b)?b.agent.name:'模型聊天')+'</span></span><span class="org-row-status">'+esc(presence.label)+'</span></button>'+join+'</div>';}).join('') : '<div class="org-empty">还没有机器人。</div>')
       + '</div>';
+  } else if (orgTab === 'tasks' && state.botMode === 'space'){
+    html = '<div class="org-section"><div class="org-empty">空间模式不读取全局 TaskBoard 任务。当前空间会话的执行状态显示在主聊天区域。</div></div>';
   } else if (orgTab === 'tasks'){
     var taskList = taskCache.length ? taskCache.map(function(t){
       var summary = taskSummary(t);
       var status = taskStatusLabel(t);
       var owner = taskOwnerName(t);
-      var sourceBot = !t.botMissing && botById(t.botId || '');
-      var openAttrs = sourceBot
-        ? ' data-task-open="'+esc(t.botId || '')+'"'
-        : ' disabled aria-disabled="true" title="原 Bot 不在当前列表"';
-      var openLabel = sourceBot ? '打开会话' : '原 Bot 不在当前列表';
       var cancelButton = taskActive(t) && t.readOnly !== true && bridge && bridge.cancelTask
         ? '<button type="button" class="org-task-open" data-task-cancel-drawer="'+esc(t.id)+'">停止</button>'
         : '';
@@ -6015,7 +6321,7 @@ function renderOrgDrawer(){
         + '<div class="org-row-sub org-task-owner">所属 Bot：'+esc(owner)+' · '+esc(taskMetaLabel(t, ''))+'</div>'
         + (summary ? '<div class="org-task-summary'+((t.resultError || t.status === 'failed' || t.status === 'interrupted' || t.status === 'canceled') ? ' error' : '')+'">'+esc(taskSummaryLabel(t)+summary)+'</div>' : '')
         + '</div><div class="org-task-side"><span class="org-row-status">'+esc(status)+'</span>'
-        + cancelButton + '<button type="button" class="org-task-open"'+openAttrs+'>'+openLabel+'</button></div></div>';
+        + cancelButton + '</div></div>';
     }).join('') : '<div class="org-empty">当前没有任务。</div>';
     html = '<div class="org-section">'
       + '<div class="org-task-tools"><div class="org-task-view-tabs" role="tablist" aria-label="任务展示方式">'
@@ -6052,6 +6358,18 @@ function renderOrgDrawer(){
   var focusId = focused ? focused.dataset.officeBot : null;
   body.innerHTML = html;
   if (orgTab === 'screens' && orgScreenBot) bindScreenWorkspace(orgScreenBot, { surface:'org', root:body });
+  Array.prototype.forEach.call(body.querySelectorAll('[data-space-add-member]'),function(button){
+    button.addEventListener('click',function(){
+      var space=orgWorkspaceSnapshot && Array.isArray(orgWorkspaceSnapshot.spaces) ? orgWorkspaceSnapshot.spaces.filter(function(item){return item.id===state.activeSpaceId;})[0] : null;
+      var api=window.OpenBotOrgWorkspaces;
+      if(!space||!api||typeof api.addMember!=='function')return;
+      button.disabled=true; button.textContent='加入中…';
+      api.addMember(space.id,button.dataset.spaceAddMember).then(function(next){
+        orgWorkspaceSnapshot=next; renderOrgDrawer(); renderSidebar();
+        toast('已加入「'+space.name+'」');
+      }).catch(function(error){button.disabled=false;button.textContent='加入空间';toast('加入失败：'+((error&&error.message)||error));});
+    });
+  });
   if (orgTab === 'tasks'){
     Array.prototype.forEach.call(body.querySelectorAll('[data-task-view]'), function(tab){
       tab.addEventListener('click', function(){
@@ -6074,7 +6392,6 @@ function renderOrgDrawer(){
           selectedRelationId: orgGraphSelection && orgGraphSelection.type === 'relation' ? orgGraphSelection.id : '',
           onTaskSelect: function(task){ orgGraphSelectedTaskId = String((task && (task.taskId || task.id)) || ''); },
           onGraphSelect: function(selection){ orgGraphSelection = selection || null; orgGraphSelectedTaskId = ''; },
-          onOpenTask: function(task){ openOrgTaskSession(task && task.botId); },
           avatarMarkup: function(node, active){
             var bot = botById(node && node.botId);
             if (!bot || !window.OpenBotAvatars) return '';
@@ -6086,11 +6403,6 @@ function renderOrgDrawer(){
       }
     }
   }
-  Array.prototype.forEach.call(body.querySelectorAll('[data-task-open]'), function(button){
-    button.addEventListener('click', function(){
-      openOrgTaskSession(button.dataset.taskOpen);
-    });
-  });
   Array.prototype.forEach.call(body.querySelectorAll('[data-org-bot-open]'), function(button){
     button.addEventListener('click', function(){
       openOrgTaskSession(button.dataset.orgBotOpen);
@@ -6122,6 +6434,13 @@ function renderOrgDrawer(){
 function openOrgTaskSession(botId){
   var bot = botById(botId || '');
   if (!bot){ toast('原 Bot 已不存在，无法打开会话'); return; }
+  if (state.botMode === 'space'){
+    var space = activeSpace();
+    if (!space || !Array.isArray(space.memberBotIds) || space.memberBotIds.indexOf(bot.id) < 0){
+      toast('该 Bot 尚未加入当前空间');
+      return;
+    }
+  }
   var leftJarvis = state.orgMinimal === true && bot.id !== state.primaryBotId;
   if (leftJarvis){
     // Reaching a worker is an explicit expansion of the everyday view. Do
@@ -6382,13 +6701,13 @@ function init(){
   setInterval(refreshPresence, 1000);
   document.addEventListener('visibilitychange', refreshPresence);
   $('#org-minimal').addEventListener('change', function(e){
-    setJarvisMode(!!e.target.checked);
+    setBotMode(e.target.checked ? 'jarvis' : 'all');
     openOrgDrawer();
   });
   var agentsBtn = $('#btn-agents');
   if (agentsBtn) agentsBtn.addEventListener('click', openAgents);
   initAgentWorkspace();
-  window.OpenBotOrgWorkspaces.init({bridge:bridge,onOpenBot:function(botId){
+  window.OpenBotOrgWorkspaces.init({bridge:bridge,onStateChange:onInlineOrganizationState,onSelectionChange:onInlineSelection,onOpenBot:function(botId){
     if(!botById(botId))return;
     state.view='chat';
     if(state.orgMinimal && botId!==state.primaryBotId)openOrgTaskSession(botId);
@@ -6506,6 +6825,11 @@ function init(){
     if (e.key === 'Escape' && moreMenuOpen){
       e.preventDefault();
       setMoreMenu(false, true);
+      return;
+    }
+    if (e.key === 'Escape' && $('#space-mode-menu') && !$('#space-mode-menu').classList.contains('hidden')){
+      e.preventDefault();
+      closeSpaceModeMenu();
       return;
     }
     if (e.key !== 'Escape') return;

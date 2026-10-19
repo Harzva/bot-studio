@@ -365,3 +365,25 @@ test('export, validation, successful planning and failed planning leave every in
   assert.equal(JSON.stringify(source), beforeSource); assert.equal(JSON.stringify(sourceConfig), beforeConfig);
   assert.equal(JSON.stringify(profile), beforeProfile); assert.equal(JSON.stringify(receiving), beforeReceiving); assert.equal(JSON.stringify(receivingConfig), beforeReceivingConfig);
 });
+
+test('typed Bot tags round trip as configuration, never as space authority or task state', () => {
+  const tags = [{ type: 'role', label: '设计师' }, { type: 'style', label: '创意' }, { type: 'skill', label: '制图' }, { type: 'custom', label: '候选' }];
+  const profile = exported(state({ bots: [bot({ tags })], botMode: 'space', activeSpaceId: 'private_space' }));
+  assert.deepEqual(profile.bots[0].tags, tags);
+  assert.equal(profile.preferences.orgMinimal, false);
+  assert.equal(JSON.stringify(profile).includes('private_space'), false);
+  const imported = planImport(profile, empty(), {});
+  assert.equal(imported.ok, true);
+  assert.deepEqual(imported.state.bots[0].tags, tags);
+  assert.equal(imported.state.botMode, 'all'); assert.equal(imported.state.activeSpaceId, '');
+  for (const invalid of [[{ type: 'space', label: 'private_space' }], [{ type: 'role', label: 'x', grant: 'admin' }], [tags[0], tags[0]]]) {
+    const malicious = copy(profile); malicious.bots[0].tags = invalid;
+    assert.equal(validateProfile(malicious).ok, false);
+    assert.equal(planImport(malicious, empty(), {}).ok, false);
+  }
+  const jarvis = exported(state({ botMode: 'jarvis', orgMinimal: false }));
+  assert.equal(jarvis.preferences.orgMinimal, true);
+  const target = state({ botMode: 'space', activeSpaceId: 'old_space' });
+  assert.equal(planImport(jarvis, target, config()).state.botMode, 'jarvis');
+  assert.equal(planImport(jarvis, target, config(), { applyPreferences: false }).state.botMode, 'space');
+});

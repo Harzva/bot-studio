@@ -26,7 +26,7 @@ const LIMITS = {
   maxInstruction: 6000,  // 单条任务指令上限
   maxOutput: 20000,      // 结果正文入库上限（再长就落文件）
   timeoutMs: 15 * 60 * 1000,
-  parallel: 2            // 全局同时跑 2 个；同一个 bot 永远只跑 1 个
+  parallel: 2            // 全局同时跑 2 个；默认每 Bot 排他，可信宿主可启用独立文字实例
 };
 
 const STATUS_TEXT = {
@@ -97,6 +97,11 @@ function newTask(input) {
     timeoutMs: i.timeoutMs || LIMITS.timeoutMs,
     ...dispatchProvenance(i, true)
   };
+  if (i.instanceId !== undefined && i.instanceId !== task.id) {
+    throw Object.assign(new Error('任务执行实例归属无效'), { code: 'INVALID_TASK_INSTANCE' });
+  }
+  // The durable task is also its execution instance, never another Bot identity.
+  task.instanceId = task.id;
   if (i.remoteExecution !== undefined || i.executorKind === 'remote' || i.transport === 'node') {
     const descriptor = validateRemoteExecution(i.remoteExecution);
     if (i.executorKind !== 'remote' || i.transport !== 'node' || i.apiExecution !== undefined || task.agentId ||
@@ -127,6 +132,7 @@ function publicTask(t) {
   if (!t) return null;
   const task = {
     id: t.id,
+    instanceId: t.id,
     botId: t.botId,
     botName: t.botName,
     agentId: t.agentId,
@@ -333,6 +339,9 @@ class TaskBoard {
     this.persist = typeof o.persist === 'function' ? o.persist : function () {};
     this.notify = typeof o.notify === 'function' ? o.notify : function () {};
     this.runner = typeof o.runner === 'function' ? o.runner : null;
+    // Only the host constructor may opt into isolated lanes. Persisted task
+    // fields cannot grant concurrency, and resolver failures stay exclusive.
+    this.concurrencyKey = typeof o.concurrencyKey === 'function' ? o.concurrencyKey : null;
     this.live = new Map(); // taskId -> AbortController
     this.closed = false;
   }
@@ -348,6 +357,7 @@ class TaskBoard {
       .map((t) => Object.assign(newTask({ id: t.id, botId: t.botId }), t));
     let changed = false;
     this.tasks.forEach((t) => {
+      if (t.instanceId !== t.id) { t.instanceId = t.id; changed = true; }
       if (t.status === 'running' || t.status === 'queued') {
         t.status = 'interrupted';
         t.error = t.error || '应用退出，任务没跑完（可复制指令重新派）';
@@ -385,6 +395,13 @@ class TaskBoard {
       throw error;
     }
     if (!task || !task.id) throw new Error('任务对象不对');
+    if (this.get(task.id) || this.live.has(task.id)) {
+      throw Object.assign(new Error('任务已存在，不能重复执行'), { code: 'DUPLICATE_TASK_ID' });
+    }
+    if (task.instanceId !== undefined && task.instanceId !== task.id) {
+      throw Object.assign(new Error('任务执行实例归属无效'), { code: 'INVALID_TASK_INSTANCE' });
+    }
+    task.instanceId = task.id;
     const before = this.tasks;
     this.tasks = pruneTasks(this.tasks.concat(task), this.limits.keepPerBot, this.live);
     try { this.save(); } catch (e) { this.tasks = before; throw e; }
@@ -393,15 +410,29 @@ class TaskBoard {
     return task;
   }
 
-  /** 同时最多 2 个；同一个 bot 一次只跑一个（它的空间/屏幕不该被两个活同时改） */
+  lane(task) {
+    const exclusiveKey = 'bot:' + task.botId;
+    let key = exclusiveKey;
+    try {
+      const requested = this.concurrencyKey && this.concurrencyKey(task);
+      if (typeof requested === 'string' && requested && requested.length <= 300) key = requested;
+    } catch (_) {}
+    return { botId: task.botId, key, exclusive: key === exclusiveKey };
+  }
+
+  /** Only separate opt-in lanes may overlap for one Bot; shared resources stay exclusive. */
   pump() {
     if (!this.runner) return;
     for (;;) {
       // A cancelled runner still owns its workspace until its process settles.
       if (this.closed || this.live.size >= this.limits.parallel) return;
-      const busy = new Set(Array.from(this.live.keys()).map((id) => this.get(id)).filter(Boolean).map((t) => t.botId));
+      const busy = Array.from(this.live.values()).map(ctrl => ctrl.lane);
       const next = this.tasks
-        .filter((t) => t.status === 'queued' && !busy.has(t.botId))
+        .filter((t) => {
+          if (t.status !== 'queued') return false;
+          const lane = this.lane(t);
+          return !busy.some(active => active.key === lane.key || active.botId === lane.botId && (active.exclusive || lane.exclusive));
+        })
         .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0))[0];
       if (!next) return;
       this.start(next);
@@ -409,11 +440,12 @@ class TaskBoard {
   }
 
   start(task) {
-    if (this.closed) return;
+    if (this.closed || task.status !== 'queued' || this.live.has(task.id)) return;
     task.status = 'running';
     task.startedAt = Date.now();
     task.error = '';
     const ctrl = new AbortController();
+    ctrl.lane = this.lane(task);
     this.live.set(task.id, ctrl);
     try { this.save(); } catch (e) {
       this.live.delete(task.id);
@@ -428,13 +460,14 @@ class TaskBoard {
       // Leave that state for interrupted recovery instead of starting new work.
       if (this.closed) { this.live.delete(task.id); return; }
       try {
-        const res = await this.runner(task, { signal: ctrl.signal });
-        this.finish(task.id, null, res);
-      } catch (err) { this.finish(task.id, err); }
+        const res = await this.runner(task, { signal: ctrl.signal, instanceId: task.id });
+        this.finish(task.id, null, res, ctrl);
+      } catch (err) { this.finish(task.id, err, undefined, ctrl); }
     });
   }
 
-  finish(id, err, res) {
+  finish(id, err, res, runnerToken) {
+    if (runnerToken && this.live.get(id) !== runnerToken) return;
     this.live.delete(id);
     const t = this.get(id);
     if (!t) { setImmediate(() => this.pump()); return; }

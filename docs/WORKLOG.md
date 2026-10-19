@@ -1,5 +1,14 @@
 # OpenBot 开发与交接日志
 
+## 2026-10-20 — SPACE-INSTANCES 0.10.6 开发中
+
+- 从正式0.10.5文档HEAD `b11bea1` 新建 `codex/space-instances-native` / `work/native-space-instances`，开工只读核实际source34df0f78/ASAR441fd142/UI75；未替换renderer或并行WIP。
+- Bot长期身份与task execution instance分离；typed tags仅分类，space标签派生真实成员。新增桌面拥有者首次成员加入CAS接口；群聊view与model按一致完整受众过滤，新成员不继承历史。
+- 桌面TaskBoard opt-in Pi/DSH无工具文字独立lane、cwd与DSH合法独立Profile；缺省/CLI/browser/Node仍排他，取消未退出占资源、重启不重放。执行slice独立10项与兼容回归通过；完整回执待UI和真实包验收收敛后记录。
+- Luna独占窄renderer模式/inline scope/高级标签/聚合任务；root后端/持久化/迁移；独立worker实际Electron E2E。精确所有权与交接见共享 `OPENBOT-COORDINATION.md`。正式安装仍0.10.5；未占安装窗口、未动默认资料/生产/Android/Hub/外部账号。
+- 用法与支持边界：[空间模式与实例](space-mode-and-instances.md)。本条为开发进度，不代表0.10.6已安装或公开发布。
+
+
 本文件记录已实施的改动、验证和接手条件；协作分工见 [integration-coordination.md](integration-coordination.md)，产品定位见 [why-bot-engineering.md](why-bot-engineering.md)。不要用计划代替完成证据。
 
 ## 2026-10-19：Mac 常驻底座与主 Bot 身份
@@ -1531,3 +1540,9 @@ AGENT-WORKSPACE组合冻结：初候选1c27c25e已通过workspace12/Meta13与Lun
 原生普通启动AX实见v0.10.5与canonicalURL，本轮观测PID12989/parent1/exact无args/debug，App保持普通打开。独立未修改helper终审24/24通过：实际App/189非package源码（总191）/66977依赖/75UI/签名/实际DMG、唯一App/有效注册/进程、原资料/双home/旧ZIP/清理顺序。最终DMG E/delivery/final-artifacts/OpenBot-0.10.5-2b0e9c0-arm64.dmg，SHAa83b33a5e818475635aa68d32fffd439ee720f484a45e120d99c9db6e962d451，ad-hoc本地预览未公证。
 
 用法和回执见[组织图](org-chart.md)、[验收JSON](org-chart-verification.json)，releases/manifest current修为真实0.10.5并完整保留旧0.9.2 current历史；不补造中间迭代号或标签。当前源码入口native-org-chart/codex/org-chart-native，运行冻结与后续文档HEAD分别登记。E=work/native-mainline-evidence/20261020-org-chart，用户截图/AX/原始测试回执/备份保持私有。静态组织图不等于实时派单、健康或自动学习；完整目录/统计/CLI/Node/Computer Use空间执行/组织迁移仍待后续。没有GitHub推送、公开下载或生产部署，不覆盖Android/Hub/右栏及其他并行WIP。
+
+### SPACE-INSTANCES 中途复核（尚未交付）
+
+独立复核发现并修正：Fleet replace 不更新/清空标签；API adapter 准备等待后未再次核模型/凭据指纹；在途群聊加成员会隐藏仍占用会话的旧停止入口。最后一项采用窄守卫：只在目标空间 group 执行实际退出后才提交成员变更，普通分类标签仍可编辑。对应新语义测试21/21通过，原组织回归48/48通过。
+
+首个全套主线941/941、补充45、组织记忆48、组织空间48、组织图8通过；此为运行中记录，后续窄修改按新增/定向回归另记，不将旧回执改写为最终source。实际源UI probe1/2暴露隐藏文件tab和inline卸载问题，原失败与正常退出证据保留；最终UI/源/产物仍待验收，不提前标完成。私有证据位于 `work/native-mainline-evidence/20261020-space-instances`。

@@ -261,15 +261,19 @@ async function openOrgWorkspaceService({ home, getBots, getPrimaryBotId, runText
   function view(input) {
     ready();
     const selected = selection(input), room = document.conversations.find(item => item.id === selected.descriptor.conversationId);
+    // The visible room has the same audience boundary as the model context.
+    // Joining a space does not grant its earlier messages to a new member.
+    const messages = (room ? room.messages : []).filter(message => selected.audience.every(reader => message.readerBotIds.includes(reader)));
+    const visibleRuns = new Set(messages.map(message => message.runId));
     return { spaceId: selected.space.id, botId: selected.bot.id, mode: selected.descriptor.mode,
       conversationId: selected.descriptor.conversationId,
-      messages: clone(room ? room.messages : []),
-      runs: document.runs.filter(run => run.conversationId === selected.descriptor.conversationId).map(publicRun),
+      messages: clone(messages),
+      runs: document.runs.filter(run => run.conversationId === selected.descriptor.conversationId && visibleRuns.has(run.id)).map(publicRun),
       memories: store.query(selected.handle, { query: '', limit: 100 }) };
   }
   function state() {
     const bots = synchronize(false), snapshot = store.snapshot();
-    return { revision: document.revision + snapshot.revision, primaryBotId: snapshot.organization.primaryBotId,
+    return { revision: document.revision + snapshot.revision, organizationRevision: snapshot.revision, primaryBotId: snapshot.organization.primaryBotId,
       bots: bots.map(bot => ({ id: bot.id, name: String(bot.name || bot.id).slice(0, 120),
         avatar: String(bot.avatar || '').slice(0, 300), color: String(bot.color || '').slice(0, 80),
         model: String(bot.model || '').slice(0, 160), harness: String(bot.harness || '').slice(0, 80),
@@ -380,6 +384,28 @@ async function openOrgWorkspaceService({ home, getBots, getPrimaryBotId, runText
     }
     return Object.freeze({
       state,
+      addMember(input) {
+        object(input, ['spaceId', 'botId', 'expectedOrganizationRevision'], ['spaceId', 'botId', 'expectedOrganizationRevision']);
+        const bots = synchronize(false), spaceId = id(input.spaceId), botId = id(input.botId);
+        const snapshot = store.snapshot();
+        if (integer(input.expectedOrganizationRevision) !== snapshot.revision) fail('STALE_REVISION', '空间成员已更新，请刷新后重试。');
+        if (!bots.some(bot => bot.id === botId)) fail('ORG_BOT_UNAVAILABLE', '这个Bot已不存在。');
+        const space = snapshot.organization.spaces.find(item => item.id === spaceId);
+        if (!space) fail('ORG_SCOPE_DENIED', '这个空间已不存在。');
+        if (space.memberBotIds.includes(botId)) return state();
+        // Changing a group's audience hides its earlier messages. Keep its
+        // existing stop control available until the real runner has settled.
+        if (document.runs.some(run => run.spaceId === spaceId && run.mode === 'group' && run.status === 'running') ||
+            [...active.values()].some(run => run.descriptor.orgSpaceId === spaceId && run.descriptor.mode === 'group')) {
+          fail('ORG_CONVERSATION_BUSY', '该空间的群聊正在回复或停止，请等结束后再加入成员。');
+        }
+        if (!snapshot.organization.botIds.includes(botId)) snapshot.organization.botIds.push(botId);
+        space.memberBotIds.push(botId);
+        // The memory core owns scope invalidation and the retired-member guard.
+        coreWrite(() => store.replaceOrganization(ownerScope(), snapshot.organization, snapshot.revision));
+        notify();
+        return state();
+      },
       createSpace(input) {
         object(input, ['name', 'leaderBotId', 'memberBotIds'], ['name', 'leaderBotId', 'memberBotIds']);
         const bots = synchronize(), known = new Set(bots.map(bot => bot.id));

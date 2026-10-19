@@ -325,7 +325,11 @@ test('a new group member cannot inherit earlier conversation history merely by j
   await f.service.wait(send(f.service, space, 'new_group', 'NEW_PUBLIC_QUESTION', 'group', 'reviewer').runId);
   assert.doesNotMatch(content(f.host.calls[1]), /OLD_MEMBER_ONLY/);
   assert.match(content(f.host.calls[1]), /NEW_PUBLIC_QUESTION/);
-  assert.equal(f.service.view(scene(space, 'group')).messages.length, 4); // local owner retains archive
+  // The main window now embeds this scoped view. Its audience boundary must
+  // match modelMessages, even though the owner's on-disk archive is retained.
+  const visible = f.service.view(scene(space, 'group'));
+  assert.equal(visible.messages.length, 2);
+  assert.doesNotMatch(JSON.stringify(visible), /OLD_MEMBER_ONLY/);
 });
 
 test('close aborts real execution and waits for the executor to actually end before releasing its lock', async t => {

@@ -49,6 +49,7 @@
     var screen=panel.querySelector('#inspector-screen'),generation=panel.querySelector('#inspector-generation');
     if(screen && generation)generation.after(screen);
     var advancedNodes=[
+      panel.querySelector('#inspector-tags'),
       panel.querySelector('#inspector-connection'),
       panel.querySelector('#inspector-tools'),
       panel.querySelector('#cfg-transport')&&panel.querySelector('#cfg-transport').closest('.cfg-section'),

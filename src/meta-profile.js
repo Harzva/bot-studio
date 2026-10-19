@@ -1,4 +1,5 @@
 'use strict';
+const { validTags, mode: botMode } = require('./bot-scope');
 
 // Configuration migration is deliberately separate from the legacy Fleet
 // archive: no history, learned memory, file descriptors or execution authority.
@@ -20,7 +21,7 @@ const PREF_ENUMS = { chatHistorySide: ['left', 'right'], companionMode: ['quiet'
   view: ['chat', 'space', 'board'], boardLayout: ['grid', 'stack'] };
 const BOT_FIELDS = ['id', 'name', 'title', 'section', 'avatar', 'color', 'persona', 'model',
   'providerId', 'harness', 'temperature', 'skills', 'agent', 'toolsEnabled', 'containerEnabled',
-  'channels', 'bindingHint', 'originHost', 'agentWorkspaceProfile'];
+  'channels', 'bindingHint', 'originHost', 'agentWorkspaceProfile', 'tags'];
 
 const plain = value => !!value && typeof value === 'object' && !Array.isArray(value) &&
   [Object.prototype, null].includes(Object.getPrototypeOf(value));
@@ -83,6 +84,7 @@ function origin(value) {
 function bot(value) {
   object(value, BOT_FIELDS, 'Bot');
   id(value.id, 80, 'Bot'); text(value.name, 40, 'Bot 名称', true);
+  if (own(value, 'tags') && !validTags(value.tags)) fail('Bot 标签无效；空间成员关系不能作为普通标签导入');
   for (const key of ['title', 'section']) if (own(value, key)) text(value[key], 80, 'Bot 身份');
   if (own(value, 'avatar') && (typeof value.avatar !== 'string' || !/^[A-Za-z][A-Za-z0-9_-]{0,31}$/.test(value.avatar))) fail('Bot 头像无效');
   text(value.color, 20, 'Bot 颜色'); text(value.persona, 8000, 'Bot 人设'); text(value.model, 160, 'Bot 模型');
@@ -153,6 +155,7 @@ function sourceSkills(value, cap) {
 function sourcePreferences(state) {
   const result = {};
   for (const [key, fallback] of Object.entries(PREF_DEFAULTS)) result[key] = own(state, key) ? state[key] : fallback;
+  result.orgMinimal = botMode(state) === 'jarvis';
   preferences(result); return result;
 }
 function uniqueId(base, taken, cap) {
@@ -220,7 +223,7 @@ function exportProfile(state, configData, opts = {}) {
       toolsEnabled: own(raw, 'toolsEnabled') ? raw.toolsEnabled : false,
       containerEnabled: own(raw, 'containerEnabled') ? raw.containerEnabled : false,
       channels: raw.channels === undefined ? [] : Object.keys(raw.channels) };
-    for (const key of ['title', 'section', 'avatar']) if (own(raw, key)) selected[key] = raw[key];
+    for (const key of ['title', 'section', 'avatar', 'tags']) if (own(raw, key)) selected[key] = raw[key];
     if (own(raw, 'executionLocation') || own(raw, 'nodeHostId')) selected.bindingHint = {
       executionLocation: raw.executionLocation || 'unknown', nodeHostId: raw.nodeHostId || null };
     if (own(raw, 'originHost')) selected.originHost = sanitizeHost(raw.originHost);
@@ -318,7 +321,11 @@ function planImport(profile, currentState, currentConfigData, opts = {}) {
     if (state.bots.length && !state.bots.some(value => value.id === state.primaryBotId)) {
       fail('请明确选择主 Bot：使用配置中的主 Bot，或先在本机指定主 Bot 后再导入', 'META_PROFILE_PRIMARY_REQUIRED');
     }
-    if (opts.applyPreferences !== false) Object.assign(state, clone(profile.preferences));
+    if (opts.applyPreferences !== false) {
+      Object.assign(state, clone(profile.preferences));
+      state.botMode = profile.preferences.orgMinimal ? 'jarvis' : 'all';
+      state.activeSpaceId = ''; // Organization membership is not part of this portable format.
+    }
     if (!currentState.bots.length && profile.activeProfileId) configData.activeProfileId = providerIdMap[profile.activeProfileId];
     for (const value of report.added) {
       const permissions = effectiveBotPermissions(state, value.id);

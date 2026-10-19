@@ -13,6 +13,7 @@
  *    overwriteFiles 才能覆盖已有文件内容；配置包里的连接状态不能覆盖本机授权信息。
  */
 'use strict';
+const { normalizeTags } = require('./bot-scope');
 
 const { validatePortableProfile } = require('./agent-workspace-portable');
 
@@ -100,6 +101,7 @@ function exportBot(bot, mode) {
   return {
     id: bot.id,
     name: str(bot.name, 40) || bot.id,
+    ...(Object.hasOwn(bot, 'tags') ? { tags: normalizeTags(bot.tags) } : {}),
     ...(typeof bot.title === 'string' ? { title: str(bot.title, 80) } : {}),
     ...(typeof bot.section === 'string' ? { section: str(bot.section, 80) } : {}),
     color: str(bot.color, 20) || '',
@@ -254,6 +256,7 @@ function importBundle(bundle, state, opts) {
         existing.name = uniqueName(incoming.name, new Set([...names].filter((n) => n !== existing.name))) || existing.name;
         if (typeof incoming.title === 'string') existing.title = incoming.title;
         if (typeof incoming.section === 'string') existing.section = incoming.section;
+        if (Object.hasOwn(incoming, 'tags')) existing.tags = clone(incoming.tags);
         existing.color = incoming.color || existing.color;
         if (incoming.avatar) existing.avatar = incoming.avatar;
         existing.model = incoming.model || existing.model;

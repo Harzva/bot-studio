@@ -5,6 +5,7 @@ const crypto = require('crypto');
 const { fingerprint } = require('./agent-health');
 const { validBotId } = require('./persistence');
 const directoryContext = require('./bot-directory-context');
+const { instanceIdOf } = require('./task-instance');
 
 const FIELDS = ['version', 'kind', 'botId', 'providerId', 'model', 'harness', 'engineVersion', 'adapterVersion', 'temperature', 'fingerprint'];
 const BROWSER_FIELDS = [...FIELDS, 'mode', 'screenDriverId'];
@@ -26,6 +27,19 @@ function validateApiExecution(value) {
   return Object.fromEntries(fields.map(key => [key, value[key]]));
 }
 function apiExecutionMode(value) { return validateApiExecution(value).version === 2 ? 'browser' : 'text'; }
+/** Trusted TaskBoard constructor policy; raw task flags never enable a lane. */
+function apiTextConcurrencyKey(task) {
+  const fallback = 'bot:' + (task && task.botId);
+  try {
+    const descriptor = validateApiExecution(task.apiExecution);
+    if (task.executorKind !== 'api' || task.transport !== 'api' || task.agentId || task.botId !== descriptor.botId ||
+        task.model !== descriptor.model || task.screenDriverId !== undefined || descriptor.version !== 1 ||
+        !['pi', 'dsh'].includes(descriptor.harness)) return fallback;
+    const driver = require('./agent-driver').describeAgentDriver(descriptor.harness);
+    if (descriptor.engineVersion !== driver.version || descriptor.adapterVersion !== driver.adapterVersion) return fallback;
+    return 'instance:' + instanceIdOf(task);
+  } catch (_) { return fallback; }
+}
 function validateApiResult(result, mode = 'text') {
   if (!['text', 'browser'].includes(mode) || !result ||
       !(mode === 'browser' ? ['done', 'task-complete'].includes(result.stop) : result.stop === 'done') ||
@@ -78,6 +92,8 @@ async function runApiDispatch(task, context, { api, driver, executionHost, llm, 
   if (task.executorKind !== 'api' || task.transport !== 'api' || descriptor.botId !== task.botId ||
       descriptor.harness !== driver.id || descriptor.model !== api.model) fail('API派单的执行归属无效', 'INVALID_API_TASK');
   const mode = apiExecutionMode(descriptor);
+  const instanceId = instanceIdOf(task);
+  if (context && context.instanceId !== undefined && context.instanceId !== instanceId) fail('任务执行实例归属无效', 'INVALID_TASK_INSTANCE');
   const fixed = resolveApiDispatch(task, { id: task.botId, providerId: descriptor.providerId,
     ...(mode === 'browser' ? { toolsEnabled: true } : {}) }, api, driver);
   const callModel = ({ messages, tools, signal: requestSignal }) => {
@@ -93,7 +109,8 @@ async function runApiDispatch(task, context, { api, driver, executionHost, llm, 
   };
   if (mode === 'browser' && typeof runBrowserTask !== 'function') fail('浏览器派单尚未接入执行宿主', 'BROWSER_TASK_NOT_WIRED');
   const result = mode === 'browser' ? await runBrowserTask(task, context || {}, { driver, callModel }) : await executionHost.runAgentTask({
-    signal, botId: task.botId, context: { botId: task.botId, taskId: task.id }, allowedTools: [], maxSteps: 1,
+    signal, botId: task.botId, instanceId, cwd: task.cwd,
+    context: { botId: task.botId, taskId: task.id, instanceId }, allowedTools: [], maxSteps: 1,
     modelTimeoutMs: Math.min(Math.max(Number(task.timeoutMs) || 60000, 1), 60000),
     messages: [{ role: 'system', content: '你是接收派单的OpenBot。只完成这份任务书中的分析、写作或文字工作。' +
       '本轮没有工具，不能浏览网页、读取或写入文件、操作屏幕、派发任务或修改状态。' +
@@ -104,4 +121,4 @@ async function runApiDispatch(task, context, { api, driver, executionHost, llm, 
   check(signal);
   return { ...validateApiResult(result, mode), model: fixed.model };
 }
-module.exports = { planApiDispatch, resolveApiDispatch, runApiDispatch, validateApiExecution, validateApiResult, apiExecutionMode, BROWSER_TOOLS };
+module.exports = { planApiDispatch, resolveApiDispatch, runApiDispatch, validateApiExecution, validateApiResult, apiExecutionMode, apiTextConcurrencyKey, BROWSER_TOOLS };

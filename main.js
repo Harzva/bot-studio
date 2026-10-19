@@ -19,6 +19,7 @@ const agents = require('./src/agents');
 const { AgentWorkspaceService } = require('./src/agent-workspace-service');
 const { hasWorkspaceBinding, protectWorkspaceBindings, assertWorkspaceDispatch, sessionBotId } = require('./src/agent-workspace-binding');
 const tasksLib = require('./src/tasks');
+const { taskInstanceDirectory } = require('./src/task-instance');
 const llm = require('./src/llm');
 const { AgentRuntime } = require('./src/agent-runtime');
 const toolLib = require('./src/tools');
@@ -991,6 +992,9 @@ function runApiQueuedTask(task, ctx) {
     assertExecutionOpen(); assertTaskBot(task);
     toolLib.checkAbort(ctx.signal);
     executionHost.requireCapability('agent-tools', executionTarget(task));
+    const liveBot = currentState.bots.find(value => value.id === task.botId);
+    const liveDispatch = currentApiDispatch(liveBot);
+    delegation.resolveApiDispatch(task, liveBot, liveDispatch.api, liveDispatch.driver);
     if (browser) {
       executionHost.requireCapability('browser-screen', executionTarget(task));
       const live = currentState.bots.find(value => value.id === task.botId);
@@ -1008,6 +1012,11 @@ function runApiQueuedTask(task, ctx) {
   const modelContext = { bot, options: desktopContextOptions(bot, task) };
   if (browser) return trackExecution(delegation.runApiDispatch(task, ctx, { api, driver, executionHost, llm, modelContext, beforeModel: guard,
     runBrowserTask: (_task, context, session) => runBrowserQueuedTask(task, context, { ...session, api, run, guard }) }));
+  // A task gets an isolated workspace while its Bot identity remains stable.
+  // The DSH host still points at its canonical configuration root; its adapter
+  // creates the separate execution profile after validating that configuration.
+  task.cwd = taskInstanceDirectory({ rootDir: store.dir, task, create: true });
+  board.save();
   toolHistory.begin({ ...run, model: api.model });
   return trackExecution(delegation.runApiDispatch(task, ctx, { api, driver, executionHost, llm, modelContext,
     beforeModel: guard
@@ -1482,6 +1491,7 @@ function registerIpc() {
 
   for (const [channel, method] of Object.entries({
     'org-workspaces:state': 'state', 'org-workspaces:create': 'createSpace',
+    'org-workspaces:add-member': 'addMember',
     'org-workspaces:view': 'view', 'org-workspaces:send': 'send',
     'org-workspaces:memory': 'memory'
   })) handle(channel, async (_event, input) => {
@@ -2801,6 +2811,7 @@ app.whenReady().then(() => {
 
   // 派单：执行层跑在 bot 自己的工作目录，结果回写会话
   board = new tasksLib.TaskBoard({
+    concurrencyKey: delegation.apiTextConcurrencyKey,
     persist: (list) => writeTasks(list),
     notify: (task, extra) => {
       let payload = { task };
