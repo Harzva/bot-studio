@@ -1,3 +1,5 @@
+> 历史设计记录：此页保留自之前的公开分支。0.9.3 当前能力和限制以 [README](../README.md) 与 [SOURCE](../SOURCE.md) 为准。
+
 # OpenBot 数字形象 · 第二版
 
 七个角色保留 `orbit / sprout / pebble / wink / luma / nook / peek` 稳定 ID，已有 Bot 的选择和颜色无需迁移。所有轮廓为本项目原创矢量，不依赖远程图片，不包含参考仓库的限制性美术。

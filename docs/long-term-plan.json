@@ -527,7 +527,7 @@
       "size": "S",
       "status": "done",
       "dependsOn": [],
-      "acceptance": "build-mac.sh 退出时删除 SNAP 与 DMG 暂存目录（保留 OUT 供冒烟）；开工前检查可用空间，低于 3GB 直接失败并说明差多少；连续两次构建后 /var/folders/t5/7s2qd_ds6fz40jv3r39nb8n40000gn/T/ 下不留 grokbot-dmg-stage-* / openbot-src.* 残留；有单测覆盖空间预检的判定函数。",
+      "acceptance": "build-mac.sh 退出时删除 SNAP 与 DMG 暂存目录（保留 OUT 供冒烟）；开工前检查可用空间，低于 3GB 直接失败并说明差多少；连续两次构建后 /path/to/omitted-legacy-evidence 下不留 grokbot-dmg-stage-* / openbot-src.* 残留；有单测覆盖空间预检的判定函数。",
       "ref": "scripts/build-mac.sh",
       "evidence": [
         "scripts/build-preflight.js",

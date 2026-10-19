@@ -1,0 +1,417 @@
+'use strict';
+
+const crypto = require('crypto');
+const { performance } = require('perf_hooks');
+const { validateApiExecution, BROWSER_TOOLS } = require('./delegation');
+const { validBotId } = require('./persistence');
+const { sanitizeRuntimeInfo } = require('./runtime-info');
+const identity = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(value);
+function fail(message, code = 'REMOTE_EXECUTION_UNAVAILABLE') { throw Object.assign(new Error(message), { code }); }
+function unwrap(result) { if (!result || result.ok !== true) fail(result?.message || '节点没有返回有效结果', result?.code); return result; }
+function connectionKey(client) { return crypto.createHash('sha256').update(JSON.stringify([client.url, client.token])).digest('hex'); }
+const appVersion = value => typeof value === 'string' && value.length <= 120 && /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(value) ? value : null;
+function reportedPrimary(raw) {
+  if (!raw || !Object.hasOwn(raw, 'primaryStatus')) return null;
+  if (raw.primaryStatus === 'ready' && validBotId(raw.primaryBotId) && raw.primaryBot?.id === raw.primaryBotId && typeof raw.primaryBot.name === 'string') {
+    return { primaryStatus: 'ready', primaryBotId: raw.primaryBotId, primaryBot: { id: raw.primaryBotId, name: raw.primaryBot.name.slice(0, 120) } };
+  }
+  const status = ['unconfigured', 'invalid', 'missing', 'ambiguous'].includes(raw.primaryStatus) ? raw.primaryStatus : 'invalid';
+  return { primaryStatus: status, primaryBotId: null, primaryBot: null };
+}
+const TASK_SNAPSHOT_MS = 15000;
+
+// A proxy pins the node's plan. It never borrows the desktop's API key or
+// descriptor, and a changed connection cannot silently become another host.
+function validateRemoteExecution(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || value.version !== 1 ||
+      !identity(value.hostId) || !validBotId(value.botId) || !identity(value.screenDriverId) ||
+      !/^[a-f0-9]{64}$/.test(value.connectionKey || '')) fail('远程任务缺少固定的节点归属', 'INVALID_REMOTE_TASK');
+  const plan = validateApiExecution(value.apiExecution);
+  if (plan.version !== 2 || plan.botId !== value.botId || plan.screenDriverId !== value.screenDriverId) fail('节点的浏览器执行计划无效', 'INVALID_REMOTE_TASK');
+  return { version: 1, hostId: value.hostId, botId: value.botId, screenDriverId: value.screenDriverId,
+    connectionKey: value.connectionKey, apiExecution: plan };
+}
+
+const pause = (ms, signal) => new Promise((resolve, reject) => {
+  const stop = () => { clearTimeout(timer); reject(Object.assign(new Error('任务已停止'), { code: 'ABORTED' })); };
+  const timer = setTimeout(() => { signal?.removeEventListener('abort', stop); resolve(); }, ms);
+  if (signal) { signal.addEventListener('abort', stop, { once: true }); if (signal.aborted) stop(); }
+});
+
+class RemoteExecution {
+  constructor({ getClient, getBotHost = () => '', getTasks = () => [], saveTasks = () => {}, onEvent = () => {}, onStatus = () => {}, pollMs = 1500 }) {
+    this.getClient = getClient; this.getBotHost = getBotHost; this.onEvent = onEvent; this.onStatus = onStatus; this.pollMs = pollMs;
+    this.getTasks = getTasks; this.saveTasks = saveTasks;
+    this.epoch = 0; this.connection = null; this.timer = null; this.busy = null;
+    this.proxies = new Map(); this.approvals = new Map(); this.lastError = '';
+  }
+  status() {
+    const c = this.connection;
+    return { ok: true, connected: !!c, epoch: this.epoch, host: c?.description.host || null,
+      protocol: c?.description.protocol ?? null,
+      identityRevision: c?.identityRevision || 0,
+      ...(c ? structuredClone(c.identity) : { runtime: null, appVersion: null, primaryBotId: null, primaryBot: null, primaryStatus: 'unreported' }),
+      bots: c ? c.description.bots.map(bot => ({ ...bot, isPrimary: c.identity.primaryStatus === 'ready' && bot.id === c.identity.primaryBotId })) : [],
+      message: c ? '已连接执行节点' : this.lastError || '尚未连接执行节点' };
+  }
+  _updateIdentity(c, raw) {
+    const before = JSON.stringify(c.identity);
+    if (raw.hostId !== undefined && raw.hostId !== c.description.host.id) fail('节点执行主机已变化，请重新连接核查', 'REMOTE_TARGET_MISMATCH');
+    const runtime = sanitizeRuntimeInfo(raw.runtime);
+    const version = appVersion(raw.appVersion);
+    if (version && (runtime && version !== runtime.appVersion || c.runtimePin && version !== c.runtimePin.appVersion)) {
+      fail('节点报告的软件版本不一致，请重新连接核查', 'REMOTE_RUNTIME_CHANGED');
+    }
+    if (runtime && runtime.kind !== 'node') fail('节点报告了不匹配的运行类型', 'REMOTE_RUNTIME_CHANGED');
+    if (c.runtimePin && raw.runtime !== undefined && !runtime) fail('节点运行信息已失效，请重新连接核查', 'REMOTE_RUNTIME_CHANGED');
+    if (runtime && c.runtimePin && (runtime.runtimeId !== c.runtimePin.runtimeId || runtime.appVersion !== c.runtimePin.appVersion)) {
+      fail('节点运行实例已变化，原控制通道已停止，请重新连接', 'REMOTE_RUNTIME_CHANGED');
+    }
+    if (runtime) {
+      c.runtimePin ||= { runtimeId: runtime.runtimeId, appVersion: runtime.appVersion };
+      c.identity.runtime = runtime; c.identity.appVersion = runtime.appVersion;
+    } else if (version) c.identity.appVersion = version;
+    const primary = reportedPrimary(raw);
+    if (primary) Object.assign(c.identity, primary);
+    if (JSON.stringify(c.identity) !== before) c.identityRevision = (c.identityRevision || 0) + 1;
+  }
+  _live(descriptor) {
+    const c = this.connection;
+    if (!c || connectionKey(this.getClient()) !== c.key) fail('执行节点已断开，请在节点设置中重新连接', 'REMOTE_DISCONNECTED');
+    if (descriptor && (descriptor.connectionKey !== c.key || descriptor.hostId !== c.description.host.id)) fail('节点配置已变化，未将原任务改到其他位置执行', 'REMOTE_TARGET_MISMATCH');
+    return c;
+  }
+  _current(c) {
+    if (this.connection !== c) fail('节点连接已变化，请重新取得状态', 'REMOTE_TARGET_MISMATCH');
+    this._live(); return c;
+  }
+  async connect() {
+    await this.disconnect();
+    const epoch = ++this.epoch, client = this.getClient();
+    const description = unwrap(await client.executionDescribe());
+    if (!description.available || !identity(description.host?.id) || !Array.isArray(description.bots)) fail('这个节点尚未启用浏览器执行，请用 --with-browser 启动');
+    if (description.protocol !== undefined && description.protocol !== 1) fail('节点执行协议不受支持，请核对客户端与节点版本', 'REMOTE_PROTOCOL_UNSUPPORTED');
+    const opened = unwrap(await client.executionOpen('desktop_' + crypto.randomUUID()));
+    if (!identity(opened.sessionId)) fail('节点的控制会话无效');
+    if (epoch !== this.epoch || connectionKey(this.getClient()) !== connectionKey(client)) {
+      await client.executionClose(opened.sessionId); fail('连接设置已变化，请重新连接');
+    }
+    const candidate = { client, key: connectionKey(client), description, sessionId: opened.sessionId, cursor: 0, heartbeatAt: 0, epoch,
+      taskSnapshotAt: null, identity: { runtime: null, appVersion: null, primaryBotId: null, primaryBot: null, primaryStatus: 'unreported' } };
+    try {
+      this._updateIdentity(candidate, description);
+      this._updateIdentity(candidate, opened);
+      const stale = this.getTasks().filter(task => task.executorKind === 'remote' &&
+        task.remoteExecution?.hostId === description.host.id &&
+        (task.remoteExecution.connectionKey !== connectionKey(client) || task.remoteCancelPending || ['canceled', 'interrupted', 'failed'].includes(task.status)));
+      if (stale.length) {
+        const remoteTasks = unwrap(await client.executionTasks()).tasks || [];
+        for (const task of stale) {
+          const remote = remoteTasks.find(item => item.id === task.remoteTaskId || item.requestId === task.id);
+          if (remote && (remote.hostId !== description.host.id || remote.botId !== task.botId)) fail('待核查任务的节点归属不一致', 'REMOTE_TARGET_MISMATCH');
+          if (remote && ['queued', 'running'].includes(remote.status)) unwrap(await client.executionCancel(remote.id, opened.sessionId));
+          task.remoteCancelPending = false;
+          if (['sending', 'unknown'].includes(task.remoteSubmission)) task.remoteSubmission = 'reconciled';
+        }
+        this.saveTasks();
+      }
+      if (epoch !== this.epoch) fail('连接设置已变化，请重新连接');
+    } catch (error) {
+      await client.executionClose(opened.sessionId); throw error;
+    }
+    this.connection = candidate;
+    this.lastError = ''; this.onStatus(this.status());
+    this.timer = setInterval(() => this._poll().catch(error => { if (this.connection?.epoch === epoch) this._lost(error); }), this.pollMs); this.timer.unref?.();
+    try { await this._poll(); } catch (error) { if (this.connection?.epoch === epoch) this._lost(error); throw error; }
+    return this.status();
+  }
+  _lost(error, expectedConnection) {
+    if (expectedConnection && this.connection !== expectedConnection) return;
+    if (!this.connection) return;
+    const old = this.connection; this.connection = null; this.epoch++; clearInterval(this.timer); this.timer = null;
+    this.lastError = error.message || '节点连接中断；请重新连接并交还屏幕';
+    for (const [id, payload] of this.approvals) this.onEvent('tool:event', { ...payload, id, type: 'approval-resolved', ok: false, reason: this.lastError });
+    this.approvals.clear();
+    this.onStatus(this.status());
+    // A broken HTTP connection never triggers a repeated action or submission.
+    // The server lease invalidates its own inputs even if this close is lost.
+    old.client.executionClose(old.sessionId).catch(() => {});
+  }
+  async disconnect() {
+    const c = this.connection; this.connection = null; this.epoch++; clearInterval(this.timer); this.timer = null;
+    for (const [id, payload] of this.approvals) this.onEvent('tool:event', { ...payload, id, type: 'approval-resolved', ok: false, reason: '执行节点已断开' });
+    this.approvals.clear(); this.onStatus(this.status());
+    if (c) await c.client.executionClose(c.sessionId);
+    return this.status();
+  }
+  assertBotHost(botId, c) {
+    const pinned=this.getBotHost(botId);
+    if(pinned && pinned!==c.description.host.id) fail('这个 Bot 属于另一节点，请连接它原来的节点', 'REMOTE_TARGET_MISMATCH');
+  }
+  plan(botId) {
+    const c = this._live(); this.assertBotHost(botId,c);
+    const bot = c.description.bots.find(b => b.id === botId);
+    if (!bot?.plan) fail(bot?.message || '节点上没有同 ID 且模型可用的 Bot，请同步配置并在节点配置模型', 'REMOTE_BOT_UNAVAILABLE');
+    return validateRemoteExecution({ version: 1, hostId: c.description.host.id, botId,
+      screenDriverId: bot.plan.screenDriverId, connectionKey: c.key, apiExecution: bot.plan.apiExecution });
+  }
+  _map(payload) {
+    const raw = payload || {}, remoteId = raw.sourceTaskId || raw.taskId || raw.runId;
+    const proxy = this.proxies.get(remoteId);
+    if (!proxy) return { ...raw, remote: true };
+    return { ...raw, remote: true, remoteTaskId: remoteId, remoteRunId: raw.runId,
+      sourceTaskId: proxy.id, taskId: proxy.id, runId: proxy.runId || proxy.id,
+      ...(proxy.parentRunId ? { parentRunId: proxy.parentRunId, parentTaskId: proxy.parentTaskId, dispatchApprovalId: proxy.dispatchApprovalId } : {}) };
+  }
+  _nodeExternalApproval(raw, c) {
+    // External work has no desktop proxy. Only a Node-generated external
+    // request lineage on this authenticated, explicitly bound connection may
+    // enter the existing approval path; an unknown sourceTaskId is not enough.
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw) || this.connection !== c ||
+        raw.sessionId !== c.sessionId || raw.hostId !== c.description.host.id ||
+        !identity(raw.id) || !validBotId(raw.botId) || !identity(raw.taskId) ||
+        raw.sourceTaskId !== raw.taskId || !identity(raw.runId) ||
+        !identity(raw.externalRequestId) || !/^ext_[A-Za-z0-9]/.test(raw.externalRequestId) ||
+        raw.parentRunId !== raw.externalRequestId ||
+        (raw.parentTaskId !== undefined && !identity(raw.parentTaskId)) ||
+        (raw.dispatchApprovalId !== undefined && !identity(raw.dispatchApprovalId))) return null;
+    const bound = id => validBotId(id) && c.description.bots.some(bot => bot.id === id) &&
+      this.getBotHost(id) === c.description.host.id;
+    if (!bound(raw.botId)) return null;
+    const driverMatches = botId => {
+      const bot = c.description.bots.find(value => value.id === botId);
+      const drivers = [c.description.screenDriver?.id, bot?.plan?.screenDriverId].filter(Boolean);
+      return drivers.length > 0 && drivers.every(id => id === raw.screenDriverId);
+    };
+    if (!identity(raw.screenDriverId) || !driverMatches(raw.botId)) return null;
+    const args = raw.args;
+    if (!args || typeof args !== 'object' || Array.isArray(args)) return null;
+    if (raw.name === 'tasks_dispatch') {
+      if (raw.taskId !== raw.externalRequestId || raw.runId !== raw.externalRequestId ||
+          args.mode !== 'browser' || !bound(args.botId) || !driverMatches(args.botId)) return null;
+    } else {
+      // Opening the first screen has generation 0 but no input revision yet.
+      // Existing-screen actions still require the exact revision to approve.
+      const revisionRequired = raw.name !== 'screen_open' || raw.inputRevision !== undefined;
+      if (!BROWSER_TOOLS.includes(raw.name) || raw.taskId === raw.externalRequestId || args.botId !== raw.botId ||
+          !identity(raw.screenId) || !Number.isSafeInteger(raw.generation) || raw.generation < 0 ||
+          revisionRequired && (!Number.isSafeInteger(raw.inputRevision) || raw.inputRevision < 0)) return null;
+    }
+    return { ...raw, remote: true, nodeExternalApproval: true, remoteTaskId: raw.taskId, remoteRunId: raw.runId };
+  }
+  _mapApproval(raw, c) {
+    const remoteId = raw && (raw.sourceTaskId || raw.taskId || raw.runId);
+    if (this.proxies.has(remoteId)) {
+      const mapped = this._map(raw);
+      delete mapped.nodeExternalApproval;
+      return mapped;
+    }
+    return this._nodeExternalApproval(raw, c);
+  }
+  _belongs(item, c) {
+    return item && validBotId(item.botId) && c.description.bots.some(bot => bot.id === item.botId) &&
+      (!item.hostId || item.hostId === c.description.host.id) &&
+      (!this.getBotHost(item.botId) || this.getBotHost(item.botId) === c.description.host.id);
+  }
+  _snapshotTasks(tasks, c) {
+    return tasks.filter(task => this._belongs(task, c) && identity(task.id)).map(task => {
+      const proxy = this.proxies.get(task.id);
+      const linked = proxy && proxy.botId === task.botId && proxy.remoteExecution?.hostId === c.description.host.id &&
+        proxy.remoteExecution.connectionKey === c.key;
+      return { ...(linked ? this._map({ ...task, taskId: task.id, sourceTaskId: task.id }) : { ...task, remote: true }),
+        id: linked ? proxy.id : task.id, remoteTaskId: task.id };
+    });
+  }
+  _taskSnapshotPayload(tasks, c, cursor) {
+    this._current(c);
+    return { remote: true, hostId: c.description.host.id, epoch: c.epoch, cursor, tasks: this._snapshotTasks(tasks, c) };
+  }
+  _reconcileSnapshot(snapshot, c) {
+    if (!snapshot || !Array.isArray(snapshot.tasks) || !Array.isArray(snapshot.screens)) {
+      fail('节点事件已过期，但未提供完整的当前状态，请重新连接核查', 'REMOTE_SNAPSHOT_REQUIRED');
+    }
+    this._current(c);
+    // Missing history never revives an approval. Only the current, authenticated
+    // session's pending list below may create an actionable request again.
+    for (const [id, payload] of this.approvals) this.onEvent('tool:event', { ...payload, id,
+      type: 'approval-resolved', ok: false, reason: '节点事件已重新对账，请以当前授权请求为准' });
+    this.approvals.clear();
+    this.onEvent('execution:reset', this._taskSnapshotPayload(snapshot.tasks, c, snapshot.cursor));
+    c.taskSnapshotAt = performance.now();
+    this.onEvent('screen:update', { screens: snapshot.screens.filter(item => this._belongs(item, c)).map(screen => ({ ...screen, remote: true })) });
+  }
+  async _refreshTasks(c, cursor) {
+    const result = await c.client.executionTasks();
+    this._current(c);
+    const tasks = unwrap(result).tasks;
+    if (!Array.isArray(tasks)) fail('节点没有返回完整任务列表，请重新连接核查', 'REMOTE_SNAPSHOT_REQUIRED');
+    // A regular refresh replaces a read-only task view only. It must not clear
+    // live approvals or replay terminal delivery as a side effect of reading.
+    this.onEvent('execution:tasks', this._taskSnapshotPayload(tasks, c, cursor));
+    c.taskSnapshotAt = performance.now();
+  }
+  async _poll() {
+    if (!this.connection) return;
+    const c = this._live();
+    if (this.busy === c) return;
+    // An old connection's delayed read must not block a new connection's
+    // bootstrap or clear that new connection's in-flight poll ownership.
+    this.busy = c;
+    try {
+      if (Date.now() - c.heartbeatAt > 4000) {
+        const heartbeat = unwrap(await c.client.executionHeartbeat(c.sessionId));
+        this._current(c);
+        const before = JSON.stringify(c.identity);
+        try { this._updateIdentity(c, heartbeat); }
+        catch (error) { this._lost(error, c); throw error; }
+        c.heartbeatAt = Date.now();
+        // Identity is display data. Updating it must not run the connection
+        // status callback, which intentionally clears task projections.
+        if (JSON.stringify(c.identity) !== before) this.onEvent('execution:identity', { hostId: c.description.host.id, epoch: c.epoch });
+      }
+      const events = unwrap(await c.client.executionEvents(c.cursor));
+      if (this.connection !== c) return;
+      this._current(c);
+      let snapshot = events.snapshot;
+      if (events.reset && !snapshot) {
+        // Compatibility with older nodes: reset already existed, but its
+        // consumer must actually re-query current state before advancing.
+        const [tasks, screens] = await Promise.all([c.client.executionTasks(), c.client.executionScreens()]);
+        this._current(c);
+        snapshot = { cursor: events.cursor, tasks: unwrap(tasks).tasks, screens: unwrap(screens).screens };
+      }
+      if (snapshot) {
+        if (!Number.isSafeInteger(snapshot.cursor) || snapshot.cursor < 0 || snapshot.cursor !== events.cursor) {
+          fail('节点快照与事件游标不一致', 'REMOTE_SNAPSHOT_INVALID');
+        }
+        this._reconcileSnapshot(snapshot, c);
+      }
+      const liveEvents = snapshot ? [] : events.events || [];
+      if (!snapshot && typeof c.client.executionTasks === 'function' &&
+          (c.taskSnapshotAt === null || performance.now() - c.taskSnapshotAt >= TASK_SNAPSHOT_MS ||
+            liveEvents.some(event => event.channel === 'task:update'))) {
+        const cursor = Number.isSafeInteger(events.cursor) && events.cursor >= 0 ? events.cursor : c.cursor;
+        // Persisted task notifications contain metadata, not complete task
+        // records. Treat the whole batch as one invalidation and read once.
+        await this._refreshTasks(c, cursor);
+      }
+      // A snapshot at this cursor supersedes old progress/control events. Full
+      // task results still come from the Node's authoritative task endpoint.
+      for (const event of liveEvents) {
+        if (!['tool:event', 'tool:approval', 'screen:update'].includes(event.channel)) continue;
+        const payload = event.channel === 'tool:approval' ? this._mapApproval(event.payload, c) : this._map(event.payload);
+        if (!payload) continue;
+        if(payload.botId && this.getBotHost(payload.botId) && this.getBotHost(payload.botId)!==c.description.host.id) continue;
+        if(Array.isArray(payload.screens))payload.screens=payload.screens.filter(item=>!this.getBotHost(item.botId)||this.getBotHost(item.botId)===c.description.host.id);
+        if (event.channel === 'tool:approval' && payload.sessionId !== c.sessionId) continue;
+        if (event.channel === 'tool:approval' && !payload.remoteTaskId) continue;
+        if (event.channel === 'tool:approval') this.approvals.set(payload.id, payload);
+        if (payload.type === 'approval-resolved') this.approvals.delete(payload.id);
+        this.onEvent(event.channel, payload);
+      }
+      for (const raw of events.approvals || []) {
+        const payload = this._mapApproval(raw, c);
+        if (!payload) continue;
+        if(payload.botId && this.getBotHost(payload.botId) && this.getBotHost(payload.botId)!==c.description.host.id) continue;
+        if (payload.remoteTaskId && payload.sessionId === c.sessionId && !this.approvals.has(payload.id)) { this.approvals.set(payload.id, payload); this.onEvent('tool:approval', payload); }
+      }
+      if (Number.isSafeInteger(events.cursor) && events.cursor >= 0) c.cursor = events.cursor;
+    } finally { if (this.busy === c) this.busy = null; }
+  }
+  async approve(id, allow) {
+    if (!this.approvals.has(id)) return { ok: false, message: '这次节点授权已经结束' };
+    const c = this._live();
+    const approval = this.approvals.get(id);
+    if (approval.nodeExternalApproval && !this._nodeExternalApproval(approval, c)) {
+      this.approvals.delete(id);
+      this.onEvent('tool:event', { ...approval, id, type: 'approval-resolved', ok: false, reason: '外部任务的节点授权归属已变化' });
+      return { ok: false, code: 'REMOTE_APPROVAL_SCOPE_CHANGED', message: '外部任务的节点授权归属已变化，请重新核查' };
+    }
+    this.assertBotHost(approval.botId,c);
+    const result = await c.client.executionApprove(c.sessionId, id, allow);
+    // An uncertain approval is never sent again automatically.
+    this.approvals.delete(id); return result;
+  }
+  async screen(botId, operation, request = {}) {
+    const c = this._live(); this.assertBotHost(botId,c);
+    if (!c.description.bots.some(bot => bot.id === botId)) fail('节点上没有这个 Bot', 'REMOTE_BOT_UNAVAILABLE');
+    if (request.hostId !== undefined && request.hostId !== c.description.host.id) fail('屏幕主机已变化', 'REMOTE_TARGET_MISMATCH');
+    const keys = ['hostId', 'screenDriverId', 'screenId', 'generation', 'inputRevision', 'url', 'command', 'action'];
+    const result = await c.client.executionScreen(botId, operation, { ...Object.fromEntries(keys.filter(key => request[key] !== undefined).map(key => [key, request[key]])), sessionId: c.sessionId });
+    if (this.connection !== c) fail('节点连接已变化，请重新取得画面', 'REMOTE_TARGET_MISMATCH');
+    this._live();
+    if (result.ok && result.hostId !== c.description.host.id) fail('节点返回的屏幕归属不一致', 'REMOTE_TARGET_MISMATCH');
+    return { ...result, remote: true };
+  }
+  async screens() {
+    const c = this._live();
+    try { const result = await c.client.executionScreens(); this._current(c); return (unwrap(result).screens || []).filter(item=>!this.getBotHost(item.botId)||this.getBotHost(item.botId)===c.description.host.id); }
+    catch (error) { this._lost(error, c); throw error; }
+  }
+  async audit(botId) { const c = this._live(); this.assertBotHost(botId,c); return c.client.executionAudit(botId); }
+  async run(task, { signal, save }) {
+    const descriptor = validateRemoteExecution(task.remoteExecution);
+    if (task.remoteSubmission) fail('这份远程派单已经提交过，未重复执行', 'REMOTE_ALREADY_SUBMITTED');
+    const c = this._live(descriptor);
+    this.assertBotHost(task.botId,c);
+    if (signal?.aborted) fail('任务已停止', 'ABORTED');
+    task.remoteSubmission = 'sending'; save();
+    // Exactly one POST. Even on a timeout the durable request ID can be checked
+    // on the node; the desktop never invents a replacement task automatically.
+    const submitted = await c.client.executionSubmit({ requestId: task.id, sessionId: c.sessionId, botId: task.botId,
+      title: task.title, instruction: task.instruction, mode: 'browser', apiExecution: descriptor.apiExecution });
+    if (!submitted.ok) {
+      task.remoteSubmission = 'unknown'; task.remoteCancelPending = !submitted.status;
+      if (!submitted.status) this._lost(new Error('节点接单结果不确定，请重新连接核查'), c);
+      save(); fail(submitted.message + '；请核查节点任务，未自动重派', submitted.code || 'REMOTE_SUBMISSION_UNKNOWN');
+    }
+    if (!identity(submitted.task?.id) || submitted.task.hostId !== descriptor.hostId || submitted.task.botId !== task.botId) {
+      this._lost(new Error('节点返回的任务归属不一致'), c); fail('节点返回的任务归属不一致', 'REMOTE_TARGET_MISMATCH');
+    }
+    task.remoteSubmission = 'accepted'; task.remoteTaskId = submitted.task.id;
+    try { save(); }
+    catch (error) {
+      task.remoteCancelPending = true;
+      try { const result = await c.client.executionCancel(task.remoteTaskId, c.sessionId); if (!result.ok) this._lost(new Error('远程接单后本机保存失败，已封闭控制通道'), c); }
+      catch (_) { this._lost(new Error('远程接单后本机保存失败，已封闭控制通道'), c); }
+      throw error;
+    }
+    this.proxies.set(task.remoteTaskId, task);
+    let cancelAttempt;
+    const canceled = () => {
+      if (cancelAttempt) return cancelAttempt;
+      task.remoteCancelPending = true;
+      try { save(); } catch (_) {}
+      const active = this.connection;
+      cancelAttempt = (async () => {
+        if (active && active.key === descriptor.connectionKey && active.description.host.id === descriptor.hostId) {
+          const result = await active.client.executionCancel(task.remoteTaskId, active.sessionId);
+          if (result.ok) { task.remoteCancelPending = false; try { save(); } catch (_) {} }
+          else this._lost(new Error('节点取消结果待核查，已暂停控制通道'), active);
+        }
+      })().catch(error => this._lost(error, active));
+      return cancelAttempt;
+    };
+    signal?.addEventListener('abort', canceled, { once: true });
+    try {
+      const deadline = Date.now() + task.timeoutMs;
+      for (;;) {
+        if (signal?.aborted) { canceled(); fail('任务已停止；节点断线时请核查远端任务', 'ABORTED'); }
+        if (Date.now() >= deadline) { canceled(); fail('远程任务等待超时，请核查节点记录', 'REMOTE_TASK_TIMEOUT'); }
+        if (!this.connection) { await pause(this.pollMs, signal); continue; }
+        const live = this._live(descriptor);
+        const got = await live.client.executionTask(task.remoteTaskId);
+        if (this.connection !== live) continue;
+        this._current(live);
+        if (!got.ok) { this._lost(new Error(got.message), live); continue; }
+        const remote = got.task;
+        if (!remote || remote.hostId !== descriptor.hostId || remote.botId !== task.botId) fail('远程任务归属已变化', 'REMOTE_TARGET_MISMATCH');
+        if (remote.status === 'done') return { text: remote.output, completion: { status: remote.completionStatus || 'unknown' } };
+        if (['failed', 'canceled', 'interrupted'].includes(remote.status)) fail(remote.error || '节点任务已' + remote.status, remote.errorCode || 'REMOTE_TASK_STOPPED');
+        await pause(Math.max(2000, this.pollMs), signal);
+      }
+    } finally { signal?.removeEventListener('abort', canceled); await cancelAttempt; this.proxies.delete(task.remoteTaskId); }
+  }
+}
+
+module.exports = { RemoteExecution, validateRemoteExecution, connectionKey };

@@ -1,3 +1,5 @@
+> 历史设计记录：此页保留自之前的公开分支。0.9.3 当前能力和限制以 [README](../README.md) 与 [SOURCE](../SOURCE.md) 为准。
+
 # 诚实降级：缺什么就说什么
 
 > 0.0.13 在制。对应台账 `honest-degradation`（S1/P0）。

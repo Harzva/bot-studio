@@ -5,6 +5,12 @@ The application includes the production dependencies pinned in package-lock.json
 Their distributed license and notice files are retained in node_modules inside
 the application archive. Electron's own licenses are distributed with Electron.
 
+playwright-core 1.62.1 is a production dependency for optional Node browser
+execution. Its Apache-2.0 LICENSE and NOTICE are retained in the package.
+Source: https://github.com/microsoft/playwright
+Chromium is installed and maintained separately by the node operator; it is
+not included in the OpenBot source or Mac application.
+
 The following notice supplements the Pi npm packages, whose published 1.3.0
 tarballs declare MIT but omit the repository's LICENSE file:
 

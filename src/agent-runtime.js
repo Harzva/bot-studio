@@ -3,7 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { AcpClient, runAgent, findBin } = require('./agents');
+const { AcpClient, runAgent, findBin, checkBeforeExecute: beforeExecute } = require('./agents');
 
 const stopped = () => new Error('已停止');
 const stable = (value) => {
@@ -103,6 +103,9 @@ class AgentRuntime {
   }
 
   async execute(opts) {
+    // run() calls execute only when this session's existing queue reaches the
+    // operation. A capability check performed before enqueueing is insufficient.
+    beforeExecute(opts);
     const { sessionKey, spec, signal } = opts;
     if (!spec) throw new Error('没有指定智能体');
     if (typeof opts.prompt !== 'string' || !opts.prompt.trim()) throw new Error('提示词是空的');
@@ -128,6 +131,7 @@ class AgentRuntime {
     if (signal.aborted) throw stopped();
     if (transport === 'cli') {
       if (state) { await state.client.close(); this.sessions.delete(sessionKey); }
+      beforeExecute(opts);
       return this.runAgent({ ...opts, cwd, bin });
     }
     if (!spec.acp) throw new Error(spec.name + ' 没有配置 ACP 方式');
@@ -147,14 +151,16 @@ class AgentRuntime {
       }
       if (update.status) status(update.status);
     };
+    const onPermission = typeof opts.onPermission === 'function'
+      ? params => opts.onPermission(params, { signal }) : undefined;
     if (state && state.client.closed) { await state.client.close(); this.sessions.delete(sessionKey); state = null; }
     if (!state) {
-      const client = new this.Client({ ...this.clientOptions, ...opts, bin, cwd, args: spec.acp.args || [], onUpdate });
+      const client = new this.Client({ ...this.clientOptions, ...opts, bin, cwd, args: spec.acp.args || [], onUpdate, onPermission });
       state = { client, provider, cwd, sessionId: null };
       this.sessions.set(sessionKey, state);
     } else {
       state.client.onUpdate = onUpdate;
-      state.client.onPermission = opts.onPermission;
+      state.client.onPermission = onPermission;
       resumed = true;
       sessionMode = 'reused';
     }
@@ -166,12 +172,16 @@ class AgentRuntime {
     try {
       if (signal.aborted) throw stopped();
       if (!client.started) {
+        beforeExecute(opts);
         await client.start();
+        beforeExecute(opts);
         const init = await client.initialize(timeoutMs);
         if (signal.aborted) throw stopped();
+        beforeExecute(opts);
         const prior = this.saved[sessionKey];
         if (prior && prior.provider === provider && init.agentCapabilities && init.agentCapabilities.loadSession === true) {
           status('正在恢复 ACP 历史会话');
+          beforeExecute(opts);
           try {
             state.sessionId = await client.loadSession(prior.sessionId, cwd, timeoutMs);
             resumed = true;
@@ -185,6 +195,7 @@ class AgentRuntime {
           }
         } else if (prior) status('智能体未声明 loadSession 支持，创建新会话');
         if (!state.sessionId) {
+          beforeExecute(opts);
           state.sessionId = await client.newSession(cwd, timeoutMs);
           status('ACP 新会话已创建');
         }
@@ -193,6 +204,7 @@ class AgentRuntime {
         this.persist();
       } else status('继续使用 ACP 当前会话');
       if (signal.aborted) throw stopped();
+      beforeExecute(opts);
       deliver = true;
       // A prompt is submitted exactly once. Errors never trigger an automatic
       // retry because an agent may already have executed effects for this turn.

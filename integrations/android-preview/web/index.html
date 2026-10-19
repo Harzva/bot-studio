@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f6f7f9">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'">
+  <title>OpenBot</title>
+  <link rel="stylesheet" href="/mobile.css">
+</head>
+<body>
+  <main id="app" class="app-shell">
+    <section id="loading-screen" class="state-screen" aria-live="polite">
+      <div class="brand-mark" aria-hidden="true">OB</div>
+      <p class="state-title">正在连接 OpenBot</p>
+      <p class="state-copy">读取你的主 Bot 与最近对话…</p>
+      <span class="loading-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+    </section>
+
+    <section id="auth-screen" class="state-screen" hidden>
+      <div class="brand-mark" aria-hidden="true">OB</div>
+      <p id="auth-title" class="state-title">需要连接你的 Hub</p>
+      <p id="auth-copy" class="state-copy">先完成设备配对，OpenBot 才能显示你的主 Bot。</p>
+      <a class="primary-link" href="/account">去配对与连接</a>
+      <button id="retry-button" class="retry-button" type="button" hidden>重新连接</button>
+    </section>
+
+    <div id="chat-screen" class="chat-shell" hidden>
+      <header class="mobile-header">
+        <div class="identity-head">
+          <div id="bot-avatar" class="bot-avatar" aria-hidden="true">OB</div>
+          <div class="identity-copy">
+            <p id="bot-name" class="bot-name">主 Bot</p>
+            <p id="connection-status" class="connection-status">正在读取状态</p>
+          </div>
+        </div>
+        <div class="header-actions">
+          <span id="network-badge" class="network-badge">在线</span>
+          <button id="reconnect-button" class="quiet-link reconnect-link" type="button" hidden>重新连接</button>
+          <a class="quiet-link" href="/account">高级设置</a>
+        </div>
+      </header>
+
+      <!-- 连接断了才出现的一条浮动提示：不占列表空间，role=alert 只在文案变化时播报。
+           原来只有 header 里 11px 的「未连接」和一行 12px 的状态字，容易整段错过。 -->
+      <div id="link-notice" class="link-notice" role="alert" aria-live="assertive" hidden></div>
+
+      <section id="not-ready-banner" class="notice notice-warn" hidden aria-live="polite">
+        <div>
+          <p id="not-ready-text" class="notice-title">当前主 Bot 尚未准备好</p>
+          <p class="notice-copy">完成模型配置后才能发送交办。</p>
+        </div>
+        <a class="notice-link" href="/account">去设置</a>
+      </section>
+
+      <!-- 这层不是 live region：整段历史每轮轮询都会重建，挂 polite 会把同一段话
+           反复念给读屏用户。进度与状态改由下面的 #progress-live 单独播报。 -->
+      <section id="history" class="history" aria-label="主 Bot 对话" role="group"></section>
+      <p id="progress-live" class="sr-only" role="status" aria-live="polite"></p>
+      <section id="empty-state" class="empty-state" aria-live="polite">
+        <div class="empty-mark" aria-hidden="true">OB</div>
+        <p class="empty-title">把事情交给主 Bot</p>
+        <p class="empty-copy">对话会在这里持续，执行进度会简洁显示。</p>
+      </section>
+
+      <footer class="composer-shell">
+        <!-- 轮询重绘会保留阅读位置，所以往上翻之后需要一个明确回到底部的出口；
+             它不是 live region，也不参与对话朗读。 -->
+        <button id="jump-latest" class="jump-latest" type="button" hidden>回到最新</button>
+        <p id="submit-status" class="submit-status" aria-live="polite"></p>
+        <form id="chat-form" class="composer" novalidate>
+          <label class="sr-only" for="message-input">给主 Bot 交代任务</label>
+          <textarea id="message-input" rows="1" maxlength="6000" autocomplete="off" spellcheck="true" enterkeyhint="send" placeholder="交代一件事…"></textarea>
+          <div class="composer-actions">
+            <!-- 屏幕上有两个「停止」：回合上的那个停的是那一条，这个停的是最新一条。
+                 读屏要能分开，所以两边都带 aria-label，不用同名。 -->
+            <button id="stop-button" class="stop-button" type="button" aria-label="停止最新一条交办" hidden>停止</button>
+            <button id="send-button" class="send-button" type="submit" aria-label="发送">发送</button>
+          </div>
+        </form>
+        <p class="composer-hint">工具细节默认隐藏 · 进度会显示在对话中</p>
+      </footer>
+    </div>
+
+    <!-- 全文面板：Markdown 把结果拆成多段之后，在气泡里选中文本跨不了段落，
+         所以给一个整段纯文本、可选、可复制的视图（参考 Rakazo 的 select-text-sheet）。 -->
+    <div id="text-sheet" class="sheet-backdrop" hidden>
+      <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+        <header class="sheet-head">
+          <p id="sheet-title" class="sheet-title">全文</p>
+          <button id="sheet-copy" class="sheet-action" type="button">复制</button>
+          <button id="sheet-close" class="sheet-action sheet-close" type="button">关闭</button>
+        </header>
+        <p id="sheet-status" class="sheet-status" aria-live="polite"></p>
+        <div id="sheet-body" class="sheet-body"></div>
+      </section>
+    </div>
+  </main>
+  <script type="module" src="/mobile.js"></script>
+</body>
+</html>

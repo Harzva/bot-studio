@@ -1,108 +1,100 @@
-<p align="center">
-  <img src="renderer/assets/openbot-mark.svg" width="80" height="80" alt="OpenBot 标志">
-</p>
+# OpenBot · 开源常驻 Bot 工作台
 
-# OpenBot
+OpenBot 是一个在本机运行的常驻 Bot 应用：**对话交办 → 授权执行 → 浏览器中查看或接管 → 找到结果与记录**。每个 Bot 有自己的身份、模型、Harness、记忆、对话和文件空间。
 
-**你的机器人，运行在你的设备上。**
+产品定位是 **Personal Bot Harness**：为个人 Bot 提供长期运行与责任记录的底座，执行框架保持可选，主脑协调多个 Bot。思想与验收标准见[常驻 Bot 工程](docs/why-bot-engineering.md)，版本变化见 [CHANGELOG](CHANGELOG.md)。源码和协作入口在 [GitHub](https://github.com/Harzva/openbot)。
 
-面向个人的常驻 Bot 工作台：让多个 Bot 分工，在独立浏览器屏幕里工作，随时接管；模型、执行框架和运行机器由你选择。
+借鉴 Grok Bot 的多屏工作、常驻身份和个人助手形态，OpenBot 将部署位置、模型和执行框架的选择交给用户。产品方向是让同一套 Bot 在自己的 Mac、常开设备或自选服务器上工作，并由不同客户端交办、查看和接管；身份、记忆、授权与责任记录由 OpenBot 保持连续。
 
-*A personal bot workspace with persistent identities, browser work screens, and your choice of models and execution environments.*
+支持 Mac 本机浏览器工作屏幕，以及显式启用的自建 Node 浏览器任务、屏幕预览和人工接管。Node 使用自己的模型、Harness、持久任务与审批记录；桌面不自动复制模型凭据。已在阿里云 Linux 上完成两 Bot 浏览器、Mac 接管、真实模型读屏汇总和断线恢复验收。见[执行机器](docs/execution-hosts.md)。
 
-[产品官网](https://harzva.github.io/openbot/) · [快速开始](https://harzva.github.io/openbot/guide/quickstart.html) · [开发者文档](https://harzva.github.io/openbot/guide/overview.html) · [开发者工具](https://harzva.github.io/openbot/tools.html) · [版本记录](CHANGELOG.md)
+当前开发版本 **0.9.3 预览**：沿用原生 Mac 界面，提供聊天记录快速跳转、Bot 顶部头像切换和应用连接入口。自建 Node 的安装与连接见[连接云端](docs/cloud-onboarding.md)，已发布版本及下载以 [GitHub Releases](https://github.com/Harzva/openbot/releases) 为准。1.0.0 仍是后续正式版。
 
-> **预览阶段，尚未达到 1.0.0。** 项目使用 MIT 许可，源码仓库目前按邀请开放。官网公开可读；源码访问、Issues 和 Pull Requests 需要仓库权限。
+桌面开发沿用已安装版对应的原生 UI，近期内核改进在这条主线上整合；不是用独立内核分支的旧界面替换安装版。原生界面资源和内联样式由 `npm run check:ui-baseline` 检查；它不替代实际交互和视觉验收。开发候选、已安装 App 和云端分别验收，同版本号不代表同一构建。
 
-![OpenBot 聊天界面，展示独立 Bot 与简洁对话](website/public/screens/chat.png)
+![OpenBot 0.9.3 原生桌面预览，使用隔离测试数据](docs/images/desktop-0.9.3.png)
 
-*来自 0.8.1 界面基线的隔离验收截图；不是实时演示，也不代表所有分支包含相同功能。*
+## 五分钟开始
 
-## 为什么做 OpenBot
+安装与配置见[快速开始](docs/quickstart.md)；自建浏览器节点见[部署说明](docs/self-host.md)。当前支持 Apple 芯片 Mac。下载与预发布标记以 [GitHub Releases](https://github.com/Harzva/openbot/releases) 为准；已有标签和产物不覆盖。
 
-你需要的是一个长期在场的工作伙伴：有自己的身份和记忆，知道任务做到哪一步，也能在需要时把控制权交还给你。
-
-- **多个 Bot，各有分工。** 为每个 Bot 设置职责、模型和 Harness；主脑可以拆解任务、委派工作，再读回结果。
-- **多个屏幕，随时接管。** Bot 使用自己的浏览器工作环境；你可以查看画面、处理登录，再交还控制。
-- **运行位置由你选择。** 先在 Mac 上使用，也可以把执行放到自己的 Linux / Docker 节点。
-- **状态和责任留下记录。** 对话、任务、审批与执行证据持久保存；中断任务明确标记，不静默重跑。
-- **界面保持简单。** 默认只显示对话和必要进度，工具细节与复杂配置按需展开。
-
-工程原则是[默认持久、默认记账、默认可撤](docs/why-bot-engineering.md)。完整 OS 桌面、官方托管、手机端和统一账号仍需继续建设。
-
-## 先选对分支
-
-目前有两条独立开发线，尚未合并；版本号不能直接代表同一条线的新旧。
-
-| 分支 | 适合做什么 | 当前范围 |
-| --- | --- | --- |
-| [`main`](https://github.com/Harzva/openbot/tree/main) | 桌面交互和产品开发 | `0.0.12` 基线，含侧栏分组、主 Bot、预算与进度等后续改进 |
-| [`codex/browser-resource-lifecycle`](https://github.com/Harzva/openbot/tree/codex/browser-resource-lifecycle) | 体验云节点、多屏调度与恢复 | `0.9.2` 基线加资源管理，默认两个活跃浏览器、独立持久资料、空闲回收与中断保护 |
-
-官网中的远程部署与 Node API 文档对应**云节点开发分支**。本次官网更新没有合并两条应用开发线，也没有发布新安装包。
-
-## 从源码开始
-
-需要 Apple 芯片 Mac、Node.js **22.19+** 和 npm。取得仓库权限后：
+源码运行需要 Node.js 22.19+ 与 npm：
 
 ```bash
-git clone https://github.com/Harzva/openbot.git
-cd openbot
 npm ci
-OPENBOT_USERDATA="$HOME/Library/Application Support/openbot-dev" npm start
+OPENBOT_USERDATA="$(mktemp -d "${TMPDIR:-/tmp}/openbot-dev.XXXXXX")" npm start
 ```
 
-这会使用独立开发数据目录。进入设置，填写自己的 API Base URL、Key 和模型名，先核对一次真实回复；使用本机 CLI 则需自行安装并登录对应执行器。
+这里使用独立临时数据；持续开发时将 `OPENBOT_USERDATA` 改为固定的仓库外目录。应用不附带 API Key、模型额度或 CLI 账号。先配置模型再发送一条消息，健康检测与连接测试不能代替真实回复验证。
 
-需要云节点与资源调度时，在新的目录检出对应分支：
+已有用户先阅读[备份与升级](docs/upgrading.md)。参与改进见[贡献说明](CONTRIBUTING.md)。
 
-```bash
-git clone --branch codex/browser-resource-lifecycle \
-  https://github.com/Harzva/openbot.git openbot-cloud
-cd openbot-cloud
-npm ci
-OPENBOT_USERDATA="$HOME/Library/Application Support/openbot-cloud-dev" npm start
-```
+## 现在能做什么
 
-之后按[自建 Linux Node](https://harzva.github.io/openbot/deployment/self-host.html)连接自己的服务器。模型订阅和服务器由你提供，OpenBot 不附带额度。
+- **贾维斯模式**：显式切换为单主脑入口，执行 Bot 留在后台，随时展开任务、审批和关系图。主脑需显式开启工具，每次派单仍须批准；0.8.0可选择已开启工具的 API 执行 Bot 在本屏浏览，原文字派单不增加工具权限。
+- **按 Bot 配置**：保存命名 API 连接，逐 Bot 选择模型与现有 Harness；Pi Agent 通过薄 Adapter 接入，原有工具循环及本机 CLI/ACP 入口保留。共享连接的 URL/Key 修改影响引用它的 Bot，模型覆盖仅作用于当前 Bot。
+- **安静的对话**：默认隐藏工具调用细节，可分别开关进度与详细记录。聊天刻度支持悬停预览问答、点击跳转和回到最新；位置可在常规设置里选择。低频配置放在高级设置，审批、停止和接管始终可访问。
+- **应用连接**：设置中集中显示消息入口。Telegram 打开桌面主 Bot 的原渠道配置；微信 ClawBot 和飞书提供自建 Node 适配器指引，不将配置指南显示成已经连接。
+- **多浏览器工作屏幕**：每 Bot 独立 Chromium 分区与操作队列，支持预览、人工接管、交还和停止；交还后重新观察，旧输入不重放。
+- **自建执行节点**：按 Bot 选择任务与屏幕位置，Node 自己运行模型与浏览器。桌面显式建立单控制连接，缺少授权通道时等待或拒绝，断线后重新连接和交还；不自动重派不确定的请求。日常聊天仍留在本机。
+- **有记录的执行**：逐次授权状态修改，缺少授权通道时拒绝。OpenBot 记录工具、授权和模型报告的用量；未知费用不估造，CLI 内部工具不宣称全部可见。
+- **任务与结果**：派单、并发约束、取消、任务抽屉，以及结果写回会话、文件和记忆。结果保存失败显示待回写，重启补齐同一任务结果，不重新启动执行器。
+- **Bot 图标关系图**：在“展开工作 → 任务 → 关系图”，以 Bot 原有头像为节点，用有向箭头直接表示已记录委派；点头像或箭头再看任务与结果。空闲 Bot 不加虚构连线，来源缺失明确标注。见[关系图说明](docs/delegation-graph.md)。
+- **持久身份和空间**：对话、记忆、文件、模型绑定、任务与审计保留到下一次启动。未完成任务标为中断，不静默重放可能产生副作用的动作。
+- **主 Bot 维护**：只读检查 Fleet 命名 v4，按现有 Bot ID 提出修改并逐次授权；规则版本与应用版本分开。周一例行仅是声明，未启用自动调度。
 
-Mac 预览安装包采用 ad-hoc 签名，尚未 Apple 公证；实际产物和校验值以各分支的 `releases/manifest.json` 为准。[GitHub Releases](https://github.com/Harzva/openbot/releases) 中的旧附件不等于当前开发分支。
+渠道、自建节点、共享文件与配置包属于按需能力，不是首次启动前提。详细约定见[自建节点](docs/self-host.md)、[执行机器](docs/execution-hosts.md)、[执行内核](docs/agent-runtime.md)和[Fleet v4](docs/fleet-config-v4.md)。
 
-## 开发者工具
+## 支持范围
 
-这些公开项目围绕智能体开发中的具体问题，独立安装和维护：
+0.9.3 是开发预览，1.0.0 留给后续正式版。远程屏幕限定为浏览器；不是完整 OS 桌面。带有限动作次数或页面完成条件的主任务暂不跨主机委派，独立节点任务继续执行自己的约束。已验证实际连接中断、租约到期、客户端崩溃及 Node 容器重启；物理 Mac 合盖与 72 小时常驻尚未实测。完整市场、多人同时控制、自动跨机器迁移记忆与文件、长期 L3/L4 验收仍待完成。见[执行机器](docs/execution-hosts.md)。
 
-| 工具 | 用途 | 入口 |
-| --- | --- | --- |
-| **CodexHome Manager** | 管理多个独立 `CODEX_HOME`，区分配置、技能空间与专用智能体环境 | [项目](https://github.com/Harzva/codexhome-manager) |
-| **AgentWorkOS** | 为智能体工作区扫描、锁定、同步和检查上下文配置 | [项目](https://github.com/Harzva/AgentWorkOS) |
-| **DSH SuperTerminal** | 面向 DeepSeek Harness 的多面板终端、智能体库与命令建议 | [官网](https://harzva.github.io/dsh-superterminal/) · [项目](https://github.com/Harzva/dsh-superterminal) |
+Mac 包使用 ad-hoc 签名，尚未 Apple 公证；按系统提供的打开流程处理，不要求关闭 Gatekeeper。API 凭据沿用本地0600配置文件，不是系统钥匙串；升级前备份应保护整个数据目录。
 
-[了解这些工具](https://harzva.github.io/openbot/tools.html)，或从[开发者工具导航](https://harzva.github.io/harzva-pages-hub/)继续探索。
+OpenBot 为独立实现，不是 xAI 官方客户端。上游项目仅作行为与架构参考；实际依赖及许可见 [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt)。
 
-## 参与共创
+## 开发与验收
 
-先选一个范围清楚的问题：模型 / Harness Adapter、浏览器与任务恢复、部署体验、界面简化，或文档。请在功能分支上修改，并说明行为变化与验证结果。
+### 外部接入预览
+
+提供 MCP、飞书与微信 ClawBot 文本适配，默认路由主 Bot，保持各外部会话独立。外部智能体可交办、查询与取消；显式授权后，主 Bot 能委派子任务并汇总。桌面的“应用连接”页不代替 Node 端的安装和凭据配置，也不代表所有外部服务已连通。Codex / Claude Code 通过 MCP 向 OpenBot 交办，不读取这些客户端的项目或历史。启用与边界见[对外接入说明](docs/external-integrations.md)。
+
+### 开发者文档站
+
+开发者文档使用独立的 VitePress 项目，包含模型接入、Harness、浏览器屏幕、自建部署与 Node API。运行 `npm ci --prefix website` 后，以 `npm run dev --prefix website` 在本机 `http://127.0.0.1:4176/` 预览；构建、检查与静态托管说明见 [website/README.md](website/README.md)。当前官方托管、Hub和账号配对仍为规划，不会由文档页面变为已实现能力。
 
 ```bash
 npm test
 npm run test:web
+npm run test:computer-use
+npm run test:connections
+npm run test:prototype
+npm run test:task-results
+npm run test:fleet-hygiene
+npm run test:action-budget
+npm run test:observation
+npm run test:lifecycle
+npm run test:intent
+npm run test:jarvis
+npm run test:brain-motion
+npm run test:brain-state
+npm run test:orchestration-motion
 ```
 
-涉及原生屏幕时再运行 `npm run test:computer-use`。测试默认使用隔离数据和本地夹具；真实模型测试单独显式运行，会消耗额度。源码检查、安装包验收与真实服务结果分别记录，不能互相替代。
-
-只改官网时，使用独立文档工程：
+原生套件默认使用源码 Electron、本地模型与执行器夹具、独立临时数据。制作 Mac 包后，将 `OPENBOT_E2E_APP` 指向该包的 `Contents/MacOS/OpenBot`，再运行所需套件；源码和最终包证据分别记录。
 
 ```bash
-npm ci --prefix website
-npm run dev --prefix website
-npm run build --prefix website
+npm run build:mac
+npm run test:app
+npm run test:release
 ```
 
-[贡献指南](CONTRIBUTING.md) · [架构与接口](https://harzva.github.io/openbot/concepts/architecture.html) · [官网维护](website/README.md)
+发布检查核对源码/ASAR指纹、锁定生产依赖、签名与DMG。`bash scripts/verify.sh` 汇总本地回归，`--with-app` 要求已有安装包；它不替代发布完整性检查。
 
-## 数据与许可
+真实服务测试单独显式运行，会使用额度。凭据只放仓库外，由 `OPENBOT_LIVE_PROVIDERS_FILE` 指定；不自动付费重跑来替换失败记录。真实模型、本地夹具和界面测试各自说明覆盖范围，最终验收随包登记。
 
-Bot 身份、对话、任务和浏览器资料保存在所选执行设备的数据目录。配置包不包含 API Key 或浏览器登录资料，不能代替完整备份。凭据、私人对话、登录状态与真实测试配置不得提交到 Git。
+## 版本与共创
 
-自有代码采用 [MIT](LICENSE)。第三方依赖遵守各自许可，见 [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt)。OpenBot 是独立实现的项目；Grok Bot 等产品用于行为研究与架构参考，未引入其专有代码。
+版本变化见 [CHANGELOG](CHANGELOG.md)，下载与校验值见 [GitHub Releases](https://github.com/Harzva/openbot/releases)。请通过 [Issues](https://github.com/Harzva/openbot/issues) 反馈问题，通过 Pull Request 提交改进；先阅读[贡献说明](CONTRIBUTING.md)。安全问题按 [SECURITY.md](SECURITY.md) 私下协调，不在公开 Issue 上传凭据或私人数据。
+
+工程底座是[常驻 Bot 工程](docs/why-bot-engineering.md)：OpenBot 持有身份、记忆和责任边界，执行框架与模型保持可替换。贡献先围绕一条具体主线改进，复用现有模块，避免把内部能力变成更多用户按钮。自有代码使用 [MIT](LICENSE) 许可。

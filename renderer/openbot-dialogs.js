@@ -1,7 +1,7 @@
 (function(root){
   'use strict';
   var settingsSection='general';
-  var settingsTitles={general:'常规',model:'模型接入',data:'数据与同步'};
+  var settingsTitles={general:'常规',model:'模型接入',apps:'应用连接',data:'数据与同步'};
   function visible(el){return !!(el && el.getClientRects().length && (!el.checkVisibility || el.checkVisibility()));}
   function settings(section,focus){
     var key=Object.prototype.hasOwnProperty.call(settingsTitles,section)?section:'general';

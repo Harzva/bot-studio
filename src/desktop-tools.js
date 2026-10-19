@@ -2,8 +2,8 @@
 const crypto = require('crypto');
 const agents = require('./agents');
 const tasks = require('./tasks');
-const primary = require('./primary');
 const { validBotId } = require('./persistence');
+const { effectiveBotPermissions, revisionOf, nextPermissionRevision } = require('./bot-permissions');
 
 function normalizePrimary(state) {
   const bots = state.bots || [];
@@ -12,6 +12,8 @@ function normalizePrimary(state) {
 }
 function fail(message, code = 'TOOL_ERROR') { const e = new Error(message); e.code = code; throw e; }
 function check(signal) { if (signal && signal.aborted) fail('已取消', 'ABORTED'); }
+const executionTarget = value => Object.fromEntries(['hostId', 'screenDriverId']
+  .filter(key => value && value[key] !== undefined).map(key => [key, value[key]]));
 function unwrap(result) {
   if (result && result.ok === false) {
     const error = new Error(result.message || '操作失败'); error.code = result.code || 'TOOL_ERROR';
@@ -31,12 +33,16 @@ class DesktopTools {
   }
   assertScope(runnerId, targetId) {
     this.bot(runnerId); this.bot(targetId);
-    if (runnerId !== targetId && this.getState().primaryBotId !== runnerId) fail('只有当前主 Bot 可以访问其他 Bot 的工作屏幕', 'SCOPE_DENIED');
+    if (runnerId !== targetId && !effectiveBotPermissions(this.getState(), runnerId).manageBots) fail('只有当前主 Bot 可以访问其他 Bot 的工作屏幕', 'SCOPE_DENIED');
   }
   save() {
+    this.notificationWarning = '';
     const state = normalizePrimary(this.getState());
     unwrap(this.store.save(state));
-    this.changed(state);
+    // The write already committed. A failed UI notification cannot roll it
+    // back or turn a committed permission change into a retryable failure.
+    try { if (typeof this.changed === 'function') this.changed(state); }
+    catch (_) { this.notificationWarning = '配置已保存，但界面通知未送达；请刷新后核查，不要重复执行。'; }
     return state;
   }
   setPrimary(id) {
@@ -46,25 +52,58 @@ class DesktopTools {
     if (previous !== id && this.primaryChanged) this.primaryChanged(previous, id);
     return { ok: true, primaryBotId: id };
   }
-  async dispatch(req) {
-    const r = req || {};
-    // 没指定就派给主 bot（A1 第二条语义）；指定了但不存在则报错，不改派
-    const pick = primary.dispatchTarget(this.getState(), r.botId);
-    if (!pick.ok) fail(pick.message, pick.code || 'BAD_ARGS');
-    const bot = this.bot(pick.botId);
-    const instruction = String(r.instruction || '').trim();
+  async dispatch(req, ctx = {}, delegatorId) {
+    check(ctx.signal);
+    const bot = this.bot(req.botId);
+    // Only the executing dependency supplies this identity, never tool input.
+    const delegator = delegatorId === undefined ? null : this.bot(delegatorId);
+    if (delegator && !effectiveBotPermissions(this.getState(), delegator.id).manageBots) fail('只有当前主 Bot 可以派发组织任务', 'SCOPE_DENIED');
+    const instruction = String(req.instruction || '').trim();
     if (!instruction) fail('先说清要它做什么');
-    const agentId = r.agentId || (bot.agent && bot.agent.id);
-    const spec = agents.getSpec(agentId);
-    if (!spec) fail('请先给机器人绑定已安装的本机执行器');
-    const transport = r.transport === 'acp' || (!r.transport && bot.agent && bot.agent.transport === 'acp') ? 'acp' : 'cli';
-    if (transport === 'acp' && !spec.acp) fail('这个执行器没有 ACP 模式');
-    const task = tasks.newTask({ botId: bot.id, botName: bot.name, agentId: spec.id, agentName: spec.name,
-      model: bot.agent && bot.agent.id === spec.id ? bot.agent.model : '', transport, origin: pick.origin,
-      title: r.title, instruction, cwd: this.store.ensureWork(bot.id), timeoutMs: tasks.LIMITS.timeoutMs, attach: [] });
+    const mode = req.mode === undefined ? 'text' : req.mode;
+    if (!['text', 'browser'].includes(mode)) fail('派单模式无效', 'BAD_ARGS');
+    // A Node-owned runtime executes its own Bots locally; this marker only
+    // selects the remote proxy when the caller is the desktop runtime.
+    if (!this.nodeLocalExecution && bot.executionLocation === 'node') {
+      if (typeof this.remoteDispatch !== 'function') fail('执行节点尚未连接', 'REMOTE_DISCONNECTED');
+      return this.remoteDispatch(bot, req, ctx, delegator);
+    }
+    const agentId = req.agentId || (bot.agent && bot.agent.id);
+    let execution;
+    if (agentId) {
+      if (mode === 'browser') fail('浏览器派单需要已开启工具的API Bot，不能改用本机执行器', 'BROWSER_TASK_NOT_SUPPORTED');
+      const spec = agents.getSpec(agentId);
+      if (!spec) fail('请先给机器人绑定已安装的本机执行器');
+      const transport = req.transport === 'acp' || (!req.transport && bot.agent && bot.agent.transport === 'acp') ? 'acp' : 'cli';
+      if (transport === 'acp' && !spec.acp) fail('这个执行器没有 ACP 模式');
+      execution = { agentId: spec.id, agentName: spec.name,
+        model: bot.agent && bot.agent.id === spec.id ? bot.agent.model : '', transport };
+    } else {
+      if (typeof this.prepareApiDispatch !== 'function') fail('请先给机器人配置API模型或绑定本机执行器');
+      execution = this.prepareApiDispatch(bot, { ...req, mode });
+      if (!execution || execution.transport !== 'api' || execution.executorKind !== 'api') fail('API派单配置无效', 'INVALID_API_TASK');
+      if ((execution.apiExecution && execution.apiExecution.version === 2 ? 'browser' : 'text') !== mode) fail('API派单模式不匹配', 'INVALID_API_TASK');
+    }
+    if (this.executionHost) {
+      this.executionHost.requireCapability(execution.transport === 'api' ? 'agent-tools' : 'native-agent', executionTarget(req));
+      if (req.screenDriverId !== undefined || req.screenId !== undefined) fail('派单执行器没有绑定OpenBot浏览器屏幕', 'EXECUTION_TARGET_MISMATCH');
+      if (mode === 'browser') this.executionHost.requireCapability('browser-screen', executionTarget(execution));
+    }
+    check(ctx.signal);
+    const task = tasks.newTask({ botId: bot.id, botName: bot.name, ...execution,
+      title: req.title, instruction, cwd: this.store.ensureWork(bot.id), timeoutMs: tasks.LIMITS.timeoutMs, attach: [],
+      ...(this.executionHost ? { hostId: this.executionHost.describe().id } : {}),
+      ...(delegator ? { dispatchSource: 'bot', delegatorBotId: delegator.id, delegatorBotName: delegator.name || '' } : {}),
+      parentRunId: ctx.runId, parentTaskId: ctx.actionTaskId || ctx.taskId, dispatchApprovalId: ctx.approvalId });
+    task.runId = task.id;
     task.prompt = tasks.composeDispatchPrompt({ bot, task, files: [] });
+    if (mode === 'browser' && this.beforeBrowserEnqueue !== undefined) {
+      if (typeof this.beforeBrowserEnqueue !== 'function') fail('浏览器派单前检查无效', 'BAD_EXECUTION_GUARD');
+      const checked = this.beforeBrowserEnqueue(task, ctx);
+      if (checked && typeof checked.then === 'function') fail('浏览器派单前检查必须同步', 'BAD_EXECUTION_GUARD');
+    }
     this.board.enqueue(task);
-    return { ...tasks.publicTask(task), dispatchNote: pick.message || '' };
+    return tasks.publicTask(task);
   }
   async waitTask(id, timeoutMs, signal) {
     const deadline = Date.now() + Math.min(Math.max(Number(timeoutMs) || 15000, 1), 30000);
@@ -80,33 +119,59 @@ class DesktopTools {
       });
     }
   }
-  depsFor(runnerId, observations, touched) {
+  depsFor(runnerId, observations, touched, options = {}) {
     const self = this;
     const admin = () => {
+      if (self.executionHost) self.executionHost.requireCapability('agent-tools');
       self.bot(runnerId);
-      if (self.getState().primaryBotId !== runnerId) fail('只有当前主 Bot 可以管理组织', 'SCOPE_DENIED');
+      if (!effectiveBotPermissions(self.getState(), runnerId).manageBots) fail('只有当前主 Bot 可以管理组织', 'SCOPE_DENIED');
     };
-    const scoped = id => { self.bot(id); if (id !== runnerId) admin(); return id; };
+    const scoped = id => {
+      self.bot(runnerId); self.bot(id);
+      if (options.selfOnly && id !== runnerId) fail('接收任务的Bot只能访问自己的工作屏幕', 'SCOPE_DENIED');
+      if (id !== runnerId) admin(); return id;
+    };
+    const beforeScreen = (id, ctx) => {
+      scoped(id); check(ctx && ctx.signal);
+      if (!self.nodeLocalExecution && self.bot(id).executionLocation === 'node') fail('节点 Bot 的屏幕请通过 tasks_dispatch 浏览器任务使用，未回退本机屏幕', 'REMOTE_TASK_REQUIRED');
+      if (options.beforeScreen !== undefined) {
+        if (typeof options.beforeScreen !== 'function') fail('屏幕执行前检查无效', 'BAD_EXECUTION_GUARD');
+        const result = options.beforeScreen(id, ctx);
+        if (result && typeof result.then === 'function') fail('屏幕执行前检查必须同步', 'BAD_EXECUTION_GUARD');
+      }
+      if (!effectiveBotPermissions(self.getState(), id).screen) fail('这个 Bot 尚未获得屏幕操作权限，请由主 Bot 显式开启工具权限', 'SCREEN_PERMISSION_DENIED');
+    };
     const screenOptions = (id, ctx, input = false) => {
+      beforeScreen(id, ctx);
+      if (self.executionHost) self.executionHost.requireCapability('browser-screen', executionTarget(ctx));
       const observed = observations.get(id);
       return { actor: 'agent', signal: ctx && ctx.signal,
+        holderId: ctx && ctx.runId,
+        onWaiting: waiting => {
+          try { if (typeof options.onResourceWaiting === 'function') options.onResourceWaiting(id, waiting, ctx); } catch (_) {}
+        },
         generation: observed && typeof observed === 'object' ? observed.generation : observed,
         ...(input && observed && typeof observed === 'object' ? { inputRevision: observed.inputRevision } : {}),
         ...(input && ctx && ctx.actionState ? { actionState: ctx.actionState } : {}) };
     };
-    const claim = (id, ctx) => { scoped(id); if (self.claimScreen) self.claimScreen(id, ctx && ctx.runId); touched.add(id); };
+    const claim = (id, ctx) => { beforeScreen(id, ctx); if (self.claimScreen) self.claimScreen(id, ctx && ctx.runId); touched.add(id); };
     const capture = async (id, ctx) => {
       claim(id, ctx); check(ctx && ctx.signal);
       const shot = unwrap(await self.screens.capture(id, screenOptions(id, ctx)));
-      scoped(id); check(ctx && ctx.signal);
+      beforeScreen(id, ctx);
       observations.set(id, { generation: shot.generation, inputRevision: shot.inputRevision }); return shot;
     };
-    return {
-      listBots: () => { admin(); return self.getState().bots.map(b => ({ ...b, primary: b.id === self.getState().primaryBotId })); },
-      getBot: id => { scoped(id); return self.bot(id); },
+    const deps = {
+      listBots: () => { admin(); return self.getState().bots.map(b => ({ ...b, primary: effectiveBotPermissions(self.getState(), b).manageBots,
+        permissions: effectiveBotPermissions(self.getState(), b), permissionRevision: revisionOf(b) })); },
+      getBot: id => { scoped(id); const bot = self.bot(id); return { ...bot,
+        permissions: effectiveBotPermissions(self.getState(), bot), permissionRevision: revisionOf(bot) }; },
       listAgents: async ctx => { admin(); const found = await agents.detectAgents(); check(ctx && ctx.signal); admin(); return found.filter(a => a.installed); },
       createBot: async (req, ctx) => {
         check(ctx && ctx.signal); admin();
+        for (const key of ['toolsEnabled', 'containerEnabled']) {
+          if (Object.hasOwn(req, key) && typeof req[key] !== 'boolean') fail('权限字段必须是布尔值：' + key, 'BAD_ARGS');
+        }
         let agent = null;
         if (req.agentId) {
           const spec = agents.getSpec(req.agentId);
@@ -116,14 +181,54 @@ class DesktopTools {
           if (req.transport === 'acp' && !spec.acp) fail('这个执行器没有 ACP 模式');
           agent = { id: spec.id, transport: req.transport === 'acp' ? 'acp' : 'cli', model: '' };
         }
+        const parent = self.bot(runnerId);
         const bot = { id: 'bot_' + crypto.randomBytes(8).toString('hex'), name: String(req.name).slice(0, 24), persona: String(req.persona || ''),
-          model: req.model || self.bot(runnerId).model || 'grok-4', providerId: self.bot(runnerId).providerId || '', temperature: 0.7, agent, toolsEnabled: false,
+          model: req.model || parent.model || '', providerId: parent.providerId || '', harness: parent.harness || '', temperature: 0.7, agent,
+          toolsEnabled: req.toolsEnabled === true, containerEnabled: req.containerEnabled === true, permissionRevision: 0,
           color: '#7aa2f7', avatar: 'pal-peek', messages: [], files: [], skills: [],
           memory: { profile: '', journal: [] }, summary: { text: '', upTo: 0 }, channels: {} };
         check(ctx && ctx.signal); admin();
-        self.store.ensureSpace(bot.id); self.getState().bots.push(bot); self.save(); return bot;
+        self.store.ensureSpace(bot.id); self.getState().bots.push(bot);
+        try { self.save(); }
+        catch (error) { self.getState().bots = self.getState().bots.filter(candidate => candidate !== bot); throw error; }
+        return { ...bot, permissions: effectiveBotPermissions(self.getState(), bot),
+          ...(self.notificationWarning ? { warning: self.notificationWarning } : {}) };
       },
-      updateBot: (id, patch) => { admin(); Object.assign(self.bot(id), patch); self.save(); return { ok: true, botId: id }; },
+      updateBot: (id, patch, ctx) => {
+        check(ctx && ctx.signal); admin();
+        const bot = self.bot(id), clean = {}, previous = {};
+        for (const [key, limit] of Object.entries({ name: 24, persona: 8000, model: 160, title: 80, section: 80 })) {
+          if (!Object.hasOwn(patch || {}, key)) continue;
+          if (typeof patch[key] !== 'string') fail('配置字段必须是文字：' + key, 'BAD_ARGS');
+          clean[key] = (key === 'persona' ? patch[key] : patch[key].trim()).slice(0, limit);
+          if (key === 'name' && !clean[key]) fail('名字不能为空', 'BAD_ARGS');
+          previous[key] = { present: Object.hasOwn(bot, key), value: bot[key] };
+        }
+        let permissionChanged = false;
+        for (const key of ['toolsEnabled', 'containerEnabled']) {
+          if (!Object.hasOwn(patch || {}, key)) continue;
+          if (typeof patch[key] !== 'boolean') fail('权限字段必须是布尔值：' + key, 'BAD_ARGS');
+          clean[key] = patch[key];
+          previous[key] = { present: Object.hasOwn(bot, key), value: bot[key] };
+          if ((bot[key] === true) !== patch[key]) permissionChanged = true;
+        }
+        if (permissionChanged) {
+          clean.permissionRevision = nextPermissionRevision(bot);
+          previous.permissionRevision = { present: Object.hasOwn(bot, 'permissionRevision'), value: bot.permissionRevision };
+        }
+        if (!Object.keys(clean).length) fail('没有要改的配置字段', 'BAD_ARGS');
+        Object.assign(bot, clean);
+        try { self.save(); }
+        catch (error) {
+          for (const [key, old] of Object.entries(previous)) {
+            if (old.present) bot[key] = old.value;
+            else delete bot[key];
+          }
+          throw error;
+        }
+        return { ok: true, botId: id, permissions: effectiveBotPermissions(self.getState(), bot), permissionRevision: revisionOf(bot),
+          ...(self.notificationWarning ? { warning: self.notificationWarning } : {}) };
+      },
       removeBot: async (id, ctx) => {
         admin(); self.bot(id);
         if (id === runnerId || id === self.getState().primaryBotId) fail('请先显式更换主 Bot，再删除旧主 Bot');
@@ -134,7 +239,7 @@ class DesktopTools {
       },
       getPrimary: () => self.getState().primaryBotId,
       setPrimary: id => { admin(); return self.setPrimary(id); },
-      dispatch: req => { admin(); return self.dispatch(req); },
+      dispatch: (req, ctx) => { admin(); return self.dispatch(req, ctx, runnerId); },
       listTasks: req => { if (req.botId) scoped(req.botId); else admin(); return self.board.list(req.botId || '').slice(0, req.limit || 10); },
       waitTask: async (id, ms, ctx) => { admin(); const task = await self.waitTask(id, ms, ctx && ctx.signal); check(ctx && ctx.signal); admin(); return task; },
       cancelTask: id => { admin(); return unwrap(self.board.cancel(id)); },
@@ -143,21 +248,53 @@ class DesktopTools {
       unbindChannel: async (id, ctx) => { check(ctx && ctx.signal); admin(); self.bot(id); return unwrap(await self.hub.unbind(id)); },
       screenOpen: async (id, url, ctx) => {
         claim(id, ctx); check(ctx && ctx.signal);
-        return unwrap(await self.screens.navigate(id, url, screenOptions(id, ctx)));
+        const options = screenOptions(id, ctx);
+        const validate = () => {
+          beforeScreen(id, ctx);
+          if (self.executionHost) self.executionHost.requireCapability('browser-screen', executionTarget(ctx));
+        };
+        // Resource waiting is not navigation. This independent, side-effect
+        // free gate is checked again before creating a window after a wait.
+        options.beforeAcquire = validate;
+        options.beforeDispatch = validate;
+        const result = unwrap(await self.screens.navigate(id, url, options));
+        beforeScreen(id, ctx); return result;
       },
       screenCapture: capture,
-      // 只读核对：读页面文字和元素状态，不发输入。用途是「这单到底成没成」，
-      // 所以必须走和截图同一条作用域/所有权校验，不能绕开。
-      screenInspect: async (id, req, ctx) => {
-        claim(id, ctx); check(ctx && ctx.signal);
-        const page = unwrap(await self.screens.inspect(id, { ...screenOptions(id, ctx),
-          selectors: req && req.selectors, text: !(req && req.text === false) }));
-        scoped(id); check(ctx && ctx.signal);
-        return page;
-      },
       screenAct: async (id, action, ctx) => {
         claim(id, ctx); check(ctx && ctx.signal);
-        return unwrap(await self.screens.act(id, action, screenOptions(id, ctx, true)));
+        const authority = ctx && ctx.actionAuthority;
+        let reservation;
+        const options = screenOptions(id, ctx, true);
+        options.beforeDispatch = nativeAction => {
+          beforeScreen(id, ctx);
+          if (self.executionHost) self.executionHost.requireCapability('browser-screen', executionTarget(ctx));
+          if (!authority) return;
+          const target = self.screens.status(id);
+          reservation = authority.reserve({ screenBotId: id, type: nativeAction.type,
+            units: nativeAction.type === 'click' ? nativeAction.clickCount || 1 : 1, callId: ctx.callId,
+            ...(target.hostId ? { hostId: target.hostId, screenDriverId: target.screenDriverId } : {}),
+            ...(target.screenId ? { screenId: target.screenId } : {}),
+            ...(Number.isSafeInteger(target.generation) ? { generation: target.generation } : {}),
+            ...(Number.isSafeInteger(target.inputRevision) ? { inputRevision: target.inputRevision + 1 } : {}),
+            ...(ctx.approvalId ? { approvalId: ctx.approvalId } : {}) });
+        };
+        let result;
+        try {
+          result = await self.screens.act(id, action, options);
+        } catch (error) {
+          // A thrown dependency cannot prove whether the OS accepted input.
+          if (reservation) authority.settle(reservation.id, { state: 'unknown' });
+          throw error;
+        }
+        if (reservation) authority.settle(reservation.id, { state: result && result.actionApplied ? 'applied' : result && result.ok === false ? 'not-applied' : 'unknown' });
+        return unwrap({ ...result, screenBotId: id,
+          ...(ctx && (ctx.taskId || ctx.actionTaskId) ? { taskId: ctx.taskId || ctx.actionTaskId } : {}),
+          ...(ctx && ctx.actionTaskId ? { actionTaskId: ctx.actionTaskId } : {}),
+          ...(ctx && ctx.sourceTaskId ? { sourceTaskId: ctx.sourceTaskId } : {}),
+          ...(ctx && ctx.runId ? { runId: ctx.runId } : {}),
+          ...(ctx && ctx.approvalId ? { approvalId: ctx.approvalId } : {}),
+          ...(reservation ? { reservationId: reservation.id } : {}) });
       },
       readMemory: id => { scoped(id); return self.bot(id).memory || { profile: '', journal: [] }; },
       writeMemory: (id, req) => {
@@ -176,6 +313,7 @@ class DesktopTools {
         bot.files = (bot.files || []).filter(f => f.name !== safeName); bot.files.push(file); self.save(); return { ok: true, name: safeName, bytes: saved.bytes };
       }
     };
+    return options.selfOnly ? Object.fromEntries(['screenOpen', 'screenCapture', 'screenAct'].map(key => [key, deps[key]])) : deps;
   }
 }
 function pathName(file) { return require('path').basename(file); }

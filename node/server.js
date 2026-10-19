@@ -14,6 +14,7 @@ const http = require('http');
 const crypto = require('crypto');
 const fleet = require('../src/fleet');
 const { NodeRuntime, VERSION } = require('./runtime');
+const { primaryIdentity } = require('../src/primary-identity');
 
 const MAX_BODY = 2 * 1024 * 1024;
 const PING = '/api/v1/ping';
@@ -63,7 +64,10 @@ function readBody(req) {
       }
       chunks.push(c);
     });
-    req.on('end', () => { if (!done) resolve(Buffer.concat(chunks)); });
+    req.on('end', () => { if (!done) { done = true; resolve(Buffer.concat(chunks)); } });
+    req.on('aborted', () => {
+      if (!done) { done = true; reject(Object.assign(new Error('请求已中断'), { status: 400 })); }
+    });
     req.on('error', (e) => { if (!done) { done = true; reject(e); } });
   });
 }
@@ -110,8 +114,25 @@ function createNodeServer(opts) {
   });
   const allow = makeLimiter(o.rateLimit === undefined ? 240 : o.rateLimit);
   const token = o.token || runtime.token;
+  if (o.execution) runtime.enableExecution(o.execution === true ? {} : o.execution);
+  if (o.integrations) runtime.enableIntegrations(o.integrations === true ? {} : o.integrations);
+  let closing = false, closePromise;
+  const handlers = new Set();
+  const requests = new Set();
+  async function requestBody(req) {
+    const body = await readBody(req);
+    // A body may arrive after shutdown began. Never start a new mutation then.
+    if (closing) throw Object.assign(new Error('节点正在停止'), { status: 503, code: 'NODE_CLOSING' });
+    return body;
+  }
 
-  const server = http.createServer(async (req, res) => {
+  const server = http.createServer((req, res) => {
+    const pending = handle(req, res);
+    handlers.add(pending); requests.add(req);
+    pending.finally(() => { handlers.delete(pending); requests.delete(req); }).catch(() => {});
+  });
+  async function handle(req, res) {
+    if (closing) { json(res, 503, { ok: false, code: 'NODE_CLOSING', message: '节点正在停止' }); return; }
     const ip = (req.socket && req.socket.remoteAddress) || 'local';
     let pathname = '/';
     try {
@@ -141,6 +162,7 @@ function createNodeServer(opts) {
         ok: true,
         app: 'OpenBot Node',
         version: VERSION,
+        appVersion: typeof runtime.runtimeDescriptor === 'function' ? runtime.runtimeDescriptor().appVersion : require('../package.json').version,
         name: runtime.name,
         auth: 'bearer'
       });
@@ -156,6 +178,58 @@ function createNodeServer(opts) {
     const master = sameToken(given, token);
 
     try {
+      // Each external ingress gets a dedicated credential and a Bot target;
+      // it cannot use this credential for Node administration or browser control.
+      if (pathname.startsWith('/api/v1/integrations/')) {
+        const gateway = runtime.integrations;
+        if (!gateway) { json(res, 503, { ok: false, code: 'INTEGRATIONS_DISABLED', message: '请显式启用外部接入服务' }); return; }
+        const route = pathname.slice('/api/v1/integrations/'.length);
+        if (route === 'bindings' || /^bindings\/[^/]+\/revoke$/.test(route)) {
+          if (!master) { json(res, 401, { ok: false, code: 'UNAUTHORIZED', message: '此操作需要节点管理凭据' }); return; }
+          if (route === 'bindings' && req.method === 'GET') { json(res, 200, { ok: true, integrations: gateway.bindings() }); return; }
+          if (route === 'bindings' && req.method === 'POST') { json(res, 201, gateway.createBinding(parseJsonBody(await requestBody(req)))); return; }
+          if (req.method === 'POST' && route.endsWith('/revoke')) { json(res, 200, gateway.revoke(decodeURIComponent(route.split('/')[1]))); return; }
+        } else {
+          const binding = gateway.authenticate(given);
+          if (route === 'identity' && req.method === 'GET') { json(res, 200, gateway.identity(binding)); return; }
+          if (route === 'requests' && req.method === 'POST') { json(res, 200, gateway.submit(binding, parseJsonBody(await requestBody(req)))); return; }
+          if (/^requests\/[^/]+$/.test(route) && req.method === 'GET') { json(res, 200, gateway.get(binding, decodeURIComponent(route.split('/')[1]))); return; }
+          if (/^requests\/[^/]+\/cancel$/.test(route) && req.method === 'POST') { json(res, 200, gateway.cancel(binding, decodeURIComponent(route.split('/')[1]))); return; }
+        }
+        json(res, 404, { ok: false, code: 'NOT_FOUND', message: '没有这个接入接口' }); return;
+      }
+      /* Node-owned model and browser execution. Never accept API credentials. */
+      if (pathname.startsWith('/api/v1/execution/')) {
+        if (!master) { json(res, 401, { ok: false, code: 'UNAUTHORIZED', message: '令牌不对' }); return; }
+        if (!runtime.execution) {
+          json(res, 503, { ok: false, available: false, code: 'EXECUTION_UNAVAILABLE', message: '节点执行能力尚未显式开启' }); return;
+        }
+        const execution = runtime.execution;
+        const route = pathname.slice('/api/v1/execution/'.length);
+        const query = new URL(req.url, 'http://node').searchParams;
+        let result;
+        if (req.method === 'GET' && route === 'describe') result = execution.describe();
+        else if (req.method === 'GET' && route === 'audit') result = execution.audit({ botId: query.get('botId') || '', limit: query.get('limit') });
+        else if (req.method === 'GET' && route === 'events') result = execution.poll(query.get('after') || 0);
+        else if (req.method === 'GET' && route === 'tasks') result = execution.tasks();
+        else if (req.method === 'GET' && /^tasks\/[^/]+$/.test(route)) result = execution.task(decodeURIComponent(route.split('/')[1]));
+        else if (req.method === 'GET' && route === 'screens') { execution.ready(); result = { ok: true, screens: execution.screenList() }; }
+        else if (req.method === 'POST') {
+          const body = parseJsonBody(await requestBody(req));
+          if (!body || typeof body !== 'object' || Array.isArray(body)) throw Object.assign(new Error('请求体必须为对象'), { status: 400 });
+          if (route === 'session/open') result = execution.openSession(body);
+          else if (route === 'session/heartbeat') result = execution.heartbeat(body);
+          else if (route === 'session/close') result = execution.closeSession(body);
+          else if (route === 'tasks') result = execution.submit(body);
+          else if (/^tasks\/[^/]+\/cancel$/.test(route)) result = execution.cancel(decodeURIComponent(route.split('/')[1]), body);
+          else if (route === 'approvals') result = execution.decide(body);
+          else if (/^screens\/[^/]+\/(status|capture|control|input|open|close)$/.test(route)) {
+            const parts = route.split('/'); result = await execution.screen(decodeURIComponent(parts[1]), parts[2], body);
+          }
+        }
+        if (result === undefined) { json(res, 404, { ok: false, code: 'NOT_FOUND', message: '没有这个执行接口' }); return; }
+        json(res, 200, result); return;
+      }
       /* ---------- 健康与机器人（只读） ---------- */
       if (pathname === '/api/v1/health' && req.method === 'GET') {
         if (!master) { json(res, 401, { ok: false, message: '令牌不对' }); return; }
@@ -165,9 +239,11 @@ function createNodeServer(opts) {
 
       if (pathname === '/api/v1/bots' && req.method === 'GET') {
         if (!master) { json(res, 401, { ok: false, message: '令牌不对' }); return; }
+        const primary = primaryIdentity(runtime.state);
         const bots = runtime.state.bots.map((b) => ({
           id: b.id,
           name: b.name,
+          isPrimary: primary.primaryBotId !== null && b.id === primary.primaryBotId,
           model: b.model || '',
           agent: b.agent ? b.agent.name || b.agent.id : '',
           persona: String(b.persona || '').slice(0, 120),
@@ -176,7 +252,7 @@ function createNodeServer(opts) {
           skills: Array.isArray(b.skills) ? b.skills.length : 0,
           channels: Object.keys(b.channels || {}).filter((k) => b.channels[k] && b.channels[k].connected)
         }));
-        json(res, 200, { ok: true, bots, vault: runtime.vaultInfo() });
+        json(res, 200, { ok: true, ...primary, bots, vault: runtime.vaultInfo() });
         return;
       }
 
@@ -195,7 +271,7 @@ function createNodeServer(opts) {
 
       if (pathname === '/api/v1/fleet' && req.method === 'POST') {
         if (!master) { json(res, 401, { ok: false, message: '令牌不对' }); return; }
-        const body = parseJsonBody(await readBody(req));
+        const body = parseJsonBody(await requestBody(req));
         const result = fleet.importBundle(body.bundle, runtime.state, { strategy: body.strategy });
         if (!result.ok) { json(res, 400, { ok: false, message: result.message }); return; }
         const saved = runtime.replaceState(result.state);
@@ -222,7 +298,7 @@ function createNodeServer(opts) {
           return;
         }
         if (req.method === 'PUT') {
-          const body = parseJsonBody(await readBody(req));
+          const body = parseJsonBody(await requestBody(req));
           const written = runtime.vault.write(name, body.content, { device: body.device });
           json(res, written.ok ? 200 : 400, written);
           return;
@@ -266,7 +342,7 @@ function createNodeServer(opts) {
         }
         if (!master) { json(res, 401, { ok: false, message: '令牌不对' }); return; }
         if (req.method === 'PUT') {
-          const body = parseJsonBody(await readBody(req));
+          const body = parseJsonBody(await requestBody(req));
           const out = runtime.keys.set(name, body.value, body.note);
           json(res, out.ok ? 200 : 400, out);
           return;
@@ -285,7 +361,7 @@ function createNodeServer(opts) {
           return;
         }
         if (req.method === 'POST') {
-          const body = parseJsonBody(await readBody(req));
+          const body = parseJsonBody(await requestBody(req));
           const made = runtime.keys.createAgent(body.label, body.allow);
           if (!made.ok) { json(res, 400, made); return; }
           log('agent token created · ' + made.label + ' · ' + made.allow.join(','));
@@ -306,11 +382,12 @@ function createNodeServer(opts) {
     } catch (e) {
       const status = e && e.status ? e.status : 500;
       if (status === 500) log('request error ' + req.method + ' ' + pathname + ' · ' + (e && e.message));
-      json(res, status, { ok: false, message: (e && e.status ? e.message : '节点处理失败') });
+      if (!res.destroyed) json(res, status, { ok: false, ...(e && typeof e.code === 'string' ? { code: e.code } : {}), message: (e && e.status ? e.message : '节点处理失败') });
     }
-  });
+  }
 
   function listen(port, host) {
+    if (closing) return Promise.reject(Object.assign(new Error('节点正在停止'), { code: 'NODE_CLOSING' }));
     const p = Number(port) || 0;
     const h = host || '127.0.0.1';
     return new Promise((resolve, reject) => {
@@ -325,12 +402,24 @@ function createNodeServer(opts) {
   }
 
   function close() {
-    return new Promise((resolve) => {
-      try { runtime.stop(); } catch (e) {}
-      server.close(() => resolve());
-      // 有 keep-alive 连接时 close 不会立刻回调，兜一下
-      setTimeout(resolve, 1500).unref();
+    if (closePromise) return closePromise;
+    closing = true;
+    const httpClosed = new Promise((resolve, reject) => {
+      server.close(error => error && error.code !== 'ERR_SERVER_NOT_RUNNING' ? reject(error) : resolve());
+      server.closeIdleConnections?.();
     });
+    // Incomplete uploads cannot be allowed to hold the shutdown open or mutate
+    // state after a successor obtains the CLI's single-writer lock.
+    for (const req of requests) if (!req.complete) req.destroy();
+    closePromise = (async () => {
+      const results = await Promise.allSettled([
+        Promise.resolve().then(() => runtime.stop()),
+        Promise.allSettled([...handlers]), httpClosed
+      ]);
+      const failed = results.find(result => result.status === 'rejected');
+      if (failed) throw failed.reason;
+    })();
+    return closePromise;
   }
 
   return { server, runtime, listen, close, token };

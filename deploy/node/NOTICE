@@ -1,0 +1,17 @@
+OpenBot Node deployment assets
+==============================
+
+seccomp_profile.json is an unmodified copy of:
+  https://github.com/microsoft/playwright/blob/v1.62.1/utils/docker/seccomp_profile.json
+  SHA256 cc3e61cabda6bbc1e53e54d27ba4d55a9d3be829b6dd1a596f4a7b31b1cc7849
+
+Upstream Playwright is Copyright (c) Microsoft Corporation and licensed under
+the Apache License, Version 2.0. The upstream LICENSE is retained alongside
+this notice as PLAYWRIGHT_LICENSE.txt.
+
+The Dockerfile adopts the official Microsoft Playwright image, pinned to:
+  mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e
+
+The image includes separately licensed operating system and browser packages.
+Their license notices remain in the upstream image. The OpenBot repository
+does not include or relicense those browser binaries.

@@ -1,7 +1,7 @@
-/* Original OpenBot companions: a charcoal body, one personal accent, tiny hands. */
+/* Shared companion sizes and task-state motion. Approved artwork comes from the colorful family. */
 .ob-avatar{--ob-accent:#719be9;--ob-body:#30343e;--ob-body-deep:#20232b;--ob-line:#f5f5f7;position:relative;display:inline-grid;place-items:center;flex:0 0 auto;overflow:visible;color:var(--ob-line);background:transparent!important;border-radius:0!important;font-size:0!important;font-weight:400!important}
 .ob-avatar--list{width:32px;height:32px}.ob-avatar--header{width:30px;height:30px}.ob-avatar--picker{width:40px;height:40px}
-.ob-avatar svg{width:100%;height:100%;display:block;overflow:visible}
+.ob-avatar svg,.ob-avatar>img{width:100%;height:100%;display:block;overflow:visible}
 .ob-shadow{fill:var(--ob-body);stroke:var(--ob-body-deep);stroke-width:1;stroke-linejoin:round}
 .ob-feet,.ob-hand{fill:none;stroke:var(--ob-body-deep);stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
 .ob-hand{stroke:var(--ob-body);stroke-width:3.4}
@@ -12,7 +12,6 @@
 .ob-portal-back,.ob-portal-front{fill:none;stroke:var(--ob-accent);stroke-width:6.5;stroke-linecap:round}
 .ob-portal-glint{fill:none;stroke:#fff;stroke-width:1;stroke-linecap:round;opacity:.32}
 .ob-peek-hand{stroke:var(--ob-body-deep);stroke-width:3.5}
-.ob-orbit-band,.ob-orbit-tip{fill:none;stroke:var(--ob-accent);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
 .ob-accent-fill,.ob-leaf,.ob-stone-cap,.ob-wink-tuft,.ob-accent-patch,.ob-lamp-light,.ob-nook-bib{fill:var(--ob-accent)}
 .ob-leaf,.ob-roof{stroke:var(--ob-body-deep);stroke-width:1;stroke-linejoin:round}
 .ob-leaf-right{opacity:.8}
@@ -40,12 +39,10 @@
 .ob-avatar[data-expression="queued"] .ob-face-open{transform:scaleY(.85);animation:none}
 /* Selected characters move a small detail rather than their clickable bounds. */
 .ob-avatar.is-selected .ob-leaf-right{transform-origin:24px 13px;animation:ob-leaf-sway 5s ease-in-out infinite}
-.ob-avatar.is-selected .ob-orbit-moon{animation:ob-moon-drift 5s ease-in-out infinite}
 .ob-avatar[data-expression="wave"] .ob-hand-right{transform-origin:35px 30px;animation:ob-hand-wave 700ms ease-in-out 2}
 .ob-avatar[data-expression="pet"] .ob-peeker{transform-origin:32px 36px;animation:ob-peek-nuzzle 650ms ease-in-out 1}
 @keyframes ob-face-blink{0%,92%,100%{transform:scaleY(1)}94%,96%{transform:scaleY(.1)}}
 @keyframes ob-leaf-sway{0%,100%{transform:rotate(0)}50%{transform:rotate(7deg)}}
-@keyframes ob-moon-drift{0%,100%{transform:translate(0,0)}50%{transform:translate(1px,-1px)}}
 @keyframes ob-hand-wave{0%,100%{transform:rotate(0)}50%{transform:rotate(-24deg)}}
 @keyframes ob-peek-nuzzle{0%,100%{transform:rotate(0)}40%{transform:rotate(-5deg)}}
 .avatar-picker{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-top:2px}
@@ -97,3 +94,22 @@ body[data-companion-mode="quiet"] .ob-face{transform:none}
 .ob-avatar--peek[data-expression="idle"] .ob-mouth-smile{display:none}
 .chat-hint .hint-character{margin-bottom:16px}
 .chat-hint .hint-character .ob-avatar{width:84px;height:84px}
+
+/* A native popover keeps character choice alongside the current conversation. */
+#btn-avatar{display:flex;flex:0 0 auto;padding:2px;border:0;border-radius:6px;background:transparent;cursor:pointer}
+#btn-avatar:hover{background:var(--bg-hover)}
+#btn-avatar:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#bot-appearance-popover{position:fixed;inset:auto;margin:0;width:min(376px,calc(100vw - 24px));max-height:calc(100vh - 24px);padding:16px;overflow:auto;border:0;border-radius:12px;background:var(--mac-control);color:var(--text);box-shadow:0 3px 8px rgb(0 0 0 / 14%)}
+#bot-appearance-popover::backdrop{background:transparent}
+#bot-appearance-popover>header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:12px}
+#bot-appearance-popover h2{font-size:15px;font-weight:600;line-height:1.5}
+#bot-appearance-popover header p{font-size:12px;color:var(--text-3);margin-top:2px;overflow-wrap:anywhere}
+.appearance-close{display:grid;place-items:center;flex:0 0 28px;width:28px;height:28px;border:0;border-radius:6px;background:transparent;color:var(--text-2);cursor:pointer}
+.appearance-close:hover{background:var(--bg-hover)}
+.appearance-close:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#bot-appearance-popover .avatar-family-options{grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-rows:84px;align-content:start;gap:6px}
+#bot-appearance-popover .avatar-picker>.avatar-family-options{max-height:340px}
+#bot-appearance-popover .avatar-option{flex-direction:column;justify-content:center;gap:4px;padding:8px 4px}
+#bot-appearance-popover .avatar-option .ob-avatar{width:44px;height:44px}
+#bot-appearance-popover .avatar-option-copy{flex:0 0 auto}
+#bot-appearance-popover .avatar-option-name{font-weight:400}

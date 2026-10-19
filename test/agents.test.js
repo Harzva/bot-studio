@@ -8,6 +8,8 @@ const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { EventEmitter } = require('events');
+const { PassThrough, Writable } = require('stream');
 
 const {
   CATALOG, detectAgents, getSpec, findBin, buildCliArgs, composePrompt, pickVersion,
@@ -23,6 +25,31 @@ function makeFakeBin() {
   const bin = path.join(dir, 'fake-agent');
   fs.writeFileSync(bin, '#!/bin/sh\nexec "' + NODE + '" "' + FAKE + '" "$@"\n', { mode: 0o755 });
   return { dir, bin };
+}
+
+// Exercise the real process/ACP lifecycle without an external executable.
+function controlledChild(onInput = () => {}) {
+  const child = new EventEmitter();
+  child.exitCode = null;
+  child.signalCode = null;
+  child.finished = false;
+  child.stdout = new PassThrough();
+  child.stderr = new PassThrough();
+  child.stdin = new Writable({ write(chunk, encoding, done) {
+    try { onInput(chunk.toString(), child); done(); }
+    catch (e) { done(e); }
+  } });
+  child.finish = (code = null, signal = 'SIGTERM') => {
+    if (child.finished) return;
+    child.finished = true;
+    child.exitCode = code;
+    child.signalCode = signal;
+    child.stdout.end(); child.stderr.end();
+    child.emit('exit', code, signal);
+    child.emit('close', code, signal);
+  };
+  child.kill = (signal) => { queueMicrotask(() => child.finish(null, signal)); return true; };
+  return child;
 }
 
 async function run() {
@@ -275,6 +302,52 @@ async function run() {
     assert.ok(chunks.length >= 3, '增量段数：' + chunks.length);
   });
 
+  await check('ACP：启动、初始化及新会话等待期间执行权限失效，不发送下一请求', async () => {
+    for (const gap of ['start', 'initialize', 'session/new']) {
+      let available = true;
+      const requests = [];
+      const child = controlledChild((input, processChild) => {
+        for (const line of input.trim().split('\n')) {
+          const request = JSON.parse(line);
+          if (!request.method) continue;
+          requests.push(request.method);
+          const result = request.method === 'initialize'
+            ? { protocolVersion: 1, agentCapabilities: {} } : { sessionId: 'guarded-session' };
+          setImmediate(() => {
+            if (request.method === gap) available = false;
+            processChild.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: request.id, result }) + '\n');
+          });
+        }
+      });
+      try {
+        await assert.rejects(runAgent({ spec: fakeSpec, bin: fake.bin, cwd: fake.dir,
+          transport: 'acp', prompt: 'must-not-dispatch', timeoutMs: 5000,
+          beforeExecute: () => {
+            if (!available) throw Object.assign(new Error('host unavailable'), { code: 'HOST_IDENTITY_UNAVAILABLE' });
+          },
+          spawn: () => {
+            setImmediate(() => { if (gap === 'start') available = false; child.emit('spawn'); });
+            return child;
+          } }), { code: 'HOST_IDENTITY_UNAVAILABLE' });
+        assert.deepStrictEqual(requests, gap === 'start' ? [] : gap === 'initialize' ? ['initialize'] : ['initialize', 'session/new']);
+        assert.strictEqual(child.finished, true, '拒绝后仍应清理已启动的 ACP 进程');
+      } finally { child.finish(); await shutdownAgents(); }
+    }
+  });
+
+  await check('执行：异步 thenable 检查被拒绝并消费，CLI 与 ACP 都不启动', async () => {
+    let consumed = 0, spawned = 0;
+    for (const transport of ['cli', 'acp']) {
+      await assert.rejects(runAgent({ spec: fakeSpec, bin: fake.bin, prompt: 'must-not-run', transport,
+        beforeExecute: () => ({ then(resolve, reject) { consumed++; reject(new Error('late authorization')); } }),
+        spawn: () => { spawned++; throw new Error('must not spawn'); }
+      }), { code: 'ASYNC_EXECUTION_GUARD' });
+    }
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.strictEqual(consumed, 2);
+    assert.strictEqual(spawned, 0);
+  });
+
   await check('ACP：没有 acp 配置的智能体要拒绝，而不是假装能用', async () => {
     let err = null;
     try {
@@ -428,6 +501,32 @@ async function run() {
     }
   };
   const alive = (pid) => { try { process.kill(Number(pid), 0); return true; } catch (e) { return false; } };
+
+  await check('CLI：等待旧进程清理期间执行权限失效，不启动新进程', async () => {
+    const cwd = fs.mkdtempSync(path.join(fake.dir, 'cleanup-guard-'));
+    const child = controlledChild();
+    child.kill = () => true; // A failed cleanup must block a replacement run.
+    try {
+      await assert.rejects(runAgent({ spec: fakeSpec, bin: fake.bin, cwd, prompt: 'first',
+        spawn: () => child, timeoutMs: 10, killGraceMs: 1 }), { code: 'AGENT_CLEANUP_FAILED' });
+      let cleanupStarted;
+      const cleaning = new Promise((resolve) => { cleanupStarted = resolve; });
+      child.kill = () => { cleanupStarted(); return true; };
+      let available = true, spawned = 0;
+      const next = runAgent({ spec: fakeSpec, bin: fake.bin, cwd, prompt: 'must-not-run', timeoutMs: 5000,
+        beforeExecute: () => {
+          if (!available) throw Object.assign(new Error('host unavailable'), { code: 'HOST_IDENTITY_UNAVAILABLE' });
+        },
+        spawn: () => { spawned++; throw new Error('must not spawn'); }
+      });
+      const rejected = assert.rejects(next, { code: 'HOST_IDENTITY_UNAVAILABLE' });
+      await cleaning;
+      available = false;
+      child.finish();
+      await rejected;
+      assert.strictEqual(spawned, 0);
+    } finally { child.finish(); await shutdownAgents(); }
+  });
 
   await check('CLI：TaskBoard parallel=1 取消后等待真实抗 SIGTERM 进程退出才运行下一任务', async () => {
     const { TaskBoard, newTask } = require('../src/tasks');

@@ -60,6 +60,7 @@ async function fixture(dir) {
     screens,
     toolHistory: { record(event) { order.push('audit:' + event.name); if (auditFails) throw new Error('audit unavailable'); events.push(event); } },
     streams: new Map([['control_run', controller]]),
+    toolRuns: new Map([['control_bot', { id: 'control_run', taskId: 'control_task', actionTaskId: 'control_task' }]]),
     screenClaims: new Map([['control_bot', 'control_run']]),
     sendWorkbench() {}
   });

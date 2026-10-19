@@ -9,4 +9,6 @@ build-info.json
 .env.*
 !.env.example
 coverage/
-.loop.lock
+verification/
+
+__pycache__/

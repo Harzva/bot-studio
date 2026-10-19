@@ -37,6 +37,17 @@ async function shot(page,name){await page.waitForFunction(()=>!document.querySel
   check('Canvas uses original and newly added SVG characters in header and empty state',await panel('alpha').locator('svg[data-character="peek"]').count()===2 && await panel('beta').locator('svg[data-character="sprout"]').count()===2 && await panel('gamma').locator('svg[data-character="jelly"]').count()===2);
   const a=await panel('alpha').boundingBox(),b=await panel('beta').boundingBox();check('Canvas initially fits equal-size work windows side by side',Math.abs(a.y-b.y)<1 && Math.abs(a.width-b.width)<1 && Math.abs(a.height-b.height)<1 && b.x>a.x+a.width-1);
   await shot(page,'01-grid-empty');
+  await input('gamma').fill('换形象时保留这条草稿');
+  await panel('gamma').locator('.ob-board-character').click();
+  const picker=page.locator('#bot-appearance-popover');
+  check('Each matrix character opens all 32 animated family choices directly',await picker.isVisible() && await picker.locator('.avatar-picker>.avatar-family-options .avatar-option').count()===32);
+  await picker.locator('button[data-avatar="pal-strawberry"]').click();
+  await picker.waitFor({state:'detached'});await page.waitForTimeout(350);
+  check('Changing a matrix character persists only its appearance and preserves the view and draft',await page.evaluate(()=>window.__boardFixture.state.bots.find(b=>b.id==='gamma').avatar==='pal-strawberry' && window.__boardFixture.requests.length===0) && await input('gamma').inputValue()==='换形象时保留这条草稿' && await page.locator('#board-view').isVisible());
+  check('Character selection returns keyboard focus to its matrix avatar',await panel('gamma').locator('.ob-board-character').evaluate(e=>document.activeElement===e));
+  await panel('gamma').locator('.ob-board-character').click();await page.keyboard.press('Escape');await picker.waitFor({state:'detached'});
+  check('Escape dismisses the picker without changing the chosen character',await panel('gamma').locator('svg[data-character="strawberry"]').count()===2);
+  await input('gamma').fill('');
   const view=page.locator('.ob-canvas-viewport'),world=page.locator('.ob-canvas-world');
   const position=id=>panel(id).evaluate(e=>({x:parseFloat(e.style.left),y:parseFloat(e.style.top),width:e.offsetWidth,height:e.offsetHeight}));
   const transform=()=>world.evaluate(e=>e.style.transform);
@@ -46,7 +57,7 @@ async function shot(page,name){await page.waitForFunction(()=>!document.querySel
   await page.mouse.move(head.x+100*zoom,head.y+25*zoom);await page.mouse.down();await page.mouse.move(head.x+100*zoom+70,head.y+25*zoom+50,{steps:8});await page.mouse.up();await waitFrame();
   const movedA=await position('alpha');
   check('Dragging a window moves only that Bot in canvas coordinates at the current zoom',Math.abs(movedA.x-initialA.x-70/zoom)<1 && Math.abs(movedA.y-initialA.y-50/zoom)<1 && JSON.stringify(await position('beta'))===JSON.stringify(initialB));
-  check('Every window keeps the exact same product dimensions',movedA.width===360 && movedA.height===480 && initialB.width===360 && initialB.height===480);
+  check('Every window keeps the exact same product dimensions',movedA.width===312 && movedA.height===360 && initialB.width===312 && initialB.height===360);
   head=await panel('alpha').locator('.ob-board-panel-head').boundingBox();
   await page.mouse.move(head.x+100*zoom,head.y+25*zoom);await page.mouse.down();await page.mouse.move(head.x+100*zoom+40,head.y+25*zoom+20);await page.keyboard.press('Escape');await page.mouse.up();await waitFrame();
   check('Escape restores the position from before a drag',JSON.stringify(await position('alpha'))===JSON.stringify(movedA));
@@ -81,7 +92,21 @@ async function shot(page,name){await page.waitForFunction(()=>!document.querySel
   check('Interleaved chunks stay in their own panel without replacing the editor',/alpha/.test(await panel('alpha').locator('.ob-board-stream').innerText()) && !/beta/.test(await panel('alpha').locator('.ob-board-stream').innerText()) && await input('beta').evaluate(e=>e===document.activeElement && e.selectionStart===3));
   await input('beta').press('Enter');check('Enter during generation preserves the next draft and does not stop',await input('beta').inputValue()==='下一条先留作草稿' && await page.evaluate(()=>window.__boardFixture.stops.length)===0);
   await shot(page,'02-concurrent-replies');
+  await clickPanel('beta','.bot-rename');await page.locator('.bot-name-input').fill('芽芽搭档');
+  await page.evaluate(()=>{const f=window.__boardFixture;f.events.state(structuredClone(f.state));});await page.waitForTimeout(100);
+  check('A runtime state push preserves an in-progress matrix name edit',await page.locator('.bot-name-input').evaluate(e=>document.activeElement===e&&e.value==='芽芽搭档'));
+  await page.locator('.bot-name-input').press('Enter');
+  await page.waitForFunction(()=>window.__boardFixture.state.bots.find(b=>b.id==='beta').name==='芽芽搭档');
+  check('Renaming a generating Bot preserves streams, next drafts and request ownership',await send('beta').getAttribute('data-busy')==='true' && await input('beta').inputValue()==='下一条先留作草稿' && await panel('beta').locator('.ob-board-stream').textContent()==='beta 正在回复' && await page.evaluate(()=>window.__boardFixture.stops.length===0&&window.__boardFixture.requests.length===2));
+  await clickPanel('beta','.bot-rename');await page.locator('.bot-name-input').fill('芽芽');await page.locator('.bot-name-input').press('Enter');
+  await page.waitForFunction(()=>window.__boardFixture.state.bots.find(b=>b.id==='beta').name==='芽芽');
   await clickPanel('beta','.ob-board-open');check('Expand opens the correct single Bot with its in-flight text',/芽芽/.test(await page.locator('#bot-header').innerText()) && /beta 正在回复/.test(await page.locator('#messages').innerText()));
+  for(const scope of ['#bot-header','#bot-list [data-id="beta"]']){
+    await page.locator(scope+' .bot-rename').focus();await page.keyboard.press('Enter');await page.locator('.bot-name-input').fill('暂时还在编辑');
+    await page.evaluate(()=>{const f=window.__boardFixture;f.events.state(structuredClone(f.state));});await page.waitForTimeout(100);
+    check('Background updates preserve focus and name drafts in '+scope,await page.locator('.bot-name-input').evaluate(e=>document.activeElement===e&&e.value==='暂时还在编辑'));
+    await page.locator('.bot-name-input').press('Escape');
+  }
   await page.click('#bot-list [data-id="alpha"]');await page.click('#bot-list [data-id="beta"]');
   await page.evaluate(()=>{const f=window.__boardFixture,r=f.requests[1];f.events.delta({id:r.streamId,botId:r.botId,text:'，继续生成'});});
   check('Switching Bots mid-stream restores a connected bubble with all chunks',/beta 正在回复，继续生成/.test(await page.locator('#messages .streaming').innerText()));
@@ -108,14 +133,14 @@ async function shot(page,name){await page.waitForFunction(()=>!document.querySel
   await panel('beta').locator('.ob-board-release').click();await panel('beta').locator('.ob-board-release').waitFor({state:'hidden'});
   check('Hand-back returns control to that Bot',await page.evaluate(()=>window.__boardFixture.controls.at(-1).action==='release'));
   await page.evaluate(()=>{const f=window.__boardFixture;f.events.screen({botId:'alpha',running:false,generation:2});f.screens=f.screens.filter(s=>s.botId!=='alpha');});
-  await panel('alpha').locator('.ob-board-screen').waitFor({state:'hidden'});check('Closed screens do not remain displayed as live previews',await panel('alpha').locator('.ob-board-wait').isVisible());
+  await panel('alpha').locator('.ob-board-screen').waitFor({state:'hidden'});check('Closed screens return the space to the existing conversation',await panel('alpha').locator('.ob-board-stage').isHidden() && await panel('alpha').locator('.ob-board-transcript').isVisible());
   await page.evaluate(()=>{const f=window.__boardFixture;f.captureGate=true;f.events.screen({botId:'alpha',running:true,generation:3});});await page.waitForFunction(()=>!!window.__boardFixture.finishCapture);
   await page.evaluate(()=>{const f=window.__boardFixture;f.events.screen({botId:'alpha',running:false,generation:4});f.captureGate=false;f.finishCapture({ok:true,generation:3,dataUrl:'data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg"/>')});});
   await page.waitForTimeout(100);check('A delayed capture cannot resurrect a closed or replaced screen',await panel('alpha').locator('.ob-board-screen').isHidden());
   await page.evaluate(()=>{const f=window.__boardFixture;delete f.finishCapture;f.captureGate=true;f.screens=[{botId:'beta',running:true,generation:2,owner:'agent'}];f.events.screen(f.screens);});await page.waitForFunction(()=>!!window.__boardFixture.finishCapture);
   await clickPanel('beta','.ob-board-open');await page.click('[data-view="space"]');await page.click('#scr-shot');
   await page.evaluate(()=>{const f=window.__boardFixture;f.captureGate=false;f.finishCapture({ok:true,generation:2,dataUrl:'data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg"/>')});});
-  await page.waitForFunction(()=>window.__boardFixture.captures.some(c=>c.id==='beta' && !c.options));check('Manual screenshot still saves when an automatic preview is already in flight',await page.evaluate(()=>window.__boardFixture.captures.filter(c=>!c.options).length)===1);await page.click('[data-view="board"]');
+  await page.waitForFunction(()=>window.__boardFixture.captures.some(c=>c.id==='beta' && c.options?.persist===true));check('Manual screenshot still saves when an automatic preview is already in flight',await page.evaluate(()=>window.__boardFixture.captures.filter(c=>c.options?.persist===true).length)===1);await page.click('[data-view="board"]');
   await input('alpha').fill('测试一次失败');await send('alpha').click();await page.waitForFunction(()=>window.__boardFixture.requests.length===3);
   await page.evaluate(()=>{const f=window.__boardFixture,r=f.requests.at(-1);f.events.error({id:r.streamId,botId:r.botId,message:'本地验收服务暂不可用，请稍后重试。'});});
   await page.waitForFunction(()=>document.querySelector('[data-bot-id="alpha"] .ob-board-notice').textContent.includes('暂不可用'));
@@ -139,7 +164,7 @@ async function shot(page,name){await page.waitForFunction(()=>!document.querySel
   await page.waitForFunction(()=>document.querySelector('[data-bot-id="alpha"] .ob-board-transcript').scrollTop>100);
   check('Wheel over a chat scrolls only that Bot, never the canvas or its neighbor',await transform()===scrollCamera && await otherTranscript.evaluate(e=>e.scrollTop===120));
   const composerAfter=await panel('alpha').locator('.ob-board-composer').boundingBox();
-  check('Scrolling long history keeps the compact window and its bottom composer fixed',JSON.stringify(composerBefore)===JSON.stringify(composerAfter) && (await position('alpha')).width===360 && (await position('alpha')).height===480);
+  check('Scrolling long history keeps the compact window and its bottom composer fixed',JSON.stringify(composerBefore)===JSON.stringify(composerAfter) && (await position('alpha')).width===312 && (await position('alpha')).height===360);
   const alphaScroll=await transcript.evaluate(e=>e.scrollTop);scrollBox=await otherTranscript.boundingBox();await page.mouse.move(scrollBox.x+scrollBox.width/2,scrollBox.y+scrollBox.height/2);await page.mouse.wheel(0,220);
   await page.waitForFunction(()=>document.querySelector('[data-bot-id="beta"] .ob-board-transcript').scrollTop>220);
   check('Each small window retains its own independent reading position',await transcript.evaluate(e=>e.scrollTop)===alphaScroll && await transform()===scrollCamera);

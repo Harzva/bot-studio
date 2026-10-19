@@ -1,34 +1,48 @@
 'use strict';
 
+// Permission edits have an independent version so an old renderer snapshot
+// cannot undo an approved change. Container grants belong to main-process
+// tools; the existing tools switch can still be changed explicitly by the UI.
+function mergePermissions(incoming, current) {
+  if (!current) return { containerEnabled: false, permissionRevision: 0,
+    toolsEnabled: incoming.toolsEnabled === true };
+  const revision = Number.isSafeInteger(current.permissionRevision) && current.permissionRevision >= 0
+    ? current.permissionRevision : 0;
+  const snapshotRevision = incoming.permissionRevision === undefined ? 0 : incoming.permissionRevision;
+  const previousTools = current.toolsEnabled === true;
+  const changed = typeof incoming.toolsEnabled === 'boolean' && incoming.toolsEnabled !== previousTools;
+  const canEdit = snapshotRevision === revision && revision < Number.MAX_SAFE_INTEGER;
+  return { containerEnabled: current.containerEnabled === true,
+    toolsEnabled: canEdit && changed ? incoming.toolsEnabled : previousTools,
+    permissionRevision: canEdit && changed ? revision + 1 : revision };
+}
+
 // Renderer snapshots can arrive after a task has written a result. Keep the
-// main-process-owned task results without resurrecting deleted bots.
-
-// 主进程写过、渲染层可能还没看见的消息：派单结论与工具轮次结果。
-// 两段对话（主对话 / 贾维斯会话）都要各自合并一次，否则哪边先写哪边就丢。
-function mergeOwnedMessages(messages, previous) {
-  const out = Array.isArray(messages) ? messages.slice() : [];
-  const ids = new Set(out.map((m) => m && m.id).filter(Boolean));
-  (previous || [])
-    .filter((m) => m && ['task', 'tool-run'].includes(m.kind) && m.id)
-    .forEach((m) => { if (!ids.has(m.id)) out.push(m); });
-  return out;
-}
-
-function mergeJarvis(incoming, current) {
-  const next = incoming && typeof incoming === 'object' ? incoming : null;
-  const prev = current && typeof current === 'object' ? current : null;
-  if (!next && !prev) return incoming;
-  const merged = { ...(prev || {}), ...(next || {}) };
-  merged.messages = mergeOwnedMessages(merged.messages, prev && prev.messages);
-  return merged;
-}
-
+// main-process-owned task results and identity metadata without resurrecting
+// bots removed from the renderer's list. UI-editable fields still follow the
+// incoming snapshot.
 function mergeTaskResults(incoming, current) {
   const previous = new Map(((current && current.bots) || []).map((b) => [b.id, b]));
   return { ...incoming, bots: incoming.bots.map((bot) => {
     const old = previous.get(bot.id);
-    if (!old) return bot;
-    const messages = mergeOwnedMessages(bot.messages, old.messages);
+    if (!old) return { ...bot, ...mergePermissions(bot) };
+    // Only main-process tools edit these fields. Presence matters: an explicit
+    // empty value must survive a stale snapshot just like a nonempty value.
+    const identity = {};
+    for (const key of ['title', 'section']) {
+      if (Object.hasOwn(old, key)) identity[key] = old[key];
+    }
+    const oldMessages = new Map((old.messages || []).filter((m) => m && m.id).map((m) => [m.id, m]));
+    const messages = (Array.isArray(bot.messages) ? bot.messages : []).map((m) => {
+      const prior = m && oldMessages.get(m.id);
+      // This receipt is written with the result transaction. A renderer that
+      // read an earlier snapshot cannot revoke it and trigger recovery again.
+      return prior && prior.kind === 'task' && prior.taskResultSaved === true
+        ? { ...m, taskResultSaved: true } : m;
+    });
+    const ids = new Set(messages.map((m) => m.id));
+    const taskMessages = (old.messages || []).filter((m) => ['task', 'tool-run'].includes(m.kind) && m.id);
+    taskMessages.forEach((m) => { if (!ids.has(m.id)) messages.push(m); });
     const files = Array.isArray(bot.files) ? bot.files.slice() : [];
     const fileIds = new Set(files.map((f) => f.id));
     (old.files || []).filter((f) => typeof f.id === 'string' && f.id.startsWith('f_task_')).forEach((f) => { if (!fileIds.has(f.id)) files.push(f); });
@@ -38,8 +52,8 @@ function mergeTaskResults(incoming, current) {
       if (!journalKeys.has(String(j.ts) + ':' + j.text)) memory.journal.push(j);
     });
     memory.journal = memory.journal.slice(-30);
-    return { ...bot, messages, files, memory, jarvis: mergeJarvis(bot.jarvis, old.jarvis) };
+    return { ...bot, ...identity, ...mergePermissions(bot, old), messages, files, memory };
   }) };
 }
 
-module.exports = { mergeTaskResults, mergeOwnedMessages, mergeJarvis };
+module.exports = { mergeTaskResults };

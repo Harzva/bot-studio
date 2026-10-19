@@ -24,7 +24,7 @@ const server=http.createServer(async(req,res)=>{
   await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+server.address().port;
   const make=(id,name,avatar,color)=>({id,name,avatar,color,model:'fixture-'+id,toolsEnabled:false,temperature:.7,messages:[],files:[],skills:[],channels:{},memory:{profile:'',journal:[]}});
   fs.writeFileSync(path.join(ud,'config.json'),JSON.stringify({apiKey:'fixture-only',baseUrl:origin+'/v1'}),{mode:0o600});
-  fs.writeFileSync(path.join(ud,'bots.json'),JSON.stringify({version:6,bots:[make('alpha','门门','peek','#5b8cff'),make('beta','芽芽','sprout','#0ea5a4')],activeId:'alpha',primaryBotId:'alpha',view:'board',boardLayout:'grid',boardDrafts:{alpha:'先帮我整理本周的工作。',beta:'请归纳一下最近收集的资料。'},shared:{files:[],skills:[]}}));
+  fs.writeFileSync(path.join(ud,'bots.json'),JSON.stringify({version:6,bots:[make('alpha','门门','pal-peek','#5b8cff'),make('beta','芽芽','pal-sprout','#0ea5a4')],activeId:'alpha',primaryBotId:'alpha',view:'board',boardLayout:'grid',boardDrafts:{alpha:'先帮我整理本周的工作。',beta:'请归纳一下最近收集的资料。'},shared:{files:[],skills:[]}}));
   const env={...process.env,OPENBOT_USERDATA:ud};delete env.ELECTRON_RUN_AS_NODE;delete env.NODE_OPTIONS;
   const launch=()=>electron.launch({executablePath:process.argv[2]?path.join(process.argv[2],'Contents/MacOS/OpenBot'):require('electron'),args:process.argv[2]?[]:[root],cwd:root,env,timeout:45000});
   app=await launch();let page=await app.firstWindow();page.on('pageerror',e=>errors.push(e.message));await page.waitForSelector('.ob-board-panel');await page.setViewportSize({width:1440,height:1000});await page.emulateMedia({colorScheme:'light',reducedMotion:'reduce'});
@@ -58,11 +58,11 @@ const server=http.createServer(async(req,res)=>{
   await until(async()=>await messages.evaluate(e=>e.scrollTop)<previousScroll,'independent message scrolling');
   check('Native long replies scroll inside their own small window while the composer and canvas stay fixed',await panel('alpha').locator('.ob-board-transcript').evaluate(e=>e.scrollTop)===otherScroll && await page.locator('.ob-canvas-world').getAttribute('style')===cameraStyle && JSON.stringify(await panel('beta').locator('.ob-board-composer').boundingBox())===JSON.stringify(composer));
   const head=await panel('alpha').locator('.ob-board-panel-head').boundingBox();
-  await page.mouse.move(head.x+160*head.width/360,head.y+22*head.width/360);await page.mouse.down();await page.mouse.move(head.x+160*head.width/360+65,head.y+22*head.width/360+45,{steps:8});await page.mouse.up();await capture(page,'03-native-free-placement');
+  await page.mouse.move(head.x+160*head.width/312,head.y+22*head.width/312);await page.mouse.down();await page.mouse.move(head.x+160*head.width/312+65,head.y+22*head.width/312+45,{steps:8});await page.mouse.up();await capture(page,'03-native-free-placement');
   check('Native canvas windows retain equal dimensions after moving one',Math.abs((await panel('alpha').boundingBox()).height-(await panel('beta').boundingBox()).height)<1);
   await clickCanvas('fit');await page.emulateMedia({colorScheme:'dark'});await capture(page,'04-native-dark');
   await page.setViewportSize({width:1024,height:700});await input('alpha').fill(('这是录音转成的长文本，先把想法完整写下来，再决定怎么发送。\n').repeat(14));await input('alpha').focus();await capture(page,'05-native-compact-long-draft');
-  check('Native compact mode keeps the send control reachable with a long editor',await panel('alpha').evaluate(e=>e.offsetWidth===360 && e.offsetHeight===480) && await input('alpha').evaluate(e=>e.scrollHeight>e.clientHeight && e.clientHeight<=144));
+  check('Native compact mode keeps the send control reachable with a long editor',await panel('alpha').evaluate(e=>e.offsetWidth===312 && e.offsetHeight===360) && await input('alpha').evaluate(e=>e.scrollHeight>e.clientHeight && e.clientHeight<=144));
   await input('alpha').fill('门门的下次安排，先留在这里。');await clickCanvas('fit');
   await until(()=>{const s=JSON.parse(fs.readFileSync(path.join(ud,'bots.json'),'utf8'));return s.view==='board' && s.boardCanvas && s.boardCanvas.camera && s.boardCanvas.positions.alpha.y>0 && s.boardDrafts.alpha==='门门的下次安排，先留在这里。';},'board persistence');
   const saved=JSON.parse(fs.readFileSync(path.join(ud,'bots.json'),'utf8'));check('Native window positions and shared zoom are persisted',saved.boardCanvas.positions.alpha.y>0 && saved.boardCanvas.camera.zoom>0);

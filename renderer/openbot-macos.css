@@ -16,7 +16,6 @@
   --accent-ink: #fff;
   --danger: #bd332c;
   --ok: #237344;
-  --warn: #8a6100;
   --mac-control: #fff;
   --mac-inset: #f0f0f3;
   --mac-selection: #dce8f8;
@@ -43,7 +42,6 @@
     --accent-soft: #303e54;
     --danger: #ff9d94;
     --ok: #87d6aa;
-    --warn: #e8c07a;
     --mac-control: #353538;
     --mac-inset: #2c2c30;
     --mac-selection: #374963;
@@ -256,9 +254,9 @@ select.t {
 .brand .tag { margin-left:auto; font-size:10.5px; font-variant-numeric:tabular-nums; }
 .bot-item { min-height:56px; margin-bottom:4px; }
 .bot-item .meta { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:3px 7px; }
-.bot-item .bname { grid-column:1; grid-row:1; font-size:13px; }
-.bot-item .meta > .primary-mark { grid-column:2; grid-row:1; margin:0; padding:0; border:0; font-size:10px; }
-.bot-item .bsub { grid-column:1 / -1; grid-row:2; margin-top:0; }
+.bot-item .bname { grid-column:1 / -1; grid-row:1; font-size:13px; }
+.bot-item .meta > .primary-mark { grid-column:2; grid-row:2; margin:0; padding:0; border:0; font-size:10px; }
+.bot-item .bsub { grid-column:1; grid-row:2; margin-top:0; }
 .side-action, .new-bot-btn { justify-content:flex-start; padding-left:13px; min-height:36px; }
 .side-action .ob-icon, .new-bot-btn .ob-icon { color:var(--text-3); margin-right:2px; }
 .side-footer { font-size:11px; line-height:1.75; }
@@ -269,8 +267,7 @@ select.t {
 #bot-header .view-switch { margin-left:8px; }
 #bot-header .view-tab { gap:5px; }
 #bot-header .view-tab .ob-icon { width:14px; height:14px; flex-basis:14px; }
-#btn-ctx, #btn-settings, #toggle-config { width:32px; padding:6px; flex:0 0 32px; }
-#btn-ctx .ob-action-label, #btn-settings .ob-action-label, #toggle-config .ob-action-label,
+#btn-more .ob-action-label,
 #org-close .ob-action-label {
   position:absolute; width:1px; height:1px; padding:0; overflow:hidden;
   clip:rect(0,0,0,0); white-space:nowrap; border:0;
@@ -326,12 +323,9 @@ select.t {
   #bot-header .view-tab { padding:4px 7px; }
   #bot-header #llm-badge { max-width:130px; }
   #bot-header .btn { gap:5px; padding-left:7px; padding-right:7px; }
-  #bot-header #btn-ctx, #bot-header #btn-settings, #bot-header #toggle-config { padding:6px; }
 }
 @media (max-width:980px) {
   #bot-header { gap:5px; }
-  #bot-header #btn-task .ob-action-label { display:none; }
-  #bot-header #btn-task { width:30px; flex:0 0 30px; padding:6px; }
   .screen-workspace-list { max-height:156px; }
 }
 @media (forced-colors:active) {

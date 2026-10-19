@@ -723,6 +723,20 @@ function buildCliArgs(spec, prompt) {
   return args;
 }
 
+// Dispatch authority must be decided synchronously at the actual boundary,
+// including after process cleanup or ACP initialization has yielded control.
+function checkBeforeExecute(opts) {
+  if (opts.signal && opts.signal.aborted) throw new Error('已停止');
+  if (opts.beforeExecute === undefined) return;
+  if (typeof opts.beforeExecute !== 'function') throw Object.assign(new Error('执行前检查必须是同步函数'), { code: 'BAD_EXECUTION_GUARD' });
+  const result = opts.beforeExecute();
+  if (result && typeof result.then === 'function') {
+    // Consume a rejected promise/thenable while refusing async authorization.
+    Promise.resolve(result).catch(() => {});
+    throw Object.assign(new Error('执行前检查必须同步完成，未启动本轮操作'), { code: 'ASYNC_EXECUTION_GUARD' });
+  }
+}
+
 /**
  * 跑一次智能体。
  * @returns {Promise<{text:string, model:string, transport:string}>}
@@ -735,12 +749,13 @@ async function runAgent(opts) {
   const bin = o.bin || findBin(spec.bin, o.pathEnv || process.env.PATH) || spec.bin;
   const prompt = typeof o.prompt === 'string' ? o.prompt : '';
   if (!prompt.trim()) throw new Error('提示词是空的');
-  if (o.signal && o.signal.aborted) throw new Error('已停止');
+  checkBeforeExecute(o);
   const transport = o.transport === 'acp' ? 'acp' : 'cli';
   const cwd = o.cwd || process.cwd();
   for (const record of ownedChildren.values()) {
     if (record.cleanupFailed && record.cwd === path.resolve(cwd)) await stopOwnedChild(record.child);
   }
+  checkBeforeExecute(o);
   const timeoutMs = o.timeoutMs || 180000;
   const onDelta = o.onDelta || (() => {});
   const onStatus = o.onStatus || (() => {});
@@ -767,9 +782,13 @@ async function runAgent(opts) {
     const timer = setTimeout(() => client.close(new Error('智能体超时')).catch(() => {}), timeoutMs);
     if (signal) signal.addEventListener('abort', onAbort, { once: true });
     try {
+      checkBeforeExecute(o);
       await client.start();
+      checkBeforeExecute(o);
       await client.initialize(timeoutMs);
+      checkBeforeExecute(o);
       const sessionId = await client.newSession(cwd, timeoutMs);
+      checkBeforeExecute(o);
       const result = await client.prompt(sessionId, prompt, timeoutMs);
       if (signal && signal.aborted) throw new Error('已停止');
       if (result && result.stopReason === 'cancelled') throw new Error('已停止');
@@ -796,6 +815,8 @@ async function runAgent(opts) {
   onStatus('CLI 一次性运行；上下文由本次提示词提供');
   return new Promise((resolve, reject) => {
     let child;
+    try { checkBeforeExecute(o); }
+    catch (e) { reject(e); return; }
     try {
       child = (o.spawn || spawn)(bin, args, { cwd, env: o.env || process.env, detached: !IS_WIN, stdio: ['pipe', 'pipe', 'pipe'] });
     } catch (e) { reject(new Error('启动失败：' + e.message)); return; }
@@ -869,6 +890,8 @@ async function runAgent(opts) {
       done();
     });
     if (signal && signal.aborted) { onAbort(); return; }
+    try { checkBeforeExecute(o); }
+    catch (e) { done(e); return; }
     try { child.stdin.end(useStdin ? prompt : undefined); }
     catch (e) { done(new Error('智能体输入失败：' + e.message)); }
   });
@@ -885,6 +908,7 @@ module.exports = {
   extractEventText,
   extractFinalText,
   readAcpUpdate,
+  checkBeforeExecute,
   AcpClient,
   runAgent,
   shutdownAgents

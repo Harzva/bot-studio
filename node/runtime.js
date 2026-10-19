@@ -6,7 +6,7 @@
  * - 渠道（Telegram 长轮询）在节点上常驻，笔记本合盖、手机关掉也照样回消息；
  * - Vault 共享仓库与凭据网关挂在节点上，任何端连上来都能用。
  *
- * 当前尚未接通虚拟屏幕与派单执行；后续按节点能力适配，并分别验收。
+ * 显式开启 execution 后，节点独立运行持久任务队列与浏览器；客户端只负责授权和接管。
  * 执行机器可以是本机、局域网设备或自选服务器，见 docs/execution-hosts.md。
  */
 'use strict';
@@ -22,6 +22,8 @@ const { ChannelHub } = require('../src/channel-hub');
 const { Vault } = require('../src/vault');
 const { KeyStore } = require('../src/keys');
 const { readJson, writeJson } = require('../src/persistence');
+const { primaryIdentity } = require('../src/primary-identity');
+const { createRuntimeInfo } = require('../src/runtime-info');
 
 const VERSION = 1;
 const DEFAULT_PORT = 4718;
@@ -80,6 +82,7 @@ class NodeRuntime {
     this.device = String(o.device || os.hostname() || 'node').slice(0, 40);
     this.startChannels = o.startChannels !== false;
     this.startedAt = 0;
+    this._runtimeInfo = createRuntimeInfo({ root: path.resolve(__dirname, '..'), kind: 'node', packaged: false });
 
     fs.mkdirSync(this.home, { recursive: true, mode: 0o700 });
     this.identity = new NodeIdentity(this.home);
@@ -105,6 +108,26 @@ class NodeRuntime {
       tgApi: this.config.effective().telegramApiBase
     });
     this.hub.on('status', (s) => this.log('channel ' + s.botId + ' ' + (s.running ? 'running' : 'stopped') + (s.lastError ? ' · ' + s.lastError : '')));
+    this.execution = null;
+    if (o.execution) this.enableExecution(o.execution === true ? {} : o.execution);
+    this.integrations = null;
+    if (o.integrations) this.enableIntegrations(o.integrations === true ? {} : o.integrations);
+  }
+
+  enableIntegrations(options = {}) {
+    if (!this.integrations) {
+      const { ExternalGateway } = require('../src/external-gateway');
+      this.integrations = new ExternalGateway({ ...options, runtime: this });
+    }
+    return this.integrations;
+  }
+
+  enableExecution(options = {}) {
+    if (!this.execution) {
+      const { NodeExecution } = require('./execution');
+      this.execution = new NodeExecution({ ...options, runtime: this });
+    }
+    return this.execution;
   }
 
   get token() {
@@ -134,8 +157,10 @@ class NodeRuntime {
   }
 
   stop() {
-    try { this.hub.stopAll(); } catch (e) {}
+    const channels = this.hub.close();
     this.startedAt = 0;
+    const execution = this.execution ? this.execution.close() : undefined;
+    return Promise.all([channels, execution, this.integrations?.close()]);
   }
 
   /** 替换机器人状态（导入配置包时用），并让渠道跟着对齐 */
@@ -143,6 +168,7 @@ class NodeRuntime {
     const save = this.store.save(next);
     if (!save.ok) return save;
     this.state = next;
+    if (this.integrations) this.integrations.sync();
     next.bots.forEach((b) => {
       if (b && b.id) {
         try { this.store.ensureSpace(b.id); } catch (e) {}
@@ -164,16 +190,24 @@ class NodeRuntime {
     };
   }
 
+  runtimeDescriptor() { return structuredClone(this._runtimeInfo); }
+
   info() {
     return {
       app: 'OpenBot Node',
       version: VERSION,
+      identitySchemaVersion: VERSION,
+      appVersion: this._runtimeInfo.appVersion,
+      runtime: this.runtimeDescriptor(),
       name: this.name,
       device: this.device,
       uptime: this.startedAt ? Date.now() - this.startedAt : 0,
       bots: this.state.bots.length,
+      ...primaryIdentity(this.state),
       channels: Array.from(this.hub.running.keys()),
       channelsEnabled: this.startChannels,
+      integrations: { enabled: !!this.integrations },
+      execution: this.execution ? this.execution.describe() : { available: false, enabled: false, warning: '节点执行能力尚未显式开启' },
       vault: this.vaultInfo(),
       keys: { unlocked: this.keys.ready, entries: this.keys.list().length, agents: this.keys.listAgents().length }
     };

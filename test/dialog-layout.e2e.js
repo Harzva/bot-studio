@@ -1,4 +1,5 @@
 'use strict';
+const {more, revealInspector}=require('./ui-helpers');
 // Render the shipped renderer with an isolated, deterministic bridge. No real
 // model, CLI, credential store, shared directory or approval is touched.
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),assert=require('node:assert/strict');
@@ -51,6 +52,14 @@ async function seed(page){
   const page=await browser.newPage({viewport:{width:1440,height:900},colorScheme:'light',reducedMotion:'reduce'});
   await seed(page);
   await capture(page,'01-empty-chat');
+  for(const width of [1440,1024]){
+    await page.setViewportSize({width,height:900});await page.click('#btn-more');
+    check('More menu has full-width, single-line labeled actions at '+width+'px',await page.locator('#more-menu .more-item').evaluateAll(items=>items.length===4 && items.every(e=>{const label=e.querySelector('.ob-action-label'),r=e.getBoundingClientRect(),l=label.getBoundingClientRect();return r.width>150 && getComputedStyle(label).display!=='none' && l.height>10 && l.height<28 && l.right<=r.right;})));
+    await page.keyboard.press('Escape');
+  }
+  await page.setViewportSize({width:1440,height:900});
+  await more(page,'#btn-jarvis-toggle');await more(page,'#btn-jarvis-toggle');
+  check('Main-bot mode remains reachable through More and returns keyboard focus there',await page.locator('#btn-more').evaluate(e=>document.activeElement===e) && await page.locator('#btn-jarvis-toggle').getAttribute('aria-checked')==='false');
   await page.click('#btn-settings');
   check('Settings opens on everyday preferences; credentials and model actions stay out of the initial view',await page.locator('#set-show-progress').isVisible() && await page.locator('#set-key').isHidden() && await page.locator('#set-save').isHidden());
   await capture(page,'02-general-settings','#set-mask .modal');
@@ -114,7 +123,7 @@ async function seed(page){
   check('Collapsed appearance choices are preserved when the Bot is created',/排班小伙伴/.test(await page.locator('#bot-header').innerText()) && (await page.locator('#bot-header .ob-avatar').getAttribute('data-avatar'))==='pal-ink');
   await page.locator('#bot-list [data-id="ui_bot"]').click();
   await page.evaluate(()=>{window.__fixture.agentMode='loading';});
-  await page.click('#header-more-toggle');await page.click('#btn-task');
+  await page.click('#btn-more');await page.click('#btn-task');
   check('Delegation starts at the instruction and cannot submit during executor discovery',await page.locator('#task-instruction').evaluate(e=>e===document.activeElement) && await page.locator('#task-start').isDisabled() && await page.locator('#task-title').isHidden());
   await capture(page,'07-task-loading');
   await page.evaluate(()=>window.__fixture.finishAgents());await page.waitForFunction(()=>!document.querySelector('#task-start').disabled);
@@ -127,10 +136,10 @@ async function seed(page){
   const sent=await page.evaluate(()=>window.__fixture.dispatches[0]);
   check('Delegation preserves the full instruction and attachment and derives an optional title',sent.instruction==='请根据附件整理本周待办，并标明负责人。' && sent.attach.length===1 && sent.title.length>0);
   await page.evaluate(()=>{window.__fixture.agentMode='failure';});
-  await page.click('#header-more-toggle');await page.click('#btn-task');await page.waitForFunction(()=>document.querySelector('#task-note').textContent.includes('探测失败'));
+  await page.click('#btn-more');await page.click('#btn-task');await page.waitForFunction(()=>document.querySelector('#task-note').textContent.includes('探测失败'));
   check('Executor discovery failure keeps delegation disabled and explains recovery',await page.locator('#task-start').isDisabled() && /重试/.test(await page.locator('#task-note').innerText()));
   await capture(page,'09-task-error');await page.keyboard.press('Escape');
-  check('Delegation Escape returns to the visible More trigger',await page.locator('#header-more-toggle').evaluate(e=>e===document.activeElement));
+  check('Delegation Escape returns to the visible More trigger',await page.locator('#btn-more').evaluate(e=>e===document.activeElement));
 
   await page.click('#btn-settings');await page.click('#set-tab-data');await page.click('#set-node');
   check('Node connection is visible while shared storage and migration stay collapsed',await page.locator('#node-url').isVisible() && await page.locator('#vault-pick').isHidden() && await page.locator('#fleet-export').isHidden());
@@ -144,8 +153,8 @@ async function seed(page){
   await capture(page,'11-agents','#agent-mask .modal');
   await page.locator('#agent-unavailable>summary').press('Enter');check('Other supported agents are discoverable on demand',await page.locator('#agent-unavailable .agent-row').isVisible());
   await page.keyboard.press('Escape');
-  await page.click('#header-more-toggle');await page.click('#btn-ctx');await capture(page,'12-context');await page.keyboard.press('Escape');
-  check('Context inspection exits to More without moving focus into a closed menu',await page.locator('#header-more-toggle').evaluate(e=>e===document.activeElement));
+  await page.click('#btn-more');await page.click('#btn-ctx');await capture(page,'12-context');await page.keyboard.press('Escape');
+  check('Context inspection exits to More without moving focus into a closed menu',await page.locator('#btn-more').evaluate(e=>e===document.activeElement));
   await page.evaluate(()=>window.__fixture.approval({id:'fixture_approval',botId:'ui_bot',title:'删除临时机器人',summary:'这会移除它的配置和工作区。',risk:'高风险',args:{botId:'temporary'}}));
   await page.waitForSelector('[data-approval-deny]');await capture(page,'13-approval');
   check('Approval purpose and risk remain visible with progress and tool details disabled',/移除它的配置/.test(await page.locator('#messages').innerText()) && /高风险/.test(await page.locator('#messages').innerText()));
@@ -160,10 +169,10 @@ async function seed(page){
   check('Expanded appearance stays within a compact viewport',await withinViewport(page,'#modal-mask .modal'));
   await capture(page,'15-create-dark-compact');await page.keyboard.press('Escape');
   await page.emulateMedia({colorScheme:'light'});await page.setViewportSize({width:1440,height:900});
-  await page.click('#toggle-config');await page.locator('#inspector-appearance-toggle').press('Enter');
+  await more(page,'#toggle-config');await page.locator('#inspector-appearance-toggle').press('Enter');
   await page.locator('#config-panel .swatch').nth(1).focus();await page.keyboard.press('Enter');
   check('Inspector colors also support keyboard selection without losing focus',await page.locator('#config-panel .swatch').nth(1).evaluate(e=>e===document.activeElement && e.getAttribute('aria-pressed')==='true'));
-  await page.click('#toggle-config');await page.fill('#chat-input','查看办公室时，这段草稿也应保留。');await page.click('#btn-organize');
+  await more(page,'#toggle-config');await page.fill('#chat-input','查看办公室时，这段草稿也应保留。');await page.click('#btn-organize');
   const composerBox=await page.locator('.composer').boundingBox(),drawerBox=await page.locator('#org-drawer').boundingBox();
   check('Wide workspace docks beside the conversation without covering its composer or losing the draft',composerBox.x+composerBox.width<=drawerBox.x && (await page.locator('#chat-input').inputValue())==='查看办公室时，这段草稿也应保留。');
   for(const tab of ['bots','office','companion','tasks','screens','audit']){

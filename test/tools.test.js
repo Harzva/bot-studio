@@ -719,15 +719,40 @@ async function run(runToolLoop = defaultRunner) {
     assert.ok(events.filter((e) => e.type === 'result').every((e) => e.ok));
   });
 
-  await check('任务结果：显式ok:false与非空error字段仍然判为失败', async () => {
-    for (const payload of [{ id: 't1', status: 'running', ok: false, error: '' }, { id: 't1', status: 'failed', error: '执行器启动失败' }]) {
+  await check('任务结果：显式查询失败、错任务和畸形error仍判失败，不放宽其他工具', async () => {
+    for (const payload of [{ id: 't1', status: 'failed', ok: false, error: '查询通道出错' },
+      { id: 't1', status: 'running', error: '查询未成功' }, { id: 'other', status: 'failed', error: '别的任务失败' },
+      { id: 'other', status: 'done', error: '' }, { id: 't1', status: 'unknown', error: '畸形状态' },
+      { id: 't1', status: 'failed', error: { message: '畸形错误对象' } }]) {
       const model = scripted([toolReply([callTool('tasks_wait', { taskId: 't1' })]), textReply('任务失败')]);
       const res = await runToolLoop({ messages: [{ role: 'user', content: '读结果' }], callModel: model, deps: { waitTask: async () => payload } });
       assert.strictEqual(res.calls[0].ok, false);
       const result = JSON.parse(model.seen[1].messages.find((m) => m.role === 'tool').content);
       assert.strictEqual(result.ok, false);
-      if (payload.error) assert.ok(result.error.includes(payload.error));
+      if (typeof payload.error === 'string' && payload.error) assert.ok(result.error.includes(payload.error));
     }
+    const model = scripted([toolReply([callTool('files_read', { botId: 'b1', name: 'missing.txt' })]), textReply('读取失败')]);
+    const res = await runToolLoop({ messages: [{ role: 'user', content: '读文件' }], callModel: model,
+      deps: { readFile: async () => ({ id: 't1', status: 'failed', error: '文件读取失败' }) } });
+    assert.strictEqual(res.calls[0].ok, false);
+  });
+
+  await check('任务结果：失败取消中断是成功查询，完整回灌身份状态与原因且不消耗错误预算', async () => {
+    const states = ['failed', 'canceled', 'interrupted'];
+    const tasks = states.map((status, index) => ({ id: 't' + index, botId: 'worker_' + index, status,
+      error: '执行状态原因_' + status, errorCode: 'BROWSER_TASK_INCOMPLETE', completionStatus: 'unmet',
+      conclusion: '没有重复执行_' + status }));
+    const events = [], model = scripted([
+      toolReply(tasks.map(task => callTool('tasks_wait', { taskId: task.id }))), textReply('一项失败、一项取消、一项中断，均未重跑。')
+    ]);
+    const res = await runToolLoop({ messages: [{ role: 'user', content: '读回三份结果，不要重新派单' }], callModel: model,
+      maxErrors: 1, deps: { waitTask: async id => tasks.find(task => task.id === id) }, onEvent: event => events.push(event) });
+    assert.strictEqual(res.stop, 'done'); assert.deepStrictEqual(res.calls.map(call => call.ok), [true, true, true]);
+    const feedback = model.seen[1].messages.filter(message => message.role === 'tool').map(message => JSON.parse(message.content));
+    assert.strictEqual(feedback.length, 3);
+    feedback.forEach((value, index) => { assert.strictEqual(value.ok, true); assert.deepStrictEqual(value.data, tasks[index]); });
+    assert.ok(events.filter(event => event.type === 'result').every(event => event.ok === true));
+    assert.strictEqual(model.seen.length, 2);
   });
 
   await check('审计：依赖错误回显凭据时，事件、调用记录和工具反馈仍脱敏', async () => {

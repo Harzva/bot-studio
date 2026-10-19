@@ -6,14 +6,14 @@
   function text(el,value){value=String(value || '');if(el.textContent!==value)el.textContent=value;}
   function icon(name){return root.OpenBotIcons.svg(name);}
   function schedule(){if(!queued){queued=true;root.requestAnimationFrame(render);}}
-  function resize(input){input.style.height='auto';input.style.height=Math.min(144,Math.max(48,input.scrollHeight))+'px';}
+  function resize(input){input.style.height='auto';var height=Math.min(120,Math.max(32,input.scrollHeight));input.style.height=height+'px';input.closest('.ob-board-panel').style.setProperty('--ob-draft-height',height+'px');}
   function create(bot){
     var el=document.createElement('article');el.className='ob-board-panel';el.dataset.botId=bot.id;
-    el.innerHTML='<header class="ob-board-panel-head" tabindex="0" aria-describedby="ob-canvas-help"><span class="ob-board-avatar"></span><div class="ob-board-identity"><h2></h2><span class="ob-board-presence"></span></div><button type="button" class="ob-board-open">'+icon('external')+'</button></header>'
-      +'<section class="ob-board-stage"><img class="ob-board-screen" hidden><div class="ob-board-wait"><span class="ob-board-character"></span><p></p><button type="button" class="ob-board-launch">打开网页</button></div><div class="ob-board-screen-bar" hidden><div><span class="ob-board-screen-title"></span><span class="ob-board-screen-meta"></span></div><button type="button" class="ob-board-takeover"></button><button type="button" class="ob-board-release" hidden>交还 Bot</button></div></section>'
-      +'<section class="ob-board-chat"><div class="ob-board-transcript" role="region" tabindex="0"><div class="ob-board-history"></div><div class="ob-board-stream" hidden></div><div class="ob-board-tools"></div><p class="ob-board-notice" role="status" hidden></p></div><div class="ob-board-progress" role="status" hidden></div><form class="ob-board-composer"><textarea rows="2"></textarea><button type="submit" class="ob-board-send">'+icon('arrowUp')+'</button></form></section>';
+    el.innerHTML='<header class="ob-board-panel-head" tabindex="0" aria-describedby="ob-canvas-help"><button type="button" class="ob-board-avatar"></button><div class="ob-board-identity"><h2>'+api.nameMarkup(bot)+'</h2><span class="ob-board-presence"></span></div><button type="button" class="ob-board-launch">'+icon('monitor')+'</button><button type="button" class="ob-board-open">'+icon('external')+'</button></header>'
+      +'<section class="ob-board-stage"><img class="ob-board-screen" hidden><div class="ob-board-wait"><button type="button" class="ob-board-character"></button><p hidden></p></div><div class="ob-board-screen-bar" hidden><div><span class="ob-board-screen-title"></span><span class="ob-board-screen-meta"></span></div><button type="button" class="ob-board-takeover"></button><button type="button" class="ob-board-release" hidden>交还 Bot</button></div></section>'
+      +'<section class="ob-board-chat"><div class="ob-board-transcript" role="region" tabindex="0"><div class="ob-board-history"></div><div class="ob-board-stream" hidden></div><div class="ob-board-tools"></div><p class="ob-board-notice" role="status" hidden></p></div><div class="ob-board-progress" role="status" hidden></div><form class="ob-board-composer"><textarea rows="1"></textarea><button type="submit" class="ob-board-send">'+icon('arrowUp')+'</button></form></section>';
     var q=function(s){return el.querySelector(s);};
-    var card={el:el,avatar:q('.ob-board-avatar'),name:q('h2'),presence:q('.ob-board-presence'),open:q('.ob-board-open'),stage:q('.ob-board-stage'),image:q('img'),wait:q('.ob-board-wait'),character:q('.ob-board-character'),welcome:q('.ob-board-wait p'),launch:q('.ob-board-launch'),screenBar:q('.ob-board-screen-bar'),screenTitle:q('.ob-board-screen-title'),screenMeta:q('.ob-board-screen-meta'),takeover:q('.ob-board-takeover'),release:q('.ob-board-release'),transcript:q('.ob-board-transcript'),history:q('.ob-board-history'),stream:q('.ob-board-stream'),tools:q('.ob-board-tools'),notice:q('.ob-board-notice'),progress:q('.ob-board-progress'),form:q('form'),input:q('textarea'),send:q('.ob-board-send'),historyKey:null,toolsKey:null,identityKey:null,pinned:true};
+    var card={el:el,avatar:q('.ob-board-avatar'),name:q('.bot-name-text'),rename:q('.bot-rename'),presence:q('.ob-board-presence'),open:q('.ob-board-open'),stage:q('.ob-board-stage'),image:q('img'),wait:q('.ob-board-wait'),character:q('.ob-board-character'),welcome:q('.ob-board-wait p'),launch:q('.ob-board-launch'),screenBar:q('.ob-board-screen-bar'),screenTitle:q('.ob-board-screen-title'),screenMeta:q('.ob-board-screen-meta'),takeover:q('.ob-board-takeover'),release:q('.ob-board-release'),transcript:q('.ob-board-transcript'),history:q('.ob-board-history'),stream:q('.ob-board-stream'),tools:q('.ob-board-tools'),notice:q('.ob-board-notice'),progress:q('.ob-board-progress'),form:q('form'),input:q('textarea'),send:q('.ob-board-send'),historyKey:null,toolsKey:null,identityKey:null,pinned:true};
     card.input.value=api.state().boardDrafts[bot.id] || '';
     card.input.addEventListener('input',function(){api.draft(bot.id,card.input.value);resize(card.input);syncSend(card,bot.id);});
     card.input.addEventListener('keydown',function(e){
@@ -28,6 +28,8 @@
     }
     card.form.addEventListener('submit',function(e){e.preventDefault();submit();});
     card.open.addEventListener('click',function(){api.open(bot.id,'chat');});
+    card.rename.addEventListener('click',function(){api.rename(bot.id,card.rename);});
+    [card.avatar,card.character].forEach(function(button){button.addEventListener('click',function(){api.appearance(bot.id,button);});});
     card.launch.addEventListener('click',function(){api.open(bot.id,'space');});
     card.takeover.addEventListener('click',function(){api.control(bot.id,'open');});
     card.release.addEventListener('click',function(){api.control(bot.id,'release');});
@@ -52,11 +54,15 @@
       card.character.innerHTML=api.avatar(bot,'companion',presence.status);
     }
     text(card.name,bot.name);card.name.title=bot.name;
+    card.rename.setAttribute('aria-label','重命名 '+bot.name);
     card.el.setAttribute('aria-label',bot.name+' 的工作面板');
     card.el.querySelector('.ob-board-panel-head').setAttribute('aria-label','移动 '+bot.name+' 的窗口');
     text(card.presence,presence.label);
+    card.el.dataset.status=presence.status;
+    [card.avatar,card.character].forEach(function(button){button.setAttribute('aria-label','更换 '+bot.name+' 的形象');button.title='更换形象';});
     card.open.setAttribute('aria-label','展开 '+bot.name+' 的聊天');card.open.title='展开聊天';
-    card.input.setAttribute('aria-label','给 '+bot.name+' 发消息');card.input.placeholder='和 '+bot.name+' 说点什么…';
+    card.launch.setAttribute('aria-label','打开 '+bot.name+' 的网页');card.launch.title='打开网页';
+    card.input.setAttribute('aria-label','给 '+bot.name+' 发消息');card.input.placeholder='说点什么…';
     card.transcript.setAttribute('aria-label',bot.name+' 的聊天记录');
     var draft=state.boardDrafts[bot.id] || '';
     if(card.input.value!==draft){card.input.value=draft;resize(card.input);}
@@ -67,7 +73,7 @@
     if(!shot)card.image.removeAttribute('src');
     card.image.alt=bot.name+' 的浏览器屏幕预览';
     card.launch.hidden=running;
-    text(card.welcome,running?(screen.captureError?'预览暂时不可用，仍可打开操作窗':'正在读取工作画面…'):'工作画面会出现在这里');
+    text(card.welcome,running?(screen.captureError?'预览暂时不可用，仍可打开操作窗':'正在读取工作画面…'):'');card.welcome.hidden=!running;
     var title=screen.title || screen.url || '浏览器屏幕';
     text(card.screenTitle,title);card.screenTitle.title=screen.url || title;
     text(card.screenMeta,screen.error || screen.captureError || (screen.owner==='human'?'你正在接管 · 预览':'Bot 控制 · 预览'));
@@ -80,7 +86,6 @@
     if(card.historyKey!==historyKey){
       card.historyKey=historyKey;card.history.replaceChildren();
       (bot.messages || []).forEach(function(m){var item=document.createElement('div');item.className='ob-board-message '+(m.role==='user'?'user':'bot');item.textContent=String(m.text || '');card.history.appendChild(item);});
-      if(!bot.messages.length){var empty=document.createElement('p');empty.className='ob-board-chat-empty';empty.textContent='这里的消息只发给 '+bot.name+'。';card.history.appendChild(empty);}
       changed=true;
     }
     var stream=pending ? pending.text : '';
@@ -95,6 +100,7 @@
     }
     var notice=api.notice(bot.id);if(card.notice.textContent!==notice)changed=true;
     text(card.notice,notice);card.notice.hidden=!notice;card.notice.classList.toggle('error',presence.status==='failed');
+    card.el.classList.toggle('is-resting',!running && !pending && !(bot.messages || []).length && !notice && !card.tools.childElementCount);
     card.progress.hidden=!pending || state.showProgress===false;
     text(card.progress,pending?(pending.statusText || (pending.text?'正在回复…':'正在思考…')):'');
     syncSend(card,bot.id);

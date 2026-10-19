@@ -121,9 +121,7 @@ async function post(opts, scope, stream) {
       model: opts.model || DEFAULT_MODEL, messages: opts.messages, stream,
       ...(Array.isArray(opts.tools) && opts.tools.length ? { tools: opts.tools, tool_choice: opts.toolChoice || 'auto' } : {}),
       ...(Number.isFinite(opts.temperature) ? { temperature: opts.temperature } : (!stream ? { temperature: 0.2 } : {})),
-      ...(opts.maxTokens ? { max_tokens: opts.maxTokens } : (!stream ? { max_tokens: 512 } : {})),
-      // 不显式要，流式响应通常一条 usage 都不给 —— 那就没法记账。
-      ...(stream && opts.includeUsage !== false ? { stream_options: { include_usage: true } } : {})
+      ...(opts.maxTokens ? { max_tokens: opts.maxTokens } : (!stream ? { max_tokens: 512 } : {}))
     }), signal: scope.signal
   });
 }
@@ -133,9 +131,9 @@ async function streamChat(opts = {}) {
   validate(opts);
   const scope = requestScope(opts);
   let reader;
-  // 一段流读到底。抽出来是因为 stream_options 被网关拒绝时要换一份请求体重来一次，
-  // 而「怎么读流」只有一份实现。
-  const consume = async (res) => {
+  try {
+    const res = await post(opts, scope, true);
+    if (!res.ok) throw apiError(res.status, await readText(res, scope, MAX_JSON_BYTES), opts.apiKey);
     if (/application\/json/i.test(res.headers.get('content-type') || '')) {
       parseJson(await readText(res, scope, MAX_JSON_BYTES), opts.apiKey);
       throw failure('模型服务未返回流式内容，请检查网关是否支持 stream', 'INVALID_RESPONSE');
@@ -197,22 +195,6 @@ async function streamChat(opts = {}) {
     scope.check();
     if (!done) throw failure('模型响应提前结束，回答未完成，请重试', 'STREAM_INCOMPLETE');
     return { text, usage, model: opts.model || DEFAULT_MODEL };
-  };
-
-  try {
-    const res = await post(opts, scope, true);
-    if (!res.ok) {
-      const body = await readText(res, scope, MAX_JSON_BYTES);
-      // 少数网关把 stream_options 当未知字段直接拒。只对这一类明确的 4xx 去掉字段重试一次，
-      // 不拿重试掩盖鉴权失败、限流或模型不存在。
-      if (opts.includeUsage !== false && [400, 422, 501].includes(res.status) && /stream_options|include_usage/i.test(body)) {
-        const retry = await post({ ...opts, includeUsage: false }, scope, true);
-        if (!retry.ok) throw apiError(retry.status, await readText(retry, scope, MAX_JSON_BYTES), opts.apiKey);
-        return await consume(retry);
-      }
-      throw apiError(res.status, body, opts.apiKey);
-    }
-    return await consume(res);
   } catch (e) { throw scope.error(e); }
   finally {
     if (reader) { try { await reader.cancel(); } catch (_) {} try { reader.releaseLock(); } catch (_) {} }

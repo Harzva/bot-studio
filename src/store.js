@@ -10,9 +10,9 @@
 
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { readJson, writeJson, validBotId } = require('./persistence');
 const { normalize: normalizeBoardCanvas } = require('./board-layout');
-const { normalize: normalizeGroups } = require('./sidebar-groups');
 
 const VERSION = 3;
 
@@ -47,16 +47,16 @@ class Store {
         activeId: state.activeId || null,
         primaryBotId: state.bots.some(b => b.id === state.primaryBotId) ? state.primaryBotId : (state.bots[0] && state.bots[0].id) || null,
         orgMinimal: state.orgMinimal === true,
+        orgPreviousActiveId: state.bots.some(bot => bot.id === state.orgPreviousActiveId) ? state.orgPreviousActiveId : null,
         showProgress: state.showProgress !== false,
         showToolDetails: state.showToolDetails === true,
+        chatHistorySide: state.chatHistorySide === 'right' ? 'right' : 'left',
         companionMode: ['quiet','natural','lively'].includes(state.companionMode) ? state.companionMode : 'natural',
         configOpen: state.configOpen !== false,
         view: ['chat','space','board'].includes(state.view) ? state.view : 'chat',
         boardLayout: state.boardLayout === 'stack' ? 'stack' : 'grid',
         boardDrafts: Object.fromEntries(state.bots.filter(b => b && state.boardDrafts && Object.hasOwn(state.boardDrafts,b.id) && typeof state.boardDrafts[b.id] === 'string').map(b => [b.id,state.boardDrafts[b.id]])),
         boardCanvas: normalizeBoardCanvas(state.boardCanvas,state.bots.filter(Boolean).map(b=>b.id)),
-        // 侧栏分组：只影响列表怎么摆，所以在这里洗一遍就够（坏条目丢掉，不拦整份快照）。
-        groups: normalizeGroups(state.groups),
         shared: state.shared || { files: [], skills: [] }
       };
       if (state.bots.some((b) => !b || !validBotId(b.id))) throw new Error('机器人 ID 无效');
@@ -120,11 +120,23 @@ class Store {
   writeFile(botId, name, content) {
     const dir = this.ensureSpace(botId);
     const target = path.join(dir, safeName(name));
+    const text = String(content == null ? '' : content);
+    let tmp;
+    let fd;
     try {
       this._assertInside(target);
-      fs.writeFileSync(target, String(content == null ? '' : content), { mode: 0o600 });
-      return { ok: true, path: target, bytes: Buffer.byteLength(String(content || '')) };
+      tmp = path.join(dir, '.openbot-' + crypto.randomBytes(12).toString('hex') + '.tmp');
+      fd = fs.openSync(tmp, 'wx', 0o600);
+      fs.writeFileSync(fd, text);
+      fs.fsyncSync(fd);
+      fs.closeSync(fd);
+      fd = undefined;
+      this._assertInside(target);
+      fs.renameSync(tmp, target);
+      return { ok: true, path: target, bytes: Buffer.byteLength(text) };
     } catch (e) {
+      if (fd !== undefined) { try { fs.closeSync(fd); } catch (_) {} }
+      if (tmp) { try { fs.unlinkSync(tmp); } catch (_) {} }
       return { ok: false, message: e.message };
     }
   }

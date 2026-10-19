@@ -7,6 +7,12 @@ const { AgentRuntime } = require('../src/agent-runtime');
 const FAKE = path.join(__dirname, 'fake-agent.js');
 const spec = { id: 'test', name: 'Fake', bin: process.execPath,
   acp: { args: [FAKE, 'acp'] }, cli: { args: [FAKE, 'exec', '--json', '-'], stdin: true } };
+const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; };
+async function bounded(promise) {
+  let timer;
+  try { return await Promise.race([promise, new Promise((_resolve, reject) => { timer = setTimeout(() => reject(new Error('测试等待超时')), 3000); })]); }
+  finally { clearTimeout(timer); }
+}
 
 async function run() {
   const results = [];
@@ -52,6 +58,54 @@ async function run() {
     assert.ok(outputs[0].text.includes('|turn:1|'));
     assert.ok(outputs[1].text.includes('|turn:2|'));
     assert.ok(outputs[2].text.includes('|turn:3|'));
+  });
+
+  await check('运行时：排队期间执行权失效不启动下一轮CLI，异步检查也不能放行', async () => {
+    const dir = path.join(root, String(++count)); fs.mkdirSync(dir);
+    const entered = deferred(), release = deferred(), calls = [];
+    const runtime = new AgentRuntime({ dir, runAgent: async opts => {
+      calls.push(opts.prompt);
+      if (opts.prompt === 'first') { entered.resolve(); await release.promise; }
+      return { text: 'ok' };
+    } });
+    fixtures.push(runtime);
+    const opts = { sessionKey: 'queued-cli', spec, cwd: dir, transport: 'cli' };
+    const first = runtime.run({ ...opts, prompt: 'first' });
+    await bounded(entered.promise);
+    let available = true;
+    const second = runtime.run({ ...opts, prompt: 'must-not-run', beforeExecute: () => {
+      if (!available) throw Object.assign(new Error('host unavailable'), { code: 'HOST_IDENTITY_UNAVAILABLE' });
+    } });
+    const rejected = assert.rejects(second, { code: 'HOST_IDENTITY_UNAVAILABLE' });
+    available = false; release.resolve();
+    await first; await rejected;
+    await assert.rejects(runtime.run({ ...opts, prompt: 'async-must-not-run', beforeExecute: () => Promise.reject(new Error('late guard')) }), { code: 'ASYNC_EXECUTION_GUARD' });
+    assert.deepStrictEqual(calls, ['first']);
+  });
+
+  await check('运行时：ACP初始化等待期间执行权失效，不新建会话或提交prompt', async () => {
+    const dir = path.join(root, String(++count)); fs.mkdirSync(dir);
+    const entered = deferred(), initialize = deferred();
+    const calls = { starts: 0, sessions: 0, prompts: 0, closed: 0 };
+    class FakeACP {
+      constructor(opts) { this.onUpdate = opts.onUpdate; this.closed = false; this.started = false; }
+      async start() { calls.starts++; this.started = true; }
+      initialize() { entered.resolve(); return initialize.promise; }
+      async newSession() { calls.sessions++; return 'must-not-create'; }
+      async prompt() { calls.prompts++; this.onUpdate({ text: 'must-not-send' }); return {}; }
+      cancel() {}
+      async close() { calls.closed++; this.closed = true; }
+    }
+    const runtime = new AgentRuntime({ dir, AcpClient: FakeACP }); fixtures.push(runtime);
+    let available = true;
+    const work = runtime.run({ sessionKey: 'init-guard', spec, cwd: dir, transport: 'acp', prompt: 'must-not-send',
+      beforeExecute: () => { if (!available) throw Object.assign(new Error('host unavailable'), { code: 'HOST_IDENTITY_UNAVAILABLE' }); } });
+    const rejected = assert.rejects(work, { code: 'HOST_IDENTITY_UNAVAILABLE' });
+    await bounded(entered.promise);
+    available = false; initialize.resolve({ agentCapabilities: {} });
+    await rejected;
+    assert.deepStrictEqual(calls, { starts: 1, sessions: 0, prompts: 0, closed: 1 });
+    assert.strictEqual(runtime.status('init-guard').active, false);
   });
 
   await check('运行时：不同 sessionKey 不共用上下文', async () => {
@@ -167,6 +221,36 @@ async function run() {
     const second = await f.runtime.run(f.opts);
     assert.ok(first.text.includes('misleading-allow-name'));
     assert.ok(second.text.includes('"outcome":"cancelled"'));
+  });
+
+  await check('运行时：复用ACP的权限回调取得本轮内部signal，reset能取消等待审批', async () => {
+    const f = fixture({ FAKE_AGENT_ACP_PERMISSION: '1' });
+    let firstSignal;
+    await f.runtime.run({ ...f.opts, onPermission: (_params, operation) => {
+      firstSignal = operation && operation.signal;
+      return { kind: 'reject_once' };
+    } });
+    assert(firstSignal && typeof firstSignal.addEventListener === 'function');
+    const controller = new AbortController();
+    const entered = deferred();
+    const work = f.runtime.run({ ...f.opts, prompt: 'wait-for-approval', signal: controller.signal,
+      onPermission: (_params, operation) => {
+        entered.resolve(operation);
+        if (!operation || !operation.signal) return null;
+        return new Promise(resolve => operation.signal.addEventListener('abort', () => resolve(null), { once: true }));
+      } });
+    const settled = work.then(value => ({ value }), error => ({ error }));
+    const operation = await bounded(entered.promise);
+    assert(operation && operation.signal);
+    assert.notStrictEqual(operation.signal, firstSignal);
+    assert.notStrictEqual(operation.signal, controller.signal);
+    assert.strictEqual(operation.signal.aborted, false);
+    await f.runtime.reset('chat:a');
+    const outcome = await settled;
+    assert(outcome.error && /已停止/.test(outcome.error.message));
+    assert.strictEqual(operation.signal.aborted, true);
+    assert.strictEqual(firstSignal.aborted, false);
+    assert.strictEqual(f.runtime.status('chat:a').active, false);
   });
 
   await check('运行时：整体超时覆盖初始化阶段，关闭后不会卡住队列', async () => {

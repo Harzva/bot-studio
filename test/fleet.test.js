@@ -111,6 +111,65 @@ async function run() {
     assert.strictEqual(bundle.bots[0].avatar, 'future-pal_2');
   });
 
+  await check('身份metadata：config/full白名单保留可选文字并限制80字，旧包不新增字段', async () => {
+    for (const mode of ['config', 'full']) {
+      const bundle = exportBundle(state({ bots: [bot({ title: '首席调研员', section: '市场部', description: '不增加平行职责字段' })] }), { mode });
+      assert.strictEqual(bundle.bots[0].title, '首席调研员');
+      assert.strictEqual(bundle.bots[0].section, '市场部');
+      assert.strictEqual(bundle.bots[0].description, undefined);
+      assert.strictEqual(bundle.bots[0].persona, '你是调研助手。');
+      assert.strictEqual(importBundle(bundle, { bots: [] }).state.bots[0].title, '首席调研员');
+      assert.strictEqual(importBundle(bundle, { bots: [] }).state.bots[0].section, '市场部');
+      const legacy = exportBundle(state(), { mode }).bots[0];
+      assert.strictEqual(Object.hasOwn(legacy, 'title'), false);
+      assert.strictEqual(Object.hasOwn(legacy, 'section'), false);
+      const limited = exportBundle(state({ bots: [bot({ title: '职'.repeat(100), section: '部'.repeat(100) })] }), { mode }).bots[0];
+      assert.strictEqual(limited.title.length, 80);
+      assert.strictEqual(limited.section.length, 80);
+      for (const invalid of [null, 42, {}, []]) {
+        const clean = exportBundle(state({ bots: [bot({ title: invalid, section: invalid })] }), { mode }).bots[0];
+        assert.strictEqual(Object.hasOwn(clean, 'title'), false);
+        assert.strictEqual(Object.hasOwn(clean, 'section'), false);
+      }
+    }
+  });
+
+  await check('身份metadata：replace仅更新明确文字，旧包保留本地值且可明确清空', async () => {
+    for (const mode of ['config', 'full']) {
+      const local = state({ bots: [bot({ title: '本机职衔', section: '本机部门' })] });
+      const legacy = exportBundle(state(), { mode });
+      const kept = importBundle(legacy, local, { strategy: 'replace' }).state.bots[0];
+      assert.strictEqual(kept.title, '本机职衔');
+      assert.strictEqual(kept.section, '本机部门');
+      legacy.bots[0].title = '新职衔';
+      const updated = importBundle(legacy, local, { strategy: 'replace' }).state.bots[0];
+      assert.strictEqual(updated.title, '新职衔');
+      assert.strictEqual(updated.section, '本机部门');
+      legacy.bots[0].title = '';
+      legacy.bots[0].section = '';
+      const cleared = importBundle(legacy, local, { strategy: 'replace' }).state.bots[0];
+      assert.strictEqual(cleared.title, '');
+      assert.strictEqual(cleared.section, '');
+      legacy.bots[0].title = null;
+      legacy.bots[0].section = 1;
+      const invalid = importBundle(legacy, local, { strategy: 'replace' }).state.bots[0];
+      assert.strictEqual(invalid.title, '本机职衔');
+      assert.strictEqual(invalid.section, '本机部门');
+      assert.strictEqual(local.bots[0].title, '本机职衔', '不改调用方数据');
+    }
+  });
+
+  await check('身份metadata：merge保留原Bot并生成独立副本，skip不改本机配置', async () => {
+    const local = state({ bots: [bot({ title: '本机职衔', section: '本机部门' })] });
+    const bundle = exportBundle(state({ bots: [bot({ title: '新职衔', section: '新部门' })] }), { mode: 'config' });
+    const merged = importBundle(bundle, local, { strategy: 'merge' }).state.bots;
+    assert.deepStrictEqual(merged.map(b => [b.id, b.title, b.section]), [
+      ['bot_a', '本机职衔', '本机部门'], ['bot_a-2', '新职衔', '新部门']
+    ]);
+    assert.deepStrictEqual(importBundle(bundle, local, { strategy: 'skip' }).state.bots, local.bots);
+    assert.strictEqual(merged[1].channels.telegram.token, undefined, '副本不能继承凭据');
+  });
+
   await check('非法 id 与原型污染字段被丢弃', async () => {
     const st = state({ bots: [bot({ id: '__proto__' }), bot({ id: 'ok_2', name: '正常' })] });
     const bundle = exportBundle(st, { mode: 'config' });

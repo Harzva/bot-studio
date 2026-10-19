@@ -4,7 +4,7 @@ const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { AgentHealth } = require('../src/agent-health');
+const { AgentHealth, completeHealthProbe } = require('../src/agent-health');
 
 const READY = { ok: true, modelReady: true, harnessReady: true };
 const IDENTITY = { harness: 'pi', engineVersion: '1.3.0', adapterVersion: 'openbot-pi-1', providerId: 'provider-1',
@@ -198,6 +198,86 @@ async function run() {
     assert.equal(health.inspect(IDENTITY).status, 'unavailable');
     assert.equal(health.inspect(mutable).status, 'unknown');
     assert(!fs.readFileSync(health.file, 'utf8').includes(IDENTITY.apiKey));
+  });
+
+  await check('健康：精确记录失败条件并保留失败请求usage，冷启动不丢失且不保存校验串或回复', async (dir) => {
+    const health = new AgentHealth(dir), nonce = 'PRIVATE_CHALLENGE_001';
+    const outcome = { stop: 'max-steps', calls: [{ arguments: IDENTITY.apiKey }], text: nonce + ' extra',
+      usage: { total_tokens: 17, input: 'PRIVATE_USAGE' } };
+    let caught;
+    try { await health.check(IDENTITY, async () => completeHealthProbe(outcome, nonce)); }
+    catch (error) { caught = error; }
+    assert.equal(caught.code, 'HEALTH_PROBE_FAILED');
+    assert.deepEqual(caught.receipt.diagnostic, { phase: 'api-probe', category: 'unexpected-tool-call', stop: 'max-steps',
+      toolCallCount: 1, responseMatched: false, responseEmpty: false });
+    assert.deepEqual(caught.receipt.usage, { prompt_tokens: 0, completion_tokens: 0, total_tokens: 17 });
+    const restarted = new AgentHealth(dir).inspect(IDENTITY);
+    assert.deepEqual(restarted.diagnostic, caught.receipt.diagnostic);
+    assert.deepEqual(restarted.usage, caught.receipt.usage);
+    const disk = fs.readFileSync(health.file, 'utf8');
+    for (const secret of [nonce, outcome.text, IDENTITY.apiKey, 'PRIVATE_USAGE']) assert(!disk.includes(secret));
+  });
+
+  await check('健康：空回复、未完成和校验不符分别诊断，不降低精确匹配要求', async (dir) => {
+    const cases = [
+      [{ text: 'expected extra', stop: 'done', calls: [] }, 'response-mismatch', false, false],
+      [{ text: ' \n ', stop: 'done', calls: [] }, 'empty-response', false, true],
+      [{ text: 'expected', stop: 'max-steps', calls: [] }, 'incomplete', true, false],
+      [{ text: 'expected', stop: 'done' }, 'invalid-result', true, false]
+    ];
+    for (const [outcome, category, responseMatched, responseEmpty] of cases) {
+      await assert.rejects(new AgentHealth(dir).check(IDENTITY, async () => completeHealthProbe(outcome, 'expected')), error => {
+        assert.equal(error.receipt.status, 'unavailable');
+        assert.equal(error.receipt.diagnostic.category, category);
+        assert.equal(error.receipt.diagnostic.responseMatched, responseMatched);
+        assert.equal(error.receipt.diagnostic.responseEmpty, responseEmpty);
+        return true;
+      });
+    }
+    assert.equal((await new AgentHealth(dir).check(IDENTITY, async () => completeHealthProbe({ text: ' expected\n', stop: 'done', calls: [] }, 'expected'))).status, 'healthy');
+  });
+
+  await check('健康：网络异常保存有限错误码和HTTP状态，诊断对象额外字段和无效标签不会公开', async (dir) => {
+    const health = new AgentHealth(dir);
+    const error = Object.assign(new Error('provider error ' + IDENTITY.apiKey), { code: 'API_ERROR', status: 401,
+      diagnostic: { phase: IDENTITY.apiKey, category: 'PRIVATE_CATEGORY', text: 'PRIVATE_RESPONSE' } });
+    await assert.rejects(health.check(IDENTITY, async () => { throw error; }), failure => {
+      assert.deepEqual(failure.receipt.diagnostic, { phase: 'execution', category: 'execution-error', errorCode: 'API_ERROR', httpStatus: 401 });
+      return true;
+    });
+    await assert.rejects(health.check(IDENTITY, async () => { throw Object.assign(new Error('safe error'), {
+      diagnostic: { phase: 'api-probe', category: 'response-mismatch', stop: IDENTITY.apiKey,
+        responseMatched: false, responseEmpty: false, toolCallCount: 0, prompt: 'PRIVATE_PROMPT', text: 'PRIVATE_RESPONSE', apiKey: IDENTITY.apiKey }
+    }); }), failure => {
+      assert.deepEqual(failure.receipt.diagnostic, { phase: 'api-probe', category: 'response-mismatch',
+        toolCallCount: 0, responseMatched: false, responseEmpty: false });
+      return true;
+    });
+    const disk = fs.readFileSync(health.file, 'utf8');
+    for (const secret of [IDENTITY.apiKey, 'PRIVATE_CATEGORY', 'PRIVATE_PROMPT', 'PRIVATE_RESPONSE']) assert(!disk.includes(secret));
+  });
+
+  await check('健康：加载收据时再次过滤诊断字段，不信任旧磁盘中的自由文本', async (dir) => {
+    const health = new AgentHealth(dir);
+    await assert.rejects(health.check(IDENTITY, async () => completeHealthProbe({ text: 'wrong', stop: 'done', calls: [] }, 'expected')));
+    const saved = JSON.parse(fs.readFileSync(health.file, 'utf8'));
+    Object.values(saved.receipts)[0].diagnostic.raw = 'PRIVATE_DISK_RESPONSE';
+    Object.values(saved.receipts)[0].diagnostic.stop = 'PRIVATE_DISK_STOP';
+    fs.writeFileSync(health.file, JSON.stringify(saved));
+    const inspected = JSON.stringify(new AgentHealth(dir).inspect(IDENTITY));
+    assert(!inspected.includes('PRIVATE_DISK_RESPONSE')); assert(!inspected.includes('PRIVATE_DISK_STOP'));
+    assert(inspected.includes('response-mismatch'));
+  });
+
+  await check('健康：供应商错误回显自检指令或校验串时也不写入公开原因', async (dir) => {
+    const health = new AgentHealth(dir), nonce = 'OB_HEALTH_001122334455';
+    const echoed = '连接自检，不调用工具，只回复此校验串：' + nonce;
+    await assert.rejects(health.check(IDENTITY, async () => { throw Object.assign(new Error('upstream rejected ' + echoed + '; echo=' + nonce), { code: 'API_ERROR' }); }), error => {
+      assert(!error.message.includes(echoed)); assert(!error.message.includes(nonce));
+      return true;
+    });
+    const evidence = JSON.stringify(health.inspect(IDENTITY)) + fs.readFileSync(health.file, 'utf8');
+    assert(!evidence.includes(echoed)); assert(!evidence.includes(nonce));
   });
 
   return results;

@@ -3,12 +3,16 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const { fingerprint, hash } = require('./build-manifest');
+const { checkUiBaseline } = require('./check-ui-baseline');
 const root = path.resolve(__dirname, '..');
 
 function verifyPackagedApp(asar, archive, build, pkg, lock) {
   const embedded = JSON.parse(asar.extractFile(archive, 'build-info.json').toString('utf8'));
   if (embedded.sourceSha256 !== build.sourceSha256 || embedded.productionSha256 !== build.productionSha256) {
     throw new Error('Packaged app does not match this source/dependency build');
+  }
+  if (JSON.stringify(embedded.uiBaseline) !== JSON.stringify(build.uiBaseline)) {
+    throw new Error('Packaged UI baseline record does not match this build');
   }
   if (!build.productionDependencies || !build.productionFiles || !build.productionSha256) {
     throw new Error('Missing production dependency manifest; rebuild before releasing');
@@ -63,11 +67,13 @@ function verifyPackagedApp(asar, archive, build, pkg, lock) {
 
 async function main() {
   const pkg = require('../package.json');
+  const uiBaseline = checkUiBaseline(root);
   // 版本号以 package.json 为准：写死会让每次升版都撞在同一句错误上
   if (!/^\d+\.\d+\.\d+$/.test(pkg.version) || pkg.productName !== 'OpenBot') {
     throw new Error('Release identity is not OpenBot with a semver version: ' + pkg.productName + '@' + pkg.version);
   }
   const build = JSON.parse(fs.readFileSync(path.join(root, 'build-info.json'), 'utf8'));
+  if (JSON.stringify(build.uiBaseline) !== JSON.stringify(uiBaseline)) throw new Error('Build UI baseline differs from the current approved baseline');
   if (build.sourceSha256 !== fingerprint().sourceSha256) throw new Error('Source changed after build; rebuild before releasing');
   const app = fs.readFileSync(path.join(root, 'dist/.last-app-path'), 'utf8').trim();
   const asar = await import('@electron/asar');
@@ -77,7 +83,7 @@ async function main() {
   const dmg = path.join(root, 'dist', 'OpenBot-' + pkg.version + '-arm64.dmg');
   execFileSync('hdiutil', ['verify', dmg], { stdio: 'pipe' });
   console.log(JSON.stringify({ ok: true, version: pkg.version, app, dmg,
-    sourceSha256: build.sourceSha256, ...dependencies, dmgSha256: hash(fs.readFileSync(dmg)), signature: 'ad-hoc; not notarized' }, null, 2));
+    sourceSha256: build.sourceSha256, uiBaseline, ...dependencies, dmgSha256: hash(fs.readFileSync(dmg)), signature: 'ad-hoc; not notarized' }, null, 2));
 }
 if (require.main === module) main().catch((e) => { console.error(e.message); process.exitCode = 1; });
 module.exports = { verifyPackagedApp };

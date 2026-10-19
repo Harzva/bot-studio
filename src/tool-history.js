@@ -2,7 +2,15 @@
 
 const path = require('path');
 const crypto = require('crypto');
-const { readJson, writeJson } = require('./persistence');
+const { readJson, writeJson, validBotId } = require('./persistence');
+
+function externalFields(value) {
+  const fields = {};
+  if (typeof value.externalRequestId === 'string' && /^ext_[A-Za-z0-9_.:-]{1,155}$/.test(value.externalRequestId)) fields.externalRequestId = value.externalRequestId;
+  if (typeof value.bindingId === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(value.bindingId)) fields.bindingId = value.bindingId;
+  if (validBotId(value.delegatorBotId)) fields.delegatorBotId = value.delegatorBotId;
+  return fields;
+}
 
 // Keep decisions and identifiers, not tool payloads, screenshots or prompts.
 const OMIT = /token|secret|password|api.?key|authorization|credential|dataurl|content|instruction|persona|profile|^text$/i;
@@ -50,26 +58,36 @@ class ToolHistory {
     this.data.events = this.data.events.slice(-3000);
     writeJson(this.file, this.data);
   }
-  begin({ id, botId, model, engine, engineVersion, adapterVersion }) {
-    const run = { id, botId, model: String(model || '').slice(0, 120), status: 'running', startedAt: Date.now(), usage: null };
+  begin({ id, botId, model, engine, engineVersion, adapterVersion, actionTaskId, taskId, hostId, screenDriverId, sourceMessageId, sourceTaskId,
+    parentRunId, parentTaskId, dispatchApprovalId, externalRequestId, bindingId, delegatorBotId }) {
+    const run = { id, botId, model: String(model || '').slice(0, 120), status: 'running', startedAt: Date.now(), usage: null,
+      ...externalFields({ externalRequestId, bindingId, delegatorBotId }) };
     if (engine) run.engine = String(engine).slice(0, 40);
     if (engineVersion) run.engineVersion = String(engineVersion).slice(0, 40);
     if (adapterVersion) run.adapterVersion = String(adapterVersion).slice(0, 40);
+    for (const [key, value] of Object.entries({ actionTaskId, taskId, hostId, screenDriverId, sourceMessageId, sourceTaskId, parentRunId, parentTaskId, dispatchApprovalId })) {
+      if (typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(value)) run[key] = value;
+    }
     this.data.runs.push(run); this.persist(); return run;
   }
   record(event) {
     const e = { id: crypto.randomUUID(), at: Date.now() };
-    for (const key of ['runId', 'botId', 'type', 'name', 'title', 'risk', 'decision', 'code', 'approvalId', 'label', 'status', 'summary']) {
+    Object.assign(e, externalFields(event));
+    if (['delegation', 'screen'].includes(event.kind)) e.kind = event.kind;
+    for (const key of ['runId', 'botId', 'type', 'name', 'title', 'risk', 'decision', 'code']) {
       if (event[key] != null) e[key] = String(event[key]).slice(0, 160);
+    }
+    for (const key of ['taskId', 'actionTaskId', 'hostId', 'screenDriverId', 'screenBotId', 'screenId', 'reservationId', 'approvalId', 'sourceMessageId', 'sourceTaskId',
+      'parentRunId', 'parentTaskId', 'dispatchApprovalId']) {
+      const value = event[key] !== undefined ? event[key] : event.data && event.data[key];
+      if (typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(value)) e[key] = value;
     }
     if (event.callId || event.id) e.callId = String(event.callId || event.id).slice(0, 160);
     if (event.actionApplied != null) e.actionApplied = !!event.actionApplied;
     if (event.requiresObservation != null) e.requiresObservation = !!event.requiresObservation;
-    // 动作预算的越界要留下「为什么」，否则「可撤可查」只是口号。理由同样按既有规则裁剪。
-    if (event.escalated != null) e.escalated = !!event.escalated;
-    if (event.reason != null) e.reason = cleanArgs(String(event.reason));
-    for (const key of ['inputRevision', 'observedRevision', 'paintSequence']) {
-      const value = event.data && event.data[key];
+    if (event.type === 'completion' && ['confirmed', 'unmet', 'unknown', 'not-required'].includes(event.status)) e.completionStatus = event.status;
+    for (const key of ['generation', 'inputRevision', 'observedRevision', 'paintSequence']) {
+      const value = event[key] !== undefined ? event[key] : event.data && event.data[key];
       if (Number.isSafeInteger(value) && value >= 0) e[key] = value;
     }
     if (event.ok != null) e.ok = !!event.ok;
@@ -84,22 +102,11 @@ class ToolHistory {
     const run = this.data.runs.find(r => r.id === id);
     if (run) { run.usage = usageCounts(usage); this.persist(); }
   }
-  finish(id, { status = 'done', stop = '', usage = null, steps = 0, budget = null, postcondition: verdict = null } = {}) {
+  finish(id, { status = 'done', stop = '', usage = null, steps = 0, completion } = {}) {
     const run = this.data.runs.find(r => r.id === id);
     if (run) {
       Object.assign(run, { status, stop, endedAt: Date.now(), steps, usage: usage ? usageCounts(usage) : run.usage || null });
-      // 只存总量与每类动作的次数，不存参数：账单要能复核「做了几个动作」。
-      if (budget && typeof budget === 'object') {
-        const total = Number(budget.used);
-        if (Number.isSafeInteger(total) && total >= 0) {
-          run.actions = total;
-          if (Number.isFinite(Number(budget.total))) run.actionLimit = Number(budget.total);
-        }
-      }
-      // 「核对过没有、过没过」比「模型说自己做完了」可信：只存结论与一句话，不存页面内容。
-      if (verdict && typeof verdict === 'object' && verdict.status) {
-        run.postcondition = { status: String(verdict.status).slice(0, 20), summary: String(verdict.summary || '').slice(0, 300) };
-      }
+      if (completion && ['confirmed', 'unmet', 'unknown', 'not-required'].includes(completion.status)) run.completionStatus = completion.status;
       this.persist();
     }
     return run;

@@ -1,4 +1,5 @@
 'use strict';
+const {more, revealInspector}=require('./ui-helpers');
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),http=require('node:http'),assert=require('node:assert/strict');
 const {_electron:electron}=require('playwright-core');
 const root=path.resolve(__dirname,'..'),ud=fs.mkdtempSync(path.join(os.tmpdir(),'openbot-pet-e2e-'));
@@ -26,7 +27,7 @@ async function petPage(){await poll(()=>instance.windows().some(p=>p.url().endsW
  const preferences=await instance.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().find(w=>w.webContents.getURL().endsWith('/desktop-pet.html')).webContents.getLastWebPreferences());assert.equal(preferences.sandbox,true);assert.equal(preferences.nodeIntegration,false);checks.push('Sandboxed window exposes only its minimal state/open/hide bridge');
  await pet.click('#pet-touch');assert.match(await pet.locator('#pet-speech').innerText(),/偷偷|摸|嘿|收到|呼噜/);assert.equal(requests,0);checks.push('Local touch reaction makes no model request');
  assert.equal(await pet.locator('.ob-avatar').getAttribute('data-expression'),'pet');assert.equal(await pet.locator('.ob-face-happy').isVisible(),true);
- if(!await main.locator('#config-panel .avatar-option').first().isVisible())await main.click('#toggle-config');
+ if(!await main.locator('#config-panel .avatar-option').first().isVisible())await more(main,'#toggle-config');
  if(!await main.locator('#inspector-appearance').evaluate(e=>e.open))await main.click('#inspector-appearance-toggle');
  for(const id of ['orbit','sprout','pebble','wink','luma','nook','peek']){
    await main.locator('#config-panel .avatar-option[data-avatar="'+id+'"]').click();
@@ -45,7 +46,7 @@ async function petPage(){await poll(()=>instance.windows().some(p=>p.url().endsW
  }
  await main.screenshot({path:path.join(out,'08-avatar-picker.png')});
  checks.push('All 32 SVG characters switch through the real picker and synchronize sidebar, header, empty chat and desktop; the scrolled selection stays visible');
- await main.click('#toggle-config');checks.push('Seven upgraded characters switch through UI and synchronize sidebar, header, and desktop');
+ await more(main,'#toggle-config');checks.push('Seven upgraded characters switch through UI and synchronize sidebar, header, and desktop');
 
  await main.click('#btn-organize');await main.click('[data-org-tab="companion"]');
  await main.waitForFunction(()=>document.querySelector('[data-companion-action="desktop"]').getAttribute('aria-pressed')==='true');

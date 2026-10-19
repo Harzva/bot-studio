@@ -14,6 +14,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { validBotId } = require('./persistence');
+const { ScreenResources } = require('./screen-resources');
 
 const VIEWPORT = { width: 1280, height: 820 };
 const PREVIEW_WIDTH = 900;      // 回传界面的预览宽度（磁盘上仍存原图）
@@ -31,60 +32,6 @@ const RENDER_BARRIER = 'new Promise(resolve => requestAnimationFrame(() => reque
 
 // 只放行这些按键：够用（提交 / 切焦点 / 关闭弹层），也不至于变成万能遥控器
 const KEYS = ['Enter', 'Tab', 'Escape', 'Backspace', 'Up', 'Down', 'Left', 'Right', 'Space'];
-// 只读核对能读多长的页面文字：够判断「有没有出现那句话」，也不至于把整页塞进上下文
-const INSPECT_TEXT_MAX = 20000;
-const INSPECT_SELECTORS = 6;
-const INSPECT_SELECTOR_CHARS = 200;
-
-/**
- * 在页面里跑的只读脚本：取地址 / 标题 / 可见文字 / 指定元素是否存在且可见。
- * 序列化后交给 executeJavaScript，因此这里不能引用外部闭包。
- * 单个选择器求值失败只记在那一条上，不连坐整次核对。
- */
-function readPageScript(input) {
-  const out = { url: String(location.href || ''), title: String(document.title || ''), text: '', truncated: false, elements: [] };
-  try {
-    const body = document.body;
-    const raw = body ? String(body.innerText || body.textContent || '') : '';
-    const text = raw.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
-    out.text = text.length > input.maxText ? text.slice(0, input.maxText) : text;
-    out.truncated = text.length > input.maxText;
-  } catch (error) {
-    out.text = '';
-    out.textError = String((error && error.message) || error);
-  }
-  for (const selector of input.selectors) {
-    const item = { selector, exists: false, visible: false, text: '' };
-    try {
-      const el = document.querySelector(selector);
-      if (el) {
-        item.exists = true;
-        const rect = el.getBoundingClientRect();
-        const style = window.getComputedStyle(el);
-        item.visible = !!(rect.width || rect.height) && style.visibility !== 'hidden' &&
-          style.display !== 'none' && Number(style.opacity) > 0;
-        item.text = String(el.innerText !== undefined ? el.innerText : (el.textContent || '')).replace(/\s+/g, ' ').trim().slice(0, 200);
-      }
-    } catch (error) {
-      item.error = String((error && error.message) || error);
-    }
-    out.elements.push(item);
-  }
-  return out;
-}
-
-/** 模型给的选择器先收敛：跳过空的/超长的，不猜、不拼字符串进页面 */
-function inspectSelectors(raw) {
-  const list = Array.isArray(raw) ? raw : [];
-  const out = [];
-  for (const item of list) {
-    const selector = typeof item === 'string' ? item.trim() : '';
-    if (!selector || selector.length > INSPECT_SELECTOR_CHARS) continue;
-    if (!out.includes(selector)) out.push(selector);
-    if (out.length >= INSPECT_SELECTORS) break;
-  }
-  return out;
-}
 
 function safeId(v) {
   if (!validBotId(v)) throw new Error('机器人 ID 无效');
@@ -166,7 +113,9 @@ function parseAction(raw) {
     if (x < 0 || y < 0) return { ok: false, message: '点击坐标不能是负数' };
     const rx = Math.round(x), ry = Math.round(y);
     if (rx >= VIEWPORT.width || ry >= VIEWPORT.height) return { ok: false, message: '点击坐标超出屏幕范围' };
-    return { ok: true, action: { type: 'click', x: rx, y: ry } };
+    const clickCount = a.clickCount == null ? 1 : a.clickCount;
+    if (![1, 2].includes(clickCount)) return { ok: false, message: '一次只支持单击或双击' };
+    return { ok: true, action: { type: 'click', x: rx, y: ry, ...(clickCount === 2 ? { clickCount } : {}) } };
   }
 
   if (type === 'type') {
@@ -255,6 +204,7 @@ class ScreenManager {
     this.createWindow = typeof o.createWindow === 'function' ? o.createWindow : defaultCreateWindow;
     this.sessions = new Map();
     this.generations = new Map();
+    this.resourcePool = new ScreenResources(this, o);
   }
 
   shotsDir(botId) {
@@ -303,7 +253,9 @@ class ScreenManager {
     }
   }
 
-  _ensure(botId) {
+  _ensure(botId) { return this.resourcePool.ensureSync(botId); }
+
+  _createSession(botId, lease) {
     if (!validBotId(botId)) return { error: '机器人 ID 无效' };
     const id = safeId(botId);
     let s = this.sessions.get(id);
@@ -311,6 +263,7 @@ class ScreenManager {
     let win;
     try {
       win = this.createWindow(id);
+      lease.window = win;
     } catch (e) {
       return { error: e.message || '虚拟屏幕启动失败' };
     }
@@ -319,6 +272,7 @@ class ScreenManager {
       screenId: 'screen_' + id,
       generation: this._nextGeneration(id),
       owner: 'agent',
+      humanProtected: false,
       visible: false,
       observedGeneration: null,
       inputRevision: 0,
@@ -343,6 +297,11 @@ class ScreenManager {
       lastFrameGeneration: null,
       loading: false
     };
+    lease.session = s;
+    if (typeof win.on === 'function') {
+      win.on('closed', () => this.resourcePool.windowClosed(lease));
+      win.on('close-confirmed', () => this.resourcePool.windowClosed(lease));
+    }
     // Cached paints are scoped to the current input revision and control epoch.
     // Post-input Agent observations additionally require their own repaint fence.
     try {
@@ -363,11 +322,9 @@ class ScreenManager {
       });
     } catch (e) {}
     try { this._secureWindow(win, s); } catch (e) {
-      try { win.destroy(); } catch (_) {}
       return { error: '虚拟屏幕安全策略初始化失败' };
     }
     this.sessions.set(id, s);
-    if (typeof win.on === 'function') win.on('closed', () => this._dispose(s));
     this.log('screen 启动 ' + id);
     return s;
   }
@@ -438,8 +395,9 @@ class ScreenManager {
     try { o = this._opts(opts); } catch (e) { return Promise.resolve(this._error(e)); }
     const ticket = { actor: o.actor, signal: o.signal, generation: s.generation, observedGeneration: o.generation,
       inputRevision: Number.isInteger(o.inputRevision) ? o.inputRevision : s.inputRevision, needsObservation: !!needsObservation,
-      actionState: o.actionState };
+      actionState: o.actionState, beforeDispatch: o.beforeDispatch };
     s.pending++;
+    this.resourcePool.touch(s.botId);
     const pending = s.queue.then(async () => {
       this._guard(s, ticket, !!needsObservation);
       const controller = new AbortController();
@@ -454,7 +412,9 @@ class ScreenManager {
         if (o.signal) o.signal.removeEventListener('abort', forwardAbort);
         if (s.activeOperation === active) s.activeOperation = null;
       }
-    }).catch((error) => this._error(error, ticket)).finally(() => { s.pending--; });
+    }).catch((error) => this._error(error, ticket)).finally(() => {
+      s.pending--; this.resourcePool.touch(s.botId); this.resourcePool.schedule();
+    });
     s.queue = pending.then(() => undefined, () => undefined);
     return o.signal ? this._await(pending, o.signal).catch((error) => this._error(error, ticket)) : pending;
   }
@@ -463,11 +423,17 @@ class ScreenManager {
   async navigate(botId, rawUrl, opts) {
     const v = normalizeUrl(rawUrl);
     if (!v.ok) return { ok: false, code: 'BAD_URL', message: v.message };
-    try { this._opts(opts); } catch (e) { return this._error(e); }
-    const s = this._ensure(botId);
-    if (s.error) return { ok: false, code: 'SCREEN_NOT_RUNNING', message: s.error };
-    return this._enqueue(s, opts, async (ticket, signal) => {
+    let acquired;
+    try { acquired = await this.resourcePool.acquire(botId, this._opts(opts)); }
+    catch (e) { return this._error(e); }
+    const s = acquired.session;
+    try { return this._enqueue(s, opts, async (ticket, signal) => {
       this._guard(s, ticket, true);
+      if (ticket.beforeDispatch) {
+        const result = ticket.beforeDispatch();
+        if (result && typeof result.then === 'function') throw this._failure('ACTION_AUTHORITY_INVALID', '导航授权必须在派发前同步核实');
+        this._guard(s, ticket, true);
+      }
       s.loading = true;
       s.lastError = '';
       s.observedGeneration = null;
@@ -502,7 +468,7 @@ class ScreenManager {
         signal.removeEventListener('abort', stop);
         s.loading = false;
       }
-    }, false);
+    }, false); } finally { acquired.release(); }
   }
 
   open(botId, rawUrl, opts) { return this.navigate(botId, rawUrl, opts); }
@@ -637,47 +603,6 @@ class ScreenManager {
 
   agentCapture(botId, opts) { return this.capture(botId, { ...(opts || {}), actor: 'agent' }); }
 
-  /**
-   * 只读核对：读当前页面的地址 / 标题 / 可见文字 / 指定元素是否存在且可见。
-   * 不发输入、不导航、不动 inputRevision —— 「检查一下」本身不能变成一次动作，
-   * 否则预算会把它算进去，闸门也会以为又动了一次手。
-   * 读不到就说读不到（INSPECT_UNSUPPORTED / INSPECT_FAILED），不返回空证据冒充「没有」。
-   */
-  async inspect(botId, opts) {
-    if (!validBotId(botId)) return { ok: false, code: 'BAD_BOT_ID', message: '机器人 ID 无效' };
-    const s = this.sessions.get(safeId(botId));
-    if (!s) return { ok: false, code: 'SCREEN_NOT_RUNNING', message: '虚拟屏幕还没启动' };
-    const wanted = inspectSelectors(opts && opts.selectors);
-    const wantText = !(opts && opts.text === false);
-    return this._enqueue(s, opts, async (ticket, signal) => {
-      this._guard(s, ticket, false);
-      const wc = s.win.webContents;
-      if (typeof wc.executeJavaScript !== 'function') {
-        return { ok: false, code: 'INSPECT_UNSUPPORTED', message: '当前屏幕后端读不到页面内容，只能截图' };
-      }
-      const script = '(' + readPageScript.toString() + ')(' + JSON.stringify({ selectors: wanted, maxText: INSPECT_TEXT_MAX }) + ')';
-      let raw;
-      try {
-        raw = await this._await(Promise.resolve().then(() => wc.executeJavaScript(script)), signal);
-      } catch (error) {
-        if (signal.aborted) throw error;
-        return { ok: false, code: 'INSPECT_FAILED', message: '读页面内容失败：' + ((error && error.message) || '未知错误') };
-      }
-      this._guard(s, ticket, false);
-      if (!raw || typeof raw !== 'object') return { ok: false, code: 'INSPECT_FAILED', message: '页面还没有可读内容（可能仍在加载）' };
-      if (raw.url && isWebUrl(raw.url)) s.url = String(raw.url);
-      s.title = String(raw.title || '');
-      const text = wantText ? String(raw.text || '') : null;
-      return {
-        ok: true, botId: s.botId, url: s.url, title: s.title,
-        ...(text == null ? {} : { text, truncated: !!raw.truncated }),
-        ...(raw.textError ? { textError: String(raw.textError).slice(0, 200) } : {}),
-        elements: Array.isArray(raw.elements) ? raw.elements.slice(0, INSPECT_SELECTORS) : [],
-        at: Date.now()
-      };
-    }, false);
-  }
-
   /** 点 / 打字 / 按键 / 滚动；所有输入按屏串行，执行前再次校验代次和操作者。 */
   async act(botId, rawAction, opts) {
     if (!validBotId(botId)) return { ok: false, code: 'BAD_BOT_ID', message: '机器人 ID 无效' };
@@ -689,6 +614,19 @@ class ScreenManager {
       this._guard(s, ticket, true);
       const wc = s.win.webContents;
       const a = p.action;
+      // Lazy browser backends must finish initialization before the final
+      // ownership check and durable reservation. Electron has no such hook.
+      if (typeof wc.prepareInput === 'function') {
+        await this._await(wc.prepareInput(), signal);
+        this._guard(s, ticket, true);
+      }
+      // This synchronous host callback durably reserves the task allowance.
+      // It runs after queued ownership/observation checks and before ANY input.
+      if (ticket.beforeDispatch) {
+        const result = ticket.beforeDispatch(a);
+        if (result && typeof result.then === 'function') throw this._failure('ACTION_AUTHORITY_INVALID', '输入授权必须在派发前同步持久化');
+        this._guard(s, ticket, true);
+      }
       // Consume the observation before the first side effect. Keep this input's
       // subevents on the same ticket while retaining ownership/cancel checks.
       s.inputRevision++;
@@ -703,24 +641,62 @@ class ScreenManager {
         ticket.actionApplied = true;
         if (ticket.actionState) ticket.actionState.actionApplied = true;
       };
-      const send = (event) => { this._guard(s, ticket, true); markDispatched(); wc.sendInputEvent(event); };
+      const send = (event) => { this._guard(s, ticket, true); markDispatched(); return wc.sendInputEvent(event); };
+      const events = [];
       if (a.type === 'click') {
-        send({ type: 'mouseMove', x: a.x, y: a.y });
-        send({ type: 'mouseDown', x: a.x, y: a.y, button: 'left', clickCount: 1 });
-        send({ type: 'mouseUp', x: a.x, y: a.y, button: 'left', clickCount: 1 });
+        events.push({ type: 'mouseMove', x: a.x, y: a.y });
+        for (let count = 1; count <= (a.clickCount || 1); count++) {
+          events.push({ type: 'mouseDown', x: a.x, y: a.y, button: 'left', clickCount: count });
+          events.push({ type: 'mouseUp', x: a.x, y: a.y, button: 'left', clickCount: count });
+        }
       } else if (a.type === 'type') {
         this._guard(s, ticket, true);
         markDispatched();
         await this._await(wc.insertText(a.text), signal);
       } else if (a.type === 'key') {
-        send({ type: 'keyDown', keyCode: a.key });
-        if (a.key === 'Space') send({ type: 'char', keyCode: ' ' });
-        send({ type: 'keyUp', keyCode: a.key });
+        events.push({ type: 'keyDown', keyCode: a.key });
+        if (a.key === 'Space') events.push({ type: 'char', keyCode: ' ' });
+        events.push({ type: 'keyUp', keyCode: a.key });
       } else if (a.type === 'scroll') {
-        send({ type: 'mouseWheel', x: 10, y: 10, deltaX: 0, deltaY: a.dy, canScroll: true });
+        events.push({ type: 'mouseWheel', x: 10, y: 10, deltaX: 0, deltaY: a.dy, canScroll: true });
+      }
+      for (const event of events) {
+        const pending = send(event);
+        // Preserve Electron's synchronous dispatch while awaiting remote CDP
+        // acknowledgements before dispatching the next guarded subevent.
+        if (pending && typeof pending.then === 'function') await this._await(pending, signal);
       }
       this._guard(s, ticket, true);
       return { ok: true, actionApplied: true, action: a, botId: s.botId, screenId: s.screenId, generation: s.generation, owner: s.owner, inputRevision: s.inputRevision };
+    }, true);
+  }
+
+  // Host-only bounded declarative checks. Models cannot supply executable JS
+  // or add a completion condition through their tool arguments.
+  async checkCondition(botId, condition, opts) {
+    if (!validBotId(botId)) return { ok: false, code: 'BAD_BOT_ID', message: '机器人 ID 无效' };
+    const s = this.sessions.get(botId);
+    if (!s) return { ok: false, code: 'SCREEN_NOT_RUNNING', message: '虚拟屏幕还没启动' };
+    const c = condition || {};
+    if (c.kind === 'text-includes') {
+      if (typeof c.text !== 'string' || !c.text || c.text.length > 200) return { ok: false, code: 'BAD_CONDITION', message: '文字核查条件无效' };
+    } else if (c.kind === 'attribute-equals') {
+      if (typeof c.selector !== 'string' || !c.selector || c.selector.length > 200 ||
+          typeof c.attribute !== 'string' || !/^(data-[a-z0-9_-]+|aria-[a-z0-9_-]+|title)$/.test(c.attribute) ||
+          typeof c.expected !== 'string' || c.expected.length > 200) return { ok: false, code: 'BAD_CONDITION', message: '属性核查条件无效' };
+    } else return { ok: false, code: 'BAD_CONDITION', message: '不支持的核查条件' };
+    return this._enqueue(s, opts, async (ticket, signal) => {
+      this._guard(s, ticket, true);
+      const inputRevision = s.inputRevision;
+      const probe = JSON.stringify(c.kind === 'text-includes' ? { kind: c.kind, text: c.text } : { kind: c.kind, selector: c.selector, attribute: c.attribute, expected: c.expected });
+      const read = await this._await(s.win.webContents.executeJavaScript('(() => { const c = ' + probe + ';' +
+        'if(c.kind === "text-includes"){const t=document.body ? document.body.innerText : "";return {matched:t.slice(0,1000000).includes(c.text),truncated:t.length>1000000};}' +
+        'const e=document.querySelector(c.selector);return {matched:!!e && e.getAttribute(c.attribute)===c.expected,truncated:false};})()'), signal);
+      this._guard(s, ticket, true);
+      if (s.inputRevision !== inputRevision) throw this._failure('STALE_SCREEN', '核查期间屏幕输入已变化，请重新观察');
+      return { ok: true, status: read && read.matched === true ? 'confirmed' : read && read.truncated ? 'unknown' : 'unmet',
+        source: 'browser-dom', kind: c.kind, screenBotId: botId, screenId: s.screenId, generation: s.generation,
+        inputRevision, checkedAt: Date.now() };
     }, true);
   }
 
@@ -747,16 +723,24 @@ class ScreenManager {
     let s = this.sessions.get(botId);
     if (!s && action === 'takeover' && opts && opts.create === true) {
       s = this._ensure(botId);
-      if (s.error) return { ok: false, code: 'SCREEN_NOT_RUNNING', message: s.error };
+      if (s.error) return { ok: false, code: s.code || 'SCREEN_NOT_RUNNING', message: s.error };
     }
     if (!s || s.closed) return { ok: false, code: 'SCREEN_NOT_RUNNING', message: '虚拟屏幕还没启动' };
     const owner = action === 'takeover' ? 'human' : 'agent';
-    if (s.owner === owner) return this.status(botId);
+    s.humanProtected = owner === 'human' && (!opts || opts.protectResource !== false);
+    this.resourcePool.touch(botId);
+    // A disconnected remote controller must invalidate its displayed frame
+    // even when it already owned the screen. Ownership itself stays human.
+    if (s.owner === owner) {
+      if (opts && opts.invalidate === true) this._invalidate(s, this._failure('STALE_SCREEN', '授权连接已变化，旧操作已取消'));
+      return this.status(botId);
+    }
     if (owner === 'agent' && s.visible) {
       const hidden = this.show(botId, false);
       if (!hidden.ok) return hidden;
     }
     s.owner = owner;
+    this.resourcePool.touch(botId);
     this._invalidate(s, this._failure('STALE_SCREEN', owner === 'human' ? '用户已接管屏幕，旧操作已取消' : '屏幕已交还，请重新截图后继续'));
     if (owner === 'agent') {
       this.show(botId, false);
@@ -776,6 +760,7 @@ class ScreenManager {
       if (typeof s.win[fn] !== 'function') return { ok: false, code: 'SCREEN_WINDOW_UNAVAILABLE', message: '当前屏幕不能显示原生操作窗口' };
       s.win[fn]();
       s.visible = visible !== false;
+      this.resourcePool.touch(botId);
       return this.status(botId);
     } catch (error) { return this._error(error); }
   }
@@ -819,16 +804,17 @@ class ScreenManager {
   }
 
   close(botId) {
-    if (!validBotId(botId)) return { ok: false, closed: false, message: '机器人 ID 无效' };
-    const s = this.sessions.get(botId);
-    if (!s) return { ok: true, closed: false };
-    this._dispose(s);
-    try { if (!s.win.isDestroyed()) s.win.destroy(); } catch (_) {}
-    this.log('screen 关闭 ' + botId);
-    return { ok: true, closed: true, ...this.status(botId) };
+    const result = this.resourcePool.close(botId);
+    if (result.closed) this.log('screen 关闭 ' + botId);
+    return { ...result, ...(result.closed ? this.status(botId) : {}) };
   }
 
-  closeAll() { Array.from(this.sessions.keys()).forEach((id) => this.close(id)); }
+  resources() { return this.resourcePool.resources(); }
+  hold(botId, holderId) { return this.resourcePool.hold(botId, holderId); }
+  whenClosed(botId) { return this.resourcePool.whenClosed(botId); }
+  closeAndWait(botId) { return this.resourcePool.closeAndWait(botId); }
+  closeAll() { return this.resourcePool.closeAll(); }
+  shutdown() { return this.resourcePool.shutdown(); }
 
   /** 最近的截图（给界面做历史，也给"按需再读"用） */
   shots(botId, limit) {

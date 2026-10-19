@@ -6,7 +6,7 @@ const http = require('http');
 const llm = require('../src/llm');
 
 function startServer() {
-  const state = { calls: [], auth: [], status: 200, mode: 'stream', reply: null, rejectStreamOptions: false };
+  const state = { calls: [], auth: [], status: 200, mode: 'stream', reply: null };
   const sockets = new Set();
   const server = http.createServer((req, res) => {
     let body = '';
@@ -14,13 +14,6 @@ function startServer() {
     req.on('end', () => {
       state.calls.push({ url: req.url, body: body ? JSON.parse(body) : null });
       state.auth.push(req.headers.authorization || '');
-      // 模拟「把 stream_options 当未知字段」的网关
-      if (state.rejectStreamOptions && state.calls[state.calls.length - 1].body
-        && state.calls[state.calls.length - 1].body.stream_options) {
-        res.writeHead(400, { 'Content-Type': 'application/json' });
-        res.end('{"error":{"message":"Unrecognized request argument supplied: stream_options"}}');
-        return;
-      }
       if (state.reply) {
         const reply = state.reply;
         if (reply.headers !== false) {
@@ -118,36 +111,6 @@ async function run() {
     assert.strictEqual(call.body.temperature, 0.7);
     assert.strictEqual(call.body.messages[0].content, '你好');
     assert.strictEqual(s.state.auth[s.state.auth.length - 1], 'Bearer test-key');
-  });
-
-  await check('流式请求默认要 usage（不要就拿不到 token 数）', async () => {
-    const call = s.state.calls[s.state.calls.length - 1];
-    assert.deepStrictEqual(call.body.stream_options, { include_usage: true });
-  });
-
-  await check('显式不要 usage 时不发这个字段', async () => {
-    await llm.streamChat({
-      apiKey: 'test-key', baseUrl: s.base, model: 'grok-4', includeUsage: false,
-      messages: [{ role: 'user', content: '不要用量' }]
-    });
-    const call = s.state.calls[s.state.calls.length - 1];
-    assert.strictEqual(call.body.stream_options, undefined);
-  });
-
-  await check('网关不认 stream_options：去掉字段重试一次，回答照旧', async () => {
-    s.state.rejectStreamOptions = true;
-    const before = s.state.calls.length;
-    try {
-      const r = await llm.streamChat({
-        apiKey: 'test-key', baseUrl: s.base, model: 'grok-4',
-        messages: [{ role: 'user', content: '你好' }]
-      });
-      assert.strictEqual(r.text, '你好，我是 Grok。');
-      const attempts = s.state.calls.slice(before);
-      assert.strictEqual(attempts.length, 2, '应该只重试一次');
-      assert.deepStrictEqual(attempts[0].body.stream_options, { include_usage: true });
-      assert.strictEqual(attempts[1].body.stream_options, undefined);
-    } finally { s.state.rejectStreamOptions = false; }
   });
 
   await check('CRLF 换行的 SSE 也能解析', async () => {
