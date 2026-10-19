@@ -1,6 +1,6 @@
-# 桌面工作空间候选
+# 桌面工作空间
 
-本轮把[组织与分域记忆核心](org-memory-core.md)接到原生桌面独立入口。源码基于已提交的 agent-workspace 6943df4，包含正式 DSH 72d2125；继承版本 0.10.1。它是待合流候选，不代表正在安装的 OpenBot 已具备此能力，也没有更新云端、手机或公开仓库。
+0.10.2 已在本机沿原路径安装，把[组织与分域记忆核心](org-memory-core.md)接到原生桌面独立入口。冻结产品为 `1261224`，继承 agent-workspace `6943df4`/交付记录 `b3d1e33`、DSH `72d2125` 与系统 Memory 契约 `47431bd`。本轮交付是有界的 M0 本机 API 文字会话，不代表完整系统 Memory 或 Hy-Memory provider 已接通；没有推送 GitHub、公开发布0.10.2或更新生产服务。安装来源与实际包证据见[验收回执](org-workspaces-verification.json)。
 
 ## 使用方式
 
@@ -39,6 +39,7 @@ Meta Profile v1 尚不能表达工作空间、负责人和成员关系。已有�
 - npm test：原有核心及组织/记忆和新增宿主专项。
 - npm run test:org-workspaces：真实临时目录下的服务、执行适配器、迁移边界测试。
 - npm run test:org-workspaces-ui：隔离 HOME/userData 的真实源码 Electron、preload、持久服务、真实 DSH/Pi，模型端仅为本机回环 SSE 夹具；覆盖实际入口、创建、群私聊、草稿、记忆、取消、重启和正常退出。
-- 最终源与视觉守卫回执见 org-workspaces-verification.json。截图、完整合成调用记录和退出生命周期证据保留在私有 native-mainline-evidence/20261020-org-workspaces；不纳入公开源码。
+- 源码及实际包工作空间21项、实际包 Meta Profile 13项、DSH 13项、智能体工作空间12项和兼容 Node 1项分别通过；各套件不合并计数。
+- 默认资料的5个 Bot、8条消息、凭据和偏好保留，原生普通启动已核对为0.10.2。完整来源摘要、实际包、视觉与安装证据见[验收回执](org-workspaces-verification.json)，私有资料不纳入公开源码。
 
-推广前先读 OPENBOT-CURRENT.md，检查届时正式 App 和主线 HEAD/WIP，合并已安装底座的新增提交，再验实际包、用户资料备份与同路径升级。此候选不能整树覆盖其他并行 UI、Android/Hub、右侧栏、默认用户资料或正在执行的安装窗口。
+后续开发先读 OPENBOT-CURRENT.md，检查届时实际 App 和主线 HEAD/WIP，保留已安装组合，再验实际包、用户资料备份与同路径升级。不能整树覆盖其他并行 UI、Android/Hub、右侧栏、默认用户资料或正在执行的安装窗口。

@@ -1,8 +1,12 @@
 # 原生 UI 与内核统一主线
 
-当前已安装原生版本为 **0.10.1**，正式来源树 `native-agent-workspace` / `codex/agent-workspace-native` 已合入正式 DSH `72d2125`，并接入智能体工作空间。实际运行源码为 `78916460d2b96c9dcd5fa0a3c61ee2f45594082b60957b032ed75afa00a3a6f4`；交付与安装证明见 [智能体工作空间验收回执](agent-workspace-verification.json)。每次开工仍先读工作区 `OPENBOT-CURRENT.md`、核实际 App 与 HEAD/WIP；下文保留历次原生 UI 谱系，旧候选不代表当前安装。
+当前唯一正式安装为 **0.10.2 本地预览**：`/Users/mac/Applications/OpenBot.app`。开发来源树为 `native-org-memory-core` / `codex/org-memory-core`，产品冻结 `12612246e8067a26aa0e8764053deb44defb565b`；实际运行源码摘要 `de16348bca07cad78f804d2dc19c1c271257041f676f96cab8ae4cddf3cf4a30`，ASAR 字节摘要 `d603e95e5f40d6972d078de52ca114a5224c5b4bb8c25dc4c8671d81b9f4dbea`，builtAt `2026-10-19T19:18:11.166Z`。源码摘要与 ASAR 摘要各有用途，不按版本号猜来源。
 
-本树 `native-org-memory-core` 为[组织空间文字候选](org-workspaces-desktop.md)，已保留上述最新安装底座；候选尚未安装。
+已同路径覆盖并保留 5 个 Bot、8 条消息及全部原字段、偏好与凭据；独立验收和交付说明见[组织空间回执](org-workspaces-verification.json)及[桌面用法](org-workspaces-desktop.md)。设置 → 数据与同步 → 工作空间提供独立的群聊、私聊与四类显式记忆。新入口当前只支持本机 API 文字执行；CLI、Computer Use、远程空间会话及完整组织迁移仍待接线。
+
+本树完整继承正式 0.10.1 智能体工作空间 `6943df4` / 安装记录 `b3d1e33`、0.10.0 DSH `72d2125` 与系统记忆契约 `47431bd`，并非旧 renderer 替换。UI 基线 `openbot-native-ui-20261020-org-workspaces` 保护 72 资源 / 1 inline，摘要 `3949981c1671e89c8b203215954a9814bc012ad34e0eed10aae9061fd88f8703`；其中 `installedSourceSha256=78916460…` 是此次 UI 审阅起点 0.10.1 的来源记录，不是当前 App 的运行摘要。
+
+每次开工先读工作区 `OPENBOT-CURRENT.md`、核实际 App、Git HEAD/WIP 和文件所有权。其他树的已提交优化按窄范围合流并重验；不能以旧候选整树覆盖此组合。此次仅本地安装与 Git，未推公开下载或部署生产服务；ad-hoc 包未经公证。下文保留历次谱系，历史“当前”只指对应条目的日期。
 
 ## 历史 0.10.0 DSH 主线
 

@@ -1,9 +1,9 @@
 {
   "schema": "openbot.org-workspaces-verification/1",
-  "status": "source-candidate-accepted-not-installed",
-  "version": "0.10.1",
-  "productCommit": "f1bd69454fbd9898cd74f096ba7c5bb4a22375fb",
-  "sourceSha256": "b2fd9632e8ac5bcf66fdf454c2c73099a7a6fc7abc5a1f4d15985f7e51630f3a",
+  "status": "installed-local-preview",
+  "version": "0.10.2",
+  "productCommit": "12612246e8067a26aa0e8764053deb44defb565b",
+  "sourceSha256": "de16348bca07cad78f804d2dc19c1c271257041f676f96cab8ae4cddf3cf4a30",
   "sourceFrozenDuringE2E": true,
   "base": {
     "installedRuntime": "6943df4b9f6382caaad4695146c2b704bac6d665",
@@ -13,24 +13,62 @@
   },
   "installedObserved": {
     "path": "/Users/mac/Applications/OpenBot.app",
+    "version": "0.10.2",
+    "sourceSha256": "de16348bca07cad78f804d2dc19c1c271257041f676f96cab8ae4cddf3cf4a30",
+    "builtAt": "2026-10-19T19:18:11.166Z",
+    "asarSha256": "d603e95e5f40d6972d078de52ca114a5224c5b4bb8c25dc4c8671d81b9f4dbea",
+    "access": "same-path upgrade followed by actual default-userData verification and ordinary native launch"
+  },
+  "previousInstalled": {
     "version": "0.10.1",
     "sourceSha256": "78916460d2b96c9dcd5fa0a3c61ee2f45594082b60957b032ed75afa00a3a6f4",
-    "builtAt": "2026-10-19T18:43:53.975Z",
-    "asarSha256": "5ee0fe30674ef12d638275444c76730dec2197fd77c1e0c58830510ac8f8a545",
-    "access": "read-only; did not open or replace App"
+    "asarSha256": "5ee0fe30674ef12d638275444c76730dec2197fd77c1e0c58830510ac8f8a545"
   },
   "checks": {
     "core": 941,
     "supplemental": 39,
     "orgMemory": 48,
-    "workspaceUnit": 47,
-    "metaProfileAgentWorkspaceIntegration": 162,
-    "uiGuardTests": 23,
-    "actualElectron": 21,
-    "localMarkdownLinks": 81,
+    "workspaceUnitFinal": 48,
+    "sourceElectron": 21,
+    "packaged": {
+      "orgWorkspace": 21,
+      "metaProfile": 13,
+      "dsh": 13,
+      "agentWorkspace": 12,
+      "compatibleNodeDsh": 1
+    },
+    "fixtureModelRequests": {
+      "sourceOrg": 6,
+      "packagedOrg": 6,
+      "packagedDsh": 5
+    },
     "rendererErrors": 0,
-    "fixtureModelRequests": 6,
-    "normalQuits": 4
+    "normalQuits": {
+      "sourceOrg": 4,
+      "packagedOrg": 4,
+      "packagedMeta": 3,
+      "packagedDsh": 1,
+      "packagedAgentWorkspace": 2,
+      "installedDefaultData": 1
+    },
+    "previouslyVerifiedOnCandidate": {
+      "metaProfileAgentWorkspaceIntegration": 162,
+      "uiGuardTests": 23,
+      "rerunOnThisDelivery": false
+    },
+    "note": "Groups overlap and must not be added. All model responses above use owned loopback fixtures; actual default-userData verification dispatches no task, model, onboarding or quota query.",
+    "independentInstalledAudit": {
+      "passed": 23,
+      "total": 23,
+      "readOnly": true
+    },
+    "docsCloseout": {
+      "localLinks": 105,
+      "brokenLinks": 0,
+      "balancedCodeFences": true,
+      "diffCheck": true,
+      "sourceFingerprintUnchanged": true
+    }
   },
   "uiBaseline": {
     "ok": true,
@@ -43,20 +81,91 @@
     "inlineStyleBlocks": 1,
     "protectedSha256": "3949981c1671e89c8b203215954a9814bc012ad34e0eed10aae9061fd88f8703"
   },
-  "visualReview": "Luna accepted all 6 final frozen Electron screenshots (light/dark/compact/memory); no mandatory visual fixes",
-  "evidence": {
-    "directory": "work/native-mainline-evidence/20261020-org-workspaces",
-    "unit": "npm-test-final.log",
-    "integration": "integration-unit.log",
-    "electron": "source-ui-final-verified/verification.json",
-    "screenshots": [
-      "01-settings-entry.png",
-      "02-empty.png",
-      "03-memory-private.png",
-      "03-workspace-light.png",
-      "04-workspace-dark.png",
-      "05-workspace-compact.png"
+  "uiBaselineProvenance": "installedSourceSha256 in this descriptor records the reviewed 0.10.1 starting point, not the current installed runtime digest; current source is the top-level sourceSha256.",
+  "visualReview": "Luna accepted 6 final packaged organization screenshots, 4 packaged Meta Profile screenshots and 2 actual default-userData screenshots; no mandatory visual fixes.",
+  "artifact": {
+    "dmg": "work/native-mainline-evidence/20261020-org-workspaces-release/final-artifacts/OpenBot-0.10.2-1261224-arm64.dmg",
+    "dmgSha256": "16c22f54fb6fd7b3f84cde3b9146f0f54b0f20e3cda22cbd6b705ccf184fcc37",
+    "signature": "ad-hoc; not notarized",
+    "productionDependencyCount": 620,
+    "productionFilesVerified": 66977,
+    "sourceInputs": 188,
+    "packagedSourceFilesVerified": 186
+  },
+  "actualUserData": {
+    "originalBots": 5,
+    "originalMessages": 8,
+    "allOriginalBotObjectsRetained": true,
+    "credentialsByteIdentical": true,
+    "preferencesRetained": true,
+    "installedAgentInventory": 5,
+    "existingBoundBots": 0,
+    "orgEntryVisible": true,
+    "orgEntryOpened": false,
+    "gracefulShutdown": {
+      "verified": true,
+      "exitCode": 0,
+      "signal": null,
+      "forceKillUsed": false
+    },
+    "ordinaryLaunch": {
+      "pid": 41396,
+      "parentPid": 1,
+      "arguments": false,
+      "nativeAxVersion": "0.10.2",
+      "canonicalUrlVerified": true
+    },
+    "singleFormalInstallation": true,
+    "singleEffectiveRegistration": true
+  },
+  "backup": {
+    "directoryName": "20261020033140-org-workspaces",
+    "completeHomes": [
+      "openbot",
+      "grok-bot-desktop"
+    ],
+    "previousAppZipRetained": true,
+    "previousAppZipAsarVerified": true,
+    "rollbackBundleRemovedAfterRuntimeProof": true,
+    "manifests": [
+      {
+        "home": "openbot",
+        "entries": 114,
+        "files": 75,
+        "verified": true
+      },
+      {
+        "home": "grok-bot-desktop",
+        "entries": 77,
+        "files": 53,
+        "verified": true
+      }
     ]
+  },
+  "evidence": {
+    "directory": "work/native-mainline-evidence/20261020-org-workspaces-release",
+    "unit": "npm-test.log",
+    "finalWorkspaceUnit": "org-workspace-unit.log",
+    "sourceElectron": "source-ui/verification.json",
+    "packagedElectron": "packaged-org-ui/verification.json",
+    "meta": "packaged-meta/meta-profile-verification.json",
+    "dsh": "packaged-dsh/dsh-native-verification.json",
+    "agentWorkspace": "packaged-agent-workspace/agent-workspace-verification.json",
+    "node": "packaged-node.log",
+    "release": "release-verification.json",
+    "dmgContent": "dmg-content-verification.json",
+    "installation": "installation.json",
+    "installedRuntime": "installed-runtime-verification.json",
+    "preservedData": "preserved-data-verification.json",
+    "ordinaryLaunch": "normal-launch-verification.json",
+    "audit": "independent-install-audit.json",
+    "docsCloseout": "docs-closeout-verification.json"
+  },
+  "previousSourceCandidate": {
+    "status": "source-candidate-accepted-not-installed",
+    "productCommit": "f1bd69454fbd9898cd74f096ba7c5bb4a22375fb",
+    "sourceSha256": "b2fd9632e8ac5bcf66fdf454c2c73099a7a6fc7abc5a1f4d15985f7e51630f3a",
+    "evidenceDirectory": "work/native-mainline-evidence/20261020-org-workspaces"
   },
   "implemented": [
     "Settings Data & Sync entry with isolated workspace dialog",
@@ -68,7 +177,6 @@
     "primary/member lifecycle preflight and explicit refusal of incomplete Meta Profile v1 export"
   ],
   "limitations": [
-    "source candidate only; actual packaged artifact, release and installation not done",
     "CLI, workspace-bound and remote Bots are unavailable in this entry; no API fallback",
     "no Computer Use, automatic delegation, automatic memory learning or legacy data migration",
     "no global primary migration, membership management or complete organization export/import",
@@ -78,14 +186,17 @@
     "independent review found failed initialization preventing normal quit; fixed with failed-initialization quit E2E",
     "primary switches/imports and member deletion preflighted before durable commit; model tool deletion guarded before side effects, failed save restores Bot array",
     "Escape originally closed parent settings; fixed stopImmediatePropagation and focus E2E",
-    "one final E2E rejected unchanged data with normal nondecreasing savedAt; now strictly compares all other fields and validates only that timestamp separately; original failed evidence retained"
+    "one final E2E rejected unchanged data with normal nondecreasing savedAt; now strictly compares all other fields and validates only that timestamp separately; original failed evidence retained",
+    "read-only Bot directory refresh no longer revises the organization or invalidates in-flight scene handles; explicit synchronization remains durable",
+    "first install preflight refused while the old native quit still left its main process present; replacement happened only after verified process absence, with no forced termination"
   ],
   "externalActions": {
     "paidModelCalls": 0,
     "productionDeploy": false,
-    "canonicalInstalled": false,
-    "defaultUserDataChanged": false,
+    "canonicalInstalled": true,
+    "defaultUserDataAccess": "actual read-only behavior verification; normal savedAt/application metadata may update, original content/config retained",
     "githubPush": false,
     "publicRelease": false
-  }
+  },
+  "verifiedAt": "2026-10-19T19:39:51.801Z"
 }

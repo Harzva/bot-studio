@@ -1,6 +1,6 @@
 # Agent 执行内核的选择
 
-当前：0.10.1 保留已安装的 DSH 默认 API 内核、显式 Pi/legacy 选择与每 Bot 独立环境；CLI/ACP 保留本机执行入口。智能体工作空间 Bot 固定其本机 CLI，模型/强度与额度通过该适配器核验，并在同一聊天、派单、渠道和健康入口执行。见 [工作空间说明](agent-workspace.md)、[DSH 接入](dsh-runtime-integration.md)和[实际安装回执](agent-workspace-verification.json)。
+当前本机已安装0.10.2，保留 DSH 默认 API 内核、显式 Pi/legacy 选择、每 Bot 独立环境与既有 CLI/ACP 入口。智能体工作空间 Bot 固定其本机 CLI，模型/强度与额度通过该适配器核验，并在原聊天、派单、渠道和健康入口执行。新增组织工作空间仅接通本机 API 的无工具文字会话，绑定 Bot、模型 CLI、Computer Use 与节点仍不能在新入口执行；普通 Bot 原有能力保留。见[组织工作空间](org-workspaces-desktop.md)、[智能体工作空间](agent-workspace.md)、[DSH 接入](dsh-runtime-integration.md)和[0.10.2安装回执](org-workspaces-verification.json)。本轮未推送GitHub、公开发布0.10.2或更新生产服务。
 
 以下 0.0.3 部分是历史选型与实现约定；结果见 [0.0.3 验收记录](../releases/0.0.3-verification.json)。
 
@@ -10,7 +10,7 @@
 
 DSH 固定官方 `0.2.1-rc.2`，私人桥梁 runtime 为 `0.6.0`。底座以 Cordis 插件、能力与任务配置装配不同 Bot 的执行环境；模型网关、身份、授权、文件、任务和长期记忆由 OpenBot 继续持有。DeepSeek Harness 的选择不等于必须使用 DeepSeek 模型。
 
-[系统级 Memory 契约](system-memory.md)规定组织/共享/Bot 私有记忆由共同宿主服务授权，DSH 与 Pi 使用同一接口；四域核心已在独立分支实现，全路径接线与可选 Hy-Memory provider 尚待完成。
+[系统级 Memory 契约](system-memory.md)规定组织/共享/Bot 私有记忆由共同宿主服务授权，DSH 与 Pi 使用同一接口。四域核心与有界的 M0 空间文字路径已随0.10.2安装；普通对话、摘要、任务、渠道、模型 CLI 和节点的全路径统一、旧资料迁移与可选 Hy-Memory provider 尚待完成。本地记忆管理 CLI 只供资料拥有者显式操作，不等于模型 CLI 的空间执行适配。
 
 | 责任 | 持有方 |
 | --- | --- |

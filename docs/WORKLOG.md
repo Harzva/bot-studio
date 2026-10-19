@@ -1396,3 +1396,24 @@ AGENT-WORKSPACE组合冻结：初候选1c27c25e已通过workspace12/Meta13与Lun
 冻结源码Electron最终21/21：实际入口、创建、双空间/群私聊、独立草稿、记忆新增/修订/共享撤回、取消、重启去重、运行中正常退出及损坏初始化后仍可正常quit。真实DSH/Pi路径只连接自有回环SSE，共6请求，0付费/生产调用，0renderer错误；4次正常quit实际退出0且无signal/强杀。source b2fd9632e8ac5bcf66fdf454c2c73099a7a6fc7abc5a1f4d15985f7e51630f3a在全过程冻结。最后一轮曾将renderer恢复拒绝操作后的正常savedAt更新误判成数据变化；只修正为有限/不倒退时间戳、其余所有字段逐项严格相等。原失败保留在source-ui-final，最终通过在source-ui-final-verified；未降低身份、消息、配置或零重放断言。
 
 回执org-workspaces-verification.json，使用/边界org-workspaces-desktop.md，原始证据work/native-mainline-evidence/20261020-org-workspaces。当前仅源码候选验收，不冒称实际包/正式App具备；未构建、注册候选App、更新生产Node/Hub/手机/渠道、推GitHub或公开发布。下一棒先核CURRENT/当时正式App/HEAD与其他WIP，在含DSH+agent-workspace的主线窄合本候选，再独立实际包验收和协调同路径升级。CLI/Computer Use/节点/任务/旧记忆迁移、完整组织生命周期和导入导出仍待实现。继承SYSTEM-MEMORY契约的M0路径，不冒称M3全入口完成或已装Hy-Memory。
+
+
+## ORG-WORKSPACES 0.10.2 实际包与同路径安装收尾（2026-10-20）
+
+本轮完成前述源码候选的实际交付，没有扩展产品范围。从正式0.10.1完整组合继续，产品冻结12612246e8067a26aa0e8764053deb44defb565b，version/package-lock/cloud资源同步到0.10.2，无生产依赖变更。独立审查发现只读Bot目录刷新会推进组织revision、使在途会话失效；现state同步仅刷新内存目录，不写组织，显式组织操作仍持久同步。新增在途调用/目录发现/只读磁盘不变/显式创建回归，原断言保持。打包E2E只增加显式自有App目标和真实包身份核验，拒绝以canonical作为隔离夹具。
+
+实际源码与冻结包 source de16348bca07cad78f804d2dc19c1c271257041f676f96cab8ae4cddf3cf4a30；builtAt2026-10-19T19:18:11.166Z；ASAR d603e95e5f40d6972d078de52ca114a5224c5b4bb8c25dc4c8671d81b9f4dbea。此前b2fd9632只是未安装候选，不能冒充当前指纹。UI72资源/1inline与批准保护SHA3949981c1671e89c8b203215954a9814bc012ad34e0eed10aae9061fd88f8703保持；原70资源和inline字节未改。descriptor的installedSourceSha25678916460是0.10.1审阅起点，不是新版App摘要。
+
+- 本轮npm test核心941、补充39、组织记忆48、桌面空间47全过；新增只读修复后相关服务/执行/导出/工具生命周期组最终48/48。各组存在交集，不相加。前轮Meta/agent-workspace162及guard23证明保留，未虚称本轮重新执行。
+- 冻结源真实Electron21/21，最终实际包org21/Meta13/DSH13/agent-workspace12及兼容Node DSH1通过。org源/包各6次、DSH包5次仅自有回环模型响应，CLI为自有协议可执行夹具；没有外部付费模型请求。org源/包各4、Meta3、DSH1、agent-workspace2次实际正常exit0/null，无强杀或非预期renderer异常。Luna接受最终org6图、Meta4图与真实默认资料2图，无可见阻碍。
+- release核188源码输入（186非package文件）、620生产依赖/66977物理文件、Node22.23.3、SDK、签名与DMG通过。DMG又只读挂载逐核实际ASAR/源码/物理解包并正常卸载；最终交付文件的真实字节另核。ad-hoc本地预览，未公证，不等于公开发布。
+
+正式App已同路径覆盖/Users/mac/Applications/OpenBot.app。先原生菜单正常quit；首次窗口关闭但旧主进程仍在，安装preflight严格拒绝并保留preflight-first.log，没有覆盖运行App。再次原生退出尝试后观测主进程消失才继续；原退出延迟原因未证实，不将超时当正常完成，也没有发送强制终止信号。双home完整私有备份/Users/mac/Library/Application Support/OpenBot Backups/20261020033140-org-workspaces：openbot114条目/75文件、grok-bot-desktop77条目/53文件，所有manifest/模式/链接核对一致。旧0.10.1完整ZIP及ZIP内ASAR5ee0fe30校验保留，实际运行证明通过后才移除本轮旧bundle；未清理其他任务产物或用户内容。
+
+真实默认userData验证原5Bot全部原对象字段、8消息、显示偏好与凭据字节保持，safe savedAt不倒退。智能体工作空间真实只读库存5安装/0绑定，Meta/24应用/方向显示偏好及新空间入口可用。新组织入口仅核可见，未替用户打开初始化或创建空间，也未触发模型、任务、onboard、订阅额度刷新。验证进程真实正常quit exit0/null、测试Inspector关闭与产品生命周期均有证据。随后原生普通启动AX已见v0.10.2/canonicalURL，PID41396/PPID1/exact无参数无debug是本次观测，App保持打开供用户使用。
+
+另一个Agent只读安装终审23/23通过：186源码/66977依赖文件、物理解包闭包、源码/UI/签名、只读DMG及final-artifacts交付字节、唯一正式App/有效LS/普通主进程、原资料/双备份/旧ZIP及回滚清理时序全过。没有改变用户资料、UI或系统注册。最终DMG work/native-mainline-evidence/20261020-org-workspaces-release/final-artifacts/OpenBot-0.10.2-1261224-arm64.dmg，SHA16c22f54fb6fd7b3f84cde3b9146f0f54b0f20e3cda22cbd6b705ccf184fcc37。汇总见org-workspaces-verification.json；原始回执、截图、AX、备份和交接保持私有，不进公开树。
+
+设置→数据与同步→工作空间为已安装的M0有界文字路径，复用现有Bot/DSH/Pi/legacy API；群私聊与四类显式记忆按范围隔离。此入口仍无CLI/绑定工作空间Bot/远程执行、Computer Use/自动委派、自动学习、旧记忆迁移、完整组织生命周期/配置迁移或Hy provider，不标作系统记忆M3完成。保留已安装DSH、智能体工作空间、Meta与原生UI；其他树并行优化与Android/Hub/右栏WIP未覆盖。仅本地Git、备份和同路径安装；无GitHub推送/公开新release/生产Node、Hub、微信或手机部署。CURRENT与协调日志改为此组合主线并释放交付窗口，下一棒窄合已提交改动并重验，不能用旧0.10.1候选覆盖。
+
+最终9份交付状态文档核105本地链接全部有效、代码块成对、diff-check/UI72守卫通过；收尾前后188运行输入source de16348b…严格不变。历史验收保留，最新回执明确区分前轮专项、当前真实包和实际安装，不把组间计数相加。
