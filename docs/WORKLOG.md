@@ -886,3 +886,13 @@ v22.22.3。两次被拦的启动不计作测试通过。
 1. 模拟器重启后补一张干净截图；真机接回来后在 `com.openbot.app` 里人工长按选中，确认轮询不再打断。
 2. 增量渲染之后，长对话的性能预算还没量（可以给 200 条历史测一次增量渲染耗时）。
 3. 仍然卡在用户手上：LAN 预览服务以 `--with-model` 重启后做一次有界真实交办。
+
+
+## 2026-10-19：实际运行盘点与 CLI 信息入口修复（RUNTIME-ROLLOUT-20261019，检查点A）
+
+- 从0e368b4继续，保留WorkBuddy随后5ec221d Android增量重绘提交和其后WIP。本轮根仅做只读运行盘点、文档/产物验收与日志；node_cli_readonly_flags独占node/index.js与CLI生命周期测试，独立explorer复核入口与发布路径。Android/右侧栏/Hub未改。
+- 已安装 ~/Applications/OpenBot.app 实际版本0.9.2，但内嵌构建时间2026-10-19T08:58:43.267Z、sourceSha256=2433c187e5e66f464616ee209a97f8d3e20cc86d8f7f58e2e01e0e5904b8f407，缺新primary/runtime/projection/resource模块。自身manifest/88个生产依赖锁与codesign只读核验通过，不能据此称匹配最新源码。现有App仍在运行；磁盘5个Bot、primary=wave_brain，不代表已通过IPC确认内存角色。
+- wave-aliyun生产容器healthy、实际包0.9.1，home=/var/lib/openbot、磁盘primary=wave_scout，协议1、两Bot、两个历史任务均done。旧health/describe缺新runtime/primary字段。仅GET与有限文件读取，token仅进程内使用、不输出、不写回执。最初probe路径少describe段的404已改为正确GET，不能当成执行能力不可用。
+- 修复明确P2门槛问题：--help / serve --help / --version被默认serve处理。工作者在隔离临时home真实复现3/3均误启动并创建node.json，已清理。现--help/-h/--version/-v为布尔信息参数，help优先且在任何命令/home/lock/runtime/server操作前返回；无信息参数的默认serve及原start/token/export/import不变，无新status服务或第二实例。
+- 根独立结果：lifecycle26/26（CLI9，新增3组33个实际子进程场景覆盖不存在/已有/运行owner的home；副作用guard、完整文件摘要/mtime、owner存活均检查）；core928/928；实际源码Electron隔离升级8/8。独立窄审查无新增/未修P1/P2。根在既有upgrade测试中补实际app:info的软件版本、build范围/状态/摘要、保存主角色与跨冷启动新runtimeId断言；不把源码验收当打包结果。
+- 原始有限盘点与测试输出：同级 external-gateway-evidence/runtime-rollout-20261019-10/。本检查点只提交CLI/回归/日志，下一步从固定提交建独立checkout，复用build:mac、test:release和隔离test:upgrade产出候选包；不让共享WIP混入或覆盖既有同版本dist。本轮未退出/替换现有App、未重启生产/微信验收容器、无付费模型或真实任务、未上传/发版。

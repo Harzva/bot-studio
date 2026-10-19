@@ -36,7 +36,9 @@ function parseArgs(argv) {
   const out = { _: [] };
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
-    if (a === '--no-channels') out.channels = false;
+    if (a === '--help' || a === '-h') out.help = true;
+    else if (a === '--version' || a === '-v') out.version = true;
+    else if (a === '--no-channels') out.channels = false;
     else if (a.startsWith('--')) {
       const key = a.slice(2);
       const next = argv[i + 1];
@@ -216,11 +218,9 @@ async function cmdImport(args) {
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   const cmd = args._[0] || 'serve';
-  if (cmd === 'serve' || cmd === 'start') return cmdServe(args);
-  if (cmd === 'token') return cmdToken(args);
-  if (cmd === 'export') return cmdExport(args);
-  if (cmd === 'import') return cmdImport(args);
-  if (cmd === 'help' || cmd === '--help' || cmd === '-h') {
+  // Information flags must win before resolving home, taking the writer lock
+  // or dispatching a command with side effects (including the default serve).
+  if (args.help || cmd === 'help') {
     process.stdout.write([
       'OpenBot Node',
       '',
@@ -229,12 +229,22 @@ async function main() {
       '  token   打印这台节点的访问令牌',
       '  export  只读导出 Fleet 配置包（--out home 目录外的文件，--mode full|config）',
       '  import  导入 Fleet 配置包（--in 文件，--strategy merge|replace|skip）',
+      '  --help, -h     显示帮助，不启动节点',
+      '  --version, -v  显示软件版本，不启动节点',
       '',
       '环境变量：OPENBOT_HOME、OPENBOT_NODE_PORT、OPENBOT_NODE_HOST、OPENBOT_KEYS_PASSPHRASE、OPENBOT_BROWSER_EXECUTABLE',
       ''
     ].join('\n'));
     return;
   }
+  if (args.version) {
+    process.stdout.write((APP_VERSION || '版本未报告') + '\n');
+    return;
+  }
+  if (cmd === 'serve' || cmd === 'start') return cmdServe(args);
+  if (cmd === 'token') return cmdToken(args);
+  if (cmd === 'export') return cmdExport(args);
+  if (cmd === 'import') return cmdImport(args);
   log('不认识的命令：' + cmd + '（用 help 看用法）');
   process.exit(2);
 }

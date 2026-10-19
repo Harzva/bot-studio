@@ -59,6 +59,64 @@ function fixture(t) {
   } };
 }
 
+const infoCases = [
+  { args: ['--help'] }, { args: ['-h'] }, { args: ['help'] },
+  { args: ['serve', '--help'] }, { args: ['--help', 'serve'] },
+  { args: ['token', '--help'] }, { args: ['import', '-h'] },
+  { args: ['--version'], version: true }, { args: ['-v'], version: true },
+  { args: ['serve', '--version'], version: true },
+  { args: ['--version', '--help'] }
+];
+async function assertReadonlyInfo(f) {
+  const before = snapshot(f.home), marker = path.join(f.dir, 'info-side-effect');
+  const preload = path.join(f.dir, 'info-guard.cjs');
+  fs.writeFileSync(preload, `const Module=require('module'),fs=require('fs'),old=Module._load;
+    function trip(action){fs.appendFileSync(${JSON.stringify(marker)},action+'\\n');throw Error('information command attempted '+action);}
+    Module._load=function(request,parent){const value=old.apply(this,arguments);
+      if(parent&&parent.filename===${JSON.stringify(entry)}){
+        if(request==='./runtime')return {...value,NodeRuntime:class{constructor(){trip('runtime');}}};
+        if(request==='./server')return {...value,createNodeServer(){trip('server');}};
+        if(request==='../src/node-instance-lock')return {...value,acquireNodeInstanceLock(){trip('lock');}};
+      }return value;};`);
+  for (const { args, version } of infoCases) {
+    const p = f.start(args, preload);
+    const deadline = setTimeout(() => p.child.kill('SIGKILL'), 3000);
+    try { assert.equal((await p.exit).code, 0, args.join(' ') + ': ' + p.stdout + p.stderr); }
+    finally { clearTimeout(deadline); }
+    if (version) assert.equal(p.stdout, require('../package.json').version + '\n');
+    else assert.match(p.stdout, /^OpenBot Node\n[\s\S]*--version, -v/);
+    assert.doesNotMatch(p.stdout, /已启动|obn_info_fixture/);
+    assert.equal(p.stderr, '');
+    assert(!fs.existsSync(marker), 'must not acquire a lock, construct runtime or create a server');
+    assert.deepEqual(snapshot(f.home), before, args.join(' ') + ' must leave home unchanged');
+  }
+}
+
+test('help and version flags exit without initializing a missing home, including command flags and help precedence', async t => {
+  const f = fixture(t);
+  await assertReadonlyInfo(f);
+  assert.equal(snapshot(f.home), null);
+});
+
+test('help and version flags preserve existing identity and configuration without invoking runtime services', async t => {
+  const f = fixture(t);
+  fs.mkdirSync(f.home);
+  fs.writeFileSync(path.join(f.home, 'node.json'), JSON.stringify({ token: 'obn_info_fixture', name: 'existing' }), { mode: 0o600 });
+  fs.writeFileSync(path.join(f.home, 'bots.json'), JSON.stringify({ bots: [], primaryBotId: 'preserved' }), { mode: 0o600 });
+  await assertReadonlyInfo(f);
+});
+
+test('help and version flags work beside a running owner without taking its lock or stopping it', async t => {
+  const f = fixture(t);
+  const owner = f.start(['serve', '--port', '0', '--no-channels']);
+  await ready(owner);
+  await assertReadonlyInfo(f);
+  assert.equal(owner.ended, false);
+  assert(fs.existsSync(path.join(f.home, LOCK_NAME)));
+  owner.child.kill('SIGTERM');
+  assert.equal((await owner.exit).code, 0);
+});
+
 test('second serve and import reject before runtime construction; SIGTERM and SIGKILL allow safe restart', async t => {
   const f = fixture(t);
   const first = f.start(['serve', '--port', '0', '--no-channels']);

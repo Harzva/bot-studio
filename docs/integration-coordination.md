@@ -262,3 +262,12 @@ ANDROID-01（待 WorkBuddy认领）：真机资源现在可用，先确认ADB状
 - 契约 docs/runtime-identity.md，精确回执 docs/runtime-identity-verification.json，完整交接 docs/WORKLOG.md 最新 RUNTIME-IDENTITY-20261019；原始证据同级 external-gateway-evidence/runtime-identity-20261019-09/。
 - WorkBuddy 的 2b54754 及后续 Android 测试 WIP 保留，根只提交认领文件/自己的日志段。未更新安装 App/生产/Hub、未重启预览/真机测试、无付费模型或真实任务/浏览器、未上传/发版。
 - 下一棒先只读核对实际安装 Mac/生产 Node 的运行版本与主角色，再做有产物校验的受控整合和真实路由验收；元数据可见性不等于账号/运行时已统一。Android 系统字号真机和 LAN 模型交办继续归 WorkBuddy。
+
+
+## 2026-10-19：实际运行版本盘点与受控候选产物（Codex执行中，RUNTIME-ROLLOUT-20261019）
+
+- 从0e368b4继续，WorkBuddy仍独占Android web/app.js与手机UI测试WIP；本轮不改Android/右侧栏/Hub。根负责只读wave生产盘点、候选产物/有限回执和日志；子Agent只读核对安装Mac与现有发布路径。
+- wave-aliyun连接已核对严格host key及固定ED25519指纹。生产openbot-node healthy、实际包0.9.1、home=/var/lib/openbot、disk primary=wave_scout，describe协议1、两个Bot，tasks两个done；旧health/describe不报告新runtime/primary字段。仅GET和读文件，不构造第二runtime，不打印token或完整配置。
+- openbot-external-verify / openbot-weixin-verify仍独立运行，本轮不重启/替换、不混用验收与生产home。不自动改主脑身份、账号或授权。先复用现有build/release-check，任何切换前先明确产物和运行中任务；不能把新源码快照当安装/生产已更新。
+
+- CLI所有权补充：node_cli_readonly_flags独占node/index.js与test/node-cli-lifecycle.test.js，修复 --help/--version 被默认serve误处理的具体缺陷，只增加无副作用信息入口与实际CLI回归；根不并行编辑这两文件。候选App需等其freeze后构建/产物校验，尚未切换安装或云端。
