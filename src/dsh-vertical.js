@@ -43,8 +43,8 @@ function taskPrompt(prepared) {
 
 /**
  * Execute a revision-bound vertical task through the ordinary DSH/OpenBot loop.
- * Contract validation proves structure; semantic success criteria require a
- * separate evaluator or review. Invalid output never rolls back tool effects.
+ * Contract validation proves structure; an optional host judge checks declared
+ * business criteria. Failed validation never rolls back tool effects.
  */
 async function runDshVerticalTask(options = {}) {
   checkAbort(options.signal);
@@ -54,6 +54,14 @@ async function runDshVerticalTask(options = {}) {
   // inherit the chat driver's default set of built-in host tools.
   const prepared = runtime.prepareVerticalTask({ profile, taskId: options.taskId, input: options.input,
     allowedTools: _dshHost.normalizedAllowedTools(options.allowedTools) });
+  const qualityGate = prepared.task.qualityGate;
+  if (qualityGate && (typeof runtime.resolveVerticalJudge !== 'function' || typeof runtime.assessVerticalTask !== 'function'
+    || typeof runtime.verifyVerticalAssessment !== 'function')) {
+    throw failure('DSH 底座尚未提供垂直任务质量检查接口', 'DSH_VERTICAL_QUALITY_INTERFACE_REQUIRED');
+  }
+  // Capture an exact, host-reviewed judge before any plugin or model boot. It
+  // never becomes part of the prompt, plugin configuration or persistent state.
+  const judge = qualityGate ? runtime.resolveVerticalJudge({ prepared, judges: options.dshVerticalJudges }) : null;
   const allowedTools = prepared.harnessPlan.selection.allowedTools;
   if (typeof options.callModel !== 'function') throw failure('垂直任务需要显式的模型调用通道', 'NO_MODEL');
   const view = _dshHost.workbenchSnapshot(prepared.harnessPlan);
@@ -63,11 +71,14 @@ async function runDshVerticalTask(options = {}) {
     dshTaskType: prepared.task.taskType, dshCapabilityIds: prepared.task.capabilityIds,
     messages: [{ role: 'system', content: taskPrompt(prepared) }, { role: 'user', content: JSON.stringify(prepared.input) }],
   }, expected);
-  checkAbort(options.signal);
   const provenance = { botId: prepared.botId, profileRevision: prepared.profileRevision,
     specializationId: prepared.specializationId, taskId: prepared.taskId, taskRevision: prepared.taskRevision,
     harnessPlanRevision: prepared.harnessPlan.revision, sessionId: result.dsh.sessionId,
     dshVersion: runtime.DSH_VERSION, runtimeVersion: runtime.RUNTIME_VERSION };
+  const actionApplied = result.calls.some(call => call.actionApplied === true);
+  const toolEffectsPossible = result.dsh.pluginCalls > 0 || result.calls.some(call => call.ok === true || call.actionApplied === true);
+  const cancelledAfterExecution = () => Object.assign(failure('垂直任务质量检查已取消', 'ABORTED'), { toolEffectsPossible, actionApplied, provenance });
+  if (options.signal?.aborted) throw cancelledAfterExecution();
   let output, validation;
   try {
     output = JSON.parse(result.text);
@@ -79,14 +90,31 @@ async function runDshVerticalTask(options = {}) {
   const missingTools = required.filter(name => !result.calls.some(call => call.name === name && call.ok === true));
   const failedCalls = result.calls.filter(call => call.ok !== true);
   const executionComplete = result.stop === 'done' && !failedCalls.length && !missingTools.length;
-  const ok = executionComplete && validation.ok;
-  const actionApplied = result.calls.some(call => call.actionApplied === true);
-  return { ok, ...(ok ? { output } : { code: executionComplete ? 'VERTICAL_OUTPUT_INVALID' : 'VERTICAL_TASK_INCOMPLETE' }),
-    provenance, quality: { schemaValid: validation.ok, successCriteria: 'not independently judged' },
+  let assessment;
+  if (qualityGate && executionComplete && validation.ok) {
+    try {
+      assessment = await runtime.assessVerticalTask({ prepared, output, judge, signal: options.signal });
+      checkAbort(options.signal);
+    } catch (error) {
+      if (options.signal?.aborted || error?.name === 'AbortError' || ['ABORTED', 'ERR_ABORTED'].includes(error?.code)) {
+        // A judge runs after tool execution. Cancellation cannot imply that the
+        // completed tools had no effects, and callback errors are private data.
+        throw cancelledAfterExecution();
+      }
+      throw error;
+    }
+  }
+  const qualityPassed = !qualityGate || !!assessment && runtime.verifyVerticalAssessment({ prepared, output, assessment });
+  const ok = executionComplete && validation.ok && qualityPassed;
+  const code = !executionComplete ? 'VERTICAL_TASK_INCOMPLETE' : !validation.ok ? 'VERTICAL_OUTPUT_INVALID'
+    : assessment?.status === 'fail' ? 'VERTICAL_QUALITY_FAILED' : 'VERTICAL_QUALITY_UNVERIFIED';
+  return { ok, ...(ok ? { output } : { code }),
+    provenance, quality: { schemaValid: validation.ok,
+      successCriteria: assessment?.status ?? 'not independently judged', ...(assessment ? { assessment } : {}) },
     validationErrors: validation.errors,
     execution: { complete: executionComplete, missingRequiredTools: missingTools,
       failedCalls: failedCalls.map(call => ({ id: call.id, name: call.name, code: call.code })),
-      toolEffectsPossible: result.dsh.pluginCalls > 0 || result.calls.some(call => call.ok === true || call.actionApplied === true), actionApplied },
+      toolEffectsPossible, actionApplied },
     calls: result.calls, stop: result.stop, actionApplied, dsh: result.dsh };
 }
 

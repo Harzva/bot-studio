@@ -1,6 +1,6 @@
 # DSH BOT 底座的 OpenBot 接入
 
-这份后端适配基于公开 OpenBot `e1690852703762ae68927c66466b64c5b05bdce7`，保持原生 renderer、主进程入口和默认 Pi 执行器。独立私人底座仓库是 [Harzva/openbot-dsh](https://github.com/Harzva/openbot-dsh)，底座版本 `0.4.0`，固定 DSH `0.2.1-rc.2`。当前为源码集成，不表示已安装 App 或生产 Node 已切换。
+这份后端适配基于公开 OpenBot `e1690852703762ae68927c66466b64c5b05bdce7`，保持原生 renderer、主进程入口和默认 Pi 执行器。独立私人底座仓库是 [Harzva/openbot-dsh](https://github.com/Harzva/openbot-dsh)，底座版本 `0.5.0`，固定 DSH `0.2.1-rc.2`。当前为源码集成，不表示已安装 App 或生产 Node 已切换。
 
 ## 显式启用
 
@@ -100,11 +100,21 @@ action 从宿主重读的当前快照解析真实工具，进入 Agent 时再核
 
 垂直任务只开放所声明能力的插件工具，不继承普通聊天的默认宿主工具；调用方 `allowedTools` 可以进一步收窄。输入不合法、必需工具不可用、profile 或计划修订号不一致都拒绝执行。模型消息仅包含宿主审核的任务契约与本次输入；调用仍经过原有策略的审批、预算与取消。
 
-返回 `ok:true` 需要正常完成、全部调用成功、必需工具实际成功调用、最终 JSON 满足输出契约；失败时不给出被拒绝的原始输出。`provenance` 绑定 BOT/profile/task/plan，`quality.schemaValid` 只证明结构，`quality.successCriteria` 为 `not independently judged`。`execution.toolEffectsPossible` 提示操作可能已产生效果；失败不会回滚工具。
+返回 `ok:true` 需要正常完成、全部调用成功、必需工具实际成功调用、最终 JSON 满足输出契约；失败时不给出被拒绝的原始输出。`provenance` 绑定 BOT/profile/task/plan，`quality.schemaValid` 只证明结构；没有配置业务门槛时 `quality.successCriteria` 为 `not independently judged`，配置后还须通过下述质量检查。`execution.toolEffectsPossible` 提示操作可能已产生效果；失败不会回滚工具。
 
 底座 `evaluateVerticalCases({profile,cases,execute,allowedTools,signal})` 用显式的宿主执行回调复跑案例，在首次执行前验证整个案例集。成功案例要求严格 JSON 预期、正常完成及来源一致。报告区分预检拒绝与实际执行，不默认保存输入输出。品牌资料示例包含支持、反驳、资料缺失三条虚构案例，以及结构正确但业务答案错误必须失败的反例。受控模型只验证协议与判断链路，不能代替真实模型的领域评测。
 
 这是任务预适配，尚无基于反馈的自动学习或持久策略更新；原生工作台组件与已有 App 没有在本轮变更。完整契约与示例见私人底座的 `docs/vertical-agents.md`。
+
+## 宿主业务校验与版本对比
+
+0.5 的任务可声明固定版本 `qualityGate:{id,version}`。宿主以 `dshVerticalJudges:[{id,version,assess}]` 显式提供实现；缺少精确版本在插件/模型启动前拒绝。函数不进入持久 profile 或模型消息。未配置门槛的旧任务保持原有行为。
+
+只有执行完整、输出结构合格后才调用 `assess({input,output,task,signal})`。输入/输出/契约不可变；回调可通过宿主闭包访问审核资料，不能从此接口读取完整 profile、凭据或 DSH 历史。每条成功标准必须恰好返回一个 `pass/fail/unknown`。全部通过后 `ok:true`；失败为 `VERTICAL_QUALITY_FAILED`，无法判断或校验异常为 `VERTICAL_QUALITY_UNVERIFIED`，均不返回被拒绝输出。结构状态仍单列在 `quality.schemaValid`，业务判断在 `quality.assessment`。
+
+校验器异常和取消使用通用诊断。通过判定还绑定本次输入/输出内容摘要，验证时重新核对，拒绝其他输入或结果上的旧判定。工具完成后的质量检查取消仍附 `toolEffectsPossible/actionApplied/provenance`，不表示工具回滚。宿主校验器必须配合取消，不自动重试。规则只校验其覆盖的领域事实；工具调用记录不是完整工具输出证明。
+
+底座报告 schema 2 记录有序案例集指纹、profile/task/plan 与校验器版本、报告内容指纹，默认不保存原始输入输出。`compareVerticalReports({baseline,candidate})` 只比较同一 BOT 的同一案例集，逐项列出改善/退步；无退步且候选全部通过才 `eligibleForReview:true`。它不切换配置或部署。完整示例见私人底座 `docs/quality-gates.md`。
 
 ## 验证
 
@@ -112,7 +122,7 @@ action 从宿主重读的当前快照解析真实工具，进入 Agent 时再核
 
 ```sh
 OPENBOT_DSH_TEST_RUNTIME_MODULE=/absolute/openbot-dsh/src/index.js \
-  node --test test/dsh-runtime-integration.test.js test/dsh-marketplace-integration.test.js test/dsh-workbench-integration.test.js test/dsh-vertical-integration.test.js test/dsh-brand-factcheck-evaluation.test.js
+  node --test test/dsh-runtime-integration.test.js test/dsh-marketplace-integration.test.js test/dsh-workbench-integration.test.js test/dsh-vertical-integration.test.js test/dsh-brand-factcheck-evaluation.test.js test/dsh-quality-integration.test.js test/dsh-brand-quality-evaluation.test.js
 ```
 
 测试只使用本地模型夹具与临时目录，实际启动官方 DSH 子进程，覆盖批准和拒绝的文件工具、重复提供方调用 ID、未知工具与非法参数、步骤预算、双 Bot 隔离、模型等待取消、运行时超时后的晚审批拒绝及已有描述损坏不覆盖。每个宿主回调期间都会把 DSH 请求的取消信号转发至 OpenBot 策略，回调结束即移除监听；运行时自己的超时或断线也会中止正在等待的审批。进行中的取消通过停止底座子进程与中止宿主回调完成；这不等于已经适配 ACP 的会话恢复、关闭或跨设备控制协议。
@@ -121,6 +131,6 @@ OPENBOT_DSH_TEST_RUNTIME_MODULE=/absolute/openbot-dsh/src/index.js \
 
 既有 26 项覆盖包含 9 项工作台/任务适配测试、插件 schema 私密资料拦截、启动错误脱敏，以及一条 format-1 索引 → SRI 校验 → 真实 npm 安装 → 准入目录 → 标准 DSH bundle → BOT A 审批执行/BOT B 停用的端到端测试。网络响应、插件与模型为受控本地夹具，npm 安装与 DSH 子进程真实执行，没有调用真实模型或原生 Codex。
 
-本轮完整消费端集成 37/37 通过（原有 26、垂直入口 9、品牌案例评估 2）；原有 core 928/928 与 UI 基线检查通过。底座另有 89 项校验，含子测试，具体证据在私人仓库的验收记录。
+本轮完整消费端集成 46/46 通过（原有 37、质量入口 8、品牌质量评估 1）；原有 core 928/928 与 UI 基线检查通过。底座 125 项校验通过，含子测试，具体证据在私人仓库的验收记录。独立复核发现并修复了跨输入输出复用通过判定、成功报告缺失质量通过状态两处一致性问题，并独立复验通过。
 
 本轮没有修改原生界面，也未更换当前 App；桌面设置中的 DSH 选项、真实模型、最终打包和已安装 App 验收另行完成。

@@ -8,7 +8,7 @@ const { validBotId } = require('./persistence');
 const { createToolPolicy, bounded, checkAbort, failure, normalizeReply, getTool, RISK } = require('./tools');
 
 const DSH_VERSION = '0.2.1-rc.2';
-const DSH_RUNTIME_VERSION = '0.4.0';
+const DSH_RUNTIME_VERSION = '0.5.0';
 const PROXY_TOOL = 'openbot_policy_execute';
 
 function resolveBotId(options) {
