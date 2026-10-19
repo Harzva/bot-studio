@@ -95,6 +95,13 @@ async function viewFileFromSpace(main, name) {
 
   // ── Markdown：渲染 + 原文切换 ──
   let v = await viewFileFromSpace(main, '指南.md');
+  // 自定义协议不进入 Resource Timing；用只读 CDP 网络事件观察真实请求。
+  const protocolRequests = [];
+  const viewerNetwork = await instance.context().newCDPSession(v);
+  viewerNetwork.on('Network.requestWillBeSent', event => {
+    if (event.request.url.startsWith('openbot-view://')) protocolRequests.push(event.request.url);
+  });
+  await viewerNetwork.send('Network.enable');
   assert.match(await v.locator('#fv-meta').innerText(), /Markdown/);
   assert.equal(await v.locator('.fv-md .md-h1').innerText(), '使用指南');
   assert.equal(await v.locator('.fv-md .md-list li').count(), 3);
@@ -136,9 +143,9 @@ async function viewFileFromSpace(main, name) {
   assert.ok((await v.locator('pre.fv-text').innerText()).includes('第二行'));
   checks.push('文本按原文显示');
   // 已签发能力不能绕过后续空间范围变化。只替换本测试的临时文件。
-  // 观察真实 fetch 的性能条目，不读取主进程私有令牌表。
-  const activeTextUrl = await v.evaluate(() => performance.getEntriesByType('resource').map(e => e.name).filter(n => n.startsWith('openbot-view://')).at(-1));
+  const activeTextUrl = protocolRequests.at(-1);
   assert.ok(activeTextUrl && activeTextUrl.startsWith('openbot-view://'));
+  assert.ok(decodeURIComponent(new URL(activeTextUrl).pathname).endsWith('/笔记.txt'));
   const textPath = path.join(spaceDir, '笔记.txt');
   const outsidePath = path.join(ud, 'outside-fixture.txt');
   fs.writeFileSync(outsidePath, 'must never be served outside the Bot files');
@@ -191,8 +198,9 @@ async function viewFileFromSpace(main, name) {
   // ── 关闭/重建：令牌不能跨查看窗口生命周期 ──
   const viewerUrl = v.url();
   await v.locator('.fv-md .md-h1').waitFor();
-  const finalFileUrl = await v.evaluate(() => performance.getEntriesByType('resource').map(e => e.name).filter(n => n.startsWith('openbot-view://')).at(-1));
+  const finalFileUrl = protocolRequests.at(-1);
   assert.ok(finalFileUrl);
+  assert.ok(decodeURIComponent(new URL(finalFileUrl).pathname).endsWith('/派单-写指南-a1b2c3.md'));
   await v.close();
   assert.equal(await instance.evaluate(async ({ net }, url) => (await net.fetch(url)).status, finalFileUrl), 404);
   await taskCard.locator('[data-view-msg-file]').click();
@@ -206,7 +214,8 @@ async function viewFileFromSpace(main, name) {
   // 不更改应用函数/真实桥；第二个无 preload 的隔离窗口只装测试自有传输。
   const componentReady = instance.waitForEvent('window');
   await instance.evaluate(({ BrowserWindow }) => {
-    new BrowserWindow({ show: false, webPreferences: { sandbox: true, nodeIntegration: false, contextIsolation: true } });
+    const componentWindow = new BrowserWindow({ show: false, webPreferences: { sandbox: true, nodeIntegration: false, contextIsolation: true } });
+    componentWindow.loadURL('about:blank');
   });
   const component = await componentReady;
   await component.addInitScript(() => {
