@@ -24,7 +24,9 @@ function fixture(id, name) {
     agent: null, persona: 'Original owned fixture.', executionLocation: 'local',
     messages: [], files: [], skills: [], channels: {}, memory: { profile: '', journal: [] } };
 }
-assert.equal(new Store(profile).save({ bots: [fixture(primaryId, 'AdvancedBrain'), fixture(workerId, 'AdvancedWorker')],
+const agentFixture = fixture('advanced_agent', 'OwnedAgentBot');
+agentFixture.agent = { id: 'owned-cli', name: 'Owned CLI fixture', transport: 'cli', acpSupported: false };
+assert.equal(new Store(profile).save({ bots: [fixture(primaryId, 'AdvancedBrain'), fixture(workerId, 'AdvancedWorker'), agentFixture],
   activeId: workerId, primaryBotId: primaryId, configOpen: false, orgMinimal: false, view: 'chat',
   shared: { files: [], skills: [] } }).ok, true);
 
@@ -94,8 +96,9 @@ async function run() {
   check('Advanced settings starts collapsed while name, appearance and model stay reachable',
     await collapsed() && await page.locator('#cfg-name').isVisible() &&
     await page.locator('#inspector-appearance-toggle').isVisible() && await page.locator('#cfg-model').isVisible());
-  const advancedControls = ['#cfg-persona', '#cfg-harness', '#cfg-temp', '#cfg-tools-enabled', '#cfg-provider', '#cfg-execution-location', '#btn-del'];
+  const advancedControls = ['#cfg-persona', '#cfg-harness', '#cfg-temp', '#cfg-tools-enabled', '#inspector-connection', '#cfg-execution-location', '#btn-del'];
   check('Low-frequency controls exist behind the advanced entrance without being visible',
+    (await Promise.all(advancedControls.map(selector => page.locator(selector).count()))).every(count => count === 1) &&
     (await Promise.all(advancedControls.map(selector => page.locator(selector).isHidden()))).every(Boolean) &&
     await toggle().getAttribute('aria-controls') === 'inspector-advanced');
   await page.locator('#cfg-name').focus();
@@ -174,6 +177,18 @@ async function run() {
     await advanced().isVisible() && await toggle().getAttribute('aria-expanded') === 'true' &&
     await page.locator('#cfg-tools-enabled').isVisible() &&
     await page.locator('#cfg-tools-enabled').evaluate(element => element === document.activeElement) &&
+    await page.locator('#task-mask').isHidden());
+  await page.locator('#btn-more').click(); await page.locator('#btn-jarvis-toggle').click();
+  await selectBot(agentFixture.id); await openPanel();
+  await revealInspector(page, '#cfg-primary'); await page.locator('#cfg-primary').click();
+  await until(() => saved().primaryBotId === agentFixture.id, 'agent becomes fixture primary');
+  await page.locator('#btn-more').click(); await page.locator('#btn-jarvis-toggle').click();
+  if (await toggle().getAttribute('aria-expanded') === 'true') await toggle().click();
+  await page.locator('#btn-more').click(); await page.locator('#btn-task').click();
+  check('An Agent primary without API profiles reveals the connection section instead of a missing selector',
+    await page.locator('#cfg-provider').count() === 0 && await advanced().isVisible() &&
+    await page.locator('#inspector-connection > summary').isVisible() &&
+    await page.locator('#inspector-connection > summary').evaluate(element => element === document.activeElement) &&
     await page.locator('#task-mask').isHidden());
   const screens = await page.evaluate(() => window.grokbot.screenList());
   const tasks = await page.evaluate(() => window.grokbot.listTasks());

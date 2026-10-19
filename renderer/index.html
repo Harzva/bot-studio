@@ -2199,7 +2199,7 @@ function renderHeader(){
   if (jarvisTools) jarvisTools.addEventListener('click', function(){
     state.configOpen = true;
     renderAll();
-    var target = botHasAgent(activeBot()) ? $('#cfg-provider') : $('#cfg-tools-enabled');
+    var target = botHasAgent(activeBot()) ? ($('#cfg-provider') || $('#inspector-connection > summary')) : $('#cfg-tools-enabled');
     window.OpenBotInspector.reveal(target);
   });
   $('#btn-ctx').addEventListener('click', openContext);
@@ -2326,7 +2326,7 @@ function bindHintChips(){
       else if (el.dataset.action === 'api'){
         state.configOpen = true;
         renderAll();
-        var provider = $('#cfg-provider');
+        var provider = $('#cfg-provider') || $('#inspector-connection > summary');
         window.OpenBotInspector.reveal(provider);
       }
       else openSettings('model');
@@ -4230,7 +4230,7 @@ function openTaskModal(){
     setMoreMenu(false, false);
     state.configOpen = true;
     renderAll();
-    var target = botHasAgent(b) ? $('#cfg-provider') : $('#cfg-tools-enabled');
+    var target = botHasAgent(b) ? ($('#cfg-provider') || $('#inspector-connection > summary')) : $('#cfg-tools-enabled');
     window.OpenBotInspector.reveal(target);
     toast(botHasAgent(b) ? '当前只能对话规划；需配置 API 主脑后才能派单' : '当前只能对话规划；先在主 bot 设置里开启工具执行');
     return;

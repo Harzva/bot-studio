@@ -943,3 +943,10 @@ v22.22.3。两次被拦的启动不计作测试通过。
 - CX Luna对照当前原生Inspector，源码实际Electron亮/暗1440和浅色1024的基础/高级截图保持现有布局，无可见横向溢出/裁切/旧UI回退；静态截图不替代键盘/动画。机械detector已按技能执行一次，仅报旧index的常规h2→连接h4跳级warning，原始退出2/输出留档；本次改动未增加该结构，不扩展成无关云连接重构。
 - 经实际行为与视觉审核，仅明确批准inspector.js（9bd94f83…）和settings.css（c5ac0d14…）两个保护文件摘要；其余33文件和inline-style摘要不变。基线ID为openbot-native-ui-20261019-advanced-settings，保护摘要58611f16…。uiSourceCommit=96348b3表示本次干净开发起点，不声称该提交已包含新控件；完整交付以最终sourceSha和实际包为准。安装基线SHA2433c187与冻结内核b421d7f来源保留，未跳过或弱化守卫。
 - 新增test:bot-settings-advanced；package与cloud资源镜像同步，依赖/锁/版本不变。旧helper和调用工具/生成参数的测试改走真实高级入口，未force click或改DOM绕导航；付费live及其他旧套件未因此宣称复测。DESIGN/quiet-ui/mainline/CHANGELOG已更新。下一步从本源码固定提交独立构建并做实际包验收，不用源码截图冒充包效果；不替换运行安装App、不改用户home/生产Node/微信、不推GitHub。
+
+
+### BOT-SETTINGS-ADVANCED：首次API配置引导补齐
+
+- 首轮实际包release、原生UI24及工作区22通过。根增强高级控件存在性断言后发现fixture未配置profiles时根本不渲染cfg-provider，打包测试1项后失败；这是断言错误，按真实存在的连接section改验，原18/18通过，失败原件保留。
+- 此检查也暴露Agent主脑的首次API配置引导会找不到selector。三处API引导改用selector或连接summary的可见目标，再走统一reveal；不是添加假API配置。新增真实Agent夹具，实际UI设主Bot、贾维斯派单引导验证不执行任务，源码19/19通过。
+- 此小修改变index功能接线，inspector/styles受审摘要未变，守卫仍保护同一UI；重新冻结源码、独立输出r2实际包，不覆盖初轮候选或假称初轮已包含修复。最终验收以r2回执为准。
