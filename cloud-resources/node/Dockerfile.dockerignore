@@ -1,6 +1,8 @@
 **
 !package.json
 !package-lock.json
+!vendor/
+!vendor/**
 !LICENSE
 !THIRD_PARTY_LICENSES.txt
 !src/

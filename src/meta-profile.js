@@ -213,7 +213,7 @@ function exportProfile(state, configData, opts = {}) {
       color: own(raw, 'color') ? raw.color : '', persona: own(raw, 'persona') ? raw.persona : '',
       model: own(raw, 'model') ? raw.model : '',
       providerId: raw.providerId === undefined || raw.providerId === '' ? defaultProfile() : requireProfile(raw.providerId),
-      harness: raw.harness || opts.defaultHarness || 'pi', temperature: own(raw, 'temperature') ? raw.temperature : 0.7,
+      harness: raw.harness || opts.defaultHarness || 'dsh', temperature: own(raw, 'temperature') ? raw.temperature : 0.7,
       skills: sourceSkills(raw.skills, MAX_SKILLS), agent: raw.agent == null ? null : {
         id: raw.agent.id, name: own(raw.agent, 'name') ? raw.agent.name : '', transport: raw.agent.transport,
         ...(own(raw.agent, 'model') ? { model: raw.agent.model } : {}) },
@@ -294,7 +294,7 @@ function planImport(profile, currentState, currentConfigData, opts = {}) {
       state.bots.push(imported); report.added.push({ sourceId: value.id, id: mapped, name: imported.name });
       if (value.bindingHint) report.bindingHints.push({ sourceBotId: value.id, botId: mapped, ...clone(value.bindingHint), active: false });
       for (const channel of value.channels) if (!report.channelTypes.includes(channel)) report.channelTypes.push(channel);
-      if (value.harness && !report.harnessesRequired.some(item => item.id === value.harness)) report.harnessesRequired.push({ id: value.harness, known: ['pi', 'legacy'].includes(value.harness) });
+      if (value.harness && !report.harnessesRequired.some(item => item.id === value.harness)) report.harnessesRequired.push({ id: value.harness, known: ['dsh', 'pi', 'legacy'].includes(value.harness) });
       if (value.agent && !report.agentsRequired.some(item => item.id === value.agent.id && item.transport === value.agent.transport)) report.agentsRequired.push({ id: value.agent.id, transport: value.agent.transport });
     }
     if (profile.bots.some(value => value.agentWorkspaceProfile)) {

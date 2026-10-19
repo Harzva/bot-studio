@@ -714,6 +714,119 @@ function invalidArgs(tool, args) {
   return '';
 }
 
+const EXTRA_SCHEMA_KEYS = new Set(['type', 'title', 'description', 'default', 'examples', 'properties', 'required', 'additionalProperties',
+  'items', 'minItems', 'maxItems', 'uniqueItems', 'minProperties', 'maxProperties', 'enum', 'const', 'minimum', 'maximum',
+  'exclusiveMinimum', 'exclusiveMaximum', 'minLength', 'maxLength', 'pattern', 'anyOf', 'oneOf', 'allOf']);
+const EXTRA_SCHEMA_TYPES = new Set(['object', 'array', 'string', 'number', 'integer', 'boolean', 'null']);
+
+function extraToolFailure(message) { return failure('扩展工具配置无效：' + message, 'INVALID_EXTRA_TOOLS'); }
+
+/** Accept a finite JSON-schema subset; unsupported constraints fail instead of being ignored. */
+function validateExtraSchema(schema, depth = 0) {
+  if (!schema || typeof schema !== 'object' || Array.isArray(schema) || depth > 8) throw extraToolFailure('参数 schema 必须是有界对象');
+  if (Object.keys(schema).some(key => !EXTRA_SCHEMA_KEYS.has(key))) throw extraToolFailure('含有尚不支持的参数约束');
+  const types = schema.type === undefined ? [] : Array.isArray(schema.type) ? schema.type : [schema.type];
+  if (types.some(type => !EXTRA_SCHEMA_TYPES.has(type)) || (Array.isArray(schema.type) && !types.length)) throw extraToolFailure('参数类型无效');
+  for (const key of ['title', 'description', 'pattern']) if (schema[key] !== undefined && typeof schema[key] !== 'string') throw extraToolFailure(key + ' 必须是文字');
+  if (schema.pattern !== undefined) {
+    if (schema.pattern.length > 256) throw extraToolFailure('pattern 太长');
+    try { new RegExp(schema.pattern); } catch (_) { throw extraToolFailure('pattern 无效'); }
+  }
+  for (const key of ['minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum']) {
+    if (schema[key] !== undefined && !Number.isFinite(schema[key])) throw extraToolFailure(key + ' 必须是有限数字');
+  }
+  for (const key of ['minLength', 'maxLength', 'minItems', 'maxItems', 'minProperties', 'maxProperties']) {
+    if (schema[key] !== undefined && (!Number.isInteger(schema[key]) || schema[key] < 0)) throw extraToolFailure(key + ' 必须是非负整数');
+  }
+  if (schema.uniqueItems !== undefined && typeof schema.uniqueItems !== 'boolean') throw extraToolFailure('uniqueItems 必须是布尔值');
+  if (schema.properties !== undefined) {
+    if (!schema.properties || typeof schema.properties !== 'object' || Array.isArray(schema.properties)) throw extraToolFailure('properties 必须是对象');
+    for (const child of Object.values(schema.properties)) validateExtraSchema(child, depth + 1);
+  }
+  if (schema.required !== undefined && (!Array.isArray(schema.required) || schema.required.some(key => typeof key !== 'string') || new Set(schema.required).size !== schema.required.length)) {
+    throw extraToolFailure('required 必须是无重复的属性名列表');
+  }
+  if (schema.additionalProperties !== undefined && typeof schema.additionalProperties !== 'boolean') validateExtraSchema(schema.additionalProperties, depth + 1);
+  if (schema.items !== undefined) validateExtraSchema(schema.items, depth + 1);
+  if (schema.enum !== undefined && (!Array.isArray(schema.enum) || !schema.enum.length)) throw extraToolFailure('enum 必须是非空列表');
+  for (const key of ['anyOf', 'oneOf', 'allOf']) {
+    if (schema[key] !== undefined) {
+      if (!Array.isArray(schema[key]) || !schema[key].length || schema[key].length > 16) throw extraToolFailure(key + ' 必须是有界 schema 列表');
+      for (const child of schema[key]) validateExtraSchema(child, depth + 1);
+    }
+  }
+}
+
+function invalidExtraValue(schema, value, label = '参数', depth = 0) {
+  if (depth > 20) return label + ' 层数过深';
+  const matches = type => type === 'null' ? value === null : type === 'array' ? Array.isArray(value)
+    : type === 'object' ? value !== null && typeof value === 'object' && !Array.isArray(value)
+      : type === 'integer' ? Number.isInteger(value) : type === 'number' ? typeof value === 'number' && Number.isFinite(value) : typeof value === type;
+  const types = schema.type === undefined ? [] : Array.isArray(schema.type) ? schema.type : [schema.type];
+  if (types.length && !types.some(matches)) return label + ' 类型不符';
+  if (schema.enum && !schema.enum.some(item => canonical(item) === canonical(value))) return label + ' 不在允许范围内';
+  if (Object.hasOwn(schema, 'const') && canonical(schema.const) !== canonical(value)) return label + ' 不符合固定值';
+  for (const key of ['anyOf', 'oneOf', 'allOf']) if (schema[key]) {
+    const accepted = schema[key].filter(child => !invalidExtraValue(child, value, label, depth + 1)).length;
+    if ((key === 'anyOf' && !accepted) || (key === 'oneOf' && accepted !== 1) || (key === 'allOf' && accepted !== schema[key].length)) return label + ' 不符合 ' + key;
+  }
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value) || (schema.minimum !== undefined && value < schema.minimum) || (schema.maximum !== undefined && value > schema.maximum)
+      || (schema.exclusiveMinimum !== undefined && value <= schema.exclusiveMinimum) || (schema.exclusiveMaximum !== undefined && value >= schema.exclusiveMaximum)) return label + ' 超出允许范围';
+  }
+  if (typeof value === 'string') {
+    if (value.length > (schema.maxLength ?? 65536) || value.length < (schema.minLength ?? 0) || (schema.pattern !== undefined && !new RegExp(schema.pattern).test(value))) return label + ' 格式或长度不符';
+  }
+  if (Array.isArray(value)) {
+    if (value.length < (schema.minItems ?? 0) || value.length > (schema.maxItems ?? 65536)) return label + ' 数量不符';
+    if (schema.uniqueItems && new Set(value.map(canonical)).size !== value.length) return label + ' 含有重复项';
+    if (schema.items) for (let index = 0; index < value.length; index++) {
+      const issue = invalidExtraValue(schema.items, value[index], label + '[' + index + ']', depth + 1);
+      if (issue) return issue;
+    }
+  } else if (value && typeof value === 'object') {
+    const keys = Object.keys(value);
+    if (keys.length < (schema.minProperties ?? 0) || keys.length > (schema.maxProperties ?? 65536)) return label + ' 属性数量不符';
+    if ((schema.required || []).some(key => !Object.hasOwn(value, key))) return label + ' 缺少必填属性';
+    for (const key of keys) {
+      const child = Object.hasOwn(schema.properties || {}, key) ? schema.properties[key] : schema.additionalProperties;
+      if (child === false) return label + ' 不允许的属性：' + key;
+      if (child && typeof child === 'object') {
+        const issue = invalidExtraValue(child, value[key], label + '.' + key, depth + 1);
+        if (issue) return issue;
+      }
+    }
+  }
+  return '';
+}
+
+function localExtraTools(value) {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > 128) throw extraToolFailure('extraTools 必须是有界列表');
+  const names = new Set(BY_NAME.keys());
+  return value.map(tool => {
+    if (!tool || typeof tool !== 'object' || !/^[a-z][a-z0-9_]{0,99}$/.test(tool.name) || ['constructor', 'prototype'].includes(tool.name)
+      || names.has(tool.name) || typeof tool.run !== 'function' || !Object.values(RISK).includes(tool.risk)
+      || typeof tool.title !== 'string' || !tool.title.trim() || tool.title.length > 160
+      || typeof tool.desc !== 'string' || tool.desc.length > 4000) throw extraToolFailure('工具名、风险、说明、执行器重复或无效');
+    names.add(tool.name);
+    let params;
+    try {
+      const text = JSON.stringify(tool.params, (_key, item) => {
+        if (typeof item === 'function' || typeof item === 'symbol' || typeof item === 'undefined' || (typeof item === 'number' && !Number.isFinite(item))) throw extraToolFailure('参数 schema 必须是 JSON');
+        return item;
+      });
+      if (!text || text.length > 65536) throw extraToolFailure('参数 schema 过大');
+      params = JSON.parse(text);
+    } catch (error) { if (error.code === 'INVALID_EXTRA_TOOLS') throw error; throw extraToolFailure('参数 schema 必须是 JSON'); }
+    validateExtraSchema(params);
+    if (params.type !== 'object') throw extraToolFailure('工具参数必须是 object schema');
+    const freeze = item => { if (item && typeof item === 'object') { for (const child of Object.values(item)) freeze(child); Object.freeze(item); } };
+    freeze(params);
+    return Object.freeze({ name: tool.name, title: tool.title, risk: tool.risk, desc: tool.desc, params, run: tool.run });
+  });
+}
+
 function canonical(value) {
   if (Array.isArray(value)) return '[' + value.map(canonical).join(',') + ']';
   if (value && typeof value === 'object') return '{' + Object.keys(value).sort().map((k) => JSON.stringify(k) + ':' + canonical(value[k])).join(',') + '}';
@@ -825,7 +938,10 @@ function createToolPolicy(opts) {
   const modelTimeoutMs = boundedNumber(o.modelTimeoutMs, LIMITS.modelTimeoutMs, 1, 600000);
   const approvalTimeoutMs = boundedNumber(o.approvalTimeoutMs, LIMITS.approvalTimeoutMs, 1, 600000);
   const allowed = Array.isArray(o.allowedTools) ? new Set(o.allowedTools.map(normalizeName)) : null;
-  const available = TOOLS.filter((tool) => !allowed || allowed.has(tool.name));
+  const extraTools = localExtraTools(o.extraTools);
+  const extraNames = new Set(extraTools.map(tool => tool.name));
+  const registry = new Map([...BY_NAME, ...extraTools.map(tool => [tool.name, tool])]);
+  const available = [...TOOLS, ...extraTools].filter((tool) => !allowed || allowed.has(tool.name));
   const availableNames = new Set(available.map((tool) => tool.name));
   const schemas = toolSchemas(available);
   const messages = (o.messages || []).slice();
@@ -889,12 +1005,12 @@ function createToolPolicy(opts) {
       // executes its remaining effects, even if the driver asks for them.
       if (stop !== 'done') return null;
       checkAbort(o.signal);
-      const callId = raw.id, name = normalizeName(raw.function.name), tool = getTool(name);
+      const callId = raw.id, name = normalizeName(raw.function.name), tool = registry.get(name);
       const parsed = parseArgs(raw.function.arguments), args = parsed.args;
       const screenInput = /^screen_(click|type|key|scroll)$/.test(name);
       rememberSecrets(args, secrets);
       if (name === 'screen_type' && typeof args.text === 'string') secrets.add(args.text);
-      const summary = summarizeCall(name, args);
+      const summary = extraNames.has(name) ? '正在调用 ' + oneLine(tool.title, 80) : summarizeCall(name, args);
       const sig = name + ':' + (parsed.ok ? canonical(args) : raw.function.arguments);
       emit({ type: 'call', id: callId, name, title: tool ? tool.title : name, risk: tool ? tool.risk : RISK.danger, args, summary });
       repeats = sig === lastSig ? repeats + 1 : 1;
@@ -915,7 +1031,7 @@ function createToolPolicy(opts) {
       else if (!availableNames.has(name)) outcome = { ok: false, error: '这个工具本轮未开放，不能执行。', code: 'TOOL_NOT_ALLOWED' };
       else if (!parsed.ok) outcome = { ok: false, error: '参数不是合法 JSON，请重新发一次这个调用', code: 'BAD_ARGS' };
       else {
-        const missing = missingRequired(tool, args), invalid = invalidArgs(tool, args);
+        const missing = missingRequired(tool, args), invalid = extraNames.has(name) ? invalidExtraValue(tool.params, args) : invalidArgs(tool, args);
         if (missing.length) outcome = { ok: false, error: '缺少必填参数：' + missing.join('、'), code: 'BAD_ARGS' };
         else if (invalid) outcome = { ok: false, error: invalid, code: 'BAD_ARGS' };
         else if (screenInput && screenInputs.has(args.botId)) {

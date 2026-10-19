@@ -124,6 +124,22 @@ async function run() {
     await collapsed() && await toggle().evaluate(element => element === document.activeElement));
   await page.keyboard.press('Enter');
 
+  await revealInspector(page, '#cfg-harness');
+  check('Harness selector exposes DSH as default and Pi as an explicit auxiliary option',
+    await page.locator('#cfg-harness').inputValue() === '' &&
+    (await page.locator('#cfg-harness option[value=""]').innerText()).includes('DeepSeek Harness') &&
+    (await page.locator('#cfg-harness option[value="pi"]').innerText()).includes('辅助') &&
+    await page.locator('#cfg-harness option[value="dsh"]').count() === 1);
+  await page.locator('#cfg-harness').selectOption('pi');
+  await until(() => worker().harness === 'pi', 'explicit Pi selection');
+  await page.locator('#cfg-harness').selectOption('dsh');
+  await until(() => worker().harness === 'dsh', 'explicit DSH selection');
+  check('Explicit Pi and DSH choices persist only to the selected BOT',
+    worker().harness === 'dsh' && !saved().bots.find(bot => bot.id === primaryId).harness);
+  await shot('dsh-core-selector');
+  await page.locator('#cfg-harness').selectOption('');
+  await until(() => worker().harness === '', 'return to DSH application default');
+
   await page.locator('#cfg-persona').fill('用简洁中文回答，保留验收约定。');
   await revealInspector(page, '#cfg-temp');
   await page.locator('#cfg-temp').focus(); await page.keyboard.press('ArrowLeft');

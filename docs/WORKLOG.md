@@ -1177,6 +1177,53 @@ BOT-INTERACTION首轮真实UI发现avatar组件尺寸白名单会把peer/task-pe
 
 META-PROFILE冻结前：最终串行 npm test 核心941/941 + 额外39/39通过，原两项失败断言未改；先前失败原件保留。最终77专项、Node生命周期26、UI守卫19/68通过。真实源码13/13，三次隔离App正常退出，源SHA07967d738ad03592b45ee7a945b0a7251f6daee160965b61394b135dc2fd81bb；4个预期封闭IPC错误单列，非预期renderer错误/HTTP请求0。原生选择文件/确认/Finder响应为显式自动夹具，忙碌测试为一个TaskBoard只读队列夹具；没有声称人手点了原生弹窗。四状态Luna视觉通过0阻碍；本次未改CSS/inline/图标基线。后续同源码实际包再验与安装另记。
 
+
+## META-PROFILE 0.9.9 最终交付（2026-10-20）
+
+- 产品提交 fe1ad9fbc4e54e7a6630a42047266d2e4724b6f4，源码SHA 07967d738ad03592b45ee7a945b0a7251f6daee160965b61394b135dc2fd81bb；canonical已同路径覆盖0.9.9/builtAt 2026-10-19T17:48:47.097Z，ASAR字节 59841abc6c0067736ec7a5985d8ed0f383c33e7a76880c1da59b641a27311d2b。原生AX观察v0.9.9和canonical URL，普通PID20960/PPID1/无args或debug；不能按版本号猜来源。
+- 实际最终包13/13、源码13/13，均相同07967d源码；源码/包各4图及实际安装设置页Luna复核，0阻碍。预期恢复封闭IPC错误4项单列，非预期renderer错误/HTTP请求0。App三次隔离重启正常退出，测试临时homes清理。原生确认/选择文件/Finder回应为显式自动夹具，忙碌场景为TaskBoard只读fixture，不宣称手动弹窗/真实执行器实测。
+- 最终核心941+额外39串行通过、专项77、Node生命周期26、guard19/68；release真实源码/88生产依赖/签名/DMG通过。此前失败保留原件：vm依赖补充；并行轮既有fetch/进程时序失败，原断言不变的完整串行重验通过。没有用减少断言换通过。
+- 完整双home备份 /Users/mac/Library/Application Support/OpenBot Backups/20261020015229，75/53文件manifest验证。旧0.9.8 App ZIP保留且ZIP内ASAR与旧bundle逐hash一致；实际默认运行通过后才清自身rollbackbundle。初次快捷键仅关窗口，installer在preflight拒绝；后续原生菜单正常Quit且ps0再替换，没有强杀。没有另装版本名App。
+- 实际默认5Bot/8消息、所有原身份/模型/Harness/权限/记忆/文件/偏好及凭据字节保留；迁移两按钮可达、设置关闭回原焦点，工作区/24应用目录仍可用，0renderer错误，未触发真实模型/任务。独立终审19/19，160源码与12250依赖逐hash，唯一正式App/有效LS/正常主进程、extra有效入口0；WorkBuddy的两个N/Electron测试进程未碰。
+- DMG /Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261020-meta-profile/final-artifacts/OpenBot-0.9.9-fe1ad9f-arm64.dmg，SHA 93b089e12438614443e7a51bd71055c28b750c5146f059e54342323c9efd6f0c；ad-hoc未公证本地预览。未推公有GitHub、未部署生产Node/Hub/微信/Android，版本不代表公开Releases。内部日志/回执/备份不得进公有树。
+- 桌面后续入口改为本树native-meta-profile/codex/0.9.9-meta-profile。N文件浏览WIP原负责人保留；DSH-core与desktop-pins推广前须先合本轮提交历史再验组合，保留迁移入口/格式与0.9.8方向UI。DSH新增profile/工作台字段需显式安全迁移适配，本轮不声称迁移尚未集成字段。
+- 完整合并回执meta-profile-verification.json；原件 /Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261020-meta-profile。本轮root/schema/transaction/test/explorer/Luna文件所有权全部释放；没有覆盖其他Agent工作。
+
+
+## 2026-10-20：自托管账号连接与授权方向（研究/设计）
+
+- 用户提出自有服务器可以提供AgentKey/Composio式账号信息保存。已核官方AgentKey安全/仓库与Composio认证/连接/托管文档，并由独立explorer只读核查当前KeyStore/Node接口。产品方向与最小范围记录在account-connections-plan.md，状态是设计，不是已上线功能。
+- 选择复用现有Node+KeyStore+应用连接入口；参考AgentKey的申请/批准/撤销和Composio的OAuth生命周期/服务端代调用。明确AgentKey当前会向Agent发明文凭据；Composio Cloud保管第三方凭据，自有OAuth app不改变该边界，官方自托管列为企业安排。本轮未复制第三方源码/安装依赖。
+- 现有keys网关加密存储/按凭据名allowlist可复用，但值接口返回明文、未绑定真实Bot/owner/action、无通用OAuth/刷新/持久审计；模型和Telegram凭据仍独立私有明文，浏览器分区会话另算。只读代码检查发现remove/removeAgent未检查持久化成功，读取恢复提示也需接入阻断；正式承载账号前先做故障注入修复，不声称本轮已修或部署。
+- 下一实现顺序：可靠撤销/恢复及一个API连接 → 一个提供商完整OAuth → 可信身份下按Bot/动作授权与代理 → 复用应用页/MCP。第一版单拥有者自托管，不扩成完整多租户平台；主脑分配已有授权，用户完成第三方授权。Meta Profile继续不带凭据，未来连接引用不等于权限恢复。
+- 本轮只新增方案与日志；0.9.9运行源码/安装/用户资料/权限/生产Node未改，无版本预约，不占DSH/agent-workspace/desktop-pins的并行所有权。未读取真实凭据、未做真实第三方授权、未推送GitHub。所有权释放。
+
+
+## 2026-10-20：DSH-CORE 0.10.0 源码冻结
+
+从已安装0.9.8原生UI的9c75ed6继续，五个窄底座适配提交加本轮主内核接入；默认API Bot使用DSH0.2.1-rc.2/runtime0.6.0，Pi保留为显式辅助选项，未知内核或DSH失败不自动换执行器。每Bot在实际userData/home下独立profile/HOME/DSH_HOME/workspace/运行锁，宿主覆盖请求携带的模块/目录/Node/插件catalog。普通流式聊天、工具、健康、委派、Node、外部入口和渠道均接线；无工具路径没有增加权限。新Bot跟随默认，不继承父Bot的Pi选择。
+
+原生高级设置复用执行内核下拉框，只改选项与说明。68项UI资源与inline保护摘要faccfd681d116d37e120406a6e9abe207a14ba2e70359769f92ec625a66cf1a6保持；源码高级设置与真实原生聊天9项验证通过，Luna源界面复核通过。生产runtime归档固定随vendor/lockfile/云源码/Docker携带，全部依赖物理解包；macArm64固定兼容Node22.23.3，二进制等于官方归档。原SDK仍负责真实子进程/传输/取消，内部process descriptor升级时需复核。
+
+核心941/941及额外39通过；本轮相关91、底座127、云安装6通过。独立复核发现最后profile写入期间取消仍可能启动插件，已加启动前取消检查；真实插件启动marker不产生、模型0调用且锁释放的回归通过。初轮核心3项失败来自旧测试缝调用beforeModel及旧子Bot继承Pi期望；保留同模型/凭据/HTTP断言并适配无工具入口和新默认后全量通过。
+
+实际打包/运行/安装另看私有交付回执，源码冻结不代替安装证明。Android/Hub/其他右栏WIP、Meta Profile、桌面Pin候选均未覆盖；未推公有GitHub或部署生产服务。
+
+最终候选第一次打包在共享electron-packager临时目录出现文件ENOENT；生产快照与依赖本身完整。已从当前安装的Packager主实现核实ensureTempDir会在启动时递归清空共同base，独立任务并行构建可互相删除stage。build-mac因此每次创建自己的mktemp根，通过该进程TMPDIR隔离Packager；不删除任何其他任务目录，runtime/vendor/源指纹保持。失败日志保留，另建最终包验证。
+
+已实际调用当前20.3.0 CLI parser复核：--tmpdir=路径被其boolean声明解析为false，不能按文档类型推断；最终用TMPDIR=独立根且保留默认tmpdir=true，baseTempDir实际指向该根/electron-packager。OUT、DMG stage及临时镜像文件也统一使用mktemp唯一nonce，消除秒级名称碰撞。先前CLI形式的候选保留为中间证据，最终按正确配置另构建。
+
+真实包Electron/兼容Node/双Bot/取消检查已通过，但原生IPC验收在来源断言明确拒绝：DSH生产依赖有66977文件，build-info为10562663字节，超过旧8MiB运行信息读取上限，导致来源null。仅把仍有限的上限调为16MiB，保留来源摘要/版本/schema/路径/符号链接检查；真实规模67000文件清单的有效来源与超16MiB拒绝回归通过。runtime-info12及Node/remote/renderer identity18通过。旧无来源候选不安装，最终包按此修正和正确独立TMPDIR重新构建。
+
+
+## DSH-CORE integrated with installed Meta Profile 0.9.9
+
+Pre-install audit found canonical had advanced to 0.9.9/source07967d738ad03592b45ee7a945b0a7251f6daee160965b61394b135dc2fd81bb. Earlier0.9.8 candidates remain unpromoted. Preserved codex/dsh-core-pre-meta and rebased the eight narrow DSH commits onto4fdc4f25d45a9c9f629d467cb03bebc79721bf09, retainingfe1ad9f product/recovery history and excluding the other owner's uncommitted account-connection document. Versions0.10.0 and both logs resolved; main/index merged cleanly and an independent explorer verified recovery precedes DSH/Store/channels and all execution/write guards survive.
+
+Meta v1 now recognizes/defaults DSH, preserving explicitPi. Import reserves every valid retained home/dsh identity, including file/link entries, and rejects unsafe roots. Export checks every Bot's existing DSH descriptor before writing in both desktop and Node; custom or unverifiable plugins/capabilities/workbench/specialization, including retained profiles of Pi Bots, explicitly refuse export. v1 carries driver selection only and does not claim full Harness migration. Serializer24, host10, real orphan-importDSH1, CLI14, transaction38 pass; the actual imported brain-2 uses a fresh environment and one controlled model callback while the old orphan tree remains byte-identical. All native/Meta/runtime Bot IDs agree at1..80ASCIIcharacters.
+
+Native DSH E2E additionally checks safe default export, unsupported workbench refusal, its visible explanation and inactivePi profile protection. CurrentUI68/inline baseline is retained. Finalcombinedsource/App/Meta/release/install acceptance is recorded separately; no public push or production deploy.
+
 ## 2026-10-20：AGENT-WORKSPACE 原生完整接入
 
 用户要求完成此前独立模块的实际产品接入。本轮从已安装0.9.9 Meta Profile fe1ad9f/source07967d在隔离native-agent-workspace继续；保留原生方向头像UI、配置迁移和现有Bot资料。模块放src/agent-workspace随原生source fingerprint/快照分发；直接复用当前agents.js，未引入外部依赖或复制CodexHost LGPL源码。
