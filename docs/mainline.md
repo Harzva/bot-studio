@@ -1,5 +1,21 @@
 # 原生 UI 与内核统一主线
 
+当前唯一正式安装为 **0.10.6 本地预览**：`/Users/mac/Applications/OpenBot.app`。开发树 `work/native-space-instances` / `codex/space-instances-native`，产品冻结 `851a479cc78b19f15ce91ad97f1009055dc79edc`；文档收尾不改变193项运行输入。source `a813c55f5360ecf7523ea840b0e16d031d1fb183a07792eb20bd993cda52a790`，ASAR `8d723f1c5593d51731184e4f1e0ec4b65b151db2965b8dbe85ce1c1773c5c848`，builtAt `2026-10-19T22:05:00.428Z`。运行源码摘要与ASAR字节摘要分别核验，不能用版本号替代。
+
+本轮增加全部/贾维斯/空间三种视图。空间模式只显示真实成员，内嵌既有分域群聊与私聊；同Bot跨空间复用ID，草稿、迟到回复、图返回及重启恢复保持范围。高级设置编辑角色、风格、技能、自定义标签；空间标签从成员关系派生，加入成员核对组织版本，新成员不继承旧群聊或记忆授权。长期Bot定义与task实例分离，本机API Pi/DSH无工具文字派单可真实并行、默认全局两个在途，聊天聚合显示任务和停止入口。共享CLI、浏览器、Node等继续原队列；空间执行仍是本机API无工具文字M0。用法见[空间模式与实例](space-mode-and-instances.md)，完整脱敏记录见[交付回执](space-instances-verification.json)。
+
+继承0.10.5组织图、智能体工作空间、组织记忆、Meta Profile与DSH。UI基线 `openbot-native-ui-20261020-space-instances`：76资源/1inline，保护SHA `7e1cf3091782754aabf4a7833ea27e05c32dd4d266ff193596bfdb9be1ead341`。descriptor的installedSourceSha256 `34df0f78…`是实际0.10.5审阅起点，不是本轮运行source。最终候选11图和安装后4图均为ship，无必须修复项。
+
+冻结source实际 `npm test` 分组941/45/48/48/8/21、UI基线测试27及守卫通过。最终候选原套件分别通过组织空间21、图20、智能体15、Meta13、空间/实例20、DSH13，兼容Node22.23.3物理SDK加载另1项；各组覆盖有交集，不累计成独立功能总数。候选16次App真实正常exit0/null，无强清理；Node单独正常退出。自有临时资料及回环夹具没有付费模型调用。源码probe7的20项绑定pre-baseline `e1fd3216…`，最终候选20项另绑定 `a813c55f…`；较早Meta/Node/集成等日志保留原范围，不回填最终摘要。
+
+release和只读DMG核193源码输入、620包/66977生产文件、物理解包SDK/Node、签名及最终DMG，并正常卸载。旧App原生正常退出、核精确PID消失、完整备份双home与旧ZIP后才同路径覆盖；首次只关窗PID仍在时安装准确拒绝，无强杀。原5Bot全对象、8消息、偏好及凭据字节保持；5安装/0绑定，未初始化组织、发任务、查询额度或onboard。dsh/org-workspaces原不存在仍无，agent-workspace原3条目保持。验证进程正常0/null后原生普通启动AX实见v0.10.6/canonical URL，PID52726/parent1/exact无参数无debug为本次观测，独立安装终审24/24通过。
+
+最终DMG `OpenBot-0.10.6-851a479-arm64.dmg`，SHA `90fa8a7cfb536dc6111e43588843482b02139647050c9cff9b575ee81d02c2c4`；绝对本地路径及回执摘要见[交付回执](space-instances-verification.json)。首DMG检查因release回执尚未完成，在挂载前拒绝；源码早期probe与安装退出首观测均保留。只清理已验证的本轮owned build snapshot/stage，其他备份和产物未动。
+
+当前仅本地ad-hoc预览，未公证、推GitHub、创建新tag、更新公开下载或部署生产。空间内CLI/Node/Computer Use、自动委派/学习、完整组织迁移与统计仍待后续。后续先读共享CURRENT/协调日志并核HEAD/WIP；保留其他Android/Hub/右栏及原树并行工作，不整树覆盖renderer。下文“当前”仅指各历史轮次。
+
+## 历史0.10.5组织图交付
+
 当前唯一正式安装为 **0.10.5 本地预览**：`/Users/mac/Applications/OpenBot.app`。开发树 `work/native-org-chart` / `codex/org-chart-native`，产品冻结 `2b0e9c084033a622382f3b4e966246021df5db20`；后续交付文档不改变运行输入。source `34df0f789da624ab3f0b0cb07345738b4b56d2a47bdd3a99be3b9f756c98fc25`，ASAR `441fd1424576d8e6fa10cc9aa86e11b06809bad38786593826db717d239ee2fc`，builtAt `2026-10-19T21:01:23.165Z`。
 
 聊天顶部「更多 → 组织架构」展示真实主脑、空间负责人和成员头像节点，也可在设置 → 数据与同步 → 工作空间切换组织图。静态组织关系支持折叠与同Bot跨空间关联，详情可进入原有范围对话。继承0.10.4智能体工作空间、组织M0、Meta Profile与DSH，不改右栏/矩阵/已有动态任务图。用法与边界见[组织图](org-chart.md)，源、实际包、默认资料与独立终审见[交付回执](org-chart-verification.json)。

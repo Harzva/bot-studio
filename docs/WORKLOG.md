@@ -1,12 +1,19 @@
 # OpenBot 开发与交接日志
 
-## 2026-10-20 — SPACE-INSTANCES 0.10.6 开发中
+## 2026-10-20 — SPACE-INSTANCES 0.10.6 本地预览交付
 
 - 从正式0.10.5文档HEAD `b11bea1` 新建 `codex/space-instances-native` / `work/native-space-instances`，开工只读核实际source34df0f78/ASAR441fd142/UI75；未替换renderer或并行WIP。
 - Bot长期身份与task execution instance分离；typed tags仅分类，space标签派生真实成员。新增桌面拥有者首次成员加入CAS接口；群聊view与model按一致完整受众过滤，新成员不继承历史。
-- 桌面TaskBoard opt-in Pi/DSH无工具文字独立lane、cwd与DSH合法独立Profile；缺省/CLI/browser/Node仍排他，取消未退出占资源、重启不重放。执行slice独立10项与兼容回归通过；完整回执待UI和真实包验收收敛后记录。
-- Luna独占窄renderer模式/inline scope/高级标签/聚合任务；root后端/持久化/迁移；独立worker实际Electron E2E。精确所有权与交接见共享 `OPENBOT-COORDINATION.md`。正式安装仍0.10.5；未占安装窗口、未动默认资料/生产/Android/Hub/外部账号。
-- 用法与支持边界：[空间模式与实例](space-mode-and-instances.md)。本条为开发进度，不代表0.10.6已安装或公开发布。
+- 桌面TaskBoard的本机API Pi/DSH无工具文字实例使用独立lane、cwd与DSH合法独立Profile，默认全局最多两个在途；CLI/browser/Node等共享资源仍排他，取消未退出占资源、重启interrupted不重放。空间执行仍为本机API文字M0，无新空间Computer Use/自动派单。
+- Luna负责窄renderer模式、inline scope、高级标签与聚合状态；root负责内核、守卫和实际安装；独立worker负责实际Electron E2E和公开回执。所有权及后续交接见共享 `OPENBOT-COORDINATION.md`；Android、Hub、右栏及其他原树WIP未覆盖。
+- 产品冻结 `851a479cc78b19f15ce91ad97f1009055dc79edc`；193输入source `a813c55f5360ecf7523ea840b0e16d031d1fb183a07792eb20bd993cda52a790`，实际ASAR `8d723f1c5593d51731184e4f1e0ec4b65b151db2965b8dbe85ce1c1773c5c848`，builtAt `2026-10-19T22:05:00.428Z`。UI76/1inline、保护SHA `7e1cf3091782754aabf4a7833ea27e05c32dd4d266ff193596bfdb9be1ead341`。
+- 最终冻结npm分组941/45/48/48/8/21、UI27与基线守卫通过。实际候选分别通过组织21/图20/智能体15/Meta13/空间实例20/DSH13，Node22.23.3物理SDK加载另1项；组间覆盖有交集不相加。候选16次App真实正常0/null，源/ASAR/脚本首尾不变；只用独立临时home、CLI协议夹具与回环模型。probe7的20项和11图绑定pre-baseline e1fd3216，最终候选20项和11图另绑定a813，不混用。
+- 首probe1至4暴露全局文件标签、all返回残留inline、失效空间表单及零空间菜单问题；修后probe5/6通过各自旧摘要，fresh视觉再发现模式toast残留，probe7及时语义断言与新图确认修复。所有原件保留，未forceclick或降低断言。早期Meta/Node与集成日志仍按原范围；集成首轮缺可选SDK的2失败保留，复用同锁126包后50/50通过，生产闭包未变。
+- 构建、ad-hoc deep strict签名、只读挂载DMG和193源码/620包/66977生产文件闭包通过并正常卸载。首DMG核验过早在挂载前拒绝；只在核验后清本轮owned snapshot与dmg-stage，没有清其他产物或备份。
+- 已在 `/Users/mac/Applications/OpenBot.app` 同路径安装0.10.6。首次原生退出只关窗、PID未消失，installer拒绝覆盖；之后原生正常退出、核精确PID消失再完整备份双home与旧App ZIP并安装，无强杀。保留原5Bot全对象、8消息、偏好、凭据；默认5安装/0绑定，未创建组织/任务、调用模型、接入CLI或刷新额度。dsh/org-workspaces仍不存在，agent-workspace原3条目不变。
+- 实际资料验证正常0/null后，另以原生普通启动核v0.10.6与canonical URL，PID52726/parent1/exact无参数无debug为本轮观测。候选11图、安装后4图均ship，无materialfix；独立只读安装终审24/24通过，唯一正式App/有效注册/主进程、完整备份、旧ZIP和三私有树已核。
+- 最终DMG `OpenBot-0.10.6-851a479-arm64.dmg`，SHA `90fa8a7cfb536dc6111e43588843482b02139647050c9cff9b575ee81d02c2c4`。仅本地预览、未公证/推GitHub/新tag/公开下载/生产更新。manifest完整保留旧0.10.5 current为历史项及原有历史对象。
+- 用法：[空间模式与实例](space-mode-and-instances.md)；脱敏结果与私有回执摘要：[交付回执](space-instances-verification.json)。原始截图、账号资料和备份只在仓库外；后续先核CURRENT、协调日志、实际App与HEAD/WIP再开工。
 
 
 本文件记录已实施的改动、验证和接手条件；协作分工见 [integration-coordination.md](integration-coordination.md)，产品定位见 [why-bot-engineering.md](why-bot-engineering.md)。不要用计划代替完成证据。
