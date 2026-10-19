@@ -1,6 +1,6 @@
 # 空间模式与 Bot 执行实例
 
-0.10.6 本地预览已在 `/Users/mac/Applications/OpenBot.app` 同路径安装，继承 0.10.5 原生主线。冻结产品提交 `851a479cc78b19f15ce91ad97f1009055dc79edc`；源码、实际包、安装与验证记录见[本轮回执](space-instances-verification.json)。未推送 GitHub、公开发布或公证；后续开发先核共享 `OPENBOT-CURRENT.md`、协调日志与实际 HEAD/WIP。
+0.10.7 本地预览已在 `/Users/mac/Applications/OpenBot.app` 同路径安装，继承 0.10.6 原生主线。冻结产品提交 `e83003d161b3de71d7bf81ea1ee5c794be2c4b60`；收尾修复与实际安装见[本轮回执](space-polish-verification.json)，0.10.6能力初次交付见[历史回执](space-instances-verification.json)。未推送 GitHub、公开发布或公证；后续开发先核共享 `OPENBOT-CURRENT.md`、协调日志与实际 HEAD/WIP。
 
 ## 三种日常视图
 
@@ -15,6 +15,8 @@
 ## 标签与成员关系
 
 高级设置中的分类标签包括角色、风格、技能和自定义；每个 Bot 最多 24 个，每个标签最多 40 字。它们用于描述和组织 Bot，不自动改变模型、权限或执行方式。
+
+尚未添加的标签文本与类型，在当前 App 会话内按 Bot 保留；删除已存标签、切换 Bot 或后台刷新不会清空。重复或满额时在输入下方说明原因，成功后才清空文本，保留所选类型。退出 App 不持久保存这份临时草稿。空间选择菜单按 Esc 后回到原先打开菜单的按钮。
 
 空间标签来自已保存的成员关系。加入空间需要通过桌面拥有者入口，由组织内核核对 Bot、空间和组织版本后提交；输入一个同名标签不会获得访问权限。首次加入后，空间模式、组织图和空间标签读取同一份成员关系。
 

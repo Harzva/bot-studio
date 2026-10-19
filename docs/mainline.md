@@ -1,5 +1,17 @@
 # 原生 UI 与内核统一主线
 
+当前唯一正式安装为 **0.10.7 本地预览**：`/Users/mac/Applications/OpenBot.app`。开发树 `work/native-space-polish` / `codex/space-polish-native`，产品冻结 `e83003d161b3de71d7bf81ea1ee5c794be2c4b60`；source `3462221f1bd6b29fb68fac1ff3adef2a34b83080018533ae3fc4569e0309ed25` /193输入，ASAR `5d4aec1bc14860a2d2fdc9d673f0464bef0863eba3acc5ba3e20626af6f85677`，builtAt `2026-10-19T22:49:15.991Z`。从实际0.10.6继续，保留原生 UI 与全部既有执行边界。
+
+本轮只收尾：标签草稿/类型按 Bot 保留，重复或满额明确反馈并保留输入；空间菜单 Esc 返回实际入口，补齐菜单图标；屏幕刷新不改动其他输入的焦点和选区。草稿不写入持久数据或导出。用法见[空间模式与实例](space-mode-and-instances.md)，准确分组、产物、安装和已知限制见[收尾回执](space-polish-verification.json)。
+
+UI `openbot-native-ui-20261020-space-polish`，76资源/1inline、保护SHA `021998231475a6cd0a62637fe9a591b9f22dd2b436bd78cdfc0410c279723ef9`；descriptor installedSource a813c55f 是实际0.10.6起点，不是当前运行摘要。最终npm分组941/45/48/48/8/21、UI27与实际包23/6/8分别通过，6次候选正常0/null；8次回环、2次synthetic通知不冒称真实外部任务。源18图/候选18图/安装与普通启动4图均ship，静态紧凑截图限制如实保留。
+
+完整源码/生产闭包、签名及只读DMG通过并正常卸载；同路径安装前正常退出和完整备份，保留原5Bot/8消息/偏好/凭据/三私有树。实际资料验证正常退出，原生普通启动实见v0.10.7与canonical URL，独立终审24/24。最终DMG `OpenBot-0.10.7-e83003d-arm64.dmg` / SHA `9a9b1b289db4f6a4c9466659b9a81b5e112da04b8c49f1fe23e2356d35408bce`；完整备份和绝对路径见回执。
+
+首打包磁盘不足、选区测试首失败和旧版首次退出仍有PID的原件保留；没有降低断言或强杀。已核旧0.10.5冗余候选为磁盘恢复回收，完整旧DMG/备份/源码/日志保留；当前0.10.6候选不动。仅本地ad-hoc预览，未公证/推GitHub/新tag/公开下载/生产部署。后续先读共享CURRENT/协调日志，核本树HEAD/WIP与真实App，保留其他并行工作。下文“当前”仅指历史轮次。
+
+## 历史0.10.6空间与实例交付
+
 当前唯一正式安装为 **0.10.6 本地预览**：`/Users/mac/Applications/OpenBot.app`。开发树 `work/native-space-instances` / `codex/space-instances-native`，产品冻结 `851a479cc78b19f15ce91ad97f1009055dc79edc`；文档收尾不改变193项运行输入。source `a813c55f5360ecf7523ea840b0e16d031d1fb183a07792eb20bd993cda52a790`，ASAR `8d723f1c5593d51731184e4f1e0ec4b65b151db2965b8dbe85ce1c1773c5c848`，builtAt `2026-10-19T22:05:00.428Z`。运行源码摘要与ASAR字节摘要分别核验，不能用版本号替代。
 
 本轮增加全部/贾维斯/空间三种视图。空间模式只显示真实成员，内嵌既有分域群聊与私聊；同Bot跨空间复用ID，草稿、迟到回复、图返回及重启恢复保持范围。高级设置编辑角色、风格、技能、自定义标签；空间标签从成员关系派生，加入成员核对组织版本，新成员不继承旧群聊或记忆授权。长期Bot定义与task实例分离，本机API Pi/DSH无工具文字派单可真实并行、默认全局两个在途，聊天聚合显示任务和停止入口。共享CLI、浏览器、Node等继续原队列；空间执行仍是本机API无工具文字M0。用法见[空间模式与实例](space-mode-and-instances.md)，完整脱敏记录见[交付回执](space-instances-verification.json)。

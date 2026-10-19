@@ -1,5 +1,18 @@
 # OpenBot 开发与交接日志
 
+## 2026-10-20 — SPACE-POLISH 0.10.7 收尾交付
+
+- 基于实际0.10.6/a7d614e原生主线新建 `work/native-space-polish` / `codex/space-polish-native`；未覆盖 Android、Hub、右栏或其他树 WIP。只优化现有功能。
+- 修复标签草稿/类型丢失、重复及满额时静默清空、空间菜单 Esc 焦点丢失；补齐文件夹图标与窄范围错误颜色。标签草稿只在当前 App 会话内按 Bot 保留，不入持久数据/Meta/模型。
+- 额外严格测试发现旧屏幕刷新会重写无关输入的选区方向；限定在被替换屏幕子树内恢复焦点，原断言未放宽。首失败及修后原件均保留。
+- 产品冻结 `e83003d161b3de71d7bf81ea1ee5c794be2c4b60`；source `3462221f1bd6b29fb68fac1ff3adef2a34b83080018533ae3fc4569e0309ed25` /193输入，ASAR `5d4aec1bc14860a2d2fdc9d673f0464bef0863eba3acc5ba3e20626af6f85677`。UI76/1inline，保护SHA `021998231475a6cd0a62637fe9a591b9f22dd2b436bd78cdfc0410c279723ef9`；descriptor installedSource 是上版审阅起点。
+- 冻结 npm 分组941/45/48/48/8/21、UI27通过。最终包23/strict6/detail8各过，6次 App 全部正常0/null，只有8次自有回环；2次 synthetic display IPC 不是真实任务。各组覆盖有交集，不累加。源18图、候选18图、实际默认/普通启动4图 ship，紧凑上限静态截图限制保留。
+- release、只读 DMG、193源码输入/620包/66977物理依赖、SDK/Node与签名通过且正常卸载。首打包 ENOSPC 原件保留，仅清本轮失败临时树和已核旧0.10.5冗余候选；旧完整DMG/备份/源码/日志及0.10.6候选保留。成功后只清本轮完成 snapshot/stage。
+- 正常退出旧版、确认精确PID消失、完整双home/旧App ZIP备份后在 `/Users/mac/Applications/OpenBot.app` 同路径安装。首次旧版 Quit 仅关窗，第二次正常退出才安装；未强杀，原因未确认，留待后续独立调查。
+- 原5Bot全对象、8消息、偏好、凭据与三私有树保留；5安装/0绑定，未发任务/模型、初始化组织、刷新额度或onboard。实际资料验证正常退出后另原生普通启动，AX实见v0.10.7/canonical URL，PID80426/parent1/无参数为本次观测；独立24/24终审通过。
+- 完整备份 `/Users/mac/Library/Application Support/OpenBot Backups/20261020070026-space-polish`；实际DMG `OpenBot-0.10.7-e83003d-arm64.dmg` / SHA `9a9b1b289db4f6a4c9466659b9a81b5e112da04b8c49f1fe23e2356d35408bce`。仅本地ad-hoc预览，未公证/推GitHub/新tag/公开下载/生产更新；旧manifest current及全部历史对象原样保留。
+- [脱敏验收](space-polish-verification.json)记录准确分组、早期失败与边界；原始资料只在仓库外。后续先核共享 CURRENT、协调日志、实际 App 与本树HEAD/WIP，不整树覆盖 renderer。
+
 ## 2026-10-20 — SPACE-INSTANCES 0.10.6 本地预览交付
 
 - 从正式0.10.5文档HEAD `b11bea1` 新建 `codex/space-instances-native` / `work/native-space-instances`，开工只读核实际source34df0f78/ASAR441fd142/UI75；未替换renderer或并行WIP。
