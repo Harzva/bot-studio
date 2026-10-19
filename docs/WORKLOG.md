@@ -1197,3 +1197,12 @@ META-PROFILE冻结前：最终串行 npm test 核心941/941 + 额外39/39通过�
 - 现有keys网关加密存储/按凭据名allowlist可复用，但值接口返回明文、未绑定真实Bot/owner/action、无通用OAuth/刷新/持久审计；模型和Telegram凭据仍独立私有明文，浏览器分区会话另算。只读代码检查发现remove/removeAgent未检查持久化成功，读取恢复提示也需接入阻断；正式承载账号前先做故障注入修复，不声称本轮已修或部署。
 - 下一实现顺序：可靠撤销/恢复及一个API连接 → 一个提供商完整OAuth → 可信身份下按Bot/动作授权与代理 → 复用应用页/MCP。第一版单拥有者自托管，不扩成完整多租户平台；主脑分配已有授权，用户完成第三方授权。Meta Profile继续不带凭据，未来连接引用不等于权限恢复。
 - 本轮只新增方案与日志；0.9.9运行源码/安装/用户资料/权限/生产Node未改，无版本预约，不占DSH/agent-workspace/desktop-pins的并行所有权。未读取真实凭据、未做真实第三方授权、未推送GitHub。所有权释放。
+
+
+## 2026-10-20：账号方案补充本地智能体/订阅绑定
+
+用户明确OpenBot本身可扫描本机框架，勾选后独立生成Bot，并绑定登录/订阅与配置上下文。已只读核对独立agent-workspace的integration/verification/manifest，并读原生接入会话的紧凑状态；不读取真实登录目录、不运行CLI、不修改该线WIP。account-connections-plan.md已纳入“智能体连接”和“应用连接”，复用现有扫描/桥接，账号服务不另造执行器。
+
+契约是宿主Bot.workspaceBinding:{workspaceId,botId,agentInstanceId}（内部botId与宿主BotID分开）；实例和scopeKey依赖源机运行器/配置上下文，不代表全局核验账户。多个Bot共享来源上下文额度，不复制/相加；同账号不同配置目录目前不能自动去重；仅Codex已有真实模型/思考强度/额度探测，其余未知不猜。新机迁移只能携带期望配置与来源提示，需重新发现/官方登录/显式绑定；不提取或导出原CLI凭据。
+
+后续交给原生agent-workspace接入负责人：在自己树显式扩展Meta Profile的安全workspace绑定引用，保留上下文隔离/可信宿主Bot映射与需重连状态，测试多Bot额度共源、导入不能串会话、原CLI账号变化不能静默fallback。目前独立31+桥接4不代表已安装0.9.9具备新批量界面；本轮仅文档对齐，不抢其main/preload/UI/执行所有权，不占版本、不构建/重装App或部署服务。原运行摘要07967d不变，所有权释放。
