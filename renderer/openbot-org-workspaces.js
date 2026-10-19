@@ -8,6 +8,7 @@
    * instead of being replaced with a demo conversation.
    */
   var bridge = null;
+  var onOpenBot = null;
   var initialized = false;
   var open = false;
   var lifeEpoch = 0;
@@ -27,6 +28,8 @@
   var sendBusy = Object.create(null);
   var activeRuns = Object.create(null);
   var memoryUi = { open:false, editor:null, access:null };
+  var view = 'chat';
+  var chartController = null;
   var dom = Object.create(null);
   var unsubscribe = null;
 
@@ -89,12 +92,12 @@
   }
   function normalizeState(value){
     value = value && typeof value === 'object' ? value : {};
-    var next = { revision:Number.isSafeInteger(value.revision) ? value.revision : 0, bots:[], spaces:[] };
+    var next = { revision:Number.isSafeInteger(value.revision) ? value.revision : 0, primaryBotId:idFor(value.primaryBotId), bots:[], spaces:[] };
     (Array.isArray(value.bots) ? value.bots : []).forEach(function(raw){
       if (!raw || typeof raw !== 'object' || !raw.id) return;
       var item = {
         id:idFor(raw.id), name:safeText(raw.name, raw.id), avatar:safeText(raw.avatar, 'orbit'),
-        color:safeColor(raw.color)
+        color:safeColor(raw.color), model:safeText(raw.model), harness:safeText(raw.harness)
       };
       if (raw.unsupportedReason) item.unsupportedReason = safeText(raw.unsupportedReason);
       if (next.bots.some(function(bot){ return bot.id === item.id; })) return;
@@ -199,6 +202,78 @@
     var bot = currentBot();
     return bot && bot.unsupportedReason ? bot.unsupportedReason : '';
   }
+  function syncViewSwitch(){
+    if (!dom.viewSwitch) return;
+    var buttons = dom.viewSwitch.querySelectorAll('[role="tab"]');
+    Array.prototype.forEach.call(buttons, function(button){
+      var active = button.dataset.view === view;
+      button.setAttribute('aria-selected', String(active));
+      button.tabIndex = active ? 0 : -1;
+    });
+  }
+  function destroyChart(){
+    if (chartController && typeof chartController.destroy === 'function') chartController.destroy();
+    chartController = null;
+  }
+  function openSpaceFromChart(target){
+    var space = target && spaceById(target.spaceId);
+    if (!space) return;
+    view = 'chat';
+    syncViewSwitch();
+    rememberComposer();
+    var botId = target.botId && space.memberBotIds.indexOf(idFor(target.botId)) >= 0 ? idFor(target.botId) : space.leaderBotId;
+    current = { spaceId:space.id, botId:botId, mode:target.mode === 'private' ? 'private' : 'group' };
+    pane = null;
+    viewEpoch++;
+    renderSpaces();
+    renderConversation(true);
+    loadCurrentView(lifeEpoch);
+  }
+  function openBotFromChart(botId){
+    var callback = onOpenBot;
+    closeDialog();
+    if (typeof callback === 'function') setTimeout(function(){ callback(idFor(botId)); }, 0);
+  }
+  function renderChartView(){
+    destroyChart();
+    var host = el('div','org-chart-host');
+    host.id = 'org-chart-host';
+    dom.main.appendChild(host);
+    if (model.error){
+      var unavailable=el('section','org-chart-service-unavailable');unavailable.id='org-chart-unavailable';unavailable.setAttribute('role','alert');
+      unavailable.appendChild(el('strong','', '组织图暂不可用'));
+      unavailable.appendChild(el('span','', model.error));
+      var retry=button('org-chart-retry','', '重试');retry.addEventListener('click',function(){loadState();});unavailable.appendChild(retry);host.appendChild(unavailable);return;
+    }
+    if (!root.OpenBotOrgChart || typeof root.OpenBotOrgChart.mount !== 'function'){
+      host.appendChild(el('p','org-workspaces-error','组织图模块未加载，请重新打开工作空间。'));
+      return;
+    }
+    chartController = root.OpenBotOrgChart.mount(host, {
+      snapshot:model,
+      onOpenSpace:openSpaceFromChart,
+      onOpenBot:openBotFromChart,
+      onRetry:function(){ loadState(); }
+    });
+  }
+  function setView(next){
+    var nextView = next === 'chart' ? 'chart' : 'chat';
+    if (view === nextView){
+      if (nextView === 'chart' && showCreate){ showCreate=false; renderMain(); }
+      syncViewSwitch();
+      return;
+    }
+    rememberComposer();
+    viewEpoch++;
+    // The chart is an explicit browsing view. Leaving a create form must not
+    // submit or mutate it; the existing createDraft remains intact so the
+    // user can return to the form from the New button.
+    if (nextView === 'chart') showCreate = false;
+    view = nextView;
+    syncViewSwitch();
+    renderMain();
+    if (view === 'chat' && current.spaceId) loadCurrentView(lifeEpoch);
+  }
   function createModal(){
     if (dom.overlay) return;
     var overlay = el('div'); overlay.id='org-workspaces-dialog'; overlay.hidden=true; overlay.setAttribute('aria-hidden','true');
@@ -208,8 +283,12 @@
     var title = el('h2','org-workspaces-title','工作空间'); title.id='org-workspaces-title';
     var subtitle = el('p','org-workspaces-subtitle','按空间组织 Bot 与群聊，记忆和会话由当前范围隔离。'); subtitle.id='org-workspaces-subtitle';
     heading.append(title,subtitle);
+    var viewSwitch = el('div','org-workspaces-view-switch'); viewSwitch.setAttribute('role','tablist'); viewSwitch.setAttribute('aria-label','工作空间视图');
+    var chatView = button('org-workspaces-view-chat','', '对话'); chatView.dataset.view='chat'; chatView.setAttribute('role','tab'); chatView.setAttribute('aria-selected','true'); chatView.addEventListener('click',function(){setView('chat');});
+    var chartView = button('org-workspaces-view-chart','', '组织图'); chartView.dataset.view='chart'; chartView.setAttribute('role','tab'); chartView.setAttribute('aria-selected','false'); chartView.addEventListener('click',function(){setView('chart');});
+    viewSwitch.append(chatView,chartView);
     var close = button('org-workspaces-close','org-workspaces-close','×'); close.setAttribute('aria-label','关闭工作空间'); close.title='关闭';
-    header.append(heading,close);
+    header.append(heading,viewSwitch,close);
     var status = el('p','org-workspaces-status'); status.id='org-workspaces-status'; status.setAttribute('role','status'); status.setAttribute('aria-live','polite');
     var layout = el('div','org-workspaces-layout');
     var aside = el('aside','org-workspaces-spaces'); aside.setAttribute('aria-label','空间列表');
@@ -222,7 +301,8 @@
     var main = el('main','org-workspaces-main'); main.id='org-workspaces-main';
     layout.append(aside,main);
     win.append(header,status,layout); overlay.appendChild(win); document.body.appendChild(overlay);
-    dom.overlay=overlay;dom.window=win;dom.status=status;dom.spaceList=spaceList;dom.main=main;dom.close=close;dom.newButton=newButton;
+    dom.overlay=overlay;dom.window=win;dom.status=status;dom.spaceList=spaceList;dom.main=main;dom.close=close;dom.newButton=newButton;dom.viewSwitch=viewSwitch;
+    syncViewSwitch();
     close.addEventListener('click',closeDialog);
     newButton.addEventListener('click',function(){ showCreate=true; renderMain(); focusCreateName(); });
     overlay.addEventListener('click',function(event){ if (event.target === overlay) closeDialog(); });
@@ -256,7 +336,12 @@
       id:active.id || '', member:active.dataset && active.dataset.createMember ? active.dataset.createMember : ''
     } : null;
     rememberComposer();
+    destroyChart();
     dom.main.replaceChildren();
+    if (view === 'chart' && !showCreate){
+      renderChartView();
+      return;
+    }
     if (showCreate || !model.spaces.length){
       renderCreatePanel();
       if (createFocus) setTimeout(function(){
@@ -412,7 +497,7 @@
     }).catch(function(error){setStatus('记忆更新失败：'+safeText(error && error.message,error),'error');});
   }
   function selectSpace(id){
-    var space=spaceById(id);if(!space)return;rememberComposer();current={spaceId:space.id,botId:space.leaderBotId,mode:'group'};pane=null;showCreate=false;viewEpoch++;renderSpaces();renderConversation(true);loadCurrentView(lifeEpoch);
+    var space=spaceById(id);if(!space)return;rememberComposer();view='chat';syncViewSwitch();current={spaceId:space.id,botId:space.leaderBotId,mode:'group'};pane=null;showCreate=false;viewEpoch++;renderSpaces();renderConversation(true);loadCurrentView(lifeEpoch);
   }
   function selectBot(id){
     var space=currentSpace();if(!space||space.memberBotIds.indexOf(id)<0)return;rememberComposer();current.botId=id;pane=null;viewEpoch++;renderSpaces();renderConversation(true);loadCurrentView(lifeEpoch);
@@ -426,22 +511,32 @@
     return apiCall('orgWorkspaceView',{spaceId:current.spaceId,botId:current.botId,mode:current.mode}).then(function(value){
       if(!open||ticket!==lifeEpoch||viewTicket!==viewEpoch)return value;
       pane=normalizeView(value);if(pane.spaceId)current.spaceId=pane.spaceId;if(pane.botId)current.botId=pane.botId;current.mode=pane.mode;
-      var run=pane.runs.filter(function(item){return item.status==='running';}).slice(-1)[0];if(run)activeRuns[key]=run.runId;else delete activeRuns[key];setStatus('');renderSpaces();renderConversation(false);return value;
-    }).catch(function(error){if(!open||ticket!==lifeEpoch||viewTicket!==viewEpoch)return;pane=null;setStatus('读取会话失败：'+safeText(error && error.message,error),'error');renderConversation(false);});
+      var run=pane.runs.filter(function(item){return item.status==='running';}).slice(-1)[0];if(run)activeRuns[key]=run.runId;else delete activeRuns[key];setStatus('');renderSpaces();if(view==='chat')renderConversation(false);else renderMain();return value;
+    }).catch(function(error){if(!open||ticket!==lifeEpoch||viewTicket!==viewEpoch)return;pane=null;setStatus('读取会话失败：'+safeText(error && error.message,error),'error');if(view==='chat')renderConversation(false);else renderMain();});
   }
   function loadState(){
     if(!open)return Promise.resolve();var ticket=lifeEpoch,stateTicket=++stateEpoch,hadSpaces=model.spaces.length>0;stateBusy=true;setStatus('正在读取工作空间…');
     return apiCall('orgWorkspaceState').then(function(value){
       if(!open||ticket!==lifeEpoch||stateTicket!==stateEpoch)return value;model=normalizeState(value);ensureCurrent();stateBusy=false;renderSpaces();
+      // An organization refresh can update the chart in place. The chart
+      // controller preserves selected identity, scroll and node focus; a full
+      // workspace render would unnecessarily discard that browsing context.
+      if(view==='chart'&&!showCreate&&chartController&&typeof chartController.update==='function'){
+        chartController.update(model);setStatus('');return value;
+      }
       // A service event can create the first space while the empty form is
       // still open. Move into that space automatically; keep the form open
       // only when the user deliberately pressed “新建” with existing spaces.
-      if(!model.spaces.length){showCreate=true;renderMain();setStatus('先创建一个空间，再开始群聊。');}
-      else if(showCreate && !hadSpaces){showCreate=false;renderConversation(true);loadCurrentView(ticket);}
+      // The organization view has its own empty state and must never be
+      // replaced by the chat creation form.
+      if(!model.spaces.length && view==='chart'){showCreate=false;renderMain();setStatus('');}
+      else if(!model.spaces.length){showCreate=true;renderMain();setStatus('先创建一个空间，再开始群聊。');}
+      else if(showCreate && !hadSpaces){showCreate=false;if(view==='chart')renderMain();else {renderConversation(true);loadCurrentView(ticket);}}
       else if(showCreate)renderMain();
+      else if(view==='chart')renderMain();
       else {renderConversation(true);loadCurrentView(ticket);}
       return value;
-    }).catch(function(error){if(!open||ticket!==lifeEpoch||stateTicket!==stateEpoch)return;stateBusy=false;model={revision:0,bots:[],spaces:[]};pane=null;renderSpaces();showCreate=true;renderMain();setStatus('读取工作空间失败：'+safeText(error && error.message,error),'error');});
+    }).catch(function(error){if(!open||ticket!==lifeEpoch||stateTicket!==stateEpoch)return;stateBusy=false;var message='读取工作空间失败：'+safeText(error && error.message,error);model={revision:0,bots:[],spaces:[],error:message};pane=null;renderSpaces();if(view==='chart'){showCreate=false;destroyChart();renderMain();setStatus(message,'error');}else{showCreate=true;renderMain();setStatus(message,'error');}});
   }
   function sendMessage(){
     if(!dom.composer||!current.spaceId||activeUnsupported()||sendBusy[conversationKey()]||activeRun())return;var text=dom.composer.value.trim();if(!text)return;var key=conversationKey(),ticket=lifeEpoch,requestId=uuid(),selection={spaceId:current.spaceId,botId:current.botId,mode:current.mode};drafts[key]='';dom.composer.value='';sendBusy[key]=true;updateComposerControls();setStatus('已提交，等待空间 Bot 响应…');
@@ -457,17 +552,21 @@
   function stopRun(){
     var key=conversationKey(),run=activeRun();if(!run)return;var ticket=lifeEpoch;dom.stop.disabled=true;setStatus('正在停止…');apiCall('orgWorkspaceStop',{runId:run.runId}).then(function(){delete activeRuns[key];setStatus('已请求停止这条执行。','ok');return loadCurrentView(ticket);}).catch(function(error){setStatus('停止失败：'+safeText(error && error.message,error),'error');}).then(updateComposerControls);
   }
-  function openDialog(){
-    if(!initialized)return;focusBefore=document.activeElement;open=true;lifeEpoch++;showCreate=false;pane=null;memoryUi={open:false,editor:null,access:null};dom.overlay.hidden=false;dom.overlay.setAttribute('aria-hidden','false');renderSpaces();renderMain();loadState();setTimeout(function(){if(dom.close)dom.close.focus();},0);
+  function openDialog(options){
+    if(!initialized)return;focusBefore=document.activeElement;view=options&&options.view==='graph'?'chart':'chat';syncViewSwitch();open=true;lifeEpoch++;showCreate=false;pane=null;memoryUi={open:false,editor:null,access:null};dom.overlay.hidden=false;dom.overlay.setAttribute('aria-hidden','false');renderSpaces();renderMain();loadState();setTimeout(function(){if(dom.close)dom.close.focus();},0);
   }
   function closeDialog(){
-    if(!open)return;rememberComposer();open=false;lifeEpoch++;viewEpoch++;stateEpoch++;dom.overlay.hidden=true;dom.overlay.setAttribute('aria-hidden','true');setStatus('');var entry=document.getElementById('org-workspaces-open');var target=entry&&entry.isConnected?entry:(focusBefore&&focusBefore.isConnected?focusBefore:null);if(target&&typeof target.focus==='function')target.focus();focusBefore=null;
+    if(!open)return;rememberComposer();open=false;lifeEpoch++;viewEpoch++;stateEpoch++;destroyChart();dom.overlay.hidden=true;dom.overlay.setAttribute('aria-hidden','true');setStatus('');var entry=document.getElementById('org-workspaces-open');var target=(focusBefore&&focusBefore.isConnected?focusBefore:null)||(entry&&entry.isConnected?entry:null);if(target&&typeof target.focus==='function')target.focus();focusBefore=null;
   }
   function handleChanged(){
     if(!open)return;if(composing){refreshQueued=true;return;}rememberComposer();loadState();
   }
   function init(options){
-    if(initialized)return root.OpenBotOrgWorkspaces;initialized=true;bridge=options&&options.bridge!==undefined?options.bridge:(options||root.grokbot||null);createModal();var entry=document.getElementById('org-workspaces-open');if(entry)entry.addEventListener('click',openDialog);document.addEventListener('keydown',function(event){if(!open)return;if(event.key==='Escape'){event.preventDefault();event.stopImmediatePropagation();closeDialog();}});
+    if(initialized)return root.OpenBotOrgWorkspaces;initialized=true;
+    var config=options&&options.bridge!==undefined?options:null;
+    bridge=config?config.bridge:(options||root.grokbot||null);
+    onOpenBot=config&&typeof config.onOpenBot==='function'?config.onOpenBot:null;
+    createModal();var entry=document.getElementById('org-workspaces-open');if(entry)entry.addEventListener('click',openDialog);document.addEventListener('keydown',function(event){if(!open)return;if(event.key==='Escape'){event.preventDefault();event.stopImmediatePropagation();closeDialog();}});
     if(bridge&&typeof bridge.onOrgWorkspaceChanged==='function'){try{unsubscribe=bridge.onOrgWorkspaceChanged(handleChanged);}catch(_){unsubscribe=null;}}
     return root.OpenBotOrgWorkspaces;
   }

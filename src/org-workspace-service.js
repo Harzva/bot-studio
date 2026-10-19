@@ -269,9 +269,10 @@ async function openOrgWorkspaceService({ home, getBots, getPrimaryBotId, runText
   }
   function state() {
     const bots = synchronize(false), snapshot = store.snapshot();
-    return { revision: document.revision + snapshot.revision,
+    return { revision: document.revision + snapshot.revision, primaryBotId: snapshot.organization.primaryBotId,
       bots: bots.map(bot => ({ id: bot.id, name: String(bot.name || bot.id).slice(0, 120),
         avatar: String(bot.avatar || '').slice(0, 300), color: String(bot.color || '').slice(0, 80),
+        model: String(bot.model || '').slice(0, 160), harness: String(bot.harness || '').slice(0, 80),
         unsupportedReason: unavailableReason(bot) })), spaces: clone(snapshot.organization.spaces) };
   }
   function guard(runtime) {

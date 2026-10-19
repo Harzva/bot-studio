@@ -7,6 +7,7 @@
 <title>OpenBot</title>
 <link rel="stylesheet" href="openbot-agent-workspace.css">
 <link rel="stylesheet" href="openbot-org-workspaces.css">
+<link rel="stylesheet" href="openbot-org-chart.css">
 <style>
 :root{
   --bg:#0e1014; --bg-side:#14171c; --bg-panel:#181c22; --bg-hover:#1f242c; --bg-active:#232a34;
@@ -1214,6 +1215,8 @@ node integrations/channels/feishu.mjs run</code></pre>
 <script src="openbot-board.js"></script>
 <script src="openbot-cloud.js"></script>
 <script src="openbot-agent-workspace.js"></script>
+<script src="org-chart-model.js"></script>
+<script src="openbot-org-chart.js"></script>
 <script src="openbot-org-workspaces.js"></script>
 
 <script>
@@ -2372,6 +2375,7 @@ function renderHeader(){
     + '<button class="more-item" id="btn-task" role="menuitem" title="把重活交给本机执行层">派单</button>'
     + '<button class="more-item" id="btn-jarvis-toggle" role="menuitemcheckbox" aria-checked="'+(state.orgMinimal===true)+'" title="'+(state.orgMinimal?'退出贾维斯模式，恢复上一次 Bot':'只展示主 bot；执行 Bot 在后台运行')+'">'+(state.orgMinimal?'退出贾维斯模式':'贾维斯模式')+'</button>'
     + '<button class="more-item" id="btn-ctx" role="menuitem">上下文</button>'
+    + '<button class="more-item" id="btn-org-chart" role="menuitem">组织架构</button>'
     + '<button class="more-item" id="toggle-config" role="menuitem">'+(state.configOpen?'收起 Bot 设置':'Bot 设置')+'</button>'
     + jarvisGlobalActions
     + '</div></div></div>';
@@ -2443,6 +2447,10 @@ function renderHeader(){
     window.OpenBotInspector.reveal(target);
   });
   $('#btn-ctx').addEventListener('click', openContext);
+  $('#btn-org-chart').addEventListener('click', function(){
+    setMoreMenu(false, false);
+    window.OpenBotOrgWorkspaces.open({view:'graph'});
+  });
   $('#btn-task').addEventListener('click', openTaskModal);
   $('#btn-jarvis-toggle').addEventListener('click', function(){
     var enabled = state.orgMinimal !== true;
@@ -6380,7 +6388,13 @@ function init(){
   var agentsBtn = $('#btn-agents');
   if (agentsBtn) agentsBtn.addEventListener('click', openAgents);
   initAgentWorkspace();
-  window.OpenBotOrgWorkspaces.init({bridge:bridge});
+  window.OpenBotOrgWorkspaces.init({bridge:bridge,onOpenBot:function(botId){
+    if(!botById(botId))return;
+    state.view='chat';
+    if(state.orgMinimal && botId!==state.primaryBotId)openOrgTaskSession(botId);
+    else selectVisibleBot(botId);
+    $('#chat-input').focus();
+  }});
   $('#task-cancel').addEventListener('click', closeTaskModal);
   $('#task-start').addEventListener('click', submitTask);
   $('#task-mask').addEventListener('click', function(e){ if (e.target === this) closeTaskModal(); });

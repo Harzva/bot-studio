@@ -1505,3 +1505,14 @@ AGENT-WORKSPACE组合冻结：初候选1c27c25e已通过workspace12/Meta13与Lun
 原生普通启动AX实见v0.10.4/canonicalURL，终审时PID80849/parent1/exact无args/debug。独立终审24/24核186非package源码、66977生产文件、物理解包/UI/严格签名/只读DMG/唯一App及有效注册、默认资料/私有树/备份/旧ZIP与清理顺序。本轮候选LS由owner正常退出后注销；ORG0.10.3首22/23与最终23/23保持历史。DMG E/final-artifacts/OpenBot-0.10.4-e8d7dfb-arm64.dmg，SHA38502041954c03f313177bb590c8abdd3935f127ba28c1687d6ca77425d988d5，本地ad-hoc未公证。
 
 使用及回执见[集成交付](agent-workspace-integrated.md)、[最终回执](agent-workspace-integrated-verification.json)；E=work/native-mainline-evidence/20261020-agent-workspace-integrated-release，原始失败/用户截图/资料/备份保持私有。早前源码收尾与闭环的“未安装”限定于当时，旧回执不改写。组织入口仍M0本机API无工具文字，CLI/绑定Bot/Node/Computer Use/自动派单学习/完整组织迁移待后续；无GitHub推送、公开下载或生产服务更新，其他并行树与Android/Hub/右栏WIP保留。
+
+
+## ORG-CHART 组织图实现与分轮验收（2026-10-20，开发中）
+
+在已装0.10.4原生来源创建native-org-chart/codex/org-chart-native，合入最新交付文档38c94c7（merge f16e743），保留双方WORKLOG与此前Bot档案/指标/负责人目录约定。只扩原工作空间视图：聊天顶部更多→组织架构，主脑→空间负责人→成员，以实际头像和明确primaryBotId投影，不按名字/顺序猜主脑。共享Bot在各空间有独立角色节点，仍保持同一Bot ID；负责人不重复列成自己的成员，主脑兼任明确标注，未分配Bot独立列出。只读snapshot增加明确主脑与配置model/harness allowlist，不改持久组织格式/权限，不引入图依赖。
+
+新投影和真实service语义8项通过，与原组织执行/导出/生命周期合跑56/56。基线原组织Electron21项通过，使用6次自有回环响应；新图round1实际17/17、round2实际20/20，各两个实例均正常exit0/signal null，renderer异常0、新图模型/任务0，source起止冻结与测试夹具原件保留。Luna依实际亮/暗/紧凑/窄窗/长名多成员截图分轮修整；round2修复空间unsupported误禁普通对话、创建表单切图残留、迟到聊天读取覆盖图、跨空间身份关联高亮及窄窗溢出。父级像素复核另发现卡片遮住负责人到成员连线，要求第三轮明确可见且有方向的连线，不能以DOM边存在冒充实际图可读。
+
+本项仍在开发候选验收，暂未更新受保护UI基线、构建或替换正式App。准备0.10.5版本记录；正式安装、实际产物、默认资料保留和唯一运行证明完成后另记。E=work/native-mainline-evidence/20261020-org-chart，各轮原件不回填。组织M0仍仅本机API无工具文字；完整负责人目录、自动委派/学习、CLI/Node/Computer Use空间执行、统计和完整组织迁移不在本轮。未触Android/Hub/右栏或其他并行WIP、用户home、云端、GitHub/公开下载。
+
+第三轮实际图已由Luna逐张复核并接受：CEO分支正交箭头、负责人到成员局部连接槽/下行接头真实可见，避开名字/模型，深浅/紧凑/窄窗/长名多成员通过；保持静态组织含义。20/20主回归及2实例正常0/null，source e4dfddb84cf4473ad6ecdbb2108383df42c0dd449beeeb031a366c36e3d73ae8起止一致。另修same-view新建表单回图与observer/RAF释放。一次机械detector的新图文件无发现；原index的heading跳级与既有进度pulse两警告原样留档，未改其他受保护样式。额外边界夹具首个像素probe因data: fetch被CSP拒绝准确失败并正常退出，原件保留，修测试后另测，不将其写成产品失败。
