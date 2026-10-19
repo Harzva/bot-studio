@@ -21,6 +21,10 @@ const toolLib = require('../src/tools');
 const llm = require('../src/llm');
 
 const targetOf = value => ({ hostId: value.hostId, screenDriverId: value.screenDriverId });
+const externalLink = value => value.parentRunId ? { parentRunId: value.parentRunId, externalRequestId: value.parentRunId,
+  ...(value.bindingId ? { bindingId: value.bindingId } : {}), ...(value.delegatorBotId ? { delegatorBotId: value.delegatorBotId } : {}) } : {};
+const executionLink = run => ({ ...externalLink(run), runId: run.id, taskId: run.taskId,
+  sourceTaskId: run.taskId, botId: run.botId, ...targetOf(run) });
 function fail(message, code = 'BAD_EXECUTION_REQUEST', status = 400) { throw Object.assign(new Error(message), { code, status }); }
 function check(signal) { if (signal && signal.aborted) fail('任务已停止', 'ABORTED', 409); }
 function plain(value) { return value && typeof value === 'object' && !Array.isArray(value); }
@@ -47,6 +51,7 @@ class NodeExecution {
     this.events = []; this.sequence = Date.now() * 1000; this.eventLimit = 500;
     this.session = null; this.waiters = new Set(); this.approvals = new Map(); this.decisions = new Map();
     this.claims = new Map();
+    this.delegatedControls = new Map();
     this.file = path.join(this.runtime.home, 'node-execution.json');
     const loaded = readJson(this.file, { version: 1, tasks: [], requests: {} }, value => value && value.version === 1 &&
       Array.isArray(value.tasks) && plain(value.requests));
@@ -77,7 +82,10 @@ class NodeExecution {
     this.llm = o.llm || llm;
     this.board = new TaskBoard({
       persist: tasks => writeJson(this.file, { version: 1, tasks, requests: Object.fromEntries(this.requests) }),
-      notify: task => this.emit('task:update', { task }),
+      notify: task => {
+        this.emit('task:update', { task });
+        this.delegatedProgress(task, { phase: 'executing', taskId: task.id, status: task.status });
+      },
       runner: (task, context) => this.run(task, context)
     });
     this.board.load(loaded.value.tasks);
@@ -186,7 +194,8 @@ class NodeExecution {
   async waitSession(signal, run) {
     check(signal); this.ready();
     if (this.active()) return this.session;
-    if (run) { this.history.status(run.id, 'paused'); this.emit('tool:event', { type: 'paused', runId: run.id, botId: run.botId, reason: '等待重新连接授权通道' }); }
+    if (run) { this.history.status(run.id, 'paused'); this.emit('tool:event', { type: 'paused', ...executionLink(run), reason: '等待重新连接授权通道' });
+      this.delegatedProgress(run, { phase: 'waiting-control', taskId: run.taskId, status: 'paused' }); }
     await new Promise((resolve, reject) => {
       const finish = (error) => { this.waiters.delete(resume); signal?.removeEventListener('abort', stop); error ? reject(error) : resolve(); };
       const resume = () => finish();
@@ -196,7 +205,8 @@ class NodeExecution {
     });
     check(signal); this.ready();
     if (!this.active()) return this.waitSession(signal, run);
-    if (run) { this.history.status(run.id, 'running'); this.emit('tool:event', { type: 'resumed', runId: run.id, botId: run.botId, taskId: run.taskId }); }
+    if (run) { this.history.status(run.id, 'running'); this.emit('tool:event', { type: 'resumed', ...executionLink(run) });
+      this.delegatedProgress(run, { phase: 'executing', taskId: run.taskId, status: 'running' }); }
     return this.session;
   }
   submit(request) {
@@ -224,6 +234,111 @@ class NodeExecution {
     this.requests.set(request.requestId, { taskId: task.id, digest });
     try { this.board.enqueue(task); } catch (error) { this.requests.delete(request.requestId); throw error; }
     return { ok: true, task: this.publicTask(task) };
+  }
+  delegatedProgress(value, event) {
+    const callback = this.delegatedControls.get(value.taskId || value.id)?.onProgress;
+    if (typeof callback === 'function') { try { callback(event); } catch (_) {} }
+  }
+  delegationPlan(request, parent, guard) {
+    this.ready(); guard?.();
+    if (!plain(parent) || !/^ext_[A-Za-z0-9_.:-]{1,155}$/.test(parent.runId || '') ||
+        !validBotId(parent.botId) || typeof parent.bindingId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(parent.bindingId) ||
+        typeof parent.callId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(parent.callId)) fail('外部派单来源无效', 'EXTERNAL_BAD_PARENT');
+    if (!plain(request) || Object.keys(request).some(key => !['botId', 'title', 'instruction', 'mode'].includes(key)) || request.mode !== 'browser') fail('外部派单只开放浏览器任务', 'EXTERNAL_EXECUTOR_NOT_ALLOWED');
+    if (typeof request.instruction !== 'string' || !request.instruction.trim() || request.instruction.length > LIMITS.maxInstruction ||
+        request.title !== undefined && (typeof request.title !== 'string' || request.title.length > 600)) fail('任务指令为空或过长');
+    const delegator = this.bot(parent.botId), bot = this.bot(request.botId);
+    if (this.runtime.state.primaryBotId !== delegator.id) fail('外部主 Bot 已更换', 'EXTERNAL_PRIMARY_CHANGED', 409);
+    if (delegator.toolsEnabled !== true || delegator.agent?.id || bot.toolsEnabled !== true || bot.agent?.id) fail('浏览器派单需要主 Bot 与执行 API Bot 的工具权限', 'EXTERNAL_TOOLS_DISABLED', 409);
+    if (bot.id === delegator.id) fail('不能向主 Bot 自己重复派单', 'EXTERNAL_SELF_DELEGATION_DENIED');
+    const current = this.current(bot);
+    const digest = crypto.createHash('sha256').update(JSON.stringify([parent.bindingId, parent.runId, parent.botId,
+      parent.callId, bot.id, request.title || '', request.instruction.trim(), current.plan.apiExecution.fingerprint])).digest('hex');
+    const requestId = 'external:' + crypto.createHash('sha256').update(JSON.stringify([parent.bindingId, parent.runId, parent.callId])).digest('hex');
+    return { delegator, bot, current, digest, requestId };
+  }
+  async approveDelegation(request, parent, options = {}) {
+    const plan = this.delegationPlan(request, parent, options.guard); check(options.signal);
+    const session = this.requireSession(this.active()?.id);
+    const run = { id: parent.runId, taskId: parent.runId, botId: plan.bot.id, ...externalLink({ parentRunId: parent.runId,
+      bindingId: parent.bindingId, delegatorBotId: parent.botId }),
+      hostId: this.host.describe().id, screenDriverId: this.screens.describe().id };
+    return new Promise(resolve => {
+      const id = crypto.randomUUID(); let timer;
+      const finish = (allowed, reason) => {
+        if (!this.approvals.has(id)) return;
+        this.approvals.delete(id); clearTimeout(timer); options.signal?.removeEventListener('abort', stop);
+        if (allowed) { try {
+          check(options.signal); this.requireSession(session.id);
+          if (this.delegationPlan(request, parent, options.guard).digest !== plan.digest) fail('执行配置已改变', 'API_EXECUTION_CHANGED', 409);
+        } catch (error) { allowed = false; reason = error.message; } }
+        try { this.history.record({ ...run, runId: run.id, type: 'approval', kind: 'delegation', name: 'tasks_dispatch',
+          callId: parent.callId, approvalId: id, decision: allowed ? 'allowed' : 'denied', args: request }); }
+        catch (_) { allowed = false; reason = '授权记录保存失败'; }
+        const decision = { ok: allowed, reason: reason || '', approvalId: id };
+        this.decisions.set(id, { kind: 'delegation', sessionId: session.id, digest: plan.digest, requestId: plan.requestId,
+          parentRunId: parent.runId, decision, consumed: false });
+        if (this.decisions.size > 2000) this.decisions.delete(this.decisions.keys().next().value);
+        this.emit('tool:event', { type: 'approval-resolved', kind: 'delegation', id, ...executionLink(run), ok: allowed, reason });
+        resolve(decision);
+      };
+      const stop = () => finish(false, '任务已停止');
+      const event = { id, kind: 'delegation', sessionId: session.id, name: 'tasks_dispatch', title: '委派浏览器任务', risk: 'confirm',
+        summary: plan.bot.name + '：' + request.instruction.slice(0, 180), args: toolLib.redact(request), ...executionLink(run) };
+      this.approvals.set(id, { kind: 'delegation', sessionId: session.id, finish, public: event });
+      timer = setTimeout(() => finish(false, '授权等待超时'), 300000); timer.unref?.();
+      options.signal?.addEventListener('abort', stop, { once: true });
+      try { options.onProgress?.({ phase: 'waiting-approval', status: 'paused' }); } catch (_) {}
+      this.emit('tool:approval', event);
+      if (options.signal?.aborted) stop();
+    });
+  }
+  submitDelegated(request, parent, options = {}) {
+    const plan = this.delegationPlan(request, parent, options.guard); check(options.signal);
+    const prior = this.requests.get(plan.requestId);
+    if (prior) {
+      if (prior.digest !== plan.digest) fail('同一工具调用已用于不同任务', 'REQUEST_ID_CONFLICT', 409);
+      const task = this.board.get(prior.taskId);
+      if (!task) fail('该请求已归档，不会重跑', 'TASK_ARCHIVED', 410);
+      return { ok: true, deduplicated: true, task: this.publicTask(task) };
+    }
+    const session = this.requireSession(this.active()?.id), approved = this.decisions.get(options.approvalId);
+    if (!approved || approved.kind !== 'delegation' || !approved.decision.ok || approved.consumed ||
+        approved.digest !== plan.digest || approved.parentRunId !== parent.runId || approved.sessionId !== session.id) fail('派单需要本次任务的有效授权', 'APPROVAL_EXPIRED', 409);
+    if (this.requests.size >= 10000) fail('请求记录已满', 'EXECUTION_STORAGE_FULL', 409);
+    const task = newTask({ ...plan.current.plan, botId: plan.bot.id, botName: plan.bot.name, title: request.title,
+      instruction: request.instruction.trim(), hostId: this.host.describe().id, dispatchSource: 'bot',
+      delegatorBotId: parent.botId, delegatorBotName: plan.delegator.name || '', parentRunId: parent.runId,
+      parentTaskId: parent.runId, dispatchApprovalId: options.approvalId });
+    task.runId = task.id;
+    task.bindingId = parent.bindingId;
+    // An external principal supplies the task, never the desktop's transcript,
+    // files, memory or skills. Persona is the only inherited prompt material.
+    task.prompt = composeDispatchPrompt({ bot: { id: plan.bot.id, name: plan.bot.name, persona: plan.bot.persona || '' }, task, files: [] });
+    contractForDispatch(task); options.guard?.(); check(options.signal);
+    const stop = () => { try { this.cancelDelegated(task.id, parent.runId); } catch (_) {} };
+    this.delegatedControls.set(task.id, { guard: options.guard, signal: options.signal, stop, onProgress: options.onProgress });
+    options.signal?.addEventListener('abort', stop, { once: true });
+    this.requests.set(plan.requestId, { taskId: task.id, digest: plan.digest });
+    try { this.board.enqueue(task); approved.consumed = true; }
+    catch (error) { this.requests.delete(plan.requestId); this.delegatedControls.delete(task.id); options.signal?.removeEventListener('abort', stop); throw error; }
+    return { ok: true, task: this.publicTask(task) };
+  }
+  delegatedTask(id, parentRunId) {
+    const task = this.board.get(id);
+    if (!task || task.dispatchSource !== 'bot' || task.parentRunId !== parentRunId) fail('任务不属于这个外部会话', 'EXTERNAL_TASK_SCOPE_DENIED', 403);
+    return { ok: true, task: this.publicTask(task) };
+  }
+  cancelDelegated(id, parentRunId) {
+    const task = this.delegatedTask(id, parentRunId).task;
+    if (['queued', 'running'].includes(task.status)) this.board.cancel(id);
+    if (task.status === 'queued') this.releaseDelegated(id);
+    return this.delegatedTask(id, parentRunId);
+  }
+  releaseDelegated(id) {
+    const control = this.delegatedControls.get(id);
+    control?.signal?.removeEventListener('abort', control.stop);
+    this.delegatedControls.delete(id);
   }
   publicTask(task) {
     const request = [...this.requests.entries()].find(([, record]) => record.taskId === task.id);
@@ -260,24 +375,25 @@ class NodeExecution {
             if (now.owner !== 'agent' || now.generation !== screen.generation || now.inputRevision !== screen.inputRevision) fail('屏幕已变化，请重新观察', 'STALE_SCREEN', 409);
           } catch (error) { allowed = false; reason = error.message; }
         }
-        try { this.history.record({ ...run, runId: run.id, type: 'approval', name: request.name, title: request.title,
+        try { this.history.record({ ...run, runId: run.id, type: 'approval', kind: 'screen', name: request.name, title: request.title,
           risk: request.risk, callId: request.id, approvalId: id, decision: allowed ? 'allowed' : 'denied', args: request.args }); }
         catch (_) { allowed = false; reason = '授权记录保存失败'; }
         const decision = { ok: allowed, reason: reason || '', approvalId: id };
-        this.decisions.set(id, { sessionId: session.id, decision, consumed: false });
+        this.decisions.set(id, { kind: 'screen', sessionId: session.id, decision, consumed: false });
         if (this.decisions.size > 2000) this.decisions.delete(this.decisions.keys().next().value);
-        this.emit('tool:event', { type: 'approval-resolved', id, runId: run.id, botId: run.botId, ok: allowed, reason });
+        this.emit('tool:event', { type: 'approval-resolved', kind: 'screen', id, ...executionLink(run), ok: allowed, reason });
         resolve(decision);
       };
       const stop = () => finish(false, '任务已停止');
-      const event = { id, sessionId: session.id, name: request.name, title: request.title, summary: request.summary,
+      const event = { id, kind: 'screen', ...externalLink(run), sessionId: session.id, name: request.name, title: request.title, summary: request.summary,
         risk: request.risk, desc: request.desc, args: toolLib.redact(request.args), runId: run.id, botId: run.botId,
         taskId: run.taskId, sourceTaskId: run.taskId, actionTaskId: run.actionTaskId, ...targetOf(run), screenId: screen.screenId,
         generation: screen.generation, inputRevision: screen.inputRevision };
-      this.approvals.set(id, { sessionId: session.id, finish, public: event });
+      this.approvals.set(id, { kind: 'screen', sessionId: session.id, finish, public: event });
       timer = setTimeout(() => finish(false, '授权等待超时'), 120000); timer.unref?.();
       signal?.addEventListener('abort', stop, { once: true });
       this.emit('tool:approval', event);
+      this.delegatedProgress(run, { phase: 'waiting-approval', taskId: run.taskId, status: 'paused' });
       if (signal?.aborted) stop();
     });
   }
@@ -358,15 +474,19 @@ class NodeExecution {
   }
 
   async run(task, context) {
-    this.ready(); check(context.signal);
-    const bot = this.bot(task.botId), { api, driver } = this.current(bot);
-    delegation.resolveApiDispatch(task, bot, api, driver);
-    this.host.requireCapability('browser-screen', targetOf(task));
-    const run = { id: task.runId || task.id, taskId: task.id, sourceTaskId: task.id, botId: task.botId,
-      ...targetOf(task), engine: driver.id, engineVersion: driver.version, adapterVersion: driver.adapterVersion };
-    return delegation.runApiDispatch(task, context, { api, driver, llm: this.llm, executionHost: this.host,
-      beforeModel: () => { this.ready(); check(context.signal); },
-      runBrowserTask: (_, ctx, gateway) => this.runBrowser(task, ctx, gateway, { api, run }) });
+    try {
+      this.ready(); check(context.signal);
+      const bot = this.bot(task.botId), { api, driver } = this.current(bot);
+      delegation.resolveApiDispatch(task, bot, api, driver);
+      this.host.requireCapability('browser-screen', targetOf(task));
+      const run = { id: task.runId || task.id, taskId: task.id, sourceTaskId: task.id, botId: task.botId, ...externalLink(task),
+        ...(task.parentTaskId ? { parentTaskId: task.parentTaskId } : {}),
+        ...(task.dispatchApprovalId ? { dispatchApprovalId: task.dispatchApprovalId } : {}),
+        ...targetOf(task), engine: driver.id, engineVersion: driver.version, adapterVersion: driver.adapterVersion };
+      return await delegation.runApiDispatch(task, context, { api, driver, llm: this.llm, executionHost: this.host,
+        beforeModel: () => { this.ready(); check(context.signal); this.delegatedControls.get(task.id)?.guard?.(); },
+        runBrowserTask: (_, ctx, gateway) => this.runBrowser(task, ctx, gateway, { api, run }) });
+    } finally { this.releaseDelegated(task.id); }
   }
   async runBrowser(task, context, { callModel, driver }, { api, run }) {
     const controller = new AbortController(), signal = controller.signal;
@@ -374,8 +494,16 @@ class NodeExecution {
     if (context.signal.aborted) stop();
     const timer = setTimeout(stop, task.timeoutMs || LIMITS.timeoutMs); timer.unref?.();
     const observations = new Map(), touched = new Set([task.botId]);
-    const guard = () => { this.ready(); check(signal); const bot = this.bot(task.botId);
+    const guard = () => { this.ready(); check(signal);
+      if (task.parentRunId) {
+        const control = this.delegatedControls.get(task.id);
+        if (!control) fail('外部主任务已结束', 'EXTERNAL_PARENT_ENDED', 409);
+        check(control.signal); control.guard?.();
+        if (this.runtime.state.primaryBotId !== task.delegatorBotId || this.bot(task.delegatorBotId).toolsEnabled !== true) fail('外部派单权限已变化', 'EXTERNAL_PRIMARY_CHANGED', 409);
+      }
+      const bot = this.bot(task.botId);
       if (bot.toolsEnabled !== true || bot.agent?.id) fail('Bot 工具权限已变化', 'TOOLS_DISABLED', 409);
+      const current = this.current(bot); delegation.resolveApiDispatch(task, bot, current.api, current.driver);
       this.host.requireCapability('browser-screen', targetOf(task)); };
     const scope = id => { guard(); if (id !== task.botId) fail('执行 Bot 只能操作自己的屏幕', 'SCOPE_DENIED', 409); };
     let actionTask, output, completion, settled = false;
@@ -391,7 +519,7 @@ class NodeExecution {
         let saved;
         try { saved = this.history.record({ ...event, ...eventLink, runId: run.id }); }
         catch (error) { controller.abort(); throw error; }
-        this.emit('tool:event', { ...saved, type: event.type, runId: run.id });
+        this.emit('tool:event', { ...saved, type: event.type, ...executionLink(run) });
       };
       const beforeScreen = id => { scope(id); this.requireSession(this.active()?.id); };
       const dependencies = this.tools.depsFor(task.botId, observations, touched, { selfOnly: true, beforeScreen });
@@ -402,7 +530,7 @@ class NodeExecution {
           // An approval from a replaced/expired session can never authorize a
           // delayed queue entry, even if a new client has already connected.
           const approval = this.decisions.get(args[2]?.approvalId);
-          if (!approval || !approval.decision.ok || approval.consumed || approval.sessionId !== this.active()?.id) fail('该动作授权已失效', 'APPROVAL_EXPIRED', 409);
+          if (!approval || approval.kind !== 'screen' || !approval.decision.ok || approval.consumed || approval.sessionId !== this.active()?.id) fail('该动作授权已失效', 'APPROVAL_EXPIRED', 409);
           if (name === 'screenOpen') approval.consumed = true;
         }
         return fn(...args);
@@ -412,7 +540,7 @@ class NodeExecution {
         reserve: action => {
           beforeScreen(action.screenBotId);
           const approval = this.decisions.get(action.approvalId);
-          if (!approval || !approval.decision.ok || approval.consumed || approval.sessionId !== this.active()?.id) fail('动作需要当前连接的一次性授权', 'APPROVAL_EXPIRED', 409);
+          if (!approval || approval.kind !== 'screen' || !approval.decision.ok || approval.consumed || approval.sessionId !== this.active()?.id) fail('动作需要当前连接的一次性授权', 'APPROVAL_EXPIRED', 409);
           const reservation = this.ledger.reserve(actionTask.id, { ...action, runId: run.id });
           approval.consumed = true; return reservation;
         },
@@ -425,10 +553,12 @@ class NodeExecution {
           guard(); await this.waitSession(modelSignal, run);
           const status = this.screens.status(task.botId);
           if (status.running && status.owner === 'human') {
-            this.history.status(run.id, 'paused'); this.emit('tool:event', { type: 'paused', runId: run.id, botId: task.botId, reason: '等待交还屏幕' });
+            this.history.status(run.id, 'paused'); this.emit('tool:event', { type: 'paused', ...executionLink(run), reason: '等待交还屏幕' });
+            this.delegatedProgress(run, { phase: 'waiting-control', taskId: task.id, status: 'paused' });
             await this.screens.waitForAgent(task.botId, { signal: modelSignal });
           }
           guard(); await this.waitSession(modelSignal, run); this.history.status(run.id, 'running');
+          this.delegatedProgress(run, { phase: 'executing', taskId: task.id, status: 'running' });
           const now = this.screens.status(task.botId), previous = observations.get(task.botId);
           if (now.running && (!previous || previous.generation !== now.generation || previous.inputRevision !== now.inputRevision)) {
             const shot = await this.screens.capture(task.botId, { actor: 'agent', persist: false, signal: modelSignal });

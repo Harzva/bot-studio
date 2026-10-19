@@ -100,6 +100,65 @@ test('receipts deduplicate and reject conflicting content without executing twic
   });
 });
 
+test('browser delegation is separately granted by administrators and cannot be injected by callers', async () => {
+  await fixture(async f => {
+    const defaults = f.create();
+    assert.equal(defaults.integration.allowBrowserDelegation, false);
+    assert.throws(() => f.create('invalid-browser', { allowBrowserDelegation: 'yes' }), { code: 'INVALID_INTEGRATION_REQUEST' });
+    const browser = f.create('browser', { allowBrowserDelegation: true });
+    assert.equal(browser.integration.allowTextDelegation, false);
+    assert.equal(browser.integration.allowBrowserDelegation, true);
+    assert.equal((await f.submit(defaults, input('injected-browser', { allowBrowserDelegation: true }))).status, 400);
+    await f.submit(defaults, input('default'));
+    await f.submit(browser, input('granted'));
+    await until(() => f.calls.length === 2);
+    assert.equal(f.calls[0].allowBrowserDelegation, false);
+    assert.equal(f.calls[1].allowBrowserDelegation, true);
+  });
+});
+
+test('execution guard rechecks live route and delegation policy before accepting a late result', async () => {
+  let release;
+  await fixture(async f => {
+    const binding = f.create('guarded', { allowBrowserDelegation: true });
+    const response = await f.submit(binding, input('guarded'));
+    await until(() => f.calls.length === 1);
+    const options = f.calls[0];
+    assert.equal(options.guard(), true);
+    f.gateway.data.bindings.find(item => item.id === binding.integration.id).allowBrowserDelegation = false;
+    assert.throws(() => options.guard(), { code: 'DELEGATION_REVOKED' });
+    release({ text: 'MUST_NOT_PUBLISH_AFTER_POLICY_REVOCATION' });
+    await until(() => f.gateway.active.size === 0);
+    const state = await f.read(binding, response.body.request.id);
+    assert.equal(state.body.request.status, 'failed');
+    assert.equal(state.body.request.error.code, 'DELEGATION_REVOKED');
+    assert.equal(state.body.request.text, '');
+    assert.equal(Object.keys(f.gateway.data.sessions).length, 0);
+  }, () => new Promise(resolve => { release = resolve; }));
+});
+
+test('guard detects a route change even without an explicit sync, and approval progress stays simple', async () => {
+  let release;
+  await fixture(async f => {
+    const binding = f.create();
+    const response = await f.submit(binding, input('route-guard'));
+    await until(() => f.calls.length === 1);
+    const options = f.calls[0];
+    options.onProgress({ phase: 'waiting-approval', privateToolArgs: 'NOT_DISPLAYED' });
+    assert.equal((await f.read(binding, response.body.request.id)).body.request.progress, '等待批准');
+    options.onProgress({ phase: 'waiting-control' });
+    assert.equal((await f.read(binding, response.body.request.id)).body.request.progress, '等待连接或结束接管');
+    f.runtime.state.primaryBotId = 'research';
+    assert.throws(() => options.guard(), { code: 'BOT_ROUTE_CHANGED' });
+    release({ text: 'WRONG_ROUTE_RESULT' });
+    await until(() => f.gateway.active.size === 0);
+    const state = await f.read(binding, response.body.request.id);
+    assert.equal(state.body.request.status, 'failed');
+    assert.equal(state.body.request.error.code, 'BOT_ROUTE_CHANGED');
+    assert.equal(state.body.request.text, '');
+  }, () => new Promise(resolve => { release = resolve; }));
+});
+
 test('restart marks crash snapshots interrupted and never replays an accepted message', async () => {
   let release;
   await fixture(async f => {

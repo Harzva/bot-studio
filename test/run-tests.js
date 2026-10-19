@@ -59,6 +59,7 @@ const remoteExecutionTest = require('./remote-execution.test');
 const nodeBrowserWindowTest = require('./node-browser-window.test');
 const nodeExecutionTest = require('./node-execution.test');
 const externalExecutorTest = require('./external-executor.test');
+const externalBrowserTest = require('./external-browser.test');
 
 // A pending Promise alone does not keep Node alive. Keep a bounded failure
 // guard so an unfulfilled fixture cannot silently exit 0 without a summary.
@@ -66,6 +67,7 @@ const watchdog = setTimeout(() => { console.error('FATAL: unit suite did not fin
 (async () => {
   let all = [];
   all = all.concat(await externalExecutorTest.run());
+  all = all.concat(await externalBrowserTest.run());
   all = all.concat(await remoteExecutionTest.run());
   all = all.concat(await nodeBrowserWindowTest.run());
   all = all.concat(await nodeExecutionTest.run());

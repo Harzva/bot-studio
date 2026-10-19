@@ -11,6 +11,7 @@ function argsFor(argv) {
   while (argv.length) {
     const flag = argv.shift();
     if (flag === '--allow-text-delegation') { args.allowTextDelegation = true; continue; }
+    if (flag === '--allow-browser-delegation') { args.allowBrowserDelegation = true; continue; }
     if (!['--id', '--name', '--channel', '--user', '--bot', '--out', '--node-url'].includes(flag) || !argv.length || argv[0].startsWith('--')) throw new Error('命令参数无效');
     const value = argv.shift();
     if (flag === '--user') args.users.push(value);
@@ -20,7 +21,7 @@ function argsFor(argv) {
 }
 async function main(argv) {
   const args = argsFor(argv);
-  if (!['create', 'list', 'revoke'].includes(args.command)) throw new Error('用法：node node/integration-cli.js create|list|revoke --id NAME [--channel mcp|feishu|weixin --user USER --out FILE --allow-text-delegation]');
+  if (!['create', 'list', 'revoke'].includes(args.command)) throw new Error('用法：node node/integration-cli.js create|list|revoke --id NAME [--channel mcp|feishu|weixin --user USER --out FILE --allow-text-delegation --allow-browser-delegation]');
   const url = args['node-url'] || process.env.OPENBOT_NODE_URL || 'http://127.0.0.1:4718';
   const token = process.env.OPENBOT_NODE_TOKEN;
   if (typeof token !== 'string' || !token.trim() || /[\r\n]/.test(token)) throw new Error('请设置 OPENBOT_NODE_TOKEN（节点管理凭据）');
@@ -42,7 +43,7 @@ async function main(argv) {
     if (args.command === 'create') {
       method = 'POST'; body = { id: args.id, channel: args.channel, allowedUsers: args.users,
         ...(args.name ? { name: args.name } : {}), ...(args.bot ? { botId: args.bot } : {}),
-        allowTextDelegation: args.allowTextDelegation === true };
+        allowTextDelegation: args.allowTextDelegation === true, allowBrowserDelegation: args.allowBrowserDelegation === true };
     } else if (args.command === 'revoke') {
       if (!args.id || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/.test(args.id)) throw new Error('请指定有效的 --id');
       endpoint += '/' + encodeURIComponent(args.id) + '/revoke'; method = 'POST';

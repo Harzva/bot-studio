@@ -1,7 +1,7 @@
 'use strict';
 
 const crypto = require('crypto');
-const { validateApiExecution } = require('./delegation');
+const { validateApiExecution, BROWSER_TOOLS } = require('./delegation');
 const { validBotId } = require('./persistence');
 const identity = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(value);
 function fail(message, code = 'REMOTE_EXECUTION_UNAVAILABLE') { throw Object.assign(new Error(message), { code }); }
@@ -121,6 +121,51 @@ class RemoteExecution {
       sourceTaskId: proxy.id, taskId: proxy.id, runId: proxy.runId || proxy.id,
       ...(proxy.parentRunId ? { parentRunId: proxy.parentRunId, parentTaskId: proxy.parentTaskId, dispatchApprovalId: proxy.dispatchApprovalId } : {}) };
   }
+  _nodeExternalApproval(raw, c) {
+    // External work has no desktop proxy. Only a Node-generated external
+    // request lineage on this authenticated, explicitly bound connection may
+    // enter the existing approval path; an unknown sourceTaskId is not enough.
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw) || this.connection !== c ||
+        raw.sessionId !== c.sessionId || raw.hostId !== c.description.host.id ||
+        !identity(raw.id) || !validBotId(raw.botId) || !identity(raw.taskId) ||
+        raw.sourceTaskId !== raw.taskId || !identity(raw.runId) ||
+        !identity(raw.externalRequestId) || !/^ext_[A-Za-z0-9]/.test(raw.externalRequestId) ||
+        raw.parentRunId !== raw.externalRequestId ||
+        (raw.parentTaskId !== undefined && !identity(raw.parentTaskId)) ||
+        (raw.dispatchApprovalId !== undefined && !identity(raw.dispatchApprovalId))) return null;
+    const bound = id => validBotId(id) && c.description.bots.some(bot => bot.id === id) &&
+      this.getBotHost(id) === c.description.host.id;
+    if (!bound(raw.botId)) return null;
+    const driverMatches = botId => {
+      const bot = c.description.bots.find(value => value.id === botId);
+      const drivers = [c.description.screenDriver?.id, bot?.plan?.screenDriverId].filter(Boolean);
+      return drivers.length > 0 && drivers.every(id => id === raw.screenDriverId);
+    };
+    if (!identity(raw.screenDriverId) || !driverMatches(raw.botId)) return null;
+    const args = raw.args;
+    if (!args || typeof args !== 'object' || Array.isArray(args)) return null;
+    if (raw.name === 'tasks_dispatch') {
+      if (raw.taskId !== raw.externalRequestId || raw.runId !== raw.externalRequestId ||
+          args.mode !== 'browser' || !bound(args.botId) || !driverMatches(args.botId)) return null;
+    } else {
+      // Opening the first screen has generation 0 but no input revision yet.
+      // Existing-screen actions still require the exact revision to approve.
+      const revisionRequired = raw.name !== 'screen_open' || raw.inputRevision !== undefined;
+      if (!BROWSER_TOOLS.includes(raw.name) || raw.taskId === raw.externalRequestId || args.botId !== raw.botId ||
+          !identity(raw.screenId) || !Number.isSafeInteger(raw.generation) || raw.generation < 0 ||
+          revisionRequired && (!Number.isSafeInteger(raw.inputRevision) || raw.inputRevision < 0)) return null;
+    }
+    return { ...raw, remote: true, nodeExternalApproval: true, remoteTaskId: raw.taskId, remoteRunId: raw.runId };
+  }
+  _mapApproval(raw, c) {
+    const remoteId = raw && (raw.sourceTaskId || raw.taskId || raw.runId);
+    if (this.proxies.has(remoteId)) {
+      const mapped = this._map(raw);
+      delete mapped.nodeExternalApproval;
+      return mapped;
+    }
+    return this._nodeExternalApproval(raw, c);
+  }
   async _poll() {
     if (this.busy || !this.connection) return;
     const c = this._live(); this.busy = true;
@@ -130,9 +175,11 @@ class RemoteExecution {
       }
       const events = unwrap(await c.client.executionEvents(c.cursor));
       if (this.connection !== c) return;
+      this._current(c);
       for (const event of events.events || []) {
         if (!['tool:event', 'tool:approval', 'screen:update'].includes(event.channel)) continue;
-        const payload = this._map(event.payload);
+        const payload = event.channel === 'tool:approval' ? this._mapApproval(event.payload, c) : this._map(event.payload);
+        if (!payload) continue;
         if(payload.botId && this.getBotHost(payload.botId) && this.getBotHost(payload.botId)!==c.description.host.id) continue;
         if(Array.isArray(payload.screens))payload.screens=payload.screens.filter(item=>!this.getBotHost(item.botId)||this.getBotHost(item.botId)===c.description.host.id);
         if (event.channel === 'tool:approval' && payload.sessionId !== c.sessionId) continue;
@@ -142,7 +189,8 @@ class RemoteExecution {
         this.onEvent(event.channel, payload);
       }
       for (const raw of events.approvals || []) {
-        const payload = this._map(raw);
+        const payload = this._mapApproval(raw, c);
+        if (!payload) continue;
         if(payload.botId && this.getBotHost(payload.botId) && this.getBotHost(payload.botId)!==c.description.host.id) continue;
         if (payload.remoteTaskId && payload.sessionId === c.sessionId && !this.approvals.has(payload.id)) { this.approvals.set(payload.id, payload); this.onEvent('tool:approval', payload); }
       }
@@ -152,7 +200,13 @@ class RemoteExecution {
   async approve(id, allow) {
     if (!this.approvals.has(id)) return { ok: false, message: '这次节点授权已经结束' };
     const c = this._live();
-    this.assertBotHost(this.approvals.get(id).botId,c);
+    const approval = this.approvals.get(id);
+    if (approval.nodeExternalApproval && !this._nodeExternalApproval(approval, c)) {
+      this.approvals.delete(id);
+      this.onEvent('tool:event', { ...approval, id, type: 'approval-resolved', ok: false, reason: '外部任务的节点授权归属已变化' });
+      return { ok: false, code: 'REMOTE_APPROVAL_SCOPE_CHANGED', message: '外部任务的节点授权归属已变化，请重新核查' };
+    }
+    this.assertBotHost(approval.botId,c);
     const result = await c.client.executionApprove(c.sessionId, id, allow);
     // An uncertain approval is never sent again automatically.
     this.approvals.delete(id); return result;

@@ -64,7 +64,18 @@ export function createWeixinApi({ token = '', baseUrl = DEFAULT_BASE, fetchImpl 
         if (size > 2 * 1024 * 1024) throw coded('WEIXIN_RESPONSE_INVALID');
         chunks.push(Buffer.from(chunk));
       }
-      data = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      data = JSON.parse(Buffer.concat(chunks).toString('utf8'), (key, value, context) => {
+        if (key !== 'message_id' || typeof value !== 'number' || Number.isSafeInteger(value)) return value;
+        // iLink emits uint64 IDs as JSON numbers. Recover their original token
+        // before rounded JS Numbers can collapse distinct durable receipts.
+        // Older runtimes without source context fail closed rather than invent
+        // an identifier by stringifying an already rounded Number.
+        const source = context?.source;
+        if (typeof source !== 'string' || !/^(0|[1-9]\d{0,19})$/.test(source) || BigInt(source) > 18446744073709551615n) {
+          throw coded('WEIXIN_RESPONSE_INVALID');
+        }
+        return source;
+      });
       if (!data || typeof data !== 'object' || Array.isArray(data)) throw coded('WEIXIN_RESPONSE_INVALID');
     } catch { throw coded('WEIXIN_RESPONSE_INVALID'); }
     for (const key of ['ret', 'errcode']) {
@@ -77,7 +88,10 @@ export function createWeixinApi({ token = '', baseUrl = DEFAULT_BASE, fetchImpl 
   }
   return {
     getQr: options => request('POST', '/ilink/bot/get_bot_qrcode?bot_type=3', { local_token_list: [] }, options),
-    getQrStatus: (qrcode, options) => request('GET', '/ilink/bot/get_qrcode_status?qrcode=' + encodeURIComponent(qrcode), undefined, options),
+    // This endpoint long-polls while the owner scans/confirms. A short generic
+    // request timeout must not discard an otherwise valid displayed QR code.
+    getQrStatus: (qrcode, options = {}) => request('GET', '/ilink/bot/get_qrcode_status?qrcode=' + encodeURIComponent(qrcode), undefined,
+      { ...options, timeoutMs: options.timeoutMs ?? 60000 }),
     getUpdates: (cursor, options) => request('POST', '/ilink/bot/getupdates', { get_updates_buf: cursor || '' }, { ...options, authenticated: true, timeoutMs: 60000 }),
     sendText: ({ to, contextToken, clientId, text }, options) => {
       if (!to || !contextToken || !clientId || typeof text !== 'string') throw coded('WEIXIN_REPLY_CONTEXT_REQUIRED');
@@ -121,12 +135,43 @@ export function loadWeixinCredentials(dir) {
 }
 
 export async function loginWeixin({ dir, api = createWeixinApi(), signal, onQr = () => {}, timeoutMs = 300000, pollMs = 1500 } = {}) {
-  const qr = await api.getQr({ signal });
+  const duration = Number.isFinite(timeoutMs) && timeoutMs > 0 ? Math.min(timeoutMs, 300000) : 300000;
+  const interval = Number.isFinite(pollMs) && pollMs > 0 ? Math.min(pollMs, 10000) : 1500;
+  const deadline = Date.now() + duration;
+  const timeoutSignal = AbortSignal.timeout(Math.ceil(duration));
+  const loginSignal = AbortSignal.any([...(signal ? [signal] : []), timeoutSignal]);
+  const check = () => {
+    if (signal?.aborted) throw coded('ABORTED');
+    if (timeoutSignal.aborted || Date.now() >= deadline) throw coded('WEIXIN_QR_TIMEOUT');
+  };
+  const wait = async milliseconds => {
+    check();
+    try { await delay(Math.min(milliseconds, Math.max(1, deadline - Date.now())), undefined, { signal: loginSignal }); }
+    catch { check(); throw coded('ABORTED'); }
+  };
+  check();
+  let qr;
+  try { qr = await api.getQr({ signal: loginSignal, timeoutMs: Math.min(20000, duration) }); }
+  catch (error) { check(); throw error; }
+  check();
   if (typeof qr.qrcode !== 'string' || !qr.qrcode || typeof qr.qrcode_img_content !== 'string' || !qr.qrcode_img_content) throw coded('WEIXIN_QR_INVALID');
   onQr(qr.qrcode_img_content);
-  const deadline = Date.now() + timeoutMs;
+  let failures = 0;
   while (Date.now() < deadline) {
-    const result = await api.getQrStatus(qr.qrcode, { signal });
+    check();
+    let result;
+    try {
+      result = await api.getQrStatus(qr.qrcode, { signal: loginSignal, timeoutMs: Math.min(60000, Math.max(1, deadline - Date.now())) });
+      check(); failures = 0;
+    } catch (error) {
+      check();
+      const transient = error.code === 'WEIXIN_NETWORK_UNCERTAIN' || /^WEIXIN_HTTP_(408|429|5\d\d)$/.test(error.code || '');
+      if (!transient || ++failures >= 5) throw error;
+      // These are read-only status queries for the same QR, never another QR
+      // creation or a retry of an uncertain outgoing message.
+      await wait(Math.min(5000, Math.max(250, interval) * (2 ** (failures - 1))));
+      continue;
+    }
     if (result.status === 'confirmed') {
       const credentials = normalizedCredentials(result);
       assertSameAccount(dir, credentials);
@@ -142,7 +187,7 @@ export async function loginWeixin({ dir, api = createWeixinApi(), signal, onQr =
       binded_redirect: 'WEIXIN_ALREADY_BOUND_NO_NEW_CREDENTIAL' }[result.status];
     if (stopped) throw coded(stopped);
     if (!['wait', 'scaned'].includes(result.status)) throw coded('WEIXIN_QR_STATUS_UNSUPPORTED');
-    try { await delay(pollMs, undefined, { signal }); } catch { throw coded('ABORTED'); }
+    await wait(interval);
   }
   throw coded('WEIXIN_QR_TIMEOUT');
 }

@@ -57,7 +57,9 @@ class DesktopTools {
     if (!instruction) fail('先说清要它做什么');
     const mode = req.mode === undefined ? 'text' : req.mode;
     if (!['text', 'browser'].includes(mode)) fail('派单模式无效', 'BAD_ARGS');
-    if (bot.executionLocation === 'node') {
+    // A Node-owned runtime executes its own Bots locally; this marker only
+    // selects the remote proxy when the caller is the desktop runtime.
+    if (!this.nodeLocalExecution && bot.executionLocation === 'node') {
       if (typeof this.remoteDispatch !== 'function') fail('执行节点尚未连接', 'REMOTE_DISCONNECTED');
       return this.remoteDispatch(bot, req, ctx, delegator);
     }
@@ -213,7 +215,12 @@ class DesktopTools {
       unbindChannel: async (id, ctx) => { check(ctx && ctx.signal); admin(); self.bot(id); return unwrap(await self.hub.unbind(id)); },
       screenOpen: async (id, url, ctx) => {
         claim(id, ctx); check(ctx && ctx.signal);
-        const result = unwrap(await self.screens.navigate(id, url, screenOptions(id, ctx)));
+        const options = screenOptions(id, ctx);
+        options.beforeDispatch = () => {
+          beforeScreen(id, ctx);
+          if (self.executionHost) self.executionHost.requireCapability('browser-screen', executionTarget(ctx));
+        };
+        const result = unwrap(await self.screens.navigate(id, url, options));
         beforeScreen(id, ctx); return result;
       },
       screenCapture: capture,

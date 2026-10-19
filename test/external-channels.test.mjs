@@ -295,6 +295,64 @@ test('Weixin confirmed QR stores credentials privately, and never silently repla
   assert.throws(() => saveWeixinCredentials(dir, { ...response, baseurl: 'https://outside.example' }), { code: 'WEIXIN_UNTRUSTED_HOST' });
 });
 
+test('Weixin QR status uses a long-poll deadline while honoring a shorter caller deadline', async t => {
+  const timeouts = [];
+  t.mock.method(AbortSignal, 'timeout', milliseconds => { timeouts.push(milliseconds); return new AbortController().signal; });
+  const api = createWeixinApi({ fetchImpl: async () => jsonResponse({ status: 'wait' }) });
+  await api.getQrStatus('same-qr');
+  await api.getQrStatus('same-qr', { timeoutMs: 700 });
+  assert.deepEqual(timeouts, [60000, 700]);
+});
+
+test('Weixin login retries only status on the same displayed QR after transient failures', async t => {
+  const dir = temporary(t), displayed = [], queries = [];
+  let creations = 0;
+  const response = { status: 'confirmed', bot_token: credentials.token, ilink_bot_id: credentials.accountId,
+    ilink_user_id: credentials.ownerId, baseurl: credentials.baseUrl };
+  const api = {
+    getQr: async () => { creations++; return { qrcode: 'owned-stable-qr', qrcode_img_content: 'https://weixin.qq.com/owned' }; },
+    getQrStatus: async (qr, options) => {
+      queries.push({ qr, timeoutMs: options.timeoutMs });
+      if (queries.length === 1) throw coded('WEIXIN_NETWORK_UNCERTAIN');
+      if (queries.length === 2) throw coded('WEIXIN_HTTP_503');
+      return response;
+    }
+  };
+  const out = await loginWeixin({ dir, api, onQr: value => displayed.push(value), timeoutMs: 3000, pollMs: 1 });
+  assert.equal(out.connected, true);
+  assert.equal(creations, 1); assert.equal(displayed.length, 1); assert.equal(queries.length, 3);
+  assert(queries.every(query => query.qr === 'owned-stable-qr' && query.timeoutMs > 0 && query.timeoutMs <= 3000));
+  assert(queries[2].timeoutMs < queries[0].timeoutMs, 'retry requests share the original overall deadline');
+  assert.deepEqual(loadWeixinCredentials(dir), credentials);
+});
+
+test('Weixin login timeout and caller cancellation do not create replacement QR codes', async t => {
+  for (const cancel of [false, true]) {
+    const dir = temporary(t), controller = new AbortController(); let creations = 0, queries = 0;
+    const api = {
+      getQr: async () => { creations++; return { qrcode: 'owned-one-qr', qrcode_img_content: 'https://weixin.qq.com/owned' }; },
+      getQrStatus: async () => { queries++; if (cancel) controller.abort(); throw coded('WEIXIN_NETWORK_UNCERTAIN'); }
+    };
+    await assert.rejects(loginWeixin({ dir, api, signal: controller.signal, timeoutMs: 30, pollMs: 1 }),
+      { code: cancel ? 'ABORTED' : 'WEIXIN_QR_TIMEOUT' });
+    assert.equal(creations, 1); assert.equal(queries, 1);
+    assert.equal(fs.existsSync(path.join(dir, 'credentials.json')), false);
+  }
+});
+
+test('Weixin login stops after five consecutive transient failures and does not retry permanent errors', async t => {
+  for (const code of ['WEIXIN_HTTP_429', 'WEIXIN_HTTP_403']) {
+    const dir = temporary(t); let creations = 0, queries = 0;
+    const api = {
+      getQr: async () => { creations++; return { qrcode: 'owned-one-qr', qrcode_img_content: 'https://weixin.qq.com/owned' }; },
+      getQrStatus: async () => { queries++; throw coded(code); }
+    };
+    await assert.rejects(loginWeixin({ dir, api, timeoutMs: 5000, pollMs: 1 }), { code });
+    assert.equal(creations, 1); assert.equal(queries, code === 'WEIXIN_HTTP_403' ? 1 : 5);
+    assert.equal(fs.existsSync(path.join(dir, 'credentials.json')), false);
+  }
+});
+
 test('Weixin QR verification/redirect/expiry/already-bound statuses stop explicitly and do not fabricate credentials', async t => {
   const dir = temporary(t);
   for (const [status, code] of [['need_verifycode', 'WEIXIN_VERIFICATION_REQUIRED'], ['scaned_but_redirect', 'WEIXIN_QR_REDIRECT_UNSUPPORTED'],
@@ -318,6 +376,34 @@ test('Weixin text owner DM gets one task and one contextual reply; bots, groups,
   assert.equal(f.calls[0].userId, credentials.ownerId); assert.deepEqual(cursors, ['', 'next']);
   assert.equal(replies.length, 1); assert.equal(replies[0].contextToken, 'FIXTURE-CONTEXT');
   assert.equal(replies[0].to, credentials.ownerId); assert.match(replies[0].clientId, /^openbot-/);
+});
+
+test('Weixin preserves raw uint64 message IDs before durable deduplication without merging adjacent IDs', async t => {
+  const dir = temporary(t), f = gatewayFixture(), replies = [], ids = ['18446744073709551614', '18446744073709551615'];
+  const msgs = ids.map(id => JSON.stringify(wxMessage({ message_id: 'OWNED_RAW_UINT64' })).replace('"OWNED_RAW_UINT64"', id));
+  const raw = '{"ret":0,"msgs":[' + msgs.join(',') + '],"get_updates_buf":"next"}';
+  assert.equal(JSON.parse(raw).msgs[0].message_id, JSON.parse(raw).msgs[1].message_id, 'ordinary Number parsing would collapse these distinct wire IDs');
+  const api = createWeixinApi({ token: credentials.token, fetchImpl: async () => new Response(raw, { status: 200 }) });
+  const channel = createWeixinChannel({ dir, credentials, api: { getUpdates: api.getUpdates, sendText: async reply => replies.push(reply) },
+    clientForSender: f.clientForSender });
+  t.after(() => channel.stop());
+  await channel.pollOnce(); await until(() => channel.store.list().filter(rec => rec.status === 'sent').length === 2);
+  assert.deepEqual(channel.store.list().map(rec => rec.messageId), ids);
+  await channel.pollOnce();
+  assert.equal(channel.store.list().length, 2); assert.equal(f.calls.filter(call => call.method === 'submit').length, 2);
+  assert.equal(replies.length, 2); assert.notEqual(replies[0].clientId, replies[1].clientId);
+});
+
+test('Weixin unsafe numeric message IDs require an exact unsigned uint64 source token', async t => {
+  for (const id of ['18446744073709551616', '-9007199254740992', '1e30', '9007199254740992.5']) {
+    const api = createWeixinApi({ token: credentials.token, fetchImpl: async () => new Response('{"msgs":[{"message_id":' + id + '}]}', { status: 200 }) });
+    await assert.rejects(api.getUpdates(''), { code: 'WEIXIN_RESPONSE_INVALID' });
+  }
+  const channel = createWeixinChannel({ dir: temporary(t), credentials, api: {}, clientForSender: gatewayFixture().clientForSender });
+  t.after(() => channel.stop());
+  assert.throws(() => channel.receive(wxMessage({ message_id: Number('18446744073709551615') })), { code: 'WEIXIN_MESSAGE_ID_INVALID' },
+    'receive must not recover an already-rounded Number by stringifying it');
+  assert.equal(channel.store.list().length, 0);
 });
 
 test('Weixin does not advance cursor when durable receipt creation fails', async t => {

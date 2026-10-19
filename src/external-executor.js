@@ -1,7 +1,8 @@
 'use strict';
 
 // External channels share OpenBot's execution policy, never its private chat
-// transcripts. This adapter deliberately exposes only bounded text delegation.
+// transcripts. Browser delegation reuses the Node's durable execution board
+// and a live desktop approval channel; this adapter never creates a lease.
 const path = require('path');
 const crypto = require('crypto');
 const context = require('./context');
@@ -107,35 +108,71 @@ class ExternalExecutor {
   }
 
   cancelChildren(id) {
-    return cancelDelegatedTasks(this.board, id, error => { this.auditError = error; });
+    let count = cancelDelegatedTasks(this.board, id, error => { this.auditError = error; });
+    const execution = this.runtime.execution;
+    for (const task of execution?.board?.list() || []) {
+      if (task.parentRunId !== id || !ACTIVE.has(task.status)) continue;
+      try { execution.cancelDelegated(task.id, id); count++; }
+      catch (error) { this.auditError = error; }
+    }
+    return count;
+  }
+
+  children(run) {
+    return [...this.board.list().filter(task => task.parentRunId === run.id),
+      ...(this.runtime.execution?.board?.list() || []).filter(task => task.parentRunId === run.id && task.dispatchSource === 'bot')];
+  }
+
+  browserExecution() {
+    const execution = this.runtime.execution;
+    if (!execution || typeof execution.approveDelegation !== 'function') fail('节点尚未开放浏览器执行', 'EXECUTION_UNAVAILABLE');
+    return execution;
+  }
+
+  parentFor(run, callId) {
+    return { runId: run.id, botId: run.botId, bindingId: run.bindingId, callId };
   }
 
   dependencies(botId, run, guard) {
     const base = this.tools.depsFor(botId, new Map(), new Set());
     const owned = id => {
       guard();
-      const task = this.board.get(id);
+      const task = this.children(run).find(task => task.id === id);
       if (!task || task.parentRunId !== run.id) fail('这个任务不属于当前外部会话', 'EXTERNAL_TASK_SCOPE_DENIED');
       return task;
     };
     return {
       listBots: () => {
         guard();
-        return base.listBots().filter(bot => !(bot.agent && bot.agent.id));
+        return base.listBots().filter(bot => !(bot.agent && bot.agent.id)).map(bot => {
+          let browser = false;
+          if (run.allowBrowserDelegation && this.runtime.execution && this.bot(bot.id).toolsEnabled === true) {
+            try { this.runtime.execution.ready(); this.runtime.execution.current(this.bot(bot.id)); browser = true; } catch (_) {}
+          }
+          return { ...bot, toolsEnabled: browser };
+        });
       },
       getPrimary: () => { guard(); return base.getPrimary(); },
       dispatch: async (request, ctx) => {
         guard();
-        if (!run.allowTextDelegation) fail('接入配置未允许文字委派', 'EXTERNAL_DELEGATION_DENIED');
-        if (request.agentId || request.transport || request.mode && request.mode !== 'text') {
-          fail('外部入口仅允许 API Bot 的文字任务', 'EXTERNAL_EXECUTOR_NOT_ALLOWED');
+        const mode = request.mode || 'text';
+        if (request.agentId || request.transport || !['text', 'browser'].includes(mode)) {
+          fail('外部入口仅允许 API Bot 的任务', 'EXTERNAL_EXECUTOR_NOT_ALLOWED');
         }
+        if (mode === 'browser' ? !run.allowBrowserDelegation : !run.allowTextDelegation) fail('接入配置未允许此类委派', 'EXTERNAL_DELEGATION_DENIED');
         if (request.botId === botId) fail('不能把外部任务再次派给自己', 'EXTERNAL_SELF_DELEGATION_DENIED');
         this.current(this.bot(request.botId));
         // Finished worker rows may eventually be pruned by the shared board;
         // the live turn's authorization budget must not grow when that happens.
         if (run.dispatchCount >= 2) {
-          fail('每次外部任务最多委派两个文字子任务', 'EXTERNAL_DELEGATION_LIMIT');
+          fail('每次外部任务最多委派两个子任务', 'EXTERNAL_DELEGATION_LIMIT');
+        }
+        if (mode === 'browser') {
+          const dispatched = this.browserExecution().submitDelegated({ ...request, mode }, this.parentFor(run, ctx.callId),
+            { approvalId: ctx.approvalId, signal: run.controller.signal, guard,
+              onProgress: event => this.progress(run.id, event) });
+          if (!dispatched.deduplicated) run.dispatchCount++;
+          return safeTask(dispatched.task);
         }
         const dispatched = await base.dispatch({ ...request, mode: 'text' }, { ...ctx, runId: run.id });
         run.dispatchCount++;
@@ -143,15 +180,26 @@ class ExternalExecutor {
       },
       listTasks: request => {
         guard();
-        return this.board.list(request.botId || '').filter(task => task.parentRunId === run.id)
+        return this.children(run).filter(task => !request.botId || task.botId === request.botId)
           .slice(0, Math.min(Number(request.limit) || 10, 30)).map(safeTask);
       },
       waitTask: async (id, timeout, ctx) => {
-        owned(id);
-        await base.waitTask(id, timeout, ctx);
+        const task = owned(id);
+        if (this.board.get(task.id)) await base.waitTask(id, timeout, ctx);
+        else {
+          const deadline = Date.now() + Math.max(1, Math.min(Number(timeout) || 30000, 30000));
+          while (ACTIVE.has(owned(id).status) && Date.now() < deadline) {
+            checkAbort(ctx?.signal);
+            await new Promise(resolve => setTimeout(resolve, 50));
+          }
+        }
         return safeTask(owned(id));
       },
-      cancelTask: id => { owned(id); const result = this.board.cancel(id); return result.ok ? { ok: true, task: safeTask(this.board.get(id)) } : result; }
+      cancelTask: id => {
+        const task = owned(id);
+        if (!this.board.get(task.id)) return { ok: true, task: safeTask(this.browserExecution().cancelDelegated(id, run.id).task) };
+        const result = this.board.cancel(id); return result.ok ? { ok: true, task: safeTask(this.board.get(id)) } : result;
+      }
     };
   }
 
@@ -195,11 +243,12 @@ class ExternalExecutor {
     const primary = this.runtime.state.primaryBotId === bot.id;
     const toolsEnabled = primary && bot.toolsEnabled === true;
     const controller = new AbortController();
-    const stop = () => { controller.abort(); if (!this.closed) this.cancelChildren(options.id); };
+    const stop = () => { controller.abort(); this.cancelChildren(options.id); };
     if (options.signal?.aborted) stop();
     else options.signal?.addEventListener('abort', stop, { once: true });
     const guard = () => {
       this.ready(); checkAbort(controller.signal);
+      options.guard?.();
       const live = this.bot(bot.id), fresh = this.current(live);
       if (fresh.plan.apiExecution.fingerprint !== current.plan.apiExecution.fingerprint) {
         fail('Bot 的执行配置已改变，请核对后新建任务', 'EXTERNAL_CONFIG_CHANGED');
@@ -208,7 +257,8 @@ class ExternalExecutor {
       if (toolsEnabled && live.toolsEnabled !== true) fail('主 Bot 工具权限已关闭', 'EXTERNAL_TOOLS_DISABLED');
     };
     const run = { id: options.id, botId: bot.id, controller, guard, dispatchCount: 0,
-      onProgress: options.onProgress, allowTextDelegation: options.allowTextDelegation === true };
+      onProgress: options.onProgress, bindingId: options.bindingId,
+      allowTextDelegation: options.allowTextDelegation === true, allowBrowserDelegation: options.allowBrowserDelegation === true };
     this.active.set(run.id, run);
     try {
       guard();
@@ -218,11 +268,13 @@ class ExternalExecutor {
       const assembled = context.assemble(isolated);
       const instructions = toolsEnabled
         ? '你是外部入口接入的 OpenBot 主 Bot。简单问题直接回答。只在必要时用 bots_list 选择现有 API Bot，'
-          + '以 tasks_dispatch 委派最多两个文字任务，再用 tasks_wait 读取真实结果后汇总。'
-          + '文字委派权限以工具返回为准；拒绝后不要重试。不能操作浏览器、文件、记忆、渠道或组织配置，不能执行 CLI，不能虚构完成。'
+          + '以 tasks_dispatch 委派最多两个任务，再用 tasks_wait 读取真实结果后汇总。'
+          + (run.allowBrowserDelegation ? '需要网页时可向已开启工具的 API Bot 委派 mode:browser，派单和各次屏幕动作均等待实际审批。' : '本入口没有浏览器委派权限。')
+          + '权限以工具返回为准；拒绝后不要重试。不能读写文件、记忆、渠道或组织配置，不能执行 CLI，不能虚构完成。'
         : '本轮是外部会话，只有文字对话，没有工具。不能宣称已派单、操作网页或读写文件。';
       assembled.messages.unshift({ role: 'system', content: instructions });
       this.history.begin({ id: run.id, botId: bot.id, model: current.api.model, hostId: this.host.describe().id,
+        externalRequestId: run.id, bindingId: run.bindingId,
         engine: current.driver.id, engineVersion: current.driver.version, adapterVersion: current.driver.adapterVersion });
       this.progress(run.id, { phase: 'executing', status: 'running' });
       const result = await this.host.runAgentTask({ messages: assembled.messages,
@@ -234,10 +286,15 @@ class ExternalExecutor {
         callModel: request => { guard(); return this.llm.chatOnce({ ...current.api, ...request, maxTokens: 2048 }); },
         approve: async request => {
           guard();
+          if (request.name === 'tasks_dispatch' && request.args.mode === 'browser') {
+            if (!run.allowBrowserDelegation || request.args.agentId || run.dispatchCount >= 2) return { ok: false, reason: '接入配置或本轮预算未授权浏览器委派' };
+            return this.browserExecution().approveDelegation({ ...request.args, mode: 'browser' }, this.parentFor(run, request.id),
+              { signal: request.signal || controller.signal, guard, onProgress: event => this.progress(run.id, event) });
+          }
           const dispatch = request.name === 'tasks_dispatch' && run.allowTextDelegation &&
             !request.args.agentId && (!request.args.mode || request.args.mode === 'text');
-          const cancel = request.name === 'tasks_cancel' && run.allowTextDelegation &&
-            this.board.get(request.args.taskId)?.parentRunId === run.id;
+          const cancel = request.name === 'tasks_cancel' &&
+            this.children(run).some(task => task.id === request.args.taskId);
           if (!dispatch && !cancel) return { ok: false, reason: '接入配置未授权此操作' };
           const decision = typeof this.approve === 'function' ? await this.approve({ ...request, runId: run.id,
             botId: bot.id, origin: options.origin }) : true;
@@ -246,13 +303,13 @@ class ExternalExecutor {
           return { ok: true, approvalId: 'external_approval_' + crypto.randomUUID() };
         },
         onEvent: event => {
-          this.record({ ...event, runId: run.id, botId: bot.id });
+          this.record({ ...event, runId: run.id, externalRequestId: run.id, bindingId: run.bindingId, botId: bot.id });
           if (event.type === 'call') this.progress(run.id, { phase: event.name === 'tasks_wait' ? 'summarizing' : 'delegating', status: 'running' });
         }
       }, current.driver.id);
       guard();
       if (result.stop !== 'done' || !String(result.text || '').trim()) fail('本轮未形成完整答复，请读取记录后再决定下一步', 'EXTERNAL_TURN_INCOMPLETE');
-      if (this.board.tasks.some(task => task.parentRunId === run.id && ACTIVE.has(task.status))) {
+      if (this.children(run).some(task => ACTIVE.has(task.status))) {
         fail('主 Bot 未读回仍在执行的子任务，已停止剩余任务', 'EXTERNAL_DELEGATION_INCOMPLETE');
       }
       this.history.finish(run.id, { status: 'done', usage: result.usage, steps: result.steps });
@@ -262,7 +319,7 @@ class ExternalExecutor {
       catch (persistError) { this.auditError = persistError; }
       throw error;
     } finally {
-      if (!this.closed) this.cancelChildren(run.id);
+      this.cancelChildren(run.id);
       options.signal?.removeEventListener('abort', stop);
       this.active.delete(run.id);
     }
@@ -270,9 +327,9 @@ class ExternalExecutor {
 
   close() {
     if (this.closed) return;
+    for (const run of this.active.values()) { run.controller.abort(); this.cancelChildren(run.id); }
     this.closed = true;
     this.board.close();
-    for (const run of this.active.values()) run.controller.abort();
   }
 }
 

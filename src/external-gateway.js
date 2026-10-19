@@ -58,18 +58,19 @@ class ExternalGateway {
   }
   bindings() { this.ready(); return this.data.bindings.map(binding => this.publicBinding(binding)); }
   createBinding(input) {
-    exact(input, ['id', 'name', 'channel', 'allowedUsers', 'botId', 'allowTextDelegation']);
+    exact(input, ['id', 'name', 'channel', 'allowedUsers', 'botId', 'allowTextDelegation', 'allowBrowserDelegation']);
     const id = text(input.id, 'id', 80);
     if (!validBotId(id) || !['mcp', 'feishu', 'weixin'].includes(input.channel)) fail('入口标识或渠道无效', 'INVALID_INTEGRATION_REQUEST');
     if (this.data.bindings.some(binding => binding.id === id)) fail('入口已经存在，请使用独立标识', 'INTEGRATION_EXISTS', 409);
     if (!Array.isArray(input.allowedUsers) || !input.allowedUsers.length || input.allowedUsers.length > 100) fail('请显式配置允许的用户', 'ALLOWED_USERS_REQUIRED');
     const allowedUsers = [...new Set(input.allowedUsers.map(user => text(user, 'allowedUsers')))];
     if (input.allowTextDelegation !== undefined && typeof input.allowTextDelegation !== 'boolean') fail('文字委派授权必须是布尔值', 'INVALID_INTEGRATION_REQUEST');
+    if (input.allowBrowserDelegation !== undefined && typeof input.allowBrowserDelegation !== 'boolean') fail('浏览器委派授权必须是布尔值', 'INVALID_INTEGRATION_REQUEST');
     if (input.botId !== undefined && (!validBotId(input.botId) || !this.runtime.state.bots.some(bot => bot.id === input.botId))) fail('指定机器人不存在', 'BOT_NOT_FOUND', 404);
     const token = 'obi_' + crypto.randomBytes(32).toString('base64url');
     const binding = { id, name: input.name ? text(input.name, 'name', 80) : id, channel: input.channel,
       target: input.botId ? { mode: 'fixed', botId: input.botId } : { mode: 'primary' },
-      allowedUsers, allowTextDelegation: input.allowTextDelegation === true,
+      allowedUsers, allowTextDelegation: input.allowTextDelegation === true, allowBrowserDelegation: input.allowBrowserDelegation === true,
       enabled: true, createdAt: Date.now(), tokenHash: hash(token) };
     this.change(() => this.data.bindings.push(binding));
     return { ok: true, integration: this.publicBinding(binding), token };
@@ -190,21 +191,34 @@ class ExternalGateway {
     try {
       const binding = this.binding(job.bindingId);
       if (this.route(binding).id !== job.botId) fail('主 Bot 已变化，请重新交办', 'BOT_ROUTE_CHANGED', 409);
+      const allowTextDelegation = binding.allowTextDelegation === true;
+      const allowBrowserDelegation = binding.allowBrowserDelegation === true;
+      const guard = () => {
+        this.ready();
+        if (signal.aborted || terminal(find().status)) fail('任务已停止', 'EXTERNAL_CANCELED', 409);
+        const current = this.binding(binding.id);
+        if (this.route(current).id !== job.botId) fail('主 Bot 已变化，请重新交办', 'BOT_ROUTE_CHANGED', 409);
+        if ((allowTextDelegation && current.allowTextDelegation !== true) ||
+            (allowBrowserDelegation && current.allowBrowserDelegation !== true)) fail('委派权限已收回', 'DELEGATION_REVOKED', 403);
+        return true;
+      };
       this.change(() => Object.assign(find(), { status: 'running', progress: '处理中', updatedAt: Date.now() }));
       const history = this.data.sessions[job.sessionKey]?.messages || [];
-      const out = await this.executor.execute({ id, botId: job.botId, signal,
+      const out = await this.executor.execute({ id, botId: job.botId, bindingId: binding.id, signal,
         messages: [...history, { role: 'user', text: job.instruction, ts: job.createdAt }],
-        allowTextDelegation: binding.allowTextDelegation,
+        allowTextDelegation, allowBrowserDelegation, guard,
         origin: { bindingId: binding.id, channel: binding.channel, userId: job.userId, conversationId: job.conversationId },
         onProgress: progress => {
           if (signal.aborted || terminal(find().status)) return;
-          const label = plain(progress) ? ({ executing: '处理中', delegating: '正在协作', summarizing: '正在汇总' }[progress.phase] || '处理中')
+          const label = plain(progress) ? ({ executing: '处理中', delegating: '正在协作', summarizing: '正在汇总',
+            'waiting-approval': '等待批准', 'waiting-control': '等待连接或结束接管' }[progress.phase] || '处理中')
             : String(progress || '处理中').slice(0, 120);
           try { this.change(() => Object.assign(find(), { progress: label, updatedAt: Date.now() })); }
           catch (_) { this.active.get(id)?.controller.abort(); }
         } });
       job = find();
       if (signal.aborted || terminal(job.status)) return;
+      guard();
       if (typeof out?.text !== 'string' || !out.text.trim()) fail('未生成有效结果', 'EXTERNAL_TURN_INCOMPLETE');
       this.change(() => {
         const answer = out.text.slice(0, 20000);

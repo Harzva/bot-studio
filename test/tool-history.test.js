@@ -44,6 +44,20 @@ async function run() {
       assert.equal(recovered.list().usage.cost, null);
       assert.equal(recovered.list().usage.measuredRuns, 1);
     });
+    check('外部审批审计保留受限来源字段与审批类别，拒绝任意嵌套或未知值', () => {
+      recovered.begin({ id: 'worker', botId: 'b', externalRequestId: 'ext_parent', bindingId: 'binding_owned', delegatorBotId: 'a' });
+      recovered.record({ runId: 'worker', botId: 'b', type: 'approval', kind: 'delegation', decision: 'denied',
+        externalRequestId: 'ext_parent', parentRunId: 'ext_parent', bindingId: 'binding_owned', delegatorBotId: 'a',
+        arbitrary: { token: 'not-saved-secret' } });
+      const audit = new ToolHistory(dir).list({ botId: 'b' });
+      assert.equal(audit.runs[0].externalRequestId, 'ext_parent'); assert.equal(audit.runs[0].bindingId, 'binding_owned');
+      const event = audit.events[0]; assert.equal(event.kind, 'delegation'); assert.equal(event.externalRequestId, 'ext_parent');
+      assert.equal(event.bindingId, 'binding_owned'); assert.equal(event.delegatorBotId, 'a'); assert.equal(event.arbitrary, undefined);
+      const invalid = recovered.record({ kind: 'anything', externalRequestId: { nested: true }, bindingId: 'bad/binding', delegatorBotId: '../bad' });
+      assert.equal(invalid.kind, undefined); assert.equal(invalid.externalRequestId, undefined);
+      assert.equal(invalid.bindingId, undefined); assert.equal(invalid.delegatorBotId, undefined);
+      assert(!fs.readFileSync(recovered.file, 'utf8').includes('not-saved-secret'));
+    });
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   return results;
 }
