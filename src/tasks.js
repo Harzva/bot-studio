@@ -17,6 +17,7 @@
 const context = require('./context');
 const { validBotId } = require('./persistence');
 const { validateApiExecution } = require('./delegation');
+const { validateRemoteExecution } = require('./remote-execution');
 const COMPLETION_STATUS = ['confirmed', 'unmet', 'unknown', 'not-required'];
 
 const LIMITS = {
@@ -78,7 +79,7 @@ function newTask(input) {
     agentId: String(i.agentId || ''),
     agentName: String(i.agentName || i.agentId || ''),
     model: String(i.model || '').slice(0, 160),
-    transport: i.transport === 'api' ? 'api' : (i.transport === 'acp' ? 'acp' : 'cli'),
+    transport: i.transport === 'node' ? 'node' : i.transport === 'api' ? 'api' : (i.transport === 'acp' ? 'acp' : 'cli'),
     title: clip(oneLine(i.title, 60), 60) || '未命名任务',
     instruction: clip(String(i.instruction || '').trim(), LIMITS.maxInstruction),
     prompt: String(i.prompt || ''),
@@ -95,6 +96,13 @@ function newTask(input) {
     timeoutMs: i.timeoutMs || LIMITS.timeoutMs,
     ...dispatchProvenance(i, true)
   };
+  if (i.remoteExecution !== undefined || i.executorKind === 'remote' || i.transport === 'node') {
+    const descriptor = validateRemoteExecution(i.remoteExecution);
+    if (i.executorKind !== 'remote' || i.transport !== 'node' || i.apiExecution !== undefined || task.agentId ||
+        descriptor.botId !== task.botId || descriptor.hostId !== i.hostId || descriptor.screenDriverId !== i.screenDriverId ||
+        descriptor.apiExecution.model !== task.model) throw Object.assign(new Error('远程任务执行归属无效'), { code: 'INVALID_REMOTE_TASK' });
+    task.executorKind = 'remote'; task.remoteExecution = descriptor;
+  }
   if (i.transport === 'api' || i.executorKind === 'api' || i.apiExecution !== undefined) {
     const descriptor = validateApiExecution(i.apiExecution);
     if (i.executorKind !== 'api' || task.transport !== 'api' || task.agentId || task.botId !== descriptor.botId || task.model !== descriptor.model ||
@@ -144,6 +152,13 @@ function publicTask(t) {
   if (t.executorKind === 'api' && t.transport === 'api') {
     try { const d = validateApiExecution(t.apiExecution); task.executorKind = 'api'; task.harness = d.harness; task.mode = d.version === 2 ? 'browser' : 'text'; } catch (_) {}
   }
+  if (t.executorKind === 'remote' && t.transport === 'node') {
+    try { const d = validateRemoteExecution(t.remoteExecution); task.executorKind = 'remote'; task.mode = 'browser'; task.harness = d.apiExecution.harness; task.remote = true;
+      if (identityRemoteTask(t.remoteTaskId)) task.remoteTaskId = t.remoteTaskId;
+      if (['sending', 'unknown', 'accepted'].includes(t.remoteSubmission)) task.remoteSubmission = t.remoteSubmission;
+      if (t.remoteCancelPending === true) task.remoteCancelPending = true;
+    } catch (_) {}
+  }
   if (COMPLETION_STATUS.includes(t.completionStatus)) task.completionStatus = t.completionStatus;
   if (typeof t.errorCode === 'string' && /^[A-Z][A-Z0-9_]{0,79}$/.test(t.errorCode)) task.errorCode = t.errorCode;
   for (const key of ['runId', 'actionTaskId', 'hostId', 'screenDriverId', 'parentRunId', 'parentTaskId', 'dispatchApprovalId']) {
@@ -151,6 +166,7 @@ function publicTask(t) {
   }
   return task;
 }
+function identityRemoteTask(value) { return typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(value); }
 
 /* ---------------------------- 提示词 ---------------------------- */
 
@@ -289,7 +305,8 @@ function pruneTasks(tasks, keep, liveIds) {
   const drop = new Set();
   groups.forEach((list) => {
     const ended = list
-      .filter((t) => t.status !== 'running' && t.status !== 'queued' && t.resultPending !== true && !(liveIds && liveIds.has(t.id)))
+      .filter((t) => t.status !== 'running' && t.status !== 'queued' && t.resultPending !== true && t.remoteCancelPending !== true &&
+        !['sending', 'unknown'].includes(t.remoteSubmission) && !(liveIds && liveIds.has(t.id)))
       .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
     ended.slice(cap).forEach((t) => drop.add(t.id));
   });

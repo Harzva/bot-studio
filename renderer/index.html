@@ -1021,6 +1021,16 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
         </div>
       </div>
 
+      <div class="node-sec" id="node-execution-sec">
+        <div class="node-hd">执行会话 <span class="node-hint">只在你明确连接时接管远程屏幕</span></div>
+        <div class="cfg-note" id="node-execution-status">还没有连接执行会话。保存节点后，点击“连接执行会话”开始查看和接管。</div>
+        <div class="btn-row">
+          <button class="btn" id="node-execution-connect">连接执行会话</button>
+          <button class="btn" id="node-execution-disconnect" hidden>断开</button>
+        </div>
+        <div class="cfg-note">远程 Bot 使用节点自己的模型、Harness 和凭据；本机只负责交办、预览和授权输入。断开后不会自动重放动作。</div>
+      </div>
+
       <details class="dialog-disclosure" id="node-vault"><summary>共享仓库</summary><div class="disclosure-body">
         <div class="node-hint" id="vault-dir"></div>
         <div class="cfg-note">指一个多台设备都能拿到的目录：网盘同步目录（iCloud / 坚果云 / Dropbox）或 NAS 挂载点。同名不同内容不覆盖，另存一份。</div>
@@ -1297,7 +1307,7 @@ function setPendingFor(botId, value){
 function screenFor(botId){
   var id = String(botId || '');
   if (!screenByBot[id]) screenByBot[id] = {
-    botId:id, screenId:'', owner:'agent', generation:0, running:false, loading:false, busy:false,
+    botId:id, hostId:'', screenDriverId:'', screenId:'', owner:'agent', generation:0, inputRevision:0, running:false, loading:false, busy:false,
     url:'', title:'', shots:0, at:0, error:'', shot:null, captureToken:0, previewVisible:true, windowVisible:false, controlState:''
   };
   return screenByBot[id];
@@ -1802,6 +1812,8 @@ function normalizeBot(b){
   if (!Array.isArray(b.files)) b.files = [];
   if (!Array.isArray(b.skills)) b.skills = [];
   b.toolsEnabled = b.toolsEnabled === true;
+  // 只决定任务与浏览器屏幕的执行位置；聊天仍由当前桌面主进程处理。
+  b.executionLocation = b.executionLocation === 'node' ? 'node' : 'local';
   if (typeof b.providerId !== 'string') b.providerId = '';
   if (typeof b.harness !== 'string') b.harness = '';
   if (!b.channels || typeof b.channels !== 'object') b.channels = {};
@@ -1836,7 +1848,7 @@ function seed(){
   return {
     bots: [{
       id: uid(), name:'我的 OpenBot', color:'#5b8cff', avatar:'pal-peek', model:'grok-4', temperature:0.7,
-      persona:'', toolsEnabled:false,
+      persona:'', toolsEnabled:false, executionLocation:'local',
       channels:{ telegram:{connected:false,token:''} },
       messages:[], files:[], skills:[],
       memory:{ profile:'', journal:[] }, summary:null, createdAt:t
@@ -2811,6 +2823,8 @@ function screenWorkspaceHtml(active, options){
   var selected = active ? screenFor(active.id) : screenFor('');
   var running = !!selected.running;
   var canAct = selected.owner === 'human';
+  var remoteScreen = isRemoteScreen(active, selected);
+  var canInput = canAct && (!remoteScreen || screenHasFreshFrame(selected));
   var controllable = running || !!selected.screenId;
   var rows = bots.map(function(b){
     var st = screenFor(b.id);
@@ -2819,7 +2833,7 @@ function screenWorkspaceHtml(active, options){
       : '<div class="avatar" style="background:'+safeColor(b.color)+'">'+esc(initial(b.name))+'</div>';
     return '<div class="screen-bot-row'+(b.id===selectedId?' selected':'')+'" data-screen-select="'+esc(b.id)+'" role="button" tabindex="0" aria-label="选择 '+esc(b.name)+' 的浏览器屏幕">'
       + '<div class="screen-bot-avatar">'+avatar+'</div><div class="screen-bot-main"><div class="screen-bot-name">'+esc(b.name)+(b.id===state.primaryBotId?'<span class="primary-mark">主</span>':'')+'</div>'
-      + '<div class="screen-bot-state">'+esc(screenStateLabel(st))+(st.title?' · '+esc(truncate(st.title,18)):'')+'</div></div>'
+      + '<div class="screen-bot-state">'+esc(screenStateLabel(st))+(st.title?' · '+esc(truncate(st.title,18)):'')+' · '+(b.executionLocation === 'node' ? '自建节点' : '本机')+'</div></div>'
       + '<span class="screen-owner '+(st.owner==='human'?'human':'')+'">'+screenOwnerLabel(st)+'</span></div>';
   }).join('');
   var preview = selected.shot && selected.shot.dataUrl && selected.previewVisible !== false
@@ -2837,12 +2851,12 @@ function screenWorkspaceHtml(active, options){
     + '<div class="screen-workspace-meta"><span>'+meta+'</span><span>'+esc(screenStateLabel(selected))+'</span></div>'
     + '<div class="screen-workspace-actions">'
     + '<button class="btn" id="'+idPrefix+'control" data-screen-control="'+esc(selected.botId || (active && active.id) || '')+'"'+(drawerSurface?' data-org-screen-control="'+esc(selected.botId || (active && active.id) || '')+'"':'')+(controllable?'':' disabled')+'>'+ (canAct ? '交还 bot' : '接管') +'</button>'
-    + '<button class="btn" id="'+idPrefix+'show"'+(running && canAct?'':' disabled')+'>'+ (selected.windowVisible ? '隐藏操作窗' : '打开操作窗') +'</button>'
+    + '<button class="btn" id="'+idPrefix+'show"'+(running && canAct?'':' disabled')+'>'+ (remoteScreen ? (selected.previewVisible === false ? '显示远程预览' : '预览已显示') : (selected.windowVisible ? '隐藏操作窗' : '打开操作窗')) +'</button>'
     + '<button class="btn" id="'+idPrefix+'shot"'+(running?'':' disabled')+'>刷新预览</button>'
     + '<button class="btn" id="'+idPrefix+'toggle">'+(selected.previewVisible === false ? '显示预览' : '关闭预览')+'</button>'
     + '</div>'
-    + '<div class="screen-workspace-input"><input id="'+idPrefix+'input" placeholder="接管后可输入到浏览器屏幕"'+(running && canAct?'':' disabled')+'><button class="btn" id="'+idPrefix+'send"'+(running && canAct?'':' disabled')+'>发送</button></div>'
-    + '<div class="screen-control-note" id="'+idPrefix+'note">'+(bridge ? (canAct ? '你现在可以用键盘或点击预览操作。' : '接管后才会启用输入与操作窗。') : '浏览器演示不绑定网页，也不调用本机窗口。')+'</div>'
+    + '<div class="screen-workspace-input"><input id="'+idPrefix+'input" placeholder="接管后可输入到浏览器屏幕"'+(running && canInput?'':' disabled')+'><button class="btn" id="'+idPrefix+'send"'+(running && canInput?'':' disabled')+'>发送</button></div>'
+    + '<div class="screen-control-note" id="'+idPrefix+'note">'+(bridge ? (canAct ? (remoteScreen ? (screenHasFreshFrame(selected) ? '这是节点上的浏览器预览；输入会带着当前截图的版本校验。' : '先刷新一张带版本信息的预览，才会启用远程输入。') : '你现在可以用键盘或点击预览操作。') : (remoteScreen ? '接管后才会启用远程输入。' : '接管后才会启用输入与操作窗。')) : '浏览器演示不绑定网页，也不调用本机窗口。')+'</div>'
     + '</section>';
 }
 
@@ -2887,7 +2901,7 @@ function bindScreenWorkspace(b, options){
   });
   if (input) input.addEventListener('keydown', function(e){ if (e.key === 'Enter'){ e.preventDefault(); if (send) send.click(); } });
   var img = byId('img');
-  if (img && st.shot){
+  if (img && st.shot && (!isRemoteScreen(b, st) || screenHasFreshFrame(st))){
     img.addEventListener('click', function(ev){
       if (st.owner !== 'human') return;
       var box = img.getBoundingClientRect();
@@ -3056,6 +3070,10 @@ function renderConfig(){
     + '<option value="legacy"'+(b.harness==='legacy'?' selected':'')+'>OpenBot 工具循环</option>'
     + (b.harness && ['pi','legacy'].indexOf(b.harness)<0 ? '<option value="'+esc(b.harness)+'" selected>未接入：'+esc(b.harness)+'</option>' : '')
     + '</select><div class="cfg-note" id="cfg-harness-note">仅用于这个 bot 的 API 工具任务，下次任务生效。未开启工具时，使用普通模型聊天或已绑定的本机智能体。</div></div>'
+    + '<div class="cfg-harness-row"><label class="f" for="cfg-execution-location">任务与屏幕位置</label><select class="t" id="cfg-execution-location" aria-describedby="cfg-execution-location-note">'
+    + '<option value="local"'+(b.executionLocation !== 'node'?' selected':'')+'>本机 Mac · 浏览器在这台电脑运行</option>'
+    + '<option value="node"'+(b.executionLocation === 'node'?' selected':'')+'>自建节点 · 服务器常驻运行</option>'
+    + '</select><div class="cfg-note" id="cfg-execution-location-note">只影响派单和浏览器屏幕；聊天仍在当前桌面端。选择自建节点前，请先在高级设置里连接执行会话。</div></div>'
     + runtimeHealthHtml(b)
     + '<div class="primary-setting"><span class="cfg-note" style="margin:0;flex:1">'+(b.id===state.primaryBotId?'当前是主 bot，已置顶。':'主 bot 负责组织与派单。')+'</span><button class="btn" id="cfg-primary"'+(b.id===state.primaryBotId?' disabled':'')+'>设为主 bot</button></div></div>'
     + '<div class="cfg-section"><div class="cfg-title">人设（系统提示词）</div>'
@@ -3148,6 +3166,23 @@ function renderConfig(){
     save();
     toast('已保存这个 bot 的执行内核，下次工具任务生效');
   });
+  var locationSel = $('#cfg-execution-location');
+  if (locationSel) locationSel.addEventListener('change', function(e){
+    var next = e.target.value === 'node' ? 'node' : 'local';
+    if (b.executionLocation !== next){
+      // A location switch creates a new execution origin. Drop the old
+      // preview before the next status arrives so a late local frame cannot
+      // appear as the node's screen (or the other way around).
+      clearScreenFrame(screenFor(b.id), true);
+      scrSet({ running:false, loading:false, busy:false, owner:'agent', windowVisible:false, remote:next === 'node' }, b.id);
+    }
+    b.executionLocation = next;
+    save();
+    renderConfig();
+    renderSidebar();
+    renderHeader();
+    toast(next === 'node' ? '已切换到自建节点；连接执行会话后才会派出任务' : '已切换到本机 Mac 执行');
+  });
   var healthBtn = $('#cfg-health-check');
   if (healthBtn) healthBtn.addEventListener('click', function(){ checkRuntimeHealth(b); });
   var primaryBtn = $('#cfg-primary');
@@ -3229,6 +3264,8 @@ function screenCardHtml(b){
   var url = st.url || '';
   var title = st.title || '';
   var canAct = st.owner === 'human';
+  var remoteScreen = isRemoteScreen(b, st);
+  var canInput = canAct && (!remoteScreen || screenHasFreshFrame(st));
   var controllable = running || !!st.screenId;
 
   var dot = running ? 'on' : (err ? 'err' : '');
@@ -3268,10 +3305,10 @@ function screenCardHtml(b){
     +       '<button id="scr-show"' + (running ? '' : ' disabled') + '>' + (st.windowVisible ? '隐藏操作窗' : '打开操作窗') + '</button>'
     +     '</div>'
     +     '<div class="scr-url-row">'
-    +       '<input id="scr-text" placeholder="接管后可在浏览器屏幕里输入"' + (running && canAct ? '' : ' disabled') + '>'
-    +       '<button id="scr-send"' + (running && canAct ? '' : ' disabled') + '>输入</button>'
+    +       '<input id="scr-text" placeholder="接管后可在浏览器屏幕里输入"' + (running && canInput ? '' : ' disabled') + '>'
+    +       '<button id="scr-send"' + (running && canInput ? '' : ' disabled') + '>输入</button>'
     +     '</div>'
-    +     '<div class="scr-meta">' + (bridge ? (canAct ? '已接管：点截图上的位置或输入，动作会发到这个 bot 的浏览器屏幕。' : '当前由 bot 控制；需要人工输入时先点右侧“接管”。') : '浏览器演示仅展示受限界面，不绑定网页、不落盘截图。') + (running && !isLive() ? ' 读取截图需要先填 API Key。' : '') + '</div>'
+    +     '<div class="scr-meta">' + (bridge ? (canAct ? (remoteScreen && !screenHasFreshFrame(st) ? '已接管；先刷新一张带版本信息的预览，才会启用远程输入。' : '已接管：点截图上的位置或输入，动作会发到这个 bot 的浏览器屏幕。') : '当前由 bot 控制；需要人工输入时先点右侧“接管”。') : '浏览器演示仅展示受限界面，不绑定网页、不落盘截图。') + (running && !isLive() ? ' 读取截图需要先填 API Key。' : '') + '</div>'
     +   '</div>'
     +   '<div class="scr-preview" id="scr-preview">' + preview + '</div>'
     + '</div>'
@@ -3447,26 +3484,75 @@ function screenCall(name, args){
   catch (e){ return Promise.reject(e); }
 }
 
+// Every human action is bound to the frame the user actually saw.  A remote
+// node may replace its browser or reconnect with a new screen instance, so a
+// fresh status must never silently inherit the old preview's identity.
+function screenTargetSnapshot(st, includeInputRevision){
+  st = st || {};
+  var shot = st.shot && typeof st.shot === 'object' ? st.shot : {};
+  var out = {};
+  ['hostId','screenDriverId','screenId','generation'].forEach(function(key){
+    var value = shot[key] !== undefined && shot[key] !== null && shot[key] !== '' ? shot[key] : st[key];
+    if (value !== undefined && value !== null && value !== '') out[key] = value;
+  });
+  if (includeInputRevision){
+    var revision = shot.inputRevision !== undefined ? shot.inputRevision : st.inputRevision;
+    if (revision !== undefined && revision !== null) out.inputRevision = revision;
+  }
+  return out;
+}
+
+function screenHasFreshFrame(st){
+  var shot = st && st.shot && typeof st.shot === 'object' ? st.shot : null;
+  if (!shot || !shot.dataUrl) return false;
+  return ['hostId','screenDriverId','screenId','generation','inputRevision'].every(function(key){
+    return shot[key] !== undefined && shot[key] !== null && shot[key] !== '';
+  });
+}
+
+function isRemoteScreen(b, st){
+  return !!((st && st.remote === true) || (b && b.executionLocation === 'node'));
+}
+
+function clearScreenFrame(st, resetIdentity){
+  if (!st) return;
+  st.captureToken = (st.captureToken || 0) + 1;
+  st.shot = null;
+  st.capturedAt = 0;
+  st.generation = 0;
+  st.inputRevision = 0;
+  if (resetIdentity){ st.hostId = ''; st.screenDriverId = ''; st.screenId = ''; }
+}
+
 function applyScreenStatus(raw, fallbackBotId){
   if (!raw || typeof raw !== 'object') return null;
   var item = raw.status && typeof raw.status === 'object' ? raw.status : raw;
   var botId = item.botId || fallbackBotId;
   if (!botId) return null;
   var st = screenFor(botId);
+  var boundBot = botById(botId);
+  var remoteStatus = raw.remote === true || item.remote === true;
+  // A Bot can move between Mac and a node while an older poll is still in
+  // flight. Ignore that old origin before it can advance the cached frame.
+  if (boundBot && boundBot.executionLocation === 'node' && !remoteStatus) return st;
+  if (boundBot && boundBot.executionLocation !== 'node' && remoteStatus) return st;
   var incomingGeneration = Number(item.generation || 0);
-  if (incomingGeneration && st.generation && incomingGeneration < st.generation) return st;
+  var identityChanged = false;
+  ['hostId','screenDriverId','screenId'].forEach(function(key){
+    if (item[key] !== undefined && item[key] !== null && item[key] !== '' && st[key] && String(item[key]) !== String(st[key])) identityChanged = true;
+  });
+  if (identityChanged){
+    clearScreenFrame(st, false);
+  } else if (incomingGeneration && st.generation && incomingGeneration < st.generation) return st;
   var generationChanged = incomingGeneration > Number(st.generation || 0);
   var closed = item.running === false || item.closed === true || item.status === 'closed';
-  if (generationChanged || closed){
-    st.captureToken = (st.captureToken || 0) + 1;
-    st.shot = null;
-    st.capturedAt = 0;
-  }
+  if (generationChanged || closed) clearScreenFrame(st, false);
   Object.keys(item).forEach(function(k){
     if (k === 'shot' || k === 'dataUrl' || k === 'screenshot') return;
     st[k] = item[k];
   });
   st.botId = botId;
+  st.remote = remoteStatus;
   if (!st.error && item.lastError) st.error = item.lastError;
   if (!st.at && item.lastAt) st.at = item.lastAt;
   if (typeof st.owner !== 'string') st.owner = 'agent';
@@ -3547,7 +3633,7 @@ function screenOpenUrl(b){
   if (!v){ toast('先填一个网址'); return; }
   scrSet({ botId:b.id, url:v, title:'', error:'', running:false, loading:true, shot:null, busy:true }, b.id);
   renderSpace();
-  screenCall('openScreen', [b.id, v]).then(function(r){
+  screenCall('openScreen', [b.id, v, screenTargetSnapshot(screenFor(b.id), true)]).then(function(r){
     if (!r || !r.ok){
       scrSet({ running:false, loading:false, busy:false, botId:b.id, error:(r&&r.message)||'打开失败' }, b.id);
       renderSpace();
@@ -3572,20 +3658,45 @@ function screenTakeShot(b, loud){
   if (st.captureLoading){ if (loud) st.captureAgain = true; return; }
   st.captureLoading = true;
   var requestedGeneration = Number(st.generation || 0);
+  var requestedTarget = screenTargetSnapshot(st, false);
   st.captureToken = (st.captureToken || 0) + 1;
   var token = st.captureToken;
-  var args = loud ? [b.id] : [b.id, { persist:false }];
+  var args = [b.id, Object.assign({ persist: loud !== false }, screenTargetSnapshot(st, false))];
   screenCall('captureScreen', args).then(function(r){
     var current = screenFor(b.id);
     if (token !== current.captureToken) return;
     if (!r || !r.ok) throw new Error((r && r.message) || '截图失败');
     if (r.generation && Number(r.generation) < Math.max(requestedGeneration,Number(current.generation || 0))) return;
     var shot = r.shot && typeof r.shot === 'object' ? r.shot : r;
+    var responseTarget = {
+      hostId: r.hostId || shot.hostId,
+      screenDriverId: r.screenDriverId || shot.screenDriverId,
+      screenId: r.screenId || shot.screenId,
+      generation: r.generation || shot.generation
+    };
+    for (var targetKey in requestedTarget){
+      if (requestedTarget[targetKey] !== undefined && responseTarget[targetKey] !== undefined &&
+          String(requestedTarget[targetKey]) !== String(responseTarget[targetKey])) return;
+    }
     // 截图可能跨过切换/关屏返回；只有请求时的代次仍是当前代次且屏幕仍运行才可落地。
     if (Number(current.generation || 0) !== requestedGeneration || !current.running) return;
+    var currentTarget = screenTargetSnapshot(current, false);
+    if (currentTarget.hostId && requestedTarget.hostId && currentTarget.hostId !== requestedTarget.hostId) return;
+    if (currentTarget.screenDriverId && requestedTarget.screenDriverId && currentTarget.screenDriverId !== requestedTarget.screenDriverId) return;
+    if (currentTarget.screenId && requestedTarget.screenId && currentTarget.screenId !== requestedTarget.screenId) return;
     var responseGeneration = Number(r.generation || shot.generation || 0);
     if (responseGeneration && responseGeneration < Number(current.generation || 0)) return;
-    current.shot = shot;
+    current.shot = Object.assign({}, shot, {
+      hostId: responseTarget.hostId || requestedTarget.hostId || current.hostId,
+      screenDriverId: responseTarget.screenDriverId || requestedTarget.screenDriverId || current.screenDriverId,
+      screenId: responseTarget.screenId || requestedTarget.screenId || current.screenId,
+      generation: responseTarget.generation || requestedTarget.generation || current.generation,
+      inputRevision: r.inputRevision !== undefined ? r.inputRevision : (shot.inputRevision !== undefined ? shot.inputRevision : current.inputRevision)
+    });
+    current.remote = r.remote === true || current.remote === true;
+    ['hostId','screenDriverId','screenId','generation','inputRevision'].forEach(function(key){
+      if (current.shot[key] !== undefined && current.shot[key] !== null) current[key] = current.shot[key];
+    });
     current.running = true;
     current.shots = r.shots || shot.shots || (current.shots + 1);
     current.at = r.at || shot.at || now();
@@ -3610,7 +3721,13 @@ function screenAct(b, action, shotAfter){
   if (!bridge) return Promise.reject(new Error('浏览器屏幕需要桌面版'));
   var st = screenFor(b.id);
   if (st.owner !== 'human') { toast('先接管这个 bot 的浏览器屏幕'); return Promise.reject(new Error('需要人工接管')); }
-  return screenCall('actScreen', [b.id, action]).then(function(r){
+  if (isRemoteScreen(b, st) && !screenHasFreshFrame(st)){
+    var frameError = new Error('先刷新一张当前远程屏幕预览，再进行输入');
+    frameError.code = 'REMOTE_FRAME_REQUIRED';
+    toast(frameError.message);
+    return Promise.reject(frameError);
+  }
+  return screenCall('actScreen', [b.id, action, screenTargetSnapshot(st, true)]).then(function(r){
     if (!r || !r.ok) throw new Error((r && r.message) || '操作没生效');
     if (shotAfter !== false) setTimeout(function(){ screenTakeShot(b, false); }, 300);
     return r;
@@ -3623,7 +3740,7 @@ function screenControl(b, action){
   if (st.controlState === 'loading') return;
   st.controlState = 'loading';
   refreshScreenSurface(b);
-  screenCall('screenControl', [b.id, action]).then(function(r){
+  screenCall('screenControl', [b.id, action, screenTargetSnapshot(st, true)]).then(function(r){
     if (!r || r.ok === false) throw new Error((r && r.message) || '屏幕控制没有生效');
     applyScreenStatus(r.status || r, b.id);
     var next = screenFor(b.id);
@@ -3644,10 +3761,16 @@ function screenShowWindow(b, visible){
   var st = screenFor(b.id);
   if (st.controlState === 'loading') return;
   st.controlState = 'loading'; st.error = ''; refreshScreenUi(b);
-  var ensure = st.owner === 'human' ? Promise.resolve() : (bridge && bridge.screenControl ? screenCall('screenControl', [b.id, 'takeover']).then(function(r){ if (!r || r.ok === false) throw new Error((r && r.message)||'接管失败'); applyScreenStatus(r.status || r,b.id); st.owner='human'; }) : Promise.reject(new Error('先接管这个 bot 的浏览器屏幕')));
-  ensure.then(function(){ return screenCall('screenShow', [b.id, !!visible]); }).then(function(r){
+  var ensure = st.owner === 'human' ? Promise.resolve() : (bridge && bridge.screenControl ? screenCall('screenControl', [b.id, 'takeover', screenTargetSnapshot(st, true)]).then(function(r){ if (!r || r.ok === false) throw new Error((r && r.message)||'接管失败'); applyScreenStatus(r.status || r,b.id); st.owner='human'; }) : Promise.reject(new Error('先接管这个 bot 的浏览器屏幕')));
+  ensure.then(function(){ return screenCall('screenShow', [b.id, !!visible, screenTargetSnapshot(st, true)]); }).then(function(r){
     if (r && r.ok === false) throw new Error(r.message || '操作窗没有生效');
-    st.windowVisible = !!visible;
+    if (b.executionLocation === 'node' || st.remote === true){
+      // A node browser is not an Electron window on this Mac. Keep the
+      // existing preview as the visible surface and never claim a local OS
+      // window was opened.
+      st.windowVisible = false;
+      st.previewVisible = !!visible;
+    } else st.windowVisible = !!visible;
   }).catch(function(e){ st.error = (e && e.message) || '操作窗没有生效'; toast(st.error); })
     .then(function(){st.controlState='';refreshScreenSurface(b);});
 }
@@ -3658,7 +3781,7 @@ function screenLook(b){
   if (!isLive()){ toast('看一眼需要视觉模型，先点「设置」填 API Key'); return; }
   var btn = $('#scr-look');
   if (btn){ btn.disabled = true; btn.textContent = '看一眼…'; }
-  screenCall('describeScreen', [{ botId:b.id, model:providerModelForBot(b), providerId:b.providerId || '' }]).then(function(r){
+  screenCall('describeScreen', [{ botId:b.id, model:providerModelForBot(b), providerId:b.providerId || '', target:screenTargetSnapshot(screenFor(b.id), false) }]).then(function(r){
     if (!r || !r.ok){
       toast((r && r.message) || '看一眼失败');
       if (btn){ btn.disabled = false; btn.textContent = '让 bot 看一眼'; }
@@ -3701,6 +3824,11 @@ function bindScreen(b){
   if (look) look.addEventListener('click', function(){ screenLook(b); });
 
   var reveal = $('#scr-reveal');
+  if (reveal && b.executionLocation === 'node'){
+    // Node screenshots live on the server and do not have a local folder to
+    // reveal. The preview remains available in the workspace above.
+    reveal.hidden = true;
+  }
   if (reveal) reveal.addEventListener('click', function(){
     if (!bridge.revealScreens){ toast('截图文件夹只在旧版桌面桥可用'); return; }
     screenCall('revealScreens', [b.id]).then(function(r){
@@ -3710,7 +3838,7 @@ function bindScreen(b){
 
   var close = $('#scr-close');
   if (close) close.addEventListener('click', function(){
-    screenCall('closeScreen', [b.id]).then(function(){
+    screenCall('closeScreen', [b.id, screenTargetSnapshot(screenFor(b.id), true)]).then(function(){
       var closed = screenFor(b.id);
       closed.captureToken = (closed.captureToken || 0) + 1;
       closed.shot = null;
@@ -3740,7 +3868,7 @@ function bindScreen(b){
 
   // 点截图 = 让 bot 点那里：按「真实视口 / 显示尺寸」的比例换算坐标
   var img = $('#scr-img');
-  if (img && screenFor(b.id).shot) {
+  if (img && screenFor(b.id).shot && (!isRemoteScreen(b, screenFor(b.id)) || screenHasFreshFrame(screenFor(b.id)))) {
     img.addEventListener('click', function(ev){
       var st = screenFor(b.id);
       if (st.owner !== 'human') { toast('先接管这个 bot 的浏览器屏幕'); return; }
@@ -3992,6 +4120,20 @@ function openTaskModal(){
   });
   window.OpenBotDialogs.taskOptions();
 
+  var remoteLocation = b.executionLocation === 'node';
+  var taskAgentLabel = sel.parentElement && sel.parentElement.querySelector ? sel.parentElement.querySelector('.f') : null;
+  if (remoteLocation){
+    if (taskAgentLabel) taskAgentLabel.textContent = '执行位置';
+    sel.disabled = true;
+    sel.innerHTML = '<option value="">节点执行计划 · 使用服务器上的模型与 Harness</option>';
+    $('#task-start').disabled = false;
+    $('#task-note').textContent = '任务会交给已连接的自建节点；服务器保存执行状态，结果回到这个会话。';
+    $('#task-instruction').focus();
+    return;
+  }
+  if (taskAgentLabel) taskAgentLabel.textContent = '执行者';
+  sel.disabled = false;
+
   var defaultId = botHasAgent(b) ? b.agent.id : '';
   sel.innerHTML = '<option value="">正在探测 PATH…</option>';
   if (bridge.listAgents){
@@ -4024,9 +4166,10 @@ function submitTask(){
   var b = activeBot();
   if (!b || !bridge || !bridge.dispatchTask) return;
   var agentId = $('#task-agent').value;
+  var remoteLocation = b.executionLocation === 'node';
   var title = $('#task-title').value.trim();
   var instruction = $('#task-instruction').value.trim();
-  if (!agentId){ toast('没有可用的执行者'); return; }
+  if (!remoteLocation && !agentId){ toast('没有可用的执行者'); return; }
   if (!instruction){ toast('写清要它做什么'); $('#task-instruction').focus(); return; }
   var attach = Array.prototype.map.call(
     $('#task-files').querySelectorAll('input:checked'),
@@ -4036,7 +4179,7 @@ function submitTask(){
   btn.disabled = true;
   btn.textContent = '派出中…';
   bridge.dispatchTask({
-    botId: b.id, agentId: agentId, title: title || truncate(instruction, 20),
+    botId: b.id, executionLocation: remoteLocation ? 'node' : 'local', agentId: remoteLocation ? '' : agentId, title: title || truncate(instruction, 20),
     instruction: instruction, attach: attach
   }).then(function(r){
     btn.disabled = false;
@@ -4090,7 +4233,8 @@ function onTaskUpdate(p){
 }
 
 /* ---------- 云上节点 / 共享仓库 / 配置包 ---------- */
-var nodeInfo = { cfg:null, vault:[] };
+var nodeInfo = { cfg:null, vault:[], execution:null };
+var nodeExecutionSub = null;
 
 function desktopOnly(what){
   if (bridge && bridge.nodeGet) return false;
@@ -4119,12 +4263,87 @@ function openNode(){
   }).catch(function(e){
     $('#node-status').textContent = '读取配置失败：' + ((e && e.message) || e);
   });
+  loadNodeExecution();
   loadTailscale();
   loadVault();
   renderVaultBotPicker();
 }
 
 function closeNode(){ $('#node-mask').classList.add('hidden'); restoreFocus($('#btn-settings')); }
+
+function renderNodeExecutionStatus(result){
+  var status = $('#node-execution-status');
+  var connect = $('#node-execution-connect');
+  var disconnect = $('#node-execution-disconnect');
+  if (!status || !connect || !disconnect) return;
+  nodeInfo.execution = result || null;
+  if (!result || result.available === false){
+    status.textContent = result && result.message ? result.message : '当前节点没有可用的浏览器执行能力。';
+    status.classList.add('error');
+    connect.hidden = false;
+    disconnect.hidden = true;
+    return;
+  }
+  status.classList.remove('error');
+  var connected = result.connected === true || !!result.sessionId || (result.session && result.session.connected === true);
+  if (connected){
+    var host = result.host && (result.host.name || result.host.id) ? ' · '+(result.host.name || result.host.id) : '';
+    status.textContent = '✅ 执行会话已连接'+host+' · 远程屏幕可查看和接管';
+    connect.hidden = true;
+    disconnect.hidden = false;
+  } else {
+    status.textContent = result.message || '节点可用，但还没有连接执行会话。';
+    connect.hidden = false;
+    disconnect.hidden = true;
+  }
+}
+
+function loadNodeExecution(){
+  var status = $('#node-execution-status');
+  if (!status) return;
+  if (!bridge || typeof bridge.nodeExecutionStatus !== 'function'){
+    status.textContent = '当前桌面版本还没有远程执行会话接口。保存节点后可继续使用共享仓库。';
+    return;
+  }
+  status.textContent = '正在读取执行会话…';
+  bridge.nodeExecutionStatus().then(renderNodeExecutionStatus).catch(function(e){
+    renderNodeExecutionStatus({ available:false, message:'读取执行会话失败：'+((e && e.message) || e) });
+  });
+}
+
+function connectNodeExecution(){
+  if (desktopOnly('连接执行会话')) return;
+  if (!bridge || typeof bridge.nodeExecutionConnect !== 'function'){
+    renderNodeExecutionStatus({ available:false, message:'当前桌面版本还没有远程执行会话接口。' });
+    return;
+  }
+  var button = $('#node-execution-connect');
+  if (button){ button.disabled = true; button.textContent = '连接中…'; }
+  var status = $('#node-execution-status');
+  if (status){ status.classList.remove('error'); status.textContent = '正在连接执行会话…'; }
+  bridge.nodeExecutionConnect().then(function(result){
+    if (!result || result.ok === false) throw new Error((result && result.message) || '节点没有接受执行会话');
+    renderNodeExecutionStatus(result);
+    toast('远程执行会话已连接');
+  }).catch(function(e){
+    renderNodeExecutionStatus({ available:false, message:'连接执行会话失败：'+((e && e.message) || e) });
+    toast((e && e.message) || '连接执行会话失败');
+  }).then(function(){ if (button){ button.disabled = false; button.textContent = '连接执行会话'; } });
+}
+
+function disconnectNodeExecution(){
+  if (!bridge || typeof bridge.nodeExecutionDisconnect !== 'function') return;
+  var button = $('#node-execution-disconnect');
+  if (button){ button.disabled = true; button.textContent = '断开中…'; }
+  bridge.nodeExecutionDisconnect().then(function(result){
+    if (result && result.ok === false) throw new Error(result.message || '断开失败');
+    renderNodeExecutionStatus({ available:true, connected:false, message:'执行会话已断开；不会自动重放动作。' });
+    toast('远程执行会话已断开');
+  }).catch(function(e){
+    renderNodeExecutionStatus({ available:false, message:'断开失败：'+((e && e.message) || e) });
+    toast((e && e.message) || '断开失败');
+  }).then(function(){ if (button){ button.disabled = false; button.textContent = '断开'; } });
+}
 
 function loadTailscale(){
   var box = $('#node-ts');
@@ -4178,6 +4397,7 @@ function saveNode(){
     $('#node-token').value = '';
     $('#node-status').textContent = r.url ? ('已保存 · ' + r.url) : '已保存（还没填地址）';
     toast('节点配置已保存');
+    loadNodeExecution();
     loadVault();
   }).catch(function(e){
     $('#node-status').textContent = '❌ ' + ((e && e.message) || e);
@@ -5614,6 +5834,11 @@ function init(){
   $('#node-mask').addEventListener('click', function(e){ if (e.target === this) closeNode(); });
   $('#node-test').addEventListener('click', testNode);
   $('#node-save').addEventListener('click', saveNode);
+  $('#node-execution-connect').addEventListener('click', connectNodeExecution);
+  $('#node-execution-disconnect').addEventListener('click', disconnectNodeExecution);
+  if (bridge && typeof bridge.onNodeExecutionStatus === 'function' && !nodeExecutionSub){
+    nodeExecutionSub = bridge.onNodeExecutionStatus(function(status){ renderNodeExecutionStatus(status); });
+  }
   $('#vault-pick').addEventListener('click', function(){
     if (desktopOnly('选择共享目录')) return;
     bridge.vaultPick().then(function(r){

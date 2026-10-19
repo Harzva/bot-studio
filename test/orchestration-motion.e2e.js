@@ -96,18 +96,20 @@ function seed() {
 }
 async function inspectBuild() {
   const expected = fingerprint();
-  const actual = await app.evaluate(({ app }) => {
+  const runtimeFiles = Object.fromEntries(Object.entries(expected.files).filter(([name]) => !['package.json', 'package-lock.json'].includes(name)));
+  const groups = [...new Set(Object.keys(runtimeFiles).map(name => name.includes('/') ? name.split('/')[0] : name))];
+  const actual = await app.evaluate(({ app }, names) => {
     const load = process.getBuiltinModule('module').createRequire(app.getAppPath() + '/package.json');
     const fs = load('fs'), path = load('path'), crypto = load('crypto'), files = {}, hash = value => crypto.createHash('sha256').update(value).digest('hex');
     const visit = name => { const p = path.join(app.getAppPath(), name); if (fs.statSync(p).isDirectory()) fs.readdirSync(p).sort().forEach(child => visit(name + '/' + child)); else files[name] = hash(fs.readFileSync(p)); };
-    ['main.js', 'preload.js', 'LICENSE', 'THIRD_PARTY_LICENSES.txt', 'src', 'renderer'].forEach(visit);
+    names.forEach(visit);
     const info = path.join(app.getAppPath(), 'build-info.json'), build = fs.existsSync(info) ? JSON.parse(fs.readFileSync(info)) : null, pkg = load(app.getAppPath() + '/package.json');
     return { version: app.getVersion(), packaged: app.isPackaged, executablePath: process.execPath, appPath: app.getAppPath(), userData: app.getPath('userData'),
       runtimeSha256: hash(JSON.stringify(files)), packageIdentity: { name: pkg.name, version: pkg.version, main: pkg.main, dependencies: pkg.dependencies }, sourceSha256: build?.sourceSha256 || null };
-  });
+  }, groups);
   assert.equal(actual.version, pkg.version); assert.equal(actual.userData, dir);
   assert.deepEqual(actual.packageIdentity, { name: pkg.name, version: pkg.version, main: pkg.main, dependencies: pkg.dependencies });
-  assert.equal(actual.runtimeSha256, sha(JSON.stringify(Object.fromEntries(Object.entries(expected.files).filter(([name]) => !['package.json', 'package-lock.json'].includes(name))))));
+  assert.equal(actual.runtimeSha256, sha(JSON.stringify(runtimeFiles)));
   if (executable) { assert(actual.packaged); assert.equal(fs.realpathSync(actual.executablePath), fs.realpathSync(executable)); assert.equal(actual.sourceSha256, expected.sourceSha256);
     actual.asarSha256 = sha(fs.readFileSync(actual.appPath)); if (process.env.OPENBOT_E2E_ASAR_SHA256) assert.equal(actual.asarSha256, process.env.OPENBOT_E2E_ASAR_SHA256);
   } else { assert(!actual.packaged); actual.sourceSha256 = expected.sourceSha256; }

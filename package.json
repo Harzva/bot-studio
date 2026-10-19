@@ -1,7 +1,7 @@
 {
   "name": "openbot",
   "productName": "OpenBot",
-  "version": "0.8.2",
+  "version": "0.9.0",
   "description": "OpenBot - local AI bots, private workspaces and task execution",
   "main": "main.js",
   "license": "MIT",
@@ -35,18 +35,21 @@
     "test:desktop-companion": "node test/desktop-companion.e2e.js",
     "test:ui-unit": "node --test test/presence.test.js test/companion.test.js test/desktop-companion.test.js test/board-store.test.js",
     "test:orchestration-motion": "node test/orchestration-motion.e2e.js",
-    "test:brain-state": "node --test test/brain-state.test.js"
+    "test:brain-state": "node --test test/brain-state.test.js",
+    "test:node-execution": "node test/node-execution.test.js",
+    "test:node-browser": "node test/node-browser-window.test.js",
+    "test:remote-node": "node test/remote-node.e2e.js"
   },
   "devDependencies": {
     "@electron/packager": "^20.3.0",
-    "electron": "^44.0.0",
-    "playwright-core": "1.62.1"
+    "electron": "^44.0.0"
   },
   "engines": {
     "node": ">=22.19.0"
   },
   "dependencies": {
     "@earendil-works/pi-agent-core": "1.3.0",
-    "@earendil-works/pi-ai": "1.3.0"
+    "@earendil-works/pi-ai": "1.3.0",
+    "playwright-core": "1.62.1"
   }
 }

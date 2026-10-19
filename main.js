@@ -32,6 +32,7 @@ const { desktopEnvironment } = require('./src/environment');
 const fleetLib = require('./src/fleet');
 const { Vault } = require('./src/vault');
 const { NodeClient } = require('./src/remote');
+const { RemoteExecution } = require('./src/remote-execution');
 const tailscale = require('./src/tailscale');
 const os = require('os');
 
@@ -45,6 +46,7 @@ let screens = null;
 let screenManager = null;
 let executionHost = null;
 let board = null;
+let remoteExecution = null;
 let agentRuntime = null;
 let toolHistory = null;
 let actionLedger = null;
@@ -234,7 +236,9 @@ function cancelDeletedBotTasks() {
   if (!board) return;
   const alive = new Set(currentState.bots.map(bot => bot.id));
   for (const task of board.list()) {
-    if (alive.has(task.botId) || !['queued', 'running'].includes(task.status)) continue;
+    const bot = currentState.bots.find(value => value.id === task.botId);
+    const moved = bot && (task.executorKind === 'remote') !== (bot.executionLocation === 'node');
+    if ((alive.has(task.botId) && !moved) || !['queued', 'running'].includes(task.status)) continue;
     // cancel() aborts a running process before persisting. A disk failure for
     // one task must not leave other deleted Bots' work running.
     try { board.cancel(task.id); }
@@ -246,6 +250,8 @@ function assertTaskBot(task) {
   if (!currentState.bots.some(bot => bot.id === task.botId)) {
     throw Object.assign(new Error('机器人已删除，未启动派单执行器'), { code: 'BOT_REMOVED' });
   }
+  const bot = currentState.bots.find(value => value.id === task.botId);
+  if ((task.executorKind === 'remote') !== (bot.executionLocation === 'node')) throw Object.assign(new Error('Bot 执行位置已变化，原任务已停止'), { code: 'EXECUTION_TARGET_CHANGED' });
 }
 
 function resetDeletedAgentSessions() {
@@ -451,7 +457,43 @@ function beforeBrowserEnqueue(task) {
   }
 }
 
+function isNodeBot(botId) { return currentState.bots.some(bot => bot.id === botId && bot.executionLocation === 'node'); }
+function dispatchRemote(bot, request = {}, ctx = {}, delegator) {
+  assertExecutionOpen();
+  if (!remoteExecution) throw Object.assign(new Error('执行节点尚未连接'), { code: 'REMOTE_DISCONNECTED' });
+  if (request.mode !== undefined && request.mode !== 'browser') throw Object.assign(new Error('节点 Bot 请使用浏览器派单模式'), { code: 'REMOTE_MODE_UNSUPPORTED' });
+  if (request.agentId || request.transport || request.attach?.length) throw Object.assign(new Error('节点任务使用节点自己的模型、内核和浏览器，暂不支持本机附件或 CLI'), { code: 'REMOTE_MODE_UNSUPPORTED' });
+  const descriptor = remoteExecution.plan(bot.id);
+  if (request.hostId !== undefined && request.hostId !== descriptor.hostId) throw Object.assign(new Error('请求与已绑定节点不一致'), { code: 'REMOTE_TARGET_MISMATCH' });
+  const task = tasksLib.newTask({ botId: bot.id, botName: bot.name, title: request.title, instruction: request.instruction,
+    executorKind: 'remote', transport: 'node', agentName: '自建节点', model: descriptor.apiExecution.model,
+    remoteExecution: descriptor, hostId: descriptor.hostId, screenDriverId: descriptor.screenDriverId,
+    dispatchSource: delegator ? 'bot' : 'user',
+    ...(delegator ? { delegatorBotId: delegator.id, delegatorBotName: delegator.name || '', parentRunId: ctx.runId,
+      parentTaskId: ctx.actionTaskId || ctx.taskId, dispatchApprovalId: ctx.approvalId } : {}), timeoutMs: tasksLib.LIMITS.timeoutMs });
+  if (!task.instruction) throw new Error('先说清要它做什么');
+  contractForDispatch(task);
+  if (delegator) {
+    const parent = actionLedger.inspect(task.parentTaskId);
+    if (!parent || parent.botId !== delegator.id || !parent.runIds.includes(task.parentRunId)) throw Object.assign(new Error('节点派单与已批准主脑轮次不匹配'), { code: 'ACTION_TASK_SCOPE_DENIED' });
+    if (parent.contract.rules.length || parent.contract.postconditions.length) throw Object.assign(new Error('带次数上限或页面完成条件的主任务暂不能跨节点派单，请直接给节点 Bot 下达独立任务'), { code: 'REMOTE_BUDGET_NOT_SUPPORTED' });
+  }
+  task.runId = task.id; board.enqueue(task); return tasksLib.publicTask(task);
+}
+
+async function workbenchScreenList() {
+  const local = screens.list().filter(item => !isNodeBot(item.botId));
+  if (remoteExecution?.status().connected) {
+    try { return [...local, ...(await remoteExecution.screens()).filter(item => isNodeBot(item.botId)).map(item => ({ ...item, remote: true }))]; }
+    catch (_) {}
+  }
+  return [...local, ...currentState.bots.filter(bot => bot.executionLocation === 'node').map(bot => ({ botId: bot.id, remote: true,
+    running: false, connected: false, owner: 'human', screenId: '', hostId: '', generation: 0, inputRevision: 0,
+    error: '执行节点未连接，请到节点设置中连接' }))];
+}
+
 function assertScreenTarget(botId, request = {}) {
+  if (isNodeBot(botId)) throw Object.assign(new Error('节点 Bot 的屏幕请通过节点任务使用，未回退本机屏幕'), { code: 'REMOTE_TASK_REQUIRED' });
   executionHost.requireCapability('browser-screen', executionTarget(request));
   const target = screens.status(botId);
   if (request.screenId !== undefined && request.screenId !== target.screenId) {
@@ -1146,6 +1188,10 @@ function registerIpc() {
       : (store.load() || { bots: [] });
     const bot = (st.bots || []).find((b) => b && b.id === String(r.botId || ''));
     if (!bot) return { ok: false, message: '找不到这个机器人' };
+    if (bot.executionLocation === 'node') {
+      try { return { ok: true, task: dispatchRemote(bot, r) }; }
+      catch (error) { return { ok: false, code: error.code || 'REMOTE_TASK_UNAVAILABLE', message: error.message }; }
+    }
 
     const instruction = String(r.instruction || '').trim();
     if (!instruction) return { ok: false, message: '先说清要它做什么' };
@@ -1357,7 +1403,14 @@ function registerIpc() {
   /* ---------- 云上节点：24 小时值守 / 多端接入 ---------- */
   handle('node:get', () => config.nodeView());
 
-  handle('node:set', (_e, patch) => config.setNode(patch));
+  handle('node:set', async (_e, patch) => {
+    const result = config.setNode(patch);
+    if (result.ok !== false && remoteExecution) await remoteExecution.disconnect();
+    return result;
+  });
+  handle('node:execution-connect', () => remoteExecution.connect());
+  handle('node:execution-status', () => remoteExecution.status());
+  handle('node:execution-disconnect', () => remoteExecution.disconnect());
 
   handle('node:test', async (_e, req) => {
     const r = req || {};
@@ -1538,22 +1591,25 @@ function registerIpc() {
     toolHistory.record({ botId: String(id || ''), type: 'primary-set', decision: 'human' });
     return desktopTools.setPrimary(String(id || ''));
   });
-  handle('tool:audit', (_e, req) => ({ ...toolHistory.list(req || {}), actionTasks: actionLedger.list(req || {}) }));
+  handle('tool:audit', (_e, req) => isNodeBot(req?.botId) ? remoteExecution.audit(req.botId) : ({ ...toolHistory.list(req || {}), actionTasks: actionLedger.list(req || {}) }));
   handle('tool:approve', (_e, req) => {
+    if (remoteExecution?.approvals.has(String(req && req.id || ''))) return remoteExecution.approve(req.id, req.allow === true);
     const approval = approvals.get(String(req && req.id || ''));
     if (!approval) return { ok: false, message: '这次授权已经结束' };
     approval.finish(req.allow === true, req.allow === true ? '' : '用户拒绝');
     return { ok: true };
   });
-  handle('screen:list', () => screens.list());
+  handle('screen:list', () => workbenchScreenList());
   handle('screen:control', (_e, req) => {
     const r = req || {}; desktopTools.bot(String(r.botId || ''));
     if (!['takeover', 'release'].includes(r.action)) return { ok: false, message: '未知控制动作' };
+    if (isNodeBot(r.botId)) return remoteExecution.screen(r.botId, 'control', { ...r, command: r.action });
     if (r.hostId !== undefined || r.screenDriverId !== undefined || r.screenId !== undefined) assertScreenTarget(r.botId, r);
     return changeScreenControl(r.botId, r.action);
   });
   handle('screen:show', (_e, req) => {
     const r = req || {}; desktopTools.bot(String(r.botId || ''));
+    if (isNodeBot(r.botId)) return remoteExecution.screen(r.botId, r.visible === false ? 'status' : 'control', { ...r, command: 'takeover' });
     if (r.hostId !== undefined || r.screenDriverId !== undefined || r.screenId !== undefined) assertScreenTarget(r.botId, r);
     if (r.visible !== false) { const control = changeScreenControl(r.botId, 'takeover'); if (!control.ok) return control; }
     return screens.show(r.botId, r.visible !== false);
@@ -1561,6 +1617,7 @@ function registerIpc() {
   handle('screen:open', async (_e, req) => {
     const r = req || {};
     const id = String(r.botId || ''); desktopTools.bot(id);
+    if (isNodeBot(id)) return remoteExecution.screen(id, 'open', r);
     if (r.hostId !== undefined || r.screenDriverId !== undefined || r.screenId !== undefined) assertScreenTarget(id, r);
     const control = changeScreenControl(id, 'takeover');
     if (!control.ok) return control;
@@ -1569,6 +1626,7 @@ function registerIpc() {
 
   handle('screen:capture', async (_e, req) => {
     const id = typeof req === 'string' ? req : String(req && req.botId || ''); desktopTools.bot(id);
+    if (isNodeBot(id)) return remoteExecution.screen(id, 'capture', typeof req === 'object' ? req : {});
     if (req && typeof req === 'object' && (req.hostId !== undefined || req.screenDriverId !== undefined || req.screenId !== undefined)) assertScreenTarget(id, req);
     return screens.capture(id, { actor: 'human', persist: !(req && req.persist === false) });
   });
@@ -1576,15 +1634,20 @@ function registerIpc() {
   handle('screen:act', async (_e, req) => {
     const r = req || {};
     desktopTools.bot(String(r.botId || ''));
+    if (isNodeBot(r.botId)) return remoteExecution.screen(r.botId, 'input', r);
     if (r.hostId !== undefined || r.screenDriverId !== undefined || r.screenId !== undefined) assertScreenTarget(r.botId, r);
     return screens.act(String(r.botId || ''), r.action, { actor: 'human' });
   });
 
-  handle('screen:close', (_e, botId) => screens.close(String(botId || '')));
-  handle('screen:status', (_e, botId) => screens.status(String(botId || '')));
-  handle('screen:shots', (_e, botId) => screens.shots(String(botId || ''), 8));
+  handle('screen:close', (_e, req) => {
+    const id = typeof req === 'string' ? req : req?.botId;
+    return isNodeBot(id) ? remoteExecution.screen(id, 'close', typeof req === 'object' ? req : {}) : screens.close(String(id || ''));
+  });
+  handle('screen:status', (_e, botId) => isNodeBot(botId) ? remoteExecution.screen(botId, 'status') : screens.status(String(botId || '')));
+  handle('screen:shots', (_e, botId) => isNodeBot(botId) ? { ok: true, shots: [], remote: true } : screens.shots(String(botId || ''), 8));
 
   handle('screen:reveal', (_e, botId) => {
+    if (isNodeBot(botId)) return { ok: false, message: '截图保存在节点，当前版本请使用屏幕预览' };
     const dir = screens.shotsDir(String(botId || ''));
     try {
       fs.mkdirSync(dir, { recursive: true });
@@ -1612,7 +1675,7 @@ async function describeScreen(botId, model, prompt) {
   if (!eff.apiKey) return { ok: false, message: '还没有配置模型，看一眼需要视觉模型' };
 
   toolHistory.record({ botId, type: 'share-screen', name: 'screen_describe', decision: 'human' });
-  const shot = await screens.capture(botId, { actor: 'human' });
+  const shot = isNodeBot(botId) ? await remoteExecution.screen(botId, 'capture') : await screens.capture(botId, { actor: 'human' });
   if (!shot.ok) return shot;
 
   const ask = String(prompt || '描述这块屏幕：这是什么页面、关键内容是什么、接下来能做什么。中文，120 字以内，只讲图上真有的东西。');
@@ -2143,7 +2206,7 @@ app.whenReady().then(() => {
   });
   screens = new BrowserScreenDriver({ manager: screenManager });
   const existingHostIds = Array.from(new Set([
-    ...actionLedger.list(), ...toolHistory.data.runs, ...readTasks()
+    ...actionLedger.list(), ...toolHistory.data.runs, ...readTasks().filter(task => task.executorKind !== 'remote')
   ].map(record => record?.hostId).filter(value => value !== undefined && value !== null && value !== '')));
   executionHost = new LocalExecutionHost({ dir: app.getPath('userData'), screenDriver: screens,
     existingHostIds,
@@ -2171,6 +2234,10 @@ app.whenReady().then(() => {
     },
     runner: (task, ctx) => {
       assertTaskBot(task);
+      if (task.executorKind === 'remote') {
+        if (!isNodeBot(task.botId)) throw Object.assign(new Error('Bot 执行位置已变化，未将任务移到本机执行'), { code: 'REMOTE_TARGET_MISMATCH' });
+        return trackExecution(remoteExecution.run(task, { ...ctx, save: () => board.save() }));
+      }
       if (!task.hostId) return Promise.reject(Object.assign(new Error('任务缺少已核实的执行主机，未启动执行器'), { code: 'EXECUTION_TARGET_REQUIRED' }));
       if (task.executorKind === 'api' || task.transport === 'api') return runApiQueuedTask(task, ctx);
       executionHost.requireCapability('native-agent', executionTarget(task));
@@ -2201,8 +2268,16 @@ app.whenReady().then(() => {
     }
   });
   board.load(readTasks());
+  remoteExecution = new RemoteExecution({ getClient: () => nodeClient(), getTasks: () => board.list(), saveTasks: () => board.save(),
+    onEvent: (channel, payload) => {
+      if (channel === 'screen:update') {
+        const items = Array.isArray(payload.screens) ? payload.screens : [payload.screen || payload];
+        sendWorkbench(channel, { screens: items.filter(item => isNodeBot(item.botId)).map(item => ({ ...item, remote: true })) });
+      } else if (isNodeBot(payload.botId)) sendWorkbench(channel, payload);
+    },
+    onStatus: status => { sendWorkbench('node:execution-status', status); workbenchScreenList().then(list => sendWorkbench('screen:update', { screens: list })).catch(() => {}); } });
   desktopTools = new DesktopTools({ store, screens, executionHost, board, hub, getState: () => currentState,
-    prepareApiDispatch, beforeBrowserEnqueue,
+    prepareApiDispatch, beforeBrowserEnqueue, remoteDispatch: dispatchRemote,
     primaryChanged: previous => cancelInvalidToolRuns(previous),
     claimScreen: (id, runId) => {
       const owner = screenClaims.get(id);
@@ -2212,7 +2287,7 @@ app.whenReady().then(() => {
     changed: state => { cancelInvalidToolRuns(); cancelDeletedBotTasks(); resetDeletedAgentSessions();
       try { syncChannels(state.bots); } catch (_) {} sendWorkbench('state:changed', state); } });
   const screenStateTimer = setInterval(() => {
-    if (win && !win.isDestroyed() && win.isVisible()) sendWorkbench('screen:update', { screens: screens.list() });
+    if (win && !win.isDestroyed() && win.isVisible()) workbenchScreenList().then(list => sendWorkbench('screen:update', { screens: list })).catch(() => {});
   }, 1500);
   screenStateTimer.unref();
   board.tasks.filter((task) => ['done', 'failed', 'canceled', 'interrupted'].includes(task.status)).forEach((task) => {
@@ -2259,7 +2334,7 @@ app.on('before-quit', (event) => {
   if (screens) screens.closeAll();
   // 正在跑的执行层任务：进程跟着退出，状态留给下次启动标成「中断」
   (async () => {
-    const cleanup = [agentRuntime && agentRuntime.closeAll(), agents.shutdownAgents && agents.shutdownAgents()];
+    const cleanup = [agentRuntime && agentRuntime.closeAll(), agents.shutdownAgents && agents.shutdownAgents(), remoteExecution && remoteExecution.disconnect()];
     const results = await Promise.allSettled(cleanup.filter(Boolean));
     const failed = results.find((result) => result.status === 'rejected');
     if (failed) {

@@ -2,12 +2,12 @@
 /**
  * OpenBot Node · 命令行入口
  *
- *   node node/index.js serve [--port 4718] [--host 127.0.0.1] [--home DIR] [--no-channels]
+ *   node node/index.js serve [--port 4718] [--host 127.0.0.1] [--home DIR] [--no-channels] [--with-browser]
  *   node node/index.js token
  *   node node/index.js export --out fleet.json [--mode full]
  *   node node/index.js import --in fleet.json [--strategy merge|replace|skip]
  *
- * 服务器上不需要 Electron：这一层只依赖 Node 标准库和 src/ 里的纯逻辑模块。
+ * 服务器不需要 Electron；浏览器执行使用 Playwright Core 和显式指定的 Chromium。
  * 凭据网关的主口令走环境变量 OPENBOT_KEYS_PASSPHRASE（systemd 的 Environment 或 env-file）。
  */
 'use strict';
@@ -84,7 +84,8 @@ async function cmdServe(args) {
     log,
     startChannels: args.channels !== false,
     device: args.device || os.hostname(),
-    keysPassphrase: process.env.OPENBOT_KEYS_PASSPHRASE || ''
+    keysPassphrase: process.env.OPENBOT_KEYS_PASSPHRASE || '',
+    execution: args['with-browser'] === true ? { executablePath: String(args.browser || process.env.OPENBOT_BROWSER_EXECUTABLE || ''), headless: true } : false
   });
   const started = runtime.start();
   const node = createNodeServer({ runtime, log, token: runtime.token, appVersion: APP_VERSION });
@@ -152,11 +153,12 @@ async function main() {
       'OpenBot Node',
       '',
       '  serve   启动节点（默认 127.0.0.1:4718，--host 0.0.0.0 供 Tailscale 访问）',
+      '          --with-browser --browser /usr/bin/chromium 启用节点浏览器任务',
       '  token   打印这台节点的访问令牌',
       '  export  导出 Fleet 配置包（--out 文件，--mode full|config）',
       '  import  导入 Fleet 配置包（--in 文件，--strategy merge|replace|skip）',
       '',
-      '环境变量：OPENBOT_HOME、OPENBOT_NODE_PORT、OPENBOT_NODE_HOST、OPENBOT_KEYS_PASSPHRASE',
+      '环境变量：OPENBOT_HOME、OPENBOT_NODE_PORT、OPENBOT_NODE_HOST、OPENBOT_KEYS_PASSPHRASE、OPENBOT_BROWSER_EXECUTABLE',
       ''
     ].join('\n'));
     return;

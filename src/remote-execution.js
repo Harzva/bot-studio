@@ -1,0 +1,233 @@
+'use strict';
+
+const crypto = require('crypto');
+const { validateApiExecution } = require('./delegation');
+const { validBotId } = require('./persistence');
+const identity = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(value);
+function fail(message, code = 'REMOTE_EXECUTION_UNAVAILABLE') { throw Object.assign(new Error(message), { code }); }
+function unwrap(result) { if (!result || result.ok !== true) fail(result?.message || '节点没有返回有效结果', result?.code); return result; }
+function connectionKey(client) { return crypto.createHash('sha256').update(JSON.stringify([client.url, client.token])).digest('hex'); }
+
+// A proxy pins the node's plan. It never borrows the desktop's API key or
+// descriptor, and a changed connection cannot silently become another host.
+function validateRemoteExecution(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || value.version !== 1 ||
+      !identity(value.hostId) || !validBotId(value.botId) || !identity(value.screenDriverId) ||
+      !/^[a-f0-9]{64}$/.test(value.connectionKey || '')) fail('远程任务缺少固定的节点归属', 'INVALID_REMOTE_TASK');
+  const plan = validateApiExecution(value.apiExecution);
+  if (plan.version !== 2 || plan.botId !== value.botId || plan.screenDriverId !== value.screenDriverId) fail('节点的浏览器执行计划无效', 'INVALID_REMOTE_TASK');
+  return { version: 1, hostId: value.hostId, botId: value.botId, screenDriverId: value.screenDriverId,
+    connectionKey: value.connectionKey, apiExecution: plan };
+}
+
+const pause = (ms, signal) => new Promise((resolve, reject) => {
+  const stop = () => { clearTimeout(timer); reject(Object.assign(new Error('任务已停止'), { code: 'ABORTED' })); };
+  const timer = setTimeout(() => { signal?.removeEventListener('abort', stop); resolve(); }, ms);
+  if (signal) { signal.addEventListener('abort', stop, { once: true }); if (signal.aborted) stop(); }
+});
+
+class RemoteExecution {
+  constructor({ getClient, getTasks = () => [], saveTasks = () => {}, onEvent = () => {}, onStatus = () => {}, pollMs = 1500 }) {
+    this.getClient = getClient; this.onEvent = onEvent; this.onStatus = onStatus; this.pollMs = pollMs;
+    this.getTasks = getTasks; this.saveTasks = saveTasks;
+    this.epoch = 0; this.connection = null; this.timer = null; this.busy = false;
+    this.proxies = new Map(); this.approvals = new Map(); this.lastError = '';
+  }
+  status() {
+    const c = this.connection;
+    return { ok: true, connected: !!c, host: c?.description.host || null,
+      bots: c?.description.bots || [], message: c ? '已连接执行节点' : this.lastError || '尚未连接执行节点' };
+  }
+  _live(descriptor) {
+    const c = this.connection;
+    if (!c || connectionKey(this.getClient()) !== c.key) fail('执行节点已断开，请在节点设置中重新连接', 'REMOTE_DISCONNECTED');
+    if (descriptor && (descriptor.connectionKey !== c.key || descriptor.hostId !== c.description.host.id)) fail('节点配置已变化，未将原任务改到其他位置执行', 'REMOTE_TARGET_MISMATCH');
+    return c;
+  }
+  _current(c) {
+    if (this.connection !== c) fail('节点连接已变化，请重新取得状态', 'REMOTE_TARGET_MISMATCH');
+    this._live(); return c;
+  }
+  async connect() {
+    await this.disconnect();
+    const epoch = ++this.epoch, client = this.getClient();
+    const description = unwrap(await client.executionDescribe());
+    if (!description.available || !identity(description.host?.id) || !Array.isArray(description.bots)) fail('这个节点尚未启用浏览器执行，请用 --with-browser 启动');
+    const opened = unwrap(await client.executionOpen('desktop_' + crypto.randomUUID()));
+    if (!identity(opened.sessionId)) fail('节点的控制会话无效');
+    if (epoch !== this.epoch || connectionKey(this.getClient()) !== connectionKey(client)) {
+      await client.executionClose(opened.sessionId); fail('连接设置已变化，请重新连接');
+    }
+    try {
+      const stale = this.getTasks().filter(task => task.executorKind === 'remote' &&
+        task.remoteExecution?.hostId === description.host.id &&
+        (task.remoteExecution.connectionKey !== connectionKey(client) || task.remoteCancelPending || ['canceled', 'interrupted', 'failed'].includes(task.status)));
+      if (stale.length) {
+        const remoteTasks = unwrap(await client.executionTasks()).tasks || [];
+        for (const task of stale) {
+          const remote = remoteTasks.find(item => item.id === task.remoteTaskId || item.requestId === task.id);
+          if (remote && (remote.hostId !== description.host.id || remote.botId !== task.botId)) fail('待核查任务的节点归属不一致', 'REMOTE_TARGET_MISMATCH');
+          if (remote && ['queued', 'running'].includes(remote.status)) unwrap(await client.executionCancel(remote.id, opened.sessionId));
+          task.remoteCancelPending = false;
+          if (['sending', 'unknown'].includes(task.remoteSubmission)) task.remoteSubmission = 'reconciled';
+        }
+        this.saveTasks();
+      }
+      if (epoch !== this.epoch) fail('连接设置已变化，请重新连接');
+    } catch (error) {
+      await client.executionClose(opened.sessionId); throw error;
+    }
+    this.connection = { client, key: connectionKey(client), description, sessionId: opened.sessionId, cursor: 0, heartbeatAt: 0, epoch };
+    this.lastError = ''; this.onStatus(this.status());
+    this.timer = setInterval(() => this._poll().catch(error => { if (this.connection?.epoch === epoch) this._lost(error); }), this.pollMs); this.timer.unref?.();
+    try { await this._poll(); } catch (error) { if (this.connection?.epoch === epoch) this._lost(error); throw error; }
+    return this.status();
+  }
+  _lost(error, expectedConnection) {
+    if (expectedConnection && this.connection !== expectedConnection) return;
+    if (!this.connection) return;
+    const old = this.connection; this.connection = null; this.epoch++; clearInterval(this.timer); this.timer = null;
+    this.lastError = error.message || '节点连接中断；请重新连接并交还屏幕';
+    for (const [id, payload] of this.approvals) this.onEvent('tool:event', { ...payload, id, type: 'approval-resolved', ok: false, reason: this.lastError });
+    this.approvals.clear();
+    this.onStatus(this.status());
+    // A broken HTTP connection never triggers a repeated action or submission.
+    // The server lease invalidates its own inputs even if this close is lost.
+    old.client.executionClose(old.sessionId).catch(() => {});
+  }
+  async disconnect() {
+    const c = this.connection; this.connection = null; this.epoch++; clearInterval(this.timer); this.timer = null;
+    for (const [id, payload] of this.approvals) this.onEvent('tool:event', { ...payload, id, type: 'approval-resolved', ok: false, reason: '执行节点已断开' });
+    this.approvals.clear(); this.onStatus(this.status());
+    if (c) await c.client.executionClose(c.sessionId);
+    return this.status();
+  }
+  plan(botId) {
+    const c = this._live();
+    const bot = c.description.bots.find(b => b.id === botId);
+    if (!bot?.plan) fail(bot?.message || '节点上没有同 ID 且模型可用的 Bot，请同步配置并在节点配置模型', 'REMOTE_BOT_UNAVAILABLE');
+    return validateRemoteExecution({ version: 1, hostId: c.description.host.id, botId,
+      screenDriverId: bot.plan.screenDriverId, connectionKey: c.key, apiExecution: bot.plan.apiExecution });
+  }
+  _map(payload) {
+    const raw = payload || {}, remoteId = raw.sourceTaskId || raw.taskId || raw.runId;
+    const proxy = this.proxies.get(remoteId);
+    if (!proxy) return { ...raw, remote: true };
+    return { ...raw, remote: true, remoteTaskId: remoteId, remoteRunId: raw.runId,
+      sourceTaskId: proxy.id, taskId: proxy.id, runId: proxy.runId || proxy.id,
+      ...(proxy.parentRunId ? { parentRunId: proxy.parentRunId, parentTaskId: proxy.parentTaskId, dispatchApprovalId: proxy.dispatchApprovalId } : {}) };
+  }
+  async _poll() {
+    if (this.busy || !this.connection) return;
+    const c = this._live(); this.busy = true;
+    try {
+      if (Date.now() - c.heartbeatAt > 4000) {
+        unwrap(await c.client.executionHeartbeat(c.sessionId)); c.heartbeatAt = Date.now();
+      }
+      const events = unwrap(await c.client.executionEvents(c.cursor));
+      if (this.connection !== c) return;
+      for (const event of events.events || []) {
+        if (!['tool:event', 'tool:approval', 'screen:update'].includes(event.channel)) continue;
+        const payload = this._map(event.payload);
+        if (event.channel === 'tool:approval' && payload.sessionId !== c.sessionId) continue;
+        if (event.channel === 'tool:approval' && !payload.remoteTaskId) continue;
+        if (event.channel === 'tool:approval') this.approvals.set(payload.id, payload);
+        if (payload.type === 'approval-resolved') this.approvals.delete(payload.id);
+        this.onEvent(event.channel, payload);
+      }
+      for (const raw of events.approvals || []) {
+        const payload = this._map(raw);
+        if (payload.remoteTaskId && payload.sessionId === c.sessionId && !this.approvals.has(payload.id)) { this.approvals.set(payload.id, payload); this.onEvent('tool:approval', payload); }
+      }
+      c.cursor = events.cursor || c.cursor;
+    } finally { this.busy = false; }
+  }
+  async approve(id, allow) {
+    if (!this.approvals.has(id)) return { ok: false, message: '这次节点授权已经结束' };
+    const c = this._live();
+    const result = await c.client.executionApprove(c.sessionId, id, allow);
+    // An uncertain approval is never sent again automatically.
+    this.approvals.delete(id); return result;
+  }
+  async screen(botId, operation, request = {}) {
+    const c = this._live();
+    if (!c.description.bots.some(bot => bot.id === botId)) fail('节点上没有这个 Bot', 'REMOTE_BOT_UNAVAILABLE');
+    if (request.hostId !== undefined && request.hostId !== c.description.host.id) fail('屏幕主机已变化', 'REMOTE_TARGET_MISMATCH');
+    const keys = ['hostId', 'screenDriverId', 'screenId', 'generation', 'inputRevision', 'url', 'command', 'action'];
+    const result = await c.client.executionScreen(botId, operation, { ...Object.fromEntries(keys.filter(key => request[key] !== undefined).map(key => [key, request[key]])), sessionId: c.sessionId });
+    if (this.connection !== c) fail('节点连接已变化，请重新取得画面', 'REMOTE_TARGET_MISMATCH');
+    this._live();
+    if (result.ok && result.hostId !== c.description.host.id) fail('节点返回的屏幕归属不一致', 'REMOTE_TARGET_MISMATCH');
+    return { ...result, remote: true };
+  }
+  async screens() {
+    const c = this._live();
+    try { const result = await c.client.executionScreens(); this._current(c); return unwrap(result).screens || []; }
+    catch (error) { this._lost(error, c); throw error; }
+  }
+  async audit(botId) { const c = this._live(); return c.client.executionAudit(botId); }
+  async run(task, { signal, save }) {
+    const descriptor = validateRemoteExecution(task.remoteExecution);
+    if (task.remoteSubmission) fail('这份远程派单已经提交过，未重复执行', 'REMOTE_ALREADY_SUBMITTED');
+    const c = this._live(descriptor);
+    if (signal?.aborted) fail('任务已停止', 'ABORTED');
+    task.remoteSubmission = 'sending'; save();
+    // Exactly one POST. Even on a timeout the durable request ID can be checked
+    // on the node; the desktop never invents a replacement task automatically.
+    const submitted = await c.client.executionSubmit({ requestId: task.id, sessionId: c.sessionId, botId: task.botId,
+      title: task.title, instruction: task.instruction, mode: 'browser', apiExecution: descriptor.apiExecution });
+    if (!submitted.ok) {
+      task.remoteSubmission = 'unknown'; task.remoteCancelPending = !submitted.status;
+      if (!submitted.status) this._lost(new Error('节点接单结果不确定，请重新连接核查'), c);
+      save(); fail(submitted.message + '；请核查节点任务，未自动重派', submitted.code || 'REMOTE_SUBMISSION_UNKNOWN');
+    }
+    if (!identity(submitted.task?.id) || submitted.task.hostId !== descriptor.hostId || submitted.task.botId !== task.botId) {
+      this._lost(new Error('节点返回的任务归属不一致'), c); fail('节点返回的任务归属不一致', 'REMOTE_TARGET_MISMATCH');
+    }
+    task.remoteSubmission = 'accepted'; task.remoteTaskId = submitted.task.id;
+    try { save(); }
+    catch (error) {
+      task.remoteCancelPending = true;
+      try { const result = await c.client.executionCancel(task.remoteTaskId, c.sessionId); if (!result.ok) this._lost(new Error('远程接单后本机保存失败，已封闭控制通道'), c); }
+      catch (_) { this._lost(new Error('远程接单后本机保存失败，已封闭控制通道'), c); }
+      throw error;
+    }
+    this.proxies.set(task.remoteTaskId, task);
+    let cancelAttempt;
+    const canceled = () => {
+      if (cancelAttempt) return cancelAttempt;
+      task.remoteCancelPending = true;
+      try { save(); } catch (_) {}
+      const active = this.connection;
+      cancelAttempt = (async () => {
+        if (active && active.key === descriptor.connectionKey && active.description.host.id === descriptor.hostId) {
+          const result = await active.client.executionCancel(task.remoteTaskId, active.sessionId);
+          if (result.ok) { task.remoteCancelPending = false; try { save(); } catch (_) {} }
+          else this._lost(new Error('节点取消结果待核查，已暂停控制通道'), active);
+        }
+      })().catch(error => this._lost(error, active));
+      return cancelAttempt;
+    };
+    signal?.addEventListener('abort', canceled, { once: true });
+    try {
+      const deadline = Date.now() + task.timeoutMs;
+      for (;;) {
+        if (signal?.aborted) { canceled(); fail('任务已停止；节点断线时请核查远端任务', 'ABORTED'); }
+        if (Date.now() >= deadline) { canceled(); fail('远程任务等待超时，请核查节点记录', 'REMOTE_TASK_TIMEOUT'); }
+        if (!this.connection) { await pause(this.pollMs, signal); continue; }
+        const live = this._live(descriptor);
+        const got = await live.client.executionTask(task.remoteTaskId);
+        if (this.connection !== live) continue;
+        this._current(live);
+        if (!got.ok) { this._lost(new Error(got.message), live); continue; }
+        const remote = got.task;
+        if (!remote || remote.hostId !== descriptor.hostId || remote.botId !== task.botId) fail('远程任务归属已变化', 'REMOTE_TARGET_MISMATCH');
+        if (remote.status === 'done') return { text: remote.output, completion: { status: remote.completionStatus || 'unknown' } };
+        if (['failed', 'canceled', 'interrupted'].includes(remote.status)) fail(remote.error || '节点任务已' + remote.status, remote.errorCode || 'REMOTE_TASK_STOPPED');
+        await pause(Math.max(2000, this.pollMs), signal);
+      }
+    } finally { signal?.removeEventListener('abort', canceled); await cancelAttempt; this.proxies.delete(task.remoteTaskId); }
+  }
+}
+
+module.exports = { RemoteExecution, validateRemoteExecution, connectionKey };

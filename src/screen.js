@@ -416,6 +416,11 @@ class ScreenManager {
     if (s.error) return { ok: false, code: 'SCREEN_NOT_RUNNING', message: s.error };
     return this._enqueue(s, opts, async (ticket, signal) => {
       this._guard(s, ticket, true);
+      if (ticket.beforeDispatch) {
+        const result = ticket.beforeDispatch();
+        if (result && typeof result.then === 'function') throw this._failure('ACTION_AUTHORITY_INVALID', '导航授权必须在派发前同步核实');
+        this._guard(s, ticket, true);
+      }
       s.loading = true;
       s.lastError = '';
       s.observedGeneration = null;
@@ -596,6 +601,12 @@ class ScreenManager {
       this._guard(s, ticket, true);
       const wc = s.win.webContents;
       const a = p.action;
+      // Lazy browser backends must finish initialization before the final
+      // ownership check and durable reservation. Electron has no such hook.
+      if (typeof wc.prepareInput === 'function') {
+        await this._await(wc.prepareInput(), signal);
+        this._guard(s, ticket, true);
+      }
       // This synchronous host callback durably reserves the task allowance.
       // It runs after queued ownership/observation checks and before ANY input.
       if (ticket.beforeDispatch) {
@@ -617,23 +628,30 @@ class ScreenManager {
         ticket.actionApplied = true;
         if (ticket.actionState) ticket.actionState.actionApplied = true;
       };
-      const send = (event) => { this._guard(s, ticket, true); markDispatched(); wc.sendInputEvent(event); };
+      const send = (event) => { this._guard(s, ticket, true); markDispatched(); return wc.sendInputEvent(event); };
+      const events = [];
       if (a.type === 'click') {
-        send({ type: 'mouseMove', x: a.x, y: a.y });
+        events.push({ type: 'mouseMove', x: a.x, y: a.y });
         for (let count = 1; count <= (a.clickCount || 1); count++) {
-          send({ type: 'mouseDown', x: a.x, y: a.y, button: 'left', clickCount: count });
-          send({ type: 'mouseUp', x: a.x, y: a.y, button: 'left', clickCount: count });
+          events.push({ type: 'mouseDown', x: a.x, y: a.y, button: 'left', clickCount: count });
+          events.push({ type: 'mouseUp', x: a.x, y: a.y, button: 'left', clickCount: count });
         }
       } else if (a.type === 'type') {
         this._guard(s, ticket, true);
         markDispatched();
         await this._await(wc.insertText(a.text), signal);
       } else if (a.type === 'key') {
-        send({ type: 'keyDown', keyCode: a.key });
-        if (a.key === 'Space') send({ type: 'char', keyCode: ' ' });
-        send({ type: 'keyUp', keyCode: a.key });
+        events.push({ type: 'keyDown', keyCode: a.key });
+        if (a.key === 'Space') events.push({ type: 'char', keyCode: ' ' });
+        events.push({ type: 'keyUp', keyCode: a.key });
       } else if (a.type === 'scroll') {
-        send({ type: 'mouseWheel', x: 10, y: 10, deltaX: 0, deltaY: a.dy, canScroll: true });
+        events.push({ type: 'mouseWheel', x: 10, y: 10, deltaX: 0, deltaY: a.dy, canScroll: true });
+      }
+      for (const event of events) {
+        const pending = send(event);
+        // Preserve Electron's synchronous dispatch while awaiting remote CDP
+        // acknowledgements before dispatching the next guarded subevent.
+        if (pending && typeof pending.then === 'function') await this._await(pending, signal);
       }
       this._guard(s, ticket, true);
       return { ok: true, actionApplied: true, action: a, botId: s.botId, screenId: s.screenId, generation: s.generation, owner: s.owner, inputRevision: s.inputRevision };
@@ -696,7 +714,12 @@ class ScreenManager {
     }
     if (!s || s.closed) return { ok: false, code: 'SCREEN_NOT_RUNNING', message: '虚拟屏幕还没启动' };
     const owner = action === 'takeover' ? 'human' : 'agent';
-    if (s.owner === owner) return this.status(botId);
+    // A disconnected remote controller must invalidate its displayed frame
+    // even when it already owned the screen. Ownership itself stays human.
+    if (s.owner === owner) {
+      if (opts && opts.invalidate === true) this._invalidate(s, this._failure('STALE_SCREEN', '授权连接已变化，旧操作已取消'));
+      return this.status(botId);
+    }
     if (owner === 'agent' && s.visible) {
       const hidden = this.show(botId, false);
       if (!hidden.ok) return hidden;

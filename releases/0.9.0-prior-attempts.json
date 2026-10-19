@@ -1,0 +1,27 @@
+{
+  "version": "0.9.0",
+  "date": "2026-10-19",
+  "attempts": [
+    {
+      "name": "legacy native harness fingerprint gate",
+      "status": "fixture-failed-before-behavior",
+      "passed": 0,
+      "totalPlanned": 9,
+      "evidenceDirectory": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.0/verification/local-orchestration-packaged-attempt1-fingerprint-fixture",
+      "reason": "Old harness omitted node/ while the new release fingerprint includes it.",
+      "resolution": "Changed only test fingerprint inventory to use build-manifest groups; same immutable App passed 9/9."
+    },
+    {
+      "name": "early remote submission regression expectation",
+      "status": "development-assertion-failed",
+      "reason": "Expected already-submitted refusal, while new uncertain-submission protection had first disconnected the controller.",
+      "resolution": "Check the durable submission marker before connection availability; final regression suite includes both protections.",
+      "rawLog": "Initial development log was replaced during rerun; final results retained in remote-execution-tests.log."
+    },
+    {
+      "name": "inherited broad legacy Web suite",
+      "status": "not-rerun",
+      "reason": "Known 0.8.2 fixture incompatibilities remain documented in frozen prior records; no inherited 132/132 claim."
+    }
+  ]
+}

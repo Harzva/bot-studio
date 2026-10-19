@@ -1,8 +1,8 @@
-> 当前0.8.2保留的 Node 预览基础最初来自0.0.3。本机服务集成有既有测试；远程屏幕与任务执行尚未接通，真实 Linux 部署、长期运行和多设备协同仍需单独验收。以下命令是节点部署说明，不代表已经具备服务器多屏 Computer Use。
+> 0.9.0 增加 Node 浏览器任务、预览和接管。已验收同一 Mac 上的独立 Node/Electron 进程与真实 Chromium；以下 Linux 命令是部署步骤，真实阿里云/Linux、长期运行和完整多设备协同尚未验收。
 
 # 自建节点（OpenBot Node）
 
-OpenBot 的桌面版是「你正在用的那台机器」：聊天、派单、虚拟屏幕都在本地。
+OpenBot 桌面默认在本机聊天与执行；可以逐 Bot 将任务和浏览器屏幕绑定到自己的节点。
 **节点**是另一件事——把机器人放到一台一直开着的机器上（云服务器、家里的 NAS、树莓派），
 让 Telegram 之类的渠道 24 小时有人回；共享仓库和凭据也挂在同一个地方。
 
@@ -20,13 +20,14 @@ OpenBot 的桌面版是「你正在用的那台机器」：聊天、派单、虚
 | 想两台电脑 + 手机共用一套机器人配置 | 需要（或者只用共享仓库 + 配置包） |
 | 想给智能体发「按名字取凭据」的令牌，不把 Key 写进每个工具 | 需要 |
 
-当前节点尚未接通虚拟屏幕与派单执行；桌面版在本机提供这些能力。后续允许按机器能力接入本地或远程屏幕后端，具体边界与验收见[执行机器架构约定](execution-hosts.md)。
+浏览器执行需要显式启用；普通节点启动不自动获得浏览器能力。日常聊天仍留在 Mac，节点任务使用节点自己的模型配置。具体边界见[执行机器架构约定](execution-hosts.md)。
 
 ---
 
 ## 2. 准备
 
-- Linux / macOS 均可，Node.js **22.12+**（不需要 npm install，节点只依赖标准库）
+- Node.js **22.19+**，`npm ci --omit=dev --ignore-scripts` 安装锁定生产依赖
+- 浏览器任务需额外安装可运行的 Chromium/Chrome，并显式指定二进制路径；OpenBot 不自动下载浏览器
 - 一个能放数据的目录，默认 `~/.openbot`
 - 网络：**推荐用 Tailscale 组网**，不要直接把端口暴露到公网（见第 5 节）
 
@@ -34,6 +35,7 @@ OpenBot 的桌面版是「你正在用的那台机器」：聊天、派单、虚
 
 ```bash
 cd /opt/openbot
+npm ci --omit=dev --ignore-scripts
 node node/index.js serve
 ```
 
@@ -60,6 +62,17 @@ node node/index.js import --in fleet.json             # 导入配置（--strateg
 ```
 
 环境变量：`OPENBOT_HOME`、`OPENBOT_NODE_HOST`、`OPENBOT_NODE_PORT`、`OPENBOT_KEYS_PASSPHRASE`。
+
+启用浏览器任务，例如以独立普通用户运行：
+
+```bash
+OPENBOT_HOME=/var/lib/openbot node node/index.js serve \
+  --with-browser --browser /usr/bin/chromium --host 127.0.0.1
+```
+
+也可用 `OPENBOT_BROWSER_EXECUTABLE` 指定路径。程序不自动加 `--no-sandbox`，需要宿主支持 Chromium 沙箱。每个 Bot 使用独立持久浏览器资料目录，页面权限、下载和弹窗默认拒绝。
+
+节点通过自己数据目录的 `config.json` 配置模型，格式与桌面一致，权限保持0600；命名连接的 `providerId` 要与节点 Bot 匹配。也支持现有 `XAI_API_KEY` / `GROK_API_BASE` 环境变量作为默认连接，它们是兼容环境变量名，可填写兼容 API 服务。模型名与 Harness 从节点 Bot 定义读取。不要将明文 Key 放进 Fleet 包、仓库或命令历史。
 
 ---
 
@@ -111,6 +124,10 @@ journalctl -u openbot-node -f
 2. 填节点地址（`http://100.64.0.5:4718` 或你自己的域名）与访问令牌。
 3. 点**测试连接**：会显示节点名、机器人数量、渠道数量、共享文件数量。
 4. 点**保存**。
+5. 浏览器任务另需点**连接执行节点**。节点未显式启用或浏览器不可用时会说明原因。
+6. 将相同 ID 的 Bot 配置导入节点，在节点配置好模型与工具权限；在 Bot 的高级设置中选择“任务与屏幕位置 → 自建节点”。
+
+主脑用浏览器模式派单，或直接给节点 Bot 派浏览器任务。每次动作继续在桌面批准。工作区显示节点的实际屏幕，可接管、点击、输入，再交还。一个节点只有一个控制客户端；断线后需要重新连接并交还，不自动回放输入。带次数或页面条件的主脑任务暂不跨节点委派。
 
 之后的动作：
 

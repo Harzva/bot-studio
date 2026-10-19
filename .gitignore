@@ -9,3 +9,4 @@ build-info.json
 .env.*
 !.env.example
 coverage/
+verification/

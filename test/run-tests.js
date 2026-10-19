@@ -55,12 +55,18 @@ const apiDelegationTest = require('./api-delegation.test');
 const organizationTest = require('./organization.test');
 const workerBrowserTest = require('./worker-browser.test');
 const actionAllocationTest = require('./action-allocation.test');
+const remoteExecutionTest = require('./remote-execution.test');
+const nodeBrowserWindowTest = require('./node-browser-window.test');
+const nodeExecutionTest = require('./node-execution.test');
 
 // A pending Promise alone does not keep Node alive. Keep a bounded failure
 // guard so an unfulfilled fixture cannot silently exit 0 without a summary.
 const watchdog = setTimeout(() => { console.error('FATAL: unit suite did not finish within 120 seconds'); process.exit(1); }, 120000);
 (async () => {
   let all = [];
+  all = all.concat(await remoteExecutionTest.run());
+  all = all.concat(await nodeBrowserWindowTest.run());
+  all = all.concat(await nodeExecutionTest.run());
   all = all.concat(contextTest.run());
   all = all.concat(await llmTest.run());
   all = all.concat(await telegramTest.run());

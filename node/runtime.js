@@ -6,7 +6,7 @@
  * - 渠道（Telegram 长轮询）在节点上常驻，笔记本合盖、手机关掉也照样回消息；
  * - Vault 共享仓库与凭据网关挂在节点上，任何端连上来都能用。
  *
- * 当前尚未接通虚拟屏幕与派单执行；后续按节点能力适配，并分别验收。
+ * 显式开启 execution 后，节点独立运行持久任务队列与浏览器；客户端只负责授权和接管。
  * 执行机器可以是本机、局域网设备或自选服务器，见 docs/execution-hosts.md。
  */
 'use strict';
@@ -105,6 +105,16 @@ class NodeRuntime {
       tgApi: this.config.effective().telegramApiBase
     });
     this.hub.on('status', (s) => this.log('channel ' + s.botId + ' ' + (s.running ? 'running' : 'stopped') + (s.lastError ? ' · ' + s.lastError : '')));
+    this.execution = null;
+    if (o.execution) this.enableExecution(o.execution === true ? {} : o.execution);
+  }
+
+  enableExecution(options = {}) {
+    if (!this.execution) {
+      const { NodeExecution } = require('./execution');
+      this.execution = new NodeExecution({ ...options, runtime: this });
+    }
+    return this.execution;
   }
 
   get token() {
@@ -136,6 +146,7 @@ class NodeRuntime {
   stop() {
     try { this.hub.stopAll(); } catch (e) {}
     this.startedAt = 0;
+    return this.execution ? this.execution.close() : undefined;
   }
 
   /** 替换机器人状态（导入配置包时用），并让渠道跟着对齐 */
@@ -174,6 +185,7 @@ class NodeRuntime {
       bots: this.state.bots.length,
       channels: Array.from(this.hub.running.keys()),
       channelsEnabled: this.startChannels,
+      execution: this.execution ? this.execution.describe() : { available: false, enabled: false, warning: '节点执行能力尚未显式开启' },
       vault: this.vaultInfo(),
       keys: { unlocked: this.keys.ready, entries: this.keys.list().length, agents: this.keys.listAgents().length }
     };

@@ -110,6 +110,7 @@ function createNodeServer(opts) {
   });
   const allow = makeLimiter(o.rateLimit === undefined ? 240 : o.rateLimit);
   const token = o.token || runtime.token;
+  if (o.execution) runtime.enableExecution(o.execution === true ? {} : o.execution);
 
   const server = http.createServer(async (req, res) => {
     const ip = (req.socket && req.socket.remoteAddress) || 'local';
@@ -156,6 +157,38 @@ function createNodeServer(opts) {
     const master = sameToken(given, token);
 
     try {
+      /* Node-owned model and browser execution. Never accept API credentials. */
+      if (pathname.startsWith('/api/v1/execution/')) {
+        if (!master) { json(res, 401, { ok: false, code: 'UNAUTHORIZED', message: '令牌不对' }); return; }
+        if (!runtime.execution) {
+          json(res, 503, { ok: false, available: false, code: 'EXECUTION_UNAVAILABLE', message: '节点执行能力尚未显式开启' }); return;
+        }
+        const execution = runtime.execution;
+        const route = pathname.slice('/api/v1/execution/'.length);
+        const query = new URL(req.url, 'http://node').searchParams;
+        let result;
+        if (req.method === 'GET' && route === 'describe') result = execution.describe();
+        else if (req.method === 'GET' && route === 'audit') result = execution.audit({ botId: query.get('botId') || '', limit: query.get('limit') });
+        else if (req.method === 'GET' && route === 'events') result = execution.poll(query.get('after') || 0);
+        else if (req.method === 'GET' && route === 'tasks') result = execution.tasks();
+        else if (req.method === 'GET' && /^tasks\/[^/]+$/.test(route)) result = execution.task(decodeURIComponent(route.split('/')[1]));
+        else if (req.method === 'GET' && route === 'screens') { execution.ready(); result = { ok: true, screens: execution.screenList() }; }
+        else if (req.method === 'POST') {
+          const body = parseJsonBody(await readBody(req));
+          if (!body || typeof body !== 'object' || Array.isArray(body)) throw Object.assign(new Error('请求体必须为对象'), { status: 400 });
+          if (route === 'session/open') result = execution.openSession(body);
+          else if (route === 'session/heartbeat') result = execution.heartbeat(body);
+          else if (route === 'session/close') result = execution.closeSession(body);
+          else if (route === 'tasks') result = execution.submit(body);
+          else if (/^tasks\/[^/]+\/cancel$/.test(route)) result = execution.cancel(decodeURIComponent(route.split('/')[1]), body);
+          else if (route === 'approvals') result = execution.decide(body);
+          else if (/^screens\/[^/]+\/(status|capture|control|input|open|close)$/.test(route)) {
+            const parts = route.split('/'); result = await execution.screen(decodeURIComponent(parts[1]), parts[2], body);
+          }
+        }
+        if (result === undefined) { json(res, 404, { ok: false, code: 'NOT_FOUND', message: '没有这个执行接口' }); return; }
+        json(res, 200, result); return;
+      }
       /* ---------- 健康与机器人（只读） ---------- */
       if (pathname === '/api/v1/health' && req.method === 'GET') {
         if (!master) { json(res, 401, { ok: false, message: '令牌不对' }); return; }
@@ -306,7 +339,7 @@ function createNodeServer(opts) {
     } catch (e) {
       const status = e && e.status ? e.status : 500;
       if (status === 500) log('request error ' + req.method + ' ' + pathname + ' · ' + (e && e.message));
-      json(res, status, { ok: false, message: (e && e.status ? e.message : '节点处理失败') });
+      json(res, status, { ok: false, ...(e && typeof e.code === 'string' ? { code: e.code } : {}), message: (e && e.status ? e.message : '节点处理失败') });
     }
   });
 
@@ -324,9 +357,9 @@ function createNodeServer(opts) {
     });
   }
 
-  function close() {
+  async function close() {
+    try { await runtime.stop(); } catch (e) { log('node stop · ' + e.message); }
     return new Promise((resolve) => {
-      try { runtime.stop(); } catch (e) {}
       server.close(() => resolve());
       // 有 keep-alive 连接时 close 不会立刻回调，兜一下
       setTimeout(resolve, 1500).unref();

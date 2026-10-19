@@ -22,7 +22,7 @@ bash scripts/make-icons.sh
 # - build-info.json 的指纹和 asar 里的内容来自同一份快照，发布检查才对得上。
 SNAP=$(mktemp -d "${TMPDIR:-/tmp}/openbot-src.XXXXXX")
 cp main.js preload.js package.json package-lock.json LICENSE THIRD_PARTY_LICENSES.txt "$SNAP"/
-cp -R src renderer scripts "$SNAP"/
+cp -R src renderer node scripts "$SNAP"/
 # 只在快照中从 lockfile 安装生产依赖；禁止生命周期脚本，也不触及工作区的 Electron。
 # 不能直接复制工作区 node_modules，否则会把开发依赖或未锁定的本地修改带进产物。
 npm --prefix "$SNAP" ci --omit=dev --ignore-scripts --engine-strict --no-audit --no-fund
@@ -54,7 +54,6 @@ ZIP_ARG=()
   --ignore="^/build/" \
   --ignore="^/test" \
   --ignore="^/docs" \
-  --ignore="^/node$" \
   --ignore="^/work" \
   --ignore="^/outputs" \
   --ignore="^/\\.git" \

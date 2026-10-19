@@ -57,6 +57,10 @@ class DesktopTools {
     if (!instruction) fail('先说清要它做什么');
     const mode = req.mode === undefined ? 'text' : req.mode;
     if (!['text', 'browser'].includes(mode)) fail('派单模式无效', 'BAD_ARGS');
+    if (bot.executionLocation === 'node') {
+      if (typeof this.remoteDispatch !== 'function') fail('执行节点尚未连接', 'REMOTE_DISCONNECTED');
+      return this.remoteDispatch(bot, req, ctx, delegator);
+    }
     const agentId = req.agentId || (bot.agent && bot.agent.id);
     let execution;
     if (agentId) {
@@ -122,6 +126,7 @@ class DesktopTools {
     };
     const beforeScreen = (id, ctx) => {
       scoped(id); check(ctx && ctx.signal);
+      if (!self.nodeLocalExecution && self.bot(id).executionLocation === 'node') fail('节点 Bot 的屏幕请通过 tasks_dispatch 浏览器任务使用，未回退本机屏幕', 'REMOTE_TASK_REQUIRED');
       if (options.beforeScreen !== undefined) {
         if (typeof options.beforeScreen !== 'function') fail('屏幕执行前检查无效', 'BAD_EXECUTION_GUARD');
         const result = options.beforeScreen(id, ctx);
