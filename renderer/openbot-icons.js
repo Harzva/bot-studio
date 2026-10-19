@@ -50,7 +50,7 @@
     var observer, queued = false;
     var mappings = {
       'btn-agents':'terminal', 'btn-new-bot':'plus', 'empty-new':'plus',
-      'btn-task':'dispatch', 'btn-organize':'organization', 'btn-ctx':'context', 'btn-settings':'settings',
+      'btn-task':'dispatch', 'btn-organize':'organization', 'btn-jarvis-toggle':'organization', 'btn-ctx':'context', 'btn-settings':'settings',
       'ws-screen-shot':'refresh', 'ws-screen-send':'send', 'set-node':'cloud',
       'set-fleet-export':'download', 'set-fleet-import':'upload', 'set-test':'plug', 'set-save':'check',
       'org-close':'close', 'ctx-close':'close', 'agent-refresh':'refresh',

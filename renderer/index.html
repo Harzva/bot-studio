@@ -2078,19 +2078,18 @@ function renderHeader(){
   $('#bot-header').innerHTML =
     '<button type="button" id="btn-avatar" title="更换形象" aria-label="更换 '+esc(b.name)+' 的形象">'+headerAvatar+'</button>'
     + '<div class="hd-identity"><div class="hd-name" title="'+esc(state.view === 'board' ? 'Bot 矩阵' : b.name)+'">'+(state.view === 'board' ? 'Bot 矩阵' : esc(b.name)+(b.id===state.primaryBotId?'<span class="primary-mark">主 bot</span>':''))+'</div>'
-    + '<div class="hd-sub">'+esc(botHasAgent(b) ? (b.agent.name + ' \u00b7 ' + (b.agent.transport === 'acp' ? 'ACP' : 'CLI')) : modelLabel(providerModelForBot(b)))+' \u00b7 '+(b.persona?'已设人设':'未设人设')+' \u00b7 '+esc(b.files.length)+' 个文件 \u00b7 '+esc(b.skills.length)+' 个技能</div></div>'
+    + '<span class="badge'+(live?' ok':'')+'" id="llm-badge" title="'+(live?'真实模型调用已就绪':'点「设置」填入 API Key')+'">'+esc(badgeTxt)+'</span></div>'
     + '<div class="view-switch" role="group" aria-label="视图"><button class="view-tab'+(state.view==='chat'?' on':'')+'" data-view="chat" aria-pressed="'+(state.view==='chat')+'">聊天</button><button class="view-tab'+(state.view==='space'?' on':'')+'" data-view="space" aria-pressed="'+(state.view==='space')+'">空间</button><button class="view-tab'+(state.view==='board'?' on':'')+'" data-view="board" aria-pressed="'+(state.view==='board')+'">矩阵</button></div>'
     + '<div class="header-channels">'+badges+'</div>'
     + '<div class="header-spacer"></div>'
-    + '<span class="badge'+(live?' ok':'')+'" id="llm-badge" title="'+(live?'真实模型调用已就绪':'点「设置」填入 API Key')+'">'+esc(badgeTxt)+'</span>'
     + jarvisBadge
-    + '<button class="btn" id="btn-jarvis-toggle" title="'+(state.orgMinimal?'退出贾维斯模式，恢复上一次 Bot':'只展示主 bot；执行 Bot 在后台运行')+'">'+(state.orgMinimal?'退出贾维斯':'贾维斯模式')+'</button>'
-    + '<button class="btn" id="btn-organize" title="展开机器人、任务、屏幕与审计">展开工作</button>'
+    + '<button class="btn" id="btn-organize" title="展开机器人、任务、屏幕与审计">工作区</button>'
     + '<button class="btn" id="btn-settings">设置</button>'
     + '<div class="header-more" id="header-more">'
     + '<button class="btn" id="btn-more" aria-haspopup="menu" aria-expanded="false" aria-controls="more-menu">更多</button>'
     + '<div class="more-menu hidden" id="more-menu" role="menu" aria-label="更多操作">'
     + '<button class="more-item" id="btn-task" role="menuitem" title="把重活交给本机执行层">派单</button>'
+    + '<button class="more-item" id="btn-jarvis-toggle" role="menuitemcheckbox" aria-checked="'+(state.orgMinimal===true)+'" title="'+(state.orgMinimal?'退出贾维斯模式，恢复上一次 Bot':'只展示主 bot；执行 Bot 在后台运行')+'">'+(state.orgMinimal?'退出贾维斯模式':'贾维斯模式')+'</button>'
     + '<button class="more-item" id="btn-ctx" role="menuitem">上下文</button>'
     + '<button class="more-item" id="toggle-config" role="menuitem">'+(state.configOpen?'收起高级设置':'高级设置')+'</button>'
     + '</div></div>';
@@ -2124,6 +2123,7 @@ function renderHeader(){
   $('#btn-jarvis-toggle').addEventListener('click', function(){
     var enabled = state.orgMinimal !== true;
     setJarvisMode(enabled);
+    var trigger=$('#btn-more');if(trigger)trigger.focus();
     toast(enabled ? '已进入贾维斯模式：主 bot 负责规划与派单' : '已退出贾维斯模式');
   });
   $('#btn-organize').addEventListener('click', openOrgDrawer);
@@ -5253,6 +5253,7 @@ function renderOrgDrawer(){
   var drawer = $('#org-drawer');
   var body = $('#org-body');
   if (!drawer || drawer.classList.contains('hidden') || !body) return;
+  drawer.dataset.workTab=orgTab;
   var mode = $('#org-minimal');
   if (mode) mode.checked = state.orgMinimal === true;
   drawer.classList.toggle('org-graph-open', orgTab === 'tasks' && orgTaskView === 'graph');

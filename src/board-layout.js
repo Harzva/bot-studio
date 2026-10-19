@@ -5,7 +5,7 @@
   if(root)root.OpenBotCanvasLayout=api;
 })(typeof window!=='undefined'?window:null,function(){
   'use strict';
-  var WIDTH=360,HEIGHT=480,GAP=32,MIN_ZOOM=.2,MAX_ZOOM=1.6,LIMIT=100000;
+  var WIDTH=312,HEIGHT=360,GAP=24,MIN_ZOOM=.2,MAX_ZOOM=1.6,LIMIT=100000;
   function finite(n){return typeof n==='number' && Number.isFinite(n);}
   function clamp(n,a,b){return Math.min(b,Math.max(a,n));}
   function point(value){return value && finite(value.x) && finite(value.y)?{x:clamp(value.x,-LIMIT,LIMIT),y:clamp(value.y,-LIMIT,LIMIT)}:null;}
@@ -27,14 +27,14 @@
     return {x:x,y:y,width:Math.max.apply(null,points.map(function(p){return p.x+WIDTH;}))-x,height:Math.max.apply(null,points.map(function(p){return p.y+HEIGHT;}))-y};
   }
   function fit(box,width,height){
-    var zoom=clamp(Math.min(1,(Math.max(80,width)-64)/box.width,(Math.max(80,height)-64)/box.height),MIN_ZOOM,MAX_ZOOM);
-    return {x:(width-box.width*zoom)/2-box.x*zoom,y:(height-box.height*zoom)/2-box.y*zoom,zoom:zoom};
+    var zoom=clamp(Math.min(1,(Math.max(80,width)-48)/box.width,(Math.max(80,height)-48)/box.height),MIN_ZOOM,MAX_ZOOM);
+    return {x:24-box.x*zoom,y:24-box.y*zoom,zoom:zoom};
   }
   function columns(count,width,height){
     var best=1,score=-1;
     for(var cols=1;cols<=Math.min(Math.max(1,count),12);cols++){
       var rows=Math.ceil(count/cols),w=cols*WIDTH+(cols-1)*GAP,h=rows*HEIGHT+(rows-1)*GAP;
-      var scale=Math.min((width-64)/w,(height-64)/h);
+      var scale=Math.min((width-48)/w,(height-48)/h);
       if(scale>score){score=scale;best=cols;}
     }
     return best;

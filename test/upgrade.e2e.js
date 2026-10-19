@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const {more}=require('./ui-helpers');
 // Upgrade acceptance uses only sanitized old data, an owned local HTTP sink
 // and a CLI trap. No user installation, external account or paid API is used.
 const assert = require('assert/strict');
@@ -190,13 +191,13 @@ function preserved(snapshot) {
   const first = await snapshot('first-start'); preserved(first);
   const renderedIds = await page.locator('.bot-item').evaluateAll(nodes => nodes.map(node => node.dataset.id));
   assert.deepEqual(renderedIds, [secondId], 'Jarvis mode shows only the primary; worker data remains preserved');
-  await page.locator('#btn-jarvis-toggle').click();
+  await more(page, '#btn-jarvis-toggle');
   await until(() => page.evaluate(id => document.querySelector('.bot-item.active')?.dataset.id === id, firstId), 'exit restores old worker');
   const expandedIds = await page.locator('.bot-item').evaluateAll(nodes => nodes.map(node => node.dataset.id));
   assert.deepEqual(expandedIds.sort(), [firstId, secondId].sort());
   assert.equal(await page.locator('.bot-item[data-id="' + firstId + '"] .ob-avatar[data-avatar="sprout"]').count(), 1);
   assert.equal(await page.locator('.bot-item[data-id="' + secondId + '"] .ob-avatar[data-avatar="nook"]').count(), 1);
-  await page.locator('#btn-jarvis-toggle').click();
+  await more(page, '#btn-jarvis-toggle');
   await until(() => read('bots.json').activeId === secondId && read('bots.json').orgPreviousActiveId === firstId, 'Jarvis re-entry persisted');
   assert.equal(first.state.showProgress, false); assert.equal(first.state.showToolDetails, true);
   record('旧默认名字不会触发重置，ID、头像、模型、Harness、会话、记忆和文件全部保留');

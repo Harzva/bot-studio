@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-const {revealInspector}=require('./ui-helpers');
+const {more, revealInspector}=require('./ui-helpers');
 // Actual App, saved API Bots, TaskBoard, Pi/legacy and native Chromium input.
 // All model endpoints, pages, credentials and side effects belong to this test.
 const assert = require('assert/strict');
@@ -210,7 +210,7 @@ async function snapshot(label) {
 async function closeDrawer() { if (await page.locator('#org-close').isVisible()) await page.locator('#org-close').click(); }
 async function openDrawer(tab) { if (!await page.locator('#org-close').isVisible()) await page.locator('#btn-organize').click(); if (tab) await page.locator('[data-org-tab="' + tab + '"]').click(); }
 async function mode(enabled) {
-  await closeDrawer(); const current = await state(); if (current.orgMinimal !== enabled) await page.locator('#btn-jarvis-toggle').click();
+  await closeDrawer(); const current = await state(); if (current.orgMinimal !== enabled) await more(page, '#btn-jarvis-toggle');
   await until(async () => (await state()).orgMinimal === enabled, 'actual Jarvis mode saved');
   if (enabled) { assert.equal(await page.locator('.bot-item').count(), 1); assert.equal(await active(), (await state()).primaryBotId); }
 }

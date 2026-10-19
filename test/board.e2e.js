@@ -57,7 +57,7 @@ async function shot(page,name){await page.waitForFunction(()=>!document.querySel
   await page.mouse.move(head.x+100*zoom,head.y+25*zoom);await page.mouse.down();await page.mouse.move(head.x+100*zoom+70,head.y+25*zoom+50,{steps:8});await page.mouse.up();await waitFrame();
   const movedA=await position('alpha');
   check('Dragging a window moves only that Bot in canvas coordinates at the current zoom',Math.abs(movedA.x-initialA.x-70/zoom)<1 && Math.abs(movedA.y-initialA.y-50/zoom)<1 && JSON.stringify(await position('beta'))===JSON.stringify(initialB));
-  check('Every window keeps the exact same product dimensions',movedA.width===360 && movedA.height===480 && initialB.width===360 && initialB.height===480);
+  check('Every window keeps the exact same product dimensions',movedA.width===312 && movedA.height===360 && initialB.width===312 && initialB.height===360);
   head=await panel('alpha').locator('.ob-board-panel-head').boundingBox();
   await page.mouse.move(head.x+100*zoom,head.y+25*zoom);await page.mouse.down();await page.mouse.move(head.x+100*zoom+40,head.y+25*zoom+20);await page.keyboard.press('Escape');await page.mouse.up();await waitFrame();
   check('Escape restores the position from before a drag',JSON.stringify(await position('alpha'))===JSON.stringify(movedA));
@@ -150,7 +150,7 @@ async function shot(page,name){await page.waitForFunction(()=>!document.querySel
   await page.waitForFunction(()=>document.querySelector('[data-bot-id="alpha"] .ob-board-transcript').scrollTop>100);
   check('Wheel over a chat scrolls only that Bot, never the canvas or its neighbor',await transform()===scrollCamera && await otherTranscript.evaluate(e=>e.scrollTop===120));
   const composerAfter=await panel('alpha').locator('.ob-board-composer').boundingBox();
-  check('Scrolling long history keeps the compact window and its bottom composer fixed',JSON.stringify(composerBefore)===JSON.stringify(composerAfter) && (await position('alpha')).width===360 && (await position('alpha')).height===480);
+  check('Scrolling long history keeps the compact window and its bottom composer fixed',JSON.stringify(composerBefore)===JSON.stringify(composerAfter) && (await position('alpha')).width===312 && (await position('alpha')).height===360);
   const alphaScroll=await transcript.evaluate(e=>e.scrollTop);scrollBox=await otherTranscript.boundingBox();await page.mouse.move(scrollBox.x+scrollBox.width/2,scrollBox.y+scrollBox.height/2);await page.mouse.wheel(0,220);
   await page.waitForFunction(()=>document.querySelector('[data-bot-id="beta"] .ob-board-transcript').scrollTop>220);
   check('Each small window retains its own independent reading position',await transcript.evaluate(e=>e.scrollTop)===alphaScroll && await transform()===scrollCamera);

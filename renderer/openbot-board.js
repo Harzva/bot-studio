@@ -6,7 +6,7 @@
   function text(el,value){value=String(value || '');if(el.textContent!==value)el.textContent=value;}
   function icon(name){return root.OpenBotIcons.svg(name);}
   function schedule(){if(!queued){queued=true;root.requestAnimationFrame(render);}}
-  function resize(input){input.style.height='auto';input.style.height=Math.min(144,Math.max(48,input.scrollHeight))+'px';}
+  function resize(input){input.style.height='auto';var height=Math.min(120,Math.max(48,input.scrollHeight));input.style.height=height+'px';input.closest('.ob-board-panel').style.setProperty('--ob-draft-height',height+'px');}
   function create(bot){
     var el=document.createElement('article');el.className='ob-board-panel';el.dataset.botId=bot.id;
     el.innerHTML='<header class="ob-board-panel-head" tabindex="0" aria-describedby="ob-canvas-help"><button type="button" class="ob-board-avatar"></button><div class="ob-board-identity"><h2></h2><span class="ob-board-presence"></span></div><button type="button" class="ob-board-launch">'+icon('monitor')+'</button><button type="button" class="ob-board-open">'+icon('external')+'</button></header>'

@@ -108,7 +108,7 @@ async function launch() {
 async function state() { return page.evaluate(() => window.grokbot.loadState()); }
 async function tasks() { return (await page.evaluate(() => window.grokbot.listTasks())).tasks; }
 async function closeDrawer() { if (await page.locator('#org-close').isVisible()) await page.locator('#org-close').click(); }
-async function mode(enabled) { await closeDrawer(); if ((await state()).orgMinimal !== enabled) await page.locator('#btn-jarvis-toggle').click(); await until(async () => (await state()).orgMinimal === enabled, 'Jarvis mode ' + enabled); }
+async function mode(enabled) { await closeDrawer(); if ((await state()).orgMinimal !== enabled) await more(page, '#btn-jarvis-toggle'); await until(async () => (await state()).orgMinimal === enabled, 'Jarvis mode ' + enabled); }
 async function send(id, text) { await closeDrawer(); const item = page.locator('.bot-item[data-id="' + id + '"]'); await item.click(); await page.locator('#btn-send:not(.stop)').waitFor(); await page.locator('#chat-input').fill(text); await page.locator('#btn-send').click(); }
 async function activity(expected, visible = true) { await until(async () => {
   const element = page.locator('#brain-activity'); if (!await element.count()) return false;
