@@ -4,7 +4,11 @@ import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright-core'
 
-const base = (process.env.OPENBOT_DOCS_URL || 'http://127.0.0.1:4177').replace(/\/$/, '')
+const siteUrl = new URL(process.env.OPENBOT_DOCS_URL || 'http://127.0.0.1:4177')
+assert(!siteUrl.search && !siteUrl.hash, 'OPENBOT_DOCS_URL must not contain a query or fragment')
+const basePath = siteUrl.pathname.replace(/\/+$/, '')
+const base = siteUrl.origin + basePath
+const pathFor = route => basePath + route
 const output = resolve(process.env.OPENBOT_DOCS_EVIDENCE || fileURLToPath(new URL('../../../developer-docs-evidence', import.meta.url)))
 const executablePath = process.env.OPENBOT_DOCS_BROWSER || [
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
@@ -40,8 +44,9 @@ try {
   let anchors = 0
   for (const [from, document] of documents) for (const href of document.links) {
     const url = new URL(href)
-    if (url.origin !== new URL(base).origin) continue
-    const route = url.pathname.replace(/\.html$/, '').replace(/\/$/, '') || '/'
+    if (url.origin !== siteUrl.origin) continue
+    assert(url.pathname === basePath || url.pathname.startsWith(basePath + '/'), 'Internal link escapes the documentation base from ' + from + ': ' + href)
+    const route = url.pathname.slice(basePath.length).replace(/\.html$/, '').replace(/\/$/, '') || '/'
     assert(documents.has(route), 'Unknown internal route from ' + from + ': ' + href)
     if (url.hash) { assert(documents.get(route).ids.includes(decodeURIComponent(url.hash.slice(1))), 'Missing internal anchor from ' + from + ': ' + href); anchors++ }
   }
@@ -49,9 +54,9 @@ try {
   await page.goto(base + '/', { waitUntil: 'networkidle' })
   assert(await page.locator('.VPSidebar').isVisible())
   assert(await page.locator('.VPDocAsideOutline').isVisible())
-  await page.locator('.VPNavBarMenu a[href="/deployment/overview"]').click()
+  await page.locator(`.VPNavBarMenu a[href=${JSON.stringify(pathFor('/deployment/overview'))}]`).click()
   await page.waitForURL(base + '/deployment/overview')
-  await page.locator('.VPSidebar a[href="/reference/node-api"]').click()
+  await page.locator(`.VPSidebar a[href=${JSON.stringify(pathFor('/reference/node-api'))}]`).click()
   await page.waitForURL(base + '/reference/node-api')
   pass('header, left navigation and right page outline are usable')
   const group = page.locator('.vp-code-group').first()
@@ -103,8 +108,9 @@ try {
   assert(await page.getByRole('button', { name: '文档导航' }).isVisible())
   await page.getByRole('button', { name: '文档导航' }).click()
   await page.locator('.VPSidebar.open').waitFor()
-  await page.locator('.VPSidebar a[href="/deployment/network"]').click()
+  await page.locator(`.VPSidebar a[href=${JSON.stringify(pathFor('/deployment/network'))}]`).click()
   await page.waitForURL(base + '/deployment/network')
+  await page.locator('.VPSidebar.open').waitFor({ state: 'detached', timeout: 5000 })
   assert(!(await page.locator('.VPSidebar').getAttribute('class')).includes('open'))
   const width = await page.evaluate(() => ({ document: document.documentElement.scrollWidth, viewport: innerWidth }))
   assert(width.document <= width.viewport + 1, 'Page overflows mobile viewport')
@@ -125,5 +131,5 @@ try {
   process.exitCode = 1
 } finally {
   await browser?.close()
-  writeFileSync(resolve(output, 'site-verification.json'), JSON.stringify({ ok: !failure, routes: routes.length, passed: checks.length, checks, errors, failedRequests, failure, screenshotsRequireVisualReview: true, realModelCalls: 0 }, null, 2) + '\n')
+  writeFileSync(resolve(output, 'site-verification.json'), JSON.stringify({ ok: !failure, baseUrl: base + '/', routes: routes.length, passed: checks.length, checks, errors, failedRequests, failure, screenshotsRequireVisualReview: true, realModelCalls: 0 }, null, 2) + '\n')
 }

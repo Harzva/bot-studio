@@ -25,10 +25,10 @@ npm run preview -- --port 4176
 部署到子路径时，在构建阶段指定以斜线开始和结束的前缀：
 
 ```bash
-OPENBOT_DOCS_BASE=/openbot-docs/ npm run build
+OPENBOT_DOCS_BASE=/openbot/ npm run build -- --outDir /tmp/openbot-docs-release/openbot
 ```
 
-构建产物只含公开文档与静态资源，不包含 Node 运行数据、模型凭据或账号服务。官方托管、Hub、扫码配对与手机端明确标为规划；本次不发布到公网，也不修改服务器。
+构建产物只含公开文档与静态资源，不包含 Node 运行数据、模型凭据或账号服务。官方托管、Hub、扫码配对与手机端明确标为规划。子路径托管与部署检查见 [静态部署说明](../deploy/docs/README.md)。
 
 ## 验证
 

@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "documentationVersion": "0.1.0",
+  "appVersion": "0.9.1",
+  "deployedAt": "2026-10-19T04:40:53.838047+00:00",
+  "url": "https://wave.sh.cn/openbot/",
+  "releaseId": "docs-0.1.0-20261019T043948Z",
+  "staticSourceCommit": "5a99d3ea6de53e359a187a715dabcf656c3f7762",
+  "base": "/openbot/",
+  "archiveSha256": "c0a071d446cb7095bc185115ae93475d8b7bd72a330badc436be92285c4775a4",
+  "files": 75,
+  "checks": {
+    "nginxConfigurationValid": true,
+    "originHttpsFilesMatched": 75,
+    "publicHttpsFilesMatched": 75,
+    "browserChecksPassed": 11,
+    "documentationPages": 16,
+    "articleAnchors": 113,
+    "unknownRouteStatus": 404,
+    "canonicalPathRedirectStatus": 308,
+    "browserRuntimeErrors": 0,
+    "failedBrowserRequests": 0,
+    "existingApplicationsUnchanged": true,
+    "openbotExecutionNodeRestarted": false,
+    "realModelCalls": 0
+  },
+  "browserChecks": [
+    "16 built documentation routes render with a title and heading",
+    "all article links and 113 heading anchors resolve",
+    "header, left navigation and right page outline are usable",
+    "curl / Python / Node.js code tabs switch real content",
+    "copy code writes the selected example to clipboard",
+    "keyboard search returns Chinese results and Escape dismisses it",
+    "Chinese cloud deployment search navigates to an actual document",
+    "theme selection switches and survives reload",
+    "mobile sidebar opens, navigates, closes and avoids page overflow",
+    "unknown URL has a localized recovery link",
+    "no browser runtime errors or failed resource requests"
+  ],
+  "screenshotsRequireVisualReview": true,
+  "scope": "Static developer documentation only; account services and official hosting remain planned.",
+  "rollback": "Original Nginx configuration retained in the release-specific server backup; previous documentation current was absent."
+}

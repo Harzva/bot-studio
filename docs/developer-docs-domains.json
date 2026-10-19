@@ -1,0 +1,69 @@
+{
+  "checkedAt": "2026-10-19T04:39:00Z",
+  "records": [
+    {
+      "domain": "openbot.com",
+      "status": "registered",
+      "evidence": "https://rdap.verisign.com/com/v1/domain/openbot.com"
+    },
+    {
+      "domain": "openbot.ai",
+      "status": "registered_and_other_product_active",
+      "evidence": "https://rdap.identitydigital.services/rdap/domain/openbot.ai"
+    },
+    {
+      "domain": "openbot.dev",
+      "status": "registered",
+      "evidence": "https://pubapi.registry.google/rdap/domain/openbot.dev"
+    },
+    {
+      "domain": "openbot.app",
+      "status": "registered",
+      "evidence": "https://pubapi.registry.google/rdap/domain/openbot.app"
+    },
+    {
+      "domain": "openbot.io",
+      "status": "other_website_active_registration_lookup_inconclusive",
+      "evidence": "https://openbot.io/"
+    },
+    {
+      "domain": "openbot.run",
+      "status": "registered",
+      "evidence": "https://rdap.identitydigital.services/rdap/domain/openbot.run"
+    },
+    {
+      "domain": "openbot.cloud",
+      "status": "registered_record_redemption_period_pending_delete",
+      "evidence": "https://rdap.registry.cloud/rdap/domain/openbot.cloud"
+    },
+    {
+      "domain": "getopenbot.com",
+      "status": "registered",
+      "evidence": "https://rdap.verisign.com/com/v1/domain/getopenbot.com"
+    },
+    {
+      "domain": "openbothub.com",
+      "status": "registered",
+      "evidence": "https://rdap.verisign.com/com/v1/domain/openbothub.com"
+    },
+    {
+      "domain": "openbotstudio.com",
+      "status": "registered",
+      "evidence": "https://rdap.verisign.com/com/v1/domain/openbotstudio.com"
+    },
+    {
+      "domain": "openbotbrain.com",
+      "status": "registry_rdap_404_not_found",
+      "evidence": "https://rdap.verisign.com/com/v1/domain/openbotbrain.com"
+    },
+    {
+      "domain": "openbot-hub.com",
+      "status": "registry_rdap_404_not_found",
+      "evidence": "https://rdap.verisign.com/com/v1/domain/openbot-hub.com"
+    }
+  ],
+  "registrationPurchased": false,
+  "dnsChanged": false,
+  "registrarPriceVerified": false,
+  "qualification": "RDAP 404 means no registry record found at lookup time, not guaranteed availability or standard registration price."
+}
