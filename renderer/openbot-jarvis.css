@@ -35,6 +35,14 @@ body[data-jarvis="true"] .composer-tools { display:none !important; }
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:34ch;
 }
 .jarvis-usage[hidden]{display:none}
+/* 本轮动作预算：只在真有一轮工具任务在跑时出现，用满时变提醒色（闸门已经会停，别让人以为只是数字见底）。 */
+.jarvis-budget{
+  font-size:11.5px;color:var(--text-3);font-variant-numeric:tabular-nums;
+  padding:2px 7px;border-radius:999px;background:var(--bg-panel);
+  white-space:nowrap;
+}
+.jarvis-budget[hidden]{display:none}
+.jarvis-budget[data-tone="warn"]{color:var(--warn)}
 
 /* 窄一点的阅读宽度：一个人跟一个人说话，不该摊满 1440。
    注意别用百分比 padding 去「挤」出居中的列 —— 百分比 padding 是按包含块（整个 #chat-view）

@@ -12,7 +12,7 @@ const root = path.resolve(__dirname, '..');
 const output = process.env.OPENBOT_E2E_OUT || fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-cu-evidence-'));
 fs.mkdirSync(output, { recursive: true });
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-cu-user-'));
-let app, origin, gated, scopeGated, counts = {}, requests = [], firstFrame = '', managedBot, managedTask;
+let app, origin, gated, scopeGated, jvGated, counts = {}, requests = [], firstFrame = '', managedBot, managedTask;
 const verifyState = { inspect: false, unmet: false, met: false };
 const results = [];
 const record = (name, ok) => { assert(ok, name); results.push({ name, ok: true }); console.log('PASS | ' + name); };
@@ -117,8 +117,11 @@ const server = http.createServer(async (req, res) => {
       return reply(res, null, '订单已提交：页面出现「提交成功」和电子回单。');
     }
     // 贾维斯形态：主 bot 的一段工具轮次，用来验「结论写进哪一段对话」。
+    // 中间故意停一次（第 3 次请求不回），好在任务真的在跑的时候读状态行上的动作预算。
     if (model === 'fixture-jv') {
       if (n === 1) return reply(res, [call('screen_open', { botId: 'jv', url: origin + '/beta' })]);
+      if (n === 2) return reply(res, [call('screen_click', { botId: 'jv', x: 150, y: 105 })]);
+      if (n === 3) { jvGated = res; return; }
       return reply(res, null, '贾维斯这一段自己的结论。');
     }
     // 真实失败形态的替身：模型在已经点过、画面也已经变过的按钮上再点同一坐标。
@@ -317,6 +320,16 @@ const server = http.createServer(async (req, res) => {
       await page.evaluate(async () => (await window.grokbot.loadState()).activeId) === 'jv');
     await page.locator('#chat-input').fill('贾维斯，把这一段记下来');
     await page.locator('#btn-send').click();
+    // 任务停在第三次模型请求上：这时候「已经点过 1 下」是事实，状态行必须显示出来。
+    await until(() => page.evaluate(() => {
+      const el = document.getElementById('jarvis-budget');
+      return !!el && !el.hidden && /动作 1\/24/.test(el.textContent);
+    }), 'status line shows live action budget', 25000);
+    const budgetText = await page.evaluate(() => document.getElementById('jarvis-budget').textContent);
+    record('贾维斯状态行显示本轮动作预算与剩余', /动作 1\/24/.test(budgetText) && /还剩 23/.test(budgetText));
+    record('预算不是审计流水：审计里不该出现 budget-state 事件', !(await page.evaluate(async () =>
+      (await window.grokbot.auditList({ limit: 300 })).events.some(e => e.type === 'budget-state'))));
+    reply(jvGated, null, '贾维斯这一段自己的结论。'); jvGated = null;
     await until(() => page.evaluate(async () => (await window.grokbot.auditList({ limit: 200 })).runs.some(r => r.botId === 'jv' && r.status === 'done')), 'jarvis run done', 30000);
     await until(() => page.evaluate(async () => { const s = await window.grokbot.loadState(); const b = s.bots.find(x => x.id === 'jv');
       return !!(b && b.jarvis && b.jarvis.messages.some(m => m.kind === 'tool-run')); }), 'jarvis tool result persisted');

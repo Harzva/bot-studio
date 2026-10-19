@@ -9,7 +9,7 @@
 (function (root) {
   'use strict';
   var LOGIC = root.GrokJarvis;
-  var bar = null, dot = null, label = null, hint = null, usage = null, avatar = null;
+  var bar = null, dot = null, label = null, hint = null, usage = null, budget = null, avatar = null;
   var defaultPlaceholder = '';
   var JARVIS_PLACEHOLDER = '说句话；说「退出贾维斯」就回工作区';
 
@@ -22,6 +22,7 @@
     label = document.getElementById('jarvis-status');
     hint = document.getElementById('jarvis-hint');
     usage = document.getElementById('jarvis-usage');
+    budget = document.getElementById('jarvis-budget');
     avatar = document.getElementById('jarvis-avatar');
     var exit = document.getElementById('jarvis-exit');
     var expand = document.getElementById('jarvis-expand');
@@ -57,6 +58,13 @@
       var text = active && typeof v.usage === 'string' ? v.usage : '';
       usage.textContent = text;
       usage.hidden = !text;
+    }
+    if (budget) {
+      // 本轮动作预算同理：只在这一轮真在跑、且主进程报过进度时显示。
+      var btext = active && typeof v.budget === 'string' ? v.budget : '';
+      budget.textContent = btext;
+      budget.hidden = !btext;
+      budget.setAttribute('data-tone', typeof v.budgetTone === 'string' ? v.budgetTone : 'muted');
     }
     if (bar) bar.setAttribute('aria-label', '贾维斯 · ' + (v.name || '主 bot') + ' · ' + s.label);
   }

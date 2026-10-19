@@ -835,6 +835,13 @@ function createToolPolicy(opts) {
   const missingObservations = new Set();
   // 结构化动作预算：同一动作在同一轮任务里的次数上限（不因新回合清零）。
   const budget = createActionBudget(o.actionBudget);
+  // 预算要能被看见：状态行显示「动作 N/上限 · 还剩 M」靠的就是这一串事件。
+  // 只在动作真的发出去之后报，闸门挡住的不算 —— 数字必须和审计里的账一致。
+  const emitBudget = () => {
+    const snap = budget.snapshot();
+    emit({ type: 'budget-state', used: snap.used, total: snap.total, remaining: snap.remaining });
+  };
+  emitBudget();
   // 每个屏幕最近一帧的指纹，用来判断「这个动作到底有没有改变画面」。
   const frames = new Map();
   // 本轮第一次看到/动之前的画面：完成条件里的 changed 拿它当基准。
@@ -991,6 +998,7 @@ function createToolPolicy(opts) {
       // 只有真的发出去的动作才记账；被闸门挡住的不算。
       const applied = screenInput && (outcome.ok || !!(outcome.data && outcome.data.actionApplied));
       if (applied) budget.record(actionKind, sig, { label: budgetLabel(name, args), changed: frameChanged == null ? undefined : frameChanged });
+      if (applied) emitBudget();
       if (screenInput && !outcome.ok && outcome.data && outcome.data.actionApplied) missingObservations.add(args.botId);
       const content = encodeResult(outcome.ok, outcome.ok ? outcome.data : outcome.error, secrets, outcome);
       messages.push({ role: 'tool', tool_call_id: callId, content });

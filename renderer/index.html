@@ -665,6 +665,7 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
         <span class="jarvis-status" id="jarvis-status" role="status" aria-live="polite">待命</span>
         <span class="jarvis-hint" id="jarvis-hint"></span>
         <span class="jarvis-usage" id="jarvis-usage" aria-live="off"></span>
+        <span class="jarvis-budget" id="jarvis-budget" aria-live="off"></span>
         <div class="header-spacer"></div>
         <button type="button" class="btn" id="jarvis-expand" title="看机器人、任务、屏幕与审计">展开工作区</button>
         <button type="button" class="btn" id="jarvis-exit" title="回到完整界面">退出</button>
@@ -891,6 +892,7 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
 
 <script src="../src/context.js"></script>
 <script src="../src/jarvis.js"></script>
+<script src="../src/spend-view.js"></script>
 <script src="../src/onboarding.js"></script>
 <script src="../src/board-layout.js"></script>
 <script src="../src/sidebar-groups.js"></script>
@@ -967,6 +969,8 @@ var orgAudit = { events:[], usage:null, runs:[] };
 var usageView = null;   // 用量账本视图：今日 / 累计 / 本 bot，金额没填价格时为 null
 var toolApprovalsByBot = Object.create(null);
 var toolEventsByBot = Object.create(null);
+// 本轮动作预算（主进程 budget-state 推来的快照）；run 结束就清掉 —— 它描述的是「这一轮」。
+var budgetByBot = Object.create(null);
 var presenceOutcomes = Object.create(null);
 var officePresenceSignature = '';
 var presenceTaskEpoch = Object.create(null);
@@ -4493,6 +4497,7 @@ function syncJarvis(){
   var approvals = (on && b) ? (toolApprovalsByBot[b.id] || []) : [];
   var warning = '';
   if (on && b && !botLive(b)) warning = '未接入模型：先「展开工作区」里配置';
+  var budgetLine = (on && b && window.OpenBotSpend) ? window.OpenBotSpend.budgetLine(budgetByBot[b.id]) : { known:false, text:'', tone:'muted' };
   window.OpenBotJarvis.sync({
     active: on,
     name: b ? b.name : '',
@@ -4501,6 +4506,8 @@ function syncJarvis(){
     failed: !!(b && typeof boardNotices[b.id] === 'string' && /^调用失败/.test(boardNotices[b.id])),
     warning: warning,
     usage: (on && usageView && usageView.today) ? usageView.today.label : '',
+    budget: budgetLine.text,
+    budgetTone: budgetLine.tone,
     avatarHtml: (on && b && window.OpenBotAvatars)
       ? window.OpenBotAvatars.markup(b.avatar, safeColor(b.color), { size:'list', active:true })
       : ''
@@ -4779,6 +4786,14 @@ function showToolEvent(ev){
   if (!botId) return;
   var eventKind = String(ev.kind || ev.type || ev.event || '');
   var presenceTurn = pendingFor(botId);
+  // 预算进度只喂状态行，不进工具流水：它不是「做了一件事」，而是「账还剩多少」。
+  if (eventKind === 'budget-state'){
+    if (ev.used != null || ev.total != null) budgetByBot[botId] = { used:ev.used, total:ev.total, remaining:ev.remaining };
+    if (jarvisOn() && state.activeId === botId) syncJarvis();
+    return;
+  }
+  // 一轮结束就把本轮预算收回：留着会让下一轮以为还是上一轮的数。
+  if (/^(final|error)$/i.test(eventKind)) delete budgetByBot[botId];
   if (presenceTurn && (!ev.streamId || ev.streamId === presenceTurn.id)){
     if (eventKind === 'call') presenceTurn.activity = 'tool';
     else if (eventKind === 'result' || eventKind === 'denied') presenceTurn.activity = '';

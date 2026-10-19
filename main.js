@@ -374,7 +374,8 @@ function runDesktopToolChat(event, streamId, req, bot, eff) {
     if (ev.type === 'call') controller.companionReceived = true;
     try {
       if (ev.type === 'usage' && ev.usage) toolHistory.updateUsage(streamId, ev.usage);
-      toolHistory.record({ ...ev, runId: streamId, botId: bot.id });
+      // 预算进度是界面信号，不是审计事实：只在内存里传给状态行，不逐条写审计文件。
+      if (ev.type !== 'budget-state') toolHistory.record({ ...ev, runId: streamId, botId: bot.id });
     }
     catch (_) { controller.abort(); }
     sendWorkbench('tool:event', { ...ev, streamId, runId: streamId, botId: bot.id });
