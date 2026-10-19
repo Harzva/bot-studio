@@ -2841,7 +2841,7 @@ function parseChatIds(value){
   return { ids:ids, error:'' };
 }
 
-function loadChannelAccess(b){
+function loadChannelAccess(b, statusOnly){
   if (!bridge || !bridge.getChannelAccess || !b || !(b.channels.telegram || {}).connected) return;
   bridge.getChannelAccess(b.id).then(function(r){
     if (!r || r.ok === false){
@@ -2849,7 +2849,7 @@ function loadChannelAccess(b){
     } else {
       tgAccess[b.id] = { allowedChatIds:Array.isArray(r.allowedChatIds) ? r.allowedChatIds.map(String) : [] };
     }
-    if (activeBot() && activeBot().id === b.id){
+    if (!statusOnly && activeBot() && activeBot().id === b.id){
       var input = $('#ch-tg-ids');
       var status = $('#ch-tg-access-status');
       if (input) input.value = channelIds(b).join(', ');
@@ -2859,7 +2859,7 @@ function loadChannelAccess(b){
   }).catch(function(e){
     tgAccess[b.id] = { allowedChatIds:[], error:(e && e.message) || '读取白名单失败' };
     var status = $('#ch-tg-access-status');
-    if (status && activeBot() && activeBot().id === b.id) status.textContent = tgAccess[b.id].error;
+    if (!statusOnly && status && activeBot() && activeBot().id === b.id) status.textContent = tgAccess[b.id].error;
     renderAppConnections();
   });
 }
@@ -5075,7 +5075,7 @@ function openSettings(section){
   syncDisplayPreferences();
   renderAppConnections();
   var primary = botById(state.primaryBotId);
-  if (primary) loadChannelAccess(primary);
+  if (primary) loadChannelAccess(primary, true);
   $('#set-mask').classList.remove('hidden');
   window.OpenBotDialogs.settings(section, true);
 }

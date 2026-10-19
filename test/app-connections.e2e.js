@@ -17,7 +17,7 @@ const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-apps-profile-'));
 const primaryId = 'apps_primary', workerId = 'apps_worker';
 const primaryName = '主脑<b>& "plain"';
 const checks = [], errors = [], requests = [], screenshots = [], identities = [], sensitiveCalls = [];
-let app, page, failure;
+let app, page, failure, draftProfile;
 fs.mkdirSync(out, { recursive: true });
 
 function fixture(id, name) {
@@ -69,10 +69,10 @@ async function shot(name) {
   await page.screenshot({ path: path.join(out, name + '.png') });
   screenshots.push(name + '.png');
 }
-async function launch() {
+async function launch(targetProfile = profile) {
   app = await _electron.launch({
     executablePath: appPath ? path.join(appPath, 'Contents/MacOS/OpenBot') : require('electron'),
-    args: appPath ? [] : [repo], cwd: repo, env, timeout: 45000
+    args: appPath ? [] : [repo], cwd: repo, env: { ...env, OPENBOT_USERDATA: targetProfile }, timeout: 45000
   });
   page = await app.firstWindow();
   page.setDefaultTimeout(6000);
@@ -83,7 +83,7 @@ async function launch() {
   await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
   const identity = await app.evaluate(({ app }) => ({ packaged: app.isPackaged,
     appPath: app.getAppPath(), userData: app.getPath('userData'), version: app.getVersion() }));
-  assert.equal(identity.userData, profile);
+  assert.equal(identity.userData, targetProfile);
   assert.equal(identity.packaged, Boolean(appPath));
   const info = await page.evaluate(() => window.grokbot.info());
   assert.equal(info.runtime?.build.scope, 'desktop-source-v1');
@@ -297,6 +297,42 @@ async function run() {
     noPrimary && saved().bots.length === 0 && screens.length === 0 && tasks.tasks.length === 0 &&
     calls.length === 0 && errors.length === 0 && requests.length === 0 && credentialsUnchanged());
   await shot('apps-no-primary');
+
+  // A second isolated cold-start fixture exercises the legacy connected mirror
+  // without any Telegram token. The real hub stays offline with an empty list.
+  await closeApp();
+  draftProfile = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-apps-draft-profile-'));
+  const draftBot = fixture(primaryId, '访问名单草稿夹具');
+  draftBot.channels.telegram = { connected: true, username: 'owned_offline_fixture' };
+  assert.equal(new Store(draftProfile).save({ bots: [draftBot], activeId: primaryId, primaryBotId: primaryId,
+    orgMinimal: false, configOpen: false, view: 'chat', shared: { files: [], skills: [] } }).ok, true);
+  fs.writeFileSync(path.join(draftProfile, 'secrets.json'), '{}\n', { mode: 0o600 });
+  fs.writeFileSync(path.join(draftProfile, 'channels.json'), JSON.stringify({ version: 1,
+    bots: { [primaryId]: { offset: 0, info: null, chats: {}, allowedChatIds: [] } } }) + '\n', { mode: 0o600 });
+  const channelsBefore = fs.readFileSync(path.join(draftProfile, 'channels.json'));
+  await launch(draftProfile);
+  await revealInspector(page, '#ch-tg-ids');
+  // This real preload/main read also lets the earlier renderConfig read settle
+  // before the user starts typing. No handler, DOM, or cache is replaced.
+  assert.deepEqual(await page.evaluate(id => window.grokbot.getChannelAccess(id), primaryId),
+    { ok: true, allowedChatIds: [] });
+  await until(async () => await page.locator('#ch-tg-ids').inputValue() === '', 'empty fixture access list');
+  const unsavedIds = '123456789, -100987654321';
+  await page.locator('#ch-tg-ids').fill(unsavedIds);
+  const accessStatus = await page.locator('#ch-tg-access-status').textContent();
+  await openApps();
+  const actualAccess = await page.evaluate(id => window.grokbot.getChannelAccess(id), primaryId);
+  await page.locator('#set-close').click();
+  check('Refreshing Application Connections preserves the original unsaved Telegram access-list draft and status',
+    await page.locator('#ch-tg-ids').isVisible() &&
+    await page.locator('#ch-tg-ids').inputValue() === unsavedIds &&
+    await page.locator('#ch-tg-access-status').textContent() === accessStatus &&
+    actualAccess.ok === true && actualAccess.allowedChatIds.length === 0 &&
+    fs.readFileSync(path.join(draftProfile, 'channels.json')).equals(channelsBefore) &&
+    fs.readFileSync(path.join(draftProfile, 'secrets.json'), 'utf8') === '{}\n' &&
+    (await app.evaluate(() => global.__appsAcceptanceCalls)).length === 0 &&
+    errors.length === 0 && requests.length === 0);
+  await shot('apps-preserved-access-draft');
 }
 
 (async () => {
@@ -308,9 +344,10 @@ async function run() {
   } finally {
     if (app) await closeApp().catch(error => { failure ||= error; app.process().kill('SIGKILL'); });
     fs.rmSync(profile, { recursive: true, force: true });
+    if (draftProfile) fs.rmSync(draftProfile, { recursive: true, force: true });
     const receipt = { ok: !failure, at: new Date().toISOString(), sourceRoot: repo, selectedApp: appPath || null,
       environment: 'Real isolated Electron DOM/preload/main/disk; owned inert fixtures; no Telegram token or model API key',
-      identities, temporaryProfileRemoved: !fs.existsSync(profile), passed: checks.length, failed: failure ? 1 : 0,
+      identities, temporaryProfileRemoved: !fs.existsSync(profile) && (!draftProfile || !fs.existsSync(draftProfile)), passed: checks.length, failed: failure ? 1 : 0,
       checks, errors, requests, sensitiveCalls, screenshots,
       limitation: 'No third-party OAuth, real channel connectivity, or packet-capture claim. Screenshot visual acceptance belongs to CX Luna.' };
     if (failure) receipt.failure = failure.message;
