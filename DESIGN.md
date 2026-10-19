@@ -8,13 +8,18 @@
 
 以下截图来自已经打包验收的 OpenBot 0.8.1，作为后续界面调整的对照。使用六个隔离预览角色；最新聊天和矩阵截图包含明确用于排版验收的示例消息，不代表真实模型回复或执行进度。
 
-- [聊天布局](docs/ui-baseline/0.8.1/layout-chat.png)
-- [全窗口设置](docs/ui-baseline/0.8.1/settings.png)
-- [同尺寸 Bot 矩阵与独立对话](docs/ui-baseline/0.8.1/layout-matrix.png)
+- [聊天与统一导航](docs/ui-baseline/0.8.1/native-chat.png)
+- [全窗口设置](docs/ui-baseline/0.8.1/native-settings.png)
+- [空间与按需展开表单](docs/ui-baseline/0.8.1/native-space.png)
+- [同尺寸 Bot 矩阵与独立对话](docs/ui-baseline/0.8.1/native-matrix.png)
 - [直接点击头像选择动态角色](docs/ui-baseline/0.8.1/characters.png)
-- [打开工作区后的紧凑布局](docs/ui-baseline/0.8.1/layout-work-drawer.png)
+- [打开工作区后的紧凑布局](docs/ui-baseline/0.8.1/native-workspace.png)
+- [Bot 配置](docs/ui-baseline/0.8.1/native-inspector.png)
+- [创建弹窗](docs/ui-baseline/0.8.1/native-dialog.png)
+- [空屏幕状态](docs/ui-baseline/0.8.1/native-screens.png)
+- [本轮整套界面与实际包验收](docs/ui-baseline/0.8.1/native-workbench.json)
 - [完整的横向菜单](docs/ui-baseline/0.8.1/layout-menu.png)
-- [本轮布局与功能回归验收](docs/ui-baseline/0.8.1/layout-refinement.json)
+- [上一轮布局与功能回归验收](docs/ui-baseline/0.8.1/layout-refinement.json)
 - [矩阵与动态角色接入验收](docs/ui-baseline/0.8.1/matrix-refinement.json)
 - [源码、安装包与验收记录](docs/ui-baseline/0.8.1/verification.json)
 
