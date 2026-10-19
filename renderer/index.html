@@ -2864,7 +2864,7 @@ function screenWorkspaceHtml(active, options){
     return '<div class="screen-bot-row'+(b.id===selectedId?' selected':'')+'" data-screen-select="'+esc(b.id)+'" role="button" tabindex="0" aria-label="选择 '+esc(b.name)+' 的浏览器屏幕">'
       + '<div class="screen-bot-avatar">'+avatar+'</div><div class="screen-bot-main"><div class="screen-bot-name">'+esc(b.name)+(b.id===state.primaryBotId?'<span class="primary-mark">主</span>':'')+'</div>'
       + '<div class="screen-bot-state">'+esc(screenStateLabel(st))+(st.title?' · '+esc(truncate(st.title,18)):'')+'</div></div>'
-      + (screenRunning(st)?'<span class="screen-owner '+(st.owner==='human'?'human':'')+'">'+screenOwnerLabel(st)+'</span>':'')+'</div>';
+      + (st.running?'<span class="screen-owner '+(st.owner==='human'?'human':'')+'">'+screenOwnerLabel(st)+'</span>':'')+'</div>';
   }).join('');
   var preview = selected.shot && selected.shot.dataUrl && selected.previewVisible !== false
     ? '<img id="'+idPrefix+'img" src="'+esc(selected.shot.dataUrl || '')+'" alt="浏览器屏幕预览">'
@@ -2873,7 +2873,7 @@ function screenWorkspaceHtml(active, options){
   var scopeNote = drawerSurface
     ? '保持主脑聊天不变 · 这里查看或接管执行 Bot 的独立屏幕'
     : '按 bot 身份保存 · 预览关闭不会停止任务'+(state.orgMinimal === true ? ' · 其他屏幕在展开工作里查看' : '');
-  return '<section class="screen-workspace'+(drawerSurface?' org-screen-workspace':'')+'" data-screen-empty="'+(!running&&!selected.shot&&!selected.error)+'"'+(drawerSurface?' data-org-screen-workspace':'')+' aria-label="浏览器屏幕工作区">'
+  return '<section class="screen-workspace'+(drawerSurface?' org-screen-workspace':'')+'" data-screen-empty="'+(!running&&!selected.shot&&!selected.error&&!selected.lastError)+'"'+(drawerSurface?' data-org-screen-workspace':'')+' aria-label="浏览器屏幕工作区">'
     + '<div class="screen-workspace-head"><div><div class="screen-workspace-title">浏览器屏幕</div><div class="screen-workspace-sub">'+scopeNote+'</div></div>'
     + (running?'<span class="screen-owner '+(canAct?'human':'')+'">'+screenOwnerLabel(selected)+'</span>':'')+'</div>'
     + '<div class="screen-workspace-list">'+(rows || '<div class="screen-empty">还没有机器人</div>')+'</div>'
