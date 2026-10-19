@@ -104,3 +104,5 @@ UI基线openbot-native-ui-20261019-chat-appearance，保护摘要faf39146…；
 ## 2026-10-20：0.9.8 Bot 协作细节
 
 开发树为同级 `work/native-bot-interaction`，从当前原生a2efaa2继续，并纳入已完成的手机/Hub提交至b808d4d。侧栏右下角伙伴小头像与聊天任务关系取自真实Bot委派，保留简洁界面与原位焦点；Jarvis使用既有顶部头像条。完整实际包与安装回执见本轮`bot-interactions-verification.json`，不按目录名或版本号判断来源。原生N继续作为开发入口；Android、Hub和其他右栏WIP按工作区协调日志分别负责。
+
+当前0.9.8已完成覆盖安装，完整source0f3f76ec4746a84a2756a76c64cbf7855d478dd52d045401fb9087e3256e4197。由于N的src/store.js出现并行WIP，与新UI偏好字段相交，桌面UI后续先使用work/native-bot-interaction；N后端WIP保留，待负责人提交后按bot-interactions-integration.md合流，不能拿N旧0.9.7UI覆盖当前安装。最终21项真实包交互、19项独立安装检查及原5Bot/8消息保留见bot-interactions-verification.json。
