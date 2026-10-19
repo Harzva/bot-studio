@@ -629,6 +629,7 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
 <link rel="stylesheet" href="openbot-board.css">
 <link rel="stylesheet" href="openbot-jarvis.css">
 <link rel="stylesheet" href="openbot-sidebar-groups.css">
+<link rel="stylesheet" href="openbot-mobile.css">
 </head>
 <body>
 <script>if(navigator.userAgent.indexOf('Electron')>-1){document.body.classList.add('desktop');}</script>
@@ -891,6 +892,7 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
 <script src="../src/onboarding.js"></script>
 <script src="../src/board-layout.js"></script>
 <script src="../src/sidebar-groups.js"></script>
+<script src="../src/mobile-first-screen.js"></script>
 <script src="openbot-produce-characters.js"></script>
 <script src="openbot-characters.js"></script>
 <script src="openbot-avatars.js"></script>
@@ -904,6 +906,7 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
 <script src="openbot-canvas.js"></script>
 <script src="openbot-board.js"></script>
 <script src="openbot-jarvis.js"></script>
+<script src="openbot-mobile.js"></script>
 
 <script>
 (function(){
@@ -1687,7 +1690,13 @@ function applySnapshot(d){
   state.shared = (d.shared && Array.isArray(d.shared.files) && Array.isArray(d.shared.skills))
     ? d.shared : { files:[], skills:[] };
   if (!state.bots.length) state.activeId = null;
-  else if (!d.activeId || !botById(d.activeId)) state.activeId = state.bots[0].id;
+  else if (!d.activeId || !botById(d.activeId)) {
+    // 记住的对话没了（bot 被删）时进主 bot —— 与 renderAll 同一条规则，别一个地方一个样。
+    var fallback = window.OpenBotMobileFirstScreen
+      ? window.OpenBotMobileFirstScreen.pickActive(state.bots, null, state.primaryBotId)
+      : null;
+    state.activeId = (fallback && fallback.id) || state.bots[0].id;
+  }
   else state.activeId = d.activeId;
   return true;
 }
@@ -4378,7 +4387,13 @@ function renderAll(){
   document.body.dataset.view = state.view;
   if(state.view!=='chat' && window.OpenBotChatLayout)window.OpenBotChatLayout.exitFocus();
   renderSidebar();
-  if (!state.activeId && state.bots.length) state.activeId = state.bots[0].id;
+  // 没有指定对话时进主 bot，而不是列表里的第一个：手机首屏「点进来就是它」与桌面同一条规则。
+  if (!state.activeId && state.bots.length){
+    var firstPick = window.OpenBotMobileFirstScreen
+      ? window.OpenBotMobileFirstScreen.pickActive(state.bots, null, state.primaryBotId)
+      : null;
+    state.activeId = (firstPick && firstPick.id) || state.bots[0].id;
+  }
   var b = activeBot();
   $('#onboarding').classList.toggle('hidden', !!b);
   if (!b) refreshOnboarding();
@@ -4403,7 +4418,29 @@ function renderAll(){
   refreshCompanion();
   renderOrgDrawer();
   syncJarvis();
+  renderMobileFirstScreen();
   save();
+}
+
+// 窄屏顶栏：判断在 src/mobile-first-screen.js，DOM 在 renderer/openbot-mobile.js。
+// 桌面宽度下这一句只是把顶栏藏起来，不动布局。
+function renderMobileFirstScreen(){
+  if (!window.OpenBotMobile) return;
+  window.OpenBotMobile.render({
+    bots: state.bots,
+    primaryBotId: state.primaryBotId,
+    activeId: state.activeId,
+    configOpen: state.configOpen,
+    onSelect: function(id){
+      if (!id) return;
+      if (state.view !== 'board' && state.orgMinimal && state.primaryBotId && id !== state.primaryBotId){ openOrgDrawer(); return; }
+      if (jarvisOn() && id !== state.activeId) state.jarvis = { active:false };
+      state.activeId = id;
+      unread[id] = 0;
+      renderAll();
+      if (state.view === 'board') window.OpenBotBoard.focusBot(id);
+    }
+  });
 }
 
 /* 用量：只报账本上真有的数；拿不到就说没量到，不显示 0 冒充「没花钱」。 */
