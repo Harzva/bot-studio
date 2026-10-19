@@ -51,6 +51,7 @@ const runSummaryTest = require('./run-summary.test');
 const onboardingTest = require('./onboarding.test');
 const sidebarGroupsTest = require('./sidebar-groups.test');
 const planTest = require('./plan.test');
+const buildPreflightTest = require('./build-preflight.test');
 
 (async () => {
   let all = [];
@@ -98,6 +99,7 @@ const planTest = require('./plan.test');
   all = all.concat(await onboardingTest.run());
   all = all.concat(await sidebarGroupsTest.run());
   all = all.concat(await planTest.run());
+  all = all.concat(await buildPreflightTest.run());
 
   const fails = all.filter((r) => r.startsWith('FAIL'));
   console.log(all.join('\n'));

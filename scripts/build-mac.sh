@@ -12,7 +12,12 @@ TS=$(date +%s)
 OUT="${GROKBOT_BUILD_OUT:-${TMPDIR:-/tmp}/grokbot-build-$TS}"
 STAGE="${TMPDIR:-/tmp}/grokbot-dmg-stage-$TS"
 
-# 1. Regenerate from the shared vector so cached ICNS and runtime PNG cannot drift.
+# 1. 空间预检 + 重新生成图标
+#
+# 磁盘写满时 hdiutil 仍会「成功」产出一个 dmg：koly trailer 在、imageinfo 能读、
+# sha256 算得出来，但 verify / convert 全报 EAGAIN（资源暂时不可用）—— 打不开。
+# 这种产物只能靠人事后发现，所以开工前先拒绝。
+node scripts/build-preflight.js .
 bash scripts/make-icons.sh
 
 # 2. 打包 .app（输出到全新目录）
@@ -21,6 +26,16 @@ bash scripts/make-icons.sh
 # - 构建期间别的进程（编辑器、另一个自动化）改了工作区，产物也不会半新半旧；
 # - build-info.json 的指纹和 asar 里的内容来自同一份快照，发布检查才对得上。
 SNAP=$(mktemp -d "${TMPDIR:-/tmp}/openbot-src.XXXXXX")
+# 快照与 dmg 暂存目录都是一次性的：退出就删（成功失败都删）。
+# 只有 .app 留在 $OUT —— 冒烟脚本读 dist/.last-app-path 去跑它。
+# 不清理的话每次打包在临时区留 ~485MB（.app 380MB + 快照 105MB），
+# 攒够几十次就把盘写满，然后下一次打包就产出一个打不开的 dmg。
+cleanup() {
+  [ -n "${SNAP:-}" ] && rm -rf "$SNAP"
+  [ -n "${STAGE:-}" ] && rm -rf "$STAGE"
+  return 0
+}
+trap cleanup EXIT
 cp main.js preload.js package.json package-lock.json LICENSE THIRD_PARTY_LICENSES.txt "$SNAP"/
 cp -R src renderer scripts "$SNAP"/
 # 只在快照中从 lockfile 安装生产依赖；禁止生命周期脚本，也不触及工作区的 Electron。
@@ -76,7 +91,7 @@ DMG_TMP="dist/.${APP_NAME}-${VERSION}-arm64.$TS.dmg"
 hdiutil create -volname "$APP_NAME" -srcfolder "$STAGE" -ov -format UDZO "$DMG_TMP" > /dev/null
 mv -f "$DMG_TMP" "dist/${APP_NAME}-${VERSION}-arm64.dmg"
 
-# 5. 记录路径给冒烟脚本（暂存目录留在临时区，不删）
+# 5. 记录路径给冒烟脚本（.app 留在临时区供冒烟用；SNAP 与 STAGE 由 EXIT trap 清掉）
 printf '%s' "$APP_PATH" > dist/.last-app-path
 
 echo "APP:  $APP_PATH"

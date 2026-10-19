@@ -45,7 +45,16 @@ async function run() {
     const pick = plan.next(real, 3);
     assert.ok(pick.top, '没有可开工的条目');
     assert.strictEqual(pick.top.priority, 'P0');
-    pick.candidates.forEach((c) => assert.strictEqual(c.priority, 'P0'));
+    // 原来这里写成「每个候选都是 P0」，那断言的是「台账里恰好还剩 3 条以上 P0」这个巧合，
+    // 而不是排序规则：doing 占掉一条 P0 之后候选窗口自然落到 P1，测试就红了（本轮撞上）。
+    // 真正的性质是「不许越过」：一旦 P1 出现，后面不许再冒出 P0。
+    let seenLower = false;
+    pick.candidates.forEach((c) => {
+      if (c.priority !== 'P0') seenLower = true;
+      else assert.ok(!seenLower, 'P1 之后又出现 P0：' + c.id + '，排序越过了优先级');
+    });
+    const ready = plan.next(real, 999).candidates.filter((c) => c.stage === pick.top.stage && c.priority === 'P0');
+    assert.ok(ready.length >= 1, '同一阶段至少要有一条 P0 可开工');
   });
 
   await check('真实计划里 blocked 都写了原因', () => {
