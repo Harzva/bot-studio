@@ -96,13 +96,28 @@
       "track": "B3",
       "priority": "P0",
       "size": "M",
-      "status": "todo",
+      "status": "done",
       "dependsOn": [
         "primary-console"
       ],
       "acceptance": "三种缺失各有一条回复：说清缺什么 + 给一步可做的动作；测试断言不出现「已派单 / 已完成 / 已接入」这类假成功；不因为没有 Key 就崩或空转。",
       "ref": "docs/todo.md#B3-边界",
-      "stage": "S1"
+      "stage": "S1",
+      "claimedAt": "2026-10-19T04:32:26.976Z",
+      "progress": [
+        {
+          "at": "2026-10-19T04:40:23.433Z",
+          "text": "三片已落地：纯逻辑 + 主进程接线 + 26 项 e2e；等台账收尾"
+        }
+      ],
+      "updatedAt": "2026-10-19T04:40:23.433Z",
+      "evidence": [
+        "test/degradation.test.js",
+        "test/degradation.e2e.js",
+        "docs/degradation.md",
+        "src/degradation.js"
+      ],
+      "completedAt": "2026-10-19T04:40:23.469Z"
     },
     {
       "id": "status-line-budget",
