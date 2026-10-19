@@ -312,3 +312,67 @@ test('a real back-forward page restoration reads the updated Hub without submitt
   assert.equal(state.posts.length, 0);
   assert.equal(await page.evaluate(() => browserObserved.online), 0);
 });
+
+test('the composer grows with a long instruction and stops at its ceiling', { timeout: 20000 }, async t => {
+  const { page, state } = await fixture(t);
+  await page.goto(state.origin);
+  await ready(page);
+  const input = page.locator('#message-input');
+  const oneRow = await input.evaluate(node => node.getBoundingClientRect().height);
+  await input.fill('第一行\n第二行\n第三行\n第四行\n第五行\n第六行\n第七行');
+  const grown = await input.evaluate(node => node.getBoundingClientRect().height);
+  assert(grown > oneRow + 10, 'a multi-line instruction must actually expand the composer, not scroll inside one row');
+  assert(grown <= 152, 'the composer must stop at its ceiling instead of covering the conversation');
+  // 清空后收回一行，别把撑开的高度留在屏幕上。
+  await input.fill('');
+  assert(Math.abs((await input.evaluate(node => node.getBoundingClientRect().height)) - oneRow) < 2);
+  assert.equal(state.posts.length, 0);
+});
+
+test('polling re-renders keep the reader position, and a new submission pins to the newest turn', { timeout: 25000 }, async t => {
+  const many = Array.from({ length: 14 }, (_, index) => turn({
+    id: 'fixture-bulk-' + index, clientRequestId: 'fixture-bulk-client-' + index,
+    instruction: 'Fixture instruction ' + index, status: index === 13 ? 'running' : 'done',
+    updatedAt: '2026-10-19T00:00:' + String(index).padStart(2, '0') + '.000Z' }));
+  const { page, state } = await fixture(t, { turns: many });
+  await page.goto(state.origin);
+  await ready(page);
+  const readsBefore = state.log.filter(item => item.path === '/api/hub/chat/requests/fixture-bulk-13').length;
+  const scrolled = await page.evaluate(() => {
+    const root = document.scrollingElement;
+    root.scrollTop = Math.min(320, root.scrollHeight - root.clientHeight - 1);
+    return root.scrollTop;
+  });
+  assert(scrolled > 100, 'the fixture must be tall enough to scroll for this case to mean anything');
+  await until(() => state.log.filter(item => item.path === '/api/hub/chat/requests/fixture-bulk-13').length > readsBefore,
+    'a real poll must have happened while the reader was scrolled up', 8000);
+  const afterPoll = await page.evaluate(() => document.scrollingElement.scrollTop);
+  assert(Math.abs(afterPoll - scrolled) <= 2, 'a poll re-render must not jump the reader back to the top');
+  await page.locator('#message-input').fill('Fixture pinned submission.');
+  await page.locator('#send-button').click();
+  await page.waitForFunction(() => {
+    const root = document.scrollingElement;
+    return root.scrollHeight - root.scrollTop - root.clientHeight < 72;
+  }, undefined, { timeout: 8000 });
+  assert.equal(state.posts.length, 1, 'the composer must still submit exactly once');
+});
+
+test('history is not a live region; turn state is announced separately and only once per change', { timeout: 20000 }, async t => {
+  const { page, state } = await fixture(t, { turns: [turn({ status: 'running', progress: 'Fixture progress' })] });
+  await page.goto(state.origin);
+  await ready(page);
+  const live = await page.evaluate(() => ({
+    historyLive: document.getElementById('history').getAttribute('aria-live'),
+    historyRole: document.getElementById('history').getAttribute('role'),
+    progressLive: document.getElementById('progress-live').getAttribute('aria-live'),
+    progressRole: document.getElementById('progress-live').getAttribute('role'),
+    announced: document.getElementById('progress-live').textContent,
+  }));
+  assert.equal(live.historyLive, null, 'the rebuilt conversation must not be a live region');
+  assert.equal(live.historyRole, 'group');
+  assert.equal(live.progressLive, 'polite');
+  assert.equal(live.progressRole, 'status');
+  assert.match(live.announced, /执行中|Fixture progress/, 'the active turn state must reach the dedicated live region');
+  assert.equal(await page.locator('#submit-status').getAttribute('aria-live'), 'polite');
+  assert.equal(state.posts.length, 0);
+});

@@ -15,6 +15,7 @@ const ui = {
   notReady: $("not-ready-banner"),
   notReadyText: $("not-ready-text"),
   history: $("history"),
+  progressLive: $("progress-live"),
   empty: $("empty-state"),
   form: $("chat-form"),
   input: $("message-input"),
@@ -25,6 +26,9 @@ const ui = {
 
 const REQUEST_TIMEOUT_MS = 12000;
 const FOREGROUND_RECONNECT_COOLDOWN_MS = 2500;
+// 输入框高度上下限，与 styles.css 的 #message-input 保持一致。
+const MIN_COMPOSER_HEIGHT = 34;
+const MAX_COMPOSER_HEIGHT = 150;
 
 const ACTIVE_STATUSES = new Set(["queued", "pending", "accepted", "running", "executing", "canceling", "pending_check"]);
 const TERMINAL_STATUSES = new Set(["done", "completed", "success", "failed", "error", "canceled", "cancelled", "interrupted", "rejected"]);
@@ -368,10 +372,39 @@ function renderTurn(turn, index) {
   return article;
 }
 
-function renderTurns() {
+function scrollingRoot() {
+  return document.scrollingElement || document.documentElement;
+}
+
+// 每轮轮询都会重建整段对话。不记位置的话，用户往上翻着看历史，1.6 秒后会被拽回去。
+// 规则：本来就在底部（或刚发出去）就贴着底部；否则原样保留阅读位置。
+function renderTurns({ pin = "auto" } = {}) {
+  const root = scrollingRoot();
+  const before = { top: root.scrollTop, gap: root.scrollHeight - root.scrollTop - root.clientHeight };
+  const wasNearBottom = before.gap < 72;
   ui.history.replaceChildren();
   state.turns.forEach((turn, index) => ui.history.appendChild(renderTurn(turn, index)));
   setVisible(ui.empty, state.turns.length === 0);
+  if (pin === "bottom" || (pin === "auto" && wasNearBottom)) root.scrollTop = root.scrollHeight;
+  else root.scrollTop = before.top;
+  announceTurnState();
+}
+
+// 历史不再是 live region（整段重建会把同一段话反复念给读屏用户），
+// 状态改由这里单独播报；同一句话不重复念。
+let lastAnnounced = "";
+function announce(message) {
+  const value = text(message).trim();
+  if (!value || value === lastAnnounced || !ui.progressLive) return;
+  lastAnnounced = value;
+  ui.progressLive.textContent = value;
+}
+
+function announceTurnState() {
+  const active = state.turns.find((turn) => isActive(turn));
+  if (active) return announce(`${statusLabel(active.status)}${active.progress ? "：" + active.progress : ""}`);
+  const last = state.turns[state.turns.length - 1];
+  if (last) announce(statusLabel(last.status));
 }
 
 function renderHeader() {
@@ -764,7 +797,7 @@ async function submitMessage(event) {
   resizeInput();
   state.sending = true;
   setSubmitStatus("正在提交…");
-  renderTurns();
+  renderTurns({ pin: "bottom" });
   renderComposer();
   try {
     const data = await api("/api/hub/chat/requests", {
@@ -805,8 +838,15 @@ async function submitMessage(event) {
 }
 
 function resizeInput() {
-  // The native WebView keeps the composer scrollable; avoiding an inline style
-  // also keeps the strict same-origin CSP free of style attributes.
+  const input = ui.input;
+  if (!input) return;
+  // 先收回 auto 再量 scrollHeight —— 已经撑开的高度会把测量值本身顶大。
+  // 用 CSSOM 设高度不受 style-src 限制（被拒的是 style 属性），所以这里不需要内联 style。
+  input.style.height = "auto";
+  const needed = Math.min(MAX_COMPOSER_HEIGHT, Math.max(MIN_COMPOSER_HEIGHT, input.scrollHeight));
+  input.style.height = needed + "px";
+  // 到上限后由 textarea 自己滚动，别让输入框吃掉整个屏幕。
+  input.classList.toggle("scrolls", input.scrollHeight > MAX_COMPOSER_HEIGHT);
 }
 
 async function load() {
@@ -902,6 +942,23 @@ function attemptForegroundRecovery() {
   else refreshHistory({ resume: true, force: true });
 }
 
+// 键盘遮挡：原生外壳已用 IME insets 缩小 WebView，正常路径不需要这里。
+// 但个别 ROM/输入法以浮层方式弹键盘（不调整窗口），此时 visualViewport 会变矮，
+// 而布局视口不变 —— 输入条会被压在键盘下面。这里把差额记到 --kb-inset 上，
+// CSS 用它抬高输入条；键盘收起时归零。
+function setupKeyboardInsets() {
+  const viewport = window.visualViewport;
+  if (!viewport) return;
+  const apply = () => {
+    const gap = Math.max(0, Math.round(window.innerHeight - viewport.height - viewport.offsetTop));
+    // 小于 80px 的差额多半是浏览器工具栏折叠，不当键盘处理。
+    document.documentElement.style.setProperty("--kb-inset", (gap > 80 ? gap : 0) + "px");
+  };
+  viewport.addEventListener("resize", apply);
+  viewport.addEventListener("scroll", apply);
+  apply();
+}
+
 ui.form.addEventListener("submit", submitMessage);
 ui.input.addEventListener("input", resizeInput);
 ui.input.addEventListener("keydown", (event) => {
@@ -921,5 +978,7 @@ window.addEventListener("offline", onOffline);
 document.addEventListener("visibilitychange", attemptForegroundRecovery);
 window.addEventListener("pageshow", attemptForegroundRecovery);
 
+setupKeyboardInsets();
+resizeInput();
 renderNetwork();
 load();

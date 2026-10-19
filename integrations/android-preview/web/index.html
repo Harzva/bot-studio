@@ -49,7 +49,10 @@
         <a class="notice-link" href="/account">去设置</a>
       </section>
 
-      <section id="history" class="history" aria-label="主 Bot 对话" aria-live="polite"></section>
+      <!-- 这层不是 live region：整段历史每轮轮询都会重建，挂 polite 会把同一段话
+           反复念给读屏用户。进度与状态改由下面的 #progress-live 单独播报。 -->
+      <section id="history" class="history" aria-label="主 Bot 对话" role="group"></section>
+      <p id="progress-live" class="sr-only" role="status" aria-live="polite"></p>
       <section id="empty-state" class="empty-state" aria-live="polite">
         <div class="empty-mark" aria-hidden="true">OB</div>
         <p class="empty-title">把事情交给主 Bot</p>
@@ -60,7 +63,7 @@
         <p id="submit-status" class="submit-status" aria-live="polite"></p>
         <form id="chat-form" class="composer" novalidate>
           <label class="sr-only" for="message-input">给主 Bot 交代任务</label>
-          <textarea id="message-input" rows="1" maxlength="6000" autocomplete="off" spellcheck="true" placeholder="交代一件事…"></textarea>
+          <textarea id="message-input" rows="1" maxlength="6000" autocomplete="off" spellcheck="true" enterkeyhint="send" placeholder="交代一件事…"></textarea>
           <div class="composer-actions">
             <button id="stop-button" class="stop-button" type="button" hidden>停止</button>
             <button id="send-button" class="send-button" type="submit" aria-label="发送">发送</button>

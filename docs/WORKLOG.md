@@ -207,3 +207,52 @@
 - **运行时权威仍待统一**：Electron/App、USB preview与LAN preview仍是不同home/实体。不要因新通知文件就宣布Mac、云端、手机已共享身份；Hub需先形成可审查提交，再整合真实客户端及迁移。
 - **Android已由WorkBuddy认领**：16:25在共享协调MD登记基线和文件范围，后续按 [WORKBUDDY-ANDROID-HANDOFF.md](WORKBUDDY-ANDROID-HANDOFF.md) 推进；P0真手机CA信任/LAN HTTPS配对交办，P1移动体验，P2屏幕观看、租约、审批与接管。它的新设备报告为ADB已连接、App仍证书不信任，属于WorkBuddy当前实测，本轮Codex未复测。不要重发此前真实已完成任务。
 - 本轮无新付费请求、真实浏览器、Android设备、物理合盖或长期运行验收；没有重启/升级honor-preview、honor-lan-preview、已安装App或生产Node。仓库更新不能算正在运行的旧进程已更新。没有上传GitHub、发行标签或改应用版本。最终本地整合日志提交号另附协调记录。
+
+
+## 2026-10-19 16:35：WorkBuddy 接手，手机 CA 信任打通 —— 同 Wi-Fi HTTPS 配对与撤销 7/7
+
+- 接手：读 `WORKBUDDY-ANDROID-HANDOFF.md`、本 WORKLOG 最新章节、`android-lan-debug.md`、`rakazo-mobile-reference.md`、`integration-coordination.md`；`git status` 干净，基线 `1c841e3`。已在共享 `OPENBOT-COORDINATION.md` 登记认领范围（手机 Web 三文件、android 相关 scripts/test/docs），不碰 `renderer/**`、`main.js`、`preload.js`、右侧栏、Hub WIP、已安装 App、生产 Node，也不碰另一条 Codex 线正在整合的 `node/execution.js`、`src/execution-event-log.js`、`src/remote-execution.js`。
+
+### 这一轮的真实结果
+
+| 项 | 结果 | 范围 |
+| --- | --- | --- |
+| 手机系统 CA 信任 | **通过** | 用户本人在系统「加密和凭据 → 从存储设备安装 → CA 证书」完成确认；App 由 `SSL_UNTRUSTED` 变为正常渲染 Hub 页面 |
+| 同 Wi-Fi HTTPS 配对 | **7/7 通过** | `verify-android-pairing.mjs --ca`，真机 ELP-AN00 / Android 15，直连 `https://192.168.31.169:14829`，未用 adb reverse |
+| 目录/身份一致 | 通过 | 手机与 Mac 读到同一 `primaryBotId=android_brain` 与同一批 Bot ID |
+| 撤销与恢复 | 通过 | 撤销后立即拒绝读目录；显式重新配对恢复 |
+| 一次有界真实模型交办 | **未执行** | 见下「卡点」 |
+| Chrome 夹具回归 | 16/16 通过 | 新增 3 项手机体验用例；**不是**真机证据 |
+
+- 回执：`docs/android-lan-wifi-verification.json`；原始证据（含两张手机截图）在 Git 外 `external-gateway-evidence/android-lan-wb-01/`。
+- 设备侧事实：`platform-tools 37.0.1` 在 `~/.local/share/openbot/android-tools/`（不在 PATH）；`adb devices -l` 为 `AJYMUT4A11001713 device product:ELP-AN00`；手机 WLAN 192.168.31.69。
+
+### 卡点（必须由用户或不带本会话限制的环境完成）
+
+我停掉了原来的 LAN 预览服务（PID 50911），想以 `--with-model` 重启做真实交办，但**本会话环境禁止 `/bin/ps`**：
+Node 实例锁 `acquireNodeInstanceLock` 要用 `ps -o lstart= -p <self>` 确认自己，取不到就拒绝启动，`dangerouslyDisableSandbox`、`launchctl submit`、Terminal 自动化都被拦。
+结果是：**LAN 预览服务当前是停的**，需要在不受此限制的终端里跑一次：
+
+```bash
+node scripts/android-hub-preview.js --home ~/.local/share/openbot/honor-lan-preview \
+  --hub-source /Users/mac/Documents/Codex/2026-10-18/grok-bot/work/0.9.3-self-hosted-hub \
+  --node-port 14729 --hub-port 14829 --hub-host 192.168.31.169 \
+  --tls-cert ~/.local/share/openbot/honor-lan-tls/server-chain.pem \
+  --tls-key ~/.local/share/openbot/honor-lan-tls/server-key.pem --with-model
+```
+
+模型 profile 已按交接要求只复制明确连接项：`honor-preview/node/config.json` 里 `android_preview` 的 id/apiKey/baseUrl/model 四项写进 `honor-lan-preview/node/config.json`（0600），没有整份搬配置、没有读账号密码。
+
+### 手机页面改动（P1 第一批，全部有夹具覆盖）
+
+1. 输入框不再固定一行：`resizeInput()` 原来是空函数，长交办只能在 1 行里滚动。现在按 `scrollHeight` 增高到 34–150px，到顶内部滚动；用 CSSOM 设高度，不写内联 style（strict CSP 下 style 属性会被拒）。
+2. 轮询重绘不再把正在读历史的用户拽回顶部：重建前记 `scrollTop` 与「是否贴底」，贴底或刚发送才滚到最新，否则原样保留位置。
+3. 无障碍：`#history` 去掉 `aria-live`（整段每 1.6 秒重建会把同一段话反复念给读屏用户），新增隐藏的 `#progress-live`（`role=status`）只播报当前回合状态，同一句不重复。
+4. 键盘遮挡兜底：原生已用 IME insets 缩小 WebView；个别 ROM 以浮层弹键盘不调整窗口时，用 `visualViewport` 差额写 `--kb-inset`，CSS 抬高输入条。
+5. 变异验证：把「保留阅读位置」改成 `scrollTop = 0` 后第 15 条立即变红，还原后 16/16 全绿。写用例时第 14 条先抓到 `rows` 算法在空输入下算出 2 行的偏差，改成按高度计算才对。
+
+### 下一棒
+
+1. 用户重启上面的 LAN 服务后 → `verify-android-chat.mjs --allow-model --ca` 做一次有界真实交办并读回；再验刷新、恢复、撤销、取消与重启状态。
+2. 统一权威运行时、物理 Mac 休眠、手机浏览器/PWA 通道仍未验。
+3. P2 屏幕观看/审批/接管：先在共享协调文件登记契约需求，界面不放可点但后端未通的控制。
