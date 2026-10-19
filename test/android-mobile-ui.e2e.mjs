@@ -87,7 +87,7 @@ async function fixture(t, initial = {}) {
       state.posts.push(body);
       assert.equal(req.headers['x-openbot-csrf'], 'fixture-csrf');
       assert.equal(req.headers.origin, state.origin);
-      if (state.rejectPosts) return send(503, { ok: false, code: 'FIXTURE_UNAVAILABLE', message: 'Fixture did not accept this instruction.' });
+      if (state.rejectPosts) return send(state.rejectStatus || 503, { ok: false, code: 'FIXTURE_REJECTED', message: 'Fixture refused this instruction before accepting it.' });
       let result = state.turns.find(item => item.clientRequestId === body.requestId);
       if (!result) {
         result = turn({ id: 'fixture-request-' + (++state.acceptedJobs), clientRequestId: body.requestId,
@@ -375,4 +375,102 @@ test('history is not a live region; turn state is announced separately and only 
   assert.match(live.announced, /执行中|Fixture progress/, 'the active turn state must reach the dedicated live region');
   assert.equal(await page.locator('#submit-status').getAttribute('aria-live'), 'polite');
   assert.equal(state.posts.length, 0);
+});
+
+test('a refused instruction stays on screen and is resent with a new request ID', { timeout: 25000 }, async t => {
+  // 400 是服务端明确没接：可以换编号重发。5xx/断线才是「结果未知」。
+  const { page, state } = await fixture(t, { rejectPosts: true, rejectStatus: 400 });
+  await page.goto(state.origin);
+  await ready(page);
+  const instruction = 'Fixture refused instruction that must stay readable.';
+  await page.locator('#message-input').fill(instruction);
+  await page.locator('#send-button').click();
+  const retry = page.locator('.retry-turn');
+  await retry.waitFor({ state: 'visible', timeout: 8000 });
+  assert.equal(await page.getByText(instruction, { exact: true }).count(), 1, '被拒的交办不能被清屏，用户得能看见自己写了什么');
+  assert.equal(state.acceptedJobs, 0);
+  assert.equal(state.posts.length, 1);
+
+  state.rejectPosts = false;
+  await retry.click();
+  await page.getByText(RECOVERED_TEXT, { exact: true }).waitFor({ state: 'visible', timeout: 15000 });
+  assert.equal(state.acceptedJobs, 1);
+  assert.equal(state.posts.length, 2);
+  assert.equal(new Set(state.posts.map(item => item.requestId)).size, 2, '重发必须换新编号，不能复用被拒的那次');
+  assert.equal(state.posts[1].text, instruction);
+  assert.equal(await page.getByText(instruction, { exact: true }).count(), 1, '重发是原地替换，屏幕上不该出现两个一样的句子');
+  assert.equal(await page.locator('.retry-turn').count(), 0, '重发成功后不该还留着重发入口');
+});
+
+test('a 5xx submit stays 待核查 and never offers a resend', { timeout: 25000 }, async t => {
+  // 结果未知时换编号重发可能造成重复执行，所以这条路径必须没有重发入口。
+  const { page, state } = await fixture(t, { rejectPosts: true });
+  await page.goto(state.origin);
+  await ready(page);
+  const instruction = 'Fixture instruction with an unknown submit outcome.';
+  await page.locator('#message-input').fill(instruction);
+  await page.locator('#send-button').click();
+  await page.locator('.status-chip', { hasText: '待核查' }).waitFor({ state: 'visible', timeout: 8000 });
+  assert.equal(await page.locator('.retry-turn').count(), 0, '结果未知的回合不能给重发按钮');
+  assert.equal(await page.getByText(instruction, { exact: true }).count(), 1);
+  assert.equal(state.acceptedJobs, 0);
+  assert.match(await page.locator('#submit-status').textContent(), /待核查/);
+});
+
+test('an active turn without text shows a decorative working bubble, not a text row', { timeout: 25000 }, async t => {
+  const { page, state } = await fixture(t, { turns: [turn({ status: 'running', progress: '', text: '' })] });
+  await page.goto(state.origin);
+  await ready(page);
+  const bubble = page.locator('[data-working="true"]');
+  await bubble.waitFor({ state: 'visible', timeout: 8000 });
+  assert.equal(await bubble.locator('i').count(), 3);
+  assert.equal(await bubble.getAttribute('role'), 'img');
+  assert.equal(await bubble.getAttribute('aria-label'), '主 Bot 正在处理');
+  assert(await bubble.locator('i').evaluateAll(nodes => nodes.every(node => node.getAttribute('aria-hidden') === 'true')),
+    '三个点是装饰，不能各自被读屏念出来');
+  // 正文回来后气泡必须撤掉，不能变成一直转的幽灵。
+  state.turns = [turn({ status: 'done', text: RECOVERED_TEXT })];
+  await page.getByText(RECOVERED_TEXT, { exact: true }).waitFor({ state: 'visible', timeout: 15000 });
+  assert.equal(await page.locator('[data-working="true"]').count(), 0);
+});
+
+test('a date separator appears only when the calendar day changes', { timeout: 20000 }, async t => {
+  const stamp = (value) => ({ createdAt: value, updatedAt: value });
+  const turns = [
+    turn({ id: 'day-a', clientRequestId: 'day-a', instruction: 'Day A first', ...stamp('2020-01-02T08:00:00.000Z') }),
+    turn({ id: 'day-b', clientRequestId: 'day-b', instruction: 'Day A second', ...stamp('2020-01-02T08:30:00.000Z') }),
+    turn({ id: 'day-c', clientRequestId: 'day-c', instruction: 'Day B first', ...stamp('2020-01-04T08:00:00.000Z') }),
+  ];
+  const { page, state } = await fixture(t, { turns });
+  await page.goto(state.origin);
+  await ready(page);
+  const separators = page.locator('.day-separator');
+  assert.equal(await separators.count(), 2, '同一天的两条只能有一条日期分隔，跨天才加一条');
+  const labels = await separators.allTextContents();
+  assert(labels.every(label => label.trim().length > 0));
+  assert.notEqual(labels[0], labels[1], '两个分隔必须标的是不同的日子');
+  assert(labels.every(label => label.includes('2020')), '跨年的日期要带年份，否则看起来像今年');
+  assert.equal(await separators.first().getAttribute('role'), 'heading');
+  assert.equal(state.posts.length, 0);
+});
+
+test('the jump control appears when scrolled away and returns to the newest turn', { timeout: 25000 }, async t => {
+  const many = Array.from({ length: 16 }, (_, index) => turn({
+    id: 'fixture-jump-' + index, clientRequestId: 'fixture-jump-client-' + index,
+    instruction: 'Fixture jump instruction ' + index,
+    updatedAt: '2026-10-19T00:00:' + String(index).padStart(2, '0') + '.000Z' }));
+  const { page, state } = await fixture(t, { turns: many });
+  await page.goto(state.origin);
+  await ready(page);
+  const jump = page.locator('#jump-latest');
+  assert.equal(await jump.isVisible(), false, '贴在最新一屏时不该出现「回到最新」');
+  await page.evaluate(() => { document.scrollingElement.scrollTop = 0; });
+  await jump.waitFor({ state: 'visible', timeout: 8000 });
+  await jump.click();
+  await page.waitForFunction(() => {
+    const root = document.scrollingElement;
+    return root.scrollHeight - root.scrollTop - root.clientHeight < 72;
+  }, undefined, { timeout: 8000 });
+  assert.equal(await jump.isVisible(), false, '回到最新之后按钮要收起');
+  assert.equal(state.posts.length, 0, '回到最新不能触发任何提交');
 });

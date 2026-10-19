@@ -60,6 +60,9 @@
       </section>
 
       <footer class="composer-shell">
+        <!-- 轮询重绘会保留阅读位置，所以往上翻之后需要一个明确回到底部的出口；
+             它不是 live region，也不参与对话朗读。 -->
+        <button id="jump-latest" class="jump-latest" type="button" hidden>回到最新</button>
         <p id="submit-status" class="submit-status" aria-live="polite"></p>
         <form id="chat-form" class="composer" novalidate>
           <label class="sr-only" for="message-input">给主 Bot 交代任务</label>

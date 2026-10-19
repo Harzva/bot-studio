@@ -323,6 +323,17 @@ a { color: var(--blue); }
   margin: 0 0 18px;
 }
 
+/* 日期分隔：只在自然日变化时出现一次，避免每条消息都挂一个日期。
+   视觉上居中、极小，不抢对话的注意力。 */
+.day-separator {
+  margin: 4px 0 14px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-align: center;
+}
+
 .turn-message { display: flex; width: 100%; }
 .turn-message.turn-user { justify-content: flex-end; }
 .turn-message.turn-bot { justify-content: flex-start; }
@@ -349,6 +360,53 @@ a { color: var(--blue); }
   background: var(--surface);
   color: var(--ink);
 }
+
+/* 执行中的三点：主 Bot 还没产出正文时，用一个窄气泡表示「在动」。
+   纯装饰，读屏由气泡自身的 aria-label 承担；动画在 reduced-motion 下被全局关掉。 */
+.working-bubble {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 38px;
+  padding: 0 15px;
+}
+
+.working-bubble i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--muted);
+  animation: dot-breathe 1.1s ease-in-out infinite;
+}
+
+.working-bubble i:nth-child(2) { animation-delay: 0.16s; }
+.working-bubble i:nth-child(3) { animation-delay: 0.32s; }
+
+@keyframes dot-breathe {
+  0%, 100% { opacity: 0.28; transform: scale(0.86); }
+  50% { opacity: 1; transform: scale(1.06); }
+}
+
+/* 发送被服务端明确拒绝后，这条交办留在屏幕上，点一下换新编号重发。
+   结果「未知」（待核查）的回合不会走到这里。 */
+.turn-retry {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: -2px;
+}
+
+.retry-turn {
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--danger);
+  border-radius: 9px;
+  background: var(--danger-surface);
+  color: var(--danger);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.retry-turn:focus-visible { outline: 3px solid rgba(180, 35, 24, 0.24); outline-offset: 2px; }
 
 .turn-meta {
   display: flex;
@@ -441,6 +499,25 @@ a { color: var(--blue); }
   color: var(--muted-strong);
   font-size: 12px;
 }
+
+/* 浮在输入条正上方。composer-shell 是 sticky，绝对定位以它为包含块，
+   所以输入框长高、键盘弹起时按钮会跟着条一起上移，不会压住对话。 */
+.jump-latest {
+  position: absolute;
+  right: 16px;
+  bottom: calc(100% + 10px);
+  min-height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 99px;
+  background: var(--surface);
+  color: var(--muted-strong);
+  font-size: 12px;
+  font-weight: 650;
+  box-shadow: 0 6px 18px rgba(32, 40, 55, 0.12);
+}
+
+.jump-latest:focus-visible { outline: 3px solid rgba(7, 91, 255, 0.24); outline-offset: 2px; }
 
 .submit-status.error { color: var(--danger); }
 

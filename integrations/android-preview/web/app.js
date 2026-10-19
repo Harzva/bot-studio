@@ -22,6 +22,7 @@ const ui = {
   send: $("send-button"),
   stop: $("stop-button"),
   submitStatus: $("submit-status"),
+  jumpLatest: $("jump-latest"),
 };
 
 const REQUEST_TIMEOUT_MS = 12000;
@@ -29,6 +30,9 @@ const FOREGROUND_RECONNECT_COOLDOWN_MS = 2500;
 // 输入框高度上下限，与 styles.css 的 #message-input 保持一致。
 const MIN_COMPOSER_HEIGHT = 34;
 const MAX_COMPOSER_HEIGHT = 150;
+// 离底部超过这个距离才算「翻上去了」，才给「回到最新」；比贴底判定的 72px 更宽，
+// 免得只是差一点点也弹按钮。
+const JUMP_AWAY_PX = 200;
 
 const ACTIVE_STATUSES = new Set(["queued", "pending", "accepted", "running", "executing", "canceling", "pending_check"]);
 const TERMINAL_STATUSES = new Set(["done", "completed", "success", "failed", "error", "canceled", "cancelled", "interrupted", "rejected"]);
@@ -311,12 +315,55 @@ function formatTime(value) {
   return new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute: "2-digit" }).format(date);
 }
 
+// 按本地自然日分组。用 getFullYear/getMonth/getDate 而不是截 ISO 字符串：
+// 服务器给的是 UTC，直接截会在东八区把凌晨的消息分到前一天。
+function dayKey(value) {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.getFullYear() + "-" + date.getMonth() + "-" + date.getDate();
+}
+
+function dayLabel(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  const target = dayKey(value);
+  const today = dayKey(new Date());
+  if (target === today) return "今天";
+  const yesterday = new Date();
+  yesterday.setDate(yesterday.getDate() - 1);
+  if (target === dayKey(yesterday)) return "昨天";
+  // 跨年时补上年份，否则「10月17日」会让人以为就是今年。
+  const sameYear = date.getFullYear() === new Date().getFullYear();
+  return new Intl.DateTimeFormat("zh-CN", sameYear
+    ? { month: "long", day: "numeric" }
+    : { year: "numeric", month: "long", day: "numeric" }).format(date);
+}
+
 function appendText(parent, className, value) {
   const node = document.createElement("p");
   node.className = className;
   node.textContent = text(value);
   parent.appendChild(node);
   return node;
+}
+
+function workingBubble() {
+  const row = document.createElement("div");
+  row.className = "turn-message turn-bot";
+  const bubble = document.createElement("div");
+  bubble.className = "turn-bubble working-bubble";
+  bubble.dataset.working = "true";
+  // 三个点是装饰：读屏只需要一个「正在处理」，不要把三个 i 念出来。
+  bubble.setAttribute("role", "img");
+  bubble.setAttribute("aria-label", "主 Bot 正在处理");
+  for (let index = 0; index < 3; index += 1) {
+    const dot = document.createElement("i");
+    dot.setAttribute("aria-hidden", "true");
+    bubble.appendChild(dot);
+  }
+  row.appendChild(bubble);
+  return row;
 }
 
 function renderTurn(turn, index) {
@@ -332,6 +379,21 @@ function renderTurn(turn, index) {
     userBubble.textContent = turn.instruction;
     userRow.appendChild(userBubble);
     article.appendChild(userRow);
+    // 服务端明确没接这条交办（不是「结果未知」）才给重发。
+    // 结果未知的回合进 pending_check，绝不能换编号重发，否则可能重复执行。
+    if (turn.retryable && !isActive(turn)) {
+      const retryRow = document.createElement("div");
+      retryRow.className = "turn-retry";
+      const retry = document.createElement("button");
+      retry.type = "button";
+      retry.className = "retry-turn";
+      retry.dataset.retry = String(index);
+      retry.textContent = "未发送 · 重新发送";
+      retry.setAttribute("aria-label", "重新发送这条交办");
+      retry.addEventListener("click", () => retryTurn(turn));
+      retryRow.appendChild(retry);
+      article.appendChild(retryRow);
+    }
   }
 
   if (turn.text) {
@@ -342,6 +404,9 @@ function renderTurn(turn, index) {
     botBubble.textContent = turn.text;
     botRow.appendChild(botBubble);
     article.appendChild(botRow);
+  } else if (isActive(turn)) {
+    // 还没正文但仍在跑：给一个会动但很窄的气泡，而不是一行灰字。
+    article.appendChild(workingBubble());
   }
 
   const meta = document.createElement("div");
@@ -367,7 +432,6 @@ function renderTurn(turn, index) {
 
   if (turn.progress && isActive(turn)) appendText(article, "turn-progress", turn.progress);
   if (turn.error) appendText(article, "turn-error", turn.error);
-  if (!turn.text && isActive(turn) && turn.progress === "") appendText(article, "turn-progress", "正在处理…");
   if (turn.status === "pending_check") appendText(article, "turn-progress", "提交结果待核查，OpenBot 不会重复提交。");
   return article;
 }
@@ -383,11 +447,41 @@ function renderTurns({ pin = "auto" } = {}) {
   const before = { top: root.scrollTop, gap: root.scrollHeight - root.scrollTop - root.clientHeight };
   const wasNearBottom = before.gap < 72;
   ui.history.replaceChildren();
-  state.turns.forEach((turn, index) => ui.history.appendChild(renderTurn(turn, index)));
+  let renderedDay = "";
+  state.turns.forEach((turn, index) => {
+    const key = dayKey(turn.createdAt || turn.updatedAt);
+    // 只在自然日变化时插一条，隔夜的历史才有日期，同一天不重复刷日期。
+    if (key && key !== renderedDay) {
+      renderedDay = key;
+      const separator = document.createElement("p");
+      separator.className = "day-separator";
+      separator.setAttribute("role", "heading");
+      separator.setAttribute("aria-level", "2");
+      separator.textContent = dayLabel(turn.createdAt || turn.updatedAt);
+      ui.history.appendChild(separator);
+    }
+    ui.history.appendChild(renderTurn(turn, index));
+  });
   setVisible(ui.empty, state.turns.length === 0);
   if (pin === "bottom" || (pin === "auto" && wasNearBottom)) root.scrollTop = root.scrollHeight;
   else root.scrollTop = before.top;
+  updateJumpLatest();
   announceTurnState();
+}
+
+// 阅读位置现在会被保留，所以需要给一个回到底部的出口：翻上去超过 JUMP_AWAY_PX
+// 才出现，贴底就收起。
+function updateJumpLatest() {
+  if (!ui.jumpLatest) return;
+  const root = scrollingRoot();
+  const gap = root.scrollHeight - root.scrollTop - root.clientHeight;
+  setVisible(ui.jumpLatest, state.turns.length > 0 && !ui.chat.hidden && gap > JUMP_AWAY_PX);
+}
+
+function jumpToLatest() {
+  const root = scrollingRoot();
+  root.scrollTop = root.scrollHeight;
+  updateJumpLatest();
 }
 
 // 历史不再是 live region（整段重建会把同一段话反复念给读屏用户），
@@ -574,6 +668,8 @@ function localTurn(requestId, instruction) {
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
     local: true,
+    // 只有「服务端明确拒绝」时才置 true；结果未知的回合走 pending_check，永远不可重发。
+    retryable: false,
   };
 }
 
@@ -686,7 +782,11 @@ async function refreshHistory({ resume = true, force = false } = {}) {
     if (!authorizedGenerationCurrent(generation)) return false;
     const snapshot = snapshotIdentity(identity, data);
     const primaryChanged = Boolean(state.primaryBotId && state.primaryBotId !== snapshot.primaryBotId);
-    const previous = primaryChanged ? [] : state.turns.filter((turn) => turn.local && isActive(turn));
+    // 本地回合分两种：还在跑的，和「服务端明确拒绝、等用户重发」的。
+    // 只保留前者会让重连把用户写好的交办悄悄吃掉，所以两种都留着。
+    const previous = primaryChanged
+      ? []
+      : state.turns.filter((turn) => turn.local && (isActive(turn) || turn.retryable === true));
     if (primaryChanged) {
       // In-flight polls for the previous primary must not merge after this
       // snapshot becomes authoritative.
@@ -771,25 +871,9 @@ async function cancelRequest(requestId) {
   }
 }
 
-async function submitMessage(event) {
-  event.preventDefault();
-  if (state.sending) return;
-  const instruction = ui.input.value.trim();
-  if (!instruction) return;
-  if (instruction.length > 6000) {
-    setSubmitStatus("这条交办不能超过 6000 个字符。", "error");
-    return;
-  }
-  if (!state.authorized) return showAuth();
-  if (!state.ready) {
-    setSubmitStatus("当前主 Bot 尚未配置模型，不能发送。", "error");
-    return;
-  }
-  if (!state.online || !state.hubReachable || state.reconnecting) {
-    setSubmitStatus("Hub 尚未连接，点击重新连接后再发送。", "error");
-    return;
-  }
-  const requestId = makeRequestId();
+// 提交一条本地回合。首次发送与「重新发送」共用这一条路径，免得两份重试逻辑
+// 在「结果未知时不许换编号」这条规则上分叉。
+async function deliver(requestId, instruction) {
   const generation = state.generation;
   const pending = localTurn(requestId, instruction);
   state.turns.push(pending);
@@ -818,13 +902,18 @@ async function submitMessage(event) {
     }
     const turn = state.turns.find((item) => item.requestId === requestId || item.clientRequestId === requestId);
     if (turn && (error.network || error.unknown || error.status >= 500)) {
+      // 结果未知：可能已经落到服务端。只能核查，绝不能换个编号再发一次。
       turn.status = "pending_check";
+      turn.retryable = false;
       turn.progress = "提交结果待核查，不会换编号重试。";
       markHubUnavailable("提交结果待核查，点击重新连接；不会换编号重试。", "error");
       renderTurns();
     } else {
       if (turn) {
+        // 这一支只收「服务端明确没接」的错误：4xx 校验失败、BOT_NOT_FOUND、
+        // REQUEST_CONFLICT、主 Bot 已变化等。既然确定没接，换新编号重发是安全的。
         turn.status = "error";
+        turn.retryable = true;
         turn.error = error.message || "提交失败";
         turn.progress = "";
       }
@@ -835,6 +924,49 @@ async function submitMessage(event) {
     state.sending = false;
     renderComposer();
   }
+}
+
+async function submitMessage(event) {
+  event.preventDefault();
+  if (state.sending) return;
+  const instruction = ui.input.value.trim();
+  if (!instruction) return;
+  if (instruction.length > 6000) {
+    setSubmitStatus("这条交办不能超过 6000 个字符。", "error");
+    return;
+  }
+  if (!state.authorized) return showAuth();
+  if (!state.ready) {
+    setSubmitStatus("当前主 Bot 尚未配置模型，不能发送。", "error");
+    return;
+  }
+  if (!state.online || !state.hubReachable || state.reconnecting) {
+    setSubmitStatus("Hub 尚未连接，点击重新连接后再发送。", "error");
+    return;
+  }
+  await deliver(makeRequestId(), instruction);
+}
+
+// 重发一条被明确拒绝的交办。原地替换那一条（服务端从未接受过它，没必要在屏幕上
+// 留两个一模一样的句子），用新编号重发，并把旧文案清掉。
+async function retryTurn(turn) {
+  if (state.sending) return;
+  if (!turn?.instruction) return;
+  if (!state.authorized) return showAuth();
+  if (!state.ready) {
+    setSubmitStatus("当前主 Bot 尚未配置模型，不能发送。", "error");
+    return;
+  }
+  if (!state.online || !state.hubReachable || state.reconnecting) {
+    setSubmitStatus("Hub 尚未连接，点击重新连接后再发送。", "error");
+    return;
+  }
+  // 待核查的回合不在可重发之列；按钮本身也不会渲染，这里是第二道闸。
+  if (turn.status === "pending_check" || !turn.retryable) return;
+  const index = state.turns.indexOf(turn);
+  if (index < 0) return;
+  state.turns.splice(index, 1);
+  await deliver(makeRequestId(), turn.instruction);
 }
 
 function resizeInput() {
@@ -973,6 +1105,9 @@ ui.stop.addEventListener("click", () => {
 });
 ui.retry.addEventListener("click", retryConnection);
 ui.reconnect.addEventListener("click", retryConnection);
+ui.jumpLatest.addEventListener("click", jumpToLatest);
+window.addEventListener("scroll", updateJumpLatest, { passive: true });
+window.addEventListener("resize", updateJumpLatest);
 window.addEventListener("online", onOnline);
 window.addEventListener("offline", onOffline);
 document.addEventListener("visibilitychange", attemptForegroundRecovery);
