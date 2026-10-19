@@ -1,8 +1,10 @@
 # Agent 执行内核的选择
 
-状态：0.0.3 已完成验收的选型与实现约定；结果见 [0.0.3 验收记录](../releases/0.0.3-verification.json)。
+当前：0.10.1 保留已安装的 DSH 默认 API 内核、显式 Pi/legacy 选择与每 Bot 独立环境；CLI/ACP 保留本机执行入口。智能体工作空间 Bot 固定其本机 CLI，模型/强度与额度通过该适配器核验，并在同一聊天、派单、渠道和健康入口执行。见 [工作空间说明](agent-workspace.md)、[DSH 接入](dsh-runtime-integration.md)和[实际安装回执](agent-workspace-verification.json)。
 
-## 本轮决定
+以下 0.0.3 部分是历史选型与实现约定；结果见 [0.0.3 验收记录](../releases/0.0.3-verification.json)。
+
+## 历史 0.0.3 决定
 
 桌面端 API 工具任务通过 `src/agent-driver.js` 选择执行内核。每 Bot 的 `harness` 可选择 `pi`、`legacy`，留空跟随应用默认。0.0.3 默认接入 Pi Agent，保留显式选择的旧工具循环作为兼容路径。运行失败不自动切换内核或重跑任务。
 

@@ -1,0 +1,89 @@
+{
+  "schema": 1,
+  "status": "installed-and-verified",
+  "version": "0.10.1",
+  "codeCommit": "6943df4b9f6382caaad4695146c2b704bac6d665",
+  "productMergeCommit": "e5b25cd",
+  "inheritedDshCommit": "72d2125dd7c9ccd142aeb77928bd3a29b14ad953",
+  "sourceSha256": "78916460d2b96c9dcd5fa0a3c61ee2f45594082b60957b032ed75afa00a3a6f4",
+  "asarSha256": "5ee0fe30674ef12d638275444c76730dec2197fd77c1e0c58830510ac8f8a545",
+  "builtAt": "2026-10-19T18:43:53.975Z",
+  "installedApp": "/Users/mac/Applications/OpenBot.app",
+  "uiBaseline": {
+    "ok": true,
+    "schema": 1,
+    "id": "openbot-native-ui-20261020-agent-workspace",
+    "uiSourceCommit": "093dbfca8463c2f65413c8860cb66783d07f352c",
+    "kernelSourceCommit": "b421d7fe951be878a0dc5c36244b0ede1b35930d",
+    "installedSourceSha256": "07967d738ad03592b45ee7a945b0a7251f6daee160965b61394b135dc2fd81bb",
+    "protectedFiles": 70,
+    "inlineStyleBlocks": 1,
+    "protectedSha256": "8d58951e755da78ca7ed1dada2cdba2d6afe19f09a720dfec2f3852288316da8"
+  },
+  "verification": {
+    "core": 941,
+    "additionalCore": 39,
+    "combinedSpecialists": 249,
+    "lockedRuntimeConsumers": 46,
+    "sourceWorkspace": 12,
+    "sourceDsh": 13,
+    "packagedWorkspace": 12,
+    "packagedMetaProfile": 13,
+    "packagedDsh": 13,
+    "packagedCompatibilityNode": 1,
+    "independentInstalledAudit": 19,
+    "groupsOverlap": true,
+    "externalInferenceRequests": 0,
+    "dshControlledLoopbackResponses": 5,
+    "rendererErrors": 0,
+    "sourceFilesVerified": 179,
+    "productionPackages": 620,
+    "productionFilesVerified": 66977,
+    "allFinalTestAppsExitedNormally": true
+  },
+  "originalData": {
+    "botCount": 5,
+    "messageCount": 8,
+    "fullOriginalBotObjectsRetained": true,
+    "credentialBytesRetained": true,
+    "displayPreferencesRetained": true,
+    "automaticOnboarding": false,
+    "modelTaskTriggered": false
+  },
+  "ordinaryLaunch": {
+    "pid": 3247,
+    "parentPid": 1,
+    "command": "/Users/mac/Applications/OpenBot.app/Contents/MacOS/OpenBot",
+    "debugFlagsAbsent": true,
+    "nativeAxVersion": "0.10.1",
+    "nativeAxUrl": "file:///Users/mac/Applications/OpenBot.app/Contents/Resources/app.asar/renderer/index.html",
+    "workspaceOpened": true,
+    "detectedLocalAgents": 5,
+    "boundBots": 0
+  },
+  "delivery": {
+    "dmg": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261020-agent-workspace/final-artifacts/OpenBot-0.10.1-6943df4-arm64.dmg",
+    "dmgSha256": "64e23ed34b3fff3a59a66fa45d0f54e6ca0183e887b1ff3bd1b6a2803640d04b",
+    "signature": "ad-hoc; not notarized",
+    "backupDirectory": "/Users/mac/Library/Application Support/OpenBot Backups/20261020025732-agent-workspace",
+    "previousAppVersion": "0.10.0",
+    "previousAppZipRetained": true,
+    "previousAppZipAsarVerified": true,
+    "rollbackRemovedAfterRuntimeProof": true
+  },
+  "visualReviews": [
+    "final-ui-source-review.json",
+    "final-ui-packaged-review.json",
+    "final-ui-installed-review.json"
+  ],
+  "scope": {
+    "codex": "Official read-only model/list and account/rateLimits/read; real model/effort CLI arguments; fresh confirmed general exhaustion blocks spawn",
+    "otherAgents": "Existing native CLI adapters and defaults; unsupported live model/effort/quota discovery is explicitly unknown",
+    "identity": "Fixed local executable and login-directory context, not a verified global account identity",
+    "migration": "Meta Profile and Fleet carry only portable expectations and require explicit local rebind",
+    "preserves": "Installed DSH 0.10.0, Meta Profile, original native layout and unrelated WIP",
+    "publication": "Local installation only; no remote push or production deployment"
+  },
+  "evidenceDirectory": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261020-agent-workspace",
+  "completedAt": "2026-10-19T19:07:00.300Z"
+}
