@@ -1,0 +1,74 @@
+{
+  "product": "OpenBot",
+  "version": "0.0.12",
+  "line": "main",
+  "iteration": 9,
+  "stage": "preview",
+  "generatedAt": "2026-10-19T01:00:00+00:00",
+  "runtimeSourceCommit": "356c9b8",
+  "runtimeSourceNote": "The bundle was built from a tree whose runtime files (main.js / preload.js / src / renderer) are identical to 356c9b8; the two commits after it only touch scripts/ and tests/, which the packager ignores (--ignore=^/scripts, ^/test). renderer/index.html differs from 0.0.11 only in the sidebar version tag.",
+  "sourceRef": "refs/tags/v0.0.12",
+  "sourceSha256": "2e753a24f6c14744d36fcaaabc67f16f54f0c291356f1b576d2d1dfaa722b4d1",
+  "productionSha256": "74ea31aa2b4720cc816da314c860a447fe23c28b2d680a8280ef59ce1225e50b",
+  "dmgSha256": "06a8c95972985d5327f688c1a06e0a0cb02399d69b0c68fcd34f718825567b53",
+  "dmgBytes": 158165660,
+  "signature": "ad-hoc; not notarized",
+  "framework": {
+    "id": "pi",
+    "package": "@earendil-works/pi-agent-core",
+    "version": "1.3.0",
+    "adapterVersion": "0.1.0"
+  },
+  "productionDependencyCount": 87,
+  "checks": {
+    "unit": {
+      "status": "passed",
+      "passed": 859,
+      "total": 859,
+      "note": "Includes the new test/build-preflight.test.js (9 checks); the rest of the growth over 0.0.11 is the sidebar-group suite plus the plan add/amend/takeover tests."
+    },
+    "web": {
+      "status": "passed",
+      "passed": 139,
+      "total": 139,
+      "note": "The sidebar version tag assertion compares #app-ver against package.json, so an unsynced bump fails here."
+    },
+    "packagedNative": {
+      "status": "passed",
+      "passed": 15,
+      "total": 15,
+      "note": "npm run test:groups (test/sidebar-groups.e2e.js) against the packaged 0.0.12 bundle: collapsed state survives restart, the config panel reads the current group, moving a bot writes groupId null to bots.json, the sidebar follows, the primary bot's group field is disabled with the reason shown, deleting a group deletes no bots, and an empty group list renders exactly the old list."
+    },
+    "packagedNativeCoverage": {
+      "status": "not-rerun-this-round",
+      "note": "Only the groups suite was re-run on the 0.0.12 bundle. The remaining native suites were last green at c7d1d73 (the commit that landed sidebar-groups, where all 12 suites were run) and no runtime file has changed since, so they were not repeated for a version bump."
+    },
+    "appSmoke": {
+      "status": "passed",
+      "passed": 100,
+      "failed": 0,
+      "note": "npm run test:app against the packaged bundle (sharing, node, telegram, screen, agent, task push)."
+    },
+    "releaseIntegrity": {
+      "status": "passed",
+      "checks": [
+        "runtime source/ASAR fingerprint",
+        "87 production dependency packages",
+        "ad-hoc signature",
+        "DMG integrity (hdiutil verify: checksum VALID)",
+        "read-only mounted App matches build"
+      ]
+    },
+    "packagedLiveProviders": {
+      "status": "not-run",
+      "note": "Paid real-provider suite not re-run. 0.0.4 evidence remains FAILED 7/8; sidebar grouping changes where bots are listed, not how the model reads a screen."
+    }
+  },
+  "fixedThisRound": [
+    "scripts/build-mac.sh leaked about 485MB per build (a full .app copy for the dmg stage plus the 105MB source snapshot). 92 leftover directories filled the disk; hdiutil create then produced a dmg whose koly trailer and imageinfo were fine but whose data could not be decoded — hdiutil verify and hdiutil convert both failed with EAGAIN (资源暂时不可用). The first 0.0.12 artifact was exactly this: right size, right sha256, unopenable. SNAP and STAGE are now removed by an EXIT trap (the .app in OUT is kept because the smoke script runs it), and a preflight step refuses to start packaging when free space is below 3GB, stating the shortfall in human units.",
+    "test/plan.test.js asserted that every candidate returned by plan.next() is P0. That encoded 'the ledger still happens to have three P0 items', not the ordering rule: once a P0 is claimable-but-doing, the candidate window legitimately reaches P1 and the test went red on a plan edit. It now asserts the real property — no P0 may appear after a lower priority."
+  ],
+  "redSuites": [],
+  "numberingNote": "0.0.5-0.0.7 are consumed and tagged by the parallel codex/* line; main skipped them so one version string never maps to two artifacts.",
+  "acceptanceDecision": "Deliver the main-line 0.0.12 preview locally. Sidebar grouping is in the shipped bundle and re-verified on it (15/15), app smoke 100/0, release-check passes, unit and web gates green. The real-provider vision matrix is still not green and was not re-run. Drag-and-drop between groups, group reordering and a cross-device merge rule for groups are still not implemented."
+}

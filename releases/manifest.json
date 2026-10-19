@@ -8,8 +8,8 @@
     "releaseByIterationCount": false
   },
   "current": {
-    "version": "0.0.11",
-    "iteration": 8,
+    "version": "0.0.12",
+    "iteration": 9,
     "stage": "preview",
     "status": "released",
     "date": "2026-10-19",
@@ -17,10 +17,11 @@
     "repository": "https://github.com/Harzva/openbot",
     "repositoryVisibility": "private",
     "features": [
-      "first screen when there are no bots (src/onboarding.js + onboarding:readiness + #onboarding): three steps - connect a model, create a bot, connect a channel (optional) - with the next step marked and the optional one kept out of the remaining count",
-      "a saved API key is reported as saved, never as verified; the env-var key is called out separately; connecting a local executor is a parallel route and does not tick the model step",
-      "creating the first bot prefills name and persona, states in the dialog that it becomes the primary bot, and persists primaryBotId immediately instead of waiting for the next launch",
-      "fix: the startup guard required a non-empty bots array, so a user who deleted every bot and restarted got a seed bot named 我的 OpenBot back even though the data file was empty; a present data file is now respected and only a truly empty install gets a starting point"
+      "sidebar groups (src/sidebar-groups.js + group headers + a group field in the config panel): a long bot list can be split into segments. Groups only change how the sidebar is laid out - a bot carries one groupId, and deleting a group deletes no bots: its members fall back to ungrouped.",
+      "the primary bot never enters a group: it stays on top even if it still carries a groupId, and the config panel shows that field disabled with the reason stated.",
+      "with no groups at all the list is identical to the pre-group list: no headers, no ungrouped title. Inside a group the order is most-recently-active (last message or Jarvis transcript counts).",
+      "collapsed state persists in bots.json, so a collapsed group is still collapsed after a restart; names are unique case-insensitively, at most 24 characters and at most 20 groups; an empty group is still drawn so it does not vanish right after being created.",
+      "build: packaging no longer leaks temp directories (~485MB per build) and refuses to start when free disk is under 3GB, because hdiutil happily writes an unopenable dmg on a full disk."
     ],
     "framework": {
       "id": "pi",
@@ -32,60 +33,37 @@
     "validation": {
       "unit": {
         "status": "passed",
-        "passed": 769,
-        "total": 769,
+        "passed": 859,
+        "total": 859,
         "command": "npm test",
-        "evidence": "releases/0.0.11-verification.json"
+        "evidence": "releases/0.0.12-verification.json"
       },
       "web": {
         "status": "passed",
-        "passed": 121,
-        "total": 121,
+        "passed": 139,
+        "total": 139,
         "command": "npm run test:web",
-        "evidence": "releases/0.0.11-verification.json"
+        "evidence": "releases/0.0.12-verification.json"
       },
       "packagedNative": {
         "status": "passed",
-        "passed": 31,
-        "total": 31,
-        "command": "OPENBOT_APP_BIN=<packaged 0.0.11>/Contents/MacOS/OpenBot node test/onboarding.e2e.js",
-        "evidence": "releases/0.0.11-verification.json",
-        "note": "the new onboarding suite, run against the packaged bundle; the source-tree run of the same suite also passed 31/31"
-      },
-      "nativeComputerUse": {
-        "status": "passed",
-        "passed": 24,
-        "total": 24,
-        "note": "source tree only this round; not re-run against the packaged bundle"
+        "passed": 15,
+        "total": 15,
+        "command": "OPENBOT_APP_BIN=<packaged 0.0.12>/Contents/MacOS/OpenBot node test/sidebar-groups.e2e.js",
+        "evidence": "releases/0.0.12-verification.json",
+        "note": "the sidebar-group suite, run against the packaged bundle. The other native suites were last green at c7d1d73 and no runtime file changed since, so they were not repeated for a version bump."
       },
       "appSmoke": {
         "status": "passed",
         "passed": 100,
         "failed": 0,
         "command": "npm run test:app",
-        "evidence": "releases/0.0.11-verification.json"
-      },
-      "otherNative": {
-        "status": "passed",
-        "command": "npm run test:usage / test:taskpush / test:webhook / test:telegram / test:primary / test:avatars / test:chat-layout / test:desktop-companion / test:dialog-layout",
-        "passed": {
-          "usage": 20,
-          "taskPush": 28,
-          "webhook": 15,
-          "telegram": 15,
-          "primary": 25,
-          "avatars": 4,
-          "characterFamily": 43,
-          "chatLayout": 16,
-          "desktopCompanion": 16,
-          "dialogLayout": 50
-        },
-        "evidence": "releases/0.0.11-verification.json"
+        "evidence": "releases/0.0.12-verification.json"
       },
       "releaseIntegrity": {
         "status": "passed",
         "command": "npm run test:release",
-        "evidence": "releases/0.0.11-verification.json",
+        "evidence": "releases/0.0.12-verification.json",
         "checks": [
           "runtime source/ASAR fingerprint",
           "87 production dependency packages",
@@ -93,17 +71,50 @@
           "DMG integrity",
           "read-only mounted App matches build"
         ]
+      },
+      "packagedLiveProviders": {
+        "status": "not-run",
+        "note": "Paid real-provider suite not re-run in 0.0.12. 0.0.4 evidence remains FAILED 7/8; grouping the sidebar does not change how the model reads a screen.",
+        "evidence": "releases/0.0.4-verification.json"
       }
     },
     "delivery": {
       "location": "local",
-      "artifact": "dist/OpenBot-0.0.11-arm64.dmg",
-      "sha256": "ab581647dd25e6fe6776e5aa580a557c466c9ca74ff9e23784f74b3d96f5aca0",
-      "bytes": 158157604
+      "artifact": "dist/OpenBot-0.0.12-arm64.dmg",
+      "sha256": "06a8c95972985d5327f688c1a06e0a0cb02399d69b0c68fcd34f718825567b53",
+      "bytes": 158165660
     },
     "publication": {
       "githubRelease": "deferred-by-user"
-    }
+    },
+    "artifacts": [
+      {
+        "kind": "macOS-arm64-dmg",
+        "file": "OpenBot-0.0.12-arm64.dmg",
+        "status": "local-delivered",
+        "sha256": "06a8c95972985d5327f688c1a06e0a0cb02399d69b0c68fcd34f718825567b53",
+        "bytes": 158165660
+      }
+    ],
+    "sourceCommit": "356c9b8",
+    "sourceRef": "refs/tags/v0.0.12",
+    "tag": "v0.0.12",
+    "verifiedAt": "2026-10-19T01:00:00+00:00",
+    "runtimeSourceCommit": "356c9b8",
+    "sourceSha256": "2e753a24f6c14744d36fcaaabc67f16f54f0c291356f1b576d2d1dfaa722b4d1",
+    "productionSha256": "74ea31aa2b4720cc816da314c860a447fe23c28b2d680a8280ef59ce1225e50b",
+    "redSuites": [],
+    "acceptanceDecision": "Deliver the main-line 0.0.12 preview locally: sidebar grouping ships and is re-verified on the packaged bundle (15/15 groups, app smoke 100/0, release-check passes, unit 859 and web 139 green). The first 0.0.12 build was discarded: it was packaged on a full disk and hdiutil wrote a dmg that could not be decoded. Real-provider vision matrix is still not green and was not re-run.",
+    "limitations": [
+      "Groups can only be changed from the config panel: no drag-and-drop between groups, no dragging to reorder groups, and no cross-device merge rule (groups travel inside the bots.json snapshot).",
+      "A fresh install still seeds one bot named 我的 OpenBot; the three-step first screen appears only after every bot has been deleted.",
+      "Real-provider vision acceptance is still FAILED 7/8 from 0.0.4 (Qwen re-requested an identical click after the state changed); this version did not re-run it.",
+      "Completion conditions read the page's own statements; they do not verify backend state.",
+      "Cost is local bookkeeping, not reconciliation against a provider invoice.",
+      "Local CLI executors still report no token counts and are booked as unmeasured.",
+      "Jarvis mode is unverified on phone-width screens.",
+      "The repository holds a diverged second line (codex/* branches) with its own numbering; nothing here is merged with it."
+    ]
   },
   "history": [
     {
@@ -943,13 +954,131 @@
         "releaseCreated": false,
         "releaseAssetsUploaded": false
       }
+    },
+    {
+      "version": "0.0.11",
+      "iteration": 8,
+      "stage": "preview",
+      "status": "superseded",
+      "date": "2026-10-19",
+      "line": "main",
+      "repository": "https://github.com/Harzva/openbot",
+      "repositoryVisibility": "private",
+      "features": [
+        "first screen when there are no bots (src/onboarding.js + onboarding:readiness + #onboarding): three steps - connect a model, create a bot, connect a channel (optional) - with the next step marked and the optional one kept out of the remaining count",
+        "a saved API key is reported as saved, never as verified; the env-var key is called out separately; connecting a local executor is a parallel route and does not tick the model step",
+        "creating the first bot prefills name and persona, states in the dialog that it becomes the primary bot, and persists primaryBotId immediately instead of waiting for the next launch",
+        "fix: the startup guard required a non-empty bots array, so a user who deleted every bot and restarted got a seed bot named 我的 OpenBot back even though the data file was empty; a present data file is now respected and only a truly empty install gets a starting point"
+      ],
+      "framework": {
+        "id": "pi",
+        "package": "@earendil-works/pi-agent-core",
+        "version": "1.3.0",
+        "adapterVersion": "0.1.0",
+        "updatePolicy": "verified-release"
+      },
+      "validation": {
+        "unit": {
+          "status": "passed",
+          "passed": 769,
+          "total": 769,
+          "command": "npm test",
+          "evidence": "releases/0.0.11-verification.json"
+        },
+        "web": {
+          "status": "passed",
+          "passed": 121,
+          "total": 121,
+          "command": "npm run test:web",
+          "evidence": "releases/0.0.11-verification.json"
+        },
+        "packagedNative": {
+          "status": "passed",
+          "passed": 31,
+          "total": 31,
+          "command": "OPENBOT_APP_BIN=<packaged 0.0.11>/Contents/MacOS/OpenBot node test/onboarding.e2e.js",
+          "evidence": "releases/0.0.11-verification.json",
+          "note": "the new onboarding suite, run against the packaged bundle; the source-tree run of the same suite also passed 31/31"
+        },
+        "nativeComputerUse": {
+          "status": "passed",
+          "passed": 24,
+          "total": 24,
+          "note": "source tree only this round; not re-run against the packaged bundle"
+        },
+        "appSmoke": {
+          "status": "passed",
+          "passed": 100,
+          "failed": 0,
+          "command": "npm run test:app",
+          "evidence": "releases/0.0.11-verification.json"
+        },
+        "otherNative": {
+          "status": "passed",
+          "command": "npm run test:usage / test:taskpush / test:webhook / test:telegram / test:primary / test:avatars / test:chat-layout / test:desktop-companion / test:dialog-layout",
+          "passed": {
+            "usage": 20,
+            "taskPush": 28,
+            "webhook": 15,
+            "telegram": 15,
+            "primary": 25,
+            "avatars": 4,
+            "characterFamily": 43,
+            "chatLayout": 16,
+            "desktopCompanion": 16,
+            "dialogLayout": 50
+          },
+          "evidence": "releases/0.0.11-verification.json"
+        },
+        "releaseIntegrity": {
+          "status": "passed",
+          "command": "npm run test:release",
+          "evidence": "releases/0.0.11-verification.json",
+          "checks": [
+            "runtime source/ASAR fingerprint",
+            "87 production dependency packages",
+            "ad-hoc signature",
+            "DMG integrity",
+            "read-only mounted App matches build"
+          ]
+        }
+      },
+      "delivery": {
+        "kind": "local",
+        "status": "delivered",
+        "dmg": "dist/OpenBot-0.0.11-arm64.dmg",
+        "assetsVerified": true
+      },
+      "publication": {
+        "status": "deferred",
+        "reason": "User requested local Git only; do not push or upload without a new request.",
+        "releaseCreated": false,
+        "releaseAssetsUploaded": false
+      },
+      "sourceCommit": "805d303",
+      "sourceRef": "refs/tags/v0.0.11",
+      "tag": "v0.0.11",
+      "verifiedAt": "2026-10-18T21:00:00+00:00",
+      "runtimeSourceCommit": "dd657e6",
+      "sourceSha256": "edd08303391c2194f9235b09849ea53a2a95fb55d3f01084564e97f53047f287",
+      "productionSha256": "74ea31aa2b4720cc816da314c860a447fe23c28b2d680a8280ef59ce1225e50b",
+      "artifacts": [
+        {
+          "kind": "macOS-arm64-dmg",
+          "file": "OpenBot-0.0.11-arm64.dmg",
+          "status": "local-delivered",
+          "sha256": "ab581647dd25e6fe6776e5aa580a557c466c9ca74ff9e23784f74b3d96f5aca0",
+          "bytes": 158157604
+        }
+      ],
+      "acceptanceDecision": "Deliver the main-line 0.0.11 preview locally: the zero-bot first screen and the fix that stops a deleted-every-bot install from re-seeding a bot."
     }
   ],
   "planning": {
     "status": "planned",
-    "firstFutureIteration": 7,
+    "firstFutureIteration": 10,
     "lastPlannedIteration": 100,
-    "firstFutureVersion": "0.0.10",
+    "firstFutureVersion": "0.0.13",
     "lastPlannedVersion": "0.0.100",
     "createTagsInAdvance": false,
     "countEmptyCommitsAsIterations": false,
