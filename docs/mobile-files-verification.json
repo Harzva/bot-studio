@@ -80,12 +80,16 @@
       "手机端：文件名实时搜索（在已取列表缓存上过滤，不再发请求）",
       "手机端：超 2MB 文本/MD/HTML 不在页面里载入，给下载按钮 + iOS 长按存储提示",
       "手机端：查看 iframe 补无障碍标题；下载按钮样式化",
-      "Node：HEAD 同时覆盖列表接口（测试断言）"
+      "Node：HEAD 同时覆盖列表接口（测试断言）",
+      "Hub 列表代理并行化（Promise.all，单 bot 上游错误仍只记它自己名下）",
+      "Hub 内容代理 CSP 兜底：即使 Node 侧漏发，HTML/SVG 也不给脚本执行权",
+      "手机查看器载入文本期间显示「正在载入…」；打开文件面板自动清掉上一次搜索词；分组标题带文件数；图片查看支持原生捏合缩放（touch-action）"
     ],
     "tests": {
       "nodeFiles": "12/12",
       "androidPreviewGroup": "37 pass 0 fail",
-      "fullSuite": "941/941（合并 0.9.7 后复跑）"
+      "fullSuite": "941/941（合并 0.9.7 后复跑）",
+      "hubFiles": "6/6（并行化后复跑）"
     },
     "evidence": "native-mainline-evidence/20261020-mobile-files/（新增 08-search-filter.png、09-big-text-guard.png；smoke-script.js 同步为 v3）"
   }
