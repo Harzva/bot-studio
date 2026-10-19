@@ -84,6 +84,23 @@ test('packaged metadata records a valid manifest without claiming full artifact,
   assert(!JSON.stringify(value).includes('PRIVATE_PATH'));
 });
 
+test('packaged metadata records the source identity of a valid production manifest larger than 8 MiB', t => {
+  const f = fixture(t), productionDependencies = { 'node_modules/@fixture/runtime': { version: '1.0.0', integrity: '' } }, productionFiles = {};
+  for (let index = 0; index < 67000; index++) {
+    productionFiles['node_modules/@fixture/runtime/lib/components/generated/module-' + String(index).padStart(5, '0') + '.js'] = 'a'.repeat(64);
+  }
+  const manifest = f.manifest({ productionDependencies, productionFiles,
+    productionSha256: hash(JSON.stringify({ productionDependencies, productionFiles })) });
+  const size = fs.statSync(path.join(f.root, 'build-info.json')).size;
+  assert.ok(size > 8 * 1024 * 1024 && size <= 16 * 1024 * 1024);
+  const info = f.create({ packaged: true });
+  assert.deepEqual(info.build, { status: 'manifest-recorded', scope: 'desktop-source-v1', sourceSha256: manifest.sourceSha256,
+    builtAt: manifest.builtAt });
+  assert.equal(info.build.productionFiles, undefined);
+  assert.equal(info.build.productionDependencies, undefined);
+  assert.ok(JSON.stringify(info).length < 1024, 'Large private dependency manifests must not enter runtime identity output');
+});
+
 test('packaged absence and invalid product/version/shape/digest/timestamp all remain explicit', t => {
   const f = fixture(t);
   assert.equal(f.create({ packaged: true }).build.status, 'manifest-missing');
@@ -106,7 +123,8 @@ test('packaged path escape keys cannot become a valid declaration or trigger fil
 
 test('oversized and symlinked manifests are rejected without returning private paths', t => {
   const f = fixture(t), file = path.join(f.root, 'build-info.json');
-  fs.writeFileSync(file, 'x'.repeat(8 * 1024 * 1024 + 1));
+  f.manifest({ productionPadding: 'x'.repeat(16 * 1024 * 1024) });
+  assert.ok(fs.statSync(file).size > 16 * 1024 * 1024);
   assert.equal(f.create({ packaged: true }).build.status, 'manifest-invalid');
   const target = path.join(f.root, 'PRIVATE_TARGET.json'); fs.renameSync(file, target); fs.symlinkSync(target, file);
   const value = f.create({ packaged: true });

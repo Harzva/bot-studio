@@ -1212,3 +1212,5 @@ META-PROFILE冻结前：最终串行 npm test 核心941/941 + 额外39/39通过�
 最终候选第一次打包在共享electron-packager临时目录出现文件ENOENT；生产快照与依赖本身完整。已从当前安装的Packager主实现核实ensureTempDir会在启动时递归清空共同base，独立任务并行构建可互相删除stage。build-mac因此每次创建自己的mktemp根，通过该进程TMPDIR隔离Packager；不删除任何其他任务目录，runtime/vendor/源指纹保持。失败日志保留，另建最终包验证。
 
 已实际调用当前20.3.0 CLI parser复核：--tmpdir=路径被其boolean声明解析为false，不能按文档类型推断；最终用TMPDIR=独立根且保留默认tmpdir=true，baseTempDir实际指向该根/electron-packager。OUT、DMG stage及临时镜像文件也统一使用mktemp唯一nonce，消除秒级名称碰撞。先前CLI形式的候选保留为中间证据，最终按正确配置另构建。
+
+真实包Electron/兼容Node/双Bot/取消检查已通过，但原生IPC验收在来源断言明确拒绝：DSH生产依赖有66977文件，build-info为10562663字节，超过旧8MiB运行信息读取上限，导致来源null。仅把仍有限的上限调为16MiB，保留来源摘要/版本/schema/路径/符号链接检查；真实规模67000文件清单的有效来源与超16MiB拒绝回归通过。runtime-info12及Node/remote/renderer identity18通过。旧无来源候选不安装，最终包按此修正和正确独立TMPDIR重新构建。
