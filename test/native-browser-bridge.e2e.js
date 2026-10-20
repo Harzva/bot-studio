@@ -21,6 +21,7 @@ const home = path.join(owned, 'data'), userHome = path.join(owned, 'user'), bin 
 const protocolFile = path.join(owned, 'protocol.jsonl'), botId = 'owned_native_browser';
 const quotaFile = path.join(owned, 'quota.json');
 const checks = [], screenshots = [], errors = [], requests = [], hitCounts = { success: 0, stop: 0, bound_success: 0, bound_stop: 0, bound_revoke: 0 };
+const durableTerminals = [];
 let electron, page, exit, failure, identity, sourceBefore, sourceAfter, uiBaseline, boundId, boundBaseline, teardown;
 fs.mkdirSync(output, { recursive: true });
 for (const dir of [home, userHome, bin, transportTemp, path.join(userHome, '.codex')]) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -154,6 +155,26 @@ async function plain(text, marker, mode) {
   await until(async () => (await page.evaluate(start => window.__bridgeTerminals.slice(start), terminalStart)).some(event => event.text?.includes(marker)), 'ordinary terminal ' + mode);
   await latestReply(marker);
 }
+async function durableReply(id, marker, stale) {
+  const terminal = await until(async () => (await page.evaluate(() => window.__bridgeTerminals)).find(event => event.type === 'done' && event.text?.includes(marker)), 'durable browser terminal ' + marker);
+  assert.equal(typeof terminal.messageId, 'string'); assert(terminal.messageId.length > 0, 'real browser terminal must identify its committed message');
+  const verify = async () => {
+    const bot = (await state()).bots.find(bot => bot.id === id);
+    const matches = bot.messages.filter(message => message.id === terminal.messageId);
+    assert.equal(matches.length, 1, 'one stable browser message must exist in authoritative state');
+    assert.equal(matches[0].role, 'bot'); assert.equal(matches[0].text, terminal.text);
+    return matches[0];
+  };
+  await verify();
+  assert(!stale.bots.find(bot => bot.id === id).messages.some(message => message.id === terminal.messageId));
+  const saved = await page.evaluate(snapshot => window.grokbot.saveState(snapshot), stale);
+  assert.equal(saved.ok, true, JSON.stringify(saved));
+  // Cross two ordinary 300ms renderer save windows after a deliberately stale
+  // normal saveState. The committed result must remain unique and readable.
+  await sleep(700); await verify(); await latestReply(marker);
+  durableTerminals.push({ botId: id, messageId: terminal.messageId, marker, staleSaveAccepted: saved.ok });
+  fs.writeFileSync(path.join(output, 'durable-terminals.json'), JSON.stringify(durableTerminals, null, 2));
+}
 async function closeElectron() {
   if (!electron) return;
   const closing = electron, child = closing.process();
@@ -233,7 +254,23 @@ async function closeElectron() {
   assert.equal(identity.runtime.build.status, executable ? 'manifest-recorded' : 'source-snapshot');
   assert.equal(identity.runtime.build.sourceSha256, sourceBefore.sourceSha256, 'runtime must match the source under acceptance');
   await (await electron.browserWindow(page)).evaluate(window => window.setSize(1440, 940));
-  await page.evaluate(() => { window.__bridgeTerminals = []; window.__bridgeApprovals = []; window.grokbot.onDone(value => window.__bridgeTerminals.push({ type: 'done', ...value })); window.grokbot.onError(value => window.__bridgeTerminals.push({ type: 'error', ...value })); window.grokbot.onToolApproval(value => window.__bridgeApprovals.push(value)); });
+  await page.evaluate(() => {
+    window.__bridgeTerminals = []; window.__bridgeApprovals = []; window.__bridgePushes = []; window.__bridgeDom = [];
+    window.grokbot.onDone(value => window.__bridgeTerminals.push({ type: 'done', at: Date.now(), ...value }));
+    window.grokbot.onError(value => window.__bridgeTerminals.push({ type: 'error', at: Date.now(), ...value }));
+    window.grokbot.onToolApproval(value => window.__bridgeApprovals.push(value));
+    window.grokbot.onStateChanged(next => {
+      window.__bridgePushes.push({ at: Date.now(), activeId: next.activeId, bots: next.bots?.map(bot => ({ id: bot.id,
+        messages: bot.messages?.slice(-5).map(message => ({ id: message.id, role: message.role, text: message.text?.slice(0, 500) })) })) });
+      if (window.__bridgePushes.length > 100) window.__bridgePushes.shift();
+    });
+    let last = '';
+    new MutationObserver(() => {
+      const messages = Array.from(document.querySelectorAll('#messages .msg')).slice(-7).map(element => ({ className: element.className, text: element.textContent.slice(0, 600) }));
+      const signature = JSON.stringify(messages); if (signature === last) return; last = signature;
+      window.__bridgeDom.push({ at: Date.now(), messages }); if (window.__bridgeDom.length > 150) window.__bridgeDom.shift();
+    }).observe(document.querySelector('#messages'), { childList: true, subtree: true, characterData: true });
+  });
   const caps = await page.evaluate(id => window.grokbot.computerCapabilities(id), botId);
   assert.equal(caps.nativeBrowserSupported, true); assert.equal(caps.browserDom.state, 'ready');
   assert.equal(caps.nativeDesktop.state, 'unsupported'); assert.equal(caps.remoteDesktop.state, 'unsupported');
@@ -252,6 +289,7 @@ async function closeElectron() {
   await allow('替机器人开网页');
   await until(() => page.locator('.tool-approval.pending [data-approval-allow]').isVisible(), 'click approval visible');
   assert.equal(hitCounts.success, 0);
+  const staleLegacy = await state();
   await capture('04-browser-click-awaiting-approval');
   await allow('点击网页元素');
   await until(() => protocol().some(event => event.event === 'exec-done' && event.mode === 'success'), 'CLI fixture completed');
@@ -269,7 +307,7 @@ async function closeElectron() {
   assert(audit.events.some(event => event.type === 'approval' && event.decision === 'allowed' && event.name === 'browser_click'));
   assert(audit.actionTasks.some(task => task.reservations.some(reservation => reservation.type === 'click' && reservation.state === 'applied')));
   record('real CLI → actual proxy → host policy → real browser applies one click and rejects the second', observed);
-  if (process.env.OPENBOT_E2E_DIRECT !== '1') await latestReply('OWNED_BROWSER_FIXTURE');
+  if (process.env.OPENBOT_E2E_DIRECT !== '1') await durableReply(botId, 'OWNED_BROWSER_FIXTURE', staleLegacy);
   await capture('05-browser-result-and-audit');
   await submit('stop');
   await allow('替机器人开网页');
@@ -333,6 +371,10 @@ async function closeElectron() {
       return bot.model === 'owned-browser-model' && bot.reasoningEffort === 'high' && bot.specialties.includes('可信工作空间绑定');
     }, 'real workspace configuration saved');
     await capture('09-trusted-workspace-model-and-quota');
+    await card.locator('[data-aw-model]').scrollIntoViewIfNeeded();
+    assert.equal(await card.locator('[data-aw-model]').inputValue(), 'owned-browser-model');
+    assert.equal(await card.locator('[data-aw-effort]').inputValue(), 'high');
+    await capture('09a-trusted-workspace-model-high');
     await card.locator('[data-aw-chat]').click();
     await until(async () => (await state()).activeId === boundId, 'bound Bot is active');
     boundBaseline = boundProjection((await state()).bots.find(bot => bot.id === boundId));
@@ -378,10 +420,11 @@ async function closeElectron() {
     assert.equal(await page.locator('#native-browser-toggle').getAttribute('aria-pressed'), 'false', 'the explicit choice is consumed by exactly one turn');
     await allow('替机器人开网页'); await pendingClick();
     assert.equal(hitCounts.bound_success, 0); await assertBoundPreserved();
+    const staleBound = await state();
     await capture('13-bound-click-awaiting-approval');
     await allow('点击网页元素');
     await until(() => protocol().some(event => event.event === 'exec-done' && event.mode === 'bound_success'), 'bound browser CLI completed');
-    await latestReply('OWNED_BOUND_BROWSER_FIXTURE');
+    await durableReply(boundId, 'OWNED_BOUND_BROWSER_FIXTURE', staleBound);
     assert.equal(hitCounts.bound_success, 1);
     const boundRun = protocol().find(event => event.event === 'exec-start' && event.mode === 'bound_success');
     assert.equal(boundRun.hasBridge, true); assert.equal(boundRun.codexHome, plainRun.codexHome);
@@ -433,16 +476,38 @@ async function closeElectron() {
     const pending = await page.evaluate(() => window.__bridgeApprovals.at(-1));
     assert.equal(pending.name, 'browser_click');
     await capture('17-bound-revocation-awaiting-input');
+    await page.evaluate(id => {
+      // Observe the real confirmation lifecycle without replacing product
+      // functions, changing DOM, or manufacturing UI events.
+      const events = [], add = (type, detail = {}) => events.push({ type, at: Date.now(), ...detail });
+      const inspect = () => ({ present: !!document.querySelector('#del-confirm'),
+        visible: !!document.querySelector('#del-confirm:not(.hidden)'), focused: document.activeElement?.id || '' });
+      let previous = document.querySelector('#del-confirm'), previousVisible = inspect().visible;
+      const observer = new MutationObserver(records => {
+        const node = document.querySelector('#del-confirm'), now = inspect();
+        if (node !== previous || now.visible !== previousVisible) add('confirmation-change', { ...now, replaced: node !== previous,
+          mutationTargets: [...new Set(records.map(record => record.target.id || record.target.nodeName))].slice(0, 10) });
+        previous = node; previousVisible = now.visible;
+      });
+      observer.observe(document.querySelector('#config-panel'), { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+      document.addEventListener('click', event => { if (['btn-del', 'del-yes'].includes(event.target.id)) add('click', { id: event.target.id, ...inspect() }); }, true);
+      document.addEventListener('keydown', event => { if (['Tab', 'Enter'].includes(event.key)) add('keydown', { key: event.key, ...inspect() }); }, true);
+      window.grokbot.onStateChanged(next => add('state-push', { boundPresent: next.bots?.some(bot => bot.id === id) }));
+      window.grokbot.onTaskUpdate(value => add('task-update', { id: value.task?.id, status: value.task?.status }));
+      window.__deleteLifecycle = { events, observer };
+      add('observer-ready', inspect());
+    }, boundId);
     await revealInspector(page, '#btn-del'); await page.locator('#btn-del').click();
-    // Confirm with the normal keyboard focus order. A full inspector refresh
-    // can replace this short-lived confirmation while pointer auto-scroll is
-    // waiting for stability; no forced click or DOM mutation is used here.
-    await page.keyboard.press('Tab');
-    assert.equal(await page.evaluate(() => document.activeElement.id), 'del-yes');
-    await page.keyboard.press('Enter');
+    await sleep(700);
+    assert.equal(await page.locator('#del-confirm').isVisible(), true, 'the real deletion confirmation must survive ordinary state/save windows');
+    // Use the original pointer flow after the confirmation has survived two
+    // save windows; no forced click, keyboard workaround or DOM mutation.
+    await page.locator('#del-yes').click();
     await until(async () => !(await state()).bots.some(bot => bot.id === boundId), 'fixture bound Bot deleted via UI');
     const lateApproval = await page.evaluate(id => window.grokbot.toolApprove({ id, allow: true }), pending.id);
     await bridgeCleanup();
+    const deletionLifecycle = await page.evaluate(() => { window.__deleteLifecycle.observer.disconnect(); return window.__deleteLifecycle.events; });
+    fs.writeFileSync(path.join(output, 'deletion-lifecycle.json'), JSON.stringify(deletionLifecycle, null, 2));
     assert.equal(hitCounts.bound_revoke, 0);
     const revokedAudit = await page.evaluate(id => window.grokbot.auditList({ botId: id }), boundId);
     const revokedTasks = revokedAudit.actionTasks.filter(task => task.runIds.includes(pending.runId));
@@ -464,12 +529,18 @@ async function closeElectron() {
   failure = error.stack || error.message; process.exitCode = 1;
   if (page) await capture('failure').catch(() => {});
 }).finally(async () => {
+  if (page) {
+    const diagnostic = await page.evaluate(() => ({ at: Date.now(), terminals: window.__bridgeTerminals,
+      pushes: window.__bridgePushes, dom: window.__bridgeDom, deletion: window.__deleteLifecycle?.events })).catch(() => null);
+    if (diagnostic) fs.writeFileSync(path.join(output, 'renderer-lifecycle.json'), JSON.stringify(diagnostic, null, 2));
+  }
+  if (failure && fs.existsSync(path.join(home, 'bots.json'))) fs.copyFileSync(path.join(home, 'bots.json'), path.join(output, 'owned-bots-on-failure.json'));
   await closeElectron().catch(error => { failure = (failure || '') + '\nClose: ' + error.message; process.exitCode = 1; });
   server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
   fs.writeFileSync(path.join(output, 'fixture-protocol.jsonl'), fs.existsSync(protocolFile) ? fs.readFileSync(protocolFile) : '');
   const receipt = { ok: !failure, mode: process.env.OPENBOT_E2E_DIRECT === '1' ? 'workbench-ipc-diagnostic' : 'real-ui',
     identity: identity || null, sourceBefore: sourceBefore || null, sourceAfter: sourceAfter || null, uiBaseline: uiBaseline || null,
-    checks, screenshots, hitCounts, errors, requests, exit: exit || null, teardown: teardown || null,
+    checks, screenshots, hitCounts, durableTerminals, errors, requests, exit: exit || null, teardown: teardown || null,
     failure: failure || null, output, at: new Date().toISOString(), fixture: 'Owned local HTTP page and deterministic Codex-shaped CLI; no real provider/model or account.' };
   fs.writeFileSync(path.join(output, 'receipt.json'), JSON.stringify(receipt, null, 2));
   fs.rmSync(owned, { recursive: true, force: true });
