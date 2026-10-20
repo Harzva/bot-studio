@@ -975,7 +975,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
         <article class="apps-card" data-app="telegram" data-setting="Telegram" data-setting-control="apps-telegram" data-setting-keywords="apps application 应用 连接 消息 主Bot telegram">
           <header><span class="app-connection-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="m3 10 18-7-5 18-5-7-8-4Zm8 4L21 3"/></svg></span><div><h3>Telegram</h3><span class="apps-status" id="apps-telegram-status" role="status" data-i18n-zh="未连接" data-i18n-en="Not connected">未连接</span></div></header>
           <p class="apps-description" data-i18n-zh="在 Telegram 中与主 Bot 对话，接收任务结果。" data-i18n-en="Chat with the Main Bot and receive task results in Telegram.">在 Telegram 中与主 Bot 对话，接收任务结果。</p>
-          <button type="button" class="btn" id="apps-telegram" data-i18n-zh="连接" data-i18n-en="Connection">连接</button>
+          <button type="button" class="btn" id="apps-telegram" data-i18n-zh="连接" data-i18n-en="Connect">连接</button>
         </article>
         <article class="apps-card" data-app="weixin" data-setting="微信 ClawBot" data-setting-control="apps-weixin-open" data-setting-keywords="apps application 应用 连接 微信 wechat weixin clawbot 扫码 消息 自建节点">
           <header><span class="app-connection-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M14 14a7 7 0 1 0-9 1l-1 4 4-2h2M17 10c-4 0-7 2-7 5s3 5 7 5h1l3 2-1-4c1-1 2-2 2-3 0-3-2-5-5-5Z"/><path d="M7 8h.01M12 8h.01M14 14h.01M18 14h.01" stroke-linecap="round"/></svg></span><div><h3 data-i18n-zh="微信 ClawBot" data-i18n-en="WeChat ClawBot">微信 ClawBot</h3><span class="apps-status" data-i18n-zh="需自建节点" data-i18n-en="Requires your own node">需自建节点</span></div></header>
@@ -3703,7 +3703,7 @@ function channelRow(type, b){
       + ("<div class=\"ch-head\"><span class=\"ch-name\">Telegram</span><span class=\"status\">" + tr("未绑定", "Not linked") + "</span></div>")
       + '<label class="f" for="ch-telegram">Bot Token</label>'
       + ("<input class=\"t\" id=\"ch-telegram\" placeholder=\"" + tr("BotFather 给的 Token（123456789:AA...）", "Token from BotFather (123456789:AA...)") + "\" autocomplete=\"off\">")
-      + ("<div><button class=\"btn primary\" id=\"ch-tg-connect\">" + tr("连接", "Connection") + "</button></div>")
+      + ("<div><button class=\"btn primary\" id=\"ch-tg-connect\">" + tr("连接", "Connect") + "</button></div>")
       + ("<div class=\"ch-hint\">" + tr("Token 只交给主进程保存。绑定后默认拒绝所有 Chat ID，先设置允许列表。", "The main process stores the token. All Chat IDs are denied by default after binding; set an allowed list first.") + "</div>")
       + '</div>';
   }
@@ -3735,7 +3735,7 @@ function connectTelegram(b){
     if (!r || !r.ok){
       toast(tr("连接失败：", "Connection failed: ") + ((r && r.message) || tr("未知错误", "Unknown error")));
       var el = $('#ch-tg-connect');
-      if (el){ el.disabled = false; el.textContent = tr("连接", "Connection"); }
+      if (el){ el.disabled = false; el.textContent = tr("连接", "Connect"); }
       return;
     }
     b.channels.telegram = { connected:true, username:r.username || '' };
@@ -3748,7 +3748,7 @@ function connectTelegram(b){
   }).catch(function(e){
     toast(tr("连接失败：", "Connection failed: ") + ((e && e.message) || e));
     var el = $('#ch-tg-connect');
-    if (el){ el.disabled = false; el.textContent = tr("连接", "Connection"); }
+    if (el){ el.disabled = false; el.textContent = tr("连接", "Connect"); }
   });
 }
 
@@ -6006,7 +6006,7 @@ function renderAppConnections(){
   name.textContent=target?target.name:tr("尚未设置主 Bot", "No Main Bot selected");
   $('#apps-empty').hidden=!!target;
   button.disabled=!target||!bridge||!bridge.bindChannel;
-  button.textContent=target&&(target.channels.telegram||{}).connected?tr("管理连接", "Manage connection"):tr("连接", "Connection");
+  button.textContent=target&&(target.channels.telegram||{}).connected?tr("管理连接", "Manage connection"):tr("连接", "Connect");
   var text=tr("未连接", "Not connected"),tone='idle';
   if(!target)text=tr("先设置主 Bot", "Select a Main Bot first");
   else if(!bridge)text=tr("桌面版可连接", "Connect in the desktop app");
