@@ -253,6 +253,7 @@ if (!connectionPath || !fs.existsSync(connectionPath)) {
     authoredFile = 'app-ui-' + Date.now() + '.txt';
     await paste('/home/desktop/Workspace/' + authoredFile);
     await sendKey('Enter');
+    await page.waitForFunction(id => { const image=document.querySelector('[data-ob-desktop-focus-modal="'+id+'"] img'); return image && image.complete && image.naturalWidth===1280; },remoteId,{timeout:20000});
     await page.screenshot({ path: path.join(evidence, 'cloud-desktop-ui-focus-authored.png') });
     await modal.locator('[data-ob-desktop-focus-close]').click();
     await card.locator('[data-ob-desktop-files]').click();
