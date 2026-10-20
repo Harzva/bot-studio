@@ -29,6 +29,15 @@ const messages = {
 const fail = code => { throw Object.assign(new Error(messages[code]), { code }); };
 const fingerprint = value => typeof value === 'string' && /^(?:[0-9a-f]{64}|(?:[0-9a-f]{2}:){31}[0-9a-f]{2})$/i.test(value);
 const validDate = value => typeof value === 'string' && Number.isFinite(Date.parse(value));
+const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const identifier = value => typeof value === 'string' && value.trim().length > 0 && value.length <= 200 && !/[\u0000-\u001f\u007f]/.test(value);
+function expectedSessionResponse(response, origin) {
+  const body = response.body;
+  if (!record(body)) return false;
+  if (response.status === 401) return body.ok === false && body.code === 'HUB_UNAUTHORIZED';
+  return response.status === 200 && body.ok === true && identifier(body.hubId) && body.issuer === origin &&
+    record(body.user) && identifier(body.user.id) && identifier(body.deviceId);
+}
 function readReceipt(home) {
   let fd;
   try {
@@ -76,9 +85,10 @@ export async function inspectPreviewConnection({ home, caFile } = {}) {
   let response;
   try { response = await api.request('/api/hub/me'); }
   catch (error) {
+    if (error instanceof SyntaxError || error.message === 'Hub returned invalid JSON') fail('HUB_RESPONSE_UNEXPECTED');
     fail(/CERT|VERIFY|SELF_SIGNED|ISSUER|TLS|SSL/.test(error.code || '') ? 'TLS_VERIFICATION_FAILED' : 'HUB_UNREACHABLE');
   }
-  if (![200, 401].includes(response.status)) fail('HUB_RESPONSE_UNEXPECTED');
+  if (!expectedSessionResponse(response, api.origin)) fail('HUB_RESPONSE_UNEXPECTED');
   const secure = url.protocol === 'https:';
   return { ok: true, url: api.origin, transport: secure ? 'HTTPS' : 'USB-loopback-HTTP', reachable: true,
     httpStatus: response.status, pairingRequired: response.status === 401, usbRequired: url.hostname === '127.0.0.1',
@@ -99,6 +109,7 @@ export function formatConnectionGuide(value) {
     'CA 主题：' + value.tls.caSubject, 'CA SHA-256 前16位：' + value.tls.shortCaFingerprint,
     '服务证书有效至：' + value.tls.validTo, 'CA 有效至：' + value.tls.caValidTo, value.caSettings);
   if (value.usbRequired) lines.push('这是 USB 回环入口，需要 ADB reverse；不能用这个地址宣称同 Wi-Fi 连接。');
+  else lines.push('手机与 Mac 需处于可互通的同一局域网，Mac 可以连接网线；访客 Wi-Fi、校园网可能阻止互访。');
   lines.push(value.pairingRequired ? '当前需要配对：打开手机高级设置，发起配对，再由已有授权设备批准。' : '连接检查有效；请在手机高级设置确认自己的设备授权。',
     '本检查不安装系统信任，不证明手机已信任 CA 或已通过 Wi-Fi 验收。');
   return lines.join('\n');

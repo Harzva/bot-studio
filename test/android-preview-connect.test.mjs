@@ -12,14 +12,19 @@ import { createRequire } from 'node:module';
 import { inspectPreviewConnection, formatConnectionGuide } from '../scripts/android-preview-connect.mjs';
 const { ensurePreviewCertificate } = createRequire(import.meta.url)('../src/preview-tls');
 const execute = promisify(execFile);
-async function fixture(t, { tls, status = 401, payload = { ok: false, message: 'PRIVATE_BODY_SENTINEL' }, host = '127.0.0.1' } = {}) {
+async function fixture(t, { tls, status = 401, payload, rawBody, host = '127.0.0.1' } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-connect-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const home = path.join(dir, 'home'); fs.mkdirSync(home, { mode: 0o700 });
   const material = tls ? ensurePreviewCertificate({ dir: path.join(dir, 'tls'), host }) : null;
   const requests = [];
   const handler = (req, res) => { requests.push({ method: req.method, url: req.url, authorization: req.headers.authorization });
-    res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(payload)); };
+    const body = payload === undefined ? (status === 200 ? { ok: true, hubId: 'test-hub',
+      issuer: new URL(receipt.hubUrl).origin, user: { id: 'test-user', username: 'PRIVATE_BODY_SENTINEL' },
+      deviceId: 'test-device', csrf: 'PRIVATE_BODY_SENTINEL' } :
+      { ok: false, code: 'HUB_UNAUTHORIZED', message: 'PRIVATE_BODY_SENTINEL' }) : payload;
+    res.writeHead(status, { 'Content-Type': rawBody === undefined ? 'application/json' : 'text/html' });
+    res.end(rawBody === undefined ? JSON.stringify(body) : rawBody); };
   const server = material ? https.createServer(material.tls, handler) : http.createServer(handler);
   await new Promise(resolve => server.listen(0, host, resolve));
   t.after(async () => { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); });
@@ -47,6 +52,38 @@ test('HTTPS uses PEM and DER CA trust and emits simple phone instructions withou
     assert.equal(value.phoneCaFilename, 'OpenBot-CA.cer'); assert.equal(value.phoneCaName, 'OpenBot CA');
     assert.match(guide, /CA 证书/); assert.match(guide, /不要选 WLAN/); assert.match(guide, /不代表某台手机已配对/);
     assert(!JSON.stringify(value).includes('PRIVATE_BODY')); assert(!JSON.stringify(value).includes('DO_NOT_PRINT'));
+  }
+});
+test('a responding wrong service or foreign Hub session never passes the connection check', async t => {
+  const cases = [
+    { status: 200, payload: { ok: false, message: 'PRIVATE_BODY_SENTINEL' } },
+    { status: 200, payload: { ok: true } },
+    { status: 200, payload: { ok: true, hubId: 'hub', issuer: 'https://other.example', user: { id: 'user' }, deviceId: 'device' } },
+    { status: 200, payload: { ok: true, hubId: '', issuer: 'https://other.example', user: { id: 'user' }, deviceId: 'device' } },
+    { status: 200, payload: [] },
+    { status: 401, payload: { ok: false, message: 'PRIVATE_BODY_SENTINEL' } },
+    { status: 401, payload: { ok: false, code: 'OTHER_SERVICE_UNAUTHORIZED', message: 'PRIVATE_BODY_SENTINEL' } }
+  ];
+  for (const options of cases) {
+    const f = await fixture(t, options);
+    await assert.rejects(inspectPreviewConnection({ home: f.home }), error =>
+      error.code === 'HUB_RESPONSE_UNEXPECTED' && !error.message.includes('PRIVATE_BODY_SENTINEL'));
+    assert.deepEqual(f.requests, [{ method: 'GET', url: '/api/hub/me', authorization: undefined }]);
+  }
+});
+test('invalid JSON is a protocol error on HTTP and HTTPS and never exports a QR page', async t => {
+  for (const tls of [false, true]) {
+    const f = await fixture(t, { tls, status: 200, rawBody: '<html>PRIVATE_BODY_SENTINEL</html>' });
+    const out = path.join(f.dir, 'not-created.html');
+    const command = ['scripts/android-preview-connect.mjs', '--home', f.home, '--json', '--qr-out', out];
+    if (tls) command.push('--ca', f.material.caCertFile);
+    await assert.rejects(execute(process.execPath, command, { cwd: path.resolve(import.meta.dirname, '..') }), error => {
+      const report = JSON.parse(error.stdout);
+      assert.equal(report.code, 'HUB_RESPONSE_UNEXPECTED'); assert.equal(report.ok, false);
+      assert(!error.stdout.includes('PRIVATE_BODY_SENTINEL')); assert(!error.stdout.includes(f.home));
+      return true;
+    });
+    assert.equal(fs.existsSync(out), false);
   }
 });
 test('wrong CA, remote HTTP, inconsistent origin and broken private receipt are rejected', async t => {
@@ -89,6 +126,8 @@ test('CLI QR export follows a real LAN HTTPS check; normal JSON remains unchange
   assert.deepEqual(JSON.parse(normal.stdout), value);
   const terminal = await execute(process.execPath, base, { cwd });
   assert.match(terminal.stdout, /手机相机扫码打开连接页/);
+  assert.match(terminal.stdout, /可互通的同一局域网/); assert.match(terminal.stdout, /Mac 可以连接网线/);
+  assert.match(terminal.stdout, /访客 Wi-Fi、校园网可能阻止互访/);
   assert.match(terminal.stdout, /[█▀▄]/);
   const out = path.join(f.dir, 'phone-connect.html');
   const exported = await execute(process.execPath, [...base, '--json', '--qr-out', out], { cwd });
