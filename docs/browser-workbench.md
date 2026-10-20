@@ -1,6 +1,6 @@
 # OpenBot 内置浏览器
 
-OpenBot 0.10.11 候选增加同会话网页元素工具、本机内置浏览器和云端文件闭环。普通网页按元素操作；画布等内容继续使用同一个浏览器的截图和坐标操作。完整操作系统桌面驱动仍属于后续阶段，当前驱动继续声明 `nativeDesktop:false`。
+OpenBot 0.10.11 首版增加同会话网页元素工具、本机内置浏览器和云端文件闭环，已完成候选包验收。普通网页按元素操作；画布等内容继续使用同一个浏览器的截图和坐标操作。完整操作系统桌面驱动仍属于后续阶段，当前驱动继续声明 `nativeDesktop:false`。
 
 ## 使用方式
 
@@ -54,12 +54,25 @@ DOM 输入经过原有执行队列、逐次审批、动作预算和取消守卫�
 npm run test:browser
 npm run check:ui-baseline
 npm run test:browser-electron
+node test/browser-workbench.e2e.js
 OPENBOT_TEST_BROWSER_EXECUTABLE=/absolute/path/to/chrome npm run test:browser-node
 ```
 
 真实浏览器验收使用临时资料、自有回环网站和模型协议夹具，覆盖同一登录页面的元素填写、接管修改、交还继续、旧引用拒绝、弹窗、文件字节、跨 Bot 隔离及正常退出。云验收在独立候选容器中运行；候选通过不表示生产节点已升级。
 
+包后验收使用 `OPENBOT_E2E_APP=/absolute/OpenBot.app/Contents/MacOS/OpenBot` 运行上述 Electron 和工作区脚本，回执记录实际 `app.getAppPath()`。`OPENBOT_E2E_OUT` 和 `OPENBOT_WORKBENCH_EVIDENCE` 应指向源码树外的证据目录。
+
+源码工作区实际通过 26 项 UI 操作与亮暗像素复核，原生浏览器专项通过 8 项；阿里云独立 a3 容器通过 10 项真实 Chromium 检查，并核对镜像内 129 个源码与分发文件。地址栏导航、返回、前进、刷新保持原标签页和页面实例。人工上传的宿主选择器边界有单测，系统文件选择器本身未完成实际 UI 点击验收；任务附件上传与下载已在真实云浏览器闭环验证。
+
+最终包内重新通过 8 项原生浏览器和 26 项工作区 UI 检查；同一云镜像补跑的 3 项后端检查全部通过，其中真实 Chromium 覆盖 iframe、网页对话框、文件和接管守卫。页面加载中的陈旧快照失败原件保留，测试仅增加受控 fixture 的有界就绪等待，没有重试输入。
+
+完整验收、失败原件、源码摘要与产物对应关系记录在 [browser-workbench-verification.json](./browser-workbench-verification.json)。测试组存在交集，不将分组数量相加为独立用例总数。
+
 产品交付应同时核对最终源码、审阅后的 UI 基线、实际安装包和隔离云容器的证据。第一批范围为内置浏览器、云端直接网页操作与同浏览器视觉兜底；VNC／noVNC 和跨桌面应用操作待独立实现、验收后开放。
+
+交付包为 `OpenBot-0.10.11-a452681-arm64.dmg`，SHA256 为 `cb8db19e270ef5f08631ac5b41a7c3001b9da84b264c6a495ed49c4defaef198`，ad-hoc 签名、未公证。产品提交 `a452681`，UI 基线提交 `8c88d00`；最终桌面源码摘要 `a7ca2ac0ebf25e8b93b4e92be0f5459579783bd99f5d37a127cc23e53ae1104c`。发布检查及独立只读 DMG 核验覆盖 240 项源码、620 个生产依赖和 66,977 个物理依赖文件，包内 ASAR 一致。
+
+本轮没有安装候选或升级生产 Node。收尾观察标准路径已有独立流程的 0.9.8 App，本轮保持其原样；仅将两份自有测试 App 确认无注册后可恢复回收。生产仍为 `openbot-node:0.10.9-64f85f38f2ee`，独立云验收容器均已移除。
 
 ## 后续文档主题
 

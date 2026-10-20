@@ -1,8 +1,18 @@
 # 原生 UI 与内核统一主线
 
+最新已验收浏览器候选为 **OpenBot 0.10.11**（2026-10-20）：`work/native-browser-workbench` / `codex/browser-workbench-native`，产品 `a452681`、基线 `8c88d00`。从 Agent 设置主线核对并窄合至 `f6af6ba` 的运行与文档改动；并行市场、授权及开源里程碑分支未整树合并。首批实现同会话 DOM 工具、真实内置浏览器、云端附件闭环和同浏览器视觉兜底，完整 OS 桌面仍未开放。用法见[内置浏览器](browser-workbench.md)，完整[验收回执](browser-workbench-verification.json)。
+
+桌面运行摘要 `a7ca2ac0ebf25e8b93b4e92be0f5459579783bd99f5d37a127cc23e53ae1104c` /240，Node `e7146a886642ef0935efbfec1be3bfcec36d7e8b5643c03cb8ff0866a69319b9` /127。UI 新增浏览器 JS/CSS 两项保护，86文件/1inline，原84文件与inline保持；UI守卫37通过。完整npm核心986及13附加组通过，导航窄回归75pass/1skip，组间交集不累加。源码与最终包均通过8项原生浏览器、26项UI和Luna像素复核；云a3实际10项闭环及额外3项后端检查（含真实iframe/对话框）全部通过。失败夹具与验证器兼容问题保留，修复仅改变有界等待或验证脚本，不重放输入。
+
+DMG `OpenBot-0.10.11-a452681-arm64.dmg`，SHA `cb8db19e270ef5f08631ac5b41a7c3001b9da84b264c6a495ed49c4defaef198`，ASAR `6894f55bf139099cbdcf71a8789d816afd3c8063a5899566609b2b0f42eca973`；完整release与独立只读挂载核240源码、620包/66977物理依赖及签名一致，挂载正常移除。ad-hoc本地候选、未公证、未安装；两份自有App确认无注册后可恢复回收。现场canonical已有其他流程0.9.8（ASAR9923194f…），本任务未替换/退出它。生产Node保持0.10.9旧镜像，本线程仅运行并清理隔离验收容器，没有部署生产、在线站或GitHub。
+
+`agent-browser` 作为可选自动化适配层参考，首版没有新增该依赖；其文档站作为后续可选主题方向记录，尚未实施。人工OS文件选择器尚未做真实点击验收，宿主边界单测与真实任务附件上传分别留证；空间实例尚无独立浏览器入口时明确拒绝，不能借用个人登录态。
+
+## 上一已验收桌面包：Agent 设置与空间实例
+
 文档补充（2026-10-20）：[部署与官方账号模型](deployment-account-model.md)将本地/LAN/公网/云端运行与独立可选账号服务分开，记录第三方登录、用户/实例记忆隔离、免费付费方向和开源候选。本轮只改开发者文档、导航和页面验收路由，运行源码及下述0.10.10包不变；账号/同步/套餐尚未上线，未部署在线站。
 
-最新已验收桌面包为 **OpenBot 0.10.10**（2026-10-20）：`work/native-agent-settings` / `codex/agent-settings-native`，继承811e2c8完整组合，产品4d8b7d7、审阅基线5e8ba80、最终产品7df00c7。Bot 类为模板，各空间持久实例有独立设置、技能、插件配置与私有记忆；主脑管理全部，组长只管理当前空间。七项 Agent 设置工具已接普通 API 三内核及空间会话；目标发现、严格 JSON/GitHub 配置和官方 DSH 插件准备/准入/配置可用。配置管理不授予成员私有记忆读取权。用法见[Agent 设置](agent-settings.md)、[实例模型](workspace-bot-instances.md)，完整[验收回执](agent-settings-verification.json)。
+上一已验收桌面包为 **OpenBot 0.10.10**（2026-10-20）：`work/native-agent-settings` / `codex/agent-settings-native`，继承811e2c8完整组合，产品4d8b7d7、审阅基线5e8ba80、最终产品7df00c7。Bot 类为模板，各空间持久实例有独立设置、技能、插件配置与私有记忆；主脑管理全部，组长只管理当前空间。七项 Agent 设置工具已接普通 API 三内核及空间会话；目标发现、严格 JSON/GitHub 配置和官方 DSH 插件准备/准入/配置可用。配置管理不授予成员私有记忆读取权。用法见[Agent 设置](agent-settings.md)、[实例模型](workspace-bot-instances.md)，完整[验收回执](agent-settings-verification.json)。
 
 最终源码 `b4fb2cc6a05a2cdd5b4e1fcc74fe648094cf454ec7847c9ef587f2c12dc9f28a` /231；UI基线 `openbot-native-ui-20261020-agent-settings-instances`，84保护文件/1inline，只有空间实例投影JS这一保护文件变化，其余83/inline保持。完整npm核心975、设置专项139及各附加组分别通过，UI35通过，分组有交集不累加。最终真实包25次自有回环模型请求、21项持久/协议断言、原生点击主脑改类/三页目标发现/组长改A实例/A记忆保存/同类B读空/跨空间拒绝/实际JSON粘贴导入/权限拒绝。首批准等待超过60秒记录为CHAT_INCOMPLETE，及时重试正常完成且权限始终关闭；没有掩盖失败或把不同Bot的初次B读取当作同类隔离证据。最终A/B两图Luna视觉与隐私检查通过。
 

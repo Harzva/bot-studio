@@ -1862,3 +1862,14 @@ CURRENT继续到apps-compact/3b47a6e，最后窄合成28eaa83。只接其setting
 最终VitePress构建通过；原站点检查追加2 routes，20页/150文章锚点、14浏览器项全过，0页面错误/资源失败，分组不当功能测试累计。初依赖克隆仅root版本元数据不同，非root锁条目逐字一致；依赖未就绪的exit127保留。初浏览器2项过后outline失败，HTTP确证“重建后未重启preview”使存在于磁盘的新JS返回404；只重启精确自有preview，同一断言全过，无CSS修复或放宽断言，原红日志保留。README补重建后重启说明。运行指纹仍b4fb2cc6/231，与既有0.10.10 DMG一致；未重跑无关核心/付费模型，不构建安装App或发布线上。回执[deployment-account-model-verification.json](deployment-account-model-verification.json)。文档合入前核目标HEAD/WIP，原App卸载和其他WIP保持。
 
 最终视觉复核发现首轮移动截图抓到侧栏关闭过渡中的裁切；9处截图统一使用animations:disabled快进有限CSS过渡，未改产品CSS或放宽断言。同20页/150锚点/14项再次全过，新桌面/移动截图Luna接受。精确自有preview以SIGTERM退出，49782端口释放；无用户浏览器/账号或生产服务清理。
+
+
+## BROWSER-WORKBENCH：第一批浏览器交付（2026-10-20）
+
+从已核原生主线405dfb7建立独立native-browser-workbench，期间窄合7df00c7批准桥与f6af6ba文档，不覆盖原renderer/并行WIP。产品a452681、审阅UI基线8c88d00、0.10.11；既有Playwright/Chromium与Electron WebContentsView保留同会话登录、队列、逐次审批、取消与接管。十项browser工具、原生浏览器工作区、标签/弹窗/对话框、授权任务附件/持久下载卡片和Node受控传输完成；legacy环境开关需重启，空间未接身份继续拒绝，nativeDesktop仍false。
+
+完整npm核心986与13附加组通过（最后浏览器74pass/1skip），后续导航/worker prompt分别75pass/1skip和10/10；最终UI守卫37。实际源及包内各8浏览器/26UI通过，包PID69552正常0/null，Luna亮暗/980px/WCV窗口图接受。阿里云a3同冻结镜像10闭环通过，额外3后端测试包含真实iframe/dialog/files；首额外测试返回历史后frame尚加载触发stale snapshot，夹具增加5秒有界load/iframe等待后全绿，无动作重试或产品修改。早期npm VM夹具、Node计数、UI下载fixture、DMG路径/字段兼容失败原件保留。
+
+最终desktop a7ca2ac0ebf25e8b93b4e92be0f5459579783bd99f5d37a127cc23e53ae1104c/240、Node e7146a886642ef0935efbfec1be3bfcec36d7e8b5643c03cb8ff0866a69319b9/127；UI86/1inline保护6d8b0a7a，原84/inline保持。DMG cb8db19e270ef5f08631ac5b41a7c3001b9da84b264c6a495ed49c4defaef198，包/只读挂载ASAR6894f55b…eca973一致，620包/66977物理依赖与签名通过，正常detach。最终证据native-mainline-evidence/20261020-browser-workbench，交付delivery/OpenBot-0.10.11-a452681-arm64.dmg；完整回执docs/browser-workbench-verification.json。
+
+两份自有App精确确认无注册后可恢复回收；stage/别名未注册的-10814照实记录。收尾canonical发现独立流程0.9.8，ASAR9923194f…前后相同，本任务未安装/替换/退出，历史“卸载”不当当前状态。生产openbot-node仍0.10.9-64f85f38f2ee；所有自有云测试容器移除，候选镜像/上下文与证据保留。无生产升级/公网CDP/真实账号或付费模型/外部消息/在线站/GitHub发布，Android/Hub/右栏/其他候选保持。agent-browser未加核心依赖，文档站可选主题记录待后续，未修改website主题。OS选择器UI实点未验边界明确列出。

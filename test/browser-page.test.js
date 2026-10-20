@@ -65,6 +65,13 @@ test('owned Chromium uses one persistent session for DOM, iframe, tabs, dialogs,
   try {
     const win = browser.createWindow('alpha'); await win.loadURL(base);
     const wc = win.webContents;
+    const waitForFixture = async () => {
+      // Navigation actions return at DOMContentLoaded. This fixture's iframe can
+      // still navigate then, legitimately invalidating a DOM snapshot.
+      await win._page.waitForLoadState('load', { timeout: 5000 });
+      await win._page.frameLocator('iframe').getByRole('button').waitFor({ state: 'visible', timeout: 5000 });
+    };
+    await waitForFixture();
     const snap = () => wc.browserSnapshot(options);
     const act = async (type, targetName, rest = {}) => {
       const s = await snap(), node = s.nodes.find(n => n.ref && n.name === targetName);
@@ -100,8 +107,10 @@ test('owned Chromium uses one persistent session for DOM, iframe, tabs, dialogs,
     await wc.browserAction(commandAction({ type: 'tab', tabId: originalId, url: base + '/address-entry' }), options);
     assert.equal(win._page, originalPage); assert.equal(win._page.url(), base + '/address-entry');
     assert.equal((await wc.browserTabs(options)).activeTabId, originalId);
+    await waitForFixture();
     await wc.browserAction({ type: 'tab', command: 'back' }, options);
     assert.equal(win._page, originalPage); assert.equal(win._page.url(), originalUrl);
+    await waitForFixture();
     await act('click', 'Download report');
     let files;
     for (let i = 0; i < 30; i++) { files = wc.browserFiles(options).files; if (files.some(f => f.direction === 'download' && f.status === 'ready')) break; await new Promise(resolve => setTimeout(resolve, 50)); }
