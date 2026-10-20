@@ -48,6 +48,34 @@ function remember(service, space, id, kind = 'bot-space', extra = {}, botId = 'w
     command: { type: 'remember', record: { id, kind, text: id + '_MEMORY', ...extra } } });
 }
 
+test('owner group messages persist trusted human source without starting a model and deduplicate across restart', async t => {
+  const f = await fixture(t);
+  const a = create(f.service, '团队 A'), b = create(f.service, '团队 B');
+  const request = { spaceId: a.id, botId: 'worker', text: '<b>本人同步工作</b>', requestId: 'human-one' };
+  const receipt = f.service.postMessage(request);
+  assert.equal(f.host.calls.length, 0);
+  const view = f.service.view(scene(a, 'group'));
+  assert.equal(view.messages.length, 1);
+  assert.equal(view.messages[0].role, 'user');
+  assert.equal(view.messages[0].speakerBotId, null);
+  assert.equal(view.messages[0].text, request.text);
+  assert.equal(view.runs[0].kind, 'human-message');
+  assert.deepEqual(f.service.view(scene(b, 'group')).messages, []);
+  await f.reopen();
+  assert.deepEqual(f.service.postMessage(request), { runId: receipt.runId, duplicate: true });
+  assert.equal(f.host.calls.length, 0);
+  assert.throws(() => f.service.send({ ...request, mode: 'group' }), { code: 'ORG_REQUEST_CONFLICT' });
+  assert.throws(() => f.service.postMessage({ ...request, text: '另一条内容' }), { code: 'ORG_REQUEST_CONFLICT' });
+  assert.throws(() => f.service.postMessage({ ...request, requestId: 'spoof', authorType: 'ai' }), { code: 'ORG_INVALID_INPUT' });
+  const sent = send(f.service, a, 'real-answer', '请回复', 'group');
+  await f.service.wait(sent.runId);
+  assert.equal(f.host.calls.length, 1);
+  assert.match(content(f.host.calls[0]), /本人同步工作/);
+  const broken = JSON.parse(fs.readFileSync(path.join(f.home, FILE_NAME), 'utf8'));
+  broken.conversations[0].messages.push({ ...broken.conversations[0].messages[0], id: 'fake_ai', role: 'assistant', speakerBotId: 'worker' });
+  assert.throws(() => normalizeDocument(broken), { code: 'ORG_RECOVERY_REQUIRED' });
+});
+
 test('initializes from actual identities without spaces or legacy Bot data, persists private files and deduplicates after restart', async t => {
   const f = await fixture(t);
   assert.deepEqual(f.service.state().spaces, []);
