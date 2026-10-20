@@ -1,6 +1,10 @@
 # 原生 UI 与内核统一主线
 
-当前组合源码已合入应用卡片收尾3b47a6e，UI基线与最新包验收进行中。下方0ac/2c97为已验证上一组合，不能代替新包。
+最新统一入口已完成验收（2026-10-20）：`work/native-workspace-meta-profiles` / `codex/workspace-meta-profile-native`，组合产品 `28eaa83a5712a1fc242a5f90512907cf76b9b954`、基线 `2211e13`。完整含 Workspace Profile、Personal Runtime 收尾8bc5354与最新应用卡片3b47a6e。最终运行输入 `b0ab66124f84d1384070588570a0cc158f848b4227fc7bc54f10da32cc1beb02` /220；相对上一0ac仅settings.css和组合UI来源元数据变化，全部执行实现与index保持。
+
+完整 npm 核心970及46/48/48/8/23/55/28/44/4/129/26、Meta98、UI35、目录8与chat-intent7断言全过，组间交集不累加。实际最终App原生点击应用卡片/指南、重选AutoResearch、读v6/存v7/导出定义、分析师私聊真实回复；累计7次自有回环模型请求，早期未发模型失败1保留。最后PID15784两次原生Quit后exit0/null，4张组合图Luna ship与隐私通过；仅最终轮没有额外默认资料实例，早期10608事件与真实home未证明逐字保持如实留档。
+
+最终0.10.9本地预览DMG `OpenBot-0.10.9-2211e13-arm64.dmg`，SHA `fb4b5762de8c2ff3a59004a23c85a575c250c7c5d27f7ef53b96382af901cd1e`，ASAR `488f28b22e86b10d48b613914c42cb5e562087a5b55314520885d61174cf5d6c`。完整release与独立只读DMG均核220源码、620包/66977物理文件、ad-hoc签名与相同ASAR，镜像正常detach。UI84/1inline，组合保护SHA `dba0873a5fff5716832c8b256bc7275bc86a02c6e86100f326b52fc83b7020e7`；仅空间JS/CSS及settings.css三个保护项变化，其余81/inline保持。5份现存候选已注销回收，旧缺失路径exit1单列；正式App仍卸载。用法见[空间 Profile](workspace-meta-profiles.md)，准确范围与历史见[最终回执](workspace-meta-profiles-verification.json)。GPU/预算仍仅声明，完整AutoResearch运行能力另计。
 
 ## 已合入：应用卡片收尾
 

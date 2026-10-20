@@ -4,19 +4,19 @@
   "date": "2026-10-20",
   "baseCommit": "5712d810a412d28d95e35d27ef305c18b1ff7c14",
   "featureCommit": "fc759454d814442534afc0a61e21c8131ce54718",
-  "baselineCommit": "80dc1fc",
-  "sourceSha256": "0ac83158fc3e2788b281f1cb37791624f79ca8e40427733565b046c8266d7190",
+  "baselineCommit": "2211e132e7c4b5097b6e93ff453f70fb443e1a86",
+  "sourceSha256": "b0ab66124f84d1384070588570a0cc158f848b4227fc7bc54f10da32cc1beb02",
   "sourceFiles": 220,
   "ui": {
-    "id": "openbot-native-ui-20261020-workspace-profiles",
+    "id": "openbot-native-ui-20261020-workspace-profiles-apps",
     "protectedFiles": 84,
     "inlineStyleBlocks": 1,
-    "protectedSha256": "c505775fa0fd9d4f9867dfecdf7a3748d79bd1b5f26519a2f6c9f31669b79c18",
+    "protectedSha256": "dba0873a5fff5716832c8b256bc7275bc86a02c6e86100f326b52fc83b7020e7",
     "changedProtectedFiles": [
       "renderer/openbot-org-workspaces.js",
-      "renderer/openbot-org-workspaces.css"
+      "renderer/openbot-org-workspaces.css",
+      "renderer/openbot-settings.css"
     ],
-    "other82ProtectedFilesAndInlinePreserved": true,
     "sourceAndPackagedScreenshotsReviewed": true,
     "actualWindowSizes": [
       [
@@ -30,7 +30,10 @@
     ],
     "indexMatchesIntegratedMainline": true,
     "workspaceImplementationMatchesReviewedFeature": true,
-    "finalPackagedScreenshotsReviewed": true
+    "finalPackagedScreenshotsReviewed": true,
+    "other81ProtectedFilesAndInlinePreserved": true,
+    "appCssMatchesReviewedMainline": true,
+    "finalCombinedScreenshotsReviewed": 4
   },
   "tests": {
     "npmTest": {
@@ -49,7 +52,8 @@
         129,
         26
       ],
-      "groupsOverlapDoNotSum": true
+      "groupsOverlapDoNotSum": true,
+      "sourceSha256": "b0ab66124f84d1384070588570a0cc158f848b4227fc7bc54f10da32cc1beb02"
     },
     "workspaceProfiles": 26,
     "globalMetaProfile": 98,
@@ -57,7 +61,8 @@
     "failures": 0,
     "skips": 0,
     "personalRuntime": 129,
-    "chatIntentAssertions": 7
+    "chatIntentAssertions": 7,
+    "appCatalog": 8
   },
   "nativeClickChecks": [
     "create workspace and choose actual members",
@@ -80,29 +85,31 @@
     "actual DMG App receives v4 and assigned analyst role and completes reply",
     "first combined actual package restarts at v4, saves v5 and completes assigned analyst reply",
     "final polished mainline package restarts at v5, saves v6, exports exact portable definition and completes assigned analyst reply",
-    "final actual packaged process exits through native menus with code 0 and signal null"
+    "final actual packaged process exits through native menus with code 0 and signal null",
+    "latest integrated App preserves compact app cards and local guide, returns through actual workspace selection, reads v6, saves/exports v7 and completes assigned analyst reply"
   ],
   "modelValidation": {
     "endpoint": "owned loopback SSE fixture",
-    "actualRequests": 6,
+    "actualRequests": 7,
     "successfulSourceRequests": 3,
     "successfulFinalPackagedRequests": 1,
     "failedTemporaryBundleAttemptBeforeProvider": 1,
     "finalPackagedRun": "done",
-    "profileRevision": 6,
+    "profileRevision": 7,
     "credentialsOrActualPermissionsImported": false,
     "successfulPreMergePackagedRequests": 1,
     "successfulFirstCombinedRequests": 1,
-    "paidOrLiveProviderTestCalls": 0
+    "paidOrLiveProviderTestCalls": 0,
+    "successfulPreviousPolishedCombinedRequests": 1
   },
   "artifact": {
     "version": "0.10.9",
     "productionDependencies": 620,
     "physicalDependencyFiles": 66977,
     "productionSha256": "b37a414510f78a4b4fbed5a854163824449c98a38941052cad02d04b25a60a33",
-    "asarSha256": "aafc0d920373a483874272af945646a902c947dacd31af7ea7fc7ca3a7f0b623",
-    "dmgFile": "OpenBot-0.10.9-cfb2b33-arm64.dmg",
-    "dmgSha256": "2c97b2ee7f5dc350140c9708f96ce1eaa302c8cb1f735d34de3e22c69fe38ba2",
+    "asarSha256": "488f28b22e86b10d48b613914c42cb5e562087a5b55314520885d61174cf5d6c",
+    "dmgFile": "OpenBot-0.10.9-2211e13-arm64.dmg",
+    "dmgSha256": "fb4b5762de8c2ff3a59004a23c85a575c250c7c5d27f7ef53b96382af901cd1e",
     "fullReleaseCheck": true,
     "fullDmgChecksumValid": true,
     "signature": "ad-hoc local preview; not notarized",
@@ -125,16 +132,16 @@
     "full AutoResearch SQL/Python execution, data connections and GPU runner are separate future capabilities",
     "screenshots do not prove keyboard traversal or screen-reader behavior"
   ],
-  "privateEvidence": "native-mainline-evidence/20261020-workspace-meta-profiles",
+  "privateEvidence": "native-mainline-evidence/20261020-workspace-meta-profiles (final delivery evidence in integrated/)",
   "cleanup": {
     "finalNativeQuit": {
-      "pid": 10586,
+      "pid": 15784,
       "code": 0,
       "signal": null,
-      "at": "2026-10-20T05:14:00.335Z"
+      "at": "2026-10-20T05:26:19.130Z"
     },
     "temporaryAppsUnregistered": true,
-    "temporaryAppsRetiredRecoverably": 4,
+    "temporaryAppsRetiredRecoverably": 5,
     "temporaryOriginalPathsAbsent": true,
     "canonicalInstalled": false,
     "ownedDmgDevicesDetachedNormally": true,
@@ -150,11 +157,12 @@
       "manualEditsOrMessagesSent": false,
       "userHomeBytePreservationVerified": false
     },
-    "finalCandidateUnregisterExitCode": 0
+    "finalCandidateUnregisterExitCode": 0,
+    "finalReplayOnlyOwnedDataInstance": true
   },
   "integratedMainlineCommit": "8bc535491175a52bafc3cee5bd972162fa0aa2ea",
   "integratedPersonalRuntimeCommit": "f8b945667cf14eb07cf55a930df3fd349b40f4bf",
-  "mergeCommit": "cfb2b339f6be964bf26970da7067c095b1373915",
+  "mergeCommit": "28eaa83a5712a1fc242a5f90512907cf76b9b954",
   "priorCheckpoints": [
     {
       "scope": "standalone before Personal Runtime integration",
@@ -171,12 +179,23 @@
       "sourceFiles": 220,
       "dmgSha256": "cdb7e88df6a89860e4436a25ad74dac8ea7648875e80e44f5dfd65cfe646d8a1",
       "profileRevision": 5
+    },
+    {
+      "scope": "polished runtime combined before app cards",
+      "documentationCommit": "ea62414",
+      "mergeCommit": "cfb2b339f6be964bf26970da7067c095b1373915",
+      "sourceSha256": "0ac83158fc3e2788b281f1cb37791624f79ca8e40427733565b046c8266d7190",
+      "sourceFiles": 220,
+      "dmgSha256": "2c97b2ee7f5dc350140c9708f96ce1eaa302c8cb1f735d34de3e22c69fe38ba2",
+      "profileRevision": 6
     }
   ],
   "nativeClickScope": {
     "fullMatrix": "standalone reviewed workspace implementation",
     "firstCombinedReplay": "v4 to v5 save, export, actual request and normal exit",
-    "finalCombinedReplay": "v5 to v6 save, export, actual request and normal exit",
-    "ordinaryChatPolishUi": "inherited independent 8bc acceptance; combined 129 runtime regression passed, not a new full ordinary-chat click matrix"
-  }
+    "finalCombinedReplay": "compact app cards and local guide, restore workspace mode, v6 to v7 save/export, actual assigned-role request and normal exit",
+    "ordinaryChatPolishUi": "inherited independent 8bc acceptance; combined 129 runtime regression passed, not a new full ordinary-chat click matrix",
+    "preAppCardsCombinedReplay": "v5 to v6 save, export, actual request and normal exit"
+  },
+  "integratedAppsCommit": "3b47a6e23d2041cad4318337687e9d7aa31494ad"
 }
