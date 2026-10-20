@@ -109,7 +109,7 @@
     "test:cloud-desktop-ui": "node test/cloud-desktop-ui.e2e.js",
     "test:native-delivery": "node test/native-delivery.e2e.js",
     "test:chat-history-keyboard": "node test/chat-history-keyboard.e2e.js",
-    "test:app-authorizations": "node --test test/app-authorization-store.test.js test/app-connection-github.test.js test/app-authorizations.test.js test/app-authorization-host.test.js test/app-authorizations-cli.test.js test/app-authorizations-feedback.test.js test/app-authorizations-e2e.test.js"
+    "test:app-authorizations": "node --test test/app-authorization-store.test.js test/app-connection-github.test.js test/app-authorizations.test.js test/app-authorization-host.test.js test/app-authorizations-cli.test.js test/app-authorizations-feedback.test.js test/app-authorizations-e2e.test.js test/node-application-env.test.js"
   },
   "devDependencies": {
     "@electron/packager": "^20.3.0",

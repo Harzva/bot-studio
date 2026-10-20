@@ -50,5 +50,8 @@ for profile in "$profiles"/*; do
   done
 done
 
+if [ "${OPENBOT_WITH_INTEGRATIONS:-0}" = 1 ]; then
+  set -- --with-integrations "$@"
+fi
 exec node /app/node/index.js serve --with-browser \
   --browser "$OPENBOT_BROWSER_EXECUTABLE" --host 0.0.0.0 --port 4718 "$@"
