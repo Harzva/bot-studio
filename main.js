@@ -860,6 +860,7 @@ function currentApiDispatch(bot) {
 }
 
 function prepareApiDispatch(bot, request = {}) {
+  if (request.mode === 'desktop') throw Object.assign(new Error('完整桌面仅在已配置的云节点运行，请选择节点 Bot'), { code: 'DESKTOP_REMOTE_REQUIRED' });
   const { api, driver } = currentApiDispatch(bot);
   return delegation.planApiDispatch(bot, api, driver, { mode: request.mode,
     ...(request.mode === 'browser' ? { screenDriverId: screens.describe().id } : {}) });
@@ -885,12 +886,12 @@ function isNodeBot(botId) { return currentState.bots.some(bot => bot.id === botI
 function dispatchRemote(bot, request = {}, ctx = {}, delegator) {
   assertExecutionOpen();
   if (!remoteExecution) throw Object.assign(new Error('执行节点尚未连接'), { code: 'REMOTE_DISCONNECTED' });
-  if (request.mode !== undefined && request.mode !== 'browser') throw Object.assign(new Error('节点 Bot 请使用浏览器派单模式'), { code: 'REMOTE_MODE_UNSUPPORTED' });
+  if (request.mode !== undefined && !['browser', 'desktop'].includes(request.mode)) throw Object.assign(new Error('节点 Bot 请使用浏览器或云桌面派单模式'), { code: 'REMOTE_MODE_UNSUPPORTED' });
   if (request.agentId || request.transport) throw Object.assign(new Error('节点任务使用节点自己的模型、内核和浏览器，暂不支持 CLI'), { code: 'REMOTE_MODE_UNSUPPORTED' });
   const attachNames = Array.isArray(request.attach) ? request.attach.slice(0, 8).map(String) : [];
   const attach = attachNames.filter(name => (bot.files || []).some(file => file.name === name));
   if (attach.length !== attachNames.length) throw Object.assign(new Error('所选任务附件不属于当前 Bot'), { code: 'BROWSER_ATTACHMENT_DENIED' });
-  const descriptor = remoteExecution.plan(bot.id);
+  const descriptor = remoteExecution.plan(bot.id, { mode: request.mode || 'browser' });
   if (request.hostId !== undefined && request.hostId !== descriptor.hostId) throw Object.assign(new Error('请求与已绑定节点不一致'), { code: 'REMOTE_TARGET_MISMATCH' });
   const task = tasksLib.newTask({ botId: bot.id, botName: bot.name, title: request.title, instruction: request.instruction,
     executorKind: 'remote', transport: 'node', agentName: '自建节点', model: descriptor.apiExecution.model,
@@ -908,10 +909,17 @@ function dispatchRemote(bot, request = {}, ctx = {}, delegator) {
   task.runId = task.id; board.enqueue(task); return tasksLib.publicTask(task);
 }
 
+function workbenchBrowserScreens(items) {
+  // The existing screen channel and renderer cache are browser-only. Desktop
+  // state uses its own IPC/cache, including when both drivers share a Bot.
+  return items.filter(item => isNodeBot(item.botId) &&
+    (!item.screenDriverId || item.screenDriverId === 'chromium-browser')).map(item => ({ ...item, remote: true }));
+}
+
 async function workbenchScreenList() {
   const local = screens.list().filter(item => !isNodeBot(item.botId));
   if (remoteExecution?.status().connected) {
-    try { return [...local, ...(await remoteExecution.screens()).filter(item => isNodeBot(item.botId)).map(item => ({ ...item, remote: true }))]; }
+    try { return [...local, ...workbenchBrowserScreens(await remoteExecution.screens())]; }
     catch (_) {}
   }
   return [...local, ...currentState.bots.filter(bot => bot.executionLocation === 'node').map(bot => ({ botId: bot.id, remote: true,
@@ -989,7 +997,7 @@ function browserToolOptions({ run, signal, actionTask, observations, touched, gu
       ...(run.parentRunId ? { parentRunId: run.parentRunId, parentTaskId: run.parentTaskId, dispatchApprovalId: run.dispatchApprovalId } : {}) },
     actionAuthority,
     afterAction: ({ signal: operationSignal }) => checkActionCompletion({ task: actionLedger.inspect(actionTask.id), screens, observations, assertScope, signal: operationSignal, trackDependency }),
-    allowedTools: selfOnly ? delegation.BROWSER_TOOLS : currentState.primaryBotId !== run.botId ? [...delegation.BROWSER_TOOLS, ...SETTINGS_TOOL_NAMES] : undefined,
+    allowedTools: selfOnly ? delegation.BROWSER_TOOLS : currentState.primaryBotId !== run.botId ? [...delegation.BROWSER_TOOLS, ...SETTINGS_TOOL_NAMES] : toolLib.TOOLS.filter(tool => !tool.name.startsWith('desktop_')).map(tool => tool.name),
     deps: { ...(!selfOnly ? settingsDependencies(run.botId, { spaceId: null }, { runId: run.id, signal, guard, approveRun: run }) : {}), ...fileDeps },
     approve: request => requestToolPermission(request, run, request.signal || signal, () => {
       guard(); toolLib.checkAbort(signal);
@@ -2693,6 +2701,9 @@ function registerIpc() {
     return { ok: true };
   });
   handle('screen:list', () => workbenchScreenList());
+  require('./src/desktop-workbench').registerDesktopWorkbench({ handle, remote: remoteExecution,
+    bot: id => desktopTools.bot(id), isRemote: isNodeBot, assertOpen: assertExecutionOpen,
+    getWindow: () => win, dialog });
   browserWorkbench = require('./src/browser-workbench').registerBrowserWorkbench({
     handle, screens, manager: screenManager, getWindow: () => win,
     bot: id => desktopTools.bot(id), isRemote: isNodeBot, remote: remoteExecution,
@@ -3515,7 +3526,7 @@ app.whenReady().then(async () => {
         if (status.connected && payload.epoch === status.epoch && payload.hostId === status.host?.id) sendWorkbench('node:execution-status', status);
       } else if (channel === 'screen:update') {
         const items = Array.isArray(payload.screens) ? payload.screens : [payload.screen || payload];
-        sendWorkbench(channel, { screens: items.filter(item => isNodeBot(item.botId)).map(item => ({ ...item, remote: true })) });
+        sendWorkbench(channel, { screens: workbenchBrowserScreens(items) });
       } else if (isNodeBot(payload.botId)) sendWorkbench(channel, payload);
     },
     onStatus: status => { remoteTaskProjection.clear(); sendWorkbench('task:snapshot', { epoch: status.epoch });

@@ -75,7 +75,7 @@ async function fixture(t, options = {}) {
     contractForMessage: () => ({}), checkActionCompletion: async () => ({ status: 'confirmed' }),
     assertScreenTarget() {}, screens: { describe: () => ({ id: 'screen' }), status: () => ({ running: false }) },
     screenRunHolds: { touch() {}, release() {} }, desktopTools: { assertScope() {}, depsFor: () => ({}) },
-    delegation: { BROWSER_TOOLS: [] }, toolLib: { checkAbort: signal => { if (signal?.aborted) throw Object.assign(new Error('aborted'), { code: 'ABORTED' }); } },
+    delegation: { BROWSER_TOOLS: [] }, toolLib: { TOOLS: require('../src/tools').TOOLS, checkAbort: signal => { if (signal?.aborted) throw Object.assign(new Error('aborted'), { code: 'ABORTED' }); } },
     sendWorkbench: (channel, payload) => outputs.push({ channel, ...payload }), requestToolPermission() {},
     notifyAttention: (...args) => notices.push(args)
   };

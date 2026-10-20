@@ -799,6 +799,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
 <link rel="stylesheet" href="openbot-board.css">
 <link rel="stylesheet" href="openbot-cloud.css">
 <link rel="stylesheet" href="openbot-browser.css">
+<link rel="stylesheet" href="openbot-desktop.css">
 </head>
 <body>
 <script>if(navigator.userAgent.indexOf('Electron')>-1){document.body.classList.add('desktop');}</script>
@@ -1234,6 +1235,7 @@ node integrations/channels/feishu.mjs run</code></pre>
 <script src="openbot-meetings.js"></script>
 <script src="../src/bot-scope.js"></script>
 <script src="openbot-browser.js"></script>
+<script src="openbot-desktop.js"></script>
 
 <script>
 (function(){
@@ -1262,6 +1264,7 @@ function modelContextOptions(bot){
       platform:local.runtime&&local.runtime.platform||local.platform,executionLocation:'local',connection:'local'}};
 }
 var bridge = window.grokbot || null;
+window.OpenBotBridge = bridge;
 if (bridge) document.getElementById('browser-demo-note').hidden = true;
 
 var state = { ownerSettingsRevision:0, settingsPreferencesRevision:0, agentWorkspaceRevision:0, bots:[], activeId:null, primaryBotId:null, hiddenBotIds:[], orgPreviousActiveId:null, configOpen:false, orgMinimal:false, botMode:'all', activeSpaceId:'', showProgress:true, showToolDetails:false, showBotInteractions:true, chatHistorySide:'left', companionMode:'natural', modalColor:COLORS[0], modalAvatar:'orbit', view:'chat', boardLayout:'grid', boardDrafts:{}, shared:{files:[],skills:[]} };
@@ -3848,7 +3851,174 @@ function screenWorkspaceHtml(active, options){
     + '</div>'
     + '<div class="screen-workspace-input"><input id="'+idPrefix+'input" placeholder="接管后可输入到浏览器屏幕"'+(running && canInput?'':' disabled')+'><button class="btn" id="'+idPrefix+'send"'+(running && canInput?'':' disabled')+'>发送</button></div>'
     + '<div class="screen-control-note" id="'+idPrefix+'note">'+(bridge ? (canAct ? (remoteScreen ? (screenHasFreshFrame(selected) ? '这是节点上的浏览器预览；输入会带着当前截图的版本校验。' : '先刷新一张带版本信息的预览，才会启用远程输入。') : '你现在可以用键盘或点击预览操作。') : (remoteScreen ? '接管后才会启用远程输入。' : '接管后才会启用输入与操作窗。')) : '浏览器演示不绑定网页，也不调用本机窗口。')+'</div>'
-    + '</section>';
+    + '</section>'
+    + (window.OpenBotDesktop && typeof window.OpenBotDesktop.html === 'function'
+      ? window.OpenBotDesktop.html({ bot: active, state: selected, surface: drawerSurface ? 'org' : 'workspace' })
+      : '');
+}
+
+function bindDesktopFocusFallback(root, bot){
+  if (!root || !bot) return;
+  var id = String(bot.id).replace(/"/g,'');
+  var card = root.querySelector('[data-ob-desktop][data-bot-id="'+id+'"]');
+  if (!card) return;
+  var toolbar = card.querySelector('.ob-desktop-toolbar');
+  if (!toolbar) return;
+  var button = card.querySelector('[data-ob-desktop-focus]');
+  if (!button){
+    button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'btn';
+    button.setAttribute('data-ob-desktop-focus','');
+    button.textContent = '放大桌面';
+    var firstApp = toolbar.querySelector('[data-ob-desktop-launch]');
+    toolbar.insertBefore(button, firstApp || null);
+  }
+  button.disabled = !card.querySelector('[data-ob-desktop-img]');
+  if (button.__obDesktopFocusBinding && typeof button.__obDesktopFocusBinding.dispose === 'function') button.__obDesktopFocusBinding.dispose();
+  var listeners = [];
+  var listen = function(node, event, handler){
+    if (!node || !node.addEventListener) return;
+    node.addEventListener(event, handler);
+    listeners.push(function(){ node.removeEventListener(event, handler); });
+  };
+  var cardFor = function(){ return root.querySelector('[data-ob-desktop][data-bot-id="'+id+'"]'); };
+  var closeModal = null;
+  var openModal = function(){
+    var current = cardFor();
+    if (!current || !current.querySelector('[data-ob-desktop-img]')) return;
+    var existing = document.querySelector('.ob-desktop-focus-modal[data-ob-desktop-focus-modal="'+id+'"]');
+    if (existing){
+      var existingClose = existing.querySelector('[data-ob-desktop-focus-close]');
+      if (existingClose) existingClose.click();
+      return;
+    }
+    var modal = document.createElement('div');
+    modal.className = 'ob-desktop-focus-modal';
+    modal.setAttribute('data-ob-desktop-focus-modal', id);
+    modal.setAttribute('role','dialog');
+    modal.setAttribute('aria-modal','true');
+    modal.setAttribute('aria-label','放大云端 Linux 桌面');
+    modal.innerHTML = '<div class="ob-desktop-focus-shell">'
+      + '<div class="ob-desktop-focus-head"><div><div class="ob-desktop-focus-title">云端 Linux 桌面</div><div class="ob-desktop-focus-subtitle">放大预览 · 关闭此视图不会关闭云桌面</div></div><div class="ob-desktop-focus-status" data-ob-desktop-focus-status></div><button class="btn" type="button" data-ob-desktop-focus-close>关闭放大</button></div>'
+      + '<div class="ob-desktop-focus-body">'
+      + '<div class="ob-desktop-focus-toolbar" data-ob-desktop-focus-toolbar><button class="btn" type="button" data-focus-forward="control"></button><button class="btn" type="button" data-focus-forward="capture">刷新预览</button><button class="btn danger" type="button" data-focus-forward="close">关闭桌面</button></div>'
+      + '<div class="ob-desktop-focus-frame" data-ob-desktop-focus-frame></div>'
+      + '<div class="ob-desktop-focus-meta" data-ob-desktop-focus-meta></div>'
+      + '<div class="ob-desktop-focus-key-row"><select data-ob-desktop-focus-key aria-label="云桌面快捷键"></select><button class="btn" type="button" data-ob-desktop-focus-send-key>发送按键</button></div>'
+      + '<div class="ob-desktop-focus-text-row"><textarea data-ob-desktop-focus-text placeholder="接管后输入 UTF-8 文本到当前应用"></textarea><button class="btn" type="button" data-ob-desktop-focus-send-text>粘贴文本</button></div>'
+      + '<div class="ob-desktop-focus-note">输入和点击仍绑定右栏当前截图版本；关闭放大视图只返回 Bot 设置。</div>'
+      + '</div></div>';
+    document.body.appendChild(modal);
+    var modalListeners = [];
+    var listenModal = function(node, event, handler){
+      if (!node || !node.addEventListener) return;
+      node.addEventListener(event, handler);
+      modalListeners.push(function(){ node.removeEventListener(event, handler); });
+    };
+    var opener = button;
+    var source = function(){ return cardFor(); };
+    var sourceImage = function(){ var c=source(); return c && c.querySelector('[data-ob-desktop-img]'); };
+    var frame = modal.querySelector('[data-ob-desktop-focus-frame]');
+    var status = modal.querySelector('[data-ob-desktop-focus-status]');
+    var meta = modal.querySelector('[data-ob-desktop-focus-meta]');
+    var key = modal.querySelector('[data-ob-desktop-focus-key]');
+    var text = modal.querySelector('[data-ob-desktop-focus-text]');
+    var focusControl = modal.querySelector('[data-focus-forward="control"]');
+    var forward = function(kind){
+      var c=source(), node=null;
+      if (!c) return;
+      if (kind === 'control') node=c.querySelector('[data-ob-desktop-control]');
+      else if (kind === 'capture') node=c.querySelector('[data-ob-desktop-capture]');
+      else if (kind === 'close') node=c.querySelector('[data-ob-desktop-close]');
+      else if (kind.indexOf('launch:') === 0) node=c.querySelector('[data-ob-desktop-launch="'+kind.slice(7)+'"]');
+      if (node && !node.disabled) node.click();
+    };
+    var sync = function(){
+      var c=source(), image=sourceImage();
+      if (!c) { if (dispose) dispose(); return; }
+      var runtime=c.querySelector('.ob-desktop-runtime');
+      var sourceMeta=c.querySelector('.ob-desktop-meta');
+      if (runtime) status.innerHTML=runtime.innerHTML;
+      if (sourceMeta) meta.innerHTML=sourceMeta.innerHTML;
+      if (image){
+        var currentImg=frame.querySelector('img');
+        if (!currentImg || currentImg.src !== image.src){
+          frame.innerHTML='';
+          currentImg=document.createElement('img');
+          currentImg.alt='云端 Linux 桌面截图';
+          currentImg.src=image.src;
+          frame.appendChild(currentImg);
+        }
+      } else if (!frame.querySelector('.ob-desktop-placeholder')) {
+        frame.innerHTML='<div class="ob-desktop-placeholder"><strong>等待桌面截图</strong>请从右栏刷新当前预览。</div>';
+      }
+      var control=c.querySelector('[data-ob-desktop-control]');
+      if (control){ focusControl.textContent=control.textContent; focusControl.disabled=control.disabled; }
+      var capture=c.querySelector('[data-ob-desktop-capture]'), close=c.querySelector('[data-ob-desktop-close]');
+      var captureButton=modal.querySelector('[data-focus-forward="capture"]'), closeButton=modal.querySelector('[data-focus-forward="close"]');
+      if (capture) captureButton.disabled=capture.disabled;
+      if (close) closeButton.disabled=close.disabled;
+      var sourceKey=c.querySelector('[data-ob-desktop-key]');
+      if (sourceKey){ if (key.options.length !== sourceKey.options.length) key.innerHTML=sourceKey.innerHTML; if (document.activeElement !== key) key.value=sourceKey.value; key.disabled=sourceKey.disabled; }
+      var sourceText=c.querySelector('[data-ob-desktop-text]');
+      if (sourceText && document.activeElement !== text) text.value=sourceText.value;
+      if (sourceText) text.disabled=sourceText.disabled;
+      var keySend=c.querySelector('[data-ob-desktop-send-key]'), textSend=c.querySelector('[data-ob-desktop-send-text]');
+      var keyButton=modal.querySelector('[data-ob-desktop-focus-send-key]'), textButton=modal.querySelector('[data-ob-desktop-focus-send-text]');
+      if (keySend) keyButton.disabled=keySend.disabled;
+      if (textSend) textButton.disabled=textSend.disabled;
+    };
+    var mapClick = function(event, buttonName, clickCount){
+      var c=source(), original=sourceImage(), enlarged=frame.querySelector('img');
+      if (!c || !original || !enlarged || original.disabled) return;
+      var from=enlarged.getBoundingClientRect(), to=original.getBoundingClientRect();
+      if (!from.width || !from.height || !to.width || !to.height) return;
+      var x=to.left+(event.clientX-from.left)*(to.width/from.width), y=to.top+(event.clientY-from.top)*(to.height/from.height);
+      var detail=typeof event.detail === 'number' ? event.detail : (clickCount || 1);
+      original.dispatchEvent(new MouseEvent(event.type || 'click',{bubbles:true,cancelable:true,clientX:x,clientY:y,button:buttonName==='right'?2:0,detail:detail}));
+    };
+    var dispose = function(){
+      if (!modal.isConnected) return;
+      if (observer) observer.disconnect();
+      if (timer) clearInterval(timer);
+      modalListeners.splice(0).forEach(function(remove){remove();});
+      document.removeEventListener('keydown', escapeClose);
+      modal.remove();
+      var restore = opener && opener.isConnected ? opener : (cardFor() && cardFor().querySelector('[data-ob-desktop-focus]'));
+      if (restore) restore.focus({preventScroll:true});
+      closeModal=null;
+    };
+    var escapeClose = function(event){ if (event.key==='Escape'){ event.preventDefault(); dispose(); } };
+    closeModal=dispose;
+    var observer = typeof MutationObserver === 'function' ? new MutationObserver(sync) : null;
+    if (observer) observer.observe(root,{childList:true,subtree:true});
+    var timer=setInterval(sync,500);
+    listenModal(modal.querySelector('[data-ob-desktop-focus-close]'),'click',dispose);
+    listenModal(modal,'click',function(event){ if (event.target===modal) dispose(); });
+    listenModal(focusControl,'click',function(){ forward('control'); });
+    listenModal(modal.querySelector('[data-focus-forward="capture"]'),'click',function(){ forward('capture'); });
+    listenModal(modal.querySelector('[data-focus-forward="close"]'),'click',function(){ forward('close'); });
+    listenModal(key,'change',function(){ var c=source(), sourceKey=c&&c.querySelector('[data-ob-desktop-key]'); if(sourceKey){sourceKey.value=key.value;sourceKey.dispatchEvent(new Event('change',{bubbles:true}));} });
+    listenModal(modal.querySelector('[data-ob-desktop-focus-send-key]'),'click',function(){ var c=source(), sourceKey=c&&c.querySelector('[data-ob-desktop-key]'), sourceSend=c&&c.querySelector('[data-ob-desktop-send-key]'); if(sourceKey&&sourceSend){sourceKey.value=key.value;sourceKey.dispatchEvent(new Event('change',{bubbles:true}));sourceSend.click();} });
+    listenModal(text,'input',function(){ var c=source(), sourceText=c&&c.querySelector('[data-ob-desktop-text]'); if(sourceText){sourceText.value=text.value;sourceText.dispatchEvent(new Event('input',{bubbles:true}));} });
+    listenModal(modal.querySelector('[data-ob-desktop-focus-send-text]'),'click',function(){ var c=source(), sourceText=c&&c.querySelector('[data-ob-desktop-text]'), sourceSend=c&&c.querySelector('[data-ob-desktop-send-text]'); if(sourceText&&sourceSend){sourceText.value=text.value;sourceText.dispatchEvent(new Event('input',{bubbles:true}));sourceSend.click();} });
+    listenModal(frame,'click',function(event){ mapClick(event,'left'); });
+    listenModal(frame,'contextmenu',function(event){ event.preventDefault(); mapClick(event,'right',1); });
+    document.addEventListener('keydown',escapeClose);
+    sync();
+    var firstFocusable=focusControl && !focusControl.disabled ? focusControl : modal.querySelector('[data-ob-desktop-focus-close]');
+    if (firstFocusable) firstFocusable.focus({preventScroll:true});
+  };
+  listen(button,'click',function(){
+    if (button.disabled) return;
+    if (window.OpenBotDesktop && typeof window.OpenBotDesktop.openFocus === 'function') {
+      window.OpenBotDesktop.openFocus({root:root,bot:bot,card:card,button:button});
+      return;
+    }
+    openModal();
+  });
+  button.__obDesktopFocusBinding={dispose:function(){ listeners.splice(0).forEach(function(remove){remove();}); }};
 }
 
 function bindScreenWorkspace(b, options){
@@ -3901,6 +4071,57 @@ function bindScreenWorkspace(b, options){
       var y = Math.round((ev.clientY - box.top) * (st.shot.height / box.height));
       screenAct(b, {type:'click', x:x, y:y}).catch(function(){});
     });
+  }
+  if (window.OpenBotDesktop && typeof window.OpenBotDesktop.bind === 'function'){
+    var desktopRerender = function(){
+      var current = p.querySelector('[data-ob-desktop][data-bot-id="'+String(b.id).replace(/"/g,'')+'"]');
+      if (!current) return;
+      var active = document.activeElement;
+      var focusSelector = '';
+      var focusStart = null;
+      var focusEnd = null;
+      var focusDirection = null;
+      if (active && current.contains(active)) {
+        if (active.hasAttribute('data-ob-desktop-text')) focusSelector = '[data-ob-desktop-text]';
+        else if (active.hasAttribute('data-ob-desktop-task')) focusSelector = '[data-ob-desktop-task]';
+        else if (active.hasAttribute('data-ob-desktop-key')) focusSelector = '[data-ob-desktop-key]';
+        if (focusSelector && typeof active.selectionStart === 'number') {
+          focusStart = active.selectionStart;
+          focusEnd = active.selectionEnd;
+          focusDirection = active.selectionDirection;
+        }
+      }
+      var holder = document.createElement('div');
+      holder.innerHTML = window.OpenBotDesktop.html({
+        bot: b,
+        state: screenFor(b.id),
+        surface: drawerSurface ? 'org' : 'workspace'
+      });
+      var next = holder.firstElementChild;
+      if (!next) return;
+      current.replaceWith(next);
+      window.OpenBotDesktop.bind(p, b, {
+        state: screenFor(b.id),
+        surface: drawerSurface ? 'org' : 'workspace',
+        rerender: desktopRerender
+      });
+      bindDesktopFocusFallback(p, b);
+      if (focusSelector) {
+        var nextFocus = next.querySelector(focusSelector);
+        if (nextFocus) {
+          try {
+            nextFocus.focus({ preventScroll:true });
+            if (focusStart !== null && typeof nextFocus.setSelectionRange === 'function') nextFocus.setSelectionRange(focusStart, focusEnd, focusDirection);
+          } catch (e) { nextFocus.focus(); }
+        }
+      }
+    };
+    window.OpenBotDesktop.bind(p, b, {
+      state: screenFor(b.id),
+      surface: drawerSurface ? 'org' : 'workspace',
+      rerender: desktopRerender
+    });
+    bindDesktopFocusFallback(p, b);
   }
 }
 
