@@ -104,6 +104,20 @@
       "licenseSha256": "3a850fa5f08101db6f40676c2786e10bd2cd5fff7b12ffdf1e0c434d4e49d90c",
       "cloudMirrorBytesMatch": true,
       "newNpmDependencies": 0
+    },
+    "boundedStaticAudit": {
+      "status": "ship",
+      "blockers": [],
+      "scope": [
+        "src/context.js",
+        "src/tasks.js",
+        "src/meeting-service.js",
+        "src/preview-connection-qr.js",
+        "scripts/android-preview-connect.mjs",
+        "renderer/phone-connect.html"
+      ],
+      "readOnly": true,
+      "note": "Implementation bytes agree with feature commit; visual review recorded separately."
     }
   },
   "measurements": {

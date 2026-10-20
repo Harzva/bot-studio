@@ -1666,3 +1666,5 @@ B2B后续澄清：同OpenBot内统一Bot服务/IPC；同Node多个客户端沿�
 第三方未修改qrcode-generator2.0.4、完整MIT许可和provenance已核SHA；cloud镜像逐字匹配，无新npm依赖，npm-package脚本镜像一致。公开脱敏回执docs/chat-compact-verification.json、用法docs/chat-compact-and-phone-qr.md；私有E保留原失败、最终退出、source对账与解码原件。README/mainline已如实区分App卸载、已验收0.10.8包和0.10.9开发源码。
 
 本轮没有构建新App、恢复旧App、重装或写用户home，也没有GitHub推送/发布/服务部署。并行quiet-controls已完成自己的源码验收，本树未合入：产品781dc323、基线/文档21be842，只窄合其CSS与文档并复审组合UI，不能整树覆盖。本轮root/Luna/QR文件所有权全部释放；后续从共享CURRENT的新native-chat-compact入口核HEAD/WIP继续，保留会议与已上线website0.1.2，Android/Hub/右栏及并行WIP不动。
+
+独立explorer最终只读审阅6个回复/二维码指定文件，结论ship、无阻断；仅静态审阅，不冒称新运行或视觉证据。实现与功能提交568bc5e一致，手机网页/非APK与尚未真机验证的边界已确认。
