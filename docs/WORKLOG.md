@@ -1815,3 +1815,15 @@ round4实际UI9/9后，独立静态审查发现真实并发阻断：旧queued写
 首组合实际包v4→v5与最终组合包v5→v6均保存、导出并真实完成analyst角色回环；累计6次实际自有模型请求（源3、独立包1、首组合1、最终1），早期未发模型失败仍1。最终请求只含自身数据分析师角色、新说明和v6，导出严格等于已保存便携定义、无本地绑定，最新run done；未重跑8bc普通聊天完整UI矩阵，继承其独立7/7并重跑129运行专项。最终两图1004×724由Luna审阅ship和隐私通过。
 
 最终包PID10586两次原生Quit后真实exit0/null，首组合4978同样正常；所有本轮临时App精确注销并可恢复回收，canonical仍不存在。最终CUA按候选路径选择时额外启动默认资料实例10608，发现后未编辑或发送，原生两次Quit且PID消失，退出码未观察；因此撤回整轮“默认home从未打开/逐字不变”描述，不盲目回滚用户资料。默认窗口图未用作交付；最终交付图仅隔离自有资料。没有主动付费模型测试、外部消息、生产安装、云/在线站或GitHub发布。完整验收与清理在私有证据final/，后续从本组合核HEAD/WIP再窄合。
+
+## APPS-COMPACT：应用卡片与连接语义（2026-10-20）
+
+从CURRENT最新native-personal-runtime-polish/8bc5354干净树创建native-apps-compact/codex/apps-compact。Luna独占应用局部CSS；explorer只读真实入口/最终范围；research只核官方资料并新增连接模型文档；root负责实际源Electron、基线与交接。不执行参考页面内的安装提示或操作真实账号。
+
+产品ecf6d174收紧卡片182→136px，58b4b2ce恢复共享指南原值、将紧凑覆盖限定软件网格，避免影响并行硬件；baseline bef025bc。保留27应用/Logo/状态、原生details、搜索/键盘及主Bot Telegram配置原路径。未新增连接器或账号平台。区分本机CLI绑定、远程MCP客户端和应用Token托管；旧研究引用另一同名agentkey.dev，本轮补辨识，不能混用。见[收尾说明](app-connections-polish.md)、[连接模型](app-connections-model.md)、[验收回执](app-connections-polish-verification.json)。
+
+最终运行0a4454d7/218，仅settings.css与ui-baseline.json变化，其余216保持；保护84/1inline仅CSS变，其余83/inline保持。实际源Electron34/34：点击、27logo、搜索/指南、网盘window-open（仅最终OS启动拦截）、主Bot路由、Jarvis/专注/无主Bot、草稿/历史/冷启/凭据不变；HTTP/敏感IPC/页面错误0，3PID正常0/null且临时资料清理。14图亮暗/1440/980/640px，Luna先6图、隔离后补3图均ship。目录8、UI35分别通过；纯样式未重跑整套核心，分组不相加。
+
+初ecf源34/34保留，不当最终证明；样式隔离及元数据后重跑精确最终源34/34。初基线34/35仅固定身份断言未同步，按新批准身份更新后35/35；失败原件保留。单次detector3条旧index标题/组织进度点warning，本轮CSS0finding；最后只恢复共享值和缩小覆盖，不重复检测。独立审计确认硬件挂载为网格同级，不匹配新增规则。
+
+保持0.10.9源码、App卸载/旧0.10.8包；未构建安装、写真实home/凭据、账号授权/外部skill、付费模型/真实消息、云/在线站/Android/Hub/右栏/GitHub操作。证据native-mainline-evidence/20261020-apps-compact。推广前核最新CURRENT，其他候选不覆盖；交接后本轮所有权释放。

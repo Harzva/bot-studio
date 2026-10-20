@@ -1,5 +1,15 @@
 # 原生 UI 与内核统一主线
 
+当前组合源码已合入应用卡片收尾3b47a6e，UI基线与最新包验收进行中。下方0ac/2c97为已验证上一组合，不能代替新包。
+
+## 已合入：应用卡片收尾
+
+已合入源码检查点（2026-10-20）：`work/native-apps-compact` / `codex/apps-compact`，继承运行收尾 `8bc5354`。应用卡片最低高度182→136px，收紧Logo、标题、说明与操作区，宽窗两列/680px以下单列，指南展开自然增高。27应用与真实入口保留；软件指南样式限定网格后代，未覆盖硬件或其他候选。见[卡片收尾](app-connections-polish.md)、[连接模型](app-connections-model.md)和[验收回执](app-connections-polish-verification.json)。
+
+最终源码 `0a4454d7ca1acc7232e48d9ee62d89ae1273d45c296a1a39c723377e68ef3ffb` /218，仅settings样式与UI来源描述改变，其余216保持；UI84/1inline，仅1项保护样式变化。实际源Electron34/34、目录8/8、UI35/35，3次正常0/null/无强杀，独立资料清理；14图与Luna两轮视觉复核接受。单次detector3项旧warning，初基线身份断言未同步的34/35失败原件保留。源码仍0.10.9，App仍卸载、最近已验包仍0.10.8，未构建安装/真实授权/付费API/部署或推GitHub。
+
+## 上一组合验收检查点
+
 最新组合已验收（2026-10-20）：`work/native-workspace-meta-profiles` / `codex/workspace-meta-profile-native`。产品 `fc75945`、审阅 UI `80dc1fc`，最终组合 `cfb2b339f6be964bf26970da7067c095b1373915` 完整保留最新 Personal Runtime 收尾 `8bc5354`；index 逐字采用该主线，空间 JS/CSS 与核心逐字保持已审实现。用法见[空间 Profile](workspace-meta-profiles.md)，最终与历史范围见[验收回执](workspace-meta-profiles-verification.json)。
 
 最终 runtime `0ac83158fc3e2788b281f1cb37791624f79ca8e40427733565b046c8266d7190` /220。完整 npm 核心970及46/48/48/8/23/55/28/44/4/129/26分组、Meta98、UI35与chat-intent7断言通过，组间有交集不累加。独立实现点击覆盖完整矩阵，最终组合包重启读取v5、保存v6、导出定义、实际分析师私聊完成，最终PID10586原生两次Quit后exit0/null；最终两图Luna ship。新组合未重做普通聊天收尾的完整点击矩阵，其8bc独立验收保留，129运行回归已重跑。

@@ -44,7 +44,7 @@
     "renderer/openbot-presence.js": "f0f50521709119f324150a6b3bf63c8b5082a16b5ef8b30db7afdca9bf739055",
     "renderer/openbot-produce-characters.js": "7e77afe54d30540b6ff272f6adb5e716ad9d911e06aa93709af85069107d6a96",
     "renderer/openbot-quiet-ui.css": "4699d73a52503bd2fe866ce7968e7ef2fb58d51087cf261015f044963f4c52e0",
-    "renderer/openbot-settings.css": "65eb1fd61f2cf31091e00231f3f5fcdd3d31d3adf9a93e442d29fe6d583516ce",
+    "renderer/openbot-settings.css": "40165fe4fb7bf4a8ed8252fbbdbdc79a45e503d9146b1f3f7373cdc2bce129f4",
     "renderer/openbot-app-catalog.js": "0fc3203d2c069df3ec16e6834724632d64112da4fd1101c9c8e9b7ab581cedb7",
     "renderer/assets/app-logos/telegram.svg": "dbd9670cac0fd64a31e3242c429a2395dc3792691c973f50d5b412d5a29b4c93",
     "renderer/assets/app-logos/weixin.svg": "a7f0c830dbc9f9f035f356edf7c2a2173f7fadb172ef126c8f279e230d64a52d",

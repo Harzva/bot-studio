@@ -34,6 +34,8 @@
 
 ## 参考选择：复用、适配与新增
 
+名称辨识：本节原参考为 `agentkey.dev` / `agentkey-dev/agentkey` 的凭据管理项目，**不同于**用户本次展示的 `console.agentkey.app` / `chainbase-labs/Agentkey`。后者的客户端安装、云 API 订阅与 Composio 应用授权托管，见[应用连接的三种模型](app-connections-model.md)；不要把两个同名产品的凭据领取或部署结论互用。
+
 - **复用**现有 Node、KeyStore 加密、原子持久化、主 Bot/执行 Bot 身份、审批/任务与应用连接页；不新增完整应用市场和独立日常控制台。
 - **参考 AgentKey**的申请、批准、撤销、审计。其官方安全说明明确：凭据领取接口会向调用 Agent 返回真实 secret；这与服务端代调用是不同能力。其仓库 MIT，生产绑定以 Cloudflare Worker/D1 为主，本轮没有复制其源码。
 - **参考 Composio**的连接标识、用户隔离、授权生命周期与服务端凭据注入。Composio Cloud 的凭据由其基础设施托管；使用自有 OAuth app 不会自动改变托管边界。官方自托管目前列为 Enterprise arrangement，不能当作可直接自由部署的 SDK 功能。
