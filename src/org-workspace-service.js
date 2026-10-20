@@ -118,7 +118,7 @@ function normalizeDocument(input) {
     result.conversations.push(item);
   }
   for (const raw of dataArray(input.runs, LIMITS.runs)) {
-    object(raw, ['id', 'runId', 'requestId', 'requestDigest', 'spaceId', 'botId', 'mode', 'conversationId', 'status', 'error', 'startedAt', 'endedAt', 'usage'],
+    object(raw, ['id', 'runId', 'requestId', 'requestDigest', 'spaceId', 'botId', 'mode', 'conversationId', 'status', 'error', 'startedAt', 'endedAt', 'usage', 'kind'],
       ['id', 'runId', 'requestId', 'requestDigest', 'spaceId', 'botId', 'mode', 'conversationId', 'status', 'error', 'startedAt', 'endedAt']);
     if (raw.id !== raw.runId || runs.has(raw.id) || requests.has(raw.requestId) ||
         !['running', ...TERMINAL].includes(raw.status) || !['group', 'private'].includes(raw.mode) ||
@@ -128,6 +128,12 @@ function normalizeDocument(input) {
     const run = { id: id(raw.id), runId: raw.id, requestId: conversationId(raw.requestId), requestDigest: raw.requestDigest,
       spaceId: id(raw.spaceId), botId: id(raw.botId), mode: raw.mode, conversationId: conversationId(raw.conversationId), status: raw.status,
       error: text(raw.error, 1000, true), startedAt: integer(raw.startedAt), endedAt: integer(raw.endedAt) };
+    if (raw.kind !== undefined) {
+      if (raw.kind !== 'human-message' || raw.mode !== 'group' || raw.status !== 'done') {
+        fail('ORG_RECOVERY_REQUIRED', '真人消息记录格式无效。');
+      }
+      run.kind = raw.kind;
+    }
     if (raw.usage !== undefined) {
       object(raw.usage, ['inputTokens', 'outputTokens', 'totalTokens', 'input_tokens', 'output_tokens', 'total_tokens']);
       run.usage = {};
@@ -142,7 +148,8 @@ function normalizeDocument(input) {
   const byRun = new Map(result.runs.map(run => [run.id, run]));
   for (const room of result.conversations) for (const message of room.messages) {
     const run = byRun.get(message.runId);
-    if (!run || run.conversationId !== room.id || (message.role === 'assistant' && message.speakerBotId !== run.botId)) {
+    if (!run || run.conversationId !== room.id || (message.role === 'assistant' &&
+        (message.speakerBotId !== run.botId || run.kind === 'human-message'))) {
       fail('ORG_RECOVERY_REQUIRED', '消息缺少本会话对应的执行记录。');
     }
   }
@@ -509,6 +516,34 @@ async function openOrgWorkspaceService({ home, getBots, getPrimaryBotId, runText
         return state();
       },
       view,
+      // Host-only owner speech. A completed message receipt is not a model run;
+      // it never enters execute(), records a Bot call or fabricates AI output.
+      postMessage(input) {
+        object(input, ['spaceId', 'botId', 'text', 'requestId'], ['spaceId', 'botId', 'text', 'requestId']);
+        ready();
+        const selected = selection({ spaceId: input.spaceId, botId: input.botId, mode: 'group' });
+        const content = text(input.text, LIMITS.input).trim(), requestId = conversationId(input.requestId);
+        const requestDigest = digest({ kind: 'human-message', spaceId: input.spaceId, botId: input.botId, text: content });
+        const prior = document.runs.find(run => run.requestId === requestId);
+        if (prior) {
+          if (prior.requestDigest !== requestDigest) fail('ORG_REQUEST_CONFLICT', '请求标识已用于另一条交办。');
+          return { runId: prior.id, duplicate: true };
+        }
+        if (document.runs.length >= LIMITS.runs) fail('ORG_LIMIT', '工作空间消息记录已达上限。');
+        const next = clone(document), runId = uid('run_'), at = Date.now();
+        let room = next.conversations.find(item => item.id === selected.descriptor.conversationId);
+        if (!room) {
+          room = { id: selected.descriptor.conversationId, spaceId: selected.space.id, mode: 'group', botId: null, messages: [] };
+          next.conversations.push(room);
+        }
+        room.messages.push({ id: uid('message_'), role: 'user', speakerBotId: null, text: content, at,
+          readerBotIds: selected.audience, runId });
+        next.runs.push({ id: runId, runId, requestId, requestDigest, kind: 'human-message',
+          spaceId: selected.space.id, botId: selected.bot.id, mode: 'group', conversationId: room.id,
+          status: 'done', error: '', startedAt: at, endedAt: at });
+        commit(next);
+        return { runId, duplicate: false };
+      },
       send(input) {
         object(input, ['spaceId', 'botId', 'mode', 'text', 'requestId'], ['spaceId', 'botId', 'mode', 'text', 'requestId']);
         ready();

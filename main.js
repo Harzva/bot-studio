@@ -38,6 +38,7 @@ const { describeSettingsApproval } = require('./src/agent-settings-approval');
 const settingsCommitContext = createSettingsCommitContext();
 const { protectRendererBotSettings, protectRendererPreferences } = require('./src/bot-settings-state');
 const { openOrgWorkspaceService } = require('./src/org-workspace-service');
+const { openTeamModeService } = require('./src/team-mode-service');
 const { openMeetingService } = require('./src/meeting-service');
 const { openMeetingScheduleService, FILE_NAME: MEETING_SCHEDULE_FILE } = require('./src/meeting-schedule-service');
 const { createMeetingScheduleExecutor } = require('./src/meeting-schedule-executor');
@@ -98,6 +99,7 @@ let executionHost = null;
 let dshHost = null;
 let orgWorkspaceServicePromise = null;
 let orgWorkspaceService = null;
+let teamModeServicePromise = null;
 let agentSettings = null;
 let agentPluginManager = null;
 const ownerSettingHandlers = new Map();
@@ -481,6 +483,16 @@ function getOrgWorkspaceService() {
     }).then(service => { orgWorkspaceService = service; return service; });
   }
   return orgWorkspaceServicePromise;
+}
+
+function getTeamModeService() {
+  assertExecutionOpen();
+  if (!teamModeServicePromise) teamModeServicePromise = openTeamModeService({
+    home: path.join(app.getPath('userData'), 'team-mode'),
+    getOrgService: getOrgWorkspaceService,
+    onChanged: () => sendWorkbench('team-mode:changed', {})
+  });
+  return teamModeServicePromise;
 }
 
 // Meetings have their own transcript and execution roots. Opening this entry
@@ -2159,7 +2171,7 @@ function registerIpc() {
     return ipcMain.handle(channel, (event, ...args) => {
     if (!win || win.isDestroyed() || event.sender !== win.webContents ||
         (event.senderFrame && event.senderFrame !== win.webContents.mainFrame)) throw new Error('拒绝非工作台窗口的请求');
-    if (profileWriteBlocked && !['app:info', 'appearance:get', 'state:load', 'config:get', 'llm:abort', 'task:cancel', 'screen:close', 'screen:status', 'screen:list', 'org-workspaces:stop'].includes(channel)) assertExecutionOpen();
+    if (profileWriteBlocked && !['app:info', 'appearance:get', 'state:load', 'config:get', 'llm:abort', 'task:cancel', 'screen:close', 'screen:status', 'screen:list', 'org-workspaces:stop', 'team-mode:task-stop'].includes(channel)) assertExecutionOpen();
     if (['llm:chat', 'llm:steer', 'llm:test', 'llm:summarize', 'agents:health-check', 'task:dispatch',
       'screen:open', 'screen:act', 'screen:describe', 'channel:bind', 'channel:probe'].includes(channel)) assertExecutionOpen();
     return handler(event, ...args);
@@ -2230,6 +2242,21 @@ function registerIpc() {
     // Stopping remains available during recovery/exit and never opens a store.
     if (!orgWorkspaceServicePromise) return { ok: true };
     return (await orgWorkspaceServicePromise).stop(input);
+  });
+
+  for (const [channel, method] of Object.entries({
+    'team-mode:state': 'state', 'team-mode:employee-save': 'saveEmployee',
+    'team-mode:task-create': 'taskCreate', 'team-mode:task-claim': 'taskClaim',
+    'team-mode:task-run': 'taskRun', 'team-mode:task-complete': 'taskComplete',
+    'team-mode:chat-send': 'chatSend', 'team-mode:post-message': 'postMessage'
+  })) handle(channel, async (_event, input) => {
+    const service = await getTeamModeService();
+    assertExecutionOpen();
+    return service[method](input);
+  });
+  handle('team-mode:task-stop', async (_event, input) => {
+    if (!teamModeServicePromise) return { ok: true };
+    return (await teamModeServicePromise).taskStop(input);
   });
 
   for (const [channel, method] of Object.entries({
@@ -3827,6 +3854,17 @@ app.on('before-quit', (event) => {
     }
     // Stop future claims and drain the current scheduled meeting first. Its
     // adapter uses the shared meeting service to stop and await its own run.
+    if (teamModeServicePromise) {
+      try { await teamModeServicePromise.then(service => service.close(), () => undefined); }
+      catch (error) {
+        shutdownStarted = false;
+        console.warn('团队接班退出清理未完成：' + error.message);
+        await dialog.showMessageBox({ type: 'error', title: 'OpenBot 暂未退出',
+          message: '团队任务尚未确认停止。', detail: '请稍后再次退出。\n' + error.message,
+          buttons: ['知道了'] });
+        return;
+      }
+    }
     if (meetingScheduleServicePromise) {
       try { await meetingScheduleServicePromise.then(service => service.close(), () => undefined); }
       catch (error) {

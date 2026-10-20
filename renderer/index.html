@@ -8,6 +8,7 @@
 <script src="openbot-i18n.js"></script>
 <link rel="stylesheet" href="openbot-agent-workspace.css">
 <link rel="stylesheet" href="openbot-org-workspaces.css">
+<link rel="stylesheet" href="openbot-team-mode.css">
 <link rel="stylesheet" href="openbot-meetings.css">
 <link rel="stylesheet" href="openbot-org-chart.css">
 <link rel="stylesheet" href="openbot-bot-dashboard.css">
@@ -1243,6 +1244,7 @@ node integrations/channels/feishu.mjs run</code></pre>
 <script src="openbot-org-chart.js"></script>
 <script src="openbot-bot-dashboard.js"></script>
 <script src="openbot-org-workspaces.js"></script>
+<script src="openbot-team-mode.js"></script>
 <script src="openbot-meetings.js"></script>
 <script src="../src/bot-scope.js"></script>
 <script src="openbot-browser.js"></script>
@@ -2744,6 +2746,7 @@ function renderHeader(){
     + '<button class="more-item" id="menu-hide-bot" role="menuitem"'+hideBotDisabled+' title="'+esc(hideBotTitle)+'">'+esc(hideBotLabel)+'</button>'
     + (state.botMode === 'space' ? '' : ("<button class=\"more-item\" id=\"btn-ctx\" role=\"menuitem\">" + tr("上下文", "Context") + "</button>"))
     + ("<button class=\"more-item\" id=\"btn-org-chart\" role=\"menuitem\">" + tr("组织架构", "Organization") + "</button>")
+    + ("<button class=\"more-item\" id=\"btn-team-mode\" role=\"menuitem\">" + tr("团队模式", "Team mode") + "</button>")
     + ("<button class=\"more-item\" id=\"btn-bot-dashboard\" role=\"menuitem\">" + tr("数据面板", "Dashboard") + "</button>")
     + ("<button class=\"more-item\" id=\"btn-meetings\" role=\"menuitem\">" + tr("会议室", "Meeting room") + "</button>")
     + (state.botMode === 'space' ? '' : '<button class="more-item" id="toggle-config" role="menuitem" aria-expanded="'+state.configOpen+'">'+(state.configOpen?tr("收起 Bot 设置", "Hide Bot settings"):tr("Bot 设置", "Bot settings"))+'</button>')
@@ -2835,6 +2838,10 @@ function renderHeader(){
   $('#btn-org-chart').addEventListener('click', function(){
     setMoreMenu(false, false);
     window.OpenBotOrgWorkspaces.open({view:'graph',opener:$('#btn-more')});
+  });
+  $('#btn-team-mode').addEventListener('click', function(){
+    setMoreMenu(false, false);
+    window.OpenBotTeamMode.open({opener:$('#btn-more')});
   });
   $('#btn-bot-dashboard').addEventListener('click', function(){
     setMoreMenu(false, false);
@@ -7557,6 +7564,12 @@ function init(){
     if(state.orgMinimal && botId!==state.primaryBotId)openOrgTaskSession(botId);
     else selectVisibleBot(botId);
     $('#chat-input').focus();
+  }});
+  window.OpenBotTeamMode.init({bridge:bridge,onOrganizationState:onInlineOrganizationState,onOpenSpaces:function(selection){
+    window.OpenBotOrgWorkspaces.refresh().then(function(){
+      window.OpenBotOrgWorkspaces.open({opener:$('#btn-more')});
+      if(selection)window.OpenBotOrgWorkspaces.select(selection);
+    }).catch(function(error){toast(error.message || tr('无法打开工作空间','Could not open Spaces'));});
   }});
   $('#task-cancel').addEventListener('click', closeTaskModal);
   $('#task-start').addEventListener('click', submitTask);
