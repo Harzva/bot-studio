@@ -43,8 +43,8 @@
     shield: '<path d="m12 3 8 3v6c0 4.5-4 7.8-8 9-4-1.2-8-4.5-8-9V6l8-3Z"/><path d="m8.5 12 2.5 2.5 4.5-5"/>',
     document: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9l-6-6Zm0 0v6h6M8 13h8M8 17h5"/>'
   };
-  function svg(name) {
-    if (name === 'openbot') return brand.svg('blue');
+  function svg(name, decorative) {
+    if (name === 'openbot') return brand.svg('blue', undefined, decorative === true);
     if (!paths[name]) return '';
     return '<svg class="ob-icon" data-ob-icon="'+name+'" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'+paths[name]+'</svg>';
   }
@@ -86,7 +86,13 @@
       }
     }
     function decorateMark(node) {
-      if (node && !node.querySelector('[data-ob-icon="openbot"]')) node.innerHTML = svg('openbot');
+      if (!node) return;
+      // Only the product identity gets the living eye detail. Empty-state hint
+      // marks remain the quiet static identity and never compete with the Bot.
+      var isProductMark = node.matches && node.matches('.brand .logo');
+      var current = node.querySelector('[data-ob-icon="openbot"]');
+      if (current && (!isProductMark || current.hasAttribute('data-ob-brand-eyes'))) return;
+      node.innerHTML = svg('openbot', isProductMark);
     }
     function render() {
       queued = false; observer.disconnect();

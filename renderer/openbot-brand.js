@@ -17,10 +17,20 @@
   function shape(variant) {
     return '<path fill="' + (colors[variant] || color) + '" fill-rule="evenodd" d="' + path + '"/>';
   }
-  function svg(variant, decorative) {
-    return '<svg xmlns="http://www.w3.org/2000/svg" class="ob-icon ob-brand-mark" data-ob-icon="openbot" viewBox="' + viewBox + '" width="1050" height="660" '
+  // Product-only motion detail. The static mark and application icon deliberately
+  // omit this group so exported artwork stays deterministic and legible.
+  function eyes(variant) {
+    var pupil = colors[variant] || color;
+    return '<g class="ob-brand-eyes" data-ob-brand-eyes="true" aria-hidden="true">'
+      + '<g class="ob-brand-eye" data-ob-brand-eye="upper"><ellipse cx="828" cy="509" rx="42" ry="29" fill="#FFFFFF" stroke="' + pupil + '" stroke-width="6"/><circle cx="828" cy="509" r="12" fill="' + pupil + '"/></g>'
+      + '<g class="ob-brand-eye" data-ob-brand-eye="lower"><ellipse cx="852" cy="726" rx="46" ry="31" fill="#FFFFFF" stroke="' + pupil + '" stroke-width="6"/><circle cx="852" cy="726" r="12" fill="' + pupil + '"/></g>'
+      + '</g>';
+  }
+  function svg(variant, decorative, withEyes) {
+    var includeEyes = withEyes === true && decorative !== false;
+    return '<svg xmlns="http://www.w3.org/2000/svg" class="ob-icon ob-brand-mark" data-ob-icon="openbot"' + (includeEyes ? ' data-ob-brand-eyes="true"' : '') + ' viewBox="' + viewBox + '" width="1050" height="660" '
       + (decorative === false ? 'role="img" aria-label="OpenBot"><title>OpenBot</title>' : 'aria-hidden="true" focusable="false">')
-      + shape(variant) + '</svg>';
+      + shape(variant) + (includeEyes ? eyes(variant) : '') + '</svg>';
   }
   function iconSvg() {
     return '<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-label="OpenBot"><title>OpenBot</title>'

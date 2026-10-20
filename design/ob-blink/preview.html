@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OpenBot OB 眨眼预览</title>
+  <link rel="stylesheet" href="../../renderer/openbot-brand-motion.css">
+  <style>
+    :root { color-scheme: light; --canvas:#f5f7fb; --panel:#fff; --quiet:#edf1f8; --ink:#1d2430; --muted:#687384; --line:#dce2ec; --blue:#075bff; }
+    * { box-sizing:border-box; }
+    html, body { margin:0; min-height:100%; }
+    body { background:var(--canvas); color:var(--ink); font:14px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",sans-serif; }
+    body.dark { color-scheme:dark; --canvas:#12151b; --panel:#1b2028; --quiet:#242b35; --ink:#f4f7fc; --muted:#a7b0bf; --line:#343d4c; }
+    main { width:min(900px,calc(100% - 32px)); margin:0 auto; padding:48px 0 64px; }
+    header { display:flex; align-items:flex-start; justify-content:space-between; gap:24px; margin-bottom:28px; }
+    h1 { margin:0; font-size:clamp(28px,5vw,44px); letter-spacing:-.04em; line-height:1.08; }
+    .lede { max-width:58ch; color:var(--muted); margin:12px 0 0; }
+    .surface { display:flex; gap:8px; flex-wrap:wrap; }
+    button { font:inherit; cursor:pointer; }
+    .surface button { min-height:34px; border:1px solid var(--line); border-radius:999px; background:var(--panel); color:var(--ink); padding:0 12px; }
+    .surface button[aria-pressed="true"] { background:var(--ink); border-color:var(--ink); color:var(--panel); }
+    .panel { border:1px solid var(--line); background:var(--panel); border-radius:16px; overflow:hidden; }
+    .panel-head { display:flex; align-items:baseline; justify-content:space-between; gap:16px; padding:18px 20px 14px; border-bottom:1px solid var(--line); }
+    .panel-head h2 { margin:0; font-size:16px; }
+    .panel-head span { color:var(--muted); font-size:12px; }
+    .live { display:grid; grid-template-columns:minmax(0,1.35fr) minmax(220px,.65fr); gap:20px; padding:20px; }
+    .live-stage { min-height:220px; display:grid; place-items:center; border-radius:12px; background:var(--quiet); }
+    .brand .logo { width:min(74%,310px); aspect-ratio:1050/660; display:flex; align-items:center; justify-content:center; }
+    .brand .logo .ob-brand-mark { width:100%; height:100%; display:block; overflow:visible; }
+    .live-copy { display:flex; flex-direction:column; justify-content:center; gap:10px; }
+    .live-copy strong { font-size:18px; letter-spacing:-.02em; }
+    .live-copy p { color:var(--muted); margin:0; }
+    .pill { display:inline-flex; align-items:center; width:max-content; min-height:28px; border:1px solid color-mix(in srgb,var(--blue) 25%,var(--line)); border-radius:999px; color:var(--blue); padding:0 10px; font-size:12px; }
+    .comparison { padding:20px; display:grid; gap:12px; }
+    .comparison-row { display:grid; grid-template-columns:68px 1fr auto; align-items:center; gap:16px; min-height:72px; padding:12px 14px; border:1px solid var(--line); border-radius:12px; }
+    .comparison-row h3 { margin:0; font-size:13px; }
+    .comparison-row p { margin:3px 0 0; color:var(--muted); font-size:12px; }
+    .static-mark { width:var(--mark-size); height:calc(var(--mark-size) * .63); display:grid; place-items:center; }
+    .static-mark .ob-brand-mark { width:100%; height:100%; display:block; overflow:visible; }
+    .static-mark.closed .ob-brand-eye, .size-mark.closed .ob-brand-eye { transform-box:fill-box; transform-origin:center; transform:scaleY(.08); }
+    .sizes { display:flex; align-items:center; gap:12px; color:var(--muted); font-size:11px; }
+    .size-swatch { display:inline-flex; align-items:center; gap:5px; color:var(--muted); }
+    .size-mark { width:var(--size); height:calc(var(--size) * .63); display:block; }
+    .size-mark .ob-brand-mark { width:100%; height:100%; display:block; overflow:visible; }
+    .note { margin:18px 20px 0; padding:12px 14px; color:var(--muted); background:var(--quiet); border-radius:10px; font-size:12px; }
+    footer { color:var(--muted); margin-top:16px; font-size:12px; }
+    @media (max-width:700px) { main { padding-top:28px; } header { display:block; } .surface { margin-top:18px; } .live { grid-template-columns:1fr; } .live-stage { min-height:180px; } }
+    @media (prefers-reduced-motion:reduce) { *,*::before,*::after { animation:none!important; transition:none!important; } }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div>
+        <h1>OB 眨眼预览</h1>
+        <p class="lede">保留现有 OpenBot 连字轮廓与品牌蓝，只让 B 的两个内腔出现很小的眼睛。轮廓不跳、不旋转；页面不可见、切到后台或系统减少动效时会暂停。</p>
+      </div>
+      <div class="surface" role="group" aria-label="预览表面">
+        <button type="button" data-surface="light" aria-pressed="true">浅色</button>
+        <button type="button" data-surface="dark" aria-pressed="false">深色</button>
+      </div>
+    </header>
+
+    <section class="panel" aria-label="实时品牌标志">
+      <div class="panel-head"><h2>实时产品标志</h2><span>仅品牌栏启用偶尔眨眼</span></div>
+      <div class="live">
+        <div class="live-stage">
+          <div class="brand"><div class="logo" aria-label="OpenBot 品牌标志"></div></div>
+        </div>
+        <div class="live-copy">
+          <span class="pill">OpenBot identity</span>
+          <strong>安静地保持存在感</strong>
+          <p>默认开眼，约数秒轻眨一次；偶尔双眨一次。静态导出不包含动效。</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" style="margin-top:20px" aria-label="开眼闭眼对照">
+      <div class="panel-head"><h2>开眼 / 闭眼对照</h2><span>同一轮廓，只有眼睛改变</span></div>
+      <div class="comparison">
+        <div class="comparison-row">
+          <div class="static-mark" style="--mark-size:56px" data-mark="open"></div>
+          <div><h3>开眼（静态默认）</h3><p>应用栏、侧边品牌栏与无脚本首屏的安全状态。</p></div>
+          <div class="sizes" aria-label="开眼尺寸"><span class="size-swatch" style="--size:32px" data-size="open-32">32</span><span class="size-swatch" style="--size:24px" data-size="open-24">24</span><span class="size-swatch" style="--size:16px" data-size="open-16">16</span></div>
+        </div>
+        <div class="comparison-row">
+          <div class="static-mark closed" style="--mark-size:56px" data-mark="closed"></div>
+          <div><h3>闭眼（一个瞬间）</h3><p>只用于短暂眨眼，不会改变品牌轮廓或布局。</p></div>
+          <div class="sizes" aria-label="闭眼尺寸"><span class="size-swatch" style="--size:32px" data-size="closed-32">32</span><span class="size-swatch" style="--size:24px" data-size="closed-24">24</span><span class="size-swatch" style="--size:16px" data-size="closed-16">16</span></div>
+        </div>
+      </div>
+    </section>
+    <p class="note">边界：这是产品标志的轻量表情层，不用于 32 Bot 角色头像、主脑状态、任务进度或权限提示；静态 Dock / ICNS 仍使用原始开眼资产。</p>
+    <footer>本页离线可打开，无网络请求、账号、第三方资产或外部字体。按系统设置测试“减少动态效果”即可验证暂停状态。</footer>
+  </main>
+  <script src="../../renderer/openbot-brand.js"></script>
+  <script src="../../renderer/openbot-brand-motion.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      var mark = window.OpenBotBrand.svg('blue', undefined, true);
+      document.querySelector('.brand .logo').innerHTML = mark;
+      document.querySelector('[data-mark="open"]').innerHTML = mark;
+      document.querySelector('[data-mark="closed"]').innerHTML = mark;
+      document.querySelectorAll('[data-size]').forEach(function (label) {
+        var sizeMark = document.createElement('span');
+        sizeMark.className = 'size-mark' + (label.dataset.size.indexOf('closed-') === 0 ? ' closed' : '');
+        sizeMark.innerHTML = mark;
+        label.insertBefore(sizeMark, label.firstChild);
+      });
+      document.querySelectorAll('[data-surface]').forEach(function (button) {
+        button.addEventListener('click', function () {
+          var dark = button.dataset.surface === 'dark';
+          document.body.classList.toggle('dark', dark);
+          document.querySelectorAll('[data-surface]').forEach(function (item) { item.setAttribute('aria-pressed', String(item === button)); });
+        });
+      });
+    }());
+  </script>
+</body>
+</html>
