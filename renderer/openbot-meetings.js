@@ -1,5 +1,23 @@
 (function (root) {
   'use strict';
+  function tr(zh,en){return root.OpenBotI18n?root.OpenBotI18n.t(zh,en):zh;}
+  // Compatibility for known system-owned unsupportedReason fields from workspace/meeting services.
+  // Unknown and custom reasons remain source data; availability checks keep the original value.
+  function reasonLabel(value){
+    var copy=[
+      ["该Bot的CLI/智能体会话尚未支持工作空间隔离，请选择API Bot。","This Bot’s CLI or agent session does not support space isolation yet. Choose an API Bot."],
+      ["远端Bot尚未接通工作空间会话。","Remote Bots do not support space conversations yet."],
+      ["会议暂不支持 CLI 或绑定智能体，请选择本机 API Bot。","Meetings do not support CLI or bound agents yet. Choose a local API Bot."],
+      ["会议暂不支持远端或节点 Bot，请选择本机 API Bot。","Meetings do not support remote or node Bots yet. Choose a local API Bot."],
+      ["会议不支持这个 Harness，请为 Bot 选择 DSH、Pi 或 legacy。","Meetings do not support this runtime. Choose DSH, Pi, or legacy for this Bot."]
+    ];
+    for(var i=0;i<copy.length;i++)if(value===copy[i][0])return tr(copy[i][0],copy[i][1]);
+    return value;
+  }
+  function countLabel(value,zh,one,many){
+    var english=typeof window==='object'&&window.OpenBotI18n&&window.OpenBotI18n.locale==='en';
+    return english?new Intl.NumberFormat('en').format(Number(value))+' '+(Number(value)===1?one:(many||one+'s')):value+zh;
+  }
 
   /*
    * The meeting room is an isolated renderer surface.  It intentionally has
@@ -91,27 +109,27 @@
   function localDateTimeToIso(value) {
     var raw = text(value).trim();
     var match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(raw);
-    if (!match) throw new Error('请选择预约日期和时间。');
+    if (!match) throw new Error(tr('请选择预约日期和时间。',"Choose a date and time."));
     var year = Number(match[1]);
     var month = Number(match[2]);
     var day = Number(match[3]);
     var hour = Number(match[4]);
     var minute = Number(match[5]);
-    if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59) throw new Error('预约时间格式无效。');
+    if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59) throw new Error(tr('预约时间格式无效。',"Invalid scheduled time format."));
     var date = new Date(year, month - 1, day, hour, minute, 0, 0);
     if (isNaN(date.getTime()) || date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day || date.getHours() !== hour || date.getMinutes() !== minute) {
-      throw new Error('预约时间在当前时区不存在，请重新选择。');
+      throw new Error(tr('预约时间在当前时区不存在，请重新选择。',"That time does not exist in this time zone. Choose another time."));
     }
-    if (date.getTime() <= Date.now()) throw new Error('预约时间必须晚于当前时间。');
+    if (date.getTime() <= Date.now()) throw new Error(tr('预约时间必须晚于当前时间。',"Scheduled time must be in the future."));
     return date.toISOString();
   }
 
   function scheduleRepeatLabel(value) {
-    return ({ once: '预约一次', weekly: '每周', monthly: '每月' })[value] || '预约一次';
+    return ({ once: tr('预约一次',"One time"), weekly: tr('每周',"Weekly"), monthly: tr('每月',"Monthly") })[value] || tr('预约一次',"One time");
   }
 
   function scheduleStatusLabel(value) {
-    return ({ active: '已预约', cancelled: '已取消', completed: '已完成' })[value] || '已预约';
+    return ({ active: tr('已预约',"Scheduled"), cancelled: tr('已取消',"Canceled"), completed: tr('已完成',"Completed") })[value] || tr('已预约',"Scheduled");
   }
 
   function scheduleStatusClass(value) {
@@ -119,7 +137,7 @@
   }
 
   function occurrenceStatusLabel(value) {
-    return ({ running: '进行中', completed: '已完成', failed: '失败', cancelled: '已取消', interrupted: '已中断', missed: '已错过' })[value] || '未知状态';
+    return ({ running: tr('进行中',"In progress"), completed: tr('已完成',"Completed"), failed: tr('失败',"Failed"), cancelled: tr('已取消',"Canceled"), interrupted: tr('已中断',"Interrupted"), missed: tr('已错过',"Missed") })[value] || tr('未知状态',"Unknown status");
   }
 
   function occurrenceStatusClass(value) {
@@ -128,7 +146,7 @@
 
   function call(name, args) {
     if (!bridge || typeof bridge[name] !== 'function') {
-      return Promise.reject(new Error('会议室服务尚未连接，请重新打开桌面版。'));
+      return Promise.reject(new Error(tr('会议室服务尚未连接，请重新打开桌面版。',"Meeting service is disconnected. Reopen the desktop app.")));
     }
     var result;
     try {
@@ -187,7 +205,7 @@
     var status = ['open', 'closing', 'closed'].indexOf(raw.status) >= 0 ? raw.status : 'closed';
     return {
       id: id(raw.id),
-      title: text(raw.title, '未命名会议'),
+      title: text(raw.title, tr('未命名会议',"Untitled meeting")),
       topic: text(raw.topic),
       participantBotIds: Array.isArray(raw.participantBotIds) ? raw.participantBotIds.map(id) : [],
       chairBotId: id(raw.chairBotId),
@@ -243,7 +261,7 @@
     var occurrences = Array.isArray(raw.occurrences) ? raw.occurrences.map(normalizeOccurrence).filter(function (item) { return item.id; }) : [];
     return {
       id: id(raw.id),
-      title: text(raw.title, '未命名预约'),
+      title: text(raw.title, tr('未命名预约',"Untitled schedule")),
       topic: text(raw.topic),
       participantBotIds: Array.isArray(raw.participantBotIds) ? raw.participantBotIds.map(id) : [],
       chairBotId: id(raw.chairBotId),
@@ -374,14 +392,14 @@
     try {
       var options = withDate ? { year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' } : { hour: '2-digit', minute: '2-digit' };
       if (timeZone) options.timeZone = timeZone;
-      return date.toLocaleString([], options);
+      return date.toLocaleString(root.OpenBotI18n ? root.OpenBotI18n.locale : 'zh-CN', options);
     } catch (_) {
       return date.toISOString();
     }
   }
 
   function statusLabel(value) {
-    return ({ open: '进行中', closing: '结束中', closed: '已归档' })[value] || '已归档';
+    return ({ open: tr('进行中',"In progress"), closing: tr('结束中',"Closing"), closed: tr('已归档',"Archived") })[value] || tr('已归档',"Archived");
   }
 
   function statusClass(value) {
@@ -389,18 +407,18 @@
   }
 
   function meetingTitle(summary) {
-    return summary ? text(summary.title, '未命名会议') : '未命名会议';
+    return summary ? text(summary.title, tr('未命名会议',"Untitled meeting")) : tr('未命名会议',"Untitled meeting");
   }
 
   function speakerName(message) {
-    if (!message || message.role === 'user') return '你';
+    if (!message || message.role === 'user') return tr('你',"You");
     var bot = botById(message.speakerBotId);
     return bot ? bot.name : (message.speakerBotId ? 'Bot ' + message.speakerBotId : 'Bot');
   }
 
   function chairName(summary) {
     var chair = botById(summary && summary.chairBotId);
-    return chair ? chair.name : '未指定主持';
+    return chair ? chair.name : tr('未指定主持',"No chair assigned");
   }
 
   function hasActiveRun() {
@@ -435,7 +453,7 @@
       var count = meetingView && Array.isArray(meetingView.runs) ? meetingView.runs.length : 0;
       round = Math.max(1, count);
     }
-    return '第 ' + Math.floor(round) + ' 轮';
+    return tr('第 ',"Round ") + Math.floor(round) + tr(' 轮',"");
   }
 
   function focusTarget(target) {
@@ -520,14 +538,14 @@
     win.setAttribute('aria-describedby', 'ob-meetings-subtitle');
     var header = el('header', 'ob-meetings-header');
     var heading = el('div', 'ob-meetings-heading');
-    var title = el('h2', 'ob-meetings-title', '会议室');
+    var title = el('h2', 'ob-meetings-title', tr('会议室',"Meetings"));
     title.id = 'ob-meetings-title';
-    var subtitle = el('p', 'ob-meetings-subtitle', '召集 Bot 讨论方案；结束后会议解散，记录和最终方案永久留档。');
+    var subtitle = el('p', 'ob-meetings-subtitle', tr('召集 Bot 讨论方案；结束后会议解散，记录和最终方案永久留档。',"Bring Bots together to discuss a plan. When the meeting ends, its transcript and final proposal remain archived."));
     subtitle.id = 'ob-meetings-subtitle';
     heading.append(title, subtitle);
     var close = button('ob-meetings-close', 'ob-meetings-close', '×');
-    close.setAttribute('aria-label', '关闭会议室');
-    close.title = '关闭';
+    close.setAttribute('aria-label', tr('关闭会议室',"Close Meetings"));
+    close.title = tr('关闭',"Close");
     header.append(heading, close);
     var status = el('p', 'ob-meetings-status');
     status.id = 'ob-meetings-status';
@@ -535,11 +553,11 @@
     status.setAttribute('aria-live', 'polite');
     var layout = el('div', 'ob-meetings-layout');
     var aside = el('aside', 'ob-meetings-index');
-    aside.setAttribute('aria-label', '会议列表');
+    aside.setAttribute('aria-label', tr('会议列表',"Meeting list"));
     var indexHead = el('div', 'ob-meetings-index-head');
-    indexHead.appendChild(el('h3', 'ob-meetings-index-title', '会议'));
-    var newButton = button('ob-meetings-new', 'ob-meetings-new', '新建');
-    newButton.setAttribute('aria-label', '新建会议');
+    indexHead.appendChild(el('h3', 'ob-meetings-index-title', tr('会议',"Meetings")));
+    var newButton = button('ob-meetings-new', 'ob-meetings-new', tr('新建',"New"));
+    newButton.setAttribute('aria-label', tr('新建会议',"New meeting"));
     indexHead.appendChild(newButton);
     var list = el('div', 'ob-meetings-list');
     list.id = 'ob-meetings-list';
@@ -592,7 +610,7 @@
         item.setAttribute('aria-current', String(summary.id === selectedMeetingId));
         var copy = el('span', 'ob-meetings-list-copy');
         copy.appendChild(el('strong', 'ob-meetings-list-name', meetingTitle(summary)));
-        var meta = [statusLabel(summary.status), summary.hasProposal ? '已有方案' : '', formatTime(summary.closedAt || summary.createdAt, false)].filter(Boolean).join(' · ');
+        var meta = [statusLabel(summary.status), summary.hasProposal ? tr('已有方案',"Proposal saved") : '', formatTime(summary.closedAt || summary.createdAt, false)].filter(Boolean).join(' · ');
         copy.appendChild(el('span', 'ob-meetings-list-meta', meta));
         item.appendChild(copy);
         item.appendChild(el('span', 'ob-meetings-list-count', String(summary.participantBotIds.length)));
@@ -601,7 +619,7 @@
       });
     }
     if (scheduleModel.schedules.length) {
-      var scheduleHeading = el('h4', 'ob-meetings-list-group', '预约');
+      var scheduleHeading = el('h4', 'ob-meetings-list-group', tr('预约',"Schedules"));
       dom.list.appendChild(scheduleHeading);
       scheduleModel.schedules.forEach(function (schedule) {
         var item = button('', 'ob-meetings-list-item ob-meetings-schedule-list-item');
@@ -619,9 +637,9 @@
         dom.list.appendChild(item);
       });
     }
-    group('进行中', openMeetings);
-    group('归档', closedMeetings);
-    if (!model.meetings.length && !scheduleModel.schedules.length) dom.list.appendChild(el('p', 'ob-meetings-list-empty', '还没有会议记录'));
+    group(tr('进行中',"In progress"), openMeetings);
+    group(tr('归档',"Archive"), closedMeetings);
+    if (!model.meetings.length && !scheduleModel.schedules.length) dom.list.appendChild(el('p', 'ob-meetings-list-empty', tr('还没有会议记录',"No meeting records yet")));
   }
 
   function scheduleParticipantBots(schedule) {
@@ -631,13 +649,13 @@
 
   function renderScheduleParticipants(schedule) {
     var section = el('section', 'ob-meetings-participant-strip ob-meetings-schedule-participants');
-    section.setAttribute('aria-label', '预约参会 Bot');
+    section.setAttribute('aria-label', tr('预约参会 Bot',"Scheduled participants"));
     scheduleParticipantBots(schedule).forEach(function (bot) {
       var person = el('div', 'ob-meetings-person' + (bot.id === schedule.chairBotId ? ' is-chair' : ''));
       person.appendChild(avatar(bot, 'mini'));
       var copy = el('span', 'ob-meetings-person-copy');
       copy.appendChild(el('strong', '', bot.name));
-      copy.appendChild(el('span', '', bot.id === schedule.chairBotId ? '主持' : '参会'));
+      copy.appendChild(el('span', '', bot.id === schedule.chairBotId ? tr('主持',"Chair") : tr('参会',"Participant")));
       person.appendChild(copy);
       section.appendChild(person);
     });
@@ -651,16 +669,16 @@
     var copy = el('div', 'ob-meetings-schedule-copy');
     copy.appendChild(el('h3', '', schedule.title));
     var next = schedule.status === 'active' ? schedule.nextAt : null;
-    var whenText = next ? formatTime(next, true, schedule.timeZone) : (schedule.status === 'active' ? '暂无下一次时间' : '没有后续预约');
+    var whenText = next ? formatTime(next, true, schedule.timeZone) : (schedule.status === 'active' ? tr('暂无下一次时间',"No next occurrence") : tr('没有后续预约',"No future occurrences"));
     copy.appendChild(el('p', '', scheduleRepeatLabel(schedule.repeat) + ' · ' + whenText));
-    copy.appendChild(el('span', 'ob-meetings-schedule-timezone', '预约时区 · ' + schedule.timeZone));
+    copy.appendChild(el('span', 'ob-meetings-schedule-timezone', tr('预约时区 · ',"Time zone · ") + schedule.timeZone));
     head.appendChild(copy);
     var actions = el('div', 'ob-meetings-meeting-actions');
     var status = el('span', 'ob-meetings-status-chip ' + scheduleStatusClass(schedule.status), scheduleStatusLabel(schedule.status));
     status.dataset.status = schedule.status;
     actions.appendChild(status);
     if (schedule.status === 'active') {
-      var cancel = button('ob-meetings-schedule-cancel', 'ob-meetings-secondary ob-meetings-schedule-cancel', '取消后续预约');
+      var cancel = button('ob-meetings-schedule-cancel', 'ob-meetings-secondary ob-meetings-schedule-cancel', tr('取消后续预约',"Cancel future occurrences"));
       cancel.disabled = busy;
       cancel.addEventListener('click', function () { cancelSchedule(schedule.id); });
       actions.appendChild(cancel);
@@ -670,31 +688,31 @@
     panel.appendChild(renderScheduleParticipants(schedule));
     var content = el('div', 'ob-meetings-schedule-content');
     if (schedule.topic) {
-      content.appendChild(el('h4', 'ob-meetings-schedule-section-title', '讨论主题'));
+      content.appendChild(el('h4', 'ob-meetings-schedule-section-title', tr('讨论主题',"Discussion topic")));
       content.appendChild(el('p', 'ob-meetings-schedule-topic', schedule.topic));
     }
-    content.appendChild(el('h4', 'ob-meetings-schedule-section-title', '运行记录'));
+    content.appendChild(el('h4', 'ob-meetings-schedule-section-title', tr('运行记录',"Run history")));
     var occurrences = el('div', 'ob-meetings-occurrences');
     if (!schedule.occurrences.length) {
-      occurrences.appendChild(el('p', 'ob-meetings-muted', '到时间后，运行记录会显示在这里。'));
+      occurrences.appendChild(el('p', 'ob-meetings-muted', tr('到时间后，运行记录会显示在这里。',"Run history appears here after the scheduled time.")));
     } else {
       schedule.occurrences.slice().reverse().forEach(function (occurrence) {
         var row = el('article', 'ob-meetings-occurrence');
         row.dataset.occurrenceId = occurrence.id;
         if (occurrence.meetingId) row.dataset.meetingId = occurrence.meetingId;
         var rowCopy = el('div', 'ob-meetings-occurrence-copy');
-        rowCopy.appendChild(el('strong', '', formatTime(occurrence.scheduledAt, true, schedule.timeZone) || '未记录时间'));
+        rowCopy.appendChild(el('strong', '', formatTime(occurrence.scheduledAt, true, schedule.timeZone) || tr('未记录时间',"Time not recorded")));
         var rowMeta = el('span', 'ob-meetings-occurrence-meta');
         rowMeta.appendChild(el('span', 'ob-meetings-occurrence-status ' + occurrenceStatusClass(occurrence.status), occurrenceStatusLabel(occurrence.status)));
-        if (occurrence.startedAt) rowMeta.appendChild(el('span', '', '开始 ' + formatTime(occurrence.startedAt, false, schedule.timeZone)));
-        if (occurrence.endedAt) rowMeta.appendChild(el('span', '', '结束 ' + formatTime(occurrence.endedAt, false, schedule.timeZone)));
+        if (occurrence.startedAt) rowMeta.appendChild(el('span', '', tr('开始 ',"Started ") + formatTime(occurrence.startedAt, false, schedule.timeZone)));
+        if (occurrence.endedAt) rowMeta.appendChild(el('span', '', tr('结束 ',"Ended ") + formatTime(occurrence.endedAt, false, schedule.timeZone)));
         rowCopy.appendChild(rowMeta);
         if (occurrence.error) rowCopy.appendChild(el('span', 'ob-meetings-occurrence-error', occurrence.error));
         row.appendChild(rowCopy);
         if (occurrence.meetingId) {
-          var link = button('', 'ob-meetings-occurrence-link', '查看会议记录');
+          var link = button('', 'ob-meetings-occurrence-link', tr('查看会议记录',"View meeting transcript"));
           link.dataset.meetingId = occurrence.meetingId;
-          link.setAttribute('aria-label', '查看 ' + (formatTime(occurrence.scheduledAt, true, schedule.timeZone) || '这次') + ' 的会议记录');
+          link.setAttribute('aria-label', tr('查看 ',"View ") + (formatTime(occurrence.scheduledAt, true, schedule.timeZone) || tr('这次',"this meeting")) + tr(' 的会议记录'," transcript"));
           link.addEventListener('click', function () { selectMeeting(occurrence.meetingId); });
           row.appendChild(link);
         }
@@ -702,7 +720,7 @@
       });
     }
     content.appendChild(occurrences);
-    content.appendChild(el('p', 'ob-meetings-schedule-note', '重复规则按预约时区计算；到时需要 OpenBot 正在运行。错过的预约不会补开；每月 31 日在没有该日期的月份跳过，夏令时不存在的本地时间跳过。'));
+    content.appendChild(el('p', 'ob-meetings-schedule-note', tr('重复规则按预约时区计算；到时需要 OpenBot 正在运行。错过的预约不会补开；每月 31 日在没有该日期的月份跳过，夏令时不存在的本地时间跳过。',"Recurrence uses the scheduled time zone. OpenBot must be running at that time. Missed meetings are skipped. Monthly meetings on the 31st skip months without that date; nonexistent local times during daylight saving changes are also skipped.")));
     if (mainError) content.appendChild(el('p', 'ob-meetings-inline-error', mainError));
     panel.appendChild(content);
     return panel;
@@ -710,9 +728,9 @@
 
   function renderEmptyHome() {
     var panel = el('section', 'ob-meetings-empty');
-    panel.appendChild(el('h3', 'ob-meetings-empty-title', '召集几个 Bot 开会'));
-    panel.appendChild(el('p', 'ob-meetings-empty-note', '选择 2–8 个可用 Bot，指定主持人，立即开始或安排时间讨论。会议结束后会保存完整记录和最终方案。'));
-    var create = button('ob-meetings-empty-create', 'ob-meetings-primary', '新建会议');
+    panel.appendChild(el('h3', 'ob-meetings-empty-title', tr('召集几个 Bot 开会',"Bring Bots together")));
+    panel.appendChild(el('p', 'ob-meetings-empty-note', tr('选择 2–8 个可用 Bot，指定主持人，立即开始或安排时间讨论。会议结束后会保存完整记录和最终方案。',"Choose 2–8 available Bots and a chair. Start now or schedule a discussion. The full transcript and final proposal are saved when the meeting ends.")));
+    var create = button('ob-meetings-empty-create', 'ob-meetings-primary', tr('新建会议',"New meeting"));
     create.addEventListener('click', function () {
       invalidateOperations();
       selectedMeetingId = '';
@@ -741,21 +759,21 @@
       var validStart = newDraft.timing === 'now' || !!newDraft.start;
       var valid = newDraft.title.trim() && newDraft.topic.trim() && newDraft.participantBotIds.length >= model.limits.minParticipants && newDraft.participantBotIds.length <= model.limits.maxParticipants && newDraft.chairBotId && validStart;
       create.disabled = !valid || busy;
-      create.textContent = newDraft.timing === 'now' ? '创建会议' : '保存预约';
+      create.textContent = newDraft.timing === 'now' ? tr('创建会议',"Create meeting") : tr('保存预约',"Save schedule");
     }
     var top = el('div', 'ob-meetings-panel-heading');
-    top.appendChild(el('h3', '', '新建会议'));
-    top.appendChild(el('p', '', '可以立即开始，也可以预约一次或重复会议；结束后讨论记录仍会保留在归档中。'));
+    top.appendChild(el('h3', '', tr('新建会议',"New meeting")));
+    top.appendChild(el('p', '', tr('可以立即开始，也可以预约一次或重复会议；结束后讨论记录仍会保留在归档中。',"Start now or schedule a one-time or recurring meeting. The discussion stays in the archive after it ends.")));
     panel.appendChild(top);
 
     var titleField = el('div', 'ob-meetings-field');
-    var titleLabel = el('label', '', '会议名称');
+    var titleLabel = el('label', '', tr('会议名称',"Meeting name"));
     titleLabel.htmlFor = 'ob-meetings-new-title';
     var titleInput = el('input');
     titleInput.id = 'ob-meetings-new-title';
     titleInput.maxLength = 120;
     titleInput.required = true;
-    titleInput.placeholder = '例如：Q4 产品方向讨论';
+    titleInput.placeholder = tr('例如：Q4 产品方向讨论',"e.g. Q4 product planning");
     titleInput.value = newDraft.title;
     titleInput.addEventListener('input', function () { newDraft.title = titleInput.value; syncSubmitAvailability(); });
     wireComposition(titleInput);
@@ -763,14 +781,14 @@
     panel.appendChild(titleField);
 
     var topicField = el('div', 'ob-meetings-field');
-    var topicLabel = el('label', '', '讨论主题');
+    var topicLabel = el('label', '', tr('讨论主题',"Discussion topic"));
     topicLabel.htmlFor = 'ob-meetings-new-topic';
     var topicInput = el('textarea');
     topicInput.id = 'ob-meetings-new-topic';
     topicInput.rows = 3;
     topicInput.maxLength = 8000;
     topicInput.required = true;
-    topicInput.placeholder = '要一起解决什么问题？';
+    topicInput.placeholder = tr('要一起解决什么问题？',"What should the group work through?");
     topicInput.value = newDraft.topic;
     topicInput.addEventListener('input', function () { newDraft.topic = topicInput.value; syncSubmitAvailability(); });
     wireComposition(topicInput);
@@ -779,11 +797,11 @@
 
     if (['now', 'once', 'weekly', 'monthly'].indexOf(newDraft.timing) < 0) newDraft.timing = 'now';
     var timingField = el('div', 'ob-meetings-field ob-meetings-timing-field');
-    var timingLabel = el('label', '', '开始时间');
+    var timingLabel = el('label', '', tr('开始时间',"Start time"));
     timingLabel.htmlFor = 'ob-meetings-new-timing';
     var timing = document.createElement('select');
     timing.id = 'ob-meetings-new-timing';
-    [['now', '立即开会'], ['once', '预约一次'], ['weekly', '每周'], ['monthly', '每月']].forEach(function (item) {
+    [['now', tr('立即开会',"Start now")], ['once', tr('预约一次',"One time")], ['weekly', tr('每周',"Weekly")], ['monthly', tr('每月',"Monthly")]].forEach(function (item) {
       var option = el('option', '', item[1]);
       option.value = item[0];
       option.selected = item[0] === newDraft.timing;
@@ -802,7 +820,7 @@
     scheduleFields.id = 'ob-meetings-new-schedule-fields';
     scheduleFields.hidden = newDraft.timing === 'now';
     var startField = el('div', 'ob-meetings-field');
-    var startLabel = el('label', '', '日期与时间');
+    var startLabel = el('label', '', tr('日期与时间',"Date and time"));
     startLabel.htmlFor = 'ob-meetings-new-start';
     var startInput = el('input');
     startInput.type = 'datetime-local';
@@ -814,7 +832,7 @@
     startInput.addEventListener('input', function () { newDraft.start = startInput.value; syncSubmitAvailability(); });
     startField.append(startLabel, startInput);
     var timezoneField = el('div', 'ob-meetings-field ob-meetings-timezone-field');
-    var timezoneLabel = el('label', '', '时区');
+    var timezoneLabel = el('label', '', tr('时区',"Time zone"));
     timezoneLabel.htmlFor = 'ob-meetings-new-timezone';
     var timezoneInput = el('input');
     timezoneInput.type = 'text';
@@ -823,15 +841,15 @@
     timezoneInput.readOnly = true;
     timezoneField.append(timezoneLabel, timezoneInput);
     scheduleFields.append(startField, timezoneField);
-    scheduleFields.appendChild(el('p', 'ob-meetings-schedule-note', '使用本地时间；到时需要 OpenBot 正在运行。错过的预约不会补开。每月 31 日在没有该日期的月份跳过，夏令时不存在的本地时间跳过。'));
+    scheduleFields.appendChild(el('p', 'ob-meetings-schedule-note', tr('使用本地时间；到时需要 OpenBot 正在运行。错过的预约不会补开。每月 31 日在没有该日期的月份跳过，夏令时不存在的本地时间跳过。',"Uses local time. OpenBot must be running at the scheduled time. Missed meetings are skipped. Monthly meetings on the 31st skip months without that date; nonexistent local times during daylight saving changes are also skipped.")));
     panel.appendChild(scheduleFields);
 
     var participantsField = el('fieldset', 'ob-meetings-field ob-meetings-participants-field');
-    participantsField.appendChild(el('legend', '', '参会 Bot'));
-    participantsField.appendChild(el('p', 'ob-meetings-field-note', '至少 ' + model.limits.minParticipants + ' 个，最多 ' + model.limits.maxParticipants + ' 个；暂不可用的 Bot 不可选择。'));
+    participantsField.appendChild(el('legend', '', tr('参会 Bot',"Participants")));
+    participantsField.appendChild(el('p', 'ob-meetings-field-note', tr('至少 ',"Minimum ") + model.limits.minParticipants + tr(' 个，最多 ',", maximum ") + model.limits.maxParticipants + tr(' 个；暂不可用的 Bot 不可选择。',". Unavailable Bots cannot be selected.")));
     var participantList = el('div', 'ob-meetings-participant-options');
     var available = model.bots.filter(function (bot) { return !bot.unsupportedReason; });
-    if (!available.length) participantList.appendChild(el('p', 'ob-meetings-muted', '当前没有可用的 Bot。'));
+    if (!available.length) participantList.appendChild(el('p', 'ob-meetings-muted', tr('当前没有可用的 Bot。',"No Bots available.")));
     model.bots.forEach(function (bot, index) {
       var label = el('label', 'ob-meetings-participant-option' + (bot.unsupportedReason ? ' is-disabled' : ''));
       var check = el('input');
@@ -855,7 +873,7 @@
       copy.appendChild(avatar(bot, 'mini'));
       var words = el('span', 'ob-meetings-participant-words');
       words.appendChild(el('strong', '', bot.name));
-      words.appendChild(el('span', '', bot.unsupportedReason ? '暂不可用 · ' + bot.unsupportedReason : (bot.model || '可参加')));
+      words.appendChild(el('span', '', bot.unsupportedReason ? tr('暂不可用 · ',"Unavailable · ") + reasonLabel(bot.unsupportedReason) : (bot.model || tr('可参加',"Available"))));
       copy.appendChild(words);
       label.append(check, copy);
       participantList.appendChild(label);
@@ -864,7 +882,7 @@
     panel.appendChild(participantsField);
 
     var chairField = el('div', 'ob-meetings-field');
-    var chairLabel = el('label', '', '主持 Bot');
+    var chairLabel = el('label', '', tr('主持 Bot',"Chair Bot"));
     chairLabel.htmlFor = 'ob-meetings-new-chair';
     var chair = document.createElement('select');
     chair.id = 'ob-meetings-new-chair';
@@ -883,9 +901,9 @@
     panel.appendChild(chairField);
 
     var actions = el('div', 'ob-meetings-form-actions');
-    var cancel = button('ob-meetings-new-cancel', 'ob-meetings-secondary', '返回会议列表');
+    var cancel = button('ob-meetings-new-cancel', 'ob-meetings-secondary', tr('返回会议列表',"Back to meetings"));
     cancel.addEventListener('click', function () { screen = 'home'; mainError = ''; render(); });
-    create = button('ob-meetings-new-submit', 'ob-meetings-primary', '创建会议');
+    create = button('ob-meetings-new-submit', 'ob-meetings-primary', tr('创建会议',"Create meeting"));
     create.type = 'submit';
     syncSubmitAvailability();
     actions.append(cancel, create);
@@ -896,13 +914,13 @@
 
   function renderParticipants(summary) {
     var section = el('section', 'ob-meetings-participant-strip');
-    section.setAttribute('aria-label', '参会 Bot');
+    section.setAttribute('aria-label', tr('参会 Bot',"Participants"));
     participantBots(summary).forEach(function (bot) {
       var person = el('div', 'ob-meetings-person' + (bot.id === summary.chairBotId ? ' is-chair' : ''));
       person.appendChild(avatar(bot, 'mini'));
       var copy = el('span', 'ob-meetings-person-copy');
       copy.appendChild(el('strong', '', bot.name));
-      copy.appendChild(el('span', '', bot.id === summary.chairBotId ? '主持' : '参会'));
+      copy.appendChild(el('span', '', bot.id === summary.chairBotId ? tr('主持',"Chair") : tr('参会',"Participant")));
       person.appendChild(copy);
       section.appendChild(person);
     });
@@ -918,13 +936,13 @@
     banner.dataset.runKind = run.kind;
     var bot = botById(run.botId || run.speakerBotId || (summary && summary.chairBotId));
     var copy = el('div', 'ob-meetings-run-copy');
-    var runLabel = run.stopping ? '正在停止' : run.kind === 'finish' ? '正在整理最终方案' : run.status === 'queued' ? '等待发言' : '正在发言';
-    var progress = run.totalSpeakers > 0 ? ' · 已完成 ' + run.completedSpeakers + '/' + run.totalSpeakers : '';
+    var runLabel = run.stopping ? tr('正在停止',"Stopping") : run.kind === 'finish' ? tr('正在整理最终方案',"Preparing final proposal") : run.status === 'queued' ? tr('等待发言',"Waiting to speak") : tr('正在发言',"Speaking");
+    var progress = run.totalSpeakers > 0 ? tr(' · 已完成 '," · Completed ") + run.completedSpeakers + '/' + run.totalSpeakers : '';
     copy.appendChild(el('strong', '', runLabel + ' · ' + nextRoundLabel(run) + progress));
-    copy.appendChild(el('span', '', bot ? bot.name + (run.stopping ? ' 正在停止' : ' 正在参与讨论') : (run.stopping ? 'Bot 正在停止' : 'Bot 正在参与讨论')));
+    copy.appendChild(el('span', '', bot ? bot.name + (run.stopping ? tr(' 正在停止'," is stopping") : tr(' 正在参与讨论'," is joining the discussion")) : (run.stopping ? tr('Bot 正在停止',"Bot is stopping") : tr('Bot 正在参与讨论',"Bot is joining the discussion"))));
     if (run.progress) copy.appendChild(el('span', '', run.progress));
     banner.appendChild(copy);
-    var stop = button('ob-meetings-stop-run', 'ob-meetings-stop', '停止这一轮');
+    var stop = button('ob-meetings-stop-run', 'ob-meetings-stop', tr('停止这一轮',"Stop this round"));
     stop.disabled = busy || !run.runId || run.stopping || summary.status === 'closed';
     stop.addEventListener('click', function () { stopRun(run.runId); });
     banner.appendChild(stop);
@@ -935,7 +953,7 @@
     var list = el('div', 'ob-meetings-messages');
     list.id = 'ob-meetings-messages';
     if (!meetingView.messages.length) {
-      list.appendChild(el('p', 'ob-meetings-chat-empty', '会议还没有发言。先告诉 Bot 你希望解决的问题。'));
+      list.appendChild(el('p', 'ob-meetings-chat-empty', tr('会议还没有发言。先告诉 Bot 你希望解决的问题。',"No messages yet. Tell the Bots what you want to resolve.")));
       return list;
     }
     meetingView.messages.forEach(function (message) {
@@ -944,7 +962,7 @@
       row.dataset.speakerBotId = message.speakerBotId;
       row.dataset.runId = message.runId;
       var bot = message.role === 'assistant' ? botById(message.speakerBotId) : null;
-      row.appendChild(bot ? avatar(bot, 'message') : el('span', 'ob-meetings-user-avatar', '你'));
+      row.appendChild(bot ? avatar(bot, 'message') : el('span', 'ob-meetings-user-avatar', tr('你',"You")));
       var body = el('div', 'ob-meetings-message-body');
       var meta = el('div', 'ob-meetings-message-meta');
       meta.appendChild(el('strong', '', speakerName(message)));
@@ -971,7 +989,7 @@
     input.id = 'ob-meetings-composer-input';
     input.rows = 1;
     input.maxLength = 8000;
-    input.placeholder = summary.status === 'closed' ? '会议已归档，不能继续发言' : '输入要讨论的问题…';
+    input.placeholder = summary.status === 'closed' ? tr('会议已归档，不能继续发言',"This meeting is archived. New messages are disabled.") : tr('输入要讨论的问题…',"Enter a topic to discuss…");
     input.disabled = summary.status !== 'open' || busy || closing || hasActiveRun();
     var draft = meetingDrafts[summary.id];
     input.value = draft === undefined ? '' : draft;
@@ -984,7 +1002,7 @@
       }
     });
     wireComposition(input);
-    var send = button('ob-meetings-send', 'ob-meetings-primary', '发送');
+    var send = button('ob-meetings-send', 'ob-meetings-primary', tr('发送',"Send"));
     send.type = 'submit';
     send.disabled = summary.status !== 'open' || busy || closing || hasActiveRun();
     composer.addEventListener('submit', function (event) {
@@ -1002,19 +1020,19 @@
     if (runBanner) section.appendChild(runBanner);
     var runError = latestFailedRunError();
     if (runError) section.appendChild(el('p', 'ob-meetings-run-error', runError));
-    section.appendChild(el('h3', '', '最终方案'));
-    section.appendChild(el('p', 'ob-meetings-panel-note', summary.status === 'closed' ? '会议已归档，下面是本次会议保存的最终方案。' : '可手动整理方案；留空时由主持 Bot 根据讨论内容总结。'));
+    section.appendChild(el('h3', '', tr('最终方案',"Final proposal")));
+    section.appendChild(el('p', 'ob-meetings-panel-note', summary.status === 'closed' ? tr('会议已归档，下面是本次会议保存的最终方案。',"This meeting is archived. Its saved final proposal is shown below.") : tr('可手动整理方案；留空时由主持 Bot 根据讨论内容总结。',"Write a proposal, or leave this blank for the chair Bot to summarize the discussion.")));
     if (summary.status === 'closed') {
       var proposal = meetingView.proposal;
       if (proposal && proposal.text) {
         section.appendChild(el('div', 'ob-meetings-proposal-readonly', proposal.text));
         var author = botById(proposal.authorBotId);
-        var source = proposal.source === 'manual' ? '人工整理' : '主持 Bot 总结';
+        var source = proposal.source === 'manual' ? tr('人工整理',"Written manually") : tr('主持 Bot 总结',"Summarized by chair Bot");
         section.appendChild(el('p', 'ob-meetings-proposal-meta', [source, author ? author.name : '', formatTime(proposal.at, true)].filter(Boolean).join(' · ')));
       } else {
-        section.appendChild(el('p', 'ob-meetings-muted', '这次会议没有保存方案文本。'));
+        section.appendChild(el('p', 'ob-meetings-muted', tr('这次会议没有保存方案文本。',"No proposal text was saved for this meeting.")));
       }
-      var exportButton = button('ob-meetings-export', 'ob-meetings-secondary', '导出会议记录 MD');
+      var exportButton = button('ob-meetings-export', 'ob-meetings-secondary', tr('导出会议记录 MD',"Export transcript as Markdown"));
       exportButton.disabled = busy;
       exportButton.addEventListener('click', exportMeeting);
       section.appendChild(el('div', 'ob-meetings-proposal-actions')).appendChild(exportButton);
@@ -1024,21 +1042,21 @@
     textarea.id = 'ob-meetings-proposal-input';
     textarea.rows = 10;
     textarea.maxLength = 128000;
-    textarea.placeholder = '整理结论、负责人或下一步行动…';
+    textarea.placeholder = tr('整理结论、负责人或下一步行动…',"Summarize decisions, owners, or next steps…");
     var draft = Object.prototype.hasOwnProperty.call(proposalDrafts, summary.id) ? proposalDrafts[summary.id] : '';
     textarea.value = draft;
     textarea.disabled = busy || closing || hasActiveRun();
     textarea.addEventListener('input', function () {
       proposalDrafts[summary.id] = textarea.value;
-      if (finish) finish.textContent = textarea.value.trim() ? '保存方案并结束' : '结束并由主持总结';
+      if (finish) finish.textContent = textarea.value.trim() ? tr('保存方案并结束',"Save proposal and end") : tr('结束并由主持总结',"End and let chair summarize");
     });
     wireComposition(textarea);
     section.appendChild(textarea);
     var actions = el('div', 'ob-meetings-proposal-actions');
-    var back = button('ob-meetings-proposal-back', 'ob-meetings-secondary', '返回讨论');
+    var back = button('ob-meetings-proposal-back', 'ob-meetings-secondary', tr('返回讨论',"Back to discussion"));
     back.disabled = busy || closing;
     back.addEventListener('click', function () { meetingTab = 'discussion'; render(); });
-    var finish = button('ob-meetings-finish', 'ob-meetings-primary', draft.trim() ? '保存方案并结束' : '结束并由主持总结');
+    var finish = button('ob-meetings-finish', 'ob-meetings-primary', draft.trim() ? tr('保存方案并结束',"Save proposal and end") : tr('结束并由主持总结',"End and let chair summarize"));
     finish.disabled = busy || closing || hasActiveRun();
     finish.addEventListener('click', function () {
       var currentDraft = textarea.value;
@@ -1063,14 +1081,14 @@
     var copy = el('div', 'ob-meetings-meeting-copy');
     copy.appendChild(el('h3', '', meetingTitle(summary)));
     if (summary.topic) copy.appendChild(el('p', '', summary.topic));
-    copy.appendChild(el('span', 'ob-meetings-meeting-meta', participantBots(summary).length + ' 个 Bot · 主持 ' + chairName(summary)));
+    copy.appendChild(el('span', 'ob-meetings-meeting-meta', countLabel(participantBots(summary).length,' 个 Bot','Bot')+tr(' · 主持 ',' · Chair: ') + chairName(summary)));
     head.appendChild(copy);
     var headActions = el('div', 'ob-meetings-meeting-actions');
     var status = el('span', 'ob-meetings-status-chip ' + statusClass(summary.status), statusLabel(summary.status));
     status.dataset.status = summary.status;
     headActions.appendChild(status);
     if (summary.status === 'open') {
-      var finish = button('ob-meetings-finish-open', 'ob-meetings-secondary', '结束会议');
+      var finish = button('ob-meetings-finish-open', 'ob-meetings-secondary', tr('结束会议',"End meeting"));
       finish.disabled = busy || closing;
       finish.addEventListener('click', function () { meetingTab = 'proposal'; render(); });
       headActions.appendChild(finish);
@@ -1079,9 +1097,9 @@
     panel.appendChild(head);
     panel.appendChild(renderParticipants(summary));
     var tabs = el('div', 'ob-meetings-tabs');
-    var discussion = button('ob-meetings-tab-discussion', '', '讨论');
+    var discussion = button('ob-meetings-tab-discussion', '', tr('讨论',"Discussion"));
     discussion.setAttribute('aria-selected', String(meetingTab === 'discussion'));
-    var proposal = button('ob-meetings-tab-proposal', '', '最终方案');
+    var proposal = button('ob-meetings-tab-proposal', '', tr('最终方案',"Final proposal"));
     proposal.setAttribute('aria-selected', String(meetingTab === 'proposal'));
     discussion.addEventListener('click', function () { meetingTab = 'discussion'; render(); });
     proposal.addEventListener('click', function () { meetingTab = 'proposal'; render(); });
@@ -1089,7 +1107,7 @@
     panel.appendChild(tabs);
     if (meetingTab === 'proposal') panel.appendChild(renderProposal(summary));
     else panel.appendChild(renderDiscussion(summary));
-    if (summary.status === 'closed') panel.appendChild(el('p', 'ob-meetings-archive-note', '已归档：会议记录可查看和导出，不能继续发言。'));
+    if (summary.status === 'closed') panel.appendChild(el('p', 'ob-meetings-archive-note', tr('已归档：会议记录可查看和导出，不能继续发言。',"Archived: view or export the transcript. New messages are disabled.")));
     dom.main.appendChild(panel);
   }
 
@@ -1112,7 +1130,7 @@
 
   function loadState(epoch, preserveStatus) {
     var read = ++stateReadSeq;
-    if (!preserveStatus) setStatus('正在读取会议记录…');
+    if (!preserveStatus) setStatus(tr('正在读取会议记录…',"Loading meeting records…"));
     return call('meetingState').then(function (value) {
       if (!open || epoch !== lifeEpoch || read !== stateReadSeq) return null;
       model = normalizeState(value);
@@ -1122,13 +1140,13 @@
         screen = 'home';
       }
       if (!selectedMeetingId && screen !== 'new' && screen !== 'schedule') screen = 'home';
-      if (statusMessage === '正在读取会议记录…') setStatus('');
+      if (statusMessage === tr('正在读取会议记录…',"Loading meeting records…")) setStatus('');
       render();
       if (selectedMeetingId) return loadMeeting(selectedMeetingId, viewEpoch);
       return model;
     }).catch(function (error) {
       if (!open || epoch !== lifeEpoch || read !== stateReadSeq) return null;
-      mainError = combinedError(text(error && error.message, '读取会议记录失败。'));
+      mainError = combinedError(text(error && error.message, tr('读取会议记录失败。',"Failed to load meeting records.")));
       setStatus(mainError, 'error');
       render();
       return null;
@@ -1138,7 +1156,7 @@
   function loadSchedules(epoch, preserveStatus) {
     if (!bridge || typeof bridge.meetingScheduleState !== 'function') return Promise.resolve(scheduleModel);
     var read = ++scheduleReadSeq;
-    if (!preserveStatus) setStatus('正在读取预约…');
+    if (!preserveStatus) setStatus(tr('正在读取预约…',"Loading schedules…"));
     return call('meetingScheduleState').then(function (value) {
       if (!open || epoch !== lifeEpoch || read !== scheduleReadSeq) return null;
       scheduleModel = normalizeScheduleState(value);
@@ -1149,12 +1167,12 @@
         selectedScheduleId = '';
         if (screen === 'schedule') screen = 'home';
       }
-      if (statusMessage === '正在读取预约…') setStatus('');
+      if (statusMessage === tr('正在读取预约…',"Loading schedules…")) setStatus('');
       render();
       return scheduleModel;
     }).catch(function (error) {
       if (!open || epoch !== lifeEpoch || read !== scheduleReadSeq) return null;
-      scheduleError = text(error && error.message, '读取预约失败。');
+      scheduleError = text(error && error.message, tr('读取预约失败。',"Failed to load schedules."));
       mainError = scheduleError;
       setStatus(mainError, 'error');
       render();
@@ -1166,7 +1184,7 @@
     var targetId = id(meetingId);
     if (!targetId) return Promise.resolve(null);
     var read = ++meetingReadSeq;
-    setStatus('正在读取会议…');
+    setStatus(tr('正在读取会议…',"Loading meeting…"));
     return call('meetingView', { meetingId: targetId }).then(function (value) {
       if (!open || epoch !== viewEpoch || targetId !== selectedMeetingId || read !== meetingReadSeq) return null;
       meetingView = normalizeMeeting(value);
@@ -1183,7 +1201,7 @@
       return meetingView;
     }).catch(function (error) {
       if (!open || epoch !== viewEpoch || targetId !== selectedMeetingId || read !== meetingReadSeq) return null;
-      mainError = combinedError(text(error && error.message, '读取会议失败。'));
+      mainError = combinedError(text(error && error.message, tr('读取会议失败。',"Failed to load meeting.")));
       setStatus(mainError, 'error');
       render();
       return null;
@@ -1220,7 +1238,7 @@
     if (busy) return;
     var participantBotIds = newDraft.participantBotIds.slice();
     if (!newDraft.title.trim() || !newDraft.topic.trim() || participantBotIds.length < model.limits.minParticipants || participantBotIds.length > model.limits.maxParticipants || participantBotIds.indexOf(newDraft.chairBotId) < 0) {
-      mainError = '请填写会议名称、讨论主题，并选择符合数量要求的参会 Bot 与主持人。';
+      mainError = tr('请填写会议名称、讨论主题，并选择符合数量要求的参会 Bot 与主持人。',"Enter a meeting name and topic, then choose the required number of participants and a chair.");
       setStatus(mainError, 'error');
       render();
       return;
@@ -1231,7 +1249,7 @@
       try {
         startsAt = localDateTimeToIso(newDraft.start);
       } catch (error) {
-        mainError = text(error && error.message, '请选择有效的预约时间。');
+        mainError = text(error && error.message, tr('请选择有效的预约时间。',"Choose a valid scheduled time."));
         setStatus(mainError, 'error');
         render();
         return;
@@ -1240,7 +1258,7 @@
     if (timing !== 'now') {
       var scheduleOperation = beginOperation('schedule-create', '', '');
       mainError = '';
-      setStatus('正在保存预约…');
+      setStatus(tr('正在保存预约…',"Saving schedule…"));
       call('meetingScheduleCreate', {
         title: newDraft.title.trim(),
         topic: newDraft.topic.trim(),
@@ -1258,13 +1276,13 @@
         meetingView = null;
         screen = selectedScheduleId ? 'schedule' : 'home';
         newDraft = { title: '', topic: '', participantBotIds: [], chairBotId: '', timing: 'now', start: '' };
-        setStatus(result && result.duplicate ? '已打开已有预约。' : '预约已创建。', 'ok');
+        setStatus(result && result.duplicate ? tr('已打开已有预约。',"Existing schedule opened.") : tr('预约已创建。',"Schedule created."), 'ok');
         render();
         loadSchedules(lifeEpoch, true);
       }).catch(function (error) {
         if (!isCurrentOperation(scheduleOperation)) return;
         endOperation(scheduleOperation);
-        mainError = text(error && error.message, '保存预约失败。');
+        mainError = text(error && error.message, tr('保存预约失败。',"Failed to save schedule."));
         setStatus(mainError, 'error');
         render();
       });
@@ -1272,7 +1290,7 @@
     }
     var operation = beginOperation('create', '');
     mainError = '';
-    setStatus('正在创建会议…');
+    setStatus(tr('正在创建会议…',"Creating meeting…"));
     call('meetingCreate', {
       title: newDraft.title.trim(),
       topic: newDraft.topic.trim(),
@@ -1288,13 +1306,13 @@
       meetingTab = 'discussion';
       newDraft = { title: '', topic: '', participantBotIds: [], chairBotId: '', timing: 'now', start: '' };
       viewEpoch += 1;
-      setStatus(result && result.duplicate ? '已打开已有会议。' : '会议已创建。', 'ok');
+      setStatus(result && result.duplicate ? tr('已打开已有会议。',"Existing meeting opened.") : tr('会议已创建。',"Meeting created."), 'ok');
       render();
       loadState(lifeEpoch, true);
     }).catch(function (error) {
       if (!isCurrentOperation(operation)) return;
       endOperation(operation);
-      mainError = text(error && error.message, '创建会议失败。');
+      mainError = text(error && error.message, tr('创建会议失败。',"Failed to create meeting."));
       setStatus(mainError, 'error');
       render();
     });
@@ -1306,17 +1324,17 @@
     if (!schedule || schedule.status !== 'active' || busy) return;
     var operation = beginOperation('schedule-cancel', '', wanted);
     mainError = '';
-    setStatus('正在取消后续预约…');
+    setStatus(tr('正在取消后续预约…',"Canceling future occurrences…"));
     render();
     call('meetingScheduleCancel', { scheduleId: wanted }).then(function () {
       if (!isCurrentOperation(operation)) return;
       endOperation(operation);
-      setStatus('已取消后续预约。', 'ok');
+      setStatus(tr('已取消后续预约。',"Future occurrences canceled."), 'ok');
       loadSchedules(lifeEpoch, true);
     }).catch(function (error) {
       if (!isCurrentOperation(operation)) return;
       endOperation(operation);
-      mainError = text(error && error.message, '取消预约失败。');
+      mainError = text(error && error.message, tr('取消预约失败。',"Failed to cancel schedule."));
       setStatus(mainError, 'error');
       render();
     });
@@ -1330,7 +1348,7 @@
     meetingDrafts[meetingId] = '';
     var operation = beginOperation('send', meetingId);
     mainError = '';
-    setStatus('正在请求 Bot 发言…');
+    setStatus(tr('正在请求 Bot 发言…',"Requesting a Bot response…"));
     render({ preserveInput: false });
     call('meetingSend', { meetingId: meetingId, text: body, requestId: requestId('send') }).then(function () {
       if (!isCurrentOperation(operation)) return;
@@ -1341,7 +1359,7 @@
       if (!isCurrentOperation(operation)) return;
       endOperation(operation);
       meetingDrafts[meetingId] = body;
-      mainError = text(error && error.message, '发送失败，会议仍可继续。');
+      mainError = text(error && error.message, tr('发送失败，会议仍可继续。',"Send failed. The meeting can continue."));
       setStatus(mainError, 'error');
       render();
     });
@@ -1351,17 +1369,17 @@
     if (!meetingView || !meetingView.meeting || !runId || busy) return;
     var meetingId = meetingView.meeting.id;
     var operation = beginOperation('stop', meetingId);
-    setStatus('正在停止这一轮…');
+    setStatus(tr('正在停止这一轮…',"Stopping this round…"));
     render();
     call('meetingStop', { meetingId: meetingId, runId: id(runId) }).then(function () {
       if (!isCurrentOperation(operation)) return;
       endOperation(operation);
-      setStatus('已请求停止。', 'ok');
+      setStatus(tr('已请求停止。',"Stop requested."), 'ok');
       loadMeeting(meetingId, viewEpoch);
     }).catch(function (error) {
       if (!isCurrentOperation(operation)) return;
       endOperation(operation);
-      mainError = text(error && error.message, '停止失败。');
+      mainError = text(error && error.message, tr('停止失败。',"Failed to stop."));
       setStatus(mainError, 'error');
       render();
     });
@@ -1374,21 +1392,21 @@
     var operation = beginOperation('finish', meetingId);
     closing = true;
     mainError = '';
-    setStatus('正在结束会议并保存方案…');
+    setStatus(tr('正在结束会议并保存方案…',"Ending meeting and saving proposal…"));
     render();
     var args = { meetingId: meetingId, requestId: requestId('finish') };
     if (proposalText) args.proposalText = proposalText;
     call('meetingFinish', args).then(function () {
       if (!isCurrentOperation(operation)) return;
       endOperation(operation);
-      setStatus('会议正在归档，等待最终方案…', 'ok');
+      setStatus(tr('会议正在归档，等待最终方案…',"Archiving meeting. Waiting for the final proposal…"), 'ok');
       loadMeeting(meetingId, viewEpoch);
       loadState(lifeEpoch, true);
     }).catch(function (error) {
       if (!isCurrentOperation(operation)) return;
       endOperation(operation);
       closing = false;
-      mainError = text(error && error.message, '结束失败，会议仍保持进行中。');
+      mainError = text(error && error.message, tr('结束失败，会议仍保持进行中。',"Failed to end meeting. It remains in progress."));
       setStatus(mainError, 'error');
       render();
     });
@@ -1397,7 +1415,7 @@
   function downloadText(filename, content) {
     var blob = new Blob([String(content || '')], { type: 'text/markdown;charset=utf-8' });
     var url = root.URL && root.URL.createObjectURL ? root.URL.createObjectURL(blob) : '';
-    if (!url) throw new Error('当前环境不支持导出文件。');
+    if (!url) throw new Error(tr('当前环境不支持导出文件。',"File export is unavailable in this environment."));
     var link = document.createElement('a');
     link.href = url;
     link.download = text(filename, 'meeting.md');
@@ -1411,18 +1429,18 @@
     if (!meetingView || !meetingView.meeting || busy) return;
     var meetingId = meetingView.meeting.id;
     var operation = beginOperation('export', meetingId);
-    setStatus('正在准备会议记录…');
+    setStatus(tr('正在准备会议记录…',"Preparing meeting transcript…"));
     render();
     call('meetingExport', { meetingId: meetingId }).then(function (result) {
       if (!isCurrentOperation(operation)) return;
       downloadText(result && result.filename, result && result.markdown);
       endOperation(operation);
-      setStatus('会议记录已导出。', 'ok');
+      setStatus(tr('会议记录已导出。',"Meeting transcript exported."), 'ok');
       render();
     }).catch(function (error) {
       if (!isCurrentOperation(operation)) return;
       endOperation(operation);
-      setStatus(text(error && error.message, '导出失败。'), 'error');
+      setStatus(text(error && error.message, tr('导出失败。',"Export failed.")), 'error');
       render();
     });
   }

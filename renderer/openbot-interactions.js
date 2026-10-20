@@ -4,9 +4,10 @@
   else root.OpenBotInteractions = factory(root.OpenBotBrain);
 })(typeof window === 'object' ? window : this, function(brain){
   'use strict';
+  function tr(zh,en){var i18n=typeof window==='object'?window.OpenBotI18n:null;return i18n?i18n.t(zh,en):zh;}
   // Display-only, rebuilt from authoritative task snapshots. No timers, task
   // dispatch, transcript writes or fallback to an assumed primary identity.
-  var LABELS = {queued:'等待执行',running:'正在执行',approval:'等待授权',paused:'已暂停'};
+  var LABELS = {queued:tr('等待执行',"Waiting to run"),running:tr('正在执行',"Running"),approval:tr('等待授权',"Awaiting approval"),paused:tr('已暂停',"Paused")};
   var ORDER = ['approval','paused','running','queued'];
   function project(input){
     input = input || {};

@@ -94,18 +94,25 @@
       if (current && (!isProductMark || current.hasAttribute('data-ob-brand-eyes'))) return;
       node.innerHTML = svg('openbot', isProductMark);
     }
+    function controlState(button, state, cues) {
+      if (!button) return false;
+      if (button.dataset.controlState) return button.dataset.controlState === state;
+      var label=button.textContent.trim();
+      // Legacy screen controls use authored labels; recognize both locales.
+      return cues.some(function(cue){return label===cue||label.indexOf(cue+' ')===0;});
+    }
     function render() {
       queued = false; observer.disconnect();
       try {
         Object.keys(mappings).forEach(function(id){ decorateButton(doc.getElementById(id), mappings[id]); });
         var panel = doc.getElementById('toggle-config');
-        decorateButton(panel, panel && panel.textContent.includes('隐藏') ? 'inspectorClose' : 'inspector');
+        decorateButton(panel, panel && (panel.getAttribute('aria-expanded')==='true'||controlState(panel,'open',['隐藏设置','收起 Bot 设置','Hide settings','Collapse Bot settings'])) ? 'inspectorClose' : 'inspector');
         var control = doc.getElementById('ws-screen-control');
-        decorateButton(control, control && control.textContent.includes('交还') ? 'play' : 'hand');
+        decorateButton(control, controlState(control,'human',['交还 Bot','Return to Bot']) ? 'play' : 'hand');
         var show = doc.getElementById('ws-screen-show');
-        decorateButton(show, show && show.textContent.includes('隐藏') ? 'minimize' : 'external');
+        decorateButton(show, controlState(show,'visible',['隐藏','隐藏屏幕','Hide','Hide screen']) ? 'minimize' : 'external');
         var toggle = doc.getElementById('ws-screen-toggle');
-        decorateButton(toggle, toggle && toggle.textContent.includes('关闭') ? 'eyeOff' : 'eye');
+        decorateButton(toggle, controlState(toggle,'running',['关闭','关闭屏幕','Close','Close screen']) ? 'eyeOff' : 'eye');
         var send = doc.getElementById('btn-send');
         decorateButton(send, send && send.classList.contains('stop') ? 'stop' : 'arrowUp');
         doc.querySelectorAll('.view-tab').forEach(function(b){ decorateButton(b, b.dataset.view === 'board' ? 'board' : b.dataset.view === 'space' ? 'folder' : 'chat'); });

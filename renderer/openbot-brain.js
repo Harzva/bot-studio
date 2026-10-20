@@ -5,17 +5,18 @@
   else root.OpenBotBrain = api;
 })(typeof window === 'object' ? window : this, function(){
   'use strict';
+  function tr(zh,en){var i18n=typeof window==='object'?window.OpenBotI18n:null;return i18n?i18n.t(zh,en):zh;}
   // An ephemeral projection of existing host records. No task, permission or
   // model output is created here; restart never replays a visual stage.
   var TERMINAL = ['done','failed','canceled','interrupted'];
   var COPY = {
-    idle:{label:'已就绪',sub:''}, planning:{label:'正在梳理任务',sub:'主脑正在处理这轮请求'},
-    dispatching:{label:'正在分配任务',sub:'正在安排执行 Bot'},
-    executing:{label:'正在执行',sub:'执行 Bot 正在处理任务'},
-    summarizing:{label:'正在汇总',sub:'主脑正在整理已读回的结果'},
-    waiting:{label:'正在等待',sub:'等待任务或结果读回'},
-    approval:{label:'等待授权',sub:'有一步需要你的确认'},
-    paused:{label:'已暂停',sub:'可在展开工作里继续'}
+    idle:{label:tr('已就绪',"Ready"),sub:''}, planning:{label:tr('正在梳理任务',"Planning task"),sub:tr('主脑正在处理这轮请求',"Main Bot is processing this request")},
+    dispatching:{label:tr('正在分配任务',"Assigning tasks"),sub:tr('正在安排执行 Bot',"Assigning execution Bots")},
+    executing:{label:tr('正在执行',"Running"),sub:tr('执行 Bot 正在处理任务',"Execution Bots are working on tasks")},
+    summarizing:{label:tr('正在汇总',"Summarizing"),sub:tr('主脑正在整理已读回的结果',"Main Bot is organizing returned results")},
+    waiting:{label:tr('正在等待',"Waiting"),sub:tr('等待任务或结果读回',"Waiting for tasks or results")},
+    approval:{label:tr('等待授权',"Awaiting approval"),sub:tr('有一步需要你的确认',"A step needs your confirmation")},
+    paused:{label:tr('已暂停',"Paused"),sub:tr('可在展开工作里继续',"Expand work details to continue")}
   };
   function active(t){ return !!t && (t.status === 'running' || t.status === 'queued'); }
   function terminal(t){ return !!t && TERMINAL.indexOf(t.status) >= 0; }
@@ -90,11 +91,11 @@
     var workers = Object.keys(byBot).map(function(id){
       var list = byBot[id], bot = (input.bots || []).filter(function(b){ return b.id === id; })[0];
       list.sort(function(a,b){ return order.indexOf(status(a)) - order.indexOf(status(b)) || (b.endedAt || b.createdAt || 0) - (a.endedAt || a.createdAt || 0); });
-      return {botId:id,name:bot && bot.name || list[0].botName || '执行 Bot',avatar:bot && bot.avatar || 'orbit',color:bot && bot.color || '',status:status(list[0]),taskCount:list.length};
+      return {botId:id,name:bot && bot.name || list[0].botName || tr('执行 Bot',"Execution Bot"),avatar:bot && bot.avatar || 'orbit',color:bot && bot.color || '',status:status(list[0]),taskCount:list.length};
     }).sort(function(a,b){ return order.indexOf(a.status)-order.indexOf(b.status) || a.botId.localeCompare(b.botId); });
     var copy = COPY[stage], sub = copy.sub;
-    if (stage === 'executing') sub = counts.running ? counts.running+' 项正在执行'+(counts.approval ? ' · '+counts.approval+' 项待批准' : counts.paused ? ' · '+counts.paused+' 项已暂停' : '') : '主脑正在执行本轮操作';
-    if (stage === 'summarizing' && (counts.failed || counts.canceled || counts.interrupted)) sub = '正在整理结果与未完成事项';
+    if (stage === 'executing') sub = counts.running ? counts.running+tr(' 项正在执行'," running")+(counts.approval ? ' · '+counts.approval+tr(' 项待批准'," awaiting approval") : counts.paused ? ' · '+counts.paused+tr(' 项已暂停'," paused") : '') : tr('主脑正在执行本轮操作',"Main Bot is carrying out this request");
+    if (stage === 'summarizing' && (counts.failed || counts.canceled || counts.interrupted)) sub = tr('正在整理结果与未完成事项',"Organizing results and unfinished work");
     return {state:stage,botId:primary,label:copy.label,sub:sub,workers:workers,counts:counts};
   }
   return {summarize:summarize,advance:advance,active:active,child:child,relevant:relevant,runId:runId,matchesApproval:matchesApproval,runActive:runActive};

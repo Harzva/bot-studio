@@ -5,8 +5,9 @@
   if (root) root.OpenBotHistoryMedia = api;
 })(typeof window === 'object' ? window : null, function () {
   'use strict';
+  function tr(zh,en){var i18n=typeof window==='object'?window.OpenBotI18n:null;return i18n?i18n.t(zh,en):zh;}
   var order = ['video', 'image', 'audio'];
-  var labels = { text: '文字', video: '视频', image: '图片', audio: '音频' };
+  var labels = { text: tr('文字',"Text"), video: tr('视频',"Video"), image: tr('图片',"Image"), audio: tr('音频',"Audio") };
   // Matches the media formats the existing file viewer recognizes. No prose,
   // URL fetching, or file contents are used to infer a navigation category.
   var extensions = {

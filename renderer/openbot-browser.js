@@ -12,6 +12,7 @@
   else root.OpenBotBrowser = factory(root, false);
 }(typeof window !== 'undefined' ? window : this, function (root, isModule) {
   'use strict';
+  function tr(zh,en){return root&&root.OpenBotI18n?root.OpenBotI18n.t(zh,en):zh;}
 
   var hasDocument = !isModule && root && root.document;
 
@@ -51,7 +52,7 @@
       if (!id) id = 'tab-' + index;
       return {
         id: id,
-        title: firstString(tab.title, tab.name, tab.url) || '新标签页',
+        title: firstString(tab.title, tab.name, tab.url) || tr('新标签页',"New tab"),
         url: firstString(tab.url, tab.href),
         active: tab.active === true || tab.selected === true
       };
@@ -66,7 +67,7 @@
       if (!artifactId) artifactId = 'artifact-' + index;
       return {
         artifactId: artifactId,
-        name: firstString(file.name, file.filename, file.title) || '浏览器文件',
+        name: firstString(file.name, file.filename, file.title) || tr('浏览器文件',"Browser files"),
         kind: firstString(file.kind, file.mimeType, file.type),
         direction: firstString(file.direction),
         status: firstString(file.status),
@@ -185,14 +186,14 @@
 
   function normalizeAddress(value) {
     var text = asString(value).trim();
-    if (!text) return { ok:false, message:'先输入网页地址' };
+    if (!text) return { ok:false, message:tr('先输入网页地址',"Enter a web address first") };
     if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) text = 'https://' + text;
     try {
       var url = new URL(text);
-      if (url.protocol !== 'http:' && url.protocol !== 'https:') return { ok:false, message:'只支持 http 或 https 地址' };
+      if (url.protocol !== 'http:' && url.protocol !== 'https:') return { ok:false, message:tr('只支持 http 或 https 地址',"Only HTTP and HTTPS addresses are supported") };
       return { ok:true, url:url.href };
     } catch (_) {
-      return { ok:false, message:'网页地址格式不正确' };
+      return { ok:false, message:tr('网页地址格式不正确',"Invalid web address") };
     }
   }
 
@@ -210,36 +211,36 @@
     var state = normalizeState(options.state, { botId:bot.id, owner:'agent', running:false, executionLocation:bot.executionLocation, remote:bot.executionLocation === 'node' });
     var firstTab = state.tabs[0];
     var url = state.url || (firstTab && firstTab.url) || '';
-    return '<section class="ob-browser-workbench" data-openbot-browser data-bot-id="' + esc(bot.id || state.botId) + '" aria-label="内置浏览器" aria-busy="false">'
+    return '<section class="ob-browser-workbench" data-openbot-browser data-bot-id="' + esc(bot.id || state.botId) + tr('" aria-label="内置浏览器" aria-busy="false">',"\" aria-label=\"Browser\" aria-busy=\"false\">")
       + '<div class="ob-browser-head">'
-      +   '<div class="ob-browser-heading"><div class="ob-browser-title">内置浏览器</div><div class="ob-browser-subtitle" data-browser-subtitle>每个 Bot 使用自己的浏览器会话；网页任务优先在这里执行</div></div>'
-      +   '<div class="ob-browser-runtime"><span class="ob-browser-runtime-mark" data-browser-runtime-mark></span><span data-browser-runtime-label>本机</span><span aria-hidden="true">·</span><span data-browser-state-label>Bot 控制</span></div>'
+      +   tr('<div class="ob-browser-heading"><div class="ob-browser-title">内置浏览器</div><div class="ob-browser-subtitle" data-browser-subtitle>每个 Bot 使用自己的浏览器会话；网页任务优先在这里执行</div></div>',"<div class=\"ob-browser-heading\"><div class=\"ob-browser-title\">Browser</div><div class=\"ob-browser-subtitle\" data-browser-subtitle>Each Bot has its own browser session. Web tasks run here first.</div></div>")
+      +   tr('<div class="ob-browser-runtime"><span class="ob-browser-runtime-mark" data-browser-runtime-mark></span><span data-browser-runtime-label>本机</span><span aria-hidden="true">·</span><span data-browser-state-label>Bot 控制</span></div>',"<div class=\"ob-browser-runtime\"><span class=\"ob-browser-runtime-mark\" data-browser-runtime-mark></span><span data-browser-runtime-label>Local</span><span aria-hidden=\"true\">·</span><span data-browser-state-label>Bot control</span></div>")
       + '</div>'
-      + '<div class="ob-browser-toolbar" role="toolbar" aria-label="浏览器导航">'
-      +   '<button type="button" class="ob-browser-icon-button" data-browser-command="back" aria-label="后退" title="后退">' + icon('back') + '</button>'
-      +   '<button type="button" class="ob-browser-icon-button" data-browser-command="forward" aria-label="前进" title="前进">' + icon('forward') + '</button>'
-      +   '<input class="ob-browser-address" data-browser-address aria-label="网页地址" autocomplete="url" spellcheck="false" placeholder="输入网页地址，按 Enter 打开" value="' + esc(url) + '">'
-      +   '<button type="button" class="ob-browser-icon-button" data-browser-command="reload" aria-label="重新载入" title="重新载入">' + icon('reload') + '</button>'
-      +   '<button type="button" class="ob-browser-action" data-browser-upload>' + icon('upload') + '<span>上传</span></button>'
+      + tr('<div class="ob-browser-toolbar" role="toolbar" aria-label="浏览器导航">',"<div class=\"ob-browser-toolbar\" role=\"toolbar\" aria-label=\"Browser navigation\">")
+      +   tr('<button type="button" class="ob-browser-icon-button" data-browser-command="back" aria-label="后退" title="后退">',"<button type=\"button\" class=\"ob-browser-icon-button\" data-browser-command=\"back\" aria-label=\"Back\" title=\"Back\">") + icon('back') + '</button>'
+      +   tr('<button type="button" class="ob-browser-icon-button" data-browser-command="forward" aria-label="前进" title="前进">',"<button type=\"button\" class=\"ob-browser-icon-button\" data-browser-command=\"forward\" aria-label=\"Forward\" title=\"Forward\">") + icon('forward') + '</button>'
+      +   tr('<input class="ob-browser-address" data-browser-address aria-label="网页地址" autocomplete="url" spellcheck="false" placeholder="输入网页地址，按 Enter 打开" value="',"<input class=\"ob-browser-address\" data-browser-address aria-label=\"Web address\" autocomplete=\"url\" spellcheck=\"false\" placeholder=\"Enter a web address and press Enter\" value=\"") + esc(url) + '">'
+      +   tr('<button type="button" class="ob-browser-icon-button" data-browser-command="reload" aria-label="重新载入" title="重新载入">',"<button type=\"button\" class=\"ob-browser-icon-button\" data-browser-command=\"reload\" aria-label=\"Reload\" title=\"Reload\">") + icon('reload') + '</button>'
+      +   '<button type="button" class="ob-browser-action" data-browser-upload>' + icon('upload') + tr('<span>上传</span></button>',"<span>Upload</span></button>")
       + '</div>'
-      + '<div class="ob-browser-tabs" data-browser-tabs role="tablist" aria-label="浏览器标签页"></div>'
+      + tr('<div class="ob-browser-tabs" data-browser-tabs role="tablist" aria-label="浏览器标签页"></div>',"<div class=\"ob-browser-tabs\" data-browser-tabs role=\"tablist\" aria-label=\"Browser tabs\"></div>")
       + '<div class="ob-browser-stage" data-browser-stage>'
-      +   '<div class="ob-browser-preview" data-browser-preview data-readonly="true"><div class="ob-browser-preview-image" data-browser-preview-image role="img" aria-label="浏览器只读预览" hidden></div><div class="ob-browser-empty" data-browser-empty><strong>还没有浏览器会话</strong><span data-browser-empty-copy>输入地址后，Bot 会在自己的隔离浏览器里打开网页。</span></div><span class="ob-browser-preview-note" data-browser-preview-note hidden>Bot 控制 · 只读预览</span></div>'
-      +   '<div class="ob-browser-embed-host" data-browser-embed-host hidden aria-label="人工接管后的浏览器页面"></div>'
-      +   '<div class="ob-browser-dialog" data-browser-dialog hidden><div class="ob-browser-dialog-copy"><strong>网页需要确认</strong><span data-browser-dialog-message></span></div><div class="ob-browser-dialog-actions"><button type="button" class="ob-browser-action" data-browser-dialog-reject>取消</button><button type="button" class="ob-browser-action primary" data-browser-dialog-accept>允许</button></div></div>'
+      +   tr('<div class="ob-browser-preview" data-browser-preview data-readonly="true"><div class="ob-browser-preview-image" data-browser-preview-image role="img" aria-label="浏览器只读预览" hidden></div><div class="ob-browser-empty" data-browser-empty><strong>还没有浏览器会话</strong><span data-browser-empty-copy>输入地址后，Bot 会在自己的隔离浏览器里打开网页。</span></div><span class="ob-browser-preview-note" data-browser-preview-note hidden>Bot 控制 · 只读预览</span></div>',"<div class=\"ob-browser-preview\" data-browser-preview data-readonly=\"true\"><div class=\"ob-browser-preview-image\" data-browser-preview-image role=\"img\" aria-label=\"Read-only browser preview\" hidden></div><div class=\"ob-browser-empty\" data-browser-empty><strong>No browser session yet</strong><span data-browser-empty-copy>Enter an address to open a page in this Bot's isolated browser.</span></div><span class=\"ob-browser-preview-note\" data-browser-preview-note hidden>Bot control · Read-only preview</span></div>")
+      +   tr('<div class="ob-browser-embed-host" data-browser-embed-host hidden aria-label="人工接管后的浏览器页面"></div>',"<div class=\"ob-browser-embed-host\" data-browser-embed-host hidden aria-label=\"Browser page under your control\"></div>")
+      +   tr('<div class="ob-browser-dialog" data-browser-dialog hidden><div class="ob-browser-dialog-copy"><strong>网页需要确认</strong><span data-browser-dialog-message></span></div><div class="ob-browser-dialog-actions"><button type="button" class="ob-browser-action" data-browser-dialog-reject>取消</button><button type="button" class="ob-browser-action primary" data-browser-dialog-accept>允许</button></div></div>',"<div class=\"ob-browser-dialog\" data-browser-dialog hidden><div class=\"ob-browser-dialog-copy\"><strong>Page confirmation required</strong><span data-browser-dialog-message></span></div><div class=\"ob-browser-dialog-actions\"><button type=\"button\" class=\"ob-browser-action\" data-browser-dialog-reject>Cancel</button><button type=\"button\" class=\"ob-browser-action primary\" data-browser-dialog-accept>Allow</button></div></div>")
       + '</div>'
       + '<div class="ob-browser-foot">'
-      +   '<div class="ob-browser-foot-note" data-browser-foot-note>网页任务由 Bot 执行；你可以随时接管同一浏览器会话。</div>'
+      +   tr('<div class="ob-browser-foot-note" data-browser-foot-note>网页任务由 Bot 执行；你可以随时接管同一浏览器会话。</div>',"<div class=\"ob-browser-foot-note\" data-browser-foot-note>Bots handle web tasks. You can take over the same browser session at any time.</div>")
       +   '<div class="ob-browser-error" data-browser-error hidden role="status" aria-live="polite"></div>'
-      +   '<div class="ob-browser-remote-input" data-browser-remote-input hidden><input type="text" data-browser-remote-field aria-label="发送到远程浏览器" placeholder="接管后输入到远程浏览器"><button type="button" class="ob-browser-action" data-browser-remote-send>发送</button></div>'
+      +   tr('<div class="ob-browser-remote-input" data-browser-remote-input hidden><input type="text" data-browser-remote-field aria-label="发送到远程浏览器" placeholder="接管后输入到远程浏览器"><button type="button" class="ob-browser-action" data-browser-remote-send>发送</button></div>',"<div class=\"ob-browser-remote-input\" data-browser-remote-input hidden><input type=\"text\" data-browser-remote-field aria-label=\"Send to remote browser\" placeholder=\"Take over to type in the remote browser\"><button type=\"button\" class=\"ob-browser-action\" data-browser-remote-send>Send</button></div>")
       +   '<div class="ob-browser-controls">'
-      +     '<button type="button" class="ob-browser-action" data-browser-watch>刷新预览</button>'
-      +     '<button type="button" class="ob-browser-action primary" data-browser-takeover>接管浏览器</button>'
-      +     '<button type="button" class="ob-browser-action" data-browser-return hidden>交还 Bot</button>'
-      +     '<button type="button" class="ob-browser-action ob-browser-fallback" data-browser-fallback hidden>浏览器画面操作</button>'
+      +     tr('<button type="button" class="ob-browser-action" data-browser-watch>刷新预览</button>',"<button type=\"button\" class=\"ob-browser-action\" data-browser-watch>Refresh preview</button>")
+      +     tr('<button type="button" class="ob-browser-action primary" data-browser-takeover>接管浏览器</button>',"<button type=\"button\" class=\"ob-browser-action primary\" data-browser-takeover>Take over browser</button>")
+      +     tr('<button type="button" class="ob-browser-action" data-browser-return hidden>交还 Bot</button>',"<button type=\"button\" class=\"ob-browser-action\" data-browser-return hidden>Return to Bot</button>")
+      +     tr('<button type="button" class="ob-browser-action ob-browser-fallback" data-browser-fallback hidden>浏览器画面操作</button>',"<button type=\"button\" class=\"ob-browser-action ob-browser-fallback\" data-browser-fallback hidden>Browser screen controls</button>")
       +   '</div>'
       + '</div>'
-      + '<div class="ob-browser-files" data-browser-files><div class="ob-browser-files-head"><span class="ob-browser-files-title">浏览器文件</span><span class="ob-browser-files-count" data-browser-files-count></span></div><div class="ob-browser-file-list" data-browser-file-list></div></div>'
+      + tr('<div class="ob-browser-files" data-browser-files><div class="ob-browser-files-head"><span class="ob-browser-files-title">浏览器文件</span><span class="ob-browser-files-count" data-browser-files-count></span></div><div class="ob-browser-file-list" data-browser-file-list></div></div>',"<div class=\"ob-browser-files\" data-browser-files><div class=\"ob-browser-files-head\"><span class=\"ob-browser-files-title\">Browser files</span><span class=\"ob-browser-files-count\" data-browser-files-count></span></div><div class=\"ob-browser-file-list\" data-browser-file-list></div></div>")
       + '</section>';
   }
 
@@ -300,12 +301,12 @@
     function getCommandApi() { return bridge && typeof bridge.browserCommand === 'function' ? bridge.browserCommand : null; }
     function errorMessage(value, fallback) {
       var code = firstString(value && value.code, value && value.errorCode);
-      if (code === 'BROWSER_DOM_UNAVAILABLE' || code === 'NODE_BROWSER_UPGRADE_REQUIRED') return '当前节点未提供新版浏览器能力，请升级节点';
-      return firstString(value && value.message, value && value.error, value) || fallback || '浏览器操作没有完成';
+      if (code === 'BROWSER_DOM_UNAVAILABLE' || code === 'NODE_BROWSER_UPGRADE_REQUIRED') return tr('当前节点未提供新版浏览器能力，请升级节点',"This node does not support the new browser features. Upgrade the node.");
+      return firstString(value && value.message, value && value.error, value) || fallback || tr('浏览器操作没有完成',"Browser operation did not complete");
     }
     function callCommand(command) {
       var api = getCommandApi();
-      if (!api) return Promise.reject(new Error('当前桌面版还没有内置浏览器接口'));
+      if (!api) return Promise.reject(new Error(tr('当前桌面版还没有内置浏览器接口',"This desktop version does not provide the browser API")));
       try { return Promise.resolve(api.call(bridge, botId, command, targetOptions())); }
       catch (e) { return Promise.reject(e); }
     }
@@ -313,13 +314,13 @@
       return targetOptionsForState(state);
     }
     function callLegacy(name, args) {
-      if (!bridge || typeof bridge[name] !== 'function') return Promise.reject(new Error('当前桌面版还没有 ' + name + ' 接口'));
+      if (!bridge || typeof bridge[name] !== 'function') return Promise.reject(new Error(tr('当前桌面版还没有 ',"This desktop version does not provide the ") + name + tr(' 接口'," API")));
       try { return Promise.resolve(bridge[name].apply(bridge, args || [])); }
       catch (e) { return Promise.reject(e); }
     }
     function applyResult(result) {
       if (!result || typeof result !== 'object') return state;
-      if (result.ok === false) throw new Error(errorMessage(result, '浏览器操作失败'));
+      if (result.ok === false) throw new Error(errorMessage(result, tr('浏览器操作失败',"Browser operation failed")));
       var next = normalizeState(result, state);
       Object.keys(next).forEach(function (key) { state[key] = next[key]; });
       if (result.status && typeof result.status === 'object') {
@@ -380,14 +381,14 @@
       catch (e) { pending = Promise.reject(e); }
       return pending.then(function (result) {
         if (destroyed || request !== embedRequest) return result;
-        if (result && result.ok === false) throw new Error(errorMessage(result, '浏览器页面没有切换到工作区'));
+        if (result && result.ok === false) throw new Error(errorMessage(result, tr('浏览器页面没有切换到工作区',"Browser page could not be shown in the Workspace")));
         state.embedded = !!visible;
         render();
         return result;
       }).catch(function (error) {
         if (!destroyed && request === embedRequest) {
           state.embedded = false;
-          if (visible) setError(errorMessage(error, '浏览器页面没有切换到工作区'));
+          if (visible) setError(errorMessage(error, tr('浏览器页面没有切换到工作区',"Browser page could not be shown in the Workspace")));
         }
         return null;
       }).then(function (result) {
@@ -422,12 +423,12 @@
         button.title = tab.url || tab.title;
         var label = root.document.createElement('span');
         label.className = 'ob-browser-tab-label';
-        label.textContent = tab.title || '新标签页';
+        label.textContent = tab.title || tr('新标签页',"New tab");
         var close = root.document.createElement('span');
         close.className = 'ob-browser-tab-close';
         close.setAttribute('role', 'button');
         close.setAttribute('tabindex', '0');
-        close.setAttribute('aria-label', '关闭 ' + (tab.title || '此标签页'));
+        close.setAttribute('aria-label', tr('关闭 ',"Close ") + (tab.title || tr('此标签页',"this tab")));
         close.innerHTML = icon('close');
         close.addEventListener('click', function (event) { event.stopPropagation(); runCommand('close-tab', { tabId:tab.id }); });
         close.addEventListener('keydown', function (event) { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); runCommand('close-tab', { tabId:tab.id }); } });
@@ -438,21 +439,21 @@
       });
       var add = root.document.createElement('button');
       add.type = 'button'; add.className = 'ob-browser-new-tab'; add.dataset.browserNewTab = 'true';
-      add.setAttribute('aria-label', '新建标签页'); add.title = '新建标签页'; add.innerHTML = icon('plus');
+      add.setAttribute('aria-label', tr('新建标签页',"New tab")); add.title = tr('新建标签页',"New tab"); add.innerHTML = icon('plus');
       add.disabled = !isHuman() || state.loading;
       add.addEventListener('click', function () { runCommand('new-tab', {}); });
       refs.tabs.append(add);
     }
     function saveDownload(artifactId) {
-      if (!bridge || typeof bridge.browserSaveDownload !== 'function') { setError('当前桌面版还没有下载文件接口'); return Promise.resolve(state); }
+      if (!bridge || typeof bridge.browserSaveDownload !== 'function') { setError(tr('当前桌面版还没有下载文件接口',"This desktop version does not provide file downloads")); return Promise.resolve(state); }
       setError(''); setBusy(true);
       var pending;
       try { pending = Promise.resolve(bridge.browserSaveDownload(botId, artifactId, targetOptions())); }
       catch (e) { pending = Promise.reject(e); }
       return pending.then(function (result) {
-        if (result && result.ok === false) throw new Error(errorMessage(result, '下载文件失败'));
-        state.notice = '文件已保存'; render(); return result;
-      }).catch(function (error) { setError(errorMessage(error, '下载文件失败')); return state; })
+        if (result && result.ok === false) throw new Error(errorMessage(result, tr('下载文件失败',"Failed to download file")));
+        state.notice = tr('文件已保存',"File saved"); render(); return result;
+      }).catch(function (error) { setError(errorMessage(error, tr('下载文件失败',"Failed to download file"))); return state; })
         .then(function (result) { setBusy(false); return result || state; });
     }
     function renderFiles() {
@@ -460,16 +461,16 @@
       refs.fileList.replaceChildren();
       var files = state.files || [];
       refs.files.classList.toggle('has-files', files.length > 0);
-      if (refs.filesCount) refs.filesCount.textContent = files.length ? files.length + ' 个' : '';
+      if (refs.filesCount) refs.filesCount.textContent = files.length ? files.length + tr(' 个',"") : '';
       files.forEach(function (file) {
         var row = root.document.createElement('div'); row.className = 'ob-browser-file-row';
         var name = root.document.createElement('span'); name.className = 'ob-browser-file-name'; name.textContent = file.name;
         var kind = root.document.createElement('span'); kind.className = 'ob-browser-file-kind';
-        var statusLabel = { ready:'已就绪', pending:'处理中', failed:'失败' }[file.status] || '';
-        kind.textContent = statusLabel || file.kind || (file.direction === 'upload' ? '附件' : '文件');
+        var statusLabel = { ready:tr('已就绪',"Ready"), pending:tr('处理中',"Processing"), failed:tr('失败',"Failed") }[file.status] || '';
+        kind.textContent = statusLabel || file.kind || (file.direction === 'upload' ? tr('附件',"Attachment") : tr('文件',"File"));
         row.append(name, kind);
         if (file.downloadable && file.status !== 'pending' && file.status !== 'failed') {
-          var download = root.document.createElement('button'); download.type = 'button'; download.textContent = '下载'; download.setAttribute('aria-label', '下载 ' + file.name);
+          var download = root.document.createElement('button'); download.type = 'button'; download.textContent = tr('下载',"Download"); download.setAttribute('aria-label', tr('下载 ',"Download ") + file.name);
           download.addEventListener('click', function () { saveDownload(file.artifactId); });
           row.append(download);
         }
@@ -484,18 +485,18 @@
       var interactive = isHuman() && !state.loading;
       var has = hasSession();
       if (refs.address && document.activeElement !== refs.address) refs.address.value = state.url || '';
-      if (refs.runtimeLabel) refs.runtimeLabel.textContent = state.remote ? '云端容器' : '本机';
-      if (refs.stateLabel) refs.stateLabel.textContent = isHuman() ? '人工接管' : (state.error ? '浏览器异常' : (has ? 'Bot 控制' : '未启动'));
+      if (refs.runtimeLabel) refs.runtimeLabel.textContent = state.remote ? tr('云端容器',"Cloud container") : tr('本机',"Local");
+      if (refs.stateLabel) refs.stateLabel.textContent = isHuman() ? tr('人工接管',"Your control") : (state.error ? tr('浏览器异常',"Browser error") : (has ? tr('Bot 控制',"Bot control") : tr('未启动',"Not started")));
       if (refs.runtimeMark) { refs.runtimeMark.dataset.state = state.error ? 'error' : (state.loading ? 'loading' : (has ? 'ready' : 'idle')); }
-      if (refs.subtitle) refs.subtitle.textContent = state.remote ? '浏览器在云端隔离容器中运行，预览与任务共用同一会话' : '网页任务优先在本机内置浏览器中执行；你可以随时接管同一会话';
-      if (refs.footNote) refs.footNote.textContent = state.notice || (isHuman() ? (state.remote ? '你正在查看云端浏览器；输入和点击会沿用同一个远程会话。' : '你正在操作同一浏览器会话；交还 Bot 后会恢复只读预览。') : '网页任务由 Bot 执行；你可以随时接管同一浏览器会话。');
+      if (refs.subtitle) refs.subtitle.textContent = state.remote ? tr('浏览器在云端隔离容器中运行，预览与任务共用同一会话',"The browser runs in an isolated cloud container. Preview and tasks share the same session.") : tr('网页任务优先在本机内置浏览器中执行；你可以随时接管同一会话',"Web tasks run in the local browser first. You can take over the same session at any time.");
+      if (refs.footNote) refs.footNote.textContent = state.notice || (isHuman() ? (state.remote ? tr('你正在查看云端浏览器；输入和点击会沿用同一个远程会话。',"You are viewing the cloud browser. Typing and clicks use the same remote session.") : tr('你正在操作同一浏览器会话；交还 Bot 后会恢复只读预览。',"You control the same browser session. Return it to the Bot to restore read-only preview.")) : tr('网页任务由 Bot 执行；你可以随时接管同一浏览器会话。',"Bots handle web tasks. You can take over the same browser session at any time."));
       if (refs.error) { refs.error.textContent = state.error || ''; refs.error.hidden = !state.error; }
       if (refs.image) {
         refs.image.hidden = !state.previewDataUrl;
         if (state.previewDataUrl) refs.image.style.backgroundImage = 'url("' + state.previewDataUrl.replace(/"/g, '%22') + '")';
       }
       if (refs.empty) refs.empty.hidden = !!state.previewDataUrl;
-      if (refs.emptyCopy) refs.emptyCopy.textContent = state.error ? '预览暂时不可用，请稍后刷新或使用浏览器画面操作。' : (has ? '正在等待当前浏览器画面。点“刷新预览”读取最新状态。' : '输入地址后，Bot 会在自己的隔离浏览器里打开网页。');
+      if (refs.emptyCopy) refs.emptyCopy.textContent = state.error ? tr('预览暂时不可用，请稍后刷新或使用浏览器画面操作。',"Preview is unavailable. Refresh later or use browser screen controls.") : (has ? tr('正在等待当前浏览器画面。点“刷新预览”读取最新状态。',"Waiting for the browser view. Choose “Refresh preview” for the latest state.") : tr('输入地址后，Bot 会在自己的隔离浏览器里打开网页。',"Enter an address to open a page in this Bot's isolated browser."));
       if (refs.previewNote) refs.previewNote.hidden = !state.previewDataUrl || isHuman() && state.embedded;
       if (refs.preview) { refs.preview.hidden = !!(isHuman() && state.embedded); refs.preview.dataset.readonly = isHuman() ? 'false' : 'true'; }
       if (refs.embed) refs.embed.hidden = !(isHuman() && state.embedded);
@@ -513,7 +514,7 @@
       renderTabs(); renderFiles();
       var dialog = state.dialog && typeof state.dialog === 'object' ? state.dialog : null;
       if (refs.dialog) refs.dialog.hidden = !dialog;
-      if (refs.dialogMessage && dialog) refs.dialogMessage.textContent = firstString(dialog.message, dialog.text, dialog.prompt) || '页面请求继续操作';
+      if (refs.dialogMessage && dialog) refs.dialogMessage.textContent = firstString(dialog.message, dialog.text, dialog.prompt) || tr('页面请求继续操作',"The page requests confirmation to continue");
       if (refs.dialog) {
         var dialogButtons = refs.dialog.querySelectorAll('button');
         Array.prototype.forEach.call(dialogButtons, function (button) { button.disabled = !interactive || state.loading; });
@@ -523,18 +524,18 @@
       var name = typeof bridge.captureScreen === 'function' ? 'captureScreen' : (typeof bridge.screenCapture === 'function' ? 'screenCapture' : '');
       if (!name) return Promise.resolve();
       return callLegacy(name, [botId]).then(function (result) {
-        if (!result || result.ok === false) throw new Error(errorMessage(result, '预览暂时不可用'));
+        if (!result || result.ok === false) throw new Error(errorMessage(result, tr('预览暂时不可用',"Preview unavailable")));
         applyResult(result);
       });
     }
     function remoteAct(action) {
-      if (!isHuman() || !state.remote) { setError('远程浏览器需要先接管'); return Promise.resolve(state); }
+      if (!isHuman() || !state.remote) { setError(tr('远程浏览器需要先接管',"Take over the remote browser first")); return Promise.resolve(state); }
       var name = typeof bridge.actScreen === 'function' ? 'actScreen' : (typeof bridge.screenAct === 'function' ? 'screenAct' : '');
-      if (!name) { setError('当前桌面版还没有远程输入接口'); return Promise.resolve(state); }
+      if (!name) { setError(tr('当前桌面版还没有远程输入接口',"This desktop version does not provide remote input")); return Promise.resolve(state); }
       return callLegacy(name, [botId, action, targetOptions()]).then(function (result) {
-        if (result && result.ok === false) throw new Error(errorMessage(result, '远程输入没有生效'));
+        if (result && result.ok === false) throw new Error(errorMessage(result, tr('远程输入没有生效',"Remote input did not take effect")));
         return capturePreview();
-      }).catch(function (error) { setError(errorMessage(error, '远程输入没有生效')); return state; });
+      }).catch(function (error) { setError(errorMessage(error, tr('远程输入没有生效',"Remote input did not take effect"))); return state; });
     }
     function remoteSend() {
       var text = refs.remoteField ? refs.remoteField.value.trim() : '';
@@ -567,7 +568,7 @@
       else pending = Promise.resolve(state);
       return pending.then(function (result) {
         if (destroyed || current !== epoch) return state;
-        if (result && result.ok === false) throw new Error(errorMessage(result, '读取浏览器状态失败'));
+        if (result && result.ok === false) throw new Error(errorMessage(result, tr('读取浏览器状态失败',"Failed to load browser status")));
         applyResult(result || {});
         // An unopened browser has a valid empty state but no screen frame to
         // capture. Calling the legacy capture endpoint here turns that normal
@@ -580,7 +581,7 @@
         if (forceCapture || !state.previewDataUrl) return capturePreview();
         return null;
       }).catch(function (error) {
-        if (!destroyed && current === epoch) setError(errorMessage(error, '读取浏览器状态失败'));
+        if (!destroyed && current === epoch) setError(errorMessage(error, tr('读取浏览器状态失败',"Failed to load browser status")));
         return null;
       }).then(function () {
         pollBusy = false;
@@ -594,7 +595,7 @@
       pollTimer = setTimeout(function () { refresh(false); }, 2200);
     }
     function commandWithResult(command) {
-      if (!isHuman()) { setError('先接管浏览器后才能修改网页'); return Promise.resolve(state); }
+      if (!isHuman()) { setError(tr('先接管浏览器后才能修改网页',"Take over the browser before changing the page")); return Promise.resolve(state); }
       setError(''); setBusy(true);
       var current = ++epoch;
       return callCommand(command).then(function (result) {
@@ -602,7 +603,7 @@
         applyResult(result || {});
         return refresh(true);
       }).catch(function (error) {
-        if (!destroyed && current === epoch) setError(errorMessage(error, '浏览器操作失败'));
+        if (!destroyed && current === epoch) setError(errorMessage(error, tr('浏览器操作失败',"Browser operation failed")));
         return state;
       }).then(function (result) { setBusy(false); return result || state; });
     }
@@ -612,13 +613,13 @@
       if (refs.address) refs.address.removeAttribute('aria-invalid');
       if (!hasSession() || (bridge && !getCommandApi() && (bridge.openScreen || bridge.screenOpen))) {
         var openName = typeof bridge.openScreen === 'function' ? 'openScreen' : (typeof bridge.screenOpen === 'function' ? 'screenOpen' : '');
-        if (!openName) { setError('当前桌面版还没有打开网页接口'); return Promise.resolve(state); }
+        if (!openName) { setError(tr('当前桌面版还没有打开网页接口',"This desktop version does not provide page navigation")); return Promise.resolve(state); }
         setError(''); setBusy(true); var current = ++epoch;
         return callLegacy(openName, [botId, parsed.url]).then(function (result) {
           if (destroyed || current !== epoch) return state;
           applyResult(result || { url:parsed.url, running:true });
           return refresh(true);
-        }).catch(function (error) { if (!destroyed && current === epoch) setError(errorMessage(error, '网页没有打开')); return state; }).then(function (result) { setBusy(false); return result || state; });
+        }).catch(function (error) { if (!destroyed && current === epoch) setError(errorMessage(error, tr('网页没有打开',"The page did not open"))); return state; }).then(function (result) { setBusy(false); return result || state; });
       }
       var tabCommand = state.activeTabId
         ? commandPayload('tab', { tabId:state.activeTabId, url:parsed.url })
@@ -631,45 +632,45 @@
       return commandWithResult(commandPayload(type, values));
     }
     function takeover() {
-      if (!hasSession()) { setError('还没有打开的浏览器会话'); return Promise.resolve(state); }
+      if (!hasSession()) { setError(tr('还没有打开的浏览器会话',"No browser session is open")); return Promise.resolve(state); }
       setError(''); setBusy(true); var current = ++epoch;
-      var pending = bridge && typeof bridge.screenControl === 'function' ? callLegacy('screenControl', [botId, 'takeover', targetOptions()]) : (getCommandApi() ? callCommand(commandPayload('takeover')) : Promise.reject(new Error('当前桌面版还没有接管接口')));
+      var pending = bridge && typeof bridge.screenControl === 'function' ? callLegacy('screenControl', [botId, 'takeover', targetOptions()]) : (getCommandApi() ? callCommand(commandPayload('takeover')) : Promise.reject(new Error(tr('当前桌面版还没有接管接口',"This desktop version does not provide browser takeover"))));
       return pending.then(function (result) {
         if (destroyed || current !== epoch) return state;
         applyResult(result || { owner:'human' });
         state.owner = 'human'; state.embedded = true; embedWanted = true; render();
         return embed(true).then(function () { return refresh(false); });
-      }).catch(function (error) { if (!destroyed && current === epoch) setError(errorMessage(error, '接管浏览器失败')); return state; }).then(function (result) { setBusy(false); return result || state; });
+      }).catch(function (error) { if (!destroyed && current === epoch) setError(errorMessage(error, tr('接管浏览器失败',"Failed to take over browser"))); return state; }).then(function (result) { setBusy(false); return result || state; });
     }
     function returnToBot() {
       setError(''); setBusy(true); var current = ++epoch;
       embedWanted = false;
-      var pending = bridge && typeof bridge.screenControl === 'function' ? callLegacy('screenControl', [botId, 'release', targetOptions()]) : (getCommandApi() ? callCommand(commandPayload('return')) : Promise.reject(new Error('当前桌面版还没有交还接口')));
+      var pending = bridge && typeof bridge.screenControl === 'function' ? callLegacy('screenControl', [botId, 'release', targetOptions()]) : (getCommandApi() ? callCommand(commandPayload('return')) : Promise.reject(new Error(tr('当前桌面版还没有交还接口',"This desktop version does not provide browser return"))));
       return embed(false).then(function () { return pending; }).then(function (result) {
         if (destroyed || current !== epoch) return state;
         applyResult(result || { owner:'agent', embedded:false });
         state.owner = 'agent'; state.embedded = false; render();
         return refresh(false);
-      }).catch(function (error) { if (!destroyed && current === epoch) setError(errorMessage(error, '交还浏览器失败')); return state; }).then(function (result) { setBusy(false); return result || state; });
+      }).catch(function (error) { if (!destroyed && current === epoch) setError(errorMessage(error, tr('交还浏览器失败',"Failed to return browser to Bot"))); return state; }).then(function (result) { setBusy(false); return result || state; });
     }
     function upload() {
-      if (!isHuman()) { setError('上传文件前请先接管浏览器'); return Promise.resolve(state); }
-      if (!bridge || typeof bridge.browserSelectUpload !== 'function') { setError('当前桌面版还没有上传文件接口'); return Promise.resolve(state); }
+      if (!isHuman()) { setError(tr('上传文件前请先接管浏览器',"Take over the browser before uploading files")); return Promise.resolve(state); }
+      if (!bridge || typeof bridge.browserSelectUpload !== 'function') { setError(tr('当前桌面版还没有上传文件接口',"This desktop version does not provide file uploads")); return Promise.resolve(state); }
       setError(''); setBusy(true);
       var pending;
       try { pending = Promise.resolve(bridge.browserSelectUpload(botId, targetOptions())); } catch (e) { pending = Promise.reject(e); }
       return pending.then(function (picked) {
         if (!picked || picked.canceled) return null;
-        if (picked.ok === false) throw new Error(errorMessage(picked, '选择文件失败'));
+        if (picked.ok === false) throw new Error(errorMessage(picked, tr('选择文件失败',"Failed to select file")));
         var artifactId = firstString(picked.artifactId, picked.fileId, picked.id, picked.ref);
-        if (!artifactId) throw new Error('文件没有返回任务引用');
+        if (!artifactId) throw new Error(tr('文件没有返回任务引用',"No task reference was returned for the file"));
         var exists = (state.files || []).some(function (file) { return file.artifactId === artifactId; });
-        if (!exists) state.files = [{ artifactId:artifactId, name:firstString(picked.name, picked.filename) || '浏览器上传附件', kind:'附件', direction:'upload', status:'已登记', downloadable:false }].concat(state.files || []);
+        if (!exists) state.files = [{ artifactId:artifactId, name:firstString(picked.name, picked.filename) || tr('浏览器上传附件',"Browser upload attachment"), kind:tr('附件',"Attachment"), direction:'upload', status:tr('已登记',"Registered"), downloadable:false }].concat(state.files || []);
         if (picked.files || picked.tabs || picked.status) applyResult(picked);
-        state.notice = '已添加附件，交还 Bot 后可用于网页上传'; render();
+        state.notice = tr('已添加附件，交还 Bot 后可用于网页上传',"Attachment added. Return the browser to the Bot to use it for web uploads."); render();
         return refresh(false);
       }).then(function (result) { if (result) return result; return state; })
-        .catch(function (error) { if (!destroyed) setError(errorMessage(error, '上传文件失败')); return state; })
+        .catch(function (error) { if (!destroyed) setError(errorMessage(error, tr('上传文件失败',"Failed to upload file"))); return state; })
         .then(function (result) { setBusy(false); return result || state; });
     }
     function bindEvents() {

@@ -1,5 +1,23 @@
 (function (root) {
   'use strict';
+  function tr(zh,en){return root.OpenBotI18n?root.OpenBotI18n.t(zh,en):zh;}
+  // Compatibility for known system-owned unsupportedReason fields from workspace/meeting services.
+  // Unknown and custom reasons remain source data; availability checks keep the original value.
+  function reasonLabel(value){
+    var copy=[
+      ["该Bot的CLI/智能体会话尚未支持工作空间隔离，请选择API Bot。","This Bot’s CLI or agent session does not support space isolation yet. Choose an API Bot."],
+      ["远端Bot尚未接通工作空间会话。","Remote Bots do not support space conversations yet."],
+      ["会议暂不支持 CLI 或绑定智能体，请选择本机 API Bot。","Meetings do not support CLI or bound agents yet. Choose a local API Bot."],
+      ["会议暂不支持远端或节点 Bot，请选择本机 API Bot。","Meetings do not support remote or node Bots yet. Choose a local API Bot."],
+      ["会议不支持这个 Harness，请为 Bot 选择 DSH、Pi 或 legacy。","Meetings do not support this runtime. Choose DSH, Pi, or legacy for this Bot."]
+    ];
+    for(var i=0;i<copy.length;i++)if(value===copy[i][0])return tr(copy[i][0],copy[i][1]);
+    return value;
+  }
+  function countLabel(value,zh,one,many){
+    var english=typeof window==='object'&&window.OpenBotI18n&&window.OpenBotI18n.locale==='en';
+    return english?new Intl.NumberFormat('en').format(Number(value))+' '+(Number(value)===1?one:(many||one+'s')):value+zh;
+  }
 
   /*
    * The organization chart is a small view on top of the trusted organization
@@ -50,10 +68,10 @@
 
   function nodeRole(node) {
     if (!node) return 'Bot';
-    if (node.kind === 'ceo') return '主脑 · 总负责人';
-    if (node.kind === 'leader') return node.isPrimary ? '空间负责人 · 主脑兼任' : '空间负责人';
-    if (node.kind === 'unassigned') return '未分配 Bot';
-    return '成员 Bot';
+    if (node.kind === 'ceo') return tr('主脑 · 总负责人',"Main Bot · Overall lead");
+    if (node.kind === 'leader') return node.isPrimary ? tr('空间负责人 · 主脑兼任',"Space lead · Main Bot") : tr('空间负责人',"Space lead");
+    if (node.kind === 'unassigned') return tr('未分配 Bot',"Unassigned Bots");
+    return tr('成员 Bot',"Member Bot");
   }
 
   function modelLine(node) {
@@ -63,7 +81,7 @@
     if (node.harness) parts.push(node.harness);
     // unsupportedReason belongs to a scoped space entry. Do not present it as
     // a global Bot/offline status on the CEO or unassigned identity card.
-    if (node.unsupportedReason && node.spaceId) parts.push('空间入口暂不可用');
+    if (node.unsupportedReason && node.spaceId) parts.push(tr('空间入口暂不可用',"Space unavailable"));
     return parts.join(' · ');
   }
 
@@ -126,7 +144,7 @@
     button.dataset.spaceId = node.spaceId || '';
     var selected = state.selectedId === node.id;
     var linked = isLinked(node);
-    button.setAttribute('aria-label', '选择 ' + text(node.name, 'Bot') + '，' + nodeRole(node) + (linked ? '，同一 Bot 已在其他空间出现' : ''));
+    button.setAttribute('aria-label', tr('选择 ',"Select ") + text(node.name, 'Bot') + tr('，',', ') + nodeRole(node) + (linked ? tr('，同一 Bot 已在其他空间出现',"; this Bot also appears in other spaces") : ''));
     button.setAttribute('aria-pressed', String(selected));
     if (selected) button.classList.add('is-selected');
     if (linked) { button.classList.add('is-linked'); button.dataset.linkedBot = 'true'; }
@@ -136,7 +154,7 @@
     copy.appendChild(el('span', 'org-chart-node-role', nodeRole(node)));
     var meta = modelLine(node);
     if (meta) copy.appendChild(el('span', 'org-chart-node-meta', meta));
-    if (node.sharedSpaceCount > 1) copy.appendChild(el('span', 'org-chart-node-shared', '跨 ' + node.sharedSpaceCount + ' 个空间'));
+    if (node.sharedSpaceCount > 1) copy.appendChild(el('span', 'org-chart-node-shared', tr('跨 ',"Across ") + countLabel(node.sharedSpaceCount,' 个空间','space')));
     button.appendChild(copy);
     button.addEventListener('click', function () { selectNode(node); });
     return button;
@@ -146,15 +164,15 @@
     var header = el('header', 'org-chart-group-header');
     var title = el('div', 'org-chart-group-title-wrap');
     title.appendChild(el('h3', 'org-chart-group-title', group.name));
-    var count = group.memberCount === 1 ? '1 个 Bot' : String(group.memberCount) + ' 个 Bot';
-    title.appendChild(el('span', 'org-chart-group-meta', count + (group.isPrimaryLed ? ' · 主脑兼任' : '')));
-    if (group.invalidMembership) title.appendChild(el('span', 'org-chart-group-warning', '成员关系待修复'));
+    var count = group.memberCount === 1 ? tr('1 个 Bot',"1 Bot") : String(group.memberCount) + tr(' 个 Bot'," Bots");
+    title.appendChild(el('span', 'org-chart-group-meta', count + (group.isPrimaryLed ? tr(' · 主脑兼任'," · Main Bot") : '')));
+    if (group.invalidMembership) title.appendChild(el('span', 'org-chart-group-warning', tr('成员关系待修复',"Membership needs repair")));
     header.appendChild(title);
-    var collapse = el('button', 'org-chart-collapse', state.collapsed[group.spaceId] ? '展开' : '收起');
+    var collapse = el('button', 'org-chart-collapse', state.collapsed[group.spaceId] ? tr('展开',"Expand") : tr('收起',"Collapse"));
     collapse.type = 'button';
     collapse.dataset.collapseSpaceId = group.spaceId;
     collapse.setAttribute('aria-expanded', String(!state.collapsed[group.spaceId]));
-    collapse.setAttribute('aria-label', (state.collapsed[group.spaceId] ? '展开' : '收起') + '空间 ' + group.name);
+    collapse.setAttribute('aria-label', (state.collapsed[group.spaceId] ? tr('展开',"Expand") : tr('收起',"Collapse")) + tr('空间 ',"Space ") + group.name);
     collapse.addEventListener('click', function (event) {
       event.stopPropagation();
       state.collapsed[group.spaceId] = !state.collapsed[group.spaceId];
@@ -167,17 +185,17 @@
   function groupLane(group) {
     var lane = el('section', 'org-chart-group' + (state.projection && state.projection.ceo ? ' has-ceo' : ''));
     lane.dataset.spaceId = group.spaceId;
-    lane.setAttribute('aria-label', group.name + '组织关系');
+    lane.setAttribute('aria-label', group.name + tr('组织关系',"Organization"));
     lane.appendChild(groupHeader(group));
     var leaderBlock = el('div', 'org-chart-leader-block');
-    leaderBlock.appendChild(el('span', 'org-chart-section-label', '负责人'));
+    leaderBlock.appendChild(el('span', 'org-chart-section-label', tr('负责人',"Lead")));
     leaderBlock.appendChild(makeNode(group.leader, 'leader'));
     lane.appendChild(leaderBlock);
     if (!state.collapsed[group.spaceId]) {
       var members = el('div', 'org-chart-members' + (group.members.length ? ' has-members' : ''));
-      members.appendChild(el('span', 'org-chart-section-label', '成员'));
+      members.appendChild(el('span', 'org-chart-section-label', tr('成员',"Member")));
       var memberGrid = el('div', 'org-chart-member-grid');
-      if (!group.members.length) memberGrid.appendChild(el('span', 'org-chart-no-members', '暂无其他成员'));
+      if (!group.members.length) memberGrid.appendChild(el('span', 'org-chart-no-members', tr('暂无其他成员',"No other members")));
       group.members.forEach(function (member) { memberGrid.appendChild(makeNode(member, 'member')); });
       members.appendChild(memberGrid);
       lane.appendChild(members);
@@ -191,8 +209,8 @@
     lane.dataset.spaceId = '';
     var header = el('header', 'org-chart-group-header');
     var title = el('div', 'org-chart-group-title-wrap');
-    title.appendChild(el('h3', 'org-chart-group-title', '未分配 Bot'));
-    title.appendChild(el('span', 'org-chart-group-meta', nodes.length + ' 个 Bot 尚未加入空间'));
+    title.appendChild(el('h3', 'org-chart-group-title', tr('未分配 Bot',"Unassigned Bots")));
+    title.appendChild(el('span', 'org-chart-group-meta', countLabel(nodes.length,' 个 Bot 尚未加入空间','Bot has not joined a space','Bots have not joined a space')));
     header.appendChild(title);
     lane.appendChild(header);
     var grid = el('div', 'org-chart-unassigned-grid');
@@ -205,9 +223,9 @@
     var detail = el('section', 'org-chart-detail');
     detail.id = 'org-chart-node-detail';
     detail.setAttribute('aria-live', 'polite');
-    detail.setAttribute('aria-label', '组织节点详情');
+    detail.setAttribute('aria-label', tr('组织节点详情',"Organization node details"));
     if (!node) {
-      detail.appendChild(el('span', 'org-chart-detail-empty', '选择主脑、负责人或成员 Bot 查看详情。'));
+      detail.appendChild(el('span', 'org-chart-detail-empty', tr('选择主脑、负责人或成员 Bot 查看详情。',"Select the Main Bot, a lead, or a member Bot to view details.")));
       return detail;
     }
     var copy = el('div', 'org-chart-detail-copy');
@@ -215,8 +233,8 @@
     copy.appendChild(el('span', 'org-chart-detail-role', nodeRole(node)));
     var meta = modelLine(node);
     if (meta) copy.appendChild(el('span', 'org-chart-detail-meta', meta));
-    if (node.sharedSpaceCount > 1) copy.appendChild(el('span', 'org-chart-detail-meta', '已加入 ' + node.sharedSpaceCount + ' 个空间'));
-    if (node.spaceId && node.unsupportedReason) copy.appendChild(el('span', 'org-chart-detail-warning', node.unsupportedReason));
+    if (node.sharedSpaceCount > 1) copy.appendChild(el('span', 'org-chart-detail-meta', tr('已加入 ',"Joined ") + countLabel(node.sharedSpaceCount,' 个空间','space')));
+    if (node.spaceId && node.unsupportedReason) copy.appendChild(el('span', 'org-chart-detail-warning', reasonLabel(node.unsupportedReason)));
     detail.appendChild(avatar(node, node.kind === 'ceo' ? 'ceo' : node.kind === 'leader' ? 'leader' : 'member'));
     detail.appendChild(copy);
     var actions = el('div', 'org-chart-detail-actions');
@@ -224,15 +242,15 @@
     open.type = 'button';
     open.id = 'org-chart-enter';
     if (node.spaceId) {
-      open.textContent = node.kind === 'member' ? '与 TA 私聊' : '进入空间群聊';
-      open.setAttribute('aria-label', open.textContent + '：' + text(node.name, 'Bot'));
+      open.textContent = node.kind === 'member' ? tr('与 TA 私聊',"Direct chat") : tr('进入空间群聊',"Open space group chat");
+      open.setAttribute('aria-label', open.textContent + tr('：',': ') + text(node.name, 'Bot'));
       open.dataset.nodeAction = 'open-space';
       open.addEventListener('click', function () {
         if (typeof state.options.onOpenSpace === 'function') state.options.onOpenSpace({ spaceId: node.spaceId, botId: node.botId, mode: node.kind === 'member' ? 'private' : 'group' });
       });
     } else {
-      open.textContent = '打开对话';
-      open.setAttribute('aria-label', '打开对话：' + text(node.name, 'Bot'));
+      open.textContent = tr('打开对话',"Open chat");
+      open.setAttribute('aria-label', tr('打开对话：',"Open chat: ") + text(node.name, 'Bot'));
       open.dataset.nodeAction = 'open-bot';
       open.addEventListener('click', function () {
         if (typeof state.options.onOpenBot === 'function') state.options.onOpenBot(node.botId);
@@ -242,15 +260,15 @@
     // available through the ordinary global conversation.
     if (node.spaceId && node.unsupportedReason) {
       open.disabled = true;
-      open.title = node.unsupportedReason;
+      open.title = reasonLabel(node.unsupportedReason);
     }
     actions.appendChild(open);
     if (node.botId && typeof state.options.onOpenDashboard === 'function') {
-      var dashboard = el('button', 'org-chart-detail-data', '查看数据');
+      var dashboard = el('button', 'org-chart-detail-data', tr('查看数据',"View data"));
       dashboard.type = 'button';
       dashboard.id = 'org-chart-view-data';
       dashboard.dataset.nodeAction = 'open-dashboard';
-      dashboard.setAttribute('aria-label', '查看数据：' + text(node.name, 'Bot'));
+      dashboard.setAttribute('aria-label', tr('查看数据：',"View data: ") + text(node.name, 'Bot'));
       dashboard.addEventListener('click', function () {
         var scope = node.kind === 'ceo' ? 'ceo' : node.kind === 'leader' ? 'leader' : 'bot';
         state.options.onOpenDashboard({ view: scope, botId: node.botId, spaceId: node.spaceId || '' });
@@ -397,9 +415,9 @@
     var panel = el('section', 'org-chart-unavailable');
     panel.id = 'org-chart-unavailable';
     panel.setAttribute('role', 'alert');
-    panel.appendChild(el('strong', '', '组织图暂不可用'));
-    panel.appendChild(el('span', '', error && error.message ? error.message : '组织图投影模块未连接，请重新打开工作空间后重试。'));
-    var retry = el('button', 'org-chart-retry', '重试');
+    panel.appendChild(el('strong', '', tr('组织图暂不可用',"Organization chart unavailable")));
+    panel.appendChild(el('span', '', error && error.message ? error.message : tr('组织图投影模块未连接，请重新打开工作空间后重试。',"Organization chart module is disconnected. Reopen Spaces and retry.")));
+    var retry = el('button', 'org-chart-retry', tr('重试',"Retry"));
     retry.type = 'button';
     retry.id = 'org-chart-retry';
     retry.addEventListener('click', function () {
@@ -422,7 +440,7 @@
     var projection = state.projection || { ceo: null, groups: [], unassigned: [], stats: {} };
     var rootView = el('div', 'org-chart');
     rootView.id = 'org-chart';
-    rootView.setAttribute('aria-label', '主脑到空间负责人和成员 Bot 的组织图');
+    rootView.setAttribute('aria-label', tr('主脑到空间负责人和成员 Bot 的组织图',"Organization chart from Main Bot to space leads and member Bots"));
     if (state.projectionError) {
       rootView.appendChild(unavailableView(state.projectionError));
       var unavailableShell = el('div', 'org-chart-view-shell');
@@ -435,15 +453,15 @@
     var toolbar = el('div', 'org-chart-toolbar');
     var summary = el('div', 'org-chart-summary');
     var stats = projection.stats || {};
-    summary.appendChild(el('strong', 'org-chart-summary-title', '主脑 → 空间负责人 → 成员 Bot'));
+    summary.appendChild(el('strong', 'org-chart-summary-title', tr('主脑 → 空间负责人 → 成员 Bot',"Main Bot → Space leads → Member Bots")));
     var bits = [];
-    if (stats.spaceCount != null) bits.push(stats.spaceCount + ' 个空间');
-    if (stats.botCount != null) bits.push(stats.botCount + ' 个 Bot');
-    if (stats.sharedBotCount) bits.push(stats.sharedBotCount + ' 个跨空间');
-    if (stats.unassignedBotCount) bits.push(stats.unassignedBotCount + ' 个未分配');
+    if (stats.spaceCount != null) bits.push(countLabel(stats.spaceCount,' 个空间','space'));
+    if (stats.botCount != null) bits.push(countLabel(stats.botCount,' 个 Bot','Bot'));
+    if (stats.sharedBotCount) bits.push(stats.sharedBotCount + tr(' 个跨空间'," across spaces"));
+    if (stats.unassignedBotCount) bits.push(stats.unassignedBotCount + tr(' 个未分配'," unassigned"));
     summary.appendChild(el('span', 'org-chart-summary-meta', bits.join(' · ')));
     toolbar.appendChild(summary);
-    var fit = el('button', 'org-chart-fit', '定位主脑');
+    var fit = el('button', 'org-chart-fit', tr('定位主脑',"Locate Main Bot"));
     fit.type = 'button';
     fit.id = 'org-chart-fit';
     fit.addEventListener('click', function () {
@@ -467,13 +485,13 @@
     state.nodeLayer = canvas;
     if (projection.ceo) {
       var ceoSection = el('section', 'org-chart-ceo-section');
-      ceoSection.appendChild(el('span', 'org-chart-section-label', '全局主脑'));
+      ceoSection.appendChild(el('span', 'org-chart-section-label', tr('全局主脑',"Main Bot")));
       ceoSection.appendChild(makeNode(projection.ceo, 'ceo'));
       canvas.appendChild(ceoSection);
     } else {
       var missing = el('div', 'org-chart-missing-ceo');
-      missing.appendChild(el('strong', '', '尚未设置主脑'));
-      missing.appendChild(el('span', '', '组织图只展示已确认的组织身份，不会猜测负责人。'));
+      missing.appendChild(el('strong', '', tr('尚未设置主脑',"No Main Bot set")));
+      missing.appendChild(el('span', '', tr('组织图只展示已确认的组织身份，不会猜测负责人。',"The chart shows confirmed organization roles only. Leads are never inferred.")));
       canvas.appendChild(missing);
     }
     var groups = el('div', 'org-chart-groups');
@@ -483,7 +501,7 @@
       if (unassigned) groups.appendChild(unassigned);
     }
     if (!projection.groups.length && !projection.unassigned.length) {
-      groups.appendChild(el('div', 'org-chart-no-groups', '还没有空间或可归属的 Bot。'));
+      groups.appendChild(el('div', 'org-chart-no-groups', tr('还没有空间或可归属的 Bot。',"No spaces or assigned Bots yet.")));
     }
     canvas.appendChild(groups);
     scroll.appendChild(canvas);
@@ -510,12 +528,12 @@
     state.projectionError = null;
     try {
       if (!root.OpenBotOrgChartModel || typeof root.OpenBotOrgChartModel.build !== 'function') {
-        throw new Error('组织图投影模块未加载');
+        throw new Error(tr('组织图投影模块未加载',"Organization chart module not loaded"));
       }
       state.projection = root.OpenBotOrgChartModel.build(state.snapshot);
-      if (!state.projection || typeof state.projection !== 'object') throw new Error('组织图投影返回无效数据');
+      if (!state.projection || typeof state.projection !== 'object') throw new Error(tr('组织图投影返回无效数据',"Organization chart returned invalid data"));
     } catch (error) {
-      state.projectionError = error instanceof Error ? error : new Error('组织图投影失败');
+      state.projectionError = error instanceof Error ? error : new Error(tr('组织图投影失败',"Organization chart projection failed"));
       state.projection = null;
     }
     if (!findNode(state.selectedId)) state.selectedId = '';

@@ -5,6 +5,7 @@
   else root.OpenBotOrgChartModel = api;
 })(typeof window !== 'undefined' ? window : this, function () {
   'use strict';
+  function tr(zh,en){var i18n=typeof window==='object'?window.OpenBotI18n:null;return i18n?i18n.t(zh,en):zh;}
 
   function text(value, limit) {
     return typeof value === 'string' ? value.slice(0, limit || 160) : '';
@@ -38,7 +39,7 @@
       var members = uniqueIds(raw.memberBotIds);
       // The host validates membership. Preserve a damaged reference visibly,
       // rather than silently selecting another leader or changing membership.
-      spaces.push({ id: raw.id, name: text(raw.name) || '未命名空间', leaderBotId: raw.leaderBotId,
+      spaces.push({ id: raw.id, name: text(raw.name) || tr('未命名空间',"Untitled space"), leaderBotId: raw.leaderBotId,
         memberBotIds: members, invalidMembership: members.indexOf(raw.leaderBotId) < 0 });
     });
     var memberships = Object.create(null);
@@ -52,10 +53,10 @@
     function instance(botId, kind, spaceId) {
       var bot = byBot[botId], spaceIds = (memberships[botId] || []).slice();
       var node = { id: kind + ':' + JSON.stringify([spaceId || '', botId]), botId: botId, kind: kind,
-        spaceId: spaceId || '', name: bot ? bot.name : 'Bot 不在当前目录',
+        spaceId: spaceId || '', name: bot ? bot.name : tr('Bot 不在当前目录',"Bot is not in the current directory"),
         avatar: bot ? bot.avatar : 'orbit', color: bot ? bot.color : '#7a7a7a',
         model: bot ? bot.model : '', harness: bot ? bot.harness : '',
-        missing: !bot, unsupportedReason: bot ? bot.unsupportedReason : '当前目录无法找到这个 Bot',
+        missing: !bot, unsupportedReason: bot ? bot.unsupportedReason : tr('当前目录无法找到这个 Bot',"This Bot could not be found in the current directory"),
         isPrimary: botId === primaryId, sharedSpaceCount: spaceIds.length, spaceIds: spaceIds };
       nodes.push(node);
       return node;

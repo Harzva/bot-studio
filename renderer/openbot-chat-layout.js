@@ -1,5 +1,10 @@
 (function(root){
   'use strict';
+  function tr(zh,en){return root.OpenBotI18n?root.OpenBotI18n.t(zh,en):zh;}
+  function countLabel(value,zh,one,many){
+    var english=typeof window==='object'&&window.OpenBotI18n&&window.OpenBotI18n.locale==='en';
+    return english?new Intl.NumberFormat('en').format(Number(value))+' '+(Number(value)===1?one:(many||one+'s')):value+zh;
+  }
   var input,observer,lastWidth=-1,frame=0,history;
   function resize(){
     if(!input)return;
@@ -12,7 +17,7 @@
   function setFocus(value){
     document.body.dataset.chatFocus=String(value);
     var button=document.getElementById('composer-focus');
-    if(button){button.setAttribute('aria-pressed',String(value));button.textContent=value?'退出专注':'专注对话';}
+    if(button){button.setAttribute('aria-pressed',String(value));button.textContent=value?tr('退出专注',"Exit focus"):tr('专注对话',"Focus chat");}
     schedule();
   }
   function createHistory(){
@@ -123,7 +128,7 @@
       preview.querySelector('.chat-history-preview-question').textContent=value.question;
       mediaCaption.textContent=value.media.label;mediaCaption.hidden=value.media.types[0]==='text';
       var streaming=index===previews.length-1?box.querySelector('.msg.bot.streaming'):null;
-      preview.querySelector('.chat-history-preview-answer').textContent=value.answer||(streaming?streaming.textContent:'')||'点击查看这一段对话';
+      preview.querySelector('.chat-history-preview-answer').textContent=value.answer||(streaming?streaming.textContent:'')||tr('点击查看这一段对话',"Select to view this conversation");
       var bounds=layoutBounds(),target=item.getBoundingClientRect();
       var onRight=document.body.dataset.historySide==='right';
       var width=Math.min(320,onRight?target.left-bounds.left-16:bounds.right-target.right-16);
@@ -232,22 +237,22 @@
       });
       nodes.forEach(function(node,i){
         node.id='chat-question-'+epoch+'-'+i;node.dataset.questionIndex=String(i);node.tabIndex=-1;
-        var message=questions[i],text=String(message?message.text:node.textContent).replace(/\s+/g,' ').trim()||'空白消息';
+        var message=questions[i],text=String(message?message.text:node.textContent).replace(/\s+/g,' ').trim()||tr('空白消息',"Empty message");
         var summary=Array.from(text).slice(0,120).join('');
         var button=document.createElement('button'),number=document.createElement('span'),label=document.createElement('span');
         button.type='button';button.className='chat-history-item';button.dataset.questionIndex=String(i);
-        button.setAttribute('aria-controls',node.id);button.setAttribute('aria-label','第'+(i+1)+'条问题：'+summary);button.title=summary;
+        button.setAttribute('aria-controls',node.id);button.setAttribute('aria-label',tr('第',"Question ")+(i+1)+tr('条问题：',": ")+summary);button.title=summary;
         number.className='number';number.textContent=String(i+1);number.setAttribute('aria-hidden','true');
         label.className='label';label.textContent=summary;button.append(number,label);list.appendChild(button);buttons.push(button);
         var tick=document.createElement('button');tick.type='button';tick.className='chat-history-rail-item';tick.dataset.questionIndex=String(i);
-        var media=mediaSegments[i],suffix=media.types[0]==='text'?'':'，包含'+media.label;
+        var media=mediaSegments[i],suffix=media.types[0]==='text'?'':tr('，包含',", includes ")+media.label;
         button.dataset.mediaTypes=tick.dataset.mediaTypes=media.types.join(' ');
-        button.setAttribute('aria-label','第'+(i+1)+'条问题：'+summary+suffix);
+        button.setAttribute('aria-label',tr('第',"Question ")+(i+1)+tr('条问题：',": ")+summary+suffix);
         if(media.paint){tick.style.setProperty('--ob-history-media-paint',media.paint);button.style.setProperty('--ob-history-media-paint',media.paint);}
-        button.title=summary+suffix;tick.title=media.label+'：'+summary;
-        tick.setAttribute('aria-label','第'+(i+1)+'条问题：'+summary+suffix);tick.setAttribute('aria-controls',node.id);rail.appendChild(tick);railButtons.push(tick);
+        button.title=summary+suffix;tick.title=media.label+tr('：',': ')+summary;
+        tick.setAttribute('aria-label',tr('第',"Question ")+(i+1)+tr('条问题：',": ")+summary+suffix);tick.setAttribute('aria-controls',node.id);rail.appendChild(tick);railButtons.push(tick);
       });
-      toggle.title='聊天记录（'+nodes.length+'条问题）';
+      toggle.title=tr('聊天记录（',"Chat history (")+countLabel(nodes.length,'条问题）','question')+tr('',')');
       if(nodes.length<2)close(false);
       if(focused>=0&&!panel.hidden&&buttons[focused])buttons[focused].focus({preventScroll:true});
       if(railFocused>=0&&railButtons[railFocused]){
@@ -357,7 +362,7 @@
     input.addEventListener('input',resize);
     expand.addEventListener('click',function(){
       var value=document.body.dataset.inputExpanded!=='true';document.body.dataset.inputExpanded=String(value);
-      expand.setAttribute('aria-expanded',String(value));expand.textContent=value?'收起输入':'展开输入';
+      expand.setAttribute('aria-expanded',String(value));expand.textContent=value?tr('收起输入',"Collapse input"):tr('展开输入',"Expand input");
       resize();input.focus({preventScroll:true});
     });
     focus.addEventListener('click',function(){
