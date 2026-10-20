@@ -316,3 +316,72 @@ test('lost open ACK reconciles and closes the same runtime instead of orphaning 
   assert.equal(backends.alpha.started,false);assert.equal(driver.status('alpha').running,false);
   assert.equal((await open(driver)).ok,true);
 });
+
+test('lost open ACK still cleans up the exact session when its GUI has exited', async t => {
+  let lose = true, exited;
+  const { driver, backends, runtimes } = await fixture(t, { clientFactory: config => {
+    const client = new DesktopRuntimeClient(config), original = client.request.bind(client);
+    client.request = async (endpoint, body) => {
+      const result = await original(endpoint, body);
+      if (endpoint === '/open' && lose) {
+        lose = false;
+        exited();
+        throw Object.assign(new Error('open ACK lost after GUI exit'), { code: 'DESKTOP_TIMEOUT' });
+      }
+      return result;
+    };
+    return client;
+  } });
+  exited = () => runtimes.alpha.invalidateExited();
+  try {
+    const opened = await driver.open('alpha', { actor: 'human' });
+    assert.equal(opened.code, 'DESKTOP_TIMEOUT');
+    assert.equal(backends.alpha.closes, 1);
+    assert.equal(runtimes.alpha.health().sessionId, null);
+    assert.equal(driver.status('alpha').cleanupRequired, false);
+    assert.equal((await open(driver)).ok, true);
+  } finally {
+    // Allow the pre-fix fixture to drain after the regression assertion fails.
+    if (runtimes.alpha.sessionId && !runtimes.alpha.ready) runtimes.alpha.ready = true;
+  }
+});
+
+test('lost open ACK cleanup refuses a replacement session after stopped-session reconciliation', async t => {
+  let lose = true, exited, replace, reconcile = false;
+  const endpoints = [];
+  const { driver, backends, runtimes } = await fixture(t, { clientFactory: config => {
+    const client = new DesktopRuntimeClient(config), original = client.request.bind(client);
+    client.request = async (endpoint, body) => {
+      endpoints.push(endpoint);
+      const result = await original(endpoint, body);
+      if (endpoint === '/open' && lose) {
+        lose = false;
+        exited();
+        reconcile = true;
+        throw Object.assign(new Error('open ACK lost after GUI exit'), { code: 'DESKTOP_TIMEOUT' });
+      }
+      if (endpoint === '/health' && reconcile) {
+        reconcile = false;
+        await replace();
+      }
+      return result;
+    };
+    return client;
+  } });
+  exited = () => runtimes.alpha.invalidateExited();
+  replace = () => runtimes.alpha.open({ botId: 'alpha', requestId: 'owned_replacement' });
+  try {
+    const opened = await driver.open('alpha', { actor: 'human' });
+    assert.equal(opened.code, 'STALE_SCREEN');
+    assert.equal(driver.status('alpha').cleanupRequired, true);
+    assert.equal(runtimes.alpha.health().ready, true);
+    assert.equal(backends.alpha.closes || 0, 0);
+    assert.equal(endpoints.filter(endpoint => endpoint === '/close').length, 0);
+    assert.equal((await driver.closeAndWait('alpha')).code, 'STALE_SCREEN');
+  } finally {
+    // The test-created replacement belongs to the fixture, not the old driver
+    // session. Stop it explicitly before draining the driver's old session.
+    await runtimes.alpha.shutdown();
+    await driver.closeAndWait('alpha');
+  }
+});

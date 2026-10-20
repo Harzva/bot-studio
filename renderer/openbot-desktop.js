@@ -69,13 +69,15 @@
     return Promise.resolve().then(function () { return request(st, 'status'); }).then(function (r) { apply(st, r); st.statusAt = Date.now(); return st; }).catch(function (e) { st.error = e.message || '云桌面状态读取失败'; st.statusAt = Date.now(); return st; }).then(function () { st.busy = false; if (repaint) repaint(); return st; });
   };
   var capture = function (st, repaint) {
-    if (st.loading || st.busy || !st.running) return Promise.resolve(st);
+    if (st.loading || st.busy || st.pendingClick || !st.running) return Promise.resolve(st);
     var token = ++st.requestToken, requested = target(st, true); st.loading = true;
     return Promise.resolve().then(function () {
       if (token !== st.requestToken) return null;
       return request(st, 'capture');
     }).then(function (r) {
-      if (token !== st.requestToken) return;
+      // Keep the frame the user actually clicked while distinguishing a
+      // single click from a double click. A repaint would dispose its timer.
+      if (token !== st.requestToken || st.pendingClick) return;
       if (!r || r.ok !== true) throw new Error((r && r.message) || '截图失败');
       var shot = r.shot && typeof r.shot === 'object' ? r.shot : r;
       var frame = Object.assign({}, shot);
@@ -88,7 +90,7 @@
       if (stale || !st.running || !Number.isSafeInteger(frame.inputRevision) ||
           frame.inputRevision < st.inputRevision || frame.inputRevision < requested.inputRevision || !apply(st, frame)) return;
       st.shot = frame; st.captureAt = Date.now(); st.error = '';
-    }).catch(function (e) { if (token === st.requestToken) st.error = e.message || '截图失败'; }).then(function () { if (token === st.requestToken) st.loading = false; if (repaint) repaint(); return st; });
+    }).catch(function (e) { if (token === st.requestToken) st.error = e.message || '截图失败'; }).then(function () { if (token === st.requestToken) { st.loading = false; if (repaint && !st.pendingClick) repaint(); } return st; });
   };
   var html = function (opts) {
     opts = opts || {}; var b = opts.bot || {}, st = stateFor(b.id, opts.state), remote = b.executionLocation === 'node' || st.remote === true;
@@ -100,7 +102,7 @@
     var permission = (available || st.desktopEnabled === true) ? '<button class="btn '+(st.desktopEnabled === true ? '' : 'primary')+'" data-ob-desktop-permission data-enabled="'+(st.desktopEnabled === true ? 'false' : 'true')+'" '+(st.busy || (!available && st.desktopEnabled !== true) ? 'disabled' : '')+'>'+(st.desktopEnabled === true ? '关闭桌面权限' : '开启桌面权限')+'</button>' : '';
     var controls = available ? '<button class="btn primary" data-ob-desktop-open '+(st.running || st.busy || st.cleanupRequired ? 'disabled':'')+'>启动桌面</button><button class="btn" data-ob-desktop-refresh '+(st.busy ? 'disabled':'')+'>刷新状态</button>'+permission : '<button class="btn" data-ob-desktop-refresh '+(st.busy ? 'disabled':'')+'>重新检查</button>'+permission;
     var frameActionDisabled = st.busy || st.loading || !hasFrame(st);
-    if (ready) controls += '<button class="btn" data-ob-desktop-control="'+(st.owner === 'human' ? 'release' : 'takeover')+'" '+(frameActionDisabled ? 'disabled' : '')+'>'+(st.owner === 'human' ? '交还 Bot' : '接管桌面')+'</button><button class="btn" data-ob-desktop-capture '+(st.busy || st.loading ? 'disabled' : '')+'>刷新预览</button><button class="btn danger" data-ob-desktop-close '+(frameActionDisabled ? 'disabled' : '')+'>关闭桌面</button>';
+    if (ready) controls += '<button class="btn" data-ob-desktop-control="'+(st.owner === 'human' ? 'release' : 'takeover')+'" '+(frameActionDisabled ? 'disabled' : '')+'>'+(st.owner === 'human' ? '交还 Bot' : '接管桌面')+'</button><button class="btn" data-ob-desktop-capture '+(st.busy || st.loading ? 'disabled' : '')+'>刷新预览</button><button class="btn danger" data-ob-desktop-close '+(st.busy ? 'disabled' : '')+'>关闭桌面</button>';
     else if (st.cleanupRequired === true) controls += '<button class="btn danger" data-ob-desktop-retry-close '+(st.busy ? 'disabled' : '')+'>重试关闭</button>';
     var disabled = !(ready && st.owner === 'human' && hasFrame(st) && !st.loading && !st.busy);
     var selectedKey = st.selectedKey && keys.indexOf(st.selectedKey) >= 0 ? st.selectedKey : keys[0];
@@ -112,7 +114,7 @@
       + '<div class="ob-desktop-head"><div><div class="ob-desktop-title">云端 Linux 桌面</div><div class="ob-desktop-subtitle">独立容器内的完整桌面 · 通过截图与受控输入操作</div></div><span class="ob-desktop-runtime"><i class="ob-desktop-runtime-mark" data-state="'+mark+'"></i>'+esc(status)+'</span></div>'
       + '<div class="ob-desktop-toolbar">'+controls+'<button class="btn" data-ob-desktop-launch="editor" '+(ready && !st.busy?'':'disabled')+'>编辑器</button><button class="btn" data-ob-desktop-launch="files" '+(ready && !st.busy?'':'disabled')+'>文件管理器</button><button class="btn" data-ob-desktop-launch="browser" '+(ready && !st.busy?'':'disabled')+'>浏览器</button></div>'
       + '<div class="ob-desktop-frame" data-busy="'+(st.loading?'true':'false')+'">'+frame+'</div>'
-      + '<div class="ob-desktop-meta"><span class="'+(st.error?'error':'')+'">'+esc(st.error || (st.captureAt ? '画面来自当前会话 · 可点击画面发送坐标' : '观看不会自动接管桌面'))+'</span><span>'+esc(ready ? '1280 × 820' : '未启动')+'</span></div>'
+      + '<div class="ob-desktop-meta"><span class="'+(st.error || st.actionNotice?'error':'')+'">'+esc(st.error || st.actionNotice || (st.captureAt ? '画面来自当前会话 · 可点击画面发送坐标' : '观看不会自动接管桌面'))+'</span><span>'+esc(ready ? '1280 × 820' : '未启动')+'</span></div>'
       + '<div class="ob-desktop-controls"><div class="ob-desktop-key-row"><select data-ob-desktop-key aria-label="云桌面快捷键" '+(disabled?'disabled':'')+'>'+keyOptions+'</select><button class="btn" data-ob-desktop-send-key '+(disabled?'disabled':'')+'>发送按键</button></div></div>'
       + '<div class="ob-desktop-input-row"><textarea data-ob-desktop-text placeholder="接管后输入 UTF-8 文本到当前应用" '+(disabled?'disabled':'')+'>'+esc(draftText)+'</textarea><button class="btn" data-ob-desktop-send-text '+(disabled?'disabled':'')+'>粘贴文本</button></div>'
       + '<div class="ob-desktop-files"><div class="ob-desktop-files-head"><span class="ob-desktop-files-title">云端工作目录</span><span><button class="btn" data-ob-desktop-files '+(ready && !st.busy?'':'disabled')+'>刷新文件</button><button class="btn" data-ob-desktop-import '+(disabled?'disabled':'')+'>导入文件</button></span></div><div class="ob-desktop-file-list">'+files+'</div></div>'
@@ -145,10 +147,14 @@
         if (!r || r.ok !== true) {
           r = r || { ok:false, message:'云桌面操作失败' };
           if (!r.canceled) st.error = r.message || '云桌面操作失败';
-          if (r.actionApplied || r.requiresObservation) { st.shot = null; st.captureAt = 0; }
+          if (r.actionApplied || r.requiresObservation) {
+            st.shot = null; st.captureAt = 0;
+            st.actionNotice = (r.message || '操作回执未确认') + '；操作可能已执行，请核对画面后再继续。';
+          }
           return r;
         }
         if (!apply(st, r)) return { ok:false, message:'桌面已变化，请刷新后重试' };
+        if (input || st.running === false) st.actionNotice = '';
         return r;
       }).finally(function () { st.busy = false; rerender(); });
     };
@@ -182,14 +188,16 @@
       var clickTimer=0;
       var clickAt=function(event, button, clickCount){ if (st.busy || st.owner !== 'human' || !hasFrame(st)) return; var box=img.getBoundingClientRect(), shot=st.shot||{}; if(!box.width||!box.height)return; q('input',{action:{type:'click',button:button||'left',clickCount:clickCount||1,x:Math.round((event.clientX-box.left)*(Number(shot.width||1280)/box.width)),y:Math.round((event.clientY-box.top)*(Number(shot.height||820)/box.height))}}).then(observeAfter); };
       var clickLeft=function(event){
+        if (st.busy || st.owner !== 'human' || !hasFrame(st)) return;
         var snapshot={clientX:event.clientX,clientY:event.clientY};
         clearTimeout(clickTimer);
-        if (event.detail >= 2) { clickTimer=0; clickAt(snapshot,'left',2); return; }
-        clickTimer=setTimeout(function(){clickTimer=0;clickAt(snapshot,'left',1);},500);
+        if (event.detail >= 2) { clickTimer=0; st.pendingClick=false; clickAt(snapshot,'left',2); return; }
+        st.pendingClick=true;
+        clickTimer=setTimeout(function(){clickTimer=0;st.pendingClick=false;clickAt(snapshot,'left',1);},500);
       };
       listen(img, 'click', clickLeft);
-      listen(img, 'contextmenu', function(e){e.preventDefault();clearTimeout(clickTimer);clickTimer=0;clickAt(e,'right',1);});
-      listeners.push(function(){clearTimeout(clickTimer);});
+      listen(img, 'contextmenu', function(e){e.preventDefault();clearTimeout(clickTimer);clickTimer=0;st.pendingClick=false;clickAt(e,'right',1);});
+      listeners.push(function(){clearTimeout(clickTimer);st.pendingClick=false;});
     }
     var keyInput = card.querySelector('[data-ob-desktop-key]');
     if (keyInput) { keyInput.value = selectedKey; listen(keyInput, 'change', function () { st.selectedKey = keyInput.value; }); }

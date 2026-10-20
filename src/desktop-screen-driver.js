@@ -476,7 +476,10 @@ class DesktopScreenDriver {
       await s.resetBarrier;
       if (!s.sessionId && s.openUncertain) {
         const health = await this._request(s.entry, '/health', {});
-        if (health.ready !== true || typeof health.sessionId !== 'string' || !health.sessionId) {
+        // A GUI exit makes ready false but retains the session that still needs
+        // cleanup. Adopt only its identity here; the fresh health check below
+        // must still confirm that exact session and generation before /close.
+        if (typeof health.sessionId !== 'string' || !health.sessionId) {
           throw fail('桌面启动结果未确认，运行时仍需关闭核对，未释放此桌面', 'DESKTOP_CLOSE_UNCONFIRMED');
         }
         s.sessionId = health.sessionId;

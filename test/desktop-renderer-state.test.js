@@ -11,12 +11,14 @@ const turn = () => new Promise(resolve => setImmediate(resolve));
 // This verifies ordering and failure handling; it is not visual acceptance.
 function fixture() {
   const requests = [], elements = new Map();
+  const timers = new Map();
+  let nextTimer = 0, repaints = 0;
   const node = (dataset = {}) => {
     const listeners = new Map();
     return { dataset, value: '', textContent: '', selectionStart: 0, selectionEnd: 0,
       addEventListener: (name, fn) => listeners.set(name, fn),
       removeEventListener: (name, fn) => { if (listeners.get(name) === fn) listeners.delete(name); },
-      emit(name = 'click') { listeners.get(name)?.({ currentTarget: this, preventDefault() {}, clientX: 1, clientY: 1 }); },
+      emit(name = 'click', extra = {}) { listeners.get(name)?.({ currentTarget: this, preventDefault() {}, clientX: 1, clientY: 1, ...extra }); },
       getBoundingClientRect: () => ({ left: 0, top: 0, width: 1280, height: 820 }) };
   };
   const element = key => {
@@ -38,15 +40,23 @@ function fixture() {
     dispatchTask: body => enqueue('dispatch', body)
   } };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../renderer/openbot-desktop.js'), 'utf8'),
-    { window, document, setTimeout: () => 1, clearTimeout() {}, console });
+    { window, document, setTimeout(fn, delay) { const id = ++nextTimer; timers.set(id, { fn, delay }); return id; },
+      clearTimeout(id) { timers.delete(id); }, console });
   const api = window.OpenBotDesktop, state = api.stateFor('owned');
   const frame = (extra = {}) => ({ ok: true, botId: 'owned', hostId: 'owned_node', screenDriverId: 'linux-desktop',
     screenId: 'desktop_owned', generation: 2, inputRevision: 3, dataUrl: 'data:image/png;base64,b3duZWQ=', ...extra });
   Object.assign(state, frame(), { running: true, owner: 'human', available: true, desktopEnabled: true,
     statusAt: Date.now(), shot: frame(), files: [{ name: 'owned.txt', size: 1 }], draftText: '保留草稿', taskDraft: 'owned task' });
   element('control').dataset.obDesktopControl = 'release';
-  api.bind(root, { id: 'owned', executionLocation: 'node' });
-  return { api, state, requests, element, frame, root };
+  const repaint = () => { repaints++; bind(); };
+  const bind = () => api.bind(root, { id: 'owned', executionLocation: 'node' }, { rerender: repaint });
+  bind();
+  const fireTimer = delay => {
+    const entry = [...timers].find(([, timer]) => timer.delay === delay);
+    if (!entry) return false;
+    timers.delete(entry[0]); entry[1].fn(); return true;
+  };
+  return { api, state, requests, element, frame, root, fireTimer, repaint, get repaints() { return repaints; } };
 }
 
 test('control, close and input invalidate older pending captures before any response can restore them', async () => {
@@ -209,4 +219,74 @@ test('failed initial status settles before a later rebind can request again', as
     await turn();
     assert.equal(f.requests.length, count);
   }
+});
+
+test('a background capture cannot repaint away a pending single click', async () => {
+  const f = fixture(), old = f.api.capture(f.state, f.repaint);
+  await turn();
+  f.element('img').emit('click', { detail: 1, clientX: 45, clientY: 67 });
+  f.requests[0].resolve(f.frame({ inputRevision: 4, dataUrl: 'newer-frame' }));
+  await old;
+  assert.equal(f.repaints, 0, 'capture must defer repaint during the double-click interval');
+  assert.equal(f.fireTimer(500), true, 'the pending pointer timer survives the screenshot receipt');
+  await turn();
+  const inputs = f.requests.filter(r => r.operation === 'input');
+  assert.equal(inputs.length, 1);
+  assert.deepEqual(JSON.parse(JSON.stringify(inputs[0].body.action)),
+    { type: 'click', button: 'left', clickCount: 1, x: 45, y: 67 });
+  assert.equal(inputs[0].body.inputRevision, 3);
+});
+
+test('pending double click pauses new captures and sends just one double-click input', async () => {
+  const f = fixture();
+  f.element('img').emit('click', { detail: 1 });
+  const capture = f.api.capture(f.state);
+  await turn();
+  assert.equal(f.requests.length, 0);
+  await capture;
+  f.element('img').emit('click', { detail: 2 });
+  await turn();
+  assert.equal(f.fireTimer(500), false);
+  assert.equal(f.requests.length, 1);
+  assert.equal(f.requests[0].body.action.clickCount, 2);
+});
+
+test('disposing a card cancels its delayed click and releases the capture pause', async () => {
+  const f = fixture();
+  f.element('img').emit('click', { detail: 1 });
+  f.root.querySelector().__obDesktopBinding.dispose();
+  assert.equal(f.fireTimer(500), false);
+  const capture = f.api.capture(f.state);
+  await turn();
+  assert.equal(f.requests.length, 1);
+  assert.equal(f.requests[0].operation, 'capture');
+  f.requests[0].resolve(f.frame()); await capture;
+});
+
+test('an unconfirmed input remains visible after observation until a later confirmed input', async () => {
+  const f = fixture();
+  f.element('send-text').emit(); await turn();
+  f.requests[0].reject(new Error('acknowledgement lost')); await turn();
+  f.requests[1].resolve(f.frame({ inputRevision: 4 })); await turn();
+  const html = () => f.api.html({ bot: { id: 'owned', executionLocation: 'node' } });
+  assert.match(html(), /操作可能已执行/);
+  assert.match(html(), /acknowledgement lost/);
+  assert.equal(f.requests.filter(r => r.operation === 'input').length, 1);
+  f.element('send-key').emit(); await turn();
+  f.requests[2].resolve(f.frame({ inputRevision: 5 })); await turn();
+  assert.doesNotMatch(html(), /操作可能已执行/);
+  f.requests[3].resolve(f.frame({ inputRevision: 5 })); await turn();
+});
+
+test('a running desktop can be closed without a successful screenshot', async () => {
+  const f = fixture();
+  f.state.shot = null;
+  f.state.loading = true;
+  const html = f.api.html({ bot: { id: 'owned', executionLocation: 'node' } });
+  assert.match(html, /data-ob-desktop-close (?!disabled)[^>]*>/);
+  assert.match(html, /data-ob-desktop-send-key disabled/);
+  f.element('close').emit(); await turn();
+  assert.equal(f.requests[0].operation, 'close');
+  assert.equal(f.requests[0].body.screenId, 'desktop_owned');
+  assert.equal(f.requests[0].body.inputRevision, 3);
 });
