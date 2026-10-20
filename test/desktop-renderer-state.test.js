@@ -25,13 +25,17 @@ function fixture() {
     if (!elements.has(key)) elements.set(key, node());
     return elements.get(key);
   };
-  const card = node();
-  card.querySelector = selector => element(selector.match(/\[data-ob-desktop-([^\]]+)\]/)[1]);
-  card.querySelectorAll = selector => selector.includes('launch') ? ['editor', 'files', 'browser'].map(app => {
-    const button = element('launch-' + app); button.dataset.obDesktopLaunch = app; return button;
-  }) : selector.includes('save') ? [Object.assign(element('save'), { dataset: { obDesktopSave: 'owned.txt' } })] : [];
+  const newCard = () => {
+    const value = node();
+    value.querySelector = selector => element(selector.match(/\[data-ob-desktop-([^\]]+)\]/)[1]);
+    value.querySelectorAll = selector => selector.includes('launch') ? ['editor', 'files', 'browser'].map(app => {
+      const button = element('launch-' + app); button.dataset.obDesktopLaunch = app; return button;
+    }) : selector.includes('save') ? [Object.assign(element('save'), { dataset: { obDesktopSave: 'owned.txt' } })] : [];
+    return value;
+  };
+  let card = newCard();
   const root = { querySelector: () => card };
-  const document = Object.assign(node(), { hidden: false, body: { contains: () => true } });
+  const document = Object.assign(node(), { hidden: false, body: { contains: value => value === card } });
   const enqueue = (operation, body) => new Promise((resolve, reject) => requests.push({ operation, body, resolve, reject }));
   const window = { confirm: () => true, OpenBotBridge: {
     desktopRequest: body => enqueue(body.operation, body),
@@ -48,7 +52,7 @@ function fixture() {
   Object.assign(state, frame(), { running: true, owner: 'human', available: true, desktopEnabled: true,
     statusAt: Date.now(), shot: frame(), files: [{ name: 'owned.txt', size: 1 }], draftText: '保留草稿', taskDraft: 'owned task' });
   element('control').dataset.obDesktopControl = 'release';
-  const repaint = () => { repaints++; bind(); };
+  const repaint = () => { repaints++; card = newCard(); bind(); };
   const bind = () => api.bind(root, { id: 'owned', executionLocation: 'node' }, { rerender: repaint });
   bind();
   const fireTimer = delay => {
@@ -289,4 +293,15 @@ test('a running desktop can be closed without a successful screenshot', async ()
   assert.equal(f.requests[0].operation, 'close');
   assert.equal(f.requests[0].body.screenId, 'desktop_owned');
   assert.equal(f.requests[0].body.inputRevision, 3);
+});
+
+test('post-input observation repaints the replacement card without waiting for another poll', async () => {
+  const f = fixture();
+  f.element('send-key').emit(); await turn();
+  f.requests[0].resolve(f.frame({ inputRevision: 4 })); await turn();
+  assert.equal(f.repaints, 1, 'input receipt replaces the card');
+  assert.equal(f.requests[1].operation, 'capture');
+  f.requests[1].resolve(f.frame({ inputRevision: 4 })); await turn();
+  assert.equal(f.state.shot.inputRevision, 4);
+  assert.equal(f.repaints, 2, 'observation receipt updates the currently mounted card');
 });

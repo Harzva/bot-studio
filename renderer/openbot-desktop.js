@@ -134,7 +134,13 @@
     var draftText = st.draftText !== undefined ? st.draftText : '';
     var taskDraft = st.taskDraft !== undefined ? st.taskDraft : '';
     if (timer) clearTimeout(timer);
-    var rerender = function () { if (document.body.contains(card)) repaint(); };
+    var rerender = function () {
+      if (document.body.contains(card)) { repaint(); return; }
+      // An action receipt can replace the card before its follow-up capture
+      // returns. Paint the current binding instead of waiting for another poll.
+      var current = bindings[String(bot.id)];
+      if (current && current.repaint !== rerender) current.repaint();
+    };
     var run = function (fn, mutation, input) {
       if (st.busy) return Promise.resolve({ ok:false, pending:true });
       st.busy = true;
@@ -230,7 +236,7 @@
       if (card.__obDesktopBinding && card.__obDesktopBinding.dispose === dispose) delete card.__obDesktopBinding;
       if (bindings[bindId] && bindings[bindId].dispose === dispose) delete bindings[bindId];
     };
-    bindings[bindId] = { dispose:dispose };
+    bindings[bindId] = { dispose:dispose, repaint:rerender };
     listen(document, 'visibilitychange', onVisibility);
     if (observer && document.body) observer.observe(document.body, { childList:true, subtree:true });
     card.__obDesktopBinding = { dispose:dispose };
