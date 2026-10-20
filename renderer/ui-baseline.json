@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "id": "openbot-native-ui-20261020-chat-polish",
-  "uiSourceCommit": "7a11ed16db4c65d94fd15f1f39c6ea1953b8f788",
+  "id": "openbot-native-ui-20261020-chat-drafts",
+  "uiSourceCommit": "49a49dab71529e130c88f8998030f260a7004e3d",
   "kernelSourceCommit": "a4526818341a9887c56dc89832a171f1df448008",
   "installedSourceSha256": "27af15aeba586f3b11a80fdf5c281c65ddf0bdb046ad35bf5c5e1dce067e15e4",
   "files": {
@@ -96,7 +96,8 @@
     "renderer/openbot-dark-theme.css": "082ef7e1cc30ae36410bd8bcba5a116ce62455046179f803dc56b7c9cf59b8e0",
     "renderer/openbot-i18n.js": "1f94b110e8bd0ddf1433366d4d183c95fc331b55956920769c9405da73521d20",
     "renderer/openbot-theme.js": "d3ce50fdb593ba5a84a9be6ff0dc2a9bc1814202a9dbd4fe23010fdf2b1a1121",
-    "renderer/openbot-avatar-theme.css": "b678347d8ae0865e22b8c747dc7645930fc1b9d30066f27deeab9c495d676306"
+    "renderer/openbot-avatar-theme.css": "b678347d8ae0865e22b8c747dc7645930fc1b9d30066f27deeab9c495d676306",
+    "renderer/openbot-composer-drafts.js": "4b00987f82001e8261c6a3e693eb5d7c90279e4f7fb3d95cd675f091d380f4ef"
   },
   "inlineStyles": {
     "file": "renderer/index.html",
