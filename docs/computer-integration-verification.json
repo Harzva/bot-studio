@@ -1,0 +1,891 @@
+{
+  "schema": "openbot.computer-integration-verification/1",
+  "at": "2026-10-20T16:51:35.337Z",
+  "status": "integrated-source-and-local-preview-package-verified; canonical-not-installed-by-this-task",
+  "version": "0.10.16",
+  "source": {
+    "tree": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-computer-tools",
+    "branch": "codex/computer-tools-native",
+    "mergedNativeDeliveryCommit": "befd1bd461399f4720d9e1ebfaf2c584a4f1d109",
+    "linuxDesktopCommit": "4aca08af42442becc86c10e74e07680ca7d08ab9",
+    "integrationCommit": "83d96495feeffbe4a803d738ebb74aa79581fd35",
+    "finalBehaviorFix": "0eaf8f888d20f86e91d5ef3e9a3acaa64dfd734c",
+    "frozenInputsCommit": "ed98c29",
+    "sourceSha256": "94663434a369c911f79f194af6b32a06d4686a162b7c47fdb43f99a6529ea455",
+    "files": 262,
+    "sourceEqualsActualPackage": true
+  },
+  "uiBaseline": {
+    "ok": true,
+    "schema": 1,
+    "id": "openbot-native-ui-20261021-computer-integrated",
+    "uiSourceCommit": "83d96495feeffbe4a803d738ebb74aa79581fd35",
+    "kernelSourceCommit": "4aca08af42442becc86c10e74e07680ca7d08ab9",
+    "installedSourceSha256": "27af15aeba586f3b11a80fdf5c281c65ddf0bdb046ad35bf5c5e1dce067e15e4",
+    "protectedFiles": 96,
+    "inlineStyleBlocks": 1,
+    "protectedSha256": "3a9a585b3d3ba26ed4d366a6f3469631ce4b5fef60dd2a8234dadebeb1f2434d",
+    "note": "installedSourceSha256 is a historical baseline reference, not proof of current installed identity; all 95 native delivery protected resources and inline styles preserved, one capability module added."
+  },
+  "behavior": {
+    "workspaceBound": [
+      "codex-cli",
+      "claude-cli"
+    ],
+    "workspaceDurableToolsEnabled": false,
+    "workspaceAuthority": "Host-created opaque per-turn authority; model/reasoning/login/executable/cwd/quota/binding guard retained.",
+    "nativeTools": "Existing personal CLI/ACP adapter plus process/session MCP; ordinary chat injects no browser MCP.",
+    "remote": "Read-only selected host/current Bot cached report, no probe or grant; existing Linux desktop retained.",
+    "reply": "Host durable save before terminal publication; stable tool-run message ID survives stale renderer saves with no duplicate.",
+    "scope": [
+      "Same personal Bot and browser only",
+      "Original approvals, observation version, takeover and action budget retained",
+      "Mac host full desktop not connected",
+      "No upstream nightly-labs code or Cua driver copied"
+    ]
+  },
+  "units": {
+    "groupsMayOverlap": true,
+    "countsAreNotSummed": true,
+    "npm": [
+      {
+        "name": "core-runner",
+        "tests": 986,
+        "passed": 986,
+        "failed": 0,
+        "skipped": 0,
+        "cancelled": 0,
+        "todo": 0,
+        "countBasis": "Custom runner reports all registered tests passed (986/986); no separate TAP skip counter."
+      },
+      {
+        "name": "additional-base-tests",
+        "tests": 46,
+        "passed": 46,
+        "failed": 0,
+        "skipped": 0,
+        "cancelled": 0,
+        "todo": 0,
+        "durationMs": 655.549334
+      },
+      {
+        "name": "test:org-memory",
+        "tests": 48,
+        "passed": 48,
+        "failed": 0,
+        "skipped": 0,
+        "cancelled": 0,
+        "todo": 0,
+        "durationMs": 1625.897458
+      },
+      {
+        "name": "test:org-workspaces",
+        "tests": 48,
+        "passed": 48,
+        "failed": 0,
+        "skipped": 0,
+        "cancelled": 0,
+        "todo": 0,
+        "durationMs": 8212.500125
+      },
+      {
+        "name": "test:org-chart",
+        "tests": 8,
+        "passed": 8,
+        "failed": 0,
+        "skipped": 0,
+        "cancelled": 0,
+        "todo": 0,
+        "durationMs": 136.649
+      },
+      {
+        "name": "test:bot-scope",
+        "tests": 23,
+        "passed": 23,
+        "failed": 0,
+        "skipped": 0,
+        "cancelled": 0,
+        "todo": 0,
+        "durationMs": 7676.377791
+      },
+      {
+        "name": "test:bot-dashboards",
+        "tests": 55,
+        "passed": 55,
+        "failed": 0,
+        "skipped": 0,
+        "cancelled": 0,
+        "todo": 0,
+        "durationMs": 446.600541
+      },
+      {
+        "name": "test:meetings",
+        "tests": 28,
+        "passed": 28,
+        "failed": 0,
+        "skipped": 0,
+        "cancelled": 0,
+        "todo": 0,
+        "durationMs": 10010.21125
+      },
+      {
+        "name": "test:meeting-schedules",
+        "tests": 44,
+        "passed": 44,
+        "failed": 0,
+        "skipped": 0,
+        "cancelled": 0,
+        "todo": 0,
+        "durationMs": 4701.777167
+      },
+      {
+        "name": "test:hidden-bots",
+        "tests": 4,
+        "passed": 4,
+        "failed": 0,
+        "skipped": 0,
+        "cancelled": 0,
+        "todo": 0,
+        "durationMs": 77.068834
+      },
+      {
+        "name": "test:personal-runtime",
+        "tests": 132,
+        "passed": 132,
+        "failed": 0,
+        "skipped": 0,
+        "cancelled": 0,
+        "todo": 0,
+        "durationMs": 10214.453292
+      },
+      {
+        "name": "test:workspace-profiles",
+        "tests": 26,
+        "passed": 26,
+        "failed": 0,
+        "skipped": 0,
+        "cancelled": 0,
+        "todo": 0,
+        "durationMs": 671.698042
+      },
+      {
+        "name": "test:agent-settings",
+        "tests": 139,
+        "passed": 139,
+        "failed": 0,
+        "skipped": 0,
+        "cancelled": 0,
+        "todo": 0,
+        "durationMs": 27035.843125
+      },
+      {
+        "name": "test:browser",
+        "tests": 76,
+        "passed": 75,
+        "failed": 0,
+        "skipped": 1,
+        "cancelled": 0,
+        "todo": 0,
+        "durationMs": 1340.737708
+      },
+      {
+        "name": "test:cloud-desktop",
+        "tests": 101,
+        "passed": 101,
+        "failed": 0,
+        "skipped": 0,
+        "cancelled": 0,
+        "todo": 0,
+        "durationMs": 1897.572125
+      }
+    ],
+    "computerBridge": {
+      "tests": 91,
+      "pass": 91,
+      "fail": 0,
+      "skip": 0
+    },
+    "workspace": {
+      "tests": 92,
+      "pass": 92,
+      "fail": 0
+    },
+    "uiBaseline": {
+      "tests": 43,
+      "pass": 43,
+      "fail": 0
+    },
+    "finalNpmExitCode": 0,
+    "finalBridgeExitCode": 0,
+    "logAndRegressionSummary": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-integration/final-unit-summary.json"
+  },
+  "uiAcceptance": {
+    "source": {
+      "checks": [
+        {
+          "name": "read-only capability details and per-turn browser control are real renderer UI",
+          "ok": true,
+          "detail": {
+            "version": 1,
+            "target": {
+              "kind": "local",
+              "id": "local_b5f2b092-a7b3-47ea-a529-704400f82ded",
+              "name": "本机",
+              "verified": true
+            },
+            "executor": {
+              "kind": "cli",
+              "id": "codex",
+              "name": "Codex"
+            },
+            "nativeBrowserSupported": true,
+            "permissionMode": "tools",
+            "browserDom": {
+              "state": "ready",
+              "code": "BROWSER_DOM_READY",
+              "reason": "Website controls are available; each action still follows the app’s permission checks.",
+              "reasonZh": "可操作网页控件；每一步仍遵循应用的权限检查。"
+            },
+            "browserVisual": {
+              "state": "unknown",
+              "code": "MODEL_VISION_UNKNOWN",
+              "reason": "Image understanding has not been verified for this model.",
+              "reasonZh": "尚未确认此模型的图像理解能力。"
+            },
+            "nativeDesktop": {
+              "state": "unsupported",
+              "code": "NATIVE_DESKTOP_UNAVAILABLE",
+              "reason": "The desktop on this Mac is not connected to computer control.",
+              "reasonZh": "尚未接入这台 Mac 的系统桌面操作。"
+            },
+            "remoteDesktop": {
+              "state": "unsupported",
+              "code": "NATIVE_DESKTOP_UNAVAILABLE",
+              "reason": "The desktop on this Mac is not connected to computer control.",
+              "reasonZh": "尚未接入这台 Mac 的系统桌面操作。"
+            },
+            "modelVision": {
+              "state": "unknown",
+              "code": "MODEL_VISION_UNKNOWN",
+              "reason": "Image understanding has not been verified for this model.",
+              "reasonZh": "尚未确认此模型的图像理解能力。"
+            },
+            "requestRequired": true,
+            "permissionNote": "This description does not grant permission or start an operation."
+          }
+        },
+        {
+          "name": "real CLI → actual proxy → host policy → real browser applies one click and rejects the second",
+          "ok": true,
+          "detail": {
+            "url": "http://127.0.0.1:62621/?mode=success",
+            "clicks": 1,
+            "text": "count: 1"
+          }
+        },
+        {
+          "name": "stop prevents pending input; actual CLI/proxy processes and private transport are cleaned up",
+          "ok": true
+        },
+        {
+          "name": "turn choice clears; tools off disables browser control; ordinary UI chat preserves the CLI path without MCP",
+          "ok": true
+        },
+        {
+          "name": "real workspace onboarding binds the owned installation/login context and selected model while durable tools stay off",
+          "ok": true,
+          "detail": {
+            "boundId": "bot_acf663babf26d74533ef12f8",
+            "executable": "/private/var/folders/t5/7s2qd_ds6fz40jv3r39nb8n40000gn/T/openbot-browser-bridge-owned-5DNsTF/bin/codex",
+            "model": "owned-browser-model",
+            "reasoningEffort": "high",
+            "capabilities": {
+              "version": 1,
+              "target": {
+                "kind": "local",
+                "id": "local_b5f2b092-a7b3-47ea-a529-704400f82ded",
+                "name": "本机",
+                "verified": true
+              },
+              "executor": {
+                "kind": "cli",
+                "id": "codex",
+                "name": "Codex"
+              },
+              "nativeBrowserSupported": true,
+              "permissionMode": "per-turn",
+              "browserDom": {
+                "state": "ready",
+                "code": "BROWSER_DOM_READY",
+                "reason": "Select browser use for this run to request website controls with your existing agent binding.",
+                "reasonZh": "本轮明确选择使用浏览器后，可沿当前智能体绑定请求网页操作。"
+              },
+              "browserVisual": {
+                "state": "unknown",
+                "code": "MODEL_VISION_UNKNOWN",
+                "reason": "Image understanding has not been verified for this model.",
+                "reasonZh": "尚未确认此模型的图像理解能力。"
+              },
+              "nativeDesktop": {
+                "state": "unsupported",
+                "code": "NATIVE_DESKTOP_UNAVAILABLE",
+                "reason": "The desktop on this Mac is not connected to computer control.",
+                "reasonZh": "尚未接入这台 Mac 的系统桌面操作。"
+              },
+              "remoteDesktop": {
+                "state": "unsupported",
+                "code": "NATIVE_DESKTOP_UNAVAILABLE",
+                "reason": "The desktop on this Mac is not connected to computer control.",
+                "reasonZh": "尚未接入这台 Mac 的系统桌面操作。"
+              },
+              "modelVision": {
+                "state": "unknown",
+                "code": "MODEL_VISION_UNKNOWN",
+                "reason": "Image understanding has not been verified for this model.",
+                "reasonZh": "尚未确认此模型的图像理解能力。"
+              },
+              "requestRequired": true,
+              "permissionNote": "This description does not grant permission or start an operation."
+            }
+          }
+        },
+        {
+          "name": "ordinary bound UI chat keeps the trusted installation/model/login context with no MCP injection",
+          "ok": true
+        },
+        {
+          "name": "bound browser UI preserves its trusted workspace route, applies only the approved click and enforces the original action budget",
+          "ok": true
+        },
+        {
+          "name": "bound stop cancels the real CLI and proxy before the pending browser input",
+          "ok": true
+        },
+        {
+          "name": "independent workspace quota refresh rejects an exhausted bound browser task before launching the provider or MCP proxy",
+          "ok": true
+        },
+        {
+          "name": "deleting the owned bound Bot invalidates the pending browser action; a late approval cannot apply input",
+          "ok": true,
+          "detail": {
+            "lateApproval": {
+              "ok": false,
+              "message": "这次授权已经结束"
+            },
+            "clicks": 0
+          }
+        },
+        {
+          "name": "isolated global Codex configuration stays byte-identical; no external model requests or renderer errors",
+          "ok": true
+        }
+      ],
+      "screenshots": 19,
+      "exit": {
+        "code": 0,
+        "signal": null
+      }
+    },
+    "actualPackage": {
+      "checks": [
+        {
+          "name": "read-only capability details and per-turn browser control are real renderer UI",
+          "ok": true,
+          "detail": {
+            "version": 1,
+            "target": {
+              "kind": "local",
+              "id": "local_8c74bbca-fe9d-4c9a-8ff2-2e3c6b719786",
+              "name": "本机",
+              "verified": true
+            },
+            "executor": {
+              "kind": "cli",
+              "id": "codex",
+              "name": "Codex"
+            },
+            "nativeBrowserSupported": true,
+            "permissionMode": "tools",
+            "browserDom": {
+              "state": "ready",
+              "code": "BROWSER_DOM_READY",
+              "reason": "Website controls are available; each action still follows the app’s permission checks.",
+              "reasonZh": "可操作网页控件；每一步仍遵循应用的权限检查。"
+            },
+            "browserVisual": {
+              "state": "unknown",
+              "code": "MODEL_VISION_UNKNOWN",
+              "reason": "Image understanding has not been verified for this model.",
+              "reasonZh": "尚未确认此模型的图像理解能力。"
+            },
+            "nativeDesktop": {
+              "state": "unsupported",
+              "code": "NATIVE_DESKTOP_UNAVAILABLE",
+              "reason": "The desktop on this Mac is not connected to computer control.",
+              "reasonZh": "尚未接入这台 Mac 的系统桌面操作。"
+            },
+            "remoteDesktop": {
+              "state": "unsupported",
+              "code": "NATIVE_DESKTOP_UNAVAILABLE",
+              "reason": "The desktop on this Mac is not connected to computer control.",
+              "reasonZh": "尚未接入这台 Mac 的系统桌面操作。"
+            },
+            "modelVision": {
+              "state": "unknown",
+              "code": "MODEL_VISION_UNKNOWN",
+              "reason": "Image understanding has not been verified for this model.",
+              "reasonZh": "尚未确认此模型的图像理解能力。"
+            },
+            "requestRequired": true,
+            "permissionNote": "This description does not grant permission or start an operation."
+          }
+        },
+        {
+          "name": "real CLI → actual proxy → host policy → real browser applies one click and rejects the second",
+          "ok": true,
+          "detail": {
+            "url": "http://127.0.0.1:65333/?mode=success",
+            "clicks": 1,
+            "text": "count: 1"
+          }
+        },
+        {
+          "name": "stop prevents pending input; actual CLI/proxy processes and private transport are cleaned up",
+          "ok": true
+        },
+        {
+          "name": "turn choice clears; tools off disables browser control; ordinary UI chat preserves the CLI path without MCP",
+          "ok": true
+        },
+        {
+          "name": "real workspace onboarding binds the owned installation/login context and selected model while durable tools stay off",
+          "ok": true,
+          "detail": {
+            "boundId": "bot_7a061bb8048ef8cb5df0d3c8",
+            "executable": "/private/var/folders/t5/7s2qd_ds6fz40jv3r39nb8n40000gn/T/openbot-browser-bridge-owned-W7uQb0/bin/codex",
+            "model": "owned-browser-model",
+            "reasoningEffort": "high",
+            "capabilities": {
+              "version": 1,
+              "target": {
+                "kind": "local",
+                "id": "local_8c74bbca-fe9d-4c9a-8ff2-2e3c6b719786",
+                "name": "本机",
+                "verified": true
+              },
+              "executor": {
+                "kind": "cli",
+                "id": "codex",
+                "name": "Codex"
+              },
+              "nativeBrowserSupported": true,
+              "permissionMode": "per-turn",
+              "browserDom": {
+                "state": "ready",
+                "code": "BROWSER_DOM_READY",
+                "reason": "Select browser use for this run to request website controls with your existing agent binding.",
+                "reasonZh": "本轮明确选择使用浏览器后，可沿当前智能体绑定请求网页操作。"
+              },
+              "browserVisual": {
+                "state": "unknown",
+                "code": "MODEL_VISION_UNKNOWN",
+                "reason": "Image understanding has not been verified for this model.",
+                "reasonZh": "尚未确认此模型的图像理解能力。"
+              },
+              "nativeDesktop": {
+                "state": "unsupported",
+                "code": "NATIVE_DESKTOP_UNAVAILABLE",
+                "reason": "The desktop on this Mac is not connected to computer control.",
+                "reasonZh": "尚未接入这台 Mac 的系统桌面操作。"
+              },
+              "remoteDesktop": {
+                "state": "unsupported",
+                "code": "NATIVE_DESKTOP_UNAVAILABLE",
+                "reason": "The desktop on this Mac is not connected to computer control.",
+                "reasonZh": "尚未接入这台 Mac 的系统桌面操作。"
+              },
+              "modelVision": {
+                "state": "unknown",
+                "code": "MODEL_VISION_UNKNOWN",
+                "reason": "Image understanding has not been verified for this model.",
+                "reasonZh": "尚未确认此模型的图像理解能力。"
+              },
+              "requestRequired": true,
+              "permissionNote": "This description does not grant permission or start an operation."
+            }
+          }
+        },
+        {
+          "name": "ordinary bound UI chat keeps the trusted installation/model/login context with no MCP injection",
+          "ok": true
+        },
+        {
+          "name": "bound browser UI preserves its trusted workspace route, applies only the approved click and enforces the original action budget",
+          "ok": true
+        },
+        {
+          "name": "bound stop cancels the real CLI and proxy before the pending browser input",
+          "ok": true
+        },
+        {
+          "name": "independent workspace quota refresh rejects an exhausted bound browser task before launching the provider or MCP proxy",
+          "ok": true
+        },
+        {
+          "name": "deleting the owned bound Bot invalidates the pending browser action; a late approval cannot apply input",
+          "ok": true,
+          "detail": {
+            "lateApproval": {
+              "ok": false,
+              "message": "这次授权已经结束"
+            },
+            "clicks": 0
+          }
+        },
+        {
+          "name": "isolated global Codex configuration stays byte-identical; no external model requests or renderer errors",
+          "ok": true
+        }
+      ],
+      "screenshots": 19,
+      "packaged": true,
+      "runtimeStatus": "manifest-recorded",
+      "exit": {
+        "code": 0,
+        "signal": null
+      },
+      "hitCounts": {
+        "success": 1,
+        "stop": 0,
+        "bound_success": 1,
+        "bound_stop": 0,
+        "bound_revoke": 0
+      },
+      "durableTerminals": [
+        {
+          "botId": "owned_native_browser",
+          "messageId": "msg_tool_st_mvgwz2d6l0v",
+          "marker": "OWNED_BROWSER_FIXTURE",
+          "staleSaveAccepted": true
+        },
+        {
+          "botId": "bot_7a061bb8048ef8cb5df0d3c8",
+          "messageId": "msg_tool_st_mvgwzbwqvaf",
+          "marker": "OWNED_BOUND_BROWSER_FIXTURE",
+          "staleSaveAccepted": true
+        }
+      ]
+    },
+    "nativeDelivery": {
+      "checks": [
+        "English simple Bot settings retain advanced disclosure and original persona",
+        "en-dark: 27 real logos and honest connection states; expandable guide fits",
+        "en-light: 27 real logos and honest connection states; expandable guide fits",
+        "Dark/light settings and 980px retain the current draft and fit",
+        "zh-light: 27 real logos and honest connection states; expandable guide fits",
+        "Saved language applies on actual restart; user text and memory remain original"
+      ],
+      "screenshots": 15,
+      "realStarts": 2,
+      "exits": [
+        {
+          "code": 0,
+          "signal": null
+        },
+        {
+          "code": 0,
+          "signal": null
+        }
+      ],
+      "ownedProfileRemoved": true
+    },
+    "errors": [],
+    "externalRequests": [],
+    "fixture": "Owned deterministic Codex-shaped CLI and local HTTP page; actual Electron/IPC/stdio MCP/host policy/browser, no real provider model or account.",
+    "deletion": "Normal pointer confirmation remains visible for 732ms source / 734ms package, then pointer confirms; late approval rejected, no input.",
+    "cleanup": [
+      {
+        "stage": "source-final-6",
+        "ownDataRemoved": true,
+        "allEndpointsRemoved": true,
+        "allCliAndProxyExited": true,
+        "proxyCount": 5
+      },
+      {
+        "stage": "package-delivery",
+        "ownDataRemoved": true,
+        "allEndpointsRemoved": true,
+        "allCliAndProxyExited": true,
+        "proxyCount": 5
+      }
+    ],
+    "visual": {
+      "reviewer": "/root/computer_capabilities",
+      "readOnly": true,
+      "accepted": [
+        {
+          "directory": "source-final-6",
+          "images": 19
+        },
+        {
+          "directory": "package-delivery",
+          "images": 19
+        },
+        {
+          "directory": "native-delivery-final",
+          "images": 15
+        }
+      ],
+      "findings": [],
+      "note": "Each listed image independently inspected with view_image. Package/source screenshots agree in behavior; fixture identifiers and timing differ."
+    }
+  },
+  "artifacts": {
+    "app": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-integration/candidate-delivery/OpenBot-darwin-arm64/OpenBot.app",
+    "asarSha256": "61386810886a08c92ee6f3733fed9f8983c20c33ddb10c4233ae8d516ebb3937",
+    "dmg": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-integration/delivery/OpenBot-0.10.16-ed98c29-arm64.dmg",
+    "dmgSha256": "1e3ab1375b9112d115ed90be94a6fb7cdab4094859a6ce91e92b94c0af7665cb",
+    "signature": "ad-hoc; not notarized",
+    "dependencies": 620,
+    "productionFiles": 66977,
+    "productionSha256": "b37a414510f78a4b4fbed5a854163824449c98a38941052cad02d04b25a60a33",
+    "botAgentRuntime": "0.6.0",
+    "childNode": "22.23.3",
+    "releaseCheck": true,
+    "dmgReadOnlyMountedVerified": true,
+    "ownMountDetached": true,
+    "review": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-integration/delivery/index.html"
+  },
+  "installation": {
+    "performed": false,
+    "canonical": "/Users/mac/Applications/OpenBot.app",
+    "coordination": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/OPENBOT-COORDINATION.md",
+    "reason": "Active installation conflict section explicitly asks all collaborators to pause canonical replacement.",
+    "lastReadOnlyObservation": {
+      "at": "2026-10-20T16:47:09.719Z",
+      "app": "/Users/mac/Applications/OpenBot.app",
+      "exists": false,
+      "asarExists": false,
+      "openBotEntries": [
+        "启动 OpenBot 官网版.command"
+      ],
+      "processes": [],
+      "action": "Read-only observation only; canonical absent at observation, installed identity unconfirmed; no launch/quit/install/user-data access by this task",
+      "coordination": "OPENBOT-COORDINATION.md installation pause remains active; historical 0.10.9 observation is not asserted as current"
+    },
+    "userDataAccessed": false,
+    "canonicalProcessesStopped": false
+  },
+  "preservedFailures": {
+    "summary": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-integration/final-unit-summary.json",
+    "obsoletePackages": [
+      "candidate",
+      "candidate-fixed",
+      "package-final"
+    ],
+    "notes": [
+      "Long TMPDIR OS socket failure fixed with conservative short private transport root; final E2E retains long TMPDIR.",
+      "Earlier package-final (78304060...) failed reply visibility; final 94663434 package uses durable terminal and semantic state comparison fixes.",
+      "Early test inventory/marker/scroll fixtures adjusted to actual product contracts; no real model invoked; original failures retained.",
+      "Final tests use normal pointer deletion after fixing actual refresh loop; historical keyboard workaround is not final acceptance."
+    ]
+  },
+  "limits": [
+    "No real provider inference or real account was exercised.",
+    "Claude/ACP adapter behavior is covered in unit/protocol tests, not a live provider UI session.",
+    "No Windows OS run or Mac full desktop integration.",
+    "Existing Linux desktop retained and 101 regressions passed; no new remote Linux machine session in this task.",
+    "LAN phone-file work and parallel chat-interaction polish remain separate; review by file before merging.",
+    "CLI non-browser tools retain their own permission configuration; MCP browser bridge is not an OS sandbox."
+  ],
+  "receipts": [
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-integration/final-unit-summary.json",
+      "sha256": "9e441000cb06a658eccfe0251efd805db7205c053f0a0fca5ee54d42cee499d7"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-integration/source-final-6/receipt.json",
+      "sha256": "88ebee999764a9f65c68ac1f8d3c36918957daa1cd27f74fde37b05688f5a431"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-integration/package-delivery/receipt.json",
+      "sha256": "7cbec2f0b520a9b9b4cc3d1c128372e5f962db5f251bbd3a84c46bf053e5622d"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-integration/source-package-bridge-comparison.json",
+      "sha256": "e99a08a923a8f9adc214d137745036582ff4feb0d52487c6a776363f47df2c28"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-integration/native-delivery-final/native-delivery.json",
+      "sha256": "4bcf8f4409444ad8a7b2b340bdcd13bc5d486b384c863bb0e51554749887834b"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-integration/app-verification-final.json",
+      "sha256": "d767457df7f78cd0818f23d9292400c908cf38a3740217d6d6a982c48a0b1bb1"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-integration/release-check-final.json",
+      "sha256": "f6bc36b12b6ad15543cd8f576149d590d6bc0cfaa328ce2f4d24e850c6c41214"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-integration/dmg-verification-final.json",
+      "sha256": "9398d09efdae71cb3b196fec7bd4583e392db505f7ca28146d855f70752355c5"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-integration/canonical-observation-final.json",
+      "sha256": "ec32aed504b13c692963af68aeeabdacd9446950716f1fe7ae7344f20c8ee41c"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-integration/own-artifact-cleanup.json",
+      "sha256": "4734d7941874660a087ebb2b5439bee9899dd0e69601072256e6ef3180f023b7"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-integration/build-info-final.json",
+      "sha256": "0ec6e9d585b921810131692798a78e1c20b4b0f82aed29c2254238dfb69a2d8c"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-integration/visual-acceptance-final.json",
+      "sha256": "97b0f868c2c2899f67fb0961dbab4409cd5e9c7fface6ebb24a790529f7bc50a"
+    }
+  ],
+  "screenshots": [
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-integration/package-delivery/01-capabilities-dark.png",
+      "sha256": "22cc36525ca84976a958c84ebf0eeca858c16132e83e64efd1ee5dcc4121de58"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-integration/package-delivery/02-capabilities-light.png",
+      "sha256": "fc76d887018e5d1b2dafad02dbc08bcfae771077060fb3687f9ddaaa438617a6"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-integration/package-delivery/03-capabilities-980.png",
+      "sha256": "2eb33c334d5f142ef548af0d532916949bdacdda3c2b9f14ed24efd06582167c"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-integration/package-delivery/04-browser-click-awaiting-approval.png",
+      "sha256": "1999d8a7ccf5e020c26c82c87a3c3755abdf5b59b70c270aa34adf31d32bceb1"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-integration/package-delivery/05-browser-result-and-audit.png",
+      "sha256": "b01d0bb415e7171cc1009d6de112c4df050daa9f0a6a26d896141aef922e9c35"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-integration/package-delivery/06-stop-before-input.png",
+      "sha256": "477aa25406b96be64bfaba831849b75efbcba8bd520e9bac89cd10c62a70556d"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-integration/package-delivery/07-tools-disabled.png",
+      "sha256": "4fe34d78eee59b56f5b21fdd416ee7688750ba06c122fac7e4a72bacdbe45a69"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-integration/package-delivery/08-ordinary-chat-without-browser-tools.png",
+      "sha256": "db70855bd64003e7c6bb61421fc11a12008b942959dda537eb97d4ee5333a1d1"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-integration/package-delivery/09-trusted-workspace-model-and-quota.png",
+      "sha256": "97a81385511dc14061b278770e043e17a0a36c045cb7b824cefe8bbb442961ad"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-integration/package-delivery/09a-trusted-workspace-model-high.png",
+      "sha256": "2ef660e4f1e6a6b640bc6bbddee7751003c5984ecb8ec7208c8613419a6ea57a"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-integration/package-delivery/10-bound-per-turn-capabilities-light.png",
+      "sha256": "ad13ee476d67037c226f3219970a127af2efd7f6afaa1fa8a0194ec06f2f2495"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-integration/package-delivery/11-bound-per-turn-980-dark.png",
+      "sha256": "c2e1f0f5c8e06856e7b10b4c4e3c4454fd3492a61ffef309b2ac53b59d37ff81"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-integration/package-delivery/12-bound-ordinary-chat-no-mcp.png",
+      "sha256": "09f85e0ecefe626c9c734280f76b836dd7d771864c494487d193c8555220b31b"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-integration/package-delivery/13-bound-click-awaiting-approval.png",
+      "sha256": "7bccaf29e4302aaedc9fdf8dab0a927d647496f7b371ceaf368e644b553642a5"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-integration/package-delivery/14-bound-real-result-and-budget.png",
+      "sha256": "c3cae668c35f111a458a6a7b7536a5f8cd0ba452789567863d85a4c50fceb878"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-integration/package-delivery/15-bound-stop-before-input.png",
+      "sha256": "f85ee0b833e5e4c8bf4a10c7b29df834336ed5a33b7d111fd245108fb5b4c2e9"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-integration/package-delivery/16-bound-quota-rejected-before-cli.png",
+      "sha256": "11146abce27dba09053e153e378053ddf4d7da75256d4aa60d096331da16e1b3"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-integration/package-delivery/17-bound-revocation-awaiting-input.png",
+      "sha256": "bcbfbc00f2ae9d519d7ad0d91fa469132c201be58951ed690295a37d69118e4d"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-integration/package-delivery/18-bound-revoked-no-late-input.png",
+      "sha256": "a88774995fd71e49287538fe2128cd6b2e36dedb0fb9c1852fbbbe686aa929f7"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-integration/native-delivery-final/en-dark-chat.png",
+      "sha256": "c03449163cdda0704f64c08645e4f4fe9d6c34c259ff63c106192c5f753b5e53"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-integration/native-delivery-final/en-dark-bot-settings.png",
+      "sha256": "15d978849bd04ef7da442b7dbc41fca15aa1a6e46d4ca202447165c8f2c0230c"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-integration/native-delivery-final/en-dark-apps-bottom.png",
+      "sha256": "8aba82b48a2c98572c3084ccb194eec305446c90312ad17d3e15a217cf5281c5"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-integration/native-delivery-final/en-dark-apps.png",
+      "sha256": "a0b30adafb88e433ced415459904cc2dd51e55028807d639a11dc4245dd2eb3d"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-integration/native-delivery-final/en-dark-apps-guide.png",
+      "sha256": "2cb9aad8d00a17743d552e6bdfc2b0a162fc87de32cf8d4b33c50845068ef210"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-integration/native-delivery-final/en-light-chat.png",
+      "sha256": "99d80dbe8cead571572bcbfd7e1cb79d1a9803131f09b83744566989e278bb4a"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-integration/native-delivery-final/en-light-apps-bottom.png",
+      "sha256": "42617500891785699813dce651614fa8e042aaa8c3227cb76e4d3ce8e4c981dc"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-integration/native-delivery-final/en-light-apps.png",
+      "sha256": "da4a1acac720d320a5888e5bda1a157fe47c079e0df67f4c650831b8ec33ed62"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-integration/native-delivery-final/en-light-apps-guide.png",
+      "sha256": "4e1d78d8ff2fea21cd45fbe2c67deff88a055dd3ad1fb356e69c94993ac0a49d"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-integration/native-delivery-final/en-light-980.png",
+      "sha256": "cb086ff058a61d8bc043cad4d313fe2154412a5b6b971e3daf89292494968068"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-integration/native-delivery-final/zh-light-chat.png",
+      "sha256": "b692f8bbc25dd153445b990db8cfb7af992a2b02f8601e8e197af00dbdb230eb"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-integration/native-delivery-final/zh-light-apps-bottom.png",
+      "sha256": "7be72bdfff3abc809b0994615c030837eba18ed3e64a57df3c80cb733bde5abd"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-integration/native-delivery-final/zh-light-apps.png",
+      "sha256": "4fee69e5251ff51fc994d2754e202c8179ae4486720b0153fc6445615de458df"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-integration/native-delivery-final/zh-light-apps-guide.png",
+      "sha256": "a8c102394e5b5b40a49e7ddbf98cd6c671ab6134ff0c30d6f8b5449898605296"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-integration/native-delivery-final/zh-dark-chat.png",
+      "sha256": "447359422008fdf40366031f17f7867bcad8ace51f83b2de5d10b1b38a163885"
+    }
+  ],
+  "evidenceRoot": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-integration"
+}

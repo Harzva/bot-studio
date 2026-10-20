@@ -1,6 +1,14 @@
 # 原生 UI 与内核统一主线
 
-## 独立电脑桥候选（待合流，2026-10-21）
+## 电脑桥与原生交付已合流（0.10.16，2026-10-21）
+
+本树 `native-computer-tools / codex/computer-tools-native` 已从固定 `native-practical-closeout/befd1bd4` 按文件合入最新原生交付 UI 与云端 Linux 桌面 `4aca08af`。不再是下方第一阶段独立候选。保留双语、主题、草稿和应用卡片，新增绑定 Codex/Claude 的逐轮浏览器工具；未修改另一收尾树或当前并行聊天细节优化树。
+
+产品 `83d96495`、基线 `ce589d4`，随后修复长 macOS socket 路径 `c46aca5`、工作空间状态回存循环及终结回复持久化 `0eaf8f8`；生成输入与严格原生验收冻结 `ed98c29`。最终 source `94663434a369c911f79f194af6b32a06d4686a162b7c47fdb43f99a6529ea455` /262，UI96/1inline、保护 `3a9a585b3d3ba26ed4d366a6f3469631ce4b5fef60dd2a8234dadebeb1f2434d`。原交付95项保护资源与inline保持；详情、实际包核验与回归边界以[本轮回执](computer-integration-verification.json)为准。
+
+本地预览包和正式安装分别记录。工作区 `OPENBOT-COORDINATION.md` 明确暂停并行覆盖 canonical App，本轮不替换或退出 `/Users/mac/Applications/OpenBot.app`。并行 LAN 手机文件增量与聊天交互优化尚未在本树合入，后续按文件审阅，不能整树覆盖 renderer。
+
+## 历史：第一阶段独立电脑桥候选（2026-10-21）
 
 本树 `native-computer-tools / codex/computer-tools-native` 完整继承 `native-avatar-polish/edd1d475`，新增个人 CLI/ACP 一次性浏览器工具桥及能力说明。产品 `31446c8c`、基线 `8515761d`、原生夹具修订 `35c269cd`；没有替换当前安装版，也没有合入并行 Linux 桌面或实际打包收尾树。后续按文件合流 main/preload/index/agents，保留双方功能与当时最新原生 UI，不整树覆盖。
 
