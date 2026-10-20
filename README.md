@@ -10,7 +10,7 @@ OpenBot 是一个在本机运行的常驻 Bot 应用：**对话交办 → 授权
 
 支持 Mac 本机浏览器工作屏幕，以及显式启用的自建 Node 浏览器任务、屏幕预览和人工接管。Node 使用自己的模型、Harness、持久任务与审批记录；桌面不自动复制模型凭据。已在阿里云 Linux 上完成两 Bot 浏览器、Mac 接管、真实模型读屏汇总和断线恢复验收。见[执行机器](docs/execution-hosts.md)。
 
-最新已验收安装包为 **0.10.8 本地预览**；本机 App 已按用户要求卸载。当前 **0.10.9 为开发源码**，已接入临时会议室、紧凑回复和手机联调扫码入口，尚未构建新包或重新安装。DeepSeek Harness 继续作为 API Bot 的默认底座，Pi Agent 保留为显式辅助选项。每 Bot 独立 profile、插件与能力选择、工作目录和运行锁，沿用原生 Mac 界面与 [Meta Profile 配置迁移](docs/meta-profile.md)。接入与边界见 [DSH 底座](docs/dsh-runtime-integration.md)。自建 Node 的安装与连接见[连接云端](docs/cloud-onboarding.md)。本次没有推送 GitHub、公开发布0.10.8或更新生产服务；公开下载以 [GitHub Releases](https://github.com/Harzva/openbot/releases) 为准。1.0.0 仍是后续正式版。
+最新已验收安装包为 **0.10.8 本地预览**；本机 App 已按用户要求卸载。当前 **0.10.9 为开发源码**，已接入会议室、紧凑回复和手机联调扫码入口，尚未构建新包或重新安装。DeepSeek Harness 继续作为 API Bot 的默认底座，Pi Agent 保留为显式辅助选项。每 Bot 独立 profile、插件与能力选择、工作目录和运行锁，沿用原生 Mac 界面与 [Meta Profile 配置迁移](docs/meta-profile.md)。接入与边界见 [DSH 底座](docs/dsh-runtime-integration.md)。自建 Node 的安装与连接见[连接云端](docs/cloud-onboarding.md)。本次没有推送 GitHub、公开发布0.10.8或更新生产服务；公开下载以 [GitHub Releases](https://github.com/Harzva/openbot/releases) 为准。1.0.0 仍是后续正式版。
 
 此前 0.10.2 已接通[组织工作空间](docs/org-workspaces-desktop.md)：从「设置 → 数据与同步 → 工作空间」打开，每空间群聊与 Bot 私聊分开，支持四种范围的显式记忆管理。本入口仅运行本机 API Bot 的无工具文字会话；CLI、工作空间绑定 Bot、Computer Use、节点会话、自动派单/学习和完整组织迁移仍未接通。实际包与默认资料保留验收见[0.10.2回执](docs/org-workspaces-verification.json)。
 
@@ -26,7 +26,9 @@ OpenBot 是一个在本机运行的常驻 Bot 应用：**对话交办 → 授权
 
 0.10.8 增加[Bot 数据面板](docs/bot-dashboards.md)：在“更多 → 数据面板”或组织图节点“查看数据”打开。主脑看组织，空间负责人看团队，Bot 看自身身份、职责和记录；共享成员去重，管理与参与空间分开。调用从本版开始记账，任务只统计保留记录，缺少空间归属的团队任务显示未知。刷新保持位置与焦点，沿用原生窗口和 Bot 头像；验收与边界见[本轮回执](docs/bot-dashboards-verification.json)。
 
-开发说明见[临时会议室](docs/meetings.md)与[紧凑回复和手机扫码](docs/chat-compact-and-phone-qr.md)。扫码打开手机网页版，APK 自动导入地址仍待 Android 工作线实现；源码验收见[本轮记录](docs/chat-compact-verification.json)。
+开发说明见[会议室](docs/meetings.md)与[紧凑回复和手机扫码](docs/chat-compact-and-phone-qr.md)。扫码打开手机网页版，APK 自动导入地址仍待 Android 工作线实现；源码验收见[本轮记录](docs/chat-compact-verification.json)。
+
+会议室支持立即开会或一次/每周/每月预约，自动场次分别保存讨论与方案；本机到时需 OpenBot 运行，错过不补开，详见[预约规则](docs/meetings.md#立即开会与预约)。
 
 [网盘应用入口](docs/netdisk-apps.md)新增阿里云盘、百度网盘、夸克网盘的官方网页版与接入指引，和 Google Drive、OneDrive、Dropbox 一起支持“网盘”搜索。当前文件连接器仍待接入，网页登录不等于已向 Bot 授权文件访问。
 

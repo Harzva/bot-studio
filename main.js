@@ -27,6 +27,8 @@ const agentDriver = require('./src/agent-driver');
 const { createDshHost } = require('./src/dsh-host');
 const { openOrgWorkspaceService } = require('./src/org-workspace-service');
 const { openMeetingService } = require('./src/meeting-service');
+const { openMeetingScheduleService, FILE_NAME: MEETING_SCHEDULE_FILE } = require('./src/meeting-schedule-service');
+const { createMeetingScheduleExecutor } = require('./src/meeting-schedule-executor');
 const { BotCallStats } = require('./src/bot-call-stats');
 const { buildBotDashboard } = require('./src/bot-dashboard');
 const { readExistingDashboardOrganization } = require('./src/bot-dashboard-host');
@@ -74,6 +76,9 @@ let executionHost = null;
 let dshHost = null;
 let orgWorkspaceServicePromise = null;
 let meetingServicePromise = null;
+let meetingScheduleServicePromise = null;
+let meetingScheduleTimer = null;
+let meetingScheduleTickPending = false;
 let board = null;
 let remoteExecution = null;
 let cloudOnboarding = null;
@@ -385,6 +390,72 @@ function getMeetingService() {
     });
   }
   return meetingServicePromise;
+}
+
+// Schedules persist separately from meeting transcripts. Merely opening the
+// page must not create either store or launch a participant.
+function getMeetingScheduleService() {
+  assertExecutionOpen();
+  if (!meetingScheduleServicePromise) {
+    const home = path.join(app.getPath('userData'), 'meeting-schedules');
+    const validator = createOrgWorkspaceExecutor({
+      rootDir: path.join(app.getPath('userData'), 'meetings', 'executors'), getBot: botById,
+      getEffectiveConfig: providerId => config.effective(providerId),
+      apiSettings: botApiSettings, assertOpen: assertExecutionOpen
+    });
+    meetingScheduleServicePromise = openMeetingScheduleService({
+      home,
+      getBots: () => currentState.bots.map(bot => ({ ...bot, unsupportedReason: validator.unsupportedReason(bot) })),
+      runMeeting: createMeetingScheduleExecutor({ getMeetingService, assertOpen: assertExecutionOpen }),
+      onChanged: () => {
+        sendWorkbench('meeting-schedules:changed');
+        if (meetingScheduleServicePromise && !executionClosing) {
+          meetingScheduleServicePromise.then(refreshMeetingScheduleTimer).catch(reportMeetingScheduleError);
+        }
+      }
+    }).then(service => {
+      if (!executionClosing) {
+        try { refreshMeetingScheduleTimer(service); }
+        catch (error) { reportMeetingScheduleError(error); }
+      }
+      return service;
+    });
+  }
+  return meetingScheduleServicePromise;
+}
+
+function reportMeetingScheduleError(error) {
+  stopMeetingScheduleTimer();
+  console.warn('会议预约暂不可用：' + (error && error.code || 'MEETING_SCHEDULE_UNAVAILABLE'));
+  sendWorkbench('meeting-schedules:changed');
+}
+
+function stopMeetingScheduleTimer() {
+  if (meetingScheduleTimer) clearInterval(meetingScheduleTimer);
+  meetingScheduleTimer = null;
+}
+
+function refreshMeetingScheduleTimer(service) {
+  if (executionClosing) { stopMeetingScheduleTimer(); return; }
+  const active = service.state().schedules.some(schedule => schedule.status === 'active');
+  if (!active) { stopMeetingScheduleTimer(); return; }
+  if (meetingScheduleTimer) return;
+  meetingScheduleTimer = setInterval(() => {
+    if (executionClosing || meetingScheduleTickPending) return;
+    meetingScheduleTickPending = true;
+    Promise.resolve().then(() => service.tick()).catch(error => {
+      stopMeetingScheduleTimer();
+      reportMeetingScheduleError(error);
+    }).finally(() => { meetingScheduleTickPending = false; });
+  }, 1000);
+  if (typeof meetingScheduleTimer.unref === 'function') meetingScheduleTimer.unref();
+}
+
+function restoreMeetingSchedules() {
+  // No appointments means no store initialization, credentials or background
+  // model activity at startup. Existing plans recover before the timer starts.
+  const file = path.join(app.getPath('userData'), 'meeting-schedules', MEETING_SCHEDULE_FILE);
+  if (fs.existsSync(file)) Promise.resolve().then(getMeetingScheduleService).catch(reportMeetingScheduleError);
 }
 
 function syncChannels(bots) {
@@ -1562,6 +1633,17 @@ function registerIpc() {
     const service = await getMeetingService();
     assertExecutionOpen();
     return service[method](input);
+  });
+  for (const [channel, method] of Object.entries({
+    'meeting-schedules:state': 'state', 'meeting-schedules:create': 'create'
+  })) handle(channel, async (_event, input) => {
+    const service = await getMeetingScheduleService();
+    assertExecutionOpen();
+    return service[method](input);
+  });
+  handle('meeting-schedules:cancel', async (_event, input) => {
+    if (!meetingScheduleServicePromise) return { ok: true };
+    return (await meetingScheduleServicePromise).cancel(input);
   });
   handle('meetings:stop', async (_event, input) => {
     if (!meetingServicePromise) return { ok: true };
@@ -2980,6 +3062,7 @@ app.whenReady().then(() => {
     getView: () => companionView(currentState, board ? board.tasks : [], streams, approvals, companionOutcomes),
     openMain: openCompanionBot, changed: status => sendWorkbench('companion:changed', status) });
   registerIpc();
+  restoreMeetingSchedules();
   buildMenu();
   createWindow();
   desktopCompanion.restore();
@@ -3002,6 +3085,7 @@ app.on('before-quit', (event) => {
   if (shutdownStarted) return;
   shutdownStarted = true;
   executionClosing = true;
+  stopMeetingScheduleTimer();
   if (desktopCompanion) desktopCompanion.dispose();
   if (board) board.close();
   if (hub) hub.stopAll();
@@ -3009,6 +3093,19 @@ app.on('before-quit', (event) => {
   healthChecks.forEach((controller) => controller.abort());
   // 正在跑的执行层任务：进程跟着退出，状态留给下次启动标成「中断」
   (async () => {
+    // Stop future claims and drain the current scheduled meeting first. Its
+    // adapter uses the shared meeting service to stop and await its own run.
+    if (meetingScheduleServicePromise) {
+      try { await meetingScheduleServicePromise.then(service => service.close(), () => undefined); }
+      catch (error) {
+        shutdownStarted = false;
+        console.warn('会议预约退出清理未完成：' + error.message);
+        await dialog.showMessageBox({ type: 'error', title: 'OpenBot 暂未退出',
+          message: '预约会议尚未确认停止。', detail: '请稍后再次退出。OpenBot 会继续等待并重试清理。\n' + error.message,
+          buttons: ['知道了'] });
+        return;
+      }
+    }
     const cleanup = [screens && (typeof screens.shutdown === 'function' ? screens.shutdown() : screens.closeAll()),
       cloudOnboarding && cloudOnboarding.close(), agentRuntime && agentRuntime.closeAll(), agents.shutdownAgents && agents.shutdownAgents(), remoteExecution && remoteExecution.disconnect(),
       orgWorkspaceServicePromise && orgWorkspaceServicePromise.then(service => service.close(), () => undefined),

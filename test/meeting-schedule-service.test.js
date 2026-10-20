@@ -102,6 +102,25 @@ test('late live wake records one missed marker and advances instead of replaying
   assert.equal(f.service.state().schedules[0].occurrences.length, 1);
 });
 
+test('clock changes during the lock await are checked again before claiming or dispatching', async t => {
+  const f = await fixture(t); await f.service.create(input()); f.setTime(start + 60000);
+  const pending = f.service.tick();
+  f.setTime(start + 120001);
+  const result = await pending;
+  assert.equal(result.started.length, 0); assert.equal(result.missed.length, 1);
+  assert.equal(f.calls.length, 0); assert.equal(occurrence(f).status, 'missed');
+});
+
+test('API Bot empty agent metadata matches immediate meetings but a real CLI binding remains unsupported', async t => {
+  let bots = botList().map(bot => ({ ...bot, agent: {} }));
+  const f = await fixture(t, { getBots: () => bots });
+  await f.service.create(input()); f.setTime(start + 60000);
+  assert.equal((await executeDue(f)).status, 'completed');
+  bots = bots.map(bot => ({ ...bot, agent: { id: 'cli-owned' } }));
+  await assert.rejects(f.service.create(input({ startsAt: '2026-10-21T00:01:00.000Z', requestId: 'cli-rejected' })),
+    { code: 'MEETING_SCHEDULE_EXECUTOR_UNSUPPORTED' });
+});
+
 test('startup never fires overdue plans, even within the live grace interval', async t => {
   const f = await fixture(t); await f.service.create(input()); f.setTime(start + 60001); await f.reopen();
   assert.equal(f.calls.length, 0); assert.equal(occurrence(f).status, 'missed'); assert.equal(f.service.state().schedules[0].status, 'completed');

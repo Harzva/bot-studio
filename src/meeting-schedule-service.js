@@ -209,7 +209,7 @@ async function openMeetingScheduleService({ home, getBots, runMeeting, onChanged
     for (const wanted of input.participantBotIds) {
       const bot = bots.find(item => item.id === wanted);
       if (!bot) fail('MEETING_SCHEDULE_BOT_CHANGED', '参会 Bot 已不存在，请核对预约名单。');
-      if (bot.unsupportedReason || bot.agent || bot.workspaceBinding != null || bot.nodeHostId ||
+      if (bot.unsupportedReason || bot.agent?.id || bot.workspaceBinding != null || bot.nodeHostId ||
           (bot.executionLocation && bot.executionLocation !== 'local') || (bot.harness && !['dsh', 'pi', 'legacy'].includes(bot.harness))) {
         fail('MEETING_SCHEDULE_EXECUTOR_UNSUPPORTED', '预约暂只支持可用的本机 API Bot，请核对模型与 Harness。');
       }
@@ -416,15 +416,18 @@ async function openMeetingScheduleService({ home, getBots, runMeeting, onChanged
     tick() {
       if (tickAttempt) return tickAttempt;
       tickAttempt = (async () => {
-        ready(); storageGuard(); const when = clock();
-        if (!document.schedules.some(s => s.status === 'active' && s.nextAt !== null && Date.parse(s.nextAt) <= when)) return { started: [], missed: [] };
+        ready(); storageGuard(); const observedAt = clock();
+        if (!document.schedules.some(s => s.status === 'active' && s.nextAt !== null && Date.parse(s.nextAt) <= observedAt)) return { started: [], missed: [] };
         await ensureWrite(); ready(); storageGuard();
+        const readyAt = clock();
         const started = [], missed = [];
-        const due = document.schedules.filter(s => s.status === 'active' && s.nextAt !== null && Date.parse(s.nextAt) <= when)
+        const due = document.schedules.filter(s => s.status === 'active' && s.nextAt !== null && Date.parse(s.nextAt) <= readyAt)
           .sort((a, b) => Date.parse(a.nextAt) - Date.parse(b.nextAt) || a.id.localeCompare(b.id));
         for (const initial of due) {
           const schedule = scheduleById(initial.id);
           if (schedule.status !== 'active' || schedule.nextAt !== initial.nextAt) continue;
+          const when = clock();
+          if (Date.parse(schedule.nextAt) > when) continue;
           const late = when - Date.parse(schedule.nextAt) > graceMs;
           if (!late && active.size) continue;
           const status = late ? 'missed' : 'running', occurrence = reserveOccurrence(schedule, schedule.nextAt, status, when);
