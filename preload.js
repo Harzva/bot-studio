@@ -21,6 +21,9 @@ contextBridge.exposeInMainWorld('grokbot', {
   platform: process.platform,
 
   info: () => ipcRenderer.invoke('app:info'),
+  getAppearance: () => ipcRenderer.invoke('appearance:get'),
+  setAppearance: (theme) => ipcRenderer.invoke('appearance:set', theme),
+  onAppearanceChanged: (cb) => subscribe('appearance:changed', cb),
   onWindowVisibility: (cb) => {
     if (typeof cb !== 'function') return () => {};
     const unsubscribe = subscribe('app:window-visibility', cb);

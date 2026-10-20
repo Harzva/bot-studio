@@ -800,6 +800,8 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
 <link rel="stylesheet" href="openbot-cloud.css">
 <link rel="stylesheet" href="openbot-browser.css">
 <link rel="stylesheet" href="openbot-brand-motion.css">
+<link rel="stylesheet" href="openbot-dark-theme.css">
+<script src="openbot-theme.js" defer></script>
 </head>
 <body>
 <script>if(navigator.userAgent.indexOf('Electron')>-1){document.body.classList.add('desktop');}</script>
@@ -948,6 +950,9 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
     <div class="cfg-note" id="set-status" role="status" aria-live="polite">也可以指向任意 OpenAI 兼容网关；本地模型同理。</div>
     </div>
     <div class="settings-panel" id="set-panel-general" role="tabpanel" aria-labelledby="set-tab-general">
+    <section class="settings-section" aria-labelledby="set-appearance-heading"><h4 id="set-appearance-heading">外观</h4><div class="settings-group">
+      <div class="setting-row" data-setting="主题" data-setting-control="set-theme" data-setting-keywords="外观 黑色 深色 浅色 系统 theme dark light"><div class="setting-copy"><label for="set-theme">主题</label><p id="set-theme-status" role="status" aria-live="polite">立即生效，并记住本机选择。</p></div><select class="t" id="set-theme" aria-describedby="set-theme-status" disabled><option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></div>
+    </div></section>
     <section class="settings-section" aria-labelledby="set-chat-heading"><h4 id="set-chat-heading">聊天</h4><div class="settings-group">
       <label class="setting-row preference-switch" data-setting="显示执行进度" data-setting-control="set-show-progress" data-setting-keywords="聊天 状态 任务 progress"><span class="preference-switch-main"><span class="preference-switch-title" id="set-progress-label">显示执行进度</span><span class="preference-switch-note" id="set-progress-note">在对话中显示简短的执行状态。关闭后仍显示错误、审批和最终回复。</span></span><input type="checkbox" role="switch" id="set-show-progress" aria-labelledby="set-progress-label" aria-describedby="set-progress-note"></label>
       <label class="setting-row preference-switch" data-setting="显示头像旁的派发关系" data-setting-control="set-show-bot-interactions" data-setting-keywords="机器人 Bot 头像 派发 被派发 协作 角标 简洁"><span class="preference-switch-main"><span class="preference-switch-title" id="set-interactions-label">显示头像旁的派发关系</span><span class="preference-switch-note" id="set-interactions-note">右下角显示任务派给谁，右上角显示谁派来了任务。关闭可保持头像简洁，不影响执行。</span></span><input type="checkbox" role="switch" id="set-show-bot-interactions" aria-labelledby="set-interactions-label" aria-describedby="set-interactions-note"></label>

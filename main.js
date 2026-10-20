@@ -1,9 +1,10 @@
-const { app, BrowserWindow, Menu, shell, screen, ipcMain, dialog, protocol, session, Notification } = require('electron');
+const { app, BrowserWindow, Menu, shell, screen, ipcMain, dialog, protocol, session, Notification, nativeTheme } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { Readable } = require('node:stream');
 
 const { Config } = require('./src/config');
+const { Appearance } = require('./src/appearance');
 const { Store, safeName } = require('./src/store');
 const { BrowserTaskFiles, readTaskAttachments } = require('./src/browser-task-files');
 const { Secrets } = require('./src/secrets');
@@ -78,6 +79,7 @@ const APP_NAME = 'OpenBot';
 let win = null;
 let store = null;
 let config = null;
+let appearance = null;
 let secrets = null;
 let hub = null;
 let quietNotifications = null;
@@ -2009,12 +2011,14 @@ function registerIpc() {
     return ipcMain.handle(channel, (event, ...args) => {
     if (!win || win.isDestroyed() || event.sender !== win.webContents ||
         (event.senderFrame && event.senderFrame !== win.webContents.mainFrame)) throw new Error('拒绝非工作台窗口的请求');
-    if (profileWriteBlocked && !['app:info', 'state:load', 'config:get', 'llm:abort', 'task:cancel', 'screen:close', 'screen:status', 'screen:list', 'org-workspaces:stop'].includes(channel)) assertExecutionOpen();
+    if (profileWriteBlocked && !['app:info', 'appearance:get', 'state:load', 'config:get', 'llm:abort', 'task:cancel', 'screen:close', 'screen:status', 'screen:list', 'org-workspaces:stop'].includes(channel)) assertExecutionOpen();
     if (['llm:chat', 'llm:steer', 'llm:test', 'llm:summarize', 'agents:health-check', 'task:dispatch',
       'screen:open', 'screen:act', 'screen:describe', 'channel:bind', 'channel:probe'].includes(channel)) assertExecutionOpen();
     return handler(event, ...args);
     });
   };
+  handle('appearance:get', () => appearance.view());
+  handle('appearance:set', (_event, theme) => appearance.set(theme));
   handle('app:info', () => ({
     version: app.getVersion(),
     appVersion: app.getVersion(),
@@ -2025,7 +2029,7 @@ function registerIpc() {
     packaged: app.isPackaged,
     agentDriver: agentDriver.describeAgentDriver(),
     executionHost: executionHost.describe(),
-    recoveryWarning: [dataDirectory.warning, store.lastError, config.lastError, secrets.lastError, hub.lastError, runtimeHealth.warning,
+    recoveryWarning: [dataDirectory.warning, store.lastError, config.lastError, appearance.warning, secrets.lastError, hub.lastError, runtimeHealth.warning,
       actionLedger.warning, executionHost.warning, quietNotifications && quietNotifications.warning, desktopSteeringWarning].filter(Boolean).join('\n')
   }));
 
@@ -3190,7 +3194,7 @@ function createWindow() {
     minWidth: 980,
     minHeight: 640,
     title: APP_NAME,
-    backgroundColor: '#0e1014',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#181818' : '#ffffff',
     titleBarStyle: 'hiddenInset',
     trafficLightPosition: { x: 16, y: 18 },
     show: false,
@@ -3315,6 +3319,11 @@ app.whenReady().then(async () => {
     profileRoots: [path.join(app.getPath('userData'), 'dsh'), path.join(app.getPath('userData'), 'org-workspaces', 'executors')] });
   dshHost = createDshHost({ rootDir: path.join(app.getPath('userData'), 'dsh'), getPluginCatalog: () => agentPluginManager.getCatalog() });
   config = settingsCommitContext.protect(new Config(app.getPath('userData')), ['set', 'setNode', 'upsertProfile', 'selectProfile']);
+  appearance = new Appearance(app.getPath('userData'), nativeTheme);
+  nativeTheme.on('updated', () => {
+    if (win && !win.isDestroyed()) win.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#181818' : '#ffffff');
+    sendWorkbench('appearance:changed', appearance.view());
+  });
   secrets = settingsCommitContext.protect(new Secrets(app.getPath('userData')), ['set', 'remove']);
   agentRuntime = new AgentRuntime({ dir: app.getPath('userData') });
   botCallStats = new BotCallStats({ dir: app.getPath('userData') });
