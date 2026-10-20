@@ -3892,7 +3892,7 @@ function bindDesktopFocusFallback(root, bot){
     button.type = 'button';
     button.className = 'btn';
     button.setAttribute('data-ob-desktop-focus','');
-    button.textContent = '放大桌面';
+    button.textContent = tr("放大桌面", "Enlarge desktop");
     var firstApp = toolbar.querySelector('[data-ob-desktop-launch]');
     toolbar.insertBefore(button, firstApp || null);
   }
@@ -3923,14 +3923,14 @@ function bindDesktopFocusFallback(root, bot){
     var titleId = 'ob-desktop-focus-title-'+id.replace(/[^A-Za-z0-9_-]/g,'-');
     modal.setAttribute('aria-labelledby',titleId);
     modal.innerHTML = '<div class="ob-desktop-focus-shell">'
-      + '<div class="ob-desktop-focus-head"><div><div class="ob-desktop-focus-title" id="'+titleId+'">云端 Linux 桌面</div><div class="ob-desktop-focus-subtitle">放大预览 · 关闭此视图不会关闭云桌面</div></div><div class="ob-desktop-focus-status" data-ob-desktop-focus-status></div><button class="btn" type="button" data-ob-desktop-focus-close>关闭放大</button></div>'
+      + '<div class="ob-desktop-focus-head"><div><div class="ob-desktop-focus-title" id="'+titleId+'">' + tr("云端 Linux 桌面", "Cloud Linux desktop") + '</div><div class="ob-desktop-focus-subtitle">' + tr("放大预览 · 关闭此视图不会关闭云桌面", "Enlarged preview · closing this view keeps the desktop running") + '</div></div><div class="ob-desktop-focus-status" data-ob-desktop-focus-status></div><button class="btn" type="button" data-ob-desktop-focus-close>' + tr("关闭放大", "Close enlarged view") + '</button></div>'
       + '<div class="ob-desktop-focus-body">'
-      + '<div class="ob-desktop-focus-toolbar" data-ob-desktop-focus-toolbar><button class="btn" type="button" data-focus-forward="control"></button><button class="btn" type="button" data-focus-forward="capture">刷新预览</button><button class="btn danger" type="button" data-focus-forward="close">关闭桌面</button></div>'
+      + '<div class="ob-desktop-focus-toolbar" data-ob-desktop-focus-toolbar><button class="btn" type="button" data-focus-forward="control"></button><button class="btn" type="button" data-focus-forward="capture">' + tr("刷新预览", "Refresh preview") + '</button><button class="btn danger" type="button" data-focus-forward="close">' + tr("关闭桌面", "Close desktop") + '</button></div>'
       + '<div class="ob-desktop-focus-frame" data-ob-desktop-focus-frame></div>'
       + '<div class="ob-desktop-focus-meta" data-ob-desktop-focus-meta></div>'
-      + '<div class="ob-desktop-focus-key-row"><select data-ob-desktop-focus-key aria-label="云桌面快捷键"></select><button class="btn" type="button" data-ob-desktop-focus-send-key>发送按键</button></div>'
-      + '<div class="ob-desktop-focus-text-row"><textarea data-ob-desktop-focus-text placeholder="接管后输入 UTF-8 文本到当前应用"></textarea><button class="btn" type="button" data-ob-desktop-focus-send-text>粘贴文本</button></div>'
-      + '<div class="ob-desktop-focus-note">输入和点击仍绑定右栏当前截图版本；关闭放大视图只返回 Bot 设置。</div>'
+      + '<div class="ob-desktop-focus-key-row"><select data-ob-desktop-focus-key aria-label="' + tr("云桌面快捷键", "Desktop shortcuts") + '"></select><button class="btn" type="button" data-ob-desktop-focus-send-key>' + tr("发送按键", "Send key") + '</button></div>'
+      + '<div class="ob-desktop-focus-text-row"><textarea data-ob-desktop-focus-text placeholder="' + tr("接管后输入 UTF-8 文本到当前应用", "Take control to paste UTF-8 text into the current app") + '"></textarea><button class="btn" type="button" data-ob-desktop-focus-send-text>' + tr("粘贴文本", "Paste text") + '</button></div>'
+      + '<div class="ob-desktop-focus-note">' + tr("输入和点击仍绑定右栏当前截图版本；关闭放大视图只返回 Bot 设置。", "Input and clicks use the current preview version. Close this view to return to Bot settings.") + '</div>'
       + '</div></div>';
     document.body.appendChild(modal);
     var modalListeners = [];
@@ -3977,25 +3977,25 @@ function bindDesktopFocusFallback(root, bot){
       var runtime=c.querySelector('.ob-desktop-runtime');
       var sourceMeta=c.querySelector('.ob-desktop-meta');
       if (runtime) status.innerHTML=runtime.innerHTML;
-      else status.textContent='桌面状态不可用';
+      else status.textContent=tr("桌面状态不可用", "Desktop status unavailable");
       if (sourceMeta) meta.innerHTML=sourceMeta.innerHTML;
-      else meta.textContent='当前桌面状态不可用。';
+      else meta.textContent=tr("当前桌面状态不可用。", "Current desktop status unavailable.");
       if (image){
         var currentImg=frame.querySelector('img');
         if (!currentImg || currentImg.src !== image.src){
           frame.innerHTML='';
           currentImg=document.createElement('img');
-          currentImg.alt='云端 Linux 桌面截图';
+          currentImg.alt=tr("云端 Linux 桌面截图", "Cloud Linux desktop screenshot");
           currentImg.src=image.src;
           frame.appendChild(currentImg);
         }
       } else {
         if (frame.querySelector('img')) frame.innerHTML='';
-        if (!frame.querySelector('.ob-desktop-placeholder')) frame.innerHTML='<div class="ob-desktop-placeholder"><strong>等待桌面截图</strong>请从右栏刷新当前预览。</div>';
+        if (!frame.querySelector('.ob-desktop-placeholder')) frame.innerHTML='<div class="ob-desktop-placeholder"><strong>' + tr("等待桌面截图", "Waiting for a desktop screenshot") + '</strong>' + tr("请从右栏刷新当前预览。", "Refresh the current preview in the side panel.") + '</div>';
       }
       var control=c.querySelector('[data-ob-desktop-control]');
       if (control){ focusControl.textContent=control.textContent; focusControl.disabled=control.disabled; }
-      else { focusControl.textContent='状态不可用'; focusControl.disabled=true; }
+      else { focusControl.textContent=tr("状态不可用", "Status unavailable"); focusControl.disabled=true; }
       var capture=c.querySelector('[data-ob-desktop-capture]'), close=c.querySelector('[data-ob-desktop-close]');
       var captureButton=modal.querySelector('[data-focus-forward="capture"]'), closeButton=modal.querySelector('[data-focus-forward="close"]');
       captureButton.disabled=capture ? capture.disabled : true;

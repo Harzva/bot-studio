@@ -3,6 +3,7 @@
 'use strict';
 const fs=require('fs'),path=require('path'),os=require('os'),assert=require('assert/strict'),http=require('http'),crypto=require('crypto');
 const R=path.resolve(__dirname,'..'),E=process.env.OPENBOT_CHAT_DRAFTS_EVIDENCE?path.resolve(process.env.OPENBOT_CHAT_DRAFTS_EVIDENCE):fs.mkdtempSync(path.join(os.tmpdir(),'openbot-drafts-evidence-')),label='native';
+const appPath=process.argv[2]?path.resolve(process.argv[2]):null;
 fs.mkdirSync(E,{
   recursive:true
 });
@@ -157,7 +158,7 @@ async function close(){
     for(const k of Object.keys(env))if(/^(OPENBOT_|GROKBOT_)/.test(k)||/API_KEY|API_BASE|BASE_URL|TOKEN|SECRET|PASSWORD/.test(k)||['ELECTRON_RUN_AS_NODE','NODE_OPTIONS'].includes(k))delete env[k];
     env.OPENBOT_USERDATA=profile;
     app=await _electron.launch({
-      executablePath:require(path.join(R,'node_modules/electron')),args:[R],cwd:R,env
+      executablePath:appPath?path.join(appPath,'Contents/MacOS/OpenBot'):require(path.join(R,'node_modules/electron')),args:appPath?[]:[R],cwd:R,env
     });
     exited=new Promise(r=>app.process().once('exit',(code,signal)=>r({
       code,signal
@@ -195,7 +196,7 @@ async function close(){
     })=>({
       path:app.getAppPath(),data:app.getPath('userData'),version:app.getVersion()
     }));
-    assert.equal(result.identity.path,R);
+    assert.equal(result.identity.path,appPath?path.join(appPath,'Contents/Resources/app.asar'):R);
     assert.equal(result.identity.data,profile);
     result.source=fingerprint(R);
     result.runtime=(await p.evaluate(()=>window.grokbot.info())).runtime;
