@@ -1,5 +1,6 @@
 'use strict';
 const { tr } = require('./helpers/ui-copy');
+const { create: createComposerDrafts } = require('../renderer/openbot-composer-drafts');
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
@@ -15,9 +16,16 @@ function actual(name) {
 function fixture() {
   const bot = { id: 'worker', model: 'owned', messages: [{ id: 'new_user', role: 'user', text: 'New goal' }] };
   const previous = { id: 'old', botId: bot.id, text: 'Partial answer', node: null, typing: null };
-  const pending = { worker: previous }, input = { value: '' }, saveGate = deferred(), ack = deferred(), abort = deferred(), nextAbort = deferred();
+  const events = Object.create(null);
+  const input = { value: '', selectionStart:0, selectionEnd:0, scrollTop:0,
+    addEventListener(name,fn){events[name]=fn;},setSelectionRange(start,end){this.selectionStart=start;this.selectionEnd=end;} };
+  const personalComposer=createComposerDrafts(input);
+  const composerKey=JSON.stringify(['personal',bot.id]);personalComposer.bind(composerKey);
+  function type(value){input.value=value;input.selectionStart=input.selectionEnd=value.length;events.input();}
+  function lease(value){type(value);return personalComposer.take(composerKey);}
+  const pending = { worker: previous }, saveGate = deferred(), ack = deferred(), abort = deferred(), nextAbort = deferred();
   const calls = [], stopCalls = [], notices = [], redraws = [], context = {
-    tr,
+    tr, personalComposer,
     state: { activeId: bot.id, showProgress: false }, correctionDrafts: Object.create(null), boardNotices: {}, brainPausedRuns: {},
     pendingByBot: pending, unread: {}, bridge: {
       steerChat: request => { calls.push(request); return ack.promise; }, abort: id => { stopCalls.push(id); return id === 'old' ? abort.promise : nextAbort.promise; }
@@ -32,11 +40,11 @@ function fixture() {
   };
   vm.createContext(context);
   vm.runInContext(['activateCorrectionDraft', 'queueCorrection', 'stopReceiptConfirmed', 'stopReceiptError', 'stopStreamingFor', 'pendingFromEvent', 'sendBotMessage'].map(actual).join('\n'), context);
-  return { context, bot, previous, pending, input, saveGate, ack, abort, nextAbort, calls, stopCalls, notices, redraws };
+  return { context, bot, previous, pending, input, saveGate, ack, abort, nextAbort, calls, stopCalls, notices, redraws, personalComposer, composerKey, type, lease };
 }
 
 test('correction keeps the old stream live until durable host acceptance; failed save preserves the draft', async () => {
-  const f = fixture(); f.context.queueCorrection(f.bot, f.previous, 'New goal');
+  const f = fixture(); f.context.queueCorrection(f.bot, f.previous, 'New goal', f.lease('New goal'));
   assert.equal(f.context.pendingFromEvent({ streamId: 'old' }), f.previous);
   f.saveGate.resolve({ ok: false, message: 'owned disk failure' }); await tick();
   assert.equal(f.pending.worker, f.previous); assert.equal(f.calls.length, 0);
@@ -44,7 +52,7 @@ test('correction keeps the old stream live until durable host acceptance; failed
 });
 
 test('queued receipt switches identity once; late old events cannot become the new answer', async () => {
-  const f = fixture(); f.context.queueCorrection(f.bot, f.previous, 'New goal');
+  const f = fixture(); f.context.queueCorrection(f.bot, f.previous, 'New goal', f.lease('New goal'));
   f.saveGate.resolve({ ok: true }); await tick(); assert.equal(f.calls.length, 1);
   assert.equal(f.pending.worker, f.previous);
   const id = f.calls[0].streamId;
@@ -56,7 +64,7 @@ test('queued receipt switches identity once; late old events cannot become the n
 });
 
 test('rejected host correction keeps the original stream and restores unsubmitted text', async () => {
-  const f = fixture(); f.context.queueCorrection(f.bot, f.previous, 'New goal');
+  const f = fixture(); f.context.queueCorrection(f.bot, f.previous, 'New goal', f.lease('New goal'));
   f.saveGate.resolve({ ok: true }); await tick();
   f.ack.resolve({ ok: false, message: 'expected stream changed' }); await tick();
   assert.equal(f.pending.worker, f.previous); assert.equal(f.input.value, 'New goal');
@@ -82,7 +90,7 @@ test('failed cleanup keeps a visible stop state and does not claim successful ex
 });
 
 test('stopping while a correction snapshot saves cannot dispatch that correction later', async () => {
-  const f = fixture(); f.context.queueCorrection(f.bot, f.previous, 'New goal');
+  const f = fixture(); f.context.queueCorrection(f.bot, f.previous, 'New goal', f.lease('New goal'));
   const stop = f.context.stopStreamingFor('worker', true);
   f.abort.resolve({ ok: true }); await stop;
   f.saveGate.resolve({ ok: true }); await tick();
@@ -90,7 +98,7 @@ test('stopping while a correction snapshot saves cannot dispatch that correction
 });
 
 test('stop also drains an accepted correction whose queued ack had not reached the renderer', async () => {
-  const f = fixture(); f.context.queueCorrection(f.bot, f.previous, 'New goal');
+  const f = fixture(); f.context.queueCorrection(f.bot, f.previous, 'New goal', f.lease('New goal'));
   f.saveGate.resolve({ ok: true }); await tick();
   const id = f.calls[0].streamId;
   const stop = f.context.stopStreamingFor('worker', true);
@@ -201,11 +209,24 @@ test('a missing stop acknowledgement cannot clear pending or allow another reque
 test('an unknown old stop acknowledgement cannot be hidden by a successful queued correction stop', async () => {
   const f = fixture();
   f.context.bridge.abort = async id => { f.stopCalls.push(id); return id === 'old' ? undefined : {ok:true}; };
-  f.context.queueCorrection(f.bot, f.previous, 'New goal'); f.saveGate.resolve({ok:true}); await tick();
+  f.context.queueCorrection(f.bot, f.previous, 'New goal', f.lease('New goal')); f.saveGate.resolve({ok:true}); await tick();
   const id = f.calls[0].streamId;
   const stopped = f.context.stopStreamingFor('worker', true);
   await tick(); f.ack.resolve({ok:true,streamId:id}); await stopped; await tick();
   assert.deepEqual(f.stopCalls, ['old',id], 'both exact streams must receive cancellation despite the first unknown response');
   assert.equal(f.pending.worker, f.previous); assert.equal(f.previous.stopUnconfirmed, true);
   assert.equal(f.context.sendBotMessage('worker','Must still wait'),false);
+});
+
+test('failed correction recovery follows its captured composer owner after a Bot switch', async () => {
+  const f=fixture();f.context.queueCorrection(f.bot,f.previous,'New goal',f.lease('New goal'));
+  f.context.state.activeId='other';f.personalComposer.bind(JSON.stringify(['personal','other']));f.type('Other Bot draft');
+  f.saveGate.resolve({ok:false,message:'owned save failure'});await tick();
+  assert.equal(f.input.value,'Other Bot draft');f.personalComposer.bind(f.composerKey);assert.equal(f.input.value,'New goal');
+});
+
+test('a Board correction without a personal composer lease never injects text into personal chat', async () => {
+  const f=fixture();f.context.queueCorrection(f.bot,f.previous,'Board correction');
+  f.saveGate.resolve({ok:false,message:'owned save failure'});await tick();
+  assert.equal(f.input.value,'');assert.equal(f.pending.worker,f.previous);
 });

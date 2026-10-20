@@ -1223,6 +1223,7 @@ node integrations/channels/feishu.mjs run</code></pre>
 <script src="openbot-brain-view.js"></script>
 <script src="openbot-history-media.js"></script>
 <script src="openbot-chat-layout.js"></script>
+<script src="openbot-composer-drafts.js"></script>
 <script src="openbot-inspector.js"></script>
 <script src="openbot-dialogs.js"></script>
 <script src="openbot-presence.js"></script>
@@ -1307,6 +1308,9 @@ var runtimeDriverInfo = null; // desktop metadata for the selected bundled harne
 var unread = {};     // botId -> 从渠道进来的未读条数
 /* 每个 bot 自己的一轮执行；切换 bot 只切换可见 turn，不中止其它 bot。 */
 var pendingByBot = Object.create(null);
+var personalComposer = null; // Session-only DOM ownership; never included in saved state.
+function personalComposerKey(botId){return botId ? JSON.stringify(['personal',String(botId)]) : null;}
+function syncPersonalComposer(bot){if(personalComposer)personalComposer.bind(state.botMode==='space'||!bot?null:personalComposerKey(bot.id));}
 var saveTimer = null;
 var saveChain = Promise.resolve(); // 按顺序写入快照，发送前可等待最新状态落盘
 var settingsBusy = false;
@@ -3324,10 +3328,10 @@ function activateCorrectionDraft(botId, streamId){
   syncBrainActivity(); updateActiveBusy(); refreshBoard();
 }
 
-function queueCorrection(bot, previous, text){
+function queueCorrection(bot, previous, text, composerLease){
   var ctx = CTX.assemble(bot,modelContextOptions(bot));
   var streamId = 'st_' + now().toString(36) + Math.random().toString(36).slice(2,8);
-  var draft = {previous:previous,activated:false,next:{id:streamId,botId:bot.id,text:'',node:null,typing:null,startedAt:now(),phase:'thinking',queuedCorrection:true}};
+  var draft = {previous:previous,activated:false,composerLease:composerLease,next:{id:streamId,botId:bot.id,text:'',node:null,typing:null,startedAt:now(),phase:'thinking',queuedCorrection:true}};
   correctionDrafts[bot.id] = draft;
   boardNotices[bot.id] = tr("正在保存更正", "Saving correction");
   if (state.activeId === bot.id) renderPendingStatus(previous);
@@ -3350,7 +3354,7 @@ function queueCorrection(bot, previous, text){
     if (correctionDrafts[bot.id] !== draft) return;
     delete correctionDrafts[bot.id];
     boardNotices[bot.id] = tr("更正未接收，上一轮状态未改变：", "Correction wasn't accepted; the previous run is unchanged: ")+(error.message || tr("请重试", "Please retry"));
-    if (state.activeId === bot.id && !$('#chat-input').value) $('#chat-input').value = text;
+    if (draft.composerLease && personalComposer) personalComposer.restore(draft.composerLease);
     if (state.activeId === bot.id) renderPendingStatus(previous);
     updateActiveBusy(); toast(error.message || tr("更正未接收", "Correction not accepted")); refreshBoard();
   });
@@ -3470,13 +3474,14 @@ function failPending(message, botId, expectedStreamId){
 function sendMessage(){
   var input = $('#chat-input');
   var bot = activeBot();
-  if (!bot || !sendBotMessage(bot.id,input.value)) return;
-  input.value = '';
-  window.OpenBotChatLayout.resize();
-  input.focus();
+  if (!bot || state.botMode==='space' || !personalComposer || !personalComposer.ready(personalComposerKey(bot.id)) || !input.value.trim()) return;
+  var lease=personalComposer.take(personalComposerKey(bot.id));
+  if (!lease) return;
+  if (!sendBotMessage(bot.id,lease.snapshot.value,lease)) personalComposer.restore(lease);
+  if (personalComposer.ready(personalComposerKey(bot.id))) input.focus();
 }
 
-function sendBotMessage(botId,value){
+function sendBotMessage(botId,value,composerLease){
   var bot = botById(botId), text = String(value || '').trim();
   var previous = pendingFor(botId);
   if (!text || !bot) return false;
@@ -3487,7 +3492,7 @@ function sendBotMessage(botId,value){
   bot.messages.push({id:'msg_user_'+now().toString(36)+'_'+Math.random().toString(36).slice(2,10), role:'user', text:text, ts:now()});
   save();
   if (state.activeId === botId) appendMsg('user', text);
-  if (previous) queueCorrection(bot,previous,text);
+  if (previous) queueCorrection(bot,previous,text,composerLease);
   else if (botLive(bot)) startReal(bot, text);
   else showNoEngineNotice(bot);
   refreshBoard();
@@ -6327,6 +6332,7 @@ function renderAll(){
   if(state.view!=='chat' && window.OpenBotChatLayout)window.OpenBotChatLayout.exitFocus();
   if (!state.activeId && state.bots.length && state.botMode !== 'space') state.activeId = state.bots[0].id;
   var b = activeBot();
+  syncPersonalComposer(b);
   document.body.dataset.jarvisMode = state.botMode === 'jarvis' && !!b ? 'true' : 'false';
   document.body.dataset.botMode = state.botMode;
   $('#empty-state').classList.toggle('hidden', state.botMode === 'space' || !!b);
@@ -7238,6 +7244,7 @@ function init(){
     if (activePending()) stopStreaming(); else sendMessage();
   });
   window.OpenBotChatLayout.init();
+  personalComposer=window.OpenBotComposerDrafts.create($('#chat-input'),{resize:window.OpenBotChatLayout.resize});
   window.OpenBotDialogs.init();
   window.OpenBotCloud.init({bridge:bridge,onAdvanced:openNode});
   $('#btn-cloud').addEventListener('click', window.OpenBotCloud.open);
