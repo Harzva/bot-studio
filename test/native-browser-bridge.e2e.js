@@ -24,7 +24,7 @@ const globalConfig = path.join(userHome, '.codex', 'config.toml');
 const originalConfig = '# Owned fixture config must remain byte-identical.\nmodel = "owned-no-model"\n';
 fs.writeFileSync(globalConfig, originalConfig);
 fs.writeFileSync(path.join(home, 'bots.json'), JSON.stringify({ version: 3, activeId: botId, primaryBotId: botId,
-  botMode: 'normal', orgMinimal: false, configOpen: true, view: 'chat', showProgress: true, showToolDetails: true,
+  botMode: 'normal', orgMinimal: false, configOpen: true, view: 'chat', showProgress: true, showToolDetails: false,
   showBotInteractions: false, companionMode: 'quiet', shared: { files: [], skills: [] },
   bots: [{ id: botId, name: '浏览器桥验收', avatar: 'pal-ink', color: '#5b8cff', model: '', providerId: '',
     persona: 'Owned acceptance identity.', temperature: .2, toolsEnabled: true, containerEnabled: false,
