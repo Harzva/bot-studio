@@ -31,7 +31,7 @@ function rejected(source, file, code = 'UI_BASELINE_INVALID') {
 
 test('actual integrated source keeps the approved native UI assets and styles with a stable finite summary', () => {
   const result = checkUiBaseline(root);
-  assert.equal(result.id, 'openbot-native-ui-20261020-practical-closeout'); assert.equal(result.protectedFiles, 96);
+  assert.equal(result.id, 'openbot-native-ui-20261021-computer-integrated'); assert.equal(result.protectedFiles, 96);
   assert.equal(result.inlineStyleBlocks, 1); assert.match(result.protectedSha256, /^[a-f0-9]{64}$/);
   assert.deepEqual(checkUiBaseline(root), result);
   assert(!JSON.stringify(result).includes(root));

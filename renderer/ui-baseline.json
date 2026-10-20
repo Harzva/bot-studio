@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "id": "openbot-native-ui-20261020-practical-closeout",
-  "uiSourceCommit": "5362675e33aaeb3424c66cec44731876970e52a0",
+  "id": "openbot-native-ui-20261021-computer-integrated",
+  "uiSourceCommit": "83d96495feeffbe4a803d738ebb74aa79581fd35",
   "kernelSourceCommit": "4aca08af42442becc86c10e74e07680ca7d08ab9",
   "installedSourceSha256": "27af15aeba586f3b11a80fdf5c281c65ddf0bdb046ad35bf5c5e1dce067e15e4",
   "files": {
@@ -100,7 +100,7 @@
     "renderer/openbot-composer-drafts.js": "4b00987f82001e8261c6a3e693eb5d7c90279e4f7fb3d95cd675f091d380f4ef",
     "renderer/openbot-desktop.js": "5b3529e89866d658548a59ac0c854475fc68e157af3890fcd55e6bb2031db52c",
     "renderer/openbot-desktop.css": "da85deca28b103b274c62a9e85db8462567c88685c0994a3b5123eda1c1ceda5",
-    "renderer/openbot-computer-capabilities.js": "a01f1dd5fbed61c2c19b6bb1cf8fb83abf317b4bbbc6f6841da3a15ed2a29565"
+    "renderer/openbot-computer-capabilities.js": "99c6262a370ebdd0e20841f99acc15168329baf6caff065d9aec7a178d66f135"
   },
   "inlineStyles": {
     "file": "renderer/index.html",
