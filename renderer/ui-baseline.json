@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "id": "openbot-native-ui-20261020-browser-workbench",
-  "uiSourceCommit": "a4526818341a9887c56dc89832a171f1df448008",
-  "kernelSourceCommit": "a4526818341a9887c56dc89832a171f1df448008",
-  "installedSourceSha256": "27af15aeba586f3b11a80fdf5c281c65ddf0bdb046ad35bf5c5e1dce067e15e4",
+  "id": "openbot-native-ui-20261020-cloud-desktop",
+  "uiSourceCommit": "d11300bebdebe645263c462fd5ab0cc1710443b0",
+  "kernelSourceCommit": "d11300bebdebe645263c462fd5ab0cc1710443b0",
+  "installedSourceSha256": "7dd255285fd0a749a4f251468afe340f6c7f706e9b9000e56288a0bc89625ae0",
   "files": {
     "src/board-layout.js": "7ecc7bb8eb45e125adc79c94dd2b2a7c57d41b922ca9792b2411983ab6b2d094",
     "renderer/assets/openbot-icon.png": "d656a08e7a7a0f598ca6f0a88766f917554b2cb075b316e430e4dc413a35840e",
@@ -90,7 +90,9 @@
     "renderer/assets/app-logos/baidu-netdisk.png": "27dcd63767da8fdf519e8545c21610fde78f5b09e5fc1f0ca5a142e4cd784337",
     "renderer/assets/app-logos/quark-drive.png": "4bc9ffc4e70fe208d102d3bcff6be85870d4f33694ea005845528b16e015de28",
     "renderer/openbot-browser.js": "61b4610ba66517674d27e31f9033dd52578af1a20a6387184c18ce6d8a46df64",
-    "renderer/openbot-browser.css": "ba5b593e2ba2b62d96fd75e6eeff2e22c7695bee306d7a0578787d0bd7391aa9"
+    "renderer/openbot-browser.css": "ba5b593e2ba2b62d96fd75e6eeff2e22c7695bee306d7a0578787d0bd7391aa9",
+    "renderer/openbot-desktop.js": "019ef84ed5f6e8d45dfb0e35f3ca31a1bcbd79d280d58eedf70180758f181927",
+    "renderer/openbot-desktop.css": "da85deca28b103b274c62a9e85db8462567c88685c0994a3b5123eda1c1ceda5"
   },
   "inlineStyles": {
     "file": "renderer/index.html",
