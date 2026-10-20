@@ -1,0 +1,79 @@
+{
+  "schema": 1,
+  "status": "accepted-source-patch",
+  "date": "2026-10-20",
+  "scope": "cloud Linux desktop interaction and recovery only",
+  "baseCommit": "2cac8994d1d1887fc6f2424fa96f6ee2b899ebbc",
+  "productCommits": [
+    "5cf2c86cc85e0885d3320f912bb83e9bc286a0e9",
+    "a957801e65b13e9247991e3e5b970ff56df60adc"
+  ],
+  "source": {
+    "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-desktop-runtime",
+    "version": "0.10.12",
+    "desktop": {
+      "sha256": "ba1b5716d3813ff9949d48b1e29001493f8891caeabc0db140c855264f90a4f3",
+      "files": 249
+    },
+    "node": {
+      "sha256": "21b1d872b6a9974052b8b4a908b8efa0c001715016aafc3ca3b12b2700ba76e1",
+      "files": 130
+    },
+    "rendererSha256": "9b65c59c796c33f4ea03011d35d6163706a837771a8948481855b7477fc7873c"
+  },
+  "uiBaseline": {
+    "ok": true,
+    "schema": 1,
+    "id": "openbot-native-ui-20261020-cloud-desktop-polish",
+    "uiSourceCommit": "a957801e65b13e9247991e3e5b970ff56df60adc",
+    "kernelSourceCommit": "a957801e65b13e9247991e3e5b970ff56df60adc",
+    "installedSourceSha256": "d3e4a9d0eaa539f4c51490661b3fe052de798be58eac40b415c97e9aa3068a96",
+    "protectedFiles": 88,
+    "inlineStyleBlocks": 1,
+    "protectedSha256": "6ca19de53fb4de1080d85be123a39a76082a804b0e3fc42940655f50a5e73260"
+  },
+  "checks": {
+    "cloudDesktopUnit": {
+      "pass": 79,
+      "fail": 0,
+      "skip": 0
+    },
+    "browserUnit": {
+      "pass": 75,
+      "fail": 0,
+      "skip": 1
+    },
+    "uiGuard": {
+      "pass": 39,
+      "fail": 0,
+      "skip": 0
+    },
+    "electronControlledBridge": {
+      "pass": 18,
+      "fail": 0,
+      "consoleErrors": [],
+      "exit": {
+        "code": 0,
+        "signal": null
+      },
+      "sourceValidated": true
+    },
+    "independentCodeReview": "accepted",
+    "visualReview": "accepted by Luna; unchanged component CSS and 87 other protected files"
+  },
+  "limitations": [
+    "Source patch only; no new DMG, installed App replacement, or production deployment",
+    "Real Electron DOM uses a controlled desktop bridge and synthetic screenshot; not a cloud end-to-end or native-app integration rerun",
+    "Full npm suite not rerun; targeted desktop, browser and UI guard suites passed",
+    "Mac host desktop and high-frame-rate video remain outside scope",
+    "Previous cloud acceptance and DMG remain documented separately in cloud-desktop-verification.json"
+  ],
+  "evidenceRoot": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261020-desktop-polish",
+  "evidenceManifest": "evidence-sha256.json",
+  "retainedFailures": [
+    "Initial renderer fixture left pending capture unresolved; corrected fixture showed four actual regressions",
+    "Post-input card replacement test failed before current-binding repaint routing",
+    "UI fixture initialization and viewport-size assumptions corrected; first failure log retained"
+  ],
+  "newDependencies": 0
+}

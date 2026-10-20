@@ -1,8 +1,8 @@
 {
   "schema": 1,
-  "id": "openbot-native-ui-20261020-computer-tools",
-  "uiSourceCommit": "31446c8c3fee3e23293cea5304c4daf0cdbefa27",
-  "kernelSourceCommit": "a4526818341a9887c56dc89832a171f1df448008",
+  "id": "openbot-native-ui-20261020-practical-closeout",
+  "uiSourceCommit": "5362675e33aaeb3424c66cec44731876970e52a0",
+  "kernelSourceCommit": "4aca08af42442becc86c10e74e07680ca7d08ab9",
   "installedSourceSha256": "27af15aeba586f3b11a80fdf5c281c65ddf0bdb046ad35bf5c5e1dce067e15e4",
   "files": {
     "src/board-layout.js": "7ecc7bb8eb45e125adc79c94dd2b2a7c57d41b922ca9792b2411983ab6b2d094",
@@ -44,7 +44,7 @@
     "renderer/openbot-presence.js": "9279f380833b2ee879420de09d386d3604bc51a19c322b67838e532576a24397",
     "renderer/openbot-produce-characters.js": "6e723ebbd02f5b9af789a191aa45e8281864ee395eb54f3016fddbfdf5604ded",
     "renderer/openbot-quiet-ui.css": "4699d73a52503bd2fe866ce7968e7ef2fb58d51087cf261015f044963f4c52e0",
-    "renderer/openbot-settings.css": "40165fe4fb7bf4a8ed8252fbbdbdc79a45e503d9146b1f3f7373cdc2bce129f4",
+    "renderer/openbot-settings.css": "01bcaf7960b9fb2d71608d6612b63a89e0044d21b3a1b407a29180ed1feb46cc",
     "renderer/openbot-app-catalog.js": "9c677234ec021f611c510dc3bc3b3ffa236595d13dc1483b7db4cc85c2dfe6c2",
     "renderer/assets/app-logos/telegram.svg": "dbd9670cac0fd64a31e3242c429a2395dc3792691c973f50d5b412d5a29b4c93",
     "renderer/assets/app-logos/weixin.svg": "a7f0c830dbc9f9f035f356edf7c2a2173f7fadb172ef126c8f279e230d64a52d",
@@ -98,6 +98,8 @@
     "renderer/openbot-theme.js": "d3ce50fdb593ba5a84a9be6ff0dc2a9bc1814202a9dbd4fe23010fdf2b1a1121",
     "renderer/openbot-avatar-theme.css": "b678347d8ae0865e22b8c747dc7645930fc1b9d30066f27deeab9c495d676306",
     "renderer/openbot-composer-drafts.js": "4b00987f82001e8261c6a3e693eb5d7c90279e4f7fb3d95cd675f091d380f4ef",
+    "renderer/openbot-desktop.js": "5b3529e89866d658548a59ac0c854475fc68e157af3890fcd55e6bb2031db52c",
+    "renderer/openbot-desktop.css": "da85deca28b103b274c62a9e85db8462567c88685c0994a3b5123eda1c1ceda5",
     "renderer/openbot-computer-capabilities.js": "a01f1dd5fbed61c2c19b6bb1cf8fb83abf317b4bbbc6f6841da3a15ed2a29565"
   },
   "inlineStyles": {

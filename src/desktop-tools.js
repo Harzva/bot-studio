@@ -18,6 +18,8 @@ function unwrap(result) {
   if (result && result.ok === false) {
     const error = new Error(result.message || '操作失败'); error.code = result.code || 'TOOL_ERROR';
     if (result.actionApplied) error.actionApplied = true;
+    if (result.actionOutcome) error.actionOutcome = result.actionOutcome;
+    if (result.requiresObservation) error.requiresObservation = true;
     throw error;
   }
   return result;
@@ -62,7 +64,7 @@ class DesktopTools {
     const instruction = String(req.instruction || '').trim();
     if (!instruction) fail('先说清要它做什么');
     const mode = req.mode === undefined ? 'text' : req.mode;
-    if (!['text', 'browser'].includes(mode)) fail('派单模式无效', 'BAD_ARGS');
+    if (!['text', 'browser', 'desktop'].includes(mode)) fail('派单模式无效', 'BAD_ARGS');
     // A Node-owned runtime executes its own Bots locally; this marker only
     // selects the remote proxy when the caller is the desktop runtime.
     if (!this.nodeLocalExecution && bot.executionLocation === 'node') {
@@ -72,7 +74,7 @@ class DesktopTools {
     const agentId = req.agentId || (bot.agent && bot.agent.id);
     let execution;
     if (agentId) {
-      if (mode === 'browser') fail('浏览器派单需要已开启工具的API Bot，不能改用本机执行器', 'BROWSER_TASK_NOT_SUPPORTED');
+      if (mode !== 'text') fail('屏幕派单需要已开启工具的API Bot，不能改用本机执行器', 'BROWSER_TASK_NOT_SUPPORTED');
       const spec = agents.getSpec(agentId);
       if (!spec) fail('请先给机器人绑定已安装的本机执行器');
       const transport = req.transport === 'acp' || (!req.transport && bot.agent && bot.agent.transport === 'acp') ? 'acp' : 'cli';
@@ -83,12 +85,12 @@ class DesktopTools {
       if (typeof this.prepareApiDispatch !== 'function') fail('请先给机器人配置API模型或绑定本机执行器');
       execution = this.prepareApiDispatch(bot, { ...req, mode });
       if (!execution || execution.transport !== 'api' || execution.executorKind !== 'api') fail('API派单配置无效', 'INVALID_API_TASK');
-      if ((execution.apiExecution && execution.apiExecution.version === 2 ? 'browser' : 'text') !== mode) fail('API派单模式不匹配', 'INVALID_API_TASK');
+      if ((execution.apiExecution && execution.apiExecution.version >= 2 ? execution.apiExecution.mode : 'text') !== mode) fail('API派单模式不匹配', 'INVALID_API_TASK');
     }
     if (this.executionHost) {
       this.executionHost.requireCapability(execution.transport === 'api' ? 'agent-tools' : 'native-agent', executionTarget(req));
       if (req.screenDriverId !== undefined || req.screenId !== undefined) fail('派单执行器没有绑定OpenBot浏览器屏幕', 'EXECUTION_TARGET_MISMATCH');
-      if (mode === 'browser') this.executionHost.requireCapability('browser-screen', executionTarget(execution));
+      if (mode !== 'text') this.executionHost.requireCapability(mode === 'desktop' ? 'desktop-screen' : 'browser-screen', executionTarget(execution));
     }
     check(ctx.signal);
     const task = tasks.newTask({ botId: bot.id, botName: bot.name, ...execution,
@@ -98,7 +100,7 @@ class DesktopTools {
       parentRunId: ctx.runId, parentTaskId: ctx.actionTaskId || ctx.taskId, dispatchApprovalId: ctx.approvalId });
     task.runId = task.id;
     task.prompt = tasks.composeDispatchPrompt({ bot, task, files: [] });
-    if (mode === 'browser' && this.beforeBrowserEnqueue !== undefined) {
+    if (mode !== 'text' && this.beforeBrowserEnqueue !== undefined) {
       if (typeof this.beforeBrowserEnqueue !== 'function') fail('浏览器派单前检查无效', 'BAD_EXECUTION_GUARD');
       const checked = this.beforeBrowserEnqueue(task, ctx);
       if (checked && typeof checked.then === 'function') fail('浏览器派单前检查必须同步', 'BAD_EXECUTION_GUARD');
@@ -122,6 +124,19 @@ class DesktopTools {
   }
   depsFor(runnerId, observations, touched, options = {}) {
     const self = this;
+    const target = executionTarget(options);
+    const desktop = target.screenDriverId === 'linux-desktop';
+    const capability = desktop ? 'desktop-screen' : 'browser-screen';
+    const selected = () => {
+      if (typeof self.executionHost?.screenDriver === 'function') return self.executionHost.screenDriver(target);
+      if (desktop) fail('执行宿主未提供完整桌面驱动', 'HOST_CAPABILITY_UNAVAILABLE');
+      return self.screens;
+    };
+    const guardedTarget = ctx => {
+      const request = executionTarget(ctx);
+      for (const key of Object.keys(target)) if (request[key] !== undefined && request[key] !== target[key]) fail('任务的屏幕目标已变化', 'SCREEN_TARGET_MISMATCH');
+      return { ...request, ...target };
+    };
     const admin = () => {
       if (self.executionHost) self.executionHost.requireCapability('agent-tools');
       self.bot(runnerId);
@@ -140,13 +155,14 @@ class DesktopTools {
         const result = options.beforeScreen(id, ctx);
         if (result && typeof result.then === 'function') fail('屏幕执行前检查必须同步', 'BAD_EXECUTION_GUARD');
       }
+      if (desktop && !effectiveBotPermissions(self.getState(), id).desktop) fail('这个 Bot 尚未获得云桌面权限', 'DESKTOP_PERMISSION_DENIED');
       if (!effectiveBotPermissions(self.getState(), id).screen) fail('这个 Bot 尚未获得屏幕操作权限，请由主 Bot 显式开启工具权限', 'SCREEN_PERMISSION_DENIED');
     };
     const screenOptions = (id, ctx, input = false) => {
       beforeScreen(id, ctx);
-      if (self.executionHost) self.executionHost.requireCapability('browser-screen', executionTarget(ctx));
+      if (self.executionHost) self.executionHost.requireCapability(capability, guardedTarget(ctx));
       const observed = observations.get(id);
-      return { actor: 'agent', signal: ctx && ctx.signal,
+      return { ...target, actor: 'agent', signal: ctx && ctx.signal,
         trackDependency: ctx && ctx.trackDependency,
         holderId: ctx && ctx.runId,
         onWaiting: waiting => {
@@ -159,12 +175,13 @@ class DesktopTools {
     const claim = (id, ctx) => { beforeScreen(id, ctx); if (self.claimScreen) self.claimScreen(id, ctx && ctx.runId); touched.add(id); };
     const capture = async (id, ctx) => {
       claim(id, ctx); check(ctx && ctx.signal);
-      const shot = unwrap(await self.screens.capture(id, screenOptions(id, ctx)));
+      const shot = unwrap(await selected().capture(id, screenOptions(id, ctx)));
       beforeScreen(id, ctx);
       observations.set(id, { generation: shot.generation, inputRevision: shot.inputRevision }); return shot;
     };
     const beforeBrowser = (id, ctx) => {
       beforeScreen(id, ctx);
+      if (desktop) fail('桌面任务不支持浏览器元素工具', 'BROWSER_DOM_UNAVAILABLE');
       if (process.env.OPENBOT_BROWSER_LEGACY === '1') fail('新版浏览器能力已关闭，请使用原有截图与坐标操作', 'BROWSER_DOM_UNAVAILABLE');
       // Space instances must never inherit a personal Bot's signed-in profile.
       // The space executor can enable this only after supplying a scoped driver.
@@ -172,8 +189,8 @@ class DesktopTools {
     };
     const browserSnapshot = async (id, ctx) => {
       beforeBrowser(id, ctx); claim(id, ctx);
-      if (typeof self.screens.browserSnapshot !== 'function') fail('当前浏览器不支持元素读取，可使用截图兜底', 'BROWSER_DOM_UNAVAILABLE');
-      const result = unwrap(await self.screens.browserSnapshot(id, screenOptions(id, ctx)));
+      if (typeof selected().browserSnapshot !== 'function') fail('当前浏览器不支持元素读取，可使用截图兜底', 'BROWSER_DOM_UNAVAILABLE');
+      const result = unwrap(await selected().browserSnapshot(id, screenOptions(id, ctx)));
       beforeBrowser(id, ctx);
       if (typeof result.snapshotId !== 'string' || !result.snapshotId || !Number.isSafeInteger(result.generation) || !Number.isSafeInteger(result.inputRevision)) {
         observations.delete(id);
@@ -273,7 +290,7 @@ class DesktopTools {
         for (const task of self.board.list(id)) if (['queued', 'running'].includes(task.status)) self.board.cancel(task.id);
         unwrap(await self.hub.unbind(id)); check(ctx && ctx.signal); admin();
         assertRemovalCompatible();
-        self.screens.close(id);
+        selected().close(id);
         const state = self.getState(), previousBots = state.bots;
         state.bots = state.bots.filter(b => b.id !== id);
         try { self.save(); }
@@ -290,18 +307,30 @@ class DesktopTools {
       bindChannel: async (req, ctx) => { check(ctx && ctx.signal); admin(); self.bot(req.botId); return unwrap(await self.hub.bind(req.botId, req.token, { signal: ctx && ctx.signal })); },
       unbindChannel: async (id, ctx) => { check(ctx && ctx.signal); admin(); self.bot(id); return unwrap(await self.hub.unbind(id)); },
       screenOpen: async (id, url, ctx) => {
+        if (desktop) fail('请使用 desktop_open 打开云桌面', 'SCREEN_TARGET_MISMATCH');
         claim(id, ctx); check(ctx && ctx.signal);
         const options = screenOptions(id, ctx);
         const validate = () => {
           beforeScreen(id, ctx);
-          if (self.executionHost) self.executionHost.requireCapability('browser-screen', executionTarget(ctx));
+          if (self.executionHost) self.executionHost.requireCapability(capability, guardedTarget(ctx));
         };
         // Resource waiting is not navigation. This independent, side-effect
         // free gate is checked again before creating a window after a wait.
         options.beforeAcquire = validate;
         options.beforeDispatch = validate;
-        const result = unwrap(await self.screens.navigate(id, url, options));
+        const result = unwrap(await selected().navigate(id, url, options));
         beforeScreen(id, ctx); return result;
+      },
+      desktopOpen: async (id, ctx) => {
+        if (!desktop) fail('本轮未选择云桌面目标', 'SCREEN_TARGET_MISMATCH');
+        claim(id, ctx);
+        const opts = screenOptions(id, ctx);
+        opts.beforeAcquire = opts.beforeDispatch = () => beforeScreen(id, ctx);
+        return unwrap(await selected().ensureSession(id, opts));
+      },
+      desktopLaunch: async (id, app, ctx) => {
+        if (!desktop || !['editor', 'files', 'browser'].includes(app)) fail('桌面应用目标无效', 'BAD_ARGS');
+        return deps.screenAct(id, { type: 'launch', app }, ctx);
       },
       screenCapture: capture,
       screenAct: async (id, action, ctx) => {
@@ -311,10 +340,10 @@ class DesktopTools {
         const options = screenOptions(id, ctx, true);
         options.beforeDispatch = nativeAction => {
           beforeScreen(id, ctx);
-          if (self.executionHost) self.executionHost.requireCapability('browser-screen', executionTarget(ctx));
+          if (self.executionHost) self.executionHost.requireCapability(capability, guardedTarget(ctx));
           if (!authority) return;
-          const target = self.screens.status(id);
-          reservation = authority.reserve({ screenBotId: id, type: nativeAction.type,
+          const target = selected().status(id);
+          reservation = authority.reserve({ screenBotId: id, type: nativeAction.type === 'launch' ? 'key' : nativeAction.type,
             units: nativeAction.type === 'click' ? nativeAction.clickCount || 1 : 1, callId: ctx.callId,
             ...(target.hostId ? { hostId: target.hostId, screenDriverId: target.screenDriverId } : {}),
             ...(target.screenId ? { screenId: target.screenId } : {}),
@@ -324,13 +353,13 @@ class DesktopTools {
         };
         let result;
         try {
-          result = await self.screens.act(id, action, options);
+          result = action.type === 'launch' ? await selected().launch(id, action.app, options) : await selected().act(id, action, options);
         } catch (error) {
           // A thrown dependency cannot prove whether the OS accepted input.
           if (reservation) authority.settle(reservation.id, { state: 'unknown' });
           throw error;
         }
-        if (reservation) authority.settle(reservation.id, { state: result && result.actionApplied ? 'applied' : result && result.ok === false ? 'not-applied' : 'unknown' });
+        if (reservation) authority.settle(reservation.id, { state: result && result.actionOutcome || (result && result.actionApplied ? 'applied' : result && result.ok === false ? 'not-applied' : 'unknown') });
         return unwrap({ ...result, screenBotId: id,
           ...(ctx && (ctx.taskId || ctx.actionTaskId) ? { taskId: ctx.taskId || ctx.actionTaskId } : {}),
           ...(ctx && ctx.actionTaskId ? { actionTaskId: ctx.actionTaskId } : {}),
@@ -342,19 +371,19 @@ class DesktopTools {
       browserSnapshot,
       browserTabs: async (id, ctx) => {
         beforeBrowser(id, ctx); claim(id, ctx);
-        if (typeof self.screens.browserTabs !== 'function') fail('当前浏览器不支持标签管理', 'BROWSER_DOM_UNAVAILABLE');
-        const result = unwrap(await self.screens.browserTabs(id, screenOptions(id, ctx)));
+        if (typeof selected().browserTabs !== 'function') fail('当前浏览器不支持标签管理', 'BROWSER_DOM_UNAVAILABLE');
+        const result = unwrap(await selected().browserTabs(id, screenOptions(id, ctx)));
         beforeBrowser(id, ctx); return result;
       },
       browserFiles: async (id, ctx) => {
         beforeBrowser(id, ctx); claim(id, ctx);
-        if (typeof self.screens.browserFiles !== 'function') fail('浏览器任务附件通道不可用', 'BROWSER_FILES_UNAVAILABLE');
-        const result = unwrap(await self.screens.browserFiles(id, screenOptions(id, ctx)));
+        if (typeof selected().browserFiles !== 'function') fail('浏览器任务附件通道不可用', 'BROWSER_FILES_UNAVAILABLE');
+        const result = unwrap(await selected().browserFiles(id, screenOptions(id, ctx)));
         beforeBrowser(id, ctx); return result;
       },
       browserAct: async (id, action, ctx) => {
         beforeBrowser(id, ctx); claim(id, ctx);
-        if (typeof self.screens.browserAct !== 'function') fail('当前浏览器不支持元素操作，可使用截图兜底', 'BROWSER_DOM_UNAVAILABLE');
+        if (typeof selected().browserAct !== 'function') fail('当前浏览器不支持元素操作，可使用截图兜底', 'BROWSER_DOM_UNAVAILABLE');
         const readOnly = action && action.type === 'wait';
         const actionTypes = { click: 'click', fill: 'type', select: 'type', upload: 'type', tab: 'key', dialog: 'key' };
         if (!readOnly && !actionTypes[action && action.type]) fail('不支持的网页操作', 'BAD_BROWSER_ACTION');
@@ -366,11 +395,11 @@ class DesktopTools {
         let reservation;
         if (!readOnly) options.beforeDispatch = nativeAction => {
           beforeBrowser(id, ctx);
-          if (self.executionHost) self.executionHost.requireCapability('browser-screen', executionTarget(ctx));
+          if (self.executionHost) self.executionHost.requireCapability(capability, guardedTarget(ctx));
           const type = actionTypes[(nativeAction && nativeAction.type) || action.type];
           if (!type) fail('不支持的网页动作预算', 'BAD_BROWSER_ACTION');
           if (!authority) return;
-          const target = self.screens.status(id);
+          const target = selected().status(id);
           reservation = authority.reserve({ screenBotId: id, type, units: 1, callId: ctx.callId,
             ...(target.hostId ? { hostId: target.hostId, screenDriverId: target.screenDriverId } : {}),
             ...(target.screenId ? { screenId: target.screenId } : {}),
@@ -380,7 +409,7 @@ class DesktopTools {
         };
         let result;
         try {
-          result = await self.screens.browserAct(id, { ...action, ...(observed && observed.snapshotId ? { snapshotId: observed.snapshotId } : {}) }, options);
+          result = await selected().browserAct(id, { ...action, ...(observed && observed.snapshotId ? { snapshotId: observed.snapshotId } : {}) }, options);
         } catch (error) {
           if (reservation) authority.settle(reservation.id, { state: 'unknown' });
           observations.delete(id);
@@ -422,7 +451,7 @@ class DesktopTools {
         return self.presentFile(id, name);
       }
     };
-    return options.selfOnly ? Object.fromEntries(['screenOpen', 'screenCapture', 'screenAct', 'browserSnapshot', 'browserAct', 'browserTabs', 'browserFiles'].map(key => [key, deps[key]])) : deps;
+    return options.selfOnly ? Object.fromEntries((desktop ? ['desktopOpen', 'desktopLaunch', 'screenCapture', 'screenAct'] : ['screenOpen', 'screenCapture', 'screenAct', 'browserSnapshot', 'browserAct', 'browserTabs', 'browserFiles']).map(key => [key, deps[key]])) : deps;
   }
 }
 function pathName(file) { return require('path').basename(file); }

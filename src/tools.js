@@ -281,7 +281,7 @@ const TOOLS = [
         botId: { type: 'string', description: '接收任务的Bot ID，先用bots_list按职责选择' },
         title: { type: 'string', description: '任务名，一句话' },
         instruction: { type: 'string', description: '要它做什么，写清楚产出要求' },
-        mode: { type: 'string', enum: ['text', 'browser'], description: '可选，默认text；browser明确请求接收Bot使用自己的虚拟浏览器，需用户已为它开启工具' },
+        mode: { type: 'string', enum: ['text', 'browser', 'desktop'], description: '可选，默认text；browser使用虚拟浏览器；desktop明确请求独立云桌面，需桌面已验收且单独授权' },
         agentId: { type: 'string', description: '可选，先用 agents_list 确认已安装执行器' }
       },
       required: ['botId', 'title', 'instruction'],
@@ -518,11 +518,41 @@ TOOLS.push({
   run: async (args, deps, context) => call(deps, 'waitTask', [args.taskId, args.timeoutMs || 30000], context)
 });
 
+TOOLS.push({
+  name: 'desktop_open', title: '打开云桌面', risk: RISK.confirm,
+  desc: '启动本轮已绑定的独立Linux云桌面。需要单独授权，不控制本机桌面，也不能更换宿主。',
+  params: { type: 'object', properties: { botId: { type: 'string' } }, required: ['botId'], additionalProperties: false },
+  run: async (args, deps, context) => {
+    const opened = await call(deps, 'desktopOpen', [args.botId], context);
+    if (isFailed(opened)) return opened;
+    return call(deps, 'screenCapture', [args.botId], context);
+  }
+}, {
+  name: 'desktop_launch', title: '打开桌面应用', risk: RISK.confirm,
+  desc: '在当前云桌面打开编辑器、文件管理器或浏览器；操作后重新截图。仅接受固定应用名。',
+  params: { type: 'object', properties: { botId: { type: 'string' }, app: { type: 'string', enum: ['editor', 'files', 'browser'] } }, required: ['botId', 'app'], additionalProperties: false },
+  run: async (args, deps, context) => {
+    const applied = await call(deps, 'desktopLaunch', [args.botId, args.app], context);
+    if (context && context.actionState && (!isFailed(applied) || applied.actionApplied)) context.actionState.actionApplied = true;
+    if (isFailed(applied)) return applied;
+    try {
+      const shot = await call(deps, 'screenCapture', [args.botId], context);
+      return { ...shot, ...executionMetadata(applied), actionApplied: true, ...(isFailed(shot) ? { requiresObservation: true } : {}) };
+    } catch (error) {
+      error.actionApplied = true; error.requiresObservation = true; throw error;
+    }
+  }
+});
+
+const BROWSER_SCREEN_KEYS = Object.freeze(['Enter', 'Tab', 'Escape', 'Backspace', 'Up', 'Down', 'Left', 'Right', 'Space']);
+const DESKTOP_SCREEN_KEYS = Object.freeze([...BROWSER_SCREEN_KEYS, 'Ctrl+A', 'Ctrl+L', 'Ctrl+S', 'Ctrl+Shift+S',
+  'Ctrl+O', 'Ctrl+N', 'Ctrl+W', 'Ctrl+C', 'Ctrl+V', 'Ctrl+X', 'Ctrl+Z', 'Alt+Tab', 'Alt+F4',
+  'Delete', 'Home', 'End', 'PageUp', 'PageDown', 'Shift+Tab', 'F2', 'F5']);
 const SCREEN_ACTIONS = [
-  { name: 'screen_click', title: '点击屏幕', desc: '按最近截图的原始像素坐标点击网页；clickCount=2为用户明确要求的双击，按两次点击扣减预算；执行后自动观察新截图。', fields: { x: { type: 'integer', minimum: 0, maximum: 1279 }, y: { type: 'integer', minimum: 0, maximum: 819 }, clickCount: { type: 'integer', enum: [1, 2] } }, required: ['x', 'y'], type: 'click' },
-  { name: 'screen_type', title: '输入文字', desc: '向当前获得焦点的网页输入文字；不能用此工具填写密码或验证码，敏感登录请请求人工接管。', fields: { text: { type: 'string', minLength: 1, maxLength: 2000 } }, required: ['text'], type: 'type' },
-  { name: 'screen_key', title: '按键', desc: '向网页发送一个允许的按键，执行后自动观察当前画面。', fields: { key: { type: 'string', enum: ['Enter', 'Tab', 'Escape', 'Backspace', 'Up', 'Down', 'Left', 'Right', 'Space'] } }, required: ['key'], type: 'key' },
-  { name: 'screen_scroll', title: '滚动屏幕', desc: '在网页中上下滚动；dy是滚轮增量，执行后自动观察新截图。', fields: { dy: { type: 'number', minimum: -2000, maximum: 2000 } }, required: ['dy'], type: 'scroll' }
+  { name: 'screen_click', title: '点击屏幕', desc: '按最近截图的原始像素坐标点击当前屏幕；clickCount=2为用户明确要求的双击，按两次点击扣减预算；执行后自动观察新截图。', fields: { x: { type: 'integer', minimum: 0, maximum: 1279 }, y: { type: 'integer', minimum: 0, maximum: 819 }, clickCount: { type: 'integer', enum: [1, 2] } }, required: ['x', 'y'], type: 'click' },
+  { name: 'screen_type', title: '输入文字', desc: '向当前获得焦点的应用输入文字；不能用此工具填写密码或验证码，敏感登录请请求人工接管。', fields: { text: { type: 'string', minLength: 1, maxLength: 2000 } }, required: ['text'], type: 'type' },
+  { name: 'screen_key', title: '按键', desc: '向当前屏幕发送一个允许的按键，执行后自动观察当前画面。', fields: { key: { type: 'string', enum: BROWSER_SCREEN_KEYS } }, required: ['key'], type: 'key' },
+  { name: 'screen_scroll', title: '滚动屏幕', desc: '在当前屏幕中上下滚动；dy是滚轮增量，执行后自动观察新截图。', fields: { dy: { type: 'number', minimum: -2000, maximum: 2000 } }, required: ['dy'], type: 'scroll' }
 ];
 // Only identifiers supplied by the executing dependency cross this boundary.
 // Model arguments cannot choose a host, driver, screen identity or approval.
@@ -711,6 +741,8 @@ function summarizeCall(name, args) {
     case 'channels_status': return '正在查渠道状态';
     case 'channels_bind': return '正在绑渠道';
     case 'channels_unbind': return '正在解绑渠道';
+    case 'desktop_open': return '正在打开云桌面';
+    case 'desktop_launch': return '正在打开桌面应用';
     case 'screen_open': return '正在开网页 ' + oneLine(a.url, 40);
     case 'screen_capture': return '正在看一眼屏幕';
     case 'screen_click': return '正在点击网页';
@@ -1131,8 +1163,14 @@ function createToolPolicy(opts) {
   const allowed = Array.isArray(o.allowedTools) ? new Set(o.allowedTools.map(normalizeName)) : null;
   const extraTools = localExtraTools(o.extraTools);
   const extraNames = new Set(extraTools.map(tool => tool.name));
-  const registry = new Map([...BY_NAME, ...extraTools.map(tool => [tool.name, tool])]);
-  const available = [...TOOLS, ...extraTools].filter((tool) => browserToolEnabled(tool) && (!allowed || allowed.has(tool.name)));
+  // The host fixes the driver in execution context. Tool arguments and an
+  // allowed-tool list cannot expand browser shortcuts into desktop authority.
+  // Use the same per-run definition for model schemas and argument validation.
+  const boundTools = TOOLS.map(tool => tool.name === 'screen_key' && o.context?.screenDriverId === 'linux-desktop'
+    ? { ...tool, params: { ...tool.params, properties: { ...tool.params.properties,
+      key: { ...tool.params.properties.key, enum: [...DESKTOP_SCREEN_KEYS] } } } } : tool);
+  const registry = new Map([...boundTools, ...extraTools].map(tool => [tool.name, tool]));
+  const available = [...boundTools, ...extraTools].filter((tool) => browserToolEnabled(tool) && (!allowed || allowed.has(tool.name)));
   const availableNames = new Set(available.map((tool) => tool.name));
   const schemas = toolSchemas(available);
   const messages = (o.messages || []).slice();
@@ -1205,7 +1243,7 @@ function createToolPolicy(opts) {
       const callId = raw.id, name = normalizeName(raw.function.name), tool = registry.get(name);
       const parsed = parseArgs(raw.function.arguments), args = parsed.args;
       const browserInput = BROWSER_INPUT_TYPES.has(name);
-      const screenInput = /^screen_(click|type|key|scroll)$/.test(name) || browserInput;
+      const screenInput = /^screen_(click|type|key|scroll)$/.test(name) || name === 'desktop_launch' || browserInput;
       rememberSecrets(args, secrets);
       if (name === 'screen_type' && typeof args.text === 'string') secrets.add(args.text);
       if (['browser_fill', 'browser_select'].includes(name) && typeof args.value === 'string' && args.value) secrets.add(args.value);
@@ -1219,7 +1257,7 @@ function createToolPolicy(opts) {
       let budget, budgetError, approvalId;
       if (screenInput && tool && availableNames.has(name) && parsed.ok && !missingRequired(tool, args).length && !invalidArgs(tool, args) && o.actionAuthority) {
         try {
-          budget = o.actionAuthority.preflight({ screenBotId: args.botId, type: browserInput ? BROWSER_INPUT_TYPES.get(name) : name.slice(7), units: name === 'screen_click' ? args.clickCount || 1 : 1 });
+          budget = o.actionAuthority.preflight({ screenBotId: args.botId, type: browserInput ? BROWSER_INPUT_TYPES.get(name) : name === 'desktop_launch' ? 'key' : name.slice(7), units: name === 'screen_click' ? args.clickCount || 1 : 1 });
         } catch (error) { budgetError = error; }
       }
       if (budgetError) {
@@ -1266,7 +1304,7 @@ function createToolPolicy(opts) {
           }
         }
       }
-      if (outcome.ok && name.startsWith('screen_')) {
+      if (outcome.ok && (name.startsWith('screen_') || name.startsWith('desktop_'))) {
         try {
           const image = observation(outcome.data);
           if (image) {

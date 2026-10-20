@@ -1,0 +1,35 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const source = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+
+test('real main list and live events keep two drivers of one Bot out of the browser-only renderer cache', async () => {
+  const bot = { id: 'cloud', executionLocation: 'node' };
+  const browser = { botId: 'cloud', screenDriverId: 'chromium-browser', screenId: 'browser', running: true };
+  const desktop = { botId: 'cloud', screenDriverId: 'linux-desktop', screenId: 'desktop', running: false };
+  const other = { botId: 'unbound', screenDriverId: 'chromium-browser', running: true };
+  const local = { botId: 'local', screenId: 'local-browser' };
+  const events = [];
+  const globals = { currentState: { bots: [bot] }, isNodeBot: id => id === bot.id,
+    screens: { list: () => [local] }, remoteExecution: { status: () => ({ connected: true }), screens: async () => [browser, desktop, other] },
+    sendWorkbench: (channel, payload) => events.push({ channel, payload }) };
+  const start = source.indexOf('function workbenchBrowserScreens(');
+  const end = source.indexOf('\nfunction ', source.indexOf('async function workbenchScreenList(', start));
+  assert(start > 0 && end > start);
+  const branchStart = source.indexOf("      } else if (channel === 'screen:update') {");
+  const branchEnd = source.indexOf('      } else if (isNodeBot(payload.botId))', branchStart);
+  assert(branchStart > 0 && branchEnd > branchStart);
+  const body = source.slice(branchStart, branchEnd).replace(/^.*\{\n/, '');
+  const api = vm.runInNewContext(source.slice(start, end) + '\n({ list: workbenchScreenList, event: (channel,payload) => {' + body + '} })', globals);
+  const list = await api.list();
+  assert.deepEqual(Array.from(list, item => item.screenId), ['local-browser', 'browser']);
+  api.event('screen:update', { screens: [browser, desktop, other] });
+  assert.deepEqual(Array.from(events[0].payload.screens, item => item.screenId), ['browser']);
+  api.event('screen:update', { screen: desktop });
+  assert.equal(events[1].payload.screens.length, 0);
+  api.event('screen:update', { screen: { botId: 'cloud', screenId: 'legacy' } });
+  assert.equal(events[2].payload.screens[0].screenId, 'legacy');
+});

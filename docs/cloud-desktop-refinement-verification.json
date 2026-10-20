@@ -1,0 +1,105 @@
+{
+  "schema": 1,
+  "status": "accepted-source-patch",
+  "date": "2026-10-20",
+  "scope": "cloud Linux desktop recovery, file/task feedback and enlarged-view keyboard controls",
+  "baseCommit": "9e94fd2293246a2d049611772bb140a9b801518d",
+  "productCommit": "955d17a5583bc0d2675df715247d3f850ed85da5",
+  "source": {
+    "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-desktop-runtime",
+    "version": "0.10.12",
+    "desktop": {
+      "sha256": "4c0d3e7eb226ee099d7096c6b4fffafc68b6efbeb60da481350f667a3749e6c5",
+      "files": 249
+    },
+    "node": {
+      "sha256": "21b1d872b6a9974052b8b4a908b8efa0c001715016aafc3ca3b12b2700ba76e1",
+      "files": 130
+    },
+    "rendererSha256": "f09aacc582b07dffae738b3841375773811c8c63a93fa50aa73ed1a99d245b1d",
+    "indexSha256": "62f775028b75bdd0de1ef54541f7f30999de87fd3394b18f03379967745e4319"
+  },
+  "uiBaseline": {
+    "ok": true,
+    "schema": 1,
+    "id": "openbot-native-ui-20261020-cloud-desktop-refinement",
+    "uiSourceCommit": "955d17a5583bc0d2675df715247d3f850ed85da5",
+    "kernelSourceCommit": "955d17a5583bc0d2675df715247d3f850ed85da5",
+    "installedSourceSha256": "cde013f819a0ed241482be60c91f933fb034b2efb1b92005e8a1aee88b97fd1c",
+    "protectedFiles": 88,
+    "inlineStyleBlocks": 1,
+    "protectedSha256": "adca929b0160f08b814ddeb100adf79c379e464147e908059dad83bf743ec1f2"
+  },
+  "checks": {
+    "cloudDesktopUnit": {
+      "pass": 89,
+      "fail": 0,
+      "skip": 0
+    },
+    "rendererStateSubset": {
+      "pass": 26,
+      "fail": 0,
+      "skip": 0
+    },
+    "browserUnit": {
+      "pass": 75,
+      "fail": 0,
+      "skip": 1
+    },
+    "uiGuard": {
+      "pass": 39,
+      "fail": 0,
+      "skip": 0
+    },
+    "workbenchControlledBridge": {
+      "pass": 29,
+      "fail": 0,
+      "consoleErrors": [],
+      "exit": {
+        "code": 0,
+        "signal": null
+      },
+      "forcedClose": false,
+      "sourceValidated": true,
+      "receipt": "workbench-ui/desktop-polish-ui.receipt.json"
+    },
+    "focusControlledBridge": {
+      "pass": 14,
+      "fail": 0,
+      "consoleErrors": [],
+      "exit": {
+        "code": 0,
+        "signal": null
+      },
+      "forcedClose": false,
+      "sourceValidated": true,
+      "receipt": "focus-ui-final/desktop-focus-ui.receipt.json"
+    },
+    "independentCodeReview": "accepted after late-capture and duplicate-file-refresh regressions were reproduced and fixed",
+    "visualReview": "Luna accepted final-source screenshots; no CSS changes, 87 other protected files and inline styles unchanged"
+  },
+  "parallelUi": {
+    "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-avatar-polish",
+    "headAtFinalRead": "a9d6ae77690e8158029faf3b48142fab5965cf49",
+    "cleanAtFinalRead": true,
+    "merged": false
+  },
+  "limitations": [
+    "Source patch only; no new DMG, installed App replacement or production deployment",
+    "Real Electron DOM uses controlled bridges and synthetic screenshots; not a cloud end-to-end, native picker or full main-App integration rerun",
+    "Task submitted means queued locally, not remote acceptance or business completion",
+    "Full npm suite not rerun; targeted desktop, browser and UI guard suites passed",
+    "Mac host desktop and high-frame-rate video remain outside scope",
+    "Previous cloud acceptance and DMG remain in cloud-desktop-verification.json; that DMG does not contain either subsequent source refinement"
+  ],
+  "evidenceRoot": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261020-desktop-refinement",
+  "evidenceManifest": "evidence-sha256.json",
+  "retainedFailures": [
+    "state-before.log",
+    "late-state-before.log",
+    "duplicate-files-before.log",
+    "late-recovery-before.log",
+    "focus-ui/desktop-focus-ui.first-failure.log"
+  ],
+  "newDependencies": 0
+}
