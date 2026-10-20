@@ -1,5 +1,7 @@
 # Personal Agent 工程经验：采纳与升级边界
 
+后续实现已从此评估继续，四项轻量能力的实际范围见[Personal Bot运行说明](personal-runtime.md)。中途更正限本机对话；检查点限显式只读文件审计；缓存成本只统计实际报告；安静通知不新增推送平台。下文保留最初评估时的事实与顺序，不将当时的计划回填为完整跨入口恢复能力。
+
 日期：2026-10-20。评估起点为最新原生主线`native-handoff-approval/e0c40c26e068b310a1c19923d92d7165f01f2434`，不是旧桌面分支。输入是用户提供的中文整理，原文摘要与出处核对记录保留在仓库外。
 
 已定位[讲座视频](https://www.youtube.com/watch?v=L1OBRtfPS34)与[CS146S课程页](https://themodernsoftware.dev/)。网页工具未取得视频逐字稿，因此不声称逐句核实讲者原话，也未检查Grok Bot内部部署。具体可靠性与缓存条件分别用[Temporal官方Activity说明](https://docs.temporal.io/activity-definition#idempotency)及[DeepSeek官方缓存说明](https://api-docs.deepseek.com/guides/kv_cache/)核对。文章中的架构和经验用于判断，不能代替本项目的运行验收。

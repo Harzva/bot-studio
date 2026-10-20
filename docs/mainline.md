@@ -1,5 +1,13 @@
 # 原生 UI 与内核统一主线
 
+最新开发入口（2026-10-20）：`work/native-personal-runtime` / `codex/personal-runtime`，从最新Personal Agent收尾`5712d810`继续。四项薄接线已实现：本机对话Enter更正与真实退出屏障、固定只读文件审计检查点、已报告缓存与双币种成本、完成/阻塞/审批的安静通知。用法与边界见[Personal Bot运行说明](personal-runtime.md)，提交与完整证据见[源码回执](personal-runtime-verification.json)。
+
+最终运行输入`ba1f5ab3f185c836bb9f18ebf661812c38a4dd44c44b6b91e0f0ec1303244def` /218。完整npm核心970/970及46/48/48/8/23/55/28/44/4/120分组通过，0fail/skip/cancel，组间有交集不累加。源Electron6/6，实际更正/停止/审计亮暗及980px窗口，3次自有回环模型请求、系统通知sender替换，最终正常exit0/null；没有付费API或真实消息。独立复核接受原生输入drain、durable终态、只读续跑与事件用量保存，Luna视觉复核接受，排队/停止专用文案未见于截图，退出时序由实际运行断言另证。
+
+UI仍84资源/1inline及保护SHA3062a173，index仅既有输入/审计JS接线；没有新增面板或样式。检查点不是任意Agent恢复；委派子任务未确认退出时拒绝自动接续；无报告的成本记未知，不计入完整账号账单。通知submitted只表示接口已提交，真实系统可见性和长期运行未验收。保持0.10.9开发源码、App卸载与旧0.10.8包，未打包/安装、改用户home/Android/Hub/右栏/云端、更新在线站或推GitHub。并行硬件/空间Profile/侧栏等候选继续独立，手机未验收项仍按[原清单](phone-link-status.md)。
+
+## 此前源码检查点：PERSONAL-AGENT-REVIEW
+
 最新开发入口（2026-10-20）：`work/native-personal-agent-closeout` / `codex/personal-agent-closeout`，从最新待决屏幕审批主线`native-handoff-approval/e0c40c2`继续，完整保留手机联动检查、隐藏空间、预约、紧凑聊天、扫码、27应用和website0.1.2。产品提交`e38783eed552100b743fa655e4f9204ea2a8e21c`，运行输入`d2178c7768fd8f1938279f8baf9470b728dad5683d56f780850580b34d8c4c76` /214。
 
 依据Personal Agent工程经验，只修两个已复现边界：主脑读取子任务改为有限状态/结论反馈，先完整脱敏再裁剪，公共任务全文保留；旧Telegram发送前落盘，送达不明、重启遗留或发送后落盘失败时保留unknown，不自动重发，并发发送串行且不挡后续新消息。取舍与后续验收见[工程评估](personal-agent-engineering-review.md)，证据见[源码回执](personal-agent-closeout-verification.json)。中途更正任务、安全步骤续跑、缓存专门汇总及安静通知仍是计划。
