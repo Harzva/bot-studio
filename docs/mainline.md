@@ -1,5 +1,15 @@
 # 原生 UI 与内核统一主线
 
+最新开发入口（2026-10-20）：`work/native-personal-agent-closeout` / `codex/personal-agent-closeout`，从最新待决屏幕审批主线`native-handoff-approval/e0c40c2`继续，完整保留手机联动检查、隐藏空间、预约、紧凑聊天、扫码、27应用和website0.1.2。产品提交`e38783eed552100b743fa655e4f9204ea2a8e21c`，运行输入`d2178c7768fd8f1938279f8baf9470b728dad5683d56f780850580b34d8c4c76` /214。
+
+依据Personal Agent工程经验，只修两个已复现边界：主脑读取子任务改为有限状态/结论反馈，先完整脱敏再裁剪，公共任务全文保留；旧Telegram发送前落盘，送达不明、重启遗留或发送后落盘失败时保留unknown，不自动重发，并发发送串行且不挡后续新消息。取舍与后续验收见[工程评估](personal-agent-engineering-review.md)，证据见[源码回执](personal-agent-closeout-verification.json)。中途更正任务、安全步骤续跑、缓存专门汇总及安静通知仍是计划。
+
+最终完整npm核心963/963及46/48/48/8/23/55/28/44/4分组通过，无失败、跳过或取消，分组有交集不累加。工具64/Pi75/编码边界80、Telegram46与渠道关闭7通过，独立复核接受。初版截断前脱敏缺陷、修前失败与首轮组合测试夹具忙循环/143退出均保留，不回填成成功。UI84/1inline与保护SHA3062a1732131afd7b642c397edfb73c27f3573c5ea588e80c277a245566fcb9c保持；没有视觉代码变更或新像素验收。
+
+仍为0.10.9开发源码，未打包/重装App、修改用户home/Android/Hub/右栏/云服务或更新在线站/GitHub；Mac App卸载与最近0.10.8验收包保持。所有测试只用临时资料、本地模型协议或本地假Telegram服务，没有真实付费模型或消息发送。手机公网云Hub、新扫码真机交办、LAN真实模型与物理合盖等仍按[手机验收状态](phone-link-status.md)处理。hardware、FILE-LAN、market/calendar/quiet等候选保持独立，后续只窄合当前主线。
+
+## 此前源码检查点：HIDDEN-BOTS
+
 最新开发入口（2026-10-20）：`work/native-hidden-bots` / `codex/hidden-bots-native`，从下述meeting-schedules/88da907继续。通过当前Bot“更多 → 移入隐藏空间”收起左侧行，侧栏查看/恢复；当前对话和输入、身份、记忆、任务、权限与真实空间关系保持。主脑始终可见，新Bot默认显示，单空间仅筛真实成员，Jarvis保持原布局。用法[隐藏空间](hidden-bots.md)，证据[源码验收](hidden-bots-verification.json)。
 
 后端b398107、UI98ec588、并发修复b73a9c0、功能/测试冻结99fcefa226ba5e1b5466e32c2497d9946ea8e98a，审阅基线2606541c3278a0e58aa1b3d906c0da5273b67ffb。runtime 77e398109cbfd6eb8ae0d762706d2b549b787604a986744642cea597f814869d/214，源Electron9/9绑定095146948ca8aad2762f3224732998d9748bbad2aee1299a189e06f6da533cee/214，最终只差UI来源元数据，实现不变。定向后端45/scope23/Meta98/生命周期6、实际renderer队列回归4、UI35分别过（组间重合不累加），未重跑完整npm。新队列回归纳入npm test。最终2次normal0/null、1个自有回环任务、6图Luna ship；旧9项成功后静态发现并修复排队保存泄露，原证据保留。

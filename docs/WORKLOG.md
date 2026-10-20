@@ -1738,3 +1738,20 @@ round4实际UI9/9后，独立静态审查发现真实并发阻断：旧queued写
 最终6图Luna ship，和round4像素对照4图完全同、2图仅孤立抗锯齿差异，无布局变化。未独立截图失败Toast，该项由实际DOM断言覆盖；未跑设计规则detector/手机/屏幕阅读器。UI35/35和守卫过，baseline 2606541c3278a0e58aa1b3d906c0da5273b67ffb，UI84/1inline保护SHA3062a1732131afd7b642c397edfb73c27f3573c5ea588e80c277a245566fcb9c；仅原保护bot-scope.js变，其余83/inline保持。最终runtime 77e398109cbfd6eb8ae0d762706d2b549b787604a986744642cea597f814869d/214与最终UIprobe只差renderer/ui-baseline.json来源元数据，实现字节不变；先前17a8f6a/5f512bd9草稿已另存pre-concurrency证据。
 
 用法docs/hidden-bots.md、脱敏回执docs/hidden-bots-verification.json；私有native-mainline-evidence/20261020-hidden-bots保留全部失败/退出/截图/输入SHA/对账。无新依赖/IPC，lock不变、cloud package一致；仍0.10.9源码，未构建/恢复/安装App，卸载和旧0.10.8验收包保持。未动用户home/真实凭据/手机/服务/在线站，未推GitHub/发版。quiet-controls/21be842与calendar-desk/eace15b独立候选未合，后续窄合模块/钩子，不能旧main/index/baseline覆盖隐藏偏好或会议调度。本轮root/worker/Luna/explorer所有权全部释放。
+
+
+## PERSONAL-AGENT-REVIEW 工程经验采纳与两项源码修补（2026-10-20）
+
+用户提供Stanford personal/always-on Agent中文整理，要求参考真实工程经验、选择可采纳的升级。先读共享CURRENT并核最新native-handoff-approval/e0c40c26e068b310a1c19923d92d7165f01f2434干净树，建立native-personal-agent-closeout/codex/personal-agent-closeout；继承待决屏幕审批/手机连接检查、隐藏空间、预约、聊天、扫码、27应用和website0.1.2，没有退回旧renderer。root负责出处/取舍、组合验证、test/channel-shutdown.test.js夹具、文档与交接；两个worker分别只拥有tools/test和channel-hub/test，两个独立审阅分开检查。Android/Hub/右栏、hardware、FILE-LAN、market/calendar/quiet等WIP未覆盖。
+
+原文是二手工程整理，视频/课程定位但网页工具未取得逐字稿；没有检查Grok内部或执行外部仓库。用Temporal官方Activity幂等说明与DeepSeek官方缓存文档校核边界：Activity可能重复尝试，外部副作用还需幂等和回执；缓存best effort，miss不是一律bug。保留常驻身份/按需资源、稳定前缀、分层授权记忆与事件去重；不为文章立即接Firecracker/整套Temporal或新增账号/通知服务。完整矩阵与验收顺序见[工程评估](personal-agent-engineering-review.md)。
+
+原真实内存探针证明：6000字符任务书排在publicTask的status前，tasks_wait通用4000字符clip返回4006字符非法JSON，status/结论消失但工具查询记成功。最终只在该工具边界无损选字段，完整redact/scrub后才按JSON编码预算剪文本，保id/status/completionStatus及错误/unknown/取消信息、单份结论，标resultTruncated；原任务与界面全文不变。原错ID与查询成功不等于任务成功语义保留。独立复核发现初版先截断再脱敏会泄露已登记token前缀，修后模型content、审计和共享policy均无敏感前缀，原任务未改；原probe反馈1848字符有效JSON、完整隐藏。初版red60过/2失败，额外敏感前缀red63过/1失败，最终tools64/64、Pi75/75与80组编码边界通过（最大4000），各组重合不累加。
+
+旧Telegram原_send网络失败统一null、outbox3秒后重发，可把供应商已收而响应丢失的消息发两次。最终queued→持久sending→确认移除；任何不确定结果保unknown，崩溃sending与无状态legacy也保守unknown，不能证明未发就不重发。串行flush阻并发重复，unknown不挡后续queued；发送前落盘失败不发、成功后删除落盘失败保留证据并停止。原200条上限保持，未增加核销/补发UI。原回归41过/5失败，最终46/46且独立重跑46/46，含本地服务已接收后断socket，没有真实Telegram发送，不承诺供应商端exactly-once。
+
+首轮完整npm在旧channel-shutdown用例等待无status条目发送时挂住：新逻辑正确转unknown，旧假getUpdates立即返回空数组造成微任务循环，连内部watchdog也无法触发。保留原log/source/sample，向本轮已核PID38281发送SIGTERM，顶层退出143，记录为未完成而非通过。只将该关闭用例改为明确queued的新未发回复，poll改等待abort，原close等真实delivery/落盘/不poll断言保持；独立7/7通过。没有放宽产品重发保护。
+
+最终产品e38783eed552100b743fa655e4f9204ea2a8e21c，运行source d2178c7768fd8f1938279f8baf9470b728dad5683d56f780850580b34d8c4c76 /214冻结；完整npm核心963/963及46/48/48/8/23/55/28/44/4分组全过，0fail/skip/cancel，分组交集不累加。UI守卫保持openbot-native-ui-20261020-hidden-bots、84资源/1inline与保护SHA3062a1732131afd7b642c397edfb73c27f3573c5ea588e80c277a245566fcb9c；无视觉代码变更、不冒称新截图/App验收。脱敏回执[personal-agent-closeout-verification.json](personal-agent-closeout-verification.json)，私有原件native-mainline-evidence/20261020-personal-agent-review保留修前/初版/修后、独立复核摘要和全套日志。
+
+仍为0.10.9开发源码，未构建/重装App、写用户home/真实凭据、发送真实消息、调用付费模型、改生产Node/微信/在线站或推GitHub。App卸载和旧0.10.8包保持。中途更正/抢占、安全检查点续跑、缓存专门统计/安静通知是后续验收项；真实手机LAN模型、公网云Hub、新QR真机任务、合盖/断线/Doze/72h未在本轮新增验收。后续先读共享CURRENT最新入口与HEAD/WIP，只窄合当前主线，不以本文或本地测试代替真机/最终包结论。
