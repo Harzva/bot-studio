@@ -72,9 +72,16 @@ async function apps(prefix) {
   assert.equal(await panel.locator('.apps-card img.app-connection-logo').count(), 27);
   assert(await panel.locator('#apps-telegram-status').innerText());
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await panel.locator('.apps-card[data-app]').last().scrollIntoViewIfNeeded();
+  assert.equal(await panel.locator('.apps-card[data-app]').last().isVisible(), true);
+  await shot(prefix + '-apps-bottom');
+  await panel.locator('[data-app="telegram"]').scrollIntoViewIfNeeded();
   await shot(prefix + '-apps');
+  if (await panel.locator('#apps-weixin-guide').evaluate(n => n.open)) await page.click('#apps-weixin-open');
+  const compactHeight = await panel.locator('[data-app="telegram"]').evaluate(n => n.getBoundingClientRect().height);
   await page.click('#apps-weixin-open');
   assert.equal(await panel.locator('#apps-weixin-guide').evaluate(n => n.open), true);
+  assert.equal(await panel.locator('[data-app="telegram"]').evaluate(n => n.getBoundingClientRect().height), compactHeight);
   assert.equal(await panel.evaluate(n => n.scrollWidth <= n.clientWidth + 1), true);
   await shot(prefix + '-apps-guide');
   await page.click('#set-close');
