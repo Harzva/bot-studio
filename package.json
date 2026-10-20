@@ -30,6 +30,7 @@
     "test:brain-motion": "node test/brain-motion.e2e.js",
     "test:avatars": "node test/avatars.e2e.js && node test/character-family.e2e.js",
     "test:chat-layout": "node test/chat-layout.e2e.js",
+    "test:chat-drafts": "node --test test/chat-drafts.test.js && node test/chat-drafts.e2e.js",
     "test:dialogs": "node test/dialog-layout.e2e.js",
     "test:workbench": "node test/workbench.e2e.js",
     "test:native-ui": "node test/native-ui.e2e.js",
