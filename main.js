@@ -626,7 +626,14 @@ function requestToolPermission(req, run, signal, assertAllowed = () => {}) {
           assertAllowed();
           executionHost.requireCapability('agent-tools', executionTarget(run));
           if (signal && signal.aborted) throw new Error('本轮执行已中止');
-          if (screenBotId) desktopTools.assertScope(run.botId, screenBotId);
+          if (screenBotId) {
+            desktopTools.assertScope(run.botId, screenBotId);
+            const current = assertScreenTarget(screenBotId, run);
+            if (current.owner !== 'agent' || current.screenId !== target.screenId ||
+                current.generation !== target.generation || current.inputRevision !== target.inputRevision) {
+              throw new Error('屏幕控制权或内容已变化，旧审批已失效；请核查当前屏幕后重新发起操作');
+            }
+          }
         } catch (error) { allow = false; reason = error.message || '执行条件已变化，未执行操作'; }
       }
       try {
