@@ -1,6 +1,12 @@
 # 原生 UI 与内核统一主线
 
-最新组合入口：`work/native-workspace-meta-profiles`，合并最新 Personal Runtime `f8b945667cf14eb07cf55a930df3fd349b40f4bf` 与已验收 Workspace Profile `fc75945`，正在重新验收组合版本。两批原验收记录保留如下，不能代替本次组合结果。
+最新组合入口：`work/native-workspace-meta-profiles`，合并已验收 Workspace Profile `fc75945` 与 Personal Runtime 收尾 `8bc535491175a52bafc3cee5bd972162fa0aa2ea`，正在核验最终组合。原始独立与先前组合验收保留，不能代替本次结果。
+
+## 已合入：Personal Runtime 收尾
+
+已合入源码检查点（2026-10-20）：`work/native-personal-runtime-polish` / `codex/personal-runtime-polish`，从最新轻量运行主线`f8b9456`继续。聊天明确显示更正保存/等待/继续及停止状态，关闭普通进度仍保必要反馈，停止回执未知不假称空闲，草稿保留，确认后清掉残留的普通运行提示。退出取消落盘在提交前明确失败时可修复存储后再次显式退出；新任务仍被封闭，提交后未知故障不放开。用法[运行收尾](personal-runtime-polish.md)，提交/源码与验收见[收尾回执](personal-runtime-polish-verification.json)。
+
+运行输入`eda9c247f4140803936e0fdbd36a1415aeb9fa1316096311795f465757f5ef11` /218，仅index聊天JS与desktop-steering模块改变；84保护资源/1inline及保护SHA3062a173保持。运行129、UI基线35和源Electron7/7通过，核心与独立复核结果见回执；实际3次回环模型请求、正常exit0/null、通知替换、临时资料清理。保持0.10.9开发源码、App卸载与旧0.10.8包，没有新增基础设施、重装App、操作真实账号/消息/生产服务或推GitHub。并行候选/WIP保持。
 
 ## 已合入：Personal Runtime
 

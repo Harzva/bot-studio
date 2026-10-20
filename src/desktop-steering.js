@@ -56,6 +56,7 @@ class DesktopSteering {
     this.lanes = new Map();
     this.blockedLanes = [];
     this.closed = false;
+    this.closeRequested = false;
     this.fault = null;
     this.queue = Promise.resolve();
     this.initialized = this._load().catch(error => { this.fault = error; throw error; });
@@ -200,7 +201,7 @@ class DesktopSteering {
 
   _assertOpen() {
     if (this.fault) throw failure(this.fault.code || 'DESKTOP_JOURNAL_INVALID');
-    if (this.closed) throw failure('DESKTOP_CLOSED');
+    if (this.closed || this.closeRequested) throw failure('DESKTOP_CLOSED');
   }
 
   start(input, executor) { return this._accept(input, executor, 'start'); }
@@ -256,7 +257,7 @@ class DesktopSteering {
   _schedule(lane) {
     // Serialize the running claim, never the model/tool execution itself.
     this._serialize(async () => {
-      if (this.closed || this.fault || lane.blocked || lane.active || !lane.pending) return;
+      if (this.closed || this.closeRequested || this.fault || lane.blocked || lane.active || !lane.pending) return;
       const turn = lane.pending, record = { ...turn.record, status: 'running', updatedAt: Math.max(turn.record.updatedAt, Date.now()) };
       const next = this.records.map(old => old.streamId === record.streamId ? record : old);
       try { await this._save(next); }
@@ -354,9 +355,12 @@ class DesktopSteering {
 
   close() {
     if (this.closing) return this.closing;
+    // A failed cancellation save must not reopen admission or auto-start a
+    // pending turn. Only a subsequent explicit close may retry that save.
+    this.closeRequested = true;
     const accepted = deferred();
     accepted.promise.catch(() => {});
-    this.closing = (async () => {
+    const closing = (async () => {
       try {
         await this.ready();
         const turns = await this._serialize(async () => {
@@ -368,10 +372,16 @@ class DesktopSteering {
         // close itself keeps waiting for the physical executors/dependencies.
         accepted.resolve();
         return Promise.all(turns.map(turn => turn.done.promise));
-      } catch (error) { accepted.reject(error); throw error; }
+      } catch (error) {
+        // _save seals fault after rename. Only its definite precommit write
+        // failure can discard this attempt; uncertain commits stay sealed.
+        if (error.code === 'DESKTOP_JOURNAL_WRITE_FAILED' && !this.closed && !this.fault && this.closing === closing) this.closing = null;
+        accepted.reject(error); throw error;
+      }
     })();
-    this.closing.accepted = accepted.promise;
-    return this.closing;
+    this.closing = closing;
+    closing.accepted = accepted.promise;
+    return closing;
   }
 
   snapshot() {

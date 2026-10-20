@@ -9,7 +9,7 @@ function fixture() {
   const source = fs.readFileSync(path.join(__dirname, '../renderer/index.html'), 'utf8');
   const slice = (from, to) => { const a = source.indexOf(from), b = source.indexOf(to, a); assert(a >= 0 && b > a); return source.slice(a, b); };
   const code = slice('function modelContextOptions(', 'var bridge =') + '\n' +
-    slice('function startReal(', 'function sendMessage(') + '\n' + slice('async function stopStreamingFor(', '/* ---------- 摘要') + '\n({startReal,stopStreamingFor});';
+    slice('function startReal(', 'function sendMessage(') + '\n' + slice('function stopReceiptConfirmed(', '/* ---------- 摘要') + '\n({startReal,stopStreamingFor});';
   const bots = [{ id: 'a', model: 'a-model', messages: [{ id: 'user-a', role: 'user', text: 'task a' }] },
     { id: 'b', model: 'b-model', messages: [{ id: 'user-b', role: 'user', text: 'task b' }] }];
   const pending = new Map(), saves = [], calls = [], acks = [], aborts = [], failures = [];
@@ -32,7 +32,7 @@ function fixture() {
       calls.push(request); const ack = deferred(); acks.push(ack); return ack.promise; },
       abort: id => { aborts.push(id); return Promise.resolve({ ok: false, code: 'STREAM_NOT_FOUND', message: 'not started' }); } },
     appendMsg: (role, text) => { failures.push({ role, text }); return { classList: { remove() {} } }; },
-    toast: text => failures.push(text), clearPendingStatus() {}, save() {}, fillBubble() {} };
+    toast: text => failures.push(text), clearPendingStatus() {}, renderPendingStatus() {}, ensurePendingUi() {}, renderChat() {}, save() {}, fillBubble() {} };
   return { ...vm.runInNewContext(code, context), bots, pending, saves, calls, acks, aborts, failures };
 }
 async function run() {

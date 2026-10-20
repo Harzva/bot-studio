@@ -1,0 +1,306 @@
+{
+  "schema": 1,
+  "date": "2026-10-20",
+  "version": "0.10.9",
+  "status": "source_only_verified",
+  "base": "f8b945667cf14eb07cf55a930df3fd349b40f4bf",
+  "branch": "codex/personal-runtime-polish",
+  "productCommit": "566089bc2cb3f5d93924e2eaad380ac169226e87",
+  "runtime": {
+    "sourceSha256": "eda9c247f4140803936e0fdbd36a1415aeb9fa1316096311795f465757f5ef11",
+    "inputCount": 218,
+    "changedInputs": [
+      "src/desktop-steering.js",
+      "renderer/index.html"
+    ]
+  },
+  "uiBaseline": {
+    "ok": true,
+    "schema": 1,
+    "id": "openbot-native-ui-20261020-hidden-bots",
+    "uiSourceCommit": "99fcefa226ba5e1b5466e32c2497d9946ea8e98a",
+    "kernelSourceCommit": "99fcefa226ba5e1b5466e32c2497d9946ea8e98a",
+    "installedSourceSha256": "d39e5222dcb665d97a6c65bcb2e4c03d0c7070f16a05852164198ebafe8977b6",
+    "protectedFiles": 84,
+    "inlineStyleBlocks": 1,
+    "protectedSha256": "3062a1732131afd7b642c397edfb73c27f3573c5ea588e80c277a245566fcb9c"
+  },
+  "implementation": {
+    "renderer/index.html": "0f4eace6e0939989baab3b35c21cd95a43cb2a7fafe416991afb660159f88677",
+    "src/desktop-steering.js": "151218f6ecc4cb90ccc8a5da418afb61f0951ae95bb4c0272b15525ac5eb70c3",
+    "test/chat-intent.test.js": "f8a97658e335a1bccb02aaebb0b79cda459aaa2828e4627cf185415ffafb3cec",
+    "test/desktop-steering-renderer.test.js": "4c8fd5334021a99bfd27c388368e78f754bfc948813b4b2d8722eef12e15a3ee",
+    "test/desktop-steering.test.js": "d1403a4891c0ae10b644ac5b2e69df1abc7ff8bfd8f171d3c1811eb7a116099a"
+  },
+  "verification": {
+    "core": {
+      "passed": 970,
+      "tests": 970
+    },
+    "personalRuntime": {
+      "tests": 129,
+      "passed": 129,
+      "failed": 0,
+      "cancelled": 0,
+      "skipped": 0
+    },
+    "uiBaseline": {
+      "tests": 35,
+      "passed": 35,
+      "failed": 0,
+      "cancelled": 0,
+      "skipped": 0
+    },
+    "note": "Groups overlap; not added together. Full npm supplementary organization groups were not rerun.",
+    "electron": {
+      "sourceSha256": "eda9c247f4140803936e0fdbd36a1415aeb9fa1316096311795f465757f5ef11",
+      "sourceInputCount": 218,
+      "pid": 99790,
+      "exit": {
+        "code": 0,
+        "signal": null
+      },
+      "completed": true,
+      "passed": 7,
+      "failed": 0,
+      "results": [
+        {
+          "name": "source Electron uses isolated temporary data",
+          "appPath": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-personal-runtime-polish",
+          "userData": "/var/folders/t5/7s2qd_ds6fz40jv3r39nb8n40000gn/T/ob-personal-runtime-j3EQVq/userdata",
+          "packaged": false,
+          "pid": 99790
+        },
+        {
+          "name": "queue state survives Bot switches and progress-off without exposing tool details"
+        },
+        {
+          "name": "actual Enter correction is durable and waits for the old non-cooperative tool",
+          "streamId": "st_mvg7k0r194e2ye"
+        },
+        {
+          "name": "late old completion is rejected; only the corrected result reaches chat",
+          "doneEvents": 1
+        },
+        {
+          "name": "actual model usage reaches durable audit with cache counts and separate currencies",
+          "rounds": 2
+        },
+        {
+          "name": "actual stop button remains busy until the underlying dependency exits"
+        },
+        {
+          "name": "frozen source and clean renderer throughout acceptance"
+        }
+      ],
+      "requests": [
+        {
+          "label": "OLD",
+          "at": 1792472012494,
+          "usageRound": 0
+        },
+        {
+          "label": "NEW",
+          "at": 1792472013798,
+          "usageRound": 1
+        },
+        {
+          "label": "STOP",
+          "at": 1792472014962,
+          "usageRound": 2
+        }
+      ],
+      "rendererErrors": [],
+      "paidModelCalls": 0,
+      "realOsNotifications": 0,
+      "scope": "Actual source Electron UI/IPC with controlled host dependency, owned loopback model, and stubbed OS notification show; not a packaged App or real provider.",
+      "scriptSha256": "b2a94a13daa1f5609f977b54d7fca49e48dded7351dc1a1bbe9f6c3ac84d656f"
+    },
+    "cleanup": {
+      "childAbsent": true,
+      "temporaryDataAbsent": true,
+      "canonicalAppAbsent": true
+    },
+    "independentCloseReview": {
+      "decision": "accepted",
+      "scope": "Original precommit main before-quit probe plus 3 admission/postrename boundaries only",
+      "result": {
+        "sourceSHA": {
+          "main.js": "92f49d33c40221ef9fcfb786e83654dee600618347ca6288350da0bdfa5763a8",
+          "src/desktop-steering.js": "151218f6ecc4cb90ccc8a5da418afb61f0951ae95bb4c0272b15525ac5eb70c3",
+          "test/desktop-steering.test.js": "d1403a4891c0ae10b644ac5b2e69df1abc7ff8bfd8f171d3c1811eb7a116099a"
+        },
+        "firstFailure": "DESKTOP_JOURNAL_WRITE_FAILED before rename",
+        "firstAttemptCounts": {
+          "abort": 0,
+          "executorEntered": 1,
+          "screensShutdown": 0,
+          "agentCloseAll": 0,
+          "shutdownAgents": 0,
+          "quit": 0,
+          "warning": 1,
+          "preventDefault": 1
+        },
+        "fault": null,
+        "closed": true,
+        "retryUsesFreshClose": true,
+        "counts": {
+          "abort": 1,
+          "executorEntered": 1,
+          "screensShutdown": 1,
+          "agentCloseAll": 1,
+          "shutdownAgents": 1,
+          "quit": 1,
+          "warning": 1,
+          "preventDefault": 2
+        },
+        "activeAfterRepairAndRetry": null,
+        "sealedLanePreservedInMemoryAndAfterRestart": true,
+        "assertions": "run() asserts real DesktopSteering.close plus actual main before-quit path; first failure does not abort; repaired second quit aborts once, reaches each host cleanup once, quits once, never restarts executor; sealed lane survives restart"
+      }
+    },
+    "visualReview": {
+      "reviewer": "cxluna",
+      "decision": "ship",
+      "sourceSha256": "eda9c247f4140803936e0fdbd36a1415aeb9fa1316096311795f465757f5ef11",
+      "initialReview": {
+        "decision": "ship with caveat",
+        "caveat": "ordinary progress remained in stopped frame; parent confirmed stale DOM and fixed before final acceptance"
+      },
+      "finalReview": {
+        "images": [
+          "electron-round2-stopping-dark-narrow.png",
+          "electron-round2-stopped-dark-narrow.png"
+        ],
+        "findings": [
+          "Explicit stopping/wait text and stop control while waiting.",
+          "Draft retained before and after stop.",
+          "After confirmed stop, ordinary tool progress, status and typing are absent; send arrow restored.",
+          "980px dark desktop layout has no visible overflow."
+        ],
+        "blockingFindings": 0
+      },
+      "earlierPathReview": {
+        "images": [
+          "electron-round1-queued-light.png",
+          "electron-round1-queued-quiet-dark.png",
+          "electron-round1-continuing-light.png",
+          "electron-round1-stopping-light.png",
+          "electron-round1-stopping-dark-narrow.png",
+          "electron-round1-stopped-dark-narrow.png"
+        ],
+        "findings": [
+          "Queue and continuing phases explicitly visible.",
+          "Progress-off still preserves necessary queue state without typing.",
+          "Light/dark 1280px and dark 980px controls remain readable."
+        ]
+      },
+      "filesChangedInReview": false
+    },
+    "detector": {
+      "scope": "manual mechanical detector reviewed against unchanged baseline",
+      "detectorExitCode": 2,
+      "warnings": 3,
+      "review": [
+        {
+          "finding": "settings h2 to h4 skipped heading",
+          "disposition": "pre-existing outside changed chat progress path; no heading changed"
+        },
+        {
+          "finding": "org-workspaces dialog and inline pulse dots",
+          "disposition": "pre-existing protected organization stylesheet, tied to actual execution; unchanged by this patch; not new decorative motion"
+        }
+      ],
+      "protectedUiFilesChanged": 0,
+      "newStylesOrMotion": 0,
+      "actualUiAcceptance": "separate source Electron screenshots and assertions, not inferred from detector"
+    },
+    "attemptHistory": [
+      "Precommit close failed to retry: red1/3 then module21/21; original main probe independently accepted after fix.",
+      "Typing and missing stop-ack regressions first failed; then strict receipts and queued-correction cancellation verified.",
+      "First combined UI tests omitted actual new helper extraction:125/129; fixture wired to real helpers then129/129. Chat-intent same fixture corrected with original save/cancel assertions preserved.",
+      "First source UI7/7 missed stale ordinary progress; visual review caught it. Final source rerun7/7 explicitly requires zero quiet tool/status/typing DOM after stop.",
+      "Round1 harness reconstructed from round2 by deleting sole added assertion and validated against recorded SHA; provenance retained."
+    ]
+  },
+  "scope": {
+    "appBuilt": false,
+    "appInstalled": false,
+    "newDependencies": false,
+    "cloudDeployed": false,
+    "publicPushed": false,
+    "paidModelCalls": 0,
+    "realOsNotifications": 0,
+    "realMessagesSent": 0,
+    "actualFaultRetry": "Isolated actual main source path and real coordinator, not OS disk-failure injection into a packaged App.",
+    "unchangedLimits": "Fixed read-only checkpoint CLI; retained-history cost metadata; no arbitrary Agent replay; physical phone/sleep and real OS notice visibility unchanged."
+  },
+  "evidence": {
+    "location": "private sibling native-mainline-evidence/20261020-personal-runtime-polish",
+    "files": {
+      "audit-close-boundaries.fixed.tap": "f466e57d94b5e7f62e114293f0fe07b681d2edd0a7613b7daf74f90e06fc998c",
+      "audit-close-precommit-retry.cjs": "d182f69063e5f32bf3c83134cf3bac062d28e713f5a1048cee5b3f4c220e7947",
+      "audit-close-precommit-retry.fixed.cjs": "69555bbba0216565624b348cbaac2fbcf830a72bc4f00e1bf1ba5bcdc8a9320b",
+      "audit-close-precommit-retry.fixed.result.json": "4504b101d1ecab41298bca38fdebf40318adc00c1885ca20772839a0f2eed485",
+      "audit-close-precommit-retry.result.json": "29e8dcff5a5006d259c7e181c453674bd04372223d6e93c944a4fa89b3a610a3",
+      "chat-intent-before-dom-cleanup.log": "dccca8ea5215ffde22f23d1d685ead5925c63701c5f63a65012b5f81ba2a3e89",
+      "chat-intent-before-fixture.log": "7fe4e5911435b4ff4b8a91b0894e5d640c0d73fb011315b4edeb6ab685946c50",
+      "chat-intent-final.log": "dccca8ea5215ffde22f23d1d685ead5925c63701c5f63a65012b5f81ba2a3e89",
+      "close-retry-main-green.cjs": "2830b4a57864a937da7c0a88bb24032e502a85f0359ff773d2d55da12db59928",
+      "close-retry-main-green.result.json": "e3fb8fde1c0a1632f32cbd05766d66361e0b9e8d3e4fb5522a9c3caa518994d0",
+      "close-retry-worker-freeze.json": "6cc790319ac22a4e8a690d8b2d9b38f763d9ea20603d2fb95b272e69b9dfce21",
+      "close-retry-worker.green.tap": "bf21f9c170db67ccfe2b3542a24c57e0242df883c8c8c34e93da18ef9b5f24cc",
+      "close-retry-worker.red.tap": "7f01f4bb094d49bdff774111cbe532f838c69d452d38cab3f06ca1a862755167",
+      "core-before-dom-cleanup.log": "e05b8fe033207af2f591f05042f33bbd743cc092c931d9d0d77d452c9209ba72",
+      "core-final.log": "e05b8fe033207af2f591f05042f33bbd743cc092c931d9d0d77d452c9209ba72",
+      "electron-polish-probe-round1-reconstructed.cjs": "b9aa8031c0c5f2d424e1722aac34d8c4336f6feaaee3b5c089364cf412dc4b50",
+      "electron-polish-probe-round2.cjs": "b2a94a13daa1f5609f977b54d7fca49e48dded7351dc1a1bbe9f6c3ac84d656f",
+      "electron-polish-probe.cjs": "b2a94a13daa1f5609f977b54d7fca49e48dded7351dc1a1bbe9f6c3ac84d656f",
+      "electron-round1-audit-dark.png": "39baf84d0d2b906f419e8f07c3e7ab959ef18f4d890d7d226babf9dad67e74de",
+      "electron-round1-audit-light.png": "3416b5a23e92701c28602b7681065c54cef68ed932fc9d24a4f7827ccd7d1424",
+      "electron-round1-busy-light.png": "5955ddd10e54eca990cd2b0d74e908d2b09c844db889d99f744325c5ac4a2491",
+      "electron-round1-chat-narrow.png": "24ff7b5b395b38fd948cc74633913b31845d0a906990cdb45941af7d0fa7fe31",
+      "electron-round1-continuing-light.png": "fe2513f1d275d61ddee320ae38bcfb9449cd5a0e624011649633cf766bd28c8e",
+      "electron-round1-process.log": "b4832a38a03d028447761ca51fb23bc46baafa6bcb3c990a9974a8f735e1dc4a",
+      "electron-round1-queued-light.png": "a8c2748c51efc24a9c19b4a548daf0d939eaa17874704e2e6dc896cd1fa1e54c",
+      "electron-round1-queued-quiet-dark.png": "81d67cd46ffe3127bf9687b9f8037fa6a30bfb1ac7ef677d6ee38ef91bd7fe9c",
+      "electron-round1-queued-quiet-light.png": "b58e568787810d91fa6f455fe0f77a46a3640eca474add0570a9fe41fb801df6",
+      "electron-round1-receipt.json": "fca4c4dff42c920eea6fefa3c6888b995228373f8542c221e4353f978ff821a9",
+      "electron-round1-stopped-dark-narrow.png": "33f427df9063be358fc4f9490fb35352a0788a3a60e01e8f3e6ab041e0798120",
+      "electron-round1-stopping-dark-narrow.png": "923fad11d0701151d795b021d563586235b214e0bd9692bbe8df2e3d6c68ce9b",
+      "electron-round1-stopping-light.png": "c27f2c85ab93f20648ab67bb05c8c15812a1a988e7fb1843f1d1ad0bf3523e33",
+      "electron-round1.log": "ef5d56bcf9076ea2baf5eb4e39a7d23921e9f7f44d3ffff1e6ee4a9ac56886f7",
+      "electron-round2-audit-dark.png": "465608fca4e6663dcc8809ecedd86d016822d3b7f2eebed0fad60b429d0bbe4b",
+      "electron-round2-audit-light.png": "c5905d7b16dc4f20886cc10b318d28e1fecece0ebcba3ab73101678aa78357e2",
+      "electron-round2-busy-light.png": "90b2c479ebb1686f3e145b4fe98181d4f253508c22d2875deb40eae09e4f38cd",
+      "electron-round2-chat-narrow.png": "d6fa97e5895bd1102b30f6342cff030991d12206a2d08d4e87f00c3f9a0b1fee",
+      "electron-round2-continuing-light.png": "dab5aeccbc1a3ae6005261c8aa21250db6f67391e88b2e112f334b1c5d6befa4",
+      "electron-round2-process.log": "f2de8873d207dc26114bfa82f829d03688069cb46c09a3bc2821dbb6c08aa201",
+      "electron-round2-queued-light.png": "8d810ac5b541ac9fb48b149953dfae3725f0ab6076af017c1b0c91a6fd5302b1",
+      "electron-round2-queued-quiet-dark.png": "345d7986a1bdf5d5db4e772d6752c2cdac3490a6ad70e78770c24f1d21c7ffcc",
+      "electron-round2-queued-quiet-light.png": "d3140e55e4f631566da5cc9dbf36d7ae65e003cef3156f66477d6d838fc41cd6",
+      "electron-round2-receipt.json": "26340a7eca00fdd60be93f32e620b4027598e8cc310738c8b1d7efb8404c763f",
+      "electron-round2-stopped-dark-narrow.png": "727f0f0226694d2fd1346214964b88b224d55b3491d5002724b8a70489e4f204",
+      "electron-round2-stopping-dark-narrow.png": "923fad11d0701151d795b021d563586235b214e0bd9692bbe8df2e3d6c68ce9b",
+      "electron-round2-stopping-light.png": "bb0fc4f3fe8f13d1f2ee7244c3cdb6b7c9a2d3bb06f6796d13d6f1328361a25e",
+      "electron-round2.log": "ef5d56bcf9076ea2baf5eb4e39a7d23921e9f7f44d3ffff1e6ee4a9ac56886f7",
+      "harness-provenance.json": "69a11c384de43d3aaf5d03c52b9260b9a0d4f73950fdffabc4b371927e377ac3",
+      "impeccable-detect.json": "0ebfae4b0843c1b4e834f4a639c09377ce872cadc41d22005a031a774cda289d",
+      "impeccable-review.json": "5b011bf904b801d17b8d027bb5acaeca70c2cac7cee391178a45e8857f30973a",
+      "index-before.html": "35974a6bf028ebea80fb8a86ce9a9bb28d3f9c07ce1b8367db484a12c54dfaa3",
+      "personal-runtime-before-dom-cleanup.log": "a86d2c6bd6d70a6874c1d9b62694cf6a4c07916dc7dc3aa1fb56c06243dbcb9b",
+      "personal-runtime-before-fixture.log": "d7229d8f0725da9e14d0e3ae401ee45750fa7c8159d51fdf6ca0543311393ec8",
+      "personal-runtime-final.log": "505f6e9da81def3b407a1a75ac1218c7829c15b61354fb0798831ae835fb4694",
+      "renderer-preflight.log": "0dcbb69a5c291f9f849da095177411d77b726e8feab57613b4cbf3a62d50b6a9",
+      "renderer-required-feedback-preflight.log": "471dbf22f22888eb82c427c77de0dbc198c2643578a750d6f0e3abb3e376d608",
+      "renderer-transition-red.log": "8aa713d9800d576815f7a967de45cff7e61be15664f52b917aff6a34b6e8c912",
+      "source-freeze-before-dom-cleanup.json": "0af17cef24ef5fe53e671ab3b3baba31c84ff70638d990de77ce5922447f1049",
+      "source-freeze.json": "0bc5f0430463cc3ccddfeeaf10f65bc86c898aad41476caf2bc68203d243d97c",
+      "ui-baseline-before.log": "4f704b527d32e462f7a01c174588a7765cc8998dbdba6ee7c5b45aec24726365",
+      "ui-baseline-final.log": "4f704b527d32e462f7a01c174588a7765cc8998dbdba6ee7c5b45aec24726365",
+      "ui-baseline-tests-before-dom-cleanup.log": "df3630492682740393731a5f8d18df18ea37a95114b42215e357ca59112e3496",
+      "ui-baseline-tests-final.log": "41aaac06c79da37d3b7a0a6cca03a52bbdfbb48cb520003553ef46b67559a0e9",
+      "visual-review.json": "be360749e023a52037ac57fa47e439f6dd22d248b4054a9c2abfb4f4adec2c0d"
+    }
+  }
+}
