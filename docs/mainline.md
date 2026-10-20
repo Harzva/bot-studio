@@ -1,6 +1,10 @@
 # 原生 UI 与内核统一主线
 
-最新已验收浏览器候选为 **OpenBot 0.10.11**（2026-10-20）：`work/native-browser-workbench` / `codex/browser-workbench-native`，产品 `a452681`、基线 `8c88d00`。从 Agent 设置主线核对并窄合至 `f6af6ba` 的运行与文档改动；并行市场、授权及开源里程碑分支未整树合并。首批实现同会话 DOM 工具、真实内置浏览器、云端附件闭环和同浏览器视觉兜底，完整 OS 桌面仍未开放。用法见[内置浏览器](browser-workbench.md)，完整[验收回执](browser-workbench-verification.json)。
+最新已验收桌面源码为 **OB 黑点眨眼候选**（0.10.11，2026-10-20）：`work/native-brand-blink` / `codex/brand-blink-native`，完整继承浏览器交付 `169a1802`；产品 `b08ded807f191a8b7e04bad3e5e82b6fe14e5dba`。B 内腔仅两颗实心黑点，轻眨及原生隐藏暂停已实测。仅改变品牌接线与只读窗口可见性通知，84 项原保护资源/inline、静态品牌和 Bot 角色保持。UI88/1inline与37项守卫通过。此轮未打包或替换安装版；浏览器 DMG 仍为下述上一交付。详见[说明](brand-blink.md)与[回执](brand-blink-verification.json)。
+
+## 上一已验收浏览器包
+
+上一已验收浏览器候选为 **OpenBot 0.10.11**（2026-10-20）：`work/native-browser-workbench` / `codex/browser-workbench-native`，产品 `a452681`、基线 `8c88d00`。从 Agent 设置主线核对并窄合至 `f6af6ba` 的运行与文档改动；并行市场、授权及开源里程碑分支未整树合并。首批实现同会话 DOM 工具、真实内置浏览器、云端附件闭环和同浏览器视觉兜底，完整 OS 桌面仍未开放。用法见[内置浏览器](browser-workbench.md)，完整[验收回执](browser-workbench-verification.json)。
 
 桌面运行摘要 `a7ca2ac0ebf25e8b93b4e92be0f5459579783bd99f5d37a127cc23e53ae1104c` /240，Node `e7146a886642ef0935efbfec1be3bfcec36d7e8b5643c03cb8ff0866a69319b9` /127。UI 新增浏览器 JS/CSS 两项保护，86文件/1inline，原84文件与inline保持；UI守卫37通过。完整npm核心986及13附加组通过，导航窄回归75pass/1skip，组间交集不累加。源码与最终包均通过8项原生浏览器、26项UI和Luna像素复核；云a3实际10项闭环及额外3项后端检查（含真实iframe/对话框）全部通过。失败夹具与验证器兼容问题保留，修复仅改变有界等待或验证脚本，不重放输入。
 

@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "id": "openbot-native-ui-20261020-browser-workbench",
-  "uiSourceCommit": "a4526818341a9887c56dc89832a171f1df448008",
+  "id": "openbot-native-ui-20261020-brand-blink",
+  "uiSourceCommit": "b08ded807f191a8b7e04bad3e5e82b6fe14e5dba",
   "kernelSourceCommit": "a4526818341a9887c56dc89832a171f1df448008",
   "installedSourceSha256": "27af15aeba586f3b11a80fdf5c281c65ddf0bdb046ad35bf5c5e1dce067e15e4",
   "files": {
@@ -25,7 +25,7 @@
     "renderer/openbot-board.js": "3805036dac538161badcaf8ad466a763a3753ff8109583df3b6b986e16d7849e",
     "renderer/openbot-brain-view.js": "08c890e0bb022b1cb7049ec6f4bdd906376d5042ccf0cf6e0f01fa679113db1b",
     "renderer/openbot-brain.js": "8db417e1eb506d6d566314cdd3a95482053ebd094441eeda6f04be188d8c65b1",
-    "renderer/openbot-brand.js": "a122f1c98c187d7d4c0fe6d2751ddc517db42a0c984971b71097e5c51cf051ad",
+    "renderer/openbot-brand.js": "7436229dce6be6351ff120fc96a54693bff58e317007961a11021325b8c77569",
     "renderer/openbot-canvas.js": "520363af2b72aed0cee719f51bbaa206439dad94fe299f3e5a96d4131d1df3a5",
     "renderer/openbot-characters.js": "d0ba5c2c9c8d6c9361c1fafd4e7970434590c264cb45c3e8d01253581ac28b17",
     "renderer/openbot-chat-layout.css": "d7a6aa1b952c14c8cdbcb348644191b247fb336f506ae67f8c62ee0e3a03acf5",
@@ -36,7 +36,7 @@
     "renderer/openbot-companion.js": "c8ec5d4ef67498e778932376c649c2cce4aac5b2f0b0658608d427130b778cf3",
     "renderer/openbot-dialogs.js": "5958dd380d0569b86d659cbdd38860f1bbd226f5433de9e9e29840bad5e5dba8",
     "renderer/openbot-file-cards.css": "f1d027d253baf29bf5fc15ce2cc43f63a55f29a245e4002012e08d947ab0d304",
-    "renderer/openbot-icons.js": "078633e1dcc7a7253fba2310e3e778744d6782a3b7b52c136b166ef7d54c56f4",
+    "renderer/openbot-icons.js": "b8460f72436aaed95c477e97251edf3c147ce397f35383a65739a177ee55d758",
     "renderer/openbot-inspector.js": "c07644c627e4a60f08db969b97a5de22e54dcaa27ff684a1bb81230f9e3ce881",
     "renderer/openbot-macos.css": "938326ec96d686741df4ff4c20609dd709d66b4722297c997224a4fc778bbe67",
     "renderer/openbot-markdown.js": "94bb82e322b948acfc672e07d08233f54eec3b91bb0e32eff896d2905f482a05",
@@ -90,7 +90,9 @@
     "renderer/assets/app-logos/baidu-netdisk.png": "27dcd63767da8fdf519e8545c21610fde78f5b09e5fc1f0ca5a142e4cd784337",
     "renderer/assets/app-logos/quark-drive.png": "4bc9ffc4e70fe208d102d3bcff6be85870d4f33694ea005845528b16e015de28",
     "renderer/openbot-browser.js": "61b4610ba66517674d27e31f9033dd52578af1a20a6387184c18ce6d8a46df64",
-    "renderer/openbot-browser.css": "ba5b593e2ba2b62d96fd75e6eeff2e22c7695bee306d7a0578787d0bd7391aa9"
+    "renderer/openbot-browser.css": "ba5b593e2ba2b62d96fd75e6eeff2e22c7695bee306d7a0578787d0bd7391aa9",
+    "renderer/openbot-brand-motion.js": "9c6d032c130d993a64e5cf9eca45f62465a4bd0a63d73a3bb63eed2d4dfb903d",
+    "renderer/openbot-brand-motion.css": "67142f6165377568df013aa8d0e2560516d0e5f6f002e21fbaa2774348354089"
   },
   "inlineStyles": {
     "file": "renderer/index.html",

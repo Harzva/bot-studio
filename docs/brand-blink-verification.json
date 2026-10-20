@@ -1,0 +1,90 @@
+{
+  "schema": 1,
+  "date": "2026-10-20",
+  "sourceBranch": "codex/brand-blink-native",
+  "baseCommit": "169a1802ed8217f6b861d2caa95a68a08f0765fa",
+  "productCommit": "b08ded807f191a8b7e04bad3e5e82b6fe14e5dba",
+  "version": "0.10.11",
+  "build": {
+    "sourceSha256": "092b328900af1dde98a9c7e0f043e90b6cad3d5e824a7160c77d3f59951efebc",
+    "files": 242,
+    "packaged": false,
+    "installed": false
+  },
+  "ui": {
+    "ok": true,
+    "schema": 1,
+    "id": "openbot-native-ui-20261020-brand-blink",
+    "uiSourceCommit": "b08ded807f191a8b7e04bad3e5e82b6fe14e5dba",
+    "kernelSourceCommit": "a4526818341a9887c56dc89832a171f1df448008",
+    "installedSourceSha256": "27af15aeba586f3b11a80fdf5c281c65ddf0bdb046ad35bf5c5e1dce067e15e4",
+    "protectedFiles": 88,
+    "inlineStyleBlocks": 1,
+    "protectedSha256": "fa6002414fb2ce15c6411c68549abfe2b3531350797fbd69eb1af23295d7fc20"
+  },
+  "checks": {
+    "uiBaselineTests": {
+      "pass": 37,
+      "fail": 0
+    },
+    "native": {
+      "blackDots": 2,
+      "outlines": 0,
+      "ellipses": 0,
+      "naturalBlink": {
+        "started": 1,
+        "minScale": 0.08
+      },
+      "reducedMotion": {
+        "blinking": false,
+        "running": 0
+      },
+      "hidden": {
+        "documentHidden": false,
+        "focused": true,
+        "top": 46,
+        "withinViewport": true,
+        "blinkingSamples": 0,
+        "window": {
+          "visible": false,
+          "focused": false
+        }
+      },
+      "resumed": true,
+      "rendererErrors": 0,
+      "rendererHTTP": 0,
+      "exit": {
+        "code": 0,
+        "signal": null
+      },
+      "ownedProfileRemoved": true
+    },
+    "staticExports": "shape, svg(false) and iconSvg identical to base; independent review accepted",
+    "detector": "Final narrow scope: []; first index scan retains three pre-existing warnings",
+    "preservation": {
+      "base": "169a1802ed8217f6b861d2caa95a68a08f0765fa",
+      "changedProtected": [
+        "renderer/openbot-brand.js",
+        "renderer/openbot-icons.js"
+      ],
+      "unchangedProtected": 84,
+      "addedProtected": [
+        "renderer/openbot-brand-motion.js",
+        "renderer/openbot-brand-motion.css"
+      ],
+      "inlineUnchanged": true,
+      "apps": {
+        "/Users/mac/Applications/OpenBot.app": "9923194fc7be2ef8a272c6ef6e489d38a99619eff6e6b22c2efe09dc10d31288",
+        "/Applications/OpenBot (openbot.run).app": "05e2acad98c2939e3d66dc5e0563dca3528b19232233370d73e05aa2d2c361b7"
+      },
+      "appsUnchanged": true
+    }
+  },
+  "limits": [
+    "Source and preview only; no new package or installation",
+    "First ring preview was rejected; only black-dot artifacts are current",
+    "First native hide probe failed because DOM visibility/focus did not follow native visibility; preserved in external evidence and fixed with read-only native notification",
+    "No account, cloud, model or task operations tested by this cosmetic change"
+  ],
+  "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261020-brand-blink"
+}

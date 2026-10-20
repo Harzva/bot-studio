@@ -1873,3 +1873,12 @@ CURRENT继续到apps-compact/3b47a6e，最后窄合成28eaa83。只接其setting
 最终desktop a7ca2ac0ebf25e8b93b4e92be0f5459579783bd99f5d37a127cc23e53ae1104c/240、Node e7146a886642ef0935efbfec1be3bfcec36d7e8b5643c03cb8ff0866a69319b9/127；UI86/1inline保护6d8b0a7a，原84/inline保持。DMG cb8db19e270ef5f08631ac5b41a7c3001b9da84b264c6a495ed49c4defaef198，包/只读挂载ASAR6894f55b…eca973一致，620包/66977物理依赖与签名通过，正常detach。最终证据native-mainline-evidence/20261020-browser-workbench，交付delivery/OpenBot-0.10.11-a452681-arm64.dmg；完整回执docs/browser-workbench-verification.json。
 
 两份自有App精确确认无注册后可恢复回收；stage/别名未注册的-10814照实记录。收尾canonical发现独立流程0.9.8，ASAR9923194f…前后相同，本任务未安装/替换/退出，历史“卸载”不当当前状态。生产openbot-node仍0.10.9-64f85f38f2ee；所有自有云测试容器移除，候选镜像/上下文与证据保留。无生产升级/公网CDP/真实账号或付费模型/外部消息/在线站/GitHub发布，Android/Hub/右栏/其他候选保持。agent-browser未加核心依赖，文档站可选主题记录待后续，未修改website主题。OS选择器UI实点未验边界明确列出。
+
+
+## BRAND-BLINK：B 内腔黑点与轻眨（2026-10-20）
+
+核 CURRENT 最新 browser-workbench/169a1802 干净，从其建立 native-brand-blink；Luna 负责品牌与预览，root 负责基线/只读窗口通知/隔离验收及留档，explorer 独立只读复核。用户否定 df57809 圆环，6f1365e 改成两颗无描边实心黑点；2da0d9c 与 b08ded8 补原生可见性暂停。仅保留现有 OB 轮廓/品牌蓝，不复制第三方资产，不改角色、右栏、Android/Hub 或其他 WIP。
+
+首轮实际 hide 时 DOM hidden=false/hasFocus=true，仍有眨眼，失败回执另存；补 native show/hide/minimize/restore 通知后同隔离源 Electron 重验通过：两黑点/零描边、自然轻眨 minScale .08、reduce停止、原生隐藏且标志仍在视口9秒零blink、显示恢复、0 renderer错误/HTTP，exit0/null并移除自有资料。独立代码复核接受，最终窄detector零finding，旧index三warning仅保留。
+
+UI守卫88文件/1inline、37项通过；原86项只有brand/icons两项改变，其余84/inline保持，静态导出逐字相同。实际运行摘要092b328900af1dde98a9c7e0f043e90b6cad3d5e824a7160c77d3f59951efebc；说明和机器回执见brand-blink.md、brand-blink-verification.json，外部证据native-mainline-evidence/20261020-brand-blink。0.10.11源码/预览交付，没有构建安装或发布；两个已安装App ASAR前后相同，无真实home/账号/模型/任务/生产操作。所有权交接后释放。
