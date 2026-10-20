@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "id": "openbot-native-ui-20261020-agent-settings-instances",
-  "uiSourceCommit": "4d8b7d7190cbf9988d6c6e7b2cc1355d39354c44",
-  "kernelSourceCommit": "4d8b7d7190cbf9988d6c6e7b2cc1355d39354c44",
-  "installedSourceSha256": "d39e5222dcb665d97a6c65bcb2e4c03d0c7070f16a05852164198ebafe8977b6",
+  "id": "openbot-native-ui-20261020-browser-workbench",
+  "uiSourceCommit": "a4526818341a9887c56dc89832a171f1df448008",
+  "kernelSourceCommit": "a4526818341a9887c56dc89832a171f1df448008",
+  "installedSourceSha256": "27af15aeba586f3b11a80fdf5c281c65ddf0bdb046ad35bf5c5e1dce067e15e4",
   "files": {
     "src/board-layout.js": "7ecc7bb8eb45e125adc79c94dd2b2a7c57d41b922ca9792b2411983ab6b2d094",
     "renderer/assets/openbot-icon.png": "d656a08e7a7a0f598ca6f0a88766f917554b2cb075b316e430e4dc413a35840e",
@@ -88,7 +88,9 @@
     "renderer/phone-connect.html": "ffc52f0a7acd442debf0b657c57b7f4f08300ed28f5ccdba831fb765c34f3c1d",
     "renderer/assets/app-logos/aliyundrive.png": "9a1b07dc9e86466013d862fe1c1eb5c593681d0ac6b0d7d851320f99cd3a5b4e",
     "renderer/assets/app-logos/baidu-netdisk.png": "27dcd63767da8fdf519e8545c21610fde78f5b09e5fc1f0ca5a142e4cd784337",
-    "renderer/assets/app-logos/quark-drive.png": "4bc9ffc4e70fe208d102d3bcff6be85870d4f33694ea005845528b16e015de28"
+    "renderer/assets/app-logos/quark-drive.png": "4bc9ffc4e70fe208d102d3bcff6be85870d4f33694ea005845528b16e015de28",
+    "renderer/openbot-browser.js": "61b4610ba66517674d27e31f9033dd52578af1a20a6387184c18ce6d8a46df64",
+    "renderer/openbot-browser.css": "ba5b593e2ba2b62d96fd75e6eeff2e22c7695bee306d7a0578787d0bd7391aa9"
   },
   "inlineStyles": {
     "file": "renderer/index.html",

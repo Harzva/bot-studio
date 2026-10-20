@@ -10,15 +10,16 @@ const SHA = /^[a-f0-9]{64}$/;
 const COMMIT = /^[a-f0-9]{40}$/;
 const LIMIT = 8 * 1024 * 1024;
 const APPROVED = Object.freeze({
-  "id": "openbot-native-ui-20261020-agent-settings-instances",
-  "uiSourceCommit": "4d8b7d7190cbf9988d6c6e7b2cc1355d39354c44",
-  "kernelSourceCommit": "4d8b7d7190cbf9988d6c6e7b2cc1355d39354c44",
-  "installedSourceSha256": "d39e5222dcb665d97a6c65bcb2e4c03d0c7070f16a05852164198ebafe8977b6"
+  "id": "openbot-native-ui-20261020-browser-workbench",
+  "uiSourceCommit": "a4526818341a9887c56dc89832a171f1df448008",
+  "kernelSourceCommit": "a4526818341a9887c56dc89832a171f1df448008",
+  "installedSourceSha256": "27af15aeba586f3b11a80fdf5c281c65ddf0bdb046ad35bf5c5e1dce067e15e4"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
 const FILES = Object.freeze([
   'src/board-layout.js', 'src/bot-scope.js',
+  'renderer/openbot-browser.js', 'renderer/openbot-browser.css',
   'renderer/openbot-agent-workspace.js', 'renderer/openbot-agent-workspace.css',
   'renderer/openbot-org-workspaces.js', 'renderer/openbot-org-workspaces.css',
   'renderer/openbot-bot-dashboard.js', 'renderer/openbot-bot-dashboard.css',
