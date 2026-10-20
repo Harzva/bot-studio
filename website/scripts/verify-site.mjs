@@ -61,6 +61,8 @@ try {
   pass('header, left navigation and right page outline are usable')
   await page.locator(`.VPSidebar a[href=${JSON.stringify(pathFor('/concepts/bot-communication'))}]`).click()
   await page.waitForURL(base + '/concepts/bot-communication')
+  // Client-side routing changes the URL before the asynchronous article render.
+  await page.waitForFunction(() => document.querySelector('main h1')?.innerText.replace(/\u200b/g, '').trim() === 'Bot 协作与通信边界', null, { timeout: 10000 })
   // VitePress adds a zero-width permalink child to headings.
   assert.equal((await page.locator('main h1').innerText()).replace(/\u200b/g, '').trim(), 'Bot 协作与通信边界')
   const communication = await page.locator('main').innerText()
@@ -139,6 +141,7 @@ try {
   await page.locator('.VPSidebar.open').waitFor()
   await page.locator(`.VPSidebar a[href=${JSON.stringify(pathFor('/concepts/bot-communication'))}]`).click()
   await page.waitForURL(base + '/concepts/bot-communication')
+  await page.waitForFunction(() => document.querySelector('main h1')?.innerText.replace(/\u200b/g, '').trim() === 'Bot 协作与通信边界', null, { timeout: 10000 })
   await page.locator('.VPSidebar.open').waitFor({ state: 'detached', timeout: 5000 })
   assert(await page.locator('main h1').isVisible())
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))

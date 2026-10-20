@@ -1631,3 +1631,14 @@ B2B后续澄清：同OpenBot内统一Bot服务/IPC；同Node多个客户端沿�
 在线文档源码0.1.2已增加concepts/bot-communication、左导航、架构互链及2026-10-20明确锚点的架构决策，保留原发布记录。18页/129锚点/14项本地浏览器检查通过，A2A搜索与390px浏览器导航可用；初轮h1精确文本含VitePress零宽permalink失败已保留，只规范零宽字符后原意等值断言通过，没有修改文案或放宽接口状态核验。静态部署仍待源站/公网回读与最终截图确认，不提前报上线。
 
 会议功能本地Git efa495e，审阅UI基线0873551；UI80/1inline，保护SHA7faf272c0b9a219a53a06703660316a847f512ce2eb5cc477e52654bd6ed49a4，descriptor起点d39为用户卸载前实际0.10.8。最终reviewed runtime28951c48c2f325b69e5df80bdd52cd7db6864f599f43f63ca4399bc647da3bea/201，和ui-round4仅renderer/ui-baseline.json来源元数据不同，所有实现字节不变；不回填旧轮source。完整npm942/45/48/48/8/21/55/28及UI31通过。最终包/安装保持not_run，用户当前无已安装App；不为文档上线恢复旧版本。
+
+
+### COMMUNICATION-DOCS 0.1.2 已上线（2026-10-20）
+
+通信边界与本次架构决定已同步https://wave.sh.cn/openbot/concepts/bot-communication及development/changelog#communication-decision-20261020，新增左导航、架构互链与中文/A2A本地搜索索引。固定约定：同OpenBot内部函数；自己的Node保持HTTP(S) JSON/Bearer/游标事件轮询；不同账号独立OpenBot走待开发的单独A2A Adapter，B2B仅领域模型、不造第二套wire协议。账号/权限由接收方验证，不靠自报BotID/角色/contextId，不自动共享私有记忆、订阅或凭据。文档0.1.2与原运行指南App0.9.1基线区分，未冒称A2A/统一账号/组网已经实现。
+
+静态sourceCommit e85d1e632cca3c17deb6948160efc8d98c6d2b16，release docs-0.1.2-20261020-communication，archive SHA5e220ba6de6293aecea24173a93dec2fade6204dc29429615476148436eb4c98。81文件源站与公网HTTPS逐字SHA一致，18页/129锚点/14浏览器项通过，0 runtime/failed请求，404/308保持；Luna复核本地同一构建8图ship，390px是浏览器视口而非物理手机，移动抽屉捕获过渡态记录非阻断不确定性。未称公共8图已另做视觉审阅。旧current docs-0.1.1-20261019-mac-first完整保留；当前部署回执保留旧JSON在history，不抹去原验收。Nginx只nginx-t不改配置/不reload；4原有路径bodySHA、服务PID、容器ID/start/health前后完全一致，Node/微信未重启。
+
+初次部署的Docker health模板在快照阶段失败，旧current未切换且未创建release/backup；保留旧helper与失败记录，仅改为最小Name/ID/State JSON后同样检查，成功完成原子切换。初次公网SPA导航断言读到上一文章，保留失败；只加等待目标h1实际渲染，原等值/内容/搜索/移动断言保留，最终14项通过。未改产品文案、样式或重建执行服务。工具Web抓取该站失败，但实际公网curl81文件与Chrome浏览器均完成，不能把抓取服务错误当站点不可用。
+
+文档source/manifest/archive、原始源站/公网/浏览器/失败回执在work/native-mainline-evidence/20261020-meetings/online-docs；脱敏部署回执docs/developer-docs-deployment.json。没有GitHub推送/新tag/公开App下载或用户home/安装修改。本轮Mac卸载状态保持，会议0.10.9最终包与安装仍未运行。

@@ -1,21 +1,24 @@
 {
   "schemaVersion": 1,
-  "documentationVersion": "0.1.1",
+  "documentationVersion": "0.1.2",
   "appVersion": "0.9.1",
-  "deployedAt": "2026-10-19T06:16:50.359037+00:00",
+  "appVersionMeaning": "Existing online usage-guide baseline; documentation release does not upgrade the App.",
+  "deployedAt": "2026-10-20T00:50:37.180435+00:00",
   "url": "https://wave.sh.cn/openbot/",
-  "releaseId": "docs-0.1.1-20261019-mac-first",
-  "staticSourceCommit": "187642db4dcaa2ba03db41c226118496d5538fe5",
+  "communicationUrl": "https://wave.sh.cn/openbot/concepts/bot-communication",
+  "decisionLogUrl": "https://wave.sh.cn/openbot/development/changelog#communication-decision-20261020",
+  "releaseId": "docs-0.1.2-20261020-communication",
+  "staticSourceCommit": "e85d1e632cca3c17deb6948160efc8d98c6d2b16",
   "base": "/openbot/",
-  "archiveSha256": "14512bca479584fd0d1b0827bbe3bde483d6858060320ae59cf75942d9b148f4",
-  "files": 78,
+  "archiveSha256": "5e220ba6de6293aecea24173a93dec2fade6204dc29429615476148436eb4c98",
+  "files": 81,
   "checks": {
     "nginxConfigurationValid": true,
-    "originHttpsFilesMatched": 78,
-    "publicHttpsFilesMatched": 78,
-    "browserChecksPassed": 11,
-    "documentationPages": 17,
-    "articleAnchors": 121,
+    "originHttpsFilesMatched": 81,
+    "publicHttpsFilesMatched": 81,
+    "browserChecksPassed": 14,
+    "documentationPages": 18,
+    "articleAnchors": 129,
     "unknownRouteStatus": 404,
     "canonicalPathRedirectStatus": 308,
     "browserRuntimeErrors": 0,
@@ -29,19 +32,89 @@
     "otherApplicationPathsTouched": false
   },
   "browserChecks": [
-    "17 built documentation routes render with a title and heading",
-    "all article links and 121 heading anchors resolve",
+    "18 built documentation routes render with a title and heading",
+    "all article links and 129 heading anchors resolve",
     "header, left navigation and right page outline are usable",
+    "communication boundaries are reachable and distinguish existing interfaces from the planned cross-account adapter",
     "curl / Python / Node.js code tabs switch real content",
     "copy code writes the selected example to clipboard",
     "keyboard search returns Chinese results and Escape dismisses it",
     "Chinese cloud deployment search navigates to an actual document",
+    "A2A search opens the communication boundary document",
     "theme selection switches and survives reload",
     "mobile sidebar opens, navigates, closes and avoids page overflow",
+    "mobile navigation opens the communication document without page overflow",
     "unknown URL has a localized recovery link",
     "no browser runtime errors or failed resource requests"
   ],
-  "screenshotsRequireVisualReview": true,
-  "scope": "Static developer documentation only; Mac-first usage requirements. Phone-to-Mac pairing and task UI remain planned. No App/sidebar/Node deployment.",
-  "rollback": "Previous current retained: /var/www/openbot-docs/releases/docs-0.1.0-20261019T043948Z; no Nginx config change."
+  "visualReview": {
+    "scope": "8 local screenshots of the exact /openbot/ build; all 81 deployed files match that build",
+    "status": "ship",
+    "browserViewportWidths": [
+      1440,
+      390
+    ],
+    "physicalPhoneValidation": false,
+    "uncertainties": "Mobile captures include drawer transition/overlay fading; no blocker. Functional menu and page-width checks passed."
+  },
+  "verificationHarnessSha256": "06efcfc815e8768f226b024cc6819a9c3808897125ae7269db910b4dfe0099b5",
+  "priorAttempts": {
+    "retained": true,
+    "notes": [
+      "Initial local heading check included VitePress zero-width permalink; normalized rendered heading text.",
+      "Initial deployment preflight Docker Go template failed before any release switch; optional health parsed from minimal State JSON instead.",
+      "Initial public SPA navigation check read the previous article before asynchronous render; exact target heading now awaited, existing assertions retained."
+    ]
+  },
+  "scope": "Static communication-boundary documentation and developer decision log only. Internal functions and own-Node interfaces existing; cross-account A2A Adapter remains planned. No App installation, account service or Node runtime deployment.",
+  "rollback": "Previous current retained: /var/www/openbot-docs/releases/docs-0.1.1-20261019-mac-first; Nginx configuration unchanged.",
+  "history": [
+    {
+      "schemaVersion": 1,
+      "documentationVersion": "0.1.1",
+      "appVersion": "0.9.1",
+      "deployedAt": "2026-10-19T06:16:50.359037+00:00",
+      "url": "https://wave.sh.cn/openbot/",
+      "releaseId": "docs-0.1.1-20261019-mac-first",
+      "staticSourceCommit": "187642db4dcaa2ba03db41c226118496d5538fe5",
+      "base": "/openbot/",
+      "archiveSha256": "14512bca479584fd0d1b0827bbe3bde483d6858060320ae59cf75942d9b148f4",
+      "files": 78,
+      "checks": {
+        "nginxConfigurationValid": true,
+        "originHttpsFilesMatched": 78,
+        "publicHttpsFilesMatched": 78,
+        "browserChecksPassed": 11,
+        "documentationPages": 17,
+        "articleAnchors": 121,
+        "unknownRouteStatus": 404,
+        "canonicalPathRedirectStatus": 308,
+        "browserRuntimeErrors": 0,
+        "failedBrowserRequests": 0,
+        "openbotExecutionNodeRestarted": false,
+        "realModelCalls": 0,
+        "nginxConfigurationChanged": false,
+        "nginxReloaded": false,
+        "nginxPidUnchanged": true,
+        "productionNodeContainerUnchanged": true,
+        "otherApplicationPathsTouched": false
+      },
+      "browserChecks": [
+        "17 built documentation routes render with a title and heading",
+        "all article links and 121 heading anchors resolve",
+        "header, left navigation and right page outline are usable",
+        "curl / Python / Node.js code tabs switch real content",
+        "copy code writes the selected example to clipboard",
+        "keyboard search returns Chinese results and Escape dismisses it",
+        "Chinese cloud deployment search navigates to an actual document",
+        "theme selection switches and survives reload",
+        "mobile sidebar opens, navigates, closes and avoids page overflow",
+        "unknown URL has a localized recovery link",
+        "no browser runtime errors or failed resource requests"
+      ],
+      "screenshotsRequireVisualReview": true,
+      "scope": "Static developer documentation only; Mac-first usage requirements. Phone-to-Mac pairing and task UI remain planned. No App/sidebar/Node deployment.",
+      "rollback": "Previous current retained: /var/www/openbot-docs/releases/docs-0.1.0-20261019T043948Z; no Nginx config change."
+    }
+  ]
 }

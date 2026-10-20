@@ -18,7 +18,9 @@ OPENBOT_DOCS_BASE=/openbot/ npm run build --prefix website -- --outDir /tmp/open
 
 在现有 HTTPS `server` 中 include 同目录的 `nginx.locations.conf`。它只处理 `/openbot` 和 `/openbot/`，支持无扩展名文章链接，并将未知路径以 HTTP 404 返回文档错误页。保持主站和其他应用的路由。
 
-部署顺序：记录原有路由与服务状态，备份 Nginx 配置和原有 current 目标，校验上传包及每个文件的 SHA-256，原子切换 current，运行 `nginx -t`，成功后 reload。校验失败则恢复原配置与 current，不重启其他应用。
+首次配置路由时：记录原有路由与服务状态，备份 Nginx 配置和原有 current 目标，校验上传包及每个文件的 SHA-256，原子切换 current，运行 `nginx -t`，成功后平滑 reload。校验失败则恢复原配置与 current，不重启其他应用。
+
+已有 `/openbot/` 路由的日常静态更新，只需新建独立 release、校验产物并原子切换 current；不改 Nginx 配置，也不需要 reload。切换前核对预期的旧 current，切换后逐文件回读源站与公网 HTTPS，并复核其他站点、服务与容器保持原状。保留旧 release；失败时仅回滚本次仍持有的 current，避免覆盖其他发布者的更新。
 
 随后检查所有页面、脚本和样式，并分别验收源站和公网 HTTPS。浏览器回归支持子路径：
 
