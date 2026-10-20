@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src {{CSP_SCRIPT_HASH}}; base-uri 'none'; form-action 'none'">
+  <title>OpenBot · 手机连接</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --page: #f5f7fb;
+      --card: #ffffff;
+      --text: #171a21;
+      --muted: #687080;
+      --line: #e3e7ef;
+      --soft: #f0f4fb;
+      --accent: #075bff;
+      --accent-ink: #ffffff;
+      --focus: #075bff;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html, body { min-height: 100%; }
+    body {
+      margin: 0;
+      background: var(--page);
+      color: var(--text);
+      font-size: 15px;
+      line-height: 1.55;
+    }
+    .page {
+      width: min(100% - 32px, 440px);
+      min-height: 100vh;
+      margin: 0 auto;
+      padding: 34px 0 28px;
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      align-self: flex-start;
+      color: var(--text);
+      font-size: 17px;
+      font-weight: 650;
+      letter-spacing: -.02em;
+    }
+    .brand svg { width: 27px; height: 20px; display: block; }
+    .card {
+      margin-top: 28px;
+      padding: 30px 28px 26px;
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      background: var(--card);
+      box-shadow: 0 16px 38px rgb(33 51 84 / 8%);
+      text-align: center;
+    }
+    .eyebrow {
+      margin: 0 0 7px;
+      color: var(--accent);
+      font-size: 12px;
+      font-weight: 650;
+      letter-spacing: .08em;
+    }
+    h1 {
+      margin: 0;
+      font-size: clamp(23px, 6vw, 29px);
+      line-height: 1.2;
+      letter-spacing: -.04em;
+    }
+    .lead {
+      max-width: 31em;
+      margin: 11px auto 0;
+      color: var(--muted);
+      font-size: 14px;
+      line-height: 1.55;
+    }
+    .qr-wrap {
+      width: min(100%, 276px);
+      aspect-ratio: 1;
+      display: grid;
+      place-items: center;
+      margin: 24px auto 9px;
+      padding: 10px;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: #fff;
+    }
+    .qr-wrap img {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      image-rendering: pixelated;
+    }
+    .qr-caption { margin: 0; color: var(--muted); font-size: 12px; }
+    .address {
+      margin-top: 23px;
+      padding-top: 19px;
+      border-top: 1px solid var(--line);
+      text-align: left;
+    }
+    .address label {
+      display: block;
+      margin-bottom: 7px;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .url-row { display: flex; gap: 8px; min-width: 0; }
+    .url-row input {
+      min-width: 0;
+      flex: 1 1 auto;
+      height: 38px;
+      padding: 7px 10px;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      background: var(--soft);
+      color: var(--text);
+      font: inherit;
+      font-size: 13px;
+      outline: none;
+    }
+    .url-row input:focus { border-color: var(--focus); box-shadow: 0 0 0 3px rgb(7 91 255 / 15%); }
+    .copy-button {
+      flex: 0 0 auto;
+      min-height: 38px;
+      padding: 7px 12px;
+      border: 1px solid var(--accent);
+      border-radius: 9px;
+      background: var(--accent);
+      color: var(--accent-ink);
+      font: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .copy-button:hover { filter: brightness(.96); }
+    .copy-button:focus-visible, .local-link:focus-visible { outline: 3px solid rgb(7 91 255 / 28%); outline-offset: 2px; }
+    .copy-status { min-height: 19px; margin: 5px 0 0; color: var(--accent); font-size: 12px; }
+    .local-link {
+      display: inline-block;
+      margin-top: 3px;
+      color: var(--accent);
+      font-size: 13px;
+      text-decoration: none;
+    }
+    .local-link:hover { text-decoration: underline; }
+    .notes {
+      display: grid;
+      gap: 10px;
+      margin-top: 21px;
+      padding-top: 18px;
+      border-top: 1px solid var(--line);
+      text-align: left;
+    }
+    .note {
+      display: grid;
+      grid-template-columns: 22px minmax(0, 1fr);
+      gap: 8px;
+      align-items: start;
+      margin: 0;
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.5;
+    }
+    .note-index {
+      display: grid;
+      place-items: center;
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: var(--soft);
+      color: var(--accent);
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .footer {
+      margin: 18px auto 0;
+      color: var(--muted);
+      font-size: 11px;
+      text-align: center;
+    }
+    @media (max-width: 420px) {
+      .page { width: min(100% - 24px, 440px); padding-top: 24px; }
+      .card { margin-top: 21px; padding: 24px 18px 21px; border-radius: 15px; }
+      .qr-wrap { margin-top: 20px; }
+      .url-row { flex-direction: column; }
+      .copy-button { width: 100%; }
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --page: #191a1e;
+        --card: #24262b;
+        --text: #f1f3f7;
+        --muted: #a6acb8;
+        --line: #3a3e48;
+        --soft: #2c3038;
+      }
+      .card { box-shadow: 0 18px 44px rgb(0 0 0 / 22%); }
+      .qr-wrap { border-color: #fff; }
+    }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <header class="brand" aria-label="OpenBot">
+      <svg viewBox="100 300 1050 660" width="1050" height="660" role="img" aria-label="OpenBot" xmlns="http://www.w3.org/2000/svg">
+        <path fill="#075BFF" fill-rule="evenodd" d="M434 336C496 336 549 356 595 383C616 397 635 399 653 380C678 352 695 339 741 339H902C993 339 1058 387 1058 482C1058 523 1036 547 1007 587C1071 630 1111 720 1111 759C1111 852 1044 914 946 914H809C730 914 683 909 649 879C632 862 614 844 590 861C543 894 490 918 434 918C273 918 146 787 146 627C146 466 274 336 434 336Z M558 629A126 121 0 1 1 306 629A126 121 0 1 1 558 629Z M808 451H847C881 451 906 475 906 509C906 544 883 568 847 568H808C775 568 750 544 750 509C750 476 775 451 808 451Z M802 655H901C941 655 972 687 972 726C972 766 940 797 901 797H802C762 797 732 766 732 726C732 687 763 655 802 655Z"/>
+      </svg>
+      <span>OpenBot</span>
+    </header>
+
+    <section class="card" aria-labelledby="page-title">
+      <p class="eyebrow">本机连接</p>
+      <h1 id="page-title">手机扫码连接</h1>
+      <p class="lead">用手机相机扫描二维码，在同一 Wi‑Fi 下打开 OpenBot。</p>
+
+      <div class="qr-wrap">
+        <img src="{{QR_DATA_URL}}" alt="手机扫码连接二维码">
+      </div>
+      <p class="qr-caption">请保持二维码完整显示</p>
+
+      <div class="address">
+        <label for="hub-url">连接地址</label>
+        <div class="url-row">
+          <input id="hub-url" type="text" value="{{HUB_URL}}" readonly aria-label="OpenBot 连接地址">
+          <button class="copy-button" type="button" data-copy>复制链接</button>
+        </div>
+        <p class="copy-status" data-copy-status role="status" aria-live="polite"></p>
+        <a class="local-link" href="{{HUB_URL}}">在本机打开</a>
+      </div>
+
+      <div class="notes" aria-label="连接提示">
+        <p class="note"><span class="note-index" aria-hidden="true">1</span><span>{{CONNECTION_NOTE}}</span></p>
+        <p class="note"><span class="note-index" aria-hidden="true">2</span><span>{{TRUST_NOTE}}</span></p>
+      </div>
+    </section>
+
+    <footer class="footer">请确认地址来自你正在运行的 OpenBot。</footer>
+  </main>
+
+  <script>
+    (() => {
+      const input = document.querySelector('#hub-url');
+      const button = document.querySelector('[data-copy]');
+      const status = document.querySelector('[data-copy-status]');
+      const announce = message => { status.textContent = message; };
+      const fallbackCopy = () => {
+        input.focus();
+        input.select();
+        input.setSelectionRange(0, input.value.length);
+        let copied = false;
+        try { copied = document.execCommand('copy'); } catch (error) { copied = false; }
+        announce(copied ? '已复制连接地址' : '请长按地址复制');
+      };
+      button.addEventListener('click', async () => {
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+          try {
+            await navigator.clipboard.writeText(input.value);
+            announce('已复制连接地址');
+            return;
+          } catch (error) { /* Use the selection fallback below. */ }
+        }
+        fallbackCopy();
+      });
+    })();
+  </script>
+</body>
+</html>

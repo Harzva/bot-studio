@@ -1,9 +1,9 @@
 /* Readable conversation and long dictation drafts. */
-#messages{max-width:900px;padding:28px clamp(16px,2.8vw,32px) 18px;min-height:96px;gap:28px;scrollbar-gutter:stable}
-.msg{font-size:16px;line-height:1.8;overflow-wrap:anywhere}
+#messages{max-width:900px;padding:24px clamp(16px,2.8vw,32px) 16px;min-height:96px;gap:20px;scrollbar-gutter:stable}
+.msg{font-size:16px;line-height:1.62;overflow-wrap:anywhere}
 .msg.bot{max-width:100%}
-.msg.user{max-width:min(92%,78ch);padding:12px 16px}
-.msg .meta{font-size:12px;line-height:1.6}
+.msg.user{max-width:min(92%,78ch);padding:10px 14px}
+.msg .meta{font-size:12px;line-height:1.4}
 .chat-input-bar{max-width:900px;display:flex;flex-direction:column;gap:7px;padding:10px clamp(16px,2.8vw,32px) 18px}
 .composer{min-width:0;border-radius:12px;padding:8px 10px 8px 16px;gap:12px}
 .composer #chat-input{min-width:0;min-height:44px;max-height:min(180px,30vh);font-size:16px;line-height:1.7;padding:8px 0;overflow-y:hidden;scrollbar-gutter:stable}
@@ -24,7 +24,8 @@ body.desktop[data-jarvis-mode="true"] #bot-header{padding-left:92px}
 body[data-jarvis-mode="true"][data-view="board"] #header-more{display:block}
 body[data-chat-focus="true"] #messages,body[data-chat-focus="true"] .chat-input-bar{max-width:960px}
 @media(max-width:1100px){.composer-hint{display:none}.composer-tools{justify-content:flex-start}}
-@media(max-height:650px){.chat-input-bar{padding-bottom:10px}#messages{padding-top:18px;gap:22px}}
+@media(max-height:650px){.chat-input-bar{padding-bottom:10px}#messages{padding-top:18px;gap:18px}}
+@media(max-height:650px){#chat-history-surface>#messages{padding-top:18px;gap:18px}}
 
 /* A quiet map for long conversations. It is anchored to the reading column,
    so the work drawer keeps its own boundary and the composer keeps its width. */
@@ -43,6 +44,8 @@ body[data-chat-focus="true"] #messages,body[data-chat-focus="true"] .chat-input-
   min-width:0;
   min-height:0;
   width:100%;
+  padding:24px clamp(16px,2.8vw,32px) 16px;
+  gap:20px;
 }
 #chat-history-toggle[hidden],
 #chat-history-navigation[hidden],
@@ -257,10 +260,10 @@ body[data-chat-focus="true"] #messages,body[data-chat-focus="true"] .chat-input-
   .msg.chat-history-target{transition:none!important;animation:none!important}
 }
 
-/* Codex parity rail. The measured reference uses a full-height two-pixel
-   spine, six-pixel ticks on a ten-pixel rhythm, and a 26-pixel active tick.
-   The complete directory remains available from the small button for
-   keyboard and touch users. */
+/* Codex parity rail. Six-pixel ticks sit on a ten-pixel rhythm, with a
+   26-pixel active tick. The complete directory remains available from the
+   small button for keyboard and touch users; the reading surface stays clear
+   of a continuous vertical spine. */
 #chat-history-surface{
   --ob-history-rail-width:42px;
   --ob-history-rail-gap:20px;
@@ -279,19 +282,6 @@ body[data-chat-focus="true"] #messages,body[data-chat-focus="true"] .chat-input-
 #chat-history-rail[hidden],
 #chat-history-preview[hidden]{display:none}
 #chat-history-surface::before{display:none}
-#chat-history-surface:has(>#chat-history-rail:not([hidden]))::before{
-  content:"";
-  position:absolute;
-  top:0;
-  bottom:0;
-  left:var(--ob-history-rail-left);
-  z-index:4;
-  display:block;
-  width:2px;
-  background:#678ce5;
-  background:var(--ob-history-spine,color-mix(in srgb,var(--accent) 62%,var(--bg)));
-  pointer-events:none;
-}
 #chat-history-surface>#chat-history-rail{
   position:absolute;
   top:0;
@@ -390,7 +380,6 @@ body[data-chat-focus="true"] #messages,body[data-chat-focus="true"] .chat-input-
 }
 @media(prefers-color-scheme:dark){
   #chat-history-surface{
-    --ob-history-spine:#6f98ed;
     --ob-history-media-text:#777a83;
     --ob-history-media-text-current:#b8bbc2;
     --ob-history-media-video:#f06a6a;
@@ -501,7 +490,6 @@ body[data-chat-focus="true"] #messages,body[data-chat-focus="true"] .chat-input-
 }
 
 @container workbench (max-width:760px){
-  #chat-history-surface:has(>#chat-history-rail:not([hidden]))::before{left:4px}
   #chat-history-surface>#chat-history-rail{
     --ob-history-rail-width:30px;
     --ob-history-rail-gap:4px;
@@ -582,18 +570,8 @@ body[data-history-side="right"] #chat-history-surface>#chat-history-rail .chat-h
 body[data-history-side="right"] #chat-history-surface>#chat-history-rail::before{
   display:none;
 }
-body[data-history-side="right"] #chat-history-surface:has(>#chat-history-rail:not([hidden]))::before{
-  right:calc(
-    var(--ob-history-right-inset,var(--ob-history-drawer-width,0px)) +
-    max(8px,calc((100% - min(var(--ob-history-reading-max),calc(100% - 32px))) / 2 - var(--ob-history-rail-width) - var(--ob-history-rail-gap)))
-  );
-  left:auto;
-}
 @container workbench (max-width:760px){
   body[data-history-side="right"] #chat-history-surface>#chat-history-rail .chat-history-rail-item::before{margin-right:10px}
-  body[data-history-side="right"] #chat-history-surface:has(>#chat-history-rail:not([hidden]))::before{
-    right:calc(var(--ob-history-right-inset,var(--ob-history-drawer-width,0px)) + 4px);
-  }
 }
 
 /* Jarvis identity strip: the primary stays prominent, companions open their
