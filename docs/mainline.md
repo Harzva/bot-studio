@@ -1,6 +1,10 @@
 # 原生 UI 与内核统一主线
 
-最新已验收桌面源码为 **OB 黑点眨眼候选**（0.10.11，2026-10-20）：`work/native-brand-blink` / `codex/brand-blink-native`，完整继承浏览器交付 `169a1802`；产品 `b08ded807f191a8b7e04bad3e5e82b6fe14e5dba`。B 内腔仅两颗实心黑点，轻眨及原生隐藏暂停已实测。仅改变品牌接线与只读窗口可见性通知，84 项原保护资源/inline、静态品牌和 Bot 角色保持。UI88/1inline与37项守卫通过。此轮未打包或替换安装版；浏览器 DMG 仍为下述上一交付。详见[说明](brand-blink.md)与[回执](brand-blink-verification.json)。
+最新已验收桌面源码为 **中性黑主题候选**（0.10.11，2026-10-20）：`work/native-dark-theme` / `codex/dark-theme-native`，产品 `a34ca3011e48675069b17fedbb39aefd02ea5f11`，完整继承黑点眨眼 `8aeda923`。设置中可选择跟随系统/浅色/深色，保存本机偏好并立即生效；原生选择、搜索、非法值、重启和浅深/980视觉均通过，原88保护资源/inline保持。仍为源码交付，没有重新打包安装；说明见[应用主题](appearance.md)与[验收回执](appearance-verification.json)。
+
+## 上一黑点眨眼源码检查点
+
+上一已验收桌面源码为 **OB 黑点眨眼候选**（0.10.11，2026-10-20）：`work/native-brand-blink` / `codex/brand-blink-native`，完整继承浏览器交付 `169a1802`；产品 `b08ded807f191a8b7e04bad3e5e82b6fe14e5dba`。B 内腔仅两颗实心黑点，轻眨及原生隐藏暂停已实测。仅改变品牌接线与只读窗口可见性通知，84 项原保护资源/inline、静态品牌和 Bot 角色保持。UI88/1inline与37项守卫通过。此轮未打包或替换安装版；浏览器 DMG 仍为下述上一交付。详见[说明](brand-blink.md)与[回执](brand-blink-verification.json)。
 
 ## 上一已验收浏览器包
 

@@ -1,0 +1,143 @@
+{
+  "schema": 1,
+  "date": "2026-10-20",
+  "baseCommit": "8aeda923a66508b07309dd2dc279f58648054fc3",
+  "productCommit": "a34ca3011e48675069b17fedbb39aefd02ea5f11",
+  "branch": "codex/dark-theme-native",
+  "version": "0.10.11",
+  "source": {
+    "sha256": "7db17d9174194d536708e6c005bb5b467c8bd1341e642535343bc18f218219ba",
+    "files": 245,
+    "packaged": false,
+    "installed": false
+  },
+  "ui": {
+    "ok": true,
+    "schema": 1,
+    "id": "openbot-native-ui-20261020-neutral-dark",
+    "uiSourceCommit": "a34ca3011e48675069b17fedbb39aefd02ea5f11",
+    "kernelSourceCommit": "a4526818341a9887c56dc89832a171f1df448008",
+    "installedSourceSha256": "27af15aeba586f3b11a80fdf5c281c65ddf0bdb046ad35bf5c5e1dce067e15e4",
+    "protectedFiles": 90,
+    "inlineStyleBlocks": 1,
+    "protectedSha256": "7ab4b2baec18600837e565f53b407f3198fd7f8892ac55b0898fd4e627c6acda"
+  },
+  "checks": {
+    "uiBaseline": {
+      "pass": 37,
+      "fail": 0
+    },
+    "native": {
+      "options": [
+        "跟随系统",
+        "浅色",
+        "深色"
+      ],
+      "initial": {
+        "theme": "system",
+        "effective": "light"
+      },
+      "persistence": {
+        "schema": 1,
+        "theme": "dark"
+      },
+      "invalid": true,
+      "settingsSearch": true,
+      "dark": {
+        "dark": true,
+        "bg": "#1d1d1d",
+        "side": "#242424",
+        "panel": "#2b2b2b",
+        "body": "rgb(29, 29, 29)",
+        "sidebar": "rgb(36, 36, 36)",
+        "composer": "rgb(48, 48, 48)",
+        "brandEyes": 2,
+        "overflow": false
+      },
+      "light": {
+        "dark": false,
+        "bg": "#fff",
+        "side": "#f5f5f6",
+        "panel": "#fafafa",
+        "body": "rgb(255, 255, 255)",
+        "sidebar": "rgb(245, 245, 246)",
+        "composer": "rgb(243, 243, 245)",
+        "brandEyes": 2,
+        "overflow": false
+      },
+      "afterRestart": {
+        "theme": "dark",
+        "effective": "dark"
+      },
+      "restartColors": {
+        "dark": true,
+        "bg": "#1d1d1d",
+        "side": "#242424",
+        "panel": "#2b2b2b",
+        "body": "rgb(29, 29, 29)",
+        "sidebar": "rgb(36, 36, 36)",
+        "composer": "rgb(48, 48, 48)",
+        "brandEyes": 2,
+        "overflow": false
+      },
+      "contrast": {
+        "primary": 4.987224220223974,
+        "body": 15.05821154192305,
+        "muted": 5.816340101365075,
+        "placeholder": {
+          "color": "rgb(166, 166, 166)",
+          "bg": "rgb(48, 48, 48)"
+        },
+        "primaryColors": {
+          "color": "rgb(255, 255, 255)",
+          "bg": "rgb(53, 109, 204)"
+        }
+      },
+      "board": {
+        "surface": "#2b2b2b"
+      },
+      "rendererErrors": 0,
+      "rendererHTTP": 0,
+      "exits": [
+        {
+          "code": 0,
+          "signal": null
+        },
+        {
+          "code": 0,
+          "signal": null
+        }
+      ],
+      "ownedProfileRemoved": true
+    },
+    "independentReview": {
+      "code": "Accepted; VM invalid value, before-write failure, after-rename failure, warning fallback and restart checks passed",
+      "visual": "Accepted dark chat, creation dialog, full-page settings, board, 980px and light settings; static visual scope only"
+    },
+    "detector": [],
+    "preservation": {
+      "changedOriginalProtected": [],
+      "originalProtected": 88,
+      "inlineUnchanged": true,
+      "apps": {
+        "/Users/mac/Applications/OpenBot.app": "9923194fc7be2ef8a272c6ef6e489d38a99619eff6e6b22c2efe09dc10d31288",
+        "/Applications/OpenBot (openbot.run).app": "05e2acad98c2939e3d66dc5e0563dca3528b19232233370d73e05aa2d2c361b7"
+      },
+      "appsUnchanged": true
+    }
+  },
+  "implementation": {
+    "preference": "Per-device ui-appearance.json; atomic persistence and confirmed post-rename write status",
+    "theme": "Electron nativeTheme.themeSource system/light/dark; existing prefers-color-scheme reused",
+    "ui": "Settings > General > Appearance > Theme; searchable and immediately applied",
+    "default": "system",
+    "docs": "https://www.electronjs.org/docs/latest/api/native-theme"
+  },
+  "limits": [
+    "Mac source Electron verified; no new package/install/production publication",
+    "Separate file-viewer and transparent desktop companion retain existing styles; this layer covers main workbench, settings and dialogs",
+    "No model, cloud, actual account or Computer Use task tests required/performed for appearance",
+    "First test waits failed because Playwright emulated light by default; removing media override lets real nativeTheme drive CSS; original failed receipts retained"
+  ],
+  "evidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261020-dark-theme"
+}

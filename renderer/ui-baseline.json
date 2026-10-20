@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "id": "openbot-native-ui-20261020-brand-blink",
-  "uiSourceCommit": "b08ded807f191a8b7e04bad3e5e82b6fe14e5dba",
+  "id": "openbot-native-ui-20261020-neutral-dark",
+  "uiSourceCommit": "a34ca3011e48675069b17fedbb39aefd02ea5f11",
   "kernelSourceCommit": "a4526818341a9887c56dc89832a171f1df448008",
   "installedSourceSha256": "27af15aeba586f3b11a80fdf5c281c65ddf0bdb046ad35bf5c5e1dce067e15e4",
   "files": {
@@ -92,7 +92,9 @@
     "renderer/openbot-browser.js": "61b4610ba66517674d27e31f9033dd52578af1a20a6387184c18ce6d8a46df64",
     "renderer/openbot-browser.css": "ba5b593e2ba2b62d96fd75e6eeff2e22c7695bee306d7a0578787d0bd7391aa9",
     "renderer/openbot-brand-motion.js": "9c6d032c130d993a64e5cf9eca45f62465a4bd0a63d73a3bb63eed2d4dfb903d",
-    "renderer/openbot-brand-motion.css": "67142f6165377568df013aa8d0e2560516d0e5f6f002e21fbaa2774348354089"
+    "renderer/openbot-brand-motion.css": "67142f6165377568df013aa8d0e2560516d0e5f6f002e21fbaa2774348354089",
+    "renderer/openbot-dark-theme.css": "082ef7e1cc30ae36410bd8bcba5a116ce62455046179f803dc56b7c9cf59b8e0",
+    "renderer/openbot-theme.js": "e50f559f7c33f73f0f0f49d7cd090df3baa7f22243cbb688e58646e44d78ee5a"
   },
   "inlineStyles": {
     "file": "renderer/index.html",

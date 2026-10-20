@@ -1882,3 +1882,12 @@ CURRENT继续到apps-compact/3b47a6e，最后窄合成28eaa83。只接其setting
 首轮实际 hide 时 DOM hidden=false/hasFocus=true，仍有眨眼，失败回执另存；补 native show/hide/minimize/restore 通知后同隔离源 Electron 重验通过：两黑点/零描边、自然轻眨 minScale .08、reduce停止、原生隐藏且标志仍在视口9秒零blink、显示恢复、0 renderer错误/HTTP，exit0/null并移除自有资料。独立代码复核接受，最终窄detector零finding，旧index三warning仅保留。
 
 UI守卫88文件/1inline、37项通过；原86项只有brand/icons两项改变，其余84/inline保持，静态导出逐字相同。实际运行摘要092b328900af1dde98a9c7e0f043e90b6cad3d5e824a7160c77d3f59951efebc；说明和机器回执见brand-blink.md、brand-blink-verification.json，外部证据native-mainline-evidence/20261020-brand-blink。0.10.11源码/预览交付，没有构建安装或发布；两个已安装App ASAR前后相同，无真实home/账号/模型/任务/生产操作。所有权交接后释放。
+
+
+## NEUTRAL-DARK：可选择的中性黑主题（2026-10-20）
+
+从CURRENT最新8aeda923干净原生主线建native-dark-theme/codex/dark-theme-native，开发前UI88/1inline守卫通过。Luna仅新增最终dark CSS及DESIGN说明，root仅主题偏好/main-preload只读与有限写入、设置行与绑定、基线/验收，explorer审逻辑，独立Luna终审像素。主题使用Electron nativeTheme驱动原有媒体查询，默认system；本机偏好独立原子持久化，不改变OS或Bot状态，不增Agent工具。修正亮蓝白字和停止红底对比，纯灰阶层次；不覆盖右栏结构/交互、Android/Hub或其他WIP。
+
+产品a34ca30；UI90/1inline保护7ab4b2baec18600837e565f53b407f3198fd7f8892ac55b0898fd4e627c6acda，原88保护项/inline逐字保持，37项guard通过，窄detector零finding。独立VM核非法/写前失败/rename后抛错/恢复warning/重启通过；写后异常核实际文件，避免错误回退。两轮源测试的等待失败原件保留，原因是Playwright默认light模拟覆盖nativeTheme；launch处移除工具模拟后，实际选择三主题、设置搜索、非法值拒绝、原生CSS切换、保存与重启恢复全部通过，无产品降级或放宽断言。
+
+最终源Electron7db17d9174194d536708e6c005bb5b467c8bd1341e642535343bc18f218219ba，0renderer错误/HTTP，两次exit0/null，自有资料移除。实际按钮/正文/次要文字对比分别约4.99/15.06/5.82，dark聊天/新建/全页设置/矩阵/980与light设置六图独立视觉接受。docs/appearance.md和机器回执、native-mainline-evidence/20261020-dark-theme完整留证。独立文件查看器/透明伙伴保留旧样式；不声称所有窗口已换皮。未打包安装或云/账号模型/生产/GitHub操作，两个现有App ASAR保持，最新CURRENT另记本源码候选。所有权交接后释放。
