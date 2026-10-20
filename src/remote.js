@@ -137,6 +137,7 @@ class NodeClient {
             status: res.status,
             ...(payload && /^[A-Z][A-Z0-9_]{0,79}$/.test(payload.code) ? { code: payload.code } : {}),
             ...(payload && payload.actionApplied === true ? { actionApplied: true, requiresObservation: true } : {}),
+            ...(['applied', 'not-applied', 'unknown'].includes(payload?.actionOutcome) ? { actionOutcome: payload.actionOutcome } : {}),
             ...(payload && payload.requiresObservation === true ? { requiresObservation: true } : {}),
             message: (payload && typeof payload.message === 'string' && payload.message) ? redact(payload.message, tokens) : ('节点返回 ' + res.status + (text ? '：' + redact(text, tokens).slice(0, 160) : ''))
           };

@@ -30,6 +30,38 @@
 
 上一已验收浏览器候选为 **OpenBot 0.10.11**（2026-10-20）：`work/native-browser-workbench` / `codex/browser-workbench-native`，产品 `a452681`、基线 `8c88d00`。从 Agent 设置主线核对并窄合至 `f6af6ba` 的运行与文档改动；并行市场、授权及开源里程碑分支未整树合并。首批实现同会话 DOM 工具、真实内置浏览器、云端附件闭环和同浏览器视觉兜底，完整 OS 桌面仍未开放。用法见[内置浏览器](browser-workbench.md)，完整[验收回执](browser-workbench-verification.json)。
 
+## 2026-10-20 — 云端桌面第二轮优化（源码交付）
+
+从9e94fd2继续，产品955d17a：断线清除输入依据、4/8/16秒只读恢复和隐藏暂停；作废断线前截图，防止先恢复状态再收到旧图时误恢复输入；导入后更新文件与持久反馈、忽略重复刷新；派发固定节点并保留入队提示；放大窗口键盘循环、失效禁用和画面边界。仅两处产品文件，沿用原权限/容器/依赖，CSS及其他87保护文件和inline保持。并行最新UI native-avatar-polish收尾时已前进到a9d6ae7、树干净，本轮完整保留、未合流。
+
+桌面89/89（含26状态回归）、浏览器75通过/1既有跳过、UI守卫39/39；真实Electron受控bridge工作台29、放大14分别通过，零console错误、exit0/null、PID退出。Luna接受最终截图，独立代码审阅发现的乱序截图问题先红后绿并复核通过；文件重复刷新与初期失败记录保留。此证据不替代云端实链、原生选择器或完整主App验收。
+
+最终desktop 4c0d3e7eb226ee099d7096c6b4fffafc68b6efbeb60da481350f667a3749e6c5/249；Node仍21b1d872b6a9974052b8b4a908b8efa0c001715016aafc3ca3b12b2700ba76e1/130。UI基线openbot-native-ui-20261020-cloud-desktop-refinement，88/1inline，来源955d17a；installedSourceSha256是批准前源码摘要，不是安装声明。仍为0.10.12源码补丁，没有新DMG、安装或生产升级。用法见[云端桌面](cloud-desktop.md)，本轮[机器回执](cloud-desktop-refinement-verification.json)，证据work/native-mainline-evidence/20261020-desktop-refinement。
+
+## 2026-10-20 — 云端桌面追加源码优化（未打包）
+
+基于桌面候选2cac8994，修复单击等待期被截图刷新取消、操作后截图等待下次轮询才显示、未知输入回执提示被新截图清除、无截图时无法关闭，以及丢启动回执且GUI退出后的残留会话清理。产品提交5cf2c86和a957801；沿用原通道、权限和精确会话/代次核对，无输入重放或新依赖。仅变更两个产品模块；其余87个保护文件、CSS和inline保持。并行英文/深色/角色UI native-dark-avatars/caffa542保持干净，尚未合流。
+
+最终桌面专项79/79、浏览器75通过/1既有跳过、UI守卫39/39；独立代码复核接受。隔离真实Electron DOM使用受控bridge与合成截图，18项交互通过、两种尺寸可读/可滚动、零console错误、正常exit0/null，Luna复核接受；此证据不替代实际云端、原生主App或打包验收。首次夹具失败与修前失败留存。
+
+最终desktop ba1b5716d3813ff9949d48b1e29001493f8891caeabc0db140c855264f90a4f3/249、Node 21b1d872b6a9974052b8b4a908b8efa0c001715016aafc3ca3b12b2700ba76e1/130。UI基线openbot-native-ui-20261020-cloud-desktop-polish，88保护/1inline，来源a957801；基线中的installedSourceSha256是批准前的源码摘要，不是安装声明。版本仍0.10.12，本轮未构建新DMG、替换已装App或升级生产Node，上一交付记录继续有效且不冒充已含补丁。用法见[云端桌面](cloud-desktop.md)，本轮[回执](cloud-desktop-polish-verification.json)，证据为work/native-mainline-evidence/20261020-desktop-polish。
+
+## 2026-10-20 — 云端完整 Linux 桌面第二批验收交付（0.10.12）
+
+基于浏览器主线169a180建立独立 `native-desktop-runtime` / `codex/desktop-runtime-native`。产品d11300b、UI基线a241923、打包输入85787b5。每Bot独立Linux sidecar容器、home和Unix socket；网页仍走内置浏览器，桌面需显式选择与独立授权。新增App云桌面卡片、放大查看、接管/交还、点击/双击/快捷键/UTF-8输入、编辑器/文件管理器/浏览器和受控工作目录导入导出。仅云端Linux，不含Mac宿主桌面；截图约2秒刷新。用法[云端桌面](cloud-desktop.md)，完整[验收回执](cloud-desktop-verification.json)。
+
+正式Node a6镜像7入口+7实链通过，24自有模型HTTP请求/22审批，双Bot隔离、真实编辑保存中英文、原生选择器点击Open、跨应用、关闭重开、租约失效均留证。动作账本needs-review；任务仍failed/DESKTOP_TASK_INCOMPLETE、completionStatus unknown，未把工具已执行冒充业务完成。源码与最终包各20云桌面UI，包内8原生浏览器/26工作区回归及Luna最终像素通过。完整npm核心986及附加组通过，最终桌面71/UI39；组间不相加。初始UI微任务重绑卡死、modal监听丢失、画面裁切、容器旧锁冲突均修正并保留失败证据。
+
+实际desktop `0ddf62d4b83dd396c9963ab81e474a4053f15dafbff307d2229e4f959c1e1c7c` /249，Node `3a76ea424de6309dda59f28f54c4a7bf71538ea866eee9907c895a0694b44782` /130。UI88/1inline保护b77c1db2…，继承86/inline完全保持。GUI复用已核a4镜像，a6正式Node镜像ID与runtime输入核对见回执。源码部署文档为验收后更新，包内cloud-resources文档保留构建时快照；二者运行输入均未改写。
+
+DMG `OpenBot-0.10.12-d11300b-arm64.dmg` SHA `3c1bf635e37619b55af7722d881cffda2b5482b4820fc213a9909a6f74161380`，ASAR `93f11231095041439cb585ea7ba6ad12eec79d19abc279ea821cc50ba05ba692`。release与独立只读挂载核249源码、620包/66977物理依赖及签名，正常detach；ad-hoc未公证。最终包desktop20启动路径由root真实exec记录关联到ASAR，UI回执自身未报告路径，边界明确留档。两份自有App已精确注销核无注册并可恢复回收；云验收容器与14722隧道清理，资料/镜像/原件保留。
+
+生产仍 `openbot-node:0.10.9-64f85f38f2ee`，容器ID/启动时间/健康保持；canonical 0.9.8 ASAR9923194f…前后相同，本批未安装、替换或退出它。未覆盖并行brand-blink、市场、授权、Android、Hub或右栏工作，后续按文件合流。仅配置已验组合的acceptanceVersion、实时探测及逐Bot授权齐备时显示可用，不代表生产已升级。证据为 `work/native-mainline-evidence/20261020-desktop-runtime`；无真实账号/付费模型/外部消息或公开发布。agent-browser和文档主题仍是独立后续事项。
+
+## 上一浏览器批次记录（历史）
+
+最新已验收浏览器候选为 **OpenBot 0.10.11**（2026-10-20）：`work/native-browser-workbench` / `codex/browser-workbench-native`，产品 `a452681`、基线 `8c88d00`。从 Agent 设置主线核对并窄合至 `f6af6ba` 的运行与文档改动；并行市场、授权及开源里程碑分支未整树合并。首批实现同会话 DOM 工具、真实内置浏览器、云端附件闭环和同浏览器视觉兜底，完整 OS 桌面仍未开放。用法见[内置浏览器](browser-workbench.md)，完整[验收回执](browser-workbench-verification.json)。
+
 桌面运行摘要 `a7ca2ac0ebf25e8b93b4e92be0f5459579783bd99f5d37a127cc23e53ae1104c` /240，Node `e7146a886642ef0935efbfec1be3bfcec36d7e8b5643c03cb8ff0866a69319b9` /127。UI 新增浏览器 JS/CSS 两项保护，86文件/1inline，原84文件与inline保持；UI守卫37通过。完整npm核心986及13附加组通过，导航窄回归75pass/1skip，组间交集不累加。源码与最终包均通过8项原生浏览器、26项UI和Luna像素复核；云a3实际10项闭环及额外3项后端检查（含真实iframe/对话框）全部通过。失败夹具与验证器兼容问题保留，修复仅改变有界等待或验证脚本，不重放输入。
 
 DMG `OpenBot-0.10.11-a452681-arm64.dmg`，SHA `cb8db19e270ef5f08631ac5b41a7c3001b9da84b264c6a495ed49c4defaef198`，ASAR `6894f55bf139099cbdcf71a8789d816afd3c8063a5899566609b2b0f42eca973`；完整release与独立只读挂载核240源码、620包/66977物理依赖及签名一致，挂载正常移除。ad-hoc本地候选、未公证、未安装；两份自有App确认无注册后可恢复回收。现场canonical已有其他流程0.9.8（ASAR9923194f…），本任务未替换/退出它。生产Node保持0.10.9旧镜像，本线程仅运行并清理隔离验收容器，没有部署生产、在线站或GitHub。
