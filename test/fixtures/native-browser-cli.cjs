@@ -66,13 +66,18 @@ async function run() {
   const settings = argv.flatMap((value, index) => value === '-c' ? [argv[index + 1]] : []);
   const assignment = settings.find(value => value?.startsWith('mcp_servers.openbot_browser='));
   const bound = input.includes('[WORKSPACE_BOUND]');
-  mode = (bound ? 'bound_' : '') + (input.includes('[BRIDGE_PLAIN]') ? 'plain' : input.includes('[BRIDGE_STOP]') ? 'stop' : input.includes('[BRIDGE_REVOKE]') ? 'revoke' : 'success');
+  // composePrompt intentionally includes earlier turns. The deterministic
+  // fixture follows only the last explicit test request, just as the CLI is
+  // instructed to answer the last user message.
+  const marker = [...input.matchAll(/\[BRIDGE_(PLAIN|STOP|REVOKE|SUCCESS)\]/g)].at(-1)?.[1];
+  assert(marker, 'missing current user fixture request');
+  mode = (bound ? 'bound_' : '') + marker.toLowerCase();
   const modelIndex = argv.findIndex(value => value === '-m' || value === '--model');
   const model = modelIndex >= 0 ? argv[modelIndex + 1] : '';
   const reasoning = settings.find(value => value.startsWith('model_reasoning_effort=')) || '';
   if (bound) { assert.equal(model, 'owned-browser-model'); assert.equal(reasoning, 'model_reasoning_effort="high"'); }
   const context = { mode, cwd: process.cwd(), model, reasoning, codexHome: process.env.CODEX_HOME, executable: process.argv[1] };
-  if (input.includes('[BRIDGE_PLAIN]')) {
+  if (marker === 'PLAIN') {
     assert(!argv.some(value => value.startsWith('mcp_servers.')), 'ordinary chat unexpectedly received browser tools');
     log({ event: 'exec-start', ...context, hasBridge: false });
     console.log(JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: (bound ? 'OWNED_BOUND_PLAIN_FIXTURE' : 'OWNED_PLAIN_FIXTURE') + ': no injected browser tools.' } }));

@@ -434,7 +434,12 @@ async function closeElectron() {
     assert.equal(pending.name, 'browser_click');
     await capture('17-bound-revocation-awaiting-input');
     await revealInspector(page, '#btn-del'); await page.locator('#btn-del').click();
-    await page.locator('#del-yes').click();
+    // Confirm with the normal keyboard focus order. A full inspector refresh
+    // can replace this short-lived confirmation while pointer auto-scroll is
+    // waiting for stability; no forced click or DOM mutation is used here.
+    await page.keyboard.press('Tab');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'del-yes');
+    await page.keyboard.press('Enter');
     await until(async () => !(await state()).bots.some(bot => bot.id === boundId), 'fixture bound Bot deleted via UI');
     const lateApproval = await page.evaluate(id => window.grokbot.toolApprove({ id, allow: true }), pending.id);
     await bridgeCleanup();
