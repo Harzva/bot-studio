@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<!-- 查看窗口自己的 CSP：脚本只认本文件，内容一律经 openbot-view: 协议供给 -->
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src openbot-view: data:; media-src openbot-view:; frame-src openbot-view:; connect-src openbot-view:; font-src 'self'">
+<title>文件查看</title>
+<link rel="stylesheet" href="file-viewer.css">
+</head>
+<body>
+<header id="fv-head">
+  <span id="fv-icon" class="fv-icon" aria-hidden="true"></span>
+  <div class="fv-title-wrap">
+    <div id="fv-name" class="fv-name">文件查看</div>
+    <div id="fv-meta" class="fv-meta"></div>
+  </div>
+  <div class="fv-actions">
+    <button id="fv-toggle" class="fv-btn" hidden></button>
+    <button id="fv-reveal" class="fv-btn" disabled>在文件夹中显示</button>
+    <button id="fv-system" class="fv-btn" disabled>用系统应用打开</button>
+  </div>
+</header>
+<main id="fv-body">
+  <div id="fv-empty" class="fv-placeholder">从 OpenBot 的空间或对话里选择一个文件开始查看。</div>
+</main>
+<div id="fv-foot" class="fv-foot" hidden></div>
+<script src="openbot-markdown.js"></script>
+<script src="file-viewer.js"></script>
+</body>
+</html>

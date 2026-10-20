@@ -1,6 +1,6 @@
 # 浏览器 Computer Use
 
-OpenBot 0.9.1 提供每个 Bot 独立的 **Chromium 浏览器工作屏幕**，支持本机 Mac 与显式连接的自建 Linux Node。当前没有完整操作系统桌面、任意桌面应用或虚拟机控制接口。
+OpenBot提供每个 Bot 独立的 **Chromium 浏览器工作屏幕**，支持本机 Mac 与显式连接的自建 Linux Node。当前没有完整操作系统桌面、任意桌面应用或虚拟机控制接口。
 
 ## 开始一项浏览器任务
 
@@ -84,12 +84,3 @@ npm run test:observation
 这些命令需要本机 Electron 运行环境；未指定 `OPENBOT_E2E_APP` 时验证源码，不能替代最终包。实现入口可查仓库 `src/screen.js`、`src/tools.js`、`src/action-ledger.js` 与 `node/execution.js`。
 
 下一步见[自建 Linux Node](/deployment/self-host)、[节点 API](/reference/node-api)与[架构](/concepts/architecture)。
-
-
-## 云节点的浏览器资源
-
-云节点开发分支默认允许两个活跃浏览器。多个 Bot 的身份与资料可以保留，只有被调度到的任务才占用执行名额；运行任务、待完成屏幕操作和人工接管屏幕不会被空闲策略回收。等待任务在获得名额前不调用模型。
-
-空闲浏览器默认五分钟后可关闭，资料目录保留。人工接管屏幕需要明确交还才释放保护；控制连接租约失效时，已有屏幕转为待接管，不保证离线时自动回收。
-
-持久 Cookie 和 localStorage 仅在网站允许且未过期时恢复。会话 Cookie、sessionStorage、内存状态和未保存表单不保证保留。浏览器异常退出会中断关联任务，继续前应核查外部副作用。

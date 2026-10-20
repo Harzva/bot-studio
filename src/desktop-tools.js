@@ -55,6 +55,7 @@ class DesktopTools {
   async dispatch(req, ctx = {}, delegatorId) {
     check(ctx.signal);
     const bot = this.bot(req.botId);
+    require('./agent-workspace-binding').assertWorkspaceDispatch(bot, req);
     // Only the executing dependency supplies this identity, never tool input.
     const delegator = delegatorId === undefined ? null : this.bot(delegatorId);
     if (delegator && !effectiveBotPermissions(this.getState(), delegator.id).manageBots) fail('只有当前主 Bot 可以派发组织任务', 'SCOPE_DENIED');
@@ -146,6 +147,7 @@ class DesktopTools {
       if (self.executionHost) self.executionHost.requireCapability('browser-screen', executionTarget(ctx));
       const observed = observations.get(id);
       return { actor: 'agent', signal: ctx && ctx.signal,
+        trackDependency: ctx && ctx.trackDependency,
         holderId: ctx && ctx.runId,
         onWaiting: waiting => {
           try { if (typeof options.onResourceWaiting === 'function') options.onResourceWaiting(id, waiting, ctx); } catch (_) {}
@@ -183,7 +185,7 @@ class DesktopTools {
         }
         const parent = self.bot(runnerId);
         const bot = { id: 'bot_' + crypto.randomBytes(8).toString('hex'), name: String(req.name).slice(0, 24), persona: String(req.persona || ''),
-          model: req.model || parent.model || '', providerId: parent.providerId || '', harness: parent.harness || '', temperature: 0.7, agent,
+          model: req.model || parent.model || '', providerId: parent.providerId || '', harness: '', temperature: 0.7, agent,
           toolsEnabled: req.toolsEnabled === true, containerEnabled: req.containerEnabled === true, permissionRevision: 0,
           color: '#7aa2f7', avatar: 'pal-peek', messages: [], files: [], skills: [],
           memory: { profile: '', journal: [] }, summary: { text: '', upTo: 0 }, channels: {} };
@@ -232,9 +234,27 @@ class DesktopTools {
       removeBot: async (id, ctx) => {
         admin(); self.bot(id);
         if (id === runnerId || id === self.getState().primaryBotId) fail('请先显式更换主 Bot，再删除旧主 Bot');
+        const assertRemovalCompatible = () => {
+          if (self.assertStateCompatibility === undefined) return;
+          if (typeof self.assertStateCompatibility !== 'function') fail('删除前配置检查无效', 'BAD_EXECUTION_GUARD');
+          const state = self.getState();
+          const checked = self.assertStateCompatibility({ ...state, bots: state.bots.filter(bot => bot.id !== id) });
+          if (checked && typeof checked.then === 'function') {
+            // This boundary must complete before any effects. Consume a bad
+            // asynchronous guard's rejection without allowing deletion to run.
+            Promise.resolve(checked).catch(() => {});
+            fail('删除前配置检查必须同步', 'BAD_EXECUTION_GUARD');
+          }
+        };
+        assertRemovalCompatible();
         for (const task of self.board.list(id)) if (['queued', 'running'].includes(task.status)) self.board.cancel(task.id);
-        unwrap(await self.hub.unbind(id)); check(ctx && ctx.signal); admin(); self.screens.close(id);
-        self.getState().bots = self.getState().bots.filter(b => b.id !== id); self.save();
+        unwrap(await self.hub.unbind(id)); check(ctx && ctx.signal); admin();
+        assertRemovalCompatible();
+        self.screens.close(id);
+        const state = self.getState(), previousBots = state.bots;
+        state.bots = state.bots.filter(b => b.id !== id);
+        try { self.save(); }
+        catch (error) { state.bots = previousBots; throw error; }
         return { ok: true, botId: id, filesRetained: true };
       },
       getPrimary: () => self.getState().primaryBotId,
@@ -311,6 +331,12 @@ class DesktopTools {
         const safeName = pathName(saved.path);
         const file = { id: 'f_tool_' + crypto.randomBytes(6).toString('hex'), name: safeName, content: String(content), size: String(content).length, ts: Date.now() };
         bot.files = (bot.files || []).filter(f => f.name !== safeName); bot.files.push(file); self.save(); return { ok: true, name: safeName, bytes: saved.bytes };
+      },
+      // 文件呈现：只推卡片给用户，不返回内容。路径校验在注入的实现里（file-viewer）。
+      presentFile: (id, name) => {
+        scoped(id);
+        if (typeof self.presentFile !== 'function') fail('这条执行线不支持把文件呈现给用户', 'UNSUPPORTED');
+        return self.presentFile(id, name);
       }
     };
     return options.selfOnly ? Object.fromEntries(['screenOpen', 'screenCapture', 'screenAct'].map(key => [key, deps[key]])) : deps;

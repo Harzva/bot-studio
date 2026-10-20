@@ -10,26 +10,63 @@ const SHA = /^[a-f0-9]{64}$/;
 const COMMIT = /^[a-f0-9]{40}$/;
 const LIMIT = 8 * 1024 * 1024;
 const APPROVED = Object.freeze({
-  id: 'openbot-native-ui-20261019-history-motion',
-  uiSourceCommit: '262fc8b58a3f9e5e1f6f526a6f0155fa32d9c439',
-  kernelSourceCommit: 'b421d7fe951be878a0dc5c36244b0ede1b35930d',
-  installedSourceSha256: 'a0d26c180d91c752946ea5573174062c2c1a180bf8acc5c65a4e73bb96beb69b'
+  "id": "openbot-native-ui-20261020-workspace-profiles-apps",
+  "uiSourceCommit": "28eaa83a5712a1fc242a5f90512907cf76b9b954",
+  "kernelSourceCommit": "28eaa83a5712a1fc242a5f90512907cf76b9b954",
+  "installedSourceSha256": "d39e5222dcb665d97a6c65bcb2e4c03d0c7070f16a05852164198ebafe8977b6"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
 const FILES = Object.freeze([
-  'src/board-layout.js',
+  'src/board-layout.js', 'src/bot-scope.js',
+  'renderer/openbot-agent-workspace.js', 'renderer/openbot-agent-workspace.css',
+  'renderer/openbot-org-workspaces.js', 'renderer/openbot-org-workspaces.css',
+  'renderer/openbot-bot-dashboard.js', 'renderer/openbot-bot-dashboard.css',
+  'renderer/openbot-meetings.js', 'renderer/openbot-meetings.css',
+  'renderer/phone-connect.html',
+  'renderer/org-chart-model.js', 'renderer/openbot-org-chart.js', 'renderer/openbot-org-chart.css',
   'renderer/assets/openbot-icon.png', 'renderer/assets/openbot-icon.svg',
   'renderer/assets/openbot-mark-ink.svg', 'renderer/assets/openbot-mark-white.svg',
   'renderer/assets/openbot-mark.png', 'renderer/assets/openbot-mark.svg',
   'renderer/delegation-graph-view.js', 'renderer/desktop-pet.css', 'renderer/desktop-pet.html', 'renderer/desktop-pet.js',
+  'renderer/file-viewer.css', 'renderer/file-viewer.html', 'renderer/file-viewer.js',
   'renderer/openbot-avatars.css', 'renderer/openbot-avatars.js', 'renderer/openbot-board.css', 'renderer/openbot-board.js',
   'renderer/openbot-brain-view.js', 'renderer/openbot-brain.js', 'renderer/openbot-brand.js', 'renderer/openbot-canvas.js',
   'renderer/openbot-characters.js', 'renderer/openbot-chat-layout.css', 'renderer/openbot-chat-layout.js',
   'renderer/openbot-cloud.css', 'renderer/openbot-cloud.js', 'renderer/openbot-companion.css', 'renderer/openbot-companion.js',
-  'renderer/openbot-dialogs.js', 'renderer/openbot-icons.js', 'renderer/openbot-inspector.js', 'renderer/openbot-macos.css',
+  'renderer/openbot-dialogs.js', 'renderer/openbot-file-cards.css', 'renderer/openbot-icons.js', 'renderer/openbot-inspector.js',
+  'renderer/openbot-macos.css', 'renderer/openbot-markdown.js',
   'renderer/openbot-office.css', 'renderer/openbot-presence.js', 'renderer/openbot-produce-characters.js',
-  'renderer/openbot-quiet-ui.css', 'renderer/openbot-settings.css'
+  'renderer/openbot-quiet-ui.css', 'renderer/openbot-settings.css',
+  'renderer/openbot-app-catalog.js', 'renderer/openbot-history-media.js',
+  'renderer/openbot-interactions.js', 'renderer/openbot-interactions.css',
+  'renderer/assets/app-logos/aliyundrive.png',
+  'renderer/assets/app-logos/baidu-netdisk.png',
+  'renderer/assets/app-logos/quark-drive.png',
+  'renderer/assets/app-logos/telegram.svg',
+  'renderer/assets/app-logos/weixin.svg',
+  'renderer/assets/app-logos/feishu.png',
+  'renderer/assets/app-logos/dingtalk.svg',
+  'renderer/assets/app-logos/qq.svg',
+  'renderer/assets/app-logos/slack.svg',
+  'renderer/assets/app-logos/discord.svg',
+  'renderer/assets/app-logos/teams.svg',
+  'renderer/assets/app-logos/notion.svg',
+  'renderer/assets/app-logos/obsidian.svg',
+  'renderer/assets/app-logos/github.svg',
+  'renderer/assets/app-logos/gitlab.svg',
+  'renderer/assets/app-logos/google-drive.svg',
+  'renderer/assets/app-logos/gmail.svg',
+  'renderer/assets/app-logos/google-calendar.svg',
+  'renderer/assets/app-logos/outlook.svg',
+  'renderer/assets/app-logos/onedrive.svg',
+  'renderer/assets/app-logos/microsoft-365.svg',
+  'renderer/assets/app-logos/todoist.svg',
+  'renderer/assets/app-logos/dropbox.svg',
+  'renderer/assets/app-logos/zoom.svg',
+  'renderer/assets/app-logos/linear.svg',
+  'renderer/assets/app-logos/jira.svg',
+  'renderer/assets/app-logos/figma.svg'
 ]);
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const plain = value => value && typeof value === 'object' && !Array.isArray(value);

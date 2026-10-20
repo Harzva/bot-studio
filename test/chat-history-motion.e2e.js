@@ -16,6 +16,9 @@ const data = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-history-motion-data-
 const out = process.env.OPENBOT_HISTORY_MOTION_EVIDENCE || fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-history-motion-evidence-'));
 const primaryId = 'motion_primary', otherId = 'motion_other';
 const checks = [], errors = [], requests = [], screenshots = [], probes = [], geometries = [], pointerLog = [];
+// Match production intent/dismissal budgets. A slow test driver must be
+// recorded as an invalid stimulus, never mislabeled a product pass or failure.
+const PREVIEW_INTENT_MS = 70, PREVIEW_EXIT_MS = 80, MAX_POINTER_TRIALS = 3;
 let app, page, failure, identity, failureState;
 fs.mkdirSync(out, { recursive: true });
 
@@ -113,6 +116,10 @@ async function outside() {
   const bounds = await page.locator('#chat-input').boundingBox();
   await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
 }
+async function outsidePoint() {
+  const bounds = await page.locator('#chat-input').boundingBox();
+  return { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
+}
 async function closePreview() {
   await outside();
   await page.locator('#chat-input').focus();
@@ -128,7 +135,14 @@ async function waitPreview(index, prefix = '主脑') {
 async function startProbe(name) {
   await page.evaluate(name => {
     const element = document.querySelector('#chat-history-preview');
-    const probe = { name, events: [], samples: [], running: true };
+    const rail = document.querySelector('#chat-history-rail');
+    const probe = { name, events: [], inputs: [], samples: [], running: true };
+    probe.input = event => probe.inputs.push({ type: event.type, time: performance.now(),
+      eventTime: event.timeStamp, trusted: event.isTrusted, x: event.clientX, y: event.clientY,
+      insideRail: rail.contains(event.target), index: event.target.closest('.chat-history-rail-item')?.dataset.questionIndex || null });
+    // Observe browser-delivered real input only; do not synthesize product events.
+    window.addEventListener('pointermove', probe.input, true);
+    rail.addEventListener('pointerleave', probe.input);
     const sample = () => {
       const style = getComputedStyle(element);
       probe.samples.push({ time: performance.now(), hidden: element.hidden, opacity: Number(style.opacity),
@@ -154,7 +168,9 @@ async function stopProbe() {
     probe.running = false;
     cancelAnimationFrame(probe.frame);
     probe.observer.disconnect();
-    const result = { name: probe.name, events: probe.events, samples: probe.samples };
+    window.removeEventListener('pointermove', probe.input, true);
+    document.querySelector('#chat-history-rail').removeEventListener('pointerleave', probe.input);
+    const result = { name: probe.name, events: probe.events, inputs: probe.inputs, samples: probe.samples };
     delete window.__historyMotionProbe;
     return result;
   });
@@ -163,6 +179,20 @@ async function stopProbe() {
 }
 const stayedVisible = probe => probe.events.length === 0 && probe.samples.length > 1 &&
   probe.samples.every(sample => !sample.hidden && sample.opacity > .08);
+function pointerTiming(probe, kind, index) {
+  const start = probe.inputs.find(input => kind === 'quick-pass'
+    ? input.type === 'pointermove' && input.insideRail && input.index === String(index)
+    : input.type === 'pointerleave');
+  const end = start && probe.inputs.find(input => input.time >= start.time && (kind === 'quick-pass'
+    ? input.type === 'pointermove' && !input.insideRail
+    : input.type === 'pointermove' && input.insideRail && input.index === String(index)));
+  const limitMs = kind === 'quick-pass' ? PREVIEW_INTENT_MS : PREVIEW_EXIT_MS;
+  const elapsedMs = start && end ? end.time - start.time : null;
+  return { kind, limitMs, elapsedMs, valid: !!(start?.trusted && end?.trusted &&
+    Number.isFinite(elapsedMs) && elapsedMs >= 0 && elapsedMs < limitMs),
+    reason: !start || !end ? 'Missing real browser pointer transitions' :
+      !start.trusted || !end.trusted ? 'Untrusted input' : elapsedMs >= limitMs ? 'Driver exceeded production timing budget' : null };
+}
 async function noLatePreview(label) {
   await until(() => preview().isHidden(), label + ' closes the current preview');
   await startProbe(label);
@@ -172,7 +202,7 @@ async function noLatePreview(label) {
     await rail().locator('[aria-describedby="chat-history-preview"]').count() === 0;
 }
 async function selectBot(id) {
-  const button = page.locator('#header-bot-switcher .header-bot-option[data-bot-id="' + id + '"]');
+  const button = page.locator('#bot-list .bot-item[data-id="' + id + '"] .bot-select');
   await button.focus();
   await page.keyboard.press('Enter');
   await until(() => saved().activeId === id, 'Bot selected: ' + id);
@@ -238,17 +268,22 @@ async function run() {
   check('A 120-question history starts with no preview and keeps all original messages, memory and permissions',
     await preview().isHidden() && await page.locator('#chat-history-list .chat-history-item').count() === 120 && intact());
 
-  await closePreview();
-  const transit = await center(a);
-  await startProbe('quick pass');
-  const transitStart = Date.now();
-  await page.mouse.move(transit.x, transit.y);
-  await outside();
-  const transitElapsed = Date.now() - transitStart;
-  await pause(360);
-  const passed = await stopProbe();
+  let passed;
+  for (let trial = 1; trial <= MAX_POINTER_TRIALS; trial++) {
+    await closePreview();
+    const transit = await center(a), exit = await outsidePoint();
+    await startProbe('quick pass trial ' + trial);
+    // No locator, layout or scrolling RPC is allowed between the two moves.
+    await page.mouse.move(transit.x, transit.y);
+    await page.mouse.move(exit.x, exit.y);
+    await pause(360);
+    const probe = await stopProbe();
+    probe.stimulus = pointerTiming(probe, 'quick-pass', a);
+    if (probe.stimulus.valid) { passed = probe; break; }
+  }
+  assert.ok(passed, 'No valid real pointer pass below ' + PREVIEW_INTENT_MS + 'ms within ' + MAX_POINTER_TRIALS + ' trials; inspect all recorded stimuli');
   check('A quick pointer pass does not flash a preview or leave a delayed tooltip',
-    passed.samples.every(sample => sample.hidden) && passed.events.length === 0 && await preview().isHidden(), { transitElapsed });
+    passed.samples.every(sample => sample.hidden) && passed.events.length === 0 && await preview().isHidden(), passed);
 
   const fastPoints = await Promise.all([a, b, c, d].map(center));
   for (const [index, p] of fastPoints.entries()) {
@@ -265,13 +300,22 @@ async function run() {
     await tick(d).getAttribute('aria-describedby') === 'chat-history-preview' &&
     await rail().locator('[aria-describedby="chat-history-preview"]').count() === 1);
 
-  await startProbe('interrupt leave and reenter');
-  await outside();
-  await pause(18);
-  await point(b);
-  await waitPreview(b);
-  const interrupted = await stopProbe();
-  check('Reentering during pointer exit interrupts dismissal without hiding and reopening the preview', stayedVisible(interrupted), interrupted.events);
+  let interrupted;
+  for (let trial = 1; trial <= MAX_POINTER_TRIALS; trial++) {
+    await point(d);
+    await waitPreview(d);
+    const exit = await outsidePoint(), reentry = await center(b);
+    await startProbe('interrupt leave and reenter trial ' + trial);
+    await page.mouse.move(exit.x, exit.y);
+    await pause(18);
+    await page.mouse.move(reentry.x, reentry.y);
+    await waitPreview(b);
+    const probe = await stopProbe();
+    probe.stimulus = pointerTiming(probe, 'reentry', b);
+    if (probe.stimulus.valid) { interrupted = probe; break; }
+  }
+  assert.ok(interrupted, 'No valid real pointer reentry below ' + PREVIEW_EXIT_MS + 'ms within ' + MAX_POINTER_TRIALS + ' trials; inspect all recorded stimuli');
+  check('Reentering during pointer exit interrupts dismissal without hiding and reopening the preview', stayedVisible(interrupted), interrupted);
   await outside();
   check('A completed pointer exit dismisses the preview and does not revive its last target', await noLatePreview('completed pointer exit'));
 
@@ -315,7 +359,7 @@ async function run() {
   assert.equal(intact(), true, 'restore only the explicit owned snapshot text fixture');
 
   await closePreview();
-  await page.locator('#header-bot-switcher .header-bot-option[data-bot-id="' + otherId + '"]').focus();
+  await page.locator('#bot-list .bot-item[data-id="' + otherId + '"] .bot-select').focus();
   await point(c);
   await page.keyboard.press('Enter');
   await until(() => saved().activeId === otherId, 'pending hover switches Bot');
@@ -431,7 +475,7 @@ async function run() {
       environment: 'Real isolated Electron/DOM/preload/main/disk; owned 120+14-question histories and explicit native snapshot text update/restore; no models, accounts or channel credentials',
       identity, temporaryProfileRemoved: !fs.existsSync(data), passed: checks.length, failed: failure ? 1 : 0,
       checks, errors, requests, probes, geometries, pointerLog, screenshots,
-      limitation: 'Bounded behavior, geometry and reduced-motion checks; no exact-millisecond timing or packet-capture claim. CX Luna owns visual acceptance.' };
+      limitation: 'Bounded behavior, geometry and reduced-motion checks. Critical pointer stimuli use real browser input timestamps and at most three recorded attempts; driver events outside production timing budgets are invalid, never counted as product passes. No packet-capture claim. CX Luna owns visual acceptance.' };
     if (failure) { receipt.failure = failure.message; receipt.failureState = failureState; }
     fs.writeFileSync(path.join(out, 'chat-history-motion-verification.json'), JSON.stringify(receipt, null, 2) + '\n');
     console.log(checks.length + (failure ? ' checks passed before failure' : '/' + checks.length + ' passed'));

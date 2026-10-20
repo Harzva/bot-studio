@@ -1,13 +1,21 @@
 #!/usr/bin/env node
-// Read-only connection guidance. No account credentials, trust changes or model calls.
+// Connection guidance reads the profile without account/trust changes or model
+// calls. Only an explicit --qr-out creates a new local presentation file.
 import fs from 'node:fs';
 import path from 'node:path';
 import net from 'node:net';
 import { pathToFileURL } from 'node:url';
 import { createPreviewApi } from './preview-verification-api.mjs';
+import connectionQr from '../src/preview-connection-qr.js';
 
 const messages = {
-  OPTIONS_INVALID: '用法：--home PRIVATE_PREVIEW_HOME [--ca PUBLIC_CA_FILE] [--json]',
+  OPTIONS_INVALID: '用法：--home PRIVATE_PREVIEW_HOME [--ca PUBLIC_CA_FILE] [--json] [--qr-out /ABSOLUTE/phone-connect.html]',
+  QR_URL_INVALID: '连接地址不适合生成手机扫码入口，请先完成连接检查。',
+  QR_UNAVAILABLE: 'USB 回环地址不能作为同 Wi-Fi 扫码入口，请改用 Mac 的 HTTPS 局域网地址。',
+  QR_GENERATION_FAILED: '无法生成本地二维码，请使用连接检查提供的地址。',
+  QR_TEMPLATE_INVALID: '本地扫码页面模板不可用，请核对当前源码。',
+  QR_OUTPUT_INVALID: '二维码页面需要现有目录中的绝对 .html 文件路径。',
+  QR_OUTPUT_EXISTS: '二维码页面文件已存在，请选择另一个文件名；不会覆盖原文件。',
   RECEIPT_INVALID: '预览记录无效或不是当前用户的独立私有资料，请检查开发启动流程。',
   PREVIEW_RESTART_REQUIRED: '这是旧版预览记录，请用当前开发启动器重启同一资料后再检查。',
   ORIGIN_INVALID: '连接地址必须是明确的预览 IPv4；远程 HTTP、泛监听和带凭据地址不受支持。',
@@ -21,6 +29,15 @@ const messages = {
 const fail = code => { throw Object.assign(new Error(messages[code]), { code }); };
 const fingerprint = value => typeof value === 'string' && /^(?:[0-9a-f]{64}|(?:[0-9a-f]{2}:){31}[0-9a-f]{2})$/i.test(value);
 const validDate = value => typeof value === 'string' && Number.isFinite(Date.parse(value));
+const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const identifier = value => typeof value === 'string' && value.trim().length > 0 && value.length <= 200 && !/[\u0000-\u001f\u007f]/.test(value);
+function expectedSessionResponse(response, origin) {
+  const body = response.body;
+  if (!record(body)) return false;
+  if (response.status === 401) return body.ok === false && body.code === 'HUB_UNAUTHORIZED';
+  return response.status === 200 && body.ok === true && identifier(body.hubId) && body.issuer === origin &&
+    record(body.user) && identifier(body.user.id) && identifier(body.deviceId);
+}
 function readReceipt(home) {
   let fd;
   try {
@@ -68,9 +85,10 @@ export async function inspectPreviewConnection({ home, caFile } = {}) {
   let response;
   try { response = await api.request('/api/hub/me'); }
   catch (error) {
+    if (error instanceof SyntaxError || error.message === 'Hub returned invalid JSON') fail('HUB_RESPONSE_UNEXPECTED');
     fail(/CERT|VERIFY|SELF_SIGNED|ISSUER|TLS|SSL/.test(error.code || '') ? 'TLS_VERIFICATION_FAILED' : 'HUB_UNREACHABLE');
   }
-  if (![200, 401].includes(response.status)) fail('HUB_RESPONSE_UNEXPECTED');
+  if (!expectedSessionResponse(response, api.origin)) fail('HUB_RESPONSE_UNEXPECTED');
   const secure = url.protocol === 'https:';
   return { ok: true, url: api.origin, transport: secure ? 'HTTPS' : 'USB-loopback-HTTP', reachable: true,
     httpStatus: response.status, pairingRequired: response.status === 401, usbRequired: url.hostname === '127.0.0.1',
@@ -91,6 +109,7 @@ export function formatConnectionGuide(value) {
     'CA 主题：' + value.tls.caSubject, 'CA SHA-256 前16位：' + value.tls.shortCaFingerprint,
     '服务证书有效至：' + value.tls.validTo, 'CA 有效至：' + value.tls.caValidTo, value.caSettings);
   if (value.usbRequired) lines.push('这是 USB 回环入口，需要 ADB reverse；不能用这个地址宣称同 Wi-Fi 连接。');
+  else lines.push('手机与 Mac 需处于可互通的同一局域网，Mac 可以连接网线；访客 Wi-Fi、校园网可能阻止互访。');
   lines.push(value.pairingRequired ? '当前需要配对：打开手机高级设置，发起配对，再由已有授权设备批准。' : '连接检查有效；请在手机高级设置确认自己的设备授权。',
     '本检查不安装系统信任，不证明手机已信任 CA 或已通过 Wi-Fi 验收。');
   return lines.join('\n');
@@ -100,11 +119,18 @@ async function main() {
   try {
     for (let i = 0; i < args.length; i++) {
       if (args[i] === '--json' && !json) { json = true; continue; }
-      if (!['--home', '--ca'].includes(args[i]) || !args[i + 1] || args[i + 1].startsWith('--') || Object.hasOwn(options, args[i].slice(2))) fail('OPTIONS_INVALID');
+      if (!['--home', '--ca', '--qr-out'].includes(args[i]) || !args[i + 1] || args[i + 1].startsWith('--') || Object.hasOwn(options, args[i].slice(2))) fail('OPTIONS_INVALID');
       options[args[i].slice(2)] = args[++i];
     }
     const value = await inspectPreviewConnection({ home: options.home, caFile: options.ca });
-    console.log(json ? JSON.stringify(value) : formatConnectionGuide(value));
+    const qrFile = options['qr-out'] ? connectionQr.writeConnectionQrPage(value, options['qr-out']) : null;
+    if (json) console.log(JSON.stringify(qrFile ? { ...value, qrFile } : value));
+    else {
+      let guide = formatConnectionGuide(value);
+      if (connectionQr.connectionQrAvailable(value)) guide += '\n\n手机相机扫码打开连接页：\n' + connectionQr.createConnectionQr(value).terminal;
+      if (qrFile) guide += '\n二维码页面：' + pathToFileURL(qrFile).href;
+      console.log(guide);
+    }
   } catch (error) {
     const code = messages[error.code] ? error.code : 'HUB_UNREACHABLE';
     const value = { ok: false, code, message: messages[code] };

@@ -11,7 +11,8 @@ const { Config } = require('../src/config');
 const { fingerprint } = require('../scripts/build-manifest');
 const exec = promisify(execFile);
 const root = path.resolve(__dirname, '..'), pkg = require('../package.json');
-const privateDir = '/Users/mac/Library/Application Support/OpenBot-wave-testing';
+const privateDir = process.env.OPENBOT_CLOUD_LIFECYCLE_PRIVATE_DIR;
+assert(typeof privateDir === 'string' && path.isAbsolute(privateDir), 'Set OPENBOT_CLOUD_LIFECYCLE_PRIVATE_DIR to a dedicated private acceptance directory');
 const selected = process.env.OPENBOT_E2E_APP && path.resolve(process.env.OPENBOT_E2E_APP);
 const executable = selected && (selected.endsWith('.app') ? path.join(selected, 'Contents/MacOS/OpenBot') : selected);
 const output = path.resolve(process.env.OPENBOT_E2E_OUT || path.join(root, '../0.9.1/verification/cloud-lifecycle'));
@@ -20,7 +21,7 @@ const desktopDir = path.join(owned, 'desktop'), run = crypto.randomBytes(9).toSt
 const ids = { brain: 'wave_brain', alpha: 'wave_scout', beta: 'wave_verify' };
 const nodeUrl = 'http://127.0.0.1:15718', fixtureUrl = 'http://127.0.0.1:15720';
 const remoteNodePort = String(process.env.OPENBOT_CLOUD_LIFECYCLE_REMOTE_PORT || '4718');
-const sshTarget=process.env.OPENBOT_CLOUD_LIFECYCLE_SSH_TARGET||'wave-aliyun';
+const sshTarget=process.env.OPENBOT_CLOUD_LIFECYCLE_SSH_TARGET;
 const isolatedVM=sshTarget==='openbot-092-ubuntu-test';
 assert(sshTarget==='wave-aliyun'||isolatedVM,'Only previously configured acceptance targets are allowed');
 let fixtureRemoteHost='127.0.0.1';

@@ -13,6 +13,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { readJson, writeJson, validBotId } = require('./persistence');
 const { normalize: normalizeBoardCanvas } = require('./board-layout');
+const botScope = require('./bot-scope');
 
 const VERSION = 3;
 
@@ -43,12 +44,17 @@ class Store {
       const payload = {
         version: VERSION,
         savedAt: Date.now(),
-        bots: state.bots,
+        agentWorkspaceRevision: Number.isSafeInteger(state.agentWorkspaceRevision) && state.agentWorkspaceRevision >= 0 ? state.agentWorkspaceRevision : 0,
+        bots: state.bots.map(bot => bot && Object.hasOwn(bot, 'tags') ? { ...bot, tags: botScope.normalizeTags(bot.tags) } : bot),
         activeId: state.activeId || null,
         primaryBotId: state.bots.some(b => b.id === state.primaryBotId) ? state.primaryBotId : (state.bots[0] && state.bots[0].id) || null,
-        orgMinimal: state.orgMinimal === true,
+        botMode: botScope.mode(state),
+        activeSpaceId: validBotId(state.activeSpaceId) ? state.activeSpaceId : '',
+        orgMinimal: botScope.mode(state) === 'jarvis',
         orgPreviousActiveId: state.bots.some(bot => bot.id === state.orgPreviousActiveId) ? state.orgPreviousActiveId : null,
+        hiddenBotIds: botScope.normalizeHiddenBotIds(state),
         showProgress: state.showProgress !== false,
+        showBotInteractions: state.showBotInteractions !== false,
         showToolDetails: state.showToolDetails === true,
         chatHistorySide: state.chatHistorySide === 'right' ? 'right' : 'left',
         companionMode: ['quiet','natural','lively'].includes(state.companionMode) ? state.companionMode : 'natural',

@@ -10,7 +10,8 @@ const root=path.resolve(__dirname,'..'),target=process.env.OPENBOT_FRESH_SSH_TAR
 assert.equal(process.env.OPENBOT_FIRST_INSTALL,'1','Fresh installation requires an explicit bounded acceptance run');
 assert.equal(target,'openbot-092-ubuntu-test','Only the isolated, owned Ubuntu VM is accepted by this harness');
 const output=path.resolve(process.env.OPENBOT_E2E_OUT||path.join(root,'../0.9.2-cloud-onboarding-evidence/first-install'));
-const privateDir='/Users/mac/.local/share/openbot-092-test';
+const privateDir=process.env.OPENBOT_FIRST_INSTALL_PRIVATE_DIR;
+assert(typeof privateDir==='string' && path.isAbsolute(privateDir),'Set OPENBOT_FIRST_INSTALL_PRIVATE_DIR to a dedicated private acceptance directory');
 const desktopDir=fs.mkdtempSync(path.join(os.tmpdir(),'openbot-first-install-owned-'));
 const selected=process.env.OPENBOT_E2E_APP,executable=selected?path.join(selected,'Contents/MacOS/OpenBot'):require('electron');
 const ids={brain:'wave_brain',alpha:'wave_scout',beta:'wave_verify'},results=[],progress=[],errors=[];

@@ -5,7 +5,9 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const vm = require('vm');
+const crypto = require('crypto');
 const { ScreenManager } = require('../src/screen');
+const { DesktopTools } = require('../src/desktop-tools');
 
 // Load the actual main-process helper without launching Electron or duplicating
 // its control/audit ordering in a test adapter.
@@ -47,6 +49,36 @@ function fakeWindow() {
   };
 }
 
+async function approvalFixture(dir, open = true) {
+  const windows = [];
+  const screens = new ScreenManager({ dir, createWindow: () => { const win = fakeWindow(); windows.push(win); return win; } });
+  if (open) assert((await screens.navigate('control_bot', 'https://before.test/', { actor: 'agent' })).ok);
+  const state = { primaryBotId: 'control_bot', bots: [{ id: 'control_bot', toolsEnabled: true }, { id: 'other_bot', toolsEnabled: true }] };
+  const desktopTools = new DesktopTools({ getState: () => state, screens });
+  const approvals = new Map(), events = [];
+  let allowed = true;
+  const source = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  const start = source.indexOf('\nfunction requestToolPermission('), end = source.indexOf('\n}', start + 1);
+  assert(start >= 0 && end > start);
+  const request = vm.runInNewContext(source.slice(start, end + 2) + '\nrequestToolPermission;', {
+    crypto, setTimeout, clearTimeout, approvals, desktopTools,
+    win: { isDestroyed: () => false }, executionHost: { requireCapability() {} }, executionTarget: () => ({}),
+    assertScreenTarget: id => screens.status(id), toolHistory: { record: event => events.push(event) },
+    sendWorkbench() {}, toolLib: require('../src/tools')
+  });
+  const run = { id: 'approval_run', botId: 'control_bot', taskId: 'approval_task', actionTaskId: 'approval_action' };
+  const req = { name: 'screen_open', args: { botId: 'control_bot', url: 'https://approved.test/' }, id: 'approval_call', title: '开网页', risk: 'confirm' };
+  const deps = desktopTools.depsFor(run.botId, new Map(), new Set());
+  const pending = (signal = new AbortController().signal) => request(req, run, signal, () => { if (!allowed) throw Error('执行权限已撤销'); });
+  const decide = () => { assert.strictEqual(approvals.size, 1); approvals.values().next().value.finish(true); };
+  const execute = async waiting => {
+    const decision = await waiting;
+    if (decision.ok) await deps.screenOpen(req.args.botId, req.args.url, { runId: run.id, approvalId: decision.approvalId });
+    return decision;
+  };
+  return { screens, windows, state, approvals, events, pending, decide, execute, revoke: () => { allowed = false; } };
+}
+
 async function fixture(dir) {
   const win = fakeWindow();
   const screens = new ScreenManager({ dir, createWindow: () => win });
@@ -75,6 +107,12 @@ async function run() {
     try { f = await fixture(dir); await fn(f); results.push('PASS | ' + name); }
     catch (error) { results.push('FAIL | ' + name + ': ' + error.message); }
     finally { if (f) f.screens.closeAll(); }
+  };
+  const approvalTest = async (name, fn, open = true) => {
+    let f;
+    try { f = await approvalFixture(dir, open); await fn(f); results.push('PASS | ' + name); }
+    catch (error) { results.push('FAIL | ' + name + ': ' + error.message); }
+    finally { if (f) { for (const value of f.approvals.values()) value.finish(false, 'fixture cleanup'); f.screens.closeAll(); } }
   };
   try {
     await test('接管审计失败仍取得人工控制，取消原轮次并使旧输入失效', async f => {
@@ -120,6 +158,56 @@ async function run() {
       assert(result.ok); assert.strictEqual(f.screens.status('control_bot').owner, 'agent');
       assert.deepStrictEqual(f.order, ['audit:release', 'control:release']);
       assert.deepStrictEqual(f.events.map(event => event.name), ['takeover', 'release']);
+    });
+    await approvalTest('待决导航审批经过接管和交还后失效，不导航且记录拒绝，新审批可执行', async f => {
+      const waiting = f.pending();
+      f.screens.control('control_bot', 'takeover'); f.screens.control('control_bot', 'release');
+      f.decide(); const denied = await f.execute(waiting);
+      assert.strictEqual(denied.ok, false); assert.match(denied.reason, /屏幕|控制权/);
+      assert.strictEqual(f.windows[0].webContents.getURL(), 'https://before.test/');
+      assert.strictEqual(f.events[0].decision, 'denied');
+      const fresh = f.pending(); f.decide(); assert.strictEqual((await f.execute(fresh)).ok, true);
+      assert.strictEqual(f.windows[0].webContents.getURL(), 'https://approved.test/');
+    });
+    await approvalTest('屏幕仍被人工持有时不能批准导航', async f => {
+      f.screens.control('control_bot', 'takeover'); const waiting = f.pending(); f.decide();
+      assert.strictEqual((await f.execute(waiting)).ok, false);
+      assert.strictEqual(f.windows[0].webContents.getURL(), 'https://before.test/');
+    });
+    await approvalTest('屏幕关闭再打开后旧导航审批失效', async f => {
+      const waiting = f.pending(); f.screens.close('control_bot');
+      assert((await f.screens.navigate('control_bot', 'https://reopened.test/', { actor: 'agent' })).ok);
+      f.decide(); assert.strictEqual((await f.execute(waiting)).ok, false);
+      assert.strictEqual(f.windows[1].webContents.getURL(), 'https://reopened.test/');
+    });
+    await approvalTest('同代次输入版本变化后旧导航审批失效', async f => {
+      const shot = await f.screens.agentCapture('control_bot'), waiting = f.pending();
+      const input = await f.screens.act('control_bot', { type: 'key', key: 'Enter' }, {
+        actor: 'agent', generation: shot.generation, inputRevision: shot.inputRevision
+      });
+      assert(input.ok); assert.strictEqual(f.screens.status('control_bot').generation, shot.generation);
+      assert(f.screens.status('control_bot').inputRevision > shot.inputRevision);
+      f.decide(); assert.strictEqual((await f.execute(waiting)).ok, false);
+      assert.strictEqual(f.windows[0].webContents.getURL(), 'https://before.test/');
+    });
+    await approvalTest('其他Bot接管不使当前未变化屏幕的审批失效', async f => {
+      const waiting = f.pending();
+      assert((await f.screens.navigate('other_bot', 'https://other.test/', { actor: 'agent' })).ok);
+      f.screens.control('other_bot', 'takeover'); f.decide();
+      assert.strictEqual((await f.execute(waiting)).ok, true);
+      assert.strictEqual(f.windows[0].webContents.getURL(), 'https://approved.test/');
+    });
+    await approvalTest('首次未开屏审批不申请资源，批准后才导航', async f => {
+      const waiting = f.pending(); assert.strictEqual(f.windows.length, 0); f.decide();
+      assert.strictEqual((await f.execute(waiting)).ok, true); assert.strictEqual(f.windows.length, 1);
+      assert.strictEqual(f.windows[0].webContents.getURL(), 'https://approved.test/');
+    }, false);
+    await approvalTest('取消与权限撤销仍拒绝待决审批，不导航', async f => {
+      const controller = new AbortController(), canceled = f.pending(controller.signal); controller.abort();
+      assert.strictEqual((await f.execute(canceled)).ok, false); assert.strictEqual(f.events[0].decision, 'canceled');
+      const revoked = f.pending(); f.revoke(); f.decide(); const result = await f.execute(revoked);
+      assert.strictEqual(result.ok, false); assert.match(result.reason, /权限已撤销/);
+      assert.strictEqual(f.windows[0].webContents.getURL(), 'https://before.test/');
     });
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   return results;

@@ -12,13 +12,18 @@ const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 // Node bundles have a deliberately separate scope: they contain no renderer or
 // desktop entrypoint and their digest must not be compared as the same tree.
 function fingerprint(base = root, kind = 'desktop', { rejectSymlinks = false } = {}) {
-  const paths = kind === 'desktop' ? DESKTOP_PATHS : kind === 'node' ? NODE_PATHS : null;
+  let paths = kind === 'desktop' ? DESKTOP_PATHS : kind === 'node' ? NODE_PATHS : null;
   if (!paths) throw new Error('Unsupported source fingerprint scope');
+  // Legacy source fixtures have no bundled package. New distributions must hash
+  // the portable archive as an input and must not silently omit a missing one.
+  const pkg = JSON.parse(fs.readFileSync(path.join(base, 'package.json'), 'utf8'));
+  if (fs.existsSync(path.join(base, 'vendor')) || /^file:vendor\//.test(pkg.dependencies?.['@openbot/bot-agent-runtime'] || '')) paths = [...paths, 'vendor'];
   const files = {};
   const visit = name => {
     const target = path.join(base, name);
-    const stat = rejectSymlinks ? fs.lstatSync(target) : fs.statSync(target);
-    if (rejectSymlinks && stat.isSymbolicLink()) throw new Error('Source fingerprint cannot follow a symbolic link');
+    const noLinks = rejectSymlinks || name === 'vendor' || name.startsWith('vendor/');
+    const stat = noLinks ? fs.lstatSync(target) : fs.statSync(target);
+    if (noLinks && stat.isSymbolicLink()) throw new Error('Source fingerprint cannot follow a symbolic link');
     if (stat.isDirectory()) fs.readdirSync(target).sort().forEach(child => visit(name + '/' + child));
     else files[name] = hash(fs.readFileSync(target));
   };

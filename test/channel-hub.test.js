@@ -67,7 +67,7 @@ function deferred() {
 
 // A real local Bot API endpoint with controllable delivery failures. No Telegram
 // credentials, model calls or production userData are used by these tests.
-async function unreliableTelegram() {
+async function unreliableTelegram(opts = {}) {
   const pending = [], attempts = [], sent = [];
   let fail = true;
   const server = http.createServer((req, res) => {
@@ -88,6 +88,10 @@ async function unreliableTelegram() {
       if (method === 'sendMessage') {
         attempts.push(p);
         if (fail) {
+          if (opts.loseResponse) {
+            sent.push(p); // The provider accepted it, but the caller cannot know.
+            return req.socket.destroy();
+          }
           res.writeHead(503, { 'Content-Type': 'application/json' });
           return res.end(JSON.stringify({ ok: false, error_code: 503, description: 'local delivery unavailable' }));
         }
@@ -104,6 +108,18 @@ async function unreliableTelegram() {
     recover: () => { fail = false; },
     close: () => new Promise((r) => server.close(r))
   };
+}
+
+async function outboxFixture(fn) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-outbox-'));
+  const bot = makeBot('outbox_bot');
+  const make = () => new ChannelHub({ dir, config: {}, secrets: {}, getState: () => ({ bots: [bot] }), chatRunner: async () => {} });
+  const hub = make();
+  hub.record(bot.id).allowedChatIds = ['4242'];
+  const st = { botId: bot.id, stopped: false, lastError: '', controller: new AbortController() };
+  hub.running.set(bot.id, st);
+  try { await fn({ dir, bot, hub, st, make }); }
+  finally { await hub.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 }
 
 // Hold getMe responses to order binding intent independently of network timing.
@@ -641,34 +657,99 @@ async function run() {
     });
   });
 
-  await check('outbox：发送失败保留落盘，重启后重发且不重复调用 Agent', async () => {
-    const tg = await unreliableTelegram();
+  await check('outbox：供应商已接收但响应丢失时保留unknown，重启不重发且新消息可发送', async () => {
+    const tg = await unreliableTelegram({ loseResponse: true });
     let calls = 0;
     await fixture({ tg, agent: true, allow: ['4242'], agentRunner: async () => { calls++; return { text: '应重发的结果' }; } }, async ({ hub, bot, dir }) => {
       tg.push(update(1, 4242, '只执行一次'));
       await waitFor(() => tg.attempts.length >= 1, '首次发送失败');
       await waitFor(() => {
         const d = JSON.parse(fs.readFileSync(path.join(dir, 'channels.json'), 'utf8'));
-        return d.bots[bot.id].outbox && d.bots[bot.id].outbox[0].retryAt > 0;
-      }, '失败回复持久化');
+        return d.bots[bot.id].outbox && d.bots[bot.id].outbox[0].status === 'unknown';
+      }, '不确定回复持久化');
       hub.stopAll();
       const d = JSON.parse(fs.readFileSync(path.join(dir, 'channels.json'), 'utf8'));
       assert.strictEqual(d.bots[bot.id].outbox[0].text, '应重发的结果');
-      assert.strictEqual(tg.sent.length, 0);
+      assert.strictEqual(tg.sent.length, 1);
       tg.recover();
-      const hub2 = new ChannelHub({ dir, config: { effective: () => ({ apiKey: '' }) }, secrets: new Secrets(dir), getState: () => ({ bots: [bot] }), tgApi: tg.url, agentRunner: async () => { calls++; return { text: '重复执行' }; } });
+      const hub2 = new ChannelHub({ dir, config: { effective: () => ({ apiKey: '' }), view: () => ({ summaryModel: 'test' }) }, secrets: new Secrets(dir), getState: () => ({ bots: [bot] }), tgApi: tg.url, agentRunner: async () => { calls++; return { text: '新请求的结果' }; } });
       try {
         hub2.start(bot.id, TOKEN);
-        await waitFor(() => tg.sent.length === 1, '重启补发', 6000);
-        assert.strictEqual(tg.sent[0].text, '应重发的结果');
+        await sleep(120);
+        assert.strictEqual(tg.attempts.length, 1, '不确定送达不能在重启后重发');
         assert.strictEqual(calls, 1);
+        tg.push(update(2, 4242, '新的一次请求'));
+        await waitFor(() => tg.sent.length === 2, '后续新消息仍可发送');
+        assert.strictEqual(tg.sent[1].text, '新请求的结果');
         await waitFor(() => {
           const saved = JSON.parse(fs.readFileSync(path.join(dir, 'channels.json'), 'utf8'));
-          return saved.bots[bot.id].outbox.length === 0;
-        }, '补发后移除 outbox');
+          return saved.bots[bot.id].outbox.length === 1 && saved.bots[bot.id].outbox[0].status === 'unknown';
+        }, '只保留原待核查记录');
       } finally { hub2.stopAll(); }
     });
   });
+
+  await check('outbox：发送前持久sending，并发flush只发送一次', async () => outboxFixture(async ({ hub, st, bot, dir }) => {
+    const rec = hub.record(bot.id), gate = deferred(); let accepted = 0;
+    rec.outbox = [{ id: 'queued', chatId: 4242, text: 'one', status: 'queued' }];
+    hub._send = async () => {
+      accepted++;
+      assert.strictEqual(JSON.parse(fs.readFileSync(path.join(dir, 'channels.json'))).bots[bot.id].outbox[0].status, 'sending');
+      return gate.promise;
+    };
+    const first = hub._flushOutbox(bot.id, st), second = hub._flushOutbox(bot.id, st);
+    first.catch(() => {}); second.catch(() => {});
+    await new Promise(resolve => setImmediate(resolve)); assert.strictEqual(accepted, 1);
+    gate.resolve({ message_id: 1 }); await Promise.all([first, second]);
+    assert.strictEqual(accepted, 1); assert.strictEqual(rec.outbox.length, 0);
+  }));
+
+  await check('outbox：恢复sending和旧版无状态条目为unknown，仅queued未发项可发送', async () => outboxFixture(async ({ hub, st, bot, make, dir }) => {
+    hub.record(bot.id).outbox = [
+      { id: 'legacy', chatId: 4242, text: 'legacy', retryAt: 123 },
+      { id: 'sending', chatId: 4242, text: 'sending', status: 'sending' },
+      { id: 'queued', chatId: 4242, text: 'queued', status: 'queued' }
+    ];
+    assert(hub._persist()); const restored = make(), sent = [];
+    restored.running.set(bot.id, st);
+    restored._send = async (_st, _id, text) => { sent.push(text); return { message_id: 1 }; };
+    try {
+      await restored._flushOutbox(bot.id, st);
+      assert.deepStrictEqual(sent, ['queued']);
+      const pending = JSON.parse(fs.readFileSync(path.join(dir, 'channels.json'))).bots[bot.id].outbox;
+      assert.deepStrictEqual(pending.map(item => item.status), ['unknown', 'unknown']);
+      assert(pending.every(item => item.errorCode === 'DELIVERY_UNCERTAIN'));
+    } finally { await restored.close(); }
+  }));
+
+  await check('outbox：发送前落盘失败不发，成功后落盘失败保留unknown并停止', async () => {
+    await outboxFixture(async ({ hub, st, bot }) => {
+      const rec = hub.record(bot.id); rec.outbox = [{ id: 'before', chatId: 4242, text: 'before', status: 'queued' }];
+      let accepted = 0; hub._send = async () => { accepted++; return {}; }; hub._persist = () => false;
+      await hub._flushOutbox(bot.id, st); assert.strictEqual(accepted, 0); assert(st.stopped); assert.strictEqual(rec.outbox.length, 1);
+    });
+    await outboxFixture(async ({ hub, st, bot, make }) => {
+      const rec = hub.record(bot.id); rec.outbox = [{ id: 'after', chatId: 4242, text: 'after', status: 'queued' }];
+      const persist = hub._persist.bind(hub); let writes = 0, accepted = 0;
+      hub._persist = () => ++writes === 2 ? false : persist();
+      hub._send = async () => { accepted++; return { message_id: 1 }; };
+      await hub._flushOutbox(bot.id, st);
+      assert.strictEqual(accepted, 1); assert(st.stopped); assert.strictEqual(rec.outbox[0].status, 'unknown');
+      const restored = make(); try {
+        restored._send = async () => { accepted++; return {}; };
+        await restored._flushOutbox(bot.id, { ...st, stopped: false });
+        assert.strictEqual(accepted, 1); assert.strictEqual(restored.record(bot.id).outbox[0].status, 'unknown');
+      } finally { await restored.close(); }
+    });
+  });
+
+  await check('outbox：发送中取消并丢失响应不自动重发', async () => outboxFixture(async ({ hub, st, bot }) => {
+    const rec = hub.record(bot.id); rec.outbox = [{ id: 'abort', chatId: 4242, text: 'abort', status: 'queued' }];
+    let accepted = 0; hub._send = async () => { accepted++; hub.stop(bot.id); return null; };
+    await hub._flushOutbox(bot.id, st);
+    assert.strictEqual(accepted, 1); assert.strictEqual(rec.outbox[0].status, 'unknown');
+    await hub._flushOutbox(bot.id, { ...st, stopped: false }); assert.strictEqual(accepted, 1);
+  }));
 
   await check('崩溃恢复：processing 收件改 interrupted，旧动作不重放', async () => {
     let calls = 0;

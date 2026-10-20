@@ -19,6 +19,11 @@ const os = require('os');
 const { createNodeServer } = require('./server');
 const { NodeRuntime, DEFAULT_PORT, DEFAULT_HOST } = require('./runtime');
 const { Store } = require('../src/store');
+const { Config } = require('../src/config');
+const { Secrets } = require('../src/secrets');
+const metaProfile = require('../src/meta-profile');
+const { commitProfile, recoverProfileTransaction } = require('../src/meta-profile-transaction');
+const { readProfileFile, reservedBotIds, retainedRecords, assertDshProfilesExportable, assertOrgWorkspaceCompatibility } = require('../src/meta-profile-host');
 const { acquireNodeInstanceLock } = require('../src/node-instance-lock');
 const fleet = require('../src/fleet');
 const tailscale = require('../src/tailscale');
@@ -215,6 +220,50 @@ async function cmdImport(args) {
   } finally { await lifecycle.close(); }
 }
 
+// Offline configuration migration: no Node identity, channel or browser starts.
+async function cmdMetaProfile(args, importing) {
+  const bundle = importing ? readProfileFile(path.resolve(String(args.in || ''))) : null;
+  const lock = await acquireNodeInstanceLock(homeDir(args));
+  const lifecycle = cliLifecycle(lock);
+  try {
+    recoverProfileTransaction(lock.home);
+    const store = new Store(lock.home), config = new Config(lock.home);
+    const state = store.load() || { bots: [], shared: { files: [], skills: [] } };
+    if (store.lastError || config.lastError) throw new Error('现有配置读取异常，请先修复数据目录再迁移。');
+    if (importing) {
+      const secrets = new Secrets(lock.home);
+      if (secrets.lastError) throw new Error('无法安全检查现有渠道凭据，请先修复数据目录。');
+      const records = retainedRecords(lock.home), tasks = records.tasks;
+      const planned = metaProfile.planImport(bundle, state, config.data, { useImportedPrimary: args['keep-primary'] !== true,
+        applyPreferences: true, reservedBotIds: [...reservedBotIds(lock.home, secrets.data, tasks), ...records.botIds] });
+      if (!planned.ok) throw new Error(planned.message);
+      assertOrgWorkspaceCompatibility(lock.home, planned.state);
+      const report = planned.report;
+      log('导入预览：新增 ' + report.counts.bots + ' 个 Bot、' + report.counts.profiles + ' 个模型连接；屏幕权限 ' + report.counts.screenEnabled +
+        ' 个、容器权限 ' + report.counts.containerEnabled + ' 个；' + (report.primaryChanged ? '切换主 Bot。' : '保留当前主 Bot。'));
+      if (tasks.some(t => ['queued', 'running'].includes(t.status) || t.remoteCancelPending || ['sending', 'unknown'].includes(t.remoteSubmission))) {
+        throw new Error('现有任务尚未结束，请先启动节点停止或核查任务后再导入。');
+      }
+      if (args.yes !== true) { log('尚未写入。核对配置来源与权限后加 --yes 确认；--keep-primary 可保留当前主 Bot。'); return; }
+      assertOrgWorkspaceCompatibility(lock.home, planned.state);
+      commitProfile(lock.home, { state: planned.state, configData: planned.configData });
+      log('Meta Profile 已导入。请重新配置模型密钥、本机智能体及渠道，原机器绑定未启用。');
+    } else {
+      if (!state.bots.length) throw new Error('没有可导出的 Bot 配置。');
+      assertDshProfilesExportable(lock.home, state.bots.map(bot => bot.id));
+      const effective = config.effective();
+      const profile = metaProfile.exportProfile(state, config.data, { appVersion: APP_VERSION, platform: process.platform, arch: process.arch,
+        defaultHarness: require('../src/agent-driver').describeAgentDriver().id,
+        device: String(args.device || os.hostname()).slice(0, 40), defaultProvider: { baseUrl: effective.baseUrl, model: config.view().model } });
+      const out = path.resolve(String(args.out || ('OpenBot-Meta-Profile-' + Date.now() + '.json')));
+      const destination = resolveExportDestination(out);
+      if (destination === lock.home || destination.startsWith(lock.home + path.sep)) throw new Error('请将 Meta Profile 导出到 home 目录以外的新文件。');
+      fs.writeFileSync(out, JSON.stringify(profile, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
+      log('已导出 ' + profile.bots.length + ' 个 Bot → ' + out);
+    }
+  } finally { await lifecycle.close(); }
+}
+
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   const cmd = args._[0] || 'serve';
@@ -229,6 +278,8 @@ async function main() {
       '  token   打印这台节点的访问令牌',
       '  export  只读导出 Fleet 配置包（--out home 目录外的文件，--mode full|config）',
       '  import  导入 Fleet 配置包（--in 文件，--strategy merge|replace|skip）',
+      '  export-profile  导出 Meta Profile（停止节点后，--out home 外的新 JSON 文件）',
+      '  import-profile  预览 Meta Profile（--in 文件；--yes 确认，--keep-primary 保留主 Bot）',
       '  --help, -h     显示帮助，不启动节点',
       '  --version, -v  显示软件版本，不启动节点',
       '',
@@ -245,6 +296,8 @@ async function main() {
   if (cmd === 'token') return cmdToken(args);
   if (cmd === 'export') return cmdExport(args);
   if (cmd === 'import') return cmdImport(args);
+  if (cmd === 'export-profile') return cmdMetaProfile(args, false);
+  if (cmd === 'import-profile') return cmdMetaProfile(args, true);
   log('不认识的命令：' + cmd + '（用 help 看用法）');
   process.exit(2);
 }

@@ -8,6 +8,7 @@ const crypto = require('crypto');
 const context = require('./context');
 const modelClient = require('./llm');
 const agentDriver = require('./agent-driver');
+const { createDshHost } = require('./dsh-host');
 const delegation = require('./delegation');
 const { DesktopTools } = require('./desktop-tools');
 const { TaskBoard, publicTask } = require('./tasks');
@@ -18,7 +19,8 @@ const { readJson, writeJson, validBotId } = require('./persistence');
 const { checkAbort } = require('./tools');
 
 const ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/;
-const ALLOWED_TOOLS = ['bots_list', 'primary_get', 'tasks_dispatch', 'tasks_wait', 'tasks_list', 'tasks_cancel'];
+const ALLOWED_TOOLS = ['bots_list', 'primary_get', 'tasks_dispatch', 'tasks_wait', 'tasks_list', 'tasks_cancel',
+  'app_connections_list', 'app_connection_call'];
 const ACTIVE = new Set(['queued', 'running']);
 const fail = (message, code) => { throw Object.assign(new Error(message), { code }); };
 
@@ -40,7 +42,8 @@ class ExternalExecutor {
     if (!options.runtime || !options.runtime.home) fail('缺少 OpenBot 运行时', 'EXTERNAL_RUNTIME_REQUIRED');
     this.runtime = options.runtime;
     this.llm = options.llm || modelClient;
-    this.runAgentTools = options.runAgentTools || agentDriver.runAgentTools;
+    this.runAgentTools = createDshHost({ rootDir: path.join(this.runtime.home, 'dsh'),
+      runAgentTools: options.runAgentTools || agentDriver.runAgentTools }).runAgentTools;
     this.approve = options.approve;
     this.closed = false;
     this.active = new Map();
@@ -93,6 +96,20 @@ class ExternalExecutor {
     const driver = agentDriver.describeAgentDriver(bot.harness || undefined);
     const plan = delegation.planApiDispatch(bot, api, driver);
     return { api, driver, plan };
+  }
+
+  contextOptions(bot, bots, task) {
+    const directory = Array.isArray(bots) ? bots : [bot];
+    const host = this.host.describe();
+    const details = { bots: directory, host, delegation: task
+      ? { taskId: task.id, fromBotId: task.delegatorBotId, toBotId: task.botId } : undefined };
+    if (typeof this.runtime.contextOptions === 'function') return this.runtime.contextOptions(bot, details);
+    const descriptor = typeof this.runtime.runtimeDescriptor === 'function' ? this.runtime.runtimeDescriptor() : {};
+    return { directory: { bots: directory, primaryBotId: directory.some(b => b.id === this.runtime.state.primaryBotId)
+      ? this.runtime.state.primaryBotId : null, hosts: [host] },
+      runtime: { ...descriptor, platform: descriptor.platform || process.platform, hostId: host.id,
+        displayName: this.runtime.name || host.name, executionLocation: 'node', connection: 'node' },
+      delegation: details.delegation };
   }
 
   progress(id, event) {
@@ -219,6 +236,8 @@ class ExternalExecutor {
       taskId: task.id, parentRunId: task.parentRunId, dispatchApprovalId: task.dispatchApprovalId });
     try {
       const result = await delegation.runApiDispatch(task, ctx, { api, driver: current.driver,
+        modelContext: { bot: this.bot(task.botId), options: this.contextOptions(this.bot(task.botId),
+          this.runtime.state.bots.filter(b => !(b.agent && b.agent.id)), task) },
         executionHost: this.host, llm: this.llm, beforeModel: guard });
       this.history.finish(task.id, { status: 'done', usage: result.usage, steps: result.steps });
       return result;
@@ -267,11 +286,13 @@ class ExternalExecutor {
       const isolated = isolatedBot(bot, options.messages.map(message => ({ role: message.role, text: message.text })));
       // Identity/persona remain useful; private local memory/files never cross
       // into an external principal's conversation by implicit context assembly.
-      const assembled = context.assemble(isolated);
+      const visibleBots = toolsEnabled ? this.runtime.state.bots.filter(value => !(value.agent && value.agent.id)) : [bot];
+      const assembled = context.assemble(isolated, this.contextOptions(bot, visibleBots));
       const instructions = toolsEnabled
         ? '你是外部入口接入的 OpenBot 主 Bot。简单问题直接回答。只在必要时用 bots_list 选择现有 API Bot，'
           + '以 tasks_dispatch 委派最多两个任务，再用 tasks_wait 读取真实结果后汇总。'
           + (run.allowBrowserDelegation ? '需要网页时可向已开启工具的 API Bot 委派 mode:browser，派单和各次屏幕动作均等待实际审批。' : '本入口没有浏览器委派权限。')
+          + '如已获应用授权，可查看 app_connections_list 并用 app_connection_call 执行允许的只读操作；不能创建连接、扩大授权或取得凭据。'
           + '权限以工具返回为准；拒绝后不要重试。不能读写文件、记忆、渠道或组织配置，不能执行 CLI，不能虚构完成。'
         : '本轮是外部会话，只有文字对话，没有工具。不能宣称已派单、操作网页或读写文件。';
       assembled.messages.unshift({ role: 'system', content: instructions });
@@ -279,12 +300,24 @@ class ExternalExecutor {
         externalRequestId: run.id, bindingId: run.bindingId,
         engine: current.driver.id, engineVersion: current.driver.version, adapterVersion: current.driver.adapterVersion });
       this.progress(run.id, { phase: 'executing', status: 'running' });
+      const appConnections = toolsEnabled && this.runtime.connections ? {
+        listForBot: input => {
+          guard();
+          const result = this.runtime.connections.listForBot({ ...input, botId: bot.id });
+          guard(); return result;
+        },
+        call: async input => {
+          guard();
+          const result = await this.runtime.connections.call({ ...input, botId: bot.id, runId: run.id });
+          guard(); return result;
+        }
+      } : undefined;
       const result = await this.host.runAgentTask({ messages: assembled.messages,
         signal: controller.signal, maxSteps: toolsEnabled ? 8 : 1,
         allowedTools: toolsEnabled ? ALLOWED_TOOLS : [],
         deps: toolsEnabled ? this.dependencies(bot.id, run, guard) : {},
         beforeModel: guard,
-        context: { botId: bot.id, runId: run.id },
+        context: { botId: bot.id, runId: run.id, ...(appConnections ? { appConnections } : {}) },
         callModel: request => { guard(); return this.llm.chatOnce({ ...current.api, ...request, maxTokens: 2048 }); },
         approve: async request => {
           guard();

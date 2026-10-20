@@ -22,7 +22,9 @@ async function reached(promise, label) {
   let timer;
   try {
     await Promise.race([promise, new Promise((_resolve, reject) => {
-      timer = setTimeout(() => reject(new Error('fixture did not reach ' + label)), 1000);
+      // The default API turn now starts the real DSH subprocess before it
+      // reaches the controlled model boundary; keep shutdown assertions exact.
+      timer = setTimeout(() => reject(new Error('fixture did not reach ' + label)), 10000);
     })]);
   } finally { clearTimeout(timer); }
 }
@@ -169,9 +171,9 @@ async function run() {
   await check('channel close waits for outbox delivery and never polls after the flush settles', async ({ hub, bot, hold, dir }) => {
     const delivery = hold({ message_id: 1 }), entered = deferred();
     let polls = 0, signal;
-    hub.record(bot.id).outbox = [{ id: 'held-reply', chatId: 4242, text: 'fixture reply', retryAt: 0 }];
+    hub.record(bot.id).outbox = [{ id: 'held-reply', chatId: 4242, text: 'fixture reply', status: 'queued' }];
     tg.sendMessage = (_token, _chat, _text, opts) => { signal = opts.signal; entered.resolve(); return delivery.promise; };
-    tg.getUpdates = () => { polls++; return Promise.resolve([]); };
+    tg.getUpdates = (token, opts) => { polls++; return waitingForAbort(token, opts); };
     hub.start(bot.id, TOKEN, INFO);
     await reached(entered.promise, 'outbox send');
     const closing = hub.close();
@@ -226,7 +228,7 @@ async function run() {
 module.exports = { run };
 
 if (require.main === module) {
-  const watchdog = setTimeout(() => { console.error('FAIL | channel shutdown fixture did not finish'); process.exit(1); }, 5000);
+  const watchdog = setTimeout(() => { console.error('FAIL | channel shutdown fixture did not finish'); process.exit(1); }, 30000);
   run().then(results => {
     clearTimeout(watchdog);
     console.log(results.join('\n'));

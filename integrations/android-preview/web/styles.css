@@ -809,3 +809,209 @@ a { color: var(--blue); }
   .history { padding-left: 12px; padding-right: 12px; }
   .composer-shell { padding-left: 12px; padding-right: 12px; }
 }
+
+/* ── 文件浏览（服务器端 Bot 空间文件） ─────────────────────────────── */
+.sheet-tall {
+  height: 88dvh;
+  max-height: 88dvh;
+}
+
+.files-body {
+  display: flex;
+  min-height: 120px;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.files-group-title {
+  margin: 4px 0 6px;
+  color: var(--muted-strong);
+  font-size: 0.75rem;
+  font-weight: 720;
+  letter-spacing: 0.02em;
+}
+
+.files-group-error,
+.files-empty {
+  margin: 2px 0;
+  color: var(--muted-strong);
+  font-size: 0.8125rem;
+}
+
+.files-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.file-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: transparent;
+  text-align: left;
+}
+
+.file-row:active {
+  background: color-mix(in srgb, var(--line) 55%, transparent);
+}
+
+.file-icon {
+  display: inline-flex;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--line) 60%, transparent);
+  color: var(--muted-strong);
+  font-size: 0.6875rem;
+  font-weight: 720;
+}
+
+.file-copy {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.file-name {
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 0.875rem;
+  font-weight: 650;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.file-sub {
+  overflow: hidden;
+  color: var(--muted-strong);
+  font-size: 0.75rem;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.viewer-body {
+  display: flex;
+  min-height: 120px;
+  flex-direction: column;
+}
+
+.viewer-md { font-size: 0.875rem; }
+.viewer-md .md-heading { font-size: 1.05rem; }
+
+.viewer-source {
+  margin: 0;
+  padding: 10px 12px;
+  overflow: auto;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--line) 35%, transparent);
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 0.75rem;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.viewer-frame {
+  width: 100%;
+  min-height: 56dvh;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+}
+
+.viewer-media {
+  display: block;
+  max-width: 100%;
+  margin: 0 auto;
+}
+
+img.viewer-media { border-radius: 10px; }
+video.viewer-media { max-height: 56dvh; background: #000; border-radius: 10px; }
+audio.viewer-media { width: 100%; margin-top: 18px; }
+
+.viewer-note {
+  margin: 10px 0 0;
+  color: var(--muted-strong);
+  font-size: 0.75rem;
+}
+
+/* Markdown 表格（聊天与文件查看器共用）：窄屏横向滚动，不挤压正文列。 */
+.md-table {
+  display: block;
+  width: 100%;
+  margin: 9px 0;
+  overflow-x: auto;
+  border-collapse: collapse;
+  font-size: 0.8125rem;
+}
+
+.md-table th,
+.md-table td {
+  border: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+  padding: 4px 9px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.md-table th {
+  background: color-mix(in srgb, var(--line) 35%, transparent);
+  font-weight: 700;
+}
+
+/* 文件搜索与缩略图 */
+.files-search-wrap { margin: 8px 0 0; }
+
+.files-search {
+  width: 100%;
+  min-height: 38px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 0.875rem;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.files-search:focus-visible {
+  outline: 2px solid var(--accent, #3a6df0);
+  outline-offset: 1px;
+}
+
+.file-thumb {
+  flex: none;
+  width: 42px;
+  height: 42px;
+  border-radius: 8px;
+  object-fit: cover;
+  border: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+  background: color-mix(in srgb, var(--line) 30%, transparent);
+}
+
+.viewer-download-link {
+  display: inline-block;
+  margin-top: 8px;
+  min-height: 40px;
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--ink);
+  font-size: 0.8125rem;
+  font-weight: 650;
+}
+
+/* 图片查看：允许原生捏合缩放手势 */
+.viewer-body:has(img.viewer-media) {
+  touch-action: pinch-zoom;
+}

@@ -11,8 +11,10 @@
 'use strict';
 
 const http = require('http');
+const fs = require('fs');
 const crypto = require('crypto');
 const fleet = require('../src/fleet');
+const fileViewer = require('../src/file-viewer');
 const { NodeRuntime, VERSION } = require('./runtime');
 const { primaryIdentity } = require('../src/primary-identity');
 
@@ -102,6 +104,23 @@ function tokenFrom(req) {
   return String(req.headers['x-openbot-token'] || '').trim();
 }
 
+function appConnectionError(error) {
+  const groups = [
+    [503, '应用授权服务暂不可用，请核对节点配置和存储状态', ['AUTH_NOT_CONFIGURED', 'AUTH_STORE_UNAVAILABLE', 'AUTH_STORE_INVALID',
+      'AUTH_SERVICE_CLOSED', 'APP_CONNECTIONS_UNAVAILABLE', 'AUDIT_RECORD_MISSING']],
+    [403, '此应用操作尚未获得授权', ['APP_ACTION_DENIED', 'PROVIDER_DENIED']],
+    [404, '没有找到对应的应用连接或授权记录', ['BOT_NOT_FOUND', 'CONNECTION_NOT_FOUND', 'AUTHORIZATION_NOT_FOUND']],
+    [409, '应用授权状态已变化，请重新核对', ['OAUTH_NOT_CONFIGURED', 'AUTH_RECONNECT_REQUIRED', 'AUTHORIZATION_EXPIRED', 'ABORT_ERR']],
+    [429, '应用授权记录或并发容量已满，请先核对并处理现有记录', ['AUDIT_CAPACITY', 'CONNECTION_CAPACITY', 'GRANT_CAPACITY', 'AUTHORIZATION_CAPACITY', 'APP_CALL_CAPACITY']],
+    [400, '应用授权请求未完成，请核对参数和授权状态', ['INVALID_PROVIDER', 'INVALID_CREDENTIAL', 'INVALID_ACTION', 'INVALID_PARAMS', 'INVALID_AUDIT_RANGE']],
+    [502, '应用服务未返回可确认的结果', ['PROVIDER_TIMEOUT', 'PROVIDER_UNAVAILABLE', 'PROVIDER_INVALID_RESPONSE', 'CONNECTION_VERIFY_FAILED',
+      'AUTHORIZATION_BEGIN_FAILED', 'AUTHORIZATION_POLL_FAILED', 'APP_CALL_FAILED']]
+  ];
+  const match = groups.find(group => group[2].includes(error?.code));
+  return match ? { status: match[0], body: { ok: false, code: error.code, message: match[1] } }
+    : { status: 503, body: { ok: false, code: 'APP_CONNECTIONS_FAILED', message: '应用授权服务未完成本次请求' } };
+}
+
 function createNodeServer(opts) {
   const o = opts || {};
   const log = o.log || (() => {});
@@ -178,6 +197,49 @@ function createNodeServer(opts) {
     const master = sameToken(given, token);
 
     try {
+      // This is the owner administration surface. Model callers use the
+      // executing Bot's trusted tool context, never this act-as API or a key token.
+      if (pathname === '/api/v1/app-connections' || pathname.startsWith('/api/v1/app-connections/')) {
+        if (!master) { json(res, 401, { ok: false, code: 'UNAUTHORIZED', message: '此操作需要节点管理凭据' }); return; }
+        const connections = runtime.connections;
+        if (!connections) { json(res, 503, { ok: false, code: 'APP_CONNECTIONS_UNAVAILABLE', message: '应用授权服务尚未启用' }); return; }
+        const route = pathname.slice('/api/v1/app-connections'.length).replace(/^\//, '');
+        try {
+          if (req.method === 'GET' && route === '') { json(res, 200, connections.status()); return; }
+          if (req.method === 'GET' && route === 'audit') { json(res, 200, connections.audit()); return; }
+          const routes = {
+            authorize: ['beginAuthorization', ['providerId', 'label']],
+            poll: ['pollAuthorization', ['authorizationId']],
+            token: ['importConnection', ['providerId', 'accessToken', 'label']],
+            grant: ['grant', ['connectionId', 'botId', 'actions']],
+            revoke: ['revokeGrant', ['connectionId', 'botId']],
+            disconnect: ['disconnect', ['connectionId']],
+            cancel: ['cancelAuthorization', ['authorizationId']],
+            'audit-prune': ['pruneAudit', ['throughId']],
+            call: ['call', ['botId', 'connectionId', 'action', 'params', 'requestId']]
+          };
+          if (req.method !== 'POST' || !Object.hasOwn(routes, route)) {
+            json(res, 404, { ok: false, code: 'NOT_FOUND', message: '没有这个应用授权接口' }); return;
+          }
+          const [method, fields] = routes[route];
+          const body = parseJsonBody(await requestBody(req));
+          if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(key => !fields.includes(key))) {
+            json(res, 400, { ok: false, code: 'APP_INVALID_REQUEST', message: '应用授权请求包含无效参数' }); return;
+          }
+          if (typeof connections[method] !== 'function') throw Object.assign(new Error(), { code: 'APP_CONNECTIONS_UNAVAILABLE' });
+          json(res, 200, await connections[method](route === 'call' ? { ...body, actor: 'owner' } : body));
+        } catch (error) {
+          // Do not reflect provider errors, URLs, tokens or unexpected exception
+          // text through this credential-handling HTTP surface or the outer log.
+          if (error?.status && !error.code) {
+            json(res, [400, 413, 503].includes(error.status) ? error.status : 400,
+              { ok: false, code: 'APP_INVALID_REQUEST', message: '应用授权请求未被接受' });
+          } else {
+            const failure = appConnectionError(error); json(res, failure.status, failure.body);
+          }
+        }
+        return;
+      }
       // Each external ingress gets a dedicated credential and a Bot target;
       // it cannot use this credential for Node administration or browser control.
       if (pathname.startsWith('/api/v1/integrations/')) {
@@ -253,6 +315,81 @@ function createNodeServer(opts) {
           channels: Object.keys(b.channels || {}).filter((k) => b.channels[k] && b.channels[k].connected)
         }));
         json(res, 200, { ok: true, ...primary, bots, vault: runtime.vaultInfo() });
+        return;
+      }
+
+      /* ---------- Bot 空间文件（只读：列表 + 流式内容，供移动端预览） ---------- */
+      const botFiles = pathname.match(/^\/api\/v1\/bots\/([^/]+)\/files(\/.*)?$/);
+      if (botFiles && (req.method === 'GET' || req.method === 'HEAD')) {
+        if (!master) { json(res, 401, { ok: false, code: 'UNAUTHORIZED', message: '令牌不对' }); return; }
+        const botId = decodeURIComponent(botFiles[1]);
+        const bot = runtime.state.bots.find((b) => b && b.id === botId);
+        if (!bot) { json(res, 404, { ok: false, code: 'NOT_FOUND', message: '没有这个机器人' }); return; }
+        if (!botFiles[2]) {
+          const entries = (Array.isArray(bot.files) ? bot.files : []).filter((f) => f && f.name).map((f) => {
+            const info = fileViewer.sniffKind(f.name);
+            let size = Number.isFinite(f.size) ? f.size : null;
+            let onDisk = false;
+            try {
+              const resolved = fileViewer.resolveSpaceFile(runtime.store, botId, f.name);
+              size = resolved.size; onDisk = true;
+            } catch (e) { /* 元数据在、盘上没有（如 UI 里新建的空文件） */ }
+            return { name: f.name, kind: info.kind, ext: info.ext, mime: info.mime,
+              size, onDisk, media: !['markdown', 'html', 'text'].includes(info.kind),
+              taskId: f.taskId || null, ts: f.ts || null };
+          });
+          // 移动端按「新在前」读最顺；没有时间戳的排最后，同类之间保持元数据顺序。
+          entries.sort((a, b) => (b.ts || 0) - (a.ts || 0));
+          json(res, 200, { ok: true, botId, botName: bot.name, files: entries });
+          return;
+        }
+        const name = decodeURIComponent(botFiles[2].slice(1));
+        // openSpaceFile：lstat 校验 + O_NOFOLLOW 打开 + fstat/lstat inode 钉住，
+        // stat 与读取之间被换成符号链接/别的文件都会被拒（与桌面查看器同一套守卫）。
+        let pinned;
+        try { pinned = fileViewer.openSpaceFile(runtime.store, botId, name); }
+        catch (e) {
+          if (e && e.code === 'ENOENT') { json(res, 404, { ok: false, code: 'NOT_FOUND', message: '空间里没有这个文件' }); return; }
+          throw Object.assign(new Error('文件路径不合法'), { status: 400 });
+        }
+        const resolved = { size: pinned.size, mime: pinned.mime };
+        const headers = {
+          'Content-Type': pinned.mime,
+          'Cache-Control': 'no-store',
+          'X-Content-Type-Options': 'nosniff',
+          'Accept-Ranges': 'bytes'
+        };
+        // HTML/SVG 即便是被授权方直接打开也不该拿到脚本执行权（查看器本来就用沙箱/图片方式渲染）。
+        if (pinned.mime.startsWith('text/html') || pinned.mime === 'image/svg+xml') {
+          headers['Content-Security-Policy'] = "default-src 'none'; style-src 'unsafe-inline'";
+        }
+        if (req.method === 'HEAD') {
+          res.writeHead(200, { ...headers, 'Content-Length': String(resolved.size) });
+          res.end();
+          fs.closeSync(pinned.fd);
+          return;
+        }
+        const range = String(req.headers.range || '');
+        const match = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
+        if (match && (match[1] !== '' || match[2] !== '')) {
+          let start; let end;
+          if (match[1] === '') { start = Math.max(0, resolved.size - parseInt(match[2], 10)); end = resolved.size - 1; }
+          else { start = parseInt(match[1], 10); end = match[2] === '' ? resolved.size - 1 : parseInt(match[2], 10); }
+          if (!Number.isSafeInteger(start) || start < 0 || start >= resolved.size || end < start) {
+            fs.closeSync(pinned.fd);
+            res.writeHead(416, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Range': 'bytes */' + resolved.size,
+              'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+            res.end(JSON.stringify({ ok: false, code: 'RANGE_INVALID', message: '范围不对' }));
+            return;
+          }
+          end = Math.min(end, resolved.size - 1);
+          res.writeHead(206, { ...headers, 'Content-Range': 'bytes ' + start + '-' + end + '/' + resolved.size,
+            'Content-Length': String(end - start + 1) });
+          fs.createReadStream(pinned.filePath, { fd: pinned.fd, start, end, autoClose: true }).on('error', () => res.destroy()).pipe(res);
+          return;
+        }
+        res.writeHead(200, { ...headers, 'Content-Length': String(resolved.size) });
+        fs.createReadStream(pinned.filePath, { fd: pinned.fd, autoClose: true }).on('error', () => res.destroy()).pipe(res);
         return;
       }
 

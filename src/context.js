@@ -11,10 +11,14 @@
  * 用法（浏览器）：<script src="../src/context.js"> → window.GrokContext
  */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory();
-  else root.GrokContext = factory();
-})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./bot-directory-context'));
+  else root.GrokContext = factory(root.OpenBotDirectoryContext);
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (directoryContext) {
   'use strict';
+
+  // Default user-facing prose, shared by chats, dispatch and meetings. Stored
+  // messages and structured tool/model outputs are never shortened or rewritten.
+  var RESPONSE_STYLE = '面向用户的回复默认紧凑：先给结果或当前结论，用短句和短段落，只保留必要说明；避免重复复述、客套铺垫、过多标题、逐句换行和连续空行。任务进度只简短报告新变化，完成后交代结果、必要依据和未解决事项。用户明确要求详细内容、特定文风或格式（如 JSON、代码、表格）时按要求完整输出，不为精简省略必要内容或改写原文。';
 
   var DEFAULTS = {
     windowTurns: 12,     // 最近保留原文的消息条数
@@ -134,11 +138,20 @@
     // 3) 人设卡 / 技能卡 / 记忆层：都并入同一条 system 消息，但分开统计与展示
     var persona = String((bot && bot.persona) || '').trim();
     var parts = [];
+    if (directoryContext && bot && typeof bot.id === 'string') parts.push({ key: 'identity', title: '身份与机器',
+      desc: '当前Bot、可见伙伴目录与实际运行宿主；不共享其他Bot私有记忆',
+      text: directoryContext.build(bot, opts).text });
     parts.push({
       key: 'persona',
       title: '人设卡',
       desc: persona ? '系统提示词：这个 bot 是谁、怎么说话' : '没写人设，用默认兜底',
       text: persona || '你是一个 AI 助手。保持人格一致，回答简洁、准确；不确定的事直说。'
+    });
+    parts.push({
+      key: 'responseStyle',
+      title: '回复方式',
+      desc: '默认紧凑；明确要求详细内容或指定格式时按要求展开',
+      text: RESPONSE_STYLE
     });
 
     var skills = (bot && bot.skills) || [];
@@ -174,7 +187,9 @@
       text: memBlocks.join('\n\n')
     });
 
-    var messages = [{ role: 'system', content: parts.map(function (p) { return p.text; }).filter(Boolean).join('\n\n') }];
+    var messages = [{ role: 'system', content: parts.filter(function (p) { return p.key !== 'identity'; }).map(function (p) { return p.text; }).filter(Boolean).join('\n\n') }];
+    var identityPart = parts.find(function (p) { return p.key === 'identity'; });
+    if (identityPart) messages.push({ role: 'system', content: identityPart.text });
     var layers = parts.map(function (p) { return layer(p.key, p.title, p.desc, p.text); });
 
     if (summaryText) {
@@ -240,6 +255,7 @@
     estTokens: estTokens,
     digest: digest,
     matchFiles: matchFiles,
+    RESPONSE_STYLE: RESPONSE_STYLE,
     DEFAULTS: DEFAULTS
   };
 });

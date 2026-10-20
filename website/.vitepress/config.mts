@@ -3,7 +3,7 @@ import { defineConfig } from 'vitepress'
 export default defineConfig({
   lang: 'zh-CN',
   title: 'OpenBot',
-  description: 'OpenBot 个人常驻 Bot 工作台：多 Bot 协作、独立浏览器屏幕与自选模型、Harness 和运行设备。',
+  description: 'OpenBot 开源常驻 Bot 工作台：模型、Harness、自建节点与浏览器工作屏幕。',
   base: process.env.OPENBOT_DOCS_BASE || '/',
   cleanUrls: false,
   srcExclude: ['README.md', 'PRODUCT.md'],
@@ -13,23 +13,26 @@ export default defineConfig({
   themeConfig: {
     logo: { light: '/openbot-mark.svg', dark: '/openbot-mark-white.svg', alt: 'OpenBot' },
     siteTitle: 'OpenBot',
+    socialLinks: [{ icon: 'github', link: 'https://github.com/Harzva/openbot', ariaLabel: 'OpenBot GitHub 仓库' }],
+    footer: { message: 'MIT 许可 · 源码预览', copyright: 'OpenBot / Harzva' },
     nav: [
       { text: '产品', link: '/', activeMatch: '^/$' },
       { text: '开发者工具', link: '/tools', activeMatch: '^/tools' },
       { text: '文档', link: '/guide/overview', activeMatch: '^/(guide|concepts|reference)/' },
-      { text: '自建部署', link: '/deployment/overview', activeMatch: '^/deployment/' },
-      { text: '参与共创', link: '/development/contributing', activeMatch: '^/development/' }
+      { text: '部署与连接', link: '/deployment/overview', activeMatch: '^/deployment/' },
+      { text: '参与贡献', link: '/development/contributing', activeMatch: '^/development/' }
     ],
-    socialLinks: [{ icon: 'github', link: 'https://github.com/Harzva/openbot', ariaLabel: 'OpenBot GitHub（源码需邀请）' }],
-    footer: { message: '以 MIT 许可开发 · 预览阶段 · 源码按邀请开放', copyright: 'OpenBot / Harzva' },
     sidebar: [
       { text: '开始使用', items: [
         { text: 'OpenBot 简介', link: '/guide/overview' },
+        { text: '支持范围与验证', link: '/guide/status' },
+        { text: '使用门槛与运行方式', link: '/guide/requirements' },
         { text: '本机快速开始', link: '/guide/quickstart' },
         { text: '接入你的模型', link: '/guide/models' }
       ] },
       { text: 'Bot 与执行', items: [
         { text: '身份、执行与连接', link: '/concepts/architecture' },
+        { text: 'Bot 协作与通信边界', link: '/concepts/bot-communication' },
         { text: 'Harness 适配', link: '/guide/harness' },
         { text: '浏览器工作屏幕', link: '/guide/computer-use' },
         { text: '主脑与任务委派', link: '/guide/jarvis' }
@@ -38,6 +41,7 @@ export default defineConfig({
         { text: '选择运行环境', link: '/deployment/overview' },
         { text: '部署 Linux Node', link: '/deployment/self-host' },
         { text: '连接与网络', link: '/deployment/network' },
+        { text: '自托管应用授权', link: '/guide/app-authorizations' },
         { text: '官方托管（规划）', link: '/deployment/hosted' }
       ] },
       { text: '接口参考', items: [
@@ -45,7 +49,7 @@ export default defineConfig({
         { text: '配置参考', link: '/reference/configuration' },
         { text: '错误与恢复', link: '/reference/errors' }
       ] },
-      { text: '开发与工具', items: [
+      { text: '开源开发', items: [
         { text: '公开开发者工具', link: '/tools' },
         { text: '参与贡献', link: '/development/contributing' },
         { text: '版本记录', link: '/development/changelog' }

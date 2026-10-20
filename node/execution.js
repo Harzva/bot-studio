@@ -21,6 +21,7 @@ const { contractForDispatch } = require('../src/action-contract');
 const { checkActionCompletion } = require('../src/action-completion');
 const delegation = require('../src/delegation');
 const agentDriver = require('../src/agent-driver');
+const { createDshHost } = require('../src/dsh-host');
 const toolLib = require('../src/tools');
 const llm = require('../src/llm');
 
@@ -116,7 +117,8 @@ class NodeExecution {
       .map(record => record.hostId).filter(Boolean))];
     this.host = new LocalExecutionHost({ dir: this.runtime.home, existingHostIds,
       ...(this.screens ? { screenDriver: this.screens } : {}),
-      runAgentTask: o.runAgentTask || agentDriver.runAgentTools });
+      runAgentTask: createDshHost({ rootDir: path.join(this.runtime.home, 'dsh'),
+        runAgentTools: o.runAgentTask || agentDriver.runAgentTools }).runAgentTools });
     this.llm = o.llm || llm;
     this.board = new TaskBoard({
       persist: tasks => writeJson(this.file, { version: 1, tasks, requests: Object.fromEntries(this.requests) }),
@@ -162,6 +164,18 @@ class NodeExecution {
       ...(Number.isFinite(bot.temperature) ? { temperature: bot.temperature } : {}) };
     const driver = agentDriver.describeAgentDriver(bot.harness || undefined);
     return { api, driver, plan: delegation.planApiDispatch(bot, api, driver, { mode: 'browser', screenDriverId: this.screens.describe().id }) };
+  }
+
+  modelContext(bot, task) {
+    const host = this.host.describe();
+    const delegation = task ? { taskId: task.id, fromBotId: task.delegatorBotId, toBotId: task.botId } : undefined;
+    const options = typeof this.runtime.contextOptions === 'function'
+      ? this.runtime.contextOptions(bot, { host, delegation })
+      : { directory: { bots: this.runtime.state.bots, primaryBotId: this.runtime.state.primaryBotId, hosts: [host] },
+        runtime: { ...(typeof this.runtime.runtimeDescriptor === 'function' ? this.runtime.runtimeDescriptor() : {}),
+          platform: process.platform, hostId: host.id, displayName: this.runtime.name || host.name,
+          executionLocation: 'node', connection: 'node' }, delegation };
+    return { bot, options };
   }
   describe() {
     let available = true, warning = '';
@@ -280,7 +294,7 @@ class NodeExecution {
     const task = newTask({ ...current.plan, botId: bot.id, botName: bot.name, title: request.title,
       instruction: request.instruction.trim(), prompt: request.instruction.trim(), dispatchSource: 'user', hostId: this.host.describe().id });
     task.runId = task.id;
-    task.prompt = composeDispatchPrompt({ bot, task, files: [] });
+    task.prompt = composeDispatchPrompt({ bot, task, files: [], ...this.modelContext(bot, task).options });
     contractForDispatch(task); // Reject ambiguous action contracts before durable enqueue.
     this.requests.set(request.requestId, { taskId: task.id, digest });
     try { this.board.enqueue(task); } catch (error) { this.requests.delete(request.requestId); throw error; }
@@ -365,7 +379,8 @@ class NodeExecution {
     task.bindingId = parent.bindingId;
     // An external principal supplies the task, never the desktop's transcript,
     // files, memory or skills. Persona is the only inherited prompt material.
-    task.prompt = composeDispatchPrompt({ bot: { id: plan.bot.id, name: plan.bot.name, persona: plan.bot.persona || '' }, task, files: [] });
+    task.prompt = composeDispatchPrompt({ bot: { id: plan.bot.id, name: plan.bot.name, persona: plan.bot.persona || '' }, task, files: [],
+      ...this.modelContext(plan.bot, task).options });
     contractForDispatch(task); options.guard?.(); check(options.signal);
     const stop = () => { try { this.cancelDelegated(task.id, parent.runId); } catch (_) {} };
     this.delegatedControls.set(task.id, { guard: options.guard, signal: options.signal, stop, onProgress: options.onProgress });
@@ -539,6 +554,7 @@ class NodeExecution {
         ...(task.dispatchApprovalId ? { dispatchApprovalId: task.dispatchApprovalId } : {}),
         ...targetOf(task), engine: driver.id, engineVersion: driver.version, adapterVersion: driver.adapterVersion };
       return await delegation.runApiDispatch(task, context, { api, driver, llm: this.llm, executionHost: this.host,
+        modelContext: this.modelContext(bot, task),
         beforeModel: () => { this.ready(); check(context.signal); this.delegatedControls.get(task.id)?.guard?.(); },
         runBrowserTask: (_, ctx, gateway) => this.runBrowser(task, ctx, gateway, { api, run }) });
     } finally { this.releaseDelegated(task.id); }

@@ -4,13 +4,14 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 const { TaskBoard, newTask } = require('../src/tasks');
+const { sessionBotId } = require('../src/agent-workspace-binding');
 
 const turn = () => new Promise(resolve => setImmediate(resolve));
 function helpers(board, state, extras = {}) {
   const source = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
   const start = source.indexOf('\nfunction cancelInvalidToolRuns('), end = source.indexOf('\nfunction changeScreenControl(', start);
   return vm.runInNewContext(source.slice(start, end) + '\n({replaceCurrentState, assertTaskBot});', {
-    board, currentState: state, streams: new Map(), toolRuns: new Map(), healthChecks: new Map(), agentRuntime: null, console: { warn() {} }, ...extras
+    board, currentState: state, streams: new Map(), toolRuns: new Map(), healthChecks: new Map(), agentRuntime: null, sessionBotId, console: { warn() {} }, ...extras
   });
 }
 
@@ -78,11 +79,13 @@ async function run() {
   await test('退出封闭执行入口，普通状态读取不依赖执行许可', async () => {
     const source = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
     const start = source.indexOf('function assertExecutionOpen('), end = source.indexOf('function syncChannels(', start);
-    const context = vm.createContext({ executionClosing: false });
+    const context = vm.createContext({ executionClosing: false, profileWriteBlocked: false });
     const guard = vm.runInContext(source.slice(start, end) + '\nassertExecutionOpen', context);
     guard(); context.executionClosing = true;
     assert.throws(guard, error => error.code === 'APP_SHUTTING_DOWN');
     assert.throws(guard, /重新打开/);
+    context.executionClosing = false; context.profileWriteBlocked = true;
+    assert.throws(guard, error => error.code === 'META_PROFILE_RECOVERY_REQUIRED');
   });
   await test('删除状态统一清理闲置ACP、持久会话与排队CLI，保留其他Bot的会话', async () => {
     const reset = [];

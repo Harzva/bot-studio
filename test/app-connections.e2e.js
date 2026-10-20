@@ -144,10 +144,34 @@ async function run() {
     await apps().getAttribute('aria-labelledby') === 'set-tab-apps');
   await page.locator('#set-tab-apps').click();
   const cardTypes = await apps().locator('.apps-card[data-app]').evaluateAll(cards => cards.map(card => card.dataset.app).sort());
-  check('Three service cards target the explicit primary Bot while another Bot remains selected',
-    JSON.stringify(cardTypes) === JSON.stringify(['feishu', 'telegram', 'weixin']) &&
+  check('Twenty-seven unique service cards keep the original three routes targeting the explicit primary Bot',
+    cardTypes.length === 27 && new Set(cardTypes).size === 27 && ['feishu', 'telegram', 'weixin'].every(id => cardTypes.includes(id)) &&
     await page.locator('#apps-primary-name').textContent() === primaryName &&
     saved().primaryBotId === primaryId && saved().activeId === workerId);
+  await until(() => apps().locator('.apps-card img.app-connection-logo').evaluateAll(images =>
+    images.length === 27 && images.every(image => image.complete && image.naturalWidth > 0)), 'all local application logos decode');
+  const logos = await apps().locator('.apps-card img.app-connection-logo').evaluateAll(images => images.map(image => ({
+    source: image.getAttribute('src'), alt: image.getAttribute('alt'), width: image.naturalWidth, height: image.naturalHeight
+  })));
+  check('Each application has its own locally loaded recognizable logo with a nonempty image alternative',
+    new Set(logos.map(logo => logo.source)).size === 27 && logos.every(logo =>
+      /^assets\/app-logos\/[a-z0-9-]+\.(?:svg|png)$/.test(logo.source) && logo.alt && logo.width > 0 && logo.height > 0));
+  const planned = apps().locator('.apps-catalog-card');
+  check('The twenty-four planned integrations state pending availability and offer guidance without fake authorization',
+    await planned.count() === 24 && await planned.locator('button, input').count() === 0 &&
+    await planned.locator('.apps-status').evaluateAll(statuses => statuses.every(status => status.textContent === '待接入')) &&
+    await planned.locator('.apps-guide').count() === 24 && await planned.locator('a.apps-developer-link').count() === 24 &&
+    (await app.evaluate(() => global.__appsAcceptanceCalls)).length === 0);
+  const netdiskLinks = await planned.locator('.apps-web-link').evaluateAll(links => links.map(link => ({
+    id: link.closest('[data-app]').dataset.app, href: link.getAttribute('href'), target: link.target,
+    rel: link.rel, label: link.getAttribute('aria-label')
+  })));
+  check('Chinese netdisks expose their exact official web pages without treating browser access as file authorization',
+    JSON.stringify(netdiskLinks.map(link => [link.id, link.href])) === JSON.stringify([
+      ['aliyundrive', 'https://www.alipan.com/'], ['baidu-netdisk', 'https://pan.baidu.com/'], ['quark-drive', 'https://pan.quark.cn/']
+    ]) && netdiskLinks.every(link => link.target === '_blank' && /noopener/.test(link.rel) && /外部浏览器/.test(link.label)) &&
+    await apps().locator('[data-category="网盘"]').count() === 6 &&
+    await apps().locator('[data-app="quark-drive"] .apps-developer-link').getAttribute('href') === 'https://www.quark.cn/documents/help/quark-drive-skill');
   check('The primary name is rendered literally as plain text with no injected markup',
     await page.locator('#apps-primary-name').textContent() === primaryName &&
     await page.locator('#apps-primary-name b, #apps-primary-name img, #apps-primary-name script').count() === 0);
@@ -198,6 +222,16 @@ async function run() {
   check('Searching apps finds the application page through the real keyboard search-result path',
     await apps().isVisible() && await page.locator('#set-tab-apps').getAttribute('aria-selected') === 'true' &&
     await page.locator('#set-search').inputValue() === '');
+  await page.locator('#set-search').fill('网盘');
+  check('Searching netdisks finds all six cloud drives through the existing settings search',
+    await page.locator('#set-search-list button').count() === 6);
+  await page.locator('#set-search').fill('百度云');
+  await page.locator('#set-search-list button').filter({ hasText: '百度网盘' }).click();
+  await page.keyboard.press('Enter');
+  check('The familiar Baidu Cloud search name focuses the real disclosure and shows the unavailable file-access boundary',
+    await page.locator('#apps-baidu-netdisk-guide').getAttribute('open') !== null &&
+    /暂不能搜索、下载或上传/.test(await page.locator('#apps-baidu-netdisk-guide').innerText()) &&
+    (await app.evaluate(() => global.__appsAcceptanceCalls)).length === 0 && credentialsUnchanged());
   await page.locator('#set-search').fill('飞书');
   await page.locator('#set-search-list button').filter({ hasText: '飞书' }).first().click();
   assert.equal(await page.locator('#apps-feishu-open').evaluate(element => document.activeElement === element), true);

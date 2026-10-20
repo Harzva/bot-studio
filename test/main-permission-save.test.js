@@ -7,6 +7,8 @@ const path = require('path');
 const vm = require('vm');
 const { mergeTaskResults } = require('../src/state');
 const { validBotId } = require('../src/persistence');
+const { protectWorkspaceBindings } = require('../src/agent-workspace-binding');
+const { normalizeHiddenBotIds } = require('../src/bot-scope');
 
 const copy = value => JSON.parse(JSON.stringify(value));
 const source = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
@@ -16,7 +18,7 @@ function fixture() {
   const context = {
     currentState: { primaryBotId: 'brain', bots: [{ id: 'brain', toolsEnabled: true, containerEnabled: false, permissionRevision: 0 },
       { id: 'worker', toolsEnabled: false, containerEnabled: false, permissionRevision: 0 }] },
-    mergeTaskResults, validBotId,
+    mergeTaskResults, validBotId, protectWorkspaceBindings, normalizeHiddenBotIds,
     normalizePrimary() {},
     store: { save(state) { if (!writable) return { ok: false, message: 'fixture write failed' }; saved.push(copy(state)); return { ok: true }; },
       ensureSpace(id) { ensured.push(id); } },
@@ -33,6 +35,40 @@ function fixture() {
   const save = vm.runInNewContext(source.slice(start, end) + '\nsaveRendererState', context);
   return { context, saved, pushed, ensured, closed, save, failWrites() { writable = false; } };
 }
+
+test('actual main save normalizes hidden display IDs without changing permissions, results or execution identity', () => {
+  const f = fixture();
+  const receipt = { id: 'completed', kind: 'task', taskId: 'done', taskResultSaved: true, text: 'retained result' };
+  f.context.currentState.bots[1].messages = [receipt];
+  const requested = copy(f.context.currentState);
+  requested.bots[1].messages = [];
+  requested.hiddenBotIds = ['worker', 'brain', 'unknown', 'worker'];
+  assert.equal(f.save(requested).ok, true);
+  assert.deepEqual(f.saved[0].hiddenBotIds, ['worker']);
+  assert.deepEqual(f.context.currentState.hiddenBotIds, ['worker']);
+  assert.equal(f.context.currentState.primaryBotId, 'brain');
+  assert.equal(f.context.currentState.bots.length, 2);
+  assert.deepEqual(f.context.currentState.bots[1].messages, [receipt]);
+  assert.equal(f.context.currentState.bots[1].toolsEnabled, false);
+  assert.equal(f.context.currentState.bots[1].containerEnabled, false);
+  assert.equal(f.context.currentState.bots[1].permissionRevision, 0);
+  assert.deepEqual(f.closed, []); assert.deepEqual(f.pushed, []);
+  const legacySnapshot = copy(f.context.currentState); delete legacySnapshot.hiddenBotIds;
+  assert.equal(f.save(legacySnapshot).ok, true);
+  assert.deepEqual(f.saved[1].hiddenBotIds, ['worker']);
+  const explicitRestore = copy(f.context.currentState); explicitRestore.hiddenBotIds = [];
+  assert.equal(f.save(explicitRestore).ok, true);
+  assert.deepEqual(f.context.currentState.hiddenBotIds, []);
+});
+
+test('failed hidden preference save keeps the current collection and Bot state untouched', () => {
+  const f = fixture(); f.context.currentState.hiddenBotIds = ['worker'];
+  const before = copy(f.context.currentState), incoming = copy(before); incoming.hiddenBotIds = [];
+  f.failWrites();
+  assert.equal(f.save(incoming).ok, false);
+  assert.deepEqual(f.context.currentState, before);
+  assert.deepEqual(f.ensured, []); assert.deepEqual(f.closed, []);
+});
 
 test('actual main save acknowledges revisions so consecutive explicit UI toggles work', () => {
   assert.match(source, /handle\('state:save',\s*\(_e, state\) => saveRendererState\(state\)\)/);

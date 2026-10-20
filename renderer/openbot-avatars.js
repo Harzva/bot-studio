@@ -32,7 +32,7 @@
   function defaultForId(value){var text=String(value||'');if(!text)return 'orbit';var hash=7;for(var i=0;i<text.length;i++)hash=(hash*31+text.charCodeAt(i))>>>0;return LEGACY_IDS[hash%LEGACY_IDS.length];}
   function safeTone(value,id){return /^#[0-9a-f]{6}$/i.test(String(value||''))?String(value):META[normalize(id)].tone;}
   function markup(id,tone,opts){
-    opts=opts||{};var key=normalize(id),size=['list','header','picker','companion','mini','office'].indexOf(opts.size)>=0?opts.size:'list';
+    opts=opts||{};var key=normalize(id),size=['list','header','picker','companion','mini','office','peer','task-peer'].indexOf(opts.size)>=0?opts.size:'list';
     var display=displayFor(key),isFamily=FAMILY_IDS.indexOf(display)>=0;
     var graphic=isFamily?family.svg(display.slice(4),{state:familyState(opts.pose),withStyle:false}):'<img src="assets/openbot-mark.svg" alt="">';
     return '<span class="avatar ob-avatar ob-avatar--'+display+' ob-avatar--'+size+(isFamily?' ob-avatar--family':'')+(opts.active?' is-selected':'')+'" data-avatar="'+key+'" data-display-avatar="'+display+'" data-expression="'+expression(opts.pose)+'" style="--ob-accent:'+safeTone(tone,key)+'" aria-hidden="true">'+graphic+'</span>';

@@ -1,6 +1,6 @@
 # 自建 Linux Node
 
-本页按仓库 `deploy/node/` 的 Docker + systemd 方案部署 0.9.2 浏览器节点。需要已有 Docker 的 Linux 服务器、sudo 权限，以及已验证主机密钥的 SSH 连接；不需要 Electron 或 Linux 图形桌面。
+本页按仓库 `deploy/node/` 的 Docker + systemd 方案部署浏览器节点（当前源码0.10.9）。需要已有 Docker 的 Linux 服务器、sudo 权限，以及已验证主机密钥的 SSH 连接；不需要 Electron 或 Linux 图形桌面。
 
 服务仅发布到服务器 `127.0.0.1:4718`，Mac 通过 SSH 转发到 `127.0.0.1:14718`。先了解[运行环境](/deployment/overview)与[网络连接](/deployment/network)。
 
@@ -24,8 +24,8 @@ docker network create --driver bridge --opt com.docker.network.bridge.enable_icc
 将已核验源码放入独立发布目录。下例的目录与 tag 是示例名称，执行前改成你的实际发布路径：
 
 ```shell
-OPENBOT_RELEASE=/opt/openbot/releases/0.9.2-verified
-OPENBOT_IMAGE_TAG=openbot-node:0.9.2-verified
+OPENBOT_RELEASE=/opt/openbot/releases/0.10.9-verified
+OPENBOT_IMAGE_TAG=openbot-node:0.10.9-verified
 cd "$OPENBOT_RELEASE"
 docker build -f deploy/node/Dockerfile -t "$OPENBOT_IMAGE_TAG" .
 docker image inspect "$OPENBOT_IMAGE_TAG" --format '{{.Id}}'
@@ -112,6 +112,12 @@ ssh -N -T -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 \
 桌面填写 `http://127.0.0.1:14718`，保存后显式连接执行会话。将相同 ID 的 Bot 的“任务与屏幕位置”选为“自建节点”。先做一项只读任务，核对结果、预览、接管和交还，再增加第二个 Bot。
 
 一个 Node 同时只有一个控制客户端。断线或租约失效后重新建隧道、连接、核查新画面并交还；旧审批和输入不回放，Node 重启只将未完任务标为 `interrupted`，不重派。
+
+## 7. 连接应用并授权主 Bot
+
+Node就绪后，可按[自托管应用授权](/guide/app-authorizations)配置独立加密仓、GitHub OAuth App与Device Flow。默认不给Bot授权，按连接/主Bot/只读动作分配；应用授权不自动打开原工具权限。
+
+外部任务由当前主Bot在已开启工具、非Hub来源的会话中调用应用工具。普通桌面聊天、空间会话和浏览器任务没有自动获得这些工具。模型配置、健康检查、OAuth连接和Bot实际调用分别验证。
 
 ## 更新、回滚与排查
 

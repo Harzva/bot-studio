@@ -21,6 +21,8 @@
 'use strict';
 
 const fleetHygiene = require('./fleet-hygiene');
+const viewer = require('./file-viewer');
+const { accumulateUsage, normalizeUsage } = require('./usage-accounting');
 
 const LIMITS = {
   maxSteps: 8,          // 一轮对话最多几个「模型 → 工具」往返
@@ -83,6 +85,41 @@ function redact(value, depth) {
  * run 返回任意可 JSON 化的数据；抛错就当成「工具失败」，由循环包成错误结果。
  */
 const TOOLS = [
+  {
+    name: 'app_connections_list',
+    title: '查看已授权应用',
+    risk: RISK.safe,
+    desc: '查看当前 Bot 已获授权的应用连接和只读操作。不会返回凭据，也不会创建连接或扩大授权。',
+    params: { type: 'object', properties: { offset: { type: 'integer', minimum: 0, maximum: 99 },
+      limit: { type: 'integer', minimum: 1, maximum: 20 } }, additionalProperties: false },
+    run: async (args, _deps, context) => {
+      const service = appConnectionService(context, 'listForBot');
+      const offset = args.offset === undefined ? 0 : args.offset, limit = args.limit === undefined ? 10 : args.limit;
+      if (!Number.isInteger(offset) || offset < 0 || offset > 99 || !Number.isInteger(limit) || limit < 1 || limit > 20) {
+        throw failure('应用连接分页参数无效', 'INVALID_PARAMS');
+      }
+      const result = await service.listForBot({ botId: context.botId });
+      if (result?.ok === false) return result;
+      if (!Array.isArray(result?.connections)) throw failure('应用连接目录结果无效', 'APP_CALL_FAILED');
+      return { ok: true, connections: result.connections.slice(offset, offset + limit), offset, total: result.connections.length };
+    }
+  },
+  {
+    name: 'app_connection_call',
+    title: '读取已授权应用',
+    risk: RISK.safe,
+    desc: '通过当前 Bot 已获授权的应用连接执行一个允许的只读操作。先查看已授权应用取得 connectionId 和 action；参数由该操作验证。不能传入令牌、地址或请求头，不能改变授权或应用数据。',
+    params: { type: 'object', properties: {
+      connectionId: { type: 'string', minLength: 1, maxLength: 160 },
+      action: { type: 'string', minLength: 1, maxLength: 100 },
+      params: { type: 'object' }
+    }, required: ['connectionId', 'action'], additionalProperties: false },
+    run: async (args, _deps, context) => {
+      const service = appConnectionService(context, 'call');
+      return service.call({ botId: context.botId, connectionId: args.connectionId, action: args.action,
+        params: args.params === undefined ? {} : args.params, signal: context.signal, runId: context.runId });
+    }
+  },
   {
     name: 'bots_list',
     title: '查机器人列表',
@@ -454,14 +491,20 @@ const TOOLS = [
     name: 'files_read',
     title: '读文件',
     risk: RISK.safe,
-    desc: '按文件名读某个机器人空间里的文件内容。',
+    desc: '按文件名读某个机器人空间里的文件内容（只支持文本；二进制文件用 files_present 呈现给用户）。',
     params: {
       type: 'object',
       properties: { botId: { type: 'string' }, name: { type: 'string' } },
       required: ['botId', 'name'],
       additionalProperties: false
     },
-    run: async (args, deps, context) => call(deps, 'readFile', [args.botId, args.name], context)
+    run: async (args, deps, context) => {
+      // 只拦「扩展名明确是二进制」的；无扩展名/认不出的照旧读（文本为主，不替用户猜）。
+      if (['image', 'video', 'audio', 'pdf'].includes(viewer.sniffKind(args.name).kind)) {
+        throw failure('「' + args.name + '」不是文本文件，读出来只会是乱码；要让用户看它就用 files_present。', 'BAD_ARGS');
+      }
+      return call(deps, 'readFile', [args.botId, args.name], context);
+    }
   },
   {
     name: 'files_write',
@@ -479,6 +522,19 @@ const TOOLS = [
       additionalProperties: false
     },
     run: async (args, deps, context) => call(deps, 'writeFile', [{ botId: args.botId, name: args.name, content: args.content }], context)
+  },
+  {
+    name: 'files_present',
+    title: '把文件递给用户看',
+    risk: RISK.safe,
+    desc: '把你自己空间里的一个文件以可点击的卡片放进对话（Markdown 渲染、HTML 静态预览、媒体可播放）。只负责呈现，打开与否由用户决定；不能读取文件内容。',
+    params: {
+      type: 'object',
+      properties: { botId: { type: 'string' }, name: { type: 'string' } },
+      required: ['botId', 'name'],
+      additionalProperties: false
+    },
+    run: async (args, deps, context) => call(deps, 'presentFile', [args.botId, args.name], context)
   }
 ];
 
@@ -558,6 +614,8 @@ function summarizeCall(name, args) {
   const tool = getTool(name);
   const a = args || {};
   switch (tool ? tool.name : normalizeName(name)) {
+    case 'app_connections_list': return '正在查看已授权应用';
+    case 'app_connection_call': return '正在读取已授权应用';
     case 'bots_list': return '正在查机器人列表';
     case 'fleet_hygiene': return '正在检查舰队命名与职责';
     case 'bots_get': return '正在看机器人 ' + oneLine(a.botId, 20) + ' 的配置';
@@ -613,6 +671,15 @@ function needsApproval(name) {
 
 /* ---------------------------- 依赖调用与执行边界 ---------------------------- */
 
+function appConnectionService(context, method) {
+  checkAbort(context && context.signal);
+  if (!context || typeof context.botId !== 'string' || !context.botId ||
+      !context.appConnections || typeof context.appConnections[method] !== 'function') {
+    throw failure('当前执行环境没有应用授权服务', 'APP_CONNECTIONS_UNAVAILABLE');
+  }
+  return context.appConnections;
+}
+
 async function call(deps, key, args, context) {
   checkAbort(context && context.signal);
   const fn = deps && deps[key];
@@ -629,7 +696,7 @@ function boundedNumber(value, fallback, min, max) {
 }
 
 /** A child signal cancels cooperative dependencies; the race also releases callers of non-cooperative ones. */
-async function bounded(start, external, timeoutMs, label) {
+async function bounded(start, external, timeoutMs, label, trackDependency) {
   checkAbort(external);
   const controller = new AbortController();
   let timer, rejectBoundary;
@@ -645,7 +712,11 @@ async function bounded(start, external, timeoutMs, label) {
   }, timeoutMs);
   try {
     checkAbort(external);
-    return await Promise.race([Promise.resolve().then(() => { checkAbort(controller.signal); return start(controller.signal); }), boundary]);
+    const operation = Promise.resolve().then(() => { checkAbort(controller.signal); return start(controller.signal); });
+    // Cancellation can release the policy before a non-cooperative dependency
+    // exits. The host keeps its resource/turn occupied until this promise ends.
+    if (typeof trackDependency === 'function') trackDependency(operation);
+    return await Promise.race([operation, boundary]);
   } finally {
     clearTimeout(timer);
     if (external) external.removeEventListener('abort', cancel);
@@ -694,6 +765,119 @@ function invalidArgs(tool, args) {
   return '';
 }
 
+const EXTRA_SCHEMA_KEYS = new Set(['type', 'title', 'description', 'default', 'examples', 'properties', 'required', 'additionalProperties',
+  'items', 'minItems', 'maxItems', 'uniqueItems', 'minProperties', 'maxProperties', 'enum', 'const', 'minimum', 'maximum',
+  'exclusiveMinimum', 'exclusiveMaximum', 'minLength', 'maxLength', 'pattern', 'anyOf', 'oneOf', 'allOf']);
+const EXTRA_SCHEMA_TYPES = new Set(['object', 'array', 'string', 'number', 'integer', 'boolean', 'null']);
+
+function extraToolFailure(message) { return failure('扩展工具配置无效：' + message, 'INVALID_EXTRA_TOOLS'); }
+
+/** Accept a finite JSON-schema subset; unsupported constraints fail instead of being ignored. */
+function validateExtraSchema(schema, depth = 0) {
+  if (!schema || typeof schema !== 'object' || Array.isArray(schema) || depth > 8) throw extraToolFailure('参数 schema 必须是有界对象');
+  if (Object.keys(schema).some(key => !EXTRA_SCHEMA_KEYS.has(key))) throw extraToolFailure('含有尚不支持的参数约束');
+  const types = schema.type === undefined ? [] : Array.isArray(schema.type) ? schema.type : [schema.type];
+  if (types.some(type => !EXTRA_SCHEMA_TYPES.has(type)) || (Array.isArray(schema.type) && !types.length)) throw extraToolFailure('参数类型无效');
+  for (const key of ['title', 'description', 'pattern']) if (schema[key] !== undefined && typeof schema[key] !== 'string') throw extraToolFailure(key + ' 必须是文字');
+  if (schema.pattern !== undefined) {
+    if (schema.pattern.length > 256) throw extraToolFailure('pattern 太长');
+    try { new RegExp(schema.pattern); } catch (_) { throw extraToolFailure('pattern 无效'); }
+  }
+  for (const key of ['minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum']) {
+    if (schema[key] !== undefined && !Number.isFinite(schema[key])) throw extraToolFailure(key + ' 必须是有限数字');
+  }
+  for (const key of ['minLength', 'maxLength', 'minItems', 'maxItems', 'minProperties', 'maxProperties']) {
+    if (schema[key] !== undefined && (!Number.isInteger(schema[key]) || schema[key] < 0)) throw extraToolFailure(key + ' 必须是非负整数');
+  }
+  if (schema.uniqueItems !== undefined && typeof schema.uniqueItems !== 'boolean') throw extraToolFailure('uniqueItems 必须是布尔值');
+  if (schema.properties !== undefined) {
+    if (!schema.properties || typeof schema.properties !== 'object' || Array.isArray(schema.properties)) throw extraToolFailure('properties 必须是对象');
+    for (const child of Object.values(schema.properties)) validateExtraSchema(child, depth + 1);
+  }
+  if (schema.required !== undefined && (!Array.isArray(schema.required) || schema.required.some(key => typeof key !== 'string') || new Set(schema.required).size !== schema.required.length)) {
+    throw extraToolFailure('required 必须是无重复的属性名列表');
+  }
+  if (schema.additionalProperties !== undefined && typeof schema.additionalProperties !== 'boolean') validateExtraSchema(schema.additionalProperties, depth + 1);
+  if (schema.items !== undefined) validateExtraSchema(schema.items, depth + 1);
+  if (schema.enum !== undefined && (!Array.isArray(schema.enum) || !schema.enum.length)) throw extraToolFailure('enum 必须是非空列表');
+  for (const key of ['anyOf', 'oneOf', 'allOf']) {
+    if (schema[key] !== undefined) {
+      if (!Array.isArray(schema[key]) || !schema[key].length || schema[key].length > 16) throw extraToolFailure(key + ' 必须是有界 schema 列表');
+      for (const child of schema[key]) validateExtraSchema(child, depth + 1);
+    }
+  }
+}
+
+function invalidExtraValue(schema, value, label = '参数', depth = 0) {
+  if (depth > 20) return label + ' 层数过深';
+  const matches = type => type === 'null' ? value === null : type === 'array' ? Array.isArray(value)
+    : type === 'object' ? value !== null && typeof value === 'object' && !Array.isArray(value)
+      : type === 'integer' ? Number.isInteger(value) : type === 'number' ? typeof value === 'number' && Number.isFinite(value) : typeof value === type;
+  const types = schema.type === undefined ? [] : Array.isArray(schema.type) ? schema.type : [schema.type];
+  if (types.length && !types.some(matches)) return label + ' 类型不符';
+  if (schema.enum && !schema.enum.some(item => canonical(item) === canonical(value))) return label + ' 不在允许范围内';
+  if (Object.hasOwn(schema, 'const') && canonical(schema.const) !== canonical(value)) return label + ' 不符合固定值';
+  for (const key of ['anyOf', 'oneOf', 'allOf']) if (schema[key]) {
+    const accepted = schema[key].filter(child => !invalidExtraValue(child, value, label, depth + 1)).length;
+    if ((key === 'anyOf' && !accepted) || (key === 'oneOf' && accepted !== 1) || (key === 'allOf' && accepted !== schema[key].length)) return label + ' 不符合 ' + key;
+  }
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value) || (schema.minimum !== undefined && value < schema.minimum) || (schema.maximum !== undefined && value > schema.maximum)
+      || (schema.exclusiveMinimum !== undefined && value <= schema.exclusiveMinimum) || (schema.exclusiveMaximum !== undefined && value >= schema.exclusiveMaximum)) return label + ' 超出允许范围';
+  }
+  if (typeof value === 'string') {
+    if (value.length > (schema.maxLength ?? 65536) || value.length < (schema.minLength ?? 0) || (schema.pattern !== undefined && !new RegExp(schema.pattern).test(value))) return label + ' 格式或长度不符';
+  }
+  if (Array.isArray(value)) {
+    if (value.length < (schema.minItems ?? 0) || value.length > (schema.maxItems ?? 65536)) return label + ' 数量不符';
+    if (schema.uniqueItems && new Set(value.map(canonical)).size !== value.length) return label + ' 含有重复项';
+    if (schema.items) for (let index = 0; index < value.length; index++) {
+      const issue = invalidExtraValue(schema.items, value[index], label + '[' + index + ']', depth + 1);
+      if (issue) return issue;
+    }
+  } else if (value && typeof value === 'object') {
+    const keys = Object.keys(value);
+    if (keys.length < (schema.minProperties ?? 0) || keys.length > (schema.maxProperties ?? 65536)) return label + ' 属性数量不符';
+    if ((schema.required || []).some(key => !Object.hasOwn(value, key))) return label + ' 缺少必填属性';
+    for (const key of keys) {
+      const child = Object.hasOwn(schema.properties || {}, key) ? schema.properties[key] : schema.additionalProperties;
+      if (child === false) return label + ' 不允许的属性：' + key;
+      if (child && typeof child === 'object') {
+        const issue = invalidExtraValue(child, value[key], label + '.' + key, depth + 1);
+        if (issue) return issue;
+      }
+    }
+  }
+  return '';
+}
+
+function localExtraTools(value) {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > 128) throw extraToolFailure('extraTools 必须是有界列表');
+  const names = new Set(BY_NAME.keys());
+  return value.map(tool => {
+    if (!tool || typeof tool !== 'object' || !/^[a-z][a-z0-9_]{0,99}$/.test(tool.name) || ['constructor', 'prototype'].includes(tool.name)
+      || names.has(tool.name) || typeof tool.run !== 'function' || !Object.values(RISK).includes(tool.risk)
+      || typeof tool.title !== 'string' || !tool.title.trim() || tool.title.length > 160
+      || typeof tool.desc !== 'string' || tool.desc.length > 4000) throw extraToolFailure('工具名、风险、说明、执行器重复或无效');
+    names.add(tool.name);
+    let params;
+    try {
+      const text = JSON.stringify(tool.params, (_key, item) => {
+        if (typeof item === 'function' || typeof item === 'symbol' || typeof item === 'undefined' || (typeof item === 'number' && !Number.isFinite(item))) throw extraToolFailure('参数 schema 必须是 JSON');
+        return item;
+      });
+      if (!text || text.length > 65536) throw extraToolFailure('参数 schema 过大');
+      params = JSON.parse(text);
+    } catch (error) { if (error.code === 'INVALID_EXTRA_TOOLS') throw error; throw extraToolFailure('参数 schema 必须是 JSON'); }
+    validateExtraSchema(params);
+    if (params.type !== 'object') throw extraToolFailure('工具参数必须是 object schema');
+    const freeze = item => { if (item && typeof item === 'object') { for (const child of Object.values(item)) freeze(child); Object.freeze(item); } };
+    freeze(params);
+    return Object.freeze({ name: tool.name, title: tool.title, risk: tool.risk, desc: tool.desc, params, run: tool.run });
+  });
+}
+
 function canonical(value) {
   if (Array.isArray(value)) return '[' + value.map(canonical).join(',') + ']';
   if (value && typeof value === 'object') return '{' + Object.keys(value).sort().map((k) => JSON.stringify(k) + ':' + canonical(value[k])).join(',') + '}';
@@ -708,9 +892,74 @@ function isFailed(value) {
 // Keep this exception local to tasks_wait and require the requested identity.
 function isTaskQueryResult(value, taskId) {
   if (!value || typeof value !== 'object' || Array.isArray(value) || value.ok === false || value.id !== taskId ||
+      typeof value.id !== 'string' || !value.id || value.id.length > 160 ||
       !['queued', 'running', 'done', 'failed', 'canceled', 'interrupted'].includes(value.status) ||
       (value.error !== undefined && typeof value.error !== 'string')) return false;
   return !value.error || !value.error.trim() || ['failed', 'canceled', 'interrupted'].includes(value.status);
+}
+
+// A coordinator needs the execution's identity, uncertainty and conclusion,
+// not another copy of its task book. Keep this projection local to tasks_wait.
+const TASK_QUERY_METADATA = ['instanceId', 'botName', 'agentId', 'agentName', 'model', 'transport', 'executorKind', 'mode', 'harness',
+  'remoteTaskId', 'runId', 'actionTaskId', 'hostId', 'screenDriverId', 'parentRunId', 'parentTaskId', 'dispatchApprovalId'];
+function projectTaskQueryResult(task) {
+  const data = { id: task.id, status: task.status };
+  if (typeof task.botId === 'string' && task.botId.length <= 160) data.botId = task.botId;
+  if (['confirmed', 'unmet', 'unknown', 'not-required'].includes(task.completionStatus)) data.completionStatus = task.completionStatus;
+  for (const key of ['resultPending', 'remoteCancelPending', 'remote']) {
+    if (typeof task[key] === 'boolean') data[key] = task[key];
+  }
+  if (['sending', 'unknown', 'accepted'].includes(task.remoteSubmission)) data.remoteSubmission = task.remoteSubmission;
+  if (typeof task.errorCode === 'string' && task.errorCode.length <= 80) data.errorCode = task.errorCode;
+  if (task.resultTruncated === true) data.resultTruncated = true;
+  const resultKey = typeof task.conclusion === 'string' && task.conclusion ? 'conclusion' :
+    typeof task.output === 'string' ? 'output' : typeof task.preview === 'string' ? 'preview' : 'conclusion';
+  // Keep text intact until known credentials have been removed. A clipped
+  // credential prefix can no longer be matched by the full-secret scrubber.
+  for (const key of ['error', resultKey, 'resultError']) {
+    if (typeof task[key] === 'string') data[key] = task[key];
+  }
+  for (const key of TASK_QUERY_METADATA) {
+    if (typeof task[key] === 'string' && task[key].length <= 160) data[key] = task[key];
+  }
+  return data;
+}
+
+// Call only after redaction: escaping and secret replacement can expand JSON.
+function taskQueryFeedback(task) {
+  const data = { ...task };
+  for (const key of ['error', 'conclusion', 'output', 'preview', 'resultError', ...TASK_QUERY_METADATA]) delete data[key];
+  // Reserve the truncation flag even while all fields still fit. A later field
+  // may need it after an earlier result has used the remaining space.
+  const encoded = () => JSON.stringify({ ok: true, data: { ...data, resultTruncated: true } });
+  const addText = (key, value, budget) => {
+    if (typeof value !== 'string') return;
+    data[key] = value;
+    if (JSON.stringify(value).length <= budget && encoded().length <= LIMITS.maxResultChars) return;
+    data.resultTruncated = true;
+    // Truncate a field, never the JSON envelope. Include the marker in every
+    // budget check so status and uncertainty cannot be lost at the boundary.
+    let low = 0, high = Math.min(value.length, budget);
+    while (low < high) {
+      const mid = Math.ceil((low + high) / 2);
+      data[key] = value.slice(0, mid) + '…';
+      if (JSON.stringify(data[key]).length <= budget && encoded().length <= LIMITS.maxResultChars) low = mid;
+      else high = mid - 1;
+    }
+    data[key] = value.slice(0, low) + '…';
+    if (encoded().length > LIMITS.maxResultChars) delete data[key];
+  };
+  addText('error', task.error, 700);
+  for (const key of ['conclusion', 'output', 'preview']) addText(key, task[key], 1800);
+  addText('resultError', task.resultError, 400);
+  // Optional provenance is exact or absent; it must not crowd out the result.
+  for (const key of TASK_QUERY_METADATA) {
+    const value = task[key];
+    if (typeof value !== 'string') continue;
+    data[key] = value;
+    if (encoded().length > LIMITS.maxResultChars) delete data[key];
+  }
+  return data;
 }
 
 function scrubSecrets(value, secrets) {
@@ -731,6 +980,48 @@ function rememberSecrets(value, secrets, depth = 0) {
   }
 }
 
+// Keep the fixed application schemas within the existing redaction depth by
+// scrubbing the payload before adding the model envelope. Never loosen redact
+// globally, and never truncate serialized JSON or a secret before scrubbing.
+function appConnectionFeedback(payload, name, secrets) {
+  const pick = (value, keys) => Object.fromEntries(keys.filter(key => value && Object.hasOwn(value, key)).map(key => [key, value[key]]));
+  let projected;
+  if (name === 'app_connections_list') {
+    projected = { connections: (payload.connections || []).map(c => pick(c, ['id','providerId','label','login','status','actions'])),
+      offset: payload.offset, total: payload.total };
+  } else {
+    const result = payload.result || {};
+    projected = { connectionId: payload.connectionId, action: payload.action, result: payload.action === 'github.repos.list'
+      ? { repositories: (result.repositories || []).map(r => pick(r, ['id','name','fullName','private','htmlUrl','description'])), page: result.page, perPage: result.perPage }
+      : pick(result, ['id','login','displayName','htmlUrl']) };
+  }
+  const data = scrubSecrets(redact(projected), secrets);
+  const encoded = () => JSON.stringify({ ok: true, data });
+  const trimText = value => {
+    for (const [key, item] of Object.entries(value)) {
+      if (typeof item === 'string' && item.length > 512) { value[key] = item.slice(0, 512) + '…'; data.resultTruncated = true; }
+      else if (item && typeof item === 'object') trimText(item);
+    }
+  };
+  trimText(data);
+  const rows = name === 'app_connections_list' ? data.connections : data.result?.repositories;
+  if (rows) {
+    const count = rows.length;
+    if (name === 'app_connections_list' && data.offset + rows.length < data.total) data.nextOffset = data.offset + rows.length;
+    while (rows.length && encoded().length > LIMITS.maxResultChars) {
+      rows.pop(); data.resultTruncated = true;
+      if (name === 'app_connections_list') data.nextOffset = data.offset + rows.length;
+    }
+    if (rows.length < count) data.returnedCount = rows.length;
+    // Reserve the added count and pagination fields inside the same budget.
+    while (rows.length && encoded().length > LIMITS.maxResultChars) {
+      rows.pop(); data.returnedCount = rows.length;
+      if (name === 'app_connections_list') data.nextOffset = data.offset + rows.length;
+    }
+  }
+  return encoded().length <= LIMITS.maxResultChars ? data : { resultTruncated: true, error: '应用结果过长，请使用更小分页重新读取。' };
+}
+
 function encodeResult(ok, payload, secrets, details) {
   const body = ok ? { ok: true, data: payload === undefined ? null : payload } : { ok: false, error: String(payload || '执行失败') };
   if (!ok && details && details.data && details.data.actionApplied) {
@@ -739,18 +1030,18 @@ function encodeResult(ok, payload, secrets, details) {
     body.code = details.code || 'OBSERVATION_FAILED';
   }
   let text;
-  try { text = JSON.stringify(scrubSecrets(redact(body), secrets)); } catch (_) { text = JSON.stringify({ ok, error: '工具结果无法序列化' }); }
+  try {
+    const clean = ok && details?.appConnectionFeedback
+      ? { ok: true, data: appConnectionFeedback(payload, details.appConnectionFeedback, secrets) }
+      : scrubSecrets(redact(body), secrets);
+    if (ok && details && details.taskQuery) clean.data = taskQueryFeedback(clean.data);
+    text = JSON.stringify(clean);
+  } catch (_) { text = JSON.stringify({ ok, error: '工具结果无法序列化' }); }
   return clip(text, LIMITS.maxResultChars);
 }
 
 function addUsage(total, next) {
-  if (!next || typeof next !== 'object') return total;
-  const result = { ...(total || {}) };
-  for (const [key, value] of Object.entries(next)) {
-    if (typeof value === 'number' && Number.isFinite(value) && value >= 0) result[key] = (Number(result[key]) || 0) + value;
-    else if (value && typeof value === 'object' && !Array.isArray(value)) result[key] = addUsage(result[key], value);
-  }
-  return result;
+  return accumulateUsage(total, next);
 }
 
 function publicArgs(name, args, secrets) {
@@ -805,7 +1096,17 @@ function createToolPolicy(opts) {
   const modelTimeoutMs = boundedNumber(o.modelTimeoutMs, LIMITS.modelTimeoutMs, 1, 600000);
   const approvalTimeoutMs = boundedNumber(o.approvalTimeoutMs, LIMITS.approvalTimeoutMs, 1, 600000);
   const allowed = Array.isArray(o.allowedTools) ? new Set(o.allowedTools.map(normalizeName)) : null;
-  const available = TOOLS.filter((tool) => !allowed || allowed.has(tool.name));
+  const extraTools = localExtraTools(o.extraTools);
+  const extraNames = new Set(extraTools.map(tool => tool.name));
+  const registry = new Map([...BY_NAME, ...extraTools.map(tool => [tool.name, tool])]);
+  const available = [...TOOLS, ...extraTools].filter((tool) => {
+    if (allowed && !allowed.has(tool.name)) return false;
+    if (tool.name === 'app_connections_list' || tool.name === 'app_connection_call') {
+      const method = tool.name === 'app_connections_list' ? 'listForBot' : 'call';
+      return typeof o.context?.botId === 'string' && !!o.context.botId && typeof o.context?.appConnections?.[method] === 'function';
+    }
+    return true;
+  });
   const availableNames = new Set(available.map((tool) => tool.name));
   const schemas = toolSchemas(available);
   const messages = (o.messages || []).slice();
@@ -814,6 +1115,12 @@ function createToolPolicy(opts) {
   const emit = (ev) => {
     if (typeof o.onEvent !== 'function') return;
     const clean = scrubSecrets(redact(ev), secrets);
+    // Accounting has a deeper fixed schema than arbitrary tool payloads. Only
+    // rebuild its validated numeric/provenance projection: the generic depth
+    // limit must not erase an already billed reply when a run is canceled.
+    if ((ev.type === 'usage' || ev.type === 'final') && ev.usage && typeof ev.usage === 'object') {
+      clean.usage.accounting = normalizeUsage(ev.usage);
+    }
     if (ev.args) clean.args = publicArgs(ev.name, ev.args, secrets);
     try { o.onEvent(clean); } catch (_) {}
   };
@@ -832,7 +1139,7 @@ function createToolPolicy(opts) {
     async beforeModel() {
       checkAbort(o.signal);
       if (typeof o.beforeModel === 'function') {
-        await bounded((signal) => o.beforeModel({ messages, signal }), o.signal, boundedNumber(o.beforeModelTimeoutMs, 600000, 1, 600000), '等待屏幕控制权');
+        await bounded((signal) => o.beforeModel({ messages, signal }), o.signal, boundedNumber(o.beforeModelTimeoutMs, 600000, 1, 600000), '等待屏幕控制权', o.trackDependency);
         appendObservations(messages, [], maxImages);
       }
     },
@@ -841,7 +1148,7 @@ function createToolPolicy(opts) {
       checkAbort(o.signal);
       const step = steps++;
       usage = addUsage(usage, reply.usage);
-      if (reply.usage) emit({ type: 'usage', usage });
+      emit({ type: 'usage', usage });
       if (reply.content) text = reply.content;
       // Preserve provider reasoning only in this ephemeral protocol history.
       // Do not put it in text, calls or events, which may be displayed or saved.
@@ -869,12 +1176,12 @@ function createToolPolicy(opts) {
       // executes its remaining effects, even if the driver asks for them.
       if (stop !== 'done') return null;
       checkAbort(o.signal);
-      const callId = raw.id, name = normalizeName(raw.function.name), tool = getTool(name);
+      const callId = raw.id, name = normalizeName(raw.function.name), tool = registry.get(name);
       const parsed = parseArgs(raw.function.arguments), args = parsed.args;
       const screenInput = /^screen_(click|type|key|scroll)$/.test(name);
       rememberSecrets(args, secrets);
       if (name === 'screen_type' && typeof args.text === 'string') secrets.add(args.text);
-      const summary = summarizeCall(name, args);
+      const summary = extraNames.has(name) ? '正在调用 ' + oneLine(tool.title, 80) : summarizeCall(name, args);
       const sig = name + ':' + (parsed.ok ? canonical(args) : raw.function.arguments);
       emit({ type: 'call', id: callId, name, title: tool ? tool.title : name, risk: tool ? tool.risk : RISK.danger, args, summary });
       repeats = sig === lastSig ? repeats + 1 : 1;
@@ -895,7 +1202,7 @@ function createToolPolicy(opts) {
       else if (!availableNames.has(name)) outcome = { ok: false, error: '这个工具本轮未开放，不能执行。', code: 'TOOL_NOT_ALLOWED' };
       else if (!parsed.ok) outcome = { ok: false, error: '参数不是合法 JSON，请重新发一次这个调用', code: 'BAD_ARGS' };
       else {
-        const missing = missingRequired(tool, args), invalid = invalidArgs(tool, args);
+        const missing = missingRequired(tool, args), invalid = extraNames.has(name) ? invalidExtraValue(tool.params, args) : invalidArgs(tool, args);
         if (missing.length) outcome = { ok: false, error: '缺少必填参数：' + missing.join('、'), code: 'BAD_ARGS' };
         else if (invalid) outcome = { ok: false, error: invalid, code: 'BAD_ARGS' };
         else if (screenInput && screenInputs.has(args.botId)) {
@@ -908,7 +1215,7 @@ function createToolPolicy(opts) {
         } else {
           let decision = { ok: true };
           if (tool.risk !== RISK.safe) {
-            decision = await requestApproval(o.approve, { id: callId, name, title: tool.title, args, risk: tool.risk, desc: tool.desc, summary }, o.signal, approvalTimeoutMs);
+            decision = await requestApproval(o.approve, { id: callId, name, title: tool.title, args, risk: tool.risk, desc: tool.desc, summary }, o.signal, approvalTimeoutMs, o.trackDependency);
             approvalId = decision.approvalId;
             emit({ type: 'approval', id: callId, name, ok: decision.ok, reason: decision.reason || '', risk: tool.risk, ...(approvalId ? { approvalId } : {}) });
           }
@@ -918,7 +1225,7 @@ function createToolPolicy(opts) {
             outcome = { ok: false, error: '用户没有同意这次操作（' + decision.reason + '），不要重试同一件事，换别的方式或直接问用户。', code: 'DENIED' };
           } else {
             if (screenInput) screenInputs.add(args.botId);
-            const context = { ...(o.context || {}), callId, toolName: name, ...(approvalId ? { approvalId } : {}), ...(o.actionAuthority ? { actionAuthority: o.actionAuthority } : {}) };
+            const context = { ...(o.context || {}), callId, toolName: name, ...(approvalId ? { approvalId } : {}), ...(o.actionAuthority ? { actionAuthority: o.actionAuthority } : {}), trackDependency: o.trackDependency };
             try { outcome = await execute(tool, args, deps, o.signal, toolTimeoutMs, context); }
             catch (error) {
               if (error.actionApplied) {
@@ -946,13 +1253,16 @@ function createToolPolicy(opts) {
         }
       }
       if (screenInput && !outcome.ok && outcome.data && outcome.data.actionApplied) missingObservations.add(args.botId);
+      // The shared driver return and audit must receive intact text with known
+      // secrets removed too; only model feedback applies the character budget.
+      if (outcome.ok && outcome.taskQuery) outcome.data = scrubSecrets(redact(outcome.data), secrets);
       const content = encodeResult(outcome.ok, outcome.ok ? outcome.data : outcome.error, secrets, outcome);
       messages.push({ role: 'tool', tool_call_id: callId, content });
       calls.push({ id: callId, name, ok: outcome.ok, code: outcome.code || '', args: publicArgs(name, args, secrets), summary: scrubSecrets(summary, secrets), actionApplied: !!(outcome.data && outcome.data.actionApplied) });
       emit({ type: 'result', id: callId, name, ...(approvalId ? { approvalId } : {}), ...executionMetadata(outcome.data), ok: outcome.ok, code: outcome.code || '', error: outcome.ok ? '' : outcome.error, actionApplied: !!(outcome.data && outcome.data.actionApplied), requiresObservation: !!(outcome.data && outcome.data.requiresObservation), data: redact(outcome.data) });
       if (screenInput && outcome.ok && typeof o.afterAction === 'function') {
         try {
-          const completion = await bounded(signal => o.afterAction({ signal }), o.signal, 5000, '核查任务完成条件');
+          const completion = await bounded(signal => o.afterAction({ signal }), o.signal, 5000, '核查任务完成条件', o.trackDependency);
           if (completion && completion.status === 'confirmed') {
             stop = 'task-complete';
             text = '已执行操作，并核实用户指定的页面完成条件。';
@@ -990,7 +1300,7 @@ async function runToolLoop(opts) {
   try {
     for (let step = 0; step < policy.maxSteps; step++) {
       await policy.beforeModel();
-      const reply = await bounded((signal) => o.callModel({ messages: policy.messages.slice(), tools: policy.schemas, signal }), o.signal, policy.modelTimeoutMs, '模型调用');
+      const reply = await bounded((signal) => o.callModel({ messages: policy.messages.slice(), tools: policy.schemas, signal }), o.signal, policy.modelTimeoutMs, '模型调用', o.trackDependency);
       const batch = policy.acceptReply(reply);
       if (!batch.length) break;
       for (const raw of batch) {
@@ -1007,10 +1317,10 @@ async function runToolLoop(opts) {
   }
 }
 
-async function requestApproval(approve, req, signal, timeoutMs) {
+async function requestApproval(approve, req, signal, timeoutMs, trackDependency) {
   if (typeof approve !== 'function') return { ok: false, reason: '当前没有授权通道' };
   let decision;
-  try { decision = await bounded((childSignal) => approve({ ...req, signal: childSignal }), signal, timeoutMs, '等待授权'); }
+  try { decision = await bounded((childSignal) => approve({ ...req, signal: childSignal }), signal, timeoutMs, '等待授权', trackDependency); }
   catch (error) {
     if (error.code === 'ABORTED') throw error;
     return { ok: false, reason: error.code === 'TIMEOUT' ? '等待授权超时，未执行' : '授权通道出错：' + (error.message || '未知错误') };
@@ -1023,7 +1333,7 @@ async function requestApproval(approve, req, signal, timeoutMs) {
 async function execute(tool, args, deps, signal, timeoutMs, context) {
   const actionState = { actionApplied: false };
   try {
-    const data = await bounded((childSignal) => tool.run(args, deps, { ...context, signal: childSignal, actionState }), signal, timeoutMs, tool.title);
+    const data = await bounded((childSignal) => tool.run(args, deps, { ...context, signal: childSignal, actionState }), signal, timeoutMs, tool.title, context && context.trackDependency);
     checkAbort(signal);
     const taskQuery = tool.name === 'tasks_wait';
     const queriedTask = taskQuery && isTaskQueryResult(data, args.taskId);
@@ -1038,7 +1348,8 @@ async function execute(tool, args, deps, signal, timeoutMs, context) {
       return { ok: false, error: (data.actionApplied ? '动作已发出，但未取得新画面；请重新观察，勿直接重复操作。' : '') + text, code,
         data: data.actionApplied ? { ...data, requiresObservation: true } : data };
     }
-    return { ok: true, data };
+    return queriedTask ? { ok: true, data: projectTaskQueryResult(data), taskQuery: true }
+      : { ok: true, data, ...(['app_connections_list', 'app_connection_call'].includes(tool.name) ? { appConnectionFeedback: tool.name } : {}) };
   } catch (error) {
     if (actionState.actionApplied) error.actionApplied = true;
     if (error.code === 'ABORTED') throw error;

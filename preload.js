@@ -26,6 +26,32 @@ contextBridge.exposeInMainWorld('grokbot', {
   loadState: () => ipcRenderer.invoke('state:load'),
   saveState: (state) => ipcRenderer.invoke('state:save', state),
 
+  botDashboardSnapshot: (request) => ipcRenderer.invoke('bot-dashboard:snapshot', request || {}),
+  meetingState: () => ipcRenderer.invoke('meetings:state'),
+  meetingCreate: (input) => ipcRenderer.invoke('meetings:create', input),
+  meetingView: (input) => ipcRenderer.invoke('meetings:view', input),
+  meetingSend: (input) => ipcRenderer.invoke('meetings:send', input),
+  meetingFinish: (input) => ipcRenderer.invoke('meetings:finish', input),
+  meetingStop: (input) => ipcRenderer.invoke('meetings:stop', input),
+  meetingExport: (input) => ipcRenderer.invoke('meetings:export', input),
+  onMeetingsChanged: (cb) => subscribe('meetings:changed', cb),
+  meetingScheduleState: () => ipcRenderer.invoke('meeting-schedules:state'),
+  meetingScheduleCreate: (input) => ipcRenderer.invoke('meeting-schedules:create', input),
+  meetingScheduleCancel: (input) => ipcRenderer.invoke('meeting-schedules:cancel', input),
+  onMeetingSchedulesChanged: (cb) => subscribe('meeting-schedules:changed', cb),
+  orgWorkspaceState: () => ipcRenderer.invoke('org-workspaces:state'),
+  orgWorkspaceCreate: (input) => ipcRenderer.invoke('org-workspaces:create', input),
+  orgWorkspaceAddMember: (input) => ipcRenderer.invoke('org-workspaces:add-member', input),
+  orgWorkspaceView: (input) => ipcRenderer.invoke('org-workspaces:view', input),
+  orgWorkspaceSend: (input) => ipcRenderer.invoke('org-workspaces:send', input),
+  orgWorkspaceStop: (input) => ipcRenderer.invoke('org-workspaces:stop', input),
+  orgWorkspaceMemory: (input) => ipcRenderer.invoke('org-workspaces:memory', input),
+  orgWorkspaceProfile: (input) => ipcRenderer.invoke('org-workspaces:profile', input),
+  orgWorkspaceProfileSave: (input) => ipcRenderer.invoke('org-workspaces:profile-save', input),
+  orgWorkspaceProfileExport: (input) => ipcRenderer.invoke('org-workspaces:profile-export', input),
+  orgWorkspaceProfileImport: (input) => ipcRenderer.invoke('org-workspaces:profile-import', input),
+  onOrgWorkspaceChanged: (cb) => subscribe('org-workspaces:changed', cb),
+
   getConfig: () => ipcRenderer.invoke('config:get'),
   setConfig: (patch) => ipcRenderer.invoke('config:set', patch),
   profileUpsert: (patch) => ipcRenderer.invoke('config:profile-upsert', patch),
@@ -33,8 +59,14 @@ contextBridge.exposeInMainWorld('grokbot', {
   testConnection: (request) => ipcRenderer.invoke('llm:test', request),
 
   chat: (req) => ipcRenderer.invoke('llm:chat', req),
+  steerChat: (req) => ipcRenderer.invoke('llm:steer', req),
+  onDesktopSteering: (cb) => subscribe('desktop:steering', cb),
   // 本机异构智能体：探测 PATH（只读），生成 bot 后由 llm:chat 分流过去
   listAgents: () => ipcRenderer.invoke('agents:list'),
+  agentWorkspaceSnapshot: () => ipcRenderer.invoke('agents:workspace-snapshot'),
+  onboardAgentWorkspace: (request) => ipcRenderer.invoke('agents:workspace-onboard', request || {}),
+  refreshAgentWorkspace: (request) => ipcRenderer.invoke('agents:workspace-refresh', request || {}),
+  configureAgentWorkspace: (request) => ipcRenderer.invoke('agents:workspace-configure', request || {}),
   runtimeHealth: (botId) => ipcRenderer.invoke('agents:health', botId),
   checkRuntimeHealth: (botId) => ipcRenderer.invoke('agents:health-check', botId),
   resetAgentSession: (botId) => ipcRenderer.invoke('agents:reset-session', botId),
@@ -43,6 +75,11 @@ contextBridge.exposeInMainWorld('grokbot', {
 
   importFile: (botId) => ipcRenderer.invoke('space:import', botId),
   revealSpace: (botId) => ipcRenderer.invoke('space:reveal', botId),
+
+  // 文件查看器：渲染层只递「哪个 bot 的哪个文件」，路径与令牌都在主进程
+  viewSpaceFile: (botId, name) => ipcRenderer.invoke('viewer:open-space', { botId, name }),
+  viewTaskFile: (botId, taskId) => ipcRenderer.invoke('viewer:open-task', { botId, taskId }),
+  onFileCard: (cb) => subscribe('file:card', cb),
 
   // 虚拟屏幕（bot 的眼睛和手）：离屏窗口在主进程，渲染层只拿到截图与状态
   openScreen: (botId, url, opts) => ipcRenderer.invoke('screen:open', { ...opts, botId, url }),
@@ -87,7 +124,10 @@ contextBridge.exposeInMainWorld('grokbot', {
   nodeVaultList: () => ipcRenderer.invoke('node:vault-list'),
   tailscaleStatus: () => ipcRenderer.invoke('tailscale:status'),
 
-  // 配置包：换电脑 / 换节点，一键带走人设、模型、技能与记忆（凭据不进包）
+  // Meta Profile 配置迁移（不带聊天、文件、学习记忆或专用凭据）。
+  exportMetaProfile: () => ipcRenderer.invoke('meta-profile:export'),
+  importMetaProfile: (req) => ipcRenderer.invoke('meta-profile:import', req),
+  // 旧 Fleet 接口供现有集成继续使用。
   exportFleet: (opts) => ipcRenderer.invoke('fleet:export', opts),
   importFleet: (req) => ipcRenderer.invoke('fleet:import', req),
 

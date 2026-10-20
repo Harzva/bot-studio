@@ -1,104 +1,113 @@
-# OpenBot · 开源常驻 Bot 工作台
+<img src="renderer/assets/openbot-mark.svg" width="88" alt="OpenBot logo">
 
-OpenBot 是一个在本机运行的常驻 Bot 应用：**对话交办 → 授权执行 → 浏览器中查看或接管 → 找到结果与记录**。每个 Bot 有自己的身份、模型、Harness、记忆、对话和文件空间。
+# OpenBot
 
-产品定位是 **Personal Bot Harness**：为个人 Bot 提供长期运行与责任记录的底座，执行框架保持可选，主脑协调多个 Bot。思想与验收标准见[常驻 Bot 工程](docs/why-bot-engineering.md)，版本变化见 [CHANGELOG](CHANGELOG.md)。源码和协作入口在 [GitHub](https://github.com/Harzva/openbot)。
+**A workspace for personal Bots, running on your models and machines.**
 
-借鉴 Grok Bot 的多屏工作、常驻身份和个人助手形态，OpenBot 将部署位置、模型和执行框架的选择交给用户。产品方向是让同一套 Bot 在自己的 Mac、常开设备或自选服务器上工作，并由不同客户端交办、查看和接管；身份、记忆、授权与责任记录由 OpenBot 保持连续。
+English · [简体中文](README.zh-CN.md)
 
-支持 Mac 本机浏览器工作屏幕，以及显式启用的自建 Node 浏览器任务、屏幕预览和人工接管。Node 使用自己的模型、Harness、持久任务与审批记录；桌面不自动复制模型凭据。已在阿里云 Linux 上完成两 Bot 浏览器、Mac 接管、真实模型读屏汇总和断线恢复验收。见[执行机器](docs/execution-hosts.md)。
+[Documentation](https://wave.sh.cn/openbot/guide/quickstart.html) · [Quick start](docs/quickstart.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
 
-当前开发版本 **0.9.4 预览**：沿用原生 Mac 界面，改进聊天刻度悬停与问答预览的连续动效；保留左右导航位置、Bot 顶部头像切换和应用连接入口。自建 Node 的安装与连接见[连接云端](docs/cloud-onboarding.md)，已发布版本及下载以 [GitHub Releases](https://github.com/Harzva/openbot/releases) 为准。1.0.0 仍是后续正式版。
+OpenBot gives each Bot a persistent identity, model, memory and record of its work. Start with one Bot on your Mac, connect a supported local coding agent, or let a main Bot coordinate a team. Add a self-hosted Node when you need execution on another machine.
 
-桌面开发沿用已安装版对应的原生 UI，近期内核改进在这条主线上整合；不是用独立内核分支的旧界面替换安装版。原生界面资源和内联样式由 `npm run check:ui-baseline` 检查；它不替代实际交互和视觉验收。开发候选、已安装 App 和云端分别验收，同版本号不代表同一构建。
+The conversation stays simple. Progress is visible; tool details and advanced settings are optional. Approval, cancellation and browser handover remain accessible.
 
-![OpenBot 0.9.3 原生桌面预览，使用隔离测试数据](docs/images/desktop-0.9.3.png)
+> **Developer preview · 0.10.9 source.** OpenBot is under active development. Packaged builds, when available, are listed in [Releases](https://github.com/Harzva/openbot/releases) with their own release notes and checksums. Version 1.0 is still ahead.
 
-聊天记录悬停预览（0.9.4，隔离测试数据）：
+## Why OpenBot
 
-![聊天刻度与问答预览动效](docs/screenshots/history-motion.gif)
+- **Keep the Bot, choose the executor.** Use a model API with the default DeepSeek Harness, select Pi Agent, or explicitly bind a supported local agent. Identity and task records stay with OpenBot.
+- **Work where you choose.** Begin on a Mac. Connect your own Linux Node for browser work without making a cloud account a prerequisite for local use.
+- **See and control execution.** Follow tasks, inspect recorded delegation, stop work and take over an isolated browser screen.
+- **Build a team gradually.** Give Bots distinct roles and styles, organize them into workspaces, and keep shared, Bot and workspace memories scoped.
 
-## 五分钟开始
+## A look inside
 
-安装与配置见[快速开始](docs/quickstart.md)；自建浏览器节点见[部署说明](docs/self-host.md)。当前支持 Apple 芯片 Mac。下载与预发布标记以 [GitHub Releases](https://github.com/Harzva/openbot/releases) 为准；已有标签和产物不覆盖。
+[![OpenBot 0.10.9 main Bot conversation](website/public/screens/chat.png)](website/public/screens/chat.png)
 
-源码运行需要 Node.js 22.19+ 与 npm：
+*OpenBot 0.10.9, with sample conversations.*
 
-```bash
+<details>
+<summary>Explore the Bot matrix</summary>
+
+[![OpenBot 0.10.9 Bot conversation matrix](website/public/screens/matrix.png)](website/public/screens/matrix.png)
+
+</details>
+
+## Get started
+
+The desktop preview targets **Apple silicon Macs**. Source development requires **Node.js 22.19+** and npm.
+
+```sh
+git clone https://github.com/Harzva/openbot.git
+cd openbot
 npm ci
-OPENBOT_USERDATA="$(mktemp -d "${TMPDIR:-/tmp}/openbot-dev.XXXXXX")" npm start
+OPENBOT_USERDATA="$HOME/Library/Application Support/openbot-dev" npm start
 ```
 
-这里使用独立临时数据；持续开发时将 `OPENBOT_USERDATA` 改为固定的仓库外目录。应用不附带 API Key、模型额度或 CLI 账号。先配置模型再发送一条消息，健康检测与连接测试不能代替真实回复验证。
+The command uses a separate development data directory outside the repository. It does not include model credentials or subscriptions.
 
-已有用户先阅读[备份与升级](docs/upgrading.md)。参与改进见[贡献说明](CONTRIBUTING.md)。
+Choose one starting path in the app:
 
-## 现在能做什么
+1. **Use your model API:** save a connection, select a model for a Bot, and send a small task to verify a real response.
+2. **Use an installed local agent:** open **Agent Workspace** (智能体工作空间), inspect detected executors, and explicitly bind a supported, installed and logged-in agent to a Bot.
 
-- **贾维斯模式**：显式切换为单主脑入口，执行 Bot 留在后台，随时展开任务、审批和关系图。主脑需显式开启工具，每次派单仍须批准；0.8.0可选择已开启工具的 API 执行 Bot 在本屏浏览，原文字派单不增加工具权限。
-- **按 Bot 配置**：保存命名 API 连接，逐 Bot 选择模型与现有 Harness；Pi Agent 通过薄 Adapter 接入，原有工具循环及本机 CLI/ACP 入口保留。共享连接的 URL/Key 修改影响引用它的 Bot，模型覆盖仅作用于当前 Bot。
-- **安静的对话**：默认隐藏工具调用细节，可分别开关进度与详细记录。聊天刻度支持悬停预览问答、点击跳转和回到最新；位置可在常规设置里选择。低频配置放在高级设置，审批、停止和接管始终可访问。
-- **应用连接**：设置中集中显示消息入口。Telegram 打开桌面主 Bot 的原渠道配置；微信 ClawBot 和飞书提供自建 Node 适配器指引，不将配置指南显示成已经连接。
-- **多浏览器工作屏幕**：每 Bot 独立 Chromium 分区与操作队列，支持预览、人工接管、交还和停止；交还后重新观察，旧输入不重放。
-- **自建执行节点**：按 Bot 选择任务与屏幕位置，Node 自己运行模型与浏览器。桌面显式建立单控制连接，缺少授权通道时等待或拒绝，断线后重新连接和交还；不自动重派不确定的请求。日常聊天仍留在本机。
-- **有记录的执行**：逐次授权状态修改，缺少授权通道时拒绝。OpenBot 记录工具、授权和模型报告的用量；未知费用不估造，CLI 内部工具不宣称全部可见。
-- **任务与结果**：派单、并发约束、取消、任务抽屉，以及结果写回会话、文件和记忆。结果保存失败显示待回写，重启补齐同一任务结果，不重新启动执行器。
-- **Bot 图标关系图**：在“展开工作 → 任务 → 关系图”，以 Bot 原有头像为节点，用有向箭头直接表示已记录委派；点头像或箭头再看任务与结果。空闲 Bot 不加虚构连线，来源缺失明确标注。见[关系图说明](docs/delegation-graph.md)。
-- **持久身份和空间**：对话、记忆、文件、模型绑定、任务与审计保留到下一次启动。未完成任务标为中断，不静默重放可能产生副作用的动作。
-- **主 Bot 维护**：只读检查 Fleet 命名 v4，按现有 Bot ID 提出修改并逐次授权；规则版本与应用版本分开。周一例行仅是声明，未启用自动调度。
+A single local Bot does not require a server, domain, Tailscale or an OpenBot account. Automatic delegation currently requires a tool-enabled API main Bot and the applicable approvals. See the [setup guide](docs/quickstart.md) and [local mode](docs/local-mode.md).
 
-渠道、自建节点、共享文件与配置包属于按需能力，不是首次启动前提。详细约定见[自建节点](docs/self-host.md)、[执行机器](docs/execution-hosts.md)、[执行内核](docs/agent-runtime.md)和[Fleet v4](docs/fleet-config-v4.md)。
+## What you can build with it
 
-## 支持范围
+| Capability | Current scope |
+| --- | --- |
+| Personal Bots | Persistent identity, conversations, files, roles, styles and scoped memory |
+| Models and Harnesses | Per-Bot model configuration; DSH by default, Pi as an explicit option, supported local-agent adapters |
+| Browser screens | Local and self-hosted Node browser execution, preview, handover and stop |
+| Bot collaboration | Main-Bot delegation, task progress and results, workspace membership and organization graphs |
+| External entry points | A self-hosted Node can accept work through MCP and supported text-channel adapters |
+| Application authorization | GitHub Device Flow, encrypted credentials and per-Bot read-only grants through the Node CLI/API preview |
+| Portable configuration | Meta Profile export/import for Bot definitions, model/Harness bindings and permissions |
 
-0.9.4 是开发预览，1.0.0 留给后续正式版。远程屏幕限定为浏览器；不是完整 OS 桌面。带有限动作次数或页面完成条件的主任务暂不跨主机委派，独立节点任务继续执行自己的约束。已验证实际连接中断、租约到期、客户端崩溃及 Node 容器重启；物理 Mac 合盖与 72 小时常驻尚未实测。完整市场、多人同时控制、自动跨机器迁移记忆与文件、长期 L3/L4 验收仍待完成。见[执行机器](docs/execution-hosts.md)。
+Creating a Bot does not need to start a container or a browser. Execution resources and tools follow the configured permissions. An application catalog entry or a detected executable is not proof that its connector, login or account quota is ready.
 
-Mac 包使用 ad-hoc 签名，尚未 Apple 公证；按系统提供的打开流程处理，不要求关闭 Gatekeeper。API 凭据沿用本地0600配置文件，不是系统钥匙串；升级前备份应保护整个数据目录。
+## Support and limits
 
-OpenBot 为独立实现，不是 xAI 官方客户端。上游项目仅作行为与架构参考；实际依赖及许可见 [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt)。
+- **Computer Use currently covers browser screens.** It is not a general native macOS desktop controller.
+- **Workspace chats currently run local API text sessions without tools.** CLI, Node and browser tasks retain their separate execution paths.
+- **Phone access is experimental.** Mac/LAN and cloud paths have different prerequisites and test coverage; see the [phone connection matrix](docs/phone-link-status.md).
+- **Application authorization is GitHub-only and Node-first.** The desktop authorization panel and automatic refresh-token rotation are not implemented.
+- **Persistence does not promise continuous local execution.** A sleeping Mac cannot keep its local work running. Unfinished work is recorded as interrupted rather than silently replayed; physical lid-close and 72-hour operation are not yet verified.
 
-## 开发与验收
+Models and local agents may send task content to their configured providers. Self-hosting determines where OpenBot runs; it does not make remote model inference offline. Read [deployment and execution boundaries](docs/execution-hosts.md) before connecting another machine.
 
-### 外部接入预览
+## Documentation
 
-提供 MCP、飞书与微信 ClawBot 文本适配，默认路由主 Bot，保持各外部会话独立。外部智能体可交办、查询与取消；显式授权后，主 Bot 能委派子任务并汇总。桌面的“应用连接”页不代替 Node 端的安装和凭据配置，也不代表所有外部服务已连通。Codex / Claude Code 通过 MCP 向 OpenBot 交办，不读取这些客户端的项目或历史。启用与边界见[对外接入说明](docs/external-integrations.md)。
+Start with the [developer documentation](https://wave.sh.cn/openbot/guide/quickstart.html). Guides also live in this repository.
 
-### 开发者文档站
+| I want to… | Read |
+| --- | --- |
+| Set up a Bot on my Mac | [Quick start](docs/quickstart.md) |
+| Connect an existing local agent | [Agent Workspace](docs/agent-workspace.md) |
+| Deploy my own execution Node | [Node deployment](deploy/node/README.md) · [Connect a Node](docs/cloud-onboarding.md) |
+| Choose models and Harnesses | [Agent runtime](docs/agent-runtime.md) · [DSH integration](docs/dsh-runtime-integration.md) |
+| Call OpenBot from another agent | [MCP and external integrations](docs/external-integrations.md) |
+| Manage application grants | [Application authorization](docs/app-authorizations.md) |
+| Move Bot configuration | [Meta Profile](docs/meta-profile.md) |
+| Back up or upgrade | [Upgrade guide](docs/upgrading.md) |
 
-开发者文档使用独立的 VitePress 项目，包含模型接入、Harness、浏览器屏幕、自建部署与 Node API。运行 `npm ci --prefix website` 后，以 `npm run dev --prefix website` 在本机 `http://127.0.0.1:4176/` 预览；构建、检查与静态托管说明见 [website/README.md](website/README.md)。当前官方托管、Hub和账号配对仍为规划，不会由文档页面变为已实现能力。
+## Contribute
 
-```bash
+We welcome focused fixes, documentation, translations and adapters that fit the existing permission and persistence model.
+
+Start with an [Issue](https://github.com/Harzva/openbot/issues) or review the [contribution guide](CONTRIBUTING.md). Describe a concrete problem, keep the change small, and record what you actually tested. Report security issues through [SECURITY.md](SECURITY.md).
+
+For local development:
+
+```sh
+npm run check:ui-baseline
 npm test
-npm run test:web
-npm run test:computer-use
-npm run test:connections
-npm run test:prototype
-npm run test:task-results
-npm run test:fleet-hygiene
-npm run test:action-budget
-npm run test:observation
-npm run test:lifecycle
-npm run test:intent
-npm run test:jarvis
-npm run test:brain-motion
-npm run test:brain-state
-npm run test:orchestration-motion
 ```
 
-原生套件默认使用源码 Electron、本地模型与执行器夹具、独立临时数据。制作 Mac 包后，将 `OPENBOT_E2E_APP` 指向该包的 `Contents/MacOS/OpenBot`，再运行所需套件；源码和最终包证据分别记录。
+UI, browser execution, documentation and packaged builds have additional checks described in [CONTRIBUTING.md](CONTRIBUTING.md). Tests using real accounts or paid models require explicit configuration; ordinary development should use isolated data and local fixtures.
 
-```bash
-npm run build:mac
-npm run test:app
-npm run test:release
-```
+## License
 
-发布检查核对源码/ASAR指纹、锁定生产依赖、签名与DMG。`bash scripts/verify.sh` 汇总本地回归，`--with-app` 要求已有安装包；它不替代发布完整性检查。
-
-真实服务测试单独显式运行，会使用额度。凭据只放仓库外，由 `OPENBOT_LIVE_PROVIDERS_FILE` 指定；不自动付费重跑来替换失败记录。真实模型、本地夹具和界面测试各自说明覆盖范围，最终验收随包登记。
-
-## 版本与共创
-
-版本变化见 [CHANGELOG](CHANGELOG.md)，下载与校验值见 [GitHub Releases](https://github.com/Harzva/openbot/releases)。请通过 [Issues](https://github.com/Harzva/openbot/issues) 反馈问题，通过 Pull Request 提交改进；先阅读[贡献说明](CONTRIBUTING.md)。安全问题按 [SECURITY.md](SECURITY.md) 私下协调，不在公开 Issue 上传凭据或私人数据。
-
-工程底座是[常驻 Bot 工程](docs/why-bot-engineering.md)：OpenBot 持有身份、记忆和责任边界，执行框架与模型保持可替换。贡献先围绕一条具体主线改进，复用现有模块，避免把内部能力变成更多用户按钮。自有代码使用 [MIT](LICENSE) 许可。
+OpenBot's own code is licensed under [MIT](LICENSE). Bundled runtimes, dependencies and artwork retain their respective licenses; see [third-party notices](THIRD_PARTY_LICENSES.txt). OpenBot is an independent project and is not an official xAI client.

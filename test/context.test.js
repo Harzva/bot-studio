@@ -42,6 +42,21 @@ function run() {
     assert.ok(r.messages[0].content.length > 5);
   });
 
+  check('自定义人格也携带紧凑回复默认，不修改详细格式要求或原始代码', () => {
+    const b = bot({ persona: '你是严谨的代码审阅者。', messages: [
+      { role: 'user', text: '请详细解释，保留代码原文：\n\n```js\nconst text = "A  B";\n\nconsole.log(text);\n```' }
+    ] });
+    const original = JSON.stringify(b);
+    const r = ctx.assemble(b);
+    assert.ok(r.messages[0].content.includes(b.persona));
+    assert.ok(r.messages[0].content.includes(ctx.RESPONSE_STYLE));
+    assert.ok(/用户明确要求详细内容/.test(ctx.RESPONSE_STYLE));
+    assert.strictEqual(r.messages.at(-1).content, b.messages[0].text);
+    assert.strictEqual(JSON.stringify(b), original);
+    const style = r.layers.find(l => l.key === 'responseStyle');
+    assert.strictEqual(style.chars, ctx.RESPONSE_STYLE.length);
+  });
+
   check('技能卡进系统提示词', () => {
     const r = ctx.assemble(bot({ skills: [{ name: '查天气', desc: '查实时天气' }] }));
     assert.ok(/查天气/.test(r.messages[0].content));

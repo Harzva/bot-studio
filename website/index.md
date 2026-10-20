@@ -17,13 +17,13 @@ hero:
 
 <div class="product-intro">
 
-预览阶段 · MIT 许可 · 源码按邀请开放
+源码预览 · MIT 许可 · 本地优先
 
 </div>
 
 <figure class="product-preview">
-  <img src="/screens/chat.png" alt="OpenBot 桌面聊天界面，左侧为独立 Bot，中央为简洁对话" width="1440" height="940" fetchpriority="high">
-  <figcaption>真实 App 的隔离验收截图，来自 0.8.1 界面基线；不是实时任务演示。</figcaption>
+  <img src="/screens/chat.png" alt="OpenBot 0.10.9 贾维斯聊天界面，使用隔离示例数据" width="1440" height="940" fetchpriority="high">
+  <figcaption>OpenBot 0.10.9 实际界面 · 示例对话</figcaption>
 </figure>
 
 ## 给每个 Bot 一份工作
@@ -36,15 +36,15 @@ hero:
 
 [了解主脑协作](/guide/jarvis)
 
-## 每个 Bot，都有自己的屏幕
+![OpenBot 0.10.9 的 Bot 聊天矩阵，展示六个 Bot 的示例对话](/screens/matrix.png)
+
+*OpenBot 0.10.9 实际界面 · 六个 Bot 的示例对话*
+
+## 工作屏幕，按需分配
 
 在浏览器工作环境里查资料、处理网页任务。需要登录或人工判断时，接管其中一屏；处理完再交还，Bot 基于新画面继续。
 
-云节点开发分支把身份与执行分开管理：可以保存多个 Bot，默认只运行两个活跃浏览器，其余任务排队；空闲屏幕可释放，人工接管的屏幕保留。网站允许持久保存的登录资料随 Bot 保留。
-
-![OpenBot 的 Bot 矩阵，每个 Bot 保持自己的角色和对话](/screens/matrix.png)
-
-*矩阵视图来自隔离预览角色，不展示私人账号或虚构的执行成果。浏览器资源策略仍需按实际任务压测。*
+自建Node把身份与执行分开管理：可以保存多个 Bot，默认只运行两个活跃浏览器，其余任务排队；空闲屏幕可释放，人工接管的屏幕保留。网站允许持久保存的登录资料随 Bot 保留。
 
 [了解屏幕与接管](/guide/computer-use)
 
@@ -53,7 +53,7 @@ hero:
 | 你选择什么 | OpenBot 如何配合 |
 | --- | --- |
 | 模型 | 连接兼容 API，逐 Bot 选择模型；额度和账号由你提供 |
-| Harness | 内置循环与 Pi Adapter，或交给已安装、已登录的 CLI / ACP 执行器 |
+| Harness | 默认DSH、显式Pi/兼容循环，或交给已安装、已登录的CLI / ACP执行器 |
 | 运行设备 | 先在自己的 Mac 上运行，或把执行放到自建 Linux / Docker 节点 |
 | 控制方式 | 对话和必要进度默认可见，工具细节按偏好展开；审批与停止保留入口 |
 
@@ -61,7 +61,7 @@ hero:
 
 ## 先在自己的电脑上试一次
 
-取得仓库权限后，从源码启动，用独立开发数据目录完成第一次对话。需要远程执行时，再选择云节点开发分支。
+从源码启动，用独立开发数据目录完成第一次对话。需要远程执行时，再显式连接自己的Node。
 
 ```bash
 git clone https://github.com/Harzva/openbot.git
@@ -70,9 +70,9 @@ npm ci
 OPENBOT_USERDATA="$HOME/Library/Application Support/openbot-dev" npm start
 ```
 
-准备 Apple 芯片 Mac、Node.js 22.19+ 和自己的模型连接。当前源码仓库仍为邀请制；公开安装包请核对对应发布记录，官网不提供尚未交付的下载。
+准备 Apple 芯片 Mac、Node.js 22.19+ 和自己的模型连接。当前源码面向0.10.9预览；公开安装包以GitHub Releases实际附件为准，官网不提供尚未交付的下载。
 
-[查看完整上手步骤](/guide/quickstart) · [查看开发分支与验收范围](/guide/overview)
+[查看完整上手步骤](/guide/quickstart) · [查看能力与验收范围](/guide/status)
 
 ## 也为开发智能体的人做工具
 
@@ -90,7 +90,7 @@ OPENBOT_USERDATA="$HOME/Library/Application Support/openbot-dev" npm start
 
 ### 现在能用到哪些能力？
 
-源码已可试用。`main` 是 0.0.12 桌面开发线；云节点开发分支基于 0.9.2，另含浏览器资源调度与恢复改进。两条线尚未合并，远程部署与 API 文档对应云节点开发分支。1.0.0 尚未发布。
+当前源码为0.10.9预览，支持本机Bot、显式模型与Harness选择、自建Node和浏览器工作屏幕。源码、实际安装包、云实例与手机原型分别验收，详情见[支持范围](/guide/status)。1.0.0尚未发布。
 
 ### 一定要有云服务器吗？
 
@@ -102,7 +102,7 @@ OPENBOT_USERDATA="$HOME/Library/Application Support/openbot-dev" npm start
 
 ### 会不会替我管理所有登录？
 
-浏览器可保留网站允许持久保存的登录状态。验证码、过期登录和网站限制仍需你处理。统一账号、手机端、微信 / GitHub 登录属于后续建设。
+浏览器可保留网站允许持久保存的登录状态。验证码、过期登录和网站限制仍需你处理。GitHub应用授权可由自己的Node保存凭据并按Bot/只读动作分配；它不是GitHub登录OpenBot。统一账号、完整手机入口和自动Token续期仍待完善。
 
 ## 从一项小任务开始
 

@@ -13,6 +13,9 @@
  *    overwriteFiles 才能覆盖已有文件内容；配置包里的连接状态不能覆盖本机授权信息。
  */
 'use strict';
+const { normalizeTags } = require('./bot-scope');
+
+const { validatePortableProfile } = require('./agent-workspace-portable');
 
 const SCHEMA = 'openbot.fleet/1';
 const APP = 'OpenBot';
@@ -54,6 +57,34 @@ function cleanMessage(m) {
   return out;
 }
 
+// Fleet remains a configuration format, never a transfer of local native
+// execution authority. Invalid expectations must not be silently downgraded
+// to the older, immediately runnable CLI Bot shape.
+function workspaceProfile(bot) {
+  if (!isObj(bot)) return null;
+  if (!Object.hasOwn(bot, 'agentWorkspaceProfile')) {
+    if (bot.workspaceBinding || bot.agentWorkspaceNeedsSetup === true) {
+      throw Object.assign(new Error('智能体工作空间缺少有效期望配置，未迁移本机绑定'), { code: 'INVALID_AGENT_WORKSPACE_PROFILE' });
+    }
+    return null;
+  }
+  const profile = validatePortableProfile(bot.agentWorkspaceProfile);
+  if (!isObj(bot.agent) || !validId(bot.agent.id) || bot.agent.id !== profile.agentId ||
+      bot.agent.transport !== 'cli' || (bot.agent.model || null) !== profile.model || bot.toolsEnabled === true) {
+    throw Object.assign(new Error('智能体工作空间期望配置与执行器不一致'), { code: 'INVALID_AGENT_WORKSPACE_PROFILE' });
+  }
+  return profile;
+}
+
+function requireWorkspaceRebind(bot, profile) {
+  bot.agentWorkspaceProfile = clone(profile);
+  bot.agentWorkspaceNeedsSetup = true;
+  bot.toolsEnabled = false;
+  bot.executionLocation = 'local';
+  delete bot.workspaceBinding;
+  delete bot.nodeHostId;
+}
+
 /** 只保留「能重建这个 bot 的东西」，同时确保任何凭据字段都进不去 */
 function exportBot(bot, mode) {
   if (!isObj(bot) || !validId(bot.id)) return null;
@@ -66,9 +97,11 @@ function exportBot(bot, mode) {
     });
   }
   const memory = isObj(bot.memory) ? bot.memory : {};
+  const portableWorkspace = workspaceProfile(bot);
   return {
     id: bot.id,
     name: str(bot.name, 40) || bot.id,
+    ...(Object.hasOwn(bot, 'tags') ? { tags: normalizeTags(bot.tags) } : {}),
     ...(typeof bot.title === 'string' ? { title: str(bot.title, 80) } : {}),
     ...(typeof bot.section === 'string' ? { section: str(bot.section, 80) } : {}),
     color: str(bot.color, 20) || '',
@@ -86,6 +119,7 @@ function exportBot(bot, mode) {
         ...(typeof bot.agent.model === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}$/.test(bot.agent.model.trim())
           ? { model: bot.agent.model.trim() } : {}) }
       : null,
+    ...(portableWorkspace ? { agentWorkspaceProfile: portableWorkspace, toolsEnabled: false } : {}),
     channels,
     memory: {
       profile: str(memory.profile, 4000),
@@ -137,6 +171,8 @@ function validateBundle(bundle) {
   }
   if (!Array.isArray(bundle.bots)) return '配置包里没有机器人列表';
   if (bundle.bots.length > MAX_BOTS) return '配置包里的机器人数量异常（超过 ' + MAX_BOTS + '）';
+  try { bundle.bots.forEach(workspaceProfile); }
+  catch (_) { return '智能体工作空间期望配置无效，请使用有效配置包并重新绑定本机智能体'; }
   return '';
 }
 
@@ -204,6 +240,7 @@ function importBundle(bundle, state, opts) {
   const byId = new Map(base.bots.filter((b) => isObj(b) && b.id).map((b) => [b.id, b]));
   const names = new Set(base.bots.map((b) => b && b.name).filter(Boolean));
   const now = Date.now();
+  let workspaceChanged = false;
 
   bundle.bots.forEach((raw) => {
     const incoming = exportBot(raw, bundle.mode === 'full' ? 'full' : 'config');
@@ -213,10 +250,13 @@ function importBundle(bundle, state, opts) {
     if (existing) {
       if (strategy === 'skip') { report.skipped.push(incoming.name); return; }
       if (strategy === 'replace') {
+        const preserveWorkspace = !incoming.agentWorkspaceProfile &&
+          !!(existing.workspaceBinding || existing.agentWorkspaceProfile || existing.agentWorkspaceNeedsSetup === true);
         // 只换配置，本机的对话与记忆留着（它们是用户在这台机器上的使用痕迹）
         existing.name = uniqueName(incoming.name, new Set([...names].filter((n) => n !== existing.name))) || existing.name;
         if (typeof incoming.title === 'string') existing.title = incoming.title;
         if (typeof incoming.section === 'string') existing.section = incoming.section;
+        if (Object.hasOwn(incoming, 'tags')) existing.tags = clone(incoming.tags);
         existing.color = incoming.color || existing.color;
         if (incoming.avatar) existing.avatar = incoming.avatar;
         existing.model = incoming.model || existing.model;
@@ -225,7 +265,17 @@ function importBundle(bundle, state, opts) {
         existing.temperature = incoming.temperature;
         existing.persona = incoming.persona;
         existing.skills = incoming.skills;
-        existing.agent = incoming.agent;
+        if (!preserveWorkspace) existing.agent = incoming.agent;
+        else {
+          if (!report.workspaceBindingsPreserved) report.workspaceBindingsPreserved = [];
+          report.workspaceBindingsPreserved.push(existing.id);
+        }
+        if (incoming.agentWorkspaceProfile) {
+          requireWorkspaceRebind(existing, incoming.agentWorkspaceProfile);
+          workspaceChanged = true;
+          if (!report.workspaceRebindRequired) report.workspaceRebindRequired = [];
+          report.workspaceRebindRequired.push(existing.id);
+        }
         existing.files = importFiles(incoming.files, existing.files, overwriteFiles, report);
         // Imported connected flags do not replace local credentials, allowlists
         // or other connection state. Those belong to the receiving device.
@@ -251,6 +301,12 @@ function importBundle(bundle, state, opts) {
       name: uniqueName(incoming.name, names),
       createdAt: incoming.createdAt || now
     };
+    if (incoming.agentWorkspaceProfile) {
+      requireWorkspaceRebind(bot, incoming.agentWorkspaceProfile);
+      workspaceChanged = true;
+      if (!report.workspaceRebindRequired) report.workspaceRebindRequired = [];
+      report.workspaceRebindRequired.push(bot.id);
+    }
     if (id !== incoming.id) report.renamed.push({ from: incoming.id, to: id, name: bot.name });
     else report.added.push(bot.name);
     base.bots.push(bot);
@@ -270,6 +326,12 @@ function importBundle(bundle, state, opts) {
   });
 
   report.totalBots = base.bots.length;
+  if (workspaceChanged) {
+    const previousRevision = Number.isSafeInteger(base.agentWorkspaceRevision) && base.agentWorkspaceRevision >= 0
+      ? base.agentWorkspaceRevision : 0;
+    if (previousRevision === Number.MAX_SAFE_INTEGER) return { ok: false, message: '智能体工作空间修订号已达上限，未导入配置' };
+    base.agentWorkspaceRevision = previousRevision + 1;
+  }
   return { ok: true, state: base, report };
 }
 

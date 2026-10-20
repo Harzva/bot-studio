@@ -1,9 +1,6 @@
-# Android 实验预览
+# OpenBot Android 调试预览
 
-此目录是冻结源版本中的实验外壳及同源页面，需要另行配置的 Hub 工程、Android SDK/JDK 和你自己的设备授权。它不是完整移动版发布，也未合并其他分支之后的 Android/Hub 工作。下面保留可复现构建与连接方法；内部设备验收和私有运行日志不随本公开源码分发。
-
-
-这是用于用户已授权真机联调的最小 APK：系统 WebView 承载自己的 Hub 页面，不附带模型、执行框架或服务器密钥。包名 `com.openbot.preview`、当前版本 `0.9.2-dev.2`，与正式产品分开安装。它不是商店发布版。配套开发启动器已接通真实主 Bot 文字交办与持久结果；详细证据及尚未接入的屏幕/审批能力见主工程联调日志。
+这是实验性的 Android WebView 壳与同源手机页面，需要单独配置 Hub、Android 工具链和设备授权。包名 `com.openbot.preview`、当前版本 `0.9.2-dev.2`，与正式产品分开安装；它不是完整移动端发行版，不附带模型、执行框架或服务器密钥。
 
 ## 构建
 
@@ -31,36 +28,16 @@ node integrations/android-preview/build.mjs --out /path/to/private-output
 adb -s DEVICE_SERIAL install --user 0 -r /path/to/openbot-preview-0.9.2-dev.2.apk
 ```
 
-## 本次工具来源
+## 工具来源
 
-SDK 归档按 [Google SDK 仓库元数据](https://dl.google.com/android/repository/repository2-3.xml)中的归档校验值验证；JDK 按 [Adoptium 官方 API](https://api.adoptium.net/v3/assets/latest/21/hotspot?architecture=aarch64&image_type=jdk&os=mac&vendor=eclipse)的 SHA-256 验证。下载归档与元数据保留在工具目录，未随 APK 或仓库分发。
-
-| 工具 | 本次版本 | 归档 SHA-256 |
-| --- | --- | --- |
-| Android SDK Platform | android-35 revision 2 | `0988cacad01b38a18a47bac14a0695f246bc76c1b06c0eeb8eb0dc825ab0c8e0` |
-| Android Build-Tools | 35.0.0 | `530cdbd1ec315e1477624d7ed2f0f2962108d69f36eddba5894cef9ea2cedb48` |
-| Eclipse Temurin JDK | 21.0.12.1+1 mac/aarch64 | `3623232f33a9c3baadf304480b2535f9a3cba8a58d42ecbb438ba267315d9998` |
-
-工具安装不更换现有 Platform-Tools；本次使用的 ADB 37.0.1 另有既有来源记录。Android SDK 工具与 Temurin 均保持原始发行内容和许可证，不嵌入产品 APK；构建脚本与应用源码沿用项目许可。
-
-版本、设备验收与未完成事项继续记录在主工程 Android 联调日志（历史开发资料，未随此公开快照分发），不把构建或安装成功等同于聊天、审批、屏幕联动全部通过。
-
-## 本次构建尝试
-
-2026-10-19 首次完整编译已通过；初次签名因同一个口令文件被 `--ks-pass` 与 `--key-pass` 依次消费而遇 EOF，已改为 PKCS12 同口令的默认复用，不重复创建或泄露签名身份。
-
-第一份成功 APK 为21,063字节，SHA-256 `266f42f5de125d8e51ce4ff6ea4351d2edff47b360ddade31e08521428b19c81`，已在仓库外证据目录的 `attempts/01-initial/` 保留 APK 与回执，供首次真机观察。它不代表最终视觉/生命周期版本；最终重编和安装证据以主工程联调日志为准。
-
-Luna 完成兼容与生命周期修正后，07:03:32Z 的 canonical 重编为21,063字节，SHA-256 `014540efab840c022b62cdf771fe490fa71d8f9fa8653eb8236f815006d8061e`；公开签名证书 SHA-256 为 `9339512fd1d3e1d10270f4a6187afced935345e8e8bdc0204e7eaf3c24429d8f`。六项 APK 检查全部通过，根工作线已完成真实安装、设备配对/撤销/恢复、DeepSeek文字结果与Node/Hub重启验收。手机页面从同源Hub加载，后续页面改动不写入或改变这份APK。
+SDK 归档依据 [Google SDK 仓库元数据](https://dl.google.com/android/repository/repository2-3.xml)校验，JDK 依据 [Adoptium 官方 API](https://api.adoptium.net/v3/assets/latest/21/hotspot?architecture=aarch64&image_type=jdk&os=mac&vendor=eclipse)的 SHA-256 校验。工具与签名不随仓库或 APK 分发；构建脚本与应用源码沿用项目许可。
 
 ## 配套手机页面
 
 `web/` 是本工程独立的手机主 Bot 页面，由 `scripts/android-hub-preview.js` 同源提供。默认显示对话、实际状态与停止；高级入口 `/account` 复用原 Hub 配对/设备管理。`/api/hub/chat/*` 仅凭已有 Hub 设备会话访问，写请求需要 Origin 与 CSRF 校验，不把 Node token 或 API key 交给前端。
 
-默认模型禁用；专用 Mac home 配好0600命名 profile，再显式传 `--with-model`。此预览不自动共享已安装桌面 App 的数据，需显式提供真实 Hub 源码工作树，不能当作独立产品安装器。具体命令、私有证据和边界见 Android 联调日志（历史开发资料，未随此公开快照分发）。
+默认模型禁用；专用 Mac home 配好0600命名 profile，再显式传 `--with-model`。此预览不自动共享已安装桌面 App 的数据，需显式提供真实 Hub 源码工作树，不能当作独立产品安装器。连接方式和已知限制见[手机连接指南](../../docs/phone-link-status.md)。
 
-## dev.2：LAN HTTPS 与可执行提示
+## LAN HTTPS
 
-dev.2/versionCode2 增加证书未信任、地址不符、日期无效和连接失败的对应提示；所有 SSL 错误仍直接取消。2026-10-19 成品为25,159字节，APK SHA-256 `ec7353c4524fe359aa08f56cd14d58e34c4f9b01e6b8c83d3aae8f5577f4e333`，与 dev.1 同一调试签名；六项成品检查通过并已覆盖安装。
-
-开发启动器支持显式IPv4和TLS，新证书CLI支持单独导出短名DER公钥，减少手机文件选择困惑。见 LAN HTTPS 步骤（历史开发资料，未随此公开快照分发）。LAN 与 USB 的开发home独立，不自动迁移账号或同步旧App；实际真机信任结果以开发日志为准，不能由安装成功或 ping 成功推定。
+预览壳会区分证书未信任、地址不符、日期无效和连接失败；所有 SSL 错误仍直接取消。开发启动器支持显式 IPv4 和 TLS，证书 CLI 支持单独导出 DER 公钥。LAN 与 USB 的开发 home 独立，不自动迁移账号或同步已安装 App。构建成功、USB 连接或网络可达均不等于真实手机通过同 Wi-Fi 联调。

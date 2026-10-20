@@ -21,9 +21,11 @@ const { Secrets } = require('../src/secrets');
 const { ChannelHub } = require('../src/channel-hub');
 const { Vault } = require('../src/vault');
 const { KeyStore } = require('../src/keys');
+const { AppAuthorizationService } = require('../src/app-authorizations');
 const { readJson, writeJson } = require('../src/persistence');
 const { primaryIdentity } = require('../src/primary-identity');
 const { createRuntimeInfo } = require('../src/runtime-info');
+const { recoverProfileTransaction } = require('../src/meta-profile-transaction');
 
 const VERSION = 1;
 const DEFAULT_PORT = 4718;
@@ -85,6 +87,7 @@ class NodeRuntime {
     this._runtimeInfo = createRuntimeInfo({ root: path.resolve(__dirname, '..'), kind: 'node', packaged: false });
 
     fs.mkdirSync(this.home, { recursive: true, mode: 0o700 });
+    recoverProfileTransaction(this.home);
     this.identity = new NodeIdentity(this.home);
     this.identity.ensure(this.device);
 
@@ -98,12 +101,23 @@ class NodeRuntime {
 
     this.vault = new Vault({ dir: path.join(this.home, 'vault'), device: this.device });
     this.keys = new KeyStore({ dir: this.home, passphrase: o.keysPassphrase || process.env.OPENBOT_KEYS_PASSPHRASE || '' });
+    this.connections = new AppAuthorizationService({
+      dir: path.join(this.home, 'app-authorizations'),
+      passphrase: o.keysPassphrase === undefined ? process.env.OPENBOT_KEYS_PASSPHRASE || '' : o.keysPassphrase,
+      githubClientId: o.githubClientId || process.env.OPENBOT_GITHUB_CLIENT_ID || '',
+      getBot: id => {
+        const matches = this.state.bots.filter(bot => bot && bot.id === id);
+        return matches.length === 1 ? matches[0] : null;
+      },
+      ...(o.appAuthorizationProviders ? { providers: o.appAuthorizationProviders } : {})
+    });
 
     this.hub = new ChannelHub({
       dir: this.home,
       config: this.config,
       secrets: this.secrets,
       getState: () => this.state,
+      getContextOptions: bot => this.contextOptions(bot, { bots: [bot] }),
       log: this.log,
       tgApi: this.config.effective().telegramApiBase
     });
@@ -160,7 +174,7 @@ class NodeRuntime {
     const channels = this.hub.close();
     this.startedAt = 0;
     const execution = this.execution ? this.execution.close() : undefined;
-    return Promise.all([channels, execution, this.integrations?.close()]);
+    return Promise.all([channels, execution, this.integrations?.close(), this.connections?.close()]);
   }
 
   /** 替换机器人状态（导入配置包时用），并让渠道跟着对齐 */
@@ -191,6 +205,15 @@ class NodeRuntime {
   }
 
   runtimeDescriptor() { return structuredClone(this._runtimeInfo); }
+
+  contextOptions(bot, options = {}) {
+    const host = options.host || this.execution?.host?.describe();
+    const bots = Array.isArray(options.bots) ? options.bots : this.state.bots;
+    const primary = bots.some(value => value.id === this.state.primaryBotId) ? this.state.primaryBotId : null;
+    return { directory: { bots, primaryBotId: primary, hosts: host ? [host] : [] },
+      runtime: { ...this.runtimeDescriptor(), hostId: host?.id || null, displayName: this.name,
+        executionLocation: 'node', connection: 'node' }, delegation: options.delegation };
+  }
 
   info() {
     return {

@@ -12,3 +12,4 @@ coverage/
 verification/
 
 __pycache__/
+.codex/supervisor/

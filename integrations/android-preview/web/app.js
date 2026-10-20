@@ -29,6 +29,20 @@ const ui = {
   sheetCopy: $("sheet-copy"),
   sheetClose: $("sheet-close"),
   sheetStatus: $("sheet-status"),
+  filesOpen: $("files-open"),
+  filesRefresh: $("files-refresh"),
+  filesSearch: $("files-search"),
+  filesSheet: $("files-sheet"),
+  filesClose: $("files-close"),
+  filesStatus: $("files-status"),
+  filesBody: $("files-body"),
+  viewerSheet: $("viewer-sheet"),
+  viewerTitle: $("viewer-title"),
+  viewerToggle: $("viewer-toggle"),
+  viewerDownload: $("viewer-download"),
+  viewerClose: $("viewer-close"),
+  viewerStatus: $("viewer-status"),
+  viewerBody: $("viewer-body"),
 };
 
 const REQUEST_TIMEOUT_MS = 12000;
@@ -354,12 +368,14 @@ function dayLabel(value) {
 // 只认下面这几种；认不出来的一律当普通段落。全部用 createTextNode/setAttribute
 // 构造，**任何地方都不用 innerHTML** —— 结果正文来自模型，不能当 HTML 信任。
 // 链接故意不渲染成可点的 <a>：这个 WebView 没有 JS 桥，点进去会直接离开对话。
-const MD_FENCE = /^\s*```(.*)$/;
-const MD_HEADING = /^\s*(#{1,3})\s+(.*)$/;
-const MD_QUOTE = /^\s*>\s?(.*)$/;
-const MD_BULLET = /^\s*[-*+]\s+(.*)$/;
-const MD_ORDERED = /^\s*\d+[.)]\s+(.*)$/;
-const MD_RULE = /^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/;
+  const MD_FENCE = /^\s*```(.*)$/;
+  const MD_HEADING = /^\s*(#{1,3})\s+(.*)$/;
+  const MD_QUOTE = /^\s*>\s?(.*)$/;
+  const MD_BULLET = /^\s*[-*+]\s+(.*)$/;
+  const MD_ORDERED = /^\s*\d+[.)]\s+(.*)$/;
+  const MD_RULE = /^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/;
+  const MD_TABLE_ROW = /^\s*\|.*\|\s*$/;
+  const MD_TABLE_SEP = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?\s*$/;
 
 // 行内只处理 **粗体** 和 `代码`。需求没到的地方宁可不认，也不要猜错把正文吃掉。
 function appendInline(parent, source) {
@@ -397,6 +413,44 @@ function renderMarkdown(source) {
     paragraph = [];
   };
 
+  // 表格：表头行 + |---|---| 分隔行才成表；认不出分隔行的竖线段落照旧按正文走。
+  function appendTable(start) {
+    const head = splitRow(lines[start]);
+    let cursor = start + 1;
+    if (cursor >= lines.length || !MD_TABLE_SEP.test(lines[cursor])) return null;
+    cursor += 1;
+    const table = document.createElement("table");
+    table.className = "md-table";
+    const thead = document.createElement("thead");
+    const headRow = document.createElement("tr");
+    for (const cell of head) {
+      const th = document.createElement("th");
+      appendInline(th, cell);
+      headRow.appendChild(th);
+    }
+    thead.appendChild(headRow);
+    table.appendChild(thead);
+    const tbody = document.createElement("tbody");
+    while (cursor < lines.length && MD_TABLE_ROW.test(lines[cursor])) {
+      const cells = splitRow(lines[cursor]);
+      const tr = document.createElement("tr");
+      for (let column = 0; column < head.length; column++) {
+        const td = document.createElement("td");
+        if (cells[column] !== undefined) appendInline(td, cells[column]);
+        tr.appendChild(td);
+      }
+      tbody.appendChild(tr);
+      cursor += 1;
+    }
+    table.appendChild(tbody);
+    fragment.appendChild(table);
+    return cursor;
+  }
+
+  function splitRow(line) {
+    return line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((cell) => cell.trim());
+  }
+
   while (index < lines.length) {
     const line = lines[index];
 
@@ -420,6 +474,15 @@ function renderMarkdown(source) {
       pre.appendChild(code);
       fragment.appendChild(pre);
       continue;
+    }
+
+    if (MD_TABLE_ROW.test(line)) {
+      const consumed = appendTable(index);
+      if (consumed !== null) {
+        flushParagraph();
+        index = consumed;
+        continue;
+      }
     }
 
     if (!line.trim()) {
@@ -796,6 +859,309 @@ async function copySheetText() {
     area.remove();
     setSheetStatus(copied ? "已复制" : "复制失败，请长按选中后复制");
   }
+}
+
+// ── 文件浏览（服务器端 Bot 空间文件） ─────────────────────────────────────
+// 列表与内容都走 /api/hub/files：会话 Cookie 鉴权，Node 令牌只在服务端。
+// 渲染口径与桌面查看器一致：MD 渲染、HTML 沙箱 iframe（脚本不执行）、媒体原生标签。
+const FILE_KIND_META = {
+  markdown: { icon: "MD", label: "Markdown" },
+  html: { icon: "<>", label: "网页（脚本不执行）" },
+  image: { icon: "图", label: "图片" },
+  video: { icon: "播", label: "视频" },
+  audio: { icon: "声", label: "音频" },
+  text: { icon: "TXT", label: "文本" },
+  pdf: { icon: "PDF", label: "PDF" },
+  unknown: { icon: "?", label: "文件" },
+};
+
+function fileMeta(kind) {
+  return FILE_KIND_META[kind] || FILE_KIND_META.unknown;
+}
+
+function fileContentUrl(botId, name) {
+  return "/api/hub/files/content?botId=" + encodeURIComponent(botId) + "&name=" + encodeURIComponent(name);
+}
+
+function formatFileSize(bytes) {
+  const value = Number(bytes);
+  if (!Number.isFinite(value) || value < 0) return "";
+  if (value < 1024) return value + " B";
+  if (value < 1024 * 1024) return (value / 1024).toFixed(1) + " KB";
+  return (value / 1024 / 1024).toFixed(1) + " MB";
+}
+
+function setFilesStatus(message) {
+  ui.filesStatus.textContent = text(message);
+}
+
+function setViewerStatus(message) {
+  ui.viewerStatus.textContent = text(message);
+}
+
+let filesReturnFocus = null;
+
+function openFiles() {
+  filesReturnFocus = document.activeElement;
+  if (ui.filesSearch.value) ui.filesSearch.value = "";
+  setVisible(ui.filesSheet, true);
+  ui.filesClose.focus();
+  loadFiles();
+}
+
+function closeFiles() {
+  if (ui.filesSheet.hidden) return;
+  closeViewer(true);
+  setVisible(ui.filesSheet, false);
+  ui.filesBody.textContent = "";
+  setFilesStatus("");
+  const target = filesReturnFocus;
+  filesReturnFocus = null;
+  if (target && typeof target.focus === "function") target.focus();
+}
+
+let filesCache = null; // 最近一次 /api/hub/files 的数据；搜索在这个缓存上过滤，不再发请求
+
+async function loadFiles() {
+  setFilesStatus("正在读取文件…");
+  ui.filesBody.textContent = "";
+  try {
+    const data = await api("/api/hub/files");
+    filesCache = Array.isArray(data.bots) ? data.bots : [];
+    renderFilesList();
+  } catch (error) {
+    setFilesStatus(error instanceof HubError || error instanceof AuthError
+      ? text(error.message) : "文件列表读取失败，请稍后再试");
+  }
+}
+
+// 图片缩略图只给小图：大图点开再看，避免列表一次拉一堆原图。
+const THUMBNAIL_MAX_BYTES = 500 * 1024;
+
+function renderFilesList() {
+  const filter = (ui.filesSearch.value || "").trim().toLowerCase();
+  ui.filesBody.textContent = "";
+  let total = 0;
+  for (const bot of filesCache || []) {
+    const files = (Array.isArray(bot.files) ? bot.files : [])
+      .filter(file => file?.name && (!filter || file.name.toLowerCase().includes(filter)));
+    if (filter && !files.length && !bot.error) continue;
+    const group = document.createElement("section");
+    group.className = "files-group";
+    const head = document.createElement("p");
+    head.className = "files-group-title";
+    head.textContent = text(bot.name || bot.id) + (files.length ? " · " + files.length : "");
+    group.appendChild(head);
+    if (bot.error) {
+      const bad = document.createElement("p");
+      bad.className = "files-group-error";
+      bad.textContent = "这一位的文件暂时读不到";
+      group.appendChild(bad);
+    }
+    const list = document.createElement("div");
+    list.className = "files-list";
+    if (!files.length && !bot.error) {
+      const empty = document.createElement("p");
+      empty.className = "files-empty";
+      empty.textContent = filter ? "没有匹配的文件" : "这位 Bot 暂时没有文件";
+      list.appendChild(empty);
+    }
+    for (const file of files) {
+      total += 1;
+      const meta = fileMeta(file.kind);
+      const row = document.createElement("button");
+      row.type = "button";
+      row.className = "file-row";
+      let lead;
+      if (file.kind === "image" && file.onDisk !== false && Number(file.size) <= THUMBNAIL_MAX_BYTES) {
+        lead = document.createElement("img");
+        lead.className = "file-thumb";
+        lead.loading = "lazy";
+        lead.alt = "";
+        lead.src = fileContentUrl(bot.id, file.name);
+        lead.addEventListener("error", () => {
+          const fallback = document.createElement("span");
+          fallback.className = "file-icon";
+          fallback.setAttribute("aria-hidden", "true");
+          fallback.textContent = meta.icon;
+          lead.replaceWith(fallback);
+        });
+      } else {
+        lead = document.createElement("span");
+        lead.className = "file-icon";
+        lead.setAttribute("aria-hidden", "true");
+        lead.textContent = meta.icon;
+      }
+      const copy = document.createElement("span");
+      copy.className = "file-copy";
+      const name = document.createElement("span");
+      name.className = "file-name";
+      name.textContent = file.name;
+      const sub = document.createElement("span");
+      sub.className = "file-sub";
+      sub.textContent = [meta.label, formatFileSize(file.size), file.taskId ? "派单产物" : ""]
+        .filter(Boolean).join(" · ") + (file.onDisk === false ? " · 未落盘" : "");
+      copy.append(name, sub);
+      row.append(lead, copy);
+      row.addEventListener("click", () => openFile(text(bot.id), file));
+      list.appendChild(row);
+    }
+    group.appendChild(list);
+    ui.filesBody.appendChild(group);
+  }
+  setFilesStatus(total ? "" : (filter ? "没有匹配的文件" : "还没有可浏览的文件"));
+}
+
+let viewerState = null; // { botId, file, showingSource }
+
+function closeViewer(keepFiles) {
+  if (ui.viewerSheet.hidden) return;
+  setVisible(ui.viewerSheet, false);
+  ui.viewerBody.textContent = "";
+  setViewerStatus("");
+  ui.viewerToggle.hidden = true;
+  ui.viewerDownload.hidden = true;
+  viewerState = null;
+  if (!keepFiles) {
+    const target = filesReturnFocus;
+    if (target && typeof target.focus === "function") target.focus();
+  }
+}
+
+async function fetchFileText(url) {
+  // fetchWithTimeout 返回的 body 已经是文本，不能再 .text()。
+  const { response, body } = await fetchWithTimeout(url, { credentials: "same-origin", cache: "no-store" });
+  if (!response.ok) throw new HubError("内容读取失败（" + response.status + "）", { status: response.status });
+  return body;
+}
+
+function clearViewerBody() {
+  ui.viewerBody.textContent = "";
+}
+
+function viewerDownloadNote(message) {
+  const wrap = document.createElement("div");
+  const note = document.createElement("p");
+  note.className = "viewer-note";
+  note.textContent = message + (viewerState ? "（iOS 上如未开始下载，长按按钮选「存储链接」。）" : "");
+  const link = document.createElement("a");
+  link.className = "viewer-download-link";
+  link.href = viewerState ? fileContentUrl(viewerState.botId, viewerState.file.name) : "#";
+  link.setAttribute("download", viewerState ? viewerState.file.name : "");
+  link.textContent = "下载原文件";
+  wrap.append(note, link);
+  return wrap;
+}
+
+function viewerFallback(kind) {
+  ui.viewerBody.appendChild(viewerDownloadNote(kind === "pdf"
+    ? "PDF 不在页面里预览。"
+    : "这类文件不预览。"));
+}
+
+const VIEWER_TEXT_MAX_BYTES = 2 * 1024 * 1024;
+
+async function renderViewer(showSource) {
+  const { botId, file } = viewerState;
+  const kind = file.kind;
+  const url = fileContentUrl(botId, file.name);
+  clearViewerBody();
+  if (["markdown", "html", "text"].includes(kind) && Number(file.size) > VIEWER_TEXT_MAX_BYTES) {
+    ui.viewerBody.appendChild(viewerDownloadNote("文件超过 2 MB，页面里不载入；用下面的按钮拿原文件。"));
+    setViewerStatus("");
+    return;
+  }
+  if (["markdown", "html", "text"].includes(kind)) setViewerStatus("正在载入…");
+  try {
+    if (kind === "markdown" || kind === "text") {
+      const raw = await fetchFileText(url);
+      if (viewerState.showingSource || kind === "text") {
+        const pre = document.createElement("pre");
+        pre.className = "viewer-source";
+        pre.textContent = raw;
+        ui.viewerBody.appendChild(pre);
+      } else {
+        const article = document.createElement("article");
+        article.className = "viewer-md";
+        article.appendChild(renderMarkdown(raw));
+        ui.viewerBody.appendChild(article);
+      }
+      setViewerStatus("");
+      return;
+    }
+    if (kind === "html") {
+      if (viewerState.showingSource) {
+        const raw = await fetchFileText(url);
+        const pre = document.createElement("pre");
+        pre.className = "viewer-source";
+        pre.textContent = raw;
+        ui.viewerBody.appendChild(pre);
+      } else {
+        const frame = document.createElement("iframe");
+        frame.className = "viewer-frame";
+        // sandbox 不给任何权限：脚本不执行，纯静态渲染。
+        frame.setAttribute("sandbox", "");
+        frame.title = "HTML 静态预览";
+        frame.src = url;
+        ui.viewerBody.appendChild(frame);
+        const note = document.createElement("p");
+        note.className = "viewer-note";
+        note.textContent = "静态预览：脚本不执行，页面引用的其他资源不加载。";
+        ui.viewerBody.appendChild(note);
+      }
+      setViewerStatus("");
+      return;
+    }
+    if (kind === "image" || kind === "video" || kind === "audio") {
+      const tag = kind === "image" ? "img" : kind;
+      const media = document.createElement(tag);
+      media.className = "viewer-media";
+      if (tag !== "img") {
+        media.controls = true;
+        media.setAttribute("playsinline", "");
+        media.preload = "metadata";
+      }
+      media.src = url;
+      media.addEventListener("error", () => {
+        clearViewerBody();
+        viewerFallback(kind);
+      });
+      ui.viewerBody.appendChild(media);
+      setViewerStatus("");
+      return;
+    }
+    viewerFallback(kind);
+  } catch (error) {
+    clearViewerBody();
+    setViewerStatus(error instanceof HubError ? text(error.message) : "内容读取失败，请稍后再试");
+  }
+}
+
+function openFile(botId, file) {
+  if (!botId || !file?.name || file.onDisk === false) {
+    setFilesStatus(file && file.onDisk === false ? "这个文件只在列表里，还没有落到服务器磁盘" : "");
+    return;
+  }
+  const kind = file.kind;
+  viewerState = { botId, file, showingSource: false };
+  ui.viewerTitle.textContent = file.name;
+  const toggleLabel = kind === "html" ? "看源码" : "看原文";
+  ui.viewerToggle.hidden = !(kind === "markdown" || kind === "html");
+  ui.viewerToggle.textContent = toggleLabel;
+  ui.viewerDownload.hidden = !(kind === "pdf" || kind === "unknown");
+  if (!ui.viewerDownload.hidden) ui.viewerDownload.href = fileContentUrl(botId, file.name);
+  setVisible(ui.viewerSheet, true);
+  ui.viewerClose.focus();
+  renderViewer(false);
+}
+
+function toggleViewer() {
+  if (!viewerState || ui.viewerToggle.hidden) return;
+  viewerState.showingSource = !viewerState.showingSource;
+  ui.viewerToggle.textContent = viewerState.file.kind === "html"
+    ? (viewerState.showingSource ? "看预览" : "看源码")
+    : (viewerState.showingSource ? "看渲染" : "看原文");
+  renderViewer(viewerState.showingSource);
 }
 
 // 历史不再是 live region（整段重建会把同一段话反复念给读屏用户），
@@ -1501,8 +1867,23 @@ ui.textSheet.addEventListener("click", (event) => {
   // 点遮罩关闭；点面板内部不关。
   if (event.target === ui.textSheet) closeSheet();
 });
+ui.filesOpen.addEventListener("click", openFiles);
+ui.filesClose.addEventListener("click", closeFiles);
+ui.filesRefresh.addEventListener("click", () => loadFiles());
+ui.filesSearch.addEventListener("input", () => renderFilesList());
+ui.filesSheet.addEventListener("click", (event) => {
+  if (event.target === ui.filesSheet) closeFiles();
+});
+ui.viewerClose.addEventListener("click", () => closeViewer(false));
+ui.viewerToggle.addEventListener("click", toggleViewer);
+ui.viewerSheet.addEventListener("click", (event) => {
+  if (event.target === ui.viewerSheet) closeViewer(false);
+});
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape") closeSheet();
+  if (event.key === "Escape") {
+    if (!ui.viewerSheet.hidden) closeViewer(false);
+    else closeSheet();
+  }
 });
 window.addEventListener("scroll", updateJumpLatest, { passive: true });
 window.addEventListener("resize", updateJumpLatest);

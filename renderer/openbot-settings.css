@@ -144,18 +144,18 @@
    provider-specific setup remains inside an explicit guide disclosure. */
 #set-panel-apps .apps-intro{
   max-width:62ch;
-  margin:0 0 20px;
+  margin:0 0 16px;
   color:var(--settings-muted,var(--text-3));
   font-size:13px;
-  line-height:1.7;
+  line-height:1.6;
 }
 #set-panel-apps .apps-target{
   display:flex;
   align-items:center;
-  gap:10px;
+  gap:8px;
   min-width:0;
-  margin:0 0 22px;
-  padding:10px 12px;
+  margin:0 0 18px;
+  padding:8px 11px;
   border:1px solid var(--settings-line,var(--border-soft));
   border-radius:9px;
   background:var(--settings-control,var(--mac-control));
@@ -190,7 +190,7 @@
 #set-panel-apps .apps-grid{
   display:grid;
   grid-template-columns:repeat(2,minmax(0,1fr));
-  gap:12px;
+  gap:10px;
   min-width:0;
   margin:0;
 }
@@ -198,28 +198,28 @@
   display:flex;
   flex-direction:column;
   min-width:0;
-  min-height:182px;
-  padding:14px;
+  min-height:136px;
+  padding:12px;
   border:1px solid var(--settings-line,var(--border-soft));
-  border-radius:10px;
+  border-radius:9px;
   background:var(--settings-control,var(--mac-control));
   color:var(--text);
 }
 #set-panel-apps .apps-card>header{
   display:flex;
   align-items:flex-start;
-  gap:10px;
+  gap:8px;
   min-width:0;
-  margin:0 0 10px;
+  margin:0 0 7px;
 }
 #set-panel-apps .app-connection-icon{
   display:grid;
   place-items:center;
-  width:32px;
-  height:32px;
-  flex:0 0 32px;
+  width:30px;
+  height:30px;
+  flex:0 0 30px;
   border:1px solid var(--settings-line,var(--border-soft));
-  border-radius:8px;
+  border-radius:7px;
   background:var(--mac-inset);
   color:var(--text-2);
 }
@@ -227,6 +227,16 @@
 #set-panel-apps .app-connection-icon .ob-icon{
   width:18px;
   height:18px;
+}
+#set-panel-apps .app-connection-icon:has(img){
+  background:#fff;
+  border-color:#e5e5e5;
+}
+#set-panel-apps .app-connection-icon img{
+  display:block;
+  width:22px;
+  height:22px;
+  object-fit:contain;
 }
 #set-panel-apps .apps-card>header>div{
   display:flex;
@@ -240,15 +250,15 @@
   min-width:0;
   margin:0;
   color:var(--text);
-  font-size:14px;
+  font-size:13.5px;
   font-weight:600;
-  line-height:1.45;
+  line-height:1.35;
 }
 #set-panel-apps .apps-status{
   flex:0 0 auto;
   color:var(--settings-muted,var(--text-3));
   font-size:11px;
-  line-height:1.45;
+  line-height:1.35;
   white-space:nowrap;
 }
 #set-panel-apps .apps-card.is-connected .apps-status,
@@ -256,20 +266,21 @@
 #set-panel-apps .apps-card.is-unavailable .apps-status,
 #set-panel-apps .apps-status[data-state="setup"]{color:var(--settings-muted,var(--text-3))}
 #set-panel-apps .apps-description{
-  margin:0 0 14px;
+  margin:0 0 10px;
   color:var(--settings-muted,var(--text-3));
   font-size:12.5px;
-  line-height:1.6;
+  line-height:1.5;
   overflow-wrap:anywhere;
 }
 #set-panel-apps .apps-card>.btn,
 #set-panel-apps #apps-telegram{
   align-self:flex-start;
-  min-height:30px;
+  min-height:28px;
   margin-top:auto;
-  padding:5px 11px;
+  padding:4px 10px;
   font-size:12px;
 }
+#set-panel-apps .apps-catalog-card>.btn + .apps-guide{margin-top:6px}
 #set-panel-apps .apps-guide{
   margin-top:auto;
   border-top:1px solid var(--settings-line,var(--border-soft));
@@ -310,6 +321,13 @@
   line-height:1.6;
   overflow-wrap:anywhere;
 }
+#set-panel-apps .apps-grid .apps-guide{padding-top:6px}
+#set-panel-apps .apps-grid .apps-guide>summary{
+  min-height:24px;
+  padding:2px;
+  line-height:1.4;
+}
+#set-panel-apps .apps-grid .apps-guide>p{margin:6px 2px 0}
 #set-panel-apps .apps-guide code,
 #set-panel-apps .apps-guide pre{
   font-family:ui-monospace,SFMono-Regular,Menlo,monospace;

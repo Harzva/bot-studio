@@ -21,6 +21,9 @@
     var panel=document.getElementById('chat-history-panel'),list=document.getElementById('chat-history-list');
     var rail=document.getElementById('chat-history-rail'),preview=document.getElementById('chat-history-preview');
     var railButtons=[],previews=[],previewTarget=null;
+    var mediaCaption=document.createElement('span');
+    mediaCaption.className='chat-history-preview-media';mediaCaption.hidden=true;
+    preview.insertBefore(mediaCaption,preview.querySelector('.chat-history-preview-answer'));
     var previewAnimation=null,previewOpenTimer=0,previewHideTimer=0,previewRequest=0;
     var previewSource=null,pointerInside=false,hoverMarked=[],restoringRailFocus=false;
     var pointerX=null,pointerY=null;
@@ -118,11 +121,12 @@
       cancelPreviewAnimation();
       if(previewTarget)previewTarget.removeAttribute('aria-describedby');
       preview.querySelector('.chat-history-preview-question').textContent=value.question;
+      mediaCaption.textContent=value.media.label;mediaCaption.hidden=value.media.types[0]==='text';
       var streaming=index===previews.length-1?box.querySelector('.msg.bot.streaming'):null;
       preview.querySelector('.chat-history-preview-answer').textContent=value.answer||(streaming?streaming.textContent:'')||'点击查看这一段对话';
       var bounds=layoutBounds(),target=item.getBoundingClientRect();
       var onRight=document.body.dataset.historySide==='right';
-      var width=Math.min(280,onRight?target.left-bounds.left-16:bounds.right-target.right-16);
+      var width=Math.min(320,onRight?target.left-bounds.left-16:bounds.right-target.right-16);
       if(width<80){closePreview();return;}
       var left=onRight?target.left-width-8:target.right+8;
       left=Math.max(bounds.left+8,Math.min(left,bounds.right-width-8));
@@ -220,9 +224,10 @@
       if(previewTarget)previewTarget.removeAttribute('aria-describedby');previewTarget=null;
       clearHover();restoringRailFocus=true;
       list.replaceChildren();rail.replaceChildren();buttons=[];railButtons=[];previews=[];epoch++;
+      var mediaSegments=root.OpenBotHistoryMedia.segments(next);
       var segment=null;
       (next.messages||[]).forEach(function(message){
-        if(message.role==='user'){segment={question:Array.from(String(message.text||'').replace(/\s+/g,' ').trim()).slice(0,180).join(''),answer:''};previews.push(segment);}
+        if(message.role==='user'){segment={question:Array.from(String(message.text||'').replace(/\s+/g,' ').trim()).slice(0,180).join(''),answer:'',media:mediaSegments[previews.length]};previews.push(segment);}
         else if(segment&&!segment.answer&&message.kind!=='task'&&(message.role==='bot'||message.role==='assistant'))segment.answer=Array.from(String(message.text||'').replace(/\s+/g,' ').trim()).slice(0,260).join('');
       });
       nodes.forEach(function(node,i){
@@ -235,7 +240,12 @@
         number.className='number';number.textContent=String(i+1);number.setAttribute('aria-hidden','true');
         label.className='label';label.textContent=summary;button.append(number,label);list.appendChild(button);buttons.push(button);
         var tick=document.createElement('button');tick.type='button';tick.className='chat-history-rail-item';tick.dataset.questionIndex=String(i);
-        tick.setAttribute('aria-label','第'+(i+1)+'条问题：'+summary);tick.setAttribute('aria-controls',node.id);rail.appendChild(tick);railButtons.push(tick);
+        var media=mediaSegments[i],suffix=media.types[0]==='text'?'':'，包含'+media.label;
+        button.dataset.mediaTypes=tick.dataset.mediaTypes=media.types.join(' ');
+        button.setAttribute('aria-label','第'+(i+1)+'条问题：'+summary+suffix);
+        if(media.paint){tick.style.setProperty('--ob-history-media-paint',media.paint);button.style.setProperty('--ob-history-media-paint',media.paint);}
+        button.title=summary+suffix;tick.title=media.label+'：'+summary;
+        tick.setAttribute('aria-label','第'+(i+1)+'条问题：'+summary+suffix);tick.setAttribute('aria-controls',node.id);rail.appendChild(tick);railButtons.push(tick);
       });
       toggle.title='聊天记录（'+nodes.length+'条问题）';
       if(nodes.length<2)close(false);
