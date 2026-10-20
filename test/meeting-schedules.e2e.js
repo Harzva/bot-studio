@@ -59,7 +59,9 @@ async function fillNew(title, repeat, startsAt) {
 }
 async function createUI(title, repeat, startsAt) {
   await fillNew(title, repeat, startsAt); await page.locator(ui.submit).click();
-  return until(async () => (await state()).schedules.find(s => s.title === title), 'schedule created '+title);
+  const created = await until(async () => (await state()).schedules.find(s => s.title === title), 'schedule created '+title);
+  await until(async () => await page.locator('#ob-meetings-schedule-detail h3').textContent().catch(()=>null) === title, 'created schedule detail '+title);
+  return created;
 }
 function respond(res, body, answer) {
   if (body.stream) { res.writeHead(200, {'Content-Type':'text/event-stream'}); res.end('data: '+JSON.stringify({choices:[{delta:{content:answer},finish_reason:'stop'}],usage:{prompt_tokens:5,completion_tokens:3,total_tokens:8}})+'\n\ndata: [DONE]\n\n'); }
@@ -94,6 +96,7 @@ async function model() {
     assert.equal(await page.locator(ui.first).inputValue(),localMinute(new Date(isoMinute(future))));
     await page.locator(ui.submit).click();const weekly=await until(async()=>(await state()).schedules.find(s=>s.title==='每周方案评审'),'weekly persisted');
     assert.equal(weekly.repeat,'weekly');assert.equal(weekly.timeZone,Intl.DateTimeFormat().resolvedOptions().timeZone);assert.equal(weekly.startsAt,isoMinute(future));assert.equal(requests.length,0);
+    await until(async()=>await page.locator('#ob-meetings-schedule-detail h3').textContent().catch(()=>null)==='每周方案评审','weekly detail mounted');
     record('weekly draft survives closing/reopening and persists time zone and first occurrence without model calls');
     const monthly=await createUI('每月复盘','monthly',isoMinute(future+86400000));assert.equal(monthly.repeat,'monthly');
     await page.locator(ui.cancel).click();await until(async()=>(await state()).schedules.find(s=>s.id===monthly.id).status==='cancelled','monthly cancel durable');
@@ -120,6 +123,13 @@ async function model() {
     await close('before-restart');await launch('restored');await openRoom();
     const restored=await state();assert.equal(restored.schedules.find(s=>s.id===weekly.id).status,'active');assert.equal(restored.schedules.find(s=>s.id===monthly.id).status,'cancelled');assert.deepEqual(restored.schedules.find(s=>s.id===once.id).occurrences,finished.occurrences);
     await sleep(1500);assert.equal(requests.length,3);record('normal restart restores weekly and cancelled plans and does not repeat a completed meeting');
+    const cdp=await app.context().newCDPSession(page);await cdp.send('Emulation.setTimezoneOverride',{timezoneId:'America/Los_Angeles'});
+    await page.locator('[data-schedule-id="'+weekly.id+'"]').click();
+    const expectedZoned=await page.evaluate(s=>new Date(s.nextAt).toLocaleString([],{year:'numeric',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',timeZone:s.timeZone}),weekly);
+    assert((await page.locator('#ob-meetings-schedule-detail').innerText()).includes(expectedZoned));
+    assert((await page.locator('.ob-meetings-schedule-timezone').innerText()).includes(weekly.timeZone));
+    assert.equal((await state()).schedules.find(s=>s.id===weekly.id).startsAt,weekly.startsAt);
+    await cdp.send('Emulation.setTimezoneOverride',{timezoneId:''});await cdp.detach();record('changing renderer time zone preserves the appointment display time and labelled stored time zone');
     await close('before-missed-fixture');
     // A controlled overdue appointment created via the real service API while
     // Electron is stopped. This is not a claim of physical sleep/crash testing.
@@ -131,7 +141,15 @@ async function model() {
     const saved=JSON.parse(fs.readFileSync(path.join(home,'bots.json')));assert.deepEqual(saved.bots.map(b=>({id:b.id,messages:b.messages,memory:b.memory})),originalBots.map(b=>({id:b.id,messages:b.messages,memory:b.memory})));
     assert(fs.readFileSync(path.join(home,'config.json')).equals(originalConfig));assert(fs.readFileSync(path.join(home,'secrets.json')).equals(originalSecrets));assert(!fs.existsSync(path.join(home,'org-workspaces')));assert.equal(errors.length,0);assert(!modelError);record('ordinary Bot history, private memory and configuration bytes remain unchanged; no organization created');
     assert.deepEqual(fingerprint(root),sourceStart);
-  }catch(e){failure=e;console.error(e.stack);if(page)await shot('failure').catch(()=>{});}
+  }catch(e){failure=e;console.error(e.stack);if(page){
+    await shot('failure').catch(()=>{});
+    try { write(path.join(output,'failure-state.json'), await page.evaluate(()=>({
+      schedules:window.OpenBotMeetings.getSchedules(),
+      main:document.querySelector('#ob-meetings-main')?.innerText,
+      dialog:document.querySelector('#ob-meetings-dialog')?.innerText,
+      selected:[...document.querySelectorAll('[aria-current="true"]')].map(e=>({id:e.id,...e.dataset}))
+    }))); } catch(_) {}
+  }}
   finally{
     if(app)try{await close('final');}catch(e){failure ||= e;console.error('Normal exit failed; no signals used',e.message);}
     if(server){server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
