@@ -1,5 +1,13 @@
 # OpenBot 开发与交接日志
 
+## 2026-10-20 — 云端桌面追加源码优化（未打包）
+
+基于桌面候选2cac8994，修复单击等待期被截图刷新取消、操作后截图等待下次轮询才显示、未知输入回执提示被新截图清除、无截图时无法关闭，以及丢启动回执且GUI退出后的残留会话清理。产品提交5cf2c86和a957801；沿用原通道、权限和精确会话/代次核对，无输入重放或新依赖。仅变更两个产品模块；其余87个保护文件、CSS和inline保持。并行英文/深色/角色UI native-dark-avatars/caffa542保持干净，尚未合流。
+
+最终桌面专项79/79、浏览器75通过/1既有跳过、UI守卫39/39；独立代码复核接受。隔离真实Electron DOM使用受控bridge与合成截图，18项交互通过、两种尺寸可读/可滚动、零console错误、正常exit0/null，Luna复核接受；此证据不替代实际云端、原生主App或打包验收。首次夹具失败与修前失败留存。
+
+最终desktop ba1b5716d3813ff9949d48b1e29001493f8891caeabc0db140c855264f90a4f3/249、Node 21b1d872b6a9974052b8b4a908b8efa0c001715016aafc3ca3b12b2700ba76e1/130。UI基线openbot-native-ui-20261020-cloud-desktop-polish，88保护/1inline，来源a957801；基线中的installedSourceSha256是批准前的源码摘要，不是安装声明。版本仍0.10.12，本轮未构建新DMG、替换已装App或升级生产Node，上一交付记录继续有效且不冒充已含补丁。用法见[云端桌面](cloud-desktop.md)，本轮[回执](cloud-desktop-polish-verification.json)，证据为work/native-mainline-evidence/20261020-desktop-polish。
+
 ## 2026-10-20 — 云端完整 Linux 桌面第二批验收交付（0.10.12）
 
 基于浏览器主线169a180建立独立 `native-desktop-runtime` / `codex/desktop-runtime-native`。产品d11300b、UI基线a241923、打包输入85787b5。每Bot独立Linux sidecar容器、home和Unix socket；网页仍走内置浏览器，桌面需显式选择与独立授权。新增App云桌面卡片、放大查看、接管/交还、点击/双击/快捷键/UTF-8输入、编辑器/文件管理器/浏览器和受控工作目录导入导出。仅云端Linux，不含Mac宿主桌面；截图约2秒刷新。用法[云端桌面](cloud-desktop.md)，完整[验收回执](cloud-desktop-verification.json)。
