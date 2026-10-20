@@ -2,6 +2,7 @@
 
 const LABELS = Object.freeze({
   'permissions.grant': '授予 Bot 能力', 'plugins.install': '安装插件', 'plugins.install.prepare': '安装已核验的插件包',
+  'shared.publish': '发布类共享知识与技能', 'shared.withdraw': '撤回类共享版本', 'shared.bind': '更新本实例的共享版本',
   'plugins.configure': '启用或调整插件', 'connections.upsert': '保存模型连接', 'connections.select': '切换模型连接',
   'connections.summary-model': '修改摘要模型', 'node.configure': '修改节点连接', 'node.test': '测试节点连接',
   'cli.configure': '修改智能体执行设置', 'cli.bind': '接入本机智能体', 'channels.bind': '绑定消息渠道',
@@ -27,6 +28,13 @@ function describeSettingsApproval(detail, { botName, spaceName } = {}) {
   if (detail.indexUrl) parts.push(short(detail.indexUrl));
   for (const key of ['name', 'baseUrl', 'profileId', 'planId', 'direction']) if (typeof args[key] === 'string') parts.push(short(args[key]));
   if (Array.isArray(detail.pluginIds) && detail.pluginIds.length) parts.push(detail.pluginIds.slice(0, 10).map(short).join('、'));
+  if (detail.action === 'shared.publish') {
+    parts.push('知识 ' + (detail.knowledge?.length || 0) + ' 项，技能 ' + (detail.skills?.length || 0) + ' 项');
+    parts.push((detail.knowledge || []).slice(0, 5).map(item => short(item.title)).join('、'));
+  }
+  if (detail.action === 'shared.withdraw') parts.push('v' + detail.version);
+  if (detail.action === 'shared.bind') parts.push('v' + detail.previousVersion + ' → v' + detail.version);
+  if (detail.audience) parts.push(short(detail.audience));
   return { title, summary: parts.filter(Boolean).join(' · ').slice(0, 1000), desc: '仅批准本次所示变更。保存前会重新核对实际身份、目标和配置版本。' };
 }
 module.exports = { describeSettingsApproval };

@@ -7,6 +7,7 @@ const { validBotId } = require('./persistence');
 const { primaryIdentity } = require('./primary-identity');
 const { normalizeBotSettings, snapshotBotSettings } = require('./workspace-bot-instance');
 const { normalizeProfile: normalizeWorkspaceProfile } = require('./workspace-meta-profile');
+const { normalizeContent: normalizeClassAssets } = require('./bot-class-assets');
 
 const LIMITS = Object.freeze({ bytes: 512 * 1024, depth: 12, properties: 100, items: 500, page: 20 });
 const PERMISSIONS = Object.freeze(['toolsEnabled', 'containerEnabled']);
@@ -31,7 +32,16 @@ const entries = [
   ['plugins.configure', 'plugins', 'write', 'leader', 'plugins', true],
   ['plugins.install', 'plugins', 'write', 'leader', 'plugins', true],
   ['memory.read', 'memory', 'read', 'private-self', 'readMemory'],
-  ['memory.write', 'memory', 'write', 'private-self', 'writeMemory']
+  ['memory.write', 'memory', 'write', 'private-self', 'writeMemory'],
+  ['shared.catalog', 'shared', 'read', 'member', 'getClassAssets'],
+  ['shared.read', 'shared', 'read', 'member', 'readClassAssets'],
+  ['shared.publish', 'shared', 'write', 'primary', 'publishClassAssets', true],
+  ['shared.withdraw', 'shared', 'write', 'primary', 'withdrawClassAssets', true],
+  ['shared.bind', 'shared', 'write', 'member', 'bindClassAssets', true],
+  ['instance-files.list', 'instance-files', 'read', 'private-self', 'instanceFiles'],
+  ['instance-files.read', 'instance-files', 'read', 'private-self', 'instanceFiles'],
+  ['instance-files.write', 'instance-files', 'write', 'private-self', 'instanceFiles'],
+  ['instance-files.remove', 'instance-files', 'write', 'private-self', 'instanceFiles']
 ];
 // These are reviewed UI intents, not IPC channel names. The host exposes only
 // the intents it can actually execute, with the existing lifecycle guards.
@@ -231,6 +241,7 @@ function createAgentSettingsService(options = {}) {
     }
     return { ...cleanTarget(selected), revision: rev,
       ...(selected.target === 'instance' && validBotId(raw.instanceId) ? { instanceId: raw.instanceId } : {}),
+      ...(selected.target === 'instance' && raw.sharedAssets ? { sharedAssets: boundedData(raw.sharedAssets) } : {}),
       profile: snapshotBotSettings(raw.profile || raw, { includeSkills: true }) };
   }
   async function read(actor, input, ctx = {}) {
@@ -248,8 +259,8 @@ function createAgentSettingsService(options = {}) {
     await host.audit({ schema: 'openbot.agent-settings-audit/1', actorBotId: actor.botId,
       actorSpaceId: actor.spaceId, ...cleanTarget(selected), action, phase, ...details });
   }
-  async function approval(actor, selected, action, details, ctx) {
-    const guard = guardedContext(actor, cleanTarget(selected), 'write', ctx, true);
+  async function approval(actor, selected, action, details, ctx, requireManager = true) {
+    const guard = guardedContext(actor, cleanTarget(selected), 'write', ctx, requireManager);
     guard.assertAuthorized();
     if (typeof host.approve !== 'function') fail('SETTINGS_APPROVAL_REQUIRED', '此设置需要用户授权，当前宿主没有授权通道。');
     const answer = await host.approve({ action, ...cleanTarget(selected), ...details }, guard);
@@ -470,6 +481,133 @@ function createAgentSettingsService(options = {}) {
           if (auditWarning) return { ok: result?.ok !== false, result: publicData(result), auditWarning: true };
         } else if (denied) fail('SETTINGS_SCOPE_DENIED', '读取期间实例记忆权限已变化。');
         return publicData(result);
+      },
+      async settingsShared(input, ctx = {}) {
+        object(input, ['action', 'target', 'botId', 'spaceId', 'version', 'expectedRevision', 'knowledge', 'skills',
+          'disabledSkillIds', 'kind', 'entryId', 'offset', 'limit'], ['action']);
+        const value = boundedData(input), action = value.action;
+        if (!['catalog', 'read', 'publish', 'withdraw', 'bind'].includes(action)) fail('SETTINGS_INVALID', '不支持的类共享资料操作。');
+        const publish = ['publish', 'withdraw'].includes(action), write = publish || action === 'bind';
+        const destination = { target: value.target || (publish ? 'class' : action === 'bind' ? 'instance' : actor.spaceId ? 'instance' : 'class'),
+          ...(value.botId === undefined ? {} : { botId: value.botId }), ...(value.spaceId === undefined ? {} : { spaceId: value.spaceId }) };
+        check(ctx.signal); const selected = target(actor, destination, write ? 'write' : 'read');
+        if (!['class', 'instance'].includes(selected.target) || publish && selected.target !== 'class' || action === 'bind' && selected.target !== 'instance') {
+          fail('SETTINGS_INVALID', '发布/撤回属于Bot类，版本绑定属于空间实例。');
+        }
+        const baseBound = guardedContext(actor, destination, write ? 'write' : 'read', ctx);
+        const bound = Object.freeze({ ...baseBound, assertAuthorized() {
+          baseBound.assertAuthorized();
+          if (publish && !current(actor).primary) fail('SETTINGS_SCOPE_DENIED', '只有当前主脑可以发布或撤回类共享资产。');
+        } });
+        bound.assertAuthorized();
+        const request = { botId: selected.botId };
+        const offset = value.offset === undefined ? 0 : revision(value.offset);
+        const size = value.limit === undefined ? (value.entryId ? 2000 : 5) : revision(value.limit);
+        if (size < 1 || size > (value.entryId ? 2000 : 5)) fail('SETTINGS_INVALID', '共享资料分页无效。');
+        const catalog = await adapter('getClassAssets')(request, bound); bound.assertAuthorized();
+        if (action === 'catalog') {
+          const binding = selected.target === 'instance' ? await adapter('readInstance')(cleanTarget(selected), bound) : null;
+          bound.assertAuthorized();
+          return { botId: selected.botId, revision: catalog.revision, latestVersion: catalog.latestVersion,
+            releases: catalog.releases.slice(offset, offset + size), total: catalog.releases.length,
+            nextOffset: offset + size < catalog.releases.length ? offset + size : null,
+            ...(binding ? { binding: { ...binding.sharedAssets, instanceRevision: binding.revision } } : {}) };
+        }
+        if (action === 'read') {
+          const binding = value.version === undefined && selected.target === 'instance' ? await adapter('readInstance')(cleanTarget(selected), bound) : null;
+          const version = revision(value.version === undefined ? binding?.sharedAssets?.version || 0 : value.version);
+          const release = await adapter('readClassAssets')({ ...request, version }, bound); bound.assertAuthorized();
+          if (!release) return { botId: selected.botId, version: 0, knowledge: [], skills: [] };
+          const kind = value.kind || 'knowledge';
+          if (!['knowledge', 'skills'].includes(kind)) fail('SETTINGS_INVALID', '共享资料类型无效。');
+          const items = release[kind];
+          if (value.entryId !== undefined) {
+            const entry = items.find(item => item.id === id(value.entryId));
+            if (!entry) fail('SETTINGS_NOT_FOUND', '没有这条共享资料。');
+            const content = kind === 'knowledge' ? entry.text : entry.desc;
+            return { botId: selected.botId, version, digest: release.digest, kind, id: entry.id,
+              name: entry.title || entry.name, content: content.slice(offset, offset + size), totalChars: content.length,
+              nextOffset: offset + size < content.length ? offset + size : null };
+          }
+          return { botId: selected.botId, version, digest: release.digest, kind, total: items.length,
+            items: items.slice(offset, offset + size).map(item => ({ id: item.id, name: item.title || item.name })),
+            nextOffset: offset + size < items.length ? offset + size : null };
+        }
+        const expectedRevision = revision(value.expectedRevision);
+        let args, method;
+        if (publish) {
+          if (catalog.revision !== expectedRevision) fail('STALE_REVISION', '类共享目录已更新，请重新读取。');
+          args = { ...request, expectedRevision };
+          if (action === 'publish') Object.assign(args, normalizeClassAssets({ knowledge: value.knowledge, skills: value.skills }));
+          else args.version = revision(value.version);
+          await approval(actor, selected, 'shared.' + action, action === 'publish'
+            ? { knowledge: args.knowledge, skills: args.skills, audience: '引用此Bot类版本的当前及未来空间实例', contentSha256: digest({ knowledge: args.knowledge, skills: args.skills }) }
+            : { version: args.version, audience: '所有仍引用该版本的实例将停止使用；不会自动回退' }, ctx);
+          method = action === 'publish' ? 'publishClassAssets' : 'withdrawClassAssets';
+        } else {
+          args = { ...cleanTarget(selected), expectedRevision, version: revision(value.version), disabledSkillIds: value.disabledSkillIds || [] };
+          const before = await adapter('readInstance')(cleanTarget(selected), bound); bound.assertAuthorized();
+          if (before.revision !== expectedRevision) fail('STALE_REVISION', '实例已更新，请重新读取后选择共享版本。');
+          const release = await adapter('readClassAssets')({ botId: selected.botId, version: args.version }, bound); bound.assertAuthorized();
+          if (args.version > 0 && args.version !== (before.sharedAssets?.version || 0)) {
+            await approval(actor, selected, 'shared.bind', { previousVersion: before.sharedAssets?.version || 0,
+              version: args.version, knowledgeCount: release.knowledge.length, skillCount: release.skills.length,
+              audience: '仅更新本实例的共享引用；保留私人设置、文件、记忆与补充技能' }, ctx, false);
+          }
+          method = 'bindClassAssets';
+        }
+        await audit(actor, selected, 'shared.' + action, 'intent', { expectedRevision, ...(args.version === undefined ? {} : { version: args.version }) });
+        bound.assertAuthorized();
+        let result;
+        try { result = await adapter(method)(args, bound); }
+        catch (error) {
+          if (error.committed !== true) throw error;
+          result = { committed: true, readbackRequired: true, commitState: error.commitState };
+        }
+        let revoked = false, auditWarning = false;
+        try { bound.assertAuthorized(); } catch (_) { revoked = true; }
+        try { await audit(actor, selected, 'shared.' + action, 'committed', { version: result?.version ?? args.version }); } catch (_) { auditWarning = true; }
+        return { ok: true, committed: true, ...cleanTarget(selected),
+          ...(Number.isSafeInteger(result?.revision) ? { revision: result.revision } : {}),
+          ...(Number.isSafeInteger(result?.version) ? { version: result.version } : args.version === undefined ? {} : { version: args.version }),
+          ...(revoked ? { accessRevoked: true, readbackRequired: true } : {}), ...(result?.readbackRequired ? { readbackRequired: true } : {}),
+          ...(auditWarning ? { auditWarning: true } : {}) };
+      },
+      async settingsFiles(input, ctx = {}) {
+        object(input, ['action', 'name', 'content', 'expectedRevision', 'offset', 'limit'], ['action']);
+        const value = boundedData(input), write = ['write', 'remove'].includes(value.action);
+        if (!['list', 'read', 'write', 'remove'].includes(value.action)) fail('SETTINGS_INVALID', '不支持的实例文件操作。');
+        if (actor.spaceId === null || actor.mode !== 'private') fail('SETTINGS_SCOPE_DENIED', '实例文件仅可在本空间自己的私聊访问，管理配置不授予读取成员私有文件的权限。');
+        const selected = target(actor, { target: 'instance' }, write ? 'write' : 'read');
+        const bound = guardedContext(actor, { target: 'instance' }, write ? 'write' : 'read', ctx);
+        if (value.action !== 'list' && (typeof value.name !== 'string' || !value.name || value.name.length > 120)) fail('SETTINGS_INVALID', '请提供有效文件名。');
+        if (write) revision(value.expectedRevision);
+        if (value.action === 'write' && typeof value.content !== 'string') fail('SETTINGS_INVALID', '请提供UTF8文本内容。');
+        if (write) await audit(actor, selected, 'instance-files.' + value.action, 'intent', { name: value.name, expectedRevision: value.expectedRevision });
+        bound.assertAuthorized();
+        let result;
+        try { result = await adapter('instanceFiles')({ action: value.action, botId: actor.botId, spaceId: actor.spaceId,
+          ...Object.fromEntries(['name', 'content', 'expectedRevision'].filter(key => Object.hasOwn(value, key)).map(key => [key, value[key]])) }, bound); }
+        catch (error) {
+          if (!write || error.committed !== true) throw error;
+          result = { committed: true, readbackRequired: true };
+        }
+        let revoked = false; try { bound.assertAuthorized(); } catch (_) { revoked = true; }
+        if (write) {
+          let auditWarning = false; try { await audit(actor, selected, 'instance-files.' + value.action, 'committed', { name: value.name }); } catch (_) { auditWarning = true; }
+          return { ok: true, committed: true, ...(revoked ? { readbackRequired: true, accessRevoked: true } : {}),
+            ...(auditWarning ? { auditWarning: true } : {}), ...(!revoked ? publicData(Object.fromEntries(
+              ['name', 'revision', 'bytes', 'sha256', 'removed', 'readbackRequired'].filter(key => Object.hasOwn(result, key)).map(key => [key, result[key]]))) : {}) };
+        }
+        if (revoked) fail('SETTINGS_SCOPE_DENIED', '读取期间实例文件权限已变化。');
+        const offset = value.offset === undefined ? 0 : revision(value.offset), size = value.limit === undefined ? (value.action === 'read' ? 2000 : 5) : revision(value.limit);
+        if (size < 1 || size > (value.action === 'read' ? 2000 : 5)) fail('SETTINGS_INVALID', '文件分页无效。');
+        if (value.action === 'read') return { name: result.name, revision: result.revision, bytes: result.bytes, sha256: result.sha256,
+          content: result.content.slice(offset, offset + size), totalChars: result.content.length,
+          nextOffset: offset + size < result.content.length ? offset + size : null };
+        const rows = [...result.files.map(file => ({ ...file, deleted: false })), ...(result.tombstones || []).map(file => ({ ...file, deleted: true }))];
+        return { revision: result.revision, files: publicData(rows.slice(offset, offset + size)), total: rows.length,
+          nextOffset: offset + size < rows.length ? offset + size : null };
       },
       async settingsAction(input, ctx = {}) {
         object(input, ['actionId', 'args'], ['actionId']);

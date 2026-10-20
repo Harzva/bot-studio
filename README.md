@@ -14,6 +14,8 @@ OpenBot 是一个在本机运行的常驻 Bot 应用：**对话交办 → 授权
 
 此前 0.10.2 已接通[组织工作空间](docs/org-workspaces-desktop.md)：从「设置 → 数据与同步 → 工作空间」打开，每空间群聊与 Bot 私聊分开，支持四种范围的显式记忆管理。本入口仅运行本机 API Bot 的无工具文字会话；CLI、工作空间绑定 Bot、Computer Use、节点会话、自动派单/学习和完整组织迁移仍未接通。实际包与默认资料保留验收见[0.10.2回执](docs/org-workspaces-verification.json)。
 
+[Bot 类共享资料与实例私有资产](docs/bot-shared-assets.md)说明显式知识/技能版本、实例固定引用、查看差异后确认升级，以及独立的私人设置、记忆和文本文件；Agent 配置管理与文件访问分别授权。该能力沿用本地拥有者服务，不代表官方账号或云同步已经上线。
+
 此前 0.10.3 补齐离线配置导入的组织身份检查：预览及提交前均核验主 Bot 与空间成员，保留主 Bot 的合法导入继续可用。迁移限制见[Meta Profile说明](docs/meta-profile.md)，实际包与安装见[补丁回执](docs/org-profile-closeout-verification.json)。
 
 0.10.4 已将[智能体工作空间](docs/agent-workspace.md)的接入、额度查询和草稿优化，以及 Kimi 文本输出修复合入当前主线。在侧栏底部打开「智能体工作空间」，可为已安装的本机智能体一键创建固定绑定的 Bot；Codex 支持官方只读模型、逐模型思考强度与额度查询，其他未适配项显示未知。真实包、真实 CLI 与安装闭环见[集成交付](docs/agent-workspace-integrated.md)。

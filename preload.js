@@ -61,6 +61,8 @@ contextBridge.exposeInMainWorld('grokbot', {
   orgWorkspaceStop: (input) => ipcRenderer.invoke('org-workspaces:stop', input),
   orgWorkspaceMemory: (input) => ipcRenderer.invoke('org-workspaces:memory', input),
   orgWorkspaceProfile: (input) => ipcRenderer.invoke('org-workspaces:profile', input),
+  orgWorkspaceAssets: (input) => ipcRenderer.invoke('org-workspaces:assets', input),
+  orgWorkspaceFiles: (input) => ipcRenderer.invoke('org-workspaces:files', input),
   orgWorkspaceProfileSave: (input) => ipcRenderer.invoke('org-workspaces:profile-save', input),
   orgWorkspaceProfileExport: (input) => ipcRenderer.invoke('org-workspaces:profile-export', input),
   orgWorkspaceProfileImport: (input) => ipcRenderer.invoke('org-workspaces:profile-import', input),

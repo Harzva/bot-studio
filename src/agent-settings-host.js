@@ -119,6 +119,34 @@ function createAgentSettingsHost({ home, getState, commitState, getOrganization 
         const service = await workspace(ctx); await beforeCommit(ctx); ready(ctx); validateConnections(args.patch);
         return service.saveInstance(pick(args, ['spaceId', 'botId', 'expectedRevision', 'patch']), { runId: ctx.runId });
       },
+      async getClassAssets(args, ctx) {
+        const service = await workspace(ctx), result = service.classAssetCatalog(pick(args, ['botId'])); ready(ctx); return result;
+      },
+      async readClassAssets(args, ctx) {
+        const service = await workspace(ctx), result = service.classAssetRelease(pick(args, ['botId', 'version'])); ready(ctx); return result;
+      },
+      async publishClassAssets(args, ctx) {
+        const service = await workspace(ctx); await beforeCommit(ctx); ready(ctx);
+        return service.publishClassAssets(pick(args, ['botId', 'expectedRevision', 'knowledge', 'skills']));
+      },
+      async withdrawClassAssets(args, ctx) {
+        const service = await workspace(ctx); await beforeCommit(ctx); ready(ctx);
+        return service.withdrawClassAssets(pick(args, ['botId', 'expectedRevision', 'version']), { runId: ctx.runId });
+      },
+      async bindClassAssets(args, ctx) {
+        const service = await workspace(ctx); await beforeCommit(ctx); ready(ctx);
+        return service.bindClassAssets(pick(args, ['spaceId', 'botId', 'expectedRevision', 'version', 'disabledSkillIds']), { runId: ctx.runId });
+      },
+      async instanceFiles(args, ctx) {
+        const service = await workspace(ctx);
+        if (['write', 'remove'].includes(args.action)) await beforeCommit(ctx);
+        ready(ctx);
+        const result = service.instanceFiles(pick(args, ['spaceId', 'botId', 'action', 'name', 'content', 'expectedRevision']), { runId: ctx.runId });
+        // A mutation may intentionally end the old-config turn. Its durable
+        // receipt is returned rather than repeating authorization as a write.
+        if (!['write', 'remove'].includes(args.action)) ready(ctx);
+        return result;
+      },
       async readWorkspace(args, ctx) { const service = await workspace(ctx), result = service.profile({ spaceId: args.spaceId }); ready(ctx); return result; },
       async updateWorkspace(args, ctx) {
         const service = await workspace(ctx);

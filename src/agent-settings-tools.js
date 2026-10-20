@@ -3,7 +3,7 @@
 // These are host-authorized configuration operations, not generic IPC or
 // filesystem access. The dependency is bound to the actual executing actor.
 const SETTINGS_TOOL_NAMES = Object.freeze(['settings_describe', 'settings_read', 'settings_update',
-  'settings_import', 'settings_plugins', 'settings_memory', 'settings_action']);
+  'settings_import', 'settings_plugins', 'settings_memory', 'settings_shared', 'settings_files', 'settings_action']);
 const target = { type: 'string', enum: ['class', 'instance', 'workspace', 'preferences'] };
 const text = { type: 'string', maxLength: 200 };
 const revision = { type: 'integer', minimum: 0 };
@@ -46,6 +46,17 @@ function createSettingsTools({ RISK, failure }) {
       '只读取或写入当前Bot在本空间的私有记忆。不同空间记忆隔离；组长的配置权限不包含读取成员私有记忆；群聊不读取私有实例记忆。',
       { action: { type: 'string', enum: ['read', 'write'] }, query: { type: 'string', maxLength: 1024 }, limit: { type: 'integer', minimum: 1, maximum: 100 },
         text: { type: 'string', maxLength: 8000 }, id: text, expectedVersion: revision }, ['action'], 'settingsMemory'),
+    definition('settings_shared', '管理类共享知识与技能版本',
+      'catalog分页列共享版本；read指定version及kind查询条目目录，配entryId和offset分段读正文。publish/withdraw属于class，仅主脑且需用户批准，不会自动升级旧实例。bind属于instance，须该实例expectedRevision及明确version，改用非零版本另需用户确认，0取消引用，disabledSkillIds停用共享技能；保留实例私人设置/记忆/文件与补充技能。',
+      { ...destination, action: { type: 'string', enum: ['catalog', 'read', 'publish', 'withdraw', 'bind'] },
+        version: revision, expectedRevision: revision, knowledge: { type: 'array', maxItems: 32 }, skills: { type: 'array', maxItems: 32 },
+        disabledSkillIds: { type: 'array', maxItems: 32, items: text }, kind: { type: 'string', enum: ['knowledge', 'skills'] },
+        entryId: text, offset: revision, limit: { type: 'integer', minimum: 1, maximum: 2000 } }, ['action'], 'settingsShared'),
+    definition('settings_files', '管理本实例工作文件',
+      '只在当前空间自己的私聊中管理UTF8文本工作文件，群聊和其他实例无权访问。list分页含删除墓碑版本；read按offset分段。write创建用expectedRevision=0，修改/删除使用读到的文件版本；已删除同名重建用墓碑版本。文件不进入Bot类、另一空间或自动共享，不执行内容。',
+      { action: { type: 'string', enum: ['list', 'read', 'write', 'remove'] }, name: { type: 'string', maxLength: 120 },
+        content: { type: 'string', maxLength: 262144 }, expectedRevision: revision, offset: revision,
+        limit: { type: 'integer', minimum: 1, maximum: 2000 } }, ['action'], 'settingsFiles'),
     definition('settings_action', '调用其他设置能力',
       '调用settings_describe列出的明确actionId。覆盖连接、执行器、偏好和组织设置等；不是任意IPC。凭据、宿主、授权和删除操作保留宿主批准及既有完整性限制。',
       { actionId: text, args: { type: 'object' } }, ['actionId'], 'settingsAction')

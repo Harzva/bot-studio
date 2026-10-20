@@ -2233,7 +2233,8 @@ function registerIpc() {
   });
 
   for (const [channel, method] of Object.entries({
-    'org-workspaces:profile': 'profile', 'org-workspaces:profile-save': 'saveProfile'
+    'org-workspaces:profile': 'profile', 'org-workspaces:profile-save': 'saveProfile',
+    'org-workspaces:assets': 'sharedAssets', 'org-workspaces:files': 'instanceFiles'
   })) handle(channel, async (_event, input) => {
     try {
       const service = await getOrgWorkspaceService();
@@ -2242,7 +2243,10 @@ function registerIpc() {
     } catch (error) {
       // Electron serializes thrown errors without custom codes. Preserve the
       // revision-conflict code so the editor offers explicit recovery.
-      return { ok: false, code: error.code || 'WORKSPACE_PROFILE_FAILED', message: error.message };
+      return { ok: error.committed === true, code: error.code || 'WORKSPACE_PROFILE_FAILED', message: error.message,
+        ...(error.committed === undefined ? {} : { committed: error.committed }),
+        ...(error.readbackRequired ? { readbackRequired: true } : {}), ...(error.commitUncertain ? { commitUncertain: true } : {}),
+        ...(error.commitState ? { commitState: error.commitState } : {}) };
     }
   });
 

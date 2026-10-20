@@ -218,7 +218,9 @@ test('the actual delegated browser options neither advertise nor bind settings o
 
 test('all settings definitions are static first-party tools and advertise no actor, role, approval or host context fields', () => {
   const tools = SETTINGS_TOOL_NAMES.map(name => TOOLS.find(tool => tool.name === name));
-  assert.equal(tools.length, 7);
+  assert.equal(tools.length, 9);
+  assert(tools.some(tool => tool.name === 'settings_shared'));
+  assert(tools.some(tool => tool.name === 'settings_files'));
   for (const tool of tools) {
     assert(tool);
     assert.equal(tool.delegatedSettings, true);

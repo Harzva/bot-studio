@@ -68,6 +68,17 @@ function skills(value) {
   if (Buffer.byteLength(JSON.stringify(result)) > LIMITS.skillBytes) invalid('Bot 技能说明总量超过 64 KiB 上限。');
   return result;
 }
+function normalizeSharedAssets(value) {
+  const raw = dataObject(value, ['version', 'disabledSkillIds']);
+  const version = revision(raw.version), seen = new Set();
+  const disabledSkillIds = denseArray(raw.disabledSkillIds, LIMITS.skills, '停用共享技能').map(value => {
+    const skillId = id(value);
+    if (seen.has(skillId)) invalid('停用共享技能不能重复。');
+    seen.add(skillId); return skillId;
+  });
+  if (!version && disabledSkillIds.length) invalid('未引用共享版本时不能停用共享技能。');
+  return { version, disabledSkillIds };
+}
 function projectSkills(value) {
   const projected = denseArray(value, LIMITS.skills, 'Bot 技能').map(item => {
     if (!item || Object.getPrototypeOf(item) !== Object.prototype) invalid('Bot 技能必须是普通数据。');
@@ -177,7 +188,8 @@ function normalizeDocument(input) {
   if (data.schema !== SCHEMA) invalid('不支持这个 Bot 实例存储版本。');
   const documentRevision = revision(data.revision), pairs = new Set(), instances = new Set();
   const records = denseArray(data.records, LIMITS.instances, 'Bot 实例记录').map(value => {
-    const raw = dataObject(value, ['instanceId', 'spaceId', 'botId', 'revision', 'profile', 'execution']);
+    const raw = dataObject(value, ['instanceId', 'spaceId', 'botId', 'revision', 'profile', 'execution', 'sharedAssets'],
+      ['instanceId', 'spaceId', 'botId', 'revision', 'profile', 'execution']);
     if (typeof raw.instanceId !== 'string' || !/^instance_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(raw.instanceId)) {
       invalid('Bot 实例身份无效。');
     }
@@ -187,7 +199,8 @@ function normalizeDocument(input) {
     const recordRevision = revision(raw.revision, 1);
     if (recordRevision > documentRevision) invalid('Bot 实例版本关系无效。');
     return { instanceId: raw.instanceId, spaceId, botId, revision: recordRevision,
-      profile: normalizeBotSettings(raw.profile), execution: normalizeExecution(raw.execution) };
+      profile: normalizeBotSettings(raw.profile), execution: normalizeExecution(raw.execution),
+      sharedAssets: normalizeSharedAssets(Object.hasOwn(raw, 'sharedAssets') ? raw.sharedAssets : { version: 0, disabledSkillIds: [] }) };
   });
   if ((records.length === 0) !== (documentRevision === 0)) invalid('Bot 实例存储版本关系无效。');
   return { schema: SCHEMA, revision: documentRevision, records };
@@ -213,8 +226,8 @@ function privateDirectory(home) {
   return stat;
 }
 
-function openWorkspaceBotInstances({ home, assertOpen = () => {}, persist = writeJson } = {}) {
-  if (typeof home !== 'string' || !path.isAbsolute(home) || home.includes('\0') || typeof persist !== 'function' || typeof assertOpen !== 'function') {
+function openWorkspaceBotInstances({ home, assertOpen = () => {}, persist = writeJson, getClassAssetsVersion = () => 0 } = {}) {
+  if (typeof home !== 'string' || !path.isAbsolute(home) || home.includes('\0') || typeof persist !== 'function' || typeof assertOpen !== 'function' || typeof getClassAssetsVersion !== 'function') {
     invalid('需要明确的 Bot 实例资料目录和宿主存储接口。');
   }
   const directory = privateDirectory(home), file = path.join(home, FILE_NAME);
@@ -274,7 +287,8 @@ function openWorkspaceBotInstances({ home, assertOpen = () => {}, persist = writ
     const descriptor = bot && Object.getOwnPropertyDescriptor(bot, 'id');
     if (!descriptor || !Object.hasOwn(descriptor, 'value') || descriptor.value !== botId) invalid('Bot 类身份与空间成员不一致。');
     return { instanceId: 'instance_' + crypto.randomUUID(), spaceId, botId, revision: 1,
-      profile: snapshotBotSettings(bot), execution: snapshotExecution(bot) };
+      profile: snapshotBotSettings(bot), execution: snapshotExecution(bot),
+      sharedAssets: normalizeSharedAssets({ version: getClassAssetsVersion(botId), disabledSkillIds: [] }) };
   }
   function ensure(input) {
     ready(); const data = dataObject(input, ['spaceId', 'botId', 'bot']), spaceId = id(data.spaceId), botId = id(data.botId);
@@ -324,10 +338,22 @@ function openWorkspaceBotInstances({ home, assertOpen = () => {}, persist = writ
     commit(state.records.map(item => item === current ? record : item));
     return clone(record);
   }
-  return Object.freeze({ get, ensure, reconcile, save,
+  function bindSharedAssets(input) {
+    ready(); const data = dataObject(input, ['spaceId', 'botId', 'expectedRevision', 'version', 'disabledSkillIds']);
+    const spaceId = id(data.spaceId), botId = id(data.botId), expectedRevision = revision(data.expectedRevision);
+    const current = state.records.find(item => item.spaceId === spaceId && item.botId === botId);
+    if (!current) fail('WORKSPACE_INSTANCE_NOT_FOUND', '这个空间的 Bot 实例尚未创建。');
+    if (current.revision !== expectedRevision) fail('STALE_REVISION', 'Bot 实例已更新，请重新读取后绑定。');
+    if (current.revision === Number.MAX_SAFE_INTEGER) invalid('Bot 实例版本已达上限。');
+    const sharedAssets = normalizeSharedAssets({ version: data.version, disabledSkillIds: data.disabledSkillIds });
+    const record = { ...current, revision: current.revision + 1, sharedAssets };
+    commit(state.records.map(item => item === current ? record : item));
+    return clone(record);
+  }
+  return Object.freeze({ get, ensure, reconcile, save, bindSharedAssets,
     list() { ready(); return clone(state.records); }, snapshot() { ready(); return clone(state); },
     get revision() { ready(); return state.revision; } });
 }
 
 module.exports = { SCHEMA, FILE_NAME, LIMITS, PROFILE_FIELDS, normalizeBotSettings, snapshotBotSettings,
-  normalizeExecution, snapshotExecution, normalizeDocument, openWorkspaceBotInstances };
+  normalizeExecution, snapshotExecution, normalizeSharedAssets, normalizeDocument, openWorkspaceBotInstances };

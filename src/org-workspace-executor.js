@@ -35,7 +35,7 @@ function validateScope(scope, botId) {
 function botIdentity(bot) {
   return [bot.id, bot.name, bot.persona, bot.providerId, bot.model, bot.temperature, bot.harness,
     bot.agent, bot.workspaceBinding, bot.executionLocation, bot.nodeHostId, bot.toolsEnabled, bot.containerEnabled,
-    bot.workspaceInstanceId, bot.workspaceInstanceRevision, bot.role, bot.style];
+    bot.workspaceInstanceId, bot.workspaceInstanceRevision, bot.sharedAssetsStamp, bot.role, bot.style];
 }
 
 function unsupportedReason(bot) {
