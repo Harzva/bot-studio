@@ -39,6 +39,7 @@ const { contractForMessage, contractForDispatch } = require('./src/action-contra
 const { checkActionCompletion } = require('./src/action-completion');
 const { AgentHealth, completeHealthProbe } = require('./src/agent-health');
 const { DesktopTools, normalizePrimary } = require('./src/desktop-tools');
+const { normalizeHiddenBotIds } = require('./src/bot-scope');
 const { DesktopCompanion, companionView } = require('./src/companion-window');
 const organization = require('./src/organization');
 const botDirectoryContext = require('./src/bot-directory-context');
@@ -542,6 +543,8 @@ function saveRendererState(incoming) {
   // Role changes use the existing explicit main-process action.
   if (state.bots.some(b => b.id === currentState.primaryBotId)) state.primaryBotId = currentState.primaryBotId;
   normalizePrimary(state);
+  state.hiddenBotIds = normalizeHiddenBotIds({ ...state,
+    hiddenBotIds: Object.hasOwn(incoming, 'hiddenBotIds') ? incoming.hiddenBotIds : currentState.hiddenBotIds });
   const result = store.save(state);
   if (result.ok) {
     // The transaction is committed. Notification/setup trouble must not turn

@@ -32,6 +32,20 @@
   function mode(input) {
     return ['all', 'jarvis', 'space'].includes(input.botMode) ? input.botMode : input.orgMinimal === true ? 'jarvis' : 'all';
   }
+  // A display collection only: do not remove these Bots from execution or
+  // organization projections. The effective primary always stays reachable.
+  function normalizeHiddenBotIds(input) {
+    input = input || {};
+    var bots = Array.isArray(input.bots) ? input.bots.filter(function(bot) { return bot && typeof bot.id === 'string'; }) : [];
+    var ids = new Set(bots.map(function(bot) { return bot.id; }));
+    var primary = ids.has(input.primaryBotId) ? input.primaryBotId : bots[0] && bots[0].id;
+    var result = [], seen = new Set();
+    (Array.isArray(input.hiddenBotIds) ? input.hiddenBotIds.slice(0, 500) : []).forEach(function(botId) {
+      if (typeof botId !== 'string' || botId === primary || !ids.has(botId) || seen.has(botId)) return;
+      seen.add(botId); result.push(botId);
+    });
+    return result;
+  }
   function spaces(organization) {
     var source = organization && (organization.organization || organization);
     return source && Array.isArray(source.spaces) ? source.spaces : [];
@@ -58,5 +72,5 @@
     return { mode: selectedMode, space: space, visibleBotIds: ids, activeBotId: active };
   }
   return Object.freeze({ TYPES: TYPES, MAX_TAGS: MAX_TAGS, MAX_LABEL: MAX_LABEL, normalizeTags: normalizeTags,
-    validTags: validTags, mode: mode, tagsForBot: tagsForBot, project: project });
+    validTags: validTags, mode: mode, normalizeHiddenBotIds: normalizeHiddenBotIds, tagsForBot: tagsForBot, project: project });
 });

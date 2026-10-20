@@ -36,6 +36,38 @@ const frozen = value => {
   return value;
 };
 
+test('optional hidden collection migrates mapped Bot IDs while preserving receiver preferences and old v1 imports', () => {
+  const source = state({ bots: [bot(), bot({ id: 'worker', name: 'Worker' })], hiddenBotIds: ['worker', 'brain', 'missing', 'worker'] });
+  const profile = exported(source);
+  assert.deepEqual(profile.preferences.hiddenBotIds, ['worker']);
+  assert.equal(validateProfile(profile).ok, true);
+  const receiver = state({ hiddenBotIds: ['worker'], bots: [bot(), bot({ id: 'worker', name: 'Existing worker' })] });
+  const before = copy(receiver);
+  const imported = planImport(profile, receiver, config());
+  assert.equal(imported.ok, true);
+  assert.notEqual(imported.report.botIdMap.worker, 'worker');
+  assert.deepEqual(imported.state.hiddenBotIds, ['worker', imported.report.botIdMap.worker]);
+  assert.deepEqual(imported.state.bots.slice(0, 2), receiver.bots);
+  assert.deepEqual(receiver, before);
+  const optOut = planImport(profile, receiver, config(), { applyPreferences: false });
+  assert.equal(optOut.ok, true); assert.deepEqual(optOut.state.hiddenBotIds, ['worker']);
+  const oldV1 = copy(profile); delete oldV1.preferences.hiddenBotIds;
+  assert.equal(validateProfile(oldV1).ok, true);
+  const legacy = planImport(oldV1, receiver, config());
+  assert.equal(legacy.ok, true); assert.deepEqual(legacy.state.hiddenBotIds, ['worker']);
+  assert.equal(Object.hasOwn(exported().preferences, 'hiddenBotIds'), false, 'no-hidden exports preserve the old v1 preference shape');
+});
+
+test('hidden collection rejects malformed, unknown, duplicate and primary references before import', () => {
+  const profile = exported(state({ bots: [bot(), bot({ id: 'worker', name: 'Worker' })] }));
+  const sparse = new Array(1), extra = ['worker']; extra.unexpected = 'worker';
+  for (const bad of [null, 'worker', ['missing'], ['brain'], ['worker', 'worker'], sparse, extra, Array(501).fill('worker'), ['__proto__']]) {
+    const invalid = copy(profile); invalid.preferences.hiddenBotIds = bad;
+    assert.equal(validateProfile(invalid).ok, false);
+    assert.equal(planImport(invalid, empty(), {}).ok, false);
+  }
+});
+
 test('blank Harness bindings resolve the exporting host default explicitly', () => {
   const source = state({ bots: [bot({ harness: '' })] });
   assert.equal(exported(source).bots[0].harness, 'dsh');

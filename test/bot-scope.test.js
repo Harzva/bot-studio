@@ -14,6 +14,37 @@ const organization = { spaces: [
   { id: 'audit', name: '评审', leaderBotId: 'reviewer', memberBotIds: ['reviewer'] }
 ] };
 
+test('hidden Bot preference keeps the primary visible without changing identity or scoped execution projections', () => {
+  const input = { bots, primaryBotId: 'brain', activeId: 'reviewer', botMode: 'space', activeSpaceId: 'design', organization,
+    hiddenBotIds: ['reviewer', 'brain', 'missing', 'reviewer', null, 'designer'] };
+  const before = JSON.stringify(input);
+  assert.deepEqual(scope.normalizeHiddenBotIds(input), ['reviewer', 'designer']);
+  assert.deepEqual(scope.project(input), scope.project({ ...input, hiddenBotIds: [] }));
+  assert.equal(scope.project(input).activeBotId, 'reviewer', 'hiding cannot move a scoped conversation or remove its execution identity');
+  assert.deepEqual(scope.normalizeHiddenBotIds({ ...input, primaryBotId: 'reviewer' }), ['brain', 'designer']);
+  assert.deepEqual(scope.normalizeHiddenBotIds({ ...input, primaryBotId: 'missing' }), ['reviewer', 'designer']);
+  assert.deepEqual(scope.normalizeHiddenBotIds({ bots, hiddenBotIds: 'reviewer' }), []);
+  assert.equal(JSON.stringify(input), before);
+});
+
+test('hidden display collection survives Store restart without changing Bot data and excludes a newly promoted primary', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-hidden-store-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const store = new Store(dir);
+  const state = { bots: [{ id: 'brain', messages: [], memory: { profile: 'brain memory' } },
+    { id: 'designer', toolsEnabled: true, containerEnabled: false, messages: [{ id: 'task_done', kind: 'task', taskId: 'done', taskResultSaved: true }],
+      memory: { profile: 'design memory' } }], primaryBotId: 'brain', activeId: 'designer', hiddenBotIds: ['designer', 'unknown', 'designer', 'brain'] };
+  assert.equal(store.save(state).ok, true);
+  const restored = new Store(dir).load();
+  assert.deepEqual(restored.hiddenBotIds, ['designer']);
+  assert.deepEqual(restored.bots, state.bots);
+  assert.equal(restored.activeId, 'designer');
+  assert.equal(fs.existsSync(store.spacesDir), false, 'saving a display preference does not allocate execution or file spaces');
+  restored.primaryBotId = 'designer';
+  assert.equal(store.save(restored).ok, true);
+  assert.deepEqual(store.load().hiddenBotIds, []);
+});
+
 test('space mode projects actual membership, shares identity across spaces and selects the leader', () => {
   const input = { bots, primaryBotId: 'brain', botMode: 'space', organization, activeSpaceId: 'design', activeId: 'brain' };
   const design = scope.project(input);

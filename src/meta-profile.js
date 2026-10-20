@@ -1,5 +1,5 @@
 'use strict';
-const { validTags, mode: botMode } = require('./bot-scope');
+const { validTags, mode: botMode, normalizeHiddenBotIds } = require('./bot-scope');
 
 // Configuration migration is deliberately separate from the legacy Fleet
 // archive: no history, learned memory, file descriptors or execution authority.
@@ -61,11 +61,17 @@ function skills(value, cap) {
   array(value, cap, '技能'); value.forEach(skill); unique(value.map(item => item.id), '技能');
 }
 function preferences(value) {
-  object(value, Object.keys(PREF_DEFAULTS), '显示偏好');
+  object(value, [...Object.keys(PREF_DEFAULTS), 'hiddenBotIds'], '显示偏好');
   for (const key of Object.keys(PREF_DEFAULTS)) {
     if (PREF_ENUMS[key]) {
       if (!PREF_ENUMS[key].includes(value[key])) fail('显示偏好无效');
     } else bool(value[key], '显示偏好');
+  }
+  if (own(value, 'hiddenBotIds')) {
+    array(value.hiddenBotIds, MAX_BOTS, '隐藏 Bot');
+    if (Object.keys(value.hiddenBotIds).length !== value.hiddenBotIds.length) fail('隐藏 Bot 列表无效');
+    for (const hiddenId of value.hiddenBotIds) id(hiddenId, 80, '隐藏 Bot');
+    unique(value.hiddenBotIds, '隐藏 Bot');
   }
 }
 function binding(value) {
@@ -135,6 +141,8 @@ function checkProfile(profile) {
   if (profile.activeProfileId !== null && !providers.has(profile.activeProfileId)) fail('默认 API 配置缺失');
   if (profile.primaryBotId !== null && !profile.bots.some(value => value.id === profile.primaryBotId)) fail('主 Bot 身份无效');
   preferences(profile.preferences);
+  if (profile.preferences.hiddenBotIds && profile.preferences.hiddenBotIds.some(hiddenId =>
+    hiddenId === profile.primaryBotId || !profile.bots.some(value => value.id === hiddenId))) fail('隐藏 Bot 引用无效');
   object(profile.shared, ['skills'], '共享配置'); skills(profile.shared.skills, MAX_SHARED_SKILLS);
 }
 
@@ -156,6 +164,8 @@ function sourcePreferences(state) {
   const result = {};
   for (const [key, fallback] of Object.entries(PREF_DEFAULTS)) result[key] = own(state, key) ? state[key] : fallback;
   result.orgMinimal = botMode(state) === 'jarvis';
+  const hiddenBotIds = normalizeHiddenBotIds(state);
+  if (hiddenBotIds.length) result.hiddenBotIds = hiddenBotIds;
   preferences(result); return result;
 }
 function uniqueId(base, taken, cap) {
@@ -261,6 +271,7 @@ function planImport(profile, currentState, currentConfigData, opts = {}) {
     localProfiles.forEach(value => { object(value, null, '本机 API 配置'); id(value.id, 64, '本机 API 配置'); });
     unique(localProfiles.map(value => value.id), '本机 API 配置');
     const state = clone(currentState), configData = clone(currentConfigData);
+    const receivingHiddenBotIds = normalizeHiddenBotIds(currentState);
     configData.profiles = clone(localProfiles);
     const botIds = new Set([...state.bots.map(value => value.id), ...reserved]);
     const names = new Set(state.bots.map(value => value.name));
@@ -322,10 +333,14 @@ function planImport(profile, currentState, currentConfigData, opts = {}) {
       fail('请明确选择主 Bot：使用配置中的主 Bot，或先在本机指定主 Bot 后再导入', 'META_PROFILE_PRIMARY_REQUIRED');
     }
     if (opts.applyPreferences !== false) {
-      Object.assign(state, clone(profile.preferences));
+      const importedPreferences = clone(profile.preferences);
+      delete importedPreferences.hiddenBotIds;
+      Object.assign(state, importedPreferences);
       state.botMode = profile.preferences.orgMinimal ? 'jarvis' : 'all';
       state.activeSpaceId = ''; // Organization membership is not part of this portable format.
     }
+    state.hiddenBotIds = normalizeHiddenBotIds({ ...state, hiddenBotIds: receivingHiddenBotIds.concat(
+      opts.applyPreferences !== false ? (profile.preferences.hiddenBotIds || []).map(sourceId => botIdMap[sourceId]) : []) });
     if (!currentState.bots.length && profile.activeProfileId) configData.activeProfileId = providerIdMap[profile.activeProfileId];
     for (const value of report.added) {
       const permissions = effectiveBotPermissions(state, value.id);

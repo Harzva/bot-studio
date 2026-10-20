@@ -52,6 +52,7 @@ class Store {
         activeSpaceId: validBotId(state.activeSpaceId) ? state.activeSpaceId : '',
         orgMinimal: botScope.mode(state) === 'jarvis',
         orgPreviousActiveId: state.bots.some(bot => bot.id === state.orgPreviousActiveId) ? state.orgPreviousActiveId : null,
+        hiddenBotIds: botScope.normalizeHiddenBotIds(state),
         showProgress: state.showProgress !== false,
         showBotInteractions: state.showBotInteractions !== false,
         showToolDetails: state.showToolDetails === true,
