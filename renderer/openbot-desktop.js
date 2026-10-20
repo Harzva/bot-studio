@@ -1,11 +1,12 @@
 'use strict';
 
 (function () {
+  var tr = function (zh, en) { return window.OpenBotI18n ? window.OpenBotI18n.t(zh, en) : zh; };
   var cache = Object.create(null);
   var bindings = Object.create(null);
   var keys = ['Enter','Tab','Escape','Backspace','Ctrl+A','Ctrl+S','Ctrl+O','Ctrl+N','Ctrl+W','Ctrl+L','Ctrl+C','Ctrl+V','Ctrl+X','Ctrl+Z','Alt+Tab','Alt+F4','Delete','Home','End','PageUp','PageDown','Shift+Tab','F2','F5'];
   var apps = ['editor','files','browser'];
-  var appLabels = {editor:'编辑器', files:'文件管理器', browser:'浏览器'};
+  var appLabels = {editor:tr("编辑器", "Editor"), files:tr("文件管理器", "File manager"), browser:tr("浏览器", "Browser")};
   var esc = function (value) { return String(value == null ? '' : value).replace(/[&<>"']/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); };
   var bridge = function () { return window.OpenBotBridge || window.grokbot || null; };
   var stateFor = function (botId, fallback) {
@@ -34,7 +35,7 @@
   var apply = function (st, result) {
     var value = statusValue(result) || {};
     if (value.botId && String(value.botId) !== String(st.botId) || value.screenDriverId && value.screenDriverId !== 'linux-desktop') return false;
-    if (result && result.ok === false) { st.error = result.message || result.reason || '云桌面状态不可用'; return false; }
+    if (result && result.ok === false) { st.error = result.message || result.reason || tr("云桌面状态不可用", "Cloud desktop status is unavailable"); return false; }
     var identityChanged = ['hostId','screenDriverId','screenId'].some(function (key) { return value[key] !== undefined && value[key] !== st[key]; });
     if (!identityChanged && (value.generation !== undefined && value.generation < st.generation ||
         (value.generation === undefined || value.generation === st.generation) && value.inputRevision !== undefined && value.inputRevision < st.inputRevision)) return false;
@@ -54,7 +55,7 @@
   };
   var request = function (st, operation, extra) {
     var api = bridge();
-    if (!api || typeof api.desktopRequest !== 'function') return Promise.reject(new Error('当前版本没有云桌面接口'));
+    if (!api || typeof api.desktopRequest !== 'function') return Promise.reject(new Error(tr("当前版本没有云桌面接口", "This version has no cloud desktop interface")));
     var needsInputRevision = operation === 'input' || operation === 'launch' || operation === 'control' || operation === 'close' || operation === 'files';
     var body = { botId: st.botId, operation: operation, screenDriverId:'linux-desktop' };
     if (operation !== 'status' && operation !== 'permission') Object.assign(body, target(st, needsInputRevision));
@@ -65,7 +66,7 @@
     return api.desktopRequest(Object.assign(body, extra || {}));
   };
   var connectionFailed = function (st, message) {
-    st.error = message || '云桌面连接中断';
+    st.error = message || tr("云桌面连接中断", "Cloud desktop connection interrupted");
     st.shot = null; st.captureAt = 0;
     // Replies issued before this failure cannot become input authority after
     // a later status recovery. Let that recovery request a fresh capture.
@@ -80,8 +81,8 @@
       if (r && r.ok === true && apply(st, r)) {
         st.recoveryNeeded = false;
         if (!st.running) st.pollFailures = 0;
-      } else connectionFailed(st, r && (r.message || r.reason) || st.error || '云桌面状态读取失败');
-    }).catch(function (e) { connectionFailed(st, e.message || '云桌面状态读取失败'); }).then(function () {
+      } else connectionFailed(st, r && (r.message || r.reason) || st.error || tr("云桌面状态读取失败", "Could not read cloud desktop status"));
+    }).catch(function (e) { connectionFailed(st, e.message || tr("云桌面状态读取失败", "Could not read cloud desktop status")); }).then(function () {
       st.statusAt = Date.now(); st.busy = false;
       if (repaint) repaint(); return st;
     });
@@ -96,7 +97,7 @@
       // Keep the frame the user actually clicked while distinguishing a
       // single click from a double click. A repaint would dispose its timer.
       if (token !== st.requestToken || st.pendingClick || st.recoveryNeeded) return;
-      if (!r || r.ok !== true) throw new Error((r && r.message) || '截图失败');
+      if (!r || r.ok !== true) throw new Error((r && r.message) || tr("截图失败", "Screenshot failed"));
       var shot = r.shot && typeof r.shot === 'object' ? r.shot : r;
       var frame = Object.assign({}, shot);
       ['hostId','screenDriverId','screenId','generation','inputRevision'].forEach(function (key) {
@@ -110,7 +111,7 @@
       st.shot = frame; st.captureAt = Date.now(); st.error = ''; st.pollFailures = 0;
     }).catch(function (e) {
       if (token === st.requestToken) {
-        connectionFailed(st, e.message || '截图失败');
+        connectionFailed(st, e.message || tr("截图失败", "Screenshot failed"));
         if (repaint && !st.pendingClick) repaint();
       }
     }).then(function () { if (token === st.requestToken) { st.loading = false; if (repaint && !st.pendingClick) repaint(); } return st; });
@@ -129,30 +130,30 @@
     opts = opts || {}; var b = opts.bot || {}, st = stateFor(b.id, opts.state), remote = b.executionLocation === 'node' || st.remote === true;
     if (!remote) return '';
     var d = st.driver || {}, hasStatus = st.statusAt > 0, blocked = st.blocked === true || d.blocked === true, available = hasStatus ? st.available === true : st.available === true || d.available === true, configured = st.configured === true || d.configured === true, sessionReady = st.running === true && available && !blocked && st.cleanupRequired !== true, ready = sessionReady && !st.recoveryNeeded;
-    var status = st.cleanupRequired === true ? '待重试关闭' : st.recoveryNeeded ? '连接待恢复' : ready ? (st.owner === 'human' ? '人工接管' : 'bot 控制') : available ? '已连接，未启动' : configured ? '待检查' : '节点未提供';
+    var status = st.cleanupRequired === true ? tr('待重试关闭','Close retry needed') : st.recoveryNeeded ? tr('连接待恢复','Connection recovery needed') : ready ? (st.owner === 'human' ? tr('人工接管','Human control') : tr('bot 控制','Bot control')) : available ? tr('已连接，未启动','Connected, not started') : configured ? tr('待检查','Check needed') : tr('节点未提供','Not provided by node');
     var mark = st.recoveryNeeded ? 'error' : ready ? 'ready' : (st.busy || st.loading ? 'loading' : st.error ? 'error' : 'idle');
-    var frame = st.shot && st.shot.dataUrl ? '<img data-ob-desktop-img src="'+esc(st.shot.dataUrl)+'" alt="云端 Linux 桌面截图">' : '<div class="ob-desktop-placeholder"><strong>'+esc(available ? (ready ? '等待桌面截图' : '云桌面尚未启动') : '云端桌面不可用')+'</strong>'+esc(st.error || (available ? '点击“启动桌面”创建独立 Linux 会话。' : (d.reason || '当前节点尚未配置并通过桌面运行时探测。')) )+'</div>';
-    var permission = (available || st.desktopEnabled === true) ? '<button class="btn '+(st.desktopEnabled === true ? '' : 'primary')+'" data-ob-desktop-permission data-enabled="'+(st.desktopEnabled === true ? 'false' : 'true')+'" '+(st.busy || (!available && st.desktopEnabled !== true) ? 'disabled' : '')+'>'+(st.desktopEnabled === true ? '关闭桌面权限' : '开启桌面权限')+'</button>' : '';
-    var controls = available ? '<button class="btn primary" data-ob-desktop-open '+(st.running || st.busy || st.cleanupRequired ? 'disabled':'')+'>启动桌面</button><button class="btn" data-ob-desktop-refresh '+(st.busy ? 'disabled':'')+'>刷新状态</button>'+permission : '<button class="btn" data-ob-desktop-refresh '+(st.busy ? 'disabled':'')+'>重新检查</button>'+permission;
+    var frame = st.shot && st.shot.dataUrl ? '<img data-ob-desktop-img src="'+esc(st.shot.dataUrl)+'" alt="'+esc(tr('云端 Linux 桌面截图','Cloud Linux desktop screenshot'))+'">' : '<div class="ob-desktop-placeholder"><strong>'+esc(available ? (ready ? tr('等待桌面截图','Waiting for a screenshot') : tr('云桌面尚未启动','Cloud desktop is not running')) : tr('云端桌面不可用','Cloud desktop unavailable'))+'</strong>'+esc(st.error || (available ? tr('点击“启动桌面”创建独立 Linux 会话。','Click “Start desktop” to create an isolated Linux session.') : (d.reason || tr('当前节点尚未配置并通过桌面运行时探测。','This node has not configured and passed desktop runtime checks.'))) )+'</div>';
+    var permission = (available || st.desktopEnabled === true) ? '<button class="btn '+(st.desktopEnabled === true ? '' : 'primary')+'" data-ob-desktop-permission data-enabled="'+(st.desktopEnabled === true ? 'false' : 'true')+'" '+(st.busy || (!available && st.desktopEnabled !== true) ? 'disabled' : '')+'>'+esc(st.desktopEnabled === true ? tr('关闭桌面权限','Revoke desktop access') : tr('开启桌面权限','Allow desktop access'))+'</button>' : '';
+    var controls = available ? '<button class="btn primary" data-ob-desktop-open '+(st.running || st.busy || st.cleanupRequired ? 'disabled':'')+'>'+esc(tr('启动桌面','Start desktop'))+'</button><button class="btn" data-ob-desktop-refresh '+(st.busy ? 'disabled':'')+'>'+esc(tr('刷新状态','Refresh status'))+'</button>'+permission : '<button class="btn" data-ob-desktop-refresh '+(st.busy ? 'disabled':'')+'>'+esc(tr('重新检查','Check again'))+'</button>'+permission;
     var frameActionDisabled = st.busy || st.loading || !hasFrame(st);
-    if (sessionReady) controls += '<button class="btn" data-ob-desktop-control="'+(st.owner === 'human' ? 'release' : 'takeover')+'" '+(frameActionDisabled ? 'disabled' : '')+'>'+(st.owner === 'human' ? '交还 Bot' : '接管桌面')+'</button><button class="btn" data-ob-desktop-capture '+(st.busy || st.loading ? 'disabled' : '')+'>刷新预览</button><button class="btn danger" data-ob-desktop-close '+(st.busy ? 'disabled' : '')+'>关闭桌面</button>';
-    else if (st.cleanupRequired === true) controls += '<button class="btn danger" data-ob-desktop-retry-close '+(st.busy ? 'disabled' : '')+'>重试关闭</button>';
+    if (sessionReady) controls += '<button class="btn" data-ob-desktop-control="'+(st.owner === 'human' ? 'release' : 'takeover')+'" '+(frameActionDisabled ? 'disabled' : '')+'>'+esc(st.owner === 'human' ? tr('交还 Bot','Return to Bot') : tr('接管桌面','Take control'))+'</button><button class="btn" data-ob-desktop-capture '+(st.busy || st.loading ? 'disabled' : '')+'>'+esc(tr('刷新预览','Refresh preview'))+'</button><button class="btn danger" data-ob-desktop-close '+(st.busy ? 'disabled' : '')+'>'+esc(tr('关闭桌面','Close desktop'))+'</button>';
+    else if (st.cleanupRequired === true) controls += '<button class="btn danger" data-ob-desktop-retry-close '+(st.busy ? 'disabled' : '')+'>'+esc(tr('重试关闭','Retry close'))+'</button>';
     var disabled = !(ready && st.owner === 'human' && hasFrame(st) && !st.loading && !st.busy);
     var selectedKey = st.selectedKey && keys.indexOf(st.selectedKey) >= 0 ? st.selectedKey : keys[0];
     var draftText = st.draftText !== undefined ? st.draftText : '';
     var taskDraft = st.taskDraft !== undefined ? st.taskDraft : '';
     var keyOptions = keys.map(function (key) { return '<option value="'+esc(key)+'"'+(key === selectedKey ? ' selected' : '')+'>'+esc(key)+'</option>'; }).join('');
-    var files = Array.isArray(st.files) && st.files.length ? st.files.map(function (file) { return '<div class="ob-desktop-file-row"><span class="ob-desktop-file-name" title="'+esc(file.name)+'">'+esc(file.name)+'</span><span class="ob-desktop-file-meta">'+esc(file.size)+' B</span><button type="button" data-ob-desktop-save="'+esc(file.name)+'" '+(disabled ? 'disabled' : '')+'>保存</button></div>'; }).join('') : '<div class="ob-desktop-note">'+(st.filesLoaded ? '工作目录暂无文件。' : '尚未读取工作目录，点击“刷新文件”查看。')+'</div>';
-    return '<section class="ob-desktop-workbench" data-ob-desktop data-bot-id="'+esc(b.id)+'" aria-label="云端 Linux 桌面">'
-      + '<div class="ob-desktop-head"><div><div class="ob-desktop-title">云端 Linux 桌面</div><div class="ob-desktop-subtitle">独立容器内的完整桌面 · 通过截图与受控输入操作</div></div><span class="ob-desktop-runtime"><i class="ob-desktop-runtime-mark" data-state="'+mark+'"></i>'+esc(status)+'</span></div>'
-      + '<div class="ob-desktop-toolbar">'+controls+'<button class="btn" data-ob-desktop-launch="editor" '+(ready && !st.busy?'':'disabled')+'>编辑器</button><button class="btn" data-ob-desktop-launch="files" '+(ready && !st.busy?'':'disabled')+'>文件管理器</button><button class="btn" data-ob-desktop-launch="browser" '+(ready && !st.busy?'':'disabled')+'>浏览器</button></div>'
+    var files = Array.isArray(st.files) && st.files.length ? st.files.map(function (file) { return '<div class="ob-desktop-file-row"><span class="ob-desktop-file-name" title="'+esc(file.name)+'">'+esc(file.name)+'</span><span class="ob-desktop-file-meta">'+esc(file.size)+' B</span><button type="button" data-ob-desktop-save="'+esc(file.name)+'" '+(disabled ? 'disabled' : '')+'>'+esc(tr('保存','Save'))+'</button></div>'; }).join('') : '<div class="ob-desktop-note">'+esc(st.filesLoaded ? tr('工作目录暂无文件。','The working directory is empty.') : tr('尚未读取工作目录，点击“刷新文件”查看。','Click “Refresh files” to read the working directory.'))+'</div>';
+    return '<section class="ob-desktop-workbench" data-ob-desktop data-bot-id="'+esc(b.id)+'" aria-label="'+esc(tr('云端 Linux 桌面','Cloud Linux desktop'))+'">'
+      + '<div class="ob-desktop-head"><div><div class="ob-desktop-title">'+esc(tr('云端 Linux 桌面','Cloud Linux desktop'))+'</div><div class="ob-desktop-subtitle">'+esc(tr('独立容器内的完整桌面 · 通过截图与受控输入操作','A full desktop in an isolated container · Screenshots and controlled input'))+'</div></div><span class="ob-desktop-runtime"><i class="ob-desktop-runtime-mark" data-state="'+mark+'"></i>'+esc(status)+'</span></div>'
+      + '<div class="ob-desktop-toolbar">'+controls+'<button class="btn" data-ob-desktop-launch="editor" '+(ready && !st.busy?'':'disabled')+'>'+esc(tr('编辑器','Editor'))+'</button><button class="btn" data-ob-desktop-launch="files" '+(ready && !st.busy?'':'disabled')+'>'+esc(tr('文件管理器','File manager'))+'</button><button class="btn" data-ob-desktop-launch="browser" '+(ready && !st.busy?'':'disabled')+'>'+esc(tr('浏览器','Browser'))+'</button></div>'
       + '<div class="ob-desktop-frame" data-busy="'+(st.loading?'true':'false')+'">'+frame+'</div>'
-      + '<div class="ob-desktop-meta"><span class="'+(st.error || st.actionNotice?'error':'')+'">'+esc(st.error || st.actionNotice || (st.captureAt ? '画面来自当前会话 · 可点击画面发送坐标' : '观看不会自动接管桌面'))+'</span><span>'+esc(ready ? '1280 × 820' : '未启动')+'</span></div>'
-      + '<div class="ob-desktop-controls"><div class="ob-desktop-key-row"><select data-ob-desktop-key aria-label="云桌面快捷键" '+(disabled?'disabled':'')+'>'+keyOptions+'</select><button class="btn" data-ob-desktop-send-key '+(disabled?'disabled':'')+'>发送按键</button></div></div>'
-      + '<div class="ob-desktop-input-row"><textarea data-ob-desktop-text placeholder="接管后输入 UTF-8 文本到当前应用" '+(disabled?'disabled':'')+'>'+esc(draftText)+'</textarea><button class="btn" data-ob-desktop-send-text '+(disabled?'disabled':'')+'>粘贴文本</button></div>'
-      + '<div class="ob-desktop-files"><div class="ob-desktop-files-head"><span class="ob-desktop-files-title">云端工作目录</span><span><button class="btn" data-ob-desktop-files '+(ready && !st.busy?'':'disabled')+'>刷新文件</button><button class="btn" data-ob-desktop-import '+(disabled?'disabled':'')+'>导入文件</button></span></div><div class="ob-desktop-file-list">'+files+'</div><div class="ob-desktop-note" role="status">'+esc(st.filesNotice || '')+'</div></div>'
-      + '<div class="ob-desktop-task"><div class="ob-desktop-task-row"><input data-ob-desktop-task value="'+esc(taskDraft)+'" placeholder="交给云桌面 Bot 的任务，例如：打开编辑器保存一份说明" '+(st.desktopEnabled === true && !st.cleanupRequired && !st.recoveryNeeded && !st.busy?'':'disabled')+'><button class="btn" data-ob-desktop-dispatch '+(st.desktopEnabled === true && !st.cleanupRequired && !st.recoveryNeeded && !st.busy?'':'disabled')+'>派发桌面任务</button></div><div class="ob-desktop-task-status" data-ob-desktop-task-status role="status">'+esc(st.taskNotice || '任务状态由现有审批与任务面板返回。')+'</div></div>'
-      + '<div class="ob-desktop-note">桌面权限独立于浏览器权限；查看不会接管，输入前需要明确接管。每次操作都绑定当前截图版本。</div></section>';
+      + '<div class="ob-desktop-meta"><span class="'+(st.error || st.actionNotice?'error':'')+'">'+esc(st.error || st.actionNotice || (st.captureAt ? tr('画面来自当前会话 · 可点击画面发送坐标','Current session screenshot · Click the preview to send coordinates') : tr('观看不会自动接管桌面','Viewing does not take control')) )+'</span><span>'+esc(ready ? '1280 × 820' : tr('未启动','Not started'))+'</span></div>'
+      + '<div class="ob-desktop-controls"><div class="ob-desktop-key-row"><select data-ob-desktop-key aria-label="'+esc(tr('云桌面快捷键','Cloud desktop shortcut'))+'" '+(disabled?'disabled':'')+'>'+keyOptions+'</select><button class="btn" data-ob-desktop-send-key '+(disabled?'disabled':'')+'>'+esc(tr('发送按键','Send key'))+'</button></div></div>'
+      + '<div class="ob-desktop-input-row"><textarea data-ob-desktop-text placeholder="'+esc(tr('接管后输入 UTF-8 文本到当前应用','Take control to enter UTF-8 text in the current app'))+'" '+(disabled?'disabled':'')+'>'+esc(draftText)+'</textarea><button class="btn" data-ob-desktop-send-text '+(disabled?'disabled':'')+'>'+esc(tr('粘贴文本','Paste text'))+'</button></div>'
+      + '<div class="ob-desktop-files"><div class="ob-desktop-files-head"><span class="ob-desktop-files-title">'+esc(tr('云端工作目录','Cloud working directory'))+'</span><span><button class="btn" data-ob-desktop-files '+(ready && !st.busy?'':'disabled')+'>'+esc(tr('刷新文件','Refresh files'))+'</button><button class="btn" data-ob-desktop-import '+(disabled?'disabled':'')+'>'+esc(tr('导入文件','Import file'))+'</button></span></div><div class="ob-desktop-file-list">'+files+'</div><div class="ob-desktop-note" role="status">'+esc(st.filesNotice || '')+'</div></div>'
+      + '<div class="ob-desktop-task"><div class="ob-desktop-task-row"><input data-ob-desktop-task value="'+esc(taskDraft)+'" placeholder="'+esc(tr('交给云桌面 Bot 的任务，例如：打开编辑器保存一份说明','Give the cloud desktop Bot a task, e.g. save a note in the editor'))+'" '+(st.desktopEnabled === true && !st.cleanupRequired && !st.recoveryNeeded && !st.busy?'':'disabled')+'><button class="btn" data-ob-desktop-dispatch '+(st.desktopEnabled === true && !st.cleanupRequired && !st.recoveryNeeded && !st.busy?'':'disabled')+'>'+esc(tr('派发桌面任务','Dispatch desktop task'))+'</button></div><div class="ob-desktop-task-status" data-ob-desktop-task-status role="status">'+esc(st.taskNotice || tr('任务状态由现有审批与任务面板返回。','See the approval and task panels for task status.'))+'</div></div>'
+      + '<div class="ob-desktop-note">'+esc(tr('桌面权限独立于浏览器权限；查看不会接管，输入前需要明确接管。每次操作都绑定当前截图版本。','Desktop access is separate from browser access. Take control before entering input. Each operation uses the current screenshot version.'))+'</div></section>';
   };
   var bind = function (root, bot, options) {
     options = options || {}; var card = root && root.querySelector('[data-ob-desktop][data-bot-id="'+String(bot.id).replace(/"/g,'')+'"]'); if (!card) return;
@@ -179,21 +180,21 @@
       st.busy = true;
       if (mutation) { ++st.requestToken; st.loading = false; }
       return Promise.resolve().then(fn).catch(function (e) {
-        return { ok:false, message:e.message || '云桌面操作失败', code:e.code,
+        return { ok:false, message:e.message || tr("云桌面操作失败", "Cloud desktop operation failed"), code:e.code,
           actionApplied:input === true || e.actionApplied === true,
           requiresObservation:input === true || e.requiresObservation === true };
       }).then(function (r) {
         if (!r || r.ok !== true) {
-          r = r || { ok:false, message:'云桌面操作失败' };
-          if (!r.canceled) st.error = r.message || '云桌面操作失败';
+          r = r || { ok:false, message:tr("云桌面操作失败", "Cloud desktop operation failed") };
+          if (!r.canceled) st.error = r.message || tr("云桌面操作失败", "Cloud desktop operation failed");
           if (r.actionApplied || r.requiresObservation) {
             st.shot = null; st.captureAt = 0;
-            st.actionNotice = (r.message || '操作回执未确认') + '；操作可能已执行，请核对画面后再继续。';
+            st.actionNotice = (r.message || tr("操作回执未确认", "Operation acknowledgement unconfirmed")) + tr("；操作可能已执行，请核对画面后再继续。", "; the operation may have run. Check the preview before continuing.");
           }
           return r;
         }
         if (screenReceipt !== false) {
-          if (!apply(st, r)) return { ok:false, message:'桌面已变化，请刷新后重试' };
+          if (!apply(st, r)) return { ok:false, message:tr("桌面已变化，请刷新后重试", "The desktop has changed. Refresh before trying again.") };
           st.recoveryNeeded = false;
           if (!st.running) st.pollFailures = 0;
         }
@@ -224,7 +225,7 @@
     listen(card.querySelector('[data-ob-desktop-refresh]'), 'click', function () { observe(st, rerender, true); });
     listen(card.querySelector('[data-ob-desktop-capture]'), 'click', function () { observe(st, rerender); });
     var preserveCloseError = function (message) {
-      var error = message || st.error || '桌面关闭未确认，请重试关闭';
+      var error = message || st.error || tr("桌面关闭未确认，请重试关闭", "Desktop closure is unconfirmed. Retry closing it.");
       return refresh(st, function () { st.error = error; repaint(); });
     };
     var closeDesktop = function () {
@@ -236,8 +237,8 @@
     listen(card.querySelector('[data-ob-desktop-close]'), 'click', closeDesktop);
     listen(card.querySelector('[data-ob-desktop-retry-close]'), 'click', closeDesktop);
     listen(card.querySelector('[data-ob-desktop-control]'), 'click', function (event) { var command=event.currentTarget.dataset.obDesktopControl; q('control', { command:command }).then(function (r) { if (r.ok === true && command === 'takeover') capture(st, rerender); }); });
-    listen(card.querySelector('[data-ob-desktop-permission]'), 'click', function (event) { if (st.busy) return; var enabled = event.currentTarget.dataset.enabled === 'true'; var prompt = enabled ? '开启云端桌面权限后，这个 Bot 可以在独立 Linux 容器内操作完整桌面。是否继续？' : '关闭云端桌面权限后，桌面输入、应用启动和桌面任务会停止。是否继续？'; if (!window.confirm(prompt)) return; q('permission',{enabled:enabled,permissionRevision:Number(st.permissionRevision||0)}).then(function(r){ if (r.ok === true && !enabled) { st.running=false; st.owner='agent'; st.shot=null; st.captureAt=0; } rerender(); }); });
-    Array.prototype.forEach.call(card.querySelectorAll('[data-ob-desktop-launch]'), function (button) { listen(button, 'click', function () { if (st.busy) return; if (!hasFrame(st)) { st.error='请先刷新当前桌面截图'; rerender(); return; } q('launch',{app:button.dataset.obDesktopLaunch}).then(observeAfter); }); });
+    listen(card.querySelector('[data-ob-desktop-permission]'), 'click', function (event) { if (st.busy) return; var enabled = event.currentTarget.dataset.enabled === 'true'; var prompt = enabled ? tr("开启云端桌面权限后，这个 Bot 可以在独立 Linux 容器内操作完整桌面。是否继续？", "Allow this Bot to operate a full desktop in an isolated Linux container?") : tr("关闭云端桌面权限后，桌面输入、应用启动和桌面任务会停止。是否继续？", "Revoke desktop access? Desktop input, app launches and desktop tasks will stop."); if (!window.confirm(prompt)) return; q('permission',{enabled:enabled,permissionRevision:Number(st.permissionRevision||0)}).then(function(r){ if (r.ok === true && !enabled) { st.running=false; st.owner='agent'; st.shot=null; st.captureAt=0; } rerender(); }); });
+    Array.prototype.forEach.call(card.querySelectorAll('[data-ob-desktop-launch]'), function (button) { listen(button, 'click', function () { if (st.busy) return; if (!hasFrame(st)) { st.error=tr("请先刷新当前桌面截图", "Refresh the current desktop screenshot first"); rerender(); return; } q('launch',{app:button.dataset.obDesktopLaunch}).then(observeAfter); }); });
     var img=card.querySelector('[data-ob-desktop-img]'); if (img) {
       var clickTimer=0;
       var clickAt=function(event, button, clickCount){ if (st.busy || st.owner !== 'human' || !hasFrame(st)) return; var box=img.getBoundingClientRect(), shot=st.shot||{}; if(!box.width||!box.height)return; q('input',{action:{type:'click',button:button||'left',clickCount:clickCount||1,x:Math.round((event.clientX-box.left)*(Number(shot.width||1280)/box.width)),y:Math.round((event.clientY-box.top)*(Number(shot.height||820)/box.height))}}).then(observeAfter); };
@@ -266,7 +267,7 @@
       return q('files').then(function (r) {
         if (r.ok === true && (Array.isArray(r.files) || Array.isArray(r.data))) {
           st.files = Array.isArray(r.files) ? r.files : r.data; st.filesLoaded = true;
-        } else if (!r.canceled && !r.pending) st.filesNotice = (notice ? notice+'。' : '')+(r.message || '未能读取工作目录，请重试刷新文件。');
+        } else if (!r.canceled && !r.pending) st.filesNotice = (notice ? notice+tr("。", ". ") : '')+(r.message || tr("未能读取工作目录，请重试刷新文件。", "Could not read the working directory. Refresh files to try again."));
         rerender(); return r;
       });
     };
@@ -274,8 +275,8 @@
     Array.prototype.forEach.call(card.querySelectorAll('[data-ob-desktop-save]'),function(button){listen(button, 'click', function(){
       var api=bridge();
       if(api&&api.desktopSaveFile) run(function(){return api.desktopSaveFile({botId:bot.id,name:button.dataset.obDesktopSave,hostId:st.hostId,screenDriverId:'linux-desktop',screenId:st.screenId,generation:st.generation,inputRevision:st.inputRevision});},false,false,false).then(function(r){
-        if (r.ok === true) st.filesNotice='已保存 '+(r.name || button.dataset.obDesktopSave);
-        else if (!r.canceled && !r.pending) st.filesNotice=r.message || '文件保存未确认。';
+        if (r.ok === true) st.filesNotice=tr("已保存 ", "Saved ")+(r.name || button.dataset.obDesktopSave);
+        else if (!r.canceled && !r.pending) st.filesNotice=r.message || tr("文件保存未确认。", "File save is unconfirmed.");
         rerender();
       });
     });});
@@ -283,7 +284,7 @@
       var api=bridge();
       if(api&&api.desktopSelectFile) run(function(){return api.desktopSelectFile(Object.assign({botId:bot.id},target(st,true)));},true,true).then(function(r){
         if (r.ok === true) {
-          st.filesNotice='已导入 '+(r.name || '文件');
+          st.filesNotice=tr("已导入 ", "Imported ")+(r.name || tr("文件", "file"));
           return loadFiles().then(function(){return observeAfter(r);});
         }
         return observeAfter(r);
@@ -296,13 +297,13 @@
       var api=bridge();if(!api||!api.dispatchTask)return;
       var instruction=input.value.trim(), submittedHost=st.hostId;
       st.taskId='';
-      st.taskNotice='正在提交桌面任务…';out.textContent=st.taskNotice;
-      run(function(){return api.dispatchTask({botId:bot.id,hostId:submittedHost,title:'云端桌面任务',instruction:instruction,mode:'desktop'});},true,false,false).then(function(r){
+      st.taskNotice=tr("正在提交桌面任务…", "Submitting desktop task…");out.textContent=st.taskNotice;
+      run(function(){return api.dispatchTask({botId:bot.id,hostId:submittedHost,title:tr("云端桌面任务", "Cloud desktop task"),instruction:instruction,mode:'desktop'});},true,false,false).then(function(r){
         var task=r&&r.task;
         if(r&&r.ok===true&&task&&task.id&&task.botId===bot.id&&task.hostId===submittedHost&&task.screenDriverId==='linux-desktop'){
           st.taskId=task.id;
-          st.taskNotice=st.hostId === submittedHost ? '任务已提交，执行进度与结果请查看任务面板。' : '任务已在原节点提交，请到任务面板核对。';
-        } else st.taskNotice=r&&r.message?r.message:'未确认任务提交结果，请先查看任务面板，避免重复派发。';
+          st.taskNotice=st.hostId === submittedHost ? tr("任务已提交，执行进度与结果请查看任务面板。", "Task submitted. See the task panel for progress and results.") : tr("任务已在原节点提交，请到任务面板核对。", "Task submitted on the original node. Check the task panel.");
+        } else st.taskNotice=r&&r.message?r.message:tr("未确认任务提交结果，请先查看任务面板，避免重复派发。", "Task submission is unconfirmed. Check the task panel before dispatching again.");
         rerender();
       });
     });
