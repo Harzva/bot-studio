@@ -226,6 +226,18 @@ async function close(){
     assert(Math.abs(result.alphaRestored.scroll-aState.scroll)<=2);
     assert.equal(result.alphaRestored.height,aState.height);
     await shot('alpha-draft');
+    await input.evaluate(n=>{
+      n.setSelectionRange(n.value.length,n.value.length);
+      n.scrollTop=n.scrollHeight;
+    });
+    await frame();
+    result.multilineBottom=await input.evaluate(n=>({top:n.scrollTop,height:n.clientHeight,total:n.scrollHeight}));
+    assert(result.multilineBottom.total-result.multilineBottom.height-result.multilineBottom.top<=1);
+    await shot('alpha-draft-bottom');
+    await input.evaluate((n,s)=>{
+      n.setSelectionRange(s.start,s.end,s.direction);
+      n.scrollTop=s.scroll;
+    },aState);
     await choose('beta');
     await value(betaText);
     const bRestored=await inputState();
@@ -312,15 +324,16 @@ async function close(){
     });
     await p.locator('#btn-send').click();
     assert.equal(requests.length,0);
-    await input.dispatchEvent('compositionend',{
-      data:'完整尾字'
+    await input.evaluate(n=>{
+      n.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true,data:'完整尾字'}));
+      n.value='组合中的中文完整尾字（确认）';
+      n.dispatchEvent(new InputEvent('input',{
+        bubbles:true,data:'（确认）',inputType:'insertText',isComposing:false
+      }));
     });
-    await input.evaluate(n=>n.dispatchEvent(new InputEvent('input',{
-      bubbles:true,data:'完整尾字',inputType:'insertText',isComposing:false
-    })));
     await value(betaText);
     await choose('alpha');
-    await value('组合中的中文完整尾字');
+    await value('组合中的中文完整尾字（确认）');
     assert.equal(requests.length,0);
     pass('Controlled composition switch retains final Chinese input in source Bot and blocks sending to wrong Bot');
     await input.fill('Owned Alpha first task');
