@@ -769,6 +769,103 @@ async function run(runToolLoop = defaultRunner) {
     assert.strictEqual(model.seen.length, 2);
   });
 
+  await check('任务结果：长任务书不遮掉主脑收到的完成状态和结论，也不改变持久任务', async () => {
+    const { newTask } = require('../src/tasks');
+    const { DesktopTools } = require('../src/desktop-tools');
+    const task = newTask({ id: 'task_long', botId: 'worker', instruction: 'x'.repeat(6000) });
+    Object.assign(task, { status: 'done', output: 'RESULT_MARKER_CONFIRMED', completionStatus: 'confirmed' });
+    const desktop = new DesktopTools({ board: { get: id => id === task.id ? task : null } });
+    const model = scripted([toolReply([callTool('tasks_wait', { taskId: task.id, timeoutMs: 1 })]), textReply('已经读回结论')]);
+    const res = await runToolLoop({ messages: [{ role: 'user', content: '读回已派任务的真实结论' }], allowedTools: ['tasks_wait'],
+      callModel: model, deps: { waitTask: (id, ms, ctx) => desktop.waitTask(id, ms, ctx.signal) } });
+    const content = model.seen[1].messages.find(message => message.role === 'tool').content;
+    const feedback = JSON.parse(content);
+    assert.strictEqual(res.calls[0].ok, true); assert(content.length <= LIMITS.maxResultChars);
+    assert.strictEqual(feedback.data.id, task.id); assert.strictEqual(feedback.data.botId, 'worker');
+    assert.strictEqual(feedback.data.status, 'done'); assert.strictEqual(feedback.data.completionStatus, 'confirmed');
+    assert.strictEqual(feedback.data.conclusion, 'RESULT_MARKER_CONFIRMED');
+    for (const key of ['instruction', 'cwd', 'attach']) assert(!Object.hasOwn(feedback.data, key));
+    assert.strictEqual(task.instruction, 'x'.repeat(6000)); assert.strictEqual(task.output, 'RESULT_MARKER_CONFIRMED');
+  });
+
+  await check('任务结果：转义和脱敏后仍是有限JSON，并保留未确认结果与取消状态', async () => {
+    const secret = 'ABCD';
+    const text = ('"\\\n\t\u0001' + secret).repeat(3000);
+    const payload = { id: 'task_escaped', botId: 'worker', status: 'interrupted', completionStatus: 'unknown',
+      errorCode: 'DELIVERY_UNCERTAIN', error: '原因' + text, resultPending: true, resultError: '结果未核实' + text,
+      remoteCancelPending: true, remoteSubmission: 'unknown', remoteTaskId: 'remote_task', conclusion: '结果片段' + text,
+      instruction: 'NEVER_REPEAT_THE_TASK_BOOK'.repeat(300) };
+    const model = scripted([toolReply([callTool('channels_bind', { botId: 'b1', token: secret })]),
+      toolReply([callTool('tasks_wait', { taskId: payload.id })]), textReply('结果与取消均待确认')]);
+    const res = await runToolLoop({ messages: [{ role: 'user', content: '只核查原任务，不重发' }], callModel: model,
+      approve: async () => true, deps: { bindChannel: async () => ({ ok: true }), waitTask: async () => payload } });
+    const content = model.seen[2].messages.filter(message => message.role === 'tool').at(-1).content;
+    const feedback = JSON.parse(content), data = feedback.data;
+    assert(res.calls.every(call => call.ok)); assert(content.length <= LIMITS.maxResultChars);
+    assert.strictEqual(data.id, payload.id); assert.strictEqual(data.status, 'interrupted');
+    assert.strictEqual(data.completionStatus, 'unknown'); assert.strictEqual(data.resultPending, true);
+    assert.strictEqual(data.remoteCancelPending, true); assert.strictEqual(data.remoteSubmission, 'unknown');
+    assert.strictEqual(data.errorCode, 'DELIVERY_UNCERTAIN'); assert(data.error.startsWith('原因'));
+    assert(data.conclusion.startsWith('结果片段'));
+    assert.strictEqual(data.resultTruncated, true); assert(!content.includes(secret));
+    assert(!content.includes('NEVER_REPEAT_THE_TASK_BOOK')); assert.strictEqual(payload.conclusion, '结果片段' + text);
+  });
+
+  await check('任务结果：共享policy只返回稀疏快照，待执行与未知交付不被升级成成功', async () => {
+    const { createToolPolicy } = require('../src/tools');
+    for (const status of ['queued', 'running', 'done']) {
+      const task = { id: 'task_' + status, botId: 'worker', status, completionStatus: 'unknown',
+        resultPending: true, remoteSubmission: 'unknown', remoteCancelPending: true,
+        conclusion: '待核实的结果', instruction: 'TASK_BOOK'.repeat(1000), cwd: '/private/work', attach: ['private/file'],
+        hostId: 'host_a', instanceId: 'task_' + status, transport: 'node', mode: 'browser' };
+      const policy = createToolPolicy({ callModel: async () => textReply('fixture'), allowedTools: ['tasks_wait'],
+        deps: { waitTask: async () => task } });
+      const [request] = policy.acceptReply(toolReply([callTool('tasks_wait', { taskId: task.id })]));
+      const { outcome, content } = await policy.executeCall(request);
+      assert.strictEqual(outcome.ok, true); assert.strictEqual(outcome.data.status, status);
+      assert.strictEqual(outcome.data.completionStatus, 'unknown'); assert.strictEqual(outcome.data.resultPending, true);
+      assert.strictEqual(outcome.data.remoteCancelPending, true); assert.strictEqual(outcome.data.remoteSubmission, 'unknown');
+      assert.strictEqual(outcome.data.hostId, 'host_a'); assert.strictEqual(outcome.data.conclusion, '待核实的结果');
+      assert.notStrictEqual(outcome.data, task);
+      for (const key of ['instruction', 'cwd', 'attach']) assert(!Object.hasOwn(outcome.data, key));
+      assert.deepStrictEqual(JSON.parse(content).data, outcome.data); assert(content.length <= LIMITS.maxResultChars);
+      assert.strictEqual(task.instruction, 'TASK_BOOK'.repeat(1000));
+    }
+  });
+
+  await check('任务结果：先隐藏完整凭据再截字段，模型审计和policy均不泄露敏感前缀', async () => {
+    const { createToolPolicy } = require('../src/tools');
+    const secret = 'sk-private-' + 'X'.repeat(90);
+    for (const [field, prefixLength] of [['conclusion', 1750], ['error', 650], ['resultError', 350]]) {
+      const payload = { id: 'task_secret_' + field, botId: 'worker', status: field === 'error' ? 'failed' : 'done',
+        completionStatus: field === 'conclusion' ? 'confirmed' : 'unknown', resultPending: field === 'resultError',
+        [field]: 'x'.repeat(prefixLength) + secret };
+      const events = [];
+      const deps = { bindChannel: async () => ({ ok: true }), waitTask: async () => payload };
+      const bind = callTool('channels_bind', { botId: 'b1', token: secret });
+      const wait = callTool('tasks_wait', { taskId: payload.id });
+      const model = scripted([toolReply([bind]), toolReply([wait]), textReply('按真实结果汇总')]);
+      const result = await runToolLoop({ messages: [{ role: 'user', content: '读取任务' }], callModel: model,
+        approve: async () => true, deps, onEvent: event => events.push(event) });
+      const content = model.seen[2].messages.filter(message => message.role === 'tool').at(-1).content;
+      const feedback = JSON.parse(content);
+      assert(result.calls.every(call => call.ok)); assert(content.length <= LIMITS.maxResultChars);
+      assert.strictEqual(feedback.data.status, payload.status); assert.strictEqual(feedback.data.completionStatus, payload.completionStatus);
+      assert(!content.includes('sk-private-'), field + ' feedback leaked the secret prefix');
+      assert(!JSON.stringify(events).includes('sk-private-'), field + ' audit leaked the secret prefix');
+      assert(!JSON.stringify(result.calls).includes('sk-private-'));
+      const policy = createToolPolicy({ callModel: async () => textReply('fixture'), approve: async () => true, deps });
+      const [bindRequest] = policy.acceptReply(toolReply([bind]));
+      await policy.executeCall(bindRequest); policy.finishBatch();
+      const [waitRequest] = policy.acceptReply(toolReply([wait]));
+      const queried = await policy.executeCall(waitRequest);
+      assert.strictEqual(queried.outcome.ok, true);
+      assert(!JSON.stringify(queried.outcome.data).includes('sk-private-'), field + ' policy leaked the secret prefix');
+      assert(!queried.content.includes('sk-private-'));
+      assert.strictEqual(payload[field], 'x'.repeat(prefixLength) + secret);
+    }
+  });
+
   await check('审计：依赖错误回显凭据时，事件、调用记录和工具反馈仍脱敏', async () => {
     const secret = '123456:private-bot-token';
     const events = [];

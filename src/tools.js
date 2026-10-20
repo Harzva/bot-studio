@@ -841,9 +841,74 @@ function isFailed(value) {
 // Keep this exception local to tasks_wait and require the requested identity.
 function isTaskQueryResult(value, taskId) {
   if (!value || typeof value !== 'object' || Array.isArray(value) || value.ok === false || value.id !== taskId ||
+      typeof value.id !== 'string' || !value.id || value.id.length > 160 ||
       !['queued', 'running', 'done', 'failed', 'canceled', 'interrupted'].includes(value.status) ||
       (value.error !== undefined && typeof value.error !== 'string')) return false;
   return !value.error || !value.error.trim() || ['failed', 'canceled', 'interrupted'].includes(value.status);
+}
+
+// A coordinator needs the execution's identity, uncertainty and conclusion,
+// not another copy of its task book. Keep this projection local to tasks_wait.
+const TASK_QUERY_METADATA = ['instanceId', 'botName', 'agentId', 'agentName', 'model', 'transport', 'executorKind', 'mode', 'harness',
+  'remoteTaskId', 'runId', 'actionTaskId', 'hostId', 'screenDriverId', 'parentRunId', 'parentTaskId', 'dispatchApprovalId'];
+function projectTaskQueryResult(task) {
+  const data = { id: task.id, status: task.status };
+  if (typeof task.botId === 'string' && task.botId.length <= 160) data.botId = task.botId;
+  if (['confirmed', 'unmet', 'unknown', 'not-required'].includes(task.completionStatus)) data.completionStatus = task.completionStatus;
+  for (const key of ['resultPending', 'remoteCancelPending', 'remote']) {
+    if (typeof task[key] === 'boolean') data[key] = task[key];
+  }
+  if (['sending', 'unknown', 'accepted'].includes(task.remoteSubmission)) data.remoteSubmission = task.remoteSubmission;
+  if (typeof task.errorCode === 'string' && task.errorCode.length <= 80) data.errorCode = task.errorCode;
+  if (task.resultTruncated === true) data.resultTruncated = true;
+  const resultKey = typeof task.conclusion === 'string' && task.conclusion ? 'conclusion' :
+    typeof task.output === 'string' ? 'output' : typeof task.preview === 'string' ? 'preview' : 'conclusion';
+  // Keep text intact until known credentials have been removed. A clipped
+  // credential prefix can no longer be matched by the full-secret scrubber.
+  for (const key of ['error', resultKey, 'resultError']) {
+    if (typeof task[key] === 'string') data[key] = task[key];
+  }
+  for (const key of TASK_QUERY_METADATA) {
+    if (typeof task[key] === 'string' && task[key].length <= 160) data[key] = task[key];
+  }
+  return data;
+}
+
+// Call only after redaction: escaping and secret replacement can expand JSON.
+function taskQueryFeedback(task) {
+  const data = { ...task };
+  for (const key of ['error', 'conclusion', 'output', 'preview', 'resultError', ...TASK_QUERY_METADATA]) delete data[key];
+  // Reserve the truncation flag even while all fields still fit. A later field
+  // may need it after an earlier result has used the remaining space.
+  const encoded = () => JSON.stringify({ ok: true, data: { ...data, resultTruncated: true } });
+  const addText = (key, value, budget) => {
+    if (typeof value !== 'string') return;
+    data[key] = value;
+    if (JSON.stringify(value).length <= budget && encoded().length <= LIMITS.maxResultChars) return;
+    data.resultTruncated = true;
+    // Truncate a field, never the JSON envelope. Include the marker in every
+    // budget check so status and uncertainty cannot be lost at the boundary.
+    let low = 0, high = Math.min(value.length, budget);
+    while (low < high) {
+      const mid = Math.ceil((low + high) / 2);
+      data[key] = value.slice(0, mid) + '…';
+      if (JSON.stringify(data[key]).length <= budget && encoded().length <= LIMITS.maxResultChars) low = mid;
+      else high = mid - 1;
+    }
+    data[key] = value.slice(0, low) + '…';
+    if (encoded().length > LIMITS.maxResultChars) delete data[key];
+  };
+  addText('error', task.error, 700);
+  for (const key of ['conclusion', 'output', 'preview']) addText(key, task[key], 1800);
+  addText('resultError', task.resultError, 400);
+  // Optional provenance is exact or absent; it must not crowd out the result.
+  for (const key of TASK_QUERY_METADATA) {
+    const value = task[key];
+    if (typeof value !== 'string') continue;
+    data[key] = value;
+    if (encoded().length > LIMITS.maxResultChars) delete data[key];
+  }
+  return data;
 }
 
 function scrubSecrets(value, secrets) {
@@ -872,7 +937,11 @@ function encodeResult(ok, payload, secrets, details) {
     body.code = details.code || 'OBSERVATION_FAILED';
   }
   let text;
-  try { text = JSON.stringify(scrubSecrets(redact(body), secrets)); } catch (_) { text = JSON.stringify({ ok, error: '工具结果无法序列化' }); }
+  try {
+    const clean = scrubSecrets(redact(body), secrets);
+    if (ok && details && details.taskQuery) clean.data = taskQueryFeedback(clean.data);
+    text = JSON.stringify(clean);
+  } catch (_) { text = JSON.stringify({ ok, error: '工具结果无法序列化' }); }
   return clip(text, LIMITS.maxResultChars);
 }
 
@@ -1082,6 +1151,9 @@ function createToolPolicy(opts) {
         }
       }
       if (screenInput && !outcome.ok && outcome.data && outcome.data.actionApplied) missingObservations.add(args.botId);
+      // The shared driver return and audit must receive intact text with known
+      // secrets removed too; only model feedback applies the character budget.
+      if (outcome.ok && outcome.taskQuery) outcome.data = scrubSecrets(redact(outcome.data), secrets);
       const content = encodeResult(outcome.ok, outcome.ok ? outcome.data : outcome.error, secrets, outcome);
       messages.push({ role: 'tool', tool_call_id: callId, content });
       calls.push({ id: callId, name, ok: outcome.ok, code: outcome.code || '', args: publicArgs(name, args, secrets), summary: scrubSecrets(summary, secrets), actionApplied: !!(outcome.data && outcome.data.actionApplied) });
@@ -1174,7 +1246,7 @@ async function execute(tool, args, deps, signal, timeoutMs, context) {
       return { ok: false, error: (data.actionApplied ? '动作已发出，但未取得新画面；请重新观察，勿直接重复操作。' : '') + text, code,
         data: data.actionApplied ? { ...data, requiresObservation: true } : data };
     }
-    return { ok: true, data };
+    return queriedTask ? { ok: true, data: projectTaskQueryResult(data), taskQuery: true } : { ok: true, data };
   } catch (error) {
     if (actionState.actionApplied) error.actionApplied = true;
     if (error.code === 'ABORTED') throw error;

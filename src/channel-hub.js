@@ -24,6 +24,24 @@ const VERSION = 1;
 const KEEP_MESSAGES = 60;     // 单会话保留的原文条数（更早的进摘要）
 const MAX_SESSIONS = 200;     // 单个 bot 最多记多少个会话
 const POLL_WAIT = 25;         // 长轮询挂起秒数
+const DELIVERY_UNCERTAIN = '有回复的发送结果待核查；请先在 Telegram 确认，系统不会自动重发。';
+
+// A legacy record has no durable pre-send marker, so even retryAt=0 cannot
+// prove it was never sent. A crash during sending has the same ambiguity.
+function recoverOutbox(rec) {
+  let changed = false;
+  for (const item of Array.isArray(rec.outbox) ? rec.outbox : []) {
+    if (!item || typeof item !== 'object') continue;
+    if (item.status !== 'queued' && item.status !== 'unknown') {
+      item.status = 'unknown'; item.errorCode = 'DELIVERY_UNCERTAIN';
+      delete item.retryAt; changed = true;
+    }
+  }
+  if ((rec.outbox || []).some(item => item && item.status === 'unknown') && rec.lastError !== DELIVERY_UNCERTAIN) {
+    rec.lastError = DELIVERY_UNCERTAIN; changed = true;
+  }
+  return changed;
+}
 
 const sleep = (ms, signal) => new Promise((resolve) => {
   const finish = () => { clearTimeout(timer); if (signal) signal.removeEventListener('abort', finish); resolve(); };
@@ -105,8 +123,10 @@ class ChannelHub extends EventEmitter {
   _load() {
     const r = readJson(this.file, { version: VERSION, bots: {} }, (d) => d && d.bots && typeof d.bots === 'object' && !Array.isArray(d.bots));
     this.lastError = r.warning;
+    this.outboxRecoveryPending = false;
     // Never replay an agent action after a crash: its side effects may already exist.
     Object.values(r.value.bots).forEach((rec) => {
+      if (recoverOutbox(rec)) this.outboxRecoveryPending = true;
       Object.values(rec.receipts || {}).forEach((receipt) => {
         if (receipt.status === 'processing') {
           receipt.status = 'interrupted';
@@ -400,9 +420,10 @@ class ChannelHub extends EventEmitter {
       }
       if (st.stopped) break;
       backoff = 1500;
-      if (st.lastError || rec.lastError) {
-        st.lastError = '';
-        rec.lastError = '';
+      const deliveryWarning = (rec.outbox || []).some(item => item && item.status === 'unknown') ? DELIVERY_UNCERTAIN : '';
+      if ((st.lastError || '') !== deliveryWarning || (rec.lastError || '') !== deliveryWarning) {
+        st.lastError = deliveryWarning;
+        rec.lastError = deliveryWarning;
         this._persist();
         this._emitStatus(botId);
       }
@@ -518,22 +539,59 @@ class ChannelHub extends EventEmitter {
   async _queueReply(botId, st, chatId, text) {
     const rec = this.record(botId);
     const before = Array.isArray(rec.outbox) ? rec.outbox : [];
-    if (before.length >= 200) throw new Error('渠道待发送队列已满，请先恢复网络连接');
-    rec.outbox = before.concat({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), chatId, text, retryAt: 0 });
+    if (before.length >= 200) throw new Error('渠道待处理回复已满，请先核查发送记录');
+    rec.outbox = before.concat({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), chatId, text, status: 'queued' });
     if (!this._persist()) { rec.outbox = before; this._stopRun(botId); throw new Error('回复未能保存，已停止发送'); }
     await this._flushOutbox(botId, st);
   }
 
   async _flushOutbox(botId, st) {
+    if (st.outboxFlush) {
+      await st.outboxFlush;
+      if (!st.stopped) await this._flushOutbox(botId, st);
+      return;
+    }
+    const pending = this._drainOutbox(botId, st);
+    st.outboxFlush = pending;
+    try { await pending; }
+    finally { if (st.outboxFlush === pending) st.outboxFlush = null; }
+  }
+
+  _unknownDelivery(botId, st, item, persist = true) {
+    item.status = 'unknown'; item.errorCode = 'DELIVERY_UNCERTAIN';
+    this.record(botId).lastError = st.lastError = DELIVERY_UNCERTAIN;
+    if (!persist || !this._persist()) this._stopRun(botId);
+    this._emitStatus(botId, { lastError: DELIVERY_UNCERTAIN });
+  }
+
+  async _drainOutbox(botId, st) {
     const rec = this.record(botId);
+    const recovered = recoverOutbox(rec);
+    if (recovered || this.outboxRecoveryPending) {
+      if (!this._persist()) { this._stopRun(botId); return; }
+      this.outboxRecoveryPending = false;
+    }
     while (!st.stopped && rec.outbox && rec.outbox.length) {
-      const item = rec.outbox[0];
-      if (item.retryAt > Date.now()) break;
-      if (!this._allowed(botId, item.chatId)) { rec.outbox.shift(); this._persist(); continue; }
+      const index = rec.outbox.findIndex(item => item && item.status === 'queued');
+      if (index < 0) break; // Unknown deliveries remain queryable, not replayable.
+      const item = rec.outbox[index];
+      if (!this._allowed(botId, item.chatId)) {
+        rec.outbox.splice(index, 1);
+        if (!this._persist()) { rec.outbox.splice(index, 0, item); this._stopRun(botId); return; }
+        continue;
+      }
+      item.status = 'sending';
+      if (!this._persist()) { item.status = 'queued'; this._stopRun(botId); return; }
       const sent = await this._send(st, item.chatId, item.text);
-      if (!sent) { item.retryAt = Date.now() + 3000; this._persist(); break; }
-      rec.outbox.shift();
-      this._persist();
+      if (!sent) { this._unknownDelivery(botId, st, item); continue; }
+      rec.outbox.splice(index, 1);
+      if (!this._persist()) {
+        // The provider acknowledged it, but durable removal failed. Restore
+        // evidence in memory; disk still has sending and recovers as unknown.
+        rec.outbox.splice(index, 0, item);
+        this._unknownDelivery(botId, st, item, false);
+        return;
+      }
     }
   }
 

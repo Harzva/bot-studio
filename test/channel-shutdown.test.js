@@ -171,9 +171,9 @@ async function run() {
   await check('channel close waits for outbox delivery and never polls after the flush settles', async ({ hub, bot, hold, dir }) => {
     const delivery = hold({ message_id: 1 }), entered = deferred();
     let polls = 0, signal;
-    hub.record(bot.id).outbox = [{ id: 'held-reply', chatId: 4242, text: 'fixture reply', retryAt: 0 }];
+    hub.record(bot.id).outbox = [{ id: 'held-reply', chatId: 4242, text: 'fixture reply', status: 'queued' }];
     tg.sendMessage = (_token, _chat, _text, opts) => { signal = opts.signal; entered.resolve(); return delivery.promise; };
-    tg.getUpdates = () => { polls++; return Promise.resolve([]); };
+    tg.getUpdates = (token, opts) => { polls++; return waitingForAbort(token, opts); };
     hub.start(bot.id, TOKEN, INFO);
     await reached(entered.promise, 'outbox send');
     const closing = hub.close();
