@@ -3081,17 +3081,24 @@ function appendTyping(){
 
 function ensurePendingUi(cur){
   if (!cur || !activeBot() || cur.botId !== activeBot().id) return;
-  if (cur.node && cur.node.isConnected) return;
+  var feedback = pendingStatusFeedback(cur);
+  if (feedback.required && cur.typing){
+    if (cur.typing.parentNode) cur.typing.parentNode.removeChild(cur.typing);
+    cur.typing = null;
+  }
+  if (cur.node && cur.node.isConnected){
+    renderPendingStatus(cur);
+    return;
+  }
   cur.node = null;
   if (cur.text){
     if (cur.typing && cur.typing.isConnected) cur.typing.remove();
-    clearPendingStatus(cur);
     cur.node = appendMsg('bot streaming',cur.text);
+    renderPendingStatus(cur);
     return;
   }
-  if (state.showProgress === false) return;
-  if (cur.typing && cur.typing.isConnected) return;
-  cur.typing = appendTyping();
+  if (!feedback.required && state.showProgress !== false && (!cur.typing || !cur.typing.isConnected)) cur.typing = appendTyping();
+  renderPendingStatus(cur);
 }
 
 function appendToolUi(b, target){
@@ -3207,29 +3214,73 @@ function bindToolUi(box, b){
   });
 }
 
-/* 智能体干活时的状态行（「思考中…」「跑测试」这类），不混进正文 */
-function setPendingStatus(text){
-  var cur = activePending();
-  if (!cur) return;
-  cur.statusText = text;
-  refreshBoard();
-  if (!state.showProgress){ clearPendingStatus(cur); return; }
-  if (cur.statusNode && !cur.statusNode.isConnected) cur.statusNode = null;
-  if (!cur.statusNode){
-    var d = document.createElement('div');
-    d.className = 'msg status';
-    var box = $('#messages');
-    if (cur.typing && cur.typing.parentNode) cur.typing.parentNode.insertBefore(d, cur.typing);
-    else if (box) box.appendChild(d);
-    cur.statusNode = d;
+/* 智能体干活时的状态行（「思考中…」「跑测试」这类），不混进正文。
+ * 这里的窄状态优先级必须从待处理对象派生：renderChat() 会重建消息 DOM，
+ * 不能只依赖一次性的 setPendingStatus() 写入，否则切 Bot 或切偏好后会丢掉
+ * “正在保存更正 / 等待上一轮退出 / 正在停止”的事实反馈。
+ */
+function pendingStatusFeedback(cur){
+  if (!cur) return { text:'', required:false, kind:'' };
+  var draft = correctionDrafts[cur.botId];
+  if (cur.stopUnconfirmed){
+    return { text:'停止未确认：'+(cur.stopError || '仍在等待执行器退出'), required:true, kind:'stop-unconfirmed' };
   }
-  cur.statusNode.textContent = text;
-  scrollChat();
+  if (cur.stopping){
+    return { text:'正在停止，等待执行器退出', required:true, kind:'stopping' };
+  }
+  if (draft && !draft.activated){
+    return draft.accepted
+      ? { text:'更正已保存，等待上一轮退出', required:true, kind:'correction-queued' }
+      : { text:'正在保存更正', required:true, kind:'correction-saving' };
+  }
+  if (cur.queuedCorrection){
+    return { text:'更正已保存，等待上一轮退出', required:true, kind:'correction-queued' };
+  }
+  if (cur.correctionRunning){
+    return { text:'正在按更正后的目标继续', required:true, kind:'correction-running' };
+  }
+  return { text:String(cur.statusText || ''), required:false, kind:'runtime' };
 }
 
 function clearPendingStatus(cur){
   if (cur && cur.statusNode && cur.statusNode.parentNode) cur.statusNode.parentNode.removeChild(cur.statusNode);
   if (cur) cur.statusNode = null;
+}
+
+function renderPendingStatus(cur){
+  if (!cur || !activeBot() || cur.botId !== activeBot().id) return;
+  var feedback = pendingStatusFeedback(cur);
+  if (feedback.required && cur.typing){
+    if (cur.typing.parentNode) cur.typing.parentNode.removeChild(cur.typing);
+    cur.typing = null;
+  }
+  var visible = !!feedback.text && (state.showProgress !== false || feedback.required);
+  if (!visible){ clearPendingStatus(cur); return; }
+  if (cur.statusNode && !cur.statusNode.isConnected) cur.statusNode = null;
+  var box = $('#messages');
+  if (!box) return;
+  var hint = box.querySelector('.chat-hint');
+  if (hint) hint.remove();
+  if (!cur.statusNode){
+    var d = document.createElement('div');
+    d.className = 'msg status';
+    d.setAttribute('role','status');
+    d.setAttribute('aria-live','polite');
+    d.setAttribute('aria-atomic','true');
+    if (cur.typing && cur.typing.parentNode) cur.typing.parentNode.insertBefore(d, cur.typing);
+    else box.appendChild(d);
+    cur.statusNode = d;
+  }
+  if (cur.statusNode.textContent !== feedback.text) cur.statusNode.textContent = feedback.text;
+  scrollChat();
+}
+
+function setPendingStatus(text, target){
+  var cur = target || activePending();
+  if (!cur) return;
+  cur.statusText = text;
+  refreshBoard();
+  renderPendingStatus(cur);
 }
 
 var correctionDrafts = Object.create(null);
@@ -3252,6 +3303,7 @@ function activateCorrectionDraft(botId, streamId){
   if (state.activeId === botId && state.showProgress !== false) draft.next.typing = appendTyping();
   setPendingFor(botId,draft.next);
   boardNotices[botId] = '更正已保存，等待上一轮退出';
+  if (state.activeId === botId) ensurePendingUi(draft.next);
   syncBrainActivity(); updateActiveBusy(); refreshBoard();
 }
 
@@ -3260,7 +3312,9 @@ function queueCorrection(bot, previous, text){
   var streamId = 'st_' + now().toString(36) + Math.random().toString(36).slice(2,8);
   var draft = {previous:previous,activated:false,next:{id:streamId,botId:bot.id,text:'',node:null,typing:null,startedAt:now(),phase:'thinking',queuedCorrection:true}};
   correctionDrafts[bot.id] = draft;
-  boardNotices[bot.id] = '正在保存更正'; refreshBoard();
+  boardNotices[bot.id] = '正在保存更正';
+  if (state.activeId === bot.id) renderPendingStatus(previous);
+  updateActiveBusy(); refreshBoard();
   draft.request = flush().then(function(result){
     if (correctionDrafts[bot.id] !== draft) return null;
     if (result && result.ok === false) throw new Error(result.message || '状态保存失败');
@@ -3280,30 +3334,54 @@ function queueCorrection(bot, previous, text){
     delete correctionDrafts[bot.id];
     boardNotices[bot.id] = '更正未接收，上一轮状态未改变：'+(error.message || '请重试');
     if (state.activeId === bot.id && !$('#chat-input').value) $('#chat-input').value = text;
-    toast(error.message || '更正未接收'); refreshBoard();
+    if (state.activeId === bot.id) renderPendingStatus(previous);
+    updateActiveBusy(); toast(error.message || '更正未接收'); refreshBoard();
   });
 }
 
-function setBusy(busy){
+function setBusy(pending){
   var btn = $('#btn-send');
   if (!btn) return;
-  btn.classList.toggle('stop', !!busy);
-  // 按钮本身是白色圆形箭头（CSS 画），文字只留给读屏与提示
-  btn.setAttribute('aria-label', busy ? '停止生成' : '发送');
-  btn.setAttribute('title', busy ? '停止生成（Esc）；输入更正后按 Enter 发送' : '发送（Enter）');
+  var busy = !!pending;
+  var feedback = pendingStatusFeedback(pending);
+  var stopping = !!(pending && (pending.stopping || pending.stopUnconfirmed));
+  btn.classList.toggle('stop', busy);
+  // 按钮本身是白色圆形箭头（CSS 画），文字只留给读屏与提示。
+  // 停止请求尚未确认时仍保持 stop affordance，避免把未确认误报成空闲。
+  if (!busy){
+    btn.setAttribute('aria-label', '发送');
+    btn.setAttribute('title', '发送（Enter）');
+  } else if (stopping){
+    var stopLabel = pending.stopUnconfirmed ? '停止未确认，等待执行器退出' : '正在停止，等待执行器退出';
+    btn.setAttribute('aria-label', stopLabel);
+    btn.setAttribute('title', pending.stopUnconfirmed ? stopLabel+'（Esc 可重试）' : stopLabel+'；请稍候');
+  } else {
+    btn.setAttribute('aria-label', '停止生成');
+    btn.setAttribute('title', '停止生成（Esc）'+(feedback.text ? '；'+feedback.text : '；输入更正后按 Enter 发送'));
+  }
   var input = $('#chat-input');
   if (input){
     input.disabled = false;
     if (busy){
       if (!input.hasAttribute('data-idle-placeholder')) input.setAttribute('data-idle-placeholder',input.placeholder);
-      input.placeholder = '输入更正，Enter 发送；Esc 停止';
+      if (stopping){
+        input.placeholder = pending.stopUnconfirmed
+          ? '停止未确认，等待执行器退出；Esc 重试停止'
+          : '正在停止，等待执行器退出；请稍候';
+      } else if (feedback.kind === 'correction-saving') {
+        input.placeholder = '正在保存更正，请稍候；Esc 停止';
+      } else if (feedback.kind === 'correction-queued') {
+        input.placeholder = '更正已保存，等待上一轮退出；Esc 停止';
+      } else {
+        input.placeholder = '输入更正，Enter 发送；Esc 停止';
+      }
     } else if (input.hasAttribute('data-idle-placeholder')){
       input.placeholder = input.getAttribute('data-idle-placeholder'); input.removeAttribute('data-idle-placeholder');
     }
   }
 }
 
-function updateActiveBusy(){ setBusy(!!activePending()); }
+function updateActiveBusy(){ setBusy(activePending()); }
 
 function showNoEngineNotice(bot){
   var message = bridge
@@ -3385,7 +3463,7 @@ function sendBotMessage(botId,value){
   var bot = botById(botId), text = String(value || '').trim();
   var previous = pendingFor(botId);
   if (!text || !bot) return false;
-  if (previous && (previous.stopping || correctionDrafts[botId])) { toast('正在保存或停止，请稍候'); return false; }
+  if (previous && (previous.stopping || previous.stopUnconfirmed || correctionDrafts[botId])) { toast('正在保存或停止，请稍候'); return false; }
   if (previous && (!bridge || typeof bridge.steerChat !== 'function')) { toast('请先停止当前回复'); return false; }
   if (state.activeId === botId) window.OpenBotChatLayout.followLatest(true);
   delete boardNotices[botId];
@@ -3404,6 +3482,15 @@ function stopStreaming(){
   if (b) stopStreamingFor(b.id, false);
 }
 
+function stopReceiptConfirmed(receipt){
+  return !!receipt && (receipt.ok === true || (receipt.ok === false && receipt.code === 'STREAM_NOT_FOUND'));
+}
+
+function stopReceiptError(receipt, label){
+  if (receipt && receipt.ok === false && receipt.message) return receipt.message;
+  return label+'未返回明确停止确认';
+}
+
 async function stopStreamingFor(botId, silent){
   var cur = pendingFor(botId);
   if (!cur || cur.stopping) return;
@@ -3411,20 +3498,51 @@ async function stopStreamingFor(botId, silent){
   if (correction) correction.stopRequested = true;
   delete correctionDrafts[botId];
   cur.stopping = true;
-  boardNotices[botId] = '正在停止，等待执行器退出'; refreshBoard();
+  cur.stopUnconfirmed = false;
+  cur.stopError = '';
+  boardNotices[botId] = '正在停止，等待执行器退出';
+  if (state.activeId === botId) renderPendingStatus(cur);
+  updateActiveBusy(); refreshBoard();
   try {
-    var receipt;
-    if (bridge && bridge.llmStop) receipt = await bridge.llmStop(cur.id);
-    else if (bridge && bridge.abort) receipt = await bridge.abort(cur.id);
+    var receipt = null, stopErrors = [], primaryError = null;
+    try {
+      if (bridge && bridge.llmStop) receipt = await bridge.llmStop(cur.id);
+      else if (bridge && bridge.abort) receipt = await bridge.abort(cur.id);
+      else throw new Error('执行器未提供停止确认');
+    } catch(error){
+      primaryError = error;
+    }
+    if (primaryError) stopErrors.push('旧轮：'+(primaryError.message || String(primaryError)));
+    else if (!stopReceiptConfirmed(receipt)) stopErrors.push(stopReceiptError(receipt, '旧轮'));
     // A queued correction may have been durably accepted while its ack was
     // travelling back. Stop that exact stream too before reporting idle.
     if (correction && correction.dispatched){
-      await correction.request;
-      if (correction.accepted && bridge && bridge.abort) receipt = await bridge.abort(correction.next.id);
+      var correctionError = null;
+      try { await correction.request; }
+      catch(error){ correctionError = error; }
+      if (correctionError) stopErrors.push('更正轮：'+(correctionError.message || String(correctionError)));
+      if (correction.accepted){
+        if (!bridge || !bridge.abort){
+          stopErrors.push('更正轮没有停止确认接口');
+        } else {
+          var correctionReceipt = null, correctionAbortError = null;
+          try { correctionReceipt = await bridge.abort(correction.next.id); }
+          catch(error){ correctionAbortError = error; }
+          if (correctionAbortError) stopErrors.push('更正轮：'+(correctionAbortError.message || String(correctionAbortError)));
+          else if (!stopReceiptConfirmed(correctionReceipt)) stopErrors.push(stopReceiptError(correctionReceipt, '更正轮'));
+        }
+      }
     }
-    if (receipt && receipt.ok === false && receipt.code !== 'STREAM_NOT_FOUND') throw new Error(receipt.message || '尚未确认退出');
+    if (stopErrors.length) throw new Error(stopErrors.join('；'));
   } catch(error){
-    if (pendingFor(botId) === cur){ cur.stopping = false; boardNotices[botId] = '尚未确认停止：'+error.message; toast(boardNotices[botId]); refreshBoard(); }
+    if (pendingFor(botId) === cur){
+      cur.stopping = false;
+      cur.stopUnconfirmed = true;
+      cur.stopError = error && error.message ? error.message : String(error || '请稍候重试');
+      boardNotices[botId] = '停止未确认：'+cur.stopError;
+      if (state.activeId === botId) renderPendingStatus(cur);
+      updateActiveBusy(); toast(boardNotices[botId]); refreshBoard();
+    }
     return;
   }
   if (pendingFor(botId) !== cur) return;
@@ -3455,6 +3573,9 @@ async function stopStreamingFor(botId, silent){
     if (cur.node && cur.node.parentNode) cur.node.parentNode.removeChild(cur.node);
     if (!silent) toast('已停止生成');
   }
+  // 停止确认后 pending 已清空；重建当前聊天 DOM，移除旧轮留下的普通
+  // 状态/工具进度行。输入框在 chat-view 外部，未提交草稿与阅读布局保持不变。
+  if (state.activeId === cur.botId) renderChat();
   refreshBoard();
 }
 
@@ -6836,7 +6957,10 @@ function wireBridge(){
     if (!cur || cur.id !== receipt.streamId) return;
     if (receipt.status === 'running' && cur.queuedCorrection){
       cur.queuedCorrection = false;
+      cur.correctionRunning = true;
       boardNotices[receipt.botId] = '正在按更正后的目标继续'; refreshBoard();
+      if (state.activeId === receipt.botId) renderPendingStatus(cur);
+      updateActiveBusy();
     }
     if (receipt.status === 'blocked') failPending('上一轮或子任务尚未确认退出，请先停止并核查后再继续。',receipt.botId,receipt.streamId);
   });
@@ -6849,7 +6973,7 @@ function wireBridge(){
     ensurePendingUi(cur);
     if (!cur.node){
       if (cur.typing && cur.typing.parentNode) cur.typing.parentNode.removeChild(cur.typing);
-      clearPendingStatus(cur);
+      if (!pendingStatusFeedback(cur).required) clearPendingStatus(cur);
       var d = document.createElement('div');
       d.className = 'msg bot streaming';
       $('#messages').appendChild(d);
@@ -6918,7 +7042,7 @@ function wireBridge(){
       syncBrainActivity();
       if (cur && statusText){ cur.statusText = statusText; refreshBoard(); }
       if (!cur || state.activeId !== cur.botId) return;
-      if (statusText) setPendingStatus(statusText);
+      if (statusText) setPendingStatus(statusText, cur);
     });
   }
 

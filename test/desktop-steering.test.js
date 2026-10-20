@@ -273,3 +273,95 @@ test('shared-journal fault blocks every pending lane but never claims another Bo
   fs.rmdirSync(f.file); fs.renameSync(backup, f.file);
   critic.resolve(); assert.equal((await two.completion).status, 'blocked'); assert.equal(criticFinished, true);
 });
+
+test('explicit close retries a repaired precommit failure, waits actual drain, and preserves a sealed lane', async t => {
+  const f = await fixture(t), entered = deferred(), executorExit = deferred(), dependency = deferred();
+  const sealed = await f.service.start(meta('sealed-before-close'), async () => { throw Object.assign(new Error('owned cleanup failure'), { code: 'AGENT_CLEANUP_FAILED' }); });
+  assert.equal((await sealed.completion).status, 'blocked');
+  const sealedLane = f.service.snapshot().lanes.find(lane => lane.botId === 'writer').blocked;
+  let turn, aborts = 0, finished = false;
+  const active = await f.service.start(meta('retry-close-active', { botId: 'critic' }), async value => {
+    turn = value; value.trackDependency(dependency.promise);
+    value.signal.addEventListener('abort', () => { aborts++; executorExit.resolve(); }, { once: true });
+    entered.resolve(); await executorExit.promise;
+  });
+  await entered.promise; active.completion.then(() => { finished = true; });
+  const backup = f.file + '.owned-backup'; fs.renameSync(f.file, backup); fs.mkdirSync(f.file);
+  let repaired = false;
+  try {
+    const first = f.service.close(); assert.strictEqual(f.service.close(), first, 'concurrent closes share the same attempt');
+    await assert.rejects(first.accepted, { code: 'DESKTOP_JOURNAL_WRITE_FAILED' });
+    await assert.rejects(first, { code: 'DESKTOP_JOURNAL_WRITE_FAILED' });
+    assert.equal(f.service.snapshot().closed, false); assert.equal(f.service.snapshot().fault, null);
+    assert.equal(aborts, 0); assert.equal(turn.signal.aborted, false); assert.equal(finished, false);
+    assert.equal(f.service.snapshot().records.find(record => record.streamId === 'retry-close-active').status, 'running');
+    fs.rmdirSync(f.file); fs.renameSync(backup, f.file); repaired = true;
+    const retried = f.service.close(); assert.notStrictEqual(retried, first, 'repair permits an explicit fresh close attempt');
+    await retried.accepted;
+    assert.equal(aborts, 1); assert.equal(finished, false, 'durable cancellation is not proof the native dependency exited');
+    assert.equal(f.disk().records.find(record => record.streamId === 'retry-close-active').status, 'canceling');
+    dependency.resolve();
+    const stopped = await retried;
+    assert.equal(stopped.find(record => record.streamId === 'retry-close-active').status, 'canceled');
+    assert.equal(f.disk().records.find(record => record.streamId === 'retry-close-active').status, 'canceled');
+    assert.equal(f.service.snapshot().closed, true); assert.equal(f.service.snapshot().fault, null);
+    assert.deepEqual(f.service.snapshot().lanes.find(lane => lane.botId === 'writer').blocked, sealedLane);
+    const reopened = new DesktopSteering({ dir: f.dir }); await reopened.ready();
+    await assert.rejects(reopened.start(meta('still-sealed-after-retry'), async () => assert.fail('sealed lane replayed')), { code: 'DESKTOP_LANE_BLOCKED' });
+    await reopened.close();
+  } finally {
+    if (!repaired) { fs.rmdirSync(f.file); fs.renameSync(backup, f.file); }
+    executorExit.resolve(); dependency.resolve(); await active.completion;
+  }
+});
+
+test('failed close never reopens admission or automatically starts an already queued replacement', async t => {
+  const f = await fixture(t), entered = deferred(), oldExit = deferred(); let pendingStarts = 0, pendingFinished = false;
+  const active = await f.service.start(meta('closing-old'), async () => { entered.resolve(); await oldExit.promise; });
+  await entered.promise;
+  const pending = await f.service.steer(steer('closing-pending', 'closing-old'), async () => { pendingStarts++; });
+  pending.completion.then(() => { pendingFinished = true; });
+  const backup = f.file + '.owned-backup'; fs.renameSync(f.file, backup); fs.mkdirSync(f.file);
+  let repaired = false;
+  try {
+    const first = f.service.close();
+    await assert.rejects(first, { code: 'DESKTOP_JOURNAL_WRITE_FAILED' });
+    await assert.rejects(first.accepted, { code: 'DESKTOP_JOURNAL_WRITE_FAILED' });
+    fs.rmdirSync(f.file); fs.renameSync(backup, f.file); repaired = true;
+    await assert.rejects(f.service.start(meta('closing-other', { botId: 'critic' }), async () => assert.fail('failed close reopened admission')), { code: 'DESKTOP_CLOSED' });
+    oldExit.resolve(); assert.equal((await active.completion).status, 'superseded');
+    await f.service.queue; await f.service.queue;
+    assert.equal(pendingStarts, 0); assert.equal(pendingFinished, false);
+    assert.equal(f.service.snapshot().lanes[0].pendingStreamId, 'closing-pending');
+    const retried = f.service.close(); await retried.accepted; await retried;
+    assert.equal((await pending.completion).status, 'canceled'); assert.equal(pendingStarts, 0);
+  } finally {
+    if (!repaired) { fs.rmdirSync(f.file); fs.renameSync(backup, f.file); }
+    oldExit.resolve(); await active.completion;
+  }
+});
+
+test('close after an uncertain post-rename commit remains sealed and cannot clear its rejected attempt', async t => {
+  const f = await fixture(t), entered = deferred(), exit = deferred(); let aborts = 0;
+  const active = await f.service.start(meta('post-rename-active'), async turn => {
+    turn.signal.addEventListener('abort', () => { aborts++; }); entered.resolve(); await exit.promise;
+  });
+  await entered.promise;
+  const promises = require('node:fs/promises'), originalOpen = promises.open;
+  promises.open = async function(file, ...args) {
+    const handle = await originalOpen.call(this, file, ...args);
+    if (file === f.dir && args[0] === 'r') handle.sync = async () => { throw Object.assign(new Error('owned directory sync failure'), { code: 'EIO' }); };
+    return handle;
+  };
+  let first;
+  try {
+    first = f.service.close(); await assert.rejects(first, { code: 'DESKTOP_JOURNAL_WRITE_FAILED' });
+    await assert.rejects(first.accepted, { code: 'DESKTOP_JOURNAL_WRITE_FAILED' });
+  } finally { promises.open = originalOpen; }
+  assert.equal(f.disk().records[0].status, 'canceling', 'rename happened before the failing directory sync');
+  assert.deepEqual(f.service.snapshot().fault, { code: 'DESKTOP_JOURNAL_WRITE_FAILED' });
+  assert.equal(f.service.snapshot().closed, false); assert.equal(aborts, 0);
+  assert.strictEqual(f.service.close(), first, 'uncertain commit never becomes retryable');
+  await assert.rejects(f.service.start(meta('after-uncertain-close'), async () => assert.fail('fault reopened admission')), { code: 'DESKTOP_JOURNAL_WRITE_FAILED' });
+  exit.resolve(); assert.equal((await active.completion).status, 'blocked');
+});
