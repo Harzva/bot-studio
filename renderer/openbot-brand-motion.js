@@ -26,7 +26,9 @@
     var pageVisible = doc.visibilityState !== 'hidden';
     var inViewport = true;
     var windowFocused = typeof doc.hasFocus !== 'function' || doc.hasFocus();
+    var nativeVisible = true;
     var io = null;
+    var nativeUnsubscribe = null;
 
     function clearTimers() {
       if (nextTimer) root.clearTimeout(nextTimer);
@@ -36,7 +38,7 @@
       mark.classList.remove('is-blinking');
     }
     function canBlink() {
-      return pageVisible && inViewport && windowFocused && !prefersReduced() && mark.isConnected !== false;
+      return pageVisible && inViewport && windowFocused && nativeVisible && !prefersReduced() && mark.isConnected !== false;
     }
     function schedule(delay) {
       if (nextTimer) root.clearTimeout(nextTimer);
@@ -84,6 +86,10 @@
     }
     function setWindowBlurred() { setWindowFocused(false); }
     function setWindowFocusedEvent() { setWindowFocused(true); }
+    function setNativeVisible(value) {
+      nativeVisible = value !== false;
+      reconcile();
+    }
 
     if (root.IntersectionObserver) {
       io = new root.IntersectionObserver(function (entries) {
@@ -94,6 +100,15 @@
     doc.addEventListener('visibilitychange', setPageVisible);
     root.addEventListener('blur', setWindowBlurred);
     root.addEventListener('focus', setWindowFocusedEvent);
+    if (root.grokbot && typeof root.grokbot.onWindowVisibility === 'function') {
+      try {
+        var unsubscribe = root.grokbot.onWindowVisibility(setNativeVisible);
+        if (typeof unsubscribe === 'function') nativeUnsubscribe = unsubscribe;
+      } catch (error) {
+        // The optional desktop bridge must never prevent the browser renderer
+        // from mounting the quiet product mark.
+      }
+    }
     if (reduced) {
       if (reduced.addEventListener) reduced.addEventListener('change', reconcile);
       else if (reduced.addListener) reduced.addListener(reconcile);
@@ -106,6 +121,10 @@
         doc.removeEventListener('visibilitychange', setPageVisible);
         root.removeEventListener('blur', setWindowBlurred);
         root.removeEventListener('focus', setWindowFocusedEvent);
+        if (nativeUnsubscribe) {
+          try { nativeUnsubscribe(); } catch (error) {}
+          nativeUnsubscribe = null;
+        }
         if (reduced) {
           if (reduced.removeEventListener) reduced.removeEventListener('change', reconcile);
           else if (reduced.removeListener) reduced.removeListener(reconcile);
