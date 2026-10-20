@@ -1775,3 +1775,20 @@ round4实际UI9/9后，独立静态审查发现真实并发阻断：旧queued写
 私有native-mainline-evidence/20261020-personal-runtime保留所有red/green、独立复核、源码及失败UI回执：round1夹具require缺失，round2抓旧轮金额丢失，round3抓UI loadAudit字段遗漏，round4交互6项通过但夹具app.quit忘断Playwright inspector而退出超时（不记成功、未向产品发强杀）；最后改用Playwright正常close断开调试器，round5全过程与真实退出通过。完整npm首947/969失败日志及修夹具/事件后970轮、最终精确冻结轮均保留，不回填早期结果。
 
 没有构建/安装App、写真实home/凭据、付费模型/真实消息/OS通知、修改生产/在线站/Android/Hub/右栏或推GitHub。并行硬件/空间Meta/侧栏等候选未合，后续从当时CURRENT核HEAD/WIP再窄合；共享开发入口将在本轮文档提交后更新，所有权随后释放。
+
+
+## PERSONAL-RUNTIME-POLISH：收尾交互与退出重试（2026-10-20）
+
+从共享CURRENT最新native-personal-runtime/f8b9456干净树创建native-personal-runtime-polish/codex/personal-runtime-polish，不合并其他候选。产品566089bc2cb3f5d93924e2eaad380ac169226e87；完整[回执](personal-runtime-polish-verification.json)与[用法](personal-runtime-polish.md)。root负责状态边界/组合测试/真实源App与交接；Luna只改index既有聊天JS；worker只改desktop-steering及测试；explorer只读真实main退出片段审计。没有右栏/Android/Hub/硬件/Workspace Profile/侧栏等并行WIP覆盖。
+
+收尾落点：状态从pending flags派生，聊天中明确更正保存、等待旧轮退出、按新目标继续、正在停止和停止未确认；必要提示在普通进度关闭、切Bot/重建DOM后恢复，polite且相同文字不重复写。必要状态移除typing，输入/按钮提示与实际阶段一致；停止期间Enter不发请求、不清草稿。缺失或失败ack不能假称空闲；旧流未知仍尽力取消在途更正的精确stream，各回执分别核验，后一个成功不能盖过旧个未知。最后视觉发现停止后的旧普通工具DOM仍残留，确认后经原renderChat清理；工具历史和输入草稿保留，最终实际DOM断言为0条普通tool/status/typing。
+
+独立审计另证P2：close取消保存明确rename前失败后缓存rejected Promise，恢复存储仍无法第二次退出，abort/host cleanup/quit都0。最小修复保留只进不退的closeRequested闩锁以封新run与pending自动启动，仅在明确写前失败、尚未接受且无fault时清本次Promise；第二次显式退出再保存取消并等真实drain。后提交dirsync未知与blocked lane仍封闭。新3项red1过/2失败→模块21/21；独立原main源码片段与真实协调器复测，取消/各宿主cleanup/quit各1、executor进入1，sealed lane内存及重启保持，未扩大恢复能力。
+
+最终运行输入eda9c247f4140803936e0fdbd36a1415aeb9fa1316096311795f465757f5ef11 /218；相对最新起点仅src/desktop-steering.js和renderer/index.html变化，其余216运行输入逐字保持。84保护UI资源/1inline/3062a173保持，无新样式/动画/依赖。核心970/970、运行129/129、UI基线35/35、chat-intent7/7全过（组间交集不累加，未重跑完整npm附加组织组）。运行测试初125/129与chat-intent2/7是旧VM未提取新增stopReceipt helper，只接真实helper后通过，原断言保留。原typing/未知ack红测试与每轮源摘要/日志都留档。
+
+最终源Electron7/7，同冻结源码，真实更正/等待旧依赖/切Bot/关闭progress/按新目标继续/停止Enter与草稿/审计双币种/停止后清理，3次自有回环模型请求、正常exit0/null且专用PID/资料消失；11图亮暗/980px。Luna初版6图ship但指出停止图普通进度残留，root证实DOM未重绘后修；最终补2图ship且无残留。首UI7/7只证明当时断言，未回填为覆盖DOM清理；round2新增零残留断言重跑。round1脚本由final仅移除唯一新增断言重建，与其原回执SHA精确一致，标注reconstructed；final脚本原件及provenance均保留。
+
+按impeccable/uncodixfy沿原生风格做窄polish，cxluna实现/像素复核。单次detector3条warning均为已有设置标题层级与组织空间实际进度动点，原保护文件未改；未借收尾重构别人的模块或宣称检测器零warning。所有证据在私有native-mainline-evidence/20261020-personal-runtime-polish，脱敏索引见回执。
+
+保持0.10.9开发源码、App卸载和旧0.10.8包，没有构建/安装、写真实home/凭据、付费模型/消息/OS通知、云/在线站部署或GitHub推送。检查点仍固定只读CLI，费用仍已报告保留运行范围，手机LAN真模型/公网Hub/新扫码真机/实际合盖及长期运行未新增验收。本轮文档提交后更新CURRENT并释放所有权；后续先核届时最新HEAD/WIP再窄合。

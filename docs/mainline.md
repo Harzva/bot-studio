@@ -1,5 +1,11 @@
 # 原生 UI 与内核统一主线
 
+最新开发入口（2026-10-20）：`work/native-personal-runtime-polish` / `codex/personal-runtime-polish`，从最新轻量运行主线`f8b9456`继续。聊天明确显示更正保存/等待/继续及停止状态，关闭普通进度仍保必要反馈，停止回执未知不假称空闲，草稿保留，确认后清掉残留的普通运行提示。退出取消落盘在提交前明确失败时可修复存储后再次显式退出；新任务仍被封闭，提交后未知故障不放开。用法[运行收尾](personal-runtime-polish.md)，提交/源码与验收见[收尾回执](personal-runtime-polish-verification.json)。
+
+运行输入`eda9c247f4140803936e0fdbd36a1415aeb9fa1316096311795f465757f5ef11` /218，仅index聊天JS与desktop-steering模块改变；84保护资源/1inline及保护SHA3062a173保持。运行129、UI基线35和源Electron7/7通过，核心与独立复核结果见回执；实际3次回环模型请求、正常exit0/null、通知替换、临时资料清理。保持0.10.9开发源码、App卸载与旧0.10.8包，没有新增基础设施、重装App、操作真实账号/消息/生产服务或推GitHub。并行候选/WIP保持。
+
+## 此前源码检查点：PERSONAL-RUNTIME
+
 最新开发入口（2026-10-20）：`work/native-personal-runtime` / `codex/personal-runtime`，从最新Personal Agent收尾`5712d810`继续。四项薄接线已实现：本机对话Enter更正与真实退出屏障、固定只读文件审计检查点、已报告缓存与双币种成本、完成/阻塞/审批的安静通知。用法与边界见[Personal Bot运行说明](personal-runtime.md)，提交与完整证据见[源码回执](personal-runtime-verification.json)。
 
 最终运行输入`ba1f5ab3f185c836bb9f18ebf661812c38a4dd44c44b6b91e0f0ec1303244def` /218。完整npm核心970/970及46/48/48/8/23/55/28/44/4/120分组通过，0fail/skip/cancel，组间有交集不累加。源Electron6/6，实际更正/停止/审计亮暗及980px窗口，3次自有回环模型请求、系统通知sender替换，最终正常exit0/null；没有付费API或真实消息。独立复核接受原生输入drain、durable终态、只读续跑与事件用量保存，Luna视觉复核接受，排队/停止专用文案未见于截图，退出时序由实际运行断言另证。
