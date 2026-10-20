@@ -1,4 +1,5 @@
 'use strict';
+const { uiText } = require('./helpers/ui-copy');
 const assert = require('assert/strict');
 const fs = require('fs');
 const path = require('path');
@@ -14,7 +15,7 @@ async function run() {
     const events = []; let dialogs = 0, auditFails = false, hostValid = true;
     let answer = async () => ({ response: 1 });
     const permission = vm.runInNewContext(source.slice(start, end) + '\nrequestAgentPermission;', {
-      crypto, currentState: { bots: [{ id: 'native_bot', name: '自有执行 Bot' }] }, permissionChain: Promise.resolve(), win: { isDestroyed: () => false },
+      uiText, crypto, currentState: { bots: [{ id: 'native_bot', name: '自有执行 Bot' }] }, permissionChain: Promise.resolve(), win: { isDestroyed: () => false },
       notifyAttention() {},
       executionTarget: value => ({ hostId: value.hostId }),
       executionHost: { requireCapability() { if (!hostValid) throw Object.assign(new Error('changed host'), { code: 'HOST_IDENTITY_UNAVAILABLE' }); } },

@@ -1,4 +1,5 @@
 'use strict';
+const { tr } = require('./helpers/ui-copy');
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
@@ -16,6 +17,7 @@ function fixture() {
   const previous = { id: 'old', botId: bot.id, text: 'Partial answer', node: null, typing: null };
   const pending = { worker: previous }, input = { value: '' }, saveGate = deferred(), ack = deferred(), abort = deferred(), nextAbort = deferred();
   const calls = [], stopCalls = [], notices = [], redraws = [], context = {
+    tr,
     state: { activeId: bot.id, showProgress: false }, correctionDrafts: Object.create(null), boardNotices: {}, brainPausedRuns: {},
     pendingByBot: pending, unread: {}, bridge: {
       steerChat: request => { calls.push(request); return ack.promise; }, abort: id => { stopCalls.push(id); return id === 'old' ? abort.promise : nextAbort.promise; }
@@ -122,7 +124,7 @@ function viewFixture() {
   messages.root = true; input.placeholder = '发一句话';
   const current = { id:'new', botId:'worker', text:'', queuedCorrection:true }, other = { id:'other', botId:'other', text:'' };
   const pending = { worker:current, other };
-  const context = { state:{activeId:'worker',showProgress:true}, correctionDrafts:{}, document:{createElement: tag => new Element(tag)},
+  const context = { tr, state:{activeId:'worker',showProgress:true}, correctionDrafts:{}, document:{createElement: tag => new Element(tag)},
     $: selector => ({'#messages':messages,'#chat-input':input,'#btn-send':button})[selector],
     activeBot: () => ({id:context.state.activeId}), activePending: () => pending[context.state.activeId],
     refreshBoard() {}, scrollChat() {}, appendMsg: (role,text) => { const node = new Element('div'); node.className = 'msg '+role; node.textContent = text; messages.appendChild(node); return node; }
