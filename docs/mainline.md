@@ -1,6 +1,12 @@
 # 原生 UI 与内核统一主线
 
-最新组合入口：`work/native-workspace-meta-profiles`，合并已验收 Workspace Profile `fc75945` 与 Personal Runtime 收尾 `8bc535491175a52bafc3cee5bd972162fa0aa2ea`，正在核验最终组合。原始独立与先前组合验收保留，不能代替本次结果。
+最新组合已验收（2026-10-20）：`work/native-workspace-meta-profiles` / `codex/workspace-meta-profile-native`。产品 `fc75945`、审阅 UI `80dc1fc`，最终组合 `cfb2b339f6be964bf26970da7067c095b1373915` 完整保留最新 Personal Runtime 收尾 `8bc5354`；index 逐字采用该主线，空间 JS/CSS 与核心逐字保持已审实现。用法见[空间 Profile](workspace-meta-profiles.md)，最终与历史范围见[验收回执](workspace-meta-profiles-verification.json)。
+
+最终 runtime `0ac83158fc3e2788b281f1cb37791624f79ca8e40427733565b046c8266d7190` /220。完整 npm 核心970及46/48/48/8/23/55/28/44/4/129/26分组、Meta98、UI35与chat-intent7断言通过，组间有交集不累加。独立实现点击覆盖完整矩阵，最终组合包重启读取v5、保存v6、导出定义、实际分析师私聊完成，最终PID10586原生两次Quit后exit0/null；最终两图Luna ship。新组合未重做普通聊天收尾的完整点击矩阵，其8bc独立验收保留，129运行回归已重跑。
+
+最终0.10.9本地预览DMG SHA `2c97b2ee7f5dc350140c9708f96ce1eaa302c8cb1f735d34de3e22c69fe38ba2`，ASAR `aafc0d920373a483874272af945646a902c947dacd31af7ea7fc7ca3a7f0b623`；完整release与只读挂载分别核220源码、620生产包/66977物理文件、签名与实际字节，正常detach。Mac正式App仍卸载，4份现存临时候选已注销并可恢复回收，已缺失旧build路径注销exit1单列，DMG/源码/原件保留。最终CUA选择另开默认资料实例10608，未编辑或发消息，原生退出且PID消失，退出码未捕获，不宣称真实home逐字不变。GPU/预算仍为声明，AutoResearch执行器未实现；Android/Hub/右栏及其他WIP、生产服务和GitHub未覆盖。
+
+以下为各批原验收历史，不能替代上述最终组合结果。
 
 ## 已合入：Personal Runtime 收尾
 

@@ -5,8 +5,8 @@
   "baseCommit": "5712d810a412d28d95e35d27ef305c18b1ff7c14",
   "featureCommit": "fc759454d814442534afc0a61e21c8131ce54718",
   "baselineCommit": "80dc1fc",
-  "sourceSha256": "9f092021bbe41d9184bcd5edcf0c93d230827453aeecadb061e786ee0c1ee102",
-  "sourceFiles": 216,
+  "sourceSha256": "0ac83158fc3e2788b281f1cb37791624f79ca8e40427733565b046c8266d7190",
+  "sourceFiles": 220,
   "ui": {
     "id": "openbot-native-ui-20261020-workspace-profiles",
     "protectedFiles": 84,
@@ -17,8 +17,6 @@
       "renderer/openbot-org-workspaces.css"
     ],
     "other82ProtectedFilesAndInlinePreserved": true,
-    "sourceUiProbeSha256": "b147de12988c44939401c2440fac3c22417b249cfd9119a72942afcf1fa8e004",
-    "probeToFinalOnlyRuntimeDifference": "renderer/ui-baseline.json reviewed metadata",
     "sourceAndPackagedScreenshotsReviewed": true,
     "actualWindowSizes": [
       [
@@ -29,12 +27,15 @@
         1004,
         724
       ]
-    ]
+    ],
+    "indexMatchesIntegratedMainline": true,
+    "workspaceImplementationMatchesReviewedFeature": true,
+    "finalPackagedScreenshotsReviewed": true
   },
   "tests": {
     "npmTest": {
       "ok": true,
-      "core": 963,
+      "core": 970,
       "groups": [
         46,
         48,
@@ -45,6 +46,7 @@
         28,
         44,
         4,
+        129,
         26
       ],
       "groupsOverlapDoNotSum": true
@@ -53,7 +55,9 @@
     "globalMetaProfile": 98,
     "uiBaseline": 35,
     "failures": 0,
-    "skips": 0
+    "skips": 0,
+    "personalRuntime": 129,
+    "chatIntentAssertions": 7
   },
   "nativeClickChecks": [
     "create workspace and choose actual members",
@@ -73,37 +77,46 @@
     "apply template to saved version preserving CAS base",
     "same Bot in second space receives independent profile and history",
     "read v4 after restarting actual App copied from verified DMG",
-    "actual DMG App receives v4 and assigned analyst role and completes reply"
+    "actual DMG App receives v4 and assigned analyst role and completes reply",
+    "first combined actual package restarts at v4, saves v5 and completes assigned analyst reply",
+    "final polished mainline package restarts at v5, saves v6, exports exact portable definition and completes assigned analyst reply",
+    "final actual packaged process exits through native menus with code 0 and signal null"
   ],
   "modelValidation": {
     "endpoint": "owned loopback SSE fixture",
-    "paidOrLiveProviderCalls": 0,
-    "actualRequests": 4,
+    "actualRequests": 6,
     "successfulSourceRequests": 3,
     "successfulFinalPackagedRequests": 1,
     "failedTemporaryBundleAttemptBeforeProvider": 1,
     "finalPackagedRun": "done",
-    "profileRevision": 4,
-    "credentialsOrActualPermissionsImported": false
+    "profileRevision": 6,
+    "credentialsOrActualPermissionsImported": false,
+    "successfulPreMergePackagedRequests": 1,
+    "successfulFirstCombinedRequests": 1,
+    "paidOrLiveProviderTestCalls": 0
   },
   "artifact": {
     "version": "0.10.9",
     "productionDependencies": 620,
     "physicalDependencyFiles": 66977,
     "productionSha256": "b37a414510f78a4b4fbed5a854163824449c98a38941052cad02d04b25a60a33",
-    "asarSha256": "24c5a82cecc5148476bbe363ff746528ac72206b7d1a4c1d835bca34d1072738",
-    "dmgFile": "OpenBot-0.10.9-fc75945-arm64.dmg",
-    "dmgSha256": "578d32a832d0530703b5e2a70d2c733104d092dfec5d3f54085ff37af90fa599",
+    "asarSha256": "aafc0d920373a483874272af945646a902c947dacd31af7ea7fc7ca3a7f0b623",
+    "dmgFile": "OpenBot-0.10.9-cfb2b33-arm64.dmg",
+    "dmgSha256": "2c97b2ee7f5dc350140c9708f96ce1eaa302c8cb1f735d34de3e22c69fe38ba2",
     "fullReleaseCheck": true,
     "fullDmgChecksumValid": true,
     "signature": "ad-hoc local preview; not notarized",
-    "installed": false
+    "installed": false,
+    "readOnlyDmgSourceAndPhysicalClosureVerified": true,
+    "readOnlyDmgMatchesClickedBuiltApp": true,
+    "readOnlyDmgDetachedNormally": true
   },
   "retainedEarlierFailures": [
     "initial source fixture shared Electron identifier conflicted with parallel UI selection; owned PID59022 received SIGTERM and was not counted as normal UI teardown",
     "first DMG check stopped on mandatory file lock held by its own build device; exact owned disk detached normally, original full checksum later VALID",
     "original build temporary App directory disappeared for an unconfirmed reason; one run failed before model call due to missing unpacked Node; owned PID84721 later received SIGTERM",
-    "same verified DMG copied read-only into stable owned directory; full source, dependency, signature and DMG guard passed, then actual model roundtrip passed"
+    "same verified DMG copied read-only into stable owned directory; full source, dependency, signature and DMG guard passed, then actual model roundtrip passed",
+    "final CUA selection additionally opened a default-data instance of the same candidate; no manual edits or messages sent; two native Quit requests and PID absent, exit code not observed; no claim of default-home byte preservation"
   ],
   "limitations": [
     "workspace conversations still one API Bot per turn without tools or delegation",
@@ -115,18 +128,55 @@
   "privateEvidence": "native-mainline-evidence/20261020-workspace-meta-profiles",
   "cleanup": {
     "finalNativeQuit": {
-      "pid": 95517,
+      "pid": 10586,
       "code": 0,
       "signal": null,
-      "at": "2026-10-20T04:50:34.186Z"
+      "at": "2026-10-20T05:14:00.335Z"
     },
     "temporaryAppsUnregistered": true,
-    "temporaryAppsRetiredRecoverably": 2,
+    "temporaryAppsRetiredRecoverably": 4,
     "temporaryOriginalPathsAbsent": true,
     "canonicalInstalled": false,
     "ownedDmgDevicesDetachedNormally": true,
-    "defaultOpenBotHomeOpened": false,
+    "defaultOpenBotHomeOpened": true,
     "alreadyMissingBuildPathUnregisterExitCode": 1,
-    "finalNativeQuitRequests": 2
+    "finalNativeQuitRequests": 2,
+    "extraDefaultDataInstance": {
+      "pid": 10608,
+      "openedDuringCuaSelection": true,
+      "nativeQuitRequests": 2,
+      "pidAbsent": true,
+      "exitCodeObserved": false,
+      "manualEditsOrMessagesSent": false,
+      "userHomeBytePreservationVerified": false
+    },
+    "finalCandidateUnregisterExitCode": 0
+  },
+  "integratedMainlineCommit": "8bc535491175a52bafc3cee5bd972162fa0aa2ea",
+  "integratedPersonalRuntimeCommit": "f8b945667cf14eb07cf55a930df3fd349b40f4bf",
+  "mergeCommit": "cfb2b339f6be964bf26970da7067c095b1373915",
+  "priorCheckpoints": [
+    {
+      "scope": "standalone before Personal Runtime integration",
+      "documentationCommit": "4a93e26",
+      "sourceSha256": "9f092021bbe41d9184bcd5edcf0c93d230827453aeecadb061e786ee0c1ee102",
+      "sourceFiles": 216,
+      "dmgSha256": "578d32a832d0530703b5e2a70d2c733104d092dfec5d3f54085ff37af90fa599",
+      "profileRevision": 4
+    },
+    {
+      "scope": "first combined f8b945 mainline",
+      "mergeCommit": "ba012daf755b6a9cf778d58e54cbcd5c87e6e30a",
+      "sourceSha256": "b6669142c2e8ceb031502cf70eb3268fb2d70f4cb13bad6e3009ef4dd873e5b9",
+      "sourceFiles": 220,
+      "dmgSha256": "cdb7e88df6a89860e4436a25ad74dac8ea7648875e80e44f5dfd65cfe646d8a1",
+      "profileRevision": 5
+    }
+  ],
+  "nativeClickScope": {
+    "fullMatrix": "standalone reviewed workspace implementation",
+    "firstCombinedReplay": "v4 to v5 save, export, actual request and normal exit",
+    "finalCombinedReplay": "v5 to v6 save, export, actual request and normal exit",
+    "ordinaryChatPolishUi": "inherited independent 8bc acceptance; combined 129 runtime regression passed, not a new full ordinary-chat click matrix"
   }
 }
