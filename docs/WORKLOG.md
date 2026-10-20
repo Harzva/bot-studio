@@ -1891,3 +1891,18 @@ UI守卫88文件/1inline、37项通过；原86项只有brand/icons两项改变�
 产品a34ca30；UI90/1inline保护7ab4b2baec18600837e565f53b407f3198fd7f8892ac55b0898fd4e627c6acda，原88保护项/inline逐字保持，37项guard通过，窄detector零finding。独立VM核非法/写前失败/rename后抛错/恢复warning/重启通过；写后异常核实际文件，避免错误回退。两轮源测试的等待失败原件保留，原因是Playwright默认light模拟覆盖nativeTheme；launch处移除工具模拟后，实际选择三主题、设置搜索、非法值拒绝、原生CSS切换、保存与重启恢复全部通过，无产品降级或放宽断言。
 
 最终源Electron7db17d9174194d536708e6c005bb5b467c8bd1341e642535343bc18f218219ba，0renderer错误/HTTP，两次exit0/null，自有资料移除。实际按钮/正文/次要文字对比分别约4.99/15.06/5.82，dark聊天/新建/全页设置/矩阵/980与light设置六图独立视觉接受。docs/appearance.md和机器回执、native-mainline-evidence/20261020-dark-theme完整留证。独立文件查看器/透明伙伴保留旧样式；不声称所有窗口已换皮。未打包安装或云/账号模型/生产/GitHub操作，两个现有App ASAR保持，最新CURRENT另记本源码候选。所有权交接后释放。
+
+
+## ENGLISH-UI：原生桌面双语收尾（2026-10-20）
+
+从CURRENT最新native-dark-theme/36c06187干净主线继续到native-english-ui/codex/english-ui-native，继承中性黑、自有OB黑点与完整浏览器交付，不覆盖旧renderer或并行市场/授权、Android/Hub、右栏结构。root负责语言核心/主进程preload/辅助窗口/守卫验收；worker分别负责index与19功能模块；Luna负责5元数据模块和独立像素复核；explorer独立复核持久化/权限/启动顺序与测试边界。官网版用CUA精确绑定实际translocation实例，只读走查11处并留11截图；未提交任务、授权、改账号/设置或复制代码资产。
+
+0.10.12产品7e9b12bc4870f97930759eaed03a0bf65a6eaa7a，language支持system/zh-CN/en，旧schema1主题文件兼容，偏好原子保存且与主题互保，下次启动应用，不主动reload/重启执行；同步只读boot先于静态标签初始化。只翻显式产品文案，不全局扫描或改用户数据；稳定ID/ARIA替代中文显示文案驱动的图标/分组，设置搜索和日期数字适配。未知服务诊断与模型输出保留原文；辅助窗口保留CSP/sandbox/IPC守卫。原生菜单英文，文件查看器和伙伴、扫码页文案适配；伙伴queued/thinking/working遗漏在独立审计后补齐。
+
+最终实际源f8839b062b5f2c71216855685fed6600d7048aec3f8503f1cf5633afb7648455/246。隔离Electron15处界面CJK产品标签零残留，中文人设/消息/文件名内容保真；主题搜索/浅深/980、中文重启、英文原生菜单、文件原文切换与伙伴开启关闭通过，两个正常exit0/null，自有资料移除，所有窗口0renderer错误/HTTP。14张自有截图经Luna复核，无新增CSS；全部既有CSS/图像和index inline保持，90项原保护资源只改30文案资源、新增i18n共91/1inline，保护99322626…，38项守卫通过。
+
+完整npm核心986/986及46/48/48/8/23/55/28/44/4/129/26/139分组通过，浏览器75pass/1既有skip；边界14、UI15、文件查看10、QR3另过，组间不相加。初源测试悬停按钮与不存在scheduled选项导致失败，修正夹具为hover和真实weekly值；初npm抽取VM缺tr依赖失败，769972c仅补7个夹具+实载真实translator的测试helper，所有原断言保持。首失败/首次绿/最终全窗口监测均保留，不冒充产品修复或全任务回放。index中译归一AST除启动/ARIA外行为保持，独立代码与测试夹具审阅无阻断，窄detector零finding。
+
+用法interface-language.md、机器回执interface-language-verification.json和私有native-mainline-evidence/20261020-english-ui留档。仅源码与截图，没有构建新DMG、安装/退出/替换真实App、改home/账号模型、外部消息、生产/在线站/GitHub发布；canonical0.9.8和官网版0.44.3的ASAR前后相同。Android/Hub/网站英文、原始诊断翻译与公开宣传素材另计。本轮所有权在CURRENT与协调日志登记后释放，下一位先核本入口HEAD/WIP再按文件合流。
+
+收尾重新读取CURRENT，发现并行云端完整Linux桌面候选native-desktop-runtime/2cac8994刚独立验收；其基于browser169a180，不含本树后续品牌/主题/英文。本轮未合入它，也不覆盖其CURRENT记录。英文UI入口单独列明，两个0.10.12候选按HEAD和source区分。下次整合应按文件保留双方新增能力，尤其main/preload/index/守卫元数据，不能拷贝整树renderer或直接宣称安装最新整合版。

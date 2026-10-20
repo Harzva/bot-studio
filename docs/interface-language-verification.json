@@ -1,0 +1,275 @@
+{
+  "schema": 1,
+  "date": "2026-10-20",
+  "version": "0.10.12",
+  "status": "verified-native-source-preview",
+  "baseCommit": "36c06187b6292453e98e218bd193330a17f141a1",
+  "productCommit": "7e9b12bc4870f97930759eaed03a0bf65a6eaa7a",
+  "branch": "codex/english-ui-native",
+  "source": {
+    "scope": "desktop-source-v1",
+    "sha256": "f8839b062b5f2c71216855685fed6600d7048aec3f8503f1cf5633afb7648455",
+    "files": 246
+  },
+  "uiBaseline": {
+    "ok": true,
+    "schema": 1,
+    "id": "openbot-native-ui-20261020-english",
+    "uiSourceCommit": "7e9b12bc4870f97930759eaed03a0bf65a6eaa7a",
+    "kernelSourceCommit": "a4526818341a9887c56dc89832a171f1df448008",
+    "installedSourceSha256": "27af15aeba586f3b11a80fdf5c281c65ddf0bdb046ad35bf5c5e1dce067e15e4",
+    "protectedFiles": 91,
+    "inlineStyleBlocks": 1,
+    "protectedSha256": "9932262604eeda2f32271bb46c5750e84ae7d019fd8107a74ea76642e1a4c029"
+  },
+  "sourceOnly": true,
+  "buildPerformed": false,
+  "installedAppReplaced": false,
+  "existingAppAsarsUnchanged": true,
+  "reference": {
+    "method": "Computer Use, read-only navigation",
+    "screenshots": 11,
+    "internalOnly": true,
+    "sourceCopied": false,
+    "designAdopted": [
+      "Short sentence-case labels",
+      "Stable navigation",
+      "Aligned settings rows",
+      "Advanced disclosure",
+      "Explicit availability and partial-data states"
+    ]
+  },
+  "language": {
+    "supported": [
+      "system",
+      "zh-CN",
+      "en"
+    ],
+    "systemFallback": "Chinese for Chinese system locales; English otherwise",
+    "applies": "next launch",
+    "devicePreference": "ui-appearance.json schema 1; optional language",
+    "preserved": [
+      "Bot names",
+      "personas",
+      "memories",
+      "conversations",
+      "custom labels",
+      "file names and content",
+      "unknown external diagnostics"
+    ],
+    "noGlobalUserTextScan": true,
+    "permissionsUnchanged": true
+  },
+  "verification": {
+    "native": {
+      "surfaces": [
+        "chat",
+        "new-bot",
+        "set-tab-general",
+        "set-tab-model",
+        "set-tab-apps",
+        "set-tab-data",
+        "board",
+        "board-980",
+        "organization",
+        "dashboard",
+        "new-meeting",
+        "scheduled-meeting",
+        "inspector",
+        "file-viewer",
+        "companion"
+      ],
+      "authoredCjkLeaks": 0,
+      "errors": [],
+      "rendererHttpRequests": [],
+      "englishBoot": {
+        "html": "en",
+        "locale": "en",
+        "boot": "en",
+        "dark": true
+      },
+      "saveThenChineseRestart": {
+        "html": "zh-CN",
+        "locale": "zh-CN",
+        "boot": "zh-CN"
+      },
+      "nativeMenus": [
+        "OpenBot",
+        "Edit",
+        "View",
+        "Window"
+      ],
+      "exits": [
+        {
+          "code": 0,
+          "signal": null
+        },
+        {
+          "code": 0,
+          "signal": null
+        }
+      ],
+      "ownedProfileRemoved": true
+    },
+    "unit": {
+      "uiLanguage": {
+        "pass": 14,
+        "fail": 0
+      },
+      "uiBaseline": {
+        "pass": 38,
+        "fail": 0
+      },
+      "uiUnit": {
+        "pass": 15,
+        "fail": 0
+      },
+      "fileViewer": {
+        "pass": 10,
+        "fail": 0
+      },
+      "phoneQr": {
+        "pass": 3,
+        "fail": 0
+      },
+      "fullNpm": {
+        "exit": 0,
+        "core": {
+          "pass": 986,
+          "total": 986
+        },
+        "downstream": [
+          {
+            "group": "catalog, context, media, interactions, CLI text",
+            "pass": 46
+          },
+          {
+            "group": "org-memory",
+            "pass": 48
+          },
+          {
+            "group": "org-workspaces",
+            "pass": 48
+          },
+          {
+            "group": "org-chart",
+            "pass": 8
+          },
+          {
+            "group": "bot-scope",
+            "pass": 23
+          },
+          {
+            "group": "bot-dashboards",
+            "pass": 55
+          },
+          {
+            "group": "meetings",
+            "pass": 28
+          },
+          {
+            "group": "meeting-schedules",
+            "pass": 44
+          },
+          {
+            "group": "hidden-bots",
+            "pass": 4
+          },
+          {
+            "group": "personal-runtime",
+            "pass": 129
+          },
+          {
+            "group": "workspace-profiles",
+            "pass": 26
+          },
+          {
+            "group": "agent-settings",
+            "pass": 139
+          },
+          {
+            "group": "browser",
+            "pass": 75,
+            "skip": 1
+          }
+        ],
+        "note": "Overlapping groups are not added together."
+      }
+    },
+    "visual": {
+      "reviewer": "cxluna",
+      "accepted": true,
+      "newCssAdded": false,
+      "notes": "English dark/light/980 and auxiliary windows accepted; intentional Chinese user content preserved."
+    },
+    "review": {
+      "indexChineseNormalizedAst": "Same behavior except intentional bootstrap/readiness and aria-expanded",
+      "appearanceAndIpc": "Independent review accepted; companion queued/thinking/working labels added",
+      "testFixtures": "Real translator loaded into seven extracted-VM harnesses; original assertions preserved"
+    },
+    "earlyAttempts": [
+      {
+        "receipt": "native-probe-first-failed.json",
+        "reason": "New Bot action deliberately appears on sidebar hover; corrected test to hover before normal click."
+      },
+      {
+        "receipt": "native-probe-schedule-fixture-failed.json",
+        "reason": "Harness requested nonexistent scheduled enum; corrected to existing weekly option."
+      },
+      {
+        "receipt": "npm-test.log",
+        "reason": "Extracted VM fixtures omitted module localization helper; test-only dependency wiring corrected."
+      }
+    ]
+  },
+  "evidence": {
+    "directory": "work/native-mainline-evidence/20261020-english-ui",
+    "files": {
+      "probe-native.cjs": "dbb4ac5fbbb8f6c3ad1c838e62c4b5021f82256ac499af01c75cf2b8d3ecaf93",
+      "native-probe.json": "2f213483c8b18c865ff5a995fb1048cbef2b9cde79cec6f8ab007a24ed3a17dc",
+      "native-probe-all-windows.log": "52bf46b74c0a0a55a41e163a968eae3d10d0a9ed8aac7b4fca6975f95f7b7a75",
+      "npm-test.log": "f8b2d71bdfc9cbe44b5f39ea55f9af2e5039ddc4aabc896778bda6b2f28667c6",
+      "npm-test-after-fixtures.log": "55caf32c4c6d62d68a014c7c11fa58bba528429198c3a956269ac23bc8cc7965",
+      "ui-baseline-test.log": "928b8153af3abac7106609210daec736ef3187206937c454beaa17b63f7b327a",
+      "language-boundaries-final.log": "64e569d41a57abf44b7b0d6869c1b7abf5513e66f8c4deadc631d7f47216e26d",
+      "ui-unit.log": "8909da6a136db0b082315dc174eb98ececf1bcb6d5afea17dc31453198b30858",
+      "file-viewer-test.log": "a6a67a8b747e2e9bd3342d59069236ae13cfc36a7fbf1a409b39ee93b66c4710",
+      "phone-qr-test.log": "d8cfd90b209b491198bc7c5966efeef76a8121391f3b3ed41babfa1061cbdc6e",
+      "design-detector.json": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+      "baseline-transition.json": "5fc2bb53ad34017af71dff42e166d1e8a1774f5a4a5207785e6b5fdc98494496",
+      "installed-after.json": "236acdadbe9948ebb477bc4672c48bf4be33b263a793b8b13fba305d05606419",
+      "native-probe-first-failed.json": "e6a3c21629c70165e3f02ba287279e11c3a978576e9582298797f86c34b3fea0",
+      "native-probe-schedule-fixture-failed.json": "6063827b2118c70c843f932652f240f7affa531cdfda501429d0c84f983f8883"
+    },
+    "screenshots": {
+      "en-dark-980.png": "c7bcc09f508d958d4ab27a67401c32e9469f9505216b48cef12fabf19a181c46",
+      "en-dark-board.png": "c5a0a59f293c8fd2598aa7166ff695faaccdc75de5f47eec29f5e2a4ca2b7460",
+      "en-dark-chat.png": "8b70084f0902c8fe41f2d605a641fa3b572f066e5e18fec35ec09066fae1a2c8",
+      "en-dark-dashboard.png": "e9f864492bb47e0fb4dee73c3c589116f9d408ad2a73314647096b027a97e816",
+      "en-dark-inspector.png": "b122b51fdbb7532a84585a926494220f2d5a480870d27ad79b77f8f4f95a3c25",
+      "en-dark-new-bot.png": "02fdd3d15205b43a72fe170cde4c53b91c4c5b2b72cc65d58660823888ea2faf",
+      "en-dark-new-meeting.png": "a75f9fa4b5ab3f127f9b49f42228c5bbbdfd9e2b137e8d5035f77d8555ba9e86",
+      "en-dark-organization.png": "2324e88b876a8a3642d30e130c406dcee6dd8e3fc5bf786cffebdcafbcdb6848",
+      "en-desktop-companion.png": "89b0f8d7bf3110ec847d3cb5cfd168ee77cf68f75dcff5ab4266afe4a14cd7fb",
+      "en-file-viewer.png": "9de41056b91a3d126eac128a75d6688192e2c2ab6d9b28cabd48a013c9119b05",
+      "en-light-settings.png": "26840298d209a4be617f49088e3ddff24766b5191d85d306fabbee64656de492",
+      "en-set-tab-apps.png": "d07ea1693cdb29103f141f186e7f3e6e2c7b94967cd5af9193266cace95e65c5",
+      "en-set-tab-general.png": "65f53bacb5d9f12810fa80c07821eb6e030cc2f88bcd62150739ce6382573f6c",
+      "zh-restarted.png": "45dab78ff0261671f284bf271f89a3d37f318db839b0a07deef8c787dde36ad3"
+    }
+  },
+  "limits": [
+    "No new DMG, app installation, production or GitHub/site publication",
+    "No real model, authorization or external message call",
+    "Android, Hub and online documentation were not localized this round",
+    "Unknown service diagnostics and model output retain original language",
+    "Reference screenshots may contain device/account context and are not public marketing assets"
+  ],
+  "parallelCandidate": {
+    "branch": "codex/desktop-runtime-native",
+    "worktree": "work/native-desktop-runtime",
+    "head": "2cac8994d1d1887fc6f2424fa96f6ee2b899ebbc",
+    "merged": false,
+    "note": "Completed independently during this task; same 0.10.12 candidate number is not source identity. Preserve both via reviewed file-level integration."
+  }
+}

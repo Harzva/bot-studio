@@ -1,6 +1,12 @@
 # 原生 UI 与内核统一主线
 
-最新已验收桌面源码为 **中性黑主题候选**（0.10.11，2026-10-20）：`work/native-dark-theme` / `codex/dark-theme-native`，产品 `a34ca3011e48675069b17fedbb39aefd02ea5f11`，完整继承黑点眨眼 `8aeda923`。设置中可选择跟随系统/浅色/深色，保存本机偏好并立即生效；原生选择、搜索、非法值、重启和浅深/980视觉均通过，原88保护资源/inline保持。仍为源码交付，没有重新打包安装；说明见[应用主题](appearance.md)与[验收回执](appearance-verification.json)。
+最新已验收英文 UI 源码为 **English UI 候选**（0.10.12，2026-10-20）：`work/native-english-ui` / `codex/english-ui-native`，产品 `7e9b12bc4870f97930759eaed03a0bf65a6eaa7a`，完整继承中性黑主题 `36c06187`。中文、English、跟随系统共用一套原生 UI；选择语言后下次启动应用，不重启任务、不翻译用户资料。实际英文 15 处界面、主题/搜索、中文重启、辅助窗口与内容保真通过，视觉无需新增 CSS。仍为源码交付，没有打包或替换安装版。用法见[界面语言](interface-language.md)，来源和完整验收见[回执](interface-language-verification.json)。
+
+并行云端完整 Linux 桌面候选 `work/native-desktop-runtime` / `2cac8994` 在本轮期间独立验收，尚未合入本英文 UI 树。两者均使用 0.10.12 候选号，必须按 Git 来源与源码摘要区分；本树不能宣称已包含第二批完整桌面。后续按文件合流，保留本树语言、主题、品牌与对方桌面能力，不整树覆盖 renderer，也不直接用任一候选替换另一份安装产物。
+
+## 上一中性黑主题源码检查点
+
+上一已验收桌面源码为 **中性黑主题候选**（0.10.11，2026-10-20）：`work/native-dark-theme` / `codex/dark-theme-native`，产品 `a34ca3011e48675069b17fedbb39aefd02ea5f11`，完整继承黑点眨眼 `8aeda923`。设置中可选择跟随系统/浅色/深色，保存本机偏好并立即生效；原生选择、搜索、非法值、重启和浅深/980视觉均通过，原88保护资源/inline保持。仍为源码交付，没有重新打包安装；说明见[应用主题](appearance.md)与[验收回执](appearance-verification.json)。
 
 ## 上一黑点眨眼源码检查点
 
