@@ -1,8 +1,8 @@
 {
   "schema": 1,
-  "id": "openbot-native-ui-20261020-meeting-schedules",
-  "uiSourceCommit": "4741f1d8819df14435b19277d5f36364486b4ffe",
-  "kernelSourceCommit": "4741f1d8819df14435b19277d5f36364486b4ffe",
+  "id": "openbot-native-ui-20261020-hidden-bots",
+  "uiSourceCommit": "41ef90ee036eb06b604804b4db8d0b4e44c72d68",
+  "kernelSourceCommit": "41ef90ee036eb06b604804b4db8d0b4e44c72d68",
   "installedSourceSha256": "d39e5222dcb665d97a6c65bcb2e4c03d0c7070f16a05852164198ebafe8977b6",
   "files": {
     "src/board-layout.js": "7ecc7bb8eb45e125adc79c94dd2b2a7c57d41b922ca9792b2411983ab6b2d094",
@@ -82,7 +82,7 @@
     "renderer/org-chart-model.js": "a50fc2c91b0461494b178c89e525562db4622facaf1c6a8d8fbad000f0e9757e",
     "renderer/openbot-org-chart.js": "b1129fd00e02869d545c7028c50a712da7fbfb1fba45a4e322801b356648f4b9",
     "renderer/openbot-org-chart.css": "fe4bf8d0edce99352a0a9ece5c1b46a081146f6b4d6976a0db2fa83e5ea92104",
-    "src/bot-scope.js": "8ae698d65eeb884f536c1f6a0d5a37a2fb47469d40a201600a17cd6058755c91",
+    "src/bot-scope.js": "2881ed746aeae83eac7dc0e5b4925eb2fb81e7fbd27e2c42bf0e01d43ad50617",
     "renderer/openbot-meetings.js": "ed871eb1947060afd2fd617e3f6968b61ff3f9a97ab85c1c7975edede4e84bff",
     "renderer/openbot-meetings.css": "55197874ce0ad55680ce09f57f5fdbfe2556333ed828f3fd8f027075718982fe",
     "renderer/phone-connect.html": "ffc52f0a7acd442debf0b657c57b7f4f08300ed28f5ccdba831fb765c34f3c1d",
