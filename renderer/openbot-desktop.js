@@ -132,7 +132,9 @@
     var d = st.driver || {}, hasStatus = st.statusAt > 0, blocked = st.blocked === true || d.blocked === true, available = hasStatus ? st.available === true : st.available === true || d.available === true, configured = st.configured === true || d.configured === true, sessionReady = st.running === true && available && !blocked && st.cleanupRequired !== true, ready = sessionReady && !st.recoveryNeeded;
     var status = st.cleanupRequired === true ? tr('待重试关闭','Close retry needed') : st.recoveryNeeded ? tr('连接待恢复','Connection recovery needed') : ready ? (st.owner === 'human' ? tr('人工接管','Human control') : tr('bot 控制','Bot control')) : available ? tr('已连接，未启动','Connected, not started') : configured ? tr('待检查','Check needed') : tr('节点未提供','Not provided by node');
     var mark = st.recoveryNeeded ? 'error' : ready ? 'ready' : (st.busy || st.loading ? 'loading' : st.error ? 'error' : 'idle');
-    var frame = st.shot && st.shot.dataUrl ? '<img data-ob-desktop-img src="'+esc(st.shot.dataUrl)+'" alt="'+esc(tr('云端 Linux 桌面截图','Cloud Linux desktop screenshot'))+'">' : '<div class="ob-desktop-placeholder"><strong>'+esc(available ? (ready ? tr('等待桌面截图','Waiting for a screenshot') : tr('云桌面尚未启动','Cloud desktop is not running')) : tr('云端桌面不可用','Cloud desktop unavailable'))+'</strong>'+esc(st.error || (available ? tr('点击“启动桌面”创建独立 Linux 会话。','Click “Start desktop” to create an isolated Linux session.') : (d.reason || tr('当前节点尚未配置并通过桌面运行时探测。','This node has not configured and passed desktop runtime checks.'))) )+'</div>';
+    var placeholderTitle = st.cleanupRequired ? tr('桌面关闭待确认','Desktop closure unconfirmed') : st.recoveryNeeded ? tr('等待桌面连接恢复','Waiting for desktop reconnection') : available ? (ready ? tr('等待桌面截图','Waiting for a screenshot') : tr('云桌面尚未启动','Cloud desktop is not running')) : tr('云端桌面不可用','Cloud desktop unavailable');
+    var placeholderNote = st.cleanupRequired ? tr('点击“重试关闭”核对并清理当前会话。','Click “Retry close” to check and clean up the current session.') : st.recoveryNeeded ? tr('正在重新检查连接，也可点击“刷新状态”重试。','Rechecking the connection; you can also click “Refresh status” to retry.') : available ? tr('点击“启动桌面”创建独立 Linux 会话。','Click “Start desktop” to create an isolated Linux session.') : d.reason || tr('当前节点尚未配置并通过桌面运行时探测。','This node has not configured and passed desktop runtime checks.');
+    var frame = st.shot && st.shot.dataUrl ? '<img data-ob-desktop-img src="'+esc(st.shot.dataUrl)+'" alt="'+esc(tr('云端 Linux 桌面截图','Cloud Linux desktop screenshot'))+'">' : '<div class="ob-desktop-placeholder"><strong>'+esc(placeholderTitle)+'</strong>'+esc(st.error || placeholderNote)+'</div>';
     var permission = (available || st.desktopEnabled === true) ? '<button class="btn '+(st.desktopEnabled === true ? '' : 'primary')+'" data-ob-desktop-permission data-enabled="'+(st.desktopEnabled === true ? 'false' : 'true')+'" '+(st.busy || (!available && st.desktopEnabled !== true) ? 'disabled' : '')+'>'+esc(st.desktopEnabled === true ? tr('关闭桌面权限','Revoke desktop access') : tr('开启桌面权限','Allow desktop access'))+'</button>' : '';
     var controls = available ? '<button class="btn primary" data-ob-desktop-open '+(st.running || st.busy || st.cleanupRequired ? 'disabled':'')+'>'+esc(tr('启动桌面','Start desktop'))+'</button><button class="btn" data-ob-desktop-refresh '+(st.busy ? 'disabled':'')+'>'+esc(tr('刷新状态','Refresh status'))+'</button>'+permission : '<button class="btn" data-ob-desktop-refresh '+(st.busy ? 'disabled':'')+'>'+esc(tr('重新检查','Check again'))+'</button>'+permission;
     var frameActionDisabled = st.busy || st.loading || !hasFrame(st);
@@ -142,6 +144,7 @@
     var selectedKey = st.selectedKey && keys.indexOf(st.selectedKey) >= 0 ? st.selectedKey : keys[0];
     var draftText = st.draftText !== undefined ? st.draftText : '';
     var taskDraft = st.taskDraft !== undefined ? st.taskDraft : '';
+    var taskNotice = st.taskId && st.taskHostId && st.taskHostId !== st.hostId ? tr('任务已在原节点提交，请到任务面板核对。','Task submitted on the original node. Check the task panel.') : st.taskNotice;
     var keyOptions = keys.map(function (key) { return '<option value="'+esc(key)+'"'+(key === selectedKey ? ' selected' : '')+'>'+esc(key)+'</option>'; }).join('');
     var files = Array.isArray(st.files) && st.files.length ? st.files.map(function (file) { return '<div class="ob-desktop-file-row"><span class="ob-desktop-file-name" title="'+esc(file.name)+'">'+esc(file.name)+'</span><span class="ob-desktop-file-meta">'+esc(file.size)+' B</span><button type="button" data-ob-desktop-save="'+esc(file.name)+'" '+(disabled ? 'disabled' : '')+'>'+esc(tr('保存','Save'))+'</button></div>'; }).join('') : '<div class="ob-desktop-note">'+esc(st.filesLoaded ? tr('工作目录暂无文件。','The working directory is empty.') : tr('尚未读取工作目录，点击“刷新文件”查看。','Click “Refresh files” to read the working directory.'))+'</div>';
     return '<section class="ob-desktop-workbench" data-ob-desktop data-bot-id="'+esc(b.id)+'" aria-label="'+esc(tr('云端 Linux 桌面','Cloud Linux desktop'))+'">'
@@ -152,7 +155,7 @@
       + '<div class="ob-desktop-controls"><div class="ob-desktop-key-row"><select data-ob-desktop-key aria-label="'+esc(tr('云桌面快捷键','Cloud desktop shortcut'))+'" '+(disabled?'disabled':'')+'>'+keyOptions+'</select><button class="btn" data-ob-desktop-send-key '+(disabled?'disabled':'')+'>'+esc(tr('发送按键','Send key'))+'</button></div></div>'
       + '<div class="ob-desktop-input-row"><textarea data-ob-desktop-text placeholder="'+esc(tr('接管后输入 UTF-8 文本到当前应用','Take control to enter UTF-8 text in the current app'))+'" '+(disabled?'disabled':'')+'>'+esc(draftText)+'</textarea><button class="btn" data-ob-desktop-send-text '+(disabled?'disabled':'')+'>'+esc(tr('粘贴文本','Paste text'))+'</button></div>'
       + '<div class="ob-desktop-files"><div class="ob-desktop-files-head"><span class="ob-desktop-files-title">'+esc(tr('云端工作目录','Cloud working directory'))+'</span><span><button class="btn" data-ob-desktop-files '+(ready && !st.busy?'':'disabled')+'>'+esc(tr('刷新文件','Refresh files'))+'</button><button class="btn" data-ob-desktop-import '+(disabled?'disabled':'')+'>'+esc(tr('导入文件','Import file'))+'</button></span></div><div class="ob-desktop-file-list">'+files+'</div><div class="ob-desktop-note" role="status">'+esc(st.filesNotice || '')+'</div></div>'
-      + '<div class="ob-desktop-task"><div class="ob-desktop-task-row"><input data-ob-desktop-task value="'+esc(taskDraft)+'" placeholder="'+esc(tr('交给云桌面 Bot 的任务，例如：打开编辑器保存一份说明','Give the cloud desktop Bot a task, e.g. save a note in the editor'))+'" '+(st.desktopEnabled === true && !st.cleanupRequired && !st.recoveryNeeded && !st.busy?'':'disabled')+'><button class="btn" data-ob-desktop-dispatch '+(st.desktopEnabled === true && !st.cleanupRequired && !st.recoveryNeeded && !st.busy?'':'disabled')+'>'+esc(tr('派发桌面任务','Dispatch desktop task'))+'</button></div><div class="ob-desktop-task-status" data-ob-desktop-task-status role="status">'+esc(st.taskNotice || tr('任务状态由现有审批与任务面板返回。','See the approval and task panels for task status.'))+'</div></div>'
+      + '<div class="ob-desktop-task"><div class="ob-desktop-task-row"><input data-ob-desktop-task value="'+esc(taskDraft)+'" placeholder="'+esc(tr('交给云桌面 Bot 的任务，例如：打开编辑器保存一份说明','Give the cloud desktop Bot a task, e.g. save a note in the editor'))+'" '+(st.desktopEnabled === true && !st.cleanupRequired && !st.recoveryNeeded && !st.busy?'':'disabled')+'><button class="btn" data-ob-desktop-dispatch '+(st.desktopEnabled === true && !st.cleanupRequired && !st.recoveryNeeded && !st.busy?'':'disabled')+'>'+esc(tr('派发桌面任务','Dispatch desktop task'))+'</button></div><div class="ob-desktop-task-status" data-ob-desktop-task-status role="status">'+esc(taskNotice || tr('任务状态由现有审批与任务面板返回。','See the approval and task panels for task status.'))+'</div></div>'
       + '<div class="ob-desktop-note">'+esc(tr('桌面权限独立于浏览器权限；查看不会接管，输入前需要明确接管。每次操作都绑定当前截图版本。','Desktop access is separate from browser access. Take control before entering input. Each operation uses the current screenshot version.'))+'</div></section>';
   };
   var bind = function (root, bot, options) {
@@ -180,12 +183,12 @@
       st.busy = true;
       if (mutation) { ++st.requestToken; st.loading = false; }
       return Promise.resolve().then(fn).catch(function (e) {
-        return { ok:false, message:e.message || tr("云桌面操作失败", "Cloud desktop operation failed"), code:e.code,
+        return { ok:false, message:e.message || tr("云桌面操作失败", "Cloud desktop operation failed"), code:e.code, receiptUnconfirmed:true,
           actionApplied:input === true || e.actionApplied === true,
           requiresObservation:input === true || e.requiresObservation === true };
       }).then(function (r) {
         if (!r || r.ok !== true) {
-          r = r || { ok:false, message:tr("云桌面操作失败", "Cloud desktop operation failed") };
+          r = r || { ok:false, message:tr("云桌面操作失败", "Cloud desktop operation failed"), receiptUnconfirmed:true };
           if (!r.canceled) st.error = r.message || tr("云桌面操作失败", "Cloud desktop operation failed");
           if (r.actionApplied || r.requiresObservation) {
             st.shot = null; st.captureAt = 0;
@@ -205,12 +208,12 @@
     var schedule = function () {
       if (disposed || document.hidden || !document.body.contains(card)) return;
       clearTimeout(card.__obTimer);
-      var delay = 2000 * Math.pow(2, Math.min(3, Number(st.pollFailures || 0)));
+      var delay = st.running || st.recoveryNeeded ? 2000 * Math.pow(2, Math.min(3, Number(st.pollFailures || 0))) : 10000;
       card.__obTimer = setTimeout(function () {
         card.__obTimer = 0;
         if (disposed || document.hidden || !document.body.contains(card)) return;
-        var pending = !st.busy && !st.pendingClick && (st.running || st.recoveryNeeded)
-          ? observe(st, rerender) : Promise.resolve(st);
+        var pending = !st.busy && !st.pendingClick
+          ? observe(st, rerender, !st.running) : Promise.resolve(st);
         pending.finally(schedule);
       }, delay);
     };
@@ -297,13 +300,18 @@
       var api=bridge();if(!api||!api.dispatchTask)return;
       var instruction=input.value.trim(), submittedHost=st.hostId;
       st.taskId='';
+      st.taskHostId='';
       st.taskNotice=tr("正在提交桌面任务…", "Submitting desktop task…");out.textContent=st.taskNotice;
       run(function(){return api.dispatchTask({botId:bot.id,hostId:submittedHost,title:tr("云端桌面任务", "Cloud desktop task"),instruction:instruction,mode:'desktop'});},true,false,false).then(function(r){
         var task=r&&r.task;
         if(r&&r.ok===true&&task&&task.id&&task.botId===bot.id&&task.hostId===submittedHost&&task.screenDriverId==='linux-desktop'){
           st.taskId=task.id;
+          st.taskHostId=submittedHost;
           st.taskNotice=st.hostId === submittedHost ? tr("任务已提交，执行进度与结果请查看任务面板。", "Task submitted. See the task panel for progress and results.") : tr("任务已在原节点提交，请到任务面板核对。", "Task submitted on the original node. Check the task panel.");
-        } else st.taskNotice=r&&r.message?r.message:tr("未确认任务提交结果，请先查看任务面板，避免重复派发。", "Task submission is unconfirmed. Check the task panel before dispatching again.");
+        } else {
+          st.taskNotice=r&&r.message?r.message:'';
+          if (!r || r.ok !== false || r.receiptUnconfirmed || !st.taskNotice) st.taskNotice += (st.taskNotice ? tr('；','; ') : '')+tr("未确认任务提交结果，请先查看任务面板，避免重复派发。", "Task submission is unconfirmed. Check the task panel before dispatching again.");
+        }
         rerender();
       });
     });

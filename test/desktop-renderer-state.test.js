@@ -147,7 +147,10 @@ test('native file and task promises are serialized and rejected receipts stay ha
     f.requests[0].reject(new Error('owned network failure')); await turn();
     assert.equal(f.state.error, 'owned network failure');
     assert.equal(f.state.busy, false);
-    if (operation === 'dispatch') assert.equal(f.element('task-status').textContent, 'owned network failure');
+    if (operation === 'dispatch') {
+      assert.match(f.element('task-status').textContent, /owned network failure/);
+      assert.match(f.element('task-status').textContent, /未确认任务提交结果.*避免重复派发/);
+    }
     if (f.requests[1]) { f.requests[1].resolve(f.frame()); await turn(); }
   }
 });
@@ -465,4 +468,76 @@ test('status recovery starts a fresh capture and rejects a pre-disconnect reply'
   f.requests[3].resolve(f.frame({ dataUrl: 'recovered-frame' })); await turn();
   assert.equal(f.state.shot.dataUrl, 'recovered-frame');
   assert.equal(f.state.loading, false);
+});
+
+test('an idle card discovers a remotely started desktop using status before capture', async () => {
+  const f = fixture();
+  Object.assign(f.state, { running: false, owner: 'agent', shot: null });
+  f.repaint(); await turn();
+  assert.equal(f.fireTimer(10000), true);
+  await turn();
+  assert.equal(f.requests[0].operation, 'status');
+  f.requests[0].resolve(f.frame({ running: true, owner: 'agent', generation: 4, inputRevision: 0 }));
+  await turn();
+  assert.equal(f.requests[1].operation, 'capture');
+  assert.equal(f.requests[1].body.generation, 4);
+  f.requests[1].resolve(f.frame({ generation: 4, inputRevision: 0 })); await turn();
+  assert.equal(f.state.running, true);
+  assert.equal(f.state.shot.generation, 4);
+  assert.deepEqual(f.requests.map(r => r.operation), ['status', 'capture']);
+  assert.deepEqual(f.timers, [2000]);
+});
+
+test('idle polling stays read-only and pauses while the card is hidden', async () => {
+  const f = fixture();
+  Object.assign(f.state, { running: false, shot: null });
+  f.repaint(); await turn();
+  for (let i = 0; i < 2; i++) {
+    assert.equal(f.fireTimer(10000), true); await turn();
+    f.requests[i].resolve(f.frame({ running: false })); await turn();
+    assert.deepEqual(f.timers, [10000]);
+  }
+  assert.deepEqual(f.requests.map(r => r.operation), ['status', 'status']);
+  f.document.hidden = true; f.document.emit('visibilitychange'); await turn();
+  assert.deepEqual(f.timers, []);
+});
+
+test('task receipt keeps its original node after later status changes', async () => {
+  const f = fixture();
+  f.element('dispatch').emit(); await turn();
+  f.requests[0].resolve({ ok: true, task: { id: 'owned_task', botId: 'owned', hostId: 'owned_node', screenDriverId: 'linux-desktop' } });
+  await turn();
+  f.element('refresh').emit(); await turn();
+  f.requests[1].resolve(f.frame({ hostId: 'replacement_node', running: false, generation: 0, inputRevision: 0 }));
+  await turn();
+  assert.equal(f.state.taskId, 'owned_task');
+  assert.equal(f.state.taskHostId, 'owned_node');
+  assert.match(f.api.html({ bot: { id: 'owned', executionLocation: 'node' } }), /任务已在原节点提交/);
+});
+
+test('lost task acknowledgement preserves the draft and directs review before another dispatch', async () => {
+  const f = fixture();
+  f.element('dispatch').emit(); await turn();
+  f.requests[0].reject(new Error('connection lost after enqueue')); await turn();
+  assert.match(f.state.taskNotice, /connection lost after enqueue/);
+  assert.match(f.state.taskNotice, /未确认任务提交结果.*避免重复派发/);
+  assert.equal(f.state.taskDraft, 'owned task');
+  assert.equal(f.state.taskId, '');
+  assert.equal(f.state.busy, false);
+  assert.equal(f.requests.filter(r => r.operation === 'dispatch').length, 1);
+});
+
+test('missing and malformed task receipts remain unconfirmed while explicit failures keep their reason', async () => {
+  for (const receipt of [null, undefined, { message: 'malformed reply' }, { ok: true, message: 'missing task' }]) {
+    const f = fixture();
+    f.element('dispatch').emit(); await turn();
+    f.requests[0].resolve(receipt); await turn();
+    assert.match(f.state.taskNotice, /未确认任务提交结果.*避免重复派发/);
+    assert.equal(f.state.taskId, '');
+    assert.equal(f.requests.length, 1);
+  }
+  const f = fixture();
+  f.element('dispatch').emit(); await turn();
+  f.requests[0].resolve({ ok: false, message: 'explicit denial' }); await turn();
+  assert.equal(f.state.taskNotice, 'explicit denial');
 });

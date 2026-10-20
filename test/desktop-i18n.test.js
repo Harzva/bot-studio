@@ -179,3 +179,36 @@ test('English task submission localizes authored status while preserving user ta
   f.requests[1].resolve({ ok: false, message: '节点原始任务反馈' }); await turn();
   assert.equal(f.state.taskNotice, '节点原始任务反馈');
 });
+
+test('recovery and cleanup placeholders describe the pending state in both languages', () => {
+  for (const locale of ['en', 'zh-CN']) {
+    const f = fixture(locale); f.running();
+    Object.assign(f.state, { shot: null, recoveryNeeded: true });
+    const recovery = f.html();
+    assert.ok(recovery.includes(locale === 'en' ? 'Waiting for desktop reconnection' : '等待桌面连接恢复'));
+    assert.ok(!recovery.includes(locale === 'en' ? 'Cloud desktop is not running' : '云桌面尚未启动'));
+    Object.assign(f.state, { running: false, available: false, cleanupRequired: true });
+    const cleanup = f.html();
+    assert.ok(cleanup.includes(locale === 'en' ? 'Desktop closure unconfirmed' : '桌面关闭待确认'));
+    assert.match(cleanup, /data-ob-desktop-retry-close/);
+    if (locale === 'en') assert.doesNotMatch(cleanup + recovery, han);
+  }
+});
+
+test('task ownership and unknown acknowledgements stay localized without losing raw diagnostics', async () => {
+  for (const locale of ['en', 'zh-CN']) {
+    const f = fixture(locale); f.running(); f.state.taskDraft = '原始任务'; f.bind();
+    f.element('dispatch').emit(); await turn();
+    f.requests[0].resolve({ ok: true, task: { id: 'owned_task', botId: 'owned', hostId: 'owned_node', screenDriverId: 'linux-desktop' } });
+    await turn();
+    f.state.hostId = 'new_node';
+    assert.ok(f.html().includes(locale === 'en' ? 'Task submitted on the original node' : '任务已在原节点提交'));
+    f.element('dispatch').emit(); await turn();
+    f.requests[1].reject(new Error('raw channel diagnostic')); await turn();
+    assert.match(f.state.taskNotice, /raw channel diagnostic/);
+    assert.ok(f.state.taskNotice.includes(locale === 'en' ? 'Task submission is unconfirmed' : '未确认任务提交结果'));
+    if (locale === 'en') assert.doesNotMatch(f.state.taskNotice, han);
+    assert.equal(f.state.taskDraft, '原始任务');
+    assert.equal(f.requests.length, 2);
+  }
+});
