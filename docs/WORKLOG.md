@@ -1573,3 +1573,20 @@ AGENT-WORKSPACE组合冻结：初候选1c27c25e已通过workspace12/Meta13与Lun
 独立复核发现并修正：Fleet replace 不更新/清空标签；API adapter 准备等待后未再次核模型/凭据指纹；在途群聊加成员会隐藏仍占用会话的旧停止入口。最后一项采用窄守卫：只在目标空间 group 执行实际退出后才提交成员变更，普通分类标签仍可编辑。对应新语义测试21/21通过，原组织回归48/48通过。
 
 首个全套主线941/941、补充45、组织记忆48、组织空间48、组织图8通过；此为运行中记录，后续窄修改按新增/定向回归另记，不将旧回执改写为最终source。实际源UI probe1/2暴露隐藏文件tab和inline卸载问题，原失败与正常退出证据保留；最终UI/源/产物仍待验收，不提前标完成。私有证据位于 `work/native-mainline-evidence/20261020-space-instances`。
+
+
+## BOT-DASHBOARDS 0.10.8 实现、实际安装与交接（2026-10-20）
+
+本轮从实际0.10.7来源76f888b创建 native-bot-dashboards / codex/bot-dashboards-native。功能提交7ce4e58，UI审批/产品冻结7e67e68；运行source d39e5222dcb665d97a6c65bcb2e4c03d0c7070f16a05852164198ebafe8977b6 /198inputs，ASAR ba9ba9e80fb7d24cbe0b18a5b4eeed45f21c211e4751f1c201d5a9aaf2b5d23b，builtAt 2026-10-19T23:32:35.749Z。主脑、实际空间负责人和单Bot只读面板复用原组织modal；入口“更多→数据面板”和图节点“查看数据”。身份职责、调用、任务、派单与空间分开呈现，不把不存在的数据补成业绩，不改右栏、Android、Hub及其他并行WIP。
+
+计数固定在本机宿主已验证的顶层聊天/任务/空间调用路径；模型多步工具轮次仍只算一次，去重空间请求不重记。首次成功写入开始覆盖，原子私有账本只存ID/分类/计数/起点，失败不重跑实际任务。读取有界且不接受链接，面板不初始化组织/Agent/账本，既有组织校验后仅返回公开元数据。当前成员范围去重，CEO只认明确primary；无可信空间ID的负责人任务指标保持未知。保留任务不等于全部历史，任务完成不等于业务验收，独立Node/微信/MCP未聚合。模型/Harness/位置只代表保存配置。
+
+完整冻结npm一次：942/45/48/48/8/21/55，UI29；相关主机路由12另验。早期源轮3f3d9f52、9d2270f5保持原摘要，不回填最终d39。最终实际候选dashboard15/chart20/org21/space23分别过、12次normal0/null；回环6/0/6/8均自有，未用真实CLI或付费模型。首org运行9项后按钮不可见超时，诊断只加只读观察且保留原点击/断言/超时，21过；原样复测另21过，原因未确认不称修复。源/候选/安装视觉ship，机械检测只跑一次留4项旧发现，新面板无发现；折后静态覆盖和Bot记录标题轻微重复非阻断，980窄窗不冒称手机。
+
+UI openbot-native-ui-20261020-bot-dashboards，78资源/1inline SHA f0f837ab7c44a11080c657af90f9b3ac73e3af708c7502405e9cd03dbb6ad086；descriptor installedSource仍是实际0.10.7起点。完整新npmci生产620包/66977文件、SDK0.6.0物理解包/Node22.23.3、198源码、deep strict ad-hoc签名和只读DMG核验正常卸载。APFS clone snapshot逐字核验，成功后仅清本轮owned snapshot/stage；较早0.10.4/0.10.6冗余候选App在各自完整DMG/备份/源码/退出 proof后精确回收，原DMG和历史证据都保留。
+
+旧canonical首次CmdQ关窗仍有PID，原生菜单正常退出、精确PID0后才替换，无强杀。完整双home及旧App ZIP备份 /Users/mac/Library/Application Support/OpenBot Backups/20261020074614-bot-dashboards；固定同路径 /Users/mac/Applications/OpenBot.app。首次安装验证#agent-close不可见超时，PID6682 normal0/null；保留失败，观察副本只加只读输入/可见性诊断，原click/hidden/prefs断言均保留，最终严格验证通过并normal0/null。原5Bot全对象/8消息/偏好/凭据保留，5安装0绑定；不触onboard/额度/模型/任务/组织，dsh/org-workspaces原无仍无，agent-workspace原3条目字节不变。核旧ZIP内原ASAR后才清自身rollback。首次超时原因未确认，不归因后来的UI变化。
+
+普通原生启动实见v0.10.8/canonical URL，观测PID8058/parent1/exact无args无debug。实际访问Bot和CEO面板（5Bot/0空间/旧调用未知），未初始化组织或账本。随后CUA明确报告用户界面改变，重读为矩阵，保留当前选择。最终独立24原样检查真实23/24、exit1，仅安装后activeId/view选择不同；严格安装prefs先前通过，其余23检查通过，顶层额外仅savedAt合法前进，无新增/其他字段变化。原始失败未改写，单独reconciliation解释时序、无额外阻断；不能报24/24，也不能恢复用户偏好来凑通过。
+
+最终DMG /Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261020-bot-dashboards/delivery/final-artifacts/OpenBot-0.10.8-7e67e68-arm64.dmg /SHA c9eeae10bf072008592c05c3b63acf07f9ee2a4e01e6a2b7197f3687e7424476。用法[Bot数据面板](bot-dashboards.md)、脱敏回执[交付记录](bot-dashboards-verification.json)，私有原件 /Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261020-bot-dashboards。仅本地Git/预览，未公证/新tag/推GitHub/公开下载/生产部署。当前正式来源应由共享CURRENT指向本树，所有权随交付释放；后续先核最新HEAD/WIP和实际App，不从旧分支覆盖。

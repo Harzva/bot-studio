@@ -10,7 +10,7 @@ OpenBot 是一个在本机运行的常驻 Bot 应用：**对话交办 → 授权
 
 支持 Mac 本机浏览器工作屏幕，以及显式启用的自建 Node 浏览器任务、屏幕预览和人工接管。Node 使用自己的模型、Harness、持久任务与审批记录；桌面不自动复制模型凭据。已在阿里云 Linux 上完成两 Bot 浏览器、Mac 接管、真实模型读屏汇总和断线恢复验收。见[执行机器](docs/execution-hosts.md)。
 
-当前本机已安装 **0.10.7 预览**，沿原路径升级并保留原资料。DeepSeek Harness 继续作为 API Bot 的默认底座，Pi Agent 保留为显式辅助选项。每 Bot 独立 profile、插件与能力选择、工作目录和运行锁，沿用原生 Mac 界面与 [Meta Profile 配置迁移](docs/meta-profile.md)。接入与边界见 [DSH 底座](docs/dsh-runtime-integration.md)。自建 Node 的安装与连接见[连接云端](docs/cloud-onboarding.md)。本次没有推送 GitHub、公开发布0.10.7或更新生产服务；公开下载以 [GitHub Releases](https://github.com/Harzva/openbot/releases) 为准。1.0.0 仍是后续正式版。
+当前本机已安装 **0.10.8 预览**，沿原路径升级并保留原资料。DeepSeek Harness 继续作为 API Bot 的默认底座，Pi Agent 保留为显式辅助选项。每 Bot 独立 profile、插件与能力选择、工作目录和运行锁，沿用原生 Mac 界面与 [Meta Profile 配置迁移](docs/meta-profile.md)。接入与边界见 [DSH 底座](docs/dsh-runtime-integration.md)。自建 Node 的安装与连接见[连接云端](docs/cloud-onboarding.md)。本次没有推送 GitHub、公开发布0.10.8或更新生产服务；公开下载以 [GitHub Releases](https://github.com/Harzva/openbot/releases) 为准。1.0.0 仍是后续正式版。
 
 此前 0.10.2 已接通[组织工作空间](docs/org-workspaces-desktop.md)：从「设置 → 数据与同步 → 工作空间」打开，每空间群聊与 Bot 私聊分开，支持四种范围的显式记忆管理。本入口仅运行本机 API Bot 的无工具文字会话；CLI、工作空间绑定 Bot、Computer Use、节点会话、自动派单/学习和完整组织迁移仍未接通。实际包与默认资料保留验收见[0.10.2回执](docs/org-workspaces-verification.json)。
 
@@ -23,6 +23,8 @@ OpenBot 是一个在本机运行的常驻 Bot 应用：**对话交办 → 授权
 0.10.6 增加[空间模式与执行实例](docs/space-mode-and-instances.md)：日常切换全部、贾维斯或单个空间，空间内只显示实际成员；同一 Bot 跨空间保持同一身份，使用各自范围的群聊、私聊和草稿。高级设置可编辑角色、风格、技能和自定义标签，空间标签随成员关系生成。同一 Bot 的本机 API Pi/DSH 无工具文字派单可并行执行，聊天聚合显示任务进度；共享 CLI、浏览器和 Node 仍按原规则排队。实际包分组回归、原资料保留、普通启动和独立24项终审见[0.10.6验收](docs/space-instances-verification.json)。
 
 0.10.7 打磨现有交互：标签草稿在当前 App 会话内按 Bot 保留，重复或满额时说明原因，成功后才清空；空间菜单 Esc 返回原按钮，后台屏幕刷新保持输入焦点和选区。沿原路径升级并保留资料，实际包与安装结果见[收尾验收](docs/space-polish-verification.json)。
+
+0.10.8 增加[Bot 数据面板](docs/bot-dashboards.md)：在“更多 → 数据面板”或组织图节点“查看数据”打开。主脑看组织，空间负责人看团队，Bot 看自身身份、职责和记录；共享成员去重，管理与参与空间分开。调用从本版开始记账，任务只统计保留记录，缺少空间归属的团队任务显示未知。刷新保持位置与焦点，沿用原生窗口和 Bot 头像；验收与边界见[本轮回执](docs/bot-dashboards-verification.json)。
 
 桌面开发沿用已安装版对应的原生 UI，近期内核改进在这条主线上整合；不是用独立内核分支的旧界面替换安装版。原生界面资源和内联样式由 `npm run check:ui-baseline` 检查；它不替代实际交互和视觉验收。开发候选、已安装 App 和云端分别验收，同版本号不代表同一构建。
 
@@ -45,6 +47,7 @@ OPENBOT_USERDATA="$(mktemp -d "${TMPDIR:-/tmp}/openbot-dev.XXXXXX")" npm start
 
 - **贾维斯模式**：显式切换为单主脑入口，执行 Bot 留在后台，随时展开任务、审批和关系图。主脑需显式开启工具，每次派单仍须批准；0.8.0可选择已开启工具的 API 执行 Bot 在本屏浏览，原文字派单不增加工具权限。
 - **空间模式与标签**：从聊天顶部更多菜单选择空间，只显示其真实成员并使用分域对话；同一 Bot 可加入多个空间。高级设置集中管理四类描述标签，空间权限由实际成员关系决定。
+- **Bot 数据面板**：按主脑、空间负责人或单个 Bot 查看公开职责、已记录调用、保留任务与空间关系。统计覆盖范围明确，未知历史不伪造，查看数据不会初始化组织或执行任务。
 - **本机智能体工作空间**：一键接入已安装的智能体，每个 Bot 固定管理对应的本机执行器和登录上下文。查看职责、模型/思考强度和可信额度来源；已知耗尽阻止任务，停止也会取消该任务的额度查询。配置迁移保留期望，换机器后显式重绑。
 - **按 Bot 配置**：保存命名 API 连接，逐 Bot 选择模型与 Harness；默认使用 DSH，Pi 是辅助选项。DSH 环境首次执行时创建，各 Bot 分别装配已审核插件、能力和任务配置；已有明确内核选择、本机 CLI/ACP 入口与权限保持。共享连接的 URL/Key 修改影响引用它的 Bot，模型覆盖仅作用于当前 Bot。
 - **安静的对话**：默认隐藏工具调用细节，可分别开关进度与详细记录。聊天刻度支持悬停预览问答、点击跳转和回到最新；位置可在常规设置里选择。低频配置放在高级设置，审批、停止和接管始终可访问。

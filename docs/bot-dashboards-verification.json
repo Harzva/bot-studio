@@ -1,0 +1,448 @@
+{
+  "schema": 1,
+  "status": "installed-local-preview-with-documented-live-preference-audit-difference",
+  "version": "0.10.8",
+  "date": "2026-10-20",
+  "productCommit": "7e67e687b18c477b8522e45122e483a2f0a42de4",
+  "featureCommit": "7ce4e587bf241714c9fe7f2b27e52530b25508ac",
+  "sourceSha256": "d39e5222dcb665d97a6c65bcb2e4c03d0c7070f16a05852164198ebafe8977b6",
+  "sourceInputCount": 198,
+  "asarSha256": "ba9ba9e80fb7d24cbe0b18a5b4eeed45f21c211e4751f1c201d5a9aaf2b5d23b",
+  "builtAt": "2026-10-19T23:32:35.749Z",
+  "uiBaseline": {
+    "ok": true,
+    "schema": 1,
+    "id": "openbot-native-ui-20261020-bot-dashboards",
+    "uiSourceCommit": "7ce4e587bf241714c9fe7f2b27e52530b25508ac",
+    "kernelSourceCommit": "7ce4e587bf241714c9fe7f2b27e52530b25508ac",
+    "installedSourceSha256": "3462221f1bd6b29fb68fac1ff3adef2a34b83080018533ae3fc4569e0309ed25",
+    "protectedFiles": 78,
+    "inlineStyleBlocks": 1,
+    "protectedSha256": "f0f837ab7c44a11080c657af90f9b3ac73e3af708c7502405e9cd03dbb6ad086"
+  },
+  "previousInstalled": {
+    "version": "0.10.7",
+    "sourceSha256": "3462221f1bd6b29fb68fac1ff3adef2a34b83080018533ae3fc4569e0309ed25",
+    "asarSha256": "5d4aec1bc14860a2d2fdc9d673f0464bef0863eba3acc5ba3e20626af6f85677"
+  },
+  "sourceChecks": {
+    "frozenNpmTest": {
+      "command": "npm test",
+      "exitCode": 0,
+      "frozenInputsUnchanged": true,
+      "groups": [
+        {
+          "name": "test/run-tests.js",
+          "tests": 942,
+          "pass": 942,
+          "fail": 0
+        },
+        {
+          "name": "supplemental Node tests",
+          "tests": 45,
+          "pass": 45,
+          "fail": 0
+        },
+        {
+          "name": "test:org-memory",
+          "tests": 48,
+          "pass": 48,
+          "fail": 0
+        },
+        {
+          "name": "test:org-workspaces",
+          "tests": 48,
+          "pass": 48,
+          "fail": 0
+        },
+        {
+          "name": "test:org-chart",
+          "tests": 8,
+          "pass": 8,
+          "fail": 0
+        },
+        {
+          "name": "test:bot-scope",
+          "tests": 21,
+          "pass": 21,
+          "fail": 0
+        },
+        {
+          "name": "test:bot-dashboards",
+          "tests": 55,
+          "pass": 55,
+          "fail": 0
+        }
+      ],
+      "groupCountsNotSummed": true,
+      "receipt": {
+        "path": "full-npm-test-receipt.json",
+        "sha256": "d03f81f6602e5c3e41a0fe5166f9664129ff92d1ba2fda6869244fe41ac1e1a7"
+      }
+    },
+    "uiBaselineTests": 29,
+    "mainRoutingTests": 12
+  },
+  "earlierSourceEvidence": [
+    {
+      "receipt": {
+        "path": "ui-round1/verification.json",
+        "sha256": "845e3787973d1bd6ad771e0038d30f21ab599055b18b3737ba6f211ad90e298b"
+      },
+      "sourceSha256": "3f3d9f52e980bbc665e7a6c479604290ba57cccc23116c89b2f59301cab14873",
+      "checks": 15,
+      "screenshots": 9,
+      "notFinalBuildSource": true
+    },
+    {
+      "receipt": {
+        "path": "ui/verification.json",
+        "sha256": "aac344f37dbebf0bb85ea38fcc52b77ae0a729031f6a1e71f8c0a55f2df4537c"
+      },
+      "sourceSha256": "9d2270f557132bfc9e6ecb082456df10876aea1940d5625f6678d38af7d4af60",
+      "checks": 15,
+      "screenshots": 9,
+      "notFinalBuildSource": true
+    }
+  ],
+  "packagedChecks": {
+    "status": "passed",
+    "sourceSha256": "d39e5222dcb665d97a6c65bcb2e4c03d0c7070f16a05852164198ebafe8977b6",
+    "asarSha256": "ba9ba9e80fb7d24cbe0b18a5b4eeed45f21c211e4751f1c201d5a9aaf2b5d23b",
+    "overlapNotSummed": true,
+    "suites": [
+      {
+        "name": "dashboard",
+        "passed": 15,
+        "total": 15,
+        "ownedLoopbackRequests": 6,
+        "screenshots": 9,
+        "normalExits": [
+          {
+            "pid": 722,
+            "exitCode": 0,
+            "signal": null,
+            "processSignalSent": false
+          },
+          {
+            "pid": 1111,
+            "exitCode": 0,
+            "signal": null,
+            "processSignalSent": false
+          }
+        ],
+        "receipt": {
+          "path": "packaged-dashboard/verification.json",
+          "sha256": "966a7ea56b2d81d8e40a6e1c5a18b407d775b92f600014f171110858814a94bd"
+        }
+      },
+      {
+        "name": "chart",
+        "passed": 20,
+        "total": 20,
+        "ownedLoopbackRequests": 0,
+        "screenshots": 8,
+        "normalExits": [
+          {
+            "pid": 1372,
+            "exitCode": 0,
+            "signal": null,
+            "processSignalSent": false
+          },
+          {
+            "pid": 1452,
+            "exitCode": 0,
+            "signal": null,
+            "processSignalSent": false
+          }
+        ],
+        "receipt": {
+          "path": "packaged-chart/verification.json",
+          "sha256": "e6cf8adbe34588465fcec7bb67d281be6a35c31ac54832895048da4f96c5766c"
+        }
+      },
+      {
+        "name": "organization",
+        "passed": 21,
+        "total": 21,
+        "ownedLoopbackRequests": 6,
+        "screenshots": 6,
+        "normalExits": [
+          {
+            "pid": 4018,
+            "exitCode": 0,
+            "signal": null,
+            "processSignalSent": false
+          },
+          {
+            "pid": 4165,
+            "exitCode": 0,
+            "signal": null,
+            "processSignalSent": false
+          },
+          {
+            "pid": 4185,
+            "exitCode": 0,
+            "signal": null,
+            "processSignalSent": false
+          },
+          {
+            "pid": 4260,
+            "exitCode": 0,
+            "signal": null,
+            "processSignalSent": false
+          }
+        ],
+        "receipt": {
+          "path": "packaged-org-recheck/verification.json",
+          "sha256": "a0956f77713a3dbe5a3581d64df4c7ae235744d7d9a214da9fa072591aeea67a"
+        }
+      },
+      {
+        "name": "space",
+        "passed": 23,
+        "total": 23,
+        "ownedLoopbackRequests": 8,
+        "screenshots": 11,
+        "normalExits": [
+          {
+            "pid": 2696,
+            "exitCode": 0,
+            "signal": null,
+            "processSignalSent": false
+          },
+          {
+            "pid": 2882,
+            "exitCode": 0,
+            "signal": null,
+            "processSignalSent": false
+          },
+          {
+            "pid": 2914,
+            "exitCode": 0,
+            "signal": null,
+            "processSignalSent": false
+          },
+          {
+            "pid": 2947,
+            "exitCode": 0,
+            "signal": null,
+            "processSignalSent": false
+          }
+        ],
+        "receipt": {
+          "path": "packaged-space/verification.json",
+          "sha256": "c2050d92a25ccc118184651710acb1c2b157b88bb72eed48da6cfa90721c3e66"
+        }
+      }
+    ],
+    "normalAppExitCount": 12,
+    "paidOrExternalModelCalls": 0,
+    "realClisUsed": false,
+    "summary": {
+      "path": "packaged-dashboard/suite-summary.json",
+      "sha256": "f9c1944089072b698a4c43cee0663a869c9d34f8b3bc62cfae4a461ab1a717bf"
+    }
+  },
+  "visual": {
+    "source": "ship",
+    "finalCandidate": "ship",
+    "actualInstalled": "retain dashboard ship",
+    "candidateReview": {
+      "path": "finish-review.txt",
+      "sha256": "ba59529234adb74508fd29340bcd8e59089817c5b08ecf352aff04a8a35e0fc3"
+    },
+    "installedReview": {
+      "path": "delivery/installed-visual-review.txt",
+      "sha256": "4d31cb4dcff7df67eb5f3f9aebe0eda0708e0ef964cdcc2bcefd5f6243256014"
+    },
+    "detector": {
+      "receipt": {
+        "path": "ui-detector.json",
+        "sha256": "9a6311d2e146f6a66136f4c3f9038e8ad0059fe2c84ca61cbfea1223f84957bf"
+      },
+      "inheritedFindings": 4,
+      "newDashboardFindings": 0
+    },
+    "limits": [
+      "Some below-fold sections are not fully visible in static screenshots.",
+      "Bot records heading repeats in the individual view; nonblocking polish.",
+      "The narrow desktop check is 980px, not mobile validation.",
+      "Configured model, harness and location are not a runtime health or physical-host attestation."
+    ]
+  },
+  "production": {
+    "sourceInputs": 198,
+    "nonPackageSourceFilesComparedByAudit": 196,
+    "freshNpmCi": true,
+    "packages": 620,
+    "physicalFiles": 66977,
+    "physicalBytes": 898103238,
+    "sha256": "b37a414510f78a4b4fbed5a854163824449c98a38941052cad02d04b25a60a33",
+    "sdk": {
+      "version": "0.6.0",
+      "unpacked": true,
+      "nodeVersion": "22.23.3"
+    },
+    "deepStrictAdHocSignatureVerified": true,
+    "notarized": false,
+    "release": {
+      "path": "delivery/release-verification.json",
+      "sha256": "b2c84f73f6ac7a2d1b8ee6d5ac08e974bc8abd65c598ff6eefb2c98b1f5b363d"
+    },
+    "readOnlyDmg": {
+      "receipt": {
+        "path": "delivery/dmg-content-verification.json",
+        "sha256": "9e8d2e5113fbfaaca88e1a9d95dc70666bd44cd2e7ba836dcc997fabf06049bd"
+      },
+      "readOnlyMounted": true,
+      "appLaunched": false,
+      "detached": true
+    }
+  },
+  "installed": {
+    "canonicalApp": "/Users/mac/Applications/OpenBot.app",
+    "samePathReplacement": true,
+    "canonicalStoppedBeforeReplacement": true,
+    "forceKilled": false,
+    "backupDirectory": "/Users/mac/Library/Application Support/OpenBot Backups/20261020074614-bot-dashboards",
+    "completeHomeBackups": [
+      {
+        "home": "openbot",
+        "entries": 114,
+        "files": 75,
+        "verified": true
+      },
+      {
+        "home": "grok-bot-desktop",
+        "entries": 77,
+        "files": 53,
+        "verified": true
+      }
+    ],
+    "previousAppZipRetained": true,
+    "previousZipAsarVerified": true,
+    "ownRollbackRemovedOnlyAfterRuntimeProof": true,
+    "strictRuntime": {
+      "passed": true,
+      "allOriginalBotObjectsRetained": true,
+      "botCount": 5,
+      "messageCount": 8,
+      "allOriginalPreferencesRetainedAtVerification": true,
+      "credentialBytesRetained": true,
+      "privateTreesRetained": true,
+      "installedClis": 5,
+      "boundBotCount": 0,
+      "organizationInitialized": false,
+      "callLedgerCreatedByViewing": false,
+      "modelRequests": 0,
+      "userTasks": 0,
+      "onboard": false,
+      "quotaRefresh": false,
+      "exitCode": 0,
+      "signal": null,
+      "receipt": {
+        "path": "delivery/installed-runtime-verification.json",
+        "sha256": "943e79a0816bf2ef47af134dd2ef216a397c353bb885baeb3075f2718710f6fd"
+      }
+    },
+    "ordinaryLaunch": {
+      "observedPid": 8058,
+      "parentPid": 1,
+      "arguments": false,
+      "debugFlags": false,
+      "nativeVersion": "0.10.8",
+      "nativeCanonicalUrlVerified": true,
+      "receipt": {
+        "path": "delivery/normal-launch-verification.json",
+        "sha256": "96059014687146b84a87f65bd451a924ad9fcaedfd8f788a1d3b4691bb590138"
+      }
+    },
+    "ordinaryDashboard": {
+      "ceoAndBotVisited": true,
+      "ceoBotCount": 5,
+      "spaceCount": 0,
+      "oldCallsUnknown": true,
+      "organizationAndCallLedgerStillAbsent": true,
+      "receipt": {
+        "path": "delivery/ordinary-dashboard-verification.json",
+        "sha256": "b5bb87bb51762cd98db39e801bfac8aef283fe5c9398f495d673a8e3b5c1f8d1"
+      }
+    },
+    "finalIndependentAudit": {
+      "status": "failed-strict-preference-comparison",
+      "exitCode": 1,
+      "passed": 23,
+      "total": 24,
+      "failed": 1,
+      "failedCheck": "all original organization and display preferences retained",
+      "assertionsChanged": false,
+      "rawResultPreserved": true,
+      "receipt": {
+        "path": "delivery/independent-install-audit.json",
+        "sha256": "3464016416c4171f4443dc76b676187f5a2e594db9734a31554f509bbaabbca4"
+      },
+      "reconciliation": {
+        "path": "delivery/independent-audit-reconciliation.json",
+        "sha256": "6c1e1a1fd87e00bad77e12fc1d6bfb116029fc0e2b7f46cefe872b3270aa0bb4"
+      },
+      "explanation": "Strict installation verification passed before the later native UI change notice and matrix selection. Only activeId/view subsequently differ from the backup; savedAt separately satisfies the original safe nondecreasing rule. All other 23 checks pass. The current live selection is preserved; this does not turn the strict failure into a pass.",
+      "currentSelectionRestored": false,
+      "otherBlockingDiscrepancyFound": false
+    }
+  },
+  "delivery": {
+    "localPreview": true,
+    "app": "/Users/mac/Applications/OpenBot.app",
+    "dmg": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261020-bot-dashboards/delivery/final-artifacts/OpenBot-0.10.8-7e67e68-arm64.dmg",
+    "dmgSha256": "c9eeae10bf072008592c05c3b63acf07f9ee2a4e01e6a2b7197f3687e7424476",
+    "published": false,
+    "githubPushed": false,
+    "tagCreated": false,
+    "productionDeployed": false
+  },
+  "knownAttempts": [
+    {
+      "attempt": "first packaged organization suite",
+      "receipt": {
+        "path": "packaged-org/verification.json",
+        "sha256": "3c7710600232a2a2c1dfbe43ee3b9e51283f7070105a33fc67e432ed5613d43d"
+      },
+      "result": "nine checks then invisible space button timeout; normal exit 0/null",
+      "causeConfirmed": false,
+      "productFixClaimed": false,
+      "followup": "Read-only diagnostic retained original clicks/assertions/timeouts and passed 21; one unchanged original recheck also passed 21."
+    },
+    {
+      "attempt": "first installed runtime verification",
+      "receipt": {
+        "path": "delivery/installed-attempt1/installed-runtime-verification.json",
+        "sha256": "a5650330c72e7a4853c1d3e7f540913129dac565ceb83aa2e44115d89e5220ba"
+      },
+      "result": "agent-close visibility timeout; PID6682 normal exit 0/null",
+      "causeConfirmed": false,
+      "productFixClaimed": false,
+      "followup": "Observed copy added only read-only visibility/input diagnostics. Original clicks and assertions remained unchanged; passed with normal exit 0/null."
+    },
+    {
+      "attempt": "old canonical normal quit",
+      "receipt": {
+        "path": "delivery/previous-normal-quit.json",
+        "sha256": "5de252450d8822527c1fd8d207d16cb450144d8296a749fca6bf9c9cac024de6"
+      },
+      "result": "First CmdQ closed windows but did not prove process exit; native menu quit and exact PID absence preceded replacement.",
+      "forceKilled": false
+    }
+  ],
+  "limits": [
+    "Invocation counts cover top-level local desktop host attempts from the first successful ledger write, not HTTP calls, success rate, or reconstructed pre-upgrade history.",
+    "Independent Node, WeChat and MCP histories are not aggregated.",
+    "CEO/current member scopes use current live Bots, not all retired or deleted Bots.",
+    "TaskBoard retains at most 30 terminal records per Bot. Retained task totals are not lifetime work or business acceptance.",
+    "Leader task/delegation totals stay unknown where tasks lack trusted workspace IDs.",
+    "Dashboard projects public metadata from validated existing organization data; it does not return private memory or group-chat contents.",
+    "Dashboard viewing grants no model authority, starts no Agent or execution resource, and initializes no organization.",
+    "No new Node/CLI/Computer Use workspace execution or public release was introduced."
+  ],
+  "privateEvidence": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261020-bot-dashboards"
+}

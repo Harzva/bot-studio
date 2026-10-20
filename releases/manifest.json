@@ -12,15 +12,15 @@
   "current": {
     "schemaVersion": 1,
     "product": "OpenBot",
-    "version": "0.10.7",
+    "version": "0.10.8",
     "date": "2026-10-20",
     "stage": "preview",
     "status": "released-locally",
-    "sourceRef": "e83003d161b3de71d7bf81ea1ee5c794be2c4b60",
-    "runtimeSourceCommit": "e83003d161b3de71d7bf81ea1ee5c794be2c4b60",
-    "sourceSha256": "3462221f1bd6b29fb68fac1ff3adef2a34b83080018533ae3fc4569e0309ed25",
-    "asarSha256": "5d4aec1bc14860a2d2fdc9d673f0464bef0863eba3acc5ba3e20626af6f85677",
-    "builtAt": "2026-10-19T22:49:15.991Z",
+    "sourceRef": "7e67e687b18c477b8522e45122e483a2f0a42de4",
+    "runtimeSourceCommit": "7e67e687b18c477b8522e45122e483a2f0a42de4",
+    "sourceSha256": "d39e5222dcb665d97a6c65bcb2e4c03d0c7070f16a05852164198ebafe8977b6",
+    "asarSha256": "ba9ba9e80fb7d24cbe0b18a5b4eeed45f21c211e4751f1c201d5a9aaf2b5d23b",
+    "builtAt": "2026-10-19T23:32:35.749Z",
     "iterationNote": "Native deliveries use the actual version and source evidence; no missing iteration count or tags were fabricated.",
     "checks": {
       "packaged": {
@@ -28,27 +28,40 @@
         "overlapNotSummed": true,
         "suites": [
           {
-            "name": "space23",
+            "name": "dashboard",
+            "passed": 15,
+            "total": 15
+          },
+          {
+            "name": "chart",
+            "passed": 20,
+            "total": 20
+          },
+          {
+            "name": "organization",
+            "passed": 21,
+            "total": 21
+          },
+          {
+            "name": "space",
             "passed": 23,
             "total": 23
-          },
-          {
-            "name": "strict6",
-            "passed": 6,
-            "total": 6
-          },
-          {
-            "name": "detail8",
-            "passed": 8,
-            "total": 8
           }
         ],
-        "normalAppExits": 6
+        "normalAppExits": 12
+      },
+      "installationRuntime": {
+        "status": "passed",
+        "preferencesPreservedAtVerification": true
       },
       "installationAudit": {
-        "status": "passed",
-        "passed": 24,
-        "total": 24
+        "status": "failed-strict-preference-comparison",
+        "exitCode": 1,
+        "passed": 23,
+        "total": 24,
+        "failed": 1,
+        "reason": "Only later live activeId/view differ from the installation backup. Raw strict audit retained; current user selection preserved; other23 checks passed.",
+        "reconciliation": "See docs/bot-dashboards-verification.json; not a 24/24 pass."
       }
     },
     "release": {
@@ -60,21 +73,21 @@
     "delivery": {
       "status": "released-locally",
       "app": "/Users/mac/Applications/OpenBot.app",
-      "dmg": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261020-space-polish/delivery/final-artifacts/OpenBot-0.10.7-e83003d-arm64.dmg",
-      "sha256": "9a9b1b289db4f6a4c9466659b9a81b5e112da04b8c49f1fe23e2356d35408bce"
+      "dmg": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261020-bot-dashboards/delivery/final-artifacts/OpenBot-0.10.8-7e67e68-arm64.dmg",
+      "sha256": "c9eeae10bf072008592c05c3b63acf07f9ee2a4e01e6a2b7197f3687e7424476"
     },
     "verification": {
-      "path": "docs/space-polish-verification.json",
-      "sha256": "4616a629d20633e905305ea18f515f47a02dfd3136152d2499d736d143ae73df"
+      "path": "docs/bot-dashboards-verification.json",
+      "sha256": "fdb1cd2c25f25c7bed4e4361e149454849ae9551c902dc78bcffce920821f754"
     },
     "tag": {
       "created": false
     },
     "assets": [
       {
-        "name": "OpenBot-0.10.7-e83003d-arm64.dmg",
-        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261020-space-polish/delivery/final-artifacts/OpenBot-0.10.7-e83003d-arm64.dmg",
-        "sha256": "9a9b1b289db4f6a4c9466659b9a81b5e112da04b8c49f1fe23e2356d35408bce"
+        "name": "OpenBot-0.10.8-7e67e68-arm64.dmg",
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261020-bot-dashboards/delivery/final-artifacts/OpenBot-0.10.8-7e67e68-arm64.dmg",
+        "sha256": "c9eeae10bf072008592c05c3b63acf07f9ee2a4e01e6a2b7197f3687e7424476"
       }
     ]
   },
@@ -4228,6 +4241,75 @@
           "name": "OpenBot-0.10.6-851a479-arm64.dmg",
           "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261020-space-instances/delivery/final-artifacts/OpenBot-0.10.6-851a479-arm64.dmg",
           "sha256": "90fa8a7cfb536dc6111e43588843482b02139647050c9cff9b575ee81d02c2c4"
+        }
+      ]
+    },
+    {
+      "schemaVersion": 1,
+      "product": "OpenBot",
+      "version": "0.10.7",
+      "date": "2026-10-20",
+      "stage": "preview",
+      "status": "released-locally",
+      "sourceRef": "e83003d161b3de71d7bf81ea1ee5c794be2c4b60",
+      "runtimeSourceCommit": "e83003d161b3de71d7bf81ea1ee5c794be2c4b60",
+      "sourceSha256": "3462221f1bd6b29fb68fac1ff3adef2a34b83080018533ae3fc4569e0309ed25",
+      "asarSha256": "5d4aec1bc14860a2d2fdc9d673f0464bef0863eba3acc5ba3e20626af6f85677",
+      "builtAt": "2026-10-19T22:49:15.991Z",
+      "iterationNote": "Native deliveries use the actual version and source evidence; no missing iteration count or tags were fabricated.",
+      "checks": {
+        "packaged": {
+          "status": "passed",
+          "overlapNotSummed": true,
+          "suites": [
+            {
+              "name": "space23",
+              "passed": 23,
+              "total": 23
+            },
+            {
+              "name": "strict6",
+              "passed": 6,
+              "total": 6
+            },
+            {
+              "name": "detail8",
+              "passed": 8,
+              "total": 8
+            }
+          ],
+          "normalAppExits": 6
+        },
+        "installationAudit": {
+          "status": "passed",
+          "passed": 24,
+          "total": 24
+        }
+      },
+      "release": {
+        "published": false,
+        "notarized": false,
+        "githubPushed": false,
+        "productionDeployed": false
+      },
+      "delivery": {
+        "status": "released-locally",
+        "app": "/Users/mac/Applications/OpenBot.app",
+        "dmg": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261020-space-polish/delivery/final-artifacts/OpenBot-0.10.7-e83003d-arm64.dmg",
+        "sha256": "9a9b1b289db4f6a4c9466659b9a81b5e112da04b8c49f1fe23e2356d35408bce"
+      },
+      "verification": {
+        "path": "docs/space-polish-verification.json",
+        "sha256": "4616a629d20633e905305ea18f515f47a02dfd3136152d2499d736d143ae73df"
+      },
+      "tag": {
+        "created": false
+      },
+      "assets": [
+        {
+          "name": "OpenBot-0.10.7-e83003d-arm64.dmg",
+          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261020-space-polish/delivery/final-artifacts/OpenBot-0.10.7-e83003d-arm64.dmg",
+          "sha256": "9a9b1b289db4f6a4c9466659b9a81b5e112da04b8c49f1fe23e2356d35408bce"
         }
       ]
     }

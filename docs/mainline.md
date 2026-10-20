@@ -1,5 +1,19 @@
 # 原生 UI 与内核统一主线
 
+当前唯一正式安装为 **0.10.8 本地预览**：[OpenBot.app](/Users/mac/Applications/OpenBot.app)。开发入口 work/native-bot-dashboards / codex/bot-dashboards-native，产品冻结 7e67e687b18c477b8522e45122e483a2f0a42de4；198项运行输入 source d39e5222dcb665d97a6c65bcb2e4c03d0c7070f16a05852164198ebafe8977b6，实际ASAR ba9ba9e80fb7d24cbe0b18a5b4eeed45f21c211e4751f1c201d5a9aaf2b5d23b，builtAt 2026-10-19T23:32:35.749Z。从最新0.10.7原生主线继续，不覆盖旧 renderer 或其他并行工作。
+
+聊天顶部“更多 → 数据面板”，或组织图节点“查看数据”，进入 CEO / 空间负责人 / Bot 的只读面板。展示身份职责、已记录调用、保留任务、当前事项、派单和负责/加入空间。主脑看全组织，负责人只看真实负责范围，同Bot去重。原生头像、灰阶表格和选择器保持简单；不新增常驻侧栏。用法与指标见[Bot数据面板](bot-dashboards.md)，完整来源和限制见[交付回执](bot-dashboards-verification.json)。
+
+调用从本版首次成功记账开始，不倒推旧聊天；未覆盖历史显示未知。独立Node/微信/MCP历史尚未汇总；无可信空间ID的旧任务不能充当团队业绩。模型/Harness/位置是配置数据。打开面板不初始化组织或执行资源，也不返回私有记忆、群聊正文。
+
+最终冻结npm分组942/45/48/48/8/21/55、UI29通过；实际包dashboard15/chart20/org21/space23分别通过，12次候选正常0/null。仅使用自有回环夹具，分组不累加。78个UI资源/1inline通过守卫、交互和独立视觉复核；620包/66977物理生产文件、198源码、签名及只读DMG通过且已卸载。
+
+同路径安装后，严格运行验证确认原5Bot全对象、8消息、偏好、凭据及私有树保留，进程正常退出；普通原生启动确认v0.10.8/canonical URL，实际访问主脑与Bot面板。随后原生界面报告选择发生变化并显示矩阵，当前选择已保留。最终独立原样审计为23/24、exit1：仅activeId/view与安装备份不同，另外23项通过；不能写成24/24。原始失败和单独对账说明均留档。
+
+首组织套件与首安装验证各有一次可见性超时，原件和正常退出证据保留；未确认原因，也不宣称修复。后续在不降低原点击/断言的前提下通过。仅本地ad-hoc预览，未公证、推GitHub、创建新tag、公开下载或部署生产。开发前先读共享CURRENT/协调日志，核本树HEAD/WIP、实际App与当前运行实例。下文“当前”仅指历史轮次。
+
+## 历史0.10.7细节收尾交付
+
 当前唯一正式安装为 **0.10.7 本地预览**：`/Users/mac/Applications/OpenBot.app`。开发树 `work/native-space-polish` / `codex/space-polish-native`，产品冻结 `e83003d161b3de71d7bf81ea1ee5c794be2c4b60`；source `3462221f1bd6b29fb68fac1ff3adef2a34b83080018533ae3fc4569e0309ed25` /193输入，ASAR `5d4aec1bc14860a2d2fdc9d673f0464bef0863eba3acc5ba3e20626af6f85677`，builtAt `2026-10-19T22:49:15.991Z`。从实际0.10.6继续，保留原生 UI 与全部既有执行边界。
 
 本轮只收尾：标签草稿/类型按 Bot 保留，重复或满额明确反馈并保留输入；空间菜单 Esc 返回实际入口，补齐菜单图标；屏幕刷新不改动其他输入的焦点和选区。草稿不写入持久数据或导出。用法见[空间模式与实例](space-mode-and-instances.md)，准确分组、产物、安装和已知限制见[收尾回执](space-polish-verification.json)。
