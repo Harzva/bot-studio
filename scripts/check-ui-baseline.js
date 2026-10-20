@@ -10,15 +10,17 @@ const SHA = /^[a-f0-9]{64}$/;
 const COMMIT = /^[a-f0-9]{40}$/;
 const LIMIT = 8 * 1024 * 1024;
 const APPROVED = Object.freeze({
-  "id": "openbot-native-ui-20261020-workspace-profiles-apps",
-  "uiSourceCommit": "28eaa83a5712a1fc242a5f90512907cf76b9b954",
-  "kernelSourceCommit": "28eaa83a5712a1fc242a5f90512907cf76b9b954",
-  "installedSourceSha256": "d39e5222dcb665d97a6c65bcb2e4c03d0c7070f16a05852164198ebafe8977b6"
+  "id": "openbot-native-ui-20261021-computer-polish",
+  "uiSourceCommit": "174c733b3fac9a32064c1340d44a1d754a69ec09",
+  "kernelSourceCommit": "4aca08af42442becc86c10e74e07680ca7d08ab9",
+  "installedSourceSha256": "27af15aeba586f3b11a80fdf5c281c65ddf0bdb046ad35bf5c5e1dce067e15e4"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
 const FILES = Object.freeze([
   'src/board-layout.js', 'src/bot-scope.js',
+  'renderer/openbot-browser.js', 'renderer/openbot-browser.css',
+  'renderer/openbot-desktop.js', 'renderer/openbot-desktop.css',
   'renderer/openbot-agent-workspace.js', 'renderer/openbot-agent-workspace.css',
   'renderer/openbot-org-workspaces.js', 'renderer/openbot-org-workspaces.css',
   'renderer/openbot-bot-dashboard.js', 'renderer/openbot-bot-dashboard.css',
@@ -31,8 +33,10 @@ const FILES = Object.freeze([
   'renderer/delegation-graph-view.js', 'renderer/desktop-pet.css', 'renderer/desktop-pet.html', 'renderer/desktop-pet.js',
   'renderer/file-viewer.css', 'renderer/file-viewer.html', 'renderer/file-viewer.js',
   'renderer/openbot-avatars.css', 'renderer/openbot-avatars.js', 'renderer/openbot-board.css', 'renderer/openbot-board.js',
-  'renderer/openbot-brain-view.js', 'renderer/openbot-brain.js', 'renderer/openbot-brand.js', 'renderer/openbot-canvas.js',
+  'renderer/openbot-brain-view.js', 'renderer/openbot-brain.js', 'renderer/openbot-brand.js',
+  'renderer/openbot-avatar-theme.css', 'renderer/openbot-brand-motion.js', 'renderer/openbot-brand-motion.css', 'renderer/openbot-dark-theme.css', 'renderer/openbot-i18n.js', 'renderer/openbot-theme.js', 'renderer/openbot-canvas.js',
   'renderer/openbot-characters.js', 'renderer/openbot-chat-layout.css', 'renderer/openbot-chat-layout.js',
+  'renderer/openbot-composer-drafts.js', 'renderer/openbot-computer-capabilities.js',
   'renderer/openbot-cloud.css', 'renderer/openbot-cloud.js', 'renderer/openbot-companion.css', 'renderer/openbot-companion.js',
   'renderer/openbot-dialogs.js', 'renderer/openbot-file-cards.css', 'renderer/openbot-icons.js', 'renderer/openbot-inspector.js',
   'renderer/openbot-macos.css', 'renderer/openbot-markdown.js',

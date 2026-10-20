@@ -225,7 +225,7 @@ test('preserve-primary preference keeps local role; flags are preserved and effe
   assert.equal(result.state.primaryBotId, 'local'); assert.equal(result.state.activeId, 'local');
   assert.equal(result.state.showBotInteractions, true); assert.equal(result.report.preferencesApplied, false);
   assert.equal(result.report.primaryChanged, false);
-  assert.deepEqual(effectiveBotPermissions(result.state, 'brain'), { manageBots: false, container: true, screen: false });
+  assert.deepEqual(effectiveBotPermissions(result.state, 'brain'), { manageBots: false, container: true, screen: false, desktop: false });
   assert.equal(result.state.bots[1].toolsEnabled, false); assert.equal(result.state.bots[1].containerEnabled, true);
   assert.equal(result.state.bots[1].permissionRevision, 0);
 });
@@ -299,7 +299,7 @@ test('explicit primary can be absent and is never inferred from first Bot or Har
   const withLocalPrimary = planImport(profile, receiving, {});
   assert.equal(withLocalPrimary.ok, true); assert.equal(withLocalPrimary.state.primaryBotId, 'local');
   assert.equal(withLocalPrimary.report.importedPrimaryBotId, null);
-  assert.deepEqual(effectiveBotPermissions(withLocalPrimary.state, 'brain'), { manageBots: false, container: false, screen: false });
+  assert.deepEqual(effectiveBotPermissions(withLocalPrimary.state, 'brain'), { manageBots: false, container: false, screen: false, desktop: false });
   assert.throws(() => exported(state({ primaryBotId: 'missing' })), /主 Bot/);
 });
 

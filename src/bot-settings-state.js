@@ -1,0 +1,81 @@
+'use strict';
+
+const { snapshotBotSettings, normalizeBotSettings, PROFILE_FIELDS } = require('./workspace-bot-instance');
+const { nextPermissionRevision } = require('./bot-permissions');
+const { validBotId } = require('./persistence');
+const clone = value => structuredClone(value);
+function fail(code, message) { throw Object.assign(new Error(message), { code }); }
+function revision(bot) {
+  if (bot.settingsRevision === undefined) return 0;
+  if (!Number.isSafeInteger(bot.settingsRevision) || bot.settingsRevision < 0) fail('BOT_SETTINGS_RECOVERY_REQUIRED', 'Bot配置版本无效。');
+  return bot.settingsRevision;
+}
+function find(state, botId) {
+  if (!validBotId(botId)) fail('BOT_SETTINGS_INVALID', 'Bot标识无效。');
+  const matches = state.bots.filter(bot => bot && bot.id === botId);
+  if (matches.length !== 1) fail('BOT_SETTINGS_NOT_FOUND', 'Bot已不存在。');
+  return matches[0];
+}
+function readClassSettings(state, botId) {
+  const bot = find(state, botId);
+  return { botId, revision: revision(bot), profile: snapshotBotSettings(bot, { includeSkills: true }) };
+}
+function applyClassSettings(state, input) {
+  const bot = find(state, input.botId), current = revision(bot);
+  if (input.expectedRevision !== current) fail('STALE_REVISION', 'Bot配置已变化，请重新读取后修改。');
+  if (current === Number.MAX_SAFE_INTEGER) fail('BOT_SETTINGS_LIMIT', 'Bot配置版本已达上限。');
+  const patch = normalizeBotSettings(input.patch, { partial: true });
+  const replacement = { ...clone(bot), ...patch, settingsRevision: current + 1 };
+  if (['toolsEnabled', 'containerEnabled'].some(key => Object.hasOwn(patch, key) && (bot[key] === true) !== patch[key])) {
+    replacement.permissionRevision = nextPermissionRevision(bot);
+  }
+  return { ...state, bots: state.bots.map(item => item.id === bot.id ? replacement : item) };
+}
+function sameSettings(a, b) {
+  return PROFILE_FIELDS.every(key => JSON.stringify(a[key]) === JSON.stringify(b[key]));
+}
+// An already queued renderer snapshot must not undo an acknowledged Agent
+// patch. Keep its chat/drafts, but retain the host's newer settings projection.
+// Fresh human edits also advance the same revision used by Agent CAS.
+function protectRendererBotSettings(incoming, current) {
+  let stale = false;
+  const bots = incoming.bots.map(value => {
+    const previous = current.bots.find(bot => bot && bot.id === value.id);
+    if (!previous) return { ...value, settingsRevision: 0 };
+    const expected = revision(previous), received = revision(value);
+    if (received !== expected) {
+      stale = true;
+      const result = { ...value, settingsRevision: expected };
+      for (const key of PROFILE_FIELDS) {
+        if (Object.hasOwn(previous, key)) result[key] = clone(previous[key]);
+        else delete result[key];
+      }
+      return result;
+    }
+    if (!sameSettings(value, previous)) {
+      if (expected === Number.MAX_SAFE_INTEGER) fail('BOT_SETTINGS_LIMIT', 'Bot配置版本已达上限。');
+      return { ...value, settingsRevision: expected + 1 };
+    }
+    return { ...value, settingsRevision: expected };
+  });
+  return { state: { ...incoming, bots }, stale };
+}
+
+const PREFERENCE_FIELDS = Object.freeze(['showProgress', 'showBotInteractions', 'showToolDetails', 'chatHistorySide', 'companionMode', 'boardLayout']);
+function protectRendererPreferences(incoming, current) {
+  const expected = current.settingsPreferencesRevision || 0, received = incoming.settingsPreferencesRevision || 0;
+  if (!Number.isSafeInteger(expected) || expected < 0 || !Number.isSafeInteger(received) || received < 0) fail('SETTINGS_INVALID', '显示偏好版本无效。');
+  const state = { ...incoming, settingsPreferencesRevision: expected };
+  if (expected !== received) {
+    for (const field of PREFERENCE_FIELDS) {
+      if (Object.hasOwn(current, field)) state[field] = clone(current[field]); else delete state[field];
+    }
+    return { state, stale: true };
+  }
+  if (PREFERENCE_FIELDS.some(field => incoming[field] !== current[field])) {
+    if (expected === Number.MAX_SAFE_INTEGER) fail('SETTINGS_INVALID', '显示偏好版本已达上限。');
+    state.settingsPreferencesRevision++;
+  }
+  return { state, stale: false };
+}
+module.exports = { readClassSettings, applyClassSettings, protectRendererBotSettings, protectRendererPreferences };

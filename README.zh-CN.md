@@ -12,7 +12,9 @@ OpenBot 为每个 Bot 保留稳定的身份、模型、记忆和工作记录。�
 
 日常界面保持对话和必要进度，工具细节与高级设置按需展开。审批、停止和浏览器接管始终可访问。
 
-> **开发预览 · 0.10.9 源码。** OpenBot 正在持续迭代。已提供的安装包及其发布说明、校验值以 [Releases](https://github.com/Harzva/openbot/releases) 为准；1.0 正式版尚未发布。
+本源码预览增加绑定 Codex/Claude 的下一条消息浏览器工具，保留账号、模型、思考强度和额度检查；同时优化长历史键盘导航与阅读按钮留白。能力查询成功前保持按钮禁用，发送后取消单次选择。见[电脑工具](docs/computer-tools.md)。
+
+> **开发预览 · 0.10.17 源码。** OpenBot 正在持续迭代。已提供的安装包及其发布说明、校验值以 [Releases](https://github.com/Harzva/openbot/releases) 为准；1.0 正式版尚未发布。
 
 ## 为什么使用 OpenBot
 
@@ -39,7 +41,7 @@ OpenBot 为每个 Bot 保留稳定的身份、模型、记忆和工作记录。�
 桌面预览面向 **Apple 芯片 Mac**。源码开发需要 **Node.js 22.19+** 和 npm。
 
 ```sh
-git clone https://github.com/Harzva/openbot.git
+git clone --branch codex/native-browser-preview-0.10.17 https://github.com/Harzva/openbot.git
 cd openbot
 npm ci
 OPENBOT_USERDATA="$HOME/Library/Application Support/openbot-dev" npm start

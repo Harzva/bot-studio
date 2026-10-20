@@ -57,17 +57,17 @@ test('primary role grants supported permissions, follows the actual identity and
   const state = { primaryBotId: 'first', bots: [{ id: 'first', containerEnabled: false, toolsEnabled: false },
     { id: 'second', name: 'HarvisBrain', primary: true, toolsEnabled: false }] };
   const original = JSON.stringify(state.bots);
-  assert.deepEqual(effectiveBotPermissions(state, 'first'), { manageBots: true, container: true, screen: true });
-  assert.deepEqual(effectiveBotPermissions(state, state.bots[1]), { manageBots: false, container: false, screen: false });
+  assert.deepEqual(effectiveBotPermissions(state, 'first'), { manageBots: true, container: true, screen: true, desktop: false });
+  assert.deepEqual(effectiveBotPermissions(state, state.bots[1]), { manageBots: false, container: false, screen: false, desktop: false });
   state.primaryBotId = 'second';
-  assert.deepEqual(effectiveBotPermissions(state, 'first'), { manageBots: false, container: false, screen: false });
-  assert.deepEqual(effectiveBotPermissions(state, 'second'), { manageBots: true, container: true, screen: true });
+  assert.deepEqual(effectiveBotPermissions(state, 'first'), { manageBots: false, container: false, screen: false, desktop: false });
+  assert.deepEqual(effectiveBotPermissions(state, 'second'), { manageBots: true, container: true, screen: true, desktop: false });
   assert.equal(JSON.stringify(state.bots), original);
 });
 
 test('missing, ambiguous and spoofed primary identity cannot grant administration or container access', () => {
   const state = { bots: [{ id: 'worker', primary: true, containerEnabled: 'true', toolsEnabled: 1 }] };
-  const denied = { manageBots: false, container: false, screen: false };
+  const denied = { manageBots: false, container: false, screen: false, desktop: false };
   assert.deepEqual(effectiveBotPermissions(state, 'worker'), denied);
   assert.deepEqual(effectiveBotPermissions(state, { id: 'worker', containerEnabled: true, toolsEnabled: true }), denied);
   assert.deepEqual(effectiveBotPermissions(state, 'missing'), denied);
@@ -78,9 +78,9 @@ test('missing, ambiguous and spoofed primary identity cannot grant administratio
 
 test('ordinary screen and container permissions remain separate, strictly boolean grants', () => {
   const state = { primaryBotId: 'brain', bots: [{ id: 'brain' }, { id: 'worker', toolsEnabled: true }] };
-  assert.deepEqual(effectiveBotPermissions(state, 'worker'), { manageBots: false, container: false, screen: true });
+  assert.deepEqual(effectiveBotPermissions(state, 'worker'), { manageBots: false, container: false, screen: true, desktop: false });
   state.bots[1].toolsEnabled = false; state.bots[1].containerEnabled = true;
-  assert.deepEqual(effectiveBotPermissions(state, 'worker'), { manageBots: false, container: true, screen: false });
+  assert.deepEqual(effectiveBotPermissions(state, 'worker'), { manageBots: false, container: true, screen: false, desktop: false });
 });
 
 test('permission revisions are bounded safe integers and exhausted counters reject further edits', () => {
@@ -95,7 +95,7 @@ test('creating a Bot defaults grants off and persists identity without allocatin
   const f = fixture(t);
   const created = await f.admin.createBot({ name: '资料 Bot' });
   assert.equal(created.toolsEnabled, false); assert.equal(created.containerEnabled, false); assert.equal(created.permissionRevision, 0);
-  assert.deepEqual(created.permissions, { manageBots: false, container: false, screen: false });
+  assert.deepEqual(created.permissions, { manageBots: false, container: false, screen: false, desktop: false });
   const persisted = new Store(f.dir).load().bots.find(bot => bot.id === created.id);
   assert.equal(persisted.containerEnabled, false); assert.equal(persisted.permissionRevision, 0);
   assert.equal(persisted.permissions, undefined, 'effective role metadata must not become a persisted grant');
@@ -105,7 +105,7 @@ test('creating a Bot defaults grants off and persists identity without allocatin
 test('explicit creation grants are saved without inheriting parent privileges or starting environments', async t => {
   const f = fixture(t);
   const created = await f.admin.createBot({ name: '有授权 Bot', containerEnabled: true, toolsEnabled: true });
-  assert.deepEqual(created.permissions, { manageBots: false, container: true, screen: true });
+  assert.deepEqual(created.permissions, { manageBots: false, container: true, screen: true, desktop: false });
   assert.equal(created.model, 'main-model'); assert.equal(created.permissionRevision, 0);
   assert.equal(new Store(f.dir).load().bots.find(bot => bot.id === created.id).containerEnabled, true);
   assert.deepEqual(f.resourceCalls, []);
@@ -125,10 +125,10 @@ test('create and update reject strings, numbers, null and objects as permission 
 test('primary can grant and revoke supported permissions, changing one revision per committed update', t => {
   const f = fixture(t), worker = f.state.bots[1];
   const enabled = f.admin.updateBot('worker', { containerEnabled: true, toolsEnabled: true });
-  assert.equal(enabled.permissionRevision, 1); assert.deepEqual(enabled.permissions, { manageBots: false, container: true, screen: true });
+  assert.equal(enabled.permissionRevision, 1); assert.deepEqual(enabled.permissions, { manageBots: false, container: true, screen: true, desktop: false });
   assert.equal(f.admin.updateBot('worker', { containerEnabled: true, toolsEnabled: true }).permissionRevision, 1);
   const disabled = f.admin.updateBot('worker', { containerEnabled: false, toolsEnabled: false });
-  assert.equal(disabled.permissionRevision, 2); assert.deepEqual(disabled.permissions, { manageBots: false, container: false, screen: false });
+  assert.equal(disabled.permissionRevision, 2); assert.deepEqual(disabled.permissions, { manageBots: false, container: false, screen: false, desktop: false });
   assert.equal(worker.model, 'worker-model'); assert.equal(worker.harness, 'legacy');
   assert.equal(new Store(f.dir).load().bots[1].permissionRevision, 2); assert.deepEqual(f.resourceCalls, []);
 });
@@ -150,7 +150,7 @@ test('ordinary Bots and a former primary cannot edit permissions, even their own
   f.runtime.setPrimary('worker');
   assert.throws(() => f.admin.updateBot('brain', { containerEnabled: true }), { code: 'SCOPE_DENIED' });
   assert.deepEqual(f.runtime.depsFor('worker', new Map(), new Set()).getBot('brain').permissions,
-    { manageBots: false, container: false, screen: false });
+    { manageBots: false, container: false, screen: false, desktop: false });
   assert.equal(f.state.bots[0].containerEnabled, false);
 });
 

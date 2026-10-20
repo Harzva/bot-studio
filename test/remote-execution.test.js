@@ -43,9 +43,68 @@ function bindExternalNode(f, bots = [{ id: f.bot.id, plan: f.plan }]) {
   f.client.executionDescribe = async () => ({ ok: true, available: true, host: f.host,
     screenDriver: { id: 'chromium-browser' }, bots });
 }
+function bindBrowserNode(f) {
+  bindExternalNode(f);
+  f.client.executionDescribe = async () => ({ ok: true, available: true, host: f.host,
+    screenDriver: { id: 'chromium-browser', capabilities: ['browser-screen', 'browser-dom'] },
+    bots: [{ id: f.bot.id, plan: f.plan }] });
+}
+function browserTarget(f) {
+  return { hostId: f.host.id, screenDriverId: 'chromium-browser', screenId: 'browser_owned', generation: 5, inputRevision: 8 };
+}
 async function run() {
   const results = [];
   const check = async (name, fn) => { let f; try { f = fixture(); await fn(f); results.push('PASS | ' + name); } catch (error) { results.push('FAIL | ' + name + ': ' + error.stack); } finally { await f?.bridge.disconnect(); } };
+  await check('任务附件随唯一提交发送，产物按远端任务归属读取后才完成', async f => {
+    f.client.executionDescribe = async () => ({ ok: true, available: true, host: f.host, bots: [{ id: f.bot.id, plan: f.plan }],
+      screenDriver: { id: 'chromium-browser', capabilities: ['browser-dom', 'browser-files'] } });
+    await f.bridge.connect();
+    const descriptor = f.bridge.plan(f.bot.id);
+    const task = newTask({ botId: f.bot.id, executorKind: 'remote', transport: 'node', model: f.bot.model,
+      remoteExecution: descriptor, hostId: descriptor.hostId, screenDriverId: descriptor.screenDriverId, instruction: '下载文件' });
+    const attachment = { name: 'input.bin', data: 'AAEC', sha256: 'owned-digest' };
+    let imports = 0;
+    f.bridge.prepareAttachments = async value => { assert.strictEqual(value.id, task.id); return [attachment]; };
+    f.client.executionTask = async () => ({ ok: true, task: { id: 'remote_task', botId: f.bot.id,
+      hostId: f.host.id, status: 'done', output: 'saved', artifacts: [{ artifactId: 'artifact_owned' }] } });
+    f.client.executionArtifact = async (id, artifactId, sessionId) => {
+      assert.strictEqual(id, 'remote_task'); assert.strictEqual(artifactId, 'artifact_owned');
+      assert.strictEqual(sessionId, 'session_fixture');
+      return { ok: true, artifactId, data: 'AAEC' };
+    };
+    f.bridge.importArtifacts = async (value, artifacts, context) => {
+      context.guard(); assert.strictEqual(value.id, task.id);
+      assert.strictEqual((await context.download(artifacts[0].artifactId)).data, 'AAEC'); imports++;
+    };
+    assert.strictEqual((await f.bridge.run(task, { save() {} })).text, 'saved');
+    assert.strictEqual(imports, 1); assert.strictEqual(f.count(), 1);
+    assert.deepStrictEqual(f.calls[0].attachments, [attachment]);
+  });
+  await check('等待任务附件时连接改变则不提交远端任务', async f => {
+    await f.bridge.connect();
+    const descriptor = f.bridge.plan(f.bot.id);
+    const task = newTask({ botId: f.bot.id, executorKind: 'remote', transport: 'node', model: f.bot.model,
+      remoteExecution: descriptor, hostId: descriptor.hostId, screenDriverId: descriptor.screenDriverId, instruction: '上传文件' });
+    f.bridge.prepareAttachments = async () => { f.client.token = 'replacement'; return []; };
+    await assert.rejects(f.bridge.run(task, { save() {} }));
+    assert.strictEqual(f.count(), 0); assert.strictEqual(task.remoteSubmission, undefined);
+  });
+  for (const variant of ['import-failed', 'other-task']) await check('远端附件失败封闭在途任务：' + variant, async f => {
+    await f.bridge.connect();
+    const descriptor = f.bridge.plan(f.bot.id);
+    const task = newTask({ botId: f.bot.id, executorKind: 'remote', transport: 'node', model: f.bot.model,
+      remoteExecution: descriptor, hostId: descriptor.hostId, screenDriverId: descriptor.screenDriverId, instruction: '下载文件' });
+    let cancels = 0, imports = 0;
+    f.client.executionTask = async () => ({ ok: true, task: { id: variant === 'other-task' ? 'foreign_task' : 'remote_task',
+      botId: f.bot.id, hostId: f.host.id, status: 'running', artifacts: [{ artifactId: 'owned' }] } });
+    f.client.executionCancel = async id => { assert.strictEqual(id, 'remote_task'); cancels++; return { ok: true }; };
+    f.bridge.importArtifacts = async () => { imports++; throw Object.assign(new Error('save failed'), { code: 'STORE_FAILED' }); };
+    await assert.rejects(f.bridge.run(task, { save() {} }), error => error.code ===
+      (variant === 'other-task' ? 'REMOTE_TARGET_MISMATCH' : 'STORE_FAILED'));
+    assert.strictEqual(cancels, 1); assert.strictEqual(f.count(), 1);
+    assert.strictEqual(imports, variant === 'other-task' ? 0 : 1);
+    assert.strictEqual(task.remoteCancelPending, false);
+  });
   await check('节点派单固定自己的模型计划；公开记录不含连接指纹和凭据', async f => {
     await f.bridge.connect();
     const d = f.bridge.plan(f.bot.id);
@@ -96,6 +155,94 @@ async function run() {
     await f.bridge.screen(f.bot.id, 'input', { ...target, botId: f.bot.id, persist: true, action: { type: 'click', x: 1, y: 2 } });
     assert.deepStrictEqual(f.calls.at(-1).body, { ...target, action: { type: 'click', x: 1, y: 2 }, sessionId: 'session_fixture' });
     await assert.rejects(f.bridge.screen(f.bot.id, 'input', { ...target, hostId: 'local_other' }), /主机已变化/);
+  });
+  await check('旧Node的四条浏览器通道明确要求升级，不发送或回退成截图操作', async f => {
+    await f.bridge.connect();
+    for (const operation of ['browser-state', 'browser-command', 'browser-upload', 'browser-download']) {
+      await assert.rejects(f.bridge.screen(f.bot.id, operation, { command: { type: 'reload' } }),
+        error => error.code === 'NODE_BROWSER_UPGRADE_REQUIRED');
+    }
+    assert.strictEqual(f.calls.length, 0);
+    await f.bridge.screen(f.bot.id, 'capture');
+    assert.strictEqual(f.calls.length, 1); assert.strictEqual(f.calls[0].op, 'capture');
+  });
+  await check('新版浏览器通道固定当前session与画面身份，文件路径和调用者session不转发', async f => {
+    bindBrowserNode(f); await f.bridge.connect();
+    const target = browserTarget(f);
+    for (const [operation, payload] of [
+      ['browser-state', {}],
+      ['browser-command', { command: { type: 'upload', ref: 'field_owned', artifactId: 'artifact_owned' } }],
+      ['browser-upload', { name: 'owned.txt', data: 'b3duZWQ=' }],
+      ['browser-download', { artifactId: 'artifact_owned' }]
+    ]) {
+      await f.bridge.screen(f.bot.id, operation, { ...target, ...payload, sessionId: 'caller_stale', path: '/private/forbidden', botId: 'foreign_bot' });
+      const call = f.calls.at(-1);
+      assert.strictEqual(call.botId, f.bot.id); assert.strictEqual(call.op, operation);
+      assert.deepStrictEqual(call.body, { ...target, ...payload, sessionId: 'session_fixture' });
+    }
+  });
+  await check('浏览器command迟到时重连拒绝旧结果并保留已派发不确定标记，绝不重发', async f => {
+    bindBrowserNode(f); await f.bridge.connect();
+    let finish;
+    f.client.executionScreen = async (botId, op, body) => {
+      f.calls.push({ botId, op, body }); return new Promise(resolve => { finish = resolve; });
+    };
+    const pending = f.bridge.screen(f.bot.id, 'browser-command', { ...browserTarget(f), command: { type: 'reload' } });
+    await f.bridge.connect(); const newConnection = f.bridge.connection;
+    finish({ ok: true, hostId: f.host.id, actionApplied: true });
+    await assert.rejects(pending, error => error.code === 'REMOTE_TARGET_MISMATCH' && error.actionApplied === true && error.requiresObservation === true);
+    assert.strictEqual(f.calls.length, 1); assert.strictEqual(f.bridge.connection, newConnection);
+    assert.strictEqual(f.bridge.status().connected, true);
+  });
+  await check('浏览器command无确认迟到且令牌变化时保留unknown，不把已发送动作当未执行', async f => {
+    bindBrowserNode(f); await f.bridge.connect();
+    let finish;
+    f.client.executionScreen = async (botId, op, body) => {
+      f.calls.push({ botId, op, body }); return new Promise(resolve => { finish = resolve; });
+    };
+    const pending = f.bridge.screen(f.bot.id, 'browser-command', { ...browserTarget(f), command: { type: 'dialog', accept: true } });
+    f.client.token = 'rotated_after_browser_dispatch';
+    finish({ ok: false, code: 'BROWSER_RESULT_UNKNOWN', actionApplied: true, requiresObservation: true });
+    await assert.rejects(pending, error => error.code === 'REMOTE_DISCONNECTED' && error.actionApplied === true && error.requiresObservation === true);
+    assert.strictEqual(f.calls.length, 1);
+  });
+  await check('浏览器upload迟到时切连接也保留已登记结果不确定，绝不自动重复上传', async f => {
+    bindBrowserNode(f); await f.bridge.connect();
+    let finish;
+    f.client.executionScreen = async (botId, op, body) => {
+      f.calls.push({ botId, op, body }); return new Promise(resolve => { finish = resolve; });
+    };
+    const pending = f.bridge.screen(f.bot.id, 'browser-upload', { ...browserTarget(f), name: 'owned.txt', data: 'b3duZWQ=' });
+    await f.bridge.connect();
+    finish({ ok: true, hostId: f.host.id, artifactId: 'registered_owned' });
+    await assert.rejects(pending, error => error.code === 'REMOTE_TARGET_MISMATCH' && error.actionApplied === true && error.requiresObservation === true);
+    assert.strictEqual(f.calls.length, 1);
+  });
+  await check('真实HTTP浏览器command发送后正文超时返回unknown，仅发送一次且不回退', async f => {
+    bindBrowserNode(f); await f.bridge.connect();
+    const received = [];
+    const server = http.createServer(async (req, res) => {
+      const chunks = []; for await (const chunk of req) chunks.push(chunk);
+      received.push({ method: req.method, path: req.url, auth: req.headers.authorization,
+        body: JSON.parse(Buffer.concat(chunks).toString()) });
+      res.writeHead(200, { 'Content-Type': 'application/json' }); res.write('{"ok":');
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const client = new NodeClient({ url: 'http://127.0.0.1:' + server.address().port,
+        token: 'owned-browser-timeout', timeout: 150, fetch });
+      f.client.executionScreen = (...args) => client.executionScreen(...args);
+      const target = browserTarget(f), command = { type: 'reload' };
+      const result = await f.bridge.screen(f.bot.id, 'browser-command', { ...target, command });
+      assert.strictEqual(result.ok, false); assert.match(result.message, /超时 150ms/);
+      assert.strictEqual(result.actionApplied, true); assert.strictEqual(result.requiresObservation, true);
+      assert.strictEqual(result.remote, true); assert.strictEqual(received.length, 1);
+      assert.deepStrictEqual(received[0], { method: 'POST', path: '/api/v1/execution/screens/node_bot/browser-command',
+        auth: 'Bearer owned-browser-timeout', body: { ...target, command, sessionId: 'session_fixture' } });
+      assert.strictEqual(f.calls.length, 0, 'no coordinate, screenshot or second browser request');
+    } finally {
+      server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
+    }
   });
   await check('断线使授权失效且不自动打开控制会话', async f => {
     await f.bridge.connect(); f.bridge.approvals.set('approval_old', { botId: f.bot.id, runId: 'run_old' });

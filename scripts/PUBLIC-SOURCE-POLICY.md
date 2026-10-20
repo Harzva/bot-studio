@@ -6,10 +6,10 @@
 
 The explicit file and directory allowlists in the script define the snapshot:
 
-- Desktop and Node runtime inputs, bundled runtime archives, deployment helpers, tests and build scripts.
+- Desktop and Node runtime inputs, the complete desktop-runtime sidecar directory, bundled runtime archives, deployment helpers, tests and build scripts.
 - The two project READMEs, contribution and security guides, license notices, per-logo source references and changelog.
 - The developer website and its Pages workflow.
-- Only the root product guides directly needed by the project entry points.
+- Only the root product guides directly needed by the project entry points, including browser tools, cloud desktop, chat navigation, language and drafts. The desktop sidecar protocol is explicitly included; private verification JSON remains excluded.
 - The 19 explicitly listed integration files: MCP/client/channel adapters, their dependency lock and notices, and the frozen experimental Android shell and web assets. Independent Hub worktrees, integration builds and credentials are not imported.
 - The existing build icons. New promotional screenshots need explicit review and a named allowlist entry.
 
@@ -17,9 +17,9 @@ Internal worklogs, operational handoffs, verification/deployment receipts, archi
 
 ## Transformations
 
-Runtime inputs must remain byte-identical. The exporter records and compares desktop and Node source fingerprints and can require a specific Node fingerprint. A separate integration manifest records each selected input's source and exported hashes without changing those established runtime scopes. Integration executable code, assets and dependency inputs remain byte-identical; only its Android guide omits private receipts and documents the experimental scope.
+Runtime inputs must remain byte-identical. The exporter records and compares desktop and Node source fingerprints and can require a specific Node fingerprint. A separate desktopRuntimeInputs manifest records every sidecar code/protocol file; these are not claimed to be covered by the older desktop/node runtime scopes. A separate integration manifest records each selected input's source and exported hashes without changing those established runtime scopes. Integration executable code, assets and dependency inputs remain byte-identical; only its Android guide omits private receipts and documents the experimental scope.
 
-The selected root guides omit internal receipt links and operational paragraphs. Empty changelog version sections left by that omission are removed; historical sections with content remain. Bundled runtime terminology is normalized for the public source license. Tests containing an actual developer-specific installation path use the current user's canonical location; dedicated VM acceptance inputs become explicit environment variables. Synthetic private-path fixtures remain unchanged. No permission check, assertion, browser action or model policy is removed.
+The selected root guides and source READMEs omit internal receipt links and operational paragraphs. Empty changelog version sections left by that omission are removed; historical sections with content remain. Bundled runtime terminology is normalized for the public source license. Tests containing an actual developer-specific installation path use the current user's canonical location; dedicated VM acceptance inputs become explicit environment variables. Synthetic private-path fixtures remain unchanged. No permission check, assertion, browser action or model policy is removed.
 
 Local Markdown links are checked against the exported file set. Website routes are checked by the website's own artifact checks. Credential-pattern checks report file, line and category only, never matched values. Binary archives are not presented as plaintext-secret-scanned; dependency provenance and licensing are separate release checks.
 

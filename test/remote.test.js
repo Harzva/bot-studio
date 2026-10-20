@@ -117,6 +117,27 @@ async function run() {
     assert.strictEqual(error.message, 'echo [redacted] [redacted]');
   });
 
+  await check('真实HTTP409浏览器发送后错误保留unknown标记与错误码，只发送一次', async () => {
+    const received = [];
+    const node = await server(async (req, res) => {
+      const chunks = []; for await (const chunk of req) chunks.push(chunk);
+      received.push({ method: req.method, path: req.url, auth: req.headers.authorization,
+        body: JSON.parse(Buffer.concat(chunks).toString()) });
+      res.writeHead(409, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: false, code: 'EXECUTION_SESSION_REQUIRED',
+        message: 'lease lost after dispatch ' + MASTER, actionApplied: true, requiresObservation: true }));
+    });
+    try {
+      const client = new NodeClient({ url: node.url, token: MASTER });
+      const body = { sessionId: 'owned_session', command: { type: 'reload' } };
+      const result = await client.executionScreen('owned_bot', 'browser-command', body);
+      assert.deepStrictEqual(result, { ok: false, status: 409, code: 'EXECUTION_SESSION_REQUIRED',
+        message: 'lease lost after dispatch [redacted]', actionApplied: true, requiresObservation: true });
+      assert.deepStrictEqual(received, [{ method: 'POST', path: '/api/v1/execution/screens/owned_bot/browser-command',
+        auth: 'Bearer ' + MASTER, body }]);
+    } finally { await node.close(); }
+  });
+
   await check('成功 JSON 的嵌套回显也遮蔽请求令牌，凭据值正常返回', async () => {
     const client = new NodeClient({ url: 'https://node.test', token: MASTER, fetch: async () => json({
       ok: true,

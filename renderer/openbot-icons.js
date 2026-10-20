@@ -43,8 +43,8 @@
     shield: '<path d="m12 3 8 3v6c0 4.5-4 7.8-8 9-4-1.2-8-4.5-8-9V6l8-3Z"/><path d="m8.5 12 2.5 2.5 4.5-5"/>',
     document: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9l-6-6Zm0 0v6h6M8 13h8M8 17h5"/>'
   };
-  function svg(name) {
-    if (name === 'openbot') return brand.svg('blue');
+  function svg(name, decorative) {
+    if (name === 'openbot') return brand.svg('blue', undefined, decorative === true);
     if (!paths[name]) return '';
     return '<svg class="ob-icon" data-ob-icon="'+name+'" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'+paths[name]+'</svg>';
   }
@@ -86,20 +86,33 @@
       }
     }
     function decorateMark(node) {
-      if (node && !node.querySelector('[data-ob-icon="openbot"]')) node.innerHTML = svg('openbot');
+      if (!node) return;
+      // Only the product identity gets the living eye detail. Empty-state hint
+      // marks remain the quiet static identity and never compete with the Bot.
+      var isProductMark = node.matches && node.matches('.brand .logo');
+      var current = node.querySelector('[data-ob-icon="openbot"]');
+      if (current && (!isProductMark || current.hasAttribute('data-ob-brand-eyes'))) return;
+      node.innerHTML = svg('openbot', isProductMark);
+    }
+    function controlState(button, state, cues) {
+      if (!button) return false;
+      if (button.dataset.controlState) return button.dataset.controlState === state;
+      var label=button.textContent.trim();
+      // Legacy screen controls use authored labels; recognize both locales.
+      return cues.some(function(cue){return label===cue||label.indexOf(cue+' ')===0;});
     }
     function render() {
       queued = false; observer.disconnect();
       try {
         Object.keys(mappings).forEach(function(id){ decorateButton(doc.getElementById(id), mappings[id]); });
         var panel = doc.getElementById('toggle-config');
-        decorateButton(panel, panel && panel.textContent.includes('隐藏') ? 'inspectorClose' : 'inspector');
+        decorateButton(panel, panel && (panel.getAttribute('aria-expanded')==='true'||controlState(panel,'open',['隐藏设置','收起 Bot 设置','Hide settings','Collapse Bot settings'])) ? 'inspectorClose' : 'inspector');
         var control = doc.getElementById('ws-screen-control');
-        decorateButton(control, control && control.textContent.includes('交还') ? 'play' : 'hand');
+        decorateButton(control, controlState(control,'human',['交还 Bot','Return to Bot']) ? 'play' : 'hand');
         var show = doc.getElementById('ws-screen-show');
-        decorateButton(show, show && show.textContent.includes('隐藏') ? 'minimize' : 'external');
+        decorateButton(show, controlState(show,'visible',['隐藏','隐藏屏幕','Hide','Hide screen']) ? 'minimize' : 'external');
         var toggle = doc.getElementById('ws-screen-toggle');
-        decorateButton(toggle, toggle && toggle.textContent.includes('关闭') ? 'eyeOff' : 'eye');
+        decorateButton(toggle, controlState(toggle,'running',['关闭','关闭屏幕','Close','Close screen']) ? 'eyeOff' : 'eye');
         var send = doc.getElementById('btn-send');
         decorateButton(send, send && send.classList.contains('stop') ? 'stop' : 'arrowUp');
         doc.querySelectorAll('.view-tab').forEach(function(b){ decorateButton(b, b.dataset.view === 'board' ? 'board' : b.dataset.view === 'space' ? 'folder' : 'chat'); });

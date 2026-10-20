@@ -2,7 +2,7 @@
 
 const crypto = require('crypto');
 const { performance } = require('perf_hooks');
-const { validateApiExecution, BROWSER_TOOLS } = require('./delegation');
+const { validateApiExecution, apiExecutionMode, BROWSER_TOOLS, DESKTOP_TOOLS } = require('./delegation');
 const { validBotId } = require('./persistence');
 const { sanitizeRuntimeInfo } = require('./runtime-info');
 const identity = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(value);
@@ -27,7 +27,7 @@ function validateRemoteExecution(value) {
       !identity(value.hostId) || !validBotId(value.botId) || !identity(value.screenDriverId) ||
       !/^[a-f0-9]{64}$/.test(value.connectionKey || '')) fail('远程任务缺少固定的节点归属', 'INVALID_REMOTE_TASK');
   const plan = validateApiExecution(value.apiExecution);
-  if (plan.version !== 2 || plan.botId !== value.botId || plan.screenDriverId !== value.screenDriverId) fail('节点的浏览器执行计划无效', 'INVALID_REMOTE_TASK');
+  if (![2, 3].includes(plan.version) || plan.botId !== value.botId || plan.screenDriverId !== value.screenDriverId) fail('节点的屏幕执行计划无效', 'INVALID_REMOTE_TASK');
   return { version: 1, hostId: value.hostId, botId: value.botId, screenDriverId: value.screenDriverId,
     connectionKey: value.connectionKey, apiExecution: plan };
 }
@@ -39,7 +39,10 @@ const pause = (ms, signal) => new Promise((resolve, reject) => {
 });
 
 class RemoteExecution {
-  constructor({ getClient, getBotHost = () => '', getTasks = () => [], saveTasks = () => {}, onEvent = () => {}, onStatus = () => {}, pollMs = 1500 }) {
+  constructor({ getClient, getBotHost = () => '', getTasks = () => [], saveTasks = () => {}, onEvent = () => {}, onStatus = () => {}, pollMs = 1500,
+    prepareAttachments = async () => [], importArtifacts = async () => {} }) {
+    this.prepareAttachments = prepareAttachments;
+    this.importArtifacts = importArtifacts;
     this.getClient = getClient; this.getBotHost = getBotHost; this.onEvent = onEvent; this.onStatus = onStatus; this.pollMs = pollMs;
     this.getTasks = getTasks; this.saveTasks = saveTasks;
     this.epoch = 0; this.connection = null; this.timer = null; this.busy = null;
@@ -49,6 +52,7 @@ class RemoteExecution {
     const c = this.connection;
     return { ok: true, connected: !!c, epoch: this.epoch, host: c?.description.host || null,
       protocol: c?.description.protocol ?? null,
+      screenDriver: c?.description.screenDriver || null, screenDrivers: c?.description.screenDrivers || (c?.description.screenDriver ? [c.description.screenDriver] : []),
       identityRevision: c?.identityRevision || 0,
       ...(c ? structuredClone(c.identity) : { runtime: null, appVersion: null, primaryBotId: null, primaryBot: null, primaryStatus: 'unreported' }),
       bots: c ? c.description.bots.map(bot => ({ ...bot, isPrimary: c.identity.primaryStatus === 'ready' && bot.id === c.identity.primaryBotId })) : [],
@@ -89,7 +93,7 @@ class RemoteExecution {
     await this.disconnect();
     const epoch = ++this.epoch, client = this.getClient();
     const description = unwrap(await client.executionDescribe());
-    if (!description.available || !identity(description.host?.id) || !Array.isArray(description.bots)) fail('这个节点尚未启用浏览器执行，请用 --with-browser 启动');
+    if (!description.available || !identity(description.host?.id) || !Array.isArray(description.bots)) fail('这个节点尚未启用屏幕执行，请用 --with-browser 或 --with-desktop 启动');
     if (description.protocol !== undefined && description.protocol !== 1) fail('节点执行协议不受支持，请核对客户端与节点版本', 'REMOTE_PROTOCOL_UNSUPPORTED');
     const opened = unwrap(await client.executionOpen('desktop_' + crypto.randomUUID()));
     if (!identity(opened.sessionId)) fail('节点的控制会话无效');
@@ -148,12 +152,28 @@ class RemoteExecution {
     const pinned=this.getBotHost(botId);
     if(pinned && pinned!==c.description.host.id) fail('这个 Bot 属于另一节点，请连接它原来的节点', 'REMOTE_TARGET_MISMATCH');
   }
-  plan(botId) {
+  plan(botId, { mode = 'browser' } = {}) {
     const c = this._live(); this.assertBotHost(botId,c);
+    if (!['browser', 'desktop'].includes(mode)) fail('远程任务模式无效', 'INVALID_REMOTE_TASK');
     const bot = c.description.bots.find(b => b.id === botId);
-    if (!bot?.plan) fail(bot?.message || '节点上没有同 ID 且模型可用的 Bot，请同步配置并在节点配置模型', 'REMOTE_BOT_UNAVAILABLE');
+    const plans = Array.isArray(bot?.plans) ? bot.plans : bot?.plan ? [bot.plan] : [];
+    const plan = plans.find(value => { try { return apiExecutionMode(value.apiExecution) === mode; } catch (_) { return false; } });
+    if (!plan) fail(mode === 'desktop' ? '这个节点或 Bot 的完整桌面尚未就绪、授权或验收，请检查节点配置' : bot?.message || '节点上没有同 ID 且模型可用的 Bot，请同步配置并在节点配置模型', mode === 'desktop' ? 'NODE_DESKTOP_UNAVAILABLE' : 'REMOTE_BOT_UNAVAILABLE');
     return validateRemoteExecution({ version: 1, hostId: c.description.host.id, botId,
-      screenDriverId: bot.plan.screenDriverId, connectionKey: c.key, apiExecution: bot.plan.apiExecution });
+      screenDriverId: plan.screenDriverId, connectionKey: c.key, apiExecution: plan.apiExecution });
+  }
+  _driver(c, driverId) {
+    const id = driverId === undefined ? c.description.screenDriver?.id || c.description.bots.find(bot => bot.plan)?.plan?.screenDriverId : driverId;
+    const drivers = Array.isArray(c.description.screenDrivers) ? c.description.screenDrivers : c.description.screenDriver ? [c.description.screenDriver] : [];
+    const driver = drivers.find(value => value?.id === id) || (!Array.isArray(c.description.screenDrivers) && id !== 'linux-desktop' && c.description.bots.some(bot => bot.plan?.screenDriverId === id) ? { id, kind: 'browser', capabilities: [] } : null);
+    if (!driver) fail(id === 'linux-desktop' ? '当前节点未提供完整桌面能力，请升级并配置桌面运行时' : '节点未提供指定屏幕后端', id === 'linux-desktop' ? 'NODE_DESKTOP_UPGRADE_REQUIRED' : 'UNKNOWN_SCREEN_DRIVER');
+    return driver;
+  }
+  _description(c, description) {
+    this._current(c);
+    if (!description || description.host?.id !== c.description.host.id || description.protocol !== 1 || !Array.isArray(description.bots)) fail('节点能力描述归属不一致', 'REMOTE_TARGET_MISMATCH');
+    this._updateIdentity(c, description);
+    c.description = description;
   }
   _map(payload) {
     const raw = payload || {}, remoteId = raw.sourceTaskId || raw.taskId || raw.runId;
@@ -180,8 +200,9 @@ class RemoteExecution {
     if (!bound(raw.botId)) return null;
     const driverMatches = botId => {
       const bot = c.description.bots.find(value => value.id === botId);
-      const drivers = [c.description.screenDriver?.id, bot?.plan?.screenDriverId].filter(Boolean);
-      return drivers.length > 0 && drivers.every(id => id === raw.screenDriverId);
+      const drivers = c.description.screenDrivers || [c.description.screenDriver].filter(Boolean);
+      const plans = bot?.plans || [bot?.plan].filter(Boolean);
+      return drivers.some(driver => driver?.id === raw.screenDriverId) && plans.some(plan => plan.screenDriverId === raw.screenDriverId);
     };
     if (!identity(raw.screenDriverId) || !driverMatches(raw.botId)) return null;
     const args = raw.args;
@@ -192,8 +213,9 @@ class RemoteExecution {
     } else {
       // Opening the first screen has generation 0 but no input revision yet.
       // Existing-screen actions still require the exact revision to approve.
-      const revisionRequired = raw.name !== 'screen_open' || raw.inputRevision !== undefined;
-      if (!BROWSER_TOOLS.includes(raw.name) || raw.taskId === raw.externalRequestId || args.botId !== raw.botId ||
+      const revisionRequired = !['screen_open', 'desktop_open'].includes(raw.name) || raw.inputRevision !== undefined;
+      const allowed = raw.screenDriverId === 'linux-desktop' ? DESKTOP_TOOLS : BROWSER_TOOLS;
+      if (!allowed.includes(raw.name) || raw.taskId === raw.externalRequestId || args.botId !== raw.botId ||
           !identity(raw.screenId) || !Number.isSafeInteger(raw.generation) || raw.generation < 0 ||
           revisionRequired && (!Number.isSafeInteger(raw.inputRevision) || raw.inputRevision < 0)) return null;
     }
@@ -202,6 +224,8 @@ class RemoteExecution {
   _mapApproval(raw, c) {
     const remoteId = raw && (raw.sourceTaskId || raw.taskId || raw.runId);
     if (this.proxies.has(remoteId)) {
+      const proxy = this.proxies.get(remoteId), descriptor = proxy.remoteExecution;
+      if (raw.sessionId !== c.sessionId || raw.hostId !== descriptor?.hostId || raw.screenDriverId !== descriptor.screenDriverId || raw.botId !== proxy.botId) return null;
       const mapped = this._map(raw);
       delete mapped.nodeExternalApproval;
       return mapped;
@@ -335,14 +359,34 @@ class RemoteExecution {
   async screen(botId, operation, request = {}) {
     const c = this._live(); this.assertBotHost(botId,c);
     if (!c.description.bots.some(bot => bot.id === botId)) fail('节点上没有这个 Bot', 'REMOTE_BOT_UNAVAILABLE');
+    const driver = this._driver(c, request.screenDriverId);
+    if (operation.startsWith('browser-') && !driver.capabilities?.includes('browser-dom')) {
+      fail('当前节点未提供新版浏览器能力，请升级节点；原有截图操作仍可使用', 'NODE_BROWSER_UPGRADE_REQUIRED');
+    }
     if (request.hostId !== undefined && request.hostId !== c.description.host.id) fail('屏幕主机已变化', 'REMOTE_TARGET_MISMATCH');
-    const keys = ['hostId', 'screenDriverId', 'screenId', 'generation', 'inputRevision', 'url', 'command', 'action'];
-    const result = await c.client.executionScreen(botId, operation, { ...Object.fromEntries(keys.filter(key => request[key] !== undefined).map(key => [key, request[key]])), sessionId: c.sessionId });
-    if (this.connection !== c) fail('节点连接已变化，请重新取得画面', 'REMOTE_TARGET_MISMATCH');
-    this._live();
-    if (result.ok && result.hostId !== c.description.host.id) fail('节点返回的屏幕归属不一致', 'REMOTE_TARGET_MISMATCH');
-    return { ...result, remote: true };
+    const keys = ['hostId', 'screenDriverId', 'screenId', 'generation', 'inputRevision', 'url', 'command', 'action',
+      'artifactId', 'name', 'data', 'dataBase64', 'sha256', 'expectedRunId', 'app', 'enabled', 'permissionRevision'];
+    const mutation = ['browser-command', 'browser-upload', 'input', 'launch', 'file-write'].includes(operation);
+    let result;
+    try { result = await c.client.executionScreen(botId, operation, { ...Object.fromEntries(keys.filter(key => request[key] !== undefined).map(key => [key, request[key]])), sessionId: c.sessionId }); }
+    catch (error) {
+      if (mutation) { error.actionApplied = true; error.actionOutcome = 'unknown'; error.requiresObservation = true; }
+      throw error;
+    }
+    const uncertain = result.actionApplied === true || (mutation && (result.ok === true || (!result.status && !result.code)));
+    try {
+      if (this.connection !== c) fail('节点连接已变化，请重新取得画面', 'REMOTE_TARGET_MISMATCH');
+      this._live();
+      if (result.ok && (result.hostId !== c.description.host.id || (result.screenDriverId !== undefined || driver.id === 'linux-desktop') && result.screenDriverId !== driver.id)) fail('节点返回的屏幕归属不一致', 'REMOTE_TARGET_MISMATCH');
+      if (result.ok && result.description) this._description(c, result.description);
+    } catch (error) {
+      if (uncertain) { error.actionApplied = true; error.actionOutcome = 'unknown'; error.requiresObservation = true; }
+      else if (result.requiresObservation) error.requiresObservation = true;
+      throw error;
+    }
+    return { ...result, ...(result.ok === false && uncertain ? { actionApplied: true, actionOutcome: 'unknown', requiresObservation: true } : {}), remote: true };
   }
+
   async screens() {
     const c = this._live();
     try { const result = await c.client.executionScreens(); this._current(c); return (unwrap(result).screens || []).filter(item=>!this.getBotHost(item.botId)||this.getBotHost(item.botId)===c.description.host.id); }
@@ -353,19 +397,28 @@ class RemoteExecution {
     const descriptor = validateRemoteExecution(task.remoteExecution);
     if (task.remoteSubmission) fail('这份远程派单已经提交过，未重复执行', 'REMOTE_ALREADY_SUBMITTED');
     const c = this._live(descriptor);
+    const mode = apiExecutionMode(descriptor.apiExecution);
+    const driver = this._driver(c, descriptor.screenDriverId);
     this.assertBotHost(task.botId,c);
     if (signal?.aborted) fail('任务已停止', 'ABORTED');
+    const attachments = await this.prepareAttachments(task, { signal });
+    this._current(c); this._live(descriptor);
+    if (signal?.aborted) fail('任务已停止', 'ABORTED');
+    if (attachments.length && !driver.capabilities?.includes('browser-files')) {
+      fail('当前节点版本不支持浏览器任务附件，请升级节点后重新派单', 'NODE_BROWSER_UPGRADE_REQUIRED');
+    }
     task.remoteSubmission = 'sending'; save();
     // Exactly one POST. Even on a timeout the durable request ID can be checked
     // on the node; the desktop never invents a replacement task automatically.
     const submitted = await c.client.executionSubmit({ requestId: task.id, sessionId: c.sessionId, botId: task.botId,
-      title: task.title, instruction: task.instruction, mode: 'browser', apiExecution: descriptor.apiExecution });
+      title: task.title, instruction: task.instruction, mode, ...(mode === 'desktop' ? { screenDriverId: descriptor.screenDriverId } : {}), apiExecution: descriptor.apiExecution,
+      ...(attachments.length ? { attachments } : {}) });
     if (!submitted.ok) {
       task.remoteSubmission = 'unknown'; task.remoteCancelPending = !submitted.status;
       if (!submitted.status) this._lost(new Error('节点接单结果不确定，请重新连接核查'), c);
       save(); fail(submitted.message + '；请核查节点任务，未自动重派', submitted.code || 'REMOTE_SUBMISSION_UNKNOWN');
     }
-    if (!identity(submitted.task?.id) || submitted.task.hostId !== descriptor.hostId || submitted.task.botId !== task.botId) {
+    if (!identity(submitted.task?.id) || submitted.task.hostId !== descriptor.hostId || submitted.task.botId !== task.botId || (submitted.task.screenDriverId !== undefined || mode === 'desktop') && submitted.task.screenDriverId !== descriptor.screenDriverId) {
       this._lost(new Error('节点返回的任务归属不一致'), c); fail('节点返回的任务归属不一致', 'REMOTE_TARGET_MISMATCH');
     }
     task.remoteSubmission = 'accepted'; task.remoteTaskId = submitted.task.id;
@@ -405,7 +458,31 @@ class RemoteExecution {
         this._current(live);
         if (!got.ok) { this._lost(new Error(got.message), live); continue; }
         const remote = got.task;
-        if (!remote || remote.hostId !== descriptor.hostId || remote.botId !== task.botId) fail('远程任务归属已变化', 'REMOTE_TARGET_MISMATCH');
+        if (!remote || remote.id !== task.remoteTaskId || remote.hostId !== descriptor.hostId || remote.botId !== task.botId || (remote.screenDriverId !== undefined || mode === 'desktop') && remote.screenDriverId !== descriptor.screenDriverId) {
+          await canceled();
+          fail('远程任务归属已变化', 'REMOTE_TARGET_MISMATCH');
+        }
+        if (Array.isArray(remote.artifacts) && remote.artifacts.length) {
+          const guard = () => {
+            this._current(live); this._live(descriptor); this.assertBotHost(task.botId, live);
+            if (signal?.aborted) fail('任务已停止', 'ABORTED');
+          };
+          guard();
+          try {
+            await this.importArtifacts(task, remote.artifacts, {
+              signal, guard, remoteTaskId: remote.id, hostId: descriptor.hostId,
+              download: async id => {
+                guard();
+                const result = await live.client.executionArtifact(remote.id, id, live.sessionId);
+                guard(); return unwrap(result);
+              }
+            });
+          } catch (error) {
+            if (!['done', 'failed', 'canceled', 'interrupted'].includes(remote.status)) await canceled();
+            throw error;
+          }
+          guard(); save();
+        }
         if (remote.status === 'done') return { text: remote.output, completion: { status: remote.completionStatus || 'unknown' } };
         if (['failed', 'canceled', 'interrupted'].includes(remote.status)) fail(remote.error || '节点任务已' + remote.status, remote.errorCode || 'REMOTE_TASK_STOPPED');
         await pause(Math.max(2000, this.pollMs), signal);
