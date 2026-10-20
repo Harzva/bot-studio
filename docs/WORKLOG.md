@@ -1,5 +1,16 @@
 # OpenBot 开发与交接日志
 
+## 2026-10-21 — 个人执行器浏览器桥与能力说明（独立源码候选）
+
+- 用户授权执行前一轮研究建议，并要求只借鉴思想、不复制上游代码。读CURRENT并核原生UI `49a49da` 干净后建 `native-computer-tools/codex/computer-tools-native`，开工UI92通过；草稿收尾完成后快进继承 `edd1d475` 与UI93。并行Linux桌面 `4aca08af` 和实际打包收尾仍独立，不改其工作树或安装版。
+- 新增纯只读能力投影与渲染器，区分网页、截图/坐标、系统桌面、远程观看；模型视觉未确认时保持unknown。新增本轮浏览器选择，连续更正继承模式，普通路由保持；空间绑定、不支持的执行器和远程桥明确拒绝。工具开启且有native agent时，旧API健康标题明确标为API状态，不改变健康检测行为。
+- 宿主为每轮创建私有stdio MCP桥，Codex/Claude/ACP仅收到进程/会话配置，不写全局配置。固定Bot与设备、schema白名单、严格输入/结果大小、串行去重、取消/关闭排空；策略复用审批、观察版本、接管、动作账本和审计。单请求取消会中止整轮；不调用API before-model刷新来授权CLI旧坐标。图片占位字段与实际图像分开。CLI其他工具仍由自身权限管理，不冒称OS沙箱或完整桌面控制。
+- 产品 `31446c8c3fee3e23293cea5304c4daf0cdbefa27`、基线 `8515761d3a05f1b5cceab6fd6888cf14952c3829`、最终夹具 `35c269cd739a23908fbbb27fb433614c4d46cccb`。桥接44/44，guard41/41，renderer/i18n24/24，health12/12；完整npm核心986/986及13附加组通过（browser75pass/1既有skip），组间不累加。原VM夹具缺新变量/依赖的失败保留，最终实载真实依赖并保留旧行为断言。
+- 实际源Electron UI按钮→CLI形状替身→真实proxy→原策略→真实网页：点击1次，第二次ACTION_BUDGET_EXCEEDED；另一轮真实停止按钮阻止待审批输入（HTTP0），普通CLI不注MCP，tools-off禁用；2轮代理/私有脚本与socket清理，自有Codex配置字节保持，进程正常exit0/null，自有资料删除。没有真实provider/账号/付费模型或外部HTTP请求。
+- 最终source `17f6551e56980032fb0b4d0101937c3fc82ddf320c0accd064f60ce2bdd4db9c` /253 与真实runtime/验收前后相同。UI94/1inline/保护 `14cf48a3b6f052d664fb45e5f05e8db904cf12f0c14d29a876c6cb765603d71e`；原93保护与inline逐字保持。8张最终图独立复核接受，包含真实深浅/980、审批、停止、tools-off与完整浏览器/普通CLI回复；API健康开关标题另两项断言通过。
+- 失败原件保留：最初代理close的ECONNRESET已修复；原agent/runtime并行夹具共享shutdown导致的失败改顺序复验；UI隐藏折叠与quiet hover按产品操作修正，无force click；直接IPC诊断不冒充UI停止；旧截图未核原生主题不当最终凭据。最终补取景曾因测试showToolDetails:true使历史审计位于回复后而失败，仅将夹具恢复产品默认false，保留后台审计与严格回复视口断言，不改阅读协议，final-2通过。
+- [用法](computer-tools.md)、[机器回执](computer-tools-verification.json)与仓库外 `work/native-mainline-evidence/20261020-computer-tools` 留证。此候选未构建/安装、未合并独立Linux桌面/实际打包树，未改Android/Hub、右栏结构、真实home/账号模型或生产/GitHub。真实provider、最终包、Windows运行和空间绑定桥不在本次已验收范围。完成释放所有文件所有权，后续先核CURRENT与各树HEAD/WIP。
+
 ## 2026-10-20 — 聊天草稿归属与焦点收尾（0.10.14 源码预览）
 
 - 从 CURRENT 最新 `native-avatar-polish/codex/avatar-polish-native/d1b830a` 干净主线继续；开工 UI92/1inline 通过。隔离原生复现普通 Bot 切换共用一个输入值：A 草稿进入 B，B 编辑覆盖 A。worker 仅改 index 的草稿／激活／发送／更正窄块、新增 `openbot-composer-drafts.js` 和单元夹具；root 负责版本、原生回归、基线和日志，explorer 独立代码复核，Luna 只读验图。空间／矩阵组件、CSS、右栏结构、Android/Hub/其他 WIP 保留。

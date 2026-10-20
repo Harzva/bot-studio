@@ -1,0 +1,307 @@
+{
+  "schema": 1,
+  "date": "2026-10-20",
+  "version": "0.10.14",
+  "status": "Reviewed source candidate; not packaged or installed",
+  "branch": "codex/computer-tools-native",
+  "baseCommit": "edd1d475cefb8b769e4ebfea4fad5158eff99a44",
+  "initialForkCommit": "49a49dab71529e130c88f8998030f260a7004e3d",
+  "reviewedProductCommit": "31446c8c3fee3e23293cea5304c4daf0cdbefa27",
+  "baselineCommit": "8515761d3a05f1b5cceab6fd6888cf14952c3829",
+  "nativeRegressionCommit": "35c269cd739a23908fbbb27fb433614c4d46cccb",
+  "source": {
+    "sha256": "17f6551e56980032fb0b4d0101937c3fc82ddf320c0accd064f60ce2bdd4db9c",
+    "files": 253,
+    "runtimeMatches": true,
+    "packaged": false,
+    "installed": false
+  },
+  "ui": {
+    "ok": true,
+    "schema": 1,
+    "id": "openbot-native-ui-20261020-computer-tools",
+    "uiSourceCommit": "31446c8c3fee3e23293cea5304c4daf0cdbefa27",
+    "kernelSourceCommit": "a4526818341a9887c56dc89832a171f1df448008",
+    "installedSourceSha256": "27af15aeba586f3b11a80fdf5c281c65ddf0bdb046ad35bf5c5e1dce067e15e4",
+    "protectedFiles": 94,
+    "inlineStyleBlocks": 1,
+    "protectedSha256": "14cf48a3b6f052d664fb45e5f05e8db904cf12f0c14d29a876c6cb765603d71e"
+  },
+  "baselineComparison": {
+    "originalCount": 93,
+    "changed": [],
+    "added": [
+      "renderer/openbot-computer-capabilities.js"
+    ],
+    "inlineUnchanged": true
+  },
+  "implementation": {
+    "originalCode": true,
+    "upstreamCodeCopied": false,
+    "cuaDriverAdded": false,
+    "route": "Explicit per-turn computerUse: 'browser'",
+    "host": "Local personal Bot browser only",
+    "executors": [
+      "Codex CLI",
+      "Claude CLI",
+      "catalogued ACP presets"
+    ],
+    "limit": 32,
+    "globalMcpConfigWritten": false,
+    "nativeCliPermissionPolicyChanged": false,
+    "cliOtherToolsSandboxedByThisBridge": false,
+    "businessCompletion": "Host page conditions only; otherwise needs-review"
+  },
+  "checks": {
+    "bridge": {
+      "command": "npm run test:computer-bridge",
+      "tests": 44,
+      "pass": 44,
+      "fail": 0
+    },
+    "nativeUiBaseline": {
+      "tests": 41,
+      "pass": 41,
+      "fail": 0
+    },
+    "rendererAndLanguage": {
+      "tests": 24,
+      "pass": 24,
+      "fail": 0
+    },
+    "botHealth": {
+      "tests": 12,
+      "pass": 12,
+      "fail": 0
+    },
+    "fullNpm": {
+      "command": "npm test",
+      "exitCode": 0,
+      "core": {
+        "pass": 986,
+        "fail": 0
+      },
+      "additionalGroups": [
+        {
+          "suite": "additional",
+          "tests": 46,
+          "pass": 46,
+          "fail": 0,
+          "cancelled": 0,
+          "skip": 0
+        },
+        {
+          "suite": "org-memory",
+          "tests": 48,
+          "pass": 48,
+          "fail": 0,
+          "cancelled": 0,
+          "skip": 0
+        },
+        {
+          "suite": "org-workspaces",
+          "tests": 48,
+          "pass": 48,
+          "fail": 0,
+          "cancelled": 0,
+          "skip": 0
+        },
+        {
+          "suite": "org-chart",
+          "tests": 8,
+          "pass": 8,
+          "fail": 0,
+          "cancelled": 0,
+          "skip": 0
+        },
+        {
+          "suite": "bot-scope",
+          "tests": 23,
+          "pass": 23,
+          "fail": 0,
+          "cancelled": 0,
+          "skip": 0
+        },
+        {
+          "suite": "bot-dashboards",
+          "tests": 55,
+          "pass": 55,
+          "fail": 0,
+          "cancelled": 0,
+          "skip": 0
+        },
+        {
+          "suite": "meetings",
+          "tests": 28,
+          "pass": 28,
+          "fail": 0,
+          "cancelled": 0,
+          "skip": 0
+        },
+        {
+          "suite": "meeting-schedules",
+          "tests": 44,
+          "pass": 44,
+          "fail": 0,
+          "cancelled": 0,
+          "skip": 0
+        },
+        {
+          "suite": "hidden-bots",
+          "tests": 4,
+          "pass": 4,
+          "fail": 0,
+          "cancelled": 0,
+          "skip": 0
+        },
+        {
+          "suite": "personal-runtime",
+          "tests": 132,
+          "pass": 132,
+          "fail": 0,
+          "cancelled": 0,
+          "skip": 0
+        },
+        {
+          "suite": "workspace-profiles",
+          "tests": 26,
+          "pass": 26,
+          "fail": 0,
+          "cancelled": 0,
+          "skip": 0
+        },
+        {
+          "suite": "agent-settings",
+          "tests": 139,
+          "pass": 139,
+          "fail": 0,
+          "cancelled": 0,
+          "skip": 0
+        },
+        {
+          "suite": "browser",
+          "tests": 76,
+          "pass": 75,
+          "fail": 0,
+          "cancelled": 0,
+          "skip": 1
+        }
+      ],
+      "note": "Run before the final health-title clarification and new baseline metadata; health/renderer/i18n and guard rerun afterward. Groups overlap; do not sum."
+    }
+  },
+  "acceptance": {
+    "mode": "real-ui",
+    "platform": "darwin",
+    "electronVersion": "44.9.0",
+    "sourceBefore": {
+      "sourceSha256": "17f6551e56980032fb0b4d0101937c3fc82ddf320c0accd064f60ce2bdd4db9c",
+      "files": 253
+    },
+    "sourceAfter": {
+      "sourceSha256": "17f6551e56980032fb0b4d0101937c3fc82ddf320c0accd064f60ce2bdd4db9c",
+      "files": 253
+    },
+    "checks": [
+      {
+        "name": "read-only capability details and per-turn browser control are real renderer UI",
+        "ok": true
+      },
+      {
+        "name": "real CLI → actual proxy → host policy → real browser applies one click and rejects the second",
+        "ok": true
+      },
+      {
+        "name": "stop prevents pending input; actual CLI/proxy processes and private transport are cleaned up",
+        "ok": true
+      },
+      {
+        "name": "turn choice clears; tools off disables browser control; ordinary UI chat preserves the CLI path without MCP",
+        "ok": true
+      },
+      {
+        "name": "isolated global Codex configuration stays byte-identical; no external model requests or renderer errors",
+        "ok": true
+      }
+    ],
+    "hitCounts": {
+      "success": 1,
+      "stop": 0
+    },
+    "rendererErrors": [],
+    "observedRendererHttpRequests": [],
+    "realModelCalls": 0,
+    "realProviderTested": false,
+    "exit": {
+      "code": 0,
+      "signal": null
+    },
+    "ownedUserDataRemoved": true,
+    "temporaryProxiesRemoved": true,
+    "isolatedCodexConfigUnchanged": true,
+    "apiHealthLabels": [
+      {
+        "file": "01-capabilities-dark.png",
+        "expected": "API 运行状态",
+        "actual": "API 运行状态",
+        "ok": true
+      },
+      {
+        "file": "07-tools-disabled.png",
+        "expected": "运行状态",
+        "actual": "运行状态",
+        "ok": true
+      }
+    ],
+    "screenshots": [
+      "01-capabilities-dark.png",
+      "02-capabilities-light.png",
+      "03-capabilities-980.png",
+      "04-browser-click-awaiting-approval.png",
+      "05-browser-result-and-audit.png",
+      "06-stop-before-input.png",
+      "07-tools-disabled.png",
+      "08-ordinary-chat-without-browser-tools.png"
+    ],
+    "visualReview": "Accepted: independent source/runtime/baseline verification and all eight final images; no blocking findings"
+  },
+  "limits": [
+    "Native provider reasoning/CLI compatibility not exercised with a real account or model",
+    "No packaged artifact or Windows runtime acceptance",
+    "Workspace-bound Bots and remote agent bridge unsupported",
+    "Full Linux desktop candidate 4aca08af is separate; preserve its implementation when merging",
+    "This bridge controls its browser tools; other CLI tools remain under provider permissions"
+  ],
+  "retainedFailures": [
+    "Protocol close initially produced proxy ECONNRESET; fixed graceful EOF and retained strict exit assertion.",
+    "Original agent/runtime fixtures failed when run in parallel against shared shutdown state; sequential runs passed.",
+    "Initial core run 980/986: VM fixture lacked new nativeBrowserBotId. Next run core986 passed but a steering VM lacked syncNativeBrowserChoice. Both fixtures now load real dependencies; original behavior assertions retained; final npm suite passed.",
+    "E2E first/second: existing inspector fold and quiet composer hover rules were not followed. Final UI uses actual reveal/focus/hover without forced clicks.",
+    "IPC diagnostic initially hit intentional page-condition stop; budget-only diagnostic passed. Direct diagnostic has no renderer pending object and is not counted as UI-stop evidence.",
+    "Earlier theme screenshots lacked native-theme proof; final screenshots clear Playwright media overrides and assert native light/dark.",
+    "bridge-e2e-final: strict final-reply viewport check failed with test seed showToolDetails:true because audit events followed the reply. Fixture restored the product default false; backend audit assertions and strict reply visibility remained. final-2 passed without product reading changes."
+  ],
+  "evidence": {
+    "directory": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261020-computer-tools",
+    "finalUi": "bridge-e2e-final-2/receipt.json",
+    "logs": [
+      "core-tests.log",
+      "core-tests-final.log",
+      "core-tests-verified.log",
+      "protocol-tests.log",
+      "bridge-tests-final.log",
+      "ui-regression-final.log",
+      "health-targeted-final.log",
+      "ui-baseline-tests-final.log"
+    ]
+  },
+  "untouched": [
+    "Installed apps",
+    "Real user data and model credentials",
+    "Production services",
+    "Android and Hub",
+    "Parallel desktop and practical-closeout worktrees",
+    "GitHub publishing"
+  ],
+  "completedDate": "2026-10-21"
+}

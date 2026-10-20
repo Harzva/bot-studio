@@ -1,5 +1,13 @@
 # 原生 UI 与内核统一主线
 
+## 独立电脑桥候选（待合流，2026-10-21）
+
+本树 `native-computer-tools / codex/computer-tools-native` 完整继承 `native-avatar-polish/edd1d475`，新增个人 CLI/ACP 一次性浏览器工具桥及能力说明。产品 `31446c8c`、基线 `8515761d`、原生夹具修订 `35c269cd`；没有替换当前安装版，也没有合入并行 Linux 桌面或实际打包收尾树。后续按文件合流 main/preload/index/agents，保留双方功能与当时最新原生 UI，不整树覆盖。
+
+最终 source `17f6551e56980032fb0b4d0101937c3fc82ddf320c0accd064f60ce2bdd4db9c` /253 与真实 Electron 运行实例及验收前后相同；UI94/1inline，原93保护资源与内联样式保持，新增能力渲染器。桥接44、guard41、完整npm核心986及13组附加回归通过（browser75pass/1既有skip），组间不累加。真实UI使用本地确定性CLI夹具，点击1次、第二次预算拒绝、待审批停止0输入、代理清理与普通CLI路径通过；8张最终图独立接受。真实provider/模型、最终包和Windows尚未验收。用法与完整边界见[电脑工具](computer-tools.md)、[回执](computer-tools-verification.json)。
+
+## 继承的聊天草稿 UI 检查点
+
 最新源码收尾入口仍为 **`work/native-avatar-polish / codex/avatar-polish-native`**（0.10.14 候选，2026-10-20），完整继承下述0.10.13。产品 `a7131bca`、原生回归 `49a49dab`、基线 `779983cd`：修复切换 Bot 草稿串台，保留选区／滚动，隔离空间与矩阵输入，防止延迟更正恢复覆盖新文字。只改个人输入接线与新增控制器，不改 CSS 或权限；草稿仅当前窗口会话保留。
 
 最终 source `cdb841f738e4b9a8aad6f6d29a06bd0f1b4a7d6e53934aa6bfb11a3e9edb1716` /248 与实际 runtime 一致；原92保护资源和inline保持，新增控制器形成UI93/1inline、guard40。完整npm核心986及附加组通过（浏览器75pass/1既有skip）；控制器20、实际原生11项和8图独立复核通过。额外旧布局测试在过时 wink 头像选择器超时，未算完整通过，证据与原断言保留。仅源码预览，两个已装App保持，未打包/安装或发布；并行完整Linux桌面候选仍独立。详见[草稿说明](chat-drafts.md)、[回执](chat-drafts-verification.json)和[开发日志](WORKLOG.md)。
