@@ -1653,3 +1653,16 @@ B2B后续澄清：同OpenBot内统一Bot服务/IPC；同Node多个客户端沿�
 既有主线没有完整手机连接桌面页，实际入口是android:connect；独立Hub/Android仍由原工作线持有。此入口先完成原receipt/TLS/CA与真实Hub检查，再在文字输出给LAN HTTPS本地QR；--qr-out可导出单个新0600HTML，保留复制/本机打开，普通--json结构保持。URL仅准确origin，不带Token/账号/模型凭据、不访问第三方二维码服务。USB回环不包装成WiFi入口，扫码只打开手机网页，配对/HTTPS信任不变；不是APK自动导入或桌面资料同步。采用官方qrcode-generator2.0.4未修改UMD，MIT许可证、npm完整性与sourceSHA保留，无新npm依赖；vendor与cloud快照同步。QR定向10/10、最终helper3/3，独立jsQR对两个URL的GIF和实际HTML PNG四次解码逐字匹配，0模型/真实配对操作。
 
 聊天原23项source UI和rich亮暗/980窄窗通过；after2一次悬停超时保留，原样after3通过，未放宽原断言。小高度CSS相同权重后声明覆盖问题已通过移动media规则修正，实际620计算18/18。初QR模板装饰卡片/眉标/编号已依父审收敛为原生简洁页面；最后模板亮暗/390浏览器视口、复制成功与拒绝回退/CSP均验收。窄窗与独立QR解码不是物理手机/WiFi验收。整体冻结与最终基线检查随后在本节补充；目前不宣称最终安装包或重新安装App。私有证据work/native-mainline-evidence/20261020-chat-compact。
+
+
+### CHAT-COMPACT 源码验收与所有权释放（2026-10-20）
+
+功能提交568bc5e0a3c3c58d59e96edc19d4eea465e4f3b3，审阅基线ee3b787764d488d90784d714a75eccf12085204d；完整npm分组944/45/48/48/8/21/55/28全部通过，UI32通过。手机联调47项中42通过、0失败、5项真实Hub集成因未显式指定OPENBOT_HUB_SOURCE及浏览器跳过，Android静态配置检查通过；不称47/47。未接触并行Hub资料或安装APK。
+
+最终源Electron实际7/7：原浏览器context软指令/自定义人设与原文、真实指针导航与焦点、左右亮暗、620px短窗及自有历史/记忆保持。font16/line25.92/gap20，短窗gap18/top18，无连续蓝线；HTTP和模型调用0。测试检查器主动断开后正常app.quit，before/will/quit完整，实际PID88904 exit0/signalnull且精确消失，无强杀或app.exit；只在正常退出后清自己的临时资料。3张最终图Luna ship，无新增detector运行，不把先前source23项的app.close当严格退出证据。二维码原图和真实HTML渲染4次独立jsQR解码逐字匹配；亮暗/390px、复制成功/拒绝回退、CSP验证通过，不代表物理手机/WiFi/CA信任或真实配对验收。
+
+源测试冻结4ba89c4a706d3390e400beb5170add2f457f93d9b6b30f004ee00544db22f5ce/209；最终已审阅runtimee204b81f90f52815abdad48a3dca35ebde60473ffcb46fb0f3690f5b43aeff73/209，仅renderer/ui-baseline.json来源元数据不同，实现字节不变，旧证据不回填。UI openbot-native-ui-20261020-chat-compact：81资源/1inline，保护SHAae10849ca5beaeb4d559bbcfc7f0bba679f51b0f1e232e0730e485fb42c6e7da；原80中仅chat-layout CSS变化，其余79及index inline完整保留，新增phone-connect HTML；installedSource d39仍是卸载前实际0.10.8来源。未修改版本号或release manifest，不冒称0.10.9包交付。
+
+第三方未修改qrcode-generator2.0.4、完整MIT许可和provenance已核SHA；cloud镜像逐字匹配，无新npm依赖，npm-package脚本镜像一致。公开脱敏回执docs/chat-compact-verification.json、用法docs/chat-compact-and-phone-qr.md；私有E保留原失败、最终退出、source对账与解码原件。README/mainline已如实区分App卸载、已验收0.10.8包和0.10.9开发源码。
+
+本轮没有构建新App、恢复旧App、重装或写用户home，也没有GitHub推送/发布/服务部署。并行quiet-controls已完成自己的源码验收，本树未合入：产品781dc323、基线/文档21be842，只窄合其CSS与文档并复审组合UI，不能整树覆盖。本轮root/Luna/QR文件所有权全部释放；后续从共享CURRENT的新native-chat-compact入口核HEAD/WIP继续，保留会议与已上线website0.1.2，Android/Hub/右栏及并行WIP不动。

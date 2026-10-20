@@ -1,5 +1,15 @@
 # 原生 UI 与内核统一主线
 
+当前状态（2026-10-20）：Mac App 已按用户要求全部卸载，暂未重新安装。最近已验收安装包仍为 0.10.8；以下安装记录属于历史。
+
+最新开发入口为 `work/native-chat-compact` / `codex/chat-compact-native`，从 `native-meetings/9e6ac2e` 继续，保留临时会议室和在线文档 0.1.2。当前 0.10.9 仍是开发版本，新增紧凑排版与回复默认、移除聊天导航蓝线，以及既有手机联调工具的本地扫码输出。扫码进入手机网页版，未增加桌面连接按钮或 APK 深链。用法见[说明](chat-compact-and-phone-qr.md)，完整边界见[源码验收](chat-compact-verification.json)。
+
+功能提交 `568bc5e0a3c3c58d59e96edc19d4eea465e4f3b3`，已审阅基线提交 `ee3b787764d488d90784d714a75eccf12085204d`；审阅后 runtime `e204b81f90f52815abdad48a3dca35ebde60473ffcb46fb0f3690f5b43aeff73` /209 输入。原 Electron 7 项验证绑定 `4ba89c4a706d3390e400beb5170add2f457f93d9b6b30f004ee00544db22f5ce`，二者只有 UI 来源描述元数据不同，实现字节一致。完整 npm 944/45/48/48/8/21/55/28、UI32通过；手机联调42通过/5项真实Hub集成跳过。UI81资源/1inline、亮暗与620短窗视觉通过，最终包与安装未运行。
+
+并行 `native-quiet-controls/21be842` 已独立验收，但本树未合入；后续只窄合 `renderer/openbot-quiet-ui.css` 与对应文档，并重新审阅组合后的 UI 基线，不替换 renderer 整树。Android、Hub、右栏和其他并行工作保持各自所有权。
+
+## 历史 0.10.8 安装交付
+
 当前唯一正式安装为 **0.10.8 本地预览**：[OpenBot.app](/Users/mac/Applications/OpenBot.app)。开发入口 work/native-bot-dashboards / codex/bot-dashboards-native，产品冻结 7e67e687b18c477b8522e45122e483a2f0a42de4；198项运行输入 source d39e5222dcb665d97a6c65bcb2e4c03d0c7070f16a05852164198ebafe8977b6，实际ASAR ba9ba9e80fb7d24cbe0b18a5b4eeed45f21c211e4751f1c201d5a9aaf2b5d23b，builtAt 2026-10-19T23:32:35.749Z。从最新0.10.7原生主线继续，不覆盖旧 renderer 或其他并行工作。
 
 聊天顶部“更多 → 数据面板”，或组织图节点“查看数据”，进入 CEO / 空间负责人 / Bot 的只读面板。展示身份职责、已记录调用、保留任务、当前事项、派单和负责/加入空间。主脑看全组织，负责人只看真实负责范围，同Bot去重。原生头像、灰阶表格和选择器保持简单；不新增常驻侧栏。用法与指标见[Bot数据面板](bot-dashboards.md)，完整来源和限制见[交付回执](bot-dashboards-verification.json)。
