@@ -19,9 +19,11 @@ const evidence = path.resolve(
     path.join(root, '..', 'native-mainline-evidence', '20261020-desktop-polish', 'ui')
 );
 const botId = 'desktop-polish-fixture';
+const locale = process.env.OPENBOT_DESKTOP_UI_LOCALE === 'en' ? 'en' : 'zh-CN';
 const sourceFiles = [
   path.join(root, 'renderer', 'openbot-desktop.js'),
-  path.join(root, 'renderer', 'openbot-desktop.css')
+  path.join(root, 'renderer', 'openbot-desktop.css'),
+  path.join(root, 'renderer', 'openbot-i18n.js')
 ];
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 const waitFor = async (predicate, timeout = 10000, interval = 25) => {
@@ -89,6 +91,7 @@ function createFixture() {
   fs.mkdirSync(profile, { recursive: true });
   const rendererJs = pathToFileURL(sourceFiles[0]).href;
   const rendererCss = pathToFileURL(sourceFiles[1]).href;
+  const rendererI18n = pathToFileURL(sourceFiles[2]).href;
   const image = fixtureSvg();
 
   const packageJson = {
@@ -330,6 +333,8 @@ function createFixture() {
           <aside class="fixture-side"><h1>OpenBot UI fixture</h1><p>真实 renderer DOM · 受控 desktop bridge</p><div class="fixture-state">1440×940 / 1280×820<br>Linux desktop preview<br>UTF-8 中文可读性</div></aside>
           <main class="fixture-main"><div id="desktop-root"></div></main>
         </div>
+        <script>window.grokbot = { uiLanguage: ${JSON.stringify(locale)} };</script>
+        <script src="${rendererI18n}"></script>
         <script>${bridgeScript}</script>
         <script src="${rendererJs}"></script>
         <script>${initScript}</script>
@@ -377,10 +382,30 @@ async function main() {
     const resetCalls = () => page.evaluate(() => window.__desktopFixture.resetCalls());
     const inputCalls = async () => (await calls()).filter(item => item.operation === 'input');
 
-    // Hold a capture response while the real DOM image receives a single
-    // click. The delayed click must survive the capture's completion.
+    // Let the initial real bind settle before starting the controlled capture.
+    // A slow Electron launch can cross the renderer's 1.5 s initial-status
+    // threshold and leave that first capture held; drain that real request
+    // before starting the capture used by the click race.
+    await page.waitForFunction(() => {
+      const fixture = window.__desktopFixture;
+      const state = fixture.state;
+      return state && !state.busy && !state.pendingClick &&
+        ((!state.loading) || fixture.calls.some(item => item.operation === 'capture'));
+    });
+    await page.evaluate(() => {
+      const fixture = window.__desktopFixture;
+      if (fixture.state.loading && !fixture.resolveHeldCapture()) throw new Error('initial capture was not held');
+    });
+    await page.waitForFunction(() => {
+      const state = window.__desktopFixture.state;
+      return state && !state.loading && !state.busy && !state.pendingClick;
+    });
     await resetCalls();
-    await page.evaluate(() => { window.__desktopFixture.holdNextCapture = true; window.__desktopFixture.beginCapture(); });
+    await page.evaluate(() => {
+      const fixture = window.__desktopFixture;
+      fixture.holdNextCapture = true;
+      fixture.beginCapture();
+    });
     await page.waitForFunction(() => window.__desktopFixture.calls.some(item => item.operation === 'capture'));
     let box = await image().boundingBox();
     assert.ok(box && box.width > 0 && box.height > 0, 'fixture image has a clickable box');
@@ -427,7 +452,7 @@ async function main() {
     check('unknown input receipt remains visible after the follow-up capture',
       await page.locator('.ob-desktop-meta .error').isVisible() &&
       /未知输入回执/.test(await page.locator('.ob-desktop-meta').innerText()) &&
-      /操作可能已执行/.test(await page.locator('.ob-desktop-meta').innerText()));
+      /操作可能已执行|operation may have run/i.test(await page.locator('.ob-desktop-meta').innerText()));
 
     // Exercise the real backoff path. A capture disconnect clears the old
     // frame and disables input; after the renderer's actual 4 s recovery poll,
@@ -447,8 +472,12 @@ async function main() {
     }), 5000);
     const disconnectedCalls = await calls();
     const disconnectedRuntime = await page.locator('.ob-desktop-runtime').innerText();
+    const disconnectedPlaceholder = await page.locator('.ob-desktop-placeholder').innerText();
     check('capture disconnect shows connection recovery and clears the old frame',
-      /连接待恢复/.test(disconnectedRuntime) && await image().count() === 0);
+      /连接待恢复|Connection recovery needed/.test(disconnectedRuntime) && await image().count() === 0);
+    check('recovery placeholder uses truthful recovery copy',
+      /等待桌面连接恢复|Waiting for desktop reconnection/.test(disconnectedPlaceholder) &&
+      !/云桌面尚未启动|Cloud desktop is not running/.test(disconnectedPlaceholder));
     check('capture disconnect disables old-frame input controls',
       await page.locator('[data-ob-desktop-text]').isDisabled() &&
       await page.locator('[data-ob-desktop-send-text]').isDisabled() &&
@@ -487,7 +516,7 @@ async function main() {
     await page.locator('[data-ob-desktop-import]').click();
     await waitFor(() => page.evaluate(() => {
       const f = window.__desktopFixture;
-      return !f.state.busy && f.state.files.some(file => file.name === 'imported-中文.txt') && /已导入/.test(f.state.filesNotice);
+      return !f.state.busy && f.state.files.some(file => file.name === 'imported-中文.txt') && /已导入|Imported/.test(f.state.filesNotice);
     }));
     const importResult = await page.evaluate(() => {
       const f = window.__desktopFixture;
@@ -510,7 +539,7 @@ async function main() {
       importResult.response.inputRevision === revisionBeforeImport + 1 &&
       importResult.response.name === 'imported-中文.txt' &&
       importResult.state.inputRevision === revisionBeforeImport + 1 &&
-      importedNames.includes('imported-中文.txt') && /已导入 imported-中文\.txt/.test(importResult.state.filesNotice));
+      importedNames.includes('imported-中文.txt') && /(?:已导入|Imported) imported-中文\.txt/.test(importResult.state.filesNotice));
     await page.evaluate(() => { window.__desktopFixture.cancelNextSelectFile = true; window.__desktopFixture.resetCalls(); });
     await page.locator('[data-ob-desktop-import]').click();
     await waitFor(() => page.evaluate(() => {
@@ -522,7 +551,7 @@ async function main() {
       return { call: f.calls.find(item => item.operation === 'desktopSelectFile'), error: f.state.error, notice: f.state.filesNotice };
     });
     check('cancelled import produces no error and keeps the prior import notice',
-      cancelResult.call && cancelResult.error === '' && /已导入 imported-中文\.txt/.test(cancelResult.notice) &&
+      cancelResult.call && cancelResult.error === '' && /(?:已导入|Imported) imported-中文\.txt/.test(cancelResult.notice) &&
       await page.locator('.ob-desktop-meta .error').count() === 0);
 
     // Dispatch through the real task input. The controlled response carries
@@ -531,7 +560,7 @@ async function main() {
     const taskInstruction = '打开编辑器并核对 imported-中文.txt';
     await page.locator('[data-ob-desktop-task]').fill(taskInstruction);
     await page.locator('[data-ob-desktop-dispatch]').click();
-    await waitFor(() => page.locator('[data-ob-desktop-task-status]').innerText().then(text => /任务已提交/.test(text)));
+    await waitFor(() => page.locator('[data-ob-desktop-task-status]').innerText().then(text => /任务已提交|Task submitted/.test(text)));
     const taskResult = await page.evaluate(() => {
       const f = window.__desktopFixture;
       return { call: f.calls.find(item => item.operation === 'dispatchTask'), taskNotice: f.state.taskNotice };
@@ -542,11 +571,11 @@ async function main() {
       taskResult.call.payload.mode === 'desktop' &&
       taskResult.call.payload.instruction === taskInstruction);
     check('task submitted receipt remains visible after a fresh DOM render',
-      /任务已提交/.test(taskResult.taskNotice));
+      /任务已提交|Task submitted/.test(taskResult.taskNotice));
     await page.evaluate(() => window.__desktopFixture.render());
-    await waitFor(() => page.locator('[data-ob-desktop-task-status]').innerText().then(text => /任务已提交/.test(text)));
+    await waitFor(() => page.locator('[data-ob-desktop-task-status]').innerText().then(text => /任务已提交|Task submitted/.test(text)));
     check('new task DOM continues to show the submitted receipt',
-      /任务已提交/.test(await page.locator('[data-ob-desktop-task-status]').innerText()));
+      /任务已提交|Task submitted/.test(await page.locator('[data-ob-desktop-task-status]').innerText()));
 
     // Capture evidence at both requested viewport sizes before deliberately
     // removing the frame for the no-screenshot close check.
@@ -643,6 +672,7 @@ async function main() {
     }));
     const receipt = {
       ok: !failure && !!appExit && appExit.code === 0 && !forcedClose && consoleErrors.length === 0,
+      locale,
       checks,
       source: sourceFiles.map(file => ({ path: file, sha256: sha256(file) })),
       screenshots,

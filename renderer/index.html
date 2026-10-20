@@ -3995,7 +3995,7 @@ function bindDesktopFocusFallback(root, bot){
       if (!c) return;
       if (kind === 'control') node=c.querySelector('[data-ob-desktop-control]');
       else if (kind === 'capture') node=c.querySelector('[data-ob-desktop-capture]');
-      else if (kind === 'close') node=c.querySelector('[data-ob-desktop-close]');
+      else if (kind === 'close') node=c.querySelector('[data-ob-desktop-close]') || c.querySelector('[data-ob-desktop-retry-close]');
       else if (kind.indexOf('launch:') === 0) node=c.querySelector('[data-ob-desktop-launch="'+kind.slice(7)+'"]');
       if (node && !node.disabled) node.click();
     };
@@ -4008,6 +4008,9 @@ function bindDesktopFocusFallback(root, bot){
       else status.textContent=tr("桌面状态不可用", "Desktop status unavailable");
       if (sourceMeta) meta.innerHTML=sourceMeta.innerHTML;
       else meta.textContent=tr("当前桌面状态不可用。", "Current desktop status unavailable.");
+      var capture=c.querySelector('[data-ob-desktop-capture]');
+      var close=c.querySelector('[data-ob-desktop-close]') || c.querySelector('[data-ob-desktop-retry-close]');
+      var sourcePlaceholder=c.querySelector('.ob-desktop-placeholder');
       if (image){
         var currentImg=frame.querySelector('img');
         if (!currentImg || currentImg.src !== image.src){
@@ -4018,15 +4021,26 @@ function bindDesktopFocusFallback(root, bot){
           frame.appendChild(currentImg);
         }
       } else {
-        if (frame.querySelector('img')) frame.innerHTML='';
-        if (!frame.querySelector('.ob-desktop-placeholder')) frame.innerHTML='<div class="ob-desktop-placeholder"><strong>' + tr("等待桌面截图", "Waiting for a desktop screenshot") + '</strong>' + tr("请从右栏刷新当前预览。", "Refresh the current preview in the side panel.") + '</div>';
+        frame.innerHTML='';
+        if (sourcePlaceholder){
+          var copiedPlaceholder=sourcePlaceholder.cloneNode(true);
+          if (capture && !capture.disabled){
+            var refreshNote=document.createElement('div');
+            refreshNote.textContent=tr("请点击上方“刷新预览”重新读取。", "Use “Refresh preview” above to read it again.");
+            copiedPlaceholder.appendChild(refreshNote);
+          }
+          frame.appendChild(copiedPlaceholder);
+        } else {
+          frame.innerHTML='<div class="ob-desktop-placeholder"><strong>' + tr("等待桌面截图", "Waiting for a desktop screenshot") + '</strong>' + tr("请从右栏刷新当前预览。", "Refresh the current preview in the side panel.") + '</div>';
+        }
       }
       var control=c.querySelector('[data-ob-desktop-control]');
       if (control){ focusControl.textContent=control.textContent; focusControl.disabled=control.disabled; }
       else { focusControl.textContent=tr("状态不可用", "Status unavailable"); focusControl.disabled=true; }
-      var capture=c.querySelector('[data-ob-desktop-capture]'), close=c.querySelector('[data-ob-desktop-close]');
       var captureButton=modal.querySelector('[data-focus-forward="capture"]'), closeButton=modal.querySelector('[data-focus-forward="close"]');
+      captureButton.textContent=capture ? capture.textContent : tr("刷新预览", "Refresh preview");
       captureButton.disabled=capture ? capture.disabled : true;
+      closeButton.textContent=close ? close.textContent : tr("关闭桌面", "Close desktop");
       closeButton.disabled=close ? close.disabled : true;
       var sourceKey=c.querySelector('[data-ob-desktop-key]');
       if (sourceKey){ if (key.options.length !== sourceKey.options.length) key.innerHTML=sourceKey.innerHTML; if (document.activeElement !== key) key.value=sourceKey.value; key.disabled=sourceKey.disabled; }

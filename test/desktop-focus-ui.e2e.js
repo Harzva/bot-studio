@@ -19,10 +19,12 @@ const evidence = path.resolve(
     path.join(root, '..', 'native-mainline-evidence', '20261020-desktop-refinement', 'focus-ui')
 );
 const botId = 'desktop-focus-fixture';
+const locale = process.env.OPENBOT_DESKTOP_UI_LOCALE === 'en' ? 'en' : 'zh-CN';
 const indexPath = path.join(root, 'renderer', 'index.html');
 const desktopJsPath = path.join(root, 'renderer', 'openbot-desktop.js');
 const desktopCssPath = path.join(root, 'renderer', 'openbot-desktop.css');
-const sourceFiles = [indexPath, desktopJsPath, desktopCssPath];
+const i18nPath = path.join(root, 'renderer', 'openbot-i18n.js');
+const sourceFiles = [indexPath, desktopJsPath, desktopCssPath, i18nPath];
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 const waitFor = async (predicate, timeout = 10000, interval = 25) => {
   const end = Date.now() + timeout;
@@ -50,8 +52,10 @@ function focusFallbackSource() {
   const source = fs.readFileSync(indexPath, 'utf8');
   const start = source.indexOf('function bindDesktopFocusFallback');
   const end = source.indexOf('\nfunction bindScreenWorkspace', start);
+  const trMatch = source.match(/function tr\(zh, en, params\)\{[^\n]+\}/);
   assert.ok(start >= 0 && end > start, 'renderer/index.html exposes the focus fallback source');
-  return { source, functionSource: source.slice(start, end).trim() };
+  assert.ok(trMatch, 'renderer/index.html exposes the global translation helper');
+  return { source, functionSource: source.slice(start, end).trim(), trSource: trMatch[0] };
 }
 
 function fixtureSvg() {
@@ -78,12 +82,13 @@ function fixtureSvg() {
   return 'data:image/svg+xml;base64,' + Buffer.from(svg).toString('base64');
 }
 
-function createFixture(functionSource) {
+function createFixture(functionSource, trSource) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-desktop-focus-ui-'));
   const profile = path.join(dir, 'profile');
   fs.mkdirSync(profile, { recursive: true });
   const rendererJs = pathToFileURL(desktopJsPath).href;
   const rendererCss = pathToFileURL(desktopCssPath).href;
+  const rendererI18n = pathToFileURL(i18nPath).href;
   const image = fixtureSvg();
   const packageJson = { name: 'openbot-desktop-focus-fixture', version: '1.0.0', private: true, main: 'main.cjs' };
   fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify(packageJson, null, 2));
@@ -177,7 +182,8 @@ function createFixture(functionSource) {
         .btn:focus-visible,select:focus-visible,textarea:focus-visible,input:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
       </style>
     </head><body><main id="desktop-root"></main>
-      <script>${bridgeScript}</script><script src="${rendererJs}"></script><script>${functionSource}</script><script>${initScript}</script>
+      <script>window.grokbot = { uiLanguage: ${JSON.stringify(locale)} };</script>
+      <script src="${rendererI18n}"></script><script>${bridgeScript}</script><script src="${rendererJs}"></script><script>${trSource}</script><script>${functionSource}</script><script>${initScript}</script>
     </body></html>`;
   fs.writeFileSync(path.join(dir, 'index.html'), html);
   return { dir, profile };
@@ -186,8 +192,8 @@ function createFixture(functionSource) {
 async function main() {
   fs.mkdirSync(evidence, { recursive: true });
   const checks = [], consoleErrors = [], screenshotPaths = [];
-  const { source, functionSource } = focusFallbackSource();
-  const fixture = createFixture(functionSource);
+  const { source, functionSource, trSource } = focusFallbackSource();
+  const fixture = createFixture(functionSource, trSource);
   let app, page, windowHandle, appExit = null, appPid = null, forcedClose = false, failure = null;
   try {
     const env = { ...process.env };
@@ -260,6 +266,31 @@ async function main() {
     check(checks, 'clicking inside the enlarged image dispatches bounded source coordinates',
       input && input.action && input.action.x >= 0 && input.action.x <= 1280 && input.action.y >= 0 && input.action.y <= 820);
 
+    // A live session can temporarily lose its frame while its capture action
+    // remains available. The modal copy and forwarded button must point to
+    // that modal control rather than sending the user back to the side panel.
+    await page.evaluate(() => {
+      const f = window.__focusFixture;
+      f.state.recoveryNeeded = true; f.state.error = '连接已断开（fixture）';
+      f.state.shot = null; f.state.captureAt = 0; f.state.loading = false; f.state.busy = false;
+      f.render();
+    });
+    await waitFor(() => modal.locator('[data-ob-desktop-focus-frame] .ob-desktop-placeholder').count().then(count => count === 1));
+    const recoveryModalText = await modal.locator('[data-ob-desktop-focus-frame]').innerText();
+    const recoveryCapture = modal.locator('[data-focus-forward="capture"]');
+    check(checks, 'no-image modal directs an available capture to its own refresh control',
+      /上方.*刷新预览|Use “Refresh preview” above/.test(recoveryModalText) &&
+      await recoveryCapture.isEnabled() && /刷新预览|Refresh preview/.test(await recoveryCapture.innerText()));
+    await page.screenshot({ path: path.join(evidence, 'focus-modal-recovery.png') });
+    screenshotPaths.push(path.join(evidence, 'focus-modal-recovery.png'));
+    await page.evaluate(() => {
+      const f = window.__focusFixture;
+      f.state.recoveryNeeded = false; f.state.error = ''; f.state.running = true; f.state.owner = 'human';
+      f.state.shot = f.frameFor(f.state.inputRevision); f.state.captureAt = Date.now(); f.state.loading = false; f.state.busy = false;
+      f.render();
+    });
+    await waitFor(() => modal.locator('[data-ob-desktop-focus-frame] img').count().then(count => count === 1));
+
     await page.evaluate(() => {
       const f = window.__focusFixture;
       f.state.running = false; f.state.owner = 'agent'; f.state.shot = null; f.state.captureAt = 0; f.state.loading = false; f.state.busy = false;
@@ -279,6 +310,40 @@ async function main() {
     await page.keyboard.press('Escape');
     await modal.waitFor({ state: 'detached' });
     check(checks, 'Escape still closes a modal after its source card becomes unavailable', true);
+
+    // The cleanup state removes the normal close control and exposes the
+    // source card's retry-close action. Reopen the modal through the actual
+    // focus button, then verify the forwarded action follows that replacement.
+    await page.evaluate(() => {
+      const f = window.__focusFixture;
+      f.state.running = true; f.state.owner = 'human'; f.state.cleanupRequired = false;
+      f.state.recoveryNeeded = false; f.state.error = ''; f.state.shot = f.frameFor(f.state.inputRevision);
+      f.state.captureAt = Date.now(); f.state.loading = false; f.state.busy = false; f.render();
+    });
+    await waitFor(() => focusButton.isEnabled());
+    await focusButton.click();
+    await modal.waitFor();
+    await page.evaluate(() => {
+      const f = window.__focusFixture;
+      f.state.cleanupRequired = true; f.state.shot = null; f.state.captureAt = 0; f.state.loading = false; f.state.busy = false;
+      f.render();
+    });
+    await waitFor(() => modal.locator('[data-ob-desktop-focus-frame] .ob-desktop-placeholder').count().then(count => count === 1));
+    const retryClose = modal.locator('[data-focus-forward="close"]');
+    const cleanupModalText = await modal.locator('[data-ob-desktop-focus-frame]').innerText();
+    check(checks, 'cleanup-required modal preserves the source cleanup explanation',
+      /桌面关闭待确认|Desktop closure unconfirmed/.test(cleanupModalText));
+    check(checks, 'cleanup-required modal syncs retry-close text and enabled state',
+      await retryClose.isEnabled() && /重试关闭|Retry close/.test(await retryClose.innerText()));
+    await page.screenshot({ path: path.join(evidence, 'focus-modal-cleanup.png') });
+    screenshotPaths.push(path.join(evidence, 'focus-modal-cleanup.png'));
+    await page.evaluate(() => window.__focusFixture.resetCalls());
+    await retryClose.click();
+    await waitFor(() => page.evaluate(() => window.__focusFixture.calls.filter(item => item.operation === 'close').length === 1));
+    check(checks, 'cleanup-required modal retry-close forwards exactly one close request',
+      (await page.evaluate(() => window.__focusFixture.calls.filter(item => item.operation === 'close').length)) === 1);
+    await page.keyboard.press('Escape');
+    await modal.waitFor({ state: 'detached' });
     check(checks, 'fixture produced no page or console errors', consoleErrors.length === 0);
   } catch (error) {
     failure = { name: error.name, message: error.message, stack: error.stack };
@@ -294,6 +359,7 @@ async function main() {
     const screenshots = screenshotPaths.map(file => ({ path: file, exists: fs.existsSync(file), bytes: fs.existsSync(file) ? fs.statSync(file).size : 0, sha256: fs.existsSync(file) ? sha256(file) : null, dimensions: pngDimensions(file) }));
     const receipt = {
       ok: !failure && !!appExit && appExit.code === 0 && !forcedClose && consoleErrors.length === 0,
+      locale,
       checks,
       source: sourceFiles.map(file => ({ path: file, sha256: sha256(file) })),
       extractedFocusFunctionSha256: crypto.createHash('sha256').update(functionSource).digest('hex'),
