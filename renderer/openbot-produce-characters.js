@@ -10,32 +10,36 @@
   else root.OpenBotProduce = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
+  const tr = (zh, en, params) => {
+    const i18n = typeof window === 'object' && window.OpenBotI18n;
+    return i18n && typeof i18n.t === 'function' ? i18n.t(zh, en, params) : zh;
+  };
   const ink = '#25252B';
   const characters = [
-    {id:'strawberry',number:13,name:'莓莓',color:'#F5354A',group:'fruit',note:'有点害羞，也想多看你一眼',motion:'叶子轻摇 · 害羞眨眼'},
-    {id:'peach',number:14,name:'桃桃',color:'#FF8277',group:'fruit',note:'悄悄给你一个温柔的暗号',motion:'歪头 · 眨单眼'},
-    {id:'banana',number:15,name:'蕉蕉',color:'#FFD324',group:'fruit',note:'事情交给我，酷一点也没关系',motion:'扶墨镜 · 得意轻晃'},
-    {id:'lemon',number:16,name:'柠柠',color:'#FFE22C',group:'fruit',note:'又发现一件有意思的小事',motion:'惊喜抬头 · 叶片轻摆'},
-    {id:'pear',number:17,name:'梨梨',color:'#B8DD39',group:'fruit',note:'我只是路过，顺便偷偷看一眼',motion:'侧眼偷瞄 · 轻轻倾身'},
-    {id:'watermelon',number:18,name:'瓜瓜',color:'#FF535C',group:'fruit',note:'把好消息笑着告诉你',motion:'笑眯眯 · 轻轻摇摆'},
-    {id:'pineapple',number:19,name:'菠菠',color:'#FFB911',group:'fruit',note:'头顶小皇冠，认真做大事',motion:'叶冠轻摇 · 自信点头'},
-    {id:'blueberry',number:20,name:'蓝蓝',color:'#414DC8',group:'fruit',note:'有一点困，但我一直在听',motion:'困困眨眼 · 慢呼吸'},
-    {id:'eggplant',number:21,name:'茄茄',color:'#7827A4',group:'vegetable',note:'表面很酷，事情都记着呢',motion:'傲娇侧目 · 轻晃'},
-    {id:'chili',number:22,name:'椒椒',color:'#F4243E',group:'vegetable',note:'来啦，这件事让我来',motion:'蓄力前倾 · 挑眉'},
-    {id:'carrot',number:23,name:'卜卜',color:'#FF861C',group:'vegetable',note:'每一个小进展都值得开心',motion:'叶子弹动 · 元气小跳'},
-    {id:'mushroom',number:24,name:'菇菇',color:'#F22D42',group:'vegetable',note:'躲在帽檐下面，认真陪着你',motion:'帽檐轻动 · 探头'},
-    {id:'peas',number:25,name:'豌豌',color:'#AADC42',group:'vegetable',note:'挤一挤，我们一起想办法',motion:'豆豆轻挤 · 调皮眨眼'},
-    {id:'broccoli',number:26,name:'西兰兰',color:'#15985B',group:'vegetable',note:'等等，让我再想一个好办法',motion:'树冠轻摆 · 抬眼思考'},
-    {id:'garlic',number:27,name:'蒜蒜',color:'#F7F0DF',group:'vegetable',note:'好主意已经偷偷想好了',motion:'侧眼偷笑 · 小辫轻摇'},
-    {id:'pumpkin',number:28,name:'南南',color:'#FF951C',group:'vegetable',note:'笑一下，我们又完成了一点',motion:'憨憨点头 · 笑出小牙'},
-    {id:'cloud',number:29,name:'云朵',color:'#91C1FF',group:'spirit',note:'慢慢来，我在这里陪着你',motion:'柔软漂浮 · 温柔眨眼'},
-    {id:'bolt',number:30,name:'闪闪',color:'#1462FF',group:'spirit',note:'准备好了，马上行动',motion:'机灵倾身 · 自信回眸'},
-    {id:'jelly',number:31,name:'冻冻',color:'#42DEBE',group:'spirit',note:'哇，又有新鲜事发生啦',motion:'软弹呼吸 · 惊喜眨眼'},
-    {id:'ink',number:32,name:'墨墨',color:'#292B31',group:'spirit',note:'我没偷看，只是刚好在这里',motion:'悄悄倾身 · 慢慢侧眼'}
+    {id:'strawberry',number:13,name:tr('莓莓','Strawberry'),color:'#F5354A',group:'fruit',note:tr('有点害羞，也想多看你一眼','A little shy, but eager to take a look'),motion:tr('叶子轻摇 · 害羞眨眼','Leaves sway · shy blink')},
+    {id:'peach',number:14,name:tr('桃桃','Peach'),color:'#FF8277',group:'fruit',note:tr('悄悄给你一个温柔的暗号','Quietly sends you a gentle signal'),motion:tr('歪头 · 眨单眼','Tilt · wink')},
+    {id:'banana',number:15,name:tr('蕉蕉','Banana'),color:'#FFD324',group:'fruit',note:tr('事情交给我，酷一点也没关系','Leave it to me; a little cool is fine'),motion:tr('扶墨镜 · 得意轻晃','Adjust shades · confident sway')},
+    {id:'lemon',number:16,name:tr('柠柠','Lemon'),color:'#FFE22C',group:'fruit',note:tr('又发现一件有意思的小事','Found another interesting little thing'),motion:tr('惊喜抬头 · 叶片轻摆','Look up · leaves sway')},
+    {id:'pear',number:17,name:tr('梨梨','Pear'),color:'#B8DD39',group:'fruit',note:tr('我只是路过，顺便偷偷看一眼','Just passing by for a quick peek'),motion:tr('侧眼偷瞄 · 轻轻倾身','Side glance · lean in')},
+    {id:'watermelon',number:18,name:tr('瓜瓜','Watermelon'),color:'#FF535C',group:'fruit',note:tr('把好消息笑着告诉你','Smiles while sharing good news'),motion:tr('笑眯眯 · 轻轻摇摆','Grin · gentle sway')},
+    {id:'pineapple',number:19,name:tr('菠菠','Pineapple'),color:'#FFB911',group:'fruit',note:tr('头顶小皇冠，认真做大事','A little crown for serious work'),motion:tr('叶冠轻摇 · 自信点头','Crown leaves sway · confident nod')},
+    {id:'blueberry',number:20,name:tr('蓝蓝','Blueberry'),color:'#414DC8',group:'fruit',note:tr('有一点困，但我一直在听','A little sleepy, still listening'),motion:tr('困困眨眼 · 慢呼吸','Sleepy blink · slow breath')},
+    {id:'eggplant',number:21,name:tr('茄茄','Eggplant'),color:'#7827A4',group:'vegetable',note:tr('表面很酷，事情都记着呢','Looks cool, remembers every detail'),motion:tr('傲娇侧目 · 轻晃','Side-eye · gentle sway')},
+    {id:'chili',number:22,name:tr('椒椒','Chili'),color:'#F4243E',group:'vegetable',note:tr('来啦，这件事让我来','Here I am; let me handle this'),motion:tr('蓄力前倾 · 挑眉','Lean forward · raise a brow')},
+    {id:'carrot',number:23,name:tr('卜卜','Carrot'),color:'#FF861C',group:'vegetable',note:tr('每一个小进展都值得开心','Every little step forward is worth celebrating'),motion:tr('叶子弹动 · 元气小跳','Leaves bounce · energetic hop')},
+    {id:'mushroom',number:24,name:tr('菇菇','Mushroom'),color:'#F22D42',group:'vegetable',note:tr('躲在帽檐下面，认真陪着你','Under the brim, here with you'),motion:tr('帽檐轻动 · 探头','Brim moves · peek out')},
+    {id:'peas',number:25,name:tr('豌豌','Peas'),color:'#AADC42',group:'vegetable',note:tr('挤一挤，我们一起想办法','Squeeze in and let’s solve it together'),motion:tr('豆豆轻挤 · 调皮眨眼','Peas nudge · playful blink')},
+    {id:'broccoli',number:26,name:tr('西兰兰','Broccoli'),color:'#15985B',group:'vegetable',note:tr('等等，让我再想一个好办法','Wait, let me think of a better way'),motion:tr('树冠轻摆 · 抬眼思考','Crown sways · look up and think')},
+    {id:'garlic',number:27,name:tr('蒜蒜','Garlic'),color:'#F7F0DF',group:'vegetable',note:tr('好主意已经偷偷想好了','A good idea is quietly ready'),motion:tr('侧眼偷笑 · 小辫轻摇','Side grin · little tuft sways')},
+    {id:'pumpkin',number:28,name:tr('南南','Pumpkin'),color:'#FF951C',group:'vegetable',note:tr('笑一下，我们又完成了一点','Smile; we made a little more progress'),motion:tr('憨憨点头 · 笑出小牙','Cheerful nod · toothy grin')},
+    {id:'cloud',number:29,name:tr('云朵','Cloud'),color:'#91C1FF',group:'spirit',note:tr('慢慢来，我在这里陪着你','Take your time; I am here with you'),motion:tr('柔软漂浮 · 温柔眨眼','Soft float · gentle blink')},
+    {id:'bolt',number:30,name:tr('闪闪','Bolt'),color:'#1462FF',group:'spirit',note:tr('准备好了，马上行动','Ready when you are'),motion:tr('机灵倾身 · 自信回眸','Quick lean · confident glance')},
+    {id:'jelly',number:31,name:tr('冻冻','Jelly'),color:'#42DEBE',group:'spirit',note:tr('哇，又有新鲜事发生啦','Wow, something new just happened'),motion:tr('软弹呼吸 · 惊喜眨眼','Soft bounce · surprised blink')},
+    {id:'ink',number:32,name:tr('墨墨','Ink'),color:'#292B31',group:'spirit',note:tr('我没偷看，只是刚好在这里','I was not peeking; I just happened to be here'),motion:tr('悄悄倾身 · 慢慢侧眼','Quiet lean · slow side glance')}
   ];
   const states = [
-    {id:'idle',label:'待机'}, {id:'thinking',label:'思考'},
-    {id:'peeking',label:'偷看'}, {id:'done',label:'完成'}, {id:'rest',label:'休息'}
+    {id:'idle',label:tr('待机','Idle')}, {id:'thinking',label:tr('思考','Thinking')},
+    {id:'peeking',label:tr('偷看','Peeking')}, {id:'done',label:tr('完成','Done')}, {id:'rest',label:tr('休息','Rest')}
   ];
   const css = `
 .obx-avatar{display:block;overflow:hidden;isolation:isolate}

@@ -6,6 +6,11 @@
 })(typeof window === 'object' ? window : null, function () {
   'use strict';
 
+  function tr(zh, en, params) {
+    var i18n = typeof window === 'object' && window.OpenBotI18n;
+    return i18n && typeof i18n.t === 'function' ? i18n.t(zh, en, params) : zh;
+  }
+
   // This directory describes integration availability. Only the original three
   // cards own live configuration; a catalog entry cannot grant access or log in.
   var existingIds = Object.freeze(['telegram', 'weixin', 'feishu']);
@@ -16,47 +21,47 @@
       logo: 'assets/app-logos/' + id + (options.logoExtension || (id === 'feishu' ? '.png' : '.svg')),
       guideUrl: guideUrl, supportLevel: supportLevel || 'planned',
       webUrl: options.webUrl || '', keywords: options.keywords || '',
-      connectionNote: options.connectionNote || '', guideLabel: options.guideLabel || '查看官方开发文档',
-      status: supportLevel === 'desktop-channel' ? '可配置' : supportLevel === 'node-adapter' ? '自建接入' : '待接入'
+      connectionNote: options.connectionNote || '', guideLabel: options.guideLabel || tr('查看官方开发文档', 'Read official developer docs'),
+      status: supportLevel === 'desktop-channel' ? tr('可配置', 'Configurable') : supportLevel === 'node-adapter' ? tr('自建接入', 'Self-hosted') : tr('待接入', 'Planned')
     });
   }
   var entries = Object.freeze([
-    entry('telegram', 'Telegram', '消息', '在 Telegram 中与主 Bot 对话，接收任务结果。', 'https://core.telegram.org/bots/api', 'desktop-channel'),
-    entry('weixin', '微信 ClawBot', '消息', '通过自建节点的微信文字入口交办任务。', 'https://developers.weixin.qq.com/', 'node-adapter'),
-    entry('feishu', '飞书', '消息', '使用自建飞书应用机器人接入主 Bot。', 'https://open.feishu.cn/document/home/index', 'node-adapter'),
-    entry('dingtalk', '钉钉', '消息', '把钉钉会话接入主 Bot，收取任务进度。', 'https://open.dingtalk.com/document/'),
-    entry('qq', 'QQ', '消息', '通过 QQ 机器人交办任务，接收处理结果。', 'https://q.qq.com/wiki/'),
-    entry('slack', 'Slack', '消息', '将工作消息转为任务，回到会话查看结果。', 'https://docs.slack.dev/'),
-    entry('discord', 'Discord', '消息', '在 Discord 会话中向主 Bot 交办任务。', 'https://discord.com/developers/docs/intro'),
-    entry('teams', 'Microsoft Teams', '消息', '在 Teams 中交办事项，查看主 Bot 的回复。', 'https://learn.microsoft.com/en-us/microsoftteams/platform/'),
-    entry('notion', 'Notion', '知识与文件', '查找页面和笔记，把整理结果写回知识库。', 'https://developers.notion.com/'),
-    entry('obsidian', 'Obsidian', '知识与文件', '按授权使用本地知识库中的笔记与链接。', 'https://docs.obsidian.md/'),
-    entry('github', 'GitHub', '开发与协作', '结合代码、Issue 和 Pull Request 处理开发任务。', 'https://docs.github.com/en/rest'),
-    entry('gitlab', 'GitLab', '开发与协作', '查阅项目、议题与合并请求，跟进开发工作。', 'https://docs.gitlab.com/api/rest/'),
-    entry('google-drive', 'Google Drive', '网盘', '搜索云端文件，使用获授权的文档资料。', 'https://developers.google.com/drive/api/guides/about-sdk'),
-    entry('aliyundrive', '阿里云盘', '网盘', '在网页版管理文件；Bot 文件访问待接入。', 'https://www.alipan.com/developer', 'planned', {
+    entry('telegram', tr('Telegram', 'Telegram'), tr('消息', 'Messaging'), tr('在 Telegram 中与主 Bot 对话，接收任务结果。', 'Chat with the primary Bot in Telegram and receive task results.'), 'https://core.telegram.org/bots/api', 'desktop-channel'),
+    entry('weixin', tr('微信 ClawBot', 'Weixin ClawBot'), tr('消息', 'Messaging'), tr('通过自建节点的微信文字入口交办任务。', 'Assign tasks through a Weixin text entry on a self-hosted node.'), 'https://developers.weixin.qq.com/', 'node-adapter'),
+    entry('feishu', tr('飞书', 'Lark'), tr('消息', 'Messaging'), tr('使用自建飞书应用机器人接入主 Bot。', 'Connect the primary Bot through a self-hosted Lark app bot.'), 'https://open.feishu.cn/document/home/index', 'node-adapter'),
+    entry('dingtalk', tr('钉钉', 'DingTalk'), tr('消息', 'Messaging'), tr('把钉钉会话接入主 Bot，收取任务进度。', 'Connect DingTalk conversations to the primary Bot and receive progress.'), 'https://open.dingtalk.com/document/'),
+    entry('qq', tr('QQ', 'QQ'), tr('消息', 'Messaging'), tr('通过 QQ 机器人交办任务，接收处理结果。', 'Assign work through a QQ bot and receive the result.'), 'https://q.qq.com/wiki/'),
+    entry('slack', tr('Slack', 'Slack'), tr('消息', 'Messaging'), tr('将工作消息转为任务，回到会话查看结果。', 'Turn work messages into tasks and return to the conversation for results.'), 'https://docs.slack.dev/'),
+    entry('discord', tr('Discord', 'Discord'), tr('消息', 'Messaging'), tr('在 Discord 会话中向主 Bot 交办任务。', 'Assign tasks to the primary Bot in a Discord conversation.'), 'https://discord.com/developers/docs/intro'),
+    entry('teams', tr('Microsoft Teams', 'Microsoft Teams'), tr('消息', 'Messaging'), tr('在 Teams 中交办事项，查看主 Bot 的回复。', 'Assign work in Teams and view the primary Bot’s replies.'), 'https://learn.microsoft.com/en-us/microsoftteams/platform/'),
+    entry('notion', tr('Notion', 'Notion'), tr('知识与文件', 'Knowledge & files'), tr('查找页面和笔记，把整理结果写回知识库。', 'Find pages and notes, then write organized results back to the knowledge base.'), 'https://developers.notion.com/'),
+    entry('obsidian', tr('Obsidian', 'Obsidian'), tr('知识与文件', 'Knowledge & files'), tr('按授权使用本地知识库中的笔记与链接。', 'Use notes and links in an authorized local knowledge base.'), 'https://docs.obsidian.md/'),
+    entry('github', tr('GitHub', 'GitHub'), tr('开发与协作', 'Development & collaboration'), tr('结合代码、Issue 和 Pull Request 处理开发任务。', 'Work with code, issues and pull requests.'), 'https://docs.github.com/en/rest'),
+    entry('gitlab', tr('GitLab', 'GitLab'), tr('开发与协作', 'Development & collaboration'), tr('查阅项目、议题与合并请求，跟进开发工作。', 'Review projects, issues and merge requests.'), 'https://docs.gitlab.com/api/rest/'),
+    entry('google-drive', tr('Google Drive', 'Google Drive'), tr('网盘', 'Cloud storage'), tr('搜索云端文件，使用获授权的文档资料。', 'Search cloud files and use authorized documents.'), 'https://developers.google.com/drive/api/guides/about-sdk'),
+    entry('aliyundrive', tr('阿里云盘', 'Alibaba Cloud Drive'), tr('网盘', 'Cloud storage'), tr('在网页版管理文件；Bot 文件访问待接入。', 'Manage files on the web; Bot file access is planned.'), 'https://www.alipan.com/developer', 'planned', {
       logoExtension: '.png', webUrl: 'https://www.alipan.com/', keywords: '阿里云盘 阿里云 阿里云盘开放平台 阿里盘 alipan aliyundrive cloud drive storage',
-      connectionNote: '打开网页版后由你登录。OpenBot 尚未接入网盘文件授权，暂不能搜索、下载或上传文件；后续需通过官方开放平台配置应用并由你授权。'
+      connectionNote: tr('打开网页版后由你登录。OpenBot 尚未接入网盘文件授权，暂不能搜索、下载或上传文件；后续需通过官方开放平台配置应用并由你授权。', 'Sign in to the web app yourself. OpenBot does not yet have cloud-drive file authorization, so it cannot search, download or upload files; future access will use the provider’s official platform and your authorization.')
     }),
-    entry('baidu-netdisk', '百度网盘', '网盘', '在网页版管理文件；Bot 文件访问待接入。', 'https://pan.baidu.com/union', 'planned', {
+    entry('baidu-netdisk', tr('百度网盘', 'Baidu Netdisk'), tr('网盘', 'Cloud storage'), tr('在网页版管理文件；Bot 文件访问待接入。', 'Manage files on the web; Bot file access is planned.'), 'https://pan.baidu.com/union', 'planned', {
       logoExtension: '.png', webUrl: 'https://pan.baidu.com/', keywords: '百度网盘 百度云 百度云盘 baidu netdisk cloud drive storage',
-      connectionNote: '打开网页版后由你登录。OpenBot 尚未接入网盘文件授权，暂不能搜索、下载或上传文件；后续需通过官方开放平台配置应用并由你授权。'
+      connectionNote: tr('打开网页版后由你登录。OpenBot 尚未接入网盘文件授权，暂不能搜索、下载或上传文件；后续需通过官方开放平台配置应用并由你授权。', 'Sign in to the web app yourself. OpenBot does not yet have cloud-drive file authorization, so it cannot search, download or upload files; future access will use the provider’s official platform and your authorization.')
     }),
-    entry('quark-drive', '夸克网盘', '网盘', '可使用网页版，或了解官方网盘 Skill。', 'https://www.quark.cn/documents/help/quark-drive-skill', 'planned', {
-      logoExtension: '.png', webUrl: 'https://pan.quark.cn/', keywords: '夸克网盘 夸克云盘 quark skill Codex WorkBuddy cloud drive storage', guideLabel: '查看官方 Skill 指南',
-      connectionNote: '打开网页版后由你登录。官方另提供网盘 Skill，可按指南为兼容的智能体安装并授权。OpenBot 尚未内置此连接器，暂不能搜索、下载或上传文件；本页不代装 Skill 或读取网站 Cookie。'
+    entry('quark-drive', tr('夸克网盘', 'Quark Drive'), tr('网盘', 'Cloud storage'), tr('可使用网页版，或了解官方网盘 Skill。', 'Use the web app or read the official cloud-drive Skill.'), 'https://www.quark.cn/documents/help/quark-drive-skill', 'planned', {
+      logoExtension: '.png', webUrl: 'https://pan.quark.cn/', keywords: '夸克网盘 夸克云盘 quark skill Codex WorkBuddy cloud drive storage', guideLabel: tr('查看官方 Skill 指南', 'Read official Skill guide'),
+      connectionNote: tr('打开网页版后由你登录。官方另提供网盘 Skill，可按指南为兼容的智能体安装并授权。OpenBot 尚未内置此连接器，暂不能搜索、下载或上传文件；本页不代装 Skill 或读取网站 Cookie。', 'Sign in to the web app yourself. The provider also offers a cloud-drive Skill; follow its guide to install and authorize it for a compatible agent. OpenBot does not include this connector yet, so it cannot search, download or upload files; this page does not install Skills or read site cookies.')
     }),
-    entry('gmail', 'Gmail', '日程与会议', '按授权整理邮件，起草回复和待处理事项。', 'https://developers.google.com/gmail/api/guides'),
-    entry('google-calendar', 'Google Calendar', '日程与会议', '查看日程和空闲时间，准备会议相关事项。', 'https://developers.google.com/calendar/api/guides/overview'),
-    entry('outlook', 'Outlook', '日程与会议', '整理邮件与日程，准备回复和会议材料。', 'https://learn.microsoft.com/en-us/graph/outlook-mail-concept-overview'),
-    entry('onedrive', 'OneDrive', '网盘', '查找云端文件，整理获授权的工作资料。', 'https://learn.microsoft.com/en-us/graph/onedrive-concept-overview'),
-    entry('microsoft-365', 'Microsoft 365', '知识与文件', '把获授权的 Microsoft 365 工作资料用于任务。', 'https://learn.microsoft.com/en-us/graph/overview'),
-    entry('todoist', 'Todoist', '开发与协作', '将对话中的待办整理成任务并跟进完成情况。', 'https://developer.todoist.com/'),
-    entry('dropbox', 'Dropbox', '网盘', '查找和整理云盘中的文件与共享资料。', 'https://www.dropbox.com/developers'),
-    entry('zoom', 'Zoom', '日程与会议', '准备会议资料，整理获授权的会议记录。', 'https://developers.zoom.us/'),
-    entry('linear', 'Linear', '开发与协作', '围绕议题和项目交办工作、汇总进度。', 'https://linear.app/developers'),
-    entry('jira', 'Jira', '开发与协作', '结合项目与工单信息整理任务和处理结果。', 'https://developer.atlassian.com/cloud/jira/platform/rest/v3/intro/'),
-    entry('figma', 'Figma', '开发与协作', '查阅获授权的设计文件，整理设计协作事项。', 'https://developers.figma.com/docs/rest-api/')
+    entry('gmail', tr('Gmail', 'Gmail'), tr('日程与会议', 'Calendar & meetings'), tr('按授权整理邮件，起草回复和待处理事项。', 'Organize mail, draft replies and track follow-ups with authorization.'), 'https://developers.google.com/gmail/api/guides'),
+    entry('google-calendar', tr('Google Calendar', 'Google Calendar'), tr('日程与会议', 'Calendar & meetings'), tr('查看日程和空闲时间，准备会议相关事项。', 'View events and free time, then prepare meeting tasks.'), 'https://developers.google.com/calendar/api/guides/overview'),
+    entry('outlook', tr('Outlook', 'Outlook'), tr('日程与会议', 'Calendar & meetings'), tr('整理邮件与日程，准备回复和会议材料。', 'Organize mail and events, then prepare replies and meeting material.'), 'https://learn.microsoft.com/en-us/graph/outlook-mail-concept-overview'),
+    entry('onedrive', tr('OneDrive', 'OneDrive'), tr('网盘', 'Cloud storage'), tr('查找云端文件，整理获授权的工作资料。', 'Find cloud files and organize authorized work material.'), 'https://learn.microsoft.com/en-us/graph/onedrive-concept-overview'),
+    entry('microsoft-365', tr('Microsoft 365', 'Microsoft 365'), tr('知识与文件', 'Knowledge & files'), tr('把获授权的 Microsoft 365 工作资料用于任务。', 'Use authorized Microsoft 365 work material for tasks.'), 'https://learn.microsoft.com/en-us/graph/overview'),
+    entry('todoist', tr('Todoist', 'Todoist'), tr('开发与协作', 'Development & collaboration'), tr('将对话中的待办整理成任务并跟进完成情况。', 'Turn conversation follow-ups into tasks and track completion.'), 'https://developer.todoist.com/'),
+    entry('dropbox', tr('Dropbox', 'Dropbox'), tr('网盘', 'Cloud storage'), tr('查找和整理云盘中的文件与共享资料。', 'Find and organize files and shared cloud material.'), 'https://www.dropbox.com/developers'),
+    entry('zoom', tr('Zoom', 'Zoom'), tr('日程与会议', 'Calendar & meetings'), tr('准备会议资料，整理获授权的会议记录。', 'Prepare meeting material and organize authorized meeting records.'), 'https://developers.zoom.us/'),
+    entry('linear', tr('Linear', 'Linear'), tr('开发与协作', 'Development & collaboration'), tr('围绕议题和项目交办工作、汇总进度。', 'Assign work around issues and projects, then summarize progress.'), 'https://linear.app/developers'),
+    entry('jira', tr('Jira', 'Jira'), tr('开发与协作', 'Development & collaboration'), tr('结合项目与工单信息整理任务和处理结果。', 'Use project and ticket information to organize work and results.'), 'https://developer.atlassian.com/cloud/jira/platform/rest/v3/intro/'),
+    entry('figma', tr('Figma', 'Figma'), tr('开发与协作', 'Development & collaboration'), tr('查阅获授权的设计文件，整理设计协作事项。', 'Review authorized design files and organize design collaboration.'), 'https://developers.figma.com/docs/rest-api/')
   ]);
 
   function element(doc, tag, className, text) {
@@ -68,7 +73,7 @@
   function image(doc, item) {
     var img = element(doc, 'img', 'app-connection-logo');
     img.setAttribute('src', item.logo);
-    img.setAttribute('alt', item.name + ' 标志');
+    img.setAttribute('alt', tr(item.name + ' 标志', item.name + ' logo'));
     img.setAttribute('width', '24');
     img.setAttribute('height', '24');
     img.setAttribute('decoding', 'async');
@@ -107,19 +112,19 @@
     header.appendChild(icon); header.appendChild(heading); card.appendChild(header);
     card.appendChild(element(doc, 'p', 'apps-description', item.description));
     if (item.webUrl) {
-      var web = element(doc, 'a', 'btn apps-web-link', '打开网页版');
+      var web = element(doc, 'a', 'btn apps-web-link', tr('打开网页版', 'Open web app'));
       web.setAttribute('href', item.webUrl);
       web.setAttribute('target', '_blank');
       web.setAttribute('rel', 'noopener noreferrer');
-      web.setAttribute('aria-label', '打开' + item.name + '网页版（外部浏览器）');
+      web.setAttribute('aria-label', tr('打开' + item.name + '网页版（外部浏览器）', 'Open ' + item.name + ' in a browser'));
       card.appendChild(web);
     }
     var guide = element(doc, 'details', 'apps-guide');
     guide.setAttribute('id', 'apps-' + item.id + '-guide');
-    var summary = element(doc, 'summary', '', '了解接入');
+    var summary = element(doc, 'summary', '', tr('了解接入', 'Integration guide'));
     summary.setAttribute('id', 'apps-' + item.id + '-open');
     guide.appendChild(summary);
-    guide.appendChild(element(doc, 'p', '', item.connectionNote || 'OpenBot 尚未提供此应用的连接器。当前不会发起授权或读取数据，后续接入进度将在这里显示。'));
+    guide.appendChild(element(doc, 'p', '', item.connectionNote || tr('OpenBot 尚未提供此应用的连接器。当前不会发起授权或读取数据，后续接入进度将在这里显示。', 'OpenBot does not yet provide a connector for this app. It will not request authorization or read data; integration progress will appear here.')));
     var link = element(doc, 'a', 'apps-developer-link', item.guideLabel);
     link.setAttribute('href', item.guideUrl);
     link.setAttribute('target', '_blank');

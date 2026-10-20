@@ -11,27 +11,31 @@
   else root.OpenBotCharacters = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this, function (produce) {
   'use strict';
+  const tr = (zh, en, params) => {
+    const i18n = typeof window === 'object' && window.OpenBotI18n;
+    return i18n && typeof i18n.t === 'function' ? i18n.t(zh, en, params) : zh;
+  };
   const ink = '#24242A';
   const originalCharacters = [
-    { id: 'peek', name: '门门', color: '#2875FF', note: '悄悄探头，看看你在忙什么', motion: '探头 · 眨眼' },
-    { id: 'sprout', name: '芽芽', color: '#99CD45', note: '想法正在悄悄发芽', motion: '叶片轻摇 · 偷看' },
-    { id: 'tuantuan', name: '团团', color: '#FF6068', note: '有一点调皮，也很靠谱', motion: '轻晃 · 眯眼' },
-    { id: 'bubble', name: '泡泡', color: '#49CFD6', note: '好奇心总是冒个小泡', motion: '泡泡轻颤 · 眨眼' },
-    { id: 'fold', name: '方方', color: '#A38AF7', note: '把事情整理得妥妥当当', motion: '折角轻动 · 侧目' },
-    { id: 'mochi', name: '糯糯', color: '#FFCE48', note: '软乎乎地陪你一起完成', motion: '轻轻呼吸 · 眨眼' },
-    { id: 'ghost', name: '咕咕', color: '#9664F5', note: '偷偷出现，给你一个暗号', motion: '浮动 · 眨单眼' },
-    { id: 'moon', name: '眠眠', color: '#6C9BEF', note: '慢慢来，我一直都在', motion: '困困眨眼 · 轻呼吸' },
-    { id: 'curl', name: '卷卷', color: '#FF953E', note: '脑袋一转，又有新点子', motion: '侧身轻摇 · 看一眼' },
-    { id: 'clover', name: '点点', color: '#F65B8B', note: '给日常加一点好运气', motion: '轻点头 · 眨眼' },
-    { id: 'seed', name: '粒粒', color: '#8EB84B', note: '小小一粒，认真生长', motion: '轻轻倾身 · 偷看' },
-    { id: 'capsule', name: '啵啵', color: '#54BFF3', note: '听见啦，马上就来', motion: '耳朵轻动 · 开心眨眼' },
+    { id: 'peek', name: tr('门门', 'Peek'), color: '#2875FF', note: tr('悄悄探头，看看你在忙什么', 'Peeks out quietly to see what you are working on'), motion: tr('探头 · 眨眼', 'Peeking · blink') },
+    { id: 'sprout', name: tr('芽芽', 'Sprout'), color: '#99CD45', note: tr('想法正在悄悄发芽', 'An idea is quietly taking root'), motion: tr('叶片轻摇 · 偷看', 'Leaves sway · peek') },
+    { id: 'tuantuan', name: tr('团团', 'TuanTuan'), color: '#FF6068', note: tr('有一点调皮，也很靠谱', 'A little playful, always dependable'), motion: tr('轻晃 · 眯眼', 'Sway · squint') },
+    { id: 'bubble', name: tr('泡泡', 'Bubble'), color: '#49CFD6', note: tr('好奇心总是冒个小泡', 'Curiosity is always bubbling up'), motion: tr('泡泡轻颤 · 眨眼', 'Bubble trembles · blink') },
+    { id: 'fold', name: tr('方方', 'Fold'), color: '#A38AF7', note: tr('把事情整理得妥妥当当', 'Keeps every detail neatly in order'), motion: tr('折角轻动 · 侧目', 'Corner moves · side glance') },
+    { id: 'mochi', name: tr('糯糯', 'Mochi'), color: '#FFCE48', note: tr('软乎乎地陪你一起完成', 'Softly here to help you finish'), motion: tr('轻轻呼吸 · 眨眼', 'Gentle breath · blink') },
+    { id: 'ghost', name: tr('咕咕', 'Ghost'), color: '#9664F5', note: tr('偷偷出现，给你一个暗号', 'Appears quietly with a little signal'), motion: tr('浮动 · 眨单眼', 'Float · wink') },
+    { id: 'moon', name: tr('眠眠', 'Moon'), color: '#6C9BEF', note: tr('慢慢来，我一直都在', 'Take your time; I am right here'), motion: tr('困困眨眼 · 轻呼吸', 'Sleepy blink · gentle breath') },
+    { id: 'curl', name: tr('卷卷', 'Curl'), color: '#FF953E', note: tr('脑袋一转，又有新点子', 'Turn it around and a new idea appears'), motion: tr('侧身轻摇 · 看一眼', 'Side sway · take a look') },
+    { id: 'clover', name: tr('点点', 'Dot'), color: '#F65B8B', note: tr('给日常加一点好运气', 'Adds a little good luck to the day'), motion: tr('轻点头 · 眨眼', 'Nod · blink') },
+    { id: 'seed', name: tr('粒粒', 'Seed'), color: '#8EB84B', note: tr('小小一粒，认真生长', 'Small, steady, and growing with care'), motion: tr('轻轻倾身 · 偷看', 'Lean in · peek') },
+    { id: 'capsule', name: tr('啵啵', 'Capsule'), color: '#54BFF3', note: tr('听见啦，马上就来', 'Heard you; on my way'), motion: tr('耳朵轻动 · 开心眨眼', 'Ears twitch · happy blink') },
   ];
   const characters = originalCharacters.concat(produce ? produce.characters : []);
   const produceIds = new Set(produce ? produce.characters.map(c => c.id) : []);
   const states = [
-    { id: 'idle', label: '待机' }, { id: 'thinking', label: '思考' },
-    { id: 'peeking', label: '偷看' }, { id: 'done', label: '完成' },
-    { id: 'rest', label: '休息' },
+    { id: 'idle', label: tr('待机', 'Idle') }, { id: 'thinking', label: tr('思考', 'Thinking') },
+    { id: 'peeking', label: tr('偷看', 'Peeking') }, { id: 'done', label: tr('完成', 'Done') },
+    { id: 'rest', label: tr('休息', 'Rest') },
   ];
 
   // Deliberately namespaced: many inline SVGs can coexist without ID collisions.

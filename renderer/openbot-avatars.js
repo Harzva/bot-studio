@@ -1,5 +1,9 @@
 (function(root){
   'use strict';
+  function tr(zh, en, params){
+    var i18n = typeof window === 'object' && window.OpenBotI18n;
+    return i18n && typeof i18n.t === 'function' ? i18n.t(zh, en, params) : zh;
+  }
   // Approved colorful companions. Retired black artwork never renders; stored IDs stay compatible.
   // All paths are local; expressions are a projection of task state, not memory.
   var LEGACY_IDS=['orbit','sprout','pebble','wink','luma','nook','peek'];
@@ -7,13 +11,13 @@
   var FAMILY_IDS=family?family.characters.map(function(c){return 'pal-'+c.id;}):[];
   var IDS=LEGACY_IDS.concat(FAMILY_IDS);
   var META={
-    peek:{name:'门门',desc:'躲在门后，也一直在你身边',tone:'#2878f2'},
-    orbit:{name:'环环',desc:'安静听你说，认真把事做好',tone:'#719be9'},
-    sprout:{name:'芽芽',desc:'慢慢长大，小事也认真',tone:'#7fb690'},
-    pebble:{name:'石仔',desc:'稳稳当当，是个可靠的小家伙',tone:'#d5a36f'},
-    wink:{name:'眨眨',desc:'有一点机灵，有一点小得意',tone:'#d78da9'},
-    luma:{name:'露露',desc:'留一盏小灯，陪你理清思路',tone:'#cba75d'},
-    nook:{name:'角角',desc:'安安静静，给想法留个小窝',tone:'#a39aca'}
+    peek:{name:tr('门门','Peek'),desc:tr('躲在门后，也一直在你身边','Hiding behind the door, always by your side'),tone:'#2878f2'},
+    orbit:{name:tr('环环','Orbit'),desc:tr('安静听你说，认真把事做好','Listens quietly and takes care of the details'),tone:'#719be9'},
+    sprout:{name:tr('芽芽','Sprout'),desc:tr('慢慢长大，小事也认真','Growing steadily and taking small things seriously'),tone:'#7fb690'},
+    pebble:{name:tr('石仔','Pebble'),desc:tr('稳稳当当，是个可靠的小家伙','Steady and dependable'),tone:'#d5a36f'},
+    wink:{name:tr('眨眨','Wink'),desc:tr('有一点机灵，有一点小得意','A little clever and quietly proud'),tone:'#d78da9'},
+    luma:{name:tr('露露','Luma'),desc:tr('留一盏小灯，陪你理清思路','Keeps a small light on while you think'),tone:'#cba75d'},
+    nook:{name:tr('角角','Nook'),desc:tr('安安静静，给想法留个小窝','A quiet corner for your ideas'),tone:'#a39aca'}
   };
   if(family)family.characters.forEach(function(c){META['pal-'+c.id]={name:c.name,desc:c.note,tone:c.color};});
   // One stylesheet per window, not one repeated 8 KB style block per icon.
@@ -39,8 +43,8 @@
   }
   function picker(current,tone){
     var selected=displayFor(current);
-    function options(ids){return ids.map(function(id){var meta=META[id],pressed=id===selected;return '<button type="button" class="avatar-option'+(pressed?' selected':'')+'" data-avatar="'+id+'" style="--ob-accent:'+safeTone(tone,id)+'" aria-label="选择'+meta.name+'：'+meta.desc+'" aria-pressed="'+pressed+'" title="'+meta.name+' · '+meta.desc+'">'+markup(id,tone,{size:'picker',active:pressed})+'<span class="avatar-option-copy"><span class="avatar-option-name">'+meta.name+'</span></span></button>';}).join('');}
-    return '<div class="avatar-family-options" role="group" aria-label="伙伴角色">'+options(FAMILY_IDS)+'</div>';
+    function options(ids){return ids.map(function(id){var meta=META[id],pressed=id===selected;return '<button type="button" class="avatar-option'+(pressed?' selected':'')+'" data-avatar="'+id+'" style="--ob-accent:'+safeTone(tone,id)+'" aria-label="'+tr('选择'+meta.name+'：'+meta.desc, 'Choose '+meta.name+': '+meta.desc)+'" aria-pressed="'+pressed+'" title="'+meta.name+' · '+meta.desc+'">'+markup(id,tone,{size:'picker',active:pressed})+'<span class="avatar-option-copy"><span class="avatar-option-name">'+meta.name+'</span></span></button>';}).join('');}
+    return '<div class="avatar-family-options" role="group" aria-label="'+tr('伙伴角色','Companion characters')+'">'+options(FAMILY_IDS)+'</div>';
   }
   function setExpression(element,value){
     if(!element)return;
