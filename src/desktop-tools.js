@@ -219,6 +219,10 @@ class DesktopTools {
           previous.permissionRevision = { present: Object.hasOwn(bot, 'permissionRevision'), value: bot.permissionRevision };
         }
         if (!Object.keys(clean).length) fail('没有要改的配置字段', 'BAD_ARGS');
+        const settingsRevision = bot.settingsRevision || 0;
+        if (!Number.isSafeInteger(settingsRevision) || settingsRevision < 0 || settingsRevision === Number.MAX_SAFE_INTEGER) fail('Bot配置版本无效', 'STALE_REVISION');
+        previous.settingsRevision = { present: Object.hasOwn(bot, 'settingsRevision'), value: bot.settingsRevision };
+        clean.settingsRevision = settingsRevision + 1;
         Object.assign(bot, clean);
         try { self.save(); }
         catch (error) {

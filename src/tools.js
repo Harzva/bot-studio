@@ -23,6 +23,7 @@
 const fleetHygiene = require('./fleet-hygiene');
 const viewer = require('./file-viewer');
 const { accumulateUsage, normalizeUsage } = require('./usage-accounting');
+const { createSettingsTools } = require('./agent-settings-tools');
 
 const LIMITS = {
   maxSteps: 8,          // 一轮对话最多几个「模型 → 工具」往返
@@ -66,7 +67,7 @@ function oneLine(s, n) {
 const SECRET_KEY = /(^|_)(token|secret|password|apikey|api_key|authorization|credential)($|_)/i;
 function redact(value, depth) {
   const d = depth || 0;
-  if (d > 4) return '[过深]';
+  if (d > 8) return '[过深]';
   if (Array.isArray(value)) return value.slice(0, 50).map((v) => redact(v, d + 1));
   if (value && typeof value === 'object') {
     const out = {};
@@ -85,6 +86,7 @@ function redact(value, depth) {
  * run 返回任意可 JSON 化的数据；抛错就当成「工具失败」，由循环包成错误结果。
  */
 const TOOLS = [
+  ...createSettingsTools({ RISK, failure }),
   {
     name: 'bots_list',
     title: '查机器人列表',
@@ -629,7 +631,7 @@ function summarizeCall(name, args) {
 function needsApproval(name) {
   const tool = getTool(name);
   if (!tool) return true;
-  return tool.risk !== RISK.safe;
+  return tool.risk !== RISK.safe && tool.delegatedSettings !== true;
 }
 
 /* ---------------------------- 依赖调用与执行边界 ---------------------------- */
@@ -1117,7 +1119,7 @@ function createToolPolicy(opts) {
           emit({ type: 'denied', id: callId, name, reason: outcome.error });
         } else {
           let decision = { ok: true };
-          if (tool.risk !== RISK.safe) {
+          if (tool.risk !== RISK.safe && tool.delegatedSettings !== true) {
             decision = await requestApproval(o.approve, { id: callId, name, title: tool.title, args, risk: tool.risk, desc: tool.desc, summary }, o.signal, approvalTimeoutMs, o.trackDependency);
             approvalId = decision.approvalId;
             emit({ type: 'approval', id: callId, name, ok: decision.ok, reason: decision.reason || '', risk: tool.risk, ...(approvalId ? { approvalId } : {}) });

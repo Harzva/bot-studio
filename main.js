@@ -25,6 +25,14 @@ const { AgentRuntime } = require('./src/agent-runtime');
 const toolLib = require('./src/tools');
 const agentDriver = require('./src/agent-driver');
 const { createDshHost } = require('./src/dsh-host');
+const { createAgentSettingsHost } = require('./src/agent-settings-host');
+const { openAgentPluginManager } = require('./src/agent-plugin-manager');
+const { createOwnerSettingsActions, OWNER_SETTING_CHANNELS } = require('./src/agent-settings-owner-actions');
+const { SETTINGS_TOOL_NAMES } = require('./src/agent-settings-tools');
+const { createSettingsCommitContext } = require('./src/agent-settings-commit-context');
+const { describeSettingsApproval } = require('./src/agent-settings-approval');
+const settingsCommitContext = createSettingsCommitContext();
+const { protectRendererBotSettings, protectRendererPreferences } = require('./src/bot-settings-state');
 const { openOrgWorkspaceService } = require('./src/org-workspace-service');
 const { openMeetingService } = require('./src/meeting-service');
 const { openMeetingScheduleService, FILE_NAME: MEETING_SCHEDULE_FILE } = require('./src/meeting-schedule-service');
@@ -83,6 +91,10 @@ let desktopRuntimeInfo = null;
 let executionHost = null;
 let dshHost = null;
 let orgWorkspaceServicePromise = null;
+let orgWorkspaceService = null;
+let agentSettings = null;
+let agentPluginManager = null;
+const ownerSettingHandlers = new Map();
 let meetingServicePromise = null;
 let meetingScheduleServicePromise = null;
 let meetingScheduleTimer = null;
@@ -373,6 +385,38 @@ function recordBotCall(botId, source, options) {
   try { botCallStats.record(botId, source, options || {}); } catch (_) {}
 }
 
+function settingsToolEvent(event, { botId, runId }) {
+  toolHistory.record({ ...event, botId, runId });
+  sendWorkbench('tool:event', { ...event, botId, runId });
+}
+
+function settingsDependencies(botId, scope, hostContext) {
+  assertExecutionOpen();
+  if (!agentSettings) throw Object.assign(new Error('设置宿主尚未就绪。'), { code: 'SETTINGS_UNAVAILABLE' });
+  return agentSettings.depsFor({ botId, spaceId: scope.spaceId, mode: scope.mode || 'private' }, {
+    ...hostContext, hostBeforeCommit: async () => { assertExecutionOpen(); await hostContext.guard?.(); }
+  });
+}
+
+function commitAgentSettingsState(next, ctx = {}) {
+  assertExecutionOpen(); ctx.assertAuthorized?.();
+  const previous = currentState;
+  const result = store.save(next);
+  if (!result.ok) return result;
+  replaceCurrentState(next);
+  // The host supplies a durable receipt when the caller changes its own class.
+  // The old model turn is stopped by its revision guard; no stale reply wins.
+  const before = previous.bots.find(b => b.id === ctx.actor?.botId);
+  const after = next.bots.find(b => b.id === ctx.actor?.botId);
+  const controller = streams.get(ctx.runId);
+  if (controller && before && after && (before.settingsRevision || 0) !== (after.settingsRevision || 0)) {
+    controller.settingsReceipt = 'Bot 配置已保存（v' + after.settingsRevision + '），新配置从下一轮生效。';
+  }
+  try { syncChannels(next.bots); } catch (_) {}
+  sendWorkbench('state:changed', currentState);
+  return result;
+}
+
 function getOrgWorkspaceService() {
   assertExecutionOpen();
   if (!orgWorkspaceServicePromise) {
@@ -380,7 +424,12 @@ function getOrgWorkspaceService() {
     const executor = createOrgWorkspaceExecutor({
       rootDir: path.join(home, 'executors'), getBot: botById,
       getEffectiveConfig: providerId => config.effective(providerId),
-      apiSettings: botApiSettings, assertOpen: assertExecutionOpen
+      apiSettings: botApiSettings, assertOpen: assertExecutionOpen,
+      getEffectiveBot: (spaceId, botId) => orgWorkspaceService.effectiveBot(spaceId, botId),
+      getSettingsDeps: (scope, context) => settingsDependencies(scope.botId, {
+        spaceId: scope.orgSpaceId, mode: scope.mode }, context),
+      prepareRuntime: options => agentSettings.prepareWorkspaceRuntime(options),
+      onToolEvent: (event, context) => settingsToolEvent(event, context)
     });
     // Retain failed initialization: an uncertain durable write must be inspected
     // on restart, rather than retried by repeatedly opening the dialog.
@@ -393,7 +442,7 @@ function getOrgWorkspaceService() {
         return trackExecution(executor.runText(options));
       },
       onChanged: payload => sendWorkbench('org-workspaces:changed', payload)
-    });
+    }).then(service => { orgWorkspaceService = service; return service; });
   }
   return orgWorkspaceServicePromise;
 }
@@ -558,8 +607,16 @@ function saveRendererState(incoming) {
   if (!incoming || !Array.isArray(incoming.bots)) return { ok: false, message: '数据结构不对' };
   if (incoming.bots.length > 500) return { ok: false, message: '机器人数量异常' };
   if (incoming.bots.some(b => !b || !validBotId(b.id))) return { ok: false, message: '机器人 ID 无效' };
+  if ((incoming.ownerSettingsRevision || 0) !== (currentState.ownerSettingsRevision || 0)) {
+    sendWorkbench('state:changed', currentState);
+    return { ok: false, code: 'STALE_SETTINGS_STATE', message: 'Bot已更新设置，已刷新界面；请重新应用这次界面编辑。' };
+  }
   let state;
-  try { state = protectWorkspaceBindings(mergeTaskResults(incoming, currentState), currentState); }
+  try {
+    state = protectWorkspaceBindings(mergeTaskResults(incoming, currentState), currentState);
+    state = protectRendererBotSettings(state, currentState).state;
+    state = protectRendererPreferences(state, currentState).state;
+  }
   catch (error) {
     sendWorkbench('state:changed', currentState);
     return { ok: false, code: error.code || 'AGENT_WORKSPACE_STALE', message: error.message };
@@ -596,7 +653,7 @@ function saveRendererState(incoming) {
       remoteTaskProjection.clear();
       sendWorkbench('task:snapshot', { epoch: remoteExecution?.status().epoch });
     });
-    if (refreshPermissions || refreshNodeBindings || refreshWorkspaceBindings) afterCommit(() => sendWorkbench('state:changed', state));
+    if (refreshPermissions || refreshNodeBindings || refreshWorkspaceBindings || JSON.stringify(state.bots.map(b => b.settingsRevision)) !== JSON.stringify(incoming.bots.map(b => b.settingsRevision)) || state.settingsPreferencesRevision !== incoming.settingsPreferencesRevision) afterCommit(() => sendWorkbench('state:changed', state));
     if (notificationFailed) return { ...result, warning: '状态已保存，部分界面或运行状态同步失败，请重新读取当前状态核查' };
   }
   if (result.code === 'ORG_CONFIGURATION_IN_USE') sendWorkbench('state:changed', currentState);
@@ -875,13 +932,13 @@ function browserToolOptions({ run, signal, actionTask, observations, touched, gu
       ...(run.parentRunId ? { parentRunId: run.parentRunId, parentTaskId: run.parentTaskId, dispatchApprovalId: run.dispatchApprovalId } : {}) },
     actionAuthority,
     afterAction: ({ signal: operationSignal }) => checkActionCompletion({ task: actionLedger.inspect(actionTask.id), screens, observations, assertScope, signal: operationSignal, trackDependency }),
-    allowedTools: selfOnly || currentState.primaryBotId !== run.botId ? delegation.BROWSER_TOOLS : undefined,
-    deps: desktopTools.depsFor(run.botId, observations, touched, { selfOnly, beforeScreen: assertScope,
+    allowedTools: selfOnly ? delegation.BROWSER_TOOLS : currentState.primaryBotId !== run.botId ? [...delegation.BROWSER_TOOLS, ...SETTINGS_TOOL_NAMES] : undefined,
+    deps: { ...(!selfOnly ? settingsDependencies(run.botId, { spaceId: null }, { runId: run.id, signal, guard, approveRun: run }) : {}), ...desktopTools.depsFor(run.botId, observations, touched, { selfOnly, beforeScreen: assertScope,
       onResourceWaiting: (id, waiting) => {
         if (signal?.aborted) return;
         onEvent?.({ type: waiting ? 'paused' : 'resumed', name: 'screen_resource', screenBotId: id,
           summary: waiting ? '等待可用工作屏幕' : '工作屏幕申请已结束' });
-      } }),
+      } }) },
     approve: request => requestToolPermission(request, run, request.signal || signal, () => {
       guard(); toolLib.checkAbort(signal);
       if (request.name.startsWith('screen_')) assertScope(request.args.botId);
@@ -1258,34 +1315,45 @@ function launchDesktopChat(event, r, bot, turn) {
     const guard = () => assertDesktopTurn(controller);
     controller.botId = bot.id;
     streams.set(streamId, controller);
+    const expectedSettingsRevision = bot.settingsRevision || 0;
+    const expectedConnection = crypto.createHash('sha256').update(JSON.stringify(api)).digest('hex');
+    const settingsGuard = () => {
+      guard();
+      const live = botById(bot.id);
+      if (!live || (live.settingsRevision || 0) !== expectedSettingsRevision ||
+          crypto.createHash('sha256').update(JSON.stringify(botApiSettings(live, config.effective(live.providerId)))).digest('hex') !== expectedConnection) {
+        throw Object.assign(new Error('Bot 或模型配置已变化，新配置从下一轮生效。'), { code: 'SETTINGS_CHANGED' });
+      }
+    };
+    const settingsRun = { id: streamId, botId: bot.id, hostId: executionHost.describe().id };
 
     controller.execution = trackExecution((async () => {
       try {
-        guard();
+        settingsGuard();
+        toolHistory.begin({ ...settingsRun, model: api.model, engine: driver.id, engineVersion: driver.version, adapterVersion: driver.adapterVersion });
+        const pluginProfile = await agentPluginManager.inspect({ rootDir: path.join(app.getPath('userData'), 'dsh'), botId: bot.id, signal: controller.signal });
+        settingsGuard();
         const out = await executionHost.runAgentTask({
           botId: bot.id, context: { botId: bot.id, runId: streamId },
-          allowedTools: [], maxSteps: 1, beforeModel: guard,
+          allowedTools: [...SETTINGS_TOOL_NAMES, ...(pluginProfile.allowedTools || [])], maxSteps: 8, beforeModel: settingsGuard,
+          deps: settingsDependencies(bot.id, { spaceId: null }, { runId: streamId, signal: controller.signal, guard: settingsGuard, approveRun: settingsRun }),
+          approve: request => requestToolPermission(request, settingsRun, request.signal || controller.signal, settingsGuard),
+          onEvent: event => settingsToolEvent(event, { botId: bot.id, runId: streamId }),
           ...(turn ? { trackDependency: turn.trackDependency } : {}),
           messages: organization.isOrganizationTurn(currentState, bot)
             ? [{ role: 'system', content: organization.instructions(currentState, bot, false) }, ...r.messages] : r.messages,
           signal: controller.signal,
-          callModel: async ({ messages: currentMessages, signal }) => {
-            guard();
-            const pending = llm.streamChat({
-              apiKey: api.apiKey, baseUrl: api.baseUrl, model: api.model,
-              temperature: api.temperature, messages: currentMessages, signal,
-              onDelta: text => {
-                if (!desktopTurnCanPublish(controller)) return;
-                controller.companionReceived = true;
-                if (!sender.isDestroyed()) sender.send('llm:delta', { streamId, text });
-              }
-            });
+          callModel: async ({ messages: currentMessages, tools, signal }) => {
+            settingsGuard();
+            const pending = llm.chatOnce({ ...api, messages: currentMessages, tools, signal });
             if (turn) turn.trackDependency(pending);
             const response = await pending;
-            return { content: response.text, usage: response.usage };
+            settingsGuard();
+            return response;
           }
         }, driver.id, executionTarget(r));
-        guard();
+        settingsGuard();
+        toolHistory.finish(streamId, { status: out.stop === 'done' ? 'done' : 'failed', stop: out.stop, usage: out.usage, steps: out.steps });
         if (out.stop !== 'done') throw Object.assign(new Error('本轮对话未完成，请核对执行记录'), { code: 'CHAT_INCOMPLETE' });
         stageDesktopTerminal(event, controller, 'llm:done', {
             streamId,
@@ -1294,6 +1362,12 @@ function launchDesktopChat(event, r, bot, turn) {
             model: api.model
         }, 'completed');
       } catch (e) {
+        if (controller.settingsReceipt && desktopTurnCanPublish(controller)) {
+          toolHistory.finish(streamId, { status: 'done', stop: 'settings-committed' });
+          stageDesktopTerminal(event, controller, 'llm:done', { streamId, text: controller.settingsReceipt, model: api.model }, 'completed');
+          return;
+        }
+        toolHistory.finish(streamId, { status: controller.signal.aborted ? 'cancelled' : 'failed', stop: e.code || 'error' });
         if (e.code === 'AGENT_CLEANUP_FAILED') controller.cleanupError = e;
         controller.companionResult = 'failed';
         if (desktopTurnCanPublish(controller)) {
@@ -1677,7 +1751,7 @@ function vaultDir() {
 
 function getVault() {
   const dir = path.resolve(vaultDir());
-  if (!vaultCache || vaultCache.dir !== dir) vaultCache = new Vault({ dir, device: deviceName() });
+  if (!vaultCache || vaultCache.dir !== dir) vaultCache = settingsCommitContext.protect(new Vault({ dir, device: deviceName() }), ['write', 'remove']);
   return vaultCache;
 }
 
@@ -1847,6 +1921,7 @@ async function importMetaProfile(req) {
     return { ok: false, message: '配置恢复未完成，已停止执行和写入。请重启 OpenBot 后再操作。' };
   }
   try {
+    settingsCommitContext.assertCurrent();
     commitProfile(app.getPath('userData'), { state: planned.state, configData: planned.configData });
   } catch (error) {
     if (error.code === 'META_PROFILE_RECOVERY_REQUIRED' || fs.existsSync(path.join(app.getPath('userData'), '.meta-profile-transaction.json'))) await blockProfileWrites();
@@ -1860,14 +1935,17 @@ async function importMetaProfile(req) {
 }
 
 function registerIpc() {
-  const handle = (channel, handler) => ipcMain.handle(channel, (event, ...args) => {
+  const handle = (channel, handler) => {
+    if (OWNER_SETTING_CHANNELS.has(channel)) ownerSettingHandlers.set(channel, handler);
+    return ipcMain.handle(channel, (event, ...args) => {
     if (!win || win.isDestroyed() || event.sender !== win.webContents ||
         (event.senderFrame && event.senderFrame !== win.webContents.mainFrame)) throw new Error('拒绝非工作台窗口的请求');
     if (profileWriteBlocked && !['app:info', 'state:load', 'config:get', 'llm:abort', 'task:cancel', 'screen:close', 'screen:status', 'screen:list', 'org-workspaces:stop'].includes(channel)) assertExecutionOpen();
     if (['llm:chat', 'llm:steer', 'llm:test', 'llm:summarize', 'agents:health-check', 'task:dispatch',
       'screen:open', 'screen:act', 'screen:describe', 'channel:bind', 'channel:probe'].includes(channel)) assertExecutionOpen();
     return handler(event, ...args);
-  });
+    });
+  };
   handle('app:info', () => ({
     version: app.getVersion(),
     appVersion: app.getVersion(),
@@ -2509,7 +2587,7 @@ function registerIpc() {
     const r = req || {};
     const botId = String(r.botId || '');
     if (!validBotId(botId) || !currentState.bots.some((b) => b.id === botId)) return { ok: false, message: '找不到这个机器人' };
-    return hub.bind(botId, r.token);
+    return hub.bind(botId, r.token, { signal: settingsCommitContext.current()?.signal, beforeCommit: () => settingsCommitContext.assertCurrent() });
   });
 
   handle('channel:unbind', (_e, botId) => hub.unbind(String(botId || '')));
@@ -2529,7 +2607,12 @@ function registerIpc() {
   /* ---------- 虚拟屏幕：bot 的眼睛和手 ---------- */
   handle('primary:set', (_e, id) => {
     assertOrgWorkspaceCompatibility(app.getPath('userData'), { ...currentState, primaryBotId: String(id || '') });
-    toolHistory.record({ botId: String(id || ''), type: 'primary-set', decision: 'human' });
+    toolHistory.record({ botId: String(id || ''), type: 'primary-set', decision: settingsCommitContext.current() ? 'agent-authorized' : 'human' });
+    if (settingsCommitContext.current()) {
+      if (!botById(id)) throw new Error('找不到这个Bot');
+      settingsCommitContext.assertCurrent();
+      return commitAgentSettingsState({ ...currentState, primaryBotId: id }, settingsCommitContext.current());
+    }
     return desktopTools.setPrimary(String(id || ''));
   });
   handle('tool:audit', (_e, req) => isNodeBot(req?.botId) ? remoteExecution.audit(req.botId) : ({ ...toolHistory.list(req || {}), actionTasks: actionLedger.list(req || {}) }));
@@ -3096,7 +3179,7 @@ function createWindow() {
   });
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   if (!ownsInstanceLock) return;
   try { recoverProfileTransaction(app.getPath('userData')); }
   catch (_) {
@@ -3118,13 +3201,20 @@ app.whenReady().then(() => {
   // All normal UI, model-tool and Fleet writers share this pre-commit gate.
   // Explicit organization identity migration is not supported yet.
   store.save = next => {
-    try { assertOrgWorkspaceCompatibility(app.getPath('userData'), next); }
+    try { settingsCommitContext.assertCurrent(); assertOrgWorkspaceCompatibility(app.getPath('userData'), next); }
     catch (error) { return { ok: false, code: error.code, message: error.message }; }
-    return saveBotState(next);
+    if (!settingsCommitContext.current()) return saveBotState(next);
+    const revision = currentState.ownerSettingsRevision || 0;
+    if (!Number.isSafeInteger(revision) || revision < 0 || revision === Number.MAX_SAFE_INTEGER) return { ok: false, code: 'SETTINGS_RECOVERY_REQUIRED', message: '设置状态版本无效。' };
+    const result = saveBotState({ ...next, ownerSettingsRevision: revision + 1 });
+    if (result.ok) next.ownerSettingsRevision = revision + 1;
+    return result;
   };
-  dshHost = createDshHost({ rootDir: path.join(app.getPath('userData'), 'dsh') });
-  config = new Config(app.getPath('userData'));
-  secrets = new Secrets(app.getPath('userData'));
+  agentPluginManager = await openAgentPluginManager({ home: path.join(app.getPath('userData'), 'agent-plugins'),
+    profileRoots: [path.join(app.getPath('userData'), 'dsh'), path.join(app.getPath('userData'), 'org-workspaces', 'executors')] });
+  dshHost = createDshHost({ rootDir: path.join(app.getPath('userData'), 'dsh'), getPluginCatalog: () => agentPluginManager.getCatalog() });
+  config = settingsCommitContext.protect(new Config(app.getPath('userData')), ['set', 'setNode', 'upsertProfile', 'selectProfile']);
+  secrets = settingsCommitContext.protect(new Secrets(app.getPath('userData')), ['set', 'remove']);
   agentRuntime = new AgentRuntime({ dir: app.getPath('userData') });
   botCallStats = new BotCallStats({ dir: app.getPath('userData') });
   toolHistory = new ToolHistory(app.getPath('userData'));
@@ -3230,6 +3320,7 @@ app.whenReady().then(() => {
       return saved;
     },
     assertAllowed: hostBotId => {
+      settingsCommitContext.assertCurrent();
       assertExecutionOpen();
       executionHost.requireCapability('native-agent');
       const bot = currentState.bots.find(value => value.id === hostBotId);
@@ -3335,6 +3426,8 @@ app.whenReady().then(() => {
     },
     changed: state => { cancelInvalidToolRuns(); cancelDeletedBotTasks(); resetDeletedAgentSessions();
       try { syncChannels(state.bots); } catch (_) {} sendWorkbench('state:changed', state); } });
+  const startChannelRuntime = hub.start.bind(hub);
+  hub.start = (...args) => { settingsCommitContext.assertCurrent(); return settingsCommitContext.detach(() => startChannelRuntime(...args)); };
   const screenStateTimer = setInterval(() => {
     if (win && !win.isDestroyed() && win.isVisible()) workbenchScreenList().then(list => sendWorkbench('screen:update', { screens: list })).catch(() => {});
   }, 1500);
@@ -3353,6 +3446,39 @@ app.whenReady().then(() => {
     getView: () => companionView(currentState, board ? board.tasks : [], streams, approvals, companionOutcomes),
     openMain: openCompanionBot, changed: status => sendWorkbench('companion:changed', status) });
   registerIpc();
+  const invokeOwnerSetting = (channel, ...args) => {
+    assertExecutionOpen();
+    const handler = ownerSettingHandlers.get(channel);
+    if (!handler) throw Object.assign(new Error('当前宿主没有这项设置入口。'), { code: 'SETTINGS_UNAVAILABLE' });
+    return handler({ sender: win?.webContents }, ...args);
+  };
+  invokeOwnerSetting.supports = channel => ownerSettingHandlers.has(channel);
+  invokeOwnerSetting.withContext = (ctx, channel, ...args) => settingsCommitContext.run(ctx, () => invokeOwnerSetting(channel, ...args));
+  const ownerAction = createOwnerSettingsActions({ invoke: invokeOwnerSetting, getState: () => currentState,
+    commitState: (next, ctx) => settingsCommitContext.run(ctx, () => commitAgentSettingsState(next, ctx)), config, store, getDesktopDeps: (botId, ctx) => Object.fromEntries(Object.entries(desktopTools.depsFor(botId)).map(([name, method]) => [name,
+      typeof method === 'function' ? (...args) => settingsCommitContext.run(ctx, () => method(...args)) : method])),
+    getAgentWorkspace: () => agentWorkspace, getCompanion: () => desktopCompanion, getVault });
+  agentSettings = createAgentSettingsHost({ home: app.getPath('userData'), getState: () => currentState,
+    commitState: commitAgentSettingsState, getWorkspaceService: getOrgWorkspaceService,
+    getOrganization: () => {
+      if (orgWorkspaceService) return orgWorkspaceService.organizationSnapshot();
+      const result = readExistingDashboardOrganization(app.getPath('userData'), currentState);
+      if (result.status === 'unavailable') throw Object.assign(new Error('组织身份暂不可核实。'), { code: 'SETTINGS_SCOPE_DENIED' });
+      return result.organization;
+    }, config, pluginManager: agentPluginManager, ownerAction, assertOpen: assertExecutionOpen,
+    approve: async (detail, ctx) => {
+      const run = ctx.approveRun || { id: ctx.runId, botId: ctx.actor.botId, hostId: executionHost.describe().id };
+      const selectedSpace = orgWorkspaceService?.organizationSnapshot().spaces.find(space => space.id === detail.spaceId);
+      const botName = detail.target === 'instance' && orgWorkspaceService ? orgWorkspaceService.instance({ spaceId: detail.spaceId, botId: detail.botId }).profile.name : botById(detail.botId || detail.arguments?.botId)?.name;
+      const copy = describeSettingsApproval(detail, { botName, spaceName: selectedSpace?.name });
+      const answer = await requestToolPermission({ name: 'settings_action', id: crypto.randomUUID(), ...copy, risk: toolLib.RISK.confirm, args: detail }, run, ctx.signal, () => {
+          assertExecutionOpen(); ctx.assertAuthorized();
+        });
+      return { approved: answer.ok === true };
+    },
+    audit: event => toolHistory.record({ type: 'settings', botId: event.actorBotId, name: event.action,
+      decision: event.phase, args: { target: event.target, botId: event.botId, spaceId: event.spaceId, fields: event.fields, expectedRevision: event.expectedRevision } })
+  });
   restoreMeetingSchedules();
   buildMenu();
   createWindow();
@@ -3424,6 +3550,7 @@ app.on('before-quit', (event) => {
     // Aborting active work normally rejects its result; cleanup failures above
     // are separate and must never be mistaken for these expected rejections.
     await Promise.allSettled(Array.from(executions));
+    if (agentPluginManager) await agentPluginManager.close();
     shutdownComplete = true;
     app.quit();
   })().catch((e) => {

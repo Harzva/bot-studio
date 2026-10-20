@@ -7,6 +7,8 @@ const path = require('node:path');
 const vm = require('node:vm');
 const crypto = require('node:crypto');
 const { DesktopSteering } = require('../src/desktop-steering');
+const { SETTINGS_TOOL_NAMES } = require('../src/agent-settings-tools');
+const { OWNER_SETTING_CHANNELS } = require('../src/agent-settings-owner-actions');
 const source = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
 function deferred() { let resolve, reject; const promise = new Promise((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; }
 const slice = (start, end) => {
@@ -15,7 +17,7 @@ const slice = (start, end) => {
 };
 async function fixture(t, options = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-main-steering-'));
-  const records = [], outputs = [], calls = [], notices = [], modelCalls = [], nativeCalls = [], ipc = new Map(), waiters = [];
+  const records = [], outputs = [], calls = [], notices = [], modelCalls = [], nativeCalls = [], agentCalls = [], settingsCalls = [], ipc = new Map(), waiters = [];
   const bot = { id: 'writer', messages: [{ id: 'source-old', role: 'user', text: 'original task' }], ...options.bot };
   const state = { bots: [bot], primaryBotId: 'writer' };
   const sender = { mainFrame: {}, isDestroyed: () => false, send: (channel, payload) => { outputs.push({ channel, ...payload }); } };
@@ -33,7 +35,8 @@ async function fixture(t, options = {}) {
     save(value) { fs.writeFileSync(this.file, JSON.stringify(value)); return { ok: true }; } };
   store.save(state);
   const sandbox = {
-    fs, path, crypto, Buffer, console, process, AbortController, Set, Map,
+    fs, path, crypto, Buffer, console, process, AbortController, Set, Map, SETTINGS_TOOL_NAMES, OWNER_SETTING_CHANNELS,
+    ownerSettingHandlers: new Map(),
     currentState: state, store, executionClosing: false, profileWriteBlocked: false,
     win: { isDestroyed: () => false, webContents: sender }, ipcMain: { handle: (channel, handler) => ipc.set(channel, handler) },
     streams: new Map(), toolRuns: new Map(), screenClaims: new Map(), companionOutcomes: new Map(), desktopCompanion: null,
@@ -45,19 +48,26 @@ async function fixture(t, options = {}) {
     botDirectoryContext: { prepend: messages => messages }, desktopContextOptions: () => ({}),
     recordBotCall: (...args) => calls.push(args), config: { effective: () => ({ apiKey: 'owned-fixture-key' }) },
     botApiSettings: () => ({ apiKey: 'owned-fixture-key', model: 'fixture-model' }),
+    botById: id => state.bots.find(value => value.id === id),
+    app: { getPath: name => { assert.equal(name, 'userData'); return dir; } },
+    agentPluginManager: { inspect: async request => { assert.equal(request.rootDir, path.join(dir, 'dsh')); return { revision: null, allowedTools: [] }; } },
+    // This is a routing/lifecycle seam, not a settings permission-chain mock.
+    settingsDependencies: (botId, scope, context) => { settingsCalls.push({ botId, scope, context }); return { settingsDescribe: async () => ({ fixture: true }) }; },
+    settingsToolEvent() {},
     agentDriver: { describeAgentDriver: () => ({ id: 'fixture', version: '1', adapterVersion: '1' }) },
     organization: { isOrganizationTurn: () => false, instructions: () => '', cancelDelegatedTasks() {} },
     executionTarget: () => ({}),
     executionHost: { describe: () => ({ id: 'local' }), requireCapability() {},
       runAgentTask: async request => {
+        agentCalls.push(request);
         if (options.runAgentTask) return options.runAgentTask(request);
         if (request.beforeModel) await request.beforeModel({ messages: request.messages, signal: request.signal });
         const out = await request.callModel({ messages: request.messages, signal: request.signal });
-        return { text: out.content, usage: null, stop: 'done' };
+        return { text: out.text, usage: null, stop: 'done' };
       },
       runNativeTask: async request => { nativeCalls.push(request); return options.runNativeTask ? options.runNativeTask(request) : { text: 'native result' }; } },
-    llm: { streamChat: async request => { modelCalls.push(request); return options.streamChat ? options.streamChat(request) : { text: 'new response', usage: null }; },
-      chatOnce: async () => ({ content: 'tool model' }) },
+    llm: { streamChat: async () => { throw new Error('ordinary API chat must use chatOnce through the settings loop'); },
+      chatOnce: async request => { modelCalls.push(request); return options.chatOnce ? options.chatOnce(request) : { text: 'new response', usage: null }; } },
     board: { list: () => options.tasks || [], live: options.live || new Map() },
     agents: { getSpec: () => ({ id: 'fixture-native' }), composePrompt: messages => JSON.stringify(messages) },
     toolHistory: { begin() {}, finish() {}, record() {}, updateUsage() {} },
@@ -76,7 +86,7 @@ async function fixture(t, options = {}) {
   vm.runInContext(slice("  handle('llm:chat',", "\n  handle('llm:summarize',"), sandbox);
   const event = { sender, senderFrame: sender.mainFrame };
   t.after(async () => { await service.close().catch(() => {}); fs.rmSync(dir, { recursive: true, force: true }); });
-  return { dir, service, sandbox, bot, store, records, outputs, calls, notices, modelCalls, nativeCalls, ipc, event, terminal,
+  return { dir, service, sandbox, bot, store, records, outputs, calls, notices, modelCalls, nativeCalls, agentCalls, settingsCalls, ipc, event, terminal,
     request(id, extra = {}) { const latest = bot.messages.filter(message => message.role === 'user').at(-1); return { botId: bot.id,
       streamId: id, sourceMessageId: latest.id, messages: [{ role: 'user', content: latest.text }], ...extra }; },
     appendUser(id, text, save = true) { bot.messages.push({ id, role: 'user', text }); if (save) store.save(state); },
@@ -96,7 +106,7 @@ test('real IPC wrapper rejects another window or subframe for chat and steering'
 
 test('real source gate requires persisted latest user and rejects substituted model content before old abort', async t => {
   const gate = deferred(), entered = deferred();
-  const f = await fixture(t, { streamChat: async () => { entered.resolve(); return gate.promise; } });
+  const f = await fixture(t, { chatOnce: async () => { entered.resolve(); return gate.promise; } });
   await f.chat(f.request('old')); await entered.promise;
   const oldController = f.sandbox.streams.get('old');
   f.appendUser('correction', 'change direction', false);
@@ -109,16 +119,20 @@ test('real source gate requires persisted latest user and rejects substituted mo
   assert.equal(oldController.signal.aborted, false); gate.resolve({ text: 'old result' }); await f.terminal('old');
 });
 
-test('actual API execution stays active beyond immediate ack and late old delta/done cannot publish after correction', async t => {
+test('actual API execution stays active beyond immediate ack and its late old model result cannot publish after correction', async t => {
   const gate = deferred(), entered = deferred(); let count = 0;
-  const f = await fixture(t, { streamChat: async () => { if (++count === 1) { entered.resolve(); return gate.promise; } return { text: 'corrected result' }; } });
+  const f = await fixture(t, { chatOnce: async () => { if (++count === 1) { entered.resolve(); return gate.promise; } return { text: 'corrected result' }; } });
   const ack = await f.chat(f.request('api-old')); assert.equal(ack.ok, true); await entered.promise;
   const oldController = f.sandbox.streams.get('api-old');
   assert(oldController.execution instanceof Promise || typeof oldController.execution?.then === 'function');
   f.appendUser('api-source-new', 'please change direction');
   const correction = await f.steer(f.request('api-new', { expectedStreamId: 'api-old' }));
   assert.equal(correction.status, 'queued'); assert.equal(count, 1);
-  f.modelCalls[0].onDelta('late old delta'); assert.equal(f.outputs.some(output => output.text === 'late old delta'), false);
+  assert.equal(f.modelCalls[0].onDelta, undefined, 'chatOnce never installs an unguarded streaming delta callback');
+  assert.equal(f.sandbox.desktopTurnCanPublish(oldController), false);
+  assert.equal(f.agentCalls[0].maxSteps, 8);
+  assert.deepEqual(Array.from(f.agentCalls[0].allowedTools), SETTINGS_TOOL_NAMES);
+  assert.equal(typeof f.agentCalls[0].deps.settingsDescribe, 'function');
   const disk = JSON.parse(fs.readFileSync(path.join(f.dir, 'coord', 'desktop-steering.json')));
   assert.equal(disk.records[1].sourceMessageId, 'api-source-new'); assert.equal(f.bot.messages.at(-1).kind, 'steering-user');
   gate.resolve({ text: 'late old success' });
@@ -180,7 +194,7 @@ test('Node steering and undrained delegated children are explicitly refused whil
   const unsupported = await node.steer(node.request('node-steer', { expectedStreamId: 'node-old' }));
   assert.equal(unsupported.ok, false); assert.equal(unsupported.code, 'STEERING_LOCAL_ONLY');
   const gate = deferred(), entered = deferred(), tasks = [];
-  const f = await fixture(t, { tasks, streamChat: async () => { entered.resolve(); return gate.promise; } });
+  const f = await fixture(t, { tasks, chatOnce: async () => { entered.resolve(); return gate.promise; } });
   await f.chat(f.request('parent')); await entered.promise;
   tasks.push({ id: 'child', parentRunId: 'parent', status: 'canceled', remoteCancelPending: true });
   f.appendUser('child-correction', 'change child task direction');
@@ -193,7 +207,7 @@ test('Node steering and undrained delegated children are explicitly refused whil
 
 test('main correction-marker save failure and queued-journal failure both leave original execution current', async t => {
   const gate = deferred(), entered = deferred();
-  const f = await fixture(t, { streamChat: async () => { entered.resolve(); return gate.promise; } });
+  const f = await fixture(t, { chatOnce: async () => { entered.resolve(); return gate.promise; } });
   await f.chat(f.request('save-parent')); await entered.promise;
   const controller = f.sandbox.streams.get('save-parent');
   f.appendUser('save-correction', 'durable correction');
@@ -212,7 +226,7 @@ test('main correction-marker save failure and queued-journal failure both leave 
 
 test('child appearing while the old executor drains blocks the replacement before any new model starts', async t => {
   const gate = deferred(), entered = deferred(), tasks = []; let count = 0;
-  const f = await fixture(t, { tasks, streamChat: async () => { count++; entered.resolve(); return gate.promise; } });
+  const f = await fixture(t, { tasks, chatOnce: async () => { count++; entered.resolve(); return gate.promise; } });
   await f.chat(f.request('late-parent')); await entered.promise;
   f.appendUser('late-correction', 'new parent direction');
   assert.equal((await f.steer(f.request('late-next', { expectedStreamId: 'late-parent' }))).ok, true);
@@ -225,17 +239,18 @@ test('child appearing while the old executor drains blocks the replacement befor
 
 test('host directly tracks the underlying model even if a private harness returns before that model settles', async t => {
   const gate = deferred(), entered = deferred(); let count = 0;
-  const f = await fixture(t, { streamChat: async () => { if (++count === 1) { entered.resolve(); return gate.promise; } return { text: 'new bridge result' }; },
+  const f = await fixture(t, { chatOnce: async () => { if (++count === 1) { entered.resolve(); return gate.promise; } return { text: 'new bridge result' }; },
     runAgentTask: async request => {
       const pending = request.callModel({ messages: request.messages, signal: request.signal });
       pending.catch(() => {});
       if (count === 1) throw Object.assign(new Error('private model bridge timed out'), { code: 'MODEL_TIMEOUT' });
-      const out = await pending; return { text: out.content, stop: 'done' };
+      const out = await pending; return { text: out.text, stop: 'done' };
     } });
   await f.chat(f.request('bridge-old')); await entered.promise;
   f.appendUser('bridge-correction', 'new bridge direction');
   await f.steer(f.request('bridge-new', { expectedStreamId: 'bridge-old' }));
-  assert.equal(count, 1); f.modelCalls[0].onDelta('late bridge delta');
+  assert.equal(count, 1); assert.equal(f.modelCalls[0].onDelta, undefined);
+  await assert.rejects(async () => f.agentCalls[0].beforeModel(), { code: 'ABORTED' });
   assert.equal(f.outputs.some(output => output.text === 'late bridge delta'), false);
   gate.resolve({ text: 'old bridge eventually settled' });
   assert.equal((await f.terminal('bridge-new')).status, 'succeeded'); assert.equal(count, 2);
@@ -267,7 +282,7 @@ test('abort before dispatch returns the explicit stream-not-found code for the p
 
 test('current desktop failure can notify after the workbench window closes', async t => {
   const gate = deferred(), entered = deferred();
-  const f = await fixture(t, { streamChat: async () => { entered.resolve(); return gate.promise; } });
+  const f = await fixture(t, { chatOnce: async () => { entered.resolve(); return gate.promise; } });
   await f.chat(f.request('closed-window-failure')); await entered.promise;
   f.event.sender.isDestroyed = () => true;
   gate.reject(Object.assign(new Error('owned model failure'), { code: 'MODEL_UNAVAILABLE' }));
