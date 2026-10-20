@@ -1,8 +1,8 @@
 {
   "schema": 1,
-  "id": "openbot-native-ui-20261020-meetings",
-  "uiSourceCommit": "efa495ec02c66ecc0d78c9aecbd4733c7d3f96b7",
-  "kernelSourceCommit": "efa495ec02c66ecc0d78c9aecbd4733c7d3f96b7",
+  "id": "openbot-native-ui-20261020-chat-compact",
+  "uiSourceCommit": "568bc5e0a3c3c58d59e96edc19d4eea465e4f3b3",
+  "kernelSourceCommit": "568bc5e0a3c3c58d59e96edc19d4eea465e4f3b3",
   "installedSourceSha256": "d39e5222dcb665d97a6c65bcb2e4c03d0c7070f16a05852164198ebafe8977b6",
   "files": {
     "src/board-layout.js": "7ecc7bb8eb45e125adc79c94dd2b2a7c57d41b922ca9792b2411983ab6b2d094",
@@ -28,7 +28,7 @@
     "renderer/openbot-brand.js": "a122f1c98c187d7d4c0fe6d2751ddc517db42a0c984971b71097e5c51cf051ad",
     "renderer/openbot-canvas.js": "520363af2b72aed0cee719f51bbaa206439dad94fe299f3e5a96d4131d1df3a5",
     "renderer/openbot-characters.js": "d0ba5c2c9c8d6c9361c1fafd4e7970434590c264cb45c3e8d01253581ac28b17",
-    "renderer/openbot-chat-layout.css": "bec351206762aed96c66692270d8c84f8eee5154b5926beea0f8abc5d58fe53e",
+    "renderer/openbot-chat-layout.css": "d7a6aa1b952c14c8cdbcb348644191b247fb336f506ae67f8c62ee0e3a03acf5",
     "renderer/openbot-chat-layout.js": "a78a8dd9cc73384e9c2ccd9f1077460da79c21243e9c00620b1d6efadcd335d2",
     "renderer/openbot-cloud.css": "1a3a24f5afc1c666bb71af337867f8a75fe3f21f528129362e33aad0eb5dc6c0",
     "renderer/openbot-cloud.js": "dd399c7047b13850d3e8590d27ef08e049dd524bcda1f45e4639d20790e268fb",
@@ -84,7 +84,8 @@
     "renderer/openbot-org-chart.css": "fe4bf8d0edce99352a0a9ece5c1b46a081146f6b4d6976a0db2fa83e5ea92104",
     "src/bot-scope.js": "8ae698d65eeb884f536c1f6a0d5a37a2fb47469d40a201600a17cd6058755c91",
     "renderer/openbot-meetings.js": "9c9b70387e6621e700270256b8e46da9b92ca4953dd641c578d6a01a2181c469",
-    "renderer/openbot-meetings.css": "6bc59b9841167cd0f89993cd497706e5238147d2a4debebf3b52e22f82e5a752"
+    "renderer/openbot-meetings.css": "6bc59b9841167cd0f89993cd497706e5238147d2a4debebf3b52e22f82e5a752",
+    "renderer/phone-connect.html": "ffc52f0a7acd442debf0b657c57b7f4f08300ed28f5ccdba831fb765c34f3c1d"
   },
   "inlineStyles": {
     "file": "renderer/index.html",
