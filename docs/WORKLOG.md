@@ -1,5 +1,17 @@
 # OpenBot 开发与交接日志
 
+## 2026-10-21 — 电脑桥优化与 GitHub 上传（0.10.17 源码）
+
+- 用户明确授权优化后上传GitHub。开工读CURRENT/COORD，核原生UI `bcd1c3a` 与电脑桥 `6eb65eb` 干净和两基线通过；继续自有native-computer-tools，窄取两聊天文件/键盘夹具/motion两selector，产品174c733，组合基线a69654e，原其余94资源/inline保持。无整树覆盖、他树WIP或正式安装动作。
+- 真实函数VM复现能力查询失败后按钮被busy同步重新启用；index以当前Bot成功快照共同门控，支持/失败/查询中/切Bot/旧回执/工具切换窗口都有回归，发送与更正原路径不改。两个入口统一下一条消息及发送后自动取消。初7项1过6失败，新增窗口先红后绿，最终10/10，相关51项通过，红绿原件保留。
+- GitHub现有main为独立公开快照，不能直接推360条私有开发历史或回退公开授权/官网。按已发布授权模块补丁三方窄合Node runtime/server、external executor/tools及原模块/7测试，tools唯一冲突保留boundTools/extraTools/browser gate后叠可信appConnections gate，159项与原桥91项通过。组合提交a8cf099曾由并行agent默认commit带入已暂存授权文件；全部均为本轮明确拥有内容，保留提交不重写；之后一律commit --only，不冒称独立两文件提交。
+- 公开候选独立复核发现Docker入口丢了passphrase、GitHub clientId及WITH_INTEGRATIONS环境/flag，修复38ffcd3，保留独立CLI锁；新真实shell子进程3项先红后绿，连原入口5pass/5既有Linux真实flock平台skip，未冒称Docker镜像实链。root同步cloud镜像并接测试，源冻结6a7f979。
+- 沿现有公开exporter增加受控产品文档与完整desktop-runtime目录；副车5文件单独manifest，不谎称旧desktop/node指纹覆盖。源/公开desktop60dff891…/266与node9ce17db…/139完全相等，646个应用导出文件匹配，网站/工作流/AGENTS共47原文件保持；175本地文档链接无缺失。敏感pattern0不当作绝对无秘密证明，真实缺relative依赖0，元数据及父链另有独立审阅。
+- 最终public npm完整通过：核心986及所有附加组，授权含部署162，浏览器75pass/1既有skip；电脑专项101、guard43；source相关65分别过，不累加。最终hash下键盘10/5图、源和公开browser各11/19图串行真实UI全过，稳定回复ID/旧快照700ms不丢重、正常pointer删除716/734ms/晚审批0、预算/额度/停止及普通无MCP保持；各5代理/endpoint与自有资料移除、quit0/null、0外部请求/renderer错误，无强杀。最终公开19+键盘5共24图逐张独立视觉接受；前c722的47图明确pre-final，不混当最终。布局16与motion22在仅部署/脚本差异前同UI字节通过，边界留档。
+- 从公开main4ebf09f建立自有native-browser-publication；本地公开commit ce016ba仅一个public父，不携带内部360提交/301含私有路径blob。首Git直接HTTPS推送连接失败，复用已存在系统代理进行单命令重试成功，未改系统/全局Git配置。已上传分支codex/native-browser-preview-0.10.17，建立并附加 [PR #1](https://github.com/Harzva/openbot/pull/1)，正常非draft；main未合并、release/官网部署/安装未操作。GitHub CI单独记入回执，不与本地测试混算。
+- [上传验收](computer-upload-verification.json)、本轮E和public SOURCE/英中README/CHANGELOG齐全。测试使用自有确定性CLI/网页，不代表真实provider/Claude或Windows实链；Mac整机桌面未接入，云Linux本轮只继承代码/单元，无新实机。Android/Hub/LAN手机/右栏/并行官网体验WIP与生产未改。完成后释放全部本轮源码/测试所有权，其他owner先核CURRENT、公开分支与安装协调再继续。
+
+
 ## 2026-10-21 — 电脑桥接入原生交付（0.10.16 实际包）
 
 - 用户要求继续优化并接入 OpenBot。先核 CURRENT 的原生 UI、Git HEAD/WIP 与守卫，从自有电脑桥树按文件合入已提交的原生交付 `befd1bd4`（含云端 Linux 桌面 `4aca08af`），合并 `c84958e`。四个文本冲突逐块保留双方接线；原交付95个保护资源与inline保持，能力说明新增1项形成UI96。未编辑并行实际收尾/聊天交互优化树，不覆盖 Android/Hub/右栏结构、LAN增量或安装版。

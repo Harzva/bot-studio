@@ -1,0 +1,848 @@
+{
+  "schema": "openbot.computer-upload-verification/1",
+  "at": "2026-10-20T17:25:50.597Z",
+  "version": "0.10.17",
+  "status": "source-optimized-and-uploaded-to-github",
+  "nativeSource": {
+    "head": "6a7f979e83756b8823249b162bb49bb46f3eec7f",
+    "runtime": {
+      "desktop": {
+        "scope": "desktop-source-v1",
+        "inputs": 266,
+        "sha256": "60dff89125c418fef419a8e190ee4895f0865b6267b7ecb6dc67234cc7cc2a6f"
+      },
+      "node": {
+        "scope": "node-source-v1",
+        "inputs": 139,
+        "sha256": "9ce17dbdb55d7f472da9f7ca0939fa445f08789f3f9fcf3a0182044ab4ceb3d1"
+      }
+    }
+  },
+  "publicSource": {
+    "tree": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-browser-publication",
+    "branch": "codex/native-browser-preview-0.10.17",
+    "commit": "ce016ba37f608e4f0863b4a5572d575e9a012a79",
+    "parent": "4ebf09f50636d0d34f36c79b39b9bc641f985195",
+    "newPublicCommits": 1,
+    "runtimeEqualsNative": true,
+    "websiteWorkflowAgentFilesKept": 47,
+    "matchedExportFiles": 646,
+    "sidecarFiles": 5
+  },
+  "changes": [
+    "Combine reviewed native chat JS/CSS with browser bridge; preserve the other 94 protected resources and inline styles.",
+    "Keep browser choice disabled until current Bot capability fetch succeeds, including busy-state sync; explain next-message consumption.",
+    "Preserve existing public Node authorizations, GitHub actions and trusted Bot scopes.",
+    "Restore public Docker authorization/integration environment and explicit startup gate; retain independent locks.",
+    "Reuse public exporter, add explicit product guides and complete Linux sidecar source; no private development history imported."
+  ],
+  "tests": {
+    "countsAreNotSummed": true,
+    "publicNpm": [
+      {
+        "kind": "core",
+        "pass": 986,
+        "tests": 986
+      },
+      {
+        "tests": 46,
+        "pass": 46,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      {
+        "tests": 48,
+        "pass": 48,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      {
+        "tests": 48,
+        "pass": 48,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      {
+        "tests": 8,
+        "pass": 8,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      {
+        "tests": 23,
+        "pass": 23,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      {
+        "tests": 55,
+        "pass": 55,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      {
+        "tests": 28,
+        "pass": 28,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      {
+        "tests": 44,
+        "pass": 44,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      {
+        "tests": 4,
+        "pass": 4,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      {
+        "tests": 132,
+        "pass": 132,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      {
+        "tests": 26,
+        "pass": 26,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      {
+        "tests": 139,
+        "pass": 139,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      {
+        "tests": 76,
+        "pass": 75,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 1,
+        "todo": 0
+      },
+      {
+        "tests": 101,
+        "pass": 101,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      {
+        "tests": 162,
+        "pass": 162,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      }
+    ],
+    "publicComputerBridge": [
+      {
+        "tests": 101,
+        "pass": 101,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      }
+    ],
+    "publicUiBaseline": [
+      {
+        "tests": 43,
+        "pass": 43,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      }
+    ],
+    "sourceNpm": [
+      {
+        "kind": "core",
+        "pass": 986,
+        "tests": 986
+      },
+      {
+        "tests": 46,
+        "pass": 46,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      {
+        "tests": 48,
+        "pass": 48,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      {
+        "tests": 48,
+        "pass": 48,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      {
+        "tests": 8,
+        "pass": 8,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      {
+        "tests": 23,
+        "pass": 23,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      {
+        "tests": 55,
+        "pass": 55,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      {
+        "tests": 28,
+        "pass": 28,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      {
+        "tests": 44,
+        "pass": 44,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      {
+        "tests": 4,
+        "pass": 4,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      {
+        "tests": 132,
+        "pass": 132,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      {
+        "tests": 26,
+        "pass": 26,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      {
+        "tests": 139,
+        "pass": 139,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      {
+        "tests": 76,
+        "pass": 75,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 1,
+        "todo": 0
+      },
+      {
+        "tests": 101,
+        "pass": 101,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      {
+        "tests": 159,
+        "pass": 159,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      }
+    ],
+    "sourceComputerBridge": [
+      {
+        "tests": 101,
+        "pass": 101,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      }
+    ],
+    "sourceUiRelated": [
+      {
+        "tests": 65,
+        "pass": 65,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      }
+    ],
+    "sourceLayout": {
+      "checks": 16,
+      "evidence": "chat-layout/chat-layout-verification.json"
+    },
+    "sourceMotion": {
+      "checks": 22,
+      "evidence": "chat-motion"
+    },
+    "finalComparison": {
+      "schema": 1,
+      "at": "2026-10-20T17:14:24.184Z",
+      "status": "final strict acceptance passed",
+      "productVersion": "0.10.17",
+      "expectedDesktopSourceSha256": "60dff89125c418fef419a8e190ee4895f0865b6267b7ecb6dc67234cc7cc2a6f",
+      "desktopFiles": 266,
+      "expectedNodeSourceSha256": "9ce17dbdb55d7f472da9f7ca0939fa445f08789f3f9fcf3a0182044ab4ceb3d1",
+      "nodeFiles": 139,
+      "nodeNote": "Node fingerprint supplied by frozen-source handoff; these stages test desktop and do not claim a real remote Node session.",
+      "fixture": "Static owned keyboard histories and deterministic owned Codex-shaped CLI with real Electron/IPC/MCP/policy/browser. No real provider, account, external service or production.",
+      "sameDesktopSource": true,
+      "sameUi": true,
+      "stages": [
+        {
+          "stage": "chat-keyboard-final",
+          "sourceRoot": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-computer-tools",
+          "version": "0.10.17",
+          "ok": true,
+          "sourceSha256": "60dff89125c418fef419a8e190ee4895f0865b6267b7ecb6dc67234cc7cc2a6f",
+          "checks": 10,
+          "screenshots": 5,
+          "exit": {
+            "code": 0,
+            "signal": null
+          },
+          "profileRemoved": true,
+          "receiptSha256": "bc045f3a85d3503717115cd411eeeb2cb6f98a831c26cd90b320b24c5f1045f0"
+        },
+        {
+          "stage": "browser-ui-final",
+          "sourceRoot": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-computer-tools",
+          "version": "0.10.17",
+          "ok": true,
+          "sourceBefore": {
+            "sourceSha256": "60dff89125c418fef419a8e190ee4895f0865b6267b7ecb6dc67234cc7cc2a6f",
+            "files": 266
+          },
+          "sourceAfter": {
+            "sourceSha256": "60dff89125c418fef419a8e190ee4895f0865b6267b7ecb6dc67234cc7cc2a6f",
+            "files": 266
+          },
+          "runtime": {
+            "status": "source-snapshot",
+            "scope": "desktop-source-v1",
+            "sourceSha256": "60dff89125c418fef419a8e190ee4895f0865b6267b7ecb6dc67234cc7cc2a6f",
+            "builtAt": null
+          },
+          "ui": {
+            "ok": true,
+            "schema": 1,
+            "id": "openbot-native-ui-20261021-computer-polish",
+            "uiSourceCommit": "174c733b3fac9a32064c1340d44a1d754a69ec09",
+            "kernelSourceCommit": "4aca08af42442becc86c10e74e07680ca7d08ab9",
+            "installedSourceSha256": "27af15aeba586f3b11a80fdf5c281c65ddf0bdb046ad35bf5c5e1dce067e15e4",
+            "protectedFiles": 96,
+            "inlineStyleBlocks": 1,
+            "protectedSha256": "c26989c148059aab26ac49878bb1b90986beabbc27361bde6b53824d98ab3a9d"
+          },
+          "checks": 11,
+          "screenshots": 19,
+          "hitCounts": {
+            "success": 1,
+            "stop": 0,
+            "bound_success": 1,
+            "bound_stop": 0,
+            "bound_revoke": 0
+          },
+          "durableTerminals": [
+            {
+              "botId": "owned_native_browser",
+              "messageId": "msg_tool_st_mvgxygk676b",
+              "marker": "OWNED_BROWSER_FIXTURE",
+              "staleSaveAccepted": true
+            },
+            {
+              "botId": "bot_7f7bffa1fd136ef5558f8d8b",
+              "messageId": "msg_tool_st_mvgxypdi7ui",
+              "marker": "OWNED_BOUND_BROWSER_FIXTURE",
+              "staleSaveAccepted": true
+            }
+          ],
+          "confirmationVisibleMs": 716,
+          "lateApproval": {
+            "ok": false,
+            "message": "这次授权已经结束"
+          },
+          "exit": {
+            "code": 0,
+            "signal": null
+          },
+          "graceful": true,
+          "processSignalSent": false,
+          "profileRemoved": true,
+          "allEndpointsRemoved": true,
+          "allProcessesExited": true,
+          "proxyCount": 5,
+          "receiptSha256": "ed789d0090f56d5865f5474e6e7833f80e03ef79ca8b2d83b2a4f4566d666eef"
+        },
+        {
+          "stage": "public-browser-ui-final",
+          "sourceRoot": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-browser-publication",
+          "version": "0.10.17",
+          "ok": true,
+          "sourceBefore": {
+            "sourceSha256": "60dff89125c418fef419a8e190ee4895f0865b6267b7ecb6dc67234cc7cc2a6f",
+            "files": 266
+          },
+          "sourceAfter": {
+            "sourceSha256": "60dff89125c418fef419a8e190ee4895f0865b6267b7ecb6dc67234cc7cc2a6f",
+            "files": 266
+          },
+          "runtime": {
+            "status": "source-snapshot",
+            "scope": "desktop-source-v1",
+            "sourceSha256": "60dff89125c418fef419a8e190ee4895f0865b6267b7ecb6dc67234cc7cc2a6f",
+            "builtAt": null
+          },
+          "ui": {
+            "ok": true,
+            "schema": 1,
+            "id": "openbot-native-ui-20261021-computer-polish",
+            "uiSourceCommit": "174c733b3fac9a32064c1340d44a1d754a69ec09",
+            "kernelSourceCommit": "4aca08af42442becc86c10e74e07680ca7d08ab9",
+            "installedSourceSha256": "27af15aeba586f3b11a80fdf5c281c65ddf0bdb046ad35bf5c5e1dce067e15e4",
+            "protectedFiles": 96,
+            "inlineStyleBlocks": 1,
+            "protectedSha256": "c26989c148059aab26ac49878bb1b90986beabbc27361bde6b53824d98ab3a9d"
+          },
+          "checks": 11,
+          "screenshots": 19,
+          "hitCounts": {
+            "success": 1,
+            "stop": 0,
+            "bound_success": 1,
+            "bound_stop": 0,
+            "bound_revoke": 0
+          },
+          "durableTerminals": [
+            {
+              "botId": "owned_native_browser",
+              "messageId": "msg_tool_st_mvgxzbvgnqg",
+              "marker": "OWNED_BROWSER_FIXTURE",
+              "staleSaveAccepted": true
+            },
+            {
+              "botId": "bot_2a6f69755495d2141f825289",
+              "messageId": "msg_tool_st_mvgxzl14ocs",
+              "marker": "OWNED_BOUND_BROWSER_FIXTURE",
+              "staleSaveAccepted": true
+            }
+          ],
+          "confirmationVisibleMs": 734,
+          "lateApproval": {
+            "ok": false,
+            "message": "这次授权已经结束"
+          },
+          "exit": {
+            "code": 0,
+            "signal": null
+          },
+          "graceful": true,
+          "processSignalSent": false,
+          "profileRemoved": true,
+          "allEndpointsRemoved": true,
+          "allProcessesExited": true,
+          "proxyCount": 5,
+          "receiptSha256": "56e240ceb41991bb2be5e1dfe1554cccfb65f8b0259080227124f0cec4f39a46"
+        }
+      ]
+    }
+  },
+  "redGreenEvidence": [
+    "browser-choice-state-red.log",
+    "browser-choice-tools-window-red.log",
+    "browser-choice-state-green.log",
+    "node-app-env-red-2.log",
+    "node-app-env-green-2.log"
+  ],
+  "receipts": [
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-upload/accepted-export-manifest-final.json",
+      "sha256": "0573431713caceb075760d46c659f219e8ed807e16648bfa953cceb57a45ac36"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-upload/public-candidate-audit.json",
+      "sha256": "9d2c633c639e4f67af2c33c9cd17619697b4d7094edb4521a9f84e0ed25f0fc5"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-upload/public-copy-verification-final.json",
+      "sha256": "d7c89a888c3aeee8b71ece408311a88686b93f76ca4a96fd8e4fb0fee9e0d304"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-upload/source-public-browser-comparison.final.json",
+      "sha256": "3f6206205c41e8a3edf3c4bc57c89f77df52f8366fbda530c98f51963707fe4f"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-upload/public-metadata-links.json",
+      "sha256": "130f536df8952c7eb06c82576ed857cca5e2db951d9483424ec52b34ef6b7480"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-upload/browser-ui-final/receipt.json",
+      "sha256": "ed789d0090f56d5865f5474e6e7833f80e03ef79ca8b2d83b2a4f4566d666eef"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-upload/public-browser-ui-final/receipt.json",
+      "sha256": "56e240ceb41991bb2be5e1dfe1554cccfb65f8b0259080227124f0cec4f39a46"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-upload/chat-keyboard-final/chat-history-keyboard.json",
+      "sha256": "bc045f3a85d3503717115cd411eeeb2cb6f98a831c26cd90b320b24c5f1045f0"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-upload/visual-acceptance-final.json",
+      "sha256": "ea19653e744a8edcbcf364530ac528e68d803f62e7015d0a59b1686407b57484"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-upload/public-publication-final-check.json",
+      "sha256": "a21ff70fc500ddb8dacedc9d7dab33fd43e3f6d456f028cc30d2e57cf4fca54e"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-upload/github-pr.json",
+      "sha256": "e8efe5ea4a93b554c36db18ae05b0cbd771094db394f8c6c73beb4f112b8a9d2"
+    },
+    {
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-upload/github-checks.log",
+      "sha256": "610047396784752301acf06f769e8485b6baab0f6fb181fb41262a92ae007c45"
+    }
+  ],
+  "runtimeScopes": {
+    "desktop": {
+      "scope": "desktop-source-v1",
+      "inputs": 266,
+      "sha256": "60dff89125c418fef419a8e190ee4895f0865b6267b7ecb6dc67234cc7cc2a6f"
+    },
+    "node": {
+      "scope": "node-source-v1",
+      "inputs": 139,
+      "sha256": "9ce17dbdb55d7f472da9f7ca0939fa445f08789f3f9fcf3a0182044ab4ceb3d1"
+    }
+  },
+  "installation": {
+    "performed": false,
+    "realUserDataOpened": false,
+    "newBinaryBuilt": false,
+    "productionDeployed": false
+  },
+  "limits": [
+    "Actual source Electron UI plus deterministic owned CLI/local page, no live provider/account acceptance.",
+    "Claude/ACP protocol coverage is distinct from a live provider run.",
+    "Mac full system desktop is unconnected; Windows and remote Linux were not newly exercised.",
+    "Existing browser skip and Linux real-flock platform skips remain explicit in their separate logs."
+  ],
+  "evidenceRoot": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-computer-upload",
+  "publication": {
+    "repository": "https://github.com/Harzva/openbot",
+    "branch": "https://github.com/Harzva/openbot/tree/codex/native-browser-preview-0.10.17",
+    "commit": "https://github.com/Harzva/openbot/commit/ce016ba37f608e4f0863b4a5572d575e9a012a79",
+    "pullRequest": "https://github.com/Harzva/openbot/pull/1",
+    "pullRequestState": "OPEN",
+    "publicHeadVerified": "ce016ba37f608e4f0863b4a5572d575e9a012a79",
+    "mainMerged": false,
+    "releaseCreated": false,
+    "remoteCi": [
+      {
+        "__typename": "CheckRun",
+        "completedAt": "2026-10-20T17:24:03Z",
+        "conclusion": "SUCCESS",
+        "detailsUrl": "https://github.com/Harzva/openbot/actions/runs/39465393459/job/118775334985",
+        "name": "core",
+        "startedAt": "2026-10-20T17:21:49Z",
+        "status": "COMPLETED",
+        "workflowName": "Runtime core"
+      }
+    ],
+    "transport": "First direct HTTPS push failed to connect; retry used the existing system HTTP proxy for that Git command only and succeeded. No global proxy or Git configuration changed.",
+    "remoteCiPassed": true,
+    "currentPublicMain": "4ebf09f50636d0d34f36c79b39b9bc641f985195"
+  },
+  "visual": {
+    "schema": 1,
+    "kind": "independent-visual-acceptance",
+    "accepted": true,
+    "reviewer": "computer_capabilities",
+    "reviewedAt": "2026-10-20T17:18:05.855Z",
+    "sourceSha256": "60dff89125c418fef419a8e190ee4895f0865b6267b7ecb6dc67234cc7cc2a6f",
+    "sourceFiles": 266,
+    "version": "0.10.17",
+    "uiBaseline": {
+      "id": "openbot-native-ui-20261021-computer-polish",
+      "protectedFiles": 96,
+      "inlineStyleBlocks": 1,
+      "protectedSha256": "c26989c148059aab26ac49878bb1b90986beabbc27361bde6b53824d98ab3a9d"
+    },
+    "method": "Every PNG in the final groups below was individually opened with view_image and visually inspected. Receipt JSON was also read; it did not substitute for pixel review.",
+    "finalReviewedCount": 24,
+    "groups": [
+      {
+        "directory": "public-browser-ui-final",
+        "receipt": "public-browser-ui-final/receipt.json",
+        "accepted": true,
+        "receiptChecks": 11,
+        "screenshots": [
+          {
+            "path": "public-browser-ui-final/01-capabilities-dark.png",
+            "sha256": "213a9adbba79ba078b74fa1c054c7abb3923ad54427e3334a4f311a078851252",
+            "visualAccepted": true
+          },
+          {
+            "path": "public-browser-ui-final/02-capabilities-light.png",
+            "sha256": "fa354f44b568c7432f678720dda1ec49527c61c7282978e01b80f3dbd2e53813",
+            "visualAccepted": true
+          },
+          {
+            "path": "public-browser-ui-final/03-capabilities-980.png",
+            "sha256": "c228c809eca9b53c1098f2ea34813c4f30490fbc7e26c3d7b01a357a95e86378",
+            "visualAccepted": true
+          },
+          {
+            "path": "public-browser-ui-final/04-browser-click-awaiting-approval.png",
+            "sha256": "77a9f5b7c5c75236197a08706dbd538a76bda1a6db915a22422b7e3e79fdb089",
+            "visualAccepted": true
+          },
+          {
+            "path": "public-browser-ui-final/05-browser-result-and-audit.png",
+            "sha256": "58373434a7cacbe6f5a92f46546fb4aa3e15233a03e32dee8d02b131606ee57c",
+            "visualAccepted": true
+          },
+          {
+            "path": "public-browser-ui-final/06-stop-before-input.png",
+            "sha256": "7a0e5edfff5d0356596e6e2925a98147150f75a36fee36a535c87885920a4694",
+            "visualAccepted": true
+          },
+          {
+            "path": "public-browser-ui-final/07-tools-disabled.png",
+            "sha256": "2c7be099a091573acd57089ddd77f7fa5ab26cc61daf2f9569894773f00d1195",
+            "visualAccepted": true
+          },
+          {
+            "path": "public-browser-ui-final/08-ordinary-chat-without-browser-tools.png",
+            "sha256": "071c2e3c94f0d35f5975e841a74a4ac57c3ac6046858e6b71de5271db6008f53",
+            "visualAccepted": true
+          },
+          {
+            "path": "public-browser-ui-final/09-trusted-workspace-model-and-quota.png",
+            "sha256": "74ba02e1af78395e6aadd059623c7119c20a845edb5567f2fb095b2e23659650",
+            "visualAccepted": true
+          },
+          {
+            "path": "public-browser-ui-final/09a-trusted-workspace-model-high.png",
+            "sha256": "a628027c205ac108265e5a058781475f0bfadd32c168ba83e312b27398d6a088",
+            "visualAccepted": true
+          },
+          {
+            "path": "public-browser-ui-final/10-bound-per-turn-capabilities-light.png",
+            "sha256": "c7e4bb8fbddf88057b389b617083c72f611f0bcc3c903392dfc10327040b2214",
+            "visualAccepted": true
+          },
+          {
+            "path": "public-browser-ui-final/11-bound-per-turn-980-dark.png",
+            "sha256": "a50f5fd6aa501d39b575e962880d192f99fe5bc8cef804b0d5fae701c3c3b994",
+            "visualAccepted": true
+          },
+          {
+            "path": "public-browser-ui-final/12-bound-ordinary-chat-no-mcp.png",
+            "sha256": "2267fc79ba811fc273a4004531b6747f429b7c9ab2c1ad898f228e39ea6b9c78",
+            "visualAccepted": true
+          },
+          {
+            "path": "public-browser-ui-final/13-bound-click-awaiting-approval.png",
+            "sha256": "664c6692bc4f743cac4a85fb472851e0a542249a3ed8054378a7f3091aa8c03f",
+            "visualAccepted": true
+          },
+          {
+            "path": "public-browser-ui-final/14-bound-real-result-and-budget.png",
+            "sha256": "802435dae350dbabc9b087d724df48180f3725c72fa935feb1c37a3ee636e436",
+            "visualAccepted": true
+          },
+          {
+            "path": "public-browser-ui-final/15-bound-stop-before-input.png",
+            "sha256": "b1d841f2e854917b23cd4d79eb92451631bd37a6138d79fe1db9e5a99f87f59f",
+            "visualAccepted": true
+          },
+          {
+            "path": "public-browser-ui-final/16-bound-quota-rejected-before-cli.png",
+            "sha256": "fda9098859816ab59410cab1b2c73ec93d5883393741c955ad9613ea14fb38e6",
+            "visualAccepted": true
+          },
+          {
+            "path": "public-browser-ui-final/17-bound-revocation-awaiting-input.png",
+            "sha256": "d2acbdd3d9796fe696cfa7531d7e9f0e16b62b05134a0ccca37d42a2f0a5f5ef",
+            "visualAccepted": true
+          },
+          {
+            "path": "public-browser-ui-final/18-bound-revoked-no-late-input.png",
+            "sha256": "13bfb31d63ff7e7d3bc2bab133ed1fa1cf7ca1c03cf9cb1428485b63a492ec6d",
+            "visualAccepted": true
+          }
+        ]
+      },
+      {
+        "directory": "chat-keyboard-final",
+        "receipt": "chat-keyboard-final/chat-history-keyboard.json",
+        "accepted": true,
+        "receiptChecks": 10,
+        "screenshots": [
+          {
+            "path": "chat-keyboard-final/dark-keyboard-preview.png",
+            "sha256": "0ebc3ed3d20134ebddc2d6a24b198fc59ae0e4556e0b9ae3896df65659d1f9a4",
+            "visualAccepted": true
+          },
+          {
+            "path": "chat-keyboard-final/dark-reading.png",
+            "sha256": "706eb98b01cfa0c0c6cd01588f0c980575f1f5d030e3c38a2825aa18e1df63de",
+            "visualAccepted": true
+          },
+          {
+            "path": "chat-keyboard-final/dark-directory.png",
+            "sha256": "893c8397642ce68fcd00d5bd4ce333d37425bd7c9f3514bf01f3405f5fb6f634",
+            "visualAccepted": true
+          },
+          {
+            "path": "chat-keyboard-final/light-right-980-preview.png",
+            "sha256": "33a4006b03e974523d7bcdc0b6644e03fa411be3afc35ff70c214ae1a258e892",
+            "visualAccepted": true
+          },
+          {
+            "path": "chat-keyboard-final/light-980-back-at-latest.png",
+            "sha256": "85927b1a8eb7bf3da55924cccba37df001c1bf16aaafe34be6e4c51a2d2600bb",
+            "visualAccepted": true
+          }
+        ]
+      }
+    ],
+    "observations": [
+      "The inspector and composer both identify browser selection as applying to the next message; the inspector visibly states that selection clears after sending.",
+      "Bound Codex keeps durable tools off and displays per-turn approval. Capability details fit in dark, light and 980px views.",
+      "Personal and bound final replies are fully visible without duplication; the approval card and stop controls are unobscured.",
+      "The model/high reasoning settings and quota are visible. Quota rejection stays visible in the conversation. After Bot deletion the former approval card is gone.",
+      "Keyboard rail and directory focus are visible. In the 980px light view the preview fits and Back to latest occupies its reserved area below the message viewport; at the latest message the button disappears and input focus is visible."
+    ],
+    "requiredFixes": [],
+    "receiptEvidence": {
+      "browserChecksPassed": true,
+      "keyboardChecks": 10,
+      "browserExit": {
+        "code": 0,
+        "signal": null
+      },
+      "keyboardExit": {
+        "code": 0,
+        "signal": null
+      },
+      "browserRendererErrors": 0,
+      "keyboardRendererErrors": 0,
+      "browserExternalRequests": 0,
+      "keyboardExternalRequests": 0,
+      "runtimeBuildStatus": "source-snapshot",
+      "packaged": false
+    },
+    "preFinal": {
+      "sourceSha256": "c722f471f87432bf5854b4840e2dc2d0f913924e4d6b896b8dd81bd2eba899cd",
+      "reviewedCount": 47,
+      "status": "pre-final",
+      "includedInFinalCount": false,
+      "groups": [
+        {
+          "directory": "browser-ui",
+          "count": 19
+        },
+        {
+          "directory": "chat-keyboard",
+          "count": 5
+        },
+        {
+          "directory": "chat-layout",
+          "count": 3,
+          "screenshots": [
+            "00-quiet-conversation.png",
+            "00-quiet-dark.png",
+            "04-compact-window.png"
+          ]
+        },
+        {
+          "directory": "chat-motion",
+          "count": 1,
+          "screenshots": [
+            "reduced-motion-keyboard-dark.png"
+          ]
+        },
+        {
+          "directory": "public-browser-ui",
+          "count": 19
+        }
+      ]
+    },
+    "limitations": [
+      "This is source-snapshot visual acceptance, not acceptance of a newly packaged or installed App.",
+      "Browser tests use an owned local page and deterministic Codex-shaped CLI; no real provider, model or account was exercised.",
+      "No new remote Linux desktop machine acceptance is claimed.",
+      "Capability-query failure gating is covered by the earlier real-function VM regression; these screenshot suites have no dedicated failure-gating screenshot.",
+      "The internal browser-ui-final 19 PNGs were not reopened in this final review; public-browser-ui-final provides the complete corresponding final suite.",
+      "Earlier layout and motion pixel samples are pre-final only. No full final layout or motion visual review is claimed."
+    ]
+  }
+}

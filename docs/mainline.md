@@ -1,5 +1,13 @@
 # 原生 UI 与内核统一主线
 
+## 电脑桥优化已上传 GitHub（0.10.17 源码，2026-10-21）
+
+本树已窄合 `native-interaction-polish/bcd1c3a` 的两项聊天JS/CSS优化，保留其余94项保护资源与inline，另修复能力查询失败后忙闲同步重新启用浏览器按钮的问题；明确下一条消息发送后取消选择。原生UI96/1inline、保护 `c26989c148059aab26ac49878bb1b90986beabbc27361bde6b53824d98ab3a9d`。同时窄合现有公开 Node 应用授权，恢复 Docker passphrase/clientId/显式集成flag，保留原锁和全部浏览器边界。
+
+最终源冻结 `6a7f979e83756b8823249b162bb49bb46f3eec7f`；desktop **60dff89125c418fef419a8e190ee4895f0865b6267b7ecb6dc67234cc7cc2a6f /266**，node **9ce17dbdb55d7f472da9f7ca0939fa445f08789f3f9fcf3a0182044ab4ceb3d1 /139**。公开候选两scope同摘要，5个Linux sidecar文件另列。完整公开npm（核心986及全部附加、授权/部署162）、电脑专项101、guard43通过；最终源/公开浏览器各11组19图，键盘10项5图，真实正常退出/清理，最终24图独立复核。布局16、动效22与相关65项保留明确范围，不跨组相加。
+
+已上传用户仓库 [Harzva/openbot](https://github.com/Harzva/openbot)，分支 `codex/native-browser-preview-0.10.17`，单个公开提交 **ce016ba37f608e4f0863b4a5572d575e9a012a79**、父为公开main/4ebf09f，不携带360条内部历史。审阅入口 [PR #1](https://github.com/Harzva/openbot/pull/1)；未合并main，网站/工作流/公开历史保留。本轮只交付源码，没有0.10.17新App/DMG/安装、真实模型或生产部署；0.10.16包是下方历史范围。Github CI和最终回执见[上传验收](computer-upload-verification.json)，E=`work/native-mainline-evidence/20261021-computer-upload`。
+
 ## 电脑桥与原生交付已合流（0.10.16，2026-10-21）
 
 本树 `native-computer-tools / codex/computer-tools-native` 已从固定 `native-practical-closeout/befd1bd4` 按文件合入最新原生交付 UI 与云端 Linux 桌面 `4aca08af`。不再是下方第一阶段独立候选。保留双语、主题、草稿和应用卡片，新增绑定 Codex/Claude 的逐轮浏览器工具；未修改另一收尾树或当前并行聊天细节优化树。
