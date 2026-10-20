@@ -1549,6 +1549,11 @@ function setHiddenBotMembership(botId, hidden){
   if (hidden) ids.push(botId);
   state.hiddenBotIds = normalizeHiddenBotIds(ids);
 }
+function snapshotHiddenBotIds(ids, botId, hidden, source){
+  var next = (Array.isArray(ids) ? ids : []).filter(function(id){ return id !== botId; });
+  if (hidden) next.push(botId);
+  return normalizeHiddenBotIds(next, source);
+}
 function toggleBotHidden(botId){
   var bot = botById(botId);
   if (!bot) return Promise.resolve(false);
@@ -1559,7 +1564,7 @@ function toggleBotHidden(botId){
   }
   var beforeHidden = isBotHidden(bot.id);
   var hiding = !beforeHidden;
-  hiddenChange = {botId:bot.id, beforeHidden:beforeHidden, intendedHidden:hiding};
+  hiddenChange = {botId:bot.id, beforeHidden:beforeHidden, intendedHidden:hiding, committed:false};
   setHiddenBotMembership(bot.id, hiding);
   renderSidebar();
   renderHeader();
@@ -1571,7 +1576,8 @@ function toggleBotHidden(botId){
     toast('当前演示不会持久化，隐藏设置未保存');
     return Promise.resolve(false);
   }
-  return flush().then(function(result){
+  var operation = hiddenChange;
+  return flush(operation).then(function(result){
     if (result && result.ok === false) throw new Error(result.message || result.error || '无法写入设置');
     toast(isBotHidden(bot.id) ? '已移入隐藏空间' : '已移回机器人列表');
     hiddenChange = null;
@@ -2253,7 +2259,7 @@ function save(){
   return Promise.resolve({ ok:true, queued:true });
 }
 
-function persistSnapshot(snap){
+function persistSnapshot(snap, hiddenOperation){
   if (!bridge || !bridge.saveState) return Promise.resolve({ ok:true, skipped:true });
   // 实际写入串行化，避免旧的 debounce 写入覆盖刚保存的 profile / tools 状态。
   saveChain = saveChain.catch(function(){}).then(function(){
@@ -2261,20 +2267,31 @@ function persistSnapshot(snap){
     // display preference at write time; keep the rest of that snapshot intact.
     var writeSnap = snap;
     if (snap && Object.prototype.hasOwnProperty.call(snap, 'hiddenBotIds')){
-      writeSnap = Object.assign({}, snap, {
-        hiddenBotIds: normalizeHiddenBotIds(state.hiddenBotIds, snap)
-      });
+      var hiddenIds = normalizeHiddenBotIds(state.hiddenBotIds, snap);
+      var pending = hiddenChange;
+      if (hiddenOperation && !hiddenOperation.committed){
+        // Only the hide operation's own write may carry its optimistic target.
+        hiddenIds = snapshotHiddenBotIds(hiddenIds, hiddenOperation.botId, hiddenOperation.intendedHidden, snap);
+      } else if (pending && !pending.committed){
+        // Older/unrelated queued writes must keep the confirmed membership
+        // until the pending hide write has actually committed.
+        hiddenIds = snapshotHiddenBotIds(hiddenIds, pending.botId, pending.beforeHidden, snap);
+      }
+      writeSnap = Object.assign({}, snap, { hiddenBotIds: hiddenIds });
     }
-    return Promise.resolve(bridge.saveState(writeSnap));
+    return Promise.resolve(bridge.saveState(writeSnap)).then(function(result){
+      if (hiddenOperation && !(result && result.ok === false)) hiddenOperation.committed = true;
+      return result;
+    });
   });
   return saveChain;
 }
 
-function flush(){
+function flush(hiddenOperation){
   if (!bridge || !bridge.saveState) return Promise.resolve({ ok:true, skipped:true });
   clearTimeout(saveTimer);
   saveTimer = 0;
-  return persistSnapshot(snapshot());
+  return persistSnapshot(snapshot(), hiddenOperation);
 }
 
 /* Names are presentation only: the stable Bot ID owns conversations and work. */
