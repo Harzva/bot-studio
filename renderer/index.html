@@ -808,9 +808,10 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
       <div class="name">OpenBot</div>
     <div class="tag" id="app-ver">v0.9.2</div>
     </div>
-    <div class="side-section-head"><div class="side-label">机器人</div><button class="new-bot-btn" id="btn-new-bot" aria-label="新建机器人" title="新建机器人">新建机器人</button></div>
+    <div class="side-section-head"><div class="side-label" id="bot-list-label">机器人</div><button class="new-bot-btn" id="btn-new-bot" aria-label="新建机器人" title="新建机器人">新建机器人</button></div>
     <div id="bot-list"></div>
     <div class="side-navigation" aria-label="应用操作">
+      <button class="side-action" id="btn-hidden-bots" type="button" aria-pressed="false" hidden>隐藏空间</button>
       <button class="side-action" id="btn-cloud">连接云端</button>
       <button class="side-action" id="btn-agents">智能体工作空间</button>
       <button class="side-action" id="btn-settings">设置</button>
@@ -1261,13 +1262,18 @@ function modelContextOptions(bot){
 var bridge = window.grokbot || null;
 if (bridge) document.getElementById('browser-demo-note').hidden = true;
 
-var state = { agentWorkspaceRevision:0, bots:[], activeId:null, primaryBotId:null, orgPreviousActiveId:null, configOpen:false, orgMinimal:false, botMode:'all', activeSpaceId:'', showProgress:true, showToolDetails:false, showBotInteractions:true, chatHistorySide:'left', companionMode:'natural', modalColor:COLORS[0], modalAvatar:'orbit', view:'chat', boardLayout:'grid', boardDrafts:{}, shared:{files:[],skills:[]} };
+var state = { agentWorkspaceRevision:0, bots:[], activeId:null, primaryBotId:null, hiddenBotIds:[], orgPreviousActiveId:null, configOpen:false, orgMinimal:false, botMode:'all', activeSpaceId:'', showProgress:true, showToolDetails:false, showBotInteractions:true, chatHistorySide:'left', companionMode:'natural', modalColor:COLORS[0], modalAvatar:'orbit', view:'chat', boardLayout:'grid', boardDrafts:{}, shared:{files:[],skills:[]} };
 var orgWorkspaceSnapshot = { revision:0, organizationRevision:0, primaryBotId:null, bots:[], spaces:[], organization:{primaryBotId:null,botIds:[],spaces:[]} };
 // A persisted space Bot cannot be validated until the explicit organization
 // snapshot arrives. Keep that candidate out of the global chat while the
 // inline surface loads, then accept it only if the snapshot still includes it.
 var pendingSpaceBotId = null;
 var moreMenuOpen = false;
+// Hidden-space is a sidebar presentation preference. It never changes the
+// scope projection or the active conversation, so a Bot can remain open even
+// after its row is tucked away.
+var botListView = 'visible';
+var hiddenChange = null;
 // A space snapshot may arrive after the picker was closed or the mode was
 // changed. Keep that late reply from reopening a stale menu or stealing focus.
 var spaceModePickerEpoch = 0;
@@ -1514,6 +1520,83 @@ function botById(id){
   for (var i=0;i<state.bots.length;i++){ if (state.bots[i].id===id) return state.bots[i]; }
   return null;
 }
+function normalizeHiddenBotIds(value, source){
+  var candidate = Array.isArray(value) ? value : [];
+  source = source || state;
+  var input = Object.assign({}, source, {hiddenBotIds:candidate});
+  if (window.OpenBotScope && typeof window.OpenBotScope.normalizeHiddenBotIds === 'function'){
+    try {
+      var normalized = window.OpenBotScope.normalizeHiddenBotIds(input);
+      if (Array.isArray(normalized)) return normalized.map(String);
+    } catch (e) {}
+  }
+  var allowed = Object.create(null), primary = source.primaryBotId, result = [];
+  (Array.isArray(source.bots) ? source.bots : []).forEach(function(bot){ if (bot && bot.id) allowed[String(bot.id)] = true; });
+  candidate.forEach(function(id){
+    id = String(id || '');
+    if (!id || !allowed[id] || id === primary || result.indexOf(id) >= 0) return;
+    result.push(id);
+  });
+  return result;
+}
+function isBotHidden(id){
+  var ids = normalizeHiddenBotIds(state.hiddenBotIds);
+  state.hiddenBotIds = ids;
+  return ids.indexOf(String(id || '')) >= 0;
+}
+function setHiddenBotMembership(botId, hidden){
+  var ids = normalizeHiddenBotIds(state.hiddenBotIds).filter(function(id){ return id !== botId; });
+  if (hidden) ids.push(botId);
+  state.hiddenBotIds = normalizeHiddenBotIds(ids);
+}
+function toggleBotHidden(botId){
+  var bot = botById(botId);
+  if (!bot) return Promise.resolve(false);
+  if (hiddenChange) return Promise.resolve(false);
+  if (bot.id === state.primaryBotId){
+    toast('主 Bot 始终显示在机器人列表中');
+    return Promise.resolve(false);
+  }
+  var beforeHidden = isBotHidden(bot.id);
+  var hiding = !beforeHidden;
+  hiddenChange = {botId:bot.id, beforeHidden:beforeHidden, intendedHidden:hiding};
+  setHiddenBotMembership(bot.id, hiding);
+  renderSidebar();
+  renderHeader();
+  if (!bridge || !bridge.saveState){
+    setHiddenBotMembership(bot.id, beforeHidden);
+    hiddenChange = null;
+    renderSidebar();
+    renderHeader();
+    toast('当前演示不会持久化，隐藏设置未保存');
+    return Promise.resolve(false);
+  }
+  return flush().then(function(result){
+    if (result && result.ok === false) throw new Error(result.message || result.error || '无法写入设置');
+    toast(isBotHidden(bot.id) ? '已移入隐藏空间' : '已移回机器人列表');
+    hiddenChange = null;
+    renderSidebar();
+    renderHeader();
+    return true;
+  }).catch(function(error){
+    setHiddenBotMembership(bot.id, beforeHidden);
+    hiddenChange = null;
+    renderSidebar();
+    renderHeader();
+    toast('隐藏设置保存失败：'+String((error && error.message) || error || '未知错误').slice(0,120));
+    return false;
+  });
+}
+function setBotListView(view){
+  if (state.botMode === 'jarvis') return;
+  var next = view === 'hidden' ? 'hidden' : 'visible';
+  if (botListView === next){
+    renderSidebar();
+    return;
+  }
+  botListView = next;
+  renderSidebar();
+}
 function organizationSnapshot(){
   var cached = orgWorkspaceSnapshot && typeof orgWorkspaceSnapshot === 'object' ? orgWorkspaceSnapshot : null;
   if (cached && Array.isArray(cached.spaces)) return cached.organization || cached;
@@ -1548,6 +1631,7 @@ function setBotMode(mode, options){
   options = options || {};
   var next = ['all','jarvis','space'].indexOf(mode) >= 0 ? mode : 'all';
   var previous = state.botMode;
+  if (next === 'jarvis' || previous === 'jarvis') botListView = 'visible';
   var selectingSpace = next === 'space' && options.spaceId !== undefined;
   if (next !== previous || selectingSpace) clearToast();
   syncModeFields();
@@ -2094,6 +2178,7 @@ function applySnapshot(d){
   state.agentWorkspaceRevision = Number.isSafeInteger(d.agentWorkspaceRevision) && d.agentWorkspaceRevision >= 0 ? d.agentWorkspaceRevision : 0;
   state.primaryBotId = d.primaryBotId || state.primaryBotId || null;
   if (!state.primaryBotId || !botById(state.primaryBotId)) state.primaryBotId = state.bots[0] ? state.bots[0].id : null;
+  state.hiddenBotIds = normalizeHiddenBotIds(d.hiddenBotIds);
   if (typeof d.orgMinimal === 'boolean') state.orgMinimal = d.orgMinimal;
   state.botMode = ['all','jarvis','space'].indexOf(d.botMode) >= 0 ? d.botMode : (state.orgMinimal === true ? 'jarvis' : 'all');
   state.orgMinimal = state.botMode === 'jarvis';
@@ -2152,7 +2237,8 @@ function ensureData(){
 
 function snapshot(){
   syncModeFields();
-  return { version:7, agentWorkspaceRevision:state.agentWorkspaceRevision, bots:state.bots, activeId:state.activeId, primaryBotId:state.primaryBotId, orgPreviousActiveId:state.orgPreviousActiveId, orgMinimal:state.orgMinimal, botMode:state.botMode, activeSpaceId:state.activeSpaceId, showProgress:state.showProgress, showToolDetails:state.showToolDetails, showBotInteractions:state.showBotInteractions, chatHistorySide:state.chatHistorySide, companionMode:state.companionMode, configOpen:state.configOpen, view:state.view, boardLayout:state.boardLayout, boardDrafts:state.boardDrafts, boardCanvas:state.boardCanvas, shared:state.shared };
+  state.hiddenBotIds = normalizeHiddenBotIds(state.hiddenBotIds);
+  return { version:7, agentWorkspaceRevision:state.agentWorkspaceRevision, bots:state.bots, activeId:state.activeId, primaryBotId:state.primaryBotId, hiddenBotIds:state.hiddenBotIds, orgPreviousActiveId:state.orgPreviousActiveId, orgMinimal:state.orgMinimal, botMode:state.botMode, activeSpaceId:state.activeSpaceId, showProgress:state.showProgress, showToolDetails:state.showToolDetails, showBotInteractions:state.showBotInteractions, chatHistorySide:state.chatHistorySide, companionMode:state.companionMode, configOpen:state.configOpen, view:state.view, boardLayout:state.boardLayout, boardDrafts:state.boardDrafts, boardCanvas:state.boardCanvas, shared:state.shared };
 }
 
 function save(){
@@ -2171,7 +2257,15 @@ function persistSnapshot(snap){
   if (!bridge || !bridge.saveState) return Promise.resolve({ ok:true, skipped:true });
   // 实际写入串行化，避免旧的 debounce 写入覆盖刚保存的 profile / tools 状态。
   saveChain = saveChain.catch(function(){}).then(function(){
-    return Promise.resolve(bridge.saveState(snap));
+    // A queued render can predate a hidden-space rollback. Refresh only this
+    // display preference at write time; keep the rest of that snapshot intact.
+    var writeSnap = snap;
+    if (snap && Object.prototype.hasOwnProperty.call(snap, 'hiddenBotIds')){
+      writeSnap = Object.assign({}, snap, {
+        hiddenBotIds: normalizeHiddenBotIds(state.hiddenBotIds, snap)
+      });
+    }
+    return Promise.resolve(bridge.saveState(writeSnap));
   });
   return saveChain;
 }
@@ -2327,18 +2421,35 @@ function refreshBotInteractions(snapshot){
 function renderSidebar(){
   // Background task updates must not interrupt an in-progress name/IME edit.
   if (botNameEdit && $('#bot-list').contains(botNameEdit.input)) return;
+  var projection = botScopeProjection();
+  if (projection.mode === 'jarvis') botListView = 'visible';
+  var listView = projection.mode === 'jarvis' ? 'visible' : (botListView === 'hidden' ? 'hidden' : 'visible');
+  var hiddenIds = normalizeHiddenBotIds(state.hiddenBotIds);
+  state.hiddenBotIds = hiddenIds;
   var bots = state.bots.slice().sort(function(a,b){
     if (a.id === state.primaryBotId) return -1;
     if (b.id === state.primaryBotId) return 1;
     return 0;
   });
-  var projection = botScopeProjection();
   var visibleIds = projection.visibleBotIds || [];
   if (projection.mode === 'space') bots = bots.filter(function(bot){ return visibleIds.indexOf(bot.id) >= 0; });
+  var scopedBotCount = bots.length;
+  var hiddenCount = bots.filter(function(bot){ return hiddenIds.indexOf(bot.id) >= 0; }).length;
   var hiddenWorkers = 0;
   if (projection.mode === 'jarvis' && state.bots.length){
     hiddenWorkers = bots.filter(function(b){ return b.id !== state.primaryBotId; }).length;
     bots = bots.filter(function(b){ return b.id === state.primaryBotId; });
+  } else if (listView === 'hidden') {
+    bots = bots.filter(function(bot){ return hiddenIds.indexOf(bot.id) >= 0; });
+  } else {
+    bots = bots.filter(function(bot){ return hiddenIds.indexOf(bot.id) < 0; });
+  }
+  document.body.dataset.botListView = listView;
+  var listLabel = $('#bot-list-label');
+  if (listLabel){
+    var context = projection.mode === 'space' ? ' · '+spaceLabel() : '';
+    listLabel.textContent = (listView === 'hidden' ? '隐藏空间' : '机器人') + context;
+    listLabel.title = listLabel.textContent;
   }
   var html = bots.map(function(b){
     var cls = b.id===state.activeId ? 'bot-item active' : 'bot-item';
@@ -2360,7 +2471,15 @@ function renderSidebar(){
       + '</div>';
   }).join('');
   if (projection.mode === 'space' && !bots.length){
-    html = '<div class="space-sidebar-empty"><strong>当前空间暂无成员</strong><span>空间模式只显示实际成员，选择另一个空间或返回全部 Bot。</span><button type="button" class="side-action" data-open-space-mode>选择空间</button></div>';
+    if (!scopedBotCount){
+      html = '<div class="space-sidebar-empty"><strong>当前空间暂无成员</strong><span>空间模式只显示实际成员，选择另一个空间或返回全部 Bot。</span><button type="button" class="side-action" data-open-space-mode>选择空间</button></div>';
+    } else if (listView === 'hidden') {
+      html = '<div class="space-sidebar-empty"><strong>隐藏空间为空</strong><span>当前空间没有已隐藏的 Bot。</span></div>';
+    } else {
+      html = '<div class="space-sidebar-empty"><strong>当前空间的 Bot 均已隐藏</strong><span>这些 Bot 仍保留身份、记忆和任务，可从下方隐藏空间查看。</span></div>';
+    }
+  } else if (listView === 'hidden' && !bots.length){
+    html = '<div class="space-sidebar-empty"><strong>隐藏空间为空</strong><span>移入隐藏空间的 Bot 会在这里保留。</span></div>';
   } else if (projection.mode === 'jarvis' && state.bots.length){
     var workerText = hiddenWorkers ? hiddenWorkers + ' 位伙伴' : '查看工作区';
     html += '<div class="jarvis-sidebar-note">'
@@ -2369,6 +2488,16 @@ function renderSidebar(){
   }
   var list = $('#bot-list');
   list.innerHTML = html;
+  var hiddenToggle = $('#btn-hidden-bots');
+  if (hiddenToggle){
+    var showHiddenToggle = projection.mode !== 'jarvis' && (hiddenCount > 0 || listView === 'hidden');
+    hiddenToggle.hidden = !showHiddenToggle;
+    hiddenToggle.classList.toggle('hidden', !showHiddenToggle);
+    hiddenToggle.textContent = listView === 'hidden' ? '返回机器人列表' : '隐藏空间 · '+hiddenCount;
+    hiddenToggle.setAttribute('aria-pressed', listView === 'hidden' ? 'true' : 'false');
+    hiddenToggle.setAttribute('aria-label', listView === 'hidden' ? '返回机器人列表' : '打开隐藏空间，'+hiddenCount+' 个 Bot');
+    hiddenToggle.title = listView === 'hidden' ? '返回默认机器人列表' : '查看已隐藏的 '+hiddenCount+' 个 Bot';
+  }
   Array.prototype.forEach.call(list.querySelectorAll('.bot-item'), function(el){
     el.querySelector('.bot-select').addEventListener('click', function(){
       selectVisibleBot(el.dataset.id);
@@ -2534,6 +2663,12 @@ function renderHeader(){
     ? '<button class="space-mode-badge" id="space-mode-trigger" aria-haspopup="menu" aria-expanded="false" title="选择空间">空间模式 · '+esc(spaceLabel())+'</button>'
     : '';
   var spaceModeMenu = '<div class="space-mode-menu hidden" id="space-mode-menu" role="menu" aria-label="选择空间">'+spaceModeOptionsHtml()+'</div>';
+  var botIsPrimary = b.id === state.primaryBotId;
+  var botIsHidden = isBotHidden(b.id);
+  var hideBotBusy = !!hiddenChange;
+  var hideBotLabel = hideBotBusy ? '正在保存…' : (botIsPrimary ? '主 Bot 始终显示' : (botIsHidden ? '移回机器人列表' : '移入隐藏空间'));
+  var hideBotTitle = hideBotBusy ? '正在保存隐藏设置' : (botIsPrimary ? '主 Bot 始终显示在机器人列表中' : (botIsHidden ? '将此 Bot 移回默认机器人列表' : '将此 Bot 收起到隐藏空间'));
+  var hideBotDisabled = botIsPrimary || hideBotBusy ? ' disabled aria-disabled="true"' : '';
   var jarvisGlobalActions = state.botMode === 'jarvis'
     ? '<button class="more-item" id="menu-cloud" role="menuitem" title="连接自己的云端节点">连接云端</button>'
       + '<button class="more-item" id="menu-agents" role="menuitem" title="智能体工作空间">智能体工作空间</button>'
@@ -2555,6 +2690,7 @@ function renderHeader(){
     + (state.botMode === 'space' ? '<div class="more-note" role="note">空间模式只显示当前空间的会话与状态</div>' : '<button class="more-item" id="btn-task" role="menuitem" title="把重活交给本机执行层">派单</button>')
     + '<button class="more-item" id="btn-jarvis-toggle" role="menuitemradio" aria-checked="'+(state.botMode==='jarvis')+'" title="'+(state.botMode==='jarvis'?'退出贾维斯模式，恢复上一次 Bot':'只展示主 bot；执行 Bot 在后台运行')+'">'+(state.botMode==='jarvis'?'退出贾维斯模式':'贾维斯模式')+'</button>'
     + '<button class="more-item" id="btn-space-mode" role="menuitemradio" aria-checked="'+(state.botMode==='space')+'" title="只展示所选空间的实际成员">空间模式</button>'
+    + '<button class="more-item" id="menu-hide-bot" role="menuitem"'+hideBotDisabled+' title="'+esc(hideBotTitle)+'">'+esc(hideBotLabel)+'</button>'
     + (state.botMode === 'space' ? '' : '<button class="more-item" id="btn-ctx" role="menuitem">上下文</button>')
     + '<button class="more-item" id="btn-org-chart" role="menuitem">组织架构</button>'
     + '<button class="more-item" id="btn-bot-dashboard" role="menuitem">数据面板</button>'
@@ -2659,6 +2795,11 @@ function renderHeader(){
   });
   var taskButton=$('#btn-task');
   if (taskButton) taskButton.addEventListener('click', openTaskModal);
+  var hideBotMenu=$('#menu-hide-bot');
+  if (hideBotMenu) hideBotMenu.addEventListener('click', function(){
+    setMoreMenu(false, false);
+    toggleBotHidden(b.id);
+  });
   $('#btn-jarvis-toggle').addEventListener('click', function(){
     var enabled = state.botMode !== 'jarvis';
     setBotMode(enabled ? 'jarvis' : 'all');
@@ -5911,7 +6052,7 @@ function renderAll(){
   // reopen a menu the user has already left.
   if (spaceModePickerOpenIntent) closeSpaceModeMenu();
   syncModeFields();
-  if (state.botMode === 'jarvis') normalizeJarvisView();
+  if (state.botMode === 'jarvis') { botListView = 'visible'; normalizeJarvisView(); }
   if (state.botMode === 'space') state.view='chat';
   var projection = botScopeProjection();
   if (state.botMode === 'space') state.activeId = projection.activeBotId || null;
@@ -6262,10 +6403,19 @@ function applyRemoteState(next){
   var previousActiveSpaceId = state.activeSpaceId;
   var previousHistorySide = state.chatHistorySide;
   var previousShowBotInteractions = state.showBotInteractions;
+  var previousHiddenBotIds = state.hiddenBotIds;
   var previousDrafts = state.boardDrafts;
   var previousLayout = state.boardLayout;
   var previousCanvas = state.boardCanvas;
+  var pendingHiddenChange = hiddenChange;
   applySnapshot(next);
+  if (!Object.prototype.hasOwnProperty.call(next, 'hiddenBotIds')) state.hiddenBotIds = normalizeHiddenBotIds(previousHiddenBotIds);
+  if (pendingHiddenChange){
+    // The save is still in flight. Accept the remote snapshot's other Bots
+    // and fields, but keep this Bot's intended membership until the write
+    // resolves, so a notification cannot visually undo the pending action.
+    setHiddenBotMembership(pendingHiddenChange.botId, pendingHiddenChange.intendedHidden);
+  }
   taskSnapshotEpoch += 1;
   taskCache = taskCache.filter(taskViewBelongs);
   // Runtime pushes carry conversations, not authority to overwrite an editor draft.
@@ -6728,6 +6878,15 @@ function init(){
   });
 
   $('#btn-new-bot').addEventListener('click', openModal);
+  $('#btn-hidden-bots').addEventListener('click', function(){
+    var next = botListView === 'hidden' ? 'visible' : 'hidden';
+    setBotListView(next);
+    if (!this.hidden && !this.classList.contains('hidden')) this.focus({preventScroll:true});
+    else {
+      var fallback = $('#bot-list .bot-select') || $('#btn-new-bot');
+      if (fallback) fallback.focus({preventScroll:true});
+    }
+  });
   $('#btn-settings').addEventListener('click', openSettings);
   $('#empty-new').addEventListener('click', openModal);
   $('#org-close').addEventListener('click', closeOrgDrawer);
