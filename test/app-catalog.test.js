@@ -12,10 +12,10 @@ const assets = path.join(root, 'renderer/assets/app-logos');
 const manifest = JSON.parse(fs.readFileSync(path.join(assets, 'manifest.json'), 'utf8'));
 const digest = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 
-test('catalog contains 24 distinct, immutable named services and preserves original channel identities', () => {
-  assert.equal(catalog.entries.length, 24);
-  assert.equal(new Set(catalog.entries.map(item => item.id)).size, 24);
-  assert.equal(new Set(catalog.entries.map(item => item.name)).size, 24);
+test('catalog contains 27 distinct, immutable named services and preserves original channel identities', () => {
+  assert.equal(catalog.entries.length, 27);
+  assert.equal(new Set(catalog.entries.map(item => item.id)).size, 27);
+  assert.equal(new Set(catalog.entries.map(item => item.name)).size, 27);
   assert.deepEqual(catalog.existingIds, ['telegram', 'weixin', 'feishu']);
   assert(Object.isFrozen(catalog));
   assert(Object.isFrozen(catalog.entries));
@@ -64,12 +64,13 @@ test('vendored SVGs have no executable content or external fetches; official PNG
     const bytes = fs.readFileSync(path.join(assets, logo.file));
     assert(bytes.length > 100 && bytes.length < 200000, logo.id + ' asset size');
     if (logo.file.endsWith('.png')) {
-      assert.equal(logo.id, 'feishu');
+      assert(['feishu', 'aliyundrive', 'baidu-netdisk', 'quark-drive'].includes(logo.id));
       assert(bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])));
       assert.equal(bytes.toString('ascii', 12, 16), 'IHDR');
       assert(bytes.readUInt32BE(16) > 0 && bytes.readUInt32BE(16) <= 2048);
       assert(bytes.readUInt32BE(20) > 0 && bytes.readUInt32BE(20) <= 2048);
-      assert.equal(logo.sourceSha256, logo.sha256);
+      if (['feishu', 'aliyundrive'].includes(logo.id)) assert.equal(logo.sourceSha256, logo.sha256);
+      else assert.match(logo.changes, /^Converted the official \d+x\d+ ICO favicon to a local PNG without changing pixels/);
       continue;
     }
     const text = bytes.toString('utf8');
@@ -102,7 +103,7 @@ test('upstream assets are pinned and carry their license texts plus per-logo sou
     if (logo.upstreamVersion.startsWith('simple-icons@')) assert.equal(logo.upstreamVersion, 'simple-icons@16.35.0');
     else if (logo.upstreamVersion.startsWith('pheralb/svgl@')) assert.match(logo.upstreamVersion, /^pheralb\/svgl@[a-f0-9]{40}$/);
     else if (logo.upstreamVersion.startsWith('@ant-design/')) assert.equal(logo.upstreamVersion, '@ant-design/icons-svg@4.6.0');
-    else assert.equal(logo.id, 'feishu');
+    else assert(['feishu', 'aliyundrive', 'baidu-netdisk', 'quark-drive'].includes(logo.id));
   }
   assert.match(notices, /商标权/);
 });
@@ -111,7 +112,8 @@ test('developer links use official HTTPS domains without embedded account creden
   const hosts = new Set(['core.telegram.org', 'developers.weixin.qq.com', 'open.feishu.cn', 'open.dingtalk.com',
     'q.qq.com', 'docs.slack.dev', 'discord.com', 'learn.microsoft.com', 'developers.notion.com', 'docs.obsidian.md',
     'docs.github.com', 'docs.gitlab.com', 'developers.google.com', 'developer.todoist.com', 'www.dropbox.com',
-    'developers.zoom.us', 'linear.app', 'developer.atlassian.com', 'developers.figma.com']);
+    'developers.zoom.us', 'linear.app', 'developer.atlassian.com', 'developers.figma.com',
+    'www.alipan.com', 'pan.baidu.com', 'pan.quark.cn', 'www.quark.cn']);
   for (const item of catalog.entries) {
     const url = new URL(item.guideUrl);
     assert.equal(url.protocol, 'https:');
@@ -129,4 +131,24 @@ test('browser module loads without network, credentials, storage or an Electron 
   assert.equal(browser.OpenBotAppCatalog.mount(null), 0);
   assert.equal(browser.OpenBotAppCatalog.applyExistingLogos(null), 0);
   assert(Object.isFrozen(browser.OpenBotAppCatalog));
+});
+
+
+test('netdisk entries keep web access distinct from unimplemented file authorization and support familiar search names', () => {
+  assert.deepEqual(catalog.entries.filter(item => item.category === '网盘').map(item => item.id),
+    ['google-drive', 'aliyundrive', 'baidu-netdisk', 'quark-drive', 'onedrive', 'dropbox']);
+  const expected = { aliyundrive: 'https://www.alipan.com/', 'baidu-netdisk': 'https://pan.baidu.com/', 'quark-drive': 'https://pan.quark.cn/' };
+  assert.deepEqual(catalog.entries.filter(item => item.webUrl).map(item => item.id), Object.keys(expected));
+  for (const [id, origin] of Object.entries(expected)) {
+    const item = catalog.entries.find(item => item.id === id);
+    assert.equal(item.webUrl, origin);
+    assert.equal(new URL(item.webUrl).origin + '/', origin);
+    assert.equal(item.supportLevel, 'planned');
+    assert.equal(item.status, '待接入');
+    assert.match(item.connectionNote, /暂不能搜索、下载或上传/);
+    assert(!Object.hasOwn(item, 'connected') && !Object.hasOwn(item, 'authorized') && !Object.hasOwn(item, 'oauthUrl'));
+  }
+  assert.match(catalog.entries.find(item => item.id === 'baidu-netdisk').keywords, /百度云/);
+  assert.match(catalog.entries.find(item => item.id === 'aliyundrive').keywords, /阿里云/);
+  assert.equal(catalog.entries.find(item => item.id === 'quark-drive').guideLabel, '查看官方 Skill 指南');
 });

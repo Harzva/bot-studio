@@ -28,6 +28,8 @@ OpenBot 是一个在本机运行的常驻 Bot 应用：**对话交办 → 授权
 
 开发说明见[临时会议室](docs/meetings.md)与[紧凑回复和手机扫码](docs/chat-compact-and-phone-qr.md)。扫码打开手机网页版，APK 自动导入地址仍待 Android 工作线实现；源码验收见[本轮记录](docs/chat-compact-verification.json)。
 
+[网盘应用入口](docs/netdisk-apps.md)新增阿里云盘、百度网盘、夸克网盘的官方网页版与接入指引，和 Google Drive、OneDrive、Dropbox 一起支持“网盘”搜索。当前文件连接器仍待接入，网页登录不等于已向 Bot 授权文件访问。
+
 桌面开发沿用最近安装版对应的原生 UI，近期内核改进在这条主线上整合；不是用独立内核分支的旧界面替换安装版。原生界面资源和内联样式由 `npm run check:ui-baseline` 检查；它不替代实际交互和视觉验收。开发候选、已安装 App 和云端分别验收，同版本号不代表同一构建。
 
 ## 五分钟开始

@@ -1,6 +1,6 @@
 # 自托管账号连接与授权
 
-状态：2026-10-20 研究与产品设计，尚未实现或部署本方案。当前安装仍为已经验收的 0.9.9。本记录不分配新版本、不更改账号权限或保存任何真实账号。
+状态：2026-10-20 研究与产品设计快照，尚未实现或部署本方案。原研究基于 0.9.9；当前源码与安装状态见[主线记录](mainline.md)。本记录不分配新版本、不更改账号权限或保存任何真实账号。
 
 用户方向：用户在自己的 Mac、常开设备或服务器上运行 OpenBot，同时保存自己的应用连接，供经授权的 Bot 使用。先作为现有 Node 的内置模块，复用“应用连接”入口；底层接口可在后续供 MCP、Codex、Claude Code 等客户端使用。
 
@@ -87,3 +87,8 @@
 - [Composio 连接生命周期](https://docs.composio.dev/docs/auth-configuration/connected-accounts)
 - [Composio 凭据托管与部署边界](https://docs.composio.dev/docs/security/token-custody)
 - 本地只读契约：工作区 agent-workspace/docs/integration.md、docs/verification.json、package.json；未读取用户登录目录或执行本地 CLI。
+
+
+## 网盘目录增补（2026-10-20）
+
+0.10.9 开发目录已增加阿里云盘、百度网盘、夸克网盘的官方网页与接入指引，详见[网盘应用入口](netdisk-apps.md)。这不填补上文通用 OAuth、刷新、凭据保管或动作授权缺口。夸克的官方 Skill 是新的可参考路径；本轮不自动下载、安装、执行或代为授权，不能把外部框架拥有 Skill 视为 OpenBot 已完成文件连接器。

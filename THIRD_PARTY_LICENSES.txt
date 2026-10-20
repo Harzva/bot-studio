@@ -339,7 +339,7 @@ Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
 Application connection logos
 ----------------------------
 Locally bundled service marks are used to identify their respective services.
-Simple Icons 16.35.0 glyphs: CC0-1.0; SVGL snapshot f9b726cee1d1f3c697a18c880185e89d9a55bb70: MIT; Ant Design Icons SVG 4.6.0: MIT. Complete upstream notices and asset/source hashes are bundled in renderer/assets/app-logos/. The unmodified Feishu/Lark site icon retains its owner copyright and trademark. Service names and marks remain the property of their owners; listing is not an endorsement or an active account connection. Source references: docs/app-logo-sources.md.
+Simple Icons 16.35.0 glyphs: CC0-1.0; SVGL snapshot f9b726cee1d1f3c697a18c880185e89d9a55bb70: MIT; Ant Design Icons SVG 4.6.0: MIT. Complete upstream notices and asset/source hashes are bundled in renderer/assets/app-logos/. The Feishu/Lark and Aliyun Drive, Baidu Netdisk and Quark Drive site icons retain their owner copyright and trademark. The Aliyun Drive PNG is unmodified; the Baidu and Quark ICO favicons are converted losslessly to local PNG files; original and bundled hashes and provenance are recorded in the asset manifest. Service names and marks remain the property of their owners; listing is not an endorsement or an active account connection. Source references: docs/app-logo-sources.md.
 
 
 DSH primary runtime distribution
