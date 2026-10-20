@@ -4532,7 +4532,7 @@ function renderConfig(){
     composerBrowser.classList.toggle('hidden', !snapshot.nativeBrowserSupported);
     composerBrowser.disabled = browserOnce.disabled;
     if (snapshot.permissionMode === 'per-turn') {
-      $('#native-browser-note').textContent = tr('只授权本轮的当前浏览器，保留执行器绑定与权限设置；每步仍需批准。','Authorize this Bot’s browser for one turn. Its executor binding and permissions stay in place; action approvals still apply.');
+      $('#native-browser-note').textContent = tr('只授权本轮的当前浏览器，保留执行器绑定与权限设置；动作仍按原规则审批。','Authorize this Bot’s browser for one turn. Its executor binding and permissions stay in place; action approvals still apply.');
       var toolsSummary = $('#inspector-tools .inspector-summary-state');
       if (toolsSummary) toolsSummary.textContent = tr('逐轮授权','Per-turn approval');
     }

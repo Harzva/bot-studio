@@ -2,6 +2,7 @@ const { app, BrowserWindow, Menu, shell, screen, ipcMain, dialog, protocol, sess
 const path = require('path');
 const fs = require('fs');
 const { Readable } = require('node:stream');
+const { isDeepStrictEqual } = require('node:util');
 
 const { Config } = require('./src/config');
 const { Appearance } = require('./src/appearance');
@@ -660,8 +661,9 @@ function saveRendererState(incoming) {
     sendWorkbench('state:changed', currentState);
     return { ok: false, code: error.code || 'AGENT_WORKSPACE_STALE', message: error.message };
   }
-  const refreshWorkspaceBindings = state.bots.some((bot, index) => JSON.stringify([bot.workspaceBinding, bot.agent, bot.toolsEnabled, bot.executionLocation]) !==
-    JSON.stringify([incoming.bots[index].workspaceBinding, incoming.bots[index].agent, incoming.bots[index].toolsEnabled, incoming.bots[index].executionLocation]));
+  const refreshWorkspaceBindings = state.bots.some((bot, index) => !isDeepStrictEqual(
+    [bot.workspaceBinding, bot.agent, bot.toolsEnabled, bot.executionLocation],
+    [incoming.bots[index].workspaceBinding, incoming.bots[index].agent, incoming.bots[index].toolsEnabled, incoming.bots[index].executionLocation]));
   const refreshPermissions = state.bots.some((bot, index) =>
     ['containerEnabled', 'toolsEnabled', 'permissionRevision'].some(key => bot[key] !== incoming.bots[index][key]));
   const bindings = value => JSON.stringify(value.bots.filter(bot => bot.executionLocation === 'node')
@@ -1460,13 +1462,29 @@ function runNativeBrowserChat(event, streamId, req, bot, turn) {
       guard();
       const completion = await checkActionCompletion({ task: actionLedger.inspect(actionTask.id), screens, observations,
         assertScope: id => { guard(); if (id !== bot.id) throw new Error('Browser scope changed'); }, signal: controller.signal, trackDependency: turn?.trackDependency });
+      guard();
       const policyResult = bridge.result();
       const verified = completion.status === 'confirmed';
       controller.companionResult = verified ? 'done' : 'interrupted';
       actionLedger.finish(actionTask.id, { status: verified ? 'done' : 'needs-review', completion });
-      toolHistory.finish(streamId, { status: 'done', stop: policyResult.stop, steps: policyResult.steps, completion });
       const note = verified ? '' : uiText('浏览器操作记录已保存，业务结果仍需核查。\n\n', 'Browser actions were recorded; the business result still needs verification.\n\n');
-      stageDesktopTerminal(event, controller, 'llm:done', { streamId, text: note + out.text, model: out.model, kind: 'tool-run' }, verified ? 'completed' : 'blocked');
+      const messageId = 'msg_tool_' + streamId;
+      const live = botById(bot.id);
+      const message = (live.messages || []).find(value => value.id === messageId) || {
+        id: messageId, role: 'bot', text: note + out.text, ts: Date.now(), kind: 'tool-run',
+        runId: streamId, model: out.model, usage: out.usage || null
+      };
+      // Commit the host-owned result before publication. An older renderer
+      // snapshot can then preserve it through mergeTaskResults; a failed write
+      // must not leave a successful receipt in either live state or the UI.
+      const nextState = { ...currentState, bots: currentState.bots.map(value => value.id === bot.id
+        ? { ...value, messages: (value.messages || []).some(item => item.id === messageId)
+          ? value.messages : [...(value.messages || []), message] } : value) };
+      const saved = store.save(nextState); if (!saved.ok) throw new Error(saved.message);
+      currentState = nextState;
+      toolHistory.finish(streamId, { status: 'done', stop: policyResult.stop, steps: policyResult.steps, completion });
+      stageDesktopTerminal(event, controller, 'llm:done', { streamId, text: message.text, model: message.model,
+        messageId, message, kind: 'tool-run' }, verified ? 'completed' : 'blocked');
     } catch (error) {
       try { actionLedger.finish(actionTask.id, { status: controller.signal.aborted ? 'canceled' : 'failed' }); } catch (_) {}
       try { toolHistory.finish(streamId, { status: controller.signal.aborted ? 'canceled' : 'failed', stop: error.code || 'ERROR' }); } catch (_) {}

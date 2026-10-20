@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const vm = require('node:vm');
+const { isDeepStrictEqual } = require('node:util');
 const { Store } = require('../src/store');
 const { mergeTaskResults } = require('../src/state');
 const { validBotId } = require('../src/persistence');
@@ -44,7 +45,7 @@ function mainFixture(t, startingState = initialState()) {
   const settingsCommitContext = createSettingsCommitContext();
   const context = vm.createContext({ currentState: copy(startingState), settingsCommitContext,
     app: { getPath: () => home }, assertExecutionOpen() {}, assertOrgWorkspaceCompatibility() {},
-    mergeTaskResults, validBotId, protectWorkspaceBindings, normalizeHiddenBotIds, normalizePrimary,
+    mergeTaskResults, validBotId, protectWorkspaceBindings, normalizeHiddenBotIds, normalizePrimary, isDeepStrictEqual,
     protectRendererBotSettings, protectRendererPreferences, streams: new Map(),
     screenManager: { sessions: new Map() }, screens: { close() { throw Error('no screen should close'); } },
     remoteTaskProjection: { clear() {} }, remoteExecution: { status: () => ({ epoch: 1 }) },
