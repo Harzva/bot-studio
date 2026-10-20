@@ -10,8 +10,8 @@ const SHA = /^[a-f0-9]{64}$/;
 const COMMIT = /^[a-f0-9]{40}$/;
 const LIMIT = 8 * 1024 * 1024;
 const APPROVED = Object.freeze({
-  "id": "openbot-native-ui-20261020-neutral-dark",
-  "uiSourceCommit": "a34ca3011e48675069b17fedbb39aefd02ea5f11",
+  "id": "openbot-native-ui-20261020-english",
+  "uiSourceCommit": "7e9b12bc4870f97930759eaed03a0bf65a6eaa7a",
   "kernelSourceCommit": "a4526818341a9887c56dc89832a171f1df448008",
   "installedSourceSha256": "27af15aeba586f3b11a80fdf5c281c65ddf0bdb046ad35bf5c5e1dce067e15e4"
 });
@@ -33,7 +33,7 @@ const FILES = Object.freeze([
   'renderer/file-viewer.css', 'renderer/file-viewer.html', 'renderer/file-viewer.js',
   'renderer/openbot-avatars.css', 'renderer/openbot-avatars.js', 'renderer/openbot-board.css', 'renderer/openbot-board.js',
   'renderer/openbot-brain-view.js', 'renderer/openbot-brain.js', 'renderer/openbot-brand.js',
-  'renderer/openbot-brand-motion.js', 'renderer/openbot-brand-motion.css', 'renderer/openbot-dark-theme.css', 'renderer/openbot-theme.js', 'renderer/openbot-canvas.js',
+  'renderer/openbot-brand-motion.js', 'renderer/openbot-brand-motion.css', 'renderer/openbot-dark-theme.css', 'renderer/openbot-i18n.js', 'renderer/openbot-theme.js', 'renderer/openbot-canvas.js',
   'renderer/openbot-characters.js', 'renderer/openbot-chat-layout.css', 'renderer/openbot-chat-layout.js',
   'renderer/openbot-cloud.css', 'renderer/openbot-cloud.js', 'renderer/openbot-companion.css', 'renderer/openbot-companion.js',
   'renderer/openbot-dialogs.js', 'renderer/openbot-file-cards.css', 'renderer/openbot-icons.js', 'renderer/openbot-inspector.js',
