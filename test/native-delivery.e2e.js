@@ -61,7 +61,7 @@ async function close() {
 async function theme(value) {
   await page.click('#btn-settings'); await page.click('#set-tab-general');
   await page.selectOption('#set-theme', value);
-  await page.waitForFunction(v => document.documentElement.dataset.theme === v, value);
+  await page.waitForFunction(async v => (await window.grokbot.getAppearance()).effective === v, value);
   await page.click('#set-close');
 }
 async function apps(prefix) {
@@ -89,12 +89,12 @@ async function apps(prefix) {
     await page.fill('#chat-input', 'A draft kept while exploring settings');
     await shot('en-dark-chat');
     await more(page, '#toggle-config');
-    assert.equal(await page.locator('#inspector-advanced-toggle').innerText(), 'Advanced settings');
-    assert.equal(await page.locator('#inspector-advanced').evaluate(n => n.open), false);
+    assert.equal(await page.locator('#inspector-advanced-toggle').innerText(), 'Advanced');
+    assert.equal(await page.locator('#inspector-advanced-toggle').getAttribute('aria-expanded'), 'false');
     assert.equal(await page.locator('#cfg-persona').isVisible(), false);
     await shot('en-dark-bot-settings');
     await page.click('#inspector-advanced-toggle');
-    assert.equal(await page.locator('#inspector-advanced').evaluate(n => n.open), true);
+    assert.equal(await page.locator('#inspector-advanced-toggle').getAttribute('aria-expanded'), 'true');
     assert.equal(await page.locator('#cfg-persona').inputValue(), bot.persona);
     await page.click('#inspector-advanced-toggle');
     check('English simple Bot settings retain advanced disclosure and original persona');
