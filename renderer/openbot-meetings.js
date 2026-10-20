@@ -32,6 +32,7 @@
   var statusMessage = '';
   var statusTone = '';
   var mainError = '';
+  var scheduleError = '';
   var busy = false;
   var closing = false;
   var composing = false;
@@ -138,6 +139,15 @@
     dom.status.textContent = statusMessage;
     if (statusTone) dom.status.dataset.tone = statusTone;
     else dom.status.removeAttribute('data-tone');
+  }
+
+  function combinedError(primary) {
+    var errors = [];
+    [primary, scheduleError].forEach(function (value) {
+      var item = text(value);
+      if (item && errors.indexOf(item) < 0) errors.push(item);
+    });
+    return errors.join(' · ');
   }
 
   function normalizeLimits(value) {
@@ -716,6 +726,14 @@
     var panel = el('form', 'ob-meetings-new-panel');
     panel.id = 'ob-meetings-new-form';
     panel.addEventListener('submit', submitCreate);
+    var create = null;
+    function syncSubmitAvailability() {
+      if (!create) return;
+      var validStart = newDraft.timing === 'now' || !!newDraft.start;
+      var valid = newDraft.title.trim() && newDraft.topic.trim() && newDraft.participantBotIds.length >= model.limits.minParticipants && newDraft.participantBotIds.length <= model.limits.maxParticipants && newDraft.chairBotId && validStart;
+      create.disabled = !valid || busy;
+      create.textContent = newDraft.timing === 'now' ? '创建会议' : '保存预约';
+    }
     var top = el('div', 'ob-meetings-panel-heading');
     top.appendChild(el('h3', '', '新建会议'));
     top.appendChild(el('p', '', '可以立即开始，也可以预约一次或重复会议；结束后讨论记录仍会保留在归档中。'));
@@ -730,7 +748,7 @@
     titleInput.required = true;
     titleInput.placeholder = '例如：Q4 产品方向讨论';
     titleInput.value = newDraft.title;
-    titleInput.addEventListener('input', function () { newDraft.title = titleInput.value; });
+    titleInput.addEventListener('input', function () { newDraft.title = titleInput.value; syncSubmitAvailability(); });
     wireComposition(titleInput);
     titleField.append(titleLabel, titleInput);
     panel.appendChild(titleField);
@@ -745,7 +763,7 @@
     topicInput.required = true;
     topicInput.placeholder = '要一起解决什么问题？';
     topicInput.value = newDraft.topic;
-    topicInput.addEventListener('input', function () { newDraft.topic = topicInput.value; });
+    topicInput.addEventListener('input', function () { newDraft.topic = topicInput.value; syncSubmitAvailability(); });
     wireComposition(topicInput);
     topicField.append(topicLabel, topicInput);
     panel.appendChild(topicField);
@@ -782,7 +800,8 @@
     startInput.id = 'ob-meetings-new-start';
     startInput.value = newDraft.start;
     startInput.required = newDraft.timing !== 'now';
-    startInput.addEventListener('input', function () { newDraft.start = startInput.value; });
+    startInput.disabled = newDraft.timing === 'now';
+    startInput.addEventListener('input', function () { newDraft.start = startInput.value; syncSubmitAvailability(); });
     startField.append(startLabel, startInput);
     var timezoneField = el('div', 'ob-meetings-field ob-meetings-timezone-field');
     var timezoneLabel = el('label', '', '时区');
@@ -819,6 +838,7 @@
           newDraft.participantBotIds = newDraft.participantBotIds.filter(function (value) { return value !== bot.id; });
         }
         if (newDraft.participantBotIds.indexOf(newDraft.chairBotId) < 0) newDraft.chairBotId = newDraft.participantBotIds[0] || '';
+        syncSubmitAvailability();
         render();
       });
       var copy = el('span', 'ob-meetings-participant-copy');
@@ -848,18 +868,16 @@
     });
     if (newDraft.participantBotIds.indexOf(newDraft.chairBotId) < 0) newDraft.chairBotId = newDraft.participantBotIds[0] || '';
     chair.value = newDraft.chairBotId;
-    chair.addEventListener('change', function () { newDraft.chairBotId = chair.value; });
+    chair.addEventListener('change', function () { newDraft.chairBotId = chair.value; syncSubmitAvailability(); });
     chairField.append(chairLabel, chair);
     panel.appendChild(chairField);
 
     var actions = el('div', 'ob-meetings-form-actions');
     var cancel = button('ob-meetings-new-cancel', 'ob-meetings-secondary', '返回会议列表');
     cancel.addEventListener('click', function () { screen = 'home'; mainError = ''; render(); });
-    var create = button('ob-meetings-new-submit', 'ob-meetings-primary', '创建会议');
+    create = button('ob-meetings-new-submit', 'ob-meetings-primary', '创建会议');
     create.type = 'submit';
-    var validStart = newDraft.timing === 'now' || !!newDraft.start;
-    var valid = newDraft.title.trim() && newDraft.topic.trim() && newDraft.participantBotIds.length >= model.limits.minParticipants && newDraft.participantBotIds.length <= model.limits.maxParticipants && newDraft.chairBotId && validStart;
-    create.disabled = !valid || busy;
+    syncSubmitAvailability();
     actions.append(cancel, create);
     panel.appendChild(actions);
     if (mainError) panel.appendChild(el('p', 'ob-meetings-inline-error', mainError));
@@ -1100,7 +1118,7 @@
       return model;
     }).catch(function (error) {
       if (!open || epoch !== lifeEpoch || read !== stateReadSeq) return null;
-      mainError = text(error && error.message, '读取会议记录失败。');
+      mainError = combinedError(text(error && error.message, '读取会议记录失败。'));
       setStatus(mainError, 'error');
       render();
       return null;
@@ -1114,6 +1132,9 @@
     return call('meetingScheduleState').then(function (value) {
       if (!open || epoch !== lifeEpoch || read !== scheduleReadSeq) return null;
       scheduleModel = normalizeScheduleState(value);
+      var previousScheduleError = scheduleError;
+      scheduleError = '';
+      if (mainError === previousScheduleError) mainError = '';
       if (selectedScheduleId && !scheduleModel.schedules.some(function (item) { return item.id === selectedScheduleId; })) {
         selectedScheduleId = '';
         if (screen === 'schedule') screen = 'home';
@@ -1123,11 +1144,10 @@
       return scheduleModel;
     }).catch(function (error) {
       if (!open || epoch !== lifeEpoch || read !== scheduleReadSeq) return null;
-      if (screen === 'schedule') {
-        mainError = text(error && error.message, '读取预约失败。');
-        setStatus(mainError, 'error');
-        render();
-      }
+      scheduleError = text(error && error.message, '读取预约失败。');
+      mainError = scheduleError;
+      setStatus(mainError, 'error');
+      render();
       return null;
     });
   }
@@ -1147,13 +1167,13 @@
       if (meetingView.proposal && meetingView.proposal.text && !Object.prototype.hasOwnProperty.call(proposalDrafts, currentMeetingId)) {
         proposalDrafts[currentMeetingId] = meetingView.proposal.text;
       }
-      mainError = latestFailedRunError();
+      mainError = combinedError(latestFailedRunError());
       setStatus('');
       render();
       return meetingView;
     }).catch(function (error) {
       if (!open || epoch !== viewEpoch || targetId !== selectedMeetingId || read !== meetingReadSeq) return null;
-      mainError = text(error && error.message, '读取会议失败。');
+      mainError = combinedError(text(error && error.message, '读取会议失败。'));
       setStatus(mainError, 'error');
       render();
       return null;
@@ -1168,7 +1188,7 @@
     closing = false;
     screen = 'home';
     meetingTab = 'discussion';
-    mainError = '';
+    mainError = scheduleError;
     viewEpoch += 1;
     render({ preserveInput: false });
     loadMeeting(selectedMeetingId, viewEpoch);
@@ -1181,7 +1201,7 @@
     meetingView = null;
     closing = false;
     screen = 'schedule';
-    mainError = '';
+    mainError = scheduleError;
     render({ preserveInput: false });
   }
 
