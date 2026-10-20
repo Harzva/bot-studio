@@ -3202,6 +3202,17 @@ function createWindow() {
     }
   });
 
+  // macOS can hide a BrowserWindow without changing document.visibilityState.
+  // Forward native visibility for display-only motion; it grants no actions.
+  const workbenchWindow = win;
+  const notifyWindowVisibility = () => {
+    if (!workbenchWindow.isDestroyed() && !workbenchWindow.webContents.isDestroyed()) {
+      workbenchWindow.webContents.send('app:window-visibility', workbenchWindow.isVisible() && !workbenchWindow.isMinimized());
+    }
+  };
+  for (const event of ['show', 'hide', 'minimize', 'restore']) workbenchWindow.on(event, notifyWindowVisibility);
+  workbenchWindow.webContents.on('did-finish-load', notifyWindowVisibility);
+
   win.once('ready-to-show', () => win.show());
   win.on('hide', () => browserWorkbench?.detachAll());
   win.on('minimize', () => browserWorkbench?.detachAll());

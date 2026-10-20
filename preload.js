@@ -13,11 +13,20 @@ function subscribe(channel, cb) {
   return () => ipcRenderer.removeListener(channel, handler);
 }
 
+let windowVisible = true;
+ipcRenderer.on('app:window-visibility', (_event, visible) => { windowVisible = visible === true; });
+
 contextBridge.exposeInMainWorld('grokbot', {
   isDesktop: true,
   platform: process.platform,
 
   info: () => ipcRenderer.invoke('app:info'),
+  onWindowVisibility: (cb) => {
+    if (typeof cb !== 'function') return () => {};
+    const unsubscribe = subscribe('app:window-visibility', cb);
+    cb(windowVisible);
+    return unsubscribe;
+  },
   desktopCompanionStatus: () => ipcRenderer.invoke('companion:status'),
   setDesktopCompanion: (enabled) => ipcRenderer.invoke('companion:set-enabled', enabled),
   onDesktopCompanionChanged: (cb) => subscribe('companion:changed', cb),
