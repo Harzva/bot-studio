@@ -1310,7 +1310,11 @@ var unread = {};     // botId -> 从渠道进来的未读条数
 var pendingByBot = Object.create(null);
 var personalComposer = null; // Session-only DOM ownership; never included in saved state.
 function personalComposerKey(botId){return botId ? JSON.stringify(['personal',String(botId)]) : null;}
-function syncPersonalComposer(bot){if(personalComposer)personalComposer.bind(state.botMode==='space'||!bot?null:personalComposerKey(bot.id));}
+function syncPersonalComposer(bot){
+  if(!personalComposer)return;
+  personalComposer.reconcile(state.bots.map(function(item){return personalComposerKey(item.id);}));
+  personalComposer.bind(state.botMode==='space'||!bot?null:personalComposerKey(bot.id),state.botMode!=='space'&&state.view==='chat');
+}
 var saveTimer = null;
 var saveChain = Promise.resolve(); // 按顺序写入快照，发送前可等待最新状态落盘
 var settingsBusy = false;

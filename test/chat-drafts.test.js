@@ -71,3 +71,52 @@ test('starting composition invalidates an earlier recovery lease even before its
   f.fire('compositionstart');assert.equal(f.drafts.restore(lease),false);assert.equal(f.input.value,'');
   f.type('新的');f.fire('compositionend');f.flush();assert.equal(f.input.value,'新的');
 });
+
+test('post-click layout restores the mounted selection without changing text or focusing the textarea',()=>{
+  const f=fixture();f.drafts.bind('personal:A');f.type('Alpha long draft',2,8,'backward',70);
+  f.drafts.bind('personal:B');f.type('Beta');f.drafts.bind('personal:A');
+  // Chromium's navigation click default can reset an unfocused textarea after
+  // the synchronous selection restore; the next layout repairs that reset.
+  Object.assign(f.input,{selectionStart:0,selectionEnd:0,selectionDirection:'forward',scrollTop:0});f.flush();
+  assert.equal(f.input.value,'Alpha long draft');assert.deepEqual([f.input.selectionStart,f.input.selectionEnd,f.input.selectionDirection,f.input.scrollTop],[2,8,'backward',70]);
+});
+
+test('returning from a hidden personal view restores its visible caret and textarea scroll',()=>{
+  const f=fixture();f.drafts.bind('personal:A');f.type('A\nlong\ndraft',2,7,'backward',64);f.drafts.bind('personal:A',false);
+  assert.equal(f.drafts.ready('personal:A'),false);Object.assign(f.input,{selectionStart:0,selectionEnd:0,scrollTop:0});
+  f.drafts.bind('personal:A',true);f.flush();assert.deepEqual([f.input.selectionStart,f.input.selectionEnd,f.input.scrollTop],[2,7,64]);
+});
+
+test('new input intent cancels deferred selection restoration and invalidates even a same-value recovery',()=>{
+  const f=fixture();f.drafts.bind('personal:A');f.type('Old correction');const old=f.drafts.take('personal:A');
+  // Existing suggestion writers set .value directly. Clearing that suggestion
+  // emits a genuine input even though the cached sent draft was already empty.
+  f.input.value='Programmatic suggestion';f.input.value='';f.fire('input');
+  assert.equal(f.drafts.restore(old),false);f.flush();assert.equal(f.input.value,'');
+});
+
+test('deleted Bot drafts are discarded before mounted text can be remembered again',()=>{
+  const f=fixture();f.drafts.reconcile(['personal:A','personal:B']);f.drafts.bind('personal:A');f.type('Private deleted draft');
+  f.drafts.reconcile(['personal:B']);f.drafts.bind('personal:B');assert.equal(f.input.value,'');
+  f.drafts.reconcile(['personal:A','personal:B']);f.drafts.bind('personal:A');f.flush();assert.equal(f.input.value,'');
+});
+
+test('re-adding a Bot ID uses a new generation so an old lease cannot match a newer empty send',()=>{
+  const f=fixture();f.drafts.reconcile(['personal:A','personal:B']);f.drafts.bind('personal:A');f.type('Old correction');const old=f.drafts.take('personal:A');
+  f.drafts.reconcile(['personal:B']);f.drafts.bind('personal:B');f.drafts.reconcile(['personal:A','personal:B']);f.drafts.bind('personal:A');
+  f.type('New correction');const current=f.drafts.take('personal:A');assert.equal(current.revision,old.revision);
+  assert.notEqual(current.generation,old.generation);assert.equal(f.drafts.restore(old),false);assert.equal(f.input.value,'');assert(f.drafts.restore(current));assert.equal(f.input.value,'New correction');
+});
+
+test('deleting a composing owner ignores its final input and cannot recreate its private draft',()=>{
+  const f=fixture();f.drafts.reconcile(['personal:A','personal:B']);f.drafts.bind('personal:A');f.type('待删除');f.fire('compositionstart');
+  f.drafts.reconcile(['personal:B']);f.drafts.bind('personal:B');assert.equal(f.drafts.ready('personal:B'),false);
+  f.type('被删除的最终中文');f.fire('compositionend');f.type('被删除的最终中文尾字');f.flush();assert.equal(f.input.value,'');assert(f.drafts.ready('personal:B'));
+  f.drafts.reconcile(['personal:A','personal:B']);f.drafts.bind('personal:A');f.flush();assert.equal(f.input.value,'');
+});
+
+test('a new pointer or key intent cancels deferred caret repair instead of moving the user cursor back',()=>{
+  const f=fixture();f.drafts.bind('personal:A');f.type('Alpha text',2,7,'backward');f.drafts.bind('personal:B');f.drafts.bind('personal:A');
+  f.fire('pointerdown');Object.assign(f.input,{selectionStart:4,selectionEnd:4,selectionDirection:'none'});f.flush();
+  assert.deepEqual([f.input.selectionStart,f.input.selectionEnd],[4,4]);
+});
