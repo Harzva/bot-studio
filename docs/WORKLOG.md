@@ -1,5 +1,16 @@
 # OpenBot 开发与交接日志
 
+## 2026-10-20 — LINK-CLOSEOUT 参考审计与手机链路收尾
+
+- 从CURRENT最新`native-hidden-bots/b57ad52`继续，独立`native-link-closeout/codex/link-closeout-native`；保留隐藏空间、预约会议、聊天、扫码、27应用与website0.1.2。不把旧参考目录`grok-bot-desktop/0.0.13`对比当现状；market/calendar/quiet候选仍独立，不自动合入。
+- 只读核本机`oss-agents`四个固定源码：Octop、nanoMuse、Rakazo、CopilotKit/OpenBot。采纳Rakazo的响应协议核验思路，未复制上游代码或引入依赖；nanoMuse仅行为参考。固定HEAD/许可证和采用边界见[参考审计](personal-bot-closeout-review.md)。
+- `ce95d5835eea43721952d305ffe6e42a42dde283`修复`android:connect`只认HTTP200/401的误报：实际`/me`结构和issuer需匹配；HTML/无效JSON归协议错误，继续隐藏body、保留网络/TLS分类。终端提示可互通局域网、Mac网线与访客/校园网隔离，不改二维码模板/renderer、Android或Hub。
+- 新回归在旧实现6通过/3失败，修后9/9；显式真实Hub开发源跑完整手机预览49/49、0skip及Android配置检查，额外真实Hub TLS3/3核接口与不改写资料。独立Hub仍4534dce+WIP，8依赖字节哈希前后保持；测试不提交/修改这条工作线。UI守卫35与baseline检查通过，各组覆盖不相加，未重跑完整npm。
+- 原生运行输入仍`77e398109cbfd6eb8ae0d762706d2b549b787604a986744642cea597f814869d`/214；CLI脚本不在此desktop范围，单独记SHA。UI84/1inline、保护SHA`3062a1732131afd7b642c397edfb73c27f3573c5ea588e80c277a245566fcb9c`完全保持，无视觉代码修改，不冒称重新截图验收。
+- 手机证据分别归档：旧USB真模型通过、LAN证书/配对通过但LAN模型未做、微信WX-1019用户确认通过；手机App云端公网闭环、新扫码真机交办、物理合盖/拔线/Doze/72h仍未验收。本轮ADB0设备，App保持卸载，不能用49项本地回归替代真机。详见[联动矩阵与下一棒](phone-link-status.md)。
+- wave-aliyun只读核严格host key、Nginx/Node运行、生产及隔离Node健康、微信验证容器运行，未认证health401；没有读取token、重启部署或重新调用模型。当前容器健康不代表新版手机通过或72小时验收。
+- [脱敏回执](phone-link-closeout-verification.json)及仓库外`native-mainline-evidence/20261020-link-closeout`保留修前失败、修后日志、实际Hub检查与live只读记录。版本仍0.10.9源码；未打包/安装App、改用户home/凭据、上传GitHub或更新在线站/服务。本轮root负责脚本审阅/文档/测试/协调，worker仅两个CLI文件，explorer只读研究；所有权完成后释放。
+
 ## 2026-10-20 — LOCAL-FIRST 本地版定位与双路径上手
 
 - 用户确认本地版优先：无需服务器即可把 OpenBot 作为 Agent 使用，复用内置 Bot、本机智能体绑定、主脑派单与可选 Node/MCP。新增[本地版说明](local-mode.md)，README 和[上手说明](quickstart.md)增加“已有本机智能体 / 模型 API”两条起步路径。

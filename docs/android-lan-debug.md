@@ -1,5 +1,7 @@
 # Android 与 Mac 的局域网 HTTPS 联调
 
+最新汇总见[手机联动实测矩阵](phone-link-status.md)：历史真机USB交办与LAN配对分别已通过，新版扫码后的真实LAN交办仍待验收，不能将独立预览资料当作日常Mac App账号。
+
 这一入口复用现有 Node、Hub 设备授权和手机页面。它是独立开发原型，不是已安装 Mac App 的账号同步，也不是生产安装器。当前代码支持显式 IPv4 HTTPS；真实手机的最终状态见 [WORKLOG.md](WORKLOG.md) 与验收回执，不能把同网段或 ping 成功当作 HTTPS 已通过。
 
 ## Mac 准备
