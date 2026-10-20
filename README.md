@@ -10,7 +10,7 @@ OpenBot 是一个在本机运行的常驻 Bot 应用：**对话交办 → 授权
 
 支持 Mac 本机浏览器工作屏幕，以及显式启用的自建 Node 浏览器任务、屏幕预览和人工接管。Node 使用自己的模型、Harness、持久任务与审批记录；桌面不自动复制模型凭据。已在阿里云 Linux 上完成两 Bot 浏览器、Mac 接管、真实模型读屏汇总和断线恢复验收。见[执行机器](docs/execution-hosts.md)。
 
-最新已验收安装包为 **0.10.8 本地预览**；本机 App 已按用户要求卸载。当前 **0.10.9 为开发源码**，已接入会议室、紧凑回复和手机联调扫码入口，尚未构建新包或重新安装。DeepSeek Harness 继续作为 API Bot 的默认底座，Pi Agent 保留为显式辅助选项。每 Bot 独立 profile、插件与能力选择、工作目录和运行锁，沿用原生 Mac 界面与 [Meta Profile 配置迁移](docs/meta-profile.md)。接入与边界见 [DSH 底座](docs/dsh-runtime-integration.md)。自建 Node 的安装与连接见[连接云端](docs/cloud-onboarding.md)。本次没有推送 GitHub、公开发布0.10.8或更新生产服务；公开下载以 [GitHub Releases](https://github.com/Harzva/openbot/releases) 为准。1.0.0 仍是后续正式版。
+当前为 **0.10.17 开发源码预览**：电脑桥已与原生聊天导航优化合流，工作空间绑定 Codex/Claude 可逐条选择浏览器操作，保留原登录、模型、思考强度和额度；能力查询失败时保持按钮禁用，刷新成功后恢复。长历史支持简洁的键盘导航，“回到最新”按钮会让出阅读空间。使用方法见[电脑工具](docs/computer-tools.md)。本轮验证源码与隔离界面，没有生成新的0.10.17安装包；已验收的0.10.16独立本地包保留历史范围。公开下载以 [GitHub Releases](https://github.com/Harzva/openbot/releases) 为准。
 
 此前 0.10.2 已接通[组织工作空间](docs/org-workspaces-desktop.md)：从「设置 → 数据与同步 → 工作空间」打开，每空间群聊与 Bot 私聊分开，支持四种范围的显式记忆管理。本入口仅运行本机 API Bot 的无工具文字会话；CLI、工作空间绑定 Bot、Computer Use、节点会话、自动派单/学习和完整组织迁移仍未接通。实际包与默认资料保留验收见[0.10.2回执](docs/org-workspaces-verification.json)。
 
