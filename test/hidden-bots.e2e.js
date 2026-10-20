@@ -40,6 +40,7 @@ async function launch(label) {
   app = await _electron.launch({ executablePath: require('electron'), args: [root], cwd: root, env, timeout: 45000 });
   page = await app.firstWindow(); page.setDefaultTimeout(10000); page.on('pageerror', e => errors.push(e.message));
   await page.locator('#chat-input').waitFor(); await (await app.browserWindow(page)).evaluate(w => w.setSize(1440, 940));
+  await until(async () => await page.evaluate(() => window.state?.bots?.length === 21 && Boolean(document.body.dataset.botListView)), 'Bot directory loaded');
   await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
   const identity = await app.evaluate(({ app }) => ({ home: app.getPath('userData'), path: app.getAppPath(), pid: process.pid, packaged: app.isPackaged }));
   assert.equal(identity.home, home); assert.equal(identity.path, root); assert.equal(identity.packaged, false); identities.push({ label, ...identity });
@@ -86,6 +87,7 @@ async function model() {
     await until(async () => (await list()).length === 0, 'empty hidden space');
     assert.equal(await page.locator('#chat-input').inputValue(), 'OWNED_HIDDEN_DRAFT'); await shot('02-empty-hidden-light');
     await hiddenView(false); assert((await list()).includes('verify'));
+    assert(await page.evaluate(() => document.activeElement !== document.body && !!document.activeElement?.getClientRects().length), 'return from empty hidden space retains visible keyboard focus');
     record('hidden space restores a Bot through the same menu and offers an empty-state return');
     await toggle('verify', true); await toggle('build', true);
     const before = saved().bots.map(b => ({ id: b.id, memory: b.memory, messages: b.messages, toolsEnabled: b.toolsEnabled, containerEnabled: b.containerEnabled }));
