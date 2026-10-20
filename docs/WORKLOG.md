@@ -1668,3 +1668,16 @@ B2B后续澄清：同OpenBot内统一Bot服务/IPC；同Node多个客户端沿�
 本轮没有构建新App、恢复旧App、重装或写用户home，也没有GitHub推送/发布/服务部署。并行quiet-controls已完成自己的源码验收，本树未合入：产品781dc323、基线/文档21be842，只窄合其CSS与文档并复审组合UI，不能整树覆盖。本轮root/Luna/QR文件所有权全部释放；后续从共享CURRENT的新native-chat-compact入口核HEAD/WIP继续，保留会议与已上线website0.1.2，Android/Hub/右栏及并行WIP不动。
 
 独立explorer最终只读审阅6个回复/二维码指定文件，结论ship、无阻断；仅静态审阅，不冒称新运行或视觉证据。实现与功能提交568bc5e一致，手机网页/非APK与尚未真机验证的边界已确认。
+
+
+## NETDISK-APPS 应用目录收尾与交接（2026-10-20）
+
+从最新native-chat-compact/1d55dc3创建native-netdisk-apps/codex/netdisk-apps-native，保留紧凑聊天、二维码、会议及已上线website0.1.2。Logo提交6247a72，功能9e8eb769830f7f81acb0307f24a087034bdadc8b，审阅UI基线b9a97f98ab2d468b363d84f5086dfa6447d2ceab。复用原应用页、设置搜索、target=_blank→系统浏览器与折叠指南；新增阿里云盘/百度网盘/夸克网盘三个planned目录项及独立本地Logo，总27项、六个网盘。支持“网盘”“阿里云”“百度云”等搜索，原Telegram与微信/飞书路径保留。没有新OAuth/文件API工具或凭据库，状态仍待接入，不把打开网页当作连接成功。
+
+官方来源已核：阿里alipan开发者门户/SDK与百度union/OAuth需实际平台应用及授权，阿里云盘不是OSS；夸克已有官方Skill并列有Codex/WorkBuddy等支持，但未点名或自动适配OpenBot。本轮只链接官方Skill帮助，不下载、安装或执行授权指令，不读取Cookie。三Logo来源字节SHA/产物SHA/著作权与商标归属已登记：阿里512PNG原字节，百度32/夸克64官方ICO经sips确定性转PNG，sharp对原PNG或重转PNG的像素差异均0。原24manifest记录逐对象保持，独立Logo不请求运行时CDN。THIRD_PARTY说明已对齐，无新npm依赖。
+
+目录语义/资产/安全与无副作用8/8，实际源Electron24/24，UI守卫35/35。真实settings搜索与焦点、六个网盘发现、三精确官网、原消息渠道入口/贾维斯/专注模式、重启/无主Bot、聊天/记忆/凭据/访问名单草稿均验证。只在最终OS浏览器launch边界拦截shell.openExternal，生产窗口路由实际经过；没有打开用户浏览器或登录第三方。HTTP/敏感IPC0，3PID12369/12425/12531正常exit0/null、完整quit生命周期/精确消失、无强杀/app.exit，退出后只清自有测试资料。私有harness复用公开业务断言与已核的graceful退出辅助，未直接运行含强杀兜底的旧公开test命令。未重跑完整npm套件，目录扩展不改执行内核或权限。
+
+首轮私有视觉准备预先展开百度details，后续原搜索Enter将其收起而断言失败；原失败/截图/PID11458正常退出证据保留。只在私有脚本截图后用真实键盘收起三个guide恢复初态，产品源码与原搜索断言不改，round2全过。三张最终亮暗/980窄窗经Luna只读复核ship，无新增detector运行；980窗口不是手机验收。三图与24项源回执绑定20978e652442505f46b2ba9437d89a669dbbf44f66df52d75bb2fe5221a4fba3/212，最终审阅后runtime6c1a1fb8dba2e4b8b2ca8595ee73fba4303372ba109181bc28047a8663a313e2/212仅renderer/ui-baseline.json来源元数据不同，不回填旧证据。UI84资源/1inline，保护SHAf1a5562bb637b8284e3714f92da19d4fbfed75ae460ec7e72bfa761b21a47712；原81仅catalog变化，其余80/inline完整，新增3PNG。
+
+用法docs/netdisk-apps.md、脱敏回执docs/netdisk-apps-verification.json；来源docs/app-logo-sources.md，私有E=native-mainline-evidence/20261020-netdisk-apps。仅本地Git开发，未构建新App或重装、未写用户home、未接真实网盘账号、未改云端/Android/Hub/右栏/quiet-controls及其他并行WIP、未推GitHub/部署/发布。所有root/Luna/research/explorer文件所有权释放；共享CURRENT指向新源码，App卸载与旧0.10.8包历史继续保留。后续真实文件连接另按官方资格、用户授权和薄Adapter验收，不能仅改目录状态为已连接。

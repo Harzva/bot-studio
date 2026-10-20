@@ -1,5 +1,11 @@
 # 原生 UI 与内核统一主线
 
+最新开发入口（2026-10-20）：`work/native-netdisk-apps` / `codex/netdisk-apps-native`，从紧凑聊天/扫码检查点1d55dc3继续。应用目录新增三个国产网盘的官方 Logo、网页版与接入指南，并统一六个网盘的搜索分类；文件授权和原连接器状态不变。保留最新聊天、扫码、会议与website0.1.2，仍是0.10.9开发源码；Mac App继续卸载，最近验收包仍0.10.8。
+
+功能9e8eb769830f7f81acb0307f24a087034bdadc8b、审阅基线b9a97f98ab2d468b363d84f5086dfa6447d2ceab；runtime 6c1a1fb8dba2e4b8b2ca8595ee73fba4303372ba109181bc28047a8663a313e2/212，和源Electron测试20978e652442505f46b2ba9437d89a669dbbf44f66df52d75bb2fe5221a4fba3/212仅UI来源元数据不同，实现字节相同。目录8/8、实际源UI24/24（3次正常退出）、UI35/35与三图Luna ship。旧81保护文件仅catalog改变，其余80/inline保留；新增3Logo后UI84/1inline。未重跑完整npm套件，未构建/安装或操作真实网盘账号。用法[网盘入口](netdisk-apps.md)、[脱敏验收](netdisk-apps-verification.json)。quiet-controls仍是独立待窄合源码，不覆盖Android/Hub/右栏。
+
+## 上一源码检查点：CHAT-COMPACT
+
 当前状态（2026-10-20）：Mac App 已按用户要求全部卸载，暂未重新安装。最近已验收安装包仍为 0.10.8；以下安装记录属于历史。
 
 最新开发入口为 `work/native-chat-compact` / `codex/chat-compact-native`，从 `native-meetings/9e6ac2e` 继续，保留临时会议室和在线文档 0.1.2。当前 0.10.9 仍是开发版本，新增紧凑排版与回复默认、移除聊天导航蓝线，以及既有手机联调工具的本地扫码输出。扫码进入手机网页版，未增加桌面连接按钮或 APK 深链。用法见[说明](chat-compact-and-phone-qr.md)，完整边界见[源码验收](chat-compact-verification.json)。

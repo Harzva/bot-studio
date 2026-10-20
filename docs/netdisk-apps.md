@@ -1,6 +1,6 @@
 # 网盘应用入口
 
-状态：0.10.9 开发源码。应用连接页新增阿里云盘、百度网盘、夸克网盘，沿用原有目录与本地 Logo；Google Drive、OneDrive、Dropbox 一并归入“网盘”。本页入口不代表已完成账号绑定。
+状态：0.10.9 开发源码，源码与视觉验收完成，尚未构建新包或重装 App；结果见[验收记录](netdisk-apps-verification.json)。应用连接页新增阿里云盘、百度网盘、夸克网盘，沿用原有目录与本地 Logo；Google Drive、OneDrive、Dropbox 一并归入“网盘”。本页入口不代表已完成账号绑定。
 
 ## 怎样找到
 
