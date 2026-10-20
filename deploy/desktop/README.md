@@ -75,7 +75,7 @@ sudo chmod 0600 /srv/openbot-desktops/config/desktop.json
 
 配置须为不超过 64 KiB 的普通文件、绝对路径、非符号链接，且不能由组或其他用户改写。JSON 中的 socket 路径是 **Node 容器内** 的路径。每个 Bot 必须使用不同 socket 和运行时；启动探测也会检查实际 socket/运行时是否被重复映射。
 
-`acceptanceVersion` 是管理员对已验收发行组合的显式启用配置。缺失或不匹配时，驱动保持不可用；匹配后仍须通过实时健康和身份探测。该字段不是自动测试结果，也不是对未验证镜像的信任凭证。此候选的 App 和发行验收完成前，仅在隔离验收环境中设置它。
+`acceptanceVersion` 是管理员对已验收发行组合的显式启用配置。缺失或不匹配时，驱动保持不可用；匹配后仍须通过实时健康和身份探测，并逐 Bot 授予 `desktopEnabled:true`。该字段不是自动测试结果，也不是对未验证镜像的信任凭证。只为 [cloud-desktop-verification.json](../../docs/cloud-desktop-verification.json) 中核定的发行组合设置它；自行改动镜像或配置后需重新验收。
 
 ## 4. 给 Node 增加 socket 挂载和启动参数
 
@@ -142,4 +142,4 @@ docker inspect --format '{{.Name}} {{.State.Status}} {{.State.Health.Status}}' \
 
 关闭桌面须等待运行时确认 GUI 会话和应用进程已退出，确认失败时保留旧会话身份，并允许显式重试清理或撤销权限；不会自动重放业务输入。App 的“关闭放大”只关闭放大视图。停止 sidecar 不应删除 home；回退 Node 时可去掉桌面参数和 socket 挂载，保留资料供后续恢复。运行时身份异常会保持封锁，应先核对配置、容器归属和关闭结果。
 
-当前 a6 隔离候选的正式 Node 镜像已通过七项容器入口检查和七项真实 GUI 检查；App 和最终包仍在验收中，不代表生产已升级。最终启用依据见[验收状态](../../docs/cloud-desktop.md#验收状态)。
+本发行组合的 a6 正式 Node 镜像已通过七项容器入口检查和七项真实 GUI 检查，源码 App 与最终包各通过 20 项云桌面实链检查，可按上述显式配置启用。生产旧 Node 未升级，已安装 App 未替换。完整范围与测试见[验收状态](../../docs/cloud-desktop.md#验收状态)，镜像、App 摘要及最终交付结论以 [cloud-desktop-verification.json](../../docs/cloud-desktop-verification.json) 为准。

@@ -1,5 +1,17 @@
 # OpenBot 开发与交接日志
 
+## 2026-10-20 — 云端完整 Linux 桌面第二批验收交付（0.10.12）
+
+基于浏览器主线169a180建立独立 `native-desktop-runtime` / `codex/desktop-runtime-native`。产品d11300b、UI基线a241923、打包输入85787b5。每Bot独立Linux sidecar容器、home和Unix socket；网页仍走内置浏览器，桌面需显式选择与独立授权。新增App云桌面卡片、放大查看、接管/交还、点击/双击/快捷键/UTF-8输入、编辑器/文件管理器/浏览器和受控工作目录导入导出。仅云端Linux，不含Mac宿主桌面；截图约2秒刷新。用法[云端桌面](cloud-desktop.md)，完整[验收回执](cloud-desktop-verification.json)。
+
+正式Node a6镜像7入口+7实链通过，24自有模型HTTP请求/22审批，双Bot隔离、真实编辑保存中英文、原生选择器点击Open、跨应用、关闭重开、租约失效均留证。动作账本needs-review；任务仍failed/DESKTOP_TASK_INCOMPLETE、completionStatus unknown，未把工具已执行冒充业务完成。源码与最终包各20云桌面UI，包内8原生浏览器/26工作区回归及Luna最终像素通过。完整npm核心986及附加组通过，最终桌面71/UI39；组间不相加。初始UI微任务重绑卡死、modal监听丢失、画面裁切、容器旧锁冲突均修正并保留失败证据。
+
+实际desktop `0ddf62d4b83dd396c9963ab81e474a4053f15dafbff307d2229e4f959c1e1c7c` /249，Node `3a76ea424de6309dda59f28f54c4a7bf71538ea866eee9907c895a0694b44782` /130。UI88/1inline保护b77c1db2…，继承86/inline完全保持。GUI复用已核a4镜像，a6正式Node镜像ID与runtime输入核对见回执。源码部署文档为验收后更新，包内cloud-resources文档保留构建时快照；二者运行输入均未改写。
+
+DMG `OpenBot-0.10.12-d11300b-arm64.dmg` SHA `3c1bf635e37619b55af7722d881cffda2b5482b4820fc213a9909a6f74161380`，ASAR `93f11231095041439cb585ea7ba6ad12eec79d19abc279ea821cc50ba05ba692`。release与独立只读挂载核249源码、620包/66977物理依赖及签名，正常detach；ad-hoc未公证。最终包desktop20启动路径由root真实exec记录关联到ASAR，UI回执自身未报告路径，边界明确留档。两份自有App已精确注销核无注册并可恢复回收；云验收容器与14722隧道清理，资料/镜像/原件保留。
+
+生产仍 `openbot-node:0.10.9-64f85f38f2ee`，容器ID/启动时间/健康保持；canonical 0.9.8 ASAR9923194f…前后相同，本批未安装、替换或退出它。未覆盖并行brand-blink、市场、授权、Android、Hub或右栏工作，后续按文件合流。仅配置已验组合的acceptanceVersion、实时探测及逐Bot授权齐备时显示可用，不代表生产已升级。证据为 `work/native-mainline-evidence/20261020-desktop-runtime`；无真实账号/付费模型/外部消息或公开发布。agent-browser和文档主题仍是独立后续事项。
+
 ## 2026-10-20 — COPILOTKIT-REFERENCE 定向借鉴与待决审批修复
 
 - 用户指定CopilotKit/openbot，要求选择性借鉴。从CURRENT最新`native-link-closeout/19fab59`新建`native-handoff-approval/codex/handoff-approval-native`，保留此前隐藏/会议/扫码/连接检查等全部主线。只读核上游MIT、干净树与远端同HEAD`e8bb27368ff436958b614292ae91283e51d5a813`；未拉取、运行或复制上游代码。
