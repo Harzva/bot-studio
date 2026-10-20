@@ -81,6 +81,13 @@
     }
   }
 
+  function nextLocalMinuteValue() {
+    var date = new Date(Date.now());
+    date.setSeconds(0, 0);
+    date.setMinutes(date.getMinutes() + 1);
+    return date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0') + '-' + String(date.getDate()).padStart(2, '0') + 'T' + String(date.getHours()).padStart(2, '0') + ':' + String(date.getMinutes()).padStart(2, '0');
+  }
+
   function localDateTimeToIso(value) {
     var raw = text(value).trim();
     var match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(raw);
@@ -798,6 +805,7 @@
     var startInput = el('input');
     startInput.type = 'datetime-local';
     startInput.id = 'ob-meetings-new-start';
+    startInput.min = nextLocalMinuteValue();
     startInput.value = newDraft.start;
     startInput.required = newDraft.timing !== 'now';
     startInput.disabled = newDraft.timing === 'now';
