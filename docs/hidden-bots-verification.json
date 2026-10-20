@@ -1,0 +1,315 @@
+{
+  "schema": 1,
+  "date": "2026-10-20",
+  "status": "source_verified_not_packaged_or_installed",
+  "appVersion": "0.10.9-development",
+  "baseCommit": "88da907ce3c7d1d67a1fd9c227b7565476ea7505",
+  "persistenceCommit": "b3981079109b658f5e5626e3edeebd6e105b21f1",
+  "uiCommit": "98ec58858463b08bc96ccf4ad81a694a89dabfcd",
+  "featureAndHarnessCommit": "99fcefa226ba5e1b5466e32c2497d9946ea8e98a",
+  "baselineCommit": "2606541c3278a0e58aa1b3d906c0da5273b67ffb",
+  "source": {
+    "probeSha256": "095146948ca8aad2762f3224732998d9748bbad2aee1299a189e06f6da533cee",
+    "reviewedSha256": "77e398109cbfd6eb8ae0d762706d2b549b787604a986744642cea597f814869d",
+    "inputs": 214,
+    "reviewedDelta": [
+      "renderer/ui-baseline.json"
+    ],
+    "implementationBytesUnchanged": true
+  },
+  "feature": {
+    "state": "top-level hiddenBotIds display preference",
+    "scope": "sidebar only; current conversation stays open",
+    "entry": "current Bot more menu; hidden collection link in sidebar",
+    "primary": "always visible",
+    "default": "no Bot automatically hidden; new Bots visible",
+    "spaceMode": "actual members first, then hidden filter",
+    "jarvis": "existing primary-only layout retained",
+    "organizationAndExecutionProjection": "unchanged",
+    "import": "optional v1 preference, imported IDs mapped, receiver collection preserved, applyPreferences false keeps imported Bots visible"
+  },
+  "verification": {
+    "backendFocused": {
+      "passed": 45,
+      "includes": [
+        "scope7",
+        "main-save11",
+        "meta-core27"
+      ]
+    },
+    "botScope": {
+      "passed": 23
+    },
+    "metaProfile": {
+      "passed": 98
+    },
+    "lifecycle": {
+      "passed": 6
+    },
+    "backendFileHashesVerified": true,
+    "fullNpmSuiteRerun": false,
+    "sourceElectron": {
+      "passed": 9,
+      "total": 9,
+      "checks": [
+        "legacy profile shows every Bot and primary Bot cannot be hidden",
+        "hiding only removes the sidebar row while current conversation and draft remain usable",
+        "hidden space restores a Bot through the same menu and offers an empty-state return",
+        "multiple hidden Bots retain their complete identities, history, memory and permissions",
+        "a hidden Bot still executes an actual task and remains available as a meeting participant",
+        "space filtering stays within actual membership and distinguishes hidden members from an empty organization",
+        "Jarvis keeps its primary-only layout and returning preserves hidden preferences",
+        "a controlled failed save restores visibility and preserves the draft; an explicit retry succeeds",
+        "normal restart retains hidden collection and original private data without replaying completed work"
+      ],
+      "sourceFrozen": true,
+      "modelRequests": 1,
+      "paidModelRequests": 0,
+      "normalExits": [
+        {
+          "exitCode": 0,
+          "signal": null,
+          "graceful": true,
+          "processSignalSent": false
+        },
+        {
+          "exitCode": 0,
+          "signal": null,
+          "graceful": true,
+          "processSignalSent": false
+        }
+      ],
+      "ownedProfilesRemoved": true,
+      "rendererErrors": 0,
+      "controlledFailure": "single EIO at bots.json rename for the owned profile, proven injection hit; original visibility and draft restored, explicit retry succeeds",
+      "taskRecord": "actual hidden Bot task adds its own result and journal; original private data stays, complete post-task private projection survives restart"
+    },
+    "uiBaseline": {
+      "ok": true,
+      "schema": 1,
+      "id": "openbot-native-ui-20261020-hidden-bots",
+      "uiSourceCommit": "99fcefa226ba5e1b5466e32c2497d9946ea8e98a",
+      "kernelSourceCommit": "99fcefa226ba5e1b5466e32c2497d9946ea8e98a",
+      "installedSourceSha256": "d39e5222dcb665d97a6c65bcb2e4c03d0c7070f16a05852164198ebafe8977b6",
+      "protectedFiles": 84,
+      "inlineStyleBlocks": 1,
+      "protectedSha256": "3062a1732131afd7b642c397edfb73c27f3573c5ea588e80c277a245566fcb9c",
+      "testsPassed": 35,
+      "unchangedProtectedFiles": 83,
+      "changedProtectedFiles": [
+        "src/bot-scope.js"
+      ],
+      "inlineStylesUnchanged": true,
+      "rendererHtmlChanged": true
+    },
+    "visual": {
+      "review": "final visual review after hidden-membership concurrency fix",
+      "verdict": "ship",
+      "finalAfterConcurrencyFix": true,
+      "evidence": {
+        "verification": "verification.json",
+        "checksPassed": 9,
+        "sourceFrozen": true,
+        "sourceSha256": "095146948ca8aad2762f3224732998d9748bbad2aee1299a189e06f6da533cee",
+        "normalExits": 2,
+        "paidModelCalls": 0,
+        "before": "../before-sidebar-light.png"
+      },
+      "pixelComparison": {
+        "referenceRound": "../ui-round4",
+        "method": "PNG decoded pixel comparison against round4; visual review performed on all six round5 images",
+        "results": [
+          {
+            "file": "01-hidden-from-list-light.png",
+            "byteIdentical": false,
+            "pixelDiffCount": 6,
+            "diffBoundingBox": [
+              1321,
+              26,
+              1401,
+              32
+            ],
+            "assessment": "仅顶部右侧控件的 1 像素抗锯齿颜色差异，无布局或内容变化"
+          },
+          {
+            "file": "02-empty-hidden-light.png",
+            "byteIdentical": true,
+            "pixelDiffCount": 0
+          },
+          {
+            "file": "03-hidden-space-dark.png",
+            "byteIdentical": true,
+            "pixelDiffCount": 0
+          },
+          {
+            "file": "04-hidden-compact-dark.png",
+            "byteIdentical": true,
+            "pixelDiffCount": 0
+          },
+          {
+            "file": "05-all-space-members-hidden-dark.png",
+            "byteIdentical": false,
+            "pixelDiffCount": 3,
+            "diffBoundingBox": [
+              251,
+              26,
+              945,
+              153
+            ],
+            "assessment": "3 个孤立像素的抗锯齿颜色差异，无布局或内容变化"
+          },
+          {
+            "file": "06-restored-hidden-light.png",
+            "byteIdentical": true,
+            "pixelDiffCount": 0
+          }
+        ],
+        "conclusion": "round5 与 round4 的可见 UI 实际一致；两处非字节一致仅为孤立抗锯齿像素，不构成视觉回归。"
+      },
+      "comparisonToBefore": {
+        "before": "默认左侧直接展示 Bot 列表，没有隐藏空间入口；主聊天 header 显示 HarvisBrain。",
+        "after": "隐藏空间作为左侧底部的低强调入口出现，不新增大页面；主聊天 header 继续保留当前 Bot，即使该 Bot 从默认侧栏列表收起。"
+      },
+      "screenshots": [
+        {
+          "file": "01-hidden-from-list-light.png",
+          "facts": [
+            "主聊天窗口 header 显示 VerifyBot。",
+            "左侧默认机器人列表没有 VerifyBot，底部显示‘隐藏空间 · 1’。",
+            "主聊天区仍显示 VerifyBot 的私有消息和输入草稿，顶部出现‘已移入隐藏空间’反馈。"
+          ],
+          "assessment": "通过：隐藏只收起左侧 Bot 行，当前会话和草稿继续可用。"
+        },
+        {
+          "file": "02-empty-hidden-light.png",
+          "facts": [
+            "左侧标题为‘隐藏空间’，列表区域显示‘隐藏空间为空’。",
+            "底部显示‘返回机器人列表’入口。",
+            "主聊天窗口 header 仍显示 VerifyBot，草稿仍在。"
+          ],
+          "assessment": "通过：空态简短，返回入口清楚，未创建额外页面。"
+        },
+        {
+          "file": "03-hidden-space-dark.png",
+          "facts": [
+            "深色模式下左侧隐藏空间显示 VerifyBot 与 BuildBot。",
+            "主聊天窗口 header 显示 BuildBot，左侧 BuildBot 行保持选中态。",
+            "返回按钮、头像、文本和输入草稿在深色主题下可读。"
+          ],
+          "assessment": "通过：隐藏集合与当前 header Bot 关系清楚。"
+        },
+        {
+          "file": "04-hidden-compact-dark.png",
+          "facts": [
+            "980×780 窄窗口仍显示隐藏空间、Bot 行、返回入口和聊天输入区。",
+            "侧栏、header、输入框和发送按钮没有横向溢出或遮挡。"
+          ],
+          "assessment": "通过：紧凑窗口没有明显布局回归。"
+        },
+        {
+          "file": "05-all-space-members-hidden-dark.png",
+          "facts": [
+            "左侧显示‘机器人 · OWNED_HIDDEN_SPACE’的空间上下文。",
+            "左侧空态明确写为‘当前空间的 Bot 均已隐藏’，底部显示隐藏空间数量。",
+            "主聊天窗口 header 显示研发组长，这是当前空间负责人会话，不表示侧栏仍展示该成员。"
+          ],
+          "assessment": "通过：空间成员全部隐藏时没有误报‘暂无成员’，当前负责人会话仍可访问。"
+        },
+        {
+          "file": "06-restored-hidden-light.png",
+          "facts": [
+            "重启恢复后的隐藏空间显示研发组长、VerifyBot、BuildBot、VisualBot。",
+            "主聊天窗口 header 显示 VisualBot，左侧 VisualBot 行保持选中态。",
+            "底部显示‘返回机器人列表’，说明隐藏集合和隐藏视图均可恢复访问。"
+          ],
+          "assessment": "通过：重启后的视觉状态与持久化隐藏集合一致。"
+        }
+      ],
+      "findings": [],
+      "limitations": [
+        "本报告判断的是截图中的视觉事实；保存失败和并发写入的正确性由 round5 的 9/9 自动验收及静态确定性回归覆盖。",
+        "像素对照中的少量差异是孤立抗锯齿像素，不是布局、文字或交互状态变化。"
+      ]
+    },
+    "independentBackendReview": "ship",
+    "queueRegression": {
+      "passed": 4,
+      "method": "actual renderer functions in a deterministic VM save queue; not a separate reimplementation",
+      "cases": [
+        "hide-success",
+        "hide-failure",
+        "restore-success",
+        "restore-failure"
+      ],
+      "failure": "earlier queued ordinary write succeeds, explicit visibility commit fails, no later corrective save; UI and durable state remain equal",
+      "success": "later queued write retains committed membership",
+      "npmTestIncludesRegression": true
+    },
+    "independentFrontendReview": "ship after confirming the concurrency fix"
+  },
+  "retainedAttempts": [
+    {
+      "name": "ui-round1",
+      "passed": 0,
+      "reason": "Harness waited on window.state, but production state is scoped inside an IIFE; replaced with actual rendered directory readiness.",
+      "normalExit": true
+    },
+    {
+      "name": "ui-round2",
+      "passed": 7,
+      "reason": "Harness prototype failure injection did not reach the already-bound production save gate; replaced with a single owned-file rename EIO and an explicit hit assertion.",
+      "normalExit": true
+    },
+    {
+      "name": "ui-round3",
+      "passed": 8,
+      "reason": "Harness expected memory to stay entirely unchanged after requesting a real task; existing task completion intentionally appends a journal. Final check requires the exact task journal plus unchanged originals and post-task persistence.",
+      "normalExits": 2
+    },
+    {
+      "name": "ui-round4",
+      "passed": 9,
+      "reason": "UI passed before final static review found optimistic membership leaking into earlier queued saves. Original success is retained and superseded by fixed round5."
+    },
+    {
+      "name": "queue-before-fix",
+      "expectedFailures": 4,
+      "reason": "Actual pre-fix renderer functions reproduced the optimistic preference leak."
+    },
+    {
+      "name": "queue-fixed-attempt",
+      "failures": 4,
+      "reason": "Test extraction omitted newly added snapshotHiddenBotIds helper; extraction corrected, same four business assertions pass."
+    }
+  ],
+  "boundaries": {
+    "finalPackage": "not_run",
+    "installedApp": "not_run",
+    "appRemainsUninstalled": true,
+    "realUserHomeTouched": false,
+    "realSubscriptionOrPaidModelUsed": false,
+    "hiddenDoesNotStopTasks": true,
+    "newExecutionResourcesOrPermissionGrants": false,
+    "newIpc": false,
+    "newDependencies": 0,
+    "dependencyLockUnchanged": true,
+    "cloudPackageExact": true,
+    "androidHubRightInspectorModified": false,
+    "parallelQuietControlsOrCalendarMerged": false,
+    "githubPushOrProductionDeploy": false,
+    "onlineDeveloperWebsiteUpdated": false,
+    "visualDetector": "not_run",
+    "mobileAndScreenReader": "not_run"
+  },
+  "evidence": "work/native-mainline-evidence/20261020-hidden-bots",
+  "guide": "hidden-bots.md",
+  "concurrencyFixCommit": "b73a9c06c2994a71467d100959ca98daf5443d43",
+  "implementationUnchangedAcrossUiRounds1to4": true,
+  "concurrencyFix": {
+    "ordinaryQueuedWrites": "confirmed membership until explicit operation commits",
+    "explicitCommit": "operation token alone carries requested membership",
+    "failure": "rollback only this target, preserving other fields and Bot preferences",
+    "finalUiRound": "ui-round5",
+    "preConcurrencyDraftEvidencePreserved": true
+  }
+}

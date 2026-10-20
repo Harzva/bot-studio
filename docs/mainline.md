@@ -1,5 +1,13 @@
 # 原生 UI 与内核统一主线
 
+最新开发入口（2026-10-20）：`work/native-hidden-bots` / `codex/hidden-bots-native`，从下述meeting-schedules/88da907继续。通过当前Bot“更多 → 移入隐藏空间”收起左侧行，侧栏查看/恢复；当前对话和输入、身份、记忆、任务、权限与真实空间关系保持。主脑始终可见，新Bot默认显示，单空间仅筛真实成员，Jarvis保持原布局。用法[隐藏空间](hidden-bots.md)，证据[源码验收](hidden-bots-verification.json)。
+
+后端b398107、UI98ec588、并发修复b73a9c0、功能/测试冻结99fcefa226ba5e1b5466e32c2497d9946ea8e98a，审阅基线2606541c3278a0e58aa1b3d906c0da5273b67ffb。runtime 77e398109cbfd6eb8ae0d762706d2b549b787604a986744642cea597f814869d/214，源Electron9/9绑定095146948ca8aad2762f3224732998d9748bbad2aee1299a189e06f6da533cee/214，最终只差UI来源元数据，实现不变。定向后端45/scope23/Meta98/生命周期6、实际renderer队列回归4、UI35分别过（组间重合不累加），未重跑完整npm。新队列回归纳入npm test。最终2次normal0/null、1个自有回环任务、6图Luna ship；旧9项成功后静态发现并修复排队保存泄露，原证据保留。
+
+UI84/1inline，保护SHA3062a1732131afd7b642c397edfb73c27f3573c5ea588e80c277a245566fcb9c；仅原保护bot-scope.js变，其余83/inline保持，index窄HTML/JS接线已真实验收。仍0.10.9开发源码、App卸载和原0.10.8包，未构建/安装、写用户home/Android/Hub/右栏、推GitHub或部署。quiet-controls/21be842与calendar-desk/eace15b独立候选未合；后续只窄合对应模块/钩子并重审组合基线，保留隐藏偏好与会议调度。
+
+## 上一源码检查点：MEETING-SCHEDULES
+
 最新开发入口（2026-10-20）：`work/native-meeting-schedules` / `codex/meeting-schedules-native`，从下述网盘目录52e88ba继续。会议不再限定临时：立即开会、一次预约、每周和每月固定会议复用同一入口，参会 Bot 各用自己的模型与 Harness。到点独立开会、讨论一轮并由主持汇总归档；错过不补开，重启不重放，取消后续与停止本次分开。用法见[会议室](meetings.md)，脱敏证据见[预约验收](meeting-schedules-verification.json)。Mac 到时须运行；Node 常开调度尚未接线。
 
 功能/测试冻结4741f1d8819df14435b19277d5f36364486b4ffe，已审阅基线85ac505a7a00f52f7a5dfd7dc1ef33dd5ad8257b；runtime f05bb4826c152dcdb371779a264b9273fa8c06182c78506bfb42136373c27e43/214。实际源Electron预约10/10、原会议15/15通过，分别3/15次自有回环模型请求，5次真实正常退出，无付费模型。完整npm944/46/48/48/8/21/55/28/44通过，绑定修复前5dd6101a；此后只有会议详情挂载与时区显示的JS窄修，其余运行字节不变，修后UI绑定7cefb77a。最终与UI probe仅baseline来源元数据不同，原回执不回填。UI84资源/1inline、35测试及9图Luna ship，原84仅会议JS/CSS改变，其余82/inline保持。

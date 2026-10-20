@@ -1699,3 +1699,21 @@ B2B后续澄清：同OpenBot内统一Bot服务/IPC；同Node多个客户端沿�
 9张最终亮暗/980窗口图Luna只读ship，未新增detector、真机移动端或屏幕阅读器验证。UI openbot-native-ui-20261020-meeting-schedules为84资源/1inline，保护SHA7aa1926106886777ebe6445be8744340f04c63dd4cd692a4381839fd3d6f3a7e；仅原会议JS/CSS改变，其余82与inline保持，35基线测试通过。审阅基线85ac505a7a00f52f7a5dfd7dc1ef33dd5ad8257b后runtime f05bb4826c152dcdb371779a264b9273fa8c06182c78506bfb42136373c27e43/214，和UI probe只差renderer/ui-baseline.json来源元数据，实现字节不变，旧证据不回填。installedSource d39仍指卸载前实际0.10.8，不是新安装声明。
 
 用法docs/meetings.md、脱敏回执docs/meeting-schedules-verification.json；私有原件native-mainline-evidence/20261020-meeting-schedules含失败、截图、真实退出和source对账。0.10.9仍开发源码，未打包/恢复/安装App，最近已验收包仍0.10.8；未改用户home、真实凭据、手机、云服务、在线文档站或GitHub。所有本轮文件所有权释放；后续以共享CURRENT最新入口核HEAD/WIP，calendar-desk的日历提醒是独立并行工作，只窄合其注册/工具钩子，不能用其旧main/preload覆盖本轮调度与关闭接线。
+
+## HIDDEN-BOTS 隐藏空间源码收尾（2026-10-20）
+
+用户希望左侧Bot过多时放入“隐藏空间”，保留常驻身份与工作。root从最新meeting-schedules/88da907建立native-hidden-bots/codex/hidden-bots-native，保留预约、紧凑聊天、扫码、27应用目录和website0.1.2。两explorer只读契约/侧栏，worker仅后端与语义测试，Luna仅原生index，root仅验收/脚本/基线/日志；没有整树覆盖renderer或其他并行WIP。
+
+复用顶层hiddenBotIds显示偏好、旧state:save和更多菜单，不创建组织空间/IPC。实际Bot ID去重，剔除主脑；新Bot默认显示。renderSidebar先真实空间成员投影，再筛隐藏，不改scope.project/执行/任务/会议/组织/矩阵目录。当前对话与草稿保持，成员全隐藏的空态、返回焦点与Jarvis恢复均明确。Meta v1字段可选，仅非空导出，校验唯一/实际引用/主脑；按botIdMap映射并入接收隐藏集合，不误藏原同IDBot，关闭应用偏好则导入Bot默认显示。旧snapshot缺字段保留接收偏好，显式[]可恢复；Store/main保持原任务结果、权限与绑定保护顺序。
+
+后端b3981079109b658f5e5626e3edeebd6e105b21f1，首UI98ec58858463b08bc96ccf4ad81a694a89dabfcd。后端45/45（scope7/main-save11/meta-core27）、完整scope23/23、Meta98/98、生命周期6/6过，分组重合不相加；7文件SHA与worker回执一致。未重跑完整npm。
+
+round4实际UI9/9后，独立静态审查发现真实并发阻断：旧queued写会携带当前乐观隐藏值，若其先成功、隐藏自己的flush失败，只有UI回滚，磁盘已提前隐藏。b73a9c06c2994a71467d100959ca98daf5443d43增加operation token：普通排队写在未commit前强制目标beforeHidden，仅本次提交写intended；真正成功后在saveChain resolve前标committed。失败只恢复该目标，保留其他Bot/新输入/导航。实际renderer函数VM回归4项（hide/restore×成功/失败）覆盖阻塞B0、旧P0成功、P1失败且没有纠正写时disk/UI仍一致；成功后的后排写保留新值。旧实现4项失败原件保留；初新test漏提取新helper的4项ReferenceError也保留，补齐实际函数提取后原业务断言全过。独立前端复核确认阻断解决ship。
+
+最终功能/测试99fcefa226ba5e1b5466e32c2497d9946ea8e98a，ui-round5真实源Electron9/9、source095146948ca8aad2762f3224732998d9748bbad2aee1299a189e06f6da533cee/214冻结。21 Bot旧配置、主脑不可隐藏、收起/恢复/空态焦点、多Bot、亮暗980窗、真实空间边界/全隐藏、Jarvis、真实EIO失败回滚/明确重试、重启不重放与资料保持均过。隐藏VerifyBot仍经真实TaskBoard/Pi无工具API完成1次自有回环模型调用，并在会议目录；执行前所有原私人投影保持，实际任务仅新增结果和该task journal，执行后私人投影重启保持。PID70979/71039正常quit0/null、完整before/will/quit及精确退出、无强杀，退出后才清自有profiles。付费模型/用户订阅0。
+
+原round1/2/3各0/7/8项失败与正常退出均保留：1误读IIFE内window.state，改实际渲染就绪；2 prototype注入未触达main启动bind的save gate，改仅自有bots.json rename一次EIO并断言命中；3错误期待真实任务后memory全不变，改严格检查新增task journal与原文保留。前三次只改harness，未粉饰为产品修复；round4成功和真正并发修复后round5成功分开保存，不回填旧摘要。
+
+最终6图Luna ship，和round4像素对照4图完全同、2图仅孤立抗锯齿差异，无布局变化。未独立截图失败Toast，该项由实际DOM断言覆盖；未跑设计规则detector/手机/屏幕阅读器。UI35/35和守卫过，baseline 2606541c3278a0e58aa1b3d906c0da5273b67ffb，UI84/1inline保护SHA3062a1732131afd7b642c397edfb73c27f3573c5ea588e80c277a245566fcb9c；仅原保护bot-scope.js变，其余83/inline保持。最终runtime 77e398109cbfd6eb8ae0d762706d2b549b787604a986744642cea597f814869d/214与最终UIprobe只差renderer/ui-baseline.json来源元数据，实现字节不变；先前17a8f6a/5f512bd9草稿已另存pre-concurrency证据。
+
+用法docs/hidden-bots.md、脱敏回执docs/hidden-bots-verification.json；私有native-mainline-evidence/20261020-hidden-bots保留全部失败/退出/截图/输入SHA/对账。无新依赖/IPC，lock不变、cloud package一致；仍0.10.9源码，未构建/恢复/安装App，卸载和旧0.10.8验收包保持。未动用户home/真实凭据/手机/服务/在线站，未推GitHub/发版。quiet-controls/21be842与calendar-desk/eace15b独立候选未合，后续窄合模块/钩子，不能旧main/index/baseline覆盖隐藏偏好或会议调度。本轮root/worker/Luna/explorer所有权全部释放。
