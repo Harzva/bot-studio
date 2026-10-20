@@ -1,0 +1,185 @@
+{
+  "schema": 1,
+  "date": "2026-10-20",
+  "version": "0.10.13",
+  "status": "Source candidate revision; no package or installation",
+  "baseCommit": "caffa5420f36e9ef6654a21e73f605bdbdfa207f",
+  "productCommit": "7a11ed16db4c65d94fd15f1f39c6ea1953b8f788",
+  "baselineCommit": "23adbd285b583c4b0966efb5ec4f7a06c03b20a6",
+  "branch": "codex/avatar-polish-native",
+  "source": {
+    "sha256": "7b24b58ee0437539321b427dcb83c28abfd25c6349ea25dce71f6dc3ade6f408",
+    "files": 247,
+    "packaged": false,
+    "installed": false
+  },
+  "ui": {
+    "ok": true,
+    "schema": 1,
+    "id": "openbot-native-ui-20261020-chat-polish",
+    "uiSourceCommit": "7a11ed16db4c65d94fd15f1f39c6ea1953b8f788",
+    "kernelSourceCommit": "a4526818341a9887c56dc89832a171f1df448008",
+    "installedSourceSha256": "27af15aeba586f3b11a80fdf5c281c65ddf0bdb046ad35bf5c5e1dce067e15e4",
+    "protectedFiles": 92,
+    "inlineStyleBlocks": 1,
+    "protectedSha256": "dd45478e95f039aa1077f58ad188806701badbbb9007d0fcf396c36329b41707"
+  },
+  "change": {
+    "file": "renderer/openbot-chat-layout.css",
+    "sha256": "e24dc00a91874995102b38c33282ec6d9f5444d3c1a5cd1d2cadb5faea2fdc77",
+    "description": "Scoped hidden selector now outranks the existing display:inline-flex rule",
+    "originalProtectedFiles": 92,
+    "originalProtectedChanged": [
+      "renderer/openbot-chat-layout.css"
+    ],
+    "inlineStylesUnchanged": true,
+    "avatarAssetsUnchanged": true,
+    "runtimeJavascriptUnchanged": true
+  },
+  "checks": {
+    "native": {
+      "pass": 8,
+      "checks": [
+        "Empty dark chat has hidden attribute and no visible Back to latest control",
+        "Existing avatar picker keyboard opening, selected focus, Escape and draft preservation remain",
+        "Short non-scrollable chat keeps latest control absent",
+        "Long history starts at bottom with latest control absent",
+        "Real upward wheel shows latest; keyboard activation returns to bottom and hides it",
+        "Light theme has same correct empty-state visibility",
+        "980px dark empty chat fits and keeps latest hidden",
+        "All original fixture Bot fields, appearance and messages remain exact"
+      ],
+      "errors": [],
+      "httpRequests": [],
+      "emptyDark": {
+        "hidden": true,
+        "display": "none",
+        "top": 0,
+        "height": 754,
+        "total": 754,
+        "gap": 0
+      },
+      "short": {
+        "hidden": true,
+        "display": "none",
+        "top": 0,
+        "height": 754,
+        "total": 754,
+        "gap": 0
+      },
+      "longBottom": {
+        "hidden": true,
+        "display": "none",
+        "top": 7284,
+        "height": 754,
+        "total": 8038,
+        "gap": 0
+      },
+      "reading": {
+        "hidden": false,
+        "display": "flex",
+        "top": 6384,
+        "height": 754,
+        "total": 8038,
+        "gap": 900
+      },
+      "restored": {
+        "hidden": true,
+        "display": "none",
+        "top": 7284,
+        "height": 754,
+        "total": 8038,
+        "gap": 0
+      },
+      "emptyLight": {
+        "hidden": true,
+        "display": "none",
+        "top": 0,
+        "height": 754,
+        "total": 754,
+        "gap": 0
+      },
+      "emptyNarrow": {
+        "hidden": true,
+        "display": "none",
+        "top": 0,
+        "height": 614,
+        "total": 614,
+        "gap": 0
+      },
+      "exit": {
+        "code": 0,
+        "signal": null
+      },
+      "ownedProfileRemoved": true
+    },
+    "uiGuard": {
+      "pass": 39,
+      "fail": 0,
+      "logSha256": "304855ed1c3e64f9ac2b7efd64be9605d455a10d242252bfbf15acd7a9fd0132"
+    },
+    "legacyHistorySuite": {
+      "completed": false,
+      "exit": 1,
+      "passedBeforeFailure": 15,
+      "failure": "Timed out waiting for first held SSE response",
+      "requestsCount": null,
+      "sourceReview": "Inherited API chat uses buffered chatOnce(stream:false); the old fixture requires stream:true. Source inference; raw request body/count were not exported.",
+      "sourceUnchangedFromBase": true,
+      "reviewSha256": "11336f2979159ff397d2070c0844ddf89f39d95a3f0a886791e430bdd27a139d",
+      "logSha256": "5726a8cc158ada13efa864ca38f0618f6c48808cc83078b558c00cfe3429079a"
+    }
+  },
+  "visual": {
+    "reviewer": "Independent cxluna",
+    "screenshots": [
+      {
+        "file": "final-dark-empty.png",
+        "sha256": "9bb6c15ece62336ebc0de73f410dc593ce43f74ab6a73027aa95e230f430250e",
+        "reviewByteIdentical": true
+      },
+      {
+        "file": "final-dark-reading.png",
+        "sha256": "3b354a441bececb5942e7bd5518528b6bd53be13cde5ac45efb9761763f9cf3d",
+        "reviewByteIdentical": true
+      },
+      {
+        "file": "final-dark-avatar-focus.png",
+        "sha256": "a5844cf1ca8d267cb27211483ab5eec2f626929e808485a1c6a83ea46baf0a7d",
+        "reviewByteIdentical": true
+      },
+      {
+        "file": "final-light-empty.png",
+        "sha256": "61b946818378dfe74662817dcd7eae49a853201e921c229bfa5fca647bd74b9e",
+        "reviewByteIdentical": false
+      },
+      {
+        "file": "final-dark-empty-980.png",
+        "sha256": "ae68e116beebbbe0f9aec59b10da7ab16bfb1db9613d5e1199f46ab6dec5f3ed",
+        "reviewByteIdentical": true
+      }
+    ],
+    "reviewFile": "visual-review.md",
+    "reviewedBeforeBaseline": true,
+    "postBaselineImagesSameUi": true
+  },
+  "installedApps": {
+    "canonical": {
+      "before": "9923194fc7be2ef8a272c6ef6e489d38a99619eff6e6b22c2efe09dc10d31288",
+      "after": "9923194fc7be2ef8a272c6ef6e489d38a99619eff6e6b22c2efe09dc10d31288"
+    },
+    "reference": {
+      "before": "05e2acad98c2939e3d66dc5e0563dca3528b19232233370d73e05aa2d2c361b7",
+      "after": "05e2acad98c2939e3d66dc5e0563dca3528b19232233370d73e05aa2d2c361b7"
+    }
+  },
+  "boundaries": [
+    "All Bots and messages are isolated synthetic fixtures",
+    "Final probe has no model calls, HTTP requests or user data changes",
+    "Original full history fixture was not altered; its failure is preserved rather than counted as pass",
+    "No executable behavior, permissions, Android, Hub or production changes",
+    "Parallel Linux desktop candidate 2cac8994 remains separate",
+    "No build, install or publication"
+  ],
+  "evidenceDirectory": "work/native-mainline-evidence/20261020-avatar-polish"
+}

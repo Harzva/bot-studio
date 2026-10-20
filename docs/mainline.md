@@ -1,5 +1,9 @@
 # 原生 UI 与内核统一主线
 
+最新 UI 收尾修订入口为 **`work/native-avatar-polish / codex/avatar-polish-native`**（0.10.13 候选，2026-10-20），从下述配色交付 `caffa542` 完整继承。产品 `7a11ed16db4c65d94fd15f1f39c6ea1953b8f788` 只修复聊天“回到最新”的隐藏样式优先级；原32角色与产品运行JavaScript保持。最终 source `7b24b58ee0437539321b427dcb83c28abfd25c6349ea25dce71f6dc3ade6f408` /247，UI92/1inline、guard39与实际原生8项通过，独立深浅/980/阅读/头像焦点复核接受。旧完整历史 E2E 的 SSE 夹具与现有缓冲 API 路径失配，15项后超时，原件及推断边界已留档，不宣称全套通过。仅源码修订，未构建或替换App；并行完整Linux桌面候选仍独立。详见[安静界面](quiet-ui.md)及[回执](chat-visibility-verification.json)。
+
+## 上一深色配色源码检查点
+
 最新已验收 UI 源码为 **深色角色配色候选**（0.10.13，2026-10-20）：`work/native-dark-avatars` / `codex/dark-avatars-native`，产品 `62752094aee9c51f0c539f0dd0c7e46eba3abb93`，完整继承英文 UI `6a65c1d`。深色 OB 使用琥珀黄，32 个自有角色自动切换夜间配色；浅色、原 Bot 数据与静态蓝色资产保持。实际源摘要 `c3f617fb774b5504465aabd122fd995465ca1fea5c39d9ac1ba0cb302eec294c` /247，UI92/1inline，原生 8 项与独立视觉复核通过。仅源码预览，未替换安装版。见[配色说明](dark-avatar-palette.md)及[回执](dark-avatar-palette-verification.json)。下述并行 Linux 桌面候选仍独立，不以候选版本号代替合流证明。
 
 ## 上一英文 UI 源码检查点

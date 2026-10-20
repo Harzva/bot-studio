@@ -1,5 +1,12 @@
 # OpenBot 开发与交接日志
 
+## 2026-10-20 — 聊天隐藏状态与头像交互收尾（0.10.13 候选修订）
+
+- 核 CURRENT 最新 `native-dark-avatars/caffa542` 干净树、UI92/1inline与source c3f617fb…后建立 `native-avatar-polish/codex/avatar-polish-native`。两个Agent分别只读检查实际截图与行为源码，确认空聊天中“回到最新”可见：旧 `[hidden]` 规则优先级低于后续双ID display规则。Luna仅改 `renderer/openbot-chat-layout.css` 一行，产品 `7a11ed16`；头像选择器已有选中焦点/Escape/焦点返回/草稿逻辑，无实际缺陷，因此保持设计与行为。
+- 实际隔离源 Electron8项通过：空/短/长记录底部隐藏、真实wheel上滚显示、Enter回到底部隐藏、深浅/980、头像键盘选中聚焦/Escape/草稿和原Bot对象保真。无模型/HTTP/renderer错误，正常exit0/null并清自有资料；pre-baseline与final两次分列，不累加。5张审阅图独立Luna接受；final中4图逐字相同，浅色另独立复核。原92保护仅聊天CSS变化，inline、运行JS、角色与其他91保持；基线23adbd2，guard39/39，未弱化保护。
+- 额外未修改的旧 `npm run test:chat-history` 通过15项后等待首个held SSE超时，0renderer错误/外部请求。源码推断：继承的API聊天走chatOnce(stream:false)，而夹具assert stream:true后才held；没有原始请求体/数量回执，不能把推断写成实测请求。test/main/llm/driver与caffa542逐字相同。没有为通过旧测试修改生产协议、替换断言或假造流式事件；原失败/只读诊断保留E/history-regression与history-fixture-review.json。原测试保留其隔离资料供诊断，本轮自有新probe资料已清。
+- 最终 source `7b24b58ee0437539321b427dcb83c28abfd25c6349ea25dce71f6dc3ade6f408` /247 与真实runtime匹配；UI92/1inline、保护 `dd45478e95f039aa1077f58ad188806701badbbb9007d0fcf396c36329b41707`。用法[安静界面](quiet-ui.md)，机器[回执](chat-visibility-verification.json)，原始证据 `work/native-mainline-evidence/20261020-avatar-polish`。仍是0.10.13源码候选修订；两个安装App ASAR保持，没有打包/安装、真实账号模型、Android/Hub/右栏结构、生产或GitHub发布。并行Linux桌面2cac8994未合入。
+
 ## 2026-10-20 — 深色主题角色配色收尾（0.10.13 源码预览）
 
 - 从 CURRENT 最新英文 UI `native-english-ui / 6a65c1d` 干净树建立 `native-dark-avatars / codex/dark-avatars-native`；开工核原 UI91/1inline。Luna 只负责新增夜间 CSS、两个自有 SVG 生成器及 DESIGN，root 负责 HTML 接线、版本、守卫、隔离原生验收和文档；explorer 只读复核，第二位 Luna 独立验图。其他并行 WIP 保持。
