@@ -1,0 +1,496 @@
+{
+  "schema": 1,
+  "date": "2026-10-20",
+  "version": "0.10.9",
+  "status": "source_only_verified",
+  "base": "5712d810a412d28d95e35d27ef305c18b1ff7c14",
+  "productCommit": "5c616ee695b8399b4078c11be2977b7a840a2ab5",
+  "branch": "codex/personal-runtime",
+  "runtime": {
+    "sourceSha256": "ba1f5ab3f185c836bb9f18ebf661812c38a4dd44c44b6b91e0f0ec1303244def",
+    "inputCount": 218
+  },
+  "uiBaseline": {
+    "ok": true,
+    "schema": 1,
+    "id": "openbot-native-ui-20261020-hidden-bots",
+    "uiSourceCommit": "99fcefa226ba5e1b5466e32c2497d9946ea8e98a",
+    "kernelSourceCommit": "99fcefa226ba5e1b5466e32c2497d9946ea8e98a",
+    "installedSourceSha256": "d39e5222dcb665d97a6c65bcb2e4c03d0c7070f16a05852164198ebafe8977b6",
+    "protectedFiles": 84,
+    "inlineStyleBlocks": 1,
+    "protectedSha256": "3062a1732131afd7b642c397edfb73c27f3573c5ea588e80c277a245566fcb9c"
+  },
+  "implementation": {
+    "cloud-resources/npm-package.json": "56057a2725843958ba037417703f84ab5f33396f80fd4ea7870b319b4852b0a4",
+    "main.js": "92f49d33c40221ef9fcfb786e83654dee600618347ca6288350da0bdfa5763a8",
+    "package.json": "56057a2725843958ba037417703f84ab5f33396f80fd4ea7870b319b4852b0a4",
+    "preload.js": "87272ce7137cd4f097675d3a982fb7cdaa06cf183300d3dc7bfb0b03159da081",
+    "renderer/index.html": "35974a6bf028ebea80fb8a86ce9a9bb28d3f9c07ce1b8367db484a12c54dfaa3",
+    "scripts/checkpoint-file-audit.js": "41e0d6cbf4beb769caba8c20ffbc395bdb4c038c714d83e1822c5378ffe30218",
+    "src/action-completion.js": "2447043cb11481b6ac5ecc7c508d920117897bd3d446b511f044cf5f35c82641",
+    "src/desktop-steering.js": "18ecc25bcbbd0a256da1aa019a911559286fa0a384deff00ed48fc5a627ee202",
+    "src/desktop-tools.js": "3f247cd58e8efbbbb5cf3b9700e2c62e941d765268a52040df6b3c3b4f5e6092",
+    "src/file-audit-checkpoints.js": "e5687ec228e417753e3a5d466be2c197219025acceb13ed1b5680a4b792d2c8f",
+    "src/quiet-notifications.js": "57dcf1a325ec06c8d6e50d74b2be0a45d6cf915e9f6b35f8bd308a555abe0314",
+    "src/screen.js": "309742dd07961baea621b77e8ed1c5fe7b4e4d58e68a270e8fc9b1df174baac5",
+    "src/state.js": "9b5033209abbca0d7f499b497947d6558d288e1ffef219068c84c74859b77b75",
+    "src/tool-history.js": "1618ce9c28c786154dd08deb3e127b899eb236ebd70fffbce962bbbbf11bc7b3",
+    "src/tools.js": "4cb4ea51f9c5308366e38679392deba22af95e3c212d2b9398916377c168e721",
+    "src/usage-accounting.js": "74c141a3c273dab6108aff2b0b22b02430f04ea7e0f497aeabc54072b2156c05",
+    "test/bot-api-routing.test.js": "0d04f01d521f452d42218ba088ba315c55bd2b8e9f1d3694da7cc92c1ff26b8f",
+    "test/chat-intent.test.js": "ab57d180d2a4d5cb995d512bedf7e7e3e75814bf815be113970ed1f908bb8ff7",
+    "test/desktop-steering-renderer.test.js": "0d6afdcbf3893c26f95c97d288935fbe90b19422ead38ddda1703354491dd99b",
+    "test/desktop-steering-screen.test.js": "91fd0b1fa4d753370b0d91832aba3821956edd144ee1e363c4d0dd2cfa3b10f9",
+    "test/desktop-steering-tools.test.js": "d12224337c32c435e3728106030ee9a76bc7d58fa39ebadab05225b7d9cb4d56",
+    "test/desktop-steering.test.js": "39555bccbf5afadd40fe0bdf366436309da91ea7db2f64bfa2b40cf14107ac1a",
+    "test/file-audit-checkpoints.test.js": "bd8974165b477a31b1e276777b6484124971ae0dfb7a321af0f2f70e389483cd",
+    "test/fixtures/checkpoint-process.js": "43168d93081bb081c0f277b2b665fa9817cd7eff566d7cc43efaafa2ab6c1026",
+    "test/main-desktop-steering.test.js": "9d7f0f2c0cd15aa70ebeddded60e1800f2fc2d80c55281df994626a29f4c8b1d",
+    "test/native-permission.test.js": "0a07059d21160c327539ac96ca0f3341c4509b1a3385a43966692420e9775f39",
+    "test/quiet-notifications.test.js": "8bd31c9c32b01a95fa1489870fb17f07d96dcd613113ac110f36535d3b6b1c98",
+    "test/steering-state.test.js": "3a7cf290cd7c9dabbfdd4310edc25902b602c0af06515ad366ebd84b670978a9",
+    "test/tool-history.test.js": "34627f68c9a45852742e2983e38c00d83db6ba1995ef0f69492c24a0abc63bd8",
+    "test/tools.test.js": "28171bbe903e64df0f24538681eb2de7f2996e8227b0e769e94869a34abd4d59",
+    "test/usage-accounting.test.js": "edf0e0e5d3cd9cbf6cbf8fc6357d827302cb11918533ec54e2cb41ca55f03f0c",
+    "test/worker-browser.test.js": "0eeeb05284a9a956ddd7a7c159106edb1eb2f456ce9c331cd1c30073b37a685d"
+  },
+  "verification": {
+    "npm": {
+      "core": {
+        "passed": 970,
+        "tests": 970
+      },
+      "groups": [
+        {
+          "tests": 46,
+          "passed": 46,
+          "failed": 0,
+          "cancelled": 0,
+          "skipped": 0
+        },
+        {
+          "tests": 48,
+          "passed": 48,
+          "failed": 0,
+          "cancelled": 0,
+          "skipped": 0
+        },
+        {
+          "tests": 48,
+          "passed": 48,
+          "failed": 0,
+          "cancelled": 0,
+          "skipped": 0
+        },
+        {
+          "tests": 8,
+          "passed": 8,
+          "failed": 0,
+          "cancelled": 0,
+          "skipped": 0
+        },
+        {
+          "tests": 23,
+          "passed": 23,
+          "failed": 0,
+          "cancelled": 0,
+          "skipped": 0
+        },
+        {
+          "tests": 55,
+          "passed": 55,
+          "failed": 0,
+          "cancelled": 0,
+          "skipped": 0
+        },
+        {
+          "tests": 28,
+          "passed": 28,
+          "failed": 0,
+          "cancelled": 0,
+          "skipped": 0
+        },
+        {
+          "tests": 44,
+          "passed": 44,
+          "failed": 0,
+          "cancelled": 0,
+          "skipped": 0
+        },
+        {
+          "tests": 4,
+          "passed": 4,
+          "failed": 0,
+          "cancelled": 0,
+          "skipped": 0
+        },
+        {
+          "tests": 120,
+          "passed": 120,
+          "failed": 0,
+          "cancelled": 0,
+          "skipped": 0
+        }
+      ],
+      "note": "Groups overlap; do not add together."
+    },
+    "electron": {
+      "sourceSha256": "ba1f5ab3f185c836bb9f18ebf661812c38a4dd44c44b6b91e0f0ec1303244def",
+      "sourceInputCount": 218,
+      "pid": 83437,
+      "exit": {
+        "code": 0,
+        "signal": null
+      },
+      "completed": true,
+      "passed": 6,
+      "failed": 0,
+      "results": [
+        {
+          "name": "source Electron uses isolated temporary data",
+          "appPath": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-personal-runtime",
+          "userData": "/var/folders/t5/7s2qd_ds6fz40jv3r39nb8n40000gn/T/ob-personal-runtime-Qpu29L/userdata",
+          "packaged": false,
+          "pid": 83437
+        },
+        {
+          "name": "actual Enter correction is durable and waits for the old non-cooperative tool",
+          "streamId": "st_mvg6ylf1nc5ywh"
+        },
+        {
+          "name": "late old completion is rejected; only the corrected result reaches chat",
+          "doneEvents": 1
+        },
+        {
+          "name": "actual model usage reaches durable audit with cache counts and separate currencies",
+          "rounds": 2
+        },
+        {
+          "name": "actual stop button remains busy until the underlying dependency exits"
+        },
+        {
+          "name": "frozen source and clean renderer throughout acceptance"
+        }
+      ],
+      "requests": [
+        {
+          "label": "OLD",
+          "at": 1792471012935,
+          "usageRound": 0
+        },
+        {
+          "label": "NEW",
+          "at": 1792471013372,
+          "usageRound": 1
+        },
+        {
+          "label": "STOP",
+          "at": 1792471014248,
+          "usageRound": 2
+        }
+      ],
+      "rendererErrors": [],
+      "paidModelCalls": 0,
+      "realOsNotifications": 0,
+      "scope": "Actual source Electron UI/IPC with controlled host dependency, owned loopback model, and stubbed OS notification show; not a packaged App or real provider.",
+      "scriptSha256": "643c2124b7013b5036cc304dae3ff445b603717c0008861e0740616ae8c5a295"
+    },
+    "independentReviews": {
+      "type": "coordinator summary of independent review messages",
+      "checkpoint": {
+        "initial": "rejected",
+        "findings": [
+          "confirmed structure summaries scanned three extra times during input validation",
+          "check-then-write backup symlink followed by generic writer"
+        ],
+        "final": "accepted for fixed file-audit explicit resume only",
+        "sourceSha256": "e5687ec228e417753e3a5d466be2c197219025acceb13ed1b5680a4b792d2c8f",
+        "independentTests": {
+          "passed": 52,
+          "failed": 0
+        },
+        "originalProbesAfterFix": {
+          "executedSteps": 1,
+          "confirmedSummaryScans": 0,
+          "symlinkInsertedAfterPrecheck": true,
+          "outsideOverwritten": false,
+          "backupOrdinary": true
+        }
+      },
+      "usage": {
+        "review": "accepted within reported metadata and retained-history scope",
+        "independentTests": {
+          "accounting": 8,
+          "history": 12
+        },
+        "eventProjectionReview": "accepted after real source Electron exposed canceled-run cost loss through generic redaction",
+        "toolsSha256": "4cb4ea51f9c5308366e38679392deba22af95e3c212d2b9398916377c168e721",
+        "independentEventTests": 13,
+        "privacyProbe": "explicit zero and currency/source preserved; prompt, credentials and arbitrary text excluded; generic redaction unchanged"
+      },
+      "quiet": {
+        "initial": "rejected",
+        "findings": [
+          "missing primary ignored retained backup and replayed notification",
+          "TaskBoard alert classified stale pre-delivery snapshot"
+        ],
+        "final": "accepted for quiet module and post-delivery task hook",
+        "independentTests": {
+          "quiet": 8,
+          "mainVmAtReview": 13
+        },
+        "mainSha256AtReview": "8f227d887c011425e5b3e9b2c5e1586026867f7c9072ebdc91840ec3126052b6"
+      },
+      "steering": {
+        "initial": "rejected_pending_screen_fix",
+        "sourceSha256AtReview": "8f227d887c011425e5b3e9b2c5e1586026867f7c9072ebdc91840ec3126052b6",
+        "findings": [
+          "ScreenManager aborted wrapper before native insertText promise settled, allowing replacement too early",
+          "managed done could precede tracked-dependency drain and expose lane busy window"
+        ],
+        "probeBeforeFix": {
+          "newStarts": 1,
+          "nativeSettled": false,
+          "oldTerminal": "superseded",
+          "screenPending": 0
+        },
+        "final": "accepted for original two blocking entrypoint probes",
+        "mainSha256": "92f49d33c40221ef9fcfb786e83654dee600618347ca6288350da0bdfa5763a8",
+        "independentTests": {
+          "rawScreen": 7,
+          "mainVm": 15,
+          "failed": 0,
+          "skipped": 0
+        },
+        "originalProbesAfterFix": {
+          "beforeNativeRelease": {
+            "newStarts": 0,
+            "nativeSettled": false,
+            "oldActive": true
+          },
+          "afterNativeRelease": {
+            "newStarts": 1,
+            "nativeSettled": true
+          },
+          "managedSuccessAndFailure": {
+            "terminalEventsBeforeDependency": 0,
+            "terminalEventsBeforeDurableSave": 0,
+            "notificationsBeforeRelease": 0,
+            "terminalEventsAfterReleaseEach": 1,
+            "nextOrdinaryChat": "succeeded",
+            "laneActiveAfterRelease": false
+          }
+        }
+      }
+    },
+    "visualReview": {
+      "reviewer": "cxluna",
+      "decision": "ship",
+      "sourceSha256": "ba1f5ab3f185c836bb9f18ebf661812c38a4dd44c44b6b91e0f0ec1303244def",
+      "images": [
+        "electron-round4-busy-light.png",
+        "electron-round4-queued-light.png",
+        "electron-round4-audit-light.png",
+        "electron-round4-audit-dark.png",
+        "electron-round4-chat-narrow.png",
+        "electron-round4-stopping-light.png"
+      ],
+      "findings": [
+        "Busy/processing and stop controls are visible.",
+        "Both original and correction messages are visible; no false completed status.",
+        "Audit cache hit80/miss70 and USD0.001/CNY0.004 readable separately in light and dark without overflow.",
+        "980px desktop chat, side rail, input, send and latest controls fit without overlap."
+      ],
+      "limitations": [
+        "Queue/stop-specific words are not visible in these screenshots; screenshots alone do not prove exit. Runtime assertions separately verify drain before idle.",
+        "Dark selected Bot-row text contrast could be improved later."
+      ],
+      "filesChanged": false,
+      "appOperated": false
+    },
+    "attemptHistory": {
+      "npmInitial": {
+        "passed": 947,
+        "tests": 969,
+        "causes": [
+          "usage accounting lost through generic event redaction",
+          "legacy VM extraction/stubs and async fixture mismatches"
+        ]
+      },
+      "npmBeforeAuditLoad": {
+        "core": 970,
+        "allGroupsPassed": true,
+        "note": "Superseded by final exact-source full run after one audit loader field fix."
+      },
+      "electron": [
+        {
+          "round": 1,
+          "passed": 1,
+          "failed": 1,
+          "reason": "Test process require unavailable; no model calls.",
+          "exit": {
+            "code": 0,
+            "signal": null
+          }
+        },
+        {
+          "round": 2,
+          "passed": 3,
+          "failed": 1,
+          "reason": "Canceled old-run cost lost through usage event redaction.",
+          "exit": {
+            "code": 0,
+            "signal": null
+          }
+        },
+        {
+          "round": 3,
+          "passed": 4,
+          "failed": 1,
+          "reason": "Audit loader omitted new accounting field.",
+          "exit": {
+            "code": 0,
+            "signal": null
+          }
+        },
+        {
+          "round": 4,
+          "passed": 6,
+          "failed": 1,
+          "reason": "Test harness retained Playwright Node inspector during app.quit; exit not observed within window.",
+          "exit": "unobserved; later exact PID absent, no signal delivered"
+        },
+        {
+          "round": 5,
+          "passed": 6,
+          "failed": 0,
+          "reason": "Final source exact run; Playwright close detaches inspector.",
+          "exit": {
+            "code": 0,
+            "signal": null
+          }
+        }
+      ]
+    },
+    "cleanup": {
+      "finalChildAbsent": true,
+      "finalTemporaryProfileAbsent": true,
+      "canonicalAppAbsent": true
+    }
+  },
+  "scope": {
+    "steering": "Local desktop API/CLI/ACP/browser turn coordination; active delegated children block automatic replacement. Unknown cleanup remains sealed.",
+    "checkpoint": "Explicit fixed read-only file audit CLI only. Revalidates input fingerprints; confirmed structure summaries are not replayed. No arbitrary Agent recovery.",
+    "usage": "Actual reported metadata in retained ToolHistory runs; absent values unknown, currencies separate; not full account billing.",
+    "notifications": "Local fixed-copy OS sender with durable dedup. Actual source UI acceptance stubs show(); not proof of real OS visibility.",
+    "heavyInfrastructureAdded": false,
+    "newDependencies": false,
+    "paidModelCalls": 0,
+    "realMessagesSent": 0,
+    "appBuilt": false,
+    "appInstalled": false,
+    "cloudDeployed": false,
+    "publicPushed": false,
+    "phoneOrSleepAcceptance": "unchanged; see phone-link-status.md"
+  },
+  "evidence": {
+    "location": "private sibling native-mainline-evidence/20261020-personal-runtime",
+    "files": {
+      "checkpoint-review-two-blockers-final.log": "62117ac51fe58d998e468329e0295692a8c3ec5a28e78d6c49e1c35a42d2a66c",
+      "checkpoint-review-two-blockers-red.log": "6d9a130b8d8b7de00f8289d5bbe89d0a0f469ebdf9dad77df5824f9f108b57a1",
+      "checkpoint-review-two-blockers-round1.log": "eac40d5618bed6661a06af64e909d477ca7ace833c733a0152346ed2d9876c25",
+      "checkpoint-review-worker-receipt.json": "bcbf259ad35a72e1d8da5c69a3e124ede2ff155fc070abfa54ab4338998d3a72",
+      "checkpoint-tests-final.log": "5b5939655b7aff69a509ce809a584297468cdc5d0100077ca506e3acdd7cafba",
+      "checkpoint-tests-round1.log": "b298e220eb505b885262dbc28af0dc9609afc6509bc4d351b769b6f291a0a523",
+      "checkpoint-tests-round2.log": "81d6206ef368b7c99812bf6edd50def6e8a36c522d7e593638a4796be65cf429",
+      "checkpoint-tests-round3.log": "1419126055965bab434a4cb7c4a32f82b7e89739f991fdeb3d5eed8ac8df7366",
+      "checkpoint-worker-receipt.json": "5f4cc566d9b83dabd1655b6ef79901b449d7daf310ae7768d67449bbc7feaaca",
+      "electron-round1-process.log": "bbd581ec7a60e11092c40a59df951c97e110c202071b1a90ac715ae8702e018a",
+      "electron-round1-receipt.json": "952f6c7eade64f591d4630b33f97c8b9af1af80dcfd987ad0b27a8b7f2d9faa3",
+      "electron-round1.log": "923ce73d83ded8f7ac0a6514f3cfcad1ed360494f722ad595bb878a3313bd77b",
+      "electron-round2-busy-light.png": "6f6b1bea724b3db97fff2ec9f3e0216666cb6a917b27a92f82bb758bd9b44cfc",
+      "electron-round2-process.log": "bbd581ec7a60e11092c40a59df951c97e110c202071b1a90ac715ae8702e018a",
+      "electron-round2-queued-light.png": "51419d0192b01eff1bd3bd82c08d8ed6e5ac7da9b2dd3f1b48fda36c1755e784",
+      "electron-round2-receipt.json": "bc7625083a54f71f9b1fffd73cdf3a9a65d8f4725e012d359a1ae474791c416d",
+      "electron-round2.log": "b8a2ff49f8782934c617f8e302a3cd45349b8e92058a0f318980828b1f997c03",
+      "electron-round3-busy-light.png": "82f9903bcce6c41f5e8778cf904864af6ded257e59c907d23c0baa1f08fd117c",
+      "electron-round3-process.log": "bbd581ec7a60e11092c40a59df951c97e110c202071b1a90ac715ae8702e018a",
+      "electron-round3-queued-light.png": "15edc5a9ecbee27a74b11bd247e7c0db181b5d5157979fa3f898c3a40a720116",
+      "electron-round3-receipt.json": "2a93d75b9a752027a8ecf7904fa22f59278109e5617d3e3b885d998940f43b78",
+      "electron-round3.log": "d09f3ddf7cb566067ebf16c21978869ba29498293283bec346895dd33b848e1b",
+      "electron-round4-audit-dark.png": "7618a487438f7fea742a3c0e78d4ea84bcb478473eac7d77b98b1ad36f76b4ea",
+      "electron-round4-audit-light.png": "f83c25b6ce1e26a783a5a84bc0c0aa908f5343c7c1cb732ec7208746aeadd6c5",
+      "electron-round4-busy-light.png": "9d93cb7cf9657e22f50abae0d00ad876fee5840d4efc5994845454b60fbdd3a9",
+      "electron-round4-chat-narrow.png": "9f394840ab5fa4c83df73019ac003d4740ab1c45e42e4d9871385104e5bca152",
+      "electron-round4-cleanup.json": "cd65f0ce324133f0b45fc3c1d88b1f1591170abdba1a47f4957628531d6a17df",
+      "electron-round4-closed-journal.json": "ac8395e93376549e420b95fdc43ee52ce9105ed79ae17ca5dae286b2002da6df",
+      "electron-round4-process.log": "bbd581ec7a60e11092c40a59df951c97e110c202071b1a90ac715ae8702e018a",
+      "electron-round4-queued-light.png": "5a1a9cea3f4a089e6e0c8a8843e92c10001fbee40146170847c534a5184f9691",
+      "electron-round4-receipt.json": "70fc00ca711128aea1095fd270e73d7e9519f0f6f2cc2d8f73ec51d40d576ada",
+      "electron-round4-stopping-light.png": "bc732aa31f5fec647668e70159def74c4451be4d75e09322e2c38888a0eb6b69",
+      "electron-round4.log": "437c1cb4957f4c1e982bd208f86c79f67e9bf8c8ea3411bb251406a5d3247896",
+      "electron-round5-audit-dark.png": "962d6595b0a82fd9d493522014ae644c0ce118f32959ecaa154fe01fa3682192",
+      "electron-round5-audit-light.png": "18d1b9b70111c3ad8146d8371b8ec7c9b0d9c16cf7d9922a93cad7d0684ea881",
+      "electron-round5-busy-light.png": "e3bbe4545ea0e2cfab1729a23be64d02c1646c883e78be3b2507ee619a9539d4",
+      "electron-round5-chat-narrow.png": "98cb2be187c1b4be9ae762640dcf0bbb01fed080cad110b94c77fb98fe5afd80",
+      "electron-round5-process.log": "0192d06c42cdd1edf3e08518212708fc5b7d1e43e78be3d1488caffe2aa5a875",
+      "electron-round5-queued-light.png": "0786cd8a7bbf44cd20c52881782f21ef985e6cd0bb7587289ea5a6ea9c1dcfaa",
+      "electron-round5-receipt.json": "b4a8fdd815396a6eed99afa54ccdc215e6464df46c8637961a175d30d4daaec3",
+      "electron-round5-stopping-light.png": "1e73b19069baebed8fa601e2a44d30402ab7eab42b1066d98cacf5a1d567663e",
+      "electron-round5.log": "de677abfcb0aa8fd59de41eb5f9cdb94695859bc93570976ddb62d22d113551e",
+      "electron-runtime-probe-round1.cjs": "81e690370e13429842b069e95ce3c89427bced3f21b5cecb1ffd8209a0b413f3",
+      "electron-runtime-probe-round2.cjs": "cee0a7761b96319709672b5c1930a21a63ff098fae487a856ef328834491990c",
+      "electron-runtime-probe-round3.cjs": "cee0a7761b96319709672b5c1930a21a63ff098fae487a856ef328834491990c",
+      "electron-runtime-probe-round4.cjs": "cee0a7761b96319709672b5c1930a21a63ff098fae487a856ef328834491990c",
+      "electron-runtime-probe.cjs": "643c2124b7013b5036cc304dae3ff445b603717c0008861e0740616ae8c5a295",
+      "independent-reviews.json": "83fe42ac39e3a72eff8d94429e3c7316c0475e57d5d0f7f2ddc58e73fb739a9e",
+      "legacy-main-fixtures-freeze.json": "e2d2172475ed958ca15823a2ae30bb2b700271702db095bd3a758f138b2e3f1c",
+      "legacy-main-fixtures.green.log": "ebb9228648e980a475c24852e3ac82fbba05ce26e705224b39a0411cecb3a5e7",
+      "npm-test-before-audit-load.log": "59e3e275c84ec7127fb1da31f98ab6dcf87c9b5135cea589f927023403dedf7f",
+      "npm-test-before-usage-fix.log": "b36d52ef8ce02cf590ddb72cd2c73ab5e0b1dc4b742e5c80098d1be49abbb5bd",
+      "npm-test-final.log": "37ba1819dd4e438adaed293cad5fae9e51e7c552ebaaf94ea4046b13fd6d0a8f",
+      "npm-test.log": "b36d52ef8ce02cf590ddb72cd2c73ab5e0b1dc4b742e5c80098d1be49abbb5bd",
+      "personal-runtime-preflight.log": "7d570d3b54bbb5e18538d3298ac45b99b15502d9a73f075a21e590037927d538",
+      "quiet-final.log": "b0872108bff160bd857a5d5a8bb94c760dcf921bd8b67f2812bd84ef750b8049",
+      "quiet-notifications-after-review.log": "0fecc5a5fefa4dd8293749d28421ba61250ea5414f1ef600609ef3446f42635b",
+      "quiet-notifications.log": "deb362b0128df0084acfd3b5b598746705d9181302f94668732bd4f7b0d53b3d",
+      "source-freeze-before-audit-load.json": "a72dc5ff7a2fa6ed78f9f07165feec9fe7faf0a1ec35ce808add7761cc465ac3",
+      "source-freeze-before-screen-review.json": "2ac090f55cba8de29b6ab486d0ff6c0403d5dfa51213a0b8dc82d99ab587583e",
+      "source-freeze-before-usage-fix.json": "635c78f8f2a617e600cd0aafd3b8c79f73f6fc8dec2808804333f55fa043c635",
+      "source-freeze.json": "401a549c2a167cb7369e6c39002bba071cf249c2e3219e21e27d19190410b5ee",
+      "steering-action-budget.green.log": "bf2e51b49465853d97d6b8aa02d65471069bca013ced4863c9d16a33feb361d4",
+      "steering-action-completion.green.log": "ea872bdc3eb8e6cd60fb8b524761d04cb727cf4da8c03f96aba262b7ff3bca97",
+      "steering-managed-terminal.red.tap": "e78c241e69da708d927ecdfbc271ac640b7b4504b09436d3f5f3cc1c689ec27a",
+      "steering-renderer-copy-final.log": "37320c00dddf2e5aae68d589284a3a6e4bc22e8c048be344c0f809a8ede8ecb7",
+      "steering-renderer-final.log": "14d91d32a6f3f377f7bdb1013e5cfa27f4a5d2720275b3b376f38796c45b5f12",
+      "steering-renderer.log": "dd2360e066558fd3cebbcc28ce7e74c0f7478417f34031797ba776021f723e3e",
+      "steering-review-fixes-freeze.json": "10e48ce0a8f68c6e758031efa06dd8223a66b330b48eeff9dfddb2dc0947a159",
+      "steering-review-fixes.green.tap": "a471a423918df4d6d73055530a8c5d5125efa3dc9b27c739b2e27a6d4be1b4f7",
+      "steering-screen-existing.green.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "steering-screen-raw.red-start-count.tap": "760c587d8ba8db3cc7574cd6fab12722398b8a6006f6d74feac071aec5c56ab5",
+      "steering-screen-raw.red.tap": "f0ee75a34d53d93aded2d6183be15a467751c90d1e6a338bf8f55cedb226097a",
+      "steering-tools-state.log": "b470a96bb6fbf18ba819baf59d7415d592723de8be2eaa5aafcb3e531e0956d1",
+      "steering-worker-final-tests.red-63-1.tap": "b36d5efae3f82bcf7d477cddd45abe115295b7a22335852d790f0ef7b1345acd",
+      "steering-worker-final-tests.tap": "fab8d102ab2b96e38e909ad36ed10bacfdcc3345a9a5732fa84ae41fd245998c",
+      "steering-worker-freeze.json": "a2c0a09881d8389988d5e9414f7278f44bbbd275c641cb266371a4af3c9f4712",
+      "tools-first.log": "6e8630b938e9764f99d1d10be857661a3ecfde7294bd87cb33390c4b7dec403c",
+      "ui-baseline-before.log": "4f704b527d32e462f7a01c174588a7765cc8998dbdba6ee7c5b45aec24726365",
+      "ui-baseline-final.log": "4f704b527d32e462f7a01c174588a7765cc8998dbdba6ee7c5b45aec24726365",
+      "usage-worker/bot-permissions-green.log": "144ac894dd24e91511bd4ca3a258a497657db8c9b60ee961d62a011d31cee533",
+      "usage-worker/compatibility-final.log": "22e9f50ce349a608616cd0ebc3d3121d015e0ad522e3f70b8b5f828c6709b9f4",
+      "usage-worker/compatibility-green.log": "a8685aac9638b8ae67f9afd25619ce8ff3aa1362db349959da33c316c64cb801",
+      "usage-worker/owner-files.sha256": "c6d19aa4ecaa25cc6bc496438f25550cee60d3723c2825365998ce8141a84d8b",
+      "usage-worker/tool-history-first.log": "49cf8ef150c894e0a5ab045bcf49937217c009b3f4495dd8a5d38c8a61768d05",
+      "usage-worker/tool-history-green.log": "f9fec386b6bce1f6712b4e081a4d92d980f407aa559d97c40f322b2b06ed21bf",
+      "usage-worker/usage-accounting-final.log": "f971a0a5c653d66395a9a5ebbcb21317f654bf121f54997b1a07abb6943b6b79",
+      "usage-worker/usage-accounting-green.log": "0d3af0fd86941a723e1f7afb3a360eee9f20cde1cc6330722e6df0351d308dae",
+      "usage-worker/usage-accounting-post-events-green.log": "0fa9ab41635efd65ab781e6600f1cb32d25d09d05669932643deabc36cbfce74",
+      "usage-worker/usage-event-cancel-green.log": "d54524bbb568142a938766a54912c3281c2e165d1aa7a6468b9122e2f87d7542",
+      "usage-worker/usage-event-cancel-red.log": "a5c1eb1b4855305bdc16ebc81c49e1041fd6efa8c2eedbd8ecf81f899cfcd26b",
+      "usage-worker/usage-events-owner-files.sha256": "027f4fab654a4fa04c36c856159d7a5b4a1cad58ba6bfbe8dfb3e9dac62b655b",
+      "usage-worker/usage-events-tools-pi-green.log": "d9a968532230aab20e82bec2a77a1192784f1bb6d498185f53fe87b4df479e6e",
+      "visual-review.json": "a0383a4e13dcfc3df4b78b2e78dfd271fe0cc1cecf6df655fe934ee1bb2ea0e1"
+    }
+  }
+}

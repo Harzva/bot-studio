@@ -9,12 +9,12 @@ function fixture() {
   const source = fs.readFileSync(path.join(__dirname, '../renderer/index.html'), 'utf8');
   const slice = (from, to) => { const a = source.indexOf(from), b = source.indexOf(to, a); assert(a >= 0 && b > a); return source.slice(a, b); };
   const code = slice('function modelContextOptions(', 'var bridge =') + '\n' +
-    slice('function startReal(', 'function sendMessage(') + '\n' + slice('function stopStreamingFor(', '/* ---------- 摘要') + '\n({startReal,stopStreamingFor});';
+    slice('function startReal(', 'function sendMessage(') + '\n' + slice('async function stopStreamingFor(', '/* ---------- 摘要') + '\n({startReal,stopStreamingFor});';
   const bots = [{ id: 'a', model: 'a-model', messages: [{ id: 'user-a', role: 'user', text: 'task a' }] },
     { id: 'b', model: 'b-model', messages: [{ id: 'user-b', role: 'user', text: 'task b' }] }];
   const pending = new Map(), saves = [], calls = [], acks = [], aborts = [], failures = [];
   let time = 1000;
-  const context = { console, Math, brainPausedRuns:Object.create(null), presenceOutcomes:Object.create(null), boardNotices:Object.create(null),
+  const context = { console, Math, brainPausedRuns:Object.create(null), presenceOutcomes:Object.create(null), boardNotices:Object.create(null), correctionDrafts:Object.create(null),
     syncBrainActivity() {}, refreshBoard() {}, refreshPresence() {}, state: { bots, primaryBotId: 'a', activeId: 'a', showProgress: false },
     CTX: require('../src/context'),
     nodeInfo: { local: { runtime: { runtimeId: 'runtime_owned_intent', platform: process.platform },
@@ -30,7 +30,7 @@ function fixture() {
       const data = JSON.parse(identity.content.slice(identity.content.indexOf('\n{') + 1));
       assert.equal(data.self.id, request.botId); assert.equal(data.runtime.platform, process.platform);
       calls.push(request); const ack = deferred(); acks.push(ack); return ack.promise; },
-      abort: id => { aborts.push(id); return Promise.resolve({ ok: false, message: 'not started' }); } },
+      abort: id => { aborts.push(id); return Promise.resolve({ ok: false, code: 'STREAM_NOT_FOUND', message: 'not started' }); } },
     appendMsg: (role, text) => { failures.push({ role, text }); return { classList: { remove() {} } }; },
     toast: text => failures.push(text), clearPendingStatus() {}, save() {}, fillBubble() {} };
   return { ...vm.runInNewContext(code, context), bots, pending, saves, calls, acks, aborts, failures };
@@ -40,23 +40,23 @@ async function run() {
   async function test(name, fn) { try { await fn(); results.push('PASS | ' + name); } catch (error) { results.push('FAIL | ' + name + ': ' + error.message); } }
   await test('保存期间停止后，原请求不会启动API、CLI或工具入口', async () => {
     const f = fixture(); f.startReal(f.bots[0]); const id = f.pending.get('a').id;
-    f.stopStreamingFor('a', true); assert.equal(f.pending.size, 0); assert.deepEqual(f.aborts, [id]);
+    await f.stopStreamingFor('a', true); assert.equal(f.pending.size, 0); assert.deepEqual(f.aborts, [id]);
     f.saves[0].resolve({ ok: true }); await turn(); assert.equal(f.calls.length, 0); assert.equal(f.failures.length, 0);
   });
   await test('停止后新轮先保存，旧保存迟到不会派发也不会清掉新轮', async () => {
-    const f = fixture(); f.startReal(f.bots[0]); f.stopStreamingFor('a', true); f.startReal(f.bots[0]); const next = f.pending.get('a').id;
+    const f = fixture(); f.startReal(f.bots[0]); await f.stopStreamingFor('a', true); f.startReal(f.bots[0]); const next = f.pending.get('a').id;
     f.saves[1].resolve({ ok: true }); await turn(); assert.equal(f.calls[0].streamId, next);
     f.saves[0].resolve({ ok: true }); await turn(); assert.equal(f.calls.length, 1); assert.equal(f.pending.get('a').id, next);
     f.acks[0].resolve({ ok: true }); await turn(); assert.equal(f.failures.length, 0);
   });
   await test('旧保存失败不会清掉同Bot新轮或显示旧错误', async () => {
-    const f = fixture(); f.startReal(f.bots[0]); f.stopStreamingFor('a', true); f.startReal(f.bots[0]); const next = f.pending.get('a').id;
+    const f = fixture(); f.startReal(f.bots[0]); await f.stopStreamingFor('a', true); f.startReal(f.bots[0]); const next = f.pending.get('a').id;
     f.saves[0].reject(new Error('obsolete save failed')); await turn(); assert.equal(f.pending.get('a').id, next); assert.equal(f.failures.length, 0);
     f.saves[1].resolve({ ok: true }); await turn(); f.acks[0].resolve({ ok: true }); await turn();
   });
   for (const rejected of [false, true]) await test('旧派发' + (rejected ? '拒绝' : '失败回执') + '不影响同Bot下一轮', async () => {
     const f = fixture(); f.startReal(f.bots[0]); f.saves[0].resolve({ ok: true }); await turn();
-    f.stopStreamingFor('a', true); f.startReal(f.bots[0]); const next = f.pending.get('a').id;
+    await f.stopStreamingFor('a', true); f.startReal(f.bots[0]); const next = f.pending.get('a').id;
     if (rejected) f.acks[0].reject(new Error('obsolete dispatch')); else f.acks[0].resolve({ ok: false, message: 'obsolete dispatch' });
     await turn(); assert.equal(f.pending.get('a').id, next); assert.equal(f.failures.length, 0);
     f.saves[1].resolve({ ok: true }); await turn(); f.acks[1].resolve({ ok: true }); await turn();

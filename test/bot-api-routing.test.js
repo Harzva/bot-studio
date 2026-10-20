@@ -16,6 +16,7 @@ const { validBotId } = require('../src/persistence');
 const { ScreenManager } = require('../src/screen');
 const { BrowserScreenDriver } = require('../src/screen-driver');
 const { ScreenRunHolds } = require('../src/screen-run-holds');
+const { DesktopSteering } = require('../src/desktop-steering');
 const llm = require('../src/llm');
 const { assertWorkspaceDispatch } = require('../src/agent-workspace-binding');
 async function until(predicate) {
@@ -36,11 +37,14 @@ function mainHandlers(globals) {
   const handlers = new Map();
   const finish = source.slice(source.indexOf('function finishCompanionRun('), source.indexOf('function openCompanionBot('));
   const directoryStart = source.indexOf('function desktopContextOptions('), directoryEnd = source.indexOf('// 独立 userData', directoryStart);
+  const launchStart = source.indexOf('function launchDesktopChat('), launchEnd = source.indexOf('function runApiQueuedTask(', launchStart);
   assert(directoryStart >= 0 && directoryEnd > directoryStart);
-  return vm.runInNewContext(source.slice(directoryStart, directoryEnd) + finish + source.slice(start, end) + source.slice(chatStart, chatEnd) +
-    '\n({botHealthPlan, runDesktopToolChat, chat: handlers.get("llm:chat")});', {
+  assert(launchStart >= 0 && launchEnd > launchStart);
+  return vm.runInNewContext(source.slice(directoryStart, directoryEnd) + finish + source.slice(start, end) + source.slice(launchStart, launchEnd) + source.slice(chatStart, chatEnd) +
+    '\n({botHealthPlan, runDesktopToolChat, stageDesktopTerminal, chat: handlers.get("llm:chat")});', {
     desktopCompanion:null, companionOutcomes:new Map(), organization: require('../src/organization'), delegation: require('../src/delegation'), handlers, handle: (name, fn) => handlers.set(name, fn), AbortController, Buffer, validBotId, crypto,
     botDirectoryContext: require('../src/bot-directory-context'), remoteExecution: null, process, assertWorkspaceDispatch, recordBotCall() {},
+    fs, board: null, notifyAttention() {}, assertExecutionOpen() {},
     desktopRuntimeInfo: { runtimeId: 'runtime_owned_api_routing', platform: process.platform },
     require: name => { assert.equal(name, './package.json'); return require('../package.json'); }, ...globals
   });
@@ -63,7 +67,7 @@ async function fixture(fn, rounds = 1) {
     }
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  let screens;
+  let screens, coordinator;
   try {
     const base = 'http://127.0.0.1:' + server.address().port;
     const config = new Config(dir), store = new Store(dir), ledger = new ActionLedger(dir), history = new ToolHistory(dir);
@@ -73,6 +77,9 @@ async function fixture(fn, rounds = 1) {
     const bot = { id: 'owned_bot', providerId: 'b', model: '', temperature: 0.4, toolsEnabled: false, harness: 'legacy',
       messages: [{ id: 'owned_user', role: 'user', text: '只回答这个受控测试，不执行外部操作' }] };
     const currentState = { bots: [bot], primaryBotId: bot.id }, streams = new Map(), toolRuns = new Map(), screenClaims = new Map();
+    assert(store.save(currentState).ok);
+    coordinator = new DesktopSteering({ dir: path.join(dir, 'desktop-steering') });
+    await coordinator.ready();
     const hostId = 'local_00000000-0000-4000-8000-000000000062';
     const launches = [];
     const manager = new ScreenManager({ dir, maxScreens: 1, idleMs: 25, waitMs: 1000,
@@ -96,6 +103,9 @@ async function fixture(fn, rounds = 1) {
     let between = () => {}, nativeCalls = 0;
     const sender = { isDestroyed: () => false, send: (channel, payload) => events.push({ channel, payload }) };
     const api = mainHandlers({ config, llm, store, currentState, streams, toolRuns, screenClaims, screenRunHolds,
+      desktopSteering: { ready: () => coordinator.ready(), snapshot: () => coordinator.snapshot(),
+        start: (metadata, executor) => coordinator.start(JSON.parse(JSON.stringify(metadata)), executor),
+        steer: (metadata, executor) => coordinator.steer(JSON.parse(JSON.stringify(metadata)), executor) },
       recordBotCall: (botId, source) => calls.push({ botId, source }),
       trackExecution: promise => { executions.push(promise); return promise; },
       actionLedger: ledger, toolHistory: history, contractForMessage,
@@ -114,14 +124,39 @@ async function fixture(fn, rounds = 1) {
       screens,
       desktopTools: { depsFor: () => ({}), assertScope() {} },
       toolLib: require('../src/tools'), sendWorkbench() {}, requestToolPermission() { throw new Error('No permission needed by fixture'); },
-      runAgentChat: async () => { nativeCalls++; return { ok: true, native: true }; }
+      runAgentChat: async (event, streamId, _request, turn) => {
+        nativeCalls++;
+        turn.controller.execution = Promise.resolve();
+        api.stageDesktopTerminal(event, turn.controller, 'llm:done', { streamId, text: 'owned native completion' }, 'completed');
+        return { ok: true, streamId };
+      }
     });
+    // The production handler now acknowledges a durable queued turn. These
+    // model-routing tests observe its actual published terminal/error instead
+    // of mistaking that immediate acknowledgement for model completion.
+    const wait = async () => {
+      let count = -1;
+      while (count !== executions.length) { count = executions.length; await Promise.allSettled(executions); }
+    };
+    let requestNumber = 0;
+    const chat = async (event, request) => {
+      const attempt = ++requestNumber, streamId = request.streamId + '_' + attempt, beforeNative = nativeCalls;
+      const latestUser = request.messages.slice().reverse().find(message => message.role === 'user');
+      const source = { id: 'owned_chat_user_' + attempt, role: 'user', text: latestUser.content };
+      bot.messages.push(source); assert(store.save(currentState).ok);
+      const ack = await api.chat(event, { ...request, streamId, sourceMessageId: source.id });
+      await wait();
+      const failed = events.find(event => event.channel === 'llm:error' && event.payload.streamId === streamId);
+      if (failed) throw Object.assign(new Error(failed.payload.message), { code: failed.payload.code });
+      return { ...ack, native: nativeCalls > beforeNative };
+    };
     const f = { ...api, bot, config, store, ledger, history, currentState, streams, requests, events, calls, sender, screens, manager, launches, screenRunHolds,
       event: { sender }, executions, base, setBetween: fn => { between = fn; }, nativeCalls: () => nativeCalls,
       setBeforeReply: fn => { beforeReply = fn; },
-      wait: async () => { await Promise.all(executions); } };
+      chat, wait };
     await fn(f);
   } finally {
+    if (coordinator) await coordinator.close();
     if (screens) await screens.shutdown();
     server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
     fs.rmSync(dir, { recursive: true, force: true });
@@ -231,7 +266,8 @@ async function run() {
       assert.equal(f.manager.resources().holders, 1);
       f.streams.get('owned_screen_cancel').abort(); await f.wait();
       assert.equal(f.screenRunHolds.byRun.size, 0); assert.equal(f.manager.resources().holders, 0);
-      assert(f.events.some(event => event.channel === 'llm:error' && event.payload.streamId === 'owned_screen_cancel'));
+      assert.equal(f.history.data.runs.find(run => run.id === 'owned_screen_cancel').status, 'canceled');
+      assert.equal(f.events.some(event => ['llm:done', 'llm:error'].includes(event.channel) && event.payload.streamId === 'owned_screen_cancel'), false);
     } finally { resume(); }
   });
   await check('缺模型或占位模型在请求与执行账目前拒绝，renderer不能补造模型', async f => {

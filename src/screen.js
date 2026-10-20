@@ -370,7 +370,13 @@ class ScreenManager {
     }
   }
 
-  _await(promise, signal) {
+  _track(promise, trackDependency) {
+    if (promise && typeof promise.then === 'function' && typeof trackDependency === 'function') trackDependency(promise);
+    return promise;
+  }
+
+  _await(promise, signal, trackDependency) {
+    this._track(promise, trackDependency);
     if (!signal) return Promise.resolve(promise);
     return new Promise((resolve, reject) => {
       let settled = false;
@@ -395,7 +401,7 @@ class ScreenManager {
     try { o = this._opts(opts); } catch (e) { return Promise.resolve(this._error(e)); }
     const ticket = { actor: o.actor, signal: o.signal, generation: s.generation, observedGeneration: o.generation,
       inputRevision: Number.isInteger(o.inputRevision) ? o.inputRevision : s.inputRevision, needsObservation: !!needsObservation,
-      actionState: o.actionState, beforeDispatch: o.beforeDispatch };
+      actionState: o.actionState, beforeDispatch: o.beforeDispatch, trackDependency: o.trackDependency };
     s.pending++;
     this.resourcePool.touch(s.botId);
     const pending = s.queue.then(async () => {
@@ -444,8 +450,9 @@ class ScreenManager {
       const stop = () => { try { wc.stop(); } catch (_) {} };
       signal.addEventListener('abort', stop, { once: true });
       try {
+        const navigation = this._track(s.win.loadURL(v.url), ticket.trackDependency);
         await this._await(Promise.race([
-          s.win.loadURL(v.url),
+          navigation,
           new Promise((_r, reject) => { timer = setTimeout(() => {
             stop();
             reject(new Error('ERR_TIMED_OUT'));
@@ -500,7 +507,10 @@ class ScreenManager {
       } finally { clearTimeout(timer); }
     };
     this._guard(s, ticket, false);
-    await wait(Promise.resolve().then(() => wc.executeJavaScript(RENDER_BARRIER)));
+    // Register the native barrier itself before the timeout/abort wrappers.
+    // Paint waiters below are host listeners removed in finally, not native
+    // operations; tracking their unclosed raw Promise would prevent draining.
+    await wait(this._track(wc.executeJavaScript(RENDER_BARRIER), ticket.trackDependency));
     this._guard(s, ticket, false);
     if (revision !== s.inputRevision) throw this._failure('STALE_SCREEN', '观察期间屏幕输入已变化，请重新截图');
     const baseline = s.paintSequence;
@@ -542,8 +552,9 @@ class ScreenManager {
         if (remaining <= 0) break;
         let frameTimer;
         try {
+          const capture = this._track(s.win.webContents.capturePage(), ticket.trackDependency);
           img = await this._await(Promise.race([
-            s.win.webContents.capturePage(),
+            capture,
             new Promise((resolve) => { frameTimer = setTimeout(() => resolve(null), remaining); })
           ]), signal);
         } catch (error) {
@@ -617,7 +628,7 @@ class ScreenManager {
       // Lazy browser backends must finish initialization before the final
       // ownership check and durable reservation. Electron has no such hook.
       if (typeof wc.prepareInput === 'function') {
-        await this._await(wc.prepareInput(), signal);
+        await this._await(wc.prepareInput(), signal, ticket.trackDependency);
         this._guard(s, ticket, true);
       }
       // This synchronous host callback durably reserves the task allowance.
@@ -652,7 +663,7 @@ class ScreenManager {
       } else if (a.type === 'type') {
         this._guard(s, ticket, true);
         markDispatched();
-        await this._await(wc.insertText(a.text), signal);
+        await this._await(wc.insertText(a.text), signal, ticket.trackDependency);
       } else if (a.type === 'key') {
         events.push({ type: 'keyDown', keyCode: a.key });
         if (a.key === 'Space') events.push({ type: 'char', keyCode: ' ' });
@@ -664,7 +675,7 @@ class ScreenManager {
         const pending = send(event);
         // Preserve Electron's synchronous dispatch while awaiting remote CDP
         // acknowledgements before dispatching the next guarded subevent.
-        if (pending && typeof pending.then === 'function') await this._await(pending, signal);
+        if (pending && typeof pending.then === 'function') await this._await(pending, signal, ticket.trackDependency);
       }
       this._guard(s, ticket, true);
       return { ok: true, actionApplied: true, action: a, botId: s.botId, screenId: s.screenId, generation: s.generation, owner: s.owner, inputRevision: s.inputRevision };
@@ -691,7 +702,7 @@ class ScreenManager {
       const probe = JSON.stringify(c.kind === 'text-includes' ? { kind: c.kind, text: c.text } : { kind: c.kind, selector: c.selector, attribute: c.attribute, expected: c.expected });
       const read = await this._await(s.win.webContents.executeJavaScript('(() => { const c = ' + probe + ';' +
         'if(c.kind === "text-includes"){const t=document.body ? document.body.innerText : "";return {matched:t.slice(0,1000000).includes(c.text),truncated:t.length>1000000};}' +
-        'const e=document.querySelector(c.selector);return {matched:!!e && e.getAttribute(c.attribute)===c.expected,truncated:false};})()'), signal);
+        'const e=document.querySelector(c.selector);return {matched:!!e && e.getAttribute(c.attribute)===c.expected,truncated:false};})()'), signal, ticket.trackDependency);
       this._guard(s, ticket, true);
       if (s.inputRevision !== inputRevision) throw this._failure('STALE_SCREEN', '核查期间屏幕输入已变化，请重新观察');
       return { ok: true, status: read && read.matched === true ? 'confirmed' : read && read.truncated ? 'unknown' : 'unmet',

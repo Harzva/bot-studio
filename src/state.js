@@ -38,11 +38,12 @@ function mergeTaskResults(incoming, current) {
       const prior = m && oldMessages.get(m.id);
       // This receipt is written with the result transaction. A renderer that
       // read an earlier snapshot cannot revoke it and trigger recovery again.
+      if (prior && prior.kind === 'steering-user') return prior;
       return prior && prior.kind === 'task' && prior.taskResultSaved === true
         ? { ...m, taskResultSaved: true } : m;
     });
     const ids = new Set(messages.map((m) => m.id));
-    const taskMessages = (old.messages || []).filter((m) => ['task', 'tool-run'].includes(m.kind) && m.id);
+    const taskMessages = (old.messages || []).filter((m) => ['task', 'tool-run', 'steering-user'].includes(m.kind) && m.id);
     taskMessages.forEach((m) => { if (!ids.has(m.id)) messages.push(m); });
     const files = Array.isArray(bot.files) ? bot.files.slice() : [];
     const fileIds = new Set(files.map((f) => f.id));

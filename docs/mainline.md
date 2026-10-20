@@ -1,6 +1,18 @@
 # 原生 UI 与内核统一主线
 
-最新开发入口（2026-10-20）：`work/native-workspace-meta-profiles` / `codex/workspace-meta-profile-native`，从 Personal Agent 收尾 `5712d810` 继续。每个空间新增独立 Meta Profile，管理目标、共同约定、成员角色、数据要求与验收标准；直接接入现有分域群聊、私聊和主聊天空间模式。保存期间锁定编辑，草稿保留自身版本，跨空间和迟到回调隔离；改 Profile 会取消本空间旧回复，完成前再次核验。便携 JSON 只导出定义，导入先预览，不携带 Bot 绑定或实际权限。用法见[空间 Profile](workspace-meta-profiles.md)，证据见[验收回执](workspace-meta-profiles-verification.json)。
+最新组合入口：`work/native-workspace-meta-profiles`，合并最新 Personal Runtime `f8b945667cf14eb07cf55a930df3fd349b40f4bf` 与已验收 Workspace Profile `fc75945`，正在重新验收组合版本。两批原验收记录保留如下，不能代替本次组合结果。
+
+## 已合入：Personal Runtime
+
+已合入主线检查点（2026-10-20）：`work/native-personal-runtime` / `codex/personal-runtime`，从最新Personal Agent收尾`5712d810`继续。四项薄接线已实现：本机对话Enter更正与真实退出屏障、固定只读文件审计检查点、已报告缓存与双币种成本、完成/阻塞/审批的安静通知。用法与边界见[Personal Bot运行说明](personal-runtime.md)，提交与完整证据见[源码回执](personal-runtime-verification.json)。
+
+最终运行输入`ba1f5ab3f185c836bb9f18ebf661812c38a4dd44c44b6b91e0f0ec1303244def` /218。完整npm核心970/970及46/48/48/8/23/55/28/44/4/120分组通过，0fail/skip/cancel，组间有交集不累加。源Electron6/6，实际更正/停止/审计亮暗及980px窗口，3次自有回环模型请求、系统通知sender替换，最终正常exit0/null；没有付费API或真实消息。独立复核接受原生输入drain、durable终态、只读续跑与事件用量保存，Luna视觉复核接受，排队/停止专用文案未见于截图，退出时序由实际运行断言另证。
+
+UI仍84资源/1inline及保护SHA3062a173，index仅既有输入/审计JS接线；没有新增面板或样式。检查点不是任意Agent恢复；委派子任务未确认退出时拒绝自动接续；无报告的成本记未知，不计入完整账号账单。通知submitted只表示接口已提交，真实系统可见性和长期运行未验收。保持0.10.9开发源码、App卸载与旧0.10.8包，未打包/安装、改用户home/Android/Hub/右栏/云端、更新在线站或推GitHub。并行硬件/空间Profile/侧栏等候选继续独立，手机未验收项仍按[原清单](phone-link-status.md)。
+
+## 合并前 Workspace Profile 独立验收
+
+独立验收检查点（2026-10-20）：`work/native-workspace-meta-profiles` / `codex/workspace-meta-profile-native`，从 Personal Agent 收尾 `5712d810` 继续。每个空间新增独立 Meta Profile，管理目标、共同约定、成员角色、数据要求与验收标准；直接接入现有分域群聊、私聊和主聊天空间模式。保存期间锁定编辑，草稿保留自身版本，跨空间和迟到回调隔离；改 Profile 会取消本空间旧回复，完成前再次核验。便携 JSON 只导出定义，导入先预览，不携带 Bot 绑定或实际权限。用法见[空间 Profile](workspace-meta-profiles.md)，证据见[验收回执](workspace-meta-profiles-verification.json)。
 
 产品 `fc759454d814442534afc0a61e21c8131ce54718`，审阅基线 `80dc1fc`；最终运行输入 `9f092021bbe41d9184bcd5edcf0c93d230827453aeecadb061e786ee0c1ee102` /216。完整 npm 核心963及46/48/48/8/23/55/28/44/4/26分组通过，独立 Meta98、UI基线35通过，分组交集不累加。实际原生点击覆盖创建、模板、编辑、角色、保存、导入导出、取消、重启与两个空间隔离；源3次、最终DMG包1次自有回环模型成功，没有付费模型。UI84/1inline，仅空间JS/CSS两保护文件改变，其余82及inline保留；modal/inline与1004×724窗口经Luna审阅。
 

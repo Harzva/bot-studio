@@ -3232,15 +3232,75 @@ function clearPendingStatus(cur){
   if (cur) cur.statusNode = null;
 }
 
+var correctionDrafts = Object.create(null);
+
+function activateCorrectionDraft(botId, streamId){
+  var draft = correctionDrafts[botId];
+  if (!draft || draft.next.id !== streamId || draft.activated || draft.stopRequested) return;
+  draft.activated = true;
+  delete correctionDrafts[botId];
+  var old = draft.previous, bot = botById(botId);
+  if (old.typing && old.typing.parentNode) old.typing.parentNode.removeChild(old.typing);
+  clearPendingStatus(old);
+  var partial = String(old.text || '').trim();
+  if (partial){
+    var shown = partial + '…（已由更正替代，上一轮正在收尾）';
+    if (old.node){ old.node.classList.remove('streaming'); fillBubble(old.node, shown, []); }
+    if (bot) bot.messages.push({id:'msg_partial_'+old.id,role:'bot',text:shown,ts:now(),stopped:true,model:bot.model});
+    save();
+  } else if (old.node && old.node.parentNode) old.node.parentNode.removeChild(old.node);
+  if (state.activeId === botId && state.showProgress !== false) draft.next.typing = appendTyping();
+  setPendingFor(botId,draft.next);
+  boardNotices[botId] = '更正已保存，等待上一轮退出';
+  syncBrainActivity(); updateActiveBusy(); refreshBoard();
+}
+
+function queueCorrection(bot, previous, text){
+  var ctx = CTX.assemble(bot,modelContextOptions(bot));
+  var streamId = 'st_' + now().toString(36) + Math.random().toString(36).slice(2,8);
+  var draft = {previous:previous,activated:false,next:{id:streamId,botId:bot.id,text:'',node:null,typing:null,startedAt:now(),phase:'thinking',queuedCorrection:true}};
+  correctionDrafts[bot.id] = draft;
+  boardNotices[bot.id] = '正在保存更正'; refreshBoard();
+  draft.request = flush().then(function(result){
+    if (correctionDrafts[bot.id] !== draft) return null;
+    if (result && result.ok === false) throw new Error(result.message || '状态保存失败');
+    draft.dispatched = true;
+    return bridge.steerChat({streamId:streamId,requestId:streamId,expectedStreamId:previous.id,
+      sourceMessageId:(bot.messages.slice().reverse().find(function(m){return m.role==='user';})||{}).id,
+      messages:ctx.messages,botId:bot.id});
+  }).then(function(result){
+    if (!result) return;
+    if (result.ok === false) throw new Error(result.message || '更正未能接收');
+    draft.accepted = true;
+    if (draft.stopRequested) return;
+    activateCorrectionDraft(bot.id,streamId);
+  }).catch(function(error){
+    if (draft.activated) { failPending(error.message || '更正未能接续',bot.id,streamId); return; }
+    if (correctionDrafts[bot.id] !== draft) return;
+    delete correctionDrafts[bot.id];
+    boardNotices[bot.id] = '更正未接收，上一轮状态未改变：'+(error.message || '请重试');
+    if (state.activeId === bot.id && !$('#chat-input').value) $('#chat-input').value = text;
+    toast(error.message || '更正未接收'); refreshBoard();
+  });
+}
+
 function setBusy(busy){
   var btn = $('#btn-send');
   if (!btn) return;
   btn.classList.toggle('stop', !!busy);
   // 按钮本身是白色圆形箭头（CSS 画），文字只留给读屏与提示
   btn.setAttribute('aria-label', busy ? '停止生成' : '发送');
-  btn.setAttribute('title', busy ? '停止生成' : '发送（Enter）');
+  btn.setAttribute('title', busy ? '停止生成（Esc）；输入更正后按 Enter 发送' : '发送（Enter）');
   var input = $('#chat-input');
-  if (input) input.disabled = false;
+  if (input){
+    input.disabled = false;
+    if (busy){
+      if (!input.hasAttribute('data-idle-placeholder')) input.setAttribute('data-idle-placeholder',input.placeholder);
+      input.placeholder = '输入更正，Enter 发送；Esc 停止';
+    } else if (input.hasAttribute('data-idle-placeholder')){
+      input.placeholder = input.getAttribute('data-idle-placeholder'); input.removeAttribute('data-idle-placeholder');
+    }
+  }
 }
 
 function updateActiveBusy(){ setBusy(!!activePending()); }
@@ -3306,7 +3366,7 @@ function failPending(message, botId, expectedStreamId){
   clearPendingStatus(cur);
   if (cur.node && cur.node.parentNode) cur.node.parentNode.removeChild(cur.node);
   if (state.activeId === cur.botId) {
-    var d = appendMsg('error', '调用失败：' + message + '\n（点「设置」检查 Key 与 Base URL，或再发一次重试）');
+    var d = appendMsg('error', '调用失败：' + message);
     if (d) d.classList.remove('user');
   }
   toast(message);
@@ -3323,13 +3383,17 @@ function sendMessage(){
 
 function sendBotMessage(botId,value){
   var bot = botById(botId), text = String(value || '').trim();
-  if (!text || !bot || pendingFor(botId)) return false;
+  var previous = pendingFor(botId);
+  if (!text || !bot) return false;
+  if (previous && (previous.stopping || correctionDrafts[botId])) { toast('正在保存或停止，请稍候'); return false; }
+  if (previous && (!bridge || typeof bridge.steerChat !== 'function')) { toast('请先停止当前回复'); return false; }
   if (state.activeId === botId) window.OpenBotChatLayout.followLatest(true);
   delete boardNotices[botId];
   bot.messages.push({id:'msg_user_'+now().toString(36)+'_'+Math.random().toString(36).slice(2,10), role:'user', text:text, ts:now()});
   save();
   if (state.activeId === botId) appendMsg('user', text);
-  if (botLive(bot)) startReal(bot, text);
+  if (previous) queueCorrection(bot,previous,text);
+  else if (botLive(bot)) startReal(bot, text);
   else showNoEngineNotice(bot);
   refreshBoard();
   return true;
@@ -3340,16 +3404,33 @@ function stopStreaming(){
   if (b) stopStreamingFor(b.id, false);
 }
 
-function stopStreamingFor(botId, silent){
+async function stopStreamingFor(botId, silent){
   var cur = pendingFor(botId);
-  if (!cur) return;
+  if (!cur || cur.stopping) return;
+  var correction = correctionDrafts[botId];
+  if (correction) correction.stopRequested = true;
+  delete correctionDrafts[botId];
+  cur.stopping = true;
+  boardNotices[botId] = '正在停止，等待执行器退出'; refreshBoard();
+  try {
+    var receipt;
+    if (bridge && bridge.llmStop) receipt = await bridge.llmStop(cur.id);
+    else if (bridge && bridge.abort) receipt = await bridge.abort(cur.id);
+    // A queued correction may have been durably accepted while its ack was
+    // travelling back. Stop that exact stream too before reporting idle.
+    if (correction && correction.dispatched){
+      await correction.request;
+      if (correction.accepted && bridge && bridge.abort) receipt = await bridge.abort(correction.next.id);
+    }
+    if (receipt && receipt.ok === false && receipt.code !== 'STREAM_NOT_FOUND') throw new Error(receipt.message || '尚未确认退出');
+  } catch(error){
+    if (pendingFor(botId) === cur){ cur.stopping = false; boardNotices[botId] = '尚未确认停止：'+error.message; toast(boardNotices[botId]); refreshBoard(); }
+    return;
+  }
+  if (pendingFor(botId) !== cur) return;
   setPendingFor(botId, null);
   delete brainPausedRuns[String(cur.id)];
   syncBrainActivity();
-  try {
-    if (bridge && bridge.llmStop) bridge.llmStop(cur.id);
-    else if (bridge && bridge.abort) bridge.abort(cur.id);
-  } catch(e){}
   updateActiveBusy();
   clearPendingStatus(cur);
   boardNotices[botId] = '已停止生成';
@@ -6561,11 +6642,30 @@ function renderOrgDrawer(){
   } else {
     var usage = orgAudit.usage || {};
     var usageText = [];
-    if (usage.prompt_tokens != null) usageText.push('输入 '+usage.prompt_tokens+' tokens');
-    if (usage.completion_tokens != null) usageText.push('输出 '+usage.completion_tokens+' tokens');
-    if (usage.total_tokens != null) usageText.push('合计 '+usage.total_tokens+' tokens');
-    if (usage.cost != null) usageText.push('成本 '+usage.cost);
-    else if (usage.cost === null) usageText.push('金额未知');
+    var accounting = orgAudit.accounting;
+    if (accounting && accounting.version === 1){
+      [['input','输入'],['output','输出'],['total','合计']].forEach(function(pair){
+        var metric = accounting.tokens && accounting.tokens[pair[0]];
+        usageText.push(metric && metric.value != null ? (metric.missing ? '已报告' : '')+pair[1]+' '+metric.value+' tokens' : pair[1]+'未知');
+      });
+      var hit = accounting.cache && accounting.cache.hit;
+      usageText.push(hit && hit.value != null ? '已报告缓存命中 '+hit.value+' tokens' : '缓存命中未知');
+      if (hit && hit.missing) usageText.push(hit.missing+' 轮未报告缓存命中');
+      [['miss','缓存未命中'],['write','缓存写入']].forEach(function(pair){
+        var metric = accounting.cache && accounting.cache[pair[0]];
+        if (metric && metric.value != null) usageText.push('已报告'+pair[1]+' '+metric.value+' tokens');
+      });
+      var cost = accounting.cost || {}, currencies = Object.keys(cost.byCurrency || {});
+      currencies.forEach(function(currency){usageText.push('已报告金额 '+currency+' '+cost.byCurrency[currency].amount);});
+      if (cost.missing || !currencies.length) usageText.push(cost.missing ? cost.missing+' 轮金额未知' : '金额未知');
+      if (accounting.unknownRuns) usageText.push(accounting.unknownRuns+' 条旧运行无详细统计');
+    } else {
+      if (usage.prompt_tokens != null) usageText.push('输入 '+usage.prompt_tokens+' tokens');
+      if (usage.completion_tokens != null) usageText.push('输出 '+usage.completion_tokens+' tokens');
+      if (usage.total_tokens != null) usageText.push('合计 '+usage.total_tokens+' tokens');
+      if (usage.cost != null) usageText.push('成本 '+usage.cost);
+      else if (usage.cost === null) usageText.push('金额未知');
+    }
     html = '<div class="org-section"><div class="org-section-title">用量 · 已记录工具轮次</div><div class="org-empty">'+(usageText.length?esc(usageText.join(' · ')):'暂无已记录的 token / 成本')+'</div><div class="cfg-note boundary">这里只显示已记录的工具轮次；不代表所有 CLI 或账号总账单。</div></div>'
       + '<div class="org-section"><div class="org-section-title">工具与运行记录</div>'
       + (orgAudit.events && orgAudit.events.length ? orgAudit.events.filter(function(ev){ return safeToolSummary(ev) || !/screenshot|capture|secret|token|password|key/i.test(String(ev.kind||ev.type||'')); }).slice(-30).reverse().map(function(ev){ return '<div class="org-audit"><div class="org-audit-title">'+esc(toolEventLabel(ev))+'</div><div class="org-audit-meta">'+esc(safeToolSummary(ev) || '已记录事件')+'</div></div>'; }).join('') : '<div class="org-empty">暂无可展开的审计记录。</div>')
@@ -6683,7 +6783,7 @@ function openOrgTaskSession(botId){
 function loadAudit(){
   if (!bridge || !bridge.auditList) return;
   screenCall('auditList', [{ limit:80 }]).then(function(r){
-    if (r && typeof r === 'object') orgAudit = { events:Array.isArray(r.events)?r.events:[], usage:r.usage||null, runs:Array.isArray(r.runs)?r.runs:[] };
+    if (r && typeof r === 'object') orgAudit = { events:Array.isArray(r.events)?r.events:[], usage:r.usage||null, accounting:r.accounting||null, runs:Array.isArray(r.runs)?r.runs:[] };
     renderOrgDrawer();
   }).catch(function(){});
 }
@@ -6728,6 +6828,17 @@ function wireBridge(){
   if (bridge.onCompanionOpenBot) bridge.onCompanionOpenBot(function(value){
     if (value && value.botId && botById(value.botId)) state.activeId=value.botId;
     state.view='chat'; closeOrgDrawer(); renderAll(); $('#chat-input').focus();
+  });
+  if (bridge.onDesktopSteering) bridge.onDesktopSteering(function(receipt){
+    if (!receipt || !receipt.botId || !receipt.streamId) return;
+    if (receipt.kind === 'steer' && receipt.status === 'queued') activateCorrectionDraft(receipt.botId,receipt.streamId);
+    var cur = pendingFor(receipt.botId);
+    if (!cur || cur.id !== receipt.streamId) return;
+    if (receipt.status === 'running' && cur.queuedCorrection){
+      cur.queuedCorrection = false;
+      boardNotices[receipt.botId] = '正在按更正后的目标继续'; refreshBoard();
+    }
+    if (receipt.status === 'blocked') failPending('上一轮或子任务尚未确认退出，请先停止并核查后再继续。',receipt.botId,receipt.streamId);
   });
   bridge.onDelta(function(p){
     var cur = pendingFromEvent(p);
@@ -6961,7 +7072,8 @@ function init(){
   $('#btn-cloud').addEventListener('click', window.OpenBotCloud.open);
   $('#chat-input').addEventListener('keydown', function(e){
     if (e.isComposing || e.keyCode === 229) return;
-    if (e.key === 'Enter' && !e.shiftKey){ e.preventDefault(); if (!activePending()) sendMessage(); }
+    if (e.key === 'Escape' && activePending()){ e.preventDefault(); stopStreaming(); }
+    if (e.key === 'Enter' && !e.shiftKey){ e.preventDefault(); sendMessage(); }
   });
 
   $('#set-node').addEventListener('click', function(){ closeSettings(); openNode(); });

@@ -682,7 +682,13 @@ async function run(runToolLoop = defaultRunner) {
     const first = toolReply([callTool('bots_create', { name: '助手' })]); first.usage = { prompt_tokens: 10, completion_tokens: 2, total_tokens: 12 };
     const last = textReply('完成'); last.usage = { prompt_tokens: 20, completion_tokens: 3, total_tokens: 23 };
     const res = await runToolLoop({ messages: [{ role: 'user', content: '建' }], callModel: scripted([first, last]), deps: makeDeps([]), approve: async () => true, onEvent: (e) => events.push(e) });
-    assert.deepStrictEqual(res.usage, { prompt_tokens: 30, completion_tokens: 5, total_tokens: 35 });
+    const { accounting, ...counts } = res.usage;
+    assert.deepStrictEqual(counts, { prompt_tokens: 30, completion_tokens: 5, total_tokens: 35 });
+    assert.strictEqual(accounting.rounds, 2);
+    assert.strictEqual(accounting.cache.hit.value, null);
+    assert.strictEqual(accounting.cache.hit.missing, 2);
+    assert.strictEqual(accounting.cost.known, 0);
+    assert.strictEqual(accounting.cost.missing, 2);
     assert.strictEqual(events.find((e) => e.type === 'approval').ok, true);
     assert.deepStrictEqual(events.filter((e) => e.type === 'usage').at(-1).usage, res.usage);
   });

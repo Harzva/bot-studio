@@ -3,6 +3,7 @@
 const path = require('path');
 const crypto = require('crypto');
 const { readJson, writeJson, validBotId } = require('./persistence');
+const { emptyAccounting, normalizeUsage, readAccounting, unknownAccounting, mergeAccounting } = require('./usage-accounting');
 
 function externalFields(value) {
   const fields = {};
@@ -33,10 +34,12 @@ function cleanArgs(value, depth = 0) {
 
 function usageCounts(usage) {
   const u = usage || {};
-  const count = v => Number.isFinite(v) && v >= 0 ? v : 0;
-  const input = count(u.prompt_tokens ?? u.input_tokens);
-  const output = count(u.completion_tokens ?? u.output_tokens);
-  return { prompt_tokens: input, completion_tokens: output, total_tokens: count(u.total_tokens) || input + output };
+  const count = v => Number.isSafeInteger(v) && v >= 0 ? v : 0;
+  const accounting = readAccounting(u.accounting);
+  const input = count(accounting ? accounting.tokens.input.value : u.prompt_tokens ?? u.input_tokens);
+  const output = count(accounting ? accounting.tokens.output.value : u.completion_tokens ?? u.output_tokens);
+  const total = count(accounting ? accounting.tokens.total.value : u.total_tokens);
+  return { prompt_tokens: input, completion_tokens: output, total_tokens: total || count(input + output) };
 }
 
 class ToolHistory {
@@ -60,7 +63,7 @@ class ToolHistory {
   }
   begin({ id, botId, model, engine, engineVersion, adapterVersion, actionTaskId, taskId, hostId, screenDriverId, sourceMessageId, sourceTaskId,
     parentRunId, parentTaskId, dispatchApprovalId, externalRequestId, bindingId, delegatorBotId }) {
-    const run = { id, botId, model: String(model || '').slice(0, 120), status: 'running', startedAt: Date.now(), usage: null,
+    const run = { id, botId, model: String(model || '').slice(0, 120), status: 'running', startedAt: Date.now(), usage: null, accounting: emptyAccounting(),
       ...externalFields({ externalRequestId, bindingId, delegatorBotId }) };
     if (engine) run.engine = String(engine).slice(0, 40);
     if (engineVersion) run.engineVersion = String(engineVersion).slice(0, 40);
@@ -100,12 +103,19 @@ class ToolHistory {
   }
   updateUsage(id, usage) {
     const run = this.data.runs.find(r => r.id === id);
-    if (run) { run.usage = usageCounts(usage); this.persist(); }
+    if (run) {
+      // The tool policy emits cumulative snapshots. Replace them, including at
+      // finish, so the last model reply is never counted a second time.
+      run.usage = usageCounts(usage);
+      run.accounting = normalizeUsage(usage);
+      this.persist();
+    }
   }
   finish(id, { status = 'done', stop = '', usage = null, steps = 0, completion } = {}) {
     const run = this.data.runs.find(r => r.id === id);
     if (run) {
       Object.assign(run, { status, stop, endedAt: Date.now(), steps, usage: usage ? usageCounts(usage) : run.usage || null });
+      if (usage != null) run.accounting = normalizeUsage(usage);
       if (completion && ['confirmed', 'unmet', 'unknown', 'not-required'].includes(completion.status)) run.completionStatus = completion.status;
       this.persist();
     }
@@ -120,7 +130,8 @@ class ToolHistory {
       if (r.usage) a.measuredRuns++;
       return a;
     }, { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0, measuredRuns: 0, cost: null });
-    return { runs: runs.slice(-n).reverse(), events: this.data.events.filter(e => !botId || e.botId === botId).slice(-n).reverse(), usage };
+    const accounting = runs.reduce((a, run) => mergeAccounting(a, readAccounting(run.accounting) || unknownAccounting(), { keepReported: false }), emptyAccounting());
+    return { runs: runs.slice(-n).reverse(), events: this.data.events.filter(e => !botId || e.botId === botId).slice(-n).reverse(), usage, accounting };
   }
 }
 module.exports = { ToolHistory, cleanArgs, usageCounts };

@@ -147,6 +147,7 @@ class DesktopTools {
       if (self.executionHost) self.executionHost.requireCapability('browser-screen', executionTarget(ctx));
       const observed = observations.get(id);
       return { actor: 'agent', signal: ctx && ctx.signal,
+        trackDependency: ctx && ctx.trackDependency,
         holderId: ctx && ctx.runId,
         onWaiting: waiting => {
           try { if (typeof options.onResourceWaiting === 'function') options.onResourceWaiting(id, waiting, ctx); } catch (_) {}

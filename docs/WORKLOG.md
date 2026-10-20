@@ -1757,6 +1757,26 @@ round4实际UI9/9后，独立静态审查发现真实并发阻断：旧queued写
 仍为0.10.9开发源码，未构建/重装App、写用户home/真实凭据、发送真实消息、调用付费模型、改生产Node/微信/在线站或推GitHub。App卸载和旧0.10.8包保持。中途更正/抢占、安全检查点续跑、缓存专门统计/安静通知是后续验收项；真实手机LAN模型、公网云Hub、新QR真机任务、合盖/断线/Doze/72h未在本轮新增验收。后续先读共享CURRENT最新入口与HEAD/WIP，只窄合当前主线，不以本文或本地测试代替真机/最终包结论。
 
 
+## PERSONAL-RUNTIME：四项轻量运行能力（2026-10-20）
+
+从最新原生Personal Agent主线5712d810创建native-personal-runtime/codex/personal-runtime；root与worker按共享COORDINATION分文件协作，没有整树覆盖renderer或引入依赖/数据库/Temporal/Firecracker。产品提交与最终源码SHA见[验收回执](personal-runtime-verification.json)，用法见[运行说明](personal-runtime.md)。仍0.10.9开发源码，App卸载及最新旧包0.10.8保持。
+
+- 桌面对话忙碌时Enter更正：用户消息真正保存、主进程核源身份和旧轮ID后持久排队；旧执行/CLI/模型/工具及浏览器native Promise实际drain才接新轮。连续更正以最新待执行目标为准，旧增量/终态不覆盖新轮；queued回执前保持旧界面，失败保草稿。停止保持忙碌直到真退出，并覆盖在途的更正ack。主进程保护steering-user不被迟到快照抹去；重启标中断，不自动重跑，active子派单拒绝自动接续。容量与封闭通道边界写入说明。
+- 检查点复用文件持久机制，仅显式只读file-audit CLI：输入集合/内容SHA、执行版本、步骤与结果确认，接续只计算pending结构摘要。单写者/有限目录与状态/原子写入；已确认结构不重扫，SHA重验仍读文件。运行中未知、输入变化/缺版本/损坏记录拒绝，不扩任意Agent自动恢复。
+- 用量保留cache hit/miss/write、字段来源和缺失覆盖率；仅明确来源/币种/金额进入成本，币种分开，未知不当0。工具累计快照替换、完成不重复加；旧数据不伪造。既有审计展示这些元数据，300保留运行并非账号总账单。
+- 通知先持久claim再调系统，前台/禁用保存抑制回执，常规进度不响；完成/失败/阻塞/审批去重，主动取消安静，unknown不重试。固定通知文案不存正文或工具参数，主文件缺失但bak存在也封闭通知；不新增推送服务，通知不能授权。
+
+定向复核真实抓到并修正：confirmed结构被清点重复执行、备份检查后symlink竞态、通知损坏历史被当首启、TaskBoard旧快照分类、ScreenManager内部abort race未等native Promise、managed终态早于drain。两条原生阻断各自red→green并由独立reviewer原probe确认，动作预算/观察/generation语义保留。
+
+实际源Electron继续发现取消轮只有usage事件时深层accounting被通用redact截坏，金额丢失；仅重建验证后的固定accounting，通用脱敏不变，取消无finalusage→重启13项及tools/Pi严格usage断言通过。另修loadAudit遗漏accounting字段，实际界面才显示两币种。旧VM提取增加async/真实协调器/通知stub，原权限/模型/取消断言保留；取消不再预期错误事件，改查真canceled审计、0done/error和真实资源释放。
+
+最终完整npm970/970核心及46/48/48/8/23/55/28/44/4/120组全过，组间有交集不累加。最终源Electron6/6，真实Enter更正/旧非协作依赖/停止忙碌/缓存与USD/CNY落盘和显示，3次回环模型HTTP，正常exit0/null、临时资料已清理；6图亮暗/980px经Luna视觉复核接受；截图只证忙碌控件可见，队列/停止退出时序另由实际运行断言证明。UI84/1inline保护3062a173不变，运行输入ba1f5ab3/218。未冒称真实系统通知可见、手机LAN模型/公网云Hub/新扫码交办/物理合盖或72小时验收。
+
+私有native-mainline-evidence/20261020-personal-runtime保留所有red/green、独立复核、源码及失败UI回执：round1夹具require缺失，round2抓旧轮金额丢失，round3抓UI loadAudit字段遗漏，round4交互6项通过但夹具app.quit忘断Playwright inspector而退出超时（不记成功、未向产品发强杀）；最后改用Playwright正常close断开调试器，round5全过程与真实退出通过。完整npm首947/969失败日志及修夹具/事件后970轮、最终精确冻结轮均保留，不回填早期结果。
+
+没有构建/安装App、写真实home/凭据、付费模型/真实消息/OS通知、修改生产/在线站/Android/Hub/右栏或推GitHub。并行硬件/空间Meta/侧栏等候选未合，后续从当时CURRENT核HEAD/WIP再窄合；共享开发入口将在本轮文档提交后更新，所有权随后释放。
+
+
 ## WORKSPACE-META-PROFILES 原生空间配置与闭环（2026-10-20）
 
 从共享CURRENT最新5712d810干净主线创建独立worktree/branch，保留现有Bot身份、Meta v1迁移守卫和所有分域权限。新增严格可移植Workspace Profile与私有sidecar、版本CAS/成员角色绑定；root接main/preload/service实际模型上下文及改版取消，worker仅新core/store/test，Luna仅空间JS/CSS，独立reviewer新增实际renderer整模块VM异步回归。未覆盖并行personal-runtime、hardware、Android/Hub/右栏或市场源码。

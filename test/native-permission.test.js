@@ -15,6 +15,7 @@ async function run() {
     let answer = async () => ({ response: 1 });
     const permission = vm.runInNewContext(source.slice(start, end) + '\nrequestAgentPermission;', {
       crypto, currentState: { bots: [{ id: 'native_bot', name: '自有执行 Bot' }] }, permissionChain: Promise.resolve(), win: { isDestroyed: () => false },
+      notifyAttention() {},
       executionTarget: value => ({ hostId: value.hostId }),
       executionHost: { requireCapability() { if (!hostValid) throw Object.assign(new Error('changed host'), { code: 'HOST_IDENTITY_UNAVAILABLE' }); } },
       dialog: { showMessageBox: async (_win, detail) => { dialogs++; assert.equal(detail.defaultId, 0); return answer(detail); } },
