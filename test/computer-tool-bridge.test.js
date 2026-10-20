@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
+const os = require('node:os');
 const path = require('node:path');
 const net = require('node:net');
 const { spawn } = require('node:child_process');
@@ -236,3 +237,94 @@ test('bridge refuses ambiguous schemas, caller-selected routes, relative runtime
   await assert.rejects(createComputerToolBridge({ ...base, nodePath: 'node' }), { code: 'BRIDGE_BAD_OPTIONS' });
   await assert.rejects(createComputerToolBridge({ ...base, nodeEnv: { [ENV.key]: 'replace' } }), { code: 'BRIDGE_BAD_ENV' });
 });
+
+test('a real child with a long TMPDIR uses a short private socket, connects over stdio and cleans normal and failed creation',
+  { skip: process.platform === 'win32' }, async t => {
+    const parent = await fs.mkdtemp(path.join(os.tmpdir(), 'ob-long-tmp-test-'));
+    t.after(() => fs.rm(parent, { recursive: true, force: true }));
+    const longTemp = path.join(parent, 'owned-'.repeat(20), 'tmp');
+    await fs.mkdir(longTemp, { recursive: true });
+    assert(Buffer.byteLength(path.join(longTemp, 'ob-tool-XXXXXX', 's')) > 104);
+    // A separate process changes os.tmpdir() without racing other tests. All
+    // filesystem/socket operations are real; recording mkdtemp's return lets
+    // us prove cleanup of a failure which occurs after socket creation too.
+    const source = '(' + (async function ownedLongTempChild() {
+      const assert = require('node:assert/strict');
+      const fs = require('node:fs/promises');
+      const path = require('node:path');
+      const os = require('node:os');
+      const { spawn } = require('node:child_process');
+      const created = [], mkdtemp = fs.mkdtemp;
+      fs.mkdtemp = async (...args) => { const directory = await mkdtemp(...args); created.push(directory); return directory; };
+      const { createComputerToolBridge, ENV, LIMITS } = require(process.argv[1]);
+      const options = { nodePath: process.execPath, tools: [{ name: 'browser_snapshot',
+        inputSchema: { type: 'object', properties: {}, additionalProperties: false } }],
+        call: async () => ({ ok: true, nonce: 'owned-long-temp-rpc' }) };
+      let bridge, proxy, exit, proxyExited = false;
+      try {
+        assert(Buffer.byteLength(os.tmpdir()) > 104);
+        bridge = await createComputerToolBridge(options);
+        const config = bridge.mcpServers[0], values = Object.fromEntries(config.env.map(entry => [entry.name, entry.value]));
+        const endpoint = values[ENV.endpoint], directory = path.dirname(config.args[0]);
+        assert.equal(path.dirname(directory), '/tmp');
+        assert.equal(path.dirname(endpoint), directory);
+        assert(Buffer.byteLength(endpoint) <= LIMITS.socketPathBytes);
+        assert.equal((await fs.stat(directory)).mode & 0o777, 0o700);
+        assert.equal((await fs.stat(config.args[0])).mode & 0o777, 0o600);
+        assert.equal((await fs.stat(endpoint)).mode & 0o777, 0o600);
+        const pending = new Map(); let buffer = '', nextId = 0, stderr = '';
+        proxy = spawn(config.command, config.args, { env: { ...process.env, ...values }, stdio: ['pipe', 'pipe', 'pipe'] });
+        proxy.stdin.on('error', () => {});
+        proxy.stdout.on('data', bytes => {
+          buffer += bytes.toString('utf8'); let newline;
+          while ((newline = buffer.indexOf('\n')) >= 0) {
+            const message = JSON.parse(buffer.slice(0, newline)); buffer = buffer.slice(newline + 1);
+            const request = pending.get(message.id);
+            if (request) { clearTimeout(request.timer); pending.delete(message.id); request.resolve(message); }
+          }
+        });
+        proxy.stderr.on('data', bytes => { stderr += bytes; });
+        exit = new Promise(resolve => proxy.once('close', (code, signal) => { proxyExited = true; resolve({ code, signal }); }));
+        function rpc(method, params) {
+          const id = nextId++;
+          const response = new Promise((resolve, reject) => {
+            const timer = setTimeout(() => { pending.delete(id); reject(new Error('Owned long-temp MCP timed out')); }, 5000);
+            pending.set(id, { resolve, timer });
+          });
+          proxy.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
+          return response;
+        }
+        assert.equal((await rpc('initialize', { protocolVersion: '2025-03-26', capabilities: {} })).result.serverInfo.name, 'openbot_browser');
+        assert.equal((await rpc('tools/list')).result.tools[0].name, 'browser_snapshot');
+        const result = await rpc('tools/call', { name: 'browser_snapshot', arguments: {} });
+        assert.deepEqual(result.result.structuredContent, { ok: true, nonce: 'owned-long-temp-rpc' });
+        await bridge.close(); assert.deepEqual(await exit, { code: 0, signal: null }); assert.equal(stderr, '');
+        await assert.rejects(fs.stat(directory), { code: 'ENOENT' });
+        // nodeEnv is checked after the actual listen/chmod path. This must
+        // remove the fallback directory, copied proxy and bound socket too.
+        await assert.rejects(createComputerToolBridge({ ...options, nodeEnv: { [ENV.key]: 'forbidden' } }), { code: 'BRIDGE_BAD_ENV' });
+        assert.equal(created.length, 2);
+        for (const entry of created) await assert.rejects(fs.stat(entry), { code: 'ENOENT' });
+        assert.deepEqual(await fs.readdir(os.tmpdir()), []);
+        process.stdout.write(JSON.stringify({ ok: true, tempBytes: Buffer.byteLength(os.tmpdir()),
+          endpointBytes: Buffer.byteLength(endpoint), normalCleanup: true, failedCreationCleanup: true, stdioCall: true }));
+      } finally {
+        fs.mkdtemp = mkdtemp;
+        if (proxy && !proxyExited) { proxy.kill('SIGTERM'); await exit; }
+        if (bridge) await bridge.close();
+        for (const entry of created) await fs.rm(entry, { recursive: true, force: true });
+      }
+    }).toString() + ')().catch(error => { process.stderr.write(error.stack); process.exitCode = 1; });';
+    const child = spawn(process.execPath, ['-e', source, require.resolve('../src/computer-tool-bridge')], {
+      env: { ...process.env, TMPDIR: longTemp, TMP: longTemp, TEMP: longTemp }, stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = '', stderr = '', finished = false;
+    child.stdout.on('data', value => { stdout += value; }); child.stderr.on('data', value => { stderr += value; });
+    const exit = new Promise(resolve => child.once('close', (code, signal) => { finished = true; resolve({ code, signal }); }));
+    t.after(async () => { if (!finished) child.kill('SIGTERM'); await exit; });
+    assert.deepEqual(await exit, { code: 0, signal: null }, stderr);
+    const result = JSON.parse(stdout);
+    assert.equal(result.ok, true); assert.equal(result.stdioCall, true);
+    assert.equal(result.normalCleanup, true); assert.equal(result.failedCreationCleanup, true);
+    assert(result.tempBytes > 104); assert(result.endpointBytes <= 96); assert.equal(stderr, '');
+    assert.deepEqual(await fs.readdir(longTemp), []);
+  });

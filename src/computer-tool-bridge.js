@@ -9,7 +9,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 
 const LIMITS = Object.freeze({ requestBytes: 256 * 1024, responseBytes: 8 * 1024 * 1024,
-  imageBytes: 4 * 1024 * 1024, pending: 64, requests: 4096, connections: 8 });
+  imageBytes: 4 * 1024 * 1024, pending: 64, requests: 4096, connections: 8, socketPathBytes: 96 });
 const ENV = Object.freeze({ endpoint: 'OPENBOT_COMPUTER_BRIDGE_ENDPOINT', key: 'OPENBOT_COMPUTER_BRIDGE_KEY' });
 const RESERVED = new Set(['botId', 'hostId', 'nodeId', 'port', 'endpoint', 'socketPath', 'credential']);
 const own = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
@@ -103,10 +103,17 @@ async function createComputerToolBridge(options) {
     const tool = { name: entry.name, description: String(entry.description || entry.desc || '').slice(0, 8000), inputSchema: schema };
     tools.push(tool); byName.set(tool.name, tool);
   }
-  const privateDir = await fs.mkdtemp(path.join(os.tmpdir(), 'ob-tool-'));
-  const proxyPath = path.join(privateDir, 'proxy.cjs');
   const key = crypto.randomBytes(32).toString('hex');
   const sessionId = crypto.randomBytes(12).toString('hex');
+  // macOS sockaddr_un has a small byte limit. Node/libuv may truncate an
+  // overlong path and report EINVAL, ENOENT or EADDRINUSE depending on the
+  // truncated name. Pick the root before allocating anything; never listen on
+  // a truncated address or weaken the private directory/credential boundary.
+  const tempRoot = os.tmpdir();
+  const shortRoot = process.platform !== 'win32' &&
+    Buffer.byteLength(path.join(tempRoot, 'ob-tool-XXXXXX', 's')) > LIMITS.socketPathBytes;
+  const privateDir = await fs.mkdtemp(path.join(shortRoot ? '/tmp' : tempRoot, 'ob-tool-'));
+  const proxyPath = path.join(privateDir, 'proxy.cjs');
   const endpoint = process.platform === 'win32' ? '\\\\.\\pipe\\openbot-tool-' + sessionId : path.join(privateDir, 's');
   let closed = false, closePromise, queue = Promise.resolve(), pending = 0, accepted = 0;
   const connections = new Set(), seen = new Set(), requests = new Map();

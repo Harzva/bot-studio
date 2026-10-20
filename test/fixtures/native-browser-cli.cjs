@@ -8,8 +8,11 @@ const { spawn, spawnSync } = require('node:child_process');
 const readline = require('node:readline');
 const assert = require('node:assert/strict');
 const argv = process.argv.slice(2);
-if (argv.includes('--version')) { console.log('codex owned-browser-fixture 1.0.0'); process.exit(0); }
 const log = value => fs.appendFileSync(process.env.OPENBOT_BROWSER_FIXTURE_LOG, JSON.stringify({ ...value, pid: process.pid, at: Date.now() }) + '\n');
+assert.equal(argv[0], '--fixture-agent', 'all fixture invocations must name their owned installation');
+const agentId = argv[1]; argv.splice(0, 2);
+if (argv.includes('--version')) { log({ event: 'version', agentId, executable: process.argv[1] }); console.log(agentId + ' owned-browser-fixture 1.0.0'); process.exit(0); }
+assert.equal(agentId, 'codex', 'non-Codex owned installations permit only version scans');
 if (argv[0] === 'app-server') {
   // Exercise the real workspace's read-only installation/model/quota protocol.
   // No account file is consulted, and this fixture rejects every other method.

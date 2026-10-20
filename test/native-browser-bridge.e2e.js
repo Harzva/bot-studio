@@ -9,20 +9,26 @@ const { _electron } = require('playwright-core');
 const { revealInspector, appAction } = require('./ui-helpers');
 const { fingerprint } = require('../src/build-fingerprint');
 const { checkUiBaseline } = require('../scripts/check-ui-baseline');
+const { CATALOG } = require('../src/agents');
 const root = path.resolve(__dirname, '..');
 const selected = process.env.OPENBOT_E2E_APP && path.resolve(process.env.OPENBOT_E2E_APP);
 const executable = selected && (selected.endsWith('.app') ? path.join(selected, 'Contents/MacOS/OpenBot') : selected);
 const output = path.resolve(process.env.OPENBOT_E2E_OUT || fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-browser-bridge-evidence-')));
 const owned = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-browser-bridge-owned-'));
+// Keep the legal long TMPDIR as a regression case for macOS socket allocation.
+const transportTemp = path.join(owned, 'tmp');
 const home = path.join(owned, 'data'), userHome = path.join(owned, 'user'), bin = path.join(owned, 'bin');
 const protocolFile = path.join(owned, 'protocol.jsonl'), botId = 'owned_native_browser';
 const quotaFile = path.join(owned, 'quota.json');
 const checks = [], screenshots = [], errors = [], requests = [], hitCounts = { success: 0, stop: 0, bound_success: 0, bound_stop: 0, bound_revoke: 0 };
 let electron, page, exit, failure, identity, sourceBefore, sourceAfter, uiBaseline, boundId, boundBaseline, teardown;
 fs.mkdirSync(output, { recursive: true });
-for (const dir of [home, userHome, bin, path.join(owned, 'tmp'), path.join(userHome, '.codex')]) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+for (const dir of [home, userHome, bin, transportTemp, path.join(userHome, '.codex')]) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
 const shellQuote = value => "'" + value.replace(/'/g, "'\\''") + "'";
-fs.writeFileSync(path.join(bin, 'codex'), '#!/bin/sh\nexec ' + shellQuote(process.execPath) + ' ' + shellQuote(path.join(__dirname, 'fixtures/native-browser-cli.cjs')) + ' "$@"\n', { mode: 0o700 });
+// desktopEnvironment deliberately appends normal installation directories.
+// Shadow every catalog bin before that scan; none can reach a real user CLI.
+for (const spec of CATALOG) fs.writeFileSync(path.join(bin, spec.bin), '#!/bin/sh\nexec ' + shellQuote(process.execPath) + ' ' +
+  shellQuote(path.join(__dirname, 'fixtures/native-browser-cli.cjs')) + ' --fixture-agent ' + shellQuote(spec.id) + ' "$@"\n', { mode: 0o700 });
 const globalConfig = path.join(userHome, '.codex', 'config.toml');
 const originalConfig = '# Owned fixture config must remain byte-identical.\nmodel = "owned-no-model"\n';
 fs.writeFileSync(globalConfig, originalConfig);
@@ -114,7 +120,7 @@ async function pendingClick() {
 }
 async function bridgeCleanup() {
   await until(() => protocol().filter(event => event.event === 'proxy-start').every(event => !fs.existsSync(event.endpoint) && !fs.existsSync(event.proxyFile)) &&
-    !fs.readdirSync(path.join(owned, 'tmp')).some(name => name.startsWith('ob-tool-')), 'all private bridge transport cleanup');
+    !fs.readdirSync(transportTemp).some(name => name.startsWith('ob-tool-')), 'all private bridge transport cleanup');
   await until(() => protocol().filter(event => event.event === 'proxy-start').every(event => {
     for (const pid of [event.pid, event.proxyPid]) {
       try { process.kill(pid, 0); return false; } catch (error) { if (error.code !== 'ESRCH') throw error; }
@@ -125,7 +131,7 @@ async function bridgeCleanup() {
     assert.throws(() => process.kill(event.proxyPid, 0), /ESRCH/);
     assert.throws(() => process.kill(event.pid, 0), /ESRCH/);
   }
-  assert.deepEqual(fs.readdirSync(path.join(owned, 'tmp')).filter(name => name.startsWith('ob-tool-')), [], 'even bridges rejected before CLI launch must remove their private directory');
+  assert.deepEqual(fs.readdirSync(transportTemp).filter(name => name.startsWith('ob-tool-')), [], 'even bridges rejected before CLI launch must remove their private directory');
 }
 const workspaceSnapshot = () => page.evaluate(() => window.grokbot.agentWorkspaceSnapshot());
 const state = () => page.evaluate(() => window.grokbot.loadState());
@@ -208,7 +214,7 @@ async function closeElectron() {
   sourceBefore = { sourceSha256: before.sourceSha256, files: Object.keys(before.files).length };
   const env = { ...process.env };
   for (const key of Object.keys(env)) if (/^(?:OPENBOT_|GROKBOT_)/.test(key) || /API_KEY|API_BASE|BASE_URL|TOKEN|SECRET|PASSWORD/.test(key)) delete env[key];
-  Object.assign(env, { OPENBOT_USERDATA: home, CODEX_HOME: path.dirname(globalConfig), TMPDIR: path.join(owned, 'tmp'),
+  Object.assign(env, { OPENBOT_USERDATA: home, CODEX_HOME: path.dirname(globalConfig), TMPDIR: transportTemp,
     XDG_CONFIG_HOME: path.join(userHome, '.config'), PATH: bin + path.delimiter + '/usr/bin:/bin',
     OPENBOT_FIXTURE_PYTHON: python, OPENBOT_BROWSER_FIXTURE_LOG: protocolFile,
     OPENBOT_BROWSER_FIXTURE_QUOTA: quotaFile, OPENBOT_BROWSER_FIXTURE_ORIGIN: origin });
@@ -306,7 +312,8 @@ async function closeElectron() {
     await page.locator('#aw-onboard').waitFor({ state: 'visible' });
     await until(() => page.locator('#aw-onboard').isEnabled(), 'workspace inventory ready');
     const detected = await workspaceSnapshot();
-    assert.deepEqual(detected.agents.filter(agent => agent.installed).map(agent => agent.id), ['codex']);
+    assert.deepEqual(detected.agents.filter(agent => agent.installed).map(agent => agent.id), CATALOG.map(spec => spec.id));
+    for (const agent of detected.agents.filter(agent => agent.installed)) assert.equal(agent.path, path.join(bin, CATALOG.find(spec => spec.id === agent.id).bin));
     assert.equal(detected.agents.find(agent => agent.id === 'codex').path, path.join(bin, 'codex'));
     await page.locator('#aw-onboard').click();
     await until(async () => (await workspaceSnapshot()).bots.some(bot => bot.agentId === 'codex'), 'real workspace onboarding');
@@ -362,7 +369,7 @@ async function closeElectron() {
     const plainRun = protocol().find(event => event.event === 'exec-start' && event.mode === 'bound_plain');
     assert.equal(plainRun.hasBridge, false); assert.equal(plainRun.model, 'owned-browser-model');
     assert.equal(plainRun.reasoning, 'model_reasoning_effort="high"'); assert.equal(plainRun.codexHome, path.dirname(globalConfig));
-    assert.equal(plainRun.cwd, path.join(home, 'spaces', boundId, 'files'));
+    assert.equal(plainRun.cwd, fs.realpathSync(path.join(home, 'spaces', boundId, 'files')));
     await assertBoundPreserved();
     await capture('12-bound-ordinary-chat-no-mcp');
     record('ordinary bound UI chat keeps the trusted installation/model/login context with no MCP injection');
