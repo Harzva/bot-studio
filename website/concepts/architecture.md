@@ -19,6 +19,8 @@ Mac App
 
 Mac 和 Node 各自有安装身份。配置相同的 Bot ID 不代表对话、记忆、附件或凭据已经同步；当前跨主机派单依赖显式绑定与代理任务。
 
+同一 OpenBot 内部使用宿主函数接口；客户端连接自己的 Node 使用现有 HTTP(S) JSON 接口。不同账号的独立 OpenBot 拟通过单独的 A2A Adapter 互通，该 Adapter 尚未实现。完整约定见 [Bot 协作与通信边界](/concepts/bot-communication)。
+
 ## 四个可替换部分
 
 | 部分 | 控制什么 | 当前实现 |

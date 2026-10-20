@@ -28,6 +28,7 @@ export default defineConfig({
       ] },
       { text: 'Bot 与执行', items: [
         { text: '身份、执行与连接', link: '/concepts/architecture' },
+        { text: 'Bot 协作与通信边界', link: '/concepts/bot-communication' },
         { text: 'Harness 适配', link: '/guide/harness' },
         { text: '浏览器工作屏幕', link: '/guide/computer-use' },
         { text: '主脑与任务委派', link: '/guide/jarvis' }
