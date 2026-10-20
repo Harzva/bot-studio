@@ -1,7 +1,7 @@
 {
   "name": "openbot",
   "productName": "OpenBot",
-  "version": "0.10.11",
+  "version": "0.10.12",
   "description": "OpenBot - local AI bots, private workspaces and task execution",
   "main": "main.js",
   "license": "MIT",
@@ -99,7 +99,8 @@
     "test:agent-settings": "node --test test/workspace-bot-instance.test.js test/workspace-bot-instance-integration.test.js test/bot-settings-state.test.js test/bot-settings-source.test.js test/agent-plugin-manager.test.js test/agent-settings-service.test.js test/agent-settings-host.test.js test/agent-settings-owner-actions.test.js test/agent-settings-runtime.test.js test/main-agent-settings-state.test.js test/agent-settings-approval.test.js test/agent-settings-plugin-approval.test.js",
     "test:browser": "node --test test/browser-manager.test.js test/browser-tools.test.js test/browser-node-channel.test.js test/browser-page.test.js test/openbot-browser.test.js test/browser-state.test.js test/browser-task-files.test.js test/browser-legacy.test.js test/browser-url.test.js test/browser-workbench.test.js",
     "test:browser-electron": "node test/browser-electron.e2e.js",
-    "test:browser-node": "node test/browser-node.e2e.js"
+    "test:browser-node": "node test/browser-node.e2e.js",
+    "test:ui-language": "node --test test/appearance-language.test.js test/ui-i18n.test.js"
   },
   "devDependencies": {
     "@electron/packager": "^20.3.0",

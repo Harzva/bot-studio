@@ -19,10 +19,12 @@ ipcRenderer.on('app:window-visibility', (_event, visible) => { windowVisible = v
 contextBridge.exposeInMainWorld('grokbot', {
   isDesktop: true,
   platform: process.platform,
+  uiLanguage: process.argv.filter(value => value.startsWith('--openbot-ui-language=')).pop()?.split('=')[1] === 'en' ? 'en' : 'zh-CN',
 
   info: () => ipcRenderer.invoke('app:info'),
   getAppearance: () => ipcRenderer.invoke('appearance:get'),
   setAppearance: (theme) => ipcRenderer.invoke('appearance:set', theme),
+  setLanguage: (language) => ipcRenderer.invoke('appearance:set-language', language),
   onAppearanceChanged: (cb) => subscribe('appearance:changed', cb),
   onWindowVisibility: (cb) => {
     if (typeof cb !== 'function') return () => {};

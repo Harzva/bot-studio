@@ -80,6 +80,7 @@ let win = null;
 let store = null;
 let config = null;
 let appearance = null;
+function uiText(zh, en) { return appearance ? appearance.text(zh, en) : zh; }
 let secrets = null;
 let hub = null;
 let quietNotifications = null;
@@ -214,47 +215,47 @@ function buildMenu() {
     {
       label: APP_NAME,
       submenu: [
-        { role: 'about', label: '关于 ' + APP_NAME },
+        { role: 'about', label: uiText("关于 ", "About ") + APP_NAME },
         { type: 'separator' },
-        { role: 'hide', label: '隐藏 ' + APP_NAME },
-        { role: 'hideOthers', label: '隐藏其他' },
-        { role: 'unhide', label: '显示全部' },
+        { role: 'hide', label: uiText("隐藏 ", "Hide ") + APP_NAME },
+        { role: 'hideOthers', label: uiText("隐藏其他", "Hide Others") },
+        { role: 'unhide', label: uiText("显示全部", "Show All") },
         { type: 'separator' },
-        { role: 'quit', label: '退出 ' + APP_NAME }
+        { role: 'quit', label: uiText("退出 ", "Quit ") + APP_NAME }
       ]
     },
     {
-      label: '编辑',
+      label: uiText("编辑", "Edit"),
       submenu: [
-        { role: 'undo', label: '撤销' },
-        { role: 'redo', label: '重做' },
+        { role: 'undo', label: uiText("撤销", "Undo") },
+        { role: 'redo', label: uiText("重做", "Redo") },
         { type: 'separator' },
-        { role: 'cut', label: '剪切' },
-        { role: 'copy', label: '复制' },
-        { role: 'paste', label: '粘贴' },
-        { role: 'selectAll', label: '全选' }
+        { role: 'cut', label: uiText("剪切", "Cut") },
+        { role: 'copy', label: uiText("复制", "Copy") },
+        { role: 'paste', label: uiText("粘贴", "Paste") },
+        { role: 'selectAll', label: uiText("全选", "Select All") }
       ]
     },
     {
-      label: '视图',
+      label: uiText("视图", "View"),
       submenu: [
-        { role: 'reload', label: '重新载入' },
-        ...(isDev ? [{ role: 'toggleDevTools', label: '开发者工具' }] : []),
+        { role: 'reload', label: uiText("重新载入", "Reload") },
+        ...(isDev ? [{ role: 'toggleDevTools', label: uiText("开发者工具", "Developer Tools") }] : []),
         { type: 'separator' },
-        { role: 'resetZoom', label: '实际大小' },
-        { role: 'zoomIn', label: '放大' },
-        { role: 'zoomOut', label: '缩小' },
+        { role: 'resetZoom', label: uiText("实际大小", "Actual Size") },
+        { role: 'zoomIn', label: uiText("放大", "Zoom In") },
+        { role: 'zoomOut', label: uiText("缩小", "Zoom Out") },
         { type: 'separator' },
-        { role: 'togglefullscreen', label: '切换全屏' }
+        { role: 'togglefullscreen', label: uiText("切换全屏", "Toggle Full Screen") }
       ]
     },
     {
-      label: '窗口',
+      label: uiText("窗口", "Window"),
       submenu: [
-        { role: 'minimize', label: '最小化' },
-        { role: 'zoom', label: '缩放' },
+        { role: 'minimize', label: uiText("最小化", "Minimize") },
+        { role: 'zoom', label: uiText("缩放", "Zoom") },
         { type: 'separator' },
-        { role: 'close', label: '关闭窗口' }
+        { role: 'close', label: uiText("关闭窗口", "Close Window") }
       ]
     }
   ];
@@ -353,7 +354,7 @@ function presentFileToViewer(resolved, context) {
   }
   const w = new BrowserWindow({
     width: 980, height: 720, minWidth: 560, minHeight: 380,
-    title: '文件查看 · ' + resolved.name, show: false,
+    title: uiText('文件查看 · ', 'File Viewer · ') + resolved.name, show: false,
     backgroundColor: '#f5f6f8',
     webPreferences: {
       preload: path.join(__dirname, 'src', 'file-viewer-preload.js'),
@@ -370,7 +371,7 @@ function presentFileToViewer(resolved, context) {
     if (viewerWindow !== w) return;
     viewerWindow = null; viewerPayload = null; viewerTokens.revokeAll();
   });
-  w.loadFile(path.join(__dirname, 'renderer', 'file-viewer.html'));
+  w.loadFile(path.join(__dirname, 'renderer', 'file-viewer.html'), { query: { uiLanguage: appearance.activeLanguage } });
   return payload;
 }
 
@@ -1254,12 +1255,12 @@ function requestAgentPermission(params, run, signal) {
       else {
         notifyAttention('approval', run.botId, approvalId);
         const answer = await dialog.showMessageBox(win, {
-          type: 'question', title: 'OpenBot 执行权限',
-          message: String(tool.title || '智能体请求执行工具').slice(0, 200),
-          detail: '执行 Bot：' + String((currentState.bots.find(bot => bot.id === run.botId) || {}).name || run.botId) + '\n' +
-            '仅允许这一次操作。拒绝后智能体会收到取消结果。\n' +
+          type: 'question', title: uiText('OpenBot 执行权限', 'OpenBot Tool Approval'),
+          message: String(tool.title || uiText('智能体请求执行工具', 'An agent requested a tool action')).slice(0, 200),
+          detail: uiText('执行 Bot：', 'Executing Bot: ') + String((currentState.bots.find(bot => bot.id === run.botId) || {}).name || run.botId) + '\n' +
+            uiText('仅允许这一次操作。拒绝后智能体会收到取消结果。\n', 'Allow only this action. Declining sends a cancellation result to the agent.\n') +
             String(tool.kind || '') + '\n' + JSON.stringify(tool.locations || []).slice(0, 1200),
-          buttons: ['拒绝', '仅允许一次'], defaultId: 0, cancelId: 0, noLink: true,
+          buttons: [uiText('拒绝', 'Decline'), uiText('仅允许一次', 'Allow Once')], defaultId: 0, cancelId: 0, noLink: true,
           ...(signal ? { signal } : {})
         });
         executionHost.requireCapability('native-agent', executionTarget(run));
@@ -1948,7 +1949,7 @@ async function importMetaProfile(req) {
   } else {
     let file = req && req.path;
     if (!file) {
-      const picked = await dialog.showOpenDialog(win, { title: '导入 OpenBot 配置', properties: ['openFile'],
+      const picked = await dialog.showOpenDialog(win, { title: uiText('导入 OpenBot 配置', 'Import OpenBot Profile'), properties: ['openFile'],
         filters: [{ name: 'OpenBot Meta Profile / Fleet', extensions: ['json'] }] });
       if (picked.canceled || !picked.filePaths.length) return { ok: false, canceled: true };
       file = picked.filePaths[0];
@@ -1964,14 +1965,14 @@ async function importMetaProfile(req) {
   if (!preview.ok) return { ok: false, message: preview.message || '配置文件无效。' };
   const report = preview.report;
   const primary = !legacy && bundle.bots.find(bot => bot.id === bundle.primaryBotId);
-  const detail = legacy ? '这是旧版 Fleet 配置包，将按原合并规则导入。它可能包含记忆内容，请只使用可信文件。' :
-    '新增 ' + report.counts.bots + ' 个 Bot、' + report.counts.profiles + ' 个模型连接；保留现有 Bot 和资料。\n' +
-    '屏幕权限 ' + report.counts.screenEnabled + ' 个，容器权限 ' + report.counts.containerEnabled + ' 个。\n' +
-    '模型 Key、渠道凭据和本机智能体需重新配置；原机器绑定不会自动连接。\n' +
-    '人设和技能是自由文本，导入前请确认文件来源。';
-  const answer = await dialog.showMessageBox(win, { type: 'question', title: '导入 OpenBot 配置', message: '确认导入这份配置？', detail,
-    buttons: ['取消', '导入'], defaultId: 0, cancelId: 0, noLink: true,
-    ...(!legacy && primary ? { checkboxLabel: '使用 ' + primary.name + ' 作为主 Bot（拥有组织管理、屏幕及容器能力）', checkboxChecked: true } : {}) });
+  const detail = legacy ? uiText('这是旧版 Fleet 配置包，将按原合并规则导入。它可能包含记忆内容，请只使用可信文件。', 'This legacy Fleet profile uses the original merge rules and may contain memories. Import only a trusted file.') :
+    uiText('新增 ', 'Add ') + report.counts.bots + uiText(' 个 Bot、', ' Bots and ') + report.counts.profiles + uiText(' 个模型连接；保留现有 Bot 和资料。\n', ' model connections. Existing Bots and data are kept.\n') +
+    uiText('屏幕权限 ', 'Screen access: ') + report.counts.screenEnabled + uiText(' 个，容器权限 ', '; container access: ') + report.counts.containerEnabled + uiText(' 个。\n', '.\n') +
+    uiText('模型 Key、渠道凭据和本机智能体需重新配置；原机器绑定不会自动连接。\n', 'Reconnect model keys, channels, and local agents. Previous machine bindings do not connect automatically.\n') +
+    uiText('人设和技能是自由文本，导入前请确认文件来源。', 'Personas and skills contain free-form instructions. Check the source before importing.');
+  const answer = await dialog.showMessageBox(win, { type: 'question', title: uiText('导入 OpenBot 配置', 'Import OpenBot Profile'), message: uiText('确认导入这份配置？', 'Import this profile?'), detail,
+    buttons: [uiText('取消', 'Cancel'), uiText('导入', 'Import')], defaultId: 0, cancelId: 0, noLink: true,
+    ...(!legacy && primary ? { checkboxLabel: uiText('使用 ', 'Use ') + primary.name + uiText(' 作为主 Bot（拥有组织管理、屏幕及容器能力）', ' as Main Bot (organization, screen, and container access)'), checkboxChecked: true } : {}) });
   if (answer.response !== 1) return { ok: false, canceled: true };
   if (!profileIdle() || profileRevision() !== revision) return { ok: false, message: '预览期间配置或任务已变化，请重新导入。' };
   if (legacy) {
@@ -2019,6 +2020,11 @@ function registerIpc() {
   };
   handle('appearance:get', () => appearance.view());
   handle('appearance:set', (_event, theme) => appearance.set(theme));
+  handle('appearance:set-language', (_event, language) => {
+    const result = appearance.setLanguage(language);
+    if (result.ok) sendWorkbench('appearance:changed', appearance.view());
+    return result;
+  });
   handle('app:info', () => ({
     version: app.getVersion(),
     appVersion: app.getVersion(),
@@ -2101,7 +2107,7 @@ function registerIpc() {
     const service = await getOrgWorkspaceService();
     assertExecutionOpen();
     service.profile(input); // Validate the actual destination before opening a picker.
-    const picked = await dialog.showOpenDialog(win, { title: '选择 Workspace Profile', properties: ['openFile'],
+    const picked = await dialog.showOpenDialog(win, { title: uiText('选择 Workspace Profile', 'Choose Workspace Profile'), properties: ['openFile'],
       filters: [{ name: 'OpenBot Workspace Profile', extensions: ['json'] }] });
     if (picked.canceled || !picked.filePaths.length) return { ok: true, canceled: true };
     assertExecutionOpen();
@@ -2332,12 +2338,12 @@ function registerIpc() {
   handle('space:import', async (_e, botId) => {
     if (!botId) return { ok: false, message: '缺少机器人 id' };
     const res = await dialog.showOpenDialog(win, {
-      title: '导入文件到这个机器人的空间',
+      title: uiText('导入文件到这个机器人的空间', "Import a File to This Bot's Space"),
       properties: ['openFile'],
       filters: [
-        { name: '文本 / 代码', extensions: ['md', 'markdown', 'txt', 'json', 'csv', 'yml', 'yaml', 'js', 'ts', 'py', 'html', 'css', 'log'] },
-        { name: '图片 / 视频 / 音频 / PDF', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'avif', 'bmp', 'ico', 'mp4', 'm4v', 'webm', 'mov', 'mkv', 'mp3', 'wav', 'm4a', 'ogg', 'oga', 'flac', 'aac', 'opus', 'pdf'] },
-        { name: '全部文件', extensions: ['*'] }
+        { name: uiText('文本 / 代码', 'Text / Code'), extensions: ['md', 'markdown', 'txt', 'json', 'csv', 'yml', 'yaml', 'js', 'ts', 'py', 'html', 'css', 'log'] },
+        { name: uiText('图片 / 视频 / 音频 / PDF', 'Images / Video / Audio / PDF'), extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'avif', 'bmp', 'ico', 'mp4', 'm4v', 'webm', 'mov', 'mkv', 'mp3', 'wav', 'm4a', 'ogg', 'oga', 'flac', 'aac', 'opus', 'pdf'] },
+        { name: uiText('全部文件', 'All Files'), extensions: ['*'] }
       ]
     });
     if (res.canceled || !res.filePaths.length) return { ok: false, canceled: true };
@@ -2564,9 +2570,9 @@ function registerIpc() {
       let file = r.path || '';
       if (!file) {
         const picked = await dialog.showOpenDialog(win, {
-          title: '导入 OpenBot 配置包',
+          title: uiText('导入 OpenBot 配置包', 'Import OpenBot Profile'),
           properties: ['openFile'],
-          filters: [{ name: 'OpenBot 配置包', extensions: ['json'] }]
+          filters: [{ name: uiText('OpenBot 配置包', 'OpenBot Profile'), extensions: ['json'] }]
         });
         if (picked.canceled || !picked.filePaths.length) return { ok: false, canceled: true };
         file = picked.filePaths[0];
@@ -2608,7 +2614,7 @@ function registerIpc() {
 
   handle('vault:pick', async () => {
     const picked = await dialog.showOpenDialog(win, {
-      title: '选择共享仓库目录（网盘同步目录 / NAS 挂载点）',
+      title: uiText('选择共享仓库目录（网盘同步目录 / NAS 挂载点）', 'Choose a Shared Folder (Sync Folder or NAS Mount)'),
       properties: ['openDirectory', 'createDirectory']
     });
     if (picked.canceled || !picked.filePaths.length) return { ok: false, canceled: true };
@@ -3200,6 +3206,7 @@ function createWindow() {
     show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
+      additionalArguments: ['--openbot-ui-language=' + appearance.activeLanguage],
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true
@@ -3286,10 +3293,11 @@ function createWindow() {
 
 app.whenReady().then(async () => {
   if (!ownsInstanceLock) return;
+  appearance = new Appearance(app.getPath('userData'), nativeTheme, { systemLocale: app.getLocale() });
   try { recoverProfileTransaction(app.getPath('userData')); }
   catch (_) {
     profileWriteBlocked = true;
-    dialog.showErrorBox('OpenBot 配置需要恢复', '配置迁移尚未安全恢复，未启动 Bot 或渠道。请保留数据目录并联系维护者检查迁移日志。');
+    dialog.showErrorBox(uiText('OpenBot 配置需要恢复', 'OpenBot Profile Recovery Required'), uiText('配置迁移尚未安全恢复，未启动 Bot 或渠道。请保留数据目录并联系维护者检查迁移日志。', 'Profile migration could not be recovered safely. Bots and channels have not started. Keep your data directory and ask a maintainer to inspect the migration log.'));
     app.quit();
     return;
   }
@@ -3319,7 +3327,6 @@ app.whenReady().then(async () => {
     profileRoots: [path.join(app.getPath('userData'), 'dsh'), path.join(app.getPath('userData'), 'org-workspaces', 'executors')] });
   dshHost = createDshHost({ rootDir: path.join(app.getPath('userData'), 'dsh'), getPluginCatalog: () => agentPluginManager.getCatalog() });
   config = settingsCommitContext.protect(new Config(app.getPath('userData')), ['set', 'setNode', 'upsertProfile', 'selectProfile']);
-  appearance = new Appearance(app.getPath('userData'), nativeTheme);
   nativeTheme.on('updated', () => {
     if (win && !win.isDestroyed()) win.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#181818' : '#ffffff');
     sendWorkbench('appearance:changed', appearance.view());
@@ -3580,7 +3587,7 @@ app.whenReady().then(async () => {
     if (win && !win.isDestroyed()) win.webContents.send('channel:message', m);
   });
 
-  desktopCompanion = new DesktopCompanion({ BrowserWindow, screen, ipcMain, root: __dirname, dir: app.getPath('userData'),
+  desktopCompanion = new DesktopCompanion({ BrowserWindow, screen, ipcMain, root: __dirname, dir: app.getPath('userData'), language: appearance.activeLanguage,
     getView: () => companionView(currentState, board ? board.tasks : [], streams, approvals, companionOutcomes),
     openMain: openCompanionBot, changed: status => sendWorkbench('companion:changed', status) });
   registerIpc();
