@@ -8,7 +8,7 @@
   function create(input,options){
     options=options||{};
     var drafts=new Map(),valid=null,owner=null,target=null,shown=true,composing=false,settling=false,compositionEpoch=0;
-    var generation=0,layoutEpoch=0,pendingLayout=null;
+    var generation=0,layoutEpoch=0,pendingLayout=null,selectionProtected=false,externalFocus=false;
     var defer=options.defer||function(fn){if(typeof requestAnimationFrame==='function')requestAnimationFrame(fn);else setTimeout(fn,0);};
     function empty(){return {value:'',start:0,end:0,direction:'none',scrollTop:0};}
     function allowed(key){return key!==null&&(!valid||valid.has(key));}
@@ -19,12 +19,15 @@
         end:typeof input.selectionEnd==='number'?input.selectionEnd:value.length,
         direction:input.selectionDirection||'none',scrollTop:input.scrollTop||0};
     }
-    function remember(){
+    function remember(forceSelection){
       if(!allowed(owner))return;
       var record=entry(owner),snapshot=read();
       // A hidden textarea can have its scroll/caret clamped by layout. Keep
       // its last visible geometry unless an actual new value has arrived.
       if(!shown&&!composing&&!settling&&record.snapshot.value===snapshot.value)return;
+      if(selectionProtected&&!forceSelection&&record.snapshot.value===snapshot.value){
+        snapshot.start=record.snapshot.start;snapshot.end=record.snapshot.end;snapshot.direction=record.snapshot.direction;
+      }
       if(pendingLayout&&pendingLayout.epoch===layoutEpoch&&pendingLayout.key===owner&&pendingLayout.snapshot.value===snapshot.value){
         snapshot.start=pendingLayout.snapshot.start;snapshot.end=pendingLayout.snapshot.end;
         snapshot.direction=pendingLayout.snapshot.direction;snapshot.scrollTop=pendingLayout.snapshot.scrollTop;
@@ -48,7 +51,7 @@
         apply();pendingLayout=null;
       });
     }
-    function write(snapshot){input.value=snapshot.value;layout(snapshot);}
+    function write(snapshot){input.value=snapshot.value;selectionProtected=true;externalFocus=false;layout(snapshot);}
     function mount(){
       if(composing||settling||owner===target)return;
       remember();owner=target;
@@ -92,12 +95,31 @@
       return true;
     }
     input.addEventListener('input',function(){
-      cancelLayout();
+      cancelLayout();selectionProtected=false;externalFocus=false;
       if(!allowed(owner))return;
       var record=entry(owner);record.revision++;record.snapshot=read();
     });
-    input.addEventListener('pointerdown',cancelLayout);
-    input.addEventListener('keydown',cancelLayout);
+    function editorIntent(){selectionProtected=false;externalFocus=false;cancelLayout();}
+    input.addEventListener('pointerdown',editorIntent);
+    input.addEventListener('keydown',editorIntent);
+    input.addEventListener('focus',function(){
+      var record=allowed(owner)?drafts.get(owner):null;
+      var restoreSelection=externalFocus&&record&&record.snapshot.value===input.value&&shown&&owner===target&&!composing&&!settling;
+      selectionProtected=false;externalFocus=false;
+      // Keyboard focus returning from a menu keeps the editing position. A
+      // pointer/key intent in this editor already cleared externalFocus.
+      if(restoreSelection)layout(record.snapshot);
+    });
+    input.addEventListener('blur',function(){remember(!externalFocus);selectionProtected=true;externalFocus=true;});
+    if(input.ownerDocument&&input.ownerDocument.addEventListener){
+      input.ownerDocument.addEventListener('pointerdown',function(event){
+        if(event.target===input)return;
+        // An external menu click can clear Chromium's unfocused textarea
+        // selection before the later mode change. Save it before that default.
+        // remember also keeps any still-pending owned post-layout selection.
+        remember(!externalFocus);selectionProtected=true;externalFocus=true;cancelLayout();
+      },true);
+    }
     input.addEventListener('compositionstart',function(){
       remember();cancelLayout();composing=true;settling=false;compositionEpoch++;
       if(allowed(owner))entry(owner).revision++;

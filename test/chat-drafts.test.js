@@ -2,14 +2,15 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const {create}=require('../renderer/openbot-composer-drafts');
 function fixture(){
-  const events={},deferred=[];let resizes=0;
+  const events={},documentEvents={},deferred=[];let resizes=0;
   const input={value:'',selectionStart:0,selectionEnd:0,selectionDirection:'none',scrollTop:0,
     addEventListener(name,fn){(events[name]||(events[name]=[])).push(fn);},
     setSelectionRange(start,end,direction){this.selectionStart=start;this.selectionEnd=end;this.selectionDirection=direction;}};
+  input.ownerDocument={addEventListener(name,fn){documentEvents[name]=fn;}};
   const drafts=create(input,{resize(){resizes++;},defer(fn){deferred.push(fn);}});
   function fire(name){for(const fn of events[name]||[])fn({type:name});}
   function type(value,start=value.length,end=start,direction='none',scrollTop=0){Object.assign(input,{value,selectionStart:start,selectionEnd:end,selectionDirection:direction,scrollTop});fire('input');}
-  return {input,drafts,fire,type,flush(){while(deferred.length)deferred.shift()();},resizes:()=>resizes};
+  return {input,drafts,fire,type,outside(){documentEvents.pointerdown({target:{}});},flush(){while(deferred.length)deferred.shift()();},resizes:()=>resizes};
 }
 
 test('personal Bots keep separate text, caret, selection direction and textarea scroll',()=>{
@@ -119,4 +120,33 @@ test('a new pointer or key intent cancels deferred caret repair instead of movin
   const f=fixture();f.drafts.bind('personal:A');f.type('Alpha text',2,7,'backward');f.drafts.bind('personal:B');f.drafts.bind('personal:A');
   f.fire('pointerdown');Object.assign(f.input,{selectionStart:4,selectionEnd:4,selectionDirection:'none'});f.flush();
   assert.deepEqual([f.input.selectionStart,f.input.selectionEnd],[4,4]);
+});
+
+test('external menu focus keeps the last editor selection through Space navigation defaults',()=>{
+  const f=fixture();f.drafts.bind('personal:A');f.type('Alpha private text',3,10,'backward',40);f.flush();
+  // The menu pointer event sees the real editor selection. Chromium may clear
+  // that unfocused selection before the subsequent Space menu item is chosen.
+  f.outside();Object.assign(f.input,{selectionStart:0,selectionEnd:0,selectionDirection:'forward'});f.outside();f.outside();
+  f.drafts.bind(null,false);f.drafts.bind('personal:A',true);f.flush();
+  assert.deepEqual([f.input.selectionStart,f.input.selectionEnd,f.input.selectionDirection,f.input.scrollTop],[3,10,'backward',40]);
+});
+
+test('opening a menu before post-click paint retains its pending owned selection',()=>{
+  const f=fixture();f.drafts.bind('personal:A');f.type('Alpha private text',3,10,'backward');f.drafts.bind('personal:B');f.drafts.bind('personal:A');
+  Object.assign(f.input,{selectionStart:0,selectionEnd:0,selectionDirection:'forward'});f.outside();
+  f.drafts.bind(null,false);f.drafts.bind('personal:A',true);f.flush();assert.deepEqual([f.input.selectionStart,f.input.selectionEnd],[3,10]);
+});
+
+test('new editor caret intent supersedes a selection protected while menus had focus',()=>{
+  const f=fixture();f.drafts.bind('personal:A');f.type('Alpha text',2,7,'backward');f.flush();f.outside();
+  f.fire('pointerdown');Object.assign(f.input,{selectionStart:5,selectionEnd:5,selectionDirection:'none'});f.fire('blur');
+  f.drafts.bind('personal:B');f.drafts.bind('personal:A');f.flush();assert.deepEqual([f.input.selectionStart,f.input.selectionEnd],[5,5]);
+});
+
+test('keyboard refocus restores the prior caret while a new editor pointer keeps its chosen caret',()=>{
+  const f=fixture();f.drafts.bind('personal:A');f.type('Alpha editing text',3,9,'backward',30);f.flush();
+  f.fire('keydown');f.fire('blur');Object.assign(f.input,{selectionStart:0,selectionEnd:0,selectionDirection:'forward'});f.fire('focus');f.flush();
+  assert.deepEqual([f.input.selectionStart,f.input.selectionEnd,f.input.selectionDirection],[3,9,'backward']);
+  f.fire('blur');Object.assign(f.input,{selectionStart:0,selectionEnd:0});f.fire('pointerdown');Object.assign(f.input,{selectionStart:6,selectionEnd:6,selectionDirection:'none'});f.fire('focus');f.flush();
+  assert.deepEqual([f.input.selectionStart,f.input.selectionEnd],[6,6]);
 });
