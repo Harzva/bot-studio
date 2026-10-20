@@ -1,8 +1,8 @@
 {
   "schema": 1,
-  "id": "openbot-native-ui-20261020-workspace-profiles-apps",
-  "uiSourceCommit": "28eaa83a5712a1fc242a5f90512907cf76b9b954",
-  "kernelSourceCommit": "28eaa83a5712a1fc242a5f90512907cf76b9b954",
+  "id": "openbot-native-ui-20261020-agent-settings-instances",
+  "uiSourceCommit": "4d8b7d7190cbf9988d6c6e7b2cc1355d39354c44",
+  "kernelSourceCommit": "4d8b7d7190cbf9988d6c6e7b2cc1355d39354c44",
   "installedSourceSha256": "d39e5222dcb665d97a6c65bcb2e4c03d0c7070f16a05852164198ebafe8977b6",
   "files": {
     "src/board-layout.js": "7ecc7bb8eb45e125adc79c94dd2b2a7c57d41b922ca9792b2411983ab6b2d094",
@@ -75,7 +75,7 @@
     "renderer/openbot-interactions.css": "0fe3ddf713bd9727942eebc08e08d1468a840dbb980101c9d42e0e866be8e012",
     "renderer/openbot-agent-workspace.js": "8a5bdf24ce79eb452537128b7fe2533b1dc15400bd38ef5159057832722f7f17",
     "renderer/openbot-agent-workspace.css": "a4595f4a44d7e8e1e458cf04af876aae3695ce71a3fc1a8cb6eb5412e4cb6dd9",
-    "renderer/openbot-org-workspaces.js": "99458ae95eb9246cbfbb736c64c567340a2f918955986197038f198090219830",
+    "renderer/openbot-org-workspaces.js": "5e876dd466be52e396f57688d038efb63edd6aca732bb98a8d8e983af8811668",
     "renderer/openbot-org-workspaces.css": "db7d4d8ca4a7cba4b0dda2549fcac56bce1ba3db71270ff3a5cd55c53b067c97",
     "renderer/openbot-bot-dashboard.js": "58152c5b14613da115be28a638804fdc6f67ba6d32a2041e00f8753973dc12a0",
     "renderer/openbot-bot-dashboard.css": "dd93c2fcdc70678970fa3da284cebfa4883806e4d107e7ad98b44f0d44d7c48f",
