@@ -52,6 +52,7 @@ const { nextPermissionRevision } = require('./src/bot-permissions');
 const { desktopEnvironment } = require('./src/environment');
 const fleetLib = require('./src/fleet');
 const metaProfile = require('./src/meta-profile');
+const { normalizeProfile: normalizeWorkspaceProfile } = require('./src/workspace-meta-profile');
 const { commitProfile, recoverProfileTransaction } = require('./src/meta-profile-transaction');
 const { readProfileFile, reservedBotIds, retainedRecords, assertDshProfilesExportable, assertOrgWorkspaceCompatibility, MAX_PROFILE_BYTES } = require('./src/meta-profile-host');
 const { Vault } = require('./src/vault');
@@ -1634,6 +1635,54 @@ function registerIpc() {
     // Stopping remains available during recovery/exit and never opens a store.
     if (!orgWorkspaceServicePromise) return { ok: true };
     return (await orgWorkspaceServicePromise).stop(input);
+  });
+
+  for (const [channel, method] of Object.entries({
+    'org-workspaces:profile': 'profile', 'org-workspaces:profile-save': 'saveProfile'
+  })) handle(channel, async (_event, input) => {
+    try {
+      const service = await getOrgWorkspaceService();
+      assertExecutionOpen();
+      return service[method](input);
+    } catch (error) {
+      // Electron serializes thrown errors without custom codes. Preserve the
+      // revision-conflict code so the editor offers explicit recovery.
+      return { ok: false, code: error.code || 'WORKSPACE_PROFILE_FAILED', message: error.message };
+    }
+  });
+
+  handle('org-workspaces:profile-export', async (_event, input) => {
+    try {
+    const service = await getOrgWorkspaceService();
+    assertExecutionOpen();
+    const profile = service.exportProfile(input);
+    const dir = path.join(app.getPath('userData'), 'exports');
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const stat = fs.lstatSync(dir);
+    if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error('导出目录须为本机普通目录。');
+    const file = path.join(dir, 'OpenBot-Workspace-Profile-' + Date.now() + '-' + crypto.randomBytes(3).toString('hex') + '.json');
+    fs.writeFileSync(file, JSON.stringify(profile, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
+    return { ok: true, path: file };
+    } catch (error) {
+      return { ok: false, code: error.code || 'WORKSPACE_PROFILE_EXPORT_FAILED', message: error.message };
+    }
+  });
+  handle('org-workspaces:profile-import', async (_event, input) => {
+    try {
+    const service = await getOrgWorkspaceService();
+    assertExecutionOpen();
+    service.profile(input); // Validate the actual destination before opening a picker.
+    const picked = await dialog.showOpenDialog(win, { title: '选择 Workspace Profile', properties: ['openFile'],
+      filters: [{ name: 'OpenBot Workspace Profile', extensions: ['json'] }] });
+    if (picked.canceled || !picked.filePaths.length) return { ok: true, canceled: true };
+    assertExecutionOpen();
+    service.profile(input); // Destination may have changed while the picker was open.
+    // Preview only: saving the editor performs the revision/member check and
+    // never imports Bot identities, credentials, history, or permissions.
+    return { ok: true, profile: normalizeWorkspaceProfile(readProfileFile(picked.filePaths[0])) };
+    } catch (error) {
+      return { ok: false, code: error.code || 'WORKSPACE_PROFILE_IMPORT_FAILED', message: error.message };
+    }
   });
 
   for (const [channel, method] of Object.entries({

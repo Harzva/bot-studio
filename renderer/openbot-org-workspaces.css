@@ -212,6 +212,86 @@ body[data-bot-mode="space"] #bot-header .view-tab[data-view="space"]{display:non
 .bot-tag-add .btn{padding:7px 10px}
 @media (max-width:760px){.space-mode-menu{right:0}.bot-tag-add{flex-wrap:wrap}.bot-tag-add input{flex-basis:100%;order:3}}
 
+/* Workspace Meta Profile editor. It stays inside the existing workspace
+ * surface so profile edits are scoped to the selected space and never look
+ * like changes to a Bot's global persona. */
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-profile-open{
+  min-height:32px;padding:6px 9px;border:1px solid rgba(91,140,255,.36);border-radius:7px;
+  background:var(--accent-soft,rgba(91,140,255,.14));color:var(--accent,#5b8cff);font:inherit;font-size:11px;cursor:pointer;white-space:nowrap;
+}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-profile-open:hover{background:rgba(91,140,255,.22)}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-profile-panel{
+  display:flex;flex-direction:column;min-height:0;flex:1;overflow:auto;padding:24px 30px 28px;background:var(--bg,#0e1014);
+}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-profile-loading{align-items:center;justify-content:center;gap:12px}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-profile-top{display:flex;align-items:flex-start;gap:16px;padding-bottom:16px;border-bottom:1px solid var(--border,#262c35)}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-profile-heading{min-width:0;flex:1}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-profile-title{font-size:17px;line-height:1.35;font-weight:650;letter-spacing:.01em}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-profile-subtitle{margin-top:5px;color:var(--text-3,#6b7482);font-size:12px;line-height:1.5}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-profile-actions{display:flex;align-items:center;justify-content:flex-end;gap:6px;flex-wrap:wrap}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-profile-actions button,
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-profile-section-head button,
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-profile-role-head button{
+  min-height:29px;padding:5px 8px;border:1px solid var(--border,#262c35);border-radius:7px;background:var(--bg-panel,#181c22);color:var(--text-2,#9aa3b0);font:inherit;font-size:11px;cursor:pointer;white-space:nowrap;
+}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-profile-actions button:hover,
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-profile-section-head button:hover,
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-profile-role-head button:hover{background:var(--bg-hover,#1f242c);color:var(--text,#e8ebef)}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-profile-actions button:disabled,
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-profile-section-head button:disabled{opacity:.45;cursor:not-allowed}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-profile-note{margin:14px 0 2px;color:var(--text-3,#6b7482);font-size:11px;line-height:1.6}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-profile-field{margin-top:14px}
+
+/* The modal already supplies these native field primitives. Keep the same
+ * contract on the inline host, scoped to the Profile pane only. */
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-profile-panel .org-workspaces-field{
+  display:flex;flex-direction:column;gap:6px;margin-top:14px
+}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-profile-panel .org-workspaces-field>label,
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-profile-panel .org-workspaces-field>legend{
+  color:var(--text-2,#9aa3b0);font-size:12px
+}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-profile-panel .org-workspaces-field input,
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-profile-panel .org-workspaces-field textarea,
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-profile-panel .org-workspaces-field select{
+  width:100%;min-height:34px;padding:7px 10px;border:1px solid var(--border,#262c35);border-radius:8px;
+  background:var(--bg-panel,#181c22);color:var(--text,#e8ebef);font:inherit;font-size:13px;outline:none
+}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-profile-panel .org-workspaces-field select{appearance:auto}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-profile-panel .org-workspaces-field fieldset{min-width:0;border:0;padding:0;margin:0}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-profile-panel .org-workspaces-form-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-profile-field input,
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-profile-field textarea,
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-profile-field select{font-size:12px}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-profile-panel button:focus-visible,
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-profile-panel input:focus-visible,
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-profile-panel textarea:focus-visible,
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-profile-panel select:focus-visible,
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-profile-panel summary:focus-visible{outline:2px solid var(--accent,#5b8cff);outline-offset:2px}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-profile-section{margin-top:22px;padding-top:16px;border-top:1px solid var(--border,#262c35)}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-profile-section-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-profile-section-head h4{font-size:13px;font-weight:650}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-profile-help{margin-top:4px;color:var(--text-3,#6b7482);font-size:11px;line-height:1.5}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-profile-role-list{display:flex;flex-direction:column;gap:9px;margin-top:10px}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-profile-role{padding:12px 13px;border:1px solid var(--border,#262c35);border-radius:9px;background:var(--bg-panel,#181c22)}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-profile-role-head{display:flex;align-items:center;gap:8px;margin-bottom:2px}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-profile-role-head strong{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;font-weight:650}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-profile-role .org-workspaces-field{margin-top:9px}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-profile-advanced{margin-top:22px;padding:0 0 4px;border-top:1px solid var(--border,#262c35)}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-profile-advanced summary{padding:16px 0 2px;color:var(--text-2,#9aa3b0);font-size:13px;font-weight:650;cursor:pointer}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-profile-advanced-body{padding-bottom:2px}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-profile-budget{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-profile-footer{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:22px;padding-top:14px;border-top:1px solid var(--border,#262c35)}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-profile-revision{color:var(--text-3,#6b7482);font-size:11px}
+:is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-profile-footer .org-workspaces-form-actions{margin-top:0}
+@media (max-width:760px){
+  :is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-profile-panel{padding:18px 15px 22px}
+  :is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-profile-top{flex-direction:column}
+  :is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-profile-actions{justify-content:flex-start}
+  :is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-profile-budget{grid-template-columns:1fr}
+  :is(#org-workspaces-dialog,.org-workspaces-inline) .org-workspaces-profile-footer{align-items:flex-start;flex-direction:column}
+}
+
 /* The same scoped conversation DOM can be hosted by the main chat column.
  * Keep the inline surface quiet: the app header owns mode identity while this
  * compact bar owns only the selected organization space. */
