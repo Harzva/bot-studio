@@ -1,5 +1,9 @@
 # 原生 UI 与内核统一主线
 
+最新已验收 UI 源码为 **深色角色配色候选**（0.10.13，2026-10-20）：`work/native-dark-avatars` / `codex/dark-avatars-native`，产品 `62752094aee9c51f0c539f0dd0c7e46eba3abb93`，完整继承英文 UI `6a65c1d`。深色 OB 使用琥珀黄，32 个自有角色自动切换夜间配色；浅色、原 Bot 数据与静态蓝色资产保持。实际源摘要 `c3f617fb774b5504465aabd122fd995465ca1fea5c39d9ac1ba0cb302eec294c` /247，UI92/1inline，原生 8 项与独立视觉复核通过。仅源码预览，未替换安装版。见[配色说明](dark-avatar-palette.md)及[回执](dark-avatar-palette-verification.json)。下述并行 Linux 桌面候选仍独立，不以候选版本号代替合流证明。
+
+## 上一英文 UI 源码检查点
+
 最新已验收英文 UI 源码为 **English UI 候选**（0.10.12，2026-10-20）：`work/native-english-ui` / `codex/english-ui-native`，产品 `7e9b12bc4870f97930759eaed03a0bf65a6eaa7a`，完整继承中性黑主题 `36c06187`。中文、English、跟随系统共用一套原生 UI；选择语言后下次启动应用，不重启任务、不翻译用户资料。实际英文 15 处界面、主题/搜索、中文重启、辅助窗口与内容保真通过，视觉无需新增 CSS。仍为源码交付，没有打包或替换安装版。用法见[界面语言](interface-language.md)，来源和完整验收见[回执](interface-language-verification.json)。
 
 并行云端完整 Linux 桌面候选 `work/native-desktop-runtime` / `2cac8994` 在本轮期间独立验收，尚未合入本英文 UI 树。两者均使用 0.10.12 候选号，必须按 Git 来源与源码摘要区分；本树不能宣称已包含第二批完整桌面。后续按文件合流，保留本树语言、主题、品牌与对方桌面能力，不整树覆盖 renderer，也不直接用任一候选替换另一份安装产物。

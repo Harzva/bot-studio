@@ -1,5 +1,14 @@
 # OpenBot 开发与交接日志
 
+## 2026-10-20 — 深色主题角色配色收尾（0.10.13 源码预览）
+
+- 从 CURRENT 最新英文 UI `native-english-ui / 6a65c1d` 干净树建立 `native-dark-avatars / codex/dark-avatars-native`；开工核原 UI91/1inline。Luna 只负责新增夜间 CSS、两个自有 SVG 生成器及 DESIGN，root 负责 HTML 接线、版本、守卫、隔离原生验收和文档；explorer 只读复核，第二位 Luna 独立验图。其他并行 WIP 保持。
+- 视觉提交 `b2ee857`、产品 `62752094aee9c51f0c539f0dd0c7e46eba3abb93`、基线 `96a8109`。深色标志琥珀黄、黑点眼睛；32 个角色采用暖黄/橙/珊瑚红与薄荷/紫/蓝灰区分身份。原浅色绘制、几何、表情、动画、ID、持久 Bot 色值、静态蓝色品牌均保持，未新增偏好或改右栏结构。
+- 最终 source `c3f617fb774b5504465aabd122fd995465ca1fea5c39d9ac1ba0cb302eec294c` /247 与真实 Electron runtime 相同；UI92/1inline，保护 SHA `9a94163e51454d76337a80f6856ff263ef4c74e44d057dc137fb13489a829616`。原91保护文件只两生成器/伙伴HTML改变，inline保持。角色语义比较1,188组零差异（解析新增颜色变量 fallback 后）；头像49项由执行者报告、伙伴单元4与guard39分别通过，detector零finding，组间不相加。
+- 最终真实源 Electron8项：英文聊天、选择器、矩阵和980、32角色浅色计算绘制等价、浅色蓝标志、深色恢复/减少动态、真实伙伴窗口、Bot全对象保真。9张最终图（含2张组件配色研究图）独立视觉接受；0 renderer错误/HTTP/模型调用，正常exit0/null，自有资料清理。角色主体相对最亮面板#2b2b2b最低对比3.335（Ink），不是文字对比认证。
+- 如实保留尝试：旧Board E2E 39过后等已移除#scr-shot失败，base/current测试和workbench相同；未把未到达的后续检查算通过。初次980截图未等相机绘制；补测漏toolbar hover导致点击拦截、Home检查早于RAF。最终沿正常hover→View all并等待边界，980六卡全含、聊天无裁切，无布局产品修复。所有原件和诊断在仓库外 `work/native-mainline-evidence/20261020-dark-avatars`。
+- 用法与机器回执：[深色角色配色](dark-avatar-palette.md)、[验收回执](dark-avatar-palette-verification.json)。这轮没有打包/安装，两个已装App ASAR前后相同；真实home、账号/模型/生产、Android/Hub、GitHub发布不在本轮修改内。独立完整Linux桌面 `native-desktop-runtime / 2cac8994` 未合入，后续必须按文件合流并重验。所有权完成后释放。
+
 ## 2026-10-20 — COPILOTKIT-REFERENCE 定向借鉴与待决审批修复
 
 - 用户指定CopilotKit/openbot，要求选择性借鉴。从CURRENT最新`native-link-closeout/19fab59`新建`native-handoff-approval/codex/handoff-approval-native`，保留此前隐藏/会议/扫码/连接检查等全部主线。只读核上游MIT、干净树与远端同HEAD`e8bb27368ff436958b614292ae91283e51d5a813`；未拉取、运行或复制上游代码。
