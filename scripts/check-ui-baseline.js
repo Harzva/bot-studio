@@ -10,8 +10,8 @@ const SHA = /^[a-f0-9]{64}$/;
 const COMMIT = /^[a-f0-9]{40}$/;
 const LIMIT = 8 * 1024 * 1024;
 const APPROVED = Object.freeze({
-  "id": "openbot-native-ui-20261020-chat-drafts",
-  "uiSourceCommit": "49a49dab71529e130c88f8998030f260a7004e3d",
+  "id": "openbot-native-ui-20261020-computer-tools",
+  "uiSourceCommit": "31446c8c3fee3e23293cea5304c4daf0cdbefa27",
   "kernelSourceCommit": "a4526818341a9887c56dc89832a171f1df448008",
   "installedSourceSha256": "27af15aeba586f3b11a80fdf5c281c65ddf0bdb046ad35bf5c5e1dce067e15e4"
 });
@@ -35,7 +35,7 @@ const FILES = Object.freeze([
   'renderer/openbot-brain-view.js', 'renderer/openbot-brain.js', 'renderer/openbot-brand.js',
   'renderer/openbot-avatar-theme.css', 'renderer/openbot-brand-motion.js', 'renderer/openbot-brand-motion.css', 'renderer/openbot-dark-theme.css', 'renderer/openbot-i18n.js', 'renderer/openbot-theme.js', 'renderer/openbot-canvas.js',
   'renderer/openbot-characters.js', 'renderer/openbot-chat-layout.css', 'renderer/openbot-chat-layout.js',
-  'renderer/openbot-composer-drafts.js',
+  'renderer/openbot-composer-drafts.js', 'renderer/openbot-computer-capabilities.js',
   'renderer/openbot-cloud.css', 'renderer/openbot-cloud.js', 'renderer/openbot-companion.css', 'renderer/openbot-companion.js',
   'renderer/openbot-dialogs.js', 'renderer/openbot-file-cards.css', 'renderer/openbot-icons.js', 'renderer/openbot-inspector.js',
   'renderer/openbot-macos.css', 'renderer/openbot-markdown.js',
