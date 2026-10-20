@@ -43,6 +43,23 @@
     "installation": {
       "status": "not_run",
       "note": "User uninstalled Mac Apps in a parallel authorized task; no old App restored."
+    },
+    "fullNpmSource": {
+      "status": "passed",
+      "groups": [
+        942,
+        45,
+        48,
+        48,
+        8,
+        21,
+        55,
+        28
+      ]
+    },
+    "uiBaseline": {
+      "passed": 31,
+      "total": 31
     }
   },
   "limitations": [
@@ -52,5 +69,21 @@
     "Source, packaged and installed validation are separate."
   ],
   "priorAttemptsRetained": true,
-  "externalA2AAdapter": "planned-not-implemented"
+  "externalA2AAdapter": "planned-not-implemented",
+  "reviewedSource": {
+    "sha256": "28951c48c2f325b69e5df80bdd52cd7db6864f599f43f63ca4399bc647da3bea",
+    "inputs": 201,
+    "uiBaseline": {
+      "ok": true,
+      "schema": 1,
+      "id": "openbot-native-ui-20261020-meetings",
+      "uiSourceCommit": "efa495ec02c66ecc0d78c9aecbd4733c7d3f96b7",
+      "kernelSourceCommit": "efa495ec02c66ecc0d78c9aecbd4733c7d3f96b7",
+      "installedSourceSha256": "d39e5222dcb665d97a6c65bcb2e4c03d0c7070f16a05852164198ebafe8977b6",
+      "protectedFiles": 80,
+      "inlineStyleBlocks": 1,
+      "protectedSha256": "7faf272c0b9a219a53a06703660316a847f512ce2eb5cc477e52654bd6ed49a4"
+    },
+    "implementationBytesUnchangedSinceSourceElectron": true
+  }
 }

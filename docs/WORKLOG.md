@@ -1624,3 +1624,10 @@ B2B后续澄清：同OpenBot内统一Bot服务/IPC；同Node多个客户端沿�
 原ui-round1/2/3与下载诊断全部保留：先前Playwright下载事件未观察到，Electron真实session已完成；harness改为真实session下载并固定自有下载路径，避免默认Downloads。第一轮自产文件经完整身份/SHA核验备份后只清其自身。随后修人工方案按钮旧闭包、会议草稿隔离与恢复初始加载状态；未放宽最终业务断言。只运行一次UI detector，3项旧告警、新会议0项；没有声称清零。
 
 本轮源码仍为0.10.9开发阶段。共享CURRENT已由用户侧会话前置全部Mac App主动卸载状态，本线程已遵循：未恢复旧App、未替换用户home，未构建最终包或安装0.10.9。已验收安装包仍是原0.10.8；本记录不把源码验收当最终包交付。私有证据work/native-mainline-evidence/20261020-meetings/ui-round4及core-final，旧轮保留原摘要不回填。
+
+
+### 通信在线文档准备及会议源码检查点
+
+在线文档源码0.1.2已增加concepts/bot-communication、左导航、架构互链及2026-10-20明确锚点的架构决策，保留原发布记录。18页/129锚点/14项本地浏览器检查通过，A2A搜索与390px浏览器导航可用；初轮h1精确文本含VitePress零宽permalink失败已保留，只规范零宽字符后原意等值断言通过，没有修改文案或放宽接口状态核验。静态部署仍待源站/公网回读与最终截图确认，不提前报上线。
+
+会议功能本地Git efa495e，审阅UI基线0873551；UI80/1inline，保护SHA7faf272c0b9a219a53a06703660316a847f512ce2eb5cc477e52654bd6ed49a4，descriptor起点d39为用户卸载前实际0.10.8。最终reviewed runtime28951c48c2f325b69e5df80bdd52cd7db6864f599f43f63ca4399bc647da3bea/201，和ui-round4仅renderer/ui-baseline.json来源元数据不同，所有实现字节不变；不回填旧轮source。完整npm942/45/48/48/8/21/55/28及UI31通过。最终包/安装保持not_run，用户当前无已安装App；不为文档上线恢复旧版本。

@@ -61,7 +61,8 @@ try {
   pass('header, left navigation and right page outline are usable')
   await page.locator(`.VPSidebar a[href=${JSON.stringify(pathFor('/concepts/bot-communication'))}]`).click()
   await page.waitForURL(base + '/concepts/bot-communication')
-  assert.equal(await page.locator('main h1').innerText(), 'Bot 协作与通信边界')
+  // VitePress adds a zero-width permalink child to headings.
+  assert.equal((await page.locator('main h1').innerText()).replace(/\u200b/g, '').trim(), 'Bot 协作与通信边界')
   const communication = await page.locator('main').innerText()
   assert(communication.includes('内部函数接口') && communication.includes('HTTP(S) JSON'))
   assert(communication.includes('A2A Adapter') && communication.includes('待开发') && communication.includes('不同账号'))
