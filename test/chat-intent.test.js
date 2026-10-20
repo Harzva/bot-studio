@@ -15,7 +15,7 @@ function fixture() {
     { id: 'b', model: 'b-model', messages: [{ id: 'user-b', role: 'user', text: 'task b' }] }];
   const pending = new Map(), saves = [], calls = [], acks = [], aborts = [], failures = [];
   let time = 1000;
-  const context = { tr, console, Math, brainPausedRuns:Object.create(null), presenceOutcomes:Object.create(null), boardNotices:Object.create(null), correctionDrafts:Object.create(null),
+  const context = { tr, console, Math, nativeBrowserBotId:null, brainPausedRuns:Object.create(null), presenceOutcomes:Object.create(null), boardNotices:Object.create(null), correctionDrafts:Object.create(null),
     syncBrainActivity() {}, refreshBoard() {}, refreshPresence() {}, state: { bots, primaryBotId: 'a', activeId: 'a', showProgress: false },
     CTX: require('../src/context'),
     nodeInfo: { local: { runtime: { runtimeId: 'runtime_owned_intent', platform: process.platform },

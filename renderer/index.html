@@ -870,7 +870,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
                 <button class="send-btn" id="btn-send" aria-label="发送" title="发送（Enter）" data-i18n-aria-label-zh="发送" data-i18n-aria-label-en="Send" data-i18n-title-zh="发送（Enter）" data-i18n-title-en="Send (Enter)"></button>
               </div>
               <div class="composer-tools" role="toolbar" aria-label="输入与阅读布局" data-i18n-aria-label-zh="输入与阅读布局" data-i18n-aria-label-en="Input and reading layout">
-                <div class="composer-tools-actions"><button type="button" id="composer-expand" aria-controls="chat-input" aria-expanded="false" data-i18n-zh="展开输入" data-i18n-en="Expand input">展开输入</button><button type="button" id="composer-focus" aria-pressed="false" title="临时收起左右侧栏，退出后恢复" data-i18n-title-zh="临时收起左右侧栏，退出后恢复" data-i18n-title-en="Temporarily hide both sidebars; restore them when you leave" data-i18n-zh="专注对话" data-i18n-en="Focus on chat">专注对话</button></div>
+                <div class="composer-tools-actions"><button type="button" id="composer-expand" aria-controls="chat-input" aria-expanded="false" data-i18n-zh="展开输入" data-i18n-en="Expand input">展开输入</button><button type="button" id="composer-focus" aria-pressed="false" title="临时收起左右侧栏，退出后恢复" data-i18n-title-zh="临时收起左右侧栏，退出后恢复" data-i18n-title-en="Temporarily hide both sidebars; restore them when you leave" data-i18n-zh="专注对话" data-i18n-en="Focus on chat">专注对话</button><button type="button" class="hidden" id="native-browser-toggle" hidden aria-pressed="false"></button></div>
                 <span class="composer-hint" data-i18n-zh="Enter 发送 · Shift+Enter 换行" data-i18n-en="Enter to send · Shift+Enter for a new line">Enter 发送 · Shift+Enter 换行</span>
               </div>
             </div>
@@ -1245,6 +1245,7 @@ node integrations/channels/feishu.mjs run</code></pre>
 <script src="openbot-meetings.js"></script>
 <script src="../src/bot-scope.js"></script>
 <script src="openbot-browser.js"></script>
+<script src="openbot-computer-capabilities.js"></script>
 
 <script>
 (function(){
@@ -1320,6 +1321,7 @@ var saveChain = Promise.resolve(); // 按顺序写入快照，发送前可等待
 var settingsBusy = false;
 // 设置弹窗属于打开它的 Bot。保存/测试期间不要把模型改到后来被选中的另一个 Bot。
 var settingsBotId = null;
+var nativeBrowserBotId = null;
 var settingsNewProfileId = null;
 var SETTINGS_NEW_PROFILE = '__new__';
 var channelAccessBusy = {};
@@ -1915,6 +1917,8 @@ function runtimeHealthReasonText(h){
 function updateRuntimeHealthUi(b){
   var card = $('#cfg-health');
   if (!card || !b || !activeBot() || activeBot().id !== b.id) return;
+  var title = $('#cfg-health-title');
+  if (title) title.textContent = b && b.toolsEnabled === true && b.agent && b.agent.id ? tr('API 运行状态','API runtime health') : tr('运行状态','Runtime health');
   var h = runtimeHealthState(b);
   clearTimeout(runtimeHealthExpiryTimer);
   if (['healthy','unavailable'].indexOf(h.status) >= 0 && Number.isFinite(h.expiresAt)){
@@ -2025,8 +2029,9 @@ function runtimeHealthHtml(b){
   var h = runtimeHealthState(b);
   var checking = h.status === 'checking';
   var disabled = checking || !bridge || typeof bridge.checkRuntimeHealth !== 'function';
+  var title = b && b.toolsEnabled === true && b.agent && b.agent.id ? tr('API 运行状态','API runtime health') : tr('运行状态','Runtime health');
   return '<div class="runtime-health" id="cfg-health" aria-labelledby="cfg-health-title" aria-describedby="cfg-health-note" aria-busy="'+(checking?'true':'false')+'">'
-    + ("<details class=\"runtime-health-details\" id=\"cfg-health-details\" data-inspector-section=\"health\"><summary><span class=\"runtime-health-title\" id=\"cfg-health-title\">" + tr("运行状态", "Runtime health") + "</span>")
+    + ("<details class=\"runtime-health-details\" id=\"cfg-health-details\" data-inspector-section=\"health\"><summary><span class=\"runtime-health-title\" id=\"cfg-health-title\">" + title + "</span>")
     + '<span class="status runtime-health-status" id="cfg-health-status" role="status" aria-live="polite" aria-atomic="true" data-health-status="'+esc(h.status)+'">'+esc(runtimeHealthStatus(h.status))+'</span></summary>'
     + '<div class="runtime-health-content"><div class="runtime-health-target" id="cfg-health-target">'+esc(runtimeHealthTargetText(b))+'</div>'
     + '<div class="runtime-health-meta" id="cfg-health-checked">'+esc(runtimeHealthCheckedText(h))+'</div>'
@@ -3335,7 +3340,7 @@ function activateCorrectionDraft(botId, streamId){
 function queueCorrection(bot, previous, text, composerLease){
   var ctx = CTX.assemble(bot,modelContextOptions(bot));
   var streamId = 'st_' + now().toString(36) + Math.random().toString(36).slice(2,8);
-  var draft = {previous:previous,activated:false,composerLease:composerLease,next:{id:streamId,botId:bot.id,text:'',node:null,typing:null,startedAt:now(),phase:'thinking',queuedCorrection:true}};
+  var draft = {previous:previous,activated:false,composerLease:composerLease,next:{id:streamId,botId:bot.id,text:'',node:null,typing:null,startedAt:now(),phase:'thinking',queuedCorrection:true,computerUse:previous.computerUse}};
   correctionDrafts[bot.id] = draft;
   boardNotices[bot.id] = tr("正在保存更正", "Saving correction");
   if (state.activeId === bot.id) renderPendingStatus(previous);
@@ -3346,7 +3351,7 @@ function queueCorrection(bot, previous, text, composerLease){
     draft.dispatched = true;
     return bridge.steerChat({streamId:streamId,requestId:streamId,expectedStreamId:previous.id,
       sourceMessageId:(bot.messages.slice().reverse().find(function(m){return m.role==='user';})||{}).id,
-      messages:ctx.messages,botId:bot.id});
+      messages:ctx.messages,botId:bot.id,...(previous.computerUse ? {computerUse:previous.computerUse} : {})});
   }).then(function(result){
     if (!result) return;
     if (result.ok === false) throw new Error(result.message || tr("更正未能接收", "Correction was not accepted"));
@@ -3406,7 +3411,16 @@ function setBusy(pending){
   }
 }
 
-function updateActiveBusy(){ setBusy(activePending()); }
+function syncNativeBrowserChoice(){
+  var bot=activeBot(),button=$('#native-browser-toggle'),once=$('#native-browser-once');
+  if (!bot || !button) return;
+  var selected=nativeBrowserBotId===bot.id;
+  button.disabled=bot.toolsEnabled!==true || !!pendingFor(bot.id);
+  button.setAttribute('aria-pressed',String(selected));
+  button.textContent=selected?tr('本轮：执行器浏览器 ✓','This turn: agent browser ✓'):tr('本轮使用浏览器','Use browser this turn');
+  if(once){once.checked=selected;once.disabled=button.disabled;}
+}
+function updateActiveBusy(){ setBusy(activePending()); syncNativeBrowserChoice(); }
 
 function showNoEngineNotice(bot){
   var message = bridge
@@ -3419,11 +3433,13 @@ function showNoEngineNotice(bot){
 }
 
 function startReal(bot, text){
+  var computerUse = nativeBrowserBotId === bot.id ? 'browser' : undefined;
+  nativeBrowserBotId = null;
   var ctx = CTX.assemble(bot,modelContextOptions(bot));
   bot.lastCtx = ctx.stats;
   var typing = state.showProgress === false || state.activeId !== bot.id ? null : appendTyping();
   var streamId = 'st_' + now().toString(36) + Math.random().toString(36).slice(2,5);
-  setPendingFor(bot.id, { id: streamId, botId: bot.id, text: '', node: null, typing: typing, startedAt: now(), phase:'thinking' });
+  setPendingFor(bot.id, { id: streamId, botId: bot.id, text: '', node: null, typing: typing, startedAt: now(), phase:'thinking', computerUse:computerUse });
   syncBrainActivity();
   updateActiveBusy();
   // profile / toolsEnabled 刚在界面改动后，必须先把同一份快照写成功，再派发模型请求。
@@ -3444,7 +3460,8 @@ function startReal(bot, text){
       botId: bot.id,
       providerId: bot.providerId || '',
       agent: bot.agent || null,
-      toolsEnabled: bot.toolsEnabled === true
+      toolsEnabled: bot.toolsEnabled === true,
+      ...(computerUse ? {computerUse:computerUse} : {})
     });
   })
     .then(function(r){
@@ -4053,6 +4070,7 @@ function botTagsEditorHtml(b){
 
 function renderConfig(){
   var b = activeBot();
+  if (nativeBrowserBotId && nativeBrowserBotId !== b.id) nativeBrowserBotId = null;
   var p = $('#config-panel');
   p.classList.toggle('collapsed', !state.configOpen);
   var swatches = COLORS.map(function(c,index){
@@ -4111,6 +4129,8 @@ function renderConfig(){
     + '<option value="local"'+(b.executionLocation !== 'node'?' selected':'')+(">" + tr("本机 Mac · 浏览器在这台电脑运行", "This Mac · browser runs on this computer") + "</option>")
     + '<option value="node"'+(b.executionLocation === 'node'?' selected':'')+(">" + tr("自建节点 · 服务器常驻运行", "Your node · runs on a server") + "</option>")
     + ("</select><div class=\"cfg-note\" id=\"cfg-execution-location-note\">" + tr("只影响派单和浏览器屏幕；聊天仍在当前桌面端。选择自建节点前，请先在高级设置里连接执行会话。", "Only affects delegated tasks and browser screens. Chat stays on this desktop. Connect an execution session in Advanced before choosing your node.") + "</div></div>")
+    + '<div id="computer-capabilities" class="cfg-note"></div>'
+    + '<label class="tool-switch hidden" id="native-browser-choice" hidden><input type="checkbox" id="native-browser-once"><span class="tool-switch-main"><span class="tool-switch-title">'+tr('下一轮用本机执行器操作浏览器','Use the local agent browser on the next turn')+'</span><span class="tool-switch-note">'+tr('仅当前个人 Bot；逐步授权仍生效。执行器自身的工具权限由其配置管理。','Only this personal Bot. Action approvals still apply. The executor manages permissions for its own tools.')+'</span></span></label>'
     + runtimeHealthHtml(b)
     + '<div class="primary-setting"><span class="cfg-note" style="margin:0;flex:1">'+(b.id===state.primaryBotId?tr("当前是主 bot，已置顶。", "This is the Main Bot, pinned to the top."):tr("主 bot 负责组织与派单。", "The Main Bot organizes work and delegates tasks."))+'</span><button class="btn" id="cfg-primary"'+(b.id===state.primaryBotId?' disabled':'')+(">" + tr("设为主 bot", "Set as Main Bot") + "</button></div></div>")
     + ("<div class=\"cfg-section\"><div class=\"cfg-title\">" + tr("人设（系统提示词）", "Persona (system prompt)") + "</div>")
@@ -4230,12 +4250,48 @@ function renderConfig(){
   $('#cfg-persona').addEventListener('input', function(e){
     b.persona = e.target.value; save(); renderHeader();
   });
+  var capabilityBox = $('#computer-capabilities');
+  var browserChoice = $('#native-browser-choice');
+  var browserOnce = $('#native-browser-once');
+  var composerBrowser = $('#native-browser-toggle');
+  composerBrowser.hidden = true;
+  composerBrowser.classList.add('hidden');
+  var syncBrowserChoice = function(){
+    var selected = nativeBrowserBotId === b.id;
+    browserOnce.checked = selected;
+    composerBrowser.setAttribute('aria-pressed', String(selected));
+    composerBrowser.textContent = selected ? tr('本轮：执行器浏览器 ✓','This turn: agent browser ✓') : tr('本轮使用浏览器','Use browser this turn');
+  };
+  var capabilityRequest=0;
+  function refreshComputerCapabilities(){
+    if (!bridge || !bridge.computerCapabilities) return Promise.resolve();
+    var request=++capabilityRequest;
+    return bridge.computerCapabilities(b.id).then(function(snapshot){
+    if (!capabilityBox.isConnected || activeBot().id !== b.id || request!==capabilityRequest) return;
+    window.OpenBotComputerCapabilities.render(capabilityBox, snapshot, {tr:tr});
+    browserChoice.hidden = !snapshot.nativeBrowserSupported;
+    browserChoice.classList.toggle('hidden', !snapshot.nativeBrowserSupported);
+    browserOnce.disabled = b.toolsEnabled !== true || !!pendingFor(b.id);
+    composerBrowser.hidden = !snapshot.nativeBrowserSupported;
+    composerBrowser.classList.toggle('hidden', !snapshot.nativeBrowserSupported);
+    composerBrowser.disabled = browserOnce.disabled;
+    syncBrowserChoice();
+  }).catch(function(){ if(capabilityBox.isConnected && request===capabilityRequest)capabilityBox.textContent=tr('电脑操作能力暂不可用，请刷新设置。','Computer capabilities are unavailable. Reopen Settings.'); });
+  }
+  refreshComputerCapabilities();
+  browserOnce.addEventListener('change',function(){ nativeBrowserBotId = this.checked ? b.id : null; toast(this.checked ? tr('下一条消息将使用此执行器的浏览器工具','The next message will use this executor’s browser tools') : tr('已取消本轮浏览器选择','Browser use deselected')); });
+  browserOnce.addEventListener('change',syncBrowserChoice);
+  composerBrowser.onclick = function(){ nativeBrowserBotId = nativeBrowserBotId === b.id ? null : b.id; syncBrowserChoice(); };
   $('#cfg-tools-enabled').addEventListener('change', function(e){
     b.toolsEnabled = !!e.target.checked;
+    browserOnce.disabled = !b.toolsEnabled;
+    composerBrowser.disabled = !b.toolsEnabled;
+    if (!b.toolsEnabled) { nativeBrowserBotId = null; browserOnce.checked = false; }
     invalidateRuntimeHealth(b, tr("工具开关已变化，请重新检测", "Tools setting changed. Check again."));
     updateRuntimeHealthUi(b);
     save();
     toast(b.toolsEnabled ? tr("已启用这个 bot 的工具执行", "Tools enabled for this Bot") : tr("已关闭这个 bot 的工具执行", "Tools disabled for this Bot"));
+    flush().then(refreshComputerCapabilities).catch(function(){composerBrowser.disabled=true;browserOnce.disabled=true;});
   });
   $('#cfg-harness').addEventListener('change', function(e){
     b.harness = e.target.value;

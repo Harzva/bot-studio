@@ -73,6 +73,7 @@ contextBridge.exposeInMainWorld('grokbot', {
   testConnection: (request) => ipcRenderer.invoke('llm:test', request),
 
   chat: (req) => ipcRenderer.invoke('llm:chat', req),
+  computerCapabilities: (botId) => ipcRenderer.invoke('computer:capabilities', botId),
   steerChat: (req) => ipcRenderer.invoke('llm:steer', req),
   onDesktopSteering: (cb) => subscribe('desktop:steering', cb),
   // 本机异构智能体：探测 PATH（只读），生成 bot 后由 llm:chat 分流过去

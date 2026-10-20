@@ -129,18 +129,28 @@ function viewFixture() {
     get classList() { return { toggle: (name, on) => { const items = new Set(this.className.split(' ').filter(Boolean)); if (on) items.add(name); else items.delete(name); this.className = [...items].join(' '); } }; }
   }
   const messages = new Element('div'), input = new Element('textarea'), button = new Element('button');
+  const browserButton = new Element('button'), browserChoice = new Element('input');
   messages.root = true; input.placeholder = '发一句话';
   const current = { id:'new', botId:'worker', text:'', queuedCorrection:true }, other = { id:'other', botId:'other', text:'' };
   const pending = { worker:current, other };
-  const context = { tr, state:{activeId:'worker',showProgress:true}, correctionDrafts:{}, document:{createElement: tag => new Element(tag)},
-    $: selector => ({'#messages':messages,'#chat-input':input,'#btn-send':button})[selector],
-    activeBot: () => ({id:context.state.activeId}), activePending: () => pending[context.state.activeId],
+  const context = { tr, nativeBrowserBotId:null, state:{activeId:'worker',showProgress:true}, correctionDrafts:{}, document:{createElement: tag => new Element(tag)},
+    $: selector => ({'#messages':messages,'#chat-input':input,'#btn-send':button,'#native-browser-toggle':browserButton,'#native-browser-once':browserChoice})[selector],
+    activeBot: () => ({id:context.state.activeId,toolsEnabled:true}), activePending: () => pending[context.state.activeId], pendingFor: id => pending[id] || null,
     refreshBoard() {}, scrollChat() {}, appendMsg: (role,text) => { const node = new Element('div'); node.className = 'msg '+role; node.textContent = text; messages.appendChild(node); return node; }
   };
   vm.createContext(context);
-  vm.runInContext(['pendingStatusFeedback','clearPendingStatus','renderPendingStatus','setPendingStatus','appendTyping','ensurePendingUi','setBusy','updateActiveBusy'].map(actual).join('\n'), context);
-  return {context,current,other,messages,input,button,resetDom: () => { for(const node of messages.children.slice()) node.remove(); }, statuses: () => messages.children.filter(node => node.className === 'msg status')};
+  vm.runInContext(['pendingStatusFeedback','clearPendingStatus','renderPendingStatus','setPendingStatus','appendTyping','ensurePendingUi','setBusy','syncNativeBrowserChoice','updateActiveBusy'].map(actual).join('\n'), context);
+  return {context,current,other,messages,input,button,browserButton,browserChoice,resetDom: () => { for(const node of messages.children.slice()) node.remove(); }, statuses: () => messages.children.filter(node => node.className === 'msg status')};
 }
+
+test('one-turn browser choice follows its Bot and cannot change while a run drains', () => {
+  const f = viewFixture(); f.context.nativeBrowserBotId = 'worker'; f.current.stopping = true;
+  f.context.updateActiveBusy();
+  assert.equal(f.browserButton.getAttribute('aria-pressed'), 'true');
+  assert.equal(f.browserButton.disabled, true); assert.equal(f.browserChoice.checked, true);
+  f.context.state.activeId = 'other'; f.context.updateActiveBusy();
+  assert.equal(f.browserButton.getAttribute('aria-pressed'), 'false'); assert.equal(f.browserChoice.checked, false);
+});
 
 test('critical queue feedback survives progress-off, Bot switches and a rebuilt message DOM without duplicate announcements', () => {
   const f = viewFixture(); f.context.state.showProgress = false;
