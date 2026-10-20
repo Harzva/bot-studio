@@ -1681,3 +1681,21 @@ B2B后续澄清：同OpenBot内统一Bot服务/IPC；同Node多个客户端沿�
 首轮私有视觉准备预先展开百度details，后续原搜索Enter将其收起而断言失败；原失败/截图/PID11458正常退出证据保留。只在私有脚本截图后用真实键盘收起三个guide恢复初态，产品源码与原搜索断言不改，round2全过。三张最终亮暗/980窄窗经Luna只读复核ship，无新增detector运行；980窗口不是手机验收。三图与24项源回执绑定20978e652442505f46b2ba9437d89a669dbbf44f66df52d75bb2fe5221a4fba3/212，最终审阅后runtime6c1a1fb8dba2e4b8b2ca8595ee73fba4303372ba109181bc28047a8663a313e2/212仅renderer/ui-baseline.json来源元数据不同，不回填旧证据。UI84资源/1inline，保护SHAf1a5562bb637b8284e3714f92da19d4fbfed75ae460ec7e72bfa761b21a47712；原81仅catalog变化，其余80/inline完整，新增3PNG。
 
 用法docs/netdisk-apps.md、脱敏回执docs/netdisk-apps-verification.json；来源docs/app-logo-sources.md，私有E=native-mainline-evidence/20261020-netdisk-apps。仅本地Git开发，未构建新App或重装、未写用户home、未接真实网盘账号、未改云端/Android/Hub/右栏/quiet-controls及其他并行WIP、未推GitHub/部署/发布。所有root/Luna/research/explorer文件所有权释放；共享CURRENT指向新源码，App卸载与旧0.10.8包历史继续保留。后续真实文件连接另按官方资格、用户授权和薄Adapter验收，不能仅改目录状态为已连接。
+
+## MEETING-SCHEDULES 预约与固定会议源码收尾（2026-10-20）
+
+用户明确会议是多个Bot讨论，可以立即、预约一次或每周/每月固定举行；固定会议统一为带重复规则的预约，不另造永久群聊。由最新netdisk-apps/52e88ba建立native-meeting-schedules/codex/meeting-schedules-native，保留紧凑聊天、手机扫码、27项应用目录、组织与在线website0.1.2。root拥有宿主/生命周期、验收及日志；两个worker分别只写新schedule service/executor及各自测试；Luna只改原会议JS/CSS，两个explorer独立只读审阅。未覆盖右栏、Android/Hub、quiet-controls或并行calendar-desk。
+
+复用已锁定@deepseek-ai/dsh-schedule0.2.1-rc.2的纯日历函数，不采用其完整ScheduleService、补跑或会话提醒机制；显式提升为直接依赖，所有已解析依赖位置/版本/integrity不变，未执行npm安装。完整MIT许可保留，cloud npm-package/lock和根文件逐字匹配。预约持久化独立meeting-schedules.json，复用既有安全原子写和实例锁；创建Bot不启动资源，打开空会议室也不创建预约目录或调用模型。
+
+先持久claim和下一时间，再经共享会议服务create→一轮send/wait→主持finish/wait，每阶段保存真实ID；每次独立记录，不续旧对话。重复请求拒绝重放；停止或失败不自动汇总/重试。全局自动会议一次一场，取消仅影响未来，当前会议走原stop并等真实退出；关闭先中断/abort并等待executor实际退出，再放锁并关共享会议服务，超时保留锁供重试。启动中断记interrupted，错过只留一条记录并推进未来，不回放积压；运行中正常延迟宽限60秒。保存IANA时区，月末缺日/DST gap跳过、overlap一次；100计划/1000发生/8MiB到限拒绝新增或推进，不裁旧文件。Mac须运行；Node常开调度、外部日历和通知未实现。
+
+首次预约E2E在第二项后发现monthly已持久化/选中但详情为空；只读诊断原样复现，确认renderScheduleDetail返回的panel未append。两次原失败与正常退出均保留。Luna窄修挂载并将预约列表/详情/运行记录统一按stored timeZone显示，普通会议时间逻辑保持；新增真实UI断言确认创建即显示详情，切换renderer到America/Los_Angeles后仍按原Asia/Shanghai显示且保存时间不变。功能集成936048e、UI修复b2e9883、功能/测试冻结4741f1d8819df14435b19277d5f36364486b4ffe。
+
+完整npm944/46/48/48/8/21/55/28/44全部通过；44由service23、executor14、host7组成，涵盖等待写锁时时钟前后重查、空API agent元数据与真实CLI边界、恢复guard同步throw不阻塞window、actual-exit与锁持有等。此完整运行绑定5dd6101a/214，后续仅renderer/openbot-meetings.js的详情挂载/时区修复，其他运行输入不变；没有把原完整测试伪记为修后重跑。独立service与host/executor最终静态审阅均ship。
+
+修后真实源Electron预约10/10、原立即会议15/15均绑定7cefb77a4de4d507d06428d4ffa470f49bb7985e3dbdf505e87cf1d185c8a29a/214且全程冻结。实际墙钟到点→两Bot发言→主持汇总→closed/proposal真实归档；每周草稿、monthly取消、过去时间保留草稿、切回立即、重启不重复、改显示时区和资料隔离均过。预约3次、旧会议15次HTTP只到自有回环模型，付费/真实订阅0。五个实际PID40365/42038/42171/42832/43131正常退出情况以原回执为准：完整quit生命周期、exit0/null、无强杀/信号，正常退出后才清自有profiles。错过验收使用停止App后经真实service API构造的过期预约，不冒称真实硬件合盖、断网或崩溃测试。
+
+9张最终亮暗/980窗口图Luna只读ship，未新增detector、真机移动端或屏幕阅读器验证。UI openbot-native-ui-20261020-meeting-schedules为84资源/1inline，保护SHA7aa1926106886777ebe6445be8744340f04c63dd4cd692a4381839fd3d6f3a7e；仅原会议JS/CSS改变，其余82与inline保持，35基线测试通过。审阅基线85ac505a7a00f52f7a5dfd7dc1ef33dd5ad8257b后runtime f05bb4826c152dcdb371779a264b9273fa8c06182c78506bfb42136373c27e43/214，和UI probe只差renderer/ui-baseline.json来源元数据，实现字节不变，旧证据不回填。installedSource d39仍指卸载前实际0.10.8，不是新安装声明。
+
+用法docs/meetings.md、脱敏回执docs/meeting-schedules-verification.json；私有原件native-mainline-evidence/20261020-meeting-schedules含失败、截图、真实退出和source对账。0.10.9仍开发源码，未打包/恢复/安装App，最近已验收包仍0.10.8；未改用户home、真实凭据、手机、云服务、在线文档站或GitHub。所有本轮文件所有权释放；后续以共享CURRENT最新入口核HEAD/WIP，calendar-desk的日历提醒是独立并行工作，只窄合其注册/工具钩子，不能用其旧main/preload覆盖本轮调度与关闭接线。

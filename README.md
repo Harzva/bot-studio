@@ -28,7 +28,7 @@ OpenBot 是一个在本机运行的常驻 Bot 应用：**对话交办 → 授权
 
 开发说明见[会议室](docs/meetings.md)与[紧凑回复和手机扫码](docs/chat-compact-and-phone-qr.md)。扫码打开手机网页版，APK 自动导入地址仍待 Android 工作线实现；源码验收见[本轮记录](docs/chat-compact-verification.json)。
 
-会议室支持立即开会或一次/每周/每月预约，自动场次分别保存讨论与方案；本机到时需 OpenBot 运行，错过不补开，详见[预约规则](docs/meetings.md#立即开会与预约)。
+会议室支持立即开会或一次/每周/每月预约，自动场次分别保存讨论与方案；本机到时需 OpenBot 运行，错过不补开，详见[预约规则](docs/meetings.md#立即开会与预约)和[源码验收](docs/meeting-schedules-verification.json)。
 
 [网盘应用入口](docs/netdisk-apps.md)新增阿里云盘、百度网盘、夸克网盘的官方网页版与接入指引，和 Google Drive、OneDrive、Dropbox 一起支持“网盘”搜索。当前文件连接器仍待接入，网页登录不等于已向 Bot 授权文件访问。
 

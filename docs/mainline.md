@@ -1,5 +1,13 @@
 # 原生 UI 与内核统一主线
 
+最新开发入口（2026-10-20）：`work/native-meeting-schedules` / `codex/meeting-schedules-native`，从下述网盘目录52e88ba继续。会议不再限定临时：立即开会、一次预约、每周和每月固定会议复用同一入口，参会 Bot 各用自己的模型与 Harness。到点独立开会、讨论一轮并由主持汇总归档；错过不补开，重启不重放，取消后续与停止本次分开。用法见[会议室](meetings.md)，脱敏证据见[预约验收](meeting-schedules-verification.json)。Mac 到时须运行；Node 常开调度尚未接线。
+
+功能/测试冻结4741f1d8819df14435b19277d5f36364486b4ffe，已审阅基线85ac505a7a00f52f7a5dfd7dc1ef33dd5ad8257b；runtime f05bb4826c152dcdb371779a264b9273fa8c06182c78506bfb42136373c27e43/214。实际源Electron预约10/10、原会议15/15通过，分别3/15次自有回环模型请求，5次真实正常退出，无付费模型。完整npm944/46/48/48/8/21/55/28/44通过，绑定修复前5dd6101a；此后只有会议详情挂载与时区显示的JS窄修，其余运行字节不变，修后UI绑定7cefb77a。最终与UI probe仅baseline来源元数据不同，原回执不回填。UI84资源/1inline、35测试及9图Luna ship，原84仅会议JS/CSS改变，其余82/inline保持。
+
+仍为0.10.9开发源码，未构建/重装App、推送GitHub或更新在线站/生产服务；卸载状态与最近0.10.8验收包保持。Android/Hub/右栏、quiet-controls侧线与并行calendar-desk均未合并或覆盖；后续按各自日志窄合宿主注册钩子，不整树替换renderer或baseline。
+
+## 上一源码检查点：NETDISK-APPS
+
 最新开发入口（2026-10-20）：`work/native-netdisk-apps` / `codex/netdisk-apps-native`，从紧凑聊天/扫码检查点1d55dc3继续。应用目录新增三个国产网盘的官方 Logo、网页版与接入指南，并统一六个网盘的搜索分类；文件授权和原连接器状态不变。保留最新聊天、扫码、会议与website0.1.2，仍是0.10.9开发源码；Mac App继续卸载，最近验收包仍0.10.8。
 
 功能9e8eb769830f7f81acb0307f24a087034bdadc8b、审阅基线b9a97f98ab2d468b363d84f5086dfa6447d2ceab；runtime 6c1a1fb8dba2e4b8b2ca8595ee73fba4303372ba109181bc28047a8663a313e2/212，和源Electron测试20978e652442505f46b2ba9437d89a669dbbf44f66df52d75bb2fe5221a4fba3/212仅UI来源元数据不同，实现字节相同。目录8/8、实际源UI24/24（3次正常退出）、UI35/35与三图Luna ship。旧81保护文件仅catalog改变，其余80/inline保留；新增3Logo后UI84/1inline。未重跑完整npm套件，未构建/安装或操作真实网盘账号。用法[网盘入口](netdisk-apps.md)、[脱敏验收](netdisk-apps-verification.json)。quiet-controls仍是独立待窄合源码，不覆盖Android/Hub/右栏。
