@@ -314,6 +314,45 @@
       "sha256": "bab8ad980363b63553e061d0429c0979daef3590ac872bde7d8dea54c61357dd",
       "bytes": 1099,
       "changes": "Static SVG validation/serialization and published brand fill for monochrome glyphs"
+    },
+    {
+      "id": "aliyundrive",
+      "name": "阿里云盘",
+      "file": "aliyundrive.png",
+      "sourceUrl": "https://img.alicdn.com/imgextra/i2/O1CN01DOYcs71v3B6bOemVM_!!6000000006116-2-tps-512-512.png",
+      "upstreamVersion": "official alipan.com apple-touch-icon retrieved 2026-10-20",
+      "license": "Official brand asset; trademark/copyright retained by owner",
+      "brandSource": "https://www.alipan.com/",
+      "sourceSha256": "9a1b07dc9e86466013d862fe1c1eb5c593681d0ac6b0d7d851320f99cd3a5b4e",
+      "sha256": "9a1b07dc9e86466013d862fe1c1eb5c593681d0ac6b0d7d851320f99cd3a5b4e",
+      "bytes": 104660,
+      "changes": "None; official 512x512 PNG preserved byte-for-byte; no external runtime request"
+    },
+    {
+      "id": "baidu-netdisk",
+      "name": "百度网盘",
+      "file": "baidu-netdisk.png",
+      "sourceUrl": "https://nd-static.bdstatic.com/m-static/wp-brand/favicon.ico",
+      "upstreamVersion": "official pan.baidu.com favicon retrieved 2026-10-20",
+      "license": "Official brand asset; trademark/copyright retained by owner",
+      "brandSource": "https://pan.baidu.com/",
+      "sourceSha256": "7e352d358af25cacc5bf410c4a9de04056967b83e3fb8defec30d694129cefb3",
+      "sha256": "27dcd63767da8fdf519e8545c21610fde78f5b09e5fc1f0ca5a142e4cd784337",
+      "bytes": 1662,
+      "changes": "Converted the official 32x32 ICO favicon to a local PNG without changing pixels; no external runtime request"
+    },
+    {
+      "id": "quark-drive",
+      "name": "夸克网盘",
+      "file": "quark-drive.png",
+      "sourceUrl": "https://pan.quark.cn/favicon.ico",
+      "upstreamVersion": "official pan.quark.cn favicon retrieved 2026-10-20",
+      "license": "Official brand asset; trademark/copyright retained by owner",
+      "brandSource": "https://pan.quark.cn/",
+      "sourceSha256": "89935c7af5ab9465186fe0aab2f02cce43fb8fa9af8aa7b16880ef3f593867b0",
+      "sha256": "4bc9ffc4e70fe208d102d3bcff6be85870d4f33694ea005845528b16e015de28",
+      "bytes": 3252,
+      "changes": "Converted the official 64x64 ICO favicon to a local PNG without changing pixels; no external runtime request"
     }
   ]
 }

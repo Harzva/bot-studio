@@ -1,6 +1,6 @@
 # 应用目录 Logo 来源与接入状态
 
-本轮应用目录包含24个服务，每个服务使用本地独立标志。Telegram保留现有桌面渠道设置；微信ClawBot与飞书保留现有自建节点指南；其余21项明确标为“待接入”，展开后提供官方开发文档。Logo存在不表示OpenBot已完成该连接器、OAuth授权或账号连接。
+本轮应用目录包含27个服务，每个服务使用本地独立标志。Telegram保留现有桌面渠道设置；微信ClawBot与飞书保留现有自建节点指南；其余24项明确标为“待接入”，展开后提供官方开发文档。Logo存在不表示OpenBot已完成该连接器、OAuth授权或账号连接。
 
 ## 资产来源与许可
 
@@ -8,6 +8,7 @@
 - [SVGL](https://github.com/pheralb/svgl) 固定提交f9b726cee1d1f3c697a18c880185e89d9a55bb70，MIT；Microsoft与Slack标志保留上游路径和渐变，静态style声明转换为等价SVG呈现属性。完整文本为SVGL-LICENSE.txt。
 - [Ant Design Icons](https://github.com/ant-design/ant-design-icons) 固定@ant-design/icons-svg4.6.0，MIT；钉钉与QQ字形使用本地SVG，完整文本为ANT-DESIGN-LICENSE.txt。
 - 飞书使用[飞书/Lark官网](https://www.larksuite.com/en_sg/)实际声明的PNG站点图标，字节保持。其著作权及商标权属于品牌权利人，不按OpenBot或图标库的开源许可证重新许可。
+- 阿里云盘使用[alipan.com](https://www.alipan.com/)公开的官方512×512 apple-touch PNG；百度网盘使用[pan.baidu.com](https://pan.baidu.com/)公开的官方32×32 favicon；夸克网盘使用[pan.quark.cn](https://pan.quark.cn/)公开的官方64×64 favicon。百度与夸克的 ICO 在构建前转为本地 PNG，像素不改，运行时不请求图标源站；著作权及商标权属于相应品牌权利人，不按 OpenBot 许可重新许可。
 
 以上商标用于识别服务，相关商标权保留；显示标志不表示品牌关联或官方背书。图标库许可证不授予第三方商标权。
 
@@ -41,6 +42,9 @@
 | Linear | linear.svg | [simple-icons@16.35.0](https://cdn.jsdelivr.net/npm/simple-icons@16.35.0/icons/linear.svg) | CC0-1.0 |
 | Jira | jira.svg | [simple-icons@16.35.0](https://cdn.jsdelivr.net/npm/simple-icons@16.35.0/icons/jira.svg) | CC0-1.0 |
 | Figma | figma.svg | [simple-icons@16.35.0](https://cdn.jsdelivr.net/npm/simple-icons@16.35.0/icons/figma.svg) | CC0-1.0 |
+| 阿里云盘 | aliyundrive.png | [alipan.com 官方 apple-touch PNG](https://img.alicdn.com/imgextra/i2/O1CN01DOYcs71v3B6bOemVM_!!6000000006116-2-tps-512-512.png) | Official brand asset; trademark/copyright retained by owner |
+| 百度网盘 | baidu-netdisk.png | [pan.baidu.com 官方 favicon](https://nd-static.bdstatic.com/m-static/wp-brand/favicon.ico) | Official brand asset; trademark/copyright retained by owner |
+| 夸克网盘 | quark-drive.png | [pan.quark.cn 官方 favicon](https://pan.quark.cn/favicon.ico) | Official brand asset; trademark/copyright retained by owner |
 
 ## 维护与验收
 
