@@ -25,7 +25,6 @@ body[data-jarvis-mode="true"][data-view="board"] #header-more{display:block}
 body[data-chat-focus="true"] #messages,body[data-chat-focus="true"] .chat-input-bar{max-width:960px}
 @media(max-width:1100px){.composer-hint{display:none}.composer-tools{justify-content:flex-start}}
 @media(max-height:650px){.chat-input-bar{padding-bottom:10px}#messages{padding-top:18px;gap:18px}}
-@media(max-height:650px){#chat-history-surface>#messages{padding-top:18px;gap:18px}}
 
 /* A quiet map for long conversations. It is anchored to the reading column,
    so the work drawer keeps its own boundary and the composer keeps its width. */
@@ -47,6 +46,7 @@ body[data-chat-focus="true"] #messages,body[data-chat-focus="true"] .chat-input-
   padding:24px clamp(16px,2.8vw,32px) 16px;
   gap:20px;
 }
+@media(max-height:650px){#chat-history-surface>#messages{padding-top:18px;gap:18px}}
 #chat-history-toggle[hidden],
 #chat-history-navigation[hidden],
 #chat-history-panel[hidden],

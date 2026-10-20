@@ -68,6 +68,7 @@ test('sequential speakers get full meeting transcript, own persona and real mode
     assert.deepEqual(input.bot.memory, { profile: '', journal: [] });
     assert.deepEqual(input.scope, { botId: input.bot.id, orgSpaceId: null, mode: 'private', conversationId: 'meeting:' + room.id });
     assert.match(input.messages[0].content, /禁止调用工具.*派单/);
+    assert.ok(input.messages[0].content.includes(require('../src/context').RESPONSE_STYLE));
     if (input.bot.id === 'beta') {
       assert.deepEqual(transcript(input).map(message => message.text), ['QUESTION', 'alpha_ANSWER']);
       assert.equal(input.bot.model, 'beta-model'); assert.equal(input.bot.harness, 'pi');

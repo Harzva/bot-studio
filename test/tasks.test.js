@@ -71,6 +71,17 @@ async function run() {
 
   /* ---------------- 提示词协议 ---------------- */
 
+  await check('紧凑任务回复仍保留完整交付要求、指定格式与结论提取约定', async () => {
+    const bot = makeBot(), task = makeTask(bot);
+    task.instruction = '请详细分析，交付完整 JSON：{"rows": [1, 2], "note": "保留  双空格"}';
+    const original = JSON.stringify({ bot, task });
+    const prompt = composeDispatchPrompt({ bot, task });
+    assert.ok(prompt.includes(require('../src/context').RESPONSE_STYLE));
+    assert.ok(prompt.includes(task.instruction));
+    assert.ok(prompt.includes('## 结论'));
+    assert.strictEqual(JSON.stringify({ bot, task }), original);
+  });
+
   await check('提示词：任务名与指令都在，并且明确是「单次任务」', async () => {
     const bot = makeBot();
     const p = composeDispatchPrompt({ bot, task: makeTask(bot) });

@@ -50,19 +50,8 @@
     .brand svg { width: 27px; height: 20px; display: block; }
     .card {
       margin-top: 28px;
-      padding: 30px 28px 26px;
-      border: 1px solid var(--line);
-      border-radius: 18px;
-      background: var(--card);
-      box-shadow: 0 16px 38px rgb(33 51 84 / 8%);
+      padding: 0;
       text-align: center;
-    }
-    .eyebrow {
-      margin: 0 0 7px;
-      color: var(--accent);
-      font-size: 12px;
-      font-weight: 650;
-      letter-spacing: .08em;
     }
     h1 {
       margin: 0;
@@ -157,25 +146,11 @@
       text-align: left;
     }
     .note {
-      display: grid;
-      grid-template-columns: 22px minmax(0, 1fr);
-      gap: 8px;
-      align-items: start;
+      display: block;
       margin: 0;
       color: var(--muted);
       font-size: 12px;
       line-height: 1.5;
-    }
-    .note-index {
-      display: grid;
-      place-items: center;
-      width: 20px;
-      height: 20px;
-      border-radius: 50%;
-      background: var(--soft);
-      color: var(--accent);
-      font-size: 11px;
-      font-weight: 700;
     }
     .footer {
       margin: 18px auto 0;
@@ -185,7 +160,7 @@
     }
     @media (max-width: 420px) {
       .page { width: min(100% - 24px, 440px); padding-top: 24px; }
-      .card { margin-top: 21px; padding: 24px 18px 21px; border-radius: 15px; }
+      .card { margin-top: 21px; }
       .qr-wrap { margin-top: 20px; }
       .url-row { flex-direction: column; }
       .copy-button { width: 100%; }
@@ -199,7 +174,6 @@
         --line: #3a3e48;
         --soft: #2c3038;
       }
-      .card { box-shadow: 0 18px 44px rgb(0 0 0 / 22%); }
       .qr-wrap { border-color: #fff; }
     }
   </style>
@@ -214,7 +188,6 @@
     </header>
 
     <section class="card" aria-labelledby="page-title">
-      <p class="eyebrow">本机连接</p>
       <h1 id="page-title">手机扫码连接</h1>
       <p class="lead">用手机相机扫描二维码，在同一 Wi‑Fi 下打开 OpenBot。</p>
 
@@ -234,8 +207,8 @@
       </div>
 
       <div class="notes" aria-label="连接提示">
-        <p class="note"><span class="note-index" aria-hidden="true">1</span><span>{{CONNECTION_NOTE}}</span></p>
-        <p class="note"><span class="note-index" aria-hidden="true">2</span><span>{{TRUST_NOTE}}</span></p>
+        <p class="note"><span>{{CONNECTION_NOTE}}</span></p>
+        <p class="note"><span>{{TRUST_NOTE}}</span></p>
       </div>
     </section>
 

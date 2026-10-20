@@ -1642,3 +1642,14 @@ B2B后续澄清：同OpenBot内统一Bot服务/IPC；同Node多个客户端沿�
 初次部署的Docker health模板在快照阶段失败，旧current未切换且未创建release/backup；保留旧helper与失败记录，仅改为最小Name/ID/State JSON后同样检查，成功完成原子切换。初次公网SPA导航断言读到上一文章，保留失败；只加等待目标h1实际渲染，原等值/内容/搜索/移动断言保留，最终14项通过。未改产品文案、样式或重建执行服务。工具Web抓取该站失败，但实际公网curl81文件与Chrome浏览器均完成，不能把抓取服务错误当站点不可用。
 
 文档source/manifest/archive、原始源站/公网/浏览器/失败回执在work/native-mainline-evidence/20261020-meetings/online-docs；脱敏部署回执docs/developer-docs-deployment.json。没有GitHub推送/新tag/公开App下载或用户home/安装修改。本轮Mac卸载状态保持，会议0.10.9最终包与安装仍未运行。
+
+
+## CHAT-COMPACT 与手机扫码连接源码收尾（2026-10-20）
+
+从最新9e6ac2e/native-meetings建立native-chat-compact，继续0.10.9开发版本，保留会议与已发布在线文档0.1.2。Luna只改聊天阅读CSS/新phone-connect模板，root只接共享回复默认、派单与会议引用、CLI/许可/基线/日志；二维码worker只接新纯编码工具、现有连接CLI与测试。quiet-controls的头部/输入区WIP、右栏、Android、Hub与用户home/安装保持。
+
+用户确认排版与表达同时紧凑。字体16px保留，正文1.8收为1.62（25.92px），消息gap28收为20；620px短窗为18px和顶部18px。只删聊天地图连续纵向蓝线，灰色文字/彩色媒体tick、左右位置、hover预览/目录与键盘定位保留。原始中文段落、代码缩进/空行和历史不改写。共享RESPONSE_STYLE加入context原system与统计层，派单和会议引用同一份；默认先结果、短句短段落，少铺垫与重复，详细/文风/JSON/代码等具体要求优先。未改低层LLM/DSH/Pi、额度、工具、任务状态或输出裁切。已有context20/tasks37/agents53与目录/空间/会议59定向检查通过。
+
+既有主线没有完整手机连接桌面页，实际入口是android:connect；独立Hub/Android仍由原工作线持有。此入口先完成原receipt/TLS/CA与真实Hub检查，再在文字输出给LAN HTTPS本地QR；--qr-out可导出单个新0600HTML，保留复制/本机打开，普通--json结构保持。URL仅准确origin，不带Token/账号/模型凭据、不访问第三方二维码服务。USB回环不包装成WiFi入口，扫码只打开手机网页，配对/HTTPS信任不变；不是APK自动导入或桌面资料同步。采用官方qrcode-generator2.0.4未修改UMD，MIT许可证、npm完整性与sourceSHA保留，无新npm依赖；vendor与cloud快照同步。QR定向10/10、最终helper3/3，独立jsQR对两个URL的GIF和实际HTML PNG四次解码逐字匹配，0模型/真实配对操作。
+
+聊天原23项source UI和rich亮暗/980窄窗通过；after2一次悬停超时保留，原样after3通过，未放宽原断言。小高度CSS相同权重后声明覆盖问题已通过移动media规则修正，实际620计算18/18。初QR模板装饰卡片/眉标/编号已依父审收敛为原生简洁页面；最后模板亮暗/390浏览器视口、复制成功与拒绝回退/CSP均验收。窄窗与独立QR解码不是物理手机/WiFi验收。整体冻结与最终基线检查随后在本节补充；目前不宣称最终安装包或重新安装App。私有证据work/native-mainline-evidence/20261020-chat-compact。
