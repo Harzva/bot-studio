@@ -1,5 +1,11 @@
 # 原生 UI 与内核统一主线
 
+最新开发入口（2026-10-20）：`work/native-apps-compact` / `codex/apps-compact`，继承运行收尾 `8bc5354`。应用卡片最低高度182→136px，收紧Logo、标题、说明与操作区，宽窗两列/680px以下单列，指南展开自然增高。27应用与真实入口保留；软件指南样式限定网格后代，未覆盖硬件或其他候选。见[卡片收尾](app-connections-polish.md)、[连接模型](app-connections-model.md)和[验收回执](app-connections-polish-verification.json)。
+
+最终源码 `0a4454d7ca1acc7232e48d9ee62d89ae1273d45c296a1a39c723377e68ef3ffb` /218，仅settings样式与UI来源描述改变，其余216保持；UI84/1inline，仅1项保护样式变化。实际源Electron34/34、目录8/8、UI35/35，3次正常0/null/无强杀，独立资料清理；14图与Luna两轮视觉复核接受。单次detector3项旧warning，初基线身份断言未同步的34/35失败原件保留。源码仍0.10.9，App仍卸载、最近已验包仍0.10.8，未构建安装/真实授权/付费API/部署或推GitHub。
+
+## 此前源码检查点：PERSONAL-RUNTIME-POLISH
+
 最新开发入口（2026-10-20）：`work/native-personal-runtime-polish` / `codex/personal-runtime-polish`，从最新轻量运行主线`f8b9456`继续。聊天明确显示更正保存/等待/继续及停止状态，关闭普通进度仍保必要反馈，停止回执未知不假称空闲，草稿保留，确认后清掉残留的普通运行提示。退出取消落盘在提交前明确失败时可修复存储后再次显式退出；新任务仍被封闭，提交后未知故障不放开。用法[运行收尾](personal-runtime-polish.md)，提交/源码与验收见[收尾回执](personal-runtime-polish-verification.json)。
 
 运行输入`eda9c247f4140803936e0fdbd36a1415aeb9fa1316096311795f465757f5ef11` /218，仅index聊天JS与desktop-steering模块改变；84保护资源/1inline及保护SHA3062a173保持。运行129、UI基线35和源Electron7/7通过，核心与独立复核结果见回执；实际3次回环模型请求、正常exit0/null、通知替换、临时资料清理。保持0.10.9开发源码、App卸载与旧0.10.8包，没有新增基础设施、重装App、操作真实账号/消息/生产服务或推GitHub。并行候选/WIP保持。
