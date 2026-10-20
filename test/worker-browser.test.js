@@ -179,7 +179,8 @@ async function run() {
       const screens = { status: () => ({ running: false }) };
       const screenRunHolds = new ScreenRunHolds(() => screens);
       const finish = source.slice(source.indexOf('function finishCompanionRun('), source.indexOf('function openCompanionBot('));
-      const runMain = vm.runInNewContext(source.slice(directoryStart, directoryEnd) + finish + source.slice(start, end) + '\nrunBrowserQueuedTask', {
+      const currentGuard = source.slice(source.indexOf('function desktopTurnCanPublish('), source.indexOf('function assertDesktopTurn('));
+      const runMain = vm.runInNewContext(source.slice(directoryStart, directoryEnd) + currentGuard + finish + source.slice(start, end) + '\nrunBrowserQueuedTask', {
         desktopCompanion:null, companionOutcomes:new Map(), delegation: require('../src/delegation'), toolLib: require('../src/tools'), tasksLib: require('../src/tasks'),
         botDirectoryContext: require('../src/bot-directory-context'), remoteExecution: null, process,
         desktopRuntimeInfo: { runtimeId: 'runtime_owned_worker_browser', platform: process.platform },

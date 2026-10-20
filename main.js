@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, shell, screen, ipcMain, dialog, protocol, session } = require('electron');
+const { app, BrowserWindow, Menu, shell, screen, ipcMain, dialog, protocol, session, Notification } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { Readable } = require('node:stream');
@@ -34,6 +34,8 @@ const { buildBotDashboard } = require('./src/bot-dashboard');
 const { readExistingDashboardOrganization } = require('./src/bot-dashboard-host');
 const { createOrgWorkspaceExecutor } = require('./src/org-workspace-executor');
 const { ToolHistory } = require('./src/tool-history');
+const { QuietNotifications } = require('./src/quiet-notifications');
+const { DesktopSteering } = require('./src/desktop-steering');
 const { ActionLedger } = require('./src/action-ledger');
 const { contractForMessage, contractForDispatch } = require('./src/action-contract');
 const { checkActionCompletion } = require('./src/action-completion');
@@ -68,6 +70,10 @@ let store = null;
 let config = null;
 let secrets = null;
 let hub = null;
+let quietNotifications = null;
+let desktopSteering = null;
+let desktopSteeringWarning = '';
+let notificationWarningLogged = false;
 let screens = null;
 let screenManager = null;
 const screenRunHolds = new ScreenRunHolds(() => screens);
@@ -250,8 +256,10 @@ const screenClaims = new Map();
 const approvals = new Map();
 
 function finishCompanionRun(streamId, controller) {
+  if (streams.get(streamId) !== controller) return;
+  const publish = desktopTurnCanPublish(controller);
   streams.delete(streamId);
-  if (controller.botId) companionOutcomes.set(controller.botId, {
+  if (publish && controller.botId) companionOutcomes.set(controller.botId, {
     status: controller.signal.aborted ? 'interrupted' : controller.companionResult || 'done', at: Date.now()
   });
   if (desktopCompanion) desktopCompanion.refresh();
@@ -268,11 +276,33 @@ function openCompanionBot(botId) {
 }
 
 function sendWorkbench(channel, payload) {
+  const live = payload && streams.get(payload.streamId || payload.runId);
+  if (live && !desktopTurnCanPublish(live)) return;
   if (channel === 'tool:event' && payload) {
     const controller = streams.get(payload.streamId || payload.runId);
     if (controller && payload.type === 'call') controller.companionReceived = true;
   }
+  notifyWorkbenchChange(channel, payload);
   if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
+}
+
+function notifyAttention(kind, botId, eventId) {
+  if (!quietNotifications || executionClosing || !botId || !eventId) return;
+  const foreground = !!(win && !win.isDestroyed() && win.isVisible() && !win.isMinimized() && win.isFocused());
+  quietNotifications.notify({ kind, scopeId: botId, eventId }, { foreground }).catch(() => {
+    if (!notificationWarningLogged) { notificationWarningLogged = true; console.warn('通知记录不可用；请在应用内查看任务与审批。'); }
+  });
+}
+
+function notifyWorkbenchChange(channel, payload) {
+  if (!payload) return;
+  const controller = streams.get(payload.streamId || payload.runId);
+  if (controller && (controller.signal.aborted || (controller.isCurrent && !controller.isCurrent()))) return;
+  if (channel === 'tool:approval') notifyAttention('approval', payload.botId, payload.id);
+  else if (channel === 'tool:event' && payload.type === 'paused') {
+    const runId = payload.runId || payload.streamId;
+    if (runId) notifyAttention('blocked', payload.botId, runId + ':' + (payload.name === 'screen_resource' ? 'resource' : 'human') + ':' + (payload.screenBotId || payload.botId));
+  }
 }
 
 /* ---------- 文件查看器：独立窗口 + openbot-view 协议 ---------- */
@@ -825,7 +855,7 @@ function assertScreenTarget(botId, request = {}) {
 
 // Direct chats and delegated workers share observation, approval and takeover
 // handling. A worker adds a permanent self-only scope and a live permission gate.
-function browserToolOptions({ run, signal, actionTask, observations, touched, guard = () => {}, selfOnly = false, onEvent }) {
+function browserToolOptions({ run, signal, actionTask, observations, touched, guard = () => {}, selfOnly = false, onEvent, trackDependency }) {
   const assertScope = id => {
     guard(); toolLib.checkAbort(signal);
     if (selfOnly && id !== run.botId) throw Object.assign(new Error('执行 Bot 只能操作自己的浏览器屏幕'), { code: 'SCOPE_DENIED' });
@@ -843,7 +873,7 @@ function browserToolOptions({ run, signal, actionTask, observations, touched, gu
       ...(run.sourceTaskId ? { sourceTaskId: run.sourceTaskId } : {}),
       ...(run.parentRunId ? { parentRunId: run.parentRunId, parentTaskId: run.parentTaskId, dispatchApprovalId: run.dispatchApprovalId } : {}) },
     actionAuthority,
-    afterAction: ({ signal: operationSignal }) => checkActionCompletion({ task: actionLedger.inspect(actionTask.id), screens, observations, assertScope, signal: operationSignal }),
+    afterAction: ({ signal: operationSignal }) => checkActionCompletion({ task: actionLedger.inspect(actionTask.id), screens, observations, assertScope, signal: operationSignal, trackDependency }),
     allowedTools: selfOnly || currentState.primaryBotId !== run.botId ? delegation.BROWSER_TOOLS : undefined,
     deps: desktopTools.depsFor(run.botId, observations, touched, { selfOnly, beforeScreen: assertScope,
       onResourceWaiting: (id, waiting) => {
@@ -869,12 +899,12 @@ function browserToolOptions({ run, signal, actionTask, observations, touched, gu
           }
           screenRunHolds.touch(run.id, id);
           if (before.owner === 'human') { toolHistory.status(run.id, 'paused'); onEvent({ type: 'paused', screenBotId: id }); }
-          const state = await screens.waitForAgent(id, { signal: operationSignal });
+          const state = await screens.waitForAgent(id, { signal: operationSignal, trackDependency });
           assertScope(id);
           if (before.owner === 'human') { toolHistory.status(run.id, 'running'); onEvent({ type: 'resumed', screenBotId: id }); }
           const observed = observations.get(id);
           if (before.owner === 'human' || !observed || observed.generation !== state.generation) {
-            const shot = await screens.capture(id, { actor: 'agent', signal: operationSignal });
+            const shot = await screens.capture(id, { actor: 'agent', signal: operationSignal, trackDependency });
             assertScope(id);
             if (!shot.ok) {
               if (['STALE_SCREEN', 'SCREEN_TAKEN_OVER'].includes(shot.code)) continue;
@@ -891,14 +921,79 @@ function browserToolOptions({ run, signal, actionTask, observations, touched, gu
   };
 }
 
-function runDesktopToolChat(event, streamId, req, bot, eff) {
+function desktopTurnCanPublish(controller) {
+  return !controller.signal.aborted && (!controller.isCurrent || controller.isCurrent());
+}
+
+function assertDesktopTurn(controller) {
+  assertExecutionOpen();
+  if (!desktopTurnCanPublish(controller)) throw Object.assign(new Error('这一轮已被停止或更新指令取代'), { code: 'ABORTED' });
+}
+
+function stageDesktopTerminal(event, controller, channel, payload, notificationKind) {
+  if (!desktopTurnCanPublish(controller)) return;
+  if (controller.desktopManaged) {
+    // The executor can finish before a bounded native/model dependency exits.
+    // Keep the renderer pending until the coordinator durably releases the lane.
+    controller.desktopTerminal = { channel, payload, notificationKind };
+    return;
+  }
+  notifyAttention(notificationKind, controller.botId, payload.streamId);
+  if (!event.sender.isDestroyed()) event.sender.send(channel, payload);
+}
+
+function publishDesktopCompletion(event, controller, receipt) {
+  if (!['succeeded', 'failed', 'blocked'].includes(receipt.status) || controller?.desktopTerminalPublished) return;
+  const snapshot = desktopSteering.snapshot();
+  const lane = snapshot.lanes.find(value => value.botId === receipt.botId);
+  if (lane?.currentStreamId !== receipt.streamId) return;
+  // A canceled/superseded turn never publishes a late result. A blocked latest
+  // turn does publish an explicit failure, including a pending turn never run.
+  if (receipt.status !== 'blocked' && (controller?.signal.aborted || snapshot.fault)) return;
+  let terminal = controller?.desktopTerminal;
+  if (receipt.status === 'blocked') terminal = { channel: 'llm:error', notificationKind: 'blocked',
+    payload: { streamId: receipt.streamId, code: receipt.error?.code || 'AGENT_CLEANUP_FAILED',
+      message: '上一轮或子任务尚未确认退出，未继续执行；请先停止并核查执行记录。' } };
+  if (!terminal) terminal = { channel: 'llm:error', notificationKind: 'failed',
+    payload: { streamId: receipt.streamId, code: receipt.error?.code || 'DESKTOP_EXECUTION_FAILED', message: '本轮未取得已确认的执行结果，请核查执行记录。' } };
+  if (controller) controller.desktopTerminalPublished = true;
+  if (!controller?.signal.aborted) notifyAttention(terminal.notificationKind, receipt.botId, receipt.streamId);
+  if (!event.sender.isDestroyed()) event.sender.send(terminal.channel, terminal.payload);
+}
+
+function desktopChatSource(bot, req) {
+  const latest = messages => (messages || []).slice().reverse().find(message => message.role === 'user' && typeof message.text === 'string' && message.text.trim());
+  const source = latest(bot.messages);
+  let persisted;
+  try { persisted = JSON.parse(fs.readFileSync(store.file, 'utf8')); }
+  catch (_) { throw Object.assign(new Error('用户消息尚未安全保存，请重新发送'), { code: 'TASK_SOURCE_REQUIRED' }); }
+  const diskBot = Array.isArray(persisted.bots) && persisted.bots.find(value => value.id === bot.id);
+  const diskSource = diskBot && latest(diskBot.messages);
+  const modelSource = req.messages.slice().reverse().find(message => message && message.role === 'user');
+  if (!source?.id || source.id !== req.sourceMessageId || !diskSource || diskSource.id !== source.id ||
+      diskSource.text !== source.text || !modelSource || modelSource.content !== source.text) {
+    throw Object.assign(new Error('请求与最新已保存的用户消息不一致，请重新发送'), { code: 'TASK_SOURCE_REQUIRED' });
+  }
+  return source;
+}
+
+function desktopChildDrainRequired(parentIds) {
+  if (!board) return false;
+  return board.list().some(task => parentIds.has(task.parentRunId) &&
+    (board.live?.has(task.id) || ['queued', 'running'].includes(task.status) || task.remoteCancelPending ||
+      ['sending', 'unknown'].includes(task.remoteSubmission)));
+}
+
+function runDesktopToolChat(event, streamId, req, bot, eff, turn) {
   executionHost.requireCapability('agent-tools', executionTarget(req));
   assertScreenTarget(bot.id, req);
   const host = executionHost.describe(), screenDriverId = screens.describe().id;
   if (toolRuns.has(bot.id)) throw new Error('这个机器人的上一轮工具任务尚未结束');
   if (screenClaims.has(bot.id)) throw new Error('这个工作屏幕正在被另一轮任务使用');
   const api = botApiSettings(bot, eff);
-  const controller = new AbortController();
+  const controller = turn ? turn.controller : new AbortController();
+  controller.isCurrent = turn?.isCurrent;
+  const guard = () => assertDesktopTurn(controller);
   const organizationTurn = organization.isOrganizationTurn(currentState, bot);
   const driver = agentDriver.describeAgentDriver(bot.harness || undefined);
   // Budget authority comes from the user's saved message, never role labels
@@ -932,6 +1027,7 @@ function runDesktopToolChat(event, streamId, req, bot, eff) {
   const observations = new Map();
   const touched = new Set([bot.id]);
   const sendEvent = ev => {
+    if (!desktopTurnCanPublish(controller)) return;
     try {
       if (ev.type === 'usage' && ev.usage) toolHistory.updateUsage(streamId, ev.usage);
       toolHistory.record({ ...ev, taskId: actionTask.id, actionTaskId: actionTask.id, hostId: host.id, screenDriverId, runId: streamId, botId: bot.id });
@@ -939,8 +1035,9 @@ function runDesktopToolChat(event, streamId, req, bot, eff) {
     catch (_) { controller.abort(); }
     sendWorkbench('tool:event', { ...ev, streamId, runId: streamId, botId: bot.id });
   };
-  trackExecution((async () => {
+  controller.execution = trackExecution((async () => {
     try {
+      guard();
       if (screens.status(bot.id).running) screenRunHolds.touch(streamId, bot.id);
       const output = await executionHost.runAgentTask({
         messages: [{ role: 'system', content: '你在 OpenBot 中执行用户明确交办的任务。当前机器人 ID：' + bot.id +
@@ -951,12 +1048,20 @@ function runDesktopToolChat(event, streamId, req, bot, eff) {
           '只有工具确认成功才可宣称完成；需要授权时等待界面操作。' +
           '本次由宿主固定的操作上限与核查条件：' + JSON.stringify(contract) + '。预算耗尽不等于任务完成；不可通过换调用ID或重试提高上限。' +
           organization.instructions(currentState, bot, true) }, ...req.messages],
-        ...browserToolOptions({ run, signal: controller.signal, actionTask, observations, touched, onEvent: sendEvent }),
-        callModel: ({ messages, tools, signal }) => llm.chatOnce({ apiKey: api.apiKey, baseUrl: api.baseUrl, model: api.model,
-          temperature: api.temperature, messages, tools, signal, maxTokens: 2048 })
+        ...browserToolOptions({ run, signal: controller.signal, actionTask, observations, touched, guard, onEvent: sendEvent, trackDependency: turn?.trackDependency }),
+        ...(turn ? { trackDependency: turn.trackDependency } : {}),
+        callModel: ({ messages, tools, signal }) => {
+          guard();
+          const pending = llm.chatOnce({ apiKey: api.apiKey, baseUrl: api.baseUrl, model: api.model,
+            temperature: api.temperature, messages, tools, signal, maxTokens: 2048 });
+          if (turn) turn.trackDependency(pending);
+          return pending;
+        }
       }, driver.id, executionTarget(run));
+      guard();
       const completion = await checkActionCompletion({ task: actionLedger.inspect(actionTask.id), screens, observations,
-        assertScope: id => desktopTools.assertScope(bot.id, id), signal: controller.signal });
+        assertScope: id => { guard(); desktopTools.assertScope(bot.id, id); }, signal: controller.signal, trackDependency: turn?.trackDependency });
+      guard();
       const runDone = ['done', 'task-complete'].includes(output.stop);
       controller.companionResult = runDone && !['unknown', 'unmet'].includes(completion.status) ? 'done' : 'interrupted';
       actionLedger.finish(actionTask.id, { status: !runDone ? 'stopped' : ['unknown', 'unmet'].includes(completion.status) ? 'needs-review' : 'done', completion });
@@ -974,17 +1079,29 @@ function runDesktopToolChat(event, streamId, req, bot, eff) {
         const saved = store.save(currentState); if (!saved.ok) throw new Error(saved.message);
       }
       toolHistory.finish(streamId, { status: runDone ? 'done' : 'stopped', stop: output.stop, usage: output.usage, steps: output.steps, completion });
-      if (!event.sender.isDestroyed()) event.sender.send('llm:done', { streamId, text: finalText, usage: output.usage, model: api.model, messageId, kind: 'tool-run' });
+      stageDesktopTerminal(event, controller, 'llm:done', { streamId, text: finalText, usage: output.usage, model: api.model, messageId, kind: 'tool-run' },
+        controller.companionResult === 'done' ? 'completed' : 'blocked');
     } catch (error) {
+      if (error.code === 'AGENT_CLEANUP_FAILED') controller.cleanupError = error;
       controller.companionResult = 'failed';
       try { actionLedger.finish(actionTask.id, { status: controller.signal.aborted ? 'canceled' : 'failed' }); } catch (_) {}
       try { toolHistory.finish(streamId, { status: controller.signal.aborted ? 'canceled' : 'failed', stop: error.code || 'ERROR' }); } catch (_) {}
-      if (!event.sender.isDestroyed()) event.sender.send('llm:error', { streamId, message: error.message || '工具执行失败', code: error.code || 'ERROR' });
+      if (desktopTurnCanPublish(controller)) {
+        controller.errorSent = true;
+        stageDesktopTerminal(event, controller, 'llm:error', { streamId, message: error.message || '工具执行失败', code: error.code || 'ERROR' },
+          controller.cleanupError ? 'blocked' : 'failed');
+      }
+      throw error;
     } finally {
       controller.signal.removeEventListener('abort', stopChildren);
-      finishCompanionRun(streamId, controller); toolRuns.delete(bot.id);
-      for (const [id, owner] of screenClaims) if (owner === streamId) screenClaims.delete(id);
-      screenRunHolds.release(streamId);
+      try { if (turn) await turn.drainDependencies(); }
+      catch (error) { controller.cleanupError = error; }
+      finishCompanionRun(streamId, controller);
+      if (toolRuns.get(bot.id) === run) toolRuns.delete(bot.id);
+      if (!controller.cleanupError) {
+        for (const [id, owner] of screenClaims) if (owner === streamId) screenClaims.delete(id);
+        screenRunHolds.release(streamId);
+      }
     }
   })());
   return { ok: true, streamId };
@@ -1009,6 +1126,7 @@ function requestAgentPermission(params, run, signal) {
       if (signal && signal.aborted) code = 'ABORTED';
       else if (!win || win.isDestroyed() || !allow || typeof allow.optionId !== 'string') code = 'NO_APPROVAL_CHANNEL';
       else {
+        notifyAttention('approval', run.botId, approvalId);
         const answer = await dialog.showMessageBox(win, {
           type: 'question', title: 'OpenBot 执行权限',
           message: String(tool.title || '智能体请求执行工具').slice(0, 200),
@@ -1042,7 +1160,7 @@ function requestAgentPermission(params, run, signal) {
  * 把一轮对话交给本机智能体（CLI 或 ACP）。
  * 走的还是 llm:delta / llm:done / llm:error 三个事件，渲染层不需要区分来源。
  */
-async function runAgentChat(event, streamId, r) {
+async function runAgentChat(event, streamId, r, turn) {
   executionHost.requireCapability('native-agent', executionTarget(r));
   if (r.screenDriverId !== undefined || r.screenId !== undefined) throw Object.assign(new Error('本机执行器没有绑定 OpenBot 浏览器屏幕'), { code: 'EXECUTION_TARGET_MISMATCH' });
   const id = String(r.agent.id);
@@ -1050,7 +1168,9 @@ async function runAgentChat(event, streamId, r) {
   if (!spec) throw new Error('未知的智能体：' + id);
   const transport = r.agent.transport === 'acp' ? 'acp' : 'cli';
   const sender = event.sender;
-  const controller = new AbortController();
+  const controller = turn ? turn.controller : new AbortController();
+  controller.isCurrent = turn?.isCurrent;
+  const guard = () => assertDesktopTurn(controller);
   const botId = String(r.botId || 'default');
   const organizationHint = organization.instructions(currentState, currentState.bots.find(bot => bot.id === botId), false);
   const messages = Array.isArray(r.messages) ? r.messages : [];
@@ -1067,8 +1187,9 @@ async function runAgentChat(event, streamId, r) {
     throw error;
   }
 
-  trackExecution((async () => {
+  controller.execution = trackExecution((async () => {
     try {
+      guard();
       const out = await executionHost.runNativeTask({
         sessionKey: 'desktop:' + botId, botId,
         spec,
@@ -1077,36 +1198,192 @@ async function runAgentChat(event, streamId, r) {
         prompt: agents.composePrompt(organizationHint ? [{ role: 'system', content: organizationHint }, ...messages] : messages),
         cwd,
         signal: controller.signal,
+        beforeExecute: guard,
         timeoutMs: Number(r.timeoutMs) || 180000,
-        onPermission: (params, operation) => requestAgentPermission(params, run, operation && operation.signal || controller.signal),
+        onPermission: (params, operation) => { guard(); return requestAgentPermission(params, run, operation && operation.signal || controller.signal); },
         onDelta: (text) => {
+          if (!desktopTurnCanPublish(controller)) return;
           controller.companionReceived = true;
           if (!sender.isDestroyed()) sender.send('llm:delta', { streamId, text });
         },
         onStatus: (status) => {
+          if (!desktopTurnCanPublish(controller)) return;
           if (!sender.isDestroyed()) sender.send('llm:status', { streamId, status });
         }
       }, executionTarget(run));
+      guard();
       toolHistory.finish(streamId, { status: 'done' });
-      if (!sender.isDestroyed()) {
-        sender.send('llm:done', { streamId, text: out.text, usage: null, model: out.model });
-      }
+      stageDesktopTerminal(event, controller, 'llm:done', { streamId, text: out.text, usage: null, model: out.model }, 'completed');
     } catch (e) {
+      if (e.code === 'AGENT_CLEANUP_FAILED') controller.cleanupError = e;
       controller.companionResult = 'failed';
       try { toolHistory.finish(streamId, { status: controller.signal.aborted ? 'canceled' : 'failed', stop: e.code || 'AGENT_ERROR' }); } catch (_) {}
-      if (!sender.isDestroyed()) {
-        sender.send('llm:error', {
+      if (desktopTurnCanPublish(controller)) {
+        controller.errorSent = true;
+        stageDesktopTerminal(event, controller, 'llm:error', {
           streamId,
           message: e.message || '智能体调用失败',
           code: e.code || 'AGENT_ERROR'
-        });
+        }, controller.cleanupError ? 'blocked' : 'failed');
       }
+      throw e;
     } finally {
       finishCompanionRun(streamId, controller);
     }
   })());
 
   return { ok: true, streamId, agent: spec.id, transport, cwd };
+}
+
+function launchDesktopChat(event, r, bot, turn) {
+    const streamId = r.streamId;
+    if (bot.toolsEnabled === true) {
+      const eff = config.effective(bot.providerId);
+      if (!eff.apiKey) throw new Error('工具执行需要配置支持图像与工具调用的模型 API；未配置 API Key');
+      return runDesktopToolChat(event, streamId, r, bot, eff, turn);
+    }
+
+    // 绑了本机智能体的 bot：走 CLI / ACP，不经过模型 API，也不需要 API Key
+    if (r.agent && r.agent.id) return runAgentChat(event, streamId, r, turn);
+
+    const eff = config.effective(bot.providerId);
+    if (!eff.apiKey) throw new Error('未配置 API Key');
+    const api = botApiSettings(bot, eff);
+    const driver = agentDriver.describeAgentDriver(bot.harness || undefined);
+
+    const sender = event.sender;
+    const controller = turn ? turn.controller : new AbortController();
+    controller.isCurrent = turn?.isCurrent;
+    const guard = () => assertDesktopTurn(controller);
+    controller.botId = bot.id;
+    streams.set(streamId, controller);
+
+    controller.execution = trackExecution((async () => {
+      try {
+        guard();
+        const out = await executionHost.runAgentTask({
+          botId: bot.id, context: { botId: bot.id, runId: streamId },
+          allowedTools: [], maxSteps: 1, beforeModel: guard,
+          ...(turn ? { trackDependency: turn.trackDependency } : {}),
+          messages: organization.isOrganizationTurn(currentState, bot)
+            ? [{ role: 'system', content: organization.instructions(currentState, bot, false) }, ...r.messages] : r.messages,
+          signal: controller.signal,
+          callModel: async ({ messages: currentMessages, signal }) => {
+            guard();
+            const pending = llm.streamChat({
+              apiKey: api.apiKey, baseUrl: api.baseUrl, model: api.model,
+              temperature: api.temperature, messages: currentMessages, signal,
+              onDelta: text => {
+                if (!desktopTurnCanPublish(controller)) return;
+                controller.companionReceived = true;
+                if (!sender.isDestroyed()) sender.send('llm:delta', { streamId, text });
+              }
+            });
+            if (turn) turn.trackDependency(pending);
+            const response = await pending;
+            return { content: response.text, usage: response.usage };
+          }
+        }, driver.id, executionTarget(r));
+        guard();
+        if (out.stop !== 'done') throw Object.assign(new Error('本轮对话未完成，请核对执行记录'), { code: 'CHAT_INCOMPLETE' });
+        stageDesktopTerminal(event, controller, 'llm:done', {
+            streamId,
+            text: out.text,
+            usage: out.usage,
+            model: api.model
+        }, 'completed');
+      } catch (e) {
+        if (e.code === 'AGENT_CLEANUP_FAILED') controller.cleanupError = e;
+        controller.companionResult = 'failed';
+        if (desktopTurnCanPublish(controller)) {
+          controller.errorSent = true;
+          stageDesktopTerminal(event, controller, 'llm:error', {
+            streamId,
+            message: e.message || '调用失败',
+            code: e.code || 'ERROR'
+          }, controller.cleanupError ? 'blocked' : 'failed');
+        }
+        throw e;
+      } finally {
+        finishCompanionRun(streamId, controller);
+      }
+    })());
+
+    return { ok: true, streamId };
+}
+
+async function acceptDesktopChat(event, request, steering = false) {
+  const r = { ...(request || {}) };
+  const streamId = String(r.streamId || '');
+  r.streamId = streamId;
+  if (!streamId) throw new Error('缺少 streamId');
+  if (!Array.isArray(r.messages) || !r.messages.length) throw new Error('没有可发送的消息');
+  if (Buffer.byteLength(JSON.stringify(r.messages)) > 2 * 1024 * 1024) throw new Error('本轮上下文过大，请缩短消息或附件');
+  const bot = currentState.bots.find(value => value.id === r.botId);
+  if (!bot || !validBotId(r.botId)) throw new Error('找不到这个机器人');
+  assertWorkspaceDispatch(bot);
+  if (steering && isNodeBot(bot.id)) return { ok: false, code: 'STEERING_LOCAL_ONLY', message: '中途更正当前只适用于本机桌面对话，请先停止节点任务并核查结果。' };
+  const source = desktopChatSource(bot, r);
+  r.agent = bot.agent || null;
+  r.messages = botDirectoryContext.prepend(r.messages, bot, desktopContextOptions(bot));
+  if (isNodeBot(bot.id)) return launchDesktopChat(event, r, bot, null);
+  if (!desktopSteering) throw Object.assign(new Error('桌面对话协调器尚未就绪'), { code: 'DESKTOP_UNAVAILABLE' });
+  await desktopSteering.ready();
+  const priorIds = new Set([...streams.entries()].filter(([, controller]) => controller.botId === bot.id).map(([id]) => id));
+  for (const record of desktopSteering.snapshot().records) {
+    if (record.botId === bot.id && ['queued', 'running', 'superseding', 'canceling'].includes(record.status)) priorIds.add(record.streamId);
+  }
+  if (steering) {
+    priorIds.add(String(r.expectedStreamId || ''));
+    if (desktopChildDrainRequired(priorIds)) return { ok: false, code: 'STEERING_CHILD_DRAIN_REQUIRED', message: '这一轮已派出的子任务尚未确认退出。更正消息已保留，请先停止并核查子任务，再重新发送。' };
+    // This main-owned marker protects the saved correction from an older UI
+    // snapshot while the existing executor drains.
+    if (source.kind !== 'steering-user') {
+      const previousKind = source.kind;
+      source.kind = 'steering-user';
+      const saved = store.save(currentState);
+      if (!saved.ok) {
+        if (previousKind === undefined) delete source.kind; else source.kind = previousKind;
+        throw Object.assign(new Error(saved.message || '更正消息无法保存，旧轮保持执行'), { code: 'TASK_SOURCE_SAVE_FAILED' });
+      }
+    }
+  }
+  let managedController = null;
+  const executor = async turn => {
+    const controller = turn.controller;
+    managedController = controller; controller.desktopManaged = true;
+    controller.botId = bot.id; controller.isCurrent = turn.isCurrent;
+    try {
+      assertDesktopTurn(controller);
+      if (steering && desktopChildDrainRequired(priorIds)) {
+        controller.cleanupError = Object.assign(new Error('子任务退出仍未确认，未启动替代轮'), { code: 'AGENT_CLEANUP_FAILED' });
+        throw Object.assign(new Error('子任务退出仍未确认，请先停止并核查子任务'), { code: 'STEERING_CHILD_DRAIN_REQUIRED' });
+      }
+      const liveBot = currentState.bots.find(value => value.id === bot.id);
+      if (!liveBot || liveBot.executionLocation === 'node') throw Object.assign(new Error('Bot 执行位置已变化，请重新发送'), { code: 'EXECUTION_TARGET_CHANGED' });
+      assertWorkspaceDispatch(liveBot);
+      // Config/binding is read again only after the predecessor physically exits.
+      r.agent = liveBot.agent || null;
+      recordBotCall(bot.id, 'chat');
+      await launchDesktopChat(event, r, liveBot, turn);
+      if (!controller.execution) throw Object.assign(new Error('未取得执行器真实完成状态'), { code: 'AGENT_CLEANUP_FAILED' });
+      await controller.execution;
+    } catch (error) {
+      if (error.code === 'AGENT_CLEANUP_FAILED') controller.cleanupError = error;
+      if (desktopTurnCanPublish(controller) && !controller.errorSent) {
+        controller.errorSent = true;
+        stageDesktopTerminal(event, controller, 'llm:error', { streamId, code: error.code || 'ERROR', message: error.message || '调用失败' },
+          controller.cleanupError ? 'blocked' : 'failed');
+      }
+      throw error;
+    }
+  };
+  const receipt = await desktopSteering[steering ? 'steer' : 'start']({ botId: bot.id, streamId,
+    requestId: r.requestId || streamId, sourceMessageId: source.id,
+    ...(steering ? { expectedStreamId: r.expectedStreamId } : {}),
+    instructionHash: crypto.createHash('sha256').update(source.text).digest('hex') }, executor);
+  trackExecution(receipt.duplicate ? receipt.completion : receipt.completion.then(result => publishDesktopCompletion(event, managedController, result)));
+  return { ok: true, streamId, status: receipt.status, requestId: receipt.requestId, duplicate: receipt.duplicate };
 }
 
 function runApiQueuedTask(task, ctx) {
@@ -1493,6 +1770,7 @@ function stampName() {
 
 function profileIdle() {
   return !executionClosing && !streams.size && !toolRuns.size && !screenClaims.size && !healthChecks.size && !executions.size &&
+    !(desktopSteering && desktopSteering.snapshot().lanes.some(lane => lane.activeStreamId || lane.pendingStreamId || lane.blocked)) &&
     !hub.chains.size && !hub.turns.size && !hub.pendingBindings.size && !cloudOnboarding?.active &&
     !board.list().some(t => ['queued', 'running'].includes(t.status) || t.remoteCancelPending || ['sending', 'unknown'].includes(t.remoteSubmission));
 }
@@ -1585,7 +1863,7 @@ function registerIpc() {
     if (!win || win.isDestroyed() || event.sender !== win.webContents ||
         (event.senderFrame && event.senderFrame !== win.webContents.mainFrame)) throw new Error('拒绝非工作台窗口的请求');
     if (profileWriteBlocked && !['app:info', 'state:load', 'config:get', 'llm:abort', 'task:cancel', 'screen:close', 'screen:status', 'screen:list', 'org-workspaces:stop'].includes(channel)) assertExecutionOpen();
-    if (['llm:chat', 'llm:test', 'llm:summarize', 'agents:health-check', 'task:dispatch',
+    if (['llm:chat', 'llm:steer', 'llm:test', 'llm:summarize', 'agents:health-check', 'task:dispatch',
       'screen:open', 'screen:act', 'screen:describe', 'channel:bind', 'channel:probe'].includes(channel)) assertExecutionOpen();
     return handler(event, ...args);
   });
@@ -1600,7 +1878,7 @@ function registerIpc() {
     agentDriver: agentDriver.describeAgentDriver(),
     executionHost: executionHost.describe(),
     recoveryWarning: [dataDirectory.warning, store.lastError, config.lastError, secrets.lastError, hub.lastError, runtimeHealth.warning,
-      actionLedger.warning, executionHost.warning].filter(Boolean).join('\n')
+      actionLedger.warning, executionHost.warning, quietNotifications && quietNotifications.warning, desktopSteeringWarning].filter(Boolean).join('\n')
   }));
 
   handle('state:load', () => {
@@ -1796,93 +2074,27 @@ function registerIpc() {
     }
   });
 
-  handle('llm:chat', async (event, req) => {
-    const r = req || {};
-    const streamId = String(r.streamId || '');
-    let messages = Array.isArray(r.messages) ? r.messages : [];
-    if (!streamId) throw new Error('缺少 streamId');
-    if (!messages.length) throw new Error('没有可发送的消息');
-    if (streams.has(streamId)) throw new Error('这条请求已在执行');
-    if (Buffer.byteLength(JSON.stringify(messages)) > 2 * 1024 * 1024) throw new Error('本轮上下文过大，请缩短消息或附件');
-    const bot = currentState.bots.find((b) => b.id === r.botId);
-    if (!bot || !validBotId(r.botId)) throw new Error('找不到这个机器人');
-    assertWorkspaceDispatch(bot);
-    recordBotCall(bot.id, 'chat');
-    messages = r.messages = botDirectoryContext.prepend(messages, bot, desktopContextOptions(bot));
-    r.agent = bot.agent || null;
+  handle('llm:chat', (event, req) => acceptDesktopChat(event, req));
+  handle('llm:steer', (event, req) => acceptDesktopChat(event, req, true));
 
-    if (bot.toolsEnabled === true) {
-      const eff = config.effective(bot.providerId);
-      if (!eff.apiKey) throw new Error('工具执行需要配置支持图像与工具调用的模型 API；未配置 API Key');
-      return runDesktopToolChat(event, streamId, r, bot, eff);
-    }
-
-    // 绑了本机智能体的 bot：走 CLI / ACP，不经过模型 API，也不需要 API Key
-    if (r.agent && r.agent.id) return runAgentChat(event, streamId, r);
-
-    const eff = config.effective(bot.providerId);
-    if (!eff.apiKey) throw new Error('未配置 API Key');
-    const api = botApiSettings(bot, eff);
-    const driver = agentDriver.describeAgentDriver(bot.harness || undefined);
-
-    const sender = event.sender;
-    const controller = new AbortController();
-    controller.botId = bot.id;
-    streams.set(streamId, controller);
-
-    trackExecution((async () => {
+  handle('llm:abort', async (_e, streamId) => {
+    const id = String(streamId || '');
+    if (desktopSteering && desktopSteering.snapshot().records.some(record => record.streamId === id)) {
       try {
-        const out = await executionHost.runAgentTask({
-          botId: bot.id, context: { botId: bot.id, runId: streamId },
-          allowedTools: [], maxSteps: 1,
-          messages: organization.isOrganizationTurn(currentState, bot)
-            ? [{ role: 'system', content: organization.instructions(currentState, bot, false) }, ...messages] : messages,
-          signal: controller.signal,
-          callModel: async ({ messages: currentMessages, signal }) => {
-            const response = await llm.streamChat({
-              apiKey: api.apiKey, baseUrl: api.baseUrl, model: api.model,
-              temperature: api.temperature, messages: currentMessages, signal,
-              onDelta: text => {
-                controller.companionReceived = true;
-                if (!sender.isDestroyed()) sender.send('llm:delta', { streamId, text });
-              }
-            });
-            return { content: response.text, usage: response.usage };
-          }
-        }, driver.id, executionTarget(r));
-        if (out.stop !== 'done') throw Object.assign(new Error('本轮对话未完成，请核对执行记录'), { code: 'CHAT_INCOMPLETE' });
-        if (!sender.isDestroyed()) {
-          sender.send('llm:done', {
-            streamId,
-            text: out.text,
-            usage: out.usage,
-            model: api.model
-          });
-        }
-      } catch (e) {
-        controller.companionResult = 'failed';
-        if (!sender.isDestroyed()) {
-          sender.send('llm:error', {
-            streamId,
-            message: e.message || '调用失败',
-            code: e.code || 'ERROR'
-          });
-        }
-      } finally {
-        finishCompanionRun(streamId, controller);
+        const results = await desktopSteering.stop(id);
+        const blocked = results.find(result => result.status === 'blocked');
+        return blocked ? { ok: false, code: blocked.error?.code || 'AGENT_CLEANUP_FAILED', message: '执行器退出尚未确认，请核查后重启。' } : { ok: true };
+      } catch (error) {
+        return { ok: false, code: error.code || 'DESKTOP_STOP_FAILED', message: '停止记录无法安全保存，执行器退出尚未确认；请核查本机存储。' };
       }
-    })());
-
-    return { ok: true, streamId };
-  });
-
-  handle('llm:abort', (_e, streamId) => {
-    const c = streams.get(String(streamId || ''));
-    if (c) {
-      c.abort();
-      return { ok: true };
     }
-    return { ok: false, message: '没有这个流' };
+    const controller = streams.get(id);
+    if (!controller) return { ok: false, code: 'STREAM_NOT_FOUND', message: '没有这个流' };
+    controller.abort();
+    if (controller.execution) await controller.execution.catch(error => {
+      if (error.code === 'AGENT_CLEANUP_FAILED') controller.cleanupError = error;
+    });
+    return controller.cleanupError ? { ok: false, code: 'AGENT_CLEANUP_FAILED', message: '执行器退出尚未确认，请核查后重启。' } : { ok: true };
   });
 
   handle('llm:summarize', async (_e, req) => {
@@ -2867,6 +3079,21 @@ app.whenReady().then(() => {
   agentRuntime = new AgentRuntime({ dir: app.getPath('userData') });
   botCallStats = new BotCallStats({ dir: app.getPath('userData') });
   toolHistory = new ToolHistory(app.getPath('userData'));
+  quietNotifications = new QuietNotifications({ dir: app.getPath('userData'), send: ({ kind, scopeId }) => {
+    if (!Notification || !Notification.isSupported()) throw new Error('当前系统不支持通知');
+    const copy = { completed: '任务已完成，打开 OpenBot 查看结果。', failed: '任务未完成，打开 OpenBot 查看原因。',
+      blocked: '任务需要核查或人工处理，打开 OpenBot 查看。', approval: '有一项操作等待你审批。' };
+    const notice = new Notification({ title: 'OpenBot', body: copy[kind], silent: kind !== 'approval' });
+    notice.on('click', () => openCompanionBot(scopeId));
+    notice.show();
+  } });
+  desktopSteering = new DesktopSteering({ dir: path.join(app.getPath('userData'), 'desktop-steering'),
+    onEvent: receipt => sendWorkbench('desktop:steering', receipt) });
+  desktopSteering.ready().then(() => {
+    const snapshot = desktopSteering.snapshot();
+    if (snapshot.records.some(record => record.status === 'interrupted')) desktopSteeringWarning = '上次未完成的桌面对话已标为中断，没有自动重放；请核查后重新发送。';
+    if (snapshot.lanes.some(lane => lane.blocked)) desktopSteeringWarning = '有一轮桌面执行未确认清理，已阻止自动接续；请保留记录并核查。';
+  }).catch(() => { desktopSteeringWarning = '桌面对话记录无法安全读取，已停止新桌面对话；请保留数据目录并检查存储。'; });
   actionLedger = new ActionLedger(app.getPath('userData'));
   runtimeHealth = new AgentHealth(app.getPath('userData'));
   const prev = store.load();
@@ -2975,6 +3202,11 @@ app.whenReady().then(() => {
       if (extra && extra.final) {
         const full = board.get(task.id);
         if (full) payload = deliverTaskResult(full);
+        const latest = payload.task || full || task;
+        const kind = latest.status === 'canceled' ? null : latest.resultPending || latest.status === 'interrupted' ||
+          latest.completionStatus === 'unknown' || latest.completionStatus === 'unmet' ? 'blocked' :
+          latest.status === 'done' ? 'completed' : latest.status === 'failed' ? 'failed' : null;
+        if (kind) notifyAttention(kind, latest.botId, latest.id);
       }
       if (win && !win.isDestroyed()) win.webContents.send('task:update', payload);
     },
@@ -3099,10 +3331,17 @@ app.on('before-quit', (event) => {
   if (desktopCompanion) desktopCompanion.dispose();
   if (board) board.close();
   if (hub) hub.stopAll();
-  streams.forEach((controller) => controller.abort());
+  // Managed desktop turns first persist cancellation in close(); other entry
+  // points retain their existing shutdown cancellation path.
+  streams.forEach((controller) => { if (!controller.isCurrent) controller.abort(); });
   healthChecks.forEach((controller) => controller.abort());
   // 正在跑的执行层任务：进程跟着退出，状态留给下次启动标成「中断」
   (async () => {
+    const steeringCleanup = desktopSteering && desktopSteering.close();
+    if (steeringCleanup) {
+      steeringCleanup.catch(() => {});
+      await steeringCleanup.accepted;
+    }
     // Stop future claims and drain the current scheduled meeting first. Its
     // adapter uses the shared meeting service to stop and await its own run.
     if (meetingScheduleServicePromise) {
@@ -3119,7 +3358,7 @@ app.on('before-quit', (event) => {
     const cleanup = [screens && (typeof screens.shutdown === 'function' ? screens.shutdown() : screens.closeAll()),
       cloudOnboarding && cloudOnboarding.close(), agentRuntime && agentRuntime.closeAll(), agents.shutdownAgents && agents.shutdownAgents(), remoteExecution && remoteExecution.disconnect(),
       orgWorkspaceServicePromise && orgWorkspaceServicePromise.then(service => service.close(), () => undefined),
-      meetingServicePromise && meetingServicePromise.then(service => service.close(), () => undefined)];
+      meetingServicePromise && meetingServicePromise.then(service => service.close(), () => undefined), steeringCleanup];
     const results = await Promise.allSettled(cleanup.filter(Boolean));
     const failed = results.find((result) => result.status === 'rejected');
     if (failed) {
@@ -3129,6 +3368,9 @@ app.on('before-quit', (event) => {
         message: '执行器进程尚未确认停止。', detail: '请稍后再次退出。OpenBot 会继续等待并重试清理。\n' + failed.reason.message,
         buttons: ['知道了'] });
       return;
+    }
+    if (steeringCleanup && (await steeringCleanup).some(result => result.status === 'blocked')) {
+      throw Object.assign(new Error('桌面对话执行器尚未确认停止'), { code: 'AGENT_CLEANUP_FAILED' });
     }
     // Aborting active work normally rejects its result; cleanup failures above
     // are separate and must never be mistaken for these expected rejections.

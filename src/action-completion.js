@@ -4,7 +4,7 @@
 // Only host-selected, bounded, read-only checks may confirm explicit conditions.
 const { bounded, checkAbort } = require('./tools');
 
-async function checkActionCompletion({ task, screens, observations, assertScope, signal }) {
+async function checkActionCompletion({ task, screens, observations, assertScope, signal, trackDependency }) {
   checkAbort(signal);
   const conditions = task.contract.postconditions || [];
   const checks = [];
@@ -14,9 +14,9 @@ async function checkActionCompletion({ task, screens, observations, assertScope,
       assertScope(id);
       const previous = observations.get(id);
       const result = await bounded(childSignal => screens.checkCondition(id, condition, {
-        actor: 'agent', signal: childSignal,
+        actor: 'agent', signal: childSignal, trackDependency,
         generation: previous && previous.generation, inputRevision: previous && previous.inputRevision
-      }), signal, 3000, '核查任务完成条件');
+      }), signal, 3000, '核查任务完成条件', trackDependency);
       assertScope(id); checkAbort(signal);
       checks.push(result && result.ok && ['confirmed', 'unmet', 'unknown'].includes(result.status)
         ? result : { screenBotId: id, status: 'unknown', source: 'browser-dom', code: result && result.code || 'CONDITION_UNAVAILABLE' });

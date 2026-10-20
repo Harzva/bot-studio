@@ -22,6 +22,7 @@
 
 const fleetHygiene = require('./fleet-hygiene');
 const viewer = require('./file-viewer');
+const { accumulateUsage, normalizeUsage } = require('./usage-accounting');
 
 const LIMITS = {
   maxSteps: 8,          // 一轮对话最多几个「模型 → 工具」往返
@@ -649,7 +650,7 @@ function boundedNumber(value, fallback, min, max) {
 }
 
 /** A child signal cancels cooperative dependencies; the race also releases callers of non-cooperative ones. */
-async function bounded(start, external, timeoutMs, label) {
+async function bounded(start, external, timeoutMs, label, trackDependency) {
   checkAbort(external);
   const controller = new AbortController();
   let timer, rejectBoundary;
@@ -665,7 +666,11 @@ async function bounded(start, external, timeoutMs, label) {
   }, timeoutMs);
   try {
     checkAbort(external);
-    return await Promise.race([Promise.resolve().then(() => { checkAbort(controller.signal); return start(controller.signal); }), boundary]);
+    const operation = Promise.resolve().then(() => { checkAbort(controller.signal); return start(controller.signal); });
+    // Cancellation can release the policy before a non-cooperative dependency
+    // exits. The host keeps its resource/turn occupied until this promise ends.
+    if (typeof trackDependency === 'function') trackDependency(operation);
+    return await Promise.race([operation, boundary]);
   } finally {
     clearTimeout(timer);
     if (external) external.removeEventListener('abort', cancel);
@@ -946,13 +951,7 @@ function encodeResult(ok, payload, secrets, details) {
 }
 
 function addUsage(total, next) {
-  if (!next || typeof next !== 'object') return total;
-  const result = { ...(total || {}) };
-  for (const [key, value] of Object.entries(next)) {
-    if (typeof value === 'number' && Number.isFinite(value) && value >= 0) result[key] = (Number(result[key]) || 0) + value;
-    else if (value && typeof value === 'object' && !Array.isArray(value)) result[key] = addUsage(result[key], value);
-  }
-  return result;
+  return accumulateUsage(total, next);
 }
 
 function publicArgs(name, args, secrets) {
@@ -1019,6 +1018,12 @@ function createToolPolicy(opts) {
   const emit = (ev) => {
     if (typeof o.onEvent !== 'function') return;
     const clean = scrubSecrets(redact(ev), secrets);
+    // Accounting has a deeper fixed schema than arbitrary tool payloads. Only
+    // rebuild its validated numeric/provenance projection: the generic depth
+    // limit must not erase an already billed reply when a run is canceled.
+    if ((ev.type === 'usage' || ev.type === 'final') && ev.usage && typeof ev.usage === 'object') {
+      clean.usage.accounting = normalizeUsage(ev.usage);
+    }
     if (ev.args) clean.args = publicArgs(ev.name, ev.args, secrets);
     try { o.onEvent(clean); } catch (_) {}
   };
@@ -1037,7 +1042,7 @@ function createToolPolicy(opts) {
     async beforeModel() {
       checkAbort(o.signal);
       if (typeof o.beforeModel === 'function') {
-        await bounded((signal) => o.beforeModel({ messages, signal }), o.signal, boundedNumber(o.beforeModelTimeoutMs, 600000, 1, 600000), '等待屏幕控制权');
+        await bounded((signal) => o.beforeModel({ messages, signal }), o.signal, boundedNumber(o.beforeModelTimeoutMs, 600000, 1, 600000), '等待屏幕控制权', o.trackDependency);
         appendObservations(messages, [], maxImages);
       }
     },
@@ -1046,7 +1051,7 @@ function createToolPolicy(opts) {
       checkAbort(o.signal);
       const step = steps++;
       usage = addUsage(usage, reply.usage);
-      if (reply.usage) emit({ type: 'usage', usage });
+      emit({ type: 'usage', usage });
       if (reply.content) text = reply.content;
       // Preserve provider reasoning only in this ephemeral protocol history.
       // Do not put it in text, calls or events, which may be displayed or saved.
@@ -1113,7 +1118,7 @@ function createToolPolicy(opts) {
         } else {
           let decision = { ok: true };
           if (tool.risk !== RISK.safe) {
-            decision = await requestApproval(o.approve, { id: callId, name, title: tool.title, args, risk: tool.risk, desc: tool.desc, summary }, o.signal, approvalTimeoutMs);
+            decision = await requestApproval(o.approve, { id: callId, name, title: tool.title, args, risk: tool.risk, desc: tool.desc, summary }, o.signal, approvalTimeoutMs, o.trackDependency);
             approvalId = decision.approvalId;
             emit({ type: 'approval', id: callId, name, ok: decision.ok, reason: decision.reason || '', risk: tool.risk, ...(approvalId ? { approvalId } : {}) });
           }
@@ -1123,7 +1128,7 @@ function createToolPolicy(opts) {
             outcome = { ok: false, error: '用户没有同意这次操作（' + decision.reason + '），不要重试同一件事，换别的方式或直接问用户。', code: 'DENIED' };
           } else {
             if (screenInput) screenInputs.add(args.botId);
-            const context = { ...(o.context || {}), callId, toolName: name, ...(approvalId ? { approvalId } : {}), ...(o.actionAuthority ? { actionAuthority: o.actionAuthority } : {}) };
+            const context = { ...(o.context || {}), callId, toolName: name, ...(approvalId ? { approvalId } : {}), ...(o.actionAuthority ? { actionAuthority: o.actionAuthority } : {}), trackDependency: o.trackDependency };
             try { outcome = await execute(tool, args, deps, o.signal, toolTimeoutMs, context); }
             catch (error) {
               if (error.actionApplied) {
@@ -1160,7 +1165,7 @@ function createToolPolicy(opts) {
       emit({ type: 'result', id: callId, name, ...(approvalId ? { approvalId } : {}), ...executionMetadata(outcome.data), ok: outcome.ok, code: outcome.code || '', error: outcome.ok ? '' : outcome.error, actionApplied: !!(outcome.data && outcome.data.actionApplied), requiresObservation: !!(outcome.data && outcome.data.requiresObservation), data: redact(outcome.data) });
       if (screenInput && outcome.ok && typeof o.afterAction === 'function') {
         try {
-          const completion = await bounded(signal => o.afterAction({ signal }), o.signal, 5000, '核查任务完成条件');
+          const completion = await bounded(signal => o.afterAction({ signal }), o.signal, 5000, '核查任务完成条件', o.trackDependency);
           if (completion && completion.status === 'confirmed') {
             stop = 'task-complete';
             text = '已执行操作，并核实用户指定的页面完成条件。';
@@ -1198,7 +1203,7 @@ async function runToolLoop(opts) {
   try {
     for (let step = 0; step < policy.maxSteps; step++) {
       await policy.beforeModel();
-      const reply = await bounded((signal) => o.callModel({ messages: policy.messages.slice(), tools: policy.schemas, signal }), o.signal, policy.modelTimeoutMs, '模型调用');
+      const reply = await bounded((signal) => o.callModel({ messages: policy.messages.slice(), tools: policy.schemas, signal }), o.signal, policy.modelTimeoutMs, '模型调用', o.trackDependency);
       const batch = policy.acceptReply(reply);
       if (!batch.length) break;
       for (const raw of batch) {
@@ -1215,10 +1220,10 @@ async function runToolLoop(opts) {
   }
 }
 
-async function requestApproval(approve, req, signal, timeoutMs) {
+async function requestApproval(approve, req, signal, timeoutMs, trackDependency) {
   if (typeof approve !== 'function') return { ok: false, reason: '当前没有授权通道' };
   let decision;
-  try { decision = await bounded((childSignal) => approve({ ...req, signal: childSignal }), signal, timeoutMs, '等待授权'); }
+  try { decision = await bounded((childSignal) => approve({ ...req, signal: childSignal }), signal, timeoutMs, '等待授权', trackDependency); }
   catch (error) {
     if (error.code === 'ABORTED') throw error;
     return { ok: false, reason: error.code === 'TIMEOUT' ? '等待授权超时，未执行' : '授权通道出错：' + (error.message || '未知错误') };
@@ -1231,7 +1236,7 @@ async function requestApproval(approve, req, signal, timeoutMs) {
 async function execute(tool, args, deps, signal, timeoutMs, context) {
   const actionState = { actionApplied: false };
   try {
-    const data = await bounded((childSignal) => tool.run(args, deps, { ...context, signal: childSignal, actionState }), signal, timeoutMs, tool.title);
+    const data = await bounded((childSignal) => tool.run(args, deps, { ...context, signal: childSignal, actionState }), signal, timeoutMs, tool.title, context && context.trackDependency);
     checkAbort(signal);
     const taskQuery = tool.name === 'tasks_wait';
     const queriedTask = taskQuery && isTaskQueryResult(data, args.taskId);
