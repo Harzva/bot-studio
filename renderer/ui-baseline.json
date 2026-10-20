@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "id": "openbot-native-ui-20261020-hidden-bots",
-  "uiSourceCommit": "41ef90ee036eb06b604804b4db8d0b4e44c72d68",
-  "kernelSourceCommit": "41ef90ee036eb06b604804b4db8d0b4e44c72d68",
+  "uiSourceCommit": "99fcefa226ba5e1b5466e32c2497d9946ea8e98a",
+  "kernelSourceCommit": "99fcefa226ba5e1b5466e32c2497d9946ea8e98a",
   "installedSourceSha256": "d39e5222dcb665d97a6c65bcb2e4c03d0c7070f16a05852164198ebafe8977b6",
   "files": {
     "src/board-layout.js": "7ecc7bb8eb45e125adc79c94dd2b2a7c57d41b922ca9792b2411983ab6b2d094",
