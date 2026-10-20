@@ -31,7 +31,7 @@ function rejected(source, file, code = 'UI_BASELINE_INVALID') {
 
 test('actual integrated source keeps the approved native UI assets and styles with a stable finite summary', () => {
   const result = checkUiBaseline(root);
-  assert.equal(result.id, 'openbot-native-ui-20261020-chat-compact'); assert.equal(result.protectedFiles, 81);
+  assert.equal(result.id, 'openbot-native-ui-20261020-netdisk-apps'); assert.equal(result.protectedFiles, 84);
   assert.equal(result.inlineStyleBlocks, 1); assert.match(result.protectedSha256, /^[a-f0-9]{64}$/);
   assert.deepEqual(checkUiBaseline(root), result);
   assert(!JSON.stringify(result).includes(root));
@@ -46,7 +46,7 @@ test('a source copy without Git still verifies and permits new inline backend bi
   assert(!fs.existsSync(f.file('.git')));
 });
 
-for (const file of ['renderer/phone-connect.html', 'renderer/openbot-meetings.js', 'renderer/openbot-meetings.css', 'renderer/openbot-bot-dashboard.js', 'renderer/openbot-bot-dashboard.css', 'renderer/org-chart-model.js', 'renderer/openbot-org-chart.js', 'renderer/openbot-org-chart.css', 'renderer/openbot-org-workspaces.js', 'renderer/openbot-org-workspaces.css', 'renderer/openbot-agent-workspace.js', 'renderer/openbot-agent-workspace.css', 'renderer/openbot-quiet-ui.css', 'renderer/openbot-avatars.js', 'src/board-layout.js', 'src/bot-scope.js',
+for (const file of ['renderer/assets/app-logos/aliyundrive.png', 'renderer/assets/app-logos/baidu-netdisk.png', 'renderer/assets/app-logos/quark-drive.png', 'renderer/phone-connect.html', 'renderer/openbot-meetings.js', 'renderer/openbot-meetings.css', 'renderer/openbot-bot-dashboard.js', 'renderer/openbot-bot-dashboard.css', 'renderer/org-chart-model.js', 'renderer/openbot-org-chart.js', 'renderer/openbot-org-chart.css', 'renderer/openbot-org-workspaces.js', 'renderer/openbot-org-workspaces.css', 'renderer/openbot-agent-workspace.js', 'renderer/openbot-agent-workspace.css', 'renderer/openbot-quiet-ui.css', 'renderer/openbot-avatars.js', 'src/board-layout.js', 'src/bot-scope.js',
   'renderer/openbot-app-catalog.js', 'renderer/openbot-history-media.js', 'renderer/openbot-interactions.js', 'renderer/openbot-interactions.css', 'renderer/assets/app-logos/telegram.svg', 'renderer/assets/app-logos/feishu.png']) {
   test('rejects a changed native visual asset: ' + file, t => {
     const f = fixture(t); fs.appendFileSync(f.file(file), '\n/* owned old-UI replacement */\n');

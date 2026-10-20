@@ -10,9 +10,9 @@ const SHA = /^[a-f0-9]{64}$/;
 const COMMIT = /^[a-f0-9]{40}$/;
 const LIMIT = 8 * 1024 * 1024;
 const APPROVED = Object.freeze({
-  "id": "openbot-native-ui-20261020-chat-compact",
-  "uiSourceCommit": "568bc5e0a3c3c58d59e96edc19d4eea465e4f3b3",
-  "kernelSourceCommit": "568bc5e0a3c3c58d59e96edc19d4eea465e4f3b3",
+  "id": "openbot-native-ui-20261020-netdisk-apps",
+  "uiSourceCommit": "9e8eb769830f7f81acb0307f24a087034bdadc8b",
+  "kernelSourceCommit": "9e8eb769830f7f81acb0307f24a087034bdadc8b",
   "installedSourceSha256": "d39e5222dcb665d97a6c65bcb2e4c03d0c7070f16a05852164198ebafe8977b6"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
@@ -40,6 +40,9 @@ const FILES = Object.freeze([
   'renderer/openbot-quiet-ui.css', 'renderer/openbot-settings.css',
   'renderer/openbot-app-catalog.js', 'renderer/openbot-history-media.js',
   'renderer/openbot-interactions.js', 'renderer/openbot-interactions.css',
+  'renderer/assets/app-logos/aliyundrive.png',
+  'renderer/assets/app-logos/baidu-netdisk.png',
+  'renderer/assets/app-logos/quark-drive.png',
   'renderer/assets/app-logos/telegram.svg',
   'renderer/assets/app-logos/weixin.svg',
   'renderer/assets/app-logos/feishu.png',

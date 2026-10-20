@@ -1,8 +1,8 @@
 {
   "schema": 1,
-  "id": "openbot-native-ui-20261020-chat-compact",
-  "uiSourceCommit": "568bc5e0a3c3c58d59e96edc19d4eea465e4f3b3",
-  "kernelSourceCommit": "568bc5e0a3c3c58d59e96edc19d4eea465e4f3b3",
+  "id": "openbot-native-ui-20261020-netdisk-apps",
+  "uiSourceCommit": "9e8eb769830f7f81acb0307f24a087034bdadc8b",
+  "kernelSourceCommit": "9e8eb769830f7f81acb0307f24a087034bdadc8b",
   "installedSourceSha256": "d39e5222dcb665d97a6c65bcb2e4c03d0c7070f16a05852164198ebafe8977b6",
   "files": {
     "src/board-layout.js": "7ecc7bb8eb45e125adc79c94dd2b2a7c57d41b922ca9792b2411983ab6b2d094",
@@ -45,7 +45,7 @@
     "renderer/openbot-produce-characters.js": "7e77afe54d30540b6ff272f6adb5e716ad9d911e06aa93709af85069107d6a96",
     "renderer/openbot-quiet-ui.css": "4699d73a52503bd2fe866ce7968e7ef2fb58d51087cf261015f044963f4c52e0",
     "renderer/openbot-settings.css": "65eb1fd61f2cf31091e00231f3f5fcdd3d31d3adf9a93e442d29fe6d583516ce",
-    "renderer/openbot-app-catalog.js": "e6b252b98b84470cf775d1ad29532ac2c5f58de0f18a9c6dab15a6333a2916e5",
+    "renderer/openbot-app-catalog.js": "0fc3203d2c069df3ec16e6834724632d64112da4fd1101c9c8e9b7ab581cedb7",
     "renderer/assets/app-logos/telegram.svg": "dbd9670cac0fd64a31e3242c429a2395dc3792691c973f50d5b412d5a29b4c93",
     "renderer/assets/app-logos/weixin.svg": "a7f0c830dbc9f9f035f356edf7c2a2173f7fadb172ef126c8f279e230d64a52d",
     "renderer/assets/app-logos/feishu.png": "a99925e6db13b5a72c64dde7ec4d9b63b8af6d84ec2e5fd2e7c975d00a519c3c",
@@ -85,7 +85,10 @@
     "src/bot-scope.js": "8ae698d65eeb884f536c1f6a0d5a37a2fb47469d40a201600a17cd6058755c91",
     "renderer/openbot-meetings.js": "9c9b70387e6621e700270256b8e46da9b92ca4953dd641c578d6a01a2181c469",
     "renderer/openbot-meetings.css": "6bc59b9841167cd0f89993cd497706e5238147d2a4debebf3b52e22f82e5a752",
-    "renderer/phone-connect.html": "ffc52f0a7acd442debf0b657c57b7f4f08300ed28f5ccdba831fb765c34f3c1d"
+    "renderer/phone-connect.html": "ffc52f0a7acd442debf0b657c57b7f4f08300ed28f5ccdba831fb765c34f3c1d",
+    "renderer/assets/app-logos/aliyundrive.png": "9a1b07dc9e86466013d862fe1c1eb5c593681d0ac6b0d7d851320f99cd3a5b4e",
+    "renderer/assets/app-logos/baidu-netdisk.png": "27dcd63767da8fdf519e8545c21610fde78f5b09e5fc1f0ca5a142e4cd784337",
+    "renderer/assets/app-logos/quark-drive.png": "4bc9ffc4e70fe208d102d3bcff6be85870d4f33694ea005845528b16e015de28"
   },
   "inlineStyles": {
     "file": "renderer/index.html",
