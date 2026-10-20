@@ -1325,6 +1325,7 @@ var settingsBusy = false;
 // 设置弹窗属于打开它的 Bot。保存/测试期间不要把模型改到后来被选中的另一个 Bot。
 var settingsBotId = null;
 var nativeBrowserBotId = null;
+var refreshActiveComputerCapabilities = null;
 var settingsNewProfileId = null;
 var SETTINGS_NEW_PROFILE = '__new__';
 var channelAccessBusy = {};
@@ -3418,7 +3419,7 @@ function syncNativeBrowserChoice(){
   var bot=activeBot(),button=$('#native-browser-toggle'),once=$('#native-browser-once');
   if (!bot || !button) return;
   var selected=nativeBrowserBotId===bot.id;
-  button.disabled=bot.toolsEnabled!==true || !!pendingFor(bot.id);
+  button.disabled=(bot.toolsEnabled!==true && button.getAttribute('data-browser-permission')!=='per-turn') || !!pendingFor(bot.id);
   button.setAttribute('aria-pressed',String(selected));
   button.textContent=selected?tr('本轮：执行器浏览器 ✓','This turn: agent browser ✓'):tr('本轮使用浏览器','Use browser this turn');
   if(once){once.checked=selected;once.disabled=button.disabled;}
@@ -4373,7 +4374,7 @@ function renderConfig(){
     + '<option value="node"'+(b.executionLocation === 'node'?' selected':'')+(">" + tr("自建节点 · 服务器常驻运行", "Your node · runs on a server") + "</option>")
     + ("</select><div class=\"cfg-note\" id=\"cfg-execution-location-note\">" + tr("只影响派单和浏览器屏幕；聊天仍在当前桌面端。选择自建节点前，请先在高级设置里连接执行会话。", "Only affects delegated tasks and browser screens. Chat stays on this desktop. Connect an execution session in Advanced before choosing your node.") + "</div></div>")
     + '<div id="computer-capabilities" class="cfg-note"></div>'
-    + '<label class="tool-switch hidden" id="native-browser-choice" hidden><input type="checkbox" id="native-browser-once"><span class="tool-switch-main"><span class="tool-switch-title">'+tr('下一轮用本机执行器操作浏览器','Use the local agent browser on the next turn')+'</span><span class="tool-switch-note">'+tr('仅当前个人 Bot；逐步授权仍生效。执行器自身的工具权限由其配置管理。','Only this personal Bot. Action approvals still apply. The executor manages permissions for its own tools.')+'</span></span></label>'
+    + '<label class="tool-switch hidden" id="native-browser-choice" hidden><input type="checkbox" id="native-browser-once"><span class="tool-switch-main"><span class="tool-switch-title">'+tr('下一轮用本机执行器操作浏览器','Use the local agent browser on the next turn')+'</span><span class="tool-switch-note" id="native-browser-note">'+tr('仅当前个人 Bot；逐步授权仍生效。执行器自身的工具权限由其配置管理。','Only this personal Bot. Action approvals still apply. The executor manages permissions for its own tools.')+'</span></span></label>'
     + runtimeHealthHtml(b)
     + '<div class="primary-setting"><span class="cfg-note" style="margin:0;flex:1">'+(b.id===state.primaryBotId?tr("当前是主 bot，已置顶。", "This is the Main Bot, pinned to the top."):tr("主 bot 负责组织与派单。", "The Main Bot organizes work and delegates tasks."))+'</span><button class="btn" id="cfg-primary"'+(b.id===state.primaryBotId?' disabled':'')+(">" + tr("设为主 bot", "Set as Main Bot") + "</button></div></div>")
     + ("<div class=\"cfg-section\"><div class=\"cfg-title\">" + tr("人设（系统提示词）", "Persona (system prompt)") + "</div>")
@@ -4499,6 +4500,11 @@ function renderConfig(){
   var composerBrowser = $('#native-browser-toggle');
   composerBrowser.hidden = true;
   composerBrowser.classList.add('hidden');
+  composerBrowser.removeAttribute('data-browser-permission');
+  if (b.workspaceBinding) {
+    $('#cfg-tools-enabled').disabled = true;
+    $('#cfg-tools-note').textContent = tr('已绑定的执行器保留自己的权限设置。浏览器工具支持时，可在输入区为本轮单独选择，并逐步授权。','The bound executor keeps its own permission settings. When browser tools are supported, select them for this turn and approve each action.');
+  }
   var syncBrowserChoice = function(){
     var selected = nativeBrowserBotId === b.id;
     browserOnce.checked = selected;
@@ -4511,16 +4517,31 @@ function renderConfig(){
     var request=++capabilityRequest;
     return bridge.computerCapabilities(b.id).then(function(snapshot){
     if (!capabilityBox.isConnected || activeBot().id !== b.id || request!==capabilityRequest) return;
+    var priorDetails = capabilityBox.querySelector('details');
+    var keepOpen = priorDetails && priorDetails.open;
+    var keepFocus = priorDetails && priorDetails.querySelector('summary') === document.activeElement;
     window.OpenBotComputerCapabilities.render(capabilityBox, snapshot, {tr:tr});
+    var nextDetails = capabilityBox.querySelector('details');
+    if (nextDetails && keepOpen) nextDetails.open = true;
+    if (nextDetails && keepFocus) nextDetails.querySelector('summary').focus({preventScroll:true});
     browserChoice.hidden = !snapshot.nativeBrowserSupported;
     browserChoice.classList.toggle('hidden', !snapshot.nativeBrowserSupported);
-    browserOnce.disabled = b.toolsEnabled !== true || !!pendingFor(b.id);
+    composerBrowser.setAttribute('data-browser-permission', snapshot.permissionMode || 'tools');
+    browserOnce.disabled = (snapshot.permissionMode !== 'per-turn' && b.toolsEnabled !== true) || !!pendingFor(b.id);
     composerBrowser.hidden = !snapshot.nativeBrowserSupported;
     composerBrowser.classList.toggle('hidden', !snapshot.nativeBrowserSupported);
     composerBrowser.disabled = browserOnce.disabled;
+    if (snapshot.permissionMode === 'per-turn') {
+      $('#native-browser-note').textContent = tr('只授权本轮的当前浏览器，保留执行器绑定与权限设置；每步仍需批准。','Authorize this Bot’s browser for one turn. Its executor binding and permissions stay in place; action approvals still apply.');
+      var toolsSummary = $('#inspector-tools .inspector-summary-state');
+      if (toolsSummary) toolsSummary.textContent = tr('逐轮授权','Per-turn approval');
+    }
     syncBrowserChoice();
-  }).catch(function(){ if(capabilityBox.isConnected && request===capabilityRequest)capabilityBox.textContent=tr('电脑操作能力暂不可用，请刷新设置。','Computer capabilities are unavailable. Reopen Settings.'); });
+  }).catch(function(){ if(capabilityBox.isConnected && request===capabilityRequest){capabilityBox.textContent=tr('电脑操作能力暂不可用，请刷新设置。','Computer capabilities are unavailable. Reopen Settings.');composerBrowser.disabled=true;browserOnce.disabled=true;} });
   }
+  refreshActiveComputerCapabilities = function(){
+    if (capabilityBox.isConnected && activeBot() && activeBot().id === b.id) return refreshComputerCapabilities();
+  };
   refreshComputerCapabilities();
   browserOnce.addEventListener('change',function(){ nativeBrowserBotId = this.checked ? b.id : null; toast(this.checked ? tr('下一条消息将使用此执行器的浏览器工具','The next message will use this executor’s browser tools') : tr('已取消本轮浏览器选择','Browser use deselected')); });
   browserOnce.addEventListener('change',syncBrowserChoice);
@@ -7580,7 +7601,17 @@ function init(){
   $('#node-execution-connect').addEventListener('click', connectNodeExecution);
   $('#node-execution-disconnect').addEventListener('click', disconnectNodeExecution);
   if (bridge && typeof bridge.onNodeExecutionStatus === 'function' && !nodeExecutionSub){
-    nodeExecutionSub = bridge.onNodeExecutionStatus(function(status){ renderNodeExecutionStatus(status); });
+    var lastComputerReport = '';
+    nodeExecutionSub = bridge.onNodeExecutionStatus(function(status){
+      renderNodeExecutionStatus(status);
+      var bot = activeBot();
+      if (!bot || bot.executionLocation !== 'node' || !refreshActiveComputerCapabilities) return;
+      var report = JSON.stringify([bot.id, status && status.connected, status && status.epoch,
+        status && status.host && status.host.id, status && status.bots && status.bots.find(function(row){return row.id === bot.id;})]);
+      if (report === lastComputerReport) return;
+      lastComputerReport = report;
+      refreshActiveComputerCapabilities();
+    });
   }
   $('#vault-pick').addEventListener('click', function(){
     if (desktopOnly(tr("选择共享目录", "Choose shared folder"))) return;

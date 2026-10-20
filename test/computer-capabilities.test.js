@@ -5,6 +5,8 @@ const { test } = require('node:test');
 const { BrowserScreenDriver } = require('../src/screen-driver');
 const { describeComputerCapabilities } = require('../src/computer-capabilities');
 const ui = require('../renderer/openbot-computer-capabilities');
+const { planApiDispatch } = require('../src/delegation');
+const { describeAgentDriver } = require('../src/agent-driver');
 const HOST = 'local_73e92d36-27a2-48e2-ad1f-c8d203dab683';
 const NODE = 'node_0033970b-f7d1-4eb0-ae81-f3a7aeec93fa';
 
@@ -22,6 +24,18 @@ function fixture(overrides = {}) {
     screenDriver: driverDescription(), ...overrides };
 }
 function project(overrides) { return describeComputerCapabilities(fixture(overrides)); }
+function remoteFixture() {
+  const bot = { id: 'worker', toolsEnabled: true, desktopEnabled: true, executionLocation: 'node', nodeHostId: NODE };
+  const host = { id: NODE, kind: 'node', available: true, connected: true };
+  const browser = { ...driverDescription(), hostId: NODE, remote: true };
+  const desktop = { id: 'linux-desktop', kind: 'desktop', hostId: NODE, configured: true, available: true,
+    nativeDesktop: true, acceptanceVersion: 'linux-desktop-v1',
+    capabilities: ['capture', 'input', 'preview', 'takeover', 'desktop-open', 'desktop-launch', 'desktop-files'] };
+  const plan = mode => planApiDispatch(bot, { apiKey: 'owned-fixture-key', baseUrl: 'https://owned.invalid/v1', model: 'owned-model' },
+    describeAgentDriver('legacy'), { mode, screenDriverId: mode === 'desktop' ? desktop.id : browser.id });
+  const remoteBot = { id: bot.id, toolsEnabled: true, desktopEnabled: true, screenDrivers: [browser, desktop], plans: [plan('browser'), plan('desktop')] };
+  return { bot, host, remoteBot, screenDrivers: remoteBot.screenDrivers };
+}
 
 test('actual browser driver enables DOM, with screenshot understanding honestly unknown', () => {
   const value = project();
@@ -114,17 +128,16 @@ test('remote selection cannot borrow a local host or driver', () => {
   assert.equal(local.target.verified, false);
   assert.equal(local.browserDom.state, 'unknown');
   const remoteHost = { id: NODE, kind: 'node', available: true, connected: true };
-  assert.equal(project({ bot, host: remoteHost }).browserDom.code, 'SCREEN_DRIVER_UNVERIFIED');
+  assert.equal(project({ bot, host: remoteHost }).browserDom.code, 'REMOTE_BOT_UNVERIFIED');
 });
-test('remote capabilities need exact selected identity and a current handshake', () => {
-  const bot = { id: 'worker', toolsEnabled: true, executionLocation: 'node', nodeHostId: NODE };
-  const host = { id: NODE, kind: 'node', available: true, connected: true };
-  const screenDriver = { ...driverDescription(), hostId: NODE, remote: true };
-  assert.equal(project({ bot, host, screenDriver }).browserDom.state, 'ready');
+test('remote capabilities need exact selected identity, this Bot’s report and a current handshake', () => {
+  const input = remoteFixture();
+  assert.equal(project(input).browserDom.state, 'ready');
   for (const change of [{ connected: false }, { available: false }, { id: HOST }]) {
-    assert.equal(project({ bot, host: { ...host, ...change }, screenDriver }).browserDom.state, 'unknown');
+    assert.equal(project({ ...input, host: { ...input.host, ...change } }).browserDom.state, 'unknown');
   }
-  assert.equal(project({ bot: { ...bot, nodeHostId: '' }, host, screenDriver }).browserDom.state, 'unknown');
+  assert.equal(project({ ...input, bot: { ...input.bot, nodeHostId: '' } }).browserDom.state, 'unknown');
+  assert.equal(project({ ...input, remoteBot: null }).browserDom.state, 'unknown');
 });
 test('remote native CLI bridge stays unsupported even with a verified remote browser', () => {
   const value = project({ bot: { id: 'cli', toolsEnabled: true, executionLocation: 'node', nodeHostId: NODE, agent: { id: 'codex' } },
@@ -133,7 +146,7 @@ test('remote native CLI bridge stays unsupported even with a verified remote bro
   assert.equal(value.browserDom.code, 'REMOTE_AGENT_BRIDGE_UNSUPPORTED');
   assert.equal(value.nativeBrowserSupported, false);
 });
-test('unmerged native desktop and remote takeover are not promoted by a descriptor', () => {
+test('a local Mac never borrows native desktop or takeover capability from arbitrary flags', () => {
   const input = fixture(); input.host.nativeDesktop = true; input.host.remoteDesktop = true;
   input.screenDriver.nativeDesktop = true; input.screenDriver.remoteDesktop = true;
   input.screenDriver.capabilities.push('native-desktop', 'remote-desktop');
@@ -187,4 +200,99 @@ test('empty projection produces explanatory unknown states without controls', ()
   assert.equal(ui.render(null, {}), null);
   ui.render(container, null);
   assert(flatten(container).some(el => el.textContent.includes('Capability information is not available')));
+});
+
+test('supported existing workspace bindings expose per-turn browser use without changing their tools flag', () => {
+  const bot = { id: 'bound', toolsEnabled: false, executionLocation: 'local', agentWorkspaceNeedsSetup: false,
+    agent: { id: 'codex', transport: 'cli' }, workspaceBinding: { workspaceId: 'aw_owned', botId: 'workspace_worker', agentInstanceId: 'agent_' + 'a'.repeat(24) } };
+  const before = structuredClone(bot);
+  const result = project({ bot, cliBridgeSupported: true, workspaceBrowserSupported: true });
+  assert.equal(result.nativeBrowserSupported, true); assert.equal(result.permissionMode, 'per-turn');
+  assert.equal(result.browserDom.state, 'ready'); assert.equal(result.requestRequired, true); assert.deepEqual(bot, before);
+  assert.equal(project({ bot, cliBridgeSupported: true }).nativeBrowserSupported, false);
+  for (const change of [{ toolsEnabled: true }, { workspaceBinding: {} }, { agentWorkspaceNeedsSetup: true }, { agent: { id: 'kimi', transport: 'cli' } }, { agent: { id: 'codex', transport: 'acp' } }]) {
+    const value = project({ bot: { ...bot, ...change }, cliBridgeSupported: true, workspaceBrowserSupported: true });
+    assert.equal(value.nativeBrowserSupported, false); assert.equal(value.browserDom.state, 'unsupported');
+  }
+  const ordinary = project({ bot: { id: 'ordinary', toolsEnabled: false, agent: { id: 'codex' } }, cliBridgeSupported: true });
+  assert.equal(ordinary.permissionMode, 'tools'); assert.equal(ordinary.browserDom.state, 'disabled');
+});
+
+test('Linux desktop and remote takeover reflect this Bot’s cached accepted driver and matching plan', () => {
+  const input = remoteFixture(), value = project(input);
+  assert.equal(value.nativeDesktop.state, 'ready'); assert.equal(value.remoteDesktop.state, 'ready');
+  assert.match(value.nativeDesktop.reasonZh, /节点上次报告.*执行前仍会复核/);
+  assert.match(value.remoteDesktop.reasonZh, /节点上次报告.*操作前仍会复核/);
+  assert.equal(value.target.kind, 'node');
+  assert.equal(value.nativeBrowserSupported, false, 'Remote API desktop is not a local CLI bridge');
+  const localFlagOff = project({ ...input, bot: { ...input.bot, toolsEnabled: false, desktopEnabled: false } });
+  assert.equal(localFlagOff.nativeDesktop.state, 'ready', 'Use the actual node Bot permission rather than a local mirror flag');
+  assert.equal(localFlagOff.browserDom.state, 'ready');
+});
+
+test('aggregate host drivers and another Bot’s available desktop cannot become this Bot’s capability', () => {
+  const input = remoteFixture();
+  const aggregateOnly = project({ ...input, host: { ...input.host, screenDrivers: input.screenDrivers, nativeDesktop: true }, screenDrivers: undefined });
+  assert.equal(aggregateOnly.nativeDesktop.state, 'unknown'); assert.equal(aggregateOnly.browserDom.state, 'unknown');
+  assert.equal(project({ ...input, remoteBot: { ...input.remoteBot, id: 'another_bot' } }).nativeDesktop.state, 'unknown');
+  assert.equal(project({ ...input, screenDrivers: input.screenDrivers.map(driver => ({ ...driver, hostId: HOST })) }).nativeDesktop.state, 'unknown');
+  assert.equal(project({ ...input, host: { ...input.host, connected: false } }).nativeDesktop.state, 'unknown');
+  assert.equal(project({ ...input, screenDrivers: [...input.screenDrivers, input.screenDrivers[1]] }).nativeDesktop.state, 'unknown');
+});
+
+test('desktop configuration, acceptance, availability and permission remain distinct honest states', () => {
+  const original = remoteFixture();
+  function withDesktop(change) {
+    return project({ ...original, screenDrivers: original.screenDrivers.map(driver => driver.kind === 'desktop' ? { ...driver, ...change } : driver) });
+  }
+  assert.equal(withDesktop({ configured: false }).nativeDesktop.state, 'unsupported');
+  assert.equal(withDesktop({ configured: undefined }).nativeDesktop.state, 'unknown');
+  assert.equal(withDesktop({ acceptanceVersion: undefined }).nativeDesktop.state, 'unknown');
+  assert.equal(withDesktop({ acceptanceVersion: null }).nativeDesktop.state, 'unsupported');
+  assert.equal(withDesktop({ acceptanceVersion: 'future-unverified' }).nativeDesktop.state, 'unsupported');
+  assert.equal(withDesktop({ available: false }).nativeDesktop.state, 'unknown');
+  assert.equal(withDesktop({ available: undefined }).nativeDesktop.state, 'unknown');
+  assert.equal(withDesktop({ capabilities: undefined }).nativeDesktop.state, 'unknown');
+  assert.equal(withDesktop({ nativeDesktop: false }).nativeDesktop.state, 'unknown');
+  for (const desktopEnabled of [undefined, false]) {
+    const value = project({ ...original, remoteBot: { ...original.remoteBot, desktopEnabled } });
+    assert.equal(value.nativeDesktop.state, desktopEnabled === false ? 'disabled' : 'unknown');
+    assert.equal(value.remoteDesktop.state, value.nativeDesktop.state);
+  }
+});
+
+test('a desktop plan must match the current Bot, driver and API descriptor rather than a ready-looking summary', () => {
+  const input = remoteFixture(), desktopPlan = input.remoteBot.plans[1];
+  for (const plans of [[], [{ ...desktopPlan, screenDriverId: 'chromium-browser' }],
+    [{ ...desktopPlan, apiExecution: { ...desktopPlan.apiExecution, botId: 'another_bot' } }],
+    [{ ...desktopPlan, agentId: 'codex' }], [{ ...desktopPlan, apiExecution: { ...desktopPlan.apiExecution, fingerprint: 'broken' } }]]) {
+    const value = project({ ...input, remoteBot: { ...input.remoteBot, available: true, plans } });
+    assert.equal(value.nativeDesktop.state, 'unknown'); assert.equal(value.remoteDesktop.state, 'unknown');
+  }
+});
+
+test('desktop screenshot/input support and human preview/takeover support are evaluated separately', () => {
+  const input = remoteFixture();
+  function value(caps) { return project({ ...input, screenDrivers: input.screenDrivers.map(driver => driver.kind === 'desktop' ? { ...driver, capabilities: caps } : driver) }); }
+  assert.equal(value(['capture', 'input']).nativeDesktop.state, 'ready');
+  assert.equal(value(['capture', 'input']).remoteDesktop.state, 'unsupported');
+  assert.equal(value(['preview', 'takeover']).nativeDesktop.state, 'unsupported');
+  assert.equal(value(['capture', 'input', 'preview', 'takeover']).remoteDesktop.state, 'ready');
+});
+
+test('remote browser support requires node tools and a matching browser plan, without borrowing the local driver', () => {
+  const input = remoteFixture();
+  assert.equal(project({ ...input, remoteBot: { ...input.remoteBot, toolsEnabled: false } }).browserDom.state, 'disabled');
+  assert.equal(project({ ...input, remoteBot: { ...input.remoteBot, toolsEnabled: undefined } }).browserDom.state, 'unknown');
+  assert.equal(project({ ...input, remoteBot: { ...input.remoteBot, plans: [input.remoteBot.plans[1]] } }).browserDom.state, 'unknown');
+  assert.equal(project({ ...input, screenDrivers: [], screenDriver: driverDescription() }).browserDom.state, 'unknown');
+});
+
+test('the complete remote report remains a pure cached projection and cannot probe or change permissions', () => {
+  const input = remoteFixture(), before = JSON.stringify(input);
+  input.host.probe = () => { throw new Error('Must not probe a node'); };
+  input.screenDrivers.forEach(driver => { driver.probe = input.host.probe; Object.freeze(driver.capabilities); Object.freeze(driver); });
+  Object.freeze(input.remoteBot); Object.freeze(input.host); Object.freeze(input.bot); Object.freeze(input.screenDrivers); Object.freeze(input);
+  const value = describeComputerCapabilities(input);
+  assert.equal(value.nativeDesktop.state, 'ready'); assert.equal(JSON.stringify(input), before);
 });

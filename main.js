@@ -19,7 +19,8 @@ const { BrowserScreenDriver } = require('./src/screen-driver');
 const { LocalExecutionHost } = require('./src/execution-hosts');
 const agents = require('./src/agents');
 const { AgentWorkspaceService } = require('./src/agent-workspace-service');
-const { hasWorkspaceBinding, protectWorkspaceBindings, assertWorkspaceDispatch, sessionBotId } = require('./src/agent-workspace-binding');
+const { hasWorkspaceBinding, protectWorkspaceBindings, assertWorkspaceDispatch, sessionBotId,
+  createWorkspaceBrowserAuthority, assertWorkspaceBrowserAuthority } = require('./src/agent-workspace-binding');
 const tasksLib = require('./src/tasks');
 const { taskInstanceDirectory } = require('./src/task-instance');
 const llm = require('./src/llm');
@@ -587,6 +588,10 @@ function cancelInvalidToolRuns(previousPrimary) {
   }
   for (const [id, run] of toolRuns) {
     const bot = currentState.bots.find(b => b.id === id);
+    if (run.nativeBrowser && typeof run.assertBrowserLive === 'function') {
+      try { run.assertBrowserLive(); } catch (_) { streams.get(run.id)?.abort(); }
+      continue;
+    }
     if (!bot || (run.selfOnly && (bot.toolsEnabled !== true || bot.agent && bot.agent.id && !run.nativeBrowser)) ||
         (!run.selfOnly && id === previousPrimary && id !== currentState.primaryBotId)) {
       const controller = streams.get(run.id);
@@ -984,6 +989,7 @@ function browserToolOptions({ run, signal, actionTask, observations, touched, gu
   };
   browserFileFactories.set(run.id, filesFor);
   const baseDeps = desktopTools.depsFor(run.botId, observations, touched, { selfOnly, beforeScreen: assertScope,
+    ...(typeof run.authorizeBrowser === 'function' ? { authorizeBrowser: run.authorizeBrowser } : {}),
     onResourceWaiting: (id, waiting) => {
       if (signal?.aborted) return;
       onEvent?.({ type: waiting ? 'paused' : 'resumed', name: 'screen_resource', screenBotId: id,
@@ -1372,24 +1378,29 @@ async function runAgentChat(event, streamId, r, turn) {
 
 function nativeBrowserBridgeSupported(bot) {
   const spec = agents.getSpec(bot?.agent?.id);
-  return !!(spec && !bot.workspaceBinding && bot.executionLocation !== 'node' &&
+  return !!(spec && bot.agentWorkspaceNeedsSetup !== true && bot.executionLocation !== 'node' &&
+    (bot.workspaceBinding == null || hasWorkspaceBinding(bot) && bot.agent.transport === 'cli' && bot.toolsEnabled === false) &&
     (bot.agent.transport === 'acp' ? spec.acp : ['codex', 'claude'].includes(spec.id)));
 }
 
 function runNativeBrowserChat(event, streamId, req, bot, turn) {
   if (!nativeBrowserBridgeSupported(bot)) throw Object.assign(new Error('当前执行器尚未接通浏览器工具桥；请使用已支持的个人 Bot'), { code: 'MCP_UNSUPPORTED' });
-  if (bot.toolsEnabled !== true) throw Object.assign(new Error('请先为当前 Bot 开启工具权限'), { code: 'BROWSER_TOOLS_DISABLED' });
+  const workspaceBound = hasWorkspaceBinding(bot);
+  if (!workspaceBound && bot.toolsEnabled !== true) throw Object.assign(new Error('请先为当前 Bot 开启工具权限'), { code: 'BROWSER_TOOLS_DISABLED' });
   executionHost.requireCapability('native-agent', executionTarget(req));
   assertScreenTarget(bot.id, req);
   const spec = agents.getSpec(bot.agent.id), host = executionHost.describe(), screenDriverId = screens.describe().id;
   if (toolRuns.has(bot.id) || screenClaims.has(bot.id)) throw new Error('这个 Bot 的上一轮屏幕操作尚未结束');
-  const expected = JSON.stringify([bot.agent, bot.permissionRevision, bot.toolsEnabled, bot.executionLocation, bot.settingsRevision]);
+  const signature = live => JSON.stringify([live.agent, live.permissionRevision, live.toolsEnabled, live.executionLocation,
+    live.settingsRevision, live.workspaceBinding, live.agentWorkspaceProfile, live.agentWorkspaceNeedsSetup,
+    workspaceBound ? currentState.agentWorkspaceRevision : null]);
+  const expected = signature(bot);
   const controller = turn ? turn.controller : new AbortController();
   controller.botId = bot.id; controller.isCurrent = turn?.isCurrent;
   const guard = () => {
     assertDesktopTurn(controller);
     const live = botById(bot.id);
-    if (!live || !nativeBrowserBridgeSupported(live) || JSON.stringify([live.agent, live.permissionRevision, live.toolsEnabled, live.executionLocation, live.settingsRevision]) !== expected) {
+    if (!live || !nativeBrowserBridgeSupported(live) || signature(live) !== expected) {
       throw Object.assign(new Error('Bot 的执行器、权限或执行位置已变化，本轮停止'), { code: 'EXECUTION_TARGET_CHANGED' });
     }
     executionHost.requireCapability('browser-screen', { hostId: host.id, screenDriverId });
@@ -1397,12 +1408,20 @@ function runNativeBrowserChat(event, streamId, req, bot, turn) {
   const source = (bot.messages || []).slice().reverse().find(m => m.role === 'user' && m.id === req.sourceMessageId);
   if (!source) throw Object.assign(new Error('浏览器任务需要当前已保存的用户消息'), { code: 'TASK_SOURCE_REQUIRED' });
   guard();
+  const workspaceBrowserAuthority = workspaceBound ? createWorkspaceBrowserAuthority({ bot,
+    hostId: host.id, screenDriverId, signal: controller.signal, guard }) : undefined;
   const actionTask = actionLedger.open({ botId: bot.id, sourceMessageId: source.id, runId: streamId,
     contract: contractForMessage({ botId: bot.id, message: source }), hostId: host.id, screenDriverId });
   const run = { id: streamId, taskId: actionTask.id, actionTaskId: actionTask.id, sourceMessageId: source.id,
     botId: bot.id, hostId: host.id, screenDriverId, selfOnly: true, nativeBrowser: true, engine: spec.id + ':' + bot.agent.transport };
   try { toolHistory.begin({ ...run, model: bot.agent.model }); }
   catch (error) { actionLedger.finish(actionTask.id, { status: 'interrupted' }); throw error; }
+  run.assertBrowserLive = guard;
+  if (workspaceBrowserAuthority) run.authorizeBrowser = id => {
+    if (id !== bot.id) throw Object.assign(new Error('本轮浏览器授权只属于当前 Bot'), { code: 'SCOPE_DENIED' });
+    assertWorkspaceBrowserAuthority(botById(id), workspaceBrowserAuthority, { hostId: host.id, screenDriverId });
+    return true;
+  };
   streams.set(streamId, controller); toolRuns.set(bot.id, run); screenClaims.set(bot.id, streamId);
   const observations = new Map(), touched = new Set([bot.id]);
   const onEvent = event => {
@@ -1426,6 +1445,7 @@ function runNativeBrowserChat(event, streamId, req, bot, turn) {
       const out = await executionHost.runNativeTask({ sessionKey: 'browser:' + bot.id, botId: bot.id, spec,
         transport: bot.agent.transport === 'acp' ? 'acp' : 'cli', model: bot.agent.model,
         mcpServers: bridge.mcpServers, cwd: store.ensureSpace(bot.id), signal: controller.signal, beforeExecute: guard,
+        ...(workspaceBrowserAuthority ? { workspaceBrowserAuthority, hostId: host.id, screenDriverId } : {}),
         timeoutMs: 180000, onPermission: (params, operation) => requestAgentPermission(params, run, operation?.signal || controller.signal),
         prompt: agents.composePrompt([{ role: 'system', content:
           '本轮明确使用 OpenBot 浏览器工具。工具仅属于当前个人 Bot 的同一浏览器。网页优先读取 browser_snapshot；画布可用截图。' +
@@ -2130,10 +2150,15 @@ function registerIpc() {
   handle('computer:capabilities', (_event, botId) => {
     const bot = botById(botId);
     if (!bot) throw new Error('找不到这个机器人');
-    const remote = isNodeBot(botId) ? remoteExecution?.status() : null;
-    const host = isNodeBot(botId) ? { ...(remote?.host || {}), connected: remote?.connected === true, kind: 'node', available: remote?.connected === true } : executionHost.describe();
+    const node = isNodeBot(botId), remote = node ? remoteExecution?.status() : null;
+    const remoteBot = remote?.bots?.find(value => value.id === bot.id);
+    const host = node ? { ...(remote?.host || {}), connected: remote?.connected === true, kind: 'node',
+      available: remote?.connected === true && remote?.host?.available !== false } : executionHost.describe();
+    const drivers = node ? remoteBot?.screenDrivers || [] : host.screenDrivers;
     return require('./src/computer-capabilities').describeComputerCapabilities({ bot, host,
-      screenDriver: isNodeBot(botId) ? null : screens.describe(), cliBridgeSupported: nativeBrowserBridgeSupported(bot) });
+      screenDriver: node ? drivers.find(driver => driver.kind === 'browser' && driver.hostId === host.id) : screens.describe(),
+      screenDrivers: drivers, remoteBot, cliBridgeSupported: nativeBrowserBridgeSupported(bot),
+      workspaceBrowserSupported: hasWorkspaceBinding(bot) && nativeBrowserBridgeSupported(bot) });
   });
   handle('appearance:get', () => appearance.view());
   handle('appearance:set', (_event, theme) => appearance.set(theme));

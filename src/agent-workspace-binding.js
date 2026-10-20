@@ -2,11 +2,63 @@
 
 const { validBotId } = require('./persistence');
 const fail = (code, message) => Object.assign(new Error(message), { code });
+const browserAuthorities = new WeakMap();
 const revision = state => Number.isSafeInteger(state?.agentWorkspaceRevision) && state.agentWorkspaceRevision >= 0 ? state.agentWorkspaceRevision : 0;
 function hasWorkspaceBinding(bot) {
   const binding = bot?.workspaceBinding;
   return !!binding && typeof binding.workspaceId === 'string' && binding.workspaceId.startsWith('aw_') &&
     validBotId(binding.botId) && typeof binding.agentInstanceId === 'string' && /^agent_[a-f0-9]{24}$/.test(binding.agentInstanceId);
+}
+
+
+// This authority exists only inside the trusted host for one explicitly selected
+// browser run. Renderer serialization cannot preserve its WeakMap identity.
+// It grants no general tool access and never changes the durable binding.
+function browserBindingIdentity(bot) {
+  return JSON.stringify([bot.id, bot.workspaceBinding, bot.agent, bot.agentWorkspaceProfile,
+    bot.agentWorkspaceNeedsSetup, bot.toolsEnabled, bot.executionLocation, bot.nodeHostId,
+    bot.permissionRevision, bot.settingsRevision]);
+}
+function createWorkspaceBrowserAuthority({ bot, hostId, screenDriverId, signal, guard } = {}) {
+  if (!hasWorkspaceBinding(bot) || bot.agentWorkspaceNeedsSetup === true || bot.toolsEnabled !== false ||
+      bot.executionLocation !== 'local' || bot.agent?.transport !== 'cli' ||
+      !['codex', 'claude'].includes(bot.agent.id) ||
+      typeof hostId !== 'string' || !/^local_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(hostId) ||
+      screenDriverId !== 'chromium-browser' || typeof guard !== 'function' ||
+      !signal || typeof signal.aborted !== 'boolean' || typeof signal.addEventListener !== 'function') {
+    throw fail('WORKSPACE_BROWSER_AUTHORITY_REQUIRED', '需要当前已绑定智能体的本轮宿主浏览器授权');
+  }
+  const authority = Object.freeze(Object.create(null));
+  browserAuthorities.set(authority, { botId: bot.id, identity: browserBindingIdentity(bot),
+    hostId, screenDriverId, signal, guard, claimed: false });
+  assertWorkspaceBrowserAuthority(bot, authority);
+  return authority;
+}
+function assertWorkspaceBrowserAuthority(bot, authority, target = {}) {
+  const record = browserAuthorities.get(authority);
+  if (!record || !bot || bot.id !== record.botId || browserBindingIdentity(bot) !== record.identity) {
+    throw fail('WORKSPACE_BROWSER_AUTHORITY_REQUIRED', '本轮浏览器授权与当前智能体绑定不一致');
+  }
+  if (record.signal.aborted) throw fail('ABORTED', '本轮浏览器操作已停止');
+  if ((target.hostId !== undefined && target.hostId !== record.hostId) ||
+      (target.screenDriverId !== undefined && target.screenDriverId !== record.screenDriverId)) {
+    throw fail('EXECUTION_TARGET_CHANGED', '本轮浏览器的执行设备或屏幕后端已变化');
+  }
+  const result = record.guard();
+  if (result && typeof result.then === 'function') {
+    Promise.resolve(result).catch(() => {});
+    throw fail('ASYNC_EXECUTION_GUARD', '本轮浏览器授权检查必须同步完成');
+  }
+  if (result === false) throw fail('HOST_DENIED', '宿主已撤销本轮浏览器操作');
+  if (record.signal.aborted) throw fail('ABORTED', '本轮浏览器操作已停止');
+  return { hostId: record.hostId, screenDriverId: record.screenDriverId };
+}
+function claimWorkspaceBrowserAuthority(bot, authority, target = {}) {
+  const description = assertWorkspaceBrowserAuthority(bot, authority, target);
+  const record = browserAuthorities.get(authority);
+  if (record.claimed) throw fail('WORKSPACE_BROWSER_AUTHORITY_USED', '本轮浏览器授权已经使用，不能重复启动执行器');
+  record.claimed = true;
+  return description;
 }
 
 /** Machine bindings come from the main process, never an ordinary renderer save. */
@@ -50,9 +102,10 @@ function assertWorkspaceDispatch(bot, request = {}) {
   if (bot.executionLocation === 'node' || bot.toolsEnabled === true || !bot.agent?.id || bot.agent.transport !== 'cli') {
     throw fail('AGENT_WORKSPACE_BINDING_CHANGED', '这个 Bot 的本机智能体绑定已变化，请在智能体工作空间核查');
   }
-  if ((request.agentId && request.agentId !== bot.agent.id) || (request.transport && request.transport !== 'cli') || request.mode === 'browser') {
+  if ((request.agentId && request.agentId !== bot.agent.id) || (request.transport && request.transport !== 'cli') || (request.mode === 'browser' && !request.workspaceBrowserAuthority)) {
     throw fail('AGENT_WORKSPACE_EXECUTOR_MISMATCH', '这个 Bot 固定使用 ' + bot.agent.name + '，请在智能体工作空间选择对应 Bot');
   }
+  if (request.workspaceBrowserAuthority !== undefined) assertWorkspaceBrowserAuthority(bot, request.workspaceBrowserAuthority, request);
 }
 
 function sessionBotId(key) {
@@ -62,4 +115,5 @@ function sessionBotId(key) {
   return parts[1] || '';
 }
 
-module.exports = { hasWorkspaceBinding, protectWorkspaceBindings, assertWorkspaceDispatch, sessionBotId };
+module.exports = { hasWorkspaceBinding, protectWorkspaceBindings, assertWorkspaceDispatch, sessionBotId,
+  createWorkspaceBrowserAuthority, assertWorkspaceBrowserAuthority, claimWorkspaceBrowserAuthority };

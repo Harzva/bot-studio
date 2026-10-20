@@ -156,7 +156,15 @@ class DesktopTools {
         if (result && typeof result.then === 'function') fail('屏幕执行前检查必须同步', 'BAD_EXECUTION_GUARD');
       }
       if (desktop && !effectiveBotPermissions(self.getState(), id).desktop) fail('这个 Bot 尚未获得云桌面权限', 'DESKTOP_PERMISSION_DENIED');
-      if (!effectiveBotPermissions(self.getState(), id).screen) fail('这个 Bot 尚未获得屏幕操作权限，请由主 Bot 显式开启工具权限', 'SCREEN_PERMISSION_DENIED');
+      if (!effectiveBotPermissions(self.getState(), id).screen) {
+        // A workspace CLI keeps its persisted API-tool flag disabled. Only an
+        // owned, explicit browser turn may supply this live authorization;
+        // neither tool arguments nor an organization instance can grant it.
+        const personal = !ctx || !(ctx.orgSpaceId || ctx.workspaceId || ctx.instanceId);
+        const turnBrowser = !desktop && options.selfOnly === true && id === runnerId && personal &&
+          typeof options.authorizeBrowser === 'function' && options.authorizeBrowser(id, ctx) === true;
+        if (!turnBrowser) fail('这个 Bot 尚未获得屏幕操作权限，请由主 Bot 显式开启工具权限', 'SCREEN_PERMISSION_DENIED');
+      }
     };
     const screenOptions = (id, ctx, input = false) => {
       beforeScreen(id, ctx);

@@ -41,7 +41,9 @@
       [tr('远程观看与接管', 'Remote viewing and takeover'), stateName(value.remoteDesktop && value.remoteDesktop.state) + ' — ' + note(value.remoteDesktop)]
     ];
     entries.forEach(function (entry) { add('dt', list, entry[0]); add('dd', list, entry[1]); });
-    add('p', details, value.requestRequired
+    add('p', details, value.permissionMode === 'per-turn'
+      ? tr('在输入区为本轮选择浏览器，再逐步批准动作。保留已绑定执行器的登录环境与权限设置。此信息本身不会授权。', 'Choose browser use for this turn, then approve each action. The bound executor keeps its login environment and permission settings. Viewing these details grants no access.')
+      : value.requestRequired
       ? tr('开始对话前，在输入框旁为本轮选择使用浏览器；仍需已有工具权限。此信息不会更改权限。', 'Choose browser use beside the message box for this run. Existing tool permissions still apply. Viewing these details does not change permissions.')
       : tr('工具开关与每步授权继续生效。此信息不会更改权限。', 'The tool setting and action approvals still apply. Viewing these details does not change permissions.'), 'cfg-note');
     return { overview: overview, details: details };
