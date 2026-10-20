@@ -225,14 +225,14 @@
   }
 
   .send-btn.stop {
-    background: var(--danger);
-    border-color: var(--danger);
+    background: #b0443c;
+    border-color: #b0443c;
     color: #fff;
   }
 
   .send-btn.stop:hover {
-    background: #f58d86;
-    border-color: #f58d86;
+    background: #bd4e45;
+    border-color: #bd4e45;
     color: #fff;
   }
 
