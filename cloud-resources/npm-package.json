@@ -90,7 +90,8 @@
     "test:meetings": "node --test test/meeting-service.test.js test/main-meetings.test.js",
     "test:meetings-e2e": "node test/meetings.e2e.js",
     "test:meeting-schedules": "node --test test/meeting-schedule-service.test.js test/meeting-schedule-executor.test.js test/main-meeting-schedules.test.js",
-    "test:meeting-schedules-ui": "node test/meeting-schedules.e2e.js"
+    "test:meeting-schedules-ui": "node test/meeting-schedules.e2e.js",
+    "test:hidden-bots-ui": "node test/hidden-bots.e2e.js"
   },
   "devDependencies": {
     "@electron/packager": "^20.3.0",
