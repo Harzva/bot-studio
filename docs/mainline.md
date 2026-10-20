@@ -1,5 +1,11 @@
 # 原生 UI 与内核统一主线
 
+最新源码收尾入口仍为 **`work/native-avatar-polish / codex/avatar-polish-native`**（0.10.14 候选，2026-10-20），完整继承下述0.10.13。产品 `a7131bca`、原生回归 `49a49dab`、基线 `779983cd`：修复切换 Bot 草稿串台，保留选区／滚动，隔离空间与矩阵输入，防止延迟更正恢复覆盖新文字。只改个人输入接线与新增控制器，不改 CSS 或权限；草稿仅当前窗口会话保留。
+
+最终 source `cdb841f738e4b9a8aad6f6d29a06bd0f1b4a7d6e53934aa6bfb11a3e9edb1716` /248 与实际 runtime 一致；原92保护资源和inline保持，新增控制器形成UI93/1inline、guard40。完整npm核心986及附加组通过（浏览器75pass/1既有skip）；控制器20、实际原生11项和8图独立复核通过。额外旧布局测试在过时 wink 头像选择器超时，未算完整通过，证据与原断言保留。仅源码预览，两个已装App保持，未打包/安装或发布；并行完整Linux桌面候选仍独立。详见[草稿说明](chat-drafts.md)、[回执](chat-drafts-verification.json)和[开发日志](WORKLOG.md)。
+
+## 上一聊天可见性源码检查点
+
 最新 UI 收尾修订入口为 **`work/native-avatar-polish / codex/avatar-polish-native`**（0.10.13 候选，2026-10-20），从下述配色交付 `caffa542` 完整继承。产品 `7a11ed16db4c65d94fd15f1f39c6ea1953b8f788` 只修复聊天“回到最新”的隐藏样式优先级；原32角色与产品运行JavaScript保持。最终 source `7b24b58ee0437539321b427dcb83c28abfd25c6349ea25dce71f6dc3ade6f408` /247，UI92/1inline、guard39与实际原生8项通过，独立深浅/980/阅读/头像焦点复核接受。旧完整历史 E2E 的 SSE 夹具与现有缓冲 API 路径失配，15项后超时，原件及推断边界已留档，不宣称全套通过。仅源码修订，未构建或替换App；并行完整Linux桌面候选仍独立。详见[安静界面](quiet-ui.md)及[回执](chat-visibility-verification.json)。
 
 ## 上一深色配色源码检查点

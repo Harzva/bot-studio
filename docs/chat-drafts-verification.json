@@ -1,0 +1,277 @@
+{
+  "schema": 1,
+  "date": "2026-10-20",
+  "version": "0.10.14",
+  "status": "Reviewed source candidate; not packaged or installed",
+  "baseCommit": "d1b830a11442b7f039d3ddb925c894c74454ce82",
+  "branch": "codex/avatar-polish-native",
+  "reviewedProductCommit": "a7131bca29725a3a2b4d3fc3906b0ca259b2e5d3",
+  "nativeRegressionCommit": "49a49dab71529e130c88f8998030f260a7004e3d",
+  "baselineCommit": "779983cd5eb89c728d07b2ab629f2269233fc482",
+  "source": {
+    "sha256": "cdb841f738e4b9a8aad6f6d29a06bd0f1b4a7d6e53934aa6bfb11a3e9edb1716",
+    "files": 248,
+    "runtimeMatches": true,
+    "packaged": false,
+    "installed": false
+  },
+  "ui": {
+    "ok": true,
+    "schema": 1,
+    "id": "openbot-native-ui-20261020-chat-drafts",
+    "uiSourceCommit": "49a49dab71529e130c88f8998030f260a7004e3d",
+    "kernelSourceCommit": "a4526818341a9887c56dc89832a171f1df448008",
+    "installedSourceSha256": "27af15aeba586f3b11a80fdf5c281c65ddf0bdb046ad35bf5c5e1dce067e15e4",
+    "protectedFiles": 93,
+    "inlineStyleBlocks": 1,
+    "protectedSha256": "ec7fad44482d08957a12b3b3fe3dba842da863036b4657e0de8d35009013b76a"
+  },
+  "baselineComparison": {
+    "originalCount": 92,
+    "changed": [],
+    "added": [
+      "renderer/openbot-composer-drafts.js"
+    ],
+    "inlineUnchanged": true
+  },
+  "changes": {
+    "runtime": [
+      "renderer/index.html",
+      "renderer/openbot-composer-drafts.js"
+    ],
+    "cssChanged": false,
+    "sessionOnly": true,
+    "unsentPersonalDraftSerialized": false,
+    "personalKey": "Bot ID in personal-chat scope",
+    "spaceAndBoardComposers": "Existing implementations and independent ownership retained",
+    "permissionsOrTaskProtocolChanged": false
+  },
+  "checks": {
+    "controller": {
+      "command": "node --test test/chat-drafts.test.js",
+      "pass": 20,
+      "fail": 0
+    },
+    "steeringRenderer": {
+      "pass": 15,
+      "fail": 0,
+      "note": "Includes existing assertions; new controller and lease are loaded by fixture. Overlaps personal-runtime tests."
+    },
+    "fullNpm": {
+      "command": "npm test",
+      "exitCode": 0,
+      "sourceBeforeBaseline": "8ebd38e727792650e86ed015ef6d3f4e2faa16db2d04d2afa455108bbd0e86be",
+      "core": {
+        "pass": 986,
+        "fail": 0
+      },
+      "additionalGroups": [
+        {
+          "suite": "additional",
+          "pass": 46,
+          "skip": 0
+        },
+        {
+          "suite": "org-memory",
+          "pass": 48,
+          "skip": 0
+        },
+        {
+          "suite": "org-workspaces",
+          "pass": 48,
+          "skip": 0
+        },
+        {
+          "suite": "org-chart",
+          "pass": 8,
+          "skip": 0
+        },
+        {
+          "suite": "bot-scope",
+          "pass": 23,
+          "skip": 0
+        },
+        {
+          "suite": "bot-dashboards",
+          "pass": 55,
+          "skip": 0
+        },
+        {
+          "suite": "meetings",
+          "pass": 28,
+          "skip": 0
+        },
+        {
+          "suite": "meeting-schedules",
+          "pass": 44,
+          "skip": 0
+        },
+        {
+          "suite": "hidden-bots",
+          "pass": 4,
+          "skip": 0
+        },
+        {
+          "suite": "personal-runtime",
+          "pass": 131,
+          "skip": 0
+        },
+        {
+          "suite": "workspace-profiles",
+          "pass": 26,
+          "skip": 0
+        },
+        {
+          "suite": "agent-settings",
+          "pass": 139,
+          "skip": 0
+        },
+        {
+          "suite": "browser",
+          "pass": 75,
+          "skip": 1
+        }
+      ],
+      "overlap": "Groups overlap and must not be summed; full npm ran before baseline metadata update, with the same runtime implementation."
+    },
+    "uiGuard": {
+      "pass": 40,
+      "fail": 0
+    },
+    "native": {
+      "command": "npm run test:chat-drafts",
+      "pass": 11,
+      "checks": [
+        "Two Bots retain independent text, selection direction, caret, textarea scroll and multiline height",
+        "Personal Space view and settings preserve the current draft",
+        "Brain mode uses Main Bot personal draft and ordinary mode restores separate partner draft",
+        "Actual two Space private composers remain isolated from each other and personal draft through snapshots and mounting",
+        "Matrix retains its independent draft without borrowing personal text",
+        "Controlled composition switch retains final Chinese input in source Bot and blocks sending to wrong Bot",
+        "Real buffered loopback task sends only source draft and late completion preserves both next drafts",
+        "Controlled delayed correction rejection recovers source Bot draft and never writes into current partner draft",
+        "Stop preserves both drafts and the cancelled request cannot publish a result",
+        "Actual synthetic Bot deletion and controlled same-ID snapshot restore do not revive its removed draft",
+        "Light/dark and 980px retain draft and approved layout"
+      ],
+      "sourceSha256": "cdb841f738e4b9a8aad6f6d29a06bd0f1b4a7d6e53934aa6bfb11a3e9edb1716",
+      "harnessSha256": "f1ae97b58e6c20da98c4a15508aaa541fab096927e625f567d0d6a03fe22e6c7",
+      "modelRequests": [
+        {
+          "url": "/v1/chat/completions",
+          "model": "owned-draft-model",
+          "stream": false
+        },
+        {
+          "url": "/v1/chat/completions",
+          "model": "owned-draft-model",
+          "stream": false
+        }
+      ],
+      "rendererErrors": [],
+      "externalRequests": [],
+      "exit": {
+        "code": 0,
+        "signal": null
+      },
+      "ownedProfileRemoved": true,
+      "controlledPaths": [
+        "DOM composition events; physical OS IME not asserted",
+        "Delayed failure from owned llm:steer IPC handler",
+        "Same-ID re-add through owned saveState and explicit native snapshot"
+      ],
+      "cancelledResponse": {
+        "attempted": true,
+        "connectionClosed": true
+      },
+      "multilineBottom": {
+        "top": 624,
+        "height": 180,
+        "total": 804
+      },
+      "unsentStringsAbsentFromSerializedBotsAndApiBodies": true,
+      "originalBotIdentityAndConfigurationPreserved": true
+    },
+    "visual": {
+      "accepted": true,
+      "reviewer": "cxluna; parent inspected final bottom capture",
+      "screenshots": 8,
+      "postBaselineByteIdenticalToAccepted": {
+        "native-alpha-complete.png": true,
+        "native-alpha-draft-bottom.png": true,
+        "native-alpha-draft.png": false,
+        "native-alpha-recovered-correction.png": true,
+        "native-beta-draft.png": true,
+        "native-dark-beta-980.png": true,
+        "native-light-beta.png": false,
+        "native-space-draft.png": false
+      },
+      "remainingThreeReReviewed": true,
+      "note": "At scrollTop90 a continuation row is partially visible by design. At actual bottom, Line27 is fully visible; no CSS change needed."
+    }
+  },
+  "failedAttempts": [
+    {
+      "evidence": "before-reproduction.json",
+      "result": "Baseline source reproduced Alpha/Beta overwriting each other’s unsent draft."
+    },
+    {
+      "evidence": "review-first-selection-failure.json",
+      "result": "First revision preserved text but Chromium default pointer behavior reset selection; fixed with guarded post-layout repair."
+    },
+    {
+      "evidence": "review-scope-selection-failure.json",
+      "result": "Space-mode menu sequence reset selection while text/height/scroll survived; fixed external-focus capture and keyboard refocus."
+    },
+    {
+      "evidence": "chat-layout.log",
+      "command": "npm run test:chat-layout",
+      "exitCode": 1,
+      "result": "Unchanged old layout harness timed out on #config-panel .avatar-option[data-avatar=\"wink\"]. No full layout pass claimed; original assertions/product styles left unchanged. Its synthetic temp profile is retained by the existing harness.",
+      "independentDiagnosis": {
+        "inheritedFromBase": true,
+        "unchangedFiles": [
+          "test/chat-layout.e2e.js",
+          "renderer/openbot-avatars.js",
+          "renderer/openbot-characters.js",
+          "renderer/openbot-produce-characters.js"
+        ],
+        "currentPicker": "32 pal-* IDs; legacy wink maps only for display to pal-tuantuan",
+        "laterLayoutAndSendChecksReached": false
+      }
+    }
+  ],
+  "limitations": [
+    "Session-only drafts are cleared by window reload or exit; no restart or cross-device persistence.",
+    "Controlled DOM composition does not certify a physical OS IME.",
+    "Injected llm:steer rejection tests renderer recovery; it is not a backend steering integration failure.",
+    "Cancelled loopback connection was already closed; no late response delivery claimed.",
+    "Independent complete Linux desktop candidate remains unmerged.",
+    "Prior history SSE and Board-selector failures remain documented in earlier receipts; not rerun or counted as passing here."
+  ],
+  "installedApps": {
+    "unchanged": true,
+    "asarSha256": {
+      "/Users/mac/Applications/OpenBot.app": "9923194fc7be2ef8a272c6ef6e489d38a99619eff6e6b22c2efe09dc10d31288",
+      "/Applications/OpenBot (openbot.run).app": "05e2acad98c2939e3d66dc5e0563dca3528b19232233370d73e05aa2d2c361b7"
+    }
+  },
+  "evidence": {
+    "directory": "work/native-mainline-evidence/20261020-chat-drafts",
+    "sha256": {
+      "before.json": "f20a26edb8d297a05a8b9b17b288512ecac270296ba2b36e687f211f329a14e0",
+      "before-reproduction.json": "317701debf1defe546d2f141a1c28f950c6bfb57bfa2a1e88d0987deb91e5411",
+      "npm-test.log": "eaac52c5f9435feb82a1408ab5fdb7fff79d37e818f512620a883d40f8ac5de2",
+      "final-native.log": "b13f04e788eec89dc1b4227c3d67ceaa0dff85463d91f180f53ff0935c8b1c41",
+      "final-native/native-probe.json": "b33dd28f1ffd2a638ca5ffa1c0e6b5e5e1c1fa0b48f9555cf15e92e9940604a6",
+      "ui-baseline-test.log": "48dd03cf53ef4cc2bce88e0cf651061624042619d08223a24a624672c5bb0398",
+      "chat-layout.log": "ac954222ea3fa73cdb845a421c050d9999a8377a44fa54da73c9d730866fd667"
+    }
+  },
+  "scope": "No install, build, real model/account use, cloud change, GitHub publish, Android/Hub or right-sidebar redesign.",
+  "parallelDesktopCandidate": {
+    "head": "4aca08af42442becc86c10e74e07680ca7d08ab9",
+    "cleanAtRead": true,
+    "merged": false
+  }
+}

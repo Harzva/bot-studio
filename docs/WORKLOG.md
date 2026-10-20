@@ -1,5 +1,15 @@
 # OpenBot 开发与交接日志
 
+## 2026-10-20 — 聊天草稿归属与焦点收尾（0.10.14 源码预览）
+
+- 从 CURRENT 最新 `native-avatar-polish/codex/avatar-polish-native/d1b830a` 干净主线继续；开工 UI92/1inline 通过。隔离原生复现普通 Bot 切换共用一个输入值：A 草稿进入 B，B 编辑覆盖 A。worker 仅改 index 的草稿／激活／发送／更正窄块、新增 `openbot-composer-drafts.js` 和单元夹具；root 负责版本、原生回归、基线和日志，explorer 独立代码复核，Luna 只读验图。空间／矩阵组件、CSS、右栏结构、Android/Hub/其他 WIP 保留。
+- 修复个人草稿按 Bot 归属，保留光标、选区方向、内部滚动与既有高度；主脑普通／贾维斯私聊共用，空间和矩阵输入独立。发送使用归属凭据，延迟失败仅恢复未再编辑的原草稿；版本与代次阻止删除／同 ID 重建后的旧恢复。中文组合输入等待最终 input 后切换，不把未提交文字发给下一 Bot；无未发送文字落盘或发送给模型。仅当前窗口会话，不提供重启恢复。
+- 早期原生检查两次发现真实 Chromium 选区归零，分别在普通切换及空间菜单往返；未放宽原断言，补可撤销的布局恢复、首次外部焦点捕获与键盘返回规则，尊重新的真实输入指针／按键。最终产品 `a7131bca`，回归增强 `49a49dab`；独立代码复核无阻塞。原失败截图／日志保留。
+- 完整 npm 核心986/986及附加46/48/48/8/23/55/28/44/4/131/26/139组通过，浏览器75pass/1既有skip；控制器20、steering renderer15、UI守卫40分别过，组间交集不相加。新增 `npm run test:chat-drafts` 先单元再实际源 Electron，11项覆盖两 Bot、两空间、模式／资料／设置往返、组合输入、真实回环完成和停止、受控延迟更正失败、真实删除及受控同 ID 恢复、深浅/980。两次最终回归各2次自有缓冲JSON请求，0外部请求/renderer错误，正常exit0/null、自有资料清理；不累加两轮数量。
+- 补跑旧 `test:chat-layout` 在旧头像 `data-avatar="wink"` 选择器超时，后续布局／发送检查未执行，不能算完整通过。独立审计核本测试及三头像实现与起点逐字一致；当前选择器只提供32个 `pal-*` ID，legacy wink 仅映射显示 pal-tuantuan，旧后续 header 断言也过时。原测试、断言与生产样式未修改，合成临时资料按既有夹具保留。早先历史SSE/Board选择器限制仍按旧回执，不抹去失败。
+- 独立视觉接受8张最终图。长输入 scrollTop90 的续行局部裁切是正常内部滚动；补底部图实测624+180=804，Line27完整可见，无需改 CSS。最终基线 `779983cd`，原92保护文件与inline逐字保持，新增控制器形成UI93/1inline，保护 `ec7fad44482d08957a12b3b3fe3dba842da863036b4657e0de8d35009013b76a`。最终 source `cdb841f738e4b9a8aad6f6d29a06bd0f1b4a7d6e53934aa6bfb11a3e9edb1716` /248 与真实runtime相同；5张审阅图逐字相同，另3张再次视觉接受。
+- [用法](chat-drafts.md)、[脱敏回执](chat-drafts-verification.json)及仓库外 `work/native-mainline-evidence/20261020-chat-drafts` 留证。DOM组合事件不代替实体输入法，IPC失败注入不代替后端更正故障联调；取消时连接已关闭，不宣称送达迟到响应。两个安装App ASAR保持，无构建/安装/真实账号模型/生产/在线站或GitHub发布；独立完整Linux桌面基线2cac8994及最新收尾4aca08af未合入。完成后释放本轮文件所有权，下一棒先核 CURRENT 与 HEAD/WIP。
+
 ## 2026-10-20 — 聊天隐藏状态与头像交互收尾（0.10.13 候选修订）
 
 - 核 CURRENT 最新 `native-dark-avatars/caffa542` 干净树、UI92/1inline与source c3f617fb…后建立 `native-avatar-polish/codex/avatar-polish-native`。两个Agent分别只读检查实际截图与行为源码，确认空聊天中“回到最新”可见：旧 `[hidden]` 规则优先级低于后续双ID display规则。Luna仅改 `renderer/openbot-chat-layout.css` 一行，产品 `7a11ed16`；头像选择器已有选中焦点/Escape/焦点返回/草稿逻辑，无实际缺陷，因此保持设计与行为。
