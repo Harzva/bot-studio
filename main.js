@@ -26,6 +26,7 @@ const toolLib = require('./src/tools');
 const agentDriver = require('./src/agent-driver');
 const { createDshHost } = require('./src/dsh-host');
 const { openOrgWorkspaceService } = require('./src/org-workspace-service');
+const { openMeetingService } = require('./src/meeting-service');
 const { BotCallStats } = require('./src/bot-call-stats');
 const { buildBotDashboard } = require('./src/bot-dashboard');
 const { readExistingDashboardOrganization } = require('./src/bot-dashboard-host');
@@ -72,6 +73,7 @@ let desktopRuntimeInfo = null;
 let executionHost = null;
 let dshHost = null;
 let orgWorkspaceServicePromise = null;
+let meetingServicePromise = null;
 let board = null;
 let remoteExecution = null;
 let cloudOnboarding = null;
@@ -357,6 +359,32 @@ function getOrgWorkspaceService() {
     });
   }
   return orgWorkspaceServicePromise;
+}
+
+// Meetings have their own transcript and execution roots. Opening this entry
+// must never create an organization, grant membership or query workspace memory.
+function getMeetingService() {
+  assertExecutionOpen();
+  if (!meetingServicePromise) {
+    const home = path.join(app.getPath('userData'), 'meetings');
+    const executor = createOrgWorkspaceExecutor({
+      rootDir: path.join(home, 'executors'), getBot: botById,
+      getEffectiveConfig: providerId => config.effective(providerId),
+      apiSettings: botApiSettings, assertOpen: assertExecutionOpen
+    });
+    meetingServicePromise = openMeetingService({
+      home,
+      getBots: () => currentState.bots.map(bot => ({ ...bot, unsupportedReason: executor.unsupportedReason(bot) })),
+      runText: options => {
+        // A participant's top-level meeting utterance is a local text/chat
+        // attempt. It is never attributed to a permanent organization space.
+        recordBotCall(options.bot && options.bot.id, 'chat');
+        return trackExecution(executor.runText(options));
+      },
+      onChanged: payload => sendWorkbench('meetings:changed', payload)
+    });
+  }
+  return meetingServicePromise;
 }
 
 function syncChannels(bots) {
@@ -1525,6 +1553,19 @@ function registerIpc() {
     // Stopping remains available during recovery/exit and never opens a store.
     if (!orgWorkspaceServicePromise) return { ok: true };
     return (await orgWorkspaceServicePromise).stop(input);
+  });
+
+  for (const [channel, method] of Object.entries({
+    'meetings:state': 'state', 'meetings:create': 'create', 'meetings:view': 'view',
+    'meetings:send': 'send', 'meetings:finish': 'finish', 'meetings:export': 'export'
+  })) handle(channel, async (_event, input) => {
+    const service = await getMeetingService();
+    assertExecutionOpen();
+    return service[method](input);
+  });
+  handle('meetings:stop', async (_event, input) => {
+    if (!meetingServicePromise) return { ok: true };
+    return (await meetingServicePromise).stop(input);
   });
 
   handle('companion:status', () => desktopCompanion.status());
@@ -2970,7 +3011,8 @@ app.on('before-quit', (event) => {
   (async () => {
     const cleanup = [screens && (typeof screens.shutdown === 'function' ? screens.shutdown() : screens.closeAll()),
       cloudOnboarding && cloudOnboarding.close(), agentRuntime && agentRuntime.closeAll(), agents.shutdownAgents && agents.shutdownAgents(), remoteExecution && remoteExecution.disconnect(),
-      orgWorkspaceServicePromise && orgWorkspaceServicePromise.then(service => service.close(), () => undefined)];
+      orgWorkspaceServicePromise && orgWorkspaceServicePromise.then(service => service.close(), () => undefined),
+      meetingServicePromise && meetingServicePromise.then(service => service.close(), () => undefined)];
     const results = await Promise.allSettled(cleanup.filter(Boolean));
     const failed = results.find((result) => result.status === 'rejected');
     if (failed) {

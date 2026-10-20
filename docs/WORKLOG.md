@@ -1590,3 +1590,37 @@ UI openbot-native-ui-20261020-bot-dashboards，78资源/1inline SHA f0f837ab7c44
 普通原生启动实见v0.10.8/canonical URL，观测PID8058/parent1/exact无args无debug。实际访问Bot和CEO面板（5Bot/0空间/旧调用未知），未初始化组织或账本。随后CUA明确报告用户界面改变，重读为矩阵，保留当前选择。最终独立24原样检查真实23/24、exit1，仅安装后activeId/view选择不同；严格安装prefs先前通过，其余23检查通过，顶层额外仅savedAt合法前进，无新增/其他字段变化。原始失败未改写，单独reconciliation解释时序、无额外阻断；不能报24/24，也不能恢复用户偏好来凑通过。
 
 最终DMG /Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261020-bot-dashboards/delivery/final-artifacts/OpenBot-0.10.8-7e67e68-arm64.dmg /SHA c9eeae10bf072008592c05c3b63acf07f9ee2a4e01e6a2b7197f3687e7424476。用法[Bot数据面板](bot-dashboards.md)、脱敏回执[交付记录](bot-dashboards-verification.json)，私有原件 /Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261020-bot-dashboards。仅本地Git/预览，未公证/新tag/推GitHub/公开下载/生产部署。当前正式来源应由共享CURRENT指向本树，所有权随交付释放；后续先核最新HEAD/WIP和实际App，不从旧分支覆盖。
+
+
+## MEETINGS 临时会议室实施中（2026-10-20）
+
+从正式0.10.8文档HEAD d6b6fea新建native-meetings/codex/meetings-native，保留原生UI与其他并行树。root已接独立meeting IPC、懒服务、无工具文字executor、每参会发言chat记账和退出清理；实际宿主独立目录/只读打开不计调用、退出时stop不初始化两个语义测试通过。服务和界面仍在收尾，0.10.9仅开发元数据，正式App保持0.10.8，尚未构建/安装或批准新UI基线。
+
+会议仅讨论与保存方案，不改常驻组织/成员或共享私有记忆。backend worker独立新service/测试；Luna独立新renderer两个文件；root版本/接线/文档；E2E worker在隔离回环环境准备闭环，不动默认资料或真实模型。root静态复核要求修保留缺省人格表示、归档历史名字、summary取消/失败后状态、异步迟到与输入焦点等边界，完成后再真实UI验收。
+
+磁盘最初仅379MiB；独立worker和root分别核已完成0.10.7/0.10.3候选ASAR/签名/最终完整DMG实际SHA、备份/旧ZIP存在及无候选进程后，仅回收这两棵冗余candidate App，完整旧DMG/源码/备份/日志保留，当前canonical0.10.8和本轮/其他WIP不动。E=work/native-mainline-evidence/20261020-meetings/reclaim-review*.json与reclaim-completed*.json，恢复约2GiB；实际APFS释放量不从du估计冒称。
+
+
+### Bot-to-Bot 协作层设计决定（2026-10-20）
+
+用户提出B2B(Bot-to-Bot)与A2A关系。已核当前A2A官方规范的AgentCard/Message/Task/Artifact/取消/认证/扩展；本地src/docs/node未发现正式A2A adapter，不能沿用户假设声称现已用A2A。决定把长期身份、职责、协作归属、授权/记忆边界与责任记录留在OpenBot Bot层，跨系统互通拟通过A2A薄Adapter，不另造替代wire协议；本轮只补会议上下文边界与说明，不扩协议运行时。依据https://a2a-protocol.org/latest/specification/（2026-10-20核），见docs/meetings.md。会议开发继续。
+
+
+B2B后续澄清：同OpenBot内统一Bot服务/IPC；同Node多个客户端沿用现有HTTP(S) JSON+Bearer及游标事件接口；独立OpenBot系统拟A2A薄适配，B2B仅为Bot协作数据模型，不新建第二套wire协议。已向用户明确当前尚无正式A2A Adapter。本轮不把这段架构讨论扩为协议开发，继续会议室收尾。
+
+
+### 用户明确的通信架构约定（2026-10-20）
+
+1. 内部的就用内部的函数接口。
+2. 独立的OpenBot（不同账号之间）单独设A2A Adapter。
+
+已写docs/bot-to-bot.md，meetings.md互相引用。B2B仅作为协作数据模型，不再造第二套wire协议；明确界面IPC/宿主函数/自有Node接口已有，跨账号Adapter和统一账号认证不能冒称已接通，外部认证/授权不由自报BotID决定。此为文档约定，无新协议运行时改动，会议室开发继续。
+
+
+### MEETINGS 源码阶段验证完成，未安装（2026-10-20）
+
+会议服务与主宿主独立单测28/28通过；独立后端静态复核无阻断。最终ui-round4实际Electron/preload/IPC/各Bot Harness闭环15/15，15次自有回环（1次真实空间隐私参考、14次会议），renderer/model夹具错误0。真实Markdown下载1402bytes，session完成与文件名/完整内容/SHA匹配；两次实际主进程normal0/null且精确PID已无。受控持久running状态是在正常退出后构造并重启，不冒称真实崩溃；重启标interrupted不重放，两个归档逐对象保留。runtime8f5d9d0040a565ec8bcd0815740469beba5a324461979a849ae16c76debeb6ff/201输入与公开harness549794cb0d5138fb2882bf3618ae8c314fd180d4785a82701a2d2524da1dc4f3首尾一致。Luna逐张复核13最终截图为ship，亮暗/980窄窗/停止/汇总失败/人工方案/归档恢复无阻断。窄窗不是手机验收，截图不能独立证明焦点/草稿/下载，另有功能断言；新建长Bot清单底部需滚动，创建检查通过。
+
+原ui-round1/2/3与下载诊断全部保留：先前Playwright下载事件未观察到，Electron真实session已完成；harness改为真实session下载并固定自有下载路径，避免默认Downloads。第一轮自产文件经完整身份/SHA核验备份后只清其自身。随后修人工方案按钮旧闭包、会议草稿隔离与恢复初始加载状态；未放宽最终业务断言。只运行一次UI detector，3项旧告警、新会议0项；没有声称清零。
+
+本轮源码仍为0.10.9开发阶段。共享CURRENT已由用户侧会话前置全部Mac App主动卸载状态，本线程已遵循：未恢复旧App、未替换用户home，未构建最终包或安装0.10.9。已验收安装包仍是原0.10.8；本记录不把源码验收当最终包交付。私有证据work/native-mainline-evidence/20261020-meetings/ui-round4及core-final，旧轮保留原摘要不回填。

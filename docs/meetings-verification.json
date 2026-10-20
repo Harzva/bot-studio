@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "version": "0.10.9",
+  "status": "source-verified-not-packaged-or-installed",
+  "date": "2026-10-20",
+  "sourceTested": {
+    "sha256": "8f5d9d0040a565ec8bcd0815740469beba5a324461979a849ae16c76debeb6ff",
+    "inputs": 201,
+    "note": "Before reviewed baseline metadata update; original evidence not rewritten."
+  },
+  "checks": {
+    "meetingAndHostUnit": {
+      "passed": 28,
+      "total": 28
+    },
+    "sourceElectron": {
+      "passed": 15,
+      "total": 15,
+      "rendererErrors": 0,
+      "ownedLoopbackRequests": 15,
+      "meetingLoopbackRequests": 14,
+      "paidModelCalls": 0,
+      "normalLifecycleExits": 2
+    },
+    "sourceVisual": {
+      "reviewedScreenshots": 13,
+      "status": "ship",
+      "blockers": 0
+    },
+    "markdownDownload": {
+      "bytes": 1402,
+      "sha256": "11cc23f006060e0c5ef0123c80304d39ecd2530acb6ee1014037f570f2d2df86",
+      "actualElectronState": "completed"
+    },
+    "recovery": {
+      "controlledPersistedRunningFixture": true,
+      "actualCrashExecuted": false,
+      "noAutomaticReplay": true
+    },
+    "packaged": {
+      "status": "not_run"
+    },
+    "installation": {
+      "status": "not_run",
+      "note": "User uninstalled Mac Apps in a parallel authorized task; no old App restored."
+    }
+  },
+  "limitations": [
+    "Local API Bots only; remote/CLI/bound Bots unavailable in meeting mode.",
+    "Text discussion with no tools; no automatic private/workspace memory sharing.",
+    "980px compact is a desktop window, not phone-device validation.",
+    "Source, packaged and installed validation are separate."
+  ],
+  "priorAttemptsRetained": true,
+  "externalA2AAdapter": "planned-not-implemented"
+}

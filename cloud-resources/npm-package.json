@@ -1,14 +1,14 @@
 {
   "name": "openbot",
   "productName": "OpenBot",
-  "version": "0.10.8",
+  "version": "0.10.9",
   "description": "OpenBot - local AI bots, private workspaces and task execution",
   "main": "main.js",
   "license": "MIT",
   "private": true,
   "scripts": {
     "start": "electron .",
-    "test": "node test/run-tests.js && node --test test/bot-directory-context.test.js test/app-catalog.test.js test/chat-history-media.test.js test/bot-interactions.test.js test/agent-cli-text.test.js && npm run test:org-memory && npm run test:org-workspaces && npm run test:org-chart && npm run test:bot-scope && npm run test:bot-dashboards",
+    "test": "node test/run-tests.js && node --test test/bot-directory-context.test.js test/app-catalog.test.js test/chat-history-media.test.js test/bot-interactions.test.js test/agent-cli-text.test.js && npm run test:org-memory && npm run test:org-workspaces && npm run test:org-chart && npm run test:bot-scope && npm run test:bot-dashboards && npm run test:meetings",
     "test:web": "node test/smoke-web.js",
     "test:computer-use": "node test/computer-use.e2e.js",
     "test:live": "node test/live-providers.e2e.js",
@@ -86,7 +86,9 @@
     "test:bot-scope": "node --test test/bot-scope.test.js test/org-space-membership.test.js test/task-instances.test.js test/main-task-instances.test.js",
     "test:space-mode-ui": "node test/space-mode.e2e.js",
     "test:bot-dashboards": "node --test test/bot-dashboard.test.js test/bot-dashboard-host.test.js test/bot-call-stats.test.js test/main-bot-dashboard.test.js",
-    "test:bot-dashboards-ui": "node test/bot-dashboard.e2e.js"
+    "test:bot-dashboards-ui": "node test/bot-dashboard.e2e.js",
+    "test:meetings": "node --test test/meeting-service.test.js test/main-meetings.test.js",
+    "test:meetings-e2e": "node test/meetings.e2e.js"
   },
   "devDependencies": {
     "@electron/packager": "^20.3.0",

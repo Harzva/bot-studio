@@ -1,0 +1,1108 @@
+(function (root) {
+  'use strict';
+
+  /*
+   * The meeting room is an isolated renderer surface.  It intentionally has
+   * its own DOM owner and bridge calls so a temporary meeting cannot become a
+   * persistent organization space or reuse the ordinary chat history.
+   */
+  var bridge = null;
+  var initialized = false;
+  var open = false;
+  var lifeEpoch = 0;
+  var viewEpoch = 0;
+  var stateReadSeq = 0;
+  var meetingReadSeq = 0;
+  var operationSeq = 0;
+  var activeOperation = null;
+  var unsubscribe = null;
+  var focusBefore = null;
+  var selectedMeetingId = '';
+  var screen = 'home';
+  var meetingTab = 'discussion';
+  var model = { revision: 0, bots: [], meetings: [], limits: { minParticipants: 2, maxParticipants: 8 } };
+  var meetingView = null;
+  var newDraft = { title: '', topic: '', participantBotIds: [], chairBotId: '' };
+  var proposalDrafts = Object.create(null);
+  var meetingDrafts = Object.create(null);
+  var statusMessage = '';
+  var statusTone = '';
+  var mainError = '';
+  var busy = false;
+  var closing = false;
+  var composing = false;
+  var refreshQueued = false;
+  var dom = Object.create(null);
+
+  function el(tag, className, value) {
+    var node = document.createElement(tag);
+    if (className) node.className = className;
+    if (value !== undefined && value !== null) node.textContent = String(value);
+    return node;
+  }
+
+  function button(id, className, value) {
+    var node = el('button', className, value);
+    node.type = 'button';
+    if (id) node.id = id;
+    return node;
+  }
+
+  function text(value, fallback) {
+    var result = value === undefined || value === null ? '' : String(value);
+    return result || (fallback || '');
+  }
+
+  function id(value) {
+    return value === undefined || value === null ? '' : String(value);
+  }
+
+  function safeColor(value) {
+    return /^#[0-9a-f]{6}$/i.test(String(value || '')) ? String(value) : '#5b8cff';
+  }
+
+  function requestId(prefix) {
+    var seed = prefix || 'meeting';
+    if (root.crypto && typeof root.crypto.randomUUID === 'function') return seed + '-' + root.crypto.randomUUID();
+    return seed + '-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
+  }
+
+  function call(name, args) {
+    if (!bridge || typeof bridge[name] !== 'function') {
+      return Promise.reject(new Error('会议室服务尚未连接，请重新打开桌面版。'));
+    }
+    var result;
+    try {
+      result = args === undefined ? bridge[name]() : bridge[name](args);
+    } catch (error) {
+      return Promise.reject(error);
+    }
+    return Promise.resolve(result);
+  }
+
+  function setStatus(message, tone) {
+    statusMessage = message ? String(message) : '';
+    statusTone = tone || '';
+    if (!dom.status) return;
+    dom.status.textContent = statusMessage;
+    if (statusTone) dom.status.dataset.tone = statusTone;
+    else dom.status.removeAttribute('data-tone');
+  }
+
+  function normalizeLimits(value) {
+    var source = value && typeof value === 'object' ? value : {};
+    var min = Number(source.minParticipants || source.min || 2);
+    var max = Number(source.maxParticipants || source.max || 8);
+    if (!isFinite(min) || min < 2) min = 2;
+    if (!isFinite(max) || max < min) max = Math.max(8, min);
+    return { minParticipants: Math.floor(min), maxParticipants: Math.floor(max) };
+  }
+
+  function normalizeBot(raw) {
+    if (!raw || typeof raw !== 'object' || !raw.id) return null;
+    var bot = {
+      id: id(raw.id),
+      name: text(raw.name, raw.id),
+      avatar: text(raw.avatar, 'orbit'),
+      color: safeColor(raw.color),
+      title: text(raw.title),
+      description: text(raw.description)
+    };
+    if (raw.model) bot.model = text(raw.model);
+    if (raw.harness) bot.harness = text(raw.harness);
+    if (raw.unsupportedReason) bot.unsupportedReason = text(raw.unsupportedReason);
+    return bot;
+  }
+
+  function normalizeSummary(raw) {
+    raw = raw && typeof raw === 'object' ? raw : {};
+    var status = ['open', 'closing', 'closed'].indexOf(raw.status) >= 0 ? raw.status : 'closed';
+    return {
+      id: id(raw.id),
+      title: text(raw.title, '未命名会议'),
+      topic: text(raw.topic),
+      participantBotIds: Array.isArray(raw.participantBotIds) ? raw.participantBotIds.map(id) : [],
+      chairBotId: id(raw.chairBotId),
+      status: status,
+      createdAt: raw.createdAt,
+      closedAt: raw.closedAt,
+      hasProposal: raw.hasProposal === true,
+      activeRun: raw.activeRun && typeof raw.activeRun === 'object' ? normalizeRun(raw.activeRun) : null
+    };
+  }
+
+  function normalizeRun(raw) {
+    raw = raw && typeof raw === 'object' ? raw : {};
+    return {
+      id: id(raw.id || raw.runId),
+      runId: id(raw.runId || raw.id),
+      requestId: id(raw.requestId),
+      status: text(raw.status),
+      error: text(raw.error),
+      kind: text(raw.kind),
+      botId: id(raw.currentBotId || raw.botId || raw.speakerBotId),
+      speakerBotId: id(raw.currentBotId || raw.speakerBotId || raw.botId),
+      currentBotId: id(raw.currentBotId),
+      startedAt: raw.startedAt,
+      endedAt: raw.endedAt,
+      stopping: raw.stopping === true,
+      completedSpeakers: Number.isFinite(Number(raw.completedSpeakers)) ? Number(raw.completedSpeakers) : 0,
+      totalSpeakers: Number.isFinite(Number(raw.totalSpeakers)) ? Number(raw.totalSpeakers) : 0,
+      progress: text(raw.progress)
+    };
+  }
+
+  function normalizeState(value) {
+    value = value && typeof value === 'object' ? value : {};
+    var bots = [];
+    (Array.isArray(value.bots) ? value.bots : []).forEach(function (raw) {
+      var bot = normalizeBot(raw);
+      if (!bot || bots.some(function (item) { return item.id === bot.id; })) return;
+      bots.push(bot);
+    });
+    var meetings = [];
+    (Array.isArray(value.meetings) ? value.meetings : []).forEach(function (raw) {
+      var summary = normalizeSummary(raw);
+      if (!summary.id || meetings.some(function (item) { return item.id === summary.id; })) return;
+      meetings.push(summary);
+    });
+    meetings.sort(function (a, b) {
+      var at = new Date(a.createdAt || 0).getTime();
+      var bt = new Date(b.createdAt || 0).getTime();
+      return (isNaN(bt) ? 0 : bt) - (isNaN(at) ? 0 : at);
+    });
+    return {
+      revision: Number.isSafeInteger(value.revision) ? value.revision : 0,
+      bots: bots,
+      meetings: meetings,
+      limits: normalizeLimits(value.limits)
+    };
+  }
+
+  function normalizeMeeting(value) {
+    value = value && typeof value === 'object' ? value : {};
+    var summary = normalizeSummary(value.meeting || value.summary || value);
+    var participantSource = Array.isArray(value.participants)
+      ? value.participants
+      : (value.meeting && Array.isArray(value.meeting.participants) ? value.meeting.participants : []);
+    var messages = Array.isArray(value.messages) ? value.messages : [];
+    var runs = Array.isArray(value.runs) ? value.runs : [];
+    return {
+      meeting: summary,
+      participants: participantSource.map(normalizeBot).filter(Boolean),
+      messages: messages.filter(function (item) { return item && typeof item === 'object'; }).map(function (item) {
+        return {
+          id: id(item.id),
+          role: item.role === 'user' ? 'user' : 'assistant',
+          speakerBotId: id(item.speakerBotId),
+          text: text(item.text),
+          at: item.at,
+          runId: id(item.runId)
+        };
+      }),
+      runs: runs.filter(function (item) { return item && typeof item === 'object'; }).map(normalizeRun),
+      proposal: value.proposal && typeof value.proposal === 'object' ? {
+        text: text(value.proposal.text),
+        at: value.proposal.at,
+        authorBotId: id(value.proposal.authorBotId),
+        runId: id(value.proposal.runId),
+        source: value.proposal.source === 'manual' ? 'manual' : 'model'
+      } : null
+    };
+  }
+
+  function botById(botId) {
+    var wanted = id(botId);
+    if (meetingView && Array.isArray(meetingView.participants)) {
+      for (var i = 0; i < meetingView.participants.length; i += 1) if (meetingView.participants[i].id === wanted) return meetingView.participants[i];
+    }
+    for (var j = 0; j < model.bots.length; j += 1) if (model.bots[j].id === wanted) return model.bots[j];
+    return null;
+  }
+
+  function participantBots(summary) {
+    var ids = summary && Array.isArray(summary.participantBotIds) ? summary.participantBotIds : [];
+    return ids.map(botById).filter(Boolean);
+  }
+
+  function avatar(bot, size, className) {
+    var holder = el('span', 'ob-meetings-avatar' + (className ? ' ' + className : ''));
+    holder.setAttribute('aria-hidden', 'true');
+    holder.dataset.size = size || 'list';
+    if (bot && root.OpenBotAvatars && typeof root.OpenBotAvatars.markup === 'function') {
+      holder.innerHTML = root.OpenBotAvatars.markup(bot.avatar, safeColor(bot.color), { size: size || 'list' });
+    } else {
+      holder.textContent = bot ? text(bot.name, '?').slice(0, 1) : '?';
+      holder.style.background = bot ? safeColor(bot.color) : '#5b8cff';
+    }
+    return holder;
+  }
+
+  function formatTime(value, withDate) {
+    if (value === undefined || value === null || value === '') return '';
+    var date = new Date(value);
+    if (isNaN(date.getTime())) return '';
+    try {
+      return date.toLocaleString([], withDate ? { year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' } : { hour: '2-digit', minute: '2-digit' });
+    } catch (_) {
+      return date.toISOString();
+    }
+  }
+
+  function statusLabel(value) {
+    return ({ open: '进行中', closing: '结束中', closed: '已归档' })[value] || '已归档';
+  }
+
+  function statusClass(value) {
+    return value === 'open' ? 'is-open' : value === 'closing' ? 'is-closing' : 'is-closed';
+  }
+
+  function meetingTitle(summary) {
+    return summary ? text(summary.title, '未命名会议') : '临时会议';
+  }
+
+  function speakerName(message) {
+    if (!message || message.role === 'user') return '你';
+    var bot = botById(message.speakerBotId);
+    return bot ? bot.name : (message.speakerBotId ? 'Bot ' + message.speakerBotId : 'Bot');
+  }
+
+  function chairName(summary) {
+    var chair = botById(summary && summary.chairBotId);
+    return chair ? chair.name : '未指定主持';
+  }
+
+  function hasActiveRun() {
+    if (!meetingView || !meetingView.meeting || meetingView.meeting.status === 'closed') return false;
+    if (meetingView.meeting.activeRun && isRunActive(meetingView.meeting.activeRun)) return true;
+    return meetingView.runs.some(isRunActive);
+  }
+
+  function isRunActive(run) {
+    if (!run) return false;
+    return run.stopping === true || ['running', 'queued', 'pending', 'active', 'in_progress'].indexOf(run.status) >= 0;
+  }
+
+  function currentActiveRun() {
+    if (!meetingView) return null;
+    if (meetingView.meeting && meetingView.meeting.activeRun && isRunActive(meetingView.meeting.activeRun)) return meetingView.meeting.activeRun;
+    for (var i = meetingView.runs.length - 1; i >= 0; i -= 1) {
+      if (isRunActive(meetingView.runs[i])) return meetingView.runs[i];
+    }
+    return null;
+  }
+
+  function latestFailedRunError() {
+    if (!meetingView || !Array.isArray(meetingView.runs) || !meetingView.runs.length) return '';
+    var last = meetingView.runs[meetingView.runs.length - 1];
+    return last && last.status === 'failed' && last.error ? last.error : '';
+  }
+
+  function nextRoundLabel(run) {
+    var round = Number(run && run.round);
+    if (!isFinite(round) || round < 1) {
+      var count = meetingView && Array.isArray(meetingView.runs) ? meetingView.runs.length : 0;
+      round = Math.max(1, count);
+    }
+    return '第 ' + Math.floor(round) + ' 轮';
+  }
+
+  function focusTarget(target) {
+    if (target && typeof target.focus === 'function') {
+      try { target.focus({ preventScroll: true }); } catch (_) { target.focus(); }
+    }
+  }
+
+  function invalidateOperations() {
+    operationSeq += 1;
+    activeOperation = null;
+    busy = false;
+  }
+
+  function beginOperation(kind, meetingId) {
+    operationSeq += 1;
+    activeOperation = { token: operationSeq, kind: kind, meetingId: id(meetingId), life: lifeEpoch };
+    busy = true;
+    return activeOperation;
+  }
+
+  function isCurrentOperation(operation) {
+    return !!operation && open && activeOperation === operation && operation.token === operationSeq && operation.life === lifeEpoch && (!operation.meetingId || operation.meetingId === selectedMeetingId);
+  }
+
+  function endOperation(operation) {
+    if (activeOperation !== operation) return;
+    activeOperation = null;
+    busy = false;
+  }
+
+  function captureInputState() {
+    var active = document.activeElement;
+    if (!active || !dom.main || !dom.main.contains(active) || !active.id) return null;
+    var state = { id: active.id, tag: active.tagName, focused: true };
+    if (typeof active.value === 'string') {
+      state.value = active.value;
+      state.start = typeof active.selectionStart === 'number' ? active.selectionStart : null;
+      state.end = typeof active.selectionEnd === 'number' ? active.selectionEnd : null;
+      state.direction = active.selectionDirection || 'none';
+    }
+    return state;
+  }
+
+  function restoreInputState(state) {
+    if (!state || !state.id) return;
+    var target = document.getElementById(state.id);
+    if (!target) return;
+    if (typeof state.value === 'string' && typeof target.value === 'string' && target.value !== state.value && !target.disabled) target.value = state.value;
+    if (!target.disabled) focusTarget(target);
+    if (typeof state.start === 'number' && typeof target.setSelectionRange === 'function' && !target.disabled) {
+      try { target.setSelectionRange(state.start, state.end, state.direction); } catch (_) { /* selection can be stale after a resize */ }
+    }
+  }
+
+  function wireComposition(node) {
+    if (!node) return;
+    node.addEventListener('compositionstart', function () { composing = true; });
+    node.addEventListener('compositionend', function () {
+      composing = false;
+      if (refreshQueued) {
+        refreshQueued = false;
+        handleChanged();
+      }
+    });
+  }
+
+  function createModal() {
+    if (dom.overlay) return;
+    var overlay = el('div', 'ob-meetings-dialog');
+    overlay.id = 'ob-meetings-dialog';
+    overlay.hidden = true;
+    overlay.setAttribute('aria-hidden', 'true');
+    var win = el('section', 'ob-meetings-window');
+    win.setAttribute('role', 'dialog');
+    win.setAttribute('aria-modal', 'true');
+    win.setAttribute('aria-labelledby', 'ob-meetings-title');
+    win.setAttribute('aria-describedby', 'ob-meetings-subtitle');
+    var header = el('header', 'ob-meetings-header');
+    var heading = el('div', 'ob-meetings-heading');
+    var title = el('h2', 'ob-meetings-title', '会议室');
+    title.id = 'ob-meetings-title';
+    var subtitle = el('p', 'ob-meetings-subtitle', '临时召集 Bot 讨论方案；结束后会议解散，记录和最终方案永久留档。');
+    subtitle.id = 'ob-meetings-subtitle';
+    heading.append(title, subtitle);
+    var close = button('ob-meetings-close', 'ob-meetings-close', '×');
+    close.setAttribute('aria-label', '关闭会议室');
+    close.title = '关闭';
+    header.append(heading, close);
+    var status = el('p', 'ob-meetings-status');
+    status.id = 'ob-meetings-status';
+    status.setAttribute('role', 'status');
+    status.setAttribute('aria-live', 'polite');
+    var layout = el('div', 'ob-meetings-layout');
+    var aside = el('aside', 'ob-meetings-index');
+    aside.setAttribute('aria-label', '会议列表');
+    var indexHead = el('div', 'ob-meetings-index-head');
+    indexHead.appendChild(el('h3', 'ob-meetings-index-title', '会议'));
+    var newButton = button('ob-meetings-new', 'ob-meetings-new', '新建');
+    newButton.setAttribute('aria-label', '新建临时会议');
+    indexHead.appendChild(newButton);
+    var list = el('div', 'ob-meetings-list');
+    list.id = 'ob-meetings-list';
+    aside.append(indexHead, list);
+    var main = el('main', 'ob-meetings-main');
+    main.id = 'ob-meetings-main';
+    layout.append(aside, main);
+    win.append(header, status, layout);
+    overlay.appendChild(win);
+    document.body.appendChild(overlay);
+    dom.overlay = overlay;
+    dom.window = win;
+    dom.status = status;
+    dom.list = list;
+    dom.main = main;
+    dom.close = close;
+    dom.newButton = newButton;
+    close.addEventListener('click', closeDialog);
+    newButton.addEventListener('click', function () {
+      invalidateOperations();
+      selectedMeetingId = '';
+      meetingView = null;
+      closing = false;
+      screen = 'new';
+      mainError = '';
+      setStatus('');
+      render();
+      var name = document.getElementById('ob-meetings-new-title');
+      focusTarget(name);
+    });
+    overlay.addEventListener('click', function (event) {
+      if (event.target === overlay) closeDialog();
+    });
+  }
+
+  function renderList() {
+    if (!dom.list) return;
+    dom.list.replaceChildren();
+    if (!model.meetings.length) {
+      dom.list.appendChild(el('p', 'ob-meetings-list-empty', '还没有会议记录'));
+      return;
+    }
+    var openMeetings = model.meetings.filter(function (item) { return item.status !== 'closed'; });
+    var closedMeetings = model.meetings.filter(function (item) { return item.status === 'closed'; });
+    function group(title, items) {
+      if (!items.length) return;
+      var heading = el('h4', 'ob-meetings-list-group', title);
+      dom.list.appendChild(heading);
+      items.forEach(function (summary) {
+        var item = button('', 'ob-meetings-list-item');
+        item.dataset.meetingId = summary.id;
+        item.dataset.status = summary.status;
+        item.setAttribute('aria-current', String(summary.id === selectedMeetingId));
+        var copy = el('span', 'ob-meetings-list-copy');
+        copy.appendChild(el('strong', 'ob-meetings-list-name', meetingTitle(summary)));
+        var meta = [statusLabel(summary.status), summary.hasProposal ? '已有方案' : '', formatTime(summary.closedAt || summary.createdAt, false)].filter(Boolean).join(' · ');
+        copy.appendChild(el('span', 'ob-meetings-list-meta', meta));
+        item.appendChild(copy);
+        item.appendChild(el('span', 'ob-meetings-list-count', String(summary.participantBotIds.length)));
+        item.addEventListener('click', function () { selectMeeting(summary.id); });
+        dom.list.appendChild(item);
+      });
+    }
+    group('进行中', openMeetings);
+    group('归档', closedMeetings);
+  }
+
+  function renderEmptyHome() {
+    var panel = el('section', 'ob-meetings-empty');
+    panel.appendChild(el('h3', 'ob-meetings-empty-title', '临时召集几个 Bot 开会'));
+    panel.appendChild(el('p', 'ob-meetings-empty-note', '选择 2–8 个可用 Bot，指定主持人，围绕一个问题讨论。会议结束后会保存完整记录和最终方案。'));
+    var create = button('ob-meetings-empty-create', 'ob-meetings-primary', '新建临时会议');
+    create.addEventListener('click', function () {
+      invalidateOperations();
+      selectedMeetingId = '';
+      meetingView = null;
+      closing = false;
+      screen = 'new';
+      render();
+      focusTarget(document.getElementById('ob-meetings-new-title'));
+    });
+    panel.appendChild(create);
+    if (mainError) panel.appendChild(el('p', 'ob-meetings-inline-error', mainError));
+    dom.main.appendChild(panel);
+  }
+
+  function renderNewMeeting() {
+    var allowedIds = model.bots.filter(function (bot) { return !bot.unsupportedReason; }).map(function (bot) { return bot.id; });
+    newDraft.participantBotIds = newDraft.participantBotIds.filter(function (botId) { return allowedIds.indexOf(botId) >= 0; });
+    if (newDraft.participantBotIds.indexOf(newDraft.chairBotId) < 0) newDraft.chairBotId = newDraft.participantBotIds[0] || '';
+    var panel = el('form', 'ob-meetings-new-panel');
+    panel.id = 'ob-meetings-new-form';
+    panel.addEventListener('submit', submitCreate);
+    var top = el('div', 'ob-meetings-panel-heading');
+    top.appendChild(el('h3', '', '新建临时会议'));
+    top.appendChild(el('p', '', '结束会议后，参与的 Bot 将退出；本次讨论记录仍会保留在归档中。'));
+    panel.appendChild(top);
+
+    var titleField = el('div', 'ob-meetings-field');
+    var titleLabel = el('label', '', '会议名称');
+    titleLabel.htmlFor = 'ob-meetings-new-title';
+    var titleInput = el('input');
+    titleInput.id = 'ob-meetings-new-title';
+    titleInput.maxLength = 120;
+    titleInput.required = true;
+    titleInput.placeholder = '例如：Q4 产品方向讨论';
+    titleInput.value = newDraft.title;
+    titleInput.addEventListener('input', function () { newDraft.title = titleInput.value; });
+    wireComposition(titleInput);
+    titleField.append(titleLabel, titleInput);
+    panel.appendChild(titleField);
+
+    var topicField = el('div', 'ob-meetings-field');
+    var topicLabel = el('label', '', '讨论主题');
+    topicLabel.htmlFor = 'ob-meetings-new-topic';
+    var topicInput = el('textarea');
+    topicInput.id = 'ob-meetings-new-topic';
+    topicInput.rows = 3;
+    topicInput.maxLength = 8000;
+    topicInput.required = true;
+    topicInput.placeholder = '要一起解决什么问题？';
+    topicInput.value = newDraft.topic;
+    topicInput.addEventListener('input', function () { newDraft.topic = topicInput.value; });
+    wireComposition(topicInput);
+    topicField.append(topicLabel, topicInput);
+    panel.appendChild(topicField);
+
+    var participantsField = el('fieldset', 'ob-meetings-field ob-meetings-participants-field');
+    participantsField.appendChild(el('legend', '', '参会 Bot'));
+    participantsField.appendChild(el('p', 'ob-meetings-field-note', '至少 ' + model.limits.minParticipants + ' 个，最多 ' + model.limits.maxParticipants + ' 个；暂不可用的 Bot 不可选择。'));
+    var participantList = el('div', 'ob-meetings-participant-options');
+    var available = model.bots.filter(function (bot) { return !bot.unsupportedReason; });
+    if (!available.length) participantList.appendChild(el('p', 'ob-meetings-muted', '当前没有可用的 Bot。'));
+    model.bots.forEach(function (bot, index) {
+      var label = el('label', 'ob-meetings-participant-option' + (bot.unsupportedReason ? ' is-disabled' : ''));
+      var check = el('input');
+      check.type = 'checkbox';
+      check.id = 'ob-meetings-participant-' + index;
+      check.value = bot.id;
+      check.dataset.botId = bot.id;
+      check.checked = newDraft.participantBotIds.indexOf(bot.id) >= 0;
+      check.disabled = !!bot.unsupportedReason;
+      check.addEventListener('change', function () {
+        if (check.checked) {
+          if (newDraft.participantBotIds.indexOf(bot.id) < 0) newDraft.participantBotIds.push(bot.id);
+        } else {
+          newDraft.participantBotIds = newDraft.participantBotIds.filter(function (value) { return value !== bot.id; });
+        }
+        if (newDraft.participantBotIds.indexOf(newDraft.chairBotId) < 0) newDraft.chairBotId = newDraft.participantBotIds[0] || '';
+        render();
+      });
+      var copy = el('span', 'ob-meetings-participant-copy');
+      copy.appendChild(avatar(bot, 'mini'));
+      var words = el('span', 'ob-meetings-participant-words');
+      words.appendChild(el('strong', '', bot.name));
+      words.appendChild(el('span', '', bot.unsupportedReason ? '暂不可用 · ' + bot.unsupportedReason : (bot.model || '可参加')));
+      copy.appendChild(words);
+      label.append(check, copy);
+      participantList.appendChild(label);
+    });
+    participantsField.appendChild(participantList);
+    panel.appendChild(participantsField);
+
+    var chairField = el('div', 'ob-meetings-field');
+    var chairLabel = el('label', '', '主持 Bot');
+    chairLabel.htmlFor = 'ob-meetings-new-chair';
+    var chair = document.createElement('select');
+    chair.id = 'ob-meetings-new-chair';
+    chair.disabled = !newDraft.participantBotIds.length;
+    newDraft.participantBotIds.forEach(function (botId) {
+      var bot = botById(botId);
+      if (!bot) return;
+      var option = el('option', '', bot.name);
+      option.value = bot.id;
+      chair.appendChild(option);
+    });
+    if (newDraft.participantBotIds.indexOf(newDraft.chairBotId) < 0) newDraft.chairBotId = newDraft.participantBotIds[0] || '';
+    chair.value = newDraft.chairBotId;
+    chair.addEventListener('change', function () { newDraft.chairBotId = chair.value; });
+    chairField.append(chairLabel, chair);
+    panel.appendChild(chairField);
+
+    var actions = el('div', 'ob-meetings-form-actions');
+    var cancel = button('ob-meetings-new-cancel', 'ob-meetings-secondary', '返回会议列表');
+    cancel.addEventListener('click', function () { screen = 'home'; mainError = ''; render(); });
+    var create = button('ob-meetings-new-submit', 'ob-meetings-primary', '创建会议');
+    create.type = 'submit';
+    var valid = newDraft.title.trim() && newDraft.topic.trim() && newDraft.participantBotIds.length >= model.limits.minParticipants && newDraft.participantBotIds.length <= model.limits.maxParticipants && newDraft.chairBotId;
+    create.disabled = !valid || busy;
+    actions.append(cancel, create);
+    panel.appendChild(actions);
+    if (mainError) panel.appendChild(el('p', 'ob-meetings-inline-error', mainError));
+    dom.main.appendChild(panel);
+  }
+
+  function renderParticipants(summary) {
+    var section = el('section', 'ob-meetings-participant-strip');
+    section.setAttribute('aria-label', '参会 Bot');
+    participantBots(summary).forEach(function (bot) {
+      var person = el('div', 'ob-meetings-person' + (bot.id === summary.chairBotId ? ' is-chair' : ''));
+      person.appendChild(avatar(bot, 'mini'));
+      var copy = el('span', 'ob-meetings-person-copy');
+      copy.appendChild(el('strong', '', bot.name));
+      copy.appendChild(el('span', '', bot.id === summary.chairBotId ? '主持' : '参会'));
+      person.appendChild(copy);
+      section.appendChild(person);
+    });
+    return section;
+  }
+
+  function renderRunBanner(summary) {
+    var run = currentActiveRun();
+    if (!run || !hasActiveRun()) return null;
+    var banner = el('div', 'ob-meetings-run-banner');
+    banner.dataset.runId = run.runId;
+    banner.dataset.runStatus = run.status;
+    banner.dataset.runKind = run.kind;
+    var bot = botById(run.botId || run.speakerBotId || (summary && summary.chairBotId));
+    var copy = el('div', 'ob-meetings-run-copy');
+    var runLabel = run.stopping ? '正在停止' : run.kind === 'finish' ? '正在整理最终方案' : run.status === 'queued' ? '等待发言' : '正在发言';
+    var progress = run.totalSpeakers > 0 ? ' · 已完成 ' + run.completedSpeakers + '/' + run.totalSpeakers : '';
+    copy.appendChild(el('strong', '', runLabel + ' · ' + nextRoundLabel(run) + progress));
+    copy.appendChild(el('span', '', bot ? bot.name + (run.stopping ? ' 正在停止' : ' 正在参与讨论') : (run.stopping ? 'Bot 正在停止' : 'Bot 正在参与讨论')));
+    if (run.progress) copy.appendChild(el('span', '', run.progress));
+    banner.appendChild(copy);
+    var stop = button('ob-meetings-stop-run', 'ob-meetings-stop', '停止这一轮');
+    stop.disabled = busy || !run.runId || run.stopping || summary.status === 'closed';
+    stop.addEventListener('click', function () { stopRun(run.runId); });
+    banner.appendChild(stop);
+    return banner;
+  }
+
+  function renderMessages() {
+    var list = el('div', 'ob-meetings-messages');
+    list.id = 'ob-meetings-messages';
+    if (!meetingView.messages.length) {
+      list.appendChild(el('p', 'ob-meetings-chat-empty', '会议还没有发言。先告诉 Bot 你希望解决的问题。'));
+      return list;
+    }
+    meetingView.messages.forEach(function (message) {
+      var row = el('article', 'ob-meetings-message');
+      row.dataset.role = message.role;
+      row.dataset.speakerBotId = message.speakerBotId;
+      row.dataset.runId = message.runId;
+      var bot = message.role === 'assistant' ? botById(message.speakerBotId) : null;
+      row.appendChild(bot ? avatar(bot, 'message') : el('span', 'ob-meetings-user-avatar', '你'));
+      var body = el('div', 'ob-meetings-message-body');
+      var meta = el('div', 'ob-meetings-message-meta');
+      meta.appendChild(el('strong', '', speakerName(message)));
+      var when = formatTime(message.at, false);
+      if (when) meta.appendChild(el('span', '', when));
+      body.appendChild(meta);
+      body.appendChild(el('p', 'ob-meetings-message-text', message.text));
+      row.appendChild(body);
+      list.appendChild(row);
+    });
+    return list;
+  }
+
+  function renderDiscussion(summary) {
+    var section = el('div', 'ob-meetings-discussion');
+    var runBanner = renderRunBanner(summary);
+    if (runBanner) section.appendChild(runBanner);
+    var runError = latestFailedRunError();
+    if (runError) section.appendChild(el('p', 'ob-meetings-run-error', runError));
+    if (mainError && mainError !== runError) section.appendChild(el('p', 'ob-meetings-inline-error', mainError));
+    section.appendChild(renderMessages());
+    var composer = el('form', 'ob-meetings-composer');
+    var input = el('textarea');
+    input.id = 'ob-meetings-composer-input';
+    input.rows = 1;
+    input.maxLength = 8000;
+    input.placeholder = summary.status === 'closed' ? '会议已归档，不能继续发言' : '输入要讨论的问题…';
+    input.disabled = summary.status !== 'open' || busy || closing || hasActiveRun();
+    var draft = meetingDrafts[summary.id];
+    input.value = draft === undefined ? '' : draft;
+    input.addEventListener('input', function () { meetingDrafts[summary.id] = input.value; });
+    input.addEventListener('keydown', function (event) {
+      if (event.isComposing || event.keyCode === 229) return;
+      if (event.key === 'Enter' && !event.shiftKey) {
+        event.preventDefault();
+        composer.requestSubmit ? composer.requestSubmit() : sendMessage(input.value);
+      }
+    });
+    wireComposition(input);
+    var send = button('ob-meetings-send', 'ob-meetings-primary', '发送');
+    send.type = 'submit';
+    send.disabled = summary.status !== 'open' || busy || closing || hasActiveRun();
+    composer.addEventListener('submit', function (event) {
+      event.preventDefault();
+      sendMessage(input.value);
+    });
+    composer.append(input, send);
+    section.appendChild(composer);
+    return section;
+  }
+
+  function renderProposal(summary) {
+    var section = el('div', 'ob-meetings-proposal');
+    var runBanner = renderRunBanner(summary);
+    if (runBanner) section.appendChild(runBanner);
+    var runError = latestFailedRunError();
+    if (runError) section.appendChild(el('p', 'ob-meetings-run-error', runError));
+    section.appendChild(el('h3', '', '最终方案'));
+    section.appendChild(el('p', 'ob-meetings-panel-note', summary.status === 'closed' ? '会议已归档，下面是本次会议保存的最终方案。' : '可手动整理方案；留空时由主持 Bot 根据讨论内容总结。'));
+    if (summary.status === 'closed') {
+      var proposal = meetingView.proposal;
+      if (proposal && proposal.text) {
+        section.appendChild(el('div', 'ob-meetings-proposal-readonly', proposal.text));
+        var author = botById(proposal.authorBotId);
+        var source = proposal.source === 'manual' ? '人工整理' : '主持 Bot 总结';
+        section.appendChild(el('p', 'ob-meetings-proposal-meta', [source, author ? author.name : '', formatTime(proposal.at, true)].filter(Boolean).join(' · ')));
+      } else {
+        section.appendChild(el('p', 'ob-meetings-muted', '这次会议没有保存方案文本。'));
+      }
+      var exportButton = button('ob-meetings-export', 'ob-meetings-secondary', '导出会议记录 MD');
+      exportButton.disabled = busy;
+      exportButton.addEventListener('click', exportMeeting);
+      section.appendChild(el('div', 'ob-meetings-proposal-actions')).appendChild(exportButton);
+      return section;
+    }
+    var textarea = el('textarea');
+    textarea.id = 'ob-meetings-proposal-input';
+    textarea.rows = 10;
+    textarea.maxLength = 128000;
+    textarea.placeholder = '整理结论、负责人或下一步行动…';
+    var draft = Object.prototype.hasOwnProperty.call(proposalDrafts, summary.id) ? proposalDrafts[summary.id] : '';
+    textarea.value = draft;
+    textarea.disabled = busy || closing || hasActiveRun();
+    textarea.addEventListener('input', function () {
+      proposalDrafts[summary.id] = textarea.value;
+      if (finish) finish.textContent = textarea.value.trim() ? '保存方案并结束' : '结束并由主持总结';
+    });
+    wireComposition(textarea);
+    section.appendChild(textarea);
+    var actions = el('div', 'ob-meetings-proposal-actions');
+    var back = button('ob-meetings-proposal-back', 'ob-meetings-secondary', '返回讨论');
+    back.disabled = busy || closing;
+    back.addEventListener('click', function () { meetingTab = 'discussion'; render(); });
+    var finish = button('ob-meetings-finish', 'ob-meetings-primary', draft.trim() ? '保存方案并结束' : '结束并由主持总结');
+    finish.disabled = busy || closing || hasActiveRun();
+    finish.addEventListener('click', function () {
+      var currentDraft = textarea.value;
+      proposalDrafts[summary.id] = currentDraft;
+      finishMeeting(currentDraft);
+    });
+    actions.append(back, finish);
+    section.appendChild(actions);
+    if (mainError && mainError !== runError) section.appendChild(el('p', 'ob-meetings-inline-error', mainError));
+    return section;
+  }
+
+  function renderMeeting() {
+    var view = meetingView;
+    if (!view || !view.meeting) {
+      renderEmptyHome();
+      return;
+    }
+    var summary = view.meeting;
+    var panel = el('section', 'ob-meetings-meeting');
+    var head = el('header', 'ob-meetings-meeting-head');
+    var copy = el('div', 'ob-meetings-meeting-copy');
+    copy.appendChild(el('h3', '', meetingTitle(summary)));
+    if (summary.topic) copy.appendChild(el('p', '', summary.topic));
+    copy.appendChild(el('span', 'ob-meetings-meeting-meta', participantBots(summary).length + ' 个 Bot · 主持 ' + chairName(summary)));
+    head.appendChild(copy);
+    var headActions = el('div', 'ob-meetings-meeting-actions');
+    var status = el('span', 'ob-meetings-status-chip ' + statusClass(summary.status), statusLabel(summary.status));
+    status.dataset.status = summary.status;
+    headActions.appendChild(status);
+    if (summary.status === 'open') {
+      var finish = button('ob-meetings-finish-open', 'ob-meetings-secondary', '结束会议');
+      finish.disabled = busy || closing;
+      finish.addEventListener('click', function () { meetingTab = 'proposal'; render(); });
+      headActions.appendChild(finish);
+    }
+    head.appendChild(headActions);
+    panel.appendChild(head);
+    panel.appendChild(renderParticipants(summary));
+    var tabs = el('div', 'ob-meetings-tabs');
+    var discussion = button('ob-meetings-tab-discussion', '', '讨论');
+    discussion.setAttribute('aria-selected', String(meetingTab === 'discussion'));
+    var proposal = button('ob-meetings-tab-proposal', '', '最终方案');
+    proposal.setAttribute('aria-selected', String(meetingTab === 'proposal'));
+    discussion.addEventListener('click', function () { meetingTab = 'discussion'; render(); });
+    proposal.addEventListener('click', function () { meetingTab = 'proposal'; render(); });
+    tabs.append(discussion, proposal);
+    panel.appendChild(tabs);
+    if (meetingTab === 'proposal') panel.appendChild(renderProposal(summary));
+    else panel.appendChild(renderDiscussion(summary));
+    if (summary.status === 'closed') panel.appendChild(el('p', 'ob-meetings-archive-note', '已归档：会议记录可查看和导出，不能继续发言。'));
+    dom.main.appendChild(panel);
+  }
+
+  function render(options) {
+    if (!dom.main) return;
+    var inputState = !(options && options.preserveInput === false) ? captureInputState() : null;
+    renderList();
+    dom.main.replaceChildren();
+    if (screen === 'new') renderNewMeeting();
+    else if (selectedMeetingId && meetingView) renderMeeting();
+    else renderEmptyHome();
+    if (statusMessage) setStatus(statusMessage, statusTone);
+    restoreInputState(inputState);
+  }
+
+  function loadState(epoch, preserveStatus) {
+    var read = ++stateReadSeq;
+    if (!preserveStatus) setStatus('正在读取会议记录…');
+    return call('meetingState').then(function (value) {
+      if (!open || epoch !== lifeEpoch || read !== stateReadSeq) return null;
+      model = normalizeState(value);
+      if (selectedMeetingId && !model.meetings.some(function (item) { return item.id === selectedMeetingId; })) {
+        selectedMeetingId = '';
+        meetingView = null;
+        screen = 'home';
+      }
+      if (!selectedMeetingId && screen !== 'new') screen = 'home';
+      if (statusMessage === '正在读取会议记录…') setStatus('');
+      render();
+      if (selectedMeetingId) return loadMeeting(selectedMeetingId, viewEpoch);
+      return model;
+    }).catch(function (error) {
+      if (!open || epoch !== lifeEpoch || read !== stateReadSeq) return null;
+      mainError = text(error && error.message, '读取会议记录失败。');
+      setStatus(mainError, 'error');
+      render();
+      return null;
+    });
+  }
+
+  function loadMeeting(meetingId, epoch) {
+    var targetId = id(meetingId);
+    if (!targetId) return Promise.resolve(null);
+    var read = ++meetingReadSeq;
+    setStatus('正在读取会议…');
+    return call('meetingView', { meetingId: targetId }).then(function (value) {
+      if (!open || epoch !== viewEpoch || targetId !== selectedMeetingId || read !== meetingReadSeq) return null;
+      meetingView = normalizeMeeting(value);
+      if (meetingView.meeting.status === 'closed') closing = false;
+      else if (meetingView.meeting.status === 'closing') closing = true;
+      else if (meetingView.meeting.status === 'open') closing = false;
+      var currentMeetingId = meetingView.meeting.id;
+      if (meetingView.proposal && meetingView.proposal.text && !Object.prototype.hasOwnProperty.call(proposalDrafts, currentMeetingId)) {
+        proposalDrafts[currentMeetingId] = meetingView.proposal.text;
+      }
+      mainError = latestFailedRunError();
+      setStatus('');
+      render();
+      return meetingView;
+    }).catch(function (error) {
+      if (!open || epoch !== viewEpoch || targetId !== selectedMeetingId || read !== meetingReadSeq) return null;
+      mainError = text(error && error.message, '读取会议失败。');
+      setStatus(mainError, 'error');
+      render();
+      return null;
+    });
+  }
+
+  function selectMeeting(meetingId) {
+    invalidateOperations();
+    selectedMeetingId = id(meetingId);
+    meetingView = null;
+    closing = false;
+    screen = 'home';
+    meetingTab = 'discussion';
+    mainError = '';
+    viewEpoch += 1;
+    render({ preserveInput: false });
+    loadMeeting(selectedMeetingId, viewEpoch);
+  }
+
+  function submitCreate(event) {
+    event.preventDefault();
+    if (busy) return;
+    var participantBotIds = newDraft.participantBotIds.slice();
+    if (!newDraft.title.trim() || !newDraft.topic.trim() || participantBotIds.length < model.limits.minParticipants || participantBotIds.length > model.limits.maxParticipants || participantBotIds.indexOf(newDraft.chairBotId) < 0) {
+      mainError = '请填写会议名称、讨论主题，并选择符合数量要求的参会 Bot 与主持人。';
+      setStatus(mainError, 'error');
+      render();
+      return;
+    }
+    var operation = beginOperation('create', '');
+    mainError = '';
+    setStatus('正在创建会议…');
+    call('meetingCreate', {
+      title: newDraft.title.trim(),
+      topic: newDraft.topic.trim(),
+      participantBotIds: participantBotIds,
+      chairBotId: newDraft.chairBotId,
+      requestId: requestId('create')
+    }).then(function (result) {
+      if (!isCurrentOperation(operation)) return;
+      endOperation(operation);
+      selectedMeetingId = id(result && result.meetingId);
+      meetingView = null;
+      screen = 'home';
+      meetingTab = 'discussion';
+      newDraft = { title: '', topic: '', participantBotIds: [], chairBotId: '' };
+      viewEpoch += 1;
+      setStatus(result && result.duplicate ? '已打开已有会议。' : '会议已创建。', 'ok');
+      render();
+      loadState(lifeEpoch, true);
+    }).catch(function (error) {
+      if (!isCurrentOperation(operation)) return;
+      endOperation(operation);
+      mainError = text(error && error.message, '创建会议失败。');
+      setStatus(mainError, 'error');
+      render();
+    });
+  }
+
+  function sendMessage(value) {
+    if (!meetingView || !meetingView.meeting || meetingView.meeting.status !== 'open' || busy || closing || hasActiveRun()) return;
+    var body = text(value).trim();
+    if (!body) return;
+    var meetingId = meetingView.meeting.id;
+    meetingDrafts[meetingId] = '';
+    var operation = beginOperation('send', meetingId);
+    mainError = '';
+    setStatus('正在请求 Bot 发言…');
+    render({ preserveInput: false });
+    call('meetingSend', { meetingId: meetingId, text: body, requestId: requestId('send') }).then(function () {
+      if (!isCurrentOperation(operation)) return;
+      endOperation(operation);
+      setStatus('');
+      loadMeeting(meetingId, viewEpoch);
+    }).catch(function (error) {
+      if (!isCurrentOperation(operation)) return;
+      endOperation(operation);
+      meetingDrafts[meetingId] = body;
+      mainError = text(error && error.message, '发送失败，会议仍可继续。');
+      setStatus(mainError, 'error');
+      render();
+    });
+  }
+
+  function stopRun(runId) {
+    if (!meetingView || !meetingView.meeting || !runId || busy) return;
+    var meetingId = meetingView.meeting.id;
+    var operation = beginOperation('stop', meetingId);
+    setStatus('正在停止这一轮…');
+    render();
+    call('meetingStop', { meetingId: meetingId, runId: id(runId) }).then(function () {
+      if (!isCurrentOperation(operation)) return;
+      endOperation(operation);
+      setStatus('已请求停止。', 'ok');
+      loadMeeting(meetingId, viewEpoch);
+    }).catch(function (error) {
+      if (!isCurrentOperation(operation)) return;
+      endOperation(operation);
+      mainError = text(error && error.message, '停止失败。');
+      setStatus(mainError, 'error');
+      render();
+    });
+  }
+
+  function finishMeeting(value) {
+    if (!meetingView || !meetingView.meeting || meetingView.meeting.status !== 'open' || busy || closing || hasActiveRun()) return;
+    var meetingId = meetingView.meeting.id;
+    var proposalText = text(value).trim();
+    var operation = beginOperation('finish', meetingId);
+    closing = true;
+    mainError = '';
+    setStatus('正在结束会议并保存方案…');
+    render();
+    var args = { meetingId: meetingId, requestId: requestId('finish') };
+    if (proposalText) args.proposalText = proposalText;
+    call('meetingFinish', args).then(function () {
+      if (!isCurrentOperation(operation)) return;
+      endOperation(operation);
+      setStatus('会议正在归档，等待最终方案…', 'ok');
+      loadMeeting(meetingId, viewEpoch);
+      loadState(lifeEpoch, true);
+    }).catch(function (error) {
+      if (!isCurrentOperation(operation)) return;
+      endOperation(operation);
+      closing = false;
+      mainError = text(error && error.message, '结束失败，会议仍保持进行中。');
+      setStatus(mainError, 'error');
+      render();
+    });
+  }
+
+  function downloadText(filename, content) {
+    var blob = new Blob([String(content || '')], { type: 'text/markdown;charset=utf-8' });
+    var url = root.URL && root.URL.createObjectURL ? root.URL.createObjectURL(blob) : '';
+    if (!url) throw new Error('当前环境不支持导出文件。');
+    var link = document.createElement('a');
+    link.href = url;
+    link.download = text(filename, 'meeting.md');
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(function () { if (root.URL && root.URL.revokeObjectURL) root.URL.revokeObjectURL(url); }, 0);
+  }
+
+  function exportMeeting() {
+    if (!meetingView || !meetingView.meeting || busy) return;
+    var meetingId = meetingView.meeting.id;
+    var operation = beginOperation('export', meetingId);
+    setStatus('正在准备会议记录…');
+    render();
+    call('meetingExport', { meetingId: meetingId }).then(function (result) {
+      if (!isCurrentOperation(operation)) return;
+      downloadText(result && result.filename, result && result.markdown);
+      endOperation(operation);
+      setStatus('会议记录已导出。', 'ok');
+      render();
+    }).catch(function (error) {
+      if (!isCurrentOperation(operation)) return;
+      endOperation(operation);
+      setStatus(text(error && error.message, '导出失败。'), 'error');
+      render();
+    });
+  }
+
+  function handleChanged() {
+    if (!open) return;
+    if (composing) {
+      refreshQueued = true;
+      return;
+    }
+    var epoch = lifeEpoch;
+    loadState(epoch, true);
+  }
+
+  function closeDialog() {
+    if (!open) return;
+    open = false;
+    lifeEpoch += 1;
+    viewEpoch += 1;
+    stateReadSeq += 1;
+    meetingReadSeq += 1;
+    invalidateOperations();
+    busy = false;
+    closing = false;
+    composing = false;
+    refreshQueued = false;
+    if (dom.overlay) {
+      dom.overlay.hidden = true;
+      dom.overlay.setAttribute('aria-hidden', 'true');
+    }
+    setStatus('');
+    var target = focusBefore && focusBefore.isConnected ? focusBefore : null;
+    focusBefore = null;
+    focusTarget(target);
+  }
+
+  function openDialog(options) {
+    options = options || {};
+    if (!initialized) init(options);
+    createModal();
+    focusBefore = options.opener || document.activeElement;
+    open = true;
+    lifeEpoch += 1;
+    selectedMeetingId = id(options.meetingId || selectedMeetingId);
+    screen = options.newMeeting ? 'new' : (selectedMeetingId ? 'home' : 'home');
+    meetingTab = options.tab === 'proposal' ? 'proposal' : 'discussion';
+    meetingView = null;
+    mainError = '';
+    invalidateOperations();
+    closing = false;
+    composing = false;
+    refreshQueued = false;
+    dom.overlay.hidden = false;
+    dom.overlay.setAttribute('aria-hidden', 'false');
+    render();
+    var epoch = lifeEpoch;
+    loadState(epoch);
+    setTimeout(function () { focusTarget(dom.close); }, 0);
+  }
+
+  function init(options) {
+    if (initialized) return root.OpenBotMeetings;
+    initialized = true;
+    options = options || {};
+    bridge = Object.prototype.hasOwnProperty.call(options, 'bridge')
+      ? options.bridge
+      : (options && typeof options.meetingState === 'function' ? options : (root.grokbot || null));
+    createModal();
+    if (bridge && typeof bridge.onMeetingsChanged === 'function') {
+      try { unsubscribe = bridge.onMeetingsChanged(handleChanged); } catch (_) { unsubscribe = null; }
+    }
+    document.addEventListener('keydown', function (event) {
+      if (!open || event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      closeDialog();
+    });
+    return root.OpenBotMeetings;
+  }
+
+  root.OpenBotMeetings = {
+    init: init,
+    open: openDialog,
+    close: closeDialog,
+    getState: function () { return JSON.parse(JSON.stringify(model)); },
+    getMeeting: function () { return meetingView ? JSON.parse(JSON.stringify(meetingView)) : null; }
+  };
+})(window);
