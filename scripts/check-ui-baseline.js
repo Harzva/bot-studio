@@ -10,8 +10,8 @@ const SHA = /^[a-f0-9]{64}$/;
 const COMMIT = /^[a-f0-9]{40}$/;
 const LIMIT = 8 * 1024 * 1024;
 const APPROVED = Object.freeze({
-  "id": "openbot-native-ui-20261020-warm-night",
-  "uiSourceCommit": "62752094aee9c51f0c539f0dd0c7e46eba3abb93",
+  "id": "openbot-native-ui-20261020-chat-polish",
+  "uiSourceCommit": "7a11ed16db4c65d94fd15f1f39c6ea1953b8f788",
   "kernelSourceCommit": "a4526818341a9887c56dc89832a171f1df448008",
   "installedSourceSha256": "27af15aeba586f3b11a80fdf5c281c65ddf0bdb046ad35bf5c5e1dce067e15e4"
 });
