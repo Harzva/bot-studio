@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "id": "openbot-native-ui-20261020-cloud-desktop-polish",
-  "uiSourceCommit": "a957801e65b13e9247991e3e5b970ff56df60adc",
-  "kernelSourceCommit": "a957801e65b13e9247991e3e5b970ff56df60adc",
-  "installedSourceSha256": "d3e4a9d0eaa539f4c51490661b3fe052de798be58eac40b415c97e9aa3068a96",
+  "id": "openbot-native-ui-20261020-cloud-desktop-refinement",
+  "uiSourceCommit": "955d17a5583bc0d2675df715247d3f850ed85da5",
+  "kernelSourceCommit": "955d17a5583bc0d2675df715247d3f850ed85da5",
+  "installedSourceSha256": "cde013f819a0ed241482be60c91f933fb034b2efb1b92005e8a1aee88b97fd1c",
   "files": {
     "src/board-layout.js": "7ecc7bb8eb45e125adc79c94dd2b2a7c57d41b922ca9792b2411983ab6b2d094",
     "renderer/assets/openbot-icon.png": "d656a08e7a7a0f598ca6f0a88766f917554b2cb075b316e430e4dc413a35840e",
@@ -91,7 +91,7 @@
     "renderer/assets/app-logos/quark-drive.png": "4bc9ffc4e70fe208d102d3bcff6be85870d4f33694ea005845528b16e015de28",
     "renderer/openbot-browser.js": "61b4610ba66517674d27e31f9033dd52578af1a20a6387184c18ce6d8a46df64",
     "renderer/openbot-browser.css": "ba5b593e2ba2b62d96fd75e6eeff2e22c7695bee306d7a0578787d0bd7391aa9",
-    "renderer/openbot-desktop.js": "9b65c59c796c33f4ea03011d35d6163706a837771a8948481855b7477fc7873c",
+    "renderer/openbot-desktop.js": "f09aacc582b07dffae738b3841375773811c8c63a93fa50aa73ed1a99d245b1d",
     "renderer/openbot-desktop.css": "da85deca28b103b274c62a9e85db8462567c88685c0994a3b5123eda1c1ceda5"
   },
   "inlineStyles": {

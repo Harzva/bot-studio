@@ -1,5 +1,13 @@
 # 原生 UI 与内核统一主线
 
+## 2026-10-20 — 云端桌面第二轮优化（源码交付）
+
+从9e94fd2继续，产品955d17a：断线清除输入依据、4/8/16秒只读恢复和隐藏暂停；作废断线前截图，防止先恢复状态再收到旧图时误恢复输入；导入后更新文件与持久反馈、忽略重复刷新；派发固定节点并保留入队提示；放大窗口键盘循环、失效禁用和画面边界。仅两处产品文件，沿用原权限/容器/依赖，CSS及其他87保护文件和inline保持。并行最新UI native-avatar-polish收尾时已前进到a9d6ae7、树干净，本轮完整保留、未合流。
+
+桌面89/89（含26状态回归）、浏览器75通过/1既有跳过、UI守卫39/39；真实Electron受控bridge工作台29、放大14分别通过，零console错误、exit0/null、PID退出。Luna接受最终截图，独立代码审阅发现的乱序截图问题先红后绿并复核通过；文件重复刷新与初期失败记录保留。此证据不替代云端实链、原生选择器或完整主App验收。
+
+最终desktop 4c0d3e7eb226ee099d7096c6b4fffafc68b6efbeb60da481350f667a3749e6c5/249；Node仍21b1d872b6a9974052b8b4a908b8efa0c001715016aafc3ca3b12b2700ba76e1/130。UI基线openbot-native-ui-20261020-cloud-desktop-refinement，88/1inline，来源955d17a；installedSourceSha256是批准前源码摘要，不是安装声明。仍为0.10.12源码补丁，没有新DMG、安装或生产升级。用法见[云端桌面](cloud-desktop.md)，本轮[机器回执](cloud-desktop-refinement-verification.json)，证据work/native-mainline-evidence/20261020-desktop-refinement。
+
 ## 2026-10-20 — 云端桌面追加源码优化（未打包）
 
 基于桌面候选2cac8994，修复单击等待期被截图刷新取消、操作后截图等待下次轮询才显示、未知输入回执提示被新截图清除、无截图时无法关闭，以及丢启动回执且GUI退出后的残留会话清理。产品提交5cf2c86和a957801；沿用原通道、权限和精确会话/代次核对，无输入重放或新依赖。仅变更两个产品模块；其余87个保护文件、CSS和inline保持。并行英文/深色/角色UI native-dark-avatars/caffa542保持干净，尚未合流。
