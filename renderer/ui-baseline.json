@@ -1,8 +1,8 @@
 {
   "schema": 1,
-  "id": "openbot-native-ui-20261020-workspace-profiles",
-  "uiSourceCommit": "fc759454d814442534afc0a61e21c8131ce54718",
-  "kernelSourceCommit": "fc759454d814442534afc0a61e21c8131ce54718",
+  "id": "openbot-native-ui-20261020-workspace-profiles-apps",
+  "uiSourceCommit": "28eaa83a5712a1fc242a5f90512907cf76b9b954",
+  "kernelSourceCommit": "28eaa83a5712a1fc242a5f90512907cf76b9b954",
   "installedSourceSha256": "d39e5222dcb665d97a6c65bcb2e4c03d0c7070f16a05852164198ebafe8977b6",
   "files": {
     "src/board-layout.js": "7ecc7bb8eb45e125adc79c94dd2b2a7c57d41b922ca9792b2411983ab6b2d094",
