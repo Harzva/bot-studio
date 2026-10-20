@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "id": "openbot-native-ui-20261020-bot-dashboards",
-  "uiSourceCommit": "7ce4e587bf241714c9fe7f2b27e52530b25508ac",
-  "kernelSourceCommit": "7ce4e587bf241714c9fe7f2b27e52530b25508ac",
-  "installedSourceSha256": "3462221f1bd6b29fb68fac1ff3adef2a34b83080018533ae3fc4569e0309ed25",
+  "id": "openbot-native-ui-20261020-meetings",
+  "uiSourceCommit": "efa495ec02c66ecc0d78c9aecbd4733c7d3f96b7",
+  "kernelSourceCommit": "efa495ec02c66ecc0d78c9aecbd4733c7d3f96b7",
+  "installedSourceSha256": "d39e5222dcb665d97a6c65bcb2e4c03d0c7070f16a05852164198ebafe8977b6",
   "files": {
     "src/board-layout.js": "7ecc7bb8eb45e125adc79c94dd2b2a7c57d41b922ca9792b2411983ab6b2d094",
     "renderer/assets/openbot-icon.png": "d656a08e7a7a0f598ca6f0a88766f917554b2cb075b316e430e4dc413a35840e",
@@ -36,7 +36,7 @@
     "renderer/openbot-companion.js": "c8ec5d4ef67498e778932376c649c2cce4aac5b2f0b0658608d427130b778cf3",
     "renderer/openbot-dialogs.js": "5958dd380d0569b86d659cbdd38860f1bbd226f5433de9e9e29840bad5e5dba8",
     "renderer/openbot-file-cards.css": "f1d027d253baf29bf5fc15ce2cc43f63a55f29a245e4002012e08d947ab0d304",
-    "renderer/openbot-icons.js": "78b69a947ca47f5f2f34741fa33d8197507768e707a0a41754660758b3315001",
+    "renderer/openbot-icons.js": "078633e1dcc7a7253fba2310e3e778744d6782a3b7b52c136b166ef7d54c56f4",
     "renderer/openbot-inspector.js": "c07644c627e4a60f08db969b97a5de22e54dcaa27ff684a1bb81230f9e3ce881",
     "renderer/openbot-macos.css": "938326ec96d686741df4ff4c20609dd709d66b4722297c997224a4fc778bbe67",
     "renderer/openbot-markdown.js": "94bb82e322b948acfc672e07d08233f54eec3b91bb0e32eff896d2905f482a05",
@@ -82,7 +82,9 @@
     "renderer/org-chart-model.js": "a50fc2c91b0461494b178c89e525562db4622facaf1c6a8d8fbad000f0e9757e",
     "renderer/openbot-org-chart.js": "b1129fd00e02869d545c7028c50a712da7fbfb1fba45a4e322801b356648f4b9",
     "renderer/openbot-org-chart.css": "fe4bf8d0edce99352a0a9ece5c1b46a081146f6b4d6976a0db2fa83e5ea92104",
-    "src/bot-scope.js": "8ae698d65eeb884f536c1f6a0d5a37a2fb47469d40a201600a17cd6058755c91"
+    "src/bot-scope.js": "8ae698d65eeb884f536c1f6a0d5a37a2fb47469d40a201600a17cd6058755c91",
+    "renderer/openbot-meetings.js": "9c9b70387e6621e700270256b8e46da9b92ca4953dd641c578d6a01a2181c469",
+    "renderer/openbot-meetings.css": "6bc59b9841167cd0f89993cd497706e5238147d2a4debebf3b52e22f82e5a752"
   },
   "inlineStyles": {
     "file": "renderer/index.html",
