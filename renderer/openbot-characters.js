@@ -16,6 +16,16 @@
     return i18n && typeof i18n.t === 'function' ? i18n.t(zh, en, params) : zh;
   };
   const ink = '#24242A';
+  // Keep the approved light artwork as the fallback while exposing semantic
+  // paint hooks for an automatic night variant.  The renderer owns identity;
+  // the theme owns the optional dark-mode paint values.
+  const cssVar = (name, fallback) => `var(${name},${fallback})`;
+  const bodyFill = fallback => cssVar('--ob-avatar-body-fill', fallback);
+  const detailFill = fallback => cssVar('--ob-avatar-detail-fill', fallback);
+  const faceFill = fallback => cssVar('--ob-avatar-face-fill', fallback);
+  const faceInk = fallback => cssVar('--ob-avatar-face-ink', fallback);
+  const faceLine = fallback => cssVar('--ob-avatar-face-line', fallback);
+  const faceAccent = fallback => cssVar('--ob-avatar-mouth-accent', fallback);
   const originalCharacters = [
     { id: 'peek', name: tr('门门', 'Peek'), color: '#2875FF', note: tr('悄悄探头，看看你在忙什么', 'Peeks out quietly to see what you are working on'), motion: tr('探头 · 眨眼', 'Peeking · blink') },
     { id: 'sprout', name: tr('芽芽', 'Sprout'), color: '#99CD45', note: tr('想法正在悄悄发芽', 'An idea is quietly taking root'), motion: tr('叶片轻摇 · 偷看', 'Leaves sway · peek') },
@@ -46,7 +56,7 @@
 .obf-avatar .obf-eye-lid{transform-box:fill-box;transform-origin:center;animation:obf-blink 8s linear infinite;animation-delay:var(--obf-phase)}
 .obf-avatar .obf-gaze{animation:obf-gaze 9s ease-in-out infinite;animation-delay:var(--obf-phase);transform:translate(2px,-1px)}
 .obf-avatar .obf-closed,.obf-avatar .obf-happy,.obf-avatar .obf-sleepy,.obf-avatar .obf-mouth-rest,.obf-avatar .obf-mouth-done,.obf-avatar .obf-mouth-flat,.obf-avatar .obf-mouth-worry,.obf-avatar .obf-mouth-await,.obf-avatar .obf-spark{display:none}
-.obf-avatar .obf-line{fill:none;stroke:${ink};stroke-width:2.8;stroke-linecap:round;stroke-linejoin:round}
+.obf-avatar .obf-line{fill:none;stroke:${faceInk(ink)};stroke-width:2.8;stroke-linecap:round;stroke-linejoin:round}
 .obf-avatar .obf-brow{stroke-width:3.3}
 .obf-avatar .obf-peeker{animation:obf-peek 10s ease-in-out infinite;animation-delay:var(--obf-phase)}
 .obf-avatar .obf-leaves{transform-origin:64px 43px;animation:obf-leaf 6s ease-in-out infinite;animation-delay:var(--obf-phase)}
@@ -74,7 +84,7 @@
 .obf-avatar[data-state="rest"] .obf-closed,.obf-avatar[data-state="rest"] .obf-mouth-rest{display:inline}
 .obf-avatar[data-state="rest"] .obf-body{animation:obf-rest 8s ease-in-out infinite;animation-delay:var(--obf-phase)}
 .obf-avatar[data-state="rest"] .obf-eye-lid,.obf-avatar[data-state="rest"] .obf-gaze,.obf-avatar[data-state="rest"] .obf-leaves,.obf-avatar[data-state="rest"] .obf-ear,.obf-avatar[data-state="rest"] .obf-peeker,.obf-avatar[data-state="rest"] .obf-fold-tip,.obf-avatar[data-state="rest"] .obf-bubble-tip{animation:none}
-.obf-avatar[data-character="peek"] .obf-line{stroke:#FFF}
+.obf-avatar[data-character="peek"] .obf-line{stroke:${faceLine('#FFF')}}
 .obf-avatar[data-motion="paused"] *{animation-play-state:paused!important}
 .obf-avatar[data-motion="off"] *{animation:none!important;transition:none!important}
 @keyframes obf-blink{0%,33%,38%,100%{transform:scaleY(1)}35%,36%{transform:scaleY(.08)}}
@@ -102,8 +112,8 @@
     const pupilX = Math.min(4.8, rx * .45), pupilY = ry * .63;
     // No clipping paths / IDs; pupils stay inside the sclera over the full gaze range.
     return `<g class="obf-eye obf-eye-${side}" transform="translate(${x} ${y}) rotate(${options.rotate || 0})"><g class="obf-eye-lid">
-<g class="obf-open"><ellipse rx="${rx}" ry="${ry}" fill="#FFF"/><g class="obf-gaze"><ellipse rx="${pupilX}" ry="${pupilY}" fill="${ink}"/></g></g>
-<g class="obf-sleepy"><path d="M${-rx},0 Q0,${ry * .45} ${rx},0 A${rx},${ry} 0 0 1 ${-rx},0Z" fill="#FFF"/><path d="M${-rx + 1},0 Q0,${ry * .36} ${rx - 1},0 Q${rx - 1},${ry * .65} 0,${ry * .67} Q${-rx + 1},${ry * .65} ${-rx + 1},0Z" fill="${ink}"/></g>
+<g class="obf-open"><ellipse rx="${rx}" ry="${ry}" fill="${faceFill('#FFF')}"/><g class="obf-gaze"><ellipse rx="${pupilX}" ry="${pupilY}" fill="${faceInk(ink)}"/></g></g>
+<g class="obf-sleepy"><path d="M${-rx},0 Q0,${ry * .45} ${rx},0 A${rx},${ry} 0 0 1 ${-rx},0Z" fill="${faceFill('#FFF')}"/><path d="M${-rx + 1},0 Q0,${ry * .36} ${rx - 1},0 Q${rx - 1},${ry * .65} 0,${ry * .67} Q${-rx + 1},${ry * .65} ${-rx + 1},0Z" fill="${faceInk(ink)}"/></g>
 <path class="obf-line obf-happy" d="M${rx * .65},${-ry * .35} Q${-rx * .1},${-ry * .2} ${-rx * .62},${ry * .22} L${rx * .5},${ry * .3}"/>
 <path class="obf-line obf-closed" d="M${-rx * .68},0 Q0,${ry * .72} ${rx * .68},0"/>
 </g></g>`;
@@ -113,7 +123,7 @@
     return `<g class="obf-face-sway">${eye(...left, 'left', o.eyeOptions || {})}${eye(...right, 'right', o.eyeOptions || {})}
 ${brows.map(d => `<path class="obf-line obf-brow" d="${d}"/>`).join('')}
 <g transform="translate(${mouth[0]} ${mouth[1]})">
-${excited ? `<g class="obf-mouth-idle"><path d="M-6-3Q0-6 6-3Q7 7 0 8Q-6 7-6-3Z" fill="${ink}"/><path d="M-4 5Q0 1 4 5Q2 9-1 8Q-3 7-4 5Z" fill="#FF727A"/></g>` : '<path class="obf-line obf-mouth-idle" d="M-3.4-1Q0 4.5 4-1.5"/>'}
+${excited ? `<g class="obf-mouth-idle"><path d="M-6-3Q0-6 6-3Q7 7 0 8Q-6 7-6-3Z" fill="${faceInk(ink)}"/><path d="M-4 5Q0 1 4 5Q2 9-1 8Q-3 7-4 5Z" fill="${faceAccent('#FF727A')}"/></g>` : '<path class="obf-line obf-mouth-idle" d="M-3.4-1Q0 4.5 4-1.5"/>'}
 <path class="obf-line obf-mouth-done" d="M-4.5-1Q0 6 5-2"/><path class="obf-line obf-mouth-rest" d="M-2 1Q0 2.6 2 1"/>
 <path class="obf-line obf-mouth-flat" d="M-3.5 1H3.5"/><path class="obf-line obf-mouth-worry" d="M-4 2Q0-3 4 2"/><ellipse class="obf-line obf-mouth-await" cy="1" rx="2.2" ry="2.7"/>
 </g></g>`;
@@ -122,29 +132,29 @@ ${excited ? `<g class="obf-mouth-idle"><path d="M-6-3Q0-6 6-3Q7 7 0 8Q-6 7-6-3Z"
   function drawing(id) {
     switch (id) {
       case 'peek':
-        return `<g class="obf-peeker"><path d="M90 49C72 49 56 66 56 87C56 108 69 116 94 116H102V68Q102 49 90 49Z" fill="${ink}"/>${face({ left: [68, 82], right: [82, 76], mouth: [76, 94], eyeOptions: { rx: 6.6, ry: 9.1, rotate: -9 } })}</g><path d="M12 108V62C12 29 30 12 64 12S116 29 116 62V108Q116 116 108 116H93Q85 116 85 108V66C85 49 79 42 64 42S43 49 43 66V108Q43 116 35 116H20Q12 116 12 108Z" fill="#2875FF"/>`;
+        return `<g class="obf-peeker"><path d="M90 49C72 49 56 66 56 87C56 108 69 116 94 116H102V68Q102 49 90 49Z" fill="${faceInk(ink)}"/>${face({ left: [68, 82], right: [82, 76], mouth: [76, 94], eyeOptions: { rx: 6.6, ry: 9.1, rotate: -9 } })}</g><path d="M12 108V62C12 29 30 12 64 12S116 29 116 62V108Q116 116 108 116H93Q85 116 85 108V66C85 49 79 42 64 42S43 49 43 66V108Q43 116 35 116H20Q12 116 12 108Z" fill="${bodyFill('#2875FF')}"/>`;
       case 'sprout':
-        return `<g class="obf-leaves"><path d="M63 47C66 31 54 33 46 24C35 10 44 3 55 9C68 14 70 26 66 39C72 22 85 21 91 26C99 35 82 39 68 37L66 48Z" fill="#78BA3E"/><path d="M64 34C50 30 42 23 42 16C42 7 50 5 57 9C69 15 68 27 64 34Z" fill="#99CD45"/></g><path d="M62 39C82 39 88 56 101 70C120 91 106 115 79 117C48 121 22 108 22 83C22 57 39 39 62 39Z" fill="#99CD45"/>${face({ left: [46, 75], right: [76, 84], mouth: [60, 97], brows: ['M44 56L48 55', 'M78 64L81 67'], eyeOptions: { rotate: -10 } })}`;
+        return `<g class="obf-leaves"><path d="M63 47C66 31 54 33 46 24C35 10 44 3 55 9C68 14 70 26 66 39C72 22 85 21 91 26C99 35 82 39 68 37L66 48Z" fill="${detailFill('#78BA3E')}"/><path d="M64 34C50 30 42 23 42 16C42 7 50 5 57 9C69 15 68 27 64 34Z" fill="${bodyFill('#99CD45')}"/></g><path d="M62 39C82 39 88 56 101 70C120 91 106 115 79 117C48 121 22 108 22 83C22 57 39 39 62 39Z" fill="${bodyFill('#99CD45')}"/>${face({ left: [46, 75], right: [76, 84], mouth: [60, 97], brows: ['M44 56L48 55', 'M78 64L81 67'], eyeOptions: { rotate: -10 } })}`;
       case 'tuantuan':
-        return `<path d="M23 56C27 36 43 18 61 20C74 20 82 27 88 34C111 36 121 57 113 76C122 99 109 115 89 116C79 116 70 114 64 113C43 122 21 114 20 97C3 84 8 64 23 56Z" fill="#FF6068"/>${face({ left: [45, 75], right: [81, 66], mouth: [64, 89], brows: ['M75 46L80 44'], eyeOptions: { rotate: -12 } })}`;
+        return `<path d="M23 56C27 36 43 18 61 20C74 20 82 27 88 34C111 36 121 57 113 76C122 99 109 115 89 116C79 116 70 114 64 113C43 122 21 114 20 97C3 84 8 64 23 56Z" fill="${bodyFill('#FF6068')}"/>${face({ left: [45, 75], right: [81, 66], mouth: [64, 89], brows: ['M75 46L80 44'], eyeOptions: { rotate: -12 } })}`;
       case 'bubble':
-        return `<circle class="obf-bubble-tip" cx="100" cy="34" r="21" fill="#49CFD6"/><path d="M111 76C111 103 91 117 62 117C31 118 13 103 13 80C13 53 33 29 64 29C92 29 111 49 111 76Z" fill="#49CFD6"/>${face({ left: [45, 82], right: [77, 69], mouth: [64, 91], brows: ['M38 61L41 58', 'M72 49Q75 47 78 49'], eyeOptions: { rotate: -13 } })}`;
+        return `<circle class="obf-bubble-tip" cx="100" cy="34" r="21" fill="${bodyFill('#49CFD6')}"/><path d="M111 76C111 103 91 117 62 117C31 118 13 103 13 80C13 53 33 29 64 29C92 29 111 49 111 76Z" fill="${bodyFill('#49CFD6')}"/>${face({ left: [45, 82], right: [77, 69], mouth: [64, 91], brows: ['M38 61L41 58', 'M72 49Q75 47 78 49'], eyeOptions: { rotate: -13 } })}`;
       case 'fold':
-        return `<path d="M30 21Q17 21 17 36V98Q17 115 35 115H94Q113 115 113 97V48L88 21Z" fill="#A38AF7"/><path class="obf-fold-tip" d="M88 21V38Q88 48 99 48H113Z" fill="#C4B2FD"/>${face({ left: [50, 79], right: [81, 70], mouth: [67, 91], brows: ['M42 60L46 56'], eyeOptions: { rotate: -11 } })}`;
+        return `<path d="M30 21Q17 21 17 36V98Q17 115 35 115H94Q113 115 113 97V48L88 21Z" fill="${bodyFill('#A38AF7')}"/><path class="obf-fold-tip" d="M88 21V38Q88 48 99 48H113Z" fill="${detailFill('#C4B2FD')}"/>${face({ left: [50, 79], right: [81, 70], mouth: [67, 91], brows: ['M42 60L46 56'], eyeOptions: { rotate: -11 } })}`;
       case 'mochi':
-        return `<path d="M11 94C13 68 34 37 60 35C92 31 111 57 118 88C123 107 114 115 97 115H33Q8 115 11 94Z" fill="#FFCE48"/><path d="M30 88L33 91M97 84L94 88" fill="none" stroke="#FF706C" stroke-width="7" stroke-linecap="round"/>${face({ left: [49, 72], right: [79, 68], mouth: [65, 89], brows: ['M43 54L47 51'], eyeOptions: { rotate: -8 } })}`;
+        return `<path d="M11 94C13 68 34 37 60 35C92 31 111 57 118 88C123 107 114 115 97 115H33Q8 115 11 94Z" fill="${bodyFill('#FFCE48')}"/><path d="M30 88L33 91M97 84L94 88" fill="none" stroke="#FF706C" stroke-width="7" stroke-linecap="round"/>${face({ left: [49, 72], right: [79, 68], mouth: [65, 89], brows: ['M43 54L47 51'], eyeOptions: { rotate: -8 } })}`;
       case 'ghost':
-        return `<path d="M17 89C20 49 34 19 65 19C98 19 109 49 114 83L119 103C120 118 99 120 88 111C76 123 50 121 43 111C27 124 8 117 12 102Z" fill="#9664F5"/>${face({ left: [47, 66], right: [87, 68], mouth: [65, 83] })}`;
+        return `<path d="M17 89C20 49 34 19 65 19C98 19 109 49 114 83L119 103C120 118 99 120 88 111C76 123 50 121 43 111C27 124 8 117 12 102Z" fill="${bodyFill('#9664F5')}"/>${face({ left: [47, 66], right: [87, 68], mouth: [65, 83] })}`;
       case 'moon':
-        return `<path d="M57 19C30 22 10 49 12 77C14 103 36 117 69 117C98 117 115 103 119 83Q123 72 112 72C81 73 64 56 63 32C63 23 64 16 57 19Z" fill="#6C9BEF"/>${face({ left: [45, 81], right: [77, 87], mouth: [61, 97], brows: ['M42 68L46 67', 'M79 72L83 75'], eyeOptions: { rx: 9.7, ry: 11.5, rotate: -5 } })}`;
+        return `<path d="M57 19C30 22 10 49 12 77C14 103 36 117 69 117C98 117 115 103 119 83Q123 72 112 72C81 73 64 56 63 32C63 23 64 16 57 19Z" fill="${bodyFill('#6C9BEF')}"/>${face({ left: [45, 81], right: [77, 87], mouth: [61, 97], brows: ['M42 68L46 67', 'M79 72L83 75'], eyeOptions: { rx: 9.7, ry: 11.5, rotate: -5 } })}`;
       case 'curl':
-        return `<path d="M115 57C116 80 98 90 87 82C80 90 88 100 101 100C108 100 108 107 100 111C77 122 36 119 20 102C0 81 16 45 43 28C75 7 113 20 115 57Z" fill="#FF953E"/><path d="M87 82C83 72 87 66 95 66C106 66 105 77 98 81Q92 84 87 82Z" fill="#E97E26"/>${face({ left: [40, 78], right: [67, 65], mouth: [56, 88], brows: ['M60 47L64 45'], eyeOptions: { rotate: -14 } })}`;
+        return `<path d="M115 57C116 80 98 90 87 82C80 90 88 100 101 100C108 100 108 107 100 111C77 122 36 119 20 102C0 81 16 45 43 28C75 7 113 20 115 57Z" fill="${bodyFill('#FF953E')}"/><path d="M87 82C83 72 87 66 95 66C106 66 105 77 98 81Q92 84 87 82Z" fill="${detailFill('#E97E26')}"/>${face({ left: [40, 78], right: [67, 65], mouth: [56, 88], brows: ['M60 47L64 45'], eyeOptions: { rotate: -14 } })}`;
       case 'clover':
-        return `<path d="M64 29C44 6 16 17 17 43C17 52 21 60 24 64C6 82 9 105 28 113C43 121 56 113 64 107C78 123 103 120 112 103C122 86 112 72 104 65C126 43 112 16 92 18C80 17 72 21 64 29Z" fill="#F65B8B"/>${face({ left: [44, 68], right: [78, 77], mouth: [59, 89], brows: ['M75 58L79 57'], eyeOptions: { rotate: -8 } })}`;
+        return `<path d="M64 29C44 6 16 17 17 43C17 52 21 60 24 64C6 82 9 105 28 113C43 121 56 113 64 107C78 123 103 120 112 103C122 86 112 72 104 65C126 43 112 16 92 18C80 17 72 21 64 29Z" fill="${bodyFill('#F65B8B')}"/>${face({ left: [44, 68], right: [78, 77], mouth: [59, 89], brows: ['M75 58L79 57'], eyeOptions: { rotate: -8 } })}`;
       case 'seed':
-        return `<path d="M68 18C83 20 107 45 115 66C125 89 100 108 77 117C58 125 39 111 23 93C10 80 9 70 19 57C31 42 53 17 68 18Z" fill="#8EB84B"/>${face({ left: [50, 80], right: [82, 66], mouth: [67, 92], brows: ['M41 63L45 60', 'M77 47Q80 45 84 47'], eyeOptions: { rotate: -12 } })}`;
+        return `<path d="M68 18C83 20 107 45 115 66C125 89 100 108 77 117C58 125 39 111 23 93C10 80 9 70 19 57C31 42 53 17 68 18Z" fill="${bodyFill('#8EB84B')}"/>${face({ left: [50, 80], right: [82, 66], mouth: [67, 92], brows: ['M41 63L45 60', 'M77 47Q80 45 84 47'], eyeOptions: { rotate: -12 } })}`;
       case 'capsule':
-        return `<g class="obf-ear"><circle cx="37" cy="27" r="11" fill="#54BFF3"/><circle cx="92" cy="26" r="11" fill="#54BFF3"/></g><path d="M25 73C22 48 35 28 63 28C94 27 105 45 109 75C115 107 101 118 71 119C39 123 30 106 25 73Z" fill="#54BFF3"/>${face({ left: [46, 71], right: [78, 60], mouth: [65, 85], excited: true, eyeOptions: { rotate: -12 } })}`;
+        return `<g class="obf-ear"><circle cx="37" cy="27" r="11" fill="${bodyFill('#54BFF3')}"/><circle cx="92" cy="26" r="11" fill="${bodyFill('#54BFF3')}"/></g><path d="M25 73C22 48 35 28 63 28C94 27 105 45 109 75C115 107 101 118 71 119C39 123 30 106 25 73Z" fill="${bodyFill('#54BFF3')}"/>${face({ left: [46, 71], right: [78, 60], mouth: [65, 85], excited: true, eyeOptions: { rotate: -12 } })}`;
       default: throw new Error('Unknown character');
     }
   }

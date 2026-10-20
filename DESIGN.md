@@ -124,3 +124,11 @@ English is a product language, not a second visual system. Keep the neutral char
 Use short sentence-case labels so the existing rows and cards keep their rhythm. Settings remain grouped as label/value rows with a restrained description below each label. App connections retain the compact two-column cards and explicit availability labels (`Not connected`, `Planned`, `Requires app configuration`) instead of implying that an unconfigured connector is active. Modals keep one clear title, one short explanation, and a single primary action; long forms scroll inside the modal rather than expanding the page.
 
 The English acceptance pass covers the chat empty state, New Bot dialog, General and App connections settings, light theme, Bot Board, Spaces dashboard and organization chart, Meetings, and the 980px window. Reference captures are kept in `work/native-mainline-evidence/20261020-english-ui/`; they use synthetic isolated Bots and contain no real account data. A CJK scan is expected to find no authored product labels in English surfaces; the one intentional Chinese message in the fixture demonstrates that user content is not rewritten.
+
+## 0.10.13：深色角色身份配色
+
+深色模式保留炭黑页面和现有动作蓝，把角色识别交给一组偏夜间的暖色语义变量。门门（Peek）与啵啵（Capsule）使用更明确的琥珀与金盏花色作为主脑和常用伙伴；橙色、珊瑚红、莓色承担果实与活泼角色；薄荷、鼠尾草和薰衣草保留 32 个身份之间的距离；云朵、眠眠和墨墨使用克制的冷色轮廓。眼白使用暖纸色，瞳孔和面部细线保持深色小点；墨墨改用较亮的石墨蓝灰轮廓，避免在深色面板上消失。
+
+`renderer/openbot-avatar-theme.css` 只在 `prefers-color-scheme: dark` 下提供 `--ob-avatar-body-fill`、`--ob-avatar-detail-fill`、`--ob-avatar-shadow-fill`、`--ob-avatar-face-fill`、`--ob-avatar-face-ink`、`--ob-avatar-face-line`、`--ob-avatar-mouth-accent` 和 `--ob-avatar-cheek-fill`。两个 SVG 生成器保留原始颜色作为变量 fallback，并给主要形体、细节和面部绘制提供语义钩子；因此浅色像素、角色顺序、几何形状、动效、状态表达和旧头像 ID 映射继续不变。外层 `--ob-accent` 仍承载 Bot 保存的颜色，主题层不重写用户数据。
+
+应用侧栏中的动态 OB 标志只在运行时深色品牌容器内使用琥珀填充并让黑色计数点落在暖色 counter 上；静态 SVG、应用图标和 Dock 导出继续使用原始蓝色。没有新增设置、滤镜、全局操作色或装饰性光晕。
