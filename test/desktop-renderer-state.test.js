@@ -52,7 +52,12 @@ function fixture() {
   Object.assign(state, frame(), { running: true, owner: 'human', available: true, desktopEnabled: true,
     statusAt: Date.now(), shot: frame(), files: [{ name: 'owned.txt', size: 1 }], draftText: '保留草稿', taskDraft: 'owned task' });
   element('control').dataset.obDesktopControl = 'release';
-  const repaint = () => { repaints++; card = newCard(); bind(); };
+  const repaint = () => {
+    repaints++; elements.clear(); card = newCard();
+    element('control').dataset.obDesktopControl = state.owner === 'human' ? 'release' : 'takeover';
+    element('task-status').textContent = state.taskNotice || '任务状态由现有审批与任务面板返回。';
+    bind();
+  };
   const bind = () => api.bind(root, { id: 'owned', executionLocation: 'node' }, { rerender: repaint });
   bind();
   const fireTimer = delay => {
@@ -60,7 +65,9 @@ function fixture() {
     if (!entry) return false;
     timers.delete(entry[0]); entry[1].fn(); return true;
   };
-  return { api, state, requests, element, frame, root, fireTimer, repaint, get repaints() { return repaints; } };
+  return { api, state, requests, element, frame, root, fireTimer, repaint, document,
+    get timers() { return [...timers.values()].map(timer => timer.delay); },
+    get repaints() { return repaints; } };
 }
 
 test('control, close and input invalidate older pending captures before any response can restore them', async () => {
@@ -304,4 +311,158 @@ test('post-input observation repaints the replacement card without waiting for a
   f.requests[1].resolve(f.frame({ inputRevision: 4 })); await turn();
   assert.equal(f.state.shot.inputRevision, 4);
   assert.equal(f.repaints, 2, 'observation receipt updates the currently mounted card');
+});
+
+test('a lost connection removes stale input authority and recovers by status then observation only', async () => {
+  const f = fixture(), capture = f.api.capture(f.state, f.repaint);
+  await turn();
+  f.requests[0].reject(new Error('connection interrupted')); await capture; await turn();
+  assert.equal(f.state.shot, null);
+  assert.equal(f.state.recoveryNeeded, true);
+  assert.match(f.api.html({ bot: { id: 'owned', executionLocation: 'node' } }), /连接待恢复/);
+  f.element('send-key').emit(); await turn();
+  assert.equal(f.requests.length, 1, 'old frame cannot authorize input while disconnected');
+  assert.equal(f.fireTimer(4000), true);
+  await turn();
+  assert.equal(f.requests[1].operation, 'status');
+  f.requests[1].resolve(f.frame({ generation: 4, inputRevision: 0, running: true, available: true }));
+  await turn();
+  assert.equal(f.requests[2].operation, 'capture');
+  assert.equal(f.requests[2].body.generation, 4);
+  f.requests[2].resolve(f.frame({ generation: 4, inputRevision: 0 }));
+  await turn(); await turn();
+  assert.equal(f.state.recoveryNeeded, false);
+  assert.equal(f.state.shot.generation, 4);
+  assert.deepEqual(f.requests.map(r => r.operation), ['capture', 'status', 'capture']);
+  assert.deepEqual(f.timers, [2000], 'only the active card owns one polling timer');
+});
+
+test('recovery backs off, pauses when hidden and does not reopen a stopped remote session', async () => {
+  const f = fixture(), capture = f.api.capture(f.state, f.repaint);
+  await turn();
+  f.requests[0].resolve({ ok: false, message: 'node unreachable' }); await capture; await turn();
+  assert.equal(f.fireTimer(4000), true); await turn();
+  f.requests[1].reject(new Error('still offline')); await turn(); await turn();
+  assert.equal(f.fireTimer(8000), true); await turn();
+  f.requests[2].resolve({ ok: false, message: 'still offline' }); await turn(); await turn();
+  assert.deepEqual(f.timers, [16000]);
+  f.document.hidden = true; f.document.emit('visibilitychange'); await turn();
+  assert.deepEqual(f.timers, []);
+  f.document.hidden = false; f.document.emit('visibilitychange'); await turn();
+  assert.equal(f.requests[3].operation, 'status');
+  f.requests[3].resolve(f.frame({ running: false, generation: 5, inputRevision: 0 }));
+  await turn(); await turn();
+  assert.equal(f.state.running, false);
+  assert.equal(f.state.recoveryNeeded, false);
+  assert.equal(f.requests.length, 4);
+  assert(!f.requests.some(r => ['input', 'open', 'control'].includes(r.operation)));
+});
+
+test('import refreshes files using its acknowledged revision and shows a persistent receipt', async () => {
+  const f = fixture();
+  f.element('import').emit(); await turn();
+  f.requests[0].resolve(f.frame({ inputRevision: 4, name: 'imported.txt', actionApplied: true }));
+  await turn();
+  assert.equal(f.requests[1].operation, 'files');
+  assert.equal(f.requests[1].body.inputRevision, 4);
+  f.requests[1].resolve(f.frame({ inputRevision: 4, files: [{ name: 'imported.txt', size: 8 }] }));
+  await turn();
+  assert.equal(f.requests[2].operation, 'capture');
+  f.requests[2].resolve(f.frame({ inputRevision: 4 })); await turn();
+  const html = f.api.html({ bot: { id: 'owned', executionLocation: 'node' } });
+  assert.match(html, /已导入 imported.txt/);
+  assert.equal(f.state.files[0].name, 'imported.txt');
+  assert.equal(f.state.filesLoaded, true);
+  assert.equal(f.requests.filter(r => r.operation === 'select-file').length, 1);
+});
+
+test('canceled import stays silent and an unknown import never repeats the transfer', async () => {
+  const f = fixture();
+  f.element('import').emit(); await turn();
+  f.requests[0].resolve({ ok: false, canceled: true, message: '未选择文件' }); await turn();
+  assert.equal(f.state.error, '');
+  assert.equal(f.requests.length, 1);
+  f.element('import').emit(); await turn();
+  f.requests[1].reject(new Error('import acknowledgement lost')); await turn();
+  assert.equal(f.requests[2].operation, 'capture');
+  assert.equal(f.requests.filter(r => r.operation === 'select-file').length, 2);
+  f.requests[2].resolve(f.frame({ inputRevision: 4 })); await turn();
+  assert.match(f.state.actionNotice, /操作可能已执行/);
+});
+
+test('files from a previous node are cleared and an unread directory is not described as empty', async () => {
+  const f = fixture();
+  f.state.filesLoaded = true;
+  f.element('refresh').emit(); await turn();
+  f.requests[0].resolve(f.frame({ hostId: 'replacement_node', generation: 0, inputRevision: 0, running: false }));
+  await turn();
+  assert.equal(f.state.files.length, 0);
+  assert.equal(f.state.filesLoaded, false);
+  const html = f.api.html({ bot: { id: 'owned', executionLocation: 'node' } });
+  assert.match(html, /尚未读取工作目录/);
+  assert.doesNotMatch(html, /工作目录暂无文件/);
+});
+
+test('task receipts survive actual card replacement and pin the node selected at submission', async () => {
+  const f = fixture(), observedAt = f.state.statusAt;
+  f.element('dispatch').emit(); await turn();
+  assert.equal(f.requests[0].body.hostId, 'owned_node');
+  f.requests[0].resolve({ ok: true, task: { id: 'owned_task', botId: 'owned', hostId: 'owned_node',
+    screenDriverId: 'linux-desktop', status: 'queued' } });
+  await turn();
+  assert.equal(f.state.taskId, 'owned_task');
+  assert.equal(f.state.statusAt, observedAt, 'task enqueue is not a screen status observation');
+  assert.match(f.element('task-status').textContent, /任务已提交/);
+  assert.match(f.api.html({ bot: { id: 'owned', executionLocation: 'node' } }), /任务已提交/);
+  assert.equal(f.state.taskDraft, 'owned task');
+});
+
+test('a late screenshot cannot restore input after a newer connection failure', async () => {
+  const f = fixture(), old = f.api.capture(f.state, f.repaint);
+  await turn();
+  f.element('refresh').emit(); await turn();
+  f.requests[1].reject(new Error('disconnected')); await turn();
+  f.requests[0].resolve(f.frame()); await old;
+  assert.equal(f.state.recoveryNeeded, true);
+  assert.equal(f.state.shot, null);
+  f.element('send-key').emit(); await turn();
+  assert.equal(f.requests.length, 2);
+});
+
+test('import acknowledgement is retained when its file-list refresh fails', async () => {
+  const f = fixture();
+  f.element('import').emit(); await turn();
+  f.requests[0].resolve(f.frame({ inputRevision: 4, name: 'imported.txt' })); await turn();
+  f.requests[1].resolve({ ok: false, message: 'list unavailable' }); await turn();
+  assert.match(f.state.filesNotice, /已导入 imported.txt/);
+  assert.match(f.state.filesNotice, /list unavailable/);
+  f.requests[2].resolve(f.frame({ inputRevision: 4 })); await turn();
+  assert.equal(f.requests.filter(r => r.operation === 'select-file').length, 1);
+});
+
+test('duplicate file refresh clicks do not replace a successful list with a failure notice', async () => {
+  const f = fixture();
+  f.element('files').emit(); f.element('files').emit(); await turn();
+  assert.equal(f.requests.length, 1);
+  f.requests[0].resolve(f.frame({ files: [{ name: 'new.txt', size: 12 }] })); await turn();
+  assert.equal(f.state.files[0].name, 'new.txt');
+  assert.equal(f.state.filesNotice, '');
+});
+
+test('status recovery starts a fresh capture and rejects a pre-disconnect reply', async () => {
+  const f = fixture(), old = f.api.capture(f.state, f.repaint);
+  await turn();
+  f.element('refresh').emit(); await turn();
+  f.requests[1].reject(new Error('disconnected')); await turn();
+  f.element('refresh').emit(); await turn();
+  f.requests[2].resolve(f.frame()); await turn();
+  assert.equal(f.requests[3]?.operation, 'capture', 'recovery must observe a fresh frame');
+  f.requests[0].resolve(f.frame({ dataUrl: 'pre-disconnect' })); await old;
+  assert.equal(f.state.shot, null);
+  assert.equal(f.state.loading, true, 'old completion cannot clear current capture state');
+  f.element('send-key').emit(); await turn();
+  assert.equal(f.requests.length, 4);
+  f.requests[3].resolve(f.frame({ dataUrl: 'recovered-frame' })); await turn();
+  assert.equal(f.state.shot.dataUrl, 'recovered-frame');
+  assert.equal(f.state.loading, false);
 });

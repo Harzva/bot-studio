@@ -3898,9 +3898,10 @@ function bindDesktopFocusFallback(root, bot){
     modal.setAttribute('data-ob-desktop-focus-modal', id);
     modal.setAttribute('role','dialog');
     modal.setAttribute('aria-modal','true');
-    modal.setAttribute('aria-label','放大云端 Linux 桌面');
+    var titleId = 'ob-desktop-focus-title-'+id.replace(/[^A-Za-z0-9_-]/g,'-');
+    modal.setAttribute('aria-labelledby',titleId);
     modal.innerHTML = '<div class="ob-desktop-focus-shell">'
-      + '<div class="ob-desktop-focus-head"><div><div class="ob-desktop-focus-title">云端 Linux 桌面</div><div class="ob-desktop-focus-subtitle">放大预览 · 关闭此视图不会关闭云桌面</div></div><div class="ob-desktop-focus-status" data-ob-desktop-focus-status></div><button class="btn" type="button" data-ob-desktop-focus-close>关闭放大</button></div>'
+      + '<div class="ob-desktop-focus-head"><div><div class="ob-desktop-focus-title" id="'+titleId+'">云端 Linux 桌面</div><div class="ob-desktop-focus-subtitle">放大预览 · 关闭此视图不会关闭云桌面</div></div><div class="ob-desktop-focus-status" data-ob-desktop-focus-status></div><button class="btn" type="button" data-ob-desktop-focus-close>关闭放大</button></div>'
       + '<div class="ob-desktop-focus-body">'
       + '<div class="ob-desktop-focus-toolbar" data-ob-desktop-focus-toolbar><button class="btn" type="button" data-focus-forward="control"></button><button class="btn" type="button" data-focus-forward="capture">刷新预览</button><button class="btn danger" type="button" data-focus-forward="close">关闭桌面</button></div>'
       + '<div class="ob-desktop-focus-frame" data-ob-desktop-focus-frame></div>'
@@ -3925,6 +3926,20 @@ function bindDesktopFocusFallback(root, bot){
     var key = modal.querySelector('[data-ob-desktop-focus-key]');
     var text = modal.querySelector('[data-ob-desktop-focus-text]');
     var focusControl = modal.querySelector('[data-focus-forward="control"]');
+    var focusables = function(){
+      return Array.prototype.filter.call(modal.querySelectorAll('button:not([disabled]),select:not([disabled]),textarea:not([disabled]),input:not([disabled]),a[href],[tabindex]:not([tabindex="-1"])'), function(node){
+        return !node.disabled && node.tabIndex >= 0 && (node.offsetWidth || node.offsetHeight || node.getClientRects().length);
+      });
+    };
+    var trapTab = function(event){
+      if (event.key !== 'Tab') return;
+      var items = focusables();
+      if (!items.length) return;
+      var index = items.indexOf(document.activeElement);
+      var next = index < 0 ? 0 : (index + (event.shiftKey ? -1 : 1) + items.length) % items.length;
+      event.preventDefault();
+      items[next].focus({preventScroll:true});
+    };
     var forward = function(kind){
       var c=source(), node=null;
       if (!c) return;
@@ -3940,7 +3955,9 @@ function bindDesktopFocusFallback(root, bot){
       var runtime=c.querySelector('.ob-desktop-runtime');
       var sourceMeta=c.querySelector('.ob-desktop-meta');
       if (runtime) status.innerHTML=runtime.innerHTML;
+      else status.textContent='桌面状态不可用';
       if (sourceMeta) meta.innerHTML=sourceMeta.innerHTML;
+      else meta.textContent='当前桌面状态不可用。';
       if (image){
         var currentImg=frame.querySelector('img');
         if (!currentImg || currentImg.src !== image.src){
@@ -3950,30 +3967,34 @@ function bindDesktopFocusFallback(root, bot){
           currentImg.src=image.src;
           frame.appendChild(currentImg);
         }
-      } else if (!frame.querySelector('.ob-desktop-placeholder')) {
-        frame.innerHTML='<div class="ob-desktop-placeholder"><strong>等待桌面截图</strong>请从右栏刷新当前预览。</div>';
+      } else {
+        if (frame.querySelector('img')) frame.innerHTML='';
+        if (!frame.querySelector('.ob-desktop-placeholder')) frame.innerHTML='<div class="ob-desktop-placeholder"><strong>等待桌面截图</strong>请从右栏刷新当前预览。</div>';
       }
       var control=c.querySelector('[data-ob-desktop-control]');
       if (control){ focusControl.textContent=control.textContent; focusControl.disabled=control.disabled; }
+      else { focusControl.textContent='状态不可用'; focusControl.disabled=true; }
       var capture=c.querySelector('[data-ob-desktop-capture]'), close=c.querySelector('[data-ob-desktop-close]');
       var captureButton=modal.querySelector('[data-focus-forward="capture"]'), closeButton=modal.querySelector('[data-focus-forward="close"]');
-      if (capture) captureButton.disabled=capture.disabled;
-      if (close) closeButton.disabled=close.disabled;
+      captureButton.disabled=capture ? capture.disabled : true;
+      closeButton.disabled=close ? close.disabled : true;
       var sourceKey=c.querySelector('[data-ob-desktop-key]');
       if (sourceKey){ if (key.options.length !== sourceKey.options.length) key.innerHTML=sourceKey.innerHTML; if (document.activeElement !== key) key.value=sourceKey.value; key.disabled=sourceKey.disabled; }
+      else { key.innerHTML=''; key.value=''; key.disabled=true; }
       var sourceText=c.querySelector('[data-ob-desktop-text]');
       if (sourceText && document.activeElement !== text) text.value=sourceText.value;
-      if (sourceText) text.disabled=sourceText.disabled;
+      text.disabled=sourceText ? sourceText.disabled : true;
       var keySend=c.querySelector('[data-ob-desktop-send-key]'), textSend=c.querySelector('[data-ob-desktop-send-text]');
       var keyButton=modal.querySelector('[data-ob-desktop-focus-send-key]'), textButton=modal.querySelector('[data-ob-desktop-focus-send-text]');
-      if (keySend) keyButton.disabled=keySend.disabled;
-      if (textSend) textButton.disabled=textSend.disabled;
+      keyButton.disabled=keySend ? keySend.disabled : true;
+      textButton.disabled=textSend ? textSend.disabled : true;
     };
     var mapClick = function(event, buttonName, clickCount){
       var c=source(), original=sourceImage(), enlarged=frame.querySelector('img');
       if (!c || !original || !enlarged || original.disabled) return;
       var from=enlarged.getBoundingClientRect(), to=original.getBoundingClientRect();
       if (!from.width || !from.height || !to.width || !to.height) return;
+      if (event.clientX < from.left || event.clientX >= from.right || event.clientY < from.top || event.clientY >= from.bottom) return;
       var x=to.left+(event.clientX-from.left)*(to.width/from.width), y=to.top+(event.clientY-from.top)*(to.height/from.height);
       var detail=typeof event.detail === 'number' ? event.detail : (clickCount || 1);
       original.dispatchEvent(new MouseEvent(event.type || 'click',{bubbles:true,cancelable:true,clientX:x,clientY:y,button:buttonName==='right'?2:0,detail:detail}));
@@ -3996,6 +4017,7 @@ function bindDesktopFocusFallback(root, bot){
     var timer=setInterval(sync,500);
     listenModal(modal.querySelector('[data-ob-desktop-focus-close]'),'click',dispose);
     listenModal(modal,'click',function(event){ if (event.target===modal) dispose(); });
+    listenModal(modal,'keydown',trapTab);
     listenModal(focusControl,'click',function(){ forward('control'); });
     listenModal(modal.querySelector('[data-focus-forward="capture"]'),'click',function(){ forward('capture'); });
     listenModal(modal.querySelector('[data-focus-forward="close"]'),'click',function(){ forward('close'); });

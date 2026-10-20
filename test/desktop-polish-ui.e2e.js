@@ -128,8 +128,13 @@ function createFixture() {
         inputRevision: 3,
         calls: [],
         holdNextCapture: true,
+        failNextCapture: false,
         captureResolvers: [],
         unknownInputNext: false,
+        cancelNextSelectFile: false,
+        imported: false,
+        lastSelectResponse: null,
+        taskResponses: 0,
         frameFor(revision) {
           return {
             botId: this.botId,
@@ -151,24 +156,29 @@ function createFixture() {
           return true;
         }
       };
+      const identity = () => ({
+        botId: f.botId,
+        hostId: 'fixture-host',
+        screenDriverId: 'linux-desktop',
+        screenId: 'fixture-screen',
+        generation: 1,
+        running: true,
+        owner: 'human',
+        available: true,
+        configured: true,
+        desktopEnabled: true,
+        cleanupRequired: false,
+        inputRevision: f.inputRevision
+      });
       window.OpenBotBridge = {
         desktopRequest(body) {
           const copy = JSON.parse(JSON.stringify(body));
           f.calls.push(copy);
-          const identity = {
-            botId: f.botId,
-            hostId: 'fixture-host',
-            screenDriverId: 'linux-desktop',
-            screenId: 'fixture-screen',
-            generation: 1,
-            running: true,
-            owner: 'human',
-            available: true,
-            configured: true,
-            desktopEnabled: true,
-            cleanupRequired: false
-          };
           if (body.operation === 'capture') {
+            if (f.failNextCapture) {
+              f.failNextCapture = false;
+              return Promise.resolve({ ok: false, message: '连接已断开（fixture）' });
+            }
             if (f.holdNextCapture) {
               f.holdNextCapture = false;
               return new Promise(resolve => f.captureResolvers.push(resolve));
@@ -186,12 +196,46 @@ function createFixture() {
           }
           if (body.operation === 'input') {
             f.inputRevision += 1;
-            return Promise.resolve({ ok: true, ...identity, inputRevision: f.inputRevision });
+            return Promise.resolve({ ok: true, ...identity(), inputRevision: f.inputRevision });
           }
           if (body.operation === 'close') {
-            return Promise.resolve({ ok: true, ...identity, running: false, owner: 'agent' });
+            return Promise.resolve({ ok: true, ...identity(), running: false, owner: 'agent' });
           }
-          return Promise.resolve({ ok: true, ...identity, inputRevision: f.inputRevision });
+          if (body.operation === 'files') {
+            return Promise.resolve({ ok: true, ...identity(), files: f.imported ? [
+              { name: 'app-ui-authored.txt', size: 88 },
+              { name: 'notes-中文.txt', size: 88 },
+              { name: 'imported-中文.txt', size: 123 }
+            ] : [
+              { name: 'app-ui-authored.txt', size: 88 },
+              { name: 'notes-中文.txt', size: 88 }
+            ] });
+          }
+          return Promise.resolve({ ok: true, ...identity(), inputRevision: f.inputRevision });
+        },
+        desktopSelectFile(body) {
+          const copy = JSON.parse(JSON.stringify(body));
+          f.calls.push({ operation: 'desktopSelectFile', body: copy });
+          if (f.cancelNextSelectFile) {
+            f.cancelNextSelectFile = false;
+            return Promise.resolve({ ok: false, canceled: true });
+          }
+          f.inputRevision += 1;
+          f.imported = true;
+          f.lastSelectResponse = { ok: true, ...identity(), inputRevision: f.inputRevision, name: 'imported-中文.txt' };
+          return Promise.resolve(f.lastSelectResponse);
+        },
+        dispatchTask(payload) {
+          const copy = JSON.parse(JSON.stringify(payload));
+          f.calls.push({ operation: 'dispatchTask', payload: copy });
+          f.taskResponses += 1;
+          return Promise.resolve({ ok: true, task: {
+            id: 'desktop-task-fixture-' + f.taskResponses,
+            botId: copy.botId,
+            hostId: copy.hostId,
+            screenDriverId: 'linux-desktop',
+            instruction: copy.instruction
+          } });
         }
       };
     })();
@@ -385,8 +429,128 @@ async function main() {
       /未知输入回执/.test(await page.locator('.ob-desktop-meta').innerText()) &&
       /操作可能已执行/.test(await page.locator('.ob-desktop-meta').innerText()));
 
+    // Exercise the real backoff path. A capture disconnect clears the old
+    // frame and disables input; after the renderer's actual 4 s recovery poll,
+    // only status then capture may run. The fixture never reopens, takes over,
+    // or repeats an input operation during recovery.
+    await page.evaluate(() => {
+      const f = window.__desktopFixture;
+      f.resetCalls();
+      f.failNextCapture = true;
+      f.state.actionNotice = '';
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await waitFor(() => page.evaluate(() => {
+      const state = window.__desktopFixture.state;
+      return state.recoveryNeeded === true && !state.shot && !state.busy && !state.loading;
+    }), 5000);
+    const disconnectedCalls = await calls();
+    const disconnectedRuntime = await page.locator('.ob-desktop-runtime').innerText();
+    check('capture disconnect shows connection recovery and clears the old frame',
+      /连接待恢复/.test(disconnectedRuntime) && await image().count() === 0);
+    check('capture disconnect disables old-frame input controls',
+      await page.locator('[data-ob-desktop-text]').isDisabled() &&
+      await page.locator('[data-ob-desktop-send-text]').isDisabled() &&
+      await page.locator('[data-ob-desktop-send-key]').isDisabled() &&
+      await page.locator('[data-ob-desktop-import]').isDisabled());
+    check('capture disconnect made no implicit open or input request',
+      disconnectedCalls.some(item => item.operation === 'capture') &&
+      !disconnectedCalls.some(item => item.operation === 'open' || item.operation === 'input'));
+    await windowHandle.evaluate(w => w.setContentSize(1280, 820));
+    await page.waitForFunction(() => innerWidth === 1280 && innerHeight === 820);
+    const recoveryScreenshot = path.join(evidence, 'desktop-polish-recovery-1280x820.png');
+    await page.screenshot({ path: recoveryScreenshot });
+    screenshotPaths.push(recoveryScreenshot);
+    const beforeRecoveryPoll = disconnectedCalls.length;
+    await waitFor(() => page.evaluate(() => {
+      const state = window.__desktopFixture.state;
+      return state.recoveryNeeded === false && !!state.shot && !state.busy && !state.loading;
+    }), 9000);
+    const recoveredCalls = await calls();
+    const recoveryPoll = recoveredCalls.slice(beforeRecoveryPoll).map(item => item.operation);
+    check('real recovery poll performs status then capture after the 4 s backoff',
+      recoveryPoll[0] === 'status' && recoveryPoll[1] === 'capture' && recoveryPoll.length === 2);
+    check('recovery restores the frame without replaying open or input',
+      await image().count() === 1 && !recoveredCalls.some(item => item.operation === 'open' || item.operation === 'input'));
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await page.waitForSelector('[data-ob-desktop-img]');
+
+    // The import path uses the renderer's real desktopSelectFile bridge,
+    // followed by a files refresh and an observation capture. The second
+    // click is a controlled cancellation and must leave the UI error-free.
+    await resetCalls();
+    const revisionBeforeImport = await page.evaluate(() => window.__desktopFixture.state.inputRevision);
+    await page.locator('[data-ob-desktop-import]').click();
+    await waitFor(() => page.evaluate(() => {
+      const f = window.__desktopFixture;
+      return !f.state.busy && f.state.files.some(file => file.name === 'imported-中文.txt') && /已导入/.test(f.state.filesNotice);
+    }));
+    const importResult = await page.evaluate(() => {
+      const f = window.__desktopFixture;
+      return {
+        selectCall: f.calls.find(item => item.operation === 'desktopSelectFile'),
+        response: f.lastSelectResponse,
+        state: { inputRevision: f.state.inputRevision, filesNotice: f.state.filesNotice }
+      };
+    });
+    const importedNames = await page.locator('.ob-desktop-file-name').allTextContents();
+    check('desktopSelectFile sends the complete current desktop identity',
+      importResult.selectCall && importResult.selectCall.body.botId === botId &&
+      importResult.selectCall.body.hostId === 'fixture-host' &&
+      importResult.selectCall.body.screenDriverId === 'linux-desktop' &&
+      importResult.selectCall.body.screenId === 'fixture-screen' &&
+      importResult.selectCall.body.generation === 1 &&
+      importResult.selectCall.body.inputRevision === revisionBeforeImport);
+    check('successful import applies the new revision/name and refreshes the file list',
+      importResult.response && importResult.response.ok === true &&
+      importResult.response.inputRevision === revisionBeforeImport + 1 &&
+      importResult.response.name === 'imported-中文.txt' &&
+      importResult.state.inputRevision === revisionBeforeImport + 1 &&
+      importedNames.includes('imported-中文.txt') && /已导入 imported-中文\.txt/.test(importResult.state.filesNotice));
+    await page.evaluate(() => { window.__desktopFixture.cancelNextSelectFile = true; window.__desktopFixture.resetCalls(); });
+    await page.locator('[data-ob-desktop-import]').click();
+    await waitFor(() => page.evaluate(() => {
+      const f = window.__desktopFixture;
+      return !f.state.busy && f.calls.some(item => item.operation === 'desktopSelectFile');
+    }));
+    const cancelResult = await page.evaluate(() => {
+      const f = window.__desktopFixture;
+      return { call: f.calls.find(item => item.operation === 'desktopSelectFile'), error: f.state.error, notice: f.state.filesNotice };
+    });
+    check('cancelled import produces no error and keeps the prior import notice',
+      cancelResult.call && cancelResult.error === '' && /已导入 imported-中文\.txt/.test(cancelResult.notice) &&
+      await page.locator('.ob-desktop-meta .error').count() === 0);
+
+    // Dispatch through the real task input. The controlled response carries
+    // the submitted identity, and a fresh DOM render must retain the receipt.
+    await resetCalls();
+    const taskInstruction = '打开编辑器并核对 imported-中文.txt';
+    await page.locator('[data-ob-desktop-task]').fill(taskInstruction);
+    await page.locator('[data-ob-desktop-dispatch]').click();
+    await waitFor(() => page.locator('[data-ob-desktop-task-status]').innerText().then(text => /任务已提交/.test(text)));
+    const taskResult = await page.evaluate(() => {
+      const f = window.__desktopFixture;
+      return { call: f.calls.find(item => item.operation === 'dispatchTask'), taskNotice: f.state.taskNotice };
+    });
+    check('dispatchTask submits the current Bot and host identity',
+      taskResult.call && taskResult.call.payload.botId === botId &&
+      taskResult.call.payload.hostId === 'fixture-host' &&
+      taskResult.call.payload.mode === 'desktop' &&
+      taskResult.call.payload.instruction === taskInstruction);
+    check('task submitted receipt remains visible after a fresh DOM render',
+      /任务已提交/.test(taskResult.taskNotice));
+    await page.evaluate(() => window.__desktopFixture.render());
+    await waitFor(() => page.locator('[data-ob-desktop-task-status]').innerText().then(text => /任务已提交/.test(text)));
+    check('new task DOM continues to show the submitted receipt',
+      /任务已提交/.test(await page.locator('[data-ob-desktop-task-status]').innerText()));
+
     // Capture evidence at both requested viewport sizes before deliberately
     // removing the frame for the no-screenshot close check.
+    await page.evaluate(() => window.scrollTo(0, 0));
     for (const size of [{ width: 1440, height: 940 }, { width: 1280, height: 820 }]) {
       await windowHandle.evaluate((w, value) => w.setContentSize(value.width, value.height), size);
       const actual = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
@@ -397,6 +561,7 @@ async function main() {
         });
       }
       await page.waitForFunction(({ width, height }) => innerWidth === width && innerHeight === height, size);
+      await page.evaluate(() => window.scrollTo(0, 0));
       const filename = 'desktop-polish-' + size.width + 'x' + size.height + '.png';
       const targetPath = path.join(evidence, filename);
       await page.screenshot({ path: targetPath });
