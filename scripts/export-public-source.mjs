@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process';
 const ROOT_FILES = new Set(['.gitattributes', '.gitignore', 'main.js', 'preload.js', 'package.json', 'package-lock.json',
   'LICENSE', 'THIRD_PARTY_LICENSES.txt', 'README.md', 'README.zh-CN.md', 'CONTRIBUTING.md', 'SECURITY.md', 'CHANGELOG.md',
   'desktop-runtime/PROTOCOL.md', 'build/icon.icns', 'build/icon.png', '.github/workflows/pages.yml', 'docs/app-logo-sources.md']);
-const PREFIXES = ['src/', 'node/', 'renderer/', 'vendor/', 'cloud-resources/', 'deploy/', 'test/', 'scripts/', 'website/'];
+const PREFIXES = ['src/', 'node/', 'desktop-runtime/', 'renderer/', 'vendor/', 'cloud-resources/', 'deploy/', 'test/', 'scripts/', 'website/'];
 // Keep the optional client/channel adapters and the frozen mobile shell together
 // with their server contracts. Never select builds or private integration state.
 const INTEGRATION_FILES = new Set(['integrations/THIRD_PARTY_NOTICES.txt',
@@ -192,6 +192,8 @@ try {
     integrationInputs:{scope:'integration-source-v1',inputs:[...INTEGRATION_FILES].filter(name=>files.has(name)).length,
       sha256:sha(JSON.stringify(Object.fromEntries([...INTEGRATION_FILES].filter(name=>files.has(name)).sort().map(name=>[name,exportedHashes.get(name)])))),
       files:Object.fromEntries([...INTEGRATION_FILES].filter(name=>files.has(name)).sort().map(name=>[name,{sourceSha256:sourceHashes.get(name),exportedSha256:exportedHashes.get(name),byteIdentical:sourceHashes.get(name)===exportedHashes.get(name)}]))},
+    desktopRuntimeInputs:{scope:'desktop-runtime-source-v1',inputs:[...files].filter(name=>name.startsWith('desktop-runtime/')).length,
+      files:Object.fromEntries([...files].filter(name=>name.startsWith('desktop-runtime/')).sort().map(name=>[name,{sourceSha256:sourceHashes.get(name),exportedSha256:exportedHashes.get(name),byteIdentical:sourceHashes.get(name)===exportedHashes.get(name)}]))},
     managedPrefixes:PREFIXES,managedRootFiles:[...ROOT_FILES],managedIntegrationFiles:[...INTEGRATION_FILES],rootProductDocs:[...PRODUCT_DOCS],approvedScreenshots:[...APPROVED_SCREENSHOTS],preserveExisting:['AGENTS.md','.github/workflows/runtime-core.yml','published history and tags','public-only files outside managed paths'],
     limitations:['Pattern scanning is not a proof of absence of secrets.','Archives and binary assets are copied byte-identically; their provenance and licenses require separate review.','Website root routes need the website artifact checks.','The exporter does not apply, commit, push or publish the snapshot.']};
   fs.writeFileSync(path.join(out,'public-export-manifest.json'),JSON.stringify(manifest,null,2)+'\n',{flag:'wx',mode:0o600});
