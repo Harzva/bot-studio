@@ -13,17 +13,17 @@
   :root {
     color-scheme: dark;
 
-    --bg: #1b1c1f;
-    --bg-side: #202124;
-    --bg-panel: #24262a;
-    --bg-hover: #2b2d32;
-    --bg-active: #30333a;
+    --bg: #1d1d1d;
+    --bg-side: #242424;
+    --bg-panel: #2b2b2b;
+    --bg-hover: #333333;
+    --bg-active: #3b3b3b;
 
-    --border: #3a3d44;
+    --border: #4a4a4a;
     --border-soft: rgba(255, 255, 255, .09);
-    --text: #f2f3f5;
-    --text-2: #c3c7cf;
-    --text-3: #949aa5;
+    --text: #f2f2f2;
+    --text-2: #c7c7c7;
+    --text-3: #a6a6a6;
 
     --accent: #5b8cff;
     --accent-soft: rgba(91, 140, 255, .16);
@@ -31,10 +31,10 @@
     --danger: #f07c74;
     --ok: #79d3a5;
 
-    --mac-control: #292b30;
-    --mac-inset: #23252a;
-    --mac-selection: #303d5a;
-    --mac-action: #4d83ff;
+    --mac-control: #303030;
+    --mac-inset: #282828;
+    --mac-selection: #454545;
+    --mac-action: #356dcc;
     --mac-scrim: rgba(0, 0, 0, .58);
     --mac-scroll: rgba(255, 255, 255, .22);
   }
@@ -220,11 +220,22 @@
   .org-chart-detail-open:hover,
   .org-bot-dashboard-open:hover,
   .org-workspaces-send:hover {
-    background: #6896ff;
-    border-color: #6896ff;
+    background: #3b6fd8;
+    border-color: #3b6fd8;
   }
 
-  .send-btn.stop,
+  .send-btn.stop {
+    background: var(--danger);
+    border-color: var(--danger);
+    color: #fff;
+  }
+
+  .send-btn.stop:hover {
+    background: #f58d86;
+    border-color: #f58d86;
+    color: #fff;
+  }
+
   .btn.danger,
   .runtime-health-status[data-health-status="unavailable"],
   .cfg-note.error,
@@ -257,6 +268,25 @@
   .pill.on,
   .status.on,
   .runtime-health-status[data-health-status="healthy"] {
+    color: var(--ok);
+  }
+
+  .badge.ok,
+  .agent-tag.on,
+  .pill.on {
+    background: rgba(121, 211, 165, .14);
+  }
+
+  :is(.badge, .agent-tag, .pill)[data-state="error"],
+  :is(.badge, .agent-tag, .pill).error,
+  :is(.badge, .agent-tag, .pill).danger {
+    background: rgba(240, 124, 116, .14);
+    border-color: rgba(240, 124, 116, .34);
+    color: var(--danger);
+  }
+
+  .apps-card.is-connected .apps-status,
+  .apps-status[data-state="connected"] {
     color: var(--ok);
   }
 
@@ -343,7 +373,6 @@
 
   /* Sheets, drawers and cloud/app surfaces must not fall back to white. */
   #modal-mask,
-  #set-mask,
   #ctx-mask,
   #agent-mask,
   #task-mask,
@@ -369,6 +398,10 @@
     background: var(--bg-panel);
     border-color: var(--border);
     color: var(--text);
+  }
+
+  #board-view {
+    --ob-window-surface: var(--bg-panel);
   }
 
   .org-row,
