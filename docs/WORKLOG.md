@@ -1995,3 +1995,17 @@ UI守卫88文件/1inline、37项通过；原86项只有brand/icons两项改变�
 用法interface-language.md、机器回执interface-language-verification.json和私有native-mainline-evidence/20261020-english-ui留档。仅源码与截图，没有构建新DMG、安装/退出/替换真实App、改home/账号模型、外部消息、生产/在线站/GitHub发布；canonical0.9.8和官网版0.44.3的ASAR前后相同。Android/Hub/网站英文、原始诊断翻译与公开宣传素材另计。本轮所有权在CURRENT与协调日志登记后释放，下一位先核本入口HEAD/WIP再按文件合流。
 
 收尾重新读取CURRENT，发现并行云端完整Linux桌面候选native-desktop-runtime/2cac8994刚独立验收；其基于browser169a180，不含本树后续品牌/主题/英文。本轮未合入它，也不覆盖其CURRENT记录。英文UI入口单独列明，两个0.10.12候选按HEAD和source区分。下次整合应按文件保留双方新增能力，尤其main/preload/index/守卫元数据，不能拷贝整树renderer或直接宣称安装最新整合版。
+
+## TEAM-MODE：团队模式原生接入（2026-10-21）
+
+用户要求将独立本地团队版打通OpenBot。开工读CURRENT后，从native-computer-tools/7a06e8f建立native-team-mode/codex/team-mode-native隔离工作树；没有覆盖旧renderer、现有安装或Android/Hub/右栏。root负责原生main/preload/index窄入口、org真人发言API与兼容测试、最终基线和交付；worker负责team-mode-service与真实临时org专项，Luna负责新team JS/CSS及真实源/包像素验收，测试worker负责真实Electron/IPC，explorer独立复核authority和产物。
+
+产品e506597、基线e1649cc、生成资源6870cdc。员工使用真实Bot稳定ID，空间／成员／冻结实例／技能／记忆／执行权威保持在native org service，sidecar只有员工关联、接班及任务元数据。任务经原生private send/wait/view/stop，群聊真人postMessage零executor/模型，AI群聊显示真实speakerBotId。普通验收继续投影原生私聊，不默认复制原始成果；编辑结果才另存，分享须明确非空<=8000摘要。切回本人／停止先失效任务再cancel，结束按status/requestId/runId复核；同员工只串行team-owned runs，关闭真实等待，重启中断不重放。明确本机拥有者权限、独立团队0.2.1不自动迁移、共享两处写入非跨库事务、CLI／远端与动态DSH面板的支持边界。
+
+完整npm核心986与全部附加组通过（浏览器75pass/1既有skip）；团队17、UI守卫45分别通过。full npm后只有UI草稿／首次空间选择／焦点恢复窄修，最终源与实际包分别16组/8图、每组7次自有回环DSH缓冲JSON、零外部模型／renderer错误、各两个正常quit0/null；自有资料删除。bots.json首段完整字节相同，重启只有savedAt单调更新，其余根字段和全部Bot深等。早期SSE／缓冲JSON夹具失配、全局kindbot不进入实例上下文的旧测试假设、首次切空间真实bug、重启时钟字节假设均保留原红并收口，未放宽scope／取消／来源断言。员工草稿静态P2经dirty字段快照修复、独立复核关闭；scene晚到响应和IME期间重绘有真实IPC返回门控回放。
+
+最终desktop source cd2203f01f03dd7416408bc7e7b1367a8ca494c652c3c05100804d075bddb734 /269，UI98/1inline保护b6b849ac…，原96保护项与inline逐字保持。源UI先验收c1f50b50…，随后仅基线元数据／生成资源更新，最终包按新摘要独立核验。实际ASAR245b8f54df0b71550d814a283d3a1ba99ececd244b0d6f89095fd60fbfc48543，DMG5b2b9d4e106e77274c739cb30b10314c32cbd9225acc550f47953a13d356db62；620包/66977生产文件、物理DSH0.6.0/Node22.23.3与签名通过，ad-hoc未公证。构建器遗留原临时image device导致两次DMG verify资源锁失败，核原image路径／hdid／device后正常detach，镜像前后SHA相同；helper TERM无效和Python哈希API兼容失败如实保留工具记录，最终release check成功，不把失败清理当App退出证据。
+
+永久候选在E/delivery/OpenBot-0.10.17-team-e506597-arm64.dmg，源/实际包各8图由Luna接受。完整机器回执见team-mode-native-verification.json，E=work/native-mainline-evidence/20261021-team-mode。canonical安装0.10.15的ASAR开工／收尾881d590a…保持，没有启动真实home、模型凭据、外部消息、公开推送或生产变化。并行BOT-SHARED-ASSETS/0.10.18与DESKTOP-CLOSEOUT增量未合入，应按提交窄合，不把此0.10.17团队候选当全部并行成果的最新组合。安装继续遵守用户已确认的暂停协调。
+
+最终独立DMG复核13项通过：原生Writable/WritableVolume字段证明只读，完整App73496项／67244文件／6238目录／14符号链接、1258753825字节逐项匹配，tree SHA f9e1fdcd…；唯一设备正常detach并删除mountpoint。早期/var别名与diskutil字段命名两次核验脚本适配失败保留。候选LS精确注销1→0，canonical注册1→1，所有本轮进程已退出；候选改名OpenBot.verified-bundle保留，归档后ASAR和deep strict签名再次确认。永久DMG与校验文件、交付说明保留，实际安装仍未替换。本轮源码／测试／UI／运行资源所有权释放。

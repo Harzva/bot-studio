@@ -1,5 +1,13 @@
 # 原生 UI 与内核统一主线
 
+## 团队模式原生候选（0.10.17，2026-10-21）
+
+本树 `native-team-mode / codex/team-mode-native` 从下述 `native-computer-tools/7a06e8f` 建立独立工作树。产品 `e506597`、审阅基线 `e1649cc`、构建资源 `6870cdc`；复用原生 Bot、组织空间与空间实例，新增主窗口团队面板和员工／任务元数据，不复制独立团队版的账号、密码或历史。原生更多入口、真人消息零模型调用、DSH 私聊任务／群聊、明确验收共享与取消恢复见[用法](team-mode-native.md)。
+
+冻结 desktop source `cd2203f01f03dd7416408bc7e7b1367a8ca494c652c3c05100804d075bddb734` /269；UI98/1inline、保护 `b6b849ac2a41346c074e64e27ccb72f4aa54a7ec30cf8bf5034a7144dd450e3e`，原96保护项及inline逐字保持。完整 npm 核心986与各附加组通过（浏览器75pass/1既有skip）；团队17、最终UI守卫45、真实源码Electron16组分别通过。完整npm之后的改动只涉及团队UI草稿、空间初次选择和焦点恢复，最终原生流程另行覆盖；各组不累计。源码验收在基线元数据／生成资源同步前，source `c1f50b50…`；最终包按上方新摘要独立验收，不能混用回执。
+
+本机拥有者可管理关联员工的私有任务，不提供独立员工登录权限边界。CLI／远端等原生空间不支持的执行继续明确拒绝；没有新增完整DSH动态面板、定时排班或自动迁移。候选、真实包和安装状态分列于[验收回执](team-mode-native-verification.json)。正式 `/Users/mac/Applications/OpenBot.app` 仍按既有安装暂停安排保留；本轮不替换、退出或启动真实资料。并行桌面收尾、共享Bot资产、Android／Hub／右栏／网站与生产保持独立，后续按提交窄合。
+
 ## 电脑桥优化已上传 GitHub（0.10.17 源码，2026-10-21）
 
 本树已窄合 `native-interaction-polish/bcd1c3a` 的两项聊天JS/CSS优化，保留其余94项保护资源与inline，另修复能力查询失败后忙闲同步重新启用浏览器按钮的问题；明确下一条消息发送后取消选择。原生UI96/1inline、保护 `c26989c148059aab26ac49878bb1b90986beabbc27361bde6b53824d98ab3a9d`。同时窄合现有公开 Node 应用授权，恢复 Docker passphrase/clientId/显式集成flag，保留原锁和全部浏览器边界。

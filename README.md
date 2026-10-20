@@ -12,7 +12,7 @@ OpenBot 是一个在本机运行的常驻 Bot 应用：**对话交办 → 授权
 
 支持 Mac 本机浏览器工作屏幕，以及显式启用的自建 Node 浏览器任务、屏幕预览和人工接管。Node 使用自己的模型、Harness、持久任务与审批记录；桌面不自动复制模型凭据。已在阿里云 Linux 上完成两 Bot 浏览器、Mac 接管、真实模型读屏汇总和断线恢复验收。见[执行机器](docs/execution-hosts.md)。
 
-当前为 **0.10.17 开发源码预览**：电脑桥已与原生聊天导航优化合流，工作空间绑定 Codex/Claude 可逐条选择浏览器操作，保留原登录、模型、思考强度和额度；能力查询失败时保持按钮禁用，刷新成功后恢复。长历史支持简洁的键盘导航，“回到最新”按钮会让出阅读空间。使用方法见[电脑工具](docs/computer-tools.md)。本轮验证源码与隔离界面，没有生成新的0.10.17安装包；已验收的0.10.16独立本地包保留历史范围。公开下载以 [GitHub Releases](https://github.com/Harzva/openbot/releases) 为准。
+当前为 **0.10.17 开发源码预览**：电脑桥已与原生聊天导航优化合流，工作空间绑定 Codex/Claude 可逐条选择浏览器操作，保留原登录、模型、思考强度和额度；能力查询失败时保持按钮禁用，刷新成功后恢复。长历史支持简洁的键盘导航，“回到最新”按钮会让出阅读空间。使用方法见[电脑工具](docs/computer-tools.md)。电脑桥原始交付为源码；本工作树另生成团队模式本地候选包，尚未覆盖正式安装，范围见[团队验收](docs/team-mode-native-verification.json)。此前0.10.16独立包保留历史范围。公开下载以 [GitHub Releases](https://github.com/Harzva/openbot/releases) 为准。
 
 此前 0.10.2 已接通[组织工作空间](docs/org-workspaces-desktop.md)：从「设置 → 数据与同步 → 工作空间」打开，每空间群聊与 Bot 私聊分开，支持四种范围的显式记忆管理。本入口仅运行本机 API Bot 的无工具文字会话；CLI、工作空间绑定 Bot、Computer Use、节点会话、自动派单/学习和完整组织迁移仍未接通。实际包与默认资料保留验收见[0.10.2回执](docs/org-workspaces-verification.json)。
 
