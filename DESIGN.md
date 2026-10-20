@@ -116,3 +116,11 @@
 延续原生两列应用目录，卡片最低高度136px、内边距12px、间隙10px，Logo30px底框/22px图像；标题、状态和描述紧凑，连接按钮或指南留在原操作区。680px以下单列并按内容增高，展开指南不裁切正文或压住操作，鼠标与键盘焦点保持。27个独立Logo与真实连接状态不变，不添加自动授权或账号入口。
 
 审阅基线 `openbot-native-ui-20261020-apps-compact` 对应产品 `58b4b2ce1d347b2b19d46816fc6e1b5e319a4e92`，只改变原保护集的settings样式，其他83项与inline字节保持。源Electron实际点击、亮暗/980/640px截图经Luna复核；这是源码验收，未构建或安装App。installedSourceSha256仍为历史0.10.8安装来源，不代表本轮运行摘要。
+
+## 0.10.12：English UI
+
+English is a product language, not a second visual system. Keep the neutral charcoal surfaces, blue action color, compact two-column navigation, and the same Bot avatars in both locales. Translate authored interface labels, controls, empty states, status labels, accessible names, and native menu copy; preserve Bot names, personas, memories, chat messages, file names, and backend diagnostics exactly as stored or received.
+
+Use short sentence-case labels so the existing rows and cards keep their rhythm. Settings remain grouped as label/value rows with a restrained description below each label. App connections retain the compact two-column cards and explicit availability labels (`Not connected`, `Planned`, `Requires app configuration`) instead of implying that an unconfigured connector is active. Modals keep one clear title, one short explanation, and a single primary action; long forms scroll inside the modal rather than expanding the page.
+
+The English acceptance pass covers the chat empty state, New Bot dialog, General and App connections settings, light theme, Bot Board, Spaces dashboard and organization chart, Meetings, and the 980px window. Reference captures are kept in `work/native-mainline-evidence/20261020-english-ui/`; they use synthetic isolated Bots and contain no real account data. A CJK scan is expected to find no authored product labels in English surfaces; the one intentional Chinese message in the fixture demonstrates that user content is not rewritten.
