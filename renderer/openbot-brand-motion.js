@@ -25,6 +25,7 @@
     var secondBlinkTimer = null;
     var pageVisible = doc.visibilityState !== 'hidden';
     var inViewport = true;
+    var windowFocused = typeof doc.hasFocus !== 'function' || doc.hasFocus();
     var io = null;
 
     function clearTimers() {
@@ -35,7 +36,7 @@
       mark.classList.remove('is-blinking');
     }
     function canBlink() {
-      return pageVisible && inViewport && !prefersReduced() && mark.isConnected !== false;
+      return pageVisible && inViewport && windowFocused && !prefersReduced() && mark.isConnected !== false;
     }
     function schedule(delay) {
       if (nextTimer) root.clearTimeout(nextTimer);
@@ -77,6 +78,12 @@
       pageVisible = doc.visibilityState !== 'hidden';
       reconcile();
     }
+    function setWindowFocused(value) {
+      windowFocused = value;
+      reconcile();
+    }
+    function setWindowBlurred() { setWindowFocused(false); }
+    function setWindowFocusedEvent() { setWindowFocused(true); }
 
     if (root.IntersectionObserver) {
       io = new root.IntersectionObserver(function (entries) {
@@ -85,6 +92,8 @@
       io.observe(mark);
     }
     doc.addEventListener('visibilitychange', setPageVisible);
+    root.addEventListener('blur', setWindowBlurred);
+    root.addEventListener('focus', setWindowFocusedEvent);
     if (reduced) {
       if (reduced.addEventListener) reduced.addEventListener('change', reconcile);
       else if (reduced.addListener) reduced.addListener(reconcile);
@@ -95,6 +104,8 @@
         clearTimers();
         if (io) io.disconnect();
         doc.removeEventListener('visibilitychange', setPageVisible);
+        root.removeEventListener('blur', setWindowBlurred);
+        root.removeEventListener('focus', setWindowFocusedEvent);
         if (reduced) {
           if (reduced.removeEventListener) reduced.removeEventListener('change', reconcile);
           else if (reduced.removeListener) reduced.removeListener(reconcile);

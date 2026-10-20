@@ -6,11 +6,11 @@
   <title>OpenBot OB 眨眼预览</title>
   <link rel="stylesheet" href="../../renderer/openbot-brand-motion.css">
   <style>
-    :root { color-scheme: light; --canvas:#f5f7fb; --panel:#fff; --quiet:#edf1f8; --ink:#1d2430; --muted:#687384; --line:#dce2ec; --blue:#075bff; }
+    :root { color-scheme: light; --canvas:#f5f7fb; --panel:#fff; --quiet:#edf1f8; --ink:#1d2430; --muted:#536070; --line:#dce2ec; --blue:#075bff; --ob-brand-counter-fill:transparent; }
     * { box-sizing:border-box; }
     html, body { margin:0; min-height:100%; }
     body { background:var(--canvas); color:var(--ink); font:14px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",sans-serif; }
-    body.dark { color-scheme:dark; --canvas:#12151b; --panel:#1b2028; --quiet:#242b35; --ink:#f4f7fc; --muted:#a7b0bf; --line:#343d4c; }
+    body.dark { color-scheme:dark; --canvas:#12151b; --panel:#1b2028; --quiet:#242b35; --ink:#f4f7fc; --muted:#a7b0bf; --line:#343d4c; --ob-brand-counter-fill:#fff; }
     main { width:min(900px,calc(100% - 32px)); margin:0 auto; padding:48px 0 64px; }
     header { display:flex; align-items:flex-start; justify-content:space-between; gap:24px; margin-bottom:28px; }
     h1 { margin:0; font-size:clamp(28px,5vw,44px); letter-spacing:-.04em; line-height:1.08; }
@@ -21,7 +21,7 @@
     .surface button[aria-pressed="true"] { background:var(--ink); border-color:var(--ink); color:var(--panel); }
     .panel { border:1px solid var(--line); background:var(--panel); border-radius:16px; overflow:hidden; }
     .panel-head { display:flex; align-items:baseline; justify-content:space-between; gap:16px; padding:18px 20px 14px; border-bottom:1px solid var(--line); }
-    .panel-head h2 { margin:0; font-size:16px; }
+    .panel-head h2 { margin:0; font-size:17px; }
     .panel-head span { color:var(--muted); font-size:12px; }
     .live { display:grid; grid-template-columns:minmax(0,1.35fr) minmax(220px,.65fr); gap:20px; padding:20px; }
     .live-stage { min-height:220px; display:grid; place-items:center; border-radius:12px; background:var(--quiet); }
@@ -33,10 +33,11 @@
     .pill { display:inline-flex; align-items:center; width:max-content; min-height:28px; border:1px solid color-mix(in srgb,var(--blue) 25%,var(--line)); border-radius:999px; color:var(--blue); padding:0 10px; font-size:12px; }
     .comparison { padding:20px; display:grid; gap:12px; }
     .comparison-row { display:grid; grid-template-columns:68px 1fr auto; align-items:center; gap:16px; min-height:72px; padding:12px 14px; border:1px solid var(--line); border-radius:12px; }
-    .comparison-row h3 { margin:0; font-size:13px; }
-    .comparison-row p { margin:3px 0 0; color:var(--muted); font-size:12px; }
+    .comparison-row h3 { margin:0; font-size:14px; }
+    .comparison-row p { margin:3px 0 0; color:var(--muted); font-size:13px; }
     .static-mark { width:var(--mark-size); height:calc(var(--mark-size) * .63); display:grid; place-items:center; }
     .static-mark .ob-brand-mark { width:100%; height:100%; display:block; overflow:visible; }
+    .static-mark .ob-brand-eye-backing, .size-mark .ob-brand-eye-backing { fill:var(--ob-brand-counter-fill); }
     .static-mark.closed .ob-brand-eye, .size-mark.closed .ob-brand-eye { transform-box:fill-box; transform-origin:center; transform:scaleY(.08); }
     .sizes { display:flex; align-items:center; gap:12px; color:var(--muted); font-size:11px; }
     .size-swatch { display:inline-flex; align-items:center; gap:5px; color:var(--muted); }
@@ -53,7 +54,7 @@
     <header>
       <div>
         <h1>OB 眨眼预览</h1>
-        <p class="lede">保留现有 OpenBot 连字轮廓与品牌蓝，只让 B 的两个内腔出现很小的眼睛。轮廓不跳、不旋转；页面不可见、切到后台或系统减少动效时会暂停。</p>
+        <p class="lede">保留现有 OpenBot 连字轮廓与品牌蓝，只让 B 的两个内腔出现两颗很小的黑点。轮廓不跳、不旋转；页面不可见、切到后台或系统减少动效时会暂停。</p>
       </div>
       <div class="surface" role="group" aria-label="预览表面">
         <button type="button" data-surface="light" aria-pressed="true">浅色</button>

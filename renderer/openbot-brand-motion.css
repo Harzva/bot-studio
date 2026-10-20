@@ -9,6 +9,10 @@
   transform-origin: center;
 }
 
+.brand .logo .ob-brand-mark[data-ob-brand-eyes="true"] .ob-brand-eye-backing {
+  fill: var(--ob-brand-counter-fill, #FFFFFF);
+}
+
 .brand .logo .ob-brand-mark[data-ob-brand-eyes="true"].is-blinking .ob-brand-eye {
   will-change: transform;
   animation: ob-brand-eye-blink 150ms cubic-bezier(.4, 0, .2, 1) both;

@@ -20,10 +20,12 @@
   // Product-only motion detail. The static mark and application icon deliberately
   // omit this group so exported artwork stays deterministic and legible.
   function eyes(variant) {
-    var pupil = colors[variant] || color;
+    var dot = '#18181B';
     return '<g class="ob-brand-eyes" data-ob-brand-eyes="true" aria-hidden="true">'
-      + '<g class="ob-brand-eye" data-ob-brand-eye="upper"><ellipse cx="828" cy="509" rx="42" ry="29" fill="#FFFFFF" stroke="' + pupil + '" stroke-width="6"/><circle cx="828" cy="509" r="12" fill="' + pupil + '"/></g>'
-      + '<g class="ob-brand-eye" data-ob-brand-eye="lower"><ellipse cx="852" cy="726" rx="46" ry="31" fill="#FFFFFF" stroke="' + pupil + '" stroke-width="6"/><circle cx="852" cy="726" r="12" fill="' + pupil + '"/></g>'
+      + '<path class="ob-brand-eye-backing" d="M808 451H847C881 451 906 475 906 509C906 544 883 568 847 568H808C775 568 750 544 750 509C750 476 775 451 808 451Z" fill="transparent"/>'
+      + '<path class="ob-brand-eye-backing" d="M802 655H901C941 655 972 687 972 726C972 766 940 797 901 797H802C762 797 732 766 732 726C732 687 763 655 802 655Z" fill="transparent"/>'
+      + '<circle class="ob-brand-eye" data-ob-brand-eye="upper" cx="828" cy="509" r="16" fill="' + dot + '"/>'
+      + '<circle class="ob-brand-eye" data-ob-brand-eye="lower" cx="852" cy="726" r="16" fill="' + dot + '"/>'
       + '</g>';
   }
   function svg(variant, decorative, withEyes) {
