@@ -1,0 +1,132 @@
+{
+  "schema": "openbot.workspace-meta-profiles-verification/1",
+  "status": "verified",
+  "date": "2026-10-20",
+  "baseCommit": "5712d810a412d28d95e35d27ef305c18b1ff7c14",
+  "featureCommit": "fc759454d814442534afc0a61e21c8131ce54718",
+  "baselineCommit": "80dc1fc",
+  "sourceSha256": "9f092021bbe41d9184bcd5edcf0c93d230827453aeecadb061e786ee0c1ee102",
+  "sourceFiles": 216,
+  "ui": {
+    "id": "openbot-native-ui-20261020-workspace-profiles",
+    "protectedFiles": 84,
+    "inlineStyleBlocks": 1,
+    "protectedSha256": "c505775fa0fd9d4f9867dfecdf7a3748d79bd1b5f26519a2f6c9f31669b79c18",
+    "changedProtectedFiles": [
+      "renderer/openbot-org-workspaces.js",
+      "renderer/openbot-org-workspaces.css"
+    ],
+    "other82ProtectedFilesAndInlinePreserved": true,
+    "sourceUiProbeSha256": "b147de12988c44939401c2440fac3c22417b249cfd9119a72942afcf1fa8e004",
+    "probeToFinalOnlyRuntimeDifference": "renderer/ui-baseline.json reviewed metadata",
+    "sourceAndPackagedScreenshotsReviewed": true,
+    "actualWindowSizes": [
+      [
+        1280,
+        820
+      ],
+      [
+        1004,
+        724
+      ]
+    ]
+  },
+  "tests": {
+    "npmTest": {
+      "ok": true,
+      "core": 963,
+      "groups": [
+        46,
+        48,
+        48,
+        8,
+        23,
+        55,
+        28,
+        44,
+        4,
+        26
+      ],
+      "groupsOverlapDoNotSum": true
+    },
+    "workspaceProfiles": 26,
+    "globalMetaProfile": 98,
+    "uiBaseline": 35,
+    "failures": 0,
+    "skips": 0
+  },
+  "nativeClickChecks": [
+    "create workspace and choose actual members",
+    "load data-analysis template as unsaved draft",
+    "edit goals and instructions",
+    "assign three member roles",
+    "save and confirm disk revision",
+    "export saved portable JSON without local bindings",
+    "send actual group and private requests through selected DSH Harness",
+    "import through native picker as draft only",
+    "save with unassigned roles",
+    "reject unknown imported fields without writes",
+    "cancel native picker normally",
+    "retain per-space drafts across navigation and new workspace creation",
+    "restart and read saved data rather than unsaved drafts",
+    "edit in main-chat inline space mode",
+    "apply template to saved version preserving CAS base",
+    "same Bot in second space receives independent profile and history",
+    "read v4 after restarting actual App copied from verified DMG",
+    "actual DMG App receives v4 and assigned analyst role and completes reply"
+  ],
+  "modelValidation": {
+    "endpoint": "owned loopback SSE fixture",
+    "paidOrLiveProviderCalls": 0,
+    "actualRequests": 4,
+    "successfulSourceRequests": 3,
+    "successfulFinalPackagedRequests": 1,
+    "failedTemporaryBundleAttemptBeforeProvider": 1,
+    "finalPackagedRun": "done",
+    "profileRevision": 4,
+    "credentialsOrActualPermissionsImported": false
+  },
+  "artifact": {
+    "version": "0.10.9",
+    "productionDependencies": 620,
+    "physicalDependencyFiles": 66977,
+    "productionSha256": "b37a414510f78a4b4fbed5a854163824449c98a38941052cad02d04b25a60a33",
+    "asarSha256": "24c5a82cecc5148476bbe363ff746528ac72206b7d1a4c1d835bca34d1072738",
+    "dmgFile": "OpenBot-0.10.9-fc75945-arm64.dmg",
+    "dmgSha256": "578d32a832d0530703b5e2a70d2c733104d092dfec5d3f54085ff37af90fa599",
+    "fullReleaseCheck": true,
+    "fullDmgChecksumValid": true,
+    "signature": "ad-hoc local preview; not notarized",
+    "installed": false
+  },
+  "retainedEarlierFailures": [
+    "initial source fixture shared Electron identifier conflicted with parallel UI selection; owned PID59022 received SIGTERM and was not counted as normal UI teardown",
+    "first DMG check stopped on mandatory file lock held by its own build device; exact owned disk detached normally, original full checksum later VALID",
+    "original build temporary App directory disappeared for an unconfirmed reason; one run failed before model call due to missing unpacked Node; owned PID84721 later received SIGTERM",
+    "same verified DMG copied read-only into stable owned directory; full source, dependency, signature and DMG guard passed, then actual model roundtrip passed"
+  ],
+  "limitations": [
+    "workspace conversations still one API Bot per turn without tools or delegation",
+    "compute and budget are portable intent, not GPU authorization or research scheduling",
+    "global Meta Profile v1 still refuses incomplete workspace migration",
+    "full AutoResearch SQL/Python execution, data connections and GPU runner are separate future capabilities",
+    "screenshots do not prove keyboard traversal or screen-reader behavior"
+  ],
+  "privateEvidence": "native-mainline-evidence/20261020-workspace-meta-profiles",
+  "cleanup": {
+    "finalNativeQuit": {
+      "pid": 95517,
+      "code": 0,
+      "signal": null,
+      "at": "2026-10-20T04:50:34.186Z"
+    },
+    "temporaryAppsUnregistered": true,
+    "temporaryAppsRetiredRecoverably": 2,
+    "temporaryOriginalPathsAbsent": true,
+    "canonicalInstalled": false,
+    "ownedDmgDevicesDetachedNormally": true,
+    "defaultOpenBotHomeOpened": false,
+    "alreadyMissingBuildPathUnregisterExitCode": 1,
+    "finalNativeQuitRequests": 2
+  }
+}

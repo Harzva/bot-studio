@@ -1,5 +1,13 @@
 # 原生 UI 与内核统一主线
 
+最新开发入口（2026-10-20）：`work/native-workspace-meta-profiles` / `codex/workspace-meta-profile-native`，从 Personal Agent 收尾 `5712d810` 继续。每个空间新增独立 Meta Profile，管理目标、共同约定、成员角色、数据要求与验收标准；直接接入现有分域群聊、私聊和主聊天空间模式。保存期间锁定编辑，草稿保留自身版本，跨空间和迟到回调隔离；改 Profile 会取消本空间旧回复，完成前再次核验。便携 JSON 只导出定义，导入先预览，不携带 Bot 绑定或实际权限。用法见[空间 Profile](workspace-meta-profiles.md)，证据见[验收回执](workspace-meta-profiles-verification.json)。
+
+产品 `fc759454d814442534afc0a61e21c8131ce54718`，审阅基线 `80dc1fc`；最终运行输入 `9f092021bbe41d9184bcd5edcf0c93d230827453aeecadb061e786ee0c1ee102` /216。完整 npm 核心963及46/48/48/8/23/55/28/44/4/26分组通过，独立 Meta98、UI基线35通过，分组交集不累加。实际原生点击覆盖创建、模板、编辑、角色、保存、导入导出、取消、重启与两个空间隔离；源3次、最终DMG包1次自有回环模型成功，没有付费模型。UI84/1inline，仅空间JS/CSS两保护文件改变，其余82及inline保留；modal/inline与1004×724窗口经Luna审阅。
+
+0.10.9本地预览DMG完整校验、216源码/620生产依赖/66977物理文件、签名与实际DMG App通过。首次DMG文件锁、临时构建App目录随后缺失和一次未发模型的执行失败均保留；精确释放本轮设备，再从同一已验证DMG取回稳定候选并重新通过原完整守卫和真实对话，不归因为未证实的产品缺陷。Mac正式App仍卸载；没有恢复旧版、写用户home、改Android/Hub/右栏或发布GitHub/在线站。CPU/GPU与研究预算只是需求声明，完整AutoResearch执行器尚未实现。并行personal-runtime/hardware等WIP保留，后续按共享CURRENT核最新入口再窄合。
+
+## 上一源码检查点：PERSONAL-AGENT-REVIEW
+
 最新开发入口（2026-10-20）：`work/native-personal-agent-closeout` / `codex/personal-agent-closeout`，从最新待决屏幕审批主线`native-handoff-approval/e0c40c2`继续，完整保留手机联动检查、隐藏空间、预约、紧凑聊天、扫码、27应用和website0.1.2。产品提交`e38783eed552100b743fa655e4f9204ea2a8e21c`，运行输入`d2178c7768fd8f1938279f8baf9470b728dad5683d56f780850580b34d8c4c76` /214。
 
 依据Personal Agent工程经验，只修两个已复现边界：主脑读取子任务改为有限状态/结论反馈，先完整脱敏再裁剪，公共任务全文保留；旧Telegram发送前落盘，送达不明、重启遗留或发送后落盘失败时保留unknown，不自动重发，并发发送串行且不挡后续新消息。取舍与后续验收见[工程评估](personal-agent-engineering-review.md)，证据见[源码回执](personal-agent-closeout-verification.json)。中途更正任务、安全步骤续跑、缓存专门汇总及安静通知仍是计划。

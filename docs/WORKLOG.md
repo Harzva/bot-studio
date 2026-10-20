@@ -1755,3 +1755,16 @@ round4实际UI9/9后，独立静态审查发现真实并发阻断：旧queued写
 最终产品e38783eed552100b743fa655e4f9204ea2a8e21c，运行source d2178c7768fd8f1938279f8baf9470b728dad5683d56f780850580b34d8c4c76 /214冻结；完整npm核心963/963及46/48/48/8/23/55/28/44/4分组全过，0fail/skip/cancel，分组交集不累加。UI守卫保持openbot-native-ui-20261020-hidden-bots、84资源/1inline与保护SHA3062a1732131afd7b642c397edfb73c27f3573c5ea588e80c277a245566fcb9c；无视觉代码变更、不冒称新截图/App验收。脱敏回执[personal-agent-closeout-verification.json](personal-agent-closeout-verification.json)，私有原件native-mainline-evidence/20261020-personal-agent-review保留修前/初版/修后、独立复核摘要和全套日志。
 
 仍为0.10.9开发源码，未构建/重装App、写用户home/真实凭据、发送真实消息、调用付费模型、改生产Node/微信/在线站或推GitHub。App卸载和旧0.10.8包保持。中途更正/抢占、安全检查点续跑、缓存专门统计/安静通知是后续验收项；真实手机LAN模型、公网云Hub、新QR真机任务、合盖/断线/Doze/72h未在本轮新增验收。后续先读共享CURRENT最新入口与HEAD/WIP，只窄合当前主线，不以本文或本地测试代替真机/最终包结论。
+
+
+## WORKSPACE-META-PROFILES 原生空间配置与闭环（2026-10-20）
+
+从共享CURRENT最新5712d810干净主线创建独立worktree/branch，保留现有Bot身份、Meta v1迁移守卫和所有分域权限。新增严格可移植Workspace Profile与私有sidecar、版本CAS/成员角色绑定；root接main/preload/service实际模型上下文及改版取消，worker仅新core/store/test，Luna仅空间JS/CSS，独立reviewer新增实际renderer整模块VM异步回归。未覆盖并行personal-runtime、hardware、Android/Hub/右栏或市场源码。
+
+实际点击从空空间开始，完成模板、名称/目标、三角色绑定、v1保存与导出，原生文件选择器导入仅草稿、空绑定v2保存、非法字段拒绝、取消正常、创建第二空间和草稿隔离。最终源App重启v2，主聊天inline在1280×820及1004×724可用，保存模板v3后真实私聊仅注入已绑定分析师角色；同Bot另一空间仍profile0且无A目标/历史。3次自有回环API实际成功，不是渲染假回复。异步审阅修复空绑定、迟到导入、刷新盖掉编辑器、保存回执盖新输入、缓存草稿错误重定CAS及脱离DOM面板跨空间捕获；实际模块VM6项加入专项总26。
+
+产品fc75945、审阅baseline80dc1fc；完整npm core963及46/48/48/8/23/55/28/44/4/26、Meta98、UI基线35分别通过，组间不累加。UI84/1inline仅空间JS/CSS改变，其余82/inline及index保持。源UI探针b147de1与最终runtime9f0920/216只差已审baseline来源元数据。构建620生产依赖/66977物理文件、Node22.23.3；同一DMG最终完整CRC、ASAR/源码/锁依赖/物理文件及ad-hoc签名原守卫全过，实际从DMG复制App重启读取v4并完成第4次本地模型往返。最终两个交付截图Luna ship与隐私通过。
+
+原失败均保留：早期共享Electron标识影响并行UI选择，专用实例消除歧义；初始PID59022仅本轮SIGTERM清理，不列正常退出。DMG首次mandatory锁由其自己的构建disk21持有，精确确认后正常detach，无force/不动其他镜像，再完整校验VALID；原build临时目录随后缺失，原因未证实，候选84721一次调用因解包Node文件缺失而未发模型，正常Quit请求后仍在，最终SIGTERM清理，未冒称正常退出。由同一完整校验DMG只读取回稳定候选，重新通过全部物理依赖与实际对话；不重建或跳过守卫来覆盖失败。完整日志/私有fixture/图在native-mainline-evidence/20261020-workspace-meta-profiles。
+
+使用与能力边界见workspace-meta-profiles.md及机器回执；当前compute/budget仅声明，不承诺SQL/Python/GPU与自动研究调度。Mac正式App保持卸载，交付本地预览DMG，无生产安装、用户资料/凭据/付费模型/外部消息、在线站或GitHub发布。后续必须区分实际包、已安装版和源码，不只按0.10.9判断。
