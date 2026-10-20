@@ -367,12 +367,14 @@
     return holder;
   }
 
-  function formatTime(value, withDate) {
+  function formatTime(value, withDate, timeZone) {
     if (value === undefined || value === null || value === '') return '';
     var date = new Date(value);
     if (isNaN(date.getTime())) return '';
     try {
-      return date.toLocaleString([], withDate ? { year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' } : { hour: '2-digit', minute: '2-digit' });
+      var options = withDate ? { year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' } : { hour: '2-digit', minute: '2-digit' };
+      if (timeZone) options.timeZone = timeZone;
+      return date.toLocaleString([], options);
     } catch (_) {
       return date.toISOString();
     }
@@ -609,7 +611,7 @@
         var copy = el('span', 'ob-meetings-list-copy');
         copy.appendChild(el('strong', 'ob-meetings-list-name', schedule.title));
         var when = schedule.nextAt || (schedule.status === 'active' ? schedule.startsAt : null);
-        var meta = [scheduleStatusLabel(schedule.status), scheduleRepeatLabel(schedule.repeat), formatTime(when, false)].filter(Boolean).join(' · ');
+        var meta = [scheduleStatusLabel(schedule.status), scheduleRepeatLabel(schedule.repeat), formatTime(when, false, schedule.timeZone)].filter(Boolean).join(' · ');
         copy.appendChild(el('span', 'ob-meetings-list-meta', meta));
         item.appendChild(copy);
         item.appendChild(el('span', 'ob-meetings-list-count', String(schedule.participantBotIds.length)));
@@ -649,9 +651,9 @@
     var copy = el('div', 'ob-meetings-schedule-copy');
     copy.appendChild(el('h3', '', schedule.title));
     var next = schedule.status === 'active' ? schedule.nextAt : null;
-    var whenText = next ? formatTime(next, true) : (schedule.status === 'active' ? '暂无下一次时间' : '没有后续预约');
+    var whenText = next ? formatTime(next, true, schedule.timeZone) : (schedule.status === 'active' ? '暂无下一次时间' : '没有后续预约');
     copy.appendChild(el('p', '', scheduleRepeatLabel(schedule.repeat) + ' · ' + whenText));
-    copy.appendChild(el('span', 'ob-meetings-schedule-timezone', '本地显示 · ' + schedule.timeZone));
+    copy.appendChild(el('span', 'ob-meetings-schedule-timezone', '预约时区 · ' + schedule.timeZone));
     head.appendChild(copy);
     var actions = el('div', 'ob-meetings-meeting-actions');
     var status = el('span', 'ob-meetings-status-chip ' + scheduleStatusClass(schedule.status), scheduleStatusLabel(schedule.status));
@@ -681,18 +683,18 @@
         row.dataset.occurrenceId = occurrence.id;
         if (occurrence.meetingId) row.dataset.meetingId = occurrence.meetingId;
         var rowCopy = el('div', 'ob-meetings-occurrence-copy');
-        rowCopy.appendChild(el('strong', '', formatTime(occurrence.scheduledAt, true) || '未记录时间'));
+        rowCopy.appendChild(el('strong', '', formatTime(occurrence.scheduledAt, true, schedule.timeZone) || '未记录时间'));
         var rowMeta = el('span', 'ob-meetings-occurrence-meta');
         rowMeta.appendChild(el('span', 'ob-meetings-occurrence-status ' + occurrenceStatusClass(occurrence.status), occurrenceStatusLabel(occurrence.status)));
-        if (occurrence.startedAt) rowMeta.appendChild(el('span', '', '开始 ' + formatTime(occurrence.startedAt, false)));
-        if (occurrence.endedAt) rowMeta.appendChild(el('span', '', '结束 ' + formatTime(occurrence.endedAt, false)));
+        if (occurrence.startedAt) rowMeta.appendChild(el('span', '', '开始 ' + formatTime(occurrence.startedAt, false, schedule.timeZone)));
+        if (occurrence.endedAt) rowMeta.appendChild(el('span', '', '结束 ' + formatTime(occurrence.endedAt, false, schedule.timeZone)));
         rowCopy.appendChild(rowMeta);
         if (occurrence.error) rowCopy.appendChild(el('span', 'ob-meetings-occurrence-error', occurrence.error));
         row.appendChild(rowCopy);
         if (occurrence.meetingId) {
           var link = button('', 'ob-meetings-occurrence-link', '查看会议记录');
           link.dataset.meetingId = occurrence.meetingId;
-          link.setAttribute('aria-label', '查看 ' + (formatTime(occurrence.scheduledAt, true) || '这次') + ' 的会议记录');
+          link.setAttribute('aria-label', '查看 ' + (formatTime(occurrence.scheduledAt, true, schedule.timeZone) || '这次') + ' 的会议记录');
           link.addEventListener('click', function () { selectMeeting(occurrence.meetingId); });
           row.appendChild(link);
         }
@@ -700,7 +702,7 @@
       });
     }
     content.appendChild(occurrences);
-    content.appendChild(el('p', 'ob-meetings-schedule-note', '使用本地时区预约；到时需要 OpenBot 正在运行。错过的预约不会补开；每月 31 日在没有该日期的月份跳过，夏令时不存在的本地时间跳过。'));
+    content.appendChild(el('p', 'ob-meetings-schedule-note', '重复规则按预约时区计算；到时需要 OpenBot 正在运行。错过的预约不会补开；每月 31 日在没有该日期的月份跳过，夏令时不存在的本地时间跳过。'));
     if (mainError) content.appendChild(el('p', 'ob-meetings-inline-error', mainError));
     panel.appendChild(content);
     return panel;
@@ -1099,7 +1101,7 @@
     if (screen === 'new') renderNewMeeting();
     else if (screen === 'schedule' && selectedScheduleId) {
       var schedule = scheduleModel.schedules.find(function (item) { return item.id === selectedScheduleId; });
-      if (schedule) renderScheduleDetail(schedule);
+      if (schedule) dom.main.appendChild(renderScheduleDetail(schedule));
       else renderEmptyHome();
     }
     else if (selectedMeetingId && meetingView) renderMeeting();
