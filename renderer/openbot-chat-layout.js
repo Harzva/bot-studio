@@ -61,6 +61,13 @@
       panel.style.right='auto';panel.style.left=(Math.max(bounds.left+8,Math.min(desired,bounds.right-width-8))-target.left)+'px';
       panel.style.maxHeight=Math.max(0,Math.min(420,bounds.bottom-target.bottom-16))+'px';
     }
+    function syncTabStop(items,selected){
+      // Each navigation group is one Tab stop. Arrow keys move within it;
+      // when unfocused, the current reading position is its entry point.
+      var index=items.indexOf(document.activeElement);
+      if(index<0)index=Math.max(0,Math.min(selected,items.length-1));
+      items.forEach(function(item,i){item.tabIndex=i===index?0:-1;});
+    }
     function update(){
       var bounds=layoutBounds();
       if(!panel.hidden)positionDirectory(bounds);
@@ -70,6 +77,7 @@
       var selected=visible()?currentIndex():-1;
       buttons.forEach(function(button,i){if(i===selected)button.setAttribute('aria-current','location');else button.removeAttribute('aria-current');});
       railButtons.forEach(function(button,i){if(i===selected)button.setAttribute('aria-current','location');else button.removeAttribute('aria-current');});
+      syncTabStop(buttons,selected);syncTabStop(railButtons,selected);
       if(!pointerInside&&!rail.contains(document.activeElement)&&railButtons[selected])ensureTickVisible(railButtons[selected]);
     }
     function ensureTickVisible(item){
@@ -240,11 +248,11 @@
         var message=questions[i],text=String(message?message.text:node.textContent).replace(/\s+/g,' ').trim()||tr('空白消息',"Empty message");
         var summary=Array.from(text).slice(0,120).join('');
         var button=document.createElement('button'),number=document.createElement('span'),label=document.createElement('span');
-        button.type='button';button.className='chat-history-item';button.dataset.questionIndex=String(i);
+        button.type='button';button.className='chat-history-item';button.dataset.questionIndex=String(i);button.tabIndex=-1;
         button.setAttribute('aria-controls',node.id);button.setAttribute('aria-label',tr('第',"Question ")+(i+1)+tr('条问题：',": ")+summary);button.title=summary;
         number.className='number';number.textContent=String(i+1);number.setAttribute('aria-hidden','true');
         label.className='label';label.textContent=summary;button.append(number,label);list.appendChild(button);buttons.push(button);
-        var tick=document.createElement('button');tick.type='button';tick.className='chat-history-rail-item';tick.dataset.questionIndex=String(i);
+        var tick=document.createElement('button');tick.type='button';tick.className='chat-history-rail-item';tick.dataset.questionIndex=String(i);tick.tabIndex=-1;
         var media=mediaSegments[i],suffix=media.types[0]==='text'?'':tr('，包含',", includes ")+media.label;
         button.dataset.mediaTypes=tick.dataset.mediaTypes=media.types.join(' ');
         button.setAttribute('aria-label',tr('第',"Question ")+(i+1)+tr('条问题：',": ")+summary+suffix);
@@ -299,7 +307,8 @@
       var focused=railButtons.find(function(item){return item===document.activeElement;});
       if(focused&&!preview.hidden&&preview.dataset.motion==='open')showPreview(focused,'keyboard');else closePreview(true);
     });
-    rail.addEventListener('focusin',function(event){var item=event.target.closest('.chat-history-rail-item');if(item&&!restoringRailFocus)showPreview(item,'keyboard');});
+    rail.addEventListener('focusin',function(event){syncTabStop(railButtons,currentIndex());var item=event.target.closest('.chat-history-rail-item');if(item&&!restoringRailFocus)showPreview(item,'keyboard');});
+    list.addEventListener('focusin',function(){syncTabStop(buttons,currentIndex());});
     rail.addEventListener('focusout',function(event){if(!restoringRailFocus&&!rail.contains(event.relatedTarget))closePreview();});
     rail.addEventListener('keydown',function(event){
       if(event.key==='Escape'){event.preventDefault();event.stopPropagation();closePreview();return;}

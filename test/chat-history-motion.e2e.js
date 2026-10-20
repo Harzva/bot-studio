@@ -373,11 +373,11 @@ async function run() {
   await selectBot(primaryId);
 
   await closePreview();
-  await page.locator('[data-view="space"]').focus();
+  await page.locator('#bot-header .view-tab[data-view="space"]').focus();
   await point(a);
   await page.keyboard.press('Enter');
   await page.locator('#space-view').waitFor({ state: 'visible' });
-  await page.locator('[data-view="chat"]').click();
+  await page.locator('#bot-header .view-tab[data-view="chat"]').click();
   check('Leaving and returning to chat cancels pending preview work without reviving an old target', await noLatePreview('view change'));
   await closePreview();
   await page.locator('#btn-organize').focus();

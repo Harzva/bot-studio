@@ -51,6 +51,13 @@ body[data-chat-focus="true"] #messages,body[data-chat-focus="true"] .chat-input-
 #chat-history-navigation[hidden],
 #chat-history-panel[hidden],
 #chat-history-surface>#chat-history-latest[hidden]{display:none}
+/* The latest shortcut is an overlay on the reading surface. Give it a
+   temporary bottom lane only while it is visible, so the last message never
+   sits underneath the control. The hidden contract keeps the normal chat
+   height unchanged. */
+#chat-history-surface:has(>#chat-history-latest:not([hidden])){
+  padding-bottom:44px;
+}
 #chat-history-navigation{
   position:absolute;
   top:50%;

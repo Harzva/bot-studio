@@ -1,7 +1,7 @@
 {
   "name": "openbot",
   "productName": "OpenBot",
-  "version": "0.10.16",
+  "version": "0.10.17",
   "description": "OpenBot - local AI bots, private workspaces and task execution",
   "main": "main.js",
   "license": "MIT",
@@ -107,7 +107,8 @@
     "test:cloud-desktop": "node --test test/desktop-runtime.test.js test/desktop-screen-driver.test.js test/desktop-execution-host.test.js test/desktop-node-channel.test.js test/desktop-tools-routing.test.js test/desktop-workbench.test.js test/main-desktop-screen-routing.test.js test/desktop-renderer-state.test.js test/desktop-i18n.test.js",
     "test:cloud-desktop-live": "node test/desktop-node.e2e.js",
     "test:cloud-desktop-ui": "node test/cloud-desktop-ui.e2e.js",
-    "test:native-delivery": "node test/native-delivery.e2e.js"
+    "test:native-delivery": "node test/native-delivery.e2e.js",
+    "test:chat-history-keyboard": "node test/chat-history-keyboard.e2e.js"
   },
   "devDependencies": {
     "@electron/packager": "^20.3.0",
