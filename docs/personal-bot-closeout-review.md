@@ -7,7 +7,7 @@
 | [TencentCloud/Octop](https://github.com/TencentCloud/Octop/tree/dd9dce470844c25d59effb50615bb3c667ea25cd) | `dd9dce470844c25d59effb50615bb3c667ea25cd` | MIT | 保留为产品与部署研究，本轮不引入另一套运行时 |
 | [nano-muse/nanoMuse](https://github.com/nano-muse/nanoMuse/tree/2ffa1f98224e52e38c9d66b39754cd7b75339fc4) | `2ffa1f98224e52e38c9d66b39754cd7b75339fc4` | GPL-3.0-or-later | 扫码入口只作行为参考；OpenBot已有二维码加独立设备批准，不复制代码 |
 | [elie222/rakazo](https://github.com/elie222/rakazo/tree/535de9600bdd90530aa7cd954bf2d29b4a083aaf) | `535de9600bdd90530aa7cd954bf2d29b4a083aaf`，来源清单记录，无本地Git历史 | Apache-2.0 | 采纳“响应内容符合协议才算连接成功”的检查方式 |
-| [CopilotKit/OpenBot](https://github.com/CopilotKit/OpenBot/tree/e8bb27368ff436958b614292ae91283e51d5a813) | `e8bb27368ff436958b614292ae91283e51d5a813` | MIT | 停止等待与任务停止分开；现有任务状态已采用这一边界，本轮不重复实现 |
+| [CopilotKit/OpenBot](https://github.com/CopilotKit/OpenBot/tree/e8bb27368ff436958b614292ae91283e51d5a813) | `e8bb27368ff436958b614292ae91283e51d5a813` | MIT | 初轮仅作行为参考；用户随后指定的接管/授权/取消定向核查见[取舍记录](copilotkit-reference-review.md)，停止等待的副作用按状态区分 |
 
 Rakazo的[手机endpoint检查](https://github.com/elie222/rakazo/blob/535de9600bdd90530aa7cd954bf2d29b4a083aaf/apps/mobile/lib/endpoint.ts#L62)在有限请求后检查健康响应结构。OpenBot的连接向导原来只认`/api/hub/me`的HTTP 200/401；错误服务返回任意JSON也可能被认为可达。现有测试甚至允许`200 + {ok:false}`，因此这是可以复现的误报，并非为了借鉴而增加功能。
 

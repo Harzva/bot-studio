@@ -1,0 +1,209 @@
+{
+  "schema": 1,
+  "recordedAt": "2026-10-20T03:12:19.105792+00:00",
+  "status": "source_verified_not_packaged",
+  "version": "0.10.9-development",
+  "startingHead": "19fab598abb62dd7e3f39b7494169c39914dfff6",
+  "productHead": "3d324d46aa7d50d5f03423c5aff800578e1177bf",
+  "scope": "Pending screen approval expires when target/control/generation/input revision changes; no change to already-approved execution scheduling.",
+  "reference": {
+    "url": "https://github.com/CopilotKit/openbot",
+    "localHead": "e8bb27368ff436958b614292ae91283e51d5a813",
+    "remoteHeadAtAudit": "e8bb27368ff436958b614292ae91283e51d5a813",
+    "license": "MIT",
+    "workingTreeClean": true,
+    "filesUnchangedAfterAudit": true,
+    "reused": "control-generation validity principle",
+    "codeCopied": false,
+    "upstreamExecuted": false
+  },
+  "source": {
+    "sourceSha256": "48c25a7ac1caddafd16fb97691d28d490f3a79ce7bc9c1932a5c1a6934b69bf9",
+    "inputs": 214,
+    "files": {
+      "main.js": "68cc60e649938fe197553799b0e8df7e923e68820f20762e65f8088175b99ac1",
+      "test/main-controls.test.js": "1d950ff87c58132b6ceaf504af1717c0ebb996e7ba5d6d81cb1c936ed6452050"
+    }
+  },
+  "ui": {
+    "changed": false,
+    "baseline": "openbot-native-ui-20261020-hidden-bots",
+    "protectedFiles": 84,
+    "inlineStyleBlocks": 1,
+    "sha256": "3062a1732131afd7b642c397edfb73c27f3573c5ea588e80c277a245566fcb9c",
+    "guardPassed": true,
+    "freshPixelReview": "not_run_no_visual_code_change"
+  },
+  "checks": {
+    "regressionBeforeFix": {
+      "passed": 6,
+      "failed": 4
+    },
+    "regressionAfterFix": {
+      "passed": 10,
+      "failed": 0
+    },
+    "npmTest": {
+      "command": "npm test",
+      "exitCode": 0,
+      "core": [
+        [
+          "951",
+          "951"
+        ]
+      ],
+      "tapGroups": [
+        46,
+        48,
+        48,
+        8,
+        23,
+        55,
+        28,
+        44,
+        4
+      ],
+      "tapFailed": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "tapSkipped": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "countsOverlap": true
+    },
+    "independentReview": "ship, limited to pending-approval validity; independently reran main-controls 10/10",
+    "gitDiffCheck": true,
+    "documentation": {
+      "markdownFiles": 3,
+      "existingLocalLinks": 43,
+      "fencesBalanced": true,
+      "receiptJsonValid": true,
+      "sourceAndEvidenceHashesMatch": true
+    }
+  },
+  "actualSourceElectron": {
+    "passed": 4,
+    "failed": 0,
+    "completed": true,
+    "harness": "legacy",
+    "modelTransport": "owned loopback protocol fixture",
+    "paidModelCalls": 0,
+    "modelRequests": 4,
+    "pid": 21562,
+    "exit": {
+      "code": 0,
+      "signal": null
+    },
+    "forceKilled": false,
+    "sourceSha256": "48c25a7ac1caddafd16fb97691d28d490f3a79ce7bc9c1932a5c1a6934b69bf9",
+    "mainSha256": "68cc60e649938fe197553799b0e8df7e923e68820f20762e65f8088175b99ac1",
+    "scriptSha256": "4db54e56134feb951607934e87d921183f8deb0fabb3454cd1fdfac2538ebd8f",
+    "approvalGenerationBefore": 3,
+    "approvalGenerationAfter": 5,
+    "oldApprovalAllowed": false,
+    "oldUrlHttpRequests": 0,
+    "freshApprovalAllowed": true,
+    "freshUrlHttpRequests": 1,
+    "fixtureErrors": [],
+    "scope": "actual source Electron UI/IPC/Chromium, not final package, real provider, phone or all Harness engines",
+    "cleanupReceipt": "electron-postflight.json"
+  },
+  "priorAttempts": [
+    {
+      "round": 1,
+      "status": "failed_test_setup",
+      "passed": 1,
+      "modelRequests": 0,
+      "cause": "direct chat IPC lacked a saved user message; TASK_SOURCE_REQUIRED",
+      "exit": {
+        "code": 0,
+        "signal": null
+      }
+    },
+    {
+      "round": 2,
+      "status": "failed_test_setup",
+      "passed": 1,
+      "modelRequests": 0,
+      "cause": "UI path timed out before approval with no model request; later diagnostics identified initial screen retained human control",
+      "exit": {
+        "code": 0,
+        "signal": null
+      }
+    },
+    {
+      "round": 3,
+      "status": "failed_test_setup",
+      "passed": 1,
+      "modelRequests": 0,
+      "cause": "initial openScreen IPC retains human control until explicit release; model correctly paused",
+      "exit": {
+        "code": 0,
+        "signal": null
+      }
+    }
+  ],
+  "countGroupsOverlap": true,
+  "dependencyChanges": false,
+  "newIpcOrUi": false,
+  "appInstalled": false,
+  "userDataOrCredentialsChanged": false,
+  "androidHubRightSidebarChanged": false,
+  "cloudOrWeChatChanged": false,
+  "githubPush": false,
+  "notRun": [
+    "final package/build/install",
+    "fresh visual pixel acceptance",
+    "phone/LAN/cloud/physical sleep acceptance",
+    "other Harness native Electron paths",
+    "already-approved action/resource-wait redesign"
+  ],
+  "privateEvidence": {
+    "location": "outside repository: native-mainline-evidence/20261020-handoff-approval",
+    "files": {
+      "approval-green.log": "6aa9bc7d1cdf2cc89496c71a353c9129898162b4f84fd437f5f4ba734587fb9d",
+      "approval-red.log": "125037858044c30e84f9b1813c8c29c564fb4a9fdb1dc91f181277f712a0ef49",
+      "electron-approval-probe-round1.cjs": "ecd6c1508035513fc1785ab59676d24751c144526bee09029443f7fccebcaff0",
+      "electron-approval-probe-round2.cjs": "3399c4bfb26dd3661f8f3239ed5e5b88f0bebc397d4c264b1d34b1cd12837f66",
+      "electron-approval-probe-round3.cjs": "f59648cec0a69b0be05120e6288b896a80b1e7af682e795817f6a0b51f995ada",
+      "electron-approval-probe.cjs": "4db54e56134feb951607934e87d921183f8deb0fabb3454cd1fdfac2538ebd8f",
+      "electron-postflight.json": "fa59313c90e62fab2986f6e3fdb60dae253b152e1bb13c435bc7e910651e1a46",
+      "electron-round1-process.log": "35e500347c79c523d4e6b60a575c84597d7ffabebbe6b235b6f21cb3e607af6e",
+      "electron-round1-receipt.json": "118ba32a1761d5c167161325bbb1a27beda97982556c3c0ad597e9918c182016",
+      "electron-round1-run.log": "2c1711c050be9315f9b826c2ed829696611f5c0afbc91f6aeddb2e59a67e4e96",
+      "electron-round2-process.log": "532936bc55bada5939aaaaa3fe33c2a0556aaf521119cbc7a3912dce27d2c86a",
+      "electron-round2-receipt.json": "d152dc1c3554098726f1faf5ef9a9a39bcc372900a2e74d5b099fcff0756bf7f",
+      "electron-round2-run.log": "43fed06bf02326e9b3ee08ea28c3521a1c03608406f2967594990b462f4c188a",
+      "electron-round3-diagnostics.json": "46bfc74c289b397bab01d6eeaeb52dba0a879d97568744769258848294f32d25",
+      "electron-round3-process.log": "532936bc55bada5939aaaaa3fe33c2a0556aaf521119cbc7a3912dce27d2c86a",
+      "electron-round3-receipt.json": "7b7ed9a1956e5be237ab3a914506a25830e8bc81733030383fb9f2e66392753e",
+      "electron-round3-run.log": "8a1459abb0668265efcd017046f523ccd33fd6d716160b09b9c8b5fc2de5a027",
+      "electron-round4-diagnostics.json": "5d73c085a05f862876bad5e9e97bf9a0dd0a49bd3f265028632dd2b7c7345164",
+      "electron-round4-process.log": "532936bc55bada5939aaaaa3fe33c2a0556aaf521119cbc7a3912dce27d2c86a",
+      "electron-round4-receipt.json": "707b83f54916dc0902ef7f206eea6bdcd7926576cb126520915995023cbd9f43",
+      "electron-round4-run.log": "2948f8f2cca1a7816d04b32e6286b618bb03b51161d7ed4be90cee5eb7fd989a",
+      "npm-test-summary.json": "e4f3dcf2f9c527f3ed19dabff695bbd042a4f52c619ad36090413d6d22dae7c5",
+      "npm-test.log": "f07785774761c665b9f1fbcced3478e45d727dac223b35f492b1b397605bbdc7",
+      "reference-source.json": "8c970cfd33ad73f2207fa455a5aea72dc554d66862ff90f31a36af7e78d5384a",
+      "source-freeze.json": "da6e22e156e716e9dd0037ed8e6857a832d3a99644dd76c995340f1969482a5f",
+      "ui-baseline.log": "4f704b527d32e462f7a01c174588a7765cc8998dbdba6ee7c5b45aec24726365",
+      "docs-check.json": "03396a81cd996464f1abeadd9305374c2c3291c62b6fe62f01589567fef6aa9a"
+    }
+  }
+}

@@ -1,5 +1,15 @@
 # OpenBot 开发与交接日志
 
+## 2026-10-20 — COPILOTKIT-REFERENCE 定向借鉴与待决审批修复
+
+- 用户指定CopilotKit/openbot，要求选择性借鉴。从CURRENT最新`native-link-closeout/19fab59`新建`native-handoff-approval/codex/handoff-approval-native`，保留此前隐藏/会议/扫码/连接检查等全部主线。只读核上游MIT、干净树与远端同HEAD`e8bb27368ff436958b614292ae91283e51d5a813`；未拉取、运行或复制上游代码。
+- 两个explorer分别核上游接管/授权/取消和我方现实现；root比较部署与资源边界。真实工具清单、调用复核、等待/取消已有对应机制，不重复建设。上游Stop waiting在waiting时还会取消接管请求、taken/detached有不同语义，纠正初轮摘要可能造成的笼统理解。整套PostgreSQL/Intelligence/AG-UI服务、单人私网管理员模式与浏览器未登录假设不照搬；选择和源码证据见[定向参考审计](copilotkit-reference-review.md)。
+- 实际复现了待决`screen_open`审批跨“接管→交还”仍允许并导航的缺口：审批已记录屏幕版本，但批准时未比较。产品提交`3d324d46aa7d50d5f03423c5aff800578e1177bf`只改`requestToolPermission`，批准时核屏幕ID/generation/inputRevision与agent控制状态；变化则拒绝旧请求，原权限/取消/作用域、首次未开屏和新审批保留。不是对批准后资源等待或全部控制协议的重构。
+- worker只main窄块与`test/main-controls.test.js`；修前6pass/4fail，修后10/10，接管交还/仍人工控制/关闭重开/输入版本/其他Bot/首次资源/取消撤权均覆盖。独立复核ship并重跑10过；完整npm core951/951及后续46/48/48/8/23/55/28/44/4各组过、0fail/skip，组间覆盖不相加。UI守卫84/1inline与保护SHA`3062a1732131afd7b642c397edfb73c27f3573c5ea588e80c277a245566fcb9c`保持，无视觉代码改动或新像素验收声明。
+- 独立worker实际源Electron UI/IPC/Chromium4/4：已有屏幕等待旧审批，真实接管交还generation3→5，原允许按钮点击后拒绝，旧URL HTTP GET0；新明确请求批准后目标GET1。legacy Harness、4次自有回环模型请求、付费0，不冒称Pi/DSH全引擎或最终包/手机/云端验收。实际成功PID21562 normal0/null，无强杀；四轮精确PID均消失、自有临时资料清理，canonical App仍不存在。
+- 实际源测试前三轮准备失败保留：直接IPC缺持久用户消息，以及真实UI/预开屏控制状态准备不完整；最终诊断初始openScreen由人工持有，Bot正确暂停，显式交还后round4通过。前三轮均0模型请求/正常退出，不改原回执冒称通过。各轮脚本、诊断和原失败在仓库外`native-mainline-evidence/20261020-handoff-approval`。
+- 最终运行source`48c25a7ac1caddafd16fb97691d28d490f3a79ce7bc9c1932a5c1a6934b69bf9`/214、main`68cc60e649938fe197553799b0e8df7e923e68820f20762e65f8088175b99ac1`与实际Electron全程一致；CLI连接脚本与上轮结果保持原字节。用法/取舍见新审计，结果见[脱敏回执](handoff-approval-verification.json)。仍0.10.9开发源码，未打包/安装App、改真实用户资料/Android/Hub/右栏/并行硬件或market/calendar/quiet/生产服务/在线站、未推GitHub。下一优先级仍是真实手机任务闭环，本轮所有权完成后释放。
+
 ## 2026-10-20 — LINK-CLOSEOUT 参考审计与手机链路收尾
 
 - 从CURRENT最新`native-hidden-bots/b57ad52`继续，独立`native-link-closeout/codex/link-closeout-native`；保留隐藏空间、预约会议、聊天、扫码、27应用与website0.1.2。不把旧参考目录`grok-bot-desktop/0.0.13`对比当现状；market/calendar/quiet候选仍独立，不自动合入。
