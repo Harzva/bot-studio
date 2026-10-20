@@ -1,5 +1,17 @@
 # 原生 UI 与内核统一主线
 
+## 类共享版本与实例文件（0.10.18 源码预览，2026-10-21）
+
+并行 `native-desktop-closeout/feecfae3` 在本轮开发期间独立完成，其桌面状态 JS 与 focus 增量尚未合入本候选；后续须按文件保留双方能力，不能整树覆盖。
+
+从本页下方0.10.17组合主线 `7a06e8f` 完整继续，入口为 `work/native-bot-assets` / `codex/bot-shared-assets-native`；产品 `2919c9b`、基线 `7c95135`。没有整树覆盖 renderer，保留电脑桥、聊天交互、原生双语与主题、公开 Node 应用授权及 Linux 桌面。此轮没有新 OpenBot App/DMG，也没有安装、启动真实用户 home 或部署生产/公开 GitHub。
+
+Bot 类显式发布知识与技能的不可变版本，实例固定引用。发布只发提示；查看逐项变化、稍后和取消均不升级，用户确认后仅更新当前实例共享引用。实例私人设置、记忆、文件及其他空间保持独立。私聊「资料与技能」提供版本、技能开关和受管理的文本文件；Agent 新增 `settings_shared`、`settings_files`，不同非零版本变更必须人批准，配置管理权限不授予读取成员私有资料。用法见[共享资产](bot-shared-assets.md)、[实例模型](workspace-bot-instances.md)，完整[验收回执](bot-shared-assets-verification.json)。
+
+最终 source desktop `ce78d1aa3915116845291ccf1f00bbde2a5aaa017b4ea2dce5849d79a2c12bd1` /268，Node `2273833077dd6a9d4eda94de00d7baf29a8bcc99287751d4547637f4be0f16f5` /141（仅摘要，未新运行 Node 服务）；UI96/1inline，保护 `752f878c…`。只改工作空间 JS/CSS 两项，原94保护项及 inline 保持；真实中文深色14图/英文浅色4图独立视觉接受，43项基线通过。
+
+完整 npm 第二轮核心986及所有附加组通过，browser保留1既有skip；最终变更范围77、UI/语言23分列通过，组间有交集不累加。首轮原会议锁测试间歇失败、当前/基线各26过及后续全绿均留证，不宣称已查明OS原因。UI旧英文标签断言失配更正后重验。真实源窗口用 CUA 点通通知、逐项旧新对比、确认、实例隔离、UTF-8读写、墓碑重建、UI发布v3、撤回与取消引用；持久读回核私人资料保持。Agent三内核使用真实工具/宿主/存储与确定性模型回包，不冒称真实provider或 AutoResearch/GPU 调度。三个自有进程正常exit0/null，自有 runner 已注销保留；私有原始证据在 `work/native-mainline-evidence/20261021-bot-assets`。
+
 ## 电脑桥优化已上传 GitHub（0.10.17 源码，2026-10-21）
 
 本树已窄合 `native-interaction-polish/bcd1c3a` 的两项聊天JS/CSS优化，保留其余94项保护资源与inline，另修复能力查询失败后忙闲同步重新启用浏览器按钮的问题；明确下一条消息发送后取消选择。原生UI96/1inline、保护 `c26989c148059aab26ac49878bb1b90986beabbc27361bde6b53824d98ab3a9d`。同时窄合现有公开 Node 应用授权，恢复 Docker passphrase/clientId/显式集成flag，保留原锁和全部浏览器边界。

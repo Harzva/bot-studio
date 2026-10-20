@@ -1995,3 +1995,12 @@ UI守卫88文件/1inline、37项通过；原86项只有brand/icons两项改变�
 用法interface-language.md、机器回执interface-language-verification.json和私有native-mainline-evidence/20261020-english-ui留档。仅源码与截图，没有构建新DMG、安装/退出/替换真实App、改home/账号模型、外部消息、生产/在线站/GitHub发布；canonical0.9.8和官网版0.44.3的ASAR前后相同。Android/Hub/网站英文、原始诊断翻译与公开宣传素材另计。本轮所有权在CURRENT与协调日志登记后释放，下一位先核本入口HEAD/WIP再按文件合流。
 
 收尾重新读取CURRENT，发现并行云端完整Linux桌面候选native-desktop-runtime/2cac8994刚独立验收；其基于browser169a180，不含本树后续品牌/主题/英文。本轮未合入它，也不覆盖其CURRENT记录。英文UI入口单独列明，两个0.10.12候选按HEAD和source区分。下次整合应按文件保留双方新增能力，尤其main/preload/index/守卫元数据，不能拷贝整树renderer或直接宣称安装最新整合版。
+
+
+## BOT-SHARED-ASSETS / INSTANCE-FILES（2026-10-21）
+
+在 CURRENT 最新0.10.17 /7a06e8f的隔离 worktree `native-bot-assets` 实现，未覆盖并行主线或安装。两 worker分别负责class释放存储/真实三内核专项、instance私有文件/独立复核；Luna负责工作空间UI及真实截图复核；root负责实例引用、org/设置宿主接线、生命周期、主进程/preload、审批、基线与验收。明确实例不自动继承类变化，显式发布知识/技能与固定引用，确认后升级；私人配置、记忆、文件独立，manager配置权不等于私人资料读取权。
+
+产品2919c9b，审阅基线7c95135；新增9工具中的shared/files已接DSH/Pi/legacy。独立发现的已落盘后会话receipt异常丢committed已修，files/bind/withdraw三项EIO实际故障回归通过并接受。真实点击又发现旧DOM覆盖文件read/重置，统一程序更新渲染捕获边界后重验；readbackRequired保留草稿不自动重试。文档同步实例/Agent能力与独立资产说明。
+
+完整npm最终绿（核心986及全部附加组，browser1既有skip），最终assets77/UI语言23/guard43分列通过。首轮meeting取锁和最终UI旧英文标签断言失败原件保留，未弱化锁或业务断言。中文深色14+英文浅色4张原生图由Luna接受；真实持久读回核A升级v2/B保持v1阶段、A私人资料和文件、同名重建revision3、UI发布v3仅提示、撤回v1保留引用及明确取消到0。三个自有source runner进程exit0/null、注册已注销，原始资料留私有E。源码/Node/UI指纹及测试边界见bot-shared-assets-verification.json；无新包、canonical替换、真实home、付费模型、生产、官网或GitHub发布。

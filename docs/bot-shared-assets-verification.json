@@ -1,0 +1,127 @@
+{
+  "schema": "openbot.bot-shared-assets-verification/1",
+  "date": "2026-10-21",
+  "version": "0.10.18",
+  "delivery": "source-preview",
+  "branch": "codex/bot-shared-assets-native",
+  "baseCommit": "7a06e8f1158ce9bd5a31d501bb6539a8a902c722",
+  "productCommit": "2919c9b471e10ef1ff505c7b35e12abf9f9eaca0",
+  "baselineCommit": "7c95135b95dbe7ee71fbefa7a20afa06a88ec1fe",
+  "desktop": {
+    "sourceSha256": "ce78d1aa3915116845291ccf1f00bbde2a5aaa017b4ea2dce5849d79a2c12bd1",
+    "files": 268
+  },
+  "node": {
+    "sourceSha256": "2273833077dd6a9d4eda94de00d7baf29a8bcc99287751d4547637f4be0f16f5",
+    "files": 141,
+    "runtimeExecuted": false
+  },
+  "ui": {
+    "id": "openbot-native-ui-20261021-bot-assets",
+    "protectedFiles": 96,
+    "inlineStyleBlocks": 1,
+    "protectedSha256": "752f878cfde91a9325f17db5c7c4aa4bf23531fa3d16e5b2d7d8a6e6f15e1785",
+    "changedProtectedFiles": [
+      "renderer/openbot-org-workspaces.js",
+      "renderer/openbot-org-workspaces.css"
+    ],
+    "unchangedProtectedFiles": 94,
+    "inlineUnchanged": true,
+    "visualReview": "accepted: 14 Chinese dark and 4 English light native screenshots"
+  },
+  "tests": {
+    "fullNpm": {
+      "exitCode": 0,
+      "core": "986/986",
+      "additionalGroupTests": [
+        46,
+        48,
+        48,
+        8,
+        23,
+        55,
+        28,
+        44,
+        4,
+        132,
+        26,
+        139,
+        76,
+        76,
+        101,
+        162
+      ],
+      "failures": 0,
+      "existingBrowserSkips": 1
+    },
+    "finalAffectedAssets": {
+      "command": "npm run test:bot-assets",
+      "passed": 77,
+      "failed": 0
+    },
+    "finalUiAndLanguage": {
+      "passed": 23,
+      "failed": 0
+    },
+    "uiBaseline": {
+      "passed": 43,
+      "failed": 0
+    },
+    "countsOverlap": true,
+    "failuresRetained": [
+      "First full npm run failed in an unchanged meeting test at initial lock acquisition. Current and base copies each passed 26/26 in one isolated rerun; the second full npm run passed. Exact OS cause was not established.",
+      "Final UI test initially expected old English diff field labels. The product used localized Chinese labels; assertions were corrected to the exact full Chinese content. Final affected suites passed."
+    ]
+  },
+  "native": {
+    "method": "CUA clicks in owned source Electron with actual main, preload, renderer and durable organization stores",
+    "modelProviderConfigured": false,
+    "chineseScreenshots": 14,
+    "englishScreenshots": 4,
+    "normalExitCodes": [
+      0,
+      0,
+      0
+    ],
+    "exitSignals": [
+      null,
+      null,
+      null
+    ],
+    "checks": [
+      "Version notice, view changes, expanded old/new content, later, cancel confirmation and explicit upgrade",
+      "A instance upgraded to v2 while B retained v1",
+      "Private A profile, execution, memory and original file metadata/content preserved by persistent readback",
+      "Private file create, read, delete tombstone and same-name recreation at revision 3",
+      "B instance file list remained empty",
+      "UI published v3 and displayed a new notice without rebinding either instance",
+      "Withdrawn v1 retained its binding with a warning; explicit cancel-reference saved version 0",
+      "English interface preserved original Chinese Bot names, knowledge and file content",
+      "Final English launch source digest matched final source; Chinese UI bytes matched final protected UI bytes"
+    ],
+    "agentRuntimeTests": "Actual static tools, trusted host, organization and stores exercised through DSH/Pi/legacy; model replies scripted locally",
+    "knownFaultsRepaired": [
+      "Old DOM capture no longer overwrites programmatically loaded file content or reset drafts",
+      "Confirmed asset commits retain committed/readbackRequired when the conversation receipt cannot be persisted",
+      "Readback-required UI preserves drafts and does not automatically retry or refresh"
+    ],
+    "cleanup": "All three owned processes exited normally; owned runner unregistered and retained without an .app suffix; private test fixtures retained as evidence"
+  },
+  "scope": {
+    "sharedRelease": "explicit knowledge and skills, immutable version/digest, pinned per instance",
+    "automaticUpgrade": false,
+    "agentDifferentNonzeroVersionRequiresUserApproval": true,
+    "privateFiles": "own instance in current space private chat only",
+    "installedAppReplaced": false,
+    "newOpenBotAppOrDmgBuilt": false,
+    "realUserHomeStarted": false,
+    "productionOrPublicGitHubChanged": false,
+    "officialAccountCloudSyncOrGpuRuntimeImplemented": false
+  },
+  "privateEvidenceDirectoryName": "20261021-bot-assets",
+  "parallelIntegration": {
+    "desktopCloseout": "feecfae3f820004f2a396156020bb94b63475c50",
+    "merged": false,
+    "policy": "Preserve its two-file source increments separately and merge by file in the next combined integration; never overwrite its renderer tree."
+  }
+}
