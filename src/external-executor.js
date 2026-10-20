@@ -19,7 +19,8 @@ const { readJson, writeJson, validBotId } = require('./persistence');
 const { checkAbort } = require('./tools');
 
 const ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/;
-const ALLOWED_TOOLS = ['bots_list', 'primary_get', 'tasks_dispatch', 'tasks_wait', 'tasks_list', 'tasks_cancel'];
+const ALLOWED_TOOLS = ['bots_list', 'primary_get', 'tasks_dispatch', 'tasks_wait', 'tasks_list', 'tasks_cancel',
+  'app_connections_list', 'app_connection_call'];
 const ACTIVE = new Set(['queued', 'running']);
 const fail = (message, code) => { throw Object.assign(new Error(message), { code }); };
 
@@ -291,6 +292,7 @@ class ExternalExecutor {
         ? '你是外部入口接入的 OpenBot 主 Bot。简单问题直接回答。只在必要时用 bots_list 选择现有 API Bot，'
           + '以 tasks_dispatch 委派最多两个任务，再用 tasks_wait 读取真实结果后汇总。'
           + (run.allowBrowserDelegation ? '需要网页时可向已开启工具的 API Bot 委派 mode:browser，派单和各次屏幕动作均等待实际审批。' : '本入口没有浏览器委派权限。')
+          + '如已获应用授权，可查看 app_connections_list 并用 app_connection_call 执行允许的只读操作；不能创建连接、扩大授权或取得凭据。'
           + '权限以工具返回为准；拒绝后不要重试。不能读写文件、记忆、渠道或组织配置，不能执行 CLI，不能虚构完成。'
         : '本轮是外部会话，只有文字对话，没有工具。不能宣称已派单、操作网页或读写文件。';
       assembled.messages.unshift({ role: 'system', content: instructions });
@@ -298,12 +300,24 @@ class ExternalExecutor {
         externalRequestId: run.id, bindingId: run.bindingId,
         engine: current.driver.id, engineVersion: current.driver.version, adapterVersion: current.driver.adapterVersion });
       this.progress(run.id, { phase: 'executing', status: 'running' });
+      const appConnections = toolsEnabled && this.runtime.connections ? {
+        listForBot: input => {
+          guard();
+          const result = this.runtime.connections.listForBot({ ...input, botId: bot.id });
+          guard(); return result;
+        },
+        call: async input => {
+          guard();
+          const result = await this.runtime.connections.call({ ...input, botId: bot.id, runId: run.id });
+          guard(); return result;
+        }
+      } : undefined;
       const result = await this.host.runAgentTask({ messages: assembled.messages,
         signal: controller.signal, maxSteps: toolsEnabled ? 8 : 1,
         allowedTools: toolsEnabled ? ALLOWED_TOOLS : [],
         deps: toolsEnabled ? this.dependencies(bot.id, run, guard) : {},
         beforeModel: guard,
-        context: { botId: bot.id, runId: run.id },
+        context: { botId: bot.id, runId: run.id, ...(appConnections ? { appConnections } : {}) },
         callModel: request => { guard(); return this.llm.chatOnce({ ...current.api, ...request, maxTokens: 2048 }); },
         approve: async request => {
           guard();

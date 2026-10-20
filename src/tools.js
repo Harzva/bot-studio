@@ -89,6 +89,41 @@ function redact(value, depth) {
 const TOOLS = [
   ...createSettingsTools({ RISK, failure }),
   {
+    name: 'app_connections_list',
+    title: '查看已授权应用',
+    risk: RISK.safe,
+    desc: '查看当前 Bot 已获授权的应用连接和只读操作。不会返回凭据，也不会创建连接或扩大授权。',
+    params: { type: 'object', properties: { offset: { type: 'integer', minimum: 0, maximum: 99 },
+      limit: { type: 'integer', minimum: 1, maximum: 20 } }, additionalProperties: false },
+    run: async (args, _deps, context) => {
+      const service = appConnectionService(context, 'listForBot');
+      const offset = args.offset === undefined ? 0 : args.offset, limit = args.limit === undefined ? 10 : args.limit;
+      if (!Number.isInteger(offset) || offset < 0 || offset > 99 || !Number.isInteger(limit) || limit < 1 || limit > 20) {
+        throw failure('应用连接分页参数无效', 'INVALID_PARAMS');
+      }
+      const result = await service.listForBot({ botId: context.botId });
+      if (result?.ok === false) return result;
+      if (!Array.isArray(result?.connections)) throw failure('应用连接目录结果无效', 'APP_CALL_FAILED');
+      return { ok: true, connections: result.connections.slice(offset, offset + limit), offset, total: result.connections.length };
+    }
+  },
+  {
+    name: 'app_connection_call',
+    title: '读取已授权应用',
+    risk: RISK.safe,
+    desc: '通过当前 Bot 已获授权的应用连接执行一个允许的只读操作。先查看已授权应用取得 connectionId 和 action；参数由该操作验证。不能传入令牌、地址或请求头，不能改变授权或应用数据。',
+    params: { type: 'object', properties: {
+      connectionId: { type: 'string', minLength: 1, maxLength: 160 },
+      action: { type: 'string', minLength: 1, maxLength: 100 },
+      params: { type: 'object' }
+    }, required: ['connectionId', 'action'], additionalProperties: false },
+    run: async (args, _deps, context) => {
+      const service = appConnectionService(context, 'call');
+      return service.call({ botId: context.botId, connectionId: args.connectionId, action: args.action,
+        params: args.params === undefined ? {} : args.params, signal: context.signal, runId: context.runId });
+    }
+  },
+  {
     name: 'bots_list',
     title: '查机器人列表',
     risk: RISK.safe,
@@ -712,6 +747,8 @@ function summarizeCall(name, args) {
   const tool = getTool(name);
   const a = args || {};
   switch (tool ? tool.name : normalizeName(name)) {
+    case 'app_connections_list': return '正在查看已授权应用';
+    case 'app_connection_call': return '正在读取已授权应用';
     case 'bots_list': return '正在查机器人列表';
     case 'fleet_hygiene': return '正在检查舰队命名与职责';
     case 'bots_get': return '正在看机器人 ' + oneLine(a.botId, 20) + ' 的配置';
@@ -778,6 +815,15 @@ function needsApproval(name) {
 }
 
 /* ---------------------------- 依赖调用与执行边界 ---------------------------- */
+
+function appConnectionService(context, method) {
+  checkAbort(context && context.signal);
+  if (!context || typeof context.botId !== 'string' || !context.botId ||
+      !context.appConnections || typeof context.appConnections[method] !== 'function') {
+    throw failure('当前执行环境没有应用授权服务', 'APP_CONNECTIONS_UNAVAILABLE');
+  }
+  return context.appConnections;
+}
 
 async function call(deps, key, args, context) {
   checkAbort(context && context.signal);
@@ -1080,6 +1126,48 @@ function rememberSecrets(value, secrets, depth = 0) {
   }
 }
 
+// Keep the fixed application schemas within the existing redaction depth by
+// scrubbing the payload before adding the model envelope. Never loosen redact
+// globally, and never truncate serialized JSON or a secret before scrubbing.
+function appConnectionFeedback(payload, name, secrets) {
+  const pick = (value, keys) => Object.fromEntries(keys.filter(key => value && Object.hasOwn(value, key)).map(key => [key, value[key]]));
+  let projected;
+  if (name === 'app_connections_list') {
+    projected = { connections: (payload.connections || []).map(c => pick(c, ['id','providerId','label','login','status','actions'])),
+      offset: payload.offset, total: payload.total };
+  } else {
+    const result = payload.result || {};
+    projected = { connectionId: payload.connectionId, action: payload.action, result: payload.action === 'github.repos.list'
+      ? { repositories: (result.repositories || []).map(r => pick(r, ['id','name','fullName','private','htmlUrl','description'])), page: result.page, perPage: result.perPage }
+      : pick(result, ['id','login','displayName','htmlUrl']) };
+  }
+  const data = scrubSecrets(redact(projected), secrets);
+  const encoded = () => JSON.stringify({ ok: true, data });
+  const trimText = value => {
+    for (const [key, item] of Object.entries(value)) {
+      if (typeof item === 'string' && item.length > 512) { value[key] = item.slice(0, 512) + '…'; data.resultTruncated = true; }
+      else if (item && typeof item === 'object') trimText(item);
+    }
+  };
+  trimText(data);
+  const rows = name === 'app_connections_list' ? data.connections : data.result?.repositories;
+  if (rows) {
+    const count = rows.length;
+    if (name === 'app_connections_list' && data.offset + rows.length < data.total) data.nextOffset = data.offset + rows.length;
+    while (rows.length && encoded().length > LIMITS.maxResultChars) {
+      rows.pop(); data.resultTruncated = true;
+      if (name === 'app_connections_list') data.nextOffset = data.offset + rows.length;
+    }
+    if (rows.length < count) data.returnedCount = rows.length;
+    // Reserve the added count and pagination fields inside the same budget.
+    while (rows.length && encoded().length > LIMITS.maxResultChars) {
+      rows.pop(); data.returnedCount = rows.length;
+      if (name === 'app_connections_list') data.nextOffset = data.offset + rows.length;
+    }
+  }
+  return encoded().length <= LIMITS.maxResultChars ? data : { resultTruncated: true, error: '应用结果过长，请使用更小分页重新读取。' };
+}
+
 function encodeResult(ok, payload, secrets, details) {
   const body = ok ? { ok: true, data: payload === undefined ? null : payload } : { ok: false, error: String(payload || '执行失败') };
   if (!ok && details && details.data && details.data.actionApplied) {
@@ -1089,7 +1177,9 @@ function encodeResult(ok, payload, secrets, details) {
   }
   let text;
   try {
-    const clean = scrubSecrets(redact(body), secrets);
+    const clean = ok && details?.appConnectionFeedback
+      ? { ok: true, data: appConnectionFeedback(payload, details.appConnectionFeedback, secrets) }
+      : scrubSecrets(redact(body), secrets);
     if (ok && details && details.taskQuery) clean.data = taskQueryFeedback(clean.data);
     text = JSON.stringify(clean);
   } catch (_) { text = JSON.stringify({ ok, error: '工具结果无法序列化' }); }
@@ -1170,7 +1260,14 @@ function createToolPolicy(opts) {
     ? { ...tool, params: { ...tool.params, properties: { ...tool.params.properties,
       key: { ...tool.params.properties.key, enum: [...DESKTOP_SCREEN_KEYS] } } } } : tool);
   const registry = new Map([...boundTools, ...extraTools].map(tool => [tool.name, tool]));
-  const available = [...boundTools, ...extraTools].filter((tool) => browserToolEnabled(tool) && (!allowed || allowed.has(tool.name)));
+  const available = [...boundTools, ...extraTools].filter((tool) => {
+    if (!browserToolEnabled(tool) || (allowed && !allowed.has(tool.name))) return false;
+    if (tool.name === 'app_connections_list' || tool.name === 'app_connection_call') {
+      const method = tool.name === 'app_connections_list' ? 'listForBot' : 'call';
+      return typeof o.context?.botId === 'string' && !!o.context.botId && typeof o.context?.appConnections?.[method] === 'function';
+    }
+    return true;
+  });
   const availableNames = new Set(available.map((tool) => tool.name));
   const schemas = toolSchemas(available);
   const messages = (o.messages || []).slice();
@@ -1423,7 +1520,8 @@ async function execute(tool, args, deps, signal, timeoutMs, context) {
       return { ok: false, error: (data.actionApplied ? '动作已发出，但未取得新画面；请重新观察，勿直接重复操作。' : '') + text, code,
         data: data.actionApplied ? { ...data, requiresObservation: true } : data };
     }
-    return queriedTask ? { ok: true, data: projectTaskQueryResult(data), taskQuery: true } : { ok: true, data };
+    return queriedTask ? { ok: true, data: projectTaskQueryResult(data), taskQuery: true }
+      : { ok: true, data, ...(['app_connections_list', 'app_connection_call'].includes(tool.name) ? { appConnectionFeedback: tool.name } : {}) };
   } catch (error) {
     if (actionState.actionApplied) error.actionApplied = true;
     if (error.code === 'ABORTED') throw error;

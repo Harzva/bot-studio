@@ -21,6 +21,7 @@ const { Secrets } = require('../src/secrets');
 const { ChannelHub } = require('../src/channel-hub');
 const { Vault } = require('../src/vault');
 const { KeyStore } = require('../src/keys');
+const { AppAuthorizationService } = require('../src/app-authorizations');
 const { readJson, writeJson } = require('../src/persistence');
 const { primaryIdentity } = require('../src/primary-identity');
 const { createRuntimeInfo } = require('../src/runtime-info');
@@ -100,6 +101,16 @@ class NodeRuntime {
 
     this.vault = new Vault({ dir: path.join(this.home, 'vault'), device: this.device });
     this.keys = new KeyStore({ dir: this.home, passphrase: o.keysPassphrase || process.env.OPENBOT_KEYS_PASSPHRASE || '' });
+    this.connections = new AppAuthorizationService({
+      dir: path.join(this.home, 'app-authorizations'),
+      passphrase: o.keysPassphrase === undefined ? process.env.OPENBOT_KEYS_PASSPHRASE || '' : o.keysPassphrase,
+      githubClientId: o.githubClientId || process.env.OPENBOT_GITHUB_CLIENT_ID || '',
+      getBot: id => {
+        const matches = this.state.bots.filter(bot => bot && bot.id === id);
+        return matches.length === 1 ? matches[0] : null;
+      },
+      ...(o.appAuthorizationProviders ? { providers: o.appAuthorizationProviders } : {})
+    });
 
     this.hub = new ChannelHub({
       dir: this.home,
@@ -163,7 +174,7 @@ class NodeRuntime {
     const channels = this.hub.close();
     this.startedAt = 0;
     const execution = this.execution ? this.execution.close() : undefined;
-    return Promise.all([channels, execution, this.integrations?.close()]);
+    return Promise.all([channels, execution, this.integrations?.close(), this.connections?.close()]);
   }
 
   /** 替换机器人状态（导入配置包时用），并让渠道跟着对齐 */

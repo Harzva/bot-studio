@@ -3419,10 +3419,13 @@ function syncNativeBrowserChoice(){
   var bot=activeBot(),button=$('#native-browser-toggle'),once=$('#native-browser-once');
   if (!bot || !button) return;
   var selected=nativeBrowserBotId===bot.id;
-  button.disabled=(bot.toolsEnabled!==true && button.getAttribute('data-browser-permission')!=='per-turn') || !!pendingFor(bot.id);
+  button.disabled=button.getAttribute('data-browser-bot')!==bot.id || button.getAttribute('data-browser-ready')!=='true' ||
+    (bot.toolsEnabled!==true && button.getAttribute('data-browser-permission')!=='per-turn') || !!pendingFor(bot.id);
   button.setAttribute('aria-pressed',String(selected));
-  button.textContent=selected?tr('本轮：执行器浏览器 ✓','This turn: agent browser ✓'):tr('本轮使用浏览器','Use browser this turn');
-  if(once){once.checked=selected;once.disabled=button.disabled;}
+  button.textContent=selected?tr('下一条：浏览器 ✓','Next message: browser ✓'):tr('下一条使用浏览器','Use browser for next message');
+  var hint=tr('仅对下一条发送的消息生效；发送后自动取消。再次使用浏览器请重新选择。','Applies only to the next message; clears after sending. Select again to use the browser later.');
+  button.setAttribute('title',hint);button.setAttribute('aria-description',hint);
+  if(once){once.checked=selected;once.disabled=button.disabled;once.setAttribute('title',hint);once.setAttribute('aria-description',hint);}
 }
 function updateActiveBusy(){ setBusy(activePending()); syncNativeBrowserChoice(); }
 
@@ -4374,7 +4377,7 @@ function renderConfig(){
     + '<option value="node"'+(b.executionLocation === 'node'?' selected':'')+(">" + tr("自建节点 · 服务器常驻运行", "Your node · runs on a server") + "</option>")
     + ("</select><div class=\"cfg-note\" id=\"cfg-execution-location-note\">" + tr("只影响派单和浏览器屏幕；聊天仍在当前桌面端。选择自建节点前，请先在高级设置里连接执行会话。", "Only affects delegated tasks and browser screens. Chat stays on this desktop. Connect an execution session in Advanced before choosing your node.") + "</div></div>")
     + '<div id="computer-capabilities" class="cfg-note"></div>'
-    + '<label class="tool-switch hidden" id="native-browser-choice" hidden><input type="checkbox" id="native-browser-once"><span class="tool-switch-main"><span class="tool-switch-title">'+tr('下一轮用本机执行器操作浏览器','Use the local agent browser on the next turn')+'</span><span class="tool-switch-note" id="native-browser-note">'+tr('仅当前个人 Bot；逐步授权仍生效。执行器自身的工具权限由其配置管理。','Only this personal Bot. Action approvals still apply. The executor manages permissions for its own tools.')+'</span></span></label>'
+    + '<label class="tool-switch hidden" id="native-browser-choice" hidden><input type="checkbox" id="native-browser-once"><span class="tool-switch-main"><span class="tool-switch-title">'+tr('下一条消息使用浏览器','Use browser for the next message')+'</span><span class="tool-switch-note" id="native-browser-note">'+tr('仅当前 Bot 的下一条消息，发送后自动取消；动作仍按原规则审批。执行器自身权限由其配置管理。','Only this Bot’s next message; clears after sending. Action approvals still apply. The executor manages permissions for its own tools.')+'</span></span></label>'
     + runtimeHealthHtml(b)
     + '<div class="primary-setting"><span class="cfg-note" style="margin:0;flex:1">'+(b.id===state.primaryBotId?tr("当前是主 bot，已置顶。", "This is the Main Bot, pinned to the top."):tr("主 bot 负责组织与派单。", "The Main Bot organizes work and delegates tasks."))+'</span><button class="btn" id="cfg-primary"'+(b.id===state.primaryBotId?' disabled':'')+(">" + tr("设为主 bot", "Set as Main Bot") + "</button></div></div>")
     + ("<div class=\"cfg-section\"><div class=\"cfg-title\">" + tr("人设（系统提示词）", "Persona (system prompt)") + "</div>")
@@ -4501,22 +4504,21 @@ function renderConfig(){
   composerBrowser.hidden = true;
   composerBrowser.classList.add('hidden');
   composerBrowser.removeAttribute('data-browser-permission');
+  composerBrowser.setAttribute('data-browser-bot', b.id);
+  composerBrowser.setAttribute('data-browser-ready', 'false');
   if (b.workspaceBinding) {
     $('#cfg-tools-enabled').disabled = true;
     $('#cfg-tools-note').textContent = tr('已绑定的执行器保留自己的权限设置。浏览器工具支持时，可在输入区为本轮单独选择，并逐步授权。','The bound executor keeps its own permission settings. When browser tools are supported, select them for this turn and approve each action.');
   }
-  var syncBrowserChoice = function(){
-    var selected = nativeBrowserBotId === b.id;
-    browserOnce.checked = selected;
-    composerBrowser.setAttribute('aria-pressed', String(selected));
-    composerBrowser.textContent = selected ? tr('本轮：执行器浏览器 ✓','This turn: agent browser ✓') : tr('本轮使用浏览器','Use browser this turn');
-  };
+  var syncBrowserChoice = syncNativeBrowserChoice;
   var capabilityRequest=0;
   function refreshComputerCapabilities(){
-    if (!bridge || !bridge.computerCapabilities) return Promise.resolve();
+    if (!bridge || !bridge.computerCapabilities || !capabilityBox.isConnected || !activeBot() || activeBot().id!==b.id) return Promise.resolve();
     var request=++capabilityRequest;
+    composerBrowser.setAttribute('data-browser-ready', 'false');
+    syncBrowserChoice();
     return bridge.computerCapabilities(b.id).then(function(snapshot){
-    if (!capabilityBox.isConnected || activeBot().id !== b.id || request!==capabilityRequest) return;
+    if (!capabilityBox.isConnected || !activeBot() || activeBot().id !== b.id || request!==capabilityRequest) return;
     var priorDetails = capabilityBox.querySelector('details');
     var keepOpen = priorDetails && priorDetails.open;
     var keepFocus = priorDetails && priorDetails.querySelector('summary') === document.activeElement;
@@ -4527,17 +4529,16 @@ function renderConfig(){
     browserChoice.hidden = !snapshot.nativeBrowserSupported;
     browserChoice.classList.toggle('hidden', !snapshot.nativeBrowserSupported);
     composerBrowser.setAttribute('data-browser-permission', snapshot.permissionMode || 'tools');
-    browserOnce.disabled = (snapshot.permissionMode !== 'per-turn' && b.toolsEnabled !== true) || !!pendingFor(b.id);
+    composerBrowser.setAttribute('data-browser-ready', String(snapshot.nativeBrowserSupported === true));
     composerBrowser.hidden = !snapshot.nativeBrowserSupported;
     composerBrowser.classList.toggle('hidden', !snapshot.nativeBrowserSupported);
-    composerBrowser.disabled = browserOnce.disabled;
     if (snapshot.permissionMode === 'per-turn') {
-      $('#native-browser-note').textContent = tr('只授权本轮的当前浏览器，保留执行器绑定与权限设置；动作仍按原规则审批。','Authorize this Bot’s browser for one turn. Its executor binding and permissions stay in place; action approvals still apply.');
+      $('#native-browser-note').textContent = tr('仅下一条消息，发送后自动取消；保留执行器绑定与权限设置，动作仍按原规则审批。','Only the next message; clears after sending. Its executor binding and permissions stay in place; action approvals still apply.');
       var toolsSummary = $('#inspector-tools .inspector-summary-state');
       if (toolsSummary) toolsSummary.textContent = tr('逐轮授权','Per-turn approval');
     }
     syncBrowserChoice();
-  }).catch(function(){ if(capabilityBox.isConnected && request===capabilityRequest){capabilityBox.textContent=tr('电脑操作能力暂不可用，请刷新设置。','Computer capabilities are unavailable. Reopen Settings.');composerBrowser.disabled=true;browserOnce.disabled=true;} });
+  }).catch(function(){ if(capabilityBox.isConnected && activeBot() && activeBot().id===b.id && request===capabilityRequest){capabilityBox.textContent=tr('电脑操作能力暂不可用，请刷新设置。','Computer capabilities are unavailable. Reopen Settings.');composerBrowser.setAttribute('data-browser-ready','false');syncBrowserChoice();} });
   }
   refreshActiveComputerCapabilities = function(){
     if (capabilityBox.isConnected && activeBot() && activeBot().id === b.id) return refreshComputerCapabilities();
@@ -4548,9 +4549,9 @@ function renderConfig(){
   composerBrowser.onclick = function(){ nativeBrowserBotId = nativeBrowserBotId === b.id ? null : b.id; syncBrowserChoice(); };
   $('#cfg-tools-enabled').addEventListener('change', function(e){
     b.toolsEnabled = !!e.target.checked;
-    browserOnce.disabled = !b.toolsEnabled;
-    composerBrowser.disabled = !b.toolsEnabled;
+    composerBrowser.setAttribute('data-browser-ready', 'false');
     if (!b.toolsEnabled) { nativeBrowserBotId = null; browserOnce.checked = false; }
+    syncBrowserChoice();
     invalidateRuntimeHealth(b, tr("工具开关已变化，请重新检测", "Tools setting changed. Check again."));
     updateRuntimeHealthUi(b);
     save();
