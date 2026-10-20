@@ -16,7 +16,7 @@ const owned = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-hidden-owned-'));
 const home = path.join(owned, 'data'), userHome = path.join(owned, 'user');
 const checks = [], errors = [], requests = [], screenshots = [], exits = [], identities = [];
 const sourceStart = fingerprint(root);
-let app, page, server, failure, releaseModel, originalBots, originalConfig, originalSecrets;
+let app, page, server, failure, releaseModel, originalBots, originalConfig, originalSecrets, afterTaskBots;
 const json = file => JSON.parse(fs.readFileSync(file));
 const saved = () => json(path.join(home, 'bots.json'));
 const record = name => { checks.push(name); console.log('PASS ' + name); };
@@ -40,7 +40,7 @@ async function launch(label) {
   app = await _electron.launch({ executablePath: require('electron'), args: [root], cwd: root, env, timeout: 45000 });
   page = await app.firstWindow(); page.setDefaultTimeout(10000); page.on('pageerror', e => errors.push(e.message));
   await page.locator('#chat-input').waitFor(); await (await app.browserWindow(page)).evaluate(w => w.setSize(1440, 940));
-  await until(async () => await page.evaluate(() => window.state?.bots?.length === 21 && Boolean(document.body.dataset.botListView)), 'Bot directory loaded');
+  await until(async () => await page.evaluate(() => Boolean(document.querySelector('#bot-list .bot-item')) && Boolean(document.body.dataset.botListView)), 'Bot directory rendered');
   await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
   const identity = await app.evaluate(({ app }) => ({ home: app.getPath('userData'), path: app.getAppPath(), pid: process.pid, packaged: app.isPackaged }));
   assert.equal(identity.home, home); assert.equal(identity.path, root); assert.equal(identity.packaged, false); identities.push({ label, ...identity });
@@ -103,6 +103,9 @@ async function model() {
     await hiddenView(false); assert(!(await list()).includes('verify')); releaseModel(); releaseModel = null;
     await until(async () => (await invoke('listTasks')).tasks.find(t => t.id === task.task.id)?.status === 'done', 'hidden task completed');
     assert.equal(requests.length, 1); assert(saved().bots.find(b => b.id === 'verify').messages.some(m => String(m.text).includes('OWNED_HIDDEN_TASK_DONE')));
+    afterTaskBots = saved().bots.map(b => ({ id: b.id, memory: b.memory, messages: b.messages, toolsEnabled: b.toolsEnabled, containerEnabled: b.containerEnabled }));
+    const taskJournal = afterTaskBots.find(b => b.id === 'verify').memory.journal;
+    assert.equal(taskJournal.length, 1); assert.equal(taskJournal[0].taskId, task.task.id); assert(taskJournal[0].text.includes('OWNED_HIDDEN_TASK_DONE'));
     assert((await invoke('meetingState')).bots.some(b => b.id === 'verify'));
     record('a hidden Bot still executes an actual task and remains available as a meeting participant');
     const created = await invoke('orgWorkspaceCreate', { name: 'OWNED_HIDDEN_SPACE', leaderBotId: 'devlead', memberBotIds: ['devlead', 'verify'] });
@@ -123,14 +126,19 @@ async function model() {
     record('Jarvis keeps its primary-only layout and returning preserves hidden preferences');
     await choose('visual'); await page.locator('#chat-input').fill('OWNED_FAILURE_DRAFT');
     await app.evaluate(({ app }) => {
-      const require = process.getBuiltinModule('node:module').createRequire(app.getAppPath() + '/main.js');
-      const Store = require('./src/store').Store, original = Store.prototype.save;
-      Store.prototype.save = function(state) {
-        if (state.hiddenBotIds?.includes('visual')) { Store.prototype.save = original; return { ok: false, message: 'OWNED_CONTROLLED_VISIBILITY_SAVE_FAILURE' }; }
-        return original.call(this, state);
+      const fs = process.getBuiltinModule('node:fs'), path = process.getBuiltinModule('node:path');
+      const target = path.join(app.getPath('userData'), 'bots.json'), original = fs.renameSync;
+      globalThis.__ownedHiddenWriteFailure = { hits: 0, restore: () => { fs.renameSync = original; } };
+      fs.renameSync = function(from, to) {
+        if (to === target && JSON.parse(fs.readFileSync(from, 'utf8')).hiddenBotIds?.includes('visual')) {
+          fs.renameSync = original; globalThis.__ownedHiddenWriteFailure.hits++;
+          throw Object.assign(new Error('OWNED_CONTROLLED_VISIBILITY_SAVE_FAILURE'), { code: 'EIO' });
+        }
+        return original.apply(this, arguments);
       };
     });
     await more(page, '#menu-hide-bot');
+    await until(async () => await app.evaluate(() => globalThis.__ownedHiddenWriteFailure.hits === 1), 'controlled write failure actually injected');
     await until(async () => /未|失败|无法|保存|OWNED_CONTROLLED_VISIBILITY_SAVE_FAILURE/.test(await page.locator('#toast').innerText()), 'failed save feedback');
     await until(async () => (await list()).includes('visual'), 'failed hide rolled back');
     assert(!saved().hiddenBotIds.includes('visual')); assert.equal(await page.locator('#chat-input').inputValue(), 'OWNED_FAILURE_DRAFT');
@@ -143,12 +151,14 @@ async function model() {
     await sleep(600); assert.equal(requests.length, 1);
     assert(fs.readFileSync(path.join(home, 'org-workspaces', ORGANIZATION_FILE)).equals(organizationBefore));
     assert(fs.readFileSync(path.join(home, 'config.json')).equals(originalConfig)); assert(fs.readFileSync(path.join(home, 'secrets.json')).equals(originalSecrets));
-    for (const bot of saved().bots) { const old = originalBots.find(b => b.id === bot.id); assert.deepEqual(bot.memory, old.memory); assert.deepEqual(bot.messages.slice(0, 1), old.messages); }
+    assert.deepEqual(saved().bots.map(b => ({ id: b.id, memory: b.memory, messages: b.messages, toolsEnabled: b.toolsEnabled, containerEnabled: b.containerEnabled })), afterTaskBots);
+    for (const bot of saved().bots) { const old = originalBots.find(b => b.id === bot.id); assert.equal(bot.memory.profile, old.memory.profile); assert.deepEqual(bot.messages.slice(0, 1), old.messages); }
     assert.equal(errors.length, 0); assert(!failure); assert.deepEqual(fingerprint(root), sourceStart);
     record('normal restart retains hidden collection and original private data without replaying completed work');
   } catch (error) { failure ||= error; console.error(error.stack); if (page) await shot('failure').catch(() => {}); }
   finally {
     if (releaseModel) { releaseModel(); releaseModel = null; }
+    if (app) await app.evaluate(() => { globalThis.__ownedHiddenWriteFailure?.restore(); delete globalThis.__ownedHiddenWriteFailure; }).catch(() => {});
     if (app) try { await close('final'); } catch (error) { failure ||= error; console.error('Normal exit failed; no signals used', error.message); }
     if (server) { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
     if (!app) fs.rmSync(owned, { recursive: true, force: true });
