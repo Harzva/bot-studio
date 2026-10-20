@@ -1,5 +1,17 @@
 # 原生 UI 与内核统一主线
 
+## 共享资产界面与文件冲突恢复（0.10.19 源码预览，2026-10-21）
+
+从下方0.10.18 /c6e3084完整继续，入口为 `work/native-bot-assets-polish / codex/bot-assets-polish-native`，产品 `b4243c2`、基线 `3fb0dd0`。只改工作空间 JS/CSS 产品文件，沿用既有主进程、preload、API、权限及存储协议。发布目录与 JSON 编辑器默认收起；旧绑定版本不可用时明确无法完整比较，展示目标内容，不生成虚假的增删统计。用法见[共享资产](bot-shared-assets.md)，完整[本轮验收回执](bot-assets-polish-verification.json)。
+
+文件冲突保留草稿，先只读查看最新保存状态，再明确确认采用最新或使用该文件 revision 保存草稿；删除后按墓碑 revision 重建，再次并发变化须重新查看。已提交但读回未确认及未知回执时阻止重复修改，重新打开且成功读回后恢复。独立审阅发现的文件名首尾空格加载卡住问题已先红后绿修正，测试夹具同时校正 disabled 按钮及独立 manifest/file revision。
+
+最终 desktop `7cf1979466e812992666bc1d02d85024ccd4720e9f081a13a4942bf72dff6df4` /268，Node `3ab53fcd119985fbea695792a8a1ff41d05edfa1fffb73bbe7c2b0de02861d65` /141（仅摘要，未新运行服务）；UI96/1inline，保护 `424bf6c812caa201150e953f53caadbc25abb35593b272f7b7bcb84287970ed9`，原94项及 inline 保持。资产专项89、Profile/语言20、基线43分列通过，组间有交集不累加；本轮未重复完整 npm，上轮全量回执继续作为历史保留。
+
+真实源 Electron 使用 CUA 点通草稿保留、只读检查、取消/确认覆盖、墓碑重建、采用最新无写入、撤回版本提示及空间隔离；退出后持久读回核私人配置/记忆与固定 v2 引用保持。保留中文深色10图、英文浅色6图并经独立视觉接受；英文 launch 与最终 source 相同，中文之后仅基线元数据变化。冲突未解决时“已加载”状态仍使用红色警告样式，作为非阻塞建议留档。截图 helper 目录闭包导致中文01被英文覆盖、英文图移回正确目录及早期布局自有进程请求 SIGTERM 均如实记录；最终中英两进程正常 exit0/null，runner 已注销保留。确定性本地模型不等于真实 provider 验收。
+
+本轮仅源码，没有新 OpenBot App/DMG、安装、真实用户 home、生产或公开 GitHub 变更。继续遵守安装暂停；并行 DESKTOP-CLOSEOUT feecfae3 与 TEAM-MODE 02e429f 未合入，须按文件保留双方能力。私有原始证据为 `work/native-mainline-evidence/20261021-bot-assets-polish`。
+
 ## 类共享版本与实例文件（0.10.18 源码预览，2026-10-21）
 
 并行 `native-desktop-closeout/feecfae3` 在本轮开发期间独立完成，其桌面状态 JS 与 focus 增量尚未合入本候选；后续须按文件保留双方能力，不能整树覆盖。

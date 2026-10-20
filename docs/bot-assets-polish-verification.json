@@ -1,0 +1,131 @@
+{
+  "schema": "openbot.bot-assets-polish-verification/1",
+  "date": "2026-10-21",
+  "version": "0.10.19",
+  "delivery": "source-preview",
+  "branch": "codex/bot-assets-polish-native",
+  "baseCommit": "c6e3084bdb1b4d7d4120f68ea061c19785d3b246",
+  "productCommit": "b4243c2bc8058f4bcaf2bb082bb9e43c1e279373",
+  "baselineCommit": "3fb0dd085cca74ffa7f75c171895f0ac9952dc09",
+  "desktop": {
+    "sourceSha256": "7cf1979466e812992666bc1d02d85024ccd4720e9f081a13a4942bf72dff6df4",
+    "files": 268
+  },
+  "node": {
+    "sourceSha256": "3ab53fcd119985fbea695792a8a1ff41d05edfa1fffb73bbe7c2b0de02861d65",
+    "files": 141,
+    "runtimeExecuted": false
+  },
+  "ui": {
+    "id": "openbot-native-ui-20261021-bot-assets-polish",
+    "protectedFiles": 96,
+    "inlineStyleBlocks": 1,
+    "protectedSha256": "424bf6c812caa201150e953f53caadbc25abb35593b272f7b7bcb84287970ed9",
+    "changedProtectedFiles": [
+      "renderer/openbot-org-workspaces.js",
+      "renderer/openbot-org-workspaces.css"
+    ],
+    "unchangedProtectedFiles": 94,
+    "inlineUnchanged": true,
+    "visualReview": "accepted: Chinese dark workflow screenshots and six English light screenshots; ten Chinese and six English images retained",
+    "nonblockingAdvisory": "Latest saved version loaded uses warning/red status styling while the file conflict remains unresolved; accepted without further product changes."
+  },
+  "changes": [
+    "Unavailable or withdrawn nonzero previous release shows target content and an incomplete-comparison notice without invented added/removed counts.",
+    "Conflict recovery preserves the local draft, inspects the latest saved file without rebasing, and requires explicit confirmation to adopt it or save the draft using the inspected file revision.",
+    "Deleted-file recovery uses the actual tombstone revision; a second concurrent change requires another inspection.",
+    "Low-frequency published release catalog and JSON publisher are collapsed by default.",
+    "Readback-required or unknown commit state blocks duplicate mutations until both catalogs and files have been successfully read again."
+  ],
+  "tests": {
+    "affectedAssets": {
+      "command": "npm run test:bot-assets",
+      "passed": 89,
+      "failed": 0
+    },
+    "profileAndLanguage": {
+      "passed": 20,
+      "failed": 0
+    },
+    "uiAssetsProfileAndLanguageCombined": {
+      "passed": 35,
+      "failed": 0
+    },
+    "uiBaseline": {
+      "passed": 43,
+      "failed": 0
+    },
+    "countsOverlap": true,
+    "fullNpmRepeatedThisTurn": false,
+    "previousFullNpmReference": "bot-shared-assets-verification.json (0.10.18)",
+    "retainedFailures": [
+      "Initial targeted UI tests reproduced unavailable-baseline, conflict recovery and duplicate mutation problems.",
+      "Independent review found that trimmed new file names could leave loading active; a red regression reproduced it before the production fix.",
+      "Test fixtures now reject disabled button clicks and advance manifest revisions independently of file revisions."
+    ]
+  },
+  "native": {
+    "method": "CUA clicks in an owned source Electron process with actual main, preload, renderer, settings host and durable organization stores",
+    "realModelProviderConfigured": false,
+    "scriptedLoopbackModel": true,
+    "retainedChineseScreenshots": 10,
+    "retainedEnglishScreenshots": 6,
+    "finalChinese": {
+      "exitCode": 0,
+      "exitSignal": null,
+      "fileRevision": 5,
+      "explicitOverwriteAndTombstoneRecreation": true,
+      "privateInstanceUnchanged": true,
+      "privateMemoryIsolated": true,
+      "otherInstanceFileCount": 0,
+      "modelRequests": 4,
+      "completedRuns": 2,
+      "sourceSha256AtLaunch": "9a634e98d9d1859b48c7f91f0e82510104969949434fc5d7487ac5f36cb454e8",
+      "onlyLaterRuntimeInputChange": "renderer/ui-baseline.json"
+    },
+    "finalEnglish": {
+      "exitCode": 0,
+      "exitSignal": null,
+      "fileRevision": 2,
+      "adoptLatestDidNotWrite": true,
+      "privateInstanceUnchanged": true,
+      "privateMemoryIsolated": true,
+      "otherInstanceFileCount": 0,
+      "modelRequests": 2,
+      "completedRuns": 1,
+      "sourceSha256AtLaunch": "7cf1979466e812992666bc1d02d85024ccd4720e9f081a13a4942bf72dff6df4",
+      "matchesFinalSource": true
+    },
+    "modelContext": {
+      "boundVersion": 2,
+      "latestVersion": 3,
+      "sharedKnowledgeAndSkillPinned": true,
+      "classPrivateMemoryExcluded": true
+    },
+    "initialLayoutProbe": {
+      "requestedSignal": "SIGTERM",
+      "reportedExitCode": 0,
+      "reportedExitSignal": null,
+      "normalUiQuit": false,
+      "ownedFixtureOnly": true
+    },
+    "evidenceCorrection": "The persistent CUA screenshot helper retained the Chinese-stage directory binding during English capture. Six English images were moved to their correct directory; the original Chinese 01 default-collapsed image had been overwritten. Ten Chinese and six English screenshots remain. No production or fixture data was affected.",
+    "cleanup": "Owned final Chinese and English processes quit normally; initial owned layout probe required SIGTERM. All owned processes are gone; runner unregistered and retained without an .app suffix; private fixtures retained."
+  },
+  "scope": {
+    "backendMainPreloadPermissionsAndDependenciesChanged": false,
+    "automaticClassUpgrade": false,
+    "installedAppReplaced": false,
+    "newOpenBotAppOrDmgBuilt": false,
+    "realUserHomeStarted": false,
+    "productionOrPublicGitHubChanged": false,
+    "officialAccountCloudSyncOrGpuRuntimeImplemented": false
+  },
+  "parallelIntegration": {
+    "desktopCloseout": "feecfae3f820004f2a396156020bb94b63475c50",
+    "teamMode": "02e429f895acb17f158c2220e03f0f87fe782ebc",
+    "merged": false,
+    "policy": "Preserve independent work; integrate by file rather than replacing renderer trees."
+  },
+  "privateEvidenceDirectoryName": "20261021-bot-assets-polish"
+}

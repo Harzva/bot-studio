@@ -2004,3 +2004,14 @@ UI守卫88文件/1inline、37项通过；原86项只有brand/icons两项改变�
 产品2919c9b，审阅基线7c95135；新增9工具中的shared/files已接DSH/Pi/legacy。独立发现的已落盘后会话receipt异常丢committed已修，files/bind/withdraw三项EIO实际故障回归通过并接受。真实点击又发现旧DOM覆盖文件read/重置，统一程序更新渲染捕获边界后重验；readbackRequired保留草稿不自动重试。文档同步实例/Agent能力与独立资产说明。
 
 完整npm最终绿（核心986及全部附加组，browser1既有skip），最终assets77/UI语言23/guard43分列通过。首轮meeting取锁和最终UI旧英文标签断言失败原件保留，未弱化锁或业务断言。中文深色14+英文浅色4张原生图由Luna接受；真实持久读回核A升级v2/B保持v1阶段、A私人资料和文件、同名重建revision3、UI发布v3仅提示、撤回v1保留引用及明确取消到0。三个自有source runner进程exit0/null、注册已注销，原始资料留私有E。源码/Node/UI指纹及测试边界见bot-shared-assets-verification.json；无新包、canonical替换、真实home、付费模型、生产、官网或GitHub发布。
+
+
+## BOT-ASSETS-POLISH（2026-10-21）
+
+从 CURRENT 的共享资产 c6e3084 干净主线建立 native-bot-assets-polish；root 拥有测试、版本、基线、文档及原生验收，Luna 仅工作空间 JS/CSS，explorer 只读审阅。产品 b4243c2、基线3fb0dd0，0.10.19源码预览。默认收起发布/版本管理，旧非零版本撤回时仅展示目标内容；文件CAS冲突保留草稿、只读检查、明确采用或确认覆盖，删除按墓碑重建，二次变化重新检查；已提交/未知读回警告阻止重复修改。没有后端/main/preload/权限/依赖变化。
+
+独立审阅提出fixture模拟disabled未生效及manifest固定，root修正并保持业务断言；文件名首尾空格loading卡住新增真实red回归后修复。最终assets89、Profile/语言20、UI组合35、guard43分列通过，计数有交集；不冒称本轮完整npm，0.10.18全量记录不变。UI只有两保护文件改动，其他94与inline保持。最终source desktop 7cf1979466e812992666bc1d02d85024ccd4720e9f081a13a4942bf72dff6df4/268、Node 3ab53fcd119985fbea695792a8a1ff41d05edfa1fffb73bbe7c2b0de02861d65/141，UI保护424bf6c812caa201150e953f53caadbc25abb35593b272f7b7bcb84287970ed9。
+
+真实CUA中英流程经实际host/存储与自有确定性回环模型：中文覆盖到文件revision3、删除墓碑4后重建5；英文采用最新后仍revision2没有写入。私人instance完整对象和A/B记忆/文件隔离、类私人记忆保持，实际model上下文固定v2而非最新v3，3轮全done。英文启动SHA等于最终source；中文只晚改baseline元数据。独立视觉接受，保留中文10+英文6图；冲突未解除时成功加载状态仍红色为非阻塞建议。截图helper闭包误用final目录导致中文01被英文覆盖，六英文图已迁回english，原始更正回执保留，不重造截图。初期layout进程菜单退出未完成，精确自有PID请求SIGTERM，虽上报exit0/null仍不计正常UI退出；最终中英正常quit0/null，全部PID退出、runner注销并非.app保留。
+
+说明bot-shared-assets.md、独立机器回执bot-assets-polish-verification.json及私有E=work/native-mainline-evidence/20261021-bot-assets-polish完整留证。仅源码未打包安装，不覆盖/退出canonical或真实home、云/生产/GitHub。保留并行desktop feecfae3、team 02e429f、市场/官网/LAN/Android/Hub/右栏；本轮不合它们的增量，安装暂停继续有效。
