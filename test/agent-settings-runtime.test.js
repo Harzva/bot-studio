@@ -199,7 +199,8 @@ test('the actual delegated browser options neither advertise nor bind settings o
   assert(start >= 0 && end > start);
   let settingsBindings = 0;
   const optionsFactory = vm.runInNewContext('(' + source.slice(start, end).trim() + ')', {
-    delegation, SETTINGS_TOOL_NAMES, currentState: { primaryBotId: 'brain' },
+    delegation, SETTINGS_TOOL_NAMES, currentState: { primaryBotId: 'brain' }, process,
+    browserFileRuns: new Map(), browserFileFactories: new Map(),
     settingsDependencies() { settingsBindings++; return { settingsUpdate: async () => { throw new Error('unexpected settings binding'); } }; },
     desktopTools: { assertScope() {}, depsFor(_botId, _observations, _touched, scope) { assert.equal(scope.selfOnly, true); return { screenCapture: async () => ({ ok: true }) }; } }
   });

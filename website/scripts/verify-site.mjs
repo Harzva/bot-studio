@@ -17,7 +17,8 @@ const executablePath = process.env.OPENBOT_DOCS_BROWSER || [
 assert(executablePath, 'Set OPENBOT_DOCS_BROWSER to an installed Chromium/Chrome executable')
 const routes = ['/', '/guide/requirements', '/guide/quickstart', '/guide/models', '/guide/harness', '/guide/computer-use', '/guide/jarvis',
   '/deployment/overview', '/deployment/self-host', '/deployment/network', '/deployment/hosted', '/concepts/architecture', '/concepts/bot-communication',
-  '/reference/node-api', '/reference/configuration', '/reference/errors', '/development/contributing', '/development/changelog']
+  '/reference/node-api', '/reference/configuration', '/reference/errors', '/development/contributing', '/development/changelog',
+  '/concepts/official-accounts', '/development/account-stack']
 const checks = [], errors = [], failedRequests = [], documents = new Map()
 let browser, page, failure
 mkdirSync(output, { recursive: true })
@@ -68,7 +69,7 @@ try {
   const communication = await page.locator('main').innerText()
   assert(communication.includes('内部函数接口') && communication.includes('HTTP(S) JSON'))
   assert(communication.includes('A2A Adapter') && communication.includes('待开发') && communication.includes('不同账号'))
-  await page.screenshot({ path: resolve(output, 'communication-desktop.png') })
+  await page.screenshot({ animations: 'disabled', path: resolve(output, 'communication-desktop.png') })
   pass('communication boundaries are reachable and distinguish existing interfaces from the planned cross-account adapter')
   await page.goto(base + '/reference/node-api', { waitUntil: 'networkidle' })
   const group = page.locator('.vp-code-group').first()
@@ -91,7 +92,7 @@ try {
   await search.locator('input[type="search"]').fill('接管')
   await search.locator('a.result').first().waitFor()
   assert((await search.locator('a.result').count()) > 0)
-  await page.screenshot({ path: resolve(output, 'search-desktop.png') })
+  await page.screenshot({ animations: 'disabled', path: resolve(output, 'search-desktop.png') })
   await page.keyboard.press('Escape')
   await search.waitFor({ state: 'hidden' })
   pass('keyboard search returns Chinese results and Escape dismisses it')
@@ -116,15 +117,15 @@ try {
   await page.waitForFunction(() => document.documentElement.classList.contains('dark'))
   await page.reload({ waitUntil: 'networkidle' })
   assert(await page.evaluate(() => document.documentElement.classList.contains('dark')))
-  await page.screenshot({ path: resolve(output, 'docs-dark.png') })
-  await page.screenshot({ path: resolve(output, 'communication-dark.png') })
+  await page.screenshot({ animations: 'disabled', path: resolve(output, 'docs-dark.png') })
+  await page.screenshot({ animations: 'disabled', path: resolve(output, 'communication-dark.png') })
   await theme.click()
   await page.waitForFunction(() => !document.documentElement.classList.contains('dark'))
   pass('theme selection switches and survives reload')
   await page.goto(base + '/', { waitUntil: 'networkidle' })
-  await page.screenshot({ path: resolve(output, 'docs-desktop.png') })
+  await page.screenshot({ animations: 'disabled', path: resolve(output, 'docs-desktop.png') })
   await page.goto(base + '/reference/node-api', { waitUntil: 'networkidle' })
-  await page.screenshot({ path: resolve(output, 'api-desktop.png') })
+  await page.screenshot({ animations: 'disabled', path: resolve(output, 'api-desktop.png') })
   await page.setViewportSize({ width: 390, height: 844 })
   assert(await page.getByRole('button', { name: '文档导航' }).isVisible())
   await page.getByRole('button', { name: '文档导航' }).click()
@@ -135,7 +136,7 @@ try {
   assert(!(await page.locator('.VPSidebar').getAttribute('class')).includes('open'))
   const width = await page.evaluate(() => ({ document: document.documentElement.scrollWidth, viewport: innerWidth }))
   assert(width.document <= width.viewport + 1, 'Page overflows mobile viewport')
-  await page.screenshot({ path: resolve(output, 'docs-mobile.png') })
+  await page.screenshot({ animations: 'disabled', path: resolve(output, 'docs-mobile.png') })
   pass('mobile sidebar opens, navigates, closes and avoids page overflow')
   await page.getByRole('button', { name: '文档导航' }).click()
   await page.locator('.VPSidebar.open').waitFor()
@@ -145,7 +146,7 @@ try {
   await page.locator('.VPSidebar.open').waitFor({ state: 'detached', timeout: 5000 })
   assert(await page.locator('main h1').isVisible())
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
-  await page.screenshot({ path: resolve(output, 'communication-mobile.png') })
+  await page.screenshot({ animations: 'disabled', path: resolve(output, 'communication-mobile.png') })
   pass('mobile navigation opens the communication document without page overflow')
   await page.goto(base + '/not-a-document', { waitUntil: 'networkidle' })
   assert(await page.getByText('页面未找到', { exact: true }).isVisible())
@@ -157,7 +158,7 @@ try {
   pass('no browser runtime errors or failed resource requests')
 } catch (error) {
   failure = { message: error.message, stack: error.stack }
-  if (page) await page.screenshot({ path: resolve(output, 'site-failure.png') }).catch(() => {})
+  if (page) await page.screenshot({ animations: 'disabled', path: resolve(output, 'site-failure.png') }).catch(() => {})
   console.error(error.stack)
   process.exitCode = 1
 } finally {

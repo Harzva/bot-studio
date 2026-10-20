@@ -9,7 +9,9 @@ const { instanceIdOf } = require('./task-instance');
 
 const FIELDS = ['version', 'kind', 'botId', 'providerId', 'model', 'harness', 'engineVersion', 'adapterVersion', 'temperature', 'fingerprint'];
 const BROWSER_FIELDS = [...FIELDS, 'mode', 'screenDriverId'];
-const BROWSER_TOOLS = Object.freeze(['screen_open', 'screen_capture', 'screen_click', 'screen_type', 'screen_key', 'screen_scroll']);
+const BROWSER_TOOLS = Object.freeze(['screen_open', 'screen_capture', 'screen_click', 'screen_type', 'screen_key', 'screen_scroll',
+  'browser_snapshot', 'browser_click', 'browser_fill', 'browser_select', 'browser_wait',
+  'browser_tabs', 'browser_tab', 'browser_dialog', 'browser_files', 'browser_upload']);
 function fail(message, code) { throw Object.assign(new Error(message), { code }); }
 function validateApiExecution(value) {
   const fields = value && value.version === 2 ? BROWSER_FIELDS : FIELDS;

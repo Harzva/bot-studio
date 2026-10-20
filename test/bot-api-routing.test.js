@@ -39,14 +39,18 @@ function mainHandlers(globals) {
   const finish = source.slice(source.indexOf('function finishCompanionRun('), source.indexOf('function openCompanionBot('));
   const directoryStart = source.indexOf('function desktopContextOptions('), directoryEnd = source.indexOf('// 独立 userData', directoryStart);
   const launchStart = source.indexOf('function launchDesktopChat('), launchEnd = source.indexOf('function runApiQueuedTask(', launchStart);
+  const browserFiles = source.slice(source.indexOf('const browserFileRuns ='), source.indexOf('const approvals ='))
+    .replace('let browserTaskFiles = null;', 'let browserTaskFiles = ownedBrowserTaskFiles;');
   assert(directoryStart >= 0 && directoryEnd > directoryStart);
   assert(launchStart >= 0 && launchEnd > launchStart);
-  return vm.runInNewContext(source.slice(directoryStart, directoryEnd) + finish + source.slice(start, end) + source.slice(launchStart, launchEnd) + source.slice(chatStart, chatEnd) +
+  return vm.runInNewContext(browserFiles + source.slice(directoryStart, directoryEnd) + finish + source.slice(start, end) + source.slice(launchStart, launchEnd) + source.slice(chatStart, chatEnd) +
     '\n({botHealthPlan, browserToolOptions, runDesktopToolChat, stageDesktopTerminal, chat: handlers.get("llm:chat")});', {
     desktopCompanion:null, companionOutcomes:new Map(), organization: require('../src/organization'), delegation: require('../src/delegation'), handlers, handle: (name, fn) => handlers.set(name, fn), AbortController, Buffer, validBotId, crypto,
     botDirectoryContext: require('../src/bot-directory-context'), remoteExecution: null, process, assertWorkspaceDispatch, recordBotCall() {},
     fs, path, SETTINGS_TOOL_NAMES, board: null, notifyAttention() {}, assertExecutionOpen() {},
     desktopRuntimeInfo: { runtimeId: 'runtime_owned_api_routing', platform: process.platform },
+    ownedBrowserTaskFiles: new (require('../src/browser-task-files').BrowserTaskFiles)({
+      store: globals.store, screens: globals.screens, getState: () => globals.currentState }),
     require: name => { assert.equal(name, './package.json'); return require('../package.json'); }, ...globals
   });
 }

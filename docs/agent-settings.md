@@ -2,6 +2,8 @@
 
 桌面 API Bot 可以通过七个固定工具读取和修改配置。DSH、Pi、legacy 三种内核共用同一宿主设置服务；身份来自实际运行的 Bot 和会话，不能通过提示词、`role`、目录或工具参数冒充主脑。设置提交复用现有存储、用户批准、取消、运行锁和提交前检查。
 
+OpenBot 0.10.10 已接通这些能力。可以直接告诉主脑：“把这份 Bot 配置应用到 A 研究空间的数据分析师”，或把严格 JSON / 支持的 GitHub 配置地址交给它。主脑先发现目标、读取版本再提交；空间组长只能修改当前空间。无需另建固定工作流。Bot 类提供初值，各空间实例分别保存后续设置、技能、插件配置和记忆；已有实例不会随类修改自动改变。交付与实际点击范围见[验收回执](agent-settings-verification.json)。
+
 ## 从发现开始
 
 先调用 `settings_describe({"limit":20})`，按 `nextOffset` 翻页。结果区分 `allowed`、`requires-user`、`denied` 和 `unsupported`，能力出现在目录中不等于当前身份或宿主能执行它。
@@ -60,11 +62,13 @@ settings_update({
 })
 ```
 
-类、实例、空间 Profile、显示偏好各自维护版本。`STALE_REVISION` 要求重新读取，不能盲目重试。显示偏好版本保存在 `settingsPreferencesRevision`；旧 renderer 快照不能覆盖已经确认的 Agent 设置，但仍可保存新聊天和草稿。
+类、实例、空间 Profile、显示偏好各自维护版本。`STALE_REVISION` 要求重新读取，不能盲目重试。显示偏好版本保存在 `settingsPreferencesRevision`；类/偏好字段的版本合并保护已确认的 Agent 设置，同时可保存新聊天和草稿。owner 整体状态的版本冲突会刷新状态并要求重新编辑，不能假定所有旧快照都可合并。
 
 `workspace` 的 `patch` 是完整 `openbot.workspace-meta-profile/1` 对象，字段见[空间 Profile](workspace-meta-profiles.md)，不是任意局部对象。省略 `bindings` 会保留当前绑定；移除角色时应同时提交合法的新绑定。
 
 配置修改影响后续轮次。改动自己的在途配置后，宿主可以用已保存回执结束旧轮。插件已经提交、但后续角色变化、版本通知或审计失败时，结果会保留 `committed:true` 并要求 `readbackRequired`；不要把它当成未写入后自动重放。
+
+设置工具沿用当前会话的执行时限。批准期间若工具轮次已超时，迟到批准不能继续执行；应读取实际状态后重新发起。最终包的原生验收保留了一次超过60秒的批准等待和随后及时拒绝、正常完成的重试，权限始终关闭。
 
 ## 配置 JSON 与 GitHub
 
@@ -118,6 +122,8 @@ DSH format-1 索引通过 `settings_import` 识别后返回 `applied:false/requi
 实现固定使用 `@openbot/bot-agent-runtime` 0.6.0 的 `DshMarketplace.list → prepare → verifyReceipt → admit` 和 `BotProfileStore`。只接纳兼容的精确 npmjs 包；忽略生命周期脚本。准备过程必须找到可信的独立 Node/npm 配对安装，不借用没有 npm 的 Electron 或兼容运行 Node；缺失时返回 `PLUGIN_NPM_UNAVAILABLE`。任意 Git 源码构建、远程 JS 导入和模型指定可执行路径不受支持。
 
 私有 `agent-plugins/catalog.json` 保存收据与审核目录，启动及使用时核验产物指纹。损坏、外部替换或提交未确认时停止访问，不静默恢复旧准入。安装、准入、逐实例装配、实际授权与运行验证是不同状态；插件是受信任代码，目录隔离不等于操作系统沙箱。
+
+空间内插件实际调用也经过桌面宿主的标准批准。批准前后重新核验调用者、空间与配置；等待期间撤销角色、改装配、改记忆或取消轮次时，插件不会派发。设置工具本身的有限授权与插件工具的实际执行批准分别处理。
 
 ## 实际入口与尚未开放的能力
 

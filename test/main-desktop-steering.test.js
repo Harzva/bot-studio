@@ -80,6 +80,10 @@ async function fixture(t, options = {}) {
     notifyAttention: (...args) => notices.push(args)
   };
   vm.createContext(sandbox);
+  sandbox.ownedBrowserTaskFiles = new (require('../src/browser-task-files').BrowserTaskFiles)({
+    store, screens: sandbox.screens, getState: () => state });
+  vm.runInContext(slice('const browserFileRuns =', '\nconst approvals =')
+    .replace('let browserTaskFiles = null;', 'let browserTaskFiles = ownedBrowserTaskFiles;'), sandbox);
   vm.runInContext(slice('function finishCompanionRun(', '\nfunction openCompanionBot('), sandbox);
   vm.runInContext(slice('function browserToolOptions(', '\nfunction runApiQueuedTask(') + '\nthis.executionSet = executions;', sandbox);
   vm.runInContext(slice('  const handle = (channel, handler)', "  handle('app:info'," ) + '\nthis.secureHandle = handle;', sandbox);

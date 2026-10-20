@@ -163,6 +163,25 @@ class DesktopTools {
       beforeScreen(id, ctx);
       observations.set(id, { generation: shot.generation, inputRevision: shot.inputRevision }); return shot;
     };
+    const beforeBrowser = (id, ctx) => {
+      beforeScreen(id, ctx);
+      if (process.env.OPENBOT_BROWSER_LEGACY === '1') fail('新版浏览器能力已关闭，请使用原有截图与坐标操作', 'BROWSER_DOM_UNAVAILABLE');
+      // Space instances must never inherit a personal Bot's signed-in profile.
+      // The space executor can enable this only after supplying a scoped driver.
+      if (ctx && (ctx.orgSpaceId || ctx.workspaceId || ctx.instanceId)) fail('空间实例的浏览器身份尚未接通，未使用个人Bot登录态', 'BROWSER_SCOPE_UNSUPPORTED');
+    };
+    const browserSnapshot = async (id, ctx) => {
+      beforeBrowser(id, ctx); claim(id, ctx);
+      if (typeof self.screens.browserSnapshot !== 'function') fail('当前浏览器不支持元素读取，可使用截图兜底', 'BROWSER_DOM_UNAVAILABLE');
+      const result = unwrap(await self.screens.browserSnapshot(id, screenOptions(id, ctx)));
+      beforeBrowser(id, ctx);
+      if (typeof result.snapshotId !== 'string' || !result.snapshotId || !Number.isSafeInteger(result.generation) || !Number.isSafeInteger(result.inputRevision)) {
+        observations.delete(id);
+        fail('浏览器没有返回可核验的页面快照', 'INVALID_BROWSER_OBSERVATION');
+      }
+      observations.set(id, { generation: result.generation, inputRevision: result.inputRevision, snapshotId: result.snapshotId });
+      return result;
+    };
     const deps = {
       listBots: () => { admin(); return self.getState().bots.map(b => ({ ...b, primary: effectiveBotPermissions(self.getState(), b).manageBots,
         permissions: effectiveBotPermissions(self.getState(), b), permissionRevision: revisionOf(b) })); },
@@ -320,6 +339,66 @@ class DesktopTools {
           ...(ctx && ctx.approvalId ? { approvalId: ctx.approvalId } : {}),
           ...(reservation ? { reservationId: reservation.id } : {}) });
       },
+      browserSnapshot,
+      browserTabs: async (id, ctx) => {
+        beforeBrowser(id, ctx); claim(id, ctx);
+        if (typeof self.screens.browserTabs !== 'function') fail('当前浏览器不支持标签管理', 'BROWSER_DOM_UNAVAILABLE');
+        const result = unwrap(await self.screens.browserTabs(id, screenOptions(id, ctx)));
+        beforeBrowser(id, ctx); return result;
+      },
+      browserFiles: async (id, ctx) => {
+        beforeBrowser(id, ctx); claim(id, ctx);
+        if (typeof self.screens.browserFiles !== 'function') fail('浏览器任务附件通道不可用', 'BROWSER_FILES_UNAVAILABLE');
+        const result = unwrap(await self.screens.browserFiles(id, screenOptions(id, ctx)));
+        beforeBrowser(id, ctx); return result;
+      },
+      browserAct: async (id, action, ctx) => {
+        beforeBrowser(id, ctx); claim(id, ctx);
+        if (typeof self.screens.browserAct !== 'function') fail('当前浏览器不支持元素操作，可使用截图兜底', 'BROWSER_DOM_UNAVAILABLE');
+        const readOnly = action && action.type === 'wait';
+        const actionTypes = { click: 'click', fill: 'type', select: 'type', upload: 'type', tab: 'key', dialog: 'key' };
+        if (!readOnly && !actionTypes[action && action.type]) fail('不支持的网页操作', 'BAD_BROWSER_ACTION');
+        const observed = observations.get(id);
+        if (!readOnly && (!observed || typeof observed !== 'object' || !observed.snapshotId)) fail('请先读取当前网页元素，再按引用操作', 'STALE_BROWSER_SNAPSHOT');
+        const authority = ctx && ctx.actionAuthority;
+        const options = screenOptions(id, ctx, !readOnly);
+        options.snapshotId = observed && observed.snapshotId;
+        let reservation;
+        if (!readOnly) options.beforeDispatch = nativeAction => {
+          beforeBrowser(id, ctx);
+          if (self.executionHost) self.executionHost.requireCapability('browser-screen', executionTarget(ctx));
+          const type = actionTypes[(nativeAction && nativeAction.type) || action.type];
+          if (!type) fail('不支持的网页动作预算', 'BAD_BROWSER_ACTION');
+          if (!authority) return;
+          const target = self.screens.status(id);
+          reservation = authority.reserve({ screenBotId: id, type, units: 1, callId: ctx.callId,
+            ...(target.hostId ? { hostId: target.hostId, screenDriverId: target.screenDriverId } : {}),
+            ...(target.screenId ? { screenId: target.screenId } : {}),
+            ...(Number.isSafeInteger(target.generation) ? { generation: target.generation } : {}),
+            ...(Number.isSafeInteger(target.inputRevision) ? { inputRevision: target.inputRevision + 1 } : {}),
+            ...(ctx.approvalId ? { approvalId: ctx.approvalId } : {}) });
+        };
+        let result;
+        try {
+          result = await self.screens.browserAct(id, { ...action, ...(observed && observed.snapshotId ? { snapshotId: observed.snapshotId } : {}) }, options);
+        } catch (error) {
+          if (reservation) authority.settle(reservation.id, { state: 'unknown' });
+          observations.delete(id);
+          throw error;
+        }
+        // Dispatched is not the same as confirmed. A timeout/no-ack keeps the
+        // quota spent as unknown; it must never become a retry allowance.
+        if (reservation) authority.settle(reservation.id, { state: result && result.ok === true && result.actionApplied ? 'applied'
+          : result && result.ok === false && !result.actionApplied ? 'not-applied' : 'unknown' });
+        if (!readOnly && (!result || result.actionApplied || result.ok !== false)) observations.delete(id);
+        return unwrap({ ...result, screenBotId: id,
+          ...(ctx && (ctx.taskId || ctx.actionTaskId) ? { taskId: ctx.taskId || ctx.actionTaskId } : {}),
+          ...(ctx && ctx.actionTaskId ? { actionTaskId: ctx.actionTaskId } : {}),
+          ...(ctx && ctx.sourceTaskId ? { sourceTaskId: ctx.sourceTaskId } : {}),
+          ...(ctx && ctx.runId ? { runId: ctx.runId } : {}),
+          ...(ctx && ctx.approvalId ? { approvalId: ctx.approvalId } : {}),
+          ...(reservation ? { reservationId: reservation.id } : {}) });
+      },
       readMemory: id => { scoped(id); return self.bot(id).memory || { profile: '', journal: [] }; },
       writeMemory: (id, req) => {
         admin(); const bot = self.bot(id); bot.memory = bot.memory || { profile: '', journal: [] };
@@ -343,7 +422,7 @@ class DesktopTools {
         return self.presentFile(id, name);
       }
     };
-    return options.selfOnly ? Object.fromEntries(['screenOpen', 'screenCapture', 'screenAct'].map(key => [key, deps[key]])) : deps;
+    return options.selfOnly ? Object.fromEntries(['screenOpen', 'screenCapture', 'screenAct', 'browserSnapshot', 'browserAct', 'browserTabs', 'browserFiles'].map(key => [key, deps[key]])) : deps;
   }
 }
 function pathName(file) { return require('path').basename(file); }

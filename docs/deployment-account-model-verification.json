@@ -1,0 +1,91 @@
+{
+  "schema": "openbot.deployment-account-docs-verification/1",
+  "date": "2026-10-20",
+  "status": "verified-documentation",
+  "baseCommit": "03e8229c5380c58e75dbba53fc46fe81e2dad9a8",
+  "runtimeSha256": "b4fb2cc6a05a2cdd5b4e1fcc74fe648094cf454ec7847c9ef587f2c12dc9f28a",
+  "runtimeInputs": 231,
+  "runtimeAndProductionDependenciesChanged": false,
+  "applicationBuiltOrInstalled": false,
+  "productionServicesOrOnlineDocsDeployed": false,
+  "realAccountOrPaymentCreated": false,
+  "docsBuild": {
+    "exitCode": 0,
+    "vitepress": "1.6.4",
+    "packageVersionUnchanged": "0.1.2",
+    "rootPath": true
+  },
+  "browserChecks": {
+    "routes": 20,
+    "articleAnchors": 150,
+    "checksPassed": 14,
+    "browserErrors": 0,
+    "failedRequests": 0,
+    "freshHeadlessContext": true,
+    "doesNotValidatePlannedAccountFeatures": true,
+    "evidence": "site-final/site-verification.json"
+  },
+  "scope": [
+    "website/.vitepress/config.mts",
+    "website/README.md",
+    "website/deployment/overview.md",
+    "website/deployment/hosted.md",
+    "website/concepts/official-accounts.md",
+    "website/development/account-stack.md",
+    "website/development/changelog.md",
+    "website/scripts/verify-site.mjs",
+    "docs/deployment-account-model.md"
+  ],
+  "scopeSha256": {
+    "website/.vitepress/config.mts": "4e31b0704d12c770089a6af49b650d972e67b46a9e0c9f43a8d9674079c4f5c4",
+    "website/README.md": "c6c621b5b5c6cbe20581e4de8ebae81038268c54b5975adb4bfc2017256abc27",
+    "website/deployment/overview.md": "603dcb619c716b983691ad74fba9415dbb122a836e2aedc8feca08c25ee59a38",
+    "website/deployment/hosted.md": "1a40432fb4099827e429dd0a340791f5e1daf81106d5c16252f359880c6f7f49",
+    "website/concepts/official-accounts.md": "7003fd09d2826161c09b3dcef4008208fbaa65f32d58f9ef89f66fa8933ce64a",
+    "website/development/account-stack.md": "4df9583d395c47db65e434d250375173e07e6c310543f26febf931f065e3f5ac",
+    "website/development/changelog.md": "05735e0c7cf43441ea63e812eeabc843566a9f4ecbe1b5e7e228fbac62a091e0",
+    "website/scripts/verify-site.mjs": "7d649a86a089997977befb4e75503d4e2ad6267e4b5d35a81198d1e704414e91",
+    "docs/deployment-account-model.md": "197ed24318f8dfa05b16a0a5beadd782a811a96e70ed88e8b2253affe67f9b9d"
+  },
+  "selectedPath": "One OIDC identity provider plus existing Node business API adapted for tenants, PostgreSQL and object storage; Logto preferred PoC, Casdoor alternative, no new dependencies adopted yet.",
+  "factsReviewedAgainstPrimarySources": true,
+  "retainedFailures": [
+    "Initial build ran before cloned dev dependencies were ready; exit127 retained.",
+    "First browser run passed20 routes/150 anchors then failed right outline visibility; HTTP probe found current physical JS returned404 from a preview started before rebuild. Exact owned preview restarted; same test assertions then passed14/14. No product CSS or test visibility assertion changed.",
+    "Intermediate mobile screenshot caught a closing sidebar transition; capture options now fast-forward finite animations and final visual review accepted."
+  ],
+  "testChange": "Append2 new routes and disable finite animations in9 screenshot capture options; no assertions removed or relaxed.",
+  "evidenceRoot": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261020-deployment-accounts",
+  "evidenceSha256": {
+    "build-root.log": "2656c3e00d276746d0628b156a2a14f56b503f8e20add2f621c30eb83cda3dc5",
+    "site-final.log": "0a571a1aaaa9d65719c78bc056acc6e54f36a28c100a6b8fbd1003397e4252e2",
+    "site-final/site-verification.json": "6b6d3e41f91d1b1c5d0d7ca9966c23a0fc4317d1485a65f6be1245d9c5e07a8e",
+    "site-final/docs-desktop.png": "af02f9e5fdb4fe4c83646576f75c77a2aeec30f7359a3d51eaeb90b441f324a2",
+    "site-final/docs-mobile.png": "496b4c7506f317b16ac5b6fdfd04fde75cb4571cb044a3d7b8d4763d37b79cf7",
+    "preview-before-restart.json": "05a3978453838d23cf49da35c13fc654138684f67cdb1b1c9b39835cc30f1366",
+    "preview-first-stop.json": "082fb5a7f32bdf8a45e194954e03ff046f751157e371faf5539a20388e10bf49",
+    "dependency-reuse.json": "064b6e96ceb916cfa037484aa2c9f7a6cfb1f3f00f8e48dac513633c2a70eadd",
+    "reviews.json": "71302f68c4d9325e328c8e479cb558e2303435567b5c8358da1f950e7be70479",
+    "cleanup.json": "18b454ac61f1abe822a45ee12536fa68f9bb992dcf2e5b825dc72e531e282f23"
+  },
+  "limits": [
+    "Mac arm64 is the current verified desktop distribution; Windows/Linux desktop download-and-run remain goals.",
+    "Official multi-user login, data sync, admin/entitlements/billing are architecture plans with later PoC acceptance, not implemented services.",
+    "No merge of parallel auth/market/website WIP and no blanket official-account unification claimed."
+  ],
+  "visualReview": {
+    "accepted": true,
+    "desktop": [
+      1440,
+      1000
+    ],
+    "mobile": [
+      390,
+      844
+    ],
+    "scope": "Final navigation/body screenshots; does not validate planned account functionality.",
+    "intermediateTransitionFrameRetained": true,
+    "captureOnlyFix": "animations:disabled fast-forwards finite CSS transitions; product CSS and assertions unchanged."
+  },
+  "previewCleanup": "Verified owned PID SIGTERM; localhost49782 released."
+}

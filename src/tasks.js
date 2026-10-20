@@ -156,6 +156,10 @@ function publicTask(t) {
     preview: clip(t.output, 400),
     ...dispatchProvenance(t, false)
   };
+  if (Array.isArray(t.browserArtifacts)) {
+    const { artifactMetadata } = require('./browser-task-files');
+    task.artifacts = t.browserArtifacts.slice(0, 40).map(artifactMetadata).filter(Boolean);
+  }
   if (t.executorKind === 'api' && t.transport === 'api') {
     try { const d = validateApiExecution(t.apiExecution); task.executorKind = 'api'; task.harness = d.harness; task.mode = d.version === 2 ? 'browser' : 'text'; } catch (_) {}
   }

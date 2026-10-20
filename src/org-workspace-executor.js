@@ -138,7 +138,7 @@ function createOrgWorkspaceExecutor({ rootDir, getBot, getEffectiveConfig, apiSe
       const runId = hostRunId || randomUUID();
       // This run's actor and scene come from validateScope, never tool input.
       const deps = typeof getSettingsDeps === 'function'
-        ? await getSettingsDeps(verifiedScope, { runId, signal, guard }) : null;
+        ? await getSettingsDeps(verifiedScope, { runId, signal, guard, assertCurrent: checkCurrent }) : null;
       await guard();
       const runtimeOptions = typeof prepareRuntime === 'function'
         ? await prepareRuntime({ bot, scope: verifiedScope, rootDir: scopedRoot, signal }) : {};

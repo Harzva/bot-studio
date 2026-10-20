@@ -38,16 +38,19 @@ function mergeTaskResults(incoming, current) {
       const prior = m && oldMessages.get(m.id);
       // This receipt is written with the result transaction. A renderer that
       // read an earlier snapshot cannot revoke it and trigger recovery again.
-      if (prior && prior.kind === 'steering-user') return prior;
+      if (prior && (prior.kind === 'steering-user' || (prior.kind === 'file-card' && prior.browserDeliveryId))) return prior;
       return prior && prior.kind === 'task' && prior.taskResultSaved === true
         ? { ...m, taskResultSaved: true } : m;
     });
     const ids = new Set(messages.map((m) => m.id));
-    const taskMessages = (old.messages || []).filter((m) => ['task', 'tool-run', 'steering-user'].includes(m.kind) && m.id);
+    const taskMessages = (old.messages || []).filter((m) => (['task', 'tool-run', 'steering-user'].includes(m.kind) ||
+      (m.kind === 'file-card' && m.browserDeliveryId)) && m.id);
     taskMessages.forEach((m) => { if (!ids.has(m.id)) messages.push(m); });
-    const files = Array.isArray(bot.files) ? bot.files.slice() : [];
+    const oldBrowserFiles = new Map((old.files || []).filter(f => f.browserDeliveryId).map(f => [f.id, f]));
+    const files = (Array.isArray(bot.files) ? bot.files : []).map(f => oldBrowserFiles.get(f.id) || f);
     const fileIds = new Set(files.map((f) => f.id));
-    (old.files || []).filter((f) => typeof f.id === 'string' && f.id.startsWith('f_task_')).forEach((f) => { if (!fileIds.has(f.id)) files.push(f); });
+    (old.files || []).filter((f) => typeof f.id === 'string' && (f.id.startsWith('f_task_') || f.browserDeliveryId))
+      .forEach((f) => { if (!fileIds.has(f.id)) files.push(f); });
     const memory = { ...(bot.memory || {}), journal: ((bot.memory && bot.memory.journal) || []).slice() };
     const journalKeys = new Set(memory.journal.map((j) => String(j.ts) + ':' + j.text));
     ((old.memory && old.memory.journal) || []).filter((j) => j.taskId).forEach((j) => {

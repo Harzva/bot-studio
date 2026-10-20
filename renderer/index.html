@@ -798,6 +798,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
 <link rel="stylesheet" href="openbot-settings.css">
 <link rel="stylesheet" href="openbot-board.css">
 <link rel="stylesheet" href="openbot-cloud.css">
+<link rel="stylesheet" href="openbot-browser.css">
 </head>
 <body>
 <script>if(navigator.userAgent.indexOf('Electron')>-1){document.body.classList.add('desktop');}</script>
@@ -1232,6 +1233,7 @@ node integrations/channels/feishu.mjs run</code></pre>
 <script src="openbot-org-workspaces.js"></script>
 <script src="openbot-meetings.js"></script>
 <script src="../src/bot-scope.js"></script>
+<script src="openbot-browser.js"></script>
 
 <script>
 (function(){
@@ -3967,7 +3969,18 @@ function rerenderScreenCard(b){
   holder.innerHTML = screenCardHtml(b);
   var next = holder.firstElementChild;
   if (!next) return;
+  var browserController = view && view.__openbotBrowserController;
+  if (browserController && typeof browserController.destroy === 'function') browserController.destroy();
+  if (view) view.__openbotBrowserController = null;
   old.replaceWith(next);
+  if (window.OpenBotBrowser && typeof window.OpenBotBrowser.mount === 'function' && view.querySelector('[data-openbot-browser]')){
+    view.__openbotBrowserController = window.OpenBotBrowser.mount(view.querySelector('[data-openbot-browser]'), {
+      bot:b,
+      bridge:bridge,
+      state:screenFor(b.id),
+      onFallback:function(){ screenShowWindow(b, true); }
+    });
+  }
   bindScreen(b);
   if (focusId){
     var nextFocus = document.getElementById(focusId);
@@ -3979,7 +3992,11 @@ function refreshScreenUi(b){
   if (!b) return;
   refreshBoard();
   if (state.activeId === b.id && state.configOpen && state.view !== 'board') rerenderScreenWorkspace(b);
-  if (state.view === 'space') rerenderScreenCard(b);
+  if (state.view === 'space'){
+    var browserHost = $('#space-view [data-openbot-browser]');
+    if (browserHost && $('#space-view').__openbotBrowserController) return;
+    rerenderScreenCard(b);
+  }
 }
 
 function profileOptions(selectedId, followLabel){
@@ -4296,6 +4313,9 @@ function skillRow(s){
 }
 
 function screenCardHtml(b){
+  if (window.OpenBotBrowser && typeof window.OpenBotBrowser.html === 'function'){
+    return window.OpenBotBrowser.html({bot:b, bridge:bridge, state:screenFor(b.id)});
+  }
   var st = screenFor(b.id);
   var running = st.running;
   var err = st.error || '';
@@ -4361,6 +4381,10 @@ function renderSpace(){
   var b = activeBot();
   if (!b) return;
   var el = $('#space-view');
+  if (el.__openbotBrowserController && typeof el.__openbotBrowserController.destroy === 'function'){
+    el.__openbotBrowserController.destroy();
+    el.__openbotBrowserController = null;
+  }
   var shared = state.shared;
   var journal = b.memory.journal;
   el.innerHTML =
@@ -4521,6 +4545,14 @@ function renderSpace(){
     });
   });
 
+  if (window.OpenBotBrowser && typeof window.OpenBotBrowser.mount === 'function' && el.querySelector('[data-openbot-browser]')){
+    el.__openbotBrowserController = window.OpenBotBrowser.mount(el.querySelector('[data-openbot-browser]'), {
+      bot:b,
+      bridge:bridge,
+      state:screenFor(b.id),
+      onFallback:function(){ screenShowWindow(b, true); }
+    });
+  }
   bindScreen(b);
   // 切到某个 bot 时，先把它的屏幕状态拉回来（可能上轮就在跑）
   scr = screenFor(b.id);

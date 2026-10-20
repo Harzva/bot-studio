@@ -1,14 +1,14 @@
 {
   "name": "openbot",
   "productName": "OpenBot",
-  "version": "0.10.10",
+  "version": "0.10.11",
   "description": "OpenBot - local AI bots, private workspaces and task execution",
   "main": "main.js",
   "license": "MIT",
   "private": true,
   "scripts": {
     "start": "electron .",
-    "test": "node test/run-tests.js && node --test test/bot-directory-context.test.js test/app-catalog.test.js test/chat-history-media.test.js test/bot-interactions.test.js test/agent-cli-text.test.js && npm run test:org-memory && npm run test:org-workspaces && npm run test:org-chart && npm run test:bot-scope && npm run test:bot-dashboards && npm run test:meetings && npm run test:meeting-schedules && npm run test:hidden-bots && npm run test:personal-runtime && npm run test:workspace-profiles && npm run test:agent-settings",
+    "test": "node test/run-tests.js && node --test test/bot-directory-context.test.js test/app-catalog.test.js test/chat-history-media.test.js test/bot-interactions.test.js test/agent-cli-text.test.js && npm run test:org-memory && npm run test:org-workspaces && npm run test:org-chart && npm run test:bot-scope && npm run test:bot-dashboards && npm run test:meetings && npm run test:meeting-schedules && npm run test:hidden-bots && npm run test:personal-runtime && npm run test:workspace-profiles && npm run test:agent-settings && npm run test:browser",
     "test:web": "node test/smoke-web.js",
     "test:computer-use": "node test/computer-use.e2e.js",
     "test:live": "node test/live-providers.e2e.js",
@@ -96,7 +96,10 @@
     "test:personal-runtime": "node --test test/desktop-steering.test.js test/main-desktop-steering.test.js test/desktop-steering-tools.test.js test/desktop-steering-screen.test.js test/desktop-steering-renderer.test.js test/steering-state.test.js test/file-audit-checkpoints.test.js test/usage-accounting.test.js test/quiet-notifications.test.js",
     "checkpoint:file-audit": "node scripts/checkpoint-file-audit.js",
     "test:workspace-profiles": "node --test test/workspace-meta-profile.test.js test/workspace-profile-store.test.js test/workspace-profile-integration.test.js test/workspace-profile-ui-state.test.js",
-    "test:agent-settings": "node --test test/workspace-bot-instance.test.js test/workspace-bot-instance-integration.test.js test/bot-settings-state.test.js test/bot-settings-source.test.js test/agent-plugin-manager.test.js test/agent-settings-service.test.js test/agent-settings-host.test.js test/agent-settings-owner-actions.test.js test/agent-settings-runtime.test.js test/main-agent-settings-state.test.js test/agent-settings-approval.test.js"
+    "test:agent-settings": "node --test test/workspace-bot-instance.test.js test/workspace-bot-instance-integration.test.js test/bot-settings-state.test.js test/bot-settings-source.test.js test/agent-plugin-manager.test.js test/agent-settings-service.test.js test/agent-settings-host.test.js test/agent-settings-owner-actions.test.js test/agent-settings-runtime.test.js test/main-agent-settings-state.test.js test/agent-settings-approval.test.js test/agent-settings-plugin-approval.test.js",
+    "test:browser": "node --test test/browser-manager.test.js test/browser-tools.test.js test/browser-node-channel.test.js test/browser-page.test.js test/openbot-browser.test.js test/browser-state.test.js test/browser-task-files.test.js test/browser-legacy.test.js test/browser-url.test.js test/browser-workbench.test.js",
+    "test:browser-electron": "node test/browser-electron.e2e.js",
+    "test:browser-node": "node test/browser-node.e2e.js"
   },
   "devDependencies": {
     "@electron/packager": "^20.3.0",

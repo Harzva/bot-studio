@@ -17,7 +17,7 @@ export default defineConfig({
       { text: '部署与连接', link: '/deployment/overview', activeMatch: '^/deployment/' },
       { text: 'API 参考', link: '/reference/node-api', activeMatch: '^/reference/' },
       { text: '参与贡献', link: '/development/contributing', activeMatch: '^/development/contributing' },
-      { text: 'v0.9.1', link: '/development/changelog', activeMatch: '^/development/changelog' }
+      { text: '版本与状态', link: '/development/changelog', activeMatch: '^/development/changelog' }
     ],
     sidebar: [
       { text: '开始使用', items: [
@@ -34,10 +34,14 @@ export default defineConfig({
         { text: '主脑与任务委派', link: '/guide/jarvis' }
       ] },
       { text: '部署与连接', items: [
-        { text: '选择运行环境', link: '/deployment/overview' },
+        { text: '部署模式与使用路径', link: '/deployment/overview' },
         { text: '部署 Linux Node', link: '/deployment/self-host' },
         { text: '连接与网络', link: '/deployment/network' },
         { text: '官方托管（规划）', link: '/deployment/hosted' }
+      ] },
+      { text: '账号与数据（规划）', items: [
+        { text: '官方账号与数据服务', link: '/concepts/official-accounts' },
+        { text: '账号服务开源选型', link: '/development/account-stack' }
       ] },
       { text: '接口参考', items: [
         { text: 'Node API', link: '/reference/node-api' },

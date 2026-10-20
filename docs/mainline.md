@@ -1,5 +1,15 @@
 # 原生 UI 与内核统一主线
 
+文档补充（2026-10-20）：[部署与官方账号模型](deployment-account-model.md)将本地/LAN/公网/云端运行与独立可选账号服务分开，记录第三方登录、用户/实例记忆隔离、免费付费方向和开源候选。本轮只改开发者文档、导航和页面验收路由，运行源码及下述0.10.10包不变；账号/同步/套餐尚未上线，未部署在线站。
+
+最新已验收桌面包为 **OpenBot 0.10.10**（2026-10-20）：`work/native-agent-settings` / `codex/agent-settings-native`，继承811e2c8完整组合，产品4d8b7d7、审阅基线5e8ba80、最终产品7df00c7。Bot 类为模板，各空间持久实例有独立设置、技能、插件配置与私有记忆；主脑管理全部，组长只管理当前空间。七项 Agent 设置工具已接普通 API 三内核及空间会话；目标发现、严格 JSON/GitHub 配置和官方 DSH 插件准备/准入/配置可用。配置管理不授予成员私有记忆读取权。用法见[Agent 设置](agent-settings.md)、[实例模型](workspace-bot-instances.md)，完整[验收回执](agent-settings-verification.json)。
+
+最终源码 `b4fb2cc6a05a2cdd5b4e1fcc74fe648094cf454ec7847c9ef587f2c12dc9f28a` /231；UI基线 `openbot-native-ui-20261020-agent-settings-instances`，84保护文件/1inline，只有空间实例投影JS这一保护文件变化，其余83/inline保持。完整npm核心975、设置专项139及各附加组分别通过，UI35通过，分组有交集不累加。最终真实包25次自有回环模型请求、21项持久/协议断言、原生点击主脑改类/三页目标发现/组长改A实例/A记忆保存/同类B读空/跨空间拒绝/实际JSON粘贴导入/权限拒绝。首批准等待超过60秒记录为CHAT_INCOMPLETE，及时重试正常完成且权限始终关闭；没有掩盖失败或把不同Bot的初次B读取当作同类隔离证据。最终A/B两图Luna视觉与隐私检查通过。
+
+交付DMG `OpenBot-0.10.10-7df00c7-arm64.dmg` SHA `2a6e936dd005e95ec51bb7f58e1521bdeb8a39a444f467dd48709026ae4305d2`，ASAR `3ce8838c59da4585a4352fe229a90ced4c3997c15b4711616d9663e7025bd56d`。完整release与独立只读挂载均核231源码、620包/66977物理文件、Node/SDK及签名，镜像正常卸载；初构建占用自己的DMG设备已精确正常释放，失败原件保留。自有最终App76774正常退出0/null，三份测试App均精确注销并可恢复回收，正式App保持未安装。ad-hoc本地预览未公证；无GitHub/在线站/生产服务发布。并行app-authorizations/44fc9de、settings-minimal、browser-workbench与market-closeout独立候选没有合入本包，不覆盖其WIP。CLI/Node空间执行、完整AutoResearch调度/GPU、五项unsupported owner动作仍未开放。
+
+## 上一已验收组合：Workspace Profile 与应用卡片
+
 最新统一入口已完成验收（2026-10-20）：`work/native-workspace-meta-profiles` / `codex/workspace-meta-profile-native`，组合产品 `28eaa83a5712a1fc242a5f90512907cf76b9b954`、基线 `2211e13`。完整含 Workspace Profile、Personal Runtime 收尾8bc5354与最新应用卡片3b47a6e。最终运行输入 `b0ab66124f84d1384070588570a0cc158f848b4227fc7bc54f10da32cc1beb02` /220；相对上一0ac仅settings.css和组合UI来源元数据变化，全部执行实现与index保持。
 
 完整 npm 核心970及46/48/48/8/23/55/28/44/4/129/26、Meta98、UI35、目录8与chat-intent7断言全过，组间交集不累加。实际最终App原生点击应用卡片/指南、重选AutoResearch、读v6/存v7/导出定义、分析师私聊真实回复；累计7次自有回环模型请求，早期未发模型失败1保留。最后PID15784两次原生Quit后exit0/null，4张组合图Luna ship与隐私通过；仅最终轮没有额外默认资料实例，早期10608事件与真实home未证明逐字保持如实留档。

@@ -39,7 +39,10 @@ const pause = (ms, signal) => new Promise((resolve, reject) => {
 });
 
 class RemoteExecution {
-  constructor({ getClient, getBotHost = () => '', getTasks = () => [], saveTasks = () => {}, onEvent = () => {}, onStatus = () => {}, pollMs = 1500 }) {
+  constructor({ getClient, getBotHost = () => '', getTasks = () => [], saveTasks = () => {}, onEvent = () => {}, onStatus = () => {}, pollMs = 1500,
+    prepareAttachments = async () => [], importArtifacts = async () => {} }) {
+    this.prepareAttachments = prepareAttachments;
+    this.importArtifacts = importArtifacts;
     this.getClient = getClient; this.getBotHost = getBotHost; this.onEvent = onEvent; this.onStatus = onStatus; this.pollMs = pollMs;
     this.getTasks = getTasks; this.saveTasks = saveTasks;
     this.epoch = 0; this.connection = null; this.timer = null; this.busy = null;
@@ -335,13 +338,25 @@ class RemoteExecution {
   async screen(botId, operation, request = {}) {
     const c = this._live(); this.assertBotHost(botId,c);
     if (!c.description.bots.some(bot => bot.id === botId)) fail('节点上没有这个 Bot', 'REMOTE_BOT_UNAVAILABLE');
+    if (operation.startsWith('browser-') && !c.description.screenDriver?.capabilities?.includes('browser-dom')) {
+      fail('当前节点未提供新版浏览器能力，请升级节点；原有截图操作仍可使用', 'NODE_BROWSER_UPGRADE_REQUIRED');
+    }
     if (request.hostId !== undefined && request.hostId !== c.description.host.id) fail('屏幕主机已变化', 'REMOTE_TARGET_MISMATCH');
-    const keys = ['hostId', 'screenDriverId', 'screenId', 'generation', 'inputRevision', 'url', 'command', 'action'];
+    const keys = ['hostId', 'screenDriverId', 'screenId', 'generation', 'inputRevision', 'url', 'command', 'action',
+      'artifactId', 'name', 'data', 'expectedRunId'];
     const result = await c.client.executionScreen(botId, operation, { ...Object.fromEntries(keys.filter(key => request[key] !== undefined).map(key => [key, request[key]])), sessionId: c.sessionId });
-    if (this.connection !== c) fail('节点连接已变化，请重新取得画面', 'REMOTE_TARGET_MISMATCH');
-    this._live();
-    if (result.ok && result.hostId !== c.description.host.id) fail('节点返回的屏幕归属不一致', 'REMOTE_TARGET_MISMATCH');
-    return { ...result, remote: true };
+    const mutation = ['browser-command', 'browser-upload'].includes(operation);
+    const uncertain = result.actionApplied === true || (mutation && (result.ok === true || (!result.status && !result.code)));
+    try {
+      if (this.connection !== c) fail('节点连接已变化，请重新取得画面', 'REMOTE_TARGET_MISMATCH');
+      this._live();
+      if (result.ok && result.hostId !== c.description.host.id) fail('节点返回的屏幕归属不一致', 'REMOTE_TARGET_MISMATCH');
+    } catch (error) {
+      if (uncertain) { error.actionApplied = true; error.requiresObservation = true; }
+      else if (result.requiresObservation) error.requiresObservation = true;
+      throw error;
+    }
+    return { ...result, ...(result.ok === false && uncertain ? { actionApplied: true, requiresObservation: true } : {}), remote: true };
   }
   async screens() {
     const c = this._live();
@@ -355,11 +370,18 @@ class RemoteExecution {
     const c = this._live(descriptor);
     this.assertBotHost(task.botId,c);
     if (signal?.aborted) fail('任务已停止', 'ABORTED');
+    const attachments = await this.prepareAttachments(task, { signal });
+    this._current(c); this._live(descriptor);
+    if (signal?.aborted) fail('任务已停止', 'ABORTED');
+    if (attachments.length && !c.description.screenDriver?.capabilities?.includes('browser-files')) {
+      fail('当前节点版本不支持浏览器任务附件，请升级节点后重新派单', 'NODE_BROWSER_UPGRADE_REQUIRED');
+    }
     task.remoteSubmission = 'sending'; save();
     // Exactly one POST. Even on a timeout the durable request ID can be checked
     // on the node; the desktop never invents a replacement task automatically.
     const submitted = await c.client.executionSubmit({ requestId: task.id, sessionId: c.sessionId, botId: task.botId,
-      title: task.title, instruction: task.instruction, mode: 'browser', apiExecution: descriptor.apiExecution });
+      title: task.title, instruction: task.instruction, mode: 'browser', apiExecution: descriptor.apiExecution,
+      ...(attachments.length ? { attachments } : {}) });
     if (!submitted.ok) {
       task.remoteSubmission = 'unknown'; task.remoteCancelPending = !submitted.status;
       if (!submitted.status) this._lost(new Error('节点接单结果不确定，请重新连接核查'), c);
@@ -405,7 +427,31 @@ class RemoteExecution {
         this._current(live);
         if (!got.ok) { this._lost(new Error(got.message), live); continue; }
         const remote = got.task;
-        if (!remote || remote.hostId !== descriptor.hostId || remote.botId !== task.botId) fail('远程任务归属已变化', 'REMOTE_TARGET_MISMATCH');
+        if (!remote || remote.id !== task.remoteTaskId || remote.hostId !== descriptor.hostId || remote.botId !== task.botId) {
+          await canceled();
+          fail('远程任务归属已变化', 'REMOTE_TARGET_MISMATCH');
+        }
+        if (Array.isArray(remote.artifacts) && remote.artifacts.length) {
+          const guard = () => {
+            this._current(live); this._live(descriptor); this.assertBotHost(task.botId, live);
+            if (signal?.aborted) fail('任务已停止', 'ABORTED');
+          };
+          guard();
+          try {
+            await this.importArtifacts(task, remote.artifacts, {
+              signal, guard, remoteTaskId: remote.id, hostId: descriptor.hostId,
+              download: async id => {
+                guard();
+                const result = await live.client.executionArtifact(remote.id, id, live.sessionId);
+                guard(); return unwrap(result);
+              }
+            });
+          } catch (error) {
+            if (!['done', 'failed', 'canceled', 'interrupted'].includes(remote.status)) await canceled();
+            throw error;
+          }
+          guard(); save();
+        }
         if (remote.status === 'done') return { text: remote.output, completion: { status: remote.completionStatus || 'unknown' } };
         if (['failed', 'canceled', 'interrupted'].includes(remote.status)) fail(remote.error || '节点任务已' + remote.status, remote.errorCode || 'REMOTE_TASK_STOPPED');
         await pause(Math.max(2000, this.pollMs), signal);

@@ -1836,3 +1836,29 @@ CURRENT继续到apps-compact/3b47a6e，最后窄合成28eaa83。只接其setting
 最终运行输入b0ab6612/220，仅较0ac改变settings.css与UI来源元数据，所有执行JS及index保持。完整npm970和46/48/48/8/23/55/28/44/4/129/26、Meta98、UI35、目录8及chat-intent7断言均通过，交集不累加。构建采用稳定自有输出；完整release和独立只读挂载DMG再次逐项核220源码、620生产包/66977物理文件、签名与相同ASAR488f28b2，镜像正常detach。DMG2211e13 SHAfb4b5762，准确值见机器回执。
 
 唯一隔离PID15784实际点击紧凑应用卡片和微信本地指南（未连接/授权）、设置返回既有普通空间视图后用更多→空间模式重选AutoResearch，读v6、保存v7、导出精确定义、analyst私聊第7次真实回环完成，角色上下文只含自身分析师与最新说明。设置返回的既有导航行为未改。4张最终组合图Luna ship/隐私通过；本轮没有额外默认资料实例，不撤销之前10608事件和home字节未证明的记录。原生两次Quit后0/null，App精确注销并可恢复回收；总5份现存自有候选已清原路径，DMG/源码/各阶段原件保留。正式Mac App仍卸载，无外部消息、主动付费模型测试、生产/在线站或GitHub发布。root/worker/Luna/reviewer本轮所有权将在交接后释放；Android/Hub/右栏和其他WIP未覆盖。
+
+
+## AGENT-SETTINGS / WORKSPACE-INSTANCES 最终交付（2026-10-20）
+
+从CURRENT指定811e2c8完整原生组合建立native-agent-settings/codex/agent-settings-native。用户明确Bot为类、空间成员为独立实例；主脑能改全部、组长仅当前空间。root负责main/tools/org集成与state版本保护；core负责实例持久/执行上下文，sources负责严格JSON/GitHub及官方插件，authority负责有限设置动作/提交守卫，Luna负责实例名称形象投影与像素验收，均在独立树且最终释放。未整树覆盖renderer或改Android/Hub/右栏/其他WIP。
+
+产品4d8b7d7，基线5e8ba80，版本资源405dfb7；后续真实链路审阅发现空间插件缺少桌面批准依赖，修成7df00c7并补9项真实DSH插件测试。七项静态工具共用可信宿主身份/当前角色/版本，非模型自报；实例保存安全初始快照而非live类继承，显式技能进入上下文，旧类私有资料不迁入。主脑/组长配置权限不开放其他成员私有记忆，群聊按受众过滤。普通API/空间DSH/Pi/legacy接通，已有UI owner动作经有限注册表及异步提交前核验；旧UI状态不能覆盖Agent新配置。说明与有限支持列表见[Agent设置](agent-settings.md)、[实例模型](workspace-bot-instances.md)。
+
+最终完整npm核心975/975、附加46/48/48/8/23/55/28/44/4/129/26及设置139/139，UI35/35分别通过，组间交集不相加。保持早期红测试/失效旧VM预期、旧类传播/全局记忆假设及prepare子进程缺npm等原件；实现或测试宿主缝调整后重跑最终整套，无隐藏失败或削弱角色守卫。最终源码b4fb2cc6/231，UI84/1inline，仅空间JS一项保护资源变化，其余83/inline保持；index只有状态版本数据绑定。
+
+源与首包原生点击分阶段保留，最终7df00c7真实包完整回放：主脑改类、三页发现12目标、组长改A实例、A私有记忆/同类B读空、A跨B拒绝、实际粘贴JSON导入、能力批准拒绝。最终25次回环请求与21项持久/协议断言，真实模型请求核A人设技能生效、B不含A资料。首次B误选组长的读取不算同类隔离，切到analyst后另验。一次批准等待超过60秒，60884ms以CHAT_INCOMPLETE结束且权限不变；及时重试8604ms正常拒绝，原失败/迟到拒绝记录保留。两张最终A/B图Luna视觉/隐私通过，未冒称外部模型或完整研究执行器验收。
+
+完整release与独立只读DMG核231源码、620包/66977物理文件、Node22.23.3/SDK/签名，ASAR3ce8838c一致；初自有build临时设备锁精确正常释放后再顺序重验/挂载，正常detach，失败原件保留。最终DMG2a6e936d在独立delivery路径保留；完整摘要见[机器回执](agent-settings-verification.json)。三份自有临时App全部正常退出0/null、精确注销并可恢复回收，正式App保持卸载；源退出时额外默认Electron激活事件保留，不声称整个user home逐字不变。没有主动付费模型、外部消息、真实凭据迁移、云/在线站/GitHub发布。并行授权44fc、settings-minimal、浏览器/市场候选未合入也不覆盖；后续按最新CURRENT核HEAD/WIP窄合。本轮代码/测试/UI/交付文档所有权释放。
+
+
+## DEPLOYMENT-ACCOUNTS：四种部署与独立官方账号架构（2026-10-20）
+
+用户要求将口述的最简本地、局域网、公网主机、云服务器与官方账号/免费付费/记忆后台转为专业开发文档，并调研开源复用。已核CURRENT最新03e8229干净，从此建native-deployment-accounts/codex/deployment-account-model；root仅拥有docs和website文档/导航与验收route清单，explorer只读核真实能力，两个researcher查官方身份及数据/后台/计费资料，Luna只看截图。不改runtime/renderer/生产依赖、不合并并行授权/市场/开源里程碑网站WIP。
+
+采用两条独立产品轴：本地优先的四种渐进部署；可选官方身份、选择性数据保存与服务权益。明确公网IP非完整服务、云运行非自动同步、GitHub登录非Bot应用授权；Mac arm64实际包与Windows/Linux桌面目标分列，手机LAN分项与公网/长期运行未验范围不扩写。类/空间实例沿用已实现模型，个人记忆绑定owner_account_id、实例记忆绑定instance_id并有显式ACL。账号/后台/同步/支付均标规划。
+
+复用路径为单IdP/Console+Node业务API薄适配+PostgreSQL+对象存储；优先验证Logto、Casdoor替代、Keycloak企业备选，区分Logto MPL/商业Console限制、微信Web/Native/微信内网页路径。Supabase为整套后端替代而非第二必选Auth，RLS/service_role和离线同步边界明确；Refine MIT与Lago AGPL/Premium仅后期候选。全部官方依据、采用条件和后续双用户/多设备/支付幂等验收写入[模型说明](deployment-account-model.md)及website三篇入口，事实审阅接受；未安装这些服务或跑真实登录/支付。
+
+最终VitePress构建通过；原站点检查追加2 routes，20页/150文章锚点、14浏览器项全过，0页面错误/资源失败，分组不当功能测试累计。初依赖克隆仅root版本元数据不同，非root锁条目逐字一致；依赖未就绪的exit127保留。初浏览器2项过后outline失败，HTTP确证“重建后未重启preview”使存在于磁盘的新JS返回404；只重启精确自有preview，同一断言全过，无CSS修复或放宽断言，原红日志保留。README补重建后重启说明。运行指纹仍b4fb2cc6/231，与既有0.10.10 DMG一致；未重跑无关核心/付费模型，不构建安装App或发布线上。回执[deployment-account-model-verification.json](deployment-account-model-verification.json)。文档合入前核目标HEAD/WIP，原App卸载和其他WIP保持。
+
+最终视觉复核发现首轮移动截图抓到侧栏关闭过渡中的裁切；9处截图统一使用animations:disabled快进有限CSS过渡，未改产品CSS或放宽断言。同20页/150锚点/14项再次全过，新桌面/移动截图Luna接受。精确自有preview以SIGTERM退出，49782端口释放；无用户浏览器/账号或生产服务清理。

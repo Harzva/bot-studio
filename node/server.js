@@ -224,8 +224,12 @@ function createNodeServer(opts) {
           else if (route === 'session/close') result = execution.closeSession(body);
           else if (route === 'tasks') result = execution.submit(body);
           else if (/^tasks\/[^/]+\/cancel$/.test(route)) result = execution.cancel(decodeURIComponent(route.split('/')[1]), body);
+          else if (/^tasks\/[^/]+\/artifacts\/[^/]+$/.test(route)) {
+            const parts = route.split('/');
+            result = execution.taskArtifact(decodeURIComponent(parts[1]), decodeURIComponent(parts[3]), body);
+          }
           else if (route === 'approvals') result = execution.decide(body);
-          else if (/^screens\/[^/]+\/(status|capture|control|input|open|close)$/.test(route)) {
+          else if (/^screens\/[^/]+\/(status|capture|control|input|open|close|browser-state|browser-command|browser-upload|browser-download)$/.test(route)) {
             const parts = route.split('/'); result = await execution.screen(decodeURIComponent(parts[1]), parts[2], body);
           }
         }
@@ -459,7 +463,9 @@ function createNodeServer(opts) {
     } catch (e) {
       const status = e && e.status ? e.status : 500;
       if (status === 500) log('request error ' + req.method + ' ' + pathname + ' · ' + (e && e.message));
-      if (!res.destroyed) json(res, status, { ok: false, ...(e && typeof e.code === 'string' ? { code: e.code } : {}), message: (e && e.status ? e.message : '节点处理失败') });
+      if (!res.destroyed) json(res, status, { ok: false, ...(e && typeof e.code === 'string' ? { code: e.code } : {}),
+        ...(e && e.actionApplied ? { actionApplied: true, requiresObservation: true } : {}),
+        message: (e && e.status ? e.message : '节点处理失败') });
     }
   }
 
