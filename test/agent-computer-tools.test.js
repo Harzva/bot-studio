@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { AcpClient, runAgent, normalizeMcpServers } = require('../src/agents');
+const { AcpClient, runAgent, normalizeMcpServers, registerAdapter } = require('../src/agents');
 const { AgentRuntime } = require('../src/agent-runtime');
 
 const FAKE = path.join(__dirname, 'fake-agent.js');
@@ -171,7 +171,7 @@ test('ACP protocol errors redact a bridge lease before exposing the failure', as
   });
 });
 
-test('ordinary ACP can load an index created with the original provider fingerprint schema', async t => {
+test('an old ACP index without executable and credential identity starts one fresh session, then reuses it', async t => {
   const f = fixture(t), spec = fakeSpec('opencode');
   const stable = value => Array.isArray(value) ? value.map(stable) : value && typeof value === 'object'
     ? Object.fromEntries(Object.keys(value).sort().map(key => [key, stable(value[key])])) : value;
@@ -179,10 +179,75 @@ test('ordinary ACP can load an index created with the original provider fingerpr
   const provider = require('node:crypto').createHash('sha256').update(JSON.stringify(stable({ spec, bin: process.execPath, transport: 'acp', cwd }))).digest('hex');
   fs.writeFileSync(path.join(f.dir, 'agent-sessions.json'), JSON.stringify({ version: 1,
     sessions: { 'owned:ordinary': { provider, cwd, sessionId: 'owned-existing-session' } } }));
-  const result = await f.runtime().run({ ...f.options, spec, transport: 'acp', sessionKey: 'owned:ordinary', mcpServers: [],
-    env: { ...f.options.env, FAKE_AGENT_ACP_LOAD: '1' } });
-  assert.equal(result.sessionId, 'owned-existing-session');
-  assert.equal(result.sessionMode, 'loaded');
-  assert.equal(f.events().filter(event => event.method === 'session/new').length, 0);
-  assert.deepEqual(f.events().find(event => event.method === 'session/load').params.mcpServers, []);
+  const runtime = f.runtime();
+  const options = { ...f.options, spec, transport: 'acp', sessionKey: 'owned:ordinary', mcpServers: [],
+    env: { ...f.options.env, FAKE_AGENT_ACP_LOAD: '1' } };
+  const result = await runtime.run(options);
+  assert.notEqual(result.sessionId, 'owned-existing-session', 'old index cannot verify executable/account context');
+  assert.equal(result.sessionMode, 'new');
+  assert.equal(f.events().filter(event => event.method === 'session/new').length, 1);
+  assert.equal(f.events().filter(event => event.method === 'session/load').length, 0);
+  assert.deepEqual(f.events().find(event => event.method === 'session/new').params.mcpServers, []);
+  const continued = await runtime.run(options);
+  assert.equal(continued.sessionId, result.sessionId);
+  assert.equal(continued.sessionMode, 'reused');
+  assert.equal(f.events().filter(event => event.method === 'session/new').length, 1);
+  assert.equal(f.events().filter(event => event.method === 'session/load').length, 0);
+  const saved = JSON.parse(fs.readFileSync(path.join(f.dir, 'agent-sessions.json'), 'utf8')).sessions['owned:ordinary'];
+  assert.equal(saved.sessionId, result.sessionId);
+  assert.notEqual(saved.provider, provider);
+});
+
+function customAcp(id, args) {
+  return registerAdapter({ schema: 'openbot.agent-adapter', version: 1, id, name: 'Owned identity fixture',
+    command: id, transports: { acp: { args, protocolVersion: 1 } },
+    capabilities: { models: 'native-default', sessions: 'acp-load', mcp: 'none' } });
+}
+
+test('custom ACP credential-directory change creates a fresh native session and persists only its fingerprint', async t => {
+  const f = fixture(t), spec = customAcp('owned-context-fixture', [FAKE, 'acp']), runtime = f.runtime();
+  const env = { ...f.options.env, FAKE_AGENT_ACP_LOAD: '1', CODEX_HOME: path.join(f.dir, 'owned-credential-context-a') };
+  const options = { ...f.options, spec, bin: process.execPath, env, sessionKey: 'owned:credential-context' };
+  const first = await runtime.run(options);
+  const same = await runtime.run({ ...options, env: { ...env } });
+  assert.equal(same.sessionId, first.sessionId);
+  assert.equal(same.sessionMode, 'reused');
+  const changed = await runtime.run({ ...options, env: { ...env, CODEX_HOME: path.join(f.dir, 'owned-credential-context-b') } });
+  assert.notEqual(changed.sessionId, first.sessionId);
+  assert.equal(changed.sessionMode, 'new');
+  const starts = f.events().filter(event => event.method === 'initialize');
+  assert.equal(new Set(starts.map(event => event.pid)).size, 2);
+  assert.equal(f.events().filter(event => event.method === 'session/new').length, 2);
+  assert.equal(f.events().filter(event => event.method === 'session/load').length, 0);
+  assert.throws(() => process.kill(starts[0].pid, 0), { code: 'ESRCH' }, 'prior owned child exits before the new credential context runs');
+  const index = fs.readFileSync(path.join(f.dir, 'agent-sessions.json'), 'utf8');
+  assert(!index.includes('owned-credential-context-a'));
+  assert(!index.includes('owned-credential-context-b'));
+});
+
+test('custom ACP executable replaced in place creates a fresh native session instead of loading the old identity',
+  { skip: process.platform === 'win32' ? 'owned POSIX executable fixture' : false }, async t => {
+  const f = fixture(t), bin = path.join(f.dir, 'owned-executable-fixture');
+  const source = '#!' + process.execPath + '\nrequire(' + JSON.stringify(FAKE) + ');\n';
+  fs.writeFileSync(bin, source, { mode: 0o700 });
+  const spec = customAcp('owned-executable-fixture', ['acp']), runtime = f.runtime();
+  const options = { ...f.options, spec, bin, sessionKey: 'owned:executable-identity',
+    env: { ...f.options.env, FAKE_AGENT_ACP_LOAD: '1' } };
+  const first = await runtime.run(options);
+  const firstProvider = runtime.status(options.sessionKey).provider;
+  // The owned launcher's path stays the same. Its size/mtime identity changes;
+  // no real installed provider or executable is replaced by this fixture.
+  fs.writeFileSync(bin, source + '// owned replacement version 2\n', { mode: 0o700 });
+  const second = await runtime.run(options);
+  assert.notEqual(second.sessionId, first.sessionId);
+  assert.equal(second.sessionMode, 'new');
+  assert.notEqual(runtime.status(options.sessionKey).provider, firstProvider);
+  const starts = f.events().filter(event => event.method === 'initialize');
+  assert.equal(new Set(starts.map(event => event.pid)).size, 2);
+  assert.equal(f.events().filter(event => event.method === 'session/new').length, 2);
+  assert.equal(f.events().filter(event => event.method === 'session/load').length, 0);
+  assert.throws(() => process.kill(starts[0].pid, 0), { code: 'ESRCH' });
+  const continued = await runtime.run(options);
+  assert.equal(continued.sessionId, second.sessionId);
+  assert.equal(continued.sessionMode, 'reused');
 });
