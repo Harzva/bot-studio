@@ -114,7 +114,15 @@ function openUnifiedThreadStore({ dir, authorize, write = atomicWrite }) {
       if (!patch || Object.keys(patch).some(key => !['navigationView', 'expanded', 'selectedRootId', 'queries', 'codexHistoryEnabled'].includes(key)) || patch.navigationView !== undefined && !['bots', 'projects', 'files'].includes(patch.navigationView) || patch.codexHistoryEnabled !== undefined && typeof patch.codexHistoryEnabled !== 'boolean' || JSON.stringify(patch).length > 32768) fail('UW_INVALID_INPUT', 'Invalid navigation preference');
       return mutate({ ...input, threadId: '' }, 'preferences', patch, next => {
         const key = scopeKey(input.spaceId);
-        next.preferences[key] = { navigationView: 'bots', expanded: [], selectedRootId: null, queries: {}, codexHistoryEnabled: false, ...next.preferences[key], ...clone(patch) };
+        const previous = { navigationView: 'bots', expanded: [], selectedRootId: null, queries: {}, codexHistoryEnabled: false, ...next.preferences[key] };
+        const update = clone(patch);
+        // Each disclosure control submits one complete category map. Keep the
+        // other categories, while allowing an explicit empty map to clear one.
+        if (update.expanded && typeof update.expanded === 'object' && !Array.isArray(update.expanded)) {
+          const expanded = previous.expanded && typeof previous.expanded === 'object' && !Array.isArray(previous.expanded) ? previous.expanded : {};
+          update.expanded = { ...expanded, ...update.expanded };
+        }
+        next.preferences[key] = { ...previous, ...update };
         return { ok: true, preferences: next.preferences[key] };
       });
     },

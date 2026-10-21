@@ -70,3 +70,32 @@ test('Codex history opt-in persists explicit booleans, stays scope-local, and de
   assert.equal(reopen().preferences(input).codexHistoryEnabled, false);
   assert.equal(reopen().preferences(input).navigationView, 'projects');
 });
+
+test('interleaved project, root and directory disclosure saves survive reopen without replacing sibling categories', t => {
+  const { store, reopen } = setup(t, { authorize: () => true });
+  const project = { ...input, operationId: 'expand-project', patch: { expanded: { projects: { project1: true } } } };
+  store.savePreferences(project);
+  store.savePreferences({ ...input, operationId: 'select-files', patch: { navigationView: 'files', selectedRootId: 'root1', queries: { text: 'evidence.txt', kind: 'name' } } });
+  store.savePreferences({ ...input, operationId: 'expand-root', patch: { expanded: { roots: { root1: true } } } });
+  store.savePreferences({ ...input, operationId: 'expand-directory', patch: { expanded: { dirs: { 'root1:src': true } } } });
+  store.savePreferences({ ...input, operationId: 'collapse-root', patch: { expanded: { roots: { root1: false } } } });
+  store.savePreferences({ ...input, spaceId: 'team', operationId: 'expand-project', patch: { expanded: { projects: { teamProject: true } } } });
+  const opened = reopen();
+  assert.deepEqual(opened.preferences(input), {
+    navigationView: 'files', selectedRootId: 'root1', queries: { text: 'evidence.txt', kind: 'name' }, codexHistoryEnabled: false,
+    expanded: { projects: { project1: true }, roots: { root1: false }, dirs: { 'root1:src': true } }
+  });
+  const beforeReplay = opened.preferences(input), revision = opened.revision;
+  assert.equal(opened.savePreferences(project).duplicate, true);
+  assert.equal(opened.revision, revision);
+  assert.deepEqual(opened.preferences(input), beforeReplay, 'an old successful operation must not roll back newer disclosure choices');
+  assert.deepEqual(opened.preferences({ spaceId: 'team' }).expanded, { projects: { teamProject: true } });
+});
+
+test('explicit category clearing preserves other disclosure categories and legacy empty expansion remains writable', t => {
+  const { store, reopen } = setup(t);
+  store.savePreferences({ ...input, operationId: 'legacy-empty', patch: { expanded: [] } });
+  store.savePreferences({ ...input, operationId: 'expand-all', patch: { expanded: { projects: { project1: true }, roots: { root1: true }, dirs: { 'root1:src': true } } } });
+  store.savePreferences({ ...input, operationId: 'clear-directories', patch: { expanded: { dirs: {} } } });
+  assert.deepEqual(reopen().preferences(input).expanded, { projects: { project1: true }, roots: { root1: true }, dirs: {} });
+});
