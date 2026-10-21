@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "openbot-native-ui-20261022-supervision-permission",
   "uiSourceCommit": "a3a62109619ee8d5524370e969b8339d4a7cdf8c",
-  "kernelSourceCommit": "a3a62109619ee8d5524370e969b8339d4a7cdf8c",
+  "kernelSourceCommit": "21bca17785b039c9e756373b9e7385a05198a078",
   "installedSourceSha256": "203d56979a28d15b804e8bb478699769fa4bc5e9fdc8ba1cd17a405133b41669",
   "files": {
     "src/board-layout.js": "7ecc7bb8eb45e125adc79c94dd2b2a7c57d41b922ca9792b2411983ab6b2d094",

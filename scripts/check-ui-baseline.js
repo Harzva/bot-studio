@@ -12,7 +12,7 @@ const LIMIT = 8 * 1024 * 1024;
 const APPROVED = Object.freeze({
   "id": "openbot-native-ui-20261022-supervision-permission",
   "uiSourceCommit": "a3a62109619ee8d5524370e969b8339d4a7cdf8c",
-  "kernelSourceCommit": "a3a62109619ee8d5524370e969b8339d4a7cdf8c",
+  "kernelSourceCommit": "21bca17785b039c9e756373b9e7385a05198a078",
   "installedSourceSha256": "203d56979a28d15b804e8bb478699769fa4bc5e9fdc8ba1cd17a405133b41669"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
