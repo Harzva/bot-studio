@@ -1,5 +1,15 @@
 # 原生 UI 与内核统一主线
 
+## 异构智能体适配（0.10.20 独立源码候选，2026-10-21）
+
+从资产交互主线 `a54433a` 完整继续，入口 `work/native-harness-adapters / codex/heterogeneous-harness-native`。独立研究 CodexHost/AionUi，新增版本化 JSON 适配器注册、原生文件审核与批准目录；Qwen 新绑定默认公开 ACP，CodeBuddy 单独接 ACP。保留原 CLI 绑定、私有资料及原浏览器授权。用法与扩展格式见[适配器指南](harness-adapters.md)，上游版本与 WorkBuddy 三种接入路线见[调研依据](heterogeneous-agent-references.md)。
+
+ACP 协商分别记录认证方式、模型、模式和配置选项，未知保持未知；模型设置 UI 尚未覆盖全部执行器。异步权限确认前后重新核查宿主和绑定，未知协议不回退，单次清单不复用或恢复。可执行文件/登录目录身份纳入原生会话摘要；旧恢复索引首次升级会创建新 ACP 会话，OpenBot 对话记录保持。ACP portable schema2 固定协议，配置导入后明确重新绑定；默认模型的空值导出问题有真实红绿回归。
+
+最终 desktop `1ad92f8c942fc19bf24cfa5c2f9ea5460d1954a48cabeacbc57c2015741ae1b2` /271，Node `8de01e7a222d1cf0072aede107a94090285c82f4704b0b4e3317d18c02ed1b1a` /144（只摘要，无新服务）。UI96/1inline，保护 `a2e0547945930fd065f2c4974c6002674242da937b16f6a42f4fb7d37771f7e1`，仅工作空间 JS 一项变化，其余95与 inline 保持。真实隔离源 Electron 中英11组/11图、停止与重启通过，两次正常退出、零外部请求和 renderer 错误。测试与精确限制见[验收回执](harness-adapters-verification.json)。
+
+本轮没有新 App/DMG、正式安装替换、生产/官网/公开 GitHub 更新或真实厂商账号/模型测试。WorkBuddy 尚未接通，不能拿独立 CodeBuddy 代称。并行团队安装窗口、TEAM-MODE、DESKTOP-CLOSEOUT、官网/LAN/Android/Hub/右栏保持独立，尚未合入本候选。不能整树覆盖其他 renderer。原始证据 `work/native-mainline-evidence/20261021-heterogeneous-harness`。
+
 ## 共享资产界面与文件冲突恢复（0.10.19 源码预览，2026-10-21）
 
 从下方0.10.18 /c6e3084完整继续，入口为 `work/native-bot-assets-polish / codex/bot-assets-polish-native`，产品 `b4243c2`、基线 `3fb0dd0`。只改工作空间 JS/CSS 产品文件，沿用既有主进程、preload、API、权限及存储协议。发布目录与 JSON 编辑器默认收起；旧绑定版本不可用时明确无法完整比较，展示目标内容，不生成虚假的增删统计。用法见[共享资产](bot-shared-assets.md)，完整[本轮验收回执](bot-assets-polish-verification.json)。

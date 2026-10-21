@@ -1,5 +1,15 @@
 # OpenBot 开发与交接日志
 
+## 2026-10-21 — 异构智能体与适配器扩展（0.10.20 源码）
+
+- 用户明确 CodeHost 为 BytePioneer-AI/codex-host，并指定 AionUi、WorkBuddy。开工核 CURRENT/COORD、a54433a干净与原生守卫；建立独立 native-harness-adapters，不改 canonical、真实 home 或并行 WIP。CodexHost固定a8adb78、AionUic140550d、Qwen4b136b5，参考架构，独立实现，不复制代码或引入上游依赖。
+- data-only清单/不可变registry/声明与协商及宿主决议分离；原生文件选择与审核后保存带摘要目录，目录全部校验后才准入。审核期间变化、碰撞和损坏关闭外部适配器；总目录限制在可重启读取上限内，拒绝超限不破坏旧资料。没有自动安装脚本、全局配置或登录凭据搬运。
+- 新Qwen绑定默认公开ACP，新增独立CodeBuddy ACP-only。原CLI绑定保持，ACP-only不降级；WorkBuddy桌面专用认证和云OpenAPI/OAuth仍未接，UI明确分别标识。常见工作走现有插件/MCP/Skill，与模型内核和外部智能体适配分层。
+- 原生队列与停止复用；false宿主guard、未知协议、审批等待后绑定/权限撤销均拒绝。清单oneshot实际禁止复用/落恢复索引；acp-load仍以握手决定load。恢复索引加入可执行文件身份与登录目录上下文，旧索引一次建新原生会话；新增真实进程回归，不弱化原断言。
+- ACP portable schema2明确transport；Fleet/Meta导入保持needsSetup及显式本机rebind，不能静默降级。真实Meta默认模型空字符串导出失败已捕获红测，修复为省略未指定模型，非空非法模型仍拒绝。原派单provenance VM夹具补新增依赖；首次完整npm984/986与夹具错误保留，修复后986及所有附加组通过，browser1既有skip。
+- 界面使用高级扩展入口，声明/安装/认证/协议分开；Qwen旧CLI/oneshot文案与“上游不支持模型”断言经独立视觉指出并修正。只变1项保护JS，原95/inline保持。最终源码摘要及中英11组11图严格一致；两进程正常quit、临时资料删除，零外部请求/renderer异常。早期source轮、测试夹具realpath/EOF假设与旧baseline常量失败分开留证，不冒称真实provider或所有平台已完全适配。
+- 用法、固定调研、完整回执分别在 harness-adapters.md、heterogeneous-agent-references.md、harness-adapters-verification.json；E=work/native-mainline-evidence/20261021-heterogeneous-harness。仅源码，无新安装包、公开GitHub/官网/生产操作。团队正式安装仍归原owner，不整树合流其UI或覆盖App。
+
 ## 2026-10-21 — 电脑桥优化与 GitHub 上传（0.10.17 源码）
 
 - 用户明确授权优化后上传GitHub。开工读CURRENT/COORD，核原生UI `bcd1c3a` 与电脑桥 `6eb65eb` 干净和两基线通过；继续自有native-computer-tools，窄取两聊天文件/键盘夹具/motion两selector，产品174c733，组合基线a69654e，原其余94资源/inline保持。无整树覆盖、他树WIP或正式安装动作。
