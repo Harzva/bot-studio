@@ -143,6 +143,9 @@
     var indexCoverage = new Map();
     var indexLoading = new Set();
     var indexErrors = new Map();
+    var indexRequests = new Map();
+    var indexRequestSequence = 0;
+    var revokedIndexRoots = new Set();
     var activeSearch = null;
     var searchQueryId = '';
     var searchResults = [];
@@ -1180,7 +1183,7 @@
           var pauseButton = button(indexLoading.has(rootId) ? tr('正在暂停…', 'Pausing…') : tr('暂停索引', 'Pause indexing'), 'ouw-link-button', function (event) { pauseIndexRoot(rootId, event.currentTarget); });
           pauseButton.disabled = indexLoading.has(rootId);
           indexActions.appendChild(pauseButton);
-        } else if (coverage && coverage.status !== 'ready' && coverage.status !== 'partial') {
+        } else if (coverage && coverage.status !== 'ready' && coverage.status !== 'partial' && coverage.status !== 'revoked') {
           var reindexLabel = coverage.status === 'paused' ? tr('恢复索引', 'Resume indexing') : tr('重建索引', 'Reindex');
           var reindexButton = button(indexLoading.has(rootId) ? tr('索引中…', 'Indexing…') : reindexLabel, 'ouw-link-button', function (event) { reindexRoot(rootId, event.currentTarget); });
           reindexButton.disabled = indexLoading.has(rootId);
@@ -1201,6 +1204,27 @@
       return formatStatus(status);
     }
 
+    function beginIndexRequest(rootId) {
+      var ticket = ++indexRequestSequence;
+      indexRequests.set(rootId, ticket);
+      indexLoading.add(rootId);
+      return ticket;
+    }
+
+    function currentIndexRequest(rootId, ticket, requestScope) {
+      return indexRequests.get(rootId) === ticket && sameScope(requestScope, getCurrentScope());
+    }
+
+    function revokeIndexCoverage(rootId) {
+      revokedIndexRoots.add(rootId);
+      indexRequests.delete(rootId);
+      indexLoading.delete(rootId);
+      indexCoverage.set(rootId, { rootId: rootId, status: 'revoked' });
+      indexErrors.set(rootId, tr('目录访问已撤销', 'Folder access was revoked'));
+      if (Array.isArray(searchCoverage)) searchCoverage = searchCoverage.filter(function (item) { return String(item.rootId || '') !== rootId; });
+      clearRootTreeCache(rootId);
+    }
+
     function loadIndexStatus(rootId, force) {
       rootId = String(rootId || '');
       if (!rootId || indexLoading.has(rootId) || (!force && indexCoverage.has(rootId))) return Promise.resolve();
@@ -1210,20 +1234,23 @@
       }
       var currentScope = getCurrentScope();
       if (!currentScope) return Promise.resolve();
-      indexLoading.add(rootId);
+      var ticket = beginIndexRequest(rootId);
       indexErrors.delete(rootId);
       var request = { spaceId: currentScope.spaceId, rootId: rootId, scopeRevision: currentScope.scopeRevision };
       return Promise.resolve(bridge.unifiedWorkspaceIndexStatus(request)).then(function (result) {
-        if (!sameScope(currentScope, getCurrentScope())) return;
+        if (!currentIndexRequest(rootId, ticket, currentScope)) return;
         if (!validResponse(result, currentScope)) throw new Error(messageForError(result, tr('无法读取索引状态。', 'Unable to read index status.')));
         if (!result.coverage || String(result.coverage.rootId || rootId) !== rootId) throw new Error(messageForError(result, tr('索引状态响应不匹配。', 'Index status response did not match the requested folder.')));
         indexCoverage.set(rootId, result.coverage);
+        revokedIndexRoots.delete(rootId);
         indexErrors.delete(rootId);
       }).catch(function (error) {
-        if (sameScope(currentScope, getCurrentScope())) indexErrors.set(rootId, messageForError(error, tr('无法读取索引状态。', 'Unable to read index status.')));
+        if (currentIndexRequest(rootId, ticket, currentScope)) indexErrors.set(rootId, messageForError(error, tr('无法读取索引状态。', 'Unable to read index status.')));
       }).finally(function () {
+        if (!currentIndexRequest(rootId, ticket, currentScope)) return;
+        indexRequests.delete(rootId);
         indexLoading.delete(rootId);
-        if (sameScope(currentScope, getCurrentScope())) renderSidebar();
+        renderSidebar();
       });
     }
 
@@ -1232,22 +1259,25 @@
       if (!rootId || indexLoading.has(rootId) || !bridge || typeof bridge.unifiedWorkspaceReindex !== 'function') return Promise.resolve(false);
       var currentScope = getCurrentScope();
       if (!currentScope) return Promise.resolve(false);
-      indexLoading.add(rootId);
+      var ticket = beginIndexRequest(rootId);
       indexErrors.delete(rootId);
       if (actionNode) actionNode.disabled = true;
       renderSidebar();
       return Promise.resolve(bridge.unifiedWorkspaceReindex({ spaceId: currentScope.spaceId, rootId: rootId, scopeRevision: currentScope.scopeRevision })).then(function (result) {
-        if (!sameScope(currentScope, getCurrentScope())) return false;
+        if (!currentIndexRequest(rootId, ticket, currentScope)) return false;
         if (!validResponse(result, currentScope)) throw new Error(messageForError(result, tr('无法重建索引。', 'Unable to reindex this folder.')));
         if (!result.coverage || String(result.coverage.rootId || rootId) !== rootId) throw new Error(messageForError(result, tr('索引响应不匹配。', 'Index response did not match the requested folder.')));
         indexCoverage.set(rootId, result.coverage);
+        revokedIndexRoots.delete(rootId);
         return true;
       }).catch(function (error) {
-        if (sameScope(currentScope, getCurrentScope())) indexErrors.set(rootId, messageForError(error, tr('无法重建索引。', 'Unable to reindex this folder.')));
+        if (currentIndexRequest(rootId, ticket, currentScope)) indexErrors.set(rootId, messageForError(error, tr('无法重建索引。', 'Unable to reindex this folder.')));
         return false;
       }).finally(function () {
+        if (!currentIndexRequest(rootId, ticket, currentScope)) return;
+        indexRequests.delete(rootId);
         indexLoading.delete(rootId);
-        if (sameScope(currentScope, getCurrentScope())) renderSidebar();
+        renderSidebar();
       });
     }
 
@@ -1260,12 +1290,12 @@
       }
       var currentScope = getCurrentScope();
       if (!currentScope) return Promise.resolve(false);
-      indexLoading.add(rootId);
+      var ticket = beginIndexRequest(rootId);
       indexErrors.delete(rootId);
       if (actionNode) actionNode.disabled = true;
       renderSidebar();
       return Promise.resolve(bridge.unifiedWorkspacePauseIndex({ spaceId: currentScope.spaceId, rootId: rootId, scopeRevision: currentScope.scopeRevision })).then(function (result) {
-        if (!sameScope(currentScope, getCurrentScope())) return false;
+        if (!currentIndexRequest(rootId, ticket, currentScope)) return false;
         if (!validResponse(result, currentScope) || result.paused !== true || String(result.rootId || '') !== rootId) {
           throw new Error(messageForError(result, tr('无法暂停索引。', 'Unable to pause indexing.')));
         }
@@ -1273,14 +1303,14 @@
         indexCoverage.set(rootId, coverage);
         return true;
       }).catch(function (error) {
-        if (sameScope(currentScope, getCurrentScope())) indexErrors.set(rootId, messageForError(error, tr('无法暂停索引。', 'Unable to pause indexing.')));
+        if (currentIndexRequest(rootId, ticket, currentScope)) indexErrors.set(rootId, messageForError(error, tr('无法暂停索引。', 'Unable to pause indexing.')));
         return false;
       }).finally(function () {
+        if (!currentIndexRequest(rootId, ticket, currentScope)) return;
+        indexRequests.delete(rootId);
         indexLoading.delete(rootId);
-        if (sameScope(currentScope, getCurrentScope())) {
-          renderSidebar();
-          loadIndexStatus(rootId, true);
-        }
+        renderSidebar();
+        loadIndexStatus(rootId, true);
       });
     }
 
@@ -1364,6 +1394,7 @@
     function coverageText(coverage) {
       if (!coverage) return tr('覆盖情况尚未读取。', 'Coverage has not been read yet.');
       if (typeof coverage !== 'object') return formatStatus(coverage);
+      if (coverage.status === 'revoked') return indexStatusText('revoked');
       var parts = [indexStatusText(coverage.status)];
       if (coverage.scanning === true) parts.unshift(tr('正在更新索引', 'Refreshing index'));
       if (coverage.discovered !== undefined) {
@@ -4045,6 +4076,10 @@
         if (ticket !== refreshEpoch || !sameScope(currentScope, getCurrentScope())) return false;
         if (!result || result.ok !== true || String(result.spaceId) !== currentScope.spaceId || String(result.scopeRevision) !== String(currentScope.scopeRevision)) throw new Error(messageForError(result, tr('工作空间列表已过期，未显示。', 'The workspace list is stale and was not shown.')));
         snapshot = result;
+        (snapshot.roots || []).forEach(function (item) {
+          var rootId = String(item.id || '');
+          if (rootId && item.status === 'revoked' && !revokedIndexRoots.has(rootId)) revokeIndexCoverage(rootId);
+        });
         projectSummaries.clear();
         navStatus = '';
         loadLocalPreferences();
@@ -4092,7 +4127,7 @@
       resetCodexHistoryState(next);
       snapshot = null; selectedRootId = ''; treeCache.clear(); treeErrors.clear(); treeCursors.clear(); treeRequests.clear(); treeLoading.clear();
       projectSummaries.clear();
-      indexCoverage.clear(); indexErrors.clear(); indexLoading.clear();
+      indexCoverage.clear(); indexErrors.clear(); indexLoading.clear(); indexRequests.clear(); revokedIndexRoots.clear();
       searchResults = []; searchCursor = null; searchCoverage = null; searchComplete = false; searchError = ''; searchNotice = '';
       composerState.threadId = ''; composerState.pendingThreadId = null; composerState.drafts.clear(); composerDraftEpochs.clear();
       if (composerInput) composerInput.value = '';
@@ -4168,6 +4203,9 @@
 
       var rootId = fileEvent.rootId ? String(fileEvent.rootId) : '';
       var coverage = fileEvent.coverage && typeof fileEvent.coverage === 'object' ? fileEvent.coverage : null;
+      // A late progress event cannot re-authorize a revoked folder. Only a new,
+      // successfully authorized status or reindex request may replace this state.
+      if (rootId && revokedIndexRoots.has(rootId) && fileEvent.type !== 'revoked') return 'stable';
       var wasScanningIncomplete = !!queryText.trim() && searchComplete === false && Array.isArray(searchCoverage) &&
         searchCoverage.some(function (item) { return item && item.scanning === true; });
       if (rootId && coverage) {
@@ -4189,9 +4227,12 @@
 
       if (fileEvent.type === 'unavailable' || fileEvent.type === 'revoked') {
         if (rootId) {
-          indexCoverage.set(rootId, Object.assign({}, indexCoverage.get(rootId) || {}, coverage || {}, { rootId: rootId, status: fileEvent.type === 'revoked' ? 'revoked' : 'unavailable' }));
-          indexErrors.set(rootId, tr('目录索引不可用。', 'Folder index is unavailable.'));
-          clearRootTreeCache(rootId);
+          if (fileEvent.type === 'revoked') revokeIndexCoverage(rootId);
+          else {
+            indexCoverage.set(rootId, Object.assign({}, indexCoverage.get(rootId) || {}, coverage || {}, { rootId: rootId, status: 'unavailable' }));
+            indexErrors.set(rootId, tr('目录索引不可用。', 'Folder index is unavailable.'));
+            clearRootTreeCache(rootId);
+          }
         }
         if (queryText.trim() && searchIncludesRoot(rootId)) {
           clearSearchForFileChange(tr(fileEvent.type === 'revoked' ? '目录权限已撤回，搜索结果已清除。' : '目录索引不可用，搜索结果已清除。',

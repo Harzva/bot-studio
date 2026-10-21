@@ -51,7 +51,7 @@ const report = {
   evidenceDirectory: evidence, evidenceType: selectedApp ? 'packaged-electron' : 'source-electron',
   targetApp: selectedApp || null, sourceFingerprint: { scope: 'desktop', start: sourceStart.sourceSha256, end: null, stable: null },
   identity: null, runtimeInfo: null, spaces: null, scopedInstances: [], roots: [],
-  checks: [], screenshots: [], pageErrors: [], externalRequests: [], pickerCalls: [],
+  checks: [], screenshots: [], scopeRevocationLayouts: [], pageErrors: [], externalRequests: [], pickerCalls: [],
   delayedResponses: [], runs: [], archiveReceipts: [], archive: null, profileRemoved: false, errors: [], startedAt: new Date().toISOString()
 };
 const reportPath = path.join(evidence, 'unified-workspace-scope-ui.json');
@@ -188,6 +188,7 @@ async function setNextPicker(folder) {
 function requestMatches(request, match) {
   if (!request || typeof request !== 'object') return false;
   if (match.spaceId && request.spaceId !== match.spaceId) return false;
+  if (match.rootId && request.rootId !== match.rootId) return false;
   if (match.query && request.query !== match.query) return false;
   if (match.refType && request.ref?.type !== match.refType) return false;
   if (match.refId && request.ref?.id !== match.refId) return false;
@@ -208,15 +209,28 @@ async function installIpcGate(channel, match, label) {
       const request = args[1];
       const matches = fixture.match;
       const hit = fixture.armed && (!matches.spaceId || request?.spaceId === matches.spaceId) &&
+        (!matches.rootId || request?.rootId === matches.rootId) &&
         (!matches.query || request?.query === matches.query) &&
         (!matches.refType || request?.ref?.type === matches.refType) &&
         (!matches.refId || request?.ref?.id === matches.refId);
       if (hit) {
         fixture.armed = false;
         fixture.pending = true;
+        const coverage = actual?.coverage && typeof actual.coverage === 'object' ? actual.coverage : null;
         fixture.actual = { ok: actual?.ok === true, spaceId: actual?.spaceId || null,
           queryId: actual?.queryId || null, itemCount: Array.isArray(actual?.items) ? actual.items.length : null,
-          entityType: actual?.entity?.type || null, entityId: actual?.entity?.id || null };
+          entityType: actual?.entity?.type || null, entityId: actual?.entity?.id || null,
+          coverageSummary: coverage ? {
+            rootId: coverage.rootId == null ? null : String(coverage.rootId),
+            status: coverage.status == null ? null : String(coverage.status),
+            discovered: Number.isFinite(coverage.discovered) ? coverage.discovered : null,
+            nameCovered: Number.isFinite(coverage.nameCovered) ? coverage.nameCovered : null,
+            contentCovered: Number.isFinite(coverage.contentCovered) ? coverage.contentCovered : null,
+            watcher: coverage.watcher == null ? null : String(coverage.watcher),
+            exclusionsCount: Array.isArray(coverage.exclusions) ? coverage.exclusions.length
+              : Number.isFinite(coverage.exclusions) ? coverage.exclusions : null,
+            updatedAt: coverage.updatedAt == null ? null : coverage.updatedAt
+          } : null };
         await new Promise(resolve => { fixture.release = resolve; });
         fixture.pending = false;
         fixture.released = true;
@@ -282,6 +296,84 @@ async function screenshot(name) {
   await page.screenshot({ path: path.join(evidence, name + '.png'), animations: 'disabled' });
   report.screenshots.push(name + '.png');
   writeReport();
+}
+
+async function rootIndexLayout(label, expectedActions = null) {
+  const layout = await page.locator('.ouw-root-group').first().evaluate(group => {
+    const list = document.querySelector('#ouw-list-panel');
+    const row = group.querySelector('.ouw-root-index-row');
+    const coverage = row?.querySelector('.ouw-root-coverage');
+    const error = row?.querySelector('.ouw-root-index-error');
+    const actions = row?.querySelector('.ouw-root-index-actions');
+    const box = element => {
+      if (!element) return null;
+      const rect = element.getBoundingClientRect();
+      const style = getComputedStyle(element);
+      return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom,
+        width: rect.width, height: rect.height, clientWidth: element.clientWidth, scrollWidth: element.scrollWidth,
+        clientHeight: element.clientHeight, scrollHeight: element.scrollHeight,
+        whiteSpace: style.whiteSpace, overflowWrap: style.overflowWrap };
+    };
+    return {
+      viewport: { width: window.innerWidth, height: window.innerHeight },
+      locale: window.OpenBotI18n?.locale || document.documentElement.lang,
+      list: box(list), group: box(group), row: box(row), coverage: box(coverage), error: box(error), actions: box(actions),
+      coverageText: coverage?.textContent?.trim() || '', errorText: error?.textContent?.trim() || '',
+      buttons: Array.from(actions?.querySelectorAll('button') || []).map(button => {
+        const rect = button.getBoundingClientRect();
+        return { text: button.textContent.trim(), disabled: button.disabled,
+          left: rect.left, right: rect.right, width: rect.width, height: rect.height,
+          visible: !!(rect.width && rect.height && (!button.checkVisibility || button.checkVisibility())) };
+      })
+    };
+  });
+  report.scopeRevocationLayouts.push({ label, ...layout });
+  writeReport();
+  assert(layout.row && layout.coverage && layout.list, label + ' must render folder index details');
+  assert(layout.coverage.width >= 100, label + ' must leave enough line width to read status: ' + JSON.stringify(layout));
+  assert(layout.coverage.scrollWidth <= layout.coverage.clientWidth + 1, label + ' status must not overflow horizontally: ' + JSON.stringify(layout));
+  assert(layout.coverage.scrollHeight <= layout.coverage.clientHeight + 1, label + ' status must not be clipped vertically: ' + JSON.stringify(layout));
+  assert(layout.row.right <= layout.list.right + 1, label + ' index row must stay inside the sidebar: ' + JSON.stringify(layout));
+  assert(layout.list.scrollWidth <= layout.list.clientWidth + 1, label + ' sidebar list must not overflow horizontally: ' + JSON.stringify(layout));
+  for (const node of [layout.error, layout.actions, ...layout.buttons]) {
+    if (!node) continue;
+    assert(node.right <= layout.list.right + 1, label + ' recovery content must stay inside the sidebar: ' + JSON.stringify(layout));
+  }
+  if (expectedActions) {
+    assert.deepEqual(layout.buttons.map(button => button.text), expectedActions, label + ' must show exactly the expected localized recovery actions');
+    assert(layout.buttons.every(button => button.visible && !button.disabled && button.height >= 22),
+      label + ' recovery actions must be visible, enabled, and large enough to activate: ' + JSON.stringify(layout));
+  }
+  return layout;
+}
+
+function assertRevokedCoverageMinimal(layout, label, localeLabel) {
+  const expectedCoverage = localeLabel === 'zh-CN' ? '权限已撤回' : 'Access revoked';
+  const expectedError = localeLabel === 'zh-CN' ? '目录访问已撤销' : 'Folder access was revoked';
+  assert.equal(layout.coverageText, expectedCoverage, label + ' must show only the localized revoked status');
+  assert.equal(layout.errorText, expectedError, label + ' must retain the localized revoked-root diagnostic');
+  assert.doesNotMatch(`${layout.coverageText} ${layout.errorText}`,
+    /\b(?:names|content|watcher|exclusions)\b|名称|内容|监视器|排除规则|\b\d+\s*\/\s*\d+\b|(?:19|20)\d{2}[/-]\d{1,2}/i,
+    label + ' must not retain prior index counts, watcher/exclusion details, or timestamps');
+}
+
+async function setOwnedWindowSize(width, height) {
+  await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setSize(size.width, size.height), { width, height });
+  await page.waitForFunction(expected => window.innerWidth === expected, width, { timeout: 10000 });
+  await sleep(100);
+}
+
+async function captureRevokedRootMatrix(localeLabel, expectedActions, diagnosticPattern) {
+  for (const [width, height] of [[980, 760], [1280, 860], [1440, 940]]) {
+    await setOwnedWindowSize(width, height);
+    const label = `scope-a-root-revoked-${localeLabel}-${width}`;
+    const layout = await rootIndexLayout(label, expectedActions);
+    assertRevokedCoverageMinimal(layout, label, localeLabel);
+    assert(diagnosticPattern.test(layout.errorText), label + ' must retain its expected revoked-root diagnostic: ' + JSON.stringify(layout));
+    for (const action of expectedActions) await page.getByRole('button', { name: action, exact: true }).click({ trial: true });
+    await screenshot(label);
+  }
+  await setOwnedWindowSize(1440, 940);
 }
 
 async function collectRuntimeEvidence() {
@@ -422,6 +514,9 @@ async function launchOwnedApp(label) {
     await page.locator('#org-workspaces-composer-input').waitFor({ state: 'visible' });
     await setNextPicker(folderA);
     const rootA = await bindOwnedFolder(spaceA.id, folderA, 'space-a');
+    const aReadyLayout = await rootIndexLayout('scope-a-index-ready-1440');
+    assert.match(aReadyLayout.coverageText, /Index ready|索引就绪|ready/i, 'normal root coverage must remain readable after the recovery layout change');
+    assert.equal(aReadyLayout.errorText, '', 'normal index coverage must not gain a recovery error');
     const nameHitA = await page.evaluate(async ({ spaceId, rootId }) => window.grokbot.unifiedWorkspaceSearch({
       spaceId, rootIds: [rootId], queryId: 'scope-ui-direct-check-a', scopeRevision: 1,
       query: 'scope-a-unique-hit.txt', kind: 'name', limit: 10
@@ -515,7 +610,25 @@ async function launchOwnedApp(label) {
     record('a delayed real A Thread detail cannot repaint the B page or take the shared composer');
 
     await chooseSpace(spaceA.id);
+    await page.locator('#org-workspaces-bot').selectOption(botId);
+    await page.locator('#org-workspaces-mode-private').click();
+    const statusGate = await installIpcGate('unified-workspace:index-status', {
+      spaceId: spaceA.id, rootId: rootA.id
+    }, 'real successful A root IndexStatus held across root revocation');
     await selectWorkspaceView('files');
+    await page.locator('.ouw-root-group').waitFor({ state: 'visible' });
+    const heldStatus = await waitForGatePending(statusGate, 'real successful A root IndexStatus response');
+    assert.equal(heldStatus.actual?.ok, true, 'gate must hold the real production IndexStatus response');
+    const heldCoverage = heldStatus.actual?.coverageSummary;
+    assert(heldCoverage, 'real production IndexStatus response must include its actual coverage summary');
+    assert.equal(heldCoverage.rootId, rootA.id, 'held coverage must identify the exact revoked root');
+    assert.equal(heldCoverage.status, 'ready', 'held IndexStatus must be a successful ready response before revoke');
+    assert.equal(heldCoverage.discovered, 1);
+    assert.equal(heldCoverage.nameCovered, 1);
+    assert.equal(heldCoverage.contentCovered, 1);
+    assert(heldCoverage.watcher, 'held IndexStatus must capture its actual watcher state');
+    assert(heldCoverage.exclusionsCount > 0, 'held IndexStatus must capture actual exclusion metadata');
+    assert(heldCoverage.updatedAt, 'held IndexStatus must capture its actual update time');
     await page.locator('.ouw-search-input').fill('scope-a-unique-hit.txt');
     const revocationSearch = await waitForSearch('scope-a-unique-hit.txt');
     assert.equal(revocationSearch.rows.length, 1);
@@ -528,12 +641,44 @@ async function launchOwnedApp(label) {
     assert.equal(revoked.ok, true, 'actual authorized revokeRoot command should complete');
     await waitForPageEvaluation(() => !document.querySelector('.ouw-file-content') && !document.querySelector('.ouw-search-result') &&
       !!document.querySelector('.ouw-page-error'), null, { timeoutMs: 15000, label: 'revoked open file content and matching search disappear' });
+    await releaseAndRestoreGate(statusGate);
+    await page.waitForTimeout(150);
     const revokedState = await page.evaluate(spaceId => window.grokbot.unifiedWorkspaceState({ spaceId, scopeRevision: 1 }), spaceA.id);
     assert.equal(revokedState.ok, true);
     assert.equal(revokedState.roots.find(item => item.id === rootA.id)?.status, 'revoked');
     assert.doesNotMatch(await page.locator('.ouw-content').innerText(), /SPACE_A_FILE_BODY_MARKER/);
-    await screenshot('scope-a-root-revoked');
+    await captureRevokedRootMatrix('en', ['Retry status'], /folder access was revoked/i);
     record('actual root revocation removes the open file body and its search result from the renderer');
+    record('English same-session root revocation clears index metadata, rejects the late real successful status, and leaves Retry status only');
+
+    const chinesePreference = await page.evaluate(() => window.grokbot.setLanguage('zh-CN'));
+    assert.equal(chinesePreference.ok, true);
+    assert.equal(chinesePreference.requiresRestart, true, 'the saved language preference must apply at normal restart');
+    await closeAndArchive({ removeProfile: false });
+    await launchOwnedApp('scope-revocation-chinese');
+    const chineseRuntime = await page.evaluate(async () => ({
+      appearance: await window.grokbot.getAppearance(), locale: window.OpenBotI18n.locale,
+      documentLanguage: document.documentElement.lang
+    }));
+    assert.equal(chineseRuntime.appearance.activeLanguage, 'zh-CN');
+    assert.equal(chineseRuntime.locale, 'zh-CN');
+    assert.equal(chineseRuntime.documentLanguage, 'zh-CN');
+    const restoredScope = await page.evaluate(() => ({
+      mode: document.body.dataset.botMode,
+      spaceId: window.OpenBotOrgWorkspaces?.getSelection()?.spaceId || null
+    }));
+    if (restoredScope.mode !== 'space' || restoredScope.spaceId !== spaceA.id) {
+      await chooseSpace(spaceA.id, restoredScope.mode !== 'space');
+    }
+    await page.locator('#org-workspaces-bot').selectOption(botId);
+    await page.locator('#org-workspaces-mode-private').click();
+    await selectWorkspaceView('files');
+    await page.locator('.ouw-root-group').waitFor({ state: 'visible' });
+    const chineseRevokedState = await scopedState(spaceA.id, 1);
+    assert.equal(chineseRevokedState.ok, true);
+    assert.equal(chineseRevokedState.roots.find(item => item.id === rootA.id)?.status, 'revoked');
+    await captureRevokedRootMatrix('zh-CN', ['重试状态'], /目录访问已撤销/);
+    record('after normal restart the revoked-root snapshot clears old index metadata and Chinese recovery shows Retry status only at 980, 1280 and 1440 pixels');
 
     await chooseSpace(spaceB.id);
     await page.locator('#org-workspaces-bot').selectOption(botId);
@@ -699,7 +844,7 @@ async function launchOwnedApp(label) {
     } catch (error) { report.errors.push({ message: 'source end fingerprint: ' + error.message }); }
     if (report.status === 'passed' && (report.pageErrors.length || report.externalRequests.length ||
       report.blockedNetworkAttempts?.length || !report.sourceFingerprint.stable || !report.profileRemoved ||
-      report.runs.length !== 2 || report.archiveReceipts.length !== 2 ||
+      report.runs.length !== 3 || report.archiveReceipts.length !== 3 ||
       report.archiveReceipts.some(item => !item.normalExit || item.status !== 'complete') ||
       report.runs.some(run => !run.exit?.graceful || run.exit.exitCode !== 0 || run.exit.signalCode !== null))) {
       report.ok = false;
@@ -711,7 +856,7 @@ async function launchOwnedApp(label) {
   }
   console.log(JSON.stringify({ status: report.status, ok: report.ok, evidence, checks: report.checks.length,
     archive: report.archive, profileRemoved: report.profileRemoved, errors: report.errors }, null, 2));
-  if (!report.ok || report.status !== 'passed' || !report.archive || !report.profileRemoved || report.runs.length !== 2 ||
-    report.archiveReceipts.length !== 2 || report.archiveReceipts.some(item => !item.normalExit || item.status !== 'complete') ||
+  if (!report.ok || report.status !== 'passed' || !report.archive || !report.profileRemoved || report.runs.length !== 3 ||
+    report.archiveReceipts.length !== 3 || report.archiveReceipts.some(item => !item.normalExit || item.status !== 'complete') ||
     report.runs.some(run => !run.exit?.graceful || run.exit.exitCode !== 0 || run.exit.signalCode !== null)) process.exitCode = 1;
 })();
