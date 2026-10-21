@@ -403,8 +403,52 @@ async function closeAndWaitForArchive() {
       return state.bots.find(item => item.name === 'Workspace UI BOT Two').id;
     })) });
     assert.match(await page.locator('[data-ouw-list]').innerText(), /Unassigned[\s\S]*UI unassigned thread owned by BOT two/);
+    const readUnassignedNavigationState = () => page.evaluate(async ({ threadId, taskId }) => {
+      const thread = await window.grokbot.unifiedWorkspaceDetail({
+        spaceId: 'personal', scopeRevision: 1, ref: { type: 'Thread', id: threadId }
+      });
+      const task = await window.grokbot.unifiedWorkspaceDetail({
+        spaceId: 'personal', scopeRevision: 1, ref: { type: 'WorkTask', id: taskId }
+      });
+      return {
+        thread: thread.ok && thread.entity ? {
+          id: String(thread.entity.id), title: thread.entity.title,
+          botRef: thread.entity.botRef, primaryTaskId: thread.entity.primaryTaskId || null
+        } : null,
+        execution: task.ok && task.entity ? {
+          id: String(task.entity.id), status: task.entity.status,
+          ownerBotRef: task.entity.ownerBotRef,
+          runs: (task.runs || []).map(run => ({ id: String(run.id), status: run.status })).sort((a, b) => a.id.localeCompare(b.id))
+        } : null
+      };
+    }, { threadId: String(unassignedRecord.id), taskId: String(createdTask.id) });
+    const unassignedNavigationBefore = await readUnassignedNavigationState();
+    assert(unassignedNavigationBefore.thread && unassignedNavigationBefore.execution);
+    assert.equal(unassignedNavigationBefore.thread.id, String(unassignedRecord.id));
+    assert.equal(unassignedNavigationBefore.thread.primaryTaskId, null, 'the unassigned thread must not acquire a task while navigating');
+    assert.deepEqual(unassignedNavigationBefore.thread.botRef, unassignedRecord.botRef);
+    assert.equal(unassignedNavigationBefore.execution.status, 'running');
+    assert(unassignedNavigationBefore.execution.runs.some(run => run.status === 'running'));
+    const unassignedCentralPage = 'Thread:' + unassignedRecord.id;
+    assert.equal(await page.locator('.ouw-page:not([hidden])').getAttribute('data-ouw-page'), unassignedCentralPage);
+    const unassignedNavigationViews = ['bots', 'projects', 'files', 'projects'];
+    for (const view of unassignedNavigationViews) {
+      await page.locator('.ouw-switcher-tab[data-ouw-view="' + view + '"]').click();
+      await expectView(view);
+      await settleFrames();
+      assert.equal(await page.locator('.ouw-page:not([hidden])').getAttribute('data-ouw-page'), unassignedCentralPage,
+        'BOT / Projects / Files navigation must keep the same unassigned Thread selected');
+      assert.deepEqual(await readUnassignedNavigationState(), unassignedNavigationBefore,
+        'view navigation must not change unassigned-thread identity or task/run execution state');
+      assert.equal(localApiRequests.length, 1, 'view navigation must not dispatch another model request');
+    }
+    accept('NAV02-unassigned-navigation', {
+      threadId: unassignedRecord.id, botRef: unassignedRecord.botRef, projectId: null,
+      centralPage: unassignedCentralPage, views: unassignedNavigationViews,
+      executionUnchanged: unassignedNavigationBefore.execution, providerRequests: localApiRequests.length
+    });
     report.acceptance.push({ id: 'NAV02-unassigned', evidence: { threadId: unassignedRecord.id, botRef: unassignedRecord.botRef, projectId: null, visibleSection: 'Unassigned' } });
-    check('The unassigned-project section shows the real thread and its second-BOT owner');
+    check('The unassigned-project thread keeps its BOT identity and does not dispatch or mutate task/run execution across BOT, Projects, and Files views');
     heldApiResponses[0].release();
     await waitForPagePredicate(async taskId => {
       const detail = await window.grokbot.unifiedWorkspaceDetail({ spaceId: 'personal', scopeRevision: 1, ref: { type: 'WorkTask', id: taskId } });
@@ -934,31 +978,103 @@ async function closeAndWaitForArchive() {
       return state.ok && state.preferences.navigationView === 'files' && state.preferences.selectedRootId === rootId &&
         state.preferences.queries?.text === 'evidence.txt' && state.preferences.queries?.kind === 'name';
     }, { rootId: rootBinding.id }, { timeout: 15000 });
+    await page.locator('.ouw-switcher-tab[data-ouw-view="projects"]').click();
+    await expectView('projects');
+    const projectDisclosure = page.locator('.ouw-project-group[data-ouw-project-id="' + projectEvidence.project.id + '"] .ouw-disclosure').first();
+    await projectDisclosure.waitFor();
+    assert.equal(await projectDisclosure.getAttribute('aria-expanded'), 'true', 'project disclosure should be open before its saved state is exercised');
+    await projectDisclosure.click();
+    await page.waitForFunction(({ projectId, expanded }) => {
+      const group = Array.from(document.querySelectorAll('.ouw-project-group')).find(node => node.dataset.ouwProjectId === projectId);
+      return group?.querySelector('.ouw-disclosure')?.getAttribute('aria-expanded') === expanded;
+    }, { projectId: String(projectEvidence.project.id), expanded: 'false' }, { timeout: 15000 });
+    await waitForPagePredicate(async projectId => {
+      const state = await window.grokbot.unifiedWorkspaceState({ spaceId: 'personal', scopeRevision: 1 });
+      return state.ok && state.preferences.expanded?.projects?.[projectId] === false;
+    }, String(projectEvidence.project.id), { timeout: 15000 });
+    await projectDisclosure.click();
+    await page.waitForFunction(({ projectId, expanded }) => {
+      const group = Array.from(document.querySelectorAll('.ouw-project-group')).find(node => node.dataset.ouwProjectId === projectId);
+      return group?.querySelector('.ouw-disclosure')?.getAttribute('aria-expanded') === expanded;
+    }, { projectId: String(projectEvidence.project.id), expanded: 'true' }, { timeout: 15000 });
+    await waitForPagePredicate(async projectId => {
+      const state = await window.grokbot.unifiedWorkspaceState({ spaceId: 'personal', scopeRevision: 1 });
+      return state.ok && state.preferences.expanded?.projects?.[projectId] === true;
+    }, String(projectEvidence.project.id), { timeout: 15000 });
+    await page.locator('.ouw-switcher-tab[data-ouw-view="files"]').click();
+    await expectView('files');
+    const rootDisclosure = page.locator('.ouw-root-group .ouw-disclosure').first();
+    if (await rootDisclosure.getAttribute('aria-expanded') === 'true') {
+      await rootDisclosure.click();
+      await page.waitForFunction(value => document.querySelector('.ouw-root-group .ouw-disclosure')?.getAttribute('aria-expanded') === value, 'false', { timeout: 15000 });
+      await waitForPagePredicate(async rootId => {
+        const state = await window.grokbot.unifiedWorkspaceState({ spaceId: 'personal', scopeRevision: 1 });
+        return state.ok && state.preferences.expanded?.roots?.[rootId] === false;
+      }, rootBinding.id, { timeout: 15000 });
+    }
+    await rootDisclosure.click();
+    await page.waitForFunction(value => document.querySelector('.ouw-root-group .ouw-disclosure')?.getAttribute('aria-expanded') === value, 'true', { timeout: 15000 });
+    await page.locator('.ouw-root-group .ouw-tree-item').filter({ hasText: 'evidence.txt' }).waitFor({ timeout: 15000 });
+    await waitForPagePredicate(async ({ rootId, projectId }) => {
+      const state = await window.grokbot.unifiedWorkspaceState({ spaceId: 'personal', scopeRevision: 1 });
+      return state.ok && state.preferences.navigationView === 'files' &&
+        state.preferences.selectedRootId === rootId && state.preferences.expanded?.roots?.[rootId] === true &&
+        state.preferences.expanded?.projects?.[projectId] === true &&
+        state.preferences.queries?.text === 'evidence.txt' && state.preferences.queries?.kind === 'name';
+    }, { rootId: rootBinding.id, projectId: String(projectEvidence.project.id) }, { timeout: 15000 });
     const preferencesBeforeRestart = await page.evaluate(() => window.grokbot.unifiedWorkspaceState({ spaceId: 'personal', scopeRevision: 1 }));
     report.preferencesBeforeRestart = preferencesBeforeRestart.preferences;
-    accept('NAV04-pre-restart', { navigationView: preferencesBeforeRestart.preferences.navigationView, selectedRootId: preferencesBeforeRestart.preferences.selectedRootId, queries: preferencesBeforeRestart.preferences.queries, draftThreadId: firstThread.id });
+    accept('NAV04-pre-restart', {
+      navigationView: preferencesBeforeRestart.preferences.navigationView,
+      selectedRootId: preferencesBeforeRestart.preferences.selectedRootId,
+      queries: preferencesBeforeRestart.preferences.queries,
+      expandedRoots: preferencesBeforeRestart.preferences.expanded?.roots || {},
+      expandedProjects: preferencesBeforeRestart.preferences.expanded?.projects || {},
+      draftThreadId: firstThread.id
+    });
     await closeAndWaitForArchive();
     report.appClosed = true;
     await launchOwnedApp();
     report.restartIdentity = await app.evaluate(({ app }) => ({ userData: app.getPath('userData'), packaged: app.isPackaged, pid: process.pid }));
     assert.equal(report.restartIdentity.userData, profile);
     await expectView('files');
-    await waitForPagePredicate(async ({ rootId }) => {
+    await waitForPagePredicate(async ({ rootId, projectId }) => {
       const state = await window.grokbot.unifiedWorkspaceState({ spaceId: 'personal', scopeRevision: 1 });
       return state.ok && state.preferences.navigationView === 'files' && state.preferences.selectedRootId === rootId &&
         state.preferences.queries?.text === 'evidence.txt' && state.preferences.queries?.kind === 'name' &&
+        state.preferences.expanded?.roots?.[rootId] === true &&
+        state.preferences.expanded?.projects?.[projectId] === true &&
         document.querySelector('.ouw-root-select.is-selected');
-    }, { rootId: rootBinding.id }, { timeout: 15000 });
+    }, { rootId: rootBinding.id, projectId: String(projectEvidence.project.id) }, { timeout: 15000 });
     assert.equal(await page.locator('.ouw-search-input').inputValue(), 'evidence.txt');
+    await page.waitForFunction(() => {
+      const group = document.querySelector('.ouw-root-group');
+      return group?.querySelector('.ouw-disclosure')?.getAttribute('aria-expanded') === 'true' &&
+        Array.from(group.querySelectorAll('.ouw-tree-item')).some(item => item.textContent.includes('evidence.txt'));
+    }, null, { timeout: 20000 });
+    const restoredRootExpansion = await page.locator('.ouw-root-group .ouw-disclosure').first().getAttribute('aria-expanded');
+    assert.equal(restoredRootExpansion, 'true', 'the saved Files root disclosure should be expanded after restart');
     await page.locator('.ouw-switcher-tab[data-ouw-view="projects"]').click();
     await expectView('projects');
+    const restoredProjectDisclosure = page.locator('.ouw-project-group[data-ouw-project-id="' + projectEvidence.project.id + '"] .ouw-disclosure').first();
+    await page.waitForFunction(projectId => {
+      const group = Array.from(document.querySelectorAll('.ouw-project-group')).find(node => node.dataset.ouwProjectId === projectId);
+      return group?.querySelector('.ouw-disclosure')?.getAttribute('aria-expanded') === 'true';
+    }, String(projectEvidence.project.id), { timeout: 15000 });
+    assert((await page.locator('.ouw-project-group[data-ouw-project-id="' + projectEvidence.project.id + '"] .ouw-task-row').count()) > 0,
+      'the restored project disclosure should reveal its existing task rows');
     await page.locator('.ouw-thread-row').filter({ hasText: 'Continued workspace UI thread' }).click();
     await page.waitForFunction(() => document.querySelector('[data-ouw-title]')?.textContent === 'Continued workspace UI thread');
     await page.waitForFunction(value => document.querySelector('.ouw-composer-input')?.value === value, workspaceDraft, { timeout: 15000 });
     const workspaceAfterRestart = await page.locator('.ouw-composer-input').evaluate(node => ({ value: node.value, start: node.selectionStart, end: node.selectionEnd, scrollTop: node.scrollTop }));
     assert.deepEqual(workspaceAfterRestart, workspaceInputState);
-    accept('NAV04-restart', { navigationViewRestored: 'files', selectedRootIdRestored: rootBinding.id, queryRestored: 'evidence.txt', threadId: firstThread.id, draft: workspaceAfterRestart });
-    check('Workspace navigation, root selection, query preferences, and per-thread draft recover after normal app exit and restart');
+    accept('NAV04-restart', {
+      navigationViewRestored: 'files', selectedRootIdRestored: rootBinding.id,
+      queryRestored: 'evidence.txt', expandedRootRestored: restoredRootExpansion,
+      expandedProjectRestored: await restoredProjectDisclosure.getAttribute('aria-expanded'),
+      threadId: firstThread.id, draft: workspaceAfterRestart
+    });
+    check('Workspace navigation, root and project disclosure expansion, query preferences, and per-thread draft recover after normal app exit and restart');
 
     await page.locator('.ouw-switcher-tab[data-ouw-view="projects"]').click();
     await expectView('projects');

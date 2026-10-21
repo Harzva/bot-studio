@@ -123,6 +123,7 @@ let app;
 let page;
 let processExit;
 let raceCommandSequence = 0;
+let corruptSourceBackup = null;
 
 async function installHistoryProbe() {
   const result = await app.evaluate(({ ipcMain }) => {
@@ -607,6 +608,88 @@ async function waitForHistoryCalls(predicate, options = {}) {
     assert.equal(finalPreference, true);
     pass('CH10-opt-out-restart-has-no-history-reads', { persistedOptOut: true, historyCallsAfterRestart: 0, visibleHistorySources: 0 });
 
+    // Damage one owned fixture only, then exercise discovery through the real
+    // source-refresh control and restore the exact original bytes afterward.
+    await page.getByRole('button', { name: 'Connect Codex history' }).click();
+    await waitForPagePredicate(() => document.querySelectorAll('.ouw-codex-source-group').length === 2 && document.querySelectorAll('.ouw-codex-project-open').length === 2);
+    const damagedHomeSource = sources.find(source => source.fullLabel.includes('owned-codex-home-a'));
+    assert(damagedHomeSource, 'the first owned Codex home should remain identifiable by its accessible source label');
+    const damagedStatePath = path.join(homes[0], 'state_5.sqlite');
+    const otherStatePath = path.join(homes[1], 'state_5.sqlite');
+    const originalDamagedState = fs.readFileSync(damagedStatePath);
+    const untouchedOtherState = fs.readFileSync(otherStatePath);
+    corruptSourceBackup = { path: damagedStatePath, bytes: originalDamagedState };
+    fs.writeFileSync(damagedStatePath, Buffer.from('owned corrupted SQLite fixture; not a database\n'), { mode: 0o600 });
+    await page.getByRole('button', { name: 'Refresh sources' }).click();
+    try {
+      await waitForPagePredicate(() => document.querySelectorAll('.ouw-codex-source-group').length === 2, null, { timeout: 15000 });
+    } catch (error) {
+      const diagnostics = {
+        groups: await page.locator('.ouw-codex-source-group').evaluateAll(nodes => nodes.map(node => ({
+          id: node.dataset.ouwCodexSource,
+          status: node.querySelector('.ouw-codex-status')?.textContent || '',
+          text: node.innerText
+        }))),
+        sectionText: await page.locator('.ouw-codex-history-section').innerText().catch(() => ''),
+        historyCalls: await historyCalls(),
+        directSources: await page.evaluate(async () => window.grokbot.unifiedWorkspaceCodexHistory({
+          spaceId: 'personal', scopeRevision: 1, action: 'sources'
+        }))
+      };
+      throw new Error(error.message + '; corrupt refresh diagnostics: ' + JSON.stringify(diagnostics));
+    }
+    const corruptSourceStates = await page.locator('.ouw-codex-source-group').evaluateAll(nodes => nodes.map(node => ({
+      id: node.dataset.ouwCodexSource,
+      label: node.querySelector('.ouw-codex-source-label')?.textContent || '',
+      status: node.querySelector('.ouw-codex-status')?.textContent || '',
+      message: node.querySelector('.ouw-subtle-empty')?.textContent || '',
+      projectCount: node.querySelectorAll('.ouw-codex-project-open').length
+    })));
+    const damagedState = corruptSourceStates.find(source => source.id === damagedHomeSource.id);
+    const healthyState = corruptSourceStates.find(source => source.id !== damagedHomeSource.id);
+    assert.equal(damagedState.status, 'History data is damaged', 'corrupt SQLite status should be distinct from unsupported and unavailable: ' + JSON.stringify(corruptSourceStates));
+    assert.match(damagedState.message, /cannot be read/i);
+    assert.match(damagedState.message, /original data was not modified/i);
+    assert.match(damagedState.message, /repair the source, then refresh/i);
+    assert(healthyState && healthyState.status === 'Available' && healthyState.projectCount === 1,
+      'the other owned history source must remain available and readable');
+    await page.locator('.ouw-sidebar-list').evaluate(node => { node.scrollTop = node.scrollHeight; });
+    await settleFrames();
+    report.corruptSourceScreenshot = path.join(evidence, 'codex-history-corrupt-source.png');
+    await page.screenshot({ path: report.corruptSourceScreenshot, fullPage: false });
+    report.screenshots.push(report.corruptSourceScreenshot);
+
+    fs.writeFileSync(damagedStatePath, originalDamagedState, { mode: 0o600 });
+    await page.getByRole('button', { name: 'Refresh sources' }).click();
+    await waitForPagePredicate(sourceId => {
+      const group = Array.from(document.querySelectorAll('.ouw-codex-source-group')).find(node => node.dataset.ouwCodexSource === sourceId);
+      return group && group.querySelector('.ouw-codex-status')?.textContent === 'Available' &&
+        group.querySelectorAll('.ouw-codex-project-open').length === 1;
+    }, damagedHomeSource.id, { timeout: 15000 });
+    assert.deepEqual(fs.readFileSync(damagedStatePath), originalDamagedState, 'the damaged fixture must be restored byte-for-byte before it is read again');
+    assert.deepEqual(fs.readFileSync(otherStatePath), untouchedOtherState, 'the second owned history source must remain byte-for-byte unchanged');
+    const recoveredSourceStates = await page.locator('.ouw-codex-source-group').evaluateAll(nodes => nodes.map(node => ({
+      id: node.dataset.ouwCodexSource,
+      status: node.querySelector('.ouw-codex-status')?.textContent || '',
+      projectCount: node.querySelectorAll('.ouw-codex-project-open').length
+    })));
+    assert.equal(recoveredSourceStates.length, 2);
+    assert(recoveredSourceStates.every(source => source.status === 'Available' && source.projectCount === 1),
+      'both fixture sources should be readable again after restoring the original database');
+    corruptSourceBackup = null;
+    await page.locator('.ouw-sidebar-list').evaluate(node => { node.scrollTop = node.scrollHeight; });
+    await settleFrames();
+    report.recoveredSourceScreenshot = path.join(evidence, 'codex-history-recovered-source.png');
+    await page.screenshot({ path: report.recoveredSourceScreenshot, fullPage: false });
+    report.screenshots.push(report.recoveredSourceScreenshot);
+    pass('CH13-corrupt-source-refresh-repair', {
+      damagedSourceId: damagedHomeSource.id, damagedStatus: damagedState.status,
+      healthySourceStatus: healthyState.status, restoredStatus: 'Available',
+      corruptScreenshot: report.corruptSourceScreenshot, recoveredScreenshot: report.recoveredSourceScreenshot,
+      modifiedSource: 'owned-codex-home-a/state_5.sqlite only', otherHomeUnchanged: true,
+      originalDatabaseRestoredByteForByte: true
+    });
+
     assert.deepEqual(report.pageErrors, []);
     assert.deepEqual(report.externalRequests, [], 'history fixture must not contact external services');
     assert.ok(!JSON.stringify(report).includes('MUST_NOT_BE_EXPORTED'), 'unrelated global-state fields must not enter the report');
@@ -623,6 +706,16 @@ async function waitForHistoryCalls(predicate, options = {}) {
       try { report.failureScreenshot = path.join(evidence, 'failure.png'); await page.screenshot({ path: report.failureScreenshot }); } catch (_) {}
     }
   } finally {
+    if (corruptSourceBackup) {
+      try {
+        fs.writeFileSync(corruptSourceBackup.path, corruptSourceBackup.bytes, { mode: 0o600 });
+        report.corruptFixtureRestoredInFinally = true;
+        corruptSourceBackup = null;
+      } catch (error) {
+        report.corruptFixtureRestoreError = error.stack || error.message || String(error);
+        process.exitCode = 1;
+      }
+    }
     if (!report.sourceFingerprint.end) {
       const sourceEnd = fingerprint(root);
       report.sourceFingerprint.end = sourceEnd.sourceSha256;

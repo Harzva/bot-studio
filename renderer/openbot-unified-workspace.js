@@ -696,6 +696,7 @@
     function codexStatusLabel(status) {
       var labels = {
         available: ['可用', 'Available'], partial: ['部分可读', 'Partially available'],
+        corrupt: ['历史数据损坏', 'History data is damaged'],
         unsupported: ['格式不支持', 'Unsupported format'], unavailable: ['来源不可用', 'Unavailable']
       };
       var entry = labels[String(status || '')];
@@ -787,6 +788,14 @@
       header.appendChild(sourceLabel);
       header.appendChild(el('span', 'ouw-codex-status', codexStatusLabel(source.status)));
       group.appendChild(header);
+      if (source.status === 'corrupt') {
+        group.appendChild(el('div', 'ouw-subtle-empty', tr(
+          '此来源的历史数据损坏，无法读取。原始资料未修改；修复来源后可刷新。',
+          'History data is damaged and cannot be read. The original data was not modified; repair the source, then refresh.'
+        )));
+        host.appendChild(group);
+        return;
+      }
       if (source.status === 'unavailable' || source.status === 'unsupported') {
         group.appendChild(el('div', 'ouw-subtle-empty', source.status === 'unsupported'
           ? tr('此来源的数据格式暂不支持读取。', 'This source format is not supported yet.')

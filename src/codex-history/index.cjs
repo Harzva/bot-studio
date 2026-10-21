@@ -88,6 +88,10 @@ function openDb(home, name, shape, maxVersion, snapshotRoot, retries = 2) {
     fs.rmSync(directory, { recursive: true, force: true });
     if (e.code === 'CODEX_HISTORY_SOURCE_CHANGED' && retries > 0) return openDb(home, name, shape, maxVersion, snapshotRoot, retries - 1);
     if (e.code?.startsWith('CODEX_HISTORY_')) throw e;
+    // SQLite distinguishes corrupt pages (11) and non-database bytes (26)
+    // from a readable database whose schema this adapter does not support.
+    const sqliteCode = Number.isInteger(e.errcode) ? e.errcode & 0xff : null;
+    if (sqliteCode === 11 || sqliteCode === 26) fail('CODEX_HISTORY_CORRUPT_SOURCE');
     fail('CODEX_HISTORY_UNSUPPORTED_SCHEMA');
   }
 }
@@ -209,7 +213,7 @@ function createCodexHistoryAdapter({ homes = [], snapshotRoot } = {}) {
   function cleanThread(thread) { const { _rolloutPath, ...dto } = thread; return dto; }
   function discoverSources() {
     return [...sources.values()].map(source => {
-      try { return catalog(source).source; } catch (e) { return publicSource(source, { status: e.code === 'CODEX_HISTORY_UNSUPPORTED_SCHEMA' ? 'unsupported' : 'unavailable', projectCount: null, threadCount: null, errorCode: e.code?.startsWith('CODEX_HISTORY_') ? e.code : 'CODEX_HISTORY_UNAVAILABLE' }); }
+      try { return catalog(source).source; } catch (e) { return publicSource(source, { status: e.code === 'CODEX_HISTORY_CORRUPT_SOURCE' ? 'corrupt' : e.code === 'CODEX_HISTORY_UNSUPPORTED_SCHEMA' ? 'unsupported' : 'unavailable', projectCount: null, threadCount: null, errorCode: e.code?.startsWith('CODEX_HISTORY_') ? e.code : 'CODEX_HISTORY_UNAVAILABLE' }); }
     });
   }
   function listProjects(sourceId) {
