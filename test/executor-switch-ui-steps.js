@@ -53,6 +53,62 @@ async function waitForStatus(inspect, status) {
   throw new Error('Timed out waiting for executor state ' + status + ': ' + JSON.stringify(last));
 }
 
+async function waitForUnknownUi(page) {
+  await page.waitForFunction(() => {
+    const overlay = document.querySelector('[data-executor-switch-overlay]');
+    const status = overlay && overlay.querySelector('.ob-executor-switch-status');
+    const submit = overlay && overlay.querySelector('[data-executor-switch-submit]');
+    const running = overlay && overlay.querySelector('.ob-executor-switch-running');
+    const review = overlay && overlay.querySelector('.ob-executor-switch-review');
+    return status && status.dataset.state === 'unknown' &&
+      !/\bis running\b|正在执行/.test(status.textContent) &&
+      submit && !/Saving|正在保存/.test(submit.textContent) &&
+      running && running.hidden && review && !review.hidden;
+  }, undefined, { timeout: 12000 });
+}
+
+async function assertUnknownReviewFitsViewport(page) {
+  const layout = await page.evaluate(() => {
+    const selectors = {
+      dialog: '.ob-executor-switch-dialog',
+      note: '[data-executor-switch-note]',
+      confirm: '[data-executor-switch-confirm]',
+      resolve: '[data-executor-switch-resolve]',
+      footer: '.ob-executor-switch-footer',
+      cancel: '[data-executor-switch-cancel]',
+      submit: '[data-executor-switch-submit]'
+    };
+    const rectOf = node => {
+      if (!node) return null;
+      const rect = node.getBoundingClientRect();
+      return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom,
+        visible: rect.width > 0 && rect.height > 0 && getComputedStyle(node).visibility !== 'hidden' };
+    };
+    const elements = Object.fromEntries(Object.entries(selectors).map(([key, selector]) => [
+      key, rectOf(document.querySelector('[data-executor-switch-overlay] ' + selector))
+    ]));
+    return { width: innerWidth, height: innerHeight, elements };
+  });
+  const bounds = layout.elements.dialog;
+  assert(bounds && bounds.visible, 'unknown review dialog remains visible at 980x720');
+  for (const name of ['note', 'confirm', 'resolve', 'footer', 'cancel', 'submit']) {
+    const rect = layout.elements[name];
+    assert(rect && rect.visible, 'unknown review ' + name + ' is visible at ' + layout.width + 'x' + layout.height);
+    assert(rect.left >= 0 && rect.top >= 0 && rect.right <= layout.width && rect.bottom <= layout.height,
+      'unknown review ' + name + ' stays within the viewport: ' + JSON.stringify({ layout, name }));
+    assert(rect.left >= bounds.left && rect.top >= bounds.top && rect.right <= bounds.right && rect.bottom <= bounds.bottom,
+      'unknown review ' + name + ' stays within the dialog: ' + JSON.stringify({ layout, name }));
+  }
+  assert.equal(await page.locator('[data-executor-switch-note]').isEnabled(), true);
+  assert.equal(await page.locator('[data-executor-switch-confirm]').isEnabled(), true);
+  assert.equal(await page.locator('[data-executor-switch-resolve]').isEnabled(), false,
+    'review still requires a note and explicit checkbox at the narrow viewport');
+  assert.equal(await page.locator('[data-executor-switch-cancel]').isEnabled(), true,
+    'the footer cancel action remains reachable at the narrow viewport');
+  assert.equal(await page.locator(SUBMIT).isDisabled(), true,
+    'switching remains disabled until review is complete at the narrow viewport');
+}
+
 async function waitForUiSwitchSettled(page, executorId, executorName) {
   await page.waitForFunction(({ id, name }) => {
     const overlay = document.querySelector('[data-executor-switch-overlay]');
@@ -148,7 +204,7 @@ async function reviewUnknownInPicker({ page, opened, capture, pass, inspect, exp
     const node = document.querySelector('[data-executor-switch-overlay] .ob-executor-switch-status');
     return node && node.dataset.state === 'idle';
   });
-  assert.equal(await page.locator('[data-executor-switch-review]').isVisible(), false);
+  assert.equal(await page.locator('.ob-executor-switch-review').isVisible(), false);
   assert.equal(await submit.isDisabled(), true, 'resolving the outcome does not automatically switch this Bot');
   const final = await inspect();
   assert.equal(final.binding.executorId, prior.binding.executorId);
@@ -157,12 +213,15 @@ async function reviewUnknownInPicker({ page, opened, capture, pass, inspect, exp
   pass(checkName);
 }
 
-async function stopAndReview({ page, capture, pass, inspect, expectedReason }) {
+async function stopAndReview({ page, app, capture, pass, inspect, expectedReason }) {
   assert(page && typeof capture === 'function' && typeof pass === 'function' && typeof inspect === 'function',
     'stopAndReview requires the parent-owned Playwright fixtures');
   const running = await inspect();
   assert.equal(running && running.ok, true, JSON.stringify(running));
   assert.equal(running.state.status, 'running', 'the owned model fixture must be in its deliberate active turn');
+  const appearance = await page.evaluate(() => window.grokbot.getAppearance());
+  const windowHandle = await app.browserWindow(page);
+  const originalSize = await windowHandle.evaluate(win => win.getSize());
   const opened = await openPicker(page);
   try {
     const current = await inspect();
@@ -183,9 +242,15 @@ async function stopAndReview({ page, capture, pass, inspect, expectedReason }) {
     if (expectedReason) assert(String(unknown.state.reason || '').includes(expectedReason),
       'unexpected stopped outcome reason: ' + JSON.stringify(unknown.state.reason));
     assert.equal(await submit.isDisabled(), true, 'the unresolved stop result continues to block switching');
+    await waitForUnknownUi(page);
     await capture('06-executor-switch-unknown');
+    await setTheme(page, 'dark');
+    await windowHandle.evaluate(win => win.setSize(980, 720));
+    await waitForUnknownUi(page);
+    await assertUnknownReviewFitsViewport(page);
+    await capture('08-executor-switch-unknown-dark-980');
     await reviewUnknownInPicker({ page, opened, capture, pass, inspect, expectedReason,
-      checkName: 'Running UI stops the turn explicitly, records the unknown outcome, and requires a separate human review before switching' });
+      checkName: 'Running UI stops the turn explicitly; the unknown review stays reachable at dark 980x720 and requires a separate human decision before switching' });
     await page.waitForFunction(() => {
       const button = document.querySelector('#btn-send');
       const label = button && button.getAttribute('aria-label');
@@ -195,6 +260,8 @@ async function stopAndReview({ page, capture, pass, inspect, expectedReason }) {
       'confirmed executor cancellation clears the old pending composer state before another message is sent');
   } finally {
     if (await page.locator(OVERLAY).isVisible().catch(() => false)) await closePicker(page, opened).catch(() => {});
+    await setTheme(page, appearance.theme || 'system').catch(() => {});
+    await windowHandle.evaluate((win, size) => win.setSize(size[0], size[1]), originalSize).catch(() => {});
   }
 }
 

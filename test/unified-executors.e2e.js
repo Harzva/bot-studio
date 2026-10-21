@@ -149,7 +149,7 @@ async function close() {
   pass('Actual App restart preserves binding, receipts and visible history without replay');
   await startSlow('OWNED_SLOW_STOP');
   const stoppedRequests = report.requests;
-  await ui.stopAndReview({page,capture,pass,inspect});
+  await ui.stopAndReview({page,app,capture,pass,inspect});
   assert.equal(report.requests, stoppedRequests, 'stop/review does not automatically run a turn');
   await send('AFTER_REVIEW');
   await startSlow('OWNED_SLOW_CRASH');
