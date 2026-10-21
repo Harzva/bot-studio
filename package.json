@@ -1,7 +1,7 @@
 {
   "name": "openbot",
   "productName": "OpenBot",
-  "version": "0.10.23",
+  "version": "0.10.25",
   "description": "OpenBot - local AI bots, private workspaces and task execution",
   "main": "main.js",
   "license": "MIT",
@@ -116,7 +116,9 @@
     "test:agent-adapters-ui": "node test/agent-adapters.e2e.js",
     "test:bot-creation": "node --test test/bot-creation-service.test.js",
     "test:bot-creation-ui": "node test/bot-creation.e2e.js",
-    "test:executor-logos": "node --test test/executor-logos.test.js"
+    "test:executor-logos": "node --test test/executor-logos.test.js",
+    "test:bot-service": "node --test test/bot-service-manager.test.js",
+    "test:bot-service-ui": "node test/bot-service.e2e.js"
   },
   "devDependencies": {
     "@electron/packager": "^20.3.0",
@@ -130,6 +132,7 @@
     "@earendil-works/pi-agent-core": "1.3.0",
     "@earendil-works/pi-ai": "1.3.0",
     "@openbot/bot-agent-runtime": "file:vendor/openbot-bot-agent-runtime-0.6.0-c36e7716e769.tgz",
+    "@openbot/bot-service": "file:vendor/openbot-bot-service-0.2.0.tgz",
     "playwright-core": "1.62.1"
   },
   "optionalDependencies": {

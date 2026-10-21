@@ -1,6 +1,13 @@
 OpenBot third-party notices
 ==========================
 
+BOT service transport uses @modelcontextprotocol/sdk 1.32.1 (MIT) and
+zod 4.6.7 (MIT). Their license files are retained in production node_modules.
+Sources: https://github.com/modelcontextprotocol/typescript-sdk
+         https://github.com/colinhacks/zod
+The private @openbot/bot-service 0.2.0 archive is first-party code; its
+provenance and update instructions are recorded in docs/bot-service.md.
+
 The application includes the production dependencies pinned in package-lock.json.
 Their distributed license and notice files are retained in node_modules inside
 the application archive. Electron's own licenses are distributed with Electron.

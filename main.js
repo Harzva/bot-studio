@@ -77,6 +77,13 @@ const { readProfileFile, reservedBotIds, retainedRecords, assertDshProfilesExpor
 const { Vault } = require('./src/vault');
 const fileViewerLib = require('./src/file-viewer');
 const { NodeClient } = require('./src/remote');
+const { BotServiceManager } = require('./src/bot-service-manager');
+let botServiceManager;
+function botServices() {
+  if (!botServiceManager) botServiceManager = new BotServiceManager({ home: app.getPath('userData'),
+    getState: () => currentState, config, assertOpen: assertExecutionOpen });
+  return botServiceManager;
+}
 const { RemoteExecution } = require('./src/remote-execution');
 const { CloudOnboarding } = require('./src/cloud-onboarding');
 const tailscale = require('./src/tailscale');
@@ -646,6 +653,7 @@ function replaceCurrentState(next) {
   cancelInvalidToolRuns(previousPrimary);
   cancelDeletedBotTasks();
   resetDeletedAgentSessions();
+  botServiceManager?.sync();
 }
 
 function saveRendererState(incoming) {
@@ -2069,7 +2077,7 @@ function stampName() {
 }
 
 function profileIdle() {
-  return !executionClosing && !streams.size && !toolRuns.size && !screenClaims.size && !healthChecks.size && !executions.size &&
+  return !executionClosing && !botServiceManager?.isBusy() && !streams.size && !toolRuns.size && !screenClaims.size && !healthChecks.size && !executions.size &&
     !(desktopSteering && desktopSteering.snapshot().lanes.some(lane => lane.activeStreamId || lane.pendingStreamId || lane.blocked)) &&
     !hub.chains.size && !hub.turns.size && !hub.pendingBindings.size && !cloudOnboarding?.active &&
     !board.list().some(t => ['queued', 'running'].includes(t.status) || t.remoteCancelPending || ['sending', 'unknown'].includes(t.remoteSubmission));
@@ -2171,6 +2179,13 @@ function registerIpc() {
     return handler(event, ...args);
     });
   };
+  for (const operation of ['status', 'configure', 'publish', 'grant', 'revoke', 'remove', 'start', 'stop']) {
+    handle('bot-service:' + operation, async (_event, input) => {
+      try { assertExecutionOpen(); return await botServices()[operation](input); }
+      catch (error) { return { ok: false, code: error.code || 'BOT_SERVICE_FAILED',
+        message: /^[A-Z0-9_]+$/.test(error.code || '') ? error.message : uiText('BOT 服务操作未成功，请检查配置后重试。', 'Bot service operation failed. Check settings and retry.') }; }
+    });
+  }
   handle('computer:capabilities', (_event, botId) => {
     const bot = botById(botId);
     if (!bot) throw new Error('找不到这个机器人');
@@ -3896,7 +3911,7 @@ app.on('before-quit', (event) => {
         return;
       }
     }
-    const cleanup = [screens && (typeof screens.shutdown === 'function' ? screens.shutdown() : screens.closeAll()),
+    const cleanup = [botServiceManager && botServiceManager.close(), screens && (typeof screens.shutdown === 'function' ? screens.shutdown() : screens.closeAll()),
       cloudOnboarding && cloudOnboarding.close(), agentRuntime && agentRuntime.closeAll(), agents.shutdownAgents && agents.shutdownAgents(), remoteExecution && remoteExecution.disconnect(),
       orgWorkspaceServicePromise && orgWorkspaceServicePromise.then(service => service.close(), () => undefined),
       meetingServicePromise && meetingServicePromise.then(service => service.close(), () => undefined), steeringCleanup];
