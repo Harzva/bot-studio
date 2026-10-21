@@ -255,7 +255,7 @@ async function fill(name, appId) {
     const configBefore = fs.readFileSync(path.join(home, 'config.json'), 'utf8');
     await launch();
     check('Opening settings does not connect SDK or call model', (await status()).connections.length === 0 && (await fakeState()).sockets === 0 && calls.length === 0);
-    check('BOT API/MCP panel and all 27 catalog cards remain present', await page.locator('#bot-service-settings').count() === 1 && await page.locator('.apps-card[data-app]').count() === 27 && await page.locator('.apps-catalog-card').count() === 24);
+    check('BOT API/MCP panel and all 28 catalog cards remain present', await page.locator('#bot-service-settings').count() === 1 && await page.locator('.apps-card[data-app]').count() === 28 && await page.locator('.apps-catalog-card').count() === 24);
     await shot('interconnect-zh-light-overview', '.apps-intro');
     await shot('feishu-zh-light-empty');
     await fill('Owned Feishu', 'cli_0123456789abcdef');

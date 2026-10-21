@@ -112,6 +112,12 @@ function botServices() {
   return botServiceManager;
 }
 const { FeishuManager } = require('./src/feishu-manager');
+const { MagpieManager } = require('./src/magpie-manager');
+let magpieManager;
+function magpieConnections() {
+  if (!magpieManager) magpieManager = new MagpieManager({ home: app.getPath('userData'), config, assertOpen: assertExecutionOpen });
+  return magpieManager;
+}
 let feishuManager;
 function feishuConnections() {
   if (!feishuManager) feishuManager = new FeishuManager({ home: app.getPath('userData'),
@@ -2312,7 +2318,7 @@ function stampName() {
 }
 
 function profileIdle() {
-  return !executionClosing && !supervisor?.state.missions.some(m => m.status === 'active') && !botServiceManager?.isBusy() && !feishuManager?.isBusy() && !streams.size && !toolRuns.size && !screenClaims.size && !healthChecks.size && !executions.size &&
+  return !executionClosing && !magpieManager?.isBusy() && !supervisor?.state.missions.some(m => m.status === 'active') && !botServiceManager?.isBusy() && !feishuManager?.isBusy() && !streams.size && !toolRuns.size && !screenClaims.size && !healthChecks.size && !executions.size &&
     !(desktopSteering && desktopSteering.snapshot().lanes.some(lane => lane.activeStreamId || lane.pendingStreamId || lane.blocked)) &&
     !hub.chains.size && !hub.turns.size && !hub.pendingBindings.size && !cloudOnboarding?.active &&
     !board.list().some(t => ['queued', 'running'].includes(t.status) || t.remoteCancelPending || ['sending', 'unknown'].includes(t.remoteSubmission));
@@ -2419,6 +2425,28 @@ function registerIpc() {
     return pending.finally(() => inFlightWorkbenchIpc.delete(pending));
     });
   };
+  handle('magpie:install', async (_event, input) => {
+    assertExecutionOpen();
+    if (!input || Object.keys(input).some(key => key !== 'kind') || !['file', 'directory', 'bundled'].includes(input.kind)) return { ok: false, code: 'MAGPIE_INVALID', message: uiText('请选择插件安装方式。', 'Choose a plugin installation method.') };
+    let sourcePath;
+    if (input.kind === 'bundled') sourcePath = path.join(__dirname, 'vendor/dsh-x-magpie-0.7.2.tgz');
+    else {
+      const picked = await dialog.showOpenDialog(win, { title: uiText('导入 DSH 插件', 'Import DSH plugin'),
+        properties: [input.kind === 'directory' ? 'openDirectory' : 'openFile'],
+        ...(input.kind === 'file' ? { filters: [{ name: 'DSH plugin', extensions: ['tgz'] }] } : {}) });
+      if (picked.canceled || !picked.filePaths[0]) return { ...magpieConnections().status(), cancelled: true };
+      sourcePath = picked.filePaths[0];
+    }
+    try { assertExecutionOpen(); return await magpieConnections().install({ sourcePath }); }
+    catch { return { ok: false, code: 'MAGPIE_INSTALL', message: uiText('插件导入未成功，请检查发布包及依赖声明。', 'Plugin import failed. Check the release package and dependency declarations.') }; }
+  });
+  for (const operation of ['status', 'configure', 'enable', 'disable', 'sync', 'useModel']) {
+    handle('magpie:' + operation, async (_event, input) => {
+      try { assertExecutionOpen(); return await magpieConnections()[operation === 'status' ? 'refresh' : operation](input); }
+      catch (error) { return { ok: false, code: /^MAGPIE_[A-Z_]+$/.test(error.code || '') ? error.code : 'MAGPIE_FAILED',
+        message: uiText('插件操作未成功，请检查依赖状态、网关地址和密钥。', 'Plugin operation failed. Check dependencies, gateway address and key.') }; }
+    });
+  }
   for (const operation of ['status', 'configure', 'publish', 'grant', 'revoke', 'remove', 'start', 'stop']) {
     handle('bot-service:' + operation, async (_event, input) => {
       try { assertExecutionOpen(); return await botServices()[operation](input); }
@@ -4473,7 +4501,7 @@ app.on('before-quit', (event) => {
         return;
       }
     }
-    const cleanup = [hub && hub.close(), feishuManager && feishuManager.close(), supervisor && supervisor.flush(), botServiceManager && botServiceManager.close(), screens && (typeof screens.shutdown === 'function' ? screens.shutdown() : screens.closeAll()),
+    const cleanup = [hub && hub.close(), magpieManager && magpieManager.close(), feishuManager && feishuManager.close(), supervisor && supervisor.flush(), botServiceManager && botServiceManager.close(), screens && (typeof screens.shutdown === 'function' ? screens.shutdown() : screens.closeAll()),
       cloudOnboarding && cloudOnboarding.close(), agentRuntime && agentRuntime.closeAll(), agents.shutdownAgents && agents.shutdownAgents(), remoteExecution && remoteExecution.disconnect(),
       orgWorkspaceServicePromise && orgWorkspaceServicePromise.then(service => service.close(), () => undefined),
       meetingServicePromise && meetingServicePromise.then(service => service.close(), () => undefined), steeringCleanup];
