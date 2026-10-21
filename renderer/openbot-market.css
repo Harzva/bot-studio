@@ -40,3 +40,29 @@
 .ob-market ::selection{background:var(--bg-active);color:var(--text)}
 @media(max-width:680px){.ob-market{width:calc(100vw - 24px);height:calc(100vh - 24px)}.ob-market-body{grid-template-columns:180px minmax(0,1fr)}.ob-market-toolbar{flex-wrap:wrap;gap:8px}.ob-market-toolbar input{flex-basis:45%}.ob-market-detail{padding:16px}.ob-market-bot{flex-wrap:wrap;padding:4px 0}}
 @media(prefers-reduced-motion:reduce){.ob-market button{transition:none}}
+.ob-market-plan{width:min(560px,calc(100vw - 48px));margin:auto;padding:0;border:0;border-radius:12px;background:var(--bg);color:var(--text);box-shadow:0 16px 48px rgba(0,0,0,.25);font:inherit}
+.ob-market-plan::backdrop{background:rgba(0,0,0,.4)}
+.ob-market-plan header{padding:16px 20px 8px}
+.ob-market-plan header h3{margin:0;font-size:15px;font-weight:600}
+.ob-market-plan-body{padding:4px 20px 8px}
+.ob-market-plan-body p{font-size:13px;line-height:1.7;margin:8px 0}
+.ob-market-plan-actions{display:flex;gap:8px;padding:12px 20px 18px}
+.ob-market-plan-actions button{border:1px solid var(--border-soft);padding:8px 14px}
+.ob-market-plan-actions .ob-market-primary{margin:0;border-color:transparent}
+.ob-market-missions{border-top:1px solid var(--border-soft);margin-top:20px;padding-top:14px}
+.ob-market-mission{padding:10px 0;border-bottom:1px solid var(--border-soft)}
+.ob-market-mission:last-child{border-bottom:0}
+.ob-market-mission-head{display:flex;align-items:center;gap:10px;margin-bottom:6px}
+.ob-market-mission-head strong{font-size:12.5px;font-weight:500}
+.ob-market-mission-goal{font-size:13px;line-height:1.6;margin:4px 0;overflow-wrap:anywhere}
+.ob-market-mission button{border:1px solid var(--border-soft);margin-top:8px}
+.ob-market-mission .ob-market-primary{margin-top:8px}
+.ob-market-status-badge{display:inline-flex}
+p.ob-market-status-active,p.ob-market-status-complete{color:var(--ok,var(--text-2))}
+p.ob-market-status-needs_user,p.ob-market-status-paused{color:var(--danger)}
+.ob-market-addsource{display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--border-soft);margin-top:20px;padding-top:14px}
+.ob-market-addsource h4{margin-bottom:2px}
+.ob-market-addsource input{background:var(--mac-inset);border:0;border-radius:6px;color:var(--text);font:inherit;font-size:12px;padding:9px 10px;caret-color:var(--accent)}
+.ob-market-addsource input::placeholder{color:var(--text-3)}
+.ob-market-addsource button{border:1px solid var(--border-soft);align-self:flex-start}
+@media(prefers-reduced-motion:reduce){.ob-market-plan button{transition:none}}

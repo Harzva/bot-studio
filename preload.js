@@ -155,6 +155,22 @@ contextBridge.exposeInMainWorld('grokbot', {
   // Meta Profile 配置迁移（不带聊天、文件、学习记忆或专用凭据）。
   exportMetaProfile: () => ipcRenderer.invoke('meta-profile:export'),
   importMetaProfile: (req) => ipcRenderer.invoke('meta-profile:import', req),
+  // 市场：来源管理与 Bot 模板安装。
+  marketSources: () => ipcRenderer.invoke('market-source:sources'),
+  marketAddSource: (req) => ipcRenderer.invoke('market-source:addSource', req),
+  marketRemoveSource: (req) => ipcRenderer.invoke('market-source:removeSource', req),
+  marketSetSourceEnabled: (req) => ipcRenderer.invoke('market-source:setSourceEnabled', req),
+  marketRefreshSource: (req) => ipcRenderer.invoke('market-source:refreshSource', req),
+  marketTemplates: () => ipcRenderer.invoke('market-source:templates'),
+  marketTemplateDetail: (req) => ipcRenderer.invoke('market-source:templateDetail', req),
+  marketPlanTemplate: (req) => ipcRenderer.invoke('market-source:planTemplate', req),
+  marketInstallTemplate: (req) => ipcRenderer.invoke('market-source:installTemplate', req),
+  marketInstallStatus: () => ipcRenderer.invoke('market-source:installStatus'),
+  marketUninstallTemplate: (req) => ipcRenderer.invoke('market-source:uninstallTemplate', req),
+  // 监督任务：界面只读视图与用户主动停止。
+  supervisionList: () => ipcRenderer.invoke('supervision:list'),
+  onSupervisionUpdate: (cb) => subscribe('supervision:update', cb),
+  supervisionStop: (req) => ipcRenderer.invoke('supervision:stop', req),
   // 旧 Fleet 接口供现有集成继续使用。
   exportFleet: (opts) => ipcRenderer.invoke('fleet:export', opts),
   importFleet: (req) => ipcRenderer.invoke('fleet:import', req),

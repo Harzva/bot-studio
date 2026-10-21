@@ -118,6 +118,7 @@
     "test:bot-creation-ui": "node test/bot-creation.e2e.js",
     "test:executor-logos": "node --test test/executor-logos.test.js",
     "test:supervision": "node --test test/supervisor.test.js",
+    "test:market-native": "node test/market-native.e2e.js",
     "test:supervision-native": "node test/supervisor-native.e2e.js"
   },
   "devDependencies": {

@@ -284,7 +284,7 @@ class MarketSourceService {
     // existingReceipt 可能来自更早的一次解析（对象身份不同），按键替换而不是按引用过滤。
     receiptState.installs = receiptState.installs.filter(r => r.entryId !== entryId || (version && r.version !== version));
     const receipt = { sourceId: plan.source.id, sourceUrl: plan.source.url, entryId, version: plan.version, integrity: plan.integrity,
-      installedAt: this.now(), permissionsWithheld: true, bots: rows };
+      installedAt: this.now(), permissionsWithheld: true, requirements: plan.requirements || [], bots: rows };
     receiptState.installs.push({ ...receipt, botId: rows[0].botId, botName: rows[0].botName });
     this.saveReceipts(receiptState, { action: 'install-template', entryId, version: plan.version, sourceId: plan.source.id, botId: rows[0].botId });
     return { ok: true, ...receipt, botId: rows[0].botId, botName: rows[0].botName, guidance: plan.guidance, requirements: plan.requirements, warnings: plan.warnings };

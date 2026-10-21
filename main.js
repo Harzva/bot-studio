@@ -29,6 +29,7 @@ const { hasWorkspaceBinding, protectWorkspaceBindings, assertWorkspaceDispatch, 
 const tasksLib = require('./src/tasks');
 const botExchange = require('./src/bot-exchange');
 const { createSupervisorHost } = require('./src/supervisor-host');
+const { MarketSourceService } = require('./src/market-source');
 const { taskInstanceDirectory } = require('./src/task-instance');
 const llm = require('./src/llm');
 const { AgentRuntime } = require('./src/agent-runtime');
@@ -113,6 +114,7 @@ let meetingScheduleTimer = null;
 let meetingScheduleTickPending = false;
 let board = null;
 let supervisor = null;
+let marketSources = null;
 let remoteExecution = null;
 let cloudOnboarding = null;
 let agentRuntime = null;
@@ -2064,6 +2066,17 @@ function applyImportedState(next) {
   return { ok: true };
 }
 
+// 监督任务的界面视图：补齐 Bot 名称，不暴露派单 prompt 原文。
+function supervisionView() {
+  if (!supervisor) return [];
+  return supervisor.view().map(m => {
+    const sup = currentState.bots.find(b => b.id === m.supervisorBotId);
+    const worker = currentState.bots.find(b => b.id === m.workerBotId);
+    return { ...m, supervisorBotName: sup ? sup.name : m.supervisorBotId, workerBotName: worker ? worker.name : m.workerBotId,
+      workerMissing: !worker, workerAgent: worker && worker.agent ? worker.agent.id || null : null };
+  });
+}
+
 function stampName() {
   const d = new Date();
   const p = (n) => String(n).padStart(2, '0');
@@ -2801,6 +2814,39 @@ function registerIpc() {
     const applied = applyImportedState(result.state);
     if (!applied.ok) return applied;
     return { ok: true, report: result.report, state: result.state };
+  });
+
+  /* ---------- 市场：来源管理与模板安装（Bot 模板走 openbot.market.registry/1 协议） ---------- */
+  const marketSourceHandlers = {
+    sources: () => marketSources.status(),
+    addSource: r => marketSources.addAndVerify({ url: String(r && r.url || ''), label: r && r.label }),
+    removeSource: r => marketSources.remove(String(r && r.id || '')),
+    setSourceEnabled: r => marketSources.setEnabled(String(r && r.id || ''), (r && r.enabled) === true),
+    refreshSource: r => marketSources.refresh(String(r && r.id || '')),
+    templates: () => marketSources.catalog(),
+    templateDetail: r => marketSources.entryManifest({ entryId: String(r && r.entryId || ''), version: r && r.version || undefined }),
+    planTemplate: r => marketSources.planTemplate({ entryId: String(r && r.entryId || ''), version: r && r.version || undefined }),
+    installTemplate: r => marketSources.installTemplate({ entryId: String(r && r.entryId || ''), version: r && r.version || undefined }),
+    installStatus: () => marketSources.installStatus(),
+    uninstallTemplate: r => marketSources.uninstall({ entryId: String(r && r.entryId || '') })
+  };
+  for (const [method, fn] of Object.entries(marketSourceHandlers)) {
+    handle('market-source:' + method, async (_event, request) => {
+      try { assertExecutionOpen(); return { ok: true, data: await fn(request) }; }
+      catch (error) { return { ok: false, code: error.code || 'MARKET_SOURCE_ERROR', message: error.message }; }
+    });
+  }
+
+  /* ---------- 监督任务：界面只读视图与用户主动停止 ---------- */
+  handle('supervision:list', () => {
+    try { return { ok: true, data: supervisionView() }; }
+    catch (error) { return { ok: false, code: error.code || 'SUPERVISION_ERROR', message: error.message }; }
+  });
+  handle('supervision:stop', (_e, req) => {
+    try {
+      assertExecutionOpen();
+      return { ok: true, data: supervisor?.stopAsUser(req && req.missionId) || null };
+    } catch (error) { return { ok: false, code: error.code || 'SUPERVISION_ERROR', message: error.message }; }
   });
 
   /* ---------- 共享仓库：本机目录 / 节点目录 ---------- */
@@ -3544,6 +3590,19 @@ app.whenReady().then(async () => {
   agentPluginManager = await openAgentPluginManager({ home: path.join(app.getPath('userData'), 'agent-plugins'),
     profileRoots: [path.join(app.getPath('userData'), 'dsh'), path.join(app.getPath('userData'), 'org-workspaces', 'executors')] });
   dshHost = createDshHost({ rootDir: path.join(app.getPath('userData'), 'dsh'), getPluginCatalog: () => agentPluginManager.getCatalog() });
+  marketSources = new MarketSourceService({ dir: app.getPath('userData'),
+    engineRoot: path.join(__dirname, 'vendor', 'awesome-bot-engine'),
+    getBots: () => currentState.bots, appVersion: app.getVersion(),
+    // 与 fleet:import 相同的受控导入路径：不绕过确认语义，导入回报用于真实 ID 对账。
+    importBundle: bundle => {
+      const result = fleetLib.importBundle(bundle, currentState, { strategy: 'merge' });
+      if (!result.ok) return { ok: false, message: result.message };
+      const applied = applyImportedState(result.state);
+      if (!applied.ok) return applied;
+      // 渲染层持有自己的状态快照；导入后必须推送，否则它的下一次保存会覆盖新 BOT。
+      sendWorkbench('state:changed', currentState);
+      return { ok: true, report: result.report };
+    } });
   config = settingsCommitContext.protect(new Config(app.getPath('userData')), ['set', 'setNode', 'upsertProfile', 'selectProfile']);
   nativeTheme.on('updated', () => {
     if (win && !win.isDestroyed()) win.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#181818' : '#ffffff');
@@ -3889,6 +3948,7 @@ app.on('before-quit', (event) => {
   stopMeetingScheduleTimer();
   if (desktopCompanion) desktopCompanion.dispose();
   supervisor?.close();
+  marketSources?.close();
   if (board) board.close();
   if (hub) hub.stopAll();
   // Managed desktop turns first persist cancellation in close(); other entry

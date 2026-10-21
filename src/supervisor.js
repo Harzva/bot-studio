@@ -82,6 +82,23 @@ class Supervisor {
     const list = this.state.missions.filter(m => m.supervisorBotId === owner && (!id || m.id === id));
     return copy(list);
   }
+  /** 界面只读视图：目标/状态/轮数/最近决策，不暴露派单 prompt 原文。 */
+  view() {
+    return this.state.missions.map(m => ({
+      id: m.id, objective: m.objective, status: m.status, reason: m.reason || '',
+      round: m.round, maxRounds: m.maxRounds, supervisorBotId: m.supervisorBotId, workerBotId: m.workerBotId,
+      criteria: m.criteria, checks: m.checks, checksResult: m.checksResult || null,
+      createdAt: m.createdAt, updatedAt: m.updatedAt || m.createdAt,
+      pendingKind: m.pending ? m.pending.kind : null,
+      history: (m.history || []).slice(-3).map(h => ({ round: h.round, action: h.action, reason: String(h.reason || '').slice(0, 400) }))
+    }));
+  }
+  /** 用户在界面上主动停止：按任务找到监督者并走同一条持久停止路径。 */
+  stopAsUser(id) {
+    const m = this.get(String(id || ''));
+    if (!m) fail('找不到这个监督任务');
+    return this.stop(m.supervisorBotId, m.id, '用户在界面停止');
+  }
   stop(owner, id, reason = '用户主动停止') {
     const m = this.get(id);
     if (!m || m.supervisorBotId !== owner) fail('找不到当前监督者的任务');
