@@ -1,0 +1,162 @@
+{
+  "schema": 1,
+  "status": "installed-and-opened",
+  "completedAt": "2026-10-21T13:52:58.022063+00:00",
+  "version": "0.10.26",
+  "canonicalApp": "/Users/mac/Applications/OpenBot.app",
+  "sourceTree": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-bot-service-install",
+  "mergeCommit": "b3459ecb5c466eb99ba293e3d5f853dd21fa1596",
+  "freezeCommit": "0ecf9c11ff8e5ad2222ce71de2a4297163356d0c",
+  "sourceSha256": "3c0ad441b7ab74a1f5717e80f0d6609b380db8739d85788194703c868e9f1dc9",
+  "asarSha256": "e1fd6dffd097a6f47d5331829d27084dbc564c74fcf3e07a71560a884ac0a02f",
+  "uiBaseline": {
+    "ok": true,
+    "schema": 1,
+    "id": "openbot-native-ui-20261021-bot-service-team",
+    "uiSourceCommit": "b3459ecb5c466eb99ba293e3d5f853dd21fa1596",
+    "kernelSourceCommit": "4aca08af42442becc86c10e74e07680ca7d08ab9",
+    "installedSourceSha256": "27af15aeba586f3b11a80fdf5c281c65ddf0bdb046ad35bf5c5e1dce067e15e4",
+    "protectedFiles": 125,
+    "inlineStyleBlocks": 1,
+    "protectedSha256": "d8139c3b40c99b0ab7e14834ef423c748e831f5a0707b8f9cf735e3fbf601c5d"
+  },
+  "previous": {
+    "version": "0.10.17",
+    "sourceSha256": "cd2203f01f03dd7416408bc7e7b1367a8ca494c652c3c05100804d075bddb734",
+    "asarSha256": "245b8f54df0b71550d814a283d3a1ba99ececd244b0d6f89095fd60fbfc48543"
+  },
+  "backupDirectory": "/Users/mac/Library/Application Support/OpenBot Backups/20261021134442554-bot-service-b4a2439e",
+  "previousBackup": "/Users/mac/Library/Application Support/OpenBot Backups/20261021134442554-bot-service-b4a2439e/OpenBot-0.10.17.backup-bundle",
+  "rollbackBundle": "/Users/mac/Library/Application Support/OpenBot Backups/20261021134442554-bot-service-b4a2439e/OpenBot-original.rollback-bundle",
+  "staticInstallation": {
+    "allDataByteAndModeUnchanged": true,
+    "allBundlesVerified": true,
+    "oldAppWasAlreadyStopped": true,
+    "forcedTermination": false
+  },
+  "ordinaryLaunch": {
+    "ok": true,
+    "checkedAt": "2026-10-21T13:50:59.578Z",
+    "app": "/Users/mac/Applications/OpenBot.app",
+    "version": "0.10.26",
+    "sourceSha256": "3c0ad441b7ab74a1f5717e80f0d6609b380db8739d85788194703c868e9f1dc9",
+    "asarSha256": "e1fd6dffd097a6f47d5331829d27084dbc564c74fcf3e07a71560a884ac0a02f",
+    "ordinaryMain": {
+      "pid": 49758,
+      "parentPid": 1,
+      "command": "/Users/mac/Applications/OpenBot.app/Contents/MacOS/OpenBot",
+      "noDebugOrUserDataArguments": true
+    },
+    "helpers": 3,
+    "actualDataHome": "/Users/mac/Library/Application Support/openbot",
+    "userDataConfirmedFromHelperArguments": true,
+    "originalBotCount": 5,
+    "originalMessageCount": 8,
+    "allOriginalBotFieldsRetained": true,
+    "allOriginalMessagesRetained": true,
+    "allOriginalPreferencesRetainedExceptNavigationView": true,
+    "navigationView": {
+      "before": "space",
+      "after": "space",
+      "reason": "Ordinary UI navigation to Settings > Application Connections > BOT API/MCP"
+    },
+    "configAndCredentialDocumentsByteEqual": [
+      "config.json"
+    ],
+    "savedAt": {
+      "before": 1792568199053,
+      "after": 1792590570987,
+      "monotonic": true
+    },
+    "legacyHomeUnchanged": true,
+    "taskCount": 0,
+    "activeTasks": 0,
+    "privateFileDelta": {
+      "complete": true,
+      "changed": 11,
+      "added": 5,
+      "removed": 1,
+      "report": "ordinary-private-file-delta.json"
+    },
+    "backupDirectory": "/Users/mac/Library/Application Support/OpenBot Backups/20261021134442554-bot-service-b4a2439e",
+    "defaultProfileLaunched": true,
+    "realModelTaskDispatchedByThisTask": false
+  },
+  "ui": {
+    "entry": "设置 → 应用连接 → BOT API 与 MCP 服务",
+    "openedThrough": "CUA native accessibility controls on canonical app",
+    "screenshot": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-bot-service-install/ordinary-api-settings.png",
+    "ax": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-bot-service-install/ordinary-api-settings-ax.txt",
+    "installedVisualAccepted": true,
+    "packageVisualAccepted": true,
+    "reviewer": "cxluna / gpt-6-luna / max",
+    "state": "Stopped, port4818, no BOT published; no service or credential was created by this task.",
+    "notes": "API/MCP card fully visible/readable, no blocking overlap; following connection cards scroll below. Bottom screenshot strip remains pixel-only framing uncertainty."
+  },
+  "checks": {
+    "source": {
+      "npm": {
+        "exitCode": 0,
+        "corePassed": 986,
+        "coreTotal": 986,
+        "additionalGroups": "all passed; browser one existing skip",
+        "log": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-bot-service-install/source/npm-test.log"
+      },
+      "focusedManagerTeamGuard": {
+        "passed": 82,
+        "total": 82
+      },
+      "adaptersCreation": {
+        "passed": 68,
+        "total": 68
+      },
+      "finalGuard": {
+        "passed": 56,
+        "total": 56
+      },
+      "finalSourceAPI": {
+        "exitCode": 0,
+        "checks": 17,
+        "output": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-bot-service-install/source-final/api"
+      },
+      "finalSourceTeam": {
+        "exitCode": 0,
+        "checks": 16,
+        "output": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-bot-service-install/source-final/team"
+      }
+    },
+    "packagedApi": 17,
+    "packagedTeam": 16,
+    "temporaryProfilesRemoved": true,
+    "releaseCheckPassed": true,
+    "signature": "ad-hoc; not notarized",
+    "productionDependencies": 673,
+    "liveProviderDispatched": false,
+    "parallelChanges": {
+      "tree": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-harness-adapters",
+      "head": "2b04250a753da084f9f0a7b26a597e338a3b9d93",
+      "workingTreePatchMatchesStart": false,
+      "stagedPatchMatchesStart": false,
+      "modifiedByThisTask": false,
+      "note": "All integration was confined to a new worktree; independent work may continue in the shared tree."
+    }
+  },
+  "delivery": {
+    "dmg": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-bot-service-install/dist/OpenBot-0.10.26-arm64.dmg",
+    "dmgSha256": "613165f91b16aaeea2d5829b595b09e558d1a0854fe91638986e80dd83b4f8cd",
+    "testCandidateRegistrationRemoved": true
+  },
+  "scope": {
+    "installedTeamModePreserved": true,
+    "existingBotCount": 5,
+    "existingMessageCount": 8,
+    "cloudChanged": false,
+    "publishedToGithub": false,
+    "parallelUnreleasedFeaturesNotInstalled": true
+  },
+  "evidenceDirectory": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-bot-service-install",
+  "knownToolingNotes": [
+    "Prior temporary-build cleanup first stopped on lsregister status1 for already-unregistered App; absence was verified from registry dump before removing only two task-owned old tempbuilds. Persistent old DMG/source/evidence retained.",
+    "First click into ApplicationConnections was rejected because UI surface changed; refreshed AX state and clicked current entry successfully. No settings values changed."
+  ]
+}
