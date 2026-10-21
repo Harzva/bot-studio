@@ -18,7 +18,9 @@ const APPROVED = Object.freeze({
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
 const FILES = Object.freeze([
+  'renderer/openbot-bot-service.js', 'renderer/openbot-bot-service.css',
   'src/board-layout.js', 'src/bot-scope.js',
+  'src/chat-handoffs.js', 'renderer/openbot-chat-handoffs.js', 'renderer/openbot-chat-handoffs.css',
   'renderer/openbot-browser.js', 'renderer/openbot-browser.css',
   'renderer/openbot-desktop.js', 'renderer/openbot-desktop.css',
   'renderer/openbot-agent-workspace.js', 'renderer/openbot-agent-workspace.css',
@@ -97,7 +99,9 @@ const FILES = Object.freeze([
   'renderer/assets/agent-logos/manifest.json',
   'renderer/assets/agent-logos/opencode.svg',
   'renderer/assets/agent-logos/pi.svg',
-  'renderer/assets/agent-logos/qwen.svg'
+  'renderer/assets/agent-logos/qwen.svg',
+  'renderer/openbot-executor-picker.css',
+  'renderer/openbot-executor-picker.js'
 ]);
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const plain = value => value && typeof value === 'object' && !Array.isArray(value);

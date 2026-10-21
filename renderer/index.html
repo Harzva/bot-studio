@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="openbot-meetings.css">
 <link rel="stylesheet" href="openbot-org-chart.css">
 <link rel="stylesheet" href="openbot-bot-dashboard.css">
+<link rel="stylesheet" href="openbot-chat-handoffs.css">
 <style>
 :root{
   --bg:#0e1014; --bg-side:#14171c; --bg-panel:#181c22; --bg-hover:#1f242c; --bg-active:#232a34;
@@ -798,6 +799,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
 <link rel="stylesheet" href="openbot-quiet-ui.css">
 <link rel="stylesheet" href="openbot-interactions.css">
 <link rel="stylesheet" href="openbot-settings.css">
+<link rel="stylesheet" href="openbot-bot-service.css">
 <link rel="stylesheet" href="openbot-board.css">
 <link rel="stylesheet" href="openbot-cloud.css">
 <link rel="stylesheet" href="openbot-browser.css">
@@ -806,6 +808,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
 <link rel="stylesheet" href="openbot-dark-theme.css">
 <link rel="stylesheet" href="openbot-avatar-theme.css">
 <link rel="stylesheet" href="openbot-unified-workspace.css">
+<link rel="stylesheet" href="openbot-executor-picker.css">
 <script src="openbot-theme.js" defer></script>
 </head>
 <body>
@@ -912,7 +915,16 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
     <h3 id="new-bot-title" data-i18n-zh="新建机器人" data-i18n-en="New Bot">新建机器人</h3>
     <div class="m-sub" id="new-bot-sub" data-i18n-zh="起个名字，告诉它要做什么。其他设置可以稍后调整。" data-i18n-en="Give it a name and a purpose. You can adjust other settings later.">起个名字，告诉它要做什么。其他设置可以稍后调整。</div>
     <div class="cfg-row"><label class="f" for="m-name" data-i18n-zh="名称" data-i18n-en="Name">名称</label><input class="t" id="m-name" placeholder="例如：工作助手" maxlength="20" data-i18n-placeholder-zh="例如：工作助手" data-i18n-placeholder-en="e.g. Work assistant"></div>
-    <div class="cfg-row"><label class="f" for="m-executor" data-i18n-zh="执行器" data-i18n-en="Executor">执行器</label><select class="t" id="m-executor" aria-describedby="m-executor-note" disabled></select><div class="cfg-note" id="m-executor-note" role="status" aria-live="polite" data-i18n-zh="正在读取可用执行器…" data-i18n-en="Loading available executors…">正在读取可用执行器…</div><button class="btn hidden" id="m-executor-retry" type="button" data-i18n-zh="重试" data-i18n-en="Retry">重试</button></div>
+    <div class="cfg-row"><label class="f" id="m-executor-label" for="m-executor-trigger" data-i18n-zh="执行器" data-i18n-en="Executor">执行器</label><select class="executor-native-bridge hidden" id="m-executor" aria-hidden="true" tabindex="-1" disabled></select><div class="executor-picker" id="m-executor-picker">
+      <button class="executor-trigger" id="m-executor-trigger" type="button" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-controls="m-executor-options" aria-describedby="m-executor-note" aria-label="执行器" data-i18n-aria-label-zh="执行器" data-i18n-aria-label-en="Executor" disabled>
+        <span class="executor-current-logo" id="m-executor-current-logo" aria-hidden="true"></span><span class="executor-current-name" id="m-executor-current-name" data-i18n-zh="正在读取…" data-i18n-en="Loading…">正在读取…</span><span class="executor-chevron" aria-hidden="true"></span>
+      </button>
+      <div class="executor-popover hidden" id="m-executor-popover">
+        <input class="executor-search" id="m-executor-search" type="search" role="searchbox" autocomplete="off" spellcheck="false" aria-controls="m-executor-options" placeholder="搜索执行器" aria-label="搜索执行器" data-i18n-placeholder-zh="搜索执行器" data-i18n-placeholder-en="Search executors" data-i18n-aria-label-zh="搜索执行器" data-i18n-aria-label-en="Search executors">
+        <div class="executor-options" id="m-executor-options" role="listbox" aria-labelledby="m-executor-label"></div>
+        <div class="executor-empty hidden" id="m-executor-empty" role="status" data-i18n-zh="没有匹配的执行器" data-i18n-en="No matching executors">没有匹配的执行器</div>
+      </div>
+    </div><div class="cfg-note" id="m-executor-note" role="status" aria-live="polite" data-i18n-zh="正在读取可用执行器…" data-i18n-en="Loading available executors…">正在读取可用执行器…</div><button class="btn hidden" id="m-executor-retry" type="button" data-i18n-zh="重试" data-i18n-en="Retry">重试</button></div>
     <div class="cfg-row" id="m-model-row"><label class="f" for="m-model" data-i18n-zh="模型" data-i18n-en="Model">模型</label><select class="t" id="m-model"></select><input class="t model-custom hidden" id="m-model-custom" placeholder="例如：gpt-4.1-mini" maxlength="120" data-i18n-placeholder-zh="例如：gpt-4.1-mini" data-i18n-placeholder-en="e.g. gpt-4.1-mini"></div>
     <div class="cfg-row"><label class="f" for="m-persona"><span data-i18n-zh="职责与说话方式" data-i18n-en="Role and communication style">职责与说话方式</span> <span class="optional-label" data-i18n-zh="可稍后填写" data-i18n-en="Optional for now">可稍后填写</span></label><textarea class="t" id="m-persona" placeholder="它擅长什么，怎样帮助你，有什么边界" data-i18n-placeholder-zh="它擅长什么，怎样帮助你，有什么边界" data-i18n-placeholder-en="What it does well, how it helps, and its boundaries"></textarea></div>
     <details class="dialog-disclosure" id="m-appearance">
@@ -1018,6 +1030,84 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
       <p class="apps-intro" data-i18n-zh="连接常用应用，把任务与资料交给主 Bot。" data-i18n-en="Connect your apps to share tasks and information with the Main Bot.">连接常用应用，把任务与资料交给主 Bot。</p>
       <p class="apps-target"><span data-i18n-zh="桌面主 Bot" data-i18n-en="Desktop Main Bot">桌面主 Bot</span> <strong id="apps-primary-name"></strong></p>
       <p class="apps-empty" id="apps-empty" hidden data-i18n-zh="先创建并设置主 Bot，再连接应用。" data-i18n-en="Create and select a Main Bot before connecting apps.">先创建并设置主 Bot，再连接应用。</p>
+      <section class="bot-service" id="bot-service-settings" aria-labelledby="bot-service-title" data-setting="BOT 服务发布" data-setting-control="bot-service-refresh" data-setting-keywords="BOT API MCP 本机服务 发布 调用者 token 凭据 配额 端口 连接 bot api local service publish caller token credential quota port">
+        <header class="bot-service-heading">
+          <div>
+            <h3 id="bot-service-title" data-i18n-zh="BOT API 与 MCP 服务" data-i18n-en="BOT API and MCP service">BOT API 与 MCP 服务</h3>
+            <p data-i18n-zh="仅在 OpenBot 打开并启动本机服务后可用。服务监听 127.0.0.1；远程使用请部署独立服务，并把凭据留在自己的后端。" data-i18n-en="Available only while OpenBot is open and its local service is running. The service listens on 127.0.0.1. For remote access, deploy a separate service and keep credentials on your own backend.">仅在 OpenBot 打开并启动本机服务后可用。服务监听 127.0.0.1；远程使用请部署独立服务，并把凭据留在自己的后端。</p>
+          </div>
+          <div class="bot-service-heading-actions">
+            <span class="bot-service-state" id="bot-service-state" role="status" data-state="idle" data-i18n-zh="尚未读取" data-i18n-en="Not checked">尚未读取</span>
+            <button type="button" class="btn" id="bot-service-refresh" data-bot-service-action data-action="refresh" data-i18n-aria-label-zh="刷新 BOT 服务状态" data-i18n-aria-label-en="Refresh BOT service status" aria-label="刷新 BOT 服务状态" data-i18n-zh="刷新" data-i18n-en="Refresh">刷新</button>
+          </div>
+        </header>
+        <p class="bot-service-message" id="bot-service-message" role="status" aria-live="polite" data-state="idle" data-i18n-zh="打开此页时读取服务状态；此页面不会自动启动服务或调用模型。" data-i18n-en="Service status is read when this page opens. This page never starts the service or calls a model automatically.">打开此页时读取服务状态；此页面不会自动启动服务或调用模型。</p>
+
+        <section class="bot-service-server" aria-labelledby="bot-service-server-heading">
+          <h4 id="bot-service-server-heading" data-i18n-zh="本机服务" data-i18n-en="Local service">本机服务</h4>
+          <div class="bot-service-server-controls">
+            <label class="bot-service-port" for="bot-service-port">
+              <span data-i18n-zh="端口" data-i18n-en="Port">端口</span>
+              <input id="bot-service-port" type="number" inputmode="numeric" min="1024" max="65535" step="1" value="4818" aria-describedby="bot-service-port-note">
+            </label>
+            <button type="button" class="btn" id="bot-service-configure" data-bot-service-action data-action="configure" data-i18n-zh="保存端口" data-i18n-en="Save port">保存端口</button>
+            <span class="bot-service-port-note" id="bot-service-port-note" data-i18n-zh="仅服务停止时可修改。" data-i18n-en="Can be changed only while the service is stopped.">仅服务停止时可修改。</span>
+            <div class="bot-service-run-actions">
+              <button type="button" class="btn primary" id="bot-service-start" data-bot-service-action data-action="start" data-i18n-zh="启动服务" data-i18n-en="Start service">启动服务</button>
+              <button type="button" class="btn" id="bot-service-stop" data-bot-service-action data-action="stop" hidden data-i18n-zh="停止服务" data-i18n-en="Stop service">停止服务</button>
+            </div>
+          </div>
+          <div class="bot-service-base-row">
+            <span data-i18n-zh="服务地址" data-i18n-en="Service address">服务地址</span>
+            <code id="bot-service-base-url"></code>
+            <button type="button" class="btn" id="bot-service-copy-base" data-bot-service-action data-action="copy-base" disabled data-i18n-zh="复制" data-i18n-en="Copy">复制</button>
+          </div>
+          <dl class="bot-service-metrics" aria-label="服务计数" data-i18n-aria-label-zh="服务计数" data-i18n-aria-label-en="Service metrics">
+            <div><dt data-i18n-zh="请求" data-i18n-en="Requests">请求</dt><dd id="bot-service-requests">—</dd></div>
+            <div><dt data-i18n-zh="失败" data-i18n-en="Failures">失败</dt><dd id="bot-service-failures">—</dd></div>
+            <div><dt data-i18n-zh="处理中请求" data-i18n-en="Active requests">处理中请求</dt><dd id="bot-service-in-flight">—</dd></div>
+            <div><dt data-i18n-zh="最近访问" data-i18n-en="Last access">最近访问</dt><dd id="bot-service-last-access">—</dd></div>
+          </dl>
+        </section>
+
+        <section class="bot-service-publish" aria-labelledby="bot-service-publish-heading">
+          <h4 id="bot-service-publish-heading" data-i18n-zh="发布 BOT" data-i18n-en="Publish a BOT">发布 BOT</h4>
+          <form id="bot-service-publish-form" class="bot-service-publish-form" data-action="publish">
+            <label for="bot-service-bot-select" data-i18n-zh="选择可发布的 BOT" data-i18n-en="Select a BOT to publish">选择可发布的 BOT</label>
+            <div class="bot-service-publish-controls">
+              <select id="bot-service-bot-select" aria-describedby="bot-service-bot-note">
+                <option value="" data-i18n-zh="选择 BOT…" data-i18n-en="Select a BOT…">选择 BOT…</option>
+              </select>
+              <button type="submit" class="btn" id="bot-service-publish-button" data-bot-service-action data-action="publish" disabled data-i18n-zh="发布 BOT" data-i18n-en="Publish BOT">发布 BOT</button>
+            </div>
+            <p class="bot-service-field-note" id="bot-service-bot-note" data-i18n-zh="CLI/ACP、远程 BOT 和未配置模型的 BOT 不可发布。每个 BOT 只创建一条固定发布。" data-i18n-en="CLI/ACP Bots, remote Bots, and Bots without a configured model are unavailable. Each BOT has one fixed publication.">CLI/ACP、远程 BOT 和未配置模型的 BOT 不可发布。每个 BOT 只创建一条固定发布。</p>
+          </form>
+        </section>
+
+        <section class="bot-service-publications-section" aria-labelledby="bot-service-publications-heading">
+          <h4 id="bot-service-publications-heading" data-i18n-zh="已发布 BOT" data-i18n-en="Published Bots">已发布 BOT</h4>
+          <p class="bot-service-empty" id="bot-service-publications-empty" data-i18n-zh="尚未发布 BOT。" data-i18n-en="No Bots have been published.">尚未发布 BOT。</p>
+          <div class="bot-service-publications" id="bot-service-publications"></div>
+        </section>
+
+        <details class="bot-service-guide">
+          <summary data-i18n-zh="API / MCP 调用说明" data-i18n-en="API / MCP usage">API / MCP 调用说明</summary>
+          <div class="bot-service-guide-body">
+            <p data-i18n-zh="API 客户端向发布页显示的 API 地址发送请求，并将调用者令牌放在 Authorization: Bearer 请求头中。MCP 客户端使用对应的 MCP 地址；具体客户端配置以客户端说明为准。" data-i18n-en="Send API requests to the API address shown for a publication and put the caller token in an Authorization: Bearer header. Point MCP clients to the matching MCP address; follow the client’s configuration instructions.">API 客户端向发布页显示的 API 地址发送请求，并将调用者令牌放在 Authorization: Bearer 请求头中。MCP 客户端使用对应的 MCP 地址；具体客户端配置以客户端说明为准。</p>
+            <p data-i18n-zh="不要把令牌放进 URL、本地存储或前端代码。小程序等远程客户端应通过自己的后端保存凭据并转发请求；本机地址不能作为公网地址使用。此入口不外发私人记忆或文件，也不开放 BOT 工具。" data-i18n-en="Never put tokens in URLs, local storage, or frontend code. Remote clients such as mini programs should store credentials on their own backend and forward requests there; a local address is not a public endpoint. This service does not expose private memories, files, or BOT tools.">不要把令牌放进 URL、本地存储或前端代码。小程序等远程客户端应通过自己的后端保存凭据并转发请求；本机地址不能作为公网地址使用。此入口不外发私人记忆或文件，也不开放 BOT 工具。</p>
+          </div>
+        </details>
+        <dialog class="bot-service-token-dialog" id="bot-service-token-dialog" aria-labelledby="bot-service-token-title" aria-describedby="bot-service-token-note">
+          <h3 id="bot-service-token-title" data-i18n-zh="调用者令牌" data-i18n-en="Caller token">调用者令牌</h3>
+          <p id="bot-service-token-note" data-i18n-zh="令牌只在这里显示一次。复制并安全保存；关闭后会清除。" data-i18n-en="The token is shown once. Copy it and store it securely; it will be cleared when this dialog closes.">令牌只在这里显示一次。复制并安全保存；关闭后会清除。</p>
+          <label for="bot-service-token-value"><span data-i18n-zh="令牌" data-i18n-en="Token">令牌</span><input id="bot-service-token-value" type="text" readonly autocomplete="off" spellcheck="false"></label>
+          <p class="bot-service-token-status" id="bot-service-token-status" role="status" aria-live="polite"></p>
+          <div class="bot-service-token-actions">
+            <button type="button" class="btn" id="bot-service-token-copy" data-bot-service-action data-action="copy-token" data-i18n-zh="复制令牌" data-i18n-en="Copy token">复制令牌</button>
+            <button type="button" class="btn primary" id="bot-service-token-close" data-bot-service-action data-action="close-token" data-i18n-zh="关闭并清除" data-i18n-en="Close and clear">关闭并清除</button>
+          </div>
+        </dialog>
+      </section>
       <div class="apps-grid">
         <article class="apps-card" data-app="telegram" data-setting="Telegram" data-setting-control="apps-telegram" data-setting-keywords="apps application 应用 连接 消息 主Bot telegram">
           <header><span class="app-connection-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="m3 10 18-7-5 18-5-7-8-4Zm8 4L21 3"/></svg></span><div><h3>Telegram</h3><span class="apps-status" id="apps-telegram-status" role="status" data-i18n-zh="未连接" data-i18n-en="Not connected">未连接</span></div></header>
@@ -1261,6 +1351,7 @@ node integrations/channels/feishu.mjs run</code></pre>
 <script src="../src/bot-directory-context.js"></script>
 <script src="../src/context.js"></script>
 <script src="openbot-app-catalog.js"></script>
+<script src="openbot-bot-service.js"></script>
 <script src="../src/delegation-graph.js"></script>
 <script src="../src/board-layout.js"></script>
 <script src="openbot-produce-characters.js"></script>
@@ -1275,6 +1366,8 @@ node integrations/channels/feishu.mjs run</code></pre>
 <script src="openbot-presence.js"></script>
 <script src="openbot-brain.js"></script>
 <script src="openbot-interactions.js"></script>
+<script src="../src/chat-handoffs.js"></script>
+<script src="openbot-chat-handoffs.js"></script>
 <script src="openbot-companion.js"></script>
 <script src="openbot-brand.js"></script>
 <script src="openbot-icons.js"></script>
@@ -1295,6 +1388,7 @@ node integrations/channels/feishu.mjs run</code></pre>
 <script src="openbot-browser.js"></script>
 <script src="openbot-computer-capabilities.js"></script>
 <script src="openbot-desktop.js"></script>
+<script src="openbot-executor-picker.js"></script>
 
 <script>
 (function(){
@@ -3120,6 +3214,64 @@ function messageFileCard(b, m){
     + '<button class="mini" data-view-msg-file="'+esc(name)+("\">" + tr("查看", "View") + "</button></div>");
 }
 
+// Read-only cues are projected from the actual task cache, never message text.
+var chatExchangeRequest = 0;
+var chatExchangeSelection = null;
+function openChatExchange(peerId, taskId){
+  var bot = activeBot();
+  if (!bot || state.botMode === 'space' || !bridge || !bridge.botExchange || !window.OpenBotChatHandoffs) return;
+  var request = ++chatExchangeRequest, botId = bot.id;
+  var previous = chatExchangeSelection && chatExchangeSelection.botId === botId && chatExchangeSelection.peerId === peerId ? chatExchangeSelection.result : null;
+  chatExchangeSelection = {botId:botId,peerId:peerId,taskId:taskId,signature:chatExchangeSignature(botId,peerId),result:previous};
+  function closeExchange(){ chatExchangeRequest++; chatExchangeSelection = null; }
+  var peer = botById(peerId) || {id:peerId,name:peerId,deleted:true};
+  var options = Object.assign({sourceBot:bot,peerBot:peer,items:[]},previous || {},{loading:!previous,onClose:closeExchange,
+    onOpenTask:openChatHandoffTask,avatarMarkup:chatHandoffAvatar});
+  window.OpenBotChatHandoffs.openExchange(options);
+  bridge.botExchange({context:'personal',botId:botId,peerId:peerId,taskId:taskId}).then(function(result){
+    if (request !== chatExchangeRequest || !activeBot() || activeBot().id !== botId || state.botMode === 'space') return;
+    if (result && result.ok) chatExchangeSelection.result = result;
+    window.OpenBotChatHandoffs.openExchange(Object.assign({},options,result && result.ok ? result : {
+      error:tr("无法读取交流记录", "Couldn't load exchange history")}, {loading:false}));
+  }).catch(function(){
+    if (request === chatExchangeRequest) window.OpenBotChatHandoffs.openExchange(Object.assign({},options,{loading:false,error:tr("无法读取交流记录", "Couldn't load exchange history")}));
+  });
+}
+function chatExchangeSignature(botId,peerId){
+  return (taskCache || []).filter(function(task){return (task.botId === botId && task.delegatorBotId === peerId) || (task.botId === peerId && task.delegatorBotId === botId);})
+    .map(function(task){return [task.id,task.status,task.endedAt,task.resultPending,task.resultError].join(':');}).sort().join('|');
+}
+function chatHandoffAvatar(bot){
+  return bot && !bot.deleted && window.OpenBotAvatars
+    ? window.OpenBotAvatars.markup(bot.avatar,safeColor(bot.color),{size:'list',active:false}) : '';
+}
+function openChatHandoffTask(taskId){
+  if (!(taskCache || []).some(function(task){return task.id === taskId && taskViewBelongs(task);})) return;
+  chatExchangeRequest++; chatExchangeSelection = null;
+  if (window.OpenBotChatHandoffs && window.OpenBotChatHandoffs.closeExchange) window.OpenBotChatHandoffs.closeExchange();
+  orgTab = 'tasks'; orgTaskView = 'graph'; orgGraphSelectedTaskId = taskId; orgGraphSelection = null;
+  openOrgDrawer();
+}
+function refreshChatHandoffs(){
+  var bot = activeBot(), box = $('#messages');
+  if (!box || !window.OpenBotChatHandoffs || !window.OpenBotChatHandoffProjection) return;
+  if (chatExchangeSelection && (!bot || bot.id !== chatExchangeSelection.botId || state.botMode === 'space')){
+    chatExchangeRequest++; chatExchangeSelection = null;
+    if (window.OpenBotChatHandoffs.closeExchange) window.OpenBotChatHandoffs.closeExchange();
+  }
+  if (chatExchangeSelection && chatExchangeSelection.signature !== chatExchangeSignature(chatExchangeSelection.botId,chatExchangeSelection.peerId))
+    openChatExchange(chatExchangeSelection.peerId,chatExchangeSelection.taskId);
+  var groups = window.OpenBotChatHandoffProjection.project({context:state.botMode === 'space'?'space':'personal',
+    botId:bot && bot.id,bots:state.bots,tasks:taskCache || []});
+  window.OpenBotChatHandoffs.mount(box,{groups:groups,bots:state.bots,messages:bot && bot.messages || [],
+    avatarMarkup:chatHandoffAvatar,onOpenTask:openChatHandoffTask,onOpenBot:openOrgTaskSession,
+    onOpenExchange:openChatExchange,onCopyId:function(taskId){
+      if (!navigator.clipboard || !navigator.clipboard.writeText) return toast(tr("无法复制任务 ID", "Couldn't copy task ID"));
+      navigator.clipboard.writeText(taskId).then(function(){toast(tr("已复制任务 ID", "Task ID copied"));})
+        .catch(function(){toast(tr("无法复制任务 ID", "Couldn't copy task ID"));});
+    }});
+}
+
 function renderChat(){
   var b = activeBot();
   var box = $('#messages');
@@ -3159,16 +3311,17 @@ function renderChat(){
     }
     appendToolUi(b);
     ensurePendingUi(activePending());
+    refreshChatHandoffs();
     window.OpenBotChatLayout.afterChatRender(b);
     return;
   }
-  box.innerHTML = b.messages.map(function(m){
-    if (m.role === 'user') return '<div class="msg user">'+esc(m.text)+'</div>';
+  box.innerHTML = b.messages.map(function(m,index){
+    if (m.role === 'user') return '<div class="msg user" data-chat-index="'+index+'">'+esc(m.text)+'</div>';
     var bits = metaBits(m.model, m.usage, m.ctx);
     if (state.showToolDetails === true && m.kind === 'task') bits.unshift(tr("派单 · ", "Delegation · ") + (m.agent || tr("执行层", "Executor")));
     if (state.showToolDetails === true && m.look) bits.unshift(tr("看一眼", "Inspect") + (m.shotAt ? ' · ' + timeAgo(m.shotAt) + tr("的屏幕", "'s screen") : ''));
     var meta = bits.length ? '<span class="meta">'+esc(bits.join(' \u00b7 '))+'</span>' : '';
-    return '<div class="msg bot'+(m.look ? ' look' : '')+'">'+esc(m.text)+meta+messageFileCard(b, m)+'</div>';
+    return '<div class="msg bot'+(m.look ? ' look' : '')+'" data-chat-index="'+index+'">'+esc(m.text)+meta+messageFileCard(b, m)+'</div>';
   }).join('');
   Array.prototype.forEach.call(box.querySelectorAll('[data-view-msg-file]'), function(x){
     x.addEventListener('click', function(){
@@ -3180,6 +3333,7 @@ function renderChat(){
   });
   appendToolUi(b);
   ensurePendingUi(activePending());
+  refreshChatHandoffs();
   window.OpenBotChatLayout.afterChatRender(b);
   scrollChat();
 }
@@ -3192,6 +3346,8 @@ function appendMsg(role, text){
   var d = document.createElement('div');
   d.className = 'msg ' + role;
   d.textContent = text;
+  var bot = activeBot(), last = bot && bot.messages && bot.messages[bot.messages.length-1];
+  if ((role === 'user' || role === 'bot') && last && last.role === role && last.text === text) d.dataset.chatIndex = bot.messages.length-1;
   box.appendChild(d);
   window.OpenBotChatLayout.afterChatRender(activeBot());
   scrollChat();
@@ -5592,6 +5748,7 @@ function loadTasks(botId){
 
 function refreshTaskStrip(){
   taskCache = taskCache.filter(taskViewBelongs);
+  refreshChatHandoffs();
   syncBrainActivity();
   var interactions = botInteractionSnapshot();
   refreshBotInteractions(interactions);
@@ -7028,6 +7185,7 @@ function renderModalAvatars(){
 }
 
 var creationExecutors = [];
+var creationDefaultExecutorId = '';
 var creationModalEpoch = 0;
 var creationListEpoch = 0;
 var creationRequestId = null;
@@ -7045,7 +7203,7 @@ function isApiCreationExecutor(executor){
 }
 function isCustomCreationExecutor(executor){
   if (!executor || executor.id.indexOf('agent:') !== 0) return false;
-  return ['codex','claude','gemini','kimi','qwen','grok','agy','pi','opencode','goose','copilot','amp','aider','codebuddy','cline'].indexOf(executor.id.slice(6)) < 0;
+  return ['codex','claude','gemini','kimi','qwen','grok','agy','pi','opencode','cursor-agent','goose','copilot','amp','aider','codebuddy','cline'].indexOf(executor.id.slice(6)) < 0;
 }
 function creationExecutorById(id){
   for (var i=0;i<creationExecutors.length;i++) if (creationExecutors[i].id === id) return creationExecutors[i];
@@ -7055,12 +7213,11 @@ function creationExecutorMessage(executor){
   if (!creationCatalogReady) return tr("正在读取可用执行器…", "Loading available executors…");
   if (!executor) return tr("没有可用的执行器。", "No executor is available.");
   var parts = [];
-  var locale = window.OpenBotI18n && window.OpenBotI18n.locale;
-  if (executor.description && (locale !== 'en' || isCustomCreationExecutor(executor))) parts.push(String(executor.description));
-  if (executor.id.indexOf('agent:') === 0){
-    parts.push(tr("本机执行器使用自己的登录和模型设置。检测到已安装不代表已登录或所有功能都兼容；OpenBot 不会替你登录或安装。", "Native executors use their own sign-in and model settings. Detection does not confirm sign-in or full compatibility; OpenBot will not sign in or install them for you."));
-  } else if (isApiCreationExecutor(executor)){
+  if (executor.description && isCustomCreationExecutor(executor)) parts.push(String(executor.description));
+  if (isApiCreationExecutor(executor)){
     parts.push(tr("API 模型使用“设置 → 模型接入”中的配置。", "API models use the configuration in Settings → API connection."));
+  } else if (executor.id.indexOf('agent:') === 0){
+    if (executor.available === true) parts.push(tr("使用该智能体自己的账号与模型设置。已检测到程序，登录状态尚未验证。", "Uses this agent’s own account and model settings. Program detected; sign-in is unverified."));
   }
   if (executor.available !== true) parts.push(tr("未安装；安装后可重试。", "Not installed. Retry after installing it."));
   return parts.join(' ');
@@ -7085,12 +7242,15 @@ function updateCreationExecutorForm(){
   $('#m-persona').disabled = creationBusy;
   $('#m-executor-retry').disabled = creationBusy;
   Array.prototype.forEach.call(document.querySelectorAll('#m-colors .swatch, #m-avatars .avatar-option'), function(option){ option.disabled = creationBusy; });
+  if (window.OpenBotExecutorPicker) window.OpenBotExecutorPicker.sync();
 }
 function loadCreationExecutors(modalEpoch){
   var listEpoch = ++creationListEpoch;
+  if (window.OpenBotExecutorPicker) window.OpenBotExecutorPicker.close(false);
   creationError = '';
   $('#m-executor-retry').classList.add('hidden');
   $('#m-executor').disabled = true;
+  if (window.OpenBotExecutorPicker) window.OpenBotExecutorPicker.sync();
   $('#m-create').disabled = true;
   $('#m-executor-note').classList.remove('error');
   $('#m-executor-note').textContent = tr("正在读取可用执行器…", "Loading available executors…");
@@ -7119,12 +7279,15 @@ function loadCreationExecutors(modalEpoch){
     var firstAvailable = creationExecutors.filter(function(executor){ return executor.available; })[0];
     var initial = preferred || firstAvailable || creationExecutors[0];
     select.value = initial ? initial.id : '';
+    creationDefaultExecutorId = preferred ? preferred.id : '';
+    if (window.OpenBotExecutorPicker) window.OpenBotExecutorPicker.setExecutors(creationExecutors, creationDefaultExecutorId);
     $('#m-executor-retry').classList.toggle('hidden', !!firstAvailable);
     updateCreationExecutorForm();
   }).catch(function(error){
     if (modalEpoch !== creationModalEpoch || listEpoch !== creationListEpoch || $('#modal-mask').classList.contains('hidden')) return;
     creationCatalogReady = false;
     $('#m-executor').disabled = true;
+    if (window.OpenBotExecutorPicker) window.OpenBotExecutorPicker.sync();
     $('#m-create').disabled = true;
     $('#m-executor-note').textContent = tr("无法读取可用执行器，请重试。", "Couldn't load available executors. Please retry.") + (error && error.message ? ' ' + error.message : '');
     $('#m-executor-note').classList.add('error');
@@ -7136,6 +7299,7 @@ function openModal(){
   rememberFocus();
   creationModalEpoch += 1;
   creationExecutors = [];
+  creationDefaultExecutorId = '';
   creationCatalogReady = false;
   creationBusy = false;
   creationError = '';
@@ -7154,6 +7318,7 @@ function openModal(){
   $('#m-model-custom').disabled = true;
   $('#m-executor').innerHTML = '<option value="">' + esc(tr("正在读取…", "Loading…")) + '</option>';
   $('#m-executor').disabled = true;
+  if (window.OpenBotExecutorPicker) window.OpenBotExecutorPicker.reset();
   $('#m-executor-retry').classList.add('hidden');
   $('#m-create').disabled = true;
   $('#m-cancel').disabled = false;
@@ -7175,6 +7340,7 @@ function closeModal(force){
   creationLastPayloadKey = null;
   creationCatalogReady = false;
   creationBusy = false;
+  if (window.OpenBotExecutorPicker) window.OpenBotExecutorPicker.close(false);
   $('#modal-mask').classList.add('hidden');
   restoreFocus($('#btn-new-bot'));
 }
@@ -7636,7 +7802,14 @@ function renderOrgDrawer(){
       var projection = null;
       if (window.OpenBotDelegationGraph && typeof window.OpenBotDelegationGraph.buildBotGraph === 'function'){
         try {
-          projection = window.OpenBotDelegationGraph.buildBotGraph({ bots:state.bots, tasks:taskCache, runs:orgAudit.runs, maxTasks:60 });
+          var graphTasks = taskCache;
+          if (orgGraphSelectedTaskId){
+            // Preserve the explicit selection even when it is outside the usual recent window.
+            graphTasks = taskCache.filter(function(task){return task.id !== orgGraphSelectedTaskId;})
+              .sort(function(a,b){return Number(b.createdAt||0)-Number(a.createdAt||0);}).slice(0,119)
+              .concat(taskCache.filter(function(task){return task.id === orgGraphSelectedTaskId;}));
+          }
+          projection = window.OpenBotDelegationGraph.buildBotGraph({ bots:state.bots, tasks:graphTasks, runs:orgAudit.runs, maxTasks:orgGraphSelectedTaskId?120:60 });
         } catch (e) { projection = null; }
       }
       if (graphContent && window.OpenBotDelegationGraphView && typeof window.OpenBotDelegationGraphView.render === 'function'){
@@ -7943,6 +8116,16 @@ function init(){
   $('#m-executor').addEventListener('change', function(){
     creationError = '';
     updateCreationExecutorForm();
+  });
+  if (window.OpenBotExecutorPicker) window.OpenBotExecutorPicker.init({
+    getSelectedId:function(){ return $('#m-executor').value; },
+    onSelect:function(id){
+      var select = $('#m-executor');
+      var executor = creationExecutorById(id);
+      if (select.disabled || !executor || executor.available !== true) return;
+      select.value = id;
+      select.dispatchEvent(new Event('change', {bubbles:true}));
+    }
   });
   $('#m-executor-retry').addEventListener('click', function(){
     if (!creationBusy) loadCreationExecutors(creationModalEpoch);

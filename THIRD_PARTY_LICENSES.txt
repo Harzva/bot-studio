@@ -1,6 +1,13 @@
 OpenBot third-party notices
 ==========================
 
+BOT service transport uses @modelcontextprotocol/sdk 1.32.1 (MIT) and
+zod 4.6.7 (MIT). Their license files are retained in production node_modules.
+Sources: https://github.com/modelcontextprotocol/typescript-sdk
+         https://github.com/colinhacks/zod
+The private @openbot/bot-service 0.2.0 archive is first-party code; its
+provenance and update instructions are recorded in docs/bot-service.md.
+
 The application includes the production dependencies pinned in package-lock.json.
 Their distributed license and notice files are retained in node_modules inside
 the application archive. Electron's own licenses are distributed with Electron.
@@ -381,3 +388,26 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+
+Executor brand assets
+---------------------
+Static local vectors identify the selected executor. No icon CDN is contacted
+at runtime. Exact original URLs, file hashes and publisher/product distinctions
+are recorded in renderer/assets/agent-logos/manifest.json.
+
+Lobe Icons static SVG 1.95.1 (MIT)
+Source: https://github.com/lobehub/lobe-icons
+Pinned archive: https://registry.npmjs.org/@lobehub/icons-static-svg/-/icons-static-svg-1.95.1.tgz
+Full notice: renderer/assets/agent-logos/LOBE-ICONS-LICENSE.txt
+
+Pi mark: official earendil-works/pi-website src/favicon.svg.
+https://github.com/earendil-works/pi-website
+The upstream website MIT notice is retained in PI-LICENSE.txt.
+
+Aider square icon: official Aider repository website/assets/icons/favicon-32x32.png
+Source project: https://github.com/Aider-AI/aider
+Full Apache-2.0 notice: renderer/assets/agent-logos/AIDER-LICENSE.txt
+
+OpenBot mark is the existing project asset. Brand marks identify executors and
+do not imply provider endorsement. Unknown custom executors use a neutral icon.

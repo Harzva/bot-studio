@@ -41,3 +41,9 @@ npm run check:ui-baseline
 ```
 
 团队专项使用临时资料和原生组织服务，界面专项使用隔离 HOME、真实 Electron/preload/DSH 与自有回环模型端点；不读取用户模型凭据，不调用付费模型。真实 provider 与正式员工资料迁移须单独验收。
+
+## 本轮交付
+
+源码与实际候选包分别通过 16 组原生流程和两次正常退出，包内源码／UI 基线一致，亮暗主题及 1380／980 界面经独立复核。DMG 的 13 项独立核验包含完整 App 文件树、全部生产依赖、签名和只读挂载，详见[机器回执](team-mode-native-verification.json)。
+
+用户随后明确解除本次安装暂停；完整备份旧 App 与两份资料后，已将这份 0.10.17 安装至 `/Users/mac/Applications/OpenBot.app`，完成正式路径 16 组流程和普通启动，原 5 个 Bot 与 8 条消息保留。团队面板现已打开，见[安装记录](team-mode-installation.md)与[安装回执](team-mode-installation-verification.json)。DMG 继续保留，测试候选归档为非 `.app` 证据。候选回执保留安装前历史状态；并行 Bot 共享资产 0.10.18、资产交互优化 0.10.19、desktop-closeout 等未合入本安装。

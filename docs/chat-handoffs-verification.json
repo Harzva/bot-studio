@@ -1,0 +1,246 @@
+{
+  "schema": 1,
+  "date": "2026-10-21",
+  "version": "0.10.23",
+  "baseCommit": "9aeb35eebc66a827e17f437579bcd992de471915",
+  "productCommit": "330b38ad35f42a1c9ac1d14f8b9dc72afb9e6bb2",
+  "baselineCommit": "d4f4e78058cd2177a682d02329b756caa3194924",
+  "delivery": "source-only",
+  "installedAppChanged": false,
+  "desktop": {
+    "sha256": "1ac6b844623f3e459dfb4350114aff1e52233045eab92ac5d566e2ba43d15280",
+    "files": 301
+  },
+  "node": {
+    "sha256": "8fc6675ea2a3a73c0ae33e2a1c2c33e1ba8a0fa626f59dbb6c43fb39156743b5",
+    "files": 147
+  },
+  "uiBaseline": {
+    "ok": true,
+    "schema": 1,
+    "id": "openbot-native-ui-20261021-chat-handoffs",
+    "uiSourceCommit": "330b38ad35f42a1c9ac1d14f8b9dc72afb9e6bb2",
+    "kernelSourceCommit": "4aca08af42442becc86c10e74e07680ca7d08ab9",
+    "installedSourceSha256": "27af15aeba586f3b11a80fdf5c281c65ddf0bdb046ad35bf5c5e1dce067e15e4",
+    "protectedFiles": 121,
+    "inlineStyleBlocks": 1,
+    "protectedSha256": "18a8d66c1ec9c99906b7138fb35adad8d286b131d1c0e44220870268515e2f24"
+  },
+  "behavior": [
+    "Personal chat shows recorded source/destination handoffs in chronology",
+    "A direct one-peer cue opens read-only pair history; multiple peers expand to named choices",
+    "Exact-pair retained instructions, terminal output, actual errors and result-save status",
+    "Live task completion refreshes an open pair without replacing its dialog; focus returns to equivalent cue",
+    "Task details and task ID copy remain separate actions; transcript and dispatch are unchanged"
+  ],
+  "bounds": {
+    "cueTasks": 200,
+    "pairTasks": 50,
+    "clickedTaskPinned": true,
+    "instructionChars": 6000,
+    "replyChars": 20000,
+    "errorChars": 800,
+    "taskRetention": "Existing TaskBoard pruning, normally 30 terminal records per Bot; no invented missing history"
+  },
+  "exclusions": [
+    "No composed prompt, memory, model credentials, cwd or private tool log",
+    "No inferred communication from chat text, Bot name or busy status",
+    "Space tasks and readonly remote projections excluded",
+    "No claim that a saved result has been read by the delegator",
+    "No new arbitrary Bot messaging or harness execution capability"
+  ],
+  "verification": {
+    "dataAndI18n": 34,
+    "taskAndDraftIntegration": 40,
+    "uiBaseline": 52,
+    "fullNpm": {
+      "status": "passed",
+      "exitCode": 0,
+      "corePassed": 986,
+      "coreTotal": 986,
+      "attachedGroups": [
+        {
+          "tests": 60,
+          "pass": 60,
+          "fail": 0,
+          "skipped": 0
+        },
+        {
+          "tests": 48,
+          "pass": 48,
+          "fail": 0,
+          "skipped": 0
+        },
+        {
+          "tests": 48,
+          "pass": 48,
+          "fail": 0,
+          "skipped": 0
+        },
+        {
+          "tests": 8,
+          "pass": 8,
+          "fail": 0,
+          "skipped": 0
+        },
+        {
+          "tests": 23,
+          "pass": 23,
+          "fail": 0,
+          "skipped": 0
+        },
+        {
+          "tests": 55,
+          "pass": 55,
+          "fail": 0,
+          "skipped": 0
+        },
+        {
+          "tests": 28,
+          "pass": 28,
+          "fail": 0,
+          "skipped": 0
+        },
+        {
+          "tests": 44,
+          "pass": 44,
+          "fail": 0,
+          "skipped": 0
+        },
+        {
+          "tests": 4,
+          "pass": 4,
+          "fail": 0,
+          "skipped": 0
+        },
+        {
+          "tests": 132,
+          "pass": 132,
+          "fail": 0,
+          "skipped": 0
+        },
+        {
+          "tests": 26,
+          "pass": 26,
+          "fail": 0,
+          "skipped": 0
+        },
+        {
+          "tests": 139,
+          "pass": 139,
+          "fail": 0,
+          "skipped": 0
+        },
+        {
+          "tests": 89,
+          "pass": 89,
+          "fail": 0,
+          "skipped": 0
+        },
+        {
+          "tests": 76,
+          "pass": 75,
+          "fail": 0,
+          "skipped": 1
+        },
+        {
+          "tests": 101,
+          "pass": 101,
+          "fail": 0,
+          "skipped": 0
+        },
+        {
+          "tests": 162,
+          "pass": 162,
+          "fail": 0,
+          "skipped": 0
+        }
+      ],
+      "knownSkip": "Owned Chromium existing skip in browser suite",
+      "log": "../native-mainline-evidence/20261021-chat-handoffs/npm-test-final.txt",
+      "logSha256": "9a84703cb6fa64cd6354b065c7cbfe9c33e6cdd1085416f0e7bc8d7a58f66b85"
+    },
+    "realElectron": {
+      "ok": true,
+      "checks": [
+        "No task means no fabricated chat handoff",
+        "User dispatch does not fabricate Bot exchange",
+        "One handoff groups four approved task identities with real queued/running status",
+        "Task updates preserve the exact composer, focus and unsent draft",
+        "Copy action passes exact task ID to owned clipboard sink without touching OS clipboard",
+        "Task action opens the selected real retained task",
+        "Pair view reads actual instruction for exact peers and closes by Escape",
+        "Single-peer cue opens reciprocal exchange directly and keyboard focus stays inside the dialog",
+        "Live result refresh preserves the pair dialog and restores its updated cue on close",
+        "Completed handoff remains visible; three saved results and one cancellation are distinct",
+        "Read-only pair history includes retained dispatch and full bounded reply, rendered as text",
+        "Reload reconstructs history without duplicating messages or starting model work",
+        "English and dark views remain usable at 980×720"
+      ],
+      "screenshots": [
+        "01-handoff-four-peers-zh.png",
+        "02-pair-exchange-running-zh.png",
+        "03-incoming-handoff-zh.png",
+        "04-saved-results-and-cancellation-zh.png",
+        "05-pair-exchange-real-result-zh.png",
+        "06-handoffs-en-980.png",
+        "07-pair-exchange-en-980.png",
+        "08-handoffs-dark-980.png",
+        "09-pair-exchange-dark-980.png"
+      ],
+      "sourceBefore": "1ac6b844623f3e459dfb4350114aff1e52233045eab92ac5d566e2ba43d15280",
+      "sourceAfter": "1ac6b844623f3e459dfb4350114aff1e52233045eab92ac5d566e2ba43d15280",
+      "runtimeSha256": [
+        "1ac6b844623f3e459dfb4350114aff1e52233045eab92ac5d566e2ba43d15280",
+        "1ac6b844623f3e459dfb4350114aff1e52233045eab92ac5d566e2ba43d15280"
+      ],
+      "normalExits": [
+        {
+          "code": 0,
+          "signal": null,
+          "graceful": true,
+          "signalSent": false
+        },
+        {
+          "code": 0,
+          "signal": null,
+          "graceful": true,
+          "signalSent": false
+        }
+      ],
+      "modelRequests": 6,
+      "modelEndpoint": "owned loopback only",
+      "rendererErrors": [],
+      "externalRendererRequests": [],
+      "ownedFixtureDeleted": true,
+      "clipboard": "Owned in-page writeText sink; OS clipboard untouched",
+      "receipt": "../native-mainline-evidence/20261021-chat-handoffs/ui-final/receipt.json"
+    },
+    "visual": {
+      "model": "gpt-6-luna",
+      "reasoning": "max",
+      "reviewed": "all 9 ui-v4 screenshots; final 05/07/09 fresh screenshots accepted; no visual blockers",
+      "limits": "Pixel review; root independently verified runtime hashes"
+    }
+  },
+  "installedCanonical": {
+    "path": "/Users/mac/Applications/OpenBot.app",
+    "version": "0.10.17 team mode",
+    "asarSha256": "245b8f54df0b71550d814a283d3a1ba99ececd244b0d6f89095fd60fbfc48543",
+    "readOnlyRechecked": true
+  },
+  "earlyRuns": {
+    "ui-initial": "Source changed while Luna was finishing; source mismatch correctly failed closed",
+    "ui-v1": "Actual grouped cue expansion bug fixed by adding missing details marker",
+    "ui-v2": "Test clicked neighboring rename action, not Bot selection",
+    "ui-v3": "Test pointer center on Bot selection was intercepted by existing rename affordance; explicit keyboard Bot selection used",
+    "ui-v4": "11 checks and 9 screenshots passed before full-render expansion-state fix",
+    "ui-v5": "Test assumed expansion persisted across navigating to another Bot; test now explicitly expands before parent-response rerender",
+    "ui-v6": "13 checks passed; final guard and deterministic tie-order checks followed"
+  },
+  "parallelWork": "Team/desktop/unified-workspace/website/Android/Hub/rightbar remain separate; merge only owned files/commits, no renderer tree replacement",
+  "publishing": "No App/DMG build, install/replacement, real home, GitHub push or production change",
+  "parallelUntrackedPreserved": [
+    "docs/memory-handoff-prototype.md"
+  ]
+}

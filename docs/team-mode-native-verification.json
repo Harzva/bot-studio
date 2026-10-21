@@ -1,0 +1,289 @@
+{
+  "schema": 1,
+  "product": "OpenBot Team mode native integration",
+  "version": "0.10.17",
+  "status": "verified-local-candidate-not-installed",
+  "completedAt": "2026-10-20T22:39:00.994Z",
+  "worktree": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-team-mode",
+  "branch": "codex/team-mode-native",
+  "baseCommit": "7a06e8f1158ce9bd5a31d501bb6539a8a902c722",
+  "productCommit": "e506597c89833faa31ad42bd3b1ed50fe4853292",
+  "sourceFreezeCommit": "6870cdce7bccc85bc8b9a8b1fc4cb1e1a605cd63",
+  "desktop": {
+    "sha256": "cd2203f01f03dd7416408bc7e7b1367a8ca494c652c3c05100804d075bddb734",
+    "files": 269
+  },
+  "nodeSourceOnly": {
+    "sha256": "5dd3fa63e4f6480ba5e738d6d220c5691ad6fe3d8c0e4265d7ad24117495b585",
+    "files": 140,
+    "newNodeServiceRun": false
+  },
+  "uiBaseline": {
+    "ok": true,
+    "schema": 1,
+    "id": "openbot-native-ui-20261021-team-mode",
+    "uiSourceCommit": "e506597c89833faa31ad42bd3b1ed50fe4853292",
+    "kernelSourceCommit": "4aca08af42442becc86c10e74e07680ca7d08ab9",
+    "installedSourceSha256": "27af15aeba586f3b11a80fdf5c281c65ddf0bdb046ad35bf5c5e1dce067e15e4",
+    "protectedFiles": 98,
+    "inlineStyleBlocks": 1,
+    "protectedSha256": "b6b849ac2a41346c074e64e27ccb72f4aa54a7ec30cf8bf5034a7144dd450e3e",
+    "previous96FilesUnchanged": true,
+    "previousInlineStylesUnchanged": true
+  },
+  "features": [
+    "native More > Team mode entry",
+    "employee association with stable existing Bot IDs",
+    "native spaces and frozen per-space Bot instances",
+    "human claim, AI handoff, native DSH execution and review",
+    "human-only group speech without model execution",
+    "trusted AI group source and explicit shared-memory summary",
+    "real cancellation, stale-output rejection and interrupted recovery"
+  ],
+  "authority": "local desktop owner; native org service owns identities, space scopes, conversations, skills, memory and execution",
+  "tests": {
+    "fullNpm": {
+      "ok": true,
+      "core": {
+        "pass": 986,
+        "total": 986
+      },
+      "additionalGroups": [
+        {
+          "name": "directory/catalog/history/interactions/CLI",
+          "pass": 46
+        },
+        {
+          "name": "org-memory",
+          "pass": 48
+        },
+        {
+          "name": "org-workspaces",
+          "pass": 49
+        },
+        {
+          "name": "org-chart",
+          "pass": 8
+        },
+        {
+          "name": "bot-scope",
+          "pass": 23
+        },
+        {
+          "name": "bot-dashboards",
+          "pass": 55
+        },
+        {
+          "name": "meetings",
+          "pass": 28
+        },
+        {
+          "name": "meeting-schedules",
+          "pass": 44
+        },
+        {
+          "name": "hidden-bots",
+          "pass": 4
+        },
+        {
+          "name": "personal-runtime",
+          "pass": 132
+        },
+        {
+          "name": "workspace-profiles",
+          "pass": 26
+        },
+        {
+          "name": "agent-settings",
+          "pass": 139
+        },
+        {
+          "name": "browser",
+          "pass": 75,
+          "skip": 1,
+          "skipWasPreexisting": true
+        },
+        {
+          "name": "cloud-desktop",
+          "pass": 101
+        },
+        {
+          "name": "app-authorizations",
+          "pass": 162
+        },
+        {
+          "name": "team-mode",
+          "pass": 17
+        }
+      ],
+      "scopeNote": "Full npm completed before the final UI-only draft/space/focus fixes; final native source and packaged UI separately cover those changes. Groups are not added together."
+    },
+    "team": {
+      "pass": 17,
+      "total": 17,
+      "core": 14,
+      "ipc": 3
+    },
+    "uiBaseline": {
+      "pass": 45,
+      "total": 45
+    },
+    "sourceUI": {
+      "ok": true,
+      "sourceSha256": "c1f50b50f8a158100aa7c622c2db80705b96fad5f59f283fe28452c23e25b824",
+      "groups": 16,
+      "screenshots": 8,
+      "modelRequestCount": 7,
+      "modelProtocol": "owned loopback buffered JSON; stream:false",
+      "externalModelRequests": 0,
+      "rendererErrors": [],
+      "teardown": [
+        {
+          "pid": 55179,
+          "exitCode": 0,
+          "signalCode": null,
+          "graceful": true
+        },
+        {
+          "pid": 55414,
+          "exitCode": 0,
+          "signalCode": null,
+          "graceful": true
+        }
+      ],
+      "ownedDataRemoved": true
+    },
+    "packagedUI": {
+      "ok": true,
+      "sourceSha256": "cd2203f01f03dd7416408bc7e7b1367a8ca494c652c3c05100804d075bddb734",
+      "groups": 16,
+      "screenshots": 8,
+      "modelRequestCount": 7,
+      "modelProtocol": "owned loopback buffered JSON; stream:false",
+      "externalModelRequests": 0,
+      "rendererErrors": [],
+      "teardown": [
+        {
+          "pid": 58351,
+          "exitCode": 0,
+          "signalCode": null,
+          "graceful": true
+        },
+        {
+          "pid": 58781,
+          "exitCode": 0,
+          "signalCode": null,
+          "graceful": true
+        }
+      ],
+      "ownedDataRemoved": true
+    }
+  },
+  "sourceToPackageNote": "Source UI ran before reviewed baseline metadata and generated cloud package resource synchronization. Final packaged acceptance used the final desktop digest and compared actual ASAR runtime bytes, embedded manifest and all protected UI files.",
+  "runtime": {
+    "asarSha256": "245b8f54df0b71550d814a283d3a1ba99ececd244b0d6f89095fd60fbfc48543",
+    "asarBytes": 32207998,
+    "runtimeSha256": "e93e004e328be21387d183d5c904d7fa389843263d9bf503bcbb0ad0af32bd10",
+    "runtimeFiles": 234,
+    "productionDependencies": 620,
+    "productionFiles": 66977,
+    "productionSha256": "b37a414510f78a4b4fbed5a854163824449c98a38941052cad02d04b25a60a33",
+    "dsh": {
+      "version": "0.6.0",
+      "unpacked": true,
+      "nodeVersion": "22.23.3"
+    },
+    "signature": "ad-hoc; not notarized"
+  },
+  "artifact": {
+    "dmg": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-team-mode/delivery/OpenBot-0.10.17-team-e506597-arm64.dmg",
+    "dmgSha256": "5b2b9d4e106e77274c739cb30b10314c32cbd9225acc550f47953a13d356db62",
+    "dmgBytes": 733043709,
+    "testedCandidateApp": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-team-mode/candidate/OpenBot-darwin-arm64/OpenBot.app",
+    "retainedBundle": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-team-mode/candidate/OpenBot-darwin-arm64/OpenBot.verified-bundle",
+    "installed": false
+  },
+  "independentDmg": {
+    "ok": true,
+    "checks": 13,
+    "readOnly": true,
+    "tree": {
+      "entries": 73496,
+      "files": 67244,
+      "directories": 6238,
+      "symlinks": 14,
+      "bytes": 1258753825,
+      "sha256": "f9e1fdcd1f9395ac6096f36022a5b57211bdf54e04cf85811da47ad4a161ff4b"
+    },
+    "normalDetach": {
+      "attempted": true,
+      "ok": true,
+      "device": "/dev/disk24",
+      "output": "\"disk24\" ejected."
+    },
+    "mountPointRemoved": true,
+    "report": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-team-mode/dmg-independent-verification.json"
+  },
+  "review": {
+    "code": "accepted after employee draft P2 correction and independent closeout",
+    "visual": "source and actual package eight screenshots each accepted by Luna; light/dark 1380/980",
+    "knownMinor": "Global dialog status can briefly retain a previous tab’s memory-save success message; no operation or scope impact.",
+    "detector": "One earlier impeccable detector returned []; it preceded the final scene/draft/IME logic fixes and is not claimed as a final scan."
+  },
+  "cleanup": {
+    "ok": true,
+    "testedCandidateApp": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-team-mode/candidate/OpenBot-darwin-arm64/OpenBot.app",
+    "retainedBundle": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-team-mode/candidate/OpenBot-darwin-arm64/OpenBot.verified-bundle",
+    "liveOwnedCandidateProcesses": 0,
+    "unregisterExitCode": 0,
+    "candidateRegistrationBefore": 1,
+    "candidateRegistrationAfter": 0,
+    "canonicalRegistrationBefore": 1,
+    "canonicalRegistrationAfter": 1,
+    "asarSha256": "245b8f54df0b71550d814a283d3a1ba99ececd244b0d6f89095fd60fbfc48543",
+    "deepStrictSignatureValid": true,
+    "canonicalTouched": false,
+    "failedFixtures": "Earlier failed owned fixtures and red evidence are retained privately; successful final source/package fixture data were removed."
+  },
+  "canonicalInstallation": {
+    "app": "/Users/mac/Applications/OpenBot.app",
+    "versionFromVerifiedCoordination": "0.10.15",
+    "asarSha256": "881d590adc63ab83abb9fdc1f3fe253a0658f25e7c694b651fdaccb0213baf98",
+    "asarUnchanged": true,
+    "registeredBefore": 1,
+    "registeredAfter": 1,
+    "launchedByThisTask": false,
+    "replacedByThisTask": false,
+    "realOpenBotDataOpenedOrMigrated": false,
+    "installationPause": "Prior user-confirmed pause remains in OPENBOT-CURRENT.md and OPENBOT-COORDINATION.md."
+  },
+  "boundaries": [
+    "Local owner management, not independent employee login authorization.",
+    "Standalone Team mode 0.2.1 accounts, credentials and history were not imported.",
+    "Native space execution still rejects unsupported CLI/bound-agent/remote execution without API fallback.",
+    "No full dynamic DSH panel renderer, scheduled work shifts or automatic task replay.",
+    "Explicit memory sharing and sidecar confirmation are two writes, not a cross-store transaction.",
+    "Per-employee serial execution covers team-owned runs, not all native entry points.",
+    "Real provider credentials and paid model calls were not tested."
+  ],
+  "parallelNotMerged": [
+    {
+      "branch": "codex/bot-shared-assets-native",
+      "commit": "c6e3084bdb1b4d7d4120f68ea061c19785d3b246",
+      "version": "0.10.18 source candidate"
+    },
+    {
+      "branch": "codex/desktop-closeout-native",
+      "commit": "feecfae3f820004f2a396156020bb94b63475c50"
+    }
+  ],
+  "initialFailuresRetained": [
+    "source-first: loopback SSE fixture mismatched native buffered JSON request",
+    "source-second: incorrect test expectation for class/global private memory, which native instances intentionally exclude",
+    "source-third: real UI first-space selection initialization fixed",
+    "source-fourth: restart savedAt clock caused overstrict whole-file comparison; first-run byte check retained and other restart fields remain deep-equal",
+    "release-check-first/second: own completed-build temporary image lock, released by exact normal detach without changing DMG bytes",
+    "independent DMG attempts: private /var canonicalization and native diskutil Writable field names corrected"
+  ],
+  "evidenceRoot": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-team-mode"
+}

@@ -1,5 +1,42 @@
 # 原生 UI 与内核统一主线
 
+## BOT-SERVICE 与团队合流（0.10.26 源码候选，2026-10-21）
+
+独立树 `native-bot-service-install / codex/bot-service-install-native` 从 BOT-SERVICE/API 0.10.25 `2b04250`，完整合并团队 `c35c84d`（产品 `e506597`），保留双方祖先。main IPC 冲突按独立服务循环合并；保留共享资产与文件 revision 回执、适配器、执行器创建、聊天交接和 API 模块。只引入团队入口与原团队 JS/CSS，不整树替换 renderer；原123项保护摘要与内联样式保持，加入团队两项为125，版本0.10.26。此合流不包含其他树的并行 WIP。 最终源码 API 与团队真实隔离 Electron 分别17/16项通过、运行身份和冻结字节一致；完整 npm 核心986/986及附加组通过（browser保留1既有skip），专项82、适配与创建68、最终守卫56分别通过，各组不相加。精确摘要与边界见[合流验收回执](bot-service-team-integration-verification.json)。
+
+本树只负责源码与隔离验收；正式产物、安装授权、私有备份、数据保护及 canonical 验收由本轮安装协调者负责。旧团队安装授权仍固定历史 source/ASAR；测试仅另允许本轮 E/candidate/OpenBot.app，且嵌入 build-info 与当前源码摘要、版本必须一致。E=`work/native-mainline-evidence/20261021-bot-service-install`，源码测试原始日志与图位于 E/source；历史团队/其他候选回执保留原范围，不冒称本轮结果。
+
+
+## 聊天交接与双方交流记录（0.10.23 源码候选，2026-10-21）
+
+本树从9aeb35e继续，产品330b38a、基线d4f4e78。个人聊天以小头像、伙伴名称和任务数量显示真实交接来源/去向；单伙伴提示直达只读交流页，多伙伴展开后逐项选择。交流页按时间展示双方已留存的任务指令与终态回复/反馈，打开实际任务、复制任务ID分别保留。当前打开的交流页可随真实完成事件刷新，完整聊天重绘保留已展开状态，关闭后恢复到原交接入口；不写入新聊天、不新增投递。
+
+正文经可信工作台IPC精确匹配双方显式派发记录，只读TaskBoard；不从聊天正文猜测交接，不暴露拼装prompt、记忆、配置或私有工具日志。失败、取消、中断与结果未保存均不标作成功；已保存结果也不宣称主Bot已读。空间和节点只读投影视图不显示。仍受原任务保留策略约束；提示最多200任务、交流页50任务并固定点中的任务，指令6000字/回复20000字/错误800字，已清理历史不重造。
+
+最终desktop1ac6b844623f3e459dfb4350114aff1e52233045eab92ac5d566e2ba43d15280/301，Node8fc6675ea2a3a73c0ae33e2a1c2c33e1ba8a0fa626f59dbb6c43fb39156743b5/147；UI121/1inline保护18a8d66c1ec9c99906b7138fb35adad8d286b131d1c0e44220870268515e2f24，原118及inline逐字保持。数据/语言34、任务与草稿40、守卫52分组通过。真实隔离源Electron13项/9图，中英/980×720浅深、真实派发审批/排队取消/较长回复/实时刷新/键盘焦点/重载均通过；两运行及前后源码摘要相同，两个正常quit0/null、6次自有loopback模型请求、零renderer错误与renderer外网请求，自有资料删除，系统剪贴板未写入。Luna(gpt-6-luna/max)负责视觉组件与逐图复核，最后三张新图接受；完整npm最终核心986/986及所有附加组通过（browser保留1个既有skip）；各专项不跨组相加。完整结果与早期失败见[机器回执](chat-handoffs-verification.json)。
+
+无新App/DMG、安装替换、真实home、GitHub或生产操作；canonical仍团队0.10.17且ASAR245b8f54…只读复核保持。此候选未合入并行team/desktop/unified-workspace/官网/Android/Hub/右栏，不整树覆盖renderer。E=work/native-mainline-evidence/20261021-chat-handoffs。
+
+## 带品牌图标的执行器选择（0.10.22 源码候选，2026-10-21）
+
+本树从43828cc继续，产品1e03242、基线a055f96。新建窗口以品牌logo+名称展示选中执行器，可搜索的统一列表显示默认/可用/未检测到状态；19选项共18品牌图标，Pi两个入口共用真实Earendil标志，自定义适配器使用中性标志，不借用API品牌。Agy按官方仓库修正为Antigravity CLI，稳定ID/命令/参数保持；实际厂商账号能力仍未因logo而认证。说明见[初始化指南](executor-creation.md)，精确来源与限制见[本轮回执](executor-logos-verification.json)。
+
+全部图标本地提供，固定Lobe Icons1.95.1、官方Pi/Aider及原OpenBot素材，许可与原始SHA记录。Luna(gpt-6-luna/max)负责新建窗口JS/CSS与视觉验收；复核后去掉透明logo背后的fallback点、精简说明，Enter可确认唯一可用搜索结果，搜索本身不切换。真实隔离Electron9组/17图、中英/980×720浅深、键盘/禁选/空态/关窗迟到/原创建与原生对话停止重启通过；两个正常quit0/null、零外网/renderer错误，自有资料删除，最后中文细节及英文浅深图再次接受。
+
+最终desktop499551c034843ea7a3770bc491e97e8682d536f0f5739ea578876e87519a464b/297，Node90e843bfd308d1fe5d7acde4999932874dc8e41e3c5b0d83284abf4c5e9ed1df/145；实际两运行及前后源码相同。UI118/1inline保护c4cf1e423639d804b485680469ce57193bb0b7b5769cdfa61a6b08b2894bf44a，原96/inline逐字保持，新增22项保护。基线/语言/图标/创建/CLI组合81通过；本轮未重复完整npm，不把0.10.21历史结果冒称新全量。无新App/DMG、安装替换、真实home或GitHub/生产操作，canonical团队0.10.17 ASAR仍245b8f54…；并行组合主线等保持独立。E=work/native-mainline-evidence/20261021-executor-logos。
+
+## 新建 Bot 统一选择执行器（0.10.21 源码候选，2026-10-21）
+
+在本树 `native-harness-adapters / codex/heterogeneous-harness-native` 从 `2eda127` 继续，产品 `1856ad9`。新建窗口统一列出 DSH（默认）、Pi Agent、原有工具循环及 16 个本机智能体预设，不分内部、外部；批准的 JSON 适配器也进入同一目录。新增 Kimi/Cline/Copilot ACP 启动预设，其中 Kimi/Copilot 的 ACP 优先选择仅用于本次创建，不改变旧 CLI 默认。用法、完整清单及真实账号边界见[初始化指南](executor-creation.md)，精确结果见[验收回执](executor-creation-verification.json)。
+
+创建通过可信宿主校验、再次探测和持久化；不接受任意路径、参数或主 Bot 指定。API 模型与原生登录/模型分开，重复请求去重，可创建两个独立 Kimi Bot。目录失败可重试、关闭后的旧结果不覆盖新选择；创建错误保留可编辑草稿。实际点击发现新 Bot 已保存但仍选中旧 Bot，已修复创建成功后的选择与保存。此次不新增已有 Bot 的跨框架切换或主身份迁移。
+
+最终 desktop `d819963ea449d9e0e5a74f8eeeeabcda4bc3eaceb66b7864116a3258eefeac02` /272，Node `98fb525614a5f36acafc9b6777a180b06f1bd1ff7caa5bc4e7d2ffc93dcdebf1` /145（摘要，无新服务）。UI96/1inline，保护 `a2e0547945930fd065f2c4974c6002674242da937b16f6a42f4fb7d37771f7e1`，保护资源和 inline style 保持，仅修改新建窗口 markup/JS。完整 npm 核心986及所有附加组绿（browser1既有skip）；创建/适配65、电脑桥103、基线/语言57分别通过，组间不相加。首轮连接测试依赖 handler 邻接，新增 handler 移至 agents:list 后，原测试未改并全量重验。
+
+真实隔离源 Electron 7组/9图，中英与980px、创建/纠错/重启、Kimi与Copilot协议启动、Cline双轮/停止通过；前后/两个运行源码摘要一致，两个正常quit0/null、零外网与 renderer 错误，最终资料删除。Luna（gpt-6-luna/max）负责新建窗口及逐图复核；英文原始中文描述被发现后修正，最终新图接受。自有 ACP 进程和发现故障夹具不等于厂商真实账号验收。WorkBuddy 仍未接通。
+
+仅源码候选，没有新 App/DMG、安装、GitHub 或生产变更。canonical 仍为团队0.10.17，ASAR与现有记录一致；未退出、替换或启动真实home。并行团队、桌面收尾、unified-workspace、官网/Android/Hub/右栏等保持独立，后续按文件合流。E=`work/native-mainline-evidence/20261021-executor-creation`。
+
 ## 异构智能体适配（0.10.20 独立源码候选，2026-10-21）
 
 从资产交互主线 `a54433a` 完整继续，入口 `work/native-harness-adapters / codex/heterogeneous-harness-native`。独立研究 CodexHost/AionUi，新增版本化 JSON 适配器注册、原生文件审核与批准目录；Qwen 新绑定默认公开 ACP，CodeBuddy 单独接 ACP。保留原 CLI 绑定、私有资料及原浏览器授权。用法与扩展格式见[适配器指南](harness-adapters.md)，上游版本与 WorkBuddy 三种接入路线见[调研依据](heterogeneous-agent-references.md)。
@@ -33,6 +70,13 @@ Bot 类显式发布知识与技能的不可变版本，实例固定引用。发�
 最终 source desktop `ce78d1aa3915116845291ccf1f00bbde2a5aaa017b4ea2dce5849d79a2c12bd1` /268，Node `2273833077dd6a9d4eda94de00d7baf29a8bcc99287751d4547637f4be0f16f5` /141（仅摘要，未新运行 Node 服务）；UI96/1inline，保护 `752f878c…`。只改工作空间 JS/CSS 两项，原94保护项及 inline 保持；真实中文深色14图/英文浅色4图独立视觉接受，43项基线通过。
 
 完整 npm 第二轮核心986及所有附加组通过，browser保留1既有skip；最终变更范围77、UI/语言23分列通过，组间有交集不累加。首轮原会议锁测试间歇失败、当前/基线各26过及后续全绿均留证，不宣称已查明OS原因。UI旧英文标签断言失配更正后重验。真实源窗口用 CUA 点通通知、逐项旧新对比、确认、实例隔离、UTF-8读写、墓碑重建、UI发布v3、撤回与取消引用；持久读回核私人资料保持。Agent三内核使用真实工具/宿主/存储与确定性模型回包，不冒称真实provider或 AutoResearch/GPU 调度。三个自有进程正常exit0/null，自有 runner 已注销保留；私有原始证据在 `work/native-mainline-evidence/20261021-bot-assets`。
+## 团队模式原生安装（0.10.17，2026-10-21）
+
+本树 `native-team-mode / codex/team-mode-native` 从下述 `native-computer-tools/7a06e8f` 建立独立工作树。产品 `e506597`、审阅基线 `e1649cc`、构建资源 `6870cdc`；复用原生 Bot、组织空间与空间实例，新增主窗口团队面板和员工／任务元数据，不复制独立团队版的账号、密码或历史。原生更多入口、真人消息零模型调用、DSH 私聊任务／群聊、明确验收共享与取消恢复见[用法](team-mode-native.md)。
+
+冻结 desktop source `cd2203f01f03dd7416408bc7e7b1367a8ca494c652c3c05100804d075bddb734` /269；UI98/1inline、保护 `b6b849ac2a41346c074e64e27ccb72f4aa54a7ec30cf8bf5034a7144dd450e3e`，原96保护项及inline逐字保持。完整 npm 核心986与各附加组通过（浏览器75pass/1既有skip）；团队17、最终UI守卫45、真实源码Electron16组分别通过。完整npm之后的改动只涉及团队UI草稿、空间初次选择和焦点恢复，最终原生流程另行覆盖；各组不累计。源码验收在基线元数据／生成资源同步前，source `c1f50b50…`；最终包按上方新摘要独立验收，不能混用回执。
+
+本机拥有者可管理关联员工的私有任务，不提供独立员工登录权限边界。CLI／远端等原生空间不支持的执行继续明确拒绝；没有新增完整DSH动态面板、定时排班或自动迁移。候选、真实包和安装状态分列于[验收回执](team-mode-native-verification.json)。用户明确答复“解除暂停，备份后安装”后，已备份旧 App 与两份资料，将本候选安装到正式 `/Users/mac/Applications/OpenBot.app`。安装后正式路径 16 组隔离流程、独立静态 8 项及普通启动通过，原 5 Bot／8 消息保留，团队面板打开，见[安装回执](team-mode-installation-verification.json)。此前候选回执保留安装前历史状态。本次只授权指定团队候选，其他安装须继续协调。并行桌面收尾、共享Bot资产、Android／Hub／右栏／网站与生产保持独立，后续按提交窄合。
 
 ## 电脑桥优化已上传 GitHub（0.10.17 源码，2026-10-21）
 

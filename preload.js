@@ -155,6 +155,7 @@ contextBridge.exposeInMainWorld('grokbot', {
   // 派单：把重活交给执行层（本机智能体），只带摘要 + 记忆 + 指令
   dispatchTask: (req) => ipcRenderer.invoke('task:dispatch', req),
   listTasks: (botId) => ipcRenderer.invoke('task:list', botId),
+  botExchange: (request) => ipcRenderer.invoke('bot:exchange', request),
   cancelTask: (id) => ipcRenderer.invoke('task:cancel', id),
   revealTask: (id) => ipcRenderer.invoke('task:reveal', id),
 
@@ -169,6 +170,14 @@ contextBridge.exposeInMainWorld('grokbot', {
   cloudCancel: () => ipcRenderer.invoke('cloud:cancel'),
   onCloudProgress: (cb) => subscribe('cloud:progress', cb),
   nodeGet: () => ipcRenderer.invoke('node:get'),
+  botServiceStatus: () => ipcRenderer.invoke('bot-service:status'),
+  botServiceConfigure: (input) => ipcRenderer.invoke('bot-service:configure', input),
+  botServicePublish: (input) => ipcRenderer.invoke('bot-service:publish', input),
+  botServiceGrant: (input) => ipcRenderer.invoke('bot-service:grant', input),
+  botServiceRevoke: (input) => ipcRenderer.invoke('bot-service:revoke', input),
+  botServiceRemove: (input) => ipcRenderer.invoke('bot-service:remove', input),
+  botServiceStart: () => ipcRenderer.invoke('bot-service:start'),
+  botServiceStop: () => ipcRenderer.invoke('bot-service:stop'),
   nodeSet: (patch) => ipcRenderer.invoke('node:set', patch),
   nodeTest: (req) => ipcRenderer.invoke('node:test', req),
   nodeExecutionConnect: () => ipcRenderer.invoke('node:execution-connect'),

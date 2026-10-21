@@ -92,11 +92,11 @@ const CATALOG = [
   },
   {
     id: 'agy',
-    name: 'Agy',
-    vendor: 'Community',
+    name: 'Antigravity CLI',
+    vendor: 'Google',
     bin: 'agy',
-    desc: '支持 stream-json 双工的单文件 agent CLI',
-    site: '',
+    desc: 'Google Antigravity 命令行智能体，使用 agy 启动',
+    site: 'https://github.com/google-antigravity/antigravity-cli',
     cli: { args: ['--output-format', 'stream-json', '--print', '{prompt}'], stdin: false },
     acp: null
   },
