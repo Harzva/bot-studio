@@ -8,6 +8,8 @@ const path = require('node:path');
 const native = require('../src/agents');
 const { AgentRuntime } = require('../src/agent-runtime');
 const { AgentWorkspaceService } = require('../src/agent-workspace-service');
+const { exportBundle, importBundle, validateBundle } = require('../src/fleet');
+const { exportProfile, planImport, validateProfile } = require('../src/meta-profile');
 
 const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; };
 
@@ -218,4 +220,96 @@ test('cancellation during a permission dialog rejects a late allow without a sel
   assert.equal(f.rows().some(r => r.type === 'permission-result' && r.outcome?.outcome === 'selected'), false);
   assert.equal(f.rows().some(r => r.type === 'effect-applied'), false);
   assert.equal(f.rows().filter(r => r.type === 'session/prompt').length, 1);
+});
+
+const portableConfig = { profiles: [{ id: 'owned-api', name: 'Owned API', baseUrl: 'https://example.com/v1',
+  model: 'owned-model', apiKey: 'OWNED_PRIVATE_API_KEY' }], activeProfileId: 'owned-api' };
+const emptyPortableState = () => ({ version: 3, bots: [], primaryBotId: null, activeId: null,
+  agentWorkspaceRevision: 0, shared: { skills: [], files: [] } });
+function portableSource(f) {
+  const bot = structuredClone(f.bot('qwen'));
+  bot.providerId = 'owned-api'; bot.harness = 'pi';
+  bot.workspaceBinding = { ...bot.workspaceBinding, executable: f.bins.qwen, cwd: f.cwd,
+    scopeKey: 'OWNED_PRIVATE_ACCOUNT_CONTEXT', env: { TOKEN: 'OWNED_PRIVATE_PROVIDER_TOKEN' } };
+  bot.env = { HOME: f.home, TOKEN: 'OWNED_PRIVATE_HOST_TOKEN' };
+  return { ...emptyPortableState(), bots: [bot], primaryBotId: bot.id, activeId: bot.id };
+}
+function assertPortableIsolation(bundle, source) {
+  const bot = bundle.bots[0], serialized = JSON.stringify(bundle);
+  assert.deepEqual(bot.agentWorkspaceProfile, source.bot('qwen').agentWorkspaceProfile);
+  assert.equal(bot.agentWorkspaceProfile.schema, 2); assert.equal(bot.agentWorkspaceProfile.transport, 'acp');
+  assert.equal(bot.agentWorkspaceProfile.model, null);
+  assert.equal(bot.agent.transport, 'acp'); assert.equal(bot.toolsEnabled, false);
+  assert.doesNotMatch(serialized, /workspaceBinding|agentInstanceId|scopeKey|executable|"cwd"|"env"|OWNED_PRIVATE/);
+  for (const value of [source.dir, fs.realpathSync(source.dir), source.home, source.bins.qwen]) {
+    assert.equal(serialized.includes(value), false, 'machine path must not be exported');
+  }
+}
+async function rebindAndRunPortable(t, importedState, sourceBinding) {
+  const destination = await fixture(t), pending = importedState.bots[0];
+  Object.assign(destination.state(), importedState);
+  assert.equal(pending.agentWorkspaceNeedsSetup, true); assert.equal(pending.workspaceBinding, undefined);
+  assert.equal(pending.agent.transport, 'acp'); assert.equal(pending.agentWorkspaceProfile.transport, 'acp');
+  assert.equal(pending.toolsEnabled, false);
+  const snapshot = await destination.service().snapshot({ scan: false });
+  assert.equal(snapshot.bots.find(b => b.id === pending.id).needsSetup, true);
+  await assert.rejects(destination.service().run({ botId: pending.id, spec: destination.runtime.getSpec('qwen'),
+    transport: 'acp', prompt: 'must remain inert', cwd: destination.cwd }), { code: 'AGENT_WORKSPACE_REBIND_REQUIRED' });
+  assert.equal(destination.calls.length, 0); assert.equal(destination.rows().length, 0);
+  const rebound = await destination.service().onboard({ botId: pending.id });
+  assert.equal(rebound.rebound, pending.id);
+  const restored = destination.state().bots.find(b => b.id === pending.id);
+  assert.equal(restored.agentWorkspaceNeedsSetup, false); assert.equal(restored.toolsEnabled, false);
+  assert.equal(restored.agent.transport, 'acp'); assert.equal(restored.agentWorkspaceProfile.transport, 'acp');
+  assert.notEqual(restored.workspaceBinding.workspaceId, sourceBinding.workspaceId);
+  const result = await destination.run('qwen', { prompt: 'explicitly rebound ACP' });
+  assert.equal(result.transport, 'acp'); assert.equal(result.text, 'qwen:explicitly rebound ACP');
+  assert.equal(destination.calls.length, 1); assert.equal(destination.calls[0].transport, 'acp');
+  assert.equal(destination.calls[0].bin, fs.realpathSync(destination.bins.qwen));
+  assert.deepEqual(destination.rows().find(r => r.type === 'start').args, ['--acp']);
+}
+
+test('schema2 ACP Fleet config/full round trips remain inert until explicit same-transport rebind', async t => {
+  const source = await fixture(t), state = portableSource(source);
+  for (const mode of ['config', 'full']) {
+    const bundle = exportBundle(state, { mode }); assert.equal(validateBundle(bundle), '');
+    assertPortableIsolation(bundle, source);
+    const imported = importBundle(bundle, emptyPortableState()); assert.equal(imported.ok, true);
+    assert.deepEqual(imported.report.workspaceRebindRequired, [state.bots[0].id]);
+    await rebindAndRunPortable(t, imported.state, state.bots[0].workspaceBinding);
+  }
+});
+
+test('schema2 ACP Meta Profile round trip omits native-default model and requires explicit local rebind', async t => {
+  const source = await fixture(t), state = portableSource(source);
+  const bundle = exportProfile(state, portableConfig); assert.equal(validateProfile(bundle).ok, true);
+  assertPortableIsolation(bundle, source); assert.equal(bundle.bots[0].agent.model, undefined);
+  const imported = planImport(bundle, emptyPortableState(), { profiles: [] }); assert.equal(imported.ok, true);
+  assert.equal(imported.configData.profiles[0].apiKey, '');
+  await rebindAndRunPortable(t, imported.state, state.bots[0].workspaceBinding);
+});
+
+test('schema2 ACP exports and imports reject agent/profile transport disagreement without CLI downgrade', async t => {
+  const source = await fixture(t), state = portableSource(source);
+  const fleet = exportBundle(state, { mode: 'config' }), meta = exportProfile(state, portableConfig);
+  for (const field of ['agent', 'agentWorkspaceProfile']) {
+    const invalid = structuredClone(state); invalid.bots[0][field].transport = 'cli';
+    assert.throws(() => exportBundle(invalid, { mode: 'config' }), { code: 'INVALID_AGENT_WORKSPACE_PROFILE' });
+    assert.throws(() => exportProfile(invalid, portableConfig));
+    const badFleet = structuredClone(fleet); badFleet.bots[0][field].transport = 'cli';
+    assert.notEqual(validateBundle(badFleet), ''); assert.equal(importBundle(badFleet, emptyPortableState()).ok, false);
+    const badMeta = structuredClone(meta); badMeta.bots[0][field].transport = 'cli';
+    assert.equal(validateProfile(badMeta).ok, false); assert.equal(planImport(badMeta, emptyPortableState(), { profiles: [] }).ok, false);
+  }
+  const invalidModel = structuredClone(state); invalidModel.bots[0].agent.model = 'invalid nonempty model';
+  assert.throws(() => exportProfile(invalidModel, portableConfig), { code: 'INVALID_META_PROFILE' });
+  // Even mutually consistent portable CLI expectations cannot repurpose the
+  // target's ACP installation. Rebind must refuse rather than change transport.
+  const cli = structuredClone(fleet); cli.bots[0].agent.transport = 'cli'; cli.bots[0].agentWorkspaceProfile.transport = 'cli';
+  const imported = importBundle(cli, emptyPortableState()); assert.equal(imported.ok, true);
+  Object.assign(source.state(), imported.state);
+  await assert.rejects(source.service().onboard({ botId: imported.state.bots[0].id }), { code: 'AGENT_TRANSPORT_UNSUPPORTED' });
+  assert.equal(source.state().bots[0].agentWorkspaceNeedsSetup, true);
+  assert.equal(source.state().bots[0].workspaceBinding, undefined);
+  assert.equal(source.calls.length, 0); assert.equal(source.rows().length, 0);
 });
