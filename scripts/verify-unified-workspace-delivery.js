@@ -13,6 +13,8 @@ const REQUIRED = Object.freeze(['NAV01','NAV02','NAV03','NAV04','NAV05','NAV06',
   'SCOPE01','SCOPE02','SCOPE03','FILE01','FILE02','FILE03','SEARCH01','SEARCH02','SEARCH03','SEARCH04','SEARCH05','SEARCH06',
   'EXEC01','EXEC02','EXEC03','EXEC04','EXEC05','MODEL01','MODEL02','CTX01','CTX02','CTX03','MIG01','MIG02','MIG03','MIG04','CONS01','REG01','PKG01','PKG02','DOC01']);
 const HASH = /^[a-f0-9]{64}$/;
+const HISTORY_REQUIRED = Object.freeze(Array.from({ length: 8 }, (_, i) => 'CH' + String(i + 1).padStart(2, '0')));
+const COLLABORATION_REQUIRED = Object.freeze(['FC01', 'FC02', 'FC03', 'FC04']);
 async function digest(file) {
   const hash = crypto.createHash('sha256');
   for await (const chunk of fs.createReadStream(file)) hash.update(chunk);
@@ -58,6 +60,36 @@ async function verify(report, { sourceRoot = path.resolve(__dirname, '..'), chec
       await verifyFile(entry, row.id, true);
     }
   }
+  const history = report.codexHistory;
+  if (history?.status !== 'pass' || history?.sourceSha256 !== sourceSha || history?.artifactSha256 !== artifactSha) add('Codex history must pass on the final source and package');
+  const historyChecks = Array.isArray(history?.checks) ? history.checks : [];
+  if (historyChecks.length !== HISTORY_REQUIRED.length || HISTORY_REQUIRED.some(id => historyChecks.filter(row => row.id === id).length !== 1)) add('Codex history requires exactly CH01–CH08');
+  for (const row of historyChecks) {
+    if (row.status !== 'pass') add(row.id + ': history status is ' + row.status);
+    if (!Array.isArray(row.evidence) || !row.evidence.length) add(row.id + ': no history evidence');
+    for (const entry of row.evidence || []) {
+      if (entry.sourceSha256 !== sourceSha) add(row.id + ': history source mismatch');
+      if (!['unit','deterministic-fixture','source-electron','packaged-electron'].includes(entry.kind)) add(row.id + ': unknown history evidence class');
+      if (entry.kind === 'packaged-electron' && entry.artifactSha256 !== artifactSha) add(row.id + ': history package mismatch');
+      await verifyFile(entry, row.id, true);
+    }
+  }
+  if (!historyChecks.find(row => row.id === 'CH08')?.evidence?.some(entry => entry.kind === 'packaged-electron' && entry.actualLocalSources === true)) add('CH08 requires actual local history in the final package');
+  const collaboration = report.fileCollaboration;
+  if (collaboration?.status !== 'pass' || collaboration?.sourceSha256 !== sourceSha || collaboration?.artifactSha256 !== artifactSha) add('File collaboration must pass on the final source and package');
+  const collaborationChecks = Array.isArray(collaboration?.checks) ? collaboration.checks : [];
+  if (collaborationChecks.length !== COLLABORATION_REQUIRED.length || COLLABORATION_REQUIRED.some(id => collaborationChecks.filter(row => row.id === id).length !== 1)) add('File collaboration requires exactly FC01–FC04');
+  for (const row of collaborationChecks) {
+    if (row.status !== 'pass') add(row.id + ': collaboration status is ' + row.status);
+    if (!Array.isArray(row.evidence) || !row.evidence.length) add(row.id + ': no collaboration evidence');
+    for (const entry of row.evidence || []) {
+      if (entry.sourceSha256 !== sourceSha) add(row.id + ': collaboration source mismatch');
+      if (!['unit','deterministic-fixture','source-electron','packaged-electron','real-executor'].includes(entry.kind)) add(row.id + ': unknown collaboration evidence class');
+      if (['packaged-electron','real-executor'].includes(entry.kind) && entry.artifactSha256 !== artifactSha) add(row.id + ': collaboration package mismatch');
+      await verifyFile(entry, row.id, true);
+    }
+  }
+  if (!collaborationChecks.find(row => row.id === 'FC04')?.evidence?.some(entry => entry.kind === 'packaged-electron')) add('FC04 requires file collaboration in the final package');
   await verifyFile(report.artifact, 'installer');
   await verifyFile(report.artifact?.asar, 'ASAR');
   for (const key of ['userGuide', 'capabilityMatrix', 'performanceReport', 'recoveryReport', 'knownLimitations']) await verifyFile(report.documents?.[key], key);
@@ -83,4 +115,4 @@ if (require.main === module) {
     process.stdout.write(JSON.stringify(result, null, 2) + '\n'); process.exitCode = result.ok ? 0 : 1;
   }).catch(error => { process.stderr.write(error.message + '\n'); process.exitCode = 1; });
 }
-module.exports = { verify, REQUIRED, digest };
+module.exports = { verify, REQUIRED, HISTORY_REQUIRED, COLLABORATION_REQUIRED, digest };

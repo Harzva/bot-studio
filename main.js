@@ -2323,12 +2323,14 @@ function registerIpc() {
     }
   };
   handle('unified-workspace:state', (_event, input) => unifiedReply(input, service => service.state(input)));
+  handle('unified-workspace:codex-history', (_event, input) => unifiedReply(input, service => service.readCodexHistory(input)));
   handle('unified-workspace:stop', async (_event, input) => {
     if (!unifiedWorkspaceServicePromise) return { ok: true };
     return (await unifiedWorkspaceServicePromise).command({ ...input, action: 'cancelRun' });
   });
   handle('unified-workspace:command', (_event, input) => unifiedReply(input, service => service.command(input)));
   handle('unified-workspace:detail', (_event, input) => unifiedReply(input, service => service.detail(input)));
+  handle('unified-workspace:file-participation', (_event, input) => unifiedReply(input, service => service.fileParticipation(input)));
   handle('unified-workspace:bind-root', (_event, input) => unifiedReply(input, async service => {
     service.selection(input.spaceId);
     const chosen = await dialog.showOpenDialog(win, { properties: ['openDirectory'], title: uiText('绑定工作目录', 'Bind workspace folder') });

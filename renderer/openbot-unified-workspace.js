@@ -170,6 +170,17 @@
     var composerSuppressionTimer = 0;
     var actionOperationIds = new WeakMap();
     var relocateOperations = new Map();
+    var codexHistoryEpoch = 0;
+    var codexHistoryState = { scopeKey: '', sources: null, loading: false, error: '', projects: new Map(), epoch: 0 };
+    var codexQueryTimers = new Map();
+    var codexHistoryPreferenceEpoch = 0;
+    var codexHistoryPreferenceBusy = false;
+    var codexHistoryPendingValue = null;
+    var fileParticipationEpoch = 0;
+    var fileParticipationPollTimer = 0;
+    var fileParticipationExpandedKey = '';
+    var fileParticipationState = { key: '', pageKey: '', data: null, loading: false, error: '', epoch: 0 };
+    var fileParticipationVisibilityHandler = null;
 
     function getCurrentScope() {
       var next = typeof getScope === 'function' ? getScope() : null;
@@ -476,8 +487,7 @@
       titleRow.appendChild(actions);
       host.appendChild(titleRow);
       if (!projects.length && !tasks.length && !threads.length) {
-        host.appendChild(emptyState(tr('这里还没有项目或任务。', 'No projects or tasks yet.')));
-        return;
+        host.appendChild(emptyState(tr('这里还没有 OpenBot 工程或任务。', 'No OpenBot projects or tasks yet.')));
       }
       projects.forEach(function (project) {
         if (!project || !project.id) return;
@@ -524,6 +534,432 @@
         });
         unassignedThreads.forEach(function (thread) { host.appendChild(threadRow(thread, 0)); });
       }
+      renderCodexHistorySources(host);
+    }
+
+    function codexScopeKey(currentScope) {
+      return currentScope ? String(currentScope.spaceId) + ':' + String(currentScope.scopeRevision) : '';
+    }
+
+    function codexHistoryEnabled() {
+      return prefs().codexHistoryEnabled === true && !codexHistoryPreferenceBusy;
+    }
+
+    function removeCodexHistoryPages() {
+      var active = currentPage();
+      if (active && active.codex) {
+        closeWorkspacePage();
+        currentPageKey = '';
+      }
+      Array.from(pageCache.entries()).forEach(function (entry) {
+        if (!entry[1] || !entry[1].codex) return;
+        if (entry[1].node && entry[1].node.parentNode) entry[1].node.parentNode.removeChild(entry[1].node);
+        pageCache.delete(entry[0]);
+      });
+      backStack = backStack.filter(function (key) { return pageCache.has(key); });
+      if (legacyReturnPageKey && !pageCache.has(legacyReturnPageKey)) { legacyReturnPageKey = ''; legacyHop = false; }
+    }
+
+    function setCodexHistoryEnabled(enabled, actionNode) {
+      var currentScope = getCurrentScope();
+      enabled = enabled === true;
+      if (!currentScope || currentScope.spaceId !== 'personal' || codexHistoryPreferenceBusy || enabled === (prefs().codexHistoryEnabled === true)) return Promise.resolve(false);
+      var previous = prefs().codexHistoryEnabled === true;
+      var epoch = ++codexHistoryPreferenceEpoch;
+      refreshEpoch += 1;
+      codexHistoryPreferenceBusy = true;
+      codexHistoryPendingValue = enabled;
+      if (actionNode) actionNode.disabled = true;
+      var saving = savePreferences({ codexHistoryEnabled: enabled }, { render: false });
+      if (!enabled) {
+        resetCodexHistoryState(currentScope);
+        removeCodexHistoryPages();
+        renderSidebar();
+      }
+      return saving.then(function (saved) {
+        if (epoch !== codexHistoryPreferenceEpoch || !sameScope(currentScope, getCurrentScope())) return false;
+        refreshEpoch += 1;
+        codexHistoryPreferenceBusy = false;
+        codexHistoryPendingValue = null;
+        if (!saved) {
+          if (snapshot) snapshot.preferences = Object.assign({}, prefs(), { codexHistoryEnabled: previous });
+          resetCodexHistoryState(currentScope);
+          if (!navStatus) setNavStatus(tr('历史展示偏好未能保存。', 'Could not save the history display preference.'), 'error');
+          renderSidebar();
+          return false;
+        }
+        if (snapshot) snapshot.preferences = Object.assign({}, prefs(), { codexHistoryEnabled: enabled });
+        setNavStatus('', '');
+        if (enabled) resetCodexHistoryState(currentScope);
+        renderSidebar();
+        return true;
+      }).catch(function (error) {
+        if (epoch === codexHistoryPreferenceEpoch && sameScope(currentScope, getCurrentScope())) {
+          refreshEpoch += 1;
+          codexHistoryPreferenceBusy = false;
+          codexHistoryPendingValue = null;
+          if (snapshot) snapshot.preferences = Object.assign({}, prefs(), { codexHistoryEnabled: previous });
+          resetCodexHistoryState(currentScope);
+          setNavStatus(messageForError(error, tr('偏好未能保存。', 'Preferences could not be saved.')), 'error');
+          renderSidebar();
+        }
+        return false;
+      });
+    }
+
+    function resetCodexHistoryState(currentScope) {
+      codexHistoryEpoch += 1;
+      codexHistoryState = { scopeKey: codexScopeKey(currentScope), sources: null, loading: false, error: '', projects: new Map(), epoch: codexHistoryEpoch };
+      codexQueryTimers.forEach(function (timer) { clearTimeout(timer); });
+      codexQueryTimers.clear();
+    }
+
+    function validCodexHistoryResponse(result, currentScope) {
+      return !!result && result.ok === true && String(result.spaceId) === String(currentScope.spaceId) &&
+        String(result.scopeRevision) === String(currentScope.scopeRevision);
+    }
+
+    function codexHistoryError(result, fallback) {
+      if (result && result.message) return String(result.message);
+      return messageForError(result, fallback || tr('无法读取 Codex 历史。', 'Unable to read Codex history.'));
+    }
+
+    function codexRequest(currentScope, request, epoch) {
+      if (!bridge || typeof bridge.unifiedWorkspaceCodexHistory !== 'function') return Promise.reject(new Error(tr('Codex 历史服务暂不可用。', 'Codex history is not available yet.')));
+      if (!currentScope || currentScope.spaceId !== 'personal' || !codexHistoryEnabled()) return Promise.resolve(null);
+      var currentEpoch = epoch === undefined ? codexHistoryState.epoch : epoch;
+      return Promise.resolve(bridge.unifiedWorkspaceCodexHistory(Object.assign({}, currentScope, request))).then(function (result) {
+        if (!sameScope(currentScope, getCurrentScope()) || currentEpoch !== codexHistoryState.epoch || !codexHistoryEnabled()) return null;
+        if (!validCodexHistoryResponse(result, currentScope)) throw new Error(codexHistoryError(result, tr('历史读取回执范围不匹配。', 'History response scope did not match.')));
+        return result;
+      });
+    }
+
+    function ensureCodexHistorySources() {
+      var currentScope = getCurrentScope();
+      if (!currentScope || currentScope.spaceId !== 'personal' || !codexHistoryEnabled()) return Promise.resolve(false);
+      var key = codexScopeKey(currentScope);
+      if (codexHistoryState.scopeKey !== key) resetCodexHistoryState(currentScope);
+      if (codexHistoryState.sources) {
+        if (view === 'projects') codexHistoryState.sources.forEach(function (source) {
+          var projectState = source && codexHistoryState.projects.get(String(source.id));
+          if (source && ['available', 'partial'].indexOf(String(source.status)) >= 0 && !projectState) loadCodexHistoryProjects(source, currentScope, codexHistoryState.epoch);
+        });
+        return Promise.resolve(false);
+      }
+      if (codexHistoryState.loading || codexHistoryState.error) return Promise.resolve(false);
+      var ownerState = codexHistoryState;
+      var epoch = codexHistoryState.epoch;
+      codexHistoryState.loading = true;
+      Promise.resolve().then(function () { return codexRequest(currentScope, { action: 'sources' }, epoch); }).then(function (result) {
+        if (!result || codexHistoryState !== ownerState || epoch !== codexHistoryState.epoch || !sameScope(currentScope, getCurrentScope())) return;
+        codexHistoryState.sources = Array.isArray(result.sources) ? result.sources : [];
+        codexHistoryState.loading = false;
+        if (view === 'projects') codexHistoryState.sources.forEach(function (source) {
+          if (source && ['available', 'partial'].indexOf(String(source.status)) >= 0) loadCodexHistoryProjects(source, currentScope, epoch);
+        });
+        if (view === 'projects') renderSidebar();
+      }).catch(function (error) {
+        if (codexHistoryState !== ownerState || epoch !== codexHistoryState.epoch || !sameScope(currentScope, getCurrentScope())) return;
+        codexHistoryState.loading = false;
+        codexHistoryState.error = messageForError(error, tr('无法读取 Codex 来源。', 'Unable to read Codex sources.'));
+        if (view === 'projects') renderSidebar();
+      });
+      return Promise.resolve(true);
+    }
+
+    function loadCodexHistoryProjects(source, currentScope, epoch, force) {
+      if (!source || !source.id || ['available', 'partial'].indexOf(String(source.status)) < 0) return Promise.resolve(false);
+      var key = String(source.id);
+      var state = codexHistoryState.projects.get(key);
+      if (state && (state.loading || state.loaded) && !force) return Promise.resolve(false);
+      state = { loading: true, loaded: false, error: '', projects: [], unassigned: null, warnings: [] };
+      codexHistoryState.projects.set(key, state);
+      var ownerState = codexHistoryState;
+      return codexRequest(currentScope, { action: 'projects', sourceId: key }, epoch).then(function (result) {
+        if (!result || codexHistoryState !== ownerState || epoch !== codexHistoryState.epoch || !sameScope(currentScope, getCurrentScope())) return false;
+        state.loading = false; state.loaded = true; state.source = result.source || source;
+        state.projects = Array.isArray(result.projects) ? result.projects : [];
+        state.unassigned = result.unassigned || { threadCount: 0, archivedThreadCount: 0, unknownCount: 0 };
+        state.warnings = Array.isArray(result.warnings) ? result.warnings : [];
+        if (view === 'projects') renderSidebar();
+        return true;
+      }).catch(function (error) {
+        if (codexHistoryState !== ownerState || epoch !== codexHistoryState.epoch || !sameScope(currentScope, getCurrentScope())) return false;
+        state.loading = false; state.loaded = false;
+        state.error = messageForError(error, tr('无法读取此来源中的工程。', 'Unable to read projects from this source.'));
+        if (view === 'projects') renderSidebar();
+        return false;
+      });
+    }
+
+    function codexStatusLabel(status) {
+      var labels = {
+        available: ['可用', 'Available'], partial: ['部分可读', 'Partially available'],
+        unsupported: ['格式不支持', 'Unsupported format'], unavailable: ['来源不可用', 'Unavailable']
+      };
+      var entry = labels[String(status || '')];
+      return entry ? tr(entry[0], entry[1]) : String(status || '');
+    }
+
+    function codexLogo(className) {
+      var image = el('img', className || 'ouw-codex-logo');
+      image.src = 'assets/agent-logos/codex.svg';
+      image.alt = '';
+      image.setAttribute('aria-hidden', 'true');
+      return image;
+    }
+
+    function codexSidebarSourceLabel(source) {
+      var full = String(source && source.label || tr('Codex 来源', 'Codex source'));
+      var separator = full.lastIndexOf('·');
+      var basename = separator >= 0 ? full.slice(separator + 1).trim() : full;
+      return basename.length > 8 ? '…' + basename.slice(-6) : full;
+    }
+
+    function renderCodexHistorySources(host) {
+      var currentScope = getCurrentScope();
+      var section = el('section', 'ouw-codex-history-section');
+      var headingRow = el('div', 'ouw-list-heading-row');
+      headingRow.appendChild(sectionHeading(tr('旧会话', 'Past conversations')));
+      section.appendChild(headingRow);
+      if (!currentScope || currentScope.spaceId !== 'personal') {
+        section.appendChild(el('div', 'ouw-subtle-empty', tr('Codex 历史仅在个人空间显示。', 'Codex history is available in personal space only.')));
+        host.appendChild(section);
+        return;
+      }
+      var optedIn = codexHistoryEnabled();
+      var intro = el('div', 'ouw-codex-opt-in-note', tr(
+        '原有会话仍保留在 Codex。接入后仅可浏览，不会自动执行任务或绑定目录。',
+        'Earlier conversations stay in Codex. Connecting only lets you browse; nothing runs or binds folders automatically.'
+      ));
+      section.appendChild(intro);
+      if (!optedIn) {
+        var connect = button(tr('接入 Codex 历史', 'Connect Codex history'), 'ouw-inline-action ouw-codex-connect', function () { setCodexHistoryEnabled(true, connect); });
+        connect.setAttribute('aria-label', tr('接入 Codex 历史', 'Connect Codex history'));
+        connect.disabled = codexHistoryPreferenceBusy;
+        section.appendChild(connect);
+        host.appendChild(section);
+        return;
+      }
+      var actions = el('div', 'ouw-codex-history-actions');
+      actions.appendChild(button(tr('刷新来源', 'Refresh sources'), 'ouw-small-action', refreshCodexHistorySources));
+      var hide = button(tr('关闭展示', 'Hide history'), 'ouw-small-action', function () { setCodexHistoryEnabled(false, hide); });
+      hide.setAttribute('aria-label', tr('关闭 Codex 历史展示', 'Hide Codex history'));
+      actions.appendChild(hide);
+      section.appendChild(actions);
+      ensureCodexHistorySources();
+      if (!bridge || typeof bridge.unifiedWorkspaceCodexHistory !== 'function') {
+        section.appendChild(el('div', 'ouw-subtle-empty', tr('Codex 历史服务暂不可用。', 'Codex history is unavailable.')));
+      } else if (codexHistoryState.loading || codexHistoryState.sources === null && !codexHistoryState.error) {
+        section.appendChild(el('div', 'ouw-subtle-empty', tr('正在读取历史来源…', 'Reading history sources…')));
+      } else if (codexHistoryState.error) {
+        section.appendChild(el('div', 'ouw-codex-error', codexHistoryState.error));
+        section.appendChild(button(tr('重试', 'Retry'), 'ouw-inline-action', refreshCodexHistorySources));
+      } else if (!codexHistoryState.sources.length) {
+        section.appendChild(el('div', 'ouw-subtle-empty', tr('没有发现可读取的 Codex 历史来源。', 'No readable Codex history sources were found.')));
+      } else {
+        codexHistoryState.sources.forEach(function (source) { renderCodexSourceGroup(section, source, currentScope); });
+      }
+      host.appendChild(section);
+    }
+
+    function refreshCodexHistorySources() {
+      var currentScope = getCurrentScope();
+      if (!currentScope || currentScope.spaceId !== 'personal' || !codexHistoryEnabled()) return;
+      codexQueryTimers.forEach(function (timer) { clearTimeout(timer); });
+      codexQueryTimers.clear();
+      codexHistoryState = { scopeKey: codexScopeKey(currentScope), sources: null, loading: false, error: '', projects: new Map(), epoch: codexHistoryState.epoch };
+      renderSidebar();
+    }
+
+    function renderCodexSourceGroup(host, source, currentScope) {
+      if (!source || !source.id) return;
+      var sourceKey = String(source.id);
+      var state = codexHistoryState.projects.get(sourceKey);
+      var group = el('section', 'ouw-codex-source-group');
+      group.dataset.ouwCodexSource = sourceKey;
+      var header = el('div', 'ouw-codex-source-header');
+      header.appendChild(codexLogo('ouw-codex-logo'));
+      var sourceLabel = el('span', 'ouw-codex-source-label', codexSidebarSourceLabel(source));
+      sourceLabel.title = String(source.label || tr('Codex 来源', 'Codex source'));
+      sourceLabel.setAttribute('aria-label', String(source.label || tr('Codex 来源', 'Codex source')));
+      header.appendChild(sourceLabel);
+      header.appendChild(el('span', 'ouw-codex-status', codexStatusLabel(source.status)));
+      group.appendChild(header);
+      if (source.status === 'unavailable' || source.status === 'unsupported') {
+        group.appendChild(el('div', 'ouw-subtle-empty', source.status === 'unsupported'
+          ? tr('此来源的数据格式暂不支持读取。', 'This source format is not supported yet.')
+          : tr('此来源暂时无法读取。', 'This source cannot be read right now.')));
+        host.appendChild(group);
+        return;
+      }
+      if (!state) {
+        group.appendChild(el('div', 'ouw-subtle-empty', tr('正在读取工程…', 'Reading projects…')));
+        host.appendChild(group);
+        return;
+      }
+      if (state.loading) group.appendChild(el('div', 'ouw-subtle-empty', tr('正在读取工程…', 'Reading projects…')));
+      else if (state.error) {
+        group.appendChild(el('div', 'ouw-codex-error', state.error));
+        group.appendChild(button(tr('重试', 'Retry'), 'ouw-inline-action', function () { loadCodexHistoryProjects(source, currentScope, codexHistoryState.epoch, true); }));
+      } else {
+        state.projects.forEach(function (project) {
+          if (!project || !project.id) return;
+          var card = el('div', 'ouw-codex-project-card');
+          var open = button('', 'ouw-codex-project-open', function () { openCodexProject(source, project); });
+          open.setAttribute('aria-label', tr('打开 Codex 工程 ', 'Open Codex project ') + String(project.name || project.nativeId || project.id));
+          open.appendChild(codexLogo('ouw-codex-project-logo'));
+          var copy = el('span', 'ouw-codex-project-copy');
+          copy.appendChild(el('span', 'ouw-codex-project-name', String(project.name || project.nativeId || tr('未命名工程', 'Untitled project'))));
+          copy.appendChild(el('span', 'ouw-codex-project-meta', tr('只读历史 · ', 'Read-only history · ') + String(Number(project.threadCount) || 0) + ' ' + tr('会话', 'threads') + ' · ' + String(Number(project.archivedThreadCount) || 0) + ' ' + tr('已归档', 'archived')));
+          open.appendChild(copy);
+          card.appendChild(open);
+          group.appendChild(card);
+        });
+        var unassigned = state.unassigned || {};
+        var unassignedCount = Number(unassigned.threadCount) || 0;
+        var archivedCount = Number(unassigned.archivedThreadCount) || 0;
+        var unknownCount = Number(unassigned.unknownCount) || 0;
+        if (unassignedCount || archivedCount || unknownCount) {
+          var unassignedButton = button('', 'ouw-codex-unassigned', function () { openCodexUnassigned(source, unassigned); });
+          unassignedButton.appendChild(el('span', 'ouw-codex-unassigned-title', tr('未归工程会话', 'Projectless sessions')));
+          unassignedButton.appendChild(el('span', 'ouw-codex-project-meta', unassignedCount + ' ' + tr('会话', 'threads') + ' · ' + archivedCount + ' ' + tr('已归档', 'archived')));
+          if (unknownCount) unassignedButton.appendChild(el('span', 'ouw-codex-project-meta', tr('其中归属未记录：', 'Membership not recorded: ') + unknownCount));
+          group.appendChild(unassignedButton);
+          group.appendChild(el('div', 'ouw-codex-membership-note', tr('列表会标明哪些会话尚未归属，哪些会话的归属未记录。', 'The list distinguishes unassigned sessions from sessions with unknown membership.')));
+        }
+        if (!state.projects.length && !unassignedCount && !archivedCount && !unknownCount) {
+          group.appendChild(el('div', 'ouw-subtle-empty', tr('此来源没有可显示的工程或未归项目会话。', 'This source has no projects or projectless sessions to show.')));
+        }
+        state.warnings.forEach(function (warning) {
+          if (typeof warning === 'string' && warning) group.appendChild(el('div', 'ouw-codex-warning', codexWarningLabel(warning)));
+        });
+      }
+      host.appendChild(group);
+    }
+
+    function codexCompositeId(sourceId, nativeId) {
+      return encodeURIComponent(String(sourceId)) + '::' + encodeURIComponent(String(nativeId));
+    }
+
+    function codexPage(kind, source, item) {
+      var type = kind === 'thread' ? 'CodexThread' : kind === 'unassigned' ? 'CodexUnassigned' : 'CodexProject';
+      var itemId = kind === 'thread' ? item.id : kind === 'unassigned' ? 'unassigned' : item.id;
+      var page = getPage({ type: type, id: codexCompositeId(source.id, itemId) });
+      if (!page.codex) page.codex = { kind: kind, source: source, item: item, list: null, history: null };
+      else { page.codex.kind = kind; page.codex.source = source; page.codex.item = item; }
+      return page;
+    }
+
+    function openCodexPage(page) {
+      var currentScope = getCurrentScope();
+      if (!currentScope || currentScope.spaceId !== 'personal' || !codexHistoryEnabled()) return;
+      if (currentPageKey && currentPageKey !== page.key) backStack.push(currentPageKey);
+      legacyHop = false;
+      contentRoot.hidden = false;
+      contentMount.hidden = false;
+      showLegacyContent(false);
+      if (page.codex.kind === 'project' || page.codex.kind === 'unassigned') {
+        if (!page.codex.list) page.codex.list = { query: '', archived: false, items: [], cursor: null, warnings: [], loading: false, loaded: false, error: '', requestId: 0 };
+        page.codex.list.loading = true;
+      } else if (!page.codex.history) {
+        page.codex.history = { items: [], cursor: null, coverage: null, warnings: [], loading: true, loaded: false, error: '', requestId: 0, thread: page.codex.item };
+      } else {
+        page.codex.history.loading = true;
+      }
+      showPage(page);
+      if (page.codex.kind === 'project' || page.codex.kind === 'unassigned') loadCodexThreadList(page, false);
+      else loadCodexThreadHistory(page, false);
+    }
+
+    function openCodexProject(source, project) { openCodexPage(codexPage('project', source, project)); }
+    function openCodexUnassigned(source, summary) {
+      openCodexPage(codexPage('unassigned', source, Object.assign({ id: 'unassigned', name: tr('未归工程会话', 'Projectless sessions') }, summary || {})));
+    }
+    function openCodexThread(source, thread) { openCodexPage(codexPage('thread', source, thread)); }
+
+    function loadCodexThreadList(page, append) {
+      if (!page || !page.codex || !page.codex.list) return Promise.resolve(false);
+      var currentScope = getCurrentScope();
+      if (!currentScope || currentScope.spaceId !== 'personal') return Promise.resolve(false);
+      var list = page.codex.list;
+      var epoch = codexHistoryState.epoch;
+      var requestId = ++list.requestId;
+      var cursor = append ? list.cursor : null;
+      list.loading = true; list.error = '';
+      if (!append) { list.items = []; list.cursor = null; list.warnings = []; list.loaded = false; }
+      if (currentPageKey === page.key) renderPage(page);
+      var request = {
+        action: 'threads', sourceId: String(page.codex.source.id),
+        projectId: page.codex.kind === 'unassigned' ? null : String(page.codex.item.id),
+        archived: !!list.archived, query: String(list.query || ''), limit: 30
+      };
+      if (cursor) request.cursor = cursor;
+      return codexRequest(currentScope, request, epoch).then(function (result) {
+        if (!result || list.requestId !== requestId || !sameScope(currentScope, getCurrentScope())) return false;
+        var nextItems = Array.isArray(result.items) ? result.items : [];
+        list.items = append ? list.items.concat(nextItems) : nextItems;
+        list.cursor = result.nextCursor || null; list.warnings = Array.isArray(result.warnings) ? result.warnings : [];
+        list.loading = false; list.loaded = true;
+        if (currentPageKey === page.key) renderPage(page);
+        return true;
+      }).catch(function (error) {
+        if (list.requestId !== requestId || !sameScope(currentScope, getCurrentScope())) return false;
+        list.loading = false; list.error = messageForError(error, tr('无法读取历史会话。', 'Unable to read session history.'));
+        if (currentPageKey === page.key) renderPage(page);
+        return false;
+      });
+    }
+
+    function scheduleCodexThreadQuery(page, query, input) {
+      if (!page || !page.codex || !page.codex.list) return;
+      var list = page.codex.list;
+      if (list.composing) return;
+      list.query = String(query || '');
+      if (input) list.searchSelection = [input.selectionStart, input.selectionEnd];
+      var timerKey = page.key;
+      clearTimeout(codexQueryTimers.get(timerKey));
+      codexQueryTimers.set(timerKey, setTimeout(function () {
+        codexQueryTimers.delete(timerKey);
+        if (pageCache.get(page.key) !== page || !sameScope(scope, getCurrentScope())) return;
+        loadCodexThreadList(page, false);
+      }, 180));
+    }
+
+    function loadCodexThreadHistory(page, append) {
+      if (!page || !page.codex || !page.codex.history) return Promise.resolve(false);
+      var currentScope = getCurrentScope();
+      if (!currentScope || currentScope.spaceId !== 'personal') return Promise.resolve(false);
+      var history = page.codex.history;
+      var epoch = codexHistoryState.epoch;
+      var requestId = ++history.requestId;
+      var cursor = append ? history.cursor : null;
+      history.loading = true; history.error = '';
+      if (!append) { history.items = []; history.cursor = null; history.coverage = null; history.loaded = false; }
+      if (currentPageKey === page.key) renderPage(page);
+      var request = { action: 'thread', sourceId: String(page.codex.source.id), threadId: String(history.thread.id), limit: 30 };
+      if (cursor) request.cursor = cursor;
+      return codexRequest(currentScope, request, epoch).then(function (result) {
+        if (!result || history.requestId !== requestId || !sameScope(currentScope, getCurrentScope())) return false;
+        history.thread = result.thread || history.thread;
+        history.items = append ? history.items.concat(Array.isArray(result.items) ? result.items : []) : (Array.isArray(result.items) ? result.items : []);
+        history.cursor = result.nextCursor || null;
+        history.coverage = result.coverage || null;
+        history.warnings = Array.isArray(result.warnings) ? result.warnings : [];
+        history.loading = false; history.loaded = true;
+        if (currentPageKey === page.key) {
+          var titleNode = pageHeader.querySelector('[data-ouw-title]');
+          if (titleNode) titleNode.textContent = pageTitle(page);
+          renderPage(page);
+        }
+        return true;
+      }).catch(function (error) {
+        if (history.requestId !== requestId || !sameScope(currentScope, getCurrentScope())) return false;
+        history.loading = false; history.error = messageForError(error, tr('无法读取历史会话。', 'Unable to read session history.'));
+        if (currentPageKey === page.key) renderPage(page);
+        return false;
+      });
     }
 
     function projectEvidenceKey(project, currentScope) {
@@ -1317,6 +1753,473 @@
 
     function currentPage() { return currentPageKey ? pageCache.get(currentPageKey) || null : null; }
 
+    function fileParticipationIdentity(page) {
+      var currentScope = getCurrentScope();
+      var file = page && page.file || {};
+      var rootId = String(file.rootId || page && page.ref && page.ref.rootId || '');
+      var fileId = String(file.fileId || page && page.ref && page.ref.id || '');
+      var revision = file.revision !== undefined && file.revision !== null ? file.revision : page && page.ref && page.ref.revision;
+      if (!currentScope || !page || page.ref.type !== 'FileRef' || !rootId || !fileId || revision === undefined || revision === null ||
+          file.identityVerified !== true || file.historicalChanged === true) return null;
+      return {
+        scope: currentScope,
+        rootId: rootId,
+        fileId: fileId,
+        revision: revision,
+        key: [currentScope.spaceId, currentScope.scopeRevision, rootId, fileId, revision].join('::')
+      };
+    }
+
+    function isVisibleFilePage(page) {
+      var result = page && page.file && page.file.result;
+      var hasCurrentPreview = !!result && (typeof result.content === 'string' || typeof result.text === 'string' || typeof result.body === 'string');
+      return !!page && page.ref && page.ref.type === 'FileRef' && page.key === currentPageKey &&
+        !page.loading && !page.error && hasCurrentPreview && page.node && !page.node.hidden && contentRoot && !contentRoot.hidden &&
+        (!document || document.visibilityState !== 'hidden');
+    }
+
+    function clearFileParticipation() {
+      var previousPageKey = fileParticipationState.pageKey;
+      fileParticipationEpoch += 1;
+      clearTimeout(fileParticipationPollTimer);
+      fileParticipationPollTimer = 0;
+      fileParticipationExpandedKey = '';
+      fileParticipationState = { key: '', pageKey: '', data: null, loading: false, error: '', epoch: fileParticipationEpoch };
+      var previousPage = previousPageKey && pageCache.get(previousPageKey);
+      var previousNode = previousPage && previousPage.body && previousPage.body.querySelector('.ouw-file-collaboration');
+      if (previousNode) previousNode.remove();
+    }
+
+    function fileParticipationError(result, fallback) {
+      if (result && result.message) return String(result.message);
+      return messageForError(result, fallback || tr('协作记录未获取。', 'File participation has not been retrieved.'));
+    }
+
+    function validFileParticipationResponse(result, identity) {
+      return !!result && result.ok === true && String(result.spaceId) === identity.scope.spaceId &&
+        String(result.scopeRevision) === String(identity.scope.scopeRevision) && String(result.rootId) === identity.rootId &&
+        String(result.fileId) === identity.fileId && String(result.revision) === String(identity.revision);
+    }
+
+    function fileParticipationRequestIsCurrent(identity, epoch, page) {
+      var currentIdentity = fileParticipationIdentity(page);
+      return fileParticipationState.epoch === epoch && fileParticipationState.key === identity.key &&
+        sameScope(identity.scope, getCurrentScope()) && currentIdentity && currentIdentity.key === identity.key && isVisibleFilePage(page);
+    }
+
+    function scheduleFileParticipationPoll(page) {
+      clearTimeout(fileParticipationPollTimer);
+      fileParticipationPollTimer = 0;
+      if (!isVisibleFilePage(page)) return;
+      fileParticipationPollTimer = setTimeout(function () {
+        fileParticipationPollTimer = 0;
+        if (isVisibleFilePage(page)) requestFileParticipation(page, true);
+      }, 15000);
+    }
+
+    function requestFileParticipation(page, force) {
+      var identity = fileParticipationIdentity(page);
+      if (!isVisibleFilePage(page) || !identity) {
+        if (fileParticipationState.pageKey && (!page || fileParticipationState.pageKey !== page.key || !isVisibleFilePage(page))) clearFileParticipation();
+        return Promise.resolve(false);
+      }
+      if (fileParticipationState.key !== identity.key) {
+        clearFileParticipation();
+        fileParticipationState = { key: identity.key, pageKey: page.key, data: null, loading: false, error: '', epoch: fileParticipationEpoch };
+      }
+      if (fileParticipationState.loading) {
+        if (force) fileParticipationState.refreshAfterCurrent = true;
+        return Promise.resolve(false);
+      }
+      if (!force && (fileParticipationState.data || fileParticipationState.error)) return Promise.resolve(false);
+      if (!bridge || typeof bridge.unifiedWorkspaceFileParticipation !== 'function') {
+        fileParticipationState.error = tr('协作记录未获取：服务暂不可用。', 'File participation has not been retrieved: service unavailable.');
+        updateFileParticipationView(page);
+        scheduleFileParticipationPoll(page);
+        return Promise.resolve(false);
+      }
+      var state = fileParticipationState;
+      state.refreshAfterCurrent = false;
+      var epoch = state.epoch;
+      var previousData = state.data;
+      state.loading = true;
+      state.error = '';
+      if (!previousData) updateFileParticipationView(page);
+      var request = {
+        spaceId: identity.scope.spaceId,
+        scopeRevision: identity.scope.scopeRevision,
+        rootId: identity.rootId,
+        fileId: identity.fileId,
+        expectedRevision: identity.revision
+      };
+      var timeoutError = new Error(tr('参与状态更新未确认。', 'Participation status update was not confirmed.'));
+      timeoutError.code = 'PARTICIPATION_TIMEOUT';
+      var requestPromise = Promise.resolve().then(function () { return bridge.unifiedWorkspaceFileParticipation(request); });
+      var requestTimer;
+      var boundedRequest = new Promise(function (resolve, reject) {
+        requestTimer = setTimeout(function () { reject(timeoutError); }, 8000);
+        state.requestTimer = requestTimer;
+        requestPromise.then(resolve, reject);
+      });
+      return boundedRequest.then(function (result) {
+        if (!fileParticipationRequestIsCurrent(identity, epoch, page)) return false;
+        if (!validFileParticipationResponse(result, identity)) throw new Error(fileParticipationError(result, tr('协作记录响应范围或文件版本不匹配。', 'Participation response did not match this file or revision.')));
+        var nextData = {
+          participants: Array.isArray(result.participants) ? result.participants.filter(function (item) {
+            return item && item.kind === 'bot' && item.actorRef && item.actorRef.type === 'BotInstanceRef' && item.actorRef.id;
+          }) : [],
+          records: Array.isArray(result.records) ? result.records.slice(0, 100) : [],
+          truncated: result.truncated === true,
+          totalRecords: Number.isSafeInteger(Number(result.totalRecords)) && Number(result.totalRecords) >= 0 ? Number(result.totalRecords) : 0,
+          observedAt: result.observedAt || ''
+        };
+        state.loading = false;
+        state.error = '';
+        var sameData = previousData && JSON.stringify({ participants: previousData.participants, records: previousData.records, truncated: previousData.truncated, totalRecords: previousData.totalRecords }) ===
+          JSON.stringify({ participants: nextData.participants, records: nextData.records, truncated: nextData.truncated, totalRecords: nextData.totalRecords });
+        state.data = nextData;
+        if (!sameData) updateFileParticipationView(page);
+        if (state.refreshAfterCurrent) requestFileParticipation(page, true);
+        else scheduleFileParticipationPoll(page);
+        return true;
+      }).catch(function (error) {
+        if (!fileParticipationRequestIsCurrent(identity, epoch, page)) return false;
+        state.loading = false;
+        state.data = null;
+        state.error = error && error.code === 'PARTICIPATION_TIMEOUT'
+          ? tr('更新未确认。', 'Update not confirmed.')
+          : messageForError(error, tr('协作记录未获取。', 'File participation has not been retrieved.'));
+        updateFileParticipationView(page);
+        var code = String(error && error.code || '');
+        if (state.refreshAfterCurrent) requestFileParticipation(page, true);
+        else if (!/REVOKED|ACCESS_DENIED|PERMISSION/i.test(code)) scheduleFileParticipationPoll(page);
+        return false;
+      }).finally(function () {
+        clearTimeout(requestTimer);
+        if (state.requestTimer === requestTimer) state.requestTimer = undefined;
+      });
+    }
+
+    function syncFileParticipation(page, force) {
+      if (!isVisibleFilePage(page) || !fileParticipationIdentity(page)) {
+        if (fileParticipationState.pageKey) clearFileParticipation();
+        return Promise.resolve(false);
+      }
+      return requestFileParticipation(page, force === true);
+    }
+
+    function fileParticipationActorKey(record) {
+      var ref = record && record.actorRef;
+      return ref && ref.id ? String(ref.id) : String(record && record.actorName || tr('未知参与者', 'Unknown participant'));
+    }
+
+    function fileParticipationActorLabel(record) {
+      if (!record) return tr('未知参与者', 'Unknown participant');
+      if (record.actorKind === 'human') return String(record.actorName || tr('Human', 'Human'));
+      if (record.actorKind === 'bot') return String(record.actorName || tr('BOT', 'BOT'));
+      return tr('未知参与者', 'Unknown participant');
+    }
+
+    function fileParticipationActionLabel(action) {
+      var labels = {
+        context_submitted: ['已提交文件上下文', 'Submitted file context'],
+        deliverable_confirmed: ['用户确认交付文件', 'Human confirmed this deliverable'],
+        file_read: ['读取此文件', 'Read this file'],
+        file_modified: ['修改此文件', 'Modified this file']
+      };
+      var entry = labels[String(action || '')];
+      return entry ? tr(entry[0], entry[1]) : tr('文件活动', 'File activity');
+    }
+
+    function fileParticipationTime(value) {
+      if (!value) return '';
+      var date = new Date(value);
+      return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString();
+    }
+
+    function fileParticipationModelLabel(value) {
+      value = value && typeof value === 'object' ? value : {};
+      var requested = typeof value.requested === 'string' && value.requested.trim() ? value.requested : tr('未记录', 'Not recorded');
+      var resolved = typeof value.resolved === 'string' && value.resolved.trim() ? value.resolved : tr('未记录', 'Not recorded');
+      var reported = typeof value.reported === 'string' && value.reported.trim() ? value.reported : tr('未报告', 'Not reported');
+      var provider = typeof value.providerId === 'string' && value.providerId.trim() ? value.providerId : '';
+      return tr('请求 ' + requested + ' · 解析 ' + resolved + ' · 执行器报告 ' + reported + (provider ? ' · 提供方 ' + provider : ''),
+        'Requested ' + requested + ' · Resolved ' + resolved + ' · Executor-reported ' + reported + (provider ? ' · Provider ' + provider : ''));
+    }
+
+    function fileParticipationRef(value, kind, host) {
+      if (!value) return;
+      var ref = typeof value === 'string' ? { id: value } : value;
+      var id = ref && (ref.id || ref.taskId || ref.runId);
+      if (!id) return;
+      var type = kind === 'run' ? 'Run' : 'WorkTask';
+      var label = (kind === 'run' ? 'Run ' : tr('任务 ', 'Task ')) + String(id);
+      if (ref.type === 'Run' || ref.type === 'WorkTask') type = ref.type;
+      var action = button(label, 'ouw-file-collab-ref', function () { openEntity({ type: type, id: String(id) }); });
+      action.setAttribute('aria-label', label);
+      host.appendChild(action);
+    }
+
+    function fileParticipationExecutorLogo(adapterId) {
+      var adapter = String(adapterId || '').toLowerCase();
+      var brand = executorBrands[adapter] || 'generic';
+      var image = el('img', 'ouw-file-collab-executor-logo');
+      image.alt = '';
+      image.setAttribute('aria-hidden', 'true');
+      image.src = 'assets/agent-logos/' + brand + (brand === 'aider' ? '.png' : '.svg');
+      return image;
+    }
+
+    function fileParticipationBotAvatar(participant) {
+      var actorRef = participant && participant.actorRef || {};
+      var actorId = String(actorRef.id || participant && participant.botId || '');
+      var bot = (snapshot && snapshot.bots || []).find(function (item) { return String(item.id) === actorId || String(item.botId || '') === actorId; }) || null;
+      var legacy = {};
+      try { legacy = getLegacyState() || {}; } catch (error) {}
+      var botId = String(bot && (bot.botId || bot.id) || participant && participant.botId || actorId);
+      var source = (legacy.bots || []).find(function (item) { return String(item.id) === botId; }) || {};
+      var instance = (legacy.instances || []).find(function (item) { return String(item.spaceId || '') === String(scope && scope.spaceId || '') && String(item.botId) === botId; }) || {};
+      var display = Object.assign({}, source, bot || {}, {
+        name: participant && participant.name || safeName(bot) || source.name || botId,
+        avatar: instance.avatar || source.avatar || bot && bot.avatar || '',
+        color: instance.color || source.color || bot && bot.color || '#787878'
+      });
+      return display;
+    }
+
+    function fileParticipationAdapters(participant, records) {
+      var values = Array.isArray(participant && participant.adapterIds) ? participant.adapterIds.slice() : [];
+      var participantIds = [participant && participant.key, participant && participant.botId, participant && participant.actorRef && participant.actorRef.id].filter(Boolean).map(String);
+      (records || []).forEach(function (record) {
+        if (!record || record.actorKind !== 'bot' || !record.adapterId || participantIds.indexOf(fileParticipationActorKey(record)) < 0) return;
+        values.push(record.adapterId);
+      });
+      return values.map(function (item) { return String(item || '').trim(); }).filter(function (item, index, all) { return item && all.indexOf(item) === index; });
+    }
+
+    function renderFileParticipationDetail(page, host, expandedKey, participants, records) {
+      if (!expandedKey) return;
+      if (expandedKey === 'participants') {
+        participants.forEach(function (participant) {
+          if (!participant || participant.kind !== 'bot') return;
+          var display = fileParticipationBotAvatar(participant);
+          var row = el('article', 'ouw-file-collab-record');
+          var head = el('div', 'ouw-file-collab-record-head');
+          head.appendChild(el('strong', '', String(display.name || participant.name || tr('BOT', 'BOT'))));
+          head.appendChild(el('span', '', participant.status === 'working_with_context'
+            ? tr('正在处理 · 已引用此文件', 'Working with context · file referenced') : tr('参与记录', 'Participation history')));
+          if (participant.lastAt) {
+            var time = el('time', '', fileParticipationTime(participant.lastAt));
+            time.dateTime = String(participant.lastAt);
+            head.appendChild(time);
+          }
+          row.appendChild(head);
+          var adapters = fileParticipationAdapters(participant, records);
+          if (adapters.length) {
+            var adapterLine = el('div', 'ouw-file-collab-record-links');
+            adapters.forEach(function (adapterId) {
+              adapterLine.appendChild(fileParticipationExecutorLogo(adapterId));
+              adapterLine.appendChild(el('span', '', adapterId));
+            });
+            row.appendChild(adapterLine);
+          }
+          host.appendChild(row);
+        });
+        return;
+      }
+      if (expandedKey === 'history') {
+        var sorted = records.slice().sort(function (left, right) { return Date.parse(right && right.occurredAt || 0) - Date.parse(left && left.occurredAt || 0); });
+        if (!sorted.length) {
+          host.appendChild(el('div', 'ouw-file-collab-empty', tr('此文件还没有参与记录。', 'No participation records are available for this file.')));
+          return;
+        }
+        sorted.forEach(function (record) {
+          var row = el('article', 'ouw-file-collab-record');
+          var head = el('div', 'ouw-file-collab-record-head');
+          head.appendChild(el('strong', '', fileParticipationActorLabel(record)));
+          head.appendChild(el('span', '', fileParticipationActionLabel(record.action)));
+          if (record.occurredAt) {
+            var time = el('time', '', fileParticipationTime(record.occurredAt));
+            time.dateTime = String(record.occurredAt);
+            head.appendChild(time);
+          }
+          row.appendChild(head);
+          var links = el('div', 'ouw-file-collab-record-links');
+          if (record.taskRef) fileParticipationRef(record.taskRef, 'task', links);
+          if (record.runRef) fileParticipationRef(record.runRef, 'run', links);
+          if (record.adapterId) {
+            links.appendChild(fileParticipationExecutorLogo(record.adapterId));
+            links.appendChild(el('span', '', String(record.adapterId)));
+          }
+          if (record.modelEvidence) links.appendChild(el('span', 'ouw-file-collab-model', fileParticipationModelLabel(record.modelEvidence)));
+          if (record.evidenceKind) links.appendChild(el('span', 'ouw-file-collab-evidence', String(record.evidenceKind)));
+          if (links.childNodes.length) row.appendChild(links);
+          host.appendChild(row);
+        });
+        return;
+      }
+      var participantKey = expandedKey.replace(/^bot:/, '');
+      var participant = participants.find(function (item) { return String(item.key || item.actorRef && item.actorRef.id || item.botId || '') === participantKey; });
+      if (!participant) {
+        if (expandedKey === 'viewer') host.appendChild(el('div', 'ouw-file-collab-empty', tr('你当前正在查看此文件；该查看状态不会保存。', 'You have this file open now; this viewing state is not saved.')));
+        return;
+      }
+      var participantIds = [participant.key, participant.botId, participant.actorRef && participant.actorRef.id].filter(Boolean).map(String);
+      var matched = records.filter(function (record) { return record && record.actorKind === 'bot' && participantIds.indexOf(fileParticipationActorKey(record)) >= 0; });
+      var last = matched.slice().sort(function (left, right) { return Date.parse(right && right.occurredAt || 0) - Date.parse(left && left.occurredAt || 0); })[0];
+      var summary = el('div', 'ouw-file-collab-empty');
+      summary.appendChild(el('span', '', participant.status === 'working_with_context'
+        ? tr('正在处理 · 已引用此文件', 'Working with context · file referenced') : tr('参与记录', 'Participation history')));
+      if (last) summary.appendChild(el('span', '', fileParticipationActionLabel(last.action)));
+      var at = last && last.occurredAt || participant.lastAt;
+      if (at) summary.appendChild(el('time', '', fileParticipationTime(at)));
+      host.appendChild(summary);
+      var adapterIds = fileParticipationAdapters(participant, records);
+      if (adapterIds.length) {
+        var adapterLine = el('div', 'ouw-file-collab-record-links');
+        adapterIds.forEach(function (adapterId) {
+          adapterLine.appendChild(fileParticipationExecutorLogo(adapterId));
+          adapterLine.appendChild(el('span', '', adapterId));
+        });
+        if (last && last.modelEvidence) adapterLine.appendChild(el('span', 'ouw-file-collab-model', fileParticipationModelLabel(last.modelEvidence)));
+        host.appendChild(adapterLine);
+      }
+      if (last) {
+        var refs = el('div', 'ouw-file-collab-record-links');
+        if (last.taskRef) fileParticipationRef(last.taskRef, 'task', refs);
+        if (last.runRef) fileParticipationRef(last.runRef, 'run', refs);
+        if (refs.childNodes.length) host.appendChild(refs);
+      }
+    }
+
+    function renderFileParticipation(page) {
+      if (!isVisibleFilePage(page)) return null;
+      var section = el('section', 'ouw-file-collaboration');
+      section.setAttribute('aria-label', tr('文件参与者', 'File participants'));
+      section.dataset.fileKey = fileParticipationState.key || '';
+      var main = el('div', 'ouw-file-collab-main');
+      var people = el('div', 'ouw-file-collab-people');
+      var viewer = button('', 'ouw-file-collab-person is-viewer', function () {
+        fileParticipationExpandedKey = fileParticipationExpandedKey === 'viewer' ? '' : 'viewer';
+        updateFileParticipationView(page);
+      });
+      viewer.dataset.fileCollabKey = 'viewer';
+      viewer.setAttribute('aria-expanded', String(fileParticipationExpandedKey === 'viewer'));
+      viewer.setAttribute('aria-label', tr('你正在查看此文件', 'You are viewing this file'));
+      viewer.appendChild(el('span', 'ouw-file-collab-avatar ouw-file-collab-viewer-avatar', tr('我', 'You')));
+      var viewerCopy = el('span', 'ouw-file-collab-person-copy');
+      viewerCopy.appendChild(el('span', 'ouw-file-collab-person-name', tr('你', 'You')));
+      viewerCopy.appendChild(el('span', 'ouw-file-collab-person-status', tr('正在查看', 'Viewing now')));
+      viewer.appendChild(viewerCopy);
+      people.appendChild(viewer);
+
+      var data = fileParticipationState.data || { participants: [], records: [], truncated: false, totalRecords: 0 };
+      var participants = Array.isArray(data.participants) ? data.participants : [];
+      participants.slice(0, 5).forEach(function (participant) {
+        if (!participant || participant.kind !== 'bot') return;
+        var key = String(participant.key || participant.actorRef && participant.actorRef.id || participant.botId || '');
+        if (!key) return;
+        var active = participant.status === 'working_with_context';
+        var status = active ? tr('正在处理 · 已引用此文件', 'Working with context · file referenced') : tr('参与记录', 'Participation history');
+        var display = fileParticipationBotAvatar(participant);
+        var person = button('', 'ouw-file-collab-person', function () {
+          var next = 'bot:' + key;
+          fileParticipationExpandedKey = fileParticipationExpandedKey === next ? '' : next;
+          updateFileParticipationView(page);
+        });
+        person.dataset.fileCollabKey = 'bot:' + key;
+        person.setAttribute('aria-expanded', String(fileParticipationExpandedKey === 'bot:' + key));
+        person.setAttribute('aria-label', String(display.name || participant.name || tr('BOT', 'BOT')) + ' · ' + status);
+        var avatar = el('span', 'ouw-file-collab-avatar');
+        if (display.avatar && root.OpenBotAvatars && typeof root.OpenBotAvatars.markup === 'function') {
+          var markup = root.OpenBotAvatars.markup(display.avatar, display.color, { size: 'mini' });
+          if (typeof markup === 'string') avatar.innerHTML = markup;
+        }
+        if (!avatar.childNodes.length) avatar.textContent = String(display.name || '?').slice(0, 1).toUpperCase();
+        person.appendChild(avatar);
+        var adapters = fileParticipationAdapters(participant, data.records);
+        if (adapters.length) {
+          var adapterBadge = el('span', 'ouw-file-collab-adapter-badge');
+          adapterBadge.title = adapters.join(', ');
+          adapterBadge.setAttribute('aria-label', tr('执行器 ', 'Executor ') + adapters.join(', '));
+          adapterBadge.appendChild(fileParticipationExecutorLogo(adapters[0]));
+          if (adapters.length > 1) adapterBadge.appendChild(el('span', '', '+' + (adapters.length - 1)));
+          person.appendChild(adapterBadge);
+        }
+        var copy = el('span', 'ouw-file-collab-person-copy');
+        copy.appendChild(el('span', 'ouw-file-collab-person-name', String(display.name || participant.name || tr('BOT', 'BOT'))));
+        copy.appendChild(el('span', 'ouw-file-collab-person-status' + (active ? ' is-working' : ''), status));
+        person.appendChild(copy);
+        people.appendChild(person);
+      });
+      main.appendChild(people);
+      var recordCount = data.totalRecords || data.records.length;
+      if (recordCount > 0 || participants.some(function (item) { return item && item.status === 'history'; })) {
+        var historyButton = button(tr('参与记录', 'Participation history') + (recordCount ? ' · ' + recordCount : ''), 'ouw-file-collab-history', function () {
+          fileParticipationExpandedKey = fileParticipationExpandedKey === 'history' ? '' : 'history';
+          updateFileParticipationView(page);
+        });
+        historyButton.dataset.fileCollabKey = 'history';
+        historyButton.setAttribute('aria-expanded', String(fileParticipationExpandedKey === 'history'));
+        main.appendChild(historyButton);
+      }
+      if (participants.length > 5) {
+        var moreParticipants = button(tr('更多参与者 · ' + (participants.length - 5), 'More participants · ' + (participants.length - 5)), 'ouw-file-collab-history', function () {
+          fileParticipationExpandedKey = fileParticipationExpandedKey === 'participants' ? '' : 'participants';
+          updateFileParticipationView(page);
+        });
+        moreParticipants.dataset.fileCollabKey = 'participants';
+        moreParticipants.setAttribute('aria-expanded', String(fileParticipationExpandedKey === 'participants'));
+        main.appendChild(moreParticipants);
+      }
+      section.appendChild(main);
+
+      if (fileParticipationState.loading) section.appendChild(el('div', 'ouw-file-collab-status', tr('正在读取参与记录…', 'Reading participation history…')));
+      else if (fileParticipationState.error) {
+        var errorText = fileParticipationState.error === tr('更新未确认。', 'Update not confirmed.')
+          ? fileParticipationState.error
+          : tr('协作记录未获取。', 'File participation has not been retrieved.') + ' ' + fileParticipationState.error;
+        var error = el('div', 'ouw-file-collab-status is-error', errorText);
+        section.appendChild(error);
+        section.appendChild(button(tr('重试', 'Retry'), 'ouw-file-collab-retry', function () { requestFileParticipation(page, true); }));
+      } else if (!data.records.length && !participants.length) {
+        section.appendChild(el('div', 'ouw-file-collab-status', tr('你在查看此文件。', 'You are viewing this file.')));
+      } else if (data.truncated) {
+        section.appendChild(el('div', 'ouw-file-collab-status', tr('显示 ' + data.records.length + ' 条记录（优先当前任务，共 ' + data.totalRecords + ' 条）', 'Showing ' + data.records.length + ' records, prioritizing current tasks (' + data.totalRecords + ' total).')));
+      }
+      var detail = el('div', 'ouw-file-collab-detail');
+      detail.hidden = !fileParticipationExpandedKey;
+      renderFileParticipationDetail(page, detail, fileParticipationExpandedKey, participants, data.records);
+      section.appendChild(detail);
+      return section;
+    }
+
+    function updateFileParticipationView(page) {
+      var existing = page && page.body && page.body.querySelector('.ouw-file-collaboration');
+      if (!isVisibleFilePage(page)) {
+        if (existing) existing.remove();
+        return;
+      }
+      var next = renderFileParticipation(page);
+      if (!next) return;
+      var active = document.activeElement;
+      var shouldRestoreFocus = !!(active && existing && existing.contains(active));
+      var focusKey = shouldRestoreFocus && active.dataset && active.dataset.fileCollabKey;
+      var focusLabel = shouldRestoreFocus && (active.getAttribute('aria-label') || active.textContent.trim());
+      if (existing) existing.replaceWith(next);
+      else {
+        var content = page.body.querySelector('.ouw-file-content');
+        if (content) page.body.insertBefore(next, content);
+        else page.body.appendChild(next);
+      }
+      if (shouldRestoreFocus) {
+        var buttons = Array.from(next.querySelectorAll('button'));
+        var replacement = buttons.find(function (item) { return focusKey && item.dataset.fileCollabKey === focusKey; }) ||
+          buttons.find(function (item) { return focusLabel && (item.getAttribute('aria-label') || item.textContent.trim()) === focusLabel; });
+        if (replacement) replacement.focus();
+      }
+    }
+
     function openEntity(inputRef) {
       var ref = normalizeRef(inputRef);
       if (!ref) return;
@@ -1367,6 +2270,7 @@
     }
 
     function loadFileReference(page) {
+      clearFileParticipation();
       if (!bridge || typeof bridge.unifiedWorkspaceDetail !== 'function') {
         page.error = tr('文件身份详情服务尚不可用。', 'File identity details are not available yet.'); renderPage(page); return Promise.resolve();
       }
@@ -1428,6 +2332,7 @@
 
     function showPage(page) {
       pageCache.forEach(function (entry) { entry.node.hidden = entry !== page; });
+      if (fileParticipationState.pageKey && fileParticipationState.pageKey !== page.key) clearFileParticipation();
       currentPageKey = page.key;
       var title = pageTitle(page);
       var titleNode = pageHeader.querySelector('[data-ouw-title]');
@@ -1440,6 +2345,11 @@
 
     function pageTitle(page) {
       var entity = page && page.detail && page.detail.entity;
+      if (page && page.codex) {
+        if (page.codex.kind === 'thread') return String(page.codex.history && page.codex.history.thread && page.codex.history.thread.title || page.codex.item && page.codex.item.title || tr('历史会话', 'History thread'));
+        if (page.codex.kind === 'unassigned') return tr('未归工程会话', 'Projectless sessions');
+        return String(page.codex.item && page.codex.item.name || tr('Codex 工程', 'Codex project'));
+      }
       if (page && page.ref.type === 'FileRef') return page.file && page.file.relativePath || page.ref.relativePath || tr('文件预览', 'File preview');
       if (page && page.ref.type === 'Run') return tr('执行记录 ', 'Run ') + String(entity && entity.id || page.ref.id);
       return safeName(entity) || (page && page.ref.type === 'Project' ? tr('项目', 'Project') : page && page.ref.type === 'WorkTask' ? tr('任务', 'Task') : tr('会话', 'Thread'));
@@ -1448,6 +2358,7 @@
     function showWorkspace(show) {
       if (contentRoot) contentRoot.hidden = !show;
       if (contentMount) contentMount.hidden = !show;
+      if (!show) clearFileParticipation();
       showLegacyContent(!show);
     }
 
@@ -1522,6 +2433,7 @@
     }
 
     function loadFilePreview(page, selected) {
+      clearFileParticipation();
       if (!bridge || typeof bridge.unifiedWorkspacePreview !== 'function') {
         page.error = tr('文件预览服务尚不可用。', 'File preview is not available yet.'); renderPage(page); return Promise.resolve();
       }
@@ -1555,11 +2467,261 @@
 
     function renderPage(page) {
       if (!page || !page.body) return;
+      var activeCodexSearch = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.ouwCodexSearchPage === page.key;
+      var searchSelection = activeCodexSearch ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
       page.body.replaceChildren();
       if (page.loading) { page.body.appendChild(el('div', 'ouw-page-loading', tr('正在读取…', 'Loading…'))); return; }
-      if (page.error) { var error = el('div', 'ouw-page-error', page.error); page.body.appendChild(error); page.body.appendChild(button(tr('重试', 'Retry'), 'ouw-inline-action', function () { if (page.ref.type === 'FileRef') loadFilePage(page); else loadDetail(page); })); return; }
-      if (page.ref.type === 'FileRef') renderFilePage(page);
+      if (page.error) { var error = el('div', 'ouw-page-error', page.error); page.body.appendChild(error); page.body.appendChild(button(tr('重试', 'Retry'), 'ouw-inline-action', function () { if (page.codex) { if (page.codex.kind === 'thread') loadCodexThreadHistory(page, false); else loadCodexThreadList(page, false); } else if (page.ref.type === 'FileRef') loadFilePage(page); else loadDetail(page); })); return; }
+      if (page.codex) renderCodexHistoryPage(page);
+      else if (page.ref.type === 'FileRef') renderFilePage(page);
       else renderEntityPage(page);
+      if (activeCodexSearch && currentPageKey === page.key) {
+        var nextSearch = page.body.querySelector('.ouw-codex-search-input');
+        if (nextSearch) { nextSearch.focus(); if (searchSelection) try { nextSearch.setSelectionRange(searchSelection[0], searchSelection[1]); } catch (error) {} }
+      }
+    }
+
+    function formatCodexTime(value) {
+      if (value === undefined || value === null || value === '') return '';
+      var date = typeof value === 'number' ? new Date(value) : new Date(String(value));
+      return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString();
+    }
+
+    function formatCodexBytes(value) {
+      var bytes = Number(value);
+      if (!Number.isFinite(bytes) || bytes < 0) return '';
+      if (bytes < 1024) return Math.round(bytes) + ' B';
+      if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+      return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+    }
+
+    function codexModelEvidence(model, evidence, provider) {
+      if (!model || evidence === 'unknown') return tr('模型：未知', 'Model: unknown');
+      var label = tr('记录模型：', 'Recorded model: ') + String(model);
+      if (provider) label += ' · ' + String(provider);
+      return label;
+    }
+
+    function codexMembershipLabel(membership) {
+      if (membership === 'assigned') return tr('已归属工程', 'Assigned to project');
+      if (membership === 'projectless') return tr('未关联工程', 'No project assigned');
+      if (membership === 'unknown') return tr('归属未记录', 'Membership not recorded');
+      return tr('归属未知', 'Membership unknown');
+    }
+
+    function codexWarningLabel(value) {
+      var labels = {
+        CODEX_HISTORY_DESKTOP_STATE_UNAVAILABLE: ['部分工程归属信息无法确认。', 'Some project membership information could not be confirmed.'],
+        CODEX_HISTORY_THREAD_LIMIT: ['来源记录很多，当前列表可能未包含全部会话。', 'This source has many records; the current list may not include every session.'],
+        CODEX_HISTORY_INDEX_LAG: ['还有较新的消息尚未整理到历史记录中。', 'Some newer messages are not yet available in the history.'],
+        CODEX_HISTORY_NOT_INDEXED: ['此会话尚未完整整理到历史记录中。', 'This session has not been fully indexed into history.'],
+        CODEX_HISTORY_RECORD_TOO_LARGE: ['有一条过长记录未能显示。', 'A record was too large to display.'],
+        CODEX_HISTORY_HISTORY_MISSING: ['原始历史记录当前不可用。', 'The original history is currently unavailable.'],
+        CODEX_HISTORY_UNSAFE_SOURCE: ['无法验证此来源记录。', 'This source record could not be verified.']
+      };
+      var entry = labels[String(value || '')];
+      if (entry) return tr(entry[0], entry[1]);
+      return tr('部分来源信息无法读取。', 'Some source information could not be read.');
+    }
+
+    function codexEventLabel(value) {
+      var labels = {
+        commandExecution: ['命令执行记录', 'Command execution record'], fileChange: ['文件变更记录', 'File change record'],
+        collabAgentToolCall: ['智能体协作记录', 'Agent collaboration record'], subAgentActivity: ['子任务活动记录', 'Subtask activity record'],
+        webSearch: ['网页检索记录', 'Web search record'], mcpToolCall: ['工具调用记录', 'Tool call record'],
+        dynamicToolCall: ['工具调用记录', 'Tool call record'], imageGeneration: ['图像生成记录', 'Image generation record'],
+        imageView: ['图像查看记录', 'Image view record'], contextCompaction: ['上下文整理记录', 'Context organization record'],
+        plan: ['计划更新记录', 'Plan update record'], sleep: ['等待记录', 'Wait record']
+      };
+      var entry = labels[String(value || '')];
+      return entry ? tr(entry[0], entry[1]) : tr('活动记录', 'Activity record');
+    }
+
+    function renderCodexHistoryPage(page) {
+      if (page.codex.kind === 'thread') renderCodexThreadPage(page);
+      else renderCodexProjectPage(page);
+    }
+
+    function renderCodexProjectPage(page) {
+      var codex = page.codex;
+      var item = codex.item || {};
+      var source = codex.source || {};
+      var meta = el('div', 'ouw-entity-meta ouw-codex-meta');
+      var sourceBadge = el('span', 'ouw-entity-type ouw-codex-source-badge');
+      sourceBadge.appendChild(codexLogo('ouw-codex-inline-logo'));
+      sourceBadge.appendChild(el('span', '', String(source.label || tr('Codex 历史', 'Codex history'))));
+      meta.appendChild(sourceBadge);
+      meta.appendChild(el('span', 'ouw-status-pill', tr('只读历史', 'Read-only history')));
+      if (codex.kind === 'project') {
+        meta.appendChild(el('span', 'ouw-entity-revision', item.membershipSource === 'desktop-state' ? tr('工作区关联', 'Workspace association') : tr('原生关联', 'Native association')));
+        if (item.nativeId) meta.appendChild(el('span', 'ouw-entity-revision', tr('原生工程 ID：', 'Original project ID: ') + String(item.nativeId)));
+      } else {
+        meta.appendChild(el('span', 'ouw-entity-revision', tr('未归属与归属未知', 'Unassigned and unknown membership')));
+      }
+      page.body.appendChild(meta);
+      if (codex.kind === 'project') {
+        var roots = Array.isArray(item.roots) ? item.roots : [];
+        var rootsSection = sectionBlock(tr('来源目录', 'Source folders'));
+        rootsSection.appendChild(el('div', 'ouw-codex-readonly-note', tr('这些路径仅作来源信息展示，不会绑定或建立索引。', 'These paths are shown as source information only; they are not bound or indexed.')));
+        if (!roots.length) rootsSection.appendChild(el('div', 'ouw-subtle-empty', tr('没有记录来源目录。', 'No source folders were recorded.')));
+        roots.forEach(function (rootPath) { rootsSection.appendChild(el('div', 'ouw-codex-root-path', String(rootPath))); });
+        page.body.appendChild(rootsSection);
+      } else {
+        page.body.appendChild(el('div', 'ouw-codex-membership-note ouw-codex-page-note', tr('此列表会分别标明明确未关联工程和归属未记录的会话。', 'This list distinguishes sessions with no project from sessions whose membership was not recorded.')));
+      }
+
+      var list = codex.list || { query: '', archived: false, items: [], cursor: null, warnings: [], loading: false, loaded: false, error: '' };
+      var section = sectionBlock(tr('历史会话', 'Session history'));
+      var controls = el('div', 'ouw-codex-thread-controls');
+      var searchLabel = el('label', 'ouw-codex-search-label', tr('按标题搜索', 'Search titles'));
+      var searchInput = el('input', 'ouw-codex-search-input');
+      searchInput.type = 'search'; searchInput.value = String(list.query || '');
+      searchInput.placeholder = tr('输入关键词', 'Search title keywords');
+      searchInput.setAttribute('aria-label', tr('搜索历史会话标题', 'Search session titles'));
+      searchInput.dataset.ouwCodexSearchPage = page.key;
+      searchInput.addEventListener('compositionstart', function () {
+        list.composing = true;
+        clearTimeout(codexQueryTimers.get(page.key));
+        codexQueryTimers.delete(page.key);
+      });
+      searchInput.addEventListener('compositionend', function () {
+        list.composing = false;
+        scheduleCodexThreadQuery(page, searchInput.value, searchInput);
+      });
+      searchInput.addEventListener('input', function (event) {
+        if (list.composing || event.isComposing || searchInput.isComposing) return;
+        scheduleCodexThreadQuery(page, searchInput.value, searchInput);
+      });
+      searchLabel.appendChild(searchInput);
+      controls.appendChild(searchLabel);
+      var archivedLabel = el('label', 'ouw-codex-archived-toggle');
+      var archivedInput = el('input', ''); archivedInput.type = 'checkbox'; archivedInput.checked = !!list.archived;
+      archivedInput.addEventListener('change', function () { list.archived = archivedInput.checked; loadCodexThreadList(page, false); });
+      archivedLabel.append(archivedInput, document.createTextNode(tr('显示已归档会话', 'Show archived sessions')));
+      controls.appendChild(archivedLabel);
+      controls.appendChild(button(tr('刷新列表', 'Refresh list'), 'ouw-link-button', function () { loadCodexThreadList(page, false); }));
+      section.appendChild(controls);
+      if (list.loading) section.appendChild(el('div', 'ouw-page-loading', tr('正在读取会话…', 'Reading sessions…')));
+      else if (list.error) {
+        section.appendChild(el('div', 'ouw-page-error', list.error));
+        section.appendChild(button(tr('重试', 'Retry'), 'ouw-inline-action', function () { loadCodexThreadList(page, false); }));
+      } else {
+        if (codex.kind === 'unassigned') renderCodexMembershipGroups(page, section, list.items || []);
+        else renderCodexThreadRows(page, section, list.items || []);
+        if (!list.items || !list.items.length) section.appendChild(el('div', 'ouw-subtle-empty', list.query
+          ? tr('没有匹配的会话标题。', 'No session titles matched.')
+          : list.archived ? tr('没有已归档会话。', 'No archived sessions.') : tr('此工程没有历史会话。', 'This project has no session history.')));
+        if (list.cursor) section.appendChild(button(tr('加载更多会话', 'Load more sessions'), 'ouw-inline-action', function () { loadCodexThreadList(page, true); }));
+      }
+      (list.warnings || []).forEach(function (warning) { if (typeof warning === 'string' && warning) section.appendChild(el('div', 'ouw-codex-warning', codexWarningLabel(warning))); });
+      page.body.appendChild(section);
+    }
+
+    function renderCodexMembershipGroups(page, host, items) {
+      var groups = [
+        { id: 'projectless', label: tr('明确未关联工程', 'No project assigned') },
+        { id: 'unknown', label: tr('归属未记录', 'Membership not recorded') },
+        { id: 'other', label: tr('其他归属状态', 'Other membership state') }
+      ];
+      groups.forEach(function (group) {
+        var matches = items.filter(function (thread) {
+          if (group.id === 'other') return thread && ['projectless', 'unknown'].indexOf(String(thread.membership)) < 0;
+          return thread && String(thread.membership) === group.id;
+        });
+        if (!matches.length) return;
+        host.appendChild(el('h3', 'ouw-codex-membership-heading', group.label));
+        renderCodexThreadRows(page, host, matches);
+      });
+    }
+
+    function renderCodexThreadRows(page, host, items) {
+      items.forEach(function (thread) {
+        if (!thread || !thread.id) return;
+        var row = button('', 'ouw-related-row ouw-codex-thread-row', function () { openCodexThread(page.codex.source, thread); });
+        var title = el('span', 'ouw-codex-thread-title', String(thread.title || thread.nativeId || tr('未命名会话', 'Untitled session')));
+        row.appendChild(title);
+        var details = el('span', 'ouw-codex-thread-meta');
+        var time = formatCodexTime(thread.updatedAt || thread.createdAt);
+        if (time) details.appendChild(el('span', '', time));
+        details.appendChild(el('span', '', codexMembershipLabel(thread.membership)));
+        details.appendChild(el('span', '', codexModelEvidence(thread.model, thread.modelEvidence, thread.modelProvider)));
+        row.appendChild(details);
+        if (thread.archived) row.appendChild(el('span', 'ouw-status-pill', tr('已归档', 'Archived')));
+        host.appendChild(row);
+      });
+    }
+
+    function renderCodexThreadPage(page) {
+      var history = page.codex.history || { items: [], coverage: null, loading: false, error: '', thread: page.codex.item };
+      var thread = history.thread || page.codex.item || {};
+      var source = page.codex.source || {};
+      var meta = el('div', 'ouw-entity-meta ouw-codex-meta');
+      var sourceBadge = el('span', 'ouw-entity-type ouw-codex-source-badge');
+      sourceBadge.appendChild(codexLogo('ouw-codex-inline-logo'));
+      sourceBadge.appendChild(el('span', '', String(source.label || tr('Codex 历史', 'Codex history'))));
+      meta.appendChild(sourceBadge);
+      meta.appendChild(el('span', 'ouw-status-pill', tr('只读历史', 'Read-only history')));
+      if (thread.archived) meta.appendChild(el('span', 'ouw-status-pill', tr('已归档', 'Archived')));
+      page.body.appendChild(meta);
+      var identity = sectionBlock(tr('来源记录', 'Source record'));
+      identity.appendChild(el('div', 'ouw-codex-model-evidence', codexModelEvidence(thread.model, thread.modelEvidence, thread.modelProvider)));
+      identity.appendChild(el('div', 'ouw-codex-identity-value', tr('原会话 ID：', 'Original session ID: ') + String(thread.nativeId || tr('未记录', 'not recorded'))));
+      if (thread.cwd) identity.appendChild(el('div', 'ouw-codex-root-path', tr('工作目录：', 'Working folder: ') + String(thread.cwd)));
+      if (thread.updatedAt || thread.createdAt) identity.appendChild(el('div', 'ouw-codex-identity-value', tr('最近记录：', 'Updated: ') + formatCodexTime(thread.updatedAt || thread.createdAt)));
+      page.body.appendChild(identity);
+
+      var coverage = history.coverage;
+      if (coverage) {
+        var coverageSection = sectionBlock(tr('历史覆盖', 'History coverage'));
+        var coverageText = coverage.status === 'complete' ? tr('来源记录已同步', 'Source history is in sync') : coverage.status === 'partial' ? tr('来源记录可能不完整', 'Source history may be incomplete') : tr('不可用', 'Unavailable');
+        coverageSection.appendChild(el('div', 'ouw-codex-coverage-status', coverageText));
+        if (coverage.reason) coverageSection.appendChild(el('div', 'ouw-codex-warning', codexWarningLabel(coverage.reason)));
+        var byteParts = [];
+        var indexedBytes = formatCodexBytes(coverage.indexedBytes), rolloutBytes = formatCodexBytes(coverage.rolloutBytes);
+        if (indexedBytes) byteParts.push(tr('已索引记录 ', 'Indexed records ') + indexedBytes);
+        if (rolloutBytes) byteParts.push(tr('可用历史 ', 'Available history ') + rolloutBytes);
+        if (byteParts.length) coverageSection.appendChild(el('div', 'ouw-codex-thread-meta', byteParts.join(' · ')));
+        page.body.appendChild(coverageSection);
+      }
+
+      var messages = sectionBlock(tr('消息记录', 'Messages'));
+      var loadedCount = (history.items || []).length;
+      var loadedLabel = history.cursor
+        ? tr('已载入 ' + loadedCount + ' 条消息，仍有更多记录可查看。', loadedCount + ' messages loaded; more records are available.')
+        : coverage && coverage.status === 'partial'
+          ? tr('当前载入 ' + loadedCount + ' 条消息；来源记录可能不完整。', loadedCount + ' messages loaded; source history may be incomplete.')
+          : tr('已载入 ' + loadedCount + ' 条消息。', loadedCount + ' messages loaded.');
+      messages.appendChild(el('div', 'ouw-codex-readonly-note', loadedLabel));
+      if (history.error) {
+        messages.appendChild(el('div', 'ouw-page-error', history.error));
+        messages.appendChild(button(tr('重试', 'Retry'), 'ouw-inline-action', function () { loadCodexThreadHistory(page, false); }));
+      } else if (history.loading && !history.items.length) messages.appendChild(el('div', 'ouw-page-loading', tr('正在读取消息…', 'Reading messages…')));
+      else if (!history.items.length) messages.appendChild(el('div', 'ouw-subtle-empty', tr('没有可显示的消息记录。', 'No messages are available to display.')));
+      var messageList = el('div', 'ouw-message-list ouw-codex-message-list');
+      (history.items || []).forEach(function (item) {
+        if (!item) return;
+        var kind = String(item.kind || 'unsupported');
+        var knownRole = kind === 'user' || kind === 'assistant';
+        var message = el('article', 'ouw-message ouw-codex-message' + (kind === 'user' ? ' is-user' : ''));
+        var metaLine = el('div', 'ouw-message-meta');
+        var roleLabel = kind === 'user' ? tr('用户', 'User') : kind === 'assistant' ? tr('助手', 'Assistant') : kind === 'event' ? tr('事件', 'Event') : tr('不支持的记录', 'Unsupported record');
+        metaLine.appendChild(el('span', '', roleLabel));
+        if (item.eventType) metaLine.appendChild(el('span', '', codexEventLabel(item.eventType)));
+        if (item.timestamp) metaLine.appendChild(el('span', '', formatCodexTime(item.timestamp)));
+        if (item.model || item.modelEvidence) metaLine.appendChild(el('span', '', codexModelEvidence(item.model, item.modelEvidence)));
+        if (item.truncated) metaLine.appendChild(el('span', 'ouw-codex-truncated', tr('记录已截断', 'Record truncated')));
+        message.appendChild(metaLine);
+        var content = el('pre', 'ouw-message-text ouw-codex-message-text', String(item.text || ''));
+        if (!knownRole) content.classList.add('is-event');
+        message.appendChild(content);
+        messageList.appendChild(message);
+      });
+      messages.appendChild(messageList);
+      if (history.loading && history.items.length) messages.appendChild(el('div', 'ouw-page-loading', tr('正在读取更多消息…', 'Reading more messages…')));
+      messages.appendChild(button(tr('刷新历史', 'Refresh history'), 'ouw-link-button', function () { loadCodexThreadHistory(page, false); }));
+      if (history.cursor && !history.loading) messages.appendChild(button(tr('加载更多消息', 'Load more messages'), 'ouw-inline-action', function () { loadCodexThreadHistory(page, true); }));
+      (history.warnings || []).forEach(function (warning) { if (typeof warning === 'string' && warning) messages.appendChild(el('div', 'ouw-codex-warning', codexWarningLabel(warning))); });
+      page.body.appendChild(messages);
     }
 
     function renderEntityPage(page) {
@@ -2056,6 +3218,11 @@
         meta.appendChild(el('span', '', tr('行 ' + result.lineStart + '–' + result.lineEnd + ' / ' + result.totalLines, 'Lines ' + result.lineStart + '–' + result.lineEnd + ' / ' + result.totalLines)));
       }
       page.body.appendChild(meta);
+      if (file.identityVerified === true && file.historicalChanged !== true) {
+        var collaboration = renderFileParticipation(page);
+        if (collaboration) page.body.appendChild(collaboration);
+        requestFileParticipation(page, false);
+      }
       var content = result.content !== undefined ? result.content : result.text !== undefined ? result.text : result.body;
       if (typeof content !== 'string') {
         page.body.appendChild(el('div', 'ouw-page-error', tr('预览服务未返回可显示的文本内容。', 'The preview service did not return displayable text content.')));
@@ -2781,6 +3948,12 @@
     }
 
     function syncComposerForPage(page) {
+      if (page && page.codex) {
+        // Historical sessions are read-only. Hide the shared composer without
+        // switching its thread identity or overwriting its draft/caret state.
+        composerHost.hidden = true;
+        return;
+      }
       if (!page || page.ref.type === 'FileRef' || page.ref.type === 'Project' || page.ref.type === 'BotInstanceRef' || page.ref.type === 'RootBinding') {
         composerHost.hidden = !activeThreadId();
         composerLabel.textContent = activeThreadId() ? tr('继续编辑当前会话草稿', 'Continue the current thread draft') : tr('选择一个会话以开始输入', 'Select a thread to start writing');
@@ -2869,7 +4042,10 @@
         if (selectedRootId && !(snapshot.roots || []).some(function (item) { return String(item.id) === selectedRootId; })) selectedRootId = '';
         renderSidebar();
         var page = currentPage();
-        if (page && page.ref.type !== 'FileRef') loadDetail(page);
+        if (page && page.codex) {
+          if (page.codex.kind === 'thread') loadCodexThreadHistory(page, false);
+          else loadCodexThreadList(page, false);
+        } else if (page && page.ref.type !== 'FileRef') loadDetail(page);
         return true;
       }).catch(function (error) {
         if (ticket === refreshEpoch && sameScope(currentScope, getCurrentScope())) {
@@ -2884,6 +4060,10 @@
     function handleScopeChange() {
       var next = getCurrentScope();
       if (sameScope(scope, next)) return;
+      clearFileParticipation();
+      codexHistoryPreferenceEpoch += 1;
+      codexHistoryPreferenceBusy = false;
+      codexHistoryPendingValue = null;
       var previousScope = scope;
       var pendingThreadId = composerState.threadId;
       if (pendingThreadId && !composerState.composing) {
@@ -2900,6 +4080,7 @@
       clearTimeout(composerSelectionTimer); composerSelectionTimer = 0;
       pageCache.forEach(function (page) { if (page.node.parentNode) page.node.parentNode.removeChild(page.node); });
       pageCache.clear(); backStack = []; currentPageKey = ''; legacyReturnPageKey = ''; legacyHop = false;
+      resetCodexHistoryState(next);
       snapshot = null; selectedRootId = ''; treeCache.clear(); treeErrors.clear(); treeCursors.clear(); treeRequests.clear(); treeLoading.clear();
       projectSummaries.clear();
       indexCoverage.clear(); indexErrors.clear(); indexLoading.clear();
@@ -3036,6 +4217,8 @@
             (!changedRootId || String(filePage.ref.rootId || '') === String(changedRootId))) loadFilePage(filePage);
         return;
       }
+      var activeFilePage = currentPage();
+      if (activeFilePage && activeFilePage.ref.type === 'FileRef') syncFileParticipation(activeFilePage, true);
       if (event.source === 'transcript') {
         var transcriptPage = currentPage();
         if (transcriptPage && (transcriptPage.ref.type === 'Thread' || transcriptPage.ref.type === 'WorkTask')) loadDetail(transcriptPage);
@@ -3055,12 +4238,22 @@
           eventUnsubscribe = bridge.onUnifiedWorkspaceChanged(handleWorkspaceEvent);
         } catch (error) {}
       }
+      fileParticipationVisibilityHandler = function () {
+        if (document.visibilityState === 'hidden') clearFileParticipation();
+        else {
+          var page = currentPage();
+          if (page && page.ref.type === 'FileRef' && page.body.querySelector('.ouw-file-content')) syncFileParticipation(page, true);
+        }
+      };
+      document.addEventListener('visibilitychange', fileParticipationVisibilityHandler);
       refresh();
       return controller;
     }
 
     function destroy() {
       stopped = true;
+      clearFileParticipation();
+      if (fileParticipationVisibilityHandler) document.removeEventListener('visibilitychange', fileParticipationVisibilityHandler);
       cancelSearch();
       if (typeof eventUnsubscribe === 'function') eventUnsubscribe();
       clearTimeout(searchDebounceTimer); clearTimeout(queryPreferenceTimer); clearTimeout(composerSelectionTimer); clearTimeout(fileRefreshTimer);

@@ -37,6 +37,7 @@ fs.writeFileSync(path.join(profile, 'ui-appearance.json'), JSON.stringify({ sche
 const env = { ...process.env };
 for (const key of Object.keys(env)) if (/^(OPENBOT_|GROKBOT_)/.test(key) || /API_KEY|API_BASE|BASE_URL|TOKEN|SECRET|PASSWORD/.test(key) || ['NODE_OPTIONS', 'ELECTRON_RUN_AS_NODE'].includes(key)) delete env[key];
 env.OPENBOT_USERDATA = profile;
+env.OPENBOT_CODEX_HISTORY_SOURCES = '[]'; // This scenario does not read the owner’s Codex history.
 env.PATH = ['/Users/mac/.local/bin', '/Users/mac/.kimi-code/bin', env.PATH].filter(Boolean).join(path.delimiter);
 let app, page, exit;
 const scope = { spaceId: 'personal', scopeRevision: 1 };
@@ -104,7 +105,7 @@ async function execute(thread, text, rootId) {
     const reviewer = await command('delegateTask', { taskId: task.id, returnThreadId: writer.returnThreadId, assigneeBotRef: botRef(bots[2].id),
       goal: 'Independently read the generated README and verifier and check the required marker.',
       contextRefs: [{ type: 'Thread', id: writer.thread.id, messageIds: [writerRun.outputMessageId] }, { type: 'FileRef', id: readmeHit.fileId, rootId: root.id, revision: readmeHit.revision, line: 1 }] });
-    await execute(reviewer.thread, `Read README.md and verify.py in this explicitly authorized test directory. Check that README contains ${marker} and that the verifier checks that same literal. Do not write files, install packages, access credentials, use network, or inspect other locations. Return REVIEW_PASS and the two filenames only if both files are correct; otherwise explain the mismatch in at most 150 words.`, root.id);
+    const reviewerRun = await execute(reviewer.thread, `Read README.md and verify.py in this explicitly authorized test directory. Check that README contains ${marker} and that the verifier checks that same literal. Do not write files, install packages, access credentials, use network, or inspect other locations. Return REVIEW_PASS and the two filenames only if both files are correct; otherwise explain the mismatch in at most 150 words.`, root.id);
     const reviewerDetail = await detail(reviewer.thread);
     assert(reviewerDetail.messages.some(message => message.role === 'bot' && message.text.includes('REVIEW_PASS')));
     assert(report.artifacts.every(item => sha(fs.readFileSync(item.path)) === item.sha256));
@@ -119,6 +120,12 @@ async function execute(thread, text, rootId) {
     assert(report.runs.every(item => item.contextSnapshots.some(snapshot => snapshot.items.every(value => value.inclusion === 'submitted'))));
     assert(report.runs.filter(item => item.entity.adapterId === 'codex').every(item => typeof item.entity.nativeSessionId === 'string' && item.entity.nativeSessionId.length));
     assert(report.runs.every(item => item.entity.capabilities.resume.available === false));
+    report.fileParticipation = await bridge('unifiedWorkspaceFileParticipation', { rootId: root.id, fileId: readmeHit.fileId, expectedRevision: readmeHit.revision });
+    assert(report.fileParticipation.records.some(record => record.runRef?.id === reviewerRun.id && record.actorRef?.id === botRef(bots[2].id).id && record.adapterId === 'kimi' && record.action === 'context_submitted'));
+    assert(report.fileParticipation.records.some(record => record.actorKind === 'human' && record.action === 'deliverable_confirmed'));
+    assert(report.fileParticipation.participants.every(participant => participant.status === 'history'));
+    assert(!report.fileParticipation.participants.some(participant => participant.actorRef.id === botRef(bots[1].id).id), 'Human-confirmed writer deliverable must not invent a file tool receipt');
+    report.checks.push('Actual Kimi submitted-file participation and Human confirmation are distinct; finished runs are historical, not online');
     report.ui = await require('./unified-workspace-real-ui')({ page, evidence, marker,
       ids: { projectId: project.id, taskId: task.id, ownerThreadId: ownerThread.id, writerTaskId: writer.entity.id, reviewerTaskId: reviewer.entity.id, rootId: root.id } });
     assert.equal(report.pageErrors.length, 0);

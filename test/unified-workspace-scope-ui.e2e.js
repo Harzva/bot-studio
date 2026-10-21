@@ -90,7 +90,8 @@ const secrets = /API_KEY|API_BASE|BASE_URL|TOKEN|SECRET|PASSWORD|OPENAI|ANTHROPI
 for (const key of Object.keys(env)) {
   if (/^(OPENBOT_|GROKBOT_)/.test(key) || secrets.test(key) || ['NODE_OPTIONS', 'ELECTRON_RUN_AS_NODE', 'CLAUDE_CONFIG_DIR', 'KIMI_HOME'].includes(key)) delete env[key];
 }
-Object.assign(env, { HOME: userHome, OPENBOT_USERDATA: profile });
+Object.assign(env, { XDG_CONFIG_HOME: userHome, XDG_DATA_HOME: userHome, XDG_CACHE_HOME: userHome, OPENBOT_USERDATA: profile });
+env.OPENBOT_CODEX_HISTORY_SOURCES = '[]';
 
 let app;
 let page;

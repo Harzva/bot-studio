@@ -49,3 +49,24 @@ test('authorization revocation invalidates a previously readable transcript and 
   assert.throws(() => store.read(input), { code: 'UW_FORBIDDEN' });
   assert.throws(() => store.preferences(input), { code: 'UW_FORBIDDEN' });
 });
+test('Codex history opt-in persists explicit booleans, stays scope-local, and defaults off for legacy preferences', t => {
+  const { store, reopen, dir } = setup(t, { authorize: () => true });
+  assert.equal(store.preferences(input).codexHistoryEnabled, false);
+  store.savePreferences({ ...input, operationId: 'old-navigation', patch: { navigationView: 'projects' } });
+  const legacyPath = path.join(dir, 'transcripts.json');
+  const legacy = JSON.parse(fs.readFileSync(legacyPath, 'utf8'));
+  delete legacy.preferences[JSON.stringify(['personal', ''])].codexHistoryEnabled;
+  fs.writeFileSync(legacyPath, JSON.stringify(legacy));
+  assert.equal(reopen().preferences(input).codexHistoryEnabled, false);
+  store.savePreferences({ ...input, operationId: 'history-on', patch: { codexHistoryEnabled: true } });
+  const opened = reopen();
+  assert.equal(opened.preferences(input).codexHistoryEnabled, true);
+  assert.equal(opened.preferences({ spaceId: 'team' }).codexHistoryEnabled, false);
+  for (const [i, value] of ['true', 1, null, {}].entries()) {
+    assert.throws(() => opened.savePreferences({ ...input, operationId: 'invalid-history-' + i, patch: { codexHistoryEnabled: value } }), { code: 'UW_INVALID_INPUT' });
+  }
+  assert.equal(opened.preferences(input).codexHistoryEnabled, true);
+  opened.savePreferences({ ...input, operationId: 'history-off', patch: { codexHistoryEnabled: false } });
+  assert.equal(reopen().preferences(input).codexHistoryEnabled, false);
+  assert.equal(reopen().preferences(input).navigationView, 'projects');
+});

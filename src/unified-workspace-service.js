@@ -7,6 +7,7 @@ const { execFileSync } = require('node:child_process');
 const { openUnifiedWorkspaceStore, RELATION_TYPES } = require('./unified-workspace-store');
 const { openUnifiedThreadStore } = require('./unified-thread-store');
 const { UnifiedFileService } = require('./unified-file-service');
+const { CodexHistoryService } = require('./codex-history-service');
 const { sha, botAssetToken, sessionIdentity, modelEvidence, capabilityMatrix, assembleManifest } = require('./unified-provenance');
 const uid = type => type + '_' + crypto.randomUUID();
 const clone = value => structuredClone(value);
@@ -33,11 +34,12 @@ function inspectWorktree(canonicalPath) {
 // public operation re-resolves the original space/BOT authority and only fixed
 // commands reach metadata. IPC cannot provide SQL, an executable, or a path.
 class UnifiedWorkspaceService {
-  constructor({ dir, getSnapshot, getBot, getLegacyMessages, describeExecution, execute, onChanged = () => {}, fileOptions = {}, startupSpaceIds = ['personal'], authorizeBotContextEntry = null }) {
+  constructor({ dir, getSnapshot, getBot, getLegacyMessages, describeExecution, execute, onChanged = () => {}, fileOptions = {}, startupSpaceIds = ['personal'], authorizeBotContextEntry = null, codexHistoryOptions = {} }) {
     if (!path.isAbsolute(dir || '') || [getSnapshot, getBot, getLegacyMessages, describeExecution, execute].some(fn => typeof fn !== 'function')) fail('UW_HOST_POLICY_REQUIRED', '统一工作空间需要宿主权威与执行接口');
     this.dir = dir; this.getSnapshot = getSnapshot; this.getBot = getBot; this.getLegacyMessages = getLegacyMessages;
     this.describeExecution = describeExecution; this.execute = execute; this.onChanged = onChanged;
     this.authorizeBotContextEntry = authorizeBotContextEntry;
+    this.codexHistoryOptions = codexHistoryOptions; this.codexHistory = null;
     this.active = new Map(); this.threadRuns = new Map(); this.executionQueues = new Map(); this.fileProofs = new Map(); this.closed = false; this.closing = false;
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     this.repository = openUnifiedWorkspaceStore({ file: path.join(dir, 'workspace.db'), authorize: input => this.authorize(input) });
@@ -334,6 +336,17 @@ class UnifiedWorkspaceService {
       startupRecovery: { automaticReplayAllowed: false,
         spaces: (this.startupRecovery?.spaces || []).filter(item => item.spaceId === spaceId),
         issues: (this.startupRecovery?.issues || []).filter(item => item.spaceId === spaceId) } };
+  }
+  async readCodexHistory(input) {
+    this.selection(input.spaceId);
+    if (input.spaceId !== 'personal') fail('CODEX_HISTORY_SCOPE_DENIED', 'Codex 历史仅在个人空间可见');
+    if (this.closing) fail('UW_CLOSING', '工作空间正在停止');
+    if (!this.codexHistory) this.codexHistory = new CodexHistoryService({ ...this.codexHistoryOptions, authorize: args => {
+      if (args.spaceId !== 'personal') fail('CODEX_HISTORY_SCOPE_DENIED', 'Codex 历史仅在个人空间可见');
+      this.selection(args.spaceId);
+      if (this.closing) fail('UW_CLOSING', '工作空间正在停止');
+    } });
+    return this.codexHistory.read(input);
   }
   publicRoot(root) {
     let status = root.revokedAt ? 'revoked' : root.online === false || root.hostId !== 'local' ? 'offline' : 'online';
@@ -633,6 +646,129 @@ class UnifiedWorkspaceService {
   contextRefs(references) {
     if (!Array.isArray(references) || references.length > 30 || references.some(source => !source || !['Thread', 'FileRef'].includes(source.type))) fail('UW_INVALID_CONTEXT', '请选择最多 30 个明确的消息或文件引用');
     return clone(references);
+  }
+  async fileParticipation(input) {
+    const { spaceId, scopeRevision, rootId, fileId, expectedRevision } = input || {};
+    if (!Number.isSafeInteger(scopeRevision) || scopeRevision < 0 || expectedRevision == null) fail('UW_INVALID_INPUT', '请选择当前文件版本');
+    if (this.closing) fail('UW_CLOSING', '工作空间正在停止');
+    const initialRoot = this.root(spaceId, rootId), key = JSON.stringify([spaceId, rootId, fileId]);
+    const verify = result => {
+      const root = this.root(spaceId, rootId);
+      if (root.revision !== initialRoot.revision) fail('UW_ROOT_CHANGED', '目录授权在读取期间变化，请重新选择');
+      if (result.revision !== expectedRevision) fail('FILE_REVISION_CHANGED', '文件版本已变化，请重新读取');
+      const proof = this.verifiedFileProof(root, result);
+      this.fileProofs.set(key, proof);
+      return proof;
+    };
+    const location = await this.files.resolve({ spaceId, scopeRevision, rootId, fileId });
+    const proof = verify(location);
+    // Recheck across the asynchronous worker boundary before collecting any
+    // metadata. This is a projection: never materialize a missing FileRef.
+    const finalLocation = await this.files.resolve({ spaceId, scopeRevision, rootId, fileId });
+    const finalProof = verify(finalLocation);
+    if (proof.filesystemIdentity !== finalProof.filesystemIdentity || proof.filesystemSignature !== finalProof.filesystemSignature) fail('UW_FILE_REPLACED', '文件在读取期间变化');
+    this.selection(spaceId);
+    const unavailable = error => ['NOT_FOUND', 'SCOPE_DENIED', 'UW_BOT_REVOKED'].includes(error.code);
+    const visible = (type, id) => {
+      try { const entity = this.read(spaceId, type, id); return entity.deletedAt ? null : entity; }
+      catch (error) { if (unavailable(error)) return null; throw error; }
+    };
+    const file = visible('FileRef', fileId), byRun = new Map(), confirmations = new Map(), submitted = new Set();
+    if (file && file.rootId !== rootId) fail('UW_FILE_REPLACED', '文件身份与目录不一致');
+    const safeModel = model => model ? {
+      requested: typeof model.requested === 'string' ? model.requested : null,
+      resolved: typeof model.resolved === 'string' ? model.resolved : null,
+      reported: typeof model.reported === 'string' ? model.reported : null,
+      providerId: typeof model.providerId === 'string' ? model.providerId : null,
+      adapterId: typeof model.adapterId === 'string' ? model.adapterId : null,
+      observedAt: typeof model.observedAt === 'string' ? model.observedAt : null,
+      evidence: { kind: typeof model.evidence?.kind === 'string' ? model.evidence.kind : 'unavailable' }
+    } : null;
+    const runRecord = (runId, action, occurredAt, sourceRevision, evidenceKind, rank) => {
+      const run = visible('Run', runId);
+      if (!run || run.taskRef && !visible('WorkTask', run.taskRef.id)) return;
+      let actorRef = null, actorName = null, actorKind = 'unknown';
+      if (run.executorBotRef) {
+        const bot = visible('BotInstanceRef', run.executorBotRef.id);
+        if (!bot) return;
+        const botId = this.botId(spaceId, run.executorBotRef), selected = this.selection(spaceId);
+        const instance = selected.snapshot.instances?.find(value => value.spaceId === spaceId && value.botId === botId);
+        // A replaced scoped instance is not the historic executor even when
+        // the host reuses its BOT ID. Never attribute that history to it.
+        if (spaceId !== 'personal' && (!instance || bot.instanceId !== instance.instanceId ||
+            run.sessionIdentity?.botInstanceId && run.sessionIdentity.botInstanceId !== instance.instanceId)) return;
+        actorRef = reference(bot); actorName = bot.name || botId; actorKind = 'bot';
+      }
+      const previous = byRun.get(runId);
+      if (previous && previous.rank >= rank) return;
+      byRun.set(runId, { rank, run, record: {
+        id: stableId('fileparticipation', spaceId, rootId, fileId, runId), actorRef, actorKind, actorName, action,
+        occurredAt, runRef: reference(run), taskRef: run.taskRef ? clone(run.taskRef) : null,
+        adapterId: run.adapterId, modelEvidence: safeModel(run.modelEvidence), sourceRevision: sourceRevision ?? null, evidenceKind
+      } });
+    };
+    if (file) {
+      for (const snapshot of this.repository.listEntities({ spaceId, type: 'ContextSnapshot', includeArchived: true })) {
+        const item = snapshot.items.find(item => !item.redacted && item.inclusion === 'submitted' &&
+          item.sourceRef?.sourceType === 'file' && item.sourceRef.storeId === rootId && item.sourceRef.nativeId === fileId);
+        if (!item) continue;
+        submitted.add(snapshot.runId);
+        runRecord(snapshot.runId, 'context_submitted', snapshot.createdAt, item.sourceRevision, 'submitted_context_snapshot', 1);
+      }
+      for (const relation of this.repository.queryRelations({ spaceId, ref: reference(file), includeEnded: true })) {
+        const evidence = relation.evidence || {};
+        if (['run_reads_file', 'run_modifies_file'].includes(relation.predicate) && relation.objectRef.id === fileId &&
+            (evidence.kind === 'tool_receipt' && typeof evidence.eventId === 'string' && evidence.eventId.trim() ||
+             evidence.kind === 'execution_receipt' && typeof evidence.receiptId === 'string' && evidence.receiptId.trim())) {
+          if (evidence.runId && evidence.runId !== relation.subjectRef.id || evidence.rootId && evidence.rootId !== rootId ||
+              evidence.fileId && evidence.fileId !== fileId || evidence.spaceId && evidence.spaceId !== spaceId ||
+              evidence.sourceRef && !this.authorize({ spaceId, sourceRef: evidence.sourceRef })) continue;
+          runRecord(relation.subjectRef.id, relation.predicate === 'run_modifies_file' ? 'file_modified' : 'file_read', relation.validFrom || relation.createdAt,
+            evidence.sourceRevision ?? evidence.observedRevision, evidence.kind, relation.predicate === 'run_modifies_file' ? 3 : 2);
+        } else if (relation.predicate === 'file_produced_by_task' && relation.subjectRef.id === fileId &&
+            evidence.kind === 'manual_attestation' && evidence.attribution === 'owner-confirmed-deliverable; actual-file-writer-not-inferred' &&
+            relation.actorRef?.sourceType === actor.sourceType && relation.actorRef.storeId === actor.storeId && relation.actorRef.nativeId === actor.nativeId) {
+          if (evidence.runId && !visible('Run', evidence.runId)) continue;
+          const dedupe = evidence.operationId || relation.id;
+          confirmations.set(dedupe, { id: stableId('fileparticipation', spaceId, rootId, fileId, 'confirmation', dedupe),
+            actorRef: clone(actor), actorKind: 'human', actorName: 'Human', action: 'deliverable_confirmed',
+            occurredAt: relation.validFrom || relation.createdAt, runRef: evidence.runId ? { type: 'Run', id: evidence.runId } : null,
+            taskRef: clone(relation.objectRef), adapterId: null, modelEvidence: null,
+            sourceRevision: evidence.observedRevision ?? null, evidenceKind: 'manual_attestation' });
+        }
+      }
+    }
+    const workingRuns = new Set();
+    for (const [runId, { run, record }] of byRun) {
+      const runtime = this.active.get(runId);
+      if (record.actorKind === 'bot' && submitted.has(runId) && run.status === 'running' && runtime?.sent === true &&
+          !runtime.controller.signal.aborted && runtime.spaceId === spaceId && runtime.threadId === run.threadId &&
+          runtime.thread.botRef.id === record.actorRef.id && runtime.identity.identitySha256 === run.sessionIdentity?.identitySha256) workingRuns.add(runId);
+    }
+    const all = [...byRun.values()].map(value => value.record).concat([...confirmations.values()]);
+    const latest = (a, b) => b.occurredAt.localeCompare(a.occurredAt) || a.id.localeCompare(b.id);
+    // Keep a long-running submitted context visible even when newer historical
+    // confirmations fill the response. The selected records remain time-ordered.
+    all.sort((a, b) => Number(workingRuns.has(b.runRef?.id)) - Number(workingRuns.has(a.runRef?.id)) || latest(a, b));
+    const records = all.slice(0, 100).sort(latest), participants = new Map();
+    // Counts/statuses describe only returned records. Older participants are
+    // deliberately not implied when this bounded projection is truncated.
+    for (const record of records) {
+      if (record.actorKind !== 'bot') continue;
+      const botId = this.botId(spaceId, record.actorRef), working = workingRuns.has(record.runRef.id);
+      let participant = participants.get(record.actorRef.id);
+      if (!participant) {
+        participant = { key: record.actorRef.id, kind: 'bot', actorRef: clone(record.actorRef), name: record.actorName, botId,
+          status: 'history', adapterIds: [], recordCount: 0, lastAt: record.occurredAt };
+        participants.set(record.actorRef.id, participant);
+      }
+      if (working) participant.status = 'working_with_context';
+      if (!participant.adapterIds.includes(record.adapterId)) participant.adapterIds.push(record.adapterId);
+      participant.recordCount++;
+    }
+    this.selection(spaceId); verify(finalLocation);
+    return { ok: true, spaceId, scopeRevision, rootId, fileId, revision: finalLocation.revision, observedAt: Date.now(),
+      participants: [...participants.values()], records, truncated: all.length > records.length, totalRecords: all.length };
   }
   async attachArtifact(input) {
     const { spaceId, scopeRevision, operationId, taskId, rootId, fileId, revision, runId = null } = input;
@@ -939,6 +1075,7 @@ class UnifiedWorkspaceService {
     let timer;
     try {
       await Promise.race([Promise.allSettled([...this.active.values()].map(run => run.promise)), new Promise((_, reject) => { timer = setTimeout(() => reject(Object.assign(new Error('任务尚未确认停止，请重试退出'), { code: 'UW_STOP_PENDING' })), timeoutMs); })]);
+      if (this.codexHistory) await this.codexHistory.close();
       await this.files.close(); this.repository.close(); this.closed = true;
     } finally { clearTimeout(timer); }
   }

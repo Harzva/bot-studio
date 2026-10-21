@@ -58,6 +58,19 @@ module.exports = async function verifyUnifiedWorkspaceRealUi({ page, evidence, i
   assert.equal(ownerRun.executorBotRef.id, ownerThread.entity.botRef.id);
   assert.equal(writerRun.executorBotRef.id, writerTask.entity.ownerBotRef.id);
   assert.equal(reviewerRun.executorBotRef.id, reviewerTask.entity.ownerBotRef.id);
+  const expectedProjectRuns = [ownerRun, writerRun, reviewerRun];
+  const expectedProjectRunIds = expectedProjectRuns.map(run => String(run.id)).sort();
+  const actualProjectRuns = Array.isArray(projectDetail.runs) ? projectDetail.runs : [];
+  const projectRunsById = new Map(actualProjectRuns.map(run => [String(run.id), run]));
+  for (const run of expectedProjectRuns) {
+    const projectRun = projectRunsById.get(String(run.id));
+    assert(projectRun, 'the actual project detail must include Run ' + run.id);
+    assert.equal(projectRun.projectRef?.type, 'Project', 'project Run evidence must retain its actual project reference');
+    assert.equal(String(projectRun.projectRef?.id || ''), ids.projectId, 'Run ' + run.id + ' must belong to the requested real Project');
+  }
+  const actualAdapterIds = Array.from(new Set(expectedProjectRuns.map(run => String(run.adapterId || '')))).sort();
+  assert(actualAdapterIds.includes('codex') && actualAdapterIds.includes('kimi'),
+    'the real Project chain must include its actual Codex and Kimi executor Run records: ' + actualAdapterIds.join(', '));
   assert(ownerThread.messages.some(message => message.resultAvailable === true && message.resultRef?.runId === writerRun.id));
   assert(ownerThread.messages.some(message => message.resultAvailable === true && message.resultRef?.runId === reviewerRun.id));
 
@@ -68,8 +81,61 @@ module.exports = async function verifyUnifiedWorkspaceRealUi({ page, evidence, i
   const projectText = await page.locator('.ouw-page-body').innerText();
   for (const item of [parentTask.entity.goal, writerTask.entity.goal, reviewerTask.entity.goal]) assert(projectText.includes(item));
   for (const thread of [ownerThread.entity, writerThread, reviewerThread]) assert(projectText.includes(thread.title));
+  await page.locator('.ouw-project-evidence:not(.ouw-project-evidence-compact)').scrollIntoViewIfNeeded();
+  await waitForPagePredicate(({ runIds }) => {
+    const chips = Array.from(document.querySelectorAll('.ouw-project-evidence .ouw-project-run-chip'));
+    if (!chips.length) return false;
+    const matching = chips.filter(chip => runIds.some(id => (chip.getAttribute('aria-label') || '').includes(id)));
+    return runIds.every(id => matching.filter(chip => (chip.getAttribute('aria-label') || '').includes(id)).length >= 2) &&
+      matching.every(chip => {
+        const image = chip.querySelector('img.ouw-project-run-logo');
+        return image && image.complete && image.naturalWidth > 0;
+      });
+  }, { runIds: expectedProjectRunIds }, 20000);
+  const decodedLogoSources = await page.locator('.ouw-project-evidence .ouw-project-run-chip img.ouw-project-run-logo').evaluateAll(images => Promise.all(images.map(async image => {
+    await image.decode();
+    if (!image.complete || image.naturalWidth <= 0) throw new Error('Project executor logo has no decoded pixels: ' + image.currentSrc);
+    return image.currentSrc;
+  })));
+  const decodedLogoSourceSet = new Set(decodedLogoSources);
+  const renderedRunLogos = await page.locator('.ouw-project-evidence .ouw-project-run-chip').evaluateAll((chips, decodedSources) => chips.map(chip => {
+    const evidence = chip.closest('.ouw-project-evidence');
+    const image = chip.querySelector('img.ouw-project-run-logo');
+    const label = chip.getAttribute('aria-label') || '';
+    const parts = label.split(' · ');
+    const adapterId = chip.querySelector('.ouw-project-run-adapter')?.textContent.trim() || parts[1] || '';
+    const runId = parts.find(part => /^run[_-]/i.test(part)) || '';
+    return {
+      surface: evidence?.classList.contains('ouw-project-evidence-compact') ? 'card' : 'detail',
+      adapterId,
+      runId,
+      label,
+      src: image?.getAttribute('src') || '',
+      currentSrc: image?.currentSrc || '',
+      complete: image?.complete === true,
+      naturalWidth: image?.naturalWidth || 0,
+      decoded: image ? decodedSources.includes(image.currentSrc) : false
+    };
+  }), Array.from(decodedLogoSourceSet));
+  const expectedById = new Map(expectedProjectRuns.map(run => [String(run.id), run]));
+  for (const surface of ['card', 'detail']) {
+    const visibleRuns = renderedRunLogos.filter(item => item.surface === surface && expectedById.has(item.runId));
+    assert.deepEqual(visibleRuns.map(item => item.runId).sort(), expectedProjectRunIds,
+      'the project ' + surface + ' evidence must show the actual Runs');
+    for (const item of visibleRuns) {
+      const expected = expectedById.get(item.runId);
+      const adapterId = String(expected.adapterId || '');
+      assert.equal(item.adapterId, adapterId, 'the chip label must preserve the Run adapter id for ' + item.runId);
+      assert(['codex', 'kimi'].includes(adapterId), 'the real chain should expose only its actual Codex/Kimi executor logos here');
+      assert.equal(item.src, 'assets/agent-logos/' + adapterId + '.svg', 'Run chip should use the local logo for ' + adapterId);
+      assert(item.currentSrc.endsWith('/assets/agent-logos/' + adapterId + '.svg'), 'Run chip should decode its local ' + adapterId + ' image');
+      assert.equal(item.complete, true);
+      assert(item.naturalWidth > 0, 'local ' + adapterId + ' logo should have decoded pixels');
+      assert.equal(item.decoded, true, 'the local ' + adapterId + ' logo should resolve HTMLImageElement.decode()');
+    }
+  }
   await capture('real-chain-project');
-  checks.push({ id: 'REALUI-project-chain', evidence: { projectId: ids.projectId, taskIds: [ids.taskId, ids.writerTaskId, ids.reviewerTaskId], threadIds: [ids.ownerThreadId, writerThread.id, reviewerThread.id], runIds: [ownerRun.id, writerRun.id, reviewerRun.id] } });
+  checks.push({ id: 'REALUI-project-chain', evidence: { projectId: ids.projectId, taskIds: [ids.taskId, ids.writerTaskId, ids.reviewerTaskId], threadIds: [ids.ownerThreadId, writerThread.id, reviewerThread.id], runIds: expectedProjectRunIds, projectRunRefs: expectedProjectRuns.map(run => ({ runId: run.id, projectRef: projectRunsById.get(String(run.id)).projectRef, adapterId: run.adapterId })), renderedLogos: renderedRunLogos } });
 
   await page.locator('.ouw-related-row').filter({ hasText: parentTask.entity.goal }).click();
   await waitTitle(parentTask.entity.goal);

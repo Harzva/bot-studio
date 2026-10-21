@@ -108,13 +108,13 @@ function openUnifiedThreadStore({ dir, authorize, write = atomicWrite }) {
         return { ok: true, draft: saved };
       });
     },
-    preferences({ spaceId }) { allowed(spaceId, '', 'read'); return clone(data.preferences[scopeKey(spaceId)] || { navigationView: 'bots', expanded: [], selectedRootId: null, queries: {} }); },
+    preferences({ spaceId }) { allowed(spaceId, '', 'read'); return clone({ navigationView: 'bots', expanded: [], selectedRootId: null, queries: {}, codexHistoryEnabled: false, ...data.preferences[scopeKey(spaceId)] }); },
     savePreferences(input) {
       const patch = input.patch;
-      if (!patch || Object.keys(patch).some(key => !['navigationView', 'expanded', 'selectedRootId', 'queries'].includes(key)) || patch.navigationView !== undefined && !['bots', 'projects', 'files'].includes(patch.navigationView) || JSON.stringify(patch).length > 32768) fail('UW_INVALID_INPUT', 'Invalid navigation preference');
+      if (!patch || Object.keys(patch).some(key => !['navigationView', 'expanded', 'selectedRootId', 'queries', 'codexHistoryEnabled'].includes(key)) || patch.navigationView !== undefined && !['bots', 'projects', 'files'].includes(patch.navigationView) || patch.codexHistoryEnabled !== undefined && typeof patch.codexHistoryEnabled !== 'boolean' || JSON.stringify(patch).length > 32768) fail('UW_INVALID_INPUT', 'Invalid navigation preference');
       return mutate({ ...input, threadId: '' }, 'preferences', patch, next => {
         const key = scopeKey(input.spaceId);
-        next.preferences[key] = { navigationView: 'bots', expanded: [], selectedRootId: null, queries: {}, ...next.preferences[key], ...clone(patch) };
+        next.preferences[key] = { navigationView: 'bots', expanded: [], selectedRootId: null, queries: {}, codexHistoryEnabled: false, ...next.preferences[key], ...clone(patch) };
         return { ok: true, preferences: next.preferences[key] };
       });
     },

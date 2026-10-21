@@ -1,0 +1,128 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { DatabaseSync } = require('node:sqlite');
+const { createHash } = require('node:crypto');
+const { createCodexHistoryAdapter } = require('../src/codex-history/index.cjs');
+const hash = value => createHash('sha256').update(value).digest('hex');
+function fixture(t, { wal = false } = {}) {
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'codex-history-')));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const state = new DatabaseSync(path.join(home, 'state_5.sqlite'));
+  state.exec(`CREATE TABLE _sqlx_migrations(version INTEGER,success INTEGER); INSERT INTO _sqlx_migrations VALUES(61,1);
+    CREATE TABLE projects(id TEXT PRIMARY KEY,name TEXT,position INTEGER);
+    CREATE TABLE project_roots(project_id TEXT,position INTEGER,path TEXT);
+    CREATE TABLE threads(id TEXT PRIMARY KEY,rollout_path TEXT,project_id TEXT,title TEXT,name TEXT,created_at INTEGER,updated_at INTEGER,model TEXT,model_provider TEXT,cwd TEXT,source TEXT,history_mode TEXT,archived INTEGER);
+    INSERT INTO projects VALUES('p1','Actual project',0); INSERT INTO project_roots VALUES('p1',0,'/private/repo');`);
+  const history = new DatabaseSync(path.join(home, 'thread_history_1.sqlite'));
+  history.exec(`CREATE TABLE _sqlx_migrations(version INTEGER,success INTEGER); INSERT INTO _sqlx_migrations VALUES(8,1);
+    CREATE TABLE thread_items(thread_id TEXT,turn_id TEXT,item_id TEXT,rollout_ordinal INTEGER,created_at_ms INTEGER,item_json TEXT,item_type TEXT,updated_at_ordinal INTEGER DEFAULT 0);
+    CREATE TABLE thread_history_projection_state(thread_id TEXT,next_rollout_byte_offset INTEGER,next_rollout_ordinal INTEGER);`);
+  fs.mkdirSync(path.join(home, 'sessions'));
+  const rollout = path.join(home, 'sessions', 'rollout-t1.jsonl');
+  fs.writeFileSync(rollout, '{"type":"session_meta","payload":{"id":"t1"}}\n');
+  state.prepare('INSERT INTO threads VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)').run('t1',rollout,null,'Old title','Named conversation',1,2,'model-evidence','provider','/private/repo','cli','paginated',0);
+  history.prepare('INSERT INTO thread_history_projection_state VALUES(?,?,?)').run('t1',fs.statSync(rollout).size,100);
+  fs.writeFileSync(path.join(home,'.codex-global-state.json'),JSON.stringify({
+    'local-projects':{old:{id:'old',name:'Legacy label',rootPaths:['/private/repo']}},
+    'thread-project-assignments':{t1:{projectKind:'local',projectId:'old'}},
+    'app-server-project-id-by-legacy-project-id-by-host':{['local:'+home]:{old:'p1'}},
+    'irrelevant_secret':'MUST_NOT_EXPORT',
+  }));
+  function item(id,type,body={},thread='t1',ordinal=Number(id.replace(/\D/g,''))) {
+    history.prepare('INSERT INTO thread_items VALUES(?,?,?,?,?,?,?,?)').run(thread,'turn1',id,ordinal,1000,JSON.stringify({type,...body}),type,ordinal);
+  }
+  item('i1','userMessage',{content:[{type:'text',text:'hello'}]});
+  item('i2','agentMessage',{text:'answer'});
+  if (wal) { state.exec('PRAGMA journal_mode=WAL; INSERT INTO projects VALUES(\'p2\',\'WAL project\',1)'); history.exec('PRAGMA journal_mode=WAL; UPDATE thread_items SET created_at_ms=1001'); }
+  const adapter = createCodexHistoryAdapter({homes:[{path:home,label:'Test'}]});
+  const sourceId = adapter.discoverSources()[0].id;
+  t.after(() => { state.close(); history.close(); });
+  return {home,state,history,adapter,sourceId,item,rollout,threadId:sourceId+':thread:t1',projectId:sourceId+':project:p1'};
+}
+function snapshot(home) { return Object.fromEntries(fs.readdirSync(home).filter(p=>fs.statSync(path.join(home,p)).isFile()).map(p=>[p,hash(fs.readFileSync(path.join(home,p)))])); }
+test('native project and desktop legacy membership merge once without cwd inference',t=>{
+ const f=fixture(t); f.state.prepare('INSERT INTO threads SELECT ?,rollout_path,NULL,?,NULL,created_at,updated_at,NULL,NULL,cwd,source,history_mode,archived FROM threads WHERE id=?').run('t2','Unknown','t1');
+ const p=f.adapter.listProjects(f.sourceId); assert.equal(p.projects.length,1); assert.equal(p.projects[0].threadCount,1);assert.equal(p.projects[0].name,'Actual project');assert.equal(p.unassigned.unknownCount,1);
+ const threads=f.adapter.listThreads(f.sourceId,{projectId:f.projectId});assert.equal(threads.items[0].title,'Named conversation');assert.equal(threads.items[0].modelEvidence,'thread-metadata');
+ assert.equal(f.adapter.listThreads(f.sourceId,{}).items[0].membership,'unknown');assert.ok(!JSON.stringify(p).includes('MUST_NOT_EXPORT'));
+});
+test('reads paginated real DTOs and does not expose hidden/system/reasoning/tool output',t=>{
+ const f=fixture(t); f.item('i3','reasoning',{text:'PRIVATE_REASONS'});f.item('i4','systemMessage',{text:'SYSTEM_SECRET'});f.item('i5','commandExecution',{command:'AUTH_SECRET',aggregatedOutput:'TOKEN_SECRET'});f.item('i6','newType',{text:'UNKNOWN_SECRET'});
+ const before=snapshot(f.home);const r=f.adapter.readThread(f.sourceId,f.threadId); const serialized=JSON.stringify(r);
+ assert.deepEqual(r.items.map(x=>x.kind),['user','assistant','event','unsupported']);assert.equal(r.coverage.status,'complete');for(const secret of ['PRIVATE_REASONS','SYSTEM_SECRET','AUTH_SECRET','TOKEN_SECRET','UNKNOWN_SECRET'])assert.ok(!serialized.includes(secret));assert.deepEqual(snapshot(f.home),before);
+ assert.equal(r.items[1].model,null);assert.equal(r.thread.model,'model-evidence');
+});
+test('existing WAL source remains byte unchanged and WAL-only project is visible',t=>{
+ const f=fixture(t,{wal:true});const before=snapshot(f.home);assert.equal(f.adapter.listProjects(f.sourceId).projects.length,2);assert.equal(f.adapter.readThread(f.sourceId,f.threadId).items.length,2);assert.deepEqual(snapshot(f.home),before);
+});
+test('missing source SHM does not create sidecars',t=>{
+ const f=fixture(t);fs.writeFileSync(path.join(f.home,'state_5.sqlite-wal'),'invalid-owned-fixture');const before=snapshot(f.home);assert.ok(['available','unsupported'].includes(f.adapter.discoverSources()[0].status));assert.deepEqual(snapshot(f.home),before);
+});
+test('missing source is explicit, duplicate canonical homes collapse',t=>{
+ const f=fixture(t);const alias=path.join(f.home,'alias');fs.symlinkSync(f.home,alias);const adapter=createCodexHistoryAdapter({homes:[f.home,alias,path.join(f.home,'missing')]});const sources=adapter.discoverSources();assert.equal(sources.length,2);assert.equal(sources[1].status,'unavailable');
+});
+test('source and thread identities prevent cross-home mixing',t=>{
+ const a=fixture(t),b=fixture(t);assert.notEqual(a.sourceId,b.sourceId);assert.throws(()=>a.adapter.readThread(a.sourceId,b.threadId),{code:'CODEX_HISTORY_INVALID_ARGUMENT'});assert.throws(()=>a.adapter.listProjects(b.sourceId),{code:'CODEX_HISTORY_SOURCE_NOT_FOUND'});
+});
+test('thread pagination query binds cursor and models remain unknown when absent',t=>{
+ const f=fixture(t);for(let i=2;i<5;i++)f.state.prepare('INSERT INTO threads SELECT ?,rollout_path,project_id,?,NULL,created_at,updated_at,NULL,NULL,cwd,source,history_mode,archived FROM threads WHERE id=?').run('t'+i,'Unknown '+i,'t1');
+ const first=f.adapter.listThreads(f.sourceId,{limit:1});assert.ok(first.nextCursor);assert.equal(first.items[0].model,null);assert.throws(()=>f.adapter.listThreads(f.sourceId,{query:'changed',cursor:first.nextCursor}),{code:'CODEX_HISTORY_INVALID_CURSOR'});
+ const second=f.adapter.listThreads(f.sourceId,{limit:1,cursor:first.nextCursor});assert.notEqual(first.items[0].id,second.items[0].id);
+});
+test('history cursor is bound to thread/index revision and handles append safely',t=>{
+ const f=fixture(t);const first=f.adapter.readThread(f.sourceId,f.threadId,{limit:1});assert.ok(first.nextCursor);const second=f.adapter.readThread(f.sourceId,f.threadId,{limit:1,cursor:first.nextCursor});assert.equal(second.items[0].kind,'assistant');
+ f.item('i3','agentMessage',{text:'later'});assert.throws(()=>f.adapter.readThread(f.sourceId,f.threadId,{cursor:first.nextCursor}),{code:'CODEX_HISTORY_INVALID_CURSOR'});
+});
+test('unindexed and lagging histories are partial, not falsely empty/complete',t=>{
+ const f=fixture(t);fs.appendFileSync(f.rollout,'more bytes');assert.equal(f.adapter.readThread(f.sourceId,f.threadId).coverage.reason,'CODEX_HISTORY_INDEX_LAG');f.history.exec('DELETE FROM thread_history_projection_state');assert.equal(f.adapter.readThread(f.sourceId,f.threadId).coverage.reason,'CODEX_HISTORY_NOT_INDEXED');
+});
+test('schema mismatch refuses unknown versions/columns',t=>{
+ const f=fixture(t);f.state.exec('UPDATE _sqlx_migrations SET version=999');assert.equal(f.adapter.discoverSources()[0].status,'unsupported');assert.throws(()=>f.adapter.listProjects(f.sourceId),{code:'CODEX_HISTORY_UNSUPPORTED_SCHEMA'});
+});
+test('symlinked database is refused',t=>{
+ const f=fixture(t);const file=path.join(f.home,'state_5.sqlite');fs.renameSync(file,file+'.real');fs.symlinkSync(file+'.real',file);assert.equal(f.adapter.discoverSources()[0].errorCode,'CODEX_HISTORY_UNSAFE_SOURCE');
+});
+test('explicit projectless differs from unknown and archived filtering is exact',t=>{
+ const f=fixture(t);const file=path.join(f.home,'.codex-global-state.json'),state=JSON.parse(fs.readFileSync(file));state['projectless-thread-ids']=['t1'];fs.writeFileSync(file,JSON.stringify(state));f.state.exec('UPDATE threads SET archived=1');const p=f.adapter.listProjects(f.sourceId);assert.equal(p.unassigned.unknownCount,0);assert.equal(p.unassigned.archivedThreadCount,1);assert.equal(f.adapter.listThreads(f.sourceId,{}).items.length,0);assert.equal(f.adapter.listThreads(f.sourceId,{archived:true}).items[0].membership,'projectless');
+});
+test('remote membership is not silently assigned to a local project',t=>{
+ const f=fixture(t);const file=path.join(f.home,'.codex-global-state.json'),state=JSON.parse(fs.readFileSync(file));state['thread-project-membership-host-ids']={t1:'remote-host'};fs.writeFileSync(file,JSON.stringify(state));assert.equal(f.adapter.listProjects(f.sourceId).unassigned.unknownCount,1);
+});
+test('legacy stream pages only human-visible messages and exact turn model evidence',t=>{
+ const f=fixture(t);f.state.exec("UPDATE threads SET history_mode='legacy'");const records=[{type:'session_meta',payload:{id:'t1'}},{type:'turn_context',payload:{turn_id:'turn1',model:'turn-model'}},{type:'response_item',payload:{type:'message',role:'system',content:[{type:'input_text',text:'SYSTEM_SECRET'}]}},{type:'response_item',payload:{type:'message',role:'user',content:[{type:'input_text',text:'Human'}]}},{type:'response_item',payload:{type:'message',role:'assistant',content:[{type:'output_text',text:'Response'}]}}];fs.writeFileSync(f.rollout,records.map(r=>JSON.stringify(r)).join('\n')+'\n');
+ const r=f.adapter.readThread(f.sourceId,f.threadId,{limit:1});assert.equal(r.items[0].text,'Human');assert.equal(r.items[0].modelEvidence,'turn-metadata');assert.ok(!JSON.stringify(r).includes('SYSTEM_SECRET'));const r2=f.adapter.readThread(f.sourceId,f.threadId,{limit:1,cursor:r.nextCursor});assert.equal(r2.items[0].text,'Response');assert.equal(r2.coverage.status,'complete');
+});
+test('rollout escape is rejected for legacy and marked unsafe for indexed coverage',t=>{
+ const f=fixture(t);f.state.prepare('UPDATE threads SET rollout_path=?').run('/etc/passwd');assert.equal(f.adapter.readThread(f.sourceId,f.threadId).coverage.reason,'CODEX_HISTORY_UNSAFE_SOURCE');f.state.exec("UPDATE threads SET history_mode='legacy'");assert.throws(()=>f.adapter.readThread(f.sourceId,f.threadId),{code:'CODEX_HISTORY_UNSAFE_SOURCE'});
+});
+test('malformed/oversized indexed content stays bounded with unsupported marker',t=>{
+ const f=fixture(t);f.item('i3','agentMessage',{text:'x'.repeat(2200000)});const r=f.adapter.readThread(f.sourceId,f.threadId);assert.equal(r.items[2].kind,'unsupported');assert.ok(JSON.stringify(r).length<5000);
+});
+test('legacy hidden analysis is excluded and valid EOF without newline is read',t=>{
+ const f=fixture(t);f.state.exec("UPDATE threads SET history_mode='legacy'");const records=[{type:'session_meta',payload:{id:'t1'}},{type:'response_item',payload:{type:'message',role:'assistant',channel:'analysis',content:[{type:'output_text',text:'HIDDEN_REASONING'}]}},{type:'response_item',payload:{type:'message',role:'assistant',channel:'final',content:[{type:'output_text',text:'Final answer'}]}}];fs.writeFileSync(f.rollout,records.map(r=>JSON.stringify(r)).join('\n'));const r=f.adapter.readThread(f.sourceId,f.threadId);assert.deepEqual(r.items.map(i=>i.text),['Final answer']);assert.equal(r.coverage.status,'complete');
+});
+test('legacy clipped text is explicit and incomplete tail is never complete',t=>{
+ const f=fixture(t);f.state.exec("UPDATE threads SET history_mode='legacy'");fs.writeFileSync(f.rollout,JSON.stringify({type:'response_item',payload:{type:'message',role:'user',content:[{type:'input_text',text:'x'.repeat(40000)}]}})+'\n{"partial');const r=f.adapter.readThread(f.sourceId,f.threadId);assert.equal(r.items[0].text.length,32768);assert.equal(r.items[0].truncated,true);assert.equal(r.coverage.reason,'CODEX_HISTORY_INCOMPLETE_RECORD');assert.equal(r.coverage.status,'partial');
+});
+test('legacy pagination reconstructs exact preceding turn evidence from source bytes',t=>{
+ const f=fixture(t);f.state.exec("UPDATE threads SET history_mode='legacy'");const records=[{type:'turn_context',payload:{turn_id:'real-turn',model:'real-model'}},...['user','assistant'].map(role=>({type:'response_item',payload:{type:'message',role,content:[{type:'input_text',text:role}]}}))];fs.writeFileSync(f.rollout,records.map(r=>JSON.stringify(r)).join('\n')+'\n');const r=f.adapter.readThread(f.sourceId,f.threadId,{limit:1});const c=JSON.parse(Buffer.from(r.nextCursor,'base64url'));c.model='FORGED_MODEL';c.turnId='FORGED_TURN';const r2=f.adapter.readThread(f.sourceId,f.threadId,{limit:1,cursor:Buffer.from(JSON.stringify(c)).toString('base64url')});assert.equal(r2.items[0].model,'real-model');assert.equal(r2.items[0].turnId,'real-turn');
+});
+test('native same-item revision update invalidates old cursor',t=>{
+ const f=fixture(t);const first=f.adapter.readThread(f.sourceId,f.threadId,{limit:1});f.history.prepare('UPDATE thread_items SET item_json=?, updated_at_ordinal=100 WHERE item_id=?').run(JSON.stringify({type:'agentMessage',text:'replacement'}),'i2');assert.throws(()=>f.adapter.readThread(f.sourceId,f.threadId,{cursor:first.nextCursor}),{code:'CODEX_HISTORY_INVALID_CURSOR'});
+});
+test('all private snapshot directories are removed after success and error',t=>{
+ const f=fixture(t);const root=fs.mkdtempSync(path.join(os.tmpdir(),'history-snapshot-root-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));const a=createCodexHistoryAdapter({homes:[f.home],snapshotRoot:root});a.readThread(f.sourceId,f.threadId);assert.deepEqual(fs.readdirSync(root),[]);f.history.exec('UPDATE _sqlx_migrations SET version=999');assert.throws(()=>a.readThread(f.sourceId,f.threadId),{code:'CODEX_HISTORY_UNSUPPORTED_SCHEMA'});assert.deepEqual(fs.readdirSync(root),[]);
+});
+test('unrelated thread writes do not invalidate current history cursor',t=>{
+ const f=fixture(t);const first=f.adapter.readThread(f.sourceId,f.threadId,{limit:1});f.item('i3','agentMessage',{text:'other thread'},'other-thread');const next=f.adapter.readThread(f.sourceId,f.threadId,{cursor:first.nextCursor});assert.equal(next.items[0].kind,'assistant');
+});
+test('unknown legacy role is a placeholder without unknown payload',t=>{
+ const f=fixture(t);f.state.exec("UPDATE threads SET history_mode='legacy'");fs.writeFileSync(f.rollout,JSON.stringify({type:'response_item',payload:{type:'message',role:'future-role',content:[{type:'input_text',text:'UNKNOWN_PRIVATE_PAYLOAD'}]}})+'\n');const r=f.adapter.readThread(f.sourceId,f.threadId);assert.equal(r.items[0].kind,'unsupported');assert.ok(!JSON.stringify(r).includes('UNKNOWN_PRIVATE_PAYLOAD'));
+});
+test('nonempty rollback journal refuses source snapshot, including uncommitted spills',t=>{
+ const f=fixture(t);f.state.exec('PRAGMA journal_mode=DELETE; PRAGMA cache_size=5;');for(let i=0;i<70;i++)f.state.prepare('INSERT INTO projects VALUES(?,?,?)').run('p'+(i+10),'C'.repeat(2000),i+10);f.state.exec('BEGIN IMMEDIATE');f.state.prepare('UPDATE projects SET name=?').run('UNCOMMITTED_FIXTURE'.repeat(150));assert.equal(f.adapter.discoverSources()[0].errorCode,'CODEX_HISTORY_READONLY_UNAVAILABLE');assert.throws(()=>f.adapter.listProjects(f.sourceId),{code:'CODEX_HISTORY_READONLY_UNAVAILABLE'});f.state.exec('ROLLBACK');assert.equal(f.adapter.discoverSources()[0].status,'available');
+});

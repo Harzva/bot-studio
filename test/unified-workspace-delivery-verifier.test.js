@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test'), assert = require('node:assert/strict');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
-const { verify, REQUIRED, digest } = require('../scripts/verify-unified-workspace-delivery');
+const { verify, REQUIRED, HISTORY_REQUIRED, COLLABORATION_REQUIRED, digest } = require('../scripts/verify-unified-workspace-delivery');
 async function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-delivery-verifier-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -13,6 +13,10 @@ async function fixture(t) {
     source: { finalCommit, sourceSha256, uiBaselineSha256: 'c'.repeat(64) }, artifact: { ...entry, asar: entry },
     documents: Object.fromEntries(['userGuide','capabilityMatrix','performanceReport','recoveryReport','knownLimitations'].map(key => [key, entry])),
     acceptance: REQUIRED.map(id => ({ id, status: 'pass', sourceCommit: finalCommit, artifactSha256: sha256, evidence: [evidence] })),
+    codexHistory: { status: 'pass', sourceSha256, artifactSha256: sha256,
+      checks: HISTORY_REQUIRED.map(id => ({ id, status: 'pass', evidence: [{ ...evidence, kind: 'packaged-electron', artifactSha256: sha256, actualLocalSources: true }] })) },
+    fileCollaboration: { status: 'pass', sourceSha256, artifactSha256: sha256,
+      checks: COLLABORATION_REQUIRED.map(id => ({ id, status: 'pass', evidence: [{ ...evidence, kind: 'packaged-electron', artifactSha256: sha256 }] })) },
     finalPackageExecution: { status: 'pass', artifactSha256: sha256, sourceSha256, normalExit: true, ownedResourcesCleaned: true,
       executors: ['first-fixture','second-fixture'].map(adapterId => ({ adapterId, actual: true, status: 'pass' })) } };
   return { root, file, report };
@@ -46,6 +50,36 @@ test('closeout verifier rejects earlier source, other package and out-of-root ev
 test('closeout verifier rejects fixture executor claims, one adapter and unfinished cleanup', async t => {
   for (const modify of [e => { e.executors[1].actual = false; }, e => { e.executors[1].adapterId = e.executors[0].adapterId; }, e => { e.normalExit = false; }, e => { e.ownedResourcesCleaned = false; }]) {
     const { report } = await fixture(t); modify(report.finalPackageExecution);
+    assert.equal((await verify(report, { checkSource: false })).ok, false);
+  }
+});
+test('closeout verifier rejects missing or stale Codex history and fixture-only final history', async t => {
+  for (const change of [
+    report => { delete report.codexHistory; },
+    report => { report.codexHistory.checks.pop(); },
+    report => { report.codexHistory.checks[1].id = 'CH01'; },
+    report => { report.codexHistory.checks[0].status = 'not_run'; },
+    report => { report.codexHistory.sourceSha256 = 'd'.repeat(64); },
+    report => { report.codexHistory.checks[0].evidence[0].artifactSha256 = 'e'.repeat(64); },
+    report => { report.codexHistory.checks[7].evidence[0].actualLocalSources = false; },
+    report => { report.codexHistory.checks[7].evidence[0].kind = 'deterministic-fixture'; }
+  ]) {
+    const { report } = await fixture(t); change(report);
+    assert.equal((await verify(report, { checkSource: false })).ok, false);
+  }
+});
+test('closeout verifier rejects absent, partial, stale or source-only file collaboration', async t => {
+  for (const change of [
+    report => { delete report.fileCollaboration; },
+    report => { report.fileCollaboration.checks.pop(); },
+    report => { report.fileCollaboration.checks[1].id = 'FC01'; },
+    report => { report.fileCollaboration.checks[0].status = 'not_run'; },
+    report => { report.fileCollaboration.sourceSha256 = 'd'.repeat(64); },
+    report => { report.fileCollaboration.checks[0].evidence[0].artifactSha256 = 'e'.repeat(64); },
+    report => { report.fileCollaboration.checks[3].evidence[0].kind = 'source-electron'; },
+    report => { report.fileCollaboration.checks[0].evidence[0].path = '/tmp/outside-evidence.json'; }
+  ]) {
+    const { report } = await fixture(t); change(report);
     assert.equal((await verify(report, { checkSource: false })).ok, false);
   }
 });

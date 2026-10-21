@@ -115,7 +115,7 @@
     "test:agent-adapters-ui": "node test/agent-adapters.e2e.js",
     "test:team-mode": "node --test test/team-mode-service.test.js test/main-team-mode.test.js",
     "test:team-mode-ui": "node test/team-mode.e2e.js",
-    "test:unified-workspace": "node --test test/unified-*.test.js",
+    "test:unified-workspace": "node --test test/unified-*.test.js test/codex-history*.test.js",
     "test:bot-creation": "node --test test/bot-creation-service.test.js",
     "verify:unified-delivery": "node scripts/verify-unified-workspace-delivery.js"
   },

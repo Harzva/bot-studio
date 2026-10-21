@@ -68,7 +68,7 @@ const report = {
     chatInputP95Ms: 50, scrollP95Ms: 50
   },
   sourceFingerprint: { scope: 'desktop', start: null, end: null, stable: null },
-  runs: [], errors: [], pageErrors: [], rendererConsoleErrors: [], rendererRequests: [],
+  runs: [], errors: [], pageErrors: [], rendererConsoleErrors: [], rendererRequests: [], lifecycleEvents: [],
   blockedNetworkAttempts: [], pickerCalls: [], querySummary: null, queryCorrectness: null,
   updateSummary: null, interactions: null, initialIndex: null, restart: null,
   cancellation: null, memory: null, corpusMutations: { operations: [], restored: true, mutationAttempted: false },
@@ -170,6 +170,7 @@ function makeAppEnv() {
     if (/^(OPENBOT_|GROKBOT_)/.test(key) || secretPattern.test(key) || ['NODE_OPTIONS', 'ELECTRON_RUN_AS_NODE'].includes(key)) delete env[key];
   }
   env.OPENBOT_USERDATA = profile;
+  env.OPENBOT_CODEX_HISTORY_SOURCES = '[]'; // This scenario does not read the owner’s Codex history.
   return env;
 }
 
@@ -264,11 +265,29 @@ function buildQueryCases(dataset) {
 }
 
 async function installMainInstrumentation(app) {
-  return app.evaluate(({ app, dialog, session }, corpusPath) => {
+  return app.evaluate(({ app, dialog, session, BrowserWindow }, corpusPath) => {
     const path = process.getBuiltinModule('path');
     const module = process.getBuiltinModule('module');
     const load = module.createRequire(app.getAppPath() + '/main.js');
-    globalThis.__openbotUiPerf = { searches: {}, cancels: [], blockedRequests: [], pickerCalls: [], indexRuns: [], workspaceEvents: [] };
+    globalThis.__openbotUiPerf = { searches: {}, cancels: [], blockedRequests: [], pickerCalls: [], indexRuns: [], workspaceEvents: [], lifecycleEvents: [] };
+    const recordLifecycle = (type, detail = {}) => {
+      globalThis.__openbotUiPerf.lifecycleEvents.push({ type, at: new Date().toISOString(), atNs: String(process.hrtime.bigint()), ...detail });
+    };
+    app.on('before-quit', () => recordLifecycle('app-before-quit'));
+    app.on('will-quit', () => recordLifecycle('app-will-quit'));
+    app.on('window-all-closed', () => recordLifecycle('app-window-all-closed'));
+    for (const window of BrowserWindow.getAllWindows()) {
+      window.on('show', () => recordLifecycle('window-show', { id: window.id }));
+      window.on('hide', () => recordLifecycle('window-hide', { id: window.id }));
+      window.on('close', event => recordLifecycle('window-close', { id: window.id, defaultPrevented: event.defaultPrevented }));
+      window.on('closed', () => recordLifecycle('window-closed', { id: window.id }));
+      const contents = window.webContents;
+      contents.on('render-process-gone', (_event, details) => recordLifecycle('render-process-gone', { id: window.id, details }));
+      contents.on('unresponsive', () => recordLifecycle('renderer-unresponsive', { id: window.id }));
+      contents.on('responsive', () => recordLifecycle('renderer-responsive', { id: window.id }));
+      contents.on('destroyed', () => recordLifecycle('webcontents-destroyed', { id: window.id }));
+      contents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL, isMainFrame) => recordLifecycle('did-fail-load', { id: window.id, errorCode, errorDescription, validatedURL, isMainFrame }));
+    }
     const SearchService = load(path.join(app.getAppPath(), 'src/unified-file-service.js')).UnifiedFileService;
     if (!SearchService || !SearchService.prototype || typeof SearchService.prototype.search !== 'function' || typeof SearchService.prototype.cancel !== 'function') {
       throw new Error('Could not instrument the real UnifiedFileService in the selected Electron app');
@@ -372,7 +391,13 @@ async function launchApp(runName) {
   const source = fingerprint(root);
   const started = performance.now();
   const env = makeAppEnv();
-  const run = { name: runName, pid: null, startAt: new Date().toISOString(), launchStartedMs: started };
+  const run = { name: runName, pid: null, startAt: new Date().toISOString(), launchStartedMs: started, lifecycleEvents: [] };
+  const recordLifecycle = (type, detail = {}) => {
+    const item = { run: runName, type, at: new Date().toISOString(), atPerformanceMs: performance.now(), ...detail };
+    run.lifecycleEvents.push(item);
+    report.lifecycleEvents.push(item);
+    saveEvidence();
+  };
   report.runs.push(run);
   const instance = { app: null, page: null, exitPromise: null, pid: null, name: runName, startedAt: run.startAt, startedMs: started };
   instance.app = await _electron.launch({ executablePath: executable || require('electron'), args: executable ? [] : [root], cwd: root, env, timeout: 60000 });
@@ -381,6 +406,7 @@ async function launchApp(runName) {
   run.pid = instance.pid;
   instance.exitPromise = new Promise(resolve => instance.app.process().once('exit', (code, signal) => {
     instance.exitRecord = { code, signal };
+    recordLifecycle('electron-process-exit', instance.exitRecord);
     resolve(instance.exitRecord);
   }));
   for (const channel of ['stdout', 'stderr']) {
@@ -393,6 +419,9 @@ async function launchApp(runName) {
   }
   instance.page = await instance.app.firstWindow();
   const page = instance.page;
+  page.on('close', () => recordLifecycle('playwright-page-close'));
+  page.on('crash', error => recordLifecycle('playwright-page-crash', { error: error && error.message || String(error || '') }));
+  page.on('framenavigated', frame => { if (frame === page.mainFrame()) recordLifecycle('playwright-main-frame-navigation', { url: frame.url() }); });
   page.setDefaultTimeout(20000);
   await page.emulateMedia({ colorScheme: null, reducedMotion: 'reduce' });
   page.on('pageerror', error => report.pageErrors.push(error.message));
@@ -468,8 +497,11 @@ async function captureServiceTrace(instance, phase = 'snapshot') {
   const main = await instance.app.evaluate(() => globalThis.__openbotUiPerf ? {
     ...globalThis.__openbotUiPerf, capturedAt: new Date().toISOString(), capturedNs: String(process.hrtime.bigint())
   } : null);
-  const renderer = await instance.page.evaluate(() => window.__openbotUiPerfPage || null);
-  const trace = { run: instance.name, phase, capturedAt: new Date().toISOString(), main, renderer };
+  let renderer = null;
+  let rendererError = null;
+  try { renderer = await instance.page.evaluate(() => window.__openbotUiPerfPage || null); }
+  catch (error) { rendererError = error.message || String(error); }
+  const trace = { run: instance.name, phase, capturedAt: new Date().toISOString(), main, renderer, rendererError };
   serviceTraces.push(trace);
   saveEvidence();
   return trace;
@@ -622,6 +654,32 @@ async function waitForCoverageReady(page, rootId, { expectedDiscovered = expecte
     await sleep(250);
   }
   throw new Error(`Timed out waiting for actual UI-bound ${kind} corpus index to finish (${timeoutMs}ms)`);
+}
+
+async function captureIndexReadySurface(instance) {
+  const snapshot = { capturedAt: new Date().toISOString(), pageIsClosed: instance.page.isClosed(), windows: [], renderer: null, errors: [] };
+  try {
+    snapshot.windows = await instance.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map(window => ({
+      id: window.id, destroyed: window.isDestroyed(), visible: window.isVisible(), minimized: window.isMinimized(),
+      webContentsId: window.webContents.id, webContentsDestroyed: window.webContents.isDestroyed(),
+      url: window.webContents.getURL(), loading: window.webContents.isLoading(), renderProcessId: window.webContents.getOSProcessId()
+    })));
+  } catch (error) { snapshot.errors.push('BrowserWindow snapshot: ' + (error.message || String(error))); }
+  if (!snapshot.pageIsClosed) {
+    try {
+      snapshot.renderer = await instance.page.evaluate(() => {
+        const input = document.querySelector('.ouw-search-input');
+        return {
+          url: location.href, visibilityState: document.visibilityState, view: document.body.dataset.ouwView || null,
+          searchInputCount: document.querySelectorAll('.ouw-search-input').length,
+          searchInputVisible: Boolean(input && input.getClientRects().length),
+          searchResultsCount: document.querySelectorAll('.ouw-search-results').length,
+          bodyClass: document.body.className
+        };
+      });
+    } catch (error) { snapshot.errors.push('renderer snapshot: ' + (error.message || String(error))); }
+  }
+  return snapshot;
 }
 
 async function clickBindFolder(instance, startedAt) {
@@ -914,12 +972,14 @@ async function measureCancellation(instance, page) {
   await input.fill('z'); // A one-character content query scans the complete local content index.
   await page.waitForFunction(() => {
     const box = document.querySelector('.ouw-search-results');
-    return box && box.dataset.searching === 'true' && box.dataset.queryId && document.querySelector('.ouw-search-results .ouw-inline-action');
+    const action = box && box.querySelector('.ouw-inline-action');
+    return box && box.dataset.searching === 'true' && box.dataset.queryId && action && /stop search|停止搜索/i.test(action.textContent || '');
   }, null, { polling: 'raf', timeout: 15000 });
-  const queryId = await page.locator('.ouw-search-results').getAttribute('data-query-id');
   const stop = page.locator('.ouw-search-results .ouw-inline-action').filter({ hasText: /Stop search|停止搜索/i });
   await stop.waitFor({ state: 'visible' });
-  const clickedAt = performance.now();
+  const queryId = await stop.evaluate(node => node.closest('.ouw-search-results')?.dataset.queryId || null);
+  assert(queryId, 'the visible Stop search control must belong to a query with a UI query ID');
+  const clickedAt = await page.evaluate(() => performance.now());
   await stop.click();
   await page.waitForFunction(() => {
     const box = document.querySelector('.ouw-search-results');
@@ -931,8 +991,19 @@ async function measureCancellation(instance, page) {
   });
   const telemetry = await instance.app.evaluate(id => {
     const state = globalThis.__openbotUiPerf;
-    return { search: state && state.searches[id] || null, cancel: state && state.cancels.slice().reverse().find(item => item.queryId === id) || null };
+    return {
+      search: state && state.searches[id] || null,
+      cancel: state && state.cancels.slice().reverse().find(item => item.queryId === id) || null,
+      recentSearchIds: state ? Object.keys(state.searches).slice(-5) : [],
+      recentCancelIds: state ? state.cancels.slice(-5).map(item => item.queryId) : []
+    };
   }, queryId);
+  report.cancellationProbe = {
+    requestedQueryId: queryId, searchObserved: Boolean(telemetry.search), cancelObserved: Boolean(telemetry.cancel),
+    recentSearchIds: telemetry.recentSearchIds, recentCancelIds: telemetry.recentCancelIds,
+    rendererCancelAt: rendered.cancelAt, renderedAtPerformanceMs: rendered.at, capturedAt: new Date().toISOString()
+  };
+  saveEvidence();
   assert(telemetry.search && telemetry.cancel, 'Real main-process instrumentation must observe search and cancel IPC');
   assert.equal(telemetry.cancel.cancelled, true, 'the real search worker must receive an active cancellation token');
   assert(telemetry.search.settledNs && telemetry.search.cancelAtNs, 'the worker-backed search promise must settle after cancellation');
@@ -1109,6 +1180,7 @@ async function main() {
   const rootBinding = await clickBindFolder(instance, bindStarted);
   const indexStarted = report.initialIndex.bindClickedAtPerformanceMs;
   const ready = await waitForCoverageReady(instance.page, rootBinding.id, { expectedDiscovered: expectedCount, startedAt: indexStarted });
+  report.initialIndex.indexReadySnapshot = await captureIndexReadySurface(instance);
   report.initialIndex.indexMs = ready.indexMs;
   report.initialIndex.elapsedFromBindMs = ready.elapsedSinceStartMs;
   report.initialIndex.coverage = ready.coverage;
