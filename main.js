@@ -27,6 +27,7 @@ const { AgentWorkspaceService } = require('./src/agent-workspace-service');
 const { hasWorkspaceBinding, protectWorkspaceBindings, assertWorkspaceDispatch, sessionBotId,
   createWorkspaceBrowserAuthority, assertWorkspaceBrowserAuthority } = require('./src/agent-workspace-binding');
 const tasksLib = require('./src/tasks');
+const botExchange = require('./src/bot-exchange');
 const { taskInstanceDirectory } = require('./src/task-instance');
 const llm = require('./src/llm');
 const { AgentRuntime } = require('./src/agent-runtime');
@@ -2462,6 +2463,11 @@ function registerIpc() {
     ok: true,
     tasks: workbenchTasks(botId ? String(botId) : ''),
     remoteTruncated: remoteTaskProjection.truncated
+  }));
+
+  handle('bot:exchange', (_e, request) => botExchange.read({
+    ...request, context:request && request.context === 'personal' && currentState.botMode !== 'space' ? 'personal' : 'space',
+    bots:currentState.bots, tasks:board.list()
   }));
 
   handle('task:cancel', (_e, id) => {

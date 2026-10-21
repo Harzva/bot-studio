@@ -127,6 +127,7 @@ contextBridge.exposeInMainWorld('grokbot', {
   // 派单：把重活交给执行层（本机智能体），只带摘要 + 记忆 + 指令
   dispatchTask: (req) => ipcRenderer.invoke('task:dispatch', req),
   listTasks: (botId) => ipcRenderer.invoke('task:list', botId),
+  botExchange: (request) => ipcRenderer.invoke('bot:exchange', request),
   cancelTask: (id) => ipcRenderer.invoke('task:cancel', id),
   revealTask: (id) => ipcRenderer.invoke('task:reveal', id),
 

@@ -11,6 +11,7 @@
 <link rel="stylesheet" href="openbot-meetings.css">
 <link rel="stylesheet" href="openbot-org-chart.css">
 <link rel="stylesheet" href="openbot-bot-dashboard.css">
+<link rel="stylesheet" href="openbot-chat-handoffs.css">
 <style>
 :root{
   --bg:#0e1014; --bg-side:#14171c; --bg-panel:#181c22; --bg-hover:#1f242c; --bg-active:#232a34;
@@ -1241,6 +1242,8 @@ node integrations/channels/feishu.mjs run</code></pre>
 <script src="openbot-presence.js"></script>
 <script src="openbot-brain.js"></script>
 <script src="openbot-interactions.js"></script>
+<script src="../src/chat-handoffs.js"></script>
+<script src="openbot-chat-handoffs.js"></script>
 <script src="openbot-companion.js"></script>
 <script src="openbot-brand.js"></script>
 <script src="openbot-icons.js"></script>
@@ -3036,6 +3039,64 @@ function messageFileCard(b, m){
     + '<button class="mini" data-view-msg-file="'+esc(name)+("\">" + tr("查看", "View") + "</button></div>");
 }
 
+// Read-only cues are projected from the actual task cache, never message text.
+var chatExchangeRequest = 0;
+var chatExchangeSelection = null;
+function openChatExchange(peerId, taskId){
+  var bot = activeBot();
+  if (!bot || state.botMode === 'space' || !bridge || !bridge.botExchange || !window.OpenBotChatHandoffs) return;
+  var request = ++chatExchangeRequest, botId = bot.id;
+  var previous = chatExchangeSelection && chatExchangeSelection.botId === botId && chatExchangeSelection.peerId === peerId ? chatExchangeSelection.result : null;
+  chatExchangeSelection = {botId:botId,peerId:peerId,taskId:taskId,signature:chatExchangeSignature(botId,peerId),result:previous};
+  function closeExchange(){ chatExchangeRequest++; chatExchangeSelection = null; }
+  var peer = botById(peerId) || {id:peerId,name:peerId,deleted:true};
+  var options = Object.assign({sourceBot:bot,peerBot:peer,items:[]},previous || {},{loading:!previous,onClose:closeExchange,
+    onOpenTask:openChatHandoffTask,avatarMarkup:chatHandoffAvatar});
+  window.OpenBotChatHandoffs.openExchange(options);
+  bridge.botExchange({context:'personal',botId:botId,peerId:peerId,taskId:taskId}).then(function(result){
+    if (request !== chatExchangeRequest || !activeBot() || activeBot().id !== botId || state.botMode === 'space') return;
+    if (result && result.ok) chatExchangeSelection.result = result;
+    window.OpenBotChatHandoffs.openExchange(Object.assign({},options,result && result.ok ? result : {
+      error:tr("无法读取交流记录", "Couldn't load exchange history")}, {loading:false}));
+  }).catch(function(){
+    if (request === chatExchangeRequest) window.OpenBotChatHandoffs.openExchange(Object.assign({},options,{loading:false,error:tr("无法读取交流记录", "Couldn't load exchange history")}));
+  });
+}
+function chatExchangeSignature(botId,peerId){
+  return (taskCache || []).filter(function(task){return (task.botId === botId && task.delegatorBotId === peerId) || (task.botId === peerId && task.delegatorBotId === botId);})
+    .map(function(task){return [task.id,task.status,task.endedAt,task.resultPending,task.resultError].join(':');}).sort().join('|');
+}
+function chatHandoffAvatar(bot){
+  return bot && !bot.deleted && window.OpenBotAvatars
+    ? window.OpenBotAvatars.markup(bot.avatar,safeColor(bot.color),{size:'list',active:false}) : '';
+}
+function openChatHandoffTask(taskId){
+  if (!(taskCache || []).some(function(task){return task.id === taskId && taskViewBelongs(task);})) return;
+  chatExchangeRequest++; chatExchangeSelection = null;
+  if (window.OpenBotChatHandoffs && window.OpenBotChatHandoffs.closeExchange) window.OpenBotChatHandoffs.closeExchange();
+  orgTab = 'tasks'; orgTaskView = 'graph'; orgGraphSelectedTaskId = taskId; orgGraphSelection = null;
+  openOrgDrawer();
+}
+function refreshChatHandoffs(){
+  var bot = activeBot(), box = $('#messages');
+  if (!box || !window.OpenBotChatHandoffs || !window.OpenBotChatHandoffProjection) return;
+  if (chatExchangeSelection && (!bot || bot.id !== chatExchangeSelection.botId || state.botMode === 'space')){
+    chatExchangeRequest++; chatExchangeSelection = null;
+    if (window.OpenBotChatHandoffs.closeExchange) window.OpenBotChatHandoffs.closeExchange();
+  }
+  if (chatExchangeSelection && chatExchangeSelection.signature !== chatExchangeSignature(chatExchangeSelection.botId,chatExchangeSelection.peerId))
+    openChatExchange(chatExchangeSelection.peerId,chatExchangeSelection.taskId);
+  var groups = window.OpenBotChatHandoffProjection.project({context:state.botMode === 'space'?'space':'personal',
+    botId:bot && bot.id,bots:state.bots,tasks:taskCache || []});
+  window.OpenBotChatHandoffs.mount(box,{groups:groups,bots:state.bots,messages:bot && bot.messages || [],
+    avatarMarkup:chatHandoffAvatar,onOpenTask:openChatHandoffTask,onOpenBot:openOrgTaskSession,
+    onOpenExchange:openChatExchange,onCopyId:function(taskId){
+      if (!navigator.clipboard || !navigator.clipboard.writeText) return toast(tr("无法复制任务 ID", "Couldn't copy task ID"));
+      navigator.clipboard.writeText(taskId).then(function(){toast(tr("已复制任务 ID", "Task ID copied"));})
+        .catch(function(){toast(tr("无法复制任务 ID", "Couldn't copy task ID"));});
+    }});
+}
+
 function renderChat(){
   var b = activeBot();
   var box = $('#messages');
@@ -3075,16 +3136,17 @@ function renderChat(){
     }
     appendToolUi(b);
     ensurePendingUi(activePending());
+    refreshChatHandoffs();
     window.OpenBotChatLayout.afterChatRender(b);
     return;
   }
-  box.innerHTML = b.messages.map(function(m){
-    if (m.role === 'user') return '<div class="msg user">'+esc(m.text)+'</div>';
+  box.innerHTML = b.messages.map(function(m,index){
+    if (m.role === 'user') return '<div class="msg user" data-chat-index="'+index+'">'+esc(m.text)+'</div>';
     var bits = metaBits(m.model, m.usage, m.ctx);
     if (state.showToolDetails === true && m.kind === 'task') bits.unshift(tr("派单 · ", "Delegation · ") + (m.agent || tr("执行层", "Executor")));
     if (state.showToolDetails === true && m.look) bits.unshift(tr("看一眼", "Inspect") + (m.shotAt ? ' · ' + timeAgo(m.shotAt) + tr("的屏幕", "'s screen") : ''));
     var meta = bits.length ? '<span class="meta">'+esc(bits.join(' \u00b7 '))+'</span>' : '';
-    return '<div class="msg bot'+(m.look ? ' look' : '')+'">'+esc(m.text)+meta+messageFileCard(b, m)+'</div>';
+    return '<div class="msg bot'+(m.look ? ' look' : '')+'" data-chat-index="'+index+'">'+esc(m.text)+meta+messageFileCard(b, m)+'</div>';
   }).join('');
   Array.prototype.forEach.call(box.querySelectorAll('[data-view-msg-file]'), function(x){
     x.addEventListener('click', function(){
@@ -3096,6 +3158,7 @@ function renderChat(){
   });
   appendToolUi(b);
   ensurePendingUi(activePending());
+  refreshChatHandoffs();
   window.OpenBotChatLayout.afterChatRender(b);
   scrollChat();
 }
@@ -3108,6 +3171,8 @@ function appendMsg(role, text){
   var d = document.createElement('div');
   d.className = 'msg ' + role;
   d.textContent = text;
+  var bot = activeBot(), last = bot && bot.messages && bot.messages[bot.messages.length-1];
+  if ((role === 'user' || role === 'bot') && last && last.role === role && last.text === text) d.dataset.chatIndex = bot.messages.length-1;
   box.appendChild(d);
   window.OpenBotChatLayout.afterChatRender(activeBot());
   scrollChat();
@@ -5494,6 +5559,7 @@ function loadTasks(botId){
 
 function refreshTaskStrip(){
   taskCache = taskCache.filter(taskViewBelongs);
+  refreshChatHandoffs();
   syncBrainActivity();
   var interactions = botInteractionSnapshot();
   refreshBotInteractions(interactions);
@@ -7383,7 +7449,14 @@ function renderOrgDrawer(){
       var projection = null;
       if (window.OpenBotDelegationGraph && typeof window.OpenBotDelegationGraph.buildBotGraph === 'function'){
         try {
-          projection = window.OpenBotDelegationGraph.buildBotGraph({ bots:state.bots, tasks:taskCache, runs:orgAudit.runs, maxTasks:60 });
+          var graphTasks = taskCache;
+          if (orgGraphSelectedTaskId){
+            // Preserve the explicit selection even when it is outside the usual recent window.
+            graphTasks = taskCache.filter(function(task){return task.id !== orgGraphSelectedTaskId;})
+              .sort(function(a,b){return Number(b.createdAt||0)-Number(a.createdAt||0);}).slice(0,119)
+              .concat(taskCache.filter(function(task){return task.id === orgGraphSelectedTaskId;}));
+          }
+          projection = window.OpenBotDelegationGraph.buildBotGraph({ bots:state.bots, tasks:graphTasks, runs:orgAudit.runs, maxTasks:orgGraphSelectedTaskId?120:60 });
         } catch (e) { projection = null; }
       }
       if (graphContent && window.OpenBotDelegationGraphView && typeof window.OpenBotDelegationGraphView.render === 'function'){
