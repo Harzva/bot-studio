@@ -2058,3 +2058,10 @@ canonical仍0.10.17/ASAR245b8f54…与团队安装记录相同，本轮无App/DM
 最终desktop1ac6b844623f3e459dfb4350114aff1e52233045eab92ac5d566e2ba43d15280/301，Node8fc6675ea2a3a73c0ae33e2a1c2c33e1ba8a0fa626f59dbb6c43fb39156743b5/147；UI121/1inline保护18a8d66c1ec9c99906b7138fb35adad8d286b131d1c0e44220870268515e2f24，原118及inline逐字保持。数据/语言34、任务与草稿40、守卫52分组通过。真实隔离源Electron13项/9图，中英/980×720浅深、真实派发审批/排队取消/较长回复/实时刷新/键盘焦点/重载均通过；两运行及前后源码摘要相同，两个正常quit0/null、6次自有loopback模型请求、零renderer错误与renderer外网请求，自有资料删除，系统剪贴板未写入。Luna(gpt-6-luna/max)负责视觉组件与逐图复核，最后三张新图接受；完整npm最终核心986/986及所有附加组通过（browser保留1个既有skip）；各专项不跨组相加。完整结果与早期失败见[机器回执](chat-handoffs-verification.json)。
 
 无新App/DMG、安装替换、真实home、GitHub或生产操作；canonical仍团队0.10.17且ASAR245b8f54…只读复核保持。此候选未合入并行team/desktop/unified-workspace/官网/Android/Hub/右栏，不整树覆盖renderer。E=work/native-mainline-evidence/20261021-chat-handoffs。
+
+
+## 2026-10-21 — 监督 BOT 角色与有限托管（独立0.10.24候选）
+
+从native-harness-adapters/5d5b836建立native-supervisor-role/codex/supervisor-role-native。先用现有Fleet格式配置角色，再在真实隔离Electron中对照只派单时不会自动唤醒；随后窄增监督宿主、3项工具及TaskBoard终结/取消/启动恢复接线。目标、标准、审批、轮数和各执行/验收实例以同一mission持久关联；文本文件独立核验决定完成门槛。主动停止持久paused；执行中断或歧义回执交人核对，不重发副作用。
+
+角色包roles/supervisor.fleet.json，用法docs/supervision.md，精确结果docs/supervision-verification.json。真实运行是源Electron、原IPC/审批/Harness和自有CLI进程，模型为确定性loopback回包，不代表真实模型决策评测或Codex Desktop任意会话接管。renderer/preload和UI121保护保持，无App构建/安装、真实home或生产/GitHub变化；并行memory-handoff/统一空间/团队/官网/Android/Hub/右栏保持。

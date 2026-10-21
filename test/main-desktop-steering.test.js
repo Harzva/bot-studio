@@ -36,7 +36,7 @@ async function fixture(t, options = {}) {
   store.save(state);
   const sandbox = {
     fs, path, crypto, Buffer, console, process, AbortController, Set, Map, SETTINGS_TOOL_NAMES, OWNER_SETTING_CHANNELS,
-    ownerSettingHandlers: new Map(),
+    ownerSettingHandlers: new Map(), supervisor: options.supervisor || null,
     currentState: state, store, executionClosing: false, profileWriteBlocked: false,
     win: { isDestroyed: () => false, webContents: sender }, ipcMain: { handle: (channel, handler) => ipc.set(channel, handler) },
     streams: new Map(), toolRuns: new Map(), screenClaims: new Map(), companionOutcomes: new Map(), desktopCompanion: null,
@@ -182,11 +182,13 @@ test('actual native entry suppresses stale delta/status/done and waits for the r
 
 test('actual abort IPC awaits tracked dependency exit and reports cleanup failure as unconfirmed', async t => {
   const gate = deferred(), entered = deferred(); let stopped = false;
-  const f = await fixture(t, { bot: { agent: { id: 'fixture-native' } }, runNativeTask: async () => { entered.resolve(); return gate.promise; } });
+  const stoppedMissions = [];
+  const f = await fixture(t, { supervisor: { stopRun: id => stoppedMissions.push(id) }, bot: { agent: { id: 'fixture-native' } }, runNativeTask: async () => { entered.resolve(); return gate.promise; } });
   await f.chat(f.request('stop-native')); await entered.promise;
   const canceled = deferred(); f.nativeCalls[0].signal.addEventListener('abort', canceled.resolve, { once: true });
   const stopping = f.ipc.get('llm:abort')(f.event, 'stop-native').then(result => { stopped = true; return result; });
   await canceled.promise; assert.equal(stopped, false);
+  assert.deepEqual(stoppedMissions, ['stop-native'], 'explicit user stop also fences missions owned by this run');
   gate.reject(Object.assign(new Error('cannot confirm child stopped'), { code: 'AGENT_CLEANUP_FAILED' }));
   const result = await stopping; assert.equal(result.ok, false); assert.equal(result.code, 'AGENT_CLEANUP_FAILED');
   assert.equal((await f.terminal('stop-native')).status, 'blocked');
@@ -262,7 +264,7 @@ test('host directly tracks the underlying model even if a private harness return
 
 test('actual task notification reads the post-delivery record so a result-write failure is blocked', () => {
   const full = { id: 'owned-task', botId: 'writer', status: 'done', resultPending: false }, notices = [];
-  const sandbox = { board: { get: () => full, save() {} },
+  const sandbox = { supervisor: { notify: task => { assert.equal(task.resultPending, full.resultPending); } }, board: { get: () => full, save() {} },
     ingestTaskResult() { throw new Error('owned result-write failure'); },
     tasksLib: { publicTask: task => ({ ...task }) }, console: { warn() {} }, win: null,
     notifyAttention: (...args) => notices.push(args) };

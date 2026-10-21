@@ -1,14 +1,14 @@
 {
   "name": "openbot",
   "productName": "OpenBot",
-  "version": "0.10.23",
+  "version": "0.10.24",
   "description": "OpenBot - local AI bots, private workspaces and task execution",
   "main": "main.js",
   "license": "MIT",
   "private": true,
   "scripts": {
     "start": "electron .",
-    "test": "node test/run-tests.js && node --test test/bot-directory-context.test.js test/app-catalog.test.js test/chat-history-media.test.js test/bot-interactions.test.js test/chat-handoffs.test.js test/bot-exchange.test.js test/agent-cli-text.test.js && npm run test:org-memory && npm run test:org-workspaces && npm run test:org-chart && npm run test:bot-scope && npm run test:bot-dashboards && npm run test:meetings && npm run test:meeting-schedules && npm run test:hidden-bots && npm run test:personal-runtime && npm run test:workspace-profiles && npm run test:agent-settings && npm run test:bot-assets && npm run test:browser && npm run test:cloud-desktop && npm run test:app-authorizations",
+    "test": "node test/run-tests.js && node --test test/supervisor.test.js test/bot-directory-context.test.js test/app-catalog.test.js test/chat-history-media.test.js test/bot-interactions.test.js test/chat-handoffs.test.js test/bot-exchange.test.js test/agent-cli-text.test.js && npm run test:org-memory && npm run test:org-workspaces && npm run test:org-chart && npm run test:bot-scope && npm run test:bot-dashboards && npm run test:meetings && npm run test:meeting-schedules && npm run test:hidden-bots && npm run test:personal-runtime && npm run test:workspace-profiles && npm run test:agent-settings && npm run test:bot-assets && npm run test:browser && npm run test:cloud-desktop && npm run test:app-authorizations",
     "test:web": "node test/smoke-web.js",
     "test:computer-use": "node test/computer-use.e2e.js",
     "test:computer-bridge": "node --test test/agent-computer-tools.test.js test/computer-tool-bridge.test.js test/computer-capabilities.test.js test/native-browser-policy.test.js test/workspace-browser-bridge.test.js test/workspace-browser-policy.test.js test/main-computer-capabilities.test.js test/native-browser-reply.test.js test/workspace-binding-save.test.js test/browser-choice-state.test.js",
@@ -116,7 +116,9 @@
     "test:agent-adapters-ui": "node test/agent-adapters.e2e.js",
     "test:bot-creation": "node --test test/bot-creation-service.test.js",
     "test:bot-creation-ui": "node test/bot-creation.e2e.js",
-    "test:executor-logos": "node --test test/executor-logos.test.js"
+    "test:executor-logos": "node --test test/executor-logos.test.js",
+    "test:supervision": "node --test test/supervisor.test.js",
+    "test:supervision-native": "node test/supervisor-native.e2e.js"
   },
   "devDependencies": {
     "@electron/packager": "^20.3.0",

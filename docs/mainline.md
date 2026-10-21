@@ -468,3 +468,8 @@ UI基线openbot-native-ui-20261019-chat-appearance，保护摘要faf39146…；
 本树从0.9.8原生交接9c75ed6继续，新增[Meta Profile配置迁移](meta-profile.md)，保留0.9.8头像方向/显示偏好及68资源/inline UI基线不变。所有权与实际验收见WORKLOG；安装前回读OPENBOT-CURRENT，防止并行DSH-core/desktop-pins候选覆盖彼此新功能。未导入N五项文件浏览WIP，未改Android/Hub/右栏。实际安装以新独立回执为准。
 
 最终canonical已同路径覆盖0.9.9，source07967d738ad03592b45ee7a945b0a7251f6daee160965b61394b135dc2fd81bb；原数据保留、独立安装19/19通过。当前准确入口以工作区OPENBOT-CURRENT为准，详细[交付回执](meta-profile-verification.json)与[迁移用法](meta-profile.md)。本节覆盖前文各历史安装/候选的状态说明。
+
+
+## 独立候选：监督 BOT 角色与有限托管（0.10.24）
+
+本树从5d5b836分出，包含其完整原生UI，不提升为跨分支唯一组合主线或正式安装入口。角色先经现有派单能力做对照，再补终结唤醒、同任务续派、启动核对与持久停止。可导入角色与限制见[监督任务](supervision.md)，结果见[本轮回执](supervision-verification.json)。无renderer/preload更改、无新App安装；只读核canonical仍团队0.10.17 ASAR245b8f54…。后续按窄文件合流，保留其他原生/空间/团队/官网WIP。

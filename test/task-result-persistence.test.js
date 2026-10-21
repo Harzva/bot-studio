@@ -31,7 +31,7 @@ function harness(dir, state, list) {
   const board = new tasksLib.TaskBoard({ persist: tasks => writeJson(tasksFile, { tasks }), runner: () => { runs++; return { text: 'must not replay' }; } });
   board.load(list || readJson(tasksFile, { tasks: [] }).value.tasks);
   const helpers = vm.runInNewContext(source.slice(start, end) + '\n({ingestTaskResult,deliverTaskResult,getState:()=>currentState});', {
-    store, board, currentState: state || store.load(), tasksLib, safeName, crypto, console: { warn() {} }
+    supervisor: null, store, board, currentState: state || store.load(), tasksLib, safeName, crypto, console: { warn() {} }
   });
   return { ...helpers, store, board, task: board.tasks[0], getRuns: () => runs };
 }

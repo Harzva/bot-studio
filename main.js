@@ -28,6 +28,7 @@ const { hasWorkspaceBinding, protectWorkspaceBindings, assertWorkspaceDispatch, 
   createWorkspaceBrowserAuthority, assertWorkspaceBrowserAuthority } = require('./src/agent-workspace-binding');
 const tasksLib = require('./src/tasks');
 const botExchange = require('./src/bot-exchange');
+const { createSupervisorHost } = require('./src/supervisor-host');
 const { taskInstanceDirectory } = require('./src/task-instance');
 const llm = require('./src/llm');
 const { AgentRuntime } = require('./src/agent-runtime');
@@ -111,6 +112,7 @@ let meetingScheduleServicePromise = null;
 let meetingScheduleTimer = null;
 let meetingScheduleTickPending = false;
 let board = null;
+let supervisor = null;
 let remoteExecution = null;
 let cloudOnboarding = null;
 let agentRuntime = null;
@@ -1887,7 +1889,7 @@ function ingestTaskResult(task) {
     ? '派单完成 · ' + task.title
     : (task.status === 'canceled' ? '派单已取消 · ' + task.title : (task.status === 'interrupted' ? '派单已中断 · ' + task.title : '派单失败 · ' + task.title));
   const body = ok
-    ? clipText(task.output, 6000)
+    ? (supervisor?.reviewSummary(task) || clipText(task.output, 6000))
     : (task.status === 'canceled' ? '已请求停止这个任务；已经发生的操作仍需核查。' : (task.error || '未知原因'));
   const foot = ok
     ? '\n\n—— ' + task.agentName + ' 在 ' + (task.ms ? Math.round(task.ms / 1000) + ' 秒内交回' : '本机')
@@ -2088,6 +2090,7 @@ function profileImportPlan(bundle, useImportedPrimary) {
 async function blockProfileWrites() {
   profileWriteBlocked = true;
   executionClosing = true;
+  supervisor?.close();
   if (board) board.close();
   if (hub) await hub.close().catch(() => {});
 }
@@ -2473,6 +2476,7 @@ function registerIpc() {
   handle('task:cancel', (_e, id) => {
     const taskId = String(id || '');
     if (readOnlyRemoteTask(taskId)) return { ok: false, code: 'REMOTE_TASK_READ_ONLY', message: '这是节点任务的只读视图，请在原入口管理任务' };
+    if (supervisor?.stopTask(taskId)) return { ok: true, task: tasksLib.publicTask(board.get(taskId)) };
     return board.cancel(taskId);
   });
 
@@ -2495,6 +2499,7 @@ function registerIpc() {
 
   handle('llm:abort', async (_e, streamId) => {
     const id = String(streamId || '');
+    supervisor?.stopRun(id);
     if (desktopSteering && desktopSteering.snapshot().records.some(record => record.streamId === id)) {
       try {
         const results = await desktopSteering.stop(id);
@@ -3686,6 +3691,7 @@ app.whenReady().then(async () => {
           latest.status === 'done' ? 'completed' : latest.status === 'failed' ? 'failed' : null;
         if (kind) notifyAttention(kind, latest.botId, latest.id);
       }
+      if (extra?.final && supervisor) supervisor.notify(payload.task || task);
       if (win && !win.isDestroyed()) win.webContents.send('task:update', payload);
     },
     runner: (task, ctx) => {
@@ -3792,6 +3798,17 @@ app.whenReady().then(async () => {
     },
     changed: state => { cancelInvalidToolRuns(); cancelDeletedBotTasks(); resetDeletedAgentSessions();
       try { syncChannels(state.bots); } catch (_) {} sendWorkbench('state:changed', state); } });
+  try {
+    supervisor = createSupervisorHost({ home: app.getPath('userData'), board, store,
+      getState: () => currentState, assertOpen: assertExecutionOpen,
+      describeExecution: bot => bot.agent?.id ? bot.agent : prepareApiDispatch(bot, { mode: 'text' }),
+      dispatch: (req, ctx, owner) => desktopTools.dispatch(req, ctx, owner),
+      changed: mission => {
+        sendWorkbench('supervision:update', mission);
+        if (['complete', 'needs_user'].includes(mission.status)) notifyAttention(mission.status === 'complete' ? 'completed' : 'blocked', mission.supervisorBotId, mission.id);
+      } });
+    desktopTools.supervisor = supervisor;
+  } catch (error) { console.warn('[supervision] 未启动：' + error.message); }
   const startChannelRuntime = hub.start.bind(hub);
   hub.start = (...args) => { settingsCommitContext.assertCurrent(); return settingsCommitContext.detach(() => startChannelRuntime(...args)); };
   const screenStateTimer = setInterval(() => {
@@ -3801,6 +3818,7 @@ app.whenReady().then(async () => {
   board.tasks.filter((task) => ['done', 'failed', 'canceled', 'interrupted'].includes(task.status)).forEach((task) => {
     deliverTaskResult(task);
   });
+  supervisor?.recover();
   hub.on('status', (s) => {
     if (win && !win.isDestroyed()) win.webContents.send('channel:status', s);
   });
@@ -3870,6 +3888,7 @@ app.on('before-quit', (event) => {
   executionClosing = true;
   stopMeetingScheduleTimer();
   if (desktopCompanion) desktopCompanion.dispose();
+  supervisor?.close();
   if (board) board.close();
   if (hub) hub.stopAll();
   // Managed desktop turns first persist cancellation in close(); other entry
