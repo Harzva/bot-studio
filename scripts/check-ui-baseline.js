@@ -10,8 +10,8 @@ const SHA = /^[a-f0-9]{64}$/;
 const COMMIT = /^[a-f0-9]{40}$/;
 const LIMIT = 8 * 1024 * 1024;
 const APPROVED = Object.freeze({
-  "id": "openbot-native-ui-20261021-executor-logos",
-  "uiSourceCommit": "1e0324259c1027fe5f2289ba0bd3171b5004dc7e",
+  "id": "openbot-native-ui-20261021-chat-handoffs",
+  "uiSourceCommit": "330b38ad35f42a1c9ac1d14f8b9dc72afb9e6bb2",
   "kernelSourceCommit": "4aca08af42442becc86c10e74e07680ca7d08ab9",
   "installedSourceSha256": "27af15aeba586f3b11a80fdf5c281c65ddf0bdb046ad35bf5c5e1dce067e15e4"
 });
@@ -19,6 +19,7 @@ const APPROVED = Object.freeze({
 // file must not weaken the guard. A reviewed new visual baseline updates both.
 const FILES = Object.freeze([
   'src/board-layout.js', 'src/bot-scope.js',
+  'src/chat-handoffs.js', 'renderer/openbot-chat-handoffs.js', 'renderer/openbot-chat-handoffs.css',
   'renderer/openbot-browser.js', 'renderer/openbot-browser.css',
   'renderer/openbot-desktop.js', 'renderer/openbot-desktop.css',
   'renderer/openbot-agent-workspace.js', 'renderer/openbot-agent-workspace.css',

@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "id": "openbot-native-ui-20261021-executor-logos",
-  "uiSourceCommit": "1e0324259c1027fe5f2289ba0bd3171b5004dc7e",
+  "id": "openbot-native-ui-20261021-chat-handoffs",
+  "uiSourceCommit": "330b38ad35f42a1c9ac1d14f8b9dc72afb9e6bb2",
   "kernelSourceCommit": "4aca08af42442becc86c10e74e07680ca7d08ab9",
   "installedSourceSha256": "27af15aeba586f3b11a80fdf5c281c65ddf0bdb046ad35bf5c5e1dce067e15e4",
   "files": {
@@ -122,7 +122,10 @@
     "renderer/assets/agent-logos/pi.svg": "a5624bc3b8cac94de75f6f13701eca2ad3ef67bbeba286c4af3f398806f0858a",
     "renderer/assets/agent-logos/qwen.svg": "77f5768c66d08ce1d3d14e73373975c1bc0454be88c81523ddd0ffd7e2974029",
     "renderer/openbot-executor-picker.css": "a623025a678e38761c7cef313613a26fff4ad7a3b5770b012d02571d33440647",
-    "renderer/openbot-executor-picker.js": "28eda4f60a61947da5fa047b231aa5db569a7c6a41fd085e4f6b6078e030b82d"
+    "renderer/openbot-executor-picker.js": "28eda4f60a61947da5fa047b231aa5db569a7c6a41fd085e4f6b6078e030b82d",
+    "src/chat-handoffs.js": "40943353ee1f4c38e629979d37d96b155d1f01b610c292ffcda9c7ecd2248083",
+    "renderer/openbot-chat-handoffs.js": "f8acc7e733b1e12006a7537ec862d0cf776bf676f36b43cb7cee2bbe693fe214",
+    "renderer/openbot-chat-handoffs.css": "6e119d6a3823cc8720c7e653a4aaec93e3c4ed697570bee24f8349532d92a007"
   },
   "inlineStyles": {
     "file": "renderer/index.html",
