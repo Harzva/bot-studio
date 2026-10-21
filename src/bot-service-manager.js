@@ -51,9 +51,11 @@ function validate(data) {
 }
 
 class BotServiceManager {
-  constructor({ home, getState, config, assertOpen = () => {}, loadModule = () => import('@openbot/bot-service') }) {
+  constructor({ home, getState, config, bindingForBot, assertOpen = () => {}, loadModule = () => import('@openbot/bot-service') }) {
     if (!path.isAbsolute(home) || typeof getState !== 'function') fail('INVALID_HOST', '服务需要可信宿主。');
+    if (bindingForBot !== undefined && typeof bindingForBot !== 'function') fail('INVALID_HOST', '执行器绑定检查需要可信宿主。');
     this.home = path.join(home, 'bot-service'); this.getState = getState; this.config = config;
+    this.bindingForBot = bindingForBot;
     this.assertOpen = assertOpen; this.loadModule = loadModule;
     this.file = path.join(this.home, 'settings.json'); this.configFile = path.join(this.home, 'service.json');
     this.data = { version: 1, port: 4818, publications: [] };
@@ -78,6 +80,17 @@ class BotServiceManager {
     if (bot.agent?.id || hasWorkspaceBinding(bot) || bot.executionLocation === 'agent') return 'CLI_ACP_UNSUPPORTED';
     if (bot.executionLocation === 'node') return 'REMOTE_BOT_UNSUPPORTED';
     if (!['', 'legacy', 'pi', 'dsh'].includes(bot.harness || '')) return 'HARNESS_UNSUPPORTED';
+    // Published text sessions keep their own authority and journal. Check only
+    // routing consistency; never acquire a personal chat lease or copy memory.
+    if (this.bindingForBot) {
+      try {
+        const binding = this.bindingForBot(bot), saved = bot.executorBinding;
+        if (binding && typeof binding.then === 'function') { Promise.resolve(binding).catch(() => {}); return 'EXECUTOR_BINDING_CHANGED'; }
+        if (!binding || !['legacy', 'pi', 'dsh'].includes(binding.executorId) || !binding.model ||
+          saved !== undefined && (!saved || saved.schema !== 1 || saved.executorId !== binding.executorId ||
+            saved.model !== binding.model || saved.transport !== null)) return 'EXECUTOR_BINDING_CHANGED';
+      } catch (_) { return 'EXECUTOR_BINDING_CHANGED'; }
+    }
     try {
       const api = this.config.effective(bot.providerId);
       if (!api.apiKey || !(bot.model || api.model) || !api.baseUrl) return 'MODEL_UNCONFIGURED';

@@ -386,14 +386,37 @@ function readAcpUpdate(params) {
 // Every owned process has its own process group. A cancelled request settles
 // only after close has been observed and that group has stopped executing.
 const ownedChildren = new Map();
+const processOwners = new WeakMap();
 let shuttingDown = false;
-function ownChild(child, cancel, cwd) {
+function createProcessOwner() {
+  const owner = Object.freeze(Object.create(null));
+  processOwners.set(owner, { observed: false });
+  return owner;
+}
+function assertProcessOwner(owner) {
+  if (!owner || !processOwners.has(owner)) throw Object.assign(new Error('需要宿主进程归属'), { code: 'AGENT_PROCESS_OWNER_REQUIRED' });
+}
+function hasOwnedProcesses(owner) {
+  assertProcessOwner(owner);
+  return [...ownedChildren.values()].some(record => record.owner === owner);
+}
+async function stopOwnedProcesses(owner) {
+  assertProcessOwner(owner);
+  const records = [...ownedChildren.values()].filter(record => record.owner === owner);
+  records.forEach(record => { if (record.cancel) { try { record.cancel(); } catch (_) {} } });
+  const results = await Promise.allSettled(records.map(record => stopOwnedChild(record.child)));
+  const failure = results.find(result => result.status === 'rejected');
+  if (failure) throw failure.reason;
+  return { observed: processOwners.get(owner).observed };
+}
+function ownChild(child, cancel, cwd, owner) {
   if (ownedChildren.has(child)) {
     const existing = ownedChildren.get(child);
     if (cancel) existing.cancel = cancel;
     return existing;
   }
-  const record = { child, cancel, cwd: cwd && path.resolve(cwd), closed: false, stopping: null, cleanupFailed: false };
+  const record = { child, cancel, owner, cwd: cwd && path.resolve(cwd), closed: false, stopping: null, cleanupFailed: false };
+  if (owner) processOwners.get(owner).observed = true;
   record.closePromise = new Promise((resolve) => child.once('close', () => { record.closed = true; resolve(); }));
   ownedChildren.set(child, record);
   // An exited leader can leave descendants holding inherited pipes open.
@@ -533,6 +556,8 @@ function redactMcpSecrets(message, servers) {
 class AcpClient {
   constructor(opts) {
     const o = opts || {};
+    if (o.processOwner !== undefined) assertProcessOwner(o.processOwner);
+    this.processOwner = o.processOwner;
     this.bin = o.bin;
     this.args = o.args || [];
     this.cwd = path.resolve(o.cwd || process.cwd());
@@ -574,7 +599,7 @@ class AcpClient {
         return reject(new Error('启动 ACP 服务失败：' + e.message));
       }
       this.child = child;
-      ownChild(child, () => this.close(new Error('智能体服务正在关闭')).catch(() => {}), this.cwd);
+      ownChild(child, () => this.close(new Error('智能体服务正在关闭')).catch(() => {}), this.cwd, this.processOwner);
       // Install every listener before waiting for spawn; ENOENT is asynchronous.
       child.once('spawn', () => { this.started = true; resolve(true); });
       child.on('error', (e) => {
@@ -854,6 +879,7 @@ function checkBeforeExecute(opts) {
  */
 async function runAgent(opts) {
   const o = opts || {};
+  if (o.processOwner !== undefined) assertProcessOwner(o.processOwner);
   const spec = o.spec;
   if (shuttingDown) throw new Error('智能体服务正在关闭');
   if (!spec) throw new Error('没有指定智能体');
@@ -867,7 +893,8 @@ async function runAgent(opts) {
   assertMcpSupport(spec, transport, mcpServers);
   const cwd = o.cwd || process.cwd();
   for (const record of ownedChildren.values()) {
-    if (record.cleanupFailed && record.cwd === path.resolve(cwd)) await stopOwnedChild(record.child);
+    if (record.cleanupFailed && (o.processOwner ? record.owner === o.processOwner :
+      !record.owner && record.cwd === path.resolve(cwd))) await stopOwnedChild(record.child);
   }
   checkBeforeExecute(o);
   const timeoutMs = o.timeoutMs || 180000;
@@ -945,7 +972,7 @@ async function runAgent(opts) {
     try {
       child = (o.spawn || spawn)(bin, args, { cwd, env: o.env || process.env, detached: !IS_WIN, stdio: ['pipe', 'pipe', 'pipe'] });
     } catch (e) { reject(new Error('启动失败：' + redactMcpSecrets(e.message, mcpServers))); return; }
-    const record = ownChild(child, null, cwd);
+    const record = ownChild(child, null, cwd, o.processOwner);
     let buf = '', text = '', errBuf = '', protocolError = '', outputBytes = 0;
     let finished = false;
     const done = (err) => {
@@ -1044,6 +1071,9 @@ module.exports = {
   normalizeMcpServers,
   assertMcpSupport,
   AcpClient,
+  createProcessOwner,
+  hasOwnedProcesses,
+  stopOwnedProcesses,
   runAgent,
   shutdownAgents
 };

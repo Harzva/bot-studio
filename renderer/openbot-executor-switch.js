@@ -117,6 +117,55 @@
     return shortNames[id] || id || t('执行器', 'Executor');
   }
 
+  var catalogDescriptionCopy = {
+    dsh: ['默认执行器', 'Default executor'],
+    pi: ['可选执行器', 'Optional executor'],
+    legacy: ['原有工具循环', 'Original tool loop'],
+    'agent:codex': ['一次性 exec 调用，使用 Codex workspace-write 沙箱；批准策略沿用本机配置',
+      'One-shot exec calls in the Codex workspace-write sandbox, using local approval settings'],
+    'agent:claude': ['Anthropic 官方编码 CLI，stream-json 事件流；权限由该 CLI 自身配置管理',
+      'Official Anthropic coding CLI with stream-json events; permissions follow the CLI configuration'],
+    'agent:gemini': ['Google 开源 CLI；此预设使用一次性命令行调用；权限由该 CLI 自身配置管理',
+      'Google open-source CLI; this preset uses one-shot calls; permissions follow the CLI configuration'],
+    'agent:kimi': ['Kimi Code；新建 Bot 默认公开 ACP，保留原 CLI 入口；权限由该 CLI 自身配置管理',
+      'Kimi Code; new Bots default to public ACP, while the original CLI entry point remains available; permissions follow the CLI configuration'],
+    'agent:qwen': ['通义千问智能体；新绑定默认 ACP，兼容原 CLI 入口；权限由该 CLI 自身配置管理',
+      'Qwen agent; new bindings default to ACP, with the original CLI entry point retained; permissions follow the CLI configuration'],
+    'agent:grok': ['Grok 构建型 CLI；输出解析兼容部分 JSON 事件，未声明 ACP；权限由该 CLI 自身配置管理',
+      'Grok coding CLI; output parsing supports some JSON events, and ACP is not declared; permissions follow the CLI configuration'],
+    'agent:agy': ['Google Antigravity 命令行智能体，使用 agy 启动；权限由该 CLI 自身配置管理',
+      'Google Antigravity CLI, launched with agy; permissions follow the CLI configuration'],
+    'agent:pi': ['pi-coding-agent，非交互 -p + json 输出；权限由该 CLI 自身配置管理',
+      'pi-coding-agent with noninteractive -p and JSON output; permissions follow the CLI configuration'],
+    'agent:opencode': ['开源编码智能体，可起 ACP 服务；权限由该 CLI 自身配置管理',
+      'Open-source coding agent with ACP server support; permissions follow the CLI configuration'],
+    'agent:cursor-agent': ['Cursor 的命令行智能体；权限由该 CLI 自身配置管理',
+      'Cursor command-line agent; permissions follow the CLI configuration'],
+    'agent:goose': ['Block 开源智能体；此预设使用一次性命令行调用；权限由该 CLI 自身配置管理',
+      'Block open-source agent; this preset uses one-shot calls; permissions follow the CLI configuration'],
+    'agent:copilot': ['GitHub Copilot 的命令行智能体；权限由该 CLI 自身配置管理',
+      'GitHub Copilot command-line agent; permissions follow the CLI configuration'],
+    'agent:amp': ['Sourcegraph 的终端智能体；权限由该 CLI 自身配置管理',
+      'Sourcegraph terminal agent; permissions follow the CLI configuration'],
+    'agent:aider': ['老牌结对编程 CLI，一问一答模式；权限由该 CLI 自身配置管理',
+      'Pair-programming CLI using one-shot question and answer calls; permissions follow the CLI configuration'],
+    'agent:codebuddy': ['腾讯 CodeBuddy 命令行智能体，通过公开 ACP 协议接入；不是 WorkBuddy 桌面；权限由该 CLI 自身配置管理',
+      'Tencent CodeBuddy CLI via public ACP; separate from WorkBuddy Desktop. Permissions follow the CLI configuration'],
+    'agent:cline': ['Cline CLI，通过公开 ACP 接入；权限由该 CLI 自身配置管理',
+      'Cline CLI via public ACP; permissions follow the CLI configuration']
+  };
+
+  function executorDescription(row) {
+    var description = row && typeof row.description === 'string' ? row.description : '';
+    var copy = row && catalogDescriptionCopy[row.id];
+    var isEnglish = root.OpenBotI18n
+      ? root.OpenBotI18n.locale === 'en'
+      : root.document.documentElement.lang === 'en';
+    // Localize only exact built-in catalog copy; native/custom executor
+    // descriptions remain exactly as supplied by their catalog entry.
+    return isEnglish && copy && description === copy[0] ? copy[1] : description;
+  }
+
   function makeTrigger() {
     var button = make('button', 'ob-executor-switch-trigger');
     button.type = 'button';
@@ -363,7 +412,7 @@
     var query = String(els.search.value || '').trim().toLocaleLowerCase();
     if (!query) return catalog.slice();
     return catalog.filter(function (row) {
-      return [row.name, row.id, row.description].join(' ').toLocaleLowerCase().indexOf(query) >= 0;
+      return [row.name, row.id, row.description, executorDescription(row)].join(' ').toLocaleLowerCase().indexOf(query) >= 0;
     });
   }
 
@@ -394,9 +443,10 @@
       option.appendChild(logoElement(row.id, 'ob-executor-switch-option-logo'));
       var copy = make('span', 'ob-executor-switch-option-copy');
       var name = make('span', 'ob-executor-switch-option-name', row.name || row.id);
-      var description = make('span', 'ob-executor-switch-option-description', row.description || '');
+      var descriptionText = executorDescription(row);
+      var description = make('span', 'ob-executor-switch-option-description', descriptionText);
       copy.appendChild(name);
-      if (row.description) copy.appendChild(description);
+      if (descriptionText) copy.appendChild(description);
       option.appendChild(copy);
       var meta = make('span', 'ob-executor-switch-option-meta', statusLabel(row));
       option.appendChild(meta);

@@ -2,6 +2,7 @@
 
 const crypto = require('node:crypto');
 const { validBotId } = require('./persistence');
+const { ExecutorDependencies } = require('./executor-dependencies');
 const clone = value => structuredClone(value);
 const fail = (code, message = code) => Object.assign(new Error(message), { code });
 const digest = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -24,12 +25,13 @@ function snapshot(value) {
  */
 class ExecutorService {
   constructor({ catalog, getState, commitState, isBusy = () => false, authorize = () => false,
-    checkpoint, execute, closeSessions = async () => {}, projectBinding, now = Date.now } = {}) {
+    checkpoint, execute, closeSessions = async () => {}, reviewOutcome = async () => {}, projectBinding, now = Date.now, dependencyDrainTimeoutMs = 5000 } = {}) {
     if (!catalog || typeof catalog.preflight !== 'function' ||
-        [getState, commitState, isBusy, authorize, checkpoint, closeSessions, now].some(fn => typeof fn !== 'function') ||
-        execute !== undefined && typeof execute !== 'function' || projectBinding !== undefined && typeof projectBinding !== 'function') throw fail('EXECUTOR_HOST_REQUIRED');
-    Object.assign(this, { catalog, getState, commitState, isBusy, authorize, checkpoint, execute, closeSessions, projectBinding, now });
-    this.active = new Map(); this.faults = new Map();
+        [getState, commitState, isBusy, authorize, checkpoint, closeSessions, reviewOutcome, now].some(fn => typeof fn !== 'function') ||
+        execute !== undefined && typeof execute !== 'function' || projectBinding !== undefined && typeof projectBinding !== 'function' ||
+        !Number.isSafeInteger(dependencyDrainTimeoutMs) || dependencyDrainTimeoutMs < 1 || dependencyDrainTimeoutMs > 60000) throw fail('EXECUTOR_HOST_REQUIRED');
+    Object.assign(this, { catalog, getState, commitState, isBusy, authorize, checkpoint, execute, closeSessions, reviewOutcome, projectBinding, now, dependencyDrainTimeoutMs });
+    this.active = new Map(); this.faults = new Map(); this.dependencies = new Map();
   }
 
   _bot(botId) {
@@ -69,7 +71,9 @@ class ExecutorService {
 
   inspect(botId) {
     const bot = this._bot(botId);
-    return { botId, binding: this._binding(bot), state: this._outcome(bot), busy: this.active.has(botId),
+    const pendingDependencies = this.dependencies.get(botId)?.pendingCount || 0;
+    return { botId, binding: this._binding(bot), state: this._outcome(bot), busy: this.active.has(botId) || pendingDependencies > 0,
+      ...(pendingDependencies ? { pendingDependencies } : {}),
       ...(this.faults.has(botId) ? { fault: this.faults.get(botId) } : {}) };
   }
 
@@ -108,9 +112,22 @@ class ExecutorService {
   _claim(botId, kind) {
     this._bot(botId);
     if (this.active.has(botId)) throw fail('EXECUTOR_BUSY');
+    if (this.dependencies.get(botId)?.pendingCount) throw fail('EXECUTOR_DRAIN_PENDING');
     const op = { kind, controller: new AbortController(), runId: null, completion: null };
+    if (kind === 'run') {
+      op.dependencies = new ExecutorDependencies(() => {
+        if (op.released && this.dependencies.get(botId) === op.dependencies) this.dependencies.delete(botId);
+      });
+      this.dependencies.set(botId, op.dependencies);
+    }
     this.active.set(botId, op);
     return op;
+  }
+
+  _release(botId, op) {
+    op.released = true;
+    if (this.active.get(botId) === op) this.active.delete(botId);
+    if (op.dependencies && !op.dependencies.pendingCount && this.dependencies.get(botId) === op.dependencies) this.dependencies.delete(botId);
   }
 
   _guard(botId, identity, op, action, request) {
@@ -179,7 +196,7 @@ class ExecutorService {
     let op;
     try { op = this._claim(options?.botId, 'run'); }
     catch (error) { return Promise.reject(error); }
-    op.completion = this._run({ ...options }, op, executeOverride || this.execute).finally(() => this.active.delete(options.botId));
+    op.completion = this._run({ ...options }, op, executeOverride || this.execute).finally(() => this._release(options.botId, op));
     return op.completion;
   }
 
@@ -229,8 +246,23 @@ class ExecutorService {
       // Dispatch is the conservative effect boundary. Adapter-local preflight
       // failures after this point cannot establish that no external work ran.
       started = true;
-      const result = await execute({ binding: clone(binding), prepared, bot: clone(this._bot(botId)), options,
-        signal: op.controller.signal, guard, markStarted: guard, acknowledgeAuthorityChange });
+      const trackDependency = promise => {
+        if (op.released) throw fail('EXECUTOR_TURN_SETTLED');
+        return op.dependencies.track(promise);
+      };
+      const drainDependencies = () => op.dependencies.drain(this.dependencyDrainTimeoutMs);
+      let result, executionError;
+      try {
+        const execution = Promise.resolve().then(() => {
+          guard();
+          return execute({ binding: clone(binding), prepared, bot: clone(this._bot(botId)), options,
+            signal: op.controller.signal, guard, markStarted: guard, acknowledgeAuthorityChange, trackDependency, drainDependencies });
+        });
+        result = await op.dependencies.waitExecution(execution, op.controller.signal, this.dependencyDrainTimeoutMs);
+      } catch (error) { executionError = error; op.abortedForFailure = !op.controller.signal.aborted; op.controller.abort(); }
+      try { await drainDependencies(); }
+      catch (error) { executionError = error; op.controller.abort(); }
+      if (executionError) throw executionError;
       settlementGuard();
       // Each adapter owns its protocol's terminal receipt. Stop vocabularies
       // differ between harnesses; a generic service must not guess them.
@@ -253,7 +285,7 @@ class ExecutorService {
         try { this._save(botId, current => {
           if (current.executorState?.runId !== op.runId) throw fail('EXECUTOR_AUTHORITY_CHANGED');
           return { ...current, executorState: { ...current.executorState, status: 'unknown',
-            reason: error.code || (op.controller.signal.aborted ? 'ABORTED' : 'EXECUTOR_FAILED'),
+            reason: error.code || (op.controller.signal.aborted && !op.abortedForFailure ? 'ABORTED' : 'EXECUTOR_FAILED'),
             effectMayHaveStarted: started, updatedAt: this.now() } };
         }); } catch (_) { this.faults.set(botId, 'EXECUTOR_COMMIT_UNKNOWN'); }
       }
@@ -263,11 +295,14 @@ class ExecutorService {
 
   async stop(botId) {
     const op = this.active.get(botId);
-    if (!op) return this.inspect(botId);
+    if (!op) {
+      if (this.dependencies.get(botId)?.pendingCount) throw fail('EXECUTOR_DRAIN_PENDING');
+      return this.inspect(botId);
+    }
     if (op.kind !== 'run') throw fail('EXECUTOR_BUSY');
     op.controller.abort();
     try { await op.completion; }
-    catch (error) { if (error.code === 'AGENT_CLEANUP_FAILED' || error.code === 'EXECUTOR_COMMIT_UNKNOWN') throw error; }
+    catch (error) { if (['AGENT_CLEANUP_FAILED', 'DESKTOP_CLEANUP_FAILED', 'EXECUTOR_COMMIT_UNKNOWN', 'EXECUTOR_DRAIN_PENDING'].includes(error.code)) throw error; }
     return this.inspect(botId);
   }
 
@@ -306,6 +341,7 @@ class ExecutorService {
     const identity = this._identity(bot), guard = () => this._guard(botId, identity, op, 'resolve', request);
     guard(); await this._drain(botId, op); guard();
     const checkpoint = snapshot(await this.checkpoint(clone(this._bot(botId)), { signal: op.controller.signal, guard })); guard();
+    await this.reviewOutcome(botId, clone(request), { guard, signal: op.controller.signal }); guard();
     if (sync(this.isBusy(botId))) throw fail('EXECUTOR_BUSY');
     this._save(botId, current => {
       guard();

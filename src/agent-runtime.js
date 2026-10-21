@@ -3,7 +3,8 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { AcpClient, runAgent, findBin, normalizeMcpServers, assertMcpSupport, checkBeforeExecute: beforeExecute } = require('./agents');
+const { AcpClient, runAgent, findBin, normalizeMcpServers, assertMcpSupport, checkBeforeExecute: beforeExecute,
+  createProcessOwner, hasOwnedProcesses, stopOwnedProcesses } = require('./agents');
 
 const stopped = () => new Error('已停止');
 const stable = (value) => {
@@ -28,6 +29,9 @@ class AgentRuntime {
     this.sessions = new Map();
     this.queues = new Map();
     this.operations = new Set();
+    this.processOwners = new Map();
+    this.cleanupFailures = new Map();
+    this.drains = new Map();
     this.saved = Object.create(null);
     this.closed = false;
     this.loadWarning = '';
@@ -63,17 +67,31 @@ class AgentRuntime {
       provider: (state && state.provider) || (saved && saved.provider) || null,
       cwd: (state && state.cwd) || (saved && saved.cwd) || null,
       active: !!(state && !state.client.closed),
+      cleanupPending: this.cleanupFailures.has(sessionKey) || this.drains.has(sessionKey),
       ...(typeof state?.client.snapshot === 'function' ? { adapterState: state.client.snapshot() } : {}),
       queued: [...this.operations].filter((op) => op.key === sessionKey).length };
   }
 
-  run(opts = {}) {
+  sessionKeys() {
+    return new Set([...this.sessions.keys(), ...Object.keys(this.saved), ...this.processOwners.keys(),
+      ...this.cleanupFailures.keys(), ...this.drains.keys(), ...Array.from(this.operations, operation => operation.key)]);
+  }
+
+  run(opts = {}) { return this._run(opts, false); }
+  // Keep queued one-shot ACP tasks one-shot while retaining their process owner.
+  runOnce(opts = {}) { return this._run(opts, true); }
+
+  _run(opts, oneShot) {
     if (this.closed) return Promise.reject(new Error('智能体运行时已关闭'));
     if (typeof opts.sessionKey !== 'string' || !opts.sessionKey) return Promise.reject(new Error('没有指定 sessionKey'));
+    if (this.cleanupFailures.has(opts.sessionKey)) return Promise.reject(this.cleanupFailures.get(opts.sessionKey));
+    if (this.drains.has(opts.sessionKey)) return Promise.reject(Object.assign(new Error('智能体进程仍在清理'), { code: 'AGENT_RUNTIME_DRAINING' }));
     // Capture the trusted host's bridge lease before enqueueing. Later mutation
     // of the caller's object must not change the configuration of a queued turn.
     try { if (opts.mcpServers !== undefined) opts = { ...opts, mcpServers: normalizeMcpServers(opts.mcpServers) }; }
     catch (error) { return Promise.reject(error); }
+    let owner = this.processOwners.get(opts.sessionKey);
+    if (!owner) { owner = createProcessOwner(); this.processOwners.set(opts.sessionKey, owner); }
     const controller = new AbortController();
     const abort = () => controller.abort();
     if (opts.signal) {
@@ -85,8 +103,12 @@ class AgentRuntime {
     const previous = this.queues.get(opts.sessionKey) || Promise.resolve();
     const work = previous.catch(() => {}).then(() => {
       if (controller.signal.aborted || this.closed) throw stopped();
+      if (this.cleanupFailures.has(opts.sessionKey)) throw this.cleanupFailures.get(opts.sessionKey);
       operation.started = true;
-      return this.execute({ ...opts, signal: controller.signal });
+      return this.execute({ ...opts, processOwner: owner, signal: controller.signal }, oneShot);
+    }).catch(error => {
+      if (error?.code === 'AGENT_CLEANUP_FAILED') this.cleanupFailures.set(opts.sessionKey, error);
+      throw error;
     });
     const tail = work.catch(() => {});
     this.queues.set(opts.sessionKey, tail);
@@ -94,6 +116,8 @@ class AgentRuntime {
       this.operations.delete(operation);
       if (opts.signal) opts.signal.removeEventListener('abort', abort);
       if (this.queues.get(opts.sessionKey) === tail) this.queues.delete(opts.sessionKey);
+      if (!this.cleanupFailures.has(opts.sessionKey) && !this.sessions.has(opts.sessionKey) &&
+          ![...this.operations].some(op => op.key === opts.sessionKey) && !hasOwnedProcesses(owner)) this.processOwners.delete(opts.sessionKey);
     });
     operation.promise = settled;
     // An aborted queued request must finish promptly even while the preceding
@@ -107,7 +131,7 @@ class AgentRuntime {
     return Promise.race([settled, cancelled]).finally(() => controller.signal.removeEventListener('abort', operation.abortListener));
   }
 
-  async execute(opts) {
+  async execute(opts, oneShot = false) {
     // run() calls execute only when this session's existing queue reaches the
     // operation. A capability check performed before enqueueing is insufficient.
     beforeExecute(opts);
@@ -145,7 +169,7 @@ class AgentRuntime {
       status('智能体配置或工作目录已变更，创建独立会话');
     }
     if (signal.aborted) throw stopped();
-    if (transport === 'cli' || spec.adapter?.capabilities.sessions === 'oneshot') {
+    if (oneShot || transport === 'cli' || spec.adapter?.capabilities.sessions === 'oneshot') {
       if (state) { await state.client.close(); this.sessions.delete(sessionKey); }
       if (this.saved[sessionKey]) { delete this.saved[sessionKey]; this.persist(); }
       beforeExecute(opts);
@@ -249,29 +273,49 @@ class AgentRuntime {
     }
   }
 
-  async reset(sessionKey) {
-    const operations = [...this.operations].filter((op) => op.key === sessionKey);
-    operations.forEach((op) => op.controller.abort());
-    const state = this.sessions.get(sessionKey);
-    this.sessions.delete(sessionKey);
-    delete this.saved[sessionKey];
-    this.persist();
-    if (state) await state.client.close();
-    const settled = await Promise.allSettled(operations.map((op) => op.promise));
-    const cleanup = settled.find(result => result.status === 'rejected' && result.reason?.code === 'AGENT_CLEANUP_FAILED');
-    if (cleanup) throw cleanup.reason;
+  reset(sessionKey) { return this._drain(sessionKey, true); }
+
+  _drain(sessionKey, forget) {
+    if (this.drains.has(sessionKey)) return this.drains.get(sessionKey);
+    const work = (async () => {
+      const operations = [...this.operations].filter(op => op.key === sessionKey);
+      operations.forEach(op => op.controller.abort());
+      const state = this.sessions.get(sessionKey), owner = this.processOwners.get(sessionKey);
+      const [clientResult, ownerResult, operationsResult] = await Promise.allSettled([
+        state ? state.client.close() : Promise.resolve(),
+        owner ? stopOwnedProcesses(owner) : Promise.resolve({ observed: false }),
+        Promise.allSettled(operations.map(op => op.promise))
+      ]);
+      const failed = [clientResult, ownerResult].find(result => result.status === 'rejected');
+      if (failed) throw failed.reason;
+      // An operation may have been awaiting a host callback when draining began.
+      // Recheck after it settles so a late owned spawn cannot escape the barrier.
+      if (owner && hasOwnedProcesses(owner)) await stopOwnedProcesses(owner);
+      const operationFailure = operationsResult.value.find(result => result.status === 'rejected' && result.reason?.code === 'AGENT_CLEANUP_FAILED');
+      const unresolved = operationFailure?.reason || this.cleanupFailures.get(sessionKey);
+      // An untracked/custom runner's rejection supplies no physical exit proof.
+      if (unresolved?.code === 'AGENT_CLEANUP_FAILED' && !state && !ownerResult.value.observed) throw unresolved;
+      if (forget) {
+        const saved = this.saved[sessionKey];
+        delete this.saved[sessionKey];
+        try { this.persist(); }
+        catch (error) { if (saved) this.saved[sessionKey] = saved; throw error; }
+      }
+      this.sessions.delete(sessionKey);
+      this.processOwners.delete(sessionKey);
+      this.cleanupFailures.delete(sessionKey);
+    })().catch(error => {
+      this.cleanupFailures.set(sessionKey, error);
+      throw error;
+    }).finally(() => this.drains.delete(sessionKey));
+    this.drains.set(sessionKey, work);
+    return work;
   }
 
   async closeAll() {
     this.closed = true;
-    const operations = [...this.operations];
-    operations.forEach((operation) => operation.controller.abort());
-    const clients = [...this.sessions.values()].map((state) => state.client);
-    this.sessions.clear();
-    const clientsSettled = await Promise.allSettled(clients.map((client) => client.close()));
-    const operationsSettled = await Promise.allSettled(operations.map((operation) => operation.promise));
-    const cleanup = clientsSettled.find(result => result.status === 'rejected') || operationsSettled.find(result =>
-      result.status === 'rejected' && result.reason?.code === 'AGENT_CLEANUP_FAILED');
+    const settled = await Promise.allSettled([...this.sessionKeys()].map(key => this._drain(key, false)));
+    const cleanup = settled.find(result => result.status === 'rejected');
     if (cleanup) throw cleanup.reason;
   }
 }

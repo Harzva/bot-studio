@@ -1,3 +1,11 @@
+## 0.10.27 — Unified executor candidate (2026-10-21)
+
+- Shared executor catalog and host-owned bindings for creation, mapped native Bots and between-turn switching; DSH remains the default, ACP is preferred where declared, Pi Core and Pi CLI remain distinct.
+- Preserve Bot identity, history, files and authorized memory; preflight/CAS/checkpoints, exact program identity, physical dependency/process drain, explicit outcome review and no automatic replay.
+- Native picker with executor logos, model/protocol capability controls, stop/review states, keyboard focus and English/Chinese themes.
+- Preserve installed API/MCP and team features plus the supervisor marketplace. Published API sessions and team scopes keep their separate authority.
+- Retained DSH runtime locks fail preflight after an uncertain exit. They are not deleted automatically; after reviewing the outcome, users may explicitly choose another executor. No vendor-account certification is implied.
+
 # 变更记录
 
 ## 0.10.24 — 2026-10-21（监督者 × Awesome Bot 市场，源码候选）

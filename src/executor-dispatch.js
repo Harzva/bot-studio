@@ -35,7 +35,18 @@ class ExecutorDispatch {
     lease.guard();
     if (lease.prepared.kind !== 'api' || lease.binding.executorId !== engine) throw fail('EXECUTOR_BINDING_CHANGED', 'API 执行器与本轮绑定不一致');
     const before = options.beforeModel, signal = combinedSignal(lease.signal, options.signal);
-    return { ...options, signal, beforeModel: (...args) => {
+    const trackDependency = promise => {
+      lease.trackDependency?.(promise);
+      if (options.trackDependency !== lease.trackDependency) options.trackDependency?.(promise);
+      return promise;
+    };
+    return { ...options, signal, trackDependency,
+      ...(typeof options.callModel === 'function' ? { callModel: (...args) => {
+        lease.guard(); if (signal.aborted) throw fail('ABORTED', '本轮执行已停止');
+        const result = options.callModel(...args);
+        if (result && typeof result.then === 'function') trackDependency(result);
+        return result;
+      } } : {}), beforeModel: (...args) => {
       lease.guard(); if (signal.aborted) throw fail('ABORTED', '本轮执行已停止');
       return before?.(...args);
     } };
