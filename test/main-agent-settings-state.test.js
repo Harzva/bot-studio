@@ -192,14 +192,18 @@ test('real renderer applySnapshot and snapshot round-trip both revision fields w
     window: { OpenBotCompanion: { normalizeMode: value => value || 'natural' }, OpenBotCanvasLayout: { normalize: value => value || {} } }
   });
   context.botById = id => context.state.bots.find(bot => bot.id === id);
+  vm.runInContext(segment(renderer, 'var SIDEBAR_VIEW_ORDER =', '\nvar state ='), context);
   vm.runInContext(segment(renderer, 'function applySnapshot(d){', '\nfunction ensureData(){'), context);
   vm.runInContext(segment(renderer, 'function snapshot(){', '\nfunction save(){'), context);
-  const state = { ...initialState(), ownerSettingsRevision: 23, settingsPreferencesRevision: 17, botMode: 'all' };
+  const state = { ...initialState(), ownerSettingsRevision: 23, settingsPreferencesRevision: 17, botMode: 'all',
+    sidebarViews: ['files', 'bots'], sidebarSwitchStyle: 'dropdown' };
   assert.equal(context.applySnapshot(state), true);
   context.state.bots[1].messages.push({ id: 'renderer-chat', text: 'New input after load' });
   const next = context.snapshot();
   assert.equal(next.ownerSettingsRevision, 23);
   assert.equal(next.settingsPreferencesRevision, 17);
+  assert.deepEqual(copy(next.sidebarViews), ['bots', 'files']);
+  assert.equal(next.sidebarSwitchStyle, 'dropdown');
   assert.equal(next.bots[1].messages.at(-1).id, 'renderer-chat');
   for (const invalid of [undefined, -1, 1.5, '23', Number.MAX_SAFE_INTEGER + 1]) {
     assert.equal(context.applySnapshot({ ...state, ownerSettingsRevision: invalid, settingsPreferencesRevision: invalid }), true);
