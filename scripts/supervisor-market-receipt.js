@@ -6,7 +6,8 @@ const assert = require('assert/strict');
 const fs = require('fs'), path = require('path');
 const root = path.resolve(__dirname, '..');
 const EVIDENCE = process.env.OPENBOT_EVIDENCE || path.join(root, '..', 'native-mainline-evidence', '20261021-supervisor-market');
-const { fingerprint, checkUiBaseline } = require('../scripts/build-manifest');
+const { fingerprint } = require('../scripts/build-manifest');
+const { checkUiBaseline } = require('./check-ui-baseline');
 
 const readJson = f => JSON.parse(fs.readFileSync(f, 'utf8'));
 const exists = f => fs.existsSync(f);

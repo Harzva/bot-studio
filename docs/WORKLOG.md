@@ -1,5 +1,15 @@
 # OpenBot 开发与交接日志
 
+## 2026-10-21 — 监督者 BOT × Awesome Bot 市场闭环（0.10.24 源码候选）
+
+- 按 handoffs/openbot-supervisor-market-handoff.txt 实施。开工核 OPENBOT-CURRENT/COORDINATION 与四仓库 HEAD（awesome-bot cd43b81、market-bridge 7ff1c45c、supervisor-role af7665e、harness-adapters 5d5b836），在 OPENBOT-COORDINATION 登记所有权后开工；canonical ASAR 245b8f54…全程只读，未安装/替换/退出正式 App。
+- awesome-bot（codex/supervisor-listing → 0.6.0）：`awesome/supervisor` 1.0.0 bot-role 上架，中英文、首次引导、示例任务、宿主能力要求与 `openbot >= 0.10.24` 版本门禁；catalogue 增加 targetOpenBotVersion；53 项仓库测试通过。发布（push/Pages）按届时授权另行执行。
+- 本树（codex/supervisor-market-native）：cherry-pick 监督候选两提交；vendored Awesome Bot 引擎快照（PROVENANCE）；新增市场源服务（默认源+经验证的 HTTPS 索引、启用/停用/刷新/移除）、模板安装（plan→materialize→受控导入→实际 ID 对账→收据，幂等防重）、监督只读视图与界面持久停止、市场面板（模板/已安装/市场源，浅深/980/390 独立视觉通过）。DSH 插件保持既有官方准入，不建第二映射。
+- 真实故障红绿：①旧版 PATH Codex CLI(0.149) 不支持其默认模型（执行失败原文留档），测试环境以 ChatGPT 自带官方 CLI(0.163) 等效新版用户环境；②真实监督模型把决策 JSON 写成散文（needs_user 兜底）→ parseDecision 容忍包裹但动作枚举严格 + 契约明确裸对象；③一次性派单 2048 输出上限被推理消耗随机截断 → 4096；④渲染层快照覆盖导入 BOT → 导入后 state:changed 推送。
+- 验证：完整 npm test 1060/0（1 既有 skip）；market-source 单元 9；supervision 23（含 5 新增）；market-native 真实 Electron 14 项（真实公网默认源 146 条）；closed-loop 真实 UI 19 步全过——干净隔离 userData、真实 DeepSeek 监督判断、真实 ChatGPT Codex 执行、真实审批点击、产物 sha256 核验、重启保持完成/停止、防重复派发。UI123/1inline 基线通过；独立视觉复审两轮（暗色机制修复后 10/10 pass）。
+- 回执 docs/supervisor-market-verification.json；E=work/native-mainline-evidence/20261021-supervisor-market。发布、正式安装与真实用户资料操作按届时有效授权执行；本候选未合并其他并行主线，后续按文件窄合。
+
+
 ## 2026-10-21 — 异构智能体与适配器扩展（0.10.20 源码）
 
 - 用户明确 CodeHost 为 BytePioneer-AI/codex-host，并指定 AionUi、WorkBuddy。开工核 CURRENT/COORD、a54433a干净与原生守卫；建立独立 native-harness-adapters，不改 canonical、真实 home 或并行 WIP。CodexHost固定a8adb78、AionUic140550d、Qwen4b136b5，参考架构，独立实现，不复制代码或引入上游依赖。
