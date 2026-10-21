@@ -1,6 +1,6 @@
 {
   "schema": "openbot.verification/1",
-  "generatedAt": "2026-10-21T10:41:07.468Z",
+  "generatedAt": "2026-10-21T10:42:21.369Z",
   "candidate": {
     "tree": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-supervisor-market",
     "branch": "codex/supervisor-market-native",
@@ -356,6 +356,7 @@
       "sourceSha256": "771d6035d69a69dd43ef89f26db6382e241cfe1e78e104fb6bbaecc4e304c5f7"
     },
     "commits": [
+      "fa62b4c docs: 0.10.24 supervisor-market docs and verification receipt",
       "34a408d fix(market): clear stale plan status; e2e dark via emulateMedia",
       "cd54902 fix(dispatch): give one-shot API text tasks 4096 output tokens",
       "7aa24e4 feat(market): live mission badge on installed rows",
@@ -366,7 +367,7 @@
       "30beefa test: verify supervisor with real Codex account and pelican task",
       "38ebfde feat(supervision): add role template and durable bounded task supervision"
     ],
-    "head": "34a408d99ff466003005b4c705f6e3e2a7fb24f0",
+    "head": "fa62b4cff1a43d2ac4c78dee2f40b4592f1e99cb",
     "clean": false
   },
   "groups": [
@@ -492,8 +493,15 @@
     "dir": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-supervisor-market/visual"
   },
   "uiBaseline": {
-    "ok": false,
-    "error": "checkUiBaseline is not a function"
+    "ok": true,
+    "schema": 1,
+    "id": "openbot-native-ui-20261021-supervisor-market",
+    "uiSourceCommit": "fbe75652f6db72f916889f35c6cf46c8bcf88b93",
+    "kernelSourceCommit": "4aca08af42442becc86c10e74e07680ca7d08ab9",
+    "installedSourceSha256": "6be050fd218cb54226c3bc500589437934170ba4e1deefd8f7e81cb106ac987e",
+    "protectedFiles": 123,
+    "inlineStyleBlocks": 1,
+    "protectedSha256": "f7b5b002c18ad0f292f7e8f525bdb2cc3fff1d08e32d3c24d6ec22954ae71556"
   },
   "boundaries": [
     "Awesome Bot 监督者条目在本地分支 codex/supervisor-listing 提交（53 项仓库测试通过）；GitHub Pages 公开 registry 在发布前不含该条目，默认源本轮真实读取到的公开目录为 146 条。",
@@ -510,13 +518,5 @@
     "监督判断质量取决于所选模型；首轮真实任务建议人工复核「已完成」结论。",
     "应用关闭期间监督不运行；重启后的恢复核对见监督记录的 needs_user 项。"
   ],
-  "build": {
-    "dmg": "delivery/OpenBot-0.10.24-arm64.dmg (archived at evidence/delivery/)",
-    "dmgSha256": "46f3a78cace16d37546d02e288a71657e2600f8b01717d5af2585e5a9a55801d",
-    "asarSha256": "d0f66712857a6d3a637758c86e495010acb85a0f90ad9b6127da36ac6ea5ffe4",
-    "releaseSourceSha256": "771d6035d69a69dd43ef89f26db6382e241cfe1e78e104fb6bbaecc4e304c5f7",
-    "releaseCheck": "ok:true (docs/release-check-output.log), ad-hoc 签名未公证",
-    "packagedSmoke": "packaged-market.e2e 5 项通过：打包 App 真实启动/真实读取默认源/添加源/安装监督者防重复/正常退出0",
-    "sourceEqualsBuild": "release-check sourceSha256 与构建后工作树 fingerprint 一致（后续仅 docs/ 变更，非运行输入）"
-  }
+  "receiptNote": "本回执在交付提交 fa62b4cf 生成；随后仅本回执文件自身可能随最终文档提交入库。"
 }
