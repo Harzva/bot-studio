@@ -2580,10 +2580,10 @@ function bindBotNames(container){
 
 // Counterpart avatars are passive siblings of the main avatar. Updating only
 // this overlay preserves the row button, rename input and IME composition.
-function botAvatarStack(bot, avatar){
+function botAvatarStack(bot, avatar, showPeerFlow){
   return '<span class="bot-avatar-stack" data-owner-bot="'+esc(bot.id)+'">'+avatar+['outgoing','incoming'].map(function(direction){
     return '<span class="bot-peer-overlay" data-peer-direction="'+direction+'" aria-hidden="true" hidden></span>'
-      +'<svg class="bot-peer-arrow" data-peer-direction="'+direction+'" viewBox="0 0 12 12" aria-hidden="true" hidden><path d="M2 6h8m-3-3 3 3-3 3" fill="none"/></svg>';
+      +(showPeerFlow ? '<span class="bot-peer-flow" data-peer-direction="'+direction+'" aria-hidden="true" hidden><span class="bot-peer-flow-line"></span><span class="bot-peer-flow-dot"></span></span>' : '');
   }).join('')+'</span>';
 }
 function botInteractionSnapshot(){
@@ -2609,10 +2609,18 @@ function refreshBotInteractions(snapshot){
     ['outgoing','incoming'].forEach(function(direction){
       var lane=window.OpenBotInteractions.peersForDirection(peers,direction), peer=lane[0], bot=peer && botById(peer.botId);
       var overlay=stack.querySelector('.bot-peer-overlay[data-peer-direction="'+direction+'"]');
-      var arrow=stack.querySelector('.bot-peer-arrow[data-peer-direction="'+direction+'"]');
-      overlay.hidden=!bot; arrow.toggleAttribute('hidden',!bot);
-      if (bot) { overlay.dataset.peerBot=bot.id; overlay.dataset.interactionPhase=arrow.dataset.interactionPhase=peer.phase; }
-      else { delete overlay.dataset.peerBot; delete overlay.dataset.interactionPhase; delete arrow.dataset.interactionPhase; }
+      var flow=stack.querySelector('.bot-peer-flow[data-peer-direction="'+direction+'"]');
+      overlay.hidden=!bot;
+      if (flow) flow.toggleAttribute('hidden',!bot);
+      if (bot) {
+        overlay.dataset.peerBot=bot.id;
+        overlay.dataset.interactionPhase=peer.phase;
+        if (flow) flow.dataset.interactionPhase=peer.phase;
+      } else {
+        delete overlay.dataset.peerBot;
+        delete overlay.dataset.interactionPhase;
+        if (flow) delete flow.dataset.interactionPhase;
+      }
       var signature=JSON.stringify(lane.map(function(p){var b=botById(p.botId);return [p.botId,p.phase,p.taskCount,b.name,b.avatar,b.color];}));
       if (overlay.__peerSignature !== signature){
         overlay.__peerSignature=signature;
@@ -2696,7 +2704,7 @@ function renderSidebar(){
       : '<div class="avatar" style="background:'+safeColor(b.color)+'">'+esc(initial(b.name))+'</div>';
     var tags = botTagsFor(b).slice(0,3).map(function(tag){ return '<span class="bot-type-tag" data-tag-type="'+esc(tag.type || 'custom')+'">'+esc(tag.label || '')+'</span>'; }).join('');
     return '<div class="'+cls+'" data-id="'+esc(b.id)+'">'
-      + ("<button type=\"button\" class=\"bot-select\" aria-label=\"" + tr("切换到 ", "Switch to "))+esc(b.name)+'"></button>'+botAvatarStack(b,avatar)
+      + ("<button type=\"button\" class=\"bot-select\" aria-label=\"" + tr("切换到 ", "Switch to "))+esc(b.name)+'"></button>'+botAvatarStack(b,avatar,true)
       + '<div class="meta"><div class="bname">'+botNameMarkup(b)+(b.id===state.primaryBotId?("<span class=\"primary-mark\">" + tr("主 bot", "Main Bot") + "</span>"):'')+'</div>'+(tags?("<div class=\"bot-type-tags\" title=\"" + tr("类型与所属空间", "Types and Spaces") + "\">")+tags+'</div>':'')+'<div class="bsub">'+esc(sub)+'</div></div>'
       + dot
       + '</div>';
