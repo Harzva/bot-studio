@@ -1,0 +1,34 @@
+html,body{margin:0;width:100%;height:100%;background:transparent!important;overflow:hidden;font:12px/1.5 -apple-system,BlinkMacSystemFont,sans-serif;color:var(--text)}
+.desktop-pet{box-sizing:border-box;margin:8px;padding:10px 12px 12px;border:1px solid var(--border);border-radius:14px;background:var(--bg-panel);height:260px;display:flex;flex-direction:column;align-items:center}
+.pet-drag{width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;-webkit-app-region:drag;user-select:none;min-height:24px}
+#pet-name{max-width:145px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.desktop-pet button{font:inherit;cursor:pointer;-webkit-app-region:no-drag}
+#pet-hide{border:0;background:transparent;color:var(--text-2);padding:3px;border-radius:5px}
+.desktop-pet button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.pet-touch{display:grid;place-items:center;width:128px;height:128px;flex-shrink:0;padding:0;border:0;border-radius:10px;background:transparent}
+.pet-touch .ob-avatar{width:116px;height:116px}
+.pet-touch[data-pose="pet"] .ob-avatar{animation:ob-companion-nuzzle 650ms ease-in-out 1}
+.pet-touch[data-pose="done"] .ob-avatar{animation:ob-companion-cheer 700ms ease-out 1}
+body[data-companion-mode="lively"] .pet-touch[data-pose="idle"] .ob-avatar{animation:ob-companion-think 5.5s ease-in-out infinite}
+body[data-companion-mode="quiet"] .desktop-pet *{animation:none!important}
+#pet-speech{margin:4px 0 10px;min-height:36px;width:100%;text-align:center;color:var(--text);font-size:12px;line-height:1.5;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.desktop-pet footer{width:100%;display:flex;justify-content:space-between;gap:8px;align-items:center;margin-top:auto}
+#pet-status{font-size:11px;color:var(--text-2)}
+#pet-open{border:1px solid var(--border);border-radius:6px;background:var(--mac-control);color:var(--text);padding:4px 7px}
+body[data-page-hidden="true"] .desktop-pet *{animation-play-state:paused!important}
+@media(prefers-reduced-motion:reduce){.desktop-pet *{animation:none!important}}
+
+.pet-drag{cursor:grab}
+.pet-drag:active{cursor:grabbing}
+#pet-hide:hover,#pet-open:hover{background:var(--bg-hover)}
+.pet-touch:hover:not(:disabled){background:var(--mac-inset)}
+.pet-touch:active:not(:disabled){background:var(--bg-active)}
+#pet-status{display:flex;align-items:center;gap:5px;white-space:nowrap}
+#pet-status::before{content:"";width:5px;height:5px;flex-shrink:0;border-radius:50%;background:var(--text-3)}
+body[data-presence="working"] #pet-status::before,body[data-presence="thinking"] #pet-status::before{background:var(--accent)}
+body[data-presence="done"] #pet-status::before{background:var(--ok)}
+body[data-presence="waiting"] #pet-status,body[data-presence="error"] #pet-status,body[data-presence="interrupted"] #pet-status{color:var(--danger)}
+body[data-presence="waiting"] #pet-status::before,body[data-presence="error"] #pet-status::before,body[data-presence="interrupted"] #pet-status::before{background:var(--danger)}
+
+.desktop-pet{border:0;box-shadow:0 2px 6px rgb(0 0 0 / 12%)}
+#pet-open{border-color:transparent;background:transparent}
