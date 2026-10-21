@@ -10,10 +10,10 @@ const SHA = /^[a-f0-9]{64}$/;
 const COMMIT = /^[a-f0-9]{40}$/;
 const LIMIT = 8 * 1024 * 1024;
 const APPROVED = Object.freeze({
-  "id": "openbot-native-ui-20261021-chat-handoffs",
-  "uiSourceCommit": "330b38ad35f42a1c9ac1d14f8b9dc72afb9e6bb2",
+  "id": "openbot-native-ui-20261021-supervisor-market",
+  "uiSourceCommit": "fbe75652f6db72f916889f35c6cf46c8bcf88b93",
   "kernelSourceCommit": "4aca08af42442becc86c10e74e07680ca7d08ab9",
-  "installedSourceSha256": "27af15aeba586f3b11a80fdf5c281c65ddf0bdb046ad35bf5c5e1dce067e15e4"
+  "installedSourceSha256": "6be050fd218cb54226c3bc500589437934170ba4e1deefd8f7e81cb106ac987e"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
@@ -93,7 +93,8 @@ const FILES = Object.freeze([
   'renderer/assets/agent-logos/pi.svg',
   'renderer/assets/agent-logos/qwen.svg',
   'renderer/openbot-executor-picker.css',
-  'renderer/openbot-executor-picker.js'
+  'renderer/openbot-executor-picker.js',
+  'renderer/openbot-market.css', 'renderer/openbot-market.js'
 ]);
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const plain = value => value && typeof value === 'object' && !Array.isArray(value);
