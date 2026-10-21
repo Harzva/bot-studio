@@ -78,15 +78,27 @@ function cliPath() {
 }
 async function launch() {
   const spec = executable();
+  const runIdentity = spec.source ? { kind: 'source', sourceSha256: require('../src/build-fingerprint').fingerprint(root).sourceSha256 } :
+    { kind: 'packaged', executable: state.artifact.executable, asarSha256: state.artifact.asarSha256 };
+  if (state.runIdentity) assert.deepEqual(state.runIdentity, runIdentity, 'Do not mix source or different packaged artifacts in one acceptance run');
+  else {
+    assert(!Object.keys(state.missions || {}).length && !state.completeVerified && !state.reviewRecoveryVerified && !state.stopVerified, 'Prior acceptance results without a frozen run identity cannot be adopted');
+    state.runIdentity = runIdentity; save();
+  }
   const env = { ...process.env, OPENBOT_USERDATA: state.home, PATH: cliPath() };
   for (const key of ['ELECTRON_RUN_AS_NODE','NODE_OPTIONS','GROKBOT_USERDATA','NODE_EXTRA_CA_CERTS']) delete env[key];
   const { _electron } = require('playwright-core');
   app = await _electron.launch({ executablePath: spec.executablePath, args: spec.args, cwd: root, env, timeout: 60000 });
-  const identity = await app.evaluate(({ app }) => ({ userData: app.getPath('userData'), version: app.getVersion(), executable: process.execPath }));
+  const identity = await app.evaluate(({ app }) => ({ userData: app.getPath('userData'), version: app.getVersion(), executable: process.execPath,
+    packaged: app.isPackaged, appPath: app.getAppPath() }));
   assert.equal(identity.userData, state.home, 'App did not isolate userData');
+  assert.equal(identity.packaged, !spec.source);
+  if (!spec.source) { assert.equal(identity.executable, state.artifact.executable); assert.equal(identity.appPath, path.resolve(path.dirname(identity.executable), '..', 'Resources', 'app.asar')); }
   state.runtime = identity; save();
   page = await until(() => app.windows().find(p => p.url().endsWith('/renderer/index.html')), 'workbench window', 60000);
   await page.waitForFunction(() => !!window.grokbot && !!document.querySelector('#btn-new-bot'));
+  state.runtime.build = (await page.evaluate(() => window.grokbot.info())).runtime?.build;
+  assert.equal(state.runtime.build?.sourceSha256, require('../src/build-fingerprint').fingerprint(root).sourceSha256, 'Actual runtime must match the frozen source'); save();
   step('Launched verified candidate with private userData');
 }
 async function quit() {
@@ -110,15 +122,18 @@ async function closeMarket() {
   await page.waitForSelector('#ob-market[open]', { state: 'hidden' });
 }
 async function setup() {
-  assert(!state.workerId && !state.supervisorId, 'setup already started; retain evidence and review before a fresh run');
+  assert(!state.setupDone, 'setup already completed');
   const config = readJson(process.env.OPENBOT_API_CONFIG || path.join(process.env.HOME, 'Library/Application Support/OpenBot/config.json'));
   profile = config.profiles?.find(p => p.id === (process.env.OPENBOT_API_PROFILE || 'deepseek'));
   assert(profile?.apiKey && profile?.baseUrl && profile?.model, 'Existing API profile missing'); secrets.push(profile.apiKey);
+  if (!state.apiModel) {
   await page.click('#btn-settings'); await page.click('[data-settings-tab="model"]');
   await page.fill('#set-base', profile.baseUrl); await page.fill('#set-key', profile.apiKey); await page.fill('#set-model', profile.model);
   await page.click('#set-save');
   await until(() => page.evaluate(() => document.querySelector('#set-mask').classList.contains('hidden')), 'API settings saved', 60000);
   state.apiModel = profile.model; save();
+  }
+  if (!state.workerId) {
   await page.click('#btn-new-bot'); await page.fill('#m-name', '长期任务开发执行BOT');
   await until(() => page.evaluate(() => document.querySelector('#m-executor-trigger')?.disabled === false), 'executor detection');
   await page.click('#m-executor-trigger'); await page.fill('#m-executor-search', 'Codex');
@@ -128,13 +143,15 @@ async function setup() {
   await until(() => page.evaluate(() => document.querySelector('#modal-mask').classList.contains('hidden')), 'Codex bot creation');
   state.workerId = await page.evaluate(async () => (await window.grokbot.loadState()).bots.find(b => b.name === '长期任务开发执行BOT' && b.agent?.id === 'codex')?.id);
   assert(state.workerId); save();
+  }
   if (process.env.OPENBOT_CODEX_MODEL) {
     // Supported per-Bot Codex model setting; do not rewrite local CLI config.
     await selectBot(state.workerId);
     await page.evaluate(() => {
       const panel = document.querySelector('#config-panel');
       if (panel?.classList.contains('collapsed')) document.querySelector('#toggle-config')?.click();
-      const details = document.querySelector('#inspector-connection');
+      if (document.querySelector('#inspector-advanced')?.hidden) document.querySelector('#inspector-advanced-toggle')?.click();
+      const details = document.querySelector('#cfg-agent-model')?.closest('details');
       if (details && !details.open) details.querySelector('summary')?.click();
     });
     await page.locator('#cfg-agent-model').fill(process.env.OPENBOT_CODEX_MODEL);
@@ -143,11 +160,15 @@ async function setup() {
     state.cliModel = process.env.OPENBOT_CODEX_MODEL; save();
   }
   await shot('worker-created');
+  if (!state.supervisorId) {
   await market();
   const sources = await page.evaluate(async () => (await window.grokbot.marketSources()).data);
   assert.equal(sources.length, 1); assert.equal(sources[0].id, 'awesome-bot');
   assert.equal(sources[0].url, 'https://harzva.github.io/awesome-bot/registry/index.json');
-  const template = await page.evaluate(async () => (await window.grokbot.marketTemplateDetail({ entryId: 'awesome/supervisor', version: '1.1.0' })).data);
+  const templateResponse = await page.evaluate(async () => window.grokbot.marketTemplateDetail({ entryId: 'awesome/supervisor', version: '1.1.0' }));
+  writeEvidence('public-template-response.json', templateResponse);
+  assert.equal(templateResponse.ok, true, templateResponse.message || 'Public template lookup failed');
+  const template = templateResponse.data;
   assert.equal(template?.version, '1.1.0', 'Public supervisor 1.1.0 not available');
   assert.equal(template.source.id, 'awesome-bot'); state.publicTemplate = { version: template.version, integrity: template.integrity, source: template.source }; save();
   await page.fill('#ob-market .ob-market-toolbar input[type=search]', '监督');
@@ -158,14 +179,22 @@ async function setup() {
   const receipt = await page.evaluate(async () => (await window.grokbot.marketInstallStatus()).data.find(r => r.entryId === 'awesome/supervisor'));
   assert.equal(receipt.version, '1.1.0'); assert.equal(receipt.sourceId, 'awesome-bot');
   assert.equal(receipt.integrity, template.integrity); state.supervisorId = receipt.botId; state.installReceipt = receipt; save();
-  await closeMarket(); await selectBot(state.supervisorId);
+  await closeMarket();
+  }
+  await selectBot(state.supervisorId);
   await until(async () => page.evaluate(() => {
     const panel = document.querySelector('#config-panel');
     if (panel?.classList.contains('collapsed')) { document.querySelector('#toggle-config')?.click(); return false; }
     if (document.querySelector('#inspector-advanced')?.hidden) document.querySelector('#inspector-advanced-toggle')?.click();
-    const n = document.querySelector('#cfg-tools-enabled'), r = n?.getBoundingClientRect(); return !!(r?.width && r?.height);
+    const n = document.querySelector('#cfg-tools-enabled');
+    const details=n?.closest('details'); if(details && !details.open) details.querySelector('summary')?.click();
+    const r = n?.getBoundingClientRect(); return !!(r?.width && r?.height);
   }), 'advanced bot configuration');
   await page.evaluate(() => { const n = document.querySelector('#cfg-tools-enabled'); if (!n.checked) n.click(); });
+  await page.evaluate(() => {
+    const n=document.querySelector('#cfg-model');
+    for(let p=n?.parentElement;p;p=p.parentElement) if(p.tagName==='DETAILS'&&!p.open) p.querySelector('summary')?.click();
+  });
   await page.evaluate(model => {
     const sel = document.querySelector('#cfg-model');
     const opt = [...sel.options].find(o => o.value === model || o.value.endsWith(':' + model)) || [...sel.options].find(o => o.value === 'custom');
@@ -196,7 +225,9 @@ test('rejects invalid records and done values',()=>{for(const v of [null,{id:'',
 const acceptanceSha = crypto.createHash('sha256').update(ACCEPTANCE).digest('hex');
 function acceptanceInput() {
   const work = path.join(state.home, 'spaces', state.workerId, 'work');
-  assert(fs.existsSync(work) && fs.realpathSync(work) === work, 'Product worker workspace not created');
+  assert.equal(fs.realpathSync(path.dirname(work)), path.dirname(work), 'Product worker space must exist without symlinks');
+  fs.mkdirSync(work, { recursive: true, mode: 0o700 });
+  assert.equal(fs.realpathSync(work), work, 'Worker workspace must not contain symlinks');
   const file = path.join(work, 'acceptance.test.cjs');
   if (fs.existsSync(file)) assert.equal(hash(file), acceptanceSha, 'Executor changed fixed acceptance tests');
   else fs.writeFileSync(file, ACCEPTANCE, { mode: 0o444, flag: 'wx' });
@@ -327,7 +358,7 @@ async function stopPhase() {
     }, 'real worker running before user stop', 20 * 60000, 150);
     await market('installed'); await page.locator('#ob-market .ob-market-row').filter({ hasText: '任务监督 BOT' }).first().click();
     const stop = page.locator(`.ob-market-mission[data-mission-id="${id}"] button`).filter({ hasText: /停止托管|Stop supervising/ });
-    await stop.waitFor(); await shot('stop-before-click'); await stop.click();
+    await stop.waitFor(); await stop.scrollIntoViewIfNeeded(); await shot('stop-before-click'); await stop.click();
     await until(async () => (await missions()).some(m => m.id === id && m.status === 'paused'), 'UI stop persists paused', 60000);
     state.stopSnapshot = { id, workerIds: await workerIds(id), round: (await missions()).find(m => m.id === id).round }; save();
   }
@@ -344,7 +375,23 @@ async function verifyPhase() {
   for (const kind of ['complete','review-recovery']) verifyResults(list.find(m => m.id === state.missions[kind]));
   assert.equal(list.find(m => m.id === state.missions.stop)?.status, 'paused');
   assert.deepEqual(await workerIds(state.missions.stop), state.stopSnapshot.workerIds);
-  writeEvidence('final-missions.json', list); await shot('final'); step('All three real product scenarios verified');
+  writeEvidence('final-missions.json', list);
+  await market('installed');
+  await page.locator('#ob-market .ob-market-row').filter({hasText:'任务监督 BOT'}).first().click();
+  await until(() => page.locator('.ob-market-mission').count().then(n => n >= 3), 'three real market mission cards');
+  await shot('final-market-statuses');
+  for (const kind of ['complete','review-recovery','stop']) {
+    const heading=page.locator(`.ob-market-mission[data-mission-id="${state.missions[kind]}"] .ob-market-mission-head`);
+    await heading.scrollIntoViewIfNeeded(); await shot('final-market-'+kind);
+  }
+  const card=page.locator(`.ob-market-mission[data-mission-id="${state.missions.complete}"]`);
+  await card.locator('details').first().locator(':scope > summary').click();
+  const receipt=card.locator('.ob-market-check-receipt').filter({hasText:'acceptance.test.cjs'}).first();
+  await receipt.locator(':scope > summary').click();
+  await receipt.scrollIntoViewIfNeeded();
+  assert.match(await receipt.textContent(), /退出码：0|Exit code: 0/);
+  await shot('final-market-node-receipt');
+  step('All three real product scenarios verified with market statuses and expanded Node receipt');
 }
 (async () => {
   if (state.pendingSubmission) throw new Error('Prior UI submission outcome is uncertain. Inspect existing mission/chat before resuming; automatic resubmission is blocked.');
