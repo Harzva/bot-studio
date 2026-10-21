@@ -1,6 +1,11 @@
 /* global grokbot */
 (function(){
   'use strict';
+  function tr(zh,en){var i18n=typeof window==='object'?window.OpenBotI18n:null;return i18n?i18n.t(zh,en):zh;}
+  function countLabel(value,zh,one,many){
+    var english=typeof window==='object'&&window.OpenBotI18n&&window.OpenBotI18n.locale==='en';
+    return english?new Intl.NumberFormat('en').format(Number(value))+' '+(Number(value)===1?one:(many||one+'s')):value+zh;
+  }
 
   var state = {
     bridge: null,
@@ -60,14 +65,14 @@
     if (value == null || value === '') return '';
     var date = new Date(value);
     if (!isNaN(date.getTime())) {
-      try { return date.toLocaleString('zh-CN', { hour12:false }); } catch (_) { return date.toISOString(); }
+      try { return date.toLocaleString(window.OpenBotI18n ? window.OpenBotI18n.locale : 'zh-CN', { hour12:false }); } catch (_) { return date.toISOString(); }
     }
     return String(value);
   }
 
   function formatPercent(value){
     var number = finiteNumber(value);
-    if (number == null) return '未知';
+    if (number == null) return tr('未知',"Unknown");
     return Math.max(0, Math.min(100, number)) + '%';
   }
 
@@ -77,7 +82,7 @@
 
   function errorFrom(value, fallback){
     if (value instanceof Error) return value;
-    var message = value && value.message ? value.message : (fallback || '智能体工作空间暂时不可用');
+    var message = value && value.message ? value.message : (fallback || tr('智能体工作空间暂时不可用',"Local agents unavailable"));
     var error = new Error(String(message));
     if (value && value.code) error.code = value.code;
     return error;
@@ -86,14 +91,14 @@
   function callBridge(method, payload){
     var bridge = state.bridge || window.grokbot;
     if (!bridge || typeof bridge[method] !== 'function') {
-      var unavailable = new Error('桌面版尚未提供 ' + method + ' 接口');
+      var unavailable = new Error(tr('桌面版尚未提供 ',"The desktop app does not provide the ") + method + tr(' 接口'," API"));
       unavailable.code = 'MISSING_BRIDGE_METHOD';
       return Promise.reject(unavailable);
     }
     try {
       return Promise.resolve(bridge[method](payload || {})).then(function(result){
         if (!result || result.ok === false) {
-          var rejected = errorFrom(result, '智能体工作空间请求未完成');
+          var rejected = errorFrom(result, tr('智能体工作空间请求未完成',"Local agent request did not complete"));
           if (result && result.code) rejected.code = result.code;
           throw rejected;
         }
@@ -165,7 +170,7 @@
     var errorNode = query('#aw-error', state.root);
     var messageNode = query('#aw-error-message', state.root);
     if (!errorNode) return;
-    var message = error && error.message ? error.message : '请稍后重试';
+    var message = error && error.message ? error.message : tr('请稍后重试',"Try again later");
     if (messageNode) messageNode.textContent = message;
     errorNode.hidden = false;
     setLoading(false);
@@ -253,10 +258,10 @@
 
   function modelStatusLabel(status){
     var normalized = normalizedStatus(status);
-    if (normalized === 'live' || normalized === 'available' || normalized === 'ok') return '模型信息已读取';
-    if (normalized === 'unavailable' || normalized === 'unsupported' || normalized === 'none') return '该智能体未提供模型切换';
-    if (normalized === 'stale') return '模型信息已过期';
-    return '模型信息未知';
+    if (normalized === 'live' || normalized === 'available' || normalized === 'ok') return tr('模型信息已读取',"Model information loaded");
+    if (normalized === 'unavailable' || normalized === 'unsupported' || normalized === 'none') return tr('该智能体未提供模型切换',"This agent does not support switching models");
+    if (normalized === 'stale') return tr('模型信息已过期',"Model information is stale");
+    return tr('模型信息未知',"Model information unknown");
   }
 
   function modelList(bot){
@@ -276,10 +281,10 @@
     var models = modelList(bot);
     var current = draft.model || '';
     if (!models.length) {
-      if (current) return '<option value="' + escapeHtml(current) + '" selected>当前配置：' + escapeHtml(current) + '</option>';
+      if (current) return '<option value="' + escapeHtml(current) + tr('" selected>当前配置：',"\" selected>Current configuration: ") + escapeHtml(current) + '</option>';
       return '<option value="">' + escapeHtml(modelStatusLabel(bot && bot.modelStatus)) + '</option>';
     }
-    var options = ['<option value="">使用智能体默认模型</option>'];
+    var options = [tr('<option value="">使用智能体默认模型</option>',"<option value=\"\">Use agent's default model</option>")];
     var found = false;
     models.forEach(function(model){
       var id = String(model.id);
@@ -288,7 +293,7 @@
       options.push('<option value="' + escapeHtml(id) + '"' + (selected ? ' selected' : '') + '>' + escapeHtml(text(model.name, id)) + '</option>');
     });
     if (current && !found) {
-      options.push('<option value="' + escapeHtml(current) + '" selected>当前返回值：' + escapeHtml(current) + '</option>');
+      options.push('<option value="' + escapeHtml(current) + tr('" selected>当前返回值：',"\" selected>Current reported value: ") + escapeHtml(current) + '</option>');
     }
     return options.join('');
   }
@@ -298,17 +303,17 @@
     var efforts = model && Array.isArray(model.reasoningEfforts) ? list(model.reasoningEfforts) : [];
     var current = draft.reasoningEffort || '';
     if (!efforts.length) {
-      if (current) return '<option value="' + escapeHtml(current) + '" selected>当前返回值：' + escapeHtml(current) + '</option>';
-      return '<option value="">' + (model ? '该模型未返回思考强度选项' : '请选择模型后查看') + '</option>';
+      if (current) return '<option value="' + escapeHtml(current) + tr('" selected>当前返回值：',"\" selected>Current reported value: ") + escapeHtml(current) + '</option>';
+      return '<option value="">' + (model ? tr('该模型未返回思考强度选项',"This model did not report reasoning effort options") : tr('请选择模型后查看',"Choose a model to view options")) + '</option>';
     }
-    var options = ['<option value="">使用智能体默认强度</option>'];
+    var options = [tr('<option value="">使用智能体默认强度</option>',"<option value=\"\">Use agent's default effort</option>")];
     var found = false;
     efforts.forEach(function(effort){
       var selected = effort === current;
       if (selected) found = true;
       options.push('<option value="' + escapeHtml(effort) + '"' + (selected ? ' selected' : '') + '>' + escapeHtml(effort) + '</option>');
     });
-    if (current && !found) options.push('<option value="' + escapeHtml(current) + '" selected>当前返回值：' + escapeHtml(current) + '</option>');
+    if (current && !found) options.push('<option value="' + escapeHtml(current) + tr('" selected>当前返回值：',"\" selected>Current reported value: ") + escapeHtml(current) + '</option>');
     return options.join('');
   }
 
@@ -318,10 +323,10 @@
     var rawState = summary.state || quota.status || 'unknown';
     var status = normalizedStatus(rawState) || 'unknown';
     var labels = {
-      available:'额度可用', ok:'额度可用', healthy:'额度可用',
-      low:'额度偏低', limited:'额度受限',
-      exhausted:'额度已耗尽', depleted:'额度已耗尽',
-      stale:'额度信息已过期', unavailable:'额度不可用', unknown:'额度未知'
+      available:tr('额度可用',"Quota available"), ok:tr('额度可用',"Quota available"), healthy:tr('额度可用',"Quota available"),
+      low:tr('额度偏低',"Quota low"), limited:tr('额度受限',"Quota limited"),
+      exhausted:tr('额度已耗尽',"Quota exhausted"), depleted:tr('额度已耗尽',"Quota exhausted"),
+      stale:tr('额度信息已过期',"Quota information is stale"), unavailable:tr('额度不可用',"Quota unavailable"), unknown:tr('额度未知',"Quota unknown")
     };
     var tone = status === 'available' || status === 'ok' || status === 'healthy' ? 'ok' : (status === 'low' || status === 'limited' || status === 'stale' ? 'warn' : (status === 'exhausted' || status === 'depleted' || status === 'unavailable' ? 'error' : ''));
     var remaining = summary.remainingPercent;
@@ -346,7 +351,7 @@
       return text(item);
     }).filter(Boolean);
     return {
-      label: labels[status] || text(rawState, '额度未知'),
+      label: labels[status] || text(rawState, tr('额度未知',"Quota unknown")),
       tone: tone,
       remaining: formatPercent(remaining),
       resetAt: formatDate(resetAt),
@@ -360,22 +365,22 @@
   function renderQuota(bot){
     var info = quotaInfo(bot);
     var bucketHtml = info.buckets.slice(0, 6).map(function(bucket){
-      var name = text(bucket && (bucket.name || bucket.id || bucket.label), '额度桶');
-      var value = bucket && bucket.remainingPercent != null ? formatPercent(bucket.remainingPercent) : '未知';
-      var reset = bucket && bucket.resetAt ? ' · 重置 ' + formatDate(bucket.resetAt) : '';
+      var name = text(bucket && (bucket.name || bucket.id || bucket.label), tr('额度桶',"Quota bucket"));
+      var value = bucket && bucket.remainingPercent != null ? formatPercent(bucket.remainingPercent) : tr('未知',"Unknown");
+      var reset = bucket && bucket.resetAt ? tr(' · 重置 '," · Resets ") + formatDate(bucket.resetAt) : '';
       var duration = bucket && bucket.windowMinutes != null ? bucket.windowMinutes : (bucket && bucket.windowDurationMins != null ? bucket.windowDurationMins : null);
-      var window = duration != null ? ' · ' + duration + ' 分钟窗口' : '';
+      var window = duration != null ? ' · ' + duration + tr(' 分钟窗口',"-minute window") : '';
       return '<div class="aw-quota-line"><span>' + escapeHtml(name) + '</span><span>' + escapeHtml(value + window + reset) + '</span></div>';
     }).join('');
     var restrictionHtml = info.restrictions.length ? '<ul class="aw-restrictions">' + info.restrictions.slice(0, 5).map(function(item){ return '<li>' + escapeHtml(item) + '</li>'; }).join('') + '</ul>' : '';
     var metadata = [];
-    if (info.source) metadata.push('来源：' + info.source);
-    if (info.observedAt) metadata.push('观测：' + info.observedAt);
-    if (!metadata.length) metadata.push('来源与观测时间未返回');
+    if (info.source) metadata.push(tr('来源：',"Source: ") + info.source);
+    if (info.observedAt) metadata.push(tr('观测：',"Observed: ") + info.observedAt);
+    if (!metadata.length) metadata.push(tr('来源与观测时间未返回',"Source and observation time were not reported"));
     return '<div class="aw-quota">' +
-      '<div class="aw-quota-head"><strong>额度</strong><span class="aw-quota-state"' + (info.tone ? ' data-tone="' + info.tone + '"' : '') + '>' + escapeHtml(info.label) + '</span></div>' +
-      '<div class="aw-quota-line"><span>剩余</span><span>' + escapeHtml(info.remaining) + '</span></div>' +
-      (info.resetAt ? '<div class="aw-quota-line"><span>重置时间</span><span>' + escapeHtml(info.resetAt) + '</span></div>' : '') +
+      tr('<div class="aw-quota-head"><strong>额度</strong><span class="aw-quota-state"',"<div class=\"aw-quota-head\"><strong>Quota</strong><span class=\"aw-quota-state\"") + (info.tone ? ' data-tone="' + info.tone + '"' : '') + '>' + escapeHtml(info.label) + '</span></div>' +
+      tr('<div class="aw-quota-line"><span>剩余</span><span>',"<div class=\"aw-quota-line\"><span>Remaining</span><span>") + escapeHtml(info.remaining) + '</span></div>' +
+      (info.resetAt ? tr('<div class="aw-quota-line"><span>重置时间</span><span>',"<div class=\"aw-quota-line\"><span>Resets at</span><span>") + escapeHtml(info.resetAt) + '</span></div>' : '') +
       bucketHtml + restrictionHtml +
       '<p class="aw-quota-meta">' + escapeHtml(metadata.join(' · ')) + '</p>' +
       '</div>';
@@ -388,27 +393,48 @@
       features = Object.keys(raw).filter(function(key){ return raw[key] !== false && raw[key] != null && raw[key] !== 'unknown'; }).map(function(key){
         var value = raw[key];
         if (value === true) return key;
-        return key + '：' + String(value);
+        return key + tr('：',': ') + String(value);
       });
     }
     if (!features.length) return '';
-    return '<div class="aw-feature-list" aria-label="智能体特性">' + features.slice(0, 8).map(function(feature){ return '<span class="aw-feature">' + escapeHtml(feature) + '</span>'; }).join('') + '</div>';
+    return tr('<div class="aw-feature-list" aria-label="智能体特性">',"<div class=\"aw-feature-list\" aria-label=\"Agent capabilities\">") + features.slice(0, 8).map(function(feature){ return '<span class="aw-feature">' + escapeHtml(feature) + '</span>'; }).join('') + '</div>';
   }
 
   function renderSpecialtyPreview(specialties){
     var values = list(specialties);
     if (!values.length) return '';
-    return '<div class="aw-specialty-preview" aria-label="已配置的擅长任务">' + values.slice(0, 6).map(function(item){ return '<span class="aw-specialty">' + escapeHtml(item) + '</span>'; }).join('') + '</div>';
+    return tr('<div class="aw-specialty-preview" aria-label="已配置的擅长任务">',"<div class=\"aw-specialty-preview\" aria-label=\"Configured specialties\">") + values.slice(0, 6).map(function(item){ return '<span class="aw-specialty">' + escapeHtml(item) + '</span>'; }).join('') + '</div>';
   }
 
   function renderInstallation(agent, bot){
     var values = [];
-    if (agent && agent.path) values.push('<span>路径：<code>' + escapeHtml(agent.path) + '</code></span>');
-    if (agent && agent.bin) values.push('<span>命令：<code>' + escapeHtml(agent.bin) + '</code></span>');
-    if (!values.length && bot && bot.version) values.push('<span>版本：<code>' + escapeHtml(bot.version) + '</code></span>');
+    if (agent && agent.path) values.push(tr('<span>路径：<code>',"<span>Path: <code>") + escapeHtml(agent.path) + '</code></span>');
+    if (agent && agent.bin) values.push(tr('<span>命令：<code>',"<span>Command: <code>") + escapeHtml(agent.bin) + '</code></span>');
+    if (!values.length && bot && bot.version) values.push(tr('<span>版本：<code>',"<span>Version: <code>") + escapeHtml(bot.version) + '</code></span>');
     return values.length ? '<div class="aw-installation">' + values.join('<br>') + '</div>' : '';
   }
 
+  // Only built-in catalog descriptions are product copy; custom descriptions stay intact.
+  function agentDescription(agent){
+    var defaults={
+"codex":["一次性 exec 调用，使用 Codex workspace-write 沙箱；批准策略沿用本机配置","One-shot exec calls in the Codex workspace-write sandbox, using local approval settings"],
+"claude":["Anthropic 官方编码 CLI，stream-json 事件流","Official Anthropic coding CLI with stream-json events"],
+"gemini":["Google 开源 CLI；此预设使用一次性命令行调用","Google open-source CLI; this preset uses one-shot calls"],
+"kimi":["Kimi 编码 CLI，原样流式文本输出；ACP 需按已安装版本配置","Kimi coding CLI with unmodified streaming text; configure ACP for the installed version"],
+"qwen":["通义千问 CLI；此预设使用一次性命令行调用","Qwen CLI; this preset uses one-shot calls"],
+"grok":["Grok 构建型 CLI；输出解析兼容部分 JSON 事件，未声明 ACP","Grok coding CLI with partial JSON event support; ACP is not declared"],
+"agy":["支持 stream-json 双工的单文件 agent CLI","Single-file agent CLI with duplex stream-json support"],
+"pi":["pi-coding-agent，非交互 -p + json 输出","pi-coding-agent with noninteractive -p and JSON output"],
+"opencode":["开源编码智能体，可起 ACP 服务","Open-source coding agent with ACP server support"],
+"cursor-agent":["Cursor 的命令行智能体","Cursor command-line agent"],
+"goose":["Block 开源智能体；此预设使用一次性命令行调用","Block open-source agent; this preset uses one-shot calls"],
+"copilot":["GitHub Copilot 的命令行智能体","GitHub Copilot command-line agent"],
+"amp":["Sourcegraph 的终端智能体","Sourcegraph terminal agent"],
+"aider":["老牌结对编程 CLI，一问一答模式","Pair-programming CLI using one-shot question and answer calls"]
+    };
+    var value=text(agent&&agent.desc),copy=agent&&defaults[agent.id];
+    return copy&&value===copy[0]?tr(copy[0],copy[1]):value;
+  }
   function renderBotCard(bot, agents){
     var agent = agentFor(bot, agents);
     var available = isInstalled(bot, agent);
@@ -419,42 +445,42 @@
     var canChooseModel = available && modelStatus === 'live' && modelOptions.length > 0;
     var canEdit = available && !needsSetup;
     var canChat = available && !needsSetup;
-    var statusLabel = needsSetup ? (available ? '需要重新绑定' : '需重新绑定 · 智能体不可用') : (available ? (modelStatus === 'live' ? '已绑定' : '已绑定 · ' + modelStatusLabel(bot.modelStatus)) : '智能体不可用');
+    var statusLabel = needsSetup ? (available ? tr('需要重新绑定',"Rebind required") : tr('需重新绑定 · 智能体不可用',"Rebind required · Agent unavailable")) : (available ? (modelStatus === 'live' ? tr('已绑定',"Bound") : tr('已绑定 · ',"Bound · ") + modelStatusLabel(bot.modelStatus)) : tr('智能体不可用',"Agent unavailable"));
     var statusTone = needsSetup ? (available ? 'warn' : 'error') : (available ? 'ok' : 'error');
     var botId = text(bot && bot.id);
-    var name = text(bot && bot.name, agent && agent.name ? agent.name + ' Bot' : '未命名 Bot');
+    var name = text(bot && bot.name, agent && agent.name ? agent.name + ' Bot' : tr('未命名 Bot',"Untitled Bot"));
     var vendor = text(bot && bot.vendor, agent && agent.vendor);
     var version = text(bot && bot.version, agent && agent.version);
     var meta = [vendor, version ? 'v' + version : ''].filter(Boolean).join(' · ');
-    if (!meta) meta = '本机智能体';
-    var description = text(agent && agent.desc, '由这个 Bot 管理对应的本地智能体。');
+    if (!meta) meta = tr('本机智能体',"Local agent");
+    var description = agentDescription(agent) || tr('由这个 Bot 管理对应的本地智能体。','This Bot manages its corresponding local agent.');
     var modelNote = modelOptions.length ? modelStatusLabel(bot.modelStatus) : modelStatusLabel(bot.modelStatus);
     var effortModel = findModel(bot, draft.model);
     var efforts = effortModel && Array.isArray(effortModel.reasoningEfforts) ? list(effortModel.reasoningEfforts) : [];
-    var detailsMeta = needsSetup ? '需重新绑定' : (modelStatus === 'live' && modelOptions.length ? '可选模型 ' + modelOptions.length + ' 个' : '模型信息未知');
+    var detailsMeta = needsSetup ? tr('需重新绑定',"Rebind required") : (modelStatus === 'live' && modelOptions.length ? tr('可选模型 ',"Available models: ") + modelOptions.length + tr(' 个',"") : tr('模型信息未知',"Model information unknown"));
     var specialtiesText = list(draft.specialties).join('\n');
-    var setupNote = needsSetup ? '<p class="aw-setup-note">工作空间配置已导入；重新绑定本机智能体后，才能打开对话或修改模型、思考强度和擅长任务。</p>' : '';
-    var setupAction = needsSetup ? '<div class="aw-setup-actions"><button class="btn primary" type="button" data-aw-rebind' + (available ? '' : ' disabled') + '>重新绑定本机智能体</button><span>' + (available ? '确认当前本机程序后恢复执行与配置编辑。' : '本机程序当前不可用，恢复安装后再绑定。') + '</span></div>' : '';
+    var setupNote = needsSetup ? tr('<p class="aw-setup-note">工作空间配置已导入；重新绑定本机智能体后，才能打开对话或修改模型、思考强度和擅长任务。</p>',"<p class=\"aw-setup-note\">Workspace configuration imported. Rebind the local agent to open chats or edit its model, reasoning effort, and specialties.</p>") : '';
+    var setupAction = needsSetup ? '<div class="aw-setup-actions"><button class="btn primary" type="button" data-aw-rebind' + (available ? '' : ' disabled') + tr('>重新绑定本机智能体</button><span>',">Rebind local agent</button><span>") + (available ? tr('确认当前本机程序后恢复执行与配置编辑。',"Confirm the local program to resume execution and configuration editing.") : tr('本机程序当前不可用，恢复安装后再绑定。',"The local program is unavailable. Restore its installation before rebinding.")) + '</span></div>' : '';
     var modelDisabled = !canChooseModel || needsSetup;
     // A reasoning selector with no real options should be inert. This also
     // prevents a stale effort from being submitted after switching to the
     // adapter's default model.
     var effortDisabled = !canEdit || !efforts.length;
     return '<article class="aw-agent-card" data-aw-bot="' + escapeHtml(botId) + '" data-installed="' + (available ? 'true' : 'false') + '" data-needs-setup="' + (needsSetup ? 'true' : 'false') + '">' +
-      '<div class="aw-agent-card-header"><div class="aw-agent-card-heading"><div class="aw-agent-name">' + escapeHtml(name) + '</div><div class="aw-agent-meta">' + escapeHtml(meta) + (bot && bot.agentId != null ? ' · 智能体 ' + escapeHtml(bot.agentId) : '') + '</div></div><span class="aw-state-chip" data-tone="' + statusTone + '">' + escapeHtml(statusLabel) + '</span></div>' +
+      '<div class="aw-agent-card-header"><div class="aw-agent-card-heading"><div class="aw-agent-name">' + escapeHtml(name) + '</div><div class="aw-agent-meta">' + escapeHtml(meta) + (bot && bot.agentId != null ? tr(' · 智能体 '," · Agent ") + escapeHtml(bot.agentId) : '') + '</div></div><span class="aw-state-chip" data-tone="' + statusTone + '">' + escapeHtml(statusLabel) + '</span></div>' +
       '<p class="aw-agent-description">' + escapeHtml(description) + '</p>' +
       setupNote +
       setupAction +
       renderFeatures(agent) + renderSpecialtyPreview(draft.specialties) +
-      '<details class="aw-details" data-aw-details="' + escapeHtml(botId) + '"><summary><span>配置与额度</span><span class="aw-disclosure-meta">' + escapeHtml(detailsMeta) + '</span></summary>' +
+      '<details class="aw-details" data-aw-details="' + escapeHtml(botId) + tr('"><summary><span>配置与额度</span><span class="aw-disclosure-meta">',"\"><summary><span>Configuration and quota</span><span class=\"aw-disclosure-meta\">") + escapeHtml(detailsMeta) + '</span></summary>' +
         '<div class="aw-detail-body"><div class="aw-config-grid">' +
-          '<div class="aw-field"><label for="aw-model-' + escapeHtml(botId) + '">模型</label><select class="t" id="aw-model-' + escapeHtml(botId) + '" data-aw-model' + (modelDisabled ? ' disabled' : '') + '>' + renderModelOptions(bot, draft) + '</select><p class="aw-model-note">' + escapeHtml(modelNote) + '</p></div>' +
-          '<div class="aw-field"><label for="aw-effort-' + escapeHtml(botId) + '">思考强度</label><select class="t" id="aw-effort-' + escapeHtml(botId) + '" data-aw-effort' + (effortDisabled ? ' disabled' : '') + '>' + renderReasoningOptions(bot, draft) + '</select><p class="aw-model-note">' + (efforts.length ? escapeHtml(efforts.length + ' 个实际返回选项') : '未返回可选强度') + '</p></div>' +
+          '<div class="aw-field"><label for="aw-model-' + escapeHtml(botId) + tr('">模型</label><select class="t" id="aw-model-',"\">Model</label><select class=\"t\" id=\"aw-model-") + escapeHtml(botId) + '" data-aw-model' + (modelDisabled ? ' disabled' : '') + '>' + renderModelOptions(bot, draft) + '</select><p class="aw-model-note">' + escapeHtml(modelNote) + '</p></div>' +
+          '<div class="aw-field"><label for="aw-effort-' + escapeHtml(botId) + tr('">思考强度</label><select class="t" id="aw-effort-',"\">Reasoning effort</label><select class=\"t\" id=\"aw-effort-") + escapeHtml(botId) + '" data-aw-effort' + (effortDisabled ? ' disabled' : '') + '>' + renderReasoningOptions(bot, draft) + '</select><p class="aw-model-note">' + (efforts.length ? escapeHtml(countLabel(efforts.length,' 个实际返回选项','reported option')) : tr('未返回可选强度',"No effort options reported")) + '</p></div>' +
         '</div>' +
-        '<div class="aw-specialty-field"><label for="aw-specialties-' + escapeHtml(botId) + '">擅长任务（每行一项，也可用逗号分隔）</label><textarea class="t" id="aw-specialties-' + escapeHtml(botId) + '" data-aw-specialties placeholder="例如：代码审查\n资料整理"' + (canEdit ? '' : ' disabled') + '>' + escapeHtml(specialtiesText) + '</textarea><p class="aw-configuration-note">职责说明来自本机智能体探测结果；这里保存的是你给这个 Bot 的任务标签。</p></div>' +
+        '<div class="aw-specialty-field"><label for="aw-specialties-' + escapeHtml(botId) + tr('">擅长任务（每行一项，也可用逗号分隔）</label><textarea class="t" id="aw-specialties-',"\">Specialties (one per line or separated by commas)</label><textarea class=\"t\" id=\"aw-specialties-") + escapeHtml(botId) + tr('" data-aw-specialties placeholder="例如：代码审查\n资料整理"','" data-aw-specialties placeholder="e.g. Code review\nResearch organization"') + (canEdit ? '' : ' disabled') + '>' + escapeHtml(specialtiesText) + tr('</textarea><p class="aw-configuration-note">职责说明来自本机智能体探测结果；这里保存的是你给这个 Bot 的任务标签。</p></div>',"</textarea><p class=\"aw-configuration-note\">Responsibility descriptions come from local agent detection. This field stores the task tags you assign to this Bot.</p></div>") +
         renderQuota(bot) + renderInstallation(agent, bot) +
       '</div></details>' +
-      '<div class="aw-agent-actions"><button class="btn" type="button" data-aw-inspect>读取最新状态</button><button class="btn" type="button" data-aw-chat' + (canChat ? '' : ' disabled') + '>打开对话</button><button class="btn primary" type="button" data-aw-save' + (canEdit ? '' : ' disabled') + '>保存</button><span class="aw-agent-row-status" data-aw-row-status role="status" aria-live="polite"></span></div>' +
+      tr('<div class="aw-agent-actions"><button class="btn" type="button" data-aw-inspect>读取最新状态</button><button class="btn" type="button" data-aw-chat',"<div class=\"aw-agent-actions\"><button class=\"btn\" type=\"button\" data-aw-inspect>Refresh status</button><button class=\"btn\" type=\"button\" data-aw-chat") + (canChat ? '' : ' disabled') + tr('>打开对话</button><button class="btn primary" type="button" data-aw-save',">Open chat</button><button class=\"btn primary\" type=\"button\" data-aw-save") + (canEdit ? '' : ' disabled') + tr('>保存</button><span class="aw-agent-row-status" data-aw-row-status role="status" aria-live="polite"></span></div>',">Save</button><span class=\"aw-agent-row-status\" data-aw-row-status role=\"status\" aria-live=\"polite\"></span></div>") +
       '</article>';
   }
 
@@ -463,9 +489,9 @@
     bots.forEach(function(bot){ if (bot && bot.agentId != null) bound[String(bot.agentId)] = true; });
     var candidates = agents.filter(function(agent){ return agent && agent.installed === true && !bound[String(agent.id)]; });
     if (!candidates.length) return '';
-    return '<section class="aw-candidates"><div class="aw-candidates-title">已检测到可接入智能体</div><p class="aw-candidates-note">点击上方“一键接入已安装智能体”，为下面的本机程序创建对应 Bot。</p><div class="aw-candidate-list">' + candidates.map(function(agent){
+    return tr('<section class="aw-candidates"><div class="aw-candidates-title">已检测到可接入智能体</div><p class="aw-candidates-note">点击上方“一键接入已安装智能体”，为下面的本机程序创建对应 Bot。</p><div class="aw-candidate-list">',"<section class=\"aw-candidates\"><div class=\"aw-candidates-title\">Detected agents ready to connect</div><p class=\"aw-candidates-note\">Choose “Connect installed agents” above to create a Bot for each local program below.</p><div class=\"aw-candidate-list\">") + candidates.map(function(agent){
       var meta = [text(agent.vendor), agent.version ? 'v' + agent.version : ''].filter(Boolean).join(' · ');
-      return '<div class="aw-candidate-row"><div><div class="aw-candidate-name">' + escapeHtml(text(agent.name, '未命名智能体')) + '</div><div class="aw-candidate-meta">' + escapeHtml(meta || '已安装，等待绑定') + '</div></div><span class="aw-state-chip" data-tone="ok">待接入</span></div>';
+      return '<div class="aw-candidate-row"><div><div class="aw-candidate-name">' + escapeHtml(text(agent.name, tr('未命名智能体',"Untitled agent"))) + '</div><div class="aw-candidate-meta">' + escapeHtml(meta || tr('已安装，等待绑定',"Installed, awaiting binding")) + tr('</div></div><span class="aw-state-chip" data-tone="ok">待接入</span></div>',"</div></div><span class=\"aw-state-chip\" data-tone=\"ok\">Not connected</span></div>");
     }).join('') + '</div></section>';
   }
 
@@ -476,13 +502,13 @@
       var id = 'agent:' + String(agent.id);
       if (seen[id]) return;
       seen[id] = true;
-      rows.push({ name:text(agent.name, '未命名智能体'), meta:[text(agent.vendor), agent.version ? 'v' + agent.version : '未安装'].filter(Boolean).join(' · '), path:agent.path || agent.bin || '' });
+      rows.push({ name:text(agent.name, tr('未命名智能体',"Untitled agent")), meta:[text(agent.vendor), agent.version ? 'v' + agent.version : tr('未安装',"Not installed")].filter(Boolean).join(' · '), path:agent.path || agent.bin || '' });
     });
     bots.filter(function(bot){ return bot && bot.installed === false; }).forEach(function(bot){
       var id = 'bot:' + String(bot.id);
       if (seen[id]) return;
       seen[id] = true;
-      rows.push({ name:text(bot.name, '未命名 Bot'), meta:'对应智能体不可用或未安装', path:'' });
+      rows.push({ name:text(bot.name, tr('未命名 Bot',"Untitled Bot")), meta:tr('对应智能体不可用或未安装',"Agent unavailable or not installed"), path:'' });
     });
     if (!rows.length) return '';
     return rows.map(function(row){
@@ -501,8 +527,8 @@
     var installedAgents = agents.filter(function(agent){ return agent && agent.installed === true; });
     var title = query('#aw-workspace-title', state.root);
     var meta = query('#aw-workspace-meta', state.root);
-    if (title) title.textContent = text(workspace.name, '智能体工作空间');
-    if (meta) meta.textContent = installedAgents.length + ' 个已安装智能体 · ' + bots.length + ' 个已绑定 Bot';
+    if (title) title.textContent = workspace.name==='智能体工作空间'?tr('智能体工作空间','Local agents'):text(workspace.name,tr('智能体工作空间','Local agents'));
+    if (meta) meta.textContent = countLabel(installedAgents.length,' 个已安装智能体','installed agent')+' · '+countLabel(bots.length,' 个已绑定 Bot','bound Bot');
 
     var listNode = query('#aw-agent-list', state.root);
     var empty = query('#aw-empty', state.root);
@@ -568,16 +594,16 @@
     notifyParent(snapshot);
     var errors = snapshot && Array.isArray(snapshot.errors) ? snapshot.errors.filter(function(item){ return item && (item.message || item.code); }) : [];
     if (errors.length) {
-      var detail = errors.slice(0, 2).map(function(item){ return text(item.message, item.code || '读取失败'); }).join('；');
-      if (errors.length > 2) detail += '；另有 ' + (errors.length - 2) + ' 项未完成';
-      setStatus((message || '工作空间已更新') + '，但部分状态未读取：' + detail, 'warn');
+      var detail = errors.slice(0, 2).map(function(item){ return text(item.message, item.code || tr('读取失败',"Failed to load")); }).join(tr('；','; '));
+      if (errors.length > 2) detail += tr('；另有 ',"; plus ") + (errors.length - 2) + tr(' 项未完成'," incomplete");
+      setStatus((message || tr('工作空间已更新',"Local agents updated")) + tr('，但部分状态未读取：',", but some status information could not be loaded: ") + detail, 'warn');
     } else if (message) {
       setStatus(message, tone || 'ok');
     }
   }
 
   function request(method, payload, busyMessage, successMessage){
-    if (!state.root) return Promise.reject(new Error('智能体工作空间尚未初始化'));
+    if (!state.root) return Promise.reject(new Error(tr('智能体工作空间尚未初始化',"Local agents are not initialized")));
     var requestId = ++state.requestId;
     var focus = snapshotFocus();
     setBusy(true);
@@ -594,7 +620,7 @@
       if (requestId !== state.requestId) throw error;
       state.busy = false;
       setError(errorFrom(error));
-      setStatus(error && error.message ? error.message : '请求失败', 'error');
+      setStatus(error && error.message ? error.message : tr('请求失败',"Request failed"), 'error');
       setBusy(false);
       throw error;
     });
@@ -610,7 +636,7 @@
 
   function open(){
     ensureInitialized();
-    if (!state.root) return Promise.reject(new Error('智能体工作空间元素不存在'));
+    if (!state.root) return Promise.reject(new Error(tr('智能体工作空间元素不存在',"Local agents view is missing")));
     if (!state.open) {
       var active = document.activeElement;
       state.focusBefore = active && active !== document.body ? active : null;
@@ -620,9 +646,9 @@
     state.root.setAttribute('aria-hidden', 'false');
     if (!state.snapshot) {
       setLoading(true);
-      setStatus('正在读取本机智能体…');
+      setStatus(tr('正在读取本机智能体…',"Loading local agents…"));
     }
-    var promise = expose(request('agentWorkspaceSnapshot', {}, '', '已同步智能体工作空间'));
+    var promise = expose(request('agentWorkspaceSnapshot', {}, '', tr('已同步智能体工作空间',"Local agents synced")));
     window.setTimeout(function(){
       var button = query('#aw-refresh', state.root) || query('#aw-onboard', state.root);
       if (button && !state.busy) button.focus();
@@ -651,13 +677,13 @@
 
   function refresh(){
     ensureInitialized();
-    if (!state.root) return Promise.reject(new Error('智能体工作空间尚未初始化'));
-    return expose(request('refreshAgentWorkspace', {}, '正在刷新本机智能体状态…', '已刷新本机智能体状态'));
+    if (!state.root) return Promise.reject(new Error(tr('智能体工作空间尚未初始化',"Local agents are not initialized")));
+    return expose(request('refreshAgentWorkspace', {}, tr('正在刷新本机智能体状态…',"Refreshing local agent status…"), tr('已刷新本机智能体状态',"Local agent status refreshed")));
   }
 
   function onboard(){
     ensureInitialized();
-    return expose(request('onboardAgentWorkspace', {}, '正在接入智能体并读取可用状态…', '已更新智能体工作空间'));
+    return expose(request('onboardAgentWorkspace', {}, tr('正在接入智能体并读取可用状态…',"Connecting agents and checking availability…"), tr('已更新智能体工作空间',"Local agents updated")));
   }
 
   function botFromEvent(target){
@@ -715,8 +741,8 @@
 
   function inspectBot(item){
     if (!item || !item.id) return;
-    setRowStatus(item.card, '正在读取…');
-    request('refreshAgentWorkspace', { botId:item.id }, '正在读取该 Bot 的最新状态…', '已读取最新状态').catch(function(error){ setRowStatus(item.card, error.message || '读取失败', 'error'); });
+    setRowStatus(item.card, tr('正在读取…',"Loading…"));
+    request('refreshAgentWorkspace', { botId:item.id }, tr('正在读取该 Bot 的最新状态…',"Loading the latest status for this Bot…"), tr('已读取最新状态',"Latest status loaded")).catch(function(error){ setRowStatus(item.card, error.message || tr('读取失败',"Failed to load"), 'error'); });
   }
 
   function rebindBot(item){
@@ -725,10 +751,10 @@
     // confirms this exact local agent again. The rebind call is explicit and
     // scoped to the host Bot; the global onboard action remains create-only.
     delete state.drafts[item.id];
-    setRowStatus(item.card, '正在重新绑定…');
-    request('onboardAgentWorkspace', { botId:item.id }, '正在重新绑定本机智能体…', '已重新绑定本机智能体').then(function(){
-      setRowStatus(item.card, '已重新绑定', 'ok');
-    }).catch(function(error){ setRowStatus(item.card, error.message || '重新绑定失败', 'error'); });
+    setRowStatus(item.card, tr('正在重新绑定…',"Rebinding…"));
+    request('onboardAgentWorkspace', { botId:item.id }, tr('正在重新绑定本机智能体…',"Rebinding local agent…"), tr('已重新绑定本机智能体',"Local agent rebound")).then(function(){
+      setRowStatus(item.card, tr('已重新绑定',"Rebound"), 'ok');
+    }).catch(function(error){ setRowStatus(item.card, error.message || tr('重新绑定失败',"Rebind failed"), 'error'); });
   }
 
   function configureBot(item){
@@ -749,15 +775,15 @@
     } else if (effortControl && !effortControl.disabled) {
       payload.reasoningEffort = draft.reasoningEffort || null;
     }
-    setRowStatus(item.card, '正在保存…');
-    request('configureAgentWorkspace', payload, '正在保存 Bot 配置…', '已保存 Bot 配置').then(function(){
-      setRowStatus(item.card, '已保存', 'ok');
-    }).catch(function(error){ setRowStatus(item.card, error.message || '保存失败', 'error'); });
+    setRowStatus(item.card, tr('正在保存…',"Saving…"));
+    request('configureAgentWorkspace', payload, tr('正在保存 Bot 配置…',"Saving Bot configuration…"), tr('已保存 Bot 配置',"Bot configuration saved")).then(function(){
+      setRowStatus(item.card, tr('已保存',"Saved"), 'ok');
+    }).catch(function(error){ setRowStatus(item.card, error.message || tr('保存失败',"Save failed"), 'error'); });
   }
 
   function openBot(item){
     if (!item || !item.id || !item.bot || item.bot.installed !== true || typeof state.onOpenBot !== 'function') return;
-    try { state.onOpenBot(item.id, item.bot); } catch (error) { setRowStatus(item.card, error.message || '无法打开对话', 'error'); }
+    try { state.onOpenBot(item.id, item.bot); } catch (error) { setRowStatus(item.card, error.message || tr('无法打开对话',"Unable to open chat"), 'error'); }
   }
 
   function bind(){

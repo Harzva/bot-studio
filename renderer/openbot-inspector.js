@@ -1,5 +1,6 @@
 (function(root){
   'use strict';
+  function tr(zh,en){return root.OpenBotI18n?root.OpenBotI18n.t(zh,en):zh;}
   var sessions=Object.create(null);
   function capture(panel){
     if(!panel||!panel.dataset.inspectorBot)return;
@@ -33,7 +34,7 @@
       if(key==='screen'||key==='connection'){var detail=document.createElement('span');detail.className='inspector-screen-status';detail.textContent=key==='screen'?status:connection;summary.appendChild(detail);}
       if(key==='tools'){
         var tools=panel.querySelector('#cfg-tools-enabled'),enabled=document.createElement('span');enabled.className='inspector-summary-state';summary.appendChild(enabled);
-        function updateTools(){enabled.textContent=tools.checked?'已启用':'未启用';}
+        function updateTools(){enabled.textContent=tools.checked?tr('已启用',"Enabled"):tr('未启用',"Disabled");}
         updateTools();tools.addEventListener('change',updateTools);
       }
       details.appendChild(summary);nodes[0].before(details);
@@ -41,16 +42,17 @@
       details.addEventListener('toggle',function(){state.sections[key]=details.open;});
     }
     var picker=panel.querySelector('.avatar-picker'),colors=panel.querySelector('.swatches');
-    wrap([colors&&colors.closest('.cfg-row'),picker&&picker.closest('.cfg-row')],'appearance','形象与颜色',root.OpenBotAvatars.markup(bot.avatar,bot.color,{size:'mini'}));
-    wrap([panel.querySelector('.screen-workspace')],'screen','浏览器屏幕');
-    var connectionNodes=Array.from(panel.querySelectorAll(':scope > .cfg-section')).filter(function(section){var title=section.querySelector('.cfg-title');return title&&['模型接入','API 配置'].indexOf(title.textContent)>=0;});
-    wrap(connectionNodes,'connection','连接设置');
+    wrap([colors&&colors.closest('.cfg-row'),picker&&picker.closest('.cfg-row')],'appearance',tr('形象与颜色',"Avatar and color"),root.OpenBotAvatars.markup(bot.avatar,bot.color,{size:'mini'}));
+    wrap([panel.querySelector('.screen-workspace')],'screen',tr('浏览器屏幕',"Browser screen"));
+    var connectionNodes=Array.from(panel.querySelectorAll(':scope > .cfg-section')).filter(function(section){var title=section.querySelector('.cfg-title');return title&&[tr('模型接入',"API connection"),tr('API 配置',"API connection")].indexOf(title.textContent)>=0;});
+    wrap(connectionNodes,'connection',tr('连接设置',"Connection settings"));
     var name=panel.querySelector('#cfg-name'),basic=name&&name.closest('.cfg-section'),heading=basic&&basic.querySelector('.cfg-title');if(heading)heading.hidden=true;
-    var persona=panel.querySelector('#cfg-persona'),personaTitle=persona&&persona.closest('.cfg-section').querySelector('.cfg-title');if(personaTitle)personaTitle.textContent='说话方式与边界';
-    var groups={'工具执行':['tools','工具与权限'],'生成参数':['generation','生成参数'],'渠道绑定':['channels','消息渠道'],'危险区':['danger','删除机器人']};
-    Array.from(panel.querySelectorAll(':scope > .cfg-section')).forEach(function(section){
-      var title=section.querySelector('.cfg-title'),group=title&&groups[title.textContent];if(!group)return;
-      title.remove();wrap([section],group[0],group[1]);
+    var persona=panel.querySelector('#cfg-persona'),personaTitle=persona&&persona.closest('.cfg-section').querySelector('.cfg-title');if(personaTitle)personaTitle.textContent=tr('说话方式与边界',"Voice and boundaries");
+    // Group by stable controls so translated headings never change behavior.
+    var groups=[['#cfg-tools-enabled','tools',tr('工具与权限','Tools and permissions')],['#cfg-temp','generation',tr('生成参数','Generation settings')],['.ch-row','channels',tr('消息渠道','Messaging channels')],['#btn-del','danger',tr('删除机器人','Delete Bot')]];
+    groups.forEach(function(group){
+      var control=panel.querySelector(group[0]),section=control&&control.closest('.cfg-section');if(!section)return;
+      var title=section.querySelector('.cfg-title');if(title)title.remove();wrap([section],group[1],group[2]);
     });
     var screen=panel.querySelector('#inspector-screen'),generation=panel.querySelector('#inspector-generation');
     if(screen && generation)generation.after(screen);
@@ -65,8 +67,8 @@
       panel.querySelector('#inspector-channels'),
       panel.querySelector('#inspector-danger')
     ].filter(function(node,index,nodes){return node&&nodes.indexOf(node)===index;});
-    var advancedShell=document.createElement('section');advancedShell.className='inspector-advanced';advancedShell.setAttribute('aria-label','高级设置');
-    var advancedToggle=document.createElement('button');advancedToggle.type='button';advancedToggle.className='inspector-advanced-toggle';advancedToggle.id='inspector-advanced-toggle';advancedToggle.setAttribute('aria-expanded',state.advanced===true?'true':'false');advancedToggle.setAttribute('aria-controls','inspector-advanced');advancedToggle.textContent='高级设置';
+    var advancedShell=document.createElement('section');advancedShell.className='inspector-advanced';advancedShell.setAttribute('aria-label',tr('高级设置',"Advanced"));
+    var advancedToggle=document.createElement('button');advancedToggle.type='button';advancedToggle.className='inspector-advanced-toggle';advancedToggle.id='inspector-advanced-toggle';advancedToggle.setAttribute('aria-expanded',state.advanced===true?'true':'false');advancedToggle.setAttribute('aria-controls','inspector-advanced');advancedToggle.textContent=tr('高级设置',"Advanced");
     var advancedBody=document.createElement('div');advancedBody.id='inspector-advanced';advancedBody.className='inspector-advanced-body';advancedBody.setAttribute('role','region');advancedBody.setAttribute('aria-labelledby','inspector-advanced-toggle');advancedBody.hidden=state.advanced!==true;
     advancedNodes.forEach(function(node){advancedBody.appendChild(node);});
     advancedShell.appendChild(advancedToggle);advancedShell.appendChild(advancedBody);panel.appendChild(advancedShell);
@@ -77,7 +79,7 @@
       advancedBody.hidden=!expanded;
       advancedToggle.setAttribute('aria-expanded',expanded?'true':'false');
     });
-    var heading=document.createElement('h3');heading.className='inspector-heading';heading.textContent='Bot 设置';panel.prepend(heading);
+    var heading=document.createElement('h3');heading.className='inspector-heading';heading.textContent=tr('Bot 设置',"Bot settings");panel.prepend(heading);
     panel.scrollTop=state.scroll;
     var label=panel.querySelector('#cfg-tag-label'),type=panel.querySelector('#cfg-tag-type'),feedback=panel.querySelector('#cfg-tag-status');
     if(state.tagDraft&&label&&type){

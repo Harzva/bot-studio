@@ -50,6 +50,7 @@ function renderConnectionQrPage(value) {
   if (scripts.length > 1 || scripts.some(match => match[1].trim() || match[2].includes('{{'))) fail('QR_TEMPLATE_INVALID');
   const scriptHash = scripts.length ? "'sha256-" + crypto.createHash('sha256').update(scripts[0][2]).digest('base64') + "'" : "'none'";
   const values = {
+    UI_LANGUAGE: value.language === 'en' || value.language === 'zh-CN' ? value.language : 'system',
     QR_DATA_URL: qr.dataUrl,
     HUB_URL: escapeHtml(qr.url),
     CONNECTION_NOTE: '手机与 Mac 连接同一 Wi-Fi，用相机扫码打开手机网页版，再按页面完成配对。',

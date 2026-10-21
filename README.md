@@ -12,7 +12,9 @@ OpenBot gives each Bot a persistent identity, model, memory and record of its wo
 
 The conversation stays simple. Progress is visible; tool details and advanced settings are optional. Approval, cancellation and browser handover remain accessible.
 
-> **Developer preview · 0.10.9 source.** OpenBot is under active development. Packaged builds, when available, are listed in [Releases](https://github.com/Harzva/openbot/releases) with their own release notes and checksums. Version 1.0 is still ahead.
+This preview adds next-message browser tools for bound Codex/Claude agents while retaining their existing login, model, reasoning and quota checks. It also improves keyboard navigation through long histories and keeps reading controls clear of messages. See [browser tools](docs/computer-tools.md).
+
+> **Developer preview · 0.10.17 source.** OpenBot is under active development. Packaged builds, when available, are listed in [Releases](https://github.com/Harzva/openbot/releases) with their own release notes and checksums. Version 1.0 is still ahead.
 
 ## Why OpenBot
 
@@ -39,7 +41,7 @@ The conversation stays simple. Progress is visible; tool details and advanced se
 The desktop preview targets **Apple silicon Macs**. Source development requires **Node.js 22.19+** and npm.
 
 ```sh
-git clone https://github.com/Harzva/openbot.git
+git clone --branch codex/native-browser-preview-0.10.17 https://github.com/Harzva/openbot.git
 cd openbot
 npm ci
 OPENBOT_USERDATA="$HOME/Library/Application Support/openbot-dev" npm start

@@ -2,7 +2,7 @@
 /**
  * OpenBot Node · 命令行入口
  *
- *   node node/index.js serve [--port 4718] [--host 127.0.0.1] [--home DIR] [--no-channels] [--with-browser] [--with-integrations]
+ *   node node/index.js serve [--port 4718] [--host 127.0.0.1] [--home DIR] [--no-channels] [--with-browser] [--with-desktop --desktop-config FILE] [--with-integrations]
  *   node node/index.js token
  *   node node/index.js export --out fleet.json [--mode full]
  *   node node/index.js import --in fleet.json [--strategy merge|replace|skip]
@@ -98,7 +98,9 @@ async function cmdServe(args) {
       device: args.device || os.hostname(),
       keysPassphrase: process.env.OPENBOT_KEYS_PASSPHRASE || '',
       integrations: args['with-integrations'] === true,
-      execution: args['with-browser'] === true ? { executablePath: String(args.browser || process.env.OPENBOT_BROWSER_EXECUTABLE || ''), headless: true } : false
+      execution: args['with-browser'] === true || args['with-desktop'] === true ? {
+        executablePath: String(args.browser || process.env.OPENBOT_BROWSER_EXECUTABLE || ''), headless: true,
+        ...(args['with-desktop'] === true ? { desktopConfigPath: String(args['desktop-config'] || process.env.OPENBOT_DESKTOP_CONFIG || '') } : {}) } : false
     });
     const started = runtime.start();
     const node = lifecycle.node = createNodeServer({ runtime, log, token: runtime.token, appVersion: APP_VERSION });
@@ -275,6 +277,7 @@ async function main() {
       '',
       '  serve   启动节点（默认 127.0.0.1:4718，--host 0.0.0.0 供 Tailscale 访问）',
       '          --with-browser --browser /usr/bin/chromium 启用节点浏览器任务',
+      '          --with-desktop --desktop-config /path/to/desktop.json 启用独立容器桌面（逐 Bot 授权）',
       '  token   打印这台节点的访问令牌',
       '  export  只读导出 Fleet 配置包（--out home 目录外的文件，--mode full|config）',
       '  import  导入 Fleet 配置包（--in 文件，--strategy merge|replace|skip）',

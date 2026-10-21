@@ -57,7 +57,7 @@ class DesktopCompanion {
   create(){
     if(this.window&&!this.window.isDestroyed()){this.window.showInactive();return;}
     const bounds=clampBounds(this.bounds,this.screen.getAllDisplays());
-    const w=new this.BrowserWindow({...bounds,title:'OpenBot 桌面伙伴',frame:false,transparent:true,backgroundColor:'#00000000',resizable:false,maximizable:false,minimizable:false,fullscreenable:false,skipTaskbar:true,alwaysOnTop:true,show:false,hasShadow:false,webPreferences:{preload:path.join(this.root,'src','companion-preload.js'),contextIsolation:true,nodeIntegration:false,sandbox:true,partition:'openbot-desktop-companion'}});
+    const w=new this.BrowserWindow({...bounds,title:this.language==='en'?'OpenBot Companion':'OpenBot 桌面伙伴',frame:false,transparent:true,backgroundColor:'#00000000',resizable:false,maximizable:false,minimizable:false,fullscreenable:false,skipTaskbar:true,alwaysOnTop:true,show:false,hasShadow:false,webPreferences:{preload:path.join(this.root,'src','companion-preload.js'),contextIsolation:true,nodeIntegration:false,sandbox:true,partition:'openbot-desktop-companion'}});
     this.window=w;this.signature='';
     w.webContents.setWindowOpenHandler(()=>({action:'deny'}));
     w.webContents.on('will-navigate',e=>e.preventDefault());
@@ -77,7 +77,7 @@ class DesktopCompanion {
       clearInterval(this.timer);clearTimeout(this.moveTimer);this.window=null;
       if(this.enabled&&!this.disposing){this.enabled=false;try{this.persist();}catch(_){}this.changed(this.status());}
     });
-    w.loadFile(path.join(this.root,'renderer','desktop-pet.html'));
+    w.loadFile(path.join(this.root,'renderer','desktop-pet.html'), {query:{uiLanguage:this.language==='en'?'en':'zh-CN'}});
     this.timer=setInterval(()=>this.refresh(),750);this.timer.unref();
   }
   refresh(){

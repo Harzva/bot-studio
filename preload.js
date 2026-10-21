@@ -13,11 +13,25 @@ function subscribe(channel, cb) {
   return () => ipcRenderer.removeListener(channel, handler);
 }
 
+let windowVisible = true;
+ipcRenderer.on('app:window-visibility', (_event, visible) => { windowVisible = visible === true; });
+
 contextBridge.exposeInMainWorld('grokbot', {
   isDesktop: true,
   platform: process.platform,
+  uiLanguage: process.argv.filter(value => value.startsWith('--openbot-ui-language=')).pop()?.split('=')[1] === 'en' ? 'en' : 'zh-CN',
 
   info: () => ipcRenderer.invoke('app:info'),
+  getAppearance: () => ipcRenderer.invoke('appearance:get'),
+  setAppearance: (theme) => ipcRenderer.invoke('appearance:set', theme),
+  setLanguage: (language) => ipcRenderer.invoke('appearance:set-language', language),
+  onAppearanceChanged: (cb) => subscribe('appearance:changed', cb),
+  onWindowVisibility: (cb) => {
+    if (typeof cb !== 'function') return () => {};
+    const unsubscribe = subscribe('app:window-visibility', cb);
+    cb(windowVisible);
+    return unsubscribe;
+  },
   desktopCompanionStatus: () => ipcRenderer.invoke('companion:status'),
   setDesktopCompanion: (enabled) => ipcRenderer.invoke('companion:set-enabled', enabled),
   onDesktopCompanionChanged: (cb) => subscribe('companion:changed', cb),
@@ -59,6 +73,7 @@ contextBridge.exposeInMainWorld('grokbot', {
   testConnection: (request) => ipcRenderer.invoke('llm:test', request),
 
   chat: (req) => ipcRenderer.invoke('llm:chat', req),
+  computerCapabilities: (botId) => ipcRenderer.invoke('computer:capabilities', botId),
   steerChat: (req) => ipcRenderer.invoke('llm:steer', req),
   onDesktopSteering: (cb) => subscribe('desktop:steering', cb),
   // 本机异构智能体：探测 PATH（只读），生成 bot 后由 llm:chat 分流过去
@@ -89,8 +104,15 @@ contextBridge.exposeInMainWorld('grokbot', {
   screenStatus: (botId) => ipcRenderer.invoke('screen:status', botId),
   screenShots: (botId) => ipcRenderer.invoke('screen:shots', botId),
   screenList: () => ipcRenderer.invoke('screen:list'),
+  desktopRequest: (req) => ipcRenderer.invoke('desktop:request', req),
+  desktopSelectFile: (req) => ipcRenderer.invoke('desktop:select-file', req),
+  desktopSaveFile: (req) => ipcRenderer.invoke('desktop:save-file', req),
   screenControl: (botId, action, opts) => ipcRenderer.invoke('screen:control', { ...opts, botId, action }),
   screenShow: (botId, visible, opts) => ipcRenderer.invoke('screen:show', { ...opts, botId, visible }),
+  browserCommand: (botId, command, opts) => ipcRenderer.invoke('browser:command', { ...opts, botId, command }),
+  browserEmbed: (botId, opts) => ipcRenderer.invoke('browser:embed', { ...opts, botId }),
+  browserSelectUpload: (botId, opts) => ipcRenderer.invoke('browser:select-upload', { ...opts, botId }),
+  browserSaveDownload: (botId, artifactId, opts) => ipcRenderer.invoke('browser:save-download', { ...opts, botId, artifactId }),
   primarySet: (botId) => ipcRenderer.invoke('primary:set', botId),
   auditList: (opts) => ipcRenderer.invoke('tool:audit', opts || {}),
   toolApprove: (req) => ipcRenderer.invoke('tool:approve', req),

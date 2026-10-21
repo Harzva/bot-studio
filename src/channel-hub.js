@@ -238,6 +238,9 @@ class ChannelHub extends EventEmitter {
 
   async _bind(botId, token, opts) {
     if (opts.signal && opts.signal.aborted) return { ok: false, code: 'ABORTED', message: '绑定已取消' };
+    if (opts.beforeCommit !== undefined && typeof opts.beforeCommit !== 'function') return {
+      ok: false, code: 'SETTINGS_HOST_INVALID', message: '绑定前授权检查必须是同步函数。'
+    };
     if (!botId) return { ok: false, message: '缺少机器人 id' };
     if (!validBotId(botId)) return { ok: false, message: '机器人 ID 无效' };
     const t = String(token || '').trim();
@@ -273,6 +276,26 @@ class ChannelHub extends EventEmitter {
       }
       const stopped = invalid();
       if (stopped) return stopped;
+      // This host-owned check is deliberately after getMe, before even
+      // record() creates or changes in-memory state. A role revoked during
+      // token verification must leave neither a new identity nor credentials.
+      if (opts.beforeCommit) {
+        try {
+          const authorized = opts.beforeCommit();
+          if (authorized && typeof authorized.then === 'function') {
+            // Consume a misconfigured async guard's rejection; it still must
+            // never grant a delayed authorization or allow this write.
+            Promise.resolve(authorized).catch(() => {});
+            return { ok: false, code: 'SETTINGS_HOST_INVALID', message: '绑定前授权检查不能异步完成，未保存渠道设置。' };
+          }
+          if (authorized === false) return { ok: false, code: 'SETTINGS_SCOPE_DENIED', message: '绑定前授权核验未通过，未保存渠道设置。' };
+        } catch (error) {
+          return { ok: false, code: typeof error?.code === 'string' && /^[A-Z0-9_-]{1,80}$/.test(error.code) ? error.code : 'SETTINGS_SCOPE_DENIED',
+            message: '绑定前授权核验未通过，未保存凭据或渠道状态。' };
+        }
+        const cancelled = invalid();
+        if (cancelled) return cancelled;
+      }
       const rec = this.record(botId);
       const previousInfo = rec.info;
       rec.info = info;

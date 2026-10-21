@@ -1,26 +1,31 @@
 # Source provenance
 
-This accepted source snapshot contains OpenBot **0.10.9 developer preview**. It is based on the existing public default branch and preserves its published commit history and release tags. It is not a 1.0 release.
+This branch contains the OpenBot **0.10.17 native source preview**, prepared on top of the existing public `main`. It includes the native browser bridge, next-message browser selection, bilingual desktop UI, chat navigation improvements and the Linux desktop sidecar source. It is not a 1.0 release or a newly packaged desktop release.
 
-The desktop and Node runtime inputs are copied byte-identically from the reviewed development snapshot:
+## Reproducible runtime inputs
+
+The application runtime inputs remain byte-identical to the reviewed development snapshot:
 
 | Scope | Inputs | SHA-256 |
 | --- | --- | --- |
-| desktop-source-v1 | 224 | `68ed638352341ad43a3cdbec18c8e558f7c908e28cbef4c0fddff8135e689ebe` |
-| node-source-v1 | 113 | `ff2d727f24b575593b4663a5cde1cae06de39197397b4e993c0e29be01a9a523` |
+| desktop-source-v1 | 266 | `60dff89125c418fef419a8e190ee4895f0865b6267b7ecb6dc67234cc7cc2a6f` |
+| node-source-v1 | 139 | `9ce17dbdb55d7f472da9f7ca0939fa445f08789f3f9fcf3a0182044ab4ceb3d1` |
 
-The snapshot includes build helpers, synthetic tests, optional MCP/channel adapters and the experimental Android shell and phone web client. The independent Hub implementation is not bundled. Its reviewed integration inputs are recorded separately from the runtime scopes:
+Compute these scopes with `src/build-fingerprint.js`. The five `desktop-runtime/` sidecar files are exported byte-identically and reviewed separately; the older desktop and Node fingerprint scopes do not cover that directory. Integration adapters and the frozen experimental Android shell retain their separate scope. No complete mobile or Hub release is implied.
 
-| Scope | Inputs | Exported SHA-256 |
-| --- | --- | --- |
-| integration-source-v1 | 19 | `10f37331a6712183ddc01bb47747a722c7df259fab3fbccdafa4f4d7918361d3` |
+The public website, its screenshots and deployment workflow, contributor instructions and runtime CI are retained from public `main`. Existing Node application authorizations, GitHub actions, Bot grants, audit and external-request deduplication remain connected. Docker deployment retains the passphrase, GitHub client ID and explicit integration flags. The desktop authorization panel and automatic token refresh remain unavailable.
 
-Integration executable code, resources and locks remain byte-identical; its Android guide omits private device receipts. Product guides omit private receipt links. A small set of acceptance tests use portable canonical paths or explicitly supplied private VM inputs; application runtime and permission checks are unchanged.
+## Validation
 
-Internal operational history, personal data, credentials, installation backups, private device and deployment receipts, and unreviewed screenshots are excluded. Their private commit history is not imported into the public branch.
+- Complete `npm test`, including 986 core cases and the additional suites. The browser suite retains one existing skip.
+- 101 browser-bridge and UI choice tests; 43 UI-baseline tests. The guard is followed by real interaction and visual review.
+- Application authorization tests and real shell subprocess fixtures cover the Node deployment flags. Linux-specific real-flock cases retain their platform skips on macOS.
+- Actual isolated Electron: keyboard navigation, reading layout and motion; the same strict browser suite in development and in this public candidate. Normal pointer approval/deletion, cancellation, quotas, budgets, ordinary chat without browser MCP, durable terminal replies and stale-snapshot preservation are verified.
 
-The existing public agent instructions, runtime CI workflow, product website and historical release assets are retained. Android and Hub previews have separate coverage and do not become a complete mobile release through this source update.
+Browser acceptance uses an owned deterministic Codex-shaped CLI and a local test page. It exercises real Electron, IPC, the stdio MCP proxy, host policy and browser, without calling a live model or using a personal account. Claude/ACP adapters have protocol/unit coverage; this is not a live provider or Windows OS acceptance. The Mac host system desktop remains unconnected; Linux deployment requires explicit administrator configuration and per-Bot permission.
 
-The live self-hosted Node → primary Bot → GitHub profile path has been verified, including a completed call audited under the trusted Bot identity. A subsequent restart retained the connection, grants, audit and result history; resubmitting the same external request returned the saved result without another provider call. This validates the profile read only.
+## Publication boundary
 
-This is an accepted source preview, with no new packaged desktop or mobile binary. The desktop authorization panel and automatic token refresh remain unavailable. UI baseline checks pass, while the complete native UI E2E keyboard-navigation assertion is still unresolved. Mac preview packages use ad-hoc signing and are not Apple notarized.
+The tracked-file exporter is documented in [the export policy](scripts/PUBLIC-SOURCE-POLICY.md). Product guides omit internal receipt links; a small set of acceptance tests use portable paths or explicit owned-fixture inputs. No runtime permission check, assertion or browser action is removed by export.
+
+Internal development commit history, worklogs, operational handoffs, private screenshots, credentials, personal conversations, installation backups and device/deployment receipts are excluded. This is a new public snapshot commit, preserving existing public history and release assets. No release binary, website deployment, production service change or local installation is performed by this source publication.

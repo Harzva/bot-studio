@@ -8,7 +8,7 @@ const agents = require('./agents');
 const { createOpenBotBridge } = require('./agent-workspace/openbot-bridge.cjs');
 const { describe } = require('./agent-workspace/catalog.cjs');
 const { fail } = require('./agent-workspace/store.cjs');
-const { hasWorkspaceBinding } = require('./agent-workspace-binding');
+const { hasWorkspaceBinding, assertWorkspaceBrowserAuthority, claimWorkspaceBrowserAuthority } = require('./agent-workspace-binding');
 const { portableProfile, validatePortableProfile } = require('./agent-workspace-portable');
 const { unknownQuota, summarizeQuota } = require('./agent-workspace/quota.cjs');
 
@@ -70,7 +70,12 @@ class AgentWorkspaceService {
           sessionKey: options.sessionKey + ':lane:' + lane,
           onPermission: original.onPermission,
           maxOutputBytes: original.maxOutputBytes,
-          maxBufferBytes: original.maxBufferBytes }, link);
+          maxBufferBytes: original.maxBufferBytes,
+          ...(original.workspaceBrowserAuthority ? { mcpServers: agents.normalizeMcpServers(original.mcpServers),
+            beforeExecute: () => {
+              this.validateNative(link.hostBotId, original);
+              agents.checkBeforeExecute({ signal: original.signal, beforeExecute: options.beforeExecute });
+            } } : {}) }, link);
       }
     });
     this.workspace = this.bridge.workspace;
@@ -126,9 +131,15 @@ class AgentWorkspaceService {
 
   validateNative(hostBotOrId, request = {}) {
     const id = typeof hostBotOrId === 'string' ? hostBotOrId : hostBotOrId?.id;
-    const { bot } = this._bound(id);
+    const { host, bot } = this._bound(id);
+    const authority = request.workspaceBrowserAuthority;
+    if (authority !== undefined) assertWorkspaceBrowserAuthority(host, authority, request);
+    if (request.mcpServers !== undefined) {
+      const servers = agents.normalizeMcpServers(request.mcpServers);
+      if (servers.length && !authority) throw fail('WORKSPACE_BROWSER_AUTHORITY_REQUIRED', '智能体浏览器工具需要本轮宿主授权');
+    }
     if ([request.spec?.id, request.agentId].some(id => id && id !== bot.binding.agentId) ||
-      (request.transport && request.transport !== 'cli') || request.mode === 'browser') {
+      (request.transport && request.transport !== 'cli') || (request.mode === 'browser' && !authority)) {
       throw fail('AGENT_WORKSPACE_EXECUTOR_MISMATCH', '这个 Bot 固定使用已绑定的本地智能体，不能临时更换执行器');
     }
     if (request.model != null && modelValue(request.model) !== bot.model) {
@@ -390,8 +401,16 @@ class AgentWorkspaceService {
   async run(options = {}) {
     this._ensure();
     if (typeof options.botId !== 'string' || typeof options.cwd !== 'string' || !options.cwd) throw fail('HOST_POLICY_REQUIRED', '智能体任务缺少宿主 Bot 或工作目录');
+    // Copy only the trusted host's ephemeral tool lease before any async quota
+    // inspection. Workspace input still owns neither executable nor login env.
+    if (options.mcpServers !== undefined) options = { ...options, mcpServers: agents.normalizeMcpServers(options.mcpServers) };
     this.validateNative(options.botId, options);
+    if (options.workspaceBrowserAuthority && !options.mcpServers?.length) throw fail('WORKSPACE_BROWSER_AUTHORITY_REQUIRED', '本轮浏览器授权缺少受控工具连接');
     if (this.active.has(options.botId)) throw fail('AGENT_WORKSPACE_BUSY', '这个 Bot 已有任务正在执行，请等待或停止后重试');
+    if (options.workspaceBrowserAuthority) {
+      const host = this._bound(options.botId).host;
+      claimWorkspaceBrowserAuthority(host, options.workspaceBrowserAuthority, options);
+    }
     this.active.add(options.botId);
     try {
       const result = await this.original.run(options, () => this.bridge.run(options.botId, {

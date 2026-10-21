@@ -3,7 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { AcpClient, runAgent, findBin, checkBeforeExecute: beforeExecute } = require('./agents');
+const { AcpClient, runAgent, findBin, normalizeMcpServers, assertMcpSupport, checkBeforeExecute: beforeExecute } = require('./agents');
 
 const stopped = () => new Error('已停止');
 const stable = (value) => {
@@ -69,6 +69,10 @@ class AgentRuntime {
   run(opts = {}) {
     if (this.closed) return Promise.reject(new Error('智能体运行时已关闭'));
     if (typeof opts.sessionKey !== 'string' || !opts.sessionKey) return Promise.reject(new Error('没有指定 sessionKey'));
+    // Capture the trusted host's bridge lease before enqueueing. Later mutation
+    // of the caller's object must not change the configuration of a queued turn.
+    try { if (opts.mcpServers !== undefined) opts = { ...opts, mcpServers: normalizeMcpServers(opts.mcpServers) }; }
+    catch (error) { return Promise.reject(error); }
     const controller = new AbortController();
     const abort = () => controller.abort();
     if (opts.signal) {
@@ -110,12 +114,18 @@ class AgentRuntime {
     if (!spec) throw new Error('没有指定智能体');
     if (typeof opts.prompt !== 'string' || !opts.prompt.trim()) throw new Error('提示词是空的');
     const transport = opts.transport === 'acp' ? 'acp' : 'cli';
+    const mcpServers = normalizeMcpServers(opts.mcpServers);
+    assertMcpSupport(spec, transport, mcpServers);
     const cwd = fs.realpathSync(path.resolve(opts.cwd || process.cwd()));
     if (!fs.statSync(cwd).isDirectory()) throw new Error('工作目录无效');
     const bin = opts.bin || findBin(spec.bin, opts.pathEnv || process.env.PATH) || spec.bin;
     // Include all spec fields and the actual executable, so changing a preset,
     // arguments, transport or directory cannot attach to an unrelated session.
-    const provider = crypto.createHash('sha256').update(JSON.stringify(stable({ spec, bin, transport, cwd }))).digest('hex');
+    // Tool configuration changes create a fresh conversation. Only its digest
+    // enters the session index; bridge tokens and server configuration stay in
+    // memory. Keep the old digest for ordinary turns with no injected tools.
+    const provider = crypto.createHash('sha256').update(JSON.stringify(stable({ spec, bin, transport, cwd,
+      ...(mcpServers.length ? { mcpServers } : {}) }))).digest('hex');
     const status = (message) => { if (typeof opts.onStatus === 'function') opts.onStatus(message); };
     if (this.loadWarning) { status(this.loadWarning); this.loadWarning = ''; }
     let state = this.sessions.get(sessionKey);
@@ -155,7 +165,7 @@ class AgentRuntime {
       ? params => opts.onPermission(params, { signal }) : undefined;
     if (state && state.client.closed) { await state.client.close(); this.sessions.delete(sessionKey); state = null; }
     if (!state) {
-      const client = new this.Client({ ...this.clientOptions, ...opts, bin, cwd, args: spec.acp.args || [], onUpdate, onPermission });
+      const client = new this.Client({ ...this.clientOptions, ...opts, bin, cwd, args: spec.acp.args || [], onUpdate, onPermission, mcpServers });
       state = { client, provider, cwd, sessionId: null };
       this.sessions.set(sessionKey, state);
     } else {

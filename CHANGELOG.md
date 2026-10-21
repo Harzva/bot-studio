@@ -1,5 +1,13 @@
 # 变更记录
 
+## 0.10.17 - 2026-10-21 (source preview)
+
+- Bound Codex/Claude Bots can request browser tools for the next message while keeping their existing agent binding, model, reasoning and quota checks.
+- Browser controls stay disabled until a supported capability response succeeds, including after failed refreshes and busy-state changes. Sending clears the next-message choice.
+- Long histories have one Tab stop per navigation group; the latest-message button reserves space while visible and restores input focus at the bottom.
+- Preserves existing Node application authorizations, GitHub actions, deployment configuration, website and CI. Includes isolated browser tooling, bilingual native UI and the Linux desktop sidecar source.
+- This is a source preview. No new packaged desktop or mobile binary is published by this change. Browser UI acceptance uses an owned deterministic CLI and local page; it is not a live provider test.
+
 ## 0.10.9 — 2026-10-20（源码预览）
 
 - Node 新增独立加密应用授权仓，首个提供商为 GitHub；支持 Device Flow、按 Bot 和只读动作分配、撤销及审计。真实工具入口限已开启工具的外部主 Bot，Token 不进入模型上下文；桌面授权面板与自动续期待后续实现。

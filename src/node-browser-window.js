@@ -63,6 +63,7 @@ class BrowserWindowShim extends EventEmitter {
     this.owner = owner; this.botId = botId; this.closed = false; this.visible = false;
     this.url = ''; this.title = ''; this._context = null; this._page = null; this._cdp = null;
     this._navSequence = 0; this._paintSequence = 0; this._buttons = 0;
+    this._browserPageEnabled = process.env.OPENBOT_BROWSER_LEGACY !== '1';
     this._closePromise = null; this._closePending = false; this._closeFailed = false;
     this._contextClosed = false; this._physicallyClosed = false; this._closedWaiters = new Set();
     const wc = this.webContents = new EventEmitter();
@@ -80,6 +81,11 @@ class BrowserWindowShim extends EventEmitter {
     wc.prepareInput = () => this.prepareInput();
     wc.sendInputEvent = event => this.sendInput(event);
     wc.insertText = text => this.insertText(text);
+    if (this._browserPageEnabled) require('./browser-page').installBrowserPage(wc, { mode: 'playwright', dir: path.join(this.owner.dir, 'artifacts', this.botId),
+      getPage: async () => { await this._ready; this.assertOpen(); return this._page; },
+      getContext: async () => { await this._ready; this.assertOpen(); return this._context; },
+      getCDP: async () => { await this._ready; this.assertOpen(); return this._cdp; },
+      selectPage: page => this.selectPage(page) });
     // The raw launch promise never depends on its cleanup. Closing a window
     // while it is starting can therefore wait for launch without a promise
     // cycle through _ready's failure handler.
@@ -108,7 +114,7 @@ class BrowserWindowShim extends EventEmitter {
     const chromium = this.owner.chromium || require('playwright-core').chromium;
     const context = this._context = await chromium.launchPersistentContext(dir, {
       executablePath: this.owner.executablePath, headless: this.owner.headless, chromiumSandbox: true,
-      viewport: { ...VIEWPORT }, screen: { ...VIEWPORT }, acceptDownloads: false,
+      viewport: { ...VIEWPORT }, screen: { ...VIEWPORT }, acceptDownloads: this._browserPageEnabled,
       permissions: [], serviceWorkers: 'block', timeout: this.owner.launchTimeout,
       args: ['--deny-permission-prompts', '--disable-extensions']
     });
@@ -130,46 +136,75 @@ class BrowserWindowShim extends EventEmitter {
     if (this.closed) throw error('节点工作屏幕已关闭', 'SCREEN_CLOSED');
     const pages = context.pages();
     const page = this._page = pages[0] || await context.newPage();
-    for (const extra of pages.slice(1)) await extra.close().catch(() => {});
+    for (const extra of pages.slice(this._browserPageEnabled ? 8 : 1)) await extra.close().catch(() => {});
     await context.clearPermissions();
-    context.on('page', popup => { if (popup !== page) popup.close().catch(() => {}); });
+    const bind = current => {
+      if (this._browserPageEnabled) this.webContents.browserBackend.bindPage(current);
+      else {
+        current.on('popup', popup => popup.close().catch(() => {}));
+        current.on('download', item => item.cancel().catch(() => {}));
+        current.on('dialog', dialog => dialog.dismiss().catch(() => {}));
+      }
+      current.on('framenavigated', frame => {
+        if (current !== this._page || frame !== current.mainFrame()) return;
+        const url = frame.url();
+        if (url === 'about:blank' && (this._browserPageEnabled || !this.url)) return;
+        if (!webUrl(url)) { this.stop(); if (this._browserPageEnabled) current.close().catch(() => {}); else this.destroy(); return; }
+        this.url = url; this._paintSequence++; this.webContents.emit('did-navigate', {}, url);
+      });
+      current.on('close', () => {
+        if (this.closed || current !== this._page) return;
+        const replacement = this._browserPageEnabled && context.pages().find(candidate => candidate !== current && !candidate.isClosed());
+        if (replacement) this.selectPage(replacement).catch(() => this.destroy());
+        else this.destroy();
+      });
+    };
+    for (const existingPage of pages.slice(0, this._browserPageEnabled ? 8 : 1)) bind(existingPage);
+    if (!pages.includes(page)) bind(page);
+    context.on('page', popup => {
+      if (!this._browserPageEnabled) { if (popup !== page) popup.close().catch(() => {}); return; }
+      if (context.pages().length > 8) { popup.close().catch(() => {}); return; }
+      bind(popup);
+      // Popups stay in the same persistent context. A tab switch is explicit;
+      // opening one does not silently redirect input away from its opener.
+      this.webContents.emit('browser-tabs-changed');
+    });
     await context.route('**/*', route => {
       const request = route.request();
       if (request.isNavigationRequest()) {
-        let main = false;
-        try { main = request.frame().page() === page; } catch (_) {}
+        let legacyPage = true;
+        if (!this._browserPageEnabled) {
+          try { legacyPage = request.frame().page() === page; } catch (_) { legacyPage = false; }
+        }
+        // A BrowserContext route only receives this context's requests. Chrome
+        // may not expose request.frame() yet for a popup's first navigation.
         const event = { url: request.url(), prevented: false, preventDefault() { this.prevented = true; } };
         const kind = request.redirectedFrom() ? 'will-redirect' : 'will-frame-navigate';
         this.webContents.emit(kind, event, request.url());
-        if (!main || !webUrl(request.url()) || event.prevented || this.closed) return route.abort('blockedbyclient');
+        if (!legacyPage || !webUrl(request.url()) || event.prevented || this.closed) return route.abort('blockedbyclient');
       }
       return route.continue();
     });
-    page.on('popup', popup => popup.close().catch(() => {}));
-    page.on('download', item => { item.cancel().catch(() => {}); });
-    page.on('dialog', dialog => dialog.dismiss().catch(() => {}));
-    page.on('framenavigated', frame => {
-      if (frame !== page.mainFrame()) return;
-      const url = frame.url();
-      if (url === 'about:blank' && !this.url) return;
-      if (!webUrl(url)) {
-        const ev = { url, preventDefault() {} };
-        this.webContents.emit('will-navigate', ev, url);
-        this.stop();
-        // Chrome normally rejects web-to-file navigation itself. A non-web
-        // final document is never retained as an observable work surface.
-        this.destroy();
-        return;
-      }
-      this.url = url;
-      this._paintSequence++;
-      this.webContents.emit('did-navigate', {}, url);
-    });
-    page.on('close', () => { if (!this.closed) this.destroy(); });
     this._cdp = await context.newCDPSession(page);
     this.owner.lastError = '';
     this.owner.started = true;
     return this;
+  }
+
+  async selectPage(page) {
+    this.assertOpen();
+    if (!this._browserPageEnabled) throw error('新版浏览器标签能力已关闭', 'BROWSER_DOM_UNAVAILABLE');
+    if (!this._context.pages().includes(page) || page.isClosed()) throw error('标签页不属于当前浏览器', 'BROWSER_TAB_DENIED');
+    const cdp = await this._context.newCDPSession(page);
+    this.assertOpen();
+    if (page.isClosed()) { await cdp.detach().catch(() => {}); throw error('标签页已关闭', 'BROWSER_TAB_DENIED'); }
+    const previous = this._cdp; this._page = page; this._cdp = cdp;
+    this.url = page.url(); this.title = this.webContents.browserBackend.dialogs.has(this.webContents.browserBackend.pageIds.get(page)) ? '' : await page.title().catch(() => '');
+    this._navSequence++; this._paintSequence++;
+    this.webContents.emit('browser-page-changed', {}, this.url);
+    this.webContents.emit('did-navigate', {}, this.url);
+    this.webContents.emit('page-title-updated', {}, this.title);
+    if (previous) await previous.detach().catch(() => {});
   }
 
   async loadURL(url) {
@@ -301,6 +336,7 @@ class BrowserWindowShim extends EventEmitter {
     if (this._closePending) return this._closePromise;
     const first = !this.closed;
     this.closed = true; this._navSequence++; this._paintSequence++;
+    this.webContents.browserBackend?.dispose();
     const close = this._beginClose();
     if (first) this._notifyClosed();
     return close;

@@ -1,5 +1,10 @@
 (function(root){
   'use strict';
+  function tr(zh,en){return root.OpenBotI18n?root.OpenBotI18n.t(zh,en):zh;}
+  function countLabel(value,zh,one,many){
+    var english=typeof window==='object'&&window.OpenBotI18n&&window.OpenBotI18n.locale==='en';
+    return english?new Intl.NumberFormat('en').format(Number(value))+' '+(Number(value)===1?one:(many||one+'s')):value+zh;
+  }
 
   /*
    * Presentation only: the host owns the stage and worker truth.  This view
@@ -10,7 +15,7 @@
   var LIMIT = 3;
   var STATES = ['idle','planning','dispatching','executing','summarizing','approval','paused','waiting'];
   var STATUS = ['running','queued','approval','paused','done','failed','canceled','interrupted'];
-  var STATUS_LABEL = {running:'执行中',queued:'排队中',approval:'待授权',paused:'已暂停',done:'已完成',failed:'失败',canceled:'已取消',interrupted:'已中断'};
+  var STATUS_LABEL = {running:tr('执行中',"Running"),queued:tr('排队中',"Queued"),approval:tr('待授权',"Awaiting approval"),paused:tr('已暂停',"Paused"),done:tr('已完成',"Completed"),failed:tr('失败',"Failed"),canceled:tr('已取消',"Canceled"),interrupted:tr('已中断',"Interrupted")};
 
   function text(value){ return String(value == null ? '' : value); }
   function state(value){
@@ -51,7 +56,7 @@
       item.dataset.botId = text(worker.botId);
       item.dataset.brainWorker = text(worker.botId);
       item.dataset.status = status(worker.status);
-      item.title = text(worker.name || '执行 Bot') + ' · ' + STATUS_LABEL[status(worker.status)];
+      item.title = text(worker.name || tr('执行 Bot',"Execution Bot")) + ' · ' + STATUS_LABEL[status(worker.status)];
       item.setAttribute('aria-hidden','true');
       var color = safeColor(worker.color);
       if (color) item.style.setProperty('--worker-accent',color);
@@ -62,13 +67,13 @@
       var more = document.createElement('span');
       more.className = 'brain-activity-worker-count';
       more.textContent = '+' + overflow;
-      more.setAttribute('aria-label',overflow + ' 个其他执行 Bot');
+      more.setAttribute('aria-label',countLabel(overflow,' 个其他执行 Bot','other execution Bot'));
       host.appendChild(more);
     }
     host.setAttribute('role','group');
-    host.setAttribute('aria-label',visible.length ? '执行 Bot：' + visible.map(function(worker){
-      return text(worker.name || '执行 Bot') + '，' + STATUS_LABEL[status(worker.status)];
-    }).join('；') + (overflow ? '；另有' + overflow + '个执行 Bot' : '') : '没有关联执行 Bot');
+    host.setAttribute('aria-label',visible.length ? tr('执行 Bot：',"Execution Bots: ") + visible.map(function(worker){
+      return text(worker.name || tr('执行 Bot',"Execution Bot")) + tr('，',', ') + STATUS_LABEL[status(worker.status)];
+    }).join(tr('；','; ')) + (overflow ? tr('；另有',"; plus ") + countLabel(overflow,'个执行 Bot','execution Bot') : '') : tr('没有关联执行 Bot',"No associated execution Bots"));
   }
   function render(element, snapshot, renderAvatar){
     if (!element) return;
@@ -92,12 +97,12 @@
       element.classList.remove('hidden');
     }
     var workerLabel = (Array.isArray(snapshot.workers) ? snapshot.workers.filter(Boolean).slice(0,LIMIT) : []).map(function(worker){
-      return text(worker.name || '执行 Bot') + '，' + STATUS_LABEL[status(worker.status)];
+      return text(worker.name || tr('执行 Bot',"Execution Bot")) + tr('，',', ') + STATUS_LABEL[status(worker.status)];
     });
     var overflow = Math.max(0,(Array.isArray(snapshot.workers) ? snapshot.workers.length : 0) - LIMIT);
-    var aria = '超级大脑：' + text(snapshot.label || next)
-      + (workerLabel.length ? '；执行 Bot：' + workerLabel.join('；') : '')
-      + (overflow ? '；另有' + overflow + '个执行 Bot' : '');
+    var aria = tr('超级大脑：',"Brain mode: ") + text(snapshot.label || next)
+      + (workerLabel.length ? tr('；执行 Bot：',"; Execution Bots: ") + workerLabel.join(tr('；','; ')) : '')
+      + (overflow ? tr('；另有',"; plus ") + countLabel(overflow,'个执行 Bot','execution Bot') : '');
     if (element.getAttribute('aria-label') !== aria) element.setAttribute('aria-label',aria);
   }
   root.OpenBotBrainView = { render:render, renderWorkers:renderWorkers, state:state, status:status };
