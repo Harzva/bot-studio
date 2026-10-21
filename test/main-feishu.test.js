@@ -1,0 +1,60 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const source = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
+
+test('actual Feishu IPC uses owner-window guard, dispatches all operations and sanitizes failures', async () => {
+  const start = source.indexOf('function registerIpc() {');
+  const end = source.indexOf("  handle('computer:capabilities'", start);
+  assert(start >= 0 && end > start);
+  const handlers = new Map(), calls = [], sender = { mainFrame: {} };
+  let closed = false, failure;
+  const service = Object.fromEntries(['status', 'save', 'probe', 'connect', 'disconnect', 'remove', 'view'].map(operation => [operation, async input => {
+    if (failure) throw failure;
+    calls.push({ operation, input }); return { ok: true, operation };
+  }]));
+  const sandbox = { win: { isDestroyed: () => false, webContents: sender },
+    OWNER_SETTING_CHANNELS: new Set(), ownerSettingHandlers: new Map(), profileWriteBlocked: false,
+    ipcMain: { handle: (name, handler) => handlers.set(name, handler) },
+    assertExecutionOpen() { if (closed) throw Object.assign(new Error('closed'), { code: 'APP_CLOSING' }); },
+    feishuConnections: () => service, botServices: () => ({}), uiText: (_zh, en) => en };
+  vm.runInNewContext(source.slice(start, end) + '\n}\nregisterIpc();', sandbox);
+  for (const operation of Object.keys(service)) {
+    const handler = handlers.get('feishu:' + operation); assert.equal(typeof handler, 'function');
+    const input = { id: 'owned-fixture' };
+    assert.equal((await handler({ sender, senderFrame: sender.mainFrame }, input)).ok, true);
+    assert.equal(calls.at(-1).operation, operation); assert.equal(calls.at(-1).input, input);
+    assert.throws(() => handler({ sender: {}, senderFrame: sender.mainFrame }, input), /拒绝/);
+    assert.throws(() => handler({ sender, senderFrame: {} }, input), /拒绝/);
+  }
+  failure = new Error('SECRET_MUST_NOT_LEAK');
+  let result = await handlers.get('feishu:connect')({ sender }, {});
+  assert.equal(result.ok, false); assert.equal(result.code, 'FEISHU_FAILED');
+  assert(!JSON.stringify(result).includes('SECRET_MUST_NOT_LEAK'));
+  failure = Object.assign(new Error('SECRET_CODED_ERROR'), { code: 'FEISHU_AUTH_FAILED' });
+  result = await handlers.get('feishu:probe')({ sender }, {});
+  assert.equal(result.code, 'FEISHU_AUTH_FAILED'); assert(!JSON.stringify(result).includes('SECRET_CODED_ERROR'));
+  failure = null; closed = true;
+  assert.equal((await handlers.get('feishu:save')({ sender }, {})).code, 'APP_CLOSING');
+  assert.equal(calls.length, 7);
+});
+
+test('actual preload exposes only the seven explicit Feishu invoke methods', async () => {
+  let bridge; const invokes = [];
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../preload.js'), 'utf8'), {
+    require(name) { assert.equal(name, 'electron'); return {
+      contextBridge: { exposeInMainWorld(name, value) { assert.equal(name, 'grokbot'); bridge = value; } },
+      ipcRenderer: { on() {}, invoke(...args) { invokes.push(args); return Promise.resolve({ ok: true }); } }
+    }; }, process: { platform: 'darwin', argv: [] },
+  });
+  for (const operation of ['Status', 'Save', 'Probe', 'Connect', 'Disconnect', 'Remove', 'View']) {
+    await bridge['feishu' + operation]({ id: 'fixture' });
+    assert.equal(invokes.at(-1)[0], 'feishu:' + operation.toLowerCase());
+    assert.equal(invokes.at(-1).length, operation === 'Status' ? 1 : 2);
+  }
+  assert.deepEqual(Object.keys(bridge).filter(key => key.startsWith('feishu')).sort(),
+    ['feishuConnect', 'feishuDisconnect', 'feishuProbe', 'feishuRemove', 'feishuSave', 'feishuStatus', 'feishuView']);
+});

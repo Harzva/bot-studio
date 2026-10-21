@@ -10,14 +10,15 @@ const SHA = /^[a-f0-9]{64}$/;
 const COMMIT = /^[a-f0-9]{40}$/;
 const LIMIT = 8 * 1024 * 1024;
 const APPROVED = Object.freeze({
-  "id": "openbot-native-ui-20261021-supervisor-longtask",
-  "uiSourceCommit": "6bdf4f26e0c6d4cd669b32d0dd83fc24d802c7f2",
+  "id": "openbot-native-ui-20261021-supervisor-feishu",
+  "uiSourceCommit": "9519ea172656547ffb389d2739284e1856317f2e",
   "kernelSourceCommit": "4aca08af42442becc86c10e74e07680ca7d08ab9",
-  "installedSourceSha256": "27af15aeba586f3b11a80fdf5c281c65ddf0bdb046ad35bf5c5e1dce067e15e4"
+  "installedSourceSha256": "98a3556e72284a63004aafda58c8e684c1a0d824d89107eea8631a76bbc476cd"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
 const FILES = Object.freeze([
+  'renderer/openbot-feishu.js', 'renderer/openbot-feishu.css', 'renderer/openbot-interconnect.js', 'renderer/openbot-interconnect.css',
   'renderer/openbot-bot-service.js', 'renderer/openbot-bot-service.css',
   'src/board-layout.js', 'src/bot-scope.js',
   'src/chat-handoffs.js', 'renderer/openbot-chat-handoffs.js', 'renderer/openbot-chat-handoffs.css',

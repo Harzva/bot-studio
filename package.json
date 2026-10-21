@@ -1,14 +1,14 @@
 {
   "name": "openbot",
   "productName": "OpenBot",
-  "version": "0.10.28",
+  "version": "0.10.29",
   "description": "OpenBot - local AI bots, private workspaces and task execution",
   "main": "main.js",
   "license": "MIT",
   "private": true,
   "scripts": {
     "start": "electron .",
-    "test": "node test/run-tests.js && node --test test/supervisor.test.js test/supervisor-checks.test.js test/bot-directory-context.test.js test/app-catalog.test.js test/chat-history-media.test.js test/bot-interactions.test.js test/chat-handoffs.test.js test/bot-exchange.test.js test/agent-cli-text.test.js && npm run test:org-memory && npm run test:org-workspaces && npm run test:org-chart && npm run test:bot-scope && npm run test:bot-dashboards && npm run test:meetings && npm run test:meeting-schedules && npm run test:hidden-bots && npm run test:personal-runtime && npm run test:workspace-profiles && npm run test:agent-settings && npm run test:bot-assets && npm run test:browser && npm run test:cloud-desktop && npm run test:app-authorizations && npm run test:team-mode",
+    "test": "node test/run-tests.js && node --test test/supervisor.test.js test/supervisor-checks.test.js test/bot-directory-context.test.js test/app-catalog.test.js test/chat-history-media.test.js test/bot-interactions.test.js test/chat-handoffs.test.js test/bot-exchange.test.js test/agent-cli-text.test.js && npm run test:org-memory && npm run test:org-workspaces && npm run test:org-chart && npm run test:bot-scope && npm run test:bot-dashboards && npm run test:meetings && npm run test:meeting-schedules && npm run test:hidden-bots && npm run test:personal-runtime && npm run test:workspace-profiles && npm run test:agent-settings && npm run test:bot-assets && npm run test:browser && npm run test:cloud-desktop && npm run test:app-authorizations && npm run test:team-mode && npm run test:feishu",
     "test:web": "node test/smoke-web.js",
     "test:computer-use": "node test/computer-use.e2e.js",
     "test:computer-bridge": "node --test test/agent-computer-tools.test.js test/computer-tool-bridge.test.js test/computer-capabilities.test.js test/native-browser-policy.test.js test/workspace-browser-bridge.test.js test/workspace-browser-policy.test.js test/main-computer-capabilities.test.js test/native-browser-reply.test.js test/workspace-binding-save.test.js test/browser-choice-state.test.js",
@@ -124,7 +124,9 @@
     "test:supervision": "node --test test/supervisor.test.js test/supervisor-checks.test.js",
     "test:market-native": "node test/market-native.e2e.js",
     "test:closed-loop": "node test/closed-loop.e2e.js",
-    "test:supervision-native": "node test/supervisor-native.e2e.js"
+    "test:supervision-native": "node test/supervisor-native.e2e.js",
+    "test:feishu": "node --test test/feishu-manager.test.js test/main-feishu.test.js",
+    "test:feishu-ui": "node test/feishu.e2e.js"
   },
   "devDependencies": {
     "@electron/packager": "^20.3.0",
@@ -137,6 +139,7 @@
     "@deepseek-ai/dsh-schedule": "0.2.1-rc.2",
     "@earendil-works/pi-agent-core": "1.3.0",
     "@earendil-works/pi-ai": "1.3.0",
+    "@larksuiteoapi/node-sdk": "1.76.0",
     "@openbot/bot-agent-runtime": "file:vendor/openbot-bot-agent-runtime-0.6.0-c36e7716e769.tgz",
     "@openbot/bot-service": "file:vendor/openbot-bot-service-0.2.0.tgz",
     "playwright-core": "1.62.1"

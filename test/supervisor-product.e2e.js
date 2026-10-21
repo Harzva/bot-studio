@@ -358,7 +358,9 @@ async function stopPhase() {
     }, 'real worker running before user stop', 20 * 60000, 150);
     await market('installed'); await page.locator('#ob-market .ob-market-row').filter({ hasText: '任务监督 BOT' }).first().click();
     const stop = page.locator(`.ob-market-mission[data-mission-id="${id}"] button`).filter({ hasText: /停止托管|Stop supervising/ });
-    await stop.waitFor(); await stop.scrollIntoViewIfNeeded(); await shot('stop-before-click'); await stop.click();
+    await stop.waitFor();
+    await page.locator(`.ob-market-mission[data-mission-id="${id}"] .ob-market-mission-head`).scrollIntoViewIfNeeded();
+    await stop.scrollIntoViewIfNeeded(); await shot('stop-before-click'); await stop.click();
     await until(async () => (await missions()).some(m => m.id === id && m.status === 'paused'), 'UI stop persists paused', 60000);
     state.stopSnapshot = { id, workerIds: await workerIds(id), round: (await missions()).find(m => m.id === id).round }; save();
   }

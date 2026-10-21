@@ -18,6 +18,10 @@ function fingerprint(base = root, kind = 'desktop', { rejectSymlinks = false } =
   // the portable archive as an input and must not silently omit a missing one.
   const pkg = JSON.parse(fs.readFileSync(path.join(base, 'package.json'), 'utf8'));
   if (fs.existsSync(path.join(base, 'vendor')) || /^file:vendor\//.test(pkg.dependencies?.['@openbot/bot-agent-runtime'] || '')) paths = [...paths, 'vendor'];
+  // The desktop Feishu feature ships this exact existing transport closure.
+  // Older fixture/distribution schemas without the dependency retain their digest.
+  if (kind === 'desktop' && pkg.dependencies?.['@larksuiteoapi/node-sdk']) paths = [...paths,
+    'integrations/client.mjs', 'integrations/channels/feishu.mjs', 'integrations/channels/delivery-store.mjs'];
   const files = {};
   const visit = name => {
     const target = path.join(base, name);

@@ -13,9 +13,12 @@ const evidenceRoot = path.resolve(root,'..','native-mainline-evidence','20261021
 const installationRoot = path.join(evidenceRoot,'installation');
 const selectedApp = process.env.OPENBOT_E2E_APP && path.resolve(process.env.OPENBOT_E2E_APP);
 const canonicalApp = '/Users/mac/Applications/OpenBot.app';
+const combinedRoot = path.resolve(root,'..','native-mainline-evidence','20261021-supervisor-longtask','combined');
+const combinedCandidate = path.join(combinedRoot,'candidate','OpenBot.app');
+const combinedOutput = path.join(combinedRoot,'team-packaged');
 const installedSourceSha256 = 'cd2203f01f03dd7416408bc7e7b1367a8ca494c652c3c05100804d075bddb734';
 const installedAsarSha256 = '245b8f54df0b71550d814a283d3a1ba99ececd244b0d6f89095fd60fbfc48543';
-const output = path.resolve(process.env.OPENBOT_E2E_OUT || (selectedApp===canonicalApp?path.join(installationRoot,'installed-final'):path.join(evidenceRoot,selectedApp?'packaged':'source')));
+const output = path.resolve(process.env.OPENBOT_E2E_OUT || (selectedApp===combinedCandidate?combinedOutput:selectedApp===canonicalApp?path.join(installationRoot,'installed-final'):path.join(evidenceRoot,selectedApp?'packaged':'source')));
 function validateInstalledAuthorization() {
  const expectedMarker=path.join(installationRoot,'authorization.json');
  const marker=process.env.OPENBOT_E2E_INSTALLED_APPROVAL;
@@ -39,7 +42,7 @@ function validateInstalledAuthorization() {
  if(actual!==installedAsarSha256)throw new Error('Canonical ASAR does not match the explicitly authorized Team candidate');
  return {installed:true,authorizationMarkerPath:expectedMarker,sourceSha256:installedSourceSha256,expectedAsarSha256:installedAsarSha256,actualAsarSha256:actual};
 }
-const integrationRoot = path.resolve(root, '..', 'native-mainline-evidence', '20261021-bot-service-install');
+const integrationRoot = path.resolve(root, '..', 'native-mainline-evidence', '20261021-feishu-interconnect');
 const integrationCandidate = path.join(integrationRoot, 'candidate', 'OpenBot.app');
 let installedAuthorization=null;
 if(selectedApp===canonicalApp)installedAuthorization=validateInstalledAuthorization();
@@ -52,10 +55,19 @@ else if(selectedApp && !validateIntegrationCandidate()){
 function validateIntegrationCandidate() {
  const supervisorRoot = path.resolve(root, '..', 'native-mainline-evidence', '20261021-supervisor-longtask');
  const allowedRoot = selectedApp === integrationCandidate ? integrationRoot :
-   selectedApp === path.join(supervisorRoot, 'candidate', 'OpenBot.app') ? supervisorRoot : null;
+   selectedApp === path.join(supervisorRoot, 'candidate', 'OpenBot.app') ? supervisorRoot :
+   selectedApp === combinedCandidate ? combinedRoot : null;
  if (!allowedRoot) return false;
  if (fs.realpathSync(selectedApp) !== selectedApp || fs.lstatSync(selectedApp).isSymbolicLink()) throw new Error('Integration candidate must be the exact owned non-symlink directory');
+ if (selectedApp === combinedCandidate && output !== combinedOutput) throw new Error('Combined Team output must use its exact owned team-packaged directory');
  if (output !== allowedRoot && !output.startsWith(allowedRoot + path.sep)) throw new Error('Integration output must stay under its owned evidence directory');
+ if (selectedApp === combinedCandidate) {
+  let cursor=combinedRoot;
+  for(const component of ['',...path.relative(combinedRoot,output).split(path.sep)]) {
+   if(component) cursor=path.join(cursor,component);
+   if(fs.existsSync(cursor)&&(fs.lstatSync(cursor).isSymbolicLink()||!fs.lstatSync(cursor).isDirectory()||fs.realpathSync(cursor)!==cursor)) throw new Error('Combined Team output must not follow links');
+  }
+ }
  const archive = path.join(selectedApp, 'Contents', 'Resources', 'app.asar');
  const asar = require('@electron/asar');
  const build = JSON.parse(asar.extractFile(archive, 'build-info.json').toString());
