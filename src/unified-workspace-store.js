@@ -1,0 +1,508 @@
+'use strict';
+
+// Host-owned metadata only. Message bodies, native tasks, and files keep their
+// existing authoritative writers. This module never dispatches external work.
+const fs = require('node:fs');
+const path = require('node:path');
+const { randomUUID, createHash } = require('node:crypto');
+const { DatabaseSync } = require('node:sqlite');
+
+const SCHEMA_VERSION = 1;
+const ENTITY_TYPES = Object.freeze(['Space', 'BotInstanceRef', 'Project', 'WorkTask', 'Thread', 'Run', 'NativeSessionLink', 'RootBinding', 'FileRef', 'Relation', 'ActivityEvent', 'ContextSnapshot']);
+const TASK_STATUSES = Object.freeze(['draft', 'ready', 'running', 'waiting_input', 'awaiting_review', 'completed', 'failed', 'canceled']);
+const RELATION_TYPES = Object.freeze({
+  bot_owns_project: ['BotInstanceRef', 'Project'], bot_participates_project: ['BotInstanceRef', 'Project'],
+  project_binds_root: ['Project', 'RootBinding'], task_in_project: ['WorkTask', 'Project'],
+  task_uses_thread: ['WorkTask', 'Thread'], task_delegates_task: ['WorkTask', 'WorkTask'],
+  bot_owns_root: ['BotInstanceRef', 'RootBinding'], run_in_root: ['Run', 'RootBinding'],
+  run_reads_file: ['Run', 'FileRef'], run_modifies_file: ['Run', 'FileRef'], file_produced_by_task: ['FileRef', 'WorkTask'],
+});
+const IMMUTABLE = new Set(['ActivityEvent', 'ContextSnapshot']);
+const RESERVED = new Set(['schemaVersion', 'spaceId', 'revision', 'createdAt', 'updatedAt', 'archivedAt', 'deletedAt']);
+function fail(code, message) { throw Object.assign(new Error(message), { code }); }
+function string(value, name, max = 1024) {
+  if (typeof value !== 'string' || !value.trim() || value.length > max || value.includes('\0')) fail('INVALID_ARGUMENT', `Invalid ${name}.`);
+  return value;
+}
+function object(value, name) {
+  if (!value || Object.getPrototypeOf(value) !== Object.prototype) fail('INVALID_ARGUMENT', `Invalid ${name}.`);
+  return value;
+}
+function canonical(value) {
+  if (value === null || typeof value === 'boolean' || typeof value === 'string') return JSON.stringify(value);
+  if (typeof value === 'number' && Number.isFinite(value)) return JSON.stringify(value);
+  if (Array.isArray(value)) return '[' + value.map(canonical).join(',') + ']';
+  object(value, 'JSON value');
+  return '{' + Object.keys(value).sort().map(key => JSON.stringify(key) + ':' + canonical(value[key])).join(',') + '}';
+}
+function clone(value) { return JSON.parse(canonical(value)); }
+function digest(value) { return createHash('sha256').update(canonical(value)).digest('hex'); }
+function revision(value, name = 'revision') {
+  if (!Number.isSafeInteger(value) || value < 0) fail('INVALID_ARGUMENT', `Invalid ${name}.`);
+  return value;
+}
+function normalizeRef(value) {
+  object(value, 'entity reference');
+  if (!ENTITY_TYPES.includes(value.type)) fail('INVALID_ARGUMENT', 'Unknown entity type.');
+  return { type: value.type, id: string(value.id, 'entity id') };
+}
+function normalizeSourceRef(value) {
+  object(value, 'source reference');
+  const result = { sourceType: string(value.sourceType, 'source type'), nativeId: string(value.nativeId, 'native id', 8192) };
+  if (value.storeId != null) result.storeId = string(value.storeId, 'store id', 8192);
+  if (value.hostId != null) result.hostId = string(value.hostId, 'host id');
+  if (!result.storeId && !result.hostId) fail('INVALID_ARGUMENT', 'A source reference needs storeId or hostId.');
+  if (Object.keys(value).some(key => !['sourceType', 'nativeId', 'storeId', 'hostId'].includes(key))) fail('INVALID_ARGUMENT', 'Unexpected source reference field.');
+  return result;
+}
+function actor(value) {
+  object(value, 'actor reference');
+  return value.sourceType ? normalizeSourceRef(value) : normalizeRef(value);
+}
+function privateFile(file) {
+  if (!fs.existsSync(file)) return;
+  const stat = fs.lstatSync(file);
+  if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1 || (process.getuid && stat.uid !== process.getuid()) || (stat.mode & 0o077)) fail('UNSAFE_FILE', 'Workspace database must be an owned regular file.');
+}
+
+function openUnifiedWorkspaceStore({ file, authorize, now = () => new Date().toISOString() } = {}) {
+  if (typeof file !== 'string' || !path.isAbsolute(file)) fail('INVALID_ARGUMENT', 'An explicit absolute database file is required.');
+  if (typeof authorize !== 'function' || typeof now !== 'function') fail('INVALID_ARGUMENT', 'A synchronous host authorization callback is required.');
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  for (const suffix of ['', '-wal', '-shm']) privateFile(file + suffix);
+  if (!fs.existsSync(file)) fs.closeSync(fs.openSync(file, 'wx', 0o600));
+  const db = new DatabaseSync(file);
+  let closed = false;
+  try {
+    const version = db.prepare('PRAGMA user_version').get().user_version;
+    if (version > SCHEMA_VERSION) fail('UNSUPPORTED_SCHEMA', 'This workspace schema requires a newer reader.');
+    db.exec('PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;');
+    db.exec(`BEGIN IMMEDIATE;
+      CREATE TABLE IF NOT EXISTS scopes(space_id TEXT PRIMARY KEY, revision INTEGER NOT NULL DEFAULT 0);
+      CREATE TABLE IF NOT EXISTS entities(space_id TEXT NOT NULL, type TEXT NOT NULL, id TEXT NOT NULL, revision INTEGER NOT NULL, body TEXT NOT NULL, PRIMARY KEY(space_id,type,id));
+      CREATE TABLE IF NOT EXISTS history(space_id TEXT NOT NULL, type TEXT NOT NULL, id TEXT NOT NULL, revision INTEGER NOT NULL, body TEXT NOT NULL, PRIMARY KEY(space_id,type,id,revision));
+      CREATE TABLE IF NOT EXISTS sources(space_id TEXT NOT NULL, source_key TEXT NOT NULL, type TEXT NOT NULL, entity_id TEXT NOT NULL, source_revision INTEGER NOT NULL, content_digest TEXT NOT NULL, PRIMARY KEY(space_id,source_key), FOREIGN KEY(space_id,type,entity_id) REFERENCES entities(space_id,type,id));
+      CREATE TABLE IF NOT EXISTS operations(space_id TEXT NOT NULL, operation_id TEXT NOT NULL, kind TEXT NOT NULL, request_digest TEXT NOT NULL, status TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY(space_id,operation_id));
+      CREATE TABLE IF NOT EXISTS legacy_versions(space_id TEXT NOT NULL, source_key TEXT NOT NULL, source_revision INTEGER NOT NULL, body TEXT NOT NULL, PRIMARY KEY(space_id,source_key,source_revision));
+      CREATE TABLE IF NOT EXISTS legacy_anchors(space_id TEXT NOT NULL, source_key TEXT NOT NULL, message_id TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY(space_id,source_key,message_id));
+      CREATE INDEX IF NOT EXISTS entities_type ON entities(space_id,type,revision);
+      PRAGMA user_version=1;
+      COMMIT;`);
+    fs.chmodSync(file, 0o600);
+  } catch (error) { db.close(); throw error; }
+  function ready() { if (closed) fail('CLOSED', 'Workspace store is closed.'); }
+  function allowed(spaceId, action, extra = {}) {
+    if (authorize({ spaceId, action, ...extra }) !== true) return false;
+    if (extra.sourceRef && action === 'read') {
+      const source = db.prepare('SELECT type,entity_id FROM sources WHERE space_id=? AND source_key=?').get(spaceId, canonical(extra.sourceRef));
+      if (source) {
+        const target = raw(spaceId, { type: source.type, id: source.entity_id });
+        if (!target || target.deletedAt || authorize({ spaceId, action, ref: { type: source.type, id: source.entity_id } }) !== true) return false;
+      }
+    }
+    return true;
+  }
+  function scope(spaceId, action = 'read') {
+    ready(); string(spaceId, 'spaceId');
+    if (!allowed(spaceId, action)) fail('SCOPE_DENIED', 'Workspace scope is unavailable.');
+  }
+  function permit(spaceId, action, extra) {
+    if (!allowed(spaceId, action, extra)) fail('SCOPE_DENIED', 'Workspace object is unavailable.');
+  }
+  function raw(spaceId, ref) {
+    ref = normalizeRef(ref);
+    const row = db.prepare('SELECT body FROM entities WHERE space_id=? AND type=? AND id=?').get(spaceId, ref.type, ref.id);
+    return row ? JSON.parse(row.body) : null;
+  }
+  function existing(spaceId, ref, action = 'read') {
+    ref = normalizeRef(ref); permit(spaceId, action, { ref });
+    const entity = raw(spaceId, ref);
+    if (!entity) fail('NOT_FOUND', 'Workspace object is unavailable.');
+    return entity;
+  }
+  function transaction(callback) {
+    ready(); db.exec('BEGIN IMMEDIATE');
+    try { const result = callback(); db.exec('COMMIT'); return result; }
+    catch (error) { try { db.exec('ROLLBACK'); } catch (_) {} throw error; }
+  }
+  function currentRevision(spaceId) { return db.prepare('SELECT revision FROM scopes WHERE space_id=?').get(spaceId)?.revision || 0; }
+  function bump(spaceId) {
+    db.prepare('INSERT OR IGNORE INTO scopes(space_id,revision) VALUES(?,0)').run(spaceId);
+    db.prepare('UPDATE scopes SET revision=revision+1 WHERE space_id=?').run(spaceId);
+    return currentRevision(spaceId);
+  }
+  function timestamp() {
+    const value = now();
+    if (typeof value !== 'string' || !Number.isFinite(Date.parse(value))) fail('INVALID_ARGUMENT', 'Clock must return an ISO timestamp.');
+    return new Date(value).toISOString();
+  }
+  function save(entity) {
+    const body = canonical(entity);
+    if (Buffer.byteLength(body) > 1024 * 1024) fail('LIMIT_EXCEEDED', 'Workspace record exceeds one MiB.');
+    db.prepare('INSERT INTO entities(space_id,type,id,revision,body) VALUES(?,?,?,?,?) ON CONFLICT(space_id,type,id) DO UPDATE SET revision=excluded.revision,body=excluded.body').run(entity.spaceId, entity.type, entity.id, entity.revision, body);
+    db.prepare('INSERT INTO history VALUES(?,?,?,?,?)').run(entity.spaceId, entity.type, entity.id, entity.revision, body);
+    return clone(entity);
+  }
+  function reference(spaceId, value, type) {
+    const ref = normalizeRef(value);
+    if (type && ref.type !== type) fail('INVALID_ARGUMENT', `Expected a ${type} reference.`);
+    const target = existing(spaceId, ref);
+    if (target.deletedAt) fail('TOMBSTONED', 'Referenced object was deleted.');
+    return ref;
+  }
+  function validate(spaceId, entity, previous) {
+    const required = (...keys) => keys.forEach(key => string(entity[key], key, 8192));
+    const optionalRef = (key, type) => { if (entity[key] != null) entity[key] = reference(spaceId, entity[key], type); };
+    switch (entity.type) {
+      case 'Space': required('name'); break;
+      case 'BotInstanceRef':
+        required('botId');
+        if (!entity.instanceId && !entity.personalIdentityRef) fail('INVALID_ARGUMENT', 'BOT identity needs instanceId or personalIdentityRef.');
+        if (entity.instanceId) string(entity.instanceId, 'instanceId');
+        if (entity.personalIdentityRef) entity.personalIdentityRef = normalizeSourceRef(entity.personalIdentityRef);
+        break;
+      case 'Project': required('name'); optionalRef('defaultBotRef', 'BotInstanceRef'); break;
+      case 'WorkTask':
+        required('goal');
+        if (!TASK_STATUSES.includes(entity.status)) fail('INVALID_ARGUMENT', 'Invalid WorkTask status.');
+        if (entity.parentTaskId !== undefined) fail('INVALID_ARGUMENT', 'Legacy parentTaskId is not a business parent; keep it in the source store.');
+        if (entity.primaryProjectId) reference(spaceId, { type: 'Project', id: entity.primaryProjectId });
+        if (entity.parentWorkTaskId) reference(spaceId, { type: 'WorkTask', id: entity.parentWorkTaskId });
+        optionalRef('ownerBotRef', 'BotInstanceRef'); break;
+      case 'Thread':
+        required('kind', 'title'); optionalRef('botRef', 'BotInstanceRef'); entity.messageSourceRef = normalizeSourceRef(entity.messageSourceRef);
+        permit(spaceId, 'read', { sourceRef: entity.messageSourceRef });
+        if (entity.continuedFromThreadId) reference(spaceId, { type: 'Thread', id: entity.continuedFromThreadId }); break;
+      case 'Run':
+        required('threadId', 'adapterId', 'hostId', 'status');
+        reference(spaceId, { type: 'Thread', id: entity.threadId }); optionalRef('taskRef', 'WorkTask'); optionalRef('projectRef', 'Project'); optionalRef('executorBotRef', 'BotInstanceRef');
+        if (previous) for (const key of ['threadId', 'adapterId', 'hostId', 'taskRef', 'projectRef', 'executorBotRef', 'requestedModel', 'resolvedModel']) {
+          if (canonical(entity[key] ?? null) !== canonical(previous[key] ?? null)) fail('IMMUTABLE', `Run ${key} is immutable.`);
+        }
+        if (previous?.nativeSessionLinkId != null && entity.nativeSessionLinkId !== previous.nativeSessionLinkId) fail('IMMUTABLE', 'A Run native session link can be resolved once, then remains fixed.');
+        if (entity.nativeSessionLinkId != null) {
+          const linkRef = reference(spaceId, { type: 'NativeSessionLink', id: entity.nativeSessionLinkId });
+          const link = raw(spaceId, linkRef);
+          if (link.threadId !== entity.threadId || link.adapterId !== entity.adapterId || link.hostId !== entity.hostId) fail('INVALID_ARGUMENT', 'Run native session link must match the original execution identity.');
+          if (entity.nativeSessionId != null && entity.nativeSessionId !== link.nativeSessionId) fail('INVALID_ARGUMENT', 'Run native session id must match its immutable link.');
+        }
+        if (previous?.nativeSessionId != null && entity.nativeSessionId !== previous.nativeSessionId) fail('IMMUTABLE', 'A resolved Run native session id cannot change.');
+        break;
+      case 'NativeSessionLink':
+        required('threadId', 'adapterId', 'hostId'); reference(spaceId, { type: 'Thread', id: entity.threadId });
+        if (previous) for (const key of ['threadId', 'adapterId', 'hostId', 'nativeSessionId']) {
+          if (canonical(entity[key] ?? null) !== canonical(previous[key] ?? null)) fail('IMMUTABLE', `Native session ${key} is immutable.`);
+        }
+        if (entity.canResume === true && (!entity.nativeSessionId || !entity.evidence)) fail('INVALID_ARGUMENT', 'Resume requires a session id and capability evidence.'); break;
+      case 'RootBinding':
+        required('hostId', 'canonicalPath');
+        if (!path.posix.isAbsolute(entity.canonicalPath) && !path.win32.isAbsolute(entity.canonicalPath)) fail('INVALID_ARGUMENT', 'Root path must be absolute.');
+        entity.authorizationRef = normalizeSourceRef(entity.authorizationRef); revision(entity.locatorRevision, 'locatorRevision');
+        if (previous && previous.hostId !== entity.hostId) fail('IMMUTABLE', 'Moving to another host requires a new Root identity.');
+        if (previous && previous.canonicalPath !== entity.canonicalPath && entity.locatorRevision <= previous.locatorRevision) fail('STALE_REVISION', 'Root movement requires a newer locator revision.'); break;
+      case 'FileRef':
+        required('rootId', 'relativePath'); reference(spaceId, { type: 'RootBinding', id: entity.rootId });
+        if (path.isAbsolute(entity.relativePath) || path.win32.isAbsolute(entity.relativePath) || entity.relativePath.split(/[\\/]/).includes('..')) fail('INVALID_ARGUMENT', 'File path must remain within its root.');
+        if (previous && previous.rootId !== entity.rootId) fail('IMMUTABLE', 'Cross-root moves require a new FileRef.');
+        if (previous && previous.relativePath !== entity.relativePath && !entity.locatorEvidence) fail('INVALID_ARGUMENT', 'Renaming a file requires reliable locator evidence.'); break;
+      default: break;
+    }
+  }
+  function put(spaceId, command, rev, time) {
+    const input = clone(object(command.entity, 'entity'));
+    const type = input.type;
+    if (!ENTITY_TYPES.includes(type) || ['Relation', 'ActivityEvent', 'ContextSnapshot'].includes(type)) fail('INVALID_ARGUMENT', 'Use the dedicated command for this entity type.');
+    for (const key of RESERVED) if (key in input) fail('INVALID_ARGUMENT', `Reserved entity field: ${key}.`);
+    const sourceRef = command.sourceRef ? normalizeSourceRef(command.sourceRef) : null;
+    const key = sourceRef ? canonical(sourceRef) : null;
+    if (sourceRef) { revision(command.sourceRevision, 'sourceRevision'); permit(spaceId, 'read', { sourceRef }); }
+    const mapped = key ? db.prepare('SELECT * FROM sources WHERE space_id=? AND source_key=?').get(spaceId, key) : null;
+    if (mapped && (mapped.type !== type || (input.id && input.id !== mapped.entity_id))) fail('SOURCE_CONFLICT', 'Source already maps to another object.');
+    input.id = input.id || mapped?.entity_id || `${type.toLowerCase()}_${randomUUID()}`;
+    const ref = normalizeRef(input); permit(spaceId, 'write', { ref });
+    const previous = raw(spaceId, ref);
+    const contentDigest = digest(input);
+    if (mapped && command.sourceRevision <= mapped.source_revision) {
+      if (command.sourceRevision === mapped.source_revision && contentDigest !== mapped.content_digest) fail('SOURCE_CONFLICT', 'Same source revision has different metadata.');
+      return { entity: previous, ignored: true, reason: command.sourceRevision < mapped.source_revision ? 'stale_source_revision' : 'unchanged_source_revision' };
+    }
+    if (previous?.deletedAt) fail('TOMBSTONED', 'Deleted identities cannot be reused.');
+    if (previous && command.expectedRevision !== previous.revision && !mapped) fail('REVISION_CONFLICT', 'Object changed; read its revision before updating.');
+    if (!previous && command.expectedRevision != null && command.expectedRevision !== 0) fail('REVISION_CONFLICT', 'Object does not exist at the expected revision.');
+    const entity = { ...input, schemaVersion: 1, spaceId, revision: rev, createdAt: previous?.createdAt || time, updatedAt: time, archivedAt: previous?.archivedAt || null, deletedAt: null };
+    validate(spaceId, entity, previous);
+    save(entity);
+    if (key) db.prepare('INSERT INTO sources VALUES(?,?,?,?,?,?) ON CONFLICT(space_id,source_key) DO UPDATE SET source_revision=excluded.source_revision,content_digest=excluded.content_digest').run(spaceId, key, type, entity.id, command.sourceRevision, contentDigest);
+    return { entity, ignored: false };
+  }
+  function writeSpecial(spaceId, input, type, rev, time) {
+    object(input, type);
+    for (const key of RESERVED) if (key in input) fail('INVALID_ARGUMENT', `Reserved ${type} field: ${key}.`);
+    const entity = { ...clone(input), type, id: input.id || `${type.toLowerCase()}_${randomUUID()}`, schemaVersion: 1, spaceId, revision: rev, createdAt: time, updatedAt: time, archivedAt: null, deletedAt: null };
+    const ref = normalizeRef(entity); permit(spaceId, 'write', { ref });
+    if (raw(spaceId, ref)) fail('IMMUTABLE', 'Evidence and relation identities cannot be overwritten.');
+    return entity;
+  }
+  function evidence(value) { object(value, 'evidence'); string(value.kind, 'evidence kind'); return clone(value); }
+  function visible(spaceId, entity, visited = new Set()) {
+    if (!entity || !allowed(spaceId, 'read', { ref: { type: entity.type, id: entity.id } })) return false;
+    const key = entity.type + ':' + entity.id;
+    if (visited.has(key)) return true;
+    visited.add(key);
+    const linked = [entity.botRef, entity.ownerBotRef, entity.executorBotRef].filter(Boolean);
+    if (entity.type === 'Relation') linked.push(entity.subjectRef, entity.objectRef);
+    if (entity.type === 'ContextSnapshot') linked.push({ type: 'Run', id: entity.runId });
+    if (['Run', 'NativeSessionLink'].includes(entity.type)) linked.push({ type: 'Thread', id: entity.threadId });
+    if (entity.type === 'Run' && entity.projectRef) linked.push(entity.projectRef);
+    if (entity.type === 'FileRef') linked.push({ type: 'RootBinding', id: entity.rootId });
+    if (entity.type === 'ActivityEvent') linked.push(...[entity.objectRef, entity.taskRef, entity.runRef].filter(Boolean));
+    if (!linked.every(ref => visible(spaceId, raw(spaceId, ref), visited))) return false;
+    if (entity.type === 'Thread') return allowed(spaceId, 'read', { sourceRef: entity.messageSourceRef });
+    if (entity.type === 'RootBinding') return allowed(spaceId, 'read', { sourceRef: entity.authorizationRef });
+    return true;
+  }
+  function present(spaceId, entity) {
+    const result = clone(entity);
+    if (entity.type === 'ContextSnapshot') result.items = entity.items.map(item => {
+      if (!allowed(spaceId, 'read', { sourceRef: item.sourceRef })) return { sourceRef: item.sourceRef, redacted: true, reason: 'source_unavailable' };
+      return clone(item);
+    });
+    return result;
+  }
+  function presentOperation(spaceId, value) {
+    if (value === null || typeof value !== 'object') return value;
+    if (Array.isArray(value)) return value.map(item => presentOperation(spaceId, item));
+    if (value.initialRunRef) {
+      const run = existing(spaceId, value.initialRunRef);
+      if (run.type !== 'Run' || !visible(spaceId, run)) fail('SCOPE_DENIED', 'Operation Run is no longer accessible.');
+    }
+    if (value.sourceType && value.nativeId) permit(spaceId, 'read', { sourceRef: normalizeSourceRef(value) });
+    if (ENTITY_TYPES.includes(value.type) && value.id) {
+      permit(spaceId, 'read', { ref: normalizeRef(value) });
+      if (value.schemaVersion === 1 && value.spaceId) {
+        if (!visible(spaceId, value)) fail('SCOPE_DENIED', 'Operation references unavailable metadata.');
+        return present(spaceId, value);
+      }
+    }
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, presentOperation(spaceId, item)]));
+  }
+  function operationRow(spaceId, operationId) { return db.prepare('SELECT * FROM operations WHERE space_id=? AND operation_id=?').get(spaceId, operationId); }
+  function storeOperation(spaceId, operationId, kind, requestDigest, status, body) {
+    db.prepare('INSERT INTO operations VALUES(?,?,?,?,?,?) ON CONFLICT(space_id,operation_id) DO UPDATE SET status=excluded.status,body=excluded.body').run(spaceId, operationId, kind, requestDigest, status, canonical(body));
+  }
+  function apply({ spaceId, operationId, actorRef, commands } = {}) {
+    scope(spaceId, 'write'); string(operationId, 'operationId'); actorRef = actor(actorRef);
+    if (!Array.isArray(commands) || !commands.length || commands.length > 1000) fail('INVALID_ARGUMENT', 'Expected 1–1000 commands.');
+    const requestDigest = digest({ actorRef, commands });
+    return transaction(() => {
+      const prior = operationRow(spaceId, operationId);
+      if (prior) {
+        if (prior.kind !== 'mutation' || prior.request_digest !== requestDigest) fail('OPERATION_CONFLICT', 'Operation id was used for different input.');
+        const saved = JSON.parse(prior.body);
+        for (const result of saved.results) if (result.entity && !visible(spaceId, result.entity)) fail('SCOPE_DENIED', 'Operation result is no longer accessible.');
+        return { ...saved, results: saved.results.map(result => result.entity ? { ...result, entity: present(spaceId, result.entity) } : result), replayed: true };
+      }
+      const rev = bump(spaceId), time = timestamp();
+      const results = commands.map(command => {
+        object(command, 'command');
+        if (command.kind === 'put') return put(spaceId, command, rev, time);
+        if (command.kind === 'relate') {
+          const entity = writeSpecial(spaceId, command.relation, 'Relation', rev, time);
+          const types = RELATION_TYPES[entity.predicate];
+          if (!types) fail('INVALID_ARGUMENT', 'Unknown relationship predicate.');
+          entity.subjectRef = reference(spaceId, entity.subjectRef, types[0]); entity.objectRef = reference(spaceId, entity.objectRef, types[1]);
+          entity.evidence = evidence(entity.evidence);
+          if (['run_reads_file', 'run_modifies_file'].includes(entity.predicate) && !['tool_receipt', 'execution_receipt', 'manual_attestation'].includes(entity.evidence.kind)) fail('INVALID_EVIDENCE', 'Actual reads/writes need execution evidence; a watcher or cwd is insufficient.');
+          entity.actorRef = actorRef; entity.validFrom = entity.validFrom || time; entity.endedAt = null;
+          return { entity: save(entity) };
+        }
+        if (['archive', 'tombstone', 'endRelation'].includes(command.kind)) {
+          const entity = existing(spaceId, command.ref, 'write');
+          if (!visible(spaceId, entity)) fail('SCOPE_DENIED', 'Object references unavailable metadata.');
+          if (IMMUTABLE.has(entity.type)) fail('IMMUTABLE', 'Evidence records are immutable.');
+          if (command.expectedRevision !== entity.revision) fail('REVISION_CONFLICT', 'Object changed; read its revision first.');
+          if (command.kind === 'endRelation' && entity.type !== 'Relation') fail('INVALID_ARGUMENT', 'endRelation requires a relation.');
+          entity.revision = rev; entity.updatedAt = time;
+          if (command.kind === 'archive') entity.archivedAt = time;
+          if (command.kind === 'tombstone') entity.deletedAt = time;
+          if (command.kind === 'endRelation') { entity.endedAt = time; entity.endEvidence = evidence(command.evidence); entity.endedBy = actorRef; }
+          return { entity: save(entity) };
+        }
+        if (command.kind === 'activity') {
+          const entity = writeSpecial(spaceId, command.event, 'ActivityEvent', rev, time);
+          string(entity.action, 'activity action'); entity.actorRef = actorRef;
+          entity.objectRef = reference(spaceId, entity.objectRef);
+          for (const [key, type] of [['taskRef', 'WorkTask'], ['runRef', 'Run']]) if (entity[key]) entity[key] = reference(spaceId, entity[key], type);
+          entity.evidence = evidence(entity.evidence); entity.observedAt = time; entity.occurredAt = entity.occurredAt || time;
+          return { entity: save(entity) };
+        }
+        if (command.kind === 'context') {
+          const entity = writeSpecial(spaceId, command.snapshot, 'ContextSnapshot', rev, time);
+          reference(spaceId, { type: 'Run', id: entity.runId });
+          if (!['partial', 'complete_submitted_manifest'].includes(entity.completeness)) fail('INVALID_ARGUMENT', 'Context completeness must describe the visible submitted manifest.');
+          if (!Array.isArray(entity.items) || entity.items.length > 10000) fail('INVALID_ARGUMENT', 'Invalid context items.');
+          entity.items = entity.items.map(item => {
+            const result = clone(object(item, 'context item')); result.sourceRef = normalizeSourceRef(result.sourceRef); permit(spaceId, 'read', { sourceRef: result.sourceRef });
+            string(result.sourceKind, 'sourceKind');
+            if (result.sourceRevision == null && !result.digest) fail('INVALID_ARGUMENT', 'Context items require a source revision or digest.');
+            if (!['planned', 'submitted', 'confirmed', 'tool_read'].includes(result.inclusion)) fail('INVALID_ARGUMENT', 'Invalid context inclusion stage.');
+            if (typeof result.truncated !== 'boolean') fail('INVALID_ARGUMENT', 'Context truncation must be explicit.');
+            result.accessScope = spaceId; result.collectedAt = result.collectedAt || time; return result;
+          });
+          entity.collectedAt = time; entity.accessScope = spaceId;
+          return { entity: save(entity) };
+        }
+        fail('INVALID_ARGUMENT', 'Unknown workspace command.');
+      });
+      const result = { operationId, revision: rev, results, replayed: false };
+      storeOperation(spaceId, operationId, 'mutation', requestDigest, 'applied', result);
+      return clone(result);
+    });
+  }
+  function one(kind, args) {
+    const { spaceId, operationId, actorRef, ...data } = args;
+    return apply({ spaceId, operationId, actorRef, commands: [{ kind, ...data }] });
+  }
+  const api = {
+    apply,
+    putEntity: args => one('put', args),
+    addRelation: args => one('relate', args),
+    endRelation: args => one('endRelation', args),
+    archiveEntity: args => one('archive', args),
+    tombstoneEntity: args => one('tombstone', args),
+    appendActivity: args => one('activity', args),
+    appendContextSnapshot: args => one('context', args),
+    getRevision({ spaceId }) { scope(spaceId); return currentRevision(spaceId); },
+    getEntity({ spaceId, ref }) { scope(spaceId); const entity = existing(spaceId, ref); if (!visible(spaceId, entity)) fail('SCOPE_DENIED', 'Workspace object is unavailable.'); return present(spaceId, entity); },
+    listEntities({ spaceId, type, includeArchived = false, includeDeleted = false } = {}) {
+      scope(spaceId); if (!ENTITY_TYPES.includes(type)) fail('INVALID_ARGUMENT', 'Unknown entity type.');
+      return db.prepare('SELECT body FROM entities WHERE space_id=? AND type=? ORDER BY revision,id').all(spaceId, type).map(row => JSON.parse(row.body))
+        .filter(entity => (includeArchived || !entity.archivedAt) && (includeDeleted || !entity.deletedAt) && visible(spaceId, entity)).map(entity => present(spaceId, entity));
+    },
+    resolveSource({ spaceId, sourceRef }) {
+      scope(spaceId); sourceRef = normalizeSourceRef(sourceRef); permit(spaceId, 'read', { sourceRef });
+      const row = db.prepare('SELECT type,entity_id,source_revision FROM sources WHERE space_id=? AND source_key=?').get(spaceId, canonical(sourceRef));
+      return row ? { ref: { type: row.type, id: row.entity_id }, sourceRevision: row.source_revision, entity: api.getEntity({ spaceId, ref: { type: row.type, id: row.entity_id } }) } : null;
+    },
+    queryRelations({ spaceId, ref, predicate, includeEnded = false } = {}) {
+      scope(spaceId); if (ref) existing(spaceId, ref);
+      if (predicate && !RELATION_TYPES[predicate]) fail('INVALID_ARGUMENT', 'Unknown relationship predicate.');
+      return api.listEntities({ spaceId, type: 'Relation' }).filter(entity => (!predicate || entity.predicate === predicate) && (includeEnded || !entity.endedAt) && (!ref || [entity.subjectRef, entity.objectRef].some(end => end.type === ref.type && end.id === ref.id)));
+    },
+    listActivities({ spaceId, ref } = {}) {
+      scope(spaceId); if (ref) existing(spaceId, ref);
+      return api.listEntities({ spaceId, type: 'ActivityEvent' }).filter(entity => !ref || [entity.objectRef, entity.taskRef, entity.runRef, entity.actorRef].filter(Boolean).some(end => end.type === ref.type && end.id === ref.id));
+    },
+    getHistory({ spaceId, ref }) {
+      scope(spaceId); api.getEntity({ spaceId, ref });
+      return db.prepare('SELECT body FROM history WHERE space_id=? AND type=? AND id=? ORDER BY revision').all(spaceId, ref.type, ref.id).map(row => JSON.parse(row.body)).filter(entity => visible(spaceId, entity)).map(entity => present(spaceId, entity));
+    },
+    prepareOperation({ spaceId, operationId, kind, intent, initialRun }) {
+      scope(spaceId, 'write'); string(operationId, 'operationId'); string(kind, 'operation kind'); object(intent, 'operation intent');
+      if (kind === 'mutation') fail('INVALID_ARGUMENT', 'Reserved operation kind.');
+      if (initialRun !== undefined && object(initialRun, 'initial Run').type !== 'Run') fail('INVALID_ARGUMENT', 'initialRun must be a Run entity.');
+      // Preserve old digests when the optional Run is absent. The outbox keeps
+      // only the committed Run reference/revision, never another body or prompt.
+      const requestDigest = digest({ kind, intent, ...(initialRun === undefined ? {} : { initialRun }) });
+      const response = result => {
+        result = presentOperation(spaceId, result);
+        if (!result.initialRunRef) return result;
+        const row = db.prepare('SELECT body FROM history WHERE space_id=? AND type=? AND id=? AND revision=?').get(spaceId, 'Run', result.initialRunRef.id, result.initialRunRevision);
+        if (!row) fail('NOT_FOUND', 'Prepared Run receipt is unavailable.');
+        return { ...result, initialRun: present(spaceId, JSON.parse(row.body)) };
+      };
+      return transaction(() => {
+        const prior = operationRow(spaceId, operationId);
+        if (prior) { if (prior.kind !== kind || prior.request_digest !== requestDigest) fail('OPERATION_CONFLICT', 'Operation id was used for different input.'); return response(JSON.parse(prior.body)); }
+        presentOperation(spaceId, intent);
+        const result = { operationId, kind, intent: clone(intent), status: 'prepared', steps: [], createdAt: timestamp(), revision: bump(spaceId) };
+        if (initialRun !== undefined) {
+          const run = put(spaceId, { entity: initialRun, expectedRevision: 0 }, result.revision, result.createdAt).entity;
+          result.initialRunRef = { type: 'Run', id: run.id }; result.initialRunRevision = run.revision;
+        }
+        storeOperation(spaceId, operationId, kind, requestDigest, result.status, result); return response(result);
+      });
+    },
+    recordOperationStep({ spaceId, operationId, stepId, status, receipt = null }) {
+      scope(spaceId, 'write'); string(stepId, 'stepId');
+      if (!['dispatched', 'needs_review', 'confirmed', 'failed'].includes(status)) fail('INVALID_ARGUMENT', 'Invalid operation step status.');
+      return transaction(() => {
+        const prior = operationRow(spaceId, operationId); if (!prior || prior.kind === 'mutation') fail('NOT_FOUND', 'External operation intent is unavailable.');
+        const result = presentOperation(spaceId, JSON.parse(prior.body)), step = { stepId, status, receipt: clone(receipt) };
+        presentOperation(spaceId, receipt);
+        const old = result.steps.find(item => item.stepId === stepId);
+        if (old) { if (digest({ stepId: old.stepId, status: old.status, receipt: old.receipt }) !== digest(step)) fail('OPERATION_CONFLICT', 'Step id was used for different input.'); return result; }
+        if (['confirmed', 'failed'].includes(result.status)) fail('OPERATION_FINAL', 'Completed operations cannot dispatch again.');
+        if (status === 'dispatched' && result.status !== 'prepared') fail('OPERATION_UNCERTAIN', 'Query the original receipt before considering another dispatch.');
+        if (status === 'confirmed' && receipt === null) fail('INVALID_ARGUMENT', 'Confirmation needs a receipt.');
+        step.at = timestamp(); result.steps.push(step); result.status = status; result.revision = bump(spaceId);
+        storeOperation(spaceId, operationId, prior.kind, prior.request_digest, status, result); return result;
+      });
+    },
+    getOperation({ spaceId, operationId }) { scope(spaceId); const row = operationRow(spaceId, operationId); return row ? presentOperation(spaceId, JSON.parse(row.body)) : null; },
+    listPendingOperations({ spaceId }) {
+      scope(spaceId);
+      return db.prepare("SELECT body FROM operations WHERE space_id=? AND status IN ('prepared','dispatched','needs_review') ORDER BY operation_id").all(spaceId).map(row => {
+        const operation = presentOperation(spaceId, JSON.parse(row.body));
+        return { ...operation, recoveryAction: operation.status === 'prepared' ? 'await_explicit_dispatch' : 'query_receipt_before_any_retry', automaticReplayAllowed: false };
+      });
+    },
+    mapLegacyMessages({ spaceId, operationId, sourceRef, sourceRevision, messages, previousRevision = null, mappings = [] }) {
+      scope(spaceId, 'write'); sourceRef = normalizeSourceRef(sourceRef); permit(spaceId, 'read', { sourceRef }); revision(sourceRevision, 'sourceRevision'); string(operationId, 'operationId');
+      if (!Array.isArray(messages) || messages.length > 100000 || !Array.isArray(mappings)) fail('INVALID_ARGUMENT', 'Invalid legacy message batch.');
+      const sourceKey = canonical(sourceRef), content = messages.map(message => ({ nativeId: message.id == null ? null : string(message.id, 'message id'), digest: digest(message) }));
+      const requestDigest = digest({ sourceRef, sourceRevision, content, previousRevision, mappings });
+      return transaction(() => {
+        const priorOp = operationRow(spaceId, operationId);
+        if (priorOp) { if (priorOp.kind !== 'legacy_messages' || priorOp.request_digest !== requestDigest) fail('OPERATION_CONFLICT', 'Operation id was used for different input.'); return JSON.parse(priorOp.body); }
+        const saved = db.prepare('SELECT body FROM legacy_versions WHERE space_id=? AND source_key=? AND source_revision=?').get(spaceId, sourceKey, sourceRevision);
+        if (saved) {
+          const result = JSON.parse(saved.body);
+          if (digest(result.content) !== digest(content)) fail('SOURCE_CONFLICT', 'Same message revision has different content.');
+          if (mappings.some(mapping => result.anchors[mapping.newIndex]?.messageId !== mapping.messageId)) fail('SOURCE_CONFLICT', 'Existing message revision has different identity mappings.');
+          storeOperation(spaceId, operationId, 'legacy_messages', requestDigest, 'applied', result);
+          return result;
+        }
+        const latest = db.prepare('SELECT source_revision,body FROM legacy_versions WHERE space_id=? AND source_key=? ORDER BY source_revision DESC LIMIT 1').get(spaceId, sourceKey);
+        if (latest && sourceRevision <= latest.source_revision) fail('STALE_REVISION', 'Cannot replace a newer message projection.');
+        if (previousRevision != null && (!latest || previousRevision !== latest.source_revision)) fail('STALE_REVISION', 'Previous message revision is not current.');
+        const previous = latest ? JSON.parse(latest.body) : null;
+        const explicit = new Map(), used = new Set();
+        for (const mapping of mappings) {
+          const { messageId, newIndex } = mapping;
+          if (!previous || !previous.anchors.some(item => item.messageId === messageId) || !Number.isInteger(newIndex) || newIndex < 0 || newIndex >= messages.length || explicit.has(newIndex) || used.has(messageId)) fail('INVALID_ARGUMENT', 'Invalid explicit message identity mapping.');
+          explicit.set(newIndex, messageId); used.add(messageId);
+        }
+        const appendOnly = previous && previous.content.length <= content.length && previous.content.every((item, index) => canonical(item) === canonical(content[index]));
+        const seenNative = new Set();
+        const anchors = content.map((item, index) => {
+          if (item.nativeId && seenNative.has(item.nativeId)) fail('SOURCE_CONFLICT', 'Duplicate native message ids.');
+          if (item.nativeId) seenNative.add(item.nativeId);
+          const messageId = item.nativeId ? item.nativeId : explicit.get(index) || (appendOnly && previous.anchors[index]?.messageId) || 'legacy_' + randomUUID();
+          return { messageId, nativeId: item.nativeId, digest: item.digest, position: index, sourceRevision, resolution: item.nativeId ? 'native' : explicit.has(index) ? 'explicit_mapping' : appendOnly && previous.anchors[index] ? 'verified_append_prefix' : previous ? 'new_identity_unresolved_history' : 'initial_assignment' };
+        });
+        if (new Set(anchors.map(item => item.messageId)).size !== anchors.length) fail('SOURCE_CONFLICT', 'Message mappings reuse an identity.');
+        const active = new Set(anchors.map(item => item.messageId)), time = timestamp();
+        if (previous) for (const anchor of previous.anchors) if (!active.has(anchor.messageId)) db.prepare('UPDATE legacy_anchors SET body=? WHERE space_id=? AND source_key=? AND message_id=?').run(canonical({ ...anchor, deletedAt: time, resolution: 'missing_or_unresolved_in_new_revision' }), spaceId, sourceKey, anchor.messageId);
+        for (const anchor of anchors) db.prepare('INSERT INTO legacy_anchors VALUES(?,?,?,?) ON CONFLICT(space_id,source_key,message_id) DO UPDATE SET body=excluded.body').run(spaceId, sourceKey, anchor.messageId, canonical({ ...anchor, deletedAt: null }));
+        const result = { sourceRef, sourceRevision, content, anchors, revision: bump(spaceId) };
+        db.prepare('INSERT INTO legacy_versions VALUES(?,?,?,?)').run(spaceId, sourceKey, sourceRevision, canonical(result));
+        storeOperation(spaceId, operationId, 'legacy_messages', requestDigest, 'applied', result); return clone(result);
+      });
+    },
+    resolveLegacyMessage({ spaceId, sourceRef, messageId, sourceRevision }) {
+      scope(spaceId); sourceRef = normalizeSourceRef(sourceRef); permit(spaceId, 'read', { sourceRef }); string(messageId, 'messageId');
+      if (sourceRevision != null) {
+        revision(sourceRevision, 'sourceRevision');
+        const row = db.prepare('SELECT body FROM legacy_versions WHERE space_id=? AND source_key=? AND source_revision=?').get(spaceId, canonical(sourceRef), sourceRevision);
+        return row ? JSON.parse(row.body).anchors.find(anchor => anchor.messageId === messageId) || null : null;
+      }
+      const row = db.prepare('SELECT body FROM legacy_anchors WHERE space_id=? AND source_key=? AND message_id=?').get(spaceId, canonical(sourceRef), messageId);
+      return row ? JSON.parse(row.body) : null;
+    },
+    checkpoint() { ready(); return db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get(); },
+    close() { if (!closed) { db.close(); closed = true; } },
+  };
+  return Object.freeze(api);
+}
+module.exports = { openUnifiedWorkspaceStore, normalizeSourceRef, normalizeRef, ENTITY_TYPES, RELATION_TYPES, TASK_STATUSES, SCHEMA_VERSION };

@@ -1,0 +1,3088 @@
+/* Unified BOT / project / file navigation and workspace detail surfaces. */
+(function (root) {
+  'use strict';
+
+  var VIEWS = ['bots', 'projects', 'files'];
+  var viewLabels = {
+    bots: ['BOT', 'BOTs'],
+    projects: ['工程', 'Projects'],
+    files: ['文件', 'Files']
+  };
+  var executorBrands = {
+    dsh: 'dsh', pi: 'pi', legacy: 'legacy', codex: 'codex', claude: 'claude', gemini: 'gemini', kimi: 'kimi', qwen: 'qwen',
+    grok: 'grok', agy: 'agy', opencode: 'opencode', 'cursor-agent': 'cursor-agent', goose: 'goose', copilot: 'copilot',
+    amp: 'amp', aider: 'aider', codebuddy: 'codebuddy', cline: 'cline'
+  };
+  var relationLabels = {
+    bot_owns_project: ['负责项目', 'Owns project'],
+    bot_participates_project: ['参与项目', 'Participates in project'],
+    project_binds_root: ['项目目录', 'Project directory'],
+    task_in_project: ['所属项目', 'Project'],
+    task_uses_thread: ['任务会话', 'Task thread'],
+    task_delegates_task: ['委派任务', 'Delegated task'],
+    bot_owns_root: ['负责目录', 'Owns root'],
+    run_in_root: ['执行目录', 'Run root'],
+    run_reads_file: ['读取文件', 'Read file'],
+    run_modifies_file: ['修改文件', 'Modified file'],
+    file_produced_by_task: ['任务产物', 'Task artifact']
+  };
+  var entityTypeLabels = {
+    BotInstanceRef: ['BOT', 'BOT'], Project: ['工程', 'Project'], WorkTask: ['任务', 'Task'],
+    Thread: ['会话', 'Thread'], RootBinding: ['目录', 'Folder'], Run: ['执行记录', 'Run'],
+    FileRef: ['文件引用', 'File reference']
+  };
+  var statusLabels = {
+    draft: ['草稿', 'Draft'], ready: ['待开始', 'Ready'], running: ['运行中', 'Running'],
+    waiting_input: ['等待输入', 'Waiting for input'], awaiting_review: ['等待验收', 'Awaiting review'],
+    completed: ['已完成', 'Completed'], done: ['已完成', 'Completed'], failed: ['失败', 'Failed'], canceled: ['已取消', 'Canceled'],
+    online: ['在线', 'Online'], offline: ['离线', 'Offline'], unavailable: ['不可用', 'Unavailable'],
+    denied: ['无权访问', 'Access denied'], stale: ['索引过期', 'Index stale'],
+    indexing: ['索引中', 'Indexing'], partial: ['部分覆盖', 'Partial coverage'],
+    unindexed: ['尚未索引', 'Not indexed'], revoked: ['权限已撤回', 'Access revoked'], replaced: ['目录已更换', 'Folder was replaced'],
+    paused: ['已暂停', 'Paused'], needs_repair: ['待修复回传', 'Return needs repair'], returned: ['已回传', 'Returned'],
+    blocked_missing_output: ['输出正文缺失，回传受阻', 'Output missing; return blocked'],
+    missing: ['缺失', 'Missing'], corrupt: ['损坏', 'Corrupt'], available: ['可用', 'Available'],
+    ready_index: ['已完成索引', 'Index ready'], active: ['活跃', 'Active']
+  };
+  var operationCounter = 0;
+  var operationIds = new Map();
+
+  function tr(zh, en) {
+    return root.OpenBotI18n ? root.OpenBotI18n.t(zh, en) : zh;
+  }
+
+  function el(tag, className, text) {
+    var node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined && text !== null) node.textContent = String(text);
+    return node;
+  }
+
+  function button(label, className, handler, title) {
+    var node = el('button', className || '', label);
+    node.type = 'button';
+    if (title) node.title = title;
+    if (handler) node.addEventListener('click', handler);
+    return node;
+  }
+
+  function normalizeRef(ref) {
+    if (!ref || typeof ref !== 'object' || !ref.type || ref.id === undefined || ref.id === null) return null;
+    return { type: String(ref.type), id: String(ref.id) };
+  }
+
+  function refKey(ref) {
+    ref = normalizeRef(ref);
+    return ref ? ref.type + ':' + ref.id : '';
+  }
+
+  function formatStatus(value) {
+    var entry = statusLabels[String(value || '').toLowerCase()];
+    if (entry) return tr(entry[0], entry[1]);
+    return value ? String(value).replace(/[_-]+/g, ' ') : '';
+  }
+
+  function formatEntityType(value) {
+    var type = String(value || '');
+    var entry = entityTypeLabels[type];
+    return entry ? tr(entry[0], entry[1]) : type;
+  }
+
+  function safeName(entity) {
+    return String(entity && (entity.name || entity.title || entity.goal || entity.id) || '');
+  }
+
+  function makeOperationId() {
+    if (root.crypto && typeof root.crypto.randomUUID === 'function') return root.crypto.randomUUID();
+    operationCounter += 1;
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (char) {
+      var random = Math.random() * 16 | 0;
+      return (char === 'x' ? random : (random & 3 | 8)).toString(16);
+    });
+  }
+
+  function isPromise(value) { return value && typeof value.then === 'function'; }
+
+  function create(options) {
+    options = options || {};
+    var bridge = options.bridge || root.grokbot;
+    var getScope = options.getScope;
+    var getLegacyState = options.getLegacyState || function () { return {}; };
+    var openBot = options.openBot || function () {};
+    var onViewChange = options.onViewChange || function () {};
+    var showLegacyContent = options.showLegacyContent || function () {};
+    var sidebarMount = options.sidebarMount;
+    var contentMount = options.contentMount;
+    var navigationMount, listMount, contentRoot, pageHeader, pageHost, composerHost;
+    var view = 'bots';
+    var lastNotifiedView = '';
+    var scope = null;
+    var snapshot = null;
+    var started = false;
+    var stopped = false;
+    var refreshEpoch = 0;
+    var detailEpoch = 0;
+    var searchEpoch = 0;
+    var treeEpoch = 0;
+    var treeRequests = new Map();
+    var navStatus = '';
+    var commandStatus = '';
+    var eventUnsubscribe = null;
+    var pageCache = new Map();
+    var backStack = [];
+    var currentPageKey = '';
+    var legacyReturnPageKey = '';
+    var legacyHop = false;
+    var localExpanded = { projects: Object.create(null), roots: Object.create(null), dirs: Object.create(null) };
+    var treeCache = new Map();
+    var projectSummaries = new Map();
+    var projectSummaryRequests = new Map();
+    var treeLoading = new Set();
+    var treeErrors = new Map();
+    var treeCursors = new Map();
+    var indexCoverage = new Map();
+    var indexLoading = new Set();
+    var indexErrors = new Map();
+    var activeSearch = null;
+    var searchQueryId = '';
+    var searchResults = [];
+    var searchCoverage = null;
+    var searchComplete = false;
+    var searchError = '';
+    var searchNotice = '';
+    var fileRefreshTimer = 0;
+    var selectedRootId = '';
+    var queryText = '';
+    var searchKind = 'name';
+    var caseSensitive = false;
+    var searchRange = 'root';
+    var composerState = { threadId: '', composing: false, pendingThreadId: null, drafts: new Map() };
+    var composerInput = null;
+    var composerSend = null;
+    var composerRun = null;
+    var composerStatus = null;
+    var composerLabel = null;
+    var composerSelectionTimer = 0;
+    var composerDraftEpochs = new Map();
+    var composerInputRevision = 0;
+    var legacyComposerSelection = null;
+    var composerSelectionSuppressed = false;
+    var composerSuppressionTimer = 0;
+    var actionOperationIds = new WeakMap();
+    var relocateOperations = new Map();
+
+    function getCurrentScope() {
+      var next = typeof getScope === 'function' ? getScope() : null;
+      if (!next || !next.spaceId || next.scopeRevision === undefined) return null;
+      return { spaceId: String(next.spaceId), scopeRevision: next.scopeRevision };
+    }
+
+    function sameScope(a, b) {
+      return !!a && !!b && String(a.spaceId) === String(b.spaceId) && String(a.scopeRevision) === String(b.scopeRevision);
+    }
+
+    function validResponse(response, expectedScope) {
+      return !!response && response.ok === true &&
+        String(response.spaceId) === String(expectedScope.spaceId) &&
+        String(response.scopeRevision) === String(expectedScope.scopeRevision) &&
+        sameScope(expectedScope, getCurrentScope());
+    }
+
+    function prefs() {
+      return snapshot && snapshot.preferences && typeof snapshot.preferences === 'object' ? snapshot.preferences : {};
+    }
+
+    function mergePreferences(patch) {
+      var current = prefs();
+      var next = Object.assign({}, current, patch || {});
+      if (patch && patch.expanded) next.expanded = Object.assign({}, current.expanded || {}, patch.expanded);
+      if (patch && patch.queries) next.queries = Object.assign({}, current.queries || {}, patch.queries);
+      return next;
+    }
+
+    function loadLocalPreferences() {
+      var p = prefs();
+      if (VIEWS.indexOf(p.navigationView) >= 0) view = p.navigationView;
+      if (p.expanded && typeof p.expanded === 'object') {
+        ['projects', 'roots', 'dirs'].forEach(function (key) {
+          if (p.expanded[key] && typeof p.expanded[key] === 'object') localExpanded[key] = Object.assign(Object.create(null), p.expanded[key]);
+        });
+      }
+      selectedRootId = p.selectedRootId ? String(p.selectedRootId) : '';
+      if (p.queries && typeof p.queries === 'object') {
+        queryText = String(p.queries.text || '');
+        searchKind = p.queries.kind === 'content' ? 'content' : 'name';
+        caseSensitive = p.queries.caseSensitive === true;
+        searchRange = p.queries.range === 'space' ? 'space' : 'root';
+      }
+    }
+
+    function showStatus(target, message, kind) {
+      if (!target) return;
+      target.textContent = message || '';
+      target.classList.toggle('is-error', kind === 'error');
+      target.classList.toggle('is-muted', kind === 'muted');
+      target.hidden = !message;
+      if (message) target.setAttribute('role', kind === 'error' ? 'alert' : 'status');
+    }
+
+    function setNavStatus(message, kind) {
+      navStatus = message || '';
+      if (navigationMount) {
+        var status = navigationMount.querySelector('.ouw-nav-status');
+        if (status) showStatus(status, navStatus, kind);
+      }
+    }
+
+    function setCommandStatus(message, kind) {
+      commandStatus = message || '';
+      if (pageHeader) {
+        var status = pageHeader.querySelector('.ouw-command-status');
+        if (status) showStatus(status, commandStatus, kind);
+      }
+    }
+
+    function messageForError(error, fallback) {
+      if (error && error.message) return String(error.message);
+      if (error && error.code) return tr('操作失败：' + error.code, 'Action failed: ' + error.code);
+      return fallback || tr('暂时无法读取，请稍后重试。', 'Unable to load this view right now. Try again later.');
+    }
+
+    function commandError(result, fallback) {
+      var error = new Error(messageForError(result, fallback));
+      if (result && result.code) error.code = String(result.code);
+      error.result = result;
+      return error;
+    }
+
+    function isUnknownOutcome(error) {
+      var code = String(error && error.code || '');
+      return /(?:COMMIT_)?UNCERTAIN|UNKNOWN_OUTCOME|OUTCOME_UNKNOWN|TIMEOUT|ECONNRESET|WORKER_EXITED|CHANNEL_CLOSED/.test(code) || !!(error && error.unknownOutcome);
+    }
+
+    function stablePayload(payload) {
+      if (payload === null || typeof payload !== 'object') return JSON.stringify(payload);
+      if (Array.isArray(payload)) return '[' + payload.map(stablePayload).join(',') + ']';
+      return '{' + Object.keys(payload).sort().map(function (key) { return JSON.stringify(key) + ':' + stablePayload(payload[key]); }).join(',') + '}';
+    }
+
+    function createShell() {
+      navigationMount = el('div', 'ouw-sidebar');
+      navigationMount.setAttribute('aria-label', tr('统一工作空间导航', 'Unified workspace navigation'));
+      navigationMount.setAttribute('data-ouw-owned', 'true');
+      var switcher = el('div', 'ouw-switcher');
+      switcher.setAttribute('role', 'tablist');
+      switcher.setAttribute('aria-label', tr('工作空间视角', 'Workspace views'));
+      VIEWS.forEach(function (name) {
+        var labels = viewLabels[name];
+        var item = button(tr(labels[0], labels[1]), 'ouw-switcher-tab', function () { setView(name); });
+        item.dataset.ouwView = name;
+        item.id = 'ouw-view-' + name;
+        item.setAttribute('role', 'tab');
+        item.setAttribute('aria-selected', 'false');
+        item.setAttribute('aria-controls', 'ouw-list-panel');
+        item.addEventListener('pointerdown', captureLegacyComposerSelection, true);
+        item.addEventListener('keydown', function (event) {
+          var index = VIEWS.indexOf(name), nextIndex = index;
+          if (event.key === 'ArrowRight' || event.key === 'ArrowDown') nextIndex = (index + 1) % VIEWS.length;
+          else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') nextIndex = (index + VIEWS.length - 1) % VIEWS.length;
+          else if (event.key === 'Home') nextIndex = 0;
+          else if (event.key === 'End') nextIndex = VIEWS.length - 1;
+          else return;
+          event.preventDefault();
+          var next = VIEWS[nextIndex];
+          setView(next);
+          var nextTab = switcher.querySelector('[data-ouw-view="' + next + '"]');
+          if (nextTab) nextTab.focus();
+        });
+        switcher.appendChild(item);
+      });
+      document.addEventListener('focusout', function (event) {
+        if (event.target && event.target.id === 'chat-input') captureLegacyComposerSelection();
+      }, true);
+      navigationMount.appendChild(switcher);
+      var back = button(tr('返回工作视图', 'Return to workspace view'), 'ouw-return-legacy', returnFromLegacy);
+      back.hidden = true;
+      navigationMount.appendChild(back);
+      var navStatusNode = el('div', 'ouw-nav-status');
+      navStatusNode.hidden = true;
+      navigationMount.appendChild(navStatusNode);
+      listMount = el('div', 'ouw-sidebar-list');
+      listMount.id = 'ouw-list-panel';
+      listMount.setAttribute('role', 'tabpanel');
+      listMount.setAttribute('data-ouw-list', 'true');
+      navigationMount.appendChild(listMount);
+      sidebarMount.appendChild(navigationMount);
+
+      contentRoot = el('section', 'ouw-content');
+      contentRoot.hidden = true;
+      contentRoot.setAttribute('aria-label', tr('统一工作空间内容', 'Unified workspace content'));
+      var header = el('header', 'ouw-content-header');
+      pageHeader = header;
+      var backButton = button(tr('返回', 'Back'), 'ouw-back-button', goBack);
+      backButton.dataset.ouwBack = 'true';
+      backButton.hidden = true;
+      header.appendChild(backButton);
+      var title = el('h1', 'ouw-content-title', '');
+      title.dataset.ouwTitle = 'true';
+      header.appendChild(title);
+      var headerSpacer = el('span', 'ouw-header-spacer');
+      header.appendChild(headerSpacer);
+      var closeButton = button(tr('返回对话', 'Return to chat'), 'ouw-close-button', closeWorkspacePage);
+      closeButton.dataset.ouwClose = 'true';
+      header.appendChild(closeButton);
+      var commandStatusNode = el('div', 'ouw-command-status');
+      commandStatusNode.hidden = true;
+      header.appendChild(commandStatusNode);
+      contentRoot.appendChild(header);
+      pageHost = el('div', 'ouw-page-host');
+      pageHost.setAttribute('aria-live', 'polite');
+      contentRoot.appendChild(pageHost);
+      composerHost = el('div', 'ouw-composer-host');
+      createComposer();
+      contentRoot.appendChild(composerHost);
+      contentMount.appendChild(contentRoot);
+    }
+
+    function setSwitcherState() {
+      if (!navigationMount) return;
+      navigationMount.querySelectorAll('[data-ouw-view]').forEach(function (item) {
+        var selected = item.dataset.ouwView === view;
+        item.setAttribute('aria-selected', selected ? 'true' : 'false');
+        item.tabIndex = selected ? 0 : -1;
+        if (selected && listMount) listMount.setAttribute('aria-labelledby', item.id);
+      });
+      var returnButton = navigationMount.querySelector('.ouw-return-legacy');
+      if (returnButton) returnButton.hidden = !legacyHop;
+    }
+
+    function rootById(id) {
+      return (snapshot && Array.isArray(snapshot.roots) ? snapshot.roots : []).find(function (rootItem) { return String(rootItem.id) === String(id); }) || null;
+    }
+
+    function selectedProjectId() {
+      var page = currentPage();
+      return page && page.ref && page.ref.type === 'Project' ? page.ref.id : '';
+    }
+
+    function scopeForSearch() {
+      if (searchRange === 'space') return (snapshot && snapshot.roots || []).map(function (item) { return String(item.id); });
+      return selectedRootId ? [selectedRootId] : [];
+    }
+
+    function renderSidebar() {
+      if (!listMount) return;
+      var activeElement = document.activeElement;
+      var restoreSearchFocus = !!(activeElement && activeElement.classList && activeElement.classList.contains('ouw-search-input') && listMount.contains(activeElement));
+      var searchSelection = restoreSearchFocus ? [activeElement.selectionStart, activeElement.selectionEnd] : null;
+      setSwitcherState();
+      if (lastNotifiedView !== view) {
+        lastNotifiedView = view;
+        try { onViewChange(view); } catch (error) {}
+      }
+      listMount.replaceChildren();
+      var statusNode = el('div', 'ouw-list-status');
+      if (!snapshot) {
+        showStatus(statusNode, navStatus || tr('正在读取…', 'Loading…'), 'muted');
+        listMount.appendChild(statusNode);
+        return;
+      }
+      var recovery = snapshot.startupRecovery;
+      if (recovery && Array.isArray(recovery.issues) && recovery.issues.length) {
+        var recoveryAlert = el('div', 'ouw-recovery-alert');
+        recoveryAlert.setAttribute('role', 'alert');
+        recoveryAlert.appendChild(el('strong', '', tr('启动恢复需要核查', 'Startup recovery needs review')));
+        recoveryAlert.appendChild(el('span', '', tr('没有自动重发执行请求。请检查下面的执行记录或恢复授权来源。', 'No execution request was automatically resent. Inspect the Run records or restore the authorized source.')));
+        recovery.issues.forEach(function (issue) {
+          var issueLabel = [issue.code, issue.recoveryAction].filter(Boolean).join(' · ');
+          if (issueLabel) recoveryAlert.appendChild(el('small', '', issueLabel));
+        });
+        listMount.appendChild(recoveryAlert);
+      }
+      var p = prefs();
+      if (p.status && p.status !== 'ready') {
+        showStatus(statusNode, formatStatus(p.status), 'muted');
+        listMount.appendChild(statusNode);
+      }
+      if (view === 'bots') renderBotsList(listMount);
+      else if (view === 'projects') renderProjectsList(listMount);
+      else renderFilesList(listMount);
+      if (navStatus) {
+        var footer = el('div', 'ouw-inline-status');
+        showStatus(footer, navStatus, 'error');
+        listMount.appendChild(footer);
+      }
+      if (restoreSearchFocus) {
+        var nextSearch = listMount.querySelector('.ouw-search-input');
+        if (nextSearch) {
+          nextSearch.focus();
+          try { nextSearch.setSelectionRange(searchSelection[0], searchSelection[1]); } catch (error) {}
+        }
+      }
+    }
+
+    function renderBotsList(host) {
+      var bots = Array.isArray(snapshot.bots) ? snapshot.bots : [];
+      host.appendChild(sectionHeading(tr('工作关联', 'Work associations')));
+      if (!bots.length) {
+        host.appendChild(emptyState(tr('当前空间没有可关联的 BOT。', 'No BOTs are available for workspace relations.')));
+        return;
+      }
+      var activeId = '';
+      try { var legacy = getLegacyState() || {}; activeId = String(legacy.activeBotId || legacy.botId || ''); } catch (error) {}
+      var currentBot = bots.find(function (bot) { return String(bot.botId || bot.id) === activeId; }) || (bots.length === 1 ? bots[0] : null);
+      if (currentBot) {
+        host.appendChild(el('div', 'ouw-current-bot-label', tr('当前 BOT · ', 'Current BOT · ') + safeName(currentBot)));
+        host.appendChild(button(tr('查看工作关联', 'View work associations'), 'ouw-inline-action', function () { openEntity({ type: 'BotInstanceRef', id: String(currentBot.id) }); }));
+        return;
+      }
+      var selectField = field(tr('选择 BOT', 'Choose a BOT'), 'select', '');
+      bots.forEach(function (bot) {
+        var option = el('option', '', safeName(bot)); option.value = String(bot.id); selectField.input.appendChild(option);
+      });
+      host.appendChild(selectField.wrap);
+      host.appendChild(button(tr('查看工作关联', 'View work associations'), 'ouw-inline-action', function () {
+        var selected = bots.find(function (bot) { return String(bot.id) === selectField.input.value; });
+        if (selected) openEntity({ type: 'BotInstanceRef', id: String(selected.id) });
+      }));
+    }
+
+    function openLegacyBot(bot) {
+      if (currentPageKey) rememberLegacyReturn(currentPageKey);
+      showWorkspace(false);
+      try { openBot(String(bot && (bot.botId || bot.id) || '')); } catch (error) { setNavStatus(messageForError(error), 'error'); }
+    }
+
+    function openBotRelations(botOrId) {
+      var id = String(botOrId && (botOrId.id || botOrId.botId) || botOrId || '');
+      var bot = (snapshot && snapshot.bots || []).find(function (item) { return String(item.id) === id || String(item.botId) === id; });
+      if (!bot) {
+        setNavStatus(tr('当前空间中找不到此 BOT。', 'This BOT is not available in the current space.'), 'error');
+        return false;
+      }
+      openEntity({ type: 'BotInstanceRef', id: String(bot.id) });
+      return true;
+    }
+
+    function renderProjectsList(host) {
+      var projects = Array.isArray(snapshot.projects) ? snapshot.projects : [];
+      var tasks = Array.isArray(snapshot.tasks) ? snapshot.tasks : [];
+      var threads = Array.isArray(snapshot.threads) ? snapshot.threads : [];
+      var titleRow = el('div', 'ouw-list-heading-row');
+      titleRow.appendChild(sectionHeading(tr('工程', 'Projects')));
+      var actions = el('div', 'ouw-list-actions');
+      actions.appendChild(button(tr('项目+', 'Project +'), 'ouw-small-action', openCreateProjectForm));
+      actions.appendChild(button(tr('会话+', 'Thread +'), 'ouw-small-action', openCreateThreadForm));
+      titleRow.appendChild(actions);
+      host.appendChild(titleRow);
+      if (!projects.length && !tasks.length && !threads.length) {
+        host.appendChild(emptyState(tr('这里还没有项目或任务。', 'No projects or tasks yet.')));
+        return;
+      }
+      projects.forEach(function (project) {
+        if (!project || !project.id) return;
+        var group = el('section', 'ouw-project-group ouw-engineering-card');
+        group.dataset.ouwProjectId = String(project.id);
+        var titleRow = el('div', 'ouw-project-row');
+        var expanded = localExpanded.projects[String(project.id)] !== false;
+        var disclosure = button(expanded ? '⌄' : '›', 'ouw-disclosure', function () {
+          localExpanded.projects[String(project.id)] = !expanded;
+          savePreferences({ expanded: { projects: Object.assign({}, localExpanded.projects) } });
+          renderSidebar();
+        });
+        disclosure.setAttribute('aria-expanded', String(expanded));
+        disclosure.setAttribute('aria-label', expanded ? tr('折叠项目', 'Collapse project') : tr('展开项目', 'Expand project'));
+        titleRow.appendChild(disclosure);
+        titleRow.appendChild(button(safeName(project), 'ouw-project-title', function () { openEntity({ type: 'Project', id: project.id }); }, safeName(project)));
+        if (project.status) titleRow.appendChild(el('span', 'ouw-project-status', formatStatus(project.status)));
+        group.appendChild(titleRow);
+        if (project.description) group.appendChild(el('div', 'ouw-project-description', project.description));
+        var evidence = el('div', 'ouw-project-evidence ouw-project-evidence-compact');
+        evidence.dataset.ouwProjectEvidence = String(project.id);
+        group.appendChild(evidence);
+        loadProjectEvidence(project, evidence);
+        if (expanded) {
+          var projectTasks = tasks.filter(function (task) { return String(task.primaryProjectId || '') === String(project.id); });
+          if (!projectTasks.length) group.appendChild(el('div', 'ouw-subtle-empty', tr('暂无任务', 'No tasks yet')));
+          projectTasks.forEach(function (task) {
+            group.appendChild(taskRow(task, 1));
+            threads.filter(function (thread) { return String(thread.primaryTaskId || '') === String(task.id); }).forEach(function (thread) {
+              group.appendChild(threadRow(thread, 2));
+            });
+          });
+          group.appendChild(button(tr('新建任务', 'New task'), 'ouw-inline-action', function () { openCreateTaskForm(project.id); }));
+        }
+        host.appendChild(group);
+      });
+      var unassignedTasks = tasks.filter(function (task) { return !task.primaryProjectId || !projects.some(function (p) { return String(p.id) === String(task.primaryProjectId); }); });
+      var unassignedThreads = threads.filter(function (thread) { return !thread.primaryTaskId || !tasks.some(function (t) { return String(t.id) === String(thread.primaryTaskId); }); });
+      if (unassignedTasks.length || unassignedThreads.length) {
+        host.appendChild(sectionHeading(tr('未归项目', 'Unassigned')));
+        unassignedTasks.forEach(function (task) {
+          host.appendChild(taskRow(task, 0));
+          threads.filter(function (thread) { return String(thread.primaryTaskId || '') === String(task.id); }).forEach(function (thread) { host.appendChild(threadRow(thread, 1)); });
+        });
+        unassignedThreads.forEach(function (thread) { host.appendChild(threadRow(thread, 0)); });
+      }
+    }
+
+    function projectEvidenceKey(project, currentScope) {
+      return [currentScope.spaceId, currentScope.scopeRevision, project.id, project.revision].join(':');
+    }
+
+    function loadProjectEvidence(project, target) {
+      if (!bridge || typeof bridge.unifiedWorkspaceDetail !== 'function' || !project || !project.id) {
+        renderProjectEvidenceUnavailable(target, tr('工程留痕暂不可用。', 'Project activity is unavailable.'));
+        return;
+      }
+      var currentScope = getCurrentScope();
+      if (!currentScope) return;
+      var key = projectEvidenceKey(project, currentScope);
+      var cached = projectSummaries.get(key);
+      if (cached && cached.detail) { renderProjectEvidenceStrip(target, cached.detail, true); return; }
+      if (projectSummaryRequests.has(key)) return;
+      var workspaceRevision = snapshot && snapshot.revision;
+      var request = Promise.resolve(bridge.unifiedWorkspaceDetail({
+        spaceId: currentScope.spaceId, scopeRevision: currentScope.scopeRevision,
+        ref: { type: 'Project', id: String(project.id) }
+      })).then(function (result) {
+        if (!sameScope(currentScope, getCurrentScope()) || !snapshot || snapshot.revision !== workspaceRevision) return;
+        if (!validResponse(result, currentScope) || !result.entity || String(result.entity.id) !== String(project.id) || String(result.entity.revision) !== String(project.revision)) {
+          throw new Error(messageForError(result, tr('工程留痕响应无法确认。', 'Project activity response could not be confirmed.')));
+        }
+        projectSummaries.set(key, { detail: result });
+        var currentTarget = Array.from(listMount.querySelectorAll('[data-ouw-project-evidence]')).find(function (node) { return node.dataset.ouwProjectEvidence === String(project.id); });
+        if (currentTarget) renderProjectEvidenceStrip(currentTarget, result, true);
+      }).catch(function (error) {
+        if (!sameScope(currentScope, getCurrentScope()) || !snapshot || snapshot.revision !== workspaceRevision) return;
+        var currentTarget = Array.from(listMount.querySelectorAll('[data-ouw-project-evidence]')).find(function (node) { return node.dataset.ouwProjectEvidence === String(project.id); });
+        if (currentTarget) renderProjectEvidenceUnavailable(currentTarget, messageForError(error, tr('工程留痕读取失败。', 'Unable to read project activity.')));
+      }).finally(function () { if (projectSummaryRequests.get(key) === request) projectSummaryRequests.delete(key); });
+      projectSummaryRequests.set(key, request);
+    }
+
+    function renderProjectEvidenceUnavailable(target, message) {
+      if (!target) return;
+      target.replaceChildren(el('div', 'ouw-project-evidence-error', message));
+    }
+
+    function executorBrand(run) {
+      var adapterId = String(run && run.adapterId || '').toLowerCase();
+      return executorBrands[adapterId] || 'generic';
+    }
+
+    function projectMemberBots(detail) {
+      var relations = Array.isArray(detail && detail.relations) ? detail.relations : [];
+      var bots = [];
+      relations.forEach(function (relation) {
+        if (relation.endedAt || !['bot_owns_project', 'bot_participates_project'].includes(relation.predicate)) return;
+        var ref = relation.subjectRef;
+        if (!ref || ref.type !== 'BotInstanceRef' || !ref.id || bots.some(function (item) { return String(item.bot.id) === String(ref.id); })) return;
+        var entity = (snapshot && snapshot.bots || []).find(function (item) { return String(item.id) === String(ref.id); });
+        if (entity) bots.push({ bot: entity, relation: relation });
+      });
+      return bots;
+    }
+
+    function projectMemberAvatar(bot, relation, size, detailLink) {
+      var legacy = {};
+      try { legacy = getLegacyState() || {}; } catch (error) {}
+      var botId = String(bot.botId || bot.id || '');
+      var source = (legacy.bots || []).find(function (item) { return String(item.id) === botId; }) || {};
+      var instance = (legacy.instances || []).find(function (item) { return String(item.spaceId || '') === String(scope && scope.spaceId || '') && String(item.botId) === botId; }) || {};
+      var display = Object.assign({}, source, bot, {
+        id: botId,
+        name: bot.name || instance.name || source.name || botId,
+        avatar: instance.avatar || source.avatar || bot.avatar || 'orbit',
+        color: instance.color || source.color || bot.color || '#5272a7'
+      });
+      var owner = relation && relation.predicate === 'bot_owns_project';
+      var label = (owner ? tr('负责 BOT：', 'Owning BOT: ') : tr('参与 BOT：', 'Participating BOT: ')) + safeName(display);
+      var item = button('', 'ouw-project-member-avatar', function () { openEntity({ type: 'BotInstanceRef', id: String(bot.id) }); });
+      item.setAttribute('aria-label', tr('打开', 'Open ') + label);
+      item.title = label;
+      if (root.OpenBotAvatars && typeof root.OpenBotAvatars.markup === 'function') {
+        var markup = root.OpenBotAvatars.markup(display.avatar, display.color, { size: size || 'mini' });
+        if (typeof markup === 'string') item.innerHTML = markup;
+      } else item.textContent = String(display.name || '?').slice(0, 1).toUpperCase();
+      if (detailLink) item.classList.add('ouw-project-member-avatar-large');
+      return item;
+    }
+
+    function projectRunButton(run, compact) {
+      var adapter = String(run && run.adapterId || tr('未知执行器', 'Unknown executor'));
+      var runLabel = String(run && run.id || '');
+      var status = run && run.status ? formatStatus(run.status) : '';
+      var label = tr('打开执行记录 · ', 'Open run · ') + adapter + (status ? ' · ' + status : '') + (runLabel ? ' · ' + runLabel : '');
+      var item = button('', 'ouw-project-run-chip', function () { openEntity({ type: 'Run', id: String(run.id) }); }, label);
+      item.setAttribute('aria-label', label);
+      var image = el('img', 'ouw-project-run-logo');
+      image.alt = '';
+      image.width = compact ? 18 : 22;
+      image.height = compact ? 18 : 22;
+      image.loading = 'lazy';
+      image.src = 'assets/agent-logos/' + executorBrand(run) + (executorBrand(run) === 'aider' ? '.png' : '.svg');
+      item.appendChild(image);
+      if (!compact) {
+        var copy = el('span', 'ouw-project-run-copy');
+        copy.appendChild(el('span', 'ouw-project-run-adapter', adapter));
+        if (status) copy.appendChild(el('span', 'ouw-project-run-status', status));
+        item.appendChild(copy);
+      }
+      return item;
+    }
+
+    function renderProjectEvidenceStrip(target, detail, compact) {
+      if (!target) return;
+      target.replaceChildren();
+      var members = projectMemberBots(detail);
+      var runs = uniqueBy(Array.isArray(detail && detail.runs) ? detail.runs.slice() : [], function (run) { return String(run && run.id || ''); })
+        .sort(function (a, b) { return Date.parse(b.endedAt || b.startedAt || b.createdAt || 0) - Date.parse(a.endedAt || a.startedAt || a.createdAt || 0); });
+      var memberGroup = el('div', 'ouw-project-evidence-group');
+      memberGroup.appendChild(el('span', 'ouw-project-evidence-label', compact ? tr('成员 BOT', 'BOT members') : tr('关联成员 BOT', 'Associated BOT members')));
+      var membersRow = el('div', 'ouw-project-evidence-items ouw-project-members');
+      members.slice(0, compact ? 4 : 12).forEach(function (entry) { membersRow.appendChild(projectMemberAvatar(entry.bot, entry.relation, compact ? 'mini' : 'list', !compact)); });
+      if (!members.length) membersRow.appendChild(el('span', 'ouw-project-evidence-empty', tr('尚未关联 BOT', 'No BOTs associated')));
+      memberGroup.appendChild(membersRow);
+      target.appendChild(memberGroup);
+
+      var runGroup = el('div', 'ouw-project-evidence-group');
+      runGroup.appendChild(el('span', 'ouw-project-evidence-label', compact ? tr('真实执行', 'Run evidence') : tr('实际执行留痕', 'Recorded executions')));
+      var runsRow = el('div', 'ouw-project-evidence-items ouw-project-runs');
+      runs.slice(0, compact ? 4 : 12).forEach(function (run) { runsRow.appendChild(projectRunButton(run, compact)); });
+      if (!runs.length) runsRow.appendChild(el('span', 'ouw-project-evidence-empty', tr('暂无执行记录', 'No runs recorded')));
+      runGroup.appendChild(runsRow);
+      target.appendChild(runGroup);
+    }
+
+    function taskRow(task, depth) {
+      var status = formatStatus(task && task.status);
+      var row = button('', 'ouw-row ouw-task-row', function () { openEntity({ type: 'WorkTask', id: task.id }); });
+      row.style.setProperty('--ouw-depth', String(depth || 0));
+      row.appendChild(el('span', 'ouw-row-glyph', '•'));
+      var labels = el('span', 'ouw-row-labels');
+      labels.appendChild(el('span', 'ouw-row-title', safeName(task)));
+      if (status) labels.appendChild(el('span', 'ouw-row-subtitle', status));
+      row.appendChild(labels);
+      row.title = safeName(task);
+      return row;
+    }
+
+    function threadRow(thread, depth) {
+      var row = button('', 'ouw-row ouw-thread-row', function () { openEntity({ type: 'Thread', id: thread.id }); });
+      row.style.setProperty('--ouw-depth', String(depth || 0));
+      row.appendChild(el('span', 'ouw-row-glyph', '↳'));
+      var labels = el('span', 'ouw-row-labels');
+      labels.appendChild(el('span', 'ouw-row-title', safeName(thread)));
+      labels.appendChild(el('span', 'ouw-row-subtitle', thread.kind || tr('会话', 'Thread')));
+      row.appendChild(labels);
+      row.title = safeName(thread);
+      return row;
+    }
+
+    function renderFilesList(host) {
+      var roots = Array.isArray(snapshot.roots) ? snapshot.roots : [];
+      var head = el('div', 'ouw-list-heading-row');
+      head.appendChild(sectionHeading(tr('文件', 'Files')));
+      head.appendChild(button(tr('绑定目录', 'Bind folder'), 'ouw-small-action', bindRoot));
+      host.appendChild(head);
+      renderSearchControls(host);
+      if (activeSearch || queryText) renderSearchResults(host);
+      if (!roots.length) {
+        host.appendChild(emptyState(tr('尚未绑定已授权目录。', 'No authorized folders are bound yet.')));
+        return;
+      }
+      host.appendChild(sectionHeading(tr('已绑定目录', 'Bound folders')));
+      roots.forEach(function (rootItem) {
+        if (!rootItem || !rootItem.id) return;
+        var rootId = String(rootItem.id);
+        var expanded = localExpanded.roots[rootId] === true;
+        var group = el('section', 'ouw-root-group');
+        var row = el('div', 'ouw-root-row');
+        var disclosure = button(expanded ? '⌄' : '›', 'ouw-disclosure', function () { toggleRoot(rootId); });
+        disclosure.setAttribute('aria-expanded', String(expanded));
+        disclosure.setAttribute('aria-label', expanded ? tr('折叠目录', 'Collapse folder') : tr('展开目录', 'Expand folder'));
+        row.appendChild(disclosure);
+        var pick = button('', 'ouw-root-select' + (selectedRootId === rootId ? ' is-selected' : ''), function () { selectRoot(rootId); });
+        pick.appendChild(el('span', 'ouw-row-title', safeName(rootItem)));
+        var rootPath = rootItem.canonicalPath || rootItem.path || rootItem.locator || '';
+        if (rootPath) {
+          var pathNode = el('span', 'ouw-row-subtitle', rootPath);
+          pathNode.title = rootPath;
+          pick.appendChild(pathNode);
+        }
+        var meta = [rootItem.hostId, rootItem.worktree, formatStatus(rootItem.status)].filter(Boolean).join(' · ');
+        if (meta) pick.appendChild(el('span', 'ouw-row-meta', meta));
+        pick.setAttribute('aria-label', rootPath
+          ? tr('选择目录 ' + safeName(rootItem) + '，路径 ' + rootPath, 'Select folder ' + safeName(rootItem) + ', path ' + rootPath)
+          : tr('选择目录 ' + safeName(rootItem), 'Select folder ' + safeName(rootItem)));
+        pick.title = rootPath || safeName(rootItem);
+        row.appendChild(pick);
+        var detailButton = button(tr('关联', 'Details'), 'ouw-root-detail-link', function () { openEntity({ type: 'RootBinding', id: rootId }); }, tr('查看目录授权与关联', 'View folder authorization and relations'));
+        detailButton.setAttribute('aria-label', tr('查看目录 ' + safeName(rootItem) + ' 详情', 'Open details for folder ' + safeName(rootItem)));
+        row.appendChild(detailButton);
+        group.appendChild(row);
+        var coverage = indexCoverage.get(rootId) || (treeCache.get(treeKey(rootId, null)) || {}).coverage;
+        if (!coverage && !indexLoading.has(rootId) && !indexErrors.has(rootId)) loadIndexStatus(rootId);
+        var coverageRow = el('div', 'ouw-root-index-row');
+        coverageRow.appendChild(el('div', 'ouw-root-coverage', coverage ? coverageText(coverage) : indexLoading.has(rootId)
+          ? tr('正在读取索引覆盖…', 'Reading index coverage…')
+          : indexErrors.get(rootId) || tr('索引覆盖尚未读取。', 'Index coverage has not been read yet.')));
+        if (indexErrors.has(rootId) && coverage) coverageRow.appendChild(el('div', 'ouw-root-index-error', indexErrors.get(rootId)));
+        var indexActions = el('div', 'ouw-root-index-actions');
+        if (indexErrors.has(rootId)) indexActions.appendChild(button(tr('重试状态', 'Retry status'), 'ouw-link-button', function () { loadIndexStatus(rootId, true); }));
+        if (coverage && coverage.status === 'indexing') {
+          var pauseButton = button(indexLoading.has(rootId) ? tr('正在暂停…', 'Pausing…') : tr('暂停索引', 'Pause indexing'), 'ouw-link-button', function (event) { pauseIndexRoot(rootId, event.currentTarget); });
+          pauseButton.disabled = indexLoading.has(rootId);
+          indexActions.appendChild(pauseButton);
+        } else if (coverage && coverage.status !== 'ready' && coverage.status !== 'partial') {
+          var reindexLabel = coverage.status === 'paused' ? tr('恢复索引', 'Resume indexing') : tr('重建索引', 'Reindex');
+          var reindexButton = button(indexLoading.has(rootId) ? tr('索引中…', 'Indexing…') : reindexLabel, 'ouw-link-button', function (event) { reindexRoot(rootId, event.currentTarget); });
+          reindexButton.disabled = indexLoading.has(rootId);
+          indexActions.appendChild(reindexButton);
+        }
+        coverageRow.appendChild(indexActions);
+        group.appendChild(coverageRow);
+        if (expanded) renderTreeChildren(group, rootId, null, 1);
+        host.appendChild(group);
+      });
+    }
+
+    function indexStatusText(status) {
+      if (String(status || '').toLowerCase() === 'ready') {
+        var ready = statusLabels.ready_index;
+        return tr(ready[0], ready[1]);
+      }
+      return formatStatus(status);
+    }
+
+    function loadIndexStatus(rootId, force) {
+      rootId = String(rootId || '');
+      if (!rootId || indexLoading.has(rootId) || (!force && indexCoverage.has(rootId))) return Promise.resolve();
+      if (!bridge || typeof bridge.unifiedWorkspaceIndexStatus !== 'function') {
+        indexErrors.set(rootId, tr('索引状态服务尚不可用。', 'Index status is not available yet.'));
+        return Promise.resolve();
+      }
+      var currentScope = getCurrentScope();
+      if (!currentScope) return Promise.resolve();
+      indexLoading.add(rootId);
+      indexErrors.delete(rootId);
+      var request = { spaceId: currentScope.spaceId, rootId: rootId, scopeRevision: currentScope.scopeRevision };
+      return Promise.resolve(bridge.unifiedWorkspaceIndexStatus(request)).then(function (result) {
+        if (!sameScope(currentScope, getCurrentScope())) return;
+        if (!validResponse(result, currentScope)) throw new Error(messageForError(result, tr('无法读取索引状态。', 'Unable to read index status.')));
+        if (!result.coverage || String(result.coverage.rootId || rootId) !== rootId) throw new Error(messageForError(result, tr('索引状态响应不匹配。', 'Index status response did not match the requested folder.')));
+        indexCoverage.set(rootId, result.coverage);
+        indexErrors.delete(rootId);
+      }).catch(function (error) {
+        if (sameScope(currentScope, getCurrentScope())) indexErrors.set(rootId, messageForError(error, tr('无法读取索引状态。', 'Unable to read index status.')));
+      }).finally(function () {
+        indexLoading.delete(rootId);
+        if (sameScope(currentScope, getCurrentScope())) renderSidebar();
+      });
+    }
+
+    function reindexRoot(rootId, actionNode) {
+      rootId = String(rootId || '');
+      if (!rootId || indexLoading.has(rootId) || !bridge || typeof bridge.unifiedWorkspaceReindex !== 'function') return Promise.resolve(false);
+      var currentScope = getCurrentScope();
+      if (!currentScope) return Promise.resolve(false);
+      indexLoading.add(rootId);
+      indexErrors.delete(rootId);
+      if (actionNode) actionNode.disabled = true;
+      renderSidebar();
+      return Promise.resolve(bridge.unifiedWorkspaceReindex({ spaceId: currentScope.spaceId, rootId: rootId, scopeRevision: currentScope.scopeRevision })).then(function (result) {
+        if (!sameScope(currentScope, getCurrentScope())) return false;
+        if (!validResponse(result, currentScope)) throw new Error(messageForError(result, tr('无法重建索引。', 'Unable to reindex this folder.')));
+        if (!result.coverage || String(result.coverage.rootId || rootId) !== rootId) throw new Error(messageForError(result, tr('索引响应不匹配。', 'Index response did not match the requested folder.')));
+        indexCoverage.set(rootId, result.coverage);
+        return true;
+      }).catch(function (error) {
+        if (sameScope(currentScope, getCurrentScope())) indexErrors.set(rootId, messageForError(error, tr('无法重建索引。', 'Unable to reindex this folder.')));
+        return false;
+      }).finally(function () {
+        indexLoading.delete(rootId);
+        if (sameScope(currentScope, getCurrentScope())) renderSidebar();
+      });
+    }
+
+    function pauseIndexRoot(rootId, actionNode) {
+      rootId = String(rootId || '');
+      if (!rootId || indexLoading.has(rootId) || !bridge || typeof bridge.unifiedWorkspacePauseIndex !== 'function') {
+        if (!bridge || typeof bridge.unifiedWorkspacePauseIndex !== 'function') indexErrors.set(rootId, tr('暂停索引服务尚不可用。', 'Pausing index is not available yet.'));
+        renderSidebar();
+        return Promise.resolve(false);
+      }
+      var currentScope = getCurrentScope();
+      if (!currentScope) return Promise.resolve(false);
+      indexLoading.add(rootId);
+      indexErrors.delete(rootId);
+      if (actionNode) actionNode.disabled = true;
+      renderSidebar();
+      return Promise.resolve(bridge.unifiedWorkspacePauseIndex({ spaceId: currentScope.spaceId, rootId: rootId, scopeRevision: currentScope.scopeRevision })).then(function (result) {
+        if (!sameScope(currentScope, getCurrentScope())) return false;
+        if (!validResponse(result, currentScope) || result.paused !== true || String(result.rootId || '') !== rootId) {
+          throw new Error(messageForError(result, tr('无法暂停索引。', 'Unable to pause indexing.')));
+        }
+        var coverage = Object.assign({}, indexCoverage.get(rootId) || {}, { rootId: rootId, status: 'paused' });
+        indexCoverage.set(rootId, coverage);
+        return true;
+      }).catch(function (error) {
+        if (sameScope(currentScope, getCurrentScope())) indexErrors.set(rootId, messageForError(error, tr('无法暂停索引。', 'Unable to pause indexing.')));
+        return false;
+      }).finally(function () {
+        indexLoading.delete(rootId);
+        if (sameScope(currentScope, getCurrentScope())) {
+          renderSidebar();
+          loadIndexStatus(rootId, true);
+        }
+      });
+    }
+
+    function renderSearchControls(host) {
+      var form = el('form', 'ouw-search-form');
+      form.addEventListener('submit', function (event) { event.preventDefault(); saveQueryPreferences(); runSearch(true); });
+      var query = el('input', 'ouw-search-input');
+      query.type = 'search';
+      query.value = queryText;
+      query.placeholder = tr('搜索名称、路径或内容', 'Search names, paths, or content');
+      query.setAttribute('aria-label', tr('搜索文件', 'Search files'));
+      query.addEventListener('input', function () {
+        var next = query.value;
+        if (next !== queryText) {
+          cancelSearch();
+          searchQueryId = '';
+          searchResults = []; searchCursor = null; searchCoverage = null; searchComplete = false; searchError = '';
+          searchNotice = '';
+        }
+        queryText = next;
+        scheduleQueryPreferences();
+        clearTimeout(searchDebounceTimer);
+        searchDebounceTimer = setTimeout(function () { runSearch(true); }, 25);
+      });
+      form.appendChild(query);
+      var row = el('div', 'ouw-search-options');
+      var kind = el('select', 'ouw-search-select');
+      kind.setAttribute('aria-label', tr('搜索类别', 'Search type'));
+      [['name', tr('名称与路径', 'Names and paths')], ['content', tr('文件内容', 'File contents')]].forEach(function (pair) {
+        var option = el('option', '', pair[1]); option.value = pair[0]; kind.appendChild(option);
+      });
+      kind.value = searchKind;
+      kind.addEventListener('change', function () { searchKind = kind.value === 'content' ? 'content' : 'name'; saveQueryPreferences(); if (queryText.trim()) runSearch(true); });
+      row.appendChild(kind);
+      var range = el('select', 'ouw-search-select');
+      range.setAttribute('aria-label', tr('搜索范围', 'Search range'));
+      [['root', tr('当前目录', 'Current folder')], ['space', tr('当前空间', 'Current space')]].forEach(function (pair) {
+        var option = el('option', '', pair[1]); option.value = pair[0]; range.appendChild(option);
+      });
+      range.value = searchRange;
+      range.addEventListener('change', function () { searchRange = range.value === 'space' ? 'space' : 'root'; saveQueryPreferences(); if (queryText.trim()) runSearch(true); });
+      row.appendChild(range);
+      var caseLabel = el('label', 'ouw-case-option');
+      var caseCheck = el('input'); caseCheck.type = 'checkbox'; caseCheck.checked = caseSensitive;
+      caseCheck.addEventListener('change', function () { caseSensitive = caseCheck.checked; saveQueryPreferences(); if (queryText.trim()) runSearch(true); });
+      caseLabel.append(caseCheck, el('span', '', tr('区分大小写', 'Case sensitive')));
+      row.appendChild(caseLabel);
+      form.appendChild(row);
+      host.appendChild(form);
+    }
+
+    var searchDebounceTimer = 0;
+    var queryPreferenceTimer = 0;
+
+    function searchCoverageText(coverage, complete) {
+      if (!coverage) return complete ? tr('已覆盖范围', 'Coverage complete') : tr('覆盖状态未知', 'Coverage status unknown');
+      if (Array.isArray(coverage)) return coverage.map(function (item) {
+        if (!item || typeof item !== 'object') return String(item || '');
+        var path = item.path || item.rootId || item.hostId || '';
+        var state = item.scanning === true ? tr('正在更新索引', 'Refreshing index') : indexStatusText(item.status || '');
+        var counts = [];
+        if (item.nameCovered !== undefined || item.discovered !== undefined) counts.push(tr('名称 ', 'Names ') + String(item.nameCovered || 0) + ' / ' + String(item.discovered || 0));
+        if (item.contentCovered !== undefined || item.discovered !== undefined) counts.push(tr('内容 ', 'Content ') + String(item.contentCovered || 0) + ' / ' + String(item.discovered || 0));
+        var caveats = [];
+        ['ignored', 'binary', 'tooLarge', 'unreadable', 'unsupportedEncoding', 'unstable', 'symlinkCount'].forEach(function (key) {
+          if (Number(item[key]) > 0) caveats.push(key + ' ' + item[key]);
+        });
+        return [path, state, counts.join(' · '), caveats.join(', '), item.updatedAt ? new Date(item.updatedAt).toLocaleString() : ''].filter(Boolean).join(' · ');
+      }).filter(Boolean).join(' | ') || (complete ? tr('已覆盖范围', 'Coverage complete') : tr('覆盖状态未知', 'Coverage status unknown'));
+      if (typeof coverage === 'string') return formatStatus(coverage);
+      var status = coverage.status || coverage.state || coverage.code || '';
+      var counts = [];
+      if (coverage.indexed !== undefined) counts.push(String(coverage.indexed));
+      if (coverage.total !== undefined) counts.push(String(coverage.total));
+      var summary = coverage.scanning === true ? tr('正在更新索引', 'Refreshing index') : status ? indexStatusText(status) : '';
+      if (counts.length) summary += (summary ? ' · ' : '') + counts.join(' / ');
+      if (coverage.updatedAt) summary += ' · ' + String(coverage.updatedAt);
+      return summary || (complete ? tr('已覆盖范围', 'Coverage complete') : tr('覆盖状态未知', 'Coverage status unknown'));
+    }
+
+    function coverageText(coverage) {
+      if (!coverage) return tr('覆盖情况尚未读取。', 'Coverage has not been read yet.');
+      if (typeof coverage !== 'object') return formatStatus(coverage);
+      var parts = [indexStatusText(coverage.status)];
+      if (coverage.scanning === true) parts.unshift(tr('正在更新索引', 'Refreshing index'));
+      if (coverage.discovered !== undefined) {
+        parts.push(tr('名称 ', 'Names ') + String(coverage.nameCovered || 0) + ' / ' + String(coverage.discovered));
+        parts.push(tr('内容 ', 'Content ') + String(coverage.contentCovered || 0) + ' / ' + String(coverage.discovered));
+      }
+      var caveats = [];
+      [['ignored', '忽略', 'ignored'], ['binary', '二进制', 'binary'], ['tooLarge', '过大', 'too large'],
+        ['unreadable', '不可读', 'unreadable'], ['unsupportedEncoding', '编码不支持', 'unsupported encoding'],
+        ['unstable', '变动中', 'unstable'], ['symlinkCount', '符号链接未跟随', 'symlinks not followed']].forEach(function (entry) {
+        if (Number(coverage[entry[0]]) > 0) caveats.push(tr(entry[1] + ' ' + coverage[entry[0]], entry[2] + ' ' + coverage[entry[0]]));
+      });
+      if (coverage.watcher) caveats.push(tr('监视器 ' + coverage.watcher, 'Watcher ' + coverage.watcher));
+      if (Array.isArray(coverage.exclusions) && coverage.exclusions.length) caveats.push(tr('排除规则 ' + coverage.exclusions.length, 'Exclusions ' + coverage.exclusions.length));
+      if (caveats.length) parts.push(caveats.join(' · '));
+      if (coverage.updatedAt) parts.push(new Date(coverage.updatedAt).toLocaleString());
+      return parts.filter(Boolean).join(' · ');
+    }
+
+    function renderSearchResults(host) {
+      var box = el('section', 'ouw-search-results');
+      box.dataset.queryId = searchQueryId || '';
+      box.dataset.scopeRevision = scope ? String(scope.scopeRevision) : '';
+      box.dataset.searching = String(!!activeSearch);
+      box.dataset.complete = String(searchComplete === true);
+      var status = el('div', 'ouw-search-status');
+      var isLoading = !!activeSearch;
+      var scanInProgress = Array.isArray(searchCoverage) && searchCoverage.some(function (item) { return item && item.scanning === true; });
+      var copy = isLoading ? tr('正在搜索…', 'Searching…') : searchError || searchNotice || (scanInProgress
+        ? tr('索引正在更新；结果仅包含已扫描部分。', 'Index is refreshing; results include only the scanned portion so far.')
+        : searchQueryId && !searchComplete && !searchCursor
+        ? tr('已检索到当前范围末尾；索引覆盖不完整，不能确认没有其他匹配。', 'Reached the end of the searched range; index coverage is incomplete, so other matches cannot be ruled out.')
+        : searchCoverageText(searchCoverage, searchComplete));
+      showStatus(status, copy, searchError ? 'error' : 'muted');
+      box.appendChild(status);
+      if (activeSearch) box.appendChild(button(tr('停止搜索', 'Stop search'), 'ouw-inline-action', cancelSearch));
+      if (!activeSearch && searchComplete && !scanInProgress && searchResults.length === 0 && !searchError) {
+        box.appendChild(el('div', 'ouw-subtle-empty', tr('已检索当前完整范围，没有匹配项。', 'No matches in the fully searched scope.')));
+      } else if (!activeSearch && searchQueryId && !searchCursor && !searchComplete && searchResults.length === 0 && !searchError && !scanInProgress) {
+        box.appendChild(el('div', 'ouw-subtle-empty', tr('当前已检索范围没有匹配项；覆盖不足以确认完整无结果。', 'No matches in the searched range; coverage is insufficient to confirm a complete empty result.')));
+      }
+      searchResults.forEach(function (item) {
+        var row = button('', 'ouw-search-result', function () { openFileItem(item); });
+        var path = item.relativePath || item.path || item.fileRef && item.fileRef.relativePath || '';
+        row.appendChild(el('span', 'ouw-row-title', path || tr('文件路径未提供', 'File path unavailable')));
+        var line = item.line !== undefined && item.line !== null ? tr('第 ' + item.line + ' 行', 'Line ' + item.line) : '';
+        var hostId = item.hostId || '';
+        if (line || hostId) row.appendChild(el('span', 'ouw-row-meta', [hostId, line].filter(Boolean).join(' · ')));
+        if (item.snippet) row.appendChild(el('span', 'ouw-search-snippet', item.snippet));
+        box.appendChild(row);
+      });
+      if (snapshot && snapshot.roots && !scopeForSearch().length) box.appendChild(el('div', 'ouw-subtle-empty', tr('先选择一个目录，或搜索当前空间。', 'Select a folder or search the current space.')));
+      if (searchResults.length && searchCursor && !activeSearch) box.appendChild(button(tr('更多结果', 'More results'), 'ouw-inline-action', loadMoreSearch));
+      host.appendChild(box);
+    }
+
+    var searchCursor = null;
+
+    function renderTreeChildren(host, rootId, parentFileId, depth) {
+      var key = treeKey(rootId, parentFileId);
+      if (treeLoading.has(key)) {
+        host.appendChild(el('div', 'ouw-tree-status', tr('正在读取目录…', 'Loading folder…')));
+        return;
+      }
+      if (treeErrors.has(key)) {
+        var errorLine = el('div', 'ouw-tree-status is-error', treeErrors.get(key));
+        errorLine.appendChild(button(tr('重试', 'Retry'), 'ouw-link-button', function () { loadTree(rootId, parentFileId); }));
+        host.appendChild(errorLine);
+        return;
+      }
+      if (!treeCache.has(key)) {
+        loadTree(rootId, parentFileId);
+        host.appendChild(el('div', 'ouw-tree-status', tr('正在读取目录…', 'Loading folder…')));
+        return;
+      }
+      var data = treeCache.get(key);
+      var items = normalizeTreeItems(data && (data.items || data.entries || data.children), rootId);
+      if (!items.length) {
+        host.appendChild(el('div', 'ouw-subtle-empty', tr('此目录没有可显示的条目。', 'No entries are available in this folder.')));
+      }
+      items.forEach(function (item) {
+        var itemKey = refKey(item.ref) || item.relativePath;
+        var isDir = item.kind === 'directory' || item.kind === 'dir' || item.isDirectory === true || item.isDirectory === 'true';
+        var isUnsupported = item.kind === 'symlink' || item.kind === 'unsupported' || item.kind === 'other';
+        var expanded = localExpanded.dirs[rootId + ':' + itemKey] === true;
+        var row = el('div', 'ouw-tree-row');
+        row.style.setProperty('--ouw-depth', String(depth || 1));
+        if (isDir) {
+          var disclosure = button(expanded ? '⌄' : '›', 'ouw-disclosure', function () {
+            var key2 = rootId + ':' + itemKey;
+            localExpanded.dirs[key2] = !expanded;
+            savePreferences({ expanded: { dirs: Object.assign({}, localExpanded.dirs) } });
+            if (!expanded && !treeCache.has(treeKey(rootId, item.fileId))) loadTree(rootId, item.fileId);
+            renderSidebar();
+          });
+          disclosure.setAttribute('aria-expanded', String(expanded));
+          disclosure.setAttribute('aria-label', expanded ? tr('折叠子目录', 'Collapse subfolder') : tr('展开子目录', 'Expand subfolder'));
+          row.appendChild(disclosure);
+        } else {
+          row.appendChild(el('span', 'ouw-tree-indent'));
+        }
+        var select = button('', 'ouw-tree-item', function () { if (!isDir && !isUnsupported) openFileItem(item); });
+        select.disabled = isDir || isUnsupported;
+        select.appendChild(el('span', 'ouw-tree-glyph', isDir ? '▸' : isUnsupported ? '◌' : '·'));
+        select.appendChild(el('span', 'ouw-row-title', item.name || item.relativePath || tr('未命名文件', 'Unnamed file')));
+        if (isUnsupported) select.appendChild(el('span', 'ouw-row-meta', item.kind === 'symlink' ? tr('符号链接未跟随', 'Symlink not followed') : tr('不支持的条目', 'Unsupported entry')));
+        select.title = item.relativePath || item.name || '';
+        row.appendChild(select);
+        host.appendChild(row);
+        if (isDir && expanded) renderTreeChildren(host, rootId, item.fileId || item.relativePath, (depth || 1) + 1);
+      });
+      if (data && data.cursor) host.appendChild(button(tr('更多条目', 'More entries'), 'ouw-link-button', function () { loadTree(rootId, parentFileId, data.cursor); }));
+    }
+
+    function treeKey(rootId, parentFileId) { return String(rootId) + '::' + String(parentFileId || ''); }
+
+    function normalizeTreeItems(items, rootId) {
+      if (!Array.isArray(items)) return [];
+      return items.map(function (item) {
+        if (!item || typeof item !== 'object') return null;
+        var fileRef = item.fileRef || null;
+        var fileId = item.fileId || item.id || fileRef && fileRef.fileId;
+        var path = item.relativePath || item.path || item.name || '';
+        var kind = String(item.type || item.kind || (item.isDirectory ? 'directory' : 'file')).toLowerCase();
+        return Object.assign({}, item, {
+          rootId: String(item.rootId || fileRef && fileRef.rootId || rootId),
+          fileId: fileId ? String(fileId) : '',
+          ref: fileRef && fileRef.fileId ? { type: 'FileRef', id: String(fileRef.fileId), rootId: String(fileRef.rootId || rootId), revision: fileRef.revision } : fileId ? { type: 'FileRef', id: String(fileId), rootId: String(rootId), revision: item.revision } : null,
+          relativePath: String(path),
+          name: String(item.name || path.split(/[\\/]/).pop() || ''),
+          kind: kind
+        });
+      }).filter(Boolean);
+    }
+
+    function loadTree(rootId, parentFileId, cursor) {
+      if (!bridge || typeof bridge.unifiedWorkspaceFileTree !== 'function') {
+        treeErrors.set(treeKey(rootId, parentFileId), tr('文件目录服务尚不可用。', 'The file tree service is not available yet.'));
+        renderSidebar();
+        return Promise.resolve();
+      }
+      var currentScope = getCurrentScope();
+      if (!currentScope) return Promise.resolve();
+      var key = treeKey(rootId, parentFileId);
+      var ticket = ++treeEpoch;
+      treeRequests.set(key, ticket);
+      treeLoading.add(key); treeErrors.delete(key);
+      var request = { spaceId: currentScope.spaceId, rootId: String(rootId), scopeRevision: currentScope.scopeRevision, limit: 100 };
+      if (parentFileId) request.parentFileId = parentFileId;
+      if (cursor) request.cursor = cursor;
+      return Promise.resolve(bridge.unifiedWorkspaceFileTree(request)).then(function (result) {
+        if (treeRequests.get(key) !== ticket || !sameScope(currentScope, getCurrentScope()) || String(result && result.spaceId) !== currentScope.spaceId || String(result && result.scopeRevision) !== String(currentScope.scopeRevision)) return;
+        if (!result || result.ok !== true) throw Object.assign(new Error(messageForError(result, tr('无法读取此目录。', 'Unable to read this folder.'))), { code: result && result.code });
+        var previous = cursor && treeCache.get(key) ? treeCache.get(key) : null;
+        var merged = Object.assign({}, previous || {}, result);
+        if (previous && Array.isArray(previous.items) && Array.isArray(result.items)) merged.items = previous.items.concat(result.items);
+        treeCache.set(key, merged);
+        if (result.coverage) indexCoverage.set(String(rootId), result.coverage);
+        if (result.cursor) treeCursors.set(key, result.cursor); else treeCursors.delete(key);
+      }).catch(function (error) {
+        if (treeRequests.get(key) === ticket && sameScope(currentScope, getCurrentScope())) treeErrors.set(key, messageForError(error, tr('无法读取此目录。', 'Unable to read this folder.')));
+      }).finally(function () {
+        if (treeRequests.get(key) === ticket) {
+          treeRequests.delete(key);
+          treeLoading.delete(key);
+          if (sameScope(currentScope, getCurrentScope())) renderSidebar();
+        }
+      });
+    }
+
+    function toggleRoot(rootId) {
+      var expanded = localExpanded.roots[rootId] === true;
+      localExpanded.roots[rootId] = !expanded;
+      if (!expanded) {
+        selectedRootId = rootId;
+        if (!treeCache.has(treeKey(rootId, null))) loadTree(rootId, null);
+        savePreferences({ selectedRootId: rootId, expanded: { roots: Object.assign({}, localExpanded.roots) } });
+      } else {
+        savePreferences({ expanded: { roots: Object.assign({}, localExpanded.roots) } });
+      }
+      renderSidebar();
+    }
+
+    function selectRoot(rootId) {
+      selectedRootId = String(rootId);
+      cancelSearch(); searchQueryId = '';
+      queryText = '';
+      searchResults = []; searchCursor = null; searchCoverage = null; searchError = ''; searchComplete = false;
+      savePreferences({ selectedRootId: selectedRootId, queries: { text: '', kind: searchKind, caseSensitive: caseSensitive, range: searchRange } });
+      if (localExpanded.roots[selectedRootId] !== true) toggleRoot(selectedRootId);
+      else renderSidebar();
+    }
+
+    function bindRoot() {
+      if (!bridge || typeof bridge.unifiedWorkspaceBindRoot !== 'function') {
+        setNavStatus(tr('目录绑定服务尚不可用。', 'Folder binding is not available yet.'), 'error');
+        return;
+      }
+      var currentScope = getCurrentScope();
+      if (!currentScope) return;
+      var request = { spaceId: currentScope.spaceId, scopeRevision: currentScope.scopeRevision };
+      var projectId = selectedProjectId();
+      if (projectId) request.projectId = projectId;
+      setNavStatus(tr('正在选择目录…', 'Choose a folder…'), 'muted');
+      Promise.resolve(bridge.unifiedWorkspaceBindRoot(request)).then(function (result) {
+        if (!sameScope(currentScope, getCurrentScope())) return;
+        if (result && result.canceled === true && result.ok === true && String(result.spaceId) === currentScope.spaceId && String(result.scopeRevision) === String(currentScope.scopeRevision)) { setNavStatus('', ''); return; }
+        if (!validResponse(result, currentScope)) throw new Error(messageForError(result, tr('目录绑定回执范围不匹配。', 'Folder binding receipt scope did not match.')));
+        if (!result || result.ok !== true) {
+          if (result && result.canceled) { setNavStatus('', ''); return; }
+          throw new Error(messageForError(result, tr('无法绑定此目录。', 'Unable to bind this folder.')));
+        }
+        if (result.entity && result.entity.id) {
+          indexCoverage.delete(String(result.entity.id));
+          indexErrors.delete(String(result.entity.id));
+        }
+        setNavStatus('', '');
+        return refresh();
+      }).catch(function (error) { setNavStatus(messageForError(error), 'error'); });
+    }
+
+    function saveQueryPreferences() {
+      clearTimeout(queryPreferenceTimer);
+      queryPreferenceTimer = 0;
+      savePreferences({ queries: { text: queryText, kind: searchKind, caseSensitive: caseSensitive, range: searchRange } }, { render: false });
+    }
+
+    function scheduleQueryPreferences() {
+      clearTimeout(queryPreferenceTimer);
+      queryPreferenceTimer = setTimeout(saveQueryPreferences, 300);
+    }
+
+    function savePreferences(patch, options) {
+      options = options || {};
+      var currentScope = getCurrentScope();
+      if (!currentScope || !bridge || typeof bridge.unifiedWorkspaceCommand !== 'function') return Promise.resolve(false);
+      var merged = mergePreferences(patch);
+      if (snapshot) snapshot.preferences = merged;
+      if (options.render !== false) renderSidebar();
+      var request = Object.assign({
+        spaceId: currentScope.spaceId,
+        scopeRevision: currentScope.scopeRevision,
+        operationId: makeOperationId(),
+        action: 'savePreferences',
+        patch: patch || {}
+      });
+      return Promise.resolve(bridge.unifiedWorkspaceCommand(request)).then(function (result) {
+        if (!sameScope(currentScope, getCurrentScope())) return false;
+        if (!validResponse(result, currentScope)) throw new Error(messageForError(result, tr('偏好未能保存。', 'Preferences could not be saved.')));
+        if (result.revision !== undefined && snapshot) snapshot.revision = result.revision;
+        return true;
+      }).catch(function (error) {
+        if (sameScope(currentScope, getCurrentScope())) setNavStatus(messageForError(error, tr('偏好未能保存。', 'Preferences could not be saved.')), 'error');
+        return false;
+      });
+    }
+
+    function setView(nextView) {
+      if (VIEWS.indexOf(nextView) < 0 || view === nextView) return;
+      // This is intentionally a sidebar-only projection change.
+      view = nextView;
+      navStatus = '';
+      renderSidebar();
+      restoreLegacyComposerSelectionSoon();
+      savePreferences({ navigationView: nextView });
+    }
+
+    function captureLegacyComposerSelection() {
+      var input = document.querySelector('#chat-input');
+      if (!input || typeof input.selectionStart !== 'number') return;
+      legacyComposerSelection = {
+        value: String(input.value || ''),
+        start: input.selectionStart,
+        end: input.selectionEnd,
+        direction: input.selectionDirection || 'none',
+        scrollTop: Number(input.scrollTop) || 0
+      };
+    }
+
+    function restoreLegacyComposerSelection() {
+      var input = document.querySelector('#chat-input');
+      var saved = legacyComposerSelection;
+      if (!input || !saved || String(input.value || '') !== saved.value) return;
+      try { input.setSelectionRange(saved.start, saved.end, saved.direction); } catch (error) {}
+      input.scrollTop = saved.scrollTop;
+    }
+
+    function restoreLegacyComposerSelectionSoon() {
+      root.requestAnimationFrame(function () {
+        root.requestAnimationFrame(restoreLegacyComposerSelection);
+      });
+    }
+
+    function runSearch(reset, options) {
+      options = options || {};
+      if (!bridge || typeof bridge.unifiedWorkspaceSearch !== 'function') {
+        searchError = tr('文件搜索服务尚不可用。', 'File search is not available yet.');
+        renderSidebar();
+        return Promise.resolve();
+      }
+      var query = String(queryText || '').trim();
+      if (!query) { cancelSearch(); searchQueryId = ''; searchResults = []; searchCursor = null; searchCoverage = null; searchComplete = false; searchError = ''; searchNotice = ''; renderSidebar(); return Promise.resolve(); }
+      var rootIds = scopeForSearch();
+      if (!rootIds.length) { searchError = tr('请先选择目录或切换到当前空间范围。', 'Select a folder or search the current space.'); renderSidebar(); return Promise.resolve(); }
+      cancelSearch();
+      var currentScope = getCurrentScope();
+      if (!currentScope) return Promise.resolve();
+      var retainedResults = options.preserveResults ? searchResults.slice() : [];
+      if (reset !== false || !searchQueryId) {
+        if (!options.preserveResults) searchResults = [];
+        searchCursor = null;
+        searchQueryId = makeOperationId();
+      }
+      var queryId = searchQueryId;
+      var epoch = ++searchEpoch;
+      activeSearch = { queryId: queryId, scope: currentScope, epoch: epoch };
+      searchError = '';
+      searchNotice = '';
+      searchComplete = false;
+      renderSidebar();
+      var request = {
+        spaceId: currentScope.spaceId, rootIds: rootIds, queryId: queryId,
+        scopeRevision: currentScope.scopeRevision, query: query,
+        kind: searchKind, caseSensitive: caseSensitive, limit: 50
+      };
+      return Promise.resolve(bridge.unifiedWorkspaceSearch(request)).then(function (result) {
+        if (!activeSearch || activeSearch.queryId !== queryId || epoch !== searchEpoch || !sameScope(currentScope, getCurrentScope())) return;
+        if (!result || result.ok !== true || String(result.queryId) !== queryId || String(result.scopeRevision) !== String(currentScope.scopeRevision)) {
+          throw new Error(messageForError(result, tr('搜索结果无法确认，已丢弃。', 'Search results could not be confirmed and were discarded.')));
+        }
+        var nextResults = retainedResults.concat(Array.isArray(result.items) ? result.items : []);
+        var seenResults = new Set();
+        searchResults = nextResults.filter(function (item) {
+          var ref = item && (item.fileRef || item.ref) || {};
+          var key = [ref.rootId || item.rootId || '', ref.fileId || item.fileId || '', item.line == null ? '' : item.line,
+            item.start == null ? '' : item.start, item.end == null ? '' : item.end, item.snippet || ''].join('\u0000');
+          if (seenResults.has(key)) return false;
+          seenResults.add(key);
+          return true;
+        });
+        searchCursor = result.cursor || null;
+        searchCoverage = result.coverage || null;
+        searchComplete = result.complete === true;
+      }).catch(function (error) {
+        if (activeSearch && activeSearch.queryId === queryId && sameScope(currentScope, getCurrentScope())) searchError = messageForError(error, tr('搜索失败。', 'Search failed.'));
+      }).finally(function () {
+        if (activeSearch && activeSearch.epoch === epoch) activeSearch = null;
+        if (sameScope(currentScope, getCurrentScope())) renderSidebar();
+      });
+    }
+
+    function loadMoreSearch() {
+      if (!searchCursor || activeSearch || !searchQueryId || !bridge || typeof bridge.unifiedWorkspaceSearch !== 'function') return;
+      var cursor = searchCursor;
+      var query = String(queryText || '').trim();
+      var rootIds = scopeForSearch();
+      var currentScope = getCurrentScope();
+      if (!currentScope || !query || !rootIds.length) return;
+      var previous = searchResults.slice();
+      var queryId = searchQueryId;
+      var epoch = ++searchEpoch;
+      activeSearch = { queryId: queryId, scope: currentScope, epoch: epoch };
+      var request = { spaceId: currentScope.spaceId, rootIds: rootIds, queryId: queryId, scopeRevision: currentScope.scopeRevision, query: query, kind: searchKind, caseSensitive: caseSensitive, cursor: cursor, limit: 50 };
+      renderSidebar();
+      Promise.resolve(bridge.unifiedWorkspaceSearch(request)).then(function (result) {
+        if (!activeSearch || activeSearch.queryId !== queryId || epoch !== searchEpoch || !sameScope(currentScope, getCurrentScope())) return;
+        if (!result || result.ok !== true || String(result.queryId) !== queryId || String(result.scopeRevision) !== String(currentScope.scopeRevision)) throw new Error(messageForError(result));
+        searchResults = previous.concat(Array.isArray(result.items) ? result.items : []);
+        searchCursor = result.cursor || null;
+        searchCoverage = result.coverage || searchCoverage;
+        searchComplete = result.complete === true;
+      }).catch(function (error) { if (sameScope(currentScope, getCurrentScope())) searchError = messageForError(error); }).finally(function () {
+        if (activeSearch && activeSearch.epoch === epoch) activeSearch = null;
+        if (sameScope(currentScope, getCurrentScope())) renderSidebar();
+      });
+    }
+
+    function cancelSearch(invalidate) {
+      var active = activeSearch;
+      activeSearch = null;
+      searchEpoch += 1;
+      if (invalidate === false || !active || !bridge || typeof bridge.unifiedWorkspaceCancelSearch !== 'function') return;
+      try { Promise.resolve(bridge.unifiedWorkspaceCancelSearch({ queryId: active.queryId })).catch(function () {}); } catch (error) {}
+    }
+
+    function openFileItem(item) {
+      var fileRef = item && (item.fileRef || item.ref);
+      var rootId = item && (item.rootId || fileRef && fileRef.rootId);
+      var fileId = item && (item.fileId || fileRef && fileRef.fileId || fileRef && fileRef.id);
+      if (!rootId || !fileId) {
+        setNavStatus(tr('此结果缺少稳定文件身份，无法打开。', 'This result has no stable file identity and cannot be opened.'), 'error');
+        return;
+      }
+      openEntity({ type: 'FileRef', id: String(fileId), rootId: String(rootId), revision: fileRef && fileRef.revision, line: item.line, relativePath: item.relativePath, hostId: item.hostId });
+    }
+
+    function currentPage() { return currentPageKey ? pageCache.get(currentPageKey) || null : null; }
+
+    function openEntity(inputRef) {
+      var ref = normalizeRef(inputRef);
+      if (!ref) return;
+      if (ref.type === 'Bot') {
+        var legacyBot = (snapshot && snapshot.bots || []).find(function (item) { return String(item.id) === ref.id || String(item.botId) === ref.id; });
+        if (legacyBot) openLegacyBot(legacyBot);
+        return;
+      }
+      if (currentPageKey && currentPageKey !== refKey(ref)) backStack.push(currentPageKey);
+      currentPageKey = refKey(ref);
+      legacyHop = false;
+      contentRoot.hidden = false;
+      contentMount.hidden = false;
+      showLegacyContent(false);
+      var page = getPage(ref, inputRef);
+      showPage(page);
+      if (ref.type === 'FileRef') loadFilePage(page);
+      else loadDetail(page);
+    }
+
+    function getPage(ref, metadata) {
+      var key = refKey(ref);
+      if (!pageCache.has(key)) {
+        var article = el('article', 'ouw-page');
+        article.dataset.ouwPage = key;
+        article.hidden = true;
+        var body = el('div', 'ouw-page-body');
+        article.appendChild(body);
+        pageHost.appendChild(article);
+        var pageRef = Object.assign({}, ref);
+        if (ref.type === 'FileRef' && metadata) ['rootId', 'revision', 'line', 'relativePath', 'hostId', 'sourceRevision', 'sourceRange', 'historicalText', 'historicalTruncated'].forEach(function (fieldName) {
+          if (metadata[fieldName] !== undefined) pageRef[fieldName] = metadata[fieldName];
+        });
+        pageCache.set(key, { key: key, ref: pageRef, node: article, body: body, detail: null, loading: false, error: '', file: null, epoch: 0 });
+      } else if (ref.type === 'FileRef' && metadata) {
+        var existing = pageCache.get(key);
+        ['rootId', 'revision', 'line', 'relativePath', 'hostId', 'sourceRevision', 'sourceRange', 'historicalText', 'historicalTruncated'].forEach(function (fieldName) {
+          if (metadata[fieldName] !== undefined) existing.ref[fieldName] = metadata[fieldName];
+        });
+      }
+      return pageCache.get(key);
+    }
+
+    function loadFilePage(page) {
+      if (!page || page.ref.type !== 'FileRef') return Promise.resolve();
+      if (page.ref.rootId && page.ref.revision !== undefined && page.ref.revision !== null) return loadFilePreview(page, page.ref);
+      return loadFileReference(page);
+    }
+
+    function loadFileReference(page) {
+      if (!bridge || typeof bridge.unifiedWorkspaceDetail !== 'function') {
+        page.error = tr('文件身份详情服务尚不可用。', 'File identity details are not available yet.'); renderPage(page); return Promise.resolve();
+      }
+      var currentScope = getCurrentScope();
+      if (!currentScope) return Promise.resolve();
+      var ticket = ++detailEpoch;
+      page.epoch = ticket; page.loading = true; page.error = '';
+      renderPage(page);
+      return Promise.resolve(bridge.unifiedWorkspaceDetail({ spaceId: currentScope.spaceId, scopeRevision: currentScope.scopeRevision, ref: page.ref })).then(function (result) {
+        if (page.epoch !== ticket || !sameScope(currentScope, getCurrentScope())) return;
+        if (!validResponse(result, currentScope)) throw new Error(messageForError(result, tr('文件身份详情已过期，未显示。', 'File identity details are stale and were not shown.')));
+        page.detail = result;
+        var location = result.fileLocation || null;
+        if ((!location || location.identityVerified !== true) && result.entity && result.entity.rootId && bridge && typeof bridge.unifiedWorkspaceResolveFile === 'function') {
+          var resolveRequest = { spaceId: currentScope.spaceId, rootId: String(result.entity.rootId), fileId: String(page.ref.id), scopeRevision: currentScope.scopeRevision };
+          return Promise.resolve(bridge.unifiedWorkspaceResolveFile(resolveRequest)).then(function (resolved) {
+            if (page.epoch !== ticket || !sameScope(currentScope, getCurrentScope())) return;
+            if (!validResponse(resolved, currentScope)) throw new Error(messageForError(resolved, tr('文件身份验证失败。', 'File identity verification failed.')));
+            if (resolved.identityVerified !== true) throw new Error(tr('文件身份尚未验证。', 'File identity has not been verified.'));
+            location = resolved;
+            page.fileLocation = location;
+          });
+        }
+        if (location && location.identityVerified === true) page.fileLocation = location;
+      }).then(function () {
+        if (page.epoch !== ticket || !sameScope(currentScope, getCurrentScope())) return;
+        var location = page.fileLocation;
+        if (!location || location.identityVerified !== true || !location.rootId || !location.fileId || location.revision === undefined || location.revision === null) {
+          page.file = { rootId: page.ref.rootId || resultRootId(page.detail), fileId: page.ref.id, identityVerified: false,
+            historicalText: page.ref.historicalText, historicalTruncated: page.ref.historicalTruncated, sourceRevision: page.ref.sourceRevision, sourceRange: page.ref.sourceRange };
+          page.loading = false;
+          renderPage(page);
+          return;
+        }
+        if (String(location.fileId) !== String(page.ref.id) || page.ref.rootId && String(location.rootId) !== String(page.ref.rootId)) {
+          throw new Error(tr('文件身份与历史引用不匹配，未显示文件内容。', 'The file identity did not match this reference; no file content was shown.'));
+        }
+        var historicalRevision = location.sourceRevision !== undefined ? location.sourceRevision : page.ref.sourceRevision;
+        if (historicalRevision !== undefined && historicalRevision !== null && String(historicalRevision) !== String(location.revision)) {
+          page.file = Object.assign({}, location, { identityVerified: true, historicalChanged: true,
+            historicalText: page.ref.historicalText, historicalTruncated: page.ref.historicalTruncated, sourceRevision: historicalRevision, sourceRange: page.ref.sourceRange });
+          page.loading = false;
+          renderPage(page);
+          return;
+        }
+        page.ref.rootId = String(location.rootId);
+        page.ref.revision = location.revision;
+        page.ref.relativePath = location.relativePath || page.ref.relativePath;
+        page.file = Object.assign({}, location, { identityVerified: true, line: page.ref.line });
+        loadFilePreview(page, page.file);
+      }).catch(function (error) {
+        if (page.epoch === ticket && sameScope(currentScope, getCurrentScope())) { page.loading = false; page.error = messageForError(error, tr('无法验证此文件身份。', 'Unable to verify this file identity.')); renderPage(page); }
+      });
+    }
+
+    function resultRootId(detail) {
+      return detail && detail.entity && detail.entity.rootId ? String(detail.entity.rootId) : '';
+    }
+
+    function showPage(page) {
+      pageCache.forEach(function (entry) { entry.node.hidden = entry !== page; });
+      currentPageKey = page.key;
+      var title = pageTitle(page);
+      var titleNode = pageHeader.querySelector('[data-ouw-title]');
+      if (titleNode) titleNode.textContent = title;
+      var backButton = pageHeader.querySelector('[data-ouw-back]');
+      if (backButton) backButton.hidden = backStack.length === 0;
+      syncComposerForPage(page);
+      renderPage(page);
+    }
+
+    function pageTitle(page) {
+      var entity = page && page.detail && page.detail.entity;
+      if (page && page.ref.type === 'FileRef') return page.file && page.file.relativePath || page.ref.relativePath || tr('文件预览', 'File preview');
+      if (page && page.ref.type === 'Run') return tr('执行记录 ', 'Run ') + String(entity && entity.id || page.ref.id);
+      return safeName(entity) || (page && page.ref.type === 'Project' ? tr('项目', 'Project') : page && page.ref.type === 'WorkTask' ? tr('任务', 'Task') : tr('会话', 'Thread'));
+    }
+
+    function showWorkspace(show) {
+      if (contentRoot) contentRoot.hidden = !show;
+      if (contentMount) contentMount.hidden = !show;
+      showLegacyContent(!show);
+    }
+
+    function closeWorkspacePage() {
+      showWorkspace(false);
+      legacyHop = false;
+      setSwitcherState();
+    }
+
+    function rememberLegacyReturn(key) {
+      if (!key) return;
+      legacyReturnPageKey = key;
+      legacyHop = true;
+      setSwitcherState();
+    }
+
+    function returnFromLegacy() {
+      if (!legacyHop || !legacyReturnPageKey) return;
+      var page = pageCache.get(legacyReturnPageKey);
+      if (!page) return;
+      legacyHop = false;
+      contentRoot.hidden = false;
+      contentMount.hidden = false;
+      showLegacyContent(false);
+      showPage(page);
+      setSwitcherState();
+    }
+
+    function goBack() {
+      if (!backStack.length) return closeWorkspacePage();
+      var key = backStack.pop();
+      var page = pageCache.get(key);
+      if (!page) return;
+      showPage(page);
+    }
+
+    function loadDetail(page) {
+      if (!bridge || typeof bridge.unifiedWorkspaceDetail !== 'function') {
+        page.error = tr('工作空间详情服务尚不可用。', 'Workspace details are not available yet.');
+        renderPage(page); return Promise.resolve();
+      }
+      var currentScope = getCurrentScope();
+      if (!currentScope) return Promise.resolve();
+      var ticket = ++detailEpoch;
+      var composerReadRevision = composerInputRevision;
+      page.epoch = ticket; page.loading = true; page.error = '';
+      renderPage(page);
+      return Promise.resolve(bridge.unifiedWorkspaceDetail({ spaceId: currentScope.spaceId, scopeRevision: currentScope.scopeRevision, ref: page.ref })).then(function (result) {
+        if (page.epoch !== ticket || !sameScope(currentScope, getCurrentScope())) return;
+        if (!result || result.ok !== true || String(result.spaceId) !== currentScope.spaceId || String(result.scopeRevision) !== String(currentScope.scopeRevision)) throw new Error(messageForError(result, tr('详情已过期，未显示。', 'Details are stale and were not shown.')));
+        page.detail = result;
+        page.error = '';
+      }).catch(function (error) {
+        if (page.epoch === ticket && sameScope(currentScope, getCurrentScope())) page.error = messageForError(error);
+      }).finally(function () {
+        if (page.epoch !== ticket || !sameScope(currentScope, getCurrentScope())) return;
+        page.loading = false;
+        if (currentPageKey === page.key) {
+          var titleNode = pageHeader.querySelector('[data-ouw-title]'); if (titleNode) titleNode.textContent = pageTitle(page);
+          var backButton = pageHeader.querySelector('[data-ouw-back]'); if (backButton) backButton.hidden = backStack.length === 0;
+          renderPage(page);
+          if (page.ref.type === 'Thread' && composerState.threadId === String(page.ref.id) &&
+              composerInputRevision === composerReadRevision && page.detail && page.detail.draft) {
+            // Drafts do not broadcast workspace changes. Reopening or refreshing
+            // a thread therefore uses its fresh detail response to reconcile the
+            // editor's cached caret and scroll state, unless the user edited it
+            // while that request was in flight.
+            hydrateComposer(page.detail.draft);
+          }
+        }
+      });
+    }
+
+    function loadFilePreview(page, selected) {
+      if (!bridge || typeof bridge.unifiedWorkspacePreview !== 'function') {
+        page.error = tr('文件预览服务尚不可用。', 'File preview is not available yet.'); renderPage(page); return Promise.resolve();
+      }
+      var currentScope = getCurrentScope();
+      if (!currentScope) return Promise.resolve();
+      var rootId = selected.rootId || selected.fileRef && selected.fileRef.rootId || page.ref.rootId;
+      var fileId = selected.fileId || selected.fileRef && selected.fileRef.fileId || page.ref.id;
+      var expectedRevision = selected.revision !== undefined && selected.revision !== null ? selected.revision
+        : selected.fileRef && selected.fileRef.revision !== undefined && selected.fileRef.revision !== null ? selected.fileRef.revision : page.ref.revision;
+      if (!rootId || !fileId || expectedRevision === undefined || expectedRevision === null) {
+        page.file = Object.assign({}, page.file || {}, { rootId: rootId || '', fileId: fileId || page.ref.id, identityVerified: false });
+        page.error = ''; page.loading = false; renderPage(page); return Promise.resolve();
+      }
+      var ticket = ++detailEpoch;
+      page.epoch = ticket; page.loading = true; page.error = '';
+      page.file = Object.assign({}, page.file || {}, { rootId: String(rootId), fileId: String(fileId), revision: expectedRevision,
+        relativePath: selected.relativePath || page.ref.relativePath || '', line: selected.line !== undefined ? selected.line : page.ref.line, identityVerified: true });
+      renderPage(page);
+      var request = { spaceId: currentScope.spaceId, rootId: String(rootId), fileId: String(fileId), expectedRevision: expectedRevision, scopeRevision: currentScope.scopeRevision };
+      if (page.file.line !== undefined && page.file.line !== null) request.line = page.file.line;
+      return Promise.resolve(bridge.unifiedWorkspacePreview(request)).then(function (result) {
+        if (page.epoch !== ticket || !sameScope(currentScope, getCurrentScope())) return;
+        if (!validResponse(result, currentScope)) throw new Error(messageForError(result, tr('预览已过期，未显示。', 'The preview is stale and was not shown.')));
+        var fields = result.file || result.entity || result;
+        page.file = Object.assign({}, page.file, fields, { result: result, identityVerified: true });
+        page.error = '';
+      }).catch(function (error) { if (page.epoch === ticket && sameScope(currentScope, getCurrentScope())) page.error = messageForError(error, tr('无法预览此文件。', 'Unable to preview this file.')); }).finally(function () {
+        if (page.epoch === ticket) { page.loading = false; if (currentPageKey === page.key) { var titleNode = pageHeader.querySelector('[data-ouw-title]'); if (titleNode) titleNode.textContent = pageTitle(page); } renderPage(page); }
+      });
+    }
+
+    function renderPage(page) {
+      if (!page || !page.body) return;
+      page.body.replaceChildren();
+      if (page.loading) { page.body.appendChild(el('div', 'ouw-page-loading', tr('正在读取…', 'Loading…'))); return; }
+      if (page.error) { var error = el('div', 'ouw-page-error', page.error); page.body.appendChild(error); page.body.appendChild(button(tr('重试', 'Retry'), 'ouw-inline-action', function () { if (page.ref.type === 'FileRef') loadFilePage(page); else loadDetail(page); })); return; }
+      if (page.ref.type === 'FileRef') renderFilePage(page);
+      else renderEntityPage(page);
+    }
+
+    function renderEntityPage(page) {
+      var detail = page.detail;
+      if (!detail || !detail.entity) { page.body.appendChild(el('div', 'ouw-page-empty', tr('对象详情尚不可用。', 'Object details are not available.'))); return; }
+      var entity = detail.entity;
+      var meta = el('div', 'ouw-entity-meta');
+      meta.appendChild(el('span', 'ouw-entity-type', formatEntityType(entity.type || page.ref.type)));
+      if (entity.status) meta.appendChild(el('span', 'ouw-status-pill', formatStatus(entity.status)));
+      if (entity.revision !== undefined) meta.appendChild(el('span', 'ouw-entity-revision', tr('修订 ', 'Revision ') + entity.revision));
+      if (entity.archivedAt) meta.appendChild(el('span', 'ouw-status-pill', tr('已归档', 'Archived')));
+      page.body.appendChild(meta);
+      if (entity.goal || entity.description) page.body.appendChild(el('p', 'ouw-entity-description', entity.goal || entity.description));
+      if (entity.type === 'Project' || page.ref.type === 'Project') renderProjectBody(page, detail);
+      if (entity.type === 'WorkTask' || page.ref.type === 'WorkTask') renderTaskBody(page, detail);
+      if (entity.type === 'Thread' || page.ref.type === 'Thread') renderThreadBody(page, detail);
+      if (entity.type === 'BotInstanceRef' || page.ref.type === 'BotInstanceRef') renderBotBody(page, detail);
+      if (entity.type === 'RootBinding' || page.ref.type === 'RootBinding') renderRootBody(page, detail);
+      if (entity.type === 'Run' || page.ref.type === 'Run') {
+        renderRunBody(page, detail);
+        renderRelations(page, detail);
+        renderActivity(page, detail);
+        renderContextSnapshots(page, detail);
+        return;
+      }
+      renderRelations(page, detail);
+      renderActivity(page, detail);
+      renderRuns(page, detail);
+      renderContextSnapshots(page, detail);
+    }
+
+    function renderProjectBody(page, detail) {
+      var project = detail.entity;
+      var tasks = (Array.isArray(snapshot.tasks) ? snapshot.tasks : []).filter(function (task) { return String(task.primaryProjectId || '') === String(project.id); });
+      var linkedThreads = (detail.threads || []).concat((snapshot.threads || []).filter(function (thread) { return tasks.some(function (task) { return String(task.id) === String(thread.primaryTaskId); }); }));
+      linkedThreads = uniqueBy(linkedThreads, function (item) { return String(item.id); });
+      var section = sectionBlock(tr('任务与会话', 'Tasks and threads'));
+      if (!tasks.length && !linkedThreads.length) section.appendChild(el('div', 'ouw-subtle-empty', tr('此项目还没有任务或会话。', 'This project has no tasks or threads yet.')));
+      tasks.forEach(function (task) { section.appendChild(button(safeName(task) + (task.status ? ' · ' + formatStatus(task.status) : ''), 'ouw-related-row', function () { openEntity({ type: 'WorkTask', id: task.id }); })); });
+      linkedThreads.forEach(function (thread) { section.appendChild(button(safeName(thread), 'ouw-related-row ouw-related-thread', function () { openEntity({ type: 'Thread', id: thread.id }); })); });
+      section.appendChild(button(tr('新建任务', 'Create task'), 'ouw-inline-action', function () { openCreateTaskForm(String(project.id)); }));
+      section.appendChild(button(tr('新建会话', 'Create thread'), 'ouw-inline-action', function () { openCreateThreadForm(String(project.id)); }));
+      section.appendChild(button(tr('绑定目录', 'Bind folder'), 'ouw-inline-action', function () { bindRootForProject(String(project.id)); }));
+      section.appendChild(button(tr('编辑项目', 'Edit project'), 'ouw-inline-action', function () { openEditProjectForm(project); }));
+      page.body.appendChild(section);
+      var evidenceSection = sectionBlock(tr('工程参与与执行留痕', 'Project members and execution evidence'));
+      renderProjectEvidenceStrip(evidenceSection, detail, false);
+      page.body.appendChild(evidenceSection);
+      renderProjectAssociations(page, detail);
+    }
+
+    function renderProjectAssociations(page, detail) {
+      var project = detail.entity;
+      var botsSection = sectionBlock(tr('BOT 关联', 'BOT associations'));
+      renderRelationPicker(botsSection, page, {
+        label: tr('关联负责人 BOT', 'Add owning BOT'), predicate: 'bot_owns_project',
+        options: snapshot.bots || [], subject: function (item) { return { type: 'BotInstanceRef', id: String(item.id) }; },
+        object: function () { return { type: 'Project', id: String(project.id) }; },
+        optionLabel: safeName, excludePredicates: ['bot_owns_project']
+      });
+      renderRelationPicker(botsSection, page, {
+        label: tr('关联参与 BOT', 'Add participating BOT'), predicate: 'bot_participates_project',
+        options: snapshot.bots || [], subject: function (item) { return { type: 'BotInstanceRef', id: String(item.id) }; },
+        object: function () { return { type: 'Project', id: String(project.id) }; },
+        optionLabel: safeName, excludePredicates: ['bot_participates_project']
+      });
+      page.body.appendChild(botsSection);
+
+      var rootsSection = sectionBlock(tr('项目目录', 'Project folders'));
+      renderRelationPicker(rootsSection, page, {
+        label: tr('关联已授权目录', 'Add bound folder'), predicate: 'project_binds_root',
+        options: snapshot.roots || [], subject: function () { return { type: 'Project', id: String(project.id) }; },
+        object: function (item) { return { type: 'RootBinding', id: String(item.id) }; },
+        optionLabel: function (item) { return safeName(item) + (item.canonicalPath || item.path ? ' · ' + (item.canonicalPath || item.path) : ''); },
+        excludePredicates: ['project_binds_root']
+      });
+      rootsSection.appendChild(button(tr('绑定新目录…', 'Bind a new folder…'), 'ouw-inline-action', function () { bindRootForProject(String(project.id)); }));
+      page.body.appendChild(rootsSection);
+    }
+
+    function renderBotBody(page, detail) {
+      var bot = detail.entity;
+      var botRef = { type: 'BotInstanceRef', id: String(bot.id || page.ref.id) };
+      var projects = sectionBlock(tr('项目', 'Projects'));
+      renderRelationPicker(projects, page, {
+        label: tr('关联负责项目', 'Add owning project'), predicate: 'bot_owns_project',
+        options: snapshot.projects || [], subject: function () { return botRef; },
+        object: function (item) { return { type: 'Project', id: String(item.id) }; }, optionLabel: safeName,
+        excludePredicates: ['bot_owns_project']
+      });
+      renderRelationPicker(projects, page, {
+        label: tr('关联参与项目', 'Add participating project'), predicate: 'bot_participates_project',
+        options: snapshot.projects || [], subject: function () { return botRef; },
+        object: function (item) { return { type: 'Project', id: String(item.id) }; }, optionLabel: safeName,
+        excludePredicates: ['bot_participates_project']
+      });
+      page.body.appendChild(projects);
+
+      var roots = sectionBlock(tr('负责目录', 'Responsible folders'));
+      renderRelationPicker(roots, page, {
+        label: tr('设为负责 BOT 的目录', 'Assign responsible folder'), predicate: 'bot_owns_root',
+        options: snapshot.roots || [], subject: function () { return botRef; },
+        object: function (item) { return { type: 'RootBinding', id: String(item.id) }; },
+        optionLabel: function (item) { return safeName(item) + (item.canonicalPath || item.path ? ' · ' + (item.canonicalPath || item.path) : ''); },
+        excludePredicates: ['bot_owns_root']
+      });
+      page.body.appendChild(roots);
+    }
+
+    function renderRootBody(page, detail) {
+      var rootEntity = detail.entity;
+      var pathText = rootEntity.canonicalPath || rootEntity.path || '';
+      if (pathText) page.body.appendChild(el('p', 'ouw-entity-description ouw-root-path', pathText));
+      var meta = el('div', 'ouw-file-meta');
+      [rootEntity.hostId, rootEntity.worktree, formatStatus(rootEntity.status), rootEntity.locatorRevision ? tr('定位修订 ', 'Locator revision ') + rootEntity.locatorRevision : ''].filter(Boolean).forEach(function (item) { meta.appendChild(el('span', '', item)); });
+      if (meta.childNodes.length) page.body.appendChild(meta);
+      var rootActions = el('div', 'ouw-task-actions');
+      if (bridge && typeof bridge.unifiedWorkspaceRelocateRoot === 'function' && !rootEntity.revokedAt && !rootEntity.deletedAt) {
+        rootActions.appendChild(button(tr('重新定位原目录…', 'Relocate original folder…'), 'ouw-inline-action', function (event) {
+          relocateRoot(page, rootEntity, event.currentTarget);
+        }));
+      }
+      if (rootActions.childNodes.length) page.body.appendChild(rootActions);
+
+      var projectSection = sectionBlock(tr('绑定项目', 'Bound projects'));
+      renderRelationPicker(projectSection, page, {
+        label: tr('关联到项目', 'Bind to project'), predicate: 'project_binds_root',
+        options: snapshot.projects || [], subject: function (item) { return { type: 'Project', id: String(item.id) }; },
+        object: function () { return { type: 'RootBinding', id: String(rootEntity.id || page.ref.id) }; }, optionLabel: safeName,
+        excludePredicates: ['project_binds_root']
+      });
+      page.body.appendChild(projectSection);
+
+      var botSection = sectionBlock(tr('负责 BOT', 'Responsible BOTs'));
+      renderRelationPicker(botSection, page, {
+        label: tr('添加负责 BOT', 'Add responsible BOT'), predicate: 'bot_owns_root',
+        options: snapshot.bots || [], subject: function (item) { return { type: 'BotInstanceRef', id: String(item.id) }; },
+        object: function () { return { type: 'RootBinding', id: String(rootEntity.id || page.ref.id) }; }, optionLabel: safeName,
+        excludePredicates: ['bot_owns_root']
+      });
+      page.body.appendChild(botSection);
+    }
+
+    function renderRunBody(page, detail) {
+      var run = detail.entity;
+      var evidence = run.modelEvidence && typeof run.modelEvidence === 'object' ? run.modelEvidence : {};
+      var modelSection = sectionBlock(tr('模型与执行器证据', 'Model and executor evidence'));
+      var modelRows = el('div', 'ouw-run-evidence');
+      appendRunField(modelRows, tr('请求模型', 'Requested model'), evidence.requested || tr('未记录', 'Not recorded'));
+      appendRunField(modelRows, tr('解析模型', 'Resolved model'), evidence.resolved || tr('未记录', 'Not recorded'));
+      appendRunField(modelRows, tr('执行器报告', 'Executor-reported model'), evidence.reported || tr('执行器未报告', 'Executor did not report'));
+      appendRunField(modelRows, tr('提供方', 'Provider'), evidence.providerId || tr('未记录', 'Not recorded'));
+      appendRunField(modelRows, tr('证据类型', 'Evidence'), evidence.evidence && (evidence.evidence.kind || evidence.evidence.reason) || tr('未记录', 'Not recorded'));
+      appendRunField(modelRows, tr('观察时间', 'Observed at'), evidence.observedAt ? new Date(evidence.observedAt).toLocaleString() : tr('未记录', 'Not recorded'));
+      appendRunField(modelRows, tr('适配器', 'Adapter'), run.adapterId || tr('未记录', 'Not recorded'));
+      appendRunField(modelRows, tr('执行主机', 'Execution host'), run.hostId || tr('未记录', 'Not recorded'));
+      modelSection.appendChild(modelRows);
+      if (run.status) modelSection.appendChild(el('div', 'ouw-run-capability', tr('运行状态：', 'Run status: ') + formatStatus(run.status)));
+      var outputBlocked = ['missing', 'corrupt'].indexOf(String(run.outputStatus || '').toLowerCase()) >= 0 ||
+        !!run.outputError || run.returnStatus === 'blocked_missing_output';
+      if (run.outputStatus) modelSection.appendChild(el('div', outputBlocked ? 'ouw-run-return-error' : 'ouw-run-capability', tr('输出正文状态：', 'Output body status: ') + formatStatus(run.outputStatus)));
+      if (outputBlocked) {
+        modelSection.appendChild(el('div', 'ouw-run-return-error', tr('已有完成记录，但输出正文缺失或损坏。请先恢复归档并核对原始记录；不会重跑模型。', 'Execution is recorded as complete, but its output body is missing or corrupt. Restore and inspect the archive first; the model will not be rerun.')));
+      }
+      if (run.outputError) modelSection.appendChild(el('div', 'ouw-run-return-error', String(run.outputError.message || run.outputError.code || run.outputError)));
+      var nativeSession = run.nativeSessionId
+        ? tr('原生会话 ID：', 'Native session ID: ') + String(run.nativeSessionId)
+        : tr('原生会话 ID 未记录。', 'Native session ID was not recorded.');
+      modelSection.appendChild(el('div', 'ouw-run-capability', nativeSession));
+      var canResume = run.capabilities && run.capabilities.resume && run.capabilities.resume.available === true;
+      var resumeEvidence = run.capabilities && run.capabilities.resume && run.capabilities.resume.observed && run.capabilities.resume.observed.evidence;
+      modelSection.appendChild(el('div', 'ouw-run-capability', canResume
+        ? tr('执行器报告支持恢复，但此界面没有恢复操作。', 'The executor reports resume support, but this interface has no resume action.')
+        : tr('无法恢复：执行器未提供可用的恢复能力。', 'Resume unavailable: the executor did not provide a usable resume capability.') + (resumeEvidence ? ' ' + String(resumeEvidence) : '')));
+      page.body.appendChild(modelSection);
+
+      var links = sectionBlock(tr('相关对象', 'Related objects'));
+      var runLinks = el('div', 'ouw-run-links');
+      appendRunLink(runLinks, tr('会话', 'Thread'), run.threadId && { type: 'Thread', id: run.threadId });
+      appendRunLink(runLinks, tr('任务', 'Task'), normalizeRef(run.taskRef));
+      appendRunLink(runLinks, tr('BOT', 'BOT'), normalizeRef(run.executorBotRef));
+      appendRunLink(runLinks, tr('配置目录', 'Configured folder'), run.rootId && { type: 'RootBinding', id: run.rootId });
+      if (runLinks.childNodes.length) links.appendChild(runLinks);
+      else links.appendChild(el('div', 'ouw-subtle-empty', tr('未记录相关对象。', 'Related objects were not recorded.')));
+      page.body.appendChild(links);
+
+      var fileSection = sectionBlock(tr('文件访问证据', 'File access evidence'));
+      var actualFileRelations = (detail.relations || []).filter(function (relation) {
+        return !relation.endedAt && (relation.predicate === 'run_reads_file' || relation.predicate === 'run_modifies_file');
+      });
+      if (!actualFileRelations.length) {
+        fileSection.appendChild(el('div', 'ouw-run-capability', tr('配置目录不等于实际读取或修改记录；当前没有实际文件访问回执，读写情况未知。', 'A configured folder does not prove a file was read or modified. No actual file-access receipt is recorded, so reads and writes are unknown.')));
+      } else {
+        actualFileRelations.forEach(function (relation) {
+          var target = relation.objectRef;
+          var actionLabel = relation.predicate === 'run_reads_file' ? tr('实际读取', 'Actually read') : tr('实际修改', 'Actually modified');
+          if (target && target.type && target.id) fileSection.appendChild(button(actionLabel + ' · ' + (relation.objectLabel || target.id), 'ouw-related-row', function () { openEntity(target); }));
+        });
+      }
+      page.body.appendChild(fileSection);
+
+      if (run.returnStatus) {
+        var returnSection = sectionBlock(tr('结果回传', 'Result return'));
+        returnSection.appendChild(el('span', 'ouw-status-pill', formatStatus(run.returnStatus)));
+        if (run.returnError) {
+          var errorText = [run.returnError.code, run.returnError.message].filter(Boolean).join(' · ');
+          if (errorText) returnSection.appendChild(el('div', 'ouw-run-return-error', errorText));
+        }
+        if (run.returnStatus === 'needs_repair') {
+          var repairButton = button(tr('修复结果回传', 'Repair result return'), 'ouw-primary-action', function (event) {
+            runCommand('repairReturn', { runId: String(run.id) }, function () { loadDetail(page); }, null, event.currentTarget);
+          });
+          repairButton.disabled = outputBlocked;
+          if (outputBlocked) repairButton.title = tr('输出正文缺失或损坏；先恢复归档。', 'Output body is missing or corrupt; restore the archive first.');
+          returnSection.appendChild(repairButton);
+          if (outputBlocked) returnSection.appendChild(el('div', 'ouw-run-return-error', tr('结果回传已禁用，直到原输出正文恢复并验证。', 'Result return is disabled until the original output body is restored and verified.')));
+        }
+        page.body.appendChild(returnSection);
+      }
+    }
+
+    function appendRunField(container, label, value) {
+      var fieldNode = el('span', 'ouw-run-field');
+      var labelNode = el('strong', '', label + ': ');
+      fieldNode.appendChild(labelNode);
+      fieldNode.appendChild(document.createTextNode(String(value)));
+      container.appendChild(fieldNode);
+    }
+
+    function appendRunLink(container, label, ref) {
+      ref = normalizeRef(ref);
+      if (!ref) return;
+      var buttonLabel = label + ' · ' + ref.id;
+      var link = button(buttonLabel, 'ouw-inline-action', function () { openEntity(ref); });
+      link.setAttribute('aria-label', tr('打开 ' + label + ' ' + ref.id, 'Open ' + label + ' ' + ref.id));
+      container.appendChild(link);
+    }
+
+    function relocateRoot(page, rootEntity, actionNode) {
+      var rootId = String(rootEntity.id || page.ref.id);
+      var pending = relocateOperations.get(rootId);
+      if (pending && pending.uncertain) {
+        setCommandStatus(tr('上次重新定位回执未知，已先重新读取目录状态；请检查路径和定位修订。', 'The previous relocation receipt is unknown. Folder state was read first; check its path and locator revision.'), 'error');
+        loadDetail(page).then(function () {
+          var current = page.detail && page.detail.entity;
+          if (current && Number(current.locatorRevision || 0) > Number(pending.locatorRevision || 0)) {
+            relocateOperations.delete(rootId);
+            setCommandStatus(tr('已读取到新的目录定位。', 'The refreshed folder location shows a new locator revision.'), 'muted');
+          }
+        });
+        return Promise.resolve(false);
+      }
+      if (!bridge || typeof bridge.unifiedWorkspaceRelocateRoot !== 'function') {
+        setCommandStatus(tr('目录重新定位服务尚不可用。', 'Folder relocation is not available yet.'), 'error');
+        return Promise.resolve(false);
+      }
+      var currentScope = getCurrentScope();
+      if (!currentScope) return Promise.resolve(false);
+      var operation = pending || { operationId: makeOperationId(), locatorRevision: rootEntity.locatorRevision || 0, uncertain: false };
+      relocateOperations.set(rootId, operation);
+      actionNode.disabled = true;
+      setCommandStatus(tr('请选择同一个原目录。', 'Choose the same original folder.'), 'muted');
+      return Promise.resolve(bridge.unifiedWorkspaceRelocateRoot({
+        spaceId: currentScope.spaceId, scopeRevision: currentScope.scopeRevision,
+        rootId: rootId, operationId: operation.operationId
+      })).then(function (result) {
+        if (!sameScope(currentScope, getCurrentScope())) return false;
+        if (result && result.canceled === true) {
+          relocateOperations.delete(rootId);
+          if (actionNode.isConnected) actionNode.disabled = false;
+          setCommandStatus('', '');
+          return false;
+        }
+        if (!validResponse(result, currentScope) || !result.entity || String(result.entity.id) !== rootId) {
+          throw commandError(result, tr('目录没有重新定位。', 'The folder was not relocated.'));
+        }
+        relocateOperations.delete(rootId);
+        setCommandStatus(tr('已验证并重新定位同一个原目录。', 'The original folder identity was verified and relocated.'), 'muted');
+        return refresh().then(function () { if (currentPageKey === page.key) return loadDetail(page); });
+      }).catch(function (error) {
+        if (!sameScope(currentScope, getCurrentScope())) return false;
+        if (isUnknownOutcome(error)) {
+          operation.uncertain = true;
+          setCommandStatus(tr('重新定位回执未知，正在重新读取目录状态；请勿重复提交。', 'The relocation receipt is unknown. Reading folder state; do not submit again.'), 'error');
+          return loadDetail(page).then(function () {
+            var current = page.detail && page.detail.entity;
+            if (current && Number(current.locatorRevision || 0) > Number(operation.locatorRevision || 0)) {
+              relocateOperations.delete(rootId);
+              setCommandStatus(tr('已读取到新的目录定位。', 'The refreshed folder location shows a new locator revision.'), 'muted');
+            }
+            return false;
+          });
+        }
+        relocateOperations.delete(rootId);
+        if (actionNode.isConnected) actionNode.disabled = false;
+        setCommandStatus(messageForError(error, tr('无法重新定位目录。', 'Unable to relocate this folder.')), 'error');
+        return false;
+      });
+    }
+
+    function renderTaskBody(page, detail) {
+      var task = detail.entity;
+      var threads = Array.isArray(detail.threads) ? detail.threads : [];
+      var writableThreads = threads.filter(function (thread) { return thread.messageSourceRef && thread.messageSourceRef.sourceType === 'unified-thread'; });
+      var section = sectionBlock(tr('会话', 'Threads'));
+      if (!threads.length) section.appendChild(el('div', 'ouw-subtle-empty', tr('尚无关联会话。开始任务时会创建并关联一个新会话。', 'No thread is linked yet. Starting this task will create and link a thread.')));
+      threads.forEach(function (thread) { section.appendChild(button(safeName(thread), 'ouw-related-row', function () { openEntity({ type: 'Thread', id: thread.id }); })); });
+      page.body.appendChild(section);
+      var actions = el('div', 'ouw-task-actions');
+      actions.appendChild(button(tr('编辑任务', 'Edit task'), 'ouw-inline-action', function () { openEditTaskForm(task); }));
+      var status = String(task.status || '').toLowerCase();
+      if (['draft', 'ready', 'failed', 'waiting_input'].indexOf(status) >= 0) {
+        actions.appendChild(button(tr('开始任务', 'Start task'), 'ouw-primary-action', function (event) { startTask(task, writableThreads, event.currentTarget); }));
+      }
+      var activeRun = (detail.runs || []).find(function (run) { return ['running', 'waiting_input'].indexOf(String(run.status || '').toLowerCase()) >= 0; });
+      if (activeRun) actions.appendChild(button(tr('停止运行', 'Stop run'), 'ouw-danger-action', function (event) { cancelRun(activeRun, event.currentTarget); }));
+      actions.appendChild(button(tr('委派…', 'Delegate…'), 'ouw-inline-action', function () { openDelegateForm(task); }));
+      page.body.appendChild(actions);
+      attachComposer(page, writableThreads[0] && writableThreads[0].id || '');
+    }
+
+    function renderThreadBody(page, detail) {
+      var thread = detail.entity;
+      var messages = Array.isArray(detail.messages) ? detail.messages : [];
+      var isWritable = !!(thread.messageSourceRef && thread.messageSourceRef.sourceType === 'unified-thread');
+      renderThreadHandoff(page, detail, thread);
+      if (!isWritable) {
+        var note = el('div', 'ouw-source-note', tr('此会话由原生聊天存储提供。', 'This thread is backed by the existing chat store.'));
+        page.body.appendChild(note);
+        var botRef = normalizeRef(thread.botRef);
+        var bot = botRef && (snapshot.bots || []).find(function (item) { return String(item.id) === botRef.id || String(item.botId) === botRef.id; });
+        if (bot) page.body.appendChild(button(tr('打开 ' + safeName(bot) + ' 对话', 'Open ' + safeName(bot) + ' chat'), 'ouw-inline-action', function () { openLegacyFromPage(String(bot.botId || bot.id), page.key); }));
+      } else if (!messages.length) {
+        page.body.appendChild(el('div', 'ouw-subtle-empty', tr('此会话还没有消息。', 'This thread has no messages yet.')));
+      } else {
+        var messageList = el('div', 'ouw-message-list');
+        messages.forEach(function (message) {
+          if (!message || typeof message.text !== 'string') return;
+          var item = el('article', 'ouw-message ' + (message.role === 'user' ? 'is-user' : 'is-agent'));
+          var head = el('div', 'ouw-message-meta');
+          head.appendChild(el('span', 'ouw-message-role', message.role || tr('消息', 'Message')));
+          if (message.ts) head.appendChild(el('time', '', new Date(message.ts).toLocaleString()));
+          item.appendChild(head);
+          item.appendChild(el('pre', 'ouw-message-text', message.text));
+          messageList.appendChild(item);
+        });
+        page.body.appendChild(messageList);
+      }
+      page.body.appendChild(button(tr('继续并传递上下文…', 'Continue with context…'), 'ouw-inline-action', function () { openContinueThreadForm(thread, detail, page); }));
+      if (isWritable) attachComposer(page, String(thread.id));
+      else { switchComposerThread(''); composerHost.hidden = true; }
+    }
+
+    function renderThreadHandoff(page, detail, thread) {
+      var sourceId = String(thread.continuedFromThreadId || '');
+      var refs = Array.isArray(thread.handoffContextRefs) ? thread.handoffContextRefs : [];
+      var threadRefs = refs.filter(function (ref) { return ref && ref.type === 'Thread' && String(ref.id || '') !== sourceId; });
+      if (!sourceId && !threadRefs.length) return;
+      var section = sectionBlock(tr('会话交接', 'Thread handoff'));
+      var knownThreads = (detail.threads || []).concat(snapshot && snapshot.threads || []);
+      function labelFor(threadId) {
+        var source = knownThreads.find(function (item) { return String(item.id) === String(threadId); });
+        return source ? safeName(source) : tr('会话 ', 'Thread ') + String(threadId);
+      }
+      if (sourceId) {
+        var sourceButton = button(tr('继续自 · ', 'Continued from · ') + labelFor(sourceId), 'ouw-related-row ouw-handoff-source', function () {
+          openEntity({ type: 'Thread', id: sourceId });
+        });
+        sourceButton.dataset.ouwHandoffSource = sourceId;
+        section.appendChild(sourceButton);
+      }
+      threadRefs.forEach(function (ref) {
+        var id = String(ref.id || '');
+        if (!id) return;
+        section.appendChild(button(tr('传递上下文 · ', 'Passed context · ') + labelFor(id), 'ouw-related-row ouw-handoff-context', function () {
+          openEntity({ type: 'Thread', id: id });
+        }));
+      });
+      page.body.appendChild(section);
+    }
+
+    function openContinueThreadForm(thread, detail, page) {
+      var bots = Array.isArray(snapshot && snapshot.bots) ? snapshot.bots : [];
+      if (!bots.length) { setCommandStatus(tr('当前空间没有可用的 BOT。', 'No BOT is available in this space.')); return; }
+      var form = createInlineForm(tr('继续会话并传递上下文', 'Continue thread with context'));
+      var botField = field(tr('接收 BOT', 'Receiving BOT'), 'select', '');
+      bots.forEach(function (bot) {
+        var option = el('option', '', safeName(bot));
+        option.value = String(bot.id);
+        botField.input.appendChild(option);
+      });
+      var sourceBot = normalizeRef(thread.botRef);
+      if (sourceBot) {
+        var matchingBot = bots.find(function (bot) { return String(bot.id) === sourceBot.id || String(bot.botId) === sourceBot.id; });
+        if (matchingBot) botField.input.value = String(matchingBot.id);
+      }
+      var title = field(tr('新会话标题（可选）', 'New thread title (optional)'), 'text', safeName(thread));
+      form.append(botField.wrap, title.wrap);
+
+      var contextSection = el('fieldset', 'ouw-context-choice-list');
+      contextSection.appendChild(el('legend', '', tr('传递这些引用', 'Pass these references')));
+      var refs = new Map();
+      function addRef(ref, label, selected) {
+        var normalized = normalizeRef(ref);
+        if (!normalized || (normalized.type !== 'Thread' && normalized.type !== 'FileRef')) return;
+        var key = refKey(normalized);
+        if (!refs.has(key)) refs.set(key, { ref: normalized, label: label, selected: !!selected });
+      }
+      addRef({ type: 'Thread', id: String(thread.id) }, tr('当前会话 · ', 'Current thread · ') + safeName(thread), true);
+      (detail.threads || []).concat(snapshot && snapshot.threads || []).forEach(function (item) {
+        if (!item || String(item.id) === String(thread.id)) return;
+        addRef({ type: 'Thread', id: String(item.id) }, tr('会话 · ', 'Thread · ') + safeName(item), false);
+      });
+      (detail.contextSnapshots || []).forEach(function (snapshotItem) {
+        (snapshotItem.items || []).forEach(function (item) {
+          var source = item && item.sourceRef || {};
+          if (source.sourceType !== 'file' || !source.nativeId || !source.storeId) return;
+          var label = item.relativePath || source.relativePath || source.nativeId;
+          addRef({ type: 'FileRef', id: String(source.nativeId) }, tr('文件 · ', 'File · ') + label, false);
+        });
+      });
+      refs.forEach(function (entry, key) {
+        var label = el('label', 'ouw-context-choice');
+        var checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.value = key;
+        checkbox.checked = entry.selected;
+        label.append(checkbox, el('span', '', entry.label));
+        contextSection.appendChild(label);
+      });
+      if (!refs.size) contextSection.appendChild(el('div', 'ouw-subtle-empty', tr('没有可传递的上下文引用。', 'No context references are available.')));
+      form.appendChild(contextSection);
+      var submit = button(tr('创建继续会话', 'Create continued thread'), 'ouw-primary-action', function (event) {
+        var selectedBot = bots.find(function (bot) { return String(bot.id) === botField.input.value; });
+        if (!selectedBot) { botField.input.focus(); return; }
+        var selectedRefs = [];
+        contextSection.querySelectorAll('input[type="checkbox"]:checked').forEach(function (checkbox) {
+          var entry = refs.get(checkbox.value);
+          if (entry) selectedRefs.push(entry.ref);
+        });
+        runCommand('continueThread', {
+          threadId: String(thread.id),
+          botRef: { type: 'BotInstanceRef', id: String(selectedBot.id) },
+          title: title.input.value.trim() || undefined,
+          contextRefs: selectedRefs
+        }, function (result) {
+          closeForm(form);
+          refresh().then(function () { if (result.entity && result.entity.id) openEntity({ type: 'Thread', id: result.entity.id }); });
+        }, form, event.currentTarget);
+      });
+      form.appendChild(submit);
+      page.body.prepend(form);
+      title.input.focus();
+    }
+
+    function openLegacyFromPage(botId, pageKey) {
+      legacyReturnPageKey = pageKey;
+      legacyHop = true;
+      showWorkspace(false);
+      setSwitcherState();
+      try { openBot(botId); } catch (error) { setCommandStatus(messageForError(error), 'error'); }
+    }
+
+    function renderFilePage(page) {
+      var file = page.file || {};
+      var result = file.result || {};
+      var hasPreviewText = typeof result.text === 'string' || typeof result.content === 'string' || typeof result.body === 'string';
+      if (!hasPreviewText && page.detail && page.detail.entity) {
+        page.body.appendChild(el('div', 'ouw-entity-meta', page.detail.entity.type || 'FileRef'));
+        var reason = file.historicalChanged
+          ? tr('此历史引用对应的文件内容已变化。保留历史上下文证据，未以当前文件内容替代。', 'The file content has changed since this historical reference. Its saved context evidence is retained; current file content is not substituted.')
+          : tr('此引用尚未验证当前文件位置或版本。没有读取当前文件内容。', 'The current location or revision for this reference has not been verified. No current file content was read.');
+        page.body.appendChild(el('div', 'ouw-page-empty', reason));
+        if (file.relativePath || file.rootId) page.body.appendChild(el('div', 'ouw-file-meta', [file.relativePath, file.rootId && ('Root ' + file.rootId)].filter(Boolean).join(' · ')));
+        var historicalText = typeof file.historicalText === 'string' ? file.historicalText : page.ref.historicalText;
+        if (typeof historicalText === 'string' && historicalText.length) {
+          var sourceRevision = file.sourceRevision !== undefined ? file.sourceRevision : page.ref.sourceRevision;
+          if (sourceRevision !== undefined) page.body.appendChild(el('div', 'ouw-file-meta', tr('保存的上下文片段 · 文件版本 ', 'Saved context excerpt · File revision ') + sourceRevision));
+          if (file.historicalTruncated || page.ref.historicalTruncated) page.body.appendChild(el('div', 'ouw-row-meta', tr('历史片段已截断', 'Historical excerpt was truncated')));
+          page.body.appendChild(el('pre', 'ouw-file-content', historicalText));
+        }
+        renderRelations(page, page.detail);
+        renderActivity(page, page.detail);
+        renderRuns(page, page.detail);
+        renderContextSnapshots(page, page.detail);
+        return;
+      }
+      var path = result.relativePath || file.relativePath || page.ref.relativePath || '';
+      var meta = el('div', 'ouw-file-meta');
+      if (path) meta.appendChild(el('span', '', path));
+      if (result.hostId || file.hostId) meta.appendChild(el('span', '', result.hostId || file.hostId));
+      if (result.revision !== undefined || file.revision !== undefined) meta.appendChild(el('span', '', tr('文件版本 ', 'File revision ') + (result.revision !== undefined ? result.revision : file.revision)));
+      if (result.lineStart !== undefined && result.lineEnd !== undefined && result.totalLines !== undefined) {
+        meta.appendChild(el('span', '', tr('行 ' + result.lineStart + '–' + result.lineEnd + ' / ' + result.totalLines, 'Lines ' + result.lineStart + '–' + result.lineEnd + ' / ' + result.totalLines)));
+      }
+      page.body.appendChild(meta);
+      var content = result.content !== undefined ? result.content : result.text !== undefined ? result.text : result.body;
+      if (typeof content !== 'string') {
+        page.body.appendChild(el('div', 'ouw-page-error', tr('预览服务未返回可显示的文本内容。', 'The preview service did not return displayable text content.')));
+      } else {
+        var pre = el('pre', 'ouw-file-content', content);
+        page.body.appendChild(pre);
+        if (file.line) pre.dataset.focusLine = String(Math.max(1, Number(file.line) - Number(result.lineStart || 1) + 1));
+      }
+      var openButton = button(tr('在原应用中打开', 'Open in original app'), 'ouw-inline-action', function () { openFileInApp(page, file); });
+      openButton.disabled = !file.rootId || !file.fileId || file.identityVerified !== true || file.historicalChanged === true;
+      page.body.appendChild(openButton);
+      renderFileDeliverablePicker(page, file);
+    }
+
+    function renderFileDeliverablePicker(page, file) {
+      var section = sectionBlock(tr('任务交付文件', 'Task deliverable file'));
+      section.appendChild(el('div', 'ouw-source-note', tr('这是用户确认的交付文件关联，不代表执行器读取或修改了文件；此操作不会把文件内容发送给 AI。', 'This records a user-confirmed deliverable association; it does not claim the executor read or modified the file, and it does not send file contents to AI.')));
+      var tasks = Array.isArray(snapshot && snapshot.tasks) ? snapshot.tasks : [];
+      var form = createInlineForm(tr('关联到任务', 'Associate with task'));
+      var taskField = field(tr('任务', 'Task'), 'select', '');
+      var prompt = el('option', '', tr('选择任务…', 'Choose a task…'));
+      prompt.value = '';
+      prompt.disabled = true;
+      prompt.selected = true;
+      taskField.input.appendChild(prompt);
+      tasks.forEach(function (task) {
+        var option = el('option', '', safeName(task));
+        option.value = String(task.id);
+        taskField.input.appendChild(option);
+      });
+      var submit = button(tr('确认关联交付文件', 'Confirm deliverable association'), 'ouw-primary-action', function (event) {
+        var task = tasks.find(function (item) { return String(item.id) === taskField.input.value; });
+        if (!task || !file || file.identityVerified !== true || !file.rootId || !file.fileId || file.revision === undefined || file.revision === null) return;
+        runCommand('attachArtifact', { taskId: String(task.id), rootId: String(file.rootId), fileId: String(file.fileId), revision: file.revision }, function () {
+          closeForm(form);
+          openEntity({ type: 'WorkTask', id: String(task.id) });
+        }, form, event.currentTarget);
+      });
+      submit.disabled = !tasks.length || !file || file.identityVerified !== true || file.historicalChanged === true;
+      if (!tasks.length) section.appendChild(el('div', 'ouw-subtle-empty', tr('当前空间没有任务。创建任务后才能关联交付文件。', 'There are no tasks in this space. Create a task before associating a deliverable.')));
+      form.appendChild(taskField.wrap);
+      form.appendChild(submit);
+      section.appendChild(form);
+      page.body.appendChild(section);
+    }
+
+    function openFileInApp(page, file) {
+      if (!bridge || typeof bridge.unifiedWorkspaceOpenFile !== 'function') { setCommandStatus(tr('原应用打开服务尚不可用。', 'Opening the original file is not available yet.'), 'error'); return; }
+      var currentScope = getCurrentScope();
+      if (!currentScope) return;
+      Promise.resolve(bridge.unifiedWorkspaceOpenFile({ spaceId: currentScope.spaceId, rootId: file.rootId, fileId: file.fileId, expectedRevision: file.revision, scopeRevision: currentScope.scopeRevision })).then(function (result) {
+        if (!sameScope(currentScope, getCurrentScope())) return;
+        if (!validResponse(result, currentScope)) throw new Error(messageForError(result, tr('无法在原应用中打开。', 'Unable to open this file in its original app.')));
+        setCommandStatus(tr('已在原应用中打开。', 'Opened in the original app.'), 'muted');
+      }).catch(function (error) { setCommandStatus(messageForError(error), 'error'); });
+    }
+
+    function renderRelations(page, detail) {
+      var relations = Array.isArray(detail.relations) ? detail.relations : [];
+      var section = sectionBlock(tr('关联与来源', 'Relations and sources'));
+      if (!relations.length) {
+        section.appendChild(el('div', 'ouw-subtle-empty', tr('当前没有可显示的关联记录。', 'No relation records are available.')));
+      } else {
+        relations.forEach(function (relation) {
+          var row = el('div', 'ouw-relation-row');
+          var predicate = relationLabels[relation.predicate];
+          row.appendChild(el('span', 'ouw-relation-type', predicate ? tr(predicate[0], predicate[1]) : String(relation.predicate || tr('关联', 'Relation'))));
+          var left = relation.subjectLabel || relation.subjectRef && (relation.subjectRef.name || relation.subjectRef.id) || '';
+          var right = relation.objectLabel || relation.objectRef && (relation.objectRef.name || relation.objectRef.id) || '';
+          var targetRef = normalizeRef(relation.subjectRef) && refKey(relation.subjectRef) !== refKey(page.ref) ? relation.subjectRef : relation.objectRef;
+          var targetLabel = refKey(targetRef) === refKey(relation.subjectRef) ? left : right;
+          row.appendChild(button(targetLabel || tr('未知对象', 'Unknown object'), 'ouw-relation-link', function () { openEntity(targetRef); }));
+          if (relation.evidence) row.appendChild(el('span', 'ouw-relation-evidence', relation.evidence.kind || tr('已记录证据', 'Evidence recorded')));
+          if (relation.endedAt) row.appendChild(el('span', 'ouw-relation-ended', tr('已结束 · ', 'Ended · ') + new Date(relation.endedAt).toLocaleString()));
+          else if (relation.id && isExplicitRelation(relation.predicate)) row.appendChild(button(tr('解除', 'Unlink'), 'ouw-unlink-action', function (event) { endRelation(page, relation, event.currentTarget); }));
+          section.appendChild(row);
+        });
+      }
+      page.body.appendChild(section);
+    }
+
+    function isExplicitRelation(predicate) {
+      return ['bot_owns_project', 'bot_participates_project', 'project_binds_root', 'task_in_project', 'task_uses_thread', 'task_delegates_task', 'bot_owns_root'].indexOf(predicate) >= 0;
+    }
+
+    function activeRelationExists(detail, predicate, subjectRef, objectRef) {
+      return (detail.relations || []).some(function (relation) {
+        return !relation.endedAt && relation.predicate === predicate && refKey(relation.subjectRef) === refKey(subjectRef) && refKey(relation.objectRef) === refKey(objectRef);
+      });
+    }
+
+    function renderRelationPicker(section, page, config) {
+      var available = (config.options || []).filter(function (item) {
+        if (!item || !item.id) return false;
+        var subject = config.subject(item), object = config.object(item);
+        return !activeRelationExists(page.detail || {}, config.predicate, subject, object);
+      });
+      if (!available.length) {
+        section.appendChild(el('div', 'ouw-subtle-empty', (config.options || []).length ? tr('可关联的对象已全部关联。', 'All available objects are already linked.') : tr('当前没有可关联对象。', 'No objects are available to link.')));
+        return;
+      }
+      var form = createInlineForm(config.label);
+      var selectField = field(config.label, 'select', '');
+      var prompt = el('option', '', tr('选择…', 'Choose…')); prompt.value = ''; prompt.disabled = true; prompt.selected = true;
+      selectField.input.appendChild(prompt);
+      available.forEach(function (item) {
+        var option = el('option', '', config.optionLabel ? config.optionLabel(item) : safeName(item));
+        option.value = String(item.id);
+        selectField.input.appendChild(option);
+      });
+      form.appendChild(selectField.wrap);
+      var submit = button(tr('关联', 'Associate'), 'ouw-primary-action', function () {
+        var selected = available.find(function (item) { return String(item.id) === selectField.input.value; });
+        if (!selected) { selectField.input.focus(); return; }
+        var subjectRef = config.subject(selected), objectRef = config.object(selected);
+        runCommand('relate', { subjectRef: subjectRef, predicate: config.predicate, objectRef: objectRef }, function () {
+          closeForm(form);
+          refresh();
+        }, form, submit);
+      });
+      form.appendChild(submit);
+      section.appendChild(form);
+    }
+
+    function endRelation(page, relation, actionNode) {
+      runCommand('endRelation', { relationId: String(relation.id) }, function () { refresh(); }, actionNode && actionNode.parentNode, actionNode);
+    }
+
+    function renderActivity(page, detail) {
+      var activities = Array.isArray(detail.activities) ? detail.activities : [];
+      if (!activities.length) return;
+      var section = sectionBlock(tr('活动记录', 'Activity'));
+      activities.forEach(function (event) {
+        var row = el('div', 'ouw-activity-row');
+        row.appendChild(el('span', 'ouw-activity-action', event.action || event.kind || tr('活动', 'Activity')));
+        var actor = event.actorRef || {};
+        var actorLabel = actor.type && actor.id ? actor.type + ' · ' + actor.id : [actor.sourceType, actor.nativeId || actor.storeId].filter(Boolean).join(' · ');
+        if (actorLabel) row.appendChild(el('span', 'ouw-activity-source', actorLabel));
+        if (event.occurredAt || event.ts) row.appendChild(el('time', '', new Date(event.occurredAt || event.ts).toLocaleString()));
+        var evidenceLabel = typeof event.evidence === 'string' ? event.evidence : event.evidence && (event.evidence.kind || event.evidence.label);
+        if (evidenceLabel) row.appendChild(el('span', 'ouw-activity-evidence', evidenceLabel));
+        section.appendChild(row);
+      });
+      page.body.appendChild(section);
+    }
+
+    function renderRuns(page, detail) {
+      var runs = Array.isArray(detail.runs) ? detail.runs : [];
+      if (!runs.length) return;
+      var section = sectionBlock(tr('执行记录', 'Runs'));
+      runs.forEach(function (run) {
+        var row = el('div', 'ouw-run-row');
+        var runId = String(run.id || run.runId || '');
+        var openButton = button(tr('查看执行记录 ', 'Open run ') + (runId || tr('来源未记录', 'source not recorded')), 'ouw-run-open', function () {
+          if (runId) openEntity({ type: 'Run', id: runId });
+        });
+        openButton.setAttribute('aria-label', tr('查看执行记录 ' + (runId || '未记录'), 'Open run details ' + (runId || 'not recorded')));
+        row.appendChild(openButton);
+        row.appendChild(el('span', 'ouw-status-pill', formatStatus(run.status)));
+        if (run.returnStatus) row.appendChild(el('span', 'ouw-status-pill', formatStatus(run.returnStatus)));
+        if (run.outputStatus) row.appendChild(el('span', 'ouw-status-pill', tr('输出：', 'Output: ') + formatStatus(run.outputStatus)));
+        if (run.startedAt || run.createdAt) row.appendChild(el('time', '', new Date(run.startedAt || run.createdAt).toLocaleString()));
+        var evidence = run.modelEvidence && typeof run.modelEvidence === 'object' ? run.modelEvidence : {};
+        var evidenceRow = el('div', 'ouw-run-evidence');
+        appendRunField(evidenceRow, tr('请求', 'Requested'), evidence.requested || tr('未记录', 'Not recorded'));
+        appendRunField(evidenceRow, tr('解析', 'Resolved'), evidence.resolved || tr('未记录', 'Not recorded'));
+        appendRunField(evidenceRow, tr('执行器报告', 'Executor-reported'), evidence.reported || tr('执行器未报告', 'Executor did not report'));
+        if (evidence.providerId) appendRunField(evidenceRow, tr('提供方', 'Provider'), evidence.providerId);
+        if (evidence.observedAt) appendRunField(evidenceRow, tr('观察时间', 'Observed at'), new Date(evidence.observedAt).toLocaleString());
+        row.appendChild(evidenceRow);
+        var runIdForLinks = runId;
+        if (run.rootId) {
+          var configured = el('div', 'ouw-run-capability', tr('配置目录：', 'Configured folder: '));
+          configured.appendChild(button(String(run.rootId), 'ouw-relation-link', function () { openEntity({ type: 'RootBinding', id: String(run.rootId) }); }));
+          row.appendChild(configured);
+          row.appendChild(el('div', 'ouw-run-capability', tr('实际读取或修改文件尚无证据；请打开执行记录核对回执。', 'Actual file reads or modifications are not evidenced here; open the Run record to inspect receipts.')));
+        }
+        if (!run.nativeSessionId) row.appendChild(el('span', 'ouw-run-meta', tr('原生会话未记录', 'Native session not recorded')));
+        if (run.returnStatus === 'needs_repair' && runIdForLinks) {
+          row.appendChild(button(tr('修复回传…', 'Repair return…'), 'ouw-link-button', function () { openEntity({ type: 'Run', id: runIdForLinks }); }));
+        }
+        section.appendChild(row);
+      });
+      page.body.appendChild(section);
+    }
+
+    function renderContextSnapshots(page, detail) {
+      var snapshots = Array.isArray(detail.contextSnapshots) ? detail.contextSnapshots : [];
+      if (!snapshots.length) return;
+      var section = sectionBlock(tr('上下文来源', 'Context sources'));
+      snapshots.forEach(function (snapshotItem) {
+        var disclosure = document.createElement('details');
+        disclosure.className = 'ouw-context-snapshot';
+        var summary = el('summary', '', tr('上下文清单', 'Context snapshot'));
+        if (snapshotItem.completeness) summary.appendChild(el('span', 'ouw-row-meta', formatStatus(snapshotItem.completeness)));
+        if (snapshotItem.collectedAt) summary.appendChild(el('span', 'ouw-row-meta', new Date(snapshotItem.collectedAt).toLocaleString()));
+        disclosure.appendChild(summary);
+        if (snapshotItem.executorInternalContext) {
+          disclosure.appendChild(el('div', 'ouw-context-item-unavailable', snapshotItem.executorInternalContext === 'unavailable'
+            ? tr('执行器内部上下文不可用；清单只说明本应用提交的内容。', 'Executor-internal context is unavailable; this manifest describes only content submitted by OpenBot.')
+            : tr('执行器内部上下文：', 'Executor-internal context: ') + String(snapshotItem.executorInternalContext)));
+        }
+        (snapshotItem.items || []).forEach(function (item) {
+          var sourceRef = item.sourceRef || {};
+          var itemDisclosure = document.createElement('details');
+          itemDisclosure.className = 'ouw-context-item';
+          var itemSummary = el('summary', 'ouw-context-kind', item.sourceKind || item.sourceType || item.kind || tr('来源', 'Source'));
+          itemSummary.appendChild(el('span', 'ouw-status-pill', contextInclusion(item.inclusion)));
+          if (item.truncated === true) itemSummary.appendChild(el('span', 'ouw-status-pill', tr('已截断', 'Truncated')));
+          if (item.redacted === true) itemSummary.appendChild(el('span', 'ouw-status-pill', tr('来源不可用', 'Source unavailable')));
+          itemDisclosure.appendChild(itemSummary);
+          var itemBody = el('div', 'ouw-context-item-body');
+          if (item.redacted === true) {
+            itemBody.appendChild(el('div', 'ouw-context-item-unavailable', tr('来源已撤权或不可访问；原始内容未显示。', 'The source is revoked or unavailable; its original content is not shown.')));
+            if (item.reason) itemBody.appendChild(el('div', 'ouw-context-item-meta', tr('原因：', 'Reason: ') + String(item.reason)));
+          } else {
+            var sourceLabel = [sourceRef.sourceType, sourceRef.storeId, sourceRef.nativeId].filter(Boolean).join(' · ');
+            if (sourceLabel) itemBody.appendChild(el('div', 'ouw-context-item-meta', tr('来源：', 'Source: ') + sourceLabel));
+            if (item.revision !== undefined) itemBody.appendChild(el('div', 'ouw-context-item-meta', tr('来源版本 ', 'Source revision ') + item.revision));
+            if (item.sourceRevision !== undefined && item.sourceRevision !== item.revision) itemBody.appendChild(el('div', 'ouw-context-item-meta', tr('文件版本 ', 'File revision ') + item.sourceRevision));
+            if (item.digest) itemBody.appendChild(el('div', 'ouw-context-item-meta', tr('摘要 SHA-256：', 'SHA-256 digest: ') + item.digest));
+            if (item.range !== undefined && item.range !== null) itemBody.appendChild(el('div', 'ouw-context-item-meta', tr('范围：', 'Range: ') + JSON.stringify(item.range)));
+            if (item.accessScope) itemBody.appendChild(el('div', 'ouw-context-item-meta', tr('授权范围：', 'Access scope: ') + String(item.accessScope)));
+            if (item.accessState) itemBody.appendChild(el('div', 'ouw-context-item-meta', tr('访问状态：', 'Access state: ') + formatStatus(item.accessState)));
+            if (item.evidence) itemBody.appendChild(el('div', 'ouw-context-item-meta', tr('证据：', 'Evidence: ') + String(item.evidence)));
+            if (item.text !== undefined && item.text !== null) {
+              var textDisclosure = document.createElement('details');
+              var textSummary = el('summary', '', tr('展开提交的来源文本', 'Expand submitted source text'));
+              textDisclosure.appendChild(textSummary);
+              textDisclosure.appendChild(el('pre', 'ouw-context-text', String(item.text)));
+              itemBody.appendChild(textDisclosure);
+            }
+          }
+          if (item.redacted !== true && (sourceRef.sourceType === 'file' || item.kind === 'file_fragment' || item.sourceKind === 'file_fragment') && sourceRef.nativeId && sourceRef.storeId) {
+            itemBody.appendChild(button(tr('验证并预览文件', 'Verify and preview file'), 'ouw-link-button', function () {
+              openEntity({ type: 'FileRef', id: String(sourceRef.nativeId), rootId: String(sourceRef.storeId),
+                sourceRevision: item.sourceRevision !== undefined ? item.sourceRevision : item.revision,
+                sourceRange: item.range || null, historicalText: typeof item.text === 'string' ? item.text : '',
+                historicalTruncated: item.truncated === true, line: item.range && item.range.startLine });
+            }));
+          }
+          itemDisclosure.appendChild(itemBody);
+          disclosure.appendChild(itemDisclosure);
+        });
+        section.appendChild(disclosure);
+      });
+      page.body.appendChild(section);
+    }
+
+    function contextInclusion(value) {
+      var labels = {
+        planned: ['计划提交', 'Planned'],
+        submitted: ['已提交', 'Submitted'],
+        confirmed: ['已确认', 'Confirmed'],
+        tool_read: ['工具实际读取', 'Read by tool']
+      };
+      var entry = labels[String(value || '').toLowerCase()];
+      return entry ? tr(entry[0], entry[1]) : tr('纳入状态未记录', 'Inclusion status not recorded');
+    }
+
+    function sectionHeading(label) { return el('div', 'ouw-section-heading', label); }
+    function emptyState(label) { return el('div', 'ouw-empty-state', label); }
+    function sectionBlock(label) { var section = el('section', 'ouw-detail-section'); section.appendChild(el('h2', 'ouw-detail-heading', label)); return section; }
+    function uniqueBy(list, keyFn) { var seen = Object.create(null); return list.filter(function (item) { var key = keyFn(item); if (seen[key]) return false; seen[key] = true; return true; }); }
+
+    function openCreateProjectForm() {
+      var form = createInlineForm(tr('新建项目', 'Create project'));
+      var name = field(tr('名称', 'Name'), 'text', tr('项目名称', 'Project name'));
+      var description = field(tr('目标说明', 'Goal description'), 'textarea', tr('此项目要完成什么？', 'What should this project accomplish?'));
+      form.append(name.wrap, description.wrap);
+      form.appendChild(button(tr('创建项目', 'Create project'), 'ouw-primary-action', function () {
+        var value = name.input.value.trim();
+        if (!value) { name.input.focus(); return; }
+        runCommand('createProject', { name: value, description: description.input.value.trim() }, function (result) {
+          closeForm(form); refresh().then(function () { if (result.entity && result.entity.id) openEntity({ type: 'Project', id: result.entity.id }); });
+        }, form);
+      }, 'ouw-primary-action'));
+      listMount.prepend(form);
+      name.input.focus();
+    }
+
+    function openCreateTaskForm(projectId) {
+      var form = createInlineForm(tr('新建任务', 'Create task'));
+      var goal = field(tr('任务目标', 'Task goal'), 'textarea', tr('描述可验收的结果', 'Describe a verifiable outcome'));
+      var ownerField = field(tr('负责人 BOT', 'Owner BOT'), 'select', '');
+      var bots = Array.isArray(snapshot && snapshot.bots) ? snapshot.bots : [];
+      bots.forEach(function (bot) { var option = el('option', '', safeName(bot)); option.value = String(bot.id); ownerField.input.appendChild(option); });
+      if (!bots.length) ownerField.input.disabled = true;
+      var criteria = field(tr('验收要求', 'Acceptance criteria'), 'textarea', tr('可选', 'Optional'));
+      form.append(goal.wrap, ownerField.wrap, criteria.wrap);
+      form.appendChild(button(tr('创建任务', 'Create task'), 'ouw-primary-action', function () {
+        var selectedBot = bots.find(function (bot) { return String(bot.id) === ownerField.input.value; });
+        if (!goal.input.value.trim() || !selectedBot) { goal.input.focus(); return; }
+        runCommand('createTask', {
+          goal: goal.input.value.trim(),
+          ownerBotRef: { type: selectedBot.type || 'BotInstanceRef', id: String(selectedBot.id) },
+          primaryProjectId: projectId || null,
+          acceptanceCriteria: criteria.input.value.trim()
+        }, function (result) {
+          closeForm(form); refresh().then(function () { if (result.entity && result.entity.id) openEntity({ type: 'WorkTask', id: result.entity.id }); });
+        }, form);
+      }, 'ouw-primary-action'));
+      listMount.prepend(form);
+      goal.input.focus();
+    }
+
+    function openCreateThreadForm(projectId) {
+      var form = createInlineForm(tr('新建会话', 'Create thread'));
+      var title = field(tr('会话标题', 'Thread title'), 'text', tr('新会话', 'New thread'));
+      var botField = field(tr('BOT', 'BOT'), 'select', '');
+      var bots = Array.isArray(snapshot && snapshot.bots) ? snapshot.bots : [];
+      bots.forEach(function (bot) {
+        var option = el('option', '', safeName(bot));
+        option.value = String(bot.id);
+        botField.input.appendChild(option);
+      });
+      if (!bots.length) botField.input.disabled = true;
+      var taskField = field(tr('关联任务（可选）', 'Task (optional)'), 'select', '');
+      var noTask = el('option', '', tr('不关联任务', 'No task')); noTask.value = ''; taskField.input.appendChild(noTask);
+      (snapshot && snapshot.tasks || []).filter(function (task) { return !projectId || String(task.primaryProjectId || '') === String(projectId); }).forEach(function (task) {
+        var option = el('option', '', safeName(task)); option.value = String(task.id); taskField.input.appendChild(option);
+      });
+      form.append(title.wrap, botField.wrap, taskField.wrap);
+      var submit = button(tr('创建会话', 'Create thread'), 'ouw-primary-action', function () {
+        var bot = bots.find(function (item) { return String(item.id) === botField.input.value; });
+        if (!bot) { botField.input.focus(); return; }
+        var payload = { botRef: { type: 'BotInstanceRef', id: String(bot.id) }, title: title.input.value.trim() || tr('新会话', 'New thread') };
+        if (taskField.input.value) payload.taskId = taskField.input.value;
+        runCommand('createThread', payload, function (result) {
+          closeForm(form);
+          refresh().then(function () { if (result.entity && result.entity.id) openEntity({ type: 'Thread', id: result.entity.id }); });
+        }, form, submit);
+      });
+      form.appendChild(submit);
+      listMount.prepend(form);
+      title.input.focus();
+    }
+
+    function openEditProjectForm(project) {
+      var form = createInlineForm(tr('编辑项目', 'Edit project'));
+      var name = field(tr('名称', 'Name'), 'text', safeName(project));
+      var description = field(tr('目标说明', 'Goal description'), 'textarea', '');
+      name.input.value = String(project.name || '');
+      description.input.value = String(project.description || '');
+      form.append(name.wrap, description.wrap);
+      var submit = button(tr('保存项目', 'Save project'), 'ouw-primary-action', function () {
+        var nextName = name.input.value.trim();
+        if (!nextName) { name.input.focus(); return; }
+        runCommand('updateProject', { id: String(project.id), expectedRevision: project.revision, patch: { name: nextName, description: description.input.value.trim() } }, function () {
+          closeForm(form);
+          refresh().then(function () { var page = currentPage(); if (page && page.ref.type === 'Project') loadDetail(page); });
+        }, form, submit);
+      });
+      form.appendChild(submit);
+      var page = currentPage(); if (page && page.ref.type === 'Project') page.body.prepend(form); else listMount.prepend(form);
+      name.input.focus();
+    }
+
+    function openEditTaskForm(task) {
+      var form = createInlineForm(tr('编辑任务', 'Edit task'));
+      var goal = field(tr('任务目标', 'Task goal'), 'textarea', '');
+      goal.input.value = String(task.goal || '');
+      var criteria = field(tr('验收要求', 'Acceptance criteria'), 'textarea', '');
+      criteria.input.value = String(task.acceptanceCriteria || '');
+      var project = field(tr('所属项目', 'Project'), 'select', '');
+      var noProject = el('option', '', tr('不关联项目', 'No project')); noProject.value = ''; project.input.appendChild(noProject);
+      (snapshot && snapshot.projects || []).forEach(function (item) {
+        var option = el('option', '', safeName(item)); option.value = String(item.id); project.input.appendChild(option);
+      });
+      project.input.value = String(task.primaryProjectId || '');
+      form.append(goal.wrap, criteria.wrap, project.wrap);
+      var submit = button(tr('保存任务', 'Save task'), 'ouw-primary-action', function () {
+        if (!goal.input.value.trim()) { goal.input.focus(); return; }
+        runCommand('updateTask', { id: String(task.id), expectedRevision: task.revision, patch: {
+          goal: goal.input.value.trim(), acceptanceCriteria: criteria.input.value.trim(), primaryProjectId: project.input.value || null
+        } }, function () {
+          closeForm(form);
+          refresh().then(function () { var page = currentPage(); if (page && page.ref.type === 'WorkTask') loadDetail(page); });
+        }, form, submit);
+      });
+      form.appendChild(submit);
+      var page = currentPage(); if (page && page.ref.type === 'WorkTask') page.body.prepend(form); else listMount.prepend(form);
+      goal.input.focus();
+    }
+
+    function createInlineForm(title) {
+      var form = el('form', 'ouw-inline-form');
+      form.addEventListener('submit', function (event) { event.preventDefault(); });
+      var header = el('div', 'ouw-form-header');
+      header.appendChild(el('strong', '', title));
+      header.appendChild(button(tr('关闭', 'Close'), 'ouw-close-form', function () { closeForm(form); }));
+      form.appendChild(header);
+      var status = el('div', 'ouw-form-status'); status.hidden = true; form.appendChild(status);
+      return form;
+    }
+
+    function closeForm(form) { if (form && form.parentNode) form.parentNode.removeChild(form); }
+
+    function field(label, type, placeholder) {
+      var wrap = el('label', 'ouw-field');
+      wrap.appendChild(el('span', 'ouw-field-label', label));
+      var input = type === 'textarea' ? el('textarea', 'ouw-field-input') : type === 'select' ? el('select', 'ouw-field-input') : el('input', 'ouw-field-input');
+      if (input.tagName === 'INPUT') input.type = type || 'text';
+      if (placeholder) input.placeholder = placeholder;
+      wrap.appendChild(input);
+      return { wrap: wrap, input: input };
+    }
+
+    function bindRootForProject(projectId) {
+      if (!bridge || typeof bridge.unifiedWorkspaceBindRoot !== 'function') { setCommandStatus(tr('目录绑定服务尚不可用。', 'Folder binding is not available yet.'), 'error'); return; }
+      var currentScope = getCurrentScope();
+      if (!currentScope) return;
+      Promise.resolve(bridge.unifiedWorkspaceBindRoot({ spaceId: currentScope.spaceId, scopeRevision: currentScope.scopeRevision, projectId: projectId })).then(function (result) {
+        if (!sameScope(currentScope, getCurrentScope())) return;
+        if (result && result.canceled === true && validResponse(result, currentScope)) return;
+        if (!validResponse(result, currentScope)) { if (result && result.canceled) return; throw new Error(messageForError(result)); }
+        return refresh().then(function () { var page = currentPage(); if (page && page.ref.type === 'Project') loadDetail(page); });
+      }).catch(function (error) { setCommandStatus(messageForError(error), 'error'); });
+    }
+
+    function runCommand(action, payload, onSuccess, disableNode, actionNode) {
+      if (!(action === 'stopRun' ? bridge && typeof bridge.unifiedWorkspaceStop === 'function' : bridge && typeof bridge.unifiedWorkspaceCommand === 'function')) { setCommandStatus(tr('工作空间操作服务尚不可用。', 'Workspace actions are not available yet.'), 'error'); return Promise.resolve(false); }
+      var currentScope = getCurrentScope();
+      if (!currentScope) return Promise.resolve(false);
+      actionNode = actionNode || disableNode;
+      var fingerprint = action + '\n' + stablePayload(payload || {});
+      var operationId = makeOperationId();
+      var operationRecord = null;
+      if (actionNode && actionOperationIds.has(actionNode)) {
+        operationRecord = actionOperationIds.get(actionNode);
+        if (operationRecord.fingerprint !== fingerprint) operationRecord = null;
+      }
+      if (operationRecord && operationRecord.uncertain) {
+        var pendingMessage = tr('上次操作回执未知，已先读取当前状态；请检查后再开始新的操作。', 'The last receipt is unknown. Current state was read first; inspect it before starting a new action.');
+        if (disableNode) showStatus(disableNode.querySelector('.ouw-form-status'), pendingMessage, 'error');
+        else setCommandStatus(pendingMessage, 'error');
+        return Promise.resolve(false);
+      }
+      if (operationRecord) operationId = operationRecord.operationId;
+      else if (actionNode) { operationRecord = { fingerprint: fingerprint, operationId: operationId, uncertain: false }; actionOperationIds.set(actionNode, operationRecord); }
+      if (disableNode) disableNode.querySelectorAll('button,input,textarea,select').forEach(function (node) { node.disabled = true; });
+      else if (actionNode) actionNode.disabled = true;
+      var request = Object.assign({ spaceId: currentScope.spaceId, scopeRevision: currentScope.scopeRevision, operationId: operationId }, payload || {});
+      if (action !== 'stopRun') request.action = action;
+      return Promise.resolve((action === 'stopRun' ? bridge.unifiedWorkspaceStop : bridge.unifiedWorkspaceCommand).call(bridge, request)).then(function (result) {
+        if (!sameScope(currentScope, getCurrentScope())) return false;
+        if (!result || result.ok !== true) throw commandError(result, tr('操作未能完成。', 'The operation did not complete.'));
+        if (String(result.spaceId) !== currentScope.spaceId || String(result.scopeRevision) !== String(currentScope.scopeRevision)) {
+          throw Object.assign(new Error(tr('操作回执范围不匹配。', 'The operation receipt scope did not match.')), { unknownOutcome: true });
+        }
+        if (actionNode) actionOperationIds.delete(actionNode);
+        if (disableNode) disableNode.querySelectorAll('button,input,textarea,select').forEach(function (node) { node.disabled = false; });
+        else if (actionNode) actionNode.disabled = false;
+        if (disableNode) showStatus(disableNode.querySelector('.ouw-form-status'), '', '');
+        setCommandStatus('', '');
+        if (typeof onSuccess === 'function') {
+          try { onSuccess(result); } catch (error) { setCommandStatus(messageForError(error), 'error'); }
+        }
+        return true;
+      }).catch(function (error) {
+        if (!sameScope(currentScope, getCurrentScope())) return false;
+        if (isUnknownOutcome(error)) {
+          if (operationRecord) operationRecord.uncertain = true;
+          if (disableNode) {
+            disableNode.dataset.ouwOutcomeUnknown = 'true';
+            disableNode.querySelectorAll('button,input,textarea,select').forEach(function (node) { if (!node.classList.contains('ouw-close-form')) node.disabled = true; });
+          } else if (actionNode && actionNode !== composerHost) actionNode.disabled = true;
+          var unknownMessage = tr('操作回执未知，正在读取当前状态；请勿重复提交。', 'The operation receipt is unknown. Reading current state; do not submit again.');
+          if (disableNode) showStatus(disableNode.querySelector('.ouw-form-status'), unknownMessage + ' ' + messageForError(error), 'error');
+          else setCommandStatus(unknownMessage + ' ' + messageForError(error), 'error');
+          readAfterUnknown(action, payload || {}, currentScope);
+          return false;
+        }
+        if (disableNode) disableNode.querySelectorAll('button,input,textarea,select').forEach(function (node) { node.disabled = false; });
+        else if (actionNode) actionNode.disabled = false;
+        var knownMessage = messageForError(error);
+        if (disableNode) showStatus(disableNode.querySelector('.ouw-form-status'), knownMessage, 'error');
+        else setCommandStatus(knownMessage, 'error');
+        return false;
+      });
+    }
+
+    function readAfterUnknown(action, payload, expectedScope) {
+      var ref = null;
+      if (action === 'sendThread') ref = { type: 'Thread', id: payload.threadId };
+      else if (action === 'startTask' || action === 'delegateTask' || action === 'updateTask' || action === 'attachArtifact') ref = { type: 'WorkTask', id: payload.taskId || payload.id };
+      else if (action === 'updateProject') ref = { type: 'Project', id: payload.id };
+      else if (action === 'repairReturn') ref = { type: 'Run', id: payload.runId };
+      else if (action === 'endRelation') ref = { type: 'Relation', id: payload.relationId };
+      else if (action === 'relate') ref = payload.subjectRef;
+      else if (action === 'stopRun') ref = { type: 'Run', id: payload.runId };
+      return refresh().then(function () {
+        if (!ref || !bridge || typeof bridge.unifiedWorkspaceDetail !== 'function' || !sameScope(expectedScope, getCurrentScope())) return;
+        return Promise.resolve(bridge.unifiedWorkspaceDetail({ spaceId: expectedScope.spaceId, scopeRevision: expectedScope.scopeRevision, ref: ref })).then(function (result) {
+          if (!validResponse(result, expectedScope)) return;
+          var page = pageCache.get(refKey(ref));
+          if (page && page.key === currentPageKey && page.ref.type !== 'FileRef') { page.detail = result; page.loading = false; page.error = ''; renderPage(page); }
+        }).catch(function () {});
+      }).catch(function () {});
+    }
+
+    function startTask(task, threads, actionNode) {
+      var chosenThread = threads && threads.find(function (thread) { return thread.messageSourceRef && thread.messageSourceRef.sourceType === 'unified-thread'; });
+      var content = composerInput && composerInput.value || '';
+      function runWithThread(threadId) {
+        runCommand('startTask', { taskId: String(task.id), threadId: String(threadId), text: content || undefined }, function () {
+          if (composerInput && content && composerInput.value === content) {
+            if (composerState.threadId === String(threadId)) clearComposerAfterSend(String(threadId));
+            else { composerInput.value = ''; syncComposerButtons(); }
+          }
+          var page = currentPage(); if (page && page.ref.type === 'WorkTask') loadDetail(page);
+          refresh();
+        }, null, actionNode);
+      }
+      if (chosenThread && chosenThread.id) { runWithThread(chosenThread.id); return; }
+      var ownerRef = normalizeRef(task.ownerBotRef);
+      if (!ownerRef) { setCommandStatus(tr('任务没有可用的负责人 BOT。', 'This task has no available owner BOT.'), 'error'); return; }
+      runCommand('createThread', { botRef: ownerRef, title: safeName(task), taskId: String(task.id) }, function (result) {
+        var thread = result.entity;
+        if (!thread || !thread.id) { setCommandStatus(tr('会话已创建，但服务未返回稳定会话 ID。', 'The thread was created without a stable ID in the response.'), 'error'); return; }
+        runWithThread(thread.id);
+      }, null, actionNode);
+    }
+
+    function cancelRun(run, actionNode) {
+      if (!run || !run.runId) return;
+      runCommand('stopRun', { runId: String(run.runId) }, function () { var page = currentPage(); if (page) loadDetail(page); }, null, actionNode);
+    }
+
+    function openDelegateForm(task) {
+      var bots = Array.isArray(snapshot && snapshot.bots) ? snapshot.bots : [];
+      if (!bots.length) { setCommandStatus(tr('当前空间没有可用的执行 BOT。', 'No execution BOT is available in this space.'), 'error'); return; }
+      var form = createInlineForm(tr('委派任务', 'Delegate task'));
+      var botField = field(tr('执行 BOT', 'Executor BOT'), 'select', '');
+      bots.forEach(function (bot) { var option = el('option', '', safeName(bot)); option.value = String(bot.id); botField.input.appendChild(option); });
+      var goalField = field(tr('委派目标', 'Delegation goal'), 'textarea', safeName(task));
+      form.append(botField.wrap, goalField.wrap);
+      var submit = button(tr('确认委派', 'Delegate'), 'ouw-primary-action', function (event) {
+        var bot = bots.find(function (item) { return String(item.id) === botField.input.value; });
+        if (!bot || !goalField.input.value.trim()) return;
+        runCommand('delegateTask', { taskId: String(task.id), assigneeBotRef: { type: 'BotInstanceRef', id: String(bot.id) }, goal: goalField.input.value.trim(), contextRefs: [] }, function () { closeForm(form); refresh(); }, form, event.currentTarget);
+      });
+      form.appendChild(submit);
+      var page = currentPage(); if (page) page.body.prepend(form); else listMount.prepend(form);
+    }
+
+    function createComposer() {
+      var wrapper = el('div', 'ouw-composer');
+      var top = el('div', 'ouw-composer-top');
+      composerLabel = el('span', 'ouw-composer-label', tr('新会话', 'New thread'));
+      top.appendChild(composerLabel);
+      composerStatus = el('span', 'ouw-composer-status'); composerStatus.hidden = true; top.appendChild(composerStatus);
+      wrapper.appendChild(top);
+      composerInput = el('textarea', 'ouw-composer-input');
+      composerInput.rows = 2;
+      composerInput.placeholder = tr('写一条消息…', 'Write a message…');
+      composerInput.setAttribute('aria-label', tr('工作空间消息', 'Workspace message'));
+      composerInput.addEventListener('input', function () { queueDraftSave(); });
+      composerInput.addEventListener('select', function () { if (!composerSelectionSuppressed) queueDraftSave(); });
+      composerInput.addEventListener('keyup', function () { if (!composerSelectionSuppressed) queueDraftSave(); });
+      composerInput.addEventListener('click', function () { if (!composerSelectionSuppressed) queueDraftSave(); });
+      composerInput.addEventListener('scroll', function () { if (!composerSelectionSuppressed) queueDraftSave(); });
+      composerInput.addEventListener('focusout', function () {
+        if (!composerSelectionSuppressed) rememberComposerDraftBeforeNavigation();
+        composerSelectionSuppressed = true;
+        clearTimeout(composerSuppressionTimer);
+        composerSuppressionTimer = setTimeout(function () { composerSelectionSuppressed = false; composerSuppressionTimer = 0; }, 120);
+      });
+      document.addEventListener('pointerdown', function (event) {
+        var target = event.target;
+        if (!target || !navigationMount || !contentRoot || (!navigationMount.contains(target) && !contentRoot.contains(target)) || composerHost.contains(target)) return;
+        // Capture only the focused editor's live selection. Later clicks in a
+        // sidebar form happen after blur and can report a reset caret position;
+        // those must not overwrite the draft saved at the first navigation edge.
+        if (document.activeElement !== composerInput) return;
+        rememberComposerDraftBeforeNavigation();
+        composerSelectionSuppressed = true;
+        clearTimeout(composerSuppressionTimer);
+        composerSuppressionTimer = setTimeout(function () { composerSelectionSuppressed = false; composerSuppressionTimer = 0; }, 120);
+      }, true);
+      composerInput.addEventListener('compositionstart', function () { composerState.composing = true; });
+      composerInput.addEventListener('compositionend', function () {
+        composerState.composing = false;
+        saveCurrentDraft();
+        if (composerState.pendingThreadId !== null) {
+          var target = composerState.pendingThreadId;
+          composerState.pendingThreadId = null;
+          switchComposerThread(target);
+        }
+      });
+      wrapper.appendChild(composerInput);
+      var actions = el('div', 'ouw-composer-actions');
+      var threadActions = el('div', 'ouw-composer-thread-actions');
+      composerRun = button(tr('开始任务', 'Start task'), 'ouw-primary-action', startCurrentTask);
+      composerRun.hidden = true;
+      threadActions.appendChild(composerRun);
+      composerSend = button(tr('发送', 'Send'), 'ouw-primary-action', sendCurrentThread);
+      composerSend.disabled = true;
+      threadActions.appendChild(composerSend);
+      actions.appendChild(threadActions);
+      wrapper.appendChild(actions);
+      composerHost.appendChild(wrapper);
+    }
+
+    function activeThreadId() { return composerState.threadId; }
+
+    function draftFromInput() {
+      return {
+        text: String(composerInput.value || ''),
+        selectionStart: typeof composerInput.selectionStart === 'number' ? composerInput.selectionStart : composerInput.value.length,
+        selectionEnd: typeof composerInput.selectionEnd === 'number' ? composerInput.selectionEnd : composerInput.value.length,
+        scrollTop: Number(composerInput.scrollTop || 0)
+      };
+    }
+
+    function hydrateComposer(draft) {
+      if (!draft || composerState.composing) return;
+      var normalized = {
+        text: String(draft.text || ''),
+        selectionStart: Number(draft.selectionStart || 0),
+        selectionEnd: Number(draft.selectionEnd || 0),
+        scrollTop: Number(draft.scrollTop || 0)
+      };
+      composerState.drafts.set(composerState.threadId, normalized);
+      composerInput.value = normalized.text;
+      try { composerInput.setSelectionRange(normalized.selectionStart, normalized.selectionEnd); } catch (error) {}
+      composerInput.scrollTop = normalized.scrollTop;
+      syncComposerButtons();
+    }
+
+    function queueDraftSave() {
+      var threadId = activeThreadId();
+      if (!threadId || composerState.composing) { syncComposerButtons(); return; }
+      composerInputRevision += 1;
+      var draft = draftFromInput();
+      var draftScope = getCurrentScope();
+      composerState.drafts.set(String(threadId), draft);
+      syncComposerButtons();
+      clearTimeout(composerSelectionTimer);
+      composerSelectionTimer = setTimeout(function () { persistDraft(String(threadId), draft, draftScope); }, 250);
+    }
+
+    function saveCurrentDraft() {
+      var threadId = activeThreadId();
+      if (!threadId || !bridge || typeof bridge.unifiedWorkspaceCommand !== 'function' || composerState.composing) { syncComposerButtons(); return Promise.resolve(false); }
+      composerInputRevision += 1;
+      clearTimeout(composerSelectionTimer);
+      composerSelectionTimer = 0;
+      var draft = draftFromInput();
+      composerState.drafts.set(String(threadId), draft);
+      syncComposerButtons();
+      return persistDraft(String(threadId), draft, getCurrentScope());
+    }
+
+    function rememberComposerDraftBeforeNavigation() {
+      var threadId = activeThreadId();
+      if (!threadId || composerState.composing) return;
+      composerInputRevision += 1;
+      clearTimeout(composerSelectionTimer);
+      composerSelectionTimer = 0;
+      var draft = draftFromInput();
+      composerState.drafts.set(String(threadId), draft);
+      persistDraft(String(threadId), draft, getCurrentScope());
+    }
+
+    function persistDraft(threadId, draft, currentScope) {
+      if (!threadId || !bridge || typeof bridge.unifiedWorkspaceCommand !== 'function' || !currentScope) return Promise.resolve(false);
+      var epoch = (composerDraftEpochs.get(threadId) || 0) + 1;
+      composerDraftEpochs.set(threadId, epoch);
+      return Promise.resolve(bridge.unifiedWorkspaceCommand({
+        spaceId: currentScope.spaceId, scopeRevision: currentScope.scopeRevision,
+        operationId: makeOperationId(), action: 'saveDraft', threadId: threadId, composerKind: 'text', draft: draft
+      })).then(function (result) {
+        if (composerDraftEpochs.get(threadId) !== epoch || !validResponse(result, currentScope)) return false;
+        if (composerState.threadId === threadId) showStatus(composerStatus, '', '');
+        return true;
+      }).catch(function (error) {
+        if (composerDraftEpochs.get(threadId) === epoch && sameScope(currentScope, getCurrentScope()) && composerState.threadId === threadId) {
+          showStatus(composerStatus, messageForError(error, tr('草稿保存失败。', 'Draft could not be saved.')), 'error');
+        }
+        return false;
+      });
+    }
+
+    function switchComposerThread(threadId) {
+      threadId = String(threadId || '');
+      if (composerState.composing) { composerState.pendingThreadId = threadId; return; }
+      var oldThreadId = composerState.threadId;
+      if (oldThreadId === threadId) {
+        // Chromium can collapse a textarea's live selection when it loses
+        // focus. The cached draft still has the last focused caret/scroll, so
+        // restore it when returning from a file or detail page. Leave an
+        // actively edited textarea untouched.
+        var sameThreadDraft = threadId && composerState.drafts.get(threadId);
+        if (sameThreadDraft && document.activeElement !== composerInput) {
+          composerSelectionSuppressed = true;
+          composerInput.value = sameThreadDraft.text;
+          try { composerInput.setSelectionRange(sameThreadDraft.selectionStart, sameThreadDraft.selectionEnd); } catch (error) {}
+          composerInput.scrollTop = sameThreadDraft.scrollTop;
+          clearTimeout(composerSuppressionTimer);
+          composerSuppressionTimer = setTimeout(function () { composerSelectionSuppressed = false; composerSuppressionTimer = 0; }, 120);
+        }
+        syncComposerButtons(); return;
+      }
+      if (oldThreadId) {
+        clearTimeout(composerSelectionTimer);
+        composerSelectionTimer = 0;
+        var savedDraft = composerState.drafts.get(oldThreadId);
+        if (savedDraft) persistDraft(oldThreadId, savedDraft, getCurrentScope());
+        else saveCurrentDraft();
+      }
+      composerState.threadId = threadId;
+      composerHost.dataset.threadId = threadId;
+      var cached = composerState.drafts.get(composerState.threadId) || { text: '', selectionStart: 0, selectionEnd: 0, scrollTop: 0 };
+      composerInput.value = cached.text;
+      try { composerInput.setSelectionRange(cached.selectionStart, cached.selectionEnd); } catch (error) {}
+      composerInput.scrollTop = cached.scrollTop;
+      syncComposerButtons();
+      if (!cached.text && composerState.threadId) {
+        var page = pageCache.get('Thread:' + composerState.threadId);
+        if (page && page.detail && page.detail.draft) hydrateComposer(page.detail.draft);
+      }
+    }
+
+    function syncComposerForPage(page) {
+      if (!page || page.ref.type === 'FileRef' || page.ref.type === 'Project' || page.ref.type === 'BotInstanceRef' || page.ref.type === 'RootBinding') {
+        composerHost.hidden = !activeThreadId();
+        composerLabel.textContent = activeThreadId() ? tr('继续编辑当前会话草稿', 'Continue the current thread draft') : tr('选择一个会话以开始输入', 'Select a thread to start writing');
+        syncComposerButtons();
+        return;
+      }
+      if (page.ref.type === 'Thread') {
+        var entity = page.detail && page.detail.entity;
+        if (entity && entity.messageSourceRef && entity.messageSourceRef.sourceType === 'unified-thread') switchComposerThread(page.ref.id);
+        else switchComposerThread('');
+      }
+      else if (page.ref.type === 'WorkTask') {
+        var thread = page.detail && page.detail.threads && page.detail.threads.find(function (item) { return item.messageSourceRef && item.messageSourceRef.sourceType === 'unified-thread'; });
+        if (thread) switchComposerThread(thread.id);
+        else switchComposerThread('');
+      }
+      var currentEntity = page.detail && page.detail.entity;
+      composerHost.hidden = page.ref.type !== 'WorkTask' && (page.ref.type !== 'Thread' || !currentEntity || !currentEntity.messageSourceRef || currentEntity.messageSourceRef.sourceType !== 'unified-thread');
+      composerLabel.textContent = composerState.threadId ? tr('发送到当前会话', 'Send to the current thread') : tr('开始任务时创建会话', 'A thread will be created when the task starts');
+      syncComposerButtons();
+    }
+
+    function attachComposer(page, threadId) {
+      if (threadId) switchComposerThread(threadId);
+      else if (page.ref.type === 'WorkTask') switchComposerThread('');
+      composerHost.hidden = false;
+      composerLabel.textContent = threadId ? tr('发送到当前会话', 'Send to the current thread') : tr('开始任务时创建会话', 'A thread will be created when the task starts');
+      composerRun.hidden = page.ref.type !== 'WorkTask';
+      composerSend.hidden = page.ref.type !== 'Thread';
+      syncComposerButtons();
+    }
+
+    function syncComposerButtons() {
+      if (!composerInput) return;
+      var taskPage = currentPage() && currentPage().ref.type === 'WorkTask';
+      var hasText = !!String(composerInput.value || '').trim();
+      if (composerSend) composerSend.disabled = !composerState.threadId || !hasText;
+      if (composerRun) composerRun.disabled = !taskPage;
+    }
+
+    function startCurrentTask(event) {
+      var page = currentPage();
+      if (!page || page.ref.type !== 'WorkTask' || !page.detail) return;
+      startTask(page.detail.entity, page.detail.threads || [], event && event.currentTarget || composerRun);
+    }
+
+    function sendCurrentThread(event) {
+      var threadId = composerState.threadId;
+      var text = String(composerInput && composerInput.value || '').trim();
+      if (!threadId || !text || !bridge || typeof bridge.unifiedWorkspaceCommand !== 'function') return;
+      var actionNode = event && event.currentTarget || composerSend;
+      saveCurrentDraft();
+      runCommand('sendThread', { threadId: threadId, text: text, contextRefs: [] }, function () {
+        clearComposerAfterSend(threadId);
+        var page = pageCache.get('Thread:' + threadId); if (page) loadDetail(page);
+      }, composerHost, actionNode);
+    }
+
+    function clearComposerAfterSend(threadId) {
+      if (composerState.threadId !== String(threadId)) return;
+      composerInput.value = '';
+      var empty = { text: '', selectionStart: 0, selectionEnd: 0, scrollTop: 0 };
+      composerState.drafts.set(String(threadId), empty);
+      saveCurrentDraft();
+      syncComposerButtons();
+    }
+
+    function refresh() {
+      if (stopped || !bridge || typeof bridge.unifiedWorkspaceState !== 'function') {
+        navStatus = tr('工作空间服务尚不可用。', 'Workspace services are not available yet.');
+        renderSidebar();
+        return Promise.resolve(false);
+      }
+      var currentScope = getCurrentScope();
+      if (!currentScope) { navStatus = tr('请选择一个空间。', 'Select a space.'); renderSidebar(); return Promise.resolve(false); }
+      var ticket = ++refreshEpoch;
+      navStatus = tr('正在读取…', 'Loading…');
+      renderSidebar();
+      return Promise.resolve(bridge.unifiedWorkspaceState(currentScope)).then(function (result) {
+        if (ticket !== refreshEpoch || !sameScope(currentScope, getCurrentScope())) return false;
+        if (!result || result.ok !== true || String(result.spaceId) !== currentScope.spaceId || String(result.scopeRevision) !== String(currentScope.scopeRevision)) throw new Error(messageForError(result, tr('工作空间列表已过期，未显示。', 'The workspace list is stale and was not shown.')));
+        snapshot = result;
+        projectSummaries.clear();
+        navStatus = '';
+        loadLocalPreferences();
+        if (selectedRootId && !(snapshot.roots || []).some(function (item) { return String(item.id) === selectedRootId; })) selectedRootId = '';
+        renderSidebar();
+        var page = currentPage();
+        if (page && page.ref.type !== 'FileRef') loadDetail(page);
+        return true;
+      }).catch(function (error) {
+        if (ticket === refreshEpoch && sameScope(currentScope, getCurrentScope())) {
+          navStatus = messageForError(error);
+          snapshot = null;
+          renderSidebar();
+        }
+        return false;
+      });
+    }
+
+    function handleScopeChange() {
+      var next = getCurrentScope();
+      if (sameScope(scope, next)) return;
+      var previousScope = scope;
+      var pendingThreadId = composerState.threadId;
+      if (pendingThreadId && !composerState.composing) {
+        clearTimeout(composerSelectionTimer); composerSelectionTimer = 0;
+        var pendingDraft = draftFromInput();
+        composerState.drafts.set(String(pendingThreadId), pendingDraft);
+        persistDraft(String(pendingThreadId), pendingDraft, previousScope);
+      }
+      cancelSearch();
+      refreshEpoch += 1; detailEpoch += 1; treeEpoch += 1;
+      clearTimeout(searchDebounceTimer); searchDebounceTimer = 0;
+      clearTimeout(fileRefreshTimer); fileRefreshTimer = 0;
+      clearTimeout(queryPreferenceTimer); queryPreferenceTimer = 0;
+      clearTimeout(composerSelectionTimer); composerSelectionTimer = 0;
+      pageCache.forEach(function (page) { if (page.node.parentNode) page.node.parentNode.removeChild(page.node); });
+      pageCache.clear(); backStack = []; currentPageKey = ''; legacyReturnPageKey = ''; legacyHop = false;
+      snapshot = null; selectedRootId = ''; treeCache.clear(); treeErrors.clear(); treeCursors.clear(); treeRequests.clear(); treeLoading.clear();
+      projectSummaries.clear();
+      indexCoverage.clear(); indexErrors.clear(); indexLoading.clear();
+      searchResults = []; searchCursor = null; searchCoverage = null; searchComplete = false; searchError = ''; searchNotice = '';
+      composerState.threadId = ''; composerState.pendingThreadId = null; composerState.drafts.clear(); composerDraftEpochs.clear();
+      if (composerInput) composerInput.value = '';
+      showWorkspace(false);
+      scope = next;
+      refresh();
+    }
+
+    function searchIncludesRoot(rootId) {
+      if (!rootId) return true;
+      return scopeForSearch().some(function (id) { return String(id) === String(rootId); });
+    }
+
+    function updateSearchCoverage(rootId, coverage) {
+      if (!coverage) return;
+      if (Array.isArray(searchCoverage)) {
+        var found = false;
+        searchCoverage = searchCoverage.map(function (item) {
+          if (!item || String(item.rootId || '') !== String(rootId)) return item;
+          found = true;
+          return Object.assign({}, item, coverage);
+        });
+        if (!found) searchCoverage.push(coverage);
+      } else if (searchCoverage && String(searchCoverage.rootId || '') === String(rootId)) {
+        searchCoverage = Object.assign({}, searchCoverage, coverage);
+      }
+    }
+
+    function clearRootTreeCache(rootId) {
+      var prefix = String(rootId) + '::';
+      [treeCache, treeErrors, treeCursors, treeRequests].forEach(function (map) {
+        Array.from(map.keys()).forEach(function (key) { if (String(key).indexOf(prefix) === 0) map.delete(key); });
+      });
+      Array.from(treeLoading).forEach(function (key) { if (String(key).indexOf(prefix) === 0) treeLoading.delete(key); });
+    }
+
+    function clearSearchForFileChange(message) {
+      clearTimeout(fileRefreshTimer);
+      fileRefreshTimer = 0;
+      cancelSearch();
+      searchQueryId = '';
+      searchResults = [];
+      searchCursor = null;
+      searchComplete = false;
+      searchNotice = '';
+      searchError = message || '';
+      renderSidebar();
+    }
+
+    function refreshSearchAfterFileChange() {
+      if (!queryText.trim()) return;
+      clearTimeout(fileRefreshTimer);
+      var expectedScope = getCurrentScope();
+      var expectedQuery = queryText;
+      fileRefreshTimer = setTimeout(function () {
+        fileRefreshTimer = 0;
+        if (!sameScope(expectedScope, getCurrentScope()) || String(queryText) !== expectedQuery || !queryText.trim()) return;
+        runSearch(true);
+      }, 180);
+    }
+
+    function handleFileWorkspaceEvent(event) {
+      var fileEvent = event && event.fileEvent;
+      if (!fileEvent) {
+        var coarseRoot = event && event.rootId ? String(event.rootId) : '';
+        if (coarseRoot) clearRootTreeCache(coarseRoot);
+        else { treeCache.clear(); treeErrors.clear(); treeCursors.clear(); treeRequests.clear(); treeLoading.clear(); indexCoverage.clear(); indexErrors.clear(); indexLoading.clear(); }
+        if (queryText.trim() && searchIncludesRoot(coarseRoot)) {
+          clearSearchForFileChange(tr('文件索引状态无法确认，请重新搜索。', 'File index status could not be confirmed. Search again.'));
+        } else renderSidebar();
+        return 'unknown';
+      }
+
+      var rootId = fileEvent.rootId ? String(fileEvent.rootId) : '';
+      var coverage = fileEvent.coverage && typeof fileEvent.coverage === 'object' ? fileEvent.coverage : null;
+      var wasScanningIncomplete = !!queryText.trim() && searchComplete === false && Array.isArray(searchCoverage) &&
+        searchCoverage.some(function (item) { return item && item.scanning === true; });
+      if (rootId && coverage) {
+        indexCoverage.set(rootId, Object.assign({}, indexCoverage.get(rootId) || {}, coverage, { rootId: rootId }));
+        indexErrors.delete(rootId);
+        updateSearchCoverage(rootId, coverage);
+      }
+      if (fileEvent.type === 'progress' || fileEvent.type === 'indexed' && fileEvent.changed === false) {
+        renderSidebar();
+        var isScanning = Array.isArray(searchCoverage) && searchCoverage.some(function (item) { return item && item.scanning === true; });
+        if (fileEvent.type === 'indexed' && wasScanningIncomplete && !isScanning && !searchComplete && queryText.trim() && searchIncludesRoot(rootId)) {
+          // A search made during a fallback scan cannot claim a complete
+          // no-hit result until the scan finishes. Refresh once at the last
+          // indexed event while preserving any already visible matches.
+          runSearch(true, { preserveResults: true });
+        }
+        return 'stable';
+      }
+
+      if (fileEvent.type === 'unavailable' || fileEvent.type === 'revoked') {
+        if (rootId) {
+          indexCoverage.set(rootId, Object.assign({}, indexCoverage.get(rootId) || {}, coverage || {}, { rootId: rootId, status: fileEvent.type === 'revoked' ? 'revoked' : 'unavailable' }));
+          indexErrors.set(rootId, tr('目录索引不可用。', 'Folder index is unavailable.'));
+          clearRootTreeCache(rootId);
+        }
+        if (queryText.trim() && searchIncludesRoot(rootId)) {
+          clearSearchForFileChange(tr(fileEvent.type === 'revoked' ? '目录权限已撤回，搜索结果已清除。' : '目录索引不可用，搜索结果已清除。',
+            fileEvent.type === 'revoked' ? 'Folder access was revoked; search results were cleared.' : 'Folder index is unavailable; search results were cleared.'));
+        } else renderSidebar();
+        return 'unavailable';
+      }
+
+      var changed = fileEvent.type === 'dirty' || fileEvent.changed === true;
+      if (!changed) { renderSidebar(); return 'stable'; }
+      if (rootId) clearRootTreeCache(rootId);
+      if (!queryText.trim() || !searchIncludesRoot(rootId)) { renderSidebar(); return 'changed'; }
+      cancelSearch();
+      searchQueryId = '';
+      searchResults = [];
+      searchCursor = null;
+      searchComplete = false;
+      searchError = '';
+      searchNotice = tr('文件已变化，正在刷新搜索…', 'Files changed. Refreshing search…');
+      renderSidebar();
+      refreshSearchAfterFileChange();
+      return 'changed';
+    }
+
+    function handleWorkspaceEvent(event) {
+      if (!event || !scope || String(event.spaceId) !== scope.spaceId) return;
+      if (event.source === 'files') {
+        var fileEffect = handleFileWorkspaceEvent(event);
+        var filePage = currentPage();
+        var changedRootId = event.fileEvent && event.fileEvent.rootId || event.rootId || '';
+        if (filePage && filePage.ref.type === 'FileRef' && ['changed', 'unavailable', 'unknown'].indexOf(fileEffect) >= 0 &&
+            (!changedRootId || String(filePage.ref.rootId || '') === String(changedRootId))) loadFilePage(filePage);
+        return;
+      }
+      if (event.source === 'transcript') {
+        var transcriptPage = currentPage();
+        if (transcriptPage && (transcriptPage.ref.type === 'Thread' || transcriptPage.ref.type === 'WorkTask')) loadDetail(transcriptPage);
+        return;
+      }
+      refresh();
+    }
+
+    function start() {
+      if (started) return controller;
+      if (!sidebarMount || !contentMount) throw new Error('Unified workspace mounts are required');
+      createShell();
+      scope = getCurrentScope();
+      started = true;
+      if (bridge && typeof bridge.onUnifiedWorkspaceChanged === 'function') {
+        try {
+          eventUnsubscribe = bridge.onUnifiedWorkspaceChanged(handleWorkspaceEvent);
+        } catch (error) {}
+      }
+      refresh();
+      return controller;
+    }
+
+    function destroy() {
+      stopped = true;
+      cancelSearch();
+      if (typeof eventUnsubscribe === 'function') eventUnsubscribe();
+      clearTimeout(searchDebounceTimer); clearTimeout(queryPreferenceTimer); clearTimeout(composerSelectionTimer); clearTimeout(fileRefreshTimer);
+      if (navigationMount && navigationMount.parentNode) navigationMount.parentNode.removeChild(navigationMount);
+      if (contentRoot && contentRoot.parentNode) contentRoot.parentNode.removeChild(contentRoot);
+    }
+
+    var controller = {
+      start: start,
+      refresh: refresh,
+      destroy: destroy,
+      setView: setView,
+      open: openEntity,
+      openBotRelations: openBotRelations,
+      goBack: goBack,
+      returnFromLegacy: returnFromLegacy,
+      close: closeWorkspacePage,
+      handleScopeChange: handleScopeChange,
+      getState: function () { return { view: view, scope: scope && Object.assign({}, scope), currentRef: currentPage() && Object.assign({}, currentPage().ref), backStack: backStack.slice() }; }
+    };
+    return controller;
+  }
+
+  root.OpenBotUnifiedWorkspace = { create: create, init: function (options) { return create(options).start(); } };
+})(window);

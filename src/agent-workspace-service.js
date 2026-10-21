@@ -69,6 +69,9 @@ class AgentWorkspaceService {
         return executeNative({ ...options, cwd: original.cwd,
           sessionKey: options.sessionKey + ':lane:' + lane,
           onPermission: original.onPermission,
+          onSession: original.onSession,
+          onProtocolEvidence: original.onProtocolEvidence,
+          onDispatch: original.onDispatch,
           maxOutputBytes: original.maxOutputBytes,
           maxBufferBytes: original.maxBufferBytes,
           beforeExecute: () => {

@@ -1,0 +1,310 @@
+#!/usr/bin/env node
+'use strict';
+
+// Real renderer, preload, creation IPC, storage and ACP runtime. Only owned
+// provider executables are fixtures; no installed App or real login HOME.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { _electron } = require('playwright-core');
+const { appAction } = require('./ui-helpers');
+const { fingerprint } = require('../src/build-fingerprint');
+
+assert(!process.env.OPENBOT_E2E_APP, 'This acceptance runs the current source only, never an installed App');
+const root = path.resolve(__dirname, '..');
+const output = path.resolve(process.env.OPENBOT_E2E_OUT || path.join(root, '../native-mainline-evidence/20261021-executor-creation/ui'));
+const owned = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-creation-ui-owned-'));
+const userData = path.join(owned, 'data'), userHome = path.join(owned, 'home'), binDir = path.join(owned, 'bin');
+const marker = path.join(owned, 'protocol.jsonl'), auth = path.join(owned, 'auth.json');
+const primaryId = 'creation_preserved_primary';
+const checks = [], screenshots = [], identities = [], errors = [], network = [], teardown = [], logs = [];
+const sourceBefore = fingerprint();
+let app, page, failure, originalBot;
+fs.mkdirSync(output, { recursive: true });
+function write(file, data) { fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 }); fs.writeFileSync(file, JSON.stringify(data, null, 2) + '\n', { mode: 0o600 }); }
+const read = file => JSON.parse(fs.readFileSync(file, 'utf8'));
+const events = () => fs.existsSync(marker) ? fs.readFileSync(marker, 'utf8').split('\n').filter(Boolean).map(JSON.parse) : [];
+const prompts = () => events().filter(row => row.event === 'prompt');
+const current = () => page.evaluate(() => window.grokbot.loadState());
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+async function until(fn, label, maximum = 18000) {
+  const deadline = Date.now() + maximum;
+  while (Date.now() < deadline) { const result = await fn(); if (result) return result; await sleep(60); }
+  throw new Error('Timeout: ' + label);
+}
+function pass(name, detail) { checks.push({ name, ok: true, ...(detail ? { detail } : {}) }); console.log('PASS ' + name); }
+async function capture(name) {
+  await page.waitForTimeout(150);
+  const filename = name + '.png'; await page.screenshot({ path: path.join(output, filename) }); screenshots.push(filename);
+}
+async function send(text) { await page.locator('#chat-input').fill(text); await page.locator('#btn-send').click(); }
+async function reply(id, text) {
+  return until(async () => (await current()).bots.find(bot => bot.id === id)?.messages.some(message => message.role === 'bot' && message.text.includes(text)), text + ' is durably saved');
+}
+async function idle() { await until(async () => !await page.locator('#btn-send.stop').count(), 'composer leaves running state'); }
+
+function seed() {
+  for (const dir of [binDir, userHome, userData]) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  write(auth, { authenticated: false });
+  const provider = `#!${process.execPath}
+'use strict';
+const fs=require('node:fs'),path=require('node:path'),readline=require('node:readline');
+const kind=path.basename(process.argv[1]),args=process.argv.slice(2);
+const record=value=>fs.appendFileSync(process.env.OWNED_ADAPTER_MARKER,JSON.stringify({...value,agent:kind,pid:process.pid})+'\\n');
+if(args.length===1&&args[0]==='--version'){record({event:'version'});console.log(kind+' owned-fixture 1.2.3');process.exit(0);}
+if(!((args.length===1&&['--acp','acp'].includes(args[0]))||(kind==='copilot'&&JSON.stringify(args)===JSON.stringify(['--acp','--stdio'])))){record({event:'wrong-transport',args});process.stderr.write('Only ACP is supported');process.exit(91);}
+record({event:'start',args,cwd:process.cwd(),home:process.env.HOME});
+const session='owned-'+kind+'-'+process.pid;
+const send=value=>process.stdout.write(JSON.stringify({jsonrpc:'2.0',...value})+'\\n');
+let pending;
+process.on('SIGTERM',()=>{record({event:'terminated'});process.exit(0);});
+readline.createInterface({input:process.stdin}).on('line',line=>{
+ let request;try{request=JSON.parse(line);}catch{return;}
+ record({event:'method',method:request.method,sessionId:request.params?.sessionId});
+ if(request.method==='initialize')return send({id:request.id,result:{protocolVersion:1,agentInfo:{name:'Owned '+kind,version:'1.2.3'},authMethods:[{id:'native-login',name:'Native login'}],agentCapabilities:{loadSession:true}}});
+ if(request.method==='session/new'){
+  if(kind==='codebuddy'&&!JSON.parse(fs.readFileSync(process.env.OWNED_ADAPTER_AUTH,'utf8')).authenticated){record({event:'auth-required'});return send({id:request.id,error:{code:-32000,message:'OWNED_NATIVE_LOGIN_REQUIRED'}});}
+  record({event:'session-new',sessionId:session,cwd:request.params.cwd,mcpServers:request.params.mcpServers});
+  return send({id:request.id,result:{sessionId:session,modes:{currentModeId:'owned',availableModes:[{id:'owned',name:'Owned mode'}]}}});
+ }
+ if(request.method==='session/load'){record({event:'session-load',sessionId:request.params.sessionId});return send({id:request.id,result:{}});}
+ if(request.method==='session/prompt'){
+  const text=(request.params.prompt||[]).map(item=>item.text||'').join('');
+  const label=text.includes('[WAIT]')?'WAIT':text.includes('[SECOND]')?'SECOND':text.includes('[CUSTOM_RESTART]')?'CUSTOM_RESTART':text.includes('[CUSTOM]')?'CUSTOM':'FIRST';
+  record({event:'prompt',label,sessionId:request.params.sessionId});
+  send({method:'session/update',params:{sessionId:request.params.sessionId,update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:'OWNED_ACP_'+label}}}});
+  if(label==='WAIT'){pending=request.id;return;}
+  return send({id:request.id,result:{stopReason:'end_turn'}});
+ }
+ if(request.method==='session/cancel'){record({event:'canceled'});if(pending)send({id:pending,result:{stopReason:'cancelled'}});return;}
+ if(request.id!=null)send({id:request.id,error:{code:-32601,message:'Unsupported owned fixture method'}});
+});
+`;
+  for (const binary of ['codebuddy', 'qwen', 'kimi', 'cline', 'copilot', 'owned-custom-acp']) fs.writeFileSync(path.join(binDir, binary), provider, { mode: 0o700 });
+  write(path.join(userData, 'ui-appearance.json'), { schema: 1, theme: 'light', language: 'zh-CN' });
+  write(path.join(userData, 'bots.json'), { version: 3, primaryBotId: primaryId, activeId: primaryId,
+    showProgress: true, showToolDetails: false, showBotInteractions: false, chatHistorySide: 'right', companionMode: 'quiet',
+    configOpen: false, view: 'chat', boardLayout: 'grid', boardDrafts: {}, shared: { skills: [], files: [] },
+    bots: [{ id: primaryId, name: '原有主 Bot', color: '#5b8cff', avatar: 'orbit', persona: 'Preserve owned identity',
+      model: 'unused-owned-model', providerId: '', harness: 'legacy', toolsEnabled: false, executionLocation: 'local',
+      agent: null, createdAt: 100, messages: [{ role: 'bot', text: '原有记录保留', ts: 101 }], files: [], skills: [],
+      channels: { telegram: { connected: false } }, memory: { profile: 'OWNED_MEMORY', journal: [] }, summary: null }] });
+  write(path.join(userData, 'config.json'), { apiKey: 'OWNED_UNUSED_KEY', baseUrl: 'http://127.0.0.1:9/v1', model: 'unused-owned-model', profiles: [] });
+}
+
+async function launch(label) {
+  const env = { ...process.env };
+  for (const key of Object.keys(env)) if (/^(?:OPENBOT_|GROKBOT_)/.test(key) || /API_KEY|API_BASE|BASE_URL|TOKEN|SECRET|PASSWORD/.test(key) ||
+    ['NODE_OPTIONS', 'ELECTRON_RUN_AS_NODE', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'KIMI_HOME'].includes(key)) delete env[key];
+  Object.assign(env, { OPENBOT_USERDATA: userData, HOME: userHome, CODEX_HOME: path.join(userHome, '.codex'),
+    PATH: binDir + path.delimiter + '/usr/bin:/bin', OWNED_ADAPTER_MARKER: marker, OWNED_ADAPTER_AUTH: auth });
+  app = await _electron.launch({ executablePath: require('electron'), args: [root], cwd: root, env, timeout: 35000 });
+  app.process().stdout?.on('data', bytes => logs.push({ label, stream: 'stdout', text: bytes.toString() }));
+  app.process().stderr?.on('data', bytes => logs.push({ label, stream: 'stderr', text: bytes.toString() }));
+  page = await app.firstWindow(); page.setDefaultTimeout(9000);
+  page.on('pageerror', error => errors.push({ label, message: error.message }));
+  page.on('request', request => { if (/^https?:/.test(request.url())) network.push({ label, url: request.url() }); });
+  await page.locator('#chat-input').waitFor();
+  await (await app.browserWindow(page)).evaluate(win => win.setSize(1440, 940));
+  const identity = await app.evaluate(({ app, session }) => {
+    global.__adapterNetwork = [];
+    session.defaultSession.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (details, done) => {
+      global.__adapterNetwork.push(details.url); done({ cancel: true });
+    });
+    return { userData: app.getPath('userData'), appPath: app.getAppPath(), packaged: app.isPackaged, executable: process.execPath, version: app.getVersion() };
+  });
+  assert.equal(identity.userData, userData); assert.equal(identity.appPath, root); assert.equal(identity.packaged, false);
+  const info = await page.evaluate(() => window.grokbot.info());
+  identity.sourceSha256 = info.runtime.build.sourceSha256; identity.label = label;
+  assert.equal(identity.sourceSha256, sourceBefore.sourceSha256, 'runtime must match this frozen source');
+  identities.push(identity);
+  await page.evaluate(() => {
+    window.__adapterEvents = { done: [], errors: [] };
+    window.grokbot.onDone(value => window.__adapterEvents.done.push(value));
+    window.grokbot.onError(value => window.__adapterEvents.errors.push(value));
+  });
+  await sleep(600);
+}
+
+async function close() {
+  if (!app) return;
+  const closing = app, child = closing.process(); app = null; page = null;
+  const file = path.join(output, 'quit-' + child.pid + '.jsonl');
+  const entry = { pid: child.pid, signalSent: false, graceful: false }; teardown.push(entry);
+  const exited = new Promise(resolve => child.exitCode !== null || child.signalCode !== null ? resolve({ code: child.exitCode, signal: child.signalCode }) : child.once('exit', (code, signal) => resolve({ code, signal })));
+  try {
+    const impl = closing._connection?.toImpl?.(closing);
+    const nodeSocket = impl?._nodeConnection?._transport?._ws, browserSocket = impl?._browserContext?._browser?._connection?._transport?._ws;
+    assert.equal(require('playwright-core/package.json').version, '1.62.1');
+    assert.equal(typeof nodeSocket?.terminate, 'function'); assert.equal(typeof browserSocket?.terminate, 'function');
+    // Match the reviewed Electron44/Playwright teardown in agent-workspace.e2e:
+    // normal App quit runs while attached, then the test debuggers detach.
+    await closing.evaluate(({ app }, filename) => {
+      const fs = process.getBuiltinModule('node:fs'), inspector = process.getBuiltinModule('node:inspector');
+      for (const event of ['before-quit', 'will-quit', 'quit']) app.on(event, (_event, code) => fs.appendFileSync(filename, JSON.stringify({ event, code }) + '\n'));
+      setTimeout(() => { inspector.close(); app.quit(); }, 500);
+      return { scheduled: true };
+    }, file);
+    nodeSocket.terminate();
+    await until(() => fs.existsSync(file) && fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map(JSON.parse).some(row => row.event === 'quit'), 'normal App quit', 45000);
+    browserSocket.terminate();
+    let timer;
+    const result = await Promise.race([exited, new Promise(resolve => { timer = setTimeout(() => resolve(null), 45000); })]).finally(() => clearTimeout(timer));
+    assert(result, 'Owned Electron must exit after normal quit'); assert.equal(result.code, 0); assert.equal(result.signal, null);
+    entry.lifecycle = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map(JSON.parse);
+    for (const event of ['before-quit', 'will-quit', 'quit']) assert(entry.lifecycle.some(row => row.event === event));
+    Object.assign(entry, { exitCode: result.code, signal: result.signal, graceful: true });
+    await closing.close();
+  } catch (error) {
+    entry.error = error.message;
+    if (child.exitCode === null && child.signalCode === null) { entry.signalSent = true; entry.forcedFailureCleanup = true; child.kill('SIGKILL'); await exited; }
+    throw error;
+  }
+}
+
+async function creation() {
+  await page.locator('#btn-new-bot').focus(); await page.keyboard.press('Enter');
+  await page.locator('#m-executor').waitFor({ state: 'visible' });
+  await until(async () => !await page.locator('#m-executor').isDisabled(), 'executor inventory');
+}
+async function discoveryFault(kind) {
+  await app.evaluate(({ app }, kind) => {
+    const require = process.getBuiltinModule('node:module').createRequire(app.getAppPath() + '/main.js');
+    const agents = require('./src/agents'), original = agents.detectAgents;
+    agents.detectAgents = options => {
+      agents.detectAgents = original;
+      if (kind === 'fail') return Promise.reject(new Error('OWNED_CATALOG_READ_FAILURE'));
+      return new Promise((resolve, reject) => { global.__releaseCreationDiscovery = () => Promise.resolve(original(options)).then(resolve, reject); });
+    };
+  }, kind);
+}
+async function create(executorId, name) {
+  await creation(); await page.locator('#m-executor').selectOption(executorId);
+  await page.locator('#m-name').fill(name); await page.locator('#m-persona').fill('OWNED_CREATION_PERSONA');
+  await page.locator('#m-create').click();
+  await until(async () => !await page.locator('#modal-mask').isVisible(), 'new Bot committed');
+  const state = await current(), bot = state.bots.find(bot => bot.id === state.activeId);
+  assert.equal(bot.name, name); assert.equal(bot.persona, 'OWNED_CREATION_PERSONA');
+  assert.equal(state.primaryBotId, primaryId); assert.deepEqual(state.bots.find(bot => bot.id === primaryId), originalBot);
+  return bot;
+}
+
+(async () => {
+  seed(); await launch('zh-initial'); originalBot = (await current()).bots.find(bot => bot.id === primaryId);
+  await creation();
+  assert.equal(await page.locator('#m-executor').inputValue(), 'dsh');
+  const options = await page.locator('#m-executor option').evaluateAll(nodes => nodes.map(n => ({ id: n.value, disabled: n.disabled, text: n.textContent })));
+  assert.equal(options.length, require('../src/agents').CATALOG.length + 3);
+  assert.equal(await page.locator('#m-executor optgroup').count(), 0);
+  assert(options.find(row => row.id === 'agent:codex').disabled);
+  assert.equal(events().filter(row => row.event === 'start').length, 0);
+  await capture('01-new-bot-default-dsh-zh');
+  await page.locator('#m-executor').selectOption('agent:kimi');
+  assert.equal(await page.locator('#m-model').isVisible(), false);
+  assert.match(await page.locator('#m-executor-note').innerText(), /登录|login/i);
+  await capture('02-new-bot-kimi-native-zh');
+  await page.locator('#m-cancel').click();
+  pass('One flat initialization catalog defaults to DSH; absent programs are disabled and native credentials/models remain separate');
+
+  await discoveryFault('fail');
+  await page.locator('#btn-new-bot').focus(); await page.keyboard.press('Enter');
+  await page.locator('#m-executor-retry').waitFor({ state: 'visible' });
+  assert(await page.locator('#m-create').isDisabled()); await page.locator('#m-name').fill('目录失败保留的草稿');
+  await capture('09-catalog-failure-with-retry');
+  await page.locator('#m-executor-retry').click();
+  await until(async () => !await page.locator('#m-executor').isDisabled(), 'catalog retry recovers');
+  assert.equal(await page.locator('#m-name').inputValue(), '目录失败保留的草稿');
+  await page.locator('#m-cancel').click();
+  await discoveryFault('delay');
+  await page.locator('#btn-new-bot').focus(); await page.keyboard.press('Enter');
+  await until(() => app.evaluate(() => typeof global.__releaseCreationDiscovery === 'function'), 'delayed discovery begins');
+  await page.locator('#m-cancel').click(); await creation();
+  await page.locator('#m-executor').selectOption('pi');
+  await app.evaluate(() => global.__releaseCreationDiscovery()); await page.waitForTimeout(180);
+  assert.equal(await page.locator('#m-executor').inputValue(), 'pi'); await page.locator('#m-cancel').click();
+  pass('Catalog failure disables creation and supports retry; a late response from a closed modal cannot reset the reopened choice');
+
+  const ids = [];
+  for (const executor of ['dsh', 'pi', 'legacy']) {
+    const bot = await create(executor, '初始化 ' + executor); ids.push(bot.id);
+    assert.equal(bot.harness, executor); assert.equal(bot.agent, null); assert(bot.model);
+  }
+  pass('All three API frameworks persist their explicit initial choice through the real renderer, preload and host');
+
+  for (const id of ['kimi', 'cline', 'copilot', 'codebuddy']) {
+    const bot = await create('agent:' + id, '初始化 ' + id); ids.push(bot.id);
+    assert.equal(bot.agent.id, id); assert.equal(bot.agent.transport, 'acp'); assert.equal(bot.agent.model, '');
+    if (['kimi', 'copilot'].includes(id)) {
+      await send('[FIRST] Owned initialization ' + id); await reply(bot.id, 'OWNED_ACP_FIRST'); await idle();
+      assert(events().some(row => row.event === 'start' && row.agent === id));
+    }
+  }
+  const another = await create('agent:kimi', '第二个 Kimi'); ids.push(another.id);
+  assert.equal(new Set(ids).size, ids.length);
+  await capture('03-distinct-created-bots-zh');
+  pass('Kimi, Cline, Copilot and CodeBuddy initialize ACP; two Kimi Bots receive independent identities without replacing the primary');
+
+  await creation(); await page.locator('#m-executor').selectOption('agent:cline');
+  await page.locator('#m-name').fill('保留我的草稿');
+  fs.renameSync(path.join(binDir, 'cline'), path.join(binDir, 'cline-disabled'));
+  const beforeFailure = (await current()).bots.length;
+  await page.locator('#m-create').click();
+  await until(async () => !await page.locator('#m-create').isDisabled(), 'failed submit becomes editable');
+  assert.equal(await page.locator('#m-name').inputValue(), '保留我的草稿');
+  assert.equal((await current()).bots.length, beforeFailure);
+  await capture('04-missing-executor-preserves-draft');
+  fs.renameSync(path.join(binDir, 'cline-disabled'), path.join(binDir, 'cline'));
+  await page.locator('#m-name').fill('已修正的草稿');
+  await page.locator('#m-create').click();
+  await until(async () => !await page.locator('#modal-mask').isVisible(), 'corrected form commits after failure');
+  const corrected = await current();
+  assert.equal(corrected.bots.find(bot => bot.id === corrected.activeId)?.name, '已修正的草稿');
+  pass('Executable removal is rejected by the host; draft remains editable and an explicit corrected retry succeeds');
+
+  // The currently active Bot was initialized by the new modal, not onboarding.
+  await send('[FIRST] Initialize with ACP and send a real owned protocol turn.');
+  await reply((await current()).activeId, 'OWNED_ACP_FIRST'); await idle();
+  await send('[SECOND] Reuse the initialized Bot session.');
+  await reply((await current()).activeId, 'OWNED_ACP_SECOND'); await idle();
+  const clineStarts = events().filter(row => row.agent === 'cline' && row.event === 'start');
+  assert.equal(clineStarts.length, 1);
+  assert.equal(new Set(prompts().filter(row => row.agent === 'cline').map(row => row.sessionId)).size, 1);
+  await capture('05-created-cline-two-turn-chat');
+  await send('[WAIT] Stop this owned test turn.');
+  await until(() => events().some(row => row.label === 'WAIT'), 'wait prompt');
+  await page.locator('#btn-send.stop').click(); await idle();
+  await until(() => events().some(row => row.event === 'canceled' || row.event === 'terminated'), 'native stop');
+  pass('A modal-created Cline Bot reaches the actual native runtime, reuses ACP across turns and stops through the visible composer');
+
+  await appAction(page, '#btn-settings'); await page.locator('#set-language').selectOption('en');
+  await page.waitForFunction(() => /restart|重启/i.test(document.querySelector('#set-language-status').textContent));
+  await close(); await launch('en-restart');
+  const restored = await current();
+  for (const id of ids) assert(restored.bots.some(bot => bot.id === id));
+  assert.equal(restored.primaryBotId, primaryId); assert.deepEqual(restored.bots.find(bot => bot.id === primaryId), originalBot);
+  const before = prompts().length;
+  await creation(); assert.equal(await page.locator('#m-executor').inputValue(), 'dsh');
+  assert.doesNotMatch(await page.locator('#m-executor-note').innerText(), /[\u3400-\u9fff]/);
+  await capture('06-new-bot-default-dsh-en');
+  await page.locator('#m-executor').selectOption('agent:copilot');
+  assert.doesNotMatch(await page.locator('#m-executor-note').innerText(), /[\u3400-\u9fff]/);
+  await capture('07-new-bot-copilot-en');
+  await (await app.browserWindow(page)).evaluate(win => win.setSize(980, 940)); await capture('08-new-bot-native-en-980');
+  assert.equal(prompts().length, before);
+  assert.deepEqual(await app.evaluate(() => global.__adapterNetwork), []); assert.deepEqual(network, []); assert.deepEqual(errors, []);
+  assert(!events().some(row => row.event === 'wrong-transport'));
+  assert.equal(fingerprint().sourceSha256, sourceBefore.sourceSha256);
+  pass('Actual restart retains all executor choices; English and 980px UI launch no task, contact no provider and preserve the frozen source');
+})().catch(error => { failure = { message: error.message, stack: error.stack }; console.error(error.stack); }).finally(async () => {
+  if (page && failure) await page.screenshot({ path: path.join(output, 'failure.png') }).catch(() => {});
+  const protocol = events();
+  await close().catch(error => { failure ||= { message: error.message, stack: error.stack }; });
+  if (!failure) fs.rmSync(owned, { recursive: true, force: true });
+  write(path.join(output, 'bot-creation-verification.json'), { schema: 'openbot.bot-creation-ui/1', ok: !failure, passed: checks.length,
+    checks, screenshots, sourceBefore, sourceAfter: fingerprint(), identities, rendererErrors: errors, network, teardown, logs, protocol,
+    temporaryProfilesRemoved: !fs.existsSync(owned), retainedFailureFixtures: failure ? owned : null, failure,
+    limits: 'Owned ACP executable and discovery-failure/timing fixtures: proves real renderer, creation IPC, storage and native routing, not actual vendor login or model compatibility. No installed App, production services or real user home used.' });
+  console.log(checks.length + ' checks; evidence ' + output); process.exitCode = failure ? 1 : 0;
+});
+

@@ -805,6 +805,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
 <link rel="stylesheet" href="openbot-brand-motion.css">
 <link rel="stylesheet" href="openbot-dark-theme.css">
 <link rel="stylesheet" href="openbot-avatar-theme.css">
+<link rel="stylesheet" href="openbot-unified-workspace.css">
 <script src="openbot-theme.js" defer></script>
 </head>
 <body>
@@ -816,6 +817,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
       <div class="name">OpenBot</div>
     <div class="tag" id="app-ver">v0.9.2</div>
     </div>
+    <div data-openbot-unified-workspace-sidebar></div>
     <div class="side-section-head"><div class="side-label" id="bot-list-label" data-i18n-zh="机器人" data-i18n-en="Bots">机器人</div><button class="new-bot-btn" id="btn-new-bot" aria-label="新建机器人" title="新建机器人" data-i18n-aria-label-zh="新建机器人" data-i18n-aria-label-en="New Bot" data-i18n-title-zh="新建机器人" data-i18n-title-en="New Bot" data-i18n-zh="新建机器人" data-i18n-en="New Bot">新建机器人</button></div>
     <div id="bot-list"></div>
     <div class="side-navigation" aria-label="应用操作" data-i18n-aria-label-zh="应用操作" data-i18n-aria-label-en="App actions">
@@ -837,6 +839,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
       <div id="companion-bar" class="ob-companion-bar"></div>
       <div class="work-body">
         <section id="chat-panel">
+          <div data-openbot-unified-workspace-content hidden></div>
           <div id="chat-view">
             <div id="task-strip" class="hidden"></div>
             <div id="brain-activity" class="hidden" data-state="idle" role="status" aria-live="polite" aria-atomic="true" aria-label="超级大脑状态" hidden data-i18n-aria-label-zh="超级大脑状态" data-i18n-aria-label-en="Brain status">
@@ -909,7 +912,8 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
     <h3 id="new-bot-title" data-i18n-zh="新建机器人" data-i18n-en="New Bot">新建机器人</h3>
     <div class="m-sub" id="new-bot-sub" data-i18n-zh="起个名字，告诉它要做什么。其他设置可以稍后调整。" data-i18n-en="Give it a name and a purpose. You can adjust other settings later.">起个名字，告诉它要做什么。其他设置可以稍后调整。</div>
     <div class="cfg-row"><label class="f" for="m-name" data-i18n-zh="名称" data-i18n-en="Name">名称</label><input class="t" id="m-name" placeholder="例如：工作助手" maxlength="20" data-i18n-placeholder-zh="例如：工作助手" data-i18n-placeholder-en="e.g. Work assistant"></div>
-    <div class="cfg-row"><label class="f" for="m-model" data-i18n-zh="模型" data-i18n-en="Model">模型</label><select class="t" id="m-model"></select><input class="t model-custom hidden" id="m-model-custom" placeholder="例如：gpt-4.1-mini" maxlength="120" data-i18n-placeholder-zh="例如：gpt-4.1-mini" data-i18n-placeholder-en="e.g. gpt-4.1-mini"></div>
+    <div class="cfg-row"><label class="f" for="m-executor" data-i18n-zh="执行器" data-i18n-en="Executor">执行器</label><select class="t" id="m-executor" aria-describedby="m-executor-note" disabled></select><div class="cfg-note" id="m-executor-note" role="status" aria-live="polite" data-i18n-zh="正在读取可用执行器…" data-i18n-en="Loading available executors…">正在读取可用执行器…</div><button class="btn hidden" id="m-executor-retry" type="button" data-i18n-zh="重试" data-i18n-en="Retry">重试</button></div>
+    <div class="cfg-row" id="m-model-row"><label class="f" for="m-model" data-i18n-zh="模型" data-i18n-en="Model">模型</label><select class="t" id="m-model"></select><input class="t model-custom hidden" id="m-model-custom" placeholder="例如：gpt-4.1-mini" maxlength="120" data-i18n-placeholder-zh="例如：gpt-4.1-mini" data-i18n-placeholder-en="e.g. gpt-4.1-mini"></div>
     <div class="cfg-row"><label class="f" for="m-persona"><span data-i18n-zh="职责与说话方式" data-i18n-en="Role and communication style">职责与说话方式</span> <span class="optional-label" data-i18n-zh="可稍后填写" data-i18n-en="Optional for now">可稍后填写</span></label><textarea class="t" id="m-persona" placeholder="它擅长什么，怎样帮助你，有什么边界" data-i18n-placeholder-zh="它擅长什么，怎样帮助你，有什么边界" data-i18n-placeholder-en="What it does well, how it helps, and its boundaries"></textarea></div>
     <details class="dialog-disclosure" id="m-appearance">
       <summary><span data-i18n-zh="形象与颜色" data-i18n-en="Appearance and color">形象与颜色</span> <span class="disclosure-preview" id="m-appearance-preview"></span></summary>
@@ -1245,6 +1249,7 @@ node integrations/channels/feishu.mjs run</code></pre>
 <script src="openbot-bot-dashboard.js"></script>
 <script src="openbot-org-workspaces.js"></script>
 <script src="openbot-team-mode.js"></script>
+<script src="openbot-unified-workspace.js"></script>
 <script src="openbot-meetings.js"></script>
 <script src="../src/bot-scope.js"></script>
 <script src="openbot-browser.js"></script>
@@ -2569,6 +2574,10 @@ function selectVisibleBot(id){
   var projection = botScopeProjection();
   if (projection.mode === 'jarvis' && state.view !== 'board' && id !== state.primaryBotId){ openOrgDrawer(); return false; }
   if (projection.mode === 'space' && projection.visibleBotIds.indexOf(id) < 0) return false;
+  // Selecting a Bot is navigation. A perspective-only switch keeps the detail
+  // open; an explicit native Bot selection returns to its original workspace.
+  // Internal legacy hops already hide the page and retain their return link.
+  if (unifiedWorkspaceController && document.body.classList.contains('ouw-detail-open')) unifiedWorkspaceController.close();
   state.activeId = id;
   if (state.botMode !== 'space') unread[id] = 0;
   renderAll();
@@ -6663,6 +6672,29 @@ function syncSpaceInline(projection){
     window.OpenBotOrgWorkspaces.mountInline({host:panel,spaceId:state.activeSpaceId,botId:projection.activeBotId||pendingSpaceBotId||'',requireSpace:true,onStateChange:onInlineOrganizationState,onSelectionChange:onInlineSelection});
   }
 }
+var unifiedWorkspaceController = null;
+var unifiedScopeId = '', unifiedScopeRevision = 0;
+function unifiedWorkspaceScope(){
+  var id = state.botMode === 'space' && state.activeSpaceId ? state.activeSpaceId : 'personal';
+  if (id !== unifiedScopeId){ unifiedScopeId = id; unifiedScopeRevision++; }
+  return {spaceId:id,scopeRevision:unifiedScopeRevision};
+}
+function initUnifiedWorkspace(){
+  if (unifiedWorkspaceController || !bridge || !bridge.unifiedWorkspaceState || !window.OpenBotUnifiedWorkspace) return;
+  unifiedWorkspaceController = window.OpenBotUnifiedWorkspace.init({
+    bridge:bridge,getScope:unifiedWorkspaceScope,
+    getLegacyState:function(){return {activeBotId:state.activeId,botId:state.activeId,bots:state.bots};},
+    openBot:function(botId){selectVisibleBot(botId);},
+    sidebarMount:document.querySelector('[data-openbot-unified-workspace-sidebar]'),
+    contentMount:document.querySelector('[data-openbot-unified-workspace-content]'),
+    onViewChange:function(view){document.body.dataset.ouwView=view;},
+    showLegacyContent:function(visible){
+      document.body.classList.toggle('ouw-detail-open',!visible);
+      if (!visible){$('#workspace').classList.remove('hidden');$('#empty-state').classList.add('hidden');}
+      else { var hasContent = state.botMode === 'space' || !!activeBot(); $('#workspace').classList.toggle('hidden',!hasContent); $('#empty-state').classList.toggle('hidden',hasContent); }
+    }
+  });
+}
 function renderAll(){
   // A full header rebuild replaces the picker node. If it was rebuilt by a
   // mode/state transition, invalidate any pending snapshot reply so it cannot
@@ -6681,8 +6713,10 @@ function renderAll(){
   syncPersonalComposer(b);
   document.body.dataset.jarvisMode = state.botMode === 'jarvis' && !!b ? 'true' : 'false';
   document.body.dataset.botMode = state.botMode;
-  $('#empty-state').classList.toggle('hidden', state.botMode === 'space' || !!b);
-  $('#workspace').classList.toggle('hidden', state.botMode !== 'space' && !b);
+  if (unifiedWorkspaceController) unifiedWorkspaceController.handleScopeChange();
+  var unifiedDetailOpen = document.body.classList.contains('ouw-detail-open');
+  $('#empty-state').classList.toggle('hidden', unifiedDetailOpen || state.botMode === 'space' || !!b);
+  $('#workspace').classList.toggle('hidden', !unifiedDetailOpen && state.botMode !== 'space' && !b);
   renderSidebar();
   // Keep the singleton surface lifecycle aligned with the mode transition.
   // This unmounts the scoped DOM before normal chat/task controls are laid out.
@@ -6788,43 +6822,203 @@ function renderModalAvatars(){
   });
 }
 
+var creationExecutors = [];
+var creationModalEpoch = 0;
+var creationListEpoch = 0;
+var creationRequestId = null;
+var creationLastPayloadKey = null;
+var creationCatalogReady = false;
+var creationBusy = false;
+var creationError = '';
+function newCreationRequestId(){
+  try { if (window.crypto && typeof window.crypto.randomUUID === 'function') return window.crypto.randomUUID(); }
+  catch (e){}
+  return 'create_' + now().toString(36) + '_' + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+}
+function isApiCreationExecutor(executor){
+  return !!executor && (executor.authentication === 'api-config' || ['dsh','pi','legacy'].indexOf(executor.id) >= 0);
+}
+function isCustomCreationExecutor(executor){
+  if (!executor || executor.id.indexOf('agent:') !== 0) return false;
+  return ['codex','claude','gemini','kimi','qwen','grok','agy','pi','opencode','goose','copilot','amp','aider','codebuddy','cline'].indexOf(executor.id.slice(6)) < 0;
+}
+function creationExecutorById(id){
+  for (var i=0;i<creationExecutors.length;i++) if (creationExecutors[i].id === id) return creationExecutors[i];
+  return null;
+}
+function creationExecutorMessage(executor){
+  if (!creationCatalogReady) return tr("正在读取可用执行器…", "Loading available executors…");
+  if (!executor) return tr("没有可用的执行器。", "No executor is available.");
+  var parts = [];
+  var locale = window.OpenBotI18n && window.OpenBotI18n.locale;
+  if (executor.description && (locale !== 'en' || isCustomCreationExecutor(executor))) parts.push(String(executor.description));
+  if (executor.id.indexOf('agent:') === 0){
+    parts.push(tr("本机执行器使用自己的登录和模型设置。检测到已安装不代表已登录或所有功能都兼容；OpenBot 不会替你登录或安装。", "Native executors use their own sign-in and model settings. Detection does not confirm sign-in or full compatibility; OpenBot will not sign in or install them for you."));
+  } else if (isApiCreationExecutor(executor)){
+    parts.push(tr("API 模型使用“设置 → 模型接入”中的配置。", "API models use the configuration in Settings → API connection."));
+  }
+  if (executor.available !== true) parts.push(tr("未安装；安装后可重试。", "Not installed. Retry after installing it."));
+  return parts.join(' ');
+}
+function updateCreationExecutorForm(){
+  var select = $('#m-executor');
+  var executor = creationExecutorById(select.value);
+  var apiExecutor = isApiCreationExecutor(executor);
+  var available = !!executor && executor.available === true;
+  var note = $('#m-executor-note');
+  var message = creationExecutorMessage(executor);
+  if (creationError) message += (message ? ' ' : '') + creationError;
+  note.textContent = message;
+  note.classList.toggle('error', !!creationError);
+  $('#m-model-row').classList.toggle('hidden', !apiExecutor);
+  $('#m-model').disabled = !apiExecutor || creationBusy;
+  $('#m-model-custom').disabled = !apiExecutor || creationBusy;
+  select.disabled = !creationCatalogReady || creationBusy || creationExecutors.length === 0;
+  $('#m-create').disabled = !creationCatalogReady || !available || creationBusy;
+  $('#m-cancel').disabled = creationBusy;
+  $('#m-name').disabled = creationBusy;
+  $('#m-persona').disabled = creationBusy;
+  $('#m-executor-retry').disabled = creationBusy;
+  Array.prototype.forEach.call(document.querySelectorAll('#m-colors .swatch, #m-avatars .avatar-option'), function(option){ option.disabled = creationBusy; });
+}
+function loadCreationExecutors(modalEpoch){
+  var listEpoch = ++creationListEpoch;
+  creationError = '';
+  $('#m-executor-retry').classList.add('hidden');
+  $('#m-executor').disabled = true;
+  $('#m-create').disabled = true;
+  $('#m-executor-note').classList.remove('error');
+  $('#m-executor-note').textContent = tr("正在读取可用执行器…", "Loading available executors…");
+  return Promise.resolve().then(function(){
+    if (!bridge || typeof bridge.listCreationExecutors !== 'function') throw new Error(tr("桌面执行器列表不可用，请重试。", "Desktop executors are unavailable. Please retry."));
+    return bridge.listCreationExecutors();
+  }).then(function(result){
+    if (modalEpoch !== creationModalEpoch || listEpoch !== creationListEpoch || $('#modal-mask').classList.contains('hidden')) return;
+    if (!result || result.ok !== true || !Array.isArray(result.executors)) throw new Error((result && (result.error || result.message)) || tr("无法读取执行器列表。", "Couldn't read the executor list."));
+    creationExecutors = result.executors.filter(function(executor){ return executor && typeof executor.id === 'string' && executor.id; }).map(function(executor){
+      return { id:executor.id, name:String(executor.name || executor.id), available:executor.available === true,
+        authentication:executor.authentication || 'unknown', verification:executor.verification || 'declared',
+        description:executor.description ? String(executor.description) : '' };
+    });
+    creationCatalogReady = true;
+    var select = $('#m-executor');
+    select.innerHTML = '';
+    creationExecutors.forEach(function(executor){
+      var option = document.createElement('option');
+      option.value = executor.id;
+      option.textContent = executor.name + (executor.available ? '' : tr("（未安装）", " (not installed)"));
+      option.disabled = !executor.available;
+      select.appendChild(option);
+    });
+    var preferred = creationExecutors.filter(function(executor){ return executor.id === result.defaultExecutorId; })[0];
+    var firstAvailable = creationExecutors.filter(function(executor){ return executor.available; })[0];
+    var initial = preferred || firstAvailable || creationExecutors[0];
+    select.value = initial ? initial.id : '';
+    $('#m-executor-retry').classList.toggle('hidden', !!firstAvailable);
+    updateCreationExecutorForm();
+  }).catch(function(error){
+    if (modalEpoch !== creationModalEpoch || listEpoch !== creationListEpoch || $('#modal-mask').classList.contains('hidden')) return;
+    creationCatalogReady = false;
+    $('#m-executor').disabled = true;
+    $('#m-create').disabled = true;
+    $('#m-executor-note').textContent = tr("无法读取可用执行器，请重试。", "Couldn't load available executors. Please retry.") + (error && error.message ? ' ' + error.message : '');
+    $('#m-executor-note').classList.add('error');
+    $('#m-executor-retry').classList.remove('hidden');
+    $('#m-executor-retry').disabled = false;
+  });
+}
 function openModal(){
   rememberFocus();
+  creationModalEpoch += 1;
+  creationExecutors = [];
+  creationCatalogReady = false;
+  creationBusy = false;
+  creationError = '';
+  creationRequestId = newCreationRequestId();
+  creationLastPayloadKey = null;
   $('#m-name').value = '';
+  $('#m-name').disabled = false;
   $('#m-persona').value = '';
+  $('#m-persona').disabled = false;
   var defaultProfile = activeProfile();
   var initialModel = (defaultProfile && defaultProfile.model) || cfg.model || 'grok-4';
   $('#m-model').value = isKnownModel(initialModel) ? initialModel : 'custom';
   $('#m-model-custom').value = isKnownModel(initialModel) ? '' : initialModel;
   $('#m-model-custom').classList.toggle('hidden', isKnownModel(initialModel));
+  $('#m-model').disabled = true;
+  $('#m-model-custom').disabled = true;
+  $('#m-executor').innerHTML = '<option value="">' + esc(tr("正在读取…", "Loading…")) + '</option>';
+  $('#m-executor').disabled = true;
+  $('#m-executor-retry').classList.add('hidden');
+  $('#m-create').disabled = true;
+  $('#m-cancel').disabled = false;
   state.modalColor = COLORS[0];
   state.modalAvatar = window.OpenBotAvatars ? window.OpenBotAvatars.newForIndex(state.bots.length) : 'orbit';
   $('#m-appearance').open = false;
   renderModalColors();
   renderModalAvatars();
   $('#modal-mask').classList.remove('hidden');
+  updateCreationExecutorForm();
   $('#m-name').focus();
+  loadCreationExecutors(creationModalEpoch);
 }
-function closeModal(){ $('#modal-mask').classList.add('hidden'); restoreFocus($('#btn-new-bot')); }
+function closeModal(force){
+  if (creationBusy && !force) return;
+  creationModalEpoch += 1;
+  creationListEpoch += 1;
+  creationRequestId = null;
+  creationLastPayloadKey = null;
+  creationCatalogReady = false;
+  creationBusy = false;
+  $('#modal-mask').classList.add('hidden');
+  restoreFocus($('#btn-new-bot'));
+}
 
-function createBot(){
+async function createBot(){
+  if (creationBusy || !creationCatalogReady) return;
   var name = $('#m-name').value.trim();
-  if (!name){ toast(tr("给机器人起个名字", "Give the Bot a name")); return; }
-  var chosenModel = $('#m-model').value === 'custom' ? $('#m-model-custom').value.trim() : $('#m-model').value;
-  if (!chosenModel){ toast(tr("请填写自定义模型名称", "Enter a custom model name")); $('#m-model-custom').focus(); return; }
-  var bot = normalizeBot({
-    id: uid(), name: name, color: state.modalColor, avatar: state.modalAvatar,
-    model: chosenModel,
-    temperature: 0.7, persona: $('#m-persona').value.trim(), toolsEnabled:false,
-    channels: { telegram:{connected:false,token:''} },
-    messages: [], files: [], skills: [],
-    memory: { profile:'', journal:[] },
-    summary: null,
-    createdAt: now()
-  });
-  state.bots.unshift(bot);
-  state.activeId = bot.id;
-  closeModal(); renderAll();
+  if (!name){ toast(tr("给机器人起个名字", "Give the Bot a name")); $('#m-name').focus(); return; }
+  var executor = creationExecutorById($('#m-executor').value);
+  if (!executor || executor.available !== true){
+    $('#m-executor-note').textContent = tr("请选择一个已安装的执行器。", "Choose an installed executor.");
+    $('#m-executor-note').classList.add('error');
+    return;
+  }
+  var apiExecutor = isApiCreationExecutor(executor);
+  var chosenModel = apiExecutor ? ($('#m-model').value === 'custom' ? $('#m-model-custom').value.trim() : $('#m-model').value) : '';
+  if (apiExecutor && !chosenModel){ toast(tr("请填写自定义模型名称", "Enter a custom model name")); $('#m-model-custom').focus(); return; }
+  var request = { name:name, executorId:executor.id, persona:$('#m-persona').value.trim(), color:state.modalColor, avatar:state.modalAvatar };
+  if (apiExecutor) request.model = chosenModel;
+  var payloadKey = JSON.stringify(request);
+  if (!creationRequestId || (creationLastPayloadKey && creationLastPayloadKey !== payloadKey)) creationRequestId = newCreationRequestId();
+  var modalEpoch = creationModalEpoch;
+  var requestId = creationRequestId;
+  creationBusy = true;
+  updateCreationExecutorForm();
+  try {
+    var saved = await flush();
+    if (saved && saved.ok === false) throw new Error(saved.error || saved.message || tr("保存当前状态失败。", "Couldn't save the current state."));
+    if (modalEpoch !== creationModalEpoch || $('#modal-mask').classList.contains('hidden')) return;
+    creationLastPayloadKey = payloadKey;
+    request.requestId = requestId;
+    if (!bridge || typeof bridge.createBot !== 'function') throw new Error(tr("桌面 Bot 创建服务不可用。", "Desktop Bot creation is unavailable."));
+    var result = await bridge.createBot(request);
+    if (!result || result.ok !== true || !result.state) throw new Error((result && (result.error || result.message)) || tr("无法创建机器人。", "Couldn't create the Bot."));
+    if (modalEpoch !== creationModalEpoch) return;
+    if (!result.botId || !result.state.bots.some(function(bot){ return bot && bot.id === result.botId; })) throw new Error(tr("创建结果中缺少新 Bot。", "The created Bot is missing from the result."));
+    applyRemoteState(result.state);
+    if (state.botMode !== 'all') setBotMode('all', {restore:false});
+    if (!selectVisibleBot(result.botId)) throw new Error(tr("无法打开新 Bot。", "Couldn't open the new Bot."));
+    var selectedStateSave = await flush();
+    if (selectedStateSave && selectedStateSave.ok === false) throw new Error(selectedStateSave.error || selectedStateSave.message || tr("无法保存当前 Bot。", "Couldn't save the current Bot."));
+    creationBusy = false;
+    closeModal(true);
+  } catch (error){
+    if (modalEpoch !== creationModalEpoch) return;
+    creationBusy = false;
+    creationError = tr("创建失败：", "Couldn't create the Bot: ") + String(error && error.message || error || '');
+    updateCreationExecutorForm();
+  }
 }
 
 /* ---------- 智能体工作空间 ---------- */
@@ -7527,6 +7721,13 @@ function init(){
     $('#m-model-custom').classList.toggle('hidden', this.value !== 'custom');
     if (this.value === 'custom') $('#m-model-custom').focus();
   });
+  $('#m-executor').addEventListener('change', function(){
+    creationError = '';
+    updateCreationExecutorForm();
+  });
+  $('#m-executor-retry').addEventListener('click', function(){
+    if (!creationBusy) loadCreationExecutors(creationModalEpoch);
+  });
 
   $('#btn-new-bot').addEventListener('click', openModal);
   $('#btn-hidden-bots').addEventListener('click', function(){
@@ -7726,7 +7927,13 @@ function init(){
     if (document.hidden){ clearTimeout(screenRefreshTimer); screenRefreshTimer = 0; }
     else { refreshScreenList(); }
   });
-  window.addEventListener('beforeunload', flush);
+  window.addEventListener('beforeunload', function(){
+    // The main-process archive fence can refuse this last best-effort save.
+    // Observe the rejection; never reopen writes after the shutdown boundary.
+    flush().catch(function(error){
+      console.warn(tr("退出时未保存界面快照：", "Window snapshot was not saved during exit: ") + (error && error.message || error));
+    });
+  });
 
   wireBridge();
 
@@ -7762,6 +7969,7 @@ function init(){
     }
   }).then(function(){
     renderAll();
+    initUnifiedWorkspace();
     // A single display-only organization snapshot restores every sidebar peer
     // in ordinary mode too. Existing version/epoch guards reject late replies.
     loadOrgTasks();

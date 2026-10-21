@@ -56,7 +56,7 @@ const CATALOG = [
     site: 'https://github.com/google-gemini/gemini-cli',
     cli: { args: ['-p', '{prompt}', '--output-format', 'json'], stdin: false },
     acp: null,
-    acpNote: '公开 ACP 入口 qwen --acp；实际能力以当前版本握手为准。'
+    acpNote: 'ACP 能力须按已安装版本配置与握手核实。'
   },
   {
     id: 'kimi',
@@ -179,6 +179,15 @@ CATALOG.push({ id: 'codebuddy', name: 'CodeBuddy Code', vendor: 'Tencent', bin: 
   desc: '腾讯 CodeBuddy 命令行智能体，通过公开 ACP 协议接入；不是 WorkBuddy 桌面',
   site: 'https://www.codebuddy.ai/docs/cli/acp', cli: null, acp: { args: ['--acp'] },
   defaultTransport: 'acp' });
+
+Object.assign(CATALOG.find(spec => spec.id === 'kimi'), { acp: { args: ['acp'] },
+  desc: 'Kimi Code；新建 Bot 默认公开 ACP，保留原 CLI 入口', acpNote: 'kimi acp；登录及能力以已安装版本实际回包为准' });
+CATALOG.push({ id: 'cline', name: 'Cline', vendor: 'Cline', bin: 'cline',
+  desc: 'Cline CLI，通过公开 ACP 接入', site: 'https://docs.cline.bot/cline-cli', cli: null,
+  acp: { args: ['--acp'] }, defaultTransport: 'acp' });
+
+Object.assign(CATALOG.find(spec => spec.id === 'copilot'), { acp: { args: ['--acp', '--stdio'] },
+  acpNote: '公开预览 ACP；须核实已安装版本与握手' });
 
 // OpenBot is a protocol client, not a sandbox for arbitrary third-party CLIs.
 CATALOG.forEach((spec) => {
@@ -697,7 +706,10 @@ class AcpClient {
   handleNotification(msg) {
     if (msg.method !== 'session/update') return;
     if (this.sessionId && (!msg.params || msg.params.sessionId !== this.sessionId)) return;
-    try { this.acpState.applySessionUpdate(msg.params); }
+    try {
+      const changed = this.acpState.applySessionUpdate(msg.params);
+      if (changed && typeof this.onState === 'function') this.onState(this.acpState.snapshot());
+    }
     catch (error) { this.close(error).catch(() => {}); return; }
     const update = readAcpUpdate(msg.params);
     if (update.text || update.status) {
@@ -938,6 +950,7 @@ async function runAgent(opts) {
     } catch (e) { reject(new Error('启动失败：' + redactMcpSecrets(e.message, mcpServers))); return; }
     const record = ownChild(child, null, cwd);
     let buf = '', text = '', errBuf = '', protocolError = '', outputBytes = 0;
+    let nativeSessionId = null, usage = null;
     let finished = false;
     const done = (err) => {
       if (finished) return;
@@ -946,8 +959,10 @@ async function runAgent(opts) {
       clearTimeout(timer);
       if (signal) signal.removeEventListener('abort', onAbort);
       stopOwnedChild(child, o.killGraceMs || 300).then(() => {
-        if (err) reject(err);
-        else resolve({ text, model: spec.name + ' · CLI', transport, sessionId: null, resumed: false, sessionMode: 'oneshot' });
+        const nativeEvidence = { transport, sessionId: nativeSessionId, resumed: false, sessionMode: 'oneshot',
+          ...(nativeSessionId ? { sessionEvidence: 'codex-thread-started' } : {}), ...(usage ? { usage } : {}) };
+        if (err) { if (nativeSessionId) err.nativeEvidence = nativeEvidence; reject(err); }
+        else resolve({ text, model: spec.name + ' · CLI', ...nativeEvidence });
       }, reject);
     };
     record.cancel = () => done(new Error('智能体服务正在关闭'));
@@ -965,6 +980,16 @@ async function runAgent(opts) {
       let obj;
       try { obj = JSON.parse(line); } catch (e) {}
       if (!obj) { emit(line + '\n'); return; }
+      // Only this known native event is session evidence. Arbitrary model text,
+      // JSON examples and other CLI providers cannot populate these fields.
+      if (spec.id === 'codex' && obj.type === 'thread.started' && typeof obj.thread_id === 'string' && /^[A-Za-z0-9_-]{1,200}$/.test(obj.thread_id)) {
+        if (nativeSessionId && nativeSessionId !== obj.thread_id) throw new Error('Codex returned conflicting native thread identities');
+        nativeSessionId = obj.thread_id;
+      }
+      if (spec.id === 'codex' && obj.type === 'turn.completed' && obj.usage && typeof obj.usage === 'object') {
+        const observed = Object.fromEntries(['input_tokens', 'cached_input_tokens', 'output_tokens'].filter(key => Number.isSafeInteger(obj.usage[key]) && obj.usage[key] >= 0).map(key => [key, obj.usage[key]]));
+        if (Object.keys(observed).length) usage = { ...observed, evidence: 'codex-turn-completed' };
+      }
       if (obj.type === 'error' || obj.type === 'turn.failed' || (obj.type === 'result' && obj.is_error === true)) {
         const detail = (typeof obj.message === 'string' && obj.message) || (obj.error && obj.error.message) || (typeof obj.result === 'string' && obj.result) || '智能体报告执行失败';
         if (detail && !protocolError) {

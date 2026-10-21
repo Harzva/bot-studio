@@ -1,0 +1,51 @@
+'use strict';
+const test = require('node:test'), assert = require('node:assert/strict');
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+const { verify, REQUIRED, digest } = require('../scripts/verify-unified-workspace-delivery');
+async function fixture(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-delivery-verifier-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const file = path.join(root, 'owned-evidence.json'); fs.writeFileSync(file, '{"fixture":true}');
+  const sha256 = await digest(file), sourceSha256 = 'a'.repeat(64), finalCommit = 'b'.repeat(40);
+  const entry = { path: file, sha256 }, evidence = { ...entry, kind: 'deterministic-fixture', sourceSha256 };
+  const report = { schemaVersion: 1, status: 'complete', evidenceRoot: root,
+    phases: Object.fromEntries(Array.from({ length: 8 }, (_, i) => ['M' + i, 'complete'])),
+    source: { finalCommit, sourceSha256, uiBaselineSha256: 'c'.repeat(64) }, artifact: { ...entry, asar: entry },
+    documents: Object.fromEntries(['userGuide','capabilityMatrix','performanceReport','recoveryReport','knownLimitations'].map(key => [key, entry])),
+    acceptance: REQUIRED.map(id => ({ id, status: 'pass', sourceCommit: finalCommit, artifactSha256: sha256, evidence: [evidence] })),
+    finalPackageExecution: { status: 'pass', artifactSha256: sha256, sourceSha256, normalExit: true, ownedResourcesCleaned: true,
+      executors: ['first-fixture','second-fixture'].map(adapterId => ({ adapterId, actual: true, status: 'pass' })) } };
+  return { root, file, report };
+}
+test('closeout verifier accepts a complete structurally valid owned fixture', async t => {
+  const { report } = await fixture(t), result = await verify(report, { checkSource: false });
+  assert.equal(result.ok, true); assert.equal(result.required, 41);
+});
+test('closeout verifier rejects missing, duplicate and unknown acceptance IDs', async t => {
+  for (const change of [rows => rows.pop(), rows => rows.push(rows[0]), rows => rows.push({ ...rows[0], id: 'NAV99' })]) {
+    const { report } = await fixture(t); change(report.acceptance);
+    assert.equal((await verify(report, { checkSource: false })).ok, false);
+  }
+});
+test('closeout verifier rejects incomplete phase and unverified required scene', async t => {
+  const { report } = await fixture(t); report.phases.M7 = 'in_progress'; report.acceptance[0].status = 'not_run';
+  const result = await verify(report, { checkSource: false });
+  assert(result.errors.some(error => error.includes('M7'))); assert(result.errors.some(error => error.includes('NAV01: status')));
+});
+test('closeout verifier rejects changed evidence bytes and unavailable artifact', async t => {
+  const { file, report } = await fixture(t); fs.appendFileSync(file, '\nchanged');
+  assert.equal((await verify(report, { checkSource: false })).ok, false);
+  fs.unlinkSync(file); assert.equal((await verify(report, { checkSource: false })).ok, false);
+});
+test('closeout verifier rejects earlier source, other package and out-of-root evidence', async t => {
+  for (const patch of [{ sourceSha256: 'd'.repeat(64) }, { kind: 'packaged-electron', artifactSha256: 'e'.repeat(64) }, { path: '/tmp/outside-evidence.json' }]) {
+    const { report } = await fixture(t); report.acceptance[0].evidence = [{ ...report.acceptance[0].evidence[0], ...patch }];
+    assert.equal((await verify(report, { checkSource: false })).ok, false);
+  }
+});
+test('closeout verifier rejects fixture executor claims, one adapter and unfinished cleanup', async t => {
+  for (const modify of [e => { e.executors[1].actual = false; }, e => { e.executors[1].adapterId = e.executors[0].adapterId; }, e => { e.normalExit = false; }, e => { e.ownedResourcesCleaned = false; }]) {
+    const { report } = await fixture(t); modify(report.finalPackageExecution);
+    assert.equal((await verify(report, { checkSource: false })).ok, false);
+  }
+});

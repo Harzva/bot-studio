@@ -1,0 +1,426 @@
+{
+  "schemaVersion": 1,
+  "goal": "统一工作空间完整交付",
+  "planPath": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/OPENBOT-UNIFIED-WORKSPACE-DELIVERY-PLAN.md",
+  "planSha256": "619b0e11b73f0c74ffd96d0612400fd7192cb8df869228a07376856c5357ae18",
+  "status": "in_progress",
+  "updatedAt": "2026-10-21T05:08:00.511716+00:00",
+  "source": {
+    "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-unified-workspace",
+    "branch": "codex/unified-workspace-native",
+    "baseCommit": "2eda1277f6df83d7b31933d4f3247f12deb0c3d1",
+    "integrationCommit": "2b03aac22cf74af85fdcd38a08a2a675df42e000",
+    "includedProducts": [
+      "e506597c89833faa31ad42bd3b1ed50fe4853292",
+      "25585deb6f3084d45ae15c762e80278b9dfeb09d",
+      "9dcd8e6a46c1b9b8bde35f259c7c838b4a55c0a5",
+      "1856ad9ddab76b3488d908b2e587c7f7599d4aa5"
+    ],
+    "finalCommit": null,
+    "sourceSha256": null,
+    "uiBaselineSha256": null,
+    "candidateVersion": "0.11.0",
+    "partialInputs": [
+      {
+        "commit": "1e0324259c1027fe5f2289ba0bd3171b5004dc7e",
+        "scope": "renderer/assets/agent-logos: exact 23 static asset/manifest/license files only",
+        "evidence": "source/logo-assets-import.json"
+      }
+    ]
+  },
+  "artifact": null,
+  "evidenceRoot": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace",
+  "phases": {
+    "M0": "in_progress",
+    "M1": "in_progress",
+    "M2": "in_progress",
+    "M3": "in_progress",
+    "M4": "in_progress",
+    "M5": "in_progress",
+    "M6": "in_progress",
+    "M7": "not_run"
+  },
+  "installation": "not_authorized_for_this_candidate",
+  "acceptance": [
+    {
+      "id": "NAV01",
+      "scenario": "三视角全部 6 个切换方向；中央内容、Task/Thread 身份、执行者和运行状态不变",
+      "status": "not_run",
+      "sourceCommit": null,
+      "artifactSha256": null,
+      "evidence": []
+    },
+    {
+      "id": "NAV02",
+      "scenario": "运行中、已完成、未归项目会话分别切换；不新建任务、不重发、不取消原执行",
+      "status": "not_run",
+      "sourceCommit": null,
+      "artifactSha256": null,
+      "evidence": []
+    },
+    {
+      "id": "NAV03",
+      "scenario": "中文 IME、草稿、光标、选区和滚动恢复；打开文件再返回内容保持；同一BOT两个Thread的草稿互不覆盖",
+      "status": "not_run",
+      "sourceCommit": null,
+      "artifactSha256": null,
+      "evidence": []
+    },
+    {
+      "id": "NAV04",
+      "scenario": "重启恢复视角和展开位置；新用户默认 BOT；原空间选择偏好保持",
+      "status": "not_run",
+      "sourceCommit": null,
+      "artifactSha256": null,
+      "evidence": []
+    },
+    {
+      "id": "NAV05",
+      "scenario": "点击另一 BOT 才导航；旧任务负责人不变；下一条消息的接收者明确",
+      "status": "not_run",
+      "sourceCommit": null,
+      "artifactSha256": null,
+      "evidence": []
+    },
+    {
+      "id": "NAV06",
+      "scenario": "中英、浅深色、980/1280 像素常用窗口、长名称、键盘和读屏标签无遮挡/不可达控件",
+      "status": "not_run",
+      "sourceCommit": null,
+      "artifactSha256": null,
+      "evidence": []
+    },
+    {
+      "id": "REL01",
+      "scenario": "BOT↔项目、Root↔项目、Root↔BOT 全部双向可查；验证多对多与多个目录",
+      "status": "not_run",
+      "sourceCommit": null,
+      "artifactSha256": null,
+      "evidence": []
+    },
+    {
+      "id": "REL02",
+      "scenario": "任务↔Thread↔Run 可双向定位，跨执行器、多次尝试不复制业务任务",
+      "status": "not_run",
+      "sourceCommit": null,
+      "artifactSha256": null,
+      "evidence": []
+    },
+    {
+      "id": "REL03",
+      "scenario": "改名、解除关联、归档、目录移动和文件删除保留正确历史，不误跳同名对象",
+      "status": "not_run",
+      "sourceCommit": null,
+      "artifactSha256": null,
+      "evidence": []
+    },
+    {
+      "id": "REL04",
+      "scenario": "负责人、关联、配置目录、实际读取和实际修改分开；每条事实有证据或明确未知",
+      "status": "not_run",
+      "sourceCommit": null,
+      "artifactSha256": null,
+      "evidence": []
+    },
+    {
+      "id": "SCOPE01",
+      "scenario": "同 BOT 在两个空间的配置、消息、记忆和实例文件不串范围；成员不可越权查看",
+      "status": "not_run",
+      "sourceCommit": null,
+      "artifactSha256": null,
+      "evidence": []
+    },
+    {
+      "id": "SCOPE02",
+      "scenario": "关联、计数、搜索片段、深链接与上下文详情同样受控；撤销后旧缓存不可继续展示",
+      "status": "not_run",
+      "sourceCommit": null,
+      "artifactSha256": null,
+      "evidence": []
+    },
+    {
+      "id": "SCOPE03",
+      "scenario": "空间切换时的迟到列表、搜索与执行响应不会画到新空间",
+      "status": "not_run",
+      "sourceCommit": null,
+      "artifactSha256": null,
+      "evidence": []
+    },
+    {
+      "id": "FILE01",
+      "scenario": "文件树来自真实绑定目录；宿主、路径、worktree准确；空态和远端离线诚实",
+      "status": "not_run",
+      "sourceCommit": null,
+      "artifactSha256": null,
+      "evidence": []
+    },
+    {
+      "id": "FILE02",
+      "scenario": "可靠改名保留fileId，删除后同名重建不误认；跨宿主同名Root不合并",
+      "status": "not_run",
+      "sourceCommit": null,
+      "artifactSha256": null,
+      "evidence": []
+    },
+    {
+      "id": "FILE03",
+      "scenario": "符号链接循环/逃逸、路径穿越、权限变更和预览revision变化被正确处理",
+      "status": "not_run",
+      "sourceCommit": null,
+      "artifactSha256": null,
+      "evidence": []
+    },
+    {
+      "id": "SEARCH01",
+      "scenario": "中英文名称、路径、内容、大小写、深层同名文件、有/无命中，结果路径/行/片段准确",
+      "status": "not_run",
+      "sourceCommit": null,
+      "artifactSha256": null,
+      "evidence": []
+    },
+    {
+      "id": "SEARCH02",
+      "scenario": "关闭模型网络后依旧检索；标准集稳态首屏P95达到150/500 ms，不只测后台时间",
+      "status": "not_run",
+      "sourceCommit": null,
+      "artifactSha256": null,
+      "evidence": []
+    },
+    {
+      "id": "SEARCH03",
+      "scenario": "首建、冷启动、增删改名更新、watcher漏事件重扫达到第6节标准且无遗漏",
+      "status": "not_run",
+      "sourceCommit": null,
+      "artifactSha256": null,
+      "evidence": []
+    },
+    {
+      "id": "SEARCH04",
+      "scenario": "快速改词和取消，旧query结果不回写；分页和截断状态准确",
+      "status": "not_run",
+      "sourceCommit": null,
+      "artifactSha256": null,
+      "evidence": []
+    },
+    {
+      "id": "SEARCH05",
+      "scenario": "未索引、过期、忽略、不可读、二进制、超大文件和远端离线的覆盖说明真实",
+      "status": "not_run",
+      "sourceCommit": null,
+      "artifactSha256": null,
+      "evidence": []
+    },
+    {
+      "id": "SEARCH06",
+      "scenario": "压力集不崩溃、不冻住聊天，资源/索引耗时/取消符合冻结门槛",
+      "status": "not_run",
+      "sourceCommit": null,
+      "artifactSha256": null,
+      "evidence": []
+    },
+    {
+      "id": "EXEC01",
+      "scenario": "真实委派A→B及结果回传能查到负责人、来源、任务/Run和产物，无推测父子关系",
+      "status": "not_run",
+      "sourceCommit": null,
+      "artifactSha256": null,
+      "evidence": []
+    },
+    {
+      "id": "EXEC02",
+      "scenario": "两种真实执行器完成第13节任务链；会话、产物与运行证据一致",
+      "status": "not_run",
+      "sourceCommit": null,
+      "artifactSha256": null,
+      "evidence": []
+    },
+    {
+      "id": "EXEC03",
+      "scenario": "原生恢复仅在能力与身份匹配时可用；CLI无sessionId如实显示；观察不重发",
+      "status": "not_run",
+      "sourceCommit": null,
+      "artifactSha256": null,
+      "evidence": []
+    },
+    {
+      "id": "EXEC04",
+      "scenario": "换执行器创建新会话并保留continuedFrom及交接清单；原记录可查",
+      "status": "not_run",
+      "sourceCommit": null,
+      "artifactSha256": null,
+      "evidence": []
+    },
+    {
+      "id": "EXEC05",
+      "scenario": "同一BOT两个Thread的原生会话身份与上下文隔离；并发不会交错发送；重绑不改历史Run映射",
+      "status": "not_run",
+      "sourceCommit": null,
+      "artifactSha256": null,
+      "evidence": []
+    },
+    {
+      "id": "MODEL01",
+      "scenario": "requested/resolved/reported分列；无回报显示未知，配置变化不改过去",
+      "status": "not_run",
+      "sourceCommit": null,
+      "artifactSha256": null,
+      "evidence": []
+    },
+    {
+      "id": "MODEL02",
+      "scenario": "同任务多次执行和运行中模型变化各自留证，执行器名不冒充模型名",
+      "status": "not_run",
+      "sourceCommit": null,
+      "artifactSha256": null,
+      "evidence": []
+    },
+    {
+      "id": "CTX01",
+      "scenario": "消息、文件片段、规则、技能版本、摘要和上级交接可查来源、版本、截断与范围",
+      "status": "not_run",
+      "sourceCommit": null,
+      "artifactSha256": null,
+      "evidence": []
+    },
+    {
+      "id": "CTX02",
+      "scenario": "关联/计划引用、已发送、确认纳入、实际读取可区分；缺少外部内部信息不冒称完整",
+      "status": "not_run",
+      "sourceCommit": null,
+      "artifactSha256": null,
+      "evidence": []
+    },
+    {
+      "id": "CTX03",
+      "scenario": "源文件更新后仍能查看有权访问的当时片段；删除/撤权不被快照或导出绕过",
+      "status": "not_run",
+      "sourceCommit": null,
+      "artifactSha256": null,
+      "evidence": []
+    },
+    {
+      "id": "MIG01",
+      "scenario": "隔离真实旧资料副本迁移；原关键字段、数量、内容、固定资产版本和引用保持",
+      "status": "not_run",
+      "sourceCommit": null,
+      "artifactSha256": null,
+      "evidence": []
+    },
+    {
+      "id": "MIG02",
+      "scenario": "重复迁移/重启不重复；中断、磁盘满、损坏记录有可验证恢复路径",
+      "status": "not_run",
+      "sourceCommit": null,
+      "artifactSha256": null,
+      "evidence": []
+    },
+    {
+      "id": "MIG03",
+      "scenario": "迁移后新任务、关系修改、搜索及重启可用；回退后新增内容可查看，再升级或恢复工具能保持ID/正文/关系/文件",
+      "status": "not_run",
+      "sourceCommit": null,
+      "artifactSha256": null,
+      "evidence": []
+    },
+    {
+      "id": "MIG04",
+      "scenario": "在途写入、源文件变化及SQLite WAL存在时取得一致备份；不识别新schema的旧二进制不接触升级资料",
+      "status": "not_run",
+      "sourceCommit": null,
+      "artifactSha256": null,
+      "evidence": []
+    },
+    {
+      "id": "CONS01",
+      "scenario": "跨库半成功、重复事件、revision乱序和未知执行回执不重复外部动作",
+      "status": "not_run",
+      "sourceCommit": null,
+      "artifactSha256": null,
+      "evidence": []
+    },
+    {
+      "id": "REG01",
+      "scenario": "原有团队、资产冲突恢复、浏览器/桌面、草稿、主题语言和右栏通过适用回归",
+      "status": "not_run",
+      "sourceCommit": null,
+      "artifactSha256": null,
+      "evidence": []
+    },
+    {
+      "id": "PKG01",
+      "scenario": "最终源码、UI基线、真实包与运行实例身份一致，App内数据库及检索依赖可用",
+      "status": "not_run",
+      "sourceCommit": null,
+      "artifactSha256": null,
+      "evidence": []
+    },
+    {
+      "id": "PKG02",
+      "scenario": "实际最终包完成两个真实执行器任务链、检索性能和迁移关键闭环，正常退出并清理自有资源，无新增未披露异常",
+      "status": "not_run",
+      "sourceCommit": null,
+      "artifactSha256": null,
+      "evidence": []
+    },
+    {
+      "id": "DOC01",
+      "scenario": "安装包、校验值、能力矩阵、用户说明、性能及恢复报告可找到且与最终产物一致",
+      "status": "not_run",
+      "sourceCommit": null,
+      "artifactSha256": null,
+      "evidence": []
+    }
+  ],
+  "stageNotes": {
+    "finalAcceptanceClosed": false,
+    "sourceRealExecutorChain": "real-executors/source-02/report.json",
+    "realLegacyCopy": "migration/real-legacy-rehearsal-summary.json",
+    "backendPerformance": "files/frozen-validation.json",
+    "warning": "Stage evidence is not final source or package acceptance. All fixed 41 rows remain unclosed until matching final evidence is verified.",
+    "independentBackendAudit": "source/final-audit/review.json",
+    "sourceLifecycle": "source/lifecycle-03/report.json",
+    "persistentBrowserMigration": "migration/persistent-browser-policy03/real-legacy-rehearsal-summary.json",
+    "fullRegression": "source/full-regression-02.log (full chain exit 0; further project/search changes require frozen final rerun)",
+    "deliveryGateTests": "source/delivery-verifier-01.tap",
+    "immediateRestart": "source/lifecycle-immediate-01/report.json",
+    "independentHelperReview": "source/helper-independent-parent-review.json",
+    "searchProjectRegression": {
+      "node": "source/search-project-regression-03.tap",
+      "electron": "source/search-project-electron-02.tap",
+      "testsEach": 61,
+      "portableBoundaries": "source/search-final-boundaries-01.tap",
+      "independentAudit": "source/search-project-audit/report.json",
+      "portableTests": 17,
+      "independentTestsPerRuntime": 6,
+      "latestFixes": [
+        "Per-visible-batch revision invalidates earlier pagination cursors",
+        "Active compensation scanning sets complete=false even with prior ready coverage"
+      ]
+    },
+    "actualMigration": "migration/source-lifecycle-receipt.json",
+    "migrationOpenFinding": "actual-source-03: one UNSAFE_PATH prepare rejection; 04/05/06 subsequent 12 lifecycles pass, underlying transient component not yet identified",
+    "engineeringWorkspaceRequest": "User requested engineering/factory view with BOT avatars and actual executor logos; immutable Run.projectRef and exact 23 local asset import recorded; Luna UI implementation in progress.",
+    "uiWaitHarnessFinding": "source/playwright-async-predicate-check.json: installed Playwright1.62.1 treats async predicate Promise as success; UI/real-ui/performance IPC waits changed to awaited Node polling; earlier stage receipts do not close final acceptance.",
+    "rootRevocation": {
+      "red": "source/root-revocation-red.tap",
+      "node": "source/root-revocation-node-02.tap",
+      "electron": "source/root-revocation-electron-02.tap",
+      "testsEach": 41,
+      "serviceSha256": "4144564937d15386f8c40527a3c157695c54dde4ddd73188243696bb6edf60aa",
+      "actualRendererValidation": "performance/ui-scope-source-20261021050555-3088-ac887258ca7f0299 (12 source UI checks, normal exit/archive/cleanup; final package repeat pending)"
+    },
+    "nativeNavigationRegression": {
+      "tests": "source/native-navigation-regression-01.tap",
+      "passed": 40,
+      "scope": "Existing task snapshots, native draft controller and steering renderer regression; direct native Bot navigation actual UI rerun pending"
+    }
+  },
+  "planVersion": "1.2",
+  "planAmendments": [
+    {
+      "previousVersion": "1.1",
+      "previousSha256": "a840e2ee270aa2dca6006706fef5e204ad848cf7a111ed3cf1929e6d6e7735e5",
+      "reason": "User clarified engineering/factory view with BOT avatars and actual executor logos; fixed 41 acceptance IDs and performance thresholds unchanged."
+    }
+  ]
+}
