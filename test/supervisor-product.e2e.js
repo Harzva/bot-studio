@@ -165,14 +165,34 @@ async function setup() {
   const sources = await page.evaluate(async () => (await window.grokbot.marketSources()).data);
   assert.equal(sources.length, 1); assert.equal(sources[0].id, 'awesome-bot');
   assert.equal(sources[0].url, 'https://harzva.github.io/awesome-bot/registry/index.json');
-  const templateResponse = await page.evaluate(async () => window.grokbot.marketTemplateDetail({ entryId: 'awesome/supervisor', version: '1.1.0' }));
-  writeEvidence('public-template-response.json', templateResponse);
-  assert.equal(templateResponse.ok, true, templateResponse.message || 'Public template lookup failed');
+  await page.fill('#ob-market .ob-market-toolbar input[type=search]', '监督');
+  const row = page.locator('#ob-market .ob-market-row[data-market-id="awesome/supervisor"]').first();
+  let templateResponse, readError;
+  for (let attempt=0;attempt<3;attempt++) {
+    try {
+      await until(() => page.locator('#ob-market > .ob-market-status').textContent().then(t => !/正在读取市场|Loading market/.test(t)), 'public market UI loading completes', 90000);
+      if (!await row.count() || !await row.isVisible()) throw new Error('Public supervisor row is not available after catalog load');
+      await row.click();
+      templateResponse = await page.evaluate(async () => window.grokbot.marketTemplateDetail({entryId:'awesome/supervisor',version:'1.1.0'}));
+      writeEvidence('public-template-response-attempt-'+attempt+'.json',templateResponse);
+      assert.equal(templateResponse.ok,true,templateResponse.message||'Public template lookup failed');
+      break;
+    } catch(error) {
+      readError=error;
+      const diagnostics=await page.evaluate(async()=>({
+        catalog:await window.grokbot.marketTemplates(),sources:await window.grokbot.marketSources(),
+        visibleStatus:document.querySelector('#ob-market > .ob-market-status')?.textContent
+      }));
+      writeEvidence('public-market-read-attempt-'+attempt+'.json',{error:error.message,...diagnostics});
+      console.error('Public market read attempt '+attempt+': '+error.message);
+      if(attempt<2) await page.click('#ob-market-refresh');
+    }
+  }
+  if(!templateResponse?.ok) throw readError||new Error('Public supervisor remains unavailable');
+  writeEvidence('public-template-response.json',templateResponse);
   const template = templateResponse.data;
   assert.equal(template?.version, '1.1.0', 'Public supervisor 1.1.0 not available');
   assert.equal(template.source.id, 'awesome-bot'); state.publicTemplate = { version: template.version, integrity: template.integrity, source: template.source }; save();
-  await page.fill('#ob-market .ob-market-toolbar input[type=search]', '监督');
-  const row = page.locator('#ob-market .ob-market-row').filter({ hasText: '任务监督 BOT' }).first(); await row.waitFor({ timeout: 120000 }); await row.click();
   await page.click('#ob-market-install'); await page.waitForSelector('#ob-market-plan[open]'); await shot('public-install-plan');
   await page.click('#ob-market-plan .ob-market-primary');
   await until(async () => (await page.evaluate(async () => (await window.grokbot.marketInstallStatus()).data))?.some(r => r.entryId === 'awesome/supervisor' && r.botAlive), 'public install', 120000);
