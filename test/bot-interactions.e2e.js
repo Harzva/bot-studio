@@ -13,7 +13,7 @@ const root = path.resolve(__dirname, '..'), pkg = require('../package.json');
 const selected = process.env.OPENBOT_E2E_APP && path.resolve(process.env.OPENBOT_E2E_APP);
 const executable = selected && (selected.endsWith('.app') ? path.join(selected, 'Contents/MacOS/OpenBot') : selected);
 if (selected) {
-  const allowed='/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/package/frozen10/output/OpenBot-darwin-arm64/OpenBot.app';
+  const allowed='/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/package/frozen11/output/OpenBot-darwin-arm64/OpenBot.app';
   assert.equal(selected,allowed,'Only the frozen isolated candidate is allowed');
   assert.equal(fs.realpathSync(selected),selected,'Candidate bundle must not be a symlink');
   assert.equal(fs.realpathSync(executable),executable,'Candidate executable must not redirect');
