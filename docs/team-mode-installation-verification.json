@@ -1,0 +1,198 @@
+{
+  "schema": 1,
+  "product": "OpenBot native Team mode",
+  "status": "installed-and-open-on-existing-profile",
+  "version": "0.10.17",
+  "completedAt": "2026-10-21T00:59:57.168485+00:00",
+  "authorization": {
+    "userReply": "解除暂停，备份后安装",
+    "scope": "Only the exact previously verified native Team candidate; unrelated installation pauses were not generally lifted."
+  },
+  "worktree": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-team-mode",
+  "branch": "codex/team-mode-native",
+  "candidateDeliveryCommit": "02e429f895acb17f158c2220e03f0f87fe782ebc",
+  "runtimeFreezeCommit": "6870cdce7bccc85bc8b9a8b1fc4cb1e1a605cd63",
+  "installedApp": "/Users/mac/Applications/OpenBot.app",
+  "installedAt": "2026-10-21T00:46:58.354Z",
+  "desktop": {
+    "sourceSha256": "cd2203f01f03dd7416408bc7e7b1367a8ca494c652c3c05100804d075bddb734",
+    "files": 269
+  },
+  "asarSha256": "245b8f54df0b71550d814a283d3a1ba99ececd244b0d6f89095fd60fbfc48543",
+  "uiBaseline": {
+    "id": "openbot-native-ui-20261021-team-mode",
+    "protectedFiles": 98,
+    "inlineStyleBlocks": 1,
+    "protectedSha256": "b6b849ac2a41346c074e64e27ccb72f4aa54a7ec30cf8bf5034a7144dd450e3e",
+    "allOriginal96AndInlineRetained": true
+  },
+  "artifact": {
+    "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-team-mode/delivery/OpenBot-0.10.17-team-e506597-arm64.dmg",
+    "sha256": "5b2b9d4e106e77274c739cb30b10314c32cbd9225acc550f47953a13d356db62",
+    "signature": "ad-hoc; not notarized",
+    "rebuiltForInstallation": false
+  },
+  "previous": {
+    "version": "0.10.15",
+    "sourceSha256": "89e4a45b027641b25b545cba6232530534fe2c3e7ad6207629a52a1e263958ce",
+    "asarSha256": "881d590adc63ab83abb9fdc1f3fe253a0658f25e7c694b651fdaccb0213baf98"
+  },
+  "backup": {
+    "directory": "/Users/mac/Library/Application Support/OpenBot Backups/20261021004420966-team-b2078ab7",
+    "kind": "two full physical previous bundles and both complete private data homes",
+    "previousApp": "/Users/mac/Library/Application Support/OpenBot Backups/20261021004420966-team-b2078ab7/OpenBot-0.10.15.backup-bundle",
+    "originalRollback": "/Users/mac/Library/Application Support/OpenBot Backups/20261021004420966-team-b2078ab7/OpenBot-original.rollback-bundle",
+    "bothDataHomesCompleteAndVerified": true,
+    "zipCreated": false,
+    "oldAppWasAlreadyStopped": true,
+    "forcedTermination": false
+  },
+  "validation": {
+    "independentStaticAudit": {
+      "ok": true,
+      "checks": 8,
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-team-mode/installation/independent-static-audit.json",
+      "fullHomeByteAndModeSealBeforeOrdinaryLaunch": {
+        "at": "2026-10-21T00:51:37.525Z",
+        "phase": "after isolated canonical acceptance and before first ordinary formal-profile launch",
+        "homes": [
+          {
+            "home": "/Users/mac/Library/Application Support/openbot",
+            "sha256": "98df52e8859afbe7fda96a413a9cd7058f9122e4a110799d27d848240432ca92",
+            "entries": 126,
+            "files": 86,
+            "symlinks": 0,
+            "bytes": 7931595,
+            "equalsPreInstallPrivateManifest": true
+          },
+          {
+            "home": "/Users/mac/Library/Application Support/grok-bot-desktop",
+            "sha256": "fbba99d904e75e372f34ba7ec7e68f503054dad03a7c45eedc993f9a254a7846",
+            "entries": 77,
+            "files": 53,
+            "symlinks": 0,
+            "bytes": 7682421,
+            "equalsPreInstallPrivateManifest": true
+          }
+        ]
+      }
+    },
+    "entryGuard": {
+      "passed": 17,
+      "appLaunches": 0,
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-team-mode/installation/entry-guard-validation.json"
+    },
+    "installedNativeFlow": {
+      "ok": true,
+      "checks": 16,
+      "screenshots": 8,
+      "sourceFrozen": true,
+      "modelRequestCount": 7,
+      "allBufferedJSON": true,
+      "externalModelRequests": 0,
+      "rendererErrors": [],
+      "normalExits": [
+        {
+          "pid": 33172,
+          "graceful": true,
+          "exitCode": 0,
+          "signalCode": null
+        },
+        {
+          "pid": 33876,
+          "graceful": true,
+          "exitCode": 0,
+          "signalCode": null
+        }
+      ],
+      "ownedDataRemoved": true,
+      "realHomeUsed": false,
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-team-mode/installation/installed-final/installed-bundle-verification.json"
+    },
+    "ordinaryProfile": {
+      "ok": true,
+      "checkedAt": "2026-10-21T00:57:52.637Z",
+      "app": "/Users/mac/Applications/OpenBot.app",
+      "version": "0.10.17",
+      "sourceSha256": "cd2203f01f03dd7416408bc7e7b1367a8ca494c652c3c05100804d075bddb734",
+      "asarSha256": "245b8f54df0b71550d814a283d3a1ba99ececd244b0d6f89095fd60fbfc48543",
+      "ordinaryMain": {
+        "pid": 37783,
+        "parentPid": 1,
+        "command": "/Users/mac/Applications/OpenBot.app/Contents/MacOS/OpenBot",
+        "noDebugOrUserDataArguments": true
+      },
+      "helpers": 3,
+      "actualDataHome": "/Users/mac/Library/Application Support/openbot",
+      "userDataConfirmedFromHelperArguments": true,
+      "originalBotCount": 5,
+      "originalMessageCount": 8,
+      "allOriginalBotFieldsRetained": true,
+      "allOriginalMessagesRetained": true,
+      "allOriginalPreferencesRetainedExceptNavigationView": true,
+      "navigationView": {
+        "before": "board",
+        "after": "chat",
+        "reason": "Ordinary UI navigation to Chat to open More > Team mode"
+      },
+      "configAndCredentialDocumentsByteEqual": [
+        "config.json"
+      ],
+      "savedAt": {
+        "before": 1792531455378,
+        "after": 1792544026348,
+        "monotonic": true
+      },
+      "legacyHomeUnchanged": true,
+      "taskCount": 0,
+      "activeTasks": 0,
+      "privateFileDelta": {
+        "complete": true,
+        "changed": 18,
+        "added": 13,
+        "removed": 1,
+        "report": "ordinary-private-file-delta.json"
+      },
+      "backupDirectory": "/Users/mac/Library/Application Support/OpenBot Backups/20261021004420966-team-b2078ab7",
+      "defaultProfileLaunched": true,
+      "realModelTaskDispatchedByThisTask": false
+    },
+    "ordinaryUI": {
+      "status": "passed",
+      "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-team-mode/installation/ordinary-ui/verification.json",
+      "entry": "More > Team mode",
+      "finalSurface": "Employee Bots tab, panel left open",
+      "originalBotChoices": 5,
+      "spaceState": "No existing spaces; none seeded",
+      "screenshots": {
+        "saved": false,
+        "inlineOnly": true,
+        "note": "The documented CUA observation API returned screenshots inline; no local screenshot path API was available in this run."
+      },
+      "messagesSent": 0,
+      "tasksRun": 0,
+      "bindingsCreated": 0,
+      "settingsChanged": false
+    }
+  },
+  "preservationScope": "Both entire data homes were byte/mode equal before ordinary launch. Ordinary launch retains every original Bot field, all 8 messages, other checked preferences and configuration bytes; savedAt/caches/lazy empty stores and navigation view can change. Do not claim a running profile is byte-identical.",
+  "testsNotRepeated": "Full npm was candidate-phase evidence; installation added 17 guard validations, 16 canonical isolated flow checks, independent static audit and ordinary UI/profile verification. No rebuild or production provider request.",
+  "parallelNotMerged": [
+    "BOT-ASSETS-POLISH a54433a / 0.10.19",
+    "BOT-SHARED-ASSETS c6e3084 / 0.10.18",
+    "DESKTOP-CLOSEOUT feecfae3",
+    "HETEROGENEOUS-HARNESS in its independent source tree"
+  ],
+  "boundaries": [
+    "Local owner management, no independent employee authentication",
+    "No standalone 0.2.1 data import",
+    "No automatic shift scheduling or complete dynamic DSH panel",
+    "Unsupported native CLI/bound/remote space execution still rejected",
+    "No GitHub/public release, production service, Android, Hub or right-panel changes"
+  ],
+  "priorAttemptsRetained": [
+    "Preflight legacy bots.json assumption corrected before mutation",
+    "LaunchServices raw-path suffix/disabled archival records normalized by independent auditor; no broad unregister"
+  ],
+  "evidenceRoot": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-team-mode/installation"
+}

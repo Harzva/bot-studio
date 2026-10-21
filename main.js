@@ -54,6 +54,7 @@ const { describeSettingsApproval } = require('./src/agent-settings-approval');
 const settingsCommitContext = createSettingsCommitContext();
 const { protectRendererBotSettings, protectRendererPreferences } = require('./src/bot-settings-state');
 const { openOrgWorkspaceService } = require('./src/org-workspace-service');
+const { openTeamModeService } = require('./src/team-mode-service');
 const { openMeetingService } = require('./src/meeting-service');
 const { openMeetingScheduleService, FILE_NAME: MEETING_SCHEDULE_FILE } = require('./src/meeting-schedule-service');
 const { createMeetingScheduleExecutor } = require('./src/meeting-schedule-executor');
@@ -88,6 +89,13 @@ const { readProfileFile, reservedBotIds, retainedRecords, assertDshProfilesExpor
 const { Vault } = require('./src/vault');
 const fileViewerLib = require('./src/file-viewer');
 const { NodeClient } = require('./src/remote');
+const { BotServiceManager } = require('./src/bot-service-manager');
+let botServiceManager;
+function botServices() {
+  if (!botServiceManager) botServiceManager = new BotServiceManager({ home: app.getPath('userData'),
+    getState: () => currentState, config, assertOpen: assertExecutionOpen });
+  return botServiceManager;
+}
 const { RemoteExecution } = require('./src/remote-execution');
 const { CloudOnboarding } = require('./src/cloud-onboarding');
 const tailscale = require('./src/tailscale');
@@ -114,6 +122,7 @@ let executionHost = null;
 let dshHost = null;
 let orgWorkspaceServicePromise = null;
 let orgWorkspaceService = null;
+let teamModeServicePromise = null;
 let agentSettings = null;
 let agentPluginManager = null;
 const ownerSettingHandlers = new Map();
@@ -501,6 +510,16 @@ function getOrgWorkspaceService() {
   return orgWorkspaceServicePromise;
 }
 
+function getTeamModeService() {
+  assertExecutionOpen();
+  if (!teamModeServicePromise) teamModeServicePromise = openTeamModeService({
+    home: path.join(app.getPath('userData'), 'team-mode'),
+    getOrgService: getOrgWorkspaceService,
+    onChanged: () => sendWorkbench('team-mode:changed', {})
+  });
+  return teamModeServicePromise;
+}
+
 // Meetings have their own transcript and execution roots. Opening this entry
 // must never create an organization, grant membership or query workspace memory.
 function getMeetingService() {
@@ -659,6 +678,7 @@ function replaceCurrentState(next) {
   cancelInvalidToolRuns(previousPrimary);
   cancelDeletedBotTasks();
   resetDeletedAgentSessions();
+  botServiceManager?.sync();
 }
 
 function saveRendererState(incoming) {
@@ -2155,7 +2175,7 @@ function stampName() {
 }
 
 function profileIdle() {
-  return !executionClosing && !streams.size && !toolRuns.size && !screenClaims.size && !healthChecks.size && !executions.size &&
+  return !executionClosing && !botServiceManager?.isBusy() && !streams.size && !toolRuns.size && !screenClaims.size && !healthChecks.size && !executions.size &&
     !(desktopSteering && desktopSteering.snapshot().lanes.some(lane => lane.activeStreamId || lane.pendingStreamId || lane.blocked)) &&
     !hub.chains.size && !hub.turns.size && !hub.pendingBindings.size && !cloudOnboarding?.active &&
     !board.list().some(t => ['queued', 'running'].includes(t.status) || t.remoteCancelPending || ['sending', 'unknown'].includes(t.remoteSubmission));
@@ -2252,12 +2272,19 @@ function registerIpc() {
     return ipcMain.handle(channel, (event, ...args) => {
     if (!win || win.isDestroyed() || event.sender !== win.webContents ||
         (event.senderFrame && event.senderFrame !== win.webContents.mainFrame)) throw new Error('拒绝非工作台窗口的请求');
-    if (profileWriteBlocked && !['app:info', 'appearance:get', 'state:load', 'config:get', 'llm:abort', 'task:cancel', 'screen:close', 'screen:status', 'screen:list', 'org-workspaces:stop'].includes(channel)) assertExecutionOpen();
+    if (profileWriteBlocked && !['app:info', 'appearance:get', 'state:load', 'config:get', 'llm:abort', 'task:cancel', 'screen:close', 'screen:status', 'screen:list', 'org-workspaces:stop', 'team-mode:task-stop'].includes(channel)) assertExecutionOpen();
     if (['llm:chat', 'llm:steer', 'llm:test', 'llm:summarize', 'agents:health-check', 'task:dispatch',
       'screen:open', 'screen:act', 'screen:describe', 'channel:bind', 'channel:probe'].includes(channel)) assertExecutionOpen();
     return handler(event, ...args);
     });
   };
+  for (const operation of ['status', 'configure', 'publish', 'grant', 'revoke', 'remove', 'start', 'stop']) {
+    handle('bot-service:' + operation, async (_event, input) => {
+      try { assertExecutionOpen(); return await botServices()[operation](input); }
+      catch (error) { return { ok: false, code: error.code || 'BOT_SERVICE_FAILED',
+        message: /^[A-Z0-9_]+$/.test(error.code || '') ? error.message : uiText('BOT 服务操作未成功，请检查配置后重试。', 'Bot service operation failed. Check settings and retry.') }; }
+    });
+  }
   handle('computer:capabilities', (_event, botId) => {
     const bot = botById(botId);
     if (!bot) throw new Error('找不到这个机器人');
@@ -2324,6 +2351,21 @@ function registerIpc() {
     // Stopping remains available during recovery/exit and never opens a store.
     if (!orgWorkspaceServicePromise) return { ok: true };
     return (await orgWorkspaceServicePromise).stop(input);
+  });
+
+  for (const [channel, method] of Object.entries({
+    'team-mode:state': 'state', 'team-mode:employee-save': 'saveEmployee',
+    'team-mode:task-create': 'taskCreate', 'team-mode:task-claim': 'taskClaim',
+    'team-mode:task-run': 'taskRun', 'team-mode:task-complete': 'taskComplete',
+    'team-mode:chat-send': 'chatSend', 'team-mode:post-message': 'postMessage'
+  })) handle(channel, async (_event, input) => {
+    const service = await getTeamModeService();
+    assertExecutionOpen();
+    return service[method](input);
+  });
+  handle('team-mode:task-stop', async (_event, input) => {
+    if (!teamModeServicePromise) return { ok: true };
+    return (await teamModeServicePromise).taskStop(input);
   });
 
   for (const [channel, method] of Object.entries({
@@ -4127,6 +4169,17 @@ app.on('before-quit', (event) => {
     }
     // Stop future claims and drain the current scheduled meeting first. Its
     // adapter uses the shared meeting service to stop and await its own run.
+    if (teamModeServicePromise) {
+      try { await teamModeServicePromise.then(service => service.close(), () => undefined); }
+      catch (error) {
+        shutdownStarted = false;
+        console.warn('团队接班退出清理未完成：' + error.message);
+        await dialog.showMessageBox({ type: 'error', title: 'OpenBot 暂未退出',
+          message: '团队任务尚未确认停止。', detail: '请稍后再次退出。\n' + error.message,
+          buttons: ['知道了'] });
+        return;
+      }
+    }
     if (meetingScheduleServicePromise) {
       try { await meetingScheduleServicePromise.then(service => service.close(), () => undefined); }
       catch (error) {
@@ -4138,7 +4191,7 @@ app.on('before-quit', (event) => {
         return;
       }
     }
-    const cleanup = [screens && (typeof screens.shutdown === 'function' ? screens.shutdown() : screens.closeAll()),
+    const cleanup = [botServiceManager && botServiceManager.close(), screens && (typeof screens.shutdown === 'function' ? screens.shutdown() : screens.closeAll()),
       cloudOnboarding && cloudOnboarding.close(), agentRuntime && agentRuntime.closeAll(), agents.shutdownAgents && agents.shutdownAgents(), remoteExecution && remoteExecution.disconnect(),
       orgWorkspaceServicePromise && orgWorkspaceServicePromise.then(service => service.close(), () => undefined),
       meetingServicePromise && meetingServicePromise.then(service => service.close(), () => undefined), steeringCleanup];

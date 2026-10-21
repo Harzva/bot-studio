@@ -9,6 +9,12 @@
 - 验证：完整 npm test 1060/0（1 既有 skip）；market-source 单元 9；supervision 23（含 5 新增）；market-native 真实 Electron 14 项（真实公网默认源 146 条）；closed-loop 真实 UI 19 步全过——干净隔离 userData、真实 DeepSeek 监督判断、真实 ChatGPT Codex 执行、真实审批点击、产物 sha256 核验、重启保持完成/停止、防重复派发。UI123/1inline 基线通过；独立视觉复审两轮（暗色机制修复后 10/10 pass）。
 - 回执 docs/supervisor-market-verification.json；E=work/native-mainline-evidence/20261021-supervisor-market。发布、正式安装与真实用户资料操作按届时有效授权执行；本候选未合并其他并行主线，后续按文件窄合。
 
+## BOT-SERVICE 与团队合流（0.10.26 源码候选，2026-10-21）
+
+独立树 `native-bot-service-install / codex/bot-service-install-native` 从 BOT-SERVICE/API 0.10.25 `2b04250`，完整合并团队 `c35c84d`（产品 `e506597`），保留双方祖先。main IPC 冲突按独立服务循环合并；保留共享资产与文件 revision 回执、适配器、执行器创建、聊天交接和 API 模块。只引入团队入口与原团队 JS/CSS，不整树替换 renderer；原123项保护摘要与内联样式保持，加入团队两项为125，版本0.10.26。此合流不包含其他树的并行 WIP。 最终源码 API 与团队真实隔离 Electron 分别17/16项通过、运行身份和冻结字节一致；完整 npm 核心986/986及附加组通过（browser保留1既有skip），专项82、适配与创建68、最终守卫56分别通过，各组不相加。精确摘要与边界见[合流验收回执](bot-service-team-integration-verification.json)。
+
+本树只负责源码与隔离验收；正式产物、安装授权、私有备份、数据保护及 canonical 验收由本轮安装协调者负责。旧团队安装授权仍固定历史 source/ASAR；测试仅另允许本轮 E/candidate/OpenBot.app，且嵌入 build-info 与当前源码摘要、版本必须一致。E=`work/native-mainline-evidence/20261021-bot-service-install`，源码测试原始日志与图位于 E/source；历史团队/其他候选回执保留原范围，不冒称本轮结果。
+
 
 ## 2026-10-21 — 异构智能体与适配器扩展（0.10.20 源码）
 
@@ -2082,3 +2088,26 @@ canonical仍0.10.17/ASAR245b8f54…与团队安装记录相同，本轮无App/DM
 在4bbc61e产品源码上新增opt-in真实账号CLI完成接口薄适配及实际浏览器观察器，使用既有ChatGPT登录、官方桌面CLI0.163.0-alpha.10.2、gpt-6.1-sol/medium。真实源Electron/IPC/审批/TaskBoard完成同mission两轮：静态结构→真实监督continue→动画实现→真实浏览器证据→complete；2 worker、2 reviewer，监督侧共6次真实模型调用（含4次初始协调）。正常重启未重派，源摘要前后70a34d02…保持。5项浏览器检查及Luna最终3桌面相位/手机图接受；CLI worker浏览器沙箱启动失败由宿主独立实测补齐，初次直连超时和额外轮询保留。减少动态在收尾补充computed transform实测5/5过，18项监督回归/UI基线过。
 
 见supervision-live-pelican.md及机器回执；本轮丰富验收为任务专用实验能力，不宣称通用验收/原生Codex监督者接入已完成。未替换已安装App、全局账号配置、真实OpenBot home或并行WIP。作品导出工作区deliverables/supervisor-pelican-20261021，原HTML逐SHA保持。
+
+## TEAM-MODE：团队模式原生接入（2026-10-21）
+
+用户要求将独立本地团队版打通OpenBot。开工读CURRENT后，从native-computer-tools/7a06e8f建立native-team-mode/codex/team-mode-native隔离工作树；没有覆盖旧renderer、现有安装或Android/Hub/右栏。root负责原生main/preload/index窄入口、org真人发言API与兼容测试、最终基线和交付；worker负责team-mode-service与真实临时org专项，Luna负责新team JS/CSS及真实源/包像素验收，测试worker负责真实Electron/IPC，explorer独立复核authority和产物。
+
+产品e506597、基线e1649cc、生成资源6870cdc。员工使用真实Bot稳定ID，空间／成员／冻结实例／技能／记忆／执行权威保持在native org service，sidecar只有员工关联、接班及任务元数据。任务经原生private send/wait/view/stop，群聊真人postMessage零executor/模型，AI群聊显示真实speakerBotId。普通验收继续投影原生私聊，不默认复制原始成果；编辑结果才另存，分享须明确非空<=8000摘要。切回本人／停止先失效任务再cancel，结束按status/requestId/runId复核；同员工只串行team-owned runs，关闭真实等待，重启中断不重放。明确本机拥有者权限、独立团队0.2.1不自动迁移、共享两处写入非跨库事务、CLI／远端与动态DSH面板的支持边界。
+
+完整npm核心986与全部附加组通过（浏览器75pass/1既有skip）；团队17、UI守卫45分别通过。full npm后只有UI草稿／首次空间选择／焦点恢复窄修，最终源与实际包分别16组/8图、每组7次自有回环DSH缓冲JSON、零外部模型／renderer错误、各两个正常quit0/null；自有资料删除。bots.json首段完整字节相同，重启只有savedAt单调更新，其余根字段和全部Bot深等。早期SSE／缓冲JSON夹具失配、全局kindbot不进入实例上下文的旧测试假设、首次切空间真实bug、重启时钟字节假设均保留原红并收口，未放宽scope／取消／来源断言。员工草稿静态P2经dirty字段快照修复、独立复核关闭；scene晚到响应和IME期间重绘有真实IPC返回门控回放。
+
+最终desktop source cd2203f01f03dd7416408bc7e7b1367a8ca494c652c3c05100804d075bddb734 /269，UI98/1inline保护b6b849ac…，原96保护项与inline逐字保持。源UI先验收c1f50b50…，随后仅基线元数据／生成资源更新，最终包按新摘要独立核验。实际ASAR245b8f54df0b71550d814a283d3a1ba99ececd244b0d6f89095fd60fbfc48543，DMG5b2b9d4e106e77274c739cb30b10314c32cbd9225acc550f47953a13d356db62；620包/66977生产文件、物理DSH0.6.0/Node22.23.3与签名通过，ad-hoc未公证。构建器遗留原临时image device导致两次DMG verify资源锁失败，核原image路径／hdid／device后正常detach，镜像前后SHA相同；helper TERM无效和Python哈希API兼容失败如实保留工具记录，最终release check成功，不把失败清理当App退出证据。
+
+永久候选在E/delivery/OpenBot-0.10.17-team-e506597-arm64.dmg，源/实际包各8图由Luna接受。完整机器回执见team-mode-native-verification.json，E=work/native-mainline-evidence/20261021-team-mode。canonical安装0.10.15的ASAR开工／收尾881d590a…保持，没有启动真实home、模型凭据、外部消息、公开推送或生产变化。并行BOT-SHARED-ASSETS/0.10.18与DESKTOP-CLOSEOUT增量未合入，应按提交窄合，不把此0.10.17团队候选当全部并行成果的最新组合。安装继续遵守用户已确认的暂停协调。
+
+最终独立DMG复核13项通过：原生Writable/WritableVolume字段证明只读，完整App73496项／67244文件／6238目录／14符号链接、1258753825字节逐项匹配，tree SHA f9e1fdcd…；唯一设备正常detach并删除mountpoint。早期/var别名与diskutil字段命名两次核验脚本适配失败保留。候选LS精确注销1→0，canonical注册1→1，所有本轮进程已退出；候选改名OpenBot.verified-bundle保留，归档后ASAR和deep strict签名再次确认。永久DMG与校验文件、交付说明保留，实际安装仍未替换。本轮源码／测试／UI／运行资源所有权释放。
+
+
+## TEAM-MODE 用户授权安装完成（2026-10-21）
+
+用户明确答复“解除暂停，备份后安装”，root唯一安装owner按已验收02e429f候选执行；并行0.10.19/a54433a、c6e3084、feecfae3及异构Harness等保持，未借安装整树合流。App开工已退出，旧0.10.15/881d590a…、两home完整备份至OpenBot Backups/20261021004420966-team-b2078ab7；两份完整物理COW/原包与两home均逐文件/模式/链接验证，没有ZIP、强制退出或旧脚本直接复用。预检legacy没有bots.json的旧假设在任何修改前修正，原红保留。canonical原路径原子替换已完成，新App全树与原候选相同，ASAR245b8f54…、desktop cd2203f0…/269、UI98/1inline不变，不重新打包。
+
+只修改test/team-mode.e2e.js验收入口：默认继续拒绝canonical；私有0600/uid/nlink1/非链接授权文件、精确源码/ASAR及installation物理目录约束放行本次指定包；始终隔离HOME/userData。17项入口只读校验0启动；实际canonical原生16/16、8截图、7自有回环DSH缓冲JSON、0外部调用/renderer错误，PID33172/33876两次正常exit0/null、自有资料已删除；Luna审已安装包3图接受。独立静态终审8项，完整旧包/新包与资料备份/源码/UI/签名通过；LS最初原生路径后缀及disabled历史记录误判保留，经规范化确认唯一有效正式入口，无广泛注销。最后静态封口两home全字节/模式保持；不把后续正常启动说成全目录字节相同。
+
+普通open -a启动canonical，PID37783/parent1/exact无args，helper确认原openbot资料；CUA实际更多→团队模式→员工Bot打开并留下，5原Bot可选、没有预置新空间。原5Bot全部原字段/8消息、配置字节、其他检查偏好保持；仅导航view由board到chat、savedAt单调与正常cache/懒空存储变化，legacy全树保持。普通UI仅内联截图，未声称保存本地截图，AX事实回执已保留。不发消息、不绑定员工、不造空间、不跑真实模型任务。完整npm沿用候选阶段范围，本轮不重复或跨组计数。docs/team-mode-installation.md/json与E/installation分列授权、静态替换、隔离流程及普通资料证据；本轮仅测试和文档改变，运行源码冻结不变。无GitHub/生产/Android/Hub/右栏变化；App留真实团队面板打开。

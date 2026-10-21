@@ -1,0 +1,264 @@
+'use strict';
+
+// Trusted desktop owner control plane. The network service gets only the fixed
+// ExternalGateway binding belonging to each caller, never desktop IPC or state.
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { writeJson, validBotId } = require('./persistence');
+const { ExternalGateway } = require('./external-gateway');
+const { ExternalExecutor } = require('./external-executor');
+const { hasWorkspaceBinding } = require('./agent-workspace-binding');
+const ORIGIN = 'https://desktop.openbot.invalid';
+const SCOPES = ['bot:read', 'bot:invoke', 'bot:cancel'];
+const ACTIVE = new Set(['queued', 'running']);
+const fail = (code, message) => { throw Object.assign(new Error(message), { code }); };
+const plain = value => value && typeof value === 'object' && !Array.isArray(value);
+function exact(value, keys) {
+  if (!plain(value) || Object.keys(value).some(key => !keys.includes(key))) fail('INVALID_ARGUMENT', '服务设置含无效字段。');
+}
+function privateDirectory(dir) {
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const stat = fs.lstatSync(dir);
+  if (!stat.isDirectory() || (stat.mode & 0o077)) fail('PRIVATE_STATE_REQUIRED', '服务目录必须仅当前用户可访问。');
+}
+function privateJson(file) {
+  const stat = fs.lstatSync(file);
+  if (!stat.isFile() || (stat.mode & 0o077) || stat.size > 1024 * 1024) throw Error('private state');
+  return JSON.parse(fs.readFileSync(file, 'utf8'));
+}
+function validate(data) {
+  exact(data, ['version', 'port', 'publications']);
+  if (data.version !== 1 || !Number.isInteger(data.port) || data.port < 1024 || data.port > 65535 ||
+      !Array.isArray(data.publications) || data.publications.length > 100) throw Error('schema');
+  const ids = new Set(), bots = new Set(), grants = new Set();
+  for (const p of data.publications) {
+    exact(p, ['id', 'botId', 'name', 'grants']);
+    if (!validBotId(p.id) || ids.has(p.id) || !validBotId(p.botId) || bots.has(p.botId) ||
+        typeof p.name !== 'string' || !p.name.trim() || p.name.length > 120 || !Array.isArray(p.grants) || p.grants.length > 100) throw Error('publication');
+    ids.add(p.id); bots.add(p.botId);
+    for (const g of p.grants) {
+      exact(g, ['id', 'name', 'scopes', 'requestsPerMinute', 'tokenHash']);
+      if (!validBotId(g.id) || grants.has(g.id) || typeof g.name !== 'string' || !g.name.trim() || g.name.length > 80 ||
+          !Array.isArray(g.scopes) || !g.scopes.length || g.scopes.some(s => !SCOPES.includes(s)) ||
+          !Number.isInteger(g.requestsPerMinute) || g.requestsPerMinute < 10 || g.requestsPerMinute > 600 ||
+          !/^[a-f0-9]{64}$/.test(g.tokenHash)) throw Error('grant');
+      grants.add(g.id);
+    }
+  }
+  if (grants.size > 1000) throw Error('capacity');
+  return data;
+}
+
+class BotServiceManager {
+  constructor({ home, getState, config, assertOpen = () => {}, loadModule = () => import('@openbot/bot-service') }) {
+    if (!path.isAbsolute(home) || typeof getState !== 'function') fail('INVALID_HOST', '服务需要可信宿主。');
+    this.home = path.join(home, 'bot-service'); this.getState = getState; this.config = config;
+    this.assertOpen = assertOpen; this.loadModule = loadModule;
+    this.file = path.join(this.home, 'settings.json'); this.configFile = path.join(this.home, 'service.json');
+    this.data = { version: 1, port: 4818, publications: [] };
+    this.queue = Promise.resolve(); this.pending = 0; this.closed = false; this.error = ''; this.storageError = false;
+    this.gateway = null; this.server = null; this.service = null; this.lastRecent = []; this.lastMetrics = null;
+    try {
+      if (fs.existsSync(this.home)) privateDirectory(this.home);
+      if (fs.existsSync(this.file)) this.data = validate(privateJson(this.file));
+    } catch (_) { this.storageError = true; this.error = '服务配置无法安全读取，请恢复私有配置后重启；未开放任何入口。'; }
+  }
+  ready() {
+    this.assertOpen();
+    if (this.closed) fail('SERVICE_CLOSED', '服务管理器已关闭。');
+    if (this.storageError) fail('STATE_UNAVAILABLE', this.error);
+  }
+  serialized(fn) {
+    this.pending++;
+    const next = this.queue.then(() => { this.ready(); return fn(); }).finally(() => { this.pending--; });
+    this.queue = next.catch(() => {}); return next;
+  }
+  availability(bot) {
+    if (bot.agent?.id || hasWorkspaceBinding(bot) || bot.executionLocation === 'agent') return 'CLI_ACP_UNSUPPORTED';
+    if (bot.executionLocation === 'node') return 'REMOTE_BOT_UNSUPPORTED';
+    if (!['', 'legacy', 'pi', 'dsh'].includes(bot.harness || '')) return 'HARNESS_UNSUPPORTED';
+    try {
+      const api = this.config.effective(bot.providerId);
+      if (!api.apiKey || !(bot.model || api.model) || !api.baseUrl) return 'MODEL_UNCONFIGURED';
+    } catch (_) { return 'MODEL_UNCONFIGURED'; }
+    return '';
+  }
+  bots() {
+    return (this.getState().bots || []).map(bot => { const reason = this.availability(bot);
+      return { id: bot.id, name: bot.name, available: !reason, reason }; });
+  }
+  requireBot(id) {
+    const bot = this.getState().bots?.find(bot => bot.id === id);
+    if (!bot) fail('BOT_NOT_FOUND', '发布对象不存在，请重新选择。');
+    const reason = this.availability(bot);
+    if (reason) fail(reason, '请选择已配置模型连接的本机 API Bot；当前对象尚不能发布文字服务。');
+    return bot;
+  }
+  publication(id) {
+    const p = this.data.publications.find(p => p.id === id);
+    if (!p) fail('PUBLICATION_NOT_FOUND', '服务发布记录不存在。');
+    return p;
+  }
+  commit(next) {
+    validate(next); privateDirectory(this.home);
+    try { writeJson(this.file, next); this.data = next; }
+    catch (_) { fail('STATE_WRITE_FAILED', '服务配置保存失败，请检查目录后重试。'); }
+  }
+  async ensureGateway() {
+    if (this.gateway) return this.gateway;
+    privateDirectory(this.home); const runtimeHome = path.join(this.home, 'runtime'); privateDirectory(runtimeHome);
+    const owner = this;
+    const runtime = { home: runtimeHome, config: this.config, name: 'OpenBot desktop service',
+      // Text-only facade: even publishing the primary Bot cannot expose tools,
+      // other Bot identities, desktop memory, attachments or workspace agents.
+      get state() { const s = owner.getState(); return { version: s.version, primaryBotId: null,
+        bots: (s.bots || []).filter(b => !owner.availability(b)).map(b => ({ ...b, toolsEnabled: false })), shared: { files: [], skills: [] } }; },
+      store: { save() { fail('EXTERNAL_WRITE_DENIED', '外部服务不允许写入桌面配置。'); } },
+      contextOptions(bot) { return { directory: { bots: [bot], primaryBotId: null, hosts: [] },
+        runtime: { platform: process.platform, executionLocation: 'local', connection: 'desktop', displayName: 'OpenBot desktop service' } }; }
+    };
+    const executor = new ExternalExecutor({ runtime });
+    const execute = executor.execute.bind(executor);
+    executor.execute = options => execute({ ...options, allowTextDelegation: false, allowBrowserDelegation: false,
+      guard: () => { owner.ready(); owner.requireBot(options.botId); options.guard?.(); } });
+    this.gateway = new ExternalGateway({ runtime, executor });
+    this.gateway.ready(); return this.gateway;
+  }
+  sync() { this.gateway?.sync(); }
+  status() {
+    const bots = this.bots(), url = this.server?.url || '';
+    const jobs = this.gateway?.data.jobs || this.lastRecent;
+    return { ok: true, running: Boolean(this.server), port: this.data.port, url, error: this.error,
+      bots, metrics: this.service?.metrics() || this.lastMetrics || { requests: 0, failures: 0, inFlight: 0, lastAccessAt: null },
+      publications: this.data.publications.map(p => ({ id: p.id, botId: p.botId,
+        name: bots.find(b => b.id === p.botId)?.name || p.name, available: bots.some(b => b.id === p.botId && b.available),
+        apiUrl: url ? url + '/v1/bots/' + p.id : '', mcpUrl: url ? url + '/mcp/' + p.id : '',
+        grants: p.grants.map(({ tokenHash, ...g }) => ({ ...g })),
+        recent: jobs.filter(j => j.botId === p.botId).slice(-10).reverse().map(j => ({ id: j.id, status: j.status, createdAt: j.createdAt, updatedAt: j.updatedAt })) })) };
+  }
+  configure(input) { return this.serialized(() => {
+    exact(input, ['port']);
+    if (this.server) fail('STOP_REQUIRED', '请先停止服务，再修改监听端口。');
+    this.commit({ ...this.data, port: input.port }); return this.status();
+  }); }
+  publish(input) { return this.serialized(async () => {
+    exact(input, ['botId']); const bot = this.requireBot(input.botId);
+    if (!this.data.publications.some(p => p.botId === bot.id)) {
+      this.commit({ ...this.data, publications: [...this.data.publications,
+        { id: 'pub_' + crypto.randomUUID(), botId: bot.id, name: String(bot.name || bot.id).slice(0, 120), grants: [] }] });
+      await this.refresh();
+    }
+    return this.status();
+  }); }
+  credentialFile(id) { return path.join(this.home, 'credentials', id + '.token'); }
+  async writeServiceConfig() {
+    privateDirectory(this.home);
+    writeJson(this.configFile, { version: 1,
+      listen: { host: '127.0.0.1', port: this.data.port, allowedHosts: ['127.0.0.1', 'localhost'], allowedOrigins: [] },
+      stateDir: './state', publications: this.data.publications.map(p => ({ id: p.id, botId: p.botId,
+        name: p.name, tenantId: 'desktop', backend: { type: 'openbot', url: ORIGIN } })),
+      grants: this.data.publications.flatMap(p => p.grants.map(g => ({ id: g.id, publicationId: p.id,
+        tokenHash: g.tokenHash, scopes: g.scopes, requestsPerMinute: g.requestsPerMinute,
+        upstream: { bindingId: g.id, userId: g.id, tokenFile: this.credentialFile(g.id) } }))) });
+  }
+  async refresh() {
+    if (!this.server) return;
+    if (!this.data.publications.length) return this.stopInternal();
+    try { await this.writeServiceConfig(); await this.service.reload(); this.error = ''; }
+    catch (_) { await this.stopInternal(); this.error = '服务配置更新未成功，入口已停止，请重试启动。'; fail('SERVICE_RELOAD_FAILED', this.error); }
+  }
+  grant(input) { return this.serialized(async () => {
+    exact(input, ['publicationId', 'name', 'readOnly', 'requestsPerMinute']);
+    const p = this.publication(input.publicationId); this.requireBot(p.botId);
+    if (typeof input.name !== 'string' || !input.name.trim() || input.name.length > 80 ||
+        typeof input.readOnly !== 'boolean' || !Number.isInteger(input.requestsPerMinute) || input.requestsPerMinute < 10 || input.requestsPerMinute > 600) {
+      fail('INVALID_ARGUMENT', '请输入调用者名称、权限及每分钟 10–600 次的配额。');
+    }
+    const gateway = await this.ensureGateway(), id = 'caller_' + crypto.randomUUID();
+    const binding = gateway.createBinding({ id, name: input.name.trim(), channel: 'mcp', botId: p.botId,
+      allowedUsers: [id], allowTextDelegation: false, allowBrowserDelegation: false });
+    const token = 'obs_' + crypto.randomBytes(32).toString('base64url');
+    let committed = false;
+    try {
+      privateDirectory(path.join(this.home, 'credentials'));
+      fs.writeFileSync(this.credentialFile(id), binding.token, { flag: 'wx', mode: 0o600 });
+      const next = structuredClone(this.data);
+      next.publications.find(pub => pub.id === p.id).grants.push({ id, name: input.name.trim(),
+        scopes: input.readOnly ? ['bot:read'] : [...SCOPES], requestsPerMinute: input.requestsPerMinute,
+        tokenHash: crypto.createHash('sha256').update(token).digest('hex') });
+      this.commit(next); committed = true; await this.refresh();
+      return { ok: true, token, grantId: id, status: this.status() };
+    } catch (error) {
+      // A failed reload closes the old gateway. Reopen its durable authority
+      // before revoking, and attempt the settings rollback independently.
+      let cleanupError;
+      try { const active = await this.ensureGateway();
+        if (active.data.bindings.some(b => b.id === id && b.enabled)) active.revoke(id);
+      } catch (e) { cleanupError = e; }
+      try { if (committed) { const next = structuredClone(this.data);
+        next.publications.find(pub => pub.id === p.id).grants = p.grants; this.commit(next); }
+      } catch (e) { cleanupError = e; }
+      if (cleanupError) { await this.stopInternal(); this.storageError = true;
+        this.error = '凭据创建回滚未完成，服务已停止，请恢复私有配置后重启。'; }
+      throw error;
+    }
+  }); }
+  revoke(input) { return this.serialized(async () => {
+    exact(input, ['grantId']);
+    const p = this.data.publications.find(p => p.grants.some(g => g.id === input.grantId));
+    if (!p) fail('GRANT_NOT_FOUND', '调用凭据不存在或已经撤销。');
+    const gateway = await this.ensureGateway();
+    if (gateway.data.bindings.some(b => b.id === input.grantId && b.enabled)) gateway.revoke(input.grantId);
+    const next = structuredClone(this.data);
+    next.publications.find(pub => pub.id === p.id).grants = p.grants.filter(g => g.id !== input.grantId);
+    this.commit(next); await this.refresh(); return this.status();
+  }); }
+  remove(input) { return this.serialized(async () => {
+    exact(input, ['publicationId']); const p = this.publication(input.publicationId), gateway = await this.ensureGateway();
+    for (const g of p.grants) if (gateway.data.bindings.some(b => b.id === g.id && b.enabled)) gateway.revoke(g.id);
+    this.commit({ ...this.data, publications: this.data.publications.filter(pub => pub.id !== p.id) });
+    await this.refresh(); return this.status();
+  }); }
+  start() { return this.serialized(async () => {
+    if (this.server) return this.status();
+    if (!this.data.publications.length) fail('PUBLICATION_REQUIRED', '请先选择一个 Bot 创建发布。');
+    let service, server;
+    try {
+      const gateway = await this.ensureGateway();
+      this.ready(); const mod = await this.loadModule(); this.ready(); await this.writeServiceConfig(); this.ready();
+      const validated = await mod.loadConfig(this.configFile); this.ready();
+      service = await mod.createService(validated, { openbotRequest: async (ctx, route, method, body) => {
+        this.ready(); ctx.assertAuthorized(); this.requireBot(ctx.publication.botId);
+        const binding = gateway.authenticate(ctx.grant.upstream.token);
+        if (route === 'identity' && method === 'GET') return gateway.identity(binding);
+        if (route === 'requests' && method === 'POST') return gateway.submit(binding, body);
+        const match = /^requests\/([^/]+)(\/cancel)?$/.exec(route);
+        if (match && match[2] && method === 'POST') return gateway.cancel(binding, decodeURIComponent(match[1]), { userId: ctx.grant.upstream.userId });
+        if (match && !match[2] && method === 'GET') return gateway.get(binding, decodeURIComponent(match[1]), { userId: ctx.grant.upstream.userId });
+        fail('INVALID_ROUTE', '无效服务操作。');
+      } });
+      this.ready(); server = await mod.createBotServer({ service }); this.ready();
+      this.server = server; this.service = service; this.error = '';
+      return this.status();
+    } catch (error) {
+      await server?.close();
+      await service?.close();
+      if (this.gateway) { await this.gateway.close(); this.gateway = null; }
+      this.error = error.code === 'EADDRINUSE' ? '监听端口已被占用，请修改端口后重试。' : '服务启动失败，请核对 Bot 配置与私有服务目录后重试。';
+      fail(error.code || 'SERVICE_START_FAILED', this.error);
+    }
+  }); }
+  async stopInternal() {
+    const server = this.server, service = this.service, gateway = this.gateway;
+    this.server = null; this.service = null;
+    await server?.close(); if (!server) await service?.close();
+    await gateway?.close();
+    this.lastMetrics = service?.metrics() || this.lastMetrics;
+    this.lastRecent = gateway?.data.jobs || this.lastRecent; this.gateway = null;
+  }
+  stop() { return this.serialized(async () => { await this.stopInternal(); this.error = ''; return this.status(); }); }
+  isBusy() { return Boolean(this.pending || this.server || this.gateway?.data.jobs.some(j => ACTIVE.has(j.status))); }
+  async close() { this.closed = true; await this.queue; await this.stopInternal(); }
+}
+module.exports = { BotServiceManager };
