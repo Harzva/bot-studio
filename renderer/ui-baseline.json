@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "id": "openbot-native-ui-20261021-bot-service",
+  "id": "openbot-native-ui-20261021-bot-service-team",
   "uiSourceCommit": "077cabc5523e86800d44df73f2517f7448e88baa",
   "kernelSourceCommit": "4aca08af42442becc86c10e74e07680ca7d08ab9",
   "installedSourceSha256": "27af15aeba586f3b11a80fdf5c281c65ddf0bdb046ad35bf5c5e1dce067e15e4",
@@ -127,7 +127,9 @@
     "renderer/openbot-chat-handoffs.js": "f8acc7e733b1e12006a7537ec862d0cf776bf676f36b43cb7cee2bbe693fe214",
     "renderer/openbot-chat-handoffs.css": "6e119d6a3823cc8720c7e653a4aaec93e3c4ed697570bee24f8349532d92a007",
     "renderer/openbot-bot-service.js": "c75b6ebbc013cd2f0beb0294818dbfc518ebd8979022d39c70bad41b1953c289",
-    "renderer/openbot-bot-service.css": "6cfcb7efc70dcb7379b1224b88f906bcbcdb60b9017bc25b37a2911e38922753"
+    "renderer/openbot-bot-service.css": "6cfcb7efc70dcb7379b1224b88f906bcbcdb60b9017bc25b37a2911e38922753",
+    "renderer/openbot-team-mode.js": "e54b30470a8b3693917b2dfab1ab111ade78be5aefa0214d42443cc41e6b1cf2",
+    "renderer/openbot-team-mode.css": "42c6b04dcb24d9981baad56b5cd2a6c548e930936a35d73678f93489df5ce371"
   },
   "inlineStyles": {
     "file": "renderer/index.html",

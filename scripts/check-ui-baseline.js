@@ -10,7 +10,7 @@ const SHA = /^[a-f0-9]{64}$/;
 const COMMIT = /^[a-f0-9]{40}$/;
 const LIMIT = 8 * 1024 * 1024;
 const APPROVED = Object.freeze({
-  "id": "openbot-native-ui-20261021-bot-service",
+  "id": "openbot-native-ui-20261021-bot-service-team",
   "uiSourceCommit": "077cabc5523e86800d44df73f2517f7448e88baa",
   "kernelSourceCommit": "4aca08af42442becc86c10e74e07680ca7d08ab9",
   "installedSourceSha256": "27af15aeba586f3b11a80fdf5c281c65ddf0bdb046ad35bf5c5e1dce067e15e4"
@@ -25,6 +25,7 @@ const FILES = Object.freeze([
   'renderer/openbot-desktop.js', 'renderer/openbot-desktop.css',
   'renderer/openbot-agent-workspace.js', 'renderer/openbot-agent-workspace.css',
   'renderer/openbot-org-workspaces.js', 'renderer/openbot-org-workspaces.css',
+  'renderer/openbot-team-mode.js', 'renderer/openbot-team-mode.css',
   'renderer/openbot-bot-dashboard.js', 'renderer/openbot-bot-dashboard.css',
   'renderer/openbot-meetings.js', 'renderer/openbot-meetings.css',
   'renderer/phone-connect.html',
