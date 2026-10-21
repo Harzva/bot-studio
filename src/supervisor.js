@@ -7,7 +7,31 @@ const { writeJson, validBotId } = require('./persistence');
 const { reviewContract } = require('./supervisor-role');
 const copy = value => JSON.parse(JSON.stringify(value));
 const terminal = task => task && ['done', 'failed', 'canceled', 'interrupted'].includes(task.status);
-function fail(message) { throw Object.assign(new Error(message), { code: 'SUPERVISION_INVALID' }); }
+function fail(message) { throw Object.assign(new Error(message), { code: 'SUPERVISION_INVALID' }) }
+// 真实模型可能把决策 JSON 包进 Markdown 或说明文字；提取第一个平衡的 JSON 对象，
+// 解析不出或形状不对仍按无效决策处理（needs_user），绝不放宽动作枚举。
+function parseDecision(raw) {
+  const text = String(raw || '');
+  const attempts = [];
+  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fenced) attempts.push(fenced[1]);
+  const start = text.indexOf('{');
+  if (start >= 0) {
+    let depth = 0, inStr = false, esc = false;
+    for (let i = start; i < text.length; i++) {
+      const ch = text[i];
+      if (inStr) { if (esc) esc = false; else if (ch === '\\') esc = true; else if (ch === '"') inStr = false; continue; }
+      if (ch === '"') inStr = true;
+      else if (ch === '{') depth++;
+      else if (ch === '}') { depth--; if (!depth) { attempts.push(text.slice(start, i + 1)); break; } }
+    }
+  }
+  attempts.push(text);
+  for (const attempt of attempts) {
+    try { const value = JSON.parse(attempt); if (value && typeof value === 'object' && !Array.isArray(value)) return value; } catch (_) {}
+  }
+  return null;
+}
 function text(value, max) {
   if (typeof value !== 'string' || !value.trim() || value.length > max) fail('监督任务字段为空或过长');
   return value.trim();
@@ -212,8 +236,8 @@ class Supervisor {
         continue;
       }
       if (task.status !== 'done') fail('监督判断调用失败，需核查，未重派执行任务');
-      let decision;
-      try { decision = JSON.parse(task.output); } catch (_) { fail('监督者未返回有效决策 JSON'); }
+      const decision = parseDecision(task.output);
+      if (!decision) fail('监督者未返回有效决策 JSON');
       if (!decision || !['continue', 'complete', 'needs_user'].includes(decision.action)) fail('监督决策动作无效');
       const reason = text(decision.reason, 800);
       const history = [...m.history, { round: m.round, workerTaskId: m.id + '_' + m.round + '_worker', reviewTaskId: task.id,
@@ -240,4 +264,4 @@ class Supervisor {
   close() { this.closed = true; }
 }
 
-module.exports = { Supervisor };
+module.exports = { Supervisor, parseDecision };

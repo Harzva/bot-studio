@@ -196,3 +196,28 @@ test('停止状态保存失败仍取消当前执行，封闭续派并明确报�
   assert.equal(f.board.get(m.id+'_1_worker').status,'canceled');
   release({text:'迟到'});await settle(()=>!f.board.live.size);assert.equal(f.calls.length,1);
 });
+
+// 真实模型决策解析：容忍 Markdown/说明文字包裹的 JSON，不容忍无效动作或纯散文。
+{
+  const { parseDecision } = require('../src/supervisor');
+  test('parseDecision：纯 JSON 直接解析', () => {
+    assert.deepEqual(parseDecision('{"action":"complete","reason":"证据充分"}'), { action: 'complete', reason: '证据充分' });
+  });
+  test('parseDecision：Markdown 代码块包裹的 JSON 可解析', () => {
+    const raw = '```json\n{"action":"continue","reason":"缺证据","instruction":"补做"}\n```';
+    assert.equal(parseDecision(raw).action, 'continue');
+  });
+  test('parseDecision：散文中夹带的 JSON 对象可提取', () => {
+    const raw = '## 验收结论\n本轮未通过。\n决策：{"action":"needs_user","reason":"执行失败需人工核查"} 以上。';
+    assert.equal(parseDecision(raw).action, 'needs_user');
+  });
+  test('parseDecision：无 JSON 的散文返回 null', () => {
+    assert.equal(parseDecision('## 验收结论\n本轮未通过，没有任何 JSON。'), null);
+    assert.equal(parseDecision(''), null);
+    assert.equal(parseDecision(null), null);
+  });
+  test('parseDecision：花括号出现在字符串内不会截断对象', () => {
+    const raw = '{"action":"continue","reason":"内容含 } 特殊符号","instruction":"继续"} 尾部说明';
+    assert.equal(parseDecision(raw).reason, '内容含 } 特殊符号');
+  });
+}
