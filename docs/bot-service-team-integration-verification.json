@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "version": "0.10.26",
+  "mergeCommit": "b3459ecb5c466eb99ba293e3d5f853dd21fa1596",
+  "freezeCommit": "0ecf9c11ff8e5ad2222ce71de2a4297163356d0c",
+  "sourceSha256": "3c0ad441b7ab74a1f5717e80f0d6609b380db8739d85788194703c868e9f1dc9",
+  "sourceFiles": 309,
+  "ui": {
+    "protectedFiles": 125,
+    "preservedPriorHashes": 123,
+    "inlineStylesUnchanged": true,
+    "protectedSha256": "d8139c3b40c99b0ab7e14834ef423c748e831f5a0707b8f9cf735e3fbf601c5d"
+  },
+  "tests": {
+    "npm": {
+      "exitCode": 0,
+      "corePassed": 986,
+      "coreTotal": 986,
+      "additionalGroups": "all passed; browser one existing skip",
+      "log": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-bot-service-install/source/npm-test.log"
+    },
+    "focusedManagerTeamGuard": {
+      "passed": 82,
+      "total": 82
+    },
+    "adaptersCreation": {
+      "passed": 68,
+      "total": 68
+    },
+    "finalGuard": {
+      "passed": 56,
+      "total": 56
+    },
+    "finalSourceAPI": {
+      "exitCode": 0,
+      "checks": 17,
+      "output": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-bot-service-install/source-final/api"
+    },
+    "finalSourceTeam": {
+      "exitCode": 0,
+      "checks": 16,
+      "output": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-bot-service-install/source-final/team"
+    }
+  },
+  "scope": "Source integration and isolated profiles only; parent owns package, canonical installation, final visual acceptance and data preservation."
+}

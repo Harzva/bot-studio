@@ -2,7 +2,7 @@
 
 ## BOT-SERVICE 与团队合流（0.10.26 源码候选，2026-10-21）
 
-独立树 `native-bot-service-install / codex/bot-service-install-native` 从 BOT-SERVICE/API 0.10.25 `2b04250`，完整合并团队 `c35c84d`（产品 `e506597`），保留双方祖先。main IPC 冲突按独立服务循环合并；保留共享资产与文件 revision 回执、适配器、执行器创建、聊天交接和 API 模块。只引入团队入口与原团队 JS/CSS，不整树替换 renderer；原123项保护摘要与内联样式保持，加入团队两项为125，版本0.10.26。此合流不包含其他树的并行 WIP。
+独立树 `native-bot-service-install / codex/bot-service-install-native` 从 BOT-SERVICE/API 0.10.25 `2b04250`，完整合并团队 `c35c84d`（产品 `e506597`），保留双方祖先。main IPC 冲突按独立服务循环合并；保留共享资产与文件 revision 回执、适配器、执行器创建、聊天交接和 API 模块。只引入团队入口与原团队 JS/CSS，不整树替换 renderer；原123项保护摘要与内联样式保持，加入团队两项为125，版本0.10.26。此合流不包含其他树的并行 WIP。 最终源码 API 与团队真实隔离 Electron 分别17/16项通过、运行身份和冻结字节一致；完整 npm 核心986/986及附加组通过（browser保留1既有skip），专项82、适配与创建68、最终守卫56分别通过，各组不相加。精确摘要与边界见[合流验收回执](bot-service-team-integration-verification.json)。
 
 本树只负责源码与隔离验收；正式产物、安装授权、私有备份、数据保护及 canonical 验收由本轮安装协调者负责。旧团队安装授权仍固定历史 source/ASAR；测试仅另允许本轮 E/candidate/OpenBot.app，且嵌入 build-info 与当前源码摘要、版本必须一致。E=`work/native-mainline-evidence/20261021-bot-service-install`，源码测试原始日志与图位于 E/source；历史团队/其他候选回执保留原范围，不冒称本轮结果。
 
