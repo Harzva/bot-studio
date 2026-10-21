@@ -4366,7 +4366,9 @@
         updateSearchCoverage(rootId, coverage);
       }
       if (fileEvent.type === 'progress' || fileEvent.type === 'indexed' && fileEvent.changed === false) {
-        renderSidebar();
+        // Worker progress without coverage changes no displayed state. Keeping
+        // the controls mounted lets users operate them during background scans.
+        if (fileEvent.type !== 'progress' || coverage) renderSidebar();
         var isScanning = Array.isArray(searchCoverage) && searchCoverage.some(function (item) { return item && item.scanning === true; });
         if (fileEvent.type === 'indexed' && wasScanningIncomplete && !isScanning && !searchComplete && queryText.trim() && searchIncludesRoot(rootId)) {
           // A search made during a fallback scan cannot claim a complete

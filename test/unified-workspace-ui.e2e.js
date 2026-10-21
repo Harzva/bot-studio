@@ -618,6 +618,50 @@ async function closeAndWaitForArchive() {
       resultText: Array.from(node.querySelectorAll('.ouw-search-result')).map(item => item.innerText),
       status: (node.querySelector('.ouw-search-status')?.innerText || '').replace(/ · \d{4}\/\d{1,2}\/\d{1,2} \d{1,2}:\d{2}:\d{2}$/, '')
     }));
+    const progressControlChecks = [];
+    for (const focusedControl of ['select', 'input']) {
+      await page.evaluate(({ rootId, focusedControl }) => {
+        const select = document.querySelector('.ouw-search-select[aria-label="Search type"]');
+        const input = document.querySelector('.ouw-search-input');
+        const results = document.querySelector('.ouw-search-results');
+        input.setSelectionRange(2, 6);
+        const focused = focusedControl === 'select' ? select : input;
+        focused.focus({ preventScroll: true });
+        const state = window.__ouwProgressControlCheck = { select, input, results, focused, count: 0,
+          queryId: results.dataset.queryId, query: input.value, selection: [input.selectionStart, input.selectionEnd],
+          scrollTop: document.querySelector('#ouw-list-panel').scrollTop };
+        state.unsubscribe = window.grokbot.onUnifiedWorkspaceChanged(event => {
+          if (event?.fileEvent?.rootId === rootId && event.fileEvent.testControlBurst === focusedControl) state.count++;
+        });
+      }, { rootId: rootBinding.id, focusedControl });
+      // A deterministic IPC fixture matching the worker's flat progress shape.
+      // The full benchmark separately exercises real 100k-file worker scans.
+      await app.evaluate(({ BrowserWindow }, { rootId, focusedControl }) => {
+        for (let count = 0; count < 2000; count++) {
+          for (const window of BrowserWindow.getAllWindows()) window.webContents.send('unified-workspace:changed', {
+            spaceId: 'personal', source: 'files', fileEvent: { type: 'progress', rootId,
+              changed: false, discovered: count, contentCovered: count, testControlBurst: focusedControl }
+          });
+        }
+      }, { rootId: rootBinding.id, focusedControl });
+      await page.waitForFunction(() => window.__ouwProgressControlCheck.count === 2000);
+      const controls = await page.evaluate(() => {
+        const state = window.__ouwProgressControlCheck;
+        state.unsubscribe();
+        const result = { events: state.count, sameSelect: state.select === document.querySelector('.ouw-search-select[aria-label="Search type"]'),
+          sameInput: state.input === document.querySelector('.ouw-search-input'), sameResults: state.results === document.querySelector('.ouw-search-results'),
+          focusPreserved: document.activeElement === state.focused, queryPreserved: state.input.value === state.query,
+          queryIdPreserved: state.results.dataset.queryId === state.queryId,
+          selectionPreserved: state.input.selectionStart === state.selection[0] && state.input.selectionEnd === state.selection[1],
+          scrollPreserved: document.querySelector('#ouw-list-panel').scrollTop === state.scrollTop };
+        delete window.__ouwProgressControlCheck;
+        return result;
+      });
+      assert.equal(controls.events, 2000);
+      for (const [key, value] of Object.entries(controls)) if (key !== 'events') assert.equal(value, true, focusedControl + ': ' + key);
+      progressControlChecks.push({ focusedControl, ...controls });
+    }
+    accept('SEARCH-progress-retains-mounted-controls', { evidenceType: 'deterministic-ipc-fixture-in-real-dom', progressControlChecks });
     const stableReindex = await page.evaluate(async rootId => {
       const events = [];
       let resolveIndexed;
