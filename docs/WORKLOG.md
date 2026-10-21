@@ -2065,3 +2065,10 @@ canonical仍0.10.17/ASAR245b8f54…与团队安装记录相同，本轮无App/DM
 从native-harness-adapters/5d5b836建立native-supervisor-role/codex/supervisor-role-native。先用现有Fleet格式配置角色，再在真实隔离Electron中对照只派单时不会自动唤醒；随后窄增监督宿主、3项工具及TaskBoard终结/取消/启动恢复接线。目标、标准、审批、轮数和各执行/验收实例以同一mission持久关联；文本文件独立核验决定完成门槛。主动停止持久paused；执行中断或歧义回执交人核对，不重发副作用。
 
 角色包roles/supervisor.fleet.json，用法docs/supervision.md，精确结果docs/supervision-verification.json。真实运行是源Electron、原IPC/审批/Harness和自有CLI进程，模型为确定性loopback回包，不代表真实模型决策评测或Codex Desktop任意会话接管。renderer/preload和UI121保护保持，无App构建/安装、真实home或生产/GitHub变化；并行memory-handoff/统一空间/团队/官网/Android/Hub/右栏保持。
+
+
+## 2026-10-21 — 真实 Codex 账号鹈鹕骑车闭环
+
+在4bbc61e产品源码上新增opt-in真实账号CLI完成接口薄适配及实际浏览器观察器，使用既有ChatGPT登录、官方桌面CLI0.163.0-alpha.10.2、gpt-6.1-sol/medium。真实源Electron/IPC/审批/TaskBoard完成同mission两轮：静态结构→真实监督continue→动画实现→真实浏览器证据→complete；2 worker、2 reviewer，监督侧共6次真实模型调用（含4次初始协调）。正常重启未重派，源摘要前后70a34d02…保持。5项浏览器检查及Luna最终3桌面相位/手机图接受；CLI worker浏览器沙箱启动失败由宿主独立实测补齐，初次直连超时和额外轮询保留。减少动态在收尾补充computed transform实测5/5过，18项监督回归/UI基线过。
+
+见supervision-live-pelican.md及机器回执；本轮丰富验收为任务专用实验能力，不宣称通用验收/原生Codex监督者接入已完成。未替换已安装App、全局账号配置、真实OpenBot home或并行WIP。作品导出工作区deliverables/supervisor-pelican-20261021，原HTML逐SHA保持。
