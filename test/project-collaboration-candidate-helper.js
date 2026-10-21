@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const candidateApp = '/Volumes/OpenBotPCBuild1022/output/OpenBot-darwin-arm64/OpenBot.app';
+const candidateApp = '/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261022-project-collaboration/candidate/OpenBot.app';
 const evidenceRoot = '/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261022-project-collaboration';
 
 // Dependencies are injectable for no-launch tests; callers use the real defaults.

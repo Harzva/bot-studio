@@ -817,6 +817,7 @@ async function runNativeAcceptance() {
   } catch (error) {
     report.ok = false; report.status = 'failed'; report.errors.push({ message: error.message, stack: error.stack || '' });
     report.failedAt = new Date().toISOString();
+    saveReport(); // Preserve launch failures before any asynchronous teardown.
     try { if (page) await screenshot('failure'); } catch (screenshotError) { report.errors.push({ message: 'failure screenshot: ' + screenshotError.message }); }
   } finally {
     if (app) {

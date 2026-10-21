@@ -34,7 +34,7 @@ test('accepts only exact candidate with identity and protected bytes; permits pa
 });
 test('canonical, aliases and nonexact candidates never read ASAR or invoke fingerprint', () => {
   const f = fixture();
-  for (const candidate of ['/Users/mac/Applications/OpenBot.app', '/Applications/OpenBot.app', candidateApp + '/', candidateApp.replace('/output/', '/output/./'), '/tmp/OpenBot.app', candidateApp + '-other']) assert.equal(validate(candidate, output, sourceRoot, f.deps), false);
+  for (const candidate of ['/Users/mac/Applications/OpenBot.app', '/Applications/OpenBot.app', candidateApp + '/', candidateApp.replace('/candidate/', '/candidate/./'), '/tmp/OpenBot.app', candidateApp + '-other']) assert.equal(validate(candidate, output, sourceRoot, f.deps), false);
   assert.equal(f.extracted(), 0);
 });
 test('output must be confined to the exact evidence tree', () => {
@@ -45,7 +45,7 @@ test('output must be confined to the exact evidence tree', () => {
 });
 test('rejects symlinks in candidate, its parents, files, output or output ancestors', () => {
   const f = fixture();
-  for (const link of ['/Volumes', path.dirname(candidateApp), candidateApp, candidateApp + '/Contents', f.archive, f.executable, evidenceRoot, path.dirname(output), output]) {
+  for (const link of ['/Users', path.dirname(candidateApp), candidateApp, candidateApp + '/Contents', f.archive, f.executable, evidenceRoot, path.dirname(output), output]) {
     f.links.add(link); assert.throws(() => validate(candidateApp, output, sourceRoot, f.deps), /symlinks|aliases/); f.links.delete(link);
   }
 });
