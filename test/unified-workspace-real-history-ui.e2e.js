@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { gracefulClose } = require('./org-chart-fixtures');
 
 // Real-source Codex-history UI acceptance. This script is intentionally separate
 // from the fixture harness: it reads only the explicit current CODEX_HOME and
@@ -392,12 +393,9 @@ async function clearPrivateTitleSearch() {
 async function closeAndArchive() {
   if (!app) return;
   const closing = app;
-  let closeTimer, exitTimer;
-  const closeResult = await Promise.race([
-    closing.close().then(() => 'closed'),
-    new Promise(resolve => { closeTimer = setTimeout(() => resolve('timeout'), 60000); })
-  ]).finally(() => clearTimeout(closeTimer));
-  requireThat(closeResult === 'closed', 'APP_NORMAL_QUIT_TIMEOUT');
+  try { report.lifecycle.quitProof = await gracefulClose(closing, evidence, { timeoutMs: 60000 }); }
+  catch (error) { if (error.quitProof) report.lifecycle.quitProof = error.quitProof; throw error; }
+  let exitTimer;
   const exit = await Promise.race([processExit, new Promise(resolve => { exitTimer = setTimeout(() => resolve(null), 10000); })])
     .finally(() => clearTimeout(exitTimer));
   requireThat(exit && exit.code === 0 && exit.signal === null, 'APP_DID_NOT_EXIT_NORMALLY');

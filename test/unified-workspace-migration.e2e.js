@@ -1,4 +1,5 @@
 'use strict';
+const { gracefulClose } = require('./org-chart-fixtures');
 
 // Explicit, private acceptance rehearsal. The only historical input permitted
 // here is the completed installation backup below; never active userData.
@@ -275,9 +276,9 @@ async function ipc(method, input = {}) {
 }
 const command = (action, operationId, input) => ipc('unifiedWorkspaceCommand', { action, operationId, ...input });
 async function close({ wait = true } = {}) {
-  const current = active; let timer;
-  try { await Promise.race([current.app.close(), new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Owned App close timed out; profile and process retained')), 30000); })]); }
-  finally { clearTimeout(timer); }
+  const current = active;
+  try { current.entry.quitProof = await gracefulClose(current.app, evidence, { timeoutMs: 30000 }); }
+  catch (error) { if (error.quitProof) current.entry.quitProof = error.quitProof; save(); throw error; }
   current.entry.exit = await current.exit; assert.deepEqual(current.entry.exit, { code: 0, signal: null }); active = null;
   if (wait) current.entry.archive = await waitForProfileArchive({ home: current.entry.profile, timeoutMs: 90000 }); save(); return current.entry;
 }

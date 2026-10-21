@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { gracefulClose } = require('./org-chart-fixtures');
 
 // Real Electron UI performance run for the fixed unified-workspace corpora.
 // All search work goes through the Files controls, preload bridge, main IPC,
@@ -880,19 +881,20 @@ function assessPeriodicRescan(trace, rootId, baselineRevision) {
 
 async function closeApp(instance, runName) {
   if (!instance) return null;
+  if (instance.closeFailure) throw instance.closeFailure;
   if (instance.archiveDone) return instance.archiveResult;
   if (instance.app && !instance.closeStarted && !instance.exitRecord) {
     instance.closeStarted = true;
     await stopMemorySampler();
     await recordIndexStorage(runName, 'normal-shutdown-before-close');
-    let timer;
-    const closeResult = await Promise.race([
-      instance.app.close().then(() => 'closed', error => ({ error: error.message })),
-      new Promise(resolve => { timer = setTimeout(() => resolve('timeout'), 60000); })
-    ]);
-    clearTimeout(timer);
-    if (closeResult === 'timeout') throw new Error('Normal Electron close timed out; preserve the owned profile and process for diagnosis');
-    if (typeof closeResult === 'object') instance.closeError = closeResult.error;
+    try {
+      const proof = await gracefulClose(instance.app, evidence, { timeoutMs: 60000 });
+      (report.closeProofs ||= []).push({ run: runName, ...proof });
+    } catch (error) {
+      if (error.quitProof) (report.closeProofs ||= []).push({ run: runName, ...error.quitProof });
+      instance.closeFailure = error;
+      throw error;
+    }
   }
   const exit = instance.exitRecord || await Promise.race([instance.exitPromise, sleep(30000).then(() => null)]);
   const exitRecord = { name: runName, pid: instance.pid, code: exit && exit.code, signal: exit && exit.signal, closedAt: new Date().toISOString(), closeError: instance.closeError || null };

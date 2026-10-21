@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const { gracefulClose } = require('./org-chart-fixtures');
 
 // Isolated Codex-history UI acceptance. The two Codex homes, Electron profile,
 // and all history rows are owned fixtures under one temporary evidence folder.
@@ -264,10 +265,13 @@ async function launchOwnedApp() {
 async function closeAndWaitForArchive() {
   if (!app) return;
   const closing = app;
-  let timer;
-  const outcome = await Promise.race([closing.close().then(() => 'closed'), new Promise(resolve => { timer = setTimeout(() => resolve('timeout'), 45000); })]);
-  clearTimeout(timer);
-  if (outcome !== 'closed') throw new Error('Timed out waiting for isolated Electron shutdown; preserve profile for diagnosis.');
+  try {
+    const proof = await gracefulClose(closing, evidence, { timeoutMs: 45000 });
+    (report.closeProofs ||= []).push(proof);
+  } catch (error) {
+    if (error.quitProof) (report.closeProofs ||= []).push(error.quitProof);
+    throw error;
+  }
   const exit = await Promise.race([processExit, new Promise(resolve => setTimeout(() => resolve(null), 5000))]);
   report.exits.push(exit);
   if (!exit || exit.code !== 0 || exit.signal !== null) throw new Error('Electron did not exit normally: ' + JSON.stringify(exit));

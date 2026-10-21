@@ -44,7 +44,15 @@ async function until(fn, label, timeout = 20000) {
 // Same pinned Electron44/Playwright1.62.1 compatibility seam as the existing
 // real workspace E2E: detach only test debuggers, then prove normal process exit.
 // A failed normal exit is reported as a failure; no signal/app.exit fallback.
-async function gracefulClose(closing, output) {
+const boundedCloseAttempts = new WeakMap();
+async function gracefulClose(closing, output, options) {
+  if (options?.timeoutMs !== undefined) {
+    if (!boundedCloseAttempts.has(closing)) {
+      // Cache the rejection too: a later finally must not start a second quit or deadline.
+      boundedCloseAttempts.set(closing, Promise.resolve().then(() => boundedGracefulClose(closing, output, options.timeoutMs)));
+    }
+    return boundedCloseAttempts.get(closing);
+  }
   const child = closing.process(), file = path.join(output, 'quit-' + child.pid + '.jsonl');
   const proof = { pid: child.pid, graceful: false, processSignalSent: false, lifecycleFile: path.basename(file) };
   const exited = new Promise(resolve => {
@@ -89,6 +97,90 @@ async function gracefulClose(closing, output) {
     proof.lifecycle = fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse) : [];
     error.quitProof = proof;
     throw error;
+  }
+  return proof;
+}
+
+async function boundedGracefulClose(closing, output, timeoutMs) {
+  assert(Number.isFinite(timeoutMs) && timeoutMs > 0, 'positive total shutdown timeout required');
+  const child = closing.process(), file = path.join(output, 'quit-' + child.pid + '.jsonl');
+  const startedMs = Date.now(), deadlineMs = startedMs + timeoutMs;
+  const proof = { pid: child.pid, graceful: false, processSignalSent: false,
+    lifecycleFile: path.basename(file), timeoutMs, startedAt: new Date(startedMs).toISOString(),
+    deadlineAt: new Date(deadlineMs).toISOString(), stages: [] };
+  const exitObservationFile = path.join(output, 'child-exit-' + child.pid + '.json');
+  proof.exitObservationFile = path.basename(exitObservationFile);
+  const observeExit = (code, signal, event) => {
+    const observation = { pid: child.pid, code, signal, event,
+      ...(event === 'exit' ? { exitAt: new Date().toISOString() } : { sampledAt: new Date().toISOString() }),
+      afterDeadline: Date.now() > deadlineMs, deadlineAt: proof.deadlineAt };
+    proof.childExitObservation = observation;
+    try {
+      fs.mkdirSync(output, { recursive: true, mode: 0o700 });
+      fs.writeFileSync(exitObservationFile, JSON.stringify(observation, null, 2) + '\n', { mode: 0o600 });
+    } catch (error) { proof.exitObservationWriteError = error.message; }
+    return { code, signal };
+  };
+  const exited = new Promise(resolve => {
+    if (child.exitCode !== null || child.signalCode !== null) resolve(observeExit(child.exitCode, child.signalCode, 'already-exited-sample'));
+    else child.once('exit', (code, signal) => resolve(observeExit(code, signal, 'exit')));
+  });
+  const within = async (stage, operation) => {
+    const remaining = deadlineMs - Date.now();
+    if (remaining <= 0) { proof.timeoutStage = stage; throw new Error('Owned App shutdown deadline exceeded at ' + stage); }
+    let timer;
+    const entry = { stage, startedAt: new Date().toISOString(), remainingMs: remaining };
+    proof.stages.push(entry);
+    try {
+      const result = await Promise.race([Promise.resolve().then(operation), new Promise((_, reject) => {
+        timer = setTimeout(() => { proof.timeoutStage = stage; reject(new Error('Owned App shutdown deadline exceeded at ' + stage)); }, remaining);
+      })]);
+      entry.finishedAt = new Date().toISOString();
+      return result;
+    } finally { clearTimeout(timer); }
+  };
+  try {
+    const implementation = closing._connection?.toImpl?.(closing);
+    const nodeSocket = implementation?._nodeConnection?._transport?._ws;
+    const browserSocket = implementation?._browserContext?._browser?._connection?._transport?._ws;
+    assert.equal(require('playwright-core/package.json').version, '1.62.1');
+    assert.equal(typeof nodeSocket?.terminate, 'function');
+    assert.equal(typeof browserSocket?.terminate, 'function');
+    proof.quitRequest = await within('schedule-quit', () => closing.evaluate(({ app }, file) => {
+      const fs = process.getBuiltinModule('node:fs'), inspector = process.getBuiltinModule('node:inspector');
+      const record = (event, code) => fs.appendFileSync(file, JSON.stringify({ event, at: Date.now(), ...(code == null ? {} : { code }) }) + '\n');
+      for (const event of ['before-quit', 'will-quit', 'quit']) app.on(event, (_event, code) => record(event, code));
+      setTimeout(() => {
+        record('node-inspector-server-close-start');
+        inspector.close();
+        if (inspector.url() !== undefined) throw new Error('Owned test inspector server did not close');
+        record('node-inspector-server-closed');
+        record('scheduled-app-quit');
+        app.quit();
+      }, 500);
+      return { scheduled: true, closesTestInspectorServer: true };
+    }, file));
+    nodeSocket.terminate();
+    await within('quit-event', () => until(() => fs.existsSync(file) && fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map(JSON.parse).some(item => item.event === 'quit'), 'normal App quit before Chromium detach', Math.max(1, deadlineMs - Date.now())));
+    browserSocket.terminate();
+    const result = await within('child-exit', () => exited);
+    proof.exitCode = result.code; proof.signalCode = result.signal;
+    proof.lifecycle = fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse);
+    assert.equal(result.code, 0); assert.equal(result.signal, null);
+    for (const event of ['node-inspector-server-closed', 'before-quit', 'will-quit', 'quit']) assert(proof.lifecycle.some(item => item.event === event));
+    await within('playwright-close', () => closing.close());
+    proof.graceful = true;
+  } catch (error) {
+    proof.error = error.message;
+    proof.exitCode = child.exitCode; proof.signalCode = child.signalCode;
+    proof.lifecycle = fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse) : [];
+    error.quitProof = proof;
+    throw error;
+  } finally {
+    proof.finishedAt = new Date().toISOString();
+    proof.elapsedMs = Date.now() - startedMs;
+    fs.mkdirSync(output, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(path.join(output, 'quit-proof-' + child.pid + '.json'), JSON.stringify(proof, null, 2) + '\n', { mode: 0o600 });
   }
   return proof;
 }

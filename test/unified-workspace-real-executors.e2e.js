@@ -1,4 +1,5 @@
 'use strict';
+const { gracefulClose } = require('./org-chart-fixtures');
 
 // Opt-in integration with the existing local executor logins. The application
 // profile, task root and all OpenBot objects are owned by this test. There are
@@ -134,12 +135,10 @@ async function execute(thread, text, rootId) {
   } catch (error) { report.error = { message: error.message, stack: error.stack }; process.exitCode = 1; }
   finally {
     if (app) {
-      let timer;
       try {
-        await Promise.race([app.close(), new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Owned App close timed out; process and profile retained for diagnosis')), 30000); })]);
+        report.quitProof = await gracefulClose(app, evidence, { timeoutMs: 30000 });
         report.exits.push(await exit); app = null;
-      } catch (error) { report.closeError = error.message; report.ok = false; process.exitCode = 1; }
-      finally { clearTimeout(timer); }
+      } catch (error) { report.closeError = error.message; if (error.quitProof) report.quitProof = error.quitProof; report.ok = false; process.exitCode = 1; }
     }
     report.finishedAt = new Date().toISOString();
     if (report.exits.some(value => value.code !== 0 || value.signal !== null)) { report.ok = false; process.exitCode = 1; }

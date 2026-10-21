@@ -1,4 +1,5 @@
 'use strict';
+const { gracefulClose } = require('./org-chart-fixtures');
 
 // Exercise the assembled unified-workspace UI against its real local services
 // in an isolated, disposable OpenBot profile.
@@ -164,13 +165,13 @@ async function launchOwnedApp() {
 async function closeAndWaitForArchive() {
   if (!app) return null;
   const closingApp = app;
-  let timer;
-  const closed = await Promise.race([
-    closingApp.close().then(() => 'closed'),
-    new Promise(resolve => { timer = setTimeout(() => resolve('timeout'), 45000); })
-  ]);
-  clearTimeout(timer);
-  if (closed !== 'closed') throw new Error('Timed out after 45s waiting for Electron app.close(); process and isolated profile are preserved for diagnosis.');
+  try {
+    const proof = await gracefulClose(closingApp, evidence, { timeoutMs: 45000 });
+    (report.closeProofs ||= []).push(proof);
+  } catch (error) {
+    if (error.quitProof) (report.closeProofs ||= []).push(error.quitProof);
+    throw error;
+  }
   const exit = await Promise.race([processExit || Promise.resolve(null), new Promise(resolve => setTimeout(() => resolve(null), 5000))]);
   report.exits = report.exits || [];
   report.exits.push(exit);
