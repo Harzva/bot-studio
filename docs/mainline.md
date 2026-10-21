@@ -1,5 +1,17 @@
 # 原生 UI 与内核统一主线
 
+## 新建 Bot 统一选择执行器（0.10.21 源码候选，2026-10-21）
+
+在本树 `native-harness-adapters / codex/heterogeneous-harness-native` 从 `2eda127` 继续，产品 `1856ad9`。新建窗口统一列出 DSH（默认）、Pi Agent、原有工具循环及 16 个本机智能体预设，不分内部、外部；批准的 JSON 适配器也进入同一目录。新增 Kimi/Cline/Copilot ACP 启动预设，其中 Kimi/Copilot 的 ACP 优先选择仅用于本次创建，不改变旧 CLI 默认。用法、完整清单及真实账号边界见[初始化指南](executor-creation.md)，精确结果见[验收回执](executor-creation-verification.json)。
+
+创建通过可信宿主校验、再次探测和持久化；不接受任意路径、参数或主 Bot 指定。API 模型与原生登录/模型分开，重复请求去重，可创建两个独立 Kimi Bot。目录失败可重试、关闭后的旧结果不覆盖新选择；创建错误保留可编辑草稿。实际点击发现新 Bot 已保存但仍选中旧 Bot，已修复创建成功后的选择与保存。此次不新增已有 Bot 的跨框架切换或主身份迁移。
+
+最终 desktop `d819963ea449d9e0e5a74f8eeeeabcda4bc3eaceb66b7864116a3258eefeac02` /272，Node `98fb525614a5f36acafc9b6777a180b06f1bd1ff7caa5bc4e7d2ffc93dcdebf1` /145（摘要，无新服务）。UI96/1inline，保护 `a2e0547945930fd065f2c4974c6002674242da937b16f6a42f4fb7d37771f7e1`，保护资源和 inline style 保持，仅修改新建窗口 markup/JS。完整 npm 核心986及所有附加组绿（browser1既有skip）；创建/适配65、电脑桥103、基线/语言57分别通过，组间不相加。首轮连接测试依赖 handler 邻接，新增 handler 移至 agents:list 后，原测试未改并全量重验。
+
+真实隔离源 Electron 7组/9图，中英与980px、创建/纠错/重启、Kimi与Copilot协议启动、Cline双轮/停止通过；前后/两个运行源码摘要一致，两个正常quit0/null、零外网与 renderer 错误，最终资料删除。Luna（gpt-6-luna/max）负责新建窗口及逐图复核；英文原始中文描述被发现后修正，最终新图接受。自有 ACP 进程和发现故障夹具不等于厂商真实账号验收。WorkBuddy 仍未接通。
+
+仅源码候选，没有新 App/DMG、安装、GitHub 或生产变更。canonical 仍为团队0.10.17，ASAR与现有记录一致；未退出、替换或启动真实home。并行团队、桌面收尾、unified-workspace、官网/Android/Hub/右栏等保持独立，后续按文件合流。E=`work/native-mainline-evidence/20261021-executor-creation`。
+
 ## 异构智能体适配（0.10.20 独立源码候选，2026-10-21）
 
 从资产交互主线 `a54433a` 完整继续，入口 `work/native-harness-adapters / codex/heterogeneous-harness-native`。独立研究 CodexHost/AionUi，新增版本化 JSON 适配器注册、原生文件审核与批准目录；Qwen 新绑定默认公开 ACP，CodeBuddy 单独接 ACP。保留原 CLI 绑定、私有资料及原浏览器授权。用法与扩展格式见[适配器指南](harness-adapters.md)，上游版本与 WorkBuddy 三种接入路线见[调研依据](heterogeneous-agent-references.md)。

@@ -2025,3 +2025,16 @@ UI守卫88文件/1inline、37项通过；原86项只有brand/icons两项改变�
 真实CUA中英流程经实际host/存储与自有确定性回环模型：中文覆盖到文件revision3、删除墓碑4后重建5；英文采用最新后仍revision2没有写入。私人instance完整对象和A/B记忆/文件隔离、类私人记忆保持，实际model上下文固定v2而非最新v3，3轮全done。英文启动SHA等于最终source；中文只晚改baseline元数据。独立视觉接受，保留中文10+英文6图；冲突未解除时成功加载状态仍红色为非阻塞建议。截图helper闭包误用final目录导致中文01被英文覆盖，六英文图已迁回english，原始更正回执保留，不重造截图。初期layout进程菜单退出未完成，精确自有PID请求SIGTERM，虽上报exit0/null仍不计正常UI退出；最终中英正常quit0/null，全部PID退出、runner注销并非.app保留。
 
 说明bot-shared-assets.md、独立机器回执bot-assets-polish-verification.json及私有E=work/native-mainline-evidence/20261021-bot-assets-polish完整留证。仅源码未打包安装，不覆盖/退出canonical或真实home、云/生产/GitHub。保留并行desktop feecfae3、team 02e429f、市场/官网/LAN/Android/Hub/右栏；本轮不合它们的增量，安装暂停继续有效。
+
+
+## EXECUTOR-CREATION（2026-10-21）
+
+用户收窄为初始化时选择，复用native-harness-adapters/2eda127干净树，先读CURRENT/协调并运行守卫。root负责创建服务/main/preload/目录与测试/文档；cxluna按技能委派gpt-6-luna/max，仅修改index新建窗口并复核实际图。产品1856ad9，0.10.21源码候选。19内置选项=DSH/Pi/原循环+16本机预设，批准JSON适配器同入口；默认DSH、不分内部外部，不新增旧Bot切换或主身份迁移。
+
+新增Kimi/Cline/Copilot公开ACP预设；首轮全局Kimi默认变化影响旧CLI与rebind，已把ACP优先限定在创建服务，原测试未改且47项复验通过。宿主白名单输入、重新探测、串行提交及持久requestId去重，保留现有主Bot与私有状态；可创建多Kimi。真实UI先暴露新Bot保存却未激活的问题，已在成功路径选中并保存。随后英文图原样中文目录描述被Luna发现并修正；失败原件分别保留ui-attempt-1/2，初次focused红结果在工具记录，最终绿日志保留。
+
+完整npm首轮983/986，三项连接测试按handler邻接抽取，新handler移到agents:list后，原测试未改且完整986及附加组全绿，browser1既有skip。最终创建/适配65、电脑桥103、基线/语言57分列通过，不跨组相加。真实Electron7组/9图，目录失败与迟到返回、三API选择、原生初始化、多Kimi、程序移除/纠错、Kimi与Copilot真实夹具进程、Cline双轮/停止与重启通过，Luna接受最终图。两个正常quit0/null、零外网/renderer错误、最终自有home删除；厂商登录/模型和Windows实机未验。
+
+最终desktop d819963ea449d9e0e5a74f8eeeeabcda4bc3eaceb66b7864116a3258eefeac02/272，Node98fb525614a5f36acafc9b6777a180b06f1bd1ff7caa5bc4e7d2ffc93dcdebf1/145；两实际运行与前后摘要相同。UI96/1inline保护a2e0547945930fd065f2c4974c6002674242da937b16f6a42f4fb7d37771f7e1保持，只有创建markup/JS变化。用法executor-creation.md、机器executor-creation-verification.json，E=work/native-mainline-evidence/20261021-executor-creation。
+
+canonical仍0.10.17/ASAR245b8f54…与团队安装记录相同，本轮无App/DMG、安装/退出/替换、真实home、GitHub或生产变化。WorkBuddy不与CodeBuddy混名，仍未接通。并行unified-workspace已从固定旧基线另树开工，本轮未覆盖其文件或合入其WIP；团队/desktop/官网/Android/Hub/右栏保持。后续按提交窄合，不能整树覆盖renderer。
