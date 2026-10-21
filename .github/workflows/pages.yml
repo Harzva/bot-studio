@@ -5,10 +5,16 @@ on:
     branches: [main]
     paths:
       - 'website/**'
+      - 'site-published/**'
+      - 'site-published-manifest.json'
+      - 'scripts/verify-published-site.mjs'
       - '.github/workflows/pages.yml'
   pull_request:
     paths:
       - 'website/**'
+      - 'site-published/**'
+      - 'site-published-manifest.json'
+      - 'scripts/verify-published-site.mjs'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 
@@ -27,6 +33,8 @@ jobs:
       contents: read
     env:
       OPENBOT_DOCS_BASE: /openbot/
+      # SHA-256 of the reviewed frozen manifest; update with the snapshot.
+      PUBLISHED_SITE_MANIFEST_SHA256: 'd56c9f69ec6f90572e5708240360e07d853e917b851714f02e9eea0ff4ff47ee'
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -38,16 +46,19 @@ jobs:
           cache-dependency-path: website/package-lock.json
       - name: Install website dependencies
         run: npm ci --prefix website
-      - name: Build product website and docs
+      # These checks validate repository source, not the deployed snapshot.
+      - name: Validate repository website source (not deployed artifact)
         run: npm run build --prefix website
       - name: Check built routes, project base and artifact files
         run: npm run check:artifact --prefix website
       - name: Check documentation interactions in Chrome
         run: npm run check:preview --prefix website
-      - name: Upload website only
+      - name: Verify the frozen published website
+        run: node scripts/verify-published-site.mjs
+      - name: Upload the verified website snapshot
         uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
         with:
-          path: website/.vitepress/dist
+          path: site-published
   deploy:
     if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     needs: build

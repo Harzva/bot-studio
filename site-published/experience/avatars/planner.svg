@@ -1,0 +1,298 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="obf-avatar" data-character="peek" data-state="idle" data-motion="off" width="128" height="128" viewBox="0 0 128 128" role="img" aria-label="OpenBot companion: peek" style="--obf-phase:0s">
+<title>OpenBot companion: peek</title><style>
+.obf-avatar{display:block;overflow:visible;isolation:isolate}
+.obf-avatar .obf-body{transform-origin:64px 112px;animation:obf-breathe 7s ease-in-out infinite;animation-delay:var(--obf-phase)}
+.obf-avatar .obf-eye-lid{transform-box:fill-box;transform-origin:center;animation:obf-blink 8s linear infinite;animation-delay:var(--obf-phase)}
+.obf-avatar .obf-gaze{animation:obf-gaze 9s ease-in-out infinite;animation-delay:var(--obf-phase);transform:translate(2px,-1px)}
+.obf-avatar .obf-closed,.obf-avatar .obf-happy,.obf-avatar .obf-sleepy,.obf-avatar .obf-mouth-rest,.obf-avatar .obf-mouth-done,.obf-avatar .obf-mouth-flat,.obf-avatar .obf-mouth-worry,.obf-avatar .obf-mouth-await,.obf-avatar .obf-spark{display:none}
+.obf-avatar .obf-line{fill:none;stroke:var(--ob-avatar-face-ink,#24242A);stroke-width:2.8;stroke-linecap:round;stroke-linejoin:round}
+.obf-avatar .obf-brow{stroke-width:3.3}
+.obf-avatar .obf-peeker{animation:obf-peek 10s ease-in-out infinite;animation-delay:var(--obf-phase)}
+.obf-avatar .obf-leaves{transform-origin:64px 43px;animation:obf-leaf 6s ease-in-out infinite;animation-delay:var(--obf-phase)}
+.obf-avatar .obf-bubble-tip{transform-origin:94px 43px;animation:obf-bubble 7s ease-in-out infinite;animation-delay:var(--obf-phase)}
+.obf-avatar .obf-fold-tip{transform-origin:88px 24px;animation:obf-fold 9s ease-in-out infinite;animation-delay:var(--obf-phase)}
+.obf-avatar .obf-ear{transform-origin:64px 44px;animation:obf-ear 8s ease-in-out infinite;animation-delay:var(--obf-phase)}
+.obf-avatar[data-character="ghost"] .obf-body{animation-name:obf-float}
+.obf-avatar[data-character="curl"] .obf-body,.obf-avatar[data-character="seed"] .obf-body{animation-name:obf-sway}
+.obf-avatar[data-character="tuantuan"] .obf-eye-left .obf-open{display:none}
+.obf-avatar[data-character="tuantuan"] .obf-eye-left .obf-sleepy{display:inline}
+.obf-avatar[data-character="ghost"] .obf-eye-right .obf-open{display:none}
+.obf-avatar[data-character="ghost"] .obf-eye-right .obf-happy{display:inline}
+.obf-avatar[data-character="moon"] .obf-open{display:none}
+.obf-avatar[data-character="moon"] .obf-sleepy{display:inline}
+.obf-avatar[data-state="thinking"] .obf-gaze{animation:obf-think 5s ease-in-out infinite;animation-delay:var(--obf-phase);transform:translate(0,-3px)}
+.obf-avatar[data-state="thinking"] .obf-face-sway{transform-origin:64px 80px;transform:rotate(-2deg);animation:obf-think-tilt 6s ease-in-out infinite;animation-delay:var(--obf-phase)}
+.obf-avatar[data-state="peeking"] .obf-gaze{animation:obf-side-eye 6s ease-in-out infinite;animation-delay:var(--obf-phase);transform:translate(3px,0)}
+.obf-avatar[data-state="peeking"] .obf-peeker{transform:translateX(-4px);animation:obf-peek-more 6s ease-in-out infinite;animation-delay:var(--obf-phase)}
+.obf-avatar[data-state="done"] .obf-body{animation:obf-celebrate .65s ease-out 1}
+.obf-avatar[data-state="done"] .obf-eye-right .obf-open,.obf-avatar[data-state="done"] .obf-eye-right .obf-sleepy,.obf-avatar[data-state="done"] .obf-mouth-idle{display:none}
+.obf-avatar[data-state="done"] .obf-eye-right .obf-happy,.obf-avatar[data-state="done"] .obf-mouth-done,.obf-avatar[data-state="done"] .obf-spark{display:inline}
+.obf-avatar[data-state="done"] .obf-spark{animation:obf-spark .65s ease-out 1;transform-origin:110px 25px}
+.obf-avatar[data-state="rest"] .obf-open,.obf-avatar[data-state="rest"] .obf-happy,.obf-avatar[data-state="rest"] .obf-sleepy,.obf-avatar[data-state="rest"] .obf-mouth-idle,.obf-avatar[data-state="rest"] .obf-brow{display:none}
+.obf-avatar[data-state="rest"] .obf-eye .obf-open,.obf-avatar[data-state="rest"] .obf-eye .obf-happy,.obf-avatar[data-state="rest"] .obf-eye .obf-sleepy{display:none}
+.obf-avatar[data-state="rest"] .obf-closed,.obf-avatar[data-state="rest"] .obf-mouth-rest{display:inline}
+.obf-avatar[data-state="rest"] .obf-body{animation:obf-rest 8s ease-in-out infinite;animation-delay:var(--obf-phase)}
+.obf-avatar[data-state="rest"] .obf-eye-lid,.obf-avatar[data-state="rest"] .obf-gaze,.obf-avatar[data-state="rest"] .obf-leaves,.obf-avatar[data-state="rest"] .obf-ear,.obf-avatar[data-state="rest"] .obf-peeker,.obf-avatar[data-state="rest"] .obf-fold-tip,.obf-avatar[data-state="rest"] .obf-bubble-tip{animation:none}
+.obf-avatar[data-character="peek"] .obf-line{stroke:var(--ob-avatar-face-line,#FFF)}
+.obf-avatar[data-motion="paused"] *{animation-play-state:paused!important}
+.obf-avatar[data-motion="off"] *{animation:none!important;transition:none!important}
+@keyframes obf-blink{0%,33%,38%,100%{transform:scaleY(1)}35%,36%{transform:scaleY(.08)}}
+@keyframes obf-gaze{0%,22%,64%,100%{transform:translate(2px,-1px)}29%,48%{transform:translate(-2px,0)}72%,86%{transform:translate(1px,-2px)}}
+@keyframes obf-breathe{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-.7px) scale(1.006,.994)}}
+@keyframes obf-peek{0%,19%,61%,100%{transform:translateX(0)}32%,47%{transform:translateX(-3px)}}
+@keyframes obf-peek-more{0%,100%{transform:translateX(-1px)}30%,70%{transform:translateX(-6px)}}
+@keyframes obf-leaf{0%,100%{transform:rotate(-2deg)}50%{transform:rotate(3deg)}}
+@keyframes obf-bubble{0%,100%{transform:scale(1)}50%{transform:scale(1.035,.975)}}
+@keyframes obf-fold{0%,35%,75%,100%{transform:rotate(0)}45%,60%{transform:rotate(-4deg)}}
+@keyframes obf-ear{0%,30%,45%,100%{transform:rotate(0)}34%{transform:rotate(-4deg)}39%{transform:rotate(3deg)}}
+@keyframes obf-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-2px)}}
+@keyframes obf-sway{0%,100%{transform:rotate(-.6deg)}50%{transform:rotate(.8deg)}}
+@keyframes obf-think{0%,100%{transform:translate(0,-3px)}35%,70%{transform:translate(2px,-2px)}}
+@keyframes obf-think-tilt{0%,100%{transform:rotate(0)}45%,65%{transform:rotate(-3deg)}}
+@keyframes obf-side-eye{0%,100%{transform:translate(3px,0)}42%,70%{transform:translate(-3px,-1px)}}
+@keyframes obf-celebrate{0%,100%{transform:translateY(0) scale(1)}25%{transform:translateY(0) scale(1.035,.965)}55%{transform:translateY(-5px) scale(.98,1.02)}80%{transform:translateY(0) scale(1.025,.975)}}
+@keyframes obf-spark{0%{opacity:0;transform:scale(.5)}55%,100%{opacity:1;transform:scale(1)}}
+@keyframes obf-rest{0%,100%{transform:scale(1)}50%{transform:scale(1.005,.988)}}
+@media(prefers-reduced-motion:reduce){.obf-avatar *{animation:none!important;transition:none!important}}
+</style><g class="obf-body"><g class="obf-peeker"><path d="M90 49C72 49 56 66 56 87C56 108 69 116 94 116H102V68Q102 49 90 49Z" fill="var(--ob-avatar-face-ink,#24242A)"/><g class="obf-face-sway"><g class="obf-eye obf-eye-left" transform="translate(68 82) rotate(-9)"><g class="obf-eye-lid">
+<g class="obf-open"><ellipse rx="6.6" ry="9.1" fill="var(--ob-avatar-face-fill,#FFF)"/><g class="obf-gaze"><ellipse rx="2.9699999999999998" ry="5.733" fill="var(--ob-avatar-face-ink,#24242A)"/></g></g>
+<g class="obf-sleepy"><path d="M-6.6,0 Q0,4.095 6.6,0 A6.6,9.1 0 0 1 -6.6,0Z" fill="var(--ob-avatar-face-fill,#FFF)"/><path d="M-5.6,0 Q0,3.276 5.6,0 Q5.6,5.915 0,6.097 Q-5.6,5.915 -5.6,0Z" fill="var(--ob-avatar-face-ink,#24242A)"/></g>
+<path class="obf-line obf-happy" d="M4.29,-3.1849999999999996 Q-0.66,-1.82 -4.092,2.002 L3.3,2.73"/>
+<path class="obf-line obf-closed" d="M-4.488,0 Q0,6.552 4.488,0"/>
+</g></g><g class="obf-eye obf-eye-right" transform="translate(82 76) rotate(-9)"><g class="obf-eye-lid">
+<g class="obf-open"><ellipse rx="6.6" ry="9.1" fill="var(--ob-avatar-face-fill,#FFF)"/><g class="obf-gaze"><ellipse rx="2.9699999999999998" ry="5.733" fill="var(--ob-avatar-face-ink,#24242A)"/></g></g>
+<g class="obf-sleepy"><path d="M-6.6,0 Q0,4.095 6.6,0 A6.6,9.1 0 0 1 -6.6,0Z" fill="var(--ob-avatar-face-fill,#FFF)"/><path d="M-5.6,0 Q0,3.276 5.6,0 Q5.6,5.915 0,6.097 Q-5.6,5.915 -5.6,0Z" fill="var(--ob-avatar-face-ink,#24242A)"/></g>
+<path class="obf-line obf-happy" d="M4.29,-3.1849999999999996 Q-0.66,-1.82 -4.092,2.002 L3.3,2.73"/>
+<path class="obf-line obf-closed" d="M-4.488,0 Q0,6.552 4.488,0"/>
+</g></g>
+
+<g transform="translate(76 94)">
+<path class="obf-line obf-mouth-idle" d="M-3.4-1Q0 4.5 4-1.5"/>
+<path class="obf-line obf-mouth-done" d="M-4.5-1Q0 6 5-2"/><path class="obf-line obf-mouth-rest" d="M-2 1Q0 2.6 2 1"/>
+<path class="obf-line obf-mouth-flat" d="M-3.5 1H3.5"/><path class="obf-line obf-mouth-worry" d="M-4 2Q0-3 4 2"/><ellipse class="obf-line obf-mouth-await" cy="1" rx="2.2" ry="2.7"/>
+</g></g></g><path d="M12 108V62C12 29 30 12 64 12S116 29 116 62V108Q116 116 108 116H93Q85 116 85 108V66C85 49 79 42 64 42S43 49 43 66V108Q43 116 35 116H20Q12 116 12 108Z" fill="var(--ob-avatar-body-fill,#2875FF)"/></g><path class="obf-spark" d="M110 16L113 10M117 24L123 22" stroke="#FFCB3F" stroke-width="3.5" stroke-linecap="round" fill="none"/><style>/*
+ * OpenBot companion night palette
+ *
+ * The artwork keeps its original light-mode fallbacks in the SVG generators.
+ * This layer only supplies semantic paint values when the platform is dark:
+ * body, secondary detail, shadow, face fill, face ink and mouth accent.  The
+ * wrapper's --ob-accent remains the stored Bot color and is intentionally not
+ * reassigned here.
+ */
+@media (prefers-color-scheme: dark) {
+  /* Runtime product mark only. Static files and exported/Dock icons stay blue. */
+  .brand .logo {
+    --ob-brand-night-fill: #f2b43f;
+    --ob-brand-counter-fill: var(--ob-brand-night-fill);
+  }
+
+  .brand .logo .ob-brand-mark > path:first-of-type {
+    fill: var(--ob-brand-night-fill, #f2b43f) !important;
+  }
+
+  .brand .logo .ob-brand-mark[data-ob-brand-eyes="true"] .ob-brand-eye {
+    fill: #17181b !important;
+  }
+
+  /* Shared face defaults: warm paper whites and small, readable ink dots. */
+  svg.obf-avatar,
+  svg.obx-avatar {
+    --ob-avatar-body-fill: #e3aa42;
+    --ob-avatar-detail-fill: #bc8641;
+    --ob-avatar-shadow-fill: #a36d37;
+    --ob-avatar-face-fill: #fff7e7;
+    --ob-avatar-face-ink: #17181b;
+    --ob-avatar-face-line: #17181b;
+    --ob-avatar-mouth-accent: #e8796f;
+    --ob-avatar-cheek-fill: #e79a87;
+    --ob-avatar-spark: #f5bd52;
+  }
+
+  svg.obf-avatar .obf-line,
+  svg.obx-avatar .obx-line {
+    stroke: var(--ob-avatar-face-ink, #17181b) !important;
+  }
+
+  svg.obf-avatar[data-character="peek"] .obf-line {
+    stroke: var(--ob-avatar-face-line, #fff7e7) !important;
+  }
+
+  svg.obf-avatar .obf-gaze > ellipse,
+  svg.obx-avatar .obx-pupil > ellipse:first-child {
+    fill: var(--ob-avatar-face-ink, #17181b) !important;
+  }
+
+  svg.obf-avatar .obf-spark,
+  svg.obx-avatar .obx-spark {
+    stroke: var(--ob-avatar-spark, #f5bd52) !important;
+  }
+
+  /* The first twelve approved geometric companions. */
+  svg[data-character="peek"] {
+    --ob-avatar-body-fill: #f2b742;
+    --ob-avatar-detail-fill: #dc8e31;
+    --ob-avatar-shadow-fill: #c9792a;
+    --ob-avatar-face-fill: #fff8e8;
+    --ob-avatar-face-ink: #17181b;
+    --ob-avatar-face-line: #fff8e8;
+  }
+  svg[data-character="sprout"] {
+    --ob-avatar-body-fill: #a8c16d;
+    --ob-avatar-detail-fill: #82b77d;
+    --ob-avatar-shadow-fill: #799b52;
+  }
+  svg[data-character="tuantuan"] {
+    --ob-avatar-body-fill: #e86c6d;
+    --ob-avatar-detail-fill: #d35a5e;
+    --ob-avatar-shadow-fill: #c54a53;
+  }
+  svg[data-character="bubble"] {
+    --ob-avatar-body-fill: #70c4b6;
+    --ob-avatar-detail-fill: #5aaca2;
+    --ob-avatar-shadow-fill: #4a9b96;
+  }
+  svg[data-character="fold"] {
+    --ob-avatar-body-fill: #ae89d8;
+    --ob-avatar-detail-fill: #c8a9ed;
+    --ob-avatar-shadow-fill: #8b69b9;
+  }
+  svg[data-character="mochi"] {
+    --ob-avatar-body-fill: #e9b84a;
+    --ob-avatar-detail-fill: #df9c3f;
+    --ob-avatar-shadow-fill: #d18d2a;
+  }
+  svg[data-character="ghost"] {
+    --ob-avatar-body-fill: #a178d2;
+    --ob-avatar-detail-fill: #8962b8;
+    --ob-avatar-shadow-fill: #7b57a6;
+  }
+  svg[data-character="moon"] {
+    --ob-avatar-body-fill: #89a8d6;
+    --ob-avatar-detail-fill: #718fc0;
+    --ob-avatar-shadow-fill: #6682b1;
+  }
+  svg[data-character="curl"] {
+    --ob-avatar-body-fill: #ee9250;
+    --ob-avatar-detail-fill: #d57a35;
+    --ob-avatar-shadow-fill: #c66b2b;
+  }
+  svg[data-character="clover"] {
+    --ob-avatar-body-fill: #d96886;
+    --ob-avatar-detail-fill: #bd4f70;
+    --ob-avatar-shadow-fill: #b44663;
+  }
+  svg[data-character="seed"] {
+    --ob-avatar-body-fill: #98b976;
+    --ob-avatar-detail-fill: #74a96c;
+    --ob-avatar-shadow-fill: #6b955b;
+  }
+  svg[data-character="capsule"] {
+    --ob-avatar-body-fill: #e9ac3a;
+    --ob-avatar-detail-fill: #d58a2c;
+    --ob-avatar-shadow-fill: #c97824;
+  }
+
+  /* The twenty produce/spirit companions. */
+  svg[data-character="strawberry"] {
+    --ob-avatar-body-fill: #e97663;
+    --ob-avatar-detail-fill: #79b688;
+    --ob-avatar-shadow-fill: #c95e55;
+  }
+  svg[data-character="peach"] {
+    --ob-avatar-body-fill: #f0937d;
+    --ob-avatar-detail-fill: #6ea56f;
+    --ob-avatar-shadow-fill: #db766a;
+  }
+  svg[data-character="banana"] {
+    --ob-avatar-body-fill: #e8b838;
+    --ob-avatar-detail-fill: #8c6b46;
+    --ob-avatar-shadow-fill: #cc922a;
+  }
+  svg[data-character="lemon"] {
+    --ob-avatar-body-fill: #e4c24a;
+    --ob-avatar-detail-fill: #88ab53;
+    --ob-avatar-shadow-fill: #c8a63a;
+  }
+  svg[data-character="pear"] {
+    --ob-avatar-body-fill: #afc968;
+    --ob-avatar-detail-fill: #78a866;
+    --ob-avatar-shadow-fill: #8ea94f;
+  }
+  svg[data-character="watermelon"] {
+    --ob-avatar-body-fill: #ef736e;
+    --ob-avatar-detail-fill: #73a889;
+    --ob-avatar-shadow-fill: #c95c60;
+  }
+  svg[data-character="pineapple"] {
+    --ob-avatar-body-fill: #e5af3f;
+    --ob-avatar-detail-fill: #6fa787;
+    --ob-avatar-shadow-fill: #c88a2a;
+  }
+  svg[data-character="blueberry"] {
+    --ob-avatar-body-fill: #6f7bc9;
+    --ob-avatar-detail-fill: #8b83c7;
+    --ob-avatar-shadow-fill: #5c64b0;
+  }
+  svg[data-character="eggplant"] {
+    --ob-avatar-body-fill: #9b6bc0;
+    --ob-avatar-detail-fill: #72a477;
+    --ob-avatar-shadow-fill: #78539f;
+  }
+  svg[data-character="chili"] {
+    --ob-avatar-body-fill: #e56a62;
+    --ob-avatar-detail-fill: #79a866;
+    --ob-avatar-shadow-fill: #c54b50;
+  }
+  svg[data-character="carrot"] {
+    --ob-avatar-body-fill: #e9964e;
+    --ob-avatar-detail-fill: #83ab60;
+    --ob-avatar-shadow-fill: #d17835;
+  }
+  svg[data-character="mushroom"] {
+    --ob-avatar-body-fill: #d7676c;
+    --ob-avatar-detail-fill: #efd4bf;
+    --ob-avatar-shadow-fill: #b94f5c;
+  }
+  svg[data-character="peas"] {
+    --ob-avatar-body-fill: #72b67a;
+    --ob-avatar-detail-fill: #a7c982;
+    --ob-avatar-shadow-fill: #498e65;
+  }
+  svg[data-character="broccoli"] {
+    --ob-avatar-body-fill: #5aa878;
+    --ob-avatar-detail-fill: #7caf67;
+    --ob-avatar-shadow-fill: #4a8c65;
+  }
+  svg[data-character="garlic"] {
+    --ob-avatar-body-fill: #e6d8c4;
+    --ob-avatar-detail-fill: #bba4d2;
+    --ob-avatar-shadow-fill: #cdb99f;
+  }
+  svg[data-character="pumpkin"] {
+    --ob-avatar-body-fill: #e29a49;
+    --ob-avatar-detail-fill: #59a98b;
+    --ob-avatar-shadow-fill: #c87832;
+  }
+  svg[data-character="cloud"] {
+    --ob-avatar-body-fill: #8aaecf;
+    --ob-avatar-detail-fill: #6f97c1;
+    --ob-avatar-shadow-fill: #6b8fb8;
+  }
+  svg[data-character="bolt"] {
+    --ob-avatar-body-fill: #6d92db;
+    --ob-avatar-detail-fill: #8498d1;
+    --ob-avatar-shadow-fill: #526faf;
+  }
+  svg[data-character="jelly"] {
+    --ob-avatar-body-fill: #64c7b2;
+    --ob-avatar-detail-fill: #d3859a;
+    --ob-avatar-shadow-fill: #45a890;
+  }
+  svg[data-character="ink"] {
+    --ob-avatar-body-fill: #737b8d;
+    --ob-avatar-detail-fill: #aeb7ca;
+    --ob-avatar-shadow-fill: #596273;
+    --ob-avatar-face-line: #e6ebf2;
+  }
+}
+</style></svg>
