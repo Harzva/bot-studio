@@ -39,7 +39,25 @@ const env = { ...process.env };
 for (const key of Object.keys(env)) if (/^(OPENBOT_|GROKBOT_)/.test(key) || /API_KEY|API_BASE|BASE_URL|TOKEN|SECRET|PASSWORD/.test(key) || ['NODE_OPTIONS', 'ELECTRON_RUN_AS_NODE'].includes(key)) delete env[key];
 env.OPENBOT_USERDATA = profile;
 env.OPENBOT_CODEX_HISTORY_SOURCES = '[]'; // This scenario does not read the owner’s Codex history.
-env.PATH = ['/Users/mac/.local/bin', '/Users/mac/.kimi-code/bin', env.PATH].filter(Boolean).join(path.delimiter);
+// Select an explicitly supplied installed Codex through normal PATH discovery.
+// This only prepares test environment; catalog, execution arguments, models and auth stay real.
+let explicitCliDirectory = null;
+if (process.env.OPENBOT_UNIFIED_CODEX_BIN) {
+  const supplied = process.env.OPENBOT_UNIFIED_CODEX_BIN;
+  assert(path.isAbsolute(supplied), 'Explicit Codex executable must be absolute');
+  const binary = fs.realpathSync(supplied);
+  assert(fs.statSync(binary).isFile(), 'Explicit Codex executable must be a file');
+  fs.accessSync(binary, fs.constants.X_OK);
+  explicitCliDirectory = path.join(evidence, 'cli-bin');
+  fs.mkdirSync(explicitCliDirectory, { mode: 0o700 });
+  fs.symlinkSync(binary, path.join(explicitCliDirectory, 'codex'));
+  report.executorEnvironment = { codex: {
+    path: binary, sha256: sha(fs.readFileSync(binary)),
+    version: require('node:child_process').execFileSync(binary, ['--version'], { encoding: 'utf8', timeout: 10000 }).trim(),
+    selection: 'explicit installed executable via normal PATH discovery',
+  }, modelOverride: codexModel };
+}
+env.PATH = [explicitCliDirectory, '/Users/mac/.local/bin', '/Users/mac/.kimi-code/bin', env.PATH].filter(Boolean).join(path.delimiter);
 let app, page, exit;
 const scope = { spaceId: 'personal', scopeRevision: 1 };
 const ref = entity => ({ type: entity.type, id: entity.id });

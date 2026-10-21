@@ -1433,9 +1433,16 @@ async function measureInteractions(page, { phase = 'steady' } = {}) {
     const disclosure = row.locator('.ouw-disclosure').first();
     if (await disclosure.count() && await disclosure.getAttribute('aria-expanded') !== 'true') await disclosure.click();
   }
-  await expandTreeLabel('项目-0');
-  await expandTreeLabel('deep');
-  await expandTreeLabel('layer-0');
+  if (phase === 'initial-indexing') {
+    // The root's real directory rows are indexed first. A fixed deep path may
+    // not exist in the live index yet while the 100k-file scan is incomplete.
+    await page.waitForFunction(() => document.querySelectorAll('.ouw-root-group .ouw-tree-row').length >= 30,
+      null, { polling: 'raf', timeout: 15000 });
+  } else {
+    await expandTreeLabel('项目-0');
+    await expandTreeLabel('deep');
+    await expandTreeLabel('layer-0');
+  }
   const scrollHost = page.locator('.ouw-sidebar-list');
   const scrollMetrics = await scrollHost.evaluate(node => ({ clientHeight: node.clientHeight, scrollHeight: node.scrollHeight, width: node.clientWidth }));
   assert(scrollMetrics.scrollHeight > scrollMetrics.clientHeight + 50, 'The real Files tree must overflow before scroll responsiveness can be measured: ' + JSON.stringify(scrollMetrics));
