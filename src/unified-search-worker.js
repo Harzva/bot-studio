@@ -174,12 +174,23 @@ async function indexRoot(root, watch, changedPaths, cancellation) {
     const retainCoverage=prior?.status==='ready';
     identities.prepare('UPDATE roots SET status=?,scan_generation=?,coverage=? WHERE root_key=?').run(retainCoverage?'ready':'indexing',generation,retainCoverage?prior.coverage:JSON.stringify(counts),key);
     const rules=ignoreRules(root);
-    let parents=[''];
+    let parents=[''], rootLeaves=null;
     if(prior?.updated_at&&Array.isArray(changedPaths)&&changedPaths.length&&changedPaths.length<=100&&!changedPaths.some(p=>/(^|\/)(?:\.gitignore|\.ignore|\.openbotignore)$/.test(p))){
       parents=[...new Set(changedPaths.map(p=>{if(typeof p!=='string'||path.isAbsolute(p)||p.split(/[\\/]/).includes('..'))fail('PATH_OUTSIDE_ROOT');const parent=path.posix.dirname(p);return parent==='.'?'':parent;}))];
       parents=parents.filter(p=>!parents.some(other=>other!==p&&(!other||p.startsWith(other+'/'))));
+      // A known root-level file event must not recursively rescan every sibling
+      // directory. Directory/ignore/ambiguous events keep full reconciliation.
+      if (changedPaths.every(relative => {
+        if (!relative || /[\\/]/.test(relative) || excluded(relative, 'file', rules)) return false;
+        const known = identities.prepare('SELECT kind FROM files WHERE root_key=? AND relative_path=? AND deleted_at IS NULL').get(key, relative);
+        if (known?.kind === 'directory') return false;
+        try {
+          const stat = fs.lstatSync(path.join(root.path, relative));
+          return stat.isFile() || stat.isSymbolicLink();
+        } catch (error) { return error.code === 'ENOENT'; }
+      })) rootLeaves = new Set(changedPaths);
     }
-    const incremental=!parents.includes(''),stack=parents.map(parent=>{const parts=parent.split('/'),inherited=[...rules];for(let i=1;i<parts.length;i++)inherited.push(...ignoreRules(root,parts.slice(0,i).join('/')));return {parent,rules:inherited};}),inaccessible=[],excludedPaths=[];
+    const incremental=Boolean(rootLeaves)||!parents.includes(''),stack=parents.map(parent=>{const parts=parent.split('/'),inherited=[...rules];for(let i=1;i<parts.length;i++)inherited.push(...ignoreRules(root,parts.slice(0,i).join('/')));return {parent,rules:inherited};}),inaccessible=[],excludedPaths=[];
     let processed = 0, transaction = false;
     const begin = () => { identities.exec('BEGIN'); index.exec('BEGIN'); transaction=true; };
     const commit = () => { index.exec('COMMIT'); identities.exec('COMMIT'); transaction=false; batchChanged=false; };
@@ -191,6 +202,7 @@ async function indexRoot(root, watch, changedPaths, cancellation) {
       try { entries = fs.readdirSync(safePath(root, parent), { withFileTypes: true }); }
       catch { counts.unreadable++; inaccessible.push(parent); continue; }
       for (const entry of entries) {
+        if (rootLeaves && !parent && !rootLeaves.has(entry.name)) continue;
         if (closing || invalidated.has(key)) fail('CANCELLED');if(cancellation&&Atomics.load(new Int32Array(cancellation),0))fail('INDEX_PAUSED');
         const relative = parent ? parent + '/' + entry.name : entry.name;
         const kind = entry.isSymbolicLink() ? 'symlink' : entry.isDirectory() ? 'directory' : entry.isFile() ? 'file' : 'unsupported';
@@ -243,7 +255,7 @@ async function indexRoot(root, watch, changedPaths, cancellation) {
       }
     }
     for (const removed of identities.prepare('SELECT file_id,relative_path,excluded_at FROM files WHERE root_key=? AND seen<>? AND deleted_at IS NULL').all(key,generation)) {
-      if(incremental&&!parents.some(parent=>removed.relative_path.startsWith(parent+'/')))continue;
+      if(rootLeaves ? ![...rootLeaves].some(leaf=>removed.relative_path===leaf||removed.relative_path.startsWith(leaf+'/')) : incremental&&!parents.some(parent=>removed.relative_path.startsWith(parent+'/')))continue;
       if (inaccessible.some(prefix => !prefix || removed.relative_path === prefix || removed.relative_path.startsWith(prefix + '/'))) continue;
       if(excludedPaths.some(prefix=>removed.relative_path===prefix||removed.relative_path.startsWith(prefix+'/'))) { if (!removed.excluded_at) markChanged(); index.prepare('DELETE FROM contents WHERE file_id=?').run(removed.file_id);identities.prepare('UPDATE files SET excluded_at=? WHERE file_id=?').run(Date.now(),removed.file_id);continue; }
       markChanged();

@@ -72,7 +72,7 @@ const report = {
   blockedNetworkAttempts: [], pickerCalls: [], querySummary: null, queryCorrectness: null,
   updateSummary: null, interactions: null, initialIndex: null, restart: null,
   cancellation: null, memory: null, corpusMutations: { operations: [], restored: true, mutationAttempted: false },
-  periodicRescan: null, archiveReceipts: [], screenshots: [], startedAt: new Date().toISOString()
+  periodicRescan: null, archiveReceipts: [], screenshots: [], failureCaptures: [], startedAt: new Date().toISOString()
 };
 const querySamples = [];
 const updateSamples = [];
@@ -190,7 +190,7 @@ function ownedProcessTreeRss(pid) {
     for (const [childPid] of children.get(current) || []) queue.push(childPid);
   }
   const rssKbByPid = new Map(rows.map(([childPid, _parentPid, rssKb]) => [childPid, rssKb]));
-  return { pids, rssBytes: pids.reduce((sum, childPid) => sum + (rssKbByPid.get(childPid) || 0) * 1024, 0) };
+  return { pids, mainRssBytes: (rssKbByPid.get(pid) || 0) * 1024, rssBytes: pids.reduce((sum, childPid) => sum + (rssKbByPid.get(childPid) || 0) * 1024, 0) };
 }
 
 let memoryTimer = null;
@@ -198,17 +198,20 @@ let memoryRun = null;
 let activeInstance = null;
 let ownedUpdatePath = null;
 function startMemorySampler(pid) {
-  memoryRun = { pid, baselineBytes: 0, peakBytes: 0, samples: 0, error: null };
+  memoryRun = { pid, baselineBytes: 0, peakBytes: 0, baselineMainBytes: 0, peakMainBytes: 0, samples: 0, error: null };
   const sample = () => {
     try {
       const value = ownedProcessTreeRss(pid);
       memoryRun.samples++;
       memoryRun.peakBytes = Math.max(memoryRun.peakBytes, value.rssBytes);
       memoryRun.lastBytes = value.rssBytes;
+      memoryRun.lastMainBytes = value.mainRssBytes;
+      memoryRun.peakMainBytes = Math.max(memoryRun.peakMainBytes, value.mainRssBytes);
       memoryRun.lastPids = value.pids;
     } catch (error) { memoryRun.error = error.message; }
   };
   sample(); memoryRun.baselineBytes = memoryRun.lastBytes || 0; memoryRun.peakBytes = memoryRun.baselineBytes;
+  memoryRun.baselineMainBytes = memoryRun.lastMainBytes || 0;
   memoryTimer = setInterval(sample, 500);
 }
 function stopMemorySampler() {
@@ -219,11 +222,14 @@ function stopMemorySampler() {
       const value = ownedProcessTreeRss(memoryRun.pid);
       memoryRun.samples++; memoryRun.lastBytes = value.rssBytes; memoryRun.lastPids = value.pids;
       memoryRun.peakBytes = Math.max(memoryRun.peakBytes, value.rssBytes);
+      memoryRun.peakMainBytes = Math.max(memoryRun.peakMainBytes, value.mainRssBytes);
     } catch (error) { memoryRun.error = error.message; }
     const result = {
       pid: memoryRun.pid, samples: memoryRun.samples, baselineProcessTreeRssBytes: memoryRun.baselineBytes,
       peakProcessTreeRssBytes: memoryRun.peakBytes, finalProcessTreeRssBytes: memoryRun.lastBytes || null,
       extraProcessTreeRssUpperBoundBytes: Math.max(0, memoryRun.peakBytes - memoryRun.baselineBytes),
+      baselineMainProcessRssBytes: memoryRun.baselineMainBytes, peakMainProcessRssBytes: memoryRun.peakMainBytes,
+      extraMainProcessRssUpperBoundBytes: Math.max(0, memoryRun.peakMainBytes - memoryRun.baselineMainBytes),
       lastProcessIds: memoryRun.lastPids || [], error: memoryRun.error
     };
     const run = report.runs.find(item => item.pid === memoryRun.pid);
@@ -452,7 +458,83 @@ async function launchApp(runName) {
   if (executable) assert.equal(fs.realpathSync(mainIdentity.executable), fs.realpathSync(executable), 'the selected app executable must actually run');
   startMemorySampler(instance.pid);
   await page.evaluate(() => {
-    window.__openbotUiPerfPage = { searchInput: null, cancelClickAt: null, chatKey: null, wheelAt: null, scrollAt: null, workspaceEvents: [] };
+    window.__openbotUiPerfPage = { searchInput: null, cancelClickAt: null, chatKey: null, wheelAt: null, scrollAt: null, scrollFrameAt: null, workspaceEvents: [], uiEventRing: [] };
+    const eventRingLimit = 120;
+    const shortValue = (value, limit = 160) => String(value == null ? '' : value).replace(/\s+/g, ' ').trim().slice(0, limit);
+    const elementClass = element => {
+      if (!element) return '';
+      if (typeof element.className === 'string') return shortValue(element.className, 96);
+      if (element.className && typeof element.className.baseVal === 'string') return shortValue(element.className.baseVal, 96);
+      return '';
+    };
+    const recordUiEvent = (event, phase) => {
+      const target = event.target instanceof Element ? event.target : null;
+      const currentInput = document.querySelector('.ouw-search-input');
+      const targetIsSearchInput = Boolean(target && target.matches('.ouw-search-input'));
+      const record = {
+        type: event.type, phase, at: new Date().toISOString(), atPerformanceMs: performance.now(),
+        value: targetIsSearchInput ? shortValue(target.value) : null,
+        targetConnected: Boolean(target && target.isConnected),
+        targetIsCurrentInput: target === currentInput,
+        targetTag: target ? target.tagName.toLowerCase() : null,
+        targetClass: elementClass(target),
+        currentInputValue: currentInput ? shortValue(currentInput.value) : null,
+        activeElementClass: elementClass(document.activeElement),
+        view: document.body && document.body.dataset ? document.body.dataset.ouwView || null : null
+      };
+      if (event.type === 'click') {
+        const button = target && target.closest ? target.closest('button,[role="button"]') : null;
+        const labelNode = button && button.matches('.ouw-root-select,.ouw-search-result')
+          ? button.querySelector('.ouw-row-title') : button;
+        record.buttonLabel = button ? shortValue(labelNode ? labelNode.textContent : button.textContent, 96) : null;
+        record.buttonClass = elementClass(button);
+        record.buttonView = button && button.getAttribute('data-ouw-view') || null;
+      }
+      if (event.type === 'keydown' && targetIsSearchInput) {
+        record.key = shortValue(event.key, 32);
+        record.ctrlKey = event.ctrlKey === true;
+        record.metaKey = event.metaKey === true;
+        record.altKey = event.altKey === true;
+        record.shiftKey = event.shiftKey === true;
+        record.repeat = event.repeat === true;
+      }
+      const ring = window.__openbotUiPerfPage.uiEventRing;
+      ring.push(record);
+      if (ring.length > eventRingLimit) ring.splice(0, ring.length - eventRingLimit);
+    };
+    for (const type of ['beforeinput', 'input']) {
+      const recordSearchInputEvent = (event, phase) => {
+        if (event.target instanceof Element && event.target.matches('.ouw-search-input')) recordUiEvent(event, phase);
+      };
+      document.addEventListener(type, event => recordSearchInputEvent(event, 'capture'), true);
+      document.addEventListener(type, event => recordSearchInputEvent(event, 'bubble'), false);
+    }
+    for (const type of ['keydown']) {
+      document.addEventListener(type, event => {
+        if (event.target instanceof Element && event.target.matches('.ouw-search-input')) recordUiEvent(event, 'capture');
+      }, true);
+      document.addEventListener(type, event => {
+        if (event.target instanceof Element && event.target.matches('.ouw-search-input')) recordUiEvent(event, 'bubble');
+      }, false);
+    }
+    for (const type of ['focusin', 'focusout']) {
+      const isSearchInput = element => element instanceof Element && element.matches('.ouw-search-input');
+      document.addEventListener(type, event => {
+        if (isSearchInput(event.target) || isSearchInput(event.relatedTarget)) recordUiEvent(event, 'capture');
+      }, true);
+      document.addEventListener(type, event => {
+        if (isSearchInput(event.target) || isSearchInput(event.relatedTarget)) recordUiEvent(event, 'bubble');
+      }, false);
+    }
+    document.addEventListener('click', event => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (target && target.closest('.ouw-root-select,.ouw-switcher-tab,.ouw-search-input,.ouw-search-select,.ouw-search-results .ouw-search-result,.ouw-search-results .ouw-inline-action,[data-ouw-view]')) {
+        recordUiEvent(event, 'capture');
+      }
+    }, true);
+    window.addEventListener('blur', event => recordUiEvent(event, 'window'));
+    window.addEventListener('focus', event => recordUiEvent(event, 'window'));
+    document.addEventListener('visibilitychange', event => recordUiEvent(event, 'document'));
     if (window.grokbot && typeof window.grokbot.onUnifiedWorkspaceChanged === 'function') {
       window.grokbot.onUnifiedWorkspaceChanged(event => {
         const box = document.querySelector('.ouw-search-results');
@@ -474,7 +556,16 @@ async function launchApp(runName) {
       if (event.target && event.target.matches('.ouw-search-input')) window.__openbotUiPerfPage.searchInput = { value: event.target.value, at: performance.now() };
     }, true);
     document.addEventListener('keydown', event => {
-      if (event.target && event.target.id === 'chat-input') window.__openbotUiPerfPage.chatKey = { key: event.key, at: performance.now() };
+      if (event.target && event.target.id === 'chat-input') {
+        const sample = { key: event.key, at: performance.now(), frameAt: null, valueAtFrame: null };
+        window.__openbotUiPerfPage.chatKey = sample;
+        // Timestamp paint observation in the renderer event task. Scheduling
+        // these frames after a driver round trip also measures driver stalls.
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          sample.frameAt = performance.now();
+          sample.valueAtFrame = document.querySelector('#chat-input')?.value;
+        }));
+      }
     }, true);
     document.addEventListener('click', event => {
       const button = event.target && event.target.closest && event.target.closest('.ouw-search-results .ouw-inline-action');
@@ -484,7 +575,14 @@ async function launchApp(runName) {
       if (event.target && event.target.closest && event.target.closest('.ouw-sidebar-list')) window.__openbotUiPerfPage.wheelAt = performance.now();
     }, true);
     document.addEventListener('scroll', event => {
-      if (event.target && event.target.classList && event.target.classList.contains('ouw-sidebar-list')) window.__openbotUiPerfPage.scrollAt = performance.now();
+      if (event.target && event.target.classList && event.target.classList.contains('ouw-sidebar-list')) {
+        const state = window.__openbotUiPerfPage;
+        state.scrollAt = performance.now();
+        const wheelAt = state.wheelAt;
+        if (wheelAt !== null) requestAnimationFrame(() => requestAnimationFrame(() => {
+          if (state.wheelAt === wheelAt) state.scrollFrameAt = performance.now();
+        }));
+      }
     }, true);
   });
   await page.locator('#chat-input').waitFor({ state: 'visible' });
@@ -499,7 +597,18 @@ async function captureServiceTrace(instance, phase = 'snapshot') {
   } : null);
   let renderer = null;
   let rendererError = null;
-  try { renderer = await instance.page.evaluate(() => window.__openbotUiPerfPage || null); }
+  try {
+    renderer = await instance.page.evaluate(() => {
+      const state = window.__openbotUiPerfPage;
+      if (!state) return null;
+      return {
+        searchInput: state.searchInput || null, cancelClickAt: state.cancelClickAt || null,
+        chatKey: state.chatKey || null, wheelAt: state.wheelAt || null, scrollAt: state.scrollAt || null, scrollFrameAt: state.scrollFrameAt || null,
+        workspaceEvents: Array.isArray(state.workspaceEvents) ? state.workspaceEvents : [],
+        uiEventRing: Array.isArray(state.uiEventRing) ? state.uiEventRing.slice(-120) : []
+      };
+    });
+  }
   catch (error) { rendererError = error.message || String(error); }
   const trace = { run: instance.name, phase, capturedAt: new Date().toISOString(), main, renderer, rendererError };
   serviceTraces.push(trace);
@@ -545,13 +654,18 @@ function assessPeriodicRescan(trace, rootId, baselineRevision) {
     const detail = event.fileEvent || event;
     return String(detail.rootId || event.rootId || '') === String(rootId) && detail.type === 'progress' && item.searchInput;
   });
-  const overlappingSet = new Set(uniqueOverlappingSearches);
+  const scanStartAt = diagnosticRun && Date.parse(diagnosticRun.startedAt);
+  const scanEndAt = diagnosticRun && Date.parse(diagnosticRun.settledAt || main.capturedAt);
   const preservedSearchEvent = (trace && trace.renderer && trace.renderer.workspaceEvents || []).find(item => {
     const event = item.event || {};
     const detail = event.fileEvent || event;
     const state = item.searchDom;
+    const search = state && main.searches && main.searches[state.queryId];
+    const eventAt = Date.parse(item.at);
     return String(detail.rootId || event.rootId || '') === String(rootId) && detail.type === 'progress' &&
-      state && overlappingSet.has(state.queryId) && (state.searching || state.complete) &&
+      eventAt >= scanStartAt && eventAt <= scanEndAt &&
+      search && item.searchInput && search.query === item.searchInput &&
+      (state.searching || state.complete) &&
       !/file index changed|文件索引发生变化/i.test(state.statusText || '');
   });
   report.periodicRescan = {
@@ -570,7 +684,7 @@ function assessPeriodicRescan(trace, rootId, baselineRevision) {
     rendererPreservedSearchDuringProgress: Boolean(preservedSearchEvent),
     rendererPreservedSearchSnapshot: preservedSearchEvent || null,
     accepted: periodicRuns.length > 0 && progressEvents.length > 0 && Boolean(noChangeCompletion) &&
-      uniqueOverlappingSearches.length > 0 && Boolean(preservedSearchEvent)
+      Boolean(preservedSearchEvent)
   };
   return report.periodicRescan;
 }
@@ -668,18 +782,73 @@ async function captureIndexReadySurface(instance) {
   if (!snapshot.pageIsClosed) {
     try {
       snapshot.renderer = await instance.page.evaluate(() => {
+        const shortText = (value, limit = 800) => String(value == null ? '' : value).replace(/\s+/g, ' ').trim().slice(0, limit);
+        const shortClass = element => {
+          if (!element) return '';
+          if (typeof element.className === 'string') return shortText(element.className, 96);
+          if (element.className && typeof element.className.baseVal === 'string') return shortText(element.className.baseVal, 96);
+          return '';
+        };
         const input = document.querySelector('.ouw-search-input');
+        const selectedRoot = document.querySelector('.ouw-root-select.is-selected');
+        const coverage = document.querySelector('.ouw-root-group .ouw-root-coverage');
+        const box = document.querySelector('.ouw-search-results');
+        const rows = box ? Array.from(box.querySelectorAll('.ouw-search-result')) : [];
+        const ring = window.__openbotUiPerfPage && Array.isArray(window.__openbotUiPerfPage.uiEventRing)
+          ? window.__openbotUiPerfPage.uiEventRing.slice(-120) : [];
         return {
           url: location.href, visibilityState: document.visibilityState, view: document.body.dataset.ouwView || null,
           searchInputCount: document.querySelectorAll('.ouw-search-input').length,
           searchInputVisible: Boolean(input && input.getClientRects().length),
+          searchInputValue: input ? shortText(input.value, 160) : null,
+          searchInputConnected: Boolean(input && input.isConnected),
+          selectedRoot: selectedRoot ? {
+            label: shortText(selectedRoot.querySelector('.ouw-row-title')?.textContent, 96),
+            className: shortClass(selectedRoot)
+          } : null,
+          navigationStatus: coverage ? shortText(coverage.textContent) : null,
+          currentQueryDom: box ? {
+            queryId: box.dataset.queryId || '', scopeRevision: box.dataset.scopeRevision || '',
+            searching: box.dataset.searching === 'true', complete: box.dataset.complete === 'true',
+            rowCount: rows.length, firstRows: rows.slice(0, 5).map(row => shortText(row.querySelector('.ouw-row-title')?.textContent, 160)),
+            statusText: shortText(box.querySelector('.ouw-search-status')?.textContent),
+            emptyText: shortText(box.querySelector('.ouw-subtle-empty')?.textContent, 240)
+          } : null,
+          uiEventRing: ring,
           searchResultsCount: document.querySelectorAll('.ouw-search-results').length,
-          bodyClass: document.body.className
+          bodyClass: shortText(document.body.className, 160)
         };
       });
     } catch (error) { snapshot.errors.push('renderer snapshot: ' + (error.message || String(error))); }
   }
   return snapshot;
+}
+
+async function captureQueryFailureEvidence(page, queryInfo) {
+  const capture = {
+    id: `query-failure-${queryInfo.phase}-${queryInfo.group}-${queryInfo.index}`,
+    capturedAt: new Date().toISOString(), query: queryInfo, snapshot: null, screenshot: null, errors: []
+  };
+  const instance = activeInstance && activeInstance.page === page ? activeInstance : null;
+  if (instance) {
+    try { capture.snapshot = await captureIndexReadySurface(instance); }
+    catch (error) { capture.errors.push('Failure surface snapshot: ' + (error.message || String(error))); }
+  } else {
+    capture.errors.push('No active owned Electron instance matched the failed query page.');
+  }
+  if (!page.isClosed()) {
+    const destination = path.join(evidence, `ui-query-failure-${queryInfo.phase}-${queryInfo.group}-${queryInfo.index}.png`);
+    try {
+      await page.screenshot({ path: destination, animations: 'disabled', timeout: 10000 });
+      capture.screenshot = destination;
+      report.screenshots.push(destination);
+    } catch (error) { capture.errors.push('Failure screenshot: ' + (error.message || String(error))); }
+  } else {
+    capture.errors.push('The failed query page was already closed before screenshot capture.');
+  }
+  report.failureCaptures.push(capture);
+  saveEvidence();
+  return capture;
 }
 
 async function clickBindFolder(instance, startedAt) {
@@ -751,6 +920,7 @@ async function runUiQuery(page, { phase, group, kind: searchKind, query, expecte
   await page.evaluate(() => { window.__openbotUiPerfPage.searchInput = null; });
   await input.fill(query);
   let waitError = null;
+  let failureCapture = null;
   try {
     await page.waitForFunction(({ expectedPath, expectHit }) => {
       const box = document.querySelector('.ouw-search-results');
@@ -761,7 +931,13 @@ async function runUiQuery(page, { phase, group, kind: searchKind, query, expecte
       return rows.length === 0 && /fully searched scope|完整范围|覆盖完整/.test(empty);
     }, { expectedPath: expectedRelativePath, expectHit }, { polling: 'raf', timeout: 30000 });
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  } catch (error) { waitError = error.message; }
+  } catch (error) {
+    waitError = error.message || String(error);
+    failureCapture = await captureQueryFailureEvidence(page, {
+      phase, group, index: querySamples.length + 1, kind: searchKind,
+      query, expectedRelativePath, expectHit, waitError: waitError.slice(0, 1200)
+    });
+  }
   let result = null;
   try { result = await readUiResult(page); } catch {}
   const event = await page.evaluate(() => window.__openbotUiPerfPage.searchInput);
@@ -781,8 +957,15 @@ async function runUiQuery(page, { phase, group, kind: searchKind, query, expecte
     resultComplete: result && result.complete, noHitComplete: completeNoHit,
     resultCount: result && result.rows.length, actualPaths: result ? result.rows.map(row => row.path) : [],
     statusText: result && result.statusText || '', emptyText: result && result.emptyText || '',
-    correct, waitError
+    correct, waitError, failureCaptureId: failureCapture && failureCapture.id || null
   };
+  if (!correct && !failureCapture) {
+    failureCapture = await captureQueryFailureEvidence(page, {
+      phase, group, index: sample.index, kind: searchKind,
+      query, expectedRelativePath, expectHit, waitError: null
+    });
+    sample.failureCaptureId = failureCapture.id;
+  }
   querySamples.push(sample);
   if (screenshotName && querySamples.filter(item => item.phase === phase && item.group === group).length === 1) {
     const destination = path.join(evidence, screenshotName + '.png');
@@ -989,7 +1172,7 @@ async function measureCancellation(instance, page) {
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     return { cancelAt: window.__openbotUiPerfPage.cancelClickAt, at: performance.now() };
   });
-  const telemetry = await instance.app.evaluate(id => {
+  const telemetry = await instance.app.evaluate((_electron, id) => {
     const state = globalThis.__openbotUiPerf;
     return {
       search: state && state.searches[id] || null,
@@ -1030,12 +1213,11 @@ async function measureInteractions(page) {
     await chatInput.fill('');
     await page.evaluate(() => { window.__openbotUiPerfPage.chatKey = null; });
     await chatInput.press('x');
-    await page.waitForFunction(() => window.__openbotUiPerfPage.chatKey && document.querySelector('#chat-input')?.value === 'x', null, { polling: 'raf', timeout: 3000 });
-    const rendered = await page.evaluate(async () => {
-      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      return { event: window.__openbotUiPerfPage.chatKey, at: performance.now() };
-    });
-    inputSamples.push({ sample: i + 1, key: rendered.event.key, latencyMs: rendered.at - rendered.event.at });
+    await page.waitForFunction(() => Number.isFinite(window.__openbotUiPerfPage.chatKey?.frameAt) && document.querySelector('#chat-input')?.value === 'x', null, { polling: 'raf', timeout: 3000 });
+    const rendered = await page.evaluate(() => ({ event: window.__openbotUiPerfPage.chatKey, driverObservedAt: performance.now() }));
+    assert.equal(rendered.event.valueAtFrame, 'x', 'the measured renderer frame must contain the typed character');
+    inputSamples.push({ sample: i + 1, key: rendered.event.key, latencyMs: rendered.event.frameAt - rendered.event.at,
+      driverObservationLatencyMs: rendered.driverObservedAt - rendered.event.at });
     interactionSamples.push({ type: 'chat-input', ...inputSamples.at(-1) });
   }
   const fileTab = page.locator('.ouw-switcher-tab[data-ouw-view="files"]');
@@ -1065,14 +1247,13 @@ async function measureInteractions(page) {
   for (let i = 0; i < 30; i++) {
     await scrollHost.evaluate((node, index) => { node.scrollTop = index % 2 ? node.scrollHeight : 0; }, i);
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
-    await page.evaluate(() => { window.__openbotUiPerfPage.wheelAt = null; window.__openbotUiPerfPage.scrollAt = null; });
+    await page.evaluate(() => { window.__openbotUiPerfPage.wheelAt = null; window.__openbotUiPerfPage.scrollAt = null; window.__openbotUiPerfPage.scrollFrameAt = null; });
     await page.mouse.wheel(0, i % 2 ? -120 : 120);
-    await page.waitForFunction(() => window.__openbotUiPerfPage.wheelAt !== null && window.__openbotUiPerfPage.scrollAt !== null, null, { polling: 'raf', timeout: 3000 });
-    const rendered = await page.evaluate(async () => {
-      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      return { wheelAt: window.__openbotUiPerfPage.wheelAt, scrollAt: window.__openbotUiPerfPage.scrollAt, at: performance.now() };
-    });
-    scrollSamples.push({ sample: i + 1, latencyMs: rendered.at - rendered.wheelAt, scrollEventMs: rendered.scrollAt - rendered.wheelAt });
+    await page.waitForFunction(() => window.__openbotUiPerfPage.wheelAt !== null && window.__openbotUiPerfPage.scrollAt !== null && window.__openbotUiPerfPage.scrollFrameAt !== null, null, { polling: 'raf', timeout: 3000 });
+    const rendered = await page.evaluate(() => ({ wheelAt: window.__openbotUiPerfPage.wheelAt, scrollAt: window.__openbotUiPerfPage.scrollAt,
+      frameAt: window.__openbotUiPerfPage.scrollFrameAt, driverObservedAt: performance.now() }));
+    scrollSamples.push({ sample: i + 1, latencyMs: rendered.frameAt - rendered.wheelAt, scrollEventMs: rendered.scrollAt - rendered.wheelAt,
+      driverObservationLatencyMs: rendered.driverObservedAt - rendered.wheelAt });
     interactionSamples.push({ type: 'scroll', ...scrollSamples.at(-1) });
   }
   const summary = { chatInput: stats(inputSamples.map(sample => sample.latencyMs)), scroll: stats(scrollSamples.map(sample => sample.latencyMs)), scrollMetrics, inputSamples, scrollSamples };
