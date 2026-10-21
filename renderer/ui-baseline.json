@@ -45,7 +45,7 @@
     "renderer/openbot-produce-characters.js": "6e723ebbd02f5b9af789a191aa45e8281864ee395eb54f3016fddbfdf5604ded",
     "renderer/openbot-quiet-ui.css": "4699d73a52503bd2fe866ce7968e7ef2fb58d51087cf261015f044963f4c52e0",
     "renderer/openbot-settings.css": "01bcaf7960b9fb2d71608d6612b63a89e0044d21b3a1b407a29180ed1feb46cc",
-    "renderer/openbot-app-catalog.js": "9c677234ec021f611c510dc3bc3b3ffa236595d13dc1483b7db4cc85c2dfe6c2",
+    "renderer/openbot-app-catalog.js": "2569dab4c2bbf4d986fc882966f8c557bc1c693bb414475f58a14cd60e91155c",
     "renderer/assets/app-logos/telegram.svg": "dbd9670cac0fd64a31e3242c429a2395dc3792691c973f50d5b412d5a29b4c93",
     "renderer/assets/app-logos/weixin.svg": "a7f0c830dbc9f9f035f356edf7c2a2173f7fadb172ef126c8f279e230d64a52d",
     "renderer/assets/app-logos/feishu.png": "a99925e6db13b5a72c64dde7ec4d9b63b8af6d84ec2e5fd2e7c975d00a519c3c",
@@ -134,7 +134,11 @@
     "renderer/openbot-unified-workspace.css": "8f244e9f474e7012f69bc0bb35ef9e44fdad07fc36613874499d484bba61bd3f",
     "renderer/assets/agent-logos/AIDER-LICENSE.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
     "renderer/assets/agent-logos/LOBE-ICONS-LICENSE.txt": "add9d7531d1b21646317a8958e38fc727506fa39d24bdecb44154d943c82753a",
-    "renderer/assets/agent-logos/PI-LICENSE.txt": "31744355a80d9d982b201eb841bc72e75ab1ff475f6010a5ff3a2910d35f42f9"
+    "renderer/assets/agent-logos/PI-LICENSE.txt": "31744355a80d9d982b201eb841bc72e75ab1ff475f6010a5ff3a2910d35f42f9",
+    "renderer/openbot-feishu.js": "ed575c4771de0685a53ab8c4a554a562bf37a7d35c37aaae9c455f88196ab8ad",
+    "renderer/openbot-feishu.css": "c29bba52ca9ca7181be4da803243f7e540dd027c2a6f2290d2ee1239f32b8188",
+    "renderer/openbot-interconnect.js": "d0f49eb847180490484892880e477cdb60c84cada2682391e82eecc07cc13e3d",
+    "renderer/openbot-interconnect.css": "c88c7f4961dbb610f691faef358e2eff205449f3f9e7c5970d55d54e338106a5"
   },
   "inlineStyles": {
     "file": "renderer/index.html",

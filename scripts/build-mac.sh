@@ -29,6 +29,10 @@ node scripts/check-ui-baseline.js
 SNAP=$(mktemp -d "${TMPDIR:-/tmp}/openbot-src.XXXXXX")
 cp main.js preload.js package.json package-lock.json LICENSE THIRD_PARTY_LICENSES.txt "$SNAP"/
 cp -R src renderer node scripts cloud-resources vendor "$SNAP"/
+# Package the existing Feishu transport closure without unrelated integrations.
+mkdir -p "$SNAP/integrations/channels"
+cp integrations/client.mjs "$SNAP/integrations/"
+cp integrations/channels/feishu.mjs integrations/channels/delivery-store.mjs "$SNAP/integrations/channels/"
 node "$SNAP/scripts/check-ui-baseline.js"
 # 只在快照中从 lockfile 安装生产依赖；禁止生命周期脚本，也不触及工作区的 Electron。
 # 不能直接复制工作区 node_modules，否则会把开发依赖或未锁定的本地修改带进产物。

@@ -18,6 +18,7 @@ const APPROVED = Object.freeze({
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
 const FILES = Object.freeze([
+  'renderer/openbot-feishu.js', 'renderer/openbot-feishu.css', 'renderer/openbot-interconnect.js', 'renderer/openbot-interconnect.css',
   'renderer/openbot-bot-service.js', 'renderer/openbot-bot-service.css',
   'src/board-layout.js', 'src/bot-scope.js',
   'src/chat-handoffs.js', 'renderer/openbot-chat-handoffs.js', 'renderer/openbot-chat-handoffs.css',
