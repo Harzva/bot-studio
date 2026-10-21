@@ -2047,3 +2047,14 @@ canonical仍0.10.17/ASAR245b8f54…与团队安装记录相同，本轮无App/DM
 全部图标本地提供，固定Lobe Icons1.95.1、官方Pi/Aider及原OpenBot素材，许可与原始SHA记录。Luna(gpt-6-luna/max)负责新建窗口JS/CSS与视觉验收；复核后去掉透明logo背后的fallback点、精简说明，Enter可确认唯一可用搜索结果，搜索本身不切换。真实隔离Electron9组/17图、中英/980×720浅深、键盘/禁选/空态/关窗迟到/原创建与原生对话停止重启通过；两个正常quit0/null、零外网/renderer错误，自有资料删除，最后中文细节及英文浅深图再次接受。
 
 最终desktop499551c034843ea7a3770bc491e97e8682d536f0f5739ea578876e87519a464b/297，Node90e843bfd308d1fe5d7acde4999932874dc8e41e3c5b0d83284abf4c5e9ed1df/145；实际两运行及前后源码相同。UI118/1inline保护c4cf1e423639d804b485680469ce57193bb0b7b5769cdfa61a6b08b2894bf44a，原96/inline逐字保持，新增22项保护。基线/语言/图标/创建/CLI组合81通过；本轮未重复完整npm，不把0.10.21历史结果冒称新全量。无新App/DMG、安装替换、真实home或GitHub/生产操作，canonical团队0.10.17 ASAR仍245b8f54…；并行组合主线等保持独立。E=work/native-mainline-evidence/20261021-executor-logos。
+
+
+## CHAT-HANDOFF（2026-10-21）
+
+本树从9aeb35e继续，产品330b38a、基线d4f4e78。个人聊天以小头像、伙伴名称和任务数量显示真实交接来源/去向；单伙伴提示直达只读交流页，多伙伴展开后逐项选择。交流页按时间展示双方已留存的任务指令与终态回复/反馈，打开实际任务、复制任务ID分别保留。当前打开的交流页可随真实完成事件刷新，完整聊天重绘保留已展开状态，关闭后恢复到原交接入口；不写入新聊天、不新增投递。
+
+正文经可信工作台IPC精确匹配双方显式派发记录，只读TaskBoard；不从聊天正文猜测交接，不暴露拼装prompt、记忆、配置或私有工具日志。失败、取消、中断与结果未保存均不标作成功；已保存结果也不宣称主Bot已读。空间和节点只读投影视图不显示。仍受原任务保留策略约束；提示最多200任务、交流页50任务并固定点中的任务，指令6000字/回复20000字/错误800字，已清理历史不重造。
+
+最终desktop1ac6b844623f3e459dfb4350114aff1e52233045eab92ac5d566e2ba43d15280/301，Node8fc6675ea2a3a73c0ae33e2a1c2c33e1ba8a0fa626f59dbb6c43fb39156743b5/147；UI121/1inline保护18a8d66c1ec9c99906b7138fb35adad8d286b131d1c0e44220870268515e2f24，原118及inline逐字保持。数据/语言34、任务与草稿40、守卫52分组通过。真实隔离源Electron13项/9图，中英/980×720浅深、真实派发审批/排队取消/较长回复/实时刷新/键盘焦点/重载均通过；两运行及前后源码摘要相同，两个正常quit0/null、6次自有loopback模型请求、零renderer错误与renderer外网请求，自有资料删除，系统剪贴板未写入。Luna(gpt-6-luna/max)负责视觉组件与逐图复核，最后三张新图接受；完整npm最终核心986/986及所有附加组通过（browser保留1个既有skip）；各专项不跨组相加。完整结果与早期失败见[机器回执](chat-handoffs-verification.json)。
+
+无新App/DMG、安装替换、真实home、GitHub或生产操作；canonical仍团队0.10.17且ASAR245b8f54…只读复核保持。此候选未合入并行team/desktop/unified-workspace/官网/Android/Hub/右栏，不整树覆盖renderer。E=work/native-mainline-evidence/20261021-chat-handoffs。
