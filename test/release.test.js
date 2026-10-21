@@ -56,7 +56,19 @@ async function run() {
       fs.writeFileSync(path.join(dir, name, 'package.json'), JSON.stringify({ version: item.version }));
       fs.writeFileSync(path.join(dir, name, 'index.js'), 'original');
     }
+    const dependencyLocks = ['package-lock.json', 'yarn.lock', 'pnpm-lock.yaml'];
+    const packager = await import('../node_modules/@electron/packager/dist/copy-filter.js');
+    const ignored = packager.populateIgnoredPaths({}).ignore;
+    for (const name of dependencyLocks) {
+      const relative = '/node_modules/runtime/' + name;
+      assert.ok(ignored.some(pattern => new RegExp(pattern).test(relative)), 'metadata exclusion matches the installed packager');
+      fs.writeFileSync(path.join(dir, relative), 'unused dependency installation metadata');
+    }
     const first = productionFingerprint(dir);
+    for (const name of dependencyLocks) assert.ok(!first.productionFiles['node_modules/runtime/' + name]);
+    assert.ok(first.productionFiles['node_modules/runtime/package.json']);
+    fs.writeFileSync(path.join(dir, 'node_modules/runtime/yarn.lock'), 'metadata-only change');
+    assert.strictEqual(productionFingerprint(dir).productionSha256, first.productionSha256);
     assert.deepStrictEqual(Object.keys(first.productionDependencies), ['node_modules/runtime', 'node_modules/runtime/node_modules/nested']);
     assert.ok(!Object.keys(first.productionFiles).some((name) => name.includes('developer')));
     fs.writeFileSync(path.join(dir, 'node_modules/developer/index.js'), 'development change');

@@ -4,6 +4,9 @@ const path = require('path');
 const { fingerprint, hash } = require('../src/build-fingerprint');
 const { checkUiBaseline } = require('./check-ui-baseline');
 const root = path.resolve(__dirname, '..');
+// @electron/packager excludes package-manager lockfiles at every depth.
+// They are installation metadata; retain package.json and all runtime bytes.
+const PACKAGER_LOCKFILES = new Set(['package-lock.json', 'yarn.lock', 'pnpm-lock.yaml']);
 
 // The lockfile defines package locations, including nested versions. Hash package
 // contents separately so a developer's devDependencies never enter the release.
@@ -23,7 +26,7 @@ function productionFingerprint(base = root) {
       const stat = fs.lstatSync(target);
       if (stat.isSymbolicLink()) throw new Error('Unexpected dependency symlink: ' + file);
       if (stat.isDirectory()) {
-        fs.readdirSync(target).sort().filter((child) => child !== 'node_modules').forEach((child) => visit(file + '/' + child));
+        fs.readdirSync(target).sort().filter((child) => child !== 'node_modules' && !PACKAGER_LOCKFILES.has(child)).forEach((child) => visit(file + '/' + child));
       } else productionFiles[file] = hash(fs.readFileSync(target));
     };
     visit(name);
