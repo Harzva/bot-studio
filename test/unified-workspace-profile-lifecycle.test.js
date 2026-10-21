@@ -12,8 +12,10 @@ function fixtureTest(name,body){test(name,async t=>{try{await body(t);}catch(err
 const childCode=`
 const fs=require('node:fs'),path=require('node:path'),{DatabaseSync}=require('node:sqlite');
 const code=${JSON.stringify(code)},cp=require('node:child_process');
-let home=process.argv[2];const mode=process.argv[3],root=home+'.unified-recovery';let injectedChild;
+let home=process.argv[2];const mode=process.argv[3],root=home+'.unified-recovery';let injectedChild,archiveHelper;
 const originalSpawn=cp.spawn,originalTimeout=setTimeout;
+if(mode.startsWith('disconnect-'))cp.spawn=(...args)=>{archiveHelper=originalSpawn(...args);return archiveHelper;};
+
 if(mode==='spawn-failure'||mode==='ready-timeout'){
  let first=true;cp.spawn=(...args)=>{if(!first)return originalSpawn(...args);first=false;
   if(mode==='spawn-failure'){const child=new(require('node:events').EventEmitter)();child.unref=()=>{};process.nextTick(()=>child.emit('error',Object.assign(new Error('fixture spawn EACCES'),{code:'EACCES'})));return child;}
@@ -46,8 +48,9 @@ const {acquireNodeInstanceLock}=require(path.join(code,'src/node-instance-lock')
  }
  const queued=await profile.archiveUnifiedProfileOnClose({home,isBoundaryHeld:()=>true,afterExit:true});
  if(mode==='bad-source')fs.symlinkSync(path.join(home,'bots.json'),path.join(home,'unsafe-link'));
- if(process.send)process.send({ready:true,pid:process.pid,queued,retryEvidence});
- if(mode==='hold')await new Promise(resolve=>process.once('message',resolve));
+ if(mode.startsWith('disconnect-')){archiveHelper.on('exit',(code,signal)=>process.send?.({helperExited:true,code,signal,at:Date.now()}));archiveHelper.disconnect();}
+ if(process.send)process.send({ready:true,pid:process.pid,queued,retryEvidence,at:Date.now()});
+ if(mode==='hold'||mode.startsWith('disconnect-'))await new Promise(resolve=>process.once('message',resolve));
  process.exit(0);
 })().catch(error=>{console.error(error.code,error.message);process.exit(1);});
 `;
@@ -55,6 +58,7 @@ async function owned(t,mode){
  const base=fs.mkdtempSync(path.join(os.tmpdir(),'openbot-exit-helper-')),home=path.join(base,'profile'),script=path.join(base,'parent.cjs');
  fs.writeFileSync(script,childCode,{mode:0o600});let stderr='';
  const child=fork(script,[home,mode],{execArgv:[],stdio:['ignore','ignore','pipe','ipc'],env:process.env});child.stderr.on('data',chunk=>stderr+=chunk);
+ const messages=[];child.on('message',value=>messages.push(value));
  const exit=new Promise(resolve=>child.once('exit',(code,signal)=>resolve({code,signal})));
  const ready=mode==='crashed-helper'?Promise.resolve():new Promise((resolve,reject)=>{child.once('message',resolve);child.once('exit',code=>{if(code!==0)reject(new Error(stderr));});});
  let readyResult;
@@ -68,7 +72,7 @@ async function owned(t,mode){
   }else fs.rmSync(base,{recursive:true,force:true});
  });
  readyResult=await ready;
- return{base,home,child,exit,readyResult,pending:()=>JSON.parse(fs.readFileSync(path.join(home+'.unified-recovery',profile.PENDING)))};
+ return{base,home,child,exit,readyResult,messages,pending:()=>JSON.parse(fs.readFileSync(path.join(home+'.unified-recovery',profile.PENDING)))};
 }
 fixtureTest('durable lease refuses startup while the actual old parent owns the profile, then publishes after normal exit',async t=>{
  const f=await owned(t,'hold');assert.equal(f.pending().status,'waiting_for_exit');
@@ -169,4 +173,34 @@ for(const kind of ['symlink','hardlink','unsafe','missing','repeated','malformed
  assert.equal(result.result,undefined);assert(result.opens<=3,'Replacement retries must be bounded');
  if(kind==='repeated')assert.equal(result.opens,3,'Persistent valid replacements exhaust the bounded retries');
  if(kind.endsWith('-on-reopen'))assert.equal(result.opens,2,'The replacement must change after the safe-path check');
+});
+
+async function waitUntil(fn,timeoutMs){const end=Date.now()+timeoutMs;while(Date.now()<end){if(fn())return;await new Promise(resolve=>setTimeout(resolve,100));}throw Error('Timed out waiting for real helper boundary');}
+fixtureTest('disconnected helper preserves the lease beyond the former 15s budget then archives only after actual parent exit',async t=>{
+ const f=await owned(t,'disconnect-grace');
+ await new Promise(resolve=>setTimeout(resolve,17000));
+ assert.equal(f.pending().status,'waiting_for_exit','A live parent inside the accepted 45s OS exit window must keep its lease');
+ assert.equal(f.messages.some(m=>m.helperExited),false);
+ assert.equal(fs.readFileSync(path.join(f.home,'bots.json'),'utf8'),'ORIGINAL_BYTES');
+ assert.equal(fs.readdirSync(f.home+'.unified-recovery').some(n=>n.startsWith('post-upgrade-')),false);
+ await assert.rejects(profile.prepareUnifiedProfile({home:f.home,isBoundaryHeld:()=>true}),{code:'UW_PROFILE_ARCHIVE_PENDING'});
+ f.child.send('exit');assert.deepEqual(await f.exit,{code:0,signal:null});
+ const complete=await profile.waitForProfileArchive({home:f.home,timeoutMs:15000});assert.equal(complete.status,'complete');
+ assert((await verifyArchive({archiveDirectory:complete.archiveDirectory})).valid);
+});
+fixtureTest('disconnected helper expires at the real finite 60s live-parent deadline and next startup recovers once',async t=>{
+ const f=await owned(t,'disconnect-expire');
+ await new Promise(resolve=>setTimeout(resolve,58000));
+ assert.equal(f.pending().status,'waiting_for_exit');assert.equal(f.messages.some(m=>m.helperExited),false);
+ await waitUntil(()=>f.messages.some(m=>m.helperExited),12000);
+ const exited=f.messages.find(m=>m.helperExited),pending=f.pending();
+ assert.equal(exited.code,1);assert.equal(exited.signal,null);assert.equal(pending.status,'failed');
+ assert(pending.waitedMs>=60000&&pending.waitedMs<70000);assert(pending.failedAt);assert.equal(pending.parentExitWaitMs,60000);
+ assert.equal(fs.readFileSync(path.join(f.home,'bots.json'),'utf8'),'ORIGINAL_BYTES');
+ assert.equal(fs.readdirSync(f.home+'.unified-recovery').some(n=>n.startsWith('post-upgrade-')),false);
+ await assert.rejects(profile.prepareUnifiedProfile({home:f.home,isBoundaryHeld:()=>true}),{code:'UW_PROFILE_ARCHIVE_PENDING'});
+ f.child.send('exit');assert.deepEqual(await f.exit,{code:0,signal:null});
+ assert.equal((await profile.prepareUnifiedProfile({home:f.home,isBoundaryHeld:()=>true})).status,'existing');
+ const complete=f.pending();assert.equal(complete.status,'complete');assert((await verifyArchive({archiveDirectory:complete.archiveDirectory})).valid);
+ await profile.prepareUnifiedProfile({home:f.home,isBoundaryHeld:()=>true});assert.equal(f.pending().archiveDirectory,complete.archiveDirectory);
 });

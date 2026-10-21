@@ -10,6 +10,10 @@ const { spawn, execFileSync } = require('node:child_process');
 const { acquireNodeInstanceLock } = require('./node-instance-lock');
 const MARKER = '.unified-workspace-profile.json';
 const PENDING = 'shutdown-pending.json';
+// A disconnected IPC channel precedes actual OS death on Electron. Allow the
+// accepted 45s exit window plus 15s coordination margin, without admitting any
+// archive writer while the same boot/PID/start identity remains alive.
+const PARENT_EXIT_WAIT_MS = 60000;
 const shutdownLeases = new Map();
 let hostBoot;
 // Only disposable runtime entries are excluded. Persistent browser partitions,
@@ -226,18 +230,18 @@ async function archiveUnifiedProfileOnClose({home,isBoundaryHeld,archiveRoot,aft
 module.exports={prepareUnifiedProfile,archiveUnifiedProfileOnClose,businessInventory,archiveAtBoundary,finishPendingProfileArchive,waitForProfileArchive,RUNTIME_ENTRIES,MARKER,PENDING};
 
 if(require.main===module&&process.argv[2]==='--archive-after-exit'){
-  const [home,archiveRoot,nonce]=process.argv.slice(3);
+  const [home,archiveRoot,nonce]=process.argv.slice(3);let parentWaitStartedAt;
   (async()=>{
     if(!process.send||!path.isAbsolute(home||'')||!path.isAbsolute(archiveRoot||''))fail('HOST_WRITE_FENCE_REQUIRED','退出归档进程必须由桌面宿主创建');
     const pending=pendingArchive(fs.realpathSync(home),archiveDirectory(home,archiveRoot));
     if(!pending||pending.nonce!==nonce||pending.parent.pid!==process.ppid||!parentAlive(pending.parent))fail('HOST_WRITE_FENCE_REQUIRED','退出归档进程身份不匹配');
     const disconnected=new Promise(resolve=>process.once('disconnect',resolve));
     process.send({ready:true,nonce});await disconnected;
-    const deadline=Date.now()+15000;
+    parentWaitStartedAt=Date.now();const deadline=parentWaitStartedAt+PARENT_EXIT_WAIT_MS;
     while(parentAlive(pending.parent)){if(Date.now()>=deadline)fail('UW_PROFILE_ARCHIVE_PENDING','原桌面进程尚未结束');await new Promise(resolve=>setTimeout(resolve,100));}
     await finishPendingProfileArchive({home,archiveRoot,isBoundaryHeld:()=>true,expectedNonce:nonce});
   })().catch(error=>{
-    try{const pending=pendingArchive(home,archiveRoot);if(pending?.nonce===nonce)writePending(archiveRoot,{...pending,status:'failed',error:{code:error.code||'UW_ARCHIVE_HELPER_FAILED',message:String(error.message).slice(0,1000)}});}catch(_){}
+    try{const pending=pendingArchive(home,archiveRoot);if(pending?.nonce===nonce)writePending(archiveRoot,{...pending,status:'failed',failedAt:new Date().toISOString(),...(parentWaitStartedAt?{parentExitWaitMs:PARENT_EXIT_WAIT_MS,waitedMs:Date.now()-parentWaitStartedAt}:{}),error:{code:error.code||'UW_ARCHIVE_HELPER_FAILED',message:String(error.message).slice(0,1000)}});}catch(_){}
     process.exitCode=1;
   });
 }
