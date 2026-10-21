@@ -1,4 +1,5 @@
 'use strict';
+const { sharedBotRuntimeGate } = require('./bot-runtime-gate');
 
 const path = require('node:path');
 const os = require('node:os');
@@ -191,7 +192,13 @@ function createOrgWorkspaceExecutor({ rootDir, getBot, getEffectiveConfig, apiSe
     } finally { active = false; }
   }
 
-  return Object.freeze({ runText, unsupportedReason });
+  return Object.freeze({ runText: async options => {
+    if (!options?.bot || !validBotId(options.bot.id)) return runText(options);
+    const scope = validateScope(options.scope, options.bot.id);
+    current(scope.botId, scope); // Resolve authority before requesting admission.
+    if (!scope.orgSpaceId) return runText(options);
+    return sharedBotRuntimeGate.runForWorkspaceBot({ spaceId: scope.orgSpaceId, botId: scope.botId }, () => runText(options), { signal: options.signal, ownerId: options.runId || Symbol('org-turn') });
+  }, unsupportedReason });
 }
 
 module.exports = { createOrgWorkspaceExecutor };

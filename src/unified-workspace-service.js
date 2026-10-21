@@ -177,6 +177,7 @@ class UnifiedWorkspaceService {
   authorize({ spaceId, ref, sourceRef }) {
     try {
       const selected = this.selection(spaceId);
+      if ((sourceRef?.sourceType === 'unified-thread' && sourceRef.storeId?.startsWith('team-async:')) || ['team-artifact-root', 'team-derived-task'].includes(sourceRef?.sourceType)) return this.authorizeTeamSource?.({ spaceId, sourceRef }) === true;
       if (ref?.type === 'BotInstanceRef' && !selected.bots.some(bot => this.botReference(spaceId, bot.id).id === ref.id)) return false;
       if (sourceRef?.sourceType === 'bot-messages') return selected.bots.some(bot => bot.id === sourceRef.nativeId);
       if (sourceRef?.sourceType === 'legacy-task-messages') return selected.snapshot.legacyTasks?.some(task => task.id === sourceRef.nativeId && selected.bots.some(bot => bot.id === task.botId)) === true;
@@ -554,6 +555,7 @@ class UnifiedWorkspaceService {
         this.read(spaceId, type, input.id);
         const previous = this.repository.getHistory({ spaceId, ref: { type, id: input.id } }).find(entity => entity.revision === input.expectedRevision);
         if (!previous) fail('REVISION_CONFLICT', '对象版本不可用，请重新读取');
+        if (previous.asyncTeam || previous.asyncParent) fail('UW_TEAM_COORDINATOR_REQUIRED', '团队任务仅由受限协作模块修改');
         const keys = type === 'Project' ? ['name', 'description', 'status'] : ['goal', 'acceptanceCriteria', 'status', 'primaryProjectId'];
         if (!input.patch || Object.keys(input.patch).some(key => !keys.includes(key))) fail('UW_INVALID_INPUT', '不支持的对象字段');
         const entity = { ...fields(previous), ...input.patch }, commands = [{ kind: 'put', entity, expectedRevision: input.expectedRevision }];
@@ -629,7 +631,9 @@ class UnifiedWorkspaceService {
       }
       case 'sendThread': case 'startTask': return this.start(input);
       case 'cancelRun': {
-        this.read(spaceId, 'Run', input.runId); this.active.get(input.runId)?.controller.abort();
+        const run = this.read(spaceId, 'Run', input.runId);
+        if (run.asyncAttempt) fail('UW_TEAM_COORDINATOR_REQUIRED', '团队执行仅由受限协作模块停止');
+        this.active.get(input.runId)?.controller.abort();
         return reply({ runId: input.runId });
       }
       case 'delegateTask': return this.delegate(input);
@@ -660,7 +664,9 @@ class UnifiedWorkspaceService {
   }
   delegate(input) {
     const { spaceId, operationId } = input;
-    const parent = this.read(spaceId, 'WorkTask', input.taskId); this.botId(spaceId, input.assigneeBotRef);
+    const parent = this.read(spaceId, 'WorkTask', input.taskId);
+    if (parent.asyncTeam || parent.asyncParent) fail('UW_TEAM_COORDINATOR_REQUIRED', '团队任务仅由受限协作模块委派');
+    this.botId(spaceId, input.assigneeBotRef);
     const requestDigest = sha([input.taskId, input.assigneeBotRef, input.goal, input.contextRefs || [], input.returnThreadId || null]);
     const prior = this.repository.getOperation({ spaceId, operationId });
     if (prior) {
@@ -901,6 +907,7 @@ class UnifiedWorkspaceService {
     const taskId = input.taskId || thread.primaryTaskId;
     const task = taskId ? this.read(spaceId, 'WorkTask', taskId) : null;
     if (task && !this.repository.queryRelations({ spaceId, ref: reference(task), predicate: 'task_uses_thread' }).some(relation => relation.objectRef.id === threadId)) fail('UW_TASK_THREAD_MISMATCH', '会话不属于此任务');
+    if (task?.asyncTeam || task?.asyncParent || thread.kind === 'team-attempt') fail('UW_TEAM_COORDINATOR_REQUIRED', '团队会话仅由受限协作模块执行');
     const userText = text(input.text || (input.action === 'startTask' ? task?.goal : ''), 32000);
     const effectiveContextRefs = [...new Map(this.contextRefs([...(task?.delegationContextRefs || []), ...(thread.handoffContextRefs || []), ...(input.contextRefs || [])]).map(source => [sha(source), source])).values()];
     const intent = { threadId, taskId: taskId || null, requestDigest: sha([userText, effectiveContextRefs, input.rootId || null]), runId: stableId('run', spaceId, operationId) };
