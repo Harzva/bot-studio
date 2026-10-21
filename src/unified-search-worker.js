@@ -51,6 +51,17 @@ function openIndex() {
   }
 }
 index = openIndex();
+// Fixed synchronous statements are safe to reuse after get/run/all returns.
+// Iterators keep their own statements because a search can yield while another
+// request runs on this worker. Never retain parameter-dependent SQL here.
+const statementCaches = new Map([[identities, new Map()], [index, new Map()]]);
+function prepared(db, sql) {
+  const cache = statementCaches.get(db);
+  let statement = cache.get(sql);
+  if (!statement) { statement = db.prepare(sql); cache.set(sql, statement); }
+  return statement;
+}
+
 const jobs = new Map(), watchers = new Map(), invalidated = new Set();
 let closing = false; const cancellations = new Map();
 index.function('uw_alive', id => { const token=cancellations.get(id); if (token && Atomics.load(token, 0)) fail('CANCELLED'); return 1; });
@@ -65,11 +76,11 @@ function checkRoot(root, create = false) {
   try { canonical = fs.realpathSync(root.path); stat = fs.statSync(canonical, { bigint: true }); }
   catch (error) { fail(error.code === 'EACCES' ? 'ROOT_ACCESS_DENIED' : 'ROOT_OFFLINE'); }
   if (canonical !== root.path || !stat.isDirectory()) fail('ROOT_PATH_CHANGED');
-  const key = rootKey(root), prior = identities.prepare('SELECT * FROM roots WHERE root_key=?').get(key);
+  const key = rootKey(root), prior = prepared(identities, 'SELECT * FROM roots WHERE root_key=?').get(key);
   if (prior && prior.identity !== identity(stat)) fail('ROOT_REPLACED', 'A new worktree at the same path requires a new binding.');
   if (prior && (prior.host_id !== root.hostId || prior.space_id !== root.spaceId)) fail('ROOT_IDENTITY_MISMATCH');
   if (create) {
-    identities.prepare(`INSERT INTO roots(root_key,root_id,space_id,host_id,path,identity,revision) VALUES(?,?,?,?,?,?,?)
+    prepared(identities, `INSERT INTO roots(root_key,root_id,space_id,host_id,path,identity,revision) VALUES(?,?,?,?,?,?,?)
       ON CONFLICT(root_key) DO UPDATE SET path=excluded.path,revision=excluded.revision`).run(key, root.id, root.spaceId, root.hostId, root.path, identity(stat), JSON.stringify(root.revision));
     invalidated.delete(key);
   } else if (invalidated.has(key)) fail('ROOT_ACCESS_DENIED');
@@ -136,7 +147,7 @@ function excluded(relativePath, kind, rules) {
   return ignored;
 }
 function coverage(root) {
-  const row = identities.prepare('SELECT * FROM roots WHERE root_key=?').get(rootKey(root));
+  const row = prepared(identities, 'SELECT * FROM roots WHERE root_key=?').get(rootKey(root));
   return { rootId: root.id, hostId: root.hostId, path: root.path, worktree: root.worktree, status: row?.status || 'unindexed',
     indexRevision: row?.generation || 0, updatedAt: row?.updated_at || null, scanning: jobs.has(rootKey(root)), ...JSON.parse(row?.coverage || '{}'),
     exclusions: ['repository internals', 'dependencies/build outputs', 'credential-like names', 'root .gitignore/.ignore/.openbotignore rules'],
@@ -146,13 +157,13 @@ function fileResult(root, row) {
   return { fileRef: { fileId: row.file_id, rootId: root.id, revision: row.revision }, fileId: row.file_id, rootId: root.id,
     spaceId: root.spaceId, hostId: root.hostId, worktree: root.worktree, relativePath: row.relative_path, name: path.posix.basename(row.relative_path),
     kind: row.kind, revision: row.revision, digest: row.content_digest, deletedAt: row.deleted_at,
-    indexRevision: identities.prepare('SELECT generation FROM roots WHERE root_key=?').get(rootKey(root))?.generation || 0 };
+    indexRevision: prepared(identities, 'SELECT generation FROM roots WHERE root_key=?').get(rootKey(root))?.generation || 0 };
 }
 function watchRoot(root) {
   const key = rootKey(root); if (watchers.has(key)) return;
   try {
     const watcher = fs.watch(root.path, { recursive: true, persistent: false }, (_event,filename) => {
-      identities.prepare("UPDATE roots SET status='stale' WHERE root_key=? AND status<>'indexing'").run(key);
+      prepared(identities, "UPDATE roots SET status='stale' WHERE root_key=? AND status<>'indexing'").run(key);
       emit({ type: 'dirty', spaceId: root.spaceId, rootId: root.id,paths:filename?[String(filename)]:null });
     });
     watcher.on('error', () => { watcher.close(); watchers.delete(key); emit({ type: 'dirty', spaceId: root.spaceId, rootId: root.id }); });
@@ -169,13 +180,13 @@ async function indexRoot(root, watch, changedPaths, cancellation) {
       if (batchChanged) return;
       // Scans yield after committed batches. Each changed visible batch needs
       // its own revision, including changes after an earlier page was read.
-      identities.prepare('UPDATE roots SET generation=generation+1 WHERE root_key=?').run(key);
+      prepared(identities, 'UPDATE roots SET generation=generation+1 WHERE root_key=?').run(key);
       batchChanged = true;
       searchableChanged = true;
     };
     const counts = { discovered: 0, nameCovered: 0, contentCovered: 0, directories: 0, ignored: 0, binary: 0, tooLarge: 0, unreadable: 0, unsupportedEncoding: 0, symlinkCount: 0, unstable: 0 };
     const retainCoverage=prior?.status==='ready';
-    identities.prepare('UPDATE roots SET status=?,scan_generation=?,coverage=? WHERE root_key=?').run(retainCoverage?'ready':'indexing',generation,retainCoverage?prior.coverage:JSON.stringify(counts),key);
+    prepared(identities, 'UPDATE roots SET status=?,scan_generation=?,coverage=? WHERE root_key=?').run(retainCoverage?'ready':'indexing',generation,retainCoverage?prior.coverage:JSON.stringify(counts),key);
     const rules=ignoreRules(root);
     let parents=[''], rootLeaves=null;
     if(prior?.updated_at&&Array.isArray(changedPaths)&&changedPaths.length&&changedPaths.length<=100&&!changedPaths.some(p=>/(^|\/)(?:\.gitignore|\.ignore|\.openbotignore)$/.test(p))){
@@ -185,7 +196,7 @@ async function indexRoot(root, watch, changedPaths, cancellation) {
       // directory. Directory/ignore/ambiguous events keep full reconciliation.
       if (changedPaths.every(relative => {
         if (!relative || /[\\/]/.test(relative) || excluded(relative, 'file', rules)) return false;
-        const known = identities.prepare('SELECT kind FROM files WHERE root_key=? AND relative_path=? AND deleted_at IS NULL').get(key, relative);
+        const known = prepared(identities, 'SELECT kind FROM files WHERE root_key=? AND relative_path=? AND deleted_at IS NULL').get(key, relative);
         if (known?.kind === 'directory') return false;
         try {
           const stat = fs.lstatSync(path.join(root.path, relative));
@@ -214,31 +225,31 @@ async function indexRoot(root, watch, changedPaths, cancellation) {
         if (kind === 'directory') { counts.directories++; stack.push({parent:relative,rules:localRules}); }
         else { counts.discovered++; if (kind === 'symlink') counts.symlinkCount++; }
         const inode = identity(stat), sig = signature(stat);
-        let row = identities.prepare('SELECT * FROM files WHERE root_key=? AND relative_path=? AND deleted_at IS NULL').get(key, relative);
+        let row = prepared(identities, 'SELECT * FROM files WHERE root_key=? AND relative_path=? AND deleted_at IS NULL').get(key, relative);
         if (row && row.identity !== inode) {
           markChanged();
-          identities.prepare('UPDATE files SET deleted_at=?,revision=revision+1 WHERE file_id=?').run(at, row.file_id);
-          index.prepare('DELETE FROM contents WHERE file_id=?').run(row.file_id); row = null;
+          prepared(identities, 'UPDATE files SET deleted_at=?,revision=revision+1 WHERE file_id=?').run(at, row.file_id);
+          prepared(index, 'DELETE FROM contents WHERE file_id=?').run(row.file_id); row = null;
         }
         if (!row && Number(stat.birthtimeNs || 0) > 0) {
-          const candidates = identities.prepare('SELECT * FROM files WHERE root_key=? AND identity=? AND deleted_at IS NULL').all(key, inode);
+          const candidates = prepared(identities, 'SELECT * FROM files WHERE root_key=? AND identity=? AND deleted_at IS NULL').all(key, inode);
           if (candidates.length === 1 && !fs.existsSync(path.join(root.path, candidates[0].relative_path))) row = candidates[0];
         }
         const changed = !row || row.signature !== sig || row.relative_path !== relative;
-        if (changed || row?.excluded_at) markChanged();
+        if (changed || row?.excluded_at != null) markChanged();
         const revision = row ? row.revision + (changed ? 1 : 0) : 1, fileId = row?.file_id || 'file_' + crypto.randomUUID();
         let contentDigest = row?.content_digest || null,contentStatus=row?.content_status||null;
         if (kind === 'file') {
           counts.nameCovered++;
-          const cached = index.prepare('SELECT revision FROM contents WHERE file_id=?').get(fileId);
+          const cached = prepared(index, 'SELECT revision FROM contents WHERE file_id=?').get(fileId);
           if (changed || !cached || cached.revision !== revision) {
-            index.prepare('DELETE FROM contents WHERE file_id=?').run(fileId);
+            prepared(index, 'DELETE FROM contents WHERE file_id=?').run(fileId);
             try {
               const read = readPinned(root, relative, stat); contentDigest = read.digest;
               // Also covers a rebuilt content cache whose FileRefs survived.
               markChanged();
-              const inserted=index.prepare('INSERT INTO contents(file_id,root_key,relative_path,revision,text) VALUES(?,?,?,?,?)').run(fileId,key,relative,revision,zlib.deflateRawSync(read.text,{level:1}));
-              index.prepare('INSERT INTO grams(rowid,text) VALUES(?,?)').run(inserted.lastInsertRowid,read.text);contentStatus='covered';
+              const inserted=prepared(index, 'INSERT INTO contents(file_id,root_key,relative_path,revision,text) VALUES(?,?,?,?,?)').run(fileId,key,relative,revision,zlib.deflateRawSync(read.text,{level:1}));
+              prepared(index, 'INSERT INTO grams(rowid,text) VALUES(?,?)').run(inserted.lastInsertRowid,read.text);contentStatus='covered';
               counts.contentCovered++;
             } catch (error) {
               const count = { FILE_TOO_LARGE: 'tooLarge', FILE_BINARY: 'binary', FILE_ENCODING_UNSUPPORTED: 'unsupportedEncoding', FILE_CHANGED: 'unstable' }[error.code] || 'unreadable';
@@ -247,26 +258,54 @@ async function indexRoot(root, watch, changedPaths, cancellation) {
             }
           } else counts.contentCovered++;
         }
-        identities.prepare(`INSERT INTO files(file_id,root_key,relative_path,parent_path,identity,kind,revision,signature,content_digest,seen,deleted_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,NULL,?,?)
-          ON CONFLICT(file_id) DO UPDATE SET relative_path=excluded.relative_path,parent_path=excluded.parent_path,kind=excluded.kind,revision=excluded.revision,signature=excluded.signature,content_digest=excluded.content_digest,seen=excluded.seen,excluded_at=NULL,updated_at=excluded.updated_at`).run(fileId,key,relative,parent,inode,kind,revision,sig,contentDigest,generation,row?.created_at || at,Date.now());
-        identities.prepare('UPDATE files SET name_fold=?,content_status=? WHERE file_id=?').run(relative.toLocaleLowerCase('und'),contentStatus,fileId);
-        if (changed) identities.prepare('INSERT OR IGNORE INTO locations VALUES(?,?,?,?)').run(fileId, revision, relative, Date.now());
+        const nameFold = relative.toLocaleLowerCase('und');
+        if (!changed && row.excluded_at == null && row.parent_path === parent && row.kind === kind && row.content_digest === contentDigest && row.content_status === contentStatus && row.name_fold === nameFold) {
+          // An unchanged scan only advances reconciliation bookkeeping. Avoid
+          // rewriting every searchable column and its indexes on each pass.
+          prepared(identities, 'UPDATE files SET seen=?,updated_at=? WHERE file_id=?').run(generation,Date.now(),fileId);
+        } else {
+          prepared(identities, `INSERT INTO files(file_id,root_key,relative_path,parent_path,identity,kind,revision,signature,content_digest,seen,deleted_at,created_at,updated_at,name_fold,content_status) VALUES(?,?,?,?,?,?,?,?,?,?,NULL,?,?,?,?)
+            ON CONFLICT(file_id) DO UPDATE SET relative_path=excluded.relative_path,parent_path=excluded.parent_path,kind=excluded.kind,revision=excluded.revision,signature=excluded.signature,content_digest=excluded.content_digest,seen=excluded.seen,excluded_at=NULL,updated_at=excluded.updated_at,name_fold=excluded.name_fold,content_status=excluded.content_status`).run(fileId,key,relative,parent,inode,kind,revision,sig,contentDigest,generation,row?.created_at || at,Date.now(),nameFold,contentStatus);
+        }
+        if (changed) prepared(identities, 'INSERT OR IGNORE INTO locations VALUES(?,?,?,?)').run(fileId, revision, relative, Date.now());
         if (++processed % 50 === 0) {
-          if(!retainCoverage)identities.prepare('UPDATE roots SET coverage=? WHERE root_key=?').run(JSON.stringify(counts), key);
+          if(!retainCoverage)prepared(identities, 'UPDATE roots SET coverage=? WHERE root_key=?').run(JSON.stringify(counts), key);
           emit({ type: 'progress', rootId: root.id, spaceId: root.spaceId, changed: searchableChanged, ...counts, rssBytes:process.memoryUsage().rss }); commit(); await tick(); begin();
         }
       }
     }
-    for (const removed of identities.prepare('SELECT file_id,relative_path,excluded_at FROM files WHERE root_key=? AND seen<>? AND deleted_at IS NULL').all(key,generation)) {
-      if(rootLeaves ? ![...rootLeaves].some(leaf=>removed.relative_path===leaf||removed.relative_path.startsWith(leaf+'/')) : incremental&&!parents.some(parent=>removed.relative_path.startsWith(parent+'/')))continue;
-      if (inaccessible.some(prefix => !prefix || removed.relative_path === prefix || removed.relative_path.startsWith(prefix + '/'))) continue;
-      if(excludedPaths.some(prefix=>removed.relative_path===prefix||removed.relative_path.startsWith(prefix+'/'))) { if (!removed.excluded_at) markChanged(); index.prepare('DELETE FROM contents WHERE file_id=?').run(removed.file_id);identities.prepare('UPDATE files SET excluded_at=? WHERE file_id=?').run(Date.now(),removed.file_id);continue; }
-      markChanged();
-      identities.prepare('UPDATE files SET deleted_at=?,revision=revision+1 WHERE file_id=?').run(Date.now(), removed.file_id);
-      index.prepare('DELETE FROM contents WHERE file_id=?').run(removed.file_id);
+    // Restrict reconciliation before materializing rows. A root-level file
+    // notification otherwise loads every unrelated unseen file in the corpus.
+    // Binary ranges use '/' and its successor '0', preserving literal prefix
+    // semantics for names containing SQL wildcard characters or Unicode.
+    const scopes = rootLeaves ? [...rootLeaves] : incremental ? parents : [];
+    const scopeArgs = [];
+    const scopeSql = scopes.map(prefix => {
+      if (rootLeaves) scopeArgs.push(prefix);
+      scopeArgs.push(prefix + '/', prefix + '0');
+      return (rootLeaves ? 'relative_path=? OR ' : '') + '(relative_path>=? AND relative_path<?)';
+    }).map(clause => '(' + clause + ')').join(' OR ');
+    const unseen = identities.prepare('SELECT file_id,relative_path,excluded_at FROM files WHERE root_key=? AND seen<>? AND deleted_at IS NULL' +
+      (scopeSql ? ' AND (' + scopeSql + ')' : '') +
+      ' AND (relative_path>? OR (relative_path=? AND file_id>?)) ORDER BY relative_path,file_id LIMIT 500');
+    let afterPath = '', afterId = '';
+    while (true) {
+      // Use bounded snapshots, not an active SQLite iterator whose source rows
+      // are mutated below. The ordering keys themselves never change here.
+      const unseenRows = unseen.all(key,generation,...scopeArgs,afterPath,afterPath,afterId);
+      if (!unseenRows.length) break;
+      const last = unseenRows[unseenRows.length - 1];
+      afterPath = last.relative_path; afterId = last.file_id;
+      for (const removed of unseenRows) {
+        if (inaccessible.some(prefix => !prefix || removed.relative_path === prefix || removed.relative_path.startsWith(prefix + '/'))) continue;
+        if(excludedPaths.some(prefix=>removed.relative_path===prefix||removed.relative_path.startsWith(prefix+'/'))) { if (!removed.excluded_at) markChanged(); prepared(index, 'DELETE FROM contents WHERE file_id=?').run(removed.file_id);prepared(identities, 'UPDATE files SET excluded_at=? WHERE file_id=?').run(Date.now(),removed.file_id);continue; }
+        markChanged();
+        prepared(identities, 'UPDATE files SET deleted_at=?,revision=revision+1 WHERE file_id=?').run(Date.now(), removed.file_id);
+        prepared(index, 'DELETE FROM contents WHERE file_id=?').run(removed.file_id);
+      }
     }
     if(incremental){
-      const aggregate=identities.prepare("SELECT kind,content_status,count(*) AS n FROM files WHERE root_key=? AND deleted_at IS NULL AND excluded_at IS NULL GROUP BY kind,content_status").all(key);
+      const aggregate=prepared(identities, "SELECT kind,content_status,count(*) AS n FROM files WHERE root_key=? AND deleted_at IS NULL AND excluded_at IS NULL GROUP BY kind,content_status").all(key);
       for(const field of Object.keys(counts))counts[field]=0;counts.ignored=JSON.parse(prior.coverage||'{}').ignored||0;
       for(const row of aggregate){if(row.kind==='directory')counts.directories+=row.n;else counts.discovered+=row.n;if(row.kind==='file')counts.nameCovered+=row.n;if(row.kind==='symlink')counts.symlinkCount+=row.n;if(row.content_status==='covered')counts.contentCovered+=row.n;else if(row.content_status&&counts[row.content_status]!==undefined)counts[row.content_status]+=row.n;}
     }
@@ -274,11 +313,11 @@ async function indexRoot(root, watch, changedPaths, cancellation) {
     commit();
     } catch(error) { if(transaction){index.exec('ROLLBACK');identities.exec('ROLLBACK');} throw error; }
     checkRoot(root);
-    identities.prepare('UPDATE roots SET status=?,coverage=?,updated_at=? WHERE root_key=?').run(counts.unreadable || counts.unstable ? 'partial' : 'ready',JSON.stringify(counts),Date.now(),key);
+    prepared(identities, 'UPDATE roots SET status=?,coverage=?,updated_at=? WHERE root_key=?').run(counts.unreadable || counts.unstable ? 'partial' : 'ready',JSON.stringify(counts),Date.now(),key);
     if (watch) watchRoot(root);
     const result = { ...coverage(root), scanning: false }; emit({ type: 'indexed', spaceId: root.spaceId, rootId: root.id, changed: searchableChanged, coverage: result }); return result;
   })().catch(error => {
-    identities.prepare('UPDATE roots SET status=? WHERE root_key=?').run(invalidated.has(key)?'revoked':error.code==='INDEX_PAUSED'?'paused':'stale',key);throw error;
+    prepared(identities, 'UPDATE roots SET status=? WHERE root_key=?').run(invalidated.has(key)?'revoked':error.code==='INDEX_PAUSED'?'paused':'stale',key);throw error;
   }).finally(() => jobs.delete(key));
   jobs.set(key, run); return run;
 }
@@ -305,7 +344,7 @@ async function search(input, cancellation) {
       const key = rootKey(root);
       if (kind === 'name') {
         for (const candidate of identities.prepare('SELECT file_id,relative_path,name_fold FROM files WHERE root_key=? AND deleted_at IS NULL AND excluded_at IS NULL AND instr('+ (caseSensitive?'relative_path':'name_fold') +',?)>0 ORDER BY relative_path,file_id').iterate(key,needle)) {
-          const row = identities.prepare('SELECT * FROM files WHERE file_id=? AND root_key=? AND deleted_at IS NULL AND excluded_at IS NULL').get(candidate.file_id,key);
+          const row = prepared(identities, 'SELECT * FROM files WHERE file_id=? AND root_key=? AND deleted_at IS NULL AND excluded_at IS NULL').get(candidate.file_id,key);
           if (!row) continue;
           stopped(); const haystack = caseSensitive ? row.relative_path : row.relative_path.toLocaleLowerCase('und'), start = haystack.indexOf(needle);
           if (start >= 0 && fresh(root,row) && add({ ...fileResult(root,row),line:null,start,end:start+query.length,snippet:row.relative_path })) break outer;
@@ -326,7 +365,7 @@ async function search(input, cancellation) {
           while (start >= 0) {
             stopped(); for (let p=previous;p<start;p++) if (doc.text.charCodeAt(p)===10) line++;
             previous=start;
-            const row = identities.prepare('SELECT * FROM files WHERE file_id=? AND deleted_at IS NULL').get(doc.file_id);
+            const row = prepared(identities, 'SELECT * FROM files WHERE file_id=? AND deleted_at IS NULL').get(doc.file_id);
             if (!row || row.revision !== doc.revision || !fresh(root,row)) break;
             const lineStart = doc.text.lastIndexOf('\n',start-1)+1, endAt=doc.text.indexOf('\n',start);
             const snippetStart=Math.max(lineStart,start-120), snippetEnd=Math.min(endAt<0?doc.text.length:endAt,start+query.length+160);
@@ -349,16 +388,16 @@ function tree(input) {
   const root=input.roots[0]; checkRoot(root); const key=rootKey(root), limit=boundLimit(input.limit);
   let parent='';
   if (input.parentFileId) {
-    const row=identities.prepare('SELECT * FROM files WHERE root_key=? AND file_id=? AND deleted_at IS NULL AND excluded_at IS NULL').get(key,input.parentFileId);
+    const row=prepared(identities, 'SELECT * FROM files WHERE root_key=? AND file_id=? AND deleted_at IS NULL AND excluded_at IS NULL').get(key,input.parentFileId);
     if (!row || row.kind!=='directory') fail('FILE_NOT_FOUND'); parent=row.relative_path;
   }
   const cov=coverage(root), sig=digest(JSON.stringify([key,parent,cov.indexRevision,root.revision])), offset=cursorDecode(input.cursor,sig);
-  const rows=identities.prepare('SELECT * FROM files WHERE root_key=? AND parent_path=? AND deleted_at IS NULL AND excluded_at IS NULL ORDER BY kind,relative_path,file_id LIMIT ? OFFSET ?').all(key,parent,limit+1,offset);
+  const rows=prepared(identities, 'SELECT * FROM files WHERE root_key=? AND parent_path=? AND deleted_at IS NULL AND excluded_at IS NULL ORDER BY kind,relative_path,file_id LIMIT ? OFFSET ?').all(key,parent,limit+1,offset);
   return { items:rows.slice(0,limit).map(row=>fileResult(root,row)),cursor:rows.length>limit?cursorEncode(offset+limit,sig):null,coverage:cov };
 }
 function preview(input) {
   const root=input.roots[0]; checkRoot(root);
-  const row=identities.prepare('SELECT * FROM files WHERE root_key=? AND file_id=? AND deleted_at IS NULL AND excluded_at IS NULL').get(rootKey(root),input.fileId);
+  const row=prepared(identities, 'SELECT * FROM files WHERE root_key=? AND file_id=? AND deleted_at IS NULL AND excluded_at IS NULL').get(rootKey(root),input.fileId);
   if (!row) fail('FILE_NOT_FOUND'); if(row.kind!=='file')fail('FILE_UNSUPPORTED');
   if(input.expectedRevision===undefined||input.expectedRevision!==row.revision)fail('FILE_REVISION_CHANGED');
   const filename=safePath(root,row.relative_path), stat=fs.statSync(filename,{bigint:true});
@@ -372,7 +411,7 @@ function preview(input) {
 }
 async function resolveFile(input) {
   const root=input.roots[0];checkRoot(root);const key=rootKey(root);
-  const lookup=()=>identities.prepare('SELECT * FROM files WHERE root_key=? AND file_id=? AND deleted_at IS NULL AND excluded_at IS NULL').get(key,input.fileId);
+  const lookup=()=>prepared(identities, 'SELECT * FROM files WHERE root_key=? AND file_id=? AND deleted_at IS NULL AND excluded_at IS NULL').get(key,input.fileId);
   let row=lookup();if(!row)fail('FILE_NOT_FOUND');
   let refresh=false;
   try {const stat=fs.statSync(safePath(root,row.relative_path),{bigint:true});refresh=identity(stat)!==row.identity||signature(stat)!==row.signature;}
@@ -385,18 +424,18 @@ async function resolveFile(input) {
   return {...fileResult(root,row),filesystemIdentity:row.identity,filesystemSignature:row.signature,identityVerified:true,observedAt:Date.now()};
 }
 async function handle(method,input,cancellation) {
-  if (method==='ready')return {ready:true,sqlite:true,indexRecovered:indexRecovery,roots:identities.prepare("SELECT space_id AS spaceId,root_id AS rootId FROM roots WHERE status<>'revoked' AND status<>'paused'").all(),pausedRoots:identities.prepare("SELECT space_id AS spaceId,root_id AS rootId FROM roots WHERE status='paused'").all()};
+  if (method==='ready')return {ready:true,sqlite:true,indexRecovered:indexRecovery,roots:prepared(identities, "SELECT space_id AS spaceId,root_id AS rootId FROM roots WHERE status<>'revoked' AND status<>'paused'").all(),pausedRoots:prepared(identities, "SELECT space_id AS spaceId,root_id AS rootId FROM roots WHERE status='paused'").all()};
   if (method==='index')return {coverage:await indexRoot(input.roots[0],input.watch,input.changedPaths,cancellation)};
   if (method==='search')return search(input,cancellation);
   if (method==='tree')return tree(input);
   if (method==='preview')return preview(input);
   if (method==='resolve')return resolveFile(input);
   if (method==='status') { const root=input.roots[0];checkRoot(root);return {coverage:coverage(root),rssBytes:process.memoryUsage().rss}; }
-  if(method==='pause'){const key=input.spaceId+'\0'+input.rootId;watchers.get(key)?.close();watchers.delete(key);identities.prepare("UPDATE roots SET status='paused' WHERE root_key=?").run(key);return {paused:true};}
+  if(method==='pause'){const key=input.spaceId+'\0'+input.rootId;watchers.get(key)?.close();watchers.delete(key);prepared(identities, "UPDATE roots SET status='paused' WHERE root_key=?").run(key);return {paused:true};}
   if (method==='invalidate') {
     const key=input.spaceId+'\0'+input.rootId; invalidated.add(key); watchers.get(key)?.close();watchers.delete(key);
-    index.prepare('DELETE FROM contents WHERE root_key=?').run(key);
-    identities.prepare("UPDATE roots SET status='revoked' WHERE root_key=?").run(key);return {invalidated:true};
+    prepared(index, 'DELETE FROM contents WHERE root_key=?').run(key);
+    prepared(identities, "UPDATE roots SET status='revoked' WHERE root_key=?").run(key);return {invalidated:true};
   }
   if(method==='close') {
     closing=true;for(const watcher of watchers.values())watcher.close();watchers.clear();

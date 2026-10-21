@@ -75,16 +75,26 @@ test('name-only search retains literal order, paging and FileRefs across index u
 });
 test('root-level file notifications reconcile only those leaves; a later full scan repairs missed events', async t => {
   const f = await fixture(t);
+  const { DatabaseSync } = require('node:sqlite');
+  const fileRow = relativePath => {
+    const db = new DatabaseSync(path.join(f.home, 'db/file-identities.sqlite'), { readOnly: true });
+    try { return db.prepare('SELECT file_id, revision, seen, updated_at, signature, content_digest FROM files WHERE relative_path=? AND deleted_at IS NULL').get(relativePath); }
+    finally { db.close(); }
+  };
   f.write('root.txt', 'old root marker');
   f.write('other/deep.txt', 'retained deep marker');
   await f.service.startIndex(f.scope);
   const original = (await f.search('old root marker')).items[0];
   const deep = (await f.search('retained deep marker')).items[0];
+  const unrelatedBefore = fileRow('other/deep.txt');
+  assert.equal(unrelatedBefore.file_id, deep.fileId);
   // This unrelated write deliberately has no watcher notification in this fixture.
   f.write('other/unannounced.txt', 'missed event marker');
   f.write('root.txt', 'new root marker');
   const changed = await f.service.startIndex({ ...f.scope, changedPaths: ['root.txt'] });
   assert.equal(changed.coverage.discovered, 2, 'a root leaf notification must not traverse unrelated subtrees');
+  assert.deepEqual(fileRow('other/deep.txt'), unrelatedBefore, 'a root leaf update must not rewrite an unrelated indexed row');
+  assert.equal(fileRow('other/unannounced.txt'), undefined, 'an unannounced sibling must wait for full reconciliation');
   assert.equal((await f.search('missed event marker')).items.length, 0);
   const updated = (await f.search('new root marker')).items[0];
   assert.equal(updated.fileId, original.fileId);
@@ -104,23 +114,79 @@ test('root-level file notifications reconcile only those leaves; a later full sc
 test('root directory and ignore notifications retain full reconciliation and stable descendant identities', async t => {
   const f = await fixture(t);
   f.write('folder/child.txt', 'directory rename marker');
+  f.write('folder/deep/grandchild.txt', 'nested directory marker');
+  f.write('folder-extra/keep.txt', 'old prefix sibling marker');
+  f.write('moved-extra/keep.txt', 'new prefix sibling marker');
   await f.service.startIndex(f.scope);
   const original = (await f.search('directory rename marker')).items[0];
+  const nested = (await f.search('nested directory marker')).items[0];
+  const oldPrefixSibling = (await f.search('old prefix sibling marker')).items[0];
+  const newPrefixSibling = (await f.search('new prefix sibling marker')).items[0];
   fs.renameSync(path.join(f.root, 'folder'), path.join(f.root, 'moved'));
   await f.service.startIndex({ ...f.scope, changedPaths: ['folder', 'moved'] });
   const moved = (await f.search('directory rename marker')).items[0];
   assert.equal(moved.fileId, original.fileId);
   assert.equal(moved.relativePath, 'moved/child.txt');
+  assert.equal((await f.search('nested directory marker')).items[0].fileId, nested.fileId);
+  assert.equal((await f.search('nested directory marker')).items[0].relativePath, 'moved/deep/grandchild.txt');
+  assert.equal((await f.search('old prefix sibling marker')).items[0].fileId, oldPrefixSibling.fileId);
+  assert.equal((await f.search('new prefix sibling marker')).items[0].fileId, newPrefixSibling.fileId);
   f.write('.gitignore', 'moved/\n');
   await f.service.startIndex({ ...f.scope, changedPaths: ['.gitignore'] });
   assert.equal((await f.search('directory rename marker')).items.length, 0);
+  assert.equal((await f.search('nested directory marker')).items.length, 0);
+  assert.equal((await f.search('new prefix sibling marker')).items[0].fileId, newPrefixSibling.fileId);
   f.write('.gitignore', '');
   await f.service.startIndex({ ...f.scope, changedPaths: ['.gitignore'] });
   assert.equal((await f.search('directory rename marker')).items[0].fileId, original.fileId);
+  assert.equal((await f.search('nested directory marker')).items[0].fileId, nested.fileId);
   fs.rmSync(path.join(f.root, 'moved'), { recursive: true });
   const removed = await f.service.startIndex({ ...f.scope, changedPaths: ['moved'] });
-  assert.equal(removed.coverage.discovered, 1, 'the root .gitignore file remains indexed');
+  assert.equal(removed.coverage.discovered, 3, 'the root .gitignore and both prefix siblings remain indexed');
   assert.equal((await f.search('directory rename marker')).items.length, 0);
+  assert.equal((await f.search('nested directory marker')).items.length, 0);
+  assert.equal((await f.search('old prefix sibling marker')).items[0].fileId, oldPrefixSibling.fileId);
+  assert.equal((await f.search('new prefix sibling marker')).items[0].fileId, newPrefixSibling.fileId);
+});
+test('paged reconciliation excludes, restores, and deletes a large literal-prefix subtree without touching siblings', { timeout: 30000 }, async t => {
+  const f = await fixture(t);
+  const target = '目录%_甲';
+  for (let i = 0; i < 1201; i++) f.write(`${target}/文件-${String(i).padStart(4, '0')}.txt`, `PAGE_MARKER_${String(i).padStart(4, '0')}`);
+  f.write('目录AB甲/keep.txt', 'wildcard-like sibling marker');
+  f.write(`${target}-extra/keep.txt`, 'prefix sibling marker');
+  await f.service.startIndex(f.scope);
+  const markers = ['PAGE_MARKER_0000', 'PAGE_MARKER_0600', 'PAGE_MARKER_1200'];
+  const original = await Promise.all(markers.map(async marker => (await f.search(marker)).items[0]));
+  assert(original.every(Boolean), 'files from the first, middle, and last reconciliation pages must be indexed');
+  const wildcardSibling = (await f.search('wildcard-like sibling marker')).items[0];
+  const prefixSibling = (await f.search('prefix sibling marker')).items[0];
+  const siblingsRemain = async () => {
+    assert.equal((await f.search('wildcard-like sibling marker')).items[0].fileId, wildcardSibling.fileId);
+    assert.equal((await f.search('prefix sibling marker')).items[0].fileId, prefixSibling.fileId);
+  };
+  f.write('.gitignore', `${target}/\n`);
+  await f.service.startIndex({ ...f.scope, changedPaths: ['.gitignore'] });
+  for (const marker of markers) assert.equal((await f.search(marker)).items.length, 0);
+  assert.equal((await f.service.tree(f.scope)).items.some(item => item.name === target), false);
+  await siblingsRemain();
+  f.write('.gitignore', '');
+  await f.service.startIndex({ ...f.scope, changedPaths: ['.gitignore'] });
+  for (let i = 0; i < markers.length; i++) assert.equal((await f.search(markers[i])).items[0].fileId, original[i].fileId);
+  await siblingsRemain();
+  const targetDirectory = (await f.service.tree(f.scope)).items.find(item => item.name === target);
+  assert(targetDirectory);
+  for (let i = 0; i < 1201; i++) fs.unlinkSync(path.join(f.root, target, `文件-${String(i).padStart(4, '0')}.txt`));
+  await f.service.startIndex({ ...f.scope, changedPaths: [`${target}/文件-0000.txt`] });
+  for (const marker of markers) assert.equal((await f.search(marker)).items.length, 0);
+  const stillPresent = (await f.service.tree(f.scope)).items.find(item => item.name === target);
+  assert.equal(stillPresent.fileId, targetDirectory.fileId, 'scoped deletion must keep the empty target directory');
+  assert.equal((await f.service.tree({ ...f.scope, parentFileId: stillPresent.fileId })).items.length, 0);
+  await siblingsRemain();
+  fs.rmSync(path.join(f.root, target), { recursive: true });
+  await f.service.startIndex({ ...f.scope, changedPaths: [target] });
+  for (const marker of markers) assert.equal((await f.search(marker)).items.length, 0);
+  assert.equal((await f.service.tree(f.scope)).items.some(item => item.name === target), false);
+  await siblingsRemain();
 });
 test('root leaf replacement and excluded notifications keep accurate coverage and tombstones', async t => {
   const f = await fixture(t);
