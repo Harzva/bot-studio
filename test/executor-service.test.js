@@ -23,6 +23,29 @@ function fixture(overrides = {}) {
 }
 const request = (extra = {}) => ({ botId: 'a', executorId: 'agent:codex', expectedRevision: 0, requestId: 'switch-1', ...extra });
 
+test('unknown review runs the trusted host review after checkpoint and refuses its failure or changed authority', async () => {
+  for (const scenario of ['ok', 'failure', 'authority', 'busy']) {
+    const order = [];
+    const x = fixture({ closeSessions: async () => { order.push('drain'); },
+      checkpoint: async () => { order.push('checkpoint'); return { sha256: 'reviewed' }; },
+      reviewOutcome: async (botId, review, { guard, signal }) => {
+        order.push('review'); assert.equal(botId, 'a'); assert.equal(review.runId, 'interrupted');
+        assert.equal(signal.aborted, false); guard();
+        if (scenario === 'failure') throw Object.assign(new Error('still blocked'), { code: 'DESKTOP_REVIEW_PENDING' });
+        if (scenario === 'authority') x.mutate(state => { state.bots[0].permissionRevision++; });
+        if (scenario === 'busy') x.busy(true);
+      } });
+    x.mutate(state => { state.bots[0].executorState = { status: 'unknown', runId: 'interrupted' }; });
+    const review = x.service.resolveUnknown({ botId: 'a', expectedRevision: 0, runId: 'interrupted', confirmed: true, note: 'Reviewed interruption' });
+    if (scenario === 'ok') assert.equal((await review).state.status, 'idle');
+    else {
+      await assert.rejects(review, { code: { failure: 'DESKTOP_REVIEW_PENDING', authority: 'EXECUTOR_AUTHORITY_CHANGED', busy: 'EXECUTOR_BUSY' }[scenario] });
+      assert.equal(x.bot('a').executorState.status, 'unknown'); assert.equal(x.service.binding('a').revision, 0);
+    }
+    assert.deepEqual(order, ['drain', 'checkpoint', 'review']);
+  }
+});
+
 test('switch commits binding, compatibility and checkpoint together while preserving Bot identity and private data', async () => {
   const x = fixture(), old = structuredClone(x.state()), out = await x.service.switch(request());
   assert.equal(out.busy, false, 'switch response is produced after its per-Bot claim releases');

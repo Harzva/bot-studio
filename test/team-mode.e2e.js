@@ -11,11 +11,17 @@ const { fingerprint } = require('../src/build-fingerprint');
 const root = path.resolve(__dirname, '..');
 const evidenceRoot = path.resolve(root,'..','native-mainline-evidence','20261021-team-mode');
 const installationRoot = path.join(evidenceRoot,'installation');
-const selectedApp = process.env.OPENBOT_E2E_APP && path.resolve(process.env.OPENBOT_E2E_APP);
+const requestedApp = process.env.OPENBOT_E2E_APP && path.resolve(process.env.OPENBOT_E2E_APP);
+const temporaryRoot = fs.realpathSync(os.tmpdir());
+const resolvedApp = requestedApp && fs.realpathSync(requestedApp);
+const temporaryRelative = resolvedApp && path.relative(temporaryRoot, resolvedApp);
+const unifiedCandidate = Boolean(temporaryRelative && /^openbot-build\.[A-Za-z0-9]+\/output\/OpenBot-darwin-arm64\/OpenBot\.app$/.test(temporaryRelative));
+const selectedApp = unifiedCandidate ? resolvedApp : requestedApp;
+const unifiedEvidenceRoot = '/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-executors';
 const canonicalApp = '/Users/mac/Applications/OpenBot.app';
 const installedSourceSha256 = 'cd2203f01f03dd7416408bc7e7b1367a8ca494c652c3c05100804d075bddb734';
 const installedAsarSha256 = '245b8f54df0b71550d814a283d3a1ba99ececd244b0d6f89095fd60fbfc48543';
-const output = path.resolve(process.env.OPENBOT_E2E_OUT || (selectedApp===canonicalApp?path.join(installationRoot,'installed-final'):path.join(evidenceRoot,selectedApp?'packaged':'source')));
+const output = path.resolve(process.env.OPENBOT_E2E_OUT || (unifiedCandidate ? path.join(unifiedEvidenceRoot, 'packaged-team') : selectedApp===canonicalApp?path.join(installationRoot,'installed-final'):path.join(evidenceRoot,selectedApp?'packaged':'source')));
 function validateInstalledAuthorization() {
  const expectedMarker=path.join(installationRoot,'authorization.json');
  const marker=process.env.OPENBOT_E2E_INSTALLED_APPROVAL;
@@ -43,9 +49,34 @@ const integrationRoot = path.resolve(root, '..', 'native-mainline-evidence', '20
 const integrationCandidate = path.join(integrationRoot, 'candidate', 'OpenBot.app');
 let installedAuthorization=null;
 if(selectedApp===canonicalApp)installedAuthorization=validateInstalledAuthorization();
-else if(selectedApp && !validateIntegrationCandidate()){
+else if(selectedApp && !validateUnifiedCandidate() && !validateIntegrationCandidate()){
  const actual=fs.realpathSync(selectedApp);
  if(!selectedApp.endsWith('.app')||fs.existsSync(canonicalApp)&&actual===fs.realpathSync(canonicalApp)||!actual.startsWith(evidenceRoot+path.sep))throw new Error('Only this run’s owned evidence candidate .app is allowed; canonical requires its exact authorized path');
+}
+// A fresh temporary build is an additional test target, never authorization to
+// launch or alter the historically pinned canonical installation above.
+function validateUnifiedCandidate() {
+ if (!unifiedCandidate) return false;
+ if (![path.join(temporaryRoot, temporaryRelative), path.join(path.resolve(os.tmpdir()), temporaryRelative)].includes(requestedApp)) throw new Error('Candidate may use only the OS temporary-directory alias');
+ let cursor = temporaryRoot;
+ for (const name of temporaryRelative.split(path.sep)) {
+  cursor = path.join(cursor, name); const stat = fs.lstatSync(cursor);
+  if (!stat.isDirectory() || stat.isSymbolicLink() || stat.uid !== process.getuid()) throw new Error('Temporary candidate directories must be owned and cannot follow links');
+ }
+ if (!output.startsWith(unifiedEvidenceRoot + path.sep)) throw new Error('Temporary candidate output must stay inside unified executor evidence');
+ if (fs.realpathSync(unifiedEvidenceRoot) !== unifiedEvidenceRoot) throw new Error('Evidence root cannot follow links');
+ cursor = unifiedEvidenceRoot;
+ for (const name of path.relative(unifiedEvidenceRoot, output).split(path.sep)) {
+  cursor = path.join(cursor, name);
+  if (fs.existsSync(cursor)) { const stat = fs.lstatSync(cursor); if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error('Candidate output cannot follow links or non-directories'); }
+ }
+ const archive = path.join(selectedApp, 'Contents/Resources/app.asar');
+ if (fs.realpathSync(archive) !== archive) throw new Error('Candidate ASAR cannot follow links');
+ const asar = require('@electron/asar');
+ const build = JSON.parse(asar.extractFile(archive, 'build-info.json').toString());
+ const pkg = JSON.parse(asar.extractFile(archive, 'package.json').toString());
+ if (build.sourceSha256 !== fingerprint(root).sourceSha256 || build.version !== require('../package.json').version || pkg.version !== build.version) throw new Error('Temporary candidate must match this exact source and version');
+ return true;
 }
 // This integration owns one additional candidate; the historical canonical
 // authorization above remains pinned to the original Team installation.
@@ -64,7 +95,7 @@ const executable = selectedApp && path.join(selectedApp,'Contents','MacOS','Open
 const sourceStart = fingerprint(root);
 if(installedAuthorization&&sourceStart.sourceSha256!==installedSourceSha256)throw new Error('Installed acceptance source no longer matches this run’s authorized frozen Team source');
 if(process.argv.includes('--validate-only')){
- process.stdout.write(JSON.stringify({ok:true,validationOnly:true,launched:false,selectedApp:selectedApp||null,output,installed:!!installedAuthorization,installedAuthorization})+'\n');
+ process.stdout.write(JSON.stringify({ok:true,validationOnly:true,launched:false,selectedApp:selectedApp||null,output,unifiedCandidate,installed:!!installedAuthorization,installedAuthorization})+'\n');
  process.exit(0);
 }
 const owned = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-team-owned-'));
@@ -113,6 +144,7 @@ async function startModelFixture() {
 }
 function seedOwnedProfile() {
  fs.mkdirSync(userHome,{recursive:true,mode:0o700});
+ fs.mkdirSync(path.join(userHome,'.codex'),{recursive:true,mode:0o700});
  const bots=[['brain','主脑','dsh'],['worker','协作 Bot','dsh'],['cli','本地 CLI','legacy'],['remote','云 Bot','dsh']].map(([id,name,harness])=>({
   id,name,harness,color:'#5b8cff',avatar:'orbit',persona:'原生Bot既有岗位人设。',providerId:'',model:'owned-team-model',temperature:.5,
   toolsEnabled:true,containerEnabled:false,executionLocation:id==='remote'?'node':'local',agent:id==='cli'?{id:'codex'}:null,
@@ -279,8 +311,9 @@ async function inspectRuntime(label) {
 }
 async function launch(label) {
  if(installedAuthorization)validateInstalledAuthorization();
+ if(unifiedCandidate)validateUnifiedCandidate();
  const env={...process.env};for(const key of Object.keys(env))if(/^(?:OPENBOT_|GROKBOT_)/.test(key)||/API_KEY|API_BASE|BASE_URL|TOKEN|SECRET|PASSWORD/.test(key)||['NODE_OPTIONS','ELECTRON_RUN_AS_NODE','CODEX_HOME','CLAUDE_CONFIG_DIR','KIMI_HOME'].includes(key))delete env[key];
- Object.assign(env,{OPENBOT_USERDATA:home,HOME:userHome,PATH:'/usr/bin:/bin'});
+ Object.assign(env,{OPENBOT_USERDATA:home,HOME:userHome,CODEX_HOME:path.join(userHome,'.codex'),PATH:'/usr/bin:/bin'});
  app=await _electron.launch({executablePath:executable||require('electron'),args:executable?[]:[root],cwd:root,env,timeout:35000});
  page=await app.firstWindow();page.setDefaultTimeout(9000);page.on('pageerror',e=>errors.push(e.message));
  await page.locator('#chat-input').waitFor();await(await app.browserWindow(page)).evaluate(win=>win.setSize(1380,920));

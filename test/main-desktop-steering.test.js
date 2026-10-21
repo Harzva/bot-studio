@@ -66,6 +66,9 @@ async function fixture(t, options = {}) {
   const sandbox = {
     fs, path, crypto, Buffer, console, process, AbortController, Set, Map, SETTINGS_TOOL_NAMES, OWNER_SETTING_CHANNELS,
     ownerSettingHandlers: new Map(), supervisor: options.supervisor || null,
+    // Production declares this binding before state replacement. An inactive
+    // service is null; omitting it makes optional chaining throw in the VM.
+    botServiceManager: null,
     currentState: state, store, executionClosing: false, profileWriteBlocked: false,
     win: { isDestroyed: () => false, webContents: sender }, ipcMain: { handle: (channel, handler) => ipc.set(channel, handler) },
     streams: new Map(), toolRuns: new Map(), screenClaims: new Map(), companionOutcomes: new Map(), desktopCompanion: null,

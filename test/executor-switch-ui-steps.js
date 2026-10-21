@@ -8,6 +8,27 @@ const SEARCH = '[data-executor-switch-search]';
 const OPTIONS = '[data-executor-switch-options]';
 const MODEL = '[data-executor-switch-model]';
 const SUBMIT = '[data-executor-switch-submit]';
+const ENGLISH_BUILTIN_DESCRIPTIONS = Object.freeze({
+  dsh: 'Default executor',
+  pi: 'Optional executor',
+  legacy: 'Original tool loop',
+  'agent:codex': 'One-shot exec calls in the Codex workspace-write sandbox, using local approval settings',
+  'agent:claude': 'Official Anthropic coding CLI with stream-json events; permissions follow the CLI configuration',
+  'agent:gemini': 'Google open-source CLI; this preset uses one-shot calls; permissions follow the CLI configuration',
+  'agent:kimi': 'Kimi Code; new Bots default to public ACP, while the original CLI entry point remains available; permissions follow the CLI configuration',
+  'agent:qwen': 'Qwen agent; new bindings default to ACP, with the original CLI entry point retained; permissions follow the CLI configuration',
+  'agent:grok': 'Grok coding CLI; output parsing supports some JSON events, and ACP is not declared; permissions follow the CLI configuration',
+  'agent:agy': 'Google Antigravity CLI, launched with agy; permissions follow the CLI configuration',
+  'agent:pi': 'pi-coding-agent with noninteractive -p and JSON output; permissions follow the CLI configuration',
+  'agent:opencode': 'Open-source coding agent with ACP server support; permissions follow the CLI configuration',
+  'agent:cursor-agent': 'Cursor command-line agent; permissions follow the CLI configuration',
+  'agent:goose': 'Block open-source agent; this preset uses one-shot calls; permissions follow the CLI configuration',
+  'agent:copilot': 'GitHub Copilot command-line agent; permissions follow the CLI configuration',
+  'agent:amp': 'Sourcegraph terminal agent; permissions follow the CLI configuration',
+  'agent:aider': 'Pair-programming CLI using one-shot question and answer calls; permissions follow the CLI configuration',
+  'agent:codebuddy': 'Tencent CodeBuddy CLI via public ACP; separate from WorkBuddy Desktop. Permissions follow the CLI configuration',
+  'agent:cline': 'Cline CLI via public ACP; permissions follow the CLI configuration'
+});
 
 async function waitForBinding(inspect, executorId, model) {
   const deadline = Date.now() + 25000;
@@ -211,6 +232,17 @@ async function run({ page, app, capture, pass, inspect }) {
     await setTheme(page, 'light');
     await windowHandle.evaluate(win => win.setSize(1280, 850));
     opened = await openPicker(page);
+    if (await page.evaluate(() => window.OpenBotI18n && window.OpenBotI18n.locale) === 'en') {
+      const descriptions = await page.locator(OPTIONS).evaluate(list => Object.fromEntries(
+        Array.from(list.querySelectorAll('[data-executor-id]')).map(row => [
+          row.getAttribute('data-executor-id'),
+          row.querySelector('.ob-executor-switch-option-description')?.textContent || ''
+        ])
+      ));
+      for (const [id, expected] of Object.entries(ENGLISH_BUILTIN_DESCRIPTIONS)) {
+        assert.equal(descriptions[id], expected, 'English built-in executor description: ' + id);
+      }
+    }
     await capture('02-executor-switch-picker-light');
 
     await setTheme(page, 'dark');

@@ -19,7 +19,7 @@ const output = path.resolve(process.env.OPENBOT_E2E_OUT || path.join(root, '../n
 const owned = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-unified-ui-')));
 const home = path.join(owned, 'home'), data = path.join(owned, 'data'), bins = path.join(owned, 'bin');
 for (const folder of [home, data, bins, output]) fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
-const report = { checks: [], screenshots: [], exits: [], errors: [], requests: 0,
+const report = { checks: [], screenshots: [], exits: [], errors: [], requests: 0, modelCalls: [],
   evidence: (candidate ? 'owned packaged App' : 'source Electron') + ' + local model/protocol fixtures; no real account' };
 let app, page, failure;
 const write = (file, value) => fs.writeFileSync(file, JSON.stringify(value, null, 2) + '\n', { mode: 0o600 });
@@ -50,6 +50,7 @@ const server = http.createServer(async (req, res) => {
   const chunks = []; for await (const chunk of req) chunks.push(chunk);
   const body = JSON.parse(Buffer.concat(chunks).toString()); report.requests++;
   const user = [...body.messages].reverse().find(m => m.role === 'user');
+  report.modelCalls.push({ model: body.model, text: String(user.content).slice(0, 160) });
   if (String(user.content).includes('OWNED_SLOW_')) return; // bounded by explicit stop/crash below
   res.writeHead(200, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify({ id: 'owned-' + report.requests, model: body.model, choices: [{ finish_reason: 'stop',
@@ -160,9 +161,17 @@ async function close() {
   assert.equal(report.requests, crashRequests, 'App restart never replays unfinished work');
   await ui.reviewUnknown({page,capture,pass,inspect});
   assert.equal(report.requests, crashRequests, 'review never auto-runs');
+  const reviewed = await inspect();
+  const locked = await page.evaluate(revision => window.grokbot.switchExecutor({botId:'switcher',executorId:'dsh',model:'owned-model',
+    expectedRevision:revision, requestId:'retained-dsh-lock'}), reviewed.binding.revision);
+  assert.equal(locked.code, 'DSH_RUNTIME_LOCKED', JSON.stringify(locked));
+  assert.deepEqual((await inspect()).binding, reviewed.binding);
+  assert.equal(report.requests, crashRequests);
+  await switchTo('pi','owned-model');
   await send('AFTER_CRASH_REVIEW');
-  pass('Abnormal App exit retains unknown outcome; restart and review never replay it');
+  pass('Abnormal App exit retains unknown outcome and DSH lock; explicit review plus Pi selection continues without replay or deleting the lock');
   await close();
+  const completedRequests = report.requests;
   const statePath = path.join(data,'bots.json');
   const intact = fs.readFileSync(statePath);
   fs.copyFileSync(statePath,statePath+'.bak'); fs.writeFileSync(statePath,'{owned-corrupt');
@@ -171,7 +180,7 @@ async function close() {
   const blocked = await page.evaluate(() => window.grokbot.switchExecutor({botId:'switcher', executorId:'pi', model:'owned-model', expectedRevision:0,requestId:'corrupt'}).then(r=>r,e=>({code:String(e)})));
   assert.match(blocked.code || blocked.message, /RECOVERY_REQUIRED|恢复/);
   assert.equal(fs.readFileSync(statePath,'utf8'),'{owned-corrupt');
-  assert.equal(report.requests, crashRequests+1);
+  assert.equal(report.requests, completedRequests, 'read-only recovery must not start a task or a background model request');
   pass('Corrupt host state may show backup read-only but cannot roll back an unknown effect into runnable idle');
   await close(); fs.writeFileSync(statePath,intact);
 })().catch(async error => {
