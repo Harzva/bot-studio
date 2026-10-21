@@ -40,12 +40,20 @@ const provider = http.createServer(async (req, res) => {
 const env = { ...process.env };
 for (const key of Object.keys(env)) if (/^(OPENBOT_|GROKBOT_|ELECTRON_RUN_AS_NODE|NODE_OPTIONS)/.test(key) || /(?:API_KEY|TOKEN|SECRET|PASSWORD)$/.test(key)) delete env[key];
 env.OPENBOT_USERDATA = home;
+async function setTheme(theme) {
+  await page.emulateMedia({ colorScheme: theme });
+  const result = await page.evaluate(value => window.grokbot.setAppearance(value), theme);
+  assert.equal(result.ok, true, 'appearance IPC must succeed');
+  assert.equal(result.effective, theme, 'native effective appearance must match');
+  await until(() => page.evaluate(value => matchMedia('(prefers-color-scheme: ' + value + ')').matches, theme), theme + ' renderer media');
+}
 async function launch() {
   app = await _electron.launch({ executablePath: appPath ? path.join(appPath, 'Contents/MacOS/OpenBot') : require('electron'),
     args: appPath ? [] : [root], cwd: root, env, timeout: 45000 });
   page = await app.firstWindow(); page.setDefaultTimeout(10000);
   page.on('pageerror', e => evidence.errors.push(e.message));
   await page.locator('#btn-settings').waitFor();
+  await setTheme('light');
   await (await app.browserWindow(page)).evaluate(win => win.setSize(1440, 940));
   const identity = await app.evaluate(({ app }) => ({ path: app.getAppPath(), home: app.getPath('userData'), packaged: app.isPackaged, version: app.getVersion() }));
   assert.equal(identity.home, home); assert.equal(identity.packaged, Boolean(appPath));
@@ -138,8 +146,7 @@ async function closeApp() { if (app) { await app.close(); app = null; } }
     const interrupted = await api(endpoint + '/requests/' + slow.data.request.id, bob);
     check('Stop cancels in-flight execution; restart retains its interrupted receipt', interrupted.data.request.status === 'interrupted' && calls.length === 2);
     await (await app.browserWindow(page)).evaluate(win => win.setSize(980, 720));
-    await page.emulateMedia({ colorScheme: 'dark' });
-    await page.evaluate(() => window.grokbot.setAppearance('dark'));
+    await setTheme('dark');
     await page.locator('#bot-service-settings').scrollIntoViewIfNeeded(); await shot('service-zh-dark-980');
     await page.locator('.bot-service-guide > summary').click();
     await page.locator('.bot-service-guide').scrollIntoViewIfNeeded(); await shot('service-zh-dark-980-bottom');
@@ -153,9 +160,7 @@ async function closeApp() { if (app) { await app.close(); app = null; } }
     await page.locator('#bot-service-settings').scrollIntoViewIfNeeded(); await shot('service-en-light');
     check('English service page renders its localized heading', /BOT API and MCP service/.test(await page.locator('#bot-service-title').innerText()));
     await (await app.browserWindow(page)).evaluate(win => win.setSize(980, 720));
-    await page.emulateMedia({ colorScheme: 'dark' });
-    await page.evaluate(() => window.grokbot.setAppearance('dark'));
-    await until(() => page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches), 'English dark media');
+    await setTheme('dark');
     await page.locator('.bot-service-guide > summary').click();
     await page.locator('.bot-service-guide').scrollIntoViewIfNeeded(); await shot('service-en-dark-980-bottom');
     check('Compact service controls fit the settings content width', await page.locator('#bot-service-settings').evaluate(el => el.scrollWidth <= el.clientWidth + 1));

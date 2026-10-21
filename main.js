@@ -85,6 +85,13 @@ function botServices() {
     getState: () => currentState, config, assertOpen: assertExecutionOpen });
   return botServiceManager;
 }
+const { FeishuManager } = require('./src/feishu-manager');
+let feishuManager;
+function feishuConnections() {
+  if (!feishuManager) feishuManager = new FeishuManager({ home: app.getPath('userData'),
+    getState: () => currentState, config, assertOpen: assertExecutionOpen });
+  return feishuManager;
+}
 const { RemoteExecution } = require('./src/remote-execution');
 const { CloudOnboarding } = require('./src/cloud-onboarding');
 const tailscale = require('./src/tailscale');
@@ -666,6 +673,7 @@ function replaceCurrentState(next) {
   cancelDeletedBotTasks();
   resetDeletedAgentSessions();
   botServiceManager?.sync();
+  feishuManager?.sync();
 }
 
 function saveRendererState(incoming) {
@@ -2089,7 +2097,7 @@ function stampName() {
 }
 
 function profileIdle() {
-  return !executionClosing && !botServiceManager?.isBusy() && !streams.size && !toolRuns.size && !screenClaims.size && !healthChecks.size && !executions.size &&
+  return !executionClosing && !botServiceManager?.isBusy() && !feishuManager?.isBusy() && !streams.size && !toolRuns.size && !screenClaims.size && !healthChecks.size && !executions.size &&
     !(desktopSteering && desktopSteering.snapshot().lanes.some(lane => lane.activeStreamId || lane.pendingStreamId || lane.blocked)) &&
     !hub.chains.size && !hub.turns.size && !hub.pendingBindings.size && !cloudOnboarding?.active &&
     !board.list().some(t => ['queued', 'running'].includes(t.status) || t.remoteCancelPending || ['sending', 'unknown'].includes(t.remoteSubmission));
@@ -2196,6 +2204,13 @@ function registerIpc() {
       try { assertExecutionOpen(); return await botServices()[operation](input); }
       catch (error) { return { ok: false, code: error.code || 'BOT_SERVICE_FAILED',
         message: /^[A-Z0-9_]+$/.test(error.code || '') ? error.message : uiText('BOT 服务操作未成功，请检查配置后重试。', 'Bot service operation failed. Check settings and retry.') }; }
+    });
+  }
+  for (const operation of ['status', 'save', 'probe', 'connect', 'disconnect', 'remove', 'view']) {
+    handle('feishu:' + operation, async (_event, input) => {
+      try { assertExecutionOpen(); return await feishuConnections()[operation](input); }
+      catch (error) { return { ok: false, code: /^[A-Z0-9_]+$/.test(error.code || '') ? error.code : 'FEISHU_FAILED',
+        message: uiText('飞书连接操作未成功，请检查配置后重试。', 'Feishu connection operation failed. Check settings and retry.') }; }
     });
   }
   handle('computer:capabilities', (_event, botId) => {
@@ -3949,7 +3964,7 @@ app.on('before-quit', (event) => {
         return;
       }
     }
-    const cleanup = [botServiceManager && botServiceManager.close(), screens && (typeof screens.shutdown === 'function' ? screens.shutdown() : screens.closeAll()),
+    const cleanup = [feishuManager && feishuManager.close(), botServiceManager && botServiceManager.close(), screens && (typeof screens.shutdown === 'function' ? screens.shutdown() : screens.closeAll()),
       cloudOnboarding && cloudOnboarding.close(), agentRuntime && agentRuntime.closeAll(), agents.shutdownAgents && agents.shutdownAgents(), remoteExecution && remoteExecution.disconnect(),
       orgWorkspaceServicePromise && orgWorkspaceServicePromise.then(service => service.close(), () => undefined),
       meetingServicePromise && meetingServicePromise.then(service => service.close(), () => undefined), steeringCleanup];

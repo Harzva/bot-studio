@@ -39,7 +39,7 @@ function validateInstalledAuthorization() {
  if(actual!==installedAsarSha256)throw new Error('Canonical ASAR does not match the explicitly authorized Team candidate');
  return {installed:true,authorizationMarkerPath:expectedMarker,sourceSha256:installedSourceSha256,expectedAsarSha256:installedAsarSha256,actualAsarSha256:actual};
 }
-const integrationRoot = path.resolve(root, '..', 'native-mainline-evidence', '20261021-bot-service-install');
+const integrationRoot = path.resolve(root, '..', 'native-mainline-evidence', '20261021-feishu-interconnect');
 const integrationCandidate = path.join(integrationRoot, 'candidate', 'OpenBot.app');
 let installedAuthorization=null;
 if(selectedApp===canonicalApp)installedAuthorization=validateInstalledAuthorization();

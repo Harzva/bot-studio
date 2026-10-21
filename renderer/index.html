@@ -800,6 +800,8 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
 <link rel="stylesheet" href="openbot-interactions.css">
 <link rel="stylesheet" href="openbot-settings.css">
 <link rel="stylesheet" href="openbot-bot-service.css">
+<link rel="stylesheet" href="openbot-interconnect.css">
+<link rel="stylesheet" href="openbot-feishu.css">
 <link rel="stylesheet" href="openbot-board.css">
 <link rel="stylesheet" href="openbot-cloud.css">
 <link rel="stylesheet" href="openbot-browser.css">
@@ -984,14 +986,20 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
     <p class="settings-auto-note" id="set-auto-note" data-i18n-zh="除语言外，偏好更改即时生效" data-i18n-en="Other preferences apply immediately">除语言外，偏好更改即时生效</p>
     </div>
     <div class="settings-panel" id="set-panel-apps" role="tabpanel" aria-labelledby="set-tab-apps" hidden>
-      <p class="apps-intro" data-i18n-zh="连接常用应用，把任务与资料交给主 Bot。" data-i18n-en="Connect your apps to share tasks and information with the Main Bot.">连接常用应用，把任务与资料交给主 Bot。</p>
+      <p class="apps-intro" data-i18n-zh="双向连接：向外提供 BOT API / MCP，接入模型与本机智能体，也可连接消息渠道。" data-i18n-en="Connect in both directions: expose a BOT through API / MCP, connect model providers and local agents, or add messaging channels.">双向连接：向外提供 BOT API / MCP，接入模型与本机智能体，也可连接消息渠道。</p>
+      <nav class="apps-pathways" aria-label="连接方向" data-i18n-aria-label-zh="连接方向" data-i18n-aria-label-en="Connection paths">
+        <a href="#bot-service-settings" id="apps-path-service" data-i18n-zh="对外提供 BOT 服务" data-i18n-en="Provide a BOT service">对外提供 BOT 服务</a>
+        <button type="button" id="apps-open-model-settings" data-i18n-zh="接入 API 模型" data-i18n-en="Connect an API model">接入 API 模型</button>
+        <button type="button" id="apps-create-local-agent" data-i18n-zh="接入本机智能体" data-i18n-en="Use a local agent">接入本机智能体</button>
+        <a href="#apps-channels-heading" id="apps-path-channels" data-i18n-zh="消息渠道" data-i18n-en="Messaging channels">消息渠道</a>
+      </nav>
       <p class="apps-target"><span data-i18n-zh="桌面主 Bot" data-i18n-en="Desktop Main Bot">桌面主 Bot</span> <strong id="apps-primary-name"></strong></p>
-      <p class="apps-empty" id="apps-empty" hidden data-i18n-zh="先创建并设置主 Bot，再连接应用。" data-i18n-en="Create and select a Main Bot before connecting apps.">先创建并设置主 Bot，再连接应用。</p>
-      <section class="bot-service" id="bot-service-settings" aria-labelledby="bot-service-title" data-setting="BOT 服务发布" data-setting-control="bot-service-refresh" data-setting-keywords="BOT API MCP 本机服务 发布 调用者 token 凭据 配额 端口 连接 bot api local service publish caller token credential quota port">
+      <p class="apps-empty" id="apps-empty" hidden data-i18n-zh="先设置主 Bot 才能连接 Telegram；飞书连接可单独指定 BOT。" data-i18n-en="Set a Main Bot to connect Telegram. Each Feishu connection can select its own BOT.">先设置主 Bot 才能连接 Telegram；飞书连接可单独指定 BOT。</p>
+      <section class="bot-service" id="bot-service-settings" tabindex="-1" aria-labelledby="bot-service-title" data-setting="BOT 服务发布" data-setting-control="bot-service-refresh" data-setting-keywords="BOT API MCP 本机服务 发布 调用者 token 凭据 配额 端口 连接 bot api local service publish caller token credential quota port">
         <header class="bot-service-heading">
           <div>
-            <h3 id="bot-service-title" data-i18n-zh="BOT API 与 MCP 服务" data-i18n-en="BOT API and MCP service">BOT API 与 MCP 服务</h3>
-            <p data-i18n-zh="仅在 OpenBot 打开并启动本机服务后可用。服务监听 127.0.0.1；远程使用请部署独立服务，并把凭据留在自己的后端。" data-i18n-en="Available only while OpenBot is open and its local service is running. The service listens on 127.0.0.1. For remote access, deploy a separate service and keep credentials on your own backend.">仅在 OpenBot 打开并启动本机服务后可用。服务监听 127.0.0.1；远程使用请部署独立服务，并把凭据留在自己的后端。</p>
+            <h3 id="bot-service-title" data-i18n-zh="对外提供 BOT 服务" data-i18n-en="Provide a BOT service">对外提供 BOT 服务</h3>
+            <p data-i18n-zh="通过本机 BOT API / MCP 发布可用的本机 API BOT。仅在 OpenBot 打开并启动服务后可用，监听 127.0.0.1；远程调用请由你自己的后端转发并保管凭据。" data-i18n-en="Publish an available local API BOT through the local BOT API / MCP service. It runs only while OpenBot is open and started, and listens on 127.0.0.1. For remote clients, forward requests and keep credentials on your own backend.">通过本机 BOT API / MCP 发布可用的本机 API BOT。仅在 OpenBot 打开并启动服务后可用，监听 127.0.0.1；远程调用请由你自己的后端转发并保管凭据。</p>
           </div>
           <div class="bot-service-heading-actions">
             <span class="bot-service-state" id="bot-service-state" role="status" data-state="idle" data-i18n-zh="尚未读取" data-i18n-en="Not checked">尚未读取</span>
@@ -1065,6 +1073,25 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
           </div>
         </dialog>
       </section>
+      <section class="apps-inbound" id="apps-inbound-settings" aria-labelledby="apps-inbound-title" data-setting="接入外部能力" data-setting-control="apps-open-model-settings" data-setting-keywords="API 模型 provider 外部智能体 本机 CLI ACP 新建 BOT connect model provider external agent local harness create BOT">
+        <header>
+          <div>
+            <h3 id="apps-inbound-title" data-i18n-zh="接入外部能力" data-i18n-en="Connect external capabilities">接入外部能力</h3>
+            <p data-i18n-zh="配置外部 API 模型，或新建 BOT 并选择已安装的本机智能体执行器。执行器列表会按此 Mac 的检测结果显示。" data-i18n-en="Configure an external API model, or create a BOT and choose an installed local agent executor. The executor list reflects what is detected on this Mac.">配置外部 API 模型，或新建 BOT 并选择已安装的本机智能体执行器。执行器列表会按此 Mac 的检测结果显示。</p>
+          </div>
+        </header>
+        <div class="apps-inbound-actions">
+          <div class="apps-inbound-action">
+            <div><strong data-i18n-zh="API 模型连接" data-i18n-en="API model connection">API 模型连接</strong><p data-i18n-zh="配置 OpenAI 兼容服务与模型。" data-i18n-en="Configure an OpenAI-compatible service and model.">配置 OpenAI 兼容服务与模型。</p></div>
+            <button type="button" class="btn" id="apps-open-model-settings-button" data-i18n-zh="设置模型" data-i18n-en="Set up model">设置模型</button>
+          </div>
+          <div class="apps-inbound-action">
+            <div><strong data-i18n-zh="本机智能体 BOT" data-i18n-en="Local agent BOT">本机智能体 BOT</strong><p data-i18n-zh="新建 BOT 时，可在执行器列表中选择已检测到的 CLI / ACP 智能体。" data-i18n-en="During BOT creation, choose a detected CLI / ACP agent from the executor list.">新建 BOT 时，可在执行器列表中选择已检测到的 CLI / ACP 智能体。</p></div>
+            <button type="button" class="btn" id="apps-create-local-agent-button" data-i18n-zh="新建智能体 BOT" data-i18n-en="Create agent BOT">新建智能体 BOT</button>
+          </div>
+        </div>
+      </section>
+      <h3 class="apps-channel-heading" id="apps-channels-heading" tabindex="-1" data-setting="消息渠道" data-setting-keywords="消息渠道 Telegram 微信 飞书 messaging channels Telegram WeChat Feishu" data-i18n-zh="消息渠道" data-i18n-en="Messaging channels">消息渠道</h3>
       <div class="apps-grid">
         <article class="apps-card" data-app="telegram" data-setting="Telegram" data-setting-control="apps-telegram" data-setting-keywords="apps application 应用 连接 消息 主Bot telegram">
           <header><span class="app-connection-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="m3 10 18-7-5 18-5-7-8-4Zm8 4L21 3"/></svg></span><div><h3>Telegram</h3><span class="apps-status" id="apps-telegram-status" role="status" data-i18n-zh="未连接" data-i18n-en="Not connected">未连接</span></div></header>
@@ -1083,16 +1110,71 @@ node integrations/channels/weixin.mjs login</code></pre>
             <p data-i18n-zh="入口目标跟随自建节点的主 Bot，连接前请核对该节点的目标。扫码凭据保存在节点私有目录；当前支持文字私聊。" data-i18n-en="This entry targets the node&#x27;s Main Bot. Check that target before connecting. QR credentials are stored in the node&#x27;s private directory. Private text chats are currently supported.">入口目标跟随自建节点的主 Bot，连接前请核对该节点的目标。扫码凭据保存在节点私有目录；当前支持文字私聊。</p>
           </details>
         </article>
-        <article class="apps-card" data-app="feishu" data-setting="飞书" data-setting-control="apps-feishu-open" data-setting-keywords="apps application 应用 连接 飞书 feishu lark 消息 机器人 自建节点">
-          <header><span class="app-connection-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="m3 4 9 6 9-4-6 9-8 5-4-9 9 3 9-8M7 20l5-10"/></svg></span><div><h3 data-i18n-zh="飞书" data-i18n-en="Feishu">飞书</h3><span class="apps-status" data-i18n-zh="需应用配置" data-i18n-en="Requires app configuration">需应用配置</span></div></header>
-          <p class="apps-description" data-i18n-zh="在飞书应用机器人中交办任务，接收主 Bot 的回复。" data-i18n-en="Send tasks to your Feishu app Bot and receive replies from the Main Bot.">在飞书应用机器人中交办任务，接收主 Bot 的回复。</p>
-          <details class="apps-guide" id="apps-feishu-guide"><summary id="apps-feishu-open" data-i18n-zh="查看接入方式" data-i18n-en="Setup guide">查看接入方式</summary>
-            <p data-i18n-zh="需要自建节点及飞书应用。先启用应用机器人、消息权限和 im.message.receive_v1 事件，选择长连接。" data-i18n-en="Requires your own node and Feishu app. Enable the app Bot, messaging permissions and im.message.receive_v1 event, then select a persistent connection.">需要自建节点及飞书应用。先启用应用机器人、消息权限和 im.message.receive_v1 事件，选择长连接。</p>
-            <p data-i18n-zh="创建 feishu 专用入口，配置节点地址、专用入口凭据、OPENBOT_FEISHU_APP_ID、OPENBOT_FEISHU_APP_SECRET 和允许用户 OPENBOT_FEISHU_ALLOWED_USERS。" data-i18n-en="Create a dedicated feishu entry and configure its node URL, entry credential, OPENBOT_FEISHU_APP_ID, OPENBOT_FEISHU_APP_SECRET and OPENBOT_FEISHU_ALLOWED_USERS.">创建 feishu 专用入口，配置节点地址、专用入口凭据、OPENBOT_FEISHU_APP_ID、OPENBOT_FEISHU_APP_SECRET 和允许用户 OPENBOT_FEISHU_ALLOWED_USERS。</p>
-            <pre><code>npm ci --prefix integrations
-node integrations/channels/feishu.mjs run</code></pre>
-            <p data-i18n-zh="默认交由自建节点的主 Bot 处理，连接前请核对目标。群聊还需配置允许的群与机器人身份；只有名单内用户的有效消息才会处理。" data-i18n-en="The node&#x27;s Main Bot handles messages by default. Check the target first. Group chats also need an allowed group list and Bot identity; only valid messages from allowed users are processed.">默认交由自建节点的主 Bot 处理，连接前请核对目标。群聊还需配置允许的群与机器人身份；只有名单内用户的有效消息才会处理。</p>
-          </details>
+        <article class="apps-card apps-feishu-card" id="feishu-interconnect-section" data-app="feishu" data-setting="飞书连接" data-setting-control="feishu-connection-list" data-setting-keywords="apps application 应用 连接 飞书 feishu lark 消息 机器人 app id secret 用户名单 群聊">
+          <header>
+            <span class="app-connection-icon" aria-hidden="true"><img src="assets/app-logos/feishu.png" alt="" width="22" height="22"></span>
+            <div class="feishu-card-heading">
+              <div class="feishu-title-row"><h3 id="feishu-title" data-i18n-zh="飞书" data-i18n-en="Feishu">飞书</h3><div class="feishu-header-actions"><span class="apps-status" id="feishu-status" role="status" data-state="idle" data-i18n-zh="尚未读取" data-i18n-en="Not checked">尚未读取</span><button type="button" class="btn" id="feishu-refresh" data-feishu-action="refresh" disabled data-i18n-zh="刷新" data-i18n-en="Refresh">刷新</button></div></div>
+              <p class="apps-description" data-i18n-zh="为每个飞书应用配置独立连接、指定 BOT 与允许名单。" data-i18n-en="Configure a separate connection, selected BOT and allowlists for each Feishu app.">为每个飞书应用配置独立连接、指定 BOT 与允许名单。</p>
+            </div>
+          </header>
+          <p class="feishu-message" id="feishu-message" role="status" aria-live="polite" data-state="idle" data-i18n-zh="打开此页时读取本机连接状态；不会自动连接飞书。" data-i18n-en="Local connection status is read when this page opens. Feishu is never connected automatically.">打开此页时读取本机连接状态；不会自动连接飞书。</p>
+          <div class="feishu-layout">
+            <aside class="feishu-connections" aria-labelledby="feishu-connections-title">
+              <h4 id="feishu-connections-title" data-i18n-zh="应用连接" data-i18n-en="App connections">应用连接</h4>
+              <label for="feishu-connection-list" data-i18n-zh="已保存连接" data-i18n-en="Saved connections">已保存连接</label>
+              <select id="feishu-connection-list" aria-describedby="feishu-connection-note" disabled><option value="" data-i18n-zh="正在读取…" data-i18n-en="Loading…">正在读取…</option></select>
+              <button type="button" class="btn" id="feishu-add-connection" data-feishu-action="add" disabled data-i18n-zh="新建连接" data-i18n-en="New connection">新建连接</button>
+              <p class="feishu-field-note" id="feishu-connection-note" data-i18n-zh="每个连接对应一个飞书应用与一个指定 BOT。" data-i18n-en="Each connection pairs one Feishu app with one selected BOT.">每个连接对应一个飞书应用与一个指定 BOT。</p>
+            </aside>
+            <div class="feishu-editor">
+              <form id="feishu-form" novalidate>
+                <div class="feishu-fields">
+                  <label class="feishu-field" for="feishu-name"><span data-i18n-zh="连接名称" data-i18n-en="Connection name">连接名称</span><input id="feishu-name" name="name" type="text" maxlength="80" required autocomplete="off" disabled aria-describedby="feishu-name-note"><span class="feishu-field-note" id="feishu-name-note" data-i18n-zh="用于区分多个飞书应用。" data-i18n-en="Helps distinguish multiple Feishu apps.">用于区分多个飞书应用。</span></label>
+                  <label class="feishu-field" for="feishu-app-id"><span data-i18n-zh="App ID" data-i18n-en="App ID">App ID</span><input id="feishu-app-id" name="appId" type="text" maxlength="160" required autocomplete="off" spellcheck="false" disabled></label>
+                  <label class="feishu-field" for="feishu-app-secret"><span data-i18n-zh="App Secret" data-i18n-en="App Secret">App Secret</span><input id="feishu-app-secret" name="appSecret" type="password" maxlength="512" autocomplete="new-password" spellcheck="false" disabled aria-describedby="feishu-secret-note"><span class="feishu-field-note" id="feishu-secret-note" data-i18n-zh="密钥只提交给桌面端保存。保存后输入框会清空；留空可保留已有密钥。" data-i18n-en="The secret is sent only to the desktop app for storage. The field clears after saving; leave it blank to keep a saved secret.">密钥只提交给桌面端保存。保存后输入框会清空；留空可保留已有密钥。</span></label>
+                  <label class="feishu-field" for="feishu-bot-id"><span data-i18n-zh="指定处理消息的 BOT" data-i18n-en="BOT to handle messages">指定处理消息的 BOT</span><select id="feishu-bot-id" name="botId" required disabled aria-describedby="feishu-bot-note"><option value="" data-i18n-zh="选择 BOT…" data-i18n-en="Select a BOT…">选择 BOT…</option></select><span class="feishu-field-note" id="feishu-bot-note" data-i18n-zh="只列出本机可用 BOT；外部消息不会改用主 Bot。" data-i18n-en="Only available local BOTs are listed. External messages do not fall back to the Main Bot.">只列出本机可用 BOT；外部消息不会改用主 Bot。</span></label>
+                  <label class="feishu-field" for="feishu-bot-open-id"><span data-i18n-zh="机器人 Open ID（群聊可选）" data-i18n-en="Bot Open ID (optional for groups)">机器人 Open ID（群聊可选）</span><input id="feishu-bot-open-id" name="botOpenId" type="text" maxlength="160" autocomplete="off" spellcheck="false" disabled aria-describedby="feishu-bot-open-note"><span class="feishu-field-note" id="feishu-bot-open-note" data-i18n-zh="启用群聊名单时必填；群消息需 @ 机器人。" data-i18n-en="Required when using the group allowlist; group messages must mention the bot.">启用群聊名单时必填；群消息需 @ 机器人。</span></label>
+                  <label class="feishu-field feishu-field-wide" for="feishu-allowed-users"><span data-i18n-zh="允许的用户 ID（必填）" data-i18n-en="Allowed user IDs (required)">允许的用户 ID（必填）</span><textarea id="feishu-allowed-users" name="allowedUsers" rows="3" maxlength="12000" required autocomplete="off" spellcheck="false" disabled aria-describedby="feishu-users-note"></textarea><span class="feishu-field-note" id="feishu-users-note" data-i18n-zh="每行一个 Open ID；只有名单中的用户消息会交给所选 BOT。" data-i18n-en="One Open ID per line. Only messages from listed users are sent to the selected BOT.">每行一个 Open ID；只有名单中的用户消息会交给所选 BOT。</span></label>
+                  <label class="feishu-field feishu-field-wide" for="feishu-allowed-groups"><span data-i18n-zh="允许的群聊 ID（可选）" data-i18n-en="Allowed group chat IDs (optional)">允许的群聊 ID（可选）</span><textarea id="feishu-allowed-groups" name="allowedGroups" rows="3" maxlength="12000" autocomplete="off" spellcheck="false" disabled aria-describedby="feishu-groups-note"></textarea><span class="feishu-field-note" id="feishu-groups-note" data-i18n-zh="每行一个 Chat ID。启用群聊时需填写机器人 Open ID，且消息必须 @ 机器人。" data-i18n-en="One Chat ID per line. Group chats require the bot Open ID, and each message must mention the bot.">每行一个 Chat ID。启用群聊时需填写机器人 Open ID，且消息必须 @ 机器人。</span></label>
+                </div>
+                <p class="feishu-form-note" id="feishu-form-note" data-i18n-zh="先保存配置，再检查凭据或连接。" data-i18n-en="Save the configuration before checking credentials or connecting.">先保存配置，再检查凭据或连接。</p>
+                <div class="feishu-actions">
+                  <button type="submit" class="btn primary" id="feishu-save" data-feishu-action="save" disabled data-i18n-zh="保存连接" data-i18n-en="Save connection">保存连接</button>
+                  <button type="button" class="btn" id="feishu-discard" data-feishu-action="discard" hidden data-i18n-zh="放弃修改" data-i18n-en="Discard edits">放弃修改</button>
+                  <button type="button" class="btn" id="feishu-probe" data-feishu-action="probe" disabled data-i18n-zh="检查凭据" data-i18n-en="Check credentials">检查凭据</button>
+                  <button type="button" class="btn" id="feishu-connect" data-feishu-action="connect" disabled data-i18n-zh="连接飞书" data-i18n-en="Connect Feishu">连接飞书</button>
+                  <button type="button" class="btn" id="feishu-disconnect" data-feishu-action="disconnect" hidden data-i18n-zh="断开连接" data-i18n-en="Disconnect">断开连接</button>
+                  <button type="button" class="btn feishu-remove" id="feishu-remove" data-feishu-action="remove" hidden data-i18n-zh="移除连接" data-i18n-en="Remove connection">移除连接</button>
+                </div>
+              </form>
+              <section class="feishu-recent" aria-labelledby="feishu-recent-title">
+                <div class="feishu-recent-heading"><h4 id="feishu-recent-title" data-i18n-zh="最近消息" data-i18n-en="Recent messages">最近消息</h4><span id="feishu-last-event" class="feishu-field-note"></span></div>
+                <p id="feishu-recent-empty" class="feishu-field-note" data-i18n-zh="暂无消息记录。" data-i18n-en="No messages yet.">暂无消息记录。</p>
+                <ul id="feishu-recent-requests" class="feishu-recent-list" aria-live="polite"></ul>
+              </section>
+              <details class="apps-guide feishu-guide" id="feishu-guide">
+                <summary data-i18n-zh="飞书应用权限与设置" data-i18n-en="Feishu app permissions and setup">飞书应用权限与设置</summary>
+                <ol>
+                  <li data-i18n-zh="在飞书开放平台创建自建应用并启用机器人能力。" data-i18n-en="Create a custom app in Feishu Open Platform and enable its bot capability.">在飞书开放平台创建自建应用并启用机器人能力。</li>
+                  <li data-i18n-zh="申请读取私聊消息、读取 @ 机器人的群聊消息，以及以机器人身份发送消息的权限。" data-i18n-en="Request permission to read direct messages and group messages that mention the bot, and to send messages as the bot.">申请读取私聊消息、读取 @ 机器人的群聊消息，以及以机器人身份发送消息的权限。</li>
+                  <li data-i18n-zh="订阅 im.message.receive_v1 事件并选择长连接。发布应用版本并完成租户管理员审批后，再连接。" data-i18n-en="Subscribe to im.message.receive_v1 using a persistent connection. Publish the app version and complete tenant admin approval before connecting.">订阅 im.message.receive_v1 事件并选择长连接。发布应用版本并完成租户管理员审批后，再连接。</li>
+                </ol>
+                <p data-i18n-zh="机器人只处理允许用户发来的消息。群聊还需列出允许的群、填写机器人 Open ID，并要求消息 @ 机器人。" data-i18n-en="The bot processes messages only from allowed users. Group chats also require an allowed chat ID, the bot Open ID, and an @mention.">机器人只处理允许用户发来的消息。群聊还需列出允许的群、填写机器人 Open ID，并要求消息 @ 机器人。</p>
+                <div class="feishu-official-links"><a href="https://open.feishu.cn/document/client-docs/bot-v3/bot-overview" target="_blank" rel="noopener noreferrer" data-i18n-zh="机器人能力说明" data-i18n-en="Bot capability guide">机器人能力说明</a><a href="https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1" target="_blank" rel="noopener noreferrer" data-i18n-zh="消息接口与权限" data-i18n-en="Message APIs and permissions">消息接口与权限</a><a href="https://open.feishu.cn/document/ukTMukTMukTM/uYDNxYjL2QTM24iN0EjN/event-subscription-configure-" target="_blank" rel="noopener noreferrer" data-i18n-zh="长连接事件订阅" data-i18n-en="Persistent event connection">长连接事件订阅</a></div>
+              </details>
+            </div>
+          </div>
+          <dialog class="feishu-request-dialog" id="feishu-request-dialog" aria-labelledby="feishu-request-title" aria-describedby="feishu-request-status">
+            <header><h3 id="feishu-request-title" data-i18n-zh="飞书消息详情" data-i18n-en="Feishu message details">飞书消息详情</h3><button type="button" class="btn" id="feishu-request-close" data-i18n-zh="关闭" data-i18n-en="Close">关闭</button></header>
+            <p id="feishu-request-status" role="status"></p>
+            <h4 data-i18n-zh="收到的消息" data-i18n-en="Incoming message">收到的消息</h4>
+            <pre id="feishu-request-input" tabindex="0"></pre>
+            <h4 data-i18n-zh="BOT 完整回复" data-i18n-en="Full BOT reply">BOT 完整回复</h4>
+            <pre id="feishu-request-full-text" tabindex="0"></pre>
+            <div class="feishu-request-actions"><button type="button" class="btn" id="feishu-copy-result" data-i18n-zh="复制完整结果" data-i18n-en="Copy full result">复制完整结果</button></div>
+            <p id="feishu-copy-status" class="feishu-field-note" role="status" aria-live="polite"></p>
+          </dialog>
         </article>
       </div>
       <details class="apps-cooperation apps-guide"><summary data-i18n-zh="Codex / Claude Code 协作" data-i18n-en="Codex / Claude Code collaboration">Codex / Claude Code 协作</summary><p data-i18n-zh="可以把 OpenBot 主 Bot 作为它们可调用的子智能体。请在自建节点创建独立的 MCP 入口，再将 integrations/mcp.mjs 和该入口的凭据文件加入客户端配置；每个客户端使用自己的入口。此连接用于交办任务。" data-i18n-en="Use the OpenBot Main Bot as a callable subagent. Create a dedicated MCP entry on your node, then add integrations/mcp.mjs and that entry&#x27;s credential file to each client&#x27;s configuration. Each client needs its own entry. This connection is for assigning tasks.">可以把 OpenBot 主 Bot 作为它们可调用的子智能体。请在自建节点创建独立的 MCP 入口，再将 integrations/mcp.mjs 和该入口的凭据文件加入客户端配置；每个客户端使用自己的入口。此连接用于交办任务。</p></details>
@@ -1308,6 +1390,8 @@ node integrations/channels/feishu.mjs run</code></pre>
 <script src="../src/bot-directory-context.js"></script>
 <script src="../src/context.js"></script>
 <script src="openbot-app-catalog.js"></script>
+<script src="openbot-interconnect.js"></script>
+<script src="openbot-feishu.js"></script>
 <script src="openbot-bot-service.js"></script>
 <script src="../src/delegation-graph.js"></script>
 <script src="../src/board-layout.js"></script>
