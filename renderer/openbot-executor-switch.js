@@ -209,7 +209,7 @@
       latestTriggerKey = '';
     }
     var identity = header.querySelector('.header-identity');
-    if (identity && trigger.parentElement !== header) identity.insertAdjacentElement('afterend', trigger);
+    if (identity && trigger.parentElement !== identity) identity.appendChild(trigger);
     else if (!identity && trigger.parentElement !== header) header.appendChild(trigger);
     updateTrigger(bot);
   }

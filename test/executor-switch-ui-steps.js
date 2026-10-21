@@ -230,6 +230,31 @@ async function run({ page, app, capture, pass, inspect }) {
   let opened = null;
   try {
     await setTheme(page, 'light');
+    const more = page.locator('#btn-more');
+    const moreMenu = page.locator('#more-menu');
+    for (const [width, height] of [[1380, 920], [1280, 850], [980, 720]]) {
+      await windowHandle.evaluate((win, size) => win.setSize(size[0], size[1]), [width, height]);
+      await more.click();
+      await moreMenu.waitFor({ state: 'visible' });
+      const headerLayout = await page.evaluate(() => {
+        const header = document.querySelector('#bot-header');
+        const identity = header && header.querySelector('.header-identity');
+        const trigger = header && header.querySelector('[data-executor-switch-trigger]');
+        return {
+          childCount: header ? header.children.length : 0,
+          triggerInsideIdentity: Boolean(identity && trigger && trigger.parentElement === identity)
+        };
+      });
+      assert.equal(headerLayout.childCount, 3,
+        'the executor control must stay within the identity column at ' + width + 'px');
+      assert.equal(headerLayout.triggerInsideIdentity, true,
+        'the executor control remains grouped with Bot identity at ' + width + 'px');
+      await capture('00-more-menu-' + width);
+      await page.keyboard.press('Escape');
+      await moreMenu.waitFor({ state: 'hidden' });
+    }
+    pass('Actual More clicks open at 1380, 1280, and 980px while the header keeps its three-column structure');
+
     await windowHandle.evaluate(win => win.setSize(1280, 850));
     opened = await openPicker(page);
     if (await page.evaluate(() => window.OpenBotI18n && window.OpenBotI18n.locale) === 'en') {
