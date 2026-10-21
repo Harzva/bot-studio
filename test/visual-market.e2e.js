@@ -64,9 +64,10 @@ const shot = async name => { await page.screenshot({ path: path.join(OUT, name +
   await quit();
 
   for (const theme of ['light', 'dark']) {
-    // 深浅主题是设备偏好（ui-appearance.json）；每种主题一轮全新隔离启动。
-    fs.writeFileSync(path.join(home, 'ui-appearance.json'), JSON.stringify({ schema: 1, theme, language: 'zh-CN' }));
+    // 与既有 e2e 相同的机制：emulateMedia 驱动渲染层 prefers-color-scheme。
     await launch({ ...baseEnv });
+    await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
+    await page.waitForTimeout(400);
     await page.waitForFunction(() => !!window.grokbot);
     await page.click('#btn-more'); await page.click('#btn-market');
     await page.waitForSelector('dialog#ob-market[open]');
@@ -96,7 +97,8 @@ const shot = async name => { await page.screenshot({ path: path.join(OUT, name +
     });
     await page.waitForTimeout(800);
     await page.evaluate(() => { const b = document.querySelector('#ob-market-install'); if (b) b.click(); });
-    await page.waitForTimeout(1500);
+    await page.waitForSelector('#ob-market-plan[open]', { timeout: 30000 });
+    await page.waitForTimeout(400);
     await shot(theme + '-05-plan-dialog');
     await page.keyboard.press('Escape');
     await quit();

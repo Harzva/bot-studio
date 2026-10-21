@@ -126,6 +126,7 @@
     try { plan = await request(api.marketPlanTemplate({ entryId: item.id, version: retrying && retrying.version })); }
     catch (error) { message(error.message, true); return; }
     if (!plan.ok) { message((plan.errors || []).join('；') || tr('无法生成安装计划', 'Cannot build an install plan'), true); return; }
+    message('');
     showPlanDialog(item, plan);
   }
 
