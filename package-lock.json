@@ -1,12 +1,12 @@
 {
   "name": "openbot",
-  "version": "0.11.0",
+  "version": "0.11.1",
   "lockfileVersion": 3,
   "requires": true,
   "packages": {
     "": {
       "name": "openbot",
-      "version": "0.11.0",
+      "version": "0.11.1",
       "license": "MIT",
       "dependencies": {
         "@deepseek-ai/dsh-schedule": "0.2.1-rc.2",
@@ -15,6 +15,7 @@
         "@larksuiteoapi/node-sdk": "1.76.0",
         "@openbot/bot-agent-runtime": "file:vendor/openbot-bot-agent-runtime-0.6.0-c36e7716e769.tgz",
         "@openbot/bot-service": "file:vendor/openbot-bot-service-0.2.0.tgz",
+        "@openbot/project-collaboration": "file:vendor/openbot-project-collaboration-0.1.0-a45d1f3e156d.tgz",
         "playwright-core": "1.62.1"
       },
       "devDependencies": {
@@ -7272,6 +7273,12 @@
       "engines": {
         "node": ">=22.19.0"
       }
+    },
+    "node_modules/@openbot/project-collaboration": {
+      "version": "0.1.0",
+      "resolved": "file:vendor/openbot-project-collaboration-0.1.0-a45d1f3e156d.tgz",
+      "integrity": "sha512-qTnPejcAXJvwoYGYEpKo8RQ9XXdHonlthT1PM4PjrMh7IAx8vmzIAzBLB8nAHggbeLnB/ae+OODN8cy+ffbMWg==",
+      "license": "MIT"
     },
     "node_modules/@opentelemetry/api": {
       "version": "1.9.1",

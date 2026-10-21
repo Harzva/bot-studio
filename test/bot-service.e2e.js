@@ -12,6 +12,7 @@ const { fingerprint } = require('../src/build-fingerprint');
 const { preserveProfileArchive } = require('./unified-ui-archive-helper');
 const { appAction } = require('./ui-helpers');
 const root = path.resolve(__dirname, '..');
+const { validateProjectCollaborationCandidate } = require('./project-collaboration-candidate-helper');
 
 // Only the frozen unified candidate is added here; canonical authorization is unchanged.
 const unifiedEvidenceRoot = path.resolve(root, '..', 'native-mainline-evidence', '20261021-unified-workspace');
@@ -42,7 +43,7 @@ function validateUnifiedCandidate(candidate, evidenceOutput) {
 
 const appPath = process.env.OPENBOT_E2E_APP && path.resolve(process.env.OPENBOT_E2E_APP);
 const out = process.env.OPENBOT_E2E_OUT || fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-bot-service-ui-'));
-if (appPath) assert(validateUnifiedCandidate(appPath, path.resolve(out)), 'Only the exact frozen unified candidate is allowed; canonical is forbidden');
+if (appPath) assert(validateProjectCollaborationCandidate(process.env.OPENBOT_E2E_APP, path.resolve(out), root) || validateUnifiedCandidate(appPath, path.resolve(out)), 'Only exact frozen unified/project-collaboration candidates are allowed; canonical is forbidden');
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'owned-bot-service-ui-'));
 const userHome = fs.mkdtempSync(path.join(os.tmpdir(), 'owned-bot-service-home-'));
 const evidence = { checks: [], teardown: [], screenshots: [], identities: [], errors: [], fixtureCalls: 0, liveProvider: false };

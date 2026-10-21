@@ -810,6 +810,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
 <link rel="stylesheet" href="openbot-dark-theme.css">
 <link rel="stylesheet" href="openbot-avatar-theme.css">
 <link rel="stylesheet" href="openbot-unified-workspace.css">
+<link rel="stylesheet" href="openbot-project-collaboration.css">
 <link rel="stylesheet" href="openbot-executor-picker.css">
 <script src="openbot-theme.js" defer></script>
 </head>
@@ -844,7 +845,10 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
       <div id="companion-bar" class="ob-companion-bar"></div>
       <div class="work-body">
         <section id="chat-panel">
+          <button id="project-collaboration-entry" class="opc-button" type="button" hidden>工程协作</button>
+          <div id="project-collaboration-engineering" data-openbot-project-collaboration-engineering hidden></div>
           <div data-openbot-unified-workspace-content hidden></div>
+          <div id="project-collaboration-chat-card"></div>
           <div id="chat-view">
             <div id="task-strip" class="hidden"></div>
             <div id="brain-activity" class="hidden" data-state="idle" role="status" aria-live="polite" aria-atomic="true" aria-label="超级大脑状态" hidden data-i18n-aria-label-zh="超级大脑状态" data-i18n-aria-label-en="Brain status">
@@ -1467,6 +1471,7 @@ node integrations/channels/weixin.mjs login</code></pre>
 <script src="openbot-org-workspaces.js"></script>
 <script src="openbot-team-mode.js"></script>
 <script src="openbot-unified-workspace.js"></script>
+<script src="openbot-project-collaboration.js"></script>
 <script src="openbot-meetings.js"></script>
 <script src="../src/bot-scope.js"></script>
 <script src="openbot-browser.js"></script>
@@ -3345,6 +3350,7 @@ function openChatHandoffTask(taskId){
   openOrgDrawer();
 }
 function refreshChatHandoffs(){
+  syncProjectCollaboration();
   var bot = activeBot(), box = $('#messages');
   if (!box || !window.OpenBotChatHandoffs || !window.OpenBotChatHandoffProjection) return;
   if (chatExchangeSelection && (!bot || bot.id !== chatExchangeSelection.botId || state.botMode === 'space')){
@@ -7078,6 +7084,7 @@ function onInlineOrganizationState(next){
     save();
     renderSidebar();
     renderHeader();
+    syncProjectCollaboration();
   }
 }
 function onInlineSelection(selection){
@@ -7091,6 +7098,7 @@ function onInlineSelection(selection){
   save();
   renderSidebar();
   renderHeader();
+  syncProjectCollaboration();
 }
 function renderSpaceModeEmptyHeader(){
   var menu=("<div class=\"space-mode-menu hidden\" id=\"space-mode-menu\" role=\"menu\" aria-label=\"" + tr("选择空间", "Choose Space") + "\">")+spaceModeOptionsHtml()+'</div>';
@@ -7124,6 +7132,39 @@ function syncSpaceInline(projection){
 }
 var unifiedWorkspaceController = null;
 var unifiedScopeId = '', unifiedScopeRevision = 0;
+var projectCollaborationController = null, projectCollaborationKey = '', projectCollaborationBotKey = '', projectCollaborationOpen = false, projectCollaborationNavView = '';
+function setProjectCollaborationOpen(value){
+  projectCollaborationOpen = !!value;
+  document.body.classList.toggle('opc-native-engineering-open',projectCollaborationOpen);
+  var mount=document.getElementById('project-collaboration-engineering'), entry=document.getElementById('project-collaboration-entry');
+  if(mount)mount.hidden=!projectCollaborationOpen;
+  if(entry){entry.hidden=!projectCollaborationOpen&&projectCollaborationNavView!=='projects';entry.textContent=projectCollaborationOpen?tr('返回工程视图','Back to projects'):tr('工程协作','Project collaboration');}
+  if(projectCollaborationOpen){$('#workspace').classList.remove('hidden');$('#empty-state').classList.add('hidden');}
+}
+function syncProjectCollaboration(){
+  if(!bridge||!window.OpenBotProjectCollaboration)return;
+  if(!projectCollaborationController){
+    projectCollaborationController=window.OpenBotProjectCollaboration.create({bridge:bridge,getScope:unifiedWorkspaceScope,
+      onNavigate:function(target){setProjectCollaborationOpen(false);if(unifiedWorkspaceController&&target.projectId){unifiedWorkspaceController.setView('projects');unifiedWorkspaceController.open({type:'Project',id:target.projectId});}},
+      onOpenBot:function(botId){setProjectCollaborationOpen(false);selectVisibleBot(botId);}
+    });
+    var entry=document.getElementById('project-collaboration-entry');
+    if(entry)entry.addEventListener('click',function(){
+      setProjectCollaborationOpen(!projectCollaborationOpen);
+      if(projectCollaborationOpen)projectCollaborationController.mountEngineering(document.getElementById('project-collaboration-engineering'),{});
+    });
+  }
+  var scope=unifiedWorkspaceScope(),key=scope.spaceId+'|'+scope.scopeRevision+'|'+state.botMode;
+  if(key!==projectCollaborationKey){
+    projectCollaborationKey=key;projectCollaborationController.handleScopeChange();
+    if(projectCollaborationOpen)projectCollaborationController.mountEngineering(document.getElementById('project-collaboration-engineering'),{});
+  }
+  var botKey=key+'|'+String(state.activeId||'');
+  if(botKey!==projectCollaborationBotKey){
+    projectCollaborationBotKey=botKey;
+    projectCollaborationController.mountChatCard(document.getElementById('project-collaboration-chat-card'),{botId:state.activeId||undefined});
+  }
+}
 function unifiedWorkspaceScope(){
   var id = state.botMode === 'space' && state.activeSpaceId ? state.activeSpaceId : 'personal';
   if (id !== unifiedScopeId){ unifiedScopeId = id; unifiedScopeRevision++; }
@@ -7138,7 +7179,7 @@ function initUnifiedWorkspace(){
     openBot:function(botId){selectVisibleBot(botId);},
     sidebarMount:document.querySelector('[data-openbot-unified-workspace-sidebar]'),
     contentMount:document.querySelector('[data-openbot-unified-workspace-content]'),
-    onViewChange:function(view){document.body.dataset.ouwView=view;},
+    onViewChange:function(view){document.body.dataset.ouwView=view;projectCollaborationNavView=view;setProjectCollaborationOpen(false);syncProjectCollaboration();},
     showLegacyContent:function(visible){
       document.body.classList.toggle('ouw-detail-open',!visible);
       if (!visible){$('#workspace').classList.remove('hidden');$('#empty-state').classList.add('hidden');}

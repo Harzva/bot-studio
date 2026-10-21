@@ -8,22 +8,25 @@ const { Store } = require('../src/store');
 const { fingerprint } = require('../src/build-fingerprint');
 const { appAction } = require('./ui-helpers');
 const root = path.resolve(__dirname, '..');
+const { validateProjectCollaborationCandidate } = require('./project-collaboration-candidate-helper');
+const { preserveProfileArchive } = require('./unified-ui-archive-helper');
 const candidate = '/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-feishu-interconnect/candidate/OpenBot.app';
 const appPath = process.env.OPENBOT_E2E_APP;
-if (appPath && (path.resolve(appPath) !== candidate || fs.realpathSync(appPath) !== candidate)) {
-  throw new Error('Refusing unowned app: only source or the exact task evidence candidate may run. Canonical OpenBot.app is forbidden.');
-}
 const out = process.env.OPENBOT_E2E_OUT || fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-feishu-ui-'));
+if (appPath && !validateProjectCollaborationCandidate(appPath, path.resolve(out), root) && (path.resolve(appPath) !== candidate || fs.realpathSync(appPath) !== candidate)) {
+  throw new Error('Refusing unowned app: only source or exact task evidence candidates may run. Canonical OpenBot.app is forbidden.');
+}
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'owned-feishu-ui-'));
+const userHome = fs.mkdtempSync(path.join(os.tmpdir(), 'owned-feishu-home-'));
 const sourceSha256 = fingerprint().sourceSha256;
 const evidence = { ok: false, packaged: Boolean(appPath), candidateApp: appPath || null, sourceSha256,
-  checks: [], screenshots: [], identities: [], exits: [], errors: [], liveProvider: false, sdkBoundaryFake: true };
+  checks: [], screenshots: [], identities: [], exits: [], teardown: [], errors: [], liveProvider: false, sdkBoundaryFake: true };
 const secret = 'OWNED_FEISHU_FIXTURE_SECRET_NEVER_DISPLAY';
 const calls = [];
 const fullReply = '飞书测试回复：OWNED_FEISHU_HELLO\n' + '完整结果'.repeat(620);
 let app, page, failure;
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
-async function until(fn, label) { const end = Date.now() + 15000;
+async function until(fn, label, maximum = 15000) { const end = Date.now() + maximum;
   do { const result = await fn(); if (result) return result; await wait(60); } while (Date.now() < end);
   throw Error('Timeout: ' + label);
 }
@@ -41,7 +44,8 @@ const provider = http.createServer(async (req, res) => {
 });
 const env = { ...process.env };
 for (const key of Object.keys(env)) if (/^(OPENBOT_|GROKBOT_|ELECTRON_RUN_AS_NODE|NODE_OPTIONS)/.test(key) || /(?:API_KEY|TOKEN|SECRET|PASSWORD)$/.test(key)) delete env[key];
-env.OPENBOT_USERDATA = home;
+env.OPENBOT_USERDATA = home; env.HOME = userHome;
+for (const key of ['CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'KIMI_HOME']) delete env[key];
 const status = () => page.evaluate(() => window.grokbot.feishuStatus());
 async function fakeState() { return app.evaluate(() => ({ sockets: globalThis.__ownedFeishu.sockets.length,
   replies: globalThis.__ownedFeishu.replies, probes: globalThis.__ownedFeishu.probes, closes: globalThis.__ownedFeishu.closes })); }
@@ -87,7 +91,11 @@ async function launch() {
   await page.locator('#btn-settings').waitFor();
   await setTheme('light');
   await (await app.browserWindow(page)).evaluate(win => win.setSize(1440, 940));
-  const identity = await app.evaluate(({ app }) => ({ path: app.getAppPath(), home: app.getPath('userData'), packaged: app.isPackaged, version: app.getVersion() }));
+  const identity = await app.evaluate(({ app }) => ({ path: app.getAppPath(), home: app.getPath('userData'), packaged: app.isPackaged, version: app.getVersion(), userHome: process.env.HOME, executable: process.execPath }));
+  assert.equal(identity.userHome, userHome);
+  assert.equal(identity.path, appPath ? path.join(appPath, 'Contents/Resources/app.asar') : root);
+  assert.equal(identity.version, require('../package.json').version);
+  if (appPath) assert.equal(fs.realpathSync(identity.executable), fs.realpathSync(path.join(appPath, 'Contents/MacOS/OpenBot')));
   assert.equal(identity.home, home); assert.equal(identity.packaged, Boolean(appPath));
   identity.runtime = (await page.evaluate(() => window.grokbot.info())).runtime;
   assert.equal(identity.runtime.build.sourceSha256, sourceSha256, 'runtime must match reviewed source fingerprint');
@@ -101,7 +109,42 @@ async function shot(name, target = '#feishu-interconnect-section') {
   await page.locator(target).scrollIntoViewIfNeeded();
   await page.screenshot({ path: path.join(out, name + '.png') }); evidence.screenshots.push(name + '.png');
 }
-async function closeApp() { if (app) { const current = app; app = null; await current.close(); } }
+async function closeApp() {
+  if (!app) return;
+  const closing = app, child = closing.process(); app = null; page = null;
+  const file = path.join(out, 'quit-' + child.pid + '.jsonl');
+  const entry = { pid: child.pid, signalSent: false, graceful: false }; evidence.teardown.push(entry);
+  const exited = new Promise(resolve => child.exitCode !== null || child.signalCode !== null ? resolve({ code: child.exitCode, signal: child.signalCode }) : child.once('exit', (code, signal) => resolve({ code, signal })));
+  try {
+    const impl = closing._connection?.toImpl?.(closing);
+    const nodeSocket = impl?._nodeConnection?._transport?._ws, browserSocket = impl?._browserContext?._browser?._connection?._transport?._ws;
+    assert.equal(require('playwright-core/package.json').version, '1.62.1');
+    assert.equal(typeof nodeSocket?.terminate, 'function'); assert.equal(typeof browserSocket?.terminate, 'function');
+    // Match the reviewed Electron44/Playwright teardown in agent-workspace.e2e:
+    // normal App quit runs while attached, then the test debuggers detach.
+    await closing.evaluate(({ app }, filename) => {
+      const fs = process.getBuiltinModule('node:fs'), inspector = process.getBuiltinModule('node:inspector');
+      for (const event of ['before-quit', 'will-quit', 'quit']) app.on(event, (_event, code) => fs.appendFileSync(filename, JSON.stringify({ event, code }) + '\n'));
+      setTimeout(() => { inspector.close(); app.quit(); }, 500);
+      return { scheduled: true };
+    }, file);
+    nodeSocket.terminate();
+    await until(() => fs.existsSync(file) && fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map(JSON.parse).some(row => row.event === 'quit'), 'normal App quit', 45000);
+    browserSocket.terminate();
+    let timer;
+    const result = await Promise.race([exited, new Promise(resolve => { timer = setTimeout(() => resolve(null), 45000); })]).finally(() => clearTimeout(timer));
+    assert(result, 'Owned Electron must exit after normal quit'); assert.equal(result.code, 0); assert.equal(result.signal, null);
+    entry.lifecycle = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map(JSON.parse);
+    for (const event of ['before-quit', 'will-quit', 'quit']) assert(entry.lifecycle.some(row => row.event === event));
+    Object.assign(entry, { exitCode: result.code, signal: result.signal, graceful: true });
+    entry.profileArchive = await preserveProfileArchive({ home: home, output: out, pid: child.pid });
+    await closing.close();
+  } catch (error) {
+    entry.error = error.message;
+    if (child.exitCode === null && child.signalCode === null) { entry.signalSent = true; entry.forcedFailureCleanup = true; child.kill('SIGKILL'); await exited; }
+    throw error;
+  }
+}
 async function emit(event) { return app.evaluate(async (_electron, input) => {
   const socket = globalThis.__ownedFeishu.sockets.filter(s => !s.closed).at(-1);
   if (!socket) throw Error('No owned socket');
@@ -218,7 +261,12 @@ async function fill(name, appId) {
     provider.closeAllConnections(); await new Promise(resolve => provider.close(resolve));
     evidence.fixtureCalls = calls.length; evidence.sourceAfter = fingerprint().sourceSha256;
     evidence.ok = !failure && evidence.sourceAfter === sourceSha256;
-    fs.rmSync(home, { recursive: true, force: true }); evidence.profileRemoved = !fs.existsSync(home);
+    evidence.profileRemoved = false;
+    if (evidence.ok && evidence.teardown.length && evidence.teardown.every(entry => entry.graceful && entry.profileArchive?.ok)) {
+      fs.rmSync(home, { recursive: true, force: true }); fs.rmSync(userHome, { recursive: true, force: true });
+      evidence.profileRemoved = !fs.existsSync(home) && !fs.existsSync(userHome);
+    }
+    evidence.retainedFailureFixtures = evidence.profileRemoved ? null : { home, userHome };
     evidence.processesStopped = evidence.exits.length === evidence.identities.length;
     fs.writeFileSync(path.join(out, 'verification.json'), JSON.stringify(evidence, null, 2) + '\n');
     console.log(JSON.stringify({ ok: evidence.ok, checks: evidence.checks.length, output: out }));

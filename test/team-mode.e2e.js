@@ -10,6 +10,7 @@ const { more } = require('./ui-helpers');
 const { fingerprint } = require('../src/build-fingerprint');
 const { preserveProfileArchive } = require('./unified-ui-archive-helper');
 const root = path.resolve(__dirname, '..');
+const { validateProjectCollaborationCandidate } = require('./project-collaboration-candidate-helper');
 const evidenceRoot = path.resolve(root,'..','native-mainline-evidence','20261021-team-mode');
 
 // Only the frozen unified candidate is added here; canonical authorization is unchanged.
@@ -72,7 +73,7 @@ const integrationRoot = path.resolve(root, '..', 'native-mainline-evidence', '20
 const integrationCandidate = path.join(integrationRoot, 'candidate', 'OpenBot.app');
 let installedAuthorization=null;
 if(selectedApp===canonicalApp)installedAuthorization=validateInstalledAuthorization();
-else if(selectedApp && !validateUnifiedCandidate(selectedApp, output) && !validateIntegrationCandidate()){
+else if(selectedApp && !validateProjectCollaborationCandidate(process.env.OPENBOT_E2E_APP, output, root) && !validateUnifiedCandidate(selectedApp, output) && !validateIntegrationCandidate()){
  const actual=fs.realpathSync(selectedApp);
  if(!selectedApp.endsWith('.app')||fs.existsSync(canonicalApp)&&actual===fs.realpathSync(canonicalApp)||!actual.startsWith(evidenceRoot+path.sep))throw new Error('Only this run’s owned evidence candidate .app is allowed; canonical requires its exact authorized path');
 }
@@ -411,9 +412,11 @@ async function close() {
 }
 async function workflow() {
  await startModelFixture(); seedOwnedProfile(); await launch('initial');await installControlledBridge();
- assert.equal(fs.existsSync(path.join(home,'team-mode')),false);
- assert.equal(fs.existsSync(path.join(home,'org-workspaces')),false);
- record('ordinary source launch initializes neither team nor organization stores');
+ // Unified workspace b88209bf already initializes these stores from its
+ // ordinary startup state read. Project Collaboration remains disabled here.
+ await until(()=>fs.existsSync(path.join(home,'team-mode'))&&fs.existsSync(path.join(home,'org-workspaces')),'baseline unified startup stores');
+ assert.equal(requests.length,0);
+ record('baseline unified startup initializes scoped native stores without model dispatch');
  await more(page,'#btn-team-mode'); await page.locator('#team-mode-dialog').waitFor({state:'visible'});
  await until(async()=>!(await page.locator('#team-mode-status').innerText()).includes('正在读取'),'initial team view');
  await capture('01-native-team-entry-empty-light');

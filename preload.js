@@ -57,6 +57,9 @@ contextBridge.exposeInMainWorld('grokbot', {
   unifiedWorkspaceIndexStatus: input => ipcRenderer.invoke('unified-workspace:index-status', input),
   unifiedWorkspaceReindex: input => ipcRenderer.invoke('unified-workspace:reindex', input),
   onUnifiedWorkspaceChanged: cb => subscribe('unified-workspace:changed', cb),
+  projectCollaborationEnable: input => ipcRenderer.invoke('project-collaboration:enable', input),
+  projectCollaboration: input => ipcRenderer.invoke('project-collaboration:call', input),
+  onProjectCollaborationChanged: cb => subscribe('project-collaboration:changed', cb),
 
   botDashboardSnapshot: (request) => ipcRenderer.invoke('bot-dashboard:snapshot', request || {}),
   meetingState: () => ipcRenderer.invoke('meetings:state'),

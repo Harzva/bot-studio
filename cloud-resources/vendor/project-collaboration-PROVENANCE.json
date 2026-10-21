@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "package": "file:vendor/openbot-project-collaboration-0.1.0-a45d1f3e156d.tgz",
+  "sha256": "a45d1f3e156d48004b55032f94b6840a8d9f22d2a99edd676960d322ba5320a8",
+  "moduleCommit": "19d7b21570821592d43067bff67f97917d03bdc2",
+  "moduleSourceSha256": "32c3e2b6d3bb959ca1d703c4aafed44a3704caddc0bdd70bb9f7674deb84aa4e",
+  "backendCommit": "44da23baa423bcb9fea94052ff1911d003cb0e8c",
+  "license": "MIT",
+  "sourceKind": "local module; upstream OpenBot mechanisms referenced only",
+  "upstreamReferenceCommit": "3a824d78761c35e2e432b51a94aae687422607ee",
+  "asyncCoreReuseCommit": "6ed60cc280045bab4180bc84dab622a54a037523"
+}
