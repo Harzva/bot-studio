@@ -153,6 +153,24 @@ function openUnifiedWorkspaceStore({ file, authorize, now = () => new Date().toI
   function validate(spaceId, entity, previous) {
     const required = (...keys) => keys.forEach(key => string(entity[key], key, 8192));
     const optionalRef = (key, type) => { if (entity[key] != null) entity[key] = reference(spaceId, entity[key], type); };
+    if (['WorkTask', 'Thread'].includes(entity.type)) {
+      if (entity.creator != null) {
+        const creator = object(entity.creator, 'creator');
+        if (!['human', 'bot', 'unknown'].includes(creator.kind) ||
+            Object.keys(creator).some(key => !['kind', 'id', 'name', 'avatar', 'color', 'actorRef', 'evidence'].includes(key))) fail('INVALID_ARGUMENT', 'Invalid creator identity.');
+        if (creator.id != null) string(creator.id, 'creator id', 200);
+        for (const [key, max] of [['name', 120], ['avatar', 300], ['color', 80]]) {
+          if (typeof creator[key] !== 'string' || creator[key].length > max || creator[key].includes('\0')) fail('INVALID_ARGUMENT', `Invalid creator ${key}.`);
+        }
+        if (creator.actorRef != null) creator.actorRef = actor(creator.actorRef);
+        if (creator.kind === 'bot') {
+          if (creator.actorRef?.type !== 'BotInstanceRef' || creator.id !== creator.actorRef.id) fail('INVALID_ARGUMENT', 'Bot creator needs its own identity.');
+          reference(spaceId, creator.actorRef, 'BotInstanceRef');
+        }
+        object(creator.evidence, 'creator evidence'); string(creator.evidence.kind, 'creator evidence kind', 120);
+      }
+      if (previous?.creator != null && canonical(previous.creator) !== canonical(entity.creator ?? null)) fail('IMMUTABLE', 'The recorded creator is immutable.');
+    }
     switch (entity.type) {
       case 'Space': required('name'); break;
       case 'BotInstanceRef':

@@ -7,6 +7,7 @@ const { exportBot } = require('./fleet');
 const { effectiveBotPermissions } = require('./bot-permissions');
 const { sanitizeHost } = require('./bot-directory-context');
 const { validatePortableProfile } = require('./agent-workspace-portable');
+const { normalizeSidebarPreferences } = require('./sidebar-preferences');
 
 const SCHEMA = 'openbot.meta-profile/1';
 const MAX_BOTS = 500;
@@ -61,12 +62,15 @@ function skills(value, cap) {
   array(value, cap, '技能'); value.forEach(skill); unique(value.map(item => item.id), '技能');
 }
 function preferences(value) {
-  object(value, [...Object.keys(PREF_DEFAULTS), 'hiddenBotIds'], '显示偏好');
+  object(value, [...Object.keys(PREF_DEFAULTS), 'hiddenBotIds', 'sidebarViews', 'sidebarSwitchStyle'], '显示偏好');
   for (const key of Object.keys(PREF_DEFAULTS)) {
     if (PREF_ENUMS[key]) {
       if (!PREF_ENUMS[key].includes(value[key])) fail('显示偏好无效');
     } else bool(value[key], '显示偏好');
   }
+  // Optional additions keep existing openbot.meta-profile/1 archives valid.
+  try { normalizeSidebarPreferences(value, { partial: true }); }
+  catch (error) { fail(error.message); }
   if (own(value, 'hiddenBotIds')) {
     array(value.hiddenBotIds, MAX_BOTS, '隐藏 Bot');
     if (Object.keys(value.hiddenBotIds).length !== value.hiddenBotIds.length) fail('隐藏 Bot 列表无效');
@@ -163,6 +167,7 @@ function sourceSkills(value, cap) {
 function sourcePreferences(state) {
   const result = {};
   for (const [key, fallback] of Object.entries(PREF_DEFAULTS)) result[key] = own(state, key) ? state[key] : fallback;
+  Object.assign(result, normalizeSidebarPreferences(state));
   result.orgMinimal = botMode(state) === 'jarvis';
   const hiddenBotIds = normalizeHiddenBotIds(state);
   if (hiddenBotIds.length) result.hiddenBotIds = hiddenBotIds;
@@ -336,6 +341,9 @@ function planImport(profile, currentState, currentConfigData, opts = {}) {
       const importedPreferences = clone(profile.preferences);
       delete importedPreferences.hiddenBotIds;
       Object.assign(state, importedPreferences);
+      // Old archives omit these fields: retain the receiving device's choice,
+      // or establish defaults for a fresh profile. New archives round-trip it.
+      Object.assign(state, normalizeSidebarPreferences(state));
       state.botMode = profile.preferences.orgMinimal ? 'jarvis' : 'all';
       state.activeSpaceId = ''; // Organization membership is not part of this portable format.
     }

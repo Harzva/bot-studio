@@ -958,6 +958,46 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
     <div class="cfg-note" id="set-status" role="status" aria-live="polite" data-i18n-zh="也可以指向任意 OpenAI 兼容网关；本地模型同理。" data-i18n-en="Any OpenAI-compatible endpoint, including a local model service, can be used.">也可以指向任意 OpenAI 兼容网关；本地模型同理。</div>
     </div>
     <div class="settings-panel" id="set-panel-general" role="tabpanel" aria-labelledby="set-tab-general">
+    <section class="settings-section" aria-labelledby="set-sidebar-views-heading" data-setting="侧边栏视角" data-setting-keywords="侧边栏 视角 BOT 工程 文件 tabs dropdown sidebar views">
+      <h4 id="set-sidebar-views-heading" data-i18n-zh="侧边栏视角" data-i18n-en="Sidebar views">侧边栏视角</h4>
+      <p class="sidebar-views-intro" data-i18n-zh="选择侧边栏提供的工作视角，以及它们的切换方式。" data-i18n-en="Choose which work views appear in the sidebar and how to switch between them.">选择侧边栏提供的工作视角，以及它们的切换方式。</p>
+      <div class="settings-group sidebar-views-group">
+        <div class="sidebar-view-group-heading" data-i18n-zh="显示的视角" data-i18n-en="Visible views">显示的视角</div>
+        <label class="setting-row preference-switch" data-setting="BOT" data-setting-control="set-sidebar-view-bots" data-setting-keywords="BOT 机器人 协作 派发 任务 bots">
+          <span class="preference-switch-main"><span class="preference-switch-title" id="set-sidebar-view-bots-label">BOT</span><span class="preference-switch-note" id="set-sidebar-view-bots-note" data-i18n-zh="与 BOT 协作、派发任务" data-i18n-en="Collaborate with BOTs and delegate tasks">与 BOT 协作、派发任务</span></span>
+          <input type="checkbox" role="switch" id="set-sidebar-view-bots" aria-labelledby="set-sidebar-view-bots-label" aria-describedby="set-sidebar-view-bots-note">
+        </label>
+        <label class="setting-row preference-switch" data-setting="工程" data-setting-control="set-sidebar-view-projects" data-setting-keywords="工程 项目 任务 上下文 执行记录 projects">
+          <span class="preference-switch-main"><span class="preference-switch-title" id="set-sidebar-view-projects-label" data-i18n-zh="工程" data-i18n-en="Projects">工程</span><span class="preference-switch-note" id="set-sidebar-view-projects-note" data-i18n-zh="查看项目、任务上下文与执行记录" data-i18n-en="View projects, task context and execution records">查看项目、任务上下文与执行记录</span></span>
+          <input type="checkbox" role="switch" id="set-sidebar-view-projects" aria-labelledby="set-sidebar-view-projects-label" aria-describedby="set-sidebar-view-projects-note">
+        </label>
+        <label class="setting-row preference-switch" data-setting="文件" data-setting-control="set-sidebar-view-files" data-setting-keywords="文件 搜索 协作记录 files search">
+          <span class="preference-switch-main"><span class="preference-switch-title" id="set-sidebar-view-files-label" data-i18n-zh="文件" data-i18n-en="Files">文件</span><span class="preference-switch-note" id="set-sidebar-view-files-note" data-i18n-zh="浏览文件、快速搜索与查看协作记录" data-i18n-en="Browse files, search quickly and review collaboration records">浏览文件、快速搜索与查看协作记录</span></span>
+          <input type="checkbox" role="switch" id="set-sidebar-view-files" aria-labelledby="set-sidebar-view-files-label" aria-describedby="set-sidebar-view-files-note">
+        </label>
+        <p class="sidebar-views-required" id="set-sidebar-views-required" data-i18n-zh="至少保留一个视角。隐藏入口不会删除相关数据。" data-i18n-en="Keep at least one view enabled. Hiding an entry does not delete its data.">至少保留一个视角。隐藏入口不会删除相关数据。</p>
+        <div class="setting-row sidebar-switch-setting" data-setting="视角切换方式" data-setting-control="set-sidebar-switch-style-tabs" data-setting-keywords="标签 横向 下拉 菜单 默认 tabs dropdown switch style">
+          <div class="setting-copy"><span class="setting-label" id="set-sidebar-switch-style-label" data-i18n-zh="切换样式" data-i18n-en="Switching style">切换样式</span></div>
+          <fieldset class="sidebar-switch-options" aria-labelledby="set-sidebar-switch-style-label">
+            <legend class="sr-only" data-i18n-zh="侧边栏视角切换方式" data-i18n-en="Sidebar view switching style">侧边栏视角切换方式</legend>
+            <label class="sidebar-switch-option" for="set-sidebar-switch-style-tabs">
+              <input type="radio" name="sidebar-switch-style" id="set-sidebar-switch-style-tabs" value="tabs">
+              <span class="sidebar-switch-option-copy"><span data-i18n-zh="横向标签" data-i18n-en="Horizontal tabs">横向标签</span><small data-i18n-zh="所有已选视角直接展示，方便频繁切换。" data-i18n-en="Show all selected views directly for frequent switching.">所有已选视角直接展示，方便频繁切换。</small></span>
+              <span class="sidebar-view-preview sidebar-view-preview-tabs" aria-hidden="true"><i class="is-active">BOT</i><i data-i18n-zh="工程" data-i18n-en="Projects">工程</i><i data-i18n-zh="文件" data-i18n-en="Files">文件</i></span>
+            </label>
+            <label class="sidebar-switch-option" for="set-sidebar-switch-style-dropdown">
+              <input type="radio" name="sidebar-switch-style" id="set-sidebar-switch-style-dropdown" value="dropdown">
+              <span class="sidebar-switch-option-copy"><span data-i18n-zh="下拉菜单" data-i18n-en="Dropdown menu">下拉菜单</span><small data-i18n-zh="只显示当前视角，点击后选择其他视角。" data-i18n-en="Show the current view only; click to choose another view.">只显示当前视角，点击后选择其他视角。</small></span>
+              <span class="sidebar-view-preview sidebar-view-preview-dropdown" aria-hidden="true"><i>BOT</i><b>⌄</b></span>
+            </label>
+          </fieldset>
+        </div>
+        <div class="sidebar-views-actions">
+          <button type="button" class="btn" id="set-sidebar-views-reset" data-setting-control="set-sidebar-views-reset" data-i18n-zh="恢复默认" data-i18n-en="Restore defaults">恢复默认</button>
+          <p class="sidebar-views-status" id="set-sidebar-views-status" role="status" aria-live="polite"></p>
+        </div>
+      </div>
+    </section>
     <section class="settings-section" aria-labelledby="set-appearance-heading"><h4 id="set-appearance-heading" data-i18n-zh="外观" data-i18n-en="Appearance">外观</h4><div class="settings-group">
       <div class="setting-row" data-setting="主题" data-setting-control="set-theme" data-setting-keywords="外观 黑色 深色 浅色 系统 theme dark light"><div class="setting-copy"><label for="set-theme" data-i18n-zh="主题" data-i18n-en="Theme">主题</label><p id="set-theme-status" role="status" aria-live="polite" data-i18n-zh="立即生效，并记住本机选择。" data-i18n-en="Applies immediately and remembers this device&#x27;s choice.">立即生效，并记住本机选择。</p></div><select class="t" id="set-theme" aria-describedby="set-theme-status" disabled><option value="system" data-i18n-zh="跟随系统" data-i18n-en="Follow system">跟随系统</option><option value="light" data-i18n-zh="浅色" data-i18n-en="Light">浅色</option><option value="dark" data-i18n-zh="深色" data-i18n-en="Dark">深色</option></select></div>
       <div class="setting-row" data-setting="语言" data-setting-control="set-language" data-setting-keywords="语言 language English 中文 restart 重启"><div class="setting-copy"><label for="set-language" data-i18n-zh="语言" data-i18n-en="Language">语言</label><p id="set-language-status" role="status" aria-live="polite" data-i18n-zh="保存在本机，重启 OpenBot 后生效。" data-i18n-en="Saved on this device. Restart OpenBot to apply.">保存在本机，重启 OpenBot 后生效。</p></div><select class="t" id="set-language" aria-describedby="set-language-status" disabled><option value="system" data-i18n-zh="跟随系统" data-i18n-en="Follow system">跟随系统</option><option value="zh-CN" data-i18n-zh="简体中文" data-i18n-en="Chinese (Simplified)">简体中文</option><option value="en">English</option></select></div>
@@ -1289,7 +1329,15 @@ var bridge = window.grokbot || null;
 window.OpenBotBridge = bridge;
 if (bridge) document.getElementById('browser-demo-note').hidden = true;
 
-var state = { ownerSettingsRevision:0, settingsPreferencesRevision:0, agentWorkspaceRevision:0, bots:[], activeId:null, primaryBotId:null, hiddenBotIds:[], orgPreviousActiveId:null, configOpen:false, orgMinimal:false, botMode:'all', activeSpaceId:'', showProgress:true, showToolDetails:false, showBotInteractions:true, chatHistorySide:'left', companionMode:'natural', modalColor:COLORS[0], modalAvatar:'orbit', view:'chat', boardLayout:'grid', boardDrafts:{}, shared:{files:[],skills:[]} };
+var SIDEBAR_VIEW_ORDER = ['bots','projects','files'];
+function normalizeSidebarViews(value){
+  if(!Array.isArray(value))return SIDEBAR_VIEW_ORDER.slice();
+  var selected=new Set(value.filter(function(item){return SIDEBAR_VIEW_ORDER.indexOf(item)>=0;}));
+  var normalized=SIDEBAR_VIEW_ORDER.filter(function(item){return selected.has(item);});
+  return normalized.length ? normalized : SIDEBAR_VIEW_ORDER.slice();
+}
+function normalizeSidebarSwitchStyle(value){return value==='dropdown'?'dropdown':'tabs';}
+var state = { ownerSettingsRevision:0, settingsPreferencesRevision:0, agentWorkspaceRevision:0, sidebarViews:SIDEBAR_VIEW_ORDER.slice(), sidebarSwitchStyle:'tabs', bots:[], activeId:null, primaryBotId:null, hiddenBotIds:[], orgPreviousActiveId:null, configOpen:false, orgMinimal:false, botMode:'all', activeSpaceId:'', showProgress:true, showToolDetails:false, showBotInteractions:true, chatHistorySide:'left', companionMode:'natural', modalColor:COLORS[0], modalAvatar:'orbit', view:'chat', boardLayout:'grid', boardDrafts:{}, shared:{files:[],skills:[]} };
 var orgWorkspaceSnapshot = { revision:0, organizationRevision:0, primaryBotId:null, bots:[], spaces:[], organization:{primaryBotId:null,botIds:[],spaces:[]} };
 // A persisted space Bot cannot be validated until the explicit organization
 // snapshot arrives. Keep that candidate out of the global chat while the
@@ -1329,6 +1377,11 @@ function syncPersonalComposer(bot){
 var saveTimer = null;
 var saveChain = Promise.resolve(); // 按顺序写入快照，发送前可等待最新状态落盘
 var settingsBusy = false;
+var sidebarPreferencesSaveBusy = false;
+var sidebarPreferencesSaveEpoch = 0;
+var pendingSidebarPreferenceAuthority = null;
+var sidebarPreferencesNotice = '';
+var sidebarPreferencesNoticeIsError = false;
 // 设置弹窗属于打开它的 Bot。保存/测试期间不要把模型改到后来被选中的另一个 Bot。
 var settingsBotId = null;
 var nativeBrowserBotId = null;
@@ -2223,6 +2276,8 @@ function applySnapshot(d){
   state.ownerSettingsRevision = Number.isSafeInteger(d.ownerSettingsRevision) && d.ownerSettingsRevision >= 0 ? d.ownerSettingsRevision : 0;
   state.settingsPreferencesRevision = Number.isSafeInteger(d.settingsPreferencesRevision) && d.settingsPreferencesRevision >= 0 ? d.settingsPreferencesRevision : 0;
   state.agentWorkspaceRevision = Number.isSafeInteger(d.agentWorkspaceRevision) && d.agentWorkspaceRevision >= 0 ? d.agentWorkspaceRevision : 0;
+  state.sidebarViews = normalizeSidebarViews(d.sidebarViews);
+  state.sidebarSwitchStyle = normalizeSidebarSwitchStyle(d.sidebarSwitchStyle);
   state.primaryBotId = d.primaryBotId || state.primaryBotId || null;
   if (!state.primaryBotId || !botById(state.primaryBotId)) state.primaryBotId = state.bots[0] ? state.bots[0].id : null;
   state.hiddenBotIds = normalizeHiddenBotIds(d.hiddenBotIds);
@@ -2285,7 +2340,31 @@ function ensureData(){
 function snapshot(){
   syncModeFields();
   state.hiddenBotIds = normalizeHiddenBotIds(state.hiddenBotIds);
-  return { version:7, ownerSettingsRevision:state.ownerSettingsRevision, settingsPreferencesRevision:state.settingsPreferencesRevision, agentWorkspaceRevision:state.agentWorkspaceRevision, bots:state.bots, activeId:state.activeId, primaryBotId:state.primaryBotId, hiddenBotIds:state.hiddenBotIds, orgPreviousActiveId:state.orgPreviousActiveId, orgMinimal:state.orgMinimal, botMode:state.botMode, activeSpaceId:state.activeSpaceId, showProgress:state.showProgress, showToolDetails:state.showToolDetails, showBotInteractions:state.showBotInteractions, chatHistorySide:state.chatHistorySide, companionMode:state.companionMode, configOpen:state.configOpen, view:state.view, boardLayout:state.boardLayout, boardDrafts:state.boardDrafts, boardCanvas:state.boardCanvas, shared:state.shared };
+  return { version:7, ownerSettingsRevision:state.ownerSettingsRevision, settingsPreferencesRevision:state.settingsPreferencesRevision, agentWorkspaceRevision:state.agentWorkspaceRevision, sidebarViews:normalizeSidebarViews(state.sidebarViews), sidebarSwitchStyle:normalizeSidebarSwitchStyle(state.sidebarSwitchStyle), bots:state.bots, activeId:state.activeId, primaryBotId:state.primaryBotId, hiddenBotIds:state.hiddenBotIds, orgPreviousActiveId:state.orgPreviousActiveId, orgMinimal:state.orgMinimal, botMode:state.botMode, activeSpaceId:state.activeSpaceId, showProgress:state.showProgress, showToolDetails:state.showToolDetails, showBotInteractions:state.showBotInteractions, chatHistorySide:state.chatHistorySide, companionMode:state.companionMode, configOpen:state.configOpen, view:state.view, boardLayout:state.boardLayout, boardDrafts:state.boardDrafts, boardCanvas:state.boardCanvas, shared:state.shared };
+}
+
+function sidebarPreferenceRecord(source){
+  if(!source || !Array.isArray(source.sidebarViews) || (source.sidebarSwitchStyle!=='tabs'&&source.sidebarSwitchStyle!=='dropdown'))return null;
+  return {
+    sidebarViews:normalizeSidebarViews(source.sidebarViews),
+    sidebarSwitchStyle:normalizeSidebarSwitchStyle(source.sidebarSwitchStyle),
+    settingsPreferencesRevision:Number.isSafeInteger(source.settingsPreferencesRevision)&&source.settingsPreferencesRevision>=0?source.settingsPreferencesRevision:null
+  };
+}
+function rememberSidebarPreferenceAuthority(source){
+  var record=sidebarPreferenceRecord(source);
+  if(!record||record.settingsPreferencesRevision===null)return;
+  var currentRevision=pendingSidebarPreferenceAuthority&&pendingSidebarPreferenceAuthority.settingsPreferencesRevision;
+  if(!pendingSidebarPreferenceAuthority || (record.settingsPreferencesRevision!==null&&record.settingsPreferencesRevision>=currentRevision))pendingSidebarPreferenceAuthority=record;
+}
+function applySidebarPreferenceRecord(record){
+  if(!record)return false;
+  state.sidebarViews=normalizeSidebarViews(record.sidebarViews);
+  state.sidebarSwitchStyle=normalizeSidebarSwitchStyle(record.sidebarSwitchStyle);
+  if(Number.isSafeInteger(record.settingsPreferencesRevision)&&record.settingsPreferencesRevision>=0)state.settingsPreferencesRevision=record.settingsPreferencesRevision;
+  syncDisplayPreferences();
+  if(unifiedWorkspaceController&&typeof unifiedWorkspaceController.syncSidebarPreferences==='function')unifiedWorkspaceController.syncSidebarPreferences();
+  return true;
 }
 
 function save(){
@@ -2721,8 +2800,9 @@ function renderHeader(){
       ? ("<span class=\"jarvis-mode-badge\" title=\"" + tr("主 bot 负责规划与派单；执行 Bot 在展开工作里查看", "Main Bot plans and delegates. View worker Bots in Workspace.") + "\">" + tr("贾维斯模式 ", "Brain mode ") + "<span class=\"jarvis-mode-state\">· ")+jarvisState+'</span></span>'
       : ("<button class=\"jarvis-mode-badge\" id=\"jarvis-open-tools\" title=\"" + tr("打开主 bot 设置，配置 API 主脑或工具执行", "Open Main Bot settings to configure its API connection or tools") + "\">" + tr("贾维斯模式 ", "Brain mode ") + "<span class=\"jarvis-mode-state\">· ")+jarvisState+'</span></button>';
   }
+  var spaceBadgeLabel = tr("空间模式 · ", "Space mode · ") + spaceLabel();
   var spaceBadge = state.botMode === 'space'
-    ? ("<button class=\"space-mode-badge\" id=\"space-mode-trigger\" aria-haspopup=\"menu\" aria-expanded=\"false\" title=\"" + tr("选择空间", "Choose Space") + "\">" + tr("空间模式 · ", "Space mode · "))+esc(spaceLabel())+'</button>'
+    ? ("<button class=\"space-mode-badge\" id=\"space-mode-trigger\" aria-haspopup=\"menu\" aria-expanded=\"false\" title=\"" + esc(spaceBadgeLabel) + "\" aria-label=\"" + esc(spaceBadgeLabel) + "\">" + esc(spaceBadgeLabel) + '</button>')
     : '';
   var spaceModeMenu = ("<div class=\"space-mode-menu hidden\" id=\"space-mode-menu\" role=\"menu\" aria-label=\"" + tr("选择空间", "Choose Space") + "\">")+spaceModeOptionsHtml()+'</div>';
   var botIsPrimary = b.id === state.primaryBotId;
@@ -6112,6 +6192,27 @@ function syncDisplayPreferences(){
   if (details) details.checked = state.showToolDetails === true;
   var interactions = $('#set-show-bot-interactions');
   if (interactions) interactions.checked = state.showBotInteractions !== false;
+  var enabledSidebarViews = normalizeSidebarViews(state.sidebarViews);
+  var sidebarViewControls = {
+    bots:$('#set-sidebar-view-bots'), projects:$('#set-sidebar-view-projects'), files:$('#set-sidebar-view-files')
+  };
+  Object.keys(sidebarViewControls).forEach(function(name){
+    var control=sidebarViewControls[name];
+    if(!control)return;
+    control.checked=enabledSidebarViews.indexOf(name)>=0;
+    var lastVisible=control.checked&&enabledSidebarViews.length===1;
+    control.disabled=sidebarPreferencesSaveBusy || lastVisible;
+    var describedBy=(control.getAttribute('aria-describedby')||'').split(/\s+/).filter(function(id){return id&&id!=='set-sidebar-views-required';});
+    if(lastVisible)describedBy.push('set-sidebar-views-required');
+    control.setAttribute('aria-describedby',describedBy.join(' '));
+  });
+  var tabsStyle=$('#set-sidebar-switch-style-tabs'), dropdownStyle=$('#set-sidebar-switch-style-dropdown');
+  if(tabsStyle){tabsStyle.checked=state.sidebarSwitchStyle!=='dropdown';tabsStyle.disabled=sidebarPreferencesSaveBusy;}
+  if(dropdownStyle){dropdownStyle.checked=state.sidebarSwitchStyle==='dropdown';dropdownStyle.disabled=sidebarPreferencesSaveBusy;}
+  var resetSidebarViews=$('#set-sidebar-views-reset');
+  if(resetSidebarViews)resetSidebarViews.disabled=sidebarPreferencesSaveBusy;
+  var viewStatus=$('#set-sidebar-views-status');
+  if(viewStatus){viewStatus.textContent=sidebarPreferencesNotice;viewStatus.classList.toggle('is-error',sidebarPreferencesNoticeIsError);}
 }
 
 function settingsTargetBot(){
@@ -6335,6 +6436,104 @@ function setDisplayPreference(key, value){
   refreshTaskStrip();
   syncDisplayPreferences();
   refreshPresence();
+}
+
+function sameSidebarPreferenceValues(a,b){
+  return !!a&&!!b&&normalizeSidebarViews(a.sidebarViews).join(',')===normalizeSidebarViews(b.sidebarViews).join(',')
+    &&normalizeSidebarSwitchStyle(a.sidebarSwitchStyle)===normalizeSidebarSwitchStyle(b.sidebarSwitchStyle);
+}
+function latestSidebarPreferenceAuthority(record){
+  var pending=pendingSidebarPreferenceAuthority;
+  if(pending&&(!record||(pending.settingsPreferencesRevision!==null&&(record.settingsPreferencesRevision===null||pending.settingsPreferencesRevision>record.settingsPreferencesRevision))))return pending;
+  return record;
+}
+function readSidebarPreferenceAuthority(){
+  if(!bridge||typeof bridge.loadState!=='function')return Promise.reject(new Error(tr("无法读取已保存的侧边栏设置。", "Couldn't read the saved sidebar preferences.")));
+  return Promise.resolve(bridge.loadState()).then(function(source){
+    var record=sidebarPreferenceRecord(source);
+    if(!record||record.settingsPreferencesRevision===null)throw new Error(tr("无法核实侧边栏设置的保存状态。", "Couldn't verify the saved sidebar preferences."));
+    return latestSidebarPreferenceAuthority(record);
+  });
+}
+function sameSidebarWorkspaceScope(original,current){
+  return !!original&&!!current&&String(original.spaceId)===String(current.spaceId)&&String(original.scopeRevision)===String(current.scopeRevision);
+}
+function preserveVisibleSidebarWorkspaceView(viewName,record,originalWorkspaceState){
+  if(!viewName||!record||normalizeSidebarViews(record.sidebarViews).indexOf(viewName)<0||!unifiedWorkspaceController)return;
+  var current=unifiedWorkspaceController.getState&&unifiedWorkspaceController.getState();
+  if(!current||!sameSidebarWorkspaceScope(originalWorkspaceState&&originalWorkspaceState.scope,current.scope))return;
+  if(Number.isSafeInteger(originalWorkspaceState.viewInteractionRevision)&&current.viewInteractionRevision!==originalWorkspaceState.viewInteractionRevision)return;
+  if(current&&current.view!==viewName&&typeof unifiedWorkspaceController.setView==='function')unifiedWorkspaceController.setView(viewName);
+}
+function commitSidebarPreferences(next){
+  if(sidebarPreferencesSaveBusy)return Promise.resolve(false);
+  next={sidebarViews:normalizeSidebarViews(next&&next.sidebarViews),sidebarSwitchStyle:normalizeSidebarSwitchStyle(next&&next.sidebarSwitchStyle)};
+  var previous={sidebarViews:normalizeSidebarViews(state.sidebarViews),sidebarSwitchStyle:normalizeSidebarSwitchStyle(state.sidebarSwitchStyle),settingsPreferencesRevision:state.settingsPreferencesRevision};
+  var previousWorkspaceState=unifiedWorkspaceController&&unifiedWorkspaceController.getState?unifiedWorkspaceController.getState():null;
+  var previousWorkspaceView=previousWorkspaceState&&previousWorkspaceState.view||'';
+  if(sameSidebarPreferenceValues(previous,next))return Promise.resolve(true);
+  var epoch=++sidebarPreferencesSaveEpoch, accepted=false, saveWarning='';
+  sidebarPreferencesSaveBusy=true;
+  sidebarPreferencesNotice='';
+  sidebarPreferencesNoticeIsError=false;
+  pendingSidebarPreferenceAuthority=null;
+  applySidebarPreferenceRecord({sidebarViews:next.sidebarViews,sidebarSwitchStyle:next.sidebarSwitchStyle,settingsPreferencesRevision:previous.settingsPreferencesRevision});
+  syncDisplayPreferences();
+  return Promise.resolve(flush()).then(function(result){
+    if(result&&result.ok===false)throw new Error(result.message||tr("侧边栏设置未能保存。", "Sidebar preferences weren't saved."));
+    if(result&&result.skipped){
+      sidebarPreferencesNotice=tr("浏览器预览不会保存本机偏好。", "Browser preview does not save local preferences.");
+      return null;
+    }
+    accepted=true;
+    saveWarning=result&&result.warning?String(result.warning):'';
+    return readSidebarPreferenceAuthority();
+  }).then(function(authority){
+    if(epoch!==sidebarPreferencesSaveEpoch||!authority)return;
+    applySidebarPreferenceRecord(authority);
+    if(!sameSidebarPreferenceValues(authority,next)){
+      sidebarPreferencesNotice=tr("已应用最新侧边栏设置。", "Applied the latest sidebar preferences.");
+      sidebarPreferencesNoticeIsError=false;
+    }else if(saveWarning){
+      sidebarPreferencesNotice=saveWarning;
+      sidebarPreferencesNoticeIsError=false;
+    }else{
+      sidebarPreferencesNotice=tr("已保存。", "Saved.");
+      sidebarPreferencesNoticeIsError=false;
+    }
+  }).catch(function(error){
+    if(epoch!==sidebarPreferencesSaveEpoch)return;
+    return readSidebarPreferenceAuthority().catch(function(){return pendingSidebarPreferenceAuthority;}).then(function(authority){
+      if(epoch!==sidebarPreferencesSaveEpoch)return;
+      authority=latestSidebarPreferenceAuthority(authority);
+      if(authority){applySidebarPreferenceRecord(authority);preserveVisibleSidebarWorkspaceView(previousWorkspaceView,authority,previousWorkspaceState);}
+      else if(!accepted){applySidebarPreferenceRecord(previous);preserveVisibleSidebarWorkspaceView(previousWorkspaceView,previous,previousWorkspaceState);}
+      sidebarPreferencesNotice=accepted
+        ?tr("保存请求已接受，但无法核实当前侧边栏设置。", "The save request was accepted, but the current sidebar preferences couldn't be verified.")
+        :(error&&error.message||tr("侧边栏设置未能保存。", "Sidebar preferences weren't saved."));
+      sidebarPreferencesNoticeIsError=true;
+    });
+  }).finally(function(){
+    if(epoch!==sidebarPreferencesSaveEpoch)return;
+    sidebarPreferencesSaveBusy=false;
+    syncDisplayPreferences();
+  });
+}
+function setSidebarViewEnabled(name,enabled){
+  if(SIDEBAR_VIEW_ORDER.indexOf(name)<0||sidebarPreferencesSaveBusy)return;
+  var views=normalizeSidebarViews(state.sidebarViews);
+  if(enabled){if(views.indexOf(name)<0)views.push(name);}
+  else views=views.filter(function(item){return item!==name;});
+  if(!views.length){syncDisplayPreferences();return;}
+  return commitSidebarPreferences({sidebarViews:views,sidebarSwitchStyle:state.sidebarSwitchStyle});
+}
+function setSidebarSwitchStyle(style){
+  if(sidebarPreferencesSaveBusy)return;
+  return commitSidebarPreferences({sidebarViews:state.sidebarViews,sidebarSwitchStyle:style});
+}
+function restoreSidebarViewDefaults(){
+  if(sidebarPreferencesSaveBusy)return;
+  return commitSidebarPreferences({sidebarViews:SIDEBAR_VIEW_ORDER,sidebarSwitchStyle:'tabs'});
 }
 
 function openSettings(section){
@@ -6646,7 +6845,9 @@ function onInlineSelection(selection){
 }
 function renderSpaceModeEmptyHeader(){
   var menu=("<div class=\"space-mode-menu hidden\" id=\"space-mode-menu\" role=\"menu\" aria-label=\"" + tr("选择空间", "Choose Space") + "\">")+spaceModeOptionsHtml()+'</div>';
-  $('#bot-header').innerHTML=("<div class=\"header-identity\"><div class=\"hd-identity\"><div class=\"hd-name\">" + tr("空间模式", "Space mode") + "</div><span class=\"badge\">" + tr("仅展示所选空间成员", "Only selected Space members are shown") + "</span></div></div><div class=\"header-spacer\"></div><div class=\"header-actions\"><button class=\"space-mode-badge\" id=\"space-mode-trigger\" aria-haspopup=\"menu\" aria-expanded=\"false\">" + tr("空间模式 · ", "Space mode · "))+esc(spaceLabel())+'</button>'+menu+("<button class=\"btn\" id=\"btn-organize\" title=\"" + tr("展开机器人、任务、屏幕与审计", "Open Bots, tasks, screens and audit") + "\">" + tr("工作区", "Workspace") + "</button></div>");
+  var emptySpaceBadgeLabel=tr("空间模式 · ", "Space mode · ")+spaceLabel();
+  var emptySpaceBadge='<button class="space-mode-badge" id="space-mode-trigger" aria-haspopup="menu" aria-expanded="false" title="'+esc(emptySpaceBadgeLabel)+'" aria-label="'+esc(emptySpaceBadgeLabel)+'">'+esc(emptySpaceBadgeLabel)+'</button>';
+  $('#bot-header').innerHTML='<div class="header-identity"><div class="hd-identity"><div class="hd-name">'+tr("空间模式", "Space mode")+'</div><span class="badge">'+tr("仅展示所选空间成员", "Only selected Space members are shown")+'</span></div></div><div class="header-spacer"></div><div class="header-actions">'+emptySpaceBadge+menu+'<button class="btn" id="btn-organize" title="'+tr("展开机器人、任务、屏幕与审计", "Open Bots, tasks, screens and audit")+'">'+tr("工作区", "Workspace")+'</button></div>';
   var trigger=$('#space-mode-trigger'),spaceMenu=$('#space-mode-menu');
   trigger.addEventListener('click',function(){openSpaceModeMenu(trigger);});
   bindSpaceModeMenuKeyboard(spaceMenu);
@@ -6683,6 +6884,7 @@ function initUnifiedWorkspace(){
   if (unifiedWorkspaceController || !bridge || !bridge.unifiedWorkspaceState || !window.OpenBotUnifiedWorkspace) return;
   unifiedWorkspaceController = window.OpenBotUnifiedWorkspace.init({
     bridge:bridge,getScope:unifiedWorkspaceScope,
+    getSidebarPreferences:function(){return {sidebarViews:state.sidebarViews,sidebarSwitchStyle:state.sidebarSwitchStyle};},
     getLegacyState:function(){return {activeBotId:state.activeId,botId:state.activeId,bots:state.bots};},
     openBot:function(botId){selectVisibleBot(botId);},
     sidebarMount:document.querySelector('[data-openbot-unified-workspace-sidebar]'),
@@ -6713,7 +6915,10 @@ function renderAll(){
   syncPersonalComposer(b);
   document.body.dataset.jarvisMode = state.botMode === 'jarvis' && !!b ? 'true' : 'false';
   document.body.dataset.botMode = state.botMode;
-  if (unifiedWorkspaceController) unifiedWorkspaceController.handleScopeChange();
+  if (unifiedWorkspaceController){
+    unifiedWorkspaceController.handleScopeChange();
+    if(typeof unifiedWorkspaceController.syncSidebarPreferences==='function')unifiedWorkspaceController.syncSidebarPreferences();
+  }
   var unifiedDetailOpen = document.body.classList.contains('ouw-detail-open');
   $('#empty-state').classList.toggle('hidden', unifiedDetailOpen || state.botMode === 'space' || !!b);
   $('#workspace').classList.toggle('hidden', !unifiedDetailOpen && state.botMode !== 'space' && !b);
@@ -7215,12 +7420,26 @@ function applyRemoteState(next){
   var previousActiveSpaceId = state.activeSpaceId;
   var previousHistorySide = state.chatHistorySide;
   var previousShowBotInteractions = state.showBotInteractions;
+  var previousSidebarViews = normalizeSidebarViews(state.sidebarViews);
+  var previousSidebarSwitchStyle = normalizeSidebarSwitchStyle(state.sidebarSwitchStyle);
+  var previousSidebarPreferencesRevision = state.settingsPreferencesRevision;
+  var incomingSidebarPreferences = sidebarPreferenceRecord(next);
+  var incomingSidebarRevision = incomingSidebarPreferences && incomingSidebarPreferences.settingsPreferencesRevision;
+  var preserveSidebarPreferences = sidebarPreferencesSaveBusy || !incomingSidebarPreferences || incomingSidebarRevision === null || incomingSidebarRevision < previousSidebarPreferencesRevision;
+  if(sidebarPreferencesSaveBusy && incomingSidebarPreferences && incomingSidebarRevision !== null && incomingSidebarRevision >= previousSidebarPreferencesRevision){
+    rememberSidebarPreferenceAuthority(next);
+  }
   var previousHiddenBotIds = state.hiddenBotIds;
   var previousDrafts = state.boardDrafts;
   var previousLayout = state.boardLayout;
   var previousCanvas = state.boardCanvas;
   var pendingHiddenChange = hiddenChange;
   applySnapshot(next);
+  if(preserveSidebarPreferences){
+    state.sidebarViews = previousSidebarViews;
+    state.sidebarSwitchStyle = previousSidebarSwitchStyle;
+    state.settingsPreferencesRevision = previousSidebarPreferencesRevision;
+  }
   if (!Object.prototype.hasOwnProperty.call(next, 'hiddenBotIds')) state.hiddenBotIds = normalizeHiddenBotIds(previousHiddenBotIds);
   if (pendingHiddenChange){
     // The save is still in flight. Accept the remote snapshot's other Bots
@@ -7822,6 +8041,12 @@ function init(){
   $('#set-show-bot-interactions').addEventListener('change', function(e){ setDisplayPreference('showBotInteractions', e.target.checked); });
   $('#set-show-progress').addEventListener('change', function(e){ setDisplayPreference('showProgress', e.target.checked); });
   $('#set-show-tool-details').addEventListener('change', function(e){ setDisplayPreference('showToolDetails', e.target.checked); });
+  $('#set-sidebar-view-bots').addEventListener('change', function(e){ setSidebarViewEnabled('bots',e.target.checked); });
+  $('#set-sidebar-view-projects').addEventListener('change', function(e){ setSidebarViewEnabled('projects',e.target.checked); });
+  $('#set-sidebar-view-files').addEventListener('change', function(e){ setSidebarViewEnabled('files',e.target.checked); });
+  $('#set-sidebar-switch-style-tabs').addEventListener('change', function(e){ if(e.target.checked)setSidebarSwitchStyle('tabs'); });
+  $('#set-sidebar-switch-style-dropdown').addEventListener('change', function(e){ if(e.target.checked)setSidebarSwitchStyle('dropdown'); });
+  $('#set-sidebar-views-reset').addEventListener('click',restoreSidebarViewDefaults);
 
   $('#node-close').addEventListener('click', closeNode);
   $('#node-mask').addEventListener('click', function(e){ if (e.target === this) closeNode(); });

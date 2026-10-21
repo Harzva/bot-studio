@@ -22,6 +22,7 @@ const bot = (extra = {}) => ({ id: 'brain', name: 'HarvisBrain', title: '组织�
 const state = (extra = {}) => ({ version: 6, bots: [bot()], primaryBotId: 'brain', activeId: 'brain', orgMinimal: true,
   showProgress: false, showToolDetails: true, showBotInteractions: false, chatHistorySide: 'right',
   companionMode: 'quiet', configOpen: false, view: 'board', boardLayout: 'stack',
+  sidebarViews: ['bots', 'projects', 'files'], sidebarSwitchStyle: 'tabs',
   boardDrafts: { brain: 'SECRET_BOARD_DRAFT' }, boardCanvas: { 'SECRET_LAYOUT': {} },
   shared: { skills: [{ id: 'shared_research', name: '共享调研', desc: '引用证据' }], files: [{ name: 'SECRET_SHARED_FILE', content: 'SECRET_SHARED_BYTES' }] }, ...extra });
 const config = (extra = {}) => ({ profiles: [api()], activeProfileId: 'api_main', apiKey: 'SECRET_LEGACY',
@@ -102,7 +103,7 @@ test('configuration round trip preserves actual Bot fields, explicit primary and
   assert.equal(result.state.activeId, result.state.primaryBotId);
   const added = result.state.bots[1], original = profile.bots[1];
   for (const key of ['name', 'title', 'section', 'avatar', 'color', 'persona', 'model', 'harness', 'temperature', 'agent', 'skills', 'toolsEnabled', 'containerEnabled']) assert.deepEqual(added[key], original[key], key);
-  for (const key of Object.keys(profile.preferences)) assert.equal(result.state[key], source[key], key);
+  for (const key of Object.keys(profile.preferences)) assert.deepEqual(result.state[key], source[key], key);
   assert.deepEqual(result.state.shared.skills, source.shared.skills);
   assert.equal(result.configData.activeProfileId, result.report.providerIdMap.api_main);
   assert.equal(result.report.counts.screenEnabled, 2, 'primary role grants screen even with configured flag false');

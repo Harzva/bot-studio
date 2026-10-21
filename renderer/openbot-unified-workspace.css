@@ -10,7 +10,7 @@
 }
 .ouw-switcher {
   display:grid;
-  grid-template-columns:repeat(3,minmax(0,1fr));
+  grid-template-columns:repeat(var(--ouw-view-count,3),minmax(0,1fr));
   gap:2px;
   padding:3px;
   border:1px solid var(--border-soft,var(--border,#e1e2e5));
@@ -35,6 +35,22 @@
   box-shadow:0 1px 3px rgba(0,0,0,.11);
   font-weight:600;
 }
+.ouw-switcher[data-style="dropdown"] { display:flex; padding:3px; }
+.ouw-switcher-select {
+  box-sizing:border-box;
+  width:100%;
+  min-width:0;
+  min-height:30px;
+  padding:5px 27px 5px 9px;
+  border:0;
+  border-radius:6px;
+  color:var(--text,#25272b);
+  background:var(--bg-panel,#fff);
+  font:inherit;
+  font-size:12px;
+  cursor:pointer;
+}
+.ouw-switcher-select:focus-visible { outline:2px solid var(--accent,#0b66d6); outline-offset:2px; }
 .ouw-switcher-tab:hover,.ouw-small-action:hover,.ouw-inline-action:hover,.ouw-link-button:hover { color:var(--accent,#0b66d6); }
 .ouw-switcher-tab:focus-visible,.ouw-sidebar button:focus-visible,.ouw-content button:focus-visible,.ouw-content input:focus-visible,.ouw-content select:focus-visible,.ouw-content textarea:focus-visible {
   outline:2px solid var(--accent,#0b66d6);
@@ -163,6 +179,30 @@
 .ouw-task-row,.ouw-thread-row { padding-left:calc(8px + var(--ouw-depth,0) * 12px); }
 .ouw-thread-row .ouw-row-title { font-weight:450; }
 .ouw-row-glyph { flex:0 0 16px; color:var(--text-3,#8b8f96); text-align:center; }
+.ouw-creator-avatar {
+  display:flex;
+  flex:0 0 24px;
+  align-items:center;
+  justify-content:center;
+  width:24px;
+  height:24px;
+  overflow:hidden;
+  border:1px solid var(--border-soft,var(--border,#dedfe3));
+  border-radius:50%;
+  color:#fff;
+  background:var(--bg-hover,#e8e9ec);
+  font-size:10px;
+  font-weight:650;
+  line-height:1;
+}
+.ouw-creator-avatar-fallback { background:var(--ouw-creator-color,var(--accent,#637184)); }
+.ouw-creator-avatar-fallback[data-creator-kind="unknown"] { color:var(--text-2,#5e636b); background:var(--bg-active,var(--bg-hover,#e8e9ec)); }
+.ouw-creator-avatar .ob-avatar { width:22px!important; height:22px!important; }
+.ouw-related-entity-row { display:flex; align-items:center; gap:8px; min-width:0; text-align:left; }
+.ouw-related-entity-label { flex:1 1 auto; min-width:0; overflow-wrap:anywhere; }
+.ouw-codex-thread-row { display:flex; align-items:center; gap:8px; min-width:0; text-align:left; }
+.ouw-codex-thread-copy { display:flex; flex:1 1 auto; min-width:0; flex-direction:column; align-items:flex-start; gap:4px; }
+.ouw-codex-thread-copy .ouw-codex-thread-title { flex:0 1 auto; width:100%; }
 .ouw-subtle-empty { padding:7px 9px; color:var(--text-3,#858991); font-size:11px; line-height:1.45; }
 .ouw-empty-state { margin:8px 3px; padding:12px 10px; border:1px solid var(--border-soft,var(--border,#e1e2e5)); border-radius:8px; color:var(--text-3,#7a7e86); font-size:11px; line-height:1.5; }
 .ouw-inline-form { display:flex; flex-direction:column; gap:9px; margin:6px 2px 9px; padding:10px; border:1px solid var(--border-soft,var(--border,#dfe0e3)); border-radius:9px; background:var(--bg-panel,#fff); }
@@ -331,6 +371,77 @@ body[data-ouw-view="files"] #sidebar #bot-list { display:none!important; }
 body[data-ouw-view="bots"] #sidebar > [data-openbot-unified-workspace-sidebar] { flex:0 0 auto; }
 body[data-ouw-view="bots"] #sidebar > [data-openbot-unified-workspace-sidebar] .ouw-sidebar,
 body[data-ouw-view="bots"] #sidebar > [data-openbot-unified-workspace-sidebar] .ouw-sidebar-list { flex:0 0 auto; }
+
+/* The sidebar-view controls stay self-contained in General settings. */
+#set-mask .sidebar-views-intro { margin:0 0 14px; color:var(--settings-muted,var(--text-2,#727780)); font-size:12.5px; line-height:1.6; }
+#set-mask .sidebar-views-group { padding:7px 16px 12px; }
+#set-mask .sidebar-view-group-heading { padding:8px 0 5px; color:var(--text-2,#666a72); font-size:11px; font-weight:600; }
+#set-mask .sidebar-views-group .preference-switch { min-height:58px; gap:14px; }
+#set-mask .sidebar-views-group .preference-switch>input { flex:0 0 auto; margin:0 2px 0 0; accent-color:var(--accent,#0b66d6); }
+#set-mask .sidebar-views-required { margin:8px 0 11px; color:var(--settings-muted,var(--text-3,#858991)); font-size:11px; line-height:1.5; }
+#set-mask .sidebar-switch-setting { display:flex; align-items:stretch; flex-direction:column; gap:8px; padding:12px 0; }
+#set-mask .sidebar-switch-options { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px; width:100%; margin:0; padding:0; border:0; }
+#set-mask .sidebar-switch-option {
+  display:grid;
+  grid-template-columns:16px minmax(0,1fr) auto;
+  align-items:center;
+  gap:8px;
+  min-width:0;
+  padding:10px;
+  border:1px solid var(--settings-line,var(--border-soft,var(--border,#e1e2e5)));
+  border-radius:9px;
+  background:var(--bg-panel,transparent);
+  cursor:pointer;
+}
+#set-mask .sidebar-switch-option:has(input:checked) { border-color:var(--accent,#0b66d6); background:var(--settings-selected,var(--bg-hover,#f1f2f4)); }
+#set-mask .sidebar-switch-option input { grid-column:1; grid-row:1; align-self:start; margin:3px 0 0; accent-color:var(--accent,#0b66d6); }
+#set-mask .sidebar-switch-option-copy { grid-column:2; grid-row:1; display:flex; min-width:0; flex-direction:column; gap:3px; color:var(--text,#25272b); font-size:12px; font-weight:550; line-height:1.4; }
+#set-mask .sidebar-switch-option-copy small { color:var(--settings-muted,var(--text-2,#727780)); font-size:10.5px; font-weight:400; line-height:1.45; }
+#set-mask .sidebar-view-preview { grid-column:3; grid-row:1; display:flex; align-items:center; gap:2px; min-width:0; padding:3px; border:1px solid var(--settings-line,var(--border-soft,var(--border,#e1e2e5))); border-radius:7px; background:var(--bg-hover,#f0f1f3); color:var(--text-2,#656a72); font-size:8px; line-height:1; white-space:nowrap; }
+#set-mask .sidebar-view-preview i { padding:4px 3px; border-radius:4px; font-style:normal; }
+#set-mask .sidebar-view-preview i.is-active { color:var(--text,#26282d); background:var(--bg-panel,#fff); box-shadow:0 1px 2px rgba(0,0,0,.12); }
+#set-mask .sidebar-view-preview-dropdown { min-width:48px; justify-content:space-between; padding:5px 6px; font-size:9px; }
+#set-mask .sidebar-view-preview-dropdown b { color:var(--text-3,#858991); font-size:10px; }
+#set-mask .sidebar-views-actions { display:flex; align-items:center; gap:12px; padding-top:4px; }
+#set-mask .sidebar-views-actions .btn { align-self:flex-start; }
+#set-mask .sidebar-views-status { min-width:0; margin:0; color:var(--settings-muted,var(--text-2,#727780)); font-size:11px; line-height:1.45; }
+#set-mask .sidebar-views-status.is-error { color:var(--danger,#c6453d); }
+
+@media(max-width:620px) {
+  #set-mask .sidebar-switch-options { grid-template-columns:minmax(0,1fr); }
+  #set-mask .sidebar-switch-option { grid-template-columns:16px minmax(0,1fr) auto; }
+}
+
+/* Bound long Space names in the shared header so the right action group never
+   grows back over the centered view switch. The full name remains in title/ARIA. */
+#bot-header:has(.view-switch) .space-mode-badge {
+  box-sizing:border-box;
+  flex:0 1 auto;
+  min-width:0;
+  max-width:min(280px,22cqw);
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+
+/* At narrow workbench widths, give the identity/actions and view controls
+   separate rows; the Space label can shrink without hiding its full name. */
+@container workbench (max-width:800px) {
+  #bot-header:has(.view-switch) {
+    height:100px;
+    grid-template-columns:minmax(0,1fr) auto;
+    grid-template-rows:40px 32px;
+    gap:4px 12px;
+    padding:10px 20px;
+  }
+  #bot-header:has(.view-switch)>.header-identity { grid-column:1; grid-row:1; min-width:0; }
+  #bot-header:has(.view-switch)>.header-actions { grid-column:2; grid-row:1; min-width:0; }
+  #bot-header:has(.view-switch)>.view-switch { grid-column:1/-1; grid-row:2; justify-self:start; }
+  #bot-header:has(.view-switch) .space-mode-badge { max-width:min(240px,34cqw); }
+  #bot-header:has(.view-switch):has(#header-bot-switcher) { grid-template-columns:auto minmax(0,1fr); }
+  #bot-header:has(.view-switch):has(#header-bot-switcher)>.view-switch { grid-column:1; }
+  #bot-header:has(.view-switch):has(#header-bot-switcher)>#header-bot-switcher { grid-column:2; grid-row:2; justify-self:end; max-width:min(184px,100%); }
+}
 
 @media (max-width: 1100px) {
   .ouw-content-header { min-height:48px; padding:7px 12px; }

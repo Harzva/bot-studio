@@ -61,6 +61,98 @@ async function fixture(t, options = {}) {
 }
 function completed(run) { assert.equal(run.status, 'done', JSON.stringify(run.error || run)); }
 
+test('creator provenance: new owner actions persist their human creator independently of execution and replay', { timeout: 15000 }, async t => {
+  const f = await fixture(t);
+  const input = { ownerBotRef: f.bot(), goal: 'Created by a human, executed by a BOT' };
+  const task = f.command('createTask', 'creator-task', input).entity;
+  const thread = f.thread('creator-thread', 'b2', { taskId: task.id });
+  assert.equal(task.creator.kind, 'human'); assert.equal(thread.creator.kind, 'human');
+  assert.equal(task.creator.id, thread.creator.id);
+  assert.notEqual(thread.creator.id, thread.botRef.id);
+  const child = f.command('delegateTask', 'creator-delegate', { taskId: task.id, assigneeBotRef: f.bot('b2'), goal: 'Owner explicitly delegated' });
+  assert.deepEqual(child.entity.creator, task.creator); assert.deepEqual(child.thread.creator, task.creator);
+  const continued = f.command('continueThread', 'creator-continue', { threadId: thread.id, botRef: f.bot(), title: 'Continue explicitly' }).entity;
+  assert.deepEqual(continued.creator, task.creator);
+  f.snapshot.bots[0].name = 'Renamed executor'; f.snapshot.bots[1].avatar = 'orbit';
+  f.descriptor.requestedModel = 'changed-model'; f.state();
+  f.command('updateTask', 'creator-edit', { id: task.id, expectedRevision: task.revision, patch: { goal: 'Updated goal' } });
+  await f.restart();
+  assert.deepEqual(f.state().tasks.find(item => item.id === task.id).creator, task.creator);
+  assert.deepEqual((await f.detail(thread)).entity.creator, thread.creator);
+  assert.deepEqual(f.command('createTask', 'creator-task', input).entity.creator, task.creator);
+  assert.deepEqual(f.command('delegateTask', 'creator-delegate', { taskId: task.id, assigneeBotRef: f.bot('b2'), goal: 'Owner explicitly delegated' }).entity.creator, task.creator);
+});
+
+test('creator provenance: renderer cannot choose or rewrite a creator', { timeout: 15000 }, async t => {
+  const f = await fixture(t), task = f.command('createTask', 'creator-protected', { ownerBotRef: f.bot(), goal: 'Owner task' }).entity;
+  for (const key of ['creator', 'createdBy', 'actorRef']) {
+    assert.throws(() => f.command('createThread', 'spoof-' + key, { botRef: f.bot(), title: 'Spoof', [key]: { kind: 'human', id: 'another-user' } }), code('UW_INVALID_INPUT'));
+  }
+  assert.throws(() => f.command('updateTask', 'rewrite-creator', { id: task.id, expectedRevision: task.revision, patch: { creator: { ...task.creator, id: 'other' } } }), code('UW_INVALID_INPUT'));
+  const raw = Object.fromEntries(Object.entries(task).filter(([key]) => !['spaceId', 'schemaVersion', 'revision', 'createdAt', 'updatedAt', 'archivedAt', 'deletedAt'].includes(key)));
+  assert.throws(() => f.service.repository.putEntity({ spaceId: 'personal', operationId: 'rewrite-creator-storage', actorRef,
+    expectedRevision: task.revision, entity: { ...raw, creator: { ...task.creator, id: 'other' } } }), code('IMMUTABLE'));
+  assert.deepEqual(f.service.read('personal', 'WorkTask', task.id).creator, task.creator);
+});
+
+test('creator provenance: legacy dispatch evidence distinguishes human role, BOT creator and unknown without guessing execution ownership', { timeout: 15000 }, async t => {
+  const f = await fixture(t);
+  f.snapshot.legacyTasks.push(
+    { id: 'origin-human', botId: 'b1', status: 'queued', title: 'Human origin', dispatchSource: 'user' },
+    { id: 'origin-bot', botId: 'b1', status: 'queued', title: 'BOT origin', dispatchSource: 'bot', delegatorBotId: 'b2' },
+    { id: 'origin-unknown', botId: 'b1', status: 'queued', title: 'Unknown origin' },
+    { id: 'origin-conflict', botId: 'b1', status: 'queued', title: 'Conflicting origin', dispatchSource: 'user', delegatorBotId: 'b2' },
+    { id: 'origin-name-conflict', botId: 'b1', status: 'queued', title: 'Conflicting name', dispatchSource: 'user', delegatorBotName: 'Other' },
+    { id: 'origin-empty-conflict', botId: 'b1', status: 'queued', title: 'Conflicting empty id', dispatchSource: 'user', delegatorBotId: '' },
+    { id: 'origin-invalid-bot', botId: 'b1', status: 'queued', title: 'Invalid name', dispatchSource: 'bot', delegatorBotId: 'b2', delegatorBotName: 42 },
+    { id: 'origin-team', spaceId: 'team-a', sourceType: 'team-task', botId: 'b1', status: 'claimed', title: 'Human operator is not creator', operatorType: 'human' });
+  const before = structuredClone(f.snapshot.legacyTasks), state = f.state();
+  const task = id => state.tasks.find(item => item.sourceRef?.nativeId === id);
+  assert.equal(task('origin-human').creator.kind, 'human'); assert.equal(task('origin-human').creator.id, null);
+  assert.equal(task('origin-bot').creator.kind, 'bot'); assert.equal(task('origin-bot').creator.id, f.bot('b2').id);
+  assert.notEqual(task('origin-bot').creator.id, task('origin-bot').ownerBotRef.id);
+  assert.equal(task('origin-unknown').creator.kind, 'unknown'); assert.equal(task('origin-conflict').creator.kind, 'unknown');
+  for (const id of ['origin-name-conflict', 'origin-empty-conflict', 'origin-invalid-bot']) assert.equal(task(id).creator.kind, 'unknown');
+  assert.equal(state.threads.find(item => item.primaryTaskId === task('origin-bot').id).creator.id, f.bot('b2').id);
+  assert.ok(state.threads.filter(item => item.kind === 'daily').every(item => item.creator.kind === 'unknown'));
+  assert.equal(f.state('team-a').tasks.find(item => item.sourceRef?.nativeId === 'origin-team').creator.kind, 'unknown');
+  f.snapshot.bots = f.snapshot.bots.filter(item => item.id !== 'b2');
+  const revoked = f.state().tasks.find(item => item.id === task('origin-bot').id);
+  assert.equal(revoked.creator.kind, 'unknown'); assert.equal(revoked.creator.id, null); assert.equal(revoked.creator.name, '');
+  assert.deepEqual(f.snapshot.legacyTasks, before);
+});
+
+test('creator provenance: older native objects remain unknown and preserve old idempotency receipts', { timeout: 15000 }, async t => {
+  const f = await fixture(t);
+  // Model an actual pre-feature command receipt, not an inferred current owner.
+  const { sha } = require('../src/unified-provenance');
+  const operationId = 'old-create-task', id = 'task_' + sha([operationId]).slice(0, 40);
+  const entity = { type: 'WorkTask', id, goal: 'Old task', acceptanceCriteria: '', ownerBotRef: f.bot(), primaryProjectId: null, status: 'ready' };
+  f.service.write('personal', operationId, [{ kind: 'put', entity, expectedRevision: 0 }]);
+  assert.equal(f.state().tasks.find(item => item.id === id).creator.kind, 'unknown');
+  assert.equal(Object.hasOwn(f.command('createTask', operationId, { ownerBotRef: f.bot(), goal: 'Old task' }).entity, 'creator'), false);
+  await f.restart();
+  assert.equal(f.state().tasks.find(item => item.id === id).creator.kind, 'unknown');
+  const unvalidated = f.service.repository.putEntity({ spaceId: 'personal', operationId: 'old-source-projection', actorRef,
+    entity: { type: 'WorkTask', id: 'old-source-task', goal: 'Old unvalidated projection', status: 'ready', ownerBotRef: f.bot(),
+      sourceProvenance: { dispatchSource: 'user', delegatorBotId: null } } }).results[0].entity;
+  assert.equal((await f.detail(unvalidated)).entity.creator.kind, 'unknown');
+});
+
+test('creator provenance: recorded distinct humans retain identity through projection and restart without account inference', { timeout: 15000 }, async t => {
+  const f = await fixture(t);
+  // Trusted persisted-source fixture. This does not imply multi-user login UI.
+  for (const [id, name] of [['human-a', '甲'], ['human-b', '乙']]) {
+    f.service.repository.putEntity({ spaceId: 'personal', operationId: 'source-' + id, actorRef,
+      entity: { type: 'WorkTask', id: 'task-' + id, goal: 'Same title', ownerBotRef: f.bot(), status: 'ready',
+        creator: { kind: 'human', id, name, avatar: '', color: '', actorRef: { sourceType: 'fixture-user', storeId: 'trusted-source', nativeId: id }, evidence: { kind: 'fixture-recorded-creator' } } } });
+  }
+  await f.restart();
+  const creators = f.state().tasks.filter(item => item.goal === 'Same title').map(item => item.creator);
+  assert.deepEqual(new Set(creators.map(item => item.id)), new Set(['human-a', 'human-b']));
+  assert.deepEqual(new Set(creators.map(item => item.name)), new Set(['甲', '乙']));
+});
+
 test('service fixture: source projections and daily duplicate anchors remain stable across state/restart and scopes', { timeout: 15000 }, async t => {
   const f = await fixture(t);
   f.snapshot.legacyTasks.push({ id: 'native-task', botId: 'b1', status: 'done', title: 'Original task', parentTaskId: 'ledger-action', cwd: '/untrusted-cwd' });

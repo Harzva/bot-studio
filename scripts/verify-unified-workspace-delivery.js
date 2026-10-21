@@ -15,6 +15,7 @@ const REQUIRED = Object.freeze(['NAV01','NAV02','NAV03','NAV04','NAV05','NAV06',
 const HASH = /^[a-f0-9]{64}$/;
 const HISTORY_REQUIRED = Object.freeze(Array.from({ length: 8 }, (_, i) => 'CH' + String(i + 1).padStart(2, '0')));
 const COLLABORATION_REQUIRED = Object.freeze(['FC01', 'FC02', 'FC03', 'FC04']);
+const SIDEBAR_REQUIRED = Object.freeze(['SV01', 'SV02', 'SV03', 'SV04', 'SV05', 'SV06']);
 async function digest(file) {
   const hash = crypto.createHash('sha256');
   for await (const chunk of fs.createReadStream(file)) hash.update(chunk);
@@ -90,6 +91,24 @@ async function verify(report, { sourceRoot = path.resolve(__dirname, '..'), chec
     }
   }
   if (!collaborationChecks.find(row => row.id === 'FC04')?.evidence?.some(entry => entry.kind === 'packaged-electron')) add('FC04 requires file collaboration in the final package');
+  const sidebar = report.sidebarPreferences;
+  if (sidebar?.status !== 'pass' || sidebar?.sourceSha256 !== sourceSha || sidebar?.artifactSha256 !== artifactSha) add('Sidebar preferences must pass on the final source and package');
+  const sidebarChecks = Array.isArray(sidebar?.checks) ? sidebar.checks : [];
+  if (sidebarChecks.length !== SIDEBAR_REQUIRED.length || SIDEBAR_REQUIRED.some(id => sidebarChecks.filter(row => row?.id === id).length !== 1)) add('Sidebar preferences require exactly SV01–SV06');
+  for (const row of sidebarChecks) {
+    if (!row || typeof row !== 'object' || Array.isArray(row)) { add('Invalid sidebar acceptance row'); continue; }
+    if (row.status !== 'pass') add(row.id + ': sidebar status is ' + row.status);
+    const evidence = Array.isArray(row.evidence) ? row.evidence : [];
+    if (!evidence.length) add(row.id + ': no sidebar evidence');
+    for (const entry of evidence) {
+      if (entry?.sourceSha256 !== sourceSha) add(row.id + ': sidebar source mismatch');
+      if (!['unit','deterministic-fixture','source-electron','packaged-electron'].includes(entry?.kind)) add(row.id + ': unknown sidebar evidence class');
+      if (entry?.kind === 'packaged-electron' && entry.artifactSha256 !== artifactSha) add(row.id + ': sidebar package mismatch');
+      await verifyFile(entry, row.id, true);
+    }
+  }
+  const sidebarPackageEvidence = sidebarChecks.find(row => row?.id === 'SV06')?.evidence;
+  if (!Array.isArray(sidebarPackageEvidence) || !sidebarPackageEvidence.some(entry => entry?.kind === 'packaged-electron')) add('SV06 requires sidebar preferences and creator avatars in the final package');
   await verifyFile(report.artifact, 'installer');
   await verifyFile(report.artifact?.asar, 'ASAR');
   for (const key of ['userGuide', 'capabilityMatrix', 'performanceReport', 'recoveryReport', 'knownLimitations']) await verifyFile(report.documents?.[key], key);
@@ -115,4 +134,4 @@ if (require.main === module) {
     process.stdout.write(JSON.stringify(result, null, 2) + '\n'); process.exitCode = result.ok ? 0 : 1;
   }).catch(error => { process.stderr.write(error.message + '\n'); process.exitCode = 1; });
 }
-module.exports = { verify, REQUIRED, HISTORY_REQUIRED, COLLABORATION_REQUIRED, digest };
+module.exports = { verify, REQUIRED, HISTORY_REQUIRED, COLLABORATION_REQUIRED, SIDEBAR_REQUIRED, digest };

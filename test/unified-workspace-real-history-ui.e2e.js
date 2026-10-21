@@ -271,19 +271,26 @@ async function enterProjects() {
   await waitForPage(() => document.body.dataset.ouwView === 'projects', { code: 'PROJECTS_VIEW_UNAVAILABLE' });
 }
 async function listProjectCandidates() {
-  return page.evaluate(() => Array.from(document.querySelectorAll('.ouw-codex-source-group')).flatMap((group, groupIndex) =>
-    Array.from(group.querySelectorAll('.ouw-codex-project-open')).map((button, projectIndex) => {
+  return page.evaluate(() => Array.from(document.querySelectorAll('.ouw-codex-source-group')).flatMap((group, groupIndex) => {
+    const readCount = button => {
       const meta = button.querySelector('.ouw-codex-project-meta')?.textContent || '';
       const match = meta.match(/(?:Read-only history\s*·\s*|只读历史\s*[· ]*)(\d+)/i) || meta.match(/(\d+)\s*(?:threads?|会话)/i);
-      return { groupIndex, projectIndex, threadCount: match ? Number(match[1]) : 0 };
-    })));
+      return match ? Number(match[1]) : 0;
+    };
+    return [
+      ...Array.from(group.querySelectorAll('.ouw-codex-project-open')).map((button, projectIndex) =>
+        ({ groupIndex, projectIndex, kind: 'project', threadCount: readCount(button) })),
+      ...Array.from(group.querySelectorAll('.ouw-codex-unassigned')).map((button, projectIndex) =>
+        ({ groupIndex, projectIndex, kind: 'projectless', threadCount: readCount(button) }))
+    ];
+  }));
 }
 async function openProjectCandidate(candidateInfo) {
   const callsBefore = await historyCalls();
   const threadCallsBefore = callsBefore.filter(call => call.action === 'threads').length;
   const start = Date.now();
   await page.locator('.ouw-codex-source-group').nth(candidateInfo.groupIndex)
-    .locator('.ouw-codex-project-open').nth(candidateInfo.projectIndex).click();
+    .locator(candidateInfo.kind === 'projectless' ? '.ouw-codex-unassigned' : '.ouw-codex-project-open').nth(candidateInfo.projectIndex).click();
   await waitForHistoryCalls(calls => calls.filter(call => call.action === 'threads').length > threadCallsBefore, 'PROJECT_THREAD_LIST_TIMEOUT');
   await waitForPage(() => {
     const active = document.querySelector('.ouw-page:not([hidden])');
@@ -385,12 +392,14 @@ async function clearPrivateTitleSearch() {
 async function closeAndArchive() {
   if (!app) return;
   const closing = app;
+  let closeTimer, exitTimer;
   const closeResult = await Promise.race([
     closing.close().then(() => 'closed'),
-    new Promise(resolve => setTimeout(() => resolve('timeout'), 60000))
-  ]);
+    new Promise(resolve => { closeTimer = setTimeout(() => resolve('timeout'), 60000); })
+  ]).finally(() => clearTimeout(closeTimer));
   requireThat(closeResult === 'closed', 'APP_NORMAL_QUIT_TIMEOUT');
-  const exit = await Promise.race([processExit, new Promise(resolve => setTimeout(() => resolve(null), 10000))]);
+  const exit = await Promise.race([processExit, new Promise(resolve => { exitTimer = setTimeout(() => resolve(null), 10000); })])
+    .finally(() => clearTimeout(exitTimer));
   requireThat(exit && exit.code === 0 && exit.signal === null, 'APP_DID_NOT_EXIT_NORMALLY');
   report.lifecycle.appClosedNormally = true;
   report.lifecycle.exit = { code: exit.code, signal: exit.signal };
@@ -498,20 +507,20 @@ async function closeAndArchive() {
       sourceDiscoveryAndCatalogVisibleMs: report.timingsMs.sourceDiscoveryAndCatalogVisible
     });
 
-    stage = 'choose-paginated-project';
+    stage = 'choose-project-with-real-directory';
     const projectCandidates = await listProjectCandidates();
-    const paginatedCandidates = projectCandidates.filter(item => item.threadCount > 30).sort((a, b) => b.threadCount - a.threadCount);
-    requireThat(paginatedCandidates.length > 0, 'NO_PROJECT_WITH_SECOND_PAGE');
+    const directoryCandidates = projectCandidates.filter(item => item.kind === 'project' && item.threadCount > 0).sort((a, b) => b.threadCount - a.threadCount);
+    requireThat(directoryCandidates.length > 0, 'NO_PROJECT_WITH_SESSIONS');
     let selectedProject = null;
-    for (const candidateInfo of paginatedCandidates.slice(0, 12)) {
+    for (const candidateInfo of directoryCandidates.slice(0, 12)) {
       const opened = await openProjectCandidate(candidateInfo);
-      if (opened.metrics.rootCount > 0 && opened.metrics.rowCount > 0 && !opened.metrics.errorVisible && opened.metrics.hasLoadMore) {
+      if (opened.metrics.rootCount > 0 && opened.metrics.rowCount > 0 && !opened.metrics.errorVisible) {
         selectedProject = { ...candidateInfo, ...opened.metrics, elapsedMs: opened.elapsedMs };
         break;
       }
       await closeProjectPage();
     }
-    requireThat(selectedProject, 'NO_PAGINATED_PROJECT_WITH_VISIBLE_ROOT_AND_SESSIONS');
+    requireThat(selectedProject, 'NO_PROJECT_WITH_VISIBLE_ROOT_AND_SESSIONS');
     report.counts.selectedProjectInitialRows = selectedProject.rowCount;
     report.counts.selectedProjectVisibleRootRecords = selectedProject.rootCount;
     report.timingsMs.projectOpenAndFirstThreadPage = selectedProject.elapsedMs;
@@ -532,6 +541,24 @@ async function closeAndArchive() {
     record('actual-directory-visible-and-contained', { visibleRootCount: rootDigest.visibleCount, viewportChecks: projectLayouts });
 
     stage = 'pagination';
+    await closeProjectPage();
+    // Native membership is authoritative. A large real projectless list is a
+    // valid directory to paginate; never attach those sessions to a project.
+    const paginatedCandidates = projectCandidates.filter(item => item.threadCount > 30).sort((a, b) => b.threadCount - a.threadCount);
+    requireThat(paginatedCandidates.length > 0, 'NO_REAL_SESSION_DIRECTORY_WITH_SECOND_PAGE');
+    let selectedDirectory = null;
+    for (const candidateInfo of paginatedCandidates.slice(0, 12)) {
+      const opened = await openProjectCandidate(candidateInfo);
+      if (opened.metrics.rowCount > 0 && !opened.metrics.errorVisible && opened.metrics.hasLoadMore) {
+        selectedDirectory = { ...candidateInfo, ...opened.metrics, elapsedMs: opened.elapsedMs };
+        break;
+      }
+      await closeProjectPage();
+    }
+    requireThat(selectedDirectory, 'NO_REAL_DIRECTORY_WITH_VISIBLE_SECOND_PAGE');
+    report.counts.paginatedDirectoryKind = selectedDirectory.kind;
+    report.counts.paginatedDirectoryDeclaredThreads = selectedDirectory.threadCount;
+    report.timingsMs.paginatedDirectoryFirstPage = selectedDirectory.elapsedMs;
     const rowsBeforePage = await page.locator('.ouw-page:not([hidden]) .ouw-codex-thread-row').count();
     const threadCallsBeforePage = (await historyCalls()).filter(call => call.action === 'threads').length;
     const moreButton = page.getByRole('button', { name: /load more sessions|加载更多会话/i });
@@ -551,7 +578,7 @@ async function closeAndArchive() {
     report.timingsMs.nextSessionPageServiceRead = nextPageCall?.durationMs ?? null;
     report.counts.sessionRowsBeforeNextPage = rowsBeforePage;
     report.counts.sessionRowsAfterNextPage = rowsAfterPage;
-    record('session-pagination-visible-and-timed', { rowsBefore: rowsBeforePage, rowsAfter: rowsAfterPage, elapsedMs: report.timingsMs.nextSessionPageVisible });
+    record('session-pagination-visible-and-timed', { directoryKind: selectedDirectory.kind, rowsBefore: rowsBeforePage, rowsAfter: rowsAfterPage, elapsedMs: report.timingsMs.nextSessionPageVisible });
 
     stage = 'private-title-search';
     const threadCallsBeforeSearch = callsAfterPage.filter(call => call.action === 'threads').length;
@@ -565,8 +592,8 @@ async function closeAndArchive() {
     report.counts.titleSearchQueryCharacters = privateQuery.queryLength;
     report.counts.titleSearchMatches = await page.locator('.ouw-page:not([hidden]) .ouw-codex-thread-row').count();
     requireThat(report.counts.titleSearchMatches > 0, 'TITLE_SEARCH_RETURNED_NO_MATCH');
-    await clearPrivateTitleSearch();
     const threadCallsBeforeSearchClear = (await historyCalls()).filter(call => call.action === 'threads').length;
+    await clearPrivateTitleSearch();
     await waitForHistoryCalls(calls => calls.filter(call => call.action === 'threads').length > threadCallsBeforeSearchClear, 'TITLE_SEARCH_CLEAR_SERVICE_TIMEOUT');
     await waitForPage(() => {
       const active = document.querySelector('.ouw-page:not([hidden])');

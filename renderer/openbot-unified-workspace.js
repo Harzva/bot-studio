@@ -108,13 +108,16 @@
     var bridge = options.bridge || root.grokbot;
     var getScope = options.getScope;
     var getLegacyState = options.getLegacyState || function () { return {}; };
+    var getSidebarPreferences = options.getSidebarPreferences || function () { return {}; };
     var openBot = options.openBot || function () {};
     var onViewChange = options.onViewChange || function () {};
     var showLegacyContent = options.showLegacyContent || function () {};
     var sidebarMount = options.sidebarMount;
     var contentMount = options.contentMount;
-    var navigationMount, listMount, contentRoot, pageHeader, pageHost, composerHost;
+    var navigationMount, switcherMount, listMount, contentRoot, pageHeader, pageHost, composerHost;
+    var switcherMarkupKey = '';
     var view = 'bots';
+    var viewInteractionRevision = 0;
     var lastNotifiedView = '';
     var scope = null;
     var snapshot = null;
@@ -206,6 +209,28 @@
       return snapshot && snapshot.preferences && typeof snapshot.preferences === 'object' ? snapshot.preferences : {};
     }
 
+    function sidebarViews() {
+      var settings = {};
+      try { settings = getSidebarPreferences() || {}; } catch (error) {}
+      var selected = new Set(Array.isArray(settings.sidebarViews) ? settings.sidebarViews.filter(function (name) { return VIEWS.indexOf(name) >= 0; }) : VIEWS);
+      return VIEWS.filter(function (name) { return selected.has(name); }).length
+        ? VIEWS.filter(function (name) { return selected.has(name); })
+        : VIEWS.slice();
+    }
+
+    function sidebarSwitchStyle() {
+      var settings = {};
+      try { settings = getSidebarPreferences() || {}; } catch (error) {}
+      return settings.sidebarSwitchStyle === 'dropdown' ? 'dropdown' : 'tabs';
+    }
+
+    function ensureVisibleView() {
+      var visible = sidebarViews();
+      if (visible.indexOf(view) >= 0) return false;
+      view = visible[0];
+      return true;
+    }
+
     function mergePreferences(patch) {
       var current = prefs();
       var next = Object.assign({}, current, patch || {});
@@ -284,37 +309,12 @@
       navigationMount = el('div', 'ouw-sidebar');
       navigationMount.setAttribute('aria-label', tr('统一工作空间导航', 'Unified workspace navigation'));
       navigationMount.setAttribute('data-ouw-owned', 'true');
-      var switcher = el('div', 'ouw-switcher');
-      switcher.setAttribute('role', 'tablist');
-      switcher.setAttribute('aria-label', tr('工作空间视角', 'Workspace views'));
-      VIEWS.forEach(function (name) {
-        var labels = viewLabels[name];
-        var item = button(tr(labels[0], labels[1]), 'ouw-switcher-tab', function () { setView(name); });
-        item.dataset.ouwView = name;
-        item.id = 'ouw-view-' + name;
-        item.setAttribute('role', 'tab');
-        item.setAttribute('aria-selected', 'false');
-        item.setAttribute('aria-controls', 'ouw-list-panel');
-        item.addEventListener('pointerdown', captureLegacyComposerSelection, true);
-        item.addEventListener('keydown', function (event) {
-          var index = VIEWS.indexOf(name), nextIndex = index;
-          if (event.key === 'ArrowRight' || event.key === 'ArrowDown') nextIndex = (index + 1) % VIEWS.length;
-          else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') nextIndex = (index + VIEWS.length - 1) % VIEWS.length;
-          else if (event.key === 'Home') nextIndex = 0;
-          else if (event.key === 'End') nextIndex = VIEWS.length - 1;
-          else return;
-          event.preventDefault();
-          var next = VIEWS[nextIndex];
-          setView(next);
-          var nextTab = switcher.querySelector('[data-ouw-view="' + next + '"]');
-          if (nextTab) nextTab.focus();
-        });
-        switcher.appendChild(item);
-      });
+      switcherMount = el('div', 'ouw-switcher');
+      switcherMount.setAttribute('aria-label', tr('工作空间视角', 'Workspace views'));
       document.addEventListener('focusout', function (event) {
         if (event.target && event.target.id === 'chat-input') captureLegacyComposerSelection();
       }, true);
-      navigationMount.appendChild(switcher);
+      navigationMount.appendChild(switcherMount);
       var back = button(tr('返回工作视图', 'Return to workspace view'), 'ouw-return-legacy', returnFromLegacy);
       back.hidden = true;
       navigationMount.appendChild(back);
@@ -360,14 +360,100 @@
 
     function setSwitcherState() {
       if (!navigationMount) return;
-      navigationMount.querySelectorAll('[data-ouw-view]').forEach(function (item) {
-        var selected = item.dataset.ouwView === view;
-        item.setAttribute('aria-selected', selected ? 'true' : 'false');
-        item.tabIndex = selected ? 0 : -1;
-        if (selected && listMount) listMount.setAttribute('aria-labelledby', item.id);
-      });
+      var visible = sidebarViews();
+      var style = sidebarSwitchStyle();
+      var key = style + ':' + visible.join(',');
+      if (switcherMount && switcherMarkupKey !== key) {
+        var activeControl = document.activeElement && switcherMount.contains(document.activeElement) ? document.activeElement : null;
+        var activeView = activeControl && (activeControl.dataset.ouwView || activeControl.value) || '';
+        switcherMount.replaceChildren();
+        switcherMount.dataset.style = style;
+        switcherMount.style.setProperty('--ouw-view-count', String(visible.length));
+        if (style === 'dropdown') {
+          switcherMount.setAttribute('role', 'group');
+          switcherMount.removeAttribute('aria-orientation');
+          var select = el('select', 'ouw-switcher-select');
+          select.setAttribute('aria-label', tr('工作空间视角', 'Workspace views'));
+          select.setAttribute('aria-controls', 'ouw-list-panel');
+          visible.forEach(function (name) {
+            var labels = viewLabels[name];
+            var option = el('option', '', tr(labels[0], labels[1]));
+            option.value = name;
+            select.appendChild(option);
+          });
+          select.value = visible.indexOf(view) >= 0 ? view : visible[0];
+          select.addEventListener('change', function () { setView(select.value); });
+          select.addEventListener('pointerdown', captureLegacyComposerSelection, true);
+          switcherMount.appendChild(select);
+          if (listMount) {
+            listMount.setAttribute('role', 'region');
+            listMount.removeAttribute('aria-labelledby');
+            listMount.setAttribute('aria-label', tr('工作空间视角列表', 'Workspace view list'));
+          }
+        } else {
+          switcherMount.setAttribute('role', 'tablist');
+          switcherMount.setAttribute('aria-orientation', 'horizontal');
+          if (listMount) {
+            listMount.setAttribute('role', 'tabpanel');
+            listMount.removeAttribute('aria-label');
+          }
+          visible.forEach(function (name) {
+            var labels = viewLabels[name];
+            var item = button(tr(labels[0], labels[1]), 'ouw-switcher-tab', function () { setView(name); });
+            item.dataset.ouwView = name;
+            item.id = 'ouw-view-' + name;
+            item.setAttribute('role', 'tab');
+            item.setAttribute('aria-selected', 'false');
+            item.setAttribute('aria-controls', 'ouw-list-panel');
+            item.addEventListener('pointerdown', captureLegacyComposerSelection, true);
+            item.addEventListener('keydown', function (event) {
+              var index = visible.indexOf(name), nextIndex = index;
+              if (event.key === 'ArrowRight' || event.key === 'ArrowDown') nextIndex = (index + 1) % visible.length;
+              else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') nextIndex = (index + visible.length - 1) % visible.length;
+              else if (event.key === 'Home') nextIndex = 0;
+              else if (event.key === 'End') nextIndex = visible.length - 1;
+              else return;
+              event.preventDefault();
+              var next = visible[nextIndex];
+              setView(next);
+              var nextTab = switcherMount.querySelector('[data-ouw-view="' + next + '"]');
+              if (nextTab) nextTab.focus();
+            });
+            switcherMount.appendChild(item);
+          });
+        }
+        switcherMarkupKey = key;
+        if (activeControl && activeView && visible.indexOf(activeView) >= 0) {
+          var replacement = style === 'dropdown' ? switcherMount.querySelector('.ouw-switcher-select') : switcherMount.querySelector('[data-ouw-view="' + activeView + '"]');
+          if (replacement) replacement.focus({ preventScroll:true });
+        }
+      }
+      if (style === 'dropdown') {
+        var select = switcherMount && switcherMount.querySelector('.ouw-switcher-select');
+        if (select && visible.indexOf(view) >= 0) select.value = view;
+      } else if (switcherMount) {
+        switcherMount.querySelectorAll('[data-ouw-view]').forEach(function (item) {
+          var selected = item.dataset.ouwView === view;
+          item.setAttribute('aria-selected', selected ? 'true' : 'false');
+          item.tabIndex = selected ? 0 : -1;
+          if (selected && listMount) listMount.setAttribute('aria-labelledby', item.id);
+        });
+      }
       var returnButton = navigationMount.querySelector('.ouw-return-legacy');
       if (returnButton) returnButton.hidden = !legacyHop;
+    }
+
+    function syncSidebarPreferences() {
+      if (!navigationMount || !sameScope(scope, getCurrentScope())) return false;
+      var changed = ensureVisibleView();
+      setSwitcherState();
+      if (changed) {
+        navStatus = '';
+        renderSidebar();
+        restoreLegacyComposerSelectionSoon();
+        savePreferences({ navigationView: view }, { render: false });
+      }
+      return changed;
     }
 
     function rootById(id) {
@@ -386,6 +472,7 @@
 
     function renderSidebar() {
       if (!listMount) return;
+      var viewChanged = ensureVisibleView();
       var activeElement = document.activeElement;
       var restoreSearchFocus = !!(activeElement && activeElement.classList && activeElement.classList.contains('ouw-search-input') && listMount.contains(activeElement));
       var searchSelection = restoreSearchFocus ? [activeElement.selectionStart, activeElement.selectionEnd] : null;
@@ -394,6 +481,7 @@
         lastNotifiedView = view;
         try { onViewChange(view); } catch (error) {}
       }
+      if (viewChanged && snapshot) savePreferences({ navigationView: view }, { render: false });
       listMount.replaceChildren();
       var statusNode = el('div', 'ouw-list-status');
       if (!snapshot) {
@@ -1057,6 +1145,58 @@
       return item;
     }
 
+    function creatorInitials(name) {
+      var text = String(name || '').trim();
+      if (!text) return '?';
+      var parts = text.split(/\s+/).filter(Boolean);
+      if (parts.length > 1) return (Array.from(parts[0])[0] + Array.from(parts[parts.length - 1])[0]).toUpperCase();
+      return Array.from(text)[0].toUpperCase();
+    }
+
+    function creatorAvatar(creator) {
+      creator = creator && typeof creator === 'object' ? creator : {};
+      var kind = ['human', 'bot'].indexOf(creator.kind) >= 0 ? creator.kind : 'unknown';
+      var evidence = creator.evidence && typeof creator.evidence.kind === 'string' ? creator.evidence.kind : 'not-recorded';
+      var name = String(creator.name || (kind === 'human' ? 'Human' : kind === 'bot' ? tr('BOT', 'BOT') : ''));
+      var label;
+      if (kind === 'unknown') label = tr('创建者未知', 'Creator unknown');
+      else if (kind === 'human') label = tr('创建者：', 'Creator: ') + name + (creator.id ? '' : tr('（具体身份未记录）', ' (specific identity not recorded)'));
+      else label = tr('创建者 BOT：', 'Created by BOT: ') + name;
+
+      var avatar = el('span', 'ouw-creator-avatar');
+      avatar.dataset.creatorKind = kind;
+      avatar.dataset.creatorEvidenceKind = evidence;
+      avatar.setAttribute('role', 'img');
+      avatar.setAttribute('aria-label', label);
+      avatar.title = label;
+      var avatarKey = String(creator.avatar || '');
+      var avatarRegistry = root.OpenBotAvatars;
+      var allowedAvatar = avatarRegistry && (avatarRegistry.ids || []).indexOf(avatarKey) >= 0 ||
+        avatarRegistry && (avatarRegistry.legacyIds || []).indexOf(avatarKey) >= 0;
+      if (kind !== 'unknown' && avatarKey && allowedAvatar && avatarRegistry && typeof avatarRegistry.markup === 'function') {
+        var markup = avatarRegistry.markup(avatarKey, creator.color, { size: 'mini' });
+        if (typeof markup === 'string') avatar.innerHTML = markup;
+      }
+      if (!avatar.firstChild) {
+        avatar.classList.add('ouw-creator-avatar-fallback');
+        avatar.textContent = kind === 'unknown' ? '?' : creatorInitials(name);
+        if (kind !== 'unknown' && typeof creator.color === 'string' && /^#[\da-f]{3}(?:[\da-f]{3}|[\da-f]{5})?$/i.test(creator.color.trim())) {
+          avatar.style.backgroundColor = creator.color.trim();
+        }
+      }
+      return avatar;
+    }
+
+    function entityCreatorRow(label, ref, creator, className) {
+      var row = button('', 'ouw-related-row ouw-related-entity-row' + (className ? ' ' + className : ''), function () { openEntity(ref); });
+      var avatar = creatorAvatar(creator);
+      row.appendChild(avatar);
+      row.appendChild(el('span', 'ouw-related-entity-label', label));
+      row.setAttribute('aria-label', label + ', ' + avatar.getAttribute('aria-label'));
+      row.title = label + ' · ' + avatar.title;
+      return row;
+    }
+
     function projectRunButton(run, compact) {
       var adapter = String(run && run.adapterId || tr('未知执行器', 'Unknown executor'));
       var runLabel = String(run && run.id || '');
@@ -1107,11 +1247,13 @@
       var status = formatStatus(task && task.status);
       var row = button('', 'ouw-row ouw-task-row', function () { openEntity({ type: 'WorkTask', id: task.id }); });
       row.style.setProperty('--ouw-depth', String(depth || 0));
-      row.appendChild(el('span', 'ouw-row-glyph', '•'));
+      var avatar = creatorAvatar(task && task.creator);
+      row.appendChild(avatar);
       var labels = el('span', 'ouw-row-labels');
       labels.appendChild(el('span', 'ouw-row-title', safeName(task)));
       if (status) labels.appendChild(el('span', 'ouw-row-subtitle', status));
       row.appendChild(labels);
+      row.setAttribute('aria-label', safeName(task) + (status ? ', ' + status : '') + ', ' + avatar.getAttribute('aria-label'));
       row.title = safeName(task);
       return row;
     }
@@ -1119,11 +1261,13 @@
     function threadRow(thread, depth) {
       var row = button('', 'ouw-row ouw-thread-row', function () { openEntity({ type: 'Thread', id: thread.id }); });
       row.style.setProperty('--ouw-depth', String(depth || 0));
-      row.appendChild(el('span', 'ouw-row-glyph', '↳'));
+      var avatar = creatorAvatar(thread && thread.creator);
+      row.appendChild(avatar);
       var labels = el('span', 'ouw-row-labels');
       labels.appendChild(el('span', 'ouw-row-title', safeName(thread)));
       labels.appendChild(el('span', 'ouw-row-subtitle', thread.kind || tr('会话', 'Thread')));
       row.appendChild(labels);
+      row.setAttribute('aria-label', safeName(thread) + ', ' + avatar.getAttribute('aria-label'));
       row.title = safeName(thread);
       return row;
     }
@@ -1653,9 +1797,10 @@
     }
 
     function setView(nextView) {
-      if (VIEWS.indexOf(nextView) < 0 || view === nextView) return;
+      if (sidebarViews().indexOf(nextView) < 0 || view === nextView) return;
       // This is intentionally a sidebar-only projection change.
       view = nextView;
+      viewInteractionRevision += 1;
       navStatus = '';
       renderSidebar();
       restoreLegacyComposerSelectionSoon();
@@ -2678,15 +2823,21 @@
       items.forEach(function (thread) {
         if (!thread || !thread.id) return;
         var row = button('', 'ouw-related-row ouw-codex-thread-row', function () { openCodexThread(page.codex.source, thread); });
+        var creator = creatorAvatar({ kind: 'unknown', evidence: { kind: 'source-not-recorded' } });
+        row.appendChild(creator);
+        var copy = el('span', 'ouw-codex-thread-copy');
         var title = el('span', 'ouw-codex-thread-title', String(thread.title || thread.nativeId || tr('未命名会话', 'Untitled session')));
-        row.appendChild(title);
+        copy.appendChild(title);
         var details = el('span', 'ouw-codex-thread-meta');
         var time = formatCodexTime(thread.updatedAt || thread.createdAt);
         if (time) details.appendChild(el('span', '', time));
         details.appendChild(el('span', '', codexMembershipLabel(thread.membership)));
         details.appendChild(el('span', '', codexModelEvidence(thread.model, thread.modelEvidence, thread.modelProvider)));
-        row.appendChild(details);
-        if (thread.archived) row.appendChild(el('span', 'ouw-status-pill', tr('已归档', 'Archived')));
+        copy.appendChild(details);
+        if (thread.archived) copy.appendChild(el('span', 'ouw-status-pill', tr('已归档', 'Archived')));
+        row.appendChild(copy);
+        row.setAttribute('aria-label', title.textContent + ', ' + creator.getAttribute('aria-label'));
+        row.title = title.textContent + ' · ' + creator.title;
         host.appendChild(row);
       });
     }
@@ -2800,8 +2951,8 @@
       linkedThreads = uniqueBy(linkedThreads, function (item) { return String(item.id); });
       var section = sectionBlock(tr('任务与会话', 'Tasks and threads'));
       if (!tasks.length && !linkedThreads.length) section.appendChild(el('div', 'ouw-subtle-empty', tr('此项目还没有任务或会话。', 'This project has no tasks or threads yet.')));
-      tasks.forEach(function (task) { section.appendChild(button(safeName(task) + (task.status ? ' · ' + formatStatus(task.status) : ''), 'ouw-related-row', function () { openEntity({ type: 'WorkTask', id: task.id }); })); });
-      linkedThreads.forEach(function (thread) { section.appendChild(button(safeName(thread), 'ouw-related-row ouw-related-thread', function () { openEntity({ type: 'Thread', id: thread.id }); })); });
+      tasks.forEach(function (task) { section.appendChild(entityCreatorRow(safeName(task) + (task.status ? ' · ' + formatStatus(task.status) : ''), { type: 'WorkTask', id: task.id }, task.creator)); });
+      linkedThreads.forEach(function (thread) { section.appendChild(entityCreatorRow(safeName(thread), { type: 'Thread', id: thread.id }, thread.creator, 'ouw-related-thread')); });
       section.appendChild(button(tr('新建任务', 'Create task'), 'ouw-inline-action', function () { openCreateTaskForm(String(project.id)); }));
       section.appendChild(button(tr('新建会话', 'Create thread'), 'ouw-inline-action', function () { openCreateThreadForm(String(project.id)); }));
       section.appendChild(button(tr('绑定目录', 'Bind folder'), 'ouw-inline-action', function () { bindRootForProject(String(project.id)); }));
@@ -3068,7 +3219,7 @@
       var writableThreads = threads.filter(function (thread) { return thread.messageSourceRef && thread.messageSourceRef.sourceType === 'unified-thread'; });
       var section = sectionBlock(tr('会话', 'Threads'));
       if (!threads.length) section.appendChild(el('div', 'ouw-subtle-empty', tr('尚无关联会话。开始任务时会创建并关联一个新会话。', 'No thread is linked yet. Starting this task will create and link a thread.')));
-      threads.forEach(function (thread) { section.appendChild(button(safeName(thread), 'ouw-related-row', function () { openEntity({ type: 'Thread', id: thread.id }); })); });
+      threads.forEach(function (thread) { section.appendChild(entityCreatorRow(safeName(thread), { type: 'Thread', id: thread.id }, thread.creator)); });
       page.body.appendChild(section);
       var actions = el('div', 'ouw-task-actions');
       actions.appendChild(button(tr('编辑任务', 'Edit task'), 'ouw-inline-action', function () { openEditTaskForm(task); }));
@@ -3122,23 +3273,24 @@
       if (!sourceId && !threadRefs.length) return;
       var section = sectionBlock(tr('会话交接', 'Thread handoff'));
       var knownThreads = (detail.threads || []).concat(snapshot && snapshot.threads || []);
+      function sourceFor(threadId) {
+        return knownThreads.find(function (item) { return String(item.id) === String(threadId); }) || null;
+      }
       function labelFor(threadId) {
-        var source = knownThreads.find(function (item) { return String(item.id) === String(threadId); });
+        var source = sourceFor(threadId);
         return source ? safeName(source) : tr('会话 ', 'Thread ') + String(threadId);
       }
       if (sourceId) {
-        var sourceButton = button(tr('继续自 · ', 'Continued from · ') + labelFor(sourceId), 'ouw-related-row ouw-handoff-source', function () {
-          openEntity({ type: 'Thread', id: sourceId });
-        });
+        var sourceThread = sourceFor(sourceId);
+        var sourceButton = entityCreatorRow(tr('继续自 · ', 'Continued from · ') + labelFor(sourceId), { type: 'Thread', id: sourceId }, sourceThread && sourceThread.creator, 'ouw-handoff-source');
         sourceButton.dataset.ouwHandoffSource = sourceId;
         section.appendChild(sourceButton);
       }
       threadRefs.forEach(function (ref) {
         var id = String(ref.id || '');
         if (!id) return;
-        section.appendChild(button(tr('传递上下文 · ', 'Passed context · ') + labelFor(id), 'ouw-related-row ouw-handoff-context', function () {
-          openEntity({ type: 'Thread', id: id });
-        }));
+        var sourceThread = sourceFor(id);
+        section.appendChild(entityCreatorRow(tr('传递上下文 · ', 'Passed context · ') + labelFor(id), { type: 'Thread', id: id }, sourceThread && sourceThread.creator, 'ouw-handoff-context'));
       });
       page.body.appendChild(section);
     }
@@ -4322,7 +4474,8 @@
       returnFromLegacy: returnFromLegacy,
       close: closeWorkspacePage,
       handleScopeChange: handleScopeChange,
-      getState: function () { return { view: view, scope: scope && Object.assign({}, scope), currentRef: currentPage() && Object.assign({}, currentPage().ref), backStack: backStack.slice() }; }
+      syncSidebarPreferences: syncSidebarPreferences,
+      getState: function () { return { view: view, viewInteractionRevision: viewInteractionRevision, scope: scope && Object.assign({}, scope), currentRef: currentPage() && Object.assign({}, currentPage().ref), backStack: backStack.slice() }; }
     };
     return controller;
   }

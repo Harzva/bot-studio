@@ -9,6 +9,7 @@ const { loadBotSettingsSource } = require('./bot-settings-source');
 const { readClassSettings, applyClassSettings } = require('./bot-settings-state');
 const { snapshotBotSettings } = require('./workspace-bot-instance');
 const { validBotId } = require('./persistence');
+const { normalizeSidebarPreferences } = require('./sidebar-preferences');
 const clone = value => structuredClone(value);
 function fail(code, message) { throw Object.assign(new Error(message), { code }); }
 function pick(input, fields) { return Object.fromEntries(fields.filter(key => Object.hasOwn(input, key)).map(key => [key, input[key]])); }
@@ -52,7 +53,8 @@ function createAgentSettingsHost({ home, getState, commitState, getOrganization 
       showProgress: state.showProgress !== false, showBotInteractions: state.showBotInteractions !== false,
       showToolDetails: state.showToolDetails === true, chatHistorySide: state.chatHistorySide === 'right' ? 'right' : 'left',
       companionMode: ['quiet', 'natural', 'lively'].includes(state.companionMode) ? state.companionMode : 'natural',
-      boardLayout: state.boardLayout === 'stack' ? 'stack' : 'grid'
+      boardLayout: state.boardLayout === 'stack' ? 'stack' : 'grid',
+      ...normalizeSidebarPreferences(state)
     } };
   }
   function validateConnections(patch) {

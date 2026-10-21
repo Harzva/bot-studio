@@ -11,7 +11,7 @@ const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { performance } = require('node:perf_hooks');
-const { execFileSync } = require('node:child_process');
+const { execFile } = require('node:child_process');
 const { _electron } = require('playwright-core');
 const { Store } = require('../src/store');
 const { fingerprint } = require('../src/build-fingerprint');
@@ -70,9 +70,9 @@ const report = {
   sourceFingerprint: { scope: 'desktop', start: null, end: null, stable: null },
   runs: [], errors: [], pageErrors: [], rendererConsoleErrors: [], rendererRequests: [], lifecycleEvents: [],
   blockedNetworkAttempts: [], pickerCalls: [], querySummary: null, queryCorrectness: null,
-  updateSummary: null, interactions: null, initialIndex: null, restart: null,
+  updateSummary: null, interactions: null, interactionsDuringInitialIndex: null, initialIndex: null, restart: null,
   cancellation: null, memory: null, corpusMutations: { operations: [], restored: true, mutationAttempted: false },
-  periodicRescan: null, archiveReceipts: [], screenshots: [], failureCaptures: [], startedAt: new Date().toISOString()
+  periodicRescan: null, archiveReceipts: [], indexStorage: [], screenshots: [], failureCaptures: [], startedAt: new Date().toISOString()
 };
 const querySamples = [];
 const updateSamples = [];
@@ -174,75 +174,239 @@ function makeAppEnv() {
   return env;
 }
 
-function ownedProcessTreeRss(pid) {
-  const stdout = execFileSync('/bin/ps', ['-axo', 'pid=,ppid=,rss='], { encoding: 'utf8', timeout: 3000 });
-  const rows = stdout.split('\n').map(line => line.trim().split(/\s+/).map(Number)).filter(row => row.length === 3 && row.every(Number.isFinite));
+// BEGIN PROCESS MEASUREMENT CONTRACT (extracted by the mocked source fixture).
+function parseOwnedProcessTree(stdout, pid, expectedStarted = null) {
+  const rows = new Map();
+  for (const line of stdout.split('\n').filter(line => line.trim())) {
+    const match = line.trim().match(/^(\d+)\s+(\d+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(.+)$/);
+    if (!match) throw Object.assign(new Error('Malformed ps row'), { code: 'PS_PARSE' });
+    const [, rawPid, rawParent, rawRss, rawCpu, rawTime, started] = match;
+    const [rowPid, parentPid, rssKb, cpuPercent] = [rawPid, rawParent, rawRss, rawCpu].map(Number);
+    const time = rawTime.match(/^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+(?:\.\d+)?)$/);
+    const cpuTimeMs = time ? ((Number(time[1] || 0) * 86400 + Number(time[2] || 0) * 3600 + Number(time[3]) * 60 + Number(time[4])) * 1000) : NaN;
+    if (!Number.isSafeInteger(rowPid) || rowPid <= 0 || !Number.isSafeInteger(parentPid) || parentPid < 0 ||
+        !Number.isSafeInteger(rssKb) || rssKb < 0 || !Number.isSafeInteger(rssKb * 1024) ||
+        !Number.isFinite(cpuPercent) || cpuPercent < 0 || !Number.isFinite(cpuTimeMs) || cpuTimeMs < 0 || rows.has(rowPid)) {
+      throw Object.assign(new Error('Non-finite or invalid ps measurement'), { code: 'PS_PARSE' });
+    }
+    rows.set(rowPid, { pid: rowPid, parentPid, rssBytes: rssKb * 1024, cpuPercent, cpuTimeMs, started });
+  }
+  const main = rows.get(pid);
+  if (!main) throw Object.assign(new Error('Owned Electron main PID is absent from ps'), { code: 'PROCESS_ABSENT' });
+  if (expectedStarted !== null && expectedStarted !== main.started) {
+    throw Object.assign(new Error('Owned Electron main PID start identity changed'), { code: 'PROCESS_IDENTITY_CHANGED' });
+  }
   const children = new Map();
-  for (const [childPid, parentPid, rssKb] of rows) {
-    if (!children.has(parentPid)) children.set(parentPid, []);
-    children.get(parentPid).push([childPid, rssKb]);
+  for (const row of rows.values()) {
+    if (!children.has(row.parentPid)) children.set(row.parentPid, []);
+    children.get(row.parentPid).push(row.pid);
   }
-  const queue = [pid], visited = new Set(), pids = [];
-  while (queue.length) {
-    const current = queue.shift();
+  const queue = [pid], visited = new Set(), processes = [];
+  for (let i = 0; i < queue.length; i++) {
+    const current = queue[i];
     if (visited.has(current)) continue;
-    visited.add(current); pids.push(current);
-    for (const [childPid] of children.get(current) || []) queue.push(childPid);
+    visited.add(current); processes.push(rows.get(current));
+    queue.push(...(children.get(current) || []));
   }
-  const rssKbByPid = new Map(rows.map(([childPid, _parentPid, rssKb]) => [childPid, rssKb]));
-  return { pids, mainRssBytes: (rssKbByPid.get(pid) || 0) * 1024, rssBytes: pids.reduce((sum, childPid) => sum + (rssKbByPid.get(childPid) || 0) * 1024, 0) };
+  const sum = key => processes.reduce((total, row) => total + row[key], 0);
+  const result = { pids: processes.map(row => row.pid), processes, mainStarted: main.started,
+    mainRssBytes: main.rssBytes, rssBytes: sum('rssBytes'),
+    mainCpuPercent: main.cpuPercent, processTreeCpuPercent: sum('cpuPercent'),
+    mainCpuTimeMs: main.cpuTimeMs, processTreeCpuTimeMs: sum('cpuTimeMs') };
+  if (![result.rssBytes, result.processTreeCpuPercent, result.processTreeCpuTimeMs].every(Number.isFinite)) {
+    throw Object.assign(new Error('Non-finite process-tree total'), { code: 'PS_PARSE' });
+  }
+  return result;
 }
 
-let memoryTimer = null;
-let memoryRun = null;
+function createProcessSampler({ pid, runName, rawSamplesPath, execute = execFile,
+  append = record => fs.promises.appendFile(rawSamplesPath, JSON.stringify(record) + '\n', { mode: 0o600 }),
+  now = () => performance.now(), wallNow = () => new Date().toISOString(),
+  every = setInterval, clear = clearInterval, intervalMs = 500, timeoutMs = 3000 }) {
+  assert(Number.isSafeInteger(pid) && pid > 0, 'sampler requires the verified owned main PID');
+  let timer = null, inFlight = null, stopPromise = null, stopped = false, started = false;
+  let baseline = null, last = null, lastAttempt = null, mainStarted = null, peakTree = null, peakMain = null;
+  let peakTreeCpu = null, peakMainCpu = null, samples = 0, attempts = 0, nextDueMs = null, maxGapMs = 0, lastSampleMs = null;
+  let windowStartedMs = null, firstSampleMs = null, stopRequestedMs = null, maxCollectionMs = 0;
+  const errors = [], missedIntervals = [];
+  let missedIntervalCount = 0, droppedMissedRecords = 0, errorCount = 0;
+  const addError = (error, phase, atMs) => {
+    const item = { phase, at: wallNow(), atPerformanceMs: atMs, message: error.message || String(error),
+      code: error.code || null, signal: error.signal || null, killed: error.killed === true,
+      timeout: error.code === 'ETIMEDOUT' || error.killed === true && error.signal === 'SIGKILL' };
+    errorCount++;
+    if (errors.length < 256) errors.push(item);
+    return item;
+  };
+  const collect = phase => {
+    assert(!inFlight, 'process sampling must never overlap');
+    const startedMs = now(), attempt = ++attempts;
+    inFlight = (async () => {
+      const record = { run: runName, pid, attempt, phase, at: wallNow(), startedAtPerformanceMs: startedMs };
+      try {
+        const stdout = await new Promise((resolve, reject) => {
+          execute('/bin/ps', ['-axo', 'pid=,ppid=,rss=,%cpu=,time=,lstart='], {
+            encoding: 'utf8', timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer: 8 * 1024 * 1024,
+            env: { ...process.env, LC_ALL: 'C', TZ: 'UTC' }
+          }, (error, output) => error ? reject(error) : resolve(output));
+        });
+        record.psCompletedAtPerformanceMs = now();
+        const value = parseOwnedProcessTree(stdout, pid, mainStarted);
+        mainStarted = value.mainStarted;
+        last = value; samples++;
+        if (phase === 'baseline') baseline = value; // Failed baseline stays unknown; never silently rebase.
+        peakTree = Math.max(peakTree ?? 0, value.rssBytes);
+        peakMain = Math.max(peakMain ?? 0, value.mainRssBytes);
+        peakTreeCpu = Math.max(peakTreeCpu ?? 0, value.processTreeCpuPercent);
+        peakMainCpu = Math.max(peakMainCpu ?? 0, value.mainCpuPercent);
+        const sampledAtMs = now();
+        if (firstSampleMs === null) firstSampleMs = sampledAtMs;
+        if (lastSampleMs !== null) maxGapMs = Math.max(maxGapMs, sampledAtMs - lastSampleMs);
+        lastSampleMs = sampledAtMs;
+        Object.assign(record, { status: 'sample', ...value,
+          processTreeRssDeltaFromBaselineBytes: baseline ? value.rssBytes - baseline.rssBytes : null,
+          mainProcessRssDeltaFromBaselineBytes: baseline ? value.mainRssBytes - baseline.mainRssBytes : null });
+      } catch (error) {
+        Object.assign(record, { status: 'error', error: addError(error, phase, now()) });
+      }
+      record.completedAtPerformanceMs = now();
+      record.collectionMs = record.completedAtPerformanceMs - startedMs;
+      maxCollectionMs = Math.max(maxCollectionMs, record.collectionMs);
+      record.missedIntervalCount = missedIntervalCount;
+      lastAttempt = record;
+      try { await append(record); } catch (error) { addError(error, 'raw-sample-write', now()); }
+    })().finally(() => { inFlight = null; });
+    return inFlight;
+  };
+  const tick = () => {
+    if (stopped) return;
+    const tickMs = now(), due = Math.max(1, Math.floor((tickMs - nextDueMs) / intervalMs) + 1);
+    nextDueMs += due * intervalMs;
+    const missed = due - (inFlight ? 0 : 1);
+    if (missed) {
+      missedIntervalCount += missed;
+      const item = { atPerformanceMs: tickMs, count: missed, reason: inFlight ? 'sample-in-flight' : 'driver-event-loop-delay' };
+      if (missedIntervals.length < 256) missedIntervals.push(item); else droppedMissedRecords++;
+    }
+    if (!inFlight) void collect('interval');
+  };
+  const summarize = () => {
+    const treeDelta = baseline && peakTree !== null ? Math.max(0, peakTree - baseline.rssBytes) : null;
+    const mainDelta = baseline && peakMain !== null ? Math.max(0, peakMain - baseline.mainRssBytes) : null;
+    const final = lastAttempt?.status === 'sample' ? last : null;
+    return { pid, run: runName, samples, attempts, intervalMs, timeoutMs, rawSamplesPath,
+      baselineStatus: baseline ? 'measured' : 'failed', mainStarted,
+      samplingWindow: { startedAtPerformanceMs: windowStartedMs, firstSuccessfulSampleAtPerformanceMs: firstSampleMs,
+        stopRequestedAtPerformanceMs: stopRequestedMs, endedAtPerformanceMs: lastAttempt?.completedAtPerformanceMs ?? null,
+        elapsedMs: windowStartedMs !== null && lastAttempt ? lastAttempt.completedAtPerformanceMs - windowStartedMs : null,
+        scope: 'After verified runtime/chat readiness through the final sample before normal close; startup before baseline and shutdown after final sample are excluded.' },
+      finalSampleStatus: lastAttempt?.status || 'unmeasured', lastSuccessfulSampleAtPerformanceMs: lastSampleMs,
+      baselineProcessTreeRssBytes: baseline?.rssBytes ?? null, peakProcessTreeRssBytes: peakTree, finalProcessTreeRssBytes: final?.rssBytes ?? null,
+      baselineMainProcessRssBytes: baseline?.mainRssBytes ?? null, peakMainProcessRssBytes: peakMain, finalMainProcessRssBytes: final?.mainRssBytes ?? null,
+      lastSuccessfulProcessTreeRssBytes: last?.rssBytes ?? null, lastSuccessfulMainProcessRssBytes: last?.mainRssBytes ?? null,
+      maximumObservedProcessTreeRssDeltaBytes: treeDelta, maximumObservedMainProcessRssDeltaBytes: mainDelta,
+      // Legacy gate/report keys retained verbatim; these are observed deltas, NOT worker RSS upper bounds.
+      extraProcessTreeRssUpperBoundBytes: treeDelta, extraMainProcessRssUpperBoundBytes: mainDelta,
+      peakMainProcessCpuPercent: peakMainCpu, peakProcessTreeCpuPercent: peakTreeCpu,
+      baselineMainProcessCpuTimeMs: baseline?.mainCpuTimeMs ?? null, finalMainProcessCpuTimeMs: final?.mainCpuTimeMs ?? null,
+      baselineProcessTreeCpuTimeMs: baseline?.processTreeCpuTimeMs ?? null, finalProcessTreeCpuTimeMs: final?.processTreeCpuTimeMs ?? null,
+      lastProcessIds: last?.pids || [], maximumObservedSampleGapMs: maxGapMs, maximumCollectionMs: maxCollectionMs,
+      missedIntervalCount, missedIntervals, droppedMissedRecords,
+      errors, errorCount, droppedErrorRecords: errorCount - errors.length, error: errors[0]?.message || null,
+      measurementNotes: 'ps %cpu is OS-reported, not calculated over the sampling interval. Sampling begins after runtime identity and chat readiness verification, before initial folder binding; startup before that point is not covered. Tree CPU time is a snapshot sum; exited children disappear. RSS sums may double-count shared pages. Worker threads share main-process RSS. Sampled peaks and baseline deltas cannot bound isolated worker RSS or unsampled peaks. Legacy UpperBound keys are compatibility aliases for observed nonnegative deltas.' };
+  };
+  return {
+    async start() {
+      assert(!started && !stopped, 'sampler can start only once'); started = true; windowStartedMs = now();
+      await collect('baseline');
+      if (!stopped) { nextDueMs = now() + intervalMs; timer = every(tick, intervalMs); }
+    },
+    stop() {
+      if (stopPromise) return stopPromise;
+      stopped = true; stopRequestedMs = now();
+      if (timer !== null) clear(timer);
+      timer = null;
+      stopPromise = (async () => {
+        if (inFlight) await inFlight;
+        await collect('final-before-close');
+        const result = summarize();
+        try { await append({ status: 'summary', run: runName, at: wallNow(), ...result }); }
+        catch (error) { addError(error, 'raw-summary-write', now()); }
+        return summarize();
+      })();
+      return stopPromise;
+    }
+  };
+}
+// END PROCESS MEASUREMENT CONTRACT.
+
+let memorySampler = null;
 let activeInstance = null;
 let ownedUpdatePath = null;
-function startMemorySampler(pid) {
-  memoryRun = { pid, baselineBytes: 0, peakBytes: 0, baselineMainBytes: 0, peakMainBytes: 0, samples: 0, error: null };
-  const sample = () => {
-    try {
-      const value = ownedProcessTreeRss(pid);
-      memoryRun.samples++;
-      memoryRun.peakBytes = Math.max(memoryRun.peakBytes, value.rssBytes);
-      memoryRun.lastBytes = value.rssBytes;
-      memoryRun.lastMainBytes = value.mainRssBytes;
-      memoryRun.peakMainBytes = Math.max(memoryRun.peakMainBytes, value.mainRssBytes);
-      memoryRun.lastPids = value.pids;
-    } catch (error) { memoryRun.error = error.message; }
-  };
-  sample(); memoryRun.baselineBytes = memoryRun.lastBytes || 0; memoryRun.peakBytes = memoryRun.baselineBytes;
-  memoryRun.baselineMainBytes = memoryRun.lastMainBytes || 0;
-  memoryTimer = setInterval(sample, 500);
+async function startMemorySampler(pid, runName) {
+  assert.equal(memorySampler, null, 'prior launch sampling must finish before starting a new launch');
+  const run = report.runs.find(item => item.pid === pid && item.name === runName);
+  assert(run, 'memory sampling requires a recorded owned launch');
+  const rawSamplesPath = path.join(evidence, `ui-process-samples-${report.runs.indexOf(run) + 1}-${runName}.jsonl`);
+  memorySampler = { run, sampler: createProcessSampler({ pid, runName, rawSamplesPath }), stopPromise: null };
+  await memorySampler.sampler.start();
 }
-function stopMemorySampler() {
-  if (memoryTimer) clearInterval(memoryTimer);
-  memoryTimer = null;
-  if (memoryRun) {
-    try {
-      const value = ownedProcessTreeRss(memoryRun.pid);
-      memoryRun.samples++; memoryRun.lastBytes = value.rssBytes; memoryRun.lastPids = value.pids;
-      memoryRun.peakBytes = Math.max(memoryRun.peakBytes, value.rssBytes);
-      memoryRun.peakMainBytes = Math.max(memoryRun.peakMainBytes, value.mainRssBytes);
-    } catch (error) { memoryRun.error = error.message; }
-    const result = {
-      pid: memoryRun.pid, samples: memoryRun.samples, baselineProcessTreeRssBytes: memoryRun.baselineBytes,
-      peakProcessTreeRssBytes: memoryRun.peakBytes, finalProcessTreeRssBytes: memoryRun.lastBytes || null,
-      extraProcessTreeRssUpperBoundBytes: Math.max(0, memoryRun.peakBytes - memoryRun.baselineBytes),
-      baselineMainProcessRssBytes: memoryRun.baselineMainBytes, peakMainProcessRssBytes: memoryRun.peakMainBytes,
-      extraMainProcessRssUpperBoundBytes: Math.max(0, memoryRun.peakMainBytes - memoryRun.baselineMainBytes),
-      lastProcessIds: memoryRun.lastPids || [], error: memoryRun.error
-    };
-    const run = report.runs.find(item => item.pid === memoryRun.pid);
-    if (run) run.memory = result;
+async function stopMemorySampler() {
+  const active = memorySampler;
+  if (!active) return;
+  if (!active.stopPromise) active.stopPromise = (async () => {
+    active.run.memory = await active.sampler.stop();
     const measured = report.runs.map(item => item.memory).filter(Boolean);
-    report.memory = measured.length ? {
+    const maximum = key => {
+      const values = measured.map(item => item[key]).filter(Number.isFinite);
+      return values.length ? Math.max(...values) : null;
+    };
+    report.memory = {
       runs: measured,
-      peakProcessTreeRssBytes: Math.max(...measured.map(item => item.peakProcessTreeRssBytes)),
-      maximumExtraProcessTreeRssUpperBoundBytes: Math.max(...measured.map(item => item.extraProcessTreeRssUpperBoundBytes)),
+      peakProcessTreeRssBytes: maximum('peakProcessTreeRssBytes'),
+      peakMainProcessRssBytes: maximum('peakMainProcessRssBytes'),
+      maximumObservedProcessTreeRssDeltaBytes: maximum('maximumObservedProcessTreeRssDeltaBytes'),
+      maximumObservedMainProcessRssDeltaBytes: maximum('maximumObservedMainProcessRssDeltaBytes'),
+      maximumExtraProcessTreeRssUpperBoundBytes: maximum('extraProcessTreeRssUpperBoundBytes'),
       error: measured.find(item => item.error)?.error || null
-    } : result;
+    };
+    if (memorySampler === active) memorySampler = null;
+  })();
+  await active.stopPromise;
+}
+
+// BEGIN INDEX STORAGE CONTRACT (stat only; no database opening or checkpoint).
+async function measureIndexStorage(directory) {
+  const files = [], errors = [];
+  const bases = ['file-identities.sqlite', 'file-content-index.sqlite'];
+  for (const base of bases) {
+    for (const suffix of ['', '-wal', '-shm']) {
+      const filename = path.join(directory, base + suffix);
+      try {
+        const stat = await fs.promises.lstat(filename);
+        if (!stat.isFile() || stat.isSymbolicLink()) throw new Error('Index storage path is not a regular file');
+        files.push({ path: filename, name: base + suffix, present: true, bytes: stat.size, modifiedAt: stat.mtime.toISOString() });
+      } catch (error) {
+        const missing = error.code === 'ENOENT';
+        files.push({ path: filename, name: base + suffix, present: missing ? false : null, bytes: missing ? 0 : null });
+        if (!missing || suffix === '') errors.push({ path: filename, code: error.code || null, message: error.message });
+      }
+    }
   }
-  memoryRun = null;
+  return { directory, capturedAt: new Date().toISOString(), files, errors,
+    totalBytes: errors.length ? null : files.reduce((sum, file) => sum + file.bytes, 0),
+    note: 'Sequential stat observations; live DB/WAL/SHM sizes can change between files. Absent sidecars are zero; absent databases or unreadable files invalidate the total.' };
+}
+// END INDEX STORAGE CONTRACT.
+async function recordIndexStorage(run, phase, archiveDirectory = null) {
+  let sourceHome = profile;
+  if (archiveDirectory) {
+    assert(within(recovery, archiveDirectory), 'index measurement archive must belong to the owned recovery directory');
+    sourceHome = path.join(archiveDirectory, 'data', 'profile');
+  }
+  const value = await measureIndexStorage(path.join(sourceHome, 'unified-workspace', 'file-index'));
+  report.indexStorage.push({ run, phase, ...value });
+  saveEvidence();
 }
 
 function buildQueryCases(dataset) {
@@ -456,7 +620,7 @@ async function launchApp(runName) {
   assert(runtimeInfo.runtime && runtimeInfo.runtime.build && typeof runtimeInfo.runtime.build.sourceSha256 === 'string',
     'the actual Electron runtime must report its source fingerprint');
   if (executable) assert.equal(fs.realpathSync(mainIdentity.executable), fs.realpathSync(executable), 'the selected app executable must actually run');
-  startMemorySampler(instance.pid);
+  await startMemorySampler(instance.pid, runName);
   await page.evaluate(() => {
     window.__openbotUiPerfPage = { searchInput: null, cancelClickAt: null, chatKey: null, wheelAt: null, scrollAt: null, scrollFrameAt: null, workspaceEvents: [], uiEventRing: [] };
     const eventRingLimit = 120;
@@ -618,73 +782,98 @@ async function captureServiceTrace(instance, phase = 'snapshot') {
 
 function assessPeriodicRescan(trace, rootId, baselineRevision) {
   const main = trace && trace.main || {};
+  const ns = value => typeof value === 'string' && /^\d+$/.test(value) ? BigInt(value) : null;
   const indexRuns = (main.indexRuns || []).filter(item => item.rootId === rootId);
   const baselineRun = indexRuns[0] || null;
-  const periodicRuns = indexRuns.slice(1).map((run, index) => ({ run, previous: indexRuns[index] })).filter(({ run, previous }) => {
-    if (run.changedPaths !== null || !run.startedAt || !previous || !previous.settledAt) return false;
-    const intervalMs = Number(run.rescanIntervalMs) || 30000;
+  const baselineNs = ns(baselineRun?.settledNs);
+  const baselineValid = baselineRun?.settled === 'resolved' && baselineNs !== null &&
+    Number.isFinite(baselineRevision) && baselineRun.coverage?.indexRevision === baselineRevision;
+  const periodicRuns = indexRuns.slice(1).map((run, index) => ({ run, previous: indexRuns[index], rootRunIndex: index + 1 })).filter(({ run, previous }) => {
+    if (run.changedPaths !== null || !run.startedAt || !previous?.settledAt) return false;
+    const intervalMs = Number(run.rescanIntervalMs) > 0 ? Number(run.rescanIntervalMs) : 30000;
     return Date.parse(run.startedAt) - Date.parse(previous.settledAt) >= intervalMs - 1000;
-  }).map(item => item.run);
+  });
   const events = (main.workspaceEvents || []).filter(item => item.rootId === rootId);
-  const baselineNs = baselineRun && baselineRun.settledNs ? BigInt(baselineRun.settledNs) : 0n;
-  const laterEvents = events.filter(item => !item.atNs || BigInt(item.atNs) >= baselineNs);
-  const completedPeriodicRuns = periodicRuns.filter(item => item.settled === 'resolved' && item.startedNs && item.settledNs);
-  const noChangeRun = completedPeriodicRuns.find(item => Number(item.coverage && item.coverage.indexRevision) === Number(baselineRevision));
-  const diagnosticRun = periodicRuns[0] || noChangeRun;
-  const runStartNs = diagnosticRun && diagnosticRun.startedNs ? BigInt(diagnosticRun.startedNs) : 0n;
-  const runEndNs = diagnosticRun && diagnosticRun.settledNs ? BigInt(diagnosticRun.settledNs) :
-    main.capturedNs ? BigInt(main.capturedNs) : 0n;
-  const scanEvents = diagnosticRun ? laterEvents.filter(item => item.atNs && BigInt(item.atNs) >= runStartNs && BigInt(item.atNs) <= runEndNs) : [];
-  const progressEvents = scanEvents.filter(item => item.type === 'progress');
-  const indexedEvents = scanEvents.filter(item => item.type === 'indexed');
-  const noChangeCompletion = indexedEvents.find(item => item.changed === false &&
-    Number(item.coverage && item.coverage.indexRevision) === Number(baselineRevision));
-  const searches = Object.values(main.searches || {}).filter(item => item.startedNs && item.settledNs);
-  const overlappingSearches = [];
-  for (const event of progressEvents) {
-    if (!event.atNs) continue;
-    const at = BigInt(event.atNs);
-    for (const search of searches) {
-      if (BigInt(search.startedNs) <= at && at <= BigInt(search.settledNs)) overlappingSearches.push(search.queryId);
-    }
-  }
-  const uniqueOverlappingSearches = [...new Set(overlappingSearches)];
-  const renderedEvent = (trace && trace.renderer && trace.renderer.workspaceEvents || []).find(item => {
-    const event = item.event || {};
-    const detail = event.fileEvent || event;
-    return String(detail.rootId || event.rootId || '') === String(rootId) && detail.type === 'progress' && item.searchInput;
+  const rendererEvents = trace?.renderer?.workspaceEvents || [];
+  const searches = Object.values(main.searches || {});
+  const assessments = periodicRuns.map(({ run, rootRunIndex }, periodicIndex) => {
+    const startNs = ns(run.startedNs), endNs = ns(run.settledNs);
+    const startAt = Date.parse(run.startedAt), endAt = Date.parse(run.settledAt);
+    const completed = run.settled === 'resolved' && startNs !== null && endNs !== null && endNs >= startNs &&
+      Number.isFinite(startAt) && Number.isFinite(endAt) && endAt >= startAt;
+    const inWindow = item => completed && ns(item.atNs) !== null && ns(item.atNs) >= startNs && ns(item.atNs) <= endNs;
+    const scanEvents = events.filter(inWindow);
+    const progressEvents = scanEvents.filter(item => item.type === 'progress');
+    const indexedEvents = scanEvents.filter(item => item.type === 'indexed');
+    const unchangedRunRevision = run.coverage?.indexRevision === baselineRevision;
+    const changedEvents = scanEvents.filter(item => item.changed === true ||
+      item.coverage && item.coverage.indexRevision !== baselineRevision);
+    const noChangeCompletion = indexedEvents.find(item => item.changed === false && item.coverage?.indexRevision === baselineRevision);
+    const inRendererWindow = item => {
+      const detail = item.event?.fileEvent || item.event || {};
+      const at = Date.parse(item.at);
+      return completed && detail.rootId === rootId && detail.type === 'progress' && detail.changed !== true && at >= startAt && at <= endAt;
+    };
+    const renderedProgress = rendererEvents.filter(inRendererWindow);
+    const renderedEvent = renderedProgress.find(item => typeof item.searchInput === 'string' && item.searchInput.trim());
+    const preservedSearchEvent = renderedProgress.find(item => {
+      const state = item.searchDom, search = state && main.searches?.[state.queryId], response = search?.response;
+      const startedNs = ns(search?.startedNs), settledNs = ns(search?.settledNs);
+      // Renderer events have millisecond wall-clock timestamps. Anchor them to
+      // this run's monotonic start; allow only the timestamp's 1ms resolution.
+      const observedNs = startNs + BigInt(Math.round((Date.parse(item.at) - startAt) * 1e6));
+      const clockResolutionNs = 1000000n;
+      return search && response && typeof item.searchInput === 'string' && item.searchInput.trim() &&
+        search.queryId === state.queryId && response.queryId === state.queryId && search.query === item.searchInput &&
+        Number.isFinite(response.scopeRevision) && String(state.scopeRevision) === String(response.scopeRevision) &&
+        search.settled === 'resolved' && startedNs !== null && settledNs !== null && settledNs >= startedNs &&
+        startedNs <= observedNs + clockResolutionNs &&
+        Array.isArray(response.coverage) && response.coverage.some(coverage => coverage.rootId === rootId &&
+          coverage.status === 'ready' && coverage.indexRevision === baselineRevision) &&
+        (state.searching === true || state.complete === true && response.complete === true && settledNs <= observedNs + clockResolutionNs) &&
+        !/file index changed|文件索引发生变化/i.test(state.statusText || '');
+    });
+    const overlappingSearches = searches.filter(search => ns(search.startedNs) !== null && ns(search.settledNs) !== null &&
+      search.response?.coverage?.some(coverage => coverage.rootId === rootId) &&
+      progressEvents.some(event => ns(search.startedNs) <= ns(event.atNs) && ns(event.atNs) <= ns(search.settledNs))).map(search => search.queryId);
+    const reasons = [];
+    if (!baselineValid || !completed || startNs < baselineNs) reasons.push('incomplete-or-invalid-run');
+    if (!unchangedRunRevision || changedEvents.length) reasons.push('index-changed-or-wrong-revision');
+    if (!progressEvents.length) reasons.push('no-progress-in-this-run');
+    if (!noChangeCompletion) reasons.push('no-unchanged-completion-in-this-run');
+    if (!preservedSearchEvent) reasons.push('no-known-query-preserved-in-this-run');
+    return { periodicIndex, rootRunIndex, startedAt: run.startedAt, settledAt: run.settledAt || null, completed,
+      diagnosticScanIndexRevision: run.coverage?.indexRevision ?? null,
+      progressEvents: progressEvents.length, indexedEvents: indexedEvents.length, changedEvents: changedEvents.length,
+      unchangedRevisionCompletion: Boolean(noChangeCompletion),
+      completedIndexRevision: noChangeCompletion?.coverage?.indexRevision ?? null,
+      changedFlagOnCompletion: noChangeCompletion ? noChangeCompletion.changed : null,
+      searchesOverlappingProgress: [...new Set(overlappingSearches)],
+      rendererProgressEvents: renderedProgress.length,
+      rendererObservedProgressDuringQuery: Boolean(renderedEvent), rendererEventSnapshot: renderedEvent || null,
+      rendererPreservedSearchDuringProgress: Boolean(preservedSearchEvent), rendererPreservedSearchSnapshot: preservedSearchEvent || null,
+      noChangeCompletionSnapshot: noChangeCompletion || null, reasons, accepted: reasons.length === 0 };
   });
-  const scanStartAt = diagnosticRun && Date.parse(diagnosticRun.startedAt);
-  const scanEndAt = diagnosticRun && Date.parse(diagnosticRun.settledAt || main.capturedAt);
-  const preservedSearchEvent = (trace && trace.renderer && trace.renderer.workspaceEvents || []).find(item => {
-    const event = item.event || {};
-    const detail = event.fileEvent || event;
-    const state = item.searchDom;
-    const search = state && main.searches && main.searches[state.queryId];
-    const eventAt = Date.parse(item.at);
-    return String(detail.rootId || event.rootId || '') === String(rootId) && detail.type === 'progress' &&
-      eventAt >= scanStartAt && eventAt <= scanEndAt &&
-      search && item.searchInput && search.query === item.searchInput &&
-      (state.searching || state.complete) &&
-      !/file index changed|文件索引发生变化/i.test(state.statusText || '');
-  });
+  const selected = assessments.find(item => item.accepted) || null;
+  const diagnostic = selected || assessments[0] || {};
   report.periodicRescan = {
-    baselineIndexRevision: baselineRevision,
-    periodicFullScanStarts: periodicRuns.length,
-    periodicFullScanCompleted: completedPeriodicRuns.length,
-    diagnosticScanIndexRevision: diagnosticRun && diagnosticRun.coverage ? diagnosticRun.coverage.indexRevision : null,
-    progressEvents: progressEvents.length,
-    indexedEvents: indexedEvents.length,
-    unchangedRevisionCompletion: Boolean(noChangeCompletion),
-    completedIndexRevision: noChangeCompletion && noChangeCompletion.coverage ? noChangeCompletion.coverage.indexRevision : null,
-    changedFlagOnCompletion: noChangeCompletion ? noChangeCompletion.changed : null,
-    searchesOverlappingProgress: uniqueOverlappingSearches,
-    rendererObservedProgressDuringQuery: Boolean(renderedEvent),
-    rendererEventSnapshot: renderedEvent || null,
-    rendererPreservedSearchDuringProgress: Boolean(preservedSearchEvent),
-    rendererPreservedSearchSnapshot: preservedSearchEvent || null,
-    accepted: periodicRuns.length > 0 && progressEvents.length > 0 && Boolean(noChangeCompletion) &&
-      Boolean(preservedSearchEvent)
+    baselineIndexRevision: baselineRevision, periodicFullScanStarts: periodicRuns.length,
+    periodicFullScanCompleted: assessments.filter(item => item.completed).length,
+    diagnosticScanIndexRevision: diagnostic.diagnosticScanIndexRevision ?? null,
+    progressEvents: diagnostic.progressEvents || 0, indexedEvents: diagnostic.indexedEvents || 0,
+    unchangedRevisionCompletion: diagnostic.unchangedRevisionCompletion === true,
+    completedIndexRevision: diagnostic.completedIndexRevision ?? null,
+    changedFlagOnCompletion: diagnostic.changedFlagOnCompletion ?? null,
+    searchesOverlappingProgress: diagnostic.searchesOverlappingProgress || [],
+    rendererObservedProgressDuringQuery: diagnostic.rendererObservedProgressDuringQuery === true,
+    rendererEventSnapshot: diagnostic.rendererEventSnapshot || null,
+    rendererPreservedSearchDuringProgress: diagnostic.rendererPreservedSearchDuringProgress === true,
+    rendererPreservedSearchSnapshot: diagnostic.rendererPreservedSearchSnapshot || null,
+    selectedPeriodicRunIndex: selected?.periodicIndex ?? null,
+    selectedRootRunIndex: selected?.rootRunIndex ?? null,
+    runAssessments: assessments,
+    selectionRule: 'First independently complete eligible periodic scan with its own progress, unchanged completion and matching real-query DOM evidence. No evidence is combined across scan windows. Indices are zero-based.',
+    accepted: Boolean(selected)
   };
   return report.periodicRescan;
 }
@@ -694,7 +883,8 @@ async function closeApp(instance, runName) {
   if (instance.archiveDone) return instance.archiveResult;
   if (instance.app && !instance.closeStarted && !instance.exitRecord) {
     instance.closeStarted = true;
-    stopMemorySampler();
+    await stopMemorySampler();
+    await recordIndexStorage(runName, 'normal-shutdown-before-close');
     let timer;
     const closeResult = await Promise.race([
       instance.app.close().then(() => 'closed', error => ({ error: error.message })),
@@ -710,6 +900,8 @@ async function closeApp(instance, runName) {
   if (run) run.exit = exitRecord;
   if (exit) instance.app = null;
   if (!exit) throw new Error('Electron did not exit after normal close; preserve the owned profile and process for diagnosis');
+  await stopMemorySampler();
+  await recordIndexStorage(runName, 'normal-shutdown-after-exit');
   const archive = await waitForProfileArchive({ home: profile, archiveRoot: recovery, timeoutMs: 120000 });
   const pendingPath = path.join(recovery, 'shutdown-pending.json');
   const pending = fs.existsSync(pendingPath) ? JSON.parse(fs.readFileSync(pendingPath, 'utf8')) : null;
@@ -720,6 +912,7 @@ async function closeApp(instance, runName) {
     assert(marker && marker.lastPostUpgradeArchive === pending.archiveDirectory, 'profile marker must point at the completed post-upgrade archive');
     const manifest = JSON.parse(fs.readFileSync(path.join(pending.archiveDirectory, 'manifest.json'), 'utf8'));
     assert(Array.isArray(manifest.files) && manifest.files.length > 0, 'completed profile archive must have a non-empty manifest');
+    await recordIndexStorage(runName, 'archived-state', pending.archiveDirectory);
     const receiptCopy = path.join(evidence, `shutdown-${runName}.json`);
     writeJson(receiptCopy, pending);
     report.archiveReceipts.push({ run: runName, status: archive.status, archiveDirectory: pending.archiveDirectory, manifestFileCount: manifest.files.length, receiptCopy });
@@ -1203,7 +1396,8 @@ async function measureCancellation(instance, page) {
   saveEvidence();
 }
 
-async function measureInteractions(page) {
+async function measureInteractions(page, { phase = 'steady' } = {}) {
+  const measurementStartedAtPerformanceMs = performance.now();
   const chatInput = page.locator('#chat-input');
   await page.locator('.ouw-switcher-tab[data-ouw-view="bots"]').click();
   await page.waitForFunction(() => document.body.dataset.ouwView === 'bots', null, { polling: 'raf', timeout: 10000 });
@@ -1218,11 +1412,14 @@ async function measureInteractions(page) {
     assert.equal(rendered.event.valueAtFrame, 'x', 'the measured renderer frame must contain the typed character');
     inputSamples.push({ sample: i + 1, key: rendered.event.key, latencyMs: rendered.event.frameAt - rendered.event.at,
       driverObservationLatencyMs: rendered.driverObservedAt - rendered.event.at });
-    interactionSamples.push({ type: 'chat-input', ...inputSamples.at(-1) });
+    interactionSamples.push({ phase, type: 'chat-input', ...inputSamples.at(-1) });
   }
+  await chatInput.fill(''); // Only typing is measured; this fixture never submits a chat.
   const fileTab = page.locator('.ouw-switcher-tab[data-ouw-view="files"]');
   await fileTab.click();
   await page.waitForFunction(() => document.body.dataset.ouwView === 'files', null, { polling: 'raf', timeout: 10000 });
+  await page.locator('.ouw-root-select').filter({ hasText: path.basename(corpus) }).first().click();
+  await page.locator('.ouw-root-select.is-selected').filter({ hasText: path.basename(corpus) }).first().waitFor({ state: 'visible', timeout: 5000 });
   const rootRow = page.locator('.ouw-root-row').filter({ hasText: path.basename(corpus) }).first();
   const rootDisclosure = rootRow.locator('.ouw-disclosure').first();
   if (await rootDisclosure.count()) {
@@ -1254,12 +1451,43 @@ async function measureInteractions(page) {
       frameAt: window.__openbotUiPerfPage.scrollFrameAt, driverObservedAt: performance.now() }));
     scrollSamples.push({ sample: i + 1, latencyMs: rendered.frameAt - rendered.wheelAt, scrollEventMs: rendered.scrollAt - rendered.wheelAt,
       driverObservationLatencyMs: rendered.driverObservedAt - rendered.wheelAt });
-    interactionSamples.push({ type: 'scroll', ...scrollSamples.at(-1) });
+    interactionSamples.push({ phase, type: 'scroll', ...scrollSamples.at(-1) });
   }
-  const summary = { chatInput: stats(inputSamples.map(sample => sample.latencyMs)), scroll: stats(scrollSamples.map(sample => sample.latencyMs)), scrollMetrics, inputSamples, scrollSamples };
-  report.interactions = summary;
+  const summary = { phase, measurementStartedAtPerformanceMs, measurementFinishedAtPerformanceMs: performance.now(),
+    chatInput: stats(inputSamples.map(sample => sample.latencyMs)), scroll: stats(scrollSamples.map(sample => sample.latencyMs)), scrollMetrics, inputSamples, scrollSamples };
+  if (phase === 'initial-indexing') report.interactionsDuringInitialIndex = summary;
+  else report.interactions = summary;
   saveEvidence();
   return summary;
+}
+
+async function measureInitialIndexInteractions(page, rootId) {
+  const deadline = performance.now() + 900000;
+  let coverageBefore = null, coverageBeforeObservedAtPerformanceMs = null;
+  while (performance.now() < deadline) {
+    const coverage = await waitUiStatus(page, rootId);
+    report.interactionsDuringInitialIndex = { phase: 'initial-indexing', status: 'waiting-for-indexing-progress', rootId, lastCoverage: coverage };
+    if (coverage.status === 'indexing' && Number(coverage.contentCovered) >= 500 && Number(coverage.contentCovered) < expectedCount) {
+      coverageBefore = coverage; coverageBeforeObservedAtPerformanceMs = performance.now(); break;
+    }
+    assert.notEqual(coverage.status, 'ready', 'Initial indexing finished before interaction overlap could be measured');
+    await sleep(250);
+  }
+  assert(coverageBefore, 'Timed out waiting for genuine initial indexing progress before interaction measurement');
+  saveEvidence();
+  const summary = await measureInteractions(page, { phase: 'initial-indexing' });
+  const coverageAfter = await waitUiStatus(page, rootId);
+  const value = { ...summary, rootId, coverageBefore, coverageBeforeObservedAtPerformanceMs,
+    coverageAfter, coverageAfterObservedAtPerformanceMs: performance.now() };
+  report.interactionsDuringInitialIndex = value;
+  const assessment = assessInitialIndexInteractions(value);
+  value.overlap = assessment.overlap;
+  value.assessment = assessment;
+  saveEvidence();
+  progress('initial-index-interactions', { overlap: assessment.overlap, beforeContentCovered: coverageBefore.contentCovered,
+    afterContentCovered: coverageAfter.contentCovered, chatInputP95Ms: summary.chatInput.p95Ms, scrollP95Ms: summary.scroll.p95Ms });
+  assert(assessment.overlap, 'Initial-index interaction evidence must stay within incomplete indexing and show real progress');
+  return value;
 }
 
 async function handleRestart(instance, rootId, samples) {
@@ -1288,6 +1516,112 @@ async function handleRestart(instance, rootId, samples) {
   await closeApp(restarted, 'restart');
 }
 
+function assessInitialIndexInteractions(value) {
+  const finite = item => Number.isFinite(item) && item >= 0;
+  const before = value?.coverageBefore, after = value?.coverageAfter;
+  const incomplete = coverage => coverage && coverage.status === 'indexing' && coverage.rootId === value.rootId &&
+    Number.isInteger(coverage.contentCovered) && coverage.contentCovered >= 500 && coverage.contentCovered < expectedCount;
+  const overlap = Boolean(value && value.phase === 'initial-indexing' && value.rootId === report.initialIndex?.rootId &&
+    incomplete(before) && incomplete(after) && after.contentCovered > before.contentCovered &&
+    Number.isFinite(before.indexRevision) && Number.isFinite(after.indexRevision) && after.indexRevision >= before.indexRevision &&
+    ['coverageBeforeObservedAtPerformanceMs', 'measurementStartedAtPerformanceMs', 'measurementFinishedAtPerformanceMs', 'coverageAfterObservedAtPerformanceMs'].every(key => finite(value[key])) &&
+    value.coverageBeforeObservedAtPerformanceMs <= value.measurementStartedAtPerformanceMs &&
+    value.measurementStartedAtPerformanceMs < value.measurementFinishedAtPerformanceMs &&
+    value.measurementFinishedAtPerformanceMs <= value.coverageAfterObservedAtPerformanceMs);
+  const samplesValid = (samples, metric, target) => {
+    if (!Array.isArray(samples) || samples.length !== 30 || !samples.every(sample => finite(sample.latencyMs)) || metric?.n !== 30) return false;
+    const p95Ms = samples.map(sample => sample.latencyMs).sort((a, b) => a - b)[28];
+    return finite(metric.p95Ms) && metric.p95Ms === p95Ms && p95Ms <= target;
+  };
+  const chatInput = samplesValid(value?.inputSamples, value?.chatInput, report.thresholds.chatInputP95Ms);
+  const scroll = samplesValid(value?.scrollSamples, value?.scroll, report.thresholds.scrollP95Ms);
+  return { overlap, chatInput, scroll, accepted: overlap && chatInput && scroll,
+    basis: 'Thirty unsent chat key events and thirty real Files-tree scroll events, bracketed by incomplete initial indexing snapshots from the same root with nondecreasing index revisions and increasing content coverage; existing 50ms P95 targets apply.' };
+}
+
+function assessResourceMeasurement() {
+  // Evidence-quality policy, not a product latency limit: allow one nominal
+  // interval of scheduling slack beyond interval + the existing ps deadline.
+  const policy = { intervalMs: 500, psTimeoutMs: 3000, maximumCollectionGapMs: 4000,
+    ordinaryMissesFail: false, clock: 'ps collection completion timestamps; this checks collection cadence, not the exact instant each process RSS was read', reason: 'ps deadline (3000ms) plus two nominal intervals (2 × 500ms). Errors always invalidate evidence; isolated timer misses are recorded but only a gap over this bound invalidates coverage.' };
+  const failures = [], launches = [], runs = Array.isArray(report.runs) ? report.runs : [];
+  const finite = value => Number.isFinite(value) && value >= 0;
+  const fail = (scope, reason) => failures.push({ scope, reason });
+  if (runs.length < 2 || !runs.some(run => run.name === 'initial') || !runs.some(run => run.name === 'restart') ||
+      new Set(runs.map(run => run.name)).size !== runs.length) fail('launches', 'Initial and restart launches with unique names are required');
+  const rawPaths = new Set();
+  for (const run of runs) {
+    const scope = `launch:${run.name}`, before = failures.length, memory = run.memory;
+    if (!memory) { fail(scope, 'Process measurements are missing'); continue; }
+    if (memory.pid !== run.pid || memory.run !== run.name || !Number.isSafeInteger(run.pid) || run.pid < 1 ||
+        typeof memory.mainStarted !== 'string' || !memory.mainStarted || !Array.isArray(memory.lastProcessIds) || !memory.lastProcessIds.includes(run.pid)) fail(scope, 'Owned main PID/start identity does not match the launch');
+    if (memory.error !== null || memory.errorCount !== 0 || !Array.isArray(memory.errors) || memory.errors.length || memory.droppedErrorRecords !== 0) fail(scope, 'Sampling or evidence-write error, or missing error accounting');
+    if (memory.baselineStatus !== 'measured' || memory.finalSampleStatus !== 'sample' ||
+        !Number.isSafeInteger(memory.samples) || memory.samples < 2 || memory.attempts !== memory.samples) fail(scope, 'Baseline/final or complete successful sample counts are missing');
+    const rawPath = typeof memory.rawSamplesPath === 'string' ? memory.rawSamplesPath : '';
+    const expectedRawPath = path.join(evidence, `ui-process-samples-${runs.indexOf(run) + 1}-${run.name}.jsonl`);
+    if (rawPath !== expectedRawPath || rawPaths.has(rawPath)) fail(scope, 'Each launch needs its own raw evidence path');
+    rawPaths.add(rawPath);
+    const rssFields = ['baselineMainProcessRssBytes', 'peakMainProcessRssBytes', 'finalMainProcessRssBytes',
+      'baselineProcessTreeRssBytes', 'peakProcessTreeRssBytes', 'finalProcessTreeRssBytes'];
+    if (!rssFields.every(key => finite(memory[key]) && memory[key] > 0) ||
+        memory.peakMainProcessRssBytes < Math.max(memory.baselineMainProcessRssBytes, memory.finalMainProcessRssBytes) ||
+        memory.peakProcessTreeRssBytes < Math.max(memory.baselineProcessTreeRssBytes, memory.finalProcessTreeRssBytes) ||
+        ['baseline', 'peak', 'final'].some(phase => memory[`${phase}ProcessTreeRssBytes`] < memory[`${phase}MainProcessRssBytes`])) fail(scope, 'Absolute main/tree RSS measurements are missing or inconsistent');
+    const cpuFields = ['peakMainProcessCpuPercent', 'peakProcessTreeCpuPercent', 'baselineMainProcessCpuTimeMs',
+      'finalMainProcessCpuTimeMs', 'baselineProcessTreeCpuTimeMs', 'finalProcessTreeCpuTimeMs'];
+    if (!cpuFields.every(key => finite(memory[key]))) fail(scope, 'CPU observations are missing or non-finite');
+    const window = memory.samplingWindow || {};
+    const windowFields = ['startedAtPerformanceMs', 'firstSuccessfulSampleAtPerformanceMs', 'stopRequestedAtPerformanceMs', 'endedAtPerformanceMs', 'elapsedMs'];
+    const windowValid = windowFields.every(key => finite(window[key])) && finite(memory.lastSuccessfulSampleAtPerformanceMs) &&
+      window.firstSuccessfulSampleAtPerformanceMs >= window.startedAtPerformanceMs &&
+      window.stopRequestedAtPerformanceMs >= window.startedAtPerformanceMs &&
+      memory.lastSuccessfulSampleAtPerformanceMs >= window.firstSuccessfulSampleAtPerformanceMs &&
+      memory.lastSuccessfulSampleAtPerformanceMs >= window.stopRequestedAtPerformanceMs &&
+      window.endedAtPerformanceMs >= memory.lastSuccessfulSampleAtPerformanceMs &&
+      window.elapsedMs === window.endedAtPerformanceMs - window.startedAtPerformanceMs;
+    const timingValid = memory.intervalMs === policy.intervalMs && memory.timeoutMs === policy.psTimeoutMs &&
+      finite(memory.maximumObservedSampleGapMs) && finite(memory.maximumCollectionMs) &&
+      Number.isSafeInteger(memory.missedIntervalCount) && memory.missedIntervalCount >= 0;
+    const maximumGapMs = windowValid && timingValid ? Math.max(memory.maximumObservedSampleGapMs,
+      window.firstSuccessfulSampleAtPerformanceMs - window.startedAtPerformanceMs,
+      window.endedAtPerformanceMs - memory.lastSuccessfulSampleAtPerformanceMs, memory.maximumCollectionMs) : null;
+    if (!windowValid || !timingValid) fail(scope, 'Sampling window or interval accounting is missing or inconsistent');
+    else if (maximumGapMs > policy.maximumCollectionGapMs) fail(scope, 'Large collection gap leaves insufficient sampled peak-RSS evidence');
+    launches.push({ run: run.name, pid: run.pid, healthy: failures.length === before,
+      peakMainProcessRssBytes: memory.peakMainProcessRssBytes ?? null, maximumGapMs,
+      missedIntervalCount: memory.missedIntervalCount ?? null, samplingWindow: memory.samplingWindow || null });
+  }
+  const expectedNames = ['file-identities.sqlite', 'file-content-index.sqlite'].flatMap(base => [base, base + '-wal', base + '-shm']);
+  const snapshots = Array.isArray(report.indexStorage) ? report.indexStorage : [];
+  const requiredSnapshots = [{ run: 'initial', phase: 'initial-index-ready' }, ...runs.flatMap(run =>
+    ['normal-shutdown-before-close', 'normal-shutdown-after-exit', 'archived-state'].map(phase => ({ run: run.name, phase })))];
+  if (snapshots.length !== requiredSnapshots.length) fail('index', 'Missing or unexpected index-size observations');
+  for (const required of requiredSnapshots) {
+    const scope = `index:${required.run}:${required.phase}`;
+    const matching = snapshots.filter(item => item.run === required.run && item.phase === required.phase);
+    if (matching.length !== 1) { fail(scope, 'Exactly one index-size observation is required for this phase'); continue; }
+    const value = matching[0], files = Array.isArray(value.files) ? value.files : [];
+    const archive = report.archiveReceipts?.find(item => item.run === required.run)?.archiveDirectory;
+    const archived = required.phase === 'archived-state';
+    const sourceHome = archived && typeof archive === 'string' && within(recovery, archive) ? path.join(archive, 'data', 'profile') : archived ? null : profile;
+    if (!sourceHome || value.directory !== path.join(sourceHome, 'unified-workspace', 'file-index') ||
+        !Array.isArray(value.errors) || value.errors.length || !Number.isSafeInteger(value.totalBytes) || value.totalBytes < 0 ||
+        files.length !== expectedNames.length || new Set(files.map(file => file.name)).size !== expectedNames.length ||
+        !files.every(file => expectedNames.includes(file.name) && file.path === path.join(value.directory, file.name) &&
+          Number.isSafeInteger(file.bytes) && file.bytes >= 0 &&
+          (file.present === true || file.present === false && /-(wal|shm)$/.test(file.name) && file.bytes === 0)) ||
+        files.reduce((sum, file) => sum + file.bytes, 0) !== value.totalBytes) fail(scope, 'Index DB/WAL/SHM sizes are missing, invalid, or outside the exact owned path');
+  }
+  if (!report.memory || report.memory.error !== null || !Array.isArray(report.memory.runs) || report.memory.runs.length !== runs.length ||
+      !finite(report.memory.peakMainProcessRssBytes) || launches.length !== runs.length ||
+      report.memory.peakMainProcessRssBytes !== Math.max(...launches.map(item => item.peakMainProcessRssBytes))) fail('aggregate', 'Resource summary is missing or inconsistent with the individual launches');
+  const peakMainProcessRssBytes = launches.length && launches.every(item => finite(item.peakMainProcessRssBytes))
+    ? Math.max(...launches.map(item => item.peakMainProcessRssBytes)) : null;
+  return { healthy: failures.length === 0, failures, policy, launches, peakMainProcessRssBytes,
+    requiredIndexSnapshots: requiredSnapshots, indexSnapshotCount: snapshots.length };
+}
+
 function computeGateSummary() {
   const summary = report.querySummary || summarizeQueries();
   const queryGate = {};
@@ -1299,19 +1633,41 @@ function computeGateSummary() {
     };
   }
   const updateP95 = report.updateSummary && Object.values(report.updateSummary).every(metric => metric.n >= 10 && metric.p95Ms <= report.thresholds.incrementalUpdateP95Ms);
-  const memory = report.memory && report.memory.error === null && (!stress || report.memory.maximumExtraProcessTreeRssUpperBoundBytes <= report.thresholds.stressExtraProcessTreeRssBytes);
+  const resourceHealth = assessResourceMeasurement();
+  report.resourceMeasurementHealth = resourceHealth;
+  const memory = resourceHealth.healthy && resourceHealth.peakMainProcessRssBytes <= report.thresholds.stressExtraProcessTreeRssBytes;
+  report.stressMemoryAssessment = {
+    applicable: stress, accepted: stress ? memory : null, measurementHealthy: resourceHealth.healthy,
+    metric: 'maximum sampled absolute RSS of the owned Electron main process across initial and restart launches',
+    sampledPeakMainProcessRssBytes: resourceHealth.peakMainProcessRssBytes,
+    limitBytes: report.thresholds.stressExtraProcessTreeRssBytes,
+    basis: 'The index worker uses worker_threads in the main process. At each sample its resident page set is contained in that main process resident page set. Requiring the entire sampled main RSS to fit within the unchanged 512MiB limit is a conservative sufficient sampled criterion; neither baseline subtraction nor process-tree delta is used.',
+    conclusion: !stress ? 'not-applicable' : !resourceHealth.healthy ? 'insufficient-measurement-evidence' : memory ? 'conservative-sampled-criterion-met' : 'conservative-sampled-criterion-not-demonstrated',
+    limitations: 'This is not an isolated worker RSS measurement. A main-process peak above the limit does not attribute excess to the worker. Sampling excludes startup before verified chat/runtime readiness and shutdown after the final sample; transient peaks between observations remain unmeasured.'
+  };
+  const restartObservabilityComplete = ['readyMs', 'firstContentQueryMs'].every(key => Number.isFinite(report.restart?.[key]) && report.restart[key] >= 0);
+  report.restartObservabilityComplete = restartObservabilityComplete;
+  report.stressRestartObservability = stress ? {
+    thresholdOverrunsAffectAcceptance: false, completenessAffectsAcceptance: true, observationComplete: restartObservabilityComplete, reason: 'Early frozen-validation stress restart and restartFirstContent are N/A; standard targets remain comparison values only.',
+    readyMs: report.restart?.readyMs ?? null, firstContentQueryMs: report.restart?.firstContentQueryMs ?? null,
+    readyWithinStandardTarget: report.restart?.readyWithinTarget ?? null, firstContentWithinStandardTarget: report.restart?.firstContentWithinTarget ?? null,
+    standardReadyTargetMs: report.thresholds.restartReadyMs, standardFirstContentTargetMs: report.thresholds.restartFirstContentMs,
+    missingOrInvalidObservations: ['readyMs', 'firstContentQueryMs'].filter(key => !Number.isFinite(report.restart?.[key]) || report.restart[key] < 0)
+  } : null;
   const gates = {
     bind: Boolean(report.initialIndex && (!stress || report.initialIndex.bindWithinTarget)),
     fullCoverage: Boolean(report.initialIndex && report.initialIndex.coverage && report.initialIndex.coverage.status === 'ready'),
     standardInitialIndex: stress ? null : Boolean(report.initialIndex && report.initialIndex.indexMs <= report.thresholds.standardInitialIndexMs),
     periodicRescanContinuity: stress ? null : Boolean(report.periodicRescan && report.periodicRescan.accepted),
     queries: queryGate,
-    restartReady: Boolean(report.restart && report.restart.readyWithinTarget),
-    restartFirstContent: Boolean(report.restart && report.restart.firstContentWithinTarget),
+    restartObservabilityComplete,
+    restartReady: stress ? null : Boolean(report.restart && report.restart.readyWithinTarget),
+    restartFirstContent: stress ? null : Boolean(report.restart && report.restart.firstContentWithinTarget),
     updates: Boolean(updateP95),
     cancellation: Boolean(report.cancellation && report.cancellation.visibleWithinTarget && report.cancellation.workerWithinTarget),
     chatInput: Boolean(report.interactions && report.interactions.chatInput.p95Ms <= report.thresholds.chatInputP95Ms),
     scroll: Boolean(report.interactions && report.interactions.scroll.p95Ms <= report.thresholds.scrollP95Ms),
+    initialIndexInteractions: stress ? assessInitialIndexInteractions(report.interactionsDuringInitialIndex).accepted : null,
     stressMemory: stress ? Boolean(memory) : null,
     correctQueries: Boolean(report.queryCorrectness && report.queryCorrectness.total >= 800 && report.queryCorrectness.correct === report.queryCorrectness.total),
     corpusRestored: report.corpusMutations.restored === true,
@@ -1323,8 +1679,8 @@ function computeGateSummary() {
   };
   report.gates = gates;
   const booleans = [gates.bind, gates.fullCoverage, gates.standardInitialIndex !== false,
-    ...Object.values(queryGate).flatMap(Object.values), gates.periodicRescanContinuity !== false, gates.restartReady, gates.restartFirstContent,
-    gates.updates, gates.cancellation, gates.chatInput, gates.scroll, gates.stressMemory !== false,
+    ...Object.values(queryGate).flatMap(Object.values), gates.periodicRescanContinuity !== false, gates.restartObservabilityComplete, gates.restartReady !== false, gates.restartFirstContent !== false,
+    gates.updates, gates.cancellation, gates.chatInput, gates.scroll, gates.initialIndexInteractions !== false, gates.stressMemory !== false,
     gates.correctQueries, gates.corpusRestored, gates.pageErrors, gates.rendererConsoleErrors, gates.archives, gates.normalExits];
   report.productPerformanceGatesPass = booleans.every(Boolean);
   return report.productPerformanceGatesPass;
@@ -1360,6 +1716,7 @@ async function main() {
   const bindStarted = performance.now();
   const rootBinding = await clickBindFolder(instance, bindStarted);
   const indexStarted = report.initialIndex.bindClickedAtPerformanceMs;
+  if (stress) await measureInitialIndexInteractions(instance.page, rootBinding.id);
   const ready = await waitForCoverageReady(instance.page, rootBinding.id, { expectedDiscovered: expectedCount, startedAt: indexStarted });
   report.initialIndex.indexReadySnapshot = await captureIndexReadySurface(instance);
   report.initialIndex.indexMs = ready.indexMs;
@@ -1367,6 +1724,7 @@ async function main() {
   report.initialIndex.coverage = ready.coverage;
   report.initialIndex.indexStartedAt = ready.indexStartedAtMs;
   report.initialIndex.finishedAt = new Date().toISOString();
+  await recordIndexStorage('initial', 'initial-index-ready');
   await runQueryPhases(instance.page, dataset);
   const queryTrace = await captureServiceTrace(instance, 'post-query-continuity');
   assessPeriodicRescan(queryTrace, rootBinding.id, ready.coverage.indexRevision);
@@ -1463,7 +1821,7 @@ async function main() {
       try { await closeApp(activeInstance, activeInstance.name); }
       catch (cleanupError) { report.errors.push('Electron/archive cleanup failed; preserve the isolated profile: ' + (cleanupError.stack || cleanupError.message || String(cleanupError))); }
     }
-    if (memoryTimer) stopMemorySampler();
+    if (memorySampler) await stopMemorySampler();
     if (report.sourceFingerprint.start && !report.sourceFingerprint.finishedAt) {
       report.sourceFingerprint.end = fingerprint(root).sourceSha256;
       report.sourceFingerprint.finishedAt = new Date().toISOString();

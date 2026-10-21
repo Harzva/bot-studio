@@ -76,37 +76,48 @@ module.exports = async function verifyUnifiedWorkspaceRealUi({ page, evidence, i
 
   await page.locator('.ouw-switcher-tab[data-ouw-view="projects"]').click();
   await page.waitForFunction(() => document.body.dataset.ouwView === 'projects');
-  await page.locator('.ouw-project-title').filter({ hasText: projectDetail.entity.name }).click();
+  const projectPageSelector = '.ouw-page[data-ouw-page="Project:' + ids.projectId + '"]';
+  const projectCardSelector = '.ouw-project-group[data-ouw-project-id="' + ids.projectId + '"]';
+  await page.locator(projectCardSelector + ' .ouw-project-title').click();
   await waitTitle(projectDetail.entity.name);
-  const projectText = await page.locator('.ouw-page-body').innerText();
+  const cardEvidenceSelector = projectCardSelector + ' .ouw-project-evidence.ouw-project-evidence-compact[data-ouw-project-evidence="' + ids.projectId + '"]';
+  const detailEvidenceSelector = projectPageSelector + ' .ouw-detail-section:has(.ouw-project-runs)';
+  const projectPage = page.locator(projectPageSelector);
+  await projectPage.waitFor({ state: 'visible' });
+  const projectText = await projectPage.locator('.ouw-page-body').innerText();
   for (const item of [parentTask.entity.goal, writerTask.entity.goal, reviewerTask.entity.goal]) assert(projectText.includes(item));
   for (const thread of [ownerThread.entity, writerThread, reviewerThread]) assert(projectText.includes(thread.title));
-  await page.locator('.ouw-project-evidence:not(.ouw-project-evidence-compact)').scrollIntoViewIfNeeded();
-  await waitForPagePredicate(({ runIds }) => {
-    const chips = Array.from(document.querySelectorAll('.ouw-project-evidence .ouw-project-run-chip'));
-    if (!chips.length) return false;
-    const matching = chips.filter(chip => runIds.some(id => (chip.getAttribute('aria-label') || '').includes(id)));
-    return runIds.every(id => matching.filter(chip => (chip.getAttribute('aria-label') || '').includes(id)).length >= 2) &&
-      matching.every(chip => {
+  const detailEvidence = page.locator(detailEvidenceSelector);
+  const cardEvidence = page.locator(cardEvidenceSelector);
+  await detailEvidence.scrollIntoViewIfNeeded();
+  await waitForPagePredicate(({ runIds, projectId }) => {
+    const escapedProjectId = CSS.escape(projectId);
+    const detail = document.querySelector('.ouw-page[data-ouw-page="Project:' + escapedProjectId + '"] .ouw-detail-section:has(.ouw-project-runs)');
+    const card = document.querySelector('.ouw-project-group[data-ouw-project-id="' + escapedProjectId + '"] .ouw-project-evidence.ouw-project-evidence-compact[data-ouw-project-evidence="' + escapedProjectId + '"]');
+    if (!detail || !card) return false;
+    const chipsBySurface = [detail, card].map(container => Array.from(container.querySelectorAll('.ouw-project-run-chip')));
+    const idsFor = chips => chips.map(chip => runIds.find(id => (chip.getAttribute('aria-label') || '').includes(id)) || '');
+    return chipsBySurface.every(chips => chips.length === runIds.length &&
+      idsFor(chips).sort().join('|') === runIds.slice().sort().join('|') &&
+      chips.every(chip => {
         const image = chip.querySelector('img.ouw-project-run-logo');
         return image && image.complete && image.naturalWidth > 0;
-      });
-  }, { runIds: expectedProjectRunIds }, 20000);
-  const decodedLogoSources = await page.locator('.ouw-project-evidence .ouw-project-run-chip img.ouw-project-run-logo').evaluateAll(images => Promise.all(images.map(async image => {
+      }));
+  }, { runIds: expectedProjectRunIds, projectId: ids.projectId }, 20000);
+  const logoSelector = detailEvidenceSelector + ' .ouw-project-run-chip img.ouw-project-run-logo, ' + cardEvidenceSelector + ' .ouw-project-run-chip img.ouw-project-run-logo';
+  const decodedLogoSources = await page.locator(logoSelector).evaluateAll(images => Promise.all(images.map(async image => {
     await image.decode();
     if (!image.complete || image.naturalWidth <= 0) throw new Error('Project executor logo has no decoded pixels: ' + image.currentSrc);
     return image.currentSrc;
   })));
   const decodedLogoSourceSet = new Set(decodedLogoSources);
-  const renderedRunLogos = await page.locator('.ouw-project-evidence .ouw-project-run-chip').evaluateAll((chips, decodedSources) => chips.map(chip => {
-    const evidence = chip.closest('.ouw-project-evidence');
+  const renderRunLogos = async (container, surface) => (await container.locator('.ouw-project-run-chip').evaluateAll((chips, decodedSources) => chips.map(chip => {
     const image = chip.querySelector('img.ouw-project-run-logo');
     const label = chip.getAttribute('aria-label') || '';
     const parts = label.split(' · ');
     const adapterId = chip.querySelector('.ouw-project-run-adapter')?.textContent.trim() || parts[1] || '';
     const runId = parts.find(part => /^run[_-]/i.test(part)) || '';
     return {
-      surface: evidence?.classList.contains('ouw-project-evidence-compact') ? 'card' : 'detail',
       adapterId,
       runId,
       label,
@@ -116,7 +127,11 @@ module.exports = async function verifyUnifiedWorkspaceRealUi({ page, evidence, i
       naturalWidth: image?.naturalWidth || 0,
       decoded: image ? decodedSources.includes(image.currentSrc) : false
     };
-  }), Array.from(decodedLogoSourceSet));
+  }), Array.from(decodedLogoSourceSet))).map(item => ({ ...item, surface }));
+  const renderedRunLogos = [
+    ...await renderRunLogos(detailEvidence, 'detail'),
+    ...await renderRunLogos(cardEvidence, 'card')
+  ];
   const expectedById = new Map(expectedProjectRuns.map(run => [String(run.id), run]));
   for (const surface of ['card', 'detail']) {
     const visibleRuns = renderedRunLogos.filter(item => item.surface === surface && expectedById.has(item.runId));
@@ -137,19 +152,21 @@ module.exports = async function verifyUnifiedWorkspaceRealUi({ page, evidence, i
   await capture('real-chain-project');
   checks.push({ id: 'REALUI-project-chain', evidence: { projectId: ids.projectId, taskIds: [ids.taskId, ids.writerTaskId, ids.reviewerTaskId], threadIds: [ids.ownerThreadId, writerThread.id, reviewerThread.id], runIds: expectedProjectRunIds, projectRunRefs: expectedProjectRuns.map(run => ({ runId: run.id, projectRef: projectRunsById.get(String(run.id)).projectRef, adapterId: run.adapterId })), renderedLogos: renderedRunLogos } });
 
-  await page.locator('.ouw-related-row').filter({ hasText: parentTask.entity.goal }).click();
+  await page.locator(projectPageSelector + ' .ouw-related-row:not(.ouw-related-thread)').filter({ hasText: parentTask.entity.goal }).click();
   await waitTitle(parentTask.entity.goal);
+  const parentTaskPageSelector = '.ouw-page[data-ouw-page="WorkTask:' + ids.taskId + '"]';
+  await page.locator(parentTaskPageSelector).waitFor({ state: 'visible' });
   const taskDetail = await page.evaluate(async ({ taskId, scope }) => window.grokbot.unifiedWorkspaceDetail({ ...scope, ref: { type: 'WorkTask', id: taskId } }), { taskId: ids.taskId, scope });
   assert.equal(taskDetail.entity.ownerBotRef.id, ownerThread.entity.botRef.id);
   assert(taskDetail.relations.some(relation => relation.predicate === 'task_delegates_task'));
-  const taskText = await page.locator('.ouw-page-body').innerText();
+  const taskText = await page.locator(parentTaskPageSelector + ' .ouw-page-body').innerText();
   assert.match(taskText, /delegat/i);
   await capture('real-chain-parent-task');
   checks.push({ id: 'REALUI-task-ownership', evidence: { taskId: ids.taskId, ownerBotRef: taskDetail.entity.ownerBotRef, delegatedTaskRelations: taskDetail.relations.filter(relation => relation.predicate === 'task_delegates_task').map(relation => relation.objectRef.id) } });
 
-  await page.locator('.ouw-project-title').filter({ hasText: projectDetail.entity.name }).click();
+  await page.locator(projectCardSelector + ' .ouw-project-title').click();
   await waitTitle(projectDetail.entity.name);
-  await page.locator('.ouw-related-row').filter({ hasText: ownerThread.entity.title }).click();
+  await page.locator(projectPageSelector + ' .ouw-related-row.ouw-related-thread').filter({ hasText: ownerThread.entity.title }).click();
   await waitTitle(ownerThread.entity.title);
   const returnDraft = 'UI return to original owner thread · ' + marker;
   await page.locator('.ouw-composer-input').fill(returnDraft);

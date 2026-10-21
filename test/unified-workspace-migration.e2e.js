@@ -26,7 +26,7 @@ const report = { schema: 'openbot.actual-migration-lifecycle/1', ok: false, star
   harnessSha256: sha(fs.readFileSync(__filename)),
   historical, sourceManifestSha256: null, stages: [], launches: [], checks: [], fixture: { providerUsed: false, offlineMessage: true },
   limits: ['Historical installation backup only; current active home and canonical App are untouched.',
-    'All outbound network is denied by an explicit test preloader before application main. No connect/probe/provider action is requested.',
+    'Offline interception before product main is required and verified per launch; missing proof is a failed run, not evidence of zero outbound traffic. No connect/probe/provider action is requested.',
     'New message is an offline append through the real transcript store after all writers and helper have exited.',
     'External bound directory remains at its authorized original path during restore; its file identity is retained, not silently rebound to copied inodes.',
     'Old pre-upgrade archive is restored into a new directory for inspection only; no old binary is launched.'] };
@@ -65,10 +65,17 @@ function logicalSqlite(filename) {
   } finally { db.close(); }
 }
 
-// This runs via Electron's -r option before product main.js. It changes no
-// business source and records counts only, never URLs, credentials or bodies.
+// Source Electron supports -r through default_app; packaged Electron does not.
+// For a package this is required synchronously at its verified main-entry pause.
+// It changes no business source and records no URLs, credentials or bodies.
 function offlinePreloader(options) {
   const fs = require('node:fs'), path = require('node:path'), { app, dialog, net: electronNet } = require('electron');
+  if (app.isReady() || globalThis.__migrationOffline) throw new Error('Offline guard must be installed once, before app ready');
+  if (options.mainPath && (require.main?.filename !== options.mainPath || require.main.loaded ||
+    Object.keys(require.cache).some(file => file.startsWith(path.dirname(options.mainPath) + '/src/')))) throw new Error('Product main has already progressed before offline guard');
+  if (fs.realpathSync(process.env.OPENBOT_USERDATA) !== options.home) throw new Error('Offline guard profile mismatch');
+  app.setPath('userData', options.home);
+  const installation = { installedBeforeReady: !app.isReady(), method: options.mainPath ? 'verified-main-entry-inspector' : 'source-default-app-require', nonce: options.nonce, mainPath: options.mainPath || null };
   const counts = {}, events = [], recentPaths = [], log = path.join(options.evidence, 'offline-' + process.pid + '.json');
   const originalLstat = fs.lstatSync;
   fs.lstatSync = function (filename, ...args) {
@@ -77,8 +84,24 @@ function offlinePreloader(options) {
     recentPaths.push({ path: String(filename), links: String(stat.nlink), directory: stat.isDirectory(), file: stat.isFile(), symlink: stat.isSymbolicLink() });
     if (recentPaths.length > 80) recentPaths.shift(); return stat;
   };
-  const record = () => fs.writeFileSync(log, JSON.stringify({ pid: process.pid, installedBeforeReady: true, counts, events }), { mode: 0o600 });
+  const record = () => fs.writeFileSync(log, JSON.stringify({ pid: process.pid, ...installation, counts, events }), { mode: 0o600 });
   const denied = kind => { counts[kind] = (counts[kind] || 0) + 1; record(); return Object.assign(new Error('Explicit offline migration harness denied ' + kind), { code: 'MIG_OFFLINE' }); };
+  if (options.mainPath) {
+    const threads = require('node:worker_threads'), OriginalWorker = threads.Worker;
+    const indexWorker = path.join(path.dirname(options.mainPath), 'src/unified-search-worker.js');
+    // Electron exposes execArgv=[] while native options still include our
+    // --inspect-brk. Explicit [] makes Node rebuild the index worker's options
+    // instead of cloning that inherited debugger wait. Only this exact worker
+    // is affected; the package and every other Worker remain unchanged.
+    threads.Worker = class MigrationIndexWorker extends OriginalWorker {
+      constructor(filename, workerOptions) {
+        const matched = filename === indexWorker;
+        if (matched && workerOptions?.execArgv !== undefined) throw new Error('Re-audit explicit index-worker execArgv');
+        super(filename, matched ? { ...workerOptions, execArgv: [] } : workerOptions);
+        if (matched) { events.push({ indexWorkerExplicitExecArgv: [], threadId: this.threadId }); record(); }
+      }
+    };
+  }
   require('node:net').Socket.prototype.connect = function () { process.nextTick(() => this.destroy(denied('node-socket'))); return this; };
   globalThis.fetch = async () => { throw denied('node-fetch'); };
   electronNet.request = () => { throw denied('electron-request'); };
@@ -126,18 +149,111 @@ function offlinePreloader(options) {
     }
     return value;
   };
-  globalThis.__migrationOffline = { counts, evidence: options.evidence }; record();
+  globalThis.__migrationOffline = { counts, evidence: options.evidence, home: options.home, pid: process.pid, ...installation }; record();
+}
+
+// Narrow packaged-startup barrier. Playwright's in-process launch log supplies
+// this owned process's ephemeral inspector URL; no port guessing or late inject.
+async function installPackagedOfflineGuard(endpoint, options, WebSocket = require('playwright-core/lib/utilsBundle').ws) {
+  const address = new URL(endpoint);
+  assert(address.protocol === 'ws:' && address.hostname === '127.0.0.1', 'Only the owned loopback inspector is allowed');
+  const socket = new WebSocket(endpoint), pending = new Map(), scripts = new Map(), pauses = [];
+  let nextId = 0, pauseWaiter, timer, failure, resumed = false;
+  const fail = error => { failure = error; for (const task of pending.values()) task.reject(error); pending.clear(); pauseWaiter?.reject(error); };
+  socket.on('error', fail);
+  socket.on('close', () => fail(new Error('Startup inspector disconnected')));
+  socket.on('message', raw => {
+    let event; try { event = JSON.parse(String(raw)); } catch (error) { fail(error); return; }
+    if (event.id) { const task = pending.get(event.id); pending.delete(event.id); if (event.error) task?.reject(new Error(event.error.message)); else task?.resolve(event.result); }
+    if (event.method === 'Debugger.scriptParsed') scripts.set(event.params.scriptId, event.params.url);
+    if (event.method === 'Debugger.paused') { if (pauseWaiter) { const task = pauseWaiter; pauseWaiter = null; task.resolve(event.params); } else pauses.push(event.params); }
+  });
+  const send = (method, params = {}) => new Promise((resolve, reject) => {
+    if (failure) return reject(failure);
+    const id = ++nextId; pending.set(id, { resolve, reject }); socket.send(JSON.stringify({ id, method, params }));
+  });
+  const timeout = new Promise((_, reject) => { timer = setTimeout(() => { const error = new Error('Offline startup barrier timed out'); fail(error); reject(error); }, options.timeoutMs || 15000); });
+  try {
+    return await Promise.race([timeout, (async () => {
+      await new Promise((resolve, reject) => { socket.once('open', resolve); socket.once('error', reject); });
+      await send('Debugger.enable');
+      const urls = [options.mainPath, require('node:url').pathToFileURL(options.mainPath).href];
+      const { breakpointId } = await send('Debugger.setBreakpointByUrl', { lineNumber: 0, urlRegex: '^(?:' + urls.map(value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')$' });
+      // This releases the inspector startup wait, not the main-entry breakpoint.
+      await send('Runtime.runIfWaitingForDebugger');
+      const paused = pauses.shift() || await new Promise((resolve, reject) => { if (failure) reject(failure); else pauseWaiter = { resolve, reject }; });
+      const frame = paused.callFrames?.[0], url = frame && (scripts.get(frame.location.scriptId) || frame.url);
+      assert(frame && urls.includes(url) && frame.location.lineNumber === 0, 'Inspector did not pause at the first product-main line');
+      assert(paused.reason === 'Break on start' || paused.hitBreakpoints?.includes(breakpointId), 'Product-main entry pause is not proven');
+      const { scriptSource } = await send('Debugger.getScriptSource', { scriptId: frame.location.scriptId });
+      assert.equal(sha(scriptSource), options.mainSha256, 'Paused main source differs from the actual package');
+      const result = await send('Debugger.evaluateOnCallFrame', { callFrameId: frame.callFrameId, expression: 'require(' + JSON.stringify(options.guard) + '); JSON.stringify(globalThis.__migrationOffline)', returnByValue: true });
+      assert(!result.exceptionDetails, 'Offline guard installation threw before main');
+      const proof = JSON.parse(result.result.value);
+      assert(proof.installedBeforeReady && proof.method === 'verified-main-entry-inspector' && proof.nonce === options.nonce && proof.mainPath === options.mainPath && proof.home === options.home && proof.pid === options.pid, 'Offline guard installation identity mismatch');
+      const disk = JSON.parse(read(path.join(options.evidence, 'offline-' + proof.pid + '.json')));
+      assert.equal(disk.nonce, options.nonce, 'Offline installation record is missing or stale');
+      const receipt = { method: proof.method, pid: proof.pid, nonce: proof.nonce, mainPath: options.mainPath, mainSha256: options.mainSha256, lineNumber: frame.location.lineNumber, columnNumber: frame.location.columnNumber, reason: paused.reason, breakpointId, installedBeforeReady: true, verifiedBeforeResume: true };
+      await send('Debugger.removeBreakpoint', { breakpointId });
+      await send('Debugger.resume'); resumed = true;
+      return receipt;
+    })()]);
+  } catch (error) {
+    // Never resume unguarded main. Request Electron's immediate normal exit while
+    // paused; if the transport is unavailable, retain the owned process/profile.
+    if (!resumed && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ id: ++nextId, method: 'Runtime.evaluate', params: { expression: "require('electron').app.exit(0)", includeCommandLineAPI: true } }));
+    throw error;
+  } finally { clearTimeout(timer); if (resumed) socket.close(); }
 }
 let active;
 async function launch(profile, label) {
   const guard = path.join(evidence, 'offline-' + label + '.cjs');
-  fs.writeFileSync(guard, '(' + offlinePreloader.toString() + ')(' + JSON.stringify({ home: fs.realpathSync(profile), evidence, boundFiles }) + ');', { mode: 0o600, flag: 'wx' });
+  const nonce = crypto.randomUUID(), appRoot = target && path.join(fs.realpathSync(target), 'Contents/Resources/app.asar'), mainPath = appRoot && path.join(appRoot, 'main.js');
+  let mainSha256;
+  if (target) {
+    const asar = require('@electron/asar');
+    assert.equal(JSON.parse(asar.extractFile(appRoot, 'package.json')).main, 'main.js', 'Only the audited CJS main entry is supported');
+    const main = asar.extractFile(appRoot, 'main.js');
+    assert(main.toString().startsWith("const { app, BrowserWindow,"), 'Re-audit the product main-entry breakpoint after an entry change');
+    mainSha256 = sha(main);
+  }
+  const guardOptions = { home: fs.realpathSync(profile), evidence, boundFiles, nonce, mainPath };
+  fs.writeFileSync(guard, '(' + offlinePreloader.toString() + ')(' + JSON.stringify(guardOptions) + ');', { mode: 0o600, flag: 'wx' });
   const env = { ...process.env, OPENBOT_USERDATA: profile }; delete env.ELECTRON_RUN_AS_NODE; delete env.NODE_OPTIONS;
-  const app = await _electron.launch({ executablePath: target ? path.join(target, 'Contents/MacOS/OpenBot') : require('electron'), args: ['-r', guard, ...target ? [] : [root]], cwd: root, env, timeout: 45000 });
-  const entry = { label, pid: app.process().pid, profile, startedAt: new Date().toISOString(), logs: { stdout: { bytes: 0 }, stderr: { bytes: 0 } } };
+  const entry = { label, profile, startedAt: new Date().toISOString(), logs: { stdout: { bytes: 0 }, stderr: { bytes: 0 } }, offlineVerified: false };
+  report.launches.push(entry); save();
+  let install, resolveEndpoint, rejectEndpoint, startupTimer;
+  const endpoint = new Promise((resolve, reject) => { resolveEndpoint = resolve; rejectEndpoint = reject; });
+  // Private in-process API is deliberately version-bound and tested offline.
+  const impl = target && _electron._connection.toImpl(_electron);
+  const listener = { onCallLog(object, metadata, _name, message) {
+    if (object !== impl || metadata.method !== 'launch') return;
+    const pid = message.match(/^<launched> pid=(\d+)$/); if (pid) { entry.pid = Number(pid[1]); save(); }
+    const exited = message.match(/process did exit: exitCode=(\d+), signal=(.*)>/); if (exited) { entry.exit = { code: Number(exited[1]), signal: exited[2] === 'null' ? null : exited[2] }; save(); }
+    const match = message.match(/^\[pid=(\d+)\]\[err\] Debugger listening on (ws:\/\/127\.0\.0\.1:\d+\/[^\s]+)$/);
+    if (match && Number(match[1]) === entry.pid && !install) { install = installPackagedOfflineGuard(match[2], { ...guardOptions, guard, mainSha256, pid: entry.pid }); install.then(resolveEndpoint, rejectEndpoint); }
+  } };
+  if (target) { assert.equal(require('playwright-core/package.json').version, '1.62.1', 'Re-audit the Playwright startup hook after dependency changes'); impl.instrumentation.addListener(listener); }
+  let app;
+  try {
+    // Avoid Playwright's launch-timeout SIGKILL path; this harness retains a
+    // failed startup if its explicit normal-exit request cannot complete.
+    const launched = _electron.launch({ executablePath: target ? path.join(target, 'Contents/MacOS/OpenBot') : require('electron'), args: target ? ['--inspect-brk=0', '--disable-background-networking', '--disable-component-update', '--host-resolver-rules=MAP * ~NOTFOUND'] : ['-r', guard, root], cwd: root, env, timeout: target ? 0 : 45000 });
+    const timeout = new Promise((_, reject) => { startupTimer = setTimeout(() => reject(new Error('Packaged offline launch timed out; owned process/profile retained')), 45000); });
+    [app, entry.startupBarrier] = target ? await Promise.race([Promise.all([launched, endpoint]), timeout]) : [await launched, null];
+  } catch (error) {
+    entry.startupFailure = String(error.message);
+    // Keep the log listener briefly to observe the explicit app.exit(0), without
+    // waiting indefinitely or converting an unconfirmed exit into success.
+    if (target && install && !entry.exit) await new Promise(resolve => setTimeout(resolve, 1500));
+    if (target && !entry.exit) report.startupProcessRetained = { pid: entry.pid || null, profile, reason: entry.startupFailure, harnessMustRemainAlive: true };
+    save(); throw error;
+  }
+  finally { clearTimeout(startupTimer); if (impl) impl.instrumentation.removeListener(listener); }
+  entry.pid = app.process().pid;
   const exit = new Promise(resolve => app.process().once('exit', (code, signal) => resolve({ code, signal })));
   for (const stream of ['stdout', 'stderr']) app.process()[stream]?.on('data', data => { entry.logs[stream].bytes += data.length; });
-  active = { app, entry, exit }; report.launches.push(entry); save();
+  active = { app, entry, exit }; save();
   entry.runtime = await app.evaluate(({ app }) => {
     if (!globalThis.__migrationOffline) throw new Error('Offline preloader was not installed before main');
     const load = process.getBuiltinModule('module').createRequire(app.getAppPath() + '/main.js'), fs = process.getBuiltinModule('fs'), path = process.getBuiltinModule('path'), crypto = process.getBuiltinModule('crypto');
@@ -146,6 +262,10 @@ async function launch(profile, label) {
     return { ...load('./src/runtime-info').createRuntimeInfo({ root: app.getAppPath(), kind: 'desktop', packaged: app.isPackaged, appVersion: app.getVersion() }),
       appPath: app.getAppPath(), executableSha256: digest(process.execPath), criticalFiles: Object.fromEntries(files.map(file => [file, digest(path.join(app.getAppPath(), file))])) };
   });
+  entry.offline = JSON.parse(read(path.join(evidence, 'offline-' + entry.pid + '.json')));
+  assert.equal(entry.offline.nonce, nonce, 'Fresh per-launch offline evidence required');
+  assert(entry.offline.installedBeforeReady && (!target || entry.startupBarrier?.verifiedBeforeResume), 'Pre-main offline proof required');
+  entry.offlineVerified = true;
   const page = await app.firstWindow(); await page.locator('#chat-input').waitFor({ state: 'attached', timeout: 30000 });
   active.page = page; save(); return active;
 }
@@ -281,4 +401,6 @@ async function verifyNew(ids, withMessage) {
   if (active) try { await close(); } catch (closeError) { report.closeFailure = { code: closeError.code, message: closeError.message }; }
   try { verifyHistorical(); report.originalUnchanged = true; } catch (_) { report.originalUnchanged = false; }
   save(); console.error(JSON.stringify({ ok: false, evidence, code: report.failure.code, originalUnchanged: report.originalUnchanged })); process.exitCode = 1;
+  // A retained startup also retains this harness: Playwright's process-exit hook
+  // would kill its child. The report identifies the owned PID for normal recovery.
 });

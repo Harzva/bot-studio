@@ -8,6 +8,7 @@ const { openUnifiedWorkspaceStore, RELATION_TYPES } = require('./unified-workspa
 const { openUnifiedThreadStore } = require('./unified-thread-store');
 const { UnifiedFileService } = require('./unified-file-service');
 const { CodexHistoryService } = require('./codex-history-service');
+const { publicTask } = require('./tasks');
 const { sha, botAssetToken, sessionIdentity, modelEvidence, capabilityMatrix, assembleManifest } = require('./unified-provenance');
 const uid = type => type + '_' + crypto.randomUUID();
 const clone = value => structuredClone(value);
@@ -260,6 +261,52 @@ class UnifiedWorkspaceService {
   put(spaceId, operationId, entity, previous) {
     return this.write(spaceId, operationId, [{ kind: 'put', entity, expectedRevision: previous?.revision || 0 }]).results[0].entity;
   }
+  creationFields(spaceId, operationId, entityId) {
+    // A replay must keep the original creator (including pre-feature absence).
+    // This API is desktop-owner-only; caller-supplied creator data is never used.
+    const prior = this.repository.getOperation({ spaceId, operationId });
+    const previous = prior?.results?.find(result => result.entity?.id === entityId)?.entity;
+    if (previous) return previous.creator ? { creator: clone(previous.creator) } : {};
+    return { creator: { kind: 'human', id: 'human:desktop-owner:local:owner', name: 'Human', avatar: '', color: '',
+      actorRef: clone(actor), evidence: { kind: 'desktop-owner-command' } } };
+  }
+  withCreator(spaceId, entity, selectedScope = null) {
+    if (!['WorkTask', 'Thread'].includes(entity.type)) return entity;
+    const unknown = reason => ({ kind: 'unknown', id: null, name: '', avatar: '', color: '', actorRef: null, evidence: { kind: reason } });
+    if (entity.creator) {
+      if (entity.creator.kind === 'bot') {
+        try { this.botId(spaceId, entity.creator.actorRef); }
+        catch (_) { return { ...entity, creator: unknown('creator-unavailable') }; }
+      }
+      return entity;
+    }
+    let source = entity.sourceProvenance;
+    // Only a legacy task conversation inherits that source task's recorded
+    // dispatch origin. New conversations may have a different human creator.
+    if (entity.kind === 'legacy-task' && entity.primaryTaskId) {
+      try { source = this.read(spaceId, 'WorkTask', entity.primaryTaskId).sourceProvenance; }
+      catch (_) { /* Missing provenance stays unknown. */ }
+    }
+    // Older projections discarded contradictory fields before validation.
+    // Only a freshly validated source group can establish a historical creator.
+    if (source?.validationVersion !== 1) source = null;
+    let creator = unknown('not-recorded');
+    if (source?.dispatchSource === 'user' && !source.delegatorBotId) {
+      // Historical records identify a human role, not a specific account.
+      creator = { kind: 'human', id: null, name: 'Human', avatar: '', color: '', actorRef: null, evidence: { kind: 'recorded-human-role' } };
+    } else if (source?.dispatchSource === 'bot' && source.delegatorBotId) {
+      const selected = selectedScope || this.selection(spaceId);
+      const bot = selected.bots.find(item => item.id === source.delegatorBotId);
+      if (bot) {
+        const instance = selected.snapshot.instances?.find(item => item.spaceId === spaceId && item.botId === bot.id);
+        const actorRef = this.botReference(spaceId, bot.id);
+        creator = { kind: 'bot', id: actorRef.id, name: instance?.name || bot.name || bot.id,
+          avatar: instance?.avatar || bot.avatar || '', color: instance?.color || bot.color || '', actorRef,
+          evidence: { kind: 'recorded-dispatch-source', display: 'current-authorized-profile' } };
+      } else creator = unknown('creator-unavailable');
+    }
+    return { ...entity, creator };
+  }
   ensure(spaceId, entity, sourceRef = null) {
     const projectionDigest = sourceRef ? sha(entity) : null;
     let previous;
@@ -303,10 +350,13 @@ class UnifiedWorkspaceService {
       if (task.botId && !selected.bots.some(bot => bot.id === task.botId)) continue;
       if (!task.botId && task.sourceType !== 'team-task') continue;
       const sourceRef = { sourceType: task.sourceType || 'legacy-task', storeId: task.storeId || 'tasks', nativeId: task.id };
+      // Reuse the legacy writer's validated provenance group. readTasks() can
+      // expose older raw JSON containing contradictory or invalid fields.
+      const provenance = publicTask({ dispatchSource: task.dispatchSource, delegatorBotId: task.delegatorBotId, delegatorBotName: task.delegatorBotName });
       const status = { open: 'ready', claimed: 'ready', review: 'awaiting_review', queued: 'ready', running: 'running', done: task.sourceType === 'team-task' ? 'completed' : 'awaiting_review', failed: 'failed', canceled: 'canceled', interrupted: 'waiting_input' }[task.status] || 'waiting_input';
       const workTask = this.ensure(spaceId, { type: 'WorkTask', id: stableId('legacytask', sourceRef), goal: String(task.title || task.goal || '历史任务').slice(0, 8192),
         status, ownerBotRef: task.botId ? this.botReference(spaceId, task.botId) : null, ownerStatus: task.botId ? 'recorded' : 'unassigned', primaryProjectId: null, sourceRef, sourceStatus: task.status,
-        sourceProvenance: { dispatchSource: task.dispatchSource || null, delegatorBotId: task.delegatorBotId || null, runId: task.runId || null, outputMessageId: task.outputMessageId || null },
+        sourceProvenance: { validationVersion: 1, dispatchSource: provenance.dispatchSource || null, delegatorBotId: provenance.delegatorBotId || null, runId: task.runId || null, outputMessageId: task.outputMessageId || null },
         legacyActionRef: task.parentTaskId ? { sourceType: 'action-ledger', storeId: 'actions', nativeId: task.parentTaskId } : null }, sourceRef);
       if (!task.botId) continue;
       const threadSource = task.sourceType === 'team-task'
@@ -329,7 +379,8 @@ class UnifiedWorkspaceService {
   }
   state(input) {
     const { spaceId, scopeRevision } = input; this.projectSources(spaceId);
-    const list = type => this.repository.listEntities({ spaceId, type });
+    const selected = this.selection(spaceId);
+    const list = type => this.repository.listEntities({ spaceId, type }).map(entity => this.withCreator(spaceId, entity, selected));
     return { ok: true, spaceId, scopeRevision, revision: this.repository.getRevision({ spaceId }), preferences: this.transcripts.preferences({ spaceId }),
       bots: list('BotInstanceRef'), projects: list('Project'), tasks: list('WorkTask'), threads: list('Thread'),
       roots: list('RootBinding').map(root => this.publicRoot(root)), pendingOperations: this.repository.listPendingOperations({ spaceId }),
@@ -483,13 +534,14 @@ class UnifiedWorkspaceService {
       extra.fileLocation = { rootId: entity.rootId, fileId: entity.id, revision: location.revision, sourceRevision: entity.fileRevision,
         expectedRevision: location.revision, relativePath: location.relativePath, hostId: location.hostId, identityVerified: location.identityVerified };
     }
-    return { ok: true, spaceId, scopeRevision, entity, relations, runs, threads: threadIds.map(id => this.thread(spaceId, id)),
+    return { ok: true, spaceId, scopeRevision, entity: this.withCreator(spaceId, entity), relations, runs, threads: threadIds.map(id => this.withCreator(spaceId, this.thread(spaceId, id))),
       activities: this.repository.listActivities({ spaceId, ref }), contextSnapshots: snapshots, ...extra };
   }
   label(spaceId, ref) { const entity = this.repository.getEntity({ spaceId, ref }); return entity.name || entity.title || entity.goal || entity.id; }
   command(input) {
     const { spaceId, scopeRevision, operationId, action } = input;
     this.selection(spaceId);
+    if (['creator', 'createdBy', 'actorRef'].some(key => Object.hasOwn(input, key))) fail('UW_INVALID_INPUT', '创建者身份只能由宿主记录');
     if (this.closing && action !== 'cancelRun') fail('UW_CLOSING', '工作空间正在停止，请稍后重试');
     if (typeof operationId !== 'string' || operationId.length > 200 || !operationId) fail('UW_INVALID_INPUT', '操作缺少唯一标识');
     const reply = result => { this.changed(spaceId); return { ok: true, spaceId, scopeRevision, ...result }; };
@@ -518,7 +570,8 @@ class UnifiedWorkspaceService {
       case 'createTask': {
         this.botId(spaceId, input.ownerBotRef);
         const entity = { type: 'WorkTask', id: stableId('task', operationId), goal: text(input.goal), acceptanceCriteria: String(input.acceptanceCriteria || '').slice(0, 8192),
-          ownerBotRef: input.ownerBotRef, primaryProjectId: input.primaryProjectId || null, status: 'ready' };
+          ownerBotRef: input.ownerBotRef, primaryProjectId: input.primaryProjectId || null, status: 'ready',
+          ...this.creationFields(spaceId, operationId, stableId('task', operationId)) };
         const commands = [{ kind: 'put', entity, expectedRevision: 0 }];
         if (entity.primaryProjectId) commands.push(this.relationCommand(reference(entity), 'task_in_project', { type: 'Project', id: entity.primaryProjectId }, operationId));
         return reply({ entity: this.write(spaceId, operationId, commands).results[0].entity });
@@ -527,6 +580,7 @@ class UnifiedWorkspaceService {
         this.botId(spaceId, input.botRef);
         const id = stableId('thread', operationId);
         const entity = { type: 'Thread', id, kind: 'task', title: text(input.title || '新会话', 160), botRef: input.botRef,
+          ...this.creationFields(spaceId, operationId, id),
           primaryTaskId: input.taskId || null, continuedFromThreadId: input.continuedFromThreadId || null,
           messageSourceRef: { sourceType: 'unified-thread', storeId: spaceId, nativeId: id } };
         const commands = [{ kind: 'put', entity, expectedRevision: 0 }];
@@ -625,11 +679,14 @@ class UnifiedWorkspaceService {
     if (!returnThread) {
       const id = stableId('thread', operationId + ':owner');
       returnThread = { type: 'Thread', id, kind: 'task', title: parent.goal.slice(0, 160), botRef: parent.ownerBotRef, primaryTaskId: parent.id,
+        ...this.creationFields(spaceId, operationId, id),
         messageSourceRef: { sourceType: 'unified-thread', storeId: spaceId, nativeId: id } };
     }
     const childEntity = { type: 'WorkTask', id: stableId('task', operationId), goal: text(input.goal), acceptanceCriteria: parent.acceptanceCriteria || '',
+      ...this.creationFields(spaceId, operationId, stableId('task', operationId)),
       ownerBotRef: input.assigneeBotRef, parentWorkTaskId: parent.id, primaryProjectId: parent.primaryProjectId, status: 'ready', delegationRequestDigest: requestDigest, returnThreadId: returnThread.id, delegationContextRefs: this.contextRefs(input.contextRefs || []) };
     const threadEntity = { type: 'Thread', id: stableId('thread', operationId + ':thread'), kind: 'task', title: childEntity.goal.slice(0, 160),
+      ...this.creationFields(spaceId, operationId, stableId('thread', operationId + ':thread')),
       botRef: input.assigneeBotRef, primaryTaskId: childEntity.id,
       messageSourceRef: { sourceType: 'unified-thread', storeId: spaceId, nativeId: stableId('thread', operationId + ':thread') } };
     const commands = [{ kind: 'put', entity: childEntity, expectedRevision: 0 }, { kind: 'put', entity: threadEntity, expectedRevision: 0 },
@@ -809,6 +866,7 @@ class UnifiedWorkspaceService {
     const contextRefs = this.contextRefs(input.contextRefs || []);
     const id = stableId('thread', operationId);
     const entity = { type: 'Thread', id, kind: 'task', title: text(input.title || prior.title, 160), botRef: input.botRef,
+      ...this.creationFields(spaceId, operationId, id),
       primaryTaskId: prior.primaryTaskId || null, continuedFromThreadId: prior.id, handoffContextRefs: contextRefs,
       messageSourceRef: { sourceType: 'unified-thread', storeId: spaceId, nativeId: id } };
     const commands = [{ kind: 'put', entity, expectedRevision: 0 }, { kind: 'activity', event: { action: 'thread_continued', objectRef: reference(entity),

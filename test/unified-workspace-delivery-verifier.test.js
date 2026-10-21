@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test'), assert = require('node:assert/strict');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
-const { verify, REQUIRED, HISTORY_REQUIRED, COLLABORATION_REQUIRED, digest } = require('../scripts/verify-unified-workspace-delivery');
+const { verify, REQUIRED, HISTORY_REQUIRED, COLLABORATION_REQUIRED, SIDEBAR_REQUIRED, digest } = require('../scripts/verify-unified-workspace-delivery');
 async function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-delivery-verifier-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -17,6 +17,8 @@ async function fixture(t) {
       checks: HISTORY_REQUIRED.map(id => ({ id, status: 'pass', evidence: [{ ...evidence, kind: 'packaged-electron', artifactSha256: sha256, actualLocalSources: true }] })) },
     fileCollaboration: { status: 'pass', sourceSha256, artifactSha256: sha256,
       checks: COLLABORATION_REQUIRED.map(id => ({ id, status: 'pass', evidence: [{ ...evidence, kind: 'packaged-electron', artifactSha256: sha256 }] })) },
+    sidebarPreferences: { status: 'pass', sourceSha256, artifactSha256: sha256,
+      checks: SIDEBAR_REQUIRED.map(id => ({ id, status: 'pass', evidence: [{ ...evidence, kind: 'packaged-electron', artifactSha256: sha256 }] })) },
     finalPackageExecution: { status: 'pass', artifactSha256: sha256, sourceSha256, normalExit: true, ownedResourcesCleaned: true,
       executors: ['first-fixture','second-fixture'].map(adapterId => ({ adapterId, actual: true, status: 'pass' })) } };
   return { root, file, report };
@@ -24,6 +26,7 @@ async function fixture(t) {
 test('closeout verifier accepts a complete structurally valid owned fixture', async t => {
   const { report } = await fixture(t), result = await verify(report, { checkSource: false });
   assert.equal(result.ok, true); assert.equal(result.required, 41);
+  assert.equal(REQUIRED.length + HISTORY_REQUIRED.length + COLLABORATION_REQUIRED.length + SIDEBAR_REQUIRED.length, 59);
 });
 test('closeout verifier rejects missing, duplicate and unknown acceptance IDs', async t => {
   for (const change of [rows => rows.pop(), rows => rows.push(rows[0]), rows => rows.push({ ...rows[0], id: 'NAV99' })]) {
@@ -81,5 +84,72 @@ test('closeout verifier rejects absent, partial, stale or source-only file colla
   ]) {
     const { report } = await fixture(t); change(report);
     assert.equal((await verify(report, { checkSource: false })).ok, false);
+  }
+});
+
+test('closeout verifier requires each of the six sidebar checks once, all passing', async t => {
+  for (const change of [
+    report => { delete report.sidebarPreferences; },
+    report => { report.sidebarPreferences.status = 'not_run'; },
+    report => { report.sidebarPreferences.checks.pop(); },
+    report => { report.sidebarPreferences.checks[1].id = 'SV01'; },
+    report => { report.sidebarPreferences.checks[1].id = 'SV99'; },
+    report => { report.sidebarPreferences.checks.push(report.sidebarPreferences.checks[0]); },
+    report => { report.sidebarPreferences.checks[0].status = 'not_run'; },
+    report => { report.sidebarPreferences.checks[0] = null; }
+  ]) {
+    const { report } = await fixture(t); change(report);
+    const result = await verify(report, { checkSource: false });
+    assert.equal(result.ok, false); assert(result.errors.some(error => /[Ss]idebar|SV0/.test(error)));
+  }
+});
+
+test('closeout verifier rejects old sidebar source or package at summary and evidence level', async t => {
+  for (const change of [
+    report => { report.sidebarPreferences.sourceSha256 = 'd'.repeat(64); },
+    report => { report.sidebarPreferences.artifactSha256 = 'e'.repeat(64); },
+    report => { report.sidebarPreferences.checks[0].evidence[0].sourceSha256 = 'd'.repeat(64); },
+    report => { report.sidebarPreferences.checks[0].evidence[0].artifactSha256 = 'e'.repeat(64); },
+    report => { delete report.sidebarPreferences.checks[5].evidence[0].artifactSha256; }
+  ]) {
+    const { report } = await fixture(t); change(report);
+    const result = await verify(report, { checkSource: false });
+    assert.equal(result.ok, false); assert(result.errors.some(error => /[Ss]idebar/.test(error)));
+  }
+});
+
+test('closeout verifier requires actual packaged-electron evidence for SV06', async t => {
+  for (const kind of ['unit', 'deterministic-fixture', 'source-electron', 'artifact-inspection', 'real-executor']) {
+    const { report } = await fixture(t); report.sidebarPreferences.checks[5].evidence[0].kind = kind;
+    const result = await verify(report, { checkSource: false });
+    assert.equal(result.ok, false);
+    assert(result.errors.some(error => error.startsWith('SV06 requires')));
+  }
+});
+
+test('closeout verifier rejects missing, malformed or outside-root sidebar evidence', async t => {
+  for (const change of [
+    row => { delete row.evidence; }, row => { row.evidence = []; }, row => { row.evidence = {}; },
+    row => { row.evidence = [null]; }, row => { row.evidence[0].kind = 'image-only'; },
+    row => { row.evidence[0].path = 'relative-evidence.json'; },
+    row => { row.evidence[0].path = '/tmp/outside-sidebar-evidence.json'; },
+    row => { row.evidence[0].sha256 = 'invalid'; }
+  ]) {
+    const { report } = await fixture(t); change(report.sidebarPreferences.checks[0]);
+    const result = await verify(report, { checkSource: false });
+    assert.equal(result.ok, false); assert(result.errors.some(error => error.startsWith('SV01:')));
+  }
+});
+
+test('closeout verifier hashes each sidebar evidence file and rejects changed, missing or symlinked files', async t => {
+  for (const mode of ['changed', 'missing', 'symlink']) {
+    const { root, file, report } = await fixture(t);
+    const sidebarFile = path.join(root, 'sidebar-only.json'); fs.writeFileSync(sidebarFile, '{"sidebar":true}');
+    report.sidebarPreferences.checks[0].evidence[0] = { ...report.sidebarPreferences.checks[0].evidence[0], path: sidebarFile, sha256: await digest(sidebarFile) };
+    if (mode === 'changed') fs.appendFileSync(sidebarFile, '\nchanged');
+    else { fs.unlinkSync(sidebarFile); if (mode === 'symlink') fs.symlinkSync(file, sidebarFile); }
+    const result = await verify(report, { checkSource: false });
+    assert.equal(result.ok, false); assert(result.errors.some(error => error.startsWith('SV01:')));
+    assert(result.errors.every(error => error.startsWith('SV01:')), 'other original acceptance gates remain satisfied');
   }
 });

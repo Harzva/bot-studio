@@ -14,6 +14,7 @@ const crypto = require('crypto');
 const { readJson, writeJson, validBotId } = require('./persistence');
 const { normalize: normalizeBoardCanvas } = require('./board-layout');
 const botScope = require('./bot-scope');
+const { normalizeSidebarPreferences } = require('./sidebar-preferences');
 
 const VERSION = 3;
 
@@ -32,7 +33,9 @@ class Store {
   load() {
     const result = readJson(this.file, null, (d) => d && Array.isArray(d.bots));
     this.lastError = result.warning;
-    return result.value;
+    // Legacy snapshots acquire defaults in memory; loading does not rewrite
+    // their file or discard an explicit value needing recovery.
+    return result.value ? { ...normalizeSidebarPreferences(), ...result.value } : result.value;
   }
 
   save(state) {
@@ -63,6 +66,7 @@ class Store {
         configOpen: state.configOpen !== false,
         view: ['chat','space','board'].includes(state.view) ? state.view : 'chat',
         boardLayout: state.boardLayout === 'stack' ? 'stack' : 'grid',
+        ...normalizeSidebarPreferences(state),
         boardDrafts: Object.fromEntries(state.bots.filter(b => b && state.boardDrafts && Object.hasOwn(state.boardDrafts,b.id) && typeof state.boardDrafts[b.id] === 'string').map(b => [b.id,state.boardDrafts[b.id]])),
         boardCanvas: normalizeBoardCanvas(state.boardCanvas,state.bots.filter(Boolean).map(b=>b.id)),
         shared: state.shared || { files: [], skills: [] }
@@ -72,7 +76,7 @@ class Store {
       writeJson(this.file, payload);
       return { ok: true, path: this.file };
     } catch (e) {
-      return { ok: false, message: e.message };
+      return { ok: false, ...(e.code ? { code: e.code } : {}), message: e.message };
     }
   }
 
