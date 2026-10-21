@@ -14,7 +14,7 @@ const evidenceRoot = path.resolve(root,'..','native-mainline-evidence','20261021
 
 // Only the frozen unified candidate is added here; canonical authorization is unchanged.
 const unifiedEvidenceRoot = path.resolve(root, '..', 'native-mainline-evidence', '20261021-unified-workspace');
-const unifiedCandidate = path.join(unifiedEvidenceRoot, 'package/frozen09/output/OpenBot-darwin-arm64/OpenBot.app');
+const unifiedCandidate = path.join(unifiedEvidenceRoot, 'package/frozen10/output/OpenBot-darwin-arm64/OpenBot.app');
 function validateUnifiedCandidate(candidate, evidenceOutput) {
   if (candidate !== unifiedCandidate) return false;
   const regular = (file, directory) => {
@@ -42,7 +42,7 @@ function validateUnifiedCandidate(candidate, evidenceOutput) {
     return normalized;
   };
   assert.deepEqual(pkg, normalizePackage(require('../package.json')), 'candidate normalized package identity');
-  const frozenFile = path.join(unifiedEvidenceRoot, 'package/frozen09/frozen-release-input.json');
+  const frozenFile = path.join(unifiedEvidenceRoot, 'package/frozen10/frozen-release-input.json');
   regular(frozenFile, false);
   const frozen = JSON.parse(fs.readFileSync(frozenFile, 'utf8'));
   assert.equal(frozen.sourceRoot, root); assert.equal(frozen.candidateApp, candidate);
