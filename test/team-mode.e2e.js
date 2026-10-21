@@ -8,8 +8,37 @@ const http = require('node:http');
 const { _electron } = require('playwright-core');
 const { more } = require('./ui-helpers');
 const { fingerprint } = require('../src/build-fingerprint');
+const { preserveProfileArchive } = require('./unified-ui-archive-helper');
 const root = path.resolve(__dirname, '..');
 const evidenceRoot = path.resolve(root,'..','native-mainline-evidence','20261021-team-mode');
+
+// Only the frozen unified candidate is added here; canonical authorization is unchanged.
+const unifiedEvidenceRoot = path.resolve(root, '..', 'native-mainline-evidence', '20261021-unified-workspace');
+const unifiedCandidate = path.join(unifiedEvidenceRoot, 'package/frozen09/output/OpenBot-darwin-arm64/OpenBot.app');
+function validateUnifiedCandidate(candidate, evidenceOutput) {
+  if (candidate !== unifiedCandidate) return false;
+  const regular = (file, directory) => {
+    const stat = fs.lstatSync(file);
+    assert(!stat.isSymbolicLink() && fs.realpathSync(file) === file, 'candidate paths cannot follow symlinks');
+    assert(directory ? stat.isDirectory() : stat.isFile(), 'candidate path type');
+  };
+  regular(candidate, true);
+  const archive = path.join(candidate, 'Contents/Resources/app.asar');
+  const executable = path.join(candidate, 'Contents/MacOS/OpenBot');
+  regular(archive, false); regular(executable, false); fs.accessSync(executable, fs.constants.X_OK);
+  assert(evidenceOutput.startsWith(unifiedEvidenceRoot + path.sep), 'candidate output must stay in unified evidence');
+  const asar = require('@electron/asar'), crypto = require('node:crypto');
+  const build = JSON.parse(asar.extractFile(archive, 'build-info.json').toString());
+  const pkg = JSON.parse(asar.extractFile(archive, 'package.json').toString());
+  const source = fingerprint(root);
+  assert.equal(build.sourceSha256, source.sourceSha256); assert.equal(build.version, require('../package.json').version);
+  assert.equal(pkg.version, build.version);
+  for (const [file, expected] of Object.entries(source.files)) {
+    assert.equal(crypto.createHash('sha256').update(asar.extractFile(archive, file)).digest('hex'), expected, 'candidate ASAR bytes: ' + file);
+  }
+  return true;
+}
+
 const installationRoot = path.join(evidenceRoot,'installation');
 const selectedApp = process.env.OPENBOT_E2E_APP && path.resolve(process.env.OPENBOT_E2E_APP);
 const canonicalApp = '/Users/mac/Applications/OpenBot.app';
@@ -43,7 +72,7 @@ const integrationRoot = path.resolve(root, '..', 'native-mainline-evidence', '20
 const integrationCandidate = path.join(integrationRoot, 'candidate', 'OpenBot.app');
 let installedAuthorization=null;
 if(selectedApp===canonicalApp)installedAuthorization=validateInstalledAuthorization();
-else if(selectedApp && !validateIntegrationCandidate()){
+else if(selectedApp && !validateUnifiedCandidate(selectedApp, output) && !validateIntegrationCandidate()){
  const actual=fs.realpathSync(selectedApp);
  if(!selectedApp.endsWith('.app')||fs.existsSync(canonicalApp)&&actual===fs.realpathSync(canonicalApp)||!actual.startsWith(evidenceRoot+path.sep))throw new Error('Only this run’s owned evidence candidate .app is allowed; canonical requires its exact authorized path');
 }
@@ -361,6 +390,7 @@ async function close() {
     assert(entry.lifecycle.some(event => event.event === 'quit'), 'normal product cleanup must reach quit');
     // Process exit is already proved. Public cleanup now only releases the
     // collocated Playwright context; it cannot be mistaken for exit evidence.
+    entry.profileArchive = await preserveProfileArchive({ home, output, pid: child.pid });
     await closing.close();
     entry.playwrightContextClosedAfterExit = true;
     entry.graceful = true;
@@ -591,7 +621,10 @@ async function workflow() {
  finally {
   try { await close(); } catch(error) { failure ||= error; }
   if(server) { server.closeAllConnections(); await new Promise(resolve=>server.close(resolve)); }
-  if(!failure && teardown.every(entry=>entry.graceful)) {fs.rmSync(owned,{recursive:true,force:true});ownedDataRemoved=true;}
+  if(!failure && teardown.length && teardown.every(entry=>entry.graceful && entry.profileArchive?.ok)) {
+   try { fs.rmSync(owned,{recursive:true,force:true}); ownedDataRemoved=!fs.existsSync(owned); }
+   catch(error) { failure ||= error; }
+  }
   write(path.join(output,'verification.json'),{ok:!failure,sourceRoot:root,sourceSha256:sourceStart.sourceSha256,sourceFrozen:fingerprint(root).sourceSha256===sourceStart.sourceSha256,home,checks,screenshots,identities,teardown,rendererErrors:errors,modelRequestCount:requests.length,externalModelRequests:0,modelRequests:requests.map(({messages,model,path,stream,closed})=>({messages,model,path,stream,closed})),botPreservation,ownedDataRemoved,error:failure?.stack||null,installed:!!installedAuthorization,installedAuthorizationMarker:installedAuthorization?.authorizationMarkerPath||null,installedAuthorization,packaged:Boolean(selectedApp),candidateApp:installedAuthorization?null:selectedApp||null,installedApp:installedAuthorization?canonicalApp:null});
   console.log('Evidence: '+output); if(failure)process.exitCode=1;
  }

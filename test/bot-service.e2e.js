@@ -9,17 +9,48 @@ const { _electron } = require('playwright-core');
 const { Config } = require('../src/config');
 const { Store } = require('../src/store');
 const { fingerprint } = require('../src/build-fingerprint');
+const { preserveProfileArchive } = require('./unified-ui-archive-helper');
 const { appAction } = require('./ui-helpers');
 const root = path.resolve(__dirname, '..');
-const appPath = process.env.OPENBOT_E2E_APP;
+
+// Only the frozen unified candidate is added here; canonical authorization is unchanged.
+const unifiedEvidenceRoot = path.resolve(root, '..', 'native-mainline-evidence', '20261021-unified-workspace');
+const unifiedCandidate = path.join(unifiedEvidenceRoot, 'package/frozen09/output/OpenBot-darwin-arm64/OpenBot.app');
+function validateUnifiedCandidate(candidate, evidenceOutput) {
+  if (candidate !== unifiedCandidate) return false;
+  const regular = (file, directory) => {
+    const stat = fs.lstatSync(file);
+    assert(!stat.isSymbolicLink() && fs.realpathSync(file) === file, 'candidate paths cannot follow symlinks');
+    assert(directory ? stat.isDirectory() : stat.isFile(), 'candidate path type');
+  };
+  regular(candidate, true);
+  const archive = path.join(candidate, 'Contents/Resources/app.asar');
+  const executable = path.join(candidate, 'Contents/MacOS/OpenBot');
+  regular(archive, false); regular(executable, false); fs.accessSync(executable, fs.constants.X_OK);
+  assert(evidenceOutput.startsWith(unifiedEvidenceRoot + path.sep), 'candidate output must stay in unified evidence');
+  const asar = require('@electron/asar'), crypto = require('node:crypto');
+  const build = JSON.parse(asar.extractFile(archive, 'build-info.json').toString());
+  const pkg = JSON.parse(asar.extractFile(archive, 'package.json').toString());
+  const source = fingerprint(root);
+  assert.equal(build.sourceSha256, source.sourceSha256); assert.equal(build.version, require('../package.json').version);
+  assert.equal(pkg.version, build.version);
+  for (const [file, expected] of Object.entries(source.files)) {
+    assert.equal(crypto.createHash('sha256').update(asar.extractFile(archive, file)).digest('hex'), expected, 'candidate ASAR bytes: ' + file);
+  }
+  return true;
+}
+
+const appPath = process.env.OPENBOT_E2E_APP && path.resolve(process.env.OPENBOT_E2E_APP);
 const out = process.env.OPENBOT_E2E_OUT || fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-bot-service-ui-'));
+if (appPath) assert(validateUnifiedCandidate(appPath, path.resolve(out)), 'Only the exact frozen unified candidate is allowed; canonical is forbidden');
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'owned-bot-service-ui-'));
-const evidence = { checks: [], screenshots: [], identities: [], errors: [], fixtureCalls: 0, liveProvider: false };
+const userHome = fs.mkdtempSync(path.join(os.tmpdir(), 'owned-bot-service-home-'));
+const evidence = { checks: [], teardown: [], screenshots: [], identities: [], errors: [], fixtureCalls: 0, liveProvider: false };
 const before = fingerprint().sourceSha256;
 let app, page, failure, client;
 const calls = [], held = [];
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
-async function until(fn, label) { const end = Date.now() + 10000;
+async function until(fn, label, maximum = 10000) { const end = Date.now() + maximum;
   do { const result = await fn(); if (result) return result; await wait(40); } while (Date.now() < end);
   throw Error('Timeout: ' + label);
 }
@@ -39,7 +70,8 @@ const provider = http.createServer(async (req, res) => {
 });
 const env = { ...process.env };
 for (const key of Object.keys(env)) if (/^(OPENBOT_|GROKBOT_|ELECTRON_RUN_AS_NODE|NODE_OPTIONS)/.test(key) || /(?:API_KEY|TOKEN|SECRET|PASSWORD)$/.test(key)) delete env[key];
-env.OPENBOT_USERDATA = home;
+env.OPENBOT_USERDATA = home; env.HOME = userHome;
+for (const key of ['CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'KIMI_HOME']) delete env[key];
 async function launch() {
   app = await _electron.launch({ executablePath: appPath ? path.join(appPath, 'Contents/MacOS/OpenBot') : require('electron'),
     args: appPath ? [] : [root], cwd: root, env, timeout: 45000 });
@@ -47,9 +79,13 @@ async function launch() {
   page.on('pageerror', e => evidence.errors.push(e.message));
   await page.locator('#btn-settings').waitFor();
   await (await app.browserWindow(page)).evaluate(win => win.setSize(1440, 940));
-  const identity = await app.evaluate(({ app }) => ({ path: app.getAppPath(), home: app.getPath('userData'), packaged: app.isPackaged, version: app.getVersion() }));
+  const identity = await app.evaluate(({ app }) => ({ path: app.getAppPath(), home: app.getPath('userData'), packaged: app.isPackaged, version: app.getVersion(), executable: process.execPath, userHome: process.env.HOME }));
   assert.equal(identity.home, home); assert.equal(identity.packaged, Boolean(appPath));
+  assert.equal(identity.userHome, userHome); assert.equal(identity.version, require('../package.json').version);
+  assert.equal(identity.path, appPath ? path.join(appPath, 'Contents/Resources/app.asar') : root);
+  if (appPath) assert.equal(fs.realpathSync(identity.executable), fs.realpathSync(path.join(appPath, 'Contents/MacOS/OpenBot')));
   identity.runtime = (await page.evaluate(() => window.grokbot.info())).runtime;
+  assert.equal(identity.runtime.build.sourceSha256, before);
   evidence.identities.push(identity);
   await appAction(page, '#btn-settings'); await page.locator('#set-tab-apps').click();
   await until(async () => /已停止|Stopped/.test(await page.locator('#bot-service-state').innerText()), 'read initial service status');
@@ -75,7 +111,42 @@ async function api(url, token, method = 'GET', body) {
   const r = await fetch(url, { method, headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
     ...(body ? { body: JSON.stringify(body) } : {}) }); return { status: r.status, data: await r.json() };
 }
-async function closeApp() { if (app) { await app.close(); app = null; } }
+async function closeApp() {
+  if (!app) return;
+  const closing = app, child = closing.process(); app = null; page = null;
+  const file = path.join(out, 'quit-' + child.pid + '.jsonl');
+  const entry = { pid: child.pid, signalSent: false, graceful: false }; evidence.teardown.push(entry);
+  const exited = new Promise(resolve => child.exitCode !== null || child.signalCode !== null ? resolve({ code: child.exitCode, signal: child.signalCode }) : child.once('exit', (code, signal) => resolve({ code, signal })));
+  try {
+    const impl = closing._connection?.toImpl?.(closing);
+    const nodeSocket = impl?._nodeConnection?._transport?._ws, browserSocket = impl?._browserContext?._browser?._connection?._transport?._ws;
+    assert.equal(require('playwright-core/package.json').version, '1.62.1');
+    assert.equal(typeof nodeSocket?.terminate, 'function'); assert.equal(typeof browserSocket?.terminate, 'function');
+    // Match the reviewed Electron44/Playwright teardown in agent-workspace.e2e:
+    // normal App quit runs while attached, then the test debuggers detach.
+    await closing.evaluate(({ app }, filename) => {
+      const fs = process.getBuiltinModule('node:fs'), inspector = process.getBuiltinModule('node:inspector');
+      for (const event of ['before-quit', 'will-quit', 'quit']) app.on(event, (_event, code) => fs.appendFileSync(filename, JSON.stringify({ event, code }) + '\n'));
+      setTimeout(() => { inspector.close(); app.quit(); }, 500);
+      return { scheduled: true };
+    }, file);
+    nodeSocket.terminate();
+    await until(() => fs.existsSync(file) && fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map(JSON.parse).some(row => row.event === 'quit'), 'normal App quit', 45000);
+    browserSocket.terminate();
+    let timer;
+    const result = await Promise.race([exited, new Promise(resolve => { timer = setTimeout(() => resolve(null), 45000); })]).finally(() => clearTimeout(timer));
+    assert(result, 'Owned Electron must exit after normal quit'); assert.equal(result.code, 0); assert.equal(result.signal, null);
+    entry.lifecycle = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map(JSON.parse);
+    for (const event of ['before-quit', 'will-quit', 'quit']) assert(entry.lifecycle.some(row => row.event === event));
+    Object.assign(entry, { exitCode: result.code, signal: result.signal, graceful: true });
+    entry.profileArchive = await preserveProfileArchive({ home: home, output: out, pid: child.pid });
+    await closing.close();
+  } catch (error) {
+    entry.error = error.message;
+    if (child.exitCode === null && child.signalCode === null) { entry.signalSent = true; entry.forcedFailureCleanup = true; child.kill('SIGKILL'); await exited; }
+    throw error;
+  }
+}
 (async () => {
   try {
     fs.mkdirSync(out, { recursive: true });
@@ -168,7 +239,15 @@ async function closeApp() { if (app) { await app.close(); app = null; } }
     provider.closeAllConnections(); await new Promise(resolve => provider.close(resolve));
     evidence.fixtureCalls = calls.length; evidence.sourceBefore = before; evidence.sourceAfter = fingerprint().sourceSha256;
     evidence.passed = !failure && evidence.sourceBefore === evidence.sourceAfter;
-    fs.rmSync(home, { recursive: true, force: true }); evidence.profileRemoved = !fs.existsSync(home);
+    evidence.profileRemoved = false;
+    if (evidence.passed && evidence.teardown.length && evidence.teardown.every(entry => entry.graceful && entry.profileArchive?.ok)) {
+      try {
+        fs.rmSync(home, { recursive: true, force: true }); fs.rmSync(userHome, { recursive: true, force: true });
+        evidence.profileRemoved = !fs.existsSync(home) && !fs.existsSync(userHome);
+      } catch (error) { failure ||= error; evidence.passed = false; evidence.errors.push(error.message); }
+    }
+    if (failure) evidence.failure = { message: failure.message, stack: failure.stack };
+    evidence.retainedFailureFixtures = evidence.profileRemoved ? null : { home, userHome };
     fs.writeFileSync(path.join(out, 'verification.json'), JSON.stringify(evidence, null, 2) + '\n');
     console.log(JSON.stringify({ passed: evidence.passed, checks: evidence.checks.length, output: out }));
     if (!evidence.passed) process.exitCode = 1;

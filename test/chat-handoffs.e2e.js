@@ -7,11 +7,18 @@ const fs = require('node:fs'), path = require('node:path'), os = require('node:o
 const { _electron } = require('playwright-core');
 const { Config } = require('../src/config');
 const { appAction } = require('./ui-helpers');
+const {preserveProfileArchive,diagnoseOwnedPid}=require('./unified-ui-archive-helper');
 const { fingerprint } = require('../src/build-fingerprint');
 const root = path.resolve(__dirname, '..'), pkg = require('../package.json');
-assert(!process.env.OPENBOT_E2E_APP, 'Source acceptance never launches installed App');
-const selected = null;
+const selected = process.env.OPENBOT_E2E_APP && path.resolve(process.env.OPENBOT_E2E_APP);
 const executable = selected && (selected.endsWith('.app') ? path.join(selected, 'Contents/MacOS/OpenBot') : selected);
+if (selected) {
+  const allowed='/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/package/frozen09/output/OpenBot-darwin-arm64/OpenBot.app';
+  assert.equal(selected,allowed,'Only the frozen isolated candidate is allowed');
+  assert.equal(fs.realpathSync(selected),selected,'Candidate bundle must not be a symlink');
+  assert.equal(fs.realpathSync(executable),executable,'Candidate executable must not redirect');
+  const asar=path.join(selected,'Contents/Resources/app.asar');assert.equal(fs.realpathSync(asar),asar,'Candidate asar must not redirect');
+}
 const output = path.resolve(process.env.OPENBOT_E2E_OUT || fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-chat-handoffs-evidence-')));
 const owned = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-chat-handoffs-owned-')), data = path.join(owned, 'userdata');
 const ids = { brain: 'interact_brain', alpha: 'interact_alpha', beta: 'interact_beta', gamma: 'interact_gamma', delta: 'interact_delta' };
@@ -19,6 +26,7 @@ const names = { brain: '协作主脑', alpha: '分析伙伴', beta: '校验伙�
 const tokens = { brain: 'OWNED_INTERACTIONS_BRAIN', alpha: 'OWNED_INTERACTIONS_ALPHA', beta: 'OWNED_INTERACTIONS_BETA', gamma: 'OWNED_INTERACTIONS_GAMMA', delta: 'OWNED_INTERACTIONS_DELTA' };
 const checks = [], requests = [], errors = [], externalRequests = [], screenshots = [], snapshots = [];
 const gates = new Map();
+const appLogs=[];
 let app, page, origin, failure, identity;
 const identities=[],teardown=[], sourceBefore=fingerprint();
 const userHome=path.join(owned,'home');fs.mkdirSync(userHome,{recursive:true});
@@ -97,15 +105,23 @@ async function approve(role) {
   assert.equal(await button.getAttribute('data-approval-bot'), ids.brain); await button.click();
 }
 async function capture(label) {
+  assert.equal(await page.locator('#header-bot-switcher .bot-peer-flow:visible, #header-bot-switcher .bot-peer-arrow:visible, #task-strip .bot-task-route-arrow, #task-strip .bot-task-route-line, [data-chat-handoff] .chat-handoff-arrow').count(),0,'Formal conversation has no decorative connection glyphs');
+  const pseudo=await page.locator('#task-strip .bot-task-route').evaluateAll(nodes=>nodes.map(node=>({before:getComputedStyle(node,'::before').content,after:getComputedStyle(node,'::after').content})));
+  assert(pseudo.every(item=>['none','normal'].includes(item.before)&&['none','normal'].includes(item.after)),'Task identity route has no pseudo decoration');
+  const exchange=page.locator('[data-chat-handoff-exchange]');
+  if(await exchange.count())assert.equal(await exchange.locator('span').filter({hasText:/^[↔→]$/}).count(),0,'Pair exchange omits decorative arrow');
   await page.waitForTimeout(160);
   const file=label+'.png';await page.screenshot({path:path.join(output,file)});screenshots.push(file);
   snapshots.push({label,rows:await page.locator('[data-chat-handoff]').evaluateAll(nodes=>nodes.map(node=>({id:node.dataset.chatHandoff,direction:node.dataset.direction,text:node.textContent}))) });
 }
 async function launch() {
   const env = { ...process.env };
-  for (const key of Object.keys(env)) if (/^(?:OPENBOT_|GROKBOT_)/.test(key) || /API_KEY|API_BASE|BASE_URL|TOKEN|SECRET|PASSWORD/.test(key) || ['NODE_OPTIONS', 'ELECTRON_RUN_AS_NODE'].includes(key)) delete env[key];
-  Object.assign(env,{OPENBOT_USERDATA:data,HOME:userHome,CODEX_HOME:path.join(userHome,'.codex'),PATH:'/usr/bin:/bin'});
+  for (const key of Object.keys(env)) if (/^(?:OPENBOT_|GROKBOT_)/.test(key) || /API_KEY|API_BASE|BASE_URL|TOKEN|SECRET|PASSWORD/.test(key) || ['NODE_OPTIONS', 'ELECTRON_RUN_AS_NODE','CLAUDE_CONFIG_DIR','KIMI_HOME'].includes(key)) delete env[key];
+  Object.assign(env,{OPENBOT_USERDATA:data,HOME:userHome,CODEX_HOME:path.join(userHome,'.codex'),CLAUDE_CONFIG_DIR:path.join(userHome,'.claude'),KIMI_HOME:path.join(userHome,'.kimi'),PATH:'/usr/bin:/bin'});
   app = await _electron.launch({ executablePath: executable || require('electron'), args: executable ? [] : [root], cwd: root, env, timeout: 35000 });
+  const launchedChild=app.process(),launchedPid=launchedChild.pid;
+  for(const stream of ['stdout','stderr'])launchedChild[stream]?.on('data',bytes=>appLogs.push({at:new Date().toISOString(),pid:launchedPid,stream,text:bytes.toString()}));
+  for(const event of ['exit','close','error'])launchedChild.on(event,(code,signal)=>appLogs.push({at:new Date().toISOString(),pid:launchedPid,event,code:String(code),signal}));
   page = await app.firstWindow(); page.setDefaultTimeout(7000); page.on('pageerror', error => errors.push(error.message));
   page.on('request', request => { if (/^https?:/.test(request.url()) && !request.url().startsWith(origin + '/')) externalRequests.push(request.url()); });
   await page.locator('#chat-input').waitFor(); await (await app.browserWindow(page)).evaluate(win => win.setSize(1440, 940));
@@ -113,7 +129,11 @@ async function launch() {
   identity = await app.evaluate(({ app }) => ({ version: app.getVersion(), packaged: app.isPackaged, executable: process.execPath, appPath: app.getAppPath(), userData: app.getPath('userData') }));
   assert.equal(identity.userData, data); assert.equal(identity.version, pkg.version); assert.equal(identity.packaged, Boolean(executable));
   const info = await page.evaluate(() => window.grokbot.info()); identity.sourceSha256 = info.runtime.build.sourceSha256;
-  assert.equal(identity.appPath,root);assert.equal(identity.sourceSha256, sourceBefore.sourceSha256);identities.push({...identity});
+  assert.equal(identity.appPath, executable ? path.join(fs.realpathSync(selected), 'Contents/Resources/app.asar') : root);
+  assert.equal(identity.sourceSha256, sourceBefore.sourceSha256);
+  identity.home=await app.evaluate(({app})=>({electronReportedHome:app.getPath('home'),envHome:process.env.HOME,nodeHome:process.getBuiltinModule('node:os').homedir(),codexHome:process.env.CODEX_HOME}));assert.equal(identity.home.envHome,userHome);assert.equal(identity.home.nodeHome,userHome);
+  if(executable) { const crypto=require('node:crypto'); identity.asarSha256=crypto.createHash('sha256').update(fs.readFileSync(identity.appPath)).digest('hex'); assert.equal(fs.realpathSync(identity.executable),fs.realpathSync(executable)); }
+  identities.push({...identity});
   await page.evaluate(() => { window.__interactionApprovals = []; window.__interactionTasks = [];
     window.__handoffCopies=[];Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async id=>window.__handoffCopies.push(id)}});
     window.grokbot.onToolApproval(event => window.__interactionApprovals.push(event));
@@ -131,26 +151,41 @@ async function close() {
     const nodeSocket = impl?._nodeConnection?._transport?._ws, browserSocket = impl?._browserContext?._browser?._connection?._transport?._ws;
     assert.equal(require('playwright-core/package.json').version, '1.62.1');
     assert.equal(typeof nodeSocket?.terminate, 'function'); assert.equal(typeof browserSocket?.terminate, 'function');
+    entry.sockets=[];
+    for(const [name,socket] of [['node',nodeSocket],['browser',browserSocket]]) {
+      entry.sockets.push({name,event:'attached',at:Date.now(),readyState:socket.readyState});
+      for(const event of ['close','error'])socket.on(event,error=>entry.sockets.push({name,event,at:Date.now(),readyState:socket.readyState,error:event==='error'?String(error):undefined}));
+    }
     // Match the reviewed Electron44/Playwright teardown in agent-workspace.e2e:
     // normal App quit runs while attached, then the test debuggers detach.
-    await closing.evaluate(({ app }, filename) => {
+    await closing.evaluate(({ app,BrowserWindow }, filename) => {
       const fs = process.getBuiltinModule('node:fs'), inspector = process.getBuiltinModule('node:inspector');
-      for (const event of ['before-quit', 'will-quit', 'quit']) app.on(event, (_event, code) => fs.appendFileSync(filename, JSON.stringify({ event, code }) + '\n'));
-      setTimeout(() => { inspector.close(); app.quit(); }, 500);
+      const record=(event,code)=>fs.appendFileSync(filename,JSON.stringify({event,code,at:Date.now(),resources:process.getActiveResourcesInfo(),handles:process._getActiveHandles().map(h=>({type:h.constructor?.name,hasRef:typeof h.hasRef==='function'?h.hasRef():null})),inspector:inspector.url(),windows:BrowserWindow.getAllWindows().map(w=>({id:w.id,webContents:w.webContents.id}))})+'\n');
+      for (const event of ['before-quit','will-quit','quit'])app.on(event,(_event,code)=>record(event,code));
+      for(const event of ['beforeExit','exit'])process.on(event,code=>record('process-'+event,code));
+      setTimeout(()=>{record('inspector-close-start');inspector.close();if(inspector.url()!==undefined)throw Error('Inspector server still open');record('inspector-close-confirmed');app.quit();},500);
       return { scheduled: true };
     }, file);
-    nodeSocket.terminate();
+    entry.sockets.push({name:'node',event:'terminate',at:Date.now(),readyState:nodeSocket.readyState});nodeSocket.terminate();
     await until(() => fs.existsSync(file) && fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map(JSON.parse).some(row => row.event === 'quit'), 'normal App quit', 45000);
-    browserSocket.terminate();
+    entry.sockets.push({name:'browser',event:'terminate-after-quit',at:Date.now(),readyState:browserSocket.readyState});browserSocket.terminate();
+    let diagnostic;const diagnosticTimer=setTimeout(()=>{diagnostic=diagnoseOwnedPid({child,output,entry});},5000);
     let timer;
-    const result = await Promise.race([exited, new Promise(resolve => { timer = setTimeout(() => resolve(null), 45000); })]).finally(() => clearTimeout(timer));
+    const result = await Promise.race([exited, new Promise(resolve => { timer = setTimeout(() => resolve(null), 45000); })]).finally(() => {clearTimeout(timer);clearTimeout(diagnosticTimer);});
+    if(diagnostic)await diagnostic;
     assert(result, 'Owned Electron must exit after normal quit'); assert.equal(result.code, 0); assert.equal(result.signal, null);
     entry.lifecycle = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map(JSON.parse);
     for (const event of ['before-quit', 'will-quit', 'quit']) assert(entry.lifecycle.some(row => row.event === event));
     Object.assign(entry, { exitCode: result.code, signal: result.signal, graceful: true });
+    entry.archive=await preserveProfileArchive({home:data,output,pid:child.pid});
     await closing.close();
   } catch (error) {
-    entry.error = error.message;
+    entry.error = error.message;entry.exitCode=child.exitCode;entry.signal=child.signalCode;
+    const pending=path.join(data+'.unified-recovery','shutdown-pending.json');
+    entry.archiveFailureEvidence={home:data,recovery:data+'.unified-recovery',retained:true,pendingExists:fs.existsSync(pending)};
+    if(fs.existsSync(pending)){entry.archiveFailureEvidence.pendingCopy=path.join(output,'shutdown-pending-'+child.pid+'.json');fs.copyFileSync(pending,entry.archiveFailureEvidence.pendingCopy);}
+    fs.writeFileSync(path.join(output,'profile-archive-failure-'+child.pid+'.json'),JSON.stringify(entry.archiveFailureEvidence,null,2)+'\n');
+    entry.lifecycle=fs.existsSync(file)?fs.readFileSync(file,'utf8').split('\n').filter(Boolean).map(JSON.parse):[];
     if (child.exitCode === null && child.signalCode === null) { entry.signalSent = true; entry.forcedFailureCleanup = true; child.kill('SIGKILL'); await exited; }
     throw error;
   }
@@ -278,7 +313,8 @@ async function close() {
 }).finally(async()=>{
   try{await close();}catch(error){failure=failure||error;console.error(error.stack);}
   server.closeAllConnections();await new Promise(resolve=>server.close(resolve));
-  fs.writeFileSync(path.join(output,'receipt.json'),JSON.stringify({ok:!failure,failure:failure&&failure.stack,checks,screenshots,snapshots,identities,teardown,
-    rendererErrors:errors,externalRequests,requests,ownedFixture:owned,sourceBefore,sourceAfter:fingerprint(),isolation:{ownedHome:true,ownedUserData:true,loopbackOnly:true,realAppUntouched:true,clipboardSink:true}},null,2)+'\n');
-  if(!failure)fs.rmSync(owned,{recursive:true,force:true});process.exitCode=failure?1:0;
+  if(!failure)try{fs.rmSync(owned,{recursive:true,force:true});}catch(error){failure=error;}
+  fs.writeFileSync(path.join(output,'receipt.json'),JSON.stringify({ok:!failure,failure:failure&&failure.stack,checks,screenshots,snapshots,identities,teardown,appLogs,
+    temporaryProfileRemoved:!fs.existsSync(owned),rendererErrors:errors,externalRequests,requests,ownedFixture:owned,sourceBefore,sourceAfter:fingerprint(),isolation:{ownedHome:true,ownedUserData:true,loopbackOnly:true,realAppUntouched:true,clipboardSink:true}},null,2)+'\n');
+  process.exitCode=failure?1:0;
 });

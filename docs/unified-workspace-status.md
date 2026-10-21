@@ -1,12 +1,12 @@
 # 统一工作空间执行状态
 
-状态：M0–M7 实施与验收中，尚未交付；没有将最终 41 项提前标为通过。
+状态：M0–M7 实施与验收中，尚未交付；原41项及CH8、FC4、SV6共59项均须以最终包证据关闭。
 
 权威方案：/Users/mac/WorkBuddy/2026-10-18-01-38-45/OPENBOT-UNIFIED-WORKSPACE-DELIVERY-PLAN.md
 
 ## 当前源码与所有权
 
-独立树 native-unified-workspace / codex/unified-workspace-native，当前frozen06产品提交90f0050b31ae09493594af33792c412051529dbb；组合候选版本0.11.0，源码摘要a0ef28658e35108f94bc9a4e34b53dc3a4dc2453696897e15676267f16cc7598（312文件），UI基线保持。基底 2eda1277，窄合 team e506597、desktop 25585de/9dcd8e6，另按文件窄合 executor-creation 1856ad9 产品。未整树替换 renderer，未复制其他树 WIP。executor-logos 仅窄导入已验收的23个静态素材/来源许可文件，用于本轮工程留痕；其新建选择器以及 chat-handoffs 等其余独立增量尚未合入，不作为本候选已完成能力。
+独立树 native-unified-workspace / codex/unified-workspace-native，当前集成提交e3bcadfc3551b068f6a6ac39f2ca6b9b33d645f7，版本0.11.0。已真实合入当前安装主线native-bot-service-install/6bdf4f26的执行器选择器、任务交流、API/MCP及团队能力，保留统一工作空间与侧栏偏好。独立合流审查26项通过；UI保护集130文件/1inline，交接动效经独立Luna04实际像素复核接受，仅批准3条保护hash变化；最终包组合界面仍待复验。交接产品提交d2c109789eacb7066c77e9b4596b746838ae103c，最终源码与产物身份尚未冻结。06源UI曾发生OS退出约31s而helper15s先超时。已将helper等待明确为60s、保留45s正常退出门槛；真实红绿及Node/Electron各19项经独立审查通过。07源UI28项、正常exit0/null与55文件归档核验通过；原生31s延迟根因仍未知，旧失败未改标通过。下文frozen01–08等为历史阶段记录，不代表当前交付通过。
 
 root 负责后端、主进程/预载装配、真实执行及交付。Luna（gpt-6-luna/max）负责统一导航组件、样式及 UI 行为与性能验证；另一 Luna 任务负责独立像素审查。后台子代理分别实施存储/恢复及检索，按明确窄范围交接；独立审查不冒充自审。
 
@@ -188,6 +188,6 @@ Initial packaged S `package/scope-final-07` failed after1 behavior check: first 
 
 ## 2026-10-21 后续原生主线合流与交接动效修订（进行中）
 
-用户要求正文去除交接装饰箭头，侧栏头像改为细线与流动亮点。当前正式主线已前进至 native-bot-service-install /6bdf4f26（0.10.26，含既有团队、执行器创建、聊天交接、BOT API/MCP）；准备按 Git 与文件差异合流，保留全部已验能力及本树统一工作空间，不整树替换 renderer。视觉由 Luna 按实际截图确认后实现，尚未改入产品。
+用户要求正文去除交接装饰箭头，侧栏头像改为细线与流动亮点。当前正式主线已前进至 native-bot-service-install /6bdf4f26（0.10.26，含既有团队、执行器创建、聊天交接、BOT API/MCP）；已通过真实 Git merge e3bcadfc 合入并经独立26项审查，保留本树统一工作空间与侧栏偏好。Luna已实现正文移除装饰箭头、侧栏短线加流动亮点；源交互28项和正文13项通过，最新几何已获独立Luna04视觉接受，07行为/正常退出/归档复验通过；尚未冻结新包。
 
 旧 frozen08-corrected 的 U13 与 UE219 通过；构建命令正常退出，但 sync-cloud-resources 为 cloud-resources/npm-package.json 同步 sidebar 测试命令，使 source 从 e1e96be6… 变为 cde4d573…，稳定性守卫拒绝交付。旧App/DMG只保留中间证据，无发布manifest，不当最终包。后续先同步生成资源再冻结；失败原件保留。未启动/安装该候选，未替换正式App或用户资料。

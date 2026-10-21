@@ -10,10 +10,41 @@ const path = require('node:path');
 const { _electron } = require('playwright-core');
 const { appAction } = require('./ui-helpers');
 const { fingerprint } = require('../src/build-fingerprint');
+const { preserveProfileArchive } = require('./unified-ui-archive-helper');
 
-assert(!process.env.OPENBOT_E2E_APP, 'This acceptance runs the current source only, never an installed App');
 const root = path.resolve(__dirname, '..');
+
+// Only the frozen unified candidate is added here; canonical authorization is unchanged.
+const unifiedEvidenceRoot = path.resolve(root, '..', 'native-mainline-evidence', '20261021-unified-workspace');
+const unifiedCandidate = path.join(unifiedEvidenceRoot, 'package/frozen09/output/OpenBot-darwin-arm64/OpenBot.app');
+function validateUnifiedCandidate(candidate, evidenceOutput) {
+  if (candidate !== unifiedCandidate) return false;
+  const regular = (file, directory) => {
+    const stat = fs.lstatSync(file);
+    assert(!stat.isSymbolicLink() && fs.realpathSync(file) === file, 'candidate paths cannot follow symlinks');
+    assert(directory ? stat.isDirectory() : stat.isFile(), 'candidate path type');
+  };
+  regular(candidate, true);
+  const archive = path.join(candidate, 'Contents/Resources/app.asar');
+  const executable = path.join(candidate, 'Contents/MacOS/OpenBot');
+  regular(archive, false); regular(executable, false); fs.accessSync(executable, fs.constants.X_OK);
+  assert(evidenceOutput.startsWith(unifiedEvidenceRoot + path.sep), 'candidate output must stay in unified evidence');
+  const asar = require('@electron/asar'), crypto = require('node:crypto');
+  const build = JSON.parse(asar.extractFile(archive, 'build-info.json').toString());
+  const pkg = JSON.parse(asar.extractFile(archive, 'package.json').toString());
+  const source = fingerprint(root);
+  assert.equal(build.sourceSha256, source.sourceSha256); assert.equal(build.version, require('../package.json').version);
+  assert.equal(pkg.version, build.version);
+  for (const [file, expected] of Object.entries(source.files)) {
+    assert.equal(crypto.createHash('sha256').update(asar.extractFile(archive, file)).digest('hex'), expected, 'candidate ASAR bytes: ' + file);
+  }
+  return true;
+}
+
+const selectedApp = process.env.OPENBOT_E2E_APP && path.resolve(process.env.OPENBOT_E2E_APP);
 const output = path.resolve(process.env.OPENBOT_E2E_OUT || path.join(root, '../native-mainline-evidence/20261021-executor-logos/ui'));
+if (selectedApp) assert(validateUnifiedCandidate(selectedApp, output), 'Only the exact frozen unified candidate is allowed');
+const executable = selectedApp && path.join(selectedApp, 'Contents/MacOS/OpenBot');
 const owned = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-creation-ui-owned-'));
 const userData = path.join(owned, 'data'), userHome = path.join(owned, 'home'), binDir = path.join(owned, 'bin');
 const marker = path.join(owned, 'protocol.jsonl'), auth = path.join(owned, 'auth.json');
@@ -99,7 +130,7 @@ async function launch(label) {
     ['NODE_OPTIONS', 'ELECTRON_RUN_AS_NODE', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'KIMI_HOME'].includes(key)) delete env[key];
   Object.assign(env, { OPENBOT_USERDATA: userData, HOME: userHome, CODEX_HOME: path.join(userHome, '.codex'),
     PATH: binDir + path.delimiter + '/usr/bin:/bin', OWNED_ADAPTER_MARKER: marker, OWNED_ADAPTER_AUTH: auth });
-  app = await _electron.launch({ executablePath: require('electron'), args: [root], cwd: root, env, timeout: 35000 });
+  app = await _electron.launch({ executablePath: executable || require('electron'), args: executable ? [] : [root], cwd: root, env, timeout: 35000 });
   app.process().stdout?.on('data', bytes => logs.push({ label, stream: 'stdout', text: bytes.toString() }));
   app.process().stderr?.on('data', bytes => logs.push({ label, stream: 'stderr', text: bytes.toString() }));
   page = await app.firstWindow(); page.setDefaultTimeout(9000);
@@ -113,9 +144,11 @@ async function launch(label) {
     session.defaultSession.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (details, done) => {
       global.__adapterNetwork.push(details.url); done({ cancel: true });
     });
-    return { userData: app.getPath('userData'), appPath: app.getAppPath(), packaged: app.isPackaged, executable: process.execPath, version: app.getVersion() };
+    return { userData: app.getPath('userData'), appPath: app.getAppPath(), packaged: app.isPackaged, executable: process.execPath, version: app.getVersion(), userHome: process.env.HOME };
   });
-  assert.equal(identity.userData, userData); assert.equal(identity.appPath, root); assert.equal(identity.packaged, false);
+  assert.equal(identity.userHome, userHome); assert.equal(identity.userData, userData); assert.equal(identity.appPath, selectedApp ? path.join(selectedApp, 'Contents/Resources/app.asar') : root); assert.equal(identity.packaged, Boolean(selectedApp));
+  assert.equal(identity.version, require('../package.json').version);
+  if (selectedApp) assert.equal(fs.realpathSync(identity.executable), fs.realpathSync(executable));
   const info = await page.evaluate(() => window.grokbot.info());
   identity.sourceSha256 = info.runtime.build.sourceSha256; identity.label = label;
   assert.equal(identity.sourceSha256, sourceBefore.sourceSha256, 'runtime must match this frozen source');
@@ -156,6 +189,7 @@ async function close() {
     entry.lifecycle = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map(JSON.parse);
     for (const event of ['before-quit', 'will-quit', 'quit']) assert(entry.lifecycle.some(row => row.event === event));
     Object.assign(entry, { exitCode: result.code, signal: result.signal, graceful: true });
+    entry.profileArchive = await preserveProfileArchive({ home: userData, output: output, pid: child.pid });
     await closing.close();
   } catch (error) {
     entry.error = error.message;
@@ -353,7 +387,10 @@ async function create(executorId, name) {
   if (page && failure) await page.screenshot({ path: path.join(output, 'failure.png') }).catch(() => {});
   const protocol = events();
   await close().catch(error => { failure ||= { message: error.message, stack: error.stack }; });
-  if (!failure) fs.rmSync(owned, { recursive: true, force: true });
+  if (!failure && teardown.length && teardown.every(entry => entry.graceful && entry.profileArchive?.ok)) {
+    try { fs.rmSync(owned, { recursive: true, force: true }); }
+    catch (error) { failure ||= { message: error.message, stack: error.stack }; }
+  }
   write(path.join(output, 'bot-creation-verification.json'), { schema: 'openbot.bot-creation-ui/1', ok: !failure, passed: checks.length,
     checks, screenshots, sourceBefore, sourceAfter: fingerprint(), identities, rendererErrors: errors, network, teardown, logs, protocol,
     temporaryProfilesRemoved: !fs.existsSync(owned), retainedFailureFixtures: failure ? owned : null, failure,

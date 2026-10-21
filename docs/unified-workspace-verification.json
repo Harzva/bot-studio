@@ -2,19 +2,20 @@
   "schemaVersion": 1,
   "goal": "统一工作空间完整交付",
   "planPath": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/OPENBOT-UNIFIED-WORKSPACE-DELIVERY-PLAN.md",
-  "planSha256": "4d90f93fd991b7b7806a8114d3e7d759ca2ace8287f52cea117b438fddc957d3",
+  "planSha256": "a280632ced2cc0edd2b902350996c0180d444627c83b9332cda1bf19af08d61d",
   "status": "in_progress",
-  "updatedAt": "2026-10-21T14:10:27.589378+00:00",
+  "updatedAt": "2026-10-21T14:44:50.716Z",
   "source": {
     "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-unified-workspace",
     "branch": "codex/unified-workspace-native",
     "baseCommit": "2eda1277f6df83d7b31933d4f3247f12deb0c3d1",
-    "integrationCommit": "2b03aac22cf74af85fdcd38a08a2a675df42e000",
+    "integrationCommit": "e3bcadfc3551b068f6a6ac39f2ca6b9b33d645f7",
     "includedProducts": [
       "e506597c89833faa31ad42bd3b1ed50fe4853292",
       "25585deb6f3084d45ae15c762e80278b9dfeb09d",
       "9dcd8e6a46c1b9b8bde35f259c7c838b4a55c0a5",
-      "1856ad9ddab76b3488d908b2e587c7f7599d4aa5"
+      "1856ad9ddab76b3488d908b2e587c7f7599d4aa5",
+      "6bdf4f26e0c6d4cd669b32d0dd83fc24d802c7f2"
     ],
     "finalCommit": null,
     "sourceSha256": null,
@@ -1135,9 +1136,69 @@
       "electronReceipt": "source/electron-unified-final-08-corrected.json",
       "buildReceipt": "package/frozen08-corrected/build-receipt.json",
       "reason": "Generated cloud package metadata synchronized sidebar test command during build; stability gate rejected final identity. User also added handoff indicator refinement, so candidate is superseded."
+    },
+    "mainlineAndHandoff09": {
+      "status": "in_progress",
+      "mergeCommit": "e3bcadfc3551b068f6a6ac39f2ca6b9b33d645f7",
+      "installedSourceCommit": "6bdf4f26e0c6d4cd669b32d0dd83fc24d802c7f2",
+      "mergeReview": "source/mainline-integration-review-09.json",
+      "uiBaseline": "130 protected files/1inline; handoff source visuals accepted, final packaged combined UI remains pending",
+      "requirements": "Sidebar line plus one moving light, actual direction/running only; chat decorative arrows removed; 59 final gates retained",
+      "installationPerformed": false
+    },
+    "handoffSourceUi09": {
+      "status": "source_ui_pass_final_package_pending",
+      "sourceSha256": "280fd13aff8bd5e580a6d7d25f3ef57d673f1bdad0848e26468a5c39ca0885b1",
+      "evidenceType": "source-ui",
+      "interactions": {
+        "report": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/source/09-motion-tests/bot-interactions-07/bot-interactions-verification.json",
+        "checks": 28,
+        "normalExits": 1,
+        "archivesComplete": 1,
+        "themeVerification": "Eight matrix captures verified actual native appearance, renderer media and computed backgrounds; prior04 dark-labelled matrix was light and is superseded.",
+        "overallPassed": true
+      },
+      "conversation": {
+        "report": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/source/09-motion-tests/chat-handoffs-02/receipt.json",
+        "checks": 13,
+        "normalExits": 2,
+        "archivesComplete": 2,
+        "sourceSha256": "5abf46b0b1c75a1935de532f77e026e7e657e507055384c40faf1adc9d03022b",
+        "reuseReason": "Only sidebar connector contrast changed after chat02; final package conversation acceptance is still required."
+      },
+      "historicalFailures": {
+        "visual": "source/09-motion-tests/handoff-independent-visual-review-09.json",
+        "quit": "source/09-motion-tests/bot-interactions-03/bot-interactions-verification.json",
+        "quitDiagnosis": "source/handoff-quit-diagnostic-09.json",
+        "note": "03 observed quit(code0) but process exit timed out, forced cleanup; root cause unproven. Later04 and chat02 actual exit0/null, no product cleanup change. Earlier test HOME assertion/evaluate require error and cleanup race are separately preserved.",
+        "visualSecond": "source/09-motion-tests/handoff-independent-visual-review-09-02.json",
+        "visualReason": "The earlier local connector was too faint; after contrast correction the light still merges with the peer avatar rim, so local geometry is being revised. None of these visual reviews is accepted.",
+        "visualThird": "source/09-motion-tests/handoff-independent-visual-review-09-03.json",
+        "quitSecond": "source/09-motion-tests/bot-interactions-06/bot-interactions-verification.json",
+        "quitSecondDiagnosis": "source/handoff-quit-diagnostic-09-02.json"
+      },
+      "finalPackageVerified": false,
+      "visualReview": "source/09-motion-tests/handoff-independent-visual-review-09-04.json",
+      "visualStatus": "pass",
+      "productCommit": "d2c109789eacb7066c77e9b4596b746838ae103c",
+      "visualEvidenceSourceSha256": "8d4542b6e966e42b7662abcae2c98a7f983b98eef4bf3bd8b6129a1c9e016bec",
+      "visualReuseReason": "Reviewed geometry/CSS is unchanged; later changes are approved baseline metadata and nonvisual bounded archive-helper waiting. Final package screenshots remain required."
+    },
+    "profileParentExitBudget09": {
+      "status": "targeted_regression_and_source_ui_pass",
+      "report": "source/profile-exit-budget-09/receipt.json",
+      "diagnosis": "source/handoff-quit-diagnostic-09-02.json",
+      "actualRed": "Old15s helper failed after real17s live-parent delay",
+      "nodeTests": 19,
+      "electronTests": 19,
+      "helperParentWaitMs": 60000,
+      "actualOsExitGateMs": 45000,
+      "nativeExitDelayRootCause": "unknown; no valid native stack, not claimed fixed",
+      "constraints": "No reads while original boot/PID/start alive; nonce, shutdown fence, exclusive lock, bounded failure and safe startup recovery retained",
+      "independentReview": "source/profile-exit-budget-09/independent-review.json"
     }
   },
-  "planVersion": "1.7",
+  "planVersion": "1.8",
   "planAmendments": [
     {
       "previousVersion": "1.1",
