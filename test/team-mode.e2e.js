@@ -50,9 +50,12 @@ else if(selectedApp && !validateIntegrationCandidate()){
 // This integration owns one additional candidate; the historical canonical
 // authorization above remains pinned to the original Team installation.
 function validateIntegrationCandidate() {
- if (selectedApp !== integrationCandidate) return false;
+ const supervisorRoot = path.resolve(root, '..', 'native-mainline-evidence', '20261021-supervisor-longtask');
+ const allowedRoot = selectedApp === integrationCandidate ? integrationRoot :
+   selectedApp === path.join(supervisorRoot, 'candidate', 'OpenBot.app') ? supervisorRoot : null;
+ if (!allowedRoot) return false;
  if (fs.realpathSync(selectedApp) !== selectedApp || fs.lstatSync(selectedApp).isSymbolicLink()) throw new Error('Integration candidate must be the exact owned non-symlink directory');
- if (output !== integrationRoot && !output.startsWith(integrationRoot + path.sep)) throw new Error('Integration output must stay under its owned evidence directory');
+ if (output !== allowedRoot && !output.startsWith(allowedRoot + path.sep)) throw new Error('Integration output must stay under its owned evidence directory');
  const archive = path.join(selectedApp, 'Contents', 'Resources', 'app.asar');
  const asar = require('@electron/asar');
  const build = JSON.parse(asar.extractFile(archive, 'build-info.json').toString());

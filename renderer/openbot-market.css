@@ -52,14 +52,39 @@
 .ob-market-missions{border-top:1px solid var(--border-soft);margin-top:20px;padding-top:14px}
 .ob-market-mission{padding:10px 0;border-bottom:1px solid var(--border-soft)}
 .ob-market-mission:last-child{border-bottom:0}
-.ob-market-mission-head{display:flex;align-items:center;gap:10px;margin-bottom:6px}
+.ob-market-mission-head{display:flex;align-items:center;gap:10px;margin-bottom:6px;flex-wrap:wrap}
 .ob-market-mission-head strong{font-size:12.5px;font-weight:500}
+.ob-market .ob-market-mission-head .ob-market-stop{margin:0 0 0 auto;padding:4px 8px;color:var(--danger);font-size:11px;white-space:nowrap}
+.ob-market .ob-market-mission-head .ob-market-stop:hover{color:var(--danger)}
+.ob-market-verification-state{display:flex;align-items:center;gap:7px;margin:2px 0 6px}
+.ob-market-verification-state::before{content:"";width:6px;height:6px;flex:none;border-radius:50%;background:var(--text-3)}
+.ob-market-verification-state[data-state=running]::before{background:var(--accent)}
+.ob-market-verification-state[data-state=done]::before{background:var(--ok,var(--text-2))}
+.ob-market-verification-state[data-state=attention]::before{background:var(--danger)}
 .ob-market-mission-goal{font-size:13px;line-height:1.6;margin:4px 0;overflow-wrap:anywhere}
 .ob-market-mission button{border:1px solid var(--border-soft);margin-top:8px}
 .ob-market-mission .ob-market-primary{margin-top:8px}
 .ob-market-status-badge{display:inline-flex}
 p.ob-market-status-active,p.ob-market-status-complete{color:var(--ok,var(--text-2))}
 p.ob-market-status-needs_user,p.ob-market-status-paused{color:var(--danger)}
+.ob-market-checks{margin-top:10px}
+.ob-market-check-scope{margin-top:10px;padding-top:8px;border-top:1px solid var(--border-soft)}
+.ob-market-check-scope .ob-market-note{margin:6px 0}
+.ob-market-check-policy{max-width:70ch}
+.ob-market-check-list{padding-left:18px;margin:6px 0;font-size:12px;line-height:1.65;overflow-wrap:anywhere}
+.ob-market-check-heading{font-size:12px;font-weight:600;margin:14px 0 6px}
+.ob-market-check-receipt{border-top:1px solid var(--border-soft);padding:7px 0}
+.ob-market-check-receipt>summary{cursor:pointer;color:var(--text-2);font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+.ob-market-check-result{display:inline-block;margin-right:8px;font-size:11px;font-weight:600}
+.ob-market-check-result-pass{color:var(--ok,var(--text-2))}
+.ob-market-check-result-fail{color:var(--danger)}
+.ob-market-check-result-unknown{color:var(--text-3)}
+.ob-market-check-name{min-width:0;overflow-wrap:anywhere}
+.ob-market-check-receipt-body{padding:2px 0 0 20px}
+.ob-market-check-receipt-body .ob-market-note{margin:5px 0;overflow-wrap:anywhere}
+.ob-market-check-hash-line{overflow-wrap:anywhere;word-break:break-word}
+.ob-market-check-hash{font-size:11px;white-space:normal;overflow-wrap:anywhere;word-break:break-all}
+.ob-market-check-error{color:var(--danger)}
 .ob-market-addsource{display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--border-soft);margin-top:20px;padding-top:14px}
 .ob-market-addsource h4{margin-bottom:2px}
 .ob-market-addsource input{background:var(--mac-inset);border:0;border-radius:6px;color:var(--text);font:inherit;font-size:12px;padding:9px 10px;caret-color:var(--accent)}

@@ -5,6 +5,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { writeJson, validBotId } = require('./persistence');
 const { reviewContract } = require('./supervisor-role');
+const { normalizeChecks } = require('./supervisor-checks');
 const copy = value => JSON.parse(JSON.stringify(value));
 const terminal = task => task && ['done', 'failed', 'canceled', 'interrupted'].includes(task.status);
 function fail(message) { throw Object.assign(new Error(message), { code: 'SUPERVISION_INVALID' }) }
@@ -40,8 +41,9 @@ function text(value, max) {
 // One local owner (the desktop process). TaskBoard remains the execution ledger.
 // Persist dispatch intent before enqueue and reuse that exact task id after a crash.
 class Supervisor {
-  constructor({ file, board, dispatch, authorize, workspace, changed = () => {} }) {
-    Object.assign(this, { file, board, dispatch, authorize, workspace, changed });
+  constructor({ file, board, dispatch, authorize, workspace, changed = () => {}, checksEngine = null, taskIntegrity = () => ({ reliable: true }), canRetryReview = () => false }) {
+    Object.assign(this, { file, board, dispatch, authorize, workspace, changed, checksEngine, taskIntegrity, canRetryReview });
+    this.verifying = new Map();
     this.closed = false;
     this.jobs = new Map();
     this.dirty = new Set();
@@ -77,7 +79,7 @@ class Supervisor {
     const spec = { objective: text(req.objective, 1500), instruction: text(req.instruction, 2500),
       criteria: (req.criteria || []).map(s => text(s, 300)), workerBotId: req.workerBotId,
       maxRounds: req.maxRounds === undefined ? 3 : req.maxRounds,
-      checks: (req.checks || []).map(c => ({ file: text(c.file, 180), contains: text(c.contains, 1000) })) };
+      checks: normalizeChecks(req.checks) };
     if (!spec.criteria.length || spec.criteria.length > 10 || !spec.checks.length || spec.checks.length > 8 ||
         !Number.isInteger(spec.maxRounds) || spec.maxRounds < 1 || spec.maxRounds > 10) fail('需要完成标准、产物检查及1至10轮预算');
     for (const c of spec.checks) {
@@ -93,11 +95,34 @@ class Supervisor {
       status: 'active', round: 1, history: [], createdAt: Date.now(), pending: null };
     m.authority = this.authorize(m);
     m.cwd = fs.realpathSync(this.workspace(m.workerBotId));
+    if (m.checks.some(c => c.kind?.startsWith('node-'))) {
+      if (!this.checksEngine || !grant.supervisionContract) fail('Node验收需要宿主预览及明确审批');
+      const contract = this.preview(req, owner);
+      if (JSON.stringify(contract) !== JSON.stringify(grant.supervisionContract)) fail('验收目录或Node身份已在审批期间变化');
+      m.checkContract = contract;
+    }
     m.pending = { id: m.id + '_1_worker', kind: 'worker', instruction: m.instruction, phase: 'prepared' };
     this.state.missions.push(m);
     try { this.save(); } catch (error) { this.state.missions.pop(); throw error; }
     this.wake(m.id);
     return copy(m);
+  }
+  preview(req, owner) {
+    const checks = normalizeChecks(req.checks);
+    this.authorize({ supervisorBotId: owner, workerBotId: req.workerBotId });
+    const cwd = fs.realpathSync(this.workspace(req.workerBotId));
+    if (!this.checksEngine) { if (checks.some(c => c.kind?.startsWith('node-'))) fail('宿主没有Node验收能力'); return { version: 1, cwd, checks, node: null }; }
+    return this.checksEngine.plan(checks, cwd);
+  }
+  pinnedTaskIds() {
+    const ids = new Set();
+    for (const m of this.state.missions) if (m.status === 'active') {
+      if (m.pending?.id) ids.add(m.pending.id);
+      ids.add(m.id + '_' + m.round + '_worker');
+      for (const h of m.history || []) { ids.add(h.workerTaskId); ids.add(h.reviewTaskId); }
+      for (const id of m.reviewAttempts || []) ids.add(id);
+    }
+    return ids;
   }
   prepare(m, kind, instruction) {
     this.update(m, { pending: { id: m.id + '_' + m.round + '_' + kind, kind, instruction, phase: 'prepared' } });
@@ -114,6 +139,8 @@ class Supervisor {
       criteria: m.criteria, checks: m.checks, checksResult: m.checksResult || null,
       createdAt: m.createdAt, updatedAt: m.updatedAt || m.createdAt,
       pendingKind: m.pending ? m.pending.kind : null,
+      verification: m.verification ? { stage: m.verification.stage, phase: m.verification.phase } : null,
+      checkContract: m.checkContract || null, reviewAttempts: (m.reviewAttempts || []).length,
       history: (m.history || []).slice(-3).map(h => ({ round: h.round, action: h.action, reason: String(h.reason || '').slice(0, 400) }))
     }));
   }
@@ -137,6 +164,7 @@ class Supervisor {
       this.closed = true;
       saveError = error;
     }
+    this.verifying.get(id)?.abort();
     const task = m.pending && this.board.get(m.pending.id);
     if (task && !terminal(task)) this.board.cancel(task.id);
     if (saveError) throw saveError;
@@ -156,8 +184,16 @@ class Supervisor {
   }
   recover() {
     for (const m of this.state.missions.filter(m => m.status === 'active')) {
-      if (!m.pending) this.update(m, { status: 'needs_user', reason: '任务检查点不完整，未重新派单' });
-      else this.wake(m.id);
+      const integrity = this.taskIntegrity();
+      if (!integrity.reliable && !(integrity.missing && integrity.safeInitial === true && m.round === 1 && m.pending?.phase === 'prepared' && !m.history.length && !m.verification)) {
+        this.update(m, { status: 'needs_user', reason: '执行账本缺失、损坏或来自备份，不能确认副作用，未重新派单' });
+      } else if (!m.pending) this.update(m, { status: 'needs_user', reason: '任务检查点不完整，未重新派单' });
+      else if (m.verification?.phase === 'running' && m.checks.some(c => c.kind === 'node-test')) {
+        this.update(m, { status: 'needs_user', reason: 'Node测试验收在退出时未确认结果，需核查副作用，未自动重跑' });
+      } else {
+        if (m.verification?.phase === 'running') this.update(m, { verification: null });
+        this.wake(m.id);
+      }
     }
   }
   wake(id) {
@@ -193,6 +229,31 @@ class Supervisor {
       } catch (error) { return { ...check, ok: false, error: error.code || error.message }; }
     });
   }
+  current(m) {
+    return !this.closed && this.get(m.id) === m && m.status === 'active';
+  }
+  async collectProof(m, stage) {
+    if (!this.current(m)) return null;
+    if (fs.realpathSync(this.workspace(m.workerBotId)) !== m.cwd) fail('执行目录身份已变化');
+    if (m.verification?.stage === stage && m.verification.phase === 'done' && m.verification.round === m.round) {
+      if (this.checksEngine && !this.checksEngine.fresh(m, m.verification.results)) fail('已保存验收与当前产物不一致，需要重新核查');
+      if (m.verification.results.some(r => r.ambiguous)) fail('已保存测试回执结果不明，需人工核查');
+      return m.verification.results;
+    }
+    const controller = new AbortController();
+    this.verifying.set(m.id, controller);
+    this.update(m, { verification: { stage, phase: 'running', round: m.round, startedAt: Date.now() } });
+    try {
+      const results = this.checksEngine ? await this.checksEngine.run(m, { signal: controller.signal, stage }) : this.proof(m);
+      if (!this.current(m) || controller.signal.aborted) return null;
+      if (fs.realpathSync(this.workspace(m.workerBotId)) !== m.cwd) fail('验收期间执行目录发生变化');
+      if (JSON.stringify(this.authorize(m)) !== JSON.stringify(m.authority)) fail('验收期间Bot绑定或权限变化');
+      if (this.checksEngine && results.every(r => r.ok) && !this.checksEngine.fresh(m, results)) fail('验收证据缺失、运行时或项目输入已变化');
+      this.update(m, { verification: { stage, phase: 'done', round: m.round, results }, checksResult: results });
+      if (results.some(r => r.ambiguous)) fail('Node测试未确认正常结束，需要核查副作用，未自动重跑');
+      return results;
+    } finally { if (this.verifying.get(m.id) === controller) this.verifying.delete(m.id); }
+  }
   async drive(id) {
     for (;;) {
       const m = this.get(id);
@@ -226,12 +287,22 @@ class Supervisor {
       if (!terminal(task)) return;
       if (task.status === 'canceled') { this.stop(m.supervisorBotId, m.id, '执行任务被主动取消'); return; }
       if (task.resultPending || task.remoteCancelPending || ['sending', 'unknown'].includes(task.remoteSubmission)) fail('执行结果尚未可靠保存，需核对原回执');
-      if (task.status === 'interrupted') fail('重启恢复发现未确认的中断执行，需核对已发生的操作，未自动重跑');
+      if (task.completionStatus === 'unknown') fail('执行结果不明确，需核对已发生的操作，未自动重跑');
+      if (task.status === 'interrupted') {
+        if (pending.kind !== 'review' || !this.canRetryReview(task, m)) fail('重启恢复发现未确认的中断执行，需核对已发生的操作，未自动重跑');
+        const attempt = (pending.attempt || 0) + 1;
+        if (attempt > 2) fail('只读验收恢复次数已达上限，需要人工核查');
+        this.update(m, { reviewAttempts: [...(m.reviewAttempts || []), task.id], pending: { ...pending,
+          id: m.id + '_' + m.round + '_review_retry_' + attempt, attempt, phase: 'prepared' } });
+        continue;
+      }
       if (pending.kind === 'worker') {
-        const checks = this.proof(m);
+        const checks = await this.collectProof(m, 'worker');
+        if (!checks || !this.current(m)) return;
         const report = { missionId: m.id, objective: m.objective, criteria: m.criteria,
           round: m.round, maxRounds: m.maxRounds, decisions: m.history.slice(-2).map(h => ({ action: h.action, reason: h.reason.slice(0, 160) })),
-          worker: { taskId: task.id, status: task.status, output: String(task.output || '').slice(0, 1200), error: task.error }, checks };
+          worker: { taskId: task.id, status: task.status, output: String(task.output || '').slice(0, 1200), error: task.error }, checks: checks.map(c => ({ kind: c.kind || 'file-contains', file: c.file, ok: c.ok, sha256: c.sha256,
+            exitCode: c.exitCode, summary: c.summary, inputsSha256: c.inputs?.sha256, error: c.error, diagnostic: c.diagnostic?.slice(0, 200), receiptId: c.receiptId })) };
         this.prepare(m, 'review', reviewContract + '\n' + JSON.stringify(report));
         continue;
       }
@@ -243,7 +314,8 @@ class Supervisor {
       const history = [...m.history, { round: m.round, workerTaskId: m.id + '_' + m.round + '_worker', reviewTaskId: task.id,
         action: decision.action, reason }];
       if (decision.action === 'complete') {
-        const checks = this.proof(m); // Re-read now, never trust the model's claim or an older file snapshot.
+        const checks = await this.collectProof(m, 'complete');
+        if (!checks || !this.current(m)) return;
         const worker = this.board.get(m.id + '_' + m.round + '_worker');
         if (worker?.status !== 'done' || worker.resultPending || ['unknown', 'unmet'].includes(worker.completionStatus) || !checks.every(check => check.ok)) {
           this.update(m, { history, status: 'needs_user', reason: '监督者申请完成，但独立产物核验未通过', checksResult: checks });
@@ -258,10 +330,10 @@ class Supervisor {
       history[history.length - 1].instruction = instruction;
       // Advance round and prepare next intent in one atomic commit.
       const round = m.round + 1;
-      this.update(m, { history, round, pending: { id: m.id + '_' + round + '_worker', kind: 'worker', instruction, phase: 'prepared' } });
+      this.update(m, { history, round, verification: null, pending: { id: m.id + '_' + round + '_worker', kind: 'worker', instruction, phase: 'prepared' } });
     }
   }
-  close() { this.closed = true; }
+  close() { this.closed = true; for (const controller of this.verifying.values()) controller.abort(); }
 }
 
 module.exports = { Supervisor, parseDecision };

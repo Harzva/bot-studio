@@ -130,8 +130,8 @@
     "renderer/openbot-bot-service.css": "6cfcb7efc70dcb7379b1224b88f906bcbcdb60b9017bc25b37a2911e38922753",
     "renderer/openbot-team-mode.js": "e54b30470a8b3693917b2dfab1ab111ade78be5aefa0214d42443cc41e6b1cf2",
     "renderer/openbot-team-mode.css": "42c6b04dcb24d9981baad56b5cd2a6c548e930936a35d73678f93489df5ce371",
-    "renderer/openbot-market.css": "4dcab462c05dd5014564fe629f89e53e1b35883a330cc8c1db281e162213266d",
-    "renderer/openbot-market.js": "88bda6f51d61b1f9327d177c65ae318140a84f36ae395cd4febbc41d55e64808"
+    "renderer/openbot-market.css": "6c8caf1b94893ffa3d9933b7e57c0cfe65c55b9ca52d450fb19b699a0dd9e06a",
+    "renderer/openbot-market.js": "de0d7b84486415389b6df2529341f4d0f75b0886a5da2f4266d4e3650f183d7a"
   },
   "inlineStyles": {
     "file": "renderer/index.html",

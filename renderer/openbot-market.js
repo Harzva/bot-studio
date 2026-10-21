@@ -250,6 +250,200 @@
     detail.append(advanced);
   }
 
+  function checkKindLabel(check) {
+    var kind = check && check.kind || 'file-contains';
+    if (kind === 'node-check') return tr('Node 语法检查', 'Node syntax check');
+    if (kind === 'node-test') return tr('Node 测试', 'Node tests');
+    return tr('文本内容检查', 'Text content check');
+  }
+
+  function stageLabel(stage) {
+    if (stage === 'worker') return tr('执行阶段', 'worker stage');
+    if (stage === 'complete') return tr('完成前', 'before completion');
+    return tr('自动验收', 'automatic verification');
+  }
+
+  function missionChecks(m) {
+    if (m.checkContract && Array.isArray(m.checkContract.checks)) return m.checkContract.checks;
+    return Array.isArray(m.checks) ? m.checks : [];
+  }
+
+  function shortHash(value) {
+    return typeof value === 'string' && value ? value.slice(0, 12) + (value.length > 12 ? '…' : '') : '';
+  }
+
+  function fullHash(value) {
+    return typeof value === 'string' && /^[a-f0-9]{64}$/i.test(value) ? value : shortHash(value);
+  }
+
+  function bytesLabel(value) {
+    if (!Number.isFinite(value) || value < 0) return '';
+    if (value >= 1024 * 1024) return (value / (1024 * 1024)).toFixed(1).replace(/\.0$/, '') + ' MiB';
+    if (value >= 1024) return (value / 1024).toFixed(1).replace(/\.0$/, '') + ' KiB';
+    return Math.round(value) + ' B';
+  }
+
+  function safeEvidenceText(value, m) {
+    var text = String(value == null ? '' : value);
+    var roots = [m && m.checkContract && m.checkContract.cwd, m && m.cwd,
+      m && m.checkContract && m.checkContract.node && m.checkContract.node.path];
+    roots.forEach(function (rootPath) {
+      if (typeof rootPath === 'string' && rootPath) text = text.split(rootPath).join(tr('执行工作区', 'project workspace'));
+    });
+    // Node errors may include absolute host paths. Keep the diagnostic text but redact home/temp roots.
+    text = text.replace(/(?:file:\/\/)?\/(?:Users|home)\/[^\s"'<>]+/g, tr('本机路径', 'local path'));
+    text = text.replace(/(?:file:\/\/)?\/(?:private\/)?(?:tmp|var\/folders)\/[^\s"'<>]+/g, tr('本机临时路径', 'local temporary path'));
+    text = text.replace(/[A-Za-z]:\\(?:Users|Documents and Settings)\\[^\s"'<>]+/g, tr('本机路径', 'local path'));
+    return text;
+  }
+
+  function safeCheckFile(file) {
+    if (typeof file !== 'string' || !file || /^(?:\/|[A-Za-z]:[\\/])/.test(file) || file.split(/[\\/]/).some(function (part) { return part === '..'; })) {
+      return tr('工作区内文件', 'workspace file');
+    }
+    return file;
+  }
+
+  function verificationState(m, checks) {
+    if (!checks.length) return null;
+    var verification = m.verification || {};
+    var results = Array.isArray(m.checksResult) ? m.checksResult : [];
+    if (verification.phase === 'running') {
+      if (m.status === 'active') return { state: 'running', text: tr('自动验收进行中 · ', 'Automatic verification running · ') + stageLabel(verification.stage) };
+      if (m.status === 'paused') return { state: 'neutral', text: tr('已停止 · 自动验收不会继续或重新派发', 'Stopped · verification will not continue or re-dispatch') };
+      return { state: 'attention', text: tr('自动验收已中断 · 等待人工核查', 'Automatic verification interrupted · review needed') };
+    }
+    if (verification.phase === 'done') {
+      var passed = results.filter(function (r) { return r && r.ok === true; }).length;
+      var failed = results.filter(function (r) { return r && r.ok === false; }).length;
+      var unknown = results.filter(function (r) { return !r || (r.ok !== true && r.ok !== false); }).length;
+      var missing = Math.max(0, checks.length - results.length) + unknown;
+      var state = failed ? 'attention' : (results.length && passed === checks.length && !missing ? 'done' : 'neutral');
+      var record = results.length ? tr(passed + '/' + checks.length + ' 项通过', passed + '/' + checks.length + ' passed') : tr('回执未提供', 'receipt unavailable');
+      if (failed) record += tr(' · ' + failed + ' 项未通过', ' · ' + failed + ' failed');
+      if (missing) record += tr(' · ' + missing + ' 项无通过回执', ' · ' + missing + ' without a passing receipt');
+      return { state: state, text: tr('自动验收已记录 · ', 'Automatic verification recorded · ') + stageLabel(verification.stage) + ' · ' + record };
+    }
+    if (m.status === 'paused') return { state: 'neutral', text: tr('已停止 · 验收不会继续或重新派发', 'Stopped · verification will not continue or re-dispatch') };
+    if (m.status === 'needs_user') return { state: 'attention', text: tr('等待人工处理 · 尚无当前验收回执', 'Needs you · no current verification receipt') };
+    if (m.status === 'complete') return { state: 'attention', text: tr('任务已结束 · 没有自动验收回执', 'Mission ended · no automatic verification receipt') };
+    return { state: 'neutral', text: tr('等待自动验收 · 每轮及完成前运行', 'Waiting for automatic verification · runs each round and before completion') };
+  }
+
+  function countLabel(summary) {
+    if (!summary || typeof summary !== 'object') return '';
+    var labels = [
+      ['tests', tr('测试', 'tests')], ['passed', tr('通过', 'passed')],
+      ['failed', tr('失败', 'failed')], ['cancelled', tr('已取消', 'cancelled')],
+      ['skipped', tr('跳过', 'skipped')], ['todo', tr('待办', 'todo')],
+      ['suites', tr('套件', 'suites')]
+    ];
+    return labels.filter(function (entry) { return Number.isInteger(summary[entry[0]]); })
+      .map(function (entry) { return entry[1] + ' ' + summary[entry[0]]; }).join(' · ');
+  }
+
+  function appendCheckScope(box, m, checks) {
+    var contract = m.checkContract || {};
+    var hasNode = checks.some(function (check) { return check && typeof check.kind === 'string' && check.kind.indexOf('node-') === 0; });
+    var hasNodeTest = checks.some(function (check) { return check && check.kind === 'node-test'; });
+    var scope = el('div', 'ob-market-check-scope');
+    scope.append(el('p', 'ob-market-note', contract.repeat === 'each-round-and-before-completion'
+      ? tr('每轮及完成前自动复核。', 'Rechecked each round and before completion.')
+      : tr('已配置的工程检查范围：', 'Configured project checks:')));
+    var planned = el('ul', 'ob-market-check-list');
+    checks.forEach(function (check) {
+      var line = checkKindLabel(check) + ' · ' + safeCheckFile(check && check.file);
+      if (check && Number.isInteger(check.timeoutMs)) line += ' · ' + tr('限时 ', 'limit ') + Math.round(check.timeoutMs / 1000) + tr(' 秒', ' s');
+      planned.append(el('li', '', line));
+    });
+    scope.append(planned);
+    var node = contract.node;
+    if (node && typeof node === 'object') {
+      var nodeText = tr('Node ', 'Node ') + (node.version || tr('版本未知', 'version unknown'));
+      if (node.sha256) nodeText += ' · sha256 ' + fullHash(node.sha256);
+      scope.append(el('p', 'ob-market-note', nodeText));
+    }
+    if (hasNodeTest) scope.append(el('p', 'ob-market-note ob-market-check-policy', tr(
+      'Node 测试会执行项目代码，以当前用户权限运行，不处于操作系统沙箱内。',
+      'Node tests execute project code with your account permissions, outside an OS sandbox.'
+    )));
+    scope.append(el('p', 'ob-market-note ob-market-check-policy', tr(
+      '关闭 App 后执行暂停；重启后需确认才恢复。主动停止后不会自动重新派发。',
+      'Closing the app pauses execution; resuming after restart requires confirmation. Manual stop does not re-dispatch.'
+    )));
+    if (hasNode) scope.append(el('p', 'ob-market-note ob-market-check-policy', tr(
+      '有界工程检查：最多 5,000 个普通文件 / 64 MiB，单文件 8 MiB；仅排除 .git，node_modules 计入，拒绝链接。此范围不代表通用工程验收。',
+      'Bounded project checks: up to 5,000 regular files / 64 MiB, 8 MiB per file; only .git is excluded, node_modules counts, and links are rejected. This is not a general engineering acceptance guarantee.'
+    )));
+    box.append(scope);
+  }
+
+  function appendCheckReceipts(box, m, plannedChecks) {
+    var results = Array.isArray(m.checksResult) ? m.checksResult : [];
+    var verification = m.verification || {};
+    var heading = verification.phase === 'running'
+      ? tr('最近已保存回执', 'Most recently saved receipts')
+      : tr('最近回执', 'Latest receipts');
+    box.append(el('h5', 'ob-market-check-heading', heading));
+    if (!results.length) {
+      box.append(el('p', 'ob-market-note', verification.phase === 'running'
+        ? tr('本次自动验收仍在运行，尚无回执；未运行的检查不视为通过。', 'Automatic verification is still running with no receipt yet; checks that have not run are not passes.')
+        : tr('尚无验收回执；未运行的检查不视为通过。', 'No verification receipt yet; checks that have not run are not passes.')));
+      return;
+    }
+    results.forEach(function (result) {
+      var check = result || {};
+      var kind = checkKindLabel(check);
+      var state = check.ok === true ? 'pass' : (check.ok === false ? 'fail' : 'unknown');
+      var statusText = state === 'pass' ? tr('通过', 'Passed') : (state === 'fail' ? tr('未通过', 'Failed') : tr('结果未知', 'Result unknown'));
+      var receipt = el('details', 'ob-market-check-receipt');
+      var summary = el('summary');
+      summary.append(el('span', 'ob-market-check-result ob-market-check-result-' + state, statusText),
+        el('span', 'ob-market-check-name', kind + ' · ' + safeCheckFile(check.file)));
+      receipt.append(summary);
+      var body = el('div', 'ob-market-check-receipt-body');
+      if (check.kind === 'node-check' || check.kind === 'node-test') {
+        var exitCode = Number.isInteger(check.exitCode) ? String(check.exitCode) : tr('未返回', 'not returned');
+        body.append(el('p', 'ob-market-note', tr('退出码：', 'Exit code: ') + exitCode));
+      }
+      var tests = countLabel(check.summary);
+      if (tests) body.append(el('p', 'ob-market-note', tests));
+      if (check.sha256) {
+        var artifactHash = el('p', 'ob-market-note ob-market-check-hash-line');
+        artifactHash.append(document.createTextNode(tr('产物 sha256：', 'Artifact sha256: ')), el('code', 'ob-market-check-hash', fullHash(check.sha256)));
+        body.append(artifactHash);
+      }
+      if (check.inputs && typeof check.inputs === 'object') {
+        var inputs = check.inputs;
+        var snapshot = tr('输入快照：', 'Input snapshot: ');
+        if (Number.isInteger(inputs.files)) snapshot += inputs.files + tr(' 个文件', ' files');
+        if (Number.isFinite(inputs.bytes)) snapshot += (snapshot.endsWith('：') || snapshot.endsWith(':') ? '' : ' · ') + bytesLabel(inputs.bytes);
+        var snapshotLine = el('p', 'ob-market-note ob-market-check-hash-line');
+        snapshotLine.append(document.createTextNode(snapshot));
+        if (inputs.sha256) snapshotLine.append(document.createTextNode(' · sha256 '), el('code', 'ob-market-check-hash', fullHash(inputs.sha256)));
+        if (Array.isArray(inputs.excluded) && inputs.excluded.length) snapshotLine.append(document.createTextNode(' · ' + tr('排除 ', 'excluded ') + inputs.excluded.join(', ')));
+        body.append(snapshotLine);
+      }
+      if (check.receiptId) body.append(el('p', 'ob-market-note', tr('回执 ID：', 'Receipt ID: ') + String(check.receiptId).slice(0, 12)));
+      var errors = [];
+      if (check.error) errors.push(check.error);
+      if (Array.isArray(check.errors)) check.errors.forEach(function (error) { if (error) errors.push(error); });
+      else if (typeof check.errors === 'string' && check.errors) errors.push(check.errors);
+      if (!check.ok && !errors.length) errors.push(tr('失败原因未返回。', 'Failure reason was not returned.'));
+      errors.slice(0, 3).forEach(function (error) {
+        var message = typeof error === 'string' ? error : (error.message || error.error || '');
+        if (message) body.append(el('p', 'ob-market-note ob-market-check-error', safeEvidenceText(message, m)));
+      });
+      if (errors.length > 3) body.append(el('p', 'ob-market-note', tr('另有 ', 'And ') + (errors.length - 3) + tr(' 条错误详情。', ' more error details.')));
+      receipt.append(body); box.append(receipt);
+    });
+    var missing = Math.max(0, (plannedChecks || []).length - results.length);
+    if (missing) box.append(el('p', 'ob-market-note', tr(
+      missing + ' 项尚无回执；未运行的检查不视为通过。',
+      missing + ' check(s) have no receipt; checks that have not run are not passes.'
+    )));
+  }
+
   function missionRow(m) {
     var statusText = {
       active: tr('监督中', 'Supervising'), complete: tr('已验收完成', 'Accepted'), paused: tr('已停止', 'Stopped'),
@@ -259,29 +453,38 @@
     var head = el('div', 'ob-market-mission-head');
     var badge = el('span', 'ob-market-status ob-market-status-' + m.status, statusText);
     head.append(badge, el('strong', '', tr('第 ', 'Round ') + m.round + '/' + m.maxRounds + tr(' 轮', '')));
-    box.append(head);
-    box.append(el('p', 'ob-market-mission-goal', m.objective));
-    box.append(el('p', 'ob-market-note', tr('执行者', 'Executor') + '：' + (m.workerBotName || m.workerBotId) + (m.workerAgent ? ' · ' + m.workerAgent : '') +
-      (m.workerMissing ? tr('（BOT 已删除）', ' (bot deleted)') : '')));
-    var last = (m.history || [])[m.history.length - 1];
-    if (last) box.append(el('p', 'ob-market-note', tr('最近判断', 'Latest decision') + '：' + last.action + ' · ' + last.reason));
-    if (m.reason) box.append(el('p', 'ob-market-note', m.reason));
-    if (m.checksResult) {
-      var checks = el('details', 'ob-market-advanced'); checks.append(el('summary', '', tr('产物核验', 'Artifact checks')));
-      m.checksResult.forEach(function (c) {
-        checks.append(el('p', 'ob-market-note', (c.ok ? '✓ ' : '✗ ') + c.file + (c.sha256 ? ' · sha256 ' + c.sha256.slice(0, 12) : '') + (c.error ? ' · ' + c.error : '')));
-      });
-      box.append(checks);
-    }
     if (m.status === 'active') {
       var stop = button(tr('停止托管', 'Stop supervising'), async function () {
         if (busy) return; busy = true; stop.disabled = true;
         try { await request(api.supervisionStop({ missionId: m.id })); message(tr('已请求停止；已发生的操作仍需核查。', 'Stop requested; completed actions still need review.')); }
         catch (error) { message(error.message, true); }
         busy = false; await reloadStatus(); render();
-      });
-      box.append(stop);
-    } else if (m.status === 'needs_user' || m.status === 'paused') {
+      }, 'ob-market-stop');
+      head.append(stop);
+    }
+    box.append(head);
+    var checksPlan = missionChecks(m);
+    var verification = verificationState(m, checksPlan);
+    if (verification) {
+      var state = el('p', 'ob-market-note ob-market-verification-state', verification.text);
+      state.dataset.state = verification.state;
+      box.append(state);
+    }
+    box.append(el('p', 'ob-market-mission-goal', m.objective));
+    box.append(el('p', 'ob-market-note', tr('执行者', 'Executor') + '：' + (m.workerBotName || m.workerBotId) + (m.workerAgent ? ' · ' + m.workerAgent : '') +
+      (m.workerMissing ? tr('（BOT 已删除）', ' (bot deleted)') : '')));
+    var last = (m.history || [])[m.history.length - 1];
+    if (last) box.append(el('p', 'ob-market-note', tr('最近判断', 'Latest decision') + '：' + last.action + ' · ' + last.reason));
+    if (m.reason) box.append(el('p', 'ob-market-note', safeEvidenceText(m.reason, m)));
+    if (checksPlan.length || (Array.isArray(m.checksResult) && m.checksResult.length)) {
+      var checks = el('details', 'ob-market-advanced ob-market-checks');
+      checks.append(el('summary', '', tr('工程验收范围与回执', 'Project check scope and receipts')));
+      if (checksPlan.length) appendCheckScope(checks, m, checksPlan);
+      else checks.append(el('p', 'ob-market-note', tr('当前任务没有可显示的检查范围。', 'No check scope is available for this mission.')));
+      appendCheckReceipts(checks, m, checksPlan);
+      box.append(checks);
+    }
+    if (m.status === 'needs_user' || m.status === 'paused') {
       var resume = button(tr('打开监督 BOT 处理', 'Open supervisor bot'), function () { close(); callbacks.openBot(m.supervisorBotId); });
       box.append(resume, el('p', 'ob-market-note', tr('重新托管需要你在对话中再次明确授权。', 'Re-hosting requires your explicit authorization again in chat.')));
     }

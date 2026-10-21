@@ -221,3 +221,126 @@ test('停止状态保存失败仍取消当前执行，封闭续派并明确报�
     assert.equal(parseDecision(raw).reason, '内容含 } 特殊符号');
   });
 }
+
+function recoveryFixture(t, { integrity = { reliable: true }, canRetryReview = () => true, checksEngine } = {}) {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-supervisor-recover-')));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(root, 'result.txt'), 'VERIFIED');
+  let service, calls = [];
+  const file = path.join(root, 'supervision.json');
+  const board = new TaskBoard({ limits: { keepPerBot: 1 }, persist: () => {}, pinnedTaskIds: () => service?.pinnedTaskIds() || new Set(),
+    runner: task => { calls.push(task.id); return { text: task.botId === 'worker' ? 'done' : JSON.stringify({ action: 'complete', reason: 'verified' }) }; },
+    notify: (task, extra) => { if (extra?.final) service?.notify(task); } });
+  const options = { file, board, authorize: () => 'binding', workspace: () => root, taskIntegrity: () => integrity, canRetryReview, checksEngine,
+    dispatch: (req, ctx, owner) => board.enqueue(newTask({ id: ctx.supervisionDispatchId, botId: req.botId, instruction: req.instruction,
+      parentTaskId: ctx.taskId, delegatorBotId: owner, dispatchSource: 'bot' })) };
+  service = new Supervisor(options);
+  const seed = service.start(spec, 'supervisor', grant); service.close();
+  const m = service.get(seed.id);
+  const add = (kind, status, output = 'done', extra = {}) => {
+    const task = { ...newTask({ id: m.id + '_' + m.round + '_' + kind, botId: kind === 'worker' ? 'worker' : 'supervisor',
+      instruction: 'approved instruction', parentTaskId: m.id, delegatorBotId: 'supervisor', dispatchSource: 'bot' }), status, output, ...extra };
+    board.tasks.push(task); return task;
+  };
+  return { root, board, calls, m, add, options, get service() { return service; },
+    async restart() { service.save(); await service.flush(); service = new Supervisor(options); service.recover(); return service; } };
+}
+test('interrupted read-only review gets one stable new attempt, never replays the completed worker', async t => {
+  const f = recoveryFixture(t); f.add('worker', 'done'); const old = f.add('review', 'interrupted');
+  f.m.pending = { id: old.id, kind: 'review', phase: 'submitted', instruction: 'Review saved host evidence' };
+  await f.restart(); await settle(() => f.service.get(f.m.id).status === 'complete');
+  assert.deepEqual(f.calls, [f.m.id + '_1_review_retry_1']);
+  assert.equal(f.board.get(old.id).status, 'interrupted'); assert.equal(f.service.get(f.m.id).round, 1);
+  assert.equal(f.service.get(f.m.id).reviewAttempts.length, 1);
+});
+test('completed review is consumed after restart; saved continue dispatches next worker only once', async t => {
+  const f = recoveryFixture(t); f.add('worker', 'done');
+  const review = f.add('review', 'done', JSON.stringify({ action: 'continue', reason: 'one more check', instruction: 'finish remaining scope' }));
+  f.m.pending = { id: review.id, kind: 'review', phase: 'submitted', instruction: 'Review' };
+  await f.restart(); await settle(() => f.service.get(f.m.id).status === 'complete');
+  assert.deepEqual(f.calls, [f.m.id + '_2_worker', f.m.id + '_2_review']);
+  assert.equal(f.service.get(f.m.id).history.length, 2);
+});
+test('durable next-worker prepared intent recovers without replaying its previous decision', async t => {
+  const f = recoveryFixture(t); f.m.round = 2;
+  f.m.history = [{ round: 1, action: 'continue', instruction: 'next', reason: 'remaining', workerTaskId: f.m.id + '_1_worker', reviewTaskId: f.m.id + '_1_review' }];
+  f.m.pending = { id: f.m.id + '_2_worker', kind: 'worker', phase: 'prepared', instruction: 'next' };
+  await f.restart(); await settle(() => f.service.get(f.m.id).status === 'complete');
+  f.service.notify(f.board.get(f.m.id + '_2_worker')); await f.service.flush();
+  assert.deepEqual(f.calls, [f.m.id + '_2_worker', f.m.id + '_2_review']);
+});
+test('unreliable task ledger and missing submitted receipts are fail-closed', async t => {
+  for (const integrity of [{ reliable: false }, { reliable: false, missing: true }]) {
+    const f = recoveryFixture(t, { integrity }); await f.restart(); await f.service.flush();
+    assert.equal(f.service.get(f.m.id).status, 'needs_user'); assert.equal(f.calls.length, 0);
+  }
+  const f = recoveryFixture(t); f.m.pending.phase = 'submitted'; await f.restart(); await f.service.flush();
+  assert.equal(f.service.get(f.m.id).status, 'needs_user'); assert.equal(f.calls.length, 0);
+});
+test('unknown worker completion never reaches review; known unmet may receive bounded repair', async t => {
+  const f = recoveryFixture(t); f.add('worker', 'done', 'uncertain', { completionStatus: 'unknown' });
+  await f.restart(); await f.service.flush(); assert.equal(f.service.get(f.m.id).status, 'needs_user'); assert.equal(f.calls.length, 0);
+});
+test('review retry requires trusted text execution and has a persistent bounded attempt budget', async t => {
+  for (const [allowed, attempt] of [[false, 0], [true, 2]]) {
+    const f = recoveryFixture(t, { canRetryReview: () => allowed }); f.add('worker', 'done'); const review = f.add('review', 'interrupted');
+    f.m.pending = { id: review.id, kind: 'review', phase: 'submitted', instruction: 'Review', attempt };
+    await f.restart(); await f.service.flush(); assert.equal(f.service.get(f.m.id).status, 'needs_user'); assert.equal(f.calls.length, 0);
+  }
+});
+test('active mission pins worker/review receipts against TaskBoard retention', async t => {
+  const f = recoveryFixture(t); const worker = f.add('worker', 'done'); const review = f.add('review', 'done', 'pending-consumption');
+  f.m.pending = { id: review.id, kind: 'review', phase: 'submitted', instruction: 'Review' };
+  for (let n = 0; n < 5; n++) f.board.enqueue(newTask({ id: 'unrelated_' + n, botId: 'worker' }));
+  assert(f.board.get(worker.id)); assert(f.board.get(review.id));
+  await settle(() => !f.board.live.size && !f.board.active().length);
+});
+test('crash during node-test verification remains needs_user; node-check can safely resume', async t => {
+  for (const kind of ['node-test', 'node-check']) {
+    const f = recoveryFixture(t, { checksEngine: { run: async () => [{ file: 'result.txt', ok: true, sha256: 'hash' }], fresh: () => true } });
+    f.add('worker', 'done'); f.m.checks = [{ kind, file: 'test.cjs', timeoutMs: 1000 }];
+    f.m.verification = { stage: 'worker', phase: 'running', round: 1 };
+    await f.restart(); await settle(() => f.service.get(f.m.id).status !== 'active');
+    assert.equal(f.service.get(f.m.id).status, kind === 'node-test' ? 'needs_user' : 'complete');
+    assert.equal(f.calls.length, kind === 'node-test' ? 0 : 1);
+  }
+});
+test('stop and close during asynchronous checks fence late completion and future dispatch', async t => {
+  for (const action of ['stop', 'close']) {
+    let release;
+    const f = recoveryFixture(t, { checksEngine: { run: () => new Promise(resolve => { release = resolve; }), fresh: () => true } });
+    f.add('worker', 'done'); await f.restart(); await settle(() => release);
+    if (action === 'stop') f.service.stop('supervisor', f.m.id); else f.service.close();
+    release([{ file: 'result.txt', ok: true, sha256: 'late' }]); await f.service.flush();
+    assert.equal(f.calls.length, 0);
+    assert.equal(f.service.get(f.m.id).status, action === 'stop' ? 'paused' : 'active');
+    assert.equal(f.service.get(f.m.id).verification.phase, 'running');
+  }
+});
+test('late review complete after user stop cannot commit completion or another worker', async t => {
+  let release;
+  const f = fixture(t, task => task.botId === 'worker' ? { text: 'done' } : new Promise(resolve => { release = resolve; }));
+  fs.writeFileSync(path.join(f.root, 'result.txt'), 'VERIFIED');
+  const m = f.service.start(spec, 'supervisor', grant); await settle(() => release);
+  f.service.stop('supervisor', m.id); release({ text: JSON.stringify({ action: 'complete', reason: 'late' }) });
+  await settle(() => !f.board.live.size); await f.service.flush(); assert.equal(f.service.get(m.id).status, 'paused'); assert.equal(f.calls.length, 2);
+});
+test('stop during final recheck and evidence persistence failure both prevent completion', async t => {
+  let release;
+  const engine = { run: (_, ctx) => ctx.stage === 'worker' ? Promise.resolve([{file:'result.txt',ok:true,sha256:'known'}]) : new Promise(r => { release = r; }), fresh: () => true };
+  const f = recoveryFixture(t, { checksEngine: engine }); f.add('worker', 'done'); await f.restart(); await settle(() => release);
+  f.service.stop('supervisor', f.m.id); release([{file:'result.txt',ok:true,sha256:'late'}]); await f.service.flush();
+  assert.equal(f.service.get(f.m.id).status, 'paused'); assert.equal(f.calls.length, 1);
+  const broken = recoveryFixture(t, { checksEngine: { run: async () => { throw Error('证据磁盘不可写'); }, fresh: () => true } });
+  broken.add('worker', 'done'); await broken.restart(); await broken.service.flush();
+  assert.equal(broken.service.get(broken.m.id).status, 'needs_user'); assert.equal(broken.calls.length, 0);
+});
+test('known unmet worker can receive review and bounded continuation', async t => {
+  let workerCount = 0;
+  const f = fixture(t, (task, root) => {
+    if (task.botId === 'worker') { workerCount++; fs.writeFileSync(path.join(root, 'result.txt'), 'VERIFIED'); return { text:'result', completion:{status:workerCount === 1 ? 'unmet' : 'confirmed'} }; }
+    return { text: JSON.stringify(workerCount === 1 ? {action:'continue',reason:'known remaining work',instruction:'finish remaining work'} : {action:'complete',reason:'all done'}) };
+  });
+  const m = f.service.start(spec, 'supervisor', grant); await settle(() => f.service.get(m.id).status === 'complete');
+  assert.equal(workerCount, 2); assert.equal(f.calls.length, 4);
+});

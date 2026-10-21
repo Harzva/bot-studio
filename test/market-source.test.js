@@ -184,14 +184,14 @@ test('install reconciles renamed ids from the import report', async () => {
   assert.equal(svc.installStatus()[0].botAlive, true);
 });
 
-test('import rejection or id mismatch leaves no receipt', async () => {
+test('import rejection or id mismatch leaves no receipt and blocks ambiguous retries', async () => {
   const dir = tmpDir('reject');
   let bots = [{ id: 'main', name: '主脑' }];
   const svc = new MarketSourceService({ dir, engineRoot: ENGINE, appVersion: '0.10.24',
     getBots: () => bots, fetchImpl: fixtureFetch,
     importBundle: () => ({ ok: false, message: '配置包无效' }), now: () => '2026-10-21T00:00:00.000Z' });
   seedSources(dir, [{ id: 'awesome-bot', url: FIXTURE_URL, label: '本地测试源', builtin: true, enabled: true }]);
-  await assert.rejects(() => svc.installTemplate({ entryId: 'awesome/supervisor' }), /宿主导入未完成/);
+  await assert.rejects(() => svc.installTemplate({ entryId: 'awesome/supervisor' }), e => e.code === 'MARKET_INSTALL_NEEDS_RECONCILE');
   assert.equal(svc.receipts().installs.length, 0);
 
   const dir2 = tmpDir('mismatch');
@@ -200,7 +200,7 @@ test('import rejection or id mismatch leaves no receipt', async () => {
     getBots: () => bots2, fetchImpl: fixtureFetch,
     importBundle: () => ({ ok: true, report: { added: [], renamed: [] } }), now: () => '2026-10-21T00:00:00.000Z' });
   seedSources(dir2, [{ id: 'awesome-bot', url: FIXTURE_URL, label: '本地测试源', builtin: true, enabled: true }]);
-  await assert.rejects(() => svc2.installTemplate({ entryId: 'awesome/supervisor' }), /导入回报与实际 Bot 不一致/);
+  await assert.rejects(() => svc2.installTemplate({ entryId: 'awesome/supervisor' }), e => e.code === 'MARKET_INSTALL_NEEDS_RECONCILE');
   assert.equal(svc2.receipts().installs.length, 0);
 });
 
@@ -238,4 +238,228 @@ test('corrupt sources or receipt files fail closed', async () => {
   const svc2 = freshService(dir2);
   fs.writeFileSync(path.join(dir2, 'market', 'installed-templates.json'), '{oops');
   assert.throws(() => svc2.receipts(), /无法读取/);
+});
+
+const reconcile = error => error.code === 'MARKET_INSTALL_NEEDS_RECONCILE';
+const request = { entryId: 'awesome/supervisor' };
+
+function transactionHarness(t, label) {
+  const dir = tmpDir(label);
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  let bots = [{ id: 'main', name: '主脑' }];
+  let calls = 0;
+  const opts = { importBundle: async bundle => {
+    calls++;
+    // A host remap that cannot be inferred from template ID or display name.
+    const renamed = bundle.bots.map((b, i) => ({ from: b.id, to: 'host-actual-' + calls + '-' + i }));
+    bots.push(...bundle.bots.map((b, i) => ({ ...b, id: renamed[i].to })));
+    return { ok: true, report: { renamed } };
+  } };
+  seedSources(dir, [{ id: 'awesome-bot', url: FIXTURE_URL, label: '测试源', builtin: true, enabled: true }]);
+  const make = () => { const svc = service(dir, opts); svc.getBots = () => bots; return svc; };
+  return { dir, make, calls: () => calls, bots: () => bots };
+}
+
+test('concurrent installs across service objects converge on one actual import', async t => {
+  const h = transactionHarness(t, 'concurrent');
+  const a = h.make(), b = h.make();
+  const [first, second] = await Promise.all([a.installTemplate(request), b.installTemplate(request)]);
+  assert.equal(h.calls(), 1);
+  assert.equal(first.botId, 'host-actual-1-0');
+  assert.equal(second.botId, first.botId);
+  assert.equal(second.alreadyInstalled, true);
+  assert.equal(h.make().installStatus()[0].botId, first.botId);
+  assert.deepEqual(a.marketTransactions().transactions, []);
+});
+
+test('persisted intent after host side effect blocks retries and uninstall across restart', async t => {
+  const h = transactionHarness(t, 'interrupted');
+  const svc = h.make();
+  const real = svc.importBundle;
+  svc.importBundle = async bundle => { await real(bundle); throw new Error('process exited before report'); };
+  await assert.rejects(svc.installTemplate(request), reconcile);
+  assert.equal(h.calls(), 1);
+  assert.equal(svc.marketTransactions().transactions[0].status, 'importing');
+  const restart = h.make();
+  await assert.rejects(restart.installTemplate(request), reconcile);
+  assert.throws(() => restart.installStatus(), reconcile);
+  assert.throws(() => restart.uninstall(request), reconcile);
+  assert.equal(h.calls(), 1);
+  assert.equal(restart.receipts().installs.length, 0);
+});
+
+test('intent written before import survives an exit before host invocation without replay', async t => {
+  const h = transactionHarness(t, 'intent-exit');
+  const svc = h.make(), write = svc.marketWrite.bind(svc);
+  svc.marketWrite = (file, value) => { write(file, value); if (file === svc.transactionFile) throw new Error('exit after intent'); };
+  await assert.rejects(svc.installTemplate(request), /exit after intent/);
+  assert.equal(h.calls(), 0);
+  await assert.rejects(h.make().installTemplate(request), reconcile);
+  assert.equal(h.calls(), 0, 'unknown import boundary must not be replayed');
+});
+
+test('receipt failure recovers durable confirmed mapping after restart without import', async t => {
+  const h = transactionHarness(t, 'receipt-failure');
+  const svc = h.make(), write = svc.marketWrite.bind(svc);
+  svc.marketWrite = (file, value) => { if (file === svc.receiptFile) throw new Error('receipt EIO'); return write(file, value); };
+  await assert.rejects(svc.installTemplate(request), reconcile);
+  assert.equal(svc.receipts().installs.length, 0);
+  const journal = svc.marketTransactions().transactions[0];
+  assert.equal(journal.status, 'confirmed');
+  assert.equal(journal.rows[0].botId, 'host-actual-1-0');
+  const restart = h.make();
+  const status = restart.installStatus();
+  assert.equal(status[0].botId, 'host-actual-1-0');
+  assert.equal(status[0].botAlive, true);
+  const retried = await restart.installTemplate(request);
+  assert.equal(retried.alreadyInstalled, true);
+  assert.equal(h.calls(), 1);
+});
+
+test('failure to persist confirmed mapping remains ambiguous and never guesses by bot name', async t => {
+  const h = transactionHarness(t, 'mapping-failure');
+  const svc = h.make(), write = svc.marketWrite.bind(svc);
+  svc.marketWrite = (file, value) => {
+    if (file === svc.transactionFile && value.transactions.some(tx => tx.status === 'confirmed')) throw new Error('mapping EIO');
+    return write(file, value);
+  };
+  await assert.rejects(svc.installTemplate(request), reconcile);
+  assert.equal(h.bots().length, 2, 'host committed actual Bot');
+  assert.equal(svc.marketTransactions().transactions[0].status, 'importing');
+  await assert.rejects(h.make().installTemplate(request), reconcile);
+  assert.equal(h.calls(), 1);
+});
+
+test('intent persistence failure before rename does not import and can safely retry', async t => {
+  const h = transactionHarness(t, 'intent-failure');
+  const svc = h.make();
+  svc.marketWrite = () => { throw new Error('disk unavailable'); };
+  await assert.rejects(svc.installTemplate(request), /disk unavailable/);
+  assert.equal(h.calls(), 0);
+  assert.equal((await h.make().installTemplate(request)).botId, 'host-actual-1-0');
+  assert.equal(h.calls(), 1);
+});
+
+test('confirmed mapping with missing actual Bot does not recreate it or claim installed', async t => {
+  const h = transactionHarness(t, 'missing-confirmed');
+  const svc = h.make(), write = svc.marketWrite.bind(svc);
+  svc.marketWrite = (file, value) => { if (file === svc.receiptFile) throw new Error('receipt EIO'); return write(file, value); };
+  await assert.rejects(svc.installTemplate(request), reconcile);
+  h.bots().pop();
+  const restart = h.make();
+  assert.throws(() => restart.installStatus(), reconcile);
+  await assert.rejects(restart.installTemplate(request), reconcile);
+  assert.equal(h.calls(), 1);
+});
+
+
+test('receipt rename failure is recoverable and post-rename chmod error uses exact readback', async t => {
+  const h = transactionHarness(t, 'filesystem-failure');
+  const svc = h.make();
+  const rename = fs.renameSync;
+  fs.renameSync = (from, to) => { if (to === svc.receiptFile) throw Object.assign(new Error('injected rename EIO'), { code: 'EIO' }); return rename(from, to); };
+  try { await assert.rejects(svc.installTemplate(request), reconcile); }
+  finally { fs.renameSync = rename; }
+  assert.equal(svc.marketTransactions().transactions[0].status, 'confirmed');
+  assert.equal(svc.receipts().installs.length, 0);
+  const restart = h.make();
+  const chmod = fs.chmodSync;
+  fs.chmodSync = (file, mode) => { if (file === restart.receiptFile) throw Object.assign(new Error('post-rename chmod EIO'), { code: 'EIO' }); return chmod(file, mode); };
+  try { assert.equal(restart.installStatus()[0].botId, 'host-actual-1-0'); }
+  finally { fs.chmodSync = chmod; }
+  assert.equal(h.calls(), 1);
+  assert.equal((await h.make().installTemplate(request)).alreadyInstalled, true);
+});
+
+test('receipt committed before journal cleanup failure remains idempotent after restart', async t => {
+  const h = transactionHarness(t, 'cleanup-failure');
+  const svc = h.make(), write = svc.marketWrite.bind(svc);
+  svc.marketWrite = (file, value) => { if (file === svc.transactionFile && !value.transactions.length) throw new Error('cleanup EIO'); return write(file, value); };
+  await assert.rejects(svc.installTemplate(request), reconcile);
+  assert.equal(svc.receipts().installs[0].botId, 'host-actual-1-0');
+  const restart = h.make();
+  const result = await restart.installTemplate(request);
+  assert.equal(result.alreadyInstalled, true);
+  assert.equal(h.calls(), 1);
+  assert.deepEqual(restart.marketTransactions().transactions, []);
+});
+
+
+test('uninstall and source removal cannot erase coordination during an in-flight install', async t => {
+  const h = transactionHarness(t, 'inflight');
+  const svc = h.make();
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  let entered;
+  const started = new Promise(resolve => { entered = resolve; });
+  const real = svc.importBundle;
+  svc.importBundle = async bundle => { entered(); await gate; return real(bundle); };
+  const installing = svc.installTemplate(request);
+  await started;
+  try {
+    assert.throws(() => h.make().uninstall(request), e => e.code === 'MARKET_INSTALL_BUSY');
+    assert.throws(() => h.make().remove('awesome-bot'), e => e.code === 'MARKET_INSTALL_BUSY');
+  } finally { release(); }
+  await installing;
+  assert.equal(h.calls(), 1);
+});
+
+
+function deferredMarketStep() {
+  let release, enter;
+  const started = new Promise(resolve => { enter = resolve; });
+  const gate = new Promise(resolve => { release = resolve; });
+  return { started, release: () => release(), wait: async () => { enter(); await gate; } };
+}
+
+test('closed market refuses installs at entry and queued work never imports after close', async t => {
+  const h = transactionHarness(t, 'closed-entry');
+  const svc = h.make(); svc.close();
+  await assert.rejects(svc.installTemplate(request), e => e.code === 'MARKET_SOURCE_CLOSED');
+  assert.equal(h.calls(), 0);
+  assert.equal(fs.existsSync(svc.transactionFile), false);
+});
+
+test('close during deferred planning fences install before intent or import', async t => {
+  const h = transactionHarness(t, 'closed-plan'), svc = h.make(), gate = deferredMarketStep();
+  const realPlan = svc.planTemplate.bind(svc);
+  svc.planTemplate = async req => { await gate.wait(); return realPlan(req); };
+  const installing = svc.installTemplate(request);
+  const queued = svc.installTemplate(request);
+  // Attach handlers immediately: both failures are expected lifecycle results.
+  const first = assert.rejects(installing, e => e.code === 'MARKET_SOURCE_CLOSED');
+  const second = assert.rejects(queued, e => e.code === 'MARKET_SOURCE_CLOSED');
+  await gate.started; svc.close(); gate.release(); await Promise.all([first, second]);
+  assert.equal(h.calls(), 0);
+  assert.equal(fs.existsSync(svc.transactionFile), false);
+});
+
+test('close during deferred install engine load fences import', async t => {
+  const h = transactionHarness(t, 'closed-engine'), svc = h.make(), gate = deferredMarketStep();
+  // Plan is already resolved, so defer exactly the installSerial engine await boundary.
+  const plan = await svc.planTemplate(request), engine = await svc.eng();
+  svc.planTemplate = async () => plan;
+  svc.eng = async () => { await gate.wait(); return engine; };
+  const installing = svc.installTemplate(request);
+  const rejected = assert.rejects(installing, e => e.code === 'MARKET_SOURCE_CLOSED');
+  await gate.started; svc.close(); gate.release(); await rejected;
+  assert.equal(h.calls(), 0);
+  assert.equal(fs.existsSync(svc.transactionFile), false);
+});
+
+test('close after import invocation still persists actual mapping and receipt without replay', async t => {
+  const h = transactionHarness(t, 'closed-import'), svc = h.make(), gate = deferredMarketStep();
+  const realImport = svc.importBundle;
+  svc.importBundle = async bundle => { await gate.wait(); return realImport(bundle); };
+  const installing = svc.installTemplate(request);
+  await gate.started;
+  assert.equal(svc.marketTransactions().transactions[0].status, 'importing');
+  svc.close(); gate.release();
+  const installed = await installing;
+  assert.equal(installed.botId, 'host-actual-1-0');
+  assert.equal(svc.receipts().installs[0].botId, installed.botId);
+  assert.deepEqual(svc.marketTransactions().transactions, []);
+  await assert.rejects(svc.installTemplate(request), e => e.code === 'MARKET_SOURCE_CLOSED');
+  assert.equal((await h.make().installTemplate(request)).alreadyInstalled, true);
+  assert.equal(h.calls(), 1);
 });

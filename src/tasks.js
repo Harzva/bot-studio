@@ -310,7 +310,7 @@ function pickConclusion(text, max) {
 /* ---------------------------- 任务板 ---------------------------- */
 
 /** 已交付终态任务按 bot 分组保留最近 keep 条；未完成、待保存或执行者尚未退出的不动 */
-function pruneTasks(tasks, keep, liveIds) {
+function pruneTasks(tasks, keep, liveIds, pinnedIds) {
   const cap = keep || LIMITS.keepPerBot;
   const groups = new Map();
   (tasks || []).forEach((t) => {
@@ -323,7 +323,7 @@ function pruneTasks(tasks, keep, liveIds) {
   groups.forEach((list) => {
     const ended = list
       .filter((t) => t.status !== 'running' && t.status !== 'queued' && t.resultPending !== true && t.remoteCancelPending !== true &&
-        !['sending', 'unknown'].includes(t.remoteSubmission) && !(liveIds && liveIds.has(t.id)))
+        !['sending', 'unknown'].includes(t.remoteSubmission) && !(liveIds && liveIds.has(t.id)) && !(pinnedIds && pinnedIds.has(t.id)))
       .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
     ended.slice(cap).forEach((t) => drop.add(t.id));
   });
@@ -348,6 +348,7 @@ class TaskBoard {
     // Only the host constructor may opt into isolated lanes. Persisted task
     // fields cannot grant concurrency, and resolver failures stay exclusive.
     this.concurrencyKey = typeof o.concurrencyKey === 'function' ? o.concurrencyKey : null;
+    this.pinnedTaskIds = typeof o.pinnedTaskIds === 'function' ? o.pinnedTaskIds : () => new Set();
     this.live = new Map(); // taskId -> AbortController
     this.closed = false;
   }
@@ -409,7 +410,7 @@ class TaskBoard {
     }
     task.instanceId = task.id;
     const before = this.tasks;
-    this.tasks = pruneTasks(this.tasks.concat(task), this.limits.keepPerBot, this.live);
+    this.tasks = pruneTasks(this.tasks.concat(task), this.limits.keepPerBot, this.live, this.pinnedTaskIds());
     try { this.save(); } catch (e) { this.tasks = before; throw e; }
     this.notify(publicTask(task));
     this.pump();

@@ -310,6 +310,9 @@ class DesktopTools {
       dispatch: (req, ctx) => { admin(); return self.dispatch(req, ctx, runnerId); },
       listTasks: req => { if (req.botId) scoped(req.botId); else admin(); return self.board.list(req.botId || '').slice(0, req.limit || 10); },
       waitTask: async (id, ms, ctx) => { admin(); const task = await self.waitTask(id, ms, ctx && ctx.signal); check(ctx && ctx.signal); admin(); return task; },
+      supervisionPreview: req => { admin();
+        if (options.selfOnly || !self.supervisor) fail('监督宿主未开放', 'SUPERVISION_UNAVAILABLE');
+        return self.supervisor.preview(req, runnerId); },
       supervisionStart: (req, ctx) => { check(ctx?.signal); admin();
         if (options.selfOnly || !self.supervisor) fail('监督宿主未开放', 'SUPERVISION_UNAVAILABLE');
         return self.supervisor.start(req, runnerId, ctx); },

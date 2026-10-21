@@ -2,10 +2,14 @@
 const path = require('path');
 const crypto = require('crypto');
 const { Supervisor } = require('./supervisor');
+const { SupervisorChecks } = require('./supervisor-checks');
+const { apiExecutionMode } = require('./delegation');
 const { effectiveBotPermissions } = require('./bot-permissions');
 
-function createSupervisorHost({ home, board, store, getState, dispatch, assertOpen, changed, describeExecution = () => null }) {
-  return new Supervisor({ file: path.join(home, 'supervision.json'), board, dispatch, changed,
+function createSupervisorHost({ home, board, store, getState, dispatch, assertOpen, changed, describeExecution = () => null, taskIntegrity = () => ({ reliable: true }), checksEngine }) {
+  return new Supervisor({ file: path.join(home, 'supervision.json'), board, dispatch, changed, taskIntegrity,
+    checksEngine: checksEngine || new SupervisorChecks({ home }),
+    canRetryReview: task => { try { return task.executorKind === 'api' && task.transport === 'api' && apiExecutionMode(task.apiExecution) === 'text'; } catch (_) { return false; } },
     workspace: id => store.ensureWork(id),
     authorize: mission => {
       assertOpen();

@@ -555,13 +555,13 @@ TOOLS.push({
 
 TOOLS.push({
   name: 'supervision_start', title: '启动有限任务托管', risk: RISK.confirm,
-  desc: '经用户审批，托管一个明确目标：自动派给指定本机Bot、回报监督者判断并在轮数内续派，重启核对回执。仅本机主API Bot可用。必须声明完成标准和执行者工作目录内的文本产物检查；检查不是完整测试套件。停止后不自动恢复。',
+  desc: '经用户审批，托管一个明确目标：自动派给指定本机Bot、回报监督者判断并在轮数内续派，重启核对回执。仅本机主API Bot可用。必须声明完成标准和执行者工作目录内的检查。checks支持file-contains（缺省，file+contains）、node-check（语法）、node-test（实际Node测试）；Node项仅file及100至120000毫秒timeoutMs，不接受命令/参数/环境。审批展示宿主固定Node、实际目录及完整命令，授权每轮结束和完成前重复检查。Node测试可执行用户权限JavaScript，并非OS沙箱；单文件8MiB、项目5000文件/64MiB（仅排除.git，node_modules计入），不允许链接；未知中断交人核查，停止后不恢复。',
   params: { type: 'object', additionalProperties: false, required: ['workerBotId', 'objective', 'criteria', 'instruction', 'checks'], properties: {
     workerBotId: { type: 'string' }, objective: { type: 'string', maxLength: 1500 },
     criteria: { type: 'array', minItems: 1, maxItems: 10, items: { type: 'string', maxLength: 300 } },
     instruction: { type: 'string', maxLength: 2500 }, maxRounds: { type: 'integer', minimum: 1, maximum: 10 },
     checks: { type: 'array', minItems: 1, maxItems: 8, items: { type: 'object', additionalProperties: false,
-      required: ['file', 'contains'], properties: { file: { type: 'string', maxLength: 180 }, contains: { type: 'string', maxLength: 1000 } } } }
+      required: ['file'], properties: { kind: { type: 'string', enum: ['file-contains', 'node-check', 'node-test'] }, file: { type: 'string', maxLength: 180 }, contains: { type: 'string', maxLength: 1000 }, timeoutMs: { type: 'integer', minimum: 100, maximum: 120000 } } } }
   } },
   run: async (args, deps, context) => call(deps, 'supervisionStart', [args], context)
 }, {
@@ -1400,9 +1400,13 @@ function createToolPolicy(opts) {
           outcome = { ok: false, error: '该操作本轮已被拒绝，不能再次请求或执行，请改用其它方式。', code: 'ALREADY_DENIED' };
           emit({ type: 'denied', id: callId, name, reason: outcome.error });
         } else {
-          let decision = { ok: true };
-          if (tool.risk !== RISK.safe && tool.delegatedSettings !== true) {
-            decision = await requestApproval(o.approve, { id: callId, name, title: tool.title, args, risk: tool.risk, desc: tool.desc, summary }, o.signal, approvalTimeoutMs, o.trackDependency);
+          let decision = { ok: true }, supervisionContract;
+          if (name === 'supervision_start' && typeof deps.supervisionPreview === 'function') {
+            try { supervisionContract = await deps.supervisionPreview(args); }
+            catch (error) { decision = { ok: false, reason: error.message }; }
+          }
+          if (decision.ok && tool.risk !== RISK.safe && tool.delegatedSettings !== true) {
+            decision = await requestApproval(o.approve, { id: callId, name, title: tool.title, args: supervisionContract ? { ...args, hostVerification: supervisionContract } : args, risk: tool.risk, desc: tool.desc + (supervisionContract ? '\n宿主验收合同（每轮及完成前重复）：\n' + JSON.stringify(supervisionContract, null, 2) : ''), summary }, o.signal, approvalTimeoutMs, o.trackDependency);
             approvalId = decision.approvalId;
             emit({ type: 'approval', id: callId, name, ok: decision.ok, reason: decision.reason || '', risk: tool.risk, ...(approvalId ? { approvalId } : {}) });
           }
@@ -1412,7 +1416,7 @@ function createToolPolicy(opts) {
             outcome = { ok: false, error: '用户没有同意这次操作（' + decision.reason + '），不要重试同一件事，换别的方式或直接问用户。', code: 'DENIED' };
           } else {
             if (screenInput) screenInputs.add(args.botId);
-            const context = { ...(o.context || {}), callId, toolName: name, ...(approvalId ? { approvalId } : {}), ...(o.actionAuthority ? { actionAuthority: o.actionAuthority } : {}), trackDependency: o.trackDependency };
+            const context = { ...(o.context || {}), callId, toolName: name, ...(approvalId ? { approvalId } : {}), ...(supervisionContract ? { supervisionContract } : {}), ...(o.actionAuthority ? { actionAuthority: o.actionAuthority } : {}), trackDependency: o.trackDependency };
             try { outcome = await execute(tool, args, deps, o.signal, toolTimeoutMs, context); }
             catch (error) {
               if (error.actionApplied) {

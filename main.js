@@ -123,6 +123,7 @@ let meetingScheduleTimer = null;
 let meetingScheduleTickPending = false;
 let board = null;
 let supervisor = null;
+let supervisionTaskIntegrity = { reliable: false, missing: true };
 let marketSources = null;
 let remoteExecution = null;
 let cloudOnboarding = null;
@@ -1854,6 +1855,7 @@ function tasksFile() {
 function readTasks() {
   const r = readJson(tasksFile(), { tasks: [] }, (d) => Array.isArray(d) || (d && Array.isArray(d.tasks)));
   if (r.warning) console.warn(r.warning);
+  supervisionTaskIntegrity = { reliable: !r.warning && fs.existsSync(tasksFile()), missing: !fs.existsSync(tasksFile()) };
   return Array.isArray(r.value) ? r.value : r.value.tasks;
 }
 
@@ -2104,7 +2106,7 @@ function stampName() {
 }
 
 function profileIdle() {
-  return !executionClosing && !botServiceManager?.isBusy() && !streams.size && !toolRuns.size && !screenClaims.size && !healthChecks.size && !executions.size &&
+  return !executionClosing && !supervisor?.state.missions.some(m => m.status === 'active') && !botServiceManager?.isBusy() && !streams.size && !toolRuns.size && !screenClaims.size && !healthChecks.size && !executions.size &&
     !(desktopSteering && desktopSteering.snapshot().lanes.some(lane => lane.activeStreamId || lane.pendingStreamId || lane.blocked)) &&
     !hub.chains.size && !hub.turns.size && !hub.pendingBindings.size && !cloudOnboarding?.active &&
     !board.list().some(t => ['queued', 'running'].includes(t.status) || t.remoteCancelPending || ['sending', 'unknown'].includes(t.remoteSubmission));
@@ -3779,6 +3781,7 @@ app.whenReady().then(async () => {
 
   // 派单：执行层跑在 bot 自己的工作目录，结果回写会话
   board = new tasksLib.TaskBoard({
+    pinnedTaskIds: () => supervisor?.pinnedTaskIds() || new Set(),
     concurrencyKey: delegation.apiTextConcurrencyKey,
     persist: (list) => writeTasks(list),
     notify: (task, extra) => {
@@ -3901,6 +3904,7 @@ app.whenReady().then(async () => {
       try { syncChannels(state.bots); } catch (_) {} sendWorkbench('state:changed', state); } });
   try {
     supervisor = createSupervisorHost({ home: app.getPath('userData'), board, store,
+      taskIntegrity: () => supervisionTaskIntegrity,
       getState: () => currentState, assertOpen: assertExecutionOpen,
       describeExecution: bot => bot.agent?.id ? bot.agent : prepareApiDispatch(bot, { mode: 'text' }),
       dispatch: (req, ctx, owner) => desktopTools.dispatch(req, ctx, owner),
@@ -4028,7 +4032,7 @@ app.on('before-quit', (event) => {
         return;
       }
     }
-    const cleanup = [botServiceManager && botServiceManager.close(), screens && (typeof screens.shutdown === 'function' ? screens.shutdown() : screens.closeAll()),
+    const cleanup = [supervisor && supervisor.flush(), botServiceManager && botServiceManager.close(), screens && (typeof screens.shutdown === 'function' ? screens.shutdown() : screens.closeAll()),
       cloudOnboarding && cloudOnboarding.close(), agentRuntime && agentRuntime.closeAll(), agents.shutdownAgents && agents.shutdownAgents(), remoteExecution && remoteExecution.disconnect(),
       orgWorkspaceServicePromise && orgWorkspaceServicePromise.then(service => service.close(), () => undefined),
       meetingServicePromise && meetingServicePromise.then(service => service.close(), () => undefined), steeringCleanup];

@@ -24,7 +24,8 @@ function persistence(dir) {
   const end = mainSource.indexOf('\nfunction taskResultFile(', start);
   assert(start >= 0 && end > start);
   return vm.runInNewContext(mainSource.slice(start, end) + '\n({ readTasks, writeTasks });', {
-    app: { getPath: () => dir }, path, readJson, writeJson, console
+    app: { getPath: () => dir }, path, fs, readJson, writeJson, console,
+    supervisionTaskIntegrity: { reliable: false, missing: true }
   }, { timeout: 1000 });
 }
 
