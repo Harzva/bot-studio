@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "openbot-native-ui-20261021-unified-workspace",
-  "uiSourceCommit": "b88645f529127fe731be74c8a28aef5e56e08307",
+  "uiSourceCommit": "d2c109789eacb7066c77e9b4596b746838ae103c",
   "kernelSourceCommit": "4aca08af42442becc86c10e74e07680ca7d08ab9",
   "installedSourceSha256": "27af15aeba586f3b11a80fdf5c281c65ddf0bdb046ad35bf5c5e1dce067e15e4",
   "files": {
@@ -72,7 +72,7 @@
     "renderer/assets/app-logos/figma.svg": "bab8ad980363b63553e061d0429c0979daef3590ac872bde7d8dea54c61357dd",
     "renderer/openbot-history-media.js": "2b07762e1fc39934abbac546adda38bb4b3bc2a86dce724af5d7aed6ee035e10",
     "renderer/openbot-interactions.js": "179edbda8b34a48807880a6deea56bdafa0ebf7970fa150c4bf22dce751696e1",
-    "renderer/openbot-interactions.css": "0fe3ddf713bd9727942eebc08e08d1468a840dbb980101c9d42e0e866be8e012",
+    "renderer/openbot-interactions.css": "e197e11f53d5296a01e916e1e28d6af741be9898fbe9d3a4e7935be024b36645",
     "renderer/openbot-agent-workspace.js": "b544a16a0f24b8959e46b0d88b312b027080d321d81e43e0479cee902bacc184",
     "renderer/openbot-agent-workspace.css": "a4595f4a44d7e8e1e458cf04af876aae3695ce71a3fc1a8cb6eb5412e4cb6dd9",
     "renderer/openbot-org-workspaces.js": "b5aa7b95b77289de0a13b007bc1184dc74da633f3793a67426d2dfc3bb2d4ce1",
@@ -124,8 +124,8 @@
     "renderer/openbot-executor-picker.css": "a623025a678e38761c7cef313613a26fff4ad7a3b5770b012d02571d33440647",
     "renderer/openbot-executor-picker.js": "28eda4f60a61947da5fa047b231aa5db569a7c6a41fd085e4f6b6078e030b82d",
     "src/chat-handoffs.js": "40943353ee1f4c38e629979d37d96b155d1f01b610c292ffcda9c7ecd2248083",
-    "renderer/openbot-chat-handoffs.js": "f8acc7e733b1e12006a7537ec862d0cf776bf676f36b43cb7cee2bbe693fe214",
-    "renderer/openbot-chat-handoffs.css": "6e119d6a3823cc8720c7e653a4aaec93e3c4ed697570bee24f8349532d92a007",
+    "renderer/openbot-chat-handoffs.js": "ad8b409f8360936ddcaee2b8ff5f0686b497b7e38933609f63bf6bb98336a4c9",
+    "renderer/openbot-chat-handoffs.css": "001c10ddf107e01d5fe538187220377b81d6d8487aaee7baf2e4d10a7a39a571",
     "renderer/openbot-bot-service.js": "c75b6ebbc013cd2f0beb0294818dbfc518ebd8979022d39c70bad41b1953c289",
     "renderer/openbot-bot-service.css": "6cfcb7efc70dcb7379b1224b88f906bcbcdb60b9017bc25b37a2911e38922753",
     "renderer/openbot-team-mode.js": "e54b30470a8b3693917b2dfab1ab111ade78be5aefa0214d42443cc41e6b1cf2",
