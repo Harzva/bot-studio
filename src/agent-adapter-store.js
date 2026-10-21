@@ -78,6 +78,8 @@ class AgentAdapterStore {
       // The confirmation cannot replace the manifest that was displayed.
       createRegistry({ builtinSpecs: this.runtime.CATALOG }).register(manifest, { source: 'approved-local' });
       const records = [...this.records, record];
+      const serialized = JSON.stringify({ schema: SCHEMA, records });
+      if (Buffer.byteLength(serialized) > MAX) throw fail('ADAPTER_CATALOG_TOO_LARGE', '适配器目录总大小超过上限，未保存或注册本次清单');
       this.checkDirectory(true);
       if (fs.existsSync(this.file)) {
         const saved = readFile(this.file, MAX, true);
@@ -87,7 +89,7 @@ class AgentAdapterStore {
       // approved catalog if serialization/write fails.
       const temporary = this.file + '.' + crypto.randomBytes(8).toString('hex') + '.tmp';
       try {
-        fs.writeFileSync(temporary, JSON.stringify({ schema: SCHEMA, records }), { mode: 0o600, flag: 'wx' });
+        fs.writeFileSync(temporary, serialized, { mode: 0o600, flag: 'wx' });
         fs.renameSync(temporary, this.file);
       } finally { try { fs.unlinkSync(temporary); } catch (_) {} }
       this.runtime.registerAdapter(manifest);
