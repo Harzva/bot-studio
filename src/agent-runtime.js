@@ -257,7 +257,9 @@ class AgentRuntime {
     delete this.saved[sessionKey];
     this.persist();
     if (state) await state.client.close();
-    await Promise.allSettled(operations.map((op) => op.promise));
+    const settled = await Promise.allSettled(operations.map((op) => op.promise));
+    const cleanup = settled.find(result => result.status === 'rejected' && result.reason?.code === 'AGENT_CLEANUP_FAILED');
+    if (cleanup) throw cleanup.reason;
   }
 
   async closeAll() {
@@ -266,8 +268,11 @@ class AgentRuntime {
     operations.forEach((operation) => operation.controller.abort());
     const clients = [...this.sessions.values()].map((state) => state.client);
     this.sessions.clear();
-    await Promise.all(clients.map((client) => client.close()));
-    await Promise.allSettled(operations.map((operation) => operation.promise));
+    const clientsSettled = await Promise.allSettled(clients.map((client) => client.close()));
+    const operationsSettled = await Promise.allSettled(operations.map((operation) => operation.promise));
+    const cleanup = clientsSettled.find(result => result.status === 'rejected') || operationsSettled.find(result =>
+      result.status === 'rejected' && result.reason?.code === 'AGENT_CLEANUP_FAILED');
+    if (cleanup) throw cleanup.reason;
   }
 }
 

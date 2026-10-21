@@ -1,4 +1,6 @@
 'use strict';
+const { assertExecutorSettingsPatch } = require('./executor-state');
+
 const crypto = require('crypto');
 const agents = require('./agents');
 const tasks = require('./tasks');
@@ -267,6 +269,7 @@ class DesktopTools {
         if (!Number.isSafeInteger(settingsRevision) || settingsRevision < 0 || settingsRevision === Number.MAX_SAFE_INTEGER) fail('Bot配置版本无效', 'STALE_REVISION');
         previous.settingsRevision = { present: Object.hasOwn(bot, 'settingsRevision'), value: bot.settingsRevision };
         clean.settingsRevision = settingsRevision + 1;
+        assertExecutorSettingsPatch(bot, clean);
         Object.assign(bot, clean);
         try { self.save(); }
         catch (error) {

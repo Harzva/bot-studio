@@ -3,6 +3,7 @@
 const { snapshotBotSettings, normalizeBotSettings, PROFILE_FIELDS } = require('./workspace-bot-instance');
 const { nextPermissionRevision } = require('./bot-permissions');
 const { validBotId } = require('./persistence');
+const { assertExecutorSettingsPatch } = require('./executor-state');
 const clone = value => structuredClone(value);
 function fail(code, message) { throw Object.assign(new Error(message), { code }); }
 function revision(bot) {
@@ -25,6 +26,7 @@ function applyClassSettings(state, input) {
   if (input.expectedRevision !== current) fail('STALE_REVISION', 'Bot配置已变化，请重新读取后修改。');
   if (current === Number.MAX_SAFE_INTEGER) fail('BOT_SETTINGS_LIMIT', 'Bot配置版本已达上限。');
   const patch = normalizeBotSettings(input.patch, { partial: true });
+  assertExecutorSettingsPatch(bot, patch);
   const replacement = { ...clone(bot), ...patch, settingsRevision: current + 1 };
   if (['toolsEnabled', 'containerEnabled'].some(key => Object.hasOwn(patch, key) && (bot[key] === true) !== patch[key])) {
     replacement.permissionRevision = nextPermissionRevision(bot);

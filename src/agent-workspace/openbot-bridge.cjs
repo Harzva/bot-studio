@@ -20,7 +20,7 @@ function createIntegrationPlan(snapshot) {
   };
 }
 
-function createOpenBotBridge({ dir, runtime, executeNative, assertAllowed, getHostBot, env, inspector }) {
+function createOpenBotBridge({ dir, runtime, executeNative, assertAllowed, getHostBot, env, inspector, executorCatalog }) {
   if (!runtime || typeof executeNative !== 'function' || typeof assertAllowed !== 'function' || typeof getHostBot !== 'function') {
     throw fail('HOST_POLICY_REQUIRED', '接入必须提供现有智能体目录、执行宿主和同步权限检查');
   }
@@ -34,7 +34,11 @@ function createOpenBotBridge({ dir, runtime, executeNative, assertAllowed, getHo
       return executeNative({ ...options, botId: link.hostBotId,
         sessionKey: 'workspace:' + link.workspaceId + ':host:' + link.hostBotId + ':bot:' + link.workspaceBotId }, link);
     } };
-  const workspace = new AgentWorkspace({ dir, runtime: hostRuntime, env, inspector });
+  const workspace = new AgentWorkspace({ dir, runtime: hostRuntime, env, inspector,
+    ...(executorCatalog ? {
+      transportPreference: spec => executorCatalog.describe('agent:' + spec.id).transport,
+      executorDescription: spec => executorCatalog.describe('agent:' + spec.id)
+    } : {}) });
   return {
     workspace,
     plan: () => createIntegrationPlan(workspace.snapshot()),

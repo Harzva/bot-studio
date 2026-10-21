@@ -18,9 +18,18 @@ const notOlder = (value, previous) => !Number.isFinite(Date.parse(previous)) ||
 
 class AgentWorkspace {
   constructor({ dir = path.join(os.homedir(), '.openbot-agent-workspace'), runtime = bundled,
-    inspector = inspectCodex, env = process.env } = {}) {
+    inspector = inspectCodex, env = process.env, transportPreference, executorDescription } = {}) {
+    if ([transportPreference, executorDescription].some(value => value !== undefined && typeof value !== 'function')) throw fail('HOST_POLICY_REQUIRED', '执行器目录必须由可信宿主提供');
     this.store = new Store(dir); this.runtime = runtime; this.inspector = inspector; this.env = { ...env };
+    this.transportPreference = transportPreference; this.executorDescription = executorDescription;
     this.refreshing = new Map(); this.inspectionSequence = 0; this.committedInspections = new Map();
+  }
+  describe(spec) {
+    const base = describe(spec), shared = this.executorDescription?.(spec);
+    if (!shared) return base;
+    return { ...base, executorId: shared.id, preferredTransport: shared.transport,
+      capabilities: structuredClone(shared.capabilities),
+      features: { ...base.features, session: shared.capabilities.resume === 'acp-load-if-negotiated' ? 'acp-negotiated' : 'oneshot' } };
   }
   contextKey(agentId) {
     const home = path.resolve(this.env.HOME || os.homedir());
@@ -38,9 +47,11 @@ class AgentWorkspace {
   }
   async scan() {
     const result = await this.runtime.detectAgents({ pathEnv: this.env.PATH || '', catalog: this.runtime.CATALOG });
-    return result.map(agent => agent.id === 'codex' ? { ...agent, appserverNote: '已支持模型与额度只读查询；任务通过原生 CLI 执行' } : agent);
+    const admitted = new Set(this.runtime.CATALOG.map(spec => spec.id));
+    return result.filter(agent => admitted.has(agent.id)).map(agent => agent.id === 'codex' ? { ...agent, appserverNote: '已支持模型与额度只读查询；任务通过原生 CLI 执行' } : agent);
   }
-  async onboard() {
+  async onboard({ transportPreference = this.transportPreference } = {}) {
+    if (transportPreference !== undefined && typeof transportPreference !== 'function') throw fail('HOST_POLICY_REQUIRED', '新绑定协议必须由可信宿主选择');
     must(this.store.read());
     const detected = await this.scan();
     return this.store.update(old => {
@@ -55,14 +66,18 @@ class AgentWorkspace {
         let agent = state.agents.find(a => a.id === id);
         const spec = this.runtime.getSpec(found.id);
         const descriptor = { id, agentId: found.id, executable, version: found.version,
-          installed: true, scopeKey, lastSeenAt: stamp(), ...describe(spec) };
+          installed: true, scopeKey, lastSeenAt: stamp(), ...this.describe(spec) };
         descriptor.id = id;
         if (agent) Object.assign(agent, descriptor); else { agent = descriptor; state.agents.push(agent); }
         if (!state.pools.some(p => p.scopeKey === scopeKey)) state.pools.push({ scopeKey, quota: unknownQuota('not-refreshed') });
         if (!state.bots.some(b => b.binding.agentInstanceId === id)) {
+          // A shared catalog may prefer ACP for new bindings. Existing stored
+          // transports are never rewritten by an inventory refresh.
+          const transport = transportPreference ? transportPreference(spec) : spec.defaultTransport || (spec.cli ? 'cli' : 'acp');
+          if (!['cli', 'acp'].includes(transport) || !spec[transport]) throw fail('AGENT_TRANSPORT_UNSUPPORTED', '执行器目录未提供可用协议');
           state.bots.push({ id: 'bot_' + hash(state.id + '\0' + id), name: found.name + ' Bot',
-            workspaceId: state.id, binding: { agentInstanceId: id, agentId: found.id, executable, scopeKey, transport: spec.defaultTransport || (spec.cli ? 'cli' : 'acp') },
-            model: null, reasoningEffort: null, specialties: describe(spec).specialties,
+            workspaceId: state.id, binding: { agentInstanceId: id, agentId: found.id, executable, scopeKey, transport },
+            model: null, reasoningEffort: null, specialties: this.describe(spec).specialties,
             createdAt: stamp(), runs: { completed: 0, failed: 0 } });
         }
       }

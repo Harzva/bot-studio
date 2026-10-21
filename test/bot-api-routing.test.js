@@ -18,6 +18,10 @@ const { BrowserScreenDriver } = require('../src/screen-driver');
 const { ScreenRunHolds } = require('../src/screen-run-holds');
 const { DesktopSteering } = require('../src/desktop-steering');
 const llm = require('../src/llm');
+const { ExecutorService } = require('../src/executor-service');
+const { ExecutorCatalog } = require('../src/executor-catalog');
+const { ExecutorDispatch } = require('../src/executor-dispatch');
+const { createExecutorCheckpoint } = require('../src/executor-checkpoint');
 const { assertWorkspaceDispatch } = require('../src/agent-workspace-binding');
 const { SETTINGS_TOOL_NAMES } = require('../src/agent-settings-tools');
 async function until(predicate) {
@@ -44,7 +48,7 @@ function mainHandlers(globals) {
   assert(directoryStart >= 0 && directoryEnd > directoryStart);
   assert(launchStart >= 0 && launchEnd > launchStart);
   return vm.runInNewContext(browserFiles + source.slice(directoryStart, directoryEnd) + finish + source.slice(start, end) + source.slice(launchStart, launchEnd) + source.slice(chatStart, chatEnd) +
-    '\n({botHealthPlan, browserToolOptions, runDesktopToolChat, stageDesktopTerminal, chat: handlers.get("llm:chat")});', {
+    '\n({botApiSettings, botHealthPlan, browserToolOptions, runDesktopToolChat, stageDesktopTerminal, chat: handlers.get("llm:chat")});', {
     desktopCompanion:null, companionOutcomes:new Map(), organization: require('../src/organization'), delegation: require('../src/delegation'), handlers, handle: (name, fn) => handlers.set(name, fn), AbortController, Buffer, validBotId, crypto,
     botDirectoryContext: require('../src/bot-directory-context'), remoteExecution: null, process, assertWorkspaceDispatch, recordBotCall() {},
     fs, path, SETTINGS_TOOL_NAMES, board: null, notifyAttention() {}, assertExecutionOpen() {},
@@ -55,7 +59,7 @@ function mainHandlers(globals) {
   });
 }
 async function fixture(fn, rounds = 1) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-api-routing-'));
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-api-routing-')));
   const requests = [], executions = [], events = [], calls = [], agentCalls = [], settingsCalls = [];
   let beforeReply = async () => {};
   const server = http.createServer(async (req, res) => {
@@ -107,7 +111,24 @@ async function fixture(fn, rounds = 1) {
     const screenRunHolds = new ScreenRunHolds(() => screens);
     let between = () => {}, nativeCalls = 0;
     const sender = { isDestroyed: () => false, send: (channel, payload) => events.push({ channel, payload }) };
-    const api = mainHandlers({ config, llm, store, currentState, streams, toolRuns, screenClaims, screenRunHolds,
+    let api;
+    const replaceCurrentState = next => {
+      for (const row of next.bots) {
+        const existing = currentState.bots.find(b => b.id === row.id);
+        if (existing) { for (const key of Object.keys(existing)) if (!(key in row)) delete existing[key]; Object.assign(existing,row); }
+      }
+      Object.assign(currentState,{...next,bots:next.bots.map(row=>currentState.bots.find(b=>b.id===row.id)||row)});
+    };
+    const spec = {id:'owned-cli',name:'Owned CLI',cli:true,defaultTransport:'cli'};
+    const catalog = new ExecutorCatalog({checkApi: (_input,{purpose,bot})=>purpose==='create'||!!config.effective(bot.providerId).apiKey,runtime:{CATALOG:[spec],getSpec:id=>id===spec.id?spec:null,
+      detectAgents:async()=>[{id:spec.id,installed:true,path:process.execPath}]},
+      resolveApiBinding:bot=>({executorId:bot.harness||'dsh',model:api.botApiSettings(bot,config.effective(bot.providerId)).model})});
+    const executorDispatch = new ExecutorDispatch();
+    const executorService = new ExecutorService({catalog,getState:()=>currentState,
+      commitState:next=>{const saved=store.save(next);if(saved.ok)replaceCurrentState(next);return saved;},
+      authorize:()=>true,checkpoint:createExecutorCheckpoint({store,dir:path.join(dir,'checkpoints')})});
+    api = mainHandlers({ config, llm, store, currentState, streams, toolRuns, screenClaims, screenRunHolds,
+      executorService,executorDispatch,replaceCurrentState,
       app: { getPath: name => { assert.equal(name, 'userData'); return dir; } },
       botById: id => currentState.bots.find(value => value.id === id),
       agentPluginManager: { inspect: async request => { assert.equal(request.rootDir, path.join(dir, 'dsh')); return { revision: null, allowedTools: [] }; } },

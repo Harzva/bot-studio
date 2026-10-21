@@ -1,0 +1,67 @@
+'use strict';
+const { AsyncLocalStorage } = require('node:async_hooks');
+const fs = require('node:fs');
+const { validateApiResult } = require('./delegation');
+const fail = (code, message) => Object.assign(new Error(message), { code });
+const combinedSignal = (lease, local) => local && local !== lease ? AbortSignal.any([lease, local]) : lease;
+
+/** All three API adapters return createToolPolicy.finish(), not the provider's
+ * finish_reason or Pi's private stopReason. Only these public completion states
+ * may cross the durable completion boundary. Task-specific tool and delivery
+ * restrictions remain in the existing delegation validator when mode is known.
+ */
+function validateApiExecutorResult(result, mode) {
+  if (mode !== undefined) return validateApiResult(result, mode);
+  if (!result || typeof result !== 'object' || Array.isArray(result) ||
+      !['done', 'task-complete'].includes(result.stop) || !Array.isArray(result.calls) ||
+      typeof result.text !== 'string' || !result.text.trim()) {
+    throw fail('API_TASK_INCOMPLETE', 'API执行未完成有效交付，未将中断或计划保存为成功');
+  }
+  // A recovered earlier tool failure does not by itself make the final result
+  // incomplete. The shared tool policy and task-specific validators own that
+  // decision; a generic boundary must not invent a second tool allowlist.
+  return { ...result, text: result.text.trim() };
+}
+
+// A host-only lease follows nested execution calls; it is not serializable to
+// renderer, tools or IPC. Each Bot still enters ExecutorService exactly once.
+class ExecutorDispatch {
+  constructor() { this.context = new AsyncLocalStorage(); }
+  current(botId) { const lease = this.context.getStore(); return lease?.bot.id === botId ? lease : null; }
+  withLease(lease, callback) { return this.context.run(lease, callback); }
+  api(options, engine) {
+    const lease = this.current(options.botId);
+    if (!lease) throw fail('EXECUTOR_LEASE_REQUIRED', '本轮缺少执行器绑定');
+    lease.guard();
+    if (lease.prepared.kind !== 'api' || lease.binding.executorId !== engine) throw fail('EXECUTOR_BINDING_CHANGED', 'API 执行器与本轮绑定不一致');
+    const before = options.beforeModel, signal = combinedSignal(lease.signal, options.signal);
+    return { ...options, signal, beforeModel: (...args) => {
+      lease.guard(); if (signal.aborted) throw fail('ABORTED', '本轮执行已停止');
+      return before?.(...args);
+    } };
+  }
+  native(options) {
+    const lease = this.current(options.botId);
+    if (!lease) throw fail('EXECUTOR_LEASE_REQUIRED', '本轮缺少执行器绑定');
+    const prepared = lease.prepared, identity = prepared.executableIdentity;
+    const guard = () => {
+      lease.guard();
+      if (prepared.kind !== 'native' || options.spec?.id !== prepared.agent?.id ||
+          options.transport !== prepared.transport || (options.model || '') !== (prepared.agent?.model || '')) {
+        throw fail('EXECUTOR_BINDING_CHANGED', '本机执行器与本轮绑定不一致');
+      }
+      let stat;
+      try { stat = fs.statSync(identity.path); }
+      catch (_) { throw fail('EXECUTOR_EXECUTABLE_CHANGED', '执行程序已变化，请重新检查'); }
+      if (!stat.isFile() || fs.realpathSync(identity.path) !== identity.path ||
+          ['dev', 'ino', 'size', 'mtimeMs'].some(key => stat[key] !== identity[key])) {
+        throw fail('EXECUTOR_EXECUTABLE_CHANGED', '执行程序已变化，请重新检查');
+      }
+      return options.beforeExecute?.();
+    };
+    guard();
+    return { ...options, bin: identity.path, signal: combinedSignal(lease.signal, options.signal), beforeExecute: guard,
+      ...(options.sessionKey ? { sessionKey: options.sessionKey + ':executor:' + lease.binding.executorId + ':' + lease.binding.generation } : {}) };
+  }
+}
+module.exports = { ExecutorDispatch, validateApiExecutorResult };

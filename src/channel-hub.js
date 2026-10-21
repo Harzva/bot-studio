@@ -69,6 +69,13 @@ function preview(s, n) {
   return t.length > (n || 40) ? t.slice(0, n || 40) + '…' : t;
 }
 
+function defaultApiSettings(bot, effective) {
+  const model = (typeof bot.model === 'string' ? bot.model.trim() : '') ||
+    (typeof effective.model === 'string' ? effective.model.trim() : '') || llm.DEFAULT_MODEL;
+  return { apiKey: effective.apiKey, baseUrl: effective.baseUrl, model,
+    temperature: Number.isFinite(bot.temperature) ? bot.temperature : 0.7 };
+}
+
 class ChannelHub extends EventEmitter {
   /**
    * @param {object} opts
@@ -84,6 +91,8 @@ class ChannelHub extends EventEmitter {
     this.config = o.config;
     this.secrets = o.secrets;
     this.getState = o.getState || (() => ({ bots: [] }));
+    if (o.getApiSettings !== undefined && typeof o.getApiSettings !== 'function') throw new TypeError('模型配置解析器必须由宿主提供');
+    this.getApiSettings = o.getApiSettings || defaultApiSettings;
     // Channels expose only their bound Bot unless their host explicitly
     // supplies a narrower/authorized directory. No implicit global roster.
     this.getContextOptions = typeof o.getContextOptions === 'function' ? o.getContextOptions :
@@ -630,10 +639,26 @@ class ChannelHub extends EventEmitter {
       return;
     }
     if (!this._allowed(botId, chatId)) return;
-    let eff;
-    try { eff = this.config.effective(bot.agent ? undefined : bot.providerId); }
+    let eff, api;
+    try {
+      eff = this.config.effective(bot.agent ? undefined : bot.providerId);
+      if (!bot.agent) {
+        const resolved = this.getApiSettings(bot, eff);
+        if (resolved && typeof resolved.then === 'function') {
+          Promise.resolve(resolved).catch(() => {});
+          throw new Error('模型配置解析必须同步完成');
+        }
+        if (!resolved || typeof resolved !== 'object' || typeof resolved.model !== 'string' || !resolved.model.trim()) {
+          throw new Error('模型配置未提供有效模型');
+        }
+        // Capture the host-resolved connection once. Neither a later Bot edit
+        // nor a retained resolver object can change this already admitted turn.
+        api = Object.freeze({ apiKey: resolved.apiKey, baseUrl: resolved.baseUrl,
+          model: resolved.model, temperature: resolved.temperature });
+      }
+    }
     catch (e) { await this._queueReply(botId, st, chatId, '模型服务配置不可用：' + e.message); return; }
-    if (!bot.agent && !eff.apiKey) {
+    if (!bot.agent && !api.apiKey) {
       const hint = '桌面端还没填 API Key，我暂时没法回答。填好之后直接再发一次就行。';
       await this._queueReply(botId, st, chatId, hint);
       chat.messages.push({ role: 'bot', text: hint, ts: Date.now() });
@@ -675,8 +700,7 @@ class ChannelHub extends EventEmitter {
         botId, context: { botId }, messages: ctx.messages,
         allowedTools: [], maxSteps: 1, signal: controller.signal,
         callModel: async ({ messages, signal }) => {
-          const response = await llm.chatOnce({ apiKey: eff.apiKey, baseUrl: eff.baseUrl, model: bot.model,
-            temperature: typeof bot.temperature === 'number' ? bot.temperature : 0.7,
+          const response = await llm.chatOnce({ ...api,
             messages, maxTokens: 1200, signal });
           return { content: response.text, usage: response.usage };
         },

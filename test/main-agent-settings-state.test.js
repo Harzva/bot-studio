@@ -43,7 +43,8 @@ function mainFixture(t, startingState = initialState()) {
   const saves = [], pushed = [], ensured = [], order = [], audits = [];
   let writable = true, handler, humanPrimaryCalls = 0;
   const settingsCommitContext = createSettingsCommitContext();
-  const context = vm.createContext({ currentState: copy(startingState), settingsCommitContext,
+  const context = vm.createContext({ currentState: copy(startingState), settingsCommitContext, profileWriteBlocked:false,
+    protectExecutorState: require('../src/executor-state').protectExecutorState,
     app: { getPath: () => home }, assertExecutionOpen() {}, assertOrgWorkspaceCompatibility() {},
     mergeTaskResults, validBotId, protectWorkspaceBindings, normalizeHiddenBotIds, normalizePrimary, isDeepStrictEqual,
     protectRendererBotSettings, protectRendererPreferences, streams: new Map(),

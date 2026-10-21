@@ -1,0 +1,187 @@
+'use strict';
+
+// One trusted inventory for creation, binding and dispatch. Discovery proves
+// only that a program is installed; it never proves login or protocol support.
+const fs = require('node:fs');
+const path = require('node:path');
+const builtin = require('./agents');
+const { describeAgentDriver } = require('./agent-driver');
+const fail = (code, message) => Object.assign(new Error(message), { code });
+const API = Object.freeze([
+  Object.freeze({ id: 'dsh', name: 'DeepSeek Harness', description: '默认执行器' }),
+  Object.freeze({ id: 'pi', name: 'Pi Agent Core', description: '可选执行器' }),
+  Object.freeze({ id: 'legacy', name: 'OpenBot tool loop', description: '原有工具循环' })
+]);
+function freeze(value) {
+  if (value && typeof value === 'object') { Object.values(value).forEach(freeze); Object.freeze(value); }
+  return value;
+}
+const initialTransport = spec => spec.acp ? 'acp' : 'cli';
+const oldTransport = spec => spec?.defaultTransport || (spec?.cli ? 'cli' : 'acp');
+const nativeName = spec => spec.id === 'pi' ? 'Pi CLI' : spec.name;
+function nativeCapabilities(spec, transport) {
+  const cliModel = spec.id === 'codex' || (spec.adapter?.capabilities.models === 'cli-flag' && !!spec.adapter.modelFlag);
+  const sessions = transport === 'acp' && spec.adapter?.capabilities.sessions !== 'oneshot';
+  const mcp = transport === 'acp'
+    ? (!spec.adapter || spec.adapter.capabilities.mcp === 'acp' ? 'acp' : 'none')
+    : spec.id === 'codex' ? 'codex-cli' : spec.id === 'claude' ? 'claude-cli' : 'none';
+  return {
+    modelSelection: transport === 'cli' && cliModel ? 'cli-flag' : 'native-default',
+    modelSelectionSupported: transport === 'cli' && cliModel,
+    modelDiscovery: transport === 'acp' ? 'session-observation' : 'unavailable',
+    tools: 'native-policy', mcp,
+    resume: sessions ? 'acp-load-if-negotiated' : 'none',
+    cancel: transport === 'acp' ? 'session-cancel-and-process-stop' : 'process-stop',
+    authentication: 'native-config', protocolVerification: 'unprobed'
+  };
+}
+function apiCapabilities() {
+  return { modelSelection: 'api', modelSelectionSupported: true, modelDiscovery: 'host-provider',
+    tools: 'openbot-policy', mcp: 'host-policy', resume: 'host-context', cancel: 'abort-signal',
+    authentication: 'api-config', protocolVerification: 'not-applicable' };
+}
+function requestCopy(value) {
+  const allowed = ['executorId', 'model', 'transport'];
+  if (!value || Object.getPrototypeOf(value) !== Object.prototype || Reflect.ownKeys(value).some(key =>
+    typeof key !== 'string' || !allowed.includes(key) || !Object.hasOwn(Object.getOwnPropertyDescriptor(value, key), 'value'))) {
+    throw fail('EXECUTOR_REQUEST_INVALID', '执行器参数包含未知或无效字段');
+  }
+  const result = {};
+  for (const key of allowed) {
+    if (!Object.hasOwn(value, key) || value[key] === undefined) continue;
+    if (typeof value[key] !== 'string' || /[\u0000-\u001f\u007f]/.test(value[key]) || value[key].length > (key === 'model' ? 120 : 100)) {
+      throw fail('EXECUTOR_REQUEST_INVALID', '执行器参数必须是有效文本');
+    }
+    result[key] = value[key];
+  }
+  if (!result.executorId || result.executorId !== result.executorId.trim()) throw fail('EXECUTOR_REQUEST_INVALID', '请选择执行器');
+  return result;
+}
+
+/** Portable projection only: no paths, secrets, commands or native session IDs. */
+function executorBindingFromBot(bot, { runtime = builtin, defaultEngine = 'dsh' } = {}) {
+  if (!bot || typeof bot !== 'object') throw fail('EXECUTOR_REQUEST_INVALID', '没有指定 Bot');
+  if (bot.agent?.id) {
+    const spec = runtime.getSpec(bot.agent.id);
+    return freeze({ executorId: 'agent:' + bot.agent.id, model: bot.agent.model || '',
+      transport: bot.agent.transport || oldTransport(spec) });
+  }
+  return freeze({ executorId: bot.harness || defaultEngine, model: bot.model || '' });
+}
+
+class ExecutorCatalog {
+  constructor({ runtime = builtin, env = process.env, checkApi, resolveApiBinding } = {}) {
+    if (!runtime || !Array.isArray(runtime.CATALOG) || typeof runtime.getSpec !== 'function' ||
+      typeof runtime.detectAgents !== 'function' || (checkApi !== undefined && typeof checkApi !== 'function') ||
+      (resolveApiBinding !== undefined && typeof resolveApiBinding !== 'function')) {
+      throw fail('HOST_REQUIRED', '执行器目录需要可信宿主');
+    }
+    Object.assign(this, { runtime, env, checkApi, resolveApiBinding });
+  }
+
+  bindingForBot(bot) {
+    const binding = executorBindingFromBot(bot, { runtime: this.runtime });
+    if (bot.agent?.id || !this.resolveApiBinding) return binding;
+    // Legacy API Bots can inherit host provider models and the configured
+    // engine default. The resolver is host-owned and receives no live state.
+    const resolved = this.resolveApiBinding(structuredClone(bot));
+    if (resolved && typeof resolved.then === 'function') {
+      Promise.resolve(resolved).catch(() => {});
+      throw fail('EXECUTOR_BINDING_INVALID', 'API 绑定解析必须同步完成');
+    }
+    let projected;
+    try { projected = requestCopy(resolved); }
+    catch (_) { throw fail('EXECUTOR_BINDING_INVALID', '宿主 API 绑定无效'); }
+    if (!API.some(row => row.id === projected.executorId) || projected.transport !== undefined ||
+        typeof projected.model !== 'string') throw fail('EXECUTOR_BINDING_INVALID', '宿主 API 绑定无效');
+    return freeze({ executorId: projected.executorId, model: projected.model.trim() });
+  }
+
+  describe(id) {
+    const api = API.find(row => row.id === id);
+    if (api) {
+      describeAgentDriver(id);
+      return freeze({ ...api, kind: 'api', transport: null, transports: { api: true },
+        authentication: 'api-config', verification: 'declared', capabilities: apiCapabilities() });
+    }
+    const spec = typeof id === 'string' && id.startsWith('agent:') ? this.runtime.getSpec(id.slice(6)) : null;
+    if (!spec || (!spec.cli && !spec.acp)) throw fail('BOT_EXECUTOR_UNAVAILABLE', '这个执行器尚未适配');
+    const transport = initialTransport(spec);
+    return freeze({ id, kind: 'native', name: nativeName(spec), description: spec.desc || '', transport,
+      transports: { cli: !!spec.cli, acp: !!spec.acp }, authentication: 'unknown', verification: 'declared',
+      capabilities: nativeCapabilities(spec, transport),
+      transportCapabilities: Object.fromEntries(['cli', 'acp'].filter(key => spec[key]).map(key => [key, nativeCapabilities(spec, key)])) });
+  }
+
+  async list() {
+    // Derive rows from the admitted catalog, never from arbitrary discovery IDs.
+    const specs = structuredClone(this.runtime.CATALOG);
+    const descriptions = specs.map(spec => this.describe('agent:' + spec.id));
+    // agents.detectAgents treats an empty string as process.env.PATH. A lone
+    // delimiter represents an intentionally empty search path without fallback.
+    const detected = await this.runtime.detectAgents({ pathEnv: this.env.PATH || path.delimiter, catalog: specs });
+    const byId = new Map(detected.map(row => [row.id, row]));
+    return freeze({ ok: true, defaultExecutorId: 'dsh', executors: [
+      ...API.map(row => ({ ...this.describe(row.id), available: true })),
+      ...descriptions.map(row => {
+        const found = byId.get(row.id.slice(6));
+        return { ...row, available: found?.installed === true,
+          detection: { installation: found?.installed === true ? 'detected' : 'missing', protocol: 'unprobed', liveTask: 'unverified' } };
+      })
+    ] });
+  }
+
+  async preflight(request, { purpose = 'create', bot } = {}) {
+    // Capture caller data before discovery, so a queued mutation cannot change
+    // model, identity or transport after validation.
+    const input = requestCopy(request);
+    if (!['create', 'switch', 'run'].includes(purpose)) throw fail('EXECUTOR_REQUEST_INVALID', '执行器预检用途无效');
+    const description = this.describe(input.executorId);
+    let bound;
+    if (purpose === 'run' && bot) {
+      bound = this.bindingForBot(bot);
+      const saved = description.kind === 'api' ? bot.executorBinding : undefined;
+      if ((saved !== undefined && (!saved || saved.executorId !== bound.executorId ||
+          saved.model !== bound.model || saved.transport !== null)) ||
+        bound.executorId !== input.executorId || (input.transport !== undefined && input.transport !== bound.transport) ||
+        (input.model !== undefined && input.model.trim() !== bound.model.trim())) {
+        throw fail('EXECUTOR_BINDING_CHANGED', '执行器绑定已变化，请重新开始本轮任务');
+      }
+    }
+    const model = (input.model === undefined ? bound?.model || '' : input.model).trim();
+    if (description.kind === 'api') {
+      if (input.transport !== undefined) throw fail('AGENT_TRANSPORT_UNSUPPORTED', 'API 执行器不使用本机传输协议');
+      if (!model) throw fail('BOT_MODEL_REQUIRED', '请选择 API 模型');
+      if (this.checkApi) {
+        const result = await this.checkApi(freeze({ executorId: input.executorId, model }), { purpose, bot });
+        if (result === false || result?.ok === false) throw fail('BOT_API_UNAVAILABLE', 'API 模型连接不可用，请核查连接设置');
+      }
+      return freeze({ id: input.executorId, kind: 'api', transport: null, harness: input.executorId,
+        agent: null, model, capabilities: apiCapabilities() });
+    }
+    const id = input.executorId.slice(6), spec = structuredClone(this.runtime.getSpec(id));
+    const transport = input.transport ?? bound?.transport ?? initialTransport(spec);
+    if (!['cli', 'acp'].includes(transport) || !spec[transport]) throw fail('AGENT_TRANSPORT_UNSUPPORTED', '这个执行器未提供所选传输方式');
+    const capabilities = nativeCapabilities(spec, transport);
+    if (model && !capabilities.modelSelectionSupported) throw fail('BOT_EXECUTOR_MODEL_UNSUPPORTED', '这个执行器沿用本机模型配置');
+    if (model && !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}$/.test(model)) throw fail('EXECUTOR_REQUEST_INVALID', '本机模型名称无效');
+    const [found] = await this.runtime.detectAgents({ pathEnv: this.env.PATH || path.delimiter, catalog: [spec] });
+    if (JSON.stringify(this.runtime.getSpec(id)) !== JSON.stringify(spec)) throw fail('EXECUTOR_CATALOG_CHANGED', '执行器目录已变化，请刷新后重试');
+    if (found?.id !== id || found.installed !== true || typeof found.path !== 'string' || !path.isAbsolute(found.path)) {
+      throw fail('BOT_EXECUTOR_UNAVAILABLE', '未检测到这个执行器，请先安装后刷新');
+    }
+    let executableIdentity;
+    try {
+      const executablePath = fs.realpathSync(found.path);
+      fs.accessSync(executablePath, fs.constants.X_OK);
+      const stat = fs.statSync(executablePath);
+      if (!stat.isFile()) throw new Error('Not an executable file');
+      executableIdentity = { path: executablePath, dev: stat.dev, ino: stat.ino, size: stat.size, mtimeMs: stat.mtimeMs };
+    } catch (_) { throw fail('BOT_EXECUTOR_UNAVAILABLE', '执行器已不可用，请刷新'); }
+    return freeze({ id: input.executorId, kind: 'native', transport, harness: '',
+      agent: { id, name: nativeName(spec), transport, acpSupported: !!spec.acp, model },
+      model: id, capabilities, executableIdentity });
+  }
+}
+
+module.exports = { ExecutorCatalog, executorBindingFromBot };

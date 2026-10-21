@@ -1,34 +1,21 @@
 'use strict';
 
 const crypto = require('node:crypto');
-const fs = require('node:fs');
 const { validBotId } = require('./persistence');
-const drivers = require('./agent-driver');
 const builtin = require('./agents');
+const { ExecutorCatalog } = require('./executor-catalog');
 const fail = (code, message) => Object.assign(new Error(message), { code });
-const API = [{ id: 'dsh', name: 'DeepSeek Harness', description: '默认执行器' },
-  { id: 'pi', name: 'Pi Agent', description: '可选执行器' },
-  { id: 'legacy', name: 'OpenBot tool loop', description: '原有工具循环' }];
-// Creation preference only: preserve the existing CLI defaults for old Bots,
-// imported profiles and direct callers that never selected ACP.
-const initialTransport = spec => ['kimi', 'copilot'].includes(spec.id) && spec.acp ? 'acp'
-  : spec.defaultTransport || (spec.cli ? 'cli' : 'acp');
 
 /** Initialization only. Changing an existing Bot is deliberately not exposed. */
 class BotCreationService {
-  constructor({ runtime = builtin, getState, commitState, ensureSpace = () => {}, env = process.env }) {
+  constructor({ runtime = builtin, getState, commitState, ensureSpace = () => {}, env = process.env, executorCatalog }) {
     if ([getState, commitState, ensureSpace].some(fn => typeof fn !== 'function')) throw fail('HOST_REQUIRED', '创建 Bot 需要宿主存储');
     Object.assign(this, { runtime, getState, commitState, ensureSpace, env });
+    this.executors = executorCatalog || new ExecutorCatalog({ runtime, env });
     this.queue = Promise.resolve();
   }
   async catalog() {
-    const detected = await this.runtime.detectAgents({ pathEnv: this.env.PATH || '', catalog: this.runtime.CATALOG });
-    return { ok: true, defaultExecutorId: 'dsh', executors: [
-      ...API.map(row => ({ ...row, available: true, authentication: 'api-config', verification: 'declared' })),
-      ...detected.map(row => ({ id: 'agent:' + row.id, name: row.name, available: row.installed === true,
-        description: row.desc || '', authentication: 'unknown', verification: 'declared',
-        transport: initialTransport(this.runtime.getSpec(row.id)) }))
-    ] };
+    return this.executors.list();
   }
   create(request) {
     // Snapshot JSON-shaped inputs before asynchronous discovery or queueing.
@@ -70,24 +57,9 @@ class BotCreationService {
     };
     let { state, prior } = read();
     if (prior) return { ok: true, botId: prior.id, state: structuredClone(state), reused: true };
-    let agent = null, model, harness;
-    if (API.some(row => row.id === input.executorId)) {
-      drivers.describeAgentDriver(input.executorId);
-      if (!input.model?.trim() || /[\u0000-\u001f]/.test(input.model)) throw fail('BOT_MODEL_REQUIRED', '请选择 API 模型');
-      model = input.model.trim(); harness = input.executorId;
-    } else {
-      const id = input.executorId.startsWith('agent:') ? input.executorId.slice(6) : '';
-      const spec = this.runtime.getSpec(id);
-      if (!spec) throw fail('BOT_EXECUTOR_UNAVAILABLE', '这个执行器尚未适配');
-      if (input.model) throw fail('BOT_EXECUTOR_MODEL_UNSUPPORTED', '这个执行器沿用本机模型配置');
-      const [found] = await this.runtime.detectAgents({ pathEnv: this.env.PATH || '', catalog: [spec] });
-      if (!found?.installed || found.id !== id || !found.path) throw fail('BOT_EXECUTOR_UNAVAILABLE', '未检测到这个执行器，请先安装后刷新');
-      try { fs.accessSync(found.path, fs.constants.X_OK); } catch (_) { throw fail('BOT_EXECUTOR_UNAVAILABLE', '执行器已不可用，请刷新'); }
-      const transport = initialTransport(spec);
-      if (!spec[transport]) throw fail('BOT_EXECUTOR_UNAVAILABLE', '执行器未提供可用的启动方式');
-      agent = { id, name: spec.name, transport, acpSupported: !!spec.acp, model: '' };
-      model = id; harness = '';
-    }
+    const prepared = await this.executors.preflight({ executorId: input.executorId,
+      ...(input.model !== undefined ? { model: input.model } : {}) }, { purpose: 'create' });
+    const { agent, model, harness } = prepared;
     ({ state, prior } = read()); // Preserve owner changes made during discovery.
     if (prior) return { ok: true, botId: prior.id, state: structuredClone(state), reused: true };
     if (state.bots.length >= 500) throw fail('BOT_CREATION_LIMIT', '已达到 Bot 数量上限');
@@ -97,6 +69,8 @@ class BotCreationService {
       persona: input.persona || '', model, harness, agent, providerId: '', temperature: 0.7,
       toolsEnabled: false, containerEnabled: false, permissionRevision: 0, settingsRevision: 0,
       executionLocation: 'local', channels: { telegram: { connected: false, token: '' } },
+      executorBinding: { schema: 1, executorId: prepared.id, transport: prepared.transport,
+        model: agent ? agent.model : model, revision: 0, generation: 0 },
       messages: [], files: [], skills: [], memory: { profile: '', journal: [] }, summary: null, createdAt: Date.now(),
       ...(requestId ? { creationRequest: { id: requestId, digest } } : {}) };
     this.ensureSpace(id);

@@ -1,0 +1,321 @@
+'use strict';
+
+const crypto = require('node:crypto');
+const { validBotId } = require('./persistence');
+const clone = value => structuredClone(value);
+const fail = (code, message = code) => Object.assign(new Error(message), { code });
+const digest = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const revision = value => Number.isSafeInteger(value) && value >= 0 && value < Number.MAX_SAFE_INTEGER;
+const identifier = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(value);
+function sync(value, code = 'EXECUTOR_HOST_REQUIRED') {
+  if (value && typeof value.then === 'function') { Promise.resolve(value).catch(() => {}); throw fail(code); }
+  return value;
+}
+function snapshot(value) {
+  let bytes;
+  try { bytes = JSON.stringify(value); } catch (_) { throw fail('EXECUTOR_CHECKPOINT_INVALID'); }
+  if (!bytes || Buffer.byteLength(bytes) > 512 * 1024 || !value || typeof value !== 'object' || Array.isArray(value)) throw fail('EXECUTOR_CHECKPOINT_INVALID');
+  return JSON.parse(bytes);
+}
+
+/** Host-owned admission and durable outcomes, shared by all execution engines.
+ * The host commits binding and outcome in its existing bots.json transaction.
+ * No task is replayed, and an abort never proves an external effect did not run.
+ */
+class ExecutorService {
+  constructor({ catalog, getState, commitState, isBusy = () => false, authorize = () => false,
+    checkpoint, execute, closeSessions = async () => {}, projectBinding, now = Date.now } = {}) {
+    if (!catalog || typeof catalog.preflight !== 'function' ||
+        [getState, commitState, isBusy, authorize, checkpoint, closeSessions, now].some(fn => typeof fn !== 'function') ||
+        execute !== undefined && typeof execute !== 'function' || projectBinding !== undefined && typeof projectBinding !== 'function') throw fail('EXECUTOR_HOST_REQUIRED');
+    Object.assign(this, { catalog, getState, commitState, isBusy, authorize, checkpoint, execute, closeSessions, projectBinding, now });
+    this.active = new Map(); this.faults = new Map();
+  }
+
+  _bot(botId) {
+    if (!validBotId(botId)) throw fail('EXECUTOR_INVALID_INPUT');
+    const state = this.getState();
+    if (!state || !Array.isArray(state.bots)) throw fail('EXECUTOR_STATE_INVALID');
+    const bot = state.bots.find(row => row.id === botId);
+    if (!bot) throw fail('BOT_REMOVED');
+    return bot;
+  }
+
+  _binding(bot) {
+    if (bot.executorBinding !== undefined) {
+      const b = bot.executorBinding;
+      if (!b || b.schema !== 1 || !identifier(b.executorId) || !revision(b.revision) || !revision(b.generation) ||
+          ![null, 'cli', 'acp'].includes(b.transport) || typeof b.model !== 'string') throw fail('EXECUTOR_BINDING_INVALID');
+      return clone(b);
+    }
+    const project = this.catalog.bindingForBot || require('./executor-catalog').executorBindingFromBot;
+    const b = project.call(this.catalog, bot);
+    if (!b || !identifier(b.executorId)) throw fail('EXECUTOR_BINDING_INVALID');
+    return { schema: 1, executorId: b.executorId, transport: b.transport || null, model: b.model || '', revision: 0, generation: 0 };
+  }
+
+  binding(botId) { return this._binding(this._bot(botId)); }
+
+  _outcome(bot) {
+    const state = bot.executorState;
+    if (state === undefined) return { status: 'idle' };
+    if (!state || !['idle', 'running', 'unknown'].includes(state.status) ||
+        state.status !== 'idle' && !identifier(state.runId)) throw fail('EXECUTOR_STATE_INVALID');
+    if (state.status === 'running' && this.active.get(bot.id)?.runId !== state.runId) {
+      return { ...clone(state), status: 'unknown', reason: 'EXECUTOR_RESTART_INTERRUPTED' };
+    }
+    return clone(state);
+  }
+
+  inspect(botId) {
+    const bot = this._bot(botId);
+    return { botId, binding: this._binding(bot), state: this._outcome(bot), busy: this.active.has(botId),
+      ...(this.faults.has(botId) ? { fault: this.faults.get(botId) } : {}) };
+  }
+
+  _identity(bot) {
+    return digest([this._securityIdentity(bot), bot.settingsRevision]);
+  }
+
+  _securityIdentity(bot) {
+    return digest([this._binding(bot), bot.agent, bot.harness, bot.model, bot.providerId,
+      bot.permissionRevision, bot.toolsEnabled, bot.containerEnabled,
+      bot.executionLocation, bot.nodeHostId, bot.workspaceBinding, bot.agentWorkspaceProfile, bot.agentWorkspaceNeedsSetup]);
+  }
+
+  _authorize(action, bot, binding, request, phase) {
+    if (sync(this.authorize(action, { bot: clone(bot), binding: clone(binding), request, phase })) !== true) throw fail('EXECUTOR_DENIED');
+  }
+
+  _assertReady(bot, expectedRevision) {
+    if (this.faults.has(bot.id)) throw fail(this.faults.get(bot.id));
+    const binding = this._binding(bot);
+    if (expectedRevision !== undefined && (!revision(expectedRevision) || expectedRevision !== binding.revision)) throw fail('EXECUTOR_STALE_REVISION');
+    if (this._outcome(bot).status !== 'idle') throw fail('EXECUTOR_OUTCOME_UNKNOWN');
+    return binding;
+  }
+
+  _save(botId, update) {
+    const state = this.getState(), bot = this._bot(botId);
+    const next = { ...clone(state), bots: state.bots.map(row => row.id === botId ? update(clone(bot)) : clone(row)) };
+    let result;
+    try { result = sync(this.commitState(next)); }
+    catch (error) { this.faults.set(botId, 'EXECUTOR_COMMIT_UNKNOWN'); throw fail('EXECUTOR_COMMIT_UNKNOWN'); }
+    if (result?.ok !== true) { this.faults.set(botId, 'EXECUTOR_COMMIT_UNKNOWN'); throw fail('EXECUTOR_COMMIT_UNKNOWN'); }
+    return this._bot(botId);
+  }
+
+  _claim(botId, kind) {
+    this._bot(botId);
+    if (this.active.has(botId)) throw fail('EXECUTOR_BUSY');
+    const op = { kind, controller: new AbortController(), runId: null, completion: null };
+    this.active.set(botId, op);
+    return op;
+  }
+
+  _guard(botId, identity, op, action, request) {
+    if (op.controller.signal.aborted) throw fail('ABORTED');
+    if (this.active.get(botId) !== op || this.faults.has(botId)) throw fail('EXECUTOR_BUSY');
+    const current = this._bot(botId);
+    if (this._identity(current) !== identity) throw fail('EXECUTOR_AUTHORITY_CHANGED');
+    this._authorize(action, current, this._binding(current), request, 'recheck');
+    if (op.controller.signal.aborted) throw fail('ABORTED');
+    return true;
+  }
+
+  async recover() {
+    const ids = this.getState().bots.filter(bot => bot.executorState?.status === 'running' && !this.active.has(bot.id)).map(bot => bot.id);
+    for (const id of ids) this._save(id, bot => ({ ...bot, executorState: { ...bot.executorState,
+      status: 'unknown', reason: 'EXECUTOR_RESTART_INTERRUPTED', updatedAt: this.now() } }));
+    return ids.map(id => this.inspect(id));
+  }
+
+  switch(request) {
+    let op;
+    try {
+      if (!request || !revision(request.expectedRevision) || !identifier(request.executorId) || !identifier(request.requestId)) throw fail('EXECUTOR_INVALID_INPUT');
+      request = clone(request); op = this._claim(request.botId, 'switch');
+    } catch (error) { return Promise.reject(error); }
+    op.completion = this._switch(request, op).finally(() => this.active.delete(request.botId))
+      .then(result => ({ ...result, ...this.inspect(request.botId) }));
+    return op.completion;
+  }
+
+  async _switch(request, op) {
+    const { botId } = request;
+    const bot = this._bot(botId), inputHash = digest(request), prior = bot.executorState?.switchReceipt;
+    this._assertReady(bot);
+    if (prior?.requestId === request.requestId) {
+      if (prior.inputHash !== inputHash) throw fail('EXECUTOR_REQUEST_CONFLICT');
+      this._authorize('switch', bot, this._binding(bot), request, 'duplicate');
+      return { ok: true, ...this.inspect(botId), duplicate: true };
+    }
+    const binding = this._assertReady(bot, request.expectedRevision);
+    if (sync(this.isBusy(botId))) throw fail('EXECUTOR_BUSY');
+    if (bot.workspaceBinding && !this.projectBinding) throw fail('EXECUTOR_BINDING_MIGRATION_REQUIRED');
+    const identity = this._identity(bot), guard = () => this._guard(botId, identity, op, 'switch', request);
+    guard();
+    const prepared = await this.catalog.preflight({ executorId: request.executorId,
+      ...(request.model !== undefined ? { model: request.model } : {}), ...(request.transport !== undefined ? { transport: request.transport } : {}) }, { purpose: 'switch', bot: clone(bot) });
+    guard();
+    const files = snapshot(await this.checkpoint(clone(this._bot(botId)), { signal: op.controller.signal, guard })); guard();
+    await this._drain(botId, op); guard();
+    if (sync(this.isBusy(botId))) throw fail('EXECUTOR_BUSY');
+    const nextBinding = { schema: 1, executorId: prepared.id, transport: prepared.transport || null,
+      model: prepared.agent ? prepared.agent.model || '' : prepared.model || '', revision: binding.revision + 1, generation: binding.generation + 1 };
+    const at = this.now();
+    this._save(botId, current => {
+      guard();
+      const projected = this.projectBinding ? sync(this.projectBinding(clone(current), prepared))
+        : { ...current, agent: prepared.agent ? clone(prepared.agent) : null, harness: prepared.harness || '', model: prepared.model };
+      if (!projected || projected.id !== botId) throw fail('EXECUTOR_BINDING_INVALID');
+      return { ...projected, executorBinding: nextBinding, executorState: { ...current.executorState, status: 'idle',
+        checkpoint: files, updatedAt: at, switchReceipt: { requestId: request.requestId, inputHash, from: binding.executorId, to: nextBinding.executorId, at } } };
+    });
+    return { ok: true, ...this.inspect(botId), duplicate: false };
+  }
+
+  run(options, executeOverride) {
+    let op;
+    try { op = this._claim(options?.botId, 'run'); }
+    catch (error) { return Promise.reject(error); }
+    op.completion = this._run({ ...options }, op, executeOverride || this.execute).finally(() => this.active.delete(options.botId));
+    return op.completion;
+  }
+
+  async _run(options, op, execute) {
+    const { botId } = options;
+    let started = false, savedRunning = false, removeAbort = () => {};
+    try {
+      if (typeof execute !== 'function') throw fail('EXECUTOR_HOST_REQUIRED');
+      const bot = clone(this._bot(botId)), binding = this._assertReady(bot, options.expectedRevision);
+      let identity = this._identity(bot), completionOnly = false, authorityReceipt;
+      if (options.signal) {
+        const abort = () => op.controller.abort();
+        if (options.signal.aborted) abort(); else options.signal.addEventListener('abort', abort, { once: true });
+        removeAbort = () => options.signal.removeEventListener('abort', abort);
+      }
+      const guard = () => {
+        if (completionOnly) throw fail('EXECUTOR_COMPLETION_ONLY');
+        return this._guard(botId, identity, op, 'run', options);
+      };
+      const settlementGuard = () => this._guard(botId, identity, op, completionOnly ? 'settle' : 'run', options);
+      // Only the trusted host callback receives this function. It may recognize
+      // an already committed settings receipt after dependencies have drained;
+      // it never extends authority to another model request or tool effect.
+      const acknowledgeAuthorityChange = verify => {
+        if (completionOnly || typeof verify !== 'function' || op.controller.signal.aborted) throw fail('EXECUTOR_AUTHORITY_CHANGED');
+        const current = this._bot(botId);
+        if (this._securityIdentity(current) !== this._securityIdentity(bot)) throw fail('EXECUTOR_AUTHORITY_CHANGED');
+        const proof = sync(verify(clone(current), clone(bot)));
+        if (!proof || proof.kind !== 'settings-committed' || !revision(proof.settingsRevision) ||
+            proof.settingsRevision !== current.settingsRevision || proof.settingsRevision <= (bot.settingsRevision || 0) ||
+            typeof proof.receipt !== 'string' || !proof.receipt.trim() || proof.receipt.length > 4000) throw fail('EXECUTOR_AUTHORITY_CHANGED');
+        this._authorize('settle', current, binding, options, 'settings-committed');
+        authorityReceipt = { kind: proof.kind, settingsRevision: proof.settingsRevision,
+          sha256: crypto.createHash('sha256').update(proof.receipt).digest('hex') };
+        identity = this._identity(current); completionOnly = true;
+        return true;
+      };
+      guard();
+      const prepared = await this.catalog.preflight({ executorId: binding.executorId, model: binding.model,
+        ...(binding.transport ? { transport: binding.transport } : {}) }, { purpose: 'run', bot: clone(bot) }); guard();
+      const before = snapshot(await this.checkpoint(clone(this._bot(botId)), { signal: op.controller.signal, guard })); guard();
+      op.runId = options.runId || crypto.randomUUID();
+      if (!identifier(op.runId)) throw fail('EXECUTOR_INVALID_INPUT');
+      this._save(botId, current => ({ ...current, executorBinding: binding, executorState: { ...current.executorState,
+        status: 'running', runId: op.runId, checkpoint: before, startedAt: this.now(), updatedAt: this.now() } }));
+      savedRunning = true; guard();
+      // Dispatch is the conservative effect boundary. Adapter-local preflight
+      // failures after this point cannot establish that no external work ran.
+      started = true;
+      const result = await execute({ binding: clone(binding), prepared, bot: clone(this._bot(botId)), options,
+        signal: op.controller.signal, guard, markStarted: guard, acknowledgeAuthorityChange });
+      settlementGuard();
+      // Each adapter owns its protocol's terminal receipt. Stop vocabularies
+      // differ between harnesses; a generic service must not guess them.
+      if (!result || typeof result !== 'object' || Array.isArray(result)) throw fail('EXECUTOR_RESULT_UNCONFIRMED');
+      const after = snapshot(await this.checkpoint(clone(this._bot(botId)), { signal: op.controller.signal, guard: settlementGuard })); settlementGuard();
+      const receipt = { runId: op.runId, executorId: binding.executorId, generation: binding.generation,
+        revision: binding.revision + 1, completedAt: this.now(), outcome: 'completed',
+        ...(typeof result.text === 'string' ? { output: { bytes: Buffer.byteLength(result.text),
+          sha256: crypto.createHash('sha256').update(result.text).digest('hex') } } : {}),
+        ...(authorityReceipt ? { authorityChange: authorityReceipt } : {}) };
+      this._save(botId, current => {
+        settlementGuard();
+        if (current.executorState?.runId !== op.runId || current.executorState.status !== 'running') throw fail('EXECUTOR_AUTHORITY_CHANGED');
+        return { ...current, executorBinding: { ...binding, revision: binding.revision + 1 },
+          executorState: { ...current.executorState, status: 'idle', checkpoint: after, receipt, updatedAt: this.now() } };
+      });
+      return { ...result, executorReceipt: receipt, executorCheckpoint: after };
+    } catch (error) {
+      if (savedRunning) {
+        try { this._save(botId, current => {
+          if (current.executorState?.runId !== op.runId) throw fail('EXECUTOR_AUTHORITY_CHANGED');
+          return { ...current, executorState: { ...current.executorState, status: 'unknown',
+            reason: error.code || (op.controller.signal.aborted ? 'ABORTED' : 'EXECUTOR_FAILED'),
+            effectMayHaveStarted: started, updatedAt: this.now() } };
+        }); } catch (_) { this.faults.set(botId, 'EXECUTOR_COMMIT_UNKNOWN'); }
+      }
+      throw error;
+    } finally { removeAbort(); }
+  }
+
+  async stop(botId) {
+    const op = this.active.get(botId);
+    if (!op) return this.inspect(botId);
+    if (op.kind !== 'run') throw fail('EXECUTOR_BUSY');
+    op.controller.abort();
+    try { await op.completion; }
+    catch (error) { if (error.code === 'AGENT_CLEANUP_FAILED' || error.code === 'EXECUTOR_COMMIT_UNKNOWN') throw error; }
+    return this.inspect(botId);
+  }
+
+  async _drain(botId, op) {
+    try { await this.closeSessions(botId); }
+    catch (error) {
+      // Failed session cleanup cannot reopen admission even when no new task
+      // was dispatched. Persist the blockage so restart does not remove it.
+      const prior = this._outcome(this._bot(botId));
+      const runId = op.runId || (prior.status === 'unknown' ? prior.runId : null) || 'drain:' + crypto.randomUUID();
+      try { this._save(botId, bot => ({ ...bot, executorState: { ...bot.executorState, status: 'unknown', runId,
+        reason: error.code || 'AGENT_CLEANUP_FAILED', updatedAt: this.now() } })); }
+      catch (_) { this.faults.set(botId, 'EXECUTOR_COMMIT_UNKNOWN'); }
+      throw error;
+    }
+  }
+
+  resolveUnknown(request) {
+    let op;
+    try {
+      if (!request || request.confirmed !== true || !revision(request.expectedRevision) || !identifier(request.runId) ||
+          typeof request.note !== 'string' || !request.note.trim() || request.note.length > 2000) throw fail('EXECUTOR_RESOLUTION_REQUIRED');
+      request = clone(request); op = this._claim(request.botId, 'resolve');
+    } catch (error) { return Promise.reject(error); }
+    op.completion = this._resolve(request, op).finally(() => this.active.delete(request.botId))
+      .then(result => ({ ...result, ...this.inspect(request.botId) }));
+    return op.completion;
+  }
+
+  async _resolve(request, op) {
+    const { botId } = request, bot = this._bot(botId), binding = this._binding(bot), state = this._outcome(bot);
+    if (this.faults.has(botId)) throw fail(this.faults.get(botId));
+    if (binding.revision !== request.expectedRevision) throw fail('EXECUTOR_STALE_REVISION');
+    if (state.status !== 'unknown' || state.runId !== request.runId) throw fail('EXECUTOR_RESOLUTION_REQUIRED');
+    if (sync(this.isBusy(botId))) throw fail('EXECUTOR_BUSY');
+    const identity = this._identity(bot), guard = () => this._guard(botId, identity, op, 'resolve', request);
+    guard(); await this._drain(botId, op); guard();
+    const checkpoint = snapshot(await this.checkpoint(clone(this._bot(botId)), { signal: op.controller.signal, guard })); guard();
+    if (sync(this.isBusy(botId))) throw fail('EXECUTOR_BUSY');
+    this._save(botId, current => {
+      guard();
+      if (current.executorState?.runId !== request.runId) throw fail('EXECUTOR_AUTHORITY_CHANGED');
+      return { ...current, executorBinding: { ...binding, revision: binding.revision + 1, generation: binding.generation + 1 },
+        executorState: { ...current.executorState, status: 'idle', checkpoint, updatedAt: this.now(),
+          resolution: { runId: request.runId, note: request.note.trim(), confirmed: true, at: this.now() } } };
+    });
+    return { ok: true, ...this.inspect(botId) };
+  }
+}
+
+module.exports = { ExecutorService };

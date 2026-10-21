@@ -39,7 +39,7 @@ function fixture() {
     fillBubble() {}, appendMsg() {}, failPending: (...args) => { throw new Error('Unexpected failure: ' + args); }
   };
   vm.createContext(context);
-  vm.runInContext(['activateCorrectionDraft', 'queueCorrection', 'stopReceiptConfirmed', 'stopReceiptError', 'stopStreamingFor', 'pendingFromEvent', 'sendBotMessage'].map(actual).join('\n'), context);
+  vm.runInContext(['activateCorrectionDraft', 'queueCorrection', 'stopReceiptConfirmed', 'stopReceiptError', 'settleConfirmedCanceledStream', 'stopStreamingFor', 'handleDesktopSteeringReceipt', 'pendingFromEvent', 'sendBotMessage'].map(actual).join('\n'), context);
   return { context, bot, previous, pending, input, saveGate, ack, abort, nextAbort, calls, stopCalls, notices, redraws, personalComposer, composerKey, type, lease };
 }
 
@@ -78,6 +78,29 @@ test('stop retains busy identity until exit acknowledgement and rejects send dur
   assert.equal(f.pending.worker, null);
   assert.equal(f.bot.messages.at(-1).stopped, true);
   assert.deepEqual(f.redraws, [null], 'remove stale progress only after pending is truly cleared');
+});
+
+test('terminal canceled receipt clears only the exact Bot stream and preserves its partial output', () => {
+  const f = fixture();
+  const other = { id: 'other-live', botId: 'other', text: 'Other Bot output', node: null, typing: null };
+  f.pending.other = other;
+  f.context.handleDesktopSteeringReceipt({ botId: 'worker', streamId: 'old', status: 'canceling' });
+  assert.equal(f.pending.worker, f.previous, 'canceling is not the terminal confirmation');
+  f.context.handleDesktopSteeringReceipt({ botId: 'worker', streamId: 'newer', status: 'canceled' });
+  assert.equal(f.pending.worker, f.previous, 'a late cancellation cannot clear a newer stream');
+  f.context.handleDesktopSteeringReceipt({ botId: 'other', streamId: 'old', status: 'canceled' });
+  assert.equal(f.pending.worker, f.previous, 'a receipt for another Bot cannot clear this stream');
+  assert.equal(f.pending.other, other);
+
+  f.context.handleDesktopSteeringReceipt({ botId: 'worker', streamId: 'old', status: 'canceled' });
+  assert.equal(f.pending.worker, null);
+  assert.equal(f.pending.other, other);
+  assert.match(f.bot.messages.at(-1).text, /Partial answer.*已取消/);
+  assert.equal(f.bot.messages.at(-1).stopped, true);
+  assert.match(f.context.boardNotices.worker, /执行器已取消本轮/);
+  assert.equal(f.context.pendingFromEvent({ botId: 'worker', streamId: 'old' }), null,
+    'late deltas from the canceled stream are ignored after terminal confirmation');
+  assert.deepEqual(f.redraws, [null]);
 });
 
 test('failed cleanup keeps a visible stop state and does not claim successful exit', async () => {

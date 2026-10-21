@@ -20,6 +20,15 @@ const { BrowserScreenDriver } = require('./src/screen-driver');
 const { LocalExecutionHost } = require('./src/execution-hosts');
 const agents = require('./src/agents');
 const { BotCreationService } = require('./src/bot-creation-service');
+const { ExecutorCatalog } = require('./src/executor-catalog');
+const { ExecutorService } = require('./src/executor-service');
+const { ExecutorDispatch, validateApiExecutorResult } = require('./src/executor-dispatch');
+const { createExecutorCheckpoint } = require('./src/executor-checkpoint');
+const { ExecutorMemory, personalMemorySource } = require('./src/executor-memory');
+const { stageExecutorTaskResult, recoverExecutorTaskResults } = require('./src/executor-task-delivery');
+const { protectExecutorState } = require('./src/executor-state');
+const executorDispatch = new ExecutorDispatch();
+let executorCatalog, executorService;
 let botCreation;
 const { AgentAdapterStore } = require('./src/agent-adapter-store');
 let agentAdapterStore;
@@ -400,7 +409,7 @@ function botById(botId) {
 }
 
 function assertExecutionOpen() {
-  if (profileWriteBlocked) throw Object.assign(new Error('配置恢复尚未完成，请重启 OpenBot 后再操作。'), { code: 'META_PROFILE_RECOVERY_REQUIRED' });
+  if (profileWriteBlocked) throw Object.assign(new Error('配置恢复尚未完成，请保留数据目录并核查恢复后再操作。'), { code: 'META_PROFILE_RECOVERY_REQUIRED' });
   if (executionClosing) throw Object.assign(new Error('APP_SHUTTING_DOWN：应用正在退出，请重新打开后再执行'), { code: 'APP_SHUTTING_DOWN' });
 }
 
@@ -662,7 +671,8 @@ function saveRendererState(incoming) {
   }
   let state;
   try {
-    state = protectWorkspaceBindings(mergeTaskResults(incoming, currentState), currentState);
+    state = protectExecutorState(mergeTaskResults(incoming, currentState), currentState);
+    state = protectWorkspaceBindings(state, currentState);
     state = protectRendererBotSettings(state, currentState).state;
     state = protectRendererPreferences(state, currentState).state;
   }
@@ -1521,7 +1531,7 @@ function launchDesktopChat(event, r, bot, turn) {
       if (r.computerUse !== 'browser') throw new Error('未知的电脑操作模式');
       return runNativeBrowserChat(event, streamId, r, bot, turn);
     }
-    if (bot.toolsEnabled === true) {
+    if (bot.toolsEnabled === true && !bot.agent?.id) {
       const eff = config.effective(bot.providerId);
       if (!eff.apiKey) throw new Error('工具执行需要配置支持图像与工具调用的模型 API；未配置 API Key');
       return runDesktopToolChat(event, streamId, r, bot, eff, turn);
@@ -1637,6 +1647,12 @@ async function acceptDesktopChat(event, request, steering = false) {
   if (steering) {
     priorIds.add(String(r.expectedStreamId || ''));
     if (desktopChildDrainRequired(priorIds)) return { ok: false, code: 'STEERING_CHILD_DRAIN_REQUIRED', message: '这一轮已派出的子任务尚未确认退出。更正消息已保留，请先停止并核查子任务，再重新发送。' };
+    // A stop is not proof that an external action had no effect. Do not abort
+    // the current turn and enqueue a replacement that durable outcome gates
+    // must reject. Keep the saved correction and require explicit stop/review.
+    const execution = executorService.inspect(bot.id);
+    if (execution.busy || execution.state.status !== 'idle') return { ok: false, code: 'STEERING_REVIEW_REQUIRED',
+      message: '更正消息已保留。请先停止当前轮次，在执行器入口核查结果后重新发送；当前任务保持执行。' };
     // This main-owned marker protects the saved correction from an older UI
     // snapshot while the existing executor drains.
     if (source.kind !== 'steering-user') {
@@ -1666,9 +1682,33 @@ async function acceptDesktopChat(event, request, steering = false) {
       // Config/binding is read again only after the predecessor physically exits.
       r.agent = liveBot.agent || null;
       recordBotCall(bot.id, 'chat');
-      await launchDesktopChat(event, r, liveBot, turn);
-      if (!controller.execution) throw Object.assign(new Error('未取得执行器真实完成状态'), { code: 'AGENT_CLEANUP_FAILED' });
-      await controller.execution;
+      await executorService.run({ botId: bot.id, runId: streamId, signal: controller.signal }, lease =>
+        executorDispatch.withLease(lease, async () => {
+          await launchDesktopChat(event, r, botById(bot.id), turn);
+          if (!controller.execution) throw Object.assign(new Error('未取得执行器真实完成状态'), { code: 'AGENT_CLEANUP_FAILED' });
+          try { await controller.execution; }
+          finally { await turn.drainDependencies(); }
+          const terminal = controller.desktopTerminal;
+          if (terminal?.channel !== 'llm:done' || terminal.notificationKind === 'blocked') throw Object.assign(new Error('本轮未取得可保存的终态'), { code: 'EXECUTOR_RESULT_UNCONFIRMED' });
+          if (controller.settingsReceipt && (botById(bot.id).settingsRevision || 0) !== (lease.bot.settingsRevision || 0)) lease.acknowledgeAuthorityChange(current => ({
+            kind: 'settings-committed', settingsRevision: current.settingsRevision || 0, receipt: controller.settingsReceipt
+          }));
+          else lease.guard();
+          // Persist the visible terminal before publishing it. A crash after
+          // native completion cannot leave only renderer-owned conversation.
+          const payload = terminal.payload, messageId = payload.messageId || 'msg_executor_' + streamId;
+          const live = botById(bot.id);
+          const message = (live.messages || []).find(row => row.id === messageId) || { id: messageId,
+            role: 'bot', text: payload.text || '', ts: Date.now(), model: payload.model, usage: payload.usage || null,
+            kind: 'executor-result', runId: streamId };
+          const next = { ...currentState, bots: currentState.bots.map(row => row.id === bot.id ? { ...row,
+            messages: (row.messages || []).some(item => item.id === messageId) ? row.messages : [...(row.messages || []), message] } : row) };
+          const saved = store.save(next);
+          if (!saved.ok) throw Object.assign(new Error(saved.message), { code: 'EXECUTOR_RESULT_SAVE_FAILED' });
+          replaceCurrentState(next);
+          terminal.payload = { ...payload, messageId, message };
+          return { text: message.text, model: message.model };
+        }));
     } catch (error) {
       if (error.code === 'AGENT_CLEANUP_FAILED') controller.cleanupError = error;
       if (desktopTurnCanPublish(controller) && !controller.errorSent) {
@@ -1685,6 +1725,37 @@ async function acceptDesktopChat(event, request, steering = false) {
     instructionHash: crypto.createHash('sha256').update(source.text).digest('hex') }, executor);
   trackExecution(receipt.duplicate ? receipt.completion : receipt.completion.then(result => publishDesktopCompletion(event, managedController, result)));
   return { ok: true, streamId, status: receipt.status, requestId: receipt.requestId, duplicate: receipt.duplicate };
+}
+
+
+function runLocalQueuedTask(task, ctx) {
+  if (task.executorKind === 'api' || task.transport === 'api') return runApiQueuedTask(task, ctx);
+  executionHost.requireCapability('native-agent', executionTarget(task));
+  const spec = agents.getSpec(task.agentId);
+  if (!spec) return Promise.reject(new Error('未知的智能体：' + task.agentId));
+  const run = { id: task.runId || task.id, taskId: task.id, botId: task.botId, hostId: task.hostId,
+    parentRunId: task.parentRunId, parentTaskId: task.parentTaskId, dispatchApprovalId: task.dispatchApprovalId,
+    engine: task.agentId + ':' + task.transport };
+  toolHistory.begin({ ...run, model: task.model });
+  return trackExecution(Promise.resolve().then(() => {
+    assertTaskBot(task);
+    return executionHost.runNativeTask({
+      botId: task.botId, spec,
+      transport: task.transport,
+      model: task.model,
+      prompt: agents.composePrompt(botDirectoryContext.prepend([{ role: 'user', content: task.prompt }],
+        currentState.bots.find(bot=>bot.id===task.botId),desktopContextOptions(currentState.bots.find(bot=>bot.id===task.botId),task))),
+      cwd: task.cwd,
+      signal: ctx.signal,
+      timeoutMs: task.timeoutMs,
+      onPermission: (params, operation) => requestAgentPermission(params, run, operation && operation.signal || ctx.signal)
+    }, executionTarget(run));
+  }).then(result => {
+    toolHistory.finish(run.id, { status: ctx.signal.aborted ? 'canceled' : 'done' }); return result;
+  }, error => {
+    try { toolHistory.finish(run.id, { status: ctx.signal.aborted ? 'canceled' : 'failed', stop: error.code || 'AGENT_ERROR' }); } catch (_) {}
+    throw error;
+  }));
 }
 
 function runApiQueuedTask(task, ctx) {
@@ -2224,6 +2295,7 @@ function registerIpc() {
   handle('state:load', () => {
     if (profileWriteBlocked) return currentState;
     const st = store.load();
+    if (store.lastError) { profileWriteBlocked = true; return currentState; }
     if (st) replaceCurrentState(normalizePrimary(st));
     return st;
   });
@@ -2373,6 +2445,26 @@ function registerIpc() {
       return result?.agents ? { ...result, adapterWarning: agentAdapterStore?.warning || '' } : result; }
     catch (error) { return { ok: false, code: error.code || 'AGENT_WORKSPACE_ERROR', message: error.message || '智能体工作空间暂不可用，请重试' }; }
   };
+  handle('executors:list', () => workspaceRequest(() => executorCatalog.list()));
+  handle('executors:inspect', (_event, botId) => workspaceRequest(() => ({ ok: true, ...executorService.inspect(botId) })));
+  handle('executors:switch', (_event, request) => workspaceRequest(async () => {
+    const result = await executorService.switch(request);
+    sendWorkbench('state:changed', currentState);
+    return result;
+  }));
+  handle('executors:resolve', (_event, request) => workspaceRequest(async () => {
+    const result = await executorService.resolveUnknown(request);
+    sendWorkbench('state:changed', currentState);
+    return result;
+  }));
+  handle('executors:stop', (_event, botId) => workspaceRequest(async () => {
+    if (!validBotId(botId) || !botById(botId)) throw new Error('Bot 已不存在');
+    for (const task of board?.list() || []) if (task.botId === botId && ['queued', 'running'].includes(task.status)) board.cancel(task.id);
+    for (const record of desktopSteering.snapshot().records) {
+      if (record.botId === botId && ['queued', 'running', 'superseding', 'canceling'].includes(record.status)) await desktopSteering.stop(record.streamId);
+    }
+    return { ok: true, ...await executorService.stop(botId) };
+  }));
   handle('agents:adapter-import', () => workspaceRequest(async () => {
     const picked = await dialog.showOpenDialog(win, { title: uiText('导入智能体适配器', 'Import agent adapter'),
       properties: ['openFile'], filters: [{ name: 'OpenBot adapter JSON', extensions: ['json'] }] });
@@ -3578,7 +3670,10 @@ app.whenReady().then(async () => {
   // All normal UI, model-tool and Fleet writers share this pre-commit gate.
   // Explicit organization identity migration is not supported yet.
   store.save = next => {
-    try { settingsCommitContext.assertCurrent(); assertOrgWorkspaceCompatibility(app.getPath('userData'), next); }
+    try {
+      if (profileWriteBlocked) throw Object.assign(new Error('配置恢复未完成，当前资料只读。'), { code: 'META_PROFILE_RECOVERY_REQUIRED' });
+      settingsCommitContext.assertCurrent(); assertOrgWorkspaceCompatibility(app.getPath('userData'), next);
+    }
     catch (error) { return { ok: false, code: error.code, message: error.message }; }
     if (!settingsCommitContext.current()) return saveBotState(next);
     const revision = currentState.ownerSettingsRevision || 0;
@@ -3610,7 +3705,15 @@ app.whenReady().then(async () => {
   });
   secrets = settingsCommitContext.protect(new Secrets(app.getPath('userData')), ['set', 'remove']);
   agentAdapterStore = new AgentAdapterStore({ dir: path.join(app.getPath('userData'), 'agent-adapters'), runtime: agents });
-  botCreation = new BotCreationService({ getState: () => currentState, ensureSpace: id => store.ensureSpace(id),
+  executorCatalog = new ExecutorCatalog({ resolveApiBinding: bot => ({
+    executorId: agentDriver.describeAgentDriver(bot.harness || undefined).id,
+    model: botApiSettings(bot, config.effective(bot.providerId)).model
+  }), checkApi: (_input, { purpose, bot }) => {
+    // Creation may precede account setup. Switching/running must have the
+    // target Bot's own API connection, never a native executor credential.
+    return purpose === 'create' || !!config.effective(bot?.providerId).apiKey;
+  } });
+  botCreation = new BotCreationService({ executorCatalog, getState: () => currentState, ensureSpace: id => store.ensureSpace(id),
     commitState: next => {
       assertExecutionOpen();
       const saved = store.save(next);
@@ -3638,13 +3741,64 @@ app.whenReady().then(async () => {
   actionLedger = new ActionLedger(app.getPath('userData'));
   runtimeHealth = new AgentHealth(app.getPath('userData'));
   const prev = store.load();
+  // A backup can predate a dispatched effect. Permit a read-only recovery
+  // view, never resume execution from a silently rolled-back idle receipt.
+  if (store.lastError) profileWriteBlocked = true;
   if (prev && Array.isArray(prev.bots)) currentState = normalizePrimary(prev);
+  const executorMemory = new ExecutorMemory();
+  const executorFiles = createExecutorCheckpoint({ store, dir: path.join(app.getPath('userData'), 'executor-checkpoints') });
+  executorService = new ExecutorService({ catalog: executorCatalog, getState: () => currentState,
+    commitState: next => {
+      assertExecutionOpen();
+      const saved = store.save(next);
+      if (saved.ok) replaceCurrentState(next);
+      return saved;
+    },
+    authorize: (_action, { bot }) => {
+      assertExecutionOpen(); settingsCommitContext.assertCurrent();
+      if (bot.executionLocation === 'node' || bot.agentWorkspaceNeedsSetup === true) return false;
+      return !!botById(bot.id);
+    },
+    checkpoint: async (bot, options) => {
+      const files = await executorFiles(bot, options);
+      const memory = executorMemory.forScope({
+        scope: { owner: executionHost.describe().id, workspace: 'bot:' + bot.id, bot: bot.id, conversation: 'host:' + bot.id },
+        readHost: personalMemorySource({ getBot: botById, botId: bot.id }),
+        guard: () => { options.guard(); return true; }, signal: options.signal
+      }).checkpoint();
+      return { ...files, memory };
+    },
+    isBusy: id => Array.from(streams.values()).some(stream => stream.botId === id) ||
+      toolRuns.has(id) || healthChecks.has(id) || !!board?.list().some(task => task.botId === id &&
+        (['queued', 'running'].includes(task.status) || task.remoteCancelPending || ['sending', 'unknown'].includes(task.remoteSubmission))),
+    closeSessions: async id => {
+      const keys = new Set([...agentRuntime.sessions.keys(), ...Object.keys(agentRuntime.saved),
+        ...Array.from(agentRuntime.operations, operation => operation.key)]);
+      for (const key of keys) if (sessionBotId(key) === id) await agentRuntime.reset(key);
+    },
+    projectBinding: (bot, prepared) => {
+      const next = { ...bot, agent: prepared.agent, harness: prepared.harness, model: prepared.model,
+        settingsRevision: (bot.settingsRevision || 0) + 1 };
+      if (!!bot.agent !== (prepared.kind === 'native') || bot.agent?.id !== prepared.agent?.id ||
+          bot.agent?.transport !== prepared.agent?.transport) {
+        next.toolsEnabled = false; next.containerEnabled = false;
+        next.permissionRevision = nextPermissionRevision(bot);
+      }
+      if (hasWorkspaceBinding(bot)) {
+        next.executorOrigin = { workspaceBinding: structuredClone(bot.workspaceBinding), agentId: bot.agent.id };
+        delete next.workspaceBinding; delete next.agentWorkspaceProfile; delete next.agentWorkspaceNeedsSetup;
+      }
+      return next;
+    }
+  });
+  if (!profileWriteBlocked) await executorService.recover();
   hub = new ChannelHub({
     dir: app.getPath('userData'),
     config,
     secrets,
     getState: () => currentState,
-    chatRunner: (options, engine) => { assertExecutionOpen(); return dshHost.runAgentTools(options, engine); },
+    chatRunner: (options, engine) => { assertExecutionOpen(); return executionHost.runAgentTask(options, engine); },
+    getApiSettings: botApiSettings,
     getContextOptions: bot => {
       const options = desktopContextOptions(bot);
       options.directory.bots = [bot];
@@ -3690,9 +3844,29 @@ app.whenReady().then(async () => {
   ].map(record => record?.hostId).filter(value => value !== undefined && value !== null && value !== '')));
   executionHost = new LocalExecutionHost({ dir: app.getPath('userData'), screenDriver: screens,
     existingHostIds,
-    runAgentTask: (...args) => { assertExecutionOpen(); return dshHost.runAgentTools(...args); },
+    runAgentTask: (options, engine) => {
+      assertExecutionOpen();
+      engine = agentDriver.describeAgentDriver(engine).id;
+      const botId = options.botId || options.context?.botId;
+      const execute = () => dshHost.runAgentTools(executorDispatch.api({ ...options, botId }, engine), engine);
+      if (executorDispatch.current(botId)) return execute();
+      if (executorService.binding(botId).executorId !== engine) throw Object.assign(new Error('任务执行器与当前绑定不一致'), { code: 'EXECUTOR_BINDING_CHANGED' });
+      return executorService.run({ botId, signal: options.signal, runId: options.context?.runId }, lease =>
+        executorDispatch.withLease(lease, async () => validateApiExecutorResult(await execute())));
+    },
     runNativeTask: options => {
       assertExecutionOpen();
+      // Old channel callers may omit the protocol. Resolve only omissions from
+      // the saved binding; explicit mismatches remain errors.
+      if (options.transport === undefined) options = { ...options, transport: executorService.binding(options.botId).transport };
+      if (!executorDispatch.current(options.botId)) {
+        const binding = executorService.binding(options.botId);
+        if (binding.executorId !== 'agent:' + options.spec?.id || binding.transport !== options.transport ||
+            binding.model !== (options.model || '')) throw Object.assign(new Error('任务执行器与当前绑定不一致'), { code: 'EXECUTOR_BINDING_CHANGED' });
+        return executorService.run({ botId: options.botId, signal: options.signal }, lease =>
+          executorDispatch.withLease(lease, () => executionHost.runNativeTask(options)));
+      }
+      options = executorDispatch.native(options);
       const originalGuard = options.beforeExecute;
       const guarded = { ...options, beforeExecute: () => {
         assertExecutionOpen();
@@ -3710,7 +3884,7 @@ app.whenReady().then(async () => {
     } });
 
   agentWorkspace = new AgentWorkspaceService({
-    dir: path.join(app.getPath('userData'), 'agent-workspace'), runtime: agents, env: process.env,
+    dir: path.join(app.getPath('userData'), 'agent-workspace'), runtime: agents, env: process.env, executorCatalog,
     getState: () => currentState,
     commitState: next => {
       assertExecutionOpen();
@@ -3737,7 +3911,8 @@ app.whenReady().then(async () => {
 
   // 派单：执行层跑在 bot 自己的工作目录，结果回写会话
   board = new tasksLib.TaskBoard({
-    concurrencyKey: delegation.apiTextConcurrencyKey,
+    // A Bot has one durable executor binding and outcome at a time.
+    concurrencyKey: task => 'bot:' + task.botId,
     persist: (list) => writeTasks(list),
     notify: (task, extra) => {
       let payload = { task };
@@ -3761,36 +3936,24 @@ app.whenReady().then(async () => {
         return trackExecution(remoteExecution.run(task, { ...ctx, save: () => board.save() }));
       }
       if (!task.hostId) return Promise.reject(Object.assign(new Error('任务缺少已核实的执行主机，未启动执行器'), { code: 'EXECUTION_TARGET_REQUIRED' }));
-      if (task.executorKind === 'api' || task.transport === 'api') return runApiQueuedTask(task, ctx);
-      executionHost.requireCapability('native-agent', executionTarget(task));
-      const spec = agents.getSpec(task.agentId);
-      if (!spec) return Promise.reject(new Error('未知的智能体：' + task.agentId));
-      const run = { id: task.runId || task.id, taskId: task.id, botId: task.botId, hostId: task.hostId,
-        parentRunId: task.parentRunId, parentTaskId: task.parentTaskId, dispatchApprovalId: task.dispatchApprovalId,
-        engine: task.agentId + ':' + task.transport };
-      toolHistory.begin({ ...run, model: task.model });
-      return trackExecution(Promise.resolve().then(() => {
-        assertTaskBot(task);
-        return executionHost.runNativeTask({
-          botId: task.botId, spec,
-          transport: task.transport,
-          model: task.model,
-          prompt: agents.composePrompt(botDirectoryContext.prepend([{ role: 'user', content: task.prompt }],
-            currentState.bots.find(bot=>bot.id===task.botId),desktopContextOptions(currentState.bots.find(bot=>bot.id===task.botId),task))),
-          cwd: task.cwd,
-          signal: ctx.signal,
-          timeoutMs: task.timeoutMs,
-          onPermission: (params, operation) => requestAgentPermission(params, run, operation && operation.signal || ctx.signal)
-        }, executionTarget(run));
-      }).then(result => {
-        toolHistory.finish(run.id, { status: ctx.signal.aborted ? 'canceled' : 'done' }); return result;
-      }, error => {
-        try { toolHistory.finish(run.id, { status: ctx.signal.aborted ? 'canceled' : 'failed', stop: error.code || 'AGENT_ERROR' }); } catch (_) {}
-        throw error;
-      }));
+      const binding = executorService.binding(task.botId);
+      if (task.executorKind === 'api' || task.transport === 'api') {
+        const current = currentApiDispatch(botById(task.botId));
+        delegation.resolveApiDispatch(task, botById(task.botId), current.api, current.driver);
+        if (binding.executorId !== current.driver.id) throw Object.assign(new Error('任务执行器与当前绑定不一致'), { code: 'EXECUTOR_BINDING_CHANGED' });
+      } else if (binding.executorId !== 'agent:' + task.agentId || binding.transport !== task.transport || binding.model !== (task.model || '')) {
+        throw Object.assign(new Error('任务执行器与当前绑定不一致'), { code: 'EXECUTOR_BINDING_CHANGED' });
+      }
+      return trackExecution(executorService.run({ botId: task.botId, runId: task.runId || task.id, signal: ctx.signal }, lease =>
+        executorDispatch.withLease(lease, async () => {
+          const result = await runLocalQueuedTask(task, { ...ctx, signal: lease.signal });
+          lease.guard();
+          return stageExecutorTaskResult(task, result, { save: () => board.save(), maxOutput: board.limits.maxOutput });
+        })));
     }
   });
   board.load(readTasks());
+  if (!profileWriteBlocked) recoverExecutorTaskResults(board.tasks, { getBot: botById, save: () => board.save() });
   browserTaskFiles = new BrowserTaskFiles({ store, screens, getState: () => currentState,
     saveState: () => store.save(currentState),
     publish: () => sendWorkbench('state:changed', currentState) });
@@ -3874,7 +4037,7 @@ app.whenReady().then(async () => {
     if (win && !win.isDestroyed() && win.isVisible()) workbenchScreenList().then(list => sendWorkbench('screen:update', { screens: list })).catch(() => {});
   }, 1500);
   screenStateTimer.unref();
-  board.tasks.filter((task) => ['done', 'failed', 'canceled', 'interrupted'].includes(task.status)).forEach((task) => {
+  if (!profileWriteBlocked) board.tasks.filter((task) => ['done', 'failed', 'canceled', 'interrupted'].includes(task.status)).forEach((task) => {
     deliverTaskResult(task);
   });
   supervisor?.recover();
