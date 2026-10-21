@@ -554,6 +554,29 @@ TOOLS.push({
 });
 
 TOOLS.push({
+  name: 'supervision_start', title: '启动有限任务托管', risk: RISK.confirm,
+  desc: '经用户审批，托管一个明确目标：自动派给指定本机Bot、回报监督者判断并在轮数内续派，重启核对回执。仅本机主API Bot可用。必须声明完成标准和执行者工作目录内的文本产物检查；检查不是完整测试套件。停止后不自动恢复。',
+  params: { type: 'object', additionalProperties: false, required: ['workerBotId', 'objective', 'criteria', 'instruction', 'checks'], properties: {
+    workerBotId: { type: 'string' }, objective: { type: 'string', maxLength: 1500 },
+    criteria: { type: 'array', minItems: 1, maxItems: 10, items: { type: 'string', maxLength: 300 } },
+    instruction: { type: 'string', maxLength: 2500 }, maxRounds: { type: 'integer', minimum: 1, maximum: 10 },
+    checks: { type: 'array', minItems: 1, maxItems: 8, items: { type: 'object', additionalProperties: false,
+      required: ['file', 'contains'], properties: { file: { type: 'string', maxLength: 180 }, contains: { type: 'string', maxLength: 1000 } } } }
+  } },
+  run: async (args, deps, context) => call(deps, 'supervisionStart', [args], context)
+}, {
+  name: 'supervision_status', title: '查看监督任务', risk: RISK.safe,
+  desc: '读取当前监督Bot的持久目标、完成标准、关联执行轮次和判断记录；未完成不代表正在执行。',
+  params: { type: 'object', additionalProperties: false, properties: { missionId: { type: 'string' } } },
+  run: async (args, deps, context) => call(deps, 'supervisionStatus', [args.missionId], context)
+}, {
+  name: 'supervision_stop', title: '停止任务托管', risk: RISK.safe,
+  desc: '持久停止当前监督Bot的指定任务并请求取消在途工作；重启仍保持停止，已发生的副作用需要核查。',
+  params: { type: 'object', additionalProperties: false, required: ['missionId'], properties: { missionId: { type: 'string' } } },
+  run: async (args, deps, context) => call(deps, 'supervisionStop', [args.missionId], context)
+});
+
+TOOLS.push({
   name: 'desktop_open', title: '打开云桌面', risk: RISK.confirm,
   desc: '启动本轮已绑定的独立Linux云桌面。需要单独授权，不控制本机桌面，也不能更换宿主。',
   params: { type: 'object', properties: { botId: { type: 'string' } }, required: ['botId'], additionalProperties: false },

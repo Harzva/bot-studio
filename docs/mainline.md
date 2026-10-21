@@ -482,3 +482,13 @@ UI基线openbot-native-ui-20261019-chat-appearance，保护摘要faf39146…；
 本树从0.9.8原生交接9c75ed6继续，新增[Meta Profile配置迁移](meta-profile.md)，保留0.9.8头像方向/显示偏好及68资源/inline UI基线不变。所有权与实际验收见WORKLOG；安装前回读OPENBOT-CURRENT，防止并行DSH-core/desktop-pins候选覆盖彼此新功能。未导入N五项文件浏览WIP，未改Android/Hub/右栏。实际安装以新独立回执为准。
 
 最终canonical已同路径覆盖0.9.9，source07967d738ad03592b45ee7a945b0a7251f6daee160965b61394b135dc2fd81bb；原数据保留、独立安装19/19通过。当前准确入口以工作区OPENBOT-CURRENT为准，详细[交付回执](meta-profile-verification.json)与[迁移用法](meta-profile.md)。本节覆盖前文各历史安装/候选的状态说明。
+
+
+## 独立候选：监督 BOT 角色与有限托管（0.10.24）
+
+本树从5d5b836分出，包含其完整原生UI，不提升为跨分支唯一组合主线或正式安装入口。角色先经现有派单能力做对照，再补终结唤醒、同任务续派、启动核对与持久停止。可导入角色与限制见[监督任务](supervision.md)，结果见[本轮回执](supervision-verification.json)。无renderer/preload更改、无新App安装；只读核canonical仍团队0.10.17 ASAR245b8f54…。后续按窄文件合流，保留其他原生/空间/团队/官网WIP。
+
+
+## 监督者 × Awesome Bot 市场（0.10.24 源码候选，本树）
+
+从5d5b836分出并窄合监督候选（4bbc61e/af7665e cherry-pick）与市场适用部分；新增市场源服务、监督者上架条目消费与市场面板。UI123/1inline基线（openbot-native-ui-20261021-supervisor-market），原121保护资源逐字保持。用法docs/supervisor-market.md、回执docs/supervisor-market-verification.json；E=work/native-mainline-evidence/20261021-supervisor-market（closed-loop真实UI 19步、market-native 14项、visual浅深5+5、market-source单元9项）。真实账号闭环：DeepSeek监督判断 + ChatGPT登录Codex CLI执行，PATH上旧版CLI(0.149)不支持其默认模型的故障已留档，测试环境以ChatGPT自带官方CLI(0.163)等效新版用户环境。本候选未安装、未替换canonical（ASAR 245b8f54…只读保持），不整树覆盖其他并行WIP。

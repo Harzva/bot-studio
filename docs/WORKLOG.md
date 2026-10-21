@@ -6,6 +6,15 @@
 
 本树只负责源码与隔离验收；正式产物、安装授权、私有备份、数据保护及 canonical 验收由本轮安装协调者负责。旧团队安装授权仍固定历史 source/ASAR；测试仅另允许本轮 E/candidate/OpenBot.app，且嵌入 build-info 与当前源码摘要、版本必须一致。E=`work/native-mainline-evidence/20261021-bot-service-install`，源码测试原始日志与图位于 E/source；历史团队/其他候选回执保留原范围，不冒称本轮结果。
 
+## 2026-10-21 — 监督者 BOT × Awesome Bot 市场闭环（0.10.24 源码候选）
+
+- 按 handoffs/openbot-supervisor-market-handoff.txt 实施。开工核 OPENBOT-CURRENT/COORDINATION 与四仓库 HEAD（awesome-bot cd43b81、market-bridge 7ff1c45c、supervisor-role af7665e、harness-adapters 5d5b836），在 OPENBOT-COORDINATION 登记所有权后开工；canonical ASAR 245b8f54…全程只读，未安装/替换/退出正式 App。
+- awesome-bot（codex/supervisor-listing → 0.6.0）：`awesome/supervisor` 1.0.0 bot-role 上架，中英文、首次引导、示例任务、宿主能力要求与 `openbot >= 0.10.24` 版本门禁；catalogue 增加 targetOpenBotVersion；53 项仓库测试通过。发布（push/Pages）按届时授权另行执行。
+- 本树（codex/supervisor-market-native）：cherry-pick 监督候选两提交；vendored Awesome Bot 引擎快照（PROVENANCE）；新增市场源服务（默认源+经验证的 HTTPS 索引、启用/停用/刷新/移除）、模板安装（plan→materialize→受控导入→实际 ID 对账→收据，幂等防重）、监督只读视图与界面持久停止、市场面板（模板/已安装/市场源，浅深/980/390 独立视觉通过）。DSH 插件保持既有官方准入，不建第二映射。
+- 真实故障红绿：①旧版 PATH Codex CLI(0.149) 不支持其默认模型（执行失败原文留档），测试环境以 ChatGPT 自带官方 CLI(0.163) 等效新版用户环境；②真实监督模型把决策 JSON 写成散文（needs_user 兜底）→ parseDecision 容忍包裹但动作枚举严格 + 契约明确裸对象；③一次性派单 2048 输出上限被推理消耗随机截断 → 4096；④渲染层快照覆盖导入 BOT → 导入后 state:changed 推送。
+- 验证：完整 npm test 1060/0（1 既有 skip）；market-source 单元 9；supervision 23（含 5 新增）；market-native 真实 Electron 14 项（真实公网默认源 146 条）；closed-loop 真实 UI 19 步全过——干净隔离 userData、真实 DeepSeek 监督判断、真实 ChatGPT Codex 执行、真实审批点击、产物 sha256 核验、重启保持完成/停止、防重复派发。UI123/1inline 基线通过；独立视觉复审两轮（暗色机制修复后 10/10 pass）。
+- 回执 docs/supervisor-market-verification.json；E=work/native-mainline-evidence/20261021-supervisor-market。发布、正式安装与真实用户资料操作按届时有效授权执行；本候选未合并其他并行主线，后续按文件窄合。
+
 
 ## 2026-10-21 — 异构智能体与适配器扩展（0.10.20 源码）
 
@@ -2087,3 +2096,18 @@ canonical仍0.10.17/ASAR245b8f54…与团队安装记录相同，本轮无App/DM
 只修改test/team-mode.e2e.js验收入口：默认继续拒绝canonical；私有0600/uid/nlink1/非链接授权文件、精确源码/ASAR及installation物理目录约束放行本次指定包；始终隔离HOME/userData。17项入口只读校验0启动；实际canonical原生16/16、8截图、7自有回环DSH缓冲JSON、0外部调用/renderer错误，PID33172/33876两次正常exit0/null、自有资料已删除；Luna审已安装包3图接受。独立静态终审8项，完整旧包/新包与资料备份/源码/UI/签名通过；LS最初原生路径后缀及disabled历史记录误判保留，经规范化确认唯一有效正式入口，无广泛注销。最后静态封口两home全字节/模式保持；不把后续正常启动说成全目录字节相同。
 
 普通open -a启动canonical，PID37783/parent1/exact无args，helper确认原openbot资料；CUA实际更多→团队模式→员工Bot打开并留下，5原Bot可选、没有预置新空间。原5Bot全部原字段/8消息、配置字节、其他检查偏好保持；仅导航view由board到chat、savedAt单调与正常cache/懒空存储变化，legacy全树保持。普通UI仅内联截图，未声称保存本地截图，AX事实回执已保留。不发消息、不绑定员工、不造空间、不跑真实模型任务。完整npm沿用候选阶段范围，本轮不重复或跨组计数。docs/team-mode-installation.md/json与E/installation分列授权、静态替换、隔离流程及普通资料证据；本轮仅测试和文档改变，运行源码冻结不变。无GitHub/生产/Android/Hub/右栏变化；App留真实团队面板打开。
+
+
+
+## 2026-10-21 — 监督 BOT 角色与有限托管（独立0.10.24候选）
+
+从native-harness-adapters/5d5b836建立native-supervisor-role/codex/supervisor-role-native。先用现有Fleet格式配置角色，再在真实隔离Electron中对照只派单时不会自动唤醒；随后窄增监督宿主、3项工具及TaskBoard终结/取消/启动恢复接线。目标、标准、审批、轮数和各执行/验收实例以同一mission持久关联；文本文件独立核验决定完成门槛。主动停止持久paused；执行中断或歧义回执交人核对，不重发副作用。
+
+角色包roles/supervisor.fleet.json，用法docs/supervision.md，精确结果docs/supervision-verification.json。真实运行是源Electron、原IPC/审批/Harness和自有CLI进程，模型为确定性loopback回包，不代表真实模型决策评测或Codex Desktop任意会话接管。renderer/preload和UI121保护保持，无App构建/安装、真实home或生产/GitHub变化；并行memory-handoff/统一空间/团队/官网/Android/Hub/右栏保持。
+
+
+## 2026-10-21 — 真实 Codex 账号鹈鹕骑车闭环
+
+在4bbc61e产品源码上新增opt-in真实账号CLI完成接口薄适配及实际浏览器观察器，使用既有ChatGPT登录、官方桌面CLI0.163.0-alpha.10.2、gpt-6.1-sol/medium。真实源Electron/IPC/审批/TaskBoard完成同mission两轮：静态结构→真实监督continue→动画实现→真实浏览器证据→complete；2 worker、2 reviewer，监督侧共6次真实模型调用（含4次初始协调）。正常重启未重派，源摘要前后70a34d02…保持。5项浏览器检查及Luna最终3桌面相位/手机图接受；CLI worker浏览器沙箱启动失败由宿主独立实测补齐，初次直连超时和额外轮询保留。减少动态在收尾补充computed transform实测5/5过，18项监督回归/UI基线过。
+
+见supervision-live-pelican.md及机器回执；本轮丰富验收为任务专用实验能力，不宣称通用验收/原生Codex监督者接入已完成。未替换已安装App、全局账号配置、真实OpenBot home或并行WIP。作品导出工作区deliverables/supervisor-pelican-20261021，原HTML逐SHA保持。

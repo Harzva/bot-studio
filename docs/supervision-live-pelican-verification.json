@@ -1,0 +1,142 @@
+{
+  "schema": 1,
+  "kind": "real-account-live-acceptance",
+  "ok": true,
+  "productSourceCommit": "4bbc61ef452f1ead07cd56fe96883a19e76d63f9",
+  "sourceSha256": "70a34d02751610b2c39e520597e37a6d9e0615e7dd2b20197a4b192c95b88a45",
+  "sourceUnchangedAcrossRun": true,
+  "cli": {
+    "version": "0.163.0-alpha.10.2",
+    "authenticationStatus": "Logged in using ChatGPT",
+    "requestedModel": "gpt-6.1-sol",
+    "reasoningEffort": "medium"
+  },
+  "mission": {
+    "id": "mission_743e4c17-eff0-4b1c-8d46-a9b548cfa45c",
+    "status": "complete",
+    "rounds": 2,
+    "decisions": [
+      {
+        "round": 1,
+        "action": "continue",
+        "reason": "当前仅完成静态页面。附图中的长嘴、喉囊及自行车可辨识，但骑行关系仍需在动画全过程中验证。独立浏览器实测已确认车轮不转、空格继续后无运动，整体检查失败；减少动态检查通过也不能证明尚未实现的动画遵守该设置。390px布局检查通过。尚不满足原目标，需继续实现并补齐真实浏览器证据。"
+      },
+      {
+        "round": 2,
+        "action": "complete",
+        "reason": "宿主独立浏览器检查全部通过：双轮、脚踏和地面实际运动，空格暂停后变换稳定且可恢复，减少动态默认静止，390px无横向溢出。附图中长嘴、喉囊清楚，翅膀连接车把，双脚落在脚踏上，未见明显形态或骑行关系问题。README已记录运行与验收方法；执行者此前浏览器启动失败的证据缺口已由宿主实测补齐。"
+      }
+    ]
+  },
+  "realCalls": {
+    "supervisorCompletions": 6,
+    "workerTaskInstances": 2
+  },
+  "nativeLaunches": 2,
+  "restartWithoutReplay": true,
+  "browser": [
+    {
+      "label": "review-05",
+      "ok": false,
+      "checks": [
+        {
+          "name": "SVG语义结构与鹈鹕/车轮/脚踏/地面标记存在",
+          "ok": true
+        },
+        {
+          "name": "两个车轮、脚踏与地面实际运动",
+          "ok": false
+        },
+        {
+          "name": "空格键暂停与继续，暂停后视觉变换稳定",
+          "ok": false
+        },
+        {
+          "name": "手机宽度不横向溢出、主图可见",
+          "ok": true
+        },
+        {
+          "name": "减少动态效果时默认静止",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "label": "review-06",
+      "ok": true,
+      "checks": [
+        {
+          "name": "SVG语义结构与鹈鹕/车轮/脚踏/地面标记存在",
+          "ok": true
+        },
+        {
+          "name": "两个车轮、脚踏与地面实际运动",
+          "ok": true
+        },
+        {
+          "name": "空格键暂停与继续，暂停后视觉变换稳定",
+          "ok": true
+        },
+        {
+          "name": "手机宽度不横向溢出、主图可见",
+          "ok": true
+        },
+        {
+          "name": "减少动态效果时默认静止",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "label": "final",
+      "ok": true,
+      "checks": [
+        {
+          "name": "SVG语义结构与鹈鹕/车轮/脚踏/地面标记存在",
+          "ok": true
+        },
+        {
+          "name": "两个车轮、脚踏与地面实际运动",
+          "ok": true
+        },
+        {
+          "name": "空格键暂停与继续，暂停后视觉变换稳定",
+          "ok": true
+        },
+        {
+          "name": "手机宽度不横向溢出、主图可见",
+          "ok": true
+        },
+        {
+          "name": "减少动态效果时默认静止",
+          "ok": true
+        }
+      ]
+    }
+  ],
+  "visual": {
+    "agent": "cxluna",
+    "model": "gpt-6-luna",
+    "reasoningEffort": "max",
+    "blocked": false,
+    "scope": "3 desktop frames and 1 mobile screenshot; no frame-continuity claim"
+  },
+  "installed": false,
+  "modelMock": false,
+  "limits": [
+    "Thin local CLI completion adapter, not native Codex supervisor product integration",
+    "Rich browser evidence comes from task-specific experimental observer; product hard gate remains contains",
+    "No real-account cancellation drill in this run; prior controlled cancellation test remains separately scoped",
+    "Initial root coordinator performed extra status calls; not counted as review rounds"
+  ],
+  "evidence": "work/native-mainline-evidence/20261021-supervisor-live-pelican/run-2",
+  "postRunStrengthenedBrowser": {
+    "ok": true,
+    "label": "post-run-strengthened",
+    "scope": "Also compare actual SVG computed transforms under reduced motion; catches requestAnimationFrame animation, not only Web Animations."
+  },
+  "regression": {
+    "supervisionTestsPassed": 18,
+    "uiBaselinePassed": true
+  }
+}

@@ -109,7 +109,9 @@ async function runApiDispatch(task, context, { api, driver, executionHost, llm, 
     }
     const contextual = modelContext && modelContext.bot
       ? directoryContext.prepend(messages, modelContext.bot, modelContext.options) : messages;
-    return llm.chatOnce({ ...fixed, messages: contextual, tools, signal: requestSignal || signal, maxTokens: 2048 });
+    // 一次性文字派单没有多轮机会；推理型模型会把 max_tokens 花在推理上，
+    // 2048 会随机触发「模型回答达到输出上限」（真实闭环曾复现），放宽到 4096。
+    return llm.chatOnce({ ...fixed, messages: contextual, tools, signal: requestSignal || signal, maxTokens: 4096 });
   };
   const runScreenTask = mode === 'desktop' ? runDesktopTask : runBrowserTask;
   if (mode !== 'text' && typeof runScreenTask !== 'function') fail('浏览器派单尚未接入执行宿主', 'BROWSER_TASK_NOT_WIRED');

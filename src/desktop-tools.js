@@ -93,7 +93,7 @@ class DesktopTools {
       if (mode !== 'text') this.executionHost.requireCapability(mode === 'desktop' ? 'desktop-screen' : 'browser-screen', executionTarget(execution));
     }
     check(ctx.signal);
-    const task = tasks.newTask({ botId: bot.id, botName: bot.name, ...execution,
+    const task = tasks.newTask({ ...(ctx.supervisionDispatchId ? { id: ctx.supervisionDispatchId } : {}), botId: bot.id, botName: bot.name, ...execution,
       title: req.title, instruction, cwd: this.store.ensureWork(bot.id), timeoutMs: tasks.LIMITS.timeoutMs, attach: [],
       ...(this.executionHost ? { hostId: this.executionHost.describe().id } : {}),
       ...(delegator ? { dispatchSource: 'bot', delegatorBotId: delegator.id, delegatorBotName: delegator.name || '' } : {}),
@@ -310,7 +310,12 @@ class DesktopTools {
       dispatch: (req, ctx) => { admin(); return self.dispatch(req, ctx, runnerId); },
       listTasks: req => { if (req.botId) scoped(req.botId); else admin(); return self.board.list(req.botId || '').slice(0, req.limit || 10); },
       waitTask: async (id, ms, ctx) => { admin(); const task = await self.waitTask(id, ms, ctx && ctx.signal); check(ctx && ctx.signal); admin(); return task; },
-      cancelTask: id => { admin(); return unwrap(self.board.cancel(id)); },
+      supervisionStart: (req, ctx) => { check(ctx?.signal); admin();
+        if (options.selfOnly || !self.supervisor) fail('监督宿主未开放', 'SUPERVISION_UNAVAILABLE');
+        return self.supervisor.start(req, runnerId, ctx); },
+      supervisionStatus: id => { admin(); if (!self.supervisor) fail('监督宿主未开放', 'SUPERVISION_UNAVAILABLE'); return self.supervisor.status(runnerId, id); },
+      supervisionStop: id => { admin(); if (!self.supervisor) fail('监督宿主未开放', 'SUPERVISION_UNAVAILABLE'); return self.supervisor.stop(runnerId, id); },
+      cancelTask: id => { admin(); if (self.supervisor?.stopTask(id)) return { ok: true, task: tasks.publicTask(self.board.get(id)) }; return unwrap(self.board.cancel(id)); },
       channelStatus: id => { if (id) scoped(id); else admin(); const list = self.hub.list(); return id ? list[id] || {} : list; },
       bindChannel: async (req, ctx) => { check(ctx && ctx.signal); admin(); self.bot(req.botId); return unwrap(await self.hub.bind(req.botId, req.token, { signal: ctx && ctx.signal })); },
       unbindChannel: async (id, ctx) => { check(ctx && ctx.signal); admin(); self.bot(id); return unwrap(await self.hub.unbind(id)); },

@@ -1,0 +1,96 @@
+{
+  "schema": 1,
+  "kind": "independent-source-candidate",
+  "version": "0.10.24",
+  "base": "5d5b836de9e3e4d618dca1faaf2a5835789c9fef",
+  "sourceSha256": "70a34d02751610b2c39e520597e37a6d9e0615e7dd2b20197a4b192c95b88a45",
+  "sourceFiles": 304,
+  "role": {
+    "format": "openbot.fleet/1",
+    "file": "roles/supervisor.fleet.json",
+    "sha256": "914e74306a02e502dfa74339dec7f07c8a301be8e8620bdcfb994628be2f97ec"
+  },
+  "ui": {
+    "changed": false,
+    "protectedFiles": 121,
+    "inlineStyleBlocks": 1,
+    "protectedSha256": "18a8d66c1ec9c99906b7138fb35adad8d286b131d1c0e44220870268515e2f24"
+  },
+  "checks": {
+    "supervision": 18,
+    "supervisionAndMainLifecycle": 33,
+    "nativeBackend": {
+      "passed": true,
+      "launches": 3,
+      "normalExits": 3,
+      "localModelRequests": 8,
+      "sourceMatchesAllLaunches": true,
+      "scenarios": [
+        "角色基线实际派单并结束：结果回写但无自动监督调用、无持久监督任务",
+        "真实审批工具→TaskBoard→独立CLI进程→监督模型回调→第二执行实例→文件核验完成",
+        "真实Electron重启保持完成记录，没有重复执行或模型回调",
+        "真实任务取消入口停止托管；第三次Electron启动保持paused、无验收调用或续派"
+      ]
+    },
+    "npmTest": {
+      "core": {
+        "passed": 986,
+        "total": 986
+      },
+      "finalCommandExit": 1,
+      "reason": "A pre-existing workspace-instance test hit NODE_HOME_LOCKED on fixed loopback port 31549 while test runs overlapped; no production or assertion changes.",
+      "failedGroupRerun": {
+        "group": "test:agent-settings",
+        "passed": 139,
+        "total": 139
+      },
+      "remainingGroups": {
+        "test:bot-assets": {
+          "passed": 89,
+          "total": 89
+        },
+        "test:browser": {
+          "passed": 75,
+          "skipped": 1,
+          "total": 76
+        },
+        "test:cloud-desktop": {
+          "passed": 101,
+          "total": 101
+        },
+        "test:app-authorizations": {
+          "passed": 162,
+          "total": 162
+        }
+      },
+      "result": "All npm test groups passed, with the failed group and remaining groups rerun separately. Counts are not added across overlapping suites."
+    },
+    "uiBaselineTests": {
+      "passed": 52,
+      "total": 52
+    },
+    "diffCheck": "passed"
+  },
+  "installedApp": {
+    "changed": false,
+    "asarSha256Observed": "245b8f54df0b71550d814a283d3a1ba99ececd244b0d6f89095fd60fbfc48543",
+    "built": false,
+    "installed": false
+  },
+  "limits": [
+    "Deterministic loopback model and owned CLI; real vendor reasoning and Codex account not tested",
+    "Local API primary supervisor; local worker tasks, no arbitrary Codex Desktop chat takeover",
+    "Independent contains checks on bounded text files, not full code or behavioral acceptance",
+    "Interrupted or ambiguous side effects require human reconciliation; no silent replay",
+    "Application must run; no operating-system watchdog or cost/token cap"
+  ],
+  "evidence": "work/native-mainline-evidence/20261021-supervisor-role/native-delivery",
+  "earlierFailures": [
+    "Native test awaited a not-yet-created tasks.json; corrected polling guard",
+    "Existing main VM fixtures lacked the newly introduced supervisor dependency; supplied explicit null/stub, retained assertions",
+    "One prepared-intent unit restart fixture assumed tasks.json existed before dispatch; corrected missing initial file handling",
+    "Review found shutdown hook initially only attached to profile-write block; added actual before-quit hook",
+    "Review found double cancellation returned already-ended; cancellation IPC now returns successful stop receipt",
+    "Final full npm run encountered existing fixed-loopback workspace-instance lock collision; rerun agent-settings139 and all remaining groups passed without code or assertion changes."
+  ]
+}

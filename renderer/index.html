@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="openbot-org-workspaces.css">
 <link rel="stylesheet" href="openbot-team-mode.css">
 <link rel="stylesheet" href="openbot-meetings.css">
+<link rel="stylesheet" href="openbot-market.css">
 <link rel="stylesheet" href="openbot-org-chart.css">
 <link rel="stylesheet" href="openbot-bot-dashboard.css">
 <link rel="stylesheet" href="openbot-chat-handoffs.css">
@@ -1340,6 +1341,7 @@ node integrations/channels/feishu.mjs run</code></pre>
 <script src="openbot-org-workspaces.js"></script>
 <script src="openbot-team-mode.js"></script>
 <script src="openbot-meetings.js"></script>
+<script src="openbot-market.js"></script>
 <script src="../src/bot-scope.js"></script>
 <script src="openbot-browser.js"></script>
 <script src="openbot-computer-capabilities.js"></script>
@@ -2844,6 +2846,7 @@ function renderHeader(){
     + ("<button class=\"more-item\" id=\"btn-team-mode\" role=\"menuitem\">" + tr("团队模式", "Team mode") + "</button>")
     + ("<button class=\"more-item\" id=\"btn-bot-dashboard\" role=\"menuitem\">" + tr("数据面板", "Dashboard") + "</button>")
     + ("<button class=\"more-item\" id=\"btn-meetings\" role=\"menuitem\">" + tr("会议室", "Meeting room") + "</button>")
+    + ("<button class=\"more-item\" id=\"btn-market\" role=\"menuitem\">" + tr("市场", "Market") + "</button>")
     + (state.botMode === 'space' ? '' : '<button class="more-item" id="toggle-config" role="menuitem" aria-expanded="'+state.configOpen+'">'+(state.configOpen?tr("收起 Bot 设置", "Hide Bot settings"):tr("Bot 设置", "Bot settings"))+'</button>')
     + jarvisGlobalActions
     + '</div></div></div>';
@@ -2941,6 +2944,10 @@ function renderHeader(){
   $('#btn-bot-dashboard').addEventListener('click', function(){
     setMoreMenu(false, false);
     window.OpenBotOrgWorkspaces.open({view:'dashboard',botId:activeBot() && activeBot().id,opener:$('#btn-more')});
+  });
+  $('#btn-market').addEventListener('click', function(){
+    setMoreMenu(false, false);
+    window.OpenBotMarket.open({opener:$('#btn-more')});
   });
   $('#btn-meetings').addEventListener('click', function(){
     setMoreMenu(false, false);
@@ -7909,6 +7916,7 @@ function init(){
   if (agentsBtn) agentsBtn.addEventListener('click', openAgents);
   initAgentWorkspace();
   window.OpenBotMeetings.init({bridge:bridge});
+  window.OpenBotMarket.init({bridge:bridge, openBot:function(botId){ selectVisibleBot(botId); }});
   window.OpenBotOrgWorkspaces.init({bridge:bridge,onStateChange:onInlineOrganizationState,onSelectionChange:onInlineSelection,onOpenBot:function(botId){
     if(!botById(botId))return;
     state.view='chat';
