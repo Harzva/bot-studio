@@ -331,7 +331,7 @@ async function closeMarket() {
 
   /* ---------- ⑧ 第二任务：监督中 → 真实 UI 停止托管 → 重启保持停止 ---------- */
   await selectBot(supBotId);
-  const objective2 = '把开发执行BOT（ID: ' + worker.id + '）作为执行 BOT。原始目标：先向用户确认报告的输出目录偏好，得到答复后再创建 report.txt。完成标准：report.txt 存在且包含用户确认的目录。最大 2 轮。产物检查：report.txt 含 CONFIRMED。';
+  const objective2 = '把开发执行BOT（ID: ' + worker.id + '）作为执行 BOT。请直接用 supervision_start 启动托管，不要先提问。原始目标：在执行 BOT 工作目录创建 settings.json，内容包含 "mode" 和 "fast"，并创建子目录 backup，把 settings.json 复制为 backup/settings.json。完成标准：settings.json 与 backup/settings.json 都存在且含 fast。最大 2 轮。产物检查：settings.json 含 fast。';
   await page.fill('#chat-input', objective2);
   await page.click('#btn-send');
   await until(async () => page.evaluate(() => !!document.querySelector('[data-approval-allow]')), 'second mission approval', 240000);

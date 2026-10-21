@@ -185,6 +185,9 @@
       var row = button('', function () { selected = r.entryId; render(); }); row.className = 'ob-market-row'; row.dataset.marketId = r.entryId;
       row.setAttribute('aria-current', String(selected === r.entryId));
       var mark = !r.botAlive ? tr('已删除', 'Deleted') : configLabel(r);
+      // 行上直接显示进行中的任务状态，监督中/待人处理一眼可见。
+      var liveMission = botMissions(r.botId).find(function (m) { return m.status === 'active' || m.status === 'needs_user'; });
+      if (liveMission) mark += ' · ' + (liveMission.status === 'active' ? tr('监督中', 'Supervising') : tr('待人处理', 'Needs you'));
       row.append(el('strong', '', r.botName), el('span', '', mark));
       list.append(row);
     });
