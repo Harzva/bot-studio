@@ -2087,3 +2087,13 @@ canonical仍0.10.17/ASAR245b8f54…与团队安装记录相同，本轮无App/DM
 只修改test/team-mode.e2e.js验收入口：默认继续拒绝canonical；私有0600/uid/nlink1/非链接授权文件、精确源码/ASAR及installation物理目录约束放行本次指定包；始终隔离HOME/userData。17项入口只读校验0启动；实际canonical原生16/16、8截图、7自有回环DSH缓冲JSON、0外部调用/renderer错误，PID33172/33876两次正常exit0/null、自有资料已删除；Luna审已安装包3图接受。独立静态终审8项，完整旧包/新包与资料备份/源码/UI/签名通过；LS最初原生路径后缀及disabled历史记录误判保留，经规范化确认唯一有效正式入口，无广泛注销。最后静态封口两home全字节/模式保持；不把后续正常启动说成全目录字节相同。
 
 普通open -a启动canonical，PID37783/parent1/exact无args，helper确认原openbot资料；CUA实际更多→团队模式→员工Bot打开并留下，5原Bot可选、没有预置新空间。原5Bot全部原字段/8消息、配置字节、其他检查偏好保持；仅导航view由board到chat、savedAt单调与正常cache/懒空存储变化，legacy全树保持。普通UI仅内联截图，未声称保存本地截图，AX事实回执已保留。不发消息、不绑定员工、不造空间、不跑真实模型任务。完整npm沿用候选阶段范围，本轮不重复或跨组计数。docs/team-mode-installation.md/json与E/installation分列授权、静态替换、隔离流程及普通资料证据；本轮仅测试和文档改变，运行源码冻结不变。无GitHub/生产/Android/Hub/右栏变化；App留真实团队面板打开。
+
+## 飞书与双向互联正式交付（0.10.27，2026-10-21）
+
+从已安装6bdf4f26/0.10.26建立独立native-feishu-interconnect，产品52a5ece、UI冻结1ffb0e1，按文件新增飞书管理器及互联设置，不整树覆盖renderer。复用官方长连接SDK与既有收发器/隔离外部网关；多应用各绑定一个本机API BOT，名单、凭据测试、手动连接、最近请求与完整结果。对外API/MCP、外部模型/本机执行器入口及既有27应用目录保留；原124保护项/inline逐字保持，仅catalog飞书能力标签更新，增加四项成为UI129。
+
+源码完整npm核心986/986与附加组通过（browser既有1skip），原应用页22、创建/适配65、基线60、发布24分列通过；最终实际包飞书21、API17、团队16，独立静态与CXLuna源/包/正式页面复核通过。测试飞书网络使用SDK边界替身与自有回环模型，未冒称真实租户连接。
+
+最终source 98a3556e72284a63004aafda58c8e684c1a0d824d89107eea8631a76bbc476cd，UI 2c1c9fe14b7462fb249d7c87db1e28114000f1cc26e63ea3ef69d48bebde865b，ASAR b01cc43ff2729b44fca83147fa554349e3ddc5a6808973a933044ee105ba714c，DMG 2aef8650ea83fe31482fab7ff50766a96fcfd624d7e3085b28aef95c70de100a；317源码、690依赖/69175运行文件、签名与镜像校验通过。构建发现依赖yarn.lock默认排除导致清单不符，a140e1c对齐确切元数据规则，未放宽运行代码校验。第二次临时目录消失（原因未确认），已验App副本保留并逐项恢复到固定证据目录；旧失败包与日志保留，最终包独立复验。
+
+canonical原路径已更新并普通启动（PID96174/parent1、无测试参数），现显示设置→应用连接→飞书；两份完整home与旧App备份到 /Users/mac/Library/Application Support/OpenBot Backups/20261021152923364-feishu-cf39c18a，静态切换数据/权限全相同，正常启动后5原BOT/8消息、全部原字段/记忆、偏好与config字节保留，legacy全树保持，无真实模型任务。初期退出等待导致两次保护拒绝发生在任何修改前；最终正常退出并成功安装。验收候选零注册、正式入口唯一。本任务未改其他并行树/WIP、服务器或GitHub；后续以本已安装基线按文件合流。详见[机器回执](feishu-interconnect-verification.json)，E=/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-feishu-interconnect。

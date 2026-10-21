@@ -33,3 +33,5 @@ API/MCP 发布继续沿用原服务：在本机 127.0.0.1 监听，为调用者�
 验证分为管理器/IPC 单元测试、实际 Electron 与隔离回环模型的收发测试、实际打包 App 复验、正式安装的数据保留核对。隔离测试以假的飞书 SDK 网络边界投递事件和接收回复，不冒充真实飞书租户验收。实际回执见本次交付记录。
 
 官方资料：[Node SDK](https://github.com/larksuite/node-sdk)、[长连接事件订阅](https://open.feishu.cn/document/ukTMukTMukTM/uYDNxYjL2QTM24iN0EjN/event-subscription-configure-)。
+
+正式0.10.27已更新至原App路径。交付摘要、数据保留与测试边界见[验收回执](feishu-interconnect-verification.json)。
