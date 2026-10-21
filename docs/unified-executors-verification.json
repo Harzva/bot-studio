@@ -409,17 +409,27 @@
     "DSH0.6.0 may retain an empty run.lock after abnormal exit; no unsafe unlock or auto replay. After explicit review, user may explicitly select another available executor.",
     "Hy is optional module injection only, no UI backend configuration or automatic projection.",
     "Windows package not built; Mac ad-hoc candidate is not notarized or installed.",
-    "Framework credentials, private sessions and plugins are not transferred by switching."
+    "Framework credentials, private sessions and plugins are not transferred by switching.",
+    "Parallel canonical installation advanced during closeout; this candidate contains baseline6bdf4f26, not subsequent Feishu changes. Integrate narrowly against the installation owner final baseline before any future upgrade."
   ],
   "preservation": {
     "canonicalApp": "/Users/mac/Applications/OpenBot.app",
     "asarSha256": "e1fd6dffd097a6f47d5331829d27084dbc564c74fcf3e07a71560a884ac0a02f",
     "matchesInstalledBaseline": true,
     "operation": "read-only digest; no install or process action",
-    "finalAsarSha256": "e1fd6dffd097a6f47d5331829d27084dbc564c74fcf3e07a71560a884ac0a02f",
-    "finalCheckedAt": "2026-10-21T15:20:36.684692+00:00",
-    "finalMatchesInstalledBaseline": true,
-    "realUserHomeUsed": false
+    "finalAsarSha256": "b01cc43ff2729b44fca83147fa554349e3ddc5a6808973a933044ee105ba714c",
+    "finalCheckedAt": "2026-10-21T15:37:57.750134+00:00",
+    "finalMatchesInstalledBaseline": false,
+    "realUserHomeUsed": false,
+    "earlierFinalObservation": {
+      "finalAsarSha256": "e1fd6dffd097a6f47d5331829d27084dbc564c74fcf3e07a71560a884ac0a02f",
+      "finalCheckedAt": "2026-10-21T15:20:36.684692+00:00",
+      "finalMatchesInstalledBaseline": true
+    },
+    "finalVersion": "0.10.27",
+    "parallelChangeObserved": true,
+    "parallelCoordination": "CURRENT top reserves canonical installation window to FEISHU-INTERCONNECT; final owner closeout remains authoritative. This task performed no installation, quit, or real-home operations.",
+    "candidateNotInstalled": true
   },
   "launchServices": {
     "ok": true,

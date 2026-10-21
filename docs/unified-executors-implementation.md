@@ -1,6 +1,6 @@
 # 统一执行器接入与同 Bot 切换
 
-状态：0.10.27 可审查 macOS Apple Silicon 候选，尚未安装或发布。`native-unified-executors / codex/unified-executors-native` 已于 `e3b6b93` 合流监督者/市场 `9e2c73f` 与正式安装的团队/API 基线 `6bdf4f26`。正式 App 仍是已安装 0.10.26。代码回归、实际包专项、release 与只读挂载逐文件核验已完成；这不表示全部厂商账号或 Windows 均已验证。
+状态：0.10.27 可审查 macOS Apple Silicon 候选，尚未安装或发布。`native-unified-executors / codex/unified-executors-native` 已于 `e3b6b93` 合流监督者/市场 `9e2c73f` 与当时正式安装的团队/API 基线 `6bdf4f26`。收尾时并行安装窗口已将正式 App 推进为另一份 0.10.27；本候选未包含后续飞书增量，不能直接覆盖它。代码回归、实际包专项、release 与只读挂载逐文件核验已完成；这不表示全部厂商账号或 Windows 均已验证。
 
 ## 使用步骤
 
@@ -63,4 +63,4 @@ DSH vendor 0.6.0 的空 `run.lock` 没有可信 PID 元数据，异常退出后�
 - 只读挂载 App 与验收 App 的全部 75862 个目录/文件/符号链接，按文件字节、权限和链接目标完全一致，挂载已正常卸载。原检查末尾因 DMG ctime 变化失败；补验确认 inode/dev/权限/大小/mtime、完整字节 SHA、构建清单及源码均保持，原失败和补验回执分别保留。
 - CXLuna 接受选择器与 API/团队截图。980×720 结果待核对时，执行器列表压缩为局部可见；核对备注、确认框、记录按钮和页脚均可见可操作，解除后恢复列表。此处保留为轻微视觉限制。
 - Bot 交接提示与双方只读交流页沿用已验功能，可查看已保存的任务指令、结果和状态。
-- 正式 0.10.26 App 的 ASAR 仍为 `e1fd6dffd097a6f47d5331829d27084dbc564c74fcf3e07a71560a884ac0a02f`；验收仅用隔离资料，未启动真实用户 home。
+- 验收期间正式 0.10.26 的 ASAR 保持 `e1fd6dffd097a6f47d5331829d27084dbc564c74fcf3e07a71560a884ac0a02f`；最终观察已变为 0.10.27 / `b01cc43ff2729b44fca83147fa554349e3ddc5a6808973a933044ee105ba714c`，同时协调记录由 FEISHU-INTERCONNECT 独占安装窗口。两次观察分别留档。本任务从未安装、退出或覆盖正式 App，未使用真实用户 home；后续合流以安装任务最终 CURRENT 记录为准，保留其增量。
