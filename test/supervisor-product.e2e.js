@@ -211,18 +211,40 @@ async function setup() {
     const r = n?.getBoundingClientRect(); return !!(r?.width && r?.height);
   }), 'advanced bot configuration');
   await page.evaluate(() => { const n = document.querySelector('#cfg-tools-enabled'); if (!n.checked) n.click(); });
-  await page.evaluate(() => {
-    const n=document.querySelector('#cfg-model');
-    for(let p=n?.parentElement;p;p=p.parentElement) if(p.tagName==='DETAILS'&&!p.open) p.querySelector('summary')?.click();
-  });
-  await page.evaluate(model => {
-    const sel = document.querySelector('#cfg-model');
-    const opt = [...sel.options].find(o => o.value === model || o.value.endsWith(':' + model)) || [...sel.options].find(o => o.value === 'custom');
-    if (!opt) throw new Error('Model selector has no matching/custom option'); sel.value = opt.value; sel.dispatchEvent(new Event('change', { bubbles: true }));
-  }, profile.model);
-  const custom = page.locator('#cfg-model-custom');
-  if (await custom.isVisible()) await custom.fill(profile.model);
+  await until(() => page.evaluate(async id => (await window.grokbot.loadState()).bots.find(b=>b.id===id)?.toolsEnabled===true,state.supervisorId),'tools persisted');
+  await sleep(350);
   await page.evaluate(() => { const n = document.querySelector('#cfg-primary'); if (n && !n.disabled) n.click(); });
+  await until(() => page.evaluate(async id => (await window.grokbot.loadState()).primaryBotId===id,state.supervisorId),'primary persisted');
+  await sleep(350);
+  await until(async () => {
+    const saved=await page.evaluate(async id=>(await window.grokbot.loadState()).bots.find(b=>b.id===id)?.model,state.supervisorId);
+    if(saved===profile.model)return true;
+    try {
+      const option=await page.evaluate(model=>{
+        const panel=document.querySelector('#config-panel');
+        if(panel?.classList.contains('collapsed'))document.querySelector('#toggle-config')?.click();
+        if(document.querySelector('#inspector-advanced')?.hidden)document.querySelector('#inspector-advanced-toggle')?.click();
+        const n=document.querySelector('#cfg-model');
+        for(let p=n?.parentElement;p;p=p.parentElement)if(p.tagName==='DETAILS'&&!p.open)p.querySelector('summary')?.click();
+        const opt=n&&[...n.options].find(o=>o.value===model||o.value.endsWith(':'+model));
+        return opt?.value||'custom';
+      },profile.model);
+      await page.locator('#cfg-model').waitFor({state:'visible',timeout:3000});
+      await page.locator('#cfg-model').selectOption(option);
+      await sleep(350);
+      if(option==='custom'){
+        await page.evaluate(()=>{
+          if(document.querySelector('#inspector-advanced')?.hidden)document.querySelector('#inspector-advanced-toggle')?.click();
+          const n=document.querySelector('#cfg-model-custom');
+          for(let p=n?.parentElement;p;p=p.parentElement)if(p.tagName==='DETAILS'&&!p.open)p.querySelector('summary')?.click();
+        });
+        await page.locator('#cfg-model-custom').waitFor({state:'visible',timeout:3000});
+        await page.locator('#cfg-model-custom').fill(profile.model,{timeout:3000});
+      }
+      await sleep(350);
+      return await page.evaluate(async ({id,model})=>(await window.grokbot.loadState()).bots.find(b=>b.id===id)?.model===model,{id:state.supervisorId,model:profile.model});
+    }catch(error){writeEvidence('model-ui-retry-'+Date.now()+'.json',{error:error.message});return false;}
+  },'model selected visibly and persisted',60000,500);
   await until(() => page.evaluate(async ({ id, model }) => { const s = await window.grokbot.loadState(), b = s.bots.find(b => b.id === id); return s.primaryBotId === id && b?.toolsEnabled === true && b.model === model; }, { id: state.supervisorId, model: profile.model }), 'supervisor model/tools/primary');
   state.setupDone = true; save(); await shot('configured'); step('Public Awesome supervisor 1.1.0 installed and explicitly configured through UI');
 }
