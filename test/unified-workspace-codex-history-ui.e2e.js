@@ -626,12 +626,22 @@ async function waitForHistoryCalls(predicate, options = {}) {
     fs.writeFileSync(damagedStatePath, Buffer.from('owned corrupted SQLite fixture; not a database\n'), { mode: 0o600 });
     await page.getByRole('button', { name: 'Refresh sources' }).click();
     try {
-      await waitForPagePredicate(() => document.querySelectorAll('.ouw-codex-source-group').length === 2, null, { timeout: 15000 });
+      await waitForPagePredicate(sourceId => {
+        const groups = Array.from(document.querySelectorAll('.ouw-codex-source-group'));
+        const damaged = groups.find(node => node.dataset.ouwCodexSource === sourceId);
+        const healthy = groups.find(node => node.dataset.ouwCodexSource !== sourceId);
+        const message = damaged?.querySelector('.ouw-subtle-empty')?.textContent || '';
+        return groups.length === 2 && damaged?.querySelector('.ouw-codex-status')?.textContent === 'History data is damaged' &&
+          /cannot be read/i.test(message) && /original data was not modified/i.test(message) && /repair the source, then refresh/i.test(message) &&
+          healthy?.querySelector('.ouw-codex-status')?.textContent === 'Available' && healthy.querySelectorAll('.ouw-codex-project-open').length === 1;
+      }, damagedHomeSource.id, { timeout: 15000 });
     } catch (error) {
       const diagnostics = {
         groups: await page.locator('.ouw-codex-source-group').evaluateAll(nodes => nodes.map(node => ({
           id: node.dataset.ouwCodexSource,
           status: node.querySelector('.ouw-codex-status')?.textContent || '',
+          message: node.querySelector('.ouw-subtle-empty')?.textContent || '',
+          projectCount: node.querySelectorAll('.ouw-codex-project-open').length,
           text: node.innerText
         }))),
         sectionText: await page.locator('.ouw-codex-history-section').innerText().catch(() => ''),
@@ -665,11 +675,20 @@ async function waitForHistoryCalls(predicate, options = {}) {
 
     fs.writeFileSync(damagedStatePath, originalDamagedState, { mode: 0o600 });
     await page.getByRole('button', { name: 'Refresh sources' }).click();
-    await waitForPagePredicate(sourceId => {
-      const group = Array.from(document.querySelectorAll('.ouw-codex-source-group')).find(node => node.dataset.ouwCodexSource === sourceId);
-      return group && group.querySelector('.ouw-codex-status')?.textContent === 'Available' &&
-        group.querySelectorAll('.ouw-codex-project-open').length === 1;
-    }, damagedHomeSource.id, { timeout: 15000 });
+    try {
+      await waitForPagePredicate(() => {
+        const groups = Array.from(document.querySelectorAll('.ouw-codex-source-group'));
+        return groups.length === 2 && groups.every(node => node.querySelector('.ouw-codex-status')?.textContent === 'Available' &&
+          node.querySelectorAll('.ouw-codex-project-open').length === 1);
+      }, null, { timeout: 15000 });
+    } catch (error) {
+      const diagnostics = await page.locator('.ouw-codex-source-group').evaluateAll(nodes => nodes.map(node => ({
+        id: node.dataset.ouwCodexSource, status: node.querySelector('.ouw-codex-status')?.textContent || '',
+        message: node.querySelector('.ouw-subtle-empty')?.textContent || '', projectCount: node.querySelectorAll('.ouw-codex-project-open').length,
+        text: node.innerText
+      })));
+      throw new Error(error.message + '; restored refresh diagnostics: ' + JSON.stringify(diagnostics));
+    }
     assert.deepEqual(fs.readFileSync(damagedStatePath), originalDamagedState, 'the damaged fixture must be restored byte-for-byte before it is read again');
     assert.deepEqual(fs.readFileSync(otherStatePath), untouchedOtherState, 'the second owned history source must remain byte-for-byte unchanged');
     const recoveredSourceStates = await page.locator('.ouw-codex-source-group').evaluateAll(nodes => nodes.map(node => ({
