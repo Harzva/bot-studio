@@ -428,9 +428,19 @@ async function close() {
 }
 async function workflow() {
  await startModelFixture(); seedOwnedProfile(); await launch('initial');await installControlledBridge();
- assert.equal(fs.existsSync(path.join(home,'team-mode')),false);
- assert.equal(fs.existsSync(path.join(home,'org-workspaces')),false);
- record('ordinary source launch initializes neither team nor organization stores');
+ // The unified sidebar opens these owner sidecars at startup to project
+ // personal work. Empty stores must not provision organization/team activity.
+ await until(()=>['team-mode/team-mode.json','org-workspaces/organization-memory.json','org-workspaces/conversations.json'].every(file=>fs.existsSync(path.join(home,file))),'empty unified startup sidecars');
+ const startupTeamDocument=JSON.parse(fs.readFileSync(path.join(home,'team-mode/team-mode.json'),'utf8'));
+ const startupOrganizationDocument=JSON.parse(fs.readFileSync(path.join(home,'org-workspaces/organization-memory.json'),'utf8'));
+ const startupConversationDocument=JSON.parse(fs.readFileSync(path.join(home,'org-workspaces/conversations.json'),'utf8'));
+ assert.deepEqual(startupTeamDocument,{schema:'openbot.team-mode/1',revision:0,employees:[],tasks:[]});
+ assert.deepEqual(startupOrganizationDocument,{schema:'openbot.org-memory/1',revision:0,
+  organization:{primaryBotId:'brain',botIds:['brain','worker','cli','remote'],spaces:[]},retiredMemberships:[],memory:{records:[]}});
+ assert.deepEqual(startupConversationDocument,{schema:'openbot.org-conversations/1',revision:0,conversations:[],runs:[]});
+ assert.deepEqual(fs.readdirSync(path.join(home,'org-workspaces/instance-files')),[]);
+ assert.equal(requests.length,0);
+ record('unified startup opens empty owner stores without provisioning employees, spaces, memberships, tasks, memories, conversations, runs or model requests');
  await more(page,'#btn-team-mode'); await page.locator('#team-mode-dialog').waitFor({state:'visible'});
  await until(async()=>!(await page.locator('#team-mode-status').innerText()).includes('正在读取'),'initial team view');
  await capture('01-native-team-entry-empty-light');
