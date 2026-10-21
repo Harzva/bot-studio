@@ -1,0 +1,200 @@
+{
+  "schema": "openbot.project-collaboration-candidate/1",
+  "status": "candidate-accepted-not-installed",
+  "at": "2026-10-21T18:19:03.570Z",
+  "repository": {
+    "root": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-project-collaboration",
+    "branch": "codex/project-collaboration-native",
+    "productCommit": "ea1fa21a75ad1e70e4863d77bff6812136fc3464",
+    "uiBaselineCommit": "3d19f74",
+    "validatedHead": "5f73573610a6db63b3e9dcbe3623b9b2e3b4b365",
+    "base": "unified b88209bf + released Feishu 289affcf; no supervisor .29 WIP"
+  },
+  "module": {
+    "schema": 1,
+    "package": "file:vendor/openbot-project-collaboration-0.1.0-a45d1f3e156d.tgz",
+    "sha256": "a45d1f3e156d48004b55032f94b6840a8d9f22d2a99edd676960d322ba5320a8",
+    "moduleCommit": "19d7b21570821592d43067bff67f97917d03bdc2",
+    "moduleSourceSha256": "32c3e2b6d3bb959ca1d703c4aafed44a3704caddc0bdd70bb9f7674deb84aa4e",
+    "backendCommit": "44da23baa423bcb9fea94052ff1911d003cb0e8c",
+    "license": "MIT",
+    "sourceKind": "local module; upstream OpenBot mechanisms referenced only",
+    "upstreamReferenceCommit": "3a824d78761c35e2e432b51a94aae687422607ee",
+    "asyncCoreReuseCommit": "6ed60cc280045bab4180bc84dab622a54a037523"
+  },
+  "release": {
+    "ok": true,
+    "version": "0.11.1",
+    "app": "/Volumes/OpenBotPCBuild1022/output/OpenBot-darwin-arm64/OpenBot.app",
+    "dmg": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-project-collaboration/dist/OpenBot-0.11.1-arm64.dmg",
+    "sourceSha256": "538d9d4cd7fe8afd596b54bf0dd896d4c5b9f87083a338f12ff5b4dcd100122e",
+    "uiBaseline": {
+      "ok": true,
+      "schema": 1,
+      "id": "openbot-native-ui-20261022-project-collaboration",
+      "uiSourceCommit": "ea1fa21a75ad1e70e4863d77bff6812136fc3464",
+      "kernelSourceCommit": "44da23baa423bcb9fea94052ff1911d003cb0e8c",
+      "installedSourceSha256": "91db3f9e70908baf591cfae7059d30901bfb230162354a8ec5e5f5bce6a1a37a",
+      "protectedFiles": 136,
+      "inlineStyleBlocks": 1,
+      "protectedSha256": "adf779fc866218d5ea23783abf58b1c192f5a0f8a5c4febf1b9ea187cb882970"
+    },
+    "dependencyCount": 691,
+    "productionSha256": "7a4de6d1e48f63daefc2c212db15671dfacf134add25b82715aef1cab188f441",
+    "dshRuntime": {
+      "version": "0.6.0",
+      "unpacked": true,
+      "nodeVersion": "22.23.3"
+    },
+    "dmgSha256": "cd22ec9f5575633df0b637fdd07a62fbe0c428c8b068b21ec2d9e493e38f9c6a",
+    "signature": "ad-hoc; not notarized"
+  },
+  "acceptedRuntime": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261022-project-collaboration/candidate/OpenBot.app",
+  "internalCopy": {
+    "schema": 1,
+    "ok": true,
+    "app": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261022-project-collaboration/candidate/OpenBot.app",
+    "copyMethod": "ditto; original signature/xattrs preserved; no policy change",
+    "sourceSha256": "538d9d4cd7fe8afd596b54bf0dd896d4c5b9f87083a338f12ff5b4dcd100122e",
+    "asarSha256": "f5531b86c60a42d89fd423186ab415d7335a67c750f6b1c8ea69f0f129d4b712",
+    "productionFileCount": 69187,
+    "signatureVerified": true,
+    "resourceSealIdentical": true,
+    "dependencyCount": 691,
+    "productionSha256": "7a4de6d1e48f63daefc2c212db15671dfacf134add25b82715aef1cab188f441",
+    "dshRuntime": {
+      "version": "0.6.0",
+      "unpacked": true,
+      "nodeVersion": "22.23.3"
+    }
+  },
+  "delivery": {
+    "schema": 1,
+    "ok": true,
+    "source": "/Volumes/OpenBotPCBuild1022/dist/OpenBot-0.11.1-arm64.dmg",
+    "delivery": "/Volumes/T7/Codex-ProjectCollaboration-20261022/OpenBot-0.11.1-project-collaboration-arm64.dmg",
+    "sha256": "cd22ec9f5575633df0b637fdd07a62fbe0c428c8b068b21ec2d9e493e38f9c6a",
+    "bytes": 734672616,
+    "candidateOnly": true,
+    "installed": false
+  },
+  "validation": {
+    "moduleTests": 61,
+    "nativeFull": {
+      "corePassed": 986,
+      "tapGroupPassed": 1333,
+      "tapGroupSkipped": 1,
+      "evidence": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/experiments/openbot-project-collaboration/evidence/native-full-33-summary.json"
+    },
+    "uiBaselineTests": 83,
+    "inlineBotSyncTests": 72,
+    "sourceElectron": {
+      "checks": 17,
+      "evidence": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/experiments/openbot-project-collaboration/evidence/native-source-44.json"
+    },
+    "actualApp": {
+      "checks": 17,
+      "modelRequests": 4,
+      "modelType": "owned loopback; actual provider separately verified in async-live-30",
+      "normalExits": 2,
+      "verifiedArchives": 2,
+      "rootTasks": 6,
+      "reopenNewRequests": 0,
+      "report": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261022-project-collaboration/native-candidate-20261021181042-53096-962768fdc85f9037/project-collaboration-native.json",
+      "screenshots": [
+        "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261022-project-collaboration/native-candidate-20261021181042-53096-962768fdc85f9037/native-engineering-space-overview-light-980.png",
+        "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261022-project-collaboration/native-candidate-20261021181042-53096-962768fdc85f9037/native-engineering-space-overview-dark-980.png",
+        "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261022-project-collaboration/native-candidate-20261021181042-53096-962768fdc85f9037/native-project-chat-card-light-980.png",
+        "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261022-project-collaboration/native-candidate-20261021181042-53096-962768fdc85f9037/native-project-chat-card-dark-980.png",
+        "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261022-project-collaboration/native-candidate-20261021181042-53096-962768fdc85f9037/native-existing-lead-task-result-review-light-980.png",
+        "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261022-project-collaboration/native-candidate-20261021181042-53096-962768fdc85f9037/native-existing-lead-task-result-review-dark-980.png"
+      ]
+    },
+    "legacy": {
+      "schema": 1,
+      "ok": true,
+      "cases": [
+        {
+          "name": "api",
+          "report": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261022-project-collaboration/legacy-candidate-52/api/verification.json",
+          "checks": 17,
+          "sourceSha256": "538d9d4cd7fe8afd596b54bf0dd896d4c5b9f87083a338f12ff5b4dcd100122e",
+          "sourceStable": true,
+          "normalExits": 2,
+          "archivesVerified": true,
+          "ownedProfilesRemoved": true,
+          "provider": "owned-loopback",
+          "sdkBoundaryFake": false
+        },
+        {
+          "name": "team",
+          "report": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261022-project-collaboration/legacy-candidate-52/team/verification.json",
+          "checks": 16,
+          "sourceSha256": "538d9d4cd7fe8afd596b54bf0dd896d4c5b9f87083a338f12ff5b4dcd100122e",
+          "sourceStable": true,
+          "normalExits": 2,
+          "archivesVerified": true,
+          "ownedProfilesRemoved": true,
+          "provider": "owned-loopback",
+          "sdkBoundaryFake": false,
+          "originalBotsPreserved": true
+        },
+        {
+          "name": "feishu",
+          "report": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261022-project-collaboration/legacy-candidate-52/feishu/verification.json",
+          "checks": 21,
+          "sourceSha256": "538d9d4cd7fe8afd596b54bf0dd896d4c5b9f87083a338f12ff5b4dcd100122e",
+          "sourceStable": true,
+          "normalExits": 2,
+          "archivesVerified": true,
+          "ownedProfilesRemoved": true,
+          "provider": "owned-loopback",
+          "sdkBoundaryFake": true
+        }
+      ]
+    },
+    "liveProviderEvidence": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/experiments/openbot-project-collaboration/evidence/async-live-30/verification.json"
+  },
+  "boundaries": [
+    "No canonical App install/quit/replacement; no real user profile migration or production/GitHub deployment.",
+    "Actual App tests use synthetic private fixtures and an owned loopback model; Feishu SDK boundary is fake, not a real tenant.",
+    "External derived BOT Thread history lacks full provenance and is rejected; original user messages/files and internal async results remain supported.",
+    "BOT runtime is scoped to unified workspace records; it is not a claim about every independent native process.",
+    "980px task table has internal horizontal scrolling; two toolbar labels wrap.",
+    "APP_SHUTTING_DOWN IPC diagnostics during normal quit are recorded; archives and restored acceptance verified.",
+    "First mounted external-volume App launch was denied by macOS. Unchanged signature/xattrs/bytes were copied to internal APFS; actual App then passed, with no security-policy changes."
+  ],
+  "nextFormalIntegration": "Wait for SUPERVISOR-LONGTASK final CURRENT handoff, narrowly merge committed changes, revalidate combined candidate; installation has its own authorization/owner window.",
+  "cleanup": {
+    "schema": 1,
+    "before": {
+      "/Volumes/OpenBotPCBuild1022/output/OpenBot-darwin-arm64/OpenBot.app": 1,
+      "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261022-project-collaboration/candidate/OpenBot.app": 1,
+      "/Users/mac/Applications/OpenBot.app": 1
+    },
+    "actions": [
+      {
+        "path": "/Volumes/OpenBotPCBuild1022/output/OpenBot-darwin-arm64/OpenBot.app",
+        "exitCode": 0,
+        "stderr": ""
+      },
+      {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261022-project-collaboration/candidate/OpenBot.app",
+        "exitCode": 0,
+        "stderr": ""
+      }
+    ],
+    "after": {
+      "/Volumes/OpenBotPCBuild1022/output/OpenBot-darwin-arm64/OpenBot.app": 0,
+      "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261022-project-collaboration/candidate/OpenBot.app": 0,
+      "/Users/mac/Applications/OpenBot.app": 1
+    },
+    "canonicalUntouched": true,
+    "supersedes": "55 had an obsolete parser that did not strip lsregister hexadecimal record suffixes; no unregister action happened in 55."
+  },
+  "firstExternalVolumeLaunch": {
+    "report": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261022-project-collaboration/native-candidate-20261021175854-45582-50a6ae7f657445b4/project-collaboration-native.json",
+    "diagnostic": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261022-project-collaboration/native-candidate-20261021175854-45582-50a6ae7f657445b4/supplemental-startup-diagnosis.json",
+    "outcome": "macOS ASP refused mounted-volume launch before UI; unchanged internal copy subsequently accepted and passed"
+  }
+}
