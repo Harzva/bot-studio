@@ -804,6 +804,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
 <link rel="stylesheet" href="openbot-brand-motion.css">
 <link rel="stylesheet" href="openbot-dark-theme.css">
 <link rel="stylesheet" href="openbot-avatar-theme.css">
+<link rel="stylesheet" href="openbot-executor-picker.css">
 <script src="openbot-theme.js" defer></script>
 </head>
 <body>
@@ -908,7 +909,16 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
     <h3 id="new-bot-title" data-i18n-zh="新建机器人" data-i18n-en="New Bot">新建机器人</h3>
     <div class="m-sub" id="new-bot-sub" data-i18n-zh="起个名字，告诉它要做什么。其他设置可以稍后调整。" data-i18n-en="Give it a name and a purpose. You can adjust other settings later.">起个名字，告诉它要做什么。其他设置可以稍后调整。</div>
     <div class="cfg-row"><label class="f" for="m-name" data-i18n-zh="名称" data-i18n-en="Name">名称</label><input class="t" id="m-name" placeholder="例如：工作助手" maxlength="20" data-i18n-placeholder-zh="例如：工作助手" data-i18n-placeholder-en="e.g. Work assistant"></div>
-    <div class="cfg-row"><label class="f" for="m-executor" data-i18n-zh="执行器" data-i18n-en="Executor">执行器</label><select class="t" id="m-executor" aria-describedby="m-executor-note" disabled></select><div class="cfg-note" id="m-executor-note" role="status" aria-live="polite" data-i18n-zh="正在读取可用执行器…" data-i18n-en="Loading available executors…">正在读取可用执行器…</div><button class="btn hidden" id="m-executor-retry" type="button" data-i18n-zh="重试" data-i18n-en="Retry">重试</button></div>
+    <div class="cfg-row"><label class="f" id="m-executor-label" for="m-executor-trigger" data-i18n-zh="执行器" data-i18n-en="Executor">执行器</label><select class="executor-native-bridge hidden" id="m-executor" aria-hidden="true" tabindex="-1" disabled></select><div class="executor-picker" id="m-executor-picker">
+      <button class="executor-trigger" id="m-executor-trigger" type="button" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-controls="m-executor-options" aria-describedby="m-executor-note" aria-label="执行器" data-i18n-aria-label-zh="执行器" data-i18n-aria-label-en="Executor" disabled>
+        <span class="executor-current-logo" id="m-executor-current-logo" aria-hidden="true"></span><span class="executor-current-name" id="m-executor-current-name" data-i18n-zh="正在读取…" data-i18n-en="Loading…">正在读取…</span><span class="executor-chevron" aria-hidden="true"></span>
+      </button>
+      <div class="executor-popover hidden" id="m-executor-popover">
+        <input class="executor-search" id="m-executor-search" type="search" role="searchbox" autocomplete="off" spellcheck="false" aria-controls="m-executor-options" placeholder="搜索执行器" aria-label="搜索执行器" data-i18n-placeholder-zh="搜索执行器" data-i18n-placeholder-en="Search executors" data-i18n-aria-label-zh="搜索执行器" data-i18n-aria-label-en="Search executors">
+        <div class="executor-options" id="m-executor-options" role="listbox" aria-labelledby="m-executor-label"></div>
+        <div class="executor-empty hidden" id="m-executor-empty" role="status" data-i18n-zh="没有匹配的执行器" data-i18n-en="No matching executors">没有匹配的执行器</div>
+      </div>
+    </div><div class="cfg-note" id="m-executor-note" role="status" aria-live="polite" data-i18n-zh="正在读取可用执行器…" data-i18n-en="Loading available executors…">正在读取可用执行器…</div><button class="btn hidden" id="m-executor-retry" type="button" data-i18n-zh="重试" data-i18n-en="Retry">重试</button></div>
     <div class="cfg-row" id="m-model-row"><label class="f" for="m-model" data-i18n-zh="模型" data-i18n-en="Model">模型</label><select class="t" id="m-model"></select><input class="t model-custom hidden" id="m-model-custom" placeholder="例如：gpt-4.1-mini" maxlength="120" data-i18n-placeholder-zh="例如：gpt-4.1-mini" data-i18n-placeholder-en="e.g. gpt-4.1-mini"></div>
     <div class="cfg-row"><label class="f" for="m-persona"><span data-i18n-zh="职责与说话方式" data-i18n-en="Role and communication style">职责与说话方式</span> <span class="optional-label" data-i18n-zh="可稍后填写" data-i18n-en="Optional for now">可稍后填写</span></label><textarea class="t" id="m-persona" placeholder="它擅长什么，怎样帮助你，有什么边界" data-i18n-placeholder-zh="它擅长什么，怎样帮助你，有什么边界" data-i18n-placeholder-en="What it does well, how it helps, and its boundaries"></textarea></div>
     <details class="dialog-disclosure" id="m-appearance">
@@ -1249,6 +1259,7 @@ node integrations/channels/feishu.mjs run</code></pre>
 <script src="openbot-browser.js"></script>
 <script src="openbot-computer-capabilities.js"></script>
 <script src="openbot-desktop.js"></script>
+<script src="openbot-executor-picker.js"></script>
 
 <script>
 (function(){
@@ -6769,6 +6780,7 @@ function renderModalAvatars(){
 }
 
 var creationExecutors = [];
+var creationDefaultExecutorId = '';
 var creationModalEpoch = 0;
 var creationListEpoch = 0;
 var creationRequestId = null;
@@ -6786,7 +6798,7 @@ function isApiCreationExecutor(executor){
 }
 function isCustomCreationExecutor(executor){
   if (!executor || executor.id.indexOf('agent:') !== 0) return false;
-  return ['codex','claude','gemini','kimi','qwen','grok','agy','pi','opencode','goose','copilot','amp','aider','codebuddy','cline'].indexOf(executor.id.slice(6)) < 0;
+  return ['codex','claude','gemini','kimi','qwen','grok','agy','pi','opencode','cursor-agent','goose','copilot','amp','aider','codebuddy','cline'].indexOf(executor.id.slice(6)) < 0;
 }
 function creationExecutorById(id){
   for (var i=0;i<creationExecutors.length;i++) if (creationExecutors[i].id === id) return creationExecutors[i];
@@ -6796,12 +6808,11 @@ function creationExecutorMessage(executor){
   if (!creationCatalogReady) return tr("正在读取可用执行器…", "Loading available executors…");
   if (!executor) return tr("没有可用的执行器。", "No executor is available.");
   var parts = [];
-  var locale = window.OpenBotI18n && window.OpenBotI18n.locale;
-  if (executor.description && (locale !== 'en' || isCustomCreationExecutor(executor))) parts.push(String(executor.description));
-  if (executor.id.indexOf('agent:') === 0){
-    parts.push(tr("本机执行器使用自己的登录和模型设置。检测到已安装不代表已登录或所有功能都兼容；OpenBot 不会替你登录或安装。", "Native executors use their own sign-in and model settings. Detection does not confirm sign-in or full compatibility; OpenBot will not sign in or install them for you."));
-  } else if (isApiCreationExecutor(executor)){
+  if (executor.description && isCustomCreationExecutor(executor)) parts.push(String(executor.description));
+  if (isApiCreationExecutor(executor)){
     parts.push(tr("API 模型使用“设置 → 模型接入”中的配置。", "API models use the configuration in Settings → API connection."));
+  } else if (executor.id.indexOf('agent:') === 0){
+    if (executor.available === true) parts.push(tr("使用该智能体自己的账号与模型设置。已检测到程序，登录状态尚未验证。", "Uses this agent’s own account and model settings. Program detected; sign-in is unverified."));
   }
   if (executor.available !== true) parts.push(tr("未安装；安装后可重试。", "Not installed. Retry after installing it."));
   return parts.join(' ');
@@ -6826,12 +6837,15 @@ function updateCreationExecutorForm(){
   $('#m-persona').disabled = creationBusy;
   $('#m-executor-retry').disabled = creationBusy;
   Array.prototype.forEach.call(document.querySelectorAll('#m-colors .swatch, #m-avatars .avatar-option'), function(option){ option.disabled = creationBusy; });
+  if (window.OpenBotExecutorPicker) window.OpenBotExecutorPicker.sync();
 }
 function loadCreationExecutors(modalEpoch){
   var listEpoch = ++creationListEpoch;
+  if (window.OpenBotExecutorPicker) window.OpenBotExecutorPicker.close(false);
   creationError = '';
   $('#m-executor-retry').classList.add('hidden');
   $('#m-executor').disabled = true;
+  if (window.OpenBotExecutorPicker) window.OpenBotExecutorPicker.sync();
   $('#m-create').disabled = true;
   $('#m-executor-note').classList.remove('error');
   $('#m-executor-note').textContent = tr("正在读取可用执行器…", "Loading available executors…");
@@ -6860,12 +6874,15 @@ function loadCreationExecutors(modalEpoch){
     var firstAvailable = creationExecutors.filter(function(executor){ return executor.available; })[0];
     var initial = preferred || firstAvailable || creationExecutors[0];
     select.value = initial ? initial.id : '';
+    creationDefaultExecutorId = preferred ? preferred.id : '';
+    if (window.OpenBotExecutorPicker) window.OpenBotExecutorPicker.setExecutors(creationExecutors, creationDefaultExecutorId);
     $('#m-executor-retry').classList.toggle('hidden', !!firstAvailable);
     updateCreationExecutorForm();
   }).catch(function(error){
     if (modalEpoch !== creationModalEpoch || listEpoch !== creationListEpoch || $('#modal-mask').classList.contains('hidden')) return;
     creationCatalogReady = false;
     $('#m-executor').disabled = true;
+    if (window.OpenBotExecutorPicker) window.OpenBotExecutorPicker.sync();
     $('#m-create').disabled = true;
     $('#m-executor-note').textContent = tr("无法读取可用执行器，请重试。", "Couldn't load available executors. Please retry.") + (error && error.message ? ' ' + error.message : '');
     $('#m-executor-note').classList.add('error');
@@ -6877,6 +6894,7 @@ function openModal(){
   rememberFocus();
   creationModalEpoch += 1;
   creationExecutors = [];
+  creationDefaultExecutorId = '';
   creationCatalogReady = false;
   creationBusy = false;
   creationError = '';
@@ -6895,6 +6913,7 @@ function openModal(){
   $('#m-model-custom').disabled = true;
   $('#m-executor').innerHTML = '<option value="">' + esc(tr("正在读取…", "Loading…")) + '</option>';
   $('#m-executor').disabled = true;
+  if (window.OpenBotExecutorPicker) window.OpenBotExecutorPicker.reset();
   $('#m-executor-retry').classList.add('hidden');
   $('#m-create').disabled = true;
   $('#m-cancel').disabled = false;
@@ -6916,6 +6935,7 @@ function closeModal(force){
   creationLastPayloadKey = null;
   creationCatalogReady = false;
   creationBusy = false;
+  if (window.OpenBotExecutorPicker) window.OpenBotExecutorPicker.close(false);
   $('#modal-mask').classList.add('hidden');
   restoreFocus($('#btn-new-bot'));
 }
@@ -7670,6 +7690,16 @@ function init(){
   $('#m-executor').addEventListener('change', function(){
     creationError = '';
     updateCreationExecutorForm();
+  });
+  if (window.OpenBotExecutorPicker) window.OpenBotExecutorPicker.init({
+    getSelectedId:function(){ return $('#m-executor').value; },
+    onSelect:function(id){
+      var select = $('#m-executor');
+      var executor = creationExecutorById(id);
+      if (select.disabled || !executor || executor.available !== true) return;
+      select.value = id;
+      select.dispatchEvent(new Event('change', {bubbles:true}));
+    }
   });
   $('#m-executor-retry').addEventListener('click', function(){
     if (!creationBusy) loadCreationExecutors(creationModalEpoch);

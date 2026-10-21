@@ -13,7 +13,7 @@ const { fingerprint } = require('../src/build-fingerprint');
 
 assert(!process.env.OPENBOT_E2E_APP, 'This acceptance runs the current source only, never an installed App');
 const root = path.resolve(__dirname, '..');
-const output = path.resolve(process.env.OPENBOT_E2E_OUT || path.join(root, '../native-mainline-evidence/20261021-executor-creation/ui'));
+const output = path.resolve(process.env.OPENBOT_E2E_OUT || path.join(root, '../native-mainline-evidence/20261021-executor-logos/ui'));
 const owned = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-creation-ui-owned-'));
 const userData = path.join(owned, 'data'), userHome = path.join(owned, 'home'), binDir = path.join(owned, 'bin');
 const marker = path.join(owned, 'protocol.jsonl'), auth = path.join(owned, 'auth.json');
@@ -103,6 +103,7 @@ async function launch(label) {
   app.process().stdout?.on('data', bytes => logs.push({ label, stream: 'stdout', text: bytes.toString() }));
   app.process().stderr?.on('data', bytes => logs.push({ label, stream: 'stderr', text: bytes.toString() }));
   page = await app.firstWindow(); page.setDefaultTimeout(9000);
+  await page.emulateMedia({ colorScheme: null });
   page.on('pageerror', error => errors.push({ label, message: error.message }));
   page.on('request', request => { if (/^https?:/.test(request.url())) network.push({ label, url: request.url() }); });
   await page.locator('#chat-input').waitFor();
@@ -165,8 +166,14 @@ async function close() {
 
 async function creation() {
   await page.locator('#btn-new-bot').focus(); await page.keyboard.press('Enter');
-  await page.locator('#m-executor').waitFor({ state: 'visible' });
+  await page.locator('#m-executor-trigger').waitFor({ state: 'visible' });
   await until(async () => !await page.locator('#m-executor').isDisabled(), 'executor inventory');
+}
+async function selectExecutor(id) {
+  await page.locator('#m-executor-trigger').click();
+  const option = page.locator('#m-executor-popover [data-executor-id="' + id + '"]');
+  await option.scrollIntoViewIfNeeded(); await option.click();
+  await until(async () => (await page.locator('#m-executor').inputValue()) === id, 'visible executor choice ' + id);
 }
 async function discoveryFault(kind) {
   await app.evaluate(({ app }, kind) => {
@@ -180,7 +187,7 @@ async function discoveryFault(kind) {
   }, kind);
 }
 async function create(executorId, name) {
-  await creation(); await page.locator('#m-executor').selectOption(executorId);
+  await creation(); await selectExecutor(executorId);
   await page.locator('#m-name').fill(name); await page.locator('#m-persona').fill('OWNED_CREATION_PERSONA');
   await page.locator('#m-create').click();
   await until(async () => !await page.locator('#modal-mask').isVisible(), 'new Bot committed');
@@ -200,7 +207,34 @@ async function create(executorId, name) {
   assert(options.find(row => row.id === 'agent:codex').disabled);
   assert.equal(events().filter(row => row.event === 'start').length, 0);
   await capture('01-new-bot-default-dsh-zh');
-  await page.locator('#m-executor').selectOption('agent:kimi');
+  await page.locator('#m-executor-trigger').click();
+  await until(() => page.locator('#m-executor-options img').evaluateAll(images => images.length === 19 && images.every(img => img.complete && img.naturalWidth > 0)), 'all executor brand marks load locally');
+  await capture('10-executor-logo-list-zh');
+  await page.locator('#modal-mask > .modal').screenshot({ path: path.join(output, '16-executor-picker-detail-zh.png') });
+  screenshots.push('16-executor-picker-detail-zh.png');
+  await page.locator('#m-executor-options [data-executor-id="agent:cline"]').scrollIntoViewIfNeeded();
+  await capture('10b-executor-logo-list-tail-zh');
+  await page.locator('#m-executor-search').press('End');
+  assert.equal(await page.locator('#m-executor').inputValue(), 'dsh');
+  await page.locator('#m-executor-search').press('Home');
+  await page.locator('#m-executor-search').press('ArrowDown');
+  assert(await page.locator('#m-executor-search').getAttribute('aria-activedescendant'));
+  await page.locator('#m-executor-search').fill('KIMI');
+  assert.equal(await page.locator('#m-executor-options [data-executor-id]').count(), 1);
+  await capture('11-executor-search-kimi');
+  await page.locator('#m-executor-search').press('Enter');
+  assert.equal(await page.locator('#m-executor').inputValue(), 'agent:kimi');
+  await page.locator('#m-executor-trigger').click(); await page.locator('#m-executor-search').fill('Codex');
+  assert.equal(await page.locator('#m-executor-options [data-executor-id="agent:codex"]').getAttribute('aria-disabled'), 'true');
+  await page.locator('#m-executor-search').press('Enter');
+  assert.equal(await page.locator('#m-executor').inputValue(), 'agent:kimi');
+  await page.locator('#m-executor-search').fill('NO_MATCH_OWNED_278');
+  await page.locator('#m-executor-empty').waitFor({ state: 'visible' }); await capture('12-executor-search-empty');
+  await page.locator('#m-executor-search').press('Escape');
+  assert(await page.locator('#modal-mask').isVisible()); assert.equal(await page.locator('#m-executor-trigger').getAttribute('aria-expanded'), 'false');
+  assert.equal(await page.locator('#m-executor-trigger').evaluate(node => node === document.activeElement), true);
+  pass('All 19 branded choices load offline; visible search, keyboard selection, disabled choices, empty result and Escape focus return work');
+  await selectExecutor('agent:kimi');
   assert.equal(await page.locator('#m-model').isVisible(), false);
   assert.match(await page.locator('#m-executor-note').innerText(), /登录|login/i);
   await capture('02-new-bot-kimi-native-zh');
@@ -220,7 +254,7 @@ async function create(executorId, name) {
   await page.locator('#btn-new-bot').focus(); await page.keyboard.press('Enter');
   await until(() => app.evaluate(() => typeof global.__releaseCreationDiscovery === 'function'), 'delayed discovery begins');
   await page.locator('#m-cancel').click(); await creation();
-  await page.locator('#m-executor').selectOption('pi');
+  await selectExecutor('pi');
   await app.evaluate(() => global.__releaseCreationDiscovery()); await page.waitForTimeout(180);
   assert.equal(await page.locator('#m-executor').inputValue(), 'pi'); await page.locator('#m-cancel').click();
   pass('Catalog failure disables creation and supports retry; a late response from a closed modal cannot reset the reopened choice');
@@ -245,7 +279,7 @@ async function create(executorId, name) {
   await capture('03-distinct-created-bots-zh');
   pass('Kimi, Cline, Copilot and CodeBuddy initialize ACP; two Kimi Bots receive independent identities without replacing the primary');
 
-  await creation(); await page.locator('#m-executor').selectOption('agent:cline');
+  await creation(); await selectExecutor('agent:cline');
   await page.locator('#m-name').fill('保留我的草稿');
   fs.renameSync(path.join(binDir, 'cline'), path.join(binDir, 'cline-disabled'));
   const beforeFailure = (await current()).bots.length;
@@ -287,10 +321,29 @@ async function create(executorId, name) {
   await creation(); assert.equal(await page.locator('#m-executor').inputValue(), 'dsh');
   assert.doesNotMatch(await page.locator('#m-executor-note').innerText(), /[\u3400-\u9fff]/);
   await capture('06-new-bot-default-dsh-en');
-  await page.locator('#m-executor').selectOption('agent:copilot');
+  await selectExecutor('agent:copilot');
   assert.doesNotMatch(await page.locator('#m-executor-note').innerText(), /[\u3400-\u9fff]/);
   await capture('07-new-bot-copilot-en');
   await (await app.browserWindow(page)).evaluate(win => win.setSize(980, 940)); await capture('08-new-bot-native-en-980');
+  await (await app.browserWindow(page)).evaluate(win => win.setSize(980, 720));
+  await page.locator('#m-executor-trigger').click(); await capture('13-executor-logo-list-en-980');
+  await page.locator('#m-executor-search').press('Escape'); await page.locator('#m-cancel').click();
+  await appAction(page, '#btn-settings'); await page.locator('#set-theme').selectOption('dark'); await page.locator('#set-close').click();
+  await page.waitForFunction(() => matchMedia('(prefers-color-scheme: dark)').matches);
+  await creation(); await page.locator('#m-executor-trigger').click(); await capture('14-executor-logo-list-dark-980');
+  await page.locator('#m-executor-search').press('Escape'); await page.locator('#m-cancel').click();
+  // Owned registry metadata fixture: unknown native IDs cannot borrow API marks.
+  await app.evaluate(({ app }) => {
+    const require = process.getBuiltinModule('node:module').createRequire(app.getAppPath() + '/main.js');
+    require('./src/agents').registerAdapter({ schema: 'openbot.agent-adapter', version: 1, id: 'dsh', name: 'Owned custom adapter', command: 'owned-missing-custom',
+      transports: { acp: { args: ['acp'], protocolVersion: 1 } }, capabilities: { models: 'native-default', sessions: 'oneshot', mcp: 'none' } });
+  });
+  await creation(); await page.locator('#m-executor-trigger').click(); await page.locator('#m-executor-search').fill('Owned custom');
+  const unknown = page.locator('#m-executor-options [data-executor-id="agent:dsh"] img');
+  assert.match(await unknown.getAttribute('src'), /generic\.svg$/);
+  await until(() => unknown.evaluate(img => img.complete && img.naturalWidth > 0), 'neutral custom adapter icon');
+  await capture('15-custom-adapter-neutral-logo');
+  pass('English, dark and narrow layouts display local logos; unknown custom IDs use a neutral mark rather than an API brand');
   assert.equal(prompts().length, before);
   assert.deepEqual(await app.evaluate(() => global.__adapterNetwork), []); assert.deepEqual(network, []); assert.deepEqual(errors, []);
   assert(!events().some(row => row.event === 'wrong-transport'));
@@ -304,7 +357,7 @@ async function create(executorId, name) {
   write(path.join(output, 'bot-creation-verification.json'), { schema: 'openbot.bot-creation-ui/1', ok: !failure, passed: checks.length,
     checks, screenshots, sourceBefore, sourceAfter: fingerprint(), identities, rendererErrors: errors, network, teardown, logs, protocol,
     temporaryProfilesRemoved: !fs.existsSync(owned), retainedFailureFixtures: failure ? owned : null, failure,
-    limits: 'Owned ACP executable and discovery-failure/timing fixtures: proves real renderer, creation IPC, storage and native routing, not actual vendor login or model compatibility. No installed App, production services or real user home used.' });
+    limits: 'Owned ACP executables, discovery-failure/timing and unknown-adapter metadata fixtures: proves real renderer, creation IPC, storage and native routing, not actual vendor login or model compatibility. No installed App, production services or real user home used.' });
   console.log(checks.length + ' checks; evidence ' + output); process.exitCode = failure ? 1 : 0;
 });
 

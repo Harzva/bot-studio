@@ -1,7 +1,7 @@
 {
   "name": "openbot",
   "productName": "OpenBot",
-  "version": "0.10.21",
+  "version": "0.10.22",
   "description": "OpenBot - local AI bots, private workspaces and task execution",
   "main": "main.js",
   "license": "MIT",
@@ -114,7 +114,8 @@
     "test:agent-adapters": "node --test test/agent-adapter-manifest.test.js test/agent-acp-state.test.js test/agent-adapter-store.test.js test/agent-adapter-runtime.test.js test/agent-workspace-acp.test.js",
     "test:agent-adapters-ui": "node test/agent-adapters.e2e.js",
     "test:bot-creation": "node --test test/bot-creation-service.test.js",
-    "test:bot-creation-ui": "node test/bot-creation.e2e.js"
+    "test:bot-creation-ui": "node test/bot-creation.e2e.js",
+    "test:executor-logos": "node --test test/executor-logos.test.js"
   },
   "devDependencies": {
     "@electron/packager": "^20.3.0",
