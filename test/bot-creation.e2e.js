@@ -35,7 +35,24 @@ function validateUnifiedCandidate(candidate, evidenceOutput) {
   const source = fingerprint(root);
   assert.equal(build.sourceSha256, source.sourceSha256); assert.equal(build.version, require('../package.json').version);
   assert.equal(pkg.version, build.version);
+  // Match release-check: packager removes only these development metadata keys
+  // and the root lockfile; bind their original input bytes through build.files.
+  assert.deepEqual(build.files, source.files, 'candidate original source inputs');
+  const normalizePackage = value => {
+    const normalized = { ...value };
+    for (const key of ['private', 'scripts', 'devDependencies']) delete normalized[key];
+    return normalized;
+  };
+  assert.deepEqual(pkg, normalizePackage(require('../package.json')), 'candidate normalized package identity');
+  const frozenFile = path.join(unifiedEvidenceRoot, 'package/frozen09/frozen-release-input.json');
+  regular(frozenFile, false);
+  const frozen = JSON.parse(fs.readFileSync(frozenFile, 'utf8'));
+  assert.equal(frozen.sourceRoot, root); assert.equal(frozen.candidateApp, candidate);
+  assert.equal(frozen.sourceSha256, source.sourceSha256);
+  assert.match(frozen.asarSha256, /^[a-f0-9]{64}$/);
+  assert.equal(crypto.createHash('sha256').update(fs.readFileSync(archive)).digest('hex'), frozen.asarSha256, 'B-verified frozen ASAR');
   for (const [file, expected] of Object.entries(source.files)) {
+    if (file === 'package.json' || file === 'package-lock.json') continue;
     assert.equal(crypto.createHash('sha256').update(asar.extractFile(archive, file)).digest('hex'), expected, 'candidate ASAR bytes: ' + file);
   }
   return true;
