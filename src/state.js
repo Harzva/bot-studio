@@ -5,7 +5,7 @@ const { normalizeTags } = require('./bot-scope');
 // cannot undo an approved change. Container grants belong to main-process
 // tools; the existing tools switch can still be changed explicitly by the UI.
 function mergePermissions(incoming, current) {
-  if (!current) return { containerEnabled: false, desktopEnabled: false, permissionRevision: 0,
+  if (!current) return { supervisionEnabled: false, containerEnabled: false, desktopEnabled: false, permissionRevision: 0,
     toolsEnabled: incoming.toolsEnabled === true };
   const revision = Number.isSafeInteger(current.permissionRevision) && current.permissionRevision >= 0
     ? current.permissionRevision : 0;
@@ -13,7 +13,7 @@ function mergePermissions(incoming, current) {
   const previousTools = current.toolsEnabled === true;
   const changed = typeof incoming.toolsEnabled === 'boolean' && incoming.toolsEnabled !== previousTools;
   const canEdit = snapshotRevision === revision && revision < Number.MAX_SAFE_INTEGER;
-  return { containerEnabled: current.containerEnabled === true, desktopEnabled: current.desktopEnabled === true,
+  return { supervisionEnabled: current.supervisionEnabled === true, containerEnabled: current.containerEnabled === true, desktopEnabled: current.desktopEnabled === true,
     toolsEnabled: canEdit && changed ? incoming.toolsEnabled : previousTools,
     permissionRevision: canEdit && changed ? revision + 1 : revision };
 }

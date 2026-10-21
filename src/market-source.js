@@ -39,7 +39,7 @@ async function loadEngine(engineRoot) {
 }
 
 class MarketSourceService {
-  constructor({ dir, engineRoot, getBots = () => [], appVersion = '0.0.0', importBundle, fetchImpl, now = () => new Date().toISOString() }) {
+  constructor({ dir, engineRoot, getBots = () => [], appVersion = '0.0.0', importBundle, getSupervisionPermission = () => null, fetchImpl, now = () => new Date().toISOString() }) {
     if (!path.isAbsolute(dir) || path.resolve(dir) === path.parse(dir).root) throw fail('市场源需要独立数据目录');
     this.dir = path.resolve(dir);
     this.file = path.join(this.dir, 'market', 'sources.json');
@@ -47,6 +47,7 @@ class MarketSourceService {
     this.transactionFile = path.join(this.dir, 'market', 'install-transactions.json');
     this.engineRoot = path.resolve(engineRoot);
     this.getBots = getBots;
+    this.getSupervisionPermission=getSupervisionPermission;
     this.appVersion = String(appVersion);
     this.importBundle = importBundle; // 宿主受控导入：fleet 包 → 实际落库，返回 {ok, report}
     this.fetchImpl = fetchImpl || null; // 缺省用引擎内置 fetch（仅 https、限时限速）
@@ -217,7 +218,7 @@ class MarketSourceService {
     const bots = this.getBots();
     return this.receipts().installs.map(receipt => {
       const bot = bots.find(b => b.id === receipt.botId) || null;
-      return { ...copy(receipt), botAlive: !!bot, bot: bot ? { id: bot.id, name: bot.name, model: bot.model || '', toolsEnabled: bot.toolsEnabled === true, agent: bot.agent || null } : null };
+      return { ...copy(receipt), supervisionPermission: this.getSupervisionPermission(receipt.botId), botAlive: !!bot, bot: bot ? { id: bot.id, name: bot.name, model: bot.model || '', toolsEnabled: bot.toolsEnabled === true, agent: bot.agent || null } : null };
     });
   }
 

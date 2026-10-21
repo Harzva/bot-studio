@@ -553,9 +553,11 @@ TOOLS.push({
   run: async (args, deps, context) => call(deps, 'waitTask', [args.taskId, args.timeoutMs || 30000], context)
 });
 
+TOOLS.push({name:'supervision_workers',title:'查看监督执行者',risk:RISK.safe,desc:'只列出本机可监督执行者的ID、名称与可用状态；不读取私人聊天、记忆或文件。',params:{type:'object',properties:{},additionalProperties:false},run:async(args,deps)=>call(deps,'supervisionWorkers',[])});
+
 TOOLS.push({
   name: 'supervision_start', title: '启动有限任务托管', risk: RISK.confirm,
-  desc: '经用户审批，托管一个明确目标：自动派给指定本机Bot、回报监督者判断并在轮数内续派，重启核对回执。仅本机主API Bot可用。必须声明完成标准和执行者工作目录内的检查。checks支持file-contains（缺省，file+contains）、node-check（语法）、node-test（实际Node测试）；Node项仅file及100至120000毫秒timeoutMs，不接受命令/参数/环境。审批展示宿主固定Node、实际目录及完整命令，授权每轮结束和完成前重复检查。Node测试可执行用户权限JavaScript，并非OS沙箱；单文件8MiB、项目5000文件/64MiB（仅排除.git，node_modules计入），不允许链接；未知中断交人核查，停止后不恢复。',
+  desc: '经用户审批，托管一个明确目标：自动派给指定本机Bot、回报监督者判断并在轮数内续派，重启核对回执。仅宿主个人会话中已明确授权且开启工具的本机API Bot可用。必须声明完成标准和执行者工作目录内的检查。checks支持file-contains（缺省，file+contains）、node-check（语法）、node-test（实际Node测试）；Node项仅file及100至120000毫秒timeoutMs，不接受命令/参数/环境。审批展示宿主固定Node、实际目录及完整命令，授权每轮结束和完成前重复检查。Node测试可执行用户权限JavaScript，并非OS沙箱；单文件8MiB、项目5000文件/64MiB（仅排除.git，node_modules计入），不允许链接；未知中断交人核查，停止后不恢复。',
   params: { type: 'object', additionalProperties: false, required: ['workerBotId', 'objective', 'criteria', 'instruction', 'checks'], properties: {
     workerBotId: { type: 'string' }, objective: { type: 'string', maxLength: 1500 },
     criteria: { type: 'array', minItems: 1, maxItems: 10, items: { type: 'string', maxLength: 300 } },

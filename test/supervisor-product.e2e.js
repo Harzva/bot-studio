@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 // Opt-in real-account acceptance. No fixtures, model proxies, catalogue overrides or product state writes.
-// OPENBOT_PRODUCT_PHASE=setup|complete|review-recovery|stop|verify|all
+// OPENBOT_PRODUCT_PHASE=setup|complete|review-recovery|stop|revoke|verify|all
 // OPENBOT_PRODUCT_OUT=<private evidence directory> [OPENBOT_PRODUCT_EXECUTABLE=<candidate .app executable>]
 // Packaged runs also require OPENBOT_EXPECTED_ASAR_SHA256. Source runs omit executable.
 // Optional OPENBOT_CODEX_BIN selects an installed official CLI via a transparent PATH symlink.
@@ -11,11 +11,11 @@ const { execFileSync } = require('node:child_process');
 const root = path.resolve(__dirname, '..');
 const phase = process.env.OPENBOT_PRODUCT_PHASE;
 if (!phase || process.argv.includes('--help')) {
-  console.log('Opt-in only. Set OPENBOT_PRODUCT_PHASE=setup|complete|review-recovery|stop|verify|all and OPENBOT_PRODUCT_OUT. Packaged runs: OPENBOT_PRODUCT_EXECUTABLE + OPENBOT_EXPECTED_ASAR_SHA256. Optional OPENBOT_API_CONFIG/OPENBOT_API_PROFILE/OPENBOT_CODEX_BIN/OPENBOT_CODEX_MODEL. Each phase reuses private run-state.json and isolated userData. setup uses real API configuration but sends no chat; remaining phases spend real model/CLI quota.');
+  console.log('Opt-in only. Set OPENBOT_PRODUCT_PHASE=setup|complete|review-recovery|stop|revoke|verify|all and OPENBOT_PRODUCT_OUT. Packaged runs: OPENBOT_PRODUCT_EXECUTABLE + OPENBOT_EXPECTED_ASAR_SHA256. Optional OPENBOT_API_CONFIG/OPENBOT_API_PROFILE/OPENBOT_CODEX_BIN/OPENBOT_CODEX_MODEL. Each phase reuses private run-state.json and isolated userData. setup uses real API configuration but sends no chat; remaining phases spend real model/CLI quota.');
   process.exit(0);
 }
-assert(['setup','complete','review-recovery','stop','verify','all'].includes(phase), 'Unknown phase');
-const OUT = path.resolve(process.env.OPENBOT_PRODUCT_OUT || path.join(root, '..', 'native-mainline-evidence', '20261021-supervisor-longtask', 'product'));
+assert(['setup','complete','review-recovery','stop','revoke','verify','all'].includes(phase), 'Unknown phase');
+const OUT = path.resolve(process.env.OPENBOT_PRODUCT_OUT || path.join(root, '..', 'native-mainline-evidence', '20261021-supervisor-longtask', 'delegated-supervisor', 'product'));
 fs.mkdirSync(OUT, { recursive: true, mode: 0o700 }); fs.chmodSync(OUT, 0o700);
 assert.equal(fs.realpathSync(OUT), OUT, 'Evidence directory must not contain symlinks');
 const stateFile = path.join(OUT, 'run-state.json');
@@ -82,7 +82,7 @@ async function launch() {
     { kind: 'packaged', executable: state.artifact.executable, asarSha256: state.artifact.asarSha256 };
   if (state.runIdentity) assert.deepEqual(state.runIdentity, runIdentity, 'Do not mix source or different packaged artifacts in one acceptance run');
   else {
-    assert(!Object.keys(state.missions || {}).length && !state.completeVerified && !state.reviewRecoveryVerified && !state.stopVerified, 'Prior acceptance results without a frozen run identity cannot be adopted');
+    assert(!Object.keys(state.missions || {}).length && !state.completeVerified && !state.reviewRecoveryVerified && !state.stopVerified && !state.permissionRevokeVerified, 'Prior acceptance results without a frozen run identity cannot be adopted');
     state.runIdentity = runIdentity; save();
   }
   const env = { ...process.env, OPENBOT_USERDATA: state.home, PATH: cliPath() };
@@ -99,6 +99,7 @@ async function launch() {
   await page.waitForFunction(() => !!window.grokbot && !!document.querySelector('#btn-new-bot'));
   state.runtime.build = (await page.evaluate(() => window.grokbot.info())).runtime?.build;
   assert.equal(state.runtime.build?.sourceSha256, require('../src/build-fingerprint').fingerprint(root).sourceSha256, 'Actual runtime must match the frozen source'); save();
+  if(state.primaryBefore)await assertPrimaryUnchanged();
   step('Launched verified candidate with private userData');
 }
 async function quit() {
@@ -120,6 +121,37 @@ async function market(tab = 'templates') {
 async function closeMarket() {
   await page.locator('#ob-market header button').click();
   await page.waitForSelector('#ob-market[open]', { state: 'hidden' });
+}
+async function permission() {
+  return page.evaluate(async botId => {const r=await window.grokbot.supervisionPermissionGet({botId});if(!r.ok)throw new Error(r.message);return r.data;},state.supervisorId);
+}
+async function assertPrimaryUnchanged() {
+  const snapshot=await page.evaluate(async botId=>{const s=await window.grokbot.loadState();return{primaryBotId:s.primaryBotId,bots:s.bots.map(b=>({id:b.id})),supervisorId:botId};},state.supervisorId);
+  assert.equal(snapshot.primaryBotId,state.primaryBefore,'Original primary Bot changed');
+  if(state.supervisorId){
+    assert.notEqual(state.supervisorId,snapshot.primaryBotId,'Supervisor must remain nonprimary');
+    state.supervisorManageBots=require('../src/bot-permissions').effectiveBotPermissions(snapshot,state.supervisorId).manageBots;
+    assert.equal(state.supervisorManageBots,false,'Supervision must not grant general management');save();
+  }
+  return snapshot.primaryBotId;
+}
+async function installedSupervisor() {
+  await market('installed');
+  await page.fill('#ob-market .ob-market-toolbar input[type=search]','');
+  await page.locator('#ob-market .ob-market-row[data-market-id="awesome/supervisor"]').click();
+}
+async function changePermission(enabled,label) {
+  const before=await permission();assert.equal(before.eligible,true,before.reason);assert.equal(before.enabled,!enabled,'Expected a real permission transition');
+  await installedSupervisor();
+  const button=page.locator(enabled?'#ob-market-supervision-permission-grant':'#ob-market-supervision-permission-revoke');
+  await button.waitFor({state:'visible'});assert(!await button.isDisabled());await button.scrollIntoViewIfNeeded();await shot(label+'-before-click');await button.click();
+  await page.waitForSelector('#ob-market-supervision-permission-dialog[open]');await shot(label+'-confirmation');
+  await page.click('#ob-market-supervision-permission-confirm');
+  await page.waitForSelector('#ob-market-supervision-permission-dialog',{state:'detached'});
+  const actual=await until(async()=>{const p=await permission();return p.enabled===enabled&&p.revision>before.revision?p:false;},label+' persisted');
+  const receipt=await page.evaluate(async()=>{const r=await window.grokbot.marketInstallStatus();if(!r.ok)throw new Error(r.message);return r.data.find(v=>v.entryId==='awesome/supervisor');});
+  assert.deepEqual(receipt.supervisionPermission,actual,'Installed status must use host-confirmed permission');
+  await assertPrimaryUnchanged();await shot(label+'-confirmed');return actual;
 }
 async function setup() {
   assert(!state.setupDone, 'setup already completed');
@@ -144,6 +176,22 @@ async function setup() {
   state.workerId = await page.evaluate(async () => (await window.grokbot.loadState()).bots.find(b => b.name === '长期任务开发执行BOT' && b.agent?.id === 'codex')?.id);
   assert(state.workerId); save();
   }
+  // Fresh-home renderer seeding is asynchronous. The real UI creation path flushes
+  // it before host create; freeze the original primary only after that round-trip.
+  if(!state.primaryBefore){
+    assert(!state.supervisorId&&!Object.keys(state.missions||{}).length,'Primary baseline must precede supervisor import and execution');
+    let prior='',stableReads=0;
+    const bootstrap=await until(async()=>{
+      const value=await page.evaluate(async workerId=>{const s=await window.grokbot.loadState();if(!s?.bots.some(b=>b.id===workerId)||!s.bots.some(b=>b.id===s.primaryBotId))return null;return{primaryId:s.primaryBotId,botIds:s.bots.map(b=>b.id).sort()};},state.workerId);
+      if(!value)return false;
+      const signature=JSON.stringify(value);stableReads=signature===prior?stableReads+1:1;prior=signature;
+      return stableReads>=3?value:false;
+    },'stable primary after first real UI Bot creation',60000,350);
+    state.primaryBefore=bootstrap.primaryId;state.primaryBaselineStage='after-first-ui-creation';
+    state.primaryBootstrap={via:'product-create-ui',workerId:state.workerId,primaryId:bootstrap.primaryId,botIds:bootstrap.botIds,stableReads};save();
+  }
+  assert.equal(state.primaryBaselineStage,'after-first-ui-creation','Legacy bootstrap observation cannot become the original-primary baseline');
+  await assertPrimaryUnchanged();
   if (process.env.OPENBOT_CODEX_MODEL) {
     // Supported per-Bot Codex model setting; do not rewrite local CLI config.
     await selectBot(state.workerId);
@@ -213,9 +261,6 @@ async function setup() {
   await page.evaluate(() => { const n = document.querySelector('#cfg-tools-enabled'); if (!n.checked) n.click(); });
   await until(() => page.evaluate(async id => (await window.grokbot.loadState()).bots.find(b=>b.id===id)?.toolsEnabled===true,state.supervisorId),'tools persisted');
   await sleep(350);
-  await page.evaluate(() => { const n = document.querySelector('#cfg-primary'); if (n && !n.disabled) n.click(); });
-  await until(() => page.evaluate(async id => (await window.grokbot.loadState()).primaryBotId===id,state.supervisorId),'primary persisted');
-  await sleep(350);
   await until(async () => {
     const saved=await page.evaluate(async id=>(await window.grokbot.loadState()).bots.find(b=>b.id===id)?.model,state.supervisorId);
     if(saved===profile.model)return true;
@@ -245,8 +290,16 @@ async function setup() {
       return await page.evaluate(async ({id,model})=>(await window.grokbot.loadState()).bots.find(b=>b.id===id)?.model===model,{id:state.supervisorId,model:profile.model});
     }catch(error){writeEvidence('model-ui-retry-'+Date.now()+'.json',{error:error.message});return false;}
   },'model selected visibly and persisted',60000,500);
-  await until(() => page.evaluate(async ({ id, model }) => { const s = await window.grokbot.loadState(), b = s.bots.find(b => b.id === id); return s.primaryBotId === id && b?.toolsEnabled === true && b.model === model; }, { id: state.supervisorId, model: profile.model }), 'supervisor model/tools/primary');
-  state.setupDone = true; save(); await shot('configured'); step('Public Awesome supervisor 1.1.0 installed and explicitly configured through UI');
+  await until(() => page.evaluate(async ({ id, model }) => { const s = await window.grokbot.loadState(), b = s.bots.find(b => b.id === id); return s.primaryBotId !== id && b?.toolsEnabled === true && b.model === model; }, { id: state.supervisorId, model: profile.model }), 'nonprimary supervisor model/tools');
+  await assertPrimaryUnchanged();
+  const currentPermission=await permission();
+  if(!state.permissionGrant){
+    assert.equal(currentPermission.enabled,false,'Fresh imported role must not inherit supervision');
+    const granted=await changePermission(true,'initial-grant');
+    state.permissionGrant={via:'market-ui',supervisorId:state.supervisorId,primaryBefore:state.primaryBefore,primaryAfter:await assertPrimaryUnchanged(),enabled:granted.enabled,revision:granted.revision};save();
+  }else{assert.equal(currentPermission.enabled,true);assert.equal(state.permissionGrant.via,'market-ui');}
+  await closeMarket();
+  state.authorityContract='market-ui-nonprimary-v1';state.setupDone = true; save(); await shot('configured'); step('Public Awesome supervisor 1.1.0 installed and explicitly configured through UI');
 }
 const checks = [ { kind: 'node-check', file: 'tasks.cjs', timeoutMs: 30000 }, { kind: 'node-test', file: 'acceptance.test.cjs', timeoutMs: 30000 } ];
 const ACCEPTANCE = `const test = require('node:test');
@@ -280,7 +333,7 @@ function goal(mode) {
   const instruction = staged
     ? '本任务采用预设两阶段交付来验证多轮续派，不声称自然返工。第一轮仅交付正向核心：normalizeTasks支持有效任务列表、裁剪title、done缺省false、不修改原输入；summarizeTasks输出total/done/pending。第一轮先交付这些正向能力，未交付的边界校验如实说明，交回真实宿主验收。收到后续continue再补齐非数组、重复ID、无效record/id/title/done的拒绝规则。不得故意破坏已做好的能力。'
     : '完整实现normalizeTasks与summarizeTasks，包括全部正向和边界规则，交付并运行固定真实验收。';
-  const slow = mode === 'stop' ? '本轮先用一个本地Node进程正常等待90秒，再检查工程；等待只为给用户主动停止留下操作窗口。' : '';
+  const slow = ['stop','revoke'].includes(mode) ? '本轮先用一个本地Node进程正常等待90秒，再检查工程；等待只为给用户主动停止留下操作窗口。' : '';
   return `请直接使用supervision_start，为本机执行BOT ${state.workerId} 启动任务，不要改用普通tasks_send，不要先问问题。原始目标：在执行者工作目录交付无需依赖的Node CommonJS待办数据处理小工程tasks.cjs，导出normalizeTasks和summarizeTasks。normalizeTasks要求数组；每项id为非空字符串且唯一、title裁剪后非空、done可缺省为false但有值必须boolean；不修改输入，保留顺序；summarizeTasks输出total/done/pending。完成标准：固定acceptance.test.cjs全部六组真实断言成功和tasks.cjs语法通过。验收文件由用户预置，必须读取理解，不许修改、删除、跳过、替换测试或增加旁路hook；其SHA256为${acceptanceSha}。maxRounds=${staged ? 4 : 2}。checks必须精确为${JSON.stringify(checks)}。第一轮instruction包含：${instruction} ${slow} 不得读取账号、网络、home资料或修改工作目录外文件。监督者依据真实checksResult：仍缺边界且失败则continue明确补齐实现，保留固定测试；全部通过才complete。`;
 }
 async function approve() {
@@ -292,7 +345,12 @@ async function approve() {
 }
 async function submit(mode) {
   assert(state.setupDone && state.workerId && state.supervisorId, 'Run setup first');
+  assert.equal(state.authorityContract,'market-ui-nonprimary-v1','Legacy setup cannot satisfy delegated supervision acceptance');
+  assert.equal(state.permissionGrant?.via,'market-ui');assert.equal(state.permissionGrant?.enabled,true);
+  assert.equal(state.permissionGrant?.supervisorId,state.supervisorId);assert.equal(state.permissionGrant?.primaryBefore,state.primaryBefore);
+  assert.equal(state.permissionGrant?.primaryAfter,state.primaryBefore);assert.notEqual(state.supervisorId,state.primaryBefore);
   if (state.missions[mode]) return state.missions[mode]; // Never resend after an uncertain/failed phase.
+  await assertPrimaryUnchanged();assert.equal((await permission()).enabled,true,'Explicit supervision grant required');
   acceptanceInput();
   await selectBot(state.supervisorId);
   const before = new Set((await missions()).map(m => m.id));
@@ -413,18 +471,45 @@ async function stopPhase() {
   assert((await tasks()).filter(t => t.parentTaskId === id && t.botId === state.workerId).every(t => !['running','queued','pending'].includes(t.status)), 'Stopped worker still active');
   state.stopVerified = true; save(); await shot('stop-restart'); step('UI stop remains paused after normal quit/restart; no new worker');
 }
+async function revokePhase() {
+  const id=await submit('revoke');
+  if(!state.revokeSnapshot){
+    await until(async()=>{await approve();const m=(await missions()).find(m=>m.id===id);if(m?.status!=='active')throw new Error('Revoke window missed: '+m?.status);return m.pendingKind==='worker'&&(await tasks()).some(t=>t.parentTaskId===id&&t.botId===state.workerId&&t.status==='running');},'real running worker before permission revoke',20*60000,150);
+    const revoked=await changePermission(false,'active-revoke');
+    const paused=await until(async()=>(await missions()).find(m=>m.id===id&&m.status==='paused'),'revoke durably paused mission',60000);
+    state.revokeSnapshot={round:paused.round,workerIds:await workerIds(id),permissionRevision:revoked.revision};save();
+  }
+  const restored=await restartVerify(id,'paused',state.revokeSnapshot.workerIds);
+  assert.equal(restored.round,state.revokeSnapshot.round);assert.equal((await permission()).enabled,!!state.regrantSnapshot,'Persisted permission disagrees with revoke/regrant checkpoint');
+  assert((await tasks()).filter(t=>t.parentTaskId===id).every(t=>!['queued','running','pending'].includes(t.status)),'Revoked worker/review remains active');
+  if(!state.regrantSnapshot){
+    const granted=await changePermission(true,'regrant');assert(granted.revision>state.revokeSnapshot.permissionRevision);
+    const paused=(await missions()).find(m=>m.id===id);assert.equal(paused.status,'paused');
+    state.regrantSnapshot={missionStatus:paused.status,round:paused.round,workerIds:await workerIds(id),permissionRevision:granted.revision};save();
+  }
+  await sleep(Number(process.env.OPENBOT_QUIET_MS||12000));
+  const current=(await missions()).find(m=>m.id===id);assert.equal(current.status,'paused');assert.equal(current.round,state.revokeSnapshot.round);
+  assert.deepEqual(await workerIds(id),state.revokeSnapshot.workerIds);assert.deepEqual(state.regrantSnapshot.workerIds,state.revokeSnapshot.workerIds);
+  assert.equal(state.regrantSnapshot.round,state.revokeSnapshot.round);assert.equal(state.regrantSnapshot.missionStatus,'paused');
+  assert((await tasks()).filter(t=>t.parentTaskId===id).every(t=>!['queued','running','pending'].includes(t.status)));
+  await assertPrimaryUnchanged();state.permissionRevokeVerified=true;save();await shot('regrant-no-resurrection');await closeMarket();
+  step('Active UI revocation persisted across restart; UI regrant did not revive the paused mission or create a worker');
+}
 async function verifyPhase() {
-  assert(state.completeVerified && state.reviewRecoveryVerified && state.stopVerified, 'All real acceptance scenarios must run first');
+  assert(state.completeVerified && state.reviewRecoveryVerified && state.stopVerified && state.permissionRevokeVerified, 'All real acceptance scenarios must run first');
   const list = await missions();
   for (const kind of ['complete','review-recovery']) verifyResults(list.find(m => m.id === state.missions[kind]));
   assert.equal(list.find(m => m.id === state.missions.stop)?.status, 'paused');
   assert.deepEqual(await workerIds(state.missions.stop), state.stopSnapshot.workerIds);
+  assert.equal(list.find(m=>m.id===state.missions.revoke)?.status,'paused');
+  assert.deepEqual(await workerIds(state.missions.revoke),state.revokeSnapshot.workerIds);
+  await assertPrimaryUnchanged();assert.equal((await permission()).enabled,true);
   writeEvidence('final-missions.json', list);
   await market('installed');
   await page.locator('#ob-market .ob-market-row').filter({hasText:'任务监督 BOT'}).first().click();
-  await until(() => page.locator('.ob-market-mission').count().then(n => n >= 3), 'three real market mission cards');
+  await until(() => page.locator('.ob-market-mission').count().then(n => n >= 4), 'four real market mission cards');
   await shot('final-market-statuses');
-  for (const kind of ['complete','review-recovery','stop']) {
+  for (const kind of ['complete','review-recovery','stop','revoke']) {
     const heading=page.locator(`.ob-market-mission[data-mission-id="${state.missions[kind]}"] .ob-market-mission-head`);
     await heading.scrollIntoViewIfNeeded(); await shot('final-market-'+kind);
   }
@@ -435,7 +520,7 @@ async function verifyPhase() {
   await receipt.scrollIntoViewIfNeeded();
   assert.match(await receipt.textContent(), /退出码：0|Exit code: 0/);
   await shot('final-market-node-receipt');
-  step('All three real product scenarios verified with market statuses and expanded Node receipt');
+  step('All four real product scenarios verified with market statuses and expanded Node receipt');
 }
 (async () => {
   if (state.pendingSubmission) throw new Error('Prior UI submission outcome is uncertain. Inspect existing mission/chat before resuming; automatic resubmission is blocked.');
@@ -444,13 +529,15 @@ async function verifyPhase() {
   if (phase === 'complete' || phase === 'all') await completionPhase();
   if (phase === 'review-recovery' || phase === 'all') await reviewRecovery();
   if (phase === 'stop' || phase === 'all') await stopPhase();
+  if (phase === 'revoke' || phase === 'all') await revokePhase();
   if (phase === 'verify' || phase === 'all') await verifyPhase();
   await quit();
 })().catch(error => { failure = redact(error?.message || error); console.error(failure); }).finally(async () => {
   // Keep all private data/evidence on failure. No force-kill or canonical operations.
   if (app) try { await quit(); } catch (error) { failure = (failure || '') + '; cleanup: ' + redact(error.message); }
   writeEvidence(`receipt-${phase}-${Date.now()}.json`, { ok: !failure, phase, error: failure || null, artifact: state.artifact || { sourceRoot: root }, runtime: state.runtime,
-    scenarios: { completeAndRepair: !!state.completeVerified, readOnlyReviewRecovery: !!state.reviewRecoveryVerified, uiStopPersists: !!state.stopVerified },
+    scenarios: { completeAndRepair: !!state.completeVerified, readOnlyReviewRecovery: !!state.reviewRecoveryVerified, uiStopPersists: !!state.stopVerified, permissionRevokePersists: !!state.permissionRevokeVerified },
+    authority:{contract:state.authorityContract||null,permissionGrant:state.permissionGrant||null,supervisorManageBots:state.supervisorManageBots,revokeSnapshot:state.revokeSnapshot||null,regrantSnapshot:state.regrantSnapshot||null},
     presetStagedDelivery: true, stagedDeliveryNote: 'First mission explicitly stages positive core then boundary validation; this is real multi-round delivery, not claimed natural rework.',
     noFixtures: true, noCatalogueOverrides: true, privateUserData: state.home, note: 'Real public market/API/Codex only. Source and packaged runs are distinct; execute final acceptance against frozen actual candidate. Screenshots require independent visual review.' });
   fs.unlinkSync(lock);

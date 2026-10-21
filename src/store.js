@@ -32,6 +32,7 @@ class Store {
   load() {
     const result = readJson(this.file, null, (d) => d && Array.isArray(d.bots));
     this.lastError = result.warning;
+    if(result.value) result.value.bots=result.value.bots.map(b=>({...b,supervisionEnabled:b.supervisionEnabled===true}));
     return result.value;
   }
 

@@ -29,6 +29,8 @@ const { hasWorkspaceBinding, protectWorkspaceBindings, assertWorkspaceDispatch, 
 const tasksLib = require('./src/tasks');
 const botExchange = require('./src/bot-exchange');
 const { createSupervisorHost } = require('./src/supervisor-host');
+const {createSupervisionAuthority,SUPERVISION_TOOLS}=require('./src/supervision-authority');
+let supervisionAuthority;
 const { MarketSourceService } = require('./src/market-source');
 const { taskInstanceDirectory } = require('./src/task-instance');
 const llm = require('./src/llm');
@@ -652,6 +654,7 @@ function cancelDeletedBotTasks() {
 }
 
 function assertTaskBot(task) {
+  if(task.supervisionMissionId){if(!supervisor)throw new Error('监督宿主不可用');supervisor.assertTask(task);}
   if (!currentState.bots.some(bot => bot.id === task.botId)) {
     throw Object.assign(new Error('机器人已删除，未启动派单执行器'), { code: 'BOT_REMOVED' });
   }
@@ -679,6 +682,7 @@ function replaceCurrentState(next) {
   resetDeletedAgentSessions();
   botServiceManager?.sync();
   feishuManager?.sync();
+  supervisor?.syncAuthority();
 }
 
 function saveRendererState(incoming) {
@@ -703,7 +707,7 @@ function saveRendererState(incoming) {
     [bot.workspaceBinding, bot.agent, bot.toolsEnabled, bot.executionLocation],
     [incoming.bots[index].workspaceBinding, incoming.bots[index].agent, incoming.bots[index].toolsEnabled, incoming.bots[index].executionLocation]));
   const refreshPermissions = state.bots.some((bot, index) =>
-    ['containerEnabled', 'toolsEnabled', 'permissionRevision'].some(key => bot[key] !== incoming.bots[index][key]));
+    ['supervisionEnabled','containerEnabled', 'toolsEnabled', 'permissionRevision'].some(key => bot[key] !== incoming.bots[index][key]));
   const bindings = value => JSON.stringify(value.bots.filter(bot => bot.executionLocation === 'node')
     .map(bot => [bot.id, bot.nodeHostId || '']).sort((a, b) => a[0].localeCompare(b[0])));
   const refreshNodeBindings = bindings(state) !== bindings(currentState);
@@ -1028,7 +1032,7 @@ function browserToolOptions({ run, signal, actionTask, observations, touched, gu
     return fileSessions.get(id);
   };
   browserFileFactories.set(run.id, filesFor);
-  const baseDeps = desktopTools.depsFor(run.botId, observations, touched, { selfOnly, beforeScreen: assertScope,
+  const baseDeps = desktopTools.depsFor(run.botId, observations, touched, { selfOnly, supervisionScope:run.supervisionScope, beforeScreen: assertScope,
     ...(typeof run.authorizeBrowser === 'function' ? { authorizeBrowser: run.authorizeBrowser } : {}),
     onResourceWaiting: (id, waiting) => {
       if (signal?.aborted) return;
@@ -1046,7 +1050,7 @@ function browserToolOptions({ run, signal, actionTask, observations, touched, gu
       ...(run.parentRunId ? { parentRunId: run.parentRunId, parentTaskId: run.parentTaskId, dispatchApprovalId: run.dispatchApprovalId } : {}) },
     actionAuthority,
     afterAction: ({ signal: operationSignal }) => checkActionCompletion({ task: actionLedger.inspect(actionTask.id), screens, observations, assertScope, signal: operationSignal, trackDependency }),
-    allowedTools: selfOnly ? delegation.BROWSER_TOOLS : currentState.primaryBotId !== run.botId ? [...delegation.BROWSER_TOOLS, ...SETTINGS_TOOL_NAMES] : toolLib.TOOLS.filter(tool => !tool.name.startsWith('desktop_')).map(tool => tool.name),
+    allowedTools: selfOnly ? delegation.BROWSER_TOOLS : [...(currentState.primaryBotId !== run.botId ? [...delegation.BROWSER_TOOLS,...SETTINGS_TOOL_NAMES] : toolLib.TOOLS.filter(tool=>!tool.name.startsWith('desktop_')&&!SUPERVISION_TOOLS.includes(tool.name)).map(tool=>tool.name)), ...(run.supervisionScope?SUPERVISION_TOOLS:[])],
     deps: { ...(!selfOnly ? settingsDependencies(run.botId, { spaceId: null }, { runId: run.id, signal, guard, approveRun: run }) : {}), ...fileDeps },
     approve: request => requestToolPermission(request, run, request.signal || signal, () => {
       guard(); toolLib.checkAbort(signal);
@@ -1171,7 +1175,8 @@ function runDesktopToolChat(event, streamId, req, bot, eff, turn) {
   const api = botApiSettings(bot, eff);
   const controller = turn ? turn.controller : new AbortController();
   controller.isCurrent = turn?.isCurrent;
-  const guard = () => assertDesktopTurn(controller);
+  let supervisionScope;
+  const guard = () => {assertDesktopTurn(controller);if(supervisionScope)supervisionAuthority.assertScope(supervisionScope,bot.id);};
   const organizationTurn = organization.isOrganizationTurn(currentState, bot);
   const driver = agentDriver.describeAgentDriver(bot.harness || undefined);
   // Budget authority comes from the user's saved message, never role labels
@@ -1187,6 +1192,9 @@ function runDesktopToolChat(event, streamId, req, bot, eff, turn) {
     ...(req.resumeActionTaskId ? { resumeTaskId: req.resumeActionTaskId } : {}) });
   const run = { id: streamId, taskId: actionTask.id, botId: bot.id, actionTaskId: actionTask.id, sourceMessageId: source.id,
     hostId: host.id, screenDriverId, engine: driver.id, engineVersion: driver.version, adapterVersion: driver.adapterVersion };
+  if(turn?.controller&&event.sender===win?.webContents&&bot.supervisionEnabled===true&&!bot.agent?.id&&!['node','remote'].includes(bot.executionLocation)&&!['orgSpaceId','spaceId','workspaceId','instanceId'].some(k=>Object.hasOwn(req,k))){
+    supervisionScope=supervisionAuthority.personalScope(bot.id,{guard:()=>assertDesktopTurn(controller)});run.supervisionScope=supervisionScope;
+  }
   try { toolHistory.begin({ ...run, model: api.model }); }
   catch (error) {
     // A failed audit startup must neither execute input nor leave a phantom
@@ -1739,7 +1747,7 @@ function runApiQueuedTask(task, ctx) {
   const run = { id: task.runId || task.id, taskId: task.id, botId: task.botId, hostId: task.hostId,
     parentRunId: task.parentRunId, parentTaskId: task.parentTaskId, dispatchApprovalId: task.dispatchApprovalId,
     engine: driver.id, engineVersion: driver.version, adapterVersion: driver.adapterVersion };
-  const modelContext = { bot, options: desktopContextOptions(bot, task) };
+  const modelContext = task.supervisionMissionId ? null : { bot, options: desktopContextOptions(bot, task) };
   if (browser) return trackExecution(delegation.runApiDispatch(task, ctx, { api, driver, executionHost, llm, modelContext, beforeModel: guard,
     runBrowserTask: (_task, context, session) => runBrowserQueuedTask(task, context, { ...session, api, run, guard }) }));
   // A task gets an isolated workspace while its Bot identity remains stable.
@@ -2897,6 +2905,8 @@ function registerIpc() {
   }
 
   /* ---------- 监督任务：界面只读视图与用户主动停止 ---------- */
+  handle('supervision-permission:get',(_e,req)=>{try{assertExecutionOpen();return{ok:true,data:supervisionAuthority.get(req)};}catch(e){return{ok:false,code:e.code||'SUPERVISION_PERMISSION_INVALID',message:e.message};}});
+  handle('supervision-permission:set',(_e,req)=>{try{assertExecutionOpen();return{ok:true,data:supervisionAuthority.set(req)};}catch(e){return{ok:false,code:e.code||'SUPERVISION_PERMISSION_INVALID',message:e.message};}});
   handle('supervision:list', () => {
     try { return { ok: true, data: supervisionView() }; }
     catch (error) { return { ok: false, code: error.code || 'SUPERVISION_ERROR', message: error.message }; }
@@ -3649,9 +3659,13 @@ app.whenReady().then(async () => {
   agentPluginManager = await openAgentPluginManager({ home: path.join(app.getPath('userData'), 'agent-plugins'),
     profileRoots: [path.join(app.getPath('userData'), 'dsh'), path.join(app.getPath('userData'), 'org-workspaces', 'executors')] });
   dshHost = createDshHost({ rootDir: path.join(app.getPath('userData'), 'dsh'), getPluginCatalog: () => agentPluginManager.getCatalog() });
+  supervisionAuthority=createSupervisionAuthority({getState:()=>currentState,
+    commitState:next=>{assertExecutionOpen();const result=store.save(next);if(result.ok)replaceCurrentState(next);return result;},
+    onRevoke:id=>{let failure;try{supervisor?.revokeOwner(id);}catch(e){failure=e;}finally{for(const controller of streams.values())if(controller.botId===id)controller.abort();}if(failure)throw failure;},
+    changed:()=>sendWorkbench('state:changed',currentState)});
   marketSources = new MarketSourceService({ dir: app.getPath('userData'),
     engineRoot: path.join(__dirname, 'vendor', 'awesome-bot-engine'),
-    getBots: () => currentState.bots, appVersion: app.getVersion(),
+    getBots: () => currentState.bots, getSupervisionPermission:id=>supervisionAuthority.get({botId:id}), appVersion: app.getVersion(),
     // 与 fleet:import 相同的受控导入路径：不绕过确认语义，导入回报用于真实 ID 对账。
     importBundle: bundle => {
       const result = fleetLib.importBundle(bundle, currentState, { strategy: 'merge' });
@@ -3835,16 +3849,18 @@ app.whenReady().then(async () => {
           botId: task.botId, spec,
           transport: task.transport,
           model: task.model,
-          prompt: agents.composePrompt(botDirectoryContext.prepend([{ role: 'user', content: task.prompt }],
+          prompt: task.supervisionMissionId ? tasksLib.composeSupervisionPrompt(task) : agents.composePrompt(botDirectoryContext.prepend([{ role: 'user', content: task.prompt }],
             currentState.bots.find(bot=>bot.id===task.botId),desktopContextOptions(currentState.bots.find(bot=>bot.id===task.botId),task))),
           cwd: task.cwd,
           signal: ctx.signal,
+          beforeExecute: () => {assertTaskBot(task);toolLib.checkAbort(ctx.signal);},
           timeoutMs: task.timeoutMs,
           onPermission: (params, operation) => requestAgentPermission(params, run, operation && operation.signal || ctx.signal)
         }, executionTarget(run));
       }).then(result => {
+        assertTaskBot(task);toolLib.checkAbort(ctx.signal);
         toolHistory.finish(run.id, { status: ctx.signal.aborted ? 'canceled' : 'done' }); return result;
-      }, error => {
+      }).catch(error => {
         try { toolHistory.finish(run.id, { status: ctx.signal.aborted ? 'canceled' : 'failed', stop: error.code || 'AGENT_ERROR' }); } catch (_) {}
         throw error;
       }));
@@ -3899,7 +3915,8 @@ app.whenReady().then(async () => {
     onProgress:event=>sendWorkbench('cloud:progress',event)});
   // Transport can be restored; execution authority is always connected explicitly.
   cloudOnboarding.restore().catch(()=>{});
-  desktopTools = new DesktopTools({ store, screens, executionHost, board, hub, getState: () => currentState,
+  desktopTools = new DesktopTools({ store, screens, executionHost, board, hub, supervisionAuthority,
+    validateSupervisionDispatch:(token,req,ctx,owner)=>supervisionAuthority.consumeDispatch(token,req,ctx,owner), getState: () => currentState,
     assertStateCompatibility: next => assertOrgWorkspaceCompatibility(app.getPath('userData'), next),
     prepareApiDispatch, beforeBrowserEnqueue, remoteDispatch: dispatchRemote,
     presentFile: (botId, name) => {
@@ -3915,10 +3932,10 @@ app.whenReady().then(async () => {
       screenClaims.set(id, runId);
       screenRunHolds.touch(runId, id);
     },
-    changed: state => { cancelInvalidToolRuns(); cancelDeletedBotTasks(); resetDeletedAgentSessions();
+    changed: state => { supervisor?.syncAuthority(); cancelInvalidToolRuns(); cancelDeletedBotTasks(); resetDeletedAgentSessions();
       try { syncChannels(state.bots); } catch (_) {} sendWorkbench('state:changed', state); } });
   try {
-    supervisor = createSupervisorHost({ home: app.getPath('userData'), board, store,
+    supervisor = createSupervisorHost({ authority:supervisionAuthority, home: app.getPath('userData'), board, store,
       taskIntegrity: () => supervisionTaskIntegrity,
       getState: () => currentState, assertOpen: assertExecutionOpen,
       describeExecution: bot => bot.agent?.id ? bot.agent : prepareApiDispatch(bot, { mode: 'text' }),

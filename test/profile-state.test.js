@@ -32,10 +32,12 @@ async function run() {
       const store = new Store(path.join(dir, 'source'));
       assert.equal(store.save(original).ok, true);
       const restarted = new Store(store.dir).load();
-      assert.deepEqual(restarted.bots, original.bots);
+      assert.deepEqual(restarted.bots, original.bots.map(bot=>({...bot,supervisionEnabled:false})));
+      assert.equal(restarted.bots[0].supervisionEnabled,false);
       for (const mode of ['config', 'full']) {
         const bundle = exportBundle(restarted, { mode });
         const bytes = JSON.stringify(bundle);
+        assert.equal(Object.hasOwn(bundle.bots[0],'supervisionEnabled'),false);
         assert(!bytes.includes('LOCAL-TELEGRAM-SECRET'));
         assert(!bytes.includes('LOCAL-API-SECRET'));
         assert(!bytes.includes('private-chat'));
@@ -46,6 +48,7 @@ async function run() {
         const loaded = new Store(receiver.dir).load();
         assert.deepEqual([loaded.bots[0].id, loaded.bots[0].name, loaded.bots[0].title, loaded.bots[0].section, loaded.bots[0].persona],
           ['identity_bot', '研究员', '首席研究员', '品牌部', '负责品牌研究。']);
+        assert.equal(loaded.bots[0].supervisionEnabled,false);
         assert.equal(loaded.bots[0].apiKey, undefined);
         assert.equal(loaded.bots[0].channels.telegram.token, undefined);
         assert.equal(loaded.bots[0].channels.telegram.allowedChatIds, undefined);

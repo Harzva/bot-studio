@@ -31,7 +31,7 @@ function initialState() {
   return { ownerSettingsRevision: 7, settingsPreferencesRevision: 3, agentWorkspaceRevision: 0,
     primaryBotId: 'brain', activeId: 'worker', hiddenBotIds: [], showProgress: false, showToolDetails: false,
     bots: ['brain', 'worker'].map(id => ({ id, name: id, persona: 'CURRENT_' + id, settingsRevision: 5,
-      permissionRevision: 0, toolsEnabled: false, containerEnabled: false, messages: [],
+      supervisionEnabled: false, permissionRevision: 0, toolsEnabled: false, containerEnabled: false, messages: [],
       files: [{ id: 'file_' + id, name: 'kept.csv', content: 'CURRENT_FILE' }],
       memory: { profile: 'CURRENT_MEMORY', journal: [] }, skills: [] })) };
 }

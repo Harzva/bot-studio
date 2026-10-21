@@ -219,10 +219,10 @@ class AgentWorkspaceService {
     const agent = { id: bot.binding.agentId, name: spec.name, transport: bot.binding.transport || 'cli', model: bot.model || '',
       acpSupported: !!spec.acp };
     const portable = { agentWorkspaceProfile: portableProfile(bot), agentWorkspaceNeedsSetup: false };
-    if (existing) return { ...existing, ...portable, workspaceBinding: binding, agent, toolsEnabled: false, executionLocation: 'local' };
+    if (existing) return { ...existing, supervisionEnabled:false, ...portable, workspaceBinding: binding, agent, toolsEnabled: false, executionLocation: 'local' };
     return { id: bot.id, name: bot.name, color: '#5b8cff', avatar: 'orbit', model: bot.binding.agentId,
       temperature: 0.6, persona: '你通过 ' + spec.name + ' 执行用户交办的任务。不确定时说明，不编造结果。',
-      toolsEnabled: false, containerEnabled: false, permissionRevision: 0, executionLocation: 'local',
+      supervisionEnabled:false, toolsEnabled: false, containerEnabled: false, permissionRevision: 0, executionLocation: 'local',
       ...portable, workspaceBinding: binding, agent, channels: { telegram: { connected: false } },
       messages: [], files: [], skills: [], memory: { profile: '', journal: [] }, summary: null,
       createdAt: Date.now() };

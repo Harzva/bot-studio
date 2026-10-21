@@ -50,6 +50,21 @@
 .ob-market-plan-actions button{border:1px solid var(--border-soft);padding:8px 14px}
 .ob-market-plan-actions .ob-market-primary{margin:0;border-color:transparent}
 .ob-market-missions{border-top:1px solid var(--border-soft);margin-top:20px;padding-top:14px}
+.ob-market-supervision-permission{border-top:1px solid var(--border-soft);margin-top:18px;padding-top:13px}
+.ob-market-supervision-permission-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.ob-market-supervision-permission-head h4{font-size:13px;font-weight:600;margin:0}
+.ob-market-permission-state{font-size:12px;color:var(--text-2);text-align:right}
+.ob-market-permission-state[data-state=enabled]{color:var(--ok,var(--text-2))}
+.ob-market-permission-state[data-state=ineligible]{color:var(--danger)}
+.ob-market-permission-state[data-state=loading],.ob-market-permission-state[data-state=unknown]{color:var(--text-3)}
+.ob-market-permission-reason{color:var(--danger)}
+.ob-market-permission-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:4px}
+.ob-market .ob-market-permission-actions .ob-market-primary{margin:4px 0 0;padding:8px 12px}
+.ob-market .ob-market-permission-actions .ob-market-permission-revoke{border:1px solid var(--border-soft);margin-top:4px;padding:7px 12px;color:var(--danger)}
+.ob-market .ob-market-permission-actions .ob-market-permission-revoke:hover{color:var(--danger)}
+.ob-market-permission-dialog{width:min(560px,calc(100vw - 48px))}
+.ob-market-supervision-permission-dialog .ob-market-plan-actions .ob-market-primary{background:var(--accent);color:var(--accent-ink)}
+.ob-market-supervision-permission-dialog .ob-market-plan-actions .ob-market-primary:hover{background:var(--accent);filter:brightness(.95);color:var(--accent-ink)}
 .ob-market-mission{padding:10px 0;border-bottom:1px solid var(--border-soft)}
 .ob-market-mission:last-child{border-bottom:0}
 .ob-market-mission-head{display:flex;align-items:center;gap:10px;margin-bottom:6px;flex-wrap:wrap}

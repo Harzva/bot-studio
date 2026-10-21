@@ -8,6 +8,7 @@ const vm = require('node:vm');
 const crypto = require('node:crypto');
 const { DesktopSteering } = require('../src/desktop-steering');
 const { SETTINGS_TOOL_NAMES } = require('../src/agent-settings-tools');
+const { createSupervisionAuthority, SUPERVISION_TOOLS } = require('../src/supervision-authority');
 const { OWNER_SETTING_CHANNELS } = require('../src/agent-settings-owner-actions');
 const source = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
 function deferred() { let resolve, reject; const promise = new Promise((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; }
@@ -35,7 +36,7 @@ async function fixture(t, options = {}) {
     save(value) { fs.writeFileSync(this.file, JSON.stringify(value)); return { ok: true }; } };
   store.save(state);
   const sandbox = {
-    fs, path, crypto, Buffer, console, process, AbortController, Set, Map, SETTINGS_TOOL_NAMES, OWNER_SETTING_CHANNELS,
+    fs, path, crypto, Buffer, console, process, AbortController, Set, Map, SETTINGS_TOOL_NAMES, OWNER_SETTING_CHANNELS, SUPERVISION_TOOLS,
     ownerSettingHandlers: new Map(), supervisor: options.supervisor || null,
     currentState: state, store, executionClosing: false, profileWriteBlocked: false,
     win: { isDestroyed: () => false, webContents: sender }, ipcMain: { handle: (channel, handler) => ipc.set(channel, handler) },
@@ -79,6 +80,7 @@ async function fixture(t, options = {}) {
     sendWorkbench: (channel, payload) => outputs.push({ channel, ...payload }), requestToolPermission() {},
     notifyAttention: (...args) => notices.push(args)
   };
+  sandbox.supervisionAuthority = createSupervisionAuthority({getState:()=>state,commitState:next=>{Object.assign(state,next);return store.save(state);}});
   vm.createContext(sandbox);
   sandbox.ownedBrowserTaskFiles = new (require('../src/browser-task-files').BrowserTaskFiles)({
     store, screens: sandbox.screens, getState: () => state });

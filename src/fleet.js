@@ -250,6 +250,8 @@ function importBundle(bundle, state, opts) {
     if (existing) {
       if (strategy === 'skip') { report.skipped.push(incoming.name); return; }
       if (strategy === 'replace') {
+        if(existing.supervisionEnabled===true)existing.permissionRevision=require('./bot-permissions').nextPermissionRevision(existing);
+        existing.supervisionEnabled=false;
         const preserveWorkspace = !incoming.agentWorkspaceProfile &&
           !!(existing.workspaceBinding || existing.agentWorkspaceProfile || existing.agentWorkspaceNeedsSetup === true);
         // 只换配置，本机的对话与记忆留着（它们是用户在这台机器上的使用痕迹）
@@ -297,6 +299,7 @@ function importBundle(bundle, state, opts) {
     const id = uniqueId(incoming.id, taken);
     const bot = {
       ...incoming,
+      supervisionEnabled: false,
       id,
       name: uniqueName(incoming.name, names),
       createdAt: incoming.createdAt || now

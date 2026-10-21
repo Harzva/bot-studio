@@ -20,6 +20,7 @@ const { DesktopSteering } = require('../src/desktop-steering');
 const llm = require('../src/llm');
 const { assertWorkspaceDispatch } = require('../src/agent-workspace-binding');
 const { SETTINGS_TOOL_NAMES } = require('../src/agent-settings-tools');
+const { createSupervisionAuthority, SUPERVISION_TOOLS } = require('../src/supervision-authority');
 async function until(predicate) {
   const deadline = Date.now() + 2000;
   while (!predicate()) {
@@ -47,7 +48,7 @@ function mainHandlers(globals) {
     '\n({botHealthPlan, browserToolOptions, runDesktopToolChat, stageDesktopTerminal, chat: handlers.get("llm:chat")});', {
     desktopCompanion:null, companionOutcomes:new Map(), organization: require('../src/organization'), delegation: require('../src/delegation'), handlers, handle: (name, fn) => handlers.set(name, fn), AbortController, Buffer, validBotId, crypto,
     botDirectoryContext: require('../src/bot-directory-context'), remoteExecution: null, process, assertWorkspaceDispatch, recordBotCall() {},
-    fs, path, SETTINGS_TOOL_NAMES, board: null, notifyAttention() {}, assertExecutionOpen() {},
+    fs, path, SETTINGS_TOOL_NAMES, SUPERVISION_TOOLS, board: null, notifyAttention() {}, assertExecutionOpen() {},
     desktopRuntimeInfo: { runtimeId: 'runtime_owned_api_routing', platform: process.platform },
     ownedBrowserTaskFiles: new (require('../src/browser-task-files').BrowserTaskFiles)({
       store: globals.store, screens: globals.screens, getState: () => globals.currentState }),
@@ -108,6 +109,7 @@ async function fixture(fn, rounds = 1) {
     let between = () => {}, nativeCalls = 0;
     const sender = { isDestroyed: () => false, send: (channel, payload) => events.push({ channel, payload }) };
     const api = mainHandlers({ config, llm, store, currentState, streams, toolRuns, screenClaims, screenRunHolds,
+      win: {webContents: sender}, supervisionAuthority:createSupervisionAuthority({getState:()=>currentState,commitState:next=>{Object.assign(currentState,next);return store.save(currentState);}}),
       app: { getPath: name => { assert.equal(name, 'userData'); return dir; } },
       botById: id => currentState.bots.find(value => value.id === id),
       agentPluginManager: { inspect: async request => { assert.equal(request.rootDir, path.join(dir, 'dsh')); return { revision: null, allowedTools: [] }; } },

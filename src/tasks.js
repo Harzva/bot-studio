@@ -309,6 +309,13 @@ function pickConclusion(text, max) {
 
 /* ---------------------------- 任务板 ---------------------------- */
 
+// Dedicated projection: a mission never inherits the worker's private conversational context.
+function composeSupervisionPrompt(task) {
+  return ['你是OpenBot已批准监督任务的独立执行者，只执行以下任务书。',
+    '任务ID：'+task.id,'执行BOT ID：'+task.botId,'# 任务',task.title||'',task.instruction||'',
+    '# 工作目录',task.cwd||'','不得读取账号、聊天、长期记忆或工作目录外私人资料。只报告真实结果及限制。'].join('\n');
+}
+
 /** 已交付终态任务按 bot 分组保留最近 keep 条；未完成、待保存或执行者尚未退出的不动 */
 function pruneTasks(tasks, keep, liveIds, pinnedIds) {
   const cap = keep || LIMITS.keepPerBot;
@@ -554,6 +561,7 @@ class TaskBoard {
 }
 
 module.exports = {
+  composeSupervisionPrompt,
   LIMITS,
   STATUS_TEXT,
   newTask,

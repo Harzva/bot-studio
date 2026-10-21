@@ -193,6 +193,8 @@ contextBridge.exposeInMainWorld('grokbot', {
   marketInstallStatus: () => ipcRenderer.invoke('market-source:installStatus'),
   marketUninstallTemplate: (req) => ipcRenderer.invoke('market-source:uninstallTemplate', req),
   // 监督任务：界面只读视图与用户主动停止。
+  supervisionPermissionGet: req=>ipcRenderer.invoke('supervision-permission:get',req),
+  supervisionPermissionSet: req=>ipcRenderer.invoke('supervision-permission:set',req),
   supervisionList: () => ipcRenderer.invoke('supervision:list'),
   onSupervisionUpdate: (cb) => subscribe('supervision:update', cb),
   supervisionStop: (req) => ipcRenderer.invoke('supervision:stop', req),

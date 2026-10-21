@@ -302,7 +302,7 @@ function planImport(profile, currentState, currentConfigData, opts = {}) {
       imported.providerId = providerIdMap[value.providerId];
       imported.executionLocation = 'local'; imported.nodeHostId = '';
       imported.channels = Object.fromEntries(value.channels.map(channel => [channel, { connected: false }]));
-      imported.permissionRevision = 0; imported.messages = []; imported.files = [];
+      imported.supervisionEnabled = false; imported.permissionRevision = 0; imported.messages = []; imported.files = [];
       imported.memory = { profile: '', journal: [] }; imported.summary = null;
       imported.createdAt = Date.now();
       state.bots.push(imported); report.added.push({ sourceId: value.id, id: mapped, name: imported.name });

@@ -60,7 +60,9 @@ class DesktopTools {
     require('./agent-workspace-binding').assertWorkspaceDispatch(bot, req);
     // Only the executing dependency supplies this identity, never tool input.
     const delegator = delegatorId === undefined ? null : this.bot(delegatorId);
-    if (delegator && !effectiveBotPermissions(this.getState(), delegator.id).manageBots) fail('只有当前主 Bot 可以派发组织任务', 'SCOPE_DENIED');
+    const supervised = typeof this.validateSupervisionDispatch==='function' && this.validateSupervisionDispatch(ctx.supervisionPermit, req, ctx, delegatorId);
+    if (ctx.supervisionDispatchId && !supervised) fail('监督派单缺少宿主授权能力','SUPERVISION_SCOPE_DENIED');
+    if (delegator && !supervised && !effectiveBotPermissions(this.getState(), delegator.id).manageBots) fail('只有当前主 Bot 可以派发组织任务', 'SCOPE_DENIED');
     const instruction = String(req.instruction || '').trim();
     if (!instruction) fail('先说清要它做什么');
     const mode = req.mode === undefined ? 'text' : req.mode;
@@ -98,8 +100,9 @@ class DesktopTools {
       ...(this.executionHost ? { hostId: this.executionHost.describe().id } : {}),
       ...(delegator ? { dispatchSource: 'bot', delegatorBotId: delegator.id, delegatorBotName: delegator.name || '' } : {}),
       parentRunId: ctx.runId, parentTaskId: ctx.actionTaskId || ctx.taskId, dispatchApprovalId: ctx.approvalId });
+    if(supervised)task.supervisionMissionId=ctx.taskId;
     task.runId = task.id;
-    task.prompt = tasks.composeDispatchPrompt({ bot, task, files: [] });
+    task.prompt = supervised ? tasks.composeSupervisionPrompt(task) : tasks.composeDispatchPrompt({ bot, task, files: [] });
     if (mode !== 'text' && this.beforeBrowserEnqueue !== undefined) {
       if (typeof this.beforeBrowserEnqueue !== 'function') fail('浏览器派单前检查无效', 'BAD_EXECUTION_GUARD');
       const checked = this.beforeBrowserEnqueue(task, ctx);
@@ -230,7 +233,7 @@ class DesktopTools {
         const parent = self.bot(runnerId);
         const bot = { id: 'bot_' + crypto.randomBytes(8).toString('hex'), name: String(req.name).slice(0, 24), persona: String(req.persona || ''),
           model: req.model || parent.model || '', providerId: parent.providerId || '', harness: '', temperature: 0.7, agent,
-          toolsEnabled: req.toolsEnabled === true, containerEnabled: req.containerEnabled === true, permissionRevision: 0,
+          supervisionEnabled: false, toolsEnabled: req.toolsEnabled === true, containerEnabled: req.containerEnabled === true, permissionRevision: 0,
           color: '#7aa2f7', avatar: 'pal-peek', messages: [], files: [], skills: [],
           memory: { profile: '', journal: [] }, summary: { text: '', upTo: 0 }, channels: {} };
         check(ctx && ctx.signal); admin();
@@ -310,14 +313,15 @@ class DesktopTools {
       dispatch: (req, ctx) => { admin(); return self.dispatch(req, ctx, runnerId); },
       listTasks: req => { if (req.botId) scoped(req.botId); else admin(); return self.board.list(req.botId || '').slice(0, req.limit || 10); },
       waitTask: async (id, ms, ctx) => { admin(); const task = await self.waitTask(id, ms, ctx && ctx.signal); check(ctx && ctx.signal); admin(); return task; },
-      supervisionPreview: req => { admin();
+      supervisionWorkers: () => { self.supervisionAuthority.assertScope(options.supervisionScope,runnerId); return self.supervisionAuthority.workers(options.supervisionScope,runnerId); },
+      supervisionPreview: req => { self.supervisionAuthority?.assertScope(options.supervisionScope,runnerId); if(!self.supervisionAuthority) fail('监督个人授权未开放','SUPERVISION_UNAVAILABLE');
         if (options.selfOnly || !self.supervisor) fail('监督宿主未开放', 'SUPERVISION_UNAVAILABLE');
         return self.supervisor.preview(req, runnerId); },
-      supervisionStart: (req, ctx) => { check(ctx?.signal); admin();
+      supervisionStart: (req, ctx) => { check(ctx?.signal); self.supervisionAuthority.assertScope(options.supervisionScope,runnerId);
         if (options.selfOnly || !self.supervisor) fail('监督宿主未开放', 'SUPERVISION_UNAVAILABLE');
         return self.supervisor.start(req, runnerId, ctx); },
-      supervisionStatus: id => { admin(); if (!self.supervisor) fail('监督宿主未开放', 'SUPERVISION_UNAVAILABLE'); return self.supervisor.status(runnerId, id); },
-      supervisionStop: id => { admin(); if (!self.supervisor) fail('监督宿主未开放', 'SUPERVISION_UNAVAILABLE'); return self.supervisor.stop(runnerId, id); },
+      supervisionStatus: id => { self.supervisionAuthority.assertScope(options.supervisionScope,runnerId); if (!self.supervisor) fail('监督宿主未开放', 'SUPERVISION_UNAVAILABLE'); return self.supervisor.status(runnerId, id); },
+      supervisionStop: id => { self.supervisionAuthority.assertScope(options.supervisionScope,runnerId); if (!self.supervisor) fail('监督宿主未开放', 'SUPERVISION_UNAVAILABLE'); return self.supervisor.stop(runnerId, id); },
       cancelTask: id => { admin(); if (self.supervisor?.stopTask(id)) return { ok: true, task: tasks.publicTask(self.board.get(id)) }; return unwrap(self.board.cancel(id)); },
       channelStatus: id => { if (id) scoped(id); else admin(); const list = self.hub.list(); return id ? list[id] || {} : list; },
       bindChannel: async (req, ctx) => { check(ctx && ctx.signal); admin(); self.bot(req.botId); return unwrap(await self.hub.bind(req.botId, req.token, { signal: ctx && ctx.signal })); },

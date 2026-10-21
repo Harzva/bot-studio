@@ -136,11 +136,12 @@ test('文件链接越界与损坏状态失败封闭，不从旧备份恢复执�
 });
 
 test('宿主身份限制与真实DesktopTools派单保留稳定任务ID和任务归属',async t=>{
-  const f=fixture(t), state={primaryBotId:'supervisor',bots:[{id:'supervisor',toolsEnabled:true,model:'model'},
+  const f=fixture(t), state={primaryBotId:'supervisor',bots:[{id:'supervisor',supervisionEnabled:true,toolsEnabled:true,model:'model'},
     {id:'worker',agent:{id:'codex',transport:'cli'},model:''}]};
   const store={ensureWork:()=>f.root};
-  const desktop=new DesktopTools({board:f.board,store,getState:()=>state});
-  const host=createSupervisorHost({home:f.root,board:f.board,store,getState:()=>state,assertOpen:()=>{},dispatch:(...args)=>desktop.dispatch(...args)});
+  const authority=require('../src/supervision-authority').createSupervisionAuthority({getState:()=>state,commitState:()=>({ok:true})});
+  const desktop=new DesktopTools({board:f.board,store,getState:()=>state,supervisionAuthority:authority,validateSupervisionDispatch:(...args)=>authority.consumeDispatch(...args)});
+  const host=createSupervisorHost({authority,home:f.root,board:f.board,store,getState:()=>state,assertOpen:()=>{},dispatch:(...args)=>desktop.dispatch(...args)});
   desktop.supervisor=host;
   const mission=host.start(spec,'supervisor',grant);await host.flush();
   const task=f.board.get(mission.id+'_1_worker');assert(task);assert.equal(task.agentId,'codex');assert.equal(task.parentTaskId,mission.id);

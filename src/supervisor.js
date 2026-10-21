@@ -124,6 +124,26 @@ class Supervisor {
     }
     return ids;
   }
+  assertDispatch(req,ctx,owner) {
+    const m=this.get(ctx.taskId), disk=JSON.parse(fs.readFileSync(this.file,'utf8')).missions.find(v=>v.id===ctx.taskId);
+    if(!m||!disk||!this.current(m)||disk.status!=='active'||JSON.stringify(m.pending)!==JSON.stringify(disk.pending)||
+      m.pending?.phase!=='prepared'||ctx.supervisionDispatchId!==m.pending.id||ctx.runId!==m.id||owner!==m.supervisorBotId||ctx.approvalId!==m.grant.approvalId||
+      req.botId!==(m.pending.kind==='worker'?m.workerBotId:m.supervisorBotId)||JSON.stringify(this.authorize(m))!==JSON.stringify(m.authority)||JSON.stringify(req)!==JSON.stringify(this.dispatchRequest(m,m.pending)))fail('监督派单与持久授权不符');
+    return m;
+  }
+  dispatchRequest(m,pending) {
+    const instruction=pending.kind==='worker'?JSON.stringify({missionId:m.id,objective:m.objective,criteria:m.criteria,checks:m.checks,
+      decisions:m.history.slice(-2).map(h=>({action:h.action,reason:h.reason.slice(0,160)})),instruction:pending.instruction}):pending.instruction;
+    return{botId:pending.kind==='worker'?m.workerBotId:m.supervisorBotId,title:(pending.kind==='worker'?'执行 ':'验收 ')+m.objective.slice(0,40),instruction};
+  }
+  assertTask(task) {
+    const m=this.get(task.supervisionMissionId);
+    if(!m||!this.current(m)||m.pending?.id!==task.id||task.parentTaskId!==m.id||task.delegatorBotId!==m.supervisorBotId||task.dispatchApprovalId!==m.grant.approvalId||
+      task.botId!==(m.pending.kind==='worker'?m.workerBotId:m.supervisorBotId)||JSON.stringify(this.authorize(m))!==JSON.stringify(m.authority))fail('监督任务授权已失效');
+    return m;
+  }
+  revokeOwner(owner) { let failure; for(const m of this.state.missions.filter(m=>m.supervisorBotId===owner&&m.status==='active'))try{this.stop(owner,m.id,'监督授权或权限已变化，需重新明确授权');}catch(e){failure=e;} if(failure)throw failure; }
+  syncAuthority() { for(const m of this.state.missions.filter(m=>m.status==='active'))try{if(JSON.stringify(this.authorize(m))!==JSON.stringify(m.authority))this.revokeOwner(m.supervisorBotId);}catch(_){this.revokeOwner(m.supervisorBotId);} }
   prepare(m, kind, instruction) {
     this.update(m, { pending: { id: m.id + '_' + m.round + '_' + kind, kind, instruction, phase: 'prepared' } });
   }
@@ -264,14 +284,10 @@ class Supervisor {
       let task = this.board.get(pending.id);
       if (!task) {
         if (pending.phase !== 'prepared') fail('执行回执缺失，未重复派单');
-        const instruction = pending.kind === 'worker'
-          ? JSON.stringify({ missionId: m.id, objective: m.objective, criteria: m.criteria, checks: m.checks,
-            decisions: m.history.slice(-2).map(h => ({ action: h.action, reason: h.reason.slice(0, 160) })), instruction: pending.instruction })
-          : pending.instruction;
-        if (instruction.length > 6000) fail('完整监督上下文超过任务书上限，未截断派发');
-        await this.dispatch({ botId: pending.kind === 'worker' ? m.workerBotId : m.supervisorBotId,
-          title: (pending.kind === 'worker' ? '执行 ' : '验收 ') + m.objective.slice(0, 40), instruction },
-        { supervisionDispatchId: pending.id, runId: m.id, taskId: m.id, approvalId: m.grant.approvalId }, m.supervisorBotId);
+        const req=this.dispatchRequest(m,pending);
+        if(req.instruction.length>6000)fail('完整监督上下文超过任务书上限，未截断派发');
+        await this.dispatch(req,{supervisionDispatchId:pending.id,runId:m.id,taskId:m.id,approvalId:m.grant.approvalId},m.supervisorBotId);
+        if(JSON.stringify(this.authorize(m))!==JSON.stringify(m.authority))fail('监督授权已变化');
         if (this.closed) return; // App shutdown is interruption, never user cancellation.
         if (this.get(id)?.status !== 'active') {
           task = this.board.get(pending.id);

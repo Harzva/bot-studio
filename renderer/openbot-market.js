@@ -5,7 +5,7 @@
   // 以文本呈现；安装走用户确认的计划，实际 Bot 以导入回报的真实 ID 为准。
   var api, callbacks, dialog, status, opener;
   var tab = 'templates', selected = '', entries = [], failures = [], sources = [], installs = [], missions = [];
-  var epoch = 0, busy = false, loading = false;
+  var epoch = 0, permissionViewEpoch = 0, busy = false, loading = false;
   var search, list, detail, tabs;
 
   function tr(zh, en) { return root.OpenBotI18n ? root.OpenBotI18n.t(zh, en) : zh; }
@@ -18,6 +18,16 @@
 
   function installFor(entryId) { return installs.find(function (r) { return r.entryId === entryId; }) || null; }
   function botMissions(botId) { return missions.filter(function (m) { return m.supervisorBotId === botId; }); }
+  function visibleRequirements(entryId, requirements) {
+    var rows = Array.isArray(requirements) ? requirements : [];
+    if (entryId !== 'awesome/supervisor') return rows;
+    // The legacy role manifest says supervision requires general BOT-management
+    // authority (usually the primary BOT). That claim predates the host-scoped
+    // personal-task grant displayed below and would contradict its actual scope.
+    return rows.filter(function (requirement) {
+      return !/(?:机器人管理权限|bot management permissions?).*(?:主\s*BOT|primary\s*BOT|primary bot)/i.test(String(requirement || ''));
+    });
+  }
 
   async function loadAll(refresh) {
     var id = ++epoch; loading = true; message(tr('正在读取市场…', 'Loading market…'));
@@ -97,9 +107,10 @@
       var data = await request(api.marketTemplateDetail({ entryId: item.id }));
       if (!dialog.open || selected !== item.id) return;
       var manifest = data.manifest || {};
-      if (Array.isArray(manifest['x-requires']) && manifest['x-requires'].length) {
+      var templateRequirements = visibleRequirements(item.id, manifest['x-requires']);
+      if (templateRequirements.length) {
         var req = el('div', 'ob-market-requirements'); req.append(el('h4', '', tr('需要的前提', 'Requirements')));
-        manifest['x-requires'].forEach(function (r) { req.append(el('li', '', r)); });
+        templateRequirements.forEach(function (r) { req.append(el('li', '', r)); });
         detail.append(req);
       }
       var guidance = manifest.guidance || {};
@@ -141,9 +152,10 @@
     if (plan.needs && (plan.needs.tools || plan.needs.screen)) {
       body.append(el('p', 'ob-market-note', tr('模板声明需要工具/屏幕能力；安装不会授予，配置阶段仍由你确认。', 'The template declares tool/screen needs; installing grants none — you confirm at configuration time.')));
     }
-    if (Array.isArray(plan.requirements) && plan.requirements.length) {
+    var planRequirements = visibleRequirements(item.id, plan.requirements);
+    if (planRequirements.length) {
       var req = el('div', 'ob-market-requirements'); req.append(el('h4', '', tr('需要的前提', 'Requirements')));
-      plan.requirements.forEach(function (r) { req.append(el('li', '', r)); });
+      planRequirements.forEach(function (r) { req.append(el('li', '', r)); });
       body.append(req);
     }
     body.append(el('p', 'ob-market-note', tr('来源：', 'Source: ') + plan.source.label + ' · ' + tr('版本', 'version') + ' ' + plan.version));
@@ -155,6 +167,7 @@
         var result = await request(api.marketInstallTemplate({ entryId: item.id, version: plan.version }));
         confirm_.close(); confirm_.remove();
         await reloadStatus();
+        busy = false;
         if (result.alreadyInstalled) message(tr('已安装过这份模板：', 'Already installed: ') + result.botName, false);
         else message(tr('已安装为 BOT：', 'Installed as bot: ') + result.botName, false);
         tab = 'installed'; selected = result.entryId; syncTabs(); render();
@@ -173,7 +186,176 @@
     var missing = [];
     if (!install.bot.model) missing.push(tr('模型', 'model'));
     if (!install.bot.toolsEnabled) missing.push(tr('工具权限', 'tools'));
+    if (install.entryId === 'awesome/supervisor') {
+      var permission = install.supervisionPermission;
+      if (!permission || permission.botId !== install.botId || permission.enabled !== true || permission.eligible !== true) {
+        missing.push(permission && permission.eligible === false
+          ? tr('监督授权不可用', 'supervision permission unavailable')
+          : tr('任务监督授权', 'task supervision permission'));
+      }
+    }
     return missing.length ? tr('待配置：', 'Needs setup: ') + missing.join(tr('、', ', ')) : tr('已可使用', 'Ready');
+  }
+
+  function validPermission(permission, botId) {
+    return !!permission && permission.botId === botId && typeof permission.enabled === 'boolean' &&
+      typeof permission.eligible === 'boolean' && Number.isSafeInteger(permission.revision) && permission.revision >= 0;
+  }
+
+  function renderSupervisionPermission(install) {
+    var viewId = ++permissionViewEpoch;
+    var section = el('section', 'ob-market-supervision-permission');
+    var head = el('div', 'ob-market-supervision-permission-head');
+    head.append(el('h4', '', tr('任务监督授权', 'Task supervision permission')));
+    var state = el('span', 'ob-market-permission-state', tr('正在读取…', 'Checking…'));
+    state.setAttribute('role', 'status');
+    head.append(state);
+    var scope = el('p', 'ob-market-note', tr(
+      '仅适用于这台 Mac 上、你逐项批准的个人任务；无需更换主 BOT。此授权不提供一般 BOT 管理权或私有记忆访问，工具仍需在 BOT 设置中单独开启。',
+      'For your individually approved personal tasks on this Mac only; no primary bot switch is needed. This grants no general bot management or private-memory access. Tools must still be enabled separately in bot settings.'
+    ));
+    var reason = el('p', 'ob-market-note ob-market-permission-reason');
+    var actions = el('div', 'ob-market-permission-actions');
+    section.append(head, scope, reason, actions);
+    detail.append(section);
+
+    function isCurrentView() {
+      return viewId === permissionViewEpoch && dialog && dialog.open && tab === 'installed' &&
+        selected === install.entryId && section.isConnected;
+    }
+
+    function unavailable(errorText) {
+      state.textContent = tr('状态不可用', 'Status unavailable');
+      state.dataset.state = 'unknown';
+      reason.textContent = errorText || tr('无法读取宿主返回的监督授权状态。', 'Could not read the host supervision-permission state.');
+      actions.replaceChildren();
+      var retry = button(tr('重试读取', 'Retry'), readPermission);
+      retry.disabled = busy;
+      actions.append(retry);
+    }
+
+    function showPermission(permission) {
+      if (!validPermission(permission, install.botId)) {
+        unavailable(tr('宿主返回的授权状态不完整或与此 BOT 不匹配；为安全起见，当前不能更改授权。',
+          'The host returned an incomplete permission state or a different bot ID. Changes are disabled for safety.'));
+        return;
+      }
+      var current = permission;
+      state.textContent = permission.enabled
+        ? (permission.eligible ? tr('已授权', 'Authorized') : tr('已授权 · 当前不可用', 'Authorized · unavailable'))
+        : (permission.eligible ? tr('未授权', 'Not authorized') : tr('暂不可用', 'Unavailable'));
+      state.dataset.state = permission.enabled ? (permission.eligible ? 'enabled' : 'ineligible') : 'disabled';
+      reason.textContent = permission.eligible ? '' : (permission.reason || tr('宿主当前不允许启用监督授权。', 'The host currently does not allow supervision permission.'));
+      actions.replaceChildren();
+      if (permission.enabled) {
+        var revoke = button(tr('撤销授权', 'Revoke permission'), function () {
+          showPermissionConfirmation(install, current, false, revoke);
+        }, 'ob-market-permission-revoke');
+        revoke.id = 'ob-market-supervision-permission-revoke';
+        revoke.disabled = busy;
+        actions.append(revoke);
+      } else {
+        var grant = button(tr('授予授权', 'Grant permission'), function () {
+          showPermissionConfirmation(install, current, true, grant);
+        }, 'ob-market-primary ob-market-permission-grant');
+        grant.id = 'ob-market-supervision-permission-grant';
+        grant.disabled = busy || !permission.eligible || !install.botAlive;
+        actions.append(grant);
+      }
+    }
+
+    async function readPermission() {
+      state.textContent = tr('正在读取…', 'Checking…');
+      state.dataset.state = 'loading';
+      reason.textContent = '';
+      actions.replaceChildren();
+      try {
+        if (typeof api.supervisionPermissionGet !== 'function') throw new Error(tr('当前宿主版本不支持读取监督授权。', 'This host version cannot read supervision permissions.'));
+        var permission = await request(api.supervisionPermissionGet({ botId: install.botId }));
+        if (!isCurrentView()) return;
+        showPermission(permission);
+      } catch (error) {
+        if (isCurrentView()) unavailable(error.message);
+      }
+    }
+
+    readPermission();
+  }
+
+  function showPermissionConfirmation(install, permission, enabled, trigger) {
+    if (busy || !validPermission(permission, install.botId) || (enabled && (!permission.eligible || permission.enabled)) || (!enabled && !permission.enabled)) return;
+    var confirm_ = el('dialog', 'ob-market-plan ob-market-supervision-permission-dialog');
+    confirm_.id = 'ob-market-supervision-permission-dialog';
+    var title = el('h3', '', enabled ? tr('启用任务监督？', 'Enable task supervision?') : tr('撤销任务监督授权？', 'Revoke task supervision permission?'));
+    title.id = 'ob-market-supervision-permission-confirm-title';
+    confirm_.setAttribute('aria-labelledby', title.id);
+    var head = el('header');
+    head.append(title);
+    var body = el('div', 'ob-market-plan-body');
+    if (enabled) {
+      body.append(
+        el('p', '', tr('这会允许此 BOT 在本机监督你逐项批准的个人任务；无需更换主 BOT。', 'This lets the bot supervise your individually approved personal tasks on this Mac; no primary bot switch is needed.')),
+        el('p', 'ob-market-note', tr('每项任务仍需你单独明确批准。授权不会开启工具，也不会提供一般 BOT 管理权或私有记忆访问；如需工具，仍要在 BOT 设置里单独开启。', 'You must still approve each task explicitly. This does not enable tools or grant general bot management or private-memory access. Enable tools separately in bot settings if needed.'))
+      );
+    } else {
+      body.append(
+        el('p', '', tr('撤销会持久停止此 BOT 托管的监督任务。', 'Revoking will persistently stop missions hosted by this bot.')),
+        el('p', 'ob-market-note', tr('以后重新授权不会恢复已停止的任务；要继续时，需要在对话里重新明确授权。', 'Reauthorizing later will not restore stopped missions. To continue, explicitly authorize the task again in chat.'))
+      );
+    }
+    var actions = el('div', 'ob-market-plan-actions');
+    var confirmButton = button(enabled ? tr('确认授权', 'Confirm permission') : tr('确认撤销', 'Confirm revocation'), async function () {
+      if (busy) return;
+      busy = true;
+      confirmButton.disabled = true;
+      cancel.disabled = true;
+      try {
+        var changed = await request(api.supervisionPermissionSet({
+          botId: install.botId, enabled: enabled, expectedRevision: permission.revision
+        }));
+        if (!validPermission(changed, install.botId) || changed.enabled !== enabled) {
+          throw new Error(tr('宿主未确认所请求的授权状态。', 'The host did not confirm the requested permission state.'));
+        }
+        confirm_.close(); confirm_.remove();
+        await loadAll(false);
+        var refreshed = installs.find(function (record) { return record.entryId === install.entryId && record.botId === install.botId; });
+        var actual = refreshed && refreshed.supervisionPermission;
+        busy = false;
+        render();
+        if (validPermission(actual, install.botId) && actual.enabled === enabled) {
+          message(enabled ? tr('任务监督授权已保存。', 'Task supervision permission saved.') : tr('监督授权已撤销；托管任务已停止。', 'Permission revoked; hosted missions stopped.'), false);
+        } else {
+          message(tr('操作已提交，但无法确认最新授权状态。请刷新市场后核对；页面不会自行标记为已授权。',
+            'The change was submitted, but the latest permission state could not be confirmed. Refresh the market to check; the page will not mark it authorized on its own.'), true);
+        }
+      } catch (error) {
+        var errorText = error && error.message || tr('授权操作失败。', 'Permission change failed.');
+        confirm_.close(); confirm_.remove();
+        await loadAll(false);
+        busy = false;
+        render();
+        message(errorText, true);
+        if (trigger && trigger.isConnected) trigger.focus();
+      }
+    }, 'ob-market-primary');
+    confirmButton.id = 'ob-market-supervision-permission-confirm';
+    var cancel = button(tr('取消', 'Cancel'), function () {
+      if (busy) return;
+      confirm_.close(); confirm_.remove();
+      if (trigger && trigger.isConnected) trigger.focus();
+    });
+    cancel.id = 'ob-market-supervision-permission-cancel';
+    actions.append(confirmButton, cancel);
+    confirm_.append(head, body, actions);
+    confirm_.addEventListener('cancel', function (event) {
+      event.preventDefault();
+      if (busy) return;
+      confirm_.close(); confirm_.remove();
+      if (trigger && trigger.isConnected) trigger.focus();
+    });
+    document.body.append(confirm_);
+    confirm_.showModal();
+    confirmButton.focus();
   }
 
   function renderInstalled() {
@@ -200,7 +382,8 @@
     detail.replaceChildren();
     detail.append(el('h3', '', install.botName));
     detail.append(el('p', 'ob-market-note', install.entryId + ' · ' + install.version + ' · ' + tr('来源', 'Source') + '：' + install.sourceId));
-    detail.append(el('p', '', configLabel(install)));
+    var config = el('p', '', configLabel(install));
+    detail.append(config);
     if (!install.botAlive) {
       var again = button(tr('重新安装', 'Reinstall'), function () {
         var entry = entries.find(function (e) { return e.id === install.entryId; });
@@ -212,7 +395,7 @@
       var open = button(tr('打开这个 BOT', 'Open this bot'), function () { close(); callbacks.openBot(install.botId); }, 'ob-market-primary');
       detail.append(open);
       // 配置清单：模板声明的前提逐条呈现，能核对的（模型/工具）给出实际状态。
-      var reqs = Array.isArray(install.requirements) ? install.requirements : [];
+      var reqs = visibleRequirements(install.entryId, install.requirements);
       if (reqs.length) {
         var checklist = el('ul', 'ob-market-requirements');
         reqs.forEach(function (r) {
@@ -227,6 +410,7 @@
         install.bot.model ? tr('模型已选择。', 'Model selected.') : tr('先在 BOT 设置里选择本机 API 模型。', 'Choose a local API model in bot settings first.'));
       detail.append(hint);
     }
+    if (install.entryId === 'awesome/supervisor') renderSupervisionPermission(install);
     var missions = botMissions(install.botId);
     if (missions.length) {
       var section = el('section', 'ob-market-missions'); section.append(el('h4', '', tr('监督任务', 'Supervised missions')));

@@ -95,7 +95,7 @@ class BotCreationService {
     if (!validBotId(id)) throw fail('BOT_CREATION_INVALID', '无法分配 Bot 标识');
     const bot = { id, name: input.name, color: input.color || '#5b8cff', avatar: input.avatar || 'orbit',
       persona: input.persona || '', model, harness, agent, providerId: '', temperature: 0.7,
-      toolsEnabled: false, containerEnabled: false, permissionRevision: 0, settingsRevision: 0,
+      supervisionEnabled: false, toolsEnabled: false, containerEnabled: false, permissionRevision: 0, settingsRevision: 0,
       executionLocation: 'local', channels: { telegram: { connected: false, token: '' } },
       messages: [], files: [], skills: [], memory: { profile: '', journal: [] }, summary: null, createdAt: Date.now(),
       ...(requestId ? { creationRequest: { id: requestId, digest } } : {}) };
