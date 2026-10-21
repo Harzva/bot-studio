@@ -255,6 +255,13 @@ async function launch(profile, label) {
   const exit = new Promise(resolve => app.process().once('exit', (code, signal) => resolve({ code, signal })));
   for (const stream of ['stdout', 'stderr']) app.process()[stream]?.on('data', data => { entry.logs[stream].bytes += data.length; });
   active = { app, entry, exit }; save();
+  entry.offline = JSON.parse(read(path.join(evidence, 'offline-' + entry.pid + '.json')));
+  assert.equal(entry.offline.nonce, nonce, 'Fresh per-launch offline evidence required');
+  assert(entry.offline.installedBeforeReady && (!target || entry.startupBarrier?.verifiedBeforeResume), 'Pre-main offline proof required');
+  entry.offlineVerified = true;
+  const page = await app.firstWindow(); await page.locator('#chat-input').waitFor({ state: 'attached', timeout: 30000 });
+  active.page = page;
+  // Wait for startup archive work to finish before inspector evaluation loads files.
   entry.runtime = await app.evaluate(({ app }) => {
     if (!globalThis.__migrationOffline) throw new Error('Offline preloader was not installed before main');
     const load = process.getBuiltinModule('module').createRequire(app.getAppPath() + '/main.js'), fs = process.getBuiltinModule('fs'), path = process.getBuiltinModule('path'), crypto = process.getBuiltinModule('crypto');
@@ -263,12 +270,7 @@ async function launch(profile, label) {
     return { ...load('./src/runtime-info').createRuntimeInfo({ root: app.getAppPath(), kind: 'desktop', packaged: app.isPackaged, appVersion: app.getVersion() }),
       appPath: app.getAppPath(), executableSha256: digest(process.execPath), criticalFiles: Object.fromEntries(files.map(file => [file, digest(path.join(app.getAppPath(), file))])) };
   });
-  entry.offline = JSON.parse(read(path.join(evidence, 'offline-' + entry.pid + '.json')));
-  assert.equal(entry.offline.nonce, nonce, 'Fresh per-launch offline evidence required');
-  assert(entry.offline.installedBeforeReady && (!target || entry.startupBarrier?.verifiedBeforeResume), 'Pre-main offline proof required');
-  entry.offlineVerified = true;
-  const page = await app.firstWindow(); await page.locator('#chat-input').waitFor({ state: 'attached', timeout: 30000 });
-  active.page = page; save(); return active;
+  save(); return active;
 }
 async function ipc(method, input = {}) {
   const result = await active.page.evaluate(({ method, input }) => window.grokbot[method](input), { method, input: { ...scope, ...input } });
