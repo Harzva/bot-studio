@@ -15,7 +15,10 @@ const indexFile = path.join(workerData.dir, 'file-content-index.sqlite');
 for (const filename of [dbFile, indexFile]) if (fs.existsSync(filename) && (!fs.lstatSync(filename).isFile() || fs.lstatSync(filename).isSymbolicLink())) fail('UNSAFE_STORAGE');
 const identities = new DatabaseSync(dbFile);
 if(identities.prepare('PRAGMA user_version').get().user_version>1)fail('UNSUPPORTED_IDENTITY_SCHEMA');
-identities.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA cache_size=-8192;
+// The 100k-file name projection is about 24 MiB. A 32 MiB page-cache
+// budget keeps repeated literal searches from cycling through an 8 MiB cache.
+// This is SQLite's cache budget, not a bound on the worker's total memory.
+identities.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA cache_size=-32768;
  CREATE TABLE IF NOT EXISTS roots(root_key TEXT PRIMARY KEY,root_id TEXT NOT NULL,space_id TEXT NOT NULL,host_id TEXT NOT NULL,path TEXT NOT NULL,identity TEXT NOT NULL,revision TEXT NOT NULL,generation INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'unindexed',coverage TEXT NOT NULL DEFAULT '{}',updated_at INTEGER);
  CREATE TABLE IF NOT EXISTS files(file_id TEXT PRIMARY KEY,root_key TEXT NOT NULL,relative_path TEXT NOT NULL,parent_path TEXT NOT NULL,identity TEXT NOT NULL,kind TEXT NOT NULL,revision INTEGER NOT NULL,signature TEXT NOT NULL,content_digest TEXT,seen INTEGER NOT NULL,deleted_at INTEGER,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL);
  CREATE INDEX IF NOT EXISTS files_path ON files(root_key,relative_path,deleted_at);
