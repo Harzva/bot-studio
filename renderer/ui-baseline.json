@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "id": "openbot-native-ui-20261021-bot-assets-polish",
-  "uiSourceCommit": "b4243c2bc8058f4bcaf2bb082bb9e43c1e279373",
+  "id": "openbot-native-ui-20261021-harness-adapters",
+  "uiSourceCommit": "4a4ff95853edb4310993ed27bd78443ed7c4b9bc",
   "kernelSourceCommit": "4aca08af42442becc86c10e74e07680ca7d08ab9",
   "installedSourceSha256": "27af15aeba586f3b11a80fdf5c281c65ddf0bdb046ad35bf5c5e1dce067e15e4",
   "files": {
@@ -73,7 +73,7 @@
     "renderer/openbot-history-media.js": "2b07762e1fc39934abbac546adda38bb4b3bc2a86dce724af5d7aed6ee035e10",
     "renderer/openbot-interactions.js": "179edbda8b34a48807880a6deea56bdafa0ebf7970fa150c4bf22dce751696e1",
     "renderer/openbot-interactions.css": "0fe3ddf713bd9727942eebc08e08d1468a840dbb980101c9d42e0e866be8e012",
-    "renderer/openbot-agent-workspace.js": "e6f229e796e00015a0b883c78f0fa74f9bc1c610a4a7516ba0628dd08be60dd4",
+    "renderer/openbot-agent-workspace.js": "b544a16a0f24b8959e46b0d88b312b027080d321d81e43e0479cee902bacc184",
     "renderer/openbot-agent-workspace.css": "a4595f4a44d7e8e1e458cf04af876aae3695ce71a3fc1a8cb6eb5412e4cb6dd9",
     "renderer/openbot-org-workspaces.js": "b5aa7b95b77289de0a13b007bc1184dc74da633f3793a67426d2dfc3bb2d4ce1",
     "renderer/openbot-org-workspaces.css": "0997b7a8a9cba2c4c7dc0e2e731229efd35604506175e111db4eabbe2fc79cf7",
