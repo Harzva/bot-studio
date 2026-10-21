@@ -6,7 +6,7 @@
 
 ## 当前源码与所有权
 
-独立树 native-unified-workspace / codex/unified-workspace-native，产品提交7a72604bce3cc274f8492b35458f3cbd4e504294、基线及安装器资源冻结提交83989e97479f69ae70254df51e13461eb4c28520；组合候选版本0.11.0，源码摘要9c7cf568680770d8bb6a6f2845564cf9a1bbbfdd684c5a6bfee581518937f3f2（309文件）。基底 2eda1277，窄合 team e506597、desktop 25585de/9dcd8e6，另按文件窄合 executor-creation 1856ad9 产品。未整树替换 renderer，未复制其他树 WIP。executor-logos 仅窄导入已验收的23个静态素材/来源许可文件，用于本轮工程留痕；其新建选择器以及 chat-handoffs 等其余独立增量尚未合入，不作为本候选已完成能力。
+独立树 native-unified-workspace / codex/unified-workspace-native，当前frozen06产品提交90f0050b31ae09493594af33792c412051529dbb；组合候选版本0.11.0，源码摘要a0ef28658e35108f94bc9a4e34b53dc3a4dc2453696897e15676267f16cc7598（312文件），UI基线保持。基底 2eda1277，窄合 team e506597、desktop 25585de/9dcd8e6，另按文件窄合 executor-creation 1856ad9 产品。未整树替换 renderer，未复制其他树 WIP。executor-logos 仅窄导入已验收的23个静态素材/来源许可文件，用于本轮工程留痕；其新建选择器以及 chat-handoffs 等其余独立增量尚未合入，不作为本候选已完成能力。
 
 root 负责后端、主进程/预载装配、真实执行及交付。Luna（gpt-6-luna/max）负责统一导航组件、样式及 UI 行为与性能验证；另一 Luna 任务负责独立像素审查。后台子代理分别实施存储/恢复及检索，按明确窄范围交接；独立审查不冒充自审。
 
@@ -94,3 +94,100 @@ Codex可选历史入口源码阶段的10项UI脚本检查已过，证据在ui/co
 Codex历史源UI追加回归ui/codex-history-source-03已过12项／13图，包括默认关闭与关闭保存ACK前后两种旧state迟到情形；没有新增历史读取、偏好保持关闭。四次隔离source运行exit0/null，fixture清理、源码起止e9bf4409…稳定。root按14文件逐SHA复制原证据并保存copy-receipt；此前测试controller作用域及Electron evaluate参数问题作为脚本失败保留。最终实际包和真实本机来源仍待验证。
 
 文件协作补图复验ui/file-collaboration-source-20261021072050-32419-d473a38832c13a42通过6项／9图：补充详情收起、Human查看、BOT已引用文件的处理中状态与实际正文同屏；两次正常退出并清理，源码仍e9bf4409…。不修改产品来迁就截图；此前展开详情的8图无法单独证明正文可见，独立审查缺口按新图关闭。
+
+最终候选源码冻结后，完整npm链source/full-regression-04和实际Electron相关组source/electron-unified-final-02均exit0；两次起止摘要bda302f9…完全一致。核心986及所有附加组通过，统一／历史／文件协作182项，browser保留一个既有skip；不累加重叠测试。新基线70测试通过，保护摘要e62b108a…；仅两个自有UI文件更新，另外121文件与inline保持。App/DMG构建中，未安装，最终包硬门槛继续。
+
+候选frozen02已完成App/DMG构建及13项只读完整性核验（620依赖、73496实体、签名、只读挂载及正常detach），但不交付：新增CH07边界测试发现损坏SQLite被误报为格式不支持。原候选及红色回执保留于package/frozen02/not-for-delivery.json；修正损坏状态与界面提示后重新冻结和构建，不能用完整性通过代替功能通过。CH03改名／归属刷新和MODEL02多模型观察的新增测试已过；原资料修复后重试与字节保持也已验证。
+
+
+## Damaged history source correction / freeze 03
+
+Product c02f2bdbca1e0ea7f9f5f2768fc4dbd86500c010; baseline 972310413a13f165b48d18ca55b2bde79cafb8e4; desktop e916557f59a7596101984e8746989cc50ffd298023730156973cb974f69f687f /312. Source history 13 checks, 4 normal exits and owned-resource cleanup passed; independent two-image review ACCEPT. Damaged sources, unsupported schemas and missing sources are distinct; exact fixture repair and healthy second-source preservation verified. Only one reviewed renderer JS hash changed; 122 protected files and inline CSS unchanged, baseline tests70/70. NAV02/NAV04 script assertions strengthened; final package run still pending. frozen02 retained as not for delivery. Complete final regression/build/package/performance/actual workflows remain open.
+
+Final frozen03 npm chain passed (full-regression-05), core986 plus all additional groups; unified/history/file-collaboration185. Actual Electron Node runtime also185/185 (electron-unified-final-03). All receipts bind e916557f… before/after. Initial frozen03 build failed when its private snapshot under the shared system temporary directory disappeared during packaging (ENOENT); actor/mechanism unknown. Same-source retry uses a dedicated task-owned TMPDIR; original failure retained, no product/threshold changes.
+
+Frozen03 same-source retry completed and13 artifact checks passed: package/frozen03-retry/build-receipt.json and release-image/dmg-independent-verification.json. App /Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/package/frozen03-retry/output/OpenBot-darwin-arm64/OpenBot.app; DMG /Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/delivery/candidate-e916557/OpenBot-0.11.0-unified-workspace-arm64.dmg; DMG SHA 7cfdd959076388060ffc465bf9add4f6cea53e8ae50083ba0f663c3efdf73c82; ASAR 495da0904d0f331279f236b1a358c7a06985ad69c1c9743dabc437842df1a470. Read-only mounted image and candidate full tree73496entries/67244files/6238directories/14symlinks matched, normal detach. Candidate not installed; final App behavior/performance/actual executor/migration acceptance remains pending.
+
+Final standard package performance attempt01 stopped at query182: input observed, no matching search dispatch, later blank input/no result.181 prior queries correct; normal exit0/null, archive complete35files, owned profile removed, source stable, corpus untouched/restored. Trace retained in performance/candidate-frozen03-standard-01; no stress run. Separately,202 progress observations preserved a matching completed result but an additional unresolved-request overlap requirement made the continuity assessor false (source/periodic-continuity-diagnosis-03.json). That diagnostic does not waive the query182 failure.
+
+Standard package attempt02 completed800/800 correct queries; cold/warm P95 names115/105.4ms, content hits121.7/98.6ms and complete nohit101/88.3ms all pass. First input-loss incident was not reproduced, not declared fixed. The runner then failed cancellation telemetry because ElectronApplication.evaluate passes the Electron module as argument1 and caller queryId as argument2. Saved trace proves actual cancellation true/CANCELLED, UI27.9ms and worker0.333166ms. Only the callback signature was corrected; source/cancellation-telemetry-contract-03.json reproduces both old failure and corrected lookup offline. Continuity assay correction separately passed9 positive/negative checks. Full attempt03 remains required for updates/restart and final acceptance; no numeric threshold or product change.
+
+Standard03 completed the full runner but finalAcceptance=false: updates add P95=2428.790208ms/change=2123.779ms vs2000ms; chat input72.8ms vs50ms. All800 queries and query P95, index23.61s, cancellation27.5ms/0.651375ms, restart3.255s/first content126.1ms, scroll49.7ms pass. Two normal exits/archives; owned profile removed, source unchanged. No pressure run. Root-level single-file notifications currently recurse the complete tree (worker per-update1.0–2.07s); root preparing bounded leaf reconciliation regression/fix. Luna diagnoses the same real keypress using in-renderer and driver timing before any claim about the chat latency. Frozen03 remains not deliverable.
+
+Freeze04 product de6f6e53be68102febf96da602d7f593936fbd22 / source b04344990d8a792e6f25853739de0c276e35b82fe612809cd8cb562784d9eeab (312 files). Only worker product code changed: known root leaf notifications no longer recurse unrelated directories; directory/ignore/ambiguous notifications retain full reconciliation. Regression initially failed3!=2 discovered, then17 related tests passed including rename/delete/type changes and hidden coverage. Renderer/UI baseline unchanged. A60-sample paired input diagnostic on frozen03 found renderer P95 26.8ms vs driver37.9ms and up to33.4ms extra observation delay; this does not prove the old72.8ms cause. Future input/scroll timestamps record two RAFs inside renderer events;50ms threshold unchanged. Full regression06 running, next package not built. Removed only verified duplicate frozen02 unpacked App and frozen03 DMG staging tree; both original DMGs/reports and frozen03 runnable App retained, cleanup receipt source/duplicate-build-cleanup-04.json. No canonical/real home/other worktree change.
+
+Freeze04 full npm regression06 and Electron runtime regression04 both passed; before/after source b0434499 and HEAD de6f6e53 stable. Unified/history/file-collaboration188/188. Build04 uses task-owned private TMPDIR and existing APFS-clone DMG staging option; App generated, image creation underway. Final App acceptance remains open.
+
+Freeze04 build completed normally at2026-10-21T09:04:51.620Z with frozen source/HEAD unchanged. New DMG delivery/candidate-b043449/OpenBot-0.11.0-unified-workspace-arm64.dmg SHA959c2b25abeb007205ba6e984324671245115c3824fbca03fe0be7013e3abe3b; ASARaddb739c0b704c0696346a52fd2fcaf0fb11af7a4b258f9913aa724b6ed0c863. Read-only integrity verification running; no App behavior/final delivery claim.
+
+Freeze04 read-only integrity verification passed13/13: candidate and mounted full App73496entities/67244files/6238directories/14symlinks,1259654054bytes, treeSHA7d2cf65d065258626ac1f0359c989902bf3c27c97726922f0b110a997d1d3a5d.620 dependencies/physical DSH Node22.23.3/ad-hoc deep strict signatures, normal detach and before/after source/image/ASAR hashes matched. Luna owns serialized final standard performance then pressure only if standard fully passes; root performs no concurrent App/build/model work.
+
+Frozen04 final standard performance accepted:800 steady queries correct/841 including updates+restart, cold/warm nameP95134.5/102.7ms, hit159.5/127.4ms, nohit122.3/111.1ms; index26.085s; add/change/deleteP95383.1/415.3/427.2ms; cancel28.4ms/0.674ms; chat/scroll27.7/28.5ms; restart4.260s/223.3ms. Two normal exits/archives, profile deleted, fixed corpus restored, source stable, Luna screenshots accepted. Pressure and other final gates pending.
+
+
+Frozen04压力运行完成但未通过：名称冷/热P95 207.1/224.3ms超过150ms；841/841查询正确，两个正常退出与归档、资料清理、语料恢复。同步ps采样一次超时且补采CPU不完整，全部原件保留。压力重启与内存对象口径由独立早期证据审计，不追改旧报告通过。
+
+Frozen05优化名称索引投影（完整记录仅对命中项加载），产品a879552/source fd5b389c…/312，UI保持。Electron实际运行时189/189通过；完整npm回归07遇会议模块独占锁MEETING_LOCKED，正核查，未声称全绿。新的异步CPU/RSS与索引磁盘测量器11项契约通过；后续App完整标准/压力/导航/历史/协作/真实执行与迁移都需绑定新包，原有最终53条仍未提前关闭。
+
+
+Frozen05完整npm回归08通过（核心986、各附加组、统一189，browser仍1既有skip），实际Electron相关组05同样189/189通过；build05于2026-10-21T09:44:44.344Z完成，三份前后source fd5b389c与HEAD a879552一致。完整回归07会议锁失败保留，单文件26项与新完整链均未复现，不能宣称根因已确定。DMG eaa964b8f3a99191fff11b57cbc8505d450448f3cf0461386372d57c339b76b2，ASAR34b2e6906b2ca720235ebb0529260d365e94a625008e63247b9aa384b6e08d67；独立只读完整性正在验证。
+
+
+Frozen05最终真实Codex历史02通过8项：两个来源可用、未主动启用时0读取；真实项目目录17条会话可见，未归工程列表实际30→60分页117ms、标题搜索315ms、非空只读正文173ms。历史归属未知不强归项目；只记录HMAC/计数/时间，无原始正文截图或日志。App正常exit0、归档完成、owned profile/recovery/home/tmp四目录删除，ASAR34b2e690保持。第一次history-real-final因测试额外假设项目>30而失败，真实元数据counts证明最大17、未归组上千；脚本分开验证project根与真实未归组分页，经独立review后完成02，不修改产品或原历史。
+
+Frozen05性能harness异步采样和口径复核完成，SHA4ab494dc…，23契约/正反例与独立审查通过。压力重启5s/2s按早期冻结为记录项但不得缺失；main绝对采样RSS≤既有512MiB为保守充分判据，完整保留全树/增量和误差。首次压力索引期间新增30输入+30滚动及真实coverage进度重叠证明，50ms未变。Luna独占最终实际标准→压力→四组UI；root无并发App/build/model。
+
+
+Frozen05 standard01跑完但原finalAcceptance=false，仅周期重扫连续性判据未通过；841/841正确，cold/warm nameP9587/97ms、hit102.3/115.3、nohit93.7/89.9；index20.488s、updates354.15/378.99/399ms、chat/scroll23.8/16.5ms、restart2.965s/189.8ms、cancel93ms/49.986ms均达门槛。异步资源采样health通过、main绝对峰529,809,408bytes，两次正常退出/归档，profile及临时目录清理。Luna接受3真实图。原评估固定取首个周期扫描（该场202progress全部处在两个name查询之间的空输入间隙），遗漏后续第二场同query结果真实保留。正独立复核逐场严格判定，不修改原报告或数值；未运行压力。root现独占最终真实两执行器链，严格3次提交无自动重试。
+
+## 当前交付门槛快照（frozen05）
+
+此处为当前状态，下方及前文旧阶段记录不替代最终包证明。产品 a879552 / fd5b389，DMG eaa964b8，ASAR 34b2e690；不再追加功能范围。
+
+- 完整 npm08、Electron05 专项189项、真实产物13项，以及两来源真实Codex历史02已通过。
+- 标准10k／500MB实测841次正确；原报告仅周期重扫判定失败。root 已接受原始第二场扫描的独立完整证据及单独纠正回执 `source/root-standard-adjudication-05.json`，原 false/exit1 保留。压力100k／5GB最终包尚待验。
+- 真实Codex→Kimi→负责人3次提交与同资料UI重放/归档清理完成。独立33项检查、36/36归档文件、3个Run各25个身份关联字段通过；root-real-chain-adjudication-05单独接受第13节链路。两原报告false、5次偏好保存守卫拒绝及截图红字保留，不关闭NAV04；没有新增模型调用。
+- 主UI／scope／历史边界夹具／文件协作最终包、旧资料副本迁移恢复、独立最终视觉及53项证据关闭仍待完成。运行窗口依次串行，root不与Luna同时启动App。
+- 候选安装包旁已准备SHA256SUMS；尚未宣称可交付或安装。完成后将执行关闭校验器并交付安装包与报告。
+
+最终迁移M02：packaged主入口离线守卫已证实在产品main首行前安装；测试 --inspect-brk 的原生调试选项被索引worker继承，人工精确恢复后新项目/任务/关系/草稿/文件索引初检完成。但测试诊断连接未及时关闭，阻塞App退出并使归档helper超时；随后仅清理诊断helper，App正常exit0/null，原历史备份逐项保持。M02保留失败，不据此关闭迁移。只修测试guard，对确切索引worker显式execArgv:[]，候选产品不变；最终UI N/S/H/F先由Luna串行验收，之后另做fresh M03和压力。
+
+## frozen06 展开状态修正（当前源码，最终包待构建）
+
+最终N在frozen05中证实真实缺陷：保存文件根展开分类覆盖了之前的工程展开分类。root仅修unified-thread-store.js的偏好合并，完整保留同级分类和明确清空语义。两个新增回归修前失败、修后全部7项通过；项目/目录交错、false、重开、幂等和空间隔离均覆盖。产品提交90f0050b31ae09493594af33792c412051529dbb，source a0ef28658e35108f94bc9a4e34b53dc3a4dc2453696897e15676267f16cc7598，UI123/1inline摘要保持。Luna正在用不变N断言执行源码回归。新包与最终组尚待运行；既有frozen05证据保留原摘要，不改称frozen06通过。
+
+frozen05的迁移M03已完整通过：4次真实包启动/正常退出、5份归档验证、86份原件保持、5 BOT/8条旧消息投影、新任务/草稿/关系/文件身份及新增消息恢复一致。root清理3份自有活动/恢复检查profile，保留归档和外部绑定夹具；M01/M02失败及测试干预原件保留。
+
+frozen06源码N一次通过17/17，原NAV04重启断言保持，Luna直接复核28图；3次正常退出/归档、零pageErrors，只有本机loopback夹具请求。root已启动完整npm09、实际Electron06专项和候选06构建（session8843），均写新证据路径；新包尚未宣布通过，完整53项仍未关闭。
+
+frozen06 完整npm09 exit0、实际Electron06专项191/191、build06及13项只读产物核验通过，源码与HEAD前后保持。DMG f356d9d40bb3dc4322c19b360eca1f55d603f36cc54de29ac25371ab8e14f0f0；ASAR 9408f4f496c013d97a2adeb51b3c6fd117ca2e1f49f40ec31a47889c755e424b；物理树73496实体/67244文件逐项一致，deep/strict签名通过，镜像正常卸载。仅ad-hoc、未安装。Luna现独占最终包N/S/H/F串行窗口（package/main-final-06等），root只离线文档；标准/压力、真实历史、迁移和真实最终任务链待新包完成，不把旧05结果改标06。
+
+frozen06最终包N通过17/17，source/包身份一致、原NAV04重启断言通过，Luna看过28张实际图；3次正常退出、全部归档complete，测试profile清理。当前继续S/H/F，独立Luna只读复核代表图；完整性能与真实源/迁移/执行链还未关闭。
+
+frozen06最终包S功能13/13通过，两次正常退出及归档、profile清理；撤销目录授权后的窄侧栏状态文字仍待独立视觉判断，未关闭NAV06。H历史夹具13/13通过、15张图由Luna直接复核，4次正常退出及归档，profile/recovery/两个自有Codex homes清理；实际本机历史源HR仍待新包验证。F正在验收，标准/压力/迁移/最终真实执行链继续保留待验状态。
+
+frozen06 F最终包6/6通过、9图复核、两个正常退出和归档、owned profile清理。然而两位Luna均判定S撤权状态侧栏诊断逐字竖排且Reindex裁切，属于恢复视图视觉阻断；frozen06不作为可交付。Luna仅修该布局并补中英/宽度验证，root随后冻结修正版；旧06通过记录保持原摘要。
+
+修正版07产品49454f3已提交：CSS布局修复通过独立视觉复核后，另外确认撤权仍显示旧计数/watcher，已按SCOPE02清空当前索引状态、失效同root请求并拒绝迟到事件覆盖。真实源S scope-revocation-source-07一次15/15、3次正常退出/归档和profile清理；真实成功IndexStatus回包延迟到撤权后释放，旧统计没有恢复。独立实际函数Promise契约12/12且代码审阅无阻断。最后三图独立复核/新基线/构建待完成；旧06不交付。
+
+
+## 2026-10-21 corrected frozen07 final candidate
+
+Product `0bf27614b51d3cadf4fff40036ea15af0800992a`, source `662a013cb6205e002bcc150f0cbe3bc2110f5d716b3b61b75b7796ae1ff6df1c` (312 files), UI protected digest `e4fea3cc1814904251993d2901aab43e83d21d8a6af967a69ebbcaef6ebc0814` (123 files/1 inline). Root fixed a proven pending-checkpoint atomic replacement race: old fd becomes unlinked between open/fstat. It now closes/reopens only a verified safe replacement, at most3 opens, retaining complete checks and rejecting disappearance/unsafe replacement. Source red/green, two17-test lifecycle suites and independent reviews retained under `source/profile-pending-race-07/`. Original UE07 failure stays unchanged.
+
+Full npm11 passed (one existing browser environment skip); actual Electron-as-Node202/202; baseline and isolated build passed. Candidate App is `package/frozen07-corrected/output/OpenBot-darwin-arm64/OpenBot.app`; DMG `delivery/candidate-662a013/OpenBot-0.11.0-unified-workspace-arm64.dmg` SHA `966ab167df571cb464a53646de4326e8cbb17bef6dabf590d1c7edc012fa2dd7`, ASAR `d13aaa1701262ed51f26765401a38076c5571ee5822378be5ca7457069049ac3`. All13 release-image checks passed, normal read-only detach; independent30-check U/UE/B audit passed. No final53 closure or installation claim.
+
+Initial packaged S `package/scope-final-07` failed after1 behavior check: first More → Space mode operation timed out while actual failure image showed the legacy Delegate task modal. Cause unproven (no prior pointer trace); packaged identity was correct, normal exit/archive/profile cleanup passed. Luna owns one fresh trace-instrumented diagnostic, same immutable App, no forced clicks/product change/automatic retry. N/H/F/P/Pstress/HR/M/X final07 still not_run. Prior05/06 passes remain historical.
+
+## 用户追加：侧边栏偏好与任务创建者头像（实施中）
+
+方案升级1.7，保持原53项并追加SV01–SV06，共59项。全局显示偏好复用既有Store、settings revision和Meta Profile；BOT/工程/文件默认全开、横向标签，允许下拉和非空组合。原生任务/会话存宿主创建者，历史派发组严格校验，无依据不推测。后端偏好88/88及兼容72/72、创建者与store53/53通过；源UI实际24检查与14张中英浅深/980/1280截图独立视觉通过；native dropdown键盘明确待最终包前台核验，不标追加验收完成。
+
+旧corrected07的S15、N17、H13、F6及正常退出/归档证据保留原源662a013c归属。新源码产品b88645f、基线f934774，desktop e1e96be6128ba851eb5d8917f9c314208d079c1a5ac8e4a909c8e154a09d56fd/313，已开始frozen08回归与构建。F旧截图980px及后续1280长标题重叠已窄修，源UI在两宽度核验几何和实际点击通过；其他121保护文件与inline保持。当前没有正式安装或真实home修改。
+
+
+## 2026-10-21 后续原生主线合流与交接动效修订（进行中）
+
+用户要求正文去除交接装饰箭头，侧栏头像改为细线与流动亮点。当前正式主线已前进至 native-bot-service-install /6bdf4f26（0.10.26，含既有团队、执行器创建、聊天交接、BOT API/MCP）；准备按 Git 与文件差异合流，保留全部已验能力及本树统一工作空间，不整树替换 renderer。视觉由 Luna 按实际截图确认后实现，尚未改入产品。
+
+旧 frozen08-corrected 的 U13 与 UE219 通过；构建命令正常退出，但 sync-cloud-resources 为 cloud-resources/npm-package.json 同步 sidebar 测试命令，使 source 从 e1e96be6… 变为 cde4d573…，稳定性守卫拒绝交付。旧App/DMG只保留中间证据，无发布manifest，不当最终包。后续先同步生成资源再冻结；失败原件保留。未启动/安装该候选，未替换正式App或用户资料。

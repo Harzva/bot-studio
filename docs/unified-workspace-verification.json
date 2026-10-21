@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "goal": "统一工作空间完整交付",
   "planPath": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/OPENBOT-UNIFIED-WORKSPACE-DELIVERY-PLAN.md",
-  "planSha256": "3db73f8b1fe1906b627fe95210e03d2b5520966e8119154cbaa1c093a35b5a00",
+  "planSha256": "4d90f93fd991b7b7806a8114d3e7d759ca2ace8287f52cea117b438fddc957d3",
   "status": "in_progress",
-  "updatedAt": "2026-10-21T06:12:18.127495+00:00",
+  "updatedAt": "2026-10-21T14:10:27.589378+00:00",
   "source": {
     "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-unified-workspace",
     "branch": "codex/unified-workspace-native",
@@ -28,14 +28,74 @@
       }
     ],
     "frozenCandidate": {
-      "productCommit": "7a72604bce3cc274f8492b35458f3cbd4e504294",
-      "baselineCommit": "83989e97479f69ae70254df51e13461eb4c28520",
-      "sourceSha256": "9c7cf568680770d8bb6a6f2845564cf9a1bbbfdd684c5a6bfee581518937f3f2",
-      "sourceFiles": 309,
-      "uiProtectedSha256": "85051b1617aec3bab991fec79d88e950684da083396b0fc94991f2ac1bf8f28b",
-      "evidence": "source/frozen-source-01.json",
-      "status": "prior_to_codex_history_extension"
-    }
+      "productCommit": "0bf27614b51d3cadf4fff40036ea15af0800992a",
+      "sourceCommit": "0bf27614b51d3cadf4fff40036ea15af0800992a",
+      "baselineCommit": "0b29137198b2fabff971b0aee425b1893d64c3a8",
+      "sourceSha256": "662a013cb6205e002bcc150f0cbe3bc2110f5d716b3b61b75b7796ae1ff6df1c",
+      "sourceFiles": 312,
+      "uiProtectedSha256": "e4fea3cc1814904251993d2901aab43e83d21d8a6af967a69ebbcaef6ebc0814",
+      "evidence": "source/frozen-source-07-corrected.json",
+      "status": "superseded_by_user_sidebar_preferences_amendment",
+      "scope": "Revocation presentation and late-response invalidation; bounded safe reopen after shutdown checkpoint atomic replacement. Final package gates pending.",
+      "candidateArtifact": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/delivery/candidate-662a013/OpenBot-0.11.0-unified-workspace-arm64.dmg",
+        "sha256": "966ab167df571cb464a53646de4326e8cbb17bef6dabf590d1c7edc012fa2dd7",
+        "asarSha256": "d13aaa1701262ed51f26765401a38076c5571ee5822378be5ca7457069049ac3",
+        "candidateApp": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/package/frozen07-corrected/output/OpenBot-darwin-arm64/OpenBot.app"
+      }
+    },
+    "previousFrozenCandidates": [
+      {
+        "productCommit": "7a72604bce3cc274f8492b35458f3cbd4e504294",
+        "baselineCommit": "83989e97479f69ae70254df51e13461eb4c28520",
+        "sourceSha256": "9c7cf568680770d8bb6a6f2845564cf9a1bbbfdd684c5a6bfee581518937f3f2",
+        "sourceFiles": 309,
+        "uiProtectedSha256": "85051b1617aec3bab991fec79d88e950684da083396b0fc94991f2ac1bf8f28b",
+        "evidence": "source/frozen-source-01.json",
+        "status": "prior_to_codex_history_extension"
+      },
+      {
+        "productCommit": "2d227f18da5b28d96c0bb071d9fc6ebf8be22866",
+        "baselineCommit": "c14780fc2d3844185138ac7b4de9f700dc7b2d19",
+        "sourceSha256": "bda302f916eea77e2ab1c7def7239acb888da75083dbcc8d617f2fa7b29075ea",
+        "sourceFiles": 312,
+        "uiProtectedSha256": "e62b108a73bf99e08752e9b2ec3409562641bf2a29675baa69aea8586de490f1",
+        "evidence": "source/frozen-source-02.json",
+        "status": "not_for_delivery_CH07_corruption_classification",
+        "inspection": "package/frozen02/not-for-delivery.json"
+      },
+      {
+        "productCommit": "c02f2bdbca1e0ea7f9f5f2768fc4dbd86500c010",
+        "baselineCommit": "972310413a13f165b48d18ca55b2bde79cafb8e4",
+        "sourceSha256": "e916557f59a7596101984e8746989cc50ffd298023730156973cb974f69f687f",
+        "sourceFiles": 312,
+        "uiProtectedSha256": "5cc54a5cfb99cfe134a2e3a56dea3c9569fb1b85e5c969e9ade6fcaeec8c6f1b",
+        "evidence": "source/frozen-source-03.json",
+        "status": "not_for_delivery_standard_update_and_chat_response_gates"
+      },
+      {
+        "productCommit": "de6f6e53be68102febf96da602d7f593936fbd22",
+        "sourceCommit": "de6f6e53be68102febf96da602d7f593936fbd22",
+        "baselineCommit": "972310413a13f165b48d18ca55b2bde79cafb8e4",
+        "sourceSha256": "b04344990d8a792e6f25853739de0c276e35b82fe612809cd8cb562784d9eeab",
+        "sourceFiles": 312,
+        "uiProtectedSha256": "5cc54a5cfb99cfe134a2e3a56dea3c9569fb1b85e5c969e9ade6fcaeec8c6f1b",
+        "evidence": "source/frozen-source-04.json",
+        "status": "not_for_delivery_stress_name_latency_and_measurement_failures",
+        "scope": "Only src/unified-search-worker.js changed from frozen03; renderer and UI baseline unchanged."
+      },
+      {
+        "productCommit": "a879552522fbc0a8ed5e7b49742b945da69a98a0",
+        "sourceCommit": "a879552522fbc0a8ed5e7b49742b945da69a98a0",
+        "baselineCommit": "972310413a13f165b48d18ca55b2bde79cafb8e4",
+        "sourceSha256": "fd5b389cde36073c0d157b1fd7ea25601e37fd1a79defe626afea8bc69cd94d7",
+        "sourceFiles": 312,
+        "uiProtectedSha256": "5cc54a5cfb99cfe134a2e3a56dea3c9569fb1b85e5c969e9ade6fcaeec8c6f1b",
+        "evidence": "source/frozen-source-05.json",
+        "status": "historical_not_for_delivery_preference_scope_corrections_required",
+        "scope": "Only name-search index projection changed from frozen04; renderer/UI baseline unchanged. New candidate requires fresh final package acceptance."
+      }
+    ]
   },
   "artifact": null,
   "evidenceRoot": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace",
@@ -389,7 +449,7 @@
     "independentBackendAudit": "source/final-audit/review.json",
     "sourceLifecycle": "source/lifecycle-03/report.json",
     "persistentBrowserMigration": "migration/persistent-browser-policy03/real-legacy-rehearsal-summary.json",
-    "fullRegression": "source/full-regression-03.json + .log: full npm chain exit0, frozen source stable; unified136 pass; existing browser1 skip",
+    "fullRegression": "source/full-regression-05.json + .log: complete npm chain exit0, frozen03 source stable; core986 and all additional groups pass, unified/history/FC185 pass; existing browser1 skip",
     "deliveryGateTests": "source/delivery-verifier-01.tap",
     "immediateRestart": "source/lifecycle-immediate-01/report.json",
     "independentHelperReview": "source/helper-independent-parent-review.json",
@@ -423,9 +483,9 @@
       "passed": 40,
       "scope": "Existing task snapshots, native draft controller and steering renderer regression; direct native Bot navigation actual UI rerun pending"
     },
-    "frozenSource": "source/frozen-source-01.json",
-    "electronUnifiedFinal": "source/electron-unified-final-01.json + .tap:136/136 pass, frozen source stable",
-    "uiBaseline": "123 files/1 inline,70 protection tests pass; source/ui-baseline-123-01.tap",
+    "frozenSource": "source/frozen-source-03.json",
+    "electronUnifiedFinal": "source/electron-unified-final-03.json + .tap:185/185 pass under actual Electron Node runtime, frozen03 source stable",
+    "uiBaseline": "123 files/1 inline,70 tests pass; source/ui-baseline-corrupt-source-02.tap",
     "sourceUI": "ui/cxluna-source-run-45/unified-workspace-ui.json:26 scenario receipts, normal exit/archive/cleanup; source fingerprint predates baseline metadata and cloud package metadata synchronization",
     "independentVisual": "ui/engineering-independent-review.json",
     "independentPrebuild": "source/final-prebuild-audit/report.json",
@@ -454,9 +514,630 @@
       "screenshots": 13,
       "normalExits": 4,
       "scope": "Owned history fixtures only; default-off and both sides of preference ACK race passed. Real local sources and final package remain pending."
+    },
+    "independentVisualLatest": [
+      "ui/codex-history-independent-review-03.json",
+      "ui/file-collaboration-independent-review-02.json"
+    ],
+    "codexHistoryCorruptSource": {
+      "source": "ui/codex-history-corrupt-source-05/unified-workspace-codex-history-ui.json",
+      "checks": 13,
+      "normalExits": 4,
+      "profileAndHomesRemoved": true,
+      "independentReview": "ui/codex-history-corrupt-source-independent-review.json",
+      "decision": "ACCEPT",
+      "scope": "Owned fixtures only; actual sources and final package pending"
+    },
+    "deliveryBoundaries": {
+      "node": "source/delivery-boundaries-node-02.tap",
+      "electron": "source/delivery-boundaries-electron-02.tap",
+      "testsEach": 33,
+      "coverage": "CH03 rename/membership; MODEL02 multiple observations; CH07 empty/missing/corrupt/unsupported/repair"
+    },
+    "frozen03Package": {
+      "build": "package/frozen03-retry/build-receipt.json",
+      "integrity": "package/frozen03-retry/release-image/dmg-independent-verification.json",
+      "candidateApp": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/package/frozen03-retry/output/OpenBot-darwin-arm64/OpenBot.app",
+      "dmg": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/delivery/candidate-e916557/OpenBot-0.11.0-unified-workspace-arm64.dmg",
+      "sourceSha256": "e916557f59a7596101984e8746989cc50ffd298023730156973cb974f69f687f",
+      "asarSha256": "495da0904d0f331279f236b1a358c7a06985ad69c1c9743dabc437842df1a470",
+      "dmgSha256": "7cfdd959076388060ffc465bf9add4f6cea53e8ae50083ba0f663c3efdf73c82",
+      "checks": 13,
+      "appEntries": 73496,
+      "dependencyCount": 620,
+      "installed": false,
+      "normalDetach": true,
+      "failedAttempt": "package/frozen03/build-failure-analysis.json"
+    },
+    "frozen03StandardSearch": {
+      "report": "performance/candidate-frozen03-standard-01/ui-performance.json",
+      "status": "failed",
+      "queriesCorrect": 181,
+      "queriesAttempted": 182,
+      "firstIndexMs": 20778.61,
+      "sourceStable": true,
+      "normalExit": true,
+      "archiveComplete": true,
+      "ownedProfileRemoved": true,
+      "corpusRestored": true,
+      "failure": "Query182 input observed but no matching main search dispatch; later DOM input empty and result absent. Root cause under diagnosis; no pressure run.",
+      "continuityAnalysis": "source/periodic-continuity-diagnosis-03.json"
+    },
+    "frozen03StandardSearch02": {
+      "evidence": "performance/candidate-frozen03-standard-02/ui-performance.json",
+      "status": "failed_harness_cancellation_telemetry_argument",
+      "details": "800/800 queries correct; cold/warm P95 name115/105.4ms, content hit121.7/98.6ms, complete nohit101/88.3ms. Earlier input loss not reproduced; not a root-cause fix. Actual cancellation true/CANCELLED; telemetry callback used Electron module as queryId. Narrow callback correction independently reproduces old null and new records from saved trace; UI27.9ms/worker0.333166ms. No numeric thresholds changed; updates/restart and complete rerun remain pending.",
+      "diagnosis": "source/cancellation-telemetry-contract-03.json",
+      "continuityAssay": "source/periodic-continuity-assessor-test-03.json"
+    },
+    "frozen03StandardSearch03": {
+      "evidence": "performance/candidate-frozen03-standard-03/ui-performance.json",
+      "status": "final_app_gates_failed",
+      "details": "800/800 steady queries correct; all query P95,23.61s index,27.5ms UI cancellation/0.651375ms worker,3.255s restart and126.1ms first content query passed. Updates add P95=2428.790208ms and change=2123.779ms exceed2000ms; chat input72.8ms exceeds50ms; scroll49.7ms passes. Two normal exits/archives and owned cleanup. No stress run. Root found root-level leaf notifications trigger recursive full-root scan; targeted fix/regressions preparing. Chat latency simultaneous in-renderer vs driver measurement pending. Original input-loss still not reproduced and not claimed fixed."
+    },
+    "rootLeafPerformanceFix": {
+      "commit": "de6f6e53be68102febf96da602d7f593936fbd22",
+      "red": "source/root-leaf-reconciliation-red-04.tap",
+      "green": "source/root-leaf-reconciliation-green-04-final.tap",
+      "relatedTests": 17,
+      "inputDiagnostic": "performance/candidate-frozen03-input-diagnostic-01/ui-performance.json",
+      "details": "Root leaf notifications no longer traverse unaffected directories; directory and ignore events retain full reconciliation. Added rename/delete/recreate/type change/ignored coverage/missed-event regressions. Diagnostic same-keypress renderer P95=26.8ms vs driver37.9ms, max extra33.4ms; old72.8ms not reproduced/attributed. Input and scroll timer records double RAF inside renderer events; thresholds unchanged. Memory records main-process upper bound as well as existing complete process-tree RSS, no gate changed.",
+      "cleanup": "source/duplicate-build-cleanup-04.json"
+    },
+    "frozen04Regression": {
+      "sourceSha256": "b04344990d8a792e6f25853739de0c276e35b82fe612809cd8cb562784d9eeab",
+      "fullRegression": "source/full-regression-06.json",
+      "electronRegression": "source/electron-unified-final-04.json",
+      "status": "pass",
+      "scope": "Full npm chain and 188 unified/history/file-collaboration tests in Electron runtime; final packaged App acceptance remains pending."
+    },
+    "frozen04Build": {
+      "status": "pass",
+      "receipt": "package/frozen04/build-receipt.json",
+      "frozenReleaseInput": "package/frozen04/frozen-release-input.json",
+      "sourceSha256": "b04344990d8a792e6f25853739de0c276e35b82fe612809cd8cb562784d9eeab",
+      "dmgSha256": "959c2b25abeb007205ba6e984324671245115c3824fbca03fe0be7013e3abe3b",
+      "asarSha256": "addb739c0b704c0696346a52fd2fcaf0fb11af7a4b258f9913aa724b6ed0c863",
+      "installed": false,
+      "integrity": "package/frozen04/release-image/dmg-independent-verification.json",
+      "integrityChecksPassed": 13
+    },
+    "frozen04StandardPerformance": {
+      "status": "pass",
+      "report": "performance/candidate-frozen04-standard-01/ui-performance.json",
+      "sourceSha256": "b04344990d8a792e6f25853739de0c276e35b82fe612809cd8cb562784d9eeab",
+      "initialIndexMs": 26084.568,
+      "queryCorrectness": {
+        "total": 841,
+        "correct": 841,
+        "completeNoHit": 200
+      },
+      "updateSummary": {
+        "add": {
+          "n": 10,
+          "p50Ms": 315.0631669999857,
+          "p95Ms": 383.098708000005,
+          "maximumMs": 383.098708000005
+        },
+        "change": {
+          "n": 10,
+          "p50Ms": 362.3821659999958,
+          "p95Ms": 415.30100000000675,
+          "maximumMs": 415.30100000000675
+        },
+        "delete": {
+          "n": 10,
+          "p50Ms": 393.7610830000194,
+          "p95Ms": 427.1910419999913,
+          "maximumMs": 427.1910419999913
+        }
+      },
+      "chatInputP95Ms": 27.69999998807907,
+      "scrollP95Ms": 28.5,
+      "restartReadyMs": 4259.594417000015,
+      "scope": "Final candidate standard set only; pressure and remaining final workflows pending."
+    },
+    "frozen04Stress": {
+      "status": "failed",
+      "evidence": "performance/candidate-frozen04-stress-01/ui-performance.json",
+      "nameColdP95Ms": 207.1,
+      "nameWarmP95Ms": 224.3,
+      "details": "841 correct queries, complete run and normal cleanup. Name latency failed150ms; old synchronous ps timed out. Raw pressure restart13.285s and tree RSS delta retained; gate scope separately audited, original report unchanged."
+    },
+    "frozen05Regression": {
+      "electron": "source/electron-unified-final-05.json",
+      "electronStatus": "passed189",
+      "full": "source/full-regression-07.json",
+      "fullStatus": "failed_MEETING_LOCKED_under_investigation",
+      "fullFinal": "source/full-regression-08.json",
+      "fullFinalStatus": "passed",
+      "previousFullFailureRetained": true,
+      "meetingSingleRecheck": "source/meeting-service-single-recheck-08.json"
+    },
+    "frozen05Build": {
+      "status": "passed",
+      "receipt": "package/frozen05/build-receipt.json",
+      "artifactIdentity": "package/frozen05/frozen-release-input.json",
+      "integrityStatus": "passed13",
+      "finalAcceptance": "pending",
+      "integrityEvidence": "package/frozen05/release-image/dmg-independent-verification.json"
+    },
+    "frozen05RealHistory": {
+      "status": "passed",
+      "evidence": "package/history-real-final-02/unified-workspace-real-history-ui.json",
+      "checks": 8,
+      "actualLocalSources": 2,
+      "paginationKind": "projectless list, including unknown membership; no invented project association",
+      "paginationRows": [
+        30,
+        60
+      ],
+      "pageVisibleMs": 117,
+      "titleSearchVisibleMs": 315,
+      "bodyVisibleMs": 173,
+      "normalExit": true,
+      "ownedResourcesCleaned": true,
+      "priorFailureRetained": "package/history-real-final/unified-workspace-real-history-ui.json"
+    },
+    "frozen05Measurement": {
+      "status": "reviewed_for_actual_run",
+      "harnessSha256": "4ab494dca8e3e56ad3178af6d79f3d300488e3e1e661f1cbdf1316304287b27c",
+      "contractEvidence": "source/resource-gate-measurement-07.json",
+      "rootReview": "source/root-harness-review-05.json",
+      "scopeReview": "source/performance-gate-scope-review-04.md",
+      "numericThresholdsUnchanged": true,
+      "actualPerformance": "standard01_completed_needs_continuity_adjudication"
+    },
+    "frozen05Standard01": {
+      "status": "accepted_with_separate_assessor_correction",
+      "evidence": "performance/candidate-frozen05-standard-01/ui-performance.json",
+      "correctQueries": 841,
+      "nameP95ColdWarmMs": [
+        87,
+        97
+      ],
+      "contentHitP95ColdWarmMs": [
+        102.3,
+        115.3
+      ],
+      "noHitP95ColdWarmMs": [
+        93.7,
+        89.9
+      ],
+      "indexMs": 20488.38575,
+      "updateP95AddChangeDeleteMs": [
+        354.149917,
+        378.990958,
+        398.995584
+      ],
+      "chatScrollP95Ms": [
+        23.8,
+        16.5
+      ],
+      "restartMs": 2964.534667,
+      "restartFirstContentMs": 189.8,
+      "memoryHealth": "passed",
+      "peakMainRssBytes": 529809408,
+      "normalExitAndCleanup": true,
+      "continuityAssessment": "Original report remains false/exit1. Per-scan correction independently verified against original second-scan evidence; root accepts standard gates via a separate adjudication receipt, not a rerun.",
+      "stressStarted": false,
+      "supplement": "source/periodic-continuity-supplemental-09.json",
+      "rootAdjudication": "source/root-standard-adjudication-05.json"
+    },
+    "frozen05RealExecutorFinal": {
+      "status": "accepted_with_separate_ui_replay_and_cleanup",
+      "evidence": "real-executors/package-final/report.json",
+      "actualSubmissions": 3,
+      "adapters": [
+        "codex",
+        "kimi",
+        "codex"
+      ],
+      "normalExit": true,
+      "originalReportOk": false,
+      "uiFailure": "Project evidence selector timed out; same-profile UI-only replay assigned to Luna, no new model requests.",
+      "cleanup": "Failure profile retained pending UI replay and completed archive verification.",
+      "independentCloseout": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/source/real-chain-closeout-independent-05.json",
+        "sha256": "4ea3b6bacb9d367f8a3fbdbc081bb1b4a5296bf34467f711aea4cc6aff8a69b9"
+      },
+      "rootAdjudication": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/source/root-real-chain-adjudication-05.json",
+        "sha256": "c88ab743ecf2e065f2ba534c323329267b0ae161e0d735fb86550b2c7a6ab304"
+      },
+      "originalReportsRemainFalse": true,
+      "nav04Closed": false,
+      "ownedResourcesCleaned": true
+    },
+    "frozen05Migration01": {
+      "status": "harness_preloader_not_installed",
+      "evidence": "migration/package-final/report.json",
+      "exitCode": 1,
+      "appExit": {
+        "code": 0,
+        "signal": null
+      },
+      "originalUnchanged": true,
+      "businessAssertionsPassed": 0,
+      "startupProfileMarkerCreated": false,
+      "workspaceDatabaseCreated": false,
+      "offlineScope": "No guard receipt was produced; this attempt does not prove zero external connections. No model or connect/probe action was requested.",
+      "next": "Fix packaged pre-main guard loading; retain original failure and use a fresh evidence directory for the actual migration rerun."
+    },
+    "frozen05Migration02": {
+      "status": "failed_test_debugger_interference",
+      "report": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/migration/package-final-02/report.json",
+        "sha256": "c2746875dfb41b7c00a34611ac4423110bcf24dd5aa868bca930f5c96ad24cca"
+      },
+      "sourceSha256": "fd5b389cde36073c0d157b1fd7ea25601e37fd1a79defe626afea8bc69cd94d7",
+      "preMainOfflineVerified": true,
+      "originalUnchanged": true,
+      "actualAppExit": {
+        "code": 0,
+        "signal": null
+      },
+      "fixtureInitialVerified": true,
+      "failure": {
+        "code": "Error",
+        "message": "Owned App close timed out; profile and process retained",
+        "stack": [
+          "Error: Owned App close timed out; profile and process retained",
+          "    at Timeout.<anonymous> (/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-unified-workspace/test/unified-workspace-migration.e2e.js:263:111)",
+          "    at listOnTimeout (node:internal/timers:585:17)",
+          "    at process.processTimers (node:internal/timers:521:7)"
+        ]
+      },
+      "closeFailure": {
+        "code": "UW_PROFILE_ARCHIVE_PENDING",
+        "message": "退出归档失败；资料和恢复记录保留：原桌面进程尚未结束"
+      },
+      "limits": [
+        "Test --inspect-brk native Worker option inherited, observed WaitForInspectorFrontend; exact worker manually resumed.",
+        "Diagnostic Inspector connection retained by test agent delayed App exit and archive helper failed; preserve original failed report and profile.",
+        "This interrupted one-cycle run does not satisfy final migration/recovery acceptance. Fresh final run requires corrected test guard; product source unchanged."
+      ]
+    },
+    "frozen05Migration03": {
+      "status": "passed_on_frozen05",
+      "sourceSha256": "fd5b389cde36073c0d157b1fd7ea25601e37fd1a79defe626afea8bc69cd94d7",
+      "report": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/migration/package-final-03/report.json",
+        "sha256": "a555585dd3f3b7face79a1eb5ec0a447cbb18dcf459a5f730f4b2f4c7c46cc17"
+      },
+      "closeout": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/migration/package-final-03/closeout.json",
+        "sha256": "ee15ba58b3bc01605339a035abc76fff93973451ce50a41caadbf9d11e0d8738"
+      },
+      "launches": 4,
+      "normalExits": 4,
+      "originalUnchanged": true,
+      "archivesVerified": 5,
+      "ownedProfilesRemoved": 3,
+      "limits": "Historical backup copy, offline fixture append, pre-upgrade restore inspection only; this evidence remains bound to frozen05."
+    },
+    "frozen06PreferenceFix": {
+      "status": "source_ui_regression_independent_review_passed",
+      "productCommit": "90f0050b31ae09493594af33792c412051529dbb",
+      "sourceSha256": "a0ef28658e35108f94bc9a4e34b53dc3a4dc2453696897e15676267f16cc7598",
+      "changedProductFiles": [
+        "src/unified-thread-store.js"
+      ],
+      "failure": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/package/main-final/unified-workspace-ui.json",
+        "sha256": "df9ddd5724da9f7afc713e0bb5360fa918c20027e97666424211f19f7d46ac50"
+      },
+      "regression": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/source/preference-categories-06.tap",
+        "sha256": "1f122b8665b5f561fd665e128180d65d64f6cb4487904cc6a98aeca500d34cff"
+      },
+      "regressionBefore": {
+        "passed": 5,
+        "failed": 2,
+        "scope": "Observed pre-fix Node test output in this task; no separate red TAP file saved"
+      },
+      "regressionAfter": {
+        "passed": 7,
+        "failed": 0
+      },
+      "uiBaselineUnchanged": true,
+      "decision": "Preserve sibling expanded categories; an explicit empty category map still clears that category. Keep the original N test and restart expectations. Final candidate06 not built yet; prior evidence remains bound to its actual candidate, not relabeled as06.",
+      "sourceUI": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/ui/preference-fix-source-06/unified-workspace-ui.json",
+        "sha256": "7bf5397319b3272e873b8fd5092648b8f063eaa2b68c1cf0ace31afdeac6cce6",
+        "kind": "source-electron",
+        "checks": 17,
+        "lunaScreenshotsReviewed": 28,
+        "limits": "One owned-loopback-model fixture, not a real provider or packaged acceptance."
+      },
+      "independentReview": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/source/preference-fix-independent-review-06.json",
+        "sha256": "53fe542bd4adab64240e9d4102612ff22106291a1700f449ee0b42797e1acd1a"
+      }
+    },
+    "frozen06Regression": {
+      "status": "pass",
+      "full": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/source/full-regression-09.json",
+        "sha256": "92be8952254dbb220e017f4234e84cef69aa9d4d060e5335081c3b8910a823f4"
+      },
+      "electron": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/source/electron-unified-final-06.json",
+        "sha256": "17c76882fc3896ab78e2103f1722507d03397ee3306837655bf77a77353c6e7f"
+      },
+      "electronTests": 191,
+      "sourceSha256": "a0ef28658e35108f94bc9a4e34b53dc3a4dc2453696897e15676267f16cc7598",
+      "sourceCommit": "90f0050b31ae09493594af33792c412051529dbb",
+      "limits": "Full npm and Electron overlap in test groups; counts are not added. Browser suite retains its existing one skip."
+    },
+    "frozen06Build": {
+      "status": "pass",
+      "manifest": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/package/frozen06/frozen-release-input.json",
+        "sha256": "05eda263c2233e3bac520cdbc8d43c0e38b6dc27e66528afb50ee89e83c0484f"
+      },
+      "receipt": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/package/frozen06/build-receipt.json",
+        "sha256": "8456f76faa0495ed944a11c19dae10c1626ff961ed189d94bc4f8ddae58c0224"
+      },
+      "integrity": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/package/frozen06/release-image/dmg-independent-verification.json",
+        "sha256": "1eba6e33361c5f51ff4359dd07a21b78bc769316b68f24712ac14521ce6bf9a0"
+      },
+      "checks": 13,
+      "sourceRoot": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-unified-workspace",
+      "candidateApp": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/package/frozen06/output/OpenBot-darwin-arm64/OpenBot.app",
+      "dmg": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/delivery/candidate-a0ef286/OpenBot-0.11.0-unified-workspace-arm64.dmg",
+      "sourceSha256": "a0ef28658e35108f94bc9a4e34b53dc3a4dc2453696897e15676267f16cc7598",
+      "sourceCommit": "90f0050b31ae09493594af33792c412051529dbb",
+      "sourceFiles": 312,
+      "uiFiles": 123,
+      "uiSha256": "5cc54a5cfb99cfe134a2e3a56dea3c9569fb1b85e5c969e9ade6fcaeec8c6f1b",
+      "version": "0.11.0",
+      "dmgSha256": "f356d9d40bb3dc4322c19b360eca1f55d603f36cc54de29ac25371ab8e14f0f0",
+      "asarSha256": "9408f4f496c013d97a2adeb51b3c6fd117ca2e1f49f40ec31a47889c755e424b",
+      "dependencyCount": 620,
+      "physicalTree": {
+        "entries": 73496,
+        "files": 67244,
+        "directories": 6238,
+        "symlinks": 14,
+        "bytes": 1259655166,
+        "sha256": "eef57dde2e62ac92eadceac467014029dd0998c3c5afa69b8fe8c7d686e3ab52"
+      },
+      "installed": false,
+      "signature": "ad-hoc; not notarized"
+    },
+    "frozen06MainUI": {
+      "status": "pass",
+      "report": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/package/main-final-06/unified-workspace-ui.json",
+        "sha256": "1c83b7f0d023a58ce753e9c5b162d0c2a39dac86e28318df866f1aa5af5901e7"
+      },
+      "kind": "packaged-electron",
+      "sourceSha256": "a0ef28658e35108f94bc9a4e34b53dc3a4dc2453696897e15676267f16cc7598",
+      "artifactSha256": "f356d9d40bb3dc4322c19b360eca1f55d603f36cc54de29ac25371ab8e14f0f0",
+      "checks": 17,
+      "screenshots": 28,
+      "exits": 3,
+      "archiveReceipts": 3,
+      "ownedProfileRemoved": true,
+      "ownedRecoveryRemoved": true,
+      "limits": "One owned-loopback-model fixture; not real external model execution. Long paths/titles may be ellipsized; narrow English return button wraps."
+    },
+    "frozen06ScopeUI": {
+      "status": "functional_pass_visual_blocked",
+      "report": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/package/scope-final-06/unified-workspace-scope-ui.json",
+        "sha256": "bb70989547bbe7c528eba2936a32fc392a44c2953235c64489facab1a0bc965c"
+      },
+      "kind": "packaged-electron",
+      "sourceSha256": "a0ef28658e35108f94bc9a4e34b53dc3a4dc2453696897e15676267f16cc7598",
+      "artifactSha256": "f356d9d40bb3dc4322c19b360eca1f55d603f36cc54de29ac25371ab8e14f0f0",
+      "checks": 13,
+      "screenshots": 6,
+      "limits": "13 functional checks passed; two Luna reviews found unreadable revoked-root diagnostics and clipped recovery action. Requires bounded layout correction; NAV06 remains open."
+    },
+    "frozen06HistoryFixtureUI": {
+      "status": "pass",
+      "report": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/package/history-fixture-final-06/unified-workspace-codex-history-ui.json",
+        "sha256": "e4fa40410c4012419da11cca2734829a503b0e1fbb2dd3a2a82156c29e882992"
+      },
+      "kind": "packaged-electron",
+      "sourceSha256": "a0ef28658e35108f94bc9a4e34b53dc3a4dc2453696897e15676267f16cc7598",
+      "artifactSha256": "f356d9d40bb3dc4322c19b360eca1f55d603f36cc54de29ac25371ab8e14f0f0",
+      "checks": 13,
+      "screenshots": 15,
+      "limits": "Owned Codex home fixtures only; not the real local-source acceptance. UI CH labels are script checks, not a replacement for the 8 plan CH requirements."
+    },
+    "frozen06ScopeVisual": {
+      "status": "blocked",
+      "report": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/ui/frozen06-scope-revocation-visual.json",
+        "sha256": "a4a6e09017cecbb3605218fa79aaefb0d948d1aafa426daedb746503c7e0a5b2"
+      },
+      "limits": "1440x940 screenshot already exhibits unreadable diagnostic and clipped Reindex action; wider viewport does not waive the issue."
+    },
+    "frozen06FileCollaborationUI": {
+      "status": "pass",
+      "report": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/ui/file-collaboration-source-20261021111803-87054-5a42f3b835916c3f/file-collaboration-report.json",
+        "sha256": "b0d0c159af79329f8b379c516ff8e2e34edcfa51a41d218018a4cc075ed456fc"
+      },
+      "checks": 6,
+      "screenshots": 9,
+      "sourceSha256": "a0ef28658e35108f94bc9a4e34b53dc3a4dc2453696897e15676267f16cc7598",
+      "artifactSha256": "f356d9d40bb3dc4322c19b360eca1f55d603f36cc54de29ac25371ab8e14f0f0",
+      "limits": "Human-only service and attachArtifact are real; multi-BOT presence examples use UI DTO fixtures, not real external model execution."
+    },
+    "source07RevocationFix": {
+      "status": "functional_and_code_review_pass_visual_pending",
+      "sourceCommit": "49454f3cea6dcfb7fd486a7691d5d0657c59a2bb",
+      "preBaselineSourceSha256": "68f6e3a4972f20b05b097388813964b77fbe44d7d0e42943ad165f23e5a011a3",
+      "report": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/ui/scope-revocation-source-07/unified-workspace-scope-ui.json",
+        "sha256": "b50f711cdb5941f1e4adfca0e6e9af342d0d7f22714f6895f713767e462de4e4"
+      },
+      "review": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/source/revoked-coverage-review-07/review.json",
+        "sha256": "b9eb9bf5bcef925f1cf5df162100c0e020791e757638afa8f0c475a429088a52"
+      },
+      "contracts": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/source/revoked-coverage-review-07/contracts.tap",
+        "sha256": "57f653b293dbdc11df4e61bce5ad5945145d7707b7efdfaa6c01e6a59fcfad2a"
+      },
+      "checks": 15,
+      "offlineContracts": 12,
+      "screenshots": 11,
+      "exits": 3,
+      "archivesComplete": 3,
+      "ownedProfileRemoved": true,
+      "limits": "Source Electron, not final package. Real production IndexStatus success was held across actual root revocation; no synthetic coverage. New package/performance/history/migration/executors remain pending."
+    },
+    "frozen07PreBuildGate": {
+      "status": "failed_pending_correction",
+      "fullRegression": {
+        "path": "source/full-regression-10.json",
+        "exitCode": 0
+      },
+      "electron": {
+        "path": "source/electron-unified-final-07.json",
+        "passed": 190,
+        "failed": 1
+      },
+      "buildStarted": false,
+      "failure": "open/fstat races with atomic replacement of shutdown-pending.json; deterministic red observed old fd nlink0 and new private pathname inode",
+      "redEvidence": "source/profile-pending-race-07/red-reproduction.json",
+      "finalAcceptance": "not_run"
+    },
+    "profilePendingRace07": {
+      "status": "source_fix_verified",
+      "productCommit": "0bf27614b51d3cadf4fff40036ea15af0800992a",
+      "sourceSha256": "662a013cb6205e002bcc150f0cbe3bc2110f5d716b3b61b75b7796ae1ff6df1c",
+      "nodeLifecycle": {
+        "passed": 17,
+        "path": "source/profile-pending-race-07/node-lifecycle-green.tap"
+      },
+      "electronLifecycle": {
+        "passed": 17,
+        "path": "source/profile-pending-race-07/electron-lifecycle-green.tap"
+      },
+      "independentReview": "source/profile-pending-race-07/independent-review.json",
+      "finalPackageVerified": false
+    },
+    "correctedFrozen07RegressionBuild": {
+      "status": "pass",
+      "sourceSha256": "662a013cb6205e002bcc150f0cbe3bc2110f5d716b3b61b75b7796ae1ff6df1c",
+      "productCommit": "0bf27614b51d3cadf4fff40036ea15af0800992a",
+      "fullRegression": "source/full-regression-11.json",
+      "electronRegression": "source/electron-unified-final-07-corrected.json",
+      "electronPassed": 202,
+      "electronFailed": 0,
+      "build": "package/frozen07-corrected/build-receipt.json",
+      "finalAppAcceptance": "not_run"
+    },
+    "correctedFrozen07Artifact": {
+      "status": "pass",
+      "report": "package/frozen07-corrected/release-image/dmg-independent-verification.json",
+      "checks": 13,
+      "normalDetach": true,
+      "independentAudit": "source/final-ubs-audit-07.json"
+    },
+    "correctedFrozen07ScopeInitial": {
+      "status": "failed",
+      "report": "package/scope-final-07/unified-workspace-scope-ui.json",
+      "passedChecks": 1,
+      "failure": "Initial More → Space mode click timed out; actual screenshot shows Delegate task modal; opener not attributable without event trace",
+      "normalExit": true,
+      "archiveComplete": true,
+      "profileRemoved": true,
+      "next": "One bounded trace-instrumented diagnostic on the same final package; no product edits or automatic unchanged retries"
+    },
+    "correctedFrozen07ScopeFinal": {
+      "status": "functional_and_independent_visual_pass_historical_candidate",
+      "report": "package/scope-final-07-04/unified-workspace-scope-ui.json",
+      "sha256": "0318424176f1078716e3fc0ca0f9b7d08b9bd4194efaf5330ee7f61d696619dd",
+      "checks": 15,
+      "screenshots": 12,
+      "normalRuns": 3,
+      "completedArchives": 3,
+      "profileRemoved": true,
+      "sidebarMatrices": 6,
+      "englishMainRetryReachability": 3,
+      "chineseMainRetry": "not_applicable_no_active_page_measured",
+      "scopeCorrection": "source/scope-retry-matrix-correction-07.json",
+      "retainedFailures": [
+        "package/scope-final-07",
+        "package/scope-final-07-trace-02",
+        "package/scope-final-07-03"
+      ],
+      "menuFailureCause": "unknown; not reproduced in diagnostic runs; not claimed fixed",
+      "independentVisual": {
+        "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/ui/scope-final-independent-07.json",
+        "sha256": "34e7178d08537555a61457649684433c05f5366cad2d2619d0122a7597f6beeb",
+        "verdict": "visual-pass-with-nonblocking-initial-viewport-crop"
+      }
+    },
+    "sidebarPreferencesAmendment08": {
+      "status": "in_progress",
+      "reason": "User requested settings and creator avatars; new source freeze and package required",
+      "previousCandidateSourceSha256": "662a013cb6205e002bcc150f0cbe3bc2110f5d716b3b61b75b7796ae1ff6df1c",
+      "oldEvidenceRetained": true,
+      "desktopMultiUserAuthentication": "not_implemented_or_claimed"
+    },
+    "correctedFrozen07RemainingUiHistorical": {
+      "status": "functional_pass_superseded_by_user_amendment",
+      "sourceSha256": "662a013cb6205e002bcc150f0cbe3bc2110f5d716b3b61b75b7796ae1ff6df1c",
+      "groups": [
+        {
+          "group": "N",
+          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/package/main-final-07/unified-workspace-ui.json",
+          "sha256": "52a5fca1b734a2bf7d58cd08103b9b8196719d96e2947e6e491d15b0ce74c157",
+          "functionalChecks": 17,
+          "screenshots": 28,
+          "normalExits": 3
+        },
+        {
+          "group": "H",
+          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/package/history-fixture-final-07/unified-workspace-codex-history-ui.json",
+          "sha256": "ea3df00c609a5396c9ea4255b75651396b71f840513832eead72b6f133cdcd78",
+          "functionalChecks": 13,
+          "screenshots": 15,
+          "normalExits": 4
+        },
+        {
+          "group": "F",
+          "path": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/ui/file-collaboration-source-20261021122704-64715-7ded3aed67d291f1/file-collaboration-report.json",
+          "sha256": "bc8412034335e79e6a7965073604b83885e6a4a5901cd0f49bfcb6382d543f9c",
+          "functionalChecks": 6,
+          "screenshots": 9,
+          "normalExits": 2
+        }
+      ],
+      "visualIssue": "F980 Space badge overlaps Board; source fix in progress"
+    },
+    "sidebarSourceUi08": {
+      "status": "passed-with-pending",
+      "sourceSha256": "43e0e2b71dac949ecdb5d23bf8e743867b7f4429a44b0fd763313592ae0f0ee1",
+      "report": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/ui/sidebar-ui-20261021-final-source-02/sidebar-ui-report.json",
+      "checks": 24,
+      "independentlyReviewedScreenshots": 14,
+      "visualReview": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/ui/sidebar-ui-20261021-final-source-02/independent-visual-review.json",
+      "pending": "Native dropdown keyboard foreground verification; all final-package gates remain unclosed."
+    },
+    "frozen08Intermediate": {
+      "status": "not-for-delivery",
+      "productCommit": "151534602975b8015cf810e34846b06ddc72054e",
+      "beforeSourceSha256": "e1e96be6128ba851eb5d8917f9c314208d079c1a5ac8e4a909c8e154a09d56fd",
+      "afterSourceSha256": "cde4d57362d4483f0392d3be9ce0a6e7aff77b5456ce3048a06171bc22448b80",
+      "fullRegressionReceipt": "source/full-regression-13.json",
+      "electronReceipt": "source/electron-unified-final-08-corrected.json",
+      "buildReceipt": "package/frozen08-corrected/build-receipt.json",
+      "reason": "Generated cloud package metadata synchronized sidebar test command during build; stability gate rejected final identity. User also added handoff indicator refinement, so candidate is superseded."
     }
   },
-  "planVersion": "1.6",
+  "planVersion": "1.7",
   "planAmendments": [
     {
       "previousVersion": "1.1",
@@ -562,6 +1243,43 @@
       },
       {
         "id": "FC04",
+        "status": "not_run",
+        "evidence": []
+      }
+    ]
+  },
+  "sidebarPreferences": {
+    "status": "in_progress",
+    "sourceSha256": null,
+    "artifactSha256": null,
+    "checks": [
+      {
+        "id": "SV01",
+        "status": "not_run",
+        "evidence": []
+      },
+      {
+        "id": "SV02",
+        "status": "not_run",
+        "evidence": []
+      },
+      {
+        "id": "SV03",
+        "status": "not_run",
+        "evidence": []
+      },
+      {
+        "id": "SV04",
+        "status": "not_run",
+        "evidence": []
+      },
+      {
+        "id": "SV05",
+        "status": "not_run",
+        "evidence": []
+      },
+      {
+        "id": "SV06",
         "status": "not_run",
         "evidence": []
       }
