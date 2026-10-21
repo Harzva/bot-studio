@@ -158,7 +158,7 @@ async function closeApp() { if (app) { await app.close(); app = null; } }
     const restarted = await status();
     check('App restart preserves publications and revocation, without automatic listening', !restarted.running && restarted.publications.length === 1 && restarted.publications[0].grants.length === 1);
     await page.locator('#bot-service-settings').scrollIntoViewIfNeeded(); await shot('service-en-light');
-    check('English service page renders its localized heading', /BOT API and MCP service/.test(await page.locator('#bot-service-title').innerText()));
+    check('English service page renders its localized heading', (await page.locator('#bot-service-title').innerText()) === 'Provide a BOT service');
     await (await app.browserWindow(page)).evaluate(win => win.setSize(980, 720));
     await setTheme('dark');
     await page.locator('.bot-service-guide > summary').click();
