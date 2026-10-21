@@ -19,6 +19,8 @@ const { screenResourceOptions } = require('./src/screen-resource-config');
 const { BrowserScreenDriver } = require('./src/screen-driver');
 const { LocalExecutionHost } = require('./src/execution-hosts');
 const agents = require('./src/agents');
+const { BotCreationService } = require('./src/bot-creation-service');
+let botCreation;
 const { AgentAdapterStore } = require('./src/agent-adapter-store');
 let agentAdapterStore;
 const { AgentWorkspaceService } = require('./src/agent-workspace-service');
@@ -2336,6 +2338,19 @@ function registerIpc() {
       return { ok: false, message: e.message, agents: [] };
     }
   });
+  handle('bots:creation-options', async () => {
+    try { assertExecutionOpen(); return await trackExecution(botCreation.catalog()); }
+    catch (error) { return { ok: false, code: error.code || 'BOT_CREATION_UNAVAILABLE', message: '执行器目录读取失败，请刷新重试' }; }
+  });
+  handle('bots:create', async (_event, request) => {
+    try {
+      assertExecutionOpen();
+      const result = await trackExecution(botCreation.create(request));
+      try { sendWorkbench('state:changed', currentState); } catch (_) {}
+      return result;
+    } catch (error) { return { ok: false, code: error.code || 'BOT_CREATION_FAILED',
+      message: /^BOT_|^HOST_REQUIRED$/.test(error.code || '') ? error.message : 'Bot 创建失败，请重试' }; }
+  });
   const workspaceRequest = async action => {
     try { assertExecutionOpen(); const result = await trackExecution(Promise.resolve().then(action));
       return result?.agents ? { ...result, adapterWarning: agentAdapterStore?.warning || '' } : result; }
@@ -3525,6 +3540,13 @@ app.whenReady().then(async () => {
   });
   secrets = settingsCommitContext.protect(new Secrets(app.getPath('userData')), ['set', 'remove']);
   agentAdapterStore = new AgentAdapterStore({ dir: path.join(app.getPath('userData'), 'agent-adapters'), runtime: agents });
+  botCreation = new BotCreationService({ getState: () => currentState, ensureSpace: id => store.ensureSpace(id),
+    commitState: next => {
+      assertExecutionOpen();
+      const saved = store.save(next);
+      if (saved.ok) replaceCurrentState(next);
+      return saved;
+    } });
   agentRuntime = new AgentRuntime({ dir: app.getPath('userData') });
   botCallStats = new BotCallStats({ dir: app.getPath('userData') });
   toolHistory = new ToolHistory(app.getPath('userData'));

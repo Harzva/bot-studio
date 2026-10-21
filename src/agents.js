@@ -56,7 +56,7 @@ const CATALOG = [
     site: 'https://github.com/google-gemini/gemini-cli',
     cli: { args: ['-p', '{prompt}', '--output-format', 'json'], stdin: false },
     acp: null,
-    acpNote: '公开 ACP 入口 qwen --acp；实际能力以当前版本握手为准。'
+    acpNote: 'ACP 能力须按已安装版本配置与握手核实。'
   },
   {
     id: 'kimi',
@@ -179,6 +179,15 @@ CATALOG.push({ id: 'codebuddy', name: 'CodeBuddy Code', vendor: 'Tencent', bin: 
   desc: '腾讯 CodeBuddy 命令行智能体，通过公开 ACP 协议接入；不是 WorkBuddy 桌面',
   site: 'https://www.codebuddy.ai/docs/cli/acp', cli: null, acp: { args: ['--acp'] },
   defaultTransport: 'acp' });
+
+Object.assign(CATALOG.find(spec => spec.id === 'kimi'), { acp: { args: ['acp'] },
+  desc: 'Kimi Code；新建 Bot 默认公开 ACP，保留原 CLI 入口', acpNote: 'kimi acp；登录及能力以已安装版本实际回包为准' });
+CATALOG.push({ id: 'cline', name: 'Cline', vendor: 'Cline', bin: 'cline',
+  desc: 'Cline CLI，通过公开 ACP 接入', site: 'https://docs.cline.bot/cline-cli', cli: null,
+  acp: { args: ['--acp'] }, defaultTransport: 'acp' });
+
+Object.assign(CATALOG.find(spec => spec.id === 'copilot'), { acp: { args: ['--acp', '--stdio'] },
+  acpNote: '公开预览 ACP；须核实已安装版本与握手' });
 
 // OpenBot is a protocol client, not a sandbox for arbitrary third-party CLIs.
 CATALOG.forEach((spec) => {

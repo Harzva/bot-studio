@@ -1,7 +1,7 @@
 {
   "name": "openbot",
   "productName": "OpenBot",
-  "version": "0.10.20",
+  "version": "0.10.21",
   "description": "OpenBot - local AI bots, private workspaces and task execution",
   "main": "main.js",
   "license": "MIT",
@@ -112,7 +112,9 @@
     "test:app-authorizations": "node --test test/app-authorization-store.test.js test/app-connection-github.test.js test/app-authorizations.test.js test/app-authorization-host.test.js test/app-authorizations-cli.test.js test/app-authorizations-feedback.test.js test/app-authorizations-e2e.test.js test/node-application-env.test.js",
     "test:bot-assets": "node --test test/bot-class-assets.test.js test/instance-file-store.test.js test/shared-assets-integration.test.js test/shared-assets-runtime.test.js test/instance-assets-ui.test.js",
     "test:agent-adapters": "node --test test/agent-adapter-manifest.test.js test/agent-acp-state.test.js test/agent-adapter-store.test.js test/agent-adapter-runtime.test.js test/agent-workspace-acp.test.js",
-    "test:agent-adapters-ui": "node test/agent-adapters.e2e.js"
+    "test:agent-adapters-ui": "node test/agent-adapters.e2e.js",
+    "test:bot-creation": "node --test test/bot-creation-service.test.js",
+    "test:bot-creation-ui": "node test/bot-creation.e2e.js"
   },
   "devDependencies": {
     "@electron/packager": "^20.3.0",

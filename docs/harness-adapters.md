@@ -1,6 +1,6 @@
 # 智能体适配器与 Harness 扩展
 
-0.10.20 源码候选。借鉴 CodexHost 的原生执行器与会话分层、AionUi 的扩展注册与能力协商，独立实现；没有复制上游代码或引入其运行依赖。[固定参考与 WorkBuddy 调研](heterogeneous-agent-references.md)。
+0.10.20 引入的适配器能力，现由 0.10.21 源码候选继续。[新建 Bot 的统一执行器选择](executor-creation.md)已把 DSH、Pi、原有工具循环和本机适配器放进同一个初始化入口。借鉴 CodexHost 的原生执行器与会话分层、AionUi 的扩展注册与能力协商，独立实现；没有复制上游代码或引入其运行依赖。[固定参考与 WorkBuddy 调研](heterogeneous-agent-references.md)。
 
 ## 当前可用入口
 
