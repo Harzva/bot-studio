@@ -1,6 +1,6 @@
 # 统一执行器接入与同 Bot 切换
 
-状态：0.10.27 源码候选，尚未安装或发布。`native-unified-executors / codex/unified-executors-native` 已于 `e3b6b93` 合流监督者/市场 `9e2c73f` 与正式安装的团队/API 基线 `6bdf4f26`。正式 App 仍是已安装 0.10.26。最终全量回归与打包进行中，单项结果不等于交付结论。
+状态：0.10.27 可审查 macOS Apple Silicon 候选，尚未安装或发布。`native-unified-executors / codex/unified-executors-native` 已于 `e3b6b93` 合流监督者/市场 `9e2c73f` 与正式安装的团队/API 基线 `6bdf4f26`。正式 App 仍是已安装 0.10.26。代码回归、实际包专项、release 与只读挂载逐文件核验已完成；这不表示全部厂商账号或 Windows 均已验证。
 
 ## 使用步骤
 
@@ -41,10 +41,26 @@
 
 合流后 `ui-attempt-8-en/result.json` 记录源码 Electron 15/15 检查通过，覆盖同 Bot 切换、实际点击与焦点、明暗/980px/英文界面、停止与显式人工核查、重启不重放、异常退出保留锁并另行选择 Pi、损坏状态只读保护。隔离 home 已清理；本地模型与原生协议夹具不证明厂商账号或已安装 App，通过交互检查也不替代独立视觉复核和包验收。
 
-证据根目录：`work/native-mainline-evidence/20261021-unified-executors`。合流前 npm attempt 2 核心 986/986 与附加组通过；attempt 3 生命周期夹具失败已修复；attempt 4 保留三项并发负载下 HTTP 时序失败。最终 npm/build/package 进行中，不能宣称最终全通过。
+证据根目录：`work/native-mainline-evidence/20261021-unified-executors`。最终产品提交 `b18e23c`，源码 SHA256 `5bea7dbdeb9d0eeb4b437bd497eecd9c3933b59aba7db69d48aaad0050f3d067`；UI `7ed1e51c`（129 文件 + 1 inline）。完整 npm attempt 7 在 `66b` / source `1c9d76` 通过核心 986 及 19 个附加组（1222 pass、2 skip），该次早于最后一行头部布局调整；最终 UI 守卫 56 与源/包交互检查覆盖此增量。早期 attempt 3 生命周期夹具问题已修复，attempt 4 三项并发 HTTP 时序失败记录保留。
+
+最终源的包 UI `package-attempt-3-en` 16/16、`package-attempt-4-zh` 16/16，包 API `package-api-attempt-2` 17/17、包团队 `package-team-attempt-2` 16/16 均通过。真实头部重叠问题已修复：执行器选择器移入身份容器，并实测 1380/1280/980px 的 More 点击。实际官方 CLI 本地模型 5/5 与 Hy SDK 12/12 的证据边界保持。
+
+build 3 的 App 已成功完成上述包检查；随后整个临时根目录消失，导致 hdiutil 报 ENOENT，原因尚不明，原始记录保留。同一冻结源码在证据目录 `build-work` 完成 build 4。其实际包英文切换 16、API/MCP 17、团队 16 再次通过；正常退出/异常退出与故意的损坏状态拒绝分别记录。API attempt 3 曾未在 45 秒内观测到物理退出，后续 PID 已消失，资料已归档；未改产品/断言的 attempt 4 正常退出并通过。安装包首次受自有残留镜像设备占用，精确卸载后字节保持；挂载脚本首次旧 plist 字段误判已按实际只读字段修正，失败与正常卸载证据保留。
+
 
 ## 异常退出与清理边界
 
 DSH vendor 0.6.0 的空 `run.lock` 没有可信 PID 元数据，异常退出后可持续存在。预检返回 `DSH_RUNTIME_LOCKED`，不删除锁、不克隆 profile 绕过；人工核查未知效果也不证明私有运行可复用。上述 Electron 用例已证明显式核查后另行选择 Pi，同 Bot 继续且不重放旧任务。
 
 宿主跟踪本轮尚未结束的执行 promise、模型/工具依赖和原生进程清理。停止或 drain 超时不会把尚存操作变成 idle；待清理会阻止接续和切换，人工核查不能绕过。会话清理失败仍保留失败/待清理状态，不承诺撤销已经发生的文件或外部效果。
+
+## 交付与核验
+
+- [Mac Apple Silicon 候选 DMG](/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-executors/delivery/OpenBot-0.10.27-unified-executors-arm64.dmg)；[完整机器回执](unified-executors-verification.json)。未安装、未发布、未推送 GitHub。
+- ASAR SHA256：`42422949a466e87bec88efcc3e4c877b0a8490ed0493aecf189e6161b8a6b2ef`。
+- DMG SHA256：`071223073a4ecc080777d07c5d0de587212d5004c4a61d43d729cafbe48dccbc`。
+- 363 个产品源文件、673 个生产依赖 / 68959 个生产文件与构建清单一致；DSH 0.6.0、物理 Node 22.23.3、ad-hoc 签名及 DMG 校验通过，尚未公证。
+- 只读挂载 App 与验收 App 的全部 75862 个目录/文件/符号链接，按文件字节、权限和链接目标完全一致，挂载已正常卸载。原检查末尾因 DMG ctime 变化失败；补验确认 inode/dev/权限/大小/mtime、完整字节 SHA、构建清单及源码均保持，原失败和补验回执分别保留。
+- CXLuna 接受选择器与 API/团队截图。980×720 结果待核对时，执行器列表压缩为局部可见；核对备注、确认框、记录按钮和页脚均可见可操作，解除后恢复列表。此处保留为轻微视觉限制。
+- Bot 交接提示与双方只读交流页沿用已验功能，可查看已保存的任务指令、结果和状态。
+- 正式 0.10.26 App 的 ASAR 仍为 `e1fd6dffd097a6f47d5331829d27084dbc564c74fcf3e07a71560a884ac0a02f`；验收仅用隔离资料，未启动真实用户 home。

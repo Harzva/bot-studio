@@ -1,6 +1,6 @@
 # 统一执行器目录与预检
 
-本候选从 `native-supervisor-market/9e2c73f` 继续，统一目录位于 `src/executor-catalog.js`。`e3b6b93` 已合入正式安装团队/API 基线 `6bdf4f26` 并保留监督者/市场；0.10.27 仍未安装或发布。源码 UI 15/15、实际官方 CLI 本地模型 5/5、Hy SDK 12/12 分列取证；最终全量回归和打包进行中。本页不把发现、功能声明或协议夹具当作真实账号验证。
+本候选从 `native-supervisor-market/9e2c73f` 继续，统一目录位于 `src/executor-catalog.js`。`e3b6b93` 已合入正式安装团队/API 基线 `6bdf4f26` 并保留监督者/市场；0.10.27 仍未安装或发布。源码 UI 15/15、实际官方 CLI 本地模型 5/5、Hy SDK 12/12 分列取证；完整 npm attempt 7 已通过（核心 986，19 附加组 1222 pass/2 skip）；最终包 UI 英/中各 16、API 17、团队 16 通过，最后头部增量由守卫 56 与源/包 UI 覆盖。build 4 的最终产物、release 与只读挂载逐文件比对已通过；最终包英文 16、API 17、团队 16 再验，见[完整回执](unified-executors-verification.json)。本页不把发现、功能声明或协议夹具当作真实账号验证。
 
 ## API 执行内核
 

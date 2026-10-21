@@ -68,3 +68,8 @@ The final `work/native-mainline-evidence/20261021-unified-executors/memory-final
 ## Desktop wiring in this candidate
 
 The desktop host uses the default native service to add a digest/count memory checkpoint to every execution handoff. Existing context assembly continues to select and authorize the actual prompt memory. The optional Hy adapter is tested and injectable at module level; this candidate does not expose a Hy settings control or silently redirect production retrieval to Hy. Switching executors never transfers provider account homes or private model sessions.
+
+
+## Candidate verification status
+
+The memory result remains the separate `memory-final.log` 12/12 SDK/module evidence. Product `b18e23c` has passed full npm attempt 7 before its final one-line header placement delta; baseline guard 56 and final source/package UI cover that delta, with package English/Chinese UI 16 each, API 17 and team 16 passing separately. Build 3 package checks passed, then its temporary root disappeared (hdiutil ENOENT, cause unknown). Build 4 uses the same frozen source under evidence `build-work`; final artifact identity, release and readonly whole-App mount comparison passed, with receipts in `unified-executors-verification.json`. This does not expand Hy into a production backend or certify any vendor account, installed App or release.
