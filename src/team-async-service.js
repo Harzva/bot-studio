@@ -177,7 +177,13 @@ class TeamAsyncService {
     this.contextInProject(ctx, entry.ref);
     if (entry.type === 'FileRef') return { source: entry.ref, text: this.fileContents(ctx, entry) };
     if (entry.type !== 'Thread') fail('TA_INVALID_CONTEXT');
-    const selected = this.workspace.readMessageSelection(ctx.spaceId, entry.id, entry.messageIds);
+    const thread = this.workspace.thread(ctx.spaceId, entry.id), messages = this.workspace.messages(ctx.spaceId, thread);
+    const selected = entry.messageIds.map(id => {
+      const message = messages.find(value => value.id === id && value.sourceAvailable !== false && value.resultAvailable !== false);
+      if (!message || typeof message.text !== 'string') fail('TA_SOURCE_CHANGED');
+      if (message.role !== 'user' || message.resultRef) fail('TA_SOURCE_PROOF_REQUIRED', '请选择原始用户消息或文件。BOT 派生成果需要完整来源证明。');
+      return { id, text: message.text };
+    });
     if (hash(selected) !== entry.digest) fail('TA_SOURCE_CHANGED');
     return { source: entry.ref, messages: selected };
   }
@@ -202,7 +208,9 @@ class TeamAsyncService {
         object(source, ['type', 'id', 'messageIds']);
         if (!Array.isArray(source.messageIds) || !source.messageIds.length || source.messageIds.length > 30 || new Set(source.messageIds).size !== source.messageIds.length) fail('TA_INVALID_CONTEXT');
         const thread = this.workspace.thread(ctx.spaceId, source.id), messages = this.workspace.messages(ctx.spaceId, thread);
-        const selected = source.messageIds.map(id => { const message = messages.find(value => value.id === id); if (!message || typeof message.text !== 'string') fail('TA_INVALID_CONTEXT'); return { id, text: message.text }; });
+        const selected = source.messageIds.map(id => { const message = messages.find(value => value.id === id && value.sourceAvailable !== false && value.resultAvailable !== false); if (!message || typeof message.text !== 'string') fail('TA_INVALID_CONTEXT');
+          if (message.role !== 'user' || message.resultRef) fail('TA_SOURCE_PROOF_REQUIRED', '请选择原始用户消息或文件。BOT 派生成果需要完整来源证明。');
+          return { id, text: message.text }; });
         if (Buffer.byteLength(JSON.stringify(selected)) > 65536) fail('TA_SOURCE_TOO_LARGE');
         entries.push({ type: 'Thread', ref: structuredClone(source), id: source.id, messageIds: [...source.messageIds], digest: hash(selected) });
       } else fail('TA_INVALID_CONTEXT');

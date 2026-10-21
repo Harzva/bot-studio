@@ -202,7 +202,7 @@ function createTeamAsyncCoordinator(deps) {
     if (input.entry !== 'team-execution' || input.autoSummarize !== true) fail('TA_EXPLICIT_ENTRY_REQUIRED');
     permit('submit', ctx, null, null, { input });
     const projectId = text(input.primaryProjectId, 200); get(ctx.spaceId, 'Project', projectId);
-    const requestId = text(input.requestId, 200), goal = text(input.goal), acceptanceCriteria = text(input.acceptanceCriteria || goal), rootId = existing?.id || id('ta_root', ctx.spaceId, requestId);
+    const requestId = text(input.requestId, 200), goal = text(input.goal), acceptanceCriteria = existing ? existing.acceptanceCriteria ?? '' : text(input.acceptanceCriteria || goal), rootId = existing?.id || id('ta_root', ctx.spaceId, requestId);
     const leaderRef = copy(input.leaderRef), candidates = copy(input.memberRefs || []);
     if (leaderRef?.type !== 'BotInstanceRef' || !candidates.length || candidates.length > 32 || candidates.some(candidate => candidate.type !== 'BotInstanceRef' || candidate.id === leaderRef.id) ||
         new Set(candidates.map(candidate => candidate.id)).size !== candidates.length) fail('TA_INVALID_MEMBERS');

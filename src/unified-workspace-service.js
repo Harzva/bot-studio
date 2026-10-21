@@ -35,10 +35,10 @@ function inspectWorktree(canonicalPath) {
 // public operation re-resolves the original space/BOT authority and only fixed
 // commands reach metadata. IPC cannot provide SQL, an executable, or a path.
 class UnifiedWorkspaceService {
-  constructor({ dir, getSnapshot, getBot, getLegacyMessages, describeExecution, execute, onChanged = () => {}, fileOptions = {}, startupSpaceIds = ['personal'], authorizeBotContextEntry = null, codexHistoryOptions = {} }) {
+  constructor({ dir, getSnapshot, getBot, getLegacyMessages, describeExecution, execute, runtimeGate = null, onChanged = () => {}, fileOptions = {}, startupSpaceIds = ['personal'], authorizeBotContextEntry = null, codexHistoryOptions = {} }) {
     if (!path.isAbsolute(dir || '') || [getSnapshot, getBot, getLegacyMessages, describeExecution, execute].some(fn => typeof fn !== 'function')) fail('UW_HOST_POLICY_REQUIRED', '统一工作空间需要宿主权威与执行接口');
     this.dir = dir; this.getSnapshot = getSnapshot; this.getBot = getBot; this.getLegacyMessages = getLegacyMessages;
-    this.describeExecution = describeExecution; this.execute = execute; this.onChanged = onChanged;
+    this.describeExecution = describeExecution; this.execute = execute; this.onChanged = onChanged; this.runtimeGate = runtimeGate;
     this.authorizeBotContextEntry = authorizeBotContextEntry;
     this.codexHistoryOptions = codexHistoryOptions; this.codexHistory = null;
     this.active = new Map(); this.threadRuns = new Map(); this.executionQueues = new Map(); this.fileProofs = new Map(); this.closed = false; this.closing = false;
@@ -962,7 +962,19 @@ class UnifiedWorkspaceService {
     // Threads queue with their own context/session identities. Nothing crosses.
     const queueKey = spaceId + ':' + thread.botRef.id;
     const previous = this.executionQueues.get(queueKey) || Promise.resolve();
-    const work = previous.catch(() => {}).then(() => this.run(runtime));
+    const work = previous.catch(() => {}).then(async () => {
+      if (!this.runtimeGate) return this.run(runtime);
+      let entered = false;
+      try {
+        return await this.runtimeGate.runForWorkspaceBot({ spaceId, botRef: thread.botRef }, () => {
+          entered = true; return this.run(runtime);
+        }, { signal: controller.signal, ownerId: runId });
+      } catch (error) {
+        if (entered) throw error;
+        runtime.admissionError = error;
+        return this.run(runtime);
+      }
+    });
     runtime.promise = work;
     const tail = work.catch(() => {}); this.executionQueues.set(queueKey, tail);
     tail.finally(() => {
@@ -1044,6 +1056,7 @@ class UnifiedWorkspaceService {
   async run(runtime) {
     const { spaceId, threadId, runId, operationId, bot, thread, descriptor, controller } = runtime;
     try {
+      if (runtime.admissionError) throw runtime.admissionError;
       this.guard(runtime);
       const contextItems = await this.selectedContext(runtime);
       const manifest = assembleManifest({ spaceId, thread, botRef: thread.botRef, bot, messages: this.messages(spaceId, thread), task: runtime.task, fileItems: contextItems });

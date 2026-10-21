@@ -465,7 +465,13 @@ function openUnifiedWorkspaceStore({ file, authorize, now = () => new Date().toI
     queryRelations({ spaceId, ref, predicate, includeEnded = false } = {}) {
       scope(spaceId); if (ref) existing(spaceId, ref);
       if (predicate && !RELATION_TYPES[predicate]) fail('INVALID_ARGUMENT', 'Unknown relationship predicate.');
-      return api.listEntities({ spaceId, type: 'Relation' }).filter(entity => (!predicate || entity.predicate === predicate) && (includeEnded || !entity.endedAt) && (!ref || [entity.subjectRef, entity.objectRef].some(end => end.type === ref.type && end.id === ref.id)));
+      // Select the requested edges before traversing endpoint authority. An
+      // unrelated async grant can itself query edges while being authorized;
+      // authorizing the entire graph first recursively expands unrelated grants.
+      return db.prepare('SELECT body FROM entities WHERE space_id=? AND type=? ORDER BY revision,id').all(spaceId, 'Relation')
+        .map(row => JSON.parse(row.body))
+        .filter(entity => !entity.archivedAt && !entity.deletedAt && (!predicate || entity.predicate === predicate) && (includeEnded || !entity.endedAt) && (!ref || [entity.subjectRef, entity.objectRef].some(end => end.type === ref.type && end.id === ref.id)))
+        .filter(entity => visible(spaceId, entity)).map(entity => present(spaceId, entity));
     },
     listActivities({ spaceId, ref } = {}) {
       scope(spaceId); if (ref) existing(spaceId, ref);

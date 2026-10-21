@@ -76,6 +76,14 @@ test('adopts existing project lead task by CAS; automatically plans two members 
   const accepted = await f.service.command({ action: 'accept', spaceId: f.space.id, projectId: f.projects[0].id, rootId: state.rootId, requestId: 'accept-reviewed', expected: expected(state) });
   assert.equal(accepted.status, 'completed');
 });
+test('adopting a task with empty acceptance criteria preserves the original business fact', async t => {
+  const f = await fixture(t);
+  const original = f.command('createTask', { goal: 'Task without written criteria', ownerBotRef: f.tasks[0][0].ownerBotRef, primaryProjectId: f.projects[0].id }).entity;
+  assert.equal(original.acceptanceCriteria, '');
+  const state = await f.run({ taskId: original.id, expectedRevision: original.revision });
+  const task = f.workspace.read(f.space.id, 'WorkTask', state.rootId);
+  assert.equal(task.acceptanceCriteria, ''); assert.equal(task.goal, original.goal); assert.deepEqual(task.creator, original.creator);
+});
 
 test('duplicate request and recovery keep original root and never redispatch completed attempts', async t => {
   const f = await fixture(t), state = await f.run();
