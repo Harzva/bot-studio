@@ -10,19 +10,48 @@ const { more } = require('./ui-helpers');
 const { fingerprint } = require('../src/build-fingerprint');
 const root = path.resolve(__dirname, '..');
 const evidenceRoot = path.resolve(root,'..','native-mainline-evidence','20261021-team-mode');
+const installationRoot = path.join(evidenceRoot,'installation');
 const selectedApp = process.env.OPENBOT_E2E_APP && path.resolve(process.env.OPENBOT_E2E_APP);
 const canonicalApp = '/Users/mac/Applications/OpenBot.app';
-if (selectedApp) {
- const actual=fs.realpathSync(selectedApp);
- if (!selectedApp.endsWith('.app') || selectedApp===canonicalApp ||
-     fs.existsSync(canonicalApp)&&actual===fs.realpathSync(canonicalApp) ||
-     !actual.startsWith(evidenceRoot+path.sep)) {
-  throw new Error('Only this run’s owned evidence candidate .app is allowed; never the canonical/default-data App');
+const installedSourceSha256 = 'cd2203f01f03dd7416408bc7e7b1367a8ca494c652c3c05100804d075bddb734';
+const installedAsarSha256 = '245b8f54df0b71550d814a283d3a1ba99ececd244b0d6f89095fd60fbfc48543';
+const output = path.resolve(process.env.OPENBOT_E2E_OUT || (selectedApp===canonicalApp?path.join(installationRoot,'installed-final'):path.join(evidenceRoot,selectedApp?'packaged':'source')));
+function validateInstalledAuthorization() {
+ const expectedMarker=path.join(installationRoot,'authorization.json');
+ const marker=process.env.OPENBOT_E2E_INSTALLED_APPROVAL;
+ if(!marker||path.resolve(marker)!==expectedMarker)throw new Error('Canonical acceptance requires this run’s explicit private installation authorization marker');
+ const stat=fs.lstatSync(expectedMarker);
+ if(!stat.isFile()||stat.isSymbolicLink()||stat.nlink!==1||stat.uid!==process.getuid()||(stat.mode&0o777)!==0o600||stat.size>65536||fs.realpathSync(expectedMarker)!==expectedMarker) {
+  throw new Error('Installation authorization must be an owned private 0600 non-symlink regular file');
  }
+ const approval=JSON.parse(fs.readFileSync(expectedMarker,'utf8'));
+ if(approval.action!=='install-team-mode'||approval.canonicalApp!==canonicalApp||approval.sourceSha256!==installedSourceSha256||approval.expectedAsarSha256!==installedAsarSha256) {
+  throw new Error('Installation authorization does not identify this exact Team candidate');
+ }
+ if(output!==installationRoot&&!output.startsWith(installationRoot+path.sep))throw new Error('Installed acceptance output must stay under this run’s installation evidence directory');
+ let cursor=installationRoot;
+ for(const component of [''].concat(path.relative(installationRoot,output).split(path.sep).filter(Boolean))) {
+  if(component)cursor=path.join(cursor,component);
+  if(fs.existsSync(cursor)){const found=fs.lstatSync(cursor);if(found.isSymbolicLink()||!found.isDirectory())throw new Error('Installed acceptance output cannot follow links or non-directory paths');}
+ }
+ const archive=path.join(canonicalApp,'Contents','Resources','app.asar');
+ const actual=require('node:crypto').createHash('sha256').update(fs.readFileSync(archive)).digest('hex');
+ if(actual!==installedAsarSha256)throw new Error('Canonical ASAR does not match the explicitly authorized Team candidate');
+ return {installed:true,authorizationMarkerPath:expectedMarker,sourceSha256:installedSourceSha256,expectedAsarSha256:installedAsarSha256,actualAsarSha256:actual};
+}
+let installedAuthorization=null;
+if(selectedApp===canonicalApp)installedAuthorization=validateInstalledAuthorization();
+else if(selectedApp){
+ const actual=fs.realpathSync(selectedApp);
+ if(!selectedApp.endsWith('.app')||fs.existsSync(canonicalApp)&&actual===fs.realpathSync(canonicalApp)||!actual.startsWith(evidenceRoot+path.sep))throw new Error('Only this run’s owned evidence candidate .app is allowed; canonical requires its exact authorized path');
 }
 const executable = selectedApp && path.join(selectedApp,'Contents','MacOS','OpenBot');
 const sourceStart = fingerprint(root);
-const output = path.resolve(process.env.OPENBOT_E2E_OUT || path.join(evidenceRoot,selectedApp?'packaged':'source'));
+if(installedAuthorization&&sourceStart.sourceSha256!==installedSourceSha256)throw new Error('Installed acceptance source no longer matches this run’s authorized frozen Team source');
+if(process.argv.includes('--validate-only')){
+ process.stdout.write(JSON.stringify({ok:true,validationOnly:true,launched:false,selectedApp:selectedApp||null,output,installed:!!installedAuthorization,installedAuthorization})+'\n');
+ process.exit(0);
+}
 const owned = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-team-owned-'));
 const home = path.join(owned, 'data'), userHome = path.join(owned, 'user');
 const checks = [], screenshots = [], errors = [], requests = [], teardown = [], identities = [];
@@ -234,6 +263,7 @@ async function inspectRuntime(label) {
  identities.push({label,...actual,sourceSha256:info.runtime.build.sourceSha256});
 }
 async function launch(label) {
+ if(installedAuthorization)validateInstalledAuthorization();
  const env={...process.env};for(const key of Object.keys(env))if(/^(?:OPENBOT_|GROKBOT_)/.test(key)||/API_KEY|API_BASE|BASE_URL|TOKEN|SECRET|PASSWORD/.test(key)||['NODE_OPTIONS','ELECTRON_RUN_AS_NODE','CODEX_HOME','CLAUDE_CONFIG_DIR','KIMI_HOME'].includes(key))delete env[key];
  Object.assign(env,{OPENBOT_USERDATA:home,HOME:userHome,PATH:'/usr/bin:/bin'});
  app=await _electron.launch({executablePath:executable||require('electron'),args:executable?[]:[root],cwd:root,env,timeout:35000});
@@ -547,7 +577,7 @@ async function workflow() {
   try { await close(); } catch(error) { failure ||= error; }
   if(server) { server.closeAllConnections(); await new Promise(resolve=>server.close(resolve)); }
   if(!failure && teardown.every(entry=>entry.graceful)) {fs.rmSync(owned,{recursive:true,force:true});ownedDataRemoved=true;}
-  write(path.join(output,'verification.json'),{ok:!failure,sourceRoot:root,sourceSha256:sourceStart.sourceSha256,sourceFrozen:fingerprint(root).sourceSha256===sourceStart.sourceSha256,home,checks,screenshots,identities,teardown,rendererErrors:errors,modelRequestCount:requests.length,externalModelRequests:0,modelRequests:requests.map(({messages,model,path,stream,closed})=>({messages,model,path,stream,closed})),botPreservation,ownedDataRemoved,error:failure?.stack||null,installed:false,packaged:Boolean(selectedApp),candidateApp:selectedApp||null});
+  write(path.join(output,'verification.json'),{ok:!failure,sourceRoot:root,sourceSha256:sourceStart.sourceSha256,sourceFrozen:fingerprint(root).sourceSha256===sourceStart.sourceSha256,home,checks,screenshots,identities,teardown,rendererErrors:errors,modelRequestCount:requests.length,externalModelRequests:0,modelRequests:requests.map(({messages,model,path,stream,closed})=>({messages,model,path,stream,closed})),botPreservation,ownedDataRemoved,error:failure?.stack||null,installed:!!installedAuthorization,installedAuthorizationMarker:installedAuthorization?.authorizationMarkerPath||null,installedAuthorization,packaged:Boolean(selectedApp),candidateApp:installedAuthorization?null:selectedApp||null,installedApp:installedAuthorization?canonicalApp:null});
   console.log('Evidence: '+output); if(failure)process.exitCode=1;
  }
 })();

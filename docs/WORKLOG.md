@@ -2009,3 +2009,12 @@ UI守卫88文件/1inline、37项通过；原86项只有brand/icons两项改变�
 永久候选在E/delivery/OpenBot-0.10.17-team-e506597-arm64.dmg，源/实际包各8图由Luna接受。完整机器回执见team-mode-native-verification.json，E=work/native-mainline-evidence/20261021-team-mode。canonical安装0.10.15的ASAR开工／收尾881d590a…保持，没有启动真实home、模型凭据、外部消息、公开推送或生产变化。并行BOT-SHARED-ASSETS/0.10.18与DESKTOP-CLOSEOUT增量未合入，应按提交窄合，不把此0.10.17团队候选当全部并行成果的最新组合。安装继续遵守用户已确认的暂停协调。
 
 最终独立DMG复核13项通过：原生Writable/WritableVolume字段证明只读，完整App73496项／67244文件／6238目录／14符号链接、1258753825字节逐项匹配，tree SHA f9e1fdcd…；唯一设备正常detach并删除mountpoint。早期/var别名与diskutil字段命名两次核验脚本适配失败保留。候选LS精确注销1→0，canonical注册1→1，所有本轮进程已退出；候选改名OpenBot.verified-bundle保留，归档后ASAR和deep strict签名再次确认。永久DMG与校验文件、交付说明保留，实际安装仍未替换。本轮源码／测试／UI／运行资源所有权释放。
+
+
+## TEAM-MODE 用户授权安装完成（2026-10-21）
+
+用户明确答复“解除暂停，备份后安装”，root唯一安装owner按已验收02e429f候选执行；并行0.10.19/a54433a、c6e3084、feecfae3及异构Harness等保持，未借安装整树合流。App开工已退出，旧0.10.15/881d590a…、两home完整备份至OpenBot Backups/20261021004420966-team-b2078ab7；两份完整物理COW/原包与两home均逐文件/模式/链接验证，没有ZIP、强制退出或旧脚本直接复用。预检legacy没有bots.json的旧假设在任何修改前修正，原红保留。canonical原路径原子替换已完成，新App全树与原候选相同，ASAR245b8f54…、desktop cd2203f0…/269、UI98/1inline不变，不重新打包。
+
+只修改test/team-mode.e2e.js验收入口：默认继续拒绝canonical；私有0600/uid/nlink1/非链接授权文件、精确源码/ASAR及installation物理目录约束放行本次指定包；始终隔离HOME/userData。17项入口只读校验0启动；实际canonical原生16/16、8截图、7自有回环DSH缓冲JSON、0外部调用/renderer错误，PID33172/33876两次正常exit0/null、自有资料已删除；Luna审已安装包3图接受。独立静态终审8项，完整旧包/新包与资料备份/源码/UI/签名通过；LS最初原生路径后缀及disabled历史记录误判保留，经规范化确认唯一有效正式入口，无广泛注销。最后静态封口两home全字节/模式保持；不把后续正常启动说成全目录字节相同。
+
+普通open -a启动canonical，PID37783/parent1/exact无args，helper确认原openbot资料；CUA实际更多→团队模式→员工Bot打开并留下，5原Bot可选、没有预置新空间。原5Bot全部原字段/8消息、配置字节、其他检查偏好保持；仅导航view由board到chat、savedAt单调与正常cache/懒空存储变化，legacy全树保持。普通UI仅内联截图，未声称保存本地截图，AX事实回执已保留。不发消息、不绑定员工、不造空间、不跑真实模型任务。完整npm沿用候选阶段范围，本轮不重复或跨组计数。docs/team-mode-installation.md/json与E/installation分列授权、静态替换、隔离流程及普通资料证据；本轮仅测试和文档改变，运行源码冻结不变。无GitHub/生产/Android/Hub/右栏变化；App留真实团队面板打开。
