@@ -37,6 +37,42 @@ test('rename preserves identity, delete/recreate tombstones, restart preserves r
   const recreated=(await f.search('identity')).items[0];assert.notEqual(recreated.fileId,first.fileId);
   await assert.rejects(f.service.preview({...f.scope,fileId:first.fileId,expectedRevision:moved.revision}),{code:'FILE_NOT_FOUND'});
 });
+test('name-only search retains literal order, paging and FileRefs across index upgrade and updates', async t => {
+  const f = await fixture(t);
+  const names = ['A/报告_A_%.TXT', 'B/报告_A_%.TXT', 'C/报告_A_%.TXT'];
+  for (const name of names) f.write(name, 'name projection marker');
+  f.write('hidden/报告_A_%.TXT', 'excluded name');
+  f.write('.gitignore', 'hidden/');
+  await f.service.startIndex(f.scope);
+  const original = await f.search('报告_A_%', { kind: 'name' });
+  assert.deepEqual(original.items.map(item => item.relativePath), names);
+  // Simulate a pre-optimization identity database. Startup must upgrade the
+  // derived search index without changing its existing FileRefs or schema.
+  await f.service.close();
+  const { DatabaseSync } = require('node:sqlite');
+  const db = new DatabaseSync(path.join(f.home, 'db/file-identities.sqlite'));
+  const version = db.prepare('PRAGMA user_version').get().user_version;
+  db.exec('DROP INDEX IF EXISTS files_name_search');
+  db.close();
+  await f.restart();
+  const first = await f.search('报告_a_%', { kind: 'name', limit: 1 });
+  const second = await f.search('报告_a_%', { kind: 'name', limit: 1, cursor: first.cursor });
+  const third = await f.search('报告_a_%', { kind: 'name', limit: 1, cursor: second.cursor });
+  assert.deepEqual([first, second, third].map(result => result.items[0].fileId), original.items.map(item => item.fileId));
+  assert.equal(third.cursor, null);
+  assert.equal((await f.search('报告_a_%', { kind: 'name', caseSensitive: true })).items.length, 0);
+  assert.equal((await f.search('报告_A_%', { kind: 'name', caseSensitive: true })).items.length, 3);
+  fs.renameSync(path.join(f.root, names[0]), path.join(f.root, 'A/renamed.txt'));
+  fs.unlinkSync(path.join(f.root, names[1]));
+  await f.service.startIndex(f.scope);
+  assert.deepEqual((await f.search('报告_A_%', { kind: 'name' })).items.map(item => item.fileId), [original.items[2].fileId]);
+  assert.equal((await f.search('renamed.txt', { kind: 'name' })).items[0].fileId, original.items[0].fileId);
+  await assert.rejects(f.search('报告_a_%', { kind: 'name', limit: 1, cursor: first.cursor }), { code: 'CURSOR_STALE' });
+  await f.service.close();
+  const upgraded = new DatabaseSync(path.join(f.home, 'db/file-identities.sqlite'), { readOnly: true });
+  assert.equal(upgraded.prepare('PRAGMA user_version').get().user_version, version);
+  upgraded.close();
+});
 test('root-level file notifications reconcile only those leaves; a later full scan repairs missed events', async t => {
   const f = await fixture(t);
   f.write('root.txt', 'old root marker');

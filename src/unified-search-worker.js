@@ -23,6 +23,9 @@ identities.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA cache_
  CREATE INDEX IF NOT EXISTS files_parent ON files(root_key,parent_path,deleted_at);
  CREATE TABLE IF NOT EXISTS locations(file_id TEXT NOT NULL,revision INTEGER NOT NULL,relative_path TEXT NOT NULL,observed_at INTEGER NOT NULL,PRIMARY KEY(file_id,revision));`);
 for(const [name,type] of [['excluded_at','INTEGER'],['name_fold','TEXT'],['content_status','TEXT']])if(!identities.prepare('PRAGMA table_info(files)').all().some(column=>column.name===name))identities.exec('ALTER TABLE files ADD COLUMN '+name+' '+type);
+// Literal name matching scans this small, ordered projection instead of
+// loading every file's identity/content metadata before knowing it matches.
+identities.exec('CREATE INDEX IF NOT EXISTS files_name_search ON files(root_key,relative_path,file_id,name_fold) WHERE deleted_at IS NULL AND excluded_at IS NULL');
 // A reconciliation pass is not a new searchable revision. Keep its tombstone
 // epoch separate so an unchanged periodic scan preserves results and cursors.
 if (!identities.prepare('PRAGMA table_info(roots)').all().some(column => column.name === 'scan_generation')) {
@@ -301,7 +304,9 @@ async function search(input, cancellation) {
     outer: for (const root of roots) {
       const key = rootKey(root);
       if (kind === 'name') {
-        for (const row of identities.prepare('SELECT * FROM files WHERE root_key=? AND deleted_at IS NULL AND excluded_at IS NULL AND instr('+ (caseSensitive?'relative_path':'name_fold') +',?)>0 ORDER BY relative_path,file_id').iterate(key,needle)) {
+        for (const candidate of identities.prepare('SELECT file_id,relative_path,name_fold FROM files WHERE root_key=? AND deleted_at IS NULL AND excluded_at IS NULL AND instr('+ (caseSensitive?'relative_path':'name_fold') +',?)>0 ORDER BY relative_path,file_id').iterate(key,needle)) {
+          const row = identities.prepare('SELECT * FROM files WHERE file_id=? AND root_key=? AND deleted_at IS NULL AND excluded_at IS NULL').get(candidate.file_id,key);
+          if (!row) continue;
           stopped(); const haystack = caseSensitive ? row.relative_path : row.relative_path.toLocaleLowerCase('und'), start = haystack.indexOf(needle);
           if (start >= 0 && fresh(root,row) && add({ ...fileResult(root,row),line:null,start,end:start+query.length,snippet:row.relative_path })) break outer;
           if (++scanned % 512 === 0) await tick();

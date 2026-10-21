@@ -52,7 +52,7 @@ const report = {
   targetApp: selectedApp || null, sourceFingerprint: { scope: 'desktop', start: sourceStart.sourceSha256, end: null, stable: null },
   identity: null, runtimeInfo: null, spaces: null, scopedInstances: [], roots: [],
   checks: [], screenshots: [], pageErrors: [], externalRequests: [], pickerCalls: [],
-  delayedResponses: [], archive: null, profileRemoved: false, errors: [], startedAt: new Date().toISOString()
+  delayedResponses: [], runs: [], archiveReceipts: [], archive: null, profileRemoved: false, errors: [], startedAt: new Date().toISOString()
 };
 const reportPath = path.join(evidence, 'unified-workspace-scope-ui.json');
 const writeReport = () => fs.writeFileSync(reportPath, JSON.stringify(report, null, 2) + '\n', { mode: 0o600 });
@@ -97,6 +97,7 @@ let app;
 let page;
 let exitPromise;
 let closingProof = null;
+let activeRun = null;
 let gateSequence = 0;
 const installedGates = new Set();
 
@@ -283,26 +284,45 @@ async function screenshot(name) {
   writeReport();
 }
 
-async function closeAndArchive() {
+async function collectRuntimeEvidence() {
+  if (!app || !activeRun) return;
+  const observed = await app.evaluate(() => ({
+    pickerCalls: globalThis.__openbotScopeUi?.picker?.calls?.slice() || [],
+    blockedNetworkAttempts: globalThis.__openbotScopeUi?.blockedRequests?.slice() || []
+  }));
+  Object.assign(activeRun, observed);
+  report.pickerCalls = report.runs.flatMap(run => run.pickerCalls || []);
+  report.blockedNetworkAttempts = report.runs.flatMap(run => run.blockedNetworkAttempts || []);
+}
+
+async function closeAndArchive({ removeProfile = true } = {}) {
   if (!app) return;
   const closing = app;
   for (const gateId of [...installedGates]) await releaseAndRestoreGate(gateId);
+  await collectRuntimeEvidence();
   closingProof = await gracefulClose(closing, evidence);
+  if (activeRun) activeRun.exit = closingProof;
   app = null;
   page = null;
   const archive = await waitForProfileArchive({ home: profile, archiveRoot: recovery, timeoutMs: 120000 });
   assert.equal(archive.status, 'complete', 'the isolated workspace profile must finish normal-exit archive');
   const marker = JSON.parse(fs.readFileSync(path.join(profile, '.unified-workspace-profile.json'), 'utf8'));
   assert(marker.lastPostUpgradeArchive, 'profile marker must include the completed post-exit archive');
+  const receipt = path.join(evidence, 'archive-' + closingProof.pid + '.json');
+  fs.copyFileSync(path.join(recovery, 'shutdown-pending.json'), receipt, fs.constants.COPYFILE_EXCL);
   report.archive = { ...archive, markerArchive: marker.lastPostUpgradeArchive, normalExit: closingProof?.exitCode === 0 && closingProof?.signalCode === null,
-    receipt: path.join(recovery, 'shutdown-pending.json') };
+    pid: closingProof.pid, receipt };
+  report.archiveReceipts.push(report.archive);
+  if (activeRun) activeRun.archive = report.archive;
+  activeRun = null;
   writeReport();
-  fs.rmSync(profile, { recursive: true, force: true });
-  report.profileRemoved = !fs.existsSync(profile);
+  if (removeProfile) {
+    fs.rmSync(profile, { recursive: true, force: true });
+    report.profileRemoved = !fs.existsSync(profile);
+  }
 }
 
-(async () => {
-  try {
+async function launchOwnedApp(label) {
     app = await _electron.launch({ executablePath: executable || require('electron'), args: executable ? [] : [root], cwd: root, env, timeout: 45000 });
     exitPromise = new Promise(resolve => app.process().once('exit', (code, signal) => resolve({ code, signal })));
     page = await app.firstWindow();
@@ -314,12 +334,15 @@ async function closeAndArchive() {
     await page.locator('#chat-input').waitFor({ state: 'attached' });
     const identity = await app.evaluate(({ app }) => ({ appPath: app.getAppPath(), userData: app.getPath('userData'),
       version: app.getVersion(), packaged: app.isPackaged, pid: process.pid, executable: process.execPath }));
-    report.identity = identity;
+    report.identity = report.identity || identity;
+    activeRun = { label, identity, pickerCalls: [], blockedNetworkAttempts: [], exit: null, archive: null };
+    report.runs.push(activeRun);
     assert.equal(identity.userData, profile, 'Electron must use the owned isolated profile');
     assert.equal(identity.packaged, Boolean(selectedApp), 'source/package mode must match selected target');
     if (selectedApp) assert.equal(fs.realpathSync(identity.executable), fs.realpathSync(executable), 'selected packaged app must actually run');
-    report.runtimeInfo = await page.evaluate(() => window.grokbot.info());
-    assert.equal(report.runtimeInfo.runtime.build.sourceSha256, sourceStart.sourceSha256,
+    activeRun.runtimeInfo = await page.evaluate(() => window.grokbot.info());
+    report.runtimeInfo = report.runtimeInfo || activeRun.runtimeInfo;
+    assert.equal(activeRun.runtimeInfo.runtime.build.sourceSha256, sourceStart.sourceSha256,
       'runtime source fingerprint must match the tested checkout');
     await app.evaluate(({ dialog, ipcMain, session }) => {
       globalThis.__openbotScopeUi = { picker: { next: null, calls: [] }, gates: new Map(), blockedRequests: [] };
@@ -350,6 +373,11 @@ async function closeAndArchive() {
       globalThis.__openbotScopeUi.ownedA = paths.a;
       globalThis.__openbotScopeUi.ownedB = paths.b;
     }, { a: folderA, b: folderB });
+}
+
+(async () => {
+  try {
+    await launchOwnedApp('initial');
 
     const createdA = await invoke('orgWorkspaceCreate', { name: 'Owned scope A', leaderBotId: botId, memberBotIds: [botId] });
     assert.equal(createdA.rejected, undefined, JSON.stringify(createdA));
@@ -561,8 +589,84 @@ async function closeAndArchive() {
     record('the original More → Bot settings rightbar remains reachable for the selected BOT');
 
     await screenshot('legacy-entrypoints-complete');
-    report.pickerCalls = await app.evaluate(() => globalThis.__openbotScopeUi.picker.calls.slice());
-    report.blockedNetworkAttempts = await app.evaluate(() => globalThis.__openbotScopeUi.blockedRequests.slice());
+    // NAV04: save a real non-personal space, then observe its restoration.
+    // Do not reselect the space or navigation view after the normal restart.
+    await chooseSpace(spaceB.id, true);
+    await page.locator('#org-workspaces-bot').selectOption(botId);
+    await page.locator('#org-workspaces-mode-private').click();
+    await selectWorkspaceView('files');
+    const selectedBRoot = page.locator('.ouw-root-select').filter({ hasText: path.basename(folderB) });
+    if (!await selectedBRoot.evaluate(node => node.classList.contains('is-selected'))) await selectedBRoot.click();
+    await page.locator('.ouw-search-input').fill('scope-b-unique-hit.txt');
+    await waitForSearch('scope-b-unique-hit.txt');
+    await waitForPageEvaluation(async ({ spaceId, rootId, botId }) => {
+      const saved = await window.grokbot.loadState();
+      const scoped = await window.grokbot.unifiedWorkspaceState({ spaceId, scopeRevision: 1 });
+      return saved.botMode === 'space' && saved.activeSpaceId === spaceId && saved.activeId === botId &&
+        scoped.ok && scoped.preferences.navigationView === 'files' && scoped.preferences.selectedRootId === rootId &&
+        scoped.preferences.queries?.text === 'scope-b-unique-hit.txt';
+    }, { spaceId: spaceB.id, rootId: rootB.id, botId }, { label: 'space B selection and Files preferences are durably saved' });
+    const readRestartSelection = async () => {
+      const saved = await page.evaluate(() => window.grokbot.loadState());
+      const scoped = await scopedState(spaceB.id, 1);
+      assert.equal(scoped.ok, true);
+      const visible = await page.evaluate(() => {
+        const selection = window.OpenBotOrgWorkspaces.getSelection();
+        return {
+          botMode: document.body.dataset.botMode,
+          navigationView: document.body.dataset.ouwView,
+          selection: { spaceId: selection.spaceId, botId: selection.botId },
+          selectedRootLabel: document.querySelector('.ouw-root-select.is-selected .ouw-row-title')?.textContent || ''
+        };
+      });
+      return {
+        saved: { botMode: saved.botMode, activeSpaceId: saved.activeSpaceId, activeId: saved.activeId },
+        visible,
+        scoped: { spaceId: scoped.spaceId, selectedRootId: scoped.preferences.selectedRootId,
+          navigationView: scoped.preferences.navigationView, query: scoped.preferences.queries?.text,
+          rootIds: scoped.roots.map(item => item.id).sort(), botRefIds: scoped.bots.map(item => item.id).sort(),
+          threadIds: scoped.threads.map(item => item.id).sort(), taskIds: scoped.tasks.map(item => item.id).sort() }
+      };
+    };
+    const beforeRestart = await readRestartSelection();
+    assert.equal(beforeRestart.visible.selection.spaceId, spaceB.id);
+    assert.equal(beforeRestart.visible.selection.botId, botId);
+    assert.deepEqual(beforeRestart.scoped.rootIds, [rootB.id]);
+    assert(beforeRestart.scoped.botRefIds.includes(bThread.botInstance.id));
+    assert(!beforeRestart.scoped.botRefIds.includes(aThread.botInstance.id));
+    assert(beforeRestart.scoped.threadIds.includes(bThread.thread.id));
+    assert(!beforeRestart.scoped.threadIds.includes(aThread.thread.id));
+    report.spaceSelectionRestart = { before: beforeRestart, after: null, storedAfterExit: null };
+    await closeAndArchive({ removeProfile: false });
+    const storedAfterExit = new Store(profile).load();
+    report.spaceSelectionRestart.storedAfterExit = {
+      botMode: storedAfterExit.botMode, activeSpaceId: storedAfterExit.activeSpaceId, activeId: storedAfterExit.activeId
+    };
+    assert.deepEqual(report.spaceSelectionRestart.storedAfterExit, beforeRestart.saved,
+      'normal shutdown must preserve the original space selection in the real Store');
+    await launchOwnedApp('restore-space-selection');
+    await waitForPageEvaluation(({ spaceId, botId }) => {
+      const selection = window.OpenBotOrgWorkspaces?.getSelection();
+      return document.body.dataset.botMode === 'space' && document.body.dataset.ouwView === 'files' &&
+        selection?.spaceId === spaceId && selection?.botId === botId &&
+        !!document.querySelector('.ouw-root-select.is-selected');
+    }, { spaceId: spaceB.id, botId }, { timeoutMs: 15000, label: 'normal restart restores space B and Files without reselection' });
+    const afterRestart = await readRestartSelection();
+    report.spaceSelectionRestart.after = afterRestart;
+    assert.deepEqual(afterRestart, beforeRestart, 'Store, visible scope and service identities must survive normal restart');
+    assert.equal(await page.locator('.ouw-root-group').count(), 1);
+    assert.match(await page.locator('.ouw-root-group').innerText(), /authorized-space-b/);
+    assert.doesNotMatch(await page.locator('#ouw-list-panel').innerText(), /authorized-space-a|SPACE_A_FILE_BODY_MARKER|scope-a-unique-hit/);
+    assert.equal(await page.locator('.ouw-search-input').inputValue(), 'scope-b-unique-hit.txt');
+    await page.locator('.ouw-search-input').fill('scope-b-');
+    const restoredBSearch = await waitForSearch('scope-b-');
+    assert.equal(restoredBSearch.rows.length, 1);
+    assert.match(restoredBSearch.rows[0].path, /scope-b-unique-hit\.txt/);
+    assert.doesNotMatch(await page.locator('#ouw-list-panel').innerText(), /authorized-space-a|SPACE_A_FILE_BODY_MARKER|scope-a-unique-hit/);
+    await screenshot('space-b-files-restored-after-normal-restart');
+    record('NAV04: normal restart restores the original non-personal space, BOT and Files selection with identical scoped identities and no space A content');
+
+    await collectRuntimeEvidence();
     assert.equal(report.pickerCalls.length, 2, 'only the two owned folders should have been authorized');
     assert(report.pickerCalls.every(item => [folderA, folderB].includes(item.chosen)));
     assert.deepEqual(report.externalRequests, [], 'renderer must not make HTTP(S) requests');
@@ -593,10 +697,21 @@ async function closeAndArchive() {
       report.sourceFingerprint.end = fingerprint(root).sourceSha256;
       report.sourceFingerprint.stable = report.sourceFingerprint.start === report.sourceFingerprint.end;
     } catch (error) { report.errors.push({ message: 'source end fingerprint: ' + error.message }); }
+    if (report.status === 'passed' && (report.pageErrors.length || report.externalRequests.length ||
+      report.blockedNetworkAttempts?.length || !report.sourceFingerprint.stable || !report.profileRemoved ||
+      report.runs.length !== 2 || report.archiveReceipts.length !== 2 ||
+      report.archiveReceipts.some(item => !item.normalExit || item.status !== 'complete') ||
+      report.runs.some(run => !run.exit?.graceful || run.exit.exitCode !== 0 || run.exit.signalCode !== null))) {
+      report.ok = false;
+      report.status = 'failed';
+      report.errors.push({ message: 'Final runtime, source stability, normal-exit/archive or owned-profile cleanup check failed' });
+    }
     report.endedAt = new Date().toISOString();
     writeReport();
   }
   console.log(JSON.stringify({ status: report.status, ok: report.ok, evidence, checks: report.checks.length,
     archive: report.archive, profileRemoved: report.profileRemoved, errors: report.errors }, null, 2));
-  if (!report.ok || report.status !== 'passed' || !report.archive || !report.profileRemoved) process.exitCode = 1;
+  if (!report.ok || report.status !== 'passed' || !report.archive || !report.profileRemoved || report.runs.length !== 2 ||
+    report.archiveReceipts.length !== 2 || report.archiveReceipts.some(item => !item.normalExit || item.status !== 'complete') ||
+    report.runs.some(run => !run.exit?.graceful || run.exit.exitCode !== 0 || run.exit.signalCode !== null)) process.exitCode = 1;
 })();
