@@ -45,7 +45,7 @@ test('all API frameworks initialize independently without changing the old prima
     assert.equal(r.state.primaryBotId, 'old'); assert.deepEqual(r.state.bots.find(x => x.id === 'old'), original);
   }
 });
-test('native initialization uses exact preset protocol, distinct Bot identities and no API model override', async t => {
+test('native initialization uses exact preset protocol, distinct Bot identities and explicit model preference', async t => {
   const x = fixture(t);
   assert.deepEqual(agents.getSpec('kimi').acp.args, ['acp']);
   assert.deepEqual(agents.getSpec('cline').acp.args, ['--acp']);
@@ -60,7 +60,10 @@ test('native initialization uses exact preset protocol, distinct Bot identities 
   }
   const r = await x.service.create({ executorId: 'agent:kimi', name: 'second Kimi' });
   assert.equal(new Set(r.state.bots.map(x => x.id)).size, 6);
-  await assert.rejects(x.service.create({ executorId: 'agent:kimi', name: 'Bad', model: 'API_MODEL' }), { code: 'BOT_EXECUTOR_MODEL_UNSUPPORTED' });
+  const selected = await x.service.create({ executorId: 'agent:kimi', name: 'Selected', model: 'provider/model' });
+  const bot = selected.state.bots.find(row => row.id === selected.botId);
+  assert.equal(bot.agent.model, 'provider/model', 'preference is stored; live protocol must confirm it before any prompt');
+  assert.equal(bot.executorBinding.model, 'provider/model');
 });
 test('fresh detection prevents creating a missing provider and preserves state on rejected or failed writes', async t => {
   const x = fixture(t), initial = structuredClone(x.state()); x.installed(false);

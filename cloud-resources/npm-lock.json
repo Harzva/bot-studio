@@ -1,12 +1,12 @@
 {
   "name": "openbot",
-  "version": "0.10.31",
+  "version": "0.10.32",
   "lockfileVersion": 3,
   "requires": true,
   "packages": {
     "": {
       "name": "openbot",
-      "version": "0.10.31",
+      "version": "0.10.32",
       "license": "MIT",
       "dependencies": {
         "@deepseek-ai/dsh-schedule": "0.2.1-rc.2",
@@ -15,7 +15,8 @@
         "@larksuiteoapi/node-sdk": "1.76.0",
         "@openbot/bot-agent-runtime": "file:vendor/openbot-bot-agent-runtime-0.6.0-c36e7716e769.tgz",
         "@openbot/bot-service": "file:vendor/openbot-bot-service-0.2.0.tgz",
-        "playwright-core": "1.62.1"
+        "playwright-core": "1.62.1",
+        "semver": "7.8.5"
       },
       "devDependencies": {
         "@electron/packager": "^20.3.0",

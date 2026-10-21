@@ -5,6 +5,7 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
+const { ExecutorDependencies } = require('./executor-dependencies');
 
 const FILE_NAME = 'desktop-steering.json';
 const SCHEMA = 'openbot.desktop-steering/1';
@@ -12,7 +13,7 @@ const LIVE = new Set(['queued', 'running', 'superseding', 'canceling']);
 const STATES = new Set([...LIVE, 'succeeded', 'failed', 'superseded', 'canceled', 'blocked', 'interrupted']);
 const clone = value => JSON.parse(JSON.stringify(value));
 const failure = (code, message = code) => Object.assign(new Error(message), { code });
-const cleanupFailed = error => error?.code === 'AGENT_CLEANUP_FAILED' || error?.code === 'DESKTOP_CLEANUP_FAILED';
+const cleanupFailed = error => ['AGENT_CLEANUP_FAILED','DESKTOP_CLEANUP_FAILED','EXECUTOR_DRAIN_PENDING','RUNTIME_CLEANUP_FAILED'].includes(error?.code);
 const errorCode = error => /^[A-Z][A-Z0-9_]{0,79}$/.test(error?.code || '') ? error.code : 'DESKTOP_EXECUTION_FAILED';
 function identifier(value) {
   if (typeof value !== 'string' || value.length > 160 || !/^[A-Za-z0-9][A-Za-z0-9_.:-]*$/.test(value) ||
@@ -42,14 +43,15 @@ function deferred() {
 }
 
 class DesktopSteering {
-  constructor({ dir, onEvent, maxRecords = 1000, maxBytes = 4 * 1024 * 1024 } = {}) {
+  constructor({ dir, onEvent, maxRecords = 1000, maxBytes = 4 * 1024 * 1024, dependencyDrainTimeoutMs = 5000 } = {}) {
     if (typeof dir !== 'string' || !path.isAbsolute(dir) || !Number.isSafeInteger(maxRecords) || maxRecords < 1 ||
-        !Number.isSafeInteger(maxBytes) || maxBytes < 1024) throw failure('DESKTOP_INVALID_INPUT');
+        !Number.isSafeInteger(maxBytes) || maxBytes < 1024 || !Number.isSafeInteger(dependencyDrainTimeoutMs) || dependencyDrainTimeoutMs < 1 || dependencyDrainTimeoutMs > 60000) throw failure('DESKTOP_INVALID_INPUT');
     this.dir = dir;
     this.file = path.join(dir, FILE_NAME);
     this.onEvent = typeof onEvent === 'function' ? onEvent : () => {};
     this.maxRecords = maxRecords;
     this.maxBytes = maxBytes;
+    this.dependencyDrainTimeoutMs = dependencyDrainTimeoutMs;
     this.records = [];
     this.turns = new Map();
     this.requests = new Map();
@@ -94,28 +96,12 @@ class DesktopSteering {
     const lane = this._lane(record.botId);
     turn.isCurrent = () => !this.closed && !this.fault && lane.current === turn &&
       !turn.controller.signal.aborted && !turn.settled && !lane.blocked;
+    turn.dependencyScope = new ExecutorDependencies();
     turn.trackDependency = promise => {
       if (turn.settled) throw failure('DESKTOP_TURN_SETTLED');
-      if (!promise || typeof promise.then !== 'function') throw failure('DESKTOP_INVALID_DEPENDENCY');
-      if (!turn.dependencies.has(promise)) {
-        // Observe rejection immediately, including dependencies outliving a
-        // bounded tool timeout. Business errors still prove that work settled.
-        const observed = Promise.resolve(promise).then(() => undefined, error => {
-          if (cleanupFailed(error)) turn.dependencyCleanupError = error;
-        });
-        turn.dependencies.set(promise, observed);
-      }
-      return promise;
+      return turn.dependencyScope.track(promise);
     };
-    turn.drainDependencies = async () => {
-      let previous = -1;
-      while (previous !== turn.dependencies.size) {
-        previous = turn.dependencies.size;
-        await Promise.all(turn.dependencies.values());
-        await Promise.resolve();
-      }
-      if (turn.dependencyCleanupError) throw turn.dependencyCleanupError;
-    };
+    turn.drainDependencies = () => turn.dependencyScope.drain(this.dependencyDrainTimeoutMs);
     return turn;
   }
 
@@ -351,6 +337,25 @@ class DesktopSteering {
       return this._cancel([lane], 'DESKTOP_STOPPED');
     });
     return Promise.all(turns.map(turn => turn.done.promise));
+  }
+
+  // Only the host's explicit outcome-resolution transaction calls this after
+  // checking its own run revision, native children and human review receipt.
+  async reviewInterrupted(botId, streamId) {
+    identifier(botId); identifier(streamId);
+    await this.ready();
+    return this._serialize(async () => {
+      if (this.fault || this.closed || this.closeRequested) throw failure(this.fault?.code || 'DESKTOP_CLOSED');
+      const lane = this._lane(botId);
+      if (lane.active || lane.pending) throw failure('DESKTOP_LANE_BUSY');
+      const turns = [...this.turns.values()].filter(turn => turn.record.botId === botId);
+      if (turns.some(turn => turn.dependencyScope.pending.size)) throw failure('EXECUTOR_DRAIN_PENDING');
+      if (!lane.blocked) return;
+      if (lane.blocked.streamId !== streamId) throw failure('DESKTOP_REVIEW_MISMATCH');
+      const blocks = this.blockedLanes.filter(block => block.botId !== botId);
+      await this._save(this.records, blocks);
+      this.blockedLanes = blocks; lane.blocked = null;
+    });
   }
 
   close() {

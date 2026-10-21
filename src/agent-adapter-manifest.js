@@ -6,6 +6,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { normalizePackage } = require('./agent-adapter-package');
 
 const SCHEMA = 'openbot.agent-adapter';
 const VERSION = 1;
@@ -87,7 +88,8 @@ function enumValue(value, options, label) {
 function normalizeManifest(input) {
   const value = jsonCopy(input);
   if (Buffer.byteLength(JSON.stringify(value)) > MAX_MANIFEST_BYTES) throw fail('MANIFEST_TOO_LARGE', 'Manifest exceeds the size limit');
-  fields(value, ['schema', 'version', 'id', 'name', 'vendor', 'description', 'homepage', 'command', 'transports', 'capabilities', 'modelFlag'], 'manifest');
+  fields(value, ['schema', 'version', 'id', 'name', 'vendor', 'description', 'homepage', 'command', 'transports', 'capabilities', 'modelFlag',
+    'packageVersion', 'compatibility', 'source', 'logo'], 'manifest');
   if (value.schema !== SCHEMA || value.version !== VERSION) throw fail('MANIFEST_VERSION_UNSUPPORTED', 'Unsupported adapter manifest schema or version');
   const id = string(value.id, 64, 'id');
   if (!/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(id)) throw fail('INVALID_MANIFEST', 'Invalid adapter ID');
@@ -130,6 +132,7 @@ function normalizeManifest(input) {
     if (typeof value.modelFlag !== 'string' || !/^--?[a-z][a-z0-9-]{0,39}$/.test(value.modelFlag)) throw fail('INVALID_MANIFEST', 'CLI model selection requires a literal flag');
     result.modelFlag = value.modelFlag;
   } else if (value.modelFlag !== undefined) throw fail('INVALID_MANIFEST', 'Model flag requires CLI model selection');
+  Object.assign(result, normalizePackage(value));
   return freeze(result);
 }
 
@@ -156,7 +159,8 @@ function toRuntimeSpec(input, { approvedExecutables = {} } = {}) {
     desc: manifest.description || '', site: manifest.homepage || '',
     cli: cli ? { args: [...cli.args], stdin: cli.prompt === 'stdin', ...(cli.output === 'text' ? { output: 'text' } : {}) } : null,
     acp: manifest.transports.acp ? { args: [...manifest.transports.acp.args] } : null,
-    adapter: { schema: SCHEMA, version: VERSION, capabilities: { ...manifest.capabilities }, ...(manifest.modelFlag ? { modelFlag: manifest.modelFlag } : {}) } };
+    adapter: { schema: SCHEMA, version: VERSION, capabilities: { ...manifest.capabilities }, ...normalizePackage(manifest),
+      ...(manifest.modelFlag ? { modelFlag: manifest.modelFlag } : {}) } };
 }
 function projectCapabilities(input, { negotiated = {}, hostAllowed = {} } = {}) {
   const manifest = normalizeManifest(input);

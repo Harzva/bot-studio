@@ -229,6 +229,9 @@
 .chat-handoff-exchange-time{white-space:nowrap;font-size:10px}
 .chat-handoff-exchange-bubble{max-width:100%;padding:9px 12px;border:1px solid var(--border-soft);border-radius:12px;background:var(--bg-side);color:var(--text);font-size:13px;line-height:1.58;white-space:pre-wrap;overflow-wrap:anywhere}
 .chat-handoff-exchange-kind{color:var(--text-3)}
+.chat-handoff-exchange-executor{display:inline-flex;align-items:center;gap:3px;color:var(--text-3);white-space:nowrap;vertical-align:middle}
+.chat-handoff-exchange-executor-logo{display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;flex:0 0 14px;overflow:hidden}
+.chat-handoff-exchange-executor-logo img{display:block;width:14px;height:14px;object-fit:contain}
 .chat-handoff-exchange-error{max-width:100%;padding:7px 9px;border-inline-start:2px solid var(--danger);border-radius:0 7px 7px 0;background:var(--bg-panel);color:var(--danger);font-size:12px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
 .chat-handoff-exchange-badges{display:flex;flex-wrap:wrap;gap:5px}
 .chat-handoff-exchange-status,
@@ -245,6 +248,14 @@
 .chat-handoff-exchange-close-chat{min-width:120px;min-height:34px;padding:6px 13px;border:1px solid var(--border-soft);border-radius:8px;background:var(--bg-panel);color:var(--text-2);font:inherit;font-size:12px;cursor:pointer}
 .chat-handoff-exchange-close-chat:hover{background:var(--bg-hover);color:var(--text)}
 .chat-handoff-exchange-close-chat:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+@media(prefers-color-scheme:dark){
+  .chat-handoff-exchange-executor-logo[data-brand="grok"] img,
+  .chat-handoff-exchange-executor-logo[data-brand="opencode"] img,
+  .chat-handoff-exchange-executor-logo[data-brand="cursor-agent"] img,
+  .chat-handoff-exchange-executor-logo[data-brand="goose"] img,
+  .chat-handoff-exchange-executor-logo[data-brand="cline"] img{filter:invert(1)}
+}
 
 @media(max-width:640px){
   .chat-handoff-exchange-scrim{padding:10px}

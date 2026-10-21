@@ -1,6 +1,10 @@
 OpenBot third-party notices
 ==========================
 
+Adapter package compatibility uses the already locked semver 7.8.5 (ISC).
+Source: https://github.com/npm/node-semver
+Its distributed LICENSE remains in production node_modules/semver/LICENSE.
+
 BOT service transport uses @modelcontextprotocol/sdk 1.32.1 (MIT) and
 zod 4.6.7 (MIT). Their license files are retained in production node_modules.
 Sources: https://github.com/modelcontextprotocol/typescript-sdk

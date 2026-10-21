@@ -308,3 +308,32 @@ test('failed grant reload closes ingress, revokes the unreturned binding and rol
   await f.manager.start();
   assert.equal((await f.api(alice.token, 'GET', '/v1/bots/' + pub)).status, 200);
 });
+
+// The real catalog supplies routing only; external sessions keep their own journal.
+test('published API binding drift cancels its isolated session without using personal outcomes', options, async t => {
+  const { ExecutorCatalog } = require('../src/executor-catalog');
+  const f = await fixture(t);
+  const catalog = new ExecutorCatalog({resolveApiBinding: bot => ({executorId:bot.harness || 'dsh',
+    model:bot.model || f.config.effective(bot.providerId).model})});
+  f.manager.bindingForBot = bot => catalog.bindingForBot(bot);
+  const bot = f.state.bots[0];
+  bot.executorBinding = {schema:1, executorId:'legacy', transport:null, model:'fixture-model',revision:0,generation:0};
+  bot.executorState = {status:'unknown',runId:'personal-uncertain'};
+  const personal = JSON.stringify({messages:bot.messages,memory:bot.memory,outcome:bot.executorState});
+  const pub = await f.publish(), root = '/v1/bots/' + pub, alice = await f.grant(pub);
+  await f.manager.start();
+  await f.api(alice.token,'POST',root+'/requests',request('binding-drift','SLOW_BINDING'));
+  const held=await until(()=>f.slow[0],'isolated model started');
+  bot.executorBinding.model='changed-without-matching-config';
+  f.manager.sync();
+  await until(()=>held.closed && f.manager.gateway.active.size===0,'binding mismatch aborts external request');
+  assert.equal(f.manager.availability(bot),'EXECUTOR_BINDING_CHANGED');
+  assert.equal(f.manager.gateway.data.jobs[0].status,'canceled');
+  await assert.rejects(f.manager.publish({botId:bot.id}),{code:'EXECUTOR_BINDING_CHANGED'});
+  assert.equal(JSON.stringify({messages:bot.messages,memory:bot.memory,outcome:bot.executorState}),personal);
+  assert.equal(f.calls.length,1);
+  bot.executorBinding.model='fixture-model';
+  assert.equal(f.manager.availability(bot),'');
+  f.manager.bindingForBot=async value=>catalog.bindingForBot(value);
+  assert.equal(f.manager.availability(bot),'EXECUTOR_BINDING_CHANGED','asynchronous routing checks fail closed');
+});

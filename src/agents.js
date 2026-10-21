@@ -386,14 +386,37 @@ function readAcpUpdate(params) {
 // Every owned process has its own process group. A cancelled request settles
 // only after close has been observed and that group has stopped executing.
 const ownedChildren = new Map();
+const processOwners = new WeakMap();
 let shuttingDown = false;
-function ownChild(child, cancel, cwd) {
+function createProcessOwner() {
+  const owner = Object.freeze(Object.create(null));
+  processOwners.set(owner, { observed: false });
+  return owner;
+}
+function assertProcessOwner(owner) {
+  if (!owner || !processOwners.has(owner)) throw Object.assign(new Error('需要宿主进程归属'), { code: 'AGENT_PROCESS_OWNER_REQUIRED' });
+}
+function hasOwnedProcesses(owner) {
+  assertProcessOwner(owner);
+  return [...ownedChildren.values()].some(record => record.owner === owner);
+}
+async function stopOwnedProcesses(owner) {
+  assertProcessOwner(owner);
+  const records = [...ownedChildren.values()].filter(record => record.owner === owner);
+  records.forEach(record => { if (record.cancel) { try { record.cancel(); } catch (_) {} } });
+  const results = await Promise.allSettled(records.map(record => stopOwnedChild(record.child)));
+  const failure = results.find(result => result.status === 'rejected');
+  if (failure) throw failure.reason;
+  return { observed: processOwners.get(owner).observed };
+}
+function ownChild(child, cancel, cwd, owner) {
   if (ownedChildren.has(child)) {
     const existing = ownedChildren.get(child);
     if (cancel) existing.cancel = cancel;
     return existing;
   }
-  const record = { child, cancel, cwd: cwd && path.resolve(cwd), closed: false, stopping: null, cleanupFailed: false };
+  const record = { child, cancel, owner, cwd: cwd && path.resolve(cwd), closed: false, stopping: null, cleanupFailed: false };
+  if (owner) processOwners.get(owner).observed = true;
   record.closePromise = new Promise((resolve) => child.once('close', () => { record.closed = true; resolve(); }));
   ownedChildren.set(child, record);
   // An exited leader can leave descendants holding inherited pipes open.
@@ -533,12 +556,16 @@ function redactMcpSecrets(message, servers) {
 class AcpClient {
   constructor(opts) {
     const o = opts || {};
+    if (o.processOwner !== undefined) assertProcessOwner(o.processOwner);
+    this.processOwner = o.processOwner;
     this.bin = o.bin;
     this.args = o.args || [];
     this.cwd = path.resolve(o.cwd || process.cwd());
     this.env = o.env || process.env;
     this.mcpServers = normalizeMcpServers(o.mcpServers);
     this.acpState = createAcpState();
+    this.sessionEpoch = 0;
+    this.configuring = false;
     this.spawn = o.spawn || spawn;
     this.maxBufferBytes = o.maxBufferBytes || 1024 * 1024;
     this.maxFileBytes = o.maxFileBytes || 1024 * 1024;
@@ -574,7 +601,7 @@ class AcpClient {
         return reject(new Error('启动 ACP 服务失败：' + e.message));
       }
       this.child = child;
-      ownChild(child, () => this.close(new Error('智能体服务正在关闭')).catch(() => {}), this.cwd);
+      ownChild(child, () => this.close(new Error('智能体服务正在关闭')).catch(() => {}), this.cwd, this.processOwner);
       // Install every listener before waiting for spawn; ENOENT is asynchronous.
       child.once('spawn', () => { this.started = true; resolve(true); });
       child.on('error', (e) => {
@@ -626,7 +653,8 @@ class AcpClient {
       if (pending) {
         this.pending.delete(msg.id);
         clearTimeout(pending.timer);
-        if (msg.error) pending.reject(new Error(redactMcpSecrets(msg.error.message || 'ACP 调用失败', this.mcpServers)));
+        if (msg.error) pending.reject(Object.assign(new Error(redactMcpSecrets(msg.error.message || 'ACP 调用失败', this.mcpServers)),
+          Number.isSafeInteger(msg.error.code) ? { rpcCode: msg.error.code } : {}));
         else pending.resolve(msg.result);
       }
       return;
@@ -754,14 +782,18 @@ class AcpClient {
     const res = await this.request('initialize', {
       protocolVersion: 1,
       clientInfo: { name: 'openbot', version: require('../package.json').version },
-      clientCapabilities: { fs: { readTextFile: true, writeTextFile: false }, terminal: false }
+      clientCapabilities: { fs: { readTextFile: true, writeTextFile: false }, terminal: false,
+        session: { configOptions: { boolean: {} } } }
     }, timeoutMs || 20000);
     if (!res || res.protocolVersion !== 1) throw new Error('ACP 协议版本不兼容');
     this.acpState.applyInitialize(res);
+    this.sessionEpoch++;
+    this.sessionId = null;
     this.capabilities = res.agentCapabilities || {};
     return res;
   }
   async newSession(cwd, timeoutMs) {
+    this.sessionEpoch++;
     const res = await this.request('session/new', { cwd: cwd || this.cwd, mcpServers: this.mcpServers }, timeoutMs || 30000);
     if (!res || typeof res.sessionId !== 'string' || !res.sessionId) throw new Error('ACP 没有返回 sessionId');
     this.acpState.applySession(res, { source: 'new' });
@@ -771,6 +803,7 @@ class AcpClient {
   async loadSession(sessionId, cwd, timeoutMs) {
     if (!this.capabilities || this.capabilities.loadSession !== true) throw new Error('ACP 未声明 loadSession 支持');
     this.sessionId = sessionId;
+    this.sessionEpoch++;
     try {
       const res = await this.request('session/load', { sessionId, cwd: cwd || this.cwd, mcpServers: this.mcpServers }, timeoutMs || 30000);
       this.acpState.applySession(res, { source: 'load', sessionId });
@@ -779,6 +812,35 @@ class AcpClient {
     return sessionId;
   }
   snapshot() { return this.acpState.snapshot(); }
+  async configureSession(input, timeoutMs) {
+    const invalid = code => Object.assign(new Error(code), { code });
+    if (this.closed || !this.sessionId || input?.sessionId !== this.sessionId) throw invalid('ACP_STALE_SESSION');
+    if (this.configuring) throw invalid('ACP_CONFIG_BUSY');
+    const mode = Object.prototype.hasOwnProperty.call(input, 'modeId');
+    if (mode && Object.prototype.hasOwnProperty.call(input, 'configId')) throw invalid('ACP_INVALID_CONFIG_VALUE');
+    const params = mode ? this.acpState.selectMode(input.modeId) : this.acpState.selectConfigValue(input.configId, input.value);
+    const epoch = this.sessionEpoch, sessionId = this.sessionId;
+    this.configuring = true;
+    try {
+      const result = await this.request(mode ? 'session/set_mode' : 'session/set_config_option', { sessionId, ...params }, timeoutMs || 30000);
+      if (this.closed || this.sessionEpoch !== epoch || this.sessionId !== sessionId) throw invalid('ACP_STALE_SESSION');
+      return mode ? this.acpState.applyMode(sessionId, params.modeId, result) : this.acpState.applyConfiguration(sessionId, result);
+    } finally { this.configuring = false; }
+  }
+  async configureModel(sessionId, model, timeoutMs) {
+    if (!model) return this.snapshot();
+    const candidates = this.snapshot().session.configOptions?.filter(option => option.category === 'model' && option.type === 'select') || [];
+    if (candidates.length !== 1 || !candidates[0].options.some(choice => choice.value === model)) {
+      throw Object.assign(new Error('智能体当前会话未提供唯一明确的模型选项'), { code: 'ACP_MODEL_SELECTION_UNSUPPORTED' });
+    }
+    const option = candidates[0];
+    if (option.currentValue === model && this.sessionId === sessionId && !this.closed) return this.snapshot();
+    const state = await this.configureSession({ sessionId, configId: option.id, value: model }, timeoutMs);
+    if (!state.session.configOptions?.some(item => item.id === option.id && item.currentValue === model)) {
+      throw Object.assign(new Error('智能体未确认所选模型，未发送任务'), { code: 'ACP_MODEL_UNCONFIRMED' });
+    }
+    return state;
+  }
   prompt(sessionId, text, timeoutMs) {
     this.sessionId = sessionId;
     return this.request('session/prompt', { sessionId, prompt: [{ type: 'text', text }] }, timeoutMs || 180000);
@@ -854,6 +916,7 @@ function checkBeforeExecute(opts) {
  */
 async function runAgent(opts) {
   const o = opts || {};
+  if (o.processOwner !== undefined) assertProcessOwner(o.processOwner);
   const spec = o.spec;
   if (shuttingDown) throw new Error('智能体服务正在关闭');
   if (!spec) throw new Error('没有指定智能体');
@@ -867,7 +930,8 @@ async function runAgent(opts) {
   assertMcpSupport(spec, transport, mcpServers);
   const cwd = o.cwd || process.cwd();
   for (const record of ownedChildren.values()) {
-    if (record.cleanupFailed && record.cwd === path.resolve(cwd)) await stopOwnedChild(record.child);
+    if (record.cleanupFailed && (o.processOwner ? record.owner === o.processOwner :
+      !record.owner && record.cwd === path.resolve(cwd))) await stopOwnedChild(record.child);
   }
   checkBeforeExecute(o);
   const timeoutMs = o.timeoutMs || 180000;
@@ -878,7 +942,6 @@ async function runAgent(opts) {
   const maxBufferBytes = o.maxBufferBytes || 1024 * 1024;
 
   if (transport === 'acp') {
-    if (o.model) throw Object.assign(new Error('ACP 模型选择尚未接入此任务入口，请使用智能体默认模型'), { code: 'ACP_MODEL_SELECTION_UNSUPPORTED' });
     if (!spec.acp) throw new Error(spec.name + ' 没有配置 ACP 方式');
     let text = '';
     let outputBytes = 0;
@@ -909,6 +972,8 @@ async function runAgent(opts) {
       await client.initialize(timeoutMs);
       checkBeforeExecute(o);
       const sessionId = await client.newSession(cwd, timeoutMs);
+      checkBeforeExecute(o);
+      await client.configureModel(sessionId, o.model, timeoutMs);
       checkBeforeExecute(o);
       const result = await client.prompt(sessionId, prompt, timeoutMs);
       if (signal && signal.aborted) throw new Error('已停止');
@@ -945,7 +1010,7 @@ async function runAgent(opts) {
     try {
       child = (o.spawn || spawn)(bin, args, { cwd, env: o.env || process.env, detached: !IS_WIN, stdio: ['pipe', 'pipe', 'pipe'] });
     } catch (e) { reject(new Error('启动失败：' + redactMcpSecrets(e.message, mcpServers))); return; }
-    const record = ownChild(child, null, cwd);
+    const record = ownChild(child, null, cwd, o.processOwner);
     let buf = '', text = '', errBuf = '', protocolError = '', outputBytes = 0;
     let finished = false;
     const done = (err) => {
@@ -1044,6 +1109,9 @@ module.exports = {
   normalizeMcpServers,
   assertMcpSupport,
   AcpClient,
+  createProcessOwner,
+  hasOwnedProcesses,
+  stopOwnedProcesses,
   runAgent,
   shutdownAgents
 };

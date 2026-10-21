@@ -14,7 +14,7 @@ const { fingerprint } = require('../src/build-fingerprint');
 assert(!process.env.OPENBOT_E2E_APP, 'This acceptance runs the current source only, never an installed App');
 const root = path.resolve(__dirname, '..');
 const output = path.resolve(process.env.OPENBOT_E2E_OUT || path.join(root, '../native-mainline-evidence/20261021-executor-logos/ui'));
-const owned = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-creation-ui-owned-'));
+const owned = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-creation-ui-owned-')));
 const userData = path.join(owned, 'data'), userHome = path.join(owned, 'home'), binDir = path.join(owned, 'bin');
 const marker = path.join(owned, 'protocol.jsonl'), auth = path.join(owned, 'auth.json');
 const primaryId = 'creation_preserved_primary';
@@ -187,6 +187,7 @@ async function discoveryFault(kind) {
   }, kind);
 }
 async function create(executorId, name) {
+  const startedBefore = events().filter(row => row.event === 'start').length;
   await creation(); await selectExecutor(executorId);
   await page.locator('#m-name').fill(name); await page.locator('#m-persona').fill('OWNED_CREATION_PERSONA');
   await page.locator('#m-create').click();
@@ -194,6 +195,11 @@ async function create(executorId, name) {
   const state = await current(), bot = state.bots.find(bot => bot.id === state.activeId);
   assert.equal(bot.name, name); assert.equal(bot.persona, 'OWNED_CREATION_PERSONA');
   assert.equal(state.primaryBotId, primaryId); assert.deepEqual(state.bots.find(bot => bot.id === primaryId), originalBot);
+  if (bot.agent?.transport === 'acp') {
+    await page.locator('[data-executor-switch-overlay]').waitFor();
+    assert.equal(events().filter(row => row.event === 'start').length, startedBefore, 'new Bot configuration opens without starting the agent');
+    await page.locator('[data-executor-switch-close]').click();
+  }
   return bot;
 }
 
@@ -277,7 +283,7 @@ async function create(executorId, name) {
   const another = await create('agent:kimi', '第二个 Kimi'); ids.push(another.id);
   assert.equal(new Set(ids).size, ids.length);
   await capture('03-distinct-created-bots-zh');
-  pass('Kimi, Cline, Copilot and CodeBuddy initialize ACP; two Kimi Bots receive independent identities without replacing the primary');
+  pass('Kimi, Cline, Copilot and CodeBuddy select ACP and open read-only initial configuration; two Kimi Bots keep independent identities');
 
   await creation(); await selectExecutor('agent:cline');
   await page.locator('#m-name').fill('保留我的草稿');
@@ -294,6 +300,9 @@ async function create(executorId, name) {
   await until(async () => !await page.locator('#modal-mask').isVisible(), 'corrected form commits after failure');
   const corrected = await current();
   assert.equal(corrected.bots.find(bot => bot.id === corrected.activeId)?.name, '已修正的草稿');
+  await page.locator('[data-executor-switch-overlay]').waitFor();
+  await capture('04b-created-bot-initial-configuration');
+  await page.locator('[data-executor-switch-close]').click();
   pass('Executable removal is rejected by the host; draft remains editable and an explicit corrected retry succeeds');
 
   // The currently active Bot was initialized by the new modal, not onboarding.

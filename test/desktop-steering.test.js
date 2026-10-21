@@ -365,3 +365,18 @@ test('close after an uncertain post-rename commit remains sealed and cannot clea
   await assert.rejects(f.service.start(meta('after-uncertain-close'), async () => assert.fail('fault reopened admission')), { code: 'DESKTOP_JOURNAL_WRITE_FAILED' });
   exit.resolve(); assert.equal((await active.completion).status, 'blocked');
 });
+
+test('a bounded dependency drain keeps its lane blocked until actual settlement and explicit host review', async t => {
+  const f = await fixture(t, { dependencyDrainTimeoutMs: 15 }), held = deferred();
+  const run = await f.service.start(meta('review-drain'), async turn => { turn.trackDependency(held.promise); });
+  assert.equal((await run.completion).status, 'blocked');
+  await assert.rejects(f.service.start(meta('must-not-run'), async()=>assert.fail('ran')), {code:'DESKTOP_LANE_BLOCKED'});
+  await assert.rejects(f.service.reviewInterrupted('writer','review-drain'), {code:'EXECUTOR_DRAIN_PENDING'});
+  held.resolve(); await tick();
+  await assert.rejects(f.service.reviewInterrupted('writer','other-run'), {code:'DESKTOP_REVIEW_MISMATCH'});
+  await f.service.reviewInterrupted('writer','review-drain');
+  assert.equal(f.disk().blockedLanes.length,0);
+  assert.equal(f.disk().records.find(row=>row.streamId==='review-drain').status,'blocked','historical failure is retained');
+  const next = await f.service.start(meta('reviewed-next'), async()=>{});
+  assert.equal((await next.completion).status,'succeeded');
+});

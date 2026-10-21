@@ -811,6 +811,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
 <link rel="stylesheet" href="openbot-dark-theme.css">
 <link rel="stylesheet" href="openbot-avatar-theme.css">
 <link rel="stylesheet" href="openbot-executor-picker.css">
+<link rel="stylesheet" href="openbot-executor-switch.css">
 <script src="openbot-theme.js" defer></script>
 </head>
 <body>
@@ -1431,6 +1432,7 @@ node integrations/channels/weixin.mjs login</code></pre>
 <script src="openbot-computer-capabilities.js"></script>
 <script src="openbot-desktop.js"></script>
 <script src="openbot-executor-picker.js"></script>
+<script src="openbot-executor-switch.js"></script>
 
 <script>
 (function(){
@@ -3796,6 +3798,50 @@ function stopReceiptError(receipt, label){
   return label+tr("未返回明确停止确认", " did not return an explicit stop confirmation");
 }
 
+function settleConfirmedCanceledStream(botId, streamId, options){
+  var cur = pendingFor(botId);
+  if (!cur || cur.id !== streamId) return false;
+  options = options || {};
+  setPendingFor(botId, null);
+  delete brainPausedRuns[String(cur.id)];
+  syncBrainActivity();
+  updateActiveBusy();
+  clearPendingStatus(cur);
+  boardNotices[botId] = options.notice || tr("本轮已取消；请核对已生成的部分。", "This turn was canceled; review the partial output.");
+  if (cur.typing && cur.typing.parentNode) cur.typing.parentNode.removeChild(cur.typing);
+  var text = String(cur.text || '').trim();
+  var bot = botById(botId);
+  if (text){
+    var shown = text + (options.canceled === true
+      ? tr("…（已取消）", "… (canceled)")
+      : tr("…（已停止）", "… (stopped)"));
+    if (cur.node){
+      cur.node.classList.remove('streaming');
+      fillBubble(cur.node, shown, []);
+    } else if (state.activeId === botId){
+      appendMsg('bot', shown);
+    }
+    if (bot){
+      bot.messages.push({ role:'bot', text: shown, ts:now(), model: bot.model, stopped:true });
+      save();
+    }
+  } else if (cur.node && cur.node.parentNode){
+    cur.node.parentNode.removeChild(cur.node);
+  }
+  if (state.activeId === botId) renderChat();
+  refreshBoard();
+  if (!options.silent){
+    toast(options.canceled === true
+      ? (text
+        ? tr("本轮已取消，部分内容已保留，请核对。", "Turn canceled. Partial output was kept for review.")
+        : tr("本轮已取消。", "Turn canceled."))
+      : (text
+        ? tr("已停止生成，保留已生成的部分", "Generation stopped. The partial reply was kept.")
+        : tr("已停止生成", "Generation stopped")));
+  }
+  return true;
+}
+
 async function stopStreamingFor(botId, silent){
   var cur = pendingFor(botId);
   if (!cur || cur.stopping) return;
@@ -3851,37 +3897,11 @@ async function stopStreamingFor(botId, silent){
     return;
   }
   if (pendingFor(botId) !== cur) return;
-  setPendingFor(botId, null);
-  delete brainPausedRuns[String(cur.id)];
-  syncBrainActivity();
-  updateActiveBusy();
-  clearPendingStatus(cur);
-  boardNotices[botId] = tr("已停止生成", "Generation stopped");
-  if (cur.typing && cur.typing.parentNode) cur.typing.parentNode.removeChild(cur.typing);
-  var text = String(cur.text || '').trim();
-  var bot = botById(cur.botId);
-  if (text){
-    // 保留已经生成的部分，标明被中止，不当成错误
-    var shown = text + tr("…（已停止）", "… (stopped)");
-    if (cur.node){
-      cur.node.classList.remove('streaming');
-      fillBubble(cur.node, shown, []);
-    } else if (state.activeId === cur.botId){
-      appendMsg('bot', shown);
-    }
-    if (bot){
-      bot.messages.push({ role:'bot', text: shown, ts:now(), model: bot.model, stopped:true });
-      save();
-    }
-    if (!silent) toast(tr("已停止生成，保留已生成的部分", "Generation stopped. The partial reply was kept."));
-  } else {
-    if (cur.node && cur.node.parentNode) cur.node.parentNode.removeChild(cur.node);
-    if (!silent) toast(tr("已停止生成", "Generation stopped"));
-  }
-  // 停止确认后 pending 已清空；重建当前聊天 DOM，移除旧轮留下的普通
-  // 状态/工具进度行。输入框在 chat-view 外部，未提交草稿与阅读布局保持不变。
-  if (state.activeId === cur.botId) renderChat();
-  refreshBoard();
+  settleConfirmedCanceledStream(botId, cur.id, {
+    silent: silent,
+    canceled: false,
+    notice: tr("已停止生成", "Generation stopped")
+  });
 }
 
 /* ---------- 摘要（滚动折叠） ---------- */
@@ -7223,6 +7243,11 @@ async function createBot(){
     if (selectedStateSave && selectedStateSave.ok === false) throw new Error(selectedStateSave.error || selectedStateSave.message || tr("无法保存当前 Bot。", "Couldn't save the current Bot."));
     creationBusy = false;
     closeModal(true);
+    // A new ACP Bot can discover its native model choices before its first
+    // task. Opening configuration is read-only; initialization stays explicit.
+    var createdBot = botById(result.botId);
+    if (createdBot && createdBot.agent && createdBot.agent.transport === 'acp' &&
+        window.OpenBotExecutorSwitch) window.OpenBotExecutorSwitch.open();
   } catch (error){
     if (modalEpoch !== creationModalEpoch) return;
     creationBusy = false;
@@ -7752,6 +7777,28 @@ function loadOrgTasks(){
   }).catch(function(){});
 }
 
+function handleDesktopSteeringReceipt(receipt){
+  if (!receipt || !receipt.botId || !receipt.streamId) return;
+  if (receipt.kind === 'steer' && receipt.status === 'queued') activateCorrectionDraft(receipt.botId,receipt.streamId);
+  var cur = pendingFor(receipt.botId);
+  if (!cur || cur.id !== receipt.streamId) return;
+  if (receipt.status === 'canceled') {
+    settleConfirmedCanceledStream(receipt.botId, receipt.streamId, {
+      canceled: true,
+      notice: tr("执行器已取消本轮；请核对已生成的部分。", "The executor canceled this turn; review the partial output.")
+    });
+    return;
+  }
+  if (receipt.status === 'running' && cur.queuedCorrection){
+    cur.queuedCorrection = false;
+    cur.correctionRunning = true;
+    boardNotices[receipt.botId] = tr("正在按更正后的目标继续", "Continuing with the corrected goal"); refreshBoard();
+    if (state.activeId === receipt.botId) renderPendingStatus(cur);
+    updateActiveBusy();
+  }
+  if (receipt.status === 'blocked') failPending(tr("上一轮或子任务尚未确认退出，请先停止并核查后再继续。", "The previous run or its subtasks have not confirmed exit. Stop and verify them before continuing."),receipt.botId,receipt.streamId);
+}
+
 function wireBridge(){
   if (!bridge) return;
   if (bridge.desktopCompanionStatus) bridge.desktopCompanionStatus().then(applyDesktopCompanionStatus).catch(function(){});
@@ -7760,20 +7807,7 @@ function wireBridge(){
     if (value && value.botId && botById(value.botId)) state.activeId=value.botId;
     state.view='chat'; closeOrgDrawer(); renderAll(); $('#chat-input').focus();
   });
-  if (bridge.onDesktopSteering) bridge.onDesktopSteering(function(receipt){
-    if (!receipt || !receipt.botId || !receipt.streamId) return;
-    if (receipt.kind === 'steer' && receipt.status === 'queued') activateCorrectionDraft(receipt.botId,receipt.streamId);
-    var cur = pendingFor(receipt.botId);
-    if (!cur || cur.id !== receipt.streamId) return;
-    if (receipt.status === 'running' && cur.queuedCorrection){
-      cur.queuedCorrection = false;
-      cur.correctionRunning = true;
-      boardNotices[receipt.botId] = tr("正在按更正后的目标继续", "Continuing with the corrected goal"); refreshBoard();
-      if (state.activeId === receipt.botId) renderPendingStatus(cur);
-      updateActiveBusy();
-    }
-    if (receipt.status === 'blocked') failPending(tr("上一轮或子任务尚未确认退出，请先停止并核查后再继续。", "The previous run or its subtasks have not confirmed exit. Stop and verify them before continuing."),receipt.botId,receipt.streamId);
-  });
+  if (bridge.onDesktopSteering) bridge.onDesktopSteering(handleDesktopSteeringReceipt);
   bridge.onDelta(function(p){
     var cur = pendingFromEvent(p);
     if (!cur || !p) return;
@@ -7951,6 +7985,11 @@ function init(){
       select.value = id;
       select.dispatchEvent(new Event('change', {bubbles:true}));
     }
+  });
+  if (window.OpenBotExecutorSwitch) window.OpenBotExecutorSwitch.init({
+    bridge:bridge,
+    getActiveBot:function(){ return state.view === 'chat' ? activeBot() : null; },
+    isChatView:function(){ return state.view === 'chat'; }
   });
   $('#m-executor-retry').addEventListener('click', function(){
     if (!creationBusy) loadCreationExecutors(creationModalEpoch);

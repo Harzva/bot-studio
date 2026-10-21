@@ -58,3 +58,14 @@ test('actual preload exposes only the seven explicit Feishu invoke methods', asy
   assert.deepEqual(Object.keys(bridge).filter(key => key.startsWith('feishu')).sort(),
     ['feishuConnect', 'feishuDisconnect', 'feishuProbe', 'feishuRemove', 'feishuSave', 'feishuStatus', 'feishuView']);
 });
+
+test('desktop Feishu factory provides the live executor binding check', () => {
+  const start = source.indexOf('function feishuConnections() {');
+  const end = source.indexOf("const { RemoteExecution }", start);
+  let options, calls = 0;
+  const sandbox = { app: { getPath: () => '/owned-profile' }, currentState: {}, config: {}, assertExecutionOpen() {},
+    executorCatalog: { bindingForBot(bot) { calls++; return { executorId: bot.harness }; } },
+    FeishuManager: class { constructor(input) { options = input; } } };
+  vm.runInNewContext('let feishuManager;\n' + source.slice(start, end) + '\nfeishuConnections();', sandbox);
+  assert.equal(options.bindingForBot({ harness: 'dsh' }).executorId, 'dsh'); assert.equal(calls, 1);
+});

@@ -49,7 +49,7 @@ function validate(data) {
 }
 
 class FeishuManager {
-  constructor({ home, getState, config, assertOpen = () => {}, loadSdk = () => require('@larksuiteoapi/node-sdk') }) {
+  constructor({ home, getState, config, bindingForBot, assertOpen = () => {}, loadSdk = () => require('@larksuiteoapi/node-sdk') }) {
     if (!path.isAbsolute(home) || typeof getState !== 'function') fail('INVALID_HOST');
     this.home = path.join(home, 'feishu'); this.file = path.join(this.home, 'settings.json');
     Object.assign(this, { getState, config, assertOpen, loadSdk });
@@ -60,7 +60,7 @@ class FeishuManager {
       if (fs.existsSync(this.file)) this.data = validate(privateRead(this.file));
     } catch (_) { this.storageError = true; }
     // Separate durable gateway home from the API/MCP service; no listener starts here.
-    this.host = new BotServiceManager({ home: path.join(this.home, 'isolated-runtime'), getState, config,
+    this.host = new BotServiceManager({ home: path.join(this.home, 'isolated-runtime'), getState, config, bindingForBot,
       assertOpen: () => this.ready() });
     if (!this.storageError) {
       try { for (const c of this.data.connections) this.entry(c.id).recent = this.readReceipts(c).map(r => ({ ...r, status: r.status === 'sending' ? 'unknown' : terminal.has(r.status) ? r.status : 'interrupted' })); }

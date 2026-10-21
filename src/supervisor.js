@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { writeJson, validBotId } = require('./persistence');
+const { apiExecutionMode } = require('./delegation');
 const { reviewContract } = require('./supervisor-role');
 const { normalizeChecks } = require('./supervisor-checks');
 const copy = value => JSON.parse(JSON.stringify(value));
@@ -141,6 +142,16 @@ class Supervisor {
     if(!m||!this.current(m)||m.pending?.id!==task.id||task.parentTaskId!==m.id||task.delegatorBotId!==m.supervisorBotId||task.dispatchApprovalId!==m.grant.approvalId||
       task.botId!==(m.pending.kind==='worker'?m.workerBotId:m.supervisorBotId)||JSON.stringify(this.authorize(m))!==JSON.stringify(m.authority))fail('监督任务授权已失效');
     return m;
+  }
+  readOnlyReviewProof(task) {
+    if (!task?.supervisionMissionId) return null;
+    const m = this.assertTask(task);
+    if (m.pending.kind !== 'review' || task.executorKind !== 'api' || task.transport !== 'api' ||
+        apiExecutionMode(task.apiExecution) !== 'text' || task.botId !== m.supervisorBotId) return null;
+    const retryOf = m.pending.attempt ? m.reviewAttempts?.at(-1) : null;
+    if (m.pending.attempt && (!retryOf || !this.board.get(retryOf) || this.board.get(retryOf).status !== 'interrupted')) return null;
+    return { kind: 'supervision-text-review', missionId: m.id, taskId: task.id, ownerBotId: task.botId,
+      authority: m.authority, retryOf: retryOf || null, interrupted: task.status === 'interrupted' };
   }
   revokeOwner(owner) { let failure; for(const m of this.state.missions.filter(m=>m.supervisorBotId===owner&&m.status==='active'))try{this.stop(owner,m.id,'监督授权或权限已变化，需重新明确授权');}catch(e){failure=e;} if(failure)throw failure; }
   syncAuthority() { if(this.closed)return; for(const m of this.state.missions.filter(m=>m.status==='active'))try{if(JSON.stringify(this.authorize(m))!==JSON.stringify(m.authority))this.revokeOwner(m.supervisorBotId);}catch(_){this.revokeOwner(m.supervisorBotId);} }
@@ -303,7 +314,6 @@ class Supervisor {
       if (!terminal(task)) return;
       if (task.status === 'canceled') { this.stop(m.supervisorBotId, m.id, '执行任务被主动取消'); return; }
       if (task.resultPending || task.remoteCancelPending || ['sending', 'unknown'].includes(task.remoteSubmission)) fail('执行结果尚未可靠保存，需核对原回执');
-      if (task.completionStatus === 'unknown') fail('执行结果不明确，需核对已发生的操作，未自动重跑');
       if (task.status === 'interrupted') {
         if (pending.kind !== 'review' || !this.canRetryReview(task, m)) fail('重启恢复发现未确认的中断执行，需核对已发生的操作，未自动重跑');
         const attempt = (pending.attempt || 0) + 1;
@@ -312,6 +322,7 @@ class Supervisor {
           id: m.id + '_' + m.round + '_review_retry_' + attempt, attempt, phase: 'prepared' } });
         continue;
       }
+      if (task.completionStatus === 'unknown') fail('执行结果不明确，需核对已发生的操作，未自动重跑');
       if (pending.kind === 'worker') {
         const checks = await this.collectProof(m, 'worker');
         if (!checks || !this.current(m)) return;

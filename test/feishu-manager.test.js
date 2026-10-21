@@ -276,3 +276,18 @@ test('stop/configuration/close during an old channel drain cannot activate a new
     if (action !== 'remove') assert.equal(f.manager.status().connections[0].state, 'disconnected');
   });
 });
+
+test('Feishu publication rejects executor drift while retaining its separate gateway authority', async t => {
+  const { executorBindingFromBot } = require('../src/executor-catalog');
+  const f = await fixture(t, { bindingForBot: executorBindingFromBot });
+  const bot = f.state.bots[0];
+  bot.executorBinding = { schema: 1, executorId: 'legacy', model: bot.model, transport: null, revision: 2, generation: 1 };
+  const id = await f.save();
+  assert.equal(f.manager.host.availability(bot), '');
+  bot.harness = 'pi';
+  assert.equal(f.manager.host.availability(bot), 'EXECUTOR_BINDING_CHANGED');
+  await assert.rejects(f.manager.connect({ id }), { code: 'EXECUTOR_BINDING_CHANGED' });
+  assert.equal(f.calls.length, 0); assert.equal(f.sockets.length, 0);
+  bot.harness = 'legacy'; bot.executorState = { status: 'unknown', runId: 'personal-private-run' };
+  assert.equal(f.manager.host.availability(bot), '', 'private chat outcome must not become the external gateway authority');
+});

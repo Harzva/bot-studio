@@ -146,7 +146,11 @@ test('transport/provider/model overrides fail before another native process or C
     await assert.rejects(f.run('qwen', extra));
   }
   assert.equal(f.rows().length, 0); assert.equal(f.calls.length, 0);
-  await f.run('qwen', { bin: '/untrusted/alternate', env: { HOME: '/untrusted/home' } });
+  // Unified host dispatch pins its detected executable. A conflicting supplied
+  // path must now fail closed rather than silently use the old workspace path.
+  await assert.rejects(f.run('qwen', { bin: '/untrusted/alternate', env: { HOME: '/untrusted/home' } }), { code: 'EXECUTOR_EXECUTABLE_CHANGED' });
+  assert.equal(f.rows().length, 0); assert.equal(f.calls.length, 0);
+  await f.run('qwen', { env: { HOME: '/untrusted/home' } });
   assert.equal(f.calls[0].bin, fs.realpathSync(f.bins.qwen)); assert.equal(f.calls[0].env.HOME, f.home);
   assert.deepEqual(f.rows().find(r => r.type === 'start').args, ['--acp']);
   assert(f.rows().every(r => r.provider === 'qwen'));

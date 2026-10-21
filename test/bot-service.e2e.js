@@ -11,15 +11,54 @@ const { Store } = require('../src/store');
 const { fingerprint } = require('../src/build-fingerprint');
 const { appAction } = require('./ui-helpers');
 const root = path.resolve(__dirname, '..');
-const appPath = process.env.OPENBOT_E2E_APP;
-const out = process.env.OPENBOT_E2E_OUT || fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-bot-service-ui-'));
-const home = fs.mkdtempSync(path.join(os.tmpdir(), 'owned-bot-service-ui-'));
-const evidence = { checks: [], screenshots: [], identities: [], errors: [], fixtureCalls: 0, liveProvider: false };
+const evidenceRoot = '/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-executors';
+const selectedApp = process.env.OPENBOT_E2E_APP && path.resolve(process.env.OPENBOT_E2E_APP);
+const appPath = selectedApp ? fs.realpathSync(selectedApp) : null;
+const out = path.resolve(process.env.OPENBOT_E2E_OUT || path.join(evidenceRoot, appPath ? 'packaged-bot-service' : 'source-bot-service'));
 const before = fingerprint().sourceSha256;
+function validateCandidate() {
+  if (!appPath) return null;
+  const temporary = fs.realpathSync(os.tmpdir()), relative = path.relative(temporary, appPath);
+  assert.match(relative, /^openbot-build\.[A-Za-z0-9]+\/output\/OpenBot-darwin-arm64\/OpenBot\.app$/,
+    'Only this task\'s temporary build candidate is permitted; never the installed App');
+  assert.ok([path.join(temporary, relative), path.join(path.resolve(os.tmpdir()), relative)].includes(selectedApp), 'Candidate may use only the OS temporary-directory alias');
+  let cursor = temporary;
+  for (const name of relative.split(path.sep)) {
+    cursor = path.join(cursor, name); const stat = fs.lstatSync(cursor);
+    assert.ok(stat.isDirectory() && !stat.isSymbolicLink() && stat.uid === process.getuid(), 'Candidate directories must be owned and cannot follow links');
+  }
+  const archive = path.join(appPath, 'Contents/Resources/app.asar');
+  assert.equal(fs.realpathSync(archive), archive, 'Candidate ASAR cannot follow links');
+  const asar = require('@electron/asar');
+  const build = JSON.parse(asar.extractFile(archive, 'build-info.json').toString());
+  const pkg = JSON.parse(asar.extractFile(archive, 'package.json').toString());
+  assert.equal(build.sourceSha256, before, 'Candidate source must match the current checkout');
+  assert.equal(build.version, require('../package.json').version); assert.equal(pkg.version, build.version);
+  return { app: appPath, sourceSha256: build.sourceSha256, version: build.version };
+}
+function validateOutput() {
+  assert.ok(out.startsWith(evidenceRoot + path.sep), 'Output must stay inside this task\'s evidence directory');
+  assert.equal(fs.realpathSync(evidenceRoot), evidenceRoot, 'Evidence root cannot follow links');
+  let cursor = evidenceRoot;
+  for (const name of path.relative(evidenceRoot, out).split(path.sep)) {
+    cursor = path.join(cursor, name);
+    if (fs.existsSync(cursor)) { const stat = fs.lstatSync(cursor); assert.ok(stat.isDirectory() && !stat.isSymbolicLink(), 'Output cannot follow links or non-directories'); }
+  }
+}
+validateOutput();
+const candidateBuild = validateCandidate();
+if (process.argv.includes('--validate-only')) {
+  console.log(JSON.stringify({ ok: true, validationOnly: true, launched: false, selectedApp: appPath, output: out, candidateBuild }));
+  process.exit(0);
+}
+const owned = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'owned-bot-service-ui-')));
+const home = path.join(owned, 'data'), userHome = path.join(owned, 'user'), codexHome = path.join(userHome, '.codex');
+for (const directory of [home, userHome, codexHome]) fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+const evidence = { checks: [], screenshots: [], identities: [], errors: [], teardown: [], fixtureCalls: 0, liveProvider: false, candidateBuild };
 let app, page, failure, client;
 const calls = [], held = [];
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
-async function until(fn, label) { const end = Date.now() + 10000;
+async function until(fn, label, timeout = 10000) { const end = Date.now() + timeout;
   do { const result = await fn(); if (result) return result; await wait(40); } while (Date.now() < end);
   throw Error('Timeout: ' + label);
 }
@@ -38,8 +77,9 @@ const provider = http.createServer(async (req, res) => {
   } catch (error) { evidence.errors.push(error.message); res.writeHead(500); res.end(); }
 });
 const env = { ...process.env };
-for (const key of Object.keys(env)) if (/^(OPENBOT_|GROKBOT_|ELECTRON_RUN_AS_NODE|NODE_OPTIONS)/.test(key) || /(?:API_KEY|TOKEN|SECRET|PASSWORD)$/.test(key)) delete env[key];
-env.OPENBOT_USERDATA = home;
+for (const key of Object.keys(env)) if (/^(?:OPENBOT_|GROKBOT_)/.test(key) || /API_KEY|API_BASE|BASE_URL|TOKEN|SECRET|PASSWORD/.test(key) ||
+  ['NODE_OPTIONS', 'ELECTRON_RUN_AS_NODE', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'KIMI_HOME'].includes(key)) delete env[key];
+Object.assign(env, { OPENBOT_USERDATA: home, HOME: userHome, CODEX_HOME: codexHome, PATH: '/usr/bin:/bin' });
 async function setTheme(theme) {
   await page.emulateMedia({ colorScheme: theme });
   const result = await page.evaluate(value => window.grokbot.setAppearance(value), theme);
@@ -48,6 +88,7 @@ async function setTheme(theme) {
   await until(() => page.evaluate(value => matchMedia('(prefers-color-scheme: ' + value + ')').matches, theme), theme + ' renderer media');
 }
 async function launch() {
+  assert.equal(fingerprint().sourceSha256, before, 'Source must remain frozen during acceptance'); validateCandidate();
   app = await _electron.launch({ executablePath: appPath ? path.join(appPath, 'Contents/MacOS/OpenBot') : require('electron'),
     args: appPath ? [] : [root], cwd: root, env, timeout: 45000 });
   page = await app.firstWindow(); page.setDefaultTimeout(10000);
@@ -55,9 +96,15 @@ async function launch() {
   await page.locator('#btn-settings').waitFor();
   await setTheme('light');
   await (await app.browserWindow(page)).evaluate(win => win.setSize(1440, 940));
-  const identity = await app.evaluate(({ app }) => ({ path: app.getAppPath(), home: app.getPath('userData'), packaged: app.isPackaged, version: app.getVersion() }));
+  const identity = await app.evaluate(({ app }) => ({ path: app.getAppPath(), home: app.getPath('userData'), packaged: app.isPackaged,
+    version: app.getVersion(), executable: process.execPath, userHome: process.env.HOME, codexHome: process.env.CODEX_HOME, pid: process.pid }));
   assert.equal(identity.home, home); assert.equal(identity.packaged, Boolean(appPath));
+  assert.equal(identity.path, appPath ? path.join(appPath, 'Contents/Resources/app.asar') : root);
+  assert.equal(identity.version, require('../package.json').version);
+  assert.equal(identity.userHome, userHome); assert.equal(identity.codexHome, codexHome);
+  assert.equal(fs.realpathSync(identity.executable), fs.realpathSync(appPath ? path.join(appPath, 'Contents/MacOS/OpenBot') : require('electron')));
   identity.runtime = (await page.evaluate(() => window.grokbot.info())).runtime;
+  assert.equal(identity.runtime.build.sourceSha256, before);
   evidence.identities.push(identity);
   await appAction(page, '#btn-settings'); await page.locator('#set-tab-apps').click();
   await until(async () => /已停止|Stopped/.test(await page.locator('#bot-service-state').innerText()), 'read initial service status');
@@ -83,7 +130,40 @@ async function api(url, token, method = 'GET', body) {
   const r = await fetch(url, { method, headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
     ...(body ? { body: JSON.stringify(body) } : {}) }); return { status: r.status, data: await r.json() };
 }
-async function closeApp() { if (app) { await app.close(); app = null; } }
+async function closeApp() {
+  if (!app) return;
+  const closing = app, child = app.process(); app = null; page = null;
+  const lifecycleFile = path.join(out, 'quit-' + child.pid + '.jsonl');
+  const entry = { pid: child.pid, graceful: false, processSignalSent: false, lifecycleFile: path.basename(lifecycleFile) };
+  evidence.teardown.push(entry);
+  const exited = new Promise(resolve => {
+    if (child.exitCode !== null || child.signalCode !== null) resolve({ code: child.exitCode, signal: child.signalCode });
+    else child.once('exit', (code, signal) => resolve({ code, signal }));
+  });
+  const implementation = closing._connection?.toImpl?.(closing);
+  const nodeSocket = implementation?._nodeConnection?._transport?._ws;
+  const browserSocket = implementation?._browserContext?._browser?._connection?._transport?._ws;
+  assert.equal(require('playwright-core/package.json').version, '1.62.1');
+  assert.equal(typeof nodeSocket?.terminate, 'function'); assert.equal(typeof browserSocket?.terminate, 'function');
+  await closing.evaluate(({ app }, file) => {
+    const fs = process.getBuiltinModule('node:fs'), inspector = process.getBuiltinModule('node:inspector');
+    const record = (event, code) => fs.appendFileSync(file, JSON.stringify({ event, ...(code == null ? {} : { code }) }) + '\n');
+    for (const event of ['before-quit', 'will-quit', 'quit']) app.on(event, (_event, code) => record(event, code));
+    setTimeout(() => { inspector.close(); record('inspector-closed'); app.quit(); }, 500);
+  }, lifecycleFile);
+  nodeSocket.terminate();
+  const lifecycle = () => fs.existsSync(lifecycleFile) ? fs.readFileSync(lifecycleFile, 'utf8').split('\n').filter(Boolean).map(JSON.parse) : [];
+  await until(() => lifecycle().some(event => event.event === 'quit'), 'normal App quit before Chromium debugger detach', 45000);
+  browserSocket.terminate();
+  let timer;
+  try {
+    const result = await Promise.race([exited, new Promise((_, reject) => { timer = setTimeout(() => reject(Error('Owned App did not physically exit')), 45000); })]);
+    Object.assign(entry, result, { lifecycle: lifecycle() });
+    assert.deepEqual(result, { code: 0, signal: null });
+    for (const event of ['inspector-closed', 'before-quit', 'will-quit', 'quit']) assert.ok(entry.lifecycle.some(row => row.event === event));
+    entry.graceful = true;
+  } finally { clearTimeout(timer); }
+}
 (async () => {
   try {
     fs.mkdirSync(out, { recursive: true });
@@ -172,8 +252,10 @@ async function closeApp() { if (app) { await app.close(); app = null; } }
     await client?.close().catch(() => {}); await closeApp().catch(e => { evidence.errors.push(e.message); failure ||= e; });
     provider.closeAllConnections(); await new Promise(resolve => provider.close(resolve));
     evidence.fixtureCalls = calls.length; evidence.sourceBefore = before; evidence.sourceAfter = fingerprint().sourceSha256;
-    evidence.passed = !failure && evidence.sourceBefore === evidence.sourceAfter;
-    fs.rmSync(home, { recursive: true, force: true }); evidence.profileRemoved = !fs.existsSync(home);
+    evidence.passed = !failure && evidence.sourceBefore === evidence.sourceAfter && evidence.teardown.length === 2 && evidence.teardown.every(entry => entry.graceful);
+    evidence.ownedProfile = owned;
+    if (evidence.passed) fs.rmSync(owned, { recursive: true, force: true });
+    evidence.profileRemoved = !fs.existsSync(owned);
     fs.writeFileSync(path.join(out, 'verification.json'), JSON.stringify(evidence, null, 2) + '\n');
     console.log(JSON.stringify({ passed: evidence.passed, checks: evidence.checks.length, output: out }));
     if (!evidence.passed) process.exitCode = 1;

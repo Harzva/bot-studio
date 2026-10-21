@@ -32,7 +32,7 @@ test('only the managed owner window personal API entry issues opaque supervision
  }
 });
 test('real native deferred runner sends minimal task projection and revalidates at process start and late result',async()=>{
- const runnerSource=slice('    runner: (task, ctx) => {','\n  });\n  board.load(readTasks());').replace(/^    runner: /,'');
+ const runnerSource=slice('function runLocalQueuedTask(task, ctx) {','\nfunction runApiQueuedTask');
  let authorized=true,captured,finish=0;
  const sandbox={tasksLib,Promise,assertTaskBot:()=>{if(!authorized)throw new Error('revoked');},recordBotCall(){},toolLib:require('../src/tools'),executionTarget:()=>({}),executionHost:{requireCapability(){},runNativeTask:async options=>{captured=options;return{text:'late result'};}},agents:{getSpec:()=>({id:'codex'}),composePrompt:()=>assert.fail('private context compose')},botDirectoryContext:{prepend:()=>assert.fail('private context prepend')},currentState:{bots:[{id:'worker',persona:'PRIVATE'}]},toolHistory:{begin(){},finish(){finish++;}},trackExecution:p=>p};
  const run=vm.runInNewContext('('+runnerSource+')',sandbox);

@@ -1,6 +1,6 @@
 'use strict';
 
-// ACP v1 observation only. This module never starts processes, authenticates,
+// ACP v1 state validation. This module never starts processes, authenticates,
 // selects defaults or sends protocol methods. Unknown optional capabilities
 // remain null for diagnostics; consumers must require === true to use them.
 const MAX_PAYLOAD_BYTES = 256 * 1024;
@@ -197,6 +197,27 @@ function createAcpState() {
       return true;
     },
     getConfigOption,
+    applyConfiguration(sessionId, result) {
+      if (state.session.id !== sessionId) throw invalid('ACP_STALE_SESSION');
+      boundedPayload(result);
+      if (!Array.isArray(result.configOptions)) throw invalid('ACP_INVALID_CONFIG_RESPONSE');
+      const options = normalizeConfigOptions(result.configOptions);
+      if (options.length !== result.configOptions.length || options.some(option => option.type === 'select' &&
+          !option.options.some(choice => choice.value === option.currentValue))) throw invalid('ACP_INVALID_CONFIG_RESPONSE');
+      state.session.configOptions = options;
+      return snapshot();
+    },
+    selectMode(modeId) {
+      if (!state.session.modes?.availableModes.some(mode => mode.id === modeId)) throw invalid('ACP_UNKNOWN_MODE');
+      return { modeId };
+    },
+    applyMode(sessionId, modeId, result) {
+      if (state.session.id !== sessionId) throw invalid('ACP_STALE_SESSION');
+      boundedPayload(result);
+      this.selectMode(modeId);
+      state.session.modes.currentModeId = modeId;
+      return snapshot();
+    },
     selectConfigValue(configId, value) {
       const option = getConfigOption(configId);
       if (!option) throw invalid('ACP_UNKNOWN_CONFIG_OPTION');

@@ -111,7 +111,9 @@ async function runApiDispatch(task, context, { api, driver, executionHost, llm, 
       ? directoryContext.prepend(messages, modelContext.bot, modelContext.options) : messages;
     // 一次性文字派单没有多轮机会；推理型模型会把 max_tokens 花在推理上，
     // 2048 会随机触发「模型回答达到输出上限」（真实闭环曾复现），放宽到 4096。
-    return llm.chatOnce({ ...fixed, messages: contextual, tools, signal: requestSignal || signal, maxTokens: 4096 });
+    const pending = llm.chatOnce({ ...fixed, messages: contextual, tools, signal: requestSignal || signal, maxTokens: 4096 });
+    context?.trackDependency?.(pending);
+    return pending;
   };
   const runScreenTask = mode === 'desktop' ? runDesktopTask : runBrowserTask;
   if (mode !== 'text' && typeof runScreenTask !== 'function') fail('浏览器派单尚未接入执行宿主', 'BROWSER_TASK_NOT_WIRED');
@@ -123,7 +125,7 @@ async function runApiDispatch(task, context, { api, driver, executionHost, llm, 
       '本轮没有工具，不能浏览网页、读取或写入文件、操作屏幕、派发任务或修改状态。' +
       '只返回可交付的文本；由宿主保存结果。不要把计划、猜测或不存在的文件称为已执行。' },
       { role: 'user', content: String(task.prompt || '') }],
-    callModel
+    callModel, ...(context?.trackDependency ? { trackDependency: context.trackDependency } : {})
   }, driver.id, { hostId: task.hostId });
   check(signal);
   return { ...validateApiResult(result, mode), model: fixed.model };

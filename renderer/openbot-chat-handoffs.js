@@ -8,6 +8,21 @@
   var nextId = 1;
   var exchangeState = null;
   var pendingExchangeTrigger = null;
+  var executionLogoFiles = {
+    dsh: 'dsh.svg', pi: 'pi.svg', legacy: 'legacy.svg', codex: 'codex.svg',
+    claude: 'claude.svg', gemini: 'gemini.svg', kimi: 'kimi.svg', qwen: 'qwen.svg',
+    grok: 'grok.svg', agy: 'agy.svg', opencode: 'opencode.svg',
+    'cursor-agent': 'cursor-agent.svg', goose: 'goose.svg', copilot: 'copilot.svg',
+    amp: 'amp.svg', aider: 'aider.png', codebuddy: 'codebuddy.svg', cline: 'cline.svg'
+  };
+  var executionNames = {
+    dsh: 'DeepSeek Harness', pi: 'Pi Core', legacy: 'OpenBot', codex: 'Codex', claude: 'Claude',
+    gemini: 'Gemini', kimi: 'Kimi', qwen: 'Qwen', grok: 'Grok', agy: 'Antigravity',
+    opencode: 'OpenCode', 'cursor-agent': 'Cursor', goose: 'Goose', copilot: 'Copilot',
+    amp: 'Amp', aider: 'Aider', codebuddy: 'CodeBuddy', cline: 'Cline'
+  };
+  var traceIdentifier = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/;
+  var traceVersion = /^[A-Za-z0-9][A-Za-z0-9.+_-]{0,79}$/;
 
   function tr(zh, en) {
     return root.OpenBotI18n && typeof root.OpenBotI18n.t === 'function'
@@ -105,6 +120,17 @@
   }
 
   function taskStatus(item) {
+    var event = item && item.executionEvent;
+    var eventPhase = event && event.schema === 1 && event.type === 'task.snapshot' && typeof event.phase === 'string'
+      ? event.phase.toLowerCase() : '';
+    var authoritative = {
+      queued: ['排队中', 'Queued'], running: ['运行中', 'Running'], completed: ['已完成', 'Completed'],
+      failed: ['失败', 'Failed'], canceled: ['已取消', 'Cancelled'], interrupted: ['已中断', 'Interrupted'],
+      unknown: ['结果未知', 'Outcome unknown'], unmet: ['未达到要求', 'Requirements unmet'],
+      'result-pending': ['结果尚未保存', 'Result not saved yet']
+    };
+    if (authoritative[eventPhase]) return tr(authoritative[eventPhase][0], authoritative[eventPhase][1]);
+
     var value = text(item.status || item.phase);
     if (value) {
       var key = value.toLowerCase();
@@ -119,6 +145,51 @@
       return labels[key] ? tr(labels[key][0], labels[key][1]) : value;
     }
     return item.resultPending === true ? tr('结果尚未保存', 'Result not saved yet') : '';
+  }
+
+  function executionRecord(item) {
+    var value = item && item.execution;
+    if (!value || value.schema !== 1 || !traceIdentifier.test(text(value.runId)) ||
+        !traceIdentifier.test(text(value.executorId)) || !Number.isSafeInteger(value.generation) || value.generation < 0 ||
+        [null, 'cli', 'acp'].indexOf(value.transport) < 0) return null;
+    return value;
+  }
+
+  function appendExecutionAttribution(meta, item) {
+    var record = executionRecord(item);
+    if (!record) return;
+    var id = text(record.executorId);
+    var brand = id.indexOf('agent:') === 0 ? id.slice(6) : id;
+    var name = id === 'pi' ? 'Pi Core' : id === 'agent:pi' ? 'Pi CLI' : (executionNames[brand] || brand);
+    if (!name) return;
+
+    var attribution = element('span', 'chat-handoff-exchange-executor');
+    attribution.dataset.executorAttribution = '';
+    attribution.title = tr('执行器：' + name, 'Executor: ' + name);
+    var versions = [];
+    if (traceVersion.test(text(record.adapterVersion))) versions.push(tr('适配版本 ', 'Adapter ') + text(record.adapterVersion));
+    if (traceVersion.test(text(record.agentVersion))) versions.push(tr('智能体版本 ', 'Agent ') + text(record.agentVersion));
+    if (versions.length) attribution.title += ' · ' + versions.join(' · ');
+
+    var logo = element('span', 'chat-handoff-exchange-executor-logo');
+    logo.dataset.brand = executionLogoFiles[brand] ? brand : 'generic';
+    logo.setAttribute('aria-hidden', 'true');
+    var image = root.document.createElement('img');
+    image.alt = '';
+    image.width = 14;
+    image.height = 14;
+    image.decoding = 'async';
+    image.src = 'assets/agent-logos/' + (executionLogoFiles[brand] || 'generic.svg');
+    image.addEventListener('error', function () {
+      if (!image.dataset.fallback) {
+        image.dataset.fallback = 'true';
+        image.src = 'assets/agent-logos/generic.svg';
+      } else image.hidden = true;
+    });
+    logo.appendChild(image);
+    attribution.appendChild(logo);
+    attribution.appendChild(root.document.createTextNode(' ' + name));
+    meta.appendChild(attribution);
   }
 
   function avatarMarkup(bot, options) {
@@ -499,7 +570,7 @@
     var errorText = detailText(item.error) || (item.error === true ? tr('任务发生错误。', 'The task reported an error.') : '');
     var resultError = detailText(item.resultError) || (item.resultError === true ? tr('任务结果发生错误。', 'The task result reported an error.') : '');
     var status = taskStatus(item);
-    var pending = item.resultPending === true;
+    var pending = item.resultPending === true || !!(item.executionEvent && item.executionEvent.phase === 'result-pending');
     var hasVisibleContent = !!bodyText.trim() || !!errorText || !!resultError || !!status || pending;
     if (!hasVisibleContent) return;
 
@@ -527,6 +598,7 @@
     var meta = element('div', 'chat-handoff-exchange-meta');
     meta.appendChild(element('strong', 'chat-handoff-exchange-name', name));
     meta.appendChild(element('span', 'chat-handoff-exchange-kind', exchangeKind(item.kind)));
+    appendExecutionAttribution(meta, item);
     if (record.at != null) {
       var time = formatExchangeTime(record.at, false);
       if (time) meta.appendChild(element('time', 'chat-handoff-exchange-time', time));

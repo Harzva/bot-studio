@@ -155,7 +155,8 @@ test('wire initialize/new/update responses reach the bounded snapshot without in
   assert(!JSON.stringify(state).includes('owned-private-auth-secret'));
   const events = f.events();
   assert.deepEqual(events.map(event => event.method), ['initialize', 'session/new', 'session/prompt']);
-  assert.deepEqual(events[0].params.clientCapabilities, { fs: { readTextFile: true, writeTextFile: false }, terminal: false });
+  assert.deepEqual(events[0].params.clientCapabilities, { fs: { readTextFile: true, writeTextFile: false }, terminal: false,
+    session: { configOptions: { boolean: {} } } });
 });
 
 test('manifest ACP model declaration does not cause implicit model fallback or an invented setter', async t => {
@@ -163,10 +164,12 @@ test('manifest ACP model declaration does not cause implicit model fallback or a
   const runtime = f.runtime();
   await assert.rejects(runtime.run({ ...f.options, spec, sessionKey: 'owned:model', model: 'requested/model' }),
     { code: 'ACP_MODEL_SELECTION_UNSUPPORTED' });
-  assert.equal(f.spawned.length, 0, 'persistent runtime rejects unsupported model selection before spawn');
+  assert.equal(f.spawned.length, 1, 'persistent runtime must inspect the actual session configuration');
+  assert.equal(f.events().filter(event => event.method === 'session/prompt').length, 0);
   await assert.rejects(agents.runAgent({ ...f.options, spec, model: 'requested/model' }),
     { code: 'ACP_MODEL_SELECTION_UNSUPPORTED' });
-  assert.equal(f.spawned.length, 0, 'one-shot ACP must reject before initialization/new-session effects');
+  assert.equal(f.spawned.length, 2, 'one-shot ACP also negotiates before rejecting an unavailable model');
+  assert.equal(f.events().filter(event => event.method === 'session/prompt' || event.method?.startsWith('session/set')).length, 0);
 });
 
 test('custom MCP declarations never inject tools without a trusted host tool lease', async t => {

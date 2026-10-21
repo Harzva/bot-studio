@@ -1,0 +1,475 @@
+{
+  "schema": "openbot.unified-executors-verification/1",
+  "status": "reviewable-macos-candidate",
+  "createdAt": "2026-10-21T15:33:26.481676+00:00",
+  "installed": false,
+  "published": false,
+  "pushed": false,
+  "source": {
+    "root": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-unified-executors",
+    "branch": "codex/unified-executors-native",
+    "productCommit": "b18e23cb8196bc01f0301e9e26cfcce6352a03e5",
+    "testFollowupCommit": "2740dc100337ad4ec358d98960dc8673dd4824f8",
+    "sha256": "5bea7dbdeb9d0eeb4b437bd497eecd9c3933b59aba7db69d48aaad0050f3d067",
+    "sourceFiles": 363,
+    "mergedCanonicalCommit": "6bdf4f26e0c6d4cd669b32d0dd83fc24d802c7f2",
+    "mergeCommit": "e3b6b93",
+    "uiBaseline": {
+      "ok": true,
+      "schema": 1,
+      "id": "openbot-native-ui-20261021-unified-executors",
+      "uiSourceCommit": "8d7425d8bfca757098eb8deff9649eae9a7f3a46",
+      "kernelSourceCommit": "4aca08af42442becc86c10e74e07680ca7d08ab9",
+      "installedSourceSha256": "27af15aeba586f3b11a80fdf5c281c65ddf0bdb046ad35bf5c5e1dce067e15e4",
+      "protectedFiles": 129,
+      "inlineStyleBlocks": 1,
+      "protectedSha256": "7ed1e51ce452aee2c94e0eaa52c7927b50a67cf463795d206cd4bc4d5f58aed1"
+    }
+  },
+  "artifact": {
+    "version": "0.10.27",
+    "platform": "macOS Apple Silicon",
+    "app": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-executors/build-work/openbot-build.pkJVzo/output/OpenBot-darwin-arm64/OpenBot.app",
+    "asarSha256": "42422949a466e87bec88efcc3e4c877b0a8490ed0493aecf189e6161b8a6b2ef",
+    "dmg": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-unified-executors/dist/OpenBot-0.10.27-arm64.dmg",
+    "dmgSha256": "071223073a4ecc080777d07c5d0de587212d5004c4a61d43d729cafbe48dccbc",
+    "buildAttempt": 4,
+    "builtAt": "2026-10-21T15:09:57.904Z",
+    "productionFiles": 68959,
+    "dependencyCount": 673,
+    "productionSha256": "91c74c76f291d822ceac41339a7e3c5b76d57a980b1cecde7c79f6ba51512bb1",
+    "signature": "ad-hoc; not notarized",
+    "deliveryDmg": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-executors/delivery/OpenBot-0.10.27-unified-executors-arm64.dmg",
+    "releaseReceipt": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-executors/release-final.log",
+    "mountEquivalence": {
+      "ok": true,
+      "scope": "Readonly package equivalence; no App launch, installation, or vendor account verification",
+      "productCommit": "b18e23cb8196bc01f0301e9e26cfcce6352a03e5",
+      "observedHead": "2740dc100337ad4ec358d98960dc8673dd4824f8",
+      "sourceSha256": "5bea7dbdeb9d0eeb4b437bd497eecd9c3933b59aba7db69d48aaad0050f3d067",
+      "candidate": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-executors/build-work/openbot-build.pkJVzo/output/OpenBot-darwin-arm64/OpenBot.app",
+      "dmg": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-unified-executors/dist/OpenBot-0.10.27-arm64.dmg",
+      "mountPoint": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-executors/dmg-equivalence-3D9j1w/mount",
+      "buildManifestSha256": "fc19c1c3ec265c9157f40daa84733c438d5df3d184f6c7f69c4e0110a834a641",
+      "version": "0.10.27",
+      "sourceFiles": 363,
+      "productionFiles": 68959,
+      "signature": "ad-hoc; not notarized",
+      "detach": {
+        "attempted": true,
+        "confirmed": true
+      },
+      "candidateVerification": {
+        "dependencyCount": 673,
+        "productionSha256": "91c74c76f291d822ceac41339a7e3c5b76d57a980b1cecde7c79f6ba51512bb1",
+        "dshRuntime": {
+          "version": "0.6.0",
+          "unpacked": true,
+          "nodeVersion": "22.23.3"
+        }
+      },
+      "candidateCodesignVerified": true,
+      "dmgSha256": "071223073a4ecc080777d07c5d0de587212d5004c4a61d43d729cafbe48dccbc",
+      "dmgVerified": true,
+      "mount": {
+        "device": "/dev/disk27s1",
+        "imageWritable": false,
+        "writableVolume": false,
+        "writableMedia": false,
+        "writable": false,
+        "readOnly": true
+      },
+      "mountedVerification": {
+        "dependencyCount": 673,
+        "productionSha256": "91c74c76f291d822ceac41339a7e3c5b76d57a980b1cecde7c79f6ba51512bb1",
+        "dshRuntime": {
+          "version": "0.6.0",
+          "unpacked": true,
+          "nodeVersion": "22.23.3"
+        }
+      },
+      "mountedCodesignVerified": true,
+      "candidateInventory": {
+        "entries": 75862,
+        "files": 69226,
+        "directories": 6622,
+        "symlinks": 14,
+        "bytes": 1269984210,
+        "sha256": "3a47d44dbfa9907d2af2459babd5f06d21beb8477a1064ba80338c76776c9aad"
+      },
+      "mountedInventory": {
+        "entries": 75862,
+        "files": 69226,
+        "directories": 6622,
+        "symlinks": 14,
+        "bytes": 1269984210,
+        "sha256": "3a47d44dbfa9907d2af2459babd5f06d21beb8477a1064ba80338c76776c9aad"
+      },
+      "finishedAt": "2026-10-21T15:33:07.482452+00:00",
+      "originalAttempt": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-executors/dmg-equivalence-3D9j1w/verification.json",
+      "originalFailure": {
+        "message": "DMG changed during verification\n+ actual - expected\n\n  {\n+   ctimeMs: 1792596443791.296,\n-   ctimeMs: 1792596337007.0164,\n    dev: 16777230,\n    ino: 104520880,\n    mode: 420,\n    mtimeMs: 1792596082145.4155,\n    size: 745374549\n",
+        "stack": "AssertionError [ERR_ASSERTION]: DMG changed during verification\n+ actual - expected\n\n  {\n+   ctimeMs: 1792596443791.296,\n-   ctimeMs: 1792596337007.0164,\n    dev: 16777230,\n    ino: 104520880,\n    mode: 420,\n    mtimeMs: 1792596082145.4155,\n    size: 745374549\n\n    at main (/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-executors/verify-final-dmg.cjs:145:12)\n    at Object.<anonymous> (/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-executors/verify-final-dmg.cjs:174:1)\n    at Module._compile (node:internal/modules/cjs/loader:1854:14)\n    at Object..js (node:internal/modules/cjs/loader:1985:10)\n    at Module.load (node:internal/modules/cjs/loader:1577:32)\n    at Module._load (node:internal/modules/cjs/loader:1379:12)\n    at wrapModuleLoad (node:internal/modules/cjs/loader:255:19)\n    at Module.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:154:5)\n    at node:internal/main/run_main_module:33:47"
+      },
+      "equivalent": true,
+      "supplement": {
+        "scope": "Complete the original final file-stability check; whole-App inventories, signatures, read-only mount and detach already passed in original attempt. No repeated App launch or mutation.",
+        "metadataDifference": "Only ctime changed during readonly verification. Data size, device, inode, mode and mtime retained; exact whole-file SHA256 rechecked unchanged. Actor/metadata mechanism not asserted.",
+        "currentCtimeMs": 1792596443791.296,
+        "finalByteSha256": "071223073a4ecc080777d07c5d0de587212d5004c4a61d43d729cafbe48dccbc",
+        "manifestUnchanged": true,
+        "sourceFingerprintUnchanged": true,
+        "deliveryCopyMatches": true,
+        "exactImageDetached": true
+      }
+    }
+  },
+  "tests": {
+    "fullNpm": {
+      "receipt": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-executors/npm-full-attempt-7.json",
+      "corePassed": 986,
+      "additionalGroups": 19,
+      "additionalPassed": 1222,
+      "skipped": 2,
+      "failed": 0,
+      "atSourceSha256": "1c9d76e9cc6d880d1d56ff619214180bfad506326175a23dadbd71c30c2a5de6",
+      "scope": "Before final one-line header placement; final baseline56 and source/package UI cover the renderer delta"
+    },
+    "uiBaselineFinal": {
+      "passed": 56,
+      "log": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-executors/ui-baseline-header-final.log"
+    },
+    "packaged": {
+      "switch-en-final": {
+        "passed": 16,
+        "receipt": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-executors/package-attempt-5-en-review/result.json",
+        "profileRemoved": true,
+        "processExits": [
+          {
+            "code": 0,
+            "signal": null
+          },
+          {
+            "code": 23,
+            "signal": null,
+            "expectedAbnormal": true
+          },
+          {
+            "code": 0,
+            "signal": null
+          },
+          {
+            "code": 0,
+            "signal": null
+          }
+        ],
+        "errors": [
+          "Error invoking remote method 'state:save': Error: 配置恢复尚未完成，请保留数据目录并核查恢复后再操作。"
+        ],
+        "artifact": "build4-final"
+      },
+      "switch-zh-same-source": {
+        "passed": 16,
+        "receipt": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-executors/package-attempt-4-zh/result.json",
+        "profileRemoved": true,
+        "processExits": [
+          {
+            "code": 0,
+            "signal": null
+          },
+          {
+            "code": 23,
+            "signal": null,
+            "expectedAbnormal": true
+          },
+          {
+            "code": 0,
+            "signal": null
+          },
+          {
+            "code": 0,
+            "signal": null
+          }
+        ],
+        "errors": [
+          "Error invoking remote method 'state:save': Error: 配置恢复尚未完成，请保留数据目录并核查恢复后再操作。"
+        ],
+        "artifact": "build3-same-source"
+      },
+      "api-mcp-final": {
+        "passed": 17,
+        "receipt": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-executors/package-api-attempt-4/verification.json",
+        "profileRemoved": true,
+        "processExits": [
+          {
+            "pid": 69701,
+            "graceful": true,
+            "processSignalSent": false,
+            "lifecycleFile": "quit-69701.jsonl",
+            "code": 0,
+            "signal": null,
+            "lifecycle": [
+              {
+                "event": "inspector-closed"
+              },
+              {
+                "event": "before-quit"
+              },
+              {
+                "event": "before-quit"
+              },
+              {
+                "event": "will-quit"
+              },
+              {
+                "event": "quit",
+                "code": 0
+              }
+            ]
+          },
+          {
+            "pid": 69792,
+            "graceful": true,
+            "processSignalSent": false,
+            "lifecycleFile": "quit-69792.jsonl",
+            "code": 0,
+            "signal": null,
+            "lifecycle": [
+              {
+                "event": "inspector-closed"
+              },
+              {
+                "event": "before-quit"
+              },
+              {
+                "event": "before-quit"
+              },
+              {
+                "event": "will-quit"
+              },
+              {
+                "event": "quit",
+                "code": 0
+              }
+            ]
+          }
+        ],
+        "errors": [],
+        "artifact": "build4-final"
+      },
+      "team-final": {
+        "passed": 16,
+        "receipt": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-executors/package-team-attempt-3/verification.json",
+        "profileRemoved": true,
+        "processExits": [
+          {
+            "pid": 69953,
+            "graceful": true,
+            "method": "scheduled-app-quit-and-detached-test-debuggers",
+            "lifecycleFile": "quit-69953.jsonl",
+            "processSignalSent": false,
+            "playwrightVersion": "1.62.1",
+            "quitRequest": {
+              "scheduled": true,
+              "delayMs": 500,
+              "closesTestInspectorServer": true
+            },
+            "testDebuggerSocketsDetached": [
+              "node",
+              "chromium"
+            ],
+            "appQuitObservedBeforeChromiumDetach": true,
+            "exitCode": 0,
+            "signalCode": null,
+            "durationMs": 2689,
+            "lifecycle": [
+              {
+                "event": "node-inspector-server-close-start",
+                "at": 1792595904581
+              },
+              {
+                "event": "node-inspector-server-closed",
+                "at": 1792595904581
+              },
+              {
+                "event": "scheduled-app-quit",
+                "at": 1792595904581
+              },
+              {
+                "event": "before-quit",
+                "at": 1792595904582
+              },
+              {
+                "event": "before-quit",
+                "at": 1792595904636
+              },
+              {
+                "event": "will-quit",
+                "at": 1792595904746
+              },
+              {
+                "event": "quit",
+                "at": 1792595904746,
+                "code": 0
+              }
+            ],
+            "playwrightContextClosedAfterExit": true
+          },
+          {
+            "pid": 70523,
+            "graceful": true,
+            "method": "scheduled-app-quit-and-detached-test-debuggers",
+            "lifecycleFile": "quit-70523.jsonl",
+            "processSignalSent": false,
+            "playwrightVersion": "1.62.1",
+            "quitRequest": {
+              "scheduled": true,
+              "delayMs": 500,
+              "closesTestInspectorServer": true
+            },
+            "testDebuggerSocketsDetached": [
+              "node",
+              "chromium"
+            ],
+            "appQuitObservedBeforeChromiumDetach": true,
+            "exitCode": 0,
+            "signalCode": null,
+            "durationMs": 1865,
+            "lifecycle": [
+              {
+                "event": "node-inspector-server-close-start",
+                "at": 1792595910270
+              },
+              {
+                "event": "node-inspector-server-closed",
+                "at": 1792595910273
+              },
+              {
+                "event": "scheduled-app-quit",
+                "at": 1792595910273
+              },
+              {
+                "event": "before-quit",
+                "at": 1792595910273
+              },
+              {
+                "event": "before-quit",
+                "at": 1792595910276
+              },
+              {
+                "event": "will-quit",
+                "at": 1792595910390
+              },
+              {
+                "event": "quit",
+                "at": 1792595910393,
+                "code": 0
+              }
+            ],
+            "playwrightContextClosedAfterExit": true
+          }
+        ],
+        "errors": [],
+        "artifact": "build4-final"
+      }
+    },
+    "installedNativeCli": {
+      "passed": 5,
+      "receipt": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-executors/native-local/2026-10-21T14-19-23-365Z-bbd151/result.json",
+      "sourceStillMatches": true,
+      "programs": [
+        "Codex CLI 0.149.0",
+        "Claude Code 2.1.306"
+      ],
+      "scope": "Actual installed vendor CLI programs and production adapters; deterministic local model; no account test"
+    },
+    "optionalHyMemory": {
+      "passed": 12,
+      "log": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-executors/memory-final.log",
+      "scope": "Installed Hy2.0.4 lite/Chroma with local fixed embeddings; optional injected module, not UI activation"
+    }
+  },
+  "visual": {
+    "review": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-executors/package-attempt-5-en-review/visual-review.json",
+    "minorLimit": "At 980x720 during unknown-outcome review, executor list compresses to a partly clipped strip. All required review/footer controls are visible; switching remains disabled until review."
+  },
+  "capabilities": {
+    "catalogChoices": 19,
+    "apiKernels": 3,
+    "nativeAdapters": 16,
+    "default": "dsh",
+    "acpPreferredWhenDeclared": true,
+    "silentFallback": false,
+    "workBuddyImplemented": false,
+    "supportMatrix": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-unified-executors/docs/executor-support-matrix.md",
+    "botExchangeView": "Inherited pairwise readonly task instructions and retained outcome timeline; not private model reasoning"
+  },
+  "limitations": [
+    "All19 vendor-account/hosted-model certification unverified; installation discovery, generic fixtures and real Codex/Claude local-model evidence are separate.",
+    "DSH0.6.0 may retain an empty run.lock after abnormal exit; no unsafe unlock or auto replay. After explicit review, user may explicitly select another available executor.",
+    "Hy is optional module injection only, no UI backend configuration or automatic projection.",
+    "Windows package not built; Mac ad-hoc candidate is not notarized or installed.",
+    "Framework credentials, private sessions and plugins are not transferred by switching.",
+    "Parallel canonical installation advanced during closeout; this candidate contains baseline6bdf4f26, not subsequent Feishu changes. Integrate narrowly against the installation owner final baseline before any future upgrade."
+  ],
+  "preservation": {
+    "canonicalApp": "/Users/mac/Applications/OpenBot.app",
+    "asarSha256": "e1fd6dffd097a6f47d5331829d27084dbc564c74fcf3e07a71560a884ac0a02f",
+    "matchesInstalledBaseline": true,
+    "operation": "read-only digest; no install or process action",
+    "finalAsarSha256": "b01cc43ff2729b44fca83147fa554349e3ddc5a6808973a933044ee105ba714c",
+    "finalCheckedAt": "2026-10-21T15:37:57.750134+00:00",
+    "finalMatchesInstalledBaseline": false,
+    "realUserHomeUsed": false,
+    "earlierFinalObservation": {
+      "finalAsarSha256": "e1fd6dffd097a6f47d5331829d27084dbc564c74fcf3e07a71560a884ac0a02f",
+      "finalCheckedAt": "2026-10-21T15:20:36.684692+00:00",
+      "finalMatchesInstalledBaseline": true
+    },
+    "finalVersion": "0.10.27",
+    "parallelChangeObserved": true,
+    "parallelCoordination": "CURRENT top reserves canonical installation window to FEISHU-INTERCONNECT; final owner closeout remains authoritative. This task performed no installation, quit, or real-home operations.",
+    "candidateNotInstalled": true
+  },
+  "launchServices": {
+    "ok": true,
+    "before": {
+      "candidate": 1,
+      "canonical": 1
+    },
+    "after": {
+      "candidate": 0,
+      "canonical": 1
+    },
+    "candidate": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-executors/build-work/openbot-build.pkJVzo/output/OpenBot-darwin-arm64/OpenBot.app",
+    "canonical": "/Users/mac/Applications/OpenBot.app",
+    "candidateRemoved": false,
+    "timestamp": "2026-10-21T15:20:41.066993+00:00",
+    "action": "Exact candidate unregister only; retain App; no canonical operation",
+    "parserCorrection": "Strip lsregister printed (0x...) row identifiers. Initial unstripped read counted zero and performed no mutation."
+  },
+  "dmgDeviceRecovery": {
+    "at": "2026-10-21T15:24:07.820678+00:00",
+    "reason": "Build returned0 but its exact temporary image retained an attached write-once helper, blocking verify with EAGAIN",
+    "exactImage": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-unified-executors/dist/.OpenBot-0.10.27-arm64.openbot-build.pkJVzo.dmg",
+    "device": "/dev/disk31",
+    "helperPid": 66257,
+    "noMountedVolume": true,
+    "detachExitCode": 0,
+    "detachStdout": "\"disk31\" ejected.\n",
+    "detachStderr": "",
+    "shaBefore": "071223073a4ecc080777d07c5d0de587212d5004c4a61d43d729cafbe48dccbc",
+    "shaAfter": "071223073a4ecc080777d07c5d0de587212d5004c4a61d43d729cafbe48dccbc",
+    "unchanged": true,
+    "remainingExactImage": 0
+  },
+  "retainedFailures": [
+    "npm-attempt3 lifecycle VM fixture repaired; attempt4 HTTP timing failures retained; attempt5 command probes separately passed; attempt6 missing merged botServiceManager VM stub repaired before full7 pass.",
+    "build2 package Team revealed real header overlap, fixed in b18e23c; controlled owned build stop retained.",
+    "build3 temporary root vanished after successful package tests; hdiutil ENOENT, actor/cause unknown; rebuilt identical source in permanent evidence tree.",
+    "final API attempt3 reached quit0 lifecycle but physical exit was not observed within45s; later original PID absent, owned profile archived. Unchanged test attempt4 passed with normal exits.",
+    "Mount verifier attempt1 expected old diskutil ReadOnlyVolume keys; macOS reports WritableVolume:false. Guard adapted to actual plist schema plus image.writeable:false; initial mount detached normally.",
+    "Intentional corrupt-state fixtures emitted state:save refusal as required. Intentional abnormal exits23 are not normal-exit passes.",
+    "Whole-App mount comparison and detach passed, but final DMG ctime-only guard failed. Separate supplemental receipt verified data identity and full SHA256 unchanged, manifest/source unchanged and exact image detached; original failure is retained."
+  ]
+}

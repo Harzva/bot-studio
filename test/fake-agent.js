@@ -103,6 +103,12 @@ function runCli() {
 
 function runAcp() {
   let buf = '', sessionCount = 0, requestId = 0;
+  const sessionConfigs = new Map();
+  const defaults = () => ({ configOptions: [
+    { id: 'provider-model', name: 'Model', category: 'model', type: 'select', currentValue: 'model-a',
+      options: [{ value: 'model-a', name: 'A' }, { value: 'model-b', name: 'B' }] },
+    { id: 'fast', name: 'Fast', type: 'boolean', currentValue: false }
+  ], modes: { currentModeId: 'ask', availableModes: [{ id: 'ask', name: 'Ask' }, { id: 'code', name: 'Code' }] } });
   const turns = new Map();
   const pending = new Map();
   const running = new Map();
@@ -150,14 +156,27 @@ function runAcp() {
     if (method === 'session/new') {
       const sessionId = 'sess_fake_' + process.pid + '_' + (++sessionCount);
       turns.set(sessionId, 0);
-      return reply(msg.id, { sessionId });
+      if (process.env.FAKE_AGENT_ACP_CONFIG) sessionConfigs.set(sessionId, defaults());
+      return reply(msg.id, { sessionId, ...sessionConfigs.get(sessionId) });
     }
     if (method === 'session/load') {
       if (process.env.FAKE_AGENT_ACP_LOAD_FAIL) return fail(msg.id, 'fake load failed');
       turns.set(msg.params.sessionId, 20);
       // ACP requires history replay. This must not appear as the next answer.
       notify('session/update', { sessionId: msg.params.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'HISTORY_REPLAY' } } });
-      return reply(msg.id, {});
+      if (process.env.FAKE_AGENT_ACP_CONFIG) sessionConfigs.set(msg.params.sessionId, defaults());
+      return reply(msg.id, sessionConfigs.get(msg.params.sessionId) || {});
+    }
+    if (method === 'session/set_config_option' || method === 'session/set_mode') {
+      const config = sessionConfigs.get(msg.params.sessionId);
+      if (!config) return fail(msg.id, 'configuration unavailable');
+      if (process.env.FAKE_AGENT_CONFIG_FAIL) return fail(msg.id, 'configuration rejected');
+      if (method === 'session/set_mode') { config.modes.currentModeId = msg.params.modeId; return reply(msg.id, {}); }
+      const option = config.configOptions.find(option => option.id === msg.params.configId);
+      if (!option) return fail(msg.id, 'unknown config');
+      if (option.type === 'select' && 'type' in msg.params || option.type === 'boolean' && msg.params.type !== 'boolean') return fail(msg.id, 'incorrect v1 wire');
+      if (!process.env.FAKE_AGENT_CONFIG_UNCONFIRMED) option.currentValue = msg.params.value;
+      return reply(msg.id, { configOptions: config.configOptions });
     }
     if (method === 'session/prompt') {
       if (process.env.FAKE_AGENT_ENFORCE_SERIAL && running.size) return fail(msg.id, 'overlapping prompts');

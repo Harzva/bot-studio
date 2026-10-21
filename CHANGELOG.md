@@ -1,3 +1,19 @@
+## 0.10.32 — Harness Router 本地候选（2026-10-22）
+
+- 从已安装0.10.31窄合统一执行器：DSH默认，创建时统一选择框架，保留监督者独立授权、飞书、API与团队。
+- ACP显式初始化和真实模型选项；选择保存为偏好，下次任务重新协商确认，认证状态不作推断。
+- JSON适配包版本、兼容范围、固定来源及一版回退；更新正常重启后激活。
+- Bot只读交流详情显示当次执行器与Logo；任务快照保留未知结果和历史执行来源。
+- WorkBuddy隔离探测在运行环境入口前受阻，仍未完成接入。候选验收不等于所有厂商账号或Windows通过。
+
+## 0.10.27 — Unified executor candidate (2026-10-21)
+
+- Shared executor catalog and host-owned bindings for creation, mapped native Bots and between-turn switching; DSH remains the default, ACP is preferred where declared, Pi Core and Pi CLI remain distinct.
+- Preserve Bot identity, history, files and authorized memory; preflight/CAS/checkpoints, exact program identity, physical dependency/process drain, explicit outcome review and no automatic replay.
+- Native picker with executor logos, model/protocol capability controls, stop/review states, keyboard focus and English/Chinese themes.
+- Preserve installed API/MCP and team features plus the supervisor marketplace. Published API sessions and team scopes keep their separate authority.
+- Retained DSH runtime locks fail preflight after an uncertain exit. They are not deleted automatically; after reviewing the outcome, users may explicitly choose another executor. No vendor-account certification is implied.
+
 # 变更记录
 
 ## 0.10.26

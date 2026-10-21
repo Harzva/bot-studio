@@ -13,7 +13,8 @@ assert(!process.env.OPENBOT_E2E_APP, 'Source acceptance never launches installed
 const selected = null;
 const executable = selected && (selected.endsWith('.app') ? path.join(selected, 'Contents/MacOS/OpenBot') : selected);
 const output = path.resolve(process.env.OPENBOT_E2E_OUT || fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-chat-handoffs-evidence-')));
-const owned = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-chat-handoffs-owned-')), data = path.join(owned, 'userdata');
+// Checkpoint admission rejects symlinked ancestors (macOS /var -> /private/var).
+const owned = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-chat-handoffs-owned-'))), data = path.join(owned, 'userdata');
 const ids = { brain: 'interact_brain', alpha: 'interact_alpha', beta: 'interact_beta', gamma: 'interact_gamma', delta: 'interact_delta' };
 const names = { brain: '协作主脑', alpha: '分析伙伴', beta: '校验伙伴', gamma: '资料伙伴', delta: '整理伙伴' };
 const tokens = { brain: 'OWNED_INTERACTIONS_BRAIN', alpha: 'OWNED_INTERACTIONS_ALPHA', beta: 'OWNED_INTERACTIONS_BETA', gamma: 'OWNED_INTERACTIONS_GAMMA', delta: 'OWNED_INTERACTIONS_DELTA' };
@@ -89,7 +90,30 @@ function seed() {
 }
 const state = () => page.evaluate(() => window.grokbot.loadState());
 const tasks = async () => (await page.evaluate(() => window.grokbot.listTasks())).tasks;
-async function taskStatus(id, status) { return until(async () => (await tasks()).find(task => task.id === id && task.status === status), 'task ' + id + ' ' + status); }
+async function taskStatus(id, status) {
+  let last;
+  return until(async () => {
+    last = (await tasks()).find(task => task.id === id);
+    if (last?.status === status) return last;
+    assert(!last || !['done', 'failed', 'canceled', 'blocked'].includes(last.status),
+      'Task reached an unexpected terminal state while waiting for ' + status + ': ' + JSON.stringify(last));
+    return false;
+  }, 'task ' + id + ' ' + status);
+}
+async function bindFixtureExecutors() {
+  for (const [role, botId] of Object.entries(ids)) {
+    const prior = await page.evaluate(id => window.grokbot.inspectExecutor(id), botId);
+    assert.equal(prior.ok, true, JSON.stringify(prior));
+    const result = await page.evaluate(request => window.grokbot.switchExecutor(request), {
+      botId, executorId: 'legacy', model: 'owned-interactions-' + role,
+      expectedRevision: prior.binding.revision, requestId: 'handoffs_bind_' + role
+    });
+    assert.equal(result.ok, true, JSON.stringify(result));
+    assert.equal(result.binding.executorId, 'legacy');
+    assert.equal(result.binding.model, 'owned-interactions-' + role);
+    assert.equal(result.state.status, 'idle');
+  }
+}
 async function child(role) { return until(async () => (await tasks()).find(task => task.botId === ids[role] && task.delegatorBotId === ids.brain), 'child ' + role); }
 async function approve(role) {
   const event = await until(async () => (await page.evaluate(() => window.__interactionApprovals)).find(event => event.name === 'tasks_dispatch' && event.botId === ids.brain && event.args.botId === ids[role]), 'real dispatch approval ' + role);
@@ -162,6 +186,7 @@ async function close() {
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));origin='http://127.0.0.1:'+server.address().port;
   seed();await launch();
   await until(async()=>await page.locator('#bot-list .bot-item').count()===5,'five owned Bots');
+  await bindFixtureExecutors();
   check('No task means no fabricated chat handoff',await page.locator('[data-chat-handoff]').count()===0);
   const blocking=await page.evaluate(botId=>window.grokbot.dispatchTask({botId,title:'独立等待任务',instruction:'INTERACT_BLOCK_ALPHA 等待文字结果。'}),ids.alpha);
   assert(blocking.ok);await taskStatus(blocking.task.id,'running');await until(()=>gates.has('BLOCK_ALPHA'),'independent blocker');

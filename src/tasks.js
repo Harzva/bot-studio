@@ -19,6 +19,7 @@ const directoryContext = require('./bot-directory-context');
 const { validBotId } = require('./persistence');
 const { validateApiExecution } = require('./delegation');
 const { validateRemoteExecution } = require('./remote-execution');
+const { taskExecution, taskEvent } = require('./executor-task-trace');
 const COMPLETION_STATUS = ['confirmed', 'unmet', 'unknown', 'not-required'];
 
 const LIMITS = {
@@ -171,6 +172,9 @@ function publicTask(t) {
     } catch (_) {}
   }
   if (COMPLETION_STATUS.includes(t.completionStatus)) task.completionStatus = t.completionStatus;
+  const execution = taskExecution(t);
+  if (execution) task.execution = execution;
+  task.executionEvent = taskEvent(t);
   if (typeof t.errorCode === 'string' && /^[A-Z][A-Z0-9_]{0,79}$/.test(t.errorCode)) task.errorCode = t.errorCode;
   for (const key of ['runId', 'actionTaskId', 'hostId', 'screenDriverId', 'parentRunId', 'parentTaskId', 'dispatchApprovalId']) {
     if (typeof t[key] === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(t[key])) task[key] = t[key];
@@ -488,10 +492,15 @@ class TaskBoard {
     t.endedAt = Date.now();
     t.ms = t.endedAt - (t.startedAt || t.endedAt);
     if (!err) delete t.errorCode;
+    const previousCompletion = t.completionStatus;
+    if (err && COMPLETION_STATUS.includes(err.completionStatus)) t.completionStatus = err.completionStatus;
 
     // 取消是用户意图，不是失败：先被 cancel() 标过就保持 canceled
     if (t.status === 'canceled') {
       try { this.save(); } catch (e) { this.lastError = e.message; }
+      if (t.completionStatus !== previousCompletion) {
+        try { this.notify(publicTask(t), { final: true }); } catch (e) { this.lastError = e.message; }
+      }
       setImmediate(() => this.pump());
       return;
     }

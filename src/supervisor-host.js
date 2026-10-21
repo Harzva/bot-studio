@@ -6,11 +6,12 @@ const { SupervisorChecks } = require('./supervisor-checks');
 const { apiExecutionMode } = require('./delegation');
 
 
-function createSupervisorHost({ home, board, store, getState, dispatch, assertOpen, changed, describeExecution = () => null, taskIntegrity = () => ({ reliable: true }), checksEngine, authority }) {
+function createSupervisorHost({ home, board, store, getState, dispatch, assertOpen, changed, describeExecution = () => null, canRetryReadOnly, taskIntegrity = () => ({ reliable: true }), checksEngine, authority }) {
   let service;
   service = new Supervisor({ file: path.join(home, 'supervision.json'), board, dispatch: (req,ctx,owner)=>{ service.assertDispatch(req,ctx,owner); return dispatch(req,{...ctx,supervisionPermit:authority.issueDispatch(req,ctx,owner)},owner); }, changed, taskIntegrity,
     checksEngine: checksEngine || new SupervisorChecks({ home }),
-    canRetryReview: task => { try { return task.executorKind === 'api' && task.transport === 'api' && apiExecutionMode(task.apiExecution) === 'text'; } catch (_) { return false; } },
+    canRetryReview: (task, mission) => { try { return task.executorKind === 'api' && task.transport === 'api' && apiExecutionMode(task.apiExecution) === 'text' &&
+      (canRetryReadOnly ? canRetryReadOnly(task, mission) === true : task.completionStatus !== 'unknown'); } catch (_) { return false; } },
     workspace: id => store.ensureWork(id),
     authorize: mission => {
       assertOpen();
