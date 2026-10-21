@@ -42,4 +42,4 @@ renderer 先保存当前草稿状态，再调用可信主进程创建服务。�
 
 新增入口依据：[Kimi ACP 官方参考](https://www.kimi.com/code/docs/en/kimi-code-cli/reference/kimi-acp)、[Cline CLI 2.0 官方说明](https://cline.bot/blog/introducing-cline-cli-2-0)、[Copilot ACP 官方参考](https://docs.github.com/en/copilot/reference/copilot-cli-reference/acp-server)。协议参数会随版本变化，真实安装仍须实际握手核实。
 
-专项测试使用隔离资料目录、自有 ACP 可执行夹具和真实 Electron/IPC/存储/AgentRuntime，覆盖初始化、错误保留、独立身份、重复提交、会话复用、停止与重启。它证明宿主接线和生命周期，不等于真实厂商账号、模型质量、Windows 实机或全量工具兼容验收。机器结果见 [创建验收回执](executor-creation-verification.json)。本候选未替换已安装 App。
+专项测试使用隔离资料目录、自有 ACP 可执行夹具和真实 Electron/IPC/存储/AgentRuntime，覆盖初始化、错误保留、独立身份、重复提交、会话复用、停止与重启。它证明宿主接线和生命周期，不等于真实厂商账号、模型质量、Windows 实机或全量工具兼容验收。创建服务初版结果见[创建验收回执](executor-creation-verification.json)，0.10.22 界面与品牌素材结果见[图标选择器验收](executor-logos-verification.json)。本候选未替换已安装 App。

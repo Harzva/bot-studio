@@ -1,5 +1,13 @@
 # 原生 UI 与内核统一主线
 
+## 带品牌图标的执行器选择（0.10.22 源码候选，2026-10-21）
+
+本树从43828cc继续，产品1e03242、基线a055f96。新建窗口以品牌logo+名称展示选中执行器，可搜索的统一列表显示默认/可用/未检测到状态；19选项共18品牌图标，Pi两个入口共用真实Earendil标志，自定义适配器使用中性标志，不借用API品牌。Agy按官方仓库修正为Antigravity CLI，稳定ID/命令/参数保持；实际厂商账号能力仍未因logo而认证。说明见[初始化指南](executor-creation.md)，精确来源与限制见[本轮回执](executor-logos-verification.json)。
+
+全部图标本地提供，固定Lobe Icons1.95.1、官方Pi/Aider及原OpenBot素材，许可与原始SHA记录。Luna(gpt-6-luna/max)负责新建窗口JS/CSS与视觉验收；复核后去掉透明logo背后的fallback点、精简说明，Enter可确认唯一可用搜索结果，搜索本身不切换。真实隔离Electron9组/17图、中英/980×720浅深、键盘/禁选/空态/关窗迟到/原创建与原生对话停止重启通过；两个正常quit0/null、零外网/renderer错误，自有资料删除，最后中文细节及英文浅深图再次接受。
+
+最终desktop499551c034843ea7a3770bc491e97e8682d536f0f5739ea578876e87519a464b/297，Node90e843bfd308d1fe5d7acde4999932874dc8e41e3c5b0d83284abf4c5e9ed1df/145；实际两运行及前后源码相同。UI118/1inline保护c4cf1e423639d804b485680469ce57193bb0b7b5769cdfa61a6b08b2894bf44a，原96/inline逐字保持，新增22项保护。基线/语言/图标/创建/CLI组合81通过；本轮未重复完整npm，不把0.10.21历史结果冒称新全量。无新App/DMG、安装替换、真实home或GitHub/生产操作，canonical团队0.10.17 ASAR仍245b8f54…；并行组合主线等保持独立。E=work/native-mainline-evidence/20261021-executor-logos。
+
 ## 新建 Bot 统一选择执行器（0.10.21 源码候选，2026-10-21）
 
 在本树 `native-harness-adapters / codex/heterogeneous-harness-native` 从 `2eda127` 继续，产品 `1856ad9`。新建窗口统一列出 DSH（默认）、Pi Agent、原有工具循环及 16 个本机智能体预设，不分内部、外部；批准的 JSON 适配器也进入同一目录。新增 Kimi/Cline/Copilot ACP 启动预设，其中 Kimi/Copilot 的 ACP 优先选择仅用于本次创建，不改变旧 CLI 默认。用法、完整清单及真实账号边界见[初始化指南](executor-creation.md)，精确结果见[验收回执](executor-creation-verification.json)。
