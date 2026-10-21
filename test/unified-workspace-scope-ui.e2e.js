@@ -52,7 +52,7 @@ const report = {
   targetApp: selectedApp || null, sourceFingerprint: { scope: 'desktop', start: sourceStart.sourceSha256, end: null, stable: null },
   identity: null, runtimeInfo: null, spaces: null, scopedInstances: [], roots: [],
   checks: [], screenshots: [], scopeRevocationLayouts: [], pageErrors: [], externalRequests: [], pickerCalls: [],
-  delayedResponses: [], runs: [], archiveReceipts: [], archive: null, profileRemoved: false, errors: [], startedAt: new Date().toISOString()
+  delayedResponses: [], mainPageRetryReachability: [], runs: [], archiveReceipts: [], archive: null, profileRemoved: false, errors: [], startedAt: new Date().toISOString()
 };
 const reportPath = path.join(evidence, 'unified-workspace-scope-ui.json');
 const writeReport = () => fs.writeFileSync(reportPath, JSON.stringify(report, null, 2) + '\n', { mode: 0o600 });
@@ -371,9 +371,60 @@ async function captureRevokedRootMatrix(localeLabel, expectedActions, diagnostic
     assertRevokedCoverageMinimal(layout, label, localeLabel);
     assert(diagnosticPattern.test(layout.errorText), label + ' must retain its expected revoked-root diagnostic: ' + JSON.stringify(layout));
     for (const action of expectedActions) await page.getByRole('button', { name: action, exact: true }).click({ trial: true });
+    await verifyMainPageRetryReachability(localeLabel, { saveScrolledScreenshot: localeLabel === 'en' && width === 1440 });
     await screenshot(label);
   }
+  assert.equal(report.mainPageRetryReachability.filter(item => item.locale === localeLabel).length, 3,
+    localeLabel + ' must verify main-page Retry reachability at all three matrix widths');
   await setOwnedWindowSize(1440, 940);
+}
+
+async function verifyMainPageRetryReachability(localeLabel, { saveScrolledScreenshot = false } = {}) {
+  const activePage = page.locator('.ouw-page:not([hidden])');
+  await activePage.waitFor({ state: 'visible' });
+  const retry = activePage.getByRole('button', { name: /^(Retry|重试)$/ });
+  assert.equal(await retry.count(), 1, 'the visible revoked-file page must expose one main-page Retry, separate from sidebar index actions');
+  const before = await retry.evaluate(button => {
+    const host = button.closest('.ouw-page-host');
+    const hostRect = host.getBoundingClientRect();
+    const buttonRect = button.getBoundingClientRect();
+    return { buttonText: button.textContent.trim(), buttonTop: buttonRect.top, buttonBottom: buttonRect.bottom,
+      hostTop: hostRect.top, hostBottom: hostRect.bottom, scrollTop: host.scrollTop,
+      scrollHeight: host.scrollHeight, clientHeight: host.clientHeight,
+      fullyInsideHost: buttonRect.top >= hostRect.top - 1 && buttonRect.bottom <= hostRect.bottom + 1 };
+  });
+  await retry.scrollIntoViewIfNeeded();
+  const after = await retry.evaluate(button => {
+    const host = button.closest('.ouw-page-host');
+    const hostRect = host.getBoundingClientRect();
+    const rect = button.getBoundingClientRect();
+    return { buttonText: button.textContent.trim(), disabled: button.disabled,
+      button: { top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right, width: rect.width, height: rect.height },
+      host: { top: hostRect.top, bottom: hostRect.bottom, scrollTop: host.scrollTop,
+        scrollHeight: host.scrollHeight, clientHeight: host.clientHeight, overflowY: getComputedStyle(host).overflowY },
+      fullyInsideHost: rect.top >= hostRect.top - 1 && rect.bottom <= hostRect.bottom + 1 };
+  });
+  const record = { locale: localeLabel, viewport: await page.evaluate(() => ({ width: innerWidth, height: innerHeight })),
+    before, after, trialClickCompleted: false };
+  report.mainPageRetryReachability.push(record);
+  writeReport();
+  assert.match(after.buttonText, /^(Retry|重试)$/);
+  assert.equal(after.disabled, false, 'the main-page Retry must be enabled');
+  assert(after.button.height > 0 && after.fullyInsideHost,
+    'scrolling the page host must bring main-page Retry fully into its viewport: ' + JSON.stringify(record));
+  if (!before.fullyInsideHost) {
+    assert(after.host.scrollHeight > after.host.clientHeight,
+      'a clipped main-page Retry must be reachable through host scrolling: ' + JSON.stringify(record));
+  }
+  await retry.click({ trial: true });
+  record.trialClickCompleted = true;
+  writeReport();
+  if (saveScrolledScreenshot) await screenshot(`scope-a-root-revoked-main-page-retry-scroll-${localeLabel}`);
+  await page.locator('.ouw-page-host').first().evaluate((host, scrollTop) => { host.scrollTop = scrollTop; }, before.scrollTop);
+  await page.waitForFunction(expected => {
+    const host = document.querySelector('.ouw-page-host');
+    return !!host && Math.abs(host.scrollTop - expected) < 1;
+  }, before.scrollTop, { timeout: 5000 });
 }
 
 async function collectRuntimeEvidence() {
@@ -677,6 +728,27 @@ async function launchOwnedApp(label) {
     const chineseRevokedState = await scopedState(spaceA.id, 1);
     assert.equal(chineseRevokedState.ok, true);
     assert.equal(chineseRevokedState.roots.find(item => item.id === rootA.id)?.status, 'revoked');
+    const priorFileResult = nameHitA.items[0];
+    const priorFileRef = priorFileResult?.fileRef || {};
+    const revokedFilePageRef = {
+      type: 'FileRef', id: String(priorFileResult?.fileId || priorFileRef.fileId || priorFileRef.id || ''),
+      rootId: String(priorFileResult?.rootId || priorFileRef.rootId || ''),
+      revision: priorFileRef.revision ?? priorFileResult?.revision,
+      relativePath: priorFileResult?.relativePath || '', hostId: priorFileResult?.hostId || null
+    };
+    assert(revokedFilePageRef.id && revokedFilePageRef.rootId === rootA.id && revokedFilePageRef.revision != null,
+      'the post-restart reachability check must reuse the actual FileRef returned by the earlier real A search');
+    const reopenedRef = await page.evaluate(ref => {
+      if (!window.unifiedWorkspaceController || typeof window.unifiedWorkspaceController.open !== 'function') {
+        throw new Error('The real unified workspace page controller is unavailable');
+      }
+      window.unifiedWorkspaceController.open(ref);
+      return window.unifiedWorkspaceController.getState().currentRef;
+    }, revokedFilePageRef);
+    assert.equal(reopenedRef?.type, 'FileRef');
+    assert.equal(String(reopenedRef?.rootId), rootA.id);
+    await page.locator('.ouw-page-error').waitFor({ state: 'visible' });
+    await page.locator('.ouw-page:not([hidden])').getByRole('button', { name: /^(Retry|重试)$/ }).waitFor({ state: 'visible' });
     await captureRevokedRootMatrix('zh-CN', ['重试状态'], /目录访问已撤销/);
     record('after normal restart the revoked-root snapshot clears old index metadata and Chinese recovery shows Retry status only at 980, 1280 and 1440 pixels');
 

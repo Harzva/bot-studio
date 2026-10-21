@@ -45,16 +45,32 @@ function archiveDirectory(home,archiveRoot) {
   return fs.realpathSync(root);
 }
 function pendingArchive(home,root) {
-  const file=path.join(root,PENDING);let fd;
-  try {
-    fd=fs.openSync(file,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW);const stat=fs.fstatSync(fd);
-    if(!stat.isFile()||stat.nlink!==1||stat.uid!==process.getuid()||(stat.mode&0o077)||stat.size>65536)fail('UW_PROFILE_RECOVERY_REQUIRED','退出归档记录不安全');
-    const value=JSON.parse(fs.readFileSync(fd,'utf8'));
-    if(value.schema!=='openbot.shutdown-archive/1'||value.home!==home||!/^[a-f0-9]{48}$/.test(value.nonce)||
-      !Number.isSafeInteger(value.parent?.pid)||value.parent.pid<1||typeof value.parent.started!=='string'||typeof value.parent.boot!=='string'||
-      !['waiting_for_exit','archiving','failed','complete'].includes(value.status))fail('UW_PROFILE_RECOVERY_REQUIRED','退出归档记录损坏');
-    return value;
-  }catch(error){if(error.code==='ENOENT')return null;throw error;}finally{if(fd!==undefined)fs.closeSync(fd);}
+  const file=path.join(root,PENDING);
+  const privateFile=stat=>stat.isFile()&&stat.uid===process.getuid()&&!(stat.mode&0o077)&&stat.size<=65536;
+  for(let attempt=0;attempt<3;attempt++){
+    let fd;
+    try {
+      fd=fs.openSync(file,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW);const stat=fs.fstatSync(fd);
+      // atomicWrite can replace the pathname after open but before fstat. Never
+      // read the unlinked inode: reopen a verified replacement, with a bound.
+      if(privateFile(stat)&&stat.nlink===0){
+        const current=fs.lstatSync(file);
+        if(privateFile(current)&&current.nlink===1&&(current.dev!==stat.dev||current.ino!==stat.ino)&&attempt<2)continue;
+      }
+      if(!privateFile(stat)||stat.nlink!==1)fail('UW_PROFILE_RECOVERY_REQUIRED','退出归档记录不安全');
+      const value=JSON.parse(fs.readFileSync(fd,'utf8'));
+      if(value.schema!=='openbot.shutdown-archive/1'||value.home!==home||!/^[a-f0-9]{48}$/.test(value.nonce)||
+        !Number.isSafeInteger(value.parent?.pid)||value.parent.pid<1||typeof value.parent.started!=='string'||typeof value.parent.boot!=='string'||
+        !['waiting_for_exit','archiving','failed','complete'].includes(value.status))fail('UW_PROFILE_RECOVERY_REQUIRED','退出归档记录损坏');
+      return value;
+    }catch(error){
+      if(error.code==='ENOENT'){
+        if(attempt===0&&fd===undefined)return null;
+        fail('UW_PROFILE_RECOVERY_REQUIRED','退出归档记录在读取时消失');
+      }
+      throw error;
+    }finally{if(fd!==undefined)fs.closeSync(fd);}
+  }
 }
 function writePending(root,value){atomicWrite(path.join(root,PENDING),value);}
 function assertPendingNonce(pending,expectedNonce){
