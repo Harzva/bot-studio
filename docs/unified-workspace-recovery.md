@@ -1,6 +1,12 @@
 # Private unified workspace backup, migration and recovery
 
-This is an owner-only recovery library and CLI. It does not stop an App, infer installation authorization, mutate original legacy records, delete source data, overwrite an existing destination, or perform model/provider work. Unit and fault tests use temporary synthetic profiles. The source Electron host integration and a read-only historical-profile rehearsal are also verified separately; the final packaged-data rehearsal remains pending until recorded in `unified-workspace-verification.json`.
+> 已验证的独立候选：OpenBot 0.11.0 / Mac arm64。实际包功能、性能、迁移与真实执行验收已完成；未替换当前正式 App。
+> 冻结产品提交 `c75f8838864b63da789946fe9aeb219add5fb7a5`；source `b2600c36924e5efb1055c4f8bbfb26c54a6542af0902b0801b8c1749e8a462e2`。
+> ASAR `1fe0bfb85049f3231c3dc8deccdfd90fba5d1fe7415ae9dfb29ec8cc2ac7a1f6`；DMG `09234da7cc3e1fb7058fce802ced8dc2efbce17b627de3cf16113a752eac31aa`。实际结果与边界见同目录 `unified-workspace-verification.json`。
+
+This is an owner-only recovery library and CLI. It does not stop an App, infer installation authorization, mutate original legacy records, delete source data, overwrite an existing destination, or perform model/provider work. Unit and fault tests use temporary synthetic profiles. 历史候选10（不计入候选11验收）已用明确的历史安装备份（20261021004420966-team-b2078ab7）完成四次实际 App 启动与正常退出（全部0/null）。原5个BOT、8条消息、原字段/配置、新Task/Thread/消息/草稿/关系/FileRef及持久浏览器数据均按演练断言保留；五份归档独立读回校验通过。三处自有profile在所有App与helper PID结束后才清理，归档与测试绑定目录仍保留；原历史备份逐字校验未改。原件为 `package/migration-final-10/report.json` 和 `root-archive-cleanup.json`。演练全程离线、隔离，不代表已经安装或访问当前真实OpenBot资料。
+
+候选11同一最终包已完成四阶段迁移演练：4项检查、4次真实OS退出0/null；5个BOT和8条旧消息保留，原历史备份逐字核验不变。Root另完整验证5份引用归档（270282961 bytes），确认所有App/helper/driver退出、无打开文件后，只清理3处演练profile，全部归档、额外启动backup和绑定fixture保留。证据：package/migration-final-11/report.json、source/M-driver-11.json、package/migration-final-11/root-archive-cleanup.json；独立审阅：source/migration-independent-review-11.json。
 
 ## 实际 App 的升级与退出归档
 
@@ -14,7 +20,7 @@ This is an owner-only recovery library and CLI. It does not stop an App, infer i
 
 profile 自动归档包含原配置、BOT/聊天/任务、组织与实例资料、新工作空间/草稿/文件身份，以及实际存在的持久浏览器存储。仅有明确列出的运行缓存、Singleton socket/link 等临时文件可排除。SQLite 通过对应运行时备份接口合并 WAL，普通文件验证摘要；外部项目目录仍需要单独备份。归档中的配置可能含凭据，因此归档保持私有，不能发送给 BOT 或提交到仓库。
 
-当前源码实测包括普通退出与立即重开：两次真实 Electron 均 exit 0/null，后者首个业务请求只在归档 complete 后通过，保留162个文件。退出过程中迟到的页面保存或任务列表请求会收到 `APP_SHUTTING_DOWN`，属于拒绝新写入的预期结果。最终安装包必须单独验证相同流程，不能沿用源码结果当作包验收。
+源码阶段验证了普通退出与立即重开的归档栅栏。退出过程中迟到的页面保存或任务列表请求会收到 `APP_SHUTTING_DOWN`，属于拒绝新写入的预期结果。候选11最终包已验证上述历史备份的迁移、立即重启、离线读取与恢复再升级；具体范围与回执见本文件开头。
 
 恢复 CLI 位于源码交付中的 `scripts/unified-workspace-recovery.js`，不是菜单中的自动降级按钮。需要支持 `node:sqlite` 的配套 Node 运行时，并必须按下面的绝对路径命令明确指定归档和全新的恢复目录。先 `verify`，再 `restore`；原 archive 和旧资料都保留。恢复后的资料仅交给与其 schema 兼容的 App，不能直接覆盖当前正式 home。
 
@@ -141,4 +147,4 @@ The tool does not automatically install an application or change its active prof
 
 ## Evidence and limits
 
-Isolated tests cover live uncheckpointed WAL, revision/epoch/fence loss, noncooperating JSON/WAL writes, unsupported schemas, traversal/symlinks, corruption and privacy modes, interrupted stages, sidecar resume/idempotence, archive reads, explicit root-file/directory selection with unselected runtime links, and a new-data archive → old-profile restore → new-data reupgrade restore loop. A SQLite WAL fixture is real SQLite; ENOSPC and interruption cases are explicitly injected errors, not actual disk exhaustion. These tests do not establish full real-user migration, all existing app configuration semantics, packaged runtime compatibility, or installation rollback acceptance.
+Isolated tests cover live uncheckpointed WAL, revision/epoch/fence loss, noncooperating JSON/WAL writes, unsupported schemas, traversal/symlinks, corruption and privacy modes, interrupted stages, sidecar resume/idempotence, archive reads, explicit root-file/directory selection with unselected runtime links, and a new-data archive → old-profile restore → new-data reupgrade restore loop. A SQLite WAL fixture is real SQLite; ENOSPC and interruption cases are explicitly injected errors, not actual disk exhaustion. These deterministic tests alone do not establish full real-user migration, every existing configuration semantic, packaged runtime compatibility, or installation rollback acceptance. The separate historical final10 packaged rehearsal described above covers its specific historical backup and four actual launches; no canonical installation or old-binary rollback was performed.

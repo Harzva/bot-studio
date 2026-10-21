@@ -1,99 +1,162 @@
 # 统一工作空间性能报告
 
-**当前结论：frozen05 标准集已接受；frozen05 压力终验尚未运行。** 标准结论来自同一次实际候选 App 测量及单独的判定器纠正回执，不是重跑。原报告的 `finalAcceptance:false` 和 harness 退出码 1 保持；root 已审核接受其标准集证据，未据此关闭压力或完整交付。见 [root 标准裁定](/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/source/root-standard-adjudication-05.json)。
+最终 frozen11 标准集与压力集均通过。本文仅引用两份已完成实际候选 App 报告；旧 frozen05 不再作为主成绩表。生成时间：2026-10-21T19:54:03.838Z。
 
-## 当前产物与测量口径
+源码：`b2600c36924e5efb1055c4f8bbfb26c54a6542af0902b0801b8c1749e8a462e2`；ASAR：`1fe0bfb85049f3231c3dc8deccdfd90fba5d1fe7415ae9dfb29ec8cc2ac7a1f6`；DMG：`09234da7cc3e1fb7058fce802ced8dc2efbce17b627de3cf16113a752eac31aa`。产物身份以[冻结清单](/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/package/frozen11/frozen-release-input.json)为准。
 
-2026-10-21 实测 OpenBot 0.11.0，产品提交 `a879552522fbc0a8ed5e7b49742b945da69a98a0`。两次运行均来自同一 frozen05 候选，运行时指纹与测量前后源码一致。完整身份见 [冻结产物清单](/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/package/frozen05/frozen-release-input.json)。
+查询计时覆盖真实 Files 控件、preload、IPC、SQLite worker及对应结果渲染。cold-distinct 表示不同关键词首次查询，未清空 macOS 页缓存；warm-repeat 重复相同关键词。P95是分位数，不是最大值。输入与滚动为 renderer 事件至渲染帧，不把 driver 观察延迟冒充产品延迟。
 
-| 对象 | SHA-256 |
+参考机：Apple M1 Max，10 CPU核，34359738368 bytes内存，darwin/arm64；测试驱动Node v22.22.3。
+
+## 标准集
+
+[实际性能报告](/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/package/performance-standard-final-11/ui-performance.json)，SHA-256 `ec5f79d7fac22d16e87e85a540735c766a574d8eac79a6380e75536cefab3588`。固定语料 10000 文件、500000000 bytes。查询总正确 841/841，完整无命中 200/200。
+
+| 阶段 | 查询 | n / P50 / P95 / max（ms） |
+| --- | --- | --- |
+| cold-distinct | name | 200 / 78.90 / 87.90 / 338.90 |
+| cold-distinct | content-hit | 100 / 94.00 / 96.80 / 105.70 |
+| cold-distinct | content-nohit | 100 / 77.50 / 80.90 / 393.80 |
+| warm-repeat | name | 200 / 77.60 / 89.10 / 338.20 |
+| warm-repeat | content-hit | 100 / 93.40 / 96.50 / 101.10 |
+| warm-repeat | content-nohit | 100 / 75.50 / 79.40 / 335.80 |
+
+| 索引与操作 | 实测（ms） |
+| --- | ---: |
+| 绑定确认 | 69.99 |
+| 首次索引完成 | 17505.87 |
+| 已有索引重启就绪 | 1520.51 |
+| 重启首正文查询 | 106.70 |
+| 取消界面 / worker停止 | 27.60 / 0.49 |
+
+| 更新类别 | n / P50 / P95 / max（ms） |
 | --- | --- |
-| 源码 | `fd5b389cde36073c0d157b1fd7ea25601e37fd1a79defe626afea8bc69cd94d7` |
-| ASAR | `34b2e6906b2ca720235ebb0529260d365e94a625008e63247b9aa384b6e08d67` |
-| DMG | `eaa964b8f3a99191fff11b57cbc8505d450448f3cf0461386372d57c339b76b2` |
+| add | 10 / 252.39 / 369.73 / 369.73 |
+| change | 10 / 353.09 / 373.22 / 373.22 |
+| delete | 10 / 330.41 / 349.24 / 349.24 |
 
-参考机为 Apple M1 Max、10 CPU 核、32 GiB、macOS arm64；测试驱动 Node 22.22.3，实际 App 内 Node 24.22.0、Electron 44.9.0。标准语料固定为 10,000 个 UTF-8 文本、500,000,000 bytes；压力语料固定为 100,000 个文本、5,000,000,000 bytes。每文件 50,000 bytes，含中英文、嵌套路径、同名文件及已知命中/无命中关键词，不缩减语料。
+| 交互阶段 | 输入 n / P50 / P95 / max（ms） | 滚动 n / P50 / P95 / max（ms） |
+| --- | --- | --- |
+| 稳态 | 30 / 23.50 / 25.30 / 25.30 | 30 / 16.30 / 17.60 / 17.60 |
 
-查询经过实际 Files 控件、preload、主进程 IPC 和真实 SQLite worker。计时从 renderer 输入事件到对应结果渲染并经过两次 requestAnimationFrame；无命中须确认完整搜索完成。cold-distinct 是首次查询不同关键词，不表示清空 macOS 页缓存；warm-repeat 重复同组关键词。输入、滚动的响应时间直接在 renderer 事件与渲染帧之间测量，另存 driver 观察延迟。
+标准集没有单独的首次索引交互测量；该行不代替压力集的真实重叠证据。
 
-## frozen05 标准集实测
+### CPU 与 RSS
 
-以下数值来自 [原始性能报告](/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/performance/candidate-frozen05-standard-01/ui-performance.json) 及同目录逐次样本；展示值经四舍五入，判定使用未舍入值。
+| launch | main RSS 基线 / 峰值 / 末样本（bytes） | tree RSS 基线 / 峰值 / 末样本（bytes） | main / tree 最大观测增量（bytes） |
+| --- | --- | --- | --- |
+| initial PID 1026 | 252788736 / 431423488 / 312623104 | 580009984 / 807878656 / 701218816 | 178634752 / 227868672 |
+| restart PID 2732 | 317227008 / 317227008 / 275693568 | 637419520 / 637419520 / 620101632 | 0 / 0 |
 
-| 查询类别 | 每阶段次数 | 冷查询 P50 / P95 / 最大值（ms） | 重复查询 P50 / P95 / 最大值（ms） | P95 门槛 |
-| --- | ---: | ---: | ---: | ---: |
-| 名称/路径 | 200 | 79.9 / 87.0 / 143.8 | 78.9 / 97.0 / 157.5 | ≤ 150 ms |
-| 正文命中 | 100 | 94.4 / 102.3 / 148.8 | 94.4 / 115.3 / 158.8 | ≤ 500 ms |
-| 完整无命中 | 100 | 79.0 / 93.7 / 265.1 | 77.3 / 89.9 / 226.3 | ≤ 500 ms |
+| launch | main / tree CPU 峰值（%） | main CPU时间 基线→末值（ms） | tree CPU时间 基线→末值（ms） | 样本/尝试 | 最大gap / collection（ms） | 漏拍 / 错误 |
+| --- | --- | --- | --- | --- | --- | --- |
+| initial | 90.90 / 146.20 | 970.00 → 37450.00 | 1630.00 → 86640.00 | 320/320 | 760.76 / 254.56 | 0 / 0 |
+| restart | 71.30 / 147.40 | 850.00 → 1340.00 | 1430.00 → 2100.00 | 3/3 | 568.90 / 66.47 | 0 / 0 |
 
-800 次稳态查询全部正确；计入更新验证及重启首查询，共 **841/841 正确**，完整无命中 **200/200**。首次索引覆盖全部 10,000 个文件的名称与正文；忽略、二进制、过大、不可读、不支持编码、不稳定与符号链接计数均为 0。P95 通过不表示每次响应都低于该门槛。
+initial 采样窗：After verified runtime/chat readiness through the final sample before normal close; startup before baseline and shutdown after final sample are excluded. 时长 159856.26 ms；[原始资源样本](/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/package/performance-standard-final-11/ui-process-samples-1-initial.jsonl)。
 
-| 项目 | 实测 | 冻结门槛或用途 |
-| --- | ---: | --- |
-| 目录绑定确认 | 62.97 ms | 标准集记录值；压力要求 ≤ 1 s |
-| 标准首次索引 | 20.488 s | ≤ 60 s |
-| 已有索引重启就绪 | 2.965 s | ≤ 5 s |
-| 重启首次正文查询 | 189.8 ms | ≤ 2 s |
-| 新增可检索，10 次 P50 / P95 | 268.2 / 354.1 ms | P95 ≤ 2 s |
-| 修改可检索，10 次 P50 / P95 | 350.3 / 379.0 ms | P95 ≤ 2 s |
-| 删除可检索，10 次 P50 / P95 | 348.8 / 399.0 ms | P95 ≤ 2 s |
-| 取消在界面生效 | 93.0 ms | ≤ 100 ms |
-| worker 停止 | 49.986 ms | ≤ 2 s |
-| 聊天输入，30 次 P50 / P95 / 最大值 | 21.4 / 23.8 / 27.9 ms | P95 ≤ 50 ms |
-| Files 树滚动，30 次 P50 / P95 / 最大值 | 16.3 / 16.5 / 16.6 ms | P95 ≤ 50 ms |
+restart 采样窗：After verified runtime/chat readiness through the final sample before normal close; startup before baseline and shutdown after final sample are excluded. 时长 673.37 ms；[原始资源样本](/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/package/performance-standard-final-11/ui-process-samples-2-restart.jsonl)。
 
-上述输入与滚动在标准索引完成后测量，未发送聊天，不能代替压力首次索引期间的交互证据。两次 App 正常退出（0 / null），两份归档完成，固定语料恢复，自有 profile 删除、恢复归档保留；renderer 异常、控制台错误、HTTP 请求和被拦截网络尝试均为 0，无模型调用。
+资源健康：true。采样名义间隔 500 ms，ps超时 3000 ms，最大采集gap质量界限 4000 ms。CPU为OS ps报告；tree CPU累计时间为存活进程快照和，退出子进程会消失。tree RSS可能重复计共享页；增量是观测值，不是worker绝对RSS或严格上界。
 
-### 周期扫描连续性的单独纠正
+### 七阶段索引体积
 
-原 runner 固定检查第一场周期扫描，该场没有搜索输入，故唯一失败门槛为 `periodicRescanContinuity`。原始完整 trace 中，第二场扫描（09:57:25.753–09:57:26.955 UTC）独立包含 202 个进度事件、同场 `changed:false` 完成回执、基线 revision 203，以及 13 条同 root/query/input/scope 的真实完整无命中结果保留记录；第三场另有 40 条有效记录。证据证明**已完成结果在扫描进度期间保持**，不声称查询请求本身与扫描同时执行。
+| launch / 阶段 | identity DB / WAL / SHM（bytes） | content DB / WAL / SHM（bytes） | 合计（bytes） |
+| --- | --- | --- | ---: |
+| initial / initial-index-ready | 13795328 / 4606192 / 32768 | 10842112 / 4387832 / 32768 | 33697000 |
+| initial / normal-shutdown-before-close | 14016512 / 4606192 / 32768 | 10842112 / 4387832 / 32768 | 33918184 |
+| initial / normal-shutdown-after-exit | 14036992 / 0 / 0 | 10842112 / 0 / 0 | 24879104 |
+| initial / archived-state | 14036992 / 0 / 0 | 10842112 / 0 / 0 | 24879104 |
+| restart / normal-shutdown-before-close | 14036992 / 4136512 / 32768 | 10842112 / 0 / 32768 | 29081152 |
+| restart / normal-shutdown-after-exit | 14036992 / 0 / 0 | 10842112 / 0 / 0 | 24879104 |
+| restart / archived-state | 14036992 / 0 / 0 | 10842112 / 0 / 0 | 24879104 |
 
-修正后的判定器逐场检查，禁止跨场拼接进度、完成和 renderer 记录；11 组正反测试覆盖空输入、未知查询、错误 root/revision/scope、未完成或非周期扫描等。独立复核及 root 裁定后，整组离线重算仅这一门槛从 false 变为 true，其他数值、841 次查询结果及全部原件保持。见 [纠正判定回执](/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/source/periodic-continuity-supplemental-09.json) 与 [独立复核](/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/source/periodic-continuity-independent-review-09.json)；这不是一次新的成功运行。
+索引大小为逐文件stat，运行中可能变化；缺失sidecar按报告记0，不是原子磁盘快照。初始/重启两次正常退出和归档均以原报告逐PID回执为依据。
 
-## CPU、RSS 与索引体积
+参考机：Apple M1 Max，10 CPU核，34359738368 bytes内存，darwin/arm64；测试驱动Node v22.22.3。
 
-CPU/RSS 使用异步 `ps`，名义间隔 500 ms、单次超时 3 s、同一时刻只执行一次。首次运行 346 个成功样本，重启 5 个成功样本；采样窗分别为 172.811 s、1.730 s，零采样/写证据错误、零漏采间隔。最大成功采样间隔分别为 828.8 ms、551.6 ms，资源证据健康检查通过。原始逐次数据位于实测目录的 `ui-process-samples-1-initial.jsonl` 和 `ui-process-samples-2-restart.jsonl`。
+## 压力集
 
-| 运行 | main CPU 采样峰值 | 全进程树 CPU 采样峰值 | main 累积 CPU 时间在采样窗内的增量 |
-| --- | ---: | ---: | ---: |
-| 首次 | 103.2% | 176.4% | 44.010 s |
-| 重启 | 99.9% | 132.9% | 1.300 s |
+[实际性能报告](/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/package/performance-stress-final-11-02/ui-performance.json)，SHA-256 `ab2859d6afdec0561b8a4abbd4844dbeb8938e563a4461b411538285e259407d`。固定语料 100000 文件、5000000000 bytes。查询总正确 841/841，完整无命中 200/200。
 
-`ps %cpu` 是操作系统报告值，不是按相邻 500 ms 样本计算的利用率；多核与多进程数值可超过 100%。全树 CPU 时间快照会因子进程退出而变化，不当作完整累计总量。本方案未为 CPU 另设数值上限。
+| 阶段 | 查询 | n / P50 / P95 / max（ms） |
+| --- | --- | --- |
+| cold-distinct | name | 200 / 104.90 / 109.00 / 3503.50 |
+| cold-distinct | content-hit | 100 / 103.30 / 107.80 / 111.70 |
+| cold-distinct | content-nohit | 100 / 89.50 / 91.70 / 3151.90 |
+| warm-repeat | name | 200 / 102.10 / 108.00 / 2723.10 |
+| warm-repeat | content-hit | 100 / 105.10 / 107.60 / 3307.50 |
+| warm-repeat | content-nohit | 100 / 87.50 / 90.70 / 91.30 |
 
-| 运行 | main 基线 / 峰值 / 最后观测（MiB） | main 最大基线增量（MiB） | 全树基线 / 峰值 / 最后观测（MiB） | 全树最大基线增量（MiB） |
-| --- | ---: | ---: | ---: | ---: |
-| 首次 | 301.72 / 505.27 / 370.42 | 203.55 | 611.62 / 886.56 / 726.02 | 274.94 |
-| 重启 | 312.81 / 348.02 / 348.02 | 35.20 | 614.33 / 697.30 / 697.30 | 82.97 |
+| 索引与操作 | 实测（ms） |
+| --- | ---: |
+| 绑定确认 | 80.37 |
+| 首次索引完成 | 180848.08 |
+| 已有索引重启就绪 | 3919.29 |
+| 重启首正文查询 | 110.30 |
+| 取消界面 / worker停止 | 28.50 / 0.38 |
 
-main 绝对采样峰值为 **529,809,408 bytes**，全树峰值为 **929,628,160 bytes**。采样始于运行身份与聊天就绪核验后、首次绑定前，止于正常关闭前最后一次采样；更早启动、关闭阶段及样本之间的瞬时峰值不在保证范围内。全树 RSS 相加可能重复计算共享页。标准集这些记录不等于压力内存验收。
+| 更新类别 | n / P50 / P95 / max（ms） |
+| --- | --- |
+| add | 10 / 335.51 / 600.55 / 600.55 |
+| change | 10 / 352.82 / 606.63 / 606.63 |
+| delete | 10 / 365.57 / 466.32 / 466.32 |
 
-索引体积仅统计自有 `unified-workspace/file-index` 中两份 SQLite 数据库及各自 WAL/SHM，不含语料和其他 profile 数据。各阶段均无统计错误：
+| 交互阶段 | 输入 n / P50 / P95 / max（ms） | 滚动 n / P50 / P95 / max（ms） |
+| --- | --- | --- |
+| 稳态 | 30 / 23.50 / 25.20 / 26.00 | 30 / 16.10 / 17.20 / 17.30 |
+| 首次索引进行中 | 30 / 20.50 / 29.80 / 31.70 | 30 / 16.30 / 16.60 / 17.70 |
 
-| 阶段 | 合计 bytes | 合计 MiB |
-| --- | ---: | ---: |
-| 首次索引 ready | 33,633,312 | 32.08 |
-| 首次正常关闭前 | 34,239,520 | 32.65 |
-| 首次退出后 / 归档内 | 24,870,912 / 24,870,912 | 23.72 / 23.72 |
-| 重启正常关闭前 | 29,130,640 | 27.78 |
-| 重启退出后 / 归档内 | 24,870,912 / 24,870,912 | 23.72 / 23.72 |
+初始交互 overlap=true；内容覆盖 639 → 2717 / 100000，两端均仍为 indexing/indexing。采样顺序时间（performance ms）：3629.26 ≤ 3630.17 < 7388.46 ≤ 7468.47；索引版本 15 → 57。
 
-归档内 `file-identities.sqlite` 为 14,016,512 bytes，`file-content-index.sqlite` 为 10,854,400 bytes，WAL/SHM 均已不存在。运行中大小是逐文件 stat 观测，文件可能在两次 stat 之间变化，不能把它当作原子磁盘快照。
+### CPU 与 RSS
 
-## 压力终验范围与尚待工作
+| launch | main RSS 基线 / 峰值 / 末样本（bytes） | tree RSS 基线 / 峰值 / 末样本（bytes） | main / tree 最大观测增量（bytes） |
+| --- | --- | --- | --- |
+| initial PID 10038 | 308051968 / 530841600 / 422330368 | 633995264 / 1045495808 / 971112448 | 222789632 / 411500544 |
+| restart PID 13029 | 340393984 / 423411712 / 423411712 | 660504576 / 780877824 / 780877824 | 83017728 / 120373248 |
 
-**frozen05 压力终验尚未运行，当前无可填入的压力最终成绩。** 后续必须使用同一 100,000 文件 / 5 GB 语料，记录首建、索引体积、CPU/RSS、冷热查询、更新、取消、重启和交互，并补首次索引实际进行中 30 次输入与 30 次滚动的重叠证据；当前标准结果不能替代。
+| launch | main / tree CPU 峰值（%） | main CPU时间 基线→末值（ms） | tree CPU时间 基线→末值（ms） | 样本/尝试 | 最大gap / collection（ms） | 漏拍 / 错误 |
+| --- | --- | --- | --- | --- | --- | --- |
+| initial | 118.10 / 132.50 | 940.00 → 192050.00 | 1620.00 → 288810.00 | 709/709 | 2369.61 / 1999.76 | 7 / 0 |
+| restart | 125.40 / 132.90 | 930.00 → 4280.00 | 1480.00 → 5210.00 | 7/7 | 543.83 / 43.48 | 0 / 0 |
 
-早期 [冻结服务层记录](/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/files/frozen-validation.json) 和 [门槛范围独立复核](/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/source/performance-gate-scope-review-04.md) 明确：压力首建 60 s、重启 5 s、首内容 2 s 不套标准门槛，但实际观测不可缺失；名称 P95 150 ms、正文/完整无命中 P95 500 ms、更新 P95 2 s、取消界面 100 ms / worker 2 s、输入与滚动 P95 50 ms 均保持，压力绑定 ≤ 1 s。服务层结果不作为当前 App 端到端成绩。
+initial 采样窗：After verified runtime/chat readiness through the final sample before normal close; startup before baseline and shutdown after final sample are excluded. 时长 357605.41 ms；[原始资源样本](/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/package/performance-stress-final-11-02/ui-process-samples-1-initial.jsonl)。
 
-压力资源限值保留 **536,870,912 bytes（512 MiB）**。worker 使用 main 内的 `worker_threads`；在同一次采样中，其驻留页集合不超过整个 main，因此“完整健康采样且 main 绝对采样峰值 ≤ 512 MiB”是保守的充分判据。它不是独立 worker 测量，也不保证未采到的瞬时峰值；main 超过限值只能说明该充分判据未满足，不能据此将超额归因于 worker。main 或全树的“峰值减基线”均不具备这个严格上界关系，旧 `UpperBound` 字段仅作为历史增量别名保留。
+restart 采样窗：After verified runtime/chat readiness through the final sample before normal close; startup before baseline and shutdown after final sample are excluded. 时长 3074.61 ms；[原始资源样本](/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/package/performance-stress-final-11-02/ui-process-samples-2-restart.jsonl)。
 
-资源证据需含两次运行的基线、最后采样、CPU 和完整索引大小记录；真实采样错误或缺失证据不能通过。4 s 的最大采集间隔是证据质量界限（3 s ps 超时加两个 500 ms 周期），普通调度漏拍本身不构成产品失败，也不是新增产品响应门槛。
+资源健康：true。采样名义间隔 500 ms，ps超时 3000 ms，最大采集gap质量界限 4000 ms。CPU为OS ps报告；tree CPU累计时间为存活进程快照和，退出子进程会消失。tree RSS可能重复计共享页；增量是观测值，不是worker绝对RSS或严格上界。
 
-## 保留的历史失败与修正边界
+### 七阶段索引体积
 
-- frozen03 标准集曾因根级单文件通知触发整树递归，新增/修改 P95 超过 2 s；frozen04 修正明确叶子通知后标准集通过，但其成绩不列入当前主表。
-- frozen04 压力名称冷/热 P95 为 207.1 / 224.3 ms，未达 150 ms，且旧同步 ps 出现 ETIMEDOUT，资源证据不完整。原 [压力失败报告](/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/performance/candidate-frozen04-stress-01/ui-performance.json) 保持。frozen05 仅优化名称索引投影；SQL 对照改善不等于尚未运行的压力 App 成绩。
-- 旧输入计时包含 driver 观察后的排帧延迟；60 次配对诊断后改为 renderer 内计时并保留 driver 数据，50 ms 门槛未变。诊断没有复现旧 72.8 ms，不宣称解释了该旧值的全部原因。第 182 次输入丢失原件保留；后续已完成查询中未复现，不据此删除早期失败。
+| launch / 阶段 | identity DB / WAL / SHM（bytes） | content DB / WAL / SHM（bytes） | 合计（bytes） |
+| --- | --- | --- | ---: |
+| initial / initial-index-ready | 129880064 / 4873992 / 32768 | 121671680 / 5768032 / 32768 | 262259304 |
+| initial / normal-shutdown-before-close | 130146304 / 4873992 / 32768 | 121671680 / 5768032 / 32768 | 262525544 |
+| initial / normal-shutdown-after-exit | 130162688 / 0 / 32768 | 121856000 / 0 / 32768 | 252084224 |
+| initial / archived-state | 130162688 / 0 / 0 | 121856000 / 0 / 0 | 252018688 |
+| restart / normal-shutdown-before-close | 130162688 / 4140632 / 32768 | 121856000 / 0 / 32768 | 256224856 |
+| restart / normal-shutdown-after-exit | 130162688 / 0 / 32768 | 121856000 / 0 / 32768 | 252084224 |
+| restart / archived-state | 130162688 / 0 / 0 | 121856000 / 0 / 0 | 252018688 |
 
-检索覆盖边界见 [文件合同](unified-file-contract.md)。无命中始终同时核查 complete 与 coverage，本机关键词检索不依赖模型网络。
+索引大小为逐文件stat，运行中可能变化；缺失sidecar按报告记0，不是原子磁盘快照。初始/重启两次正常退出和归档均以原报告逐PID回执为依据。
+
+## 判定与测量边界
+
+标准名称cold-distinct P95为87.90 ms，最大值为338.90 ms；P95通过不隐去这个尾部峰值，warm和其他类别max也逐项列出。
+
+标准首建≤60秒、重启≤5秒、首内容≤2秒；压力这三项按既定范围只记录实际值，不套标准限制。两类名称P95≤150ms，正文命中/完整无命中P95≤500ms，更新P95≤2秒、取消界面≤100ms/后台≤2秒、输入/滚动P95≤50ms保持；压力绑定≤1秒。
+
+512MiB（536870912 bytes）只用于压力：健康采样中main绝对采样峰值≤限值，为同进程worker_threads驻留页的保守充分观测证据。它不是main或tree减基线，不是隔离worker测量，也不保证未采样瞬时峰值；main超限不能将超额直接归因worker。标准集不套压力资源限。startup验证就绪前及最后采样后shutdown未覆盖，采样间瞬时峰值未测。
+
+## 历史失败及独立证据
+
+旧frozen03更新超过2秒、frozen04压力名称P95超150ms与旧同步ps超时，以及frozen05标准周期扫描判定修正，均留在历史提交 ca5e37a 的 docs/unified-workspace-performance.md（git show ca5e37a:docs/unified-workspace-performance.md）和[标准裁定05](/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/source/root-standard-adjudication-05.json)；这些历史成绩不混入本表。
+
+stress09首次目录展开15秒setup失败保留在[失败报告](/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/package/performance-stress-final-09/ui-performance.json)；其[正常退出证明](/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/package/performance-stress-final-09/quit-proof-88584.json)、[退出观察](/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/package/performance-stress-final-09/child-exit-88584.json)和[归档记录](/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/package/performance-stress-final-09/owned-profile.unified-recovery/shutdown-pending.json)独立保留。[test-only首次索引交互修正说明](/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/source/performance-tree-initial-index-09.md)与[失败归档索引诊断](/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/source/performance-stress-tree-diagnostic-09.json)不改变产品指纹或既有响应门槛；新成功报告不把旧失败改绿。
+
+候选09第二轮在无coverage进度风暴中搜索类型选择失败；保留失败报告 package/performance-stress-final-09-02/ui-performance.json 与 source/performance-select-detach-diagnostic-09.json。候选10修复只跳过不改变可见状态的progress重绘，并通过状态与真实DOM回归；候选10随后完整压力仍因名称P95和主RSS失败，原件保留；本表仅引用候选11实际完整压力成绩。
+
+候选10完整压力失败原件：package/performance-stress-final-10/ui-performance.json。后端修复后的 source-stress-repair-11 名称P95仍为152.5/151ms；32MiB缓存微测及 source-stress-cache-11 的源码压力通过是开发阶段证据，均不充当本表最终包成绩。历史source和App回执不改判。
+
+候选11压力首轮在第350条查询后写证据遇ENOSPC；数字driver回执也未能落盘，child/App实际退出码未知，未完成归档的原profile与失败日志保持。finally写失败可能遮蔽更早异常，不能从部分正确样本判通过。source/performance-stress-failure-11.json记录诊断；source/historical-installer-relocation-11.json记录仅自有旧安装包的逐字转存。最终采用fresh-02完整运行，旧失败不改判。

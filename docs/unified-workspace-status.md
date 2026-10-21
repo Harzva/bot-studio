@@ -1,10 +1,26 @@
 # 统一工作空间执行状态
 
-状态：M0–M7 实施与验收中，尚未交付；原41项及CH8、FC4、SV6共59项均须以最终包证据关闭。
+状态：M0–M7 完成，已验证的独立候选可交付；未正式安装。原41项及CH8、FC4、SV6共59项，以同目录机器回执和关闭校验器结果为准。
 
 权威方案：/Users/mac/WorkBuddy/2026-10-18-01-38-45/OPENBOT-UNIFIED-WORKSPACE-DELIVERY-PLAN.md
 
-## 最新进度（2026-10-22 02:50，尚未交付）
+## 最终候选11（2026-10-22）
+
+- 产品提交 `93f69989685d37563990f525ff863adbf884a43e`，冻结提交 `c75f8838864b63da789946fe9aeb219add5fb7a5`（后者仅对齐5个测试驱动的8处候选路径）。最终交付文档提交由Git HEAD确定，产品源码摘要保持。
+- source **b2600c36924e5efb1055c4f8bbfb26c54a6542af0902b0801b8c1749e8a462e2** /324文件；UI130文件/1inline，保护摘要 **f8c5fb48a14e57faebfc4047f6127bf091ea34f4f1b32db3c50718d1b82ab014**。
+- ASAR **1fe0bfb85049f3231c3dc8deccdfd90fba5d1fe7415ae9dfb29ec8cc2ac7a1f6**；DMG **09234da7cc3e1fb7058fce802ced8dc2efbce17b627de3cf16113a752eac31aa**。永久App位于 E/package/frozen11/output/OpenBot-darwin-arm64/OpenBot.app；安装包位于 E/delivery/candidate-b2600c3。Mac arm64，0.11.0，ad-hoc，未公证。
+- 冻结源码完整npm通过：核心986、19附加组1305通过/1既有browser跳过；实际Electron-as-Node227/227；补充源码服务/图标/UI基线89/89。各回执独立计数，不合并为互不重复总数。
+- 实际候选导航17、范围15、历史夹具13、文件协作6、真实本机历史8、迁移4、API17、团队16、创建9；侧栏设置/创建者25、交接动效28、正文交流13。成功实例均记录真实正常OS退出、已验证归档及对应自有profile清理。
+- 标准与压力各841/841查询正确。压力名称P95 109/108ms；绝对主RSS采样峰530841600B，512MiB上限仅余6029312B。单次查询仍有秒级尾延迟，详性能报告。首轮压力ENOSPC失败/未知退出及原profile保留，不因fresh-02通过而改写。
+- 同一候选真实Codex→Kimi→Codex恰好3次提交均done，独立文件校验成功、来源回传正确、正常退出并完成归档。真实模型未知；CLI原生resume不支持。
+- Luna独立复核38张代表图；无阻断遮挡，局部密度和撤权提示语言保留说明。动效有实际时序采样；审批/暂停未单独实测，未做VoiceOver会话。
+- 原始历史备份不变。迁移5份归档共270282961 bytes完整验证，3处自有演练profile清理；退出后8个自有候选LaunchServices注册精确注销，canonical注册保持1。失败资料和恢复归档保留。
+- 当前正式0.10.31/4f632817含后续飞书/监督者；此独立候选固定团队/API6bdf4f26，未合后续平行产品。未安装、未退出或改写canonical、未使用真实OpenBot home、未发布。预览须用独立OPENBOT_USERDATA，详使用说明。
+- 最终证据根E：`/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace`。21组审阅绑定在 `source/final11-reviewed-inputs.json`，59项最终逐行回执在本树 `docs/unified-workspace-verification.json`；关闭结果为 E/source/final59-verifier-11.json。
+
+下方均保留为历史过程，不作为候选11的新验收证明。
+
+## 历史进度（2026-10-22 02:50，已由候选11最终验收取代）
 
 - 上一轮完整源验证提交 `97c22dc53bf0325163869786ffb0fdff8029ab4f`，source `af64c2833bdc18b134f236eae20901acb28c9977e6692b4d220aafaaf3ade853`。只改文件检索 worker，UI130文件/1inline保持 `f8c5fb48…ab014`。最终包身份尚未重新冻结。
 - 候选10（source `a630565…3cff`、ASAR `b9d7349…ba05d`）的导航/范围/可选Codex历史/文件协作/侧栏偏好与头像、旧资料迁移、箭头替换、API/团队/创建和真实Codex→Kimi→Codex任务链均通过；标准性能通过。十万文件压力名称P95 258.7/208.7ms、主RSS639.3MiB未达标，因此该包不作为完整交付。
