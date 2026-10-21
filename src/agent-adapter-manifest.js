@@ -211,7 +211,9 @@ function createRegistry({ builtinSpecs = [], approvedExecutables = {} } = {}) {
         let fd;
         try {
           if (fs.lstatSync(filename).isSymbolicLink()) throw fail('INVALID_MANIFEST_FILE', 'Manifest symlinks are not allowed');
-          fd = fs.openSync(filename, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
+          const before = fs.lstatSync(filename);
+          if (!before.isFile() || before.isSymbolicLink()) throw fail('INVALID_MANIFEST_FILE', 'Manifest must be a regular local file');
+          fd = fs.openSync(filename, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0) | (fs.constants.O_NONBLOCK || 0));
           const file = fs.fstatSync(fd);
           if (!file.isFile()) throw fail('INVALID_MANIFEST_FILE', 'Manifest must be a regular local file');
           if (file.size > MAX_MANIFEST_BYTES) throw fail('MANIFEST_TOO_LARGE', 'Manifest exceeds the size limit');

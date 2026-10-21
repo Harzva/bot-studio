@@ -99,10 +99,10 @@ function protectWorkspaceBindings(incoming, current) {
 function assertWorkspaceDispatch(bot, request = {}) {
   if (bot?.agentWorkspaceNeedsSetup === true) throw fail('AGENT_WORKSPACE_REBIND_REQUIRED', '这个 Bot 来自配置迁移，请先在智能体工作空间重新检测并接入本机智能体');
   if (!hasWorkspaceBinding(bot)) return;
-  if (bot.executionLocation === 'node' || bot.toolsEnabled === true || !bot.agent?.id || bot.agent.transport !== 'cli') {
+  if (bot.executionLocation === 'node' || bot.toolsEnabled === true || !bot.agent?.id || !['cli', 'acp'].includes(bot.agent.transport)) {
     throw fail('AGENT_WORKSPACE_BINDING_CHANGED', '这个 Bot 的本机智能体绑定已变化，请在智能体工作空间核查');
   }
-  if ((request.agentId && request.agentId !== bot.agent.id) || (request.transport && request.transport !== 'cli') || (request.mode === 'browser' && !request.workspaceBrowserAuthority)) {
+  if ((request.agentId && request.agentId !== bot.agent.id) || (request.transport && request.transport !== bot.agent.transport) || (request.mode === 'browser' && !request.workspaceBrowserAuthority)) {
     throw fail('AGENT_WORKSPACE_EXECUTOR_MISMATCH', '这个 Bot 固定使用 ' + bot.agent.name + '，请在智能体工作空间选择对应 Bot');
   }
   if (request.workspaceBrowserAuthority !== undefined) assertWorkspaceBrowserAuthority(bot, request.workspaceBrowserAuthority, request);

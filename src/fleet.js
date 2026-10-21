@@ -70,7 +70,7 @@ function workspaceProfile(bot) {
   }
   const profile = validatePortableProfile(bot.agentWorkspaceProfile);
   if (!isObj(bot.agent) || !validId(bot.agent.id) || bot.agent.id !== profile.agentId ||
-      bot.agent.transport !== 'cli' || (bot.agent.model || null) !== profile.model || bot.toolsEnabled === true) {
+      bot.agent.transport !== (profile.transport || 'cli') || (bot.agent.model || null) !== profile.model || bot.toolsEnabled === true) {
     throw Object.assign(new Error('智能体工作空间期望配置与执行器不一致'), { code: 'INVALID_AGENT_WORKSPACE_PROFILE' });
   }
   return profile;

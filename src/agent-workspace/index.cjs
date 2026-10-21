@@ -61,7 +61,7 @@ class AgentWorkspace {
         if (!state.pools.some(p => p.scopeKey === scopeKey)) state.pools.push({ scopeKey, quota: unknownQuota('not-refreshed') });
         if (!state.bots.some(b => b.binding.agentInstanceId === id)) {
           state.bots.push({ id: 'bot_' + hash(state.id + '\0' + id), name: found.name + ' Bot',
-            workspaceId: state.id, binding: { agentInstanceId: id, agentId: found.id, executable, scopeKey, transport: 'cli' },
+            workspaceId: state.id, binding: { agentInstanceId: id, agentId: found.id, executable, scopeKey, transport: spec.defaultTransport || (spec.cli ? 'cli' : 'acp') },
             model: null, reasoningEffort: null, specialties: describe(spec).specialties,
             createdAt: stamp(), runs: { completed: 0, failed: 0 } });
         }
@@ -75,7 +75,8 @@ class AgentWorkspace {
       const agent = state.agents.find(a => a.id === bot.binding.agentInstanceId);
       const quota = state.pools.find(p => p.scopeKey === bot.binding.scopeKey)?.quota || unknownQuota();
       return { ...bot, installed: !!agent?.installed, models: agent?.models || [],
-        modelStatus: agent?.modelStatus || 'unavailable', features: agent?.features,
+        modelStatus: agent?.modelStatus || 'unavailable', features: { ...agent?.features,
+          session: bot.binding.transport === 'acp' && this.runtime.getSpec(bot.binding.agentId)?.adapter?.capabilities.sessions !== 'oneshot' ? 'acp-negotiated' : 'oneshot' },
         quota, quotaSummary: summarizeQuota(quota) };
     }) };
   }

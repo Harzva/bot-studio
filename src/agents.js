@@ -8,7 +8,7 @@
  *     走 JSON-RPC：initialize → session/new → session/prompt，收 session/update。
  *
  * 这里只做「怎么找到它、怎么跟它说话」，不碰 UI 与持久化。
- * 目录（CATALOG）是数据，不是逻辑：新增一个智能体只要加一条。
+ * 目录描述启动方式；声明、安装发现和协议协商分别留证。
  */
 'use strict';
 
@@ -56,7 +56,7 @@ const CATALOG = [
     site: 'https://github.com/google-gemini/gemini-cli',
     cli: { args: ['-p', '{prompt}', '--output-format', 'json'], stdin: false },
     acp: null,
-    acpNote: 'ACP 启动方式因版本而异；此预设未验证，需配置独立适配器。'
+    acpNote: '公开 ACP 入口 qwen --acp；实际能力以当前版本握手为准。'
   },
   {
     id: 'kimi',
@@ -74,11 +74,11 @@ const CATALOG = [
     name: 'Qwen Code',
     vendor: 'Alibaba',
     bin: 'qwen',
-    desc: '通义千问 CLI；此预设使用一次性命令行调用',
+    desc: '通义千问智能体；新绑定默认 ACP，兼容原 CLI 入口',
     site: 'https://github.com/QwenLM/qwen-code',
     cli: { args: ['-p', '{prompt}', '--output-format', 'stream-json'], stdin: false },
     acp: null,
-    acpNote: 'ACP 启动方式因版本而异；此预设未验证，需配置独立适配器。'
+    acpNote: '公开 ACP 入口 qwen --acp；实际能力以当前版本握手为准。'
   },
   {
     id: 'grok',
@@ -173,10 +173,33 @@ const CATALOG = [
   }
 ];
 
+// Public ACP entry points are provider-specific. CodeBuddy is not WorkBuddy.
+Object.assign(CATALOG.find(spec => spec.id === 'qwen'), { acp: { args: ['--acp'] }, defaultTransport: 'acp' });
+CATALOG.push({ id: 'codebuddy', name: 'CodeBuddy Code', vendor: 'Tencent', bin: 'codebuddy',
+  desc: '腾讯 CodeBuddy 命令行智能体，通过公开 ACP 协议接入；不是 WorkBuddy 桌面',
+  site: 'https://www.codebuddy.ai/docs/cli/acp', cli: null, acp: { args: ['--acp'] },
+  defaultTransport: 'acp' });
+
 // OpenBot is a protocol client, not a sandbox for arbitrary third-party CLIs.
 CATALOG.forEach((spec) => {
   if (spec.id !== 'codex') spec.desc += '；权限由该 CLI 自身配置管理';
 });
+
+const { createRegistry, projectCapabilities } = require('./agent-adapter-manifest');
+const adapterRegistry = createRegistry({ builtinSpecs: CATALOG });
+const { createAcpState } = require('./agent-acp-state');
+function registerAdapter(manifest) {
+  const accepted = adapterRegistry.register(manifest, { source: 'approved-local' });
+  const spec = adapterRegistry.toRuntimeSpec(accepted.id);
+  spec.defaultTransport = spec.cli ? 'cli' : 'acp';
+  CATALOG.push(spec);
+  return spec;
+}
+function adapterInventory() {
+  return adapterRegistry.list().map(manifest => ({ id: manifest.id, name: manifest.name,
+    sha256: adapterRegistry.digest(manifest.id), capabilities: projectCapabilities(manifest),
+    source: getSpec(manifest.id)?.adapter ? 'approved-local' : 'builtin' }));
+}
 
 /* ------------------------------ 探测 ------------------------------ */
 
@@ -262,6 +285,10 @@ async function detectAgents(opts) {
       path: found,
       installed: !!found,
       version,
+      adapter: adapterRegistry.get(spec.id) ? { sha256: adapterRegistry.digest(spec.id),
+        ...projectCapabilities(adapterRegistry.get(spec.id)) } : null,
+      authentication: 'unknown',
+      verification: { installation: found ? 'detected' : 'missing', protocol: 'unprobed', liveTask: 'unverified' },
       transports: {
         cli: !!spec.cli,
         acp: !!spec.acp
@@ -461,7 +488,7 @@ function normalizeMcpServers(value) {
 }
 
 function assertMcpSupport(spec, transport, servers) {
-  if (servers.length && (transport === 'acp' ? !spec.acp : !['codex', 'claude'].includes(spec.id))) {
+  if (servers.length && (transport === 'acp' ? !spec.acp || (spec.adapter && spec.adapter.capabilities.mcp !== 'acp') : !['codex', 'claude'].includes(spec.id))) {
     throw Object.assign(new Error('这个智能体执行方式尚未适配受控浏览器工具'), { code: 'AGENT_MCP_UNSUPPORTED' });
   }
 }
@@ -502,6 +529,7 @@ class AcpClient {
     this.cwd = path.resolve(o.cwd || process.cwd());
     this.env = o.env || process.env;
     this.mcpServers = normalizeMcpServers(o.mcpServers);
+    this.acpState = createAcpState();
     this.spawn = o.spawn || spawn;
     this.maxBufferBytes = o.maxBufferBytes || 1024 * 1024;
     this.maxFileBytes = o.maxFileBytes || 1024 * 1024;
@@ -669,6 +697,8 @@ class AcpClient {
   handleNotification(msg) {
     if (msg.method !== 'session/update') return;
     if (this.sessionId && (!msg.params || msg.params.sessionId !== this.sessionId)) return;
+    try { this.acpState.applySessionUpdate(msg.params); }
+    catch (error) { this.close(error).catch(() => {}); return; }
     const update = readAcpUpdate(msg.params);
     if (update.text || update.status) {
       try { this.onUpdate(update); } catch (e) { this.close(e).catch(() => {}); }
@@ -718,22 +748,28 @@ class AcpClient {
       clientCapabilities: { fs: { readTextFile: true, writeTextFile: false }, terminal: false }
     }, timeoutMs || 20000);
     if (!res || res.protocolVersion !== 1) throw new Error('ACP 协议版本不兼容');
+    this.acpState.applyInitialize(res);
     this.capabilities = res.agentCapabilities || {};
     return res;
   }
   async newSession(cwd, timeoutMs) {
     const res = await this.request('session/new', { cwd: cwd || this.cwd, mcpServers: this.mcpServers }, timeoutMs || 30000);
     if (!res || typeof res.sessionId !== 'string' || !res.sessionId) throw new Error('ACP 没有返回 sessionId');
+    this.acpState.applySession(res, { source: 'new' });
     this.sessionId = res.sessionId;
     return res.sessionId;
   }
   async loadSession(sessionId, cwd, timeoutMs) {
     if (!this.capabilities || this.capabilities.loadSession !== true) throw new Error('ACP 未声明 loadSession 支持');
     this.sessionId = sessionId;
-    try { await this.request('session/load', { sessionId, cwd: cwd || this.cwd, mcpServers: this.mcpServers }, timeoutMs || 30000); }
+    try {
+      const res = await this.request('session/load', { sessionId, cwd: cwd || this.cwd, mcpServers: this.mcpServers }, timeoutMs || 30000);
+      this.acpState.applySession(res, { source: 'load', sessionId });
+    }
     catch (e) { this.sessionId = null; throw e; }
     return sessionId;
   }
+  snapshot() { return this.acpState.snapshot(); }
   prompt(sessionId, text, timeoutMs) {
     this.sessionId = sessionId;
     return this.request('session/prompt', { sessionId, prompt: [{ type: 'text', text }] }, timeoutMs || 180000);
@@ -795,6 +831,7 @@ function checkBeforeExecute(opts) {
   if (opts.beforeExecute === undefined) return;
   if (typeof opts.beforeExecute !== 'function') throw Object.assign(new Error('执行前检查必须是同步函数'), { code: 'BAD_EXECUTION_GUARD' });
   const result = opts.beforeExecute();
+  if (result === false) throw Object.assign(new Error('宿主已拒绝本轮智能体执行'), { code: 'HOST_DENIED' });
   if (result && typeof result.then === 'function') {
     // Consume a rejected promise/thenable while refusing async authorization.
     Promise.resolve(result).catch(() => {});
@@ -815,7 +852,8 @@ async function runAgent(opts) {
   const prompt = typeof o.prompt === 'string' ? o.prompt : '';
   if (!prompt.trim()) throw new Error('提示词是空的');
   checkBeforeExecute(o);
-  const transport = o.transport === 'acp' ? 'acp' : 'cli';
+  if (o.transport != null && !['cli', 'acp'].includes(o.transport)) throw Object.assign(new Error('不支持的智能体协议'), { code: 'AGENT_TRANSPORT_UNSUPPORTED' });
+  const transport = o.transport === 'acp' ? 'acp' : o.transport === 'cli' ? 'cli' : (spec.defaultTransport || (spec.cli ? 'cli' : 'acp'));
   const mcpServers = normalizeMcpServers(o.mcpServers);
   assertMcpSupport(spec, transport, mcpServers);
   const cwd = o.cwd || process.cwd();
@@ -831,11 +869,18 @@ async function runAgent(opts) {
   const maxBufferBytes = o.maxBufferBytes || 1024 * 1024;
 
   if (transport === 'acp') {
+    if (o.model) throw Object.assign(new Error('ACP 模型选择尚未接入此任务入口，请使用智能体默认模型'), { code: 'ACP_MODEL_SELECTION_UNSUPPORTED' });
     if (!spec.acp) throw new Error(spec.name + ' 没有配置 ACP 方式');
     let text = '';
     let outputBytes = 0;
     const client = new AcpClient({
       ...o, bin, args: spec.acp.args || [], cwd, mcpServers,
+      onPermission: typeof o.onPermission === 'function' ? async params => {
+        checkBeforeExecute(o);
+        const choice = await o.onPermission(params);
+        checkBeforeExecute(o);
+        return choice;
+      } : undefined,
       onUpdate: (update) => {
         if (update.text) {
           outputBytes += Buffer.byteLength(update.text);
@@ -860,7 +905,7 @@ async function runAgent(opts) {
       if (signal && signal.aborted) throw new Error('已停止');
       if (result && result.stopReason === 'cancelled') throw new Error('已停止');
       if (!text.trim()) throw new Error('ACP 智能体没有返回文本');
-      return { text, model: spec.name + ' · ACP', transport, sessionId, resumed: false, sessionMode: 'oneshot' };
+      return { text, model: spec.name + ' · ACP', transport, sessionId, resumed: false, sessionMode: 'oneshot', adapterState: client.snapshot() };
     } finally {
       clearTimeout(timer);
       if (signal) signal.removeEventListener('abort', onAbort);
@@ -871,12 +916,14 @@ async function runAgent(opts) {
   if (!spec.cli) throw new Error(spec.name + ' 没有配置 CLI 方式');
   const args = buildCliArgs(spec, prompt);
   appendMcpArgs(args, spec, mcpServers);
-  if (spec.id === 'codex' && o.model !== undefined && o.model !== null) {
+  const modelFlag = spec.id === 'codex' ? '--model' : spec.adapter?.capabilities.models === 'cli-flag' ? spec.adapter.modelFlag : null;
+  if (spec.adapter && o.model && !modelFlag) throw Object.assign(new Error('这个适配器尚未声明模型切换方式'), { code: 'AGENT_MODEL_SELECTION_UNSUPPORTED' });
+  if (modelFlag && o.model !== undefined && o.model !== null) {
     if (typeof o.model !== 'string') throw new Error('Codex 模型名无效');
     const model = o.model.trim();
     if (model) {
       if (!/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}$/.test(model)) throw new Error('Codex 模型名无效');
-      args.push('--model', model);
+      args.push(modelFlag, model);
     }
   }
   const useStdin = !!spec.cli.stdin;
@@ -973,6 +1020,8 @@ async function runAgent(opts) {
 
 module.exports = {
   CATALOG,
+  registerAdapter,
+  adapterInventory,
   detectAgents,
   getSpec,
   findBin,

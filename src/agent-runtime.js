@@ -63,6 +63,7 @@ class AgentRuntime {
       provider: (state && state.provider) || (saved && saved.provider) || null,
       cwd: (state && state.cwd) || (saved && saved.cwd) || null,
       active: !!(state && !state.client.closed),
+      ...(typeof state?.client.snapshot === 'function' ? { adapterState: state.client.snapshot() } : {}),
       queued: [...this.operations].filter((op) => op.key === sessionKey).length };
   }
 
@@ -113,7 +114,8 @@ class AgentRuntime {
     const { sessionKey, spec, signal } = opts;
     if (!spec) throw new Error('没有指定智能体');
     if (typeof opts.prompt !== 'string' || !opts.prompt.trim()) throw new Error('提示词是空的');
-    const transport = opts.transport === 'acp' ? 'acp' : 'cli';
+    if (opts.transport != null && !['cli', 'acp'].includes(opts.transport)) throw Object.assign(new Error('不支持的智能体协议'), { code: 'AGENT_TRANSPORT_UNSUPPORTED' });
+    const transport = opts.transport === 'acp' ? 'acp' : opts.transport === 'cli' ? 'cli' : (spec.defaultTransport || (spec.cli ? 'cli' : 'acp'));
     const mcpServers = normalizeMcpServers(opts.mcpServers);
     assertMcpSupport(spec, transport, mcpServers);
     const cwd = fs.realpathSync(path.resolve(opts.cwd || process.cwd()));
@@ -124,7 +126,11 @@ class AgentRuntime {
     // Tool configuration changes create a fresh conversation. Only its digest
     // enters the session index; bridge tokens and server configuration stay in
     // memory. Keep the old digest for ordinary turns with no injected tools.
-    const provider = crypto.createHash('sha256').update(JSON.stringify(stable({ spec, bin, transport, cwd,
+    let executableIdentity = null;
+    try { const stat = fs.statSync(bin); executableIdentity = [fs.realpathSync(bin), stat.dev, stat.ino, stat.size, stat.mtimeMs]; } catch (_) {}
+    const runEnv = opts.env || process.env;
+    const credentialContext = Object.fromEntries(['HOME', 'USERPROFILE', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'QWEN_HOME', 'KIMI_HOME', 'CODEBUDDY_CONFIG_DIR'].filter(key => typeof runEnv[key] === 'string').map(key => [key, runEnv[key]]));
+    const provider = crypto.createHash('sha256').update(JSON.stringify(stable({ spec, bin, transport, cwd, executableIdentity, credentialContext,
       ...(mcpServers.length ? { mcpServers } : {}) }))).digest('hex');
     const status = (message) => { if (typeof opts.onStatus === 'function') opts.onStatus(message); };
     if (this.loadWarning) { status(this.loadWarning); this.loadWarning = ''; }
@@ -139,12 +145,14 @@ class AgentRuntime {
       status('智能体配置或工作目录已变更，创建独立会话');
     }
     if (signal.aborted) throw stopped();
-    if (transport === 'cli') {
+    if (transport === 'cli' || spec.adapter?.capabilities.sessions === 'oneshot') {
       if (state) { await state.client.close(); this.sessions.delete(sessionKey); }
+      if (this.saved[sessionKey]) { delete this.saved[sessionKey]; this.persist(); }
       beforeExecute(opts);
       return this.runAgent({ ...opts, cwd, bin });
     }
     if (!spec.acp) throw new Error(spec.name + ' 没有配置 ACP 方式');
+    if (opts.model) throw Object.assign(new Error('ACP 模型选择尚未接入此任务入口，请使用智能体默认模型'), { code: 'ACP_MODEL_SELECTION_UNSUPPORTED' });
     let sessionMode = 'new';
     let resumed = false;
     let text = '';
@@ -162,7 +170,12 @@ class AgentRuntime {
       if (update.status) status(update.status);
     };
     const onPermission = typeof opts.onPermission === 'function'
-      ? params => opts.onPermission(params, { signal }) : undefined;
+      ? async params => {
+        beforeExecute(opts);
+        const choice = await opts.onPermission(params, { signal });
+        beforeExecute(opts);
+        return choice;
+      } : undefined;
     if (state && state.client.closed) { await state.client.close(); this.sessions.delete(sessionKey); state = null; }
     if (!state) {
       const client = new this.Client({ ...this.clientOptions, ...opts, bin, cwd, args: spec.acp.args || [], onUpdate, onPermission, mcpServers });
@@ -221,7 +234,8 @@ class AgentRuntime {
       const result = await client.prompt(state.sessionId, opts.prompt, timeoutMs);
       if (signal.aborted || (result && result.stopReason === 'cancelled')) throw stopped();
       if (!text.trim()) throw new Error('ACP 智能体没有返回文本');
-      return { text, model: spec.name + ' · ACP', transport, sessionId: state.sessionId, resumed, sessionMode };
+      return { text, model: spec.name + ' · ACP', transport, sessionId: state.sessionId, resumed, sessionMode,
+        ...(typeof client.snapshot === 'function' ? { adapterState: client.snapshot() } : {}) };
     } catch (e) {
       await client.close(e);
       if (this.sessions.get(sessionKey) === state) this.sessions.delete(sessionKey);

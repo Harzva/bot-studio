@@ -107,7 +107,7 @@ function bot(value) {
   bool(value.toolsEnabled, '屏幕权限'); bool(value.containerEnabled, '容器权限');
   if (own(value, 'agentWorkspaceProfile')) {
     validatePortableProfile(value.agentWorkspaceProfile);
-    if (!value.agent || value.agent.id !== value.agentWorkspaceProfile.agentId || value.agent.transport !== 'cli' || value.toolsEnabled ||
+    if (!value.agent || value.agent.id !== value.agentWorkspaceProfile.agentId || value.agent.transport !== (value.agentWorkspaceProfile.transport || 'cli') || value.toolsEnabled ||
       (value.agent.model || null) !== value.agentWorkspaceProfile.model) {
       fail('智能体工作空间期望配置与执行器不一致');
     }
@@ -229,7 +229,7 @@ function exportProfile(state, configData, opts = {}) {
       harness: raw.harness || opts.defaultHarness || 'dsh', temperature: own(raw, 'temperature') ? raw.temperature : 0.7,
       skills: sourceSkills(raw.skills, MAX_SKILLS), agent: raw.agent == null ? null : {
         id: raw.agent.id, name: own(raw.agent, 'name') ? raw.agent.name : '', transport: raw.agent.transport,
-        ...(own(raw.agent, 'model') ? { model: raw.agent.model } : {}) },
+        ...(own(raw.agent, 'model') && raw.agent.model !== '' ? { model: raw.agent.model } : {}) },
       toolsEnabled: own(raw, 'toolsEnabled') ? raw.toolsEnabled : false,
       containerEnabled: own(raw, 'containerEnabled') ? raw.containerEnabled : false,
       channels: raw.channels === undefined ? [] : Object.keys(raw.channels) };

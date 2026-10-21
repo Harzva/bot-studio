@@ -11,7 +11,7 @@ const specialties = {
 function describe(spec) {
   return { id: spec.id, name: spec.name, vendor: spec.vendor, site: spec.site,
     specialties: specialties[spec.id] || ['自定义智能体任务'], specialtySource: 'curated:editable',
-    features: { cli: !!spec.cli, acp: !!spec.acp, session: 'oneshot',
+    features: { cli: !!spec.cli, acp: !!spec.acp, session: (spec.defaultTransport === 'acp' || !spec.cli) && spec.adapter?.capabilities.sessions !== 'oneshot' ? 'acp-negotiated' : 'oneshot',
       permissions: 'native-agent-policy', models: spec.id === 'codex' ? 'live-discovery' : 'native-default',
       reasoning: spec.id === 'codex' ? 'per-model-live-discovery' : 'unknown',
       quota: spec.id === 'codex' ? 'official-readonly' : 'unknown' } };

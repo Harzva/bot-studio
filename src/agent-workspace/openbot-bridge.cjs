@@ -59,6 +59,7 @@ function createOpenBotBridge({ dir, runtime, executeNative, assertAllowed, getHo
         if (result !== true) throw fail('HOST_DENIED', '宿主未允许本次智能体执行');
         if (options.beforeExecute) {
           const extra = options.beforeExecute();
+          if (extra === false) throw fail('HOST_DENIED', '宿主已拒绝本次智能体执行');
           if (extra && typeof extra.then === 'function') { Promise.resolve(extra).catch(() => {}); throw fail('ASYNC_EXECUTION_GUARD', '执行前检查必须同步完成'); }
         }
       } }));

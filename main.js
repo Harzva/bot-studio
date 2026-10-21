@@ -19,6 +19,8 @@ const { screenResourceOptions } = require('./src/screen-resource-config');
 const { BrowserScreenDriver } = require('./src/screen-driver');
 const { LocalExecutionHost } = require('./src/execution-hosts');
 const agents = require('./src/agents');
+const { AgentAdapterStore } = require('./src/agent-adapter-store');
+let agentAdapterStore;
 const { AgentWorkspaceService } = require('./src/agent-workspace-service');
 const { hasWorkspaceBinding, protectWorkspaceBindings, assertWorkspaceDispatch, sessionBotId,
   createWorkspaceBrowserAuthority, assertWorkspaceBrowserAuthority } = require('./src/agent-workspace-binding');
@@ -1309,7 +1311,8 @@ async function runAgentChat(event, streamId, r, turn) {
   const id = String(r.agent.id);
   const spec = agents.getSpec(id);
   if (!spec) throw new Error('未知的智能体：' + id);
-  const transport = r.agent.transport === 'acp' ? 'acp' : 'cli';
+  if (r.agent.transport != null && !['cli', 'acp'].includes(r.agent.transport)) throw Object.assign(new Error('不支持的智能体协议'), { code: 'AGENT_TRANSPORT_UNSUPPORTED' });
+  const transport = r.agent.transport || spec.defaultTransport || (spec.cli ? 'cli' : 'acp');
   const sender = event.sender;
   const controller = turn ? turn.controller : new AbortController();
   controller.isCurrent = turn?.isCurrent;
@@ -1382,7 +1385,7 @@ function nativeBrowserBridgeSupported(bot) {
   const spec = agents.getSpec(bot?.agent?.id);
   return !!(spec && bot.agentWorkspaceNeedsSetup !== true && bot.executionLocation !== 'node' &&
     (bot.workspaceBinding == null || hasWorkspaceBinding(bot) && bot.agent.transport === 'cli' && bot.toolsEnabled === false) &&
-    (bot.agent.transport === 'acp' ? spec.acp : ['codex', 'claude'].includes(spec.id)));
+    (bot.agent.transport === 'acp' ? spec.acp && (!spec.adapter || spec.adapter.capabilities.mcp === 'acp') : ['codex', 'claude'].includes(spec.id)));
 }
 
 function runNativeBrowserChat(event, streamId, req, bot, turn) {
@@ -2334,9 +2337,28 @@ function registerIpc() {
     }
   });
   const workspaceRequest = async action => {
-    try { assertExecutionOpen(); return await trackExecution(Promise.resolve().then(action)); }
+    try { assertExecutionOpen(); const result = await trackExecution(Promise.resolve().then(action));
+      return result?.agents ? { ...result, adapterWarning: agentAdapterStore?.warning || '' } : result; }
     catch (error) { return { ok: false, code: error.code || 'AGENT_WORKSPACE_ERROR', message: error.message || '智能体工作空间暂不可用，请重试' }; }
   };
+  handle('agents:adapter-import', () => workspaceRequest(async () => {
+    const picked = await dialog.showOpenDialog(win, { title: uiText('导入智能体适配器', 'Import agent adapter'),
+      properties: ['openFile'], filters: [{ name: 'OpenBot adapter JSON', extensions: ['json'] }] });
+    if (picked.canceled || picked.filePaths.length !== 1) return { ...await agentWorkspace.snapshot({ scan: false }), cancelled: true };
+    const result = await agentAdapterStore.importFile(picked.filePaths[0], async ({ manifest, sha256 }) => {
+      const detail = [manifest.description || '', 'ID: ' + manifest.id, 'Command: ' + manifest.command,
+        ...Object.entries(manifest.transports).map(([kind, value]) => kind.toUpperCase() + ': ' + JSON.stringify(value.args)),
+        'Declared capabilities: ' + JSON.stringify(manifest.capabilities),
+        'SHA-256: ' + sha256, uiText('仅注册本机已安装程序的启动方式。认证与权限由该智能体管理；不会安装程序或立即执行任务。',
+          'Registers a launcher for existing local software. The agent owns authentication and permissions. No software is installed and no task is started.')].filter(Boolean).join('\n');
+      const answer = await dialog.showMessageBox(win, { type: 'question', title: uiText('审核适配器', 'Review adapter'),
+        message: uiText('注册这个智能体适配器？', 'Register this agent adapter?'), detail,
+        buttons: [uiText('取消', 'Cancel'), uiText('注册', 'Register')], defaultId: 0, cancelId: 0, noLink: true });
+      assertExecutionOpen();
+      return answer.response === 1;
+    });
+    return { ...await agentWorkspace.snapshot(), adapterImport: result };
+  }));
   handle('agents:workspace-snapshot', () => workspaceRequest(() => agentWorkspace.snapshot()));
   handle('agents:workspace-onboard', (_event, request) => workspaceRequest(() => agentWorkspace.onboard(request || {})));
   handle('agents:workspace-refresh', (_event, request) => workspaceRequest(() => agentWorkspace.refresh(request || {})));
@@ -2390,7 +2412,10 @@ function registerIpc() {
     const spec = apiTarget ? null : agents.getSpec(agentId);
     if (!apiTarget && !spec) return { ok: false, message: '先选一个本机智能体（点侧栏「接入本机智能体」）' };
 
-    const transport = r.transport === 'acp' ? 'acp' : 'cli';
+    if (!apiTarget && r.transport != null && !['cli', 'acp'].includes(r.transport)) return { ok: false, code: 'AGENT_TRANSPORT_UNSUPPORTED', message: '不支持的智能体协议' };
+    const transport = r.transport === 'acp' ? 'acp' : r.transport === 'cli' ? 'cli' :
+      (hasWorkspaceBinding(bot) ? bot.agent.transport : spec?.defaultTransport || (spec?.cli ? 'cli' : 'acp'));
+    if (!apiTarget && transport === 'cli' && !spec.cli) return { ok: false, code: 'AGENT_TRANSPORT_UNSUPPORTED', message: spec.name + ' 仅支持 ACP 方式' };
     if (!apiTarget && transport === 'acp' && !spec.acp) {
       return { ok: false, message: spec.name + ' 没有 ACP 模式，改用 CLI 派单' };
     }
@@ -3499,6 +3524,7 @@ app.whenReady().then(async () => {
     sendWorkbench('appearance:changed', appearance.view());
   });
   secrets = settingsCommitContext.protect(new Secrets(app.getPath('userData')), ['set', 'remove']);
+  agentAdapterStore = new AgentAdapterStore({ dir: path.join(app.getPath('userData'), 'agent-adapters'), runtime: agents });
   agentRuntime = new AgentRuntime({ dir: app.getPath('userData') });
   botCallStats = new BotCallStats({ dir: app.getPath('userData') });
   toolHistory = new ToolHistory(app.getPath('userData'));

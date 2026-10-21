@@ -26,13 +26,13 @@ function configRevision(bot) {
 
 function profileMatches(host, bot) {
   const profile = host.agentWorkspaceProfile;
-  return host.agentWorkspaceNeedsSetup === false && profile?.schema === 1 &&
-    profile.agentId === bot.binding.agentId && profile.model === bot.model &&
+  return host.agentWorkspaceNeedsSetup === false && [1, 2].includes(profile?.schema) &&
+    profile.agentId === bot.binding.agentId && (profile.transport || 'cli') === (bot.binding.transport || 'cli') && profile.model === bot.model &&
     profile.reasoningEffort === bot.reasoningEffort && JSON.stringify(profile.specialties) === JSON.stringify(bot.specialties);
 }
 
 function portableRevision(profile) {
-  return digest(JSON.stringify([profile.agentId, profile.model, profile.reasoningEffort, profile.specialties]));
+  return digest(JSON.stringify([profile.agentId, profile.transport || 'cli', profile.model, profile.reasoningEffort, profile.specialties]));
 }
 
 /** The local host owns Bot identity and policy; the workspace owns native inventory. */
@@ -71,11 +71,11 @@ class AgentWorkspaceService {
           onPermission: original.onPermission,
           maxOutputBytes: original.maxOutputBytes,
           maxBufferBytes: original.maxBufferBytes,
-          ...(original.workspaceBrowserAuthority ? { mcpServers: agents.normalizeMcpServers(original.mcpServers),
-            beforeExecute: () => {
-              this.validateNative(link.hostBotId, original);
-              agents.checkBeforeExecute({ signal: original.signal, beforeExecute: options.beforeExecute });
-            } } : {}) }, link);
+          beforeExecute: () => {
+            this.validateNative(link.hostBotId, original);
+            agents.checkBeforeExecute({ signal: original.signal, beforeExecute: options.beforeExecute });
+          },
+          ...(original.workspaceBrowserAuthority ? { mcpServers: agents.normalizeMcpServers(original.mcpServers) } : {}) }, link);
       }
     });
     this.workspace = this.bridge.workspace;
@@ -119,7 +119,7 @@ class AgentWorkspaceService {
     if (host?.agentWorkspaceNeedsSetup === true) throw fail('AGENT_WORKSPACE_REBIND_REQUIRED', '这个 Bot 来自配置迁移，请先重新绑定本机智能体');
     if (!host || !hasWorkspaceBinding(host)) throw fail('BINDING_REQUIRED', '这个 Bot 尚未接入智能体工作空间');
     const bot = state.bots.find(item => sameBinding(host.workspaceBinding, state.id, item));
-    if (!bot || host.agent?.id !== bot.binding.agentId || host.agent.transport !== 'cli' ||
+    if (!bot || host.agent?.id !== bot.binding.agentId || (!['cli', 'acp'].includes(bot.binding.transport) || host.agent.transport !== bot.binding.transport) ||
       host.toolsEnabled !== false || host.executionLocation !== 'local') {
       throw fail('BINDING_MISMATCH', '这个 Bot 的本机智能体绑定已变化，请在智能体工作空间核查');
     }
@@ -139,7 +139,7 @@ class AgentWorkspaceService {
       if (servers.length && !authority) throw fail('WORKSPACE_BROWSER_AUTHORITY_REQUIRED', '智能体浏览器工具需要本轮宿主授权');
     }
     if ([request.spec?.id, request.agentId].some(id => id && id !== bot.binding.agentId) ||
-      (request.transport && request.transport !== 'cli') || (request.mode === 'browser' && !authority)) {
+      (request.transport && request.transport !== bot.binding.transport) || (request.mode === 'browser' && !authority)) {
       throw fail('AGENT_WORKSPACE_EXECUTOR_MISMATCH', '这个 Bot 固定使用已绑定的本地智能体，不能临时更换执行器');
     }
     if (request.model != null && modelValue(request.model) !== bot.model) {
@@ -155,6 +155,8 @@ class AgentWorkspaceService {
         item.scopeKey === this.workspace.contextKey(spec.id));
       return { ...describe(spec), id: spec.id, bin: spec.bin, desc: found?.desc || spec.desc || '',
         installed: found ? !!found.installed : !!known,
+        verification: found?.verification || { installation: known ? 'detected' : 'missing', protocol: 'unprobed', liveTask: 'unverified' },
+        adapter: found?.adapter || null, authentication: found?.authentication || 'unknown',
         version: found?.version || known?.version || '', path: found?.path || known?.executable || '',
         transports: found?.transports || { cli: !!spec.cli, acp: !!spec.acp } };
     });
@@ -214,7 +216,7 @@ class AgentWorkspaceService {
     const spec = this.runtime.getSpec(bot.binding.agentId);
     const binding = { workspaceId: state.id, botId: bot.id, agentInstanceId: bot.binding.agentInstanceId,
       configRevision: configRevision(bot) };
-    const agent = { id: bot.binding.agentId, name: spec.name, transport: 'cli', model: bot.model || '',
+    const agent = { id: bot.binding.agentId, name: spec.name, transport: bot.binding.transport || 'cli', model: bot.model || '',
       acpSupported: !!spec.acp };
     const portable = { agentWorkspaceProfile: portableProfile(bot), agentWorkspaceNeedsSetup: false };
     if (existing) return { ...existing, ...portable, workspaceBinding: binding, agent, toolsEnabled: false, executionLocation: 'local' };
@@ -278,7 +280,7 @@ class AgentWorkspaceService {
     const host = this._state().bots.find(bot => bot.id === hostBotId);
     if (!host || host.agentWorkspaceNeedsSetup !== true) throw fail('AGENT_WORKSPACE_REBIND_REQUIRED', '只有待配置迁移 Bot 可以明确重新绑定本机智能体');
     const desired = validatePortableProfile(host.agentWorkspaceProfile);
-    if (host.agent?.id !== desired.agentId || host.agent.transport !== 'cli' || host.toolsEnabled !== false ||
+    if (host.agent?.id !== desired.agentId || host.agent.transport !== (desired.transport || 'cli') || host.toolsEnabled !== false ||
       host.executionLocation !== 'local' || modelValue(host.agent.model) !== desired.model) {
       throw fail('BINDING_MISMATCH', '迁移 Bot 的智能体或执行模式与期望配置不一致，请重新导入配置');
     }
@@ -306,6 +308,7 @@ class AgentWorkspaceService {
       item.binding.scopeKey === this.workspace.contextKey(desired.agentId));
     if (!bot) throw fail('AGENT_UNAVAILABLE', '没有检测到期望的本机智能体，请安装后重新检测');
     this._assertUnused(state, bot, hostBotId);
+    if (bot.binding.transport !== (desired.transport || 'cli')) throw fail('AGENT_TRANSPORT_UNSUPPORTED', '本机默认入口与导入配置协议不同，请保留配置并核查适配器');
     if (desired.agentId === 'codex') await this.workspace.refresh(bot.id);
     else if (desired.model !== null || desired.reasoningEffort !== null) {
       throw fail('SETTINGS_UNSUPPORTED', '这个本机适配器尚未验证模型或思考强度切换，请核对迁移配置');
