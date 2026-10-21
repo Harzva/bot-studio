@@ -10,8 +10,8 @@ const SHA = /^[a-f0-9]{64}$/;
 const COMMIT = /^[a-f0-9]{40}$/;
 const LIMIT = 8 * 1024 * 1024;
 const APPROVED = Object.freeze({
-  "id": "openbot-native-ui-20261021-harness-adapters",
-  "uiSourceCommit": "4a4ff95853edb4310993ed27bd78443ed7c4b9bc",
+  "id": "openbot-native-ui-20261021-executor-logos",
+  "uiSourceCommit": "1e0324259c1027fe5f2289ba0bd3171b5004dc7e",
   "kernelSourceCommit": "4aca08af42442becc86c10e74e07680ca7d08ab9",
   "installedSourceSha256": "27af15aeba586f3b11a80fdf5c281c65ddf0bdb046ad35bf5c5e1dce067e15e4"
 });
@@ -70,7 +70,29 @@ const FILES = Object.freeze([
   'renderer/assets/app-logos/zoom.svg',
   'renderer/assets/app-logos/linear.svg',
   'renderer/assets/app-logos/jira.svg',
-  'renderer/assets/app-logos/figma.svg'
+  'renderer/assets/app-logos/figma.svg',
+  'renderer/assets/agent-logos/agy.svg',
+  'renderer/assets/agent-logos/aider.png',
+  'renderer/assets/agent-logos/amp.svg',
+  'renderer/assets/agent-logos/claude.svg',
+  'renderer/assets/agent-logos/cline.svg',
+  'renderer/assets/agent-logos/codebuddy.svg',
+  'renderer/assets/agent-logos/codex.svg',
+  'renderer/assets/agent-logos/copilot.svg',
+  'renderer/assets/agent-logos/cursor-agent.svg',
+  'renderer/assets/agent-logos/dsh.svg',
+  'renderer/assets/agent-logos/gemini.svg',
+  'renderer/assets/agent-logos/generic.svg',
+  'renderer/assets/agent-logos/goose.svg',
+  'renderer/assets/agent-logos/grok.svg',
+  'renderer/assets/agent-logos/kimi.svg',
+  'renderer/assets/agent-logos/legacy.svg',
+  'renderer/assets/agent-logos/manifest.json',
+  'renderer/assets/agent-logos/opencode.svg',
+  'renderer/assets/agent-logos/pi.svg',
+  'renderer/assets/agent-logos/qwen.svg',
+  'renderer/openbot-executor-picker.css',
+  'renderer/openbot-executor-picker.js'
 ]);
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const plain = value => value && typeof value === 'object' && !Array.isArray(value);
