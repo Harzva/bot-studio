@@ -1,14 +1,14 @@
 {
   "name": "openbot",
   "productName": "OpenBot",
-  "version": "0.10.17",
+  "version": "0.11.0",
   "description": "OpenBot - local AI bots, private workspaces and task execution",
   "main": "main.js",
   "license": "MIT",
   "private": true,
   "scripts": {
     "start": "electron .",
-    "test": "node test/run-tests.js && node --test test/bot-directory-context.test.js test/app-catalog.test.js test/chat-history-media.test.js test/bot-interactions.test.js test/agent-cli-text.test.js && npm run test:org-memory && npm run test:org-workspaces && npm run test:org-chart && npm run test:bot-scope && npm run test:bot-dashboards && npm run test:meetings && npm run test:meeting-schedules && npm run test:hidden-bots && npm run test:personal-runtime && npm run test:workspace-profiles && npm run test:agent-settings && npm run test:browser && npm run test:cloud-desktop && npm run test:app-authorizations",
+    "test": "node test/run-tests.js && node --test test/bot-directory-context.test.js test/app-catalog.test.js test/chat-history-media.test.js test/bot-interactions.test.js test/agent-cli-text.test.js && npm run test:org-memory && npm run test:org-workspaces && npm run test:org-chart && npm run test:bot-scope && npm run test:bot-dashboards && npm run test:meetings && npm run test:meeting-schedules && npm run test:hidden-bots && npm run test:personal-runtime && npm run test:workspace-profiles && npm run test:agent-settings && npm run test:bot-assets && npm run test:browser && npm run test:cloud-desktop && npm run test:app-authorizations && npm run test:team-mode && npm run test:unified-workspace && npm run test:bot-creation",
     "test:web": "node test/smoke-web.js",
     "test:computer-use": "node test/computer-use.e2e.js",
     "test:computer-bridge": "node --test test/agent-computer-tools.test.js test/computer-tool-bridge.test.js test/computer-capabilities.test.js test/native-browser-policy.test.js test/workspace-browser-bridge.test.js test/workspace-browser-policy.test.js test/main-computer-capabilities.test.js test/native-browser-reply.test.js test/workspace-binding-save.test.js test/browser-choice-state.test.js",
@@ -109,7 +109,15 @@
     "test:cloud-desktop-ui": "node test/cloud-desktop-ui.e2e.js",
     "test:native-delivery": "node test/native-delivery.e2e.js",
     "test:chat-history-keyboard": "node test/chat-history-keyboard.e2e.js",
-    "test:app-authorizations": "node --test test/app-authorization-store.test.js test/app-connection-github.test.js test/app-authorizations.test.js test/app-authorization-host.test.js test/app-authorizations-cli.test.js test/app-authorizations-feedback.test.js test/app-authorizations-e2e.test.js test/node-application-env.test.js"
+    "test:app-authorizations": "node --test test/app-authorization-store.test.js test/app-connection-github.test.js test/app-authorizations.test.js test/app-authorization-host.test.js test/app-authorizations-cli.test.js test/app-authorizations-feedback.test.js test/app-authorizations-e2e.test.js test/node-application-env.test.js",
+    "test:bot-assets": "node --test test/bot-class-assets.test.js test/instance-file-store.test.js test/shared-assets-integration.test.js test/shared-assets-runtime.test.js test/instance-assets-ui.test.js",
+    "test:agent-adapters": "node --test test/agent-adapter-manifest.test.js test/agent-acp-state.test.js test/agent-adapter-store.test.js test/agent-adapter-runtime.test.js test/agent-workspace-acp.test.js",
+    "test:agent-adapters-ui": "node test/agent-adapters.e2e.js",
+    "test:team-mode": "node --test test/team-mode-service.test.js test/main-team-mode.test.js",
+    "test:team-mode-ui": "node test/team-mode.e2e.js",
+    "test:unified-workspace": "node --test test/unified-*.test.js",
+    "test:bot-creation": "node --test test/bot-creation-service.test.js",
+    "verify:unified-delivery": "node scripts/verify-unified-workspace-delivery.js"
   },
   "devDependencies": {
     "@electron/packager": "^20.3.0",

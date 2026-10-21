@@ -10,8 +10,8 @@ const SHA = /^[a-f0-9]{64}$/;
 const COMMIT = /^[a-f0-9]{40}$/;
 const LIMIT = 8 * 1024 * 1024;
 const APPROVED = Object.freeze({
-  "id": "openbot-native-ui-20261021-harness-adapters",
-  "uiSourceCommit": "4a4ff95853edb4310993ed27bd78443ed7c4b9bc",
+  "id": "openbot-native-ui-20261021-unified-workspace",
+  "uiSourceCommit": "7a72604bce3cc274f8492b35458f3cbd4e504294",
   "kernelSourceCommit": "4aca08af42442becc86c10e74e07680ca7d08ab9",
   "installedSourceSha256": "27af15aeba586f3b11a80fdf5c281c65ddf0bdb046ad35bf5c5e1dce067e15e4"
 });
@@ -70,7 +70,34 @@ const FILES = Object.freeze([
   'renderer/assets/app-logos/zoom.svg',
   'renderer/assets/app-logos/linear.svg',
   'renderer/assets/app-logos/jira.svg',
-  'renderer/assets/app-logos/figma.svg'
+  'renderer/assets/app-logos/figma.svg',
+  'renderer/openbot-team-mode.js',
+  'renderer/openbot-team-mode.css',
+  'renderer/openbot-unified-workspace.js',
+  'renderer/openbot-unified-workspace.css',
+  'renderer/assets/agent-logos/AIDER-LICENSE.txt',
+  'renderer/assets/agent-logos/LOBE-ICONS-LICENSE.txt',
+  'renderer/assets/agent-logos/PI-LICENSE.txt',
+  'renderer/assets/agent-logos/agy.svg',
+  'renderer/assets/agent-logos/aider.png',
+  'renderer/assets/agent-logos/amp.svg',
+  'renderer/assets/agent-logos/claude.svg',
+  'renderer/assets/agent-logos/cline.svg',
+  'renderer/assets/agent-logos/codebuddy.svg',
+  'renderer/assets/agent-logos/codex.svg',
+  'renderer/assets/agent-logos/copilot.svg',
+  'renderer/assets/agent-logos/cursor-agent.svg',
+  'renderer/assets/agent-logos/dsh.svg',
+  'renderer/assets/agent-logos/gemini.svg',
+  'renderer/assets/agent-logos/generic.svg',
+  'renderer/assets/agent-logos/goose.svg',
+  'renderer/assets/agent-logos/grok.svg',
+  'renderer/assets/agent-logos/kimi.svg',
+  'renderer/assets/agent-logos/legacy.svg',
+  'renderer/assets/agent-logos/manifest.json',
+  'renderer/assets/agent-logos/opencode.svg',
+  'renderer/assets/agent-logos/pi.svg',
+  'renderer/assets/agent-logos/qwen.svg'
 ]);
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const plain = value => value && typeof value === 'object' && !Array.isArray(value);
