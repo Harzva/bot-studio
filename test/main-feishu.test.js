@@ -17,7 +17,8 @@ test('actual Feishu IPC uses owner-window guard, dispatches all operations and s
     calls.push({ operation, input }); return { ok: true, operation };
   }]));
   const sandbox = { win: { isDestroyed: () => false, webContents: sender },
-    OWNER_SETTING_CHANNELS: new Set(), ownerSettingHandlers: new Map(), profileWriteBlocked: false,
+    OWNER_SETTING_CHANNELS: new Set(), ownerSettingHandlers: new Map(), profileWriteBlocked: false, unifiedProfileShutdownFence: false,
+    executionClosing: false, inFlightWorkbenchIpc: new Set(),
     ipcMain: { handle: (name, handler) => handlers.set(name, handler) },
     assertExecutionOpen() { if (closed) throw Object.assign(new Error('closed'), { code: 'APP_CLOSING' }); },
     feishuConnections: () => service, botServices: () => ({}), uiText: (_zh, en) => en };
