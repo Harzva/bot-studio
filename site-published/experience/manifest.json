@@ -147,7 +147,7 @@
     "renderer/desktop-pet.js": "ef8a95c53c04b0072c8b4f0b1a5b663ea61a4e9c60c48dfd3b6febafba989e7d",
     "renderer/file-viewer.css": "8a7d09652c683fba4b4ea31284f513612987d4b7f8e8145381fb6a90e22df915",
     "renderer/file-viewer.js": "98c1e418026884f15a286cfd261baba7fcf41eec64961d00e274bdae3d201972",
-    "renderer/index.html": "71e0dfeeaa1a94320e75bf27284f84238ce6ccc2f109923297e37bd3959e9548",
+    "renderer/index.html": "835dab7eaffec3a0cf7f1111c61c9f44493ac4e61fd8277be87e63be018f2b0c",
     "renderer/openbot-agent-workspace.css": "a4595f4a44d7e8e1e458cf04af876aae3695ce71a3fc1a8cb6eb5412e4cb6dd9",
     "renderer/openbot-agent-workspace.js": "e6f229e796e00015a0b883c78f0fa74f9bc1c610a4a7516ba0628dd08be60dd4",
     "renderer/openbot-app-catalog.js": "9c677234ec021f611c510dc3bc3b3ffa236595d13dc1483b7db4cc85c2dfe6c2",
@@ -245,5 +245,5 @@
   "bridge": null,
   "persistentStorage": false,
   "sourceSha256": "6a68fc1f18bd8a4bc680ddc43dbe45b312d7e7c1cb8e88824d330e67dbb44f67",
-  "bytes": 1925482
+  "bytes": 1927772
 }

@@ -4,9 +4,13 @@ GitHub Pages publishes the frozen static files in `site-published/`. Its root
 `index.html` is served at the repository's `/openbot/` Pages base. The same files
 are mirrored at `https://wave.sh.cn/openbot/`.
 
-The current snapshot is website 0.1.11: 227 files, 4,959,371 bytes. Its product
-source provenance is `50ba5b8f54de0dcfd4e56f1abfc5f27a668d0e51`; its artifact map
-SHA-256 is `00ee829ed9ae9a8fb8c2611f6767ddf3c4fb9abe98e1dbf80f3fd82bc9f0a0a2`.
+The current snapshot is website 0.1.11: 227 files, 4,961,849 bytes. Its product
+source provenance is `6392f4d26b26a0c1523ce91c6a0557ff40d0c40a`; its artifact map
+SHA-256 is `f8402ef989c65ade8205e1b9b90895f4a681e44555e292c863e8cfe3723ed74a`.
+
+This startup revision adds preload hints to the embedded preview. Its script
+order and content security policy stay unchanged, along with the 101 App source
+files.
 
 This snapshot is a separately verified website release. It is not rebuilt from
 the older `website/` source in this public checkout, and it does not change the
