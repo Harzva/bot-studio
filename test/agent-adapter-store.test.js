@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { createRegistry, normalizeManifest } = require('../src/agent-adapter-manifest');
+const { createRegistry, normalizeManifest, MAX_MANIFEST_BYTES } = require('../src/agent-adapter-manifest');
 const { AgentAdapterStore, digest, SCHEMA } = require('../src/agent-adapter-store');
 
 const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; };
@@ -127,4 +127,37 @@ test('failed atomic replacement preserves the approved catalog and removes owned
   finally { fs.renameSync = rename; }
   assert.deepEqual(fs.readFileSync(f.store.file), before); assert.deepEqual(f.runtime.registered, ['owned-agent']);
   assert.deepEqual(fs.readdirSync(f.home), ['approved.json']);
+});
+
+test('total UTF-8 catalog budget refuses a valid reviewed manifest without breaking restart recovery', async t => {
+  const f = fixture(t), maximum = 1024 * 1024;
+  const large = id => ({ ...manifest(id), transports: { acp: {
+    args: Array.from({ length: 20 }, () => '界'.repeat(1000)), protocolVersion: 1
+  } } });
+  let reviews = 0;
+  const approve = () => { reviews++; return true; };
+  // Seventeen actual approvals fit the persisted catalog. Each source remains
+  // below its own 64 KiB limit; the aggregate limit is the boundary under test.
+  for (let index = 0; index < 17; index++) {
+    const value = large('owned-large-' + index);
+    assert(Buffer.byteLength(JSON.stringify(value)) < MAX_MANIFEST_BYTES);
+    f.write(value); assert.equal((await f.store.importFile(f.source, approve)).cancelled, false);
+  }
+  const before = fs.readFileSync(f.store.file), registered = [...f.runtime.registered];
+  assert(before.length < maximum); assert.equal(registered.length, 17);
+  const candidate = normalizeManifest(large('owned-large-rejected'));
+  const serialized = JSON.stringify({ schema: SCHEMA, records: [...f.store.records,
+    { manifest: candidate, sha256: digest(candidate) }] });
+  assert(Buffer.byteLength(JSON.stringify(candidate)) < MAX_MANIFEST_BYTES);
+  assert(Buffer.byteLength(serialized) > maximum);
+  assert(serialized.length < maximum, 'the catalog limit must count UTF-8 bytes, not JavaScript characters');
+  f.write(candidate);
+  await assert.rejects(f.store.importFile(f.source, approve), { code: 'ADAPTER_CATALOG_TOO_LARGE' });
+  assert.equal(reviews, 18); assert.equal(f.store.busy, false);
+  assert.deepEqual(fs.readFileSync(f.store.file), before); assert.deepEqual(f.runtime.registered, registered);
+  assert.equal(f.runtime.getSpec(candidate.id), null); assert.equal(f.store.records.length, 17);
+  assert.deepEqual(fs.readdirSync(f.home), ['approved.json']);
+  const recoveredRuntime = runtime(), recovered = new AgentAdapterStore({ dir: f.home, runtime: recoveredRuntime });
+  assert.equal(recovered.warning, ''); assert.deepEqual(recoveredRuntime.registered, registered);
+  assert.equal(recoveredRuntime.getSpec(candidate.id), null); assert.deepEqual(fs.readFileSync(recovered.file), before);
 });
