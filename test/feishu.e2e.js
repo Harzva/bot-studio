@@ -15,15 +15,19 @@ const combinedOutput = path.join(combinedRoot, 'feishu-packaged');
 const delegatedRoot = path.resolve(root, '..', 'native-mainline-evidence', '20261021-supervisor-longtask', 'delegated-supervisor');
 const delegatedCandidate = path.join(delegatedRoot, 'candidate', 'OpenBot.app');
 const delegatedOutput = path.join(delegatedRoot, 'feishu-packaged');
+const finalRoot = path.resolve(root, '..', 'native-mainline-evidence', '20261021-supervisor-longtask', 'delegated-supervisor-final');
+const finalCandidate = path.join(finalRoot, 'candidate', 'OpenBot.app');
+const finalOutput = path.join(finalRoot, 'feishu-packaged');
 const appPath = process.env.OPENBOT_E2E_APP && path.resolve(process.env.OPENBOT_E2E_APP);
-if (appPath && (![candidate, combinedCandidate, delegatedCandidate].includes(appPath) || fs.realpathSync(appPath) !== appPath || fs.lstatSync(appPath).isSymbolicLink())) {
+if (appPath && (![candidate, combinedCandidate, delegatedCandidate, finalCandidate].includes(appPath) || fs.realpathSync(appPath) !== appPath || fs.lstatSync(appPath).isSymbolicLink())) {
   throw new Error('Refusing unowned app: only source or the exact task evidence candidate may run. Canonical OpenBot.app is forbidden.');
 }
-const out = path.resolve(process.env.OPENBOT_E2E_OUT || (appPath === delegatedCandidate ? delegatedOutput : appPath === combinedCandidate ? combinedOutput : fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-feishu-ui-'))));
+const out = path.resolve(process.env.OPENBOT_E2E_OUT || (appPath === finalCandidate ? finalOutput : appPath === delegatedCandidate ? delegatedOutput : appPath === combinedCandidate ? combinedOutput : fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-feishu-ui-'))));
 const sourceSha256 = fingerprint().sourceSha256;
-if ([combinedCandidate,delegatedCandidate].includes(appPath)) {
-  const ownedRoot=appPath===delegatedCandidate?delegatedRoot:combinedRoot;
+if ([combinedCandidate,delegatedCandidate,finalCandidate].includes(appPath)) {
+  const ownedRoot=appPath===finalCandidate?finalRoot:appPath===delegatedCandidate?delegatedRoot:combinedRoot;
   if(appPath===delegatedCandidate&&out!==delegatedOutput)throw new Error('Delegated Feishu output must use its exact owned feishu-packaged directory');
+  if(appPath===finalCandidate&&out!==finalOutput)throw new Error('Final Feishu output must use its exact owned feishu-packaged directory');
   if (appPath===combinedCandidate&&out !== combinedOutput) throw new Error('Combined Feishu output must use its exact owned feishu-packaged directory');
   let cursor=ownedRoot;
   for(const component of ['',...path.relative(ownedRoot,out).split(path.sep)]) {
@@ -31,7 +35,7 @@ if ([combinedCandidate,delegatedCandidate].includes(appPath)) {
     if(fs.existsSync(cursor)&&(fs.lstatSync(cursor).isSymbolicLink()||!fs.lstatSync(cursor).isDirectory()||fs.realpathSync(cursor)!==cursor)) throw new Error('Combined Feishu output must not follow links');
   }
   const archive=path.join(appPath,'Contents','Resources','app.asar'), asar=require('@electron/asar');
-  if(appPath===delegatedCandidate){
+  if([delegatedCandidate,finalCandidate].includes(appPath)){
     const expected=process.env.OPENBOT_EXPECTED_ASAR_SHA256;
     if(!/^[a-f0-9]{64}$/.test(expected||''))throw new Error('Delegated Feishu acceptance requires the frozen expected ASAR SHA256');
     for(const file of [archive,path.join(appPath,'Contents','MacOS','OpenBot')])if(fs.realpathSync(file)!==file||fs.lstatSync(file).isSymbolicLink()||!fs.lstatSync(file).isFile())throw new Error('Delegated Feishu candidate files must not follow links');
@@ -40,6 +44,7 @@ if ([combinedCandidate,delegatedCandidate].includes(appPath)) {
   const build=JSON.parse(asar.extractFile(archive,'build-info.json').toString());
   const pkg=JSON.parse(asar.extractFile(archive,'package.json').toString());
   if(appPath===delegatedCandidate&&build.version!=='0.10.30')throw new Error('Delegated Feishu candidate must be version 0.10.30');
+  if(appPath===finalCandidate&&build.version!=='0.10.31')throw new Error('Final Feishu candidate must be version 0.10.31');
   if(build.sourceSha256!==sourceSha256||build.version!==require('../package.json').version||pkg.version!==build.version) throw new Error('Combined Feishu candidate must match the frozen source and version');
 }
 if(process.argv.includes('--validate-only')) {
@@ -121,10 +126,10 @@ async function launch() {
   assert.equal(identity.home, home); assert.equal(identity.packaged, Boolean(appPath));
   identity.runtime = (await page.evaluate(() => window.grokbot.info())).runtime;
   assert.equal(identity.runtime.build.sourceSha256, sourceSha256, 'runtime must match reviewed source fingerprint');
-  if(appPath===delegatedCandidate){
-    assert.equal(identity.path,path.join(delegatedCandidate,'Contents','Resources','app.asar'));
-    assert.equal(identity.executable,path.join(delegatedCandidate,'Contents','MacOS','OpenBot'));
-    assert.equal(identity.version,'0.10.30');assert.equal(identity.runtime.appVersion,identity.version);assert.equal(identity.runtime.build.status,'manifest-recorded');
+  if([delegatedCandidate,finalCandidate].includes(appPath)){
+    assert.equal(identity.path,path.join(appPath,'Contents','Resources','app.asar'));
+    assert.equal(identity.executable,path.join(appPath,'Contents','MacOS','OpenBot'));
+    assert.equal(identity.version,appPath===finalCandidate?'0.10.31':'0.10.30');assert.equal(identity.runtime.appVersion,identity.version);assert.equal(identity.runtime.build.status,'manifest-recorded');
   }
   evidence.identities.push(identity);
   await appAction(page, '#btn-settings'); await page.locator('#set-tab-apps').click();

@@ -143,7 +143,7 @@ class Supervisor {
     return m;
   }
   revokeOwner(owner) { let failure; for(const m of this.state.missions.filter(m=>m.supervisorBotId===owner&&m.status==='active'))try{this.stop(owner,m.id,'监督授权或权限已变化，需重新明确授权');}catch(e){failure=e;} if(failure)throw failure; }
-  syncAuthority() { for(const m of this.state.missions.filter(m=>m.status==='active'))try{if(JSON.stringify(this.authorize(m))!==JSON.stringify(m.authority))this.revokeOwner(m.supervisorBotId);}catch(_){this.revokeOwner(m.supervisorBotId);} }
+  syncAuthority() { if(this.closed)return; for(const m of this.state.missions.filter(m=>m.status==='active'))try{if(JSON.stringify(this.authorize(m))!==JSON.stringify(m.authority))this.revokeOwner(m.supervisorBotId);}catch(_){this.revokeOwner(m.supervisorBotId);} }
   prepare(m, kind, instruction) {
     this.update(m, { pending: { id: m.id + '_' + m.round + '_' + kind, kind, instruction, phase: 'prepared' } });
   }

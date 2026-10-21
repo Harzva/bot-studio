@@ -17,8 +17,8 @@ function fixture(t,options={}){
  const authority=createSupervisionAuthority({getState:()=>state,commitState:next=>{const saved=store.save(next);if(saved.ok)state=next;return saved;},onRevoke:id=>{host?.revokeOwner(id);controllers.forEach(c=>c.abort());}});
  const calls=[];const board=new TaskBoard({persist:list=>require('../src/persistence').writeJson(path.join(home,'tasks.json'),{tasks:list}),notify:(task,extra)=>{if(extra?.final)host?.notify(task);},runner:task=>{calls.push(task);return options.runner?options.runner(task):new Promise(()=>{});}});
  const desktop=new DesktopTools({prepareApiDispatch:b=>require('../src/delegation').planApiDispatch(b,{model:'m',baseUrl:'http://owned.invalid',apiKey:'fixture'},require('../src/agent-driver').describeAgentDriver('pi')),board,store,getState:()=>state,supervisionAuthority:authority,validateSupervisionDispatch:(...args)=>authority.consumeDispatch(...args)});
- host=createSupervisorHost({checksEngine:options.checksEngine,authority,home,board,store,getState:()=>state,assertOpen:()=>{},dispatch:(...args)=>desktop.dispatch(...args)});desktop.supervisor=host;
- return{home,store,board,desktop,host,authority,calls,controllers,get state(){return state;}};
+ host=createSupervisorHost({checksEngine:options.checksEngine,authority,home,board,store,getState:()=>state,assertOpen:options.assertOpen||(()=>{}),dispatch:(...args)=>desktop.dispatch(...args)});desktop.supervisor=host;
+ return{home,store,board,desktop,host,authority,calls,controllers,reload(){state=store.load();host.syncAuthority();},get state(){return state;}};
 }
 const req={workerBotId:'worker',objective:'bounded',criteria:['a'],instruction:'only this scope',checks:[{file:'a.txt',contains:'OK'}]};
 const grant={runId:'personal_run',approvalId:'owner_approval'};
@@ -101,4 +101,69 @@ test('worker listing eligibility and execution authority reject stored remote an
   assert.equal(f.authority.workers(f.authority.personalScope('supervisor'),'supervisor').find(b=>b.id==='worker').eligible,false);
   assert.throws(()=>f.host.start(req,'supervisor',grant),{code:'SUPERVISION_SCOPE_DENIED'});f.state.bots[2]=original;
  }
+});
+
+
+test('normal quit state reload preserves grant and fresh host recovers only interrupted readonly review',async t=>{
+ let closing=false,releaseReview;
+ const f=fixture(t,{assertOpen:()=>{if(closing)throw Object.assign(new Error('app closing'),{code:'APP_SHUTTING_DOWN'});},runner:task=>{
+  if(task.botId==='worker'){fs.writeFileSync(path.join(task.cwd,'a.txt'),'OK');return{text:'worker delivered'};}
+  return new Promise(resolve=>releaseReview=resolve);
+ }});
+ f.authority.set({botId:'supervisor',enabled:true,expectedRevision:0});
+ const originalScope=f.authority.personalScope('supervisor');
+ const m=f.desktop.depsFor('supervisor',new Map(),new Set(),{supervisionScope:originalScope}).supervisionStart(req,grant);
+ await until(()=>releaseReview&&f.host.get(m.id).pending?.phase==='submitted');
+ const expectedAuthority=f.host.get(m.id).authority,originalPermission=f.authority.get({botId:'supervisor'});
+ assert.equal(f.host.get(m.id).pending.kind,'review');assert.equal(f.host.get(m.id).verification.phase,'done');
+ const originalWorkerIds=f.board.list().filter(task=>task.botId==='worker').map(task=>task.id);
+ // Match before-quit: executionClosing -> supervisor.close -> board.close.
+ // A renderer state:load/save may still synchronize authority before exit.
+ closing=true;f.host.close();f.board.close();
+ assert(f.store.save(f.store.load()).ok);f.reload();
+ releaseReview({text:'late response discarded on quit'});await until(()=>!f.board.live.size);await f.host.flush();
+ const storedMission=JSON.parse(fs.readFileSync(f.host.file)).missions.find(v=>v.id===m.id);
+ assert.equal(storedMission.status,'active','Shutdown is interruption, never a persisted permission revocation');
+ const store=new Store(f.home);let restoredState=store.load(),restoredHost;
+ const authority=createSupervisionAuthority({getState:()=>restoredState,commitState:next=>{const result=store.save(next);if(result.ok)restoredState=next;return result;},onRevoke:id=>restoredHost?.revokeOwner(id)});
+ assert.notEqual(authority,f.authority);assert.throws(()=>authority.assertScope(originalScope,'supervisor'));
+ assert.deepEqual(authority.get({botId:'supervisor'}),originalPermission);
+ const calls=[],writeJson=require('../src/persistence').writeJson;
+ const board=new TaskBoard({persist:tasks=>writeJson(path.join(f.home,'tasks.json'),{tasks}),notify:(task,extra)=>{if(extra?.final)restoredHost?.notify(task);},runner:task=>{
+  calls.push(task);assert.equal(task.botId,'supervisor','A completed worker cannot be replayed after review interruption');
+  return{text:JSON.stringify({action:'complete',reason:'persisted worker proof confirmed'})};
+ }});
+ board.load(JSON.parse(fs.readFileSync(path.join(f.home,'tasks.json'))).tasks);
+ assert.equal(board.get(m.id+'_1_review').status,'interrupted');
+ const desktop=new DesktopTools({board,store,getState:()=>restoredState,supervisionAuthority:authority,validateSupervisionDispatch:(...args)=>authority.consumeDispatch(...args),prepareApiDispatch:b=>require('../src/delegation').planApiDispatch(b,{model:'m',baseUrl:'http://owned.invalid',apiKey:'fixture'},require('../src/agent-driver').describeAgentDriver('pi'))});
+ restoredHost=createSupervisorHost({authority,home:f.home,board,store,getState:()=>restoredState,assertOpen:()=>{},dispatch:(...args)=>desktop.dispatch(...args)});
+ assert.equal(restoredHost.get(m.id).authority,expectedAuthority);restoredHost.syncAuthority();restoredHost.recover();
+ await until(()=>restoredHost.get(m.id).status==='complete');await restoredHost.flush();
+ const complete=restoredHost.get(m.id);assert.equal(complete.round,1);assert.equal(complete.reviewAttempts.length,1);
+ assert.equal(calls.length,1);assert.equal(calls[0].id,m.id+'_1_review_retry_1');
+ assert.deepEqual(board.list().filter(task=>task.botId==='worker').map(task=>task.id),originalWorkerIds);
+ assert.equal(restoredState.primaryBotId,'brain');assert.equal(effectiveBotPermissions(restoredState,'supervisor').manageBots,false);
+ restoredHost.close();board.close();
+});
+
+
+test('live permission/binding changes still pause, and close cannot undo a real persisted revoke',async t=>{
+ for(const change of [owner=>owner.permissionRevision++,owner=>owner.toolsEnabled=false]){
+  const f=fixture(t);f.authority.set({botId:'supervisor',enabled:true,expectedRevision:0});const m=f.host.start(req,'supervisor',grant);await f.host.flush();
+  change(f.state.bots.find(b=>b.id==='supervisor'));assert(f.store.save(f.state).ok);f.host.syncAuthority();
+  assert.equal(f.host.get(m.id).status,'paused');assert.equal(f.board.get(m.id+'_1_worker').status,'canceled');
+  f.host.close();f.host.syncAuthority();assert.equal(JSON.parse(fs.readFileSync(f.host.file)).missions[0].status,'paused');
+ }
+ const f=fixture(t);f.authority.set({botId:'supervisor',enabled:true,expectedRevision:0});const m=f.host.start(req,'supervisor',grant);await f.host.flush();
+ f.authority.set({botId:'supervisor',enabled:false,expectedRevision:1});f.host.close();f.host.syncAuthority();
+ assert.equal(new Store(f.home).load().bots.find(b=>b.id==='supervisor').supervisionEnabled,false);
+ assert.equal(JSON.parse(fs.readFileSync(f.host.file)).missions.find(v=>v.id===m.id).status,'paused');
+});
+test('failed durable stop remains closed and late authority synchronization cannot rewrite uncertain disk state',async t=>{
+ const f=fixture(t);f.authority.set({botId:'supervisor',enabled:true,expectedRevision:0});const m=f.host.start(req,'supervisor',grant);await f.host.flush();
+ const original=fs.readFileSync(f.host.file);let saves=0;
+ f.host.save=()=>{saves++;throw new Error('owned stop write failed');};
+ assert.throws(()=>f.host.stop('supervisor',m.id),/owned stop write failed/);assert.equal(f.host.closed,true);
+ f.host.syncAuthority();assert.equal(saves,1);assert.deepEqual(fs.readFileSync(f.host.file),original);
+ assert.equal(f.host.get(m.id).status,'paused');assert.equal(f.board.get(m.id+'_1_worker').status,'canceled');
 });

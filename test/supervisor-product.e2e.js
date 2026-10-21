@@ -15,7 +15,7 @@ if (!phase || process.argv.includes('--help')) {
   process.exit(0);
 }
 assert(['setup','complete','review-recovery','stop','revoke','verify','all'].includes(phase), 'Unknown phase');
-const OUT = path.resolve(process.env.OPENBOT_PRODUCT_OUT || path.join(root, '..', 'native-mainline-evidence', '20261021-supervisor-longtask', 'delegated-supervisor', 'product'));
+const OUT = path.resolve(process.env.OPENBOT_PRODUCT_OUT || path.join(root, '..', 'native-mainline-evidence', '20261021-supervisor-longtask', 'delegated-supervisor-final', 'product'));
 fs.mkdirSync(OUT, { recursive: true, mode: 0o700 }); fs.chmodSync(OUT, 0o700);
 assert.equal(fs.realpathSync(OUT), OUT, 'Evidence directory must not contain symlinks');
 const stateFile = path.join(OUT, 'run-state.json');

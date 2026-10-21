@@ -19,9 +19,12 @@ const combinedOutput = path.join(combinedRoot,'team-packaged');
 const delegatedRoot = path.resolve(root,'..','native-mainline-evidence','20261021-supervisor-longtask','delegated-supervisor');
 const delegatedCandidate = path.join(delegatedRoot,'candidate','OpenBot.app');
 const delegatedOutput = path.join(delegatedRoot,'team-packaged');
+const finalRoot = path.resolve(root,'..','native-mainline-evidence','20261021-supervisor-longtask','delegated-supervisor-final');
+const finalCandidate = path.join(finalRoot,'candidate','OpenBot.app');
+const finalOutput = path.join(finalRoot,'team-packaged');
 const installedSourceSha256 = 'cd2203f01f03dd7416408bc7e7b1367a8ca494c652c3c05100804d075bddb734';
 const installedAsarSha256 = '245b8f54df0b71550d814a283d3a1ba99ececd244b0d6f89095fd60fbfc48543';
-const output = path.resolve(process.env.OPENBOT_E2E_OUT || (selectedApp===delegatedCandidate?delegatedOutput:selectedApp===combinedCandidate?combinedOutput:selectedApp===canonicalApp?path.join(installationRoot,'installed-final'):path.join(evidenceRoot,selectedApp?'packaged':'source')));
+const output = path.resolve(process.env.OPENBOT_E2E_OUT || (selectedApp===finalCandidate?finalOutput:selectedApp===delegatedCandidate?delegatedOutput:selectedApp===combinedCandidate?combinedOutput:selectedApp===canonicalApp?path.join(installationRoot,'installed-final'):path.join(evidenceRoot,selectedApp?'packaged':'source')));
 function validateInstalledAuthorization() {
  const expectedMarker=path.join(installationRoot,'authorization.json');
  const marker=process.env.OPENBOT_E2E_INSTALLED_APPROVAL;
@@ -59,13 +62,14 @@ function validateIntegrationCandidate() {
  const supervisorRoot = path.resolve(root, '..', 'native-mainline-evidence', '20261021-supervisor-longtask');
  const allowedRoot = selectedApp === integrationCandidate ? integrationRoot :
    selectedApp === path.join(supervisorRoot, 'candidate', 'OpenBot.app') ? supervisorRoot :
-   selectedApp === combinedCandidate ? combinedRoot : selectedApp === delegatedCandidate ? delegatedRoot : null;
+   selectedApp === combinedCandidate ? combinedRoot : selectedApp === delegatedCandidate ? delegatedRoot : selectedApp === finalCandidate ? finalRoot : null;
  if (!allowedRoot) return false;
  if (fs.realpathSync(selectedApp) !== selectedApp || fs.lstatSync(selectedApp).isSymbolicLink()) throw new Error('Integration candidate must be the exact owned non-symlink directory');
  if (selectedApp === delegatedCandidate && output !== delegatedOutput) throw new Error('Delegated Team output must use its exact owned team-packaged directory');
+ if (selectedApp === finalCandidate && output !== finalOutput) throw new Error('Final Team output must use its exact owned team-packaged directory');
  if (selectedApp === combinedCandidate && output !== combinedOutput) throw new Error('Combined Team output must use its exact owned team-packaged directory');
  if (output !== allowedRoot && !output.startsWith(allowedRoot + path.sep)) throw new Error('Integration output must stay under its owned evidence directory');
- if ([combinedCandidate,delegatedCandidate].includes(selectedApp)) {
+ if ([combinedCandidate,delegatedCandidate,finalCandidate].includes(selectedApp)) {
   let cursor=allowedRoot;
   for(const component of ['',...path.relative(allowedRoot,output).split(path.sep)]) {
    if(component) cursor=path.join(cursor,component);
@@ -73,7 +77,7 @@ function validateIntegrationCandidate() {
   }
  }
  const archive = path.join(selectedApp, 'Contents', 'Resources', 'app.asar');
- if(selectedApp===delegatedCandidate){
+ if([delegatedCandidate,finalCandidate].includes(selectedApp)){
   const expected=process.env.OPENBOT_EXPECTED_ASAR_SHA256;
   if(!/^[a-f0-9]{64}$/.test(expected||''))throw new Error('Delegated Team acceptance requires the frozen expected ASAR SHA256');
   for(const file of [archive,path.join(selectedApp,'Contents','MacOS','OpenBot')])if(fs.realpathSync(file)!==file||fs.lstatSync(file).isSymbolicLink()||!fs.lstatSync(file).isFile())throw new Error('Delegated Team candidate files must not follow links');
@@ -83,6 +87,7 @@ function validateIntegrationCandidate() {
  const build = JSON.parse(asar.extractFile(archive, 'build-info.json').toString());
  const pkg = JSON.parse(asar.extractFile(archive, 'package.json').toString());
  if(selectedApp===delegatedCandidate&&build.version!=='0.10.30')throw new Error('Delegated Team candidate must be version 0.10.30');
+ if(selectedApp===finalCandidate&&build.version!=='0.10.31')throw new Error('Final Team candidate must be version 0.10.31');
  if (build.sourceSha256 !== fingerprint(root).sourceSha256 || build.version !== require('../package.json').version || pkg.version !== build.version) throw new Error('Integration candidate must match this exact frozen source and version');
  return true;
 }
