@@ -12,8 +12,8 @@ const LIMIT = 8 * 1024 * 1024;
 // Registered after combined source interaction and independent visual acceptance.
 // Evidence: research/full-integration-20261023/ui-baseline-registration.json in the workspace root.
 const APPROVED = Object.freeze({
-  "id": "openbot-native-ui-20261023-full-integration-reviewed",
-  "uiSourceCommit": "4f0090c9d9e9fc04fc77788a78dc6c328acd9400",
+  "id": "openbot-native-ui-20261023-full-integration-form-visibility",
+  "uiSourceCommit": "a22c9e9a0799c840874905694fc77f3a89381fa5",
   "kernelSourceCommit": "ee80c1b61476ea7571cdc30bd9696fa9d81a9b98",
   "installedSourceSha256": "6c7b61d7d3fab05eb226c7354fa72776bd3a33e04d9c45c474f1f707a49d0f7d"
 });
