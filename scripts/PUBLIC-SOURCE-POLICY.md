@@ -11,6 +11,7 @@ The explicit file and directory allowlists in the script define the snapshot:
 - The developer website and its Pages workflow.
 - Only the root product guides directly needed by the project entry points, including browser tools, cloud desktop, chat navigation, language and drafts. The desktop sidecar protocol is explicitly included; private verification JSON remains excluded.
 - The 19 explicitly listed integration files: MCP/client/channel adapters, their dependency lock and notices, and the frozen experimental Android shell and web assets. Independent Hub worktrees, integration builds and credentials are not imported.
+- The credential-free supervisor role template required by the supervisor acceptance tests.
 - The existing build icons. New promotional screenshots need explicit review and a named allowlist entry.
 
 Internal worklogs, operational handoffs, verification/deployment receipts, archives, build outputs, private environment/key files and personal acceptance material are not selected. `.env.example` templates remain eligible. The exporter reads only names from `git ls-files --stage` and their selected regular files. It does not enumerate or copy untracked files, dependency folders or private configuration directories. A selected symlink, hardlink, nonregular file, merge-conflicted index, uncommitted tracked change or changing source aborts the export.

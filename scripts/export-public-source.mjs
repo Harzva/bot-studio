@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process';
 
 const ROOT_FILES = new Set(['.gitattributes', '.gitignore', 'main.js', 'preload.js', 'package.json', 'package-lock.json',
   'LICENSE', 'THIRD_PARTY_LICENSES.txt', 'README.md', 'README.zh-CN.md', 'CONTRIBUTING.md', 'SECURITY.md', 'CHANGELOG.md',
-  'desktop-runtime/PROTOCOL.md', 'build/icon.icns', 'build/icon.png', '.github/workflows/pages.yml', 'docs/app-logo-sources.md']);
+  'desktop-runtime/PROTOCOL.md', 'build/icon.icns', 'build/icon.png', 'roles/supervisor.fleet.json', '.github/workflows/pages.yml', 'docs/app-logo-sources.md']);
 const PREFIXES = ['src/', 'node/', 'desktop-runtime/', 'renderer/', 'vendor/', 'cloud-resources/', 'deploy/', 'test/', 'scripts/', 'website/'];
 // Keep the optional client/channel adapters and the frozen mobile shell together
 // with their server contracts. Never select builds or private integration state.
