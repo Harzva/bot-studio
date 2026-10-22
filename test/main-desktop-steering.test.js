@@ -414,6 +414,24 @@ test('actual task notification reads the post-delivery record so a result-write 
   assert.equal(notices.length, 2); assert.equal(notices[1][0], 'blocked');
 });
 
+for (const toolsEnabled of [false, true]) test('completed reply preserves the accepted request ID across storage and delivery: tools=' + toolsEnabled, async t => {
+  const f = await fixture(t, { bot: { toolsEnabled } });
+  const streamId = toolsEnabled ? 'copy-tool-stream' : 'copy-api-stream';
+  const requestId = toolsEnabled ? 'copy-tool-request' : 'copy-api-request';
+  const receipt = await f.chat(f.request(streamId, { requestId }));
+  assert.equal(receipt.requestId, requestId);
+  assert.equal((await f.terminal(streamId)).status, 'succeeded');
+  await Promise.allSettled([...f.sandbox.executionSet]);
+  const saved = JSON.parse(fs.readFileSync(f.store.file)).bots[0].messages.filter(message => message.role === 'bot');
+  assert.equal(saved.length, 1, 'adding a request ID must not duplicate an already saved tool reply');
+  assert.equal(saved[0].runId, streamId);
+  assert.equal(saved[0].requestId, requestId, 'copy identifies the accepted request, even when its ID differs from the execution stream');
+  assert.equal(saved[0].text, 'new response');
+  const delivered = f.outputs.find(output => output.channel === 'llm:done' && output.streamId === streamId);
+  assert.equal(delivered.message.requestId, requestId);
+  assert.equal(delivered.message.id, saved[0].id);
+});
+
 test('abort before dispatch returns the explicit stream-not-found code for the pending UI snapshot', async t => {
   const f = await fixture(t);
   const result = await f.ipc.get('llm:abort')(f.event, 'not-dispatched');

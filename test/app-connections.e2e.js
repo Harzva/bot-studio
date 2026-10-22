@@ -6,10 +6,16 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { execFileSync } = require('node:child_process');
 const { _electron } = require('playwright-core');
 const { Store } = require('../src/store');
 const { appAction, more, revealInspector } = require('./ui-helpers');
 
+const { gracefulClose } = require('./org-chart-fixtures');
+const { waitForProfileArchive, MARKER, PENDING } = require('../src/unified-workspace-profile');
+const { verifyArchive } = require('../src/unified-workspace-recovery');
+const { validateConsolidatedCandidate } = require('./consolidation-candidate-helper');
+const { fingerprint } = require('../src/build-fingerprint');
 const repo = path.resolve(__dirname, '..');
 const appPath = process.argv[2] && path.resolve(process.argv[2]);
 const out = process.env.OPENBOT_APPS_EVIDENCE || fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-apps-evidence-'));
@@ -18,8 +24,18 @@ const primaryId = 'apps_primary', workerId = 'apps_worker';
 const primaryName = '主脑<b>& "plain"';
 const checks = [], errors = [], requests = [], screenshots = [], identities = [], sensitiveCalls = [];
 let emptyProfile;
-let app, page, failure, draftProfile;
-fs.mkdirSync(out, { recursive: true });
+let app, page, failure, draftProfile, activeProfile;
+let activeEmptyFixtureProof;
+if (process.env.OPENBOT_APPS_EVIDENCE) { assert(path.isAbsolute(out)); fs.mkdirSync(out, { recursive: false, mode: 0o700 }); }
+const sourceStart = fingerprint(repo);
+const candidateIdentity = appPath ? validateConsolidatedCandidate(appPath, out, repo) : null;
+if (appPath) { assert(process.env.OPENBOT_APPS_EVIDENCE, 'Packaged run requires a fresh explicit evidence directory'); assert(candidateIdentity, 'Package must pass exact candidate verification'); }
+const teardown = [], profileArchives = [];
+const sourceSealed = () => assert.deepEqual(fingerprint(repo), sourceStart, 'Product source changed during acceptance');
+const candidateSealed = () => { sourceSealed(); if (appPath) assert.deepEqual(validateConsolidatedCandidate(appPath, out, repo), candidateIdentity); };
+const isolatedRoot = fs.mkdtempSync('/private/tmp/ob-apps-env-');
+const isolated = Object.fromEntries(Object.entries({ HOME: 'home', CODEX_HOME: 'codex', XDG_CONFIG_HOME: 'config', XDG_DATA_HOME: 'share', XDG_CACHE_HOME: 'cache', XDG_STATE_HOME: 'state', CLAUDE_CONFIG_DIR: 'claude', KIMI_HOME: 'kimi', TMPDIR: 'tmp' }).map(([key, dir]) => [key, path.join(isolatedRoot, dir)]));
+for (const directory of Object.values(isolated)) fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
 
 function fixture(id, name) {
   return { id, name, avatar: 'pal-sprout', color: '#5b8cff', model: 'grok-4',
@@ -44,11 +60,7 @@ const credentialFiles = ['config.json', 'secrets.json', 'channels.json'];
 const credentialBytes = credentialFiles.map(file => fs.readFileSync(path.join(profile, file)));
 const originalHistory = bots.map(bot => ({ id: bot.id, messages: bot.messages, memory: bot.memory }));
 
-const env = { ...process.env };
-for (const key of Object.keys(env)) {
-  if (/^(?:OPENBOT_|GROKBOT_)/.test(key) || /^(?:ELECTRON_RUN_AS_NODE|NODE_OPTIONS)$/.test(key) ||
-      /(?:API_KEY|API_BASE|BASE_URL|TOKEN|SECRET|PASSWORD)$/.test(key)) delete env[key];
-}
+const env = { ...isolated, PATH: '/usr/bin:/bin', LANG: 'en_US.UTF-8', TZ: process.env.TZ || 'UTC' };
 env.OPENBOT_USERDATA = profile;
 const saved = () => JSON.parse(fs.readFileSync(path.join(profile, 'bots.json'), 'utf8'));
 const apps = () => page.locator('#set-panel-apps');
@@ -71,6 +83,19 @@ async function shot(name) {
   screenshots.push(name + '.png');
 }
 async function launch(targetProfile = profile) {
+  candidateSealed(); activeProfile = targetProfile;
+  activeEmptyFixtureProof = null;
+  if (targetProfile === emptyProfile) {
+    // Only this freshly created, zero-Bot fixture can legitimately quit before
+    // the lazy workspace service creates a database. Retain its launch evidence.
+    assert.deepEqual(fs.readdirSync(targetProfile), ['bots.json']);
+    const initial = JSON.parse(fs.readFileSync(path.join(targetProfile, 'bots.json'), 'utf8'));
+    assert.deepEqual(initial.bots, []);
+    assert.equal(initial.activeId, null); assert.equal(initial.primaryBotId, null);
+    assert.equal(fs.existsSync(targetProfile + '.unified-recovery'), false);
+    activeEmptyFixtureProof = { emptyOwnedFixture: true, initialBotCount: 0,
+      workspaceAbsentBeforeLaunch: true, pendingAbsentBeforeLaunch: true, markerAbsentBeforeLaunch: true };
+  }
   app = await _electron.launch({
     executablePath: appPath ? path.join(appPath, 'Contents/MacOS/OpenBot') : require('electron'),
     args: appPath ? [] : [repo], cwd: repo, env: { ...env, OPENBOT_USERDATA: targetProfile }, timeout: 45000
@@ -86,10 +111,13 @@ async function launch(targetProfile = profile) {
     appPath: app.getAppPath(), userData: app.getPath('userData'), version: app.getVersion() }));
   assert.equal(identity.userData, targetProfile);
   assert.equal(identity.packaged, Boolean(appPath));
+  assert.equal(identity.appPath, appPath ? path.join(appPath, 'Contents/Resources/app.asar') : repo);
+  if (candidateIdentity) assert.equal(identity.version, candidateIdentity.version);
   const info = await page.evaluate(() => window.grokbot.info());
   assert.equal(info.runtime?.build.scope, 'desktop-source-v1');
   assert.equal(info.runtime.build.status, appPath ? 'manifest-recorded' : 'source-snapshot');
   assert.match(info.runtime.build.sourceSha256, /^[a-f0-9]{64}$/);
+  assert.equal(info.runtime.build.sourceSha256, sourceStart.sourceSha256);
   identity.build = { scope: info.runtime.build.scope, status: info.runtime.build.status,
     sourceSha256: info.runtime.build.sourceSha256 };
   identities.push(identity);
@@ -113,9 +141,44 @@ async function launch(targetProfile = profile) {
 }
 async function closeApp() {
   if (!app) return;
-  sensitiveCalls.push(...await app.evaluate(() => global.__appsAcceptanceCalls || []));
-  await app.close();
-  app = null;
+  const closing = app, home = activeProfile; app = null; page = null;
+  const emptyFixtureProof = activeEmptyFixtureProof;
+  const workspacePath = path.join(home, 'unified-workspace');
+  const pendingPath = path.join(home + '.unified-recovery', PENDING);
+  const workspaceAbsentBeforeQuit = !fs.existsSync(workspacePath);
+  const pendingAbsentBeforeQuit = !fs.existsSync(pendingPath);
+  let observationError;
+  try { sensitiveCalls.push(...await closing.evaluate(() => global.__appsAcceptanceCalls || [])); }
+  catch (error) { observationError = error; }
+  try {
+    const quitProof = await gracefulClose(closing, out, { timeoutMs: 60000 });
+    teardown.push(quitProof);
+    const startedAt = new Date().toISOString();
+    try { const result = await waitForProfileArchive({ home, archiveRoot: home + '.unified-recovery', timeoutMs: 30000 });
+      let unusedProof;
+      if (result.status === 'unused') {
+        assert(emptyFixtureProof, 'Only the fresh empty owned fixture may have an unused workspace');
+        assert.equal(quitProof.graceful, true); assert.equal(quitProof.exitCode, 0); assert.equal(quitProof.signalCode, null);
+        assert(workspaceAbsentBeforeQuit && !fs.existsSync(workspacePath), 'Unused workspace must be absent before and after normal quit');
+        assert(pendingAbsentBeforeQuit && !fs.existsSync(pendingPath), 'Unused workspace must have no shutdown lease before or after quit');
+        const marker = JSON.parse(fs.readFileSync(path.join(home, MARKER), 'utf8'));
+        assert.equal(marker.schema, 'openbot.unified-profile/1');
+        assert.deepEqual(marker.originalBusinessEntries, ['bots.json']);
+        assert.equal(path.dirname(marker.preUpgradeArchive), home + '.unified-recovery');
+        const startupArchive = await verifyArchive({ archiveDirectory: marker.preUpgradeArchive });
+        assert.equal(startupArchive.valid, true); assert.equal(startupArchive.kind, 'backup');
+        const helperCommand = '--archive-after-exit ' + home + ' ' + home + '.unified-recovery ';
+        const helpers = execFileSync('/bin/ps', ['-ww', '-axo', 'pid=,command='], { encoding: 'utf8' })
+          .split('\n').filter(line => line.includes(helperCommand));
+        assert.deepEqual(helpers, [], 'Unused owned profile must have no archive helper');
+        unusedProof = { ...emptyFixtureProof, startupArchiveVerified: true, startupArchive,
+          workspaceAbsentBeforeAndAfterQuit: true, pendingAbsentBeforeAndAfterQuit: true,
+          helperAbsent: true, normalExit: { pid: quitProof.pid, code: quitProof.exitCode, signal: quitProof.signalCode } };
+      } else if (appPath) assert.equal(result.status, 'complete');
+      profileArchives.push({ ok: true, home, startedAt, finishedAt: new Date().toISOString(), helperAbsent: true, result, ...(unusedProof ? { unusedProof } : {}) });
+    } catch (error) { profileArchives.push({ ok: false, home, startedAt, code: error.code, message: error.message }); throw error; }
+  } catch (error) { if (error.quitProof) teardown.push(error.quitProof); throw error; }
+  if (observationError) throw observationError;
 }
 async function openApps() {
   await appAction(page, '#btn-settings');
@@ -383,17 +446,21 @@ async function run() {
     console.error(error.stack);
     if (page) await shot('failure').catch(() => {});
   } finally {
-    if (app) await closeApp().catch(error => { failure ||= error; app.process().kill('SIGKILL'); });
-    if (emptyProfile) fs.rmSync(emptyProfile, { recursive: true, force: true });
-    fs.rmSync(profile, { recursive: true, force: true });
-    if (draftProfile) fs.rmSync(draftProfile, { recursive: true, force: true });
-    const receipt = { ok: !failure, at: new Date().toISOString(), sourceRoot: repo, selectedApp: appPath || null,
+    try { await closeApp(); candidateSealed(); } catch (error) { failure ||= error; }
+    try { if (!failure) {
+      for (const home of [profile, emptyProfile, draftProfile].filter(Boolean)) {
+        assert(profileArchives.some(proof => proof.ok && proof.home === home && proof.helperAbsent));
+        fs.rmSync(home, { recursive: true });
+      }
+      fs.rmSync(isolatedRoot, { recursive: true });
+    } } catch (error) { failure ||= error; }
+    const receipt = { ok: !failure, sourceSha256: sourceStart.sourceSha256, candidateIdentity, packaged: Boolean(appPath), normalQuit: teardown, profileArchives, at: new Date().toISOString(), sourceRoot: repo, selectedApp: appPath || null,
       environment: 'Real isolated Electron DOM/preload/main/disk; owned inert fixtures; no Telegram token or model API key',
       identities, temporaryProfileRemoved: (!emptyProfile || !fs.existsSync(emptyProfile)) && !fs.existsSync(profile) && (!draftProfile || !fs.existsSync(draftProfile)), passed: checks.length, failed: failure ? 1 : 0,
       checks, errors, requests, sensitiveCalls, screenshots,
       limitation: 'No-Bot startup is unreachable under current ensureData/primary invariants; the package verifies protected primary plus default initialization. ' + 'No third-party OAuth, real channel connectivity, or packet-capture claim. Screenshot visual acceptance belongs to CX Luna.' };
     if (failure) receipt.failure = failure.message;
-    fs.writeFileSync(path.join(out, 'app-connections-verification.json'), JSON.stringify(receipt, null, 2) + '\n');
+    fs.writeFileSync(path.join(out, 'app-connections-verification.json'), JSON.stringify(receipt, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
     console.log(checks.length + (failure ? ' checks passed before failure' : '/' + checks.length + ' passed'));
     if (failure) process.exitCode = 1;
   }

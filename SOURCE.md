@@ -1,16 +1,15 @@
 # Source provenance
 
-This public snapshot consolidates OpenBot **0.12.0 release candidate** on the existing public history. Runtime/UI freeze commit: `3d8877b64f25caffc24a4004876be06667708970`.
-
-Acceptance-only harness alignment: `853ccbc9133c3629ccdc4bb92bce7b1bfd71bd60`; runtime bytes remain identical to the freeze above.
+This snapshot carries the OpenBot **0.12.3 desktop UI patch** on the merged 0.12.0 consolidation. Product commit: `47c39b2700c801e70c7fbf4705c20395f5b5e9eb`; reviewed UI freeze: `d1ae653`.
 
 | Runtime scope | Inputs | SHA-256 |
 | --- | --- | --- |
-| Current desktop build, including three Feishu transport files | 415 | `cf13ae9dfed260451ef45a57ec8fd473865e906129e3283afc6278fea0f55333` |
-| Legacy exporter desktop scope | 412 | `595152e739db89eb03c0f7fd340e71662c486ffac941cf539fca28b06546be6a` |
-| Node | 214 | `285c4218b46a3512161448f94c6a19bb6a2654e2d373167ba24a6c5bee4045de` |
+| Desktop, including Feishu transport | 418 | `ac326f3788b749774d290f6fce274881a7a3b3d986c5bfde3973498f56f77604` |
+| Node inputs in this source snapshot | 214 | `96023b893fe7943149b513476c41622409071672fcf19d7299547757c360e3f9` |
 
-The current desktop fingerprint includes three Feishu files beyond the legacy exporter desktop scope. The integration and desktop sidecar manifests additionally verify their respective byte identity. Public runtime inputs match the reviewed source byte for byte; acceptance-only portability changes do not change runtime behavior.
+Runtime inputs match the reviewed local source byte for byte. Acceptance-only portability changes do not change runtime behavior. The patch adds persisted request-ID copy, a resizable avatar sidebar, and settings back navigation. It excludes independent JEV and classifier candidates.
+
+The cloud Node deployment remains **0.12.0**, source `285c4218b46a3512161448f94c6a19bb6a2654e2d373167ba24a6c5bee4045de`. The new Node input digest above reflects package metadata changes; this desktop patch does not claim a new cloud deployment.
 
 Website **0.1.16** uses the reviewed immutable artifact, source commit `3d8877b64f25caffc24a4004876be06667708970`, artifact SHA-256 `ec4139c78ec928afa52e2544db567cf5c53db89d747b80804715c34999fc8008`, publication manifest SHA-256 `052d6bf702cc20b3c84d140e6924ae9c1761165c845f56c93b8f3141c667d204`. GitHub Pages and the self-hosted website use these same static files.
 
