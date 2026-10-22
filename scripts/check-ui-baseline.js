@@ -10,9 +10,9 @@ const SHA = /^[a-f0-9]{64}$/;
 const COMMIT = /^[a-f0-9]{40}$/;
 const LIMIT = 8 * 1024 * 1024;
 const APPROVED = Object.freeze({
-  "id": "openbot-native-ui-20261022-harness-router",
-  "uiSourceCommit": "aa65feff11ac0d1754e210acff31cf3897aaeff0",
-  "kernelSourceCommit": "aa65feff11ac0d1754e210acff31cf3897aaeff0",
+  "id": "openbot-native-ui-20261022-consolidated",
+  "uiSourceCommit": "f9ad975d3d5262b5b59ee79382e200be8fdbcc16",
+  "kernelSourceCommit": "f9ad975d3d5262b5b59ee79382e200be8fdbcc16",
   "installedSourceSha256": "26fe7eaa3ae253ce9f195e41bb7ac0e5c8d8a98b3c82509adbe8383c9a5a40b0"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
@@ -98,7 +98,16 @@ const FILES = Object.freeze([
   'renderer/assets/agent-logos/qwen.svg',
   'renderer/openbot-executor-picker.css',
   'renderer/openbot-executor-picker.js',
-  'renderer/openbot-market.css', 'renderer/openbot-market.js'
+  'renderer/openbot-market.css', 'renderer/openbot-market.js',
+  'renderer/assets/agent-logos/AIDER-LICENSE.txt',
+  'renderer/assets/agent-logos/LOBE-ICONS-LICENSE.txt',
+  'renderer/assets/agent-logos/PI-LICENSE.txt',
+  'renderer/openbot-magpie.css',
+  'renderer/openbot-magpie.js',
+  'renderer/openbot-project-collaboration.css',
+  'renderer/openbot-project-collaboration.js',
+  'renderer/openbot-unified-workspace.css',
+  'renderer/openbot-unified-workspace.js',
 ]);
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const plain = value => value && typeof value === 'object' && !Array.isArray(value);
