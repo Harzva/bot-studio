@@ -6,6 +6,8 @@ function validate(candidate,output,root){
  if(!candidate||path.resolve(candidate)!==C)return false;
  assert.equal(root,'/Users/mac/WorkBuddy/2026-10-18-01-38-45/work/native-magpie-release');
  assert(path.resolve(output).startsWith(E+'/'));
+ for(let p=path.resolve(output);p!=='/';p=path.dirname(p)){if(fs.existsSync(p)){const s=fs.lstatSync(p);assert(s.isDirectory()&&!s.isSymbolicLink());}}
+ assert.equal(fs.realpathSync(E),E);
  for(let p=C;p!=='/';p=path.dirname(p)){assert(!fs.lstatSync(p).isSymbolicLink());}
  const file=path.dirname(path.dirname(C))+'/candidate-identity.json',stat=fs.lstatSync(file);
  assert(stat.isFile()&&!stat.isSymbolicLink()&&stat.uid===process.getuid()&&(stat.mode&0o777)===0o600&&stat.nlink===1);

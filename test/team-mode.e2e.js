@@ -622,7 +622,7 @@ async function workflow() {
  await until(async()=>(await page.locator('#team-chat-messages').innerText()).includes(humanMessage),'human UI message');
  await sleep(200);assert.equal(requests.length,humanRequests);assert.equal(await page.locator('.team-chat-message-text b').count(),0);
  await page.locator('#team-chat-composer').fill('TEAM_GROUP_QUESTION');await page.locator('#team-chat-send-ai').click();
- group=await until(async()=>{const view=accepted(await invoke('orgWorkspaceView',{spaceId:a,botId:'worker',mode:'group'}));return view.messages.some(message=>message.role==='assistant'&&message.text.includes('TEAM_GROUP_REPLY'))&&view;},'actual Bot group reply');
+ group=await until(async()=>{const view=accepted(await invoke('orgWorkspaceView',{spaceId:a,botId:'worker',mode:'group'}));return view.messages.some(message=>message.role==='assistant'&&message.text.includes('TEAM_GROUP_REPLY'))&&view;},'actual Bot group reply',45000); // Covers the pinned DSH 30s initialization budget before the first model callback.
  const assistant=group.messages.find(message=>message.role==='assistant'&&message.text.includes('TEAM_GROUP_REPLY'));assert.equal(assistant.speakerBotId,'worker');
  await until(async()=>(await page.locator('.team-chat-message-assistant').innerText()).includes('TEAM_GROUP_REPLY'),'visible AI source');
  assert((await page.locator('.team-chat-message-assistant .team-chat-message-meta').innerText()).includes('AI'));

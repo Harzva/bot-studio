@@ -32,5 +32,7 @@
     "no key in result/audit/approval copy",
     "no implicit default/Bot model mutation"
   ],
-  "fullNpm": "running, final outcome recorded on completion"
+  "fullNpm": "running, final outcome recorded on completion",
+  "supersededBy": "magpie-upgrade-verification.json",
+  "historicalScope": "Original source-only verification retained verbatim; current formal installation is in superseding receipt."
 }
