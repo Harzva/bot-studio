@@ -48,6 +48,17 @@ const provider = http.createServer(async (req, res) => {
   } catch (error) { report.errors.push(error.message); res.writeHead(500); res.end(); }
 });
 function check(message) { report.checks.push(message); console.log('PASS ' + message); }
+async function waitForReply(botId, text, timeout) {
+  // renderChat appends model metadata and message actions inside the bubble.
+  // Match the exact reply text nodes, without treating those controls as reply text.
+  await page.waitForFunction(({ botId, text }) => Array.from(document.querySelectorAll('#messages .msg.bot')).some(node =>
+    node.dataset.chatBotId === botId && node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden' &&
+    Array.from(node.childNodes).filter(child => child.nodeType === Node.TEXT_NODE).map(child => child.textContent).join('').trim() === text
+  ), { botId, text }, { timeout });
+  const state = await page.evaluate(() => window.grokbot.loadState());
+  assert(state.bots.find(bot => bot.id === botId)?.messages.some(message => message.role === 'bot' && message.text === text),
+    'The exact visible reply must also be committed to the intended Bot');
+}
 async function launch() {
   if (fullCandidate) assert.deepEqual(fullHelper.validateFullIntegrationCandidate(selectedApp, evidence, root), fullCandidate);
   app = await _electron.launch({ executablePath: target ? path.join(target, 'Contents/MacOS/OpenBot') : require('electron'), args: target ? [] : [root], cwd: root, env, timeout: 45000 });
@@ -98,7 +109,7 @@ async function close() {
     await launch();
     await page.fill('#chat-input', '请查询主题设置，改为浅色，并把界面语言保存为英文。');
     await page.click('#btn-send');
-    await page.getByText('OWNED_SETTINGS_VERIFIED', { exact: true }).waitFor({ timeout: 60000 });
+    await waitForReply('primary', 'OWNED_SETTINGS_VERIFIED', 60000);
     assert.equal(seen.length, operations.length);
     assert(seen[0].data.items.some(item => item.id === 'appearance.theme'));
     assert.deepEqual(seen[1].data.items[0].argsSchema.properties.theme.enum, ['system', 'light', 'dark']);
@@ -125,7 +136,7 @@ async function close() {
     await page.click('#set-close'); turn = 1; step = 0;
     await page.click('#bot-list .bot-item[data-id="member"] .bot-select');
     await page.fill('#chat-input', 'Change the app theme.'); await page.click('#btn-send');
-    await page.getByText('OWNED_PERMISSION_VERIFIED', { exact: true }).waitFor({ timeout: 30000 });
+    await waitForReply('member', 'OWNED_PERMISSION_VERIFIED', 30000);
     assert.equal(seen.at(-1).ok, false);
     assert.equal((await page.evaluate(() => window.grokbot.getAppearance())).effective, 'light');
     check('A non-primary BOT cannot change global appearance through the same entrypoint');

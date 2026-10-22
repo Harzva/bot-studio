@@ -8,7 +8,10 @@ const {validateConsolidatedCandidate}=require('./consolidation-candidate-helper'
 if(candidate&&!validateConsolidatedCandidate(candidate,out,root)&&path.resolve(candidate)!==path.join(evidenceRoot,'candidate/OpenBot.app'))throw Error('Only the owned candidate App may run');
 if(!candidate||candidate===fullHarness.candidateApp)fullHarness.validateFullIntegrationOutput(out);
 const fullIdentity=candidate===fullHarness.candidateApp?fullHarness.validateFullIntegrationCandidate(candidate,out,root):null;
-fs.mkdirSync(out,{recursive:true});const {owned,profile:home,env}=fullHarness.createIsolatedUiHome('owned-magpie-ui-');
+// The carrier uses a Unix socket below TMPDIR. Keep the fully isolated path
+// below Darwin's sockaddr_un limit; a descriptive nested prefix exceeds it.
+fs.mkdirSync(out,{recursive:true});const {owned,profile:home,env}=fullHarness.createIsolatedUiHome('obm-');
+assert(Buffer.byteLength(path.join(env.TMPDIR,'ob-magpie-XXXXXX/control.sock'))<104,'Owned Magpie socket path must fit Darwin sockaddr_un');
 const userHome=env.HOME,archives=[],normalQuits=[];
 const secret='OWNED_MAGPIE_E2E_KEY';const receipt={ok:false,ownedHome:home,sourceSha256:fingerprint().sourceSha256,packaged:!!candidate,checks:[],screenshots:[],exits:[],errors:[],realProviderCalls:0,originalDshPlugin:true,nativeDshServices:true};
 let app,page,failure,modelCalls=0,failCatalog=false,agentAction=null;const agentResults=[];receipt.agentTurns=agentResults;
@@ -60,7 +63,7 @@ async function close(){if(app){const current=app,pid=current.process().pid;norma
  await page.locator('#magpie-disable').click();await until(async()=>!(await status()).status.enabled,'disabled');check('switch stops DSH service',(await status()).status.state==='stopped');
  await close();await launch();check('restart never automatically starts plugin',!(await status()).status.enabled);check('installed package survives restart',(await status()).status.installed.version==='0.7.2');
  await page.setViewportSize({width:980,height:760});await shot('07-restart-compact');check('no renderer errors',receipt.errors.length===0);receipt.ok=true;
- }catch(e){failure=e;receipt.errors.push(e.stack||e.message);writeReceipt();if(page)await page.screenshot({path:path.join(out,'failure.png'),timeout:5000,mask:[page.locator('input,textarea')]}).catch(()=>{});}finally{
+ }catch(e){failure=e;receipt.errors.push(e.stack||e.message);if(page)receipt.failureStatus=await status().catch(()=>null);writeReceipt();if(page)await page.screenshot({path:path.join(out,'failure.png'),timeout:5000,mask:[page.locator('input,textarea')]}).catch(()=>{});}finally{
  writeReceipt();try{await close();}catch(e){failure ||=e;receipt.errors.push(e.message);}
  try{gateway.closeAllConnections();await new Promise((resolve,reject)=>gateway.close(e=>e?reject(e):resolve()));}catch(e){failure ||=e;}
  try{assert.equal(fingerprint().sourceSha256,receipt.sourceSha256);if(fullIdentity)assert.deepEqual(fullHarness.validateFullIntegrationCandidate(candidate,out,root),fullIdentity);}catch(e){failure ||=e;}

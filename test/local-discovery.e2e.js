@@ -71,7 +71,9 @@ const originalHistoryHashes = historySnapshot();
 const token = 'OWNED_DISCOVERY_LOOPBACK_KEY';
 const reply = 'OWNED_PROJECT_DISCUSSION_REPLY';
 const originalBot = { id: 'discovery_existing', name: '已有伙伴', avatar: 'orbit', color: '#336699', model: 'deepseek-flash', providerId: 'owned_discovery', harness: 'dsh', agent: null,
-  toolsEnabled: false, containerEnabled: false, executionLocation: 'local', temperature: 0.1, persona: 'Existing private fixture persona', files: [], skills: [], channels: {},
+  // Seed the normal renderer defaults so initialization is compared against a stable existing Bot, not its first-load migration.
+  toolsEnabled: false, containerEnabled: false, supervisionEnabled: false, desktopEnabled: false, permissionRevision: 0, settingsRevision: 0, roleLabelOverrides: {},
+  executionLocation: 'local', temperature: 0.1, persona: 'Existing private fixture persona', files: [], skills: [], channels: { telegram: { connected: false, token: '' } },
   messages: [{ id: 'old-human', role: 'user', text: '保留已有消息 PRIVATE_EXISTING_CHAT', ts: 1700000000000 }, { id: 'old-answer', role: 'bot', text: '旧回复', ts: 1700000001000 }], memory: { profile: 'PRIVATE_EXISTING_MEMORY', journal: [] } };
 const checks = [], requests = [], pageErrors = [], screenshots = [], stderr = [], appearanceEvidence = [];
 const report = { ok: false, evidenceType: selectedApp ? 'packaged-electron' : 'source-electron', sourceRoot: root, selectedApp: selectedApp || null, checks, requests, pageErrors, screenshots, appearanceEvidence,
@@ -239,7 +241,8 @@ async function run() {
   check('Edited plan creates workspace, project, disabled-tools DSH bot and root binding', discovery().status === 'applied' && discovery().application.entities.workspaces[0].name === '文旅工作空间（已编辑）' && discovery().application.entities.projects.length === 1 && discovery().application.entities.roots.length === 1);
   const applied = discovery().application; report.mapping = applied.mapping;
   const newBot = saved().bots.find(bot => bot.id === Object.values(applied.mapping.bots)[0]);
-  check('Initializer binds DeepSeek provider while existing Bot and messages remain intact', newBot.model === 'deepseek-flash' && newBot.providerId === 'owned_discovery' && newBot.toolsEnabled === false && JSON.stringify(saved().bots.find(bot => bot.id === originalBot.id)) === JSON.stringify(originalSavedBot));
+  assert.deepEqual(saved().bots.find(bot => bot.id === originalBot.id), originalSavedBot, 'Initializer must preserve every existing Bot field, message and memory');
+  check('Initializer binds DeepSeek provider while existing Bot and messages remain intact', newBot.model === 'deepseek-flash' && newBot.providerId === 'owned_discovery' && newBot.toolsEnabled === false);
   await waitDiscoveryTerminal('applied'); await shot('applied-light-zh');
   const beforeImportAgain=JSON.stringify(discovery().application),botCountBeforeImport=saved().bots.length;
   await action('import');await until(()=>discovery().status==='applied','applied import replay');await waitDiscoveryTerminal('applied');
