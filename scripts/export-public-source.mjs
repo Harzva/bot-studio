@@ -22,7 +22,7 @@ const INTEGRATION_FILES = new Set(['integrations/THIRD_PARTY_NOTICES.txt',
 const PRODUCT_DOCS = new Set(['quickstart', 'local-mode', 'execution-hosts', 'phone-link-status', 'agent-workspace',
   'cloud-onboarding', 'agent-runtime', 'dsh-runtime-integration', 'external-integrations', 'app-authorizations',
   'meta-profile', 'upgrading', 'self-host', 'computer-tools', 'cloud-desktop', 'chat-navigation-polish',
-  'browser-workbench', 'interface-language', 'chat-drafts', 'appearance', 'bot-settings', 'consolidation'].map(name => `docs/${name}.md`));
+  'browser-workbench', 'interface-language', 'chat-drafts', 'appearance', 'bot-settings', 'consolidation', 'workspaces-and-human-teams', 'ui-acceptance-checklist'].map(name => `docs/${name}.md`));
 // Add only screenshots explicitly reviewed for the current product snapshot.
 const APPROVED_SCREENSHOTS = new Set(['website/public/screens/chat.png', 'website/public/screens/matrix.png']);
 const RUNTIME_PATHS = {
