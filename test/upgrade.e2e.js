@@ -10,6 +10,10 @@ const path = require('path');
 const http = require('http');
 const crypto = require('crypto');
 const { _electron } = require('playwright-core');
+const { gracefulClose } = require('./org-chart-fixtures');
+const { waitForProfileArchive } = require('../src/unified-workspace-profile');
+const { execFileSync } = require('node:child_process');
+const { validateConsolidatedCandidate } = require('./consolidation-candidate-helper');
 const { fingerprint } = require('../scripts/build-manifest');
 const { selectDataDirectory } = require('../src/migration');
 const { VERSION: storeVersion } = require('../src/store');
@@ -133,7 +137,33 @@ async function inspectBuild() {
   return { ...actual, candidateSource: !actual.packaged,
     versionMeaning: actual.packaged ? 'Actual packaged App and current runtime fingerprint verified' : 'Source-only Electron acceptance, not packaged release evidence' };
 }
+const sourceBefore = fingerprint().sourceSha256, teardown = [], archiveProofs = [];
+function validateCandidate() {
+  assert.equal(fingerprint().sourceSha256, sourceBefore, 'Runtime source changed');
+  if (selected) assert(validateConsolidatedCandidate(selected, output, root), 'Use exact owned consolidated candidate');
+}
+async function archiveAfterExit(home) {
+  const started = Date.now();
+  try {
+    const result = await waitForProfileArchive({ home, timeoutMs: 30000 });
+    assert(['complete', 'unused'].includes(result.status));
+    if (result.status === 'unused') assert(!fs.existsSync(path.join(home, 'unified-workspace/workspace.db')));
+    const helpers = execFileSync('ps', ['-axo', 'pid=,command='], { encoding: 'utf8' }).split('\n').filter(line => line.includes(' --archive-after-exit ' + home + ' '));
+    assert.deepEqual(helpers, [], 'Owned profile archive helper must exit before restart/removal');
+    archiveProofs.push({ ok: true, home, elapsedMs: Date.now() - started, result, ownedHelpers: [] });
+  } catch (error) {
+    archiveProofs.push({ ok: false, home, elapsedMs: Date.now() - started, error: { code: error.code, message: error.message } });
+    throw error;
+  }
+}
+async function closeApp() {
+  if (!app) return;
+  const closing = app; app = null; page = null;
+  try { teardown.push(await gracefulClose(closing, output, { timeoutMs: 55000 })); await archiveAfterExit(dir); }
+  catch (error) { teardown.push(error.quitProof || { graceful: false, error: error.message }); throw error; }
+}
 async function launch() {
+  validateCandidate();
   const env = { ...process.env, OPENBOT_USERDATA: dir, PATH: probe + path.delimiter + (process.env.PATH || '') };
   for (const key of Object.keys(env)) if (/^(ELECTRON_RUN_AS_NODE|NODE_OPTIONS|GROKBOT_USERDATA)$|(?:API_KEY|API_BASE|BASE_URL)$/.test(key)) delete env[key];
   app = await _electron.launch({ executablePath: executable || require('electron'), args: executable ? [] : [root], cwd: root, env, timeout: 20000 });
@@ -253,7 +283,7 @@ function preserved(snapshot) {
   const beforeRestart = await snapshot('before-restart'); preserved(beforeRestart);
   record('升级后真实界面开关可保存，对话默认细节偏好不改变Bot身份或模型绑定');
 
-  await app.close(); app = null; page = null;
+  await closeApp();
   await launch(); const second = await snapshot('cold-restart'); preserved(second);
   assert.equal(second.state.showProgress, true); assert.equal(second.state.showToolDetails, false);
   assert.deepEqual(second.tasks, beforeRestart.tasks);
@@ -271,10 +301,11 @@ function preserved(snapshot) {
   if (page && !page.isClosed()) {
     try { await page.screenshot({ path: path.join(output, 'upgrade-final.png') }); } catch (_) {}
   }
-  if (app) await app.close().catch(error => { if (!failure) { failure = { message: 'App cleanup: ' + error.message }; process.exitCode = 1; } });
+  if (app) await closeApp().catch(error => { failure ||= { message: 'App cleanup: ' + error.message }; process.exitCode = 1; });
+  try { validateCandidate(); } catch (error) { failure ||= { message: error.message }; process.exitCode = 1; }
   server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
   const receipt = { ok: !failure && results.length === 8, generatedAt: new Date().toISOString(), version: expectedVersion,
-    actualBuild: actualBuild || null, selectedExecutable: executable || null, sourceRoot: root,
+    checks: results, teardown, archiveProofs, sourceBefore, sourceAfter: fingerprint().sourceSha256, actualBuild: actualBuild || null, selectedExecutable: executable || null, sourceRoot: root,
     environment: 'Real isolated Electron + production legacy directory copy + old Store/TaskBoard data + owned HTTP/CLI replay traps',
     userDataIsolated: true, realProviders: false, realAccounts: false, automaticReruns: 0,
     schemaVersion: storeVersion, legacyFixtureVersion: 3, legacyNamesPreserved: ['Grok 助手', '英语陪练 Emma'],
@@ -284,5 +315,5 @@ function preserved(snapshot) {
   fs.writeFileSync(path.join(output, 'upgrade-receipt.json'), JSON.stringify(receipt, null, 2) + '\n');
   fs.writeFileSync(path.join(output, 'upgrade-native-log.json'), JSON.stringify(nativeLogs, null, 2) + '\n');
   console.log(results.length + '/8 passed' + (failure ? '; failed' : ''));
-  fs.rmSync(owned, { recursive: true, force: true });
+  if (!failure) fs.rmSync(owned, { recursive: true, force: true, maxRetries: 6, retryDelay: 150 });
 });

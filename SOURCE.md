@@ -2,7 +2,7 @@
 
 This public snapshot consolidates OpenBot **0.12.0 release candidate** on the existing public history. Runtime/UI freeze commit: `3d8877b64f25caffc24a4004876be06667708970`.
 
-Acceptance-only harness alignment: `425cf146658cf55a97541376f95c7a8fac34746d`; runtime bytes remain identical to the freeze above.
+Acceptance-only harness alignment: `853ccbc9133c3629ccdc4bb92bce7b1bfd71bd60`; runtime bytes remain identical to the freeze above.
 
 | Runtime scope | Inputs | SHA-256 |
 | --- | --- | --- |

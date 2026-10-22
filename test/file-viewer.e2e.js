@@ -3,13 +3,45 @@
 // 只打本地夹具，不联网、不调用模型；证据截图落在临时目录。
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os'), assert = require('node:assert/strict');
 const { _electron: electron } = require('playwright-core');
+const { gracefulClose } = require('./org-chart-fixtures');
+const { waitForProfileArchive } = require('../src/unified-workspace-profile');
+const { execFileSync } = require('node:child_process');
+const { more } = require('./ui-helpers');
+const { fingerprint } = require('../src/build-fingerprint');
+const { validateConsolidatedCandidate } = require('./consolidation-candidate-helper');
 
 const root = path.resolve(__dirname, '..');
 const ud = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-viewer-e2e-'));
 const out = process.env.OPENBOT_VIEWER_EVIDENCE || fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-viewer-evidence-'));
 fs.mkdirSync(out, { recursive: true });
-const checks = [];
-let instance = null;
+const checks = [], teardown = [], identities = [], rendererErrors = [], archiveProofs = [];
+const sourceBefore = fingerprint(root).sourceSha256;
+const selectedApp = process.argv[2] && path.resolve(process.argv[2]);
+let instance = null, failure = null;
+function validate() {
+  assert.equal(fingerprint(root).sourceSha256, sourceBefore);
+  if (selectedApp) assert(validateConsolidatedCandidate(selectedApp, out, root), 'Use the exact owned consolidated candidate');
+}
+async function archiveAfterExit(home) {
+  const started = Date.now();
+  try {
+    const result = await waitForProfileArchive({ home, timeoutMs: 30000 });
+    assert(['complete', 'unused'].includes(result.status));
+    if (result.status === 'unused') assert(!fs.existsSync(path.join(home, 'unified-workspace/workspace.db')));
+    const helpers = execFileSync('ps', ['-axo', 'pid=,command='], { encoding: 'utf8' }).split('\n').filter(line => line.includes(' --archive-after-exit ' + home + ' '));
+    assert.deepEqual(helpers, [], 'Owned profile archive helper must exit before restart/removal');
+    archiveProofs.push({ ok: true, home, elapsedMs: Date.now() - started, result, ownedHelpers: [] });
+  } catch (error) {
+    archiveProofs.push({ ok: false, home, elapsedMs: Date.now() - started, error: { code: error.code, message: error.message } });
+    throw error;
+  }
+}
+async function close() {
+  if (!instance) return;
+  const closing = instance; instance = null;
+  try { teardown.push(await gracefulClose(closing, out, { timeoutMs: 55000 })); await archiveAfterExit(ud); }
+  catch (error) { teardown.push(error.quitProof || { graceful: false, error: error.message }); throw error; }
+}
 
 const spaceDir = path.join(ud, 'spaces', 'pet_0', 'files');
 fs.mkdirSync(spaceDir, { recursive: true, mode: 0o700 });
@@ -58,23 +90,34 @@ fs.writeFileSync(path.join(ud, 'bots.json'), JSON.stringify({ version: 3, bots, 
 async function poll(fn) { for (let i = 0; i < 150; i++) { if (await fn()) return; await new Promise(r => setTimeout(r, 100)); } throw Error('Timed out'); }
 
 async function launch() {
+  validate();
   const env = { ...process.env, OPENBOT_USERDATA: ud };
   delete env.ELECTRON_RUN_AS_NODE; delete env.NODE_OPTIONS;
   instance = await electron.launch({ executablePath: process.argv[2] ? path.join(process.argv[2], 'Contents/MacOS/OpenBot') : require('electron'), args: process.argv[2] ? [] : [root], env, timeout: 45000 });
   await poll(() => instance.windows().some(p => p.url().endsWith('/renderer/index.html')));
-  return instance.windows().find(p => p.url().endsWith('/renderer/index.html'));
+  const main = instance.windows().find(p => p.url().endsWith('/renderer/index.html'));
+  main.on('pageerror', error => rendererErrors.push(error.message));
+  const identity = await instance.evaluate(({ app }) => ({ pid: process.pid, packaged: app.isPackaged, appPath: app.getAppPath(), home: app.getPath('userData'), version: app.getVersion() }));
+  assert.equal(identity.home, ud); assert.equal(identity.packaged, Boolean(selectedApp));
+  assert.equal(identity.appPath, selectedApp ? path.join(selectedApp, 'Contents/Resources/app.asar') : root);
+  const info = await main.evaluate(() => window.grokbot.info());
+  assert.equal(info.runtime.build.sourceSha256, sourceBefore);
+  identities.push({ ...identity, sourceSha256: info.runtime.build.sourceSha256 });
+  return main;
 }
 
 async function viewerPage() {
-  await poll(() => instance.windows().some(p => p.url().endsWith('/renderer/file-viewer.html')));
-  const p = instance.windows().find(p => p.url().endsWith('/renderer/file-viewer.html'));
+  await poll(() => instance.windows().some(p => new URL(p.url()).pathname.endsWith('/renderer/file-viewer.html')));
+  const p = instance.windows().find(p => new URL(p.url()).pathname.endsWith('/renderer/file-viewer.html'));
   await p.waitForSelector('#fv-name');
   return p;
 }
 
 async function viewFileFromSpace(main, name) {
   // quiet-ui：行的次要按钮悬停才可点（opacity:0 + pointer-events:none → hover 后恢复）。
-  const row = main.locator('.space-item', { hasText: name });
+  const file = filesMeta.find(item => item.name === name);
+  assert(file, 'Unknown owned file fixture');
+  const row = main.locator('.space-item[data-fid="' + file.id + '"]');
   await row.hover();
   await main.waitForTimeout(220);
   await row.locator('[data-view-file]').first().click();
@@ -88,7 +131,7 @@ async function viewFileFromSpace(main, name) {
   await main.waitForSelector('#bot-list .bot-item');
 
   // ── 空间视图：查看按钮 ──
-  await main.click('[data-view="space"]');
+  await more(main, '.view-tab[data-view="space"]');
   await main.waitForSelector('#space-view .space-item');
   assert.equal(await main.locator('#space-view [data-view-file]').count(), 6);
   checks.push('空间文件列表 6 行各带「查看」按钮');
@@ -158,7 +201,7 @@ async function viewFileFromSpace(main, name) {
   assert.equal(await v.evaluate(() => typeof require), 'undefined');
   assert.equal(await v.evaluate(() => typeof window.grokbot), 'undefined');
   const prefs = await instance.evaluate(({ BrowserWindow }) =>
-    BrowserWindow.getAllWindows().find(w => w.webContents.getURL().endsWith('/file-viewer.html')).webContents.getLastWebPreferences());
+    BrowserWindow.getAllWindows().find(w => new URL(w.webContents.getURL()).pathname.endsWith('/file-viewer.html')).webContents.getLastWebPreferences());
   assert.equal(prefs.sandbox, true); assert.equal(prefs.nodeIntegration, false);
   const viewerHtml = await v.content();
   assert.ok(!viewerHtml.includes(ud), '查看窗口页面不得出现 userData 路径');
@@ -171,7 +214,7 @@ async function viewFileFromSpace(main, name) {
   await v.screenshot({ path: path.join(out, '03-viewer-light.png') });
 
   // ── 聊天：任务产物卡片 ──
-  await main.click('[data-view="chat"]');
+  await more(main, '.view-tab[data-view="chat"]');
   await main.waitForSelector('#messages .msg');
   const taskCard = main.locator('.msg .msg-file', { hasText: '派单-写指南-a1b2c3.md' });
   await taskCard.waitFor();
@@ -180,7 +223,7 @@ async function viewFileFromSpace(main, name) {
   checks.push('任务消息下的产物卡片点「查看」直接打开对应文件');
   await main.screenshot({ path: path.join(out, '04-chat-task-card.png') });
 
-  // ── files_present 通道：主进程推 file:card → 持久消息 ──
+  // Controlled native file:card event → actual renderer save; does not claim model/tool invocation.
   const before = await main.locator('#messages .msg-file').count();
   await instance.evaluate(({ BrowserWindow }) => {
     BrowserWindow.getAllWindows().find(w => w.webContents.getURL().endsWith('/renderer/index.html'))
@@ -193,7 +236,7 @@ async function viewFileFromSpace(main, name) {
     const bot = saved.bots.find(b => b.id === 'pet_0');
     return bot.messages.some(m => m.kind === 'file-card' && m.fileView && m.fileView.name === '笔记.txt');
   });
-  checks.push('files_present 推送渲染为持久消息卡片并落盘（重启后仍在）');
+  checks.push('受控原生 file:card 事件经真实渲染与保存形成持久消息；未声称模型调用 files_present');
 
   // ── 关闭/重建：令牌不能跨查看窗口生命周期 ──
   const viewerUrl = v.url();
@@ -258,6 +301,23 @@ async function viewFileFromSpace(main, name) {
   checks.push('原文读取后切换文件，旧读取晚失败也不覆盖当前文件');
   await component.close();
 
-  fs.writeFileSync(path.join(out, 'file-viewer-verification.json'), JSON.stringify({ ok: true, checks, fixture: 'Isolated temporary userData; no external model calls; no native dialogs touched' }, null, 2));
-  console.log('PASS file viewer: ' + checks.length + ' end-to-end checks\n' + out);
-})().catch(e => { console.error(e); process.exitCode = 1; }).finally(async () => { if (instance) await instance.close().catch(() => {}); });
+  await close();
+  const reopened = await launch();
+  await reopened.waitForSelector('#messages .msg');
+  const state = await reopened.evaluate(() => window.grokbot.loadState());
+  assert.equal(state.bots.find(bot => bot.id === 'pet_0').messages.filter(message => message.kind === 'file-card' && message.fileView?.name === '笔记.txt').length, 1);
+  await reopened.locator('.msg .msg-file', { hasText: '派单-写指南-a1b2c3.md' }).locator('[data-view-msg-file]').click();
+  const restoredViewer = await viewerPage();
+  await restoredViewer.locator('.fv-md .md-h1').waitFor();
+  assert.equal(await restoredViewer.locator('#fv-name').innerText(), '派单-写指南-a1b2c3.md');
+  checks.push('正常退出与真实重启保留受控递送卡且不重复，原任务产物仍能打开独立查看器');
+  assert.deepEqual(rendererErrors, []);
+  validate();
+})().catch(e => { failure = { message: e.message, stack: e.stack }; console.error(e); process.exitCode = 1; }).finally(async () => {
+  try { await close(); } catch (error) { failure ||= { message: error.message }; process.exitCode = 1; }
+  try { validate(); } catch (error) { failure ||= { message: error.message }; process.exitCode = 1; }
+  const receipt = { ok: !failure, checks, passed: checks.length, sourceSha256: sourceBefore, selectedApp, identities, teardown, archiveProofs, rendererErrors,
+    failure, retainedProfile: failure ? ud : null, fixture: 'Actual packaged viewer/preload/protocol with synthetic files; controlled native file:card event tests renderer persistence; delayed-fetch cases use an explicitly separate component window. No model, production data, real native dialogs or standalone source-viewer claim.' };
+  fs.writeFileSync(path.join(out, 'file-viewer-verification.json'), JSON.stringify(receipt, null, 2) + '\n');
+  console.log(JSON.stringify({ ok: receipt.ok, checks: checks.length, evidence: out }));
+});
