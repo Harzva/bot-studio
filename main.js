@@ -123,7 +123,7 @@ const { FeishuManager } = require('./src/feishu-manager');
 const { MagpieManager } = require('./src/magpie-manager');
 let magpieManager;
 function magpieConnections() {
-  if (!magpieManager) magpieManager = new MagpieManager({ home: app.getPath('userData'), config, assertOpen: assertExecutionOpen });
+  if (!magpieManager) magpieManager = new MagpieManager({ home: app.getPath('userData'), config, assertOpen: () => { assertExecutionOpen(); settingsCommitContext.assertCurrent(); } });
   return magpieManager;
 }
 let feishuManager;

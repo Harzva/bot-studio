@@ -281,3 +281,18 @@ test('fallback getters are bounded first-party services and channel set has no m
   assert.throws(() => OWNER_SETTING_CHANNELS.add('shell:run'), /read-only/);
   assert.equal(OWNER_SETTING_CHANNELS.has('shell:run'), false); assert.equal(OWNER_SETTING_CHANNELS.has('state:save'), false);
 });
+
+test('Magpie intents use the same finite UI handlers; no arbitrary bundle path or remote gateway', async () => {
+  const f = fixture();
+  for (const action of ['status','install','enable','sync','disable']) await f.action('magpie.'+action, {}, f.ctx);
+  await f.action('magpie.configure', {gatewayUrl:'http://127.0.0.1:3425',apiKey:'PRIVATE'}, f.ctx);
+  await f.action('magpie.use-model', {modelId:'subscription/model'}, f.ctx);
+  assert.deepEqual(f.calls.map(c=>c.channel), ['magpie:status','magpie:install','magpie:enable','magpie:sync','magpie:disable','magpie:configure','magpie:useModel']);
+  assert.deepEqual(f.calls[1].args,[{kind:'bundled'}]);
+  for (const args of [{sourcePath:'/tmp/code'},{kind:'directory'},{url:'https://example.test/plugin'}])
+    await assert.rejects(f.action('magpie.install',args,f.ctx),{code:'SETTINGS_INVALID'});
+  for (const gatewayUrl of ['https://example.test','http://127.0.0.1:3425/v1','http://user:key@localhost:3425','http://localhost:3425?key=x'])
+    await assert.rejects(f.action('magpie.configure',{gatewayUrl},f.ctx),{code:'SETTINGS_INVALID'});
+  assert.equal(f.action.describe('magpie.configure').additionalProperties,false);
+  f.revoke(); await assert.rejects(f.action('magpie.enable',{},f.ctx),{code:'SETTINGS_SCOPE_DENIED'});
+});

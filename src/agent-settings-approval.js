@@ -1,6 +1,9 @@
 'use strict';
 
 const LABELS = Object.freeze({
+  'magpie.install': '安装内置原版Magpie插件', 'magpie.configure': '配置Magpie模型网关',
+  'magpie.enable': '启用Magpie同步服务', 'magpie.disable': '停用Magpie同步服务',
+  'magpie.sync': '同步Magpie模型路由', 'magpie.use-model': '创建Magpie模型连接',
   'permissions.grant': '授予 Bot 能力', 'plugins.install': '安装插件', 'plugins.install.prepare': '安装已核验的插件包',
   'shared.publish': '发布类共享知识与技能', 'shared.withdraw': '撤回类共享版本', 'shared.bind': '更新本实例的共享版本',
   'plugins.configure': '启用或调整插件', 'connections.upsert': '保存模型连接', 'connections.select': '切换模型连接',
@@ -26,7 +29,12 @@ function describeSettingsApproval(detail, { botName, spaceName } = {}) {
   const packageName = detail.packageName || detail.package?.name, version = detail.version || detail.package?.version;
   if (packageName) parts.push(short(packageName) + (version ? '@' + short(version) : ''));
   if (detail.indexUrl) parts.push(short(detail.indexUrl));
-  for (const key of ['name', 'baseUrl', 'profileId', 'planId', 'direction']) if (typeof args[key] === 'string') parts.push(short(args[key]));
+  for (const key of ['name', 'baseUrl', 'modelId', 'profileId', 'planId', 'direction']) if (typeof args[key] === 'string') parts.push(short(args[key]));
+  if (typeof args.gatewayUrl === 'string') {
+    let origin = '无效网关地址';
+    try { const u = new URL(args.gatewayUrl); if (u.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname)) origin = u.origin; } catch (_) {}
+    parts.push(origin);
+  }
   if (Array.isArray(detail.pluginIds) && detail.pluginIds.length) parts.push(detail.pluginIds.slice(0, 10).map(short).join('、'));
   if (detail.action === 'shared.publish') {
     parts.push('知识 ' + (detail.knowledge?.length || 0) + ' 项，技能 ' + (detail.skills?.length || 0) + ' 项');

@@ -160,3 +160,22 @@ DSH format-1 索引通过 `settings_import` 识别后返回 `applied:false/requi
 实现入口：`src/agent-settings-tools.js`、`src/agent-settings-service.js`、`src/agent-settings-host.js`、`src/agent-settings-owner-actions.js`。实例模型和记忆边界见[工作空间 Bot 实例](workspace-bot-instances.md)。
 
 可先调用 `settings_describe({"domain":"targets"})` 分页发现当前实际可管理的 Bot 类、空间和实例标识，再读取目标配置与版本。每页最多五个目标，不包含私有记忆。
+
+## Magpie 统一模型网关
+
+人使用正式版现有的 **设置 → 应用连接 → DSH 插件与 Magpie**。Agent 通过同一拥有者处理器使用 `settings_action`，不另建配置库：
+
+| actionId | 参数 | 作用 |
+| --- | --- | --- |
+| `magpie.status` | `{}` | 读取插件/依赖/网关地址/目录，只有密钥存在标记 |
+| `magpie.install` | `{}` | 安装随App提供且摘要已固定的原版插件 |
+| `magpie.configure` | `{gatewayUrl?,apiKey?}` | 修改本机HTTP网关根地址或用户明确提供的网关密钥；至少一项 |
+| `magpie.enable` / `magpie.disable` | `{}` | 启停同步宿主服务 |
+| `magpie.sync` | `{}` | 读取网关目录并同步插件路由 |
+| `magpie.use-model` | `{modelId}` | 将已同步的精确模型保存为命名连接 |
+
+先用 `settings_describe({actionId:"magpie.configure"})` 获取结构。仅当前主脑可调用；除只读状态外均需要现有标准用户批准。队列等待后和落盘前重新核验实际身份/取消状态；只允许内置原版安装，Agent不能指定归档路径、源码、IPC或可执行文件。配置前先停用同步。密钥不进入设置返回、审计及批准文案。创建连接不改变默认模型或任何Bot，之后按现有 `settings_update` 绑定所需Bot的 `providerId/model`。
+
+Magpie管理其支持的账号、订阅、额度与路由组，OpenBot消费该网关暴露的模型。订阅授权、登录/续订与路由组编辑仍使用Magpie自己的界面或CLI；本设置不冒充这些接口已集成。没有自动读取其他应用登录，不宣称所有订阅均可转换为任意模型API。启停仅控制OpenBot的同步服务，不启动/退出Magpie或撤销已建立的模型连接。
+
+本增量源码验证使用原版插件、真实DSH服务和自有回环网关，不代表真实订阅账号通过；发布状态见 `magpie-agent-settings-verification.json`。

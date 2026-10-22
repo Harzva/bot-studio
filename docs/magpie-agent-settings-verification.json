@@ -1,0 +1,36 @@
+{
+  "status": "source-verified-not-installed",
+  "base": "ee80c1b61476ea7571cdc30bd9696fa9d81a9b98",
+  "installedBaseVersion": "0.12.5",
+  "humanEntryAlreadyInstalled": "设置 → 应用连接 → DSH 插件与 Magpie",
+  "realUserMagpieConfiguredAtRead": false,
+  "actions": [
+    "magpie.status",
+    "magpie.install",
+    "magpie.configure",
+    "magpie.enable",
+    "magpie.disable",
+    "magpie.sync",
+    "magpie.use-model"
+  ],
+  "targetedPassed": 54,
+  "uiProtectedFiles": 149,
+  "rendererChanged": false,
+  "originalPluginAndDshServicesTested": true,
+  "realSubscriptionAccountsTested": false,
+  "productionAppOrDataChanged": false,
+  "evidence": "/Volumes/酷狼/Benchmark/OpenBot/magpie-agent-settings-20261022",
+  "installationConstraint": "APP-DEMO-CAPTURE-INSTALL owns canonical install lock; merge and verify its final baseline before installation",
+  "runtimeRegressionPassed": 49,
+  "approvalFinalPassed": 3,
+  "uiProtectedSha256": "e26b40f853d1f898829341b7f8b060b8da2a5bd2bf310ec21de9bfcf6978a900",
+  "invariants": [
+    "same owner IPC handlers as human UI",
+    "standard primary identity and approval",
+    "no arbitrary plugin paths or IPC",
+    "queued writes recheck authorization",
+    "no key in result/audit/approval copy",
+    "no implicit default/Bot model mutation"
+  ],
+  "fullNpm": "running, final outcome recorded on completion"
+}

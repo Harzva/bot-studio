@@ -49,6 +49,9 @@ const entries = [
 // These are reviewed UI intents, not IPC channel names. The host exposes only
 // the intents it can actually execute, with the existing lifecycle guards.
 const ownerEntries = [
+  ['magpie.status', 'connections', false], ['magpie.install', 'connections', true],
+  ['magpie.configure', 'connections', true], ['magpie.enable', 'connections', true],
+  ['magpie.disable', 'connections', true], ['magpie.sync', 'connections', true], ['magpie.use-model', 'connections', true],
   ['connections.list', 'connections', false], ['connections.upsert', 'connections', true],
   ['connections.select', 'connections', true], ['connections.test', 'connections', false],
   ['connections.models', 'connections', false], ['connections.summary-model', 'connections', true],

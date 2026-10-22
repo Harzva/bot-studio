@@ -2131,3 +2131,6 @@ canonical原路径已更新并普通启动（PID96174/parent1、无测试参数�
 ## 2026-10-23 — Codex App Server 与 Meta Profile 实际效果
 
 基于ee80c1b按文件交付原生start/fork/resume、持久会话身份和工程历史入口，保持DSH/deepseek-flash生成Meta Profile、明确选择才派发。产品491458e/UI基线56b9a26；source5f2d7d78、ASAR5937a122已正式安装并普通重启，原12Bot/12消息/7空间/17项目保留。真实DSH两项目问答、Codex文件产出与恢复、实际包真实旧上下文召回分别完成；全回归core986+27组1843pass/2skip（重叠不相加）。保留一次原生包自动退出超时、首轮真实模型超时、词法判分修正与文件索引启动刷新例外，不扩大为全工厂或全供应商验收。完整证据和边界见[native-codex-continuity.md](native-codex-continuity.md)及对应机器回执。未合其他并行候选，未GitHub/云发布。
+## 2026-10-22 Magpie 人与 Agent 共用设置
+
+从正式0.12.5/ee80c1b隔离继续；已核实际ASAR含Magpie而真实home尚无Magpie设置。为既有settings_action添加7个magpie.*有限意图，共用拥有者IPC/同一manager/既有主脑身份和标准批准；不新增renderer或第二配置库。安装仅允许内置固定原版，网关仅loopback；队列执行和落盘/控制请求前核验取消与身份。批准摘要显示网关与模型且不泄露密钥/URL内凭据。54专项（含真实原插件/DSH服务/回环网关+角色撤销队列）、49运行时、最终批准文案3通过；UI149/inline保护摘要保持。真实Magpie订阅未测试，未读登录、改正式App/home或公开发布；APP-DEMO-CAPTURE-INSTALL仍持安装窗口。源码/证据见magpie-agent-settings-verification.json及酷狼Benchmark/OpenBot/magpie-agent-settings-20261022。后续合流必须保留安装owner的新基线，不可整树覆盖。

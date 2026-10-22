@@ -11,3 +11,9 @@ test('connection review shows destination without copying secrets into collapsed
   assert.match(result.summary, /业务模型.*example.test/);
   assert.doesNotMatch(JSON.stringify(result), /PRIVATE|SECRET/);
 });
+test('Magpie approval names gateway/model changes without exposing subscription secrets',()=>{
+ const copy=describeSettingsApproval({action:'magpie.configure',arguments:{gatewayUrl:'http://127.0.0.1:3425',apiKey:'PRIVATE_KEY'}});
+ assert.match(copy.summary,/Magpie.*127.0.0.1:3425/);assert.doesNotMatch(JSON.stringify(copy),/PRIVATE_KEY/);
+ assert.doesNotMatch(JSON.stringify(describeSettingsApproval({action:'magpie.configure',arguments:{gatewayUrl:'http://user:URL_SECRET@localhost:3425/?key=QUERY_SECRET'}})),/URL_SECRET|QUERY_SECRET/);
+ assert.match(describeSettingsApproval({action:'magpie.use-model',arguments:{modelId:'test/model'}}).summary,/test\/model/);
+});
