@@ -12,7 +12,8 @@ const { revealInspector } = require('./ui-helpers');
 const repo = path.resolve(__dirname, '..');
 const appPath = process.argv[2] && path.resolve(process.argv[2]);
 const out = process.env.OPENBOT_ADVANCED_EVIDENCE || fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-advanced-evidence-'));
-const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-advanced-profile-'));
+let profile = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-advanced-profile-'));
+const profiles = [profile];
 const workerId = 'advanced_worker', primaryId = 'advanced_brain';
 const checks = [], errors = [], requests = [], screenshots = [];
 let app, page, identity, failure;
@@ -51,6 +52,7 @@ async function shot(name) {
   screenshots.push(name + '.png');
 }
 async function launch() {
+  env.OPENBOT_USERDATA = profile;
   app = await _electron.launch({ executablePath: appPath ? path.join(appPath, 'Contents/MacOS/OpenBot') : require('electron'),
     args: appPath ? [] : [repo], cwd: repo, env, timeout: 30000 });
   page = await app.firstWindow(); page.setDefaultTimeout(5000);
@@ -197,7 +199,12 @@ async function run() {
   await page.locator('#btn-more').click(); await page.locator('#btn-jarvis-toggle').click();
   await selectBot(agentFixture.id); await openPanel();
   await revealInspector(page, '#cfg-primary'); await page.locator('#cfg-primary').click();
-  await until(() => saved().primaryBotId === agentFixture.id, 'agent becomes fixture primary');
+  await until(async () => /已有工作空间绑定了主 Bot/.test(await page.locator('#toast').textContent()), 'workspace primary rejection');
+  check('Existing workspace rejects changing its primary and preserves the original primary', saved().primaryBotId === primaryId);
+  await app.close(); app = null;
+  profile = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-advanced-agent-profile-')); profiles.push(profile);
+  assert.equal(new Store(profile).save({ bots: [agentFixture], activeId: agentFixture.id, primaryBotId: agentFixture.id, configOpen: false, orgMinimal: false, view: 'chat', shared: { files: [], skills: [] } }).ok, true);
+  await launch(); await openPanel();
   await page.locator('#btn-more').click(); await page.locator('#btn-jarvis-toggle').click();
   if (await toggle().getAttribute('aria-expanded') === 'true') await toggle().click();
   await page.locator('#btn-more').click(); await page.locator('#btn-task').click();
@@ -217,10 +224,10 @@ async function run() {
   catch (error) { failure = error; console.error(error.stack); if (page) await shot('failure').catch(() => {}); }
   finally {
     if (app) await app.close().catch(error => { failure ||= error; app.process().kill('SIGKILL'); });
-    fs.rmSync(profile, { recursive: true, force: true });
+    for (const ownedProfile of profiles) fs.rmSync(ownedProfile, { recursive: true, force: true });
     const receipt = { ok: !failure, at: new Date().toISOString(), sourceRoot: repo, selectedApp: appPath || null,
       environment: 'Real isolated Electron, DOM, preload, main-process persistence; no credentials or models',
-      identity, temporaryProfileRemoved: !fs.existsSync(profile), passed: checks.length, failed: failure ? 1 : 0,
+      identity, temporaryProfileRemoved: profiles.every(ownedProfile => !fs.existsSync(ownedProfile)), passed: checks.length, failed: failure ? 1 : 0,
       checks, errors, requests, screenshots, limitation: 'Geometry and behavior checks; screenshot visual acceptance belongs to CX Luna.' };
     if (failure) receipt.failure = failure.message;
     fs.writeFileSync(path.join(out, 'bot-settings-advanced-verification.json'), JSON.stringify(receipt, null, 2) + '\n');

@@ -112,12 +112,14 @@ async function bodies(page) {
 }
 
 async function observeBodies(page, ms = 1400) {
-  const started = Date.now(), samples = []
-  while (Date.now() - started < ms) {
+  const started = Date.now(), deadline = started + Math.max(ms, 8000), samples = []
+  // Slow runners still need ten real observations as well as the full duration.
+  while ((Date.now() - started < ms || samples.length < 10) && Date.now() < deadline) {
     samples.push({ wallMs: Date.now() - started, bodies: await bodies(page) })
     await delay(80)
   }
   assert(samples.length >= 10, 'Body motion needs several actual wall-time samples')
+  assert(Date.now() - started >= ms, 'Body motion needs the full actual wall-time duration')
   const first = samples[0].bodies.filter(body => body.visible)
   assert(first.length >= 20, 'Dense body motion must be measured on actual visible marks')
   const ranges = first.map(body => {
