@@ -6,6 +6,14 @@
 
 只更新部署模型与真人团队说明。现有 team-mode 仍为本机拥有者接口，Node 令牌不冒称邮箱认证；团队／部门／项目沿用最新组织方案。0.12.3 运行源码、依赖、UI基线、App、真实资料与线上服务均未更改。验收为文档内容、报告数据及链接静态核对，不能当作邮箱服务已实现。
 
+## 2026-10-22 — Primary BOT 设置入口扩展（独立源码候选）
+
+从合流 a2eb901 建立 native-agent-settings-parity / codex/agent-settings-parity-20261022，仅侧聊已授权的设置入口工作。复用九个设置工具，增加中英文关键词发现、29个固定设置动作及实际回读，覆盖外观、执行器、监督授权、飞书、API/MCP、Magpie。新增异步提交/启动检查；持久服务不绑定设置对话的短期生命周期。按用户更正将默认英文称呼从 Memory BOT 改为 Primary BOT，中文仍为主 BOT，保留用户自定义标签。
+
+本批源码自动化：agent-settings 157/157；连接管理、外观、真实回环服务43/43；执行器169通过、1既有可选环境跳过，组间不累加。三套内置工具运行循环用确定性模型响应验证真实临时文件落盘，不等于真实模型/账号验收。UI142/1inline基线、语法与diff检查通过；没有修改renderer或UI基线文件。原始日志 research/agent-settings-parity-20261022，机器回执 docs/agent-settings-parity-verification.json。
+
+这是首批源码候选；全部设置覆盖、CLI/ACP工具接入、全APP页面遍历、安装包与正式安装尚未完成。已知缺口见 docs/agent-settings-parity.md。未修改并行主线WIP、canonical、用户资料、GitHub或生产服务；不得自动并入主线当前冻结包，后续按文件窄合。
+
 ## BOT-SERVICE 与团队合流（0.10.26 源码候选，2026-10-21）
 
 独立树 `native-bot-service-install / codex/bot-service-install-native` 从 BOT-SERVICE/API 0.10.25 `2b04250`，完整合并团队 `c35c84d`（产品 `e506597`），保留双方祖先。main IPC 冲突按独立服务循环合并；保留共享资产与文件 revision 回执、适配器、执行器创建、聊天交接和 API 模块。只引入团队入口与原团队 JS/CSS，不整树替换 renderer；原123项保护摘要与内联样式保持，加入团队两项为125，版本0.10.26。此合流不包含其他树的并行 WIP。 最终源码 API 与团队真实隔离 Electron 分别17/16项通过、运行身份和冻结字节一致；完整 npm 核心986/986及附加组通过（browser保留1既有skip），专项82、适配与创建68、最终守卫56分别通过，各组不相加。精确摘要与边界见[合流验收回执](bot-service-team-integration-verification.json)。

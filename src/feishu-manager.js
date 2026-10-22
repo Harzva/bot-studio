@@ -49,10 +49,10 @@ function validate(data) {
 }
 
 class FeishuManager {
-  constructor({ home, getState, config, bindingForBot, assertOpen = () => {}, loadSdk = () => require('@larksuiteoapi/node-sdk') }) {
+  constructor({ home, getState, config, bindingForBot, assertOpen = () => {}, beforeMutation = () => {}, loadSdk = () => require('@larksuiteoapi/node-sdk') }) {
     if (!path.isAbsolute(home) || typeof getState !== 'function') fail('INVALID_HOST');
     this.home = path.join(home, 'feishu'); this.file = path.join(this.home, 'settings.json');
-    Object.assign(this, { getState, config, assertOpen, loadSdk });
+    Object.assign(this, { getState, config, assertOpen, beforeMutation, loadSdk });
     this.data = { version: 1, connections: [] }; this.entries = new Map(); this.epochs = new Map(); this.pending = 0; this.closed = false;
     this.queue = Promise.resolve(); this.storageError = false;
     try {
@@ -74,7 +74,7 @@ class FeishuManager {
   }
   serialized(fn) {
     this.pending++;
-    const next = this.queue.then(() => { this.ready(); return fn(); }).finally(() => { this.pending--; });
+    const next = this.queue.then(() => { this.ready(); this.beforeMutation(); return fn(); }).finally(() => { this.pending--; });
     this.queue = next.catch(() => {}); return next;
   }
   connection(id) {
@@ -87,6 +87,7 @@ class FeishuManager {
     return this.entries.get(id);
   }
   commit(data) {
+    this.beforeMutation();
     validate(data); privateDir(this.home);
     try { writeJson(this.file, data); this.data = data; }
     catch (_) { fail('STATE_WRITE_FAILED', '飞书配置保存失败。'); }
@@ -117,7 +118,7 @@ class FeishuManager {
     return c;
   }
   save(input) {
-    try { this.ready(); this.prepareSave(input); } catch (error) { return Promise.reject(error); }
+    try { this.ready(); this.beforeMutation(); this.prepareSave(input); } catch (error) { return Promise.reject(error); }
     if (input.id) this.fence(input.id);
     return this.serialized(async () => {
       let c;
@@ -175,7 +176,7 @@ class FeishuManager {
     exact(input, ['id']); const c = this.connection(input.id), controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 15000);
     try {
-      const { sdk } = await this.modules(); this.ready();
+      const { sdk } = await this.modules(); this.ready(); this.beforeMutation();
       const client = new sdk.Client(this.sdkOptions(sdk, c, controller.signal));
       const response = await client.auth.v3.tenantAccessToken.internal({ data: { app_id: c.appId, app_secret: c.appSecret } });
       this.ready();
@@ -197,6 +198,7 @@ class FeishuManager {
     this.ready();
     if ((this.epochs.get(c.id) || 0) !== requestedEpoch) throw stopped();
     this.host.requireBot(c.botId);
+    this.beforeMutation();
     const run = { active: true, controller: new AbortController() };
     e.run = run; e.state = 'connecting'; e.error = '';
     const guard = () => {
@@ -205,8 +207,8 @@ class FeishuManager {
     };
     const failed = () => { if (!run.active || e.run !== run) return; this.stopConnection(c.id, 'failed', 'FEISHU_CONNECTION_FAILED').catch(() => { e.error = 'STATE_WRITE_FAILED'; }); };
     try {
-      const { sdk, createFeishuChannel } = await this.modules(); guard();
-      run.gateway = await this.host.ensureGateway(); guard();
+      const { sdk, createFeishuChannel } = await this.modules(); guard(); this.beforeMutation();
+      run.gateway = await this.host.ensureGateway(); guard(); this.beforeMutation();
       const grant = run.gateway.createBinding({ id: this.bindingPrefix(c.id) + crypto.randomUUID(), name: c.name, channel: 'feishu',
         botId: c.botId, allowedUsers: c.allowedUsers, allowTextDelegation: false, allowBrowserDelegation: false });
       run.binding = run.gateway.authenticate(grant.token);
@@ -243,7 +245,8 @@ class FeishuManager {
         catch (_) { if (run.active) { failed(); fail('CHANNEL_RECEIPT_WRITE_FAILED'); } }
       } });
       run.handshakeTimer = setTimeout(failed, 20000);
-      await run.ws.start({ eventDispatcher: dispatcher }); guard();
+      this.beforeMutation();
+      await run.ws.start({ eventDispatcher: dispatcher }); guard(); this.beforeMutation();
       // Official start() returns before the socket opens: only onReady confirms readiness.
       if (run.ws.getConnectionStatus?.().state === 'connected') ready();
       if (run.ws.getConnectionStatus?.().state === 'failed') { failed(); fail('FEISHU_CONNECTION_FAILED'); }
@@ -259,12 +262,12 @@ class FeishuManager {
     }
   }); }
   disconnect(input) {
-    try { this.ready(); exact(input, ['id']); this.connection(input.id); } catch (error) { return Promise.reject(error); }
+    try { this.ready(); this.beforeMutation(); exact(input, ['id']); this.connection(input.id); } catch (error) { return Promise.reject(error); }
     if (input?.id) this.fence(input.id);
     return this.serialized(async () => { exact(input, ['id']); this.connection(input.id); await this.stopConnection(input.id); return this.result(); });
   }
   remove(input) {
-    try { this.ready(); exact(input, ['id']); this.connection(input.id); } catch (error) { return Promise.reject(error); }
+    try { this.ready(); this.beforeMutation(); exact(input, ['id']); this.connection(input.id); } catch (error) { return Promise.reject(error); }
     if (input?.id) this.fence(input.id);
     return this.serialized(async () => { exact(input, ['id']); this.connection(input.id); await this.stopConnection(input.id);
       this.commit({ version: 1, connections: this.data.connections.filter(c => c.id !== input.id) });

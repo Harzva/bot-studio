@@ -24,8 +24,8 @@ function createSettingsTools({ RISK, failure }) {
   const destination = { target, botId: text, spaceId: text };
   return [
     definition('settings_describe', '查看可管理的设置',
-      '查看当前身份可用的设置能力、字段和限制；指定actionId读取该操作的参数结构；domain=targets分页列出实际可管理的Bot类、空间和实例ID。Bot是类，空间中的Bot是独立实例；组长只管理当前空间实例，主脑可管理全部。参数不能授予身份。',
-      { domain: text, actionId: text, offset: { type: 'integer', minimum: 0 }, limit: { type: 'integer', minimum: 1, maximum: 20 } }, [], 'settingsDescribe', true),
+      '用户要求任何设置时先用query按中英文关键词查找入口，会返回能力、参数结构、限制及回读动作；也可指定actionId精确查询。domain=targets分页列出可管理的Bot类、空间和实例ID。主BOT可管理全局设置；组长只管理本空间实例。unsupported表示尚未接入，不能声称已完成。修改后检查实际回读值和requiresRestart，不能把保存成功当作已经生效。参数不能授予身份。',
+      { domain: text, actionId: text, query: text, offset: { type: 'integer', minimum: 0 }, limit: { type: 'integer', minimum: 1, maximum: 20 } }, [], 'settingsDescribe', true),
     definition('settings_read', '读取配置定义',
       '读取Bot类、空间实例、空间Profile或用户偏好的配置投影和版本。没有密钥、聊天、私有文件或其他Bot记忆。先读取版本再修改。',
       destination, ['target'], 'settingsRead', true),

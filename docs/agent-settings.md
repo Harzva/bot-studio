@@ -6,7 +6,7 @@
 
 ## 从发现开始
 
-先调用 `settings_describe({"limit":20})`，按 `nextOffset` 翻页。结果区分 `allowed`、`requires-user`、`denied` 和 `unsupported`，能力出现在目录中不等于当前身份或宿主能执行它。
+先调用 `settings_describe({"query":"语言"})` 按中英文关键词查找入口，命中的 owner action 同时返回参数结构。也可调用 `settings_describe({"limit":20})`，按 `nextOffset` 翻页。结果区分 `allowed`、`requires-user`、`denied` 和 `unsupported`，能力出现在目录中不等于当前身份或宿主能执行它。新增外观、执行器与连接入口的范围和未完成项见[设置入口扩展](agent-settings-parity.md)。
 
 | 工具 | 用途 |
 | --- | --- |

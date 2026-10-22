@@ -10,6 +10,7 @@ const { normalizeBotSettings, snapshotBotSettings, PROFILE_FIELDS } = require('.
 const { normalizeProfile: normalizeWorkspaceProfile } = require('./workspace-meta-profile');
 const { normalizeContent: normalizeClassAssets } = require('./bot-class-assets');
 const { normalizeSidebarPreferences } = require('./sidebar-preferences');
+const { SETTINGS_CATALOG, settingDefinition } = require('./agent-settings-catalog');
 
 const LIMITS = Object.freeze({ bytes: 512 * 1024, depth: 12, properties: 100, items: 500, page: 20 });
 const PERMISSIONS = Object.freeze(['toolsEnabled', 'containerEnabled']);
@@ -71,6 +72,7 @@ const ownerEntries = [
   ['state.export', 'migration', true], ['state.import', 'migration', true], ['state.reset', 'migration', true]
 ];
 const SETTINGS_CAPABILITIES = Object.freeze([
+  ...SETTINGS_CATALOG.map(({ id, domain, operation, sensitive, title }) => Object.freeze({ id, domain, operation, sensitive, title, access: 'primary', adapter: 'ownerAction' })),
   ...entries.map(([id, domain, operation, access, adapter, sensitive = false]) => Object.freeze({ id, domain, operation, access, adapter, sensitive })),
   ...ownerEntries.map(([id, domain, sensitive]) => Object.freeze({ id, domain,
     operation: sensitive ? 'write' : 'read', access: 'primary', adapter: 'ownerAction', sensitive }))
@@ -353,7 +355,14 @@ function createAgentSettingsService(options = {}) {
     const actor = bindActor(input);
     return Object.freeze({
       async settingsDescribe(input = {}, ctx = {}) {
-        object(input, ['domain', 'offset', 'limit', 'actionId']); check(ctx.signal); const authority = current(actor);
+        object(input, ['domain', 'offset', 'limit', 'actionId', 'query']); check(ctx.signal); const authority = current(actor);
+        if (input.query !== undefined && (typeof input.query !== 'string' || input.query.length > 200 || input.query.includes('\0'))) fail('SETTINGS_INVALID', '设置搜索词无效。');
+        const query = (input.query || '').trim().toLocaleLowerCase();
+        const aliases = { bot: '机器人 主脑 主BOT 超级大脑 名称 角色 模型 权限 标签 persona model permissions labels',
+          instance: '实例 BOT 设置', workspace: '工作空间 小组 组长 Profile 工作台 workbench', appearance: '外观 显示 偏好 主题 语言 标签 徽章 中英文 sidebar labels',
+          execution: '执行器 CLI ACP 模型 思考强度 绑定 reasoning', connections: '连接 模型 API 密钥 渠道 Telegram 飞书 MCP',
+          plugins: '插件 DSH Profile preset workbench 工作台', memory: '记忆 摘要', shared: '共享 知识 技能',
+          skills: '技能', files: '文件 仓库', 'instance-files': '实例 私有文件', migration: '导入 导出 备份 迁移 重置', host: '节点 云 主机 Node', permissions: '权限 监督 supervision' };
         const offset = input.offset === undefined ? 0 : revision(input.offset);
         const limit = input.limit === undefined ? LIMITS.page : revision(input.limit);
         if (limit < 1 || limit > LIMITS.page || input.domain !== undefined && typeof input.domain !== 'string') fail('SETTINGS_INVALID', '能力查询分页无效。');
@@ -371,10 +380,12 @@ function createAgentSettingsService(options = {}) {
           return { schema: 'openbot.agent-settings-targets/1', total: rows.length, items: rows.slice(offset, offset + size),
             nextOffset: offset + size < rows.length ? offset + size : null };
         }
-        const items = SETTINGS_CAPABILITIES.filter(item => (input.domain === undefined || item.domain === input.domain) && (input.actionId === undefined || item.id === input.actionId)).map(item => {
+        const items = SETTINGS_CAPABILITIES.filter(item => (input.domain === undefined || item.domain === input.domain) && (input.actionId === undefined || item.id === input.actionId) &&
+          (!query || [item.id, item.title, aliases[item.domain], item.id.startsWith('preferences.') ? Object.keys(PREFS).join(' ') : '',
+            item.id.startsWith('class.') || item.id.startsWith('instance.') ? PROFILE_FIELDS.join(' ') : ''].join(' ').toLocaleLowerCase().includes(query))).map(item => {
           let status = 'allowed', reason = '';
           if (!capabilityAvailable(item)) {
-            status = 'unsupported'; reason = '当前宿主没有接入此操作。';
+            status = 'unsupported'; reason = item.adapter === 'ownerAction' && typeof host.ownerAction?.reason === 'function' ? host.ownerAction.reason(item.id) : '当前宿主没有接入此操作。';
           } else if (item.access === 'primary' && !authority.primary || item.access === 'leader' && !authority.primary && !authority.leader ||
               item.access === 'private-self' && (actor.spaceId === null || actor.mode !== 'private')) {
             status = 'denied'; reason = item.access === 'private-self' ? '实例私有记忆仅可在本空间自己的私聊访问。' : '当前会话的实际角色不允许此操作。';
@@ -387,7 +398,10 @@ function createAgentSettingsService(options = {}) {
             status = typeof host.approve === 'function' ? 'requires-user' : 'unsupported';
             reason = typeof host.approve === 'function' ? '需要标准用户授权，批准后仍重新核对范围。' : '需要用户授权，但当前没有授权通道。';
           }
-          return { id: item.id, domain: item.domain, operation: item.operation, status, ...(reason ? { reason } : {}), ...(input.actionId !== undefined && item.adapter === 'ownerAction' && typeof host.ownerAction?.describe === 'function' ? { argsSchema: host.ownerAction.describe(item.id) } : {}) };
+          const definition = settingDefinition(item.id);
+          return { id: item.id, domain: item.domain, operation: item.operation, status, ...(item.title ? { title: item.title } : {}),
+            ...(definition?.readback ? { readbackAction: definition.readback } : {}), ...(definition?.note ? { note: definition.note } : {}),
+            ...(reason ? { reason } : {}), ...((input.actionId !== undefined || query) && item.adapter === 'ownerAction' && typeof host.ownerAction?.describe === 'function' ? { argsSchema: host.ownerAction.describe(item.id) } : {}) };
         });
         return { schema: 'openbot.agent-settings-capabilities/1', actor: { botId: actor.botId, spaceId: actor.spaceId },
           role: authority.primary ? 'primary' : authority.leader ? 'leader' : 'self', total: items.length,

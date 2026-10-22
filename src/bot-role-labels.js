@@ -3,7 +3,7 @@
 // Cosmetic display names only: callers derive the role from actual identity/membership.
 const ROLES = Object.freeze(['primary','leader','member']);
 const LANGUAGES = Object.freeze(['zh','en']);
-const DEFAULT_ROLE_LABELS = Object.freeze({primary:Object.freeze({zh:'主 BOT',en:'Memory BOT'}),leader:Object.freeze({zh:'组长',en:'Group lead'}),member:Object.freeze({zh:'成员 BOT',en:'Member BOT'})});
+const DEFAULT_ROLE_LABELS = Object.freeze({primary:Object.freeze({zh:'主 BOT',en:'Primary BOT'}),leader:Object.freeze({zh:'组长',en:'Group lead'}),member:Object.freeze({zh:'成员 BOT',en:'Member BOT'})});
 function invalid(){throw Object.assign(new Error('BOT显示标签格式无效。'),{code:'BOT_ROLE_LABELS_INVALID'});}
 function entries(value,allowed){
  if(!value||![Object.prototype,null].includes(Object.getPrototypeOf(value)))invalid();

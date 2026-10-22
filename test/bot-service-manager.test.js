@@ -337,3 +337,16 @@ test('published API binding drift cancels its isolated session without using per
   f.manager.bindingForBot=async value=>catalog.bindingForBot(value);
   assert.equal(f.manager.availability(bot),'EXECUTOR_BINDING_CHANGED','asynchronous routing checks fail closed');
 });
+
+test('Agent-started API service keeps serving after its settings turn ends', options, async t => {
+  const { createSettingsCommitContext } = require('../src/agent-settings-commit-context');
+  const context = createSettingsCommitContext();
+  const f = await fixture(t, { beforeMutation: context.assertCurrent }), pub = await f.publish();
+  const grant = await f.grant(pub), controller = new AbortController();
+  await context.run({ signal: controller.signal, assertAuthorized() {} }, () => f.manager.start());
+  controller.abort();
+  const root = '/v1/bots/' + pub;
+  const sent = await f.api(grant.token, 'POST', root + '/requests', request('after-settings-turn'));
+  assert.equal(sent.status, 200);
+  assert.equal((await f.done(grant.token, root, sent.body.request.id)).request.status, 'done');
+});

@@ -115,7 +115,7 @@ const { BotServiceManager } = require('./src/bot-service-manager');
 let botServiceManager;
 function botServices() {
   if (!botServiceManager) botServiceManager = new BotServiceManager({ home: app.getPath('userData'),
-    getState: () => currentState, config, assertOpen: assertExecutionOpen,
+    getState: () => currentState, config, assertOpen: assertExecutionOpen, beforeMutation: settingsCommitContext.assertCurrent,
     bindingForBot: bot => executorCatalog.bindingForBot(bot) });
   return botServiceManager;
 }
@@ -123,13 +123,13 @@ const { FeishuManager } = require('./src/feishu-manager');
 const { MagpieManager } = require('./src/magpie-manager');
 let magpieManager;
 function magpieConnections() {
-  if (!magpieManager) magpieManager = new MagpieManager({ home: app.getPath('userData'), config, assertOpen: assertExecutionOpen });
+  if (!magpieManager) magpieManager = new MagpieManager({ home: app.getPath('userData'), config, assertOpen: assertExecutionOpen, beforeMutation: settingsCommitContext.assertCurrent });
   return magpieManager;
 }
 let feishuManager;
 function feishuConnections() {
   if (!feishuManager) feishuManager = new FeishuManager({ home: app.getPath('userData'),
-    getState: () => currentState, config, assertOpen: assertExecutionOpen,
+    getState: () => currentState, config, assertOpen: assertExecutionOpen, beforeMutation: settingsCommitContext.assertCurrent,
     bindingForBot: bot => executorCatalog.bindingForBot(bot) });
   return feishuManager;
 }
@@ -4194,6 +4194,7 @@ app.whenReady().then(async () => {
   }
   unifiedProfileStartupFence = false;
   appearance = new Appearance(app.getPath('userData'), nativeTheme, { systemLocale: app.getLocale() });
+  settingsCommitContext.protect(appearance, ['save']);
   desktopRuntimeInfo = createRuntimeInfo({ root: app.getAppPath(), kind: 'desktop', packaged: app.isPackaged, appVersion: app.getVersion() });
   // Finder does not inherit the interactive shell's PATH or HTTP proxy vars.
   Object.assign(process.env, desktopEnvironment());

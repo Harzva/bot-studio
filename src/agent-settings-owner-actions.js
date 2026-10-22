@@ -8,6 +8,7 @@ const { primaryIdentity } = require('./primary-identity');
 const { normalizeHiddenBotIds } = require('./bot-scope');
 const { safeName } = require('./store');
 const { normalizeBotSettings, LIMITS: PROFILE_LIMITS } = require('./workspace-bot-instance');
+const { SETTINGS_CATALOG, settingDefinition, validateSettingArgs } = require('./agent-settings-catalog');
 
 function fixedSet(values) {
   const set = new Set(values);
@@ -15,6 +16,7 @@ function fixedSet(values) {
   return Object.freeze(set);
 }
 const OWNER_SETTING_CHANNELS = fixedSet([
+  ...SETTINGS_CATALOG.map(entry => entry.channel),
   'config:get', 'config:profile-upsert', 'config:profile-select', 'config:set', 'llm:test', 'llm:summarize',
   'node:get', 'node:set', 'node:test', 'agents:list', 'agents:workspace-snapshot', 'agents:workspace-configure', 'agents:workspace-onboard',
   'channel:status', 'channel:bind', 'channel:unbind', 'channel:access', 'channel:set-access',
@@ -289,6 +291,9 @@ function createOwnerSettingsActions({ invoke, getState, commitState, config, sto
   }
   function reason(actionId) {
     if (typeof actionId !== 'string') return '未知设置意图，不能直接调用 IPC。';
+    const definition = settingDefinition(actionId);
+    if (definition) return [definition, ...(definition.readback ? [settingDefinition(definition.readback)] : [])]
+      .every(entry => entry && hasChannel(entry.channel)) ? '' : '当前宿主没有接入这项设置及其回读入口。';
     if (Object.hasOwn(UNSUPPORTED, actionId)) return UNSUPPORTED[actionId];
     if (Object.hasOwn(CHANNELS, actionId)) {
       const missing = CHANNELS[actionId].filter(channel => !hasChannel(channel));
@@ -308,9 +313,28 @@ function createOwnerSettingsActions({ invoke, getState, commitState, config, sto
     return '';
   }
   async function action(actionId, args = {}, ctx = {}) {
-    if (typeof actionId !== 'string' || !Object.hasOwn(CHANNELS, actionId) && !DIRECT.has(actionId) && !Object.hasOwn(UNSUPPORTED, actionId)) fail('SETTINGS_INVALID', '未知设置意图，不能直接调用 IPC。');
+    if (typeof actionId !== 'string' || !settingDefinition(actionId) && !Object.hasOwn(CHANNELS, actionId) && !DIRECT.has(actionId) && !Object.hasOwn(UNSUPPORTED, actionId)) fail('SETTINGS_INVALID', '未知设置意图，不能直接调用 IPC。');
     const unavailable = reason(actionId); if (unavailable) fail('SETTINGS_UNAVAILABLE', unavailable);
     guard(ctx);
+    const definition = settingDefinition(actionId);
+    if (definition) {
+      validateSettingArgs(definition, args);
+      if (args.botId !== undefined) bot(args.botId);
+      const params = definition.argument ? [args[definition.argument]] : Object.keys(args).length ? [clone(args)] : [];
+      const result = await call(definition.channel, params, ctx, definition.operation === 'write');
+      if (!definition.readback || result?.ok === false || result?.accessRevoked || result?.cancelled) return result;
+      const readArgs = Object.fromEntries((definition.readbackFields || []).map(key => [key, args[key]]));
+      try {
+        const readback = await action(definition.readback, readArgs, ctx);
+        if (readback?.ok === false) return { ...result, committed: true, readbackRequired: true, readbackAction: definition.readback };
+        return { ...result, committed: true, readbackAction: definition.readback, readback };
+      } catch (_) {
+        // Once the write has committed, a failed read must not invite the model
+        // to repeat a publication, restart a service or overwrite a newer value.
+        try { guard(ctx); } catch (_) { return { ok: true, committed: true, accessRevoked: true, readbackRequired: true }; }
+        return { ...result, committed: true, readbackRequired: true, readbackAction: definition.readback };
+      }
+    }
     // Top-level key sets are checked independently for every reviewed intent.
     switch (actionId) {
       case 'connections.list': plain(args, []); return call('config:get', [], ctx);
@@ -531,8 +555,9 @@ function createOwnerSettingsActions({ invoke, getState, commitState, config, sto
     }
   }
   Object.defineProperties(action, { supports: { value: actionId => typeof actionId === 'string' && !reason(actionId) },
-    reason: { value: reason }, describe: { value: actionId => typeof actionId === 'string' && Object.hasOwn(OWNER_ACTION_ARGUMENTS, actionId) ? clone(OWNER_ACTION_ARGUMENTS[actionId]) : null },
-    supportedActions: { get: () => [...Object.keys(CHANNELS), ...DIRECT].filter(actionId => !reason(actionId)) } });
+    reason: { value: reason }, describe: { value: actionId => settingDefinition(actionId) ? clone(settingDefinition(actionId).argsSchema)
+      : typeof actionId === 'string' && Object.hasOwn(OWNER_ACTION_ARGUMENTS, actionId) ? clone(OWNER_ACTION_ARGUMENTS[actionId]) : null },
+    supportedActions: { get: () => [...SETTINGS_CATALOG.map(entry => entry.id), ...Object.keys(CHANNELS), ...DIRECT].filter(actionId => !reason(actionId)) } });
   return action;
 }
 
