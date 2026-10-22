@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "openbot-native-ui-20261022-role-labels",
-  "uiSourceCommit": "69773d889b96611491788f101ca6b28693daa966",
+  "uiSourceCommit": "3a07af76f6234e23ac2da51636827faab86f2db4",
   "kernelSourceCommit": "61b7a11342ef89055c2db5999d20aeb2fdb49e2c",
   "installedSourceSha256": "dcec77f19c765a9163df938fd4101b029f2d7ee23aa080086eb0692063212194",
   "files": {
@@ -40,7 +40,7 @@
     "renderer/openbot-inspector.js": "f832fd6be553bfc0152489155c1caa0bfe093c16a0614d4d9e62a30cc5a5956f",
     "renderer/openbot-macos.css": "938326ec96d686741df4ff4c20609dd709d66b4722297c997224a4fc778bbe67",
     "renderer/openbot-markdown.js": "94bb82e322b948acfc672e07d08233f54eec3b91bb0e32eff896d2905f482a05",
-    "renderer/openbot-office.css": "ab9646ba47784232af28f9e28b8eaba48aaecc4c3b4e303ea6da8743eaf08d48",
+    "renderer/openbot-office.css": "0d5f5f2fd735a054acfa6fe2935340f0661d8f0082800ec1f63dd35ba5a1128b",
     "renderer/openbot-presence.js": "9279f380833b2ee879420de09d386d3604bc51a19c322b67838e532576a24397",
     "renderer/openbot-produce-characters.js": "6e723ebbd02f5b9af789a191aa45e8281864ee395eb54f3016fddbfdf5604ded",
     "renderer/openbot-quiet-ui.css": "4699d73a52503bd2fe866ce7968e7ef2fb58d51087cf261015f044963f4c52e0",
@@ -146,7 +146,7 @@
     "renderer/openbot-project-collaboration.css": "7a6d16f6e89466e0e56f79af874f741a3310ef6a5a1866d2517c84971f0f229c",
     "renderer/openbot-project-collaboration.js": "2a611e64e32a2d36fa97f9cb318b1479b2f00b427c18c1c3e0989d6c463aa93c",
     "renderer/openbot-unified-workspace.css": "d787b96157fa2386baebb966fd85afac70e3544e33d6c0ca0ce58bfa30c0fedf",
-    "renderer/openbot-unified-workspace.js": "ea61e27ad71d3f9f1cfa0e58bd23cf1fc7be32477b7d0d16dc94f5616e73c9b1",
+    "renderer/openbot-unified-workspace.js": "8f7a9ec0f04678f92c2d672e34c40be08e069509af52dcc58982d2cd0185ba36",
     "src/bot-role-labels.js": "f1b20d4f8fec9ae8599543b6f474a375a29fae7eadaa825ea705cd527599d508",
     "renderer/openbot-role-label-settings.css": "e486b90df5da244e205261eadf7951140827fafd96b88159a7dd82e2a2c8ffc2"
   },
