@@ -1,0 +1,228 @@
+{
+  "schema": 1,
+  "status": "candidate-verified",
+  "ok": true,
+  "version": "0.10.32",
+  "createdAt": "2026-10-22T08:14:22+0800",
+  "scope": "Local native macOS arm64 candidate; not installed or publicly published",
+  "productCommit": "aa65feff11ac0d1754e210acff31cf3897aaeff0",
+  "baselineCommit": "d1af14e",
+  "testCommit": "e25976e",
+  "sourceSha256": "d853ea3194d87f2dca024e9f8a0a751762531a9a04440d15f2b2f66ba46d6c69",
+  "sourceFiles": 377,
+  "base": {
+    "officialCommit": "4f6328173a273e3f6dac721869f9955e1b8e41a6",
+    "unifiedExecutorsCommit": "5a919a615a082560efd83ca62fbec61fbd1aa601",
+    "officialAsarSha256": "845dce55e6e8b26938d2a8881616114a896f1cd29b895508206cabe7fdf6759b",
+    "officialTreeClean": true,
+    "officialAppReplaced": false,
+    "realUserHomeUsed": false
+  },
+  "evidenceRoot": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261022-harness-router",
+  "uiBaseline": {
+    "ok": true,
+    "schema": 1,
+    "id": "openbot-native-ui-20261022-harness-router",
+    "uiSourceCommit": "aa65feff11ac0d1754e210acff31cf3897aaeff0",
+    "kernelSourceCommit": "aa65feff11ac0d1754e210acff31cf3897aaeff0",
+    "installedSourceSha256": "26fe7eaa3ae253ce9f195e41bb7ac0e5c8d8a98b3c82509adbe8383c9a5a40b0",
+    "protectedFiles": 133,
+    "inlineStyleBlocks": 1,
+    "protectedSha256": "bd4f489e8e7d5bdbdc16af6f368c2b0bd4d5ffd7acdb86c9b091c07a87330ed3"
+  },
+  "npm": {
+    "log": "source/full-npm-24.log",
+    "exitCode": 0,
+    "corePassed": 986,
+    "coreTotal": 986,
+    "additionalTap": {
+      "tests": 1387,
+      "pass": 1385,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 2
+    },
+    "followupAfterVersionChange": {
+      "log": "source/version-compatibility-25.log",
+      "passed": 23
+    },
+    "baselineTests": 58
+  },
+  "sourceUi": {
+    "configuration": {
+      "passed": 16,
+      "receipt": "ui-config-host/result.json"
+    },
+    "creation": {
+      "passed": 9,
+      "receipt": "ui-creation-host/bot-creation-verification.json"
+    },
+    "handoff": {
+      "passed": 13,
+      "receipt": "ui-handoffs-host/receipt.json"
+    }
+  },
+  "packageTests": {
+    "package-router": {
+      "ok": true,
+      "checks": 16,
+      "cleaned": true,
+      "exitCount": 4,
+      "exits": [
+        {
+          "code": 0,
+          "signal": null
+        },
+        {
+          "code": 23,
+          "signal": null
+        },
+        {
+          "code": 0,
+          "signal": null
+        },
+        {
+          "code": 0,
+          "signal": null
+        }
+      ],
+      "errors": [
+        "Error invoking remote method 'state:save': Error: 配置恢复尚未完成，请保留数据目录并核查恢复后再操作。"
+      ]
+    },
+    "package-api": {
+      "ok": true,
+      "checks": 17,
+      "cleaned": true,
+      "exitCount": 2,
+      "exits": [
+        {
+          "graceful": true,
+          "processSignalSent": false,
+          "code": 0,
+          "signal": null
+        },
+        {
+          "graceful": true,
+          "processSignalSent": false,
+          "code": 0,
+          "signal": null
+        }
+      ],
+      "errors": []
+    },
+    "package-team": {
+      "ok": true,
+      "checks": 16,
+      "cleaned": true,
+      "exitCount": 2,
+      "exits": [
+        {
+          "graceful": true,
+          "processSignalSent": false
+        },
+        {
+          "graceful": true,
+          "processSignalSent": false
+        }
+      ],
+      "errors": []
+    },
+    "package-feishu": {
+      "ok": true,
+      "checks": 21,
+      "cleaned": true,
+      "exitCount": 2,
+      "exits": [
+        {
+          "code": 0,
+          "signal": null
+        },
+        {
+          "code": 0,
+          "signal": null
+        }
+      ],
+      "errors": []
+    }
+  },
+  "expectedFaultEvidence": [
+    "Unified executor test deliberately exits one owned process with code23 to verify unknown/restart fencing.",
+    "Corrupt-state test intentionally rejects state:save; recorded error is the expected fail-closed assertion."
+  ],
+  "release": {
+    "ok": true,
+    "version": "0.10.32",
+    "app": "/var/folders/t5/7s2qd_ds6fz40jv3r39nb8n40000gn/T//openbot-build.vhJuaE/output/OpenBot-darwin-arm64/OpenBot.app",
+    "dmg": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-harness-router/dist/OpenBot-0.10.32-arm64.dmg",
+    "sourceSha256": "d853ea3194d87f2dca024e9f8a0a751762531a9a04440d15f2b2f66ba46d6c69",
+    "uiBaseline": {
+      "ok": true,
+      "schema": 1,
+      "id": "openbot-native-ui-20261022-harness-router",
+      "uiSourceCommit": "aa65feff11ac0d1754e210acff31cf3897aaeff0",
+      "kernelSourceCommit": "aa65feff11ac0d1754e210acff31cf3897aaeff0",
+      "installedSourceSha256": "26fe7eaa3ae253ce9f195e41bb7ac0e5c8d8a98b3c82509adbe8383c9a5a40b0",
+      "protectedFiles": 133,
+      "inlineStyleBlocks": 1,
+      "protectedSha256": "bd4f489e8e7d5bdbdc16af6f368c2b0bd4d5ffd7acdb86c9b091c07a87330ed3"
+    },
+    "dependencyCount": 690,
+    "productionSha256": "72e1b008386087e44305d6b5852dc51f3d3b265dd8c4d679134fb3020dae2d30",
+    "dshRuntime": {
+      "version": "0.6.0",
+      "unpacked": true,
+      "nodeVersion": "22.23.3"
+    },
+    "dmgSha256": "2472a000e9caa273b5c5bd0de87a21c599b4b216c0eeed7726417a35a3a980a4",
+    "signature": "ad-hoc; not notarized"
+  },
+  "artifact": {
+    "ok": true,
+    "candidateApp": "/private/var/folders/t5/7s2qd_ds6fz40jv3r39nb8n40000gn/T/openbot-build.vhJuaE/output/OpenBot-darwin-arm64/OpenBot.app",
+    "permanentApp": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261022-harness-router/delivery/OpenBot.app",
+    "dmg": "/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261022-harness-router/delivery/OpenBot-0.10.32-harness-router-arm64.dmg",
+    "entries": 76131,
+    "files": 69442,
+    "manifestSha256": "2cf71d9540faf09f8f021dc209d41f0fad6e2b04bc96370879123712c6659579",
+    "asarSha256": "0e7772314dbfd9da84681231073206cbac98f33710f9dc0d2df012f757f488b6",
+    "dmgSha256": "2472a000e9caa273b5c5bd0de87a21c599b4b216c0eeed7726417a35a3a980a4",
+    "sourceSha256": "d853ea3194d87f2dca024e9f8a0a751762531a9a04440d15f2b2f66ba46d6c69",
+    "matches": {
+      "copyBytesModesLinks": true,
+      "mountedDmgBytesModesLinks": true
+    },
+    "mountedReadOnly": true,
+    "detachedNormally": true,
+    "signature": "ad-hoc; not notarized",
+    "createdAt": "2026-10-22T08:10:07+0800"
+  },
+  "visual": {
+    "receipt": "source/visual-final-37.json",
+    "result": "accepted with minor capture/readability notes; no blocking clipping or overlap observed",
+    "screenshots": 33,
+    "notes": [
+      "At 980px some long names/descriptions ellipsize; open creation picker may overlay the lower form until closed or selected.",
+      "Retry affordance in the creation catalog error state is visually subtle.",
+      "Inner scrolling can clip partial rows at scroll boundaries; action footers remain visible in package review."
+    ]
+  },
+  "cleanup": {
+    "receipt": "source/launchservices-cleanup-36b.json",
+    "ownedLaunchServicesRegistration": 0,
+    "canonicalRegistrationPreserved": true,
+    "activeOwnedProcesses": 0,
+    "successfulProfilesRemoved": true,
+    "historicalFailureEvidencePreserved": true
+  },
+  "limitations": [
+    "Nineteen catalog entries are not nineteen verified vendor accounts.",
+    "WorkBuddy discovery found ACP launch options but isolated runtime and plain-Node control aborted before CLI entry; no handshake, login or task success.",
+    "Windows and generic remote-provider routing were not delivered in this phase.",
+    "Task snapshots record actual execution provenance; they are not a unified tool/usage event log or replay instruction.",
+    "Adapter updates/rollback activate after normal restart; rollback has a backend operation, not a completed rollback UI.",
+    "Ad-hoc signed macOS arm64 package; not notarized."
+  ],
+  "published": false,
+  "installed": false
+}
