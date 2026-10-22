@@ -232,6 +232,16 @@
         try { target.setSelectionRange(record.start, record.end); } catch (_) { }
       }
     }
+    function alignInScrollContainer(container, target, topInset) {
+      if (!container || !target) return;
+      var containerRect = container.getBoundingClientRect();
+      var targetRect = target.getBoundingClientRect();
+      var visibleTop = containerRect.top + container.clientTop;
+      var delta = targetRect.top - visibleTop - (topInset || 0);
+      if (Math.abs(delta) < 1) return;
+      var maxScroll = Math.max(0, container.scrollHeight - container.clientHeight);
+      container.scrollTop = Math.max(0, Math.min(maxScroll, container.scrollTop + delta));
+    }
     function replaceMount(mount, next) {
       if (!mount) return;
       var focus = captureFocus(mount);
@@ -928,7 +938,11 @@
       var form = el('form', 'opc-create-form');
       var heading = el('div', 'opc-section-heading-row');
       heading.append(el('h3', '', tr('新建任务', 'Create a task')));
-      heading.append(button(tr('取消', 'Cancel'), 'opc-link-button', function () { state.showCreate = false; renderAll(); }, 'cancel-new-task'));
+      heading.append(button(tr('取消', 'Cancel'), 'opc-link-button', function () {
+        state.showCreate = false;
+        renderAll();
+        restoreFocus(engineeringMount, { key: 'open-create-task', start: null, end: null });
+      }, 'cancel-new-task'));
       var owner = field('select', 'create-task-owner', 'opc-control');
       owner.setAttribute('aria-label', tr('任务负责人 BOT', 'Task owner BOT'));
       var ownerOptions = bots().map(function (bot) { return { value: refId(bot), label: bot.name || refId(bot) }; });
@@ -964,8 +978,14 @@
       else {
         var taskHeading = el('div', 'opc-section-heading-row opc-task-heading');
         taskHeading.append(el('h3', '', tr('任务', 'Tasks')));
-        var newTask = button(tr('新建任务', 'New task'), 'opc-button opc-primary', function () { var form = section.querySelector('.opc-create-form'); if (form) { form.hidden = false; restoreFocus(section, { key: 'create-task-goal', start: null, end: null }); } }, 'open-create-task');
-        newTask.addEventListener('click', function () { state.showCreate = true; });
+        var newTask = button(tr('新建任务', 'New task'), 'opc-button opc-primary', function () {
+          var form = section.querySelector('.opc-create-form');
+          if (!form) return;
+          state.showCreate = true;
+          form.hidden = false;
+          alignInScrollContainer(section, form.querySelector('.opc-section-heading-row'), 8);
+          restoreFocus(section, { key: 'create-task-goal', start: null, end: null });
+        }, 'open-create-task');
         taskHeading.append(newTask); section.append(taskHeading);
         var createForm = createTaskForm(); createForm.hidden = !state.showCreate; section.append(createForm);
         section.append(taskTable());
