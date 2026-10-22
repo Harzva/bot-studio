@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "id": "openbot-native-ui-20261022-meta-profile-import",
-  "uiSourceCommit": "f51a4f469f387ff63c3ff038b95ffbca6b6a2b85",
-  "kernelSourceCommit": "1c9d12de8c414ff71aa3a16821b14322f7bb4c93",
-  "installedSourceSha256": "d8038bc0aed8b9b274665e3b6fad507737a92e1e73ebd3121ab455b23f0bfaa1",
+  "id": "openbot-native-ui-20261022-codex-continuity",
+  "uiSourceCommit": "491458e443ceaadc28f628931cef4421b487b066",
+  "kernelSourceCommit": "ee80c1b61476ea7571cdc30bd9696fa9d81a9b98",
+  "installedSourceSha256": "6c7b61d7d3fab05eb226c7354fa72776bd3a33e04d9c45c474f1f707a49d0f7d",
   "files": {
     "src/board-layout.js": "7ecc7bb8eb45e125adc79c94dd2b2a7c57d41b922ca9792b2411983ab6b2d094",
     "renderer/assets/openbot-icon.png": "d656a08e7a7a0f598ca6f0a88766f917554b2cb075b316e430e4dc413a35840e",
@@ -146,13 +146,13 @@
     "renderer/openbot-project-collaboration.css": "7a6d16f6e89466e0e56f79af874f741a3310ef6a5a1866d2517c84971f0f229c",
     "renderer/openbot-project-collaboration.js": "2a611e64e32a2d36fa97f9cb318b1479b2f00b427c18c1c3e0989d6c463aa93c",
     "renderer/openbot-unified-workspace.css": "f67ac4b126233029fe7209118468aabee79b9c7dd2b5d71f8068c5985aa0b9d6",
-    "renderer/openbot-unified-workspace.js": "241f8b477c0c051c71de068f9be05a440afc7272327153298f4a15cd1e1c86c8",
+    "renderer/openbot-unified-workspace.js": "7b37f0bf9ac4928a7528511a65d6cfc88d2aed24358fdcda93a14149efd6f3f9",
     "src/bot-role-labels.js": "f1b20d4f8fec9ae8599543b6f474a375a29fae7eadaa825ea705cd527599d508",
     "renderer/openbot-role-label-settings.css": "e486b90df5da244e205261eadf7951140827fafd96b88159a7dd82e2a2c8ffc2",
     "renderer/openbot-chat-message-actions.js": "efbf0dbee31a1624bbed76d9a489fa6efe913ab6588d4a5db1a2b01b1f2f012b",
     "renderer/openbot-chat-message-actions.css": "9755fdecdd92afb21dbfd4a2ce1d679943ae769d8706a64aa133ca90b70db16d",
     "renderer/openbot-sidebar-resize.js": "a96308328984c63ebae1e904f135a8cc89fb155cba85081aafc505207e33b5ff",
-    "renderer/openbot-local-discovery.js": "b66d86c552f42a3a4a2faad6dc99e5d3d975e5ea2191a8a618ac28d95d883596",
+    "renderer/openbot-local-discovery.js": "a1da7cce8c3e5b8053f0435e1629816554a6db75ec303d599fd30d6d8ad10e79",
     "renderer/openbot-local-discovery.css": "874e223311eff697951c5f91df6a5108a135d86bdffdcb6e4e00ccbc09e2772b"
   },
   "inlineStyles": {
