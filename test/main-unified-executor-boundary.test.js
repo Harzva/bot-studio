@@ -4,13 +4,15 @@ const fs = require('node:fs'), path = require('node:path'), vm = require('node:v
 const { ExecutorCatalog } = require('../src/executor-catalog');
 const { ExecutorService } = require('../src/executor-service');
 const { ExecutorDispatch } = require('../src/executor-dispatch');
+const { ThreadExecutionProfiles } = require('../src/thread-execution-profiles');
 const source = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
 async function fixture(status = 'idle', engine = 'dsh', harness = 'dsh') {
   let state = { bots: [{ id: 'writer', ...(harness == null ? {} : {harness}), model: 'owned', executorState: { status, ...(status !== 'idle' ? {runId:'old'} : {}) } }] }, starts = 0;
   const dispatch = new ExecutorDispatch();
   const service = new ExecutorService({ catalog: new ExecutorCatalog(), getState: () => state,
     commitState: next => {state=next;return {ok:true};}, authorize:()=>true, checkpoint:()=>({owned:true}) });
-  const context = { path, app:{getPath:()=>'/tmp/owned-unified-boundary'}, unifiedWorkspaceServicePromise:null,
+  const context = { path, app:{getPath:()=>'/tmp/owned-unified-boundary'}, unifiedWorkspaceServicePromise:null, unifiedThreadExecutionProfiles:null,
+    ThreadExecutionProfiles, executorCatalog:new ExecutorCatalog(),
     assertExecutionOpen(){},getOrgWorkspaceService:async()=>({state:()=>({spaces:[],instances:[]})}),getTeamModeService:async()=>({}),
     isNodeBot:()=>false,hasWorkspaceBinding:()=>false,agentDriver:require('../src/agent-driver'),executionHost:{describe:()=>({id:'local'})},unifiedDigest:()=> 'owned',
     botApiSettings:()=>({model:'owned'}),config:{effective:()=>({})},botById:()=>state.bots[0],

@@ -1,7 +1,7 @@
 {
   "name": "openbot",
   "productName": "OpenBot",
-  "version": "0.12.4",
+  "version": "0.12.5",
   "description": "OpenBot - local AI bots, private workspaces and task execution",
   "main": "main.js",
   "license": "MIT",
@@ -136,7 +136,8 @@
     "test:executors-ui": "node test/unified-executors.e2e.js",
     "test:executors-native": "node test/executor-native-local.e2e.js",
     "test:local-discovery": "node --test test/local-discovery.test.js test/discovery-profile.test.js test/local-discovery-host.test.js test/discovery-application.test.js test/project-conversation-service.test.js test/main-local-discovery.test.js",
-    "test:agent-history": "node --test test/agent-history.test.js"
+    "test:agent-history": "node --test test/agent-history.test.js",
+    "test:project-navigation-ui": "node test/project-navigation-threads.e2e.js"
   },
   "devDependencies": {
     "@electron/packager": "^20.3.0",

@@ -35,10 +35,11 @@ function inspectWorktree(canonicalPath) {
 // public operation re-resolves the original space/BOT authority and only fixed
 // commands reach metadata. IPC cannot provide SQL, an executable, or a path.
 class UnifiedWorkspaceService {
-  constructor({ dir, getSnapshot, getBot, getLegacyMessages, describeExecution, execute, runtimeGate = null, onChanged = () => {}, fileOptions = {}, startupSpaceIds = ['personal'], authorizeBotContextEntry = null, codexHistoryOptions = {} }) {
+  constructor({ dir, getSnapshot, getBot, getLegacyMessages, describeExecution, execute, bindThreadExecution = null, resolveThreadExecution = null, runtimeGate = null, onChanged = () => {}, fileOptions = {}, startupSpaceIds = ['personal'], authorizeBotContextEntry = null, codexHistoryOptions = {} }) {
     if (!path.isAbsolute(dir || '') || [getSnapshot, getBot, getLegacyMessages, describeExecution, execute].some(fn => typeof fn !== 'function')) fail('UW_HOST_POLICY_REQUIRED', '统一工作空间需要宿主权威与执行接口');
     this.dir = dir; this.getSnapshot = getSnapshot; this.getBot = getBot; this.getLegacyMessages = getLegacyMessages;
     this.describeExecution = describeExecution; this.execute = execute; this.onChanged = onChanged; this.runtimeGate = runtimeGate;
+    this.bindThreadExecution = bindThreadExecution; this.resolveThreadExecution = resolveThreadExecution;
     this.authorizeBotContextEntry = authorizeBotContextEntry;
     this.codexHistoryOptions = codexHistoryOptions; this.codexHistory = null;
     this.active = new Map(); this.threadRuns = new Map(); this.executionQueues = new Map(); this.fileProofs = new Map(); this.closed = false; this.closing = false;
@@ -169,6 +170,12 @@ class UnifiedWorkspaceService {
   botId(spaceId, botRef) {
     const selected = this.selection(spaceId);
     if (!botRef || botRef.type !== 'BotInstanceRef') fail('UW_INVALID_BOT', '请选择明确的 BOT 实例');
+    if (/^threadexec_[a-f0-9]{40}$/.test(botRef.id)) {
+      const profile = this.read(spaceId, 'BotInstanceRef', botRef.id);
+      if (profile.executionThreadId && profile.botId === 'thread_exec_' + profile.executionThreadId &&
+          botRef.id === stableId('threadexec', spaceId, profile.executionThreadId)) return profile.botId;
+      fail('UW_BOT_REVOKED', '会话执行身份已不可用');
+    }
     const bot = selected.bots.find(bot => this.botReference(spaceId, bot.id).id === botRef.id);
     if (!bot) fail('UW_BOT_REVOKED', 'BOT 已删除或不在这个空间');
     return bot.id;
@@ -178,7 +185,7 @@ class UnifiedWorkspaceService {
     try {
       const selected = this.selection(spaceId);
       if ((sourceRef?.sourceType === 'unified-thread' && sourceRef.storeId?.startsWith('team-async:')) || ['team-artifact-root', 'team-derived-task'].includes(sourceRef?.sourceType)) return this.authorizeTeamSource?.({ spaceId, sourceRef }) === true;
-      if (ref?.type === 'BotInstanceRef' && !selected.bots.some(bot => this.botReference(spaceId, bot.id).id === ref.id)) return false;
+      if (ref?.type === 'BotInstanceRef' && !/^threadexec_[a-f0-9]{40}$/.test(ref.id) && !selected.bots.some(bot => this.botReference(spaceId, bot.id).id === ref.id)) return false;
       if (sourceRef?.sourceType === 'bot-messages') return selected.bots.some(bot => bot.id === sourceRef.nativeId);
       if (sourceRef?.sourceType === 'legacy-task-messages') return selected.snapshot.legacyTasks?.some(task => task.id === sourceRef.nativeId && selected.bots.some(bot => bot.id === task.botId)) === true;
       if (sourceRef?.sourceType === 'unified-message-prefix') {
@@ -187,6 +194,14 @@ class UnifiedWorkspaceService {
         return count > 0 && prefix.length === count && sha(prefix) === sourceRef.nativeId.slice(separator + 1);
       }
       if (['bot-context-item', 'bot-context-entry'].includes(sourceRef?.sourceType)) {
+        if (sourceRef.storeId?.startsWith(spaceId + ':threadexec_')) {
+          const profile = this.read(spaceId, 'BotInstanceRef', sourceRef.storeId.slice(spaceId.length + 1));
+          if (!profile.executionThreadId || profile.id !== stableId('threadexec', spaceId, profile.executionThreadId)) return false;
+          this.thread(spaceId, profile.executionThreadId);
+          // A project profile has no owner BOT assets. Historical text remains
+          // readable when a model credential is removed; new dispatch rechecks it.
+          return false;
+        }
         const original = selected.bots.find(bot => sourceRef.storeId === spaceId + ':' + this.botReference(spaceId, bot.id).id);
         if (!original) return false;
         if (sourceRef.sourceType === 'bot-context-entry') return typeof this.authorizeBotContextEntry === 'function' &&
@@ -198,6 +213,11 @@ class UnifiedWorkspaceService {
         return candidates.some(([kind, value]) => botAssetToken(kind, value) === sourceRef.nativeId);
       }
       if (sourceRef?.sourceType === 'bot-context') {
+        if (sourceRef.storeId?.startsWith(spaceId + ':threadexec_')) {
+          const profile = this.read(spaceId, 'BotInstanceRef', sourceRef.storeId.slice(spaceId.length + 1));
+          return profile.executionThreadId && profile.id === stableId('threadexec', spaceId, profile.executionThreadId) &&
+            Boolean(this.thread(spaceId, profile.executionThreadId));
+        }
         const original = selected.bots.find(bot => sourceRef.storeId === spaceId + ':' + this.botReference(spaceId, bot.id).id);
         if (!original) return false;
         const bot = this.getBot({ spaceId, botId: original.id });
@@ -217,9 +237,7 @@ class UnifiedWorkspaceService {
         return filesystemIdentity(stat) === proof.filesystemIdentity;
       }
       if (sourceRef?.sourceType === 'unified-message') {
-        const thread = this.repository.getEntity({ spaceId, ref: { type: 'Thread', id: sourceRef.storeId } });
-        if (thread.deletedAt) return false;
-        this.botId(spaceId, thread.botRef);
+        const thread = this.thread(spaceId, sourceRef.storeId);
         const message = this.transcripts.read({ spaceId, threadId: thread.id }).messages.find(message => message.id === sourceRef.nativeId);
         if (!message) return false;
         if (message.role === 'bot' && message.runId && this.read(spaceId, 'Run', message.runId).outputStatus === 'corrupt') return false;
@@ -228,9 +246,7 @@ class UnifiedWorkspaceService {
         return this.transcripts.read({ spaceId, threadId: source.id }).messages.some(item => item.id === message.resultRef.messageId && item.runId === message.resultRef.runId && !item.resultRef);
       }
       if (sourceRef?.sourceType === 'legacy-message') {
-        const thread = this.repository.getEntity({ spaceId, ref: { type: 'Thread', id: sourceRef.storeId } });
-        if (thread.deletedAt) return false;
-        this.botId(spaceId, thread.botRef);
+        const thread = this.thread(spaceId, sourceRef.storeId);
         const messages = this.getLegacyMessages({ spaceId, thread });
         if (sha(messages) !== thread.messageDigest) return false;
         const anchor = this.repository.resolveLegacyMessage({ spaceId, sourceRef: thread.messageSourceRef, messageId: sourceRef.nativeId });
@@ -381,7 +397,13 @@ class UnifiedWorkspaceService {
   state(input) {
     const { spaceId, scopeRevision } = input; this.projectSources(spaceId);
     const selected = this.selection(spaceId);
-    const list = type => this.repository.listEntities({ spaceId, type }).map(entity => this.withCreator(spaceId, entity, selected));
+    const list = type => this.repository.listEntities({ spaceId, type }).filter(entity => {
+      if (type === 'BotInstanceRef' && entity.executionThreadId) return false;
+      if (type === 'Thread' && entity.executionBinding) {
+        try { this.validateThreadProject(spaceId, entity); } catch (_) { return false; }
+      }
+      return true;
+    }).map(entity => this.withCreator(spaceId, entity, selected));
     return { ok: true, spaceId, scopeRevision, revision: this.repository.getRevision({ spaceId }), preferences: this.transcripts.preferences({ spaceId }),
       bots: list('BotInstanceRef'), projects: list('Project'), tasks: list('WorkTask'), threads: list('Thread'),
       roots: list('RootBinding').map(root => this.publicRoot(root)), pendingOperations: this.repository.listPendingOperations({ spaceId }),
@@ -429,14 +451,14 @@ class UnifiedWorkspaceService {
     if (!stat.isDirectory() || !root.filesystemIdentity || filesystemIdentity(stat) !== root.filesystemIdentity) fail('UW_ROOT_REPLACED', '目录身份已变化，请重新绑定新目录');
     return this.publicRoot(root);
   }
-  bindRoot({ spaceId, scopeRevision, projectId, operationId = uid('bind') }, chosenPath) {
+  bindRoot({ spaceId, scopeRevision, projectId, operationId = uid('bind') }, chosenPath, hostAuthorizationRef = null) {
     this.selection(spaceId);
     const canonicalPath = fs.realpathSync(chosenPath);
     const worktree = inspectWorktree(canonicalPath);
     if (!fs.statSync(canonicalPath).isDirectory()) fail('UW_INVALID_ROOT', '请选择目录');
     const id = stableId('root', spaceId, operationId);
     const entity = { type: 'RootBinding', id, name: path.basename(canonicalPath), hostId: 'local', canonicalPath,
-      locatorRevision: 1, filesystemIdentity: filesystemIdentity(fs.statSync(canonicalPath, { bigint: true })), authorizationRef: { sourceType: 'native-directory-dialog', storeId: 'desktop', nativeId: operationId }, online: true, worktree };
+      locatorRevision: 1, filesystemIdentity: filesystemIdentity(fs.statSync(canonicalPath, { bigint: true })), authorizationRef: hostAuthorizationRef || { sourceType: 'native-directory-dialog', storeId: 'desktop', nativeId: operationId }, online: true, worktree };
     const commands = [{ kind: 'put', entity, expectedRevision: 0 }];
     if (projectId) commands.push(this.relationCommand({ type: 'Project', id: projectId }, 'project_binds_root', reference(entity), operationId));
     const root = this.write(spaceId, operationId, commands).results[0].entity;
@@ -489,7 +511,33 @@ class UnifiedWorkspaceService {
     const thread = this.read(spaceId, 'Thread', id);
     if (thread.deletedAt) fail('UW_THREAD_DELETED', '会话已删除');
     this.botId(spaceId, thread.botRef);
+    if (thread.executionBinding) this.validateThreadProject(spaceId, thread);
     return thread;
+  }
+  projectRoots(spaceId, projectId) {
+    const project = this.read(spaceId, 'Project', projectId);
+    if (project.archivedAt || project.deletedAt) fail('UW_PROJECT_REVOKED', '关联工程已归档或不可用');
+    return this.repository.queryRelations({ spaceId, ref: { type: 'Project', id: projectId }, predicate: 'project_binds_root' }).filter(relation => !relation.endedAt)
+      .map(relation => relation.objectRef.id);
+  }
+  validateThreadProject(spaceId, thread) {
+    if (!thread.primaryProjectId) fail('UW_PROJECT_REQUIRED', '工程会话缺少关联工程');
+    const rootIds = this.projectRoots(spaceId, thread.primaryProjectId);
+    if (thread.rootId && !rootIds.includes(thread.rootId)) fail('UW_ROOT_PROJECT_MISMATCH', '执行目录不属于关联工程');
+    return rootIds;
+  }
+  resolveThreadBot(spaceId, thread) {
+    if (!thread.executionBinding) {
+      const botId = this.botId(spaceId, thread.botRef);
+      const bot = this.getBot({ spaceId, botId });
+      if (!bot) fail('UW_BOT_REVOKED', 'BOT 已不可用');
+      return clone(bot);
+    }
+    this.validateThreadProject(spaceId, thread);
+    if (typeof this.resolveThreadExecution !== 'function') fail('UW_EXECUTION_UNAVAILABLE', '会话执行配置解析器不可用');
+    const bot = this.resolveThreadExecution({ spaceId, binding: clone(thread.executionBinding), thread: clone(thread) });
+    if (!bot || typeof bot !== 'object' || bot.id && bot.id !== 'thread_exec_' + thread.id) fail('UW_EXECUTION_UNAVAILABLE', '会话执行身份不可用');
+    return { ...clone(bot), id: 'thread_exec_' + thread.id };
   }
   messages(spaceId, thread) {
     if (thread.messageSourceRef.sourceType === 'unified-thread') return this.transcripts.read({ spaceId, threadId: thread.id }).messages.map(message => {
@@ -516,16 +564,16 @@ class UnifiedWorkspaceService {
   }
   async detail({ spaceId, scopeRevision, ref }) {
     this.selection(spaceId);
-    const entity = this.repository.getEntity({ spaceId, ref });
+    const entity = ref.type === 'Thread' ? this.thread(spaceId, ref.id) : this.repository.getEntity({ spaceId, ref });
     if (entity.botRef) this.botId(spaceId, entity.botRef);
     const relations = this.repository.queryRelations({ spaceId, ref, includeEnded: true }).map(relation => ({ ...relation,
       subjectLabel: this.label(spaceId, relation.subjectRef), objectLabel: this.label(spaceId, relation.objectRef) }));
     const allRuns = this.repository.listEntities({ spaceId, type: 'Run', includeArchived: true });
     const projectTaskIds = ref.type === 'Project' ? relations.filter(r => !r.endedAt && r.predicate === 'task_in_project').map(r => r.subjectRef.id) : [];
     const threadIds = ref.type === 'Thread' ? [ref.id] : ref.type === 'WorkTask' ? relations.filter(r => !r.endedAt && r.predicate === 'task_uses_thread').map(r => r.objectRef.id)
-      : ref.type === 'Project' ? [...new Set([...projectTaskIds.flatMap(id => this.repository.queryRelations({ spaceId, ref: { type: 'WorkTask', id }, predicate: 'task_uses_thread' }).map(r => r.objectRef.id)),
-        ...allRuns.filter(run => run.projectRef?.id === ref.id).map(run => run.threadId),
-        ...this.repository.listEntities({spaceId,type:'Thread'}).filter(thread => thread.primaryProjectId === ref.id).map(thread => thread.id)])] : [];
+      : ref.type === 'Project' ? [...new Set([...this.repository.listEntities({ spaceId, type: 'Thread' }).filter(thread => thread.primaryProjectId === ref.id).map(thread => thread.id),
+        ...projectTaskIds.flatMap(id => this.repository.queryRelations({ spaceId, ref: { type: 'WorkTask', id }, predicate: 'task_uses_thread' }).map(r => r.objectRef.id)),
+        ...allRuns.filter(run => run.projectRef?.id === ref.id).map(run => run.threadId)])] : [];
     // Project provenance is captured at dispatch. Moving a task later must not
     // relabel its past executions as work performed for the destination project.
     const runs = allRuns.filter(run => ref.type === 'Project' ? run.projectRef?.id === ref.id : ref.type === 'Run' ? run.id === ref.id : ref.type === 'BotInstanceRef' ? run.executorBotRef?.id === ref.id : threadIds.includes(run.threadId) || run.taskRef?.id === ref.id || (ref.type === 'RootBinding' && run.rootId === ref.id));
@@ -591,15 +639,47 @@ class UnifiedWorkspaceService {
         return reply({ entity: this.write(spaceId, operationId, commands).results[0].entity });
       }
       case 'createThread': {
-        this.botId(spaceId, input.botRef);
         const id = stableId('thread', operationId);
-        const entity = { type: 'Thread', id, kind: 'task', title: text(input.title || '新会话', 160), botRef: input.botRef,
+        const projectId = input.primaryProjectId || null;
+        const choiceId = input.executionChoice || 'default';
+        const creationRequest = { projectId, choiceId, rootId: input.rootId || null, taskId: input.taskId || null, title: input.title || '新会话' };
+        const prior = this.repository.getOperation({ spaceId, operationId });
+        if (prior?.results) {
+          const saved = prior.results.map(result => result.entity).find(entity => entity?.type === 'Thread' && entity.id === id);
+          if (saved?.creationRequest) {
+            if (sha(saved.creationRequest) !== sha(creationRequest)) fail('OPERATION_CONFLICT', '该操作标识对应另一请求');
+            return reply({ entity: saved, duplicate: true });
+          }
+        }
+        if (projectId && input.botRef) fail('UW_INVALID_INPUT', '工程执行配置不能同时指定 BOT');
+        if (!projectId && (input.executionChoice || input.rootId)) fail('UW_PROJECT_REQUIRED', '请选择关联工程');
+        let binding = null, botRef = input.botRef, roots = [];
+        if (projectId) {
+          if (typeof this.bindThreadExecution !== 'function') fail('UW_EXECUTION_UNAVAILABLE', '会话执行配置不可用');
+          roots = this.projectRoots(spaceId, projectId);
+          if (input.rootId && !roots.includes(input.rootId)) fail('UW_ROOT_PROJECT_MISMATCH', '执行目录不属于关联工程');
+          if (roots.length > 1 && !input.rootId) fail('UW_SELECT_ROOT', '此项目有多个目录，请选择目录');
+          if (input.rootId) this.root(spaceId, input.rootId);
+          binding = this.bindThreadExecution({ spaceId, executionChoice: choiceId, threadId: id });
+          if (!binding || typeof binding !== 'object' || Array.isArray(binding) || Buffer.byteLength(JSON.stringify(binding)) > 8192) fail('UW_EXECUTION_UNAVAILABLE', '无效的会话执行配置');
+          binding = clone(binding);
+          botRef = { type: 'BotInstanceRef', id: stableId('threadexec', spaceId, id) };
+        } else this.botId(spaceId, botRef);
+        if (input.taskId) {
+          const task = this.read(spaceId, 'WorkTask', input.taskId);
+          if (projectId && task.primaryProjectId !== projectId) fail('UW_TASK_PROJECT_MISMATCH', '任务不属于关联工程');
+        }
+        const entity = { type: 'Thread', id, kind: 'task', title: text(input.title || '新会话', 160), botRef,
           ...this.creationFields(spaceId, operationId, id),
+          ...(projectId ? { primaryProjectId: projectId, rootId: input.rootId || roots[0] || null, executionBinding: binding, creationRequest } : {}),
           primaryTaskId: input.taskId || null, continuedFromThreadId: input.continuedFromThreadId || null,
           messageSourceRef: { sourceType: 'unified-thread', storeId: spaceId, nativeId: id } };
-        const commands = [{ kind: 'put', entity, expectedRevision: 0 }];
+        const commands = [];
+        if (binding) commands.push({ kind: 'put', entity: { ...botRef, botId: 'thread_exec_' + id, instanceId: 'thread_exec_' + id,
+          executionThreadId: id, name: binding.label || '会话执行器', identityStatus: 'resolved' }, expectedRevision: 0 });
+        commands.push({ kind: 'put', entity, expectedRevision: 0 });
         if (input.taskId) commands.push(this.relationCommand({ type: 'WorkTask', id: input.taskId }, 'task_uses_thread', reference(entity), operationId));
-        return reply({ entity: this.write(spaceId, operationId, commands).results[0].entity });
+        return reply({ entity: this.write(spaceId, operationId, commands).results[binding ? 1 : 0].entity });
       }
       case 'relate': return reply({ entity: this.relate(input) });
       case 'endRelation': {
@@ -930,15 +1010,22 @@ class UnifiedWorkspaceService {
     }
     const lane = spaceId + ':' + threadId;
     if (this.threadRuns.has(lane)) fail('UW_THREAD_BUSY', '这个会话正在执行，请先停止或等待完成');
-    const botId = this.botId(spaceId, thread.botRef), bot = clone(this.getBot({ spaceId, botId }));
-    if (!bot) fail('UW_BOT_REVOKED', 'BOT 已不可用');
+    const bot = this.resolveThreadBot(spaceId, thread), botId = bot.id;
     const descriptor = clone(this.describeExecution({ spaceId, bot, thread }));
     const projectId = task?.primaryProjectId || thread.primaryProjectId || null;
     if(projectId) this.read(spaceId,'Project',projectId);
     let root;
-    if (input.rootId) root = this.root(spaceId, input.rootId);
+    if (thread.primaryProjectId) {
+      const rootIds = this.validateThreadProject(spaceId, thread);
+      if (input.rootId && thread.rootId && input.rootId !== thread.rootId) fail('UW_ROOT_PROJECT_MISMATCH', '本会话已绑定其它执行目录');
+      if (rootIds.length > 1 && !thread.rootId && !input.rootId) fail('UW_SELECT_ROOT', '此项目有多个目录，请为本次执行选择目录');
+      const rootId = thread.rootId || input.rootId || rootIds[0];
+      if (rootId && !rootIds.includes(rootId)) fail('UW_ROOT_PROJECT_MISMATCH', '执行目录不属于关联工程');
+      if (rootId) root = this.root(spaceId, rootId);
+      if (task && task.primaryProjectId !== thread.primaryProjectId) fail('UW_TASK_PROJECT_MISMATCH', '任务与会话工程不一致');
+    } else if (input.rootId) root = this.root(spaceId, input.rootId);
     else if (task?.primaryProjectId) {
-      const roots = this.repository.queryRelations({ spaceId, ref: { type: 'Project', id: task.primaryProjectId }, predicate: 'project_binds_root' }).map(relation => this.root(spaceId, relation.objectRef.id));
+      const roots = this.projectRoots(spaceId, task.primaryProjectId).map(id => this.root(spaceId, id));
       if (roots.length > 1) fail('UW_SELECT_ROOT', '此项目有多个目录，请为本次执行选择目录');
       root = roots[0];
     }
@@ -1005,7 +1092,7 @@ class UnifiedWorkspaceService {
       const root = this.root(runtime.spaceId, proof.rootId), canonical = fs.realpathSync(proof.path), stat = fs.statSync(canonical, { bigint: true });
       if (root.revision !== proof.rootRevision || !canonical.startsWith(root.canonicalPath + path.sep) || filesystemIdentity(stat) !== proof.filesystemIdentity || (!runtime.sent && filesystemSignature(stat) !== proof.filesystemSignature)) fail('UW_FILE_REPLACED', '文件在提交前发生变化或访问已撤销');
     }
-    const current = this.getBot({ spaceId: runtime.spaceId, botId: runtime.bot.id });
+    const current = this.resolveThreadBot(runtime.spaceId, runtime.thread);
     const actual = this.describeExecution({ spaceId: runtime.spaceId, bot: current, thread: runtime.thread });
     if (actual.configIdentity !== runtime.descriptor.configIdentity) fail('UW_EXECUTION_CHANGED', 'BOT 配置已变化，本轮停止，历史记录保持');
     if (runtime.root) {

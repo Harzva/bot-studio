@@ -28,7 +28,7 @@ const fixtureRequests = [];
 const results = [];
 const shots = [];
 const exits = [], archives = [], pageErrors = [], consoleErrors = [], requestFailures = [];
-let server, app, page, processExit, failed;
+let server, app, page, processExit, failed, narrowAvatarGeometry = null;
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function until(fn, label, timeoutMs = 20000) {
@@ -118,7 +118,7 @@ async function runtimeDiagnostics() {
     })); } catch (error) { browser = { error: error.message }; }
     try { await page.screenshot({ path: path.join(output, 'failure.png') }); } catch (_) {}
   }
-  return { browser, fixtureRequests, modelRequests, pageErrors, consoleErrors, requestFailures,
+  return { browser, narrowAvatarGeometry, fixtureRequests, modelRequests, pageErrors, consoleErrors, requestFailures,
     savedMessages: savedBot()?.messages?.map(message => ({ id: message.id || null, role: message.role, text: String(message.text || '').slice(0, 160), requestId: message.requestId || null, runId: message.runId || null })) || [] };
 }
 
@@ -239,6 +239,51 @@ async function runtimeDiagnostics() {
   assert.equal(await page.locator('#sidebar').evaluate(node => Math.round(node.getBoundingClientRect().width)), 68);
   assert.equal(await page.evaluate(() => localStorage.getItem('openbot.sidebar.width.v1')), '68',
     'the explicit drag saves only the user-selected narrow width');
+  const renderedAvatar = page.locator('#sidebar[data-compact="true"] .bot-item.active .bot-avatar-stack > .ob-avatar');
+  assert.equal(await renderedAvatar.count(), 1, 'measure the selected Bot rendered avatar, not its layout container');
+  assert.equal(await renderedAvatar.isVisible(), true);
+  const avatarGeometry = narrowAvatarGeometry = await renderedAvatar.evaluate(node => {
+    const rect = element => { const r = element.getBoundingClientRect(); return { left:r.left, top:r.top, right:r.right, bottom:r.bottom, width:r.width, height:r.height }; };
+    const avatar = rect(node), sidebar = rect(document.querySelector('#sidebar'));
+    const clippingAncestors = [];
+    for(let parent = node.parentElement; parent; parent = parent.parentElement) {
+      const style = getComputedStyle(parent);
+      if(/hidden|clip|scroll|auto/.test(style.overflowX + ' ' + style.overflowY)) clippingAncestors.push({ selector:parent.id || parent.className, rect:rect(parent), clipsX:/hidden|clip|scroll|auto/.test(style.overflowX), clipsY:/hidden|clip|scroll|auto/.test(style.overflowY) });
+    }
+    const selection = node.closest('.bot-item');
+    const points = [[avatar.left+1,avatar.top+1],[avatar.right-1,avatar.top+1],[avatar.left+1,avatar.bottom-1],[avatar.right-1,avatar.bottom-1]];
+    return { avatar, sidebar, viewport:{left:0,top:0,right:innerWidth,bottom:innerHeight}, clippingAncestors,
+      cornerHits:points.map(([x,y]) => { const hit=document.elementFromPoint(x,y); return node.contains(hit) || hit===selection.querySelector('.bot-select'); }) };
+  });
+  const a = avatarGeometry.avatar;
+  assert(a.width >= 16 && a.height >= 16, 'selected Bot avatar retains usable rendered size');
+  for(const [name,bounds] of [['sidebar',avatarGeometry.sidebar],['window',avatarGeometry.viewport]]) {
+    assert(a.left >= bounds.left && a.right <= bounds.right && a.top >= bounds.top && a.bottom <= bounds.bottom, 'entire selected avatar fits inside ' + name);
+  }
+  for(const ancestor of avatarGeometry.clippingAncestors) {
+    if(ancestor.clipsX) assert(a.left >= ancestor.rect.left && a.right <= ancestor.rect.right, 'avatar is not horizontally clipped by ' + ancestor.selector);
+    if(ancestor.clipsY) assert(a.top >= ancestor.rect.top && a.bottom <= ancestor.rect.bottom, 'avatar is not vertically clipped by ' + ancestor.selector);
+  }
+  assert(avatarGeometry.cornerHits.every(Boolean), 'selected avatar corners remain reachable inside its Bot row');
+  record('selected rendered Bot avatar fits the narrow sidebar and viewport without clipping', avatarGeometry);
+  const relationTrigger = page.locator('[data-ouw-bot-relations-menu-id="ui_trace"]');
+  assert.equal(await relationTrigger.isVisible(), true, 'compact mode retains the Bot relations trigger');
+  const triggerRect = await relationTrigger.boundingBox();
+  narrowAvatarGeometry.relationTrigger = triggerRect;
+  assert(triggerRect.width >= 20 && triggerRect.height >= 20, 'relation trigger retains a usable pointer target');
+  assert(triggerRect.x >= avatarGeometry.sidebar.left && triggerRect.x + triggerRect.width <= avatarGeometry.sidebar.right && triggerRect.y >= 0 && triggerRect.y + triggerRect.height <= avatarGeometry.viewport.bottom, 'relation trigger fits sidebar and window');
+  assert(triggerRect.x + triggerRect.width <= a.left || triggerRect.x >= a.right || triggerRect.y + triggerRect.height <= a.top || triggerRect.y >= a.bottom, 'relation trigger does not overlap the rendered avatar');
+  await relationTrigger.click();
+  const relationAction = page.locator('[data-ouw-bot-relations="ui_trace"]');
+  await relationAction.waitFor({state:'visible'});
+  const menuGeometry = await relationAction.evaluate(node => { const r=node.getBoundingClientRect(); const hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width,height:r.height,viewportWidth:innerWidth,viewportHeight:innerHeight,hit:node.contains(hit)}; });
+  assert(menuGeometry.width > 0 && menuGeometry.height > 0 && menuGeometry.left >= 0 && menuGeometry.top >= 0 && menuGeometry.right <= menuGeometry.viewportWidth && menuGeometry.bottom <= menuGeometry.viewportHeight && menuGeometry.hit, 'compact relation menu remains visibly reachable outside the rail clipping region');
+  await shot('03-narrow-bot-relations-menu');
+  record('narrow avatar and Bot relations menu remain separate and pointer reachable', {triggerRect,menuGeometry});
+  await page.keyboard.press('Escape');
+  await relationAction.waitFor({state:'hidden'});
+  assert.equal(await relationTrigger.getAttribute('aria-expanded'),'false');
+  assert.equal(await relationTrigger.evaluate(node=>node===document.activeElement),true,'Escape closes compact relations menu and restores trigger focus');
   const avatar = page.locator('#bot-list .bot-select').first();
   assert.equal(await avatar.getAttribute('title'), 'Primary UI Trace');
   assert.ok((await avatar.getAttribute('aria-label')).startsWith('切换到 Primary UI Trace'));

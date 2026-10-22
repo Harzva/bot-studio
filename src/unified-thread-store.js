@@ -108,7 +108,18 @@ function openUnifiedThreadStore({ dir, authorize, write = atomicWrite }) {
         return { ok: true, draft: saved };
       });
     },
-    preferences({ spaceId }) { allowed(spaceId, '', 'read'); return clone({ navigationView: 'bots', expanded: [], selectedRootId: null, queries: {}, codexHistoryEnabled: false, agentHistoryEnabled: false, ...data.preferences[scopeKey(spaceId)] }); },
+    preferences({ spaceId }) { allowed(spaceId, '', 'read'); return clone({ navigationView: 'bots', expanded: [], selectedRootId: null, queries: {}, codexHistoryEnabled: false, agentHistoryEnabled: false, pinnedProjectIds: [], ...data.preferences[scopeKey(spaceId)] }); },
+    setProjectPin(input) {
+      if (!identifier(input.projectId) || typeof input.pinned !== 'boolean') fail('UW_INVALID_INPUT', 'Invalid project pin');
+      return mutate({ ...input, threadId: '' }, 'project-pin', [input.projectId, input.pinned], next => {
+        const key = scopeKey(input.spaceId), previous = next.preferences[key] || {};
+        const ids = new Set(previous.pinnedProjectIds || []);
+        if (input.pinned) ids.add(input.projectId); else ids.delete(input.projectId);
+        if (ids.size > 500) fail('UW_INVALID_INPUT', 'Too many pinned projects');
+        next.preferences[key] = { ...previous, pinnedProjectIds: [...ids] };
+        return { ok: true, projectId: input.projectId, pinned: input.pinned };
+      });
+    },
     savePreferences(input) {
       const patch = input.patch;
       if (!patch || Object.keys(patch).some(key => !['navigationView', 'expanded', 'selectedRootId', 'queries', 'codexHistoryEnabled', 'agentHistoryEnabled'].includes(key)) || patch.navigationView !== undefined && !['bots', 'projects', 'files'].includes(patch.navigationView) || patch.codexHistoryEnabled !== undefined && typeof patch.codexHistoryEnabled !== 'boolean' || patch.agentHistoryEnabled !== undefined && typeof patch.agentHistoryEnabled !== 'boolean' || JSON.stringify(patch).length > 32768) fail('UW_INVALID_INPUT', 'Invalid navigation preference');

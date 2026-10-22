@@ -144,6 +144,8 @@
     var treeLoading = new Set();
     var treeErrors = new Map();
     var treeCursors = new Map();
+    var pinnedProjectRootIds = new Map();
+    var projectNavigationRequests = new Map();
     var indexCoverage = new Map();
     var indexLoading = new Set();
     var indexErrors = new Map();
@@ -456,11 +458,47 @@
         restoreLegacyComposerSelectionSoon();
         savePreferences({ navigationView: view }, { render: false });
       }
+      syncCentralRootTreeProjection(currentPage());
       return changed;
     }
 
     function rootById(id) {
       return (snapshot && Array.isArray(snapshot.roots) ? snapshot.roots : []).find(function (rootItem) { return String(rootItem.id) === String(id); }) || null;
+    }
+
+    function threadTaskId(thread) {
+      return String(thread && (thread.taskId || thread.primaryTaskId) || '');
+    }
+
+    function taskForThread(thread, tasks) {
+      var taskId = threadTaskId(thread);
+      return taskId ? (tasks || []).find(function (task) { return String(task.id) === taskId; }) || null : null;
+    }
+
+    function projectIdForThread(thread, tasks) {
+      var task = taskForThread(thread, tasks);
+      return task ? String(task.primaryProjectId || '') : String(thread && thread.primaryProjectId || '');
+    }
+
+    function threadContextLabel(ref) {
+      if (!ref || !ref.type || !ref.id) return '';
+      var id = String(ref.id);
+      if (ref.type === 'Project') {
+        var project = (snapshot && snapshot.projects || []).find(function (item) { return String(item.id) === id; });
+        return project ? safeName(project) : id;
+      }
+      if (ref.type === 'WorkTask') {
+        var task = (snapshot && snapshot.tasks || []).find(function (item) { return String(item.id) === id; });
+        return task ? safeName(task) : id;
+      }
+      if (ref.type === 'RootBinding') {
+        var rootItem = rootById(id);
+        if (!rootItem) return id;
+        var name = safeName(rootItem);
+        var path = String(rootItem.canonicalPath || rootItem.path || rootItem.locator || '');
+        return path && path !== name ? name + ' · ' + path : (path || name || id);
+      }
+      return id;
     }
 
     function selectedProjectId() {
@@ -489,6 +527,7 @@
 
     function renderSidebar() {
       if (!listMount) return;
+      closeProjectActionMenus(false);
       var viewChanged = ensureVisibleView();
       var activeElement = document.activeElement;
       var restoreSearchFocus = !!(activeElement && activeElement.classList && activeElement.classList.contains('ouw-search-input') && listMount.contains(activeElement));
@@ -573,7 +612,10 @@
       if (discoveryButton.disabled) discoveryButton.title = tr('仅个人空间可用', 'Available in personal space only');
       actions.appendChild(discoveryButton);
       actions.appendChild(button(tr('项目+', 'Project +'), 'ouw-small-action', openCreateProjectForm));
-      actions.appendChild(button(tr('会话+', 'Thread +'), 'ouw-small-action', openCreateThreadForm));
+      var newThreadAction = button(tr('新建任务会话', 'New task session'), 'ouw-small-action', openCreateThreadForm);
+      newThreadAction.dataset.ouwNewTaskThread = 'true';
+      newThreadAction.hidden = !!activeProjectId;
+      actions.appendChild(newThreadAction);
       titleRow.appendChild(actions);
       host.appendChild(titleRow);
       if (!projects.length && !tasks.length && !threads.length) {
@@ -595,7 +637,16 @@
         titleRow.appendChild(disclosure);
         titleRow.appendChild(button(safeName(project), 'ouw-project-title', function () { openEntity({ type: 'Project', id: project.id }); }, safeName(project)));
         if (project.status) titleRow.appendChild(el('span', 'ouw-project-status', formatStatus(project.status)));
+        var actionMenu = createProjectActionMenu(project);
+        titleRow.appendChild(actionMenu.trigger);
         group.appendChild(titleRow);
+        group.appendChild(actionMenu.menu);
+        group.addEventListener('contextmenu', function (event) {
+          if (event.target && event.target.closest && event.target.closest('.ouw-project-menu')) return;
+          if (event.target && event.target.closest && event.target.closest('.ouw-task-row,.ouw-thread-row')) return;
+          event.preventDefault();
+          openProjectActionMenu(actionMenu.menu, actionMenu.trigger);
+        });
         if (project.description) group.appendChild(el('div', 'ouw-project-description', project.description));
         var evidence = el('div', 'ouw-project-evidence ouw-project-evidence-compact');
         evidence.dataset.ouwProjectEvidence = String(project.id);
@@ -603,15 +654,20 @@
         loadProjectEvidence(project, evidence);
         if (expanded) {
           var projectTasks = tasks.filter(function (task) { return String(task.primaryProjectId || '') === String(project.id); });
-          var directChats = threads.filter(function (thread) { return thread && thread.kind === 'chat' && String(thread.primaryProjectId || '') === String(project.id); });
-          if (!projectTasks.length && !directChats.length) group.appendChild(el('div', 'ouw-subtle-empty', tr('暂无任务或对话', 'No tasks or conversations yet')));
+          var projectDirectThreads = threads.filter(function (thread) {
+            return String(projectIdForThread(thread, tasks)) === String(project.id) && !taskForThread(thread, tasks);
+          });
+          if (!projectTasks.length && !projectDirectThreads.length) group.appendChild(el('div', 'ouw-subtle-empty', tr('暂无任务或会话', 'No tasks or threads yet')));
           projectTasks.forEach(function (task) {
             group.appendChild(taskRow(task, 1));
-            threads.filter(function (thread) { return String(thread.primaryTaskId || '') === String(task.id); }).forEach(function (thread) {
+            threads.filter(function (thread) { return String(threadTaskId(thread)) === String(task.id); }).forEach(function (thread) {
               group.appendChild(threadRow(thread, 2));
             });
           });
-          directChats.forEach(function (thread) { group.appendChild(threadRow(thread, 1)); });
+          if (projectDirectThreads.length) {
+            group.appendChild(el('div', 'ouw-section-heading ouw-project-direct-thread-heading', tr('会话', 'Threads')));
+            projectDirectThreads.forEach(function (thread) { group.appendChild(threadRow(thread, 1)); });
+          }
           var createTaskAction = button(tr('新建任务', 'New task'), 'ouw-inline-action', function () { openCreateTaskForm(project.id); });
           createTaskAction.dataset.ouwProjectTaskAction = String(project.id);
           createTaskAction.hidden = String(project.id) === activeProjectId;
@@ -621,15 +677,15 @@
       });
       var unassignedTasks = tasks.filter(function (task) { return !task.primaryProjectId || !projects.some(function (p) { return String(p.id) === String(task.primaryProjectId); }); });
       var unassignedThreads = threads.filter(function (thread) {
-        var assignedProject = thread.primaryProjectId && projects.some(function (project) { return String(project.id) === String(thread.primaryProjectId); });
-        var assignedTask = thread.primaryTaskId && tasks.some(function (task) { return String(task.id) === String(thread.primaryTaskId); });
-        return !assignedProject && !assignedTask;
+        if (taskForThread(thread, tasks)) return false;
+        var projectId = projectIdForThread(thread, tasks);
+        return !projectId || !projects.some(function (project) { return String(project.id) === projectId; });
       });
       if (unassignedTasks.length || unassignedThreads.length) {
         host.appendChild(sectionHeading(tr('未归项目', 'Unassigned')));
         unassignedTasks.forEach(function (task) {
           host.appendChild(taskRow(task, 0));
-          threads.filter(function (thread) { return String(thread.primaryTaskId || '') === String(task.id); }).forEach(function (thread) { host.appendChild(threadRow(thread, 1)); });
+          threads.filter(function (thread) { return threadTaskId(thread) === String(task.id); }).forEach(function (thread) { host.appendChild(threadRow(thread, 1)); });
         });
         unassignedThreads.forEach(function (thread) { host.appendChild(threadRow(thread, 0)); });
       }
@@ -654,6 +710,243 @@
         getCurrentScope: getCurrentScope
       });
       if (!dialog) setNavStatus(tr('本机发现仅在个人空间可用。', 'Local discovery is available in the personal space only.'), 'error');
+    }
+
+    function normalizedIds(items) {
+      var seen = new Set();
+      return (Array.isArray(items) ? items : []).map(function (item) { return String(item || ''); }).filter(function (id) {
+        if (!id || seen.has(id)) return false;
+        seen.add(id);
+        return true;
+      });
+    }
+
+    function pinnedProjectIds() {
+      return normalizedIds(prefs().pinnedProjectIds);
+    }
+
+    function projectSummaryFor(projectId) {
+      var project = (snapshot && snapshot.projects || []).find(function (item) { return String(item.id) === String(projectId); });
+      var currentScope = getCurrentScope();
+      if (!project || !currentScope) return null;
+      var key = projectEvidenceKey(project, currentScope);
+      return projectSummaries.get(key) && projectSummaries.get(key).detail || null;
+    }
+
+    function relationRootIds(detail, projectId) {
+      return normalizedIds((Array.isArray(detail && detail.relations) ? detail.relations : []).filter(function (relation) {
+        return !relation.endedAt && relation.predicate === 'project_binds_root' &&
+          relation.subjectRef && relation.subjectRef.type === 'Project' && String(relation.subjectRef.id) === String(projectId) &&
+          relation.objectRef && relation.objectRef.type === 'RootBinding';
+      }).map(function (relation) { return relation.objectRef.id; }));
+    }
+
+    function rootIdsForProject(projectId) {
+      var mapped = pinnedProjectRootIds.get(String(projectId)) || [];
+      var navigation = snapshot && snapshot.navigation && snapshot.navigation.projectRoots;
+      var navigationIds = navigation instanceof Map ? navigation.get(String(projectId)) : navigation && navigation[String(projectId)];
+      var detail = projectSummaryFor(projectId);
+      var fromRelations = relationRootIds(detail, projectId);
+      var page = currentPage();
+      if (page && page.ref.type === 'Project' && String(page.ref.id) === String(projectId)) {
+        fromRelations = fromRelations.concat(relationRootIds(page.detail, projectId));
+      }
+      return normalizedIds((Array.isArray(navigationIds) ? navigationIds : []).concat(mapped, fromRelations));
+    }
+
+    function orderedFileRoots(roots) {
+      var byId = new Map();
+      (Array.isArray(roots) ? roots : []).forEach(function (item) {
+        if (item && item.id) byId.set(String(item.id), item);
+      });
+      var ordered = [];
+      var seen = new Set();
+      (Array.isArray(roots) ? roots : []).filter(function (item) { return item && item.pinned === true; }).forEach(function (item) {
+        var pinnedRootId = String(item.id || '');
+        if (pinnedRootId && !seen.has(pinnedRootId)) { seen.add(pinnedRootId); ordered.push(item); }
+      });
+      pinnedProjectIds().forEach(function (projectId) {
+        var project = (snapshot && snapshot.projects || []).find(function (item) { return String(item.id) === projectId; });
+        if (!project) return;
+        if (!projectSummaryFor(projectId) && view === 'files') loadProjectEvidence(project, null);
+        rootIdsForProject(projectId).forEach(function (rootId) {
+          var rootItem = byId.get(rootId);
+          if (rootItem && !seen.has(rootId)) { seen.add(rootId); ordered.push(rootItem); }
+        });
+      });
+      (Array.isArray(roots) ? roots : []).forEach(function (item) {
+        var rootId = String(item && item.id || '');
+        if (rootId && !seen.has(rootId)) { seen.add(rootId); ordered.push(item); }
+      });
+      return ordered;
+    }
+
+    function createProjectActionMenu(project) {
+      var projectId = String(project.id);
+      var trigger = button('⋯', 'ouw-project-more', function () {
+        var group = trigger.closest && trigger.closest('.ouw-project-group');
+        var menu = group && group.querySelector('.ouw-project-menu');
+        if (!menu) return;
+        if (menu.hidden) openProjectActionMenu(menu, trigger);
+        else closeProjectActionMenu(menu, trigger, true);
+      }, tr('更多工程操作', 'More project actions'));
+      trigger.dataset.ouwProjectMenuId = projectId;
+      trigger.setAttribute('aria-label', tr('工程操作：' + safeName(project), 'Project actions: ' + safeName(project)));
+      trigger.setAttribute('aria-haspopup', 'menu');
+      trigger.setAttribute('aria-expanded', 'false');
+
+      var menu = el('div', 'ouw-project-menu');
+      menu.hidden = true;
+      menu.setAttribute('role', 'menu');
+      menu.setAttribute('aria-label', tr(safeName(project) + ' 的工程操作', 'Actions for ' + safeName(project)));
+      var openItem = projectMenuItem(tr('在文件视角中打开', 'Open in Files view'), function () {
+        closeProjectActionMenu(menu, trigger, false);
+        projectNavigationAction('openProjectFiles', projectId, null, null).then(function () { focusProjectMore(projectId); });
+      });
+      openItem.dataset.ouwProjectAction = 'openProjectFiles';
+      var isPinned = pinnedProjectIds().indexOf(projectId) >= 0;
+      var pinItem = projectMenuItem(isPinned ? tr('取消固定到文件视角', 'Unpin from Files view') : tr('固定到文件视角', 'Pin to Files view'), function (event) {
+        closeProjectActionMenu(menu, trigger, false);
+        projectNavigationAction(isPinned ? 'unpinProject' : 'pinProject', projectId, null, event.currentTarget).then(function () { focusProjectMore(projectId); });
+      });
+      pinItem.dataset.ouwProjectAction = isPinned ? 'unpinProject' : 'pinProject';
+      menu.append(openItem, pinItem);
+      menu._ouwTrigger = trigger;
+      menu._ouwProjectId = projectId;
+      return { trigger: trigger, menu: menu };
+    }
+
+    function projectMenuItem(label, handler) {
+      var item = button(label, 'ouw-project-menu-item', handler);
+      item.setAttribute('role', 'menuitem');
+      item.tabIndex = -1;
+      return item;
+    }
+
+    function openProjectActionMenu(menu, trigger) {
+      if (!menu || !trigger) return;
+      closeProjectActionMenus(false);
+      menu.hidden = false;
+      trigger.setAttribute('aria-expanded', 'true');
+      menu._ouwClose = function (restoreFocus) { closeProjectActionMenu(menu, trigger, restoreFocus); };
+      menu._ouwOutsideHandler = function (event) {
+        if (!menu.contains(event.target) && event.target !== trigger) closeProjectActionMenu(menu, trigger, false);
+      };
+      menu._ouwKeyHandler = function (event) {
+        var items = Array.from(menu.querySelectorAll('[role="menuitem"]')).filter(function (item) { return !item.disabled; });
+        var index = items.indexOf(document.activeElement);
+        if (event.key === 'Escape') { event.preventDefault(); closeProjectActionMenu(menu, trigger, true); }
+        else if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Home' || event.key === 'End') {
+          event.preventDefault();
+          if (event.key === 'Home') index = 0;
+          else if (event.key === 'End') index = items.length - 1;
+          else index = (index + (event.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length;
+          if (items[index]) items[index].focus();
+        } else if (event.key === 'Tab') closeProjectActionMenu(menu, trigger, false);
+      };
+      document.addEventListener('pointerdown', menu._ouwOutsideHandler);
+      menu.addEventListener('keydown', menu._ouwKeyHandler);
+      var first = menu.querySelector('[role="menuitem"]');
+      if (first) first.focus();
+    }
+
+    function closeProjectActionMenu(menu, trigger, restoreFocus) {
+      if (!menu) return;
+      menu.hidden = true;
+      if (trigger) trigger.setAttribute('aria-expanded', 'false');
+      if (menu._ouwOutsideHandler) document.removeEventListener('pointerdown', menu._ouwOutsideHandler);
+      if (menu._ouwKeyHandler) menu.removeEventListener('keydown', menu._ouwKeyHandler);
+      menu._ouwOutsideHandler = null;
+      menu._ouwKeyHandler = null;
+      menu._ouwClose = null;
+      if (restoreFocus && trigger && trigger.isConnected) trigger.focus();
+    }
+
+    function closeProjectActionMenus(restoreFocus) {
+      if (!listMount) return;
+      listMount.querySelectorAll('.ouw-project-menu').forEach(function (menu) {
+        if (!menu.hidden) closeProjectActionMenu(menu, menu._ouwTrigger, restoreFocus);
+      });
+    }
+
+    function focusProjectMore(projectId) {
+      if (!listMount) return;
+      var trigger = Array.from(listMount.querySelectorAll('[data-ouw-project-menu-id]')).find(function (item) { return item.dataset.ouwProjectMenuId === String(projectId); });
+      if (trigger) trigger.focus();
+    }
+
+    function projectNavigationAction(action, projectId, botRef, actionNode) {
+      if (!bridge || typeof bridge.unifiedWorkspaceProjectNavigation !== 'function') {
+        var unavailable = tr('工程文件视角服务尚不可用。', 'Project file navigation is not available yet.');
+        setNavStatus(unavailable, 'error');
+        setCommandStatus(unavailable, 'error');
+        renderSidebar();
+        return Promise.resolve(false);
+      }
+      var currentScope = getCurrentScope();
+      if (!currentScope) return Promise.resolve(false);
+      var targetKey = projectId ? 'project:' + String(projectId) : refKey(botRef);
+      var requestKey = String(currentScope.spaceId) + ':' + String(currentScope.scopeRevision) + ':' + String(action) + ':' + targetKey;
+      if (projectNavigationRequests.has(requestKey)) return projectNavigationRequests.get(requestKey);
+      var request = Object.assign({
+        action: action,
+        operationId: makeOperationId(),
+        spaceId: currentScope.spaceId,
+        scopeRevision: currentScope.scopeRevision
+      }, projectId ? { projectId: String(projectId) } : { botRef: normalizeRef(botRef) });
+      if (actionNode) actionNode.disabled = true;
+      var pending = Promise.resolve(bridge.unifiedWorkspaceProjectNavigation(request)).then(function (result) {
+        if (!sameScope(currentScope, getCurrentScope())) return false;
+        if (result && result.canceled === true) return false;
+        if (!validResponse(result, currentScope)) throw new Error(messageForError(result, tr('工程文件导航响应无法确认。', 'Project file navigation could not be confirmed.')));
+        var rootIds = normalizedIds(result.rootIds);
+        if (projectId && rootIds.length) pinnedProjectRootIds.set(String(projectId), rootIds);
+        return refresh().then(function () {
+          if (!sameScope(currentScope, getCurrentScope())) return false;
+          if (Array.isArray(result.pinnedProjectIds) && snapshot) snapshot.preferences = Object.assign({}, prefs(), { pinnedProjectIds: normalizedIds(result.pinnedProjectIds) });
+          if (action === 'pinProject' && snapshot && !Array.isArray(result.pinnedProjectIds)) snapshot.preferences = Object.assign({}, prefs(), { pinnedProjectIds: normalizedIds(pinnedProjectIds().concat([projectId])) });
+          if (action === 'unpinProject' && snapshot && !Array.isArray(result.pinnedProjectIds)) snapshot.preferences = Object.assign({}, prefs(), { pinnedProjectIds: pinnedProjectIds().filter(function (id) { return id !== String(projectId); }) });
+          renderSidebar();
+          if (action === 'openProjectFiles' || action === 'openBotFiles') navigateToFileRoots(rootIds);
+          return true;
+        });
+      }).catch(function (error) {
+        if (sameScope(currentScope, getCurrentScope())) {
+          var message = messageForError(error, tr('无法打开工程文件。', 'Unable to open project files.'));
+          setNavStatus(message, 'error');
+          setCommandStatus(message, 'error');
+          renderSidebar();
+        }
+        return false;
+      }).finally(function () {
+        projectNavigationRequests.delete(requestKey);
+        if (actionNode && actionNode.isConnected) actionNode.disabled = false;
+      });
+      projectNavigationRequests.set(requestKey, pending);
+      return pending;
+    }
+
+    function navigateToFileRoots(rootIds) {
+      var ids = normalizedIds(rootIds);
+      if (!ids.length) {
+        var noRoots = tr('没有可打开的关联目录。', 'There are no linked folders to open.');
+        setNavStatus(noRoots, 'error');
+        setCommandStatus(noRoots, 'error');
+        renderSidebar();
+        return false;
+      }
+      var rootId = ids.find(function (id) { return (snapshot && snapshot.roots || []).some(function (item) { return String(item.id) === id; }); }) || ids[0];
+      var filesVisible = sidebarViews().indexOf('files') >= 0;
+      if (filesVisible) {
+        selectedRootId = rootId;
+        localExpanded.roots[rootId] = true;
+        if (view !== 'files') { view = 'files'; viewInteractionRevision += 1; }
+        savePreferences({ navigationView: 'files', selectedRootId: rootId, expanded: { roots: Object.assign({}, localExpanded.roots) } }, { render: false });
+        renderSidebar();
+        loadTree(rootId, null);
+      }
+      openEntity({ type: 'RootBinding', id: rootId });
+      return true;
     }
 
     function codexScopeKey(currentScope) {
@@ -1140,6 +1433,7 @@
         projectSummaries.set(key, { detail: result });
         var currentTarget = Array.from(listMount.querySelectorAll('[data-ouw-project-evidence]')).find(function (node) { return node.dataset.ouwProjectEvidence === String(project.id); });
         if (currentTarget) renderProjectEvidenceStrip(currentTarget, result, true);
+        else if (view === 'files') renderSidebar();
       }).catch(function (error) {
         if (!sameScope(currentScope, getCurrentScope()) || !snapshot || snapshot.revision !== workspaceRevision) return;
         var currentTarget = Array.from(listMount.querySelectorAll('[data-ouw-project-evidence]')).find(function (node) { return node.dataset.ouwProjectEvidence === String(project.id); });
@@ -1311,6 +1605,7 @@
 
     function threadRow(thread, depth) {
       var row = button('', 'ouw-row ouw-thread-row', function () { openEntity({ type: 'Thread', id: thread.id }); });
+      row.dataset.ouwThreadId = String(thread && thread.id || '');
       row.style.setProperty('--ouw-depth', String(depth || 0));
       var avatar = creatorAvatar(thread && thread.creator);
       row.appendChild(avatar);
@@ -1324,7 +1619,7 @@
     }
 
     function renderFilesList(host) {
-      var roots = Array.isArray(snapshot.roots) ? snapshot.roots : [];
+      var roots = orderedFileRoots(Array.isArray(snapshot.roots) ? snapshot.roots : []);
       var head = el('div', 'ouw-list-heading-row');
       head.appendChild(sectionHeading(tr('文件', 'Files')));
       head.appendChild(button(tr('绑定目录', 'Bind folder'), 'ouw-small-action', bindRoot));
@@ -1341,6 +1636,7 @@
         var rootId = String(rootItem.id);
         var expanded = localExpanded.roots[rootId] === true;
         var group = el('section', 'ouw-root-group');
+        group.dataset.ouwRootId = rootId;
         var row = el('div', 'ouw-root-row');
         var disclosure = button(expanded ? '⌄' : '›', 'ouw-disclosure', function () { toggleRoot(rootId); });
         disclosure.setAttribute('aria-expanded', String(expanded));
@@ -1656,7 +1952,9 @@
       }
       if (treeErrors.has(key)) {
         var errorLine = el('div', 'ouw-tree-status is-error', treeErrors.get(key));
-        errorLine.appendChild(button(tr('重试', 'Retry'), 'ouw-link-button', function () { loadTree(rootId, parentFileId); }));
+        var retry = button(tr('重试', 'Retry'), 'ouw-link-button', function () { loadTree(rootId, parentFileId); });
+        retry.dataset.ouwTreeFocusKey = String(rootId) + '::retry::' + String(parentFileId || '');
+        errorLine.appendChild(retry);
         host.appendChild(errorLine);
         return;
       }
@@ -1681,17 +1979,24 @@
           var disclosure = button(expanded ? '⌄' : '›', 'ouw-disclosure', function () {
             var key2 = rootId + ':' + itemKey;
             localExpanded.dirs[key2] = !expanded;
-            savePreferences({ expanded: { dirs: Object.assign({}, localExpanded.dirs) } });
+            var centralTree = host.closest && host.closest('[data-ouw-central-root-tree]');
+            savePreferences({ expanded: { dirs: Object.assign({}, localExpanded.dirs) } }, centralTree ? { render: false } : undefined);
             if (!expanded && !treeCache.has(treeKey(rootId, item.fileId))) loadTree(rootId, item.fileId);
-            renderSidebar();
+            if (centralTree) refreshCentralRootTree(rootId);
+            else renderSidebar();
           });
           disclosure.setAttribute('aria-expanded', String(expanded));
           disclosure.setAttribute('aria-label', expanded ? tr('折叠子目录', 'Collapse subfolder') : tr('展开子目录', 'Expand subfolder'));
+          disclosure.dataset.ouwTreeFocusKey = String(rootId) + '::directory::' + String(itemKey);
           row.appendChild(disclosure);
         } else {
           row.appendChild(el('span', 'ouw-tree-indent'));
         }
         var select = button('', 'ouw-tree-item', function () { if (!isDir && !isUnsupported) openFileItem(item); });
+        select.dataset.ouwTreeItemRoot = String(rootId);
+        select.dataset.ouwTreeItemId = String(item.fileId || item.relativePath || '');
+        select.dataset.ouwTreeItemKind = isDir ? 'directory' : isUnsupported ? 'unsupported' : 'file';
+        select.dataset.ouwTreeFocusKey = String(rootId) + '::item::' + String(item.fileId || item.relativePath || itemKey);
         select.disabled = isDir || isUnsupported;
         select.appendChild(el('span', 'ouw-tree-glyph', isDir ? '▸' : isUnsupported ? '◌' : '·'));
         select.appendChild(el('span', 'ouw-row-title', item.name || item.relativePath || tr('未命名文件', 'Unnamed file')));
@@ -1701,7 +2006,81 @@
         host.appendChild(row);
         if (isDir && expanded) renderTreeChildren(host, rootId, item.fileId || item.relativePath, (depth || 1) + 1);
       });
-      if (data && data.cursor) host.appendChild(button(tr('更多条目', 'More entries'), 'ouw-link-button', function () { loadTree(rootId, parentFileId, data.cursor); }));
+      if (data && data.cursor) {
+        var more = button(tr('更多条目', 'More entries'), 'ouw-link-button', function () { loadTree(rootId, parentFileId, data.cursor); });
+        more.dataset.ouwTreeFocusKey = String(rootId) + '::more::' + String(parentFileId || '');
+        host.appendChild(more);
+      }
+    }
+
+    function centralRootUnavailableMessage(rootEntity) {
+      if (rootEntity && rootEntity.revokedAt) return tr('目录授权已撤回，无法读取此目录。', 'Folder access was revoked; this directory cannot be read.');
+      if (rootEntity && rootEntity.deletedAt) return tr('目录已失效，无法读取此目录。', 'This folder is no longer available.');
+      var status = String(rootEntity && rootEntity.status || '').toLowerCase();
+      if (['revoked', 'replaced', 'missing', 'corrupt', 'denied', 'unavailable', 'offline'].indexOf(status) >= 0) {
+        return tr('目录当前不可用：', 'Folder unavailable: ') + formatStatus(status);
+      }
+      return '';
+    }
+
+    function renderCentralRootTreeHost(page, rootEntity) {
+      var host = page && page.centralRootTreeHost;
+      if (!host || !host.isConnected) return;
+      var active = document.activeElement;
+      var focusKey = active && host.contains(active) && active.dataset ? String(active.dataset.ouwTreeFocusKey || '') : '';
+      host.replaceChildren();
+      var unavailable = centralRootUnavailableMessage(rootEntity);
+      if (unavailable) {
+        var status = el('div', 'ouw-tree-status is-error', unavailable);
+        status.setAttribute('role', 'status');
+        host.appendChild(status);
+      } else {
+        renderTreeChildren(host, String(rootEntity.id || page.ref.id), null, 1);
+      }
+      if (focusKey) {
+        var next = Array.from(host.querySelectorAll('[data-ouw-tree-focus-key]')).find(function (item) { return item.dataset.ouwTreeFocusKey === focusKey; });
+        if (next) next.focus({ preventScroll: true });
+      }
+    }
+
+    function syncCentralRootTreeProjection(page) {
+      if (!page || !page.body || page.ref.type !== 'RootBinding' || !page.detail || !page.detail.entity) return;
+      var filesVisible = sidebarViews().indexOf('files') >= 0;
+      var section = page.centralRootTreeSection;
+      if (filesVisible) {
+        if (section && section.parentNode) section.parentNode.removeChild(section);
+        page.centralRootTreeSection = null;
+        page.centralRootTreeHost = null;
+        return;
+      }
+      if (page.centralRootTreeHost && page.centralRootTreeHost.isConnected) return;
+      var rootEntity = page.detail.entity;
+      var rootId = String(rootEntity.id || page.ref.id);
+      section = sectionBlock(tr('目录内容', 'Folder contents'));
+      section.dataset.ouwCentralRootFileSection = rootId;
+      var host = el('div', 'ouw-central-root-tree');
+      host.dataset.ouwCentralRootTree = rootId;
+      section.appendChild(host);
+      var before = page.body.querySelector('[data-ouw-root-bound-projects]');
+      if (before) page.body.insertBefore(section, before);
+      else page.body.appendChild(section);
+      page.centralRootTreeSection = section;
+      page.centralRootTreeHost = host;
+      renderCentralRootTreeHost(page, rootEntity);
+    }
+
+    function refreshCentralRootTree(rootId) {
+      var page = currentPage();
+      if (!page || page.ref.type !== 'RootBinding' || String(page.ref.id) !== String(rootId) || !page.detail || !page.detail.entity) return;
+      if (sidebarViews().indexOf('files') >= 0) {
+        syncCentralRootTreeProjection(page);
+        return;
+      }
+      if (!page.centralRootTreeHost || !page.centralRootTreeHost.isConnected) {
+        syncCentralRootTreeProjection(page);
+        return;
+      }
+      renderCentralRootTreeHost(page, page.detail.entity);
     }
 
     function treeKey(rootId, parentFileId) { return String(rootId) + '::' + String(parentFileId || ''); }
@@ -1729,6 +2108,7 @@
       if (!bridge || typeof bridge.unifiedWorkspaceFileTree !== 'function') {
         treeErrors.set(treeKey(rootId, parentFileId), tr('文件目录服务尚不可用。', 'The file tree service is not available yet.'));
         renderSidebar();
+        refreshCentralRootTree(rootId);
         return Promise.resolve();
       }
       var currentScope = getCurrentScope();
@@ -1755,7 +2135,10 @@
         if (treeRequests.get(key) === ticket) {
           treeRequests.delete(key);
           treeLoading.delete(key);
-          if (sameScope(currentScope, getCurrentScope())) renderSidebar();
+          if (sameScope(currentScope, getCurrentScope())) {
+            renderSidebar();
+            refreshCentralRootTree(rootId);
+          }
         }
       });
     }
@@ -2481,6 +2864,7 @@
       if (!pageCache.has(key)) {
         var article = el('article', 'ouw-page');
         article.dataset.ouwPage = key;
+        article.dataset.ouwPageRef = key;
         article.hidden = true;
         var body = el('div', 'ouw-page-body');
         article.appendChild(body);
@@ -3090,8 +3474,9 @@
     function renderProjectBody(page, detail) {
       var project = detail.entity;
       var tasks = (Array.isArray(snapshot.tasks) ? snapshot.tasks : []).filter(function (task) { return String(task.primaryProjectId || '') === String(project.id); });
+      var allTasks = Array.isArray(snapshot.tasks) ? snapshot.tasks : [];
       var linkedThreads = (detail.threads || []).concat((snapshot.threads || []).filter(function (thread) {
-        return String(thread.primaryProjectId || '') === String(project.id) || tasks.some(function (task) { return String(task.id) === String(thread.primaryTaskId); });
+        return String(projectIdForThread(thread, allTasks)) === String(project.id);
       }));
       linkedThreads = uniqueBy(linkedThreads, function (item) { return String(item.id); });
       var chatState = page.projectChat || (page.projectChat = { operationId: '', busy: false, error: '' });
@@ -3111,6 +3496,9 @@
       tasks.forEach(function (task) { section.appendChild(entityCreatorRow(safeName(task) + (task.status ? ' · ' + formatStatus(task.status) : ''), { type: 'WorkTask', id: task.id }, task.creator)); });
       linkedThreads.forEach(function (thread) { section.appendChild(entityCreatorRow(safeName(thread), { type: 'Thread', id: thread.id }, thread.creator, 'ouw-related-thread')); });
       section.appendChild(button(tr('新建任务', 'Create task'), 'ouw-inline-action', function () { openCreateTaskForm(String(project.id)); }));
+      var createProjectThread = button(tr('新建任务会话', 'New task session'), 'ouw-inline-action', function () { openCreateThreadForm(String(project.id)); });
+      createProjectThread.dataset.ouwNewTaskThread = String(project.id);
+      section.appendChild(createProjectThread);
       section.appendChild(button(tr('绑定目录', 'Bind folder'), 'ouw-inline-action', function () { bindRootForProject(String(project.id)); }));
       section.appendChild(button(tr('编辑项目', 'Edit project'), 'ouw-inline-action', function () { openEditProjectForm(project); }));
       page.body.appendChild(section);
@@ -3207,6 +3595,11 @@
         optionLabel: function (item) { return safeName(item) + (item.canonicalPath || item.path ? ' · ' + (item.canonicalPath || item.path) : ''); },
         excludePredicates: ['bot_owns_root']
       });
+      var openFiles = button(tr('打开 Bot 文件', 'Open BOT files'), 'ouw-inline-action', function () {
+        projectNavigationAction('openBotFiles', null, botRef, null);
+      });
+      openFiles.dataset.ouwBotOpenFiles = String(bot.id || page.ref.id);
+      roots.appendChild(openFiles);
       page.body.appendChild(roots);
     }
 
@@ -3226,6 +3619,7 @@
       if (rootActions.childNodes.length) page.body.appendChild(rootActions);
 
       var projectSection = sectionBlock(tr('绑定项目', 'Bound projects'));
+      projectSection.dataset.ouwRootBoundProjects = 'true';
       renderRelationPicker(projectSection, page, {
         label: tr('关联到项目', 'Bind to project'), predicate: 'project_binds_root',
         options: snapshot.projects || [], subject: function (item) { return { type: 'Project', id: String(item.id) }; },
@@ -3242,6 +3636,7 @@
         excludePredicates: ['bot_owns_root']
       });
       page.body.appendChild(botSection);
+      syncCentralRootTreeProjection(page);
     }
 
     function renderRunBody(page, detail) {
@@ -3423,6 +3818,37 @@
       var messages = Array.isArray(detail.messages) ? detail.messages : [];
       var isWritable = !!(thread.messageSourceRef && thread.messageSourceRef.sourceType === 'unified-thread');
       renderThreadHandoff(page, detail, thread);
+      var binding = thread.executionBinding && typeof thread.executionBinding === 'object' ? thread.executionBinding : null;
+      if (binding && (binding.label || binding.model || binding.executorId || binding.choiceId)) {
+        var bindingSection = sectionBlock(tr('已保存的执行选择', 'Saved execution choice'));
+        var bindingLabel = String(binding.choiceId || '') === 'default' || String(binding.label || '') === '默认（DSH）' || String(binding.label || '') === 'Default (DSH)'
+          ? tr('默认（DSH）', 'Default (DSH)') : binding.label;
+        var bindingValues = [bindingLabel, binding.model, binding.executorId && ('Executor ' + binding.executorId), binding.choiceId && ('Choice ' + binding.choiceId)].filter(Boolean);
+        bindingSection.appendChild(el('div', 'ouw-thread-binding', bindingValues.join(' · ')));
+        page.body.appendChild(bindingSection);
+      }
+      var contextRefs = [];
+      if (thread.primaryProjectId) contextRefs.push({ label: tr('所属工程', 'Project'), ref: { type: 'Project', id: String(thread.primaryProjectId) } });
+      var threadTaskId = thread.taskId || thread.primaryTaskId;
+      if (threadTaskId) contextRefs.push({ label: tr('关联任务', 'Task'), ref: { type: 'WorkTask', id: String(threadTaskId) } });
+      if (thread.rootId) contextRefs.push({ label: tr('工作目录', 'Working folder'), ref: { type: 'RootBinding', id: String(thread.rootId) } });
+      if (contextRefs.length) {
+        var contextSection = sectionBlock(tr('任务上下文', 'Task context'));
+        contextRefs.forEach(function (item) {
+          var display = item.label + ' · ' + threadContextLabel(item.ref);
+          var link = button(display, 'ouw-related-row', function () { openEntity(item.ref); });
+          link.dataset.ouwThreadContextRef = refKey(item.ref);
+          link.title = display;
+          contextSection.appendChild(link);
+        });
+        page.body.appendChild(contextSection);
+      }
+      var activeRun = (detail.runs || []).find(function (run) { return ['running', 'waiting_input'].indexOf(String(run.status || '').toLowerCase()) >= 0; });
+      if (activeRun) {
+        var stop = button(tr('停止运行', 'Stop run'), 'ouw-danger-action', function (event) { cancelRun(activeRun, event.currentTarget); });
+        stop.dataset.ouwThreadStop = String(activeRun.id || activeRun.runId || '');
+        page.body.appendChild(stop);
+      }
       if (!isWritable) {
         var note = el('div', 'ouw-source-note', tr('此会话由原生聊天存储提供。', 'This thread is backed by the existing chat store.'));
         page.body.appendChild(note);
@@ -3734,7 +4160,10 @@
           var right = relation.objectLabel || relation.objectRef && (relation.objectRef.name || relation.objectRef.id) || '';
           var targetRef = normalizeRef(relation.subjectRef) && refKey(relation.subjectRef) !== refKey(page.ref) ? relation.subjectRef : relation.objectRef;
           var targetLabel = refKey(targetRef) === refKey(relation.subjectRef) ? left : right;
-          row.appendChild(button(targetLabel || tr('未知对象', 'Unknown object'), 'ouw-relation-link', function () { openEntity(targetRef); }));
+          var relationLink = button(targetLabel || tr('未知对象', 'Unknown object'), 'ouw-relation-link', function () { openEntity(targetRef); });
+          relationLink.dataset.ouwRelationPredicate = String(relation.predicate || '');
+          relationLink.dataset.ouwRelationTarget = refKey(targetRef);
+          row.appendChild(relationLink);
           if (relation.evidence) row.appendChild(el('span', 'ouw-relation-evidence', relation.evidence.kind || tr('已记录证据', 'Evidence recorded')));
           if (relation.endedAt) row.appendChild(el('span', 'ouw-relation-ended', tr('已结束 · ', 'Ended · ') + new Date(relation.endedAt).toLocaleString()));
           else if (relation.id && isExplicitRelation(relation.predicate)) row.appendChild(button(tr('解除', 'Unlink'), 'ouw-unlink-action', function (event) { endRelation(page, relation, event.currentTarget); }));
@@ -3970,35 +4399,153 @@
     }
 
     function openCreateThreadForm(projectId) {
-      var form = createInlineForm(tr('新建会话', 'Create thread'));
-      var title = field(tr('会话标题', 'Thread title'), 'text', tr('新会话', 'New thread'));
-      var botField = field(tr('BOT', 'BOT'), 'select', '');
-      var bots = Array.isArray(snapshot && snapshot.bots) ? snapshot.bots : [];
-      bots.forEach(function (bot) {
-        var option = el('option', '', safeName(bot));
-        option.value = String(bot.id);
-        botField.input.appendChild(option);
+      if (projectId && typeof projectId !== 'string') projectId = '';
+      projectId = String(projectId || '');
+      var form = createInlineForm(tr('新建任务会话', 'New task session'));
+      form.dataset.ouwThreadCreateForm = 'true';
+      var title = field(tr('会话标题', 'Thread title'), 'text', tr('新任务会话', 'New task session'));
+      title.input.dataset.ouwThreadTitle = 'true';
+      title.input.value = tr('新任务会话', 'New task session');
+
+      var projectField = field(tr('所属工程', 'Project'), 'select', '');
+      projectField.input.dataset.ouwThreadProjectChoice = 'true';
+      var projectPrompt = el('option', '', tr('选择工程…', 'Choose a project…'));
+      projectPrompt.value = '';
+      projectPrompt.disabled = true;
+      projectPrompt.selected = !projectId;
+      projectField.input.appendChild(projectPrompt);
+      (snapshot && snapshot.projects || []).forEach(function (project) {
+        var option = el('option', '', safeName(project));
+        option.value = String(project.id);
+        projectField.input.appendChild(option);
       });
-      if (!bots.length) botField.input.disabled = true;
+      if (projectId && !(snapshot && snapshot.projects || []).some(function (item) { return String(item.id) === projectId; })) {
+        var knownProject = projectSummaryFor(projectId);
+        var fallbackProject = el('option', '', safeName(knownProject && knownProject.entity || { id: projectId }));
+        fallbackProject.value = projectId;
+        projectField.input.appendChild(fallbackProject);
+      }
+      projectField.input.value = projectId;
+      projectField.input.disabled = !!projectId;
+
+      var executorField = field(tr('智能体', 'Agent'), 'select', '');
+      executorField.input.dataset.ouwThreadExecutorChoice = 'true';
+      var defaultChoiceId = 'default';
+      var defaultChoice = el('option', '', tr('默认（DSH）', 'Default (DSH)'));
+      defaultChoice.value = defaultChoiceId;
+      executorField.input.appendChild(defaultChoice);
+      executorField.input.value = defaultChoiceId;
+
       var taskField = field(tr('关联任务（可选）', 'Task (optional)'), 'select', '');
-      var noTask = el('option', '', tr('不关联任务', 'No task')); noTask.value = ''; taskField.input.appendChild(noTask);
-      (snapshot && snapshot.tasks || []).filter(function (task) { return !projectId || String(task.primaryProjectId || '') === String(projectId); }).forEach(function (task) {
-        var option = el('option', '', safeName(task)); option.value = String(task.id); taskField.input.appendChild(option);
-      });
-      form.append(title.wrap, botField.wrap, taskField.wrap);
-      var submit = button(tr('创建会话', 'Create thread'), 'ouw-primary-action', function () {
-        var bot = bots.find(function (item) { return String(item.id) === botField.input.value; });
-        if (!bot) { botField.input.focus(); return; }
-        var payload = { botRef: { type: 'BotInstanceRef', id: String(bot.id) }, title: title.input.value.trim() || tr('新会话', 'New thread') };
+      taskField.input.dataset.ouwThreadTaskChoice = 'true';
+      var rootField = field(tr('工作目录', 'Working folder'), 'select', '');
+      rootField.input.dataset.ouwThreadRootChoice = 'true';
+      form.append(projectField.wrap, title.wrap, executorField.wrap, taskField.wrap, rootField.wrap);
+
+      function rootsForSelectedProject() {
+        var id = String(projectField.input.value || '');
+        if (!id) return [];
+        var rootIds = rootIdsForProject(id);
+        return rootIds.map(function (rootId) { return (snapshot && snapshot.roots || []).find(function (item) { return String(item.id) === rootId; }); }).filter(Boolean);
+      }
+
+      function refreshProjectChoices() {
+        var selectedTaskId = String(taskField.input.value || '');
+        var tasks = (snapshot && snapshot.tasks || []).filter(function (task) { return String(task.primaryProjectId || '') === String(projectField.input.value || ''); });
+        taskField.input.replaceChildren();
+        var noTask = el('option', '', tr('不关联任务', 'No task'));
+        noTask.value = '';
+        taskField.input.appendChild(noTask);
+        tasks.forEach(function (task) {
+          var option = el('option', '', safeName(task));
+          option.value = String(task.id);
+          taskField.input.appendChild(option);
+        });
+        taskField.input.value = tasks.some(function (task) { return String(task.id) === selectedTaskId; }) ? selectedTaskId : '';
+
+        var selectedRootId = String(rootField.input.value || '');
+        var roots = rootsForSelectedProject();
+        rootField.input.replaceChildren();
+        var chooseRoot = el('option', '', tr('选择工作目录…', 'Choose a working folder…'));
+        chooseRoot.value = '';
+        chooseRoot.disabled = true;
+        rootField.input.appendChild(chooseRoot);
+        roots.forEach(function (item) {
+          var option = el('option', '', safeName(item) + ((item.canonicalPath || item.path) ? ' · ' + (item.canonicalPath || item.path) : ''));
+          option.value = String(item.id);
+          rootField.input.appendChild(option);
+        });
+        rootField.wrap.hidden = roots.length < 2;
+        if (roots.length === 1) rootField.input.value = String(roots[0].id);
+        else rootField.input.value = roots.some(function (item) { return String(item.id) === selectedRootId; }) ? selectedRootId : '';
+        rootField.input.setAttribute('aria-required', String(roots.length > 1));
+      }
+
+      projectField.input.addEventListener('change', refreshProjectChoices);
+      refreshProjectChoices();
+
+      var submit = button(tr('创建任务会话', 'Create task session'), 'ouw-primary-action', function () {
+        var primaryProjectId = String(projectField.input.value || '');
+        if (!primaryProjectId) { projectField.input.focus(); return; }
+        var roots = rootsForSelectedProject();
+        if (roots.length > 1 && !rootField.input.value) { rootField.input.focus(); return; }
+        var payload = {
+          title: title.input.value.trim() || tr('新任务会话', 'New task session'),
+          primaryProjectId: primaryProjectId,
+          executionChoice: String(executorField.input.value || defaultChoiceId)
+        };
         if (taskField.input.value) payload.taskId = taskField.input.value;
+        if (roots.length === 1) payload.rootId = String(roots[0].id);
+        else if (rootField.input.value) payload.rootId = String(rootField.input.value);
         runCommand('createThread', payload, function (result) {
           closeForm(form);
           refresh().then(function () { if (result.entity && result.entity.id) openEntity({ type: 'Thread', id: result.entity.id }); });
         }, form, submit);
       });
+      submit.dataset.ouwThreadCreate = 'true';
       form.appendChild(submit);
       listMount.prepend(form);
       title.input.focus();
+      loadThreadExecutorChoices(executorField.input, form, defaultChoiceId);
+    }
+
+    function loadThreadExecutorChoices(select, form, fallbackChoiceId) {
+      var currentScope = getCurrentScope();
+      if (!currentScope || !bridge || typeof bridge.unifiedWorkspaceThreadExecutors !== 'function') {
+        showStatus(form.querySelector('.ouw-form-status'), tr('执行选择目录暂不可用；仍可使用默认 DSH。', 'Executor choices are unavailable; the default DSH remains selected.'), 'muted');
+        return;
+      }
+      Promise.resolve(bridge.unifiedWorkspaceThreadExecutors(currentScope)).then(function (result) {
+        if (!form.isConnected || !sameScope(currentScope, getCurrentScope())) return;
+        if (!validResponse(result, currentScope)) throw new Error(messageForError(result, tr('无法读取执行选择。', 'Unable to load executor choices.')));
+        var choices = Array.isArray(result.choices) ? result.choices : [];
+        var selectedId = String(select.value || result.defaultChoiceId || fallbackChoiceId);
+        var defaultId = String(result.defaultChoiceId || fallbackChoiceId);
+        var defaultEntry = choices.find(function (choice) { return choice && String(choice.id) === defaultId; });
+        var options = [];
+        var label = defaultId === 'default' ? tr('默认（DSH）', 'Default (DSH)') : defaultEntry && defaultEntry.label || 'DSH';
+        options.push({ id: defaultId, label: label, available: defaultEntry ? defaultEntry.available !== false : true, reason: defaultEntry && defaultEntry.reason });
+        choices.forEach(function (choice) {
+          if (!choice || !choice.id || String(choice.id) === defaultId) return;
+          options.push(choice);
+        });
+        select.replaceChildren();
+        options.forEach(function (choice) {
+          var optionLabel = String(choice.label || choice.id);
+          if (choice.model && String(choice.model) !== optionLabel) optionLabel += ' · ' + String(choice.model);
+          if (choice.available === false) optionLabel += tr(' · 不可用', ' · unavailable');
+          var option = el('option', '', optionLabel);
+          option.value = String(choice.id);
+          option.disabled = choice.available === false && String(choice.id) !== defaultId;
+          if (choice.reason) option.title = String(choice.reason);
+          select.appendChild(option);
+        });
+        select.value = options.some(function (choice) { return String(choice.id) === selectedId; }) ? selectedId : defaultId;
+        showStatus(form.querySelector('.ouw-form-status'), '', '');
+      }).catch(function (error) {
+        if (!form.isConnected || !sameScope(currentScope, getCurrentScope())) return;
+        showStatus(form.querySelector('.ouw-form-status'), messageForError(error, tr('执行选择读取失败；仍可使用默认 DSH。', 'Executor choices failed to load; the default DSH remains selected.')), 'error');
+      });
     }
 
     function openEditProjectForm(project) {
@@ -4258,9 +4805,11 @@
       var actions = el('div', 'ouw-composer-actions');
       var threadActions = el('div', 'ouw-composer-thread-actions');
       composerRun = button(tr('开始任务', 'Start task'), 'ouw-primary-action', startCurrentTask);
+      composerRun.dataset.ouwThreadStart = 'true';
       composerRun.hidden = true;
       threadActions.appendChild(composerRun);
       composerSend = button(tr('发送', 'Send'), 'ouw-primary-action', sendCurrentThread);
+      composerSend.dataset.ouwThreadSend = 'true';
       composerSend.disabled = true;
       threadActions.appendChild(composerSend);
       actions.appendChild(threadActions);
@@ -4377,6 +4926,7 @@
       }
       composerState.threadId = threadId;
       composerHost.dataset.threadId = threadId;
+      composerHost.dataset.ouwThreadId = threadId;
       var cached = composerState.drafts.get(composerState.threadId) || { text: '', selectionStart: 0, selectionEnd: 0, scrollTop: 0 };
       composerInput.value = cached.text;
       try { composerInput.setSelectionRange(cached.selectionStart, cached.selectionEnd); } catch (error) {}
@@ -4528,6 +5078,7 @@
       resetCodexHistoryState(next);
       snapshot = null; selectedRootId = ''; treeCache.clear(); treeErrors.clear(); treeCursors.clear(); treeRequests.clear(); treeLoading.clear();
       projectSummaries.clear();
+      pinnedProjectRootIds.clear(); projectNavigationRequests.clear();
       indexCoverage.clear(); indexErrors.clear(); indexLoading.clear(); indexRequests.clear(); revokedIndexRoots.clear();
       searchResults = []; searchCursor = null; searchCoverage = null; searchComplete = false; searchError = ''; searchNotice = '';
       composerState.threadId = ''; composerState.pendingThreadId = null; composerState.drafts.clear(); composerDraftEpochs.clear();

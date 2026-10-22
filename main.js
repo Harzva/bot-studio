@@ -24,7 +24,7 @@ const { ExecutorCatalog } = require('./src/executor-catalog');
 const { ExecutorService } = require('./src/executor-service');
 const { createTaskOrigin } = require('./src/executor-task-origin');
 const { ExecutorConfiguration } = require('./src/executor-configuration');
-const { ExecutorDispatch, validateApiExecutorResult } = require('./src/executor-dispatch');
+const { ExecutorDispatch, validateApiExecutorResult, assertExecutorExecutable } = require('./src/executor-dispatch');
 const { createExecutorCheckpoint } = require('./src/executor-checkpoint');
 const { ExecutorMemory, personalMemorySource } = require('./src/executor-memory');
 const { stageExecutorTaskResult, recoverExecutorTaskResults } = require('./src/executor-task-delivery');
@@ -52,6 +52,10 @@ const { LocalDiscoveryHost } = require('./src/local-discovery-host');
 const { DiscoveryApplication } = require('./src/discovery-application');
 const { ProjectConversationService } = require('./src/project-conversation-service');
 let localDiscoveryHost, projectConversationService;
+const { UnifiedProjectNavigation } = require('./src/unified-project-navigation');
+const { ThreadExecutionProfiles } = require('./src/thread-execution-profiles');
+const unifiedProjectNavigations = new WeakMap();
+let unifiedThreadExecutionProfiles;
 const { TeamAsyncService } = require('./src/team-async-service');
 const { sharedBotRuntimeGate } = require('./src/bot-runtime-gate');
 const { createProjectCollaborationHost } = require('./src/project-collaboration-host');
@@ -672,6 +676,7 @@ async function getUnifiedWorkspaceService() {
     const team = await getTeamModeService();
     const dir = path.join(app.getPath('userData'), 'unified-workspace');
     const effectiveBot = ({ spaceId, botId }) => spaceId === 'personal' ? botById(botId) : org.unifiedContext({ spaceId, botId });
+    const profiles = threadExecutionProfiles();
     const describeExecution = ({ spaceId, bot, thread }) => {
       if (!bot) throw Object.assign(new Error('BOT 已删除'), { code: 'UW_BOT_REVOKED' });
       if (isNodeBot(bot.id) || ['node', 'remote'].includes(bot.executionLocation)) throw Object.assign(new Error('此任务入口暂不支持远端执行器'), { code: 'UW_REMOTE_UNSUPPORTED' });
@@ -679,21 +684,22 @@ async function getUnifiedWorkspaceService() {
       const spec = native ? agents.getSpec(bot.agent?.id) : null;
       if (native && !spec) throw Object.assign(new Error('执行器配置不可用'), { code: 'UW_EXECUTOR_UNAVAILABLE' });
       const transport = native ? bot.agent.transport || spec.defaultTransport || (spec.cli ? 'cli' : 'acp') : 'api';
-      const api = native ? null : botApiSettings(bot, config.effective(bot.providerId));
+      const api = native ? null : botApiSettings(bot, thread?.executionBinding ? profiles.api(thread.executionBinding) : config.effective(bot.providerId));
       if (thread?.kind === 'chat' && (native || api.model !== 'deepseek-flash' || agentDriver.describeAgentDriver(bot.harness || undefined).id !== 'dsh')) {
         throw Object.assign(new Error('项目讨论需要本机 DSH + DeepSeek Flash BOT；请核对原 BOT 配置'), { code: 'PC_MODEL_REQUIRED' });
       }
       return { adapterId: native ? spec.id : agentDriver.describeAgentDriver(bot.harness || undefined).id, transport, spec,
         hostId: executionHost.describe().id, requestedModel: native ? bot.agent.model || null : bot.model || null,
         resolvedModel: native ? transport === 'cli' && (spec.id === 'codex' || spec.adapter?.capabilities?.models === 'cli-flag') ? bot.agent.model || null : null : api.model,
-        providerId: native ? spec.vendor || spec.id : bot.providerId || config.effective(bot.providerId).profileId || null,
+        providerId: native ? spec.vendor || spec.id : thread?.executionBinding ? thread.executionBinding.providerId || null : bot.providerId || config.effective(bot.providerId).profileId || null,
         configIdentity: unifiedDigest([spaceId, bot.id, bot.workspaceInstanceId, bot.workspaceInstanceRevision, bot.agent, bot.workspaceBinding,
           bot.model, bot.providerId, bot.harness, bot.persona, bot.skills, bot.sharedAssetsStamp, (bot.unifiedContextItems || []).map(item => item.id), api]) };
     };
     const apiExecutor = createOrgWorkspaceExecutor({ rootDir: path.join(dir, 'api-executors'), getBot: botById,
       getEffectiveConfig: providerId => config.effective(providerId), apiSettings: botApiSettings, assertOpen: assertExecutionOpen,
       getEffectiveBot: (spaceId, botId) => effectiveBot({ spaceId, botId }) });
-    return new UnifiedWorkspaceService({ dir, runtimeGate: sharedBotRuntimeGate, startupSpaceIds: ['personal', ...org.state().spaces.map(space => space.id)],
+    const workspace = new UnifiedWorkspaceService({ dir, runtimeGate: sharedBotRuntimeGate, startupSpaceIds: ['personal', ...org.state().spaces.map(space => space.id)],
+      bindThreadExecution: input => profiles.bind(input), resolveThreadExecution: input => profiles.resolve(input),
       getSnapshot: spaceId => {
         const scoped = spaceId === 'personal' ? { spaces: [], instances: [] } : org.state();
         return { bots: currentState.bots, spaces: scoped.spaces, instances: scoped.instances, legacyTasks: [...readTasks(), ...(spaceId === 'personal' ? [] : team.sourceSnapshot(spaceId).tasks.map(task => ({ ...task, botId: task.assigneeBotId, sourceType: 'team-task', storeId: 'team-mode' })))] };
@@ -715,6 +721,18 @@ async function getUnifiedWorkspaceService() {
         recordBotCall(options.bot.id, 'unified-workspace', { spaceId: options.spaceId, threadId: options.thread.id });
         const descriptor = options.descriptor;
         if (descriptor.transport === 'api') {
+          if (options.thread.executionBinding) {
+            const binding = options.thread.executionBinding;
+            const currentBot = () => workspace.resolveThreadBot(options.spaceId, workspace.thread(options.spaceId, options.thread.id));
+            const threadApi = createOrgWorkspaceExecutor({ rootDir: path.join(dir, 'thread-api-executors'),
+              getBot: currentBot, getEffectiveBot: currentBot, getEffectiveConfig: () => profiles.api(binding),
+              apiSettings: botApiSettings, assertOpen: assertExecutionOpen });
+            await options.onSession({ sessionId: null, transport: 'api', sessionMode: 'openbot-transcript' });
+            return trackExecution(threadApi.runText({ bot: options.bot,
+              scope: { botId: options.bot.id, orgSpaceId: options.spaceId === 'personal' ? null : options.spaceId,
+                conversationId: options.thread.id, mode: 'private' }, runId: options.runId, messages: options.messages,
+              signal: options.signal, beforeModel: options.beforeExecute, onModelDispatch: options.onDispatch }));
+          }
           const runApi = async boundary => {
             boundary.beforeModel();
             await options.onSession({ sessionId: null, transport: 'api', sessionMode: 'openbot-transcript' });
@@ -740,6 +758,14 @@ async function getUnifiedWorkspaceService() {
           onPermission: (params, operation) => requestAgentPermission(params, { id: options.runId, botId: options.bot.id,
             hostId: descriptor.hostId, ...(options.taskId ? { taskId: options.taskId } : {}) }, operation?.signal || options.signal) };
         executionHost.requireCapability('native-agent');
+        if (options.thread.executionBinding) {
+          const binding = options.thread.executionBinding;
+          const prepared = await executorCatalog.preflight({ executorId: binding.executorId,
+            transport: binding.transport, model: binding.model }, { purpose: 'run', bot: options.bot });
+          const beforeThreadNative = () => { options.beforeExecute(); assertExecutorExecutable(prepared.executableIdentity); };
+          beforeThreadNative();
+          return trackExecution(agentRuntime.run({ ...nativeOptions, bin: prepared.executableIdentity.path, beforeExecute: beforeThreadNative }));
+        }
         // Personal bindings retain their existing credential/adapter policy.
         // Scoped instances use the explicitly resolved instance configuration;
         // no personal chat, memory or native session is reused.
@@ -748,8 +774,38 @@ async function getUnifiedWorkspaceService() {
       },
       onChanged: payload => sendWorkbench('unified-workspace:changed', payload)
     });
+    return workspace;
   })();
   return unifiedWorkspaceServicePromise;
+}
+
+function threadExecutionProfiles() {
+  if (!unifiedThreadExecutionProfiles) unifiedThreadExecutionProfiles = new ThreadExecutionProfiles({ config, executorCatalog,
+    getDefaultModel: effective => {
+      const candidates = [...currentState.bots].sort((a, b) => (b.id === currentState.primaryBotId ? 1 : 0) - (a.id === currentState.primaryBotId ? 1 : 0));
+      const bot = candidates.find(item => !item.agent?.id && !['node', 'remote'].includes(item.executionLocation) &&
+        (!item.providerId || item.providerId === effective.profileId) && typeof item.model === 'string' && item.model && item.model !== 'custom');
+      return bot?.model || '';
+    } });
+  return unifiedThreadExecutionProfiles;
+}
+
+function projectNavigation(service) {
+  if (!unifiedProjectNavigations.has(service)) unifiedProjectNavigations.set(service, new UnifiedProjectNavigation({
+    workspace: service,
+    getBotDirectory: ({ spaceId, botId }) => {
+      const bot = service.getBot({ spaceId, botId });
+      if (!bot || ['node', 'remote'].includes(bot.executionLocation)) return null;
+      // A workspace instance may use another directory. Do not borrow the
+      // personal Bot's folder without an existing explicit root relationship.
+      if (spaceId !== 'personal') return null;
+      return [store.workDir(botId), store.spaceDir(botId)].filter(directory => {
+        try { return fs.statSync(directory).isDirectory(); }
+        catch (error) { if (error.code === 'ENOENT') return false; throw error; }
+      });
+    }
+  }));
+  return unifiedProjectNavigations.get(service);
 }
 
 // Meetings have their own transcript and execution roots. Opening this entry
@@ -2650,7 +2706,24 @@ function registerIpc() {
       throw Object.assign(new Error('未知发现操作'),{code:'DISCOVERY_INVALID_ACTION'});
     }catch(error){return {ok:false,code:error.code||'DISCOVERY_FAILED',message:error.message, ...(error.targetThreadId?{targetThreadId:error.targetThreadId}:{})};}
   });
-  handle('unified-workspace:state', (_event, input) => unifiedReply(input, service => service.state(input)));
+  handle('unified-workspace:state', (_event, input) => unifiedReply(input, service => projectNavigation(service).decorate(service.state(input))));
+  handle('unified-workspace:thread-executors', (_event, input) => unifiedReply(input, async service => {
+    service.selection(input.spaceId);
+    const result = await threadExecutionProfiles().catalog();
+    service.selection(input.spaceId); assertExecutionOpen();
+    return result;
+  }));
+  handle('unified-workspace:project-navigation', (_event, input) => unifiedReply(input, async service => {
+    const navigation = projectNavigation(service);
+    let result = await navigation.command(input);
+    if (result.needsDirectory) {
+      const chosen = await dialog.showOpenDialog(win, { properties: ['openDirectory'], title: uiText('选择工程目录', 'Choose project folder') });
+      assertExecutionOpen(); navigation.guard(input);
+      if (chosen.canceled || !chosen.filePaths.length) return { canceled: true, rootIds: [] };
+      result = await navigation.command(input, chosen.filePaths[0]);
+    }
+    return result;
+  }));
   handle('project-collaboration:enable', async (_event, input) => {
     try { return { ok: true, ...await getProjectCollaborationHost().enable(input?.enabled) }; }
     catch (error) { return { ok: false, code: error.code || 'PC_FAILED', message: error.message }; }
