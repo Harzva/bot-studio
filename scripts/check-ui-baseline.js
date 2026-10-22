@@ -10,9 +10,9 @@ const SHA = /^[a-f0-9]{64}$/;
 const COMMIT = /^[a-f0-9]{40}$/;
 const LIMIT = 8 * 1024 * 1024;
 const APPROVED = Object.freeze({
-  "id": "openbot-native-ui-20261022-ui-polish",
-  "uiSourceCommit": "47c39b2700c801e70c7fbf4705c20395f5b5e9eb",
-  "kernelSourceCommit": "61b7a11342ef89055c2db5999d20aeb2fdb49e2c",
+  "id": "openbot-native-ui-20261022-project-navigation-threads",
+  "uiSourceCommit": "307bc19fc5d0fb1acf7e67e77816ef88cb364771",
+  "kernelSourceCommit": "307bc19fc5d0fb1acf7e67e77816ef88cb364771",
   "installedSourceSha256": "cf13ae9dfed260451ef45a57ec8fd473865e906129e3283afc6278fea0f55333"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
