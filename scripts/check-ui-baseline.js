@@ -11,7 +11,7 @@ const COMMIT = /^[a-f0-9]{40}$/;
 const LIMIT = 8 * 1024 * 1024;
 const APPROVED = Object.freeze({
   "id": "openbot-native-ui-20261022-role-labels",
-  "uiSourceCommit": "231625dc038251da6af938044edf036dcea4ab09",
+  "uiSourceCommit": "69773d889b96611491788f101ca6b28693daa966",
   "kernelSourceCommit": "61b7a11342ef89055c2db5999d20aeb2fdb49e2c",
   "installedSourceSha256": "dcec77f19c765a9163df938fd4101b029f2d7ee23aa080086eb0692063212194"
 });
