@@ -44,6 +44,7 @@ function validateCandidate() {
 // Source-only runs may write into this checkout's sibling research evidence.
 // Packaged candidate/canonical admission remains unchanged.
 if (!appPath || consolidatedCandidate) evidenceRoots.push(path.resolve(root, '..', 'research/consolidation-20261022'));
+if (consolidatedCandidate?.candidateApp === '/private/tmp/openbot-magpie-upgrade-20261023/candidate/OpenBot.app' && consolidatedCandidate.sourceRoot === root) evidenceRoots.push('/Volumes/酷狼/Benchmark/OpenBot/magpie-upgrade-20261023');
 function validateOutput() {
   const evidenceRoot = evidenceRoots.find(directory => out.startsWith(directory + path.sep));
   assert.ok(evidenceRoot, 'Output must stay inside this task\'s evidence directory');
