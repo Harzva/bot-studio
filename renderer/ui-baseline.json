@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "id": "openbot-native-ui-20261022-codex-continuity",
-  "uiSourceCommit": "491458e443ceaadc28f628931cef4421b487b066",
-  "kernelSourceCommit": "ee80c1b61476ea7571cdc30bd9696fa9d81a9b98",
-  "installedSourceSha256": "6c7b61d7d3fab05eb226c7354fa72776bd3a33e04d9c45c474f1f707a49d0f7d",
+  "id": "openbot-native-ui-20261023-magpie-shared-settings",
+  "uiSourceCommit": "18ac0b94293e8705fcd1bb923320ebc309813470",
+  "kernelSourceCommit": "ad34688e97340643527d3039afb189670c4de353",
+  "installedSourceSha256": "5f2d7d78d7fabfbac8be252a4ea17de4cc1e260f30e5d396a33b86716778a523",
   "files": {
     "src/board-layout.js": "7ecc7bb8eb45e125adc79c94dd2b2a7c57d41b922ca9792b2411983ab6b2d094",
     "renderer/assets/openbot-icon.png": "d656a08e7a7a0f598ca6f0a88766f917554b2cb075b316e430e4dc413a35840e",
@@ -142,7 +142,7 @@
     "renderer/assets/agent-logos/LOBE-ICONS-LICENSE.txt": "add9d7531d1b21646317a8958e38fc727506fa39d24bdecb44154d943c82753a",
     "renderer/assets/agent-logos/PI-LICENSE.txt": "31744355a80d9d982b201eb841bc72e75ab1ff475f6010a5ff3a2910d35f42f9",
     "renderer/openbot-magpie.css": "4b2f16e0123ab6939eb41c68ee852fa9ca14d033095a5c49d1306f44ce65db44",
-    "renderer/openbot-magpie.js": "912b9d28a859fb54487191090ed9c1fdfeeb1d5eb72c00b97e34cfb204fa4188",
+    "renderer/openbot-magpie.js": "14a063b2cecbaf6ab6838d05b2b71e9d674cd76e16b06b13058c88fdac0f601f",
     "renderer/openbot-project-collaboration.css": "7a6d16f6e89466e0e56f79af874f741a3310ef6a5a1866d2517c84971f0f229c",
     "renderer/openbot-project-collaboration.js": "2a611e64e32a2d36fa97f9cb318b1479b2f00b427c18c1c3e0989d6c463aa93c",
     "renderer/openbot-unified-workspace.css": "f67ac4b126233029fe7209118468aabee79b9c7dd2b5d71f8068c5985aa0b9d6",
