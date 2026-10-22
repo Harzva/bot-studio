@@ -594,7 +594,7 @@ async function getUnifiedWorkspaceService() {
       if (native && !spec) throw Object.assign(new Error('执行器配置不可用'), { code: 'UW_EXECUTOR_UNAVAILABLE' });
       const transport = native ? bot.agent.transport || spec.defaultTransport || (spec.cli ? 'cli' : 'acp') : 'api';
       const api = native ? null : botApiSettings(bot, config.effective(bot.providerId));
-      return { adapterId: native ? spec.id : bot.harness || 'legacy', transport, spec,
+      return { adapterId: native ? spec.id : agentDriver.describeAgentDriver(bot.harness || undefined).id, transport, spec,
         hostId: executionHost.describe().id, requestedModel: native ? bot.agent.model || null : bot.model || null,
         resolvedModel: native ? transport === 'cli' && (spec.id === 'codex' || spec.adapter?.capabilities?.models === 'cli-flag') ? bot.agent.model || null : null : api.model,
         providerId: native ? spec.vendor || spec.id : bot.providerId || config.effective(bot.providerId).profileId || null,
