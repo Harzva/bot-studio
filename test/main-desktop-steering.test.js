@@ -73,6 +73,7 @@ async function fixture(t, options = {}) {
     // services are null; omitting either makes optional chaining throw in the VM.
     botServiceManager: null, feishuManager: null,
     currentState: state, store, executionClosing: false, profileWriteBlocked: false,
+    unifiedProfileShutdownFence: false, inFlightWorkbenchIpc: new Set(),
     win: { isDestroyed: () => false, webContents: sender }, ipcMain: { handle: (channel, handler) => ipc.set(channel, handler) },
     streams: new Map(), toolRuns: new Map(), screenClaims: new Map(), companionOutcomes: new Map(), desktopCompanion: null,
     desktopSteering: { ready: () => service.ready(), snapshot: () => service.snapshot(),
@@ -134,6 +135,7 @@ async function fixture(t, options = {}) {
     checkpoint: createExecutorCheckpoint({ store, dir: path.join(dir, 'executor-checkpoints') })
   });
   sandbox.executorService = executorService;
+  vm.runInContext(slice('function assertExecutionOpen()', '\n// Initialized only'), sandbox);
   sandbox.ownedBrowserTaskFiles = new (require('../src/browser-task-files').BrowserTaskFiles)({
     store, screens: sandbox.screens, getState: () => sandbox.currentState });
   vm.runInContext(slice('const browserFileRuns =', '\nconst approvals =')
@@ -160,6 +162,17 @@ test('real IPC wrapper rejects another window or subframe for chat and steering'
     assert.throws(() => f.ipc.get(name)({ sender: f.event.sender, senderFrame: {} }, f.request('subframe')), /拒绝非工作台/);
   }
   assert.equal(f.service.snapshot().records.length, 0);
+});
+
+test('real IPC wrapper refuses chat and stop after the archive admission fence closes', async t => {
+  const f = await fixture(t);
+  f.sandbox.unifiedProfileShutdownFence = true;
+  f.sandbox.executionClosing = true;
+  for (const name of ['llm:chat', 'llm:steer', 'llm:abort']) {
+    assert.throws(() => f.ipc.get(name)(f.event, f.request('fenced')), { code: 'APP_SHUTTING_DOWN' });
+  }
+  assert.equal(f.modelCalls.length, 0);
+  assert.equal(f.sandbox.inFlightWorkbenchIpc.size, 0);
 });
 
 test('real source gate requires persisted latest user and rejects substituted model content before old abort', async t => {

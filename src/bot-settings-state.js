@@ -4,6 +4,7 @@ const { snapshotBotSettings, normalizeBotSettings, PROFILE_FIELDS } = require('.
 const { nextPermissionRevision } = require('./bot-permissions');
 const { validBotId } = require('./persistence');
 const { assertExecutorSettingsPatch } = require('./executor-state');
+const { normalizeSidebarPreferences } = require('./sidebar-preferences');
 const clone = value => structuredClone(value);
 function fail(code, message) { throw Object.assign(new Error(message), { code }); }
 function revision(bot) {
@@ -63,18 +64,24 @@ function protectRendererBotSettings(incoming, current) {
   return { state: { ...incoming, bots }, stale };
 }
 
-const PREFERENCE_FIELDS = Object.freeze(['showProgress', 'showBotInteractions', 'showToolDetails', 'chatHistorySide', 'companionMode', 'boardLayout']);
+const PREFERENCE_FIELDS = Object.freeze(['showProgress', 'showBotInteractions', 'showToolDetails', 'chatHistorySide', 'companionMode', 'boardLayout', 'sidebarViews', 'sidebarSwitchStyle']);
 function protectRendererPreferences(incoming, current) {
   const expected = current.settingsPreferencesRevision || 0, received = incoming.settingsPreferencesRevision || 0;
   if (!Number.isSafeInteger(expected) || expected < 0 || !Number.isSafeInteger(received) || received < 0) fail('SETTINGS_INVALID', '显示偏好版本无效。');
+  const currentSidebar = normalizeSidebarPreferences(current);
   const state = { ...incoming, settingsPreferencesRevision: expected };
   if (expected !== received) {
     for (const field of PREFERENCE_FIELDS) {
       if (Object.hasOwn(current, field)) state[field] = clone(current[field]); else delete state[field];
     }
+    Object.assign(state, currentSidebar);
     return { state, stale: true };
   }
-  if (PREFERENCE_FIELDS.some(field => incoming[field] !== current[field])) {
+  // An older renderer may omit newly introduced display fields. Retain those
+  // fields, while rejecting explicit invalid edits from a current renderer.
+  Object.assign(state, currentSidebar, normalizeSidebarPreferences(incoming, { partial: true }));
+  const previous = { ...current, ...currentSidebar };
+  if (PREFERENCE_FIELDS.some(field => JSON.stringify(state[field]) !== JSON.stringify(previous[field]))) {
     if (expected === Number.MAX_SAFE_INTEGER) fail('SETTINGS_INVALID', '显示偏好版本已达上限。');
     state.settingsPreferencesRevision++;
   }

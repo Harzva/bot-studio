@@ -8,8 +8,54 @@ const http = require('node:http');
 const { _electron } = require('playwright-core');
 const { more } = require('./ui-helpers');
 const { fingerprint } = require('../src/build-fingerprint');
+const { preserveProfileArchive } = require('./unified-ui-archive-helper');
 const root = path.resolve(__dirname, '..');
 const evidenceRoot = path.resolve(root,'..','native-mainline-evidence','20261021-team-mode');
+
+// Only the frozen unified candidate is added here; canonical authorization is unchanged.
+const unifiedEvidenceRoot = path.resolve(root, '..', 'native-mainline-evidence', '20261021-unified-workspace');
+const unifiedCandidate = path.join(unifiedEvidenceRoot, 'package/frozen11/output/OpenBot-darwin-arm64/OpenBot.app');
+function validateUnifiedCandidate(candidate, evidenceOutput) {
+  if (candidate !== unifiedCandidate) return false;
+  const regular = (file, directory) => {
+    const stat = fs.lstatSync(file);
+    assert(!stat.isSymbolicLink() && fs.realpathSync(file) === file, 'candidate paths cannot follow symlinks');
+    assert(directory ? stat.isDirectory() : stat.isFile(), 'candidate path type');
+  };
+  regular(candidate, true);
+  const archive = path.join(candidate, 'Contents/Resources/app.asar');
+  const executable = path.join(candidate, 'Contents/MacOS/OpenBot');
+  regular(archive, false); regular(executable, false); fs.accessSync(executable, fs.constants.X_OK);
+  assert(evidenceOutput.startsWith(unifiedEvidenceRoot + path.sep), 'candidate output must stay in unified evidence');
+  const asar = require('@electron/asar'), crypto = require('node:crypto');
+  const build = JSON.parse(asar.extractFile(archive, 'build-info.json').toString());
+  const pkg = JSON.parse(asar.extractFile(archive, 'package.json').toString());
+  const source = fingerprint(root);
+  assert.equal(build.sourceSha256, source.sourceSha256); assert.equal(build.version, require('../package.json').version);
+  assert.equal(pkg.version, build.version);
+  // Match release-check: packager removes only these development metadata keys
+  // and the root lockfile; bind their original input bytes through build.files.
+  assert.deepEqual(build.files, source.files, 'candidate original source inputs');
+  const normalizePackage = value => {
+    const normalized = { ...value };
+    for (const key of ['private', 'scripts', 'devDependencies']) delete normalized[key];
+    return normalized;
+  };
+  assert.deepEqual(pkg, normalizePackage(require('../package.json')), 'candidate normalized package identity');
+  const frozenFile = path.join(unifiedEvidenceRoot, 'package/frozen11/frozen-release-input.json');
+  regular(frozenFile, false);
+  const frozen = JSON.parse(fs.readFileSync(frozenFile, 'utf8'));
+  assert.equal(frozen.sourceRoot, root); assert.equal(frozen.candidateApp, candidate);
+  assert.equal(frozen.sourceSha256, source.sourceSha256);
+  assert.match(frozen.asarSha256, /^[a-f0-9]{64}$/);
+  assert.equal(crypto.createHash('sha256').update(fs.readFileSync(archive)).digest('hex'), frozen.asarSha256, 'B-verified frozen ASAR');
+  for (const [file, expected] of Object.entries(source.files)) {
+    if (file === 'package.json' || file === 'package-lock.json') continue;
+    assert.equal(crypto.createHash('sha256').update(asar.extractFile(archive, file)).digest('hex'), expected, 'candidate ASAR bytes: ' + file);
+  }
+  return true;
+}
+
 const installationRoot = path.join(evidenceRoot,'installation');
 const requestedApp = process.env.OPENBOT_E2E_APP && path.resolve(process.env.OPENBOT_E2E_APP);
 const temporaryRoot = fs.realpathSync(os.tmpdir());
@@ -427,6 +473,7 @@ async function close() {
     assert(entry.lifecycle.some(event => event.event === 'quit'), 'normal product cleanup must reach quit');
     // Process exit is already proved. Public cleanup now only releases the
     // collocated Playwright context; it cannot be mistaken for exit evidence.
+    entry.profileArchive = await preserveProfileArchive({ home, output, pid: child.pid });
     await closing.close();
     entry.playwrightContextClosedAfterExit = true;
     entry.graceful = true;
@@ -447,9 +494,19 @@ async function close() {
 }
 async function workflow() {
  await startModelFixture(); seedOwnedProfile(); await launch('initial');await installControlledBridge();
- assert.equal(fs.existsSync(path.join(home,'team-mode')),false);
- assert.equal(fs.existsSync(path.join(home,'org-workspaces')),false);
- record('ordinary source launch initializes neither team nor organization stores');
+ // The unified sidebar opens these owner sidecars at startup to project
+ // personal work. Empty stores must not provision organization/team activity.
+ await until(()=>['team-mode/team-mode.json','org-workspaces/organization-memory.json','org-workspaces/conversations.json'].every(file=>fs.existsSync(path.join(home,file))),'empty unified startup sidecars');
+ const startupTeamDocument=JSON.parse(fs.readFileSync(path.join(home,'team-mode/team-mode.json'),'utf8'));
+ const startupOrganizationDocument=JSON.parse(fs.readFileSync(path.join(home,'org-workspaces/organization-memory.json'),'utf8'));
+ const startupConversationDocument=JSON.parse(fs.readFileSync(path.join(home,'org-workspaces/conversations.json'),'utf8'));
+ assert.deepEqual(startupTeamDocument,{schema:'openbot.team-mode/1',revision:0,employees:[],tasks:[]});
+ assert.deepEqual(startupOrganizationDocument,{schema:'openbot.org-memory/1',revision:0,
+  organization:{primaryBotId:'brain',botIds:['brain','worker','cli','remote'],spaces:[]},retiredMemberships:[],memory:{records:[]}});
+ assert.deepEqual(startupConversationDocument,{schema:'openbot.org-conversations/1',revision:0,conversations:[],runs:[]});
+ assert.deepEqual(fs.readdirSync(path.join(home,'org-workspaces/instance-files')),[]);
+ assert.equal(requests.length,0);
+ record('unified startup opens empty owner stores without provisioning employees, spaces, memberships, tasks, memories, conversations, runs or model requests');
  await more(page,'#btn-team-mode'); await page.locator('#team-mode-dialog').waitFor({state:'visible'});
  await until(async()=>!(await page.locator('#team-mode-status').innerText()).includes('正在读取'),'initial team view');
  await capture('01-native-team-entry-empty-light');
@@ -657,7 +714,10 @@ async function workflow() {
  finally {
   try { await close(); } catch(error) { failure ||= error; }
   if(server) { server.closeAllConnections(); await new Promise(resolve=>server.close(resolve)); }
-  if(!failure && teardown.every(entry=>entry.graceful)) {fs.rmSync(owned,{recursive:true,force:true});ownedDataRemoved=true;}
+  if(!failure && teardown.length && teardown.every(entry=>entry.graceful && entry.profileArchive?.ok)) {
+   try { fs.rmSync(owned,{recursive:true,force:true}); ownedDataRemoved=!fs.existsSync(owned); }
+   catch(error) { failure ||= error; }
+  }
   write(path.join(output,'verification.json'),{ok:!failure,sourceRoot:root,sourceSha256:sourceStart.sourceSha256,sourceFrozen:fingerprint(root).sourceSha256===sourceStart.sourceSha256,home,checks,screenshots,identities,teardown,rendererErrors:errors,modelRequestCount:requests.length,externalModelRequests:0,modelRequests:requests.map(({messages,model,path,stream,closed})=>({messages,model,path,stream,closed})),botPreservation,ownedDataRemoved,error:failure?.stack||null,installed:!!installedAuthorization,installedAuthorizationMarker:installedAuthorization?.authorizationMarkerPath||null,installedAuthorization,packaged:Boolean(selectedApp),candidateApp:installedAuthorization?null:selectedApp||null,installedApp:installedAuthorization?canonicalApp:null});
   console.log('Evidence: '+output); if(failure)process.exitCode=1;
  }

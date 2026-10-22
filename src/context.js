@@ -232,9 +232,32 @@
     var tokens = 0;
     for (var n = 0; n < messages.length; n++) tokens += estTokens(messages[n].content);
 
+    var evidence = parts.filter(function (p) { return p.text && p.key !== 'skills' && p.key !== 'memory'; }).map(function (p) {
+      return { key: p.key, text: p.text, truncated: false };
+    });
+    skills.forEach(function (skill, index) { evidence.push({ key: 'skills', text: (index ? '' : '## 可用技能\n') + '- ' + skill.name + (skill.desc ? '：' + skill.desc : ''),
+      sourceObject: { kind: 'skill', value: skill }, truncated: false }); });
+    if (profile) evidence.push({ key: 'memory', text: '## 关于用户的长期记忆（画像）\n' + profile, sourceObject: { kind: 'memory-profile', value: profile }, truncated: false });
+    journal.forEach(function (entry, index) {
+      var date = entry.ts ? new Date(entry.ts) : null, stamp = date ? (date.getMonth()+1)+'/'+date.getDate() : '';
+      evidence.push({ key: 'memory', text: (index ? '' : '## 长期事件记录（journal，按时间顺序）\n') + '- ' + (stamp ? '['+stamp+'] ' : '') + entry.text,
+        sourceObject: { kind: 'memory-journal', value: entry }, truncated: false });
+    });
+    if (summaryText) evidence.push({ key: 'summary', text: sMsg, truncated: true });
+    if (staleDigest) evidence.push({ key: 'digest', text: dMsg, truncated: true,
+      sources: uncovered.map(function (m) { return { messageId: m.id || null, text: String(m.text) }; }) });
+    hits.forEach(function (file, index) {
+      var body = String(file.content || ''), truncated = body.length > fileBudget;
+      evidence.push({ key: 'files', text: (index ? '' : '## 用户这条消息引用的文件（按需读取）\n') + '### ' + file.name + '\n' +
+        (body ? body.slice(0,fileBudget) + (truncated ? '\n…（已截断）' : '') : '（这个文件还没有内容）'), truncated: truncated,
+        sourceObject: { kind: 'file', value: file }, revision: file.revision || null, range: [0, Math.min(body.length,fileBudget)] });
+    });
+    kept.forEach(function (m) { evidence.push({ key: 'message', messageId: m.id || null, text: String(m.text), truncated: false }); });
+
     return {
       messages: messages,
       layers: layers,
+      ...(opts.returnEvidence ? { evidence: evidence } : {}),
       stats: {
         total: all.length,
         kept: kept.length,

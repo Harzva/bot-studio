@@ -637,7 +637,6 @@
     appendExchangeAvatar(sourceFace, source.bot);
     pair.appendChild(sourceFace);
     pair.appendChild(element('span', 'chat-handoff-exchange-pair-name', source.name));
-    pair.appendChild(element('span', 'chat-handoff-exchange-pair-arrow', '↔'));
     var peerFace = element('span', 'chat-handoff-exchange-pair-avatar');
     appendExchangeAvatar(peerFace, peer.bot);
     pair.appendChild(peerFace);

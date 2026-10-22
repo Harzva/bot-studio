@@ -1,0 +1,27 @@
+'use strict';
+
+// Device display preferences only. This list grants no access to projects,
+// files, Bots, or executors; hiding an entry never changes their data.
+const SIDEBAR_VIEWS = Object.freeze(['bots', 'projects', 'files']);
+const SIDEBAR_SWITCH_STYLES = Object.freeze(['tabs', 'dropdown']);
+
+function invalid(field) {
+  throw Object.assign(new Error('侧边栏显示偏好无效：' + field), { code: 'SETTINGS_INVALID' });
+}
+function normalizeSidebarPreferences(source = {}, { partial = false } = {}) {
+  const result = {};
+  if (Object.hasOwn(source, 'sidebarViews')) {
+    const views = source.sidebarViews;
+    if (!Array.isArray(views) || views.length < 1 || views.length > SIDEBAR_VIEWS.length ||
+        Object.keys(views).length !== views.length || new Set(views).size !== views.length ||
+        [...views].some(view => !SIDEBAR_VIEWS.includes(view))) invalid('sidebarViews');
+    result.sidebarViews = SIDEBAR_VIEWS.filter(view => views.includes(view));
+  } else if (!partial) result.sidebarViews = [...SIDEBAR_VIEWS];
+  if (Object.hasOwn(source, 'sidebarSwitchStyle')) {
+    if (!SIDEBAR_SWITCH_STYLES.includes(source.sidebarSwitchStyle)) invalid('sidebarSwitchStyle');
+    result.sidebarSwitchStyle = source.sidebarSwitchStyle;
+  } else if (!partial) result.sidebarSwitchStyle = 'tabs';
+  return result;
+}
+
+module.exports = { SIDEBAR_VIEWS, SIDEBAR_SWITCH_STYLES, normalizeSidebarPreferences };

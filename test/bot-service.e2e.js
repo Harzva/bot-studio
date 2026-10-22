@@ -9,6 +9,7 @@ const { _electron } = require('playwright-core');
 const { Config } = require('../src/config');
 const { Store } = require('../src/store');
 const { fingerprint } = require('../src/build-fingerprint');
+const { preserveProfileArchive } = require('./unified-ui-archive-helper');
 const { appAction } = require('./ui-helpers');
 const root = path.resolve(__dirname, '..');
 const evidenceRoot = '/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261022-harness-router';

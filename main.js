@@ -47,6 +47,12 @@ const { MarketSourceService } = require('./src/market-source');
 const { taskInstanceDirectory } = require('./src/task-instance');
 const llm = require('./src/llm');
 const { AgentRuntime } = require('./src/agent-runtime');
+const { UnifiedWorkspaceService } = require('./src/unified-workspace-service');
+const { sha: unifiedDigest } = require('./src/unified-provenance');
+const { prepareUnifiedProfile, archiveUnifiedProfileOnClose } = require('./src/unified-workspace-profile');
+let unifiedProfileStartupFence = false;
+let unifiedProfileShutdownFence = false;
+const inFlightWorkbenchIpc = new Set();
 const toolLib = require('./src/tools');
 const agentDriver = require('./src/agent-driver');
 const { createDshHost } = require('./src/dsh-host');
@@ -136,6 +142,7 @@ let executionHost = null;
 let dshHost = null;
 let orgWorkspaceServicePromise = null;
 let orgWorkspaceService = null;
+let unifiedWorkspaceServicePromise = null;
 let teamModeServicePromise = null;
 let agentSettings = null;
 let agentPluginManager = null;
@@ -226,6 +233,7 @@ function loadState() {
 }
 
 function saveState() {
+  if (unifiedProfileShutdownFence) return;
   if (!win || win.isDestroyed()) return;
   try {
     fs.writeFileSync(stateFile(), JSON.stringify(win.getBounds()));
@@ -533,6 +541,80 @@ function getTeamModeService() {
     onChanged: () => sendWorkbench('team-mode:changed', {})
   });
   return teamModeServicePromise;
+}
+
+async function getUnifiedWorkspaceService() {
+  assertExecutionOpen();
+  if (!unifiedWorkspaceServicePromise) unifiedWorkspaceServicePromise = (async () => {
+    const org = await getOrgWorkspaceService();
+    org.state();
+    const team = await getTeamModeService();
+    const dir = path.join(app.getPath('userData'), 'unified-workspace');
+    const effectiveBot = ({ spaceId, botId }) => spaceId === 'personal' ? botById(botId) : org.unifiedContext({ spaceId, botId });
+    const describeExecution = ({ spaceId, bot }) => {
+      if (!bot) throw Object.assign(new Error('BOT 已删除'), { code: 'UW_BOT_REVOKED' });
+      if (isNodeBot(bot.id) || ['node', 'remote'].includes(bot.executionLocation)) throw Object.assign(new Error('此任务入口暂不支持远端执行器'), { code: 'UW_REMOTE_UNSUPPORTED' });
+      const native = Boolean(bot.agent?.id || hasWorkspaceBinding(bot));
+      const spec = native ? agents.getSpec(bot.agent?.id) : null;
+      if (native && !spec) throw Object.assign(new Error('执行器配置不可用'), { code: 'UW_EXECUTOR_UNAVAILABLE' });
+      const transport = native ? bot.agent.transport || spec.defaultTransport || (spec.cli ? 'cli' : 'acp') : 'api';
+      const api = native ? null : botApiSettings(bot, config.effective(bot.providerId));
+      return { adapterId: native ? spec.id : bot.harness || 'legacy', transport, spec,
+        hostId: executionHost.describe().id, requestedModel: native ? bot.agent.model || null : bot.model || null,
+        resolvedModel: native ? transport === 'cli' && (spec.id === 'codex' || spec.adapter?.capabilities?.models === 'cli-flag') ? bot.agent.model || null : null : api.model,
+        providerId: native ? spec.vendor || spec.id : bot.providerId || config.effective(bot.providerId).profileId || null,
+        configIdentity: unifiedDigest([spaceId, bot.id, bot.workspaceInstanceId, bot.workspaceInstanceRevision, bot.agent, bot.workspaceBinding,
+          bot.model, bot.providerId, bot.harness, bot.persona, bot.skills, bot.sharedAssetsStamp, (bot.unifiedContextItems || []).map(item => item.id), api]) };
+    };
+    const apiExecutor = createOrgWorkspaceExecutor({ rootDir: path.join(dir, 'api-executors'), getBot: botById,
+      getEffectiveConfig: providerId => config.effective(providerId), apiSettings: botApiSettings, assertOpen: assertExecutionOpen,
+      getEffectiveBot: (spaceId, botId) => effectiveBot({ spaceId, botId }) });
+    return new UnifiedWorkspaceService({ dir, startupSpaceIds: ['personal', ...org.state().spaces.map(space => space.id)],
+      getSnapshot: spaceId => {
+        const scoped = spaceId === 'personal' ? { spaces: [], instances: [] } : org.state();
+        return { bots: currentState.bots, spaces: scoped.spaces, instances: scoped.instances, legacyTasks: [...readTasks(), ...(spaceId === 'personal' ? [] : team.sourceSnapshot(spaceId).tasks.map(task => ({ ...task, botId: task.assigneeBotId, sourceType: 'team-task', storeId: 'team-mode' })))] };
+      },
+      getBot: effectiveBot, describeExecution, authorizeBotContextEntry: input => org.authorizeUnifiedContextSource(input),
+      getLegacyMessages: ({ spaceId, thread }) => {
+        const botId = thread.navigation.botId;
+        if (thread.messageSourceRef.sourceType === 'legacy-task-messages') {
+          const task = readTasks().find(task => task.id === thread.messageSourceRef.nativeId && task.botId === botId);
+          if (!task) return [];
+          return [{ id: task.id + ':instruction', role: 'user', text: task.instruction || task.title || '', ts: task.createdAt || 0 },
+            ...(task.output ? [{ id: task.id + ':output', role: 'bot', text: task.output, ts: task.endedAt || task.createdAt || 0 }] : [])];
+        }
+        if (spaceId === 'personal') return botById(botId)?.messages || [];
+        return org.view({ spaceId, botId, mode: 'private' }).messages;
+      },
+      execute: async options => {
+        assertExecutionOpen(); options.beforeExecute();
+        recordBotCall(options.bot.id, 'unified-workspace', { spaceId: options.spaceId, threadId: options.thread.id });
+        const descriptor = options.descriptor;
+        if (descriptor.transport === 'api') {
+          await options.onSession({ sessionId: null, transport: 'api', sessionMode: 'openbot-transcript' });
+          return trackExecution(apiExecutor.runText({ bot: options.bot,
+            scope: { botId: options.bot.id, orgSpaceId: options.spaceId === 'personal' ? null : options.spaceId, conversationId: options.thread.id, mode: 'private' },
+            runId: options.runId, messages: options.messages, signal: options.signal,
+            beforeModel: options.beforeExecute, onModelDispatch: options.onDispatch }));
+        }
+        const nativeOptions = { botId: options.bot.id, spec: descriptor.spec, transport: descriptor.transport,
+          model: options.bot.agent?.model, cwd: options.cwd, sessionKey: options.sessionKey,
+          prompt: agents.composePrompt(options.messages), signal: options.signal, timeoutMs: 180000,
+          beforeExecute: options.beforeExecute, onSession: options.onSession, onDispatch: options.onDispatch,
+          onProtocolEvidence: options.onProtocolEvidence,
+          onPermission: (params, operation) => requestAgentPermission(params, { id: options.runId, botId: options.bot.id,
+            hostId: descriptor.hostId, ...(options.taskId ? { taskId: options.taskId } : {}) }, operation?.signal || options.signal) };
+        executionHost.requireCapability('native-agent');
+        // Personal bindings retain their existing credential/adapter policy.
+        // Scoped instances use the explicitly resolved instance configuration;
+        // no personal chat, memory or native session is reused.
+        if (options.spaceId === 'personal') return trackExecution(executionHost.runNativeTask(nativeOptions));
+        return trackExecution(agentRuntime.run(nativeOptions));
+      },
+      onChanged: payload => sendWorkbench('unified-workspace:changed', payload)
+    });
+  })();
+  return unifiedWorkspaceServicePromise;
 }
 
 // Meetings have their own transcript and execution roots. Opening this entry
@@ -2298,10 +2380,14 @@ function registerIpc() {
     return ipcMain.handle(channel, (event, ...args) => {
     if (!win || win.isDestroyed() || event.sender !== win.webContents ||
         (event.senderFrame && event.senderFrame !== win.webContents.mainFrame)) throw new Error('拒绝非工作台窗口的请求');
-    if (profileWriteBlocked && !['app:info', 'appearance:get', 'state:load', 'config:get', 'llm:abort', 'task:cancel', 'screen:close', 'screen:status', 'screen:list', 'org-workspaces:stop', 'team-mode:task-stop'].includes(channel)) assertExecutionOpen();
+    if (unifiedProfileShutdownFence || (executionClosing && !['llm:abort','task:cancel','screen:close','org-workspaces:stop','team-mode:task-stop','unified-workspace:stop','unified-workspace:cancel-search'].includes(channel))) assertExecutionOpen();
+    if (profileWriteBlocked && !['app:info', 'appearance:get', 'state:load', 'config:get', 'llm:abort', 'task:cancel', 'screen:close', 'screen:status', 'screen:list', 'org-workspaces:stop', 'team-mode:task-stop', 'unified-workspace:cancel-search', 'unified-workspace:stop'].includes(channel)) assertExecutionOpen();
     if (['llm:chat', 'llm:steer', 'llm:test', 'llm:summarize', 'agents:health-check', 'task:dispatch',
       'screen:open', 'screen:act', 'screen:describe', 'channel:bind', 'channel:probe'].includes(channel)) assertExecutionOpen();
-    return handler(event, ...args);
+    const result = handler(event, ...args);
+    if (!result || typeof result.then !== 'function') return result;
+    const pending = Promise.resolve(result); inFlightWorkbenchIpc.add(pending);
+    return pending.finally(() => inFlightWorkbenchIpc.delete(pending));
     });
   };
   for (const operation of ['status', 'configure', 'publish', 'grant', 'revoke', 'remove', 'start', 'stop']) {
@@ -2359,6 +2445,63 @@ function registerIpc() {
     if (st) replaceCurrentState(normalizePrimary(st));
     return st;
   });
+
+  const unifiedReply = async (input, operation) => {
+    try {
+      if (!input || typeof input !== 'object' || typeof input.spaceId !== 'string' || !Number.isSafeInteger(input.scopeRevision) || input.scopeRevision < 0) {
+        throw Object.assign(new Error('工作空间范围或版本无效'), { code: 'UW_INVALID_SCOPE' });
+      }
+      const service = await getUnifiedWorkspaceService(); assertExecutionOpen();
+      return { ok: true, spaceId: input.spaceId, scopeRevision: input.scopeRevision, ...await operation(service) };
+    } catch (error) {
+      return { ok: false, spaceId: input?.spaceId, scopeRevision: input?.scopeRevision,
+        code: error.code || 'UW_FAILED', message: error.message || '工作空间操作失败',
+        ...(error.operationId ? { operationId: error.operationId } : {}) };
+    }
+  };
+  handle('unified-workspace:state', (_event, input) => unifiedReply(input, service => service.state(input)));
+  handle('unified-workspace:codex-history', (_event, input) => unifiedReply(input, service => service.readCodexHistory(input)));
+  handle('unified-workspace:stop', async (_event, input) => {
+    if (!unifiedWorkspaceServicePromise) return { ok: true };
+    return (await unifiedWorkspaceServicePromise).command({ ...input, action: 'cancelRun' });
+  });
+  handle('unified-workspace:command', (_event, input) => unifiedReply(input, service => service.command(input)));
+  handle('unified-workspace:detail', (_event, input) => unifiedReply(input, service => service.detail(input)));
+  handle('unified-workspace:file-participation', (_event, input) => unifiedReply(input, service => service.fileParticipation(input)));
+  handle('unified-workspace:bind-root', (_event, input) => unifiedReply(input, async service => {
+    service.selection(input.spaceId);
+    const chosen = await dialog.showOpenDialog(win, { properties: ['openDirectory'], title: uiText('绑定工作目录', 'Bind workspace folder') });
+    assertExecutionOpen(); service.selection(input.spaceId);
+    if (chosen.canceled || !chosen.filePaths.length) return { canceled: true };
+    return service.bindRoot(input, chosen.filePaths[0]);
+  }));
+  handle('unified-workspace:relocate-root', (_event, input) => unifiedReply(input, async service => {
+    service.selection(input.spaceId); service.read(input.spaceId, 'RootBinding', input.rootId);
+    const chosen = await dialog.showOpenDialog(win, { properties: ['openDirectory'], title: uiText('重新定位原目录', 'Locate original folder') });
+    assertExecutionOpen(); service.selection(input.spaceId);
+    if (chosen.canceled || !chosen.filePaths.length) return { canceled: true };
+    return service.relocateRoot(input, chosen.filePaths[0]);
+  }));
+  for (const [channel, method] of Object.entries({ 'unified-workspace:file-tree': 'tree', 'unified-workspace:search': 'search',
+    'unified-workspace:preview': 'preview', 'unified-workspace:resolve-file': 'resolve', 'unified-workspace:index-status': 'status', 'unified-workspace:reindex': 'startIndex' })) {
+    handle(channel, (_event, input) => unifiedReply(input, service => service.files[method](input)));
+  }
+  handle('unified-workspace:pause-index', (_event, input) => unifiedReply(input, service => {
+    service.root(input.spaceId, input.rootId); return service.files.pauseIndex(input);
+  }));
+  handle('unified-workspace:cancel-search', async (_event, input) => {
+    if (!unifiedWorkspaceServicePromise) return { ok: true };
+    (await unifiedWorkspaceServicePromise).files.cancel(input?.queryId); return { ok: true };
+  });
+  handle('unified-workspace:open-file', (_event, input) => unifiedReply(input, async service => {
+    const preview = await service.files.preview(input);
+    const root = service.root(input.spaceId, input.rootId);
+    const target = fs.realpathSync(path.join(root.canonicalPath, preview.relativePath));
+    if (!target.startsWith(root.canonicalPath + path.sep)) throw Object.assign(new Error('文件已移出授权范围'), { code: 'UW_ROOT_ESCAPE' });
+    const error = await shell.openPath(target);
+    if (error) throw Object.assign(new Error(error), { code: 'UW_OPEN_FAILED' });
+    return { fileRef: preview.fileRef };
+  }));
 
   handle('state:save', (_e, state) => saveRendererState(state));
 
@@ -3740,7 +3883,6 @@ function createWindow() {
 
 app.whenReady().then(async () => {
   if (!ownsInstanceLock) return;
-  appearance = new Appearance(app.getPath('userData'), nativeTheme, { systemLocale: app.getLocale() });
   try { recoverProfileTransaction(app.getPath('userData')); }
   catch (_) {
     profileWriteBlocked = true;
@@ -3748,6 +3890,18 @@ app.whenReady().then(async () => {
     app.quit();
     return;
   }
+  unifiedProfileStartupFence = true;
+  try {
+    await prepareUnifiedProfile({ home: app.getPath('userData'),
+      isBoundaryHeld: () => ownsInstanceLock && unifiedProfileStartupFence && !store && !shutdownStarted });
+  } catch (error) {
+    profileWriteBlocked = true;
+    dialog.showErrorBox('OpenBot 资料需要核查 / Profile recovery required',
+      '升级前备份或版本检查未完成，尚未启动业务写入。请保留原目录与相邻的 .unified-recovery 恢复目录。\n' + error.message);
+    unifiedProfileStartupFence = false; app.quit(); return;
+  }
+  unifiedProfileStartupFence = false;
+  appearance = new Appearance(app.getPath('userData'), nativeTheme, { systemLocale: app.getLocale() });
   desktopRuntimeInfo = createRuntimeInfo({ root: app.getAppPath(), kind: 'desktop', packaged: app.isPackaged, appVersion: app.getVersion() });
   // Finder does not inherit the interactive shell's PATH or HTTP proxy vars.
   Object.assign(process.env, desktopEnvironment());
@@ -4266,7 +4420,17 @@ app.on('before-quit', (event) => {
         return;
       }
     }
-    const cleanup = [feishuManager && feishuManager.close(), supervisor && supervisor.flush(), botServiceManager && botServiceManager.close(), screens && (typeof screens.shutdown === 'function' ? screens.shutdown() : screens.closeAll()),
+    if (unifiedWorkspaceServicePromise) {
+      try { await unifiedWorkspaceServicePromise.then(service => service.close(), () => undefined); }
+      catch (error) {
+        shutdownStarted = false;
+        console.warn('统一任务退出清理未完成：' + error.message);
+        await dialog.showMessageBox({ type: 'error', title: 'OpenBot 暂未退出', message: '统一工作空间任务尚未确认停止。',
+          detail: '请稍后再次退出。运行记录保持，未确认结果的任务不会自动重发。\n' + error.message, buttons: ['知道了'] });
+        return;
+      }
+    }
+    const cleanup = [hub && hub.close(), feishuManager && feishuManager.close(), supervisor && supervisor.flush(), botServiceManager && botServiceManager.close(), screens && (typeof screens.shutdown === 'function' ? screens.shutdown() : screens.closeAll()),
       cloudOnboarding && cloudOnboarding.close(), agentRuntime && agentRuntime.closeAll(), agents.shutdownAgents && agents.shutdownAgents(), remoteExecution && remoteExecution.disconnect(),
       orgWorkspaceServicePromise && orgWorkspaceServicePromise.then(service => service.close(), () => undefined),
       meetingServicePromise && meetingServicePromise.then(service => service.close(), () => undefined), steeringCleanup];
@@ -4287,9 +4451,45 @@ app.on('before-quit', (event) => {
     // are separate and must never be mistaken for these expected rejections.
     await Promise.allSettled(Array.from(executions));
     if (agentPluginManager) await agentPluginManager.close();
+    // Close admission before taking the drain snapshot, including stop IPC.
+    // Already admitted handlers retain their tracked promises until settlement.
+    unifiedProfileShutdownFence = true;
+    let ipcDrainTimer;
+    try {
+      const drainWorkbenchIpc = async () => {
+        while (inFlightWorkbenchIpc.size) await Promise.allSettled([...inFlightWorkbenchIpc]);
+      };
+      await Promise.race([drainWorkbenchIpc(), new Promise((_, reject) => { ipcDrainTimer = setTimeout(() => reject(Object.assign(new Error('界面操作尚未结束，请关闭待处理对话框后再次退出'), { code: 'UW_IPC_DRAIN_PENDING' })), 10000); })]);
+    } catch (error) {
+      unifiedProfileShutdownFence = false; shutdownStarted = false;
+      await dialog.showMessageBox({ type: 'error', title: 'OpenBot 暂未退出', message: '界面操作尚未确认结束，资料尚未归档。',
+        detail: '请关闭待处理对话框或等待操作结束后再次退出。新的执行与资料修改保持停止。\n' + error.message,
+        buttons: ['知道了'] });
+      return;
+    } finally { clearTimeout(ipcDrainTimer); }
+    try {
+      // Chromium retains exclusive database locks until process shutdown.
+      // Flush current sessions, then let an owned lease holder archive only
+      // after normal app.quit releases all browser writers and their locks.
+      const browserSessions = new Set([session.defaultSession, ...BrowserWindow.getAllWindows().map(window => window.webContents.session)]);
+      for (const browserSession of browserSessions) {
+        browserSession.flushStorageData();
+        await browserSession.cookies.flushStore();
+        await browserSession.closeAllConnections();
+      }
+      await archiveUnifiedProfileOnClose({ home: app.getPath('userData'),
+        afterExit: true,
+        isBoundaryHeld: () => ownsInstanceLock && executionClosing && shutdownStarted && unifiedProfileShutdownFence && executions.size === 0 && inFlightWorkbenchIpc.size === 0 });
+    } catch (error) {
+      unifiedProfileShutdownFence = false; shutdownStarted = false;
+      await dialog.showMessageBox({ type: 'error', title: 'OpenBot 资料归档未完成', message: '任务已停止，新增资料归档尚未确认。',
+        detail: '原资料与失败记录已保留；请检查磁盘空间或目录后再次退出。\n' + error.message, buttons: ['知道了'] });
+      return;
+    }
     shutdownComplete = true;
     app.quit();
   })().catch((e) => {
+    unifiedProfileShutdownFence = false;
     shutdownStarted = false;
     console.warn('退出清理未完成：' + e.message);
   });

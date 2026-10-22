@@ -184,7 +184,19 @@ class AgentRuntime {
       if (state) { await state.client.close(); this.sessions.delete(sessionKey); }
       if (this.saved[sessionKey]) { delete this.saved[sessionKey]; this.persist(); }
       beforeExecute(opts);
-      return this.runAgent({ ...opts, cwd, bin });
+      if (typeof opts.onSession === 'function') await opts.onSession({ sessionId: null, provider, cwd, transport,
+        resumed: false, sessionMode: 'oneshot' });
+      beforeExecute(opts);
+      if (typeof opts.onDispatch === 'function') await opts.onDispatch();
+      beforeExecute(opts);
+      try {
+        const result = await this.runAgent({ ...opts, cwd, bin });
+        if (result.sessionId && typeof opts.onSession === 'function') await opts.onSession(result);
+        return result;
+      } catch (error) {
+        if (error.nativeEvidence?.sessionId && typeof opts.onSession === 'function') await opts.onSession(error.nativeEvidence);
+        throw error;
+      }
     }
     if (!spec.acp) throw new Error(spec.name + ' 没有配置 ACP 方式');
     if (action === 'configure' && (!state || state.client.closed || !state.sessionId ||
@@ -226,6 +238,11 @@ class AgentRuntime {
       sessionMode = 'reused';
     }
     const client = state.client;
+    client.onState = snapshot => {
+      if (deliver && !signal.aborted && typeof opts.onProtocolEvidence === 'function') {
+        opts.onProtocolEvidence({ sessionId: state.sessionId, transport, adapterState: snapshot });
+      }
+    };
     const onAbort = () => { client.cancel(state.sessionId); client.close(stopped()).catch(() => {}); };
     signal.addEventListener('abort', onAbort, { once: true });
     const timeoutMs = opts.timeoutMs || 180000;
@@ -279,9 +296,14 @@ class AgentRuntime {
       }
       if (action === 'initialize') return { transport, sessionId: state.sessionId, provider,
         adapterState: typeof client.snapshot === 'function' ? client.snapshot() : null };
+      if (typeof opts.onSession === 'function') await opts.onSession({ sessionId: state.sessionId, provider, cwd, transport,
+        resumed, sessionMode, ...(typeof client.snapshot === 'function' ? { adapterState: client.snapshot() } : {}) });
+      beforeExecute(opts);
       deliver = true;
       // A prompt is submitted exactly once. Errors never trigger an automatic
       // retry because an agent may already have executed effects for this turn.
+      if (typeof opts.onDispatch === 'function') await opts.onDispatch();
+      beforeExecute(opts);
       const result = await client.prompt(state.sessionId, opts.prompt, timeoutMs);
       if (signal.aborted || (result && result.stopReason === 'cancelled')) throw stopped();
       if (!text.trim()) throw new Error('ACP 智能体没有返回文本');
@@ -297,6 +319,7 @@ class AgentRuntime {
       signal.removeEventListener('abort', onAbort);
       client.onUpdate = () => {};
       client.onPermission = undefined;
+      client.onState = undefined;
     }
   }
 

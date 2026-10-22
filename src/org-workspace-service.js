@@ -11,6 +11,7 @@ const { readProfileFile, MAX_PROFILE_BYTES } = require('./meta-profile-host');
 const { writeJson, validBotId } = require('./persistence');
 const { openWorkspaceProfileStore } = require('./workspace-profile-store');
 const { profileContext } = require('./workspace-meta-profile');
+const { buildUnifiedOrgContext, authorizeUnifiedOrgContextSource } = require('./unified-org-context');
 const { openWorkspaceBotInstances } = require('./workspace-bot-instance');
 const { createBotClassAssetsStore } = require('./bot-class-assets');
 const { openInstanceFileStore } = require('./instance-file-store');
@@ -493,6 +494,22 @@ async function openOrgWorkspaceService({ home, getBots, getPrimaryBotId, runText
       organizationSnapshot() { ready(); synchronize(false); return store.snapshot().organization; },
       instance,
       effectiveBot,
+      unifiedContext(input) {
+        ready();
+        const selected = selection({ spaceId: input.spaceId, botId: input.botId, mode: 'private' });
+        return buildUnifiedOrgContext({ bot: selected.bot, space: selected.space,
+          profile: profiles.get(selected.space.id, selected.space.name),
+          memories: store.query(selected.handle, { query: '', limit: 100 }).filter(memory => memory.kind !== 'bot') });
+      },
+      authorizeUnifiedContextSource(input) {
+        object(input, ['spaceId', 'botId', 'nativeId'], ['spaceId', 'botId', 'nativeId']);
+        ready();
+        const selected = selection({ spaceId: input.spaceId, botId: input.botId, mode: 'private' });
+        return authorizeUnifiedOrgContextSource({ bot: selected.bot, space: selected.space,
+          profile: profiles.get(selected.space.id, selected.space.name), nativeId: input.nativeId,
+          getMemory: memoryId => store.get(selected.handle, memoryId),
+          listMemories: () => store.query(selected.handle, { query: '', limit: 100 }).filter(memory => memory.kind !== 'bot') });
+      },
       instances() { ready(); return instances.list(); },
       classAssetCatalog(input) {
         object(input, ['botId'], ['botId']); ready();

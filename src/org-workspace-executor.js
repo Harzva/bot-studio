@@ -93,14 +93,14 @@ function createOrgWorkspaceExecutor({ rootDir, getBot, getEffectiveConfig, apiSe
     ]) };
   }
 
-  async function runText({ bot, scope, runId: hostRunId, messages, signal, beforeModel, onDelta } = {}) {
+  async function runText({ bot, scope, runId: hostRunId, messages, signal, beforeModel, onDelta, onModelDispatch } = {}) {
     checkAbort(signal);
     if (!bot || !validBotId(bot.id)) throw failure('请选择有效的 Bot', 'ORG_BOT_NOT_FOUND');
     const verifiedScope = validateScope(scope, bot.id);
     if (!Array.isArray(messages) || !messages.length || messages.length > 512) {
       throw failure('空间会话没有可发送的消息', 'NO_MESSAGES');
     }
-    if (beforeModel !== undefined && typeof beforeModel !== 'function' || onDelta !== undefined && typeof onDelta !== 'function') {
+    if (beforeModel !== undefined && typeof beforeModel !== 'function' || onDelta !== undefined && typeof onDelta !== 'function' || onModelDispatch !== undefined && typeof onModelDispatch !== 'function') {
       throw failure('空间执行回调无效', 'ORG_EXECUTOR_INVALID');
     }
     // Take a copy before the first await; caller mutation cannot change this
@@ -157,6 +157,8 @@ function createOrgWorkspaceExecutor({ rootDir, getBot, getEffectiveConfig, apiSe
         onEvent: event => { if (typeof onToolEvent === 'function') onToolEvent(event, { botId: bot.id, runId, spaceId: verifiedScope.orgSpaceId }); },
         callModel: async ({ messages: currentMessages, tools, signal: requestSignal } = {}) => {
           const modelSignal = signal && requestSignal ? AbortSignal.any([signal, requestSignal]) : signal || requestSignal;
+          await guard({ signal: modelSignal });
+          if (onModelDispatch) await onModelDispatch();
           await guard({ signal: modelSignal });
           if (deps) {
             const response = await chatOnce({ ...expected.api, messages: currentMessages, tools, signal: modelSignal });

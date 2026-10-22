@@ -260,6 +260,13 @@ async function openTeamModeService({ home, getOrgService, onChanged = () => {} }
   } catch (error) { await lock.release(); throw error; }
 
   return {
+    // Owner metadata projection; message bodies retain the organization writer.
+    sourceSnapshot(spaceId) {
+      ready();
+      return { revision: document.revision, tasks: document.tasks.filter(task => task.spaceId === spaceId).map(task => {
+        const { result, error, ...metadata } = task; return clone(metadata);
+      }) };
+    },
     state() { return serial(async () => {
       const org = await organization(), state = org.state();
       return { revision: document.revision, employees: document.employees.map(item => employeeView(item, state)),
