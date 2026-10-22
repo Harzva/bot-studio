@@ -134,3 +134,16 @@ test('components of multiple worktrees remain in one family with both checkout i
 test('overlapping chosen roots are traversed ancestor-first so selection order cannot inflate module count',async t=>{
   const {root,write}=await fixture(t);await write('suite/package.json','{"name":"Suite"}');await write('suite/module/package.json','{"name":"Module"}');const result=await scanLocalDiscovery({roots:[path.join(root,'suite/module'),path.join(root,'suite')]});assert.equal(result.projects.length,1);assert.equal(result.projects[0].components.length,1);
 });
+
+test('test-run artifacts do not become projects unless their directory is explicitly selected', async t => {
+  const { root, write } = await fixture(t);
+  await write('product/package.json', '{"name":"Product"}');
+  await write('.run/handoff/pytest/test_repo/.git/HEAD', 'ref: refs/heads/main');
+  await write('.run/handoff/pytest/test_repo/package.json', '{"name":"Test fixture"}');
+  await write('pytest-of-user/pytest-0/project/package.json', '{"name":"Temporary fixture"}');
+  await write('.pytest_cache/fixture/package.json', '{"name":"Cache fixture"}');
+  const result = await scanLocalDiscovery({ roots: [root] });
+  assert.deepEqual(result.projects.map(p => p.name), ['Product']);
+  const selected = await scanLocalDiscovery({ roots: [path.join(root, '.run/handoff/pytest/test_repo')] });
+  assert.deepEqual(selected.projects.map(p => p.name), ['Test fixture']);
+});

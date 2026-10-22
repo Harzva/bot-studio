@@ -117,6 +117,35 @@
     });
   }
 
+  function continueNative(options) {
+    options = options || {};
+    var historyRef = options.historyRef || {};
+    var mode = String(options.mode || '');
+    if (mode !== 'fork' && mode !== 'resume') {
+      return Promise.reject(new Error(tr('请选择 Codex 原生分支或原会话接续方式。', 'Choose a Codex native fork or original-session continuation mode.')));
+    }
+    if (!options.scope || String(options.scope.spaceId) !== 'personal') {
+      return Promise.reject(new Error(tr('仅个人空间支持 Codex 原生接续。', 'Codex native continuation is available in the personal space only.')));
+    }
+    var resultInput = {
+      projectId: String(options.projectId || ''),
+      operationId: String(options.operationId || operationId()),
+      sourceId: String(historyRef.sourceId || ''),
+      sourceThreadId: String(historyRef.sourceThreadId || ''),
+      explicitSelection: true,
+      mode: mode
+    };
+    if (options.title) resultInput.title = String(options.title);
+    return invoke('continueNative', resultInput, options.scope).then(function (result) {
+      if (!threadRefFrom(result)) throw new Error(errorText(result, tr('原生接续没有返回可打开的 OpenBot 会话。', 'Native continuation did not return an OpenBot thread that can be opened.')));
+      var expectedMode = mode === 'fork' ? 'native-fork-pending' : 'native-resume-pending';
+      if (result.nativeResume !== false || result.mode !== expectedMode) {
+        throw new Error(tr('接续回执未确认这是待发送的 Codex 绑定；原会话尚未执行。', 'The receipt did not confirm a pending Codex binding; the original session has not been run.'));
+      }
+      return result;
+    });
+  }
+
   function stateObject(result) {
     if (!result || typeof result !== 'object') return { status: 'idle', roots: [], inventory: null, proposal: null, applyStarted: false };
     return Object.assign({ status: 'idle', roots: [], inventory: null, proposal: null, applyStarted: false }, result, {
@@ -757,6 +786,7 @@
       return activeDialog;
     },
     projectChat: projectChat,
-    continueHistory: continueHistory
+    continueHistory: continueHistory,
+    continueNative: continueNative
   };
 })(window);

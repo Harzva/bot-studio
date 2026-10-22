@@ -19,6 +19,13 @@ class ThreadExecutionProfiles {
   }
   choice(choiceId = 'default') {
     if (typeof choiceId !== 'string') fail('UW_THREAD_EXECUTOR_INVALID', '请选择有效的智能体');
+    if (choiceId === 'codex-appserver') {
+      const spec = this.agents.getSpec('codex');
+      if (!spec?.appserver) fail('UW_THREAD_EXECUTOR_INVALID', 'Codex 持续会话不可用');
+      return { schema: 1, kind: 'thread-execution', choiceId, executorId: 'agent:codex',
+        label: 'Codex · 持续会话', providerSource: null, providerId: '', model: '',
+        transport: 'appserver', definitionDigest: sha(spec) };
+    }
     if (choiceId === 'default' || choiceId.startsWith('api:')) {
       const effective = choiceId === 'default' ? this.config.effective() : this.config.effective(choiceId.slice(4));
       const model = String(effective.model || (choiceId === 'default' ? this.getDefaultModel(effective) : '') || '').trim();
@@ -74,6 +81,11 @@ class ThreadExecutionProfiles {
     const catalog = await this.executorCatalog.list();
     for (const row of catalog.executors.filter(item => item.kind === 'native')) choices.push({ id: row.id, label: row.name,
       kind: 'native', available: row.available, ...(row.available ? {} : { reason: '未检测到本机智能体' }) });
+    const codex = catalog.executors.find(item => item.id === 'agent:codex');
+    const appServerAvailable = typeof this.executorCatalog.appServerAvailable === 'function' ? this.executorCatalog.appServerAvailable() : codex?.available === true;
+    if (this.agents.getSpec('codex')?.appserver) choices.push({ id: 'codex-appserver', label: 'Codex · 持续会话',
+      kind: 'native', available: appServerAvailable,
+      ...(appServerAvailable ? {} : { reason: '未检测到本机 Codex' }) });
     return { defaultChoiceId: 'default', choices };
   }
 }

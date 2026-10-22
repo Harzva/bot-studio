@@ -642,7 +642,8 @@ class UnifiedWorkspaceService {
         const id = stableId('thread', operationId);
         const projectId = input.primaryProjectId || null;
         const choiceId = input.executionChoice || 'default';
-        const creationRequest = { projectId, choiceId, rootId: input.rootId || null, taskId: input.taskId || null, title: input.title || '新会话' };
+        const creationRequest = { projectId, choiceId, rootId: input.rootId || null, taskId: input.taskId || null, title: input.title || '新会话',
+          ...(input.requireNativeSource === true ? { requireNativeSource: true } : {}) };
         const prior = this.repository.getOperation({ spaceId, operationId });
         if (prior?.results) {
           const saved = prior.results.map(result => result.entity).find(entity => entity?.type === 'Thread' && entity.id === id);
@@ -965,6 +966,7 @@ class UnifiedWorkspaceService {
     const id = stableId('thread', operationId);
     const entity = { type: 'Thread', id, kind: 'task', title: text(input.title || prior.title, 160), botRef: input.botRef,
       ...this.creationFields(spaceId, operationId, id),
+      ...(prior.primaryProjectId ? { primaryProjectId: prior.primaryProjectId, rootId: prior.rootId || null } : {}),
       primaryTaskId: prior.primaryTaskId || null, continuedFromThreadId: prior.id, handoffContextRefs: contextRefs,
       messageSourceRef: { sourceType: 'unified-thread', storeId: spaceId, nativeId: id } };
     const commands = [{ kind: 'put', entity, expectedRevision: 0 }, { kind: 'activity', event: { action: 'thread_continued', objectRef: reference(entity),
@@ -995,6 +997,7 @@ class UnifiedWorkspaceService {
     const { spaceId, scopeRevision, operationId, threadId } = input;
     if (this.closing) fail('UW_CLOSING', '工作空间正在停止');
     const thread = this.thread(spaceId, threadId);
+    if (thread.creationRequest?.requireNativeSource && !thread.nativeContinuation) fail('UW_NATIVE_SELECTION_INCOMPLETE', '原生会话绑定尚未完成，请重试原历史接续操作');
     if (thread.messageSourceRef.sourceType !== 'unified-thread') fail('UW_LEGACY_NAVIGATION', '请在原 BOT 会话中继续，或创建独立任务会话');
     const taskId = input.taskId || thread.primaryTaskId;
     const task = taskId ? this.read(spaceId, 'WorkTask', taskId) : null;
@@ -1160,7 +1163,12 @@ class UnifiedWorkspaceService {
       if (runtime.admissionError) throw runtime.admissionError;
       this.guard(runtime);
       const contextItems = await this.selectedContext(runtime);
-      const manifest = assembleManifest({ spaceId, thread, botRef: thread.botRef, bot, messages: this.messages(spaceId, thread), task: runtime.task, fileItems: contextItems });
+      const allMessages = this.messages(spaceId, thread);
+      // A native persistent session already owns its history. Submit this turn's
+      // explicit input/context only, and record exactly that submitted manifest.
+      const messages = descriptor.transport === 'appserver'
+        ? allMessages.filter(message => message.runId === runId && message.role === 'user') : allMessages;
+      const manifest = assembleManifest({ spaceId, thread, botRef: thread.botRef, bot, messages, task: runtime.task, fileItems: contextItems });
       runtime.manifest = manifest; this.snapshot(runtime, manifest, 'planned');
       this.updateRun(runtime, { status: 'running', startedAt: new Date().toISOString() }, 'running');
       if (runtime.task) {
@@ -1189,8 +1197,9 @@ class UnifiedWorkspaceService {
         try { link = this.read(spaceId, 'NativeSessionLink', linkId); } catch (error) { if (error.code !== 'NOT_FOUND') throw error; }
         const previousLink = this.repository.listEntities({ spaceId, type: 'NativeSessionLink' }).filter(value => value.threadId === threadId && value.id !== linkId).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
         if (!link) link = this.put(spaceId, operationId + ':native-link', { type: 'NativeSessionLink', id: linkId, threadId, adapterId: descriptor.adapterId, hostId: descriptor.hostId,
-          nativeSessionId: result.sessionId || null, identity: runtime.identity, canResume: descriptor.transport === 'acp' && result.adapterState?.capabilities?.loadSession === true && Boolean(result.sessionId),
-          continuedFromLinkId: previousLink?.id || null, continuationMode: previousLink ? 'openbot-submitted-context' : 'new',
+          nativeSessionId: result.sessionId || null, identity: runtime.identity, canResume: ['acp', 'appserver'].includes(descriptor.transport) && result.adapterState?.capabilities?.loadSession === true && Boolean(result.sessionId),
+          ...(descriptor.transport === 'appserver' ? { nativeEnvironmentIdentity: result.environmentIdentity, sourceNativeThreadId: result.sourceThreadId || null } : {}),
+          continuedFromLinkId: previousLink?.id || null, continuationMode: descriptor.transport === 'appserver' ? 'native-' + result.sessionMode : previousLink ? 'openbot-submitted-context' : 'new',
           evidence: { kind: result.sessionEvidence || (result.transport === 'cli' ? 'native-cli-response' : 'native-session-response'), observedAt: new Date().toISOString() } });
         this.updateRun(runtime, { nativeSessionLinkId: link.id, nativeSessionId: result.sessionId || null,
           nativeSessionMode: result.sessionMode, modelEvidence: modelEvidence({ ...descriptor, result }), capabilities: capabilityMatrix({ ...descriptor, result }) }, 'native-known');
@@ -1205,6 +1214,9 @@ class UnifiedWorkspaceService {
       let observation = 0;
       const result = await this.execute({ spaceId, bot, thread, runId, taskId: runtime.task?.id, cwd: runtime.cwd,
         sessionKey: runtime.identity.sessionKey, descriptor, messages: manifest.messages, signal: controller.signal,
+        previousNativeLink: descriptor.transport === 'appserver' ? this.repository.listEntities({ spaceId, type: 'NativeSessionLink' })
+          .filter(link => link.threadId === threadId && link.identity?.identitySha256 === runtime.identity.identitySha256)
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] || null : null,
         beforeExecute: () => this.guard(runtime), onSession, onDispatch,
         onProtocolEvidence: evidence => {
           this.guard(runtime);
@@ -1220,6 +1232,8 @@ class UnifiedWorkspaceService {
       const messageId = stableId('message', runId, 'assistant');
       this.transcripts.append({ spaceId, threadId, operationId: operationId + ':output', messages: [{ id: messageId, role: 'bot', text: result.text, ts: Date.now(), runId }] });
       this.updateRun(runtime, { status: 'done', endedAt: new Date().toISOString(), outputMessageId: messageId, modelEvidence: modelEvidence({ ...descriptor, result }),
+        ...(descriptor.transport === 'appserver' ? { nativeTurnId: result.turnId || null, nativeTurnStatus: result.nativeTurnStatus || null,
+          nativeConfiguredModel: result.configuredModel || null, nativeSessionMode: result.sessionMode } : {}),
         capabilities: capabilityMatrix({ ...descriptor, result }), usage: result.usage || null }, 'done');
       if (runtime.task) {
         const task = this.read(spaceId, 'WorkTask', runtime.task.id);
@@ -1238,7 +1252,12 @@ class UnifiedWorkspaceService {
       const canceled = controller.signal.aborted || error.code === 'ABORTED';
       try {
         this.updateRun(runtime, { status: canceled ? 'canceled' : runtime.sent ? 'needs_review' : 'failed', endedAt: new Date().toISOString(),
-          error: { code: error.code || 'UW_EXECUTION_FAILED', message: String(error.message).slice(0, 1000) }, outcomeUnknown: runtime.sent }, 'failure');
+          error: { code: error.code || 'UW_EXECUTION_FAILED', message: String(error.message).slice(0, 1000) },
+          outcomeUnknown: descriptor.transport === 'appserver' && typeof error.outcomeUnknown === 'boolean' ? error.outcomeUnknown : runtime.sent,
+          ...(descriptor.transport === 'appserver' && error.nativeEvidence ? {
+            nativeTurnId: error.nativeEvidence.turnId || null, nativeTurnStatus: error.nativeTurnStatus || null,
+            nativeConfiguredModel: error.nativeEvidence.configuredModel || null, usage: error.nativeEvidence.usage || null
+          } : {}) }, 'failure');
         if (runtime.task) {
           const task = this.read(spaceId, 'WorkTask', runtime.task.id);
           this.put(spaceId, operationId + ':task-failed', { ...fields(task), status: canceled ? 'canceled' : runtime.sent ? 'waiting_input' : 'failed' }, task);

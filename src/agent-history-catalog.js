@@ -34,8 +34,13 @@ function defaultAgentHomes(env = process.env, home = os.homedir()) {
     return rows.map(r => ({...CATALOG.find(c => c.runtime === r.runtime), path:r.path, label:typeof r.label==='string'?r.label.slice(0,128):CATALOG.find(c=>c.runtime===r.runtime).label}));
   }
   const rows = CATALOG.map(c => ({...c,path:path.join(home,c.directory)}));
-  if (env.CODEX_HOME && path.isAbsolute(env.CODEX_HOME)) rows.unshift({...CATALOG[0],path:env.CODEX_HOME,label:'Codex · '+path.basename(env.CODEX_HOME)});
   for (const [runtime,key] of [['workbuddy','WORKBUDDY_CONFIG_DIR'],['codebuddy','CODEBUDDY_CONFIG_DIR']]) if (env[key] && path.isAbsolute(env[key])) rows.unshift({...CATALOG.find(c=>c.runtime===runtime),path:env[key]});
-  return rows.filter((r,i) => rows.findIndex(x=>x.path===r.path && x.runtime===r.runtime)===i);
+  const unique = rows.filter((r,i) => rows.findIndex(x=>x.path===r.path && x.runtime===r.runtime)===i);
+  const managed = require('./codex-homes').localCodexHomes(env, home)
+    .filter(source => !unique.some(row => row.runtime === 'codex' && row.path === source.path))
+    .slice(0, Math.max(0, 32 - unique.length)).map(source => ({ ...CATALOG[0], ...source }));
+  // Preserve every standard adapter while respecting the scanner's 32-source
+  // budget even on machines with many desktop-managed Codex accounts.
+  return [...managed, ...unique];
 }
 module.exports = { CATALOG, defaultAgentHomes };

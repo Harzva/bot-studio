@@ -196,6 +196,7 @@ function openUnifiedWorkspaceStore({ file, authorize, now = () => new Date().toI
         if (previous?.executionBinding) for (const key of ['primaryProjectId', 'rootId', 'executionBinding']) {
           if (canonical(entity[key] ?? null) !== canonical(previous[key] ?? null)) fail('IMMUTABLE', `Thread ${key} is immutable.`);
         }
+        if (previous?.nativeContinuation && canonical(entity.nativeContinuation ?? null) !== canonical(previous.nativeContinuation)) fail('IMMUTABLE', 'The native continuation source is immutable.');
         if (entity.continuedFromThreadId) reference(spaceId, { type: 'Thread', id: entity.continuedFromThreadId }); break;
       case 'Run':
         required('threadId', 'adapterId', 'hostId', 'status');

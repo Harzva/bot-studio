@@ -48,3 +48,7 @@ Claude 走常驻 headless CLI：启用 print、stream-json 输入和输出、部
 Codex 历史接入的实际状态与最终验收仍以 unified-workspace-verification.json 的 CH01–CH08 为准。本研究不替代真实安装包验证。
 
 后续产品决策已确认人机共管：同一任务既可由 BOT 派发，也长期保留 Human 直接派发，使用独立 Human 头像及接管记录；复用任务入口和执行服务，不建立第二套聊天中心。详见 [人机共管决策](bot-and-direct-execution-decision.md)。当前直接执行和新的原生恢复适配均不因上游研究而自动变成已交付能力。
+
+## 2026-10-22 接续实施补充
+
+再次核对以上固定AionUi/AionCore版本，Codex确实使用App Server及独立的逻辑/原生会话身份。OpenBot已在独立候选接入thread/start、fork、resume和turn执行，并用真实旧会话完成文件生成及重连后更新。具体范围和实际App验收见[native-codex-continuity.md](native-codex-continuity.md)；本文前述“未实现”是当时研究状态，正式安装状态仍以OPENBOT-CURRENT为准。未运行AionUi UI，不据此评价它的实际视觉和全部历史导入体验。

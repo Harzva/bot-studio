@@ -125,7 +125,7 @@
     "test:feishu-ui": "node test/feishu.e2e.js",
     "test:dsh-apps": "node --test test/local-dsh-bundle.test.js test/magpie-manager.test.js",
     "test:dsh-apps-ui": "node test/magpie.e2e.js",
-    "test:unified-workspace": "node --test test/unified-*.test.js test/codex-history*.test.js",
+    "test:unified-workspace": "node --test test/unified-*.test.js test/codex-history*.test.js test/codex-app-server*.test.js",
     "verify:unified-delivery": "node scripts/verify-unified-workspace-delivery.js",
     "test:project-collaboration": "node --test test/project-async-contract.test.js test/project-async-crash.test.js test/project-collaboration-host.test.js",
     "test:supervision": "node --test test/supervision-authority.test.js test/main-supervision-authority.test.js test/supervisor.test.js test/supervisor-checks.test.js",

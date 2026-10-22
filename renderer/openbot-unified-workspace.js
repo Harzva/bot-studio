@@ -52,6 +52,11 @@
     return root.OpenBotI18n ? root.OpenBotI18n.t(zh, en) : zh;
   }
 
+  function executionChoiceDisplayLabel(choiceId, label) {
+    if (String(choiceId || '') === 'codex-appserver') return tr('Codex · 持续会话', 'Codex · Persistent session');
+    return label;
+  }
+
   function el(tag, className, text) {
     var node = document.createElement(tag);
     if (className) node.className = className;
@@ -3353,16 +3358,43 @@
       page.body.appendChild(messages);
     }
 
+    function isCodexContinuationSource(source) {
+      var sourceType = String(source && source.sourceType || '').toLowerCase();
+      var sourceRuntime = String(source && source.sourceRuntime || '').toLowerCase();
+      return (sourceType === 'codex' || sourceRuntime === 'codex') &&
+        (!sourceType || sourceType === 'codex') && (!sourceRuntime || sourceRuntime === 'codex');
+    }
+
     function renderCodexContinuation(page, source, thread) {
-      var state = page.codex.continuation || (page.codex.continuation = { projectId: '', operationId: '', busy: false, error: '' });
+      var state = page.codex.continuation || (page.codex.continuation = { projectId: '', operationId: '', busy: false, error: '', mode: 'excerpt' });
       var currentScope = getCurrentScope();
       if (!currentScope || String(currentScope.spaceId) !== 'personal') return;
+      var nativeCodex = isCodexContinuationSource(source);
+      if (!nativeCodex || ['excerpt', 'fork', 'resume'].indexOf(state.mode) < 0) state.mode = 'excerpt';
+      if (!nativeCodex && state.mode !== 'excerpt') state.mode = 'excerpt';
       var section = sectionBlock(tr('在 OpenBot 继续', 'Continue in OpenBot'));
       section.classList.add('ouw-codex-continuation');
-      section.appendChild(el('div', 'ouw-codex-readonly-note', tr(
-        '为所选 OpenBot 项目建立带历史上下文的新对话。原智能体记录保持只读，使用 DSH + DeepSeek flash 继续聊天。',
-        'Create a new conversation with historical context in the selected OpenBot project. Original records stay read-only. Continue with DSH + DeepSeek flash.'
-      )));
+      var modeLabel = el('label', 'ouw-field');
+      modeLabel.appendChild(el('span', 'ouw-field-label', tr('接续方式', 'Continuation method')));
+      var modeSelect = el('select', 'ouw-field-input');
+      modeSelect.dataset.ouwCodexContinuationMode = page.key;
+      [
+        { id: 'excerpt', label: tr('DSH 历史节选（默认）', 'Selected history excerpt (DSH, default)') },
+        ...(nativeCodex ? [
+          { id: 'fork', label: tr('Codex 原生分支（保留原记录）', 'Codex native fork (keeps the original record)') },
+          { id: 'resume', label: tr('继续原 Codex 会话（发送后写入原会话）', 'Continue original Codex session (writes to it after sending)') }
+        ] : [])
+      ].forEach(function (entry) {
+        var option = el('option', '', entry.label);
+        option.value = entry.id;
+        modeSelect.appendChild(option);
+      });
+      modeSelect.value = state.mode;
+      modeLabel.appendChild(modeSelect);
+      section.appendChild(modeLabel);
+
+      var modeNote = el('div', 'ouw-codex-readonly-note');
+      section.appendChild(modeNote);
       var label = el('label', 'ouw-field');
       label.appendChild(el('span', 'ouw-field-label', tr('接续到项目', 'Continue in project')));
       var select = el('select', 'ouw-field-input');
@@ -3378,21 +3410,54 @@
         select.appendChild(option);
       });
       select.value = String(state.projectId || '');
+
+      function continuationAvailable() {
+        var api = root.OpenBotLocalDiscovery;
+        if (!api) return false;
+        if (modeSelect.value === 'fork' || modeSelect.value === 'resume') return typeof api.continueNative === 'function';
+        return typeof api.continueHistory === 'function';
+      }
+      function updateContinuationControls() {
+        var mode = modeSelect.value || 'excerpt';
+        state.mode = mode;
+        var copy = mode === 'fork'
+          ? tr('创建分支只建立待发送的接续绑定，不会运行 Codex；原始记录保持不变。你发送消息后才会启动 Codex 分支。', 'Creating a fork only prepares a pending continuation binding; it does not run Codex. The original record stays unchanged. The Codex branch starts only after you send a message.')
+          : mode === 'resume'
+            ? tr('创建绑定不会运行或声称恢复已完成。你在 OpenBot 发送消息后，才会写入原 Codex 会话。', 'Creating the binding does not run Codex or claim that the session has resumed. The original Codex session is written to only after you send a message in OpenBot.')
+            : tr('为所选 OpenBot 项目建立带历史节选的新对话。原始智能体记录保持只读，使用 DSH + DeepSeek Flash。', 'Create a new conversation with the selected history excerpt in the chosen OpenBot project. Original agent records stay read-only. Continue with DSH + DeepSeek Flash.');
+        modeNote.textContent = copy;
+        if (continueButton) {
+          continueButton.textContent = state.busy ? tr('正在建立接续…', 'Creating continuation…') : state.error ? tr('重试接续', 'Retry continuation') : mode === 'fork'
+            ? tr('创建 Codex 分支接续绑定', 'Create Codex fork binding') : mode === 'resume'
+              ? tr('创建原会话接续绑定', 'Create original-session binding') : tr('在 OpenBot 继续', 'Continue in OpenBot');
+          continueButton.dataset.ouwContinuationMode = mode;
+          continueButton.disabled = state.busy || !select.value || !continuationAvailable();
+        }
+      }
+
       select.addEventListener('change', function () {
         state.projectId = select.value;
         state.operationId = '';
         state.error = '';
-        if (continueButton) continueButton.disabled = state.busy || !select.value || !root.OpenBotLocalDiscovery || typeof root.OpenBotLocalDiscovery.continueHistory !== 'function';
+        updateContinuationControls();
+      });
+      modeSelect.addEventListener('change', function () {
+        state.mode = nativeCodex ? modeSelect.value : 'excerpt';
+        state.operationId = '';
+        state.error = '';
+        updateContinuationControls();
       });
       select.disabled = state.busy || !(snapshot && Array.isArray(snapshot.projects) && snapshot.projects.length);
+      modeSelect.disabled = state.busy;
       label.appendChild(select);
       section.appendChild(label);
-      continueButton = button(state.busy ? tr('正在建立接续…', 'Creating continuation…') : state.error ? tr('重试接续', 'Retry continuation') : tr('在 OpenBot 继续', 'Continue in OpenBot'), 'ouw-primary-action', function () {
-        continueCodexHistory(page, source, thread, select.value);
+      continueButton = button('', 'ouw-primary-action', function () {
+        continueCodexHistory(page, source, thread, select.value, modeSelect.value);
       });
       continueButton.dataset.ouwAction = 'continue-codex';
-      continueButton.disabled = state.busy || !select.value || !root.OpenBotLocalDiscovery || typeof root.OpenBotLocalDiscovery.continueHistory !== 'function';
+      continueButton.disabled = state.busy || !select.value || !continuationAvailable();
       section.appendChild(continueButton);
+      updateContinuationControls();
       if (!select.options.length || select.options.length === 1) section.appendChild(el('div', 'ouw-subtle-empty', tr('当前空间没有 OpenBot 项目。请先创建项目。', 'There are no OpenBot projects in this workspace. Create a project first.')));
       if (state.error) {
         var error = el('div', 'ouw-page-error ouw-codex-continuation-error', state.error);
@@ -3402,31 +3467,43 @@
       page.body.appendChild(section);
     }
 
-    function continueCodexHistory(page, source, thread, projectId) {
-      var state = page.codex.continuation || (page.codex.continuation = { projectId: '', operationId: '', busy: false, error: '' });
+    function continueCodexHistory(page, source, thread, projectId, selectedMode) {
+      var state = page.codex.continuation || (page.codex.continuation = { projectId: '', operationId: '', busy: false, error: '', mode: 'excerpt' });
       var currentScope = getCurrentScope();
+      var mode = String(selectedMode || state.mode || 'excerpt');
+      var nativeMode = mode === 'fork' || mode === 'resume';
       if (!projectId) { state.error = tr('请选择要接续到的 OpenBot 项目。', 'Choose the OpenBot project for this continuation.'); renderPage(page); return; }
-      if (!currentScope || currentScope.spaceId !== 'personal' || !source || !source.id || !thread || !thread.id) {
-        state.error = tr('当前历史引用或工作空间不可用。', 'This history reference or workspace is unavailable.'); renderPage(page); return;
+      if (!currentScope || currentScope.spaceId !== 'personal' || !source || !source.id || !thread || !thread.id || nativeMode && !isCodexContinuationSource(source)) {
+        state.error = tr('当前历史引用、接续方式或工作空间不可用。', 'This history reference, continuation method, or workspace is unavailable.'); renderPage(page); return;
       }
-      if (!root.OpenBotLocalDiscovery || typeof root.OpenBotLocalDiscovery.continueHistory !== 'function') {
+      var api = root.OpenBotLocalDiscovery;
+      var continuation = api && (nativeMode ? api.continueNative : api.continueHistory);
+      if (typeof continuation !== 'function') {
         state.error = tr('历史接续服务暂不可用。', 'History continuation is not available yet.'); renderPage(page); return;
       }
       state.projectId = String(projectId);
+      state.mode = nativeMode ? mode : 'excerpt';
       state.operationId = state.operationId || makeOperationId();
       state.busy = true;
       state.error = '';
       renderPage(page);
       var expectedScope = Object.assign({}, currentScope);
-      root.OpenBotLocalDiscovery.continueHistory({
+      var input = {
         scope: expectedScope,
         projectId: String(projectId),
         operationId: state.operationId,
         historyRef: { sourceId: String(source.id), sourceThreadId: String(thread.id) },
         title: thread.title ? String(thread.title) : ''
-      }).then(function (result) {
+      };
+      if (nativeMode) input.mode = mode;
+      Promise.resolve(continuation.call(api, input)).then(function (result) {
         if (!sameScope(expectedScope, getCurrentScope())) throw new Error(tr('工作空间已切换，未打开过期接续结果。', 'The workspace changed; the stale continuation result was not opened.'));
-        if (!result || result.nativeResume === true || result.nativeResume !== false && result.mode !== 'history-handoff' && !result.historyHandoff) {
+        if (nativeMode) {
+          var expectedMode = mode === 'fork' ? 'native-fork-pending' : 'native-resume-pending';
+          if (!result || result.nativeResume !== false || result.mode !== expectedMode) {
+            throw new Error(tr('Codex 接续回执未确认待发送绑定；原会话尚未执行。', 'The Codex receipt did not confirm a pending binding; the original session has not been run.'));
+          }
+        } else if (!result || result.nativeResume === true || result.nativeResume !== false && result.mode !== 'history-handoff' && !result.historyHandoff) {
           throw new Error(tr('接续回执未确认新会话与原历史的边界。', 'The continuation receipt did not confirm the boundary between the new thread and the original history.'));
         }
         var threadRef = result.threadRef || result.entity && result.entity.type === 'Thread' && { type: 'Thread', id: result.entity.id };
@@ -3822,7 +3899,7 @@
       if (binding && (binding.label || binding.model || binding.executorId || binding.choiceId)) {
         var bindingSection = sectionBlock(tr('已保存的执行选择', 'Saved execution choice'));
         var bindingLabel = String(binding.choiceId || '') === 'default' || String(binding.label || '') === '默认（DSH）' || String(binding.label || '') === 'Default (DSH)'
-          ? tr('默认（DSH）', 'Default (DSH)') : binding.label;
+          ? tr('默认（DSH）', 'Default (DSH)') : executionChoiceDisplayLabel(binding.choiceId, binding.label);
         var bindingValues = [bindingLabel, binding.model, binding.executorId && ('Executor ' + binding.executorId), binding.choiceId && ('Choice ' + binding.choiceId)].filter(Boolean);
         bindingSection.appendChild(el('div', 'ouw-thread-binding', bindingValues.join(' · ')));
         page.body.appendChild(bindingSection);
@@ -3989,45 +4066,131 @@
 
       var contextSection = el('fieldset', 'ouw-context-choice-list');
       contextSection.appendChild(el('legend', '', tr('传递这些引用', 'Pass these references')));
-      var refs = new Map();
-      function addRef(ref, label, selected) {
-        var normalized = normalizeRef(ref);
-        if (!normalized || (normalized.type !== 'Thread' && normalized.type !== 'FileRef')) return;
-        var key = refKey(normalized);
-        if (!refs.has(key)) refs.set(key, { ref: normalized, label: label, selected: !!selected });
-      }
-      addRef({ type: 'Thread', id: String(thread.id) }, tr('当前会话 · ', 'Current thread · ') + safeName(thread), true);
-      (detail.threads || []).concat(snapshot && snapshot.threads || []).forEach(function (item) {
-        if (!item || String(item.id) === String(thread.id)) return;
-        addRef({ type: 'Thread', id: String(item.id) }, tr('会话 · ', 'Thread · ') + safeName(item), false);
+      contextSection.appendChild(el('div', 'ouw-codex-readonly-note', tr(
+        '只列出当前会话已载入的消息和已验证的文件引用。不会自动纳入其他会话或私人对话；每次最多选择 30 个引用，每个会话最多选择 30 条消息。',
+        'Only messages loaded for this conversation and verified file references are listed. Other conversations and private chats are never added automatically. Select up to 30 references and up to 30 messages per conversation.'
+      )));
+      var selectionSummary = el('div', 'ouw-codex-readonly-note');
+      contextSection.appendChild(selectionSummary);
+      var messageChoices = document.createElement('fieldset');
+      messageChoices.className = 'ouw-context-choice-list';
+      messageChoices.appendChild(el('legend', '', tr('当前会话的已载入消息', 'Loaded messages in this conversation')));
+      var messageItems = Array.isArray(detail && detail.messages) ? detail.messages.filter(function (message) {
+        return message && message.id !== undefined && message.id !== null && typeof message.text === 'string' && message.text.trim() &&
+          message.sourceAvailable !== false && message.resultAvailable !== false;
+      }) : [];
+      var defaultMessageStart = Math.max(0, messageItems.length - 30);
+      var fileCandidates = new Map();
+      var fileChoices = document.createElement('fieldset');
+      fileChoices.className = 'ouw-context-choice-list';
+      fileChoices.appendChild(el('legend', '', tr('已验证的文件版本', 'Verified file versions')));
+      var verifiedRoots = new Map();
+      (snapshot && Array.isArray(snapshot.roots) ? snapshot.roots : []).forEach(function (rootItem) {
+        if (rootItem && rootItem.id !== undefined && rootItem.id !== null) verifiedRoots.set(String(rootItem.id), rootItem);
       });
-      (detail.contextSnapshots || []).forEach(function (snapshotItem) {
-        (snapshotItem.items || []).forEach(function (item) {
-          var source = item && item.sourceRef || {};
-          if (source.sourceType !== 'file' || !source.nativeId || !source.storeId) return;
-          var label = item.relativePath || source.relativePath || source.nativeId;
-          addRef({ type: 'FileRef', id: String(source.nativeId) }, tr('文件 · ', 'File · ') + label, false);
+      (Array.isArray(detail && detail.contextSnapshots) ? detail.contextSnapshots : []).forEach(function (snapshotItem) {
+        (Array.isArray(snapshotItem && snapshotItem.items) ? snapshotItem.items : []).forEach(function (item) {
+          var sourceRef = item && item.sourceRef || {};
+          if (!item || item.redacted === true || item.evidence !== 'authorized-preview' || sourceRef.sourceType !== 'file' ||
+              sourceRef.nativeId === undefined || sourceRef.nativeId === null || !sourceRef.storeId) return;
+          var rootId = String(sourceRef.storeId);
+          var rootItem = verifiedRoots.get(rootId);
+          var revision = item.sourceRevision !== undefined && item.sourceRevision !== null ? item.sourceRevision : item.revision;
+          if (!rootItem || revision === undefined || revision === null || !String(revision).trim()) return;
+          if (typeof revision === 'number' && (!isFinite(revision) || revision < 0)) return;
+          var fileId = String(sourceRef.nativeId);
+          var line = item.range && Number.isInteger(Number(item.range.startLine)) && Number(item.range.startLine) > 0 ? Number(item.range.startLine) : undefined;
+          var key = [rootId, fileId, String(revision), line || ''].join(':');
+          if (fileCandidates.has(key)) return;
+          var pathLabel = item.relativePath || item.filePath || sourceRef.relativePath || sourceRef.path || '';
+          var fileLabel = pathLabel ? String(pathLabel).split(/[\\/]/).filter(Boolean).slice(-2).join('/') : tr('文件 ', 'File ') + fileId.slice(0, 14);
+          var rootName = safeName(rootItem);
+          var ref = { type: 'FileRef', id: fileId, rootId: rootId, revision: revision };
+          if (line) ref.line = line;
+          fileCandidates.set(key, { ref: ref, label: tr('文件 · ', 'File · ') + rootName + ' · ' + fileLabel, key: key });
         });
       });
-      refs.forEach(function (entry, key) {
+
+      function selectedMessageInputs() {
+        return Array.prototype.slice.call(messageChoices.querySelectorAll('input[type="checkbox"][data-ouw-context-kind="message"]:checked'));
+      }
+      function selectedFileInputs() {
+        return Array.prototype.slice.call(fileChoices.querySelectorAll('input[type="checkbox"][data-ouw-context-kind="file"]:checked'));
+      }
+      function selectedContextRefCount() {
+        return (selectedMessageInputs().length ? 1 : 0) + selectedFileInputs().length;
+      }
+      function updateContextSummary() {
+        selectionSummary.textContent = tr(
+          '已选 ' + selectedMessageInputs().length + '/30 条消息，' + selectedFileInputs().length + ' 个文件引用；共 ' + selectedContextRefCount() + '/30 个引用。',
+          selectedMessageInputs().length + '/30 messages and ' + selectedFileInputs().length + ' file references selected; ' + selectedContextRefCount() + '/30 references total.'
+        );
+      }
+      function onContextChoiceChange(input) {
+        var selectedMessages = selectedMessageInputs();
+        var tooManyMessages = selectedMessages.length > 30;
+        var tooManyRefs = selectedContextRefCount() > 30;
+        if (tooManyMessages || tooManyRefs) {
+          input.checked = false;
+          showStatus(form.querySelector('.ouw-form-status'), tooManyMessages
+            ? tr('每个会话最多选择 30 条消息。', 'Select no more than 30 messages per conversation.')
+            : tr('每次最多选择 30 个上下文引用。', 'Select no more than 30 context references.'), 'error');
+        } else showStatus(form.querySelector('.ouw-form-status'), '', '');
+        updateContextSummary();
+      }
+      function appendContextChoice(container, kind, id, labelText, checked, fileKey) {
         var label = el('label', 'ouw-context-choice');
         var checkbox = document.createElement('input');
         checkbox.type = 'checkbox';
-        checkbox.value = key;
-        checkbox.checked = entry.selected;
-        label.append(checkbox, el('span', '', entry.label));
-        contextSection.appendChild(label);
-      });
-      if (!refs.size) contextSection.appendChild(el('div', 'ouw-subtle-empty', tr('没有可传递的上下文引用。', 'No context references are available.')));
+        checkbox.checked = !!checked;
+        checkbox.dataset.ouwContextKind = kind;
+        if (kind === 'message') checkbox.dataset.ouwContextMessageId = id;
+        else checkbox.dataset.ouwContextFileKey = fileKey;
+        checkbox.addEventListener('change', function () { onContextChoiceChange(checkbox); });
+        label.append(checkbox, el('span', '', labelText));
+        container.appendChild(label);
+      }
+      if (messageItems.length) {
+        messageItems.forEach(function (message, index) {
+          var text = String(message.text || '').replace(/\s+/g, ' ').trim();
+          var chars = Array.from(text);
+          var preview = chars.slice(0, 180).join('') + (chars.length > 180 ? '…' : '');
+          var role = String(message.role || tr('消息', 'Message'));
+          var time = message.ts ? new Date(message.ts).toLocaleString() : '';
+          var labelText = [role, time, preview].filter(Boolean).join(' · ');
+          appendContextChoice(messageChoices, 'message', String(message.id), labelText, index >= defaultMessageStart);
+        });
+      } else messageChoices.appendChild(el('div', 'ouw-subtle-empty', tr('此会话没有可选的已载入消息。', 'This conversation has no loaded messages to select.')));
+      if (fileCandidates.size) {
+        fileCandidates.forEach(function (entry) {
+          appendContextChoice(fileChoices, 'file', entry.key, entry.label, false, entry.key);
+        });
+      } else fileChoices.appendChild(el('div', 'ouw-subtle-empty', tr('没有同时具备可用根目录和文件版本的已验证文件引用。', 'No verified file references with both an available root and file revision are recorded.')));
+      contextSection.append(messageChoices, fileChoices);
+      updateContextSummary();
       form.appendChild(contextSection);
       var submit = button(tr('创建继续会话', 'Create continued thread'), 'ouw-primary-action', function (event) {
         var selectedBot = bots.find(function (bot) { return String(bot.id) === botField.input.value; });
         if (!selectedBot) { botField.input.focus(); return; }
         var selectedRefs = [];
-        contextSection.querySelectorAll('input[type="checkbox"]:checked').forEach(function (checkbox) {
-          var entry = refs.get(checkbox.value);
-          if (entry) selectedRefs.push(entry.ref);
+        var messageIds = selectedMessageInputs().map(function (checkbox) { return String(checkbox.dataset.ouwContextMessageId || ''); }).filter(Boolean);
+        if (messageIds.length > 30) {
+          showStatus(form.querySelector('.ouw-form-status'), tr('每个会话最多选择 30 条消息。', 'Select no more than 30 messages per conversation.'), 'error');
+          return;
+        }
+        if (messageIds.length) selectedRefs.push({ type: 'Thread', id: String(thread.id), messageIds: messageIds });
+        selectedFileInputs().forEach(function (checkbox) {
+          var candidate = fileCandidates.get(String(checkbox.dataset.ouwContextFileKey || ''));
+          if (candidate) selectedRefs.push(candidate.ref);
         });
+        if (!selectedRefs.length) {
+          showStatus(form.querySelector('.ouw-form-status'), tr('请选择当前会话中的消息或已验证文件引用。', 'Select messages from this conversation or a verified file reference.'), 'error');
+          return;
+        }
+        if (selectedRefs.length > 30) {
+          showStatus(form.querySelector('.ouw-form-status'), tr('每次最多选择 30 个上下文引用。', 'Select no more than 30 context references.'), 'error');
+          return;
+        }
         runCommand('continueThread', {
           threadId: String(thread.id),
           botRef: { type: 'BotInstanceRef', id: String(selectedBot.id) },
@@ -4531,8 +4694,9 @@
         });
         select.replaceChildren();
         options.forEach(function (choice) {
-          var optionLabel = String(choice.label || choice.id);
-          if (choice.model && String(choice.model) !== optionLabel) optionLabel += ' · ' + String(choice.model);
+          var sourceLabel = String(choice.label || choice.id);
+          var optionLabel = String(executionChoiceDisplayLabel(choice.id, sourceLabel) || choice.id);
+          if (choice.model && String(choice.model) !== sourceLabel) optionLabel += ' · ' + String(choice.model);
           if (choice.available === false) optionLabel += tr(' · 不可用', ' · unavailable');
           var option = el('option', '', optionLabel);
           option.value = String(choice.id);

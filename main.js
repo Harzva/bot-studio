@@ -693,7 +693,8 @@ async function getUnifiedWorkspaceService() {
         resolvedModel: native ? transport === 'cli' && (spec.id === 'codex' || spec.adapter?.capabilities?.models === 'cli-flag') ? bot.agent.model || null : null : api.model,
         providerId: native ? spec.vendor || spec.id : thread?.executionBinding ? thread.executionBinding.providerId || null : bot.providerId || config.effective(bot.providerId).profileId || null,
         configIdentity: unifiedDigest([spaceId, bot.id, bot.workspaceInstanceId, bot.workspaceInstanceRevision, bot.agent, bot.workspaceBinding,
-          bot.model, bot.providerId, bot.harness, bot.persona, bot.skills, bot.sharedAssetsStamp, (bot.unifiedContextItems || []).map(item => item.id), api]) };
+          bot.model, bot.providerId, bot.harness, bot.persona, bot.skills, bot.sharedAssetsStamp, (bot.unifiedContextItems || []).map(item => item.id), api,
+          ...(thread?.nativeContinuation ? [thread.nativeContinuation] : [])]) };
     };
     const apiExecutor = createOrgWorkspaceExecutor({ rootDir: path.join(dir, 'api-executors'), getBot: botById,
       getEffectiveConfig: providerId => config.effective(providerId), apiSettings: botApiSettings, assertOpen: assertExecutionOpen,
@@ -764,6 +765,9 @@ async function getUnifiedWorkspaceService() {
             transport: binding.transport, model: binding.model }, { purpose: 'run', bot: options.bot });
           const beforeThreadNative = () => { options.beforeExecute(); assertExecutorExecutable(prepared.executableIdentity); };
           beforeThreadNative();
+          if (binding.transport === 'appserver') return trackExecution(require('./src/codex-workspace-executor').runCodexWorkspaceTurn({
+            ...nativeOptions, bin: prepared.executableIdentity.path, beforeExecute: beforeThreadNative,
+            continuation: options.thread.nativeContinuation || null, previousLink: options.previousNativeLink || null }));
           return trackExecution(agentRuntime.run({ ...nativeOptions, bin: prepared.executableIdentity.path, beforeExecute: beforeThreadNative }));
         }
         // Personal bindings retain their existing credential/adapter policy.
@@ -2678,11 +2682,11 @@ function registerIpc() {
       const scope=input.scope;
       if (!scope || typeof scope.spaceId!=='string' || !Number.isSafeInteger(scope.scopeRevision) || scope.scopeRevision<0) throw Object.assign(new Error('工作空间范围无效'),{code:'UW_INVALID_SCOPE'});
       assertExecutionOpen();
-      if(['projectChat','continueHistory'].includes(action)) {
+      if(['projectChat','continueHistory','continueNative'].includes(action)) {
         const service=await getProjectConversationService();
         const value=action==='projectChat'
           ? await service.createChat({...scope,projectId:input.projectId,operationId:input.operationId,title:input.title})
-          : await service.continueHistory({...scope,projectId:input.projectId,operationId:input.operationId,sourceId:input.sourceId,sourceThreadId:input.sourceThreadId,explicitSelection:input.explicitSelection,title:input.title});
+          : await service[action]({...scope,projectId:input.projectId,operationId:input.operationId,sourceId:input.sourceId,sourceThreadId:input.sourceThreadId,explicitSelection:input.explicitSelection,title:input.title,mode:input.mode});
         return {...value,threadRef:{type:'Thread',id:value.threadId},projectRef:{type:'Project',id:input.projectId},historyHandoff:value.entity?.historyHandoff};
       }
       const host=await getLocalDiscoveryHost(); host.guard(scope);

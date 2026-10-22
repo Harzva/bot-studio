@@ -1,7 +1,7 @@
 'use strict';
 
-// Desktop-owner orchestration only. History stays read-only and personal;
-// explicit selection creates one new local conversation, never a native resume.
+// Desktop-owner orchestration only. Browsing history stays read-only and personal.
+// A separate explicit selection binds native execution; only Send starts a turn.
 const crypto = require('node:crypto');
 const { stableId, fields } = require('./unified-workspace-service');
 const { sha } = require('./unified-provenance');
@@ -95,6 +95,28 @@ class ProjectConversationService {
     return { ...this.reply(input, entity), messages: this.workspace.messages(input.spaceId, entity) };
   }
   async continueCodex(input) { return this.continueHistory(input, true); }
+  async continueNative(input) {
+    await this.project(input);
+    if (input.spaceId !== 'personal' || input.explicitSelection !== true || !['resume', 'fork'].includes(input.mode)) fail('PC_SELECTION_REQUIRED', '请在个人空间明确选择 Codex 会话及继续方式');
+    string(input.operationId, 'operationId'); string(input.sourceId, 'sourceId', 512); string(input.sourceThreadId, 'sourceThreadId', 512);
+    await this.workspace.readCodexHistory({ spaceId: input.spaceId, scopeRevision: input.scopeRevision, action: 'sources' });
+    const source = await this.workspace.codexHistory.executionSource({ spaceId: input.spaceId, scopeRevision: input.scopeRevision,
+      sourceId: input.sourceId, threadId: input.sourceThreadId });
+    await this.project(input);
+    const roots = this.workspace.projectRoots(input.spaceId, input.projectId).map(id => this.workspace.root(input.spaceId, id));
+    const root = roots.find(root => root.canonicalPath === source.cwd);
+    if (!root) fail('PC_NATIVE_ROOT_MISMATCH', '所选项目须绑定原 Codex 会话的同一目录，才能继续原生工作');
+    const operationId = 'pc-native:' + sha([input.spaceId, input.projectId, input.operationId]).slice(0, 48);
+    const created = this.workspace.command({ spaceId: input.spaceId, scopeRevision: input.scopeRevision, operationId, action: 'createThread',
+      primaryProjectId: input.projectId, rootId: root.id, executionChoice: 'codex-appserver', requireNativeSource: true, title: input.title || 'Codex 接续' });
+    let entity = this.workspace.thread(input.spaceId, created.entity.id);
+    const continuation = { ...source, mode: input.mode, selectionEvidence: { kind: 'explicit-owner-selection', operationId: input.operationId } };
+    if (entity.nativeContinuation) {
+      if (sha(entity.nativeContinuation) !== sha(continuation)) fail('OPERATION_CONFLICT', '此接续操作已绑定另一原生来源');
+    } else entity = this.patch(input, entity, { nativeContinuation: continuation });
+    return { ok: true, spaceId: input.spaceId, scopeRevision: input.scopeRevision, entity, threadId: entity.id,
+      mode: 'native-' + input.mode + '-pending', nativeResume: false, duplicate: created.duplicate === true };
+  }
   async continueHistory(input, legacyCodex = false) {
     await this.project(input);
     if (input.spaceId !== 'personal') fail('CODEX_HISTORY_SCOPE_DENIED', '个人智能体历史只能接续到个人项目');
