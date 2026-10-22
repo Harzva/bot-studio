@@ -2134,3 +2134,11 @@ canonical原路径已更新并普通启动（PID96174/parent1、无测试参数�
 ## 2026-10-22 Magpie 人与 Agent 共用设置
 
 从正式0.12.5/ee80c1b隔离继续；已核实际ASAR含Magpie而真实home尚无Magpie设置。为既有settings_action添加7个magpie.*有限意图，共用拥有者IPC/同一manager/既有主脑身份和标准批准；不新增renderer或第二配置库。安装仅允许内置固定原版，网关仅loopback；队列执行和落盘/控制请求前核验取消与身份。批准摘要显示网关与模型且不泄露密钥/URL内凭据。54专项（含真实原插件/DSH服务/回环网关+角色撤销队列）、49运行时、最终批准文案3通过；UI149/inline保护摘要保持。真实Magpie订阅未测试，未读登录、改正式App/home或公开发布；APP-DEMO-CAPTURE-INSTALL仍持安装窗口。源码/证据见magpie-agent-settings-verification.json及酷狼Benchmark/OpenBot/magpie-agent-settings-20261022。后续合流必须保留安装owner的新基线，不可整树覆盖。
+
+## Magpie 0.12.6 正式接入（2026-10-23）
+
+公开适配仓库 Harzva/dsh-magpie-openbot 已升级0.2.1/main28e763e，CI与Node22全部30测试通过。原版DSH插件0.7.2固定随包；人通过设置→应用连接→DSH插件与Magpie操作，主BOT通过7项magpie.*设置意图操作同一个宿主、配置和事件，变更沿用审批。安装固定内置包；异步SDK加载后再核授权，状态不泄露密钥，重启保持停止。实际正式UI已安装0.7.2，普通退出完成归档，再启动PID79063确认持久化且STOPPED；未配置真实网关/订阅或改变默认BOT模型。
+
+当前实际桌面源码为work/native-magpie-release/codex/magpie-release-20261023，产品冻结9c7c3b1、source cd9b42b9…b33bba、ASAR58d0089f…379a、UI149/1inline a60e2b4f…76af。正式/Applications兼容链接与原12Bot/12消息、7空间/17工程绑定保持；备份保留。业务DB完整schema/7表全部行相同，仅2个SQLite头计数字段变；索引严格全等检查失败保留，另核2367文件/固定2根仅扫描观测4列变化，其余身份/内容/路径/修订/绑定保持。不能称两DB字节一致。
+
+完整npm核心986+27TAP1847pass/0fail/2既有skip；实际包Magpie20/API17/Team16/Feishu23项分别通过，模型网关与飞书SDK为受控替身，DSH插件/宿主为真实。正式完整76147项包、691依赖、签名和只读DMG一致；原release-check对canonical再验。测试中首次API/Team退出延迟、外置HFS+图标失败/慢构建、严格SQLite失败均保留，未宣称根因已全部修复。构建按记录例外使用单次内部APFS staging，永久DMG/证据仍在酷狼；Mac arm64/ad-hoc未公证。原openbot-consolidated/76e2a05的并行TeamCLI全部保留，未隐式合入。完整机器回执见magpie-upgrade-verification.json，外部E=/Volumes/酷狼/Benchmark/OpenBot/magpie-upgrade-20261023。

@@ -1,0 +1,163 @@
+{
+  "status": "installed-and-normal-restart-verified",
+  "at": "2026-10-22T19:10:54.727538+00:00",
+  "version": "0.12.6",
+  "canonicalApp": "/Users/mac/Applications/OpenBot.app",
+  "sourceDir": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/work/native-magpie-release",
+  "branch": "codex/magpie-release-20261023",
+  "runtimeFreezeCommit": "9c7c3b167af01bd68bddbdf3d203866498eaff8a",
+  "sourceSha256": "cd9b42b9b8babc1c0bc49e2a27e473b7c698d1a92a4113e34f2370ff0bf33bba",
+  "asarSha256": "58d0089fced04672280fb9eb9daaea2af921f41780ba8da73756a97642ad379a",
+  "uiProtectedSha256": "a60e2b4ff2e1ca5309d12d92a7a08426f9963862376faa3f199a25916dbb76af",
+  "publicAdapter": {
+    "repository": "https://github.com/Harzva/dsh-magpie-openbot",
+    "version": "0.2.1",
+    "commit": "28e763e4f7c4c8ed99ab5d4d5d13479a4dfca8d3",
+    "ci": "SUCCESS",
+    "node22TestsPassed": 30,
+    "license": "MIT"
+  },
+  "plugin": {
+    "name": "@straydragon/dsh-x-magpie",
+    "version": "0.7.2",
+    "upstreamUnmodified": true,
+    "installedThroughFormalUI": true,
+    "survivesRestart": true,
+    "enabled": false,
+    "realGatewayConfiguredByThisTask": false,
+    "realSubscriptionAccountsTested": false
+  },
+  "humanEntry": "设置 → 应用连接 → DSH 插件与 Magpie",
+  "agentActions": [
+    "magpie.status",
+    "magpie.install",
+    "magpie.configure",
+    "magpie.enable",
+    "magpie.disable",
+    "magpie.sync",
+    "magpie.use-model"
+  ],
+  "primaryAgentApprovalRequiredForMutation": true,
+  "sharedHumanAgentHostAndEvents": true,
+  "normalPid": 79063,
+  "normalQuitArchiveComplete": true,
+  "tests": {
+    "fullCore": 986,
+    "tapGroups": 27,
+    "tapPass": 1847,
+    "tapFail": 0,
+    "tapExistingSkip": 2,
+    "packagedMagpie": 20,
+    "packagedApi": 17,
+    "packagedTeam": 16,
+    "packagedFeishu": 23,
+    "gateway": "Controlled loopback model; real upstream DSH plugin/services",
+    "formalUiReview": "Native cxluna; screenshot viewed inline, no PNG-save API available"
+  },
+  "preservation": {
+    "bots": 12,
+    "messages": 12,
+    "spaces": 7,
+    "projectsAndRoots": 17,
+    "allOriginalBotFieldsAndMessagesRetained": true,
+    "protectedJsonAndLegacyRetained": true,
+    "databaseStrictEquality": false,
+    "databaseScopedPreservation": "/Volumes/酷狼/Benchmark/OpenBot/magpie-upgrade-20261023/install/sqlite-scoped-preservation.json",
+    "databaseLimitation": "Full workspace.db schema/all 7 table rows equal; 2 SQLite header counter fields differ. File-index all keys/paths/content/revisions equal; only 2367 files in exactly 2 roots scan observation/generation fields differ. Strict failure retained."
+  },
+  "backupDirectory": "/Users/mac/Library/Application Support/OpenBot Backups/20261022185159453-magpie-upgrade-8dd28200",
+  "dmg": "/Volumes/酷狼/构建产物/OpenBot/releases/0.12.6/magpie-apfs-20261023-fd5faa3e/OpenBot-0.12.6-arm64.dmg",
+  "dmgSha256": "8c98e8bfb47ef4d611ca4708ee364bf9d668e9779a412eecaa2ef67e64843fbf",
+  "signature": "ad-hoc; not notarized",
+  "formerSourcePreserved": {
+    "path": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/openbot-consolidated",
+    "head": "76e2a05bddadc4871835d5aa6bff9d75a9b14776",
+    "teamCliNotInThisApp": true
+  },
+  "storageException": "Per-run internal APFS staging after documented external HFS+ failures/slowness; original build script unchanged, permanent DMG and evidence on 酷狼.",
+  "knownRetainedFailures": [
+    "External icon cleanup ENOTEMPTY and slow HFS+ build",
+    "First isolated API exit/archive timeout; fresh same assertions passed normal exits",
+    "First isolated Team bootstrap timeout and exit timeout; only test bootstrap wait now covers SDK initialization budget, fresh full run passed; root cause unestablished",
+    "First formal data verifier hit locked opaque SQLite in unused inventory summary; original file/BOT/package assertions retained in final run",
+    "Strict post-restart SQLite equality failed; scoped full-row comparison is separate"
+  ],
+  "evidence": [
+    {
+      "path": "/Volumes/酷狼/Benchmark/OpenBot/magpie-upgrade-20261023/source-tests-verification.json",
+      "sha256": "f4e0310bd1e59bc482450f037c2896f4086f9bd5a5f29bab7471b58d282be546"
+    },
+    {
+      "path": "/Volumes/酷狼/Benchmark/OpenBot/magpie-upgrade-20261023/package-magpie/verification.json",
+      "sha256": "9fad209909fb9ca5e79fd9aa1b356c2200dac69dbc1f6e9a119329d9fb5840d4"
+    },
+    {
+      "path": "/Volumes/酷狼/Benchmark/OpenBot/magpie-upgrade-20261023/package-api/verification.json",
+      "sha256": "fde5a172b6bc4fbc07fd859dc3a5fa20df71ee39a32cd03392dd30984f59b128"
+    },
+    {
+      "path": "/Volumes/酷狼/Benchmark/OpenBot/magpie-upgrade-20261023/package-team/verification.json",
+      "sha256": "304ff4207106a07b7eed5bf322670467930d7d1096118a4453b27be319cc79c6"
+    },
+    {
+      "path": "/Volumes/酷狼/Benchmark/OpenBot/magpie-upgrade-20261023/package-feishu/verification.json",
+      "sha256": "0c42275b3c4e7864798b4bea262bfcbbb4c1d8018c39a182f9c47b25efd037dc"
+    },
+    {
+      "path": "/Volumes/酷狼/Benchmark/OpenBot/magpie-upgrade-20261023/package-visual-review.json",
+      "sha256": "b894cb9f9db485d5b7a033910b5fa71e3da5802052bf8b069e739e7ca220a85a"
+    },
+    {
+      "path": "/Volumes/酷狼/Benchmark/OpenBot/magpie-upgrade-20261023/ui-baseline-final.json",
+      "sha256": "5bdc8683397035394e9c2bc07d3c121244cd7f68e27a673e7e96a8297f6a9074"
+    },
+    {
+      "path": "/Volumes/酷狼/Benchmark/OpenBot/magpie-upgrade-20261023/dmg-comparison.json",
+      "sha256": "af652e6bff3dad707ab76cf986d4040af08fd3af1523ffa25411b8498cd70436"
+    },
+    {
+      "path": "/Volumes/酷狼/Benchmark/OpenBot/magpie-upgrade-20261023/post-integrity.json",
+      "sha256": "f7424cb8cb59e426f7c89a9d6f9f384b0fe37d7a9bc3712cee70928624658b88"
+    },
+    {
+      "path": "/Volumes/酷狼/Benchmark/OpenBot/magpie-upgrade-20261023/install/installation.json",
+      "sha256": "2a5e234c8c60326e70e4b30e27e73cd7d0bc8d1872c7ae468bfad78696b0817e"
+    },
+    {
+      "path": "/Volumes/酷狼/Benchmark/OpenBot/magpie-upgrade-20261023/install/backup-summary.json",
+      "sha256": "36962ce889fe079464b68876bbd09ca6e2b5639eda56d8407c0d2d0502965ab9"
+    },
+    {
+      "path": "/Volumes/酷狼/Benchmark/OpenBot/magpie-upgrade-20261023/install/installed-verification.json",
+      "sha256": "3db1af8002b787c638c23f1aa819f30b880b92c95c8393ff61f6f19dd2ffefa5"
+    },
+    {
+      "path": "/Volumes/酷狼/Benchmark/OpenBot/magpie-upgrade-20261023/install/first-new-normal-quit.json",
+      "sha256": "b5cdcaa2461bd9ce2a52074228ebb4a8565c1e1503170537c068f67912a485e8"
+    },
+    {
+      "path": "/Volumes/酷狼/Benchmark/OpenBot/magpie-upgrade-20261023/install/formal-magpie-restart.json",
+      "sha256": "f05703d29c4be19d1bb2d491bebaa67f33db856d26368d52f4cf60cf7a05da64"
+    },
+    {
+      "path": "/Volumes/酷狼/Benchmark/OpenBot/magpie-upgrade-20261023/install/installed-release-check.json",
+      "sha256": "4f370dfe0ab78e44835f3e28d41427b78d5713b78019b47ebe1f19eb2b4b474b"
+    },
+    {
+      "path": "/Volumes/酷狼/Benchmark/OpenBot/magpie-upgrade-20261023/install/sqlite-readback-difference.json",
+      "sha256": "e972385079b0024e2b86930c2fc1c60f5487cb7b21046d946b1d837aaa8733d9"
+    },
+    {
+      "path": "/Volumes/酷狼/Benchmark/OpenBot/magpie-upgrade-20261023/install/sqlite-drift-analysis.json",
+      "sha256": "d9f9f450fba4bbd2616382518a4a7cca3522281cfce522f53329a8bac0b7ed07"
+    },
+    {
+      "path": "/Volumes/酷狼/Benchmark/OpenBot/magpie-upgrade-20261023/install/sqlite-scoped-preservation.json",
+      "sha256": "c6aa28a1adab96ad5d3b49aea1bdce0bf006618cbeaf54c9a53f283ae0d28ebd"
+    },
+    {
+      "path": "/Volumes/酷狼/Benchmark/OpenBot/magpie-upgrade-20261023/public/github-final.json",
+      "sha256": "d9e7b5ead422483f437eceafb931d9bddbcf6b1aa965a07460b1f4468f562634"
+    }
+  ]
+}
