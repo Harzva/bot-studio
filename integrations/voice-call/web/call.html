@@ -1,0 +1,9 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>OpenBot 语音通话</title><link rel="stylesheet" href="/voice/style.css"></head>
+<body><main class="call"><header><span class="brand">OpenBot</span><span id="timer"></span></header>
+<h1 id="name">语音通话</h1><p id="status" role="status" aria-live="polite">准备连接</p>
+<p id="hint">接通后，请允许使用麦克风。语音由浏览器识别和朗读，识别服务可能在线处理音频。</p>
+<div class="controls"><button id="join" class="primary">接通</button><button id="mute" hidden>暂停麦克风</button><button id="interrupt" hidden>打断并说话</button><button id="hangup" class="danger" hidden>挂断</button></div>
+<p id="interim" aria-live="polite"></p><section id="transcript" aria-label="本次通话内容" role="log" aria-live="polite"></section>
+<details><summary>无法使用麦克风？</summary><p>请把完整通话链接复制到 Safari 或 Chrome，在浏览器地址栏允许麦克风。飞书内置浏览器可能不支持语音识别。手机接听需要 HTTPS 地址；127.0.0.1 仅在运行 OpenBot 的这台 Mac 有效。</p><p>这是连续轮流对话。回答时麦克风暂停，点击“打断并说话”可继续说话。通话最长15分钟。浏览器兼容性与识别网络会影响效果。</p></details>
+</main><script type="module" src="/voice/app.js"></script></body></html>
