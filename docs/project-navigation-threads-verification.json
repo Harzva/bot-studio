@@ -1,8 +1,8 @@
 {
   "schema": 1,
-  "status": "candidate-accepted-pending-installation",
+  "status": "delivered",
   "candidateAccepted": true,
-  "installed": false,
+  "installed": true,
   "identity": {
     "sourceRoot": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/work/native-project-navigation",
     "candidateApp": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/project-navigation-20261022/candidate-build-v2/output/OpenBot-darwin-arm64/OpenBot.app",
@@ -15,7 +15,7 @@
     "feature": "6d9053e",
     "projectGrouping": "307bc19",
     "compactMenuFix": "03d65e4",
-    "current": "4dc633fab7a3dcd55d0b2a706fb960044080ab0b"
+    "acceptedSourceTree": "c6127e117002d181d2b19d0353fe0376d18a7ab4"
   },
   "mainlineBase": "bbe7bc0e30b96b6d35f1bf47ffce68f04c0f47ee",
   "expectedPrevious": {
@@ -103,13 +103,70 @@
     }
   ],
   "installation": {
-    "status": "exclusive-window-acquired; full backups and normal shutdown required",
-    "ownership": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/project-navigation-20261022/local-install/ownership.json",
-    "receiptDirectory": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/project-navigation-20261022/local-install"
+    "status": "installed-and-verified",
+    "canonicalApp": "/Users/mac/Applications/OpenBot.app",
+    "version": "0.12.4",
+    "installedAt": "2026-10-22T10:42:41.178Z",
+    "receiptDirectory": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/project-navigation-20261022/local-install",
+    "backupDirectory": "/Users/mac/Library/Application Support/OpenBot Backups/20261022104013764-project-navigation-8ad5429f",
+    "previousBackup": "/Users/mac/Library/Application Support/OpenBot Backups/20261022104013764-project-navigation-8ad5429f/OpenBot-0.12.3-ui-polish.backup-bundle",
+    "rollbackBundle": "/Users/mac/Library/Application Support/OpenBot Backups/20261022104013764-project-navigation-8ad5429f/OpenBot-original.rollback-bundle",
+    "normalQuit": true,
+    "completePreQuitArchive": true,
+    "forcedTermination": false,
+    "staticDataByteAndModeUnchanged": true,
+    "normalLaunch": true,
+    "mainPid": 75960,
+    "parentPid": 1,
+    "beforeBots": 7,
+    "afterBots": 7,
+    "beforeMessages": 12,
+    "afterMessages": 12,
+    "oldBusinessFieldsMessagesMemoryPreserved": true,
+    "verifiedMetadataMigrations": [],
+    "protectedFilesByteEqual": [
+      "config.json",
+      "supervision.json"
+    ],
+    "legacyHomeByteAndModeEqual": true,
+    "activeTasks": 0,
+    "sqlite": {
+      "databases": 2,
+      "tables": 10,
+      "rows": 130,
+      "allSchemasAndRowDigestsEqual": true,
+      "mainDatabaseByteEqual": true,
+      "strictStableWalReadback": true
+    },
+    "canonicalLaunchServicesRegistrations": 1,
+    "candidateLaunchServicesRegistrations": 0,
+    "startupReadbackRetry": {
+      "firstProofRetained": "sqlite-readback-startup-first.json",
+      "reason": "First sample preceded asynchronous startup WAL initialization; after four matching WAL samples, regenerated read-only proof and unchanged strict verifier passed."
+    },
+    "finalReceipt": {
+      "path": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/project-navigation-20261022/local-install/final-installed.json",
+      "sha256": "ac82a1c66923405dbb1e0071a964155da634e808115d92e4b28cdc22b7cc19d1"
+    },
+    "lockReleaseReceipt": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/project-navigation-20261022/local-install/install-lock-release.json",
+    "formalWindowVisualReview": {
+      "accepted": true,
+      "screenshots": 2,
+      "blockingIssues": 0,
+      "report": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/project-navigation-20261022/local-install/installed-visual/report.json",
+      "sha256": "6000e6d16559b04e3d2a39a1469ba6f07a567e66f68c9a009b34b356dbd9c604",
+      "notVisuallyVerifiedInCanonicalWindow": [
+        "本次未进入工程或文件视角，也未打开 Bot 的关联详情；只确认 Bot 菜单入口可见。",
+        "固定排序、目录预览和新建任务会话等新功能没有在 canonical 窗口中展开，不能据此报告为已视觉验证。"
+      ],
+      "note": "New behavior was covered by the actual packaged candidate interactive tests; the canonical-window review deliberately did not create test projects or threads in real user data."
+    }
   },
   "limitations": [
     "API model requests used real DSH with owned loopback SSE fixtures; native Kimi used an actual ACP subprocess fixture. This does not certify every provider/account.",
     "Mac arm64 ad-hoc signature; no notarization added.",
-    "No canonical/home change has yet been performed by this task; earlier failed candidate and test attempts retained."
-  ]
+    "No GitHub publication or cloud deployment was performed for this increment. Earlier failed candidate/test attempts and the first too-early startup readback are retained separately."
+  ],
+  "ok": true,
+  "deliveredAt": "2026-10-22T10:48:35.808Z"
 }

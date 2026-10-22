@@ -30,3 +30,13 @@ Bot 的“工程与文件”入口打开该 Bot 的关联详情。隐藏工程�
 验收证据存放本工作区 `research/project-navigation-20261022`；内部磁盘满时使用本任务独占的 `/Volumes/OpenBotProjectNav1022/evidence` 与 APFS 运行资料目录。真实模型供应商和账户能力不由回环／协议夹具推断。
 
 交付状态及源码、UI、ASAR、安装镜像的精确身份以同目录 `project-navigation-threads-verification.json` 为准。候选验收通过不能代替 canonical App 的安装与真实资料保留回执。
+
+## 正式安装验收（2026-10-22）
+
+本增量已合入本地原生主线，并安装到 `/Users/mac/Applications/OpenBot.app` 0.12.4。普通启动为唯一主进程 PID75960/parent1，无测试或调试参数；兼容入口仍为 `/Applications/OpenBot.app`。正式窗口经原生 CXLuna 只读复核，7个原 BOT、头像和菜单显示正常，无阻断项。为保留真实资料，未在正式 home 创建测试工程或会话；新增功能的交互覆盖来自同一精确身份的实际安装包隔离验收。
+
+完整 npm 核心986通过，25个TAP组1687通过/0失败/2个既有跳过；基线与语言74通过。实际包两组18检查、6项工程会话归属断言、4次正常退出与完整归档通过，候选18张截图已独立复核。所有计数按验收组列出，不相加为唯一测试总数。
+
+原7个BOT、12条消息、旧业务字段与记忆、config/supervision、legacy home保留；2库10表130行完整结构/行摘要及主库字节一致。首次启动验证比异步WAL初始化早，证据保留；待4次内容采样一致后，重新生成只读证明并通过未放宽的严格验证。启动缓存等正常变化单独记录，没有业务迁移例外。
+
+完整旧App、回滚原件与两份资料备份在 `/Users/mac/Library/Application Support/OpenBot Backups/20261022104013764-project-navigation-8ad5429f`。验收回执与截图在工作区 `research/project-navigation-20261022/local-install`。本轮未发布 GitHub 或云端；Mac arm64仍为ad-hoc签名。
