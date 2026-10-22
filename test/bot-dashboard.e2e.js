@@ -243,11 +243,14 @@ async function releaseDashboardResponse() {
       window.grokbot.onDone(value => window.__dashboardChatEvents.push({ channel: 'done', value }));
       window.grokbot.onError(value => window.__dashboardChatEvents.push({ channel: 'error', value }));
     });
-    const chat = await invoke('chat', { streamId: 'owned_dashboard_chat', botId: 'verify', messages: [{ role: 'user', content: 'DASH_CHAT' }] });
-    assert.equal(chat.ok, true, JSON.stringify(chat));
-    await until(async () => await page.evaluate(() => window.__dashboardChatEvents.some(item => item.value.streamId === 'owned_dashboard_chat')), 'plain chat finished');
+    const chatBot = page.locator('#bot-list .bot-item[data-id="verify"] .bot-select');
+    await chatBot.focus(); await chatBot.press('Enter');
+    await page.locator('#chat-input').fill('DASH_CHAT'); await page.locator('#btn-send').click();
+    await until(async () => await page.evaluate(() => window.__dashboardChatEvents.length > 0), 'plain chat finished');
     const chatEvents = await page.evaluate(() => window.__dashboardChatEvents);
-    assert.equal(chatEvents.find(item => item.value.streamId === 'owned_dashboard_chat').channel, 'done');
+    assert.equal(chatEvents.length, 1); assert.equal(chatEvents[0].channel, 'done');
+    assert.equal(typeof chatEvents[0].value.streamId, 'string'); assert(chatEvents[0].value.streamId);
+
     result = await snapshot({ botId: 'verify' }, 'after-plain-chat');
     assert.equal(result.view, 'bot'); assert.equal(result.summary.invocations, 1);
     assert.equal(result.coverage.callsStatus, 'recorded'); assert(result.coverage.callsSince > 0);
@@ -302,6 +305,8 @@ async function releaseDashboardResponse() {
     record('CEO leader and Bot scopes use actual roles, de-duplicate shared members, and never attribute global tasks to a space');
     record('repeated durable space request IDs do not start or count another invocation');
 
+    const primaryChat = page.locator('#bot-list .bot-item[data-id="brain"] .bot-select');
+    await primaryChat.focus(); await primaryChat.press('Enter');
     await dashboard(); await profile('HarvisBrain');
     assert.equal(await metric('invocations'), '6'); assert.equal(await metric('spaceCount'), '3');
     await capture('02-ceo-light');
@@ -419,7 +424,8 @@ async function releaseDashboardResponse() {
       try {
         assert(owned.startsWith(path.join(os.tmpdir(), 'openbot-dashboard-owned-')));
         assert(fs.lstatSync(owned).isDirectory() && !fs.lstatSync(owned).isSymbolicLink());
-        fs.rmSync(owned, { recursive: true, force: false }); ownedProfileRemoved = true;
+        for (const ended of teardown) { assert(Number.isInteger(ended.pid) && ended.pid > 0); let gone = false; try { process.kill(ended.pid, 0); } catch (error) { if (error.code === 'ESRCH') gone = true; else throw error; } assert(gone, 'owned App must exit before cleanup'); }
+        fs.rmSync(owned, { recursive: true, force: false, maxRetries: 5, retryDelay: 200 }); ownedProfileRemoved = true;
       } catch (error) { failure ||= error; }
     }
     write(path.join(output, 'verification.json'), { ok: !failure, sourceRoot: root, sourceSha256: sourceStart.sourceSha256,

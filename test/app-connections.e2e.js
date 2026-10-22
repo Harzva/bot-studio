@@ -17,6 +17,7 @@ const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-apps-profile-'));
 const primaryId = 'apps_primary', workerId = 'apps_worker';
 const primaryName = '主脑<b>& "plain"';
 const checks = [], errors = [], requests = [], screenshots = [], identities = [], sensitiveCalls = [];
+let emptyProfile;
 let app, page, failure, draftProfile;
 fs.mkdirSync(out, { recursive: true });
 
@@ -313,25 +314,30 @@ async function run() {
     /未绑定|未连接/.test(await page.locator('#apps-telegram-status').innerText()) &&
     identities.length === 2 && identities[0].build.sourceSha256 === identities[1].build.sourceSha256);
 
-  // Reach the no-primary state through the real, reversible deletion UI. These
-  // are owned disposable Bots, after their history-preservation checks above.
+  // Existing workspace identity is protected; empty-state coverage owns another profile.
   await page.locator('#set-close').click();
-  for (const id of [workerId, primaryId]) {
-    await selectBot(id);
-    await revealInspector(page, '#btn-del');
-    await page.locator('#btn-del').click();
-    await page.locator('#del-yes').click();
-    await until(() => !saved().bots.some(bot => bot.id === id), 'fixture Bot deleted: ' + id);
-  }
+  await selectBot(primaryId); await revealInspector(page, '#btn-del');
+  await page.locator('#btn-del').click(); await page.locator('#del-yes').click();
+  const protectedState = await page.evaluate(() => window.grokbot.loadState());
+  assert.equal(protectedState.primaryBotId, primaryId);
+  assert(protectedState.bots.some(bot => bot.id === primaryId));
+  check('Workspace-bound primary deletion is rejected and retains its identity', saved().primaryBotId === primaryId && saved().bots.some(bot => bot.id === primaryId));
+  await closeApp();
+  emptyProfile = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-apps-empty-profile-'));
+  assert.equal(new Store(emptyProfile).save({ bots: [], activeId: null, primaryBotId: null, orgMinimal: false, configOpen: false, view: 'chat', shared: { files: [], skills: [] } }).ok, true);
+  await launch(emptyProfile);
   await openApps();
-  const noPrimary = await apps().locator('.apps-empty').isVisible() && await telegram().isDisabled();
+  const seededState = JSON.parse(fs.readFileSync(path.join(emptyProfile, 'bots.json'), 'utf8'));
+  const seededBot = seededState.bots[0];
+  const validDefault = seededState.bots.length === 1 && seededBot.name === '我的 OpenBot' && seededBot.avatar === 'pal-peek' && seededBot.toolsEnabled === false && seededBot.messages.length === 0 && seededState.primaryBotId === seededBot.id;
+  const defaultConfigurable = await apps().locator('.apps-empty').isHidden() && !await telegram().isDisabled() && /未绑定|未连接/.test(await page.locator('#apps-telegram-status').innerText());
   const screens = await page.evaluate(() => window.grokbot.screenList());
   const tasks = await page.evaluate(() => window.grokbot.listTasks());
   const calls = [...sensitiveCalls, ...await app.evaluate(() => global.__appsAcceptanceCalls)];
-  check('With no primary Bot the page disables Telegram, while the entire flow starts no channel, model, task or screen',
-    noPrimary && saved().bots.length === 0 && screens.length === 0 && tasks.tasks.length === 0 &&
+  check('Empty owned startup creates the exact default primary, leaves Telegram configurable but offline, and starts no channel, model, task or screen',
+    validDefault && defaultConfigurable && screens.length === 0 && tasks.tasks.length === 0 &&
     calls.length === 0 && errors.length === 0 && requests.length === 0 && credentialsUnchanged());
-  await shot('apps-no-primary');
+  await shot('apps-default-primary');
 
   // A second isolated cold-start fixture exercises the legacy connected mirror
   // without any Telegram token. The real hub stays offline with an empty list.
@@ -378,13 +384,14 @@ async function run() {
     if (page) await shot('failure').catch(() => {});
   } finally {
     if (app) await closeApp().catch(error => { failure ||= error; app.process().kill('SIGKILL'); });
+    if (emptyProfile) fs.rmSync(emptyProfile, { recursive: true, force: true });
     fs.rmSync(profile, { recursive: true, force: true });
     if (draftProfile) fs.rmSync(draftProfile, { recursive: true, force: true });
     const receipt = { ok: !failure, at: new Date().toISOString(), sourceRoot: repo, selectedApp: appPath || null,
       environment: 'Real isolated Electron DOM/preload/main/disk; owned inert fixtures; no Telegram token or model API key',
-      identities, temporaryProfileRemoved: !fs.existsSync(profile) && (!draftProfile || !fs.existsSync(draftProfile)), passed: checks.length, failed: failure ? 1 : 0,
+      identities, temporaryProfileRemoved: (!emptyProfile || !fs.existsSync(emptyProfile)) && !fs.existsSync(profile) && (!draftProfile || !fs.existsSync(draftProfile)), passed: checks.length, failed: failure ? 1 : 0,
       checks, errors, requests, sensitiveCalls, screenshots,
-      limitation: 'No third-party OAuth, real channel connectivity, or packet-capture claim. Screenshot visual acceptance belongs to CX Luna.' };
+      limitation: 'No-Bot startup is unreachable under current ensureData/primary invariants; the package verifies protected primary plus default initialization. ' + 'No third-party OAuth, real channel connectivity, or packet-capture claim. Screenshot visual acceptance belongs to CX Luna.' };
     if (failure) receipt.failure = failure.message;
     fs.writeFileSync(path.join(out, 'app-connections-verification.json'), JSON.stringify(receipt, null, 2) + '\n');
     console.log(checks.length + (failure ? ' checks passed before failure' : '/' + checks.length + ' passed'));

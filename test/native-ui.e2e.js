@@ -4,6 +4,8 @@ const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),asse
 const {_electron}=require('playwright-core');
 const {validateConsolidatedCandidate}=require('./consolidation-candidate-helper');
 const {gracefulClose}=require('./org-chart-fixtures');
+const {revealInspector}=require('./ui-helpers');
+const {waitForProfileArchive}=require('../src/unified-workspace-profile');
 const {fingerprint}=require('../src/build-fingerprint');
 const repo=path.resolve(__dirname,'..'),appPath=process.argv[2]?path.resolve(process.argv[2]):'';
 const out=path.resolve(process.env.OPENBOT_NATIVE_EVIDENCE||fs.mkdtempSync(path.join(os.tmpdir(),'openbot-native-ui-evidence-')));
@@ -12,7 +14,7 @@ const finalApp=path.resolve(repo,'../research/consolidation-20261022/native-buil
 if(appPath){assert.equal(appPath,finalApp,'Only the exact final candidate may run');assert(process.env.OPENBOT_NATIVE_EVIDENCE,'Packaged run needs a fresh explicit evidence directory');}
 const sourceStart=fingerprint(repo),candidateIdentity=appPath?validateConsolidatedCandidate(appPath,out,repo):null;
 if(appPath)assert(candidateIdentity,'Final candidate must pass source/UI/ASAR/release verification');
-const owned=fs.mkdtempSync(path.join(os.tmpdir(),'openbot-native-ui-owned-'));
+const owned=fs.mkdtempSync('/private/tmp/ob-native-');
 const data=path.join(owned,'data'),userHome=path.join(owned,'home');
 const isolated={HOME:userHome,OPENBOT_USERDATA:data,CODEX_HOME:path.join(owned,'codex'),XDG_CONFIG_HOME:path.join(owned,'config'),XDG_DATA_HOME:path.join(owned,'share'),XDG_CACHE_HOME:path.join(owned,'cache'),XDG_STATE_HOME:path.join(owned,'state'),CLAUDE_CONFIG_DIR:path.join(owned,'claude'),KIMI_HOME:path.join(owned,'kimi'),TMPDIR:path.join(owned,'tmp')};
 for(const directory of Object.values(isolated))fs.mkdirSync(directory,{recursive:true,mode:0o700});
@@ -22,9 +24,10 @@ fs.writeFileSync(path.join(data,'bots.json'),JSON.stringify({version:6,bots,acti
 fs.writeFileSync(path.join(data,'config.json'),JSON.stringify({apiKey:'',baseUrl:'',model:'',profiles:[],activeProfileId:''}),{mode:0o600});
 // Allowlist rather than inheriting account credentials, proxies, agent homes or endpoints.
 const env={...isolated,PATH:'/usr/bin:/bin',LANG:'en_US.UTF-8',TZ:process.env.TZ||'UTC'};
-const errors=[],requests=[],checks=[],screenshots=[],identities=[],teardown=[];let app,page,failure;
+const mainStderr=[];
+const errors=[],requests=[],checks=[],screenshots=[],identities=[],teardown=[],profileArchives=[];let app,page,failure;
 const sourceSealed=()=>assert.deepEqual(fingerprint(repo),sourceStart,'Product source changed during acceptance; freeze and rerun');
-async function close(){if(!app)return;const closing=app;app=null;page=null;try{teardown.push(await gracefulClose(closing,out,{timeoutMs:60000}));}catch(error){if(error.quitProof)teardown.push(error.quitProof);throw error;}}
+async function close(){if(!app)return;const closing=app;app=null;page=null;try{teardown.push(await gracefulClose(closing,out,{timeoutMs:60000}));const startedAt=new Date().toISOString();try{const result=await waitForProfileArchive({home:data,archiveRoot:data+'.unified-recovery',timeoutMs:30000});profileArchives.push({ok:true,startedAt,finishedAt:new Date().toISOString(),result});}catch(error){profileArchives.push({ok:false,startedAt,finishedAt:new Date().toISOString(),code:error.code,message:error.message});throw error;}}catch(error){if(error.quitProof)teardown.push(error.quitProof);throw error;}}
 const check=(name,ok)=>{assert.ok(ok,name);checks.push(name);console.log('PASS '+name);};
 const saved=()=>JSON.parse(fs.readFileSync(path.join(data,'bots.json'),'utf8'));
 async function shot(name){await page.waitForTimeout(160);await page.screenshot({path:path.join(out,name+'.png')});screenshots.push({file:name+'.png',...await page.evaluate(()=>({viewport:{width:innerWidth,height:innerHeight,dpr:devicePixelRatio},language:document.documentElement.lang,theme:matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'}))});}
@@ -39,21 +42,30 @@ async function focusMore(selector){
   assert.fail('More keyboard path did not reach '+selector);
 }
 async function moreAction(selector){await focusMore(selector);await page.keyboard.press('Enter');}
+async function replaceComposer(text){const input=page.locator('#chat-input');await input.click();await input.press('Meta+A');await input.press('Backspace');if(text)await page.keyboard.insertText(text);assert.equal(await input.inputValue(),text,'owned keyboard replacement must set exact composer text');}
 async function launch(){
   sourceSealed();if(appPath)assert(validateConsolidatedCandidate(appPath,out,repo));
   app=await _electron.launch({executablePath:appPath?path.join(appPath,'Contents/MacOS/OpenBot'):require('electron'),args:appPath?[]:[repo],cwd:repo,env,timeout:45000});
-  // Refuse renderer HTTP(S) before interacting with any view; no external task is sent.
-  await app.evaluate(({session})=>session.defaultSession.webRequest.onBeforeRequest({urls:['http://*/*','https://*/*']},(_details,callback)=>callback({cancel:true})));
-  page=await app.firstWindow();page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>{if(/^https?:/.test(r.url()))requests.push(r.url());});
+  app.process().stderr?.on('data',chunk=>mainStderr.push(String(chunk)));
+  try { page=await app.firstWindow(); } catch(error) {
+    const diagnostic={pid:app.process().pid,stderr:mainStderr,windows:await Promise.race([app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().map(w=>({id:w.id,visible:w.isVisible(),destroyed:w.isDestroyed(),url:w.webContents.getURL()}))),new Promise(resolve=>setTimeout(()=>resolve({timeout:true}),3000))]).catch(e=>({error:e.message}))};
+    fs.writeFileSync(path.join(out,'launch-failure-diagnostic.json'),JSON.stringify(diagnostic,null,2)+'\n');throw error;
+  }
+  // Interception begins after firstWindow and before any UI action; no fixture starts network work.
+  await app.evaluate(({session})=>{ session.defaultSession.webRequest.onBeforeRequest({urls:['http://*/*','https://*/*']},(_details,callback)=>callback({cancel:true})); return true; });
+  page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>{if(/^https?:/.test(r.url()))requests.push(r.url());});
   await page.waitForSelector('#btn-more');await (await app.browserWindow(page)).evaluate(w=>w.setSize(1440,940));
   await page.emulateMedia({colorScheme:'light',reducedMotion:'reduce'});
-  const identity=await app.evaluate(({app})=>({version:app.getVersion(),packaged:app.isPackaged,appPath:app.getAppPath(),userData:app.getPath('userData'),home:app.getPath('home')}));
-  assert.equal(identity.userData,data);assert.equal(identity.home,userHome);assert.equal(identity.packaged,Boolean(appPath));assert.equal(identity.appPath,appPath?path.join(appPath,'Contents/Resources/app.asar'):repo);
+  const identity=await app.evaluate(({app})=>({version:app.getVersion(),packaged:app.isPackaged,appPath:app.getAppPath(),userData:app.getPath('userData'),observedSystemAppHome:app.getPath('home'),envHome:process.env.HOME,nodeHome:process.getBuiltinModule('node:os').homedir()}));
+  assert.equal(identity.userData,data);assert.equal(identity.envHome,userHome);assert.equal(identity.nodeHome,userHome);assert.equal(identity.packaged,Boolean(appPath));assert.equal(identity.appPath,appPath?path.join(appPath,'Contents/Resources/app.asar'):repo);
   if(candidateIdentity)assert.equal(identity.version,candidateIdentity.version);
   identities.push(identity);
 }
 (async()=>{
-  await launch();await page.mouse.click(240,90);await shot('harvis-chat');
+  await launch();
+  assert.equal(await page.locator('body').evaluate(e=>e.classList.contains('opc-native-engineering-open')),false,'launch must not open engineering collaboration');
+  await page.locator('#chat-input').waitFor({state:'visible'});
+  await page.locator('#btn-more').focus();await shot('harvis-chat');
   check('Jarvis mode removes the duplicate sidebar, gives its width to the conversation and clears native window buttons',await page.locator('#sidebar').isHidden()&&await page.locator('#btn-avatar').isVisible()&&await page.locator('#main').evaluate(element=>element.getBoundingClientRect().left<2&&element.getBoundingClientRect().width>=innerWidth-2)&&await page.locator('#bot-header .header-identity').evaluate(element=>element.getBoundingClientRect().left>=88));
   check('Existing primary identity displays the approved blue role without rewriting saved data',await page.locator('#btn-avatar [data-avatar="orbit"] svg[data-character="capsule"]').count()===1&&saved().bots[0].avatar==='orbit');
   await page.click('#btn-avatar');
@@ -64,21 +76,31 @@ async function launch(){
   check('The quiet worker entry opens the actual organization without covering native window buttons',await page.locator('#org-drawer').isVisible()&&await page.locator('#org-body .org-bot-row').count()===5&&await page.locator('#bot-header .header-identity').evaluate(element=>element.getBoundingClientRect().left>=88));
   await shot('harvis-workspace');
   await page.locator('#btn-more').press('ArrowDown');
-  const visibleMenuIds=await page.locator('#more-menu .more-item:visible').evaluateAll(items=>items.map(element=>element.id));
+  const visibleMenuIds=await page.locator('#more-menu .more-item:visible:not(:disabled)').evaluateAll(items=>items.map(element=>element.id));
   const visitedMenuIds=[];await page.keyboard.press('Home');
   for(let index=0;index<visibleMenuIds.length;index++){visitedMenuIds.push(await page.evaluate(()=>document.activeElement.id));await page.keyboard.press('ArrowDown');}
+  assert.deepEqual(visibleMenuIds,['btn-task','btn-jarvis-toggle','btn-space-mode','btn-ctx','btn-org-chart','btn-team-mode','btn-bot-dashboard','btn-meetings','btn-market','menu-cloud','menu-agents','menu-app-settings']);
+  assert.equal(await page.locator('#menu-hide-bot').isDisabled(),true);
+  assert(!visitedMenuIds.includes('menu-hide-bot'),'disabled primary hide action must not receive menu focus');
   check('Work-drawer keyboard navigation skips hidden Bot settings and reaches every visible global action',await page.locator('#toggle-config').isHidden()&&visibleMenuIds.includes('menu-app-settings')&&JSON.stringify(visitedMenuIds)===JSON.stringify(visibleMenuIds));
   await page.keyboard.press('Escape');await page.click('#org-close');
   await page.locator('#btn-more').press('ArrowDown');await shot('harvis-menu');
-  check('More menu labels and global actions stay visible at useful target widths',await page.locator('#more-menu .more-item').evaluateAll(items=>items.length===7&&items.every(e=>e.getBoundingClientRect().width>=180&&e.querySelector('.ob-action-label').getBoundingClientRect().height<28))&&await page.locator('#menu-cloud').isVisible()&&await page.locator('#menu-agents').isVisible()&&await page.locator('#menu-app-settings').isVisible());
+  check('More menu labels and global actions stay visible at useful target widths',await page.locator('#more-menu .more-item').evaluateAll(items=>items.length===14&&items.every(e=>{const range=document.createRange();range.selectNodeContents(e.querySelector('.ob-action-label')||e);const rect=e.getBoundingClientRect();return e.textContent.trim().length>0&&rect.width>=180&&rect.left>=0&&rect.right<=innerWidth&&rect.top>=0&&rect.bottom<=innerHeight&&range.getBoundingClientRect().height<28;}))&&await page.locator('#menu-cloud').isVisible()&&await page.locator('#menu-agents').isVisible()&&await page.locator('#menu-app-settings').isVisible());
   await focusMore('#toggle-config');check('Menu keyboard navigation reaches Bot settings',await page.locator('#toggle-config').evaluate(e=>document.activeElement===e));
   await moreAction('#btn-ctx');await page.waitForSelector('#ctx-mask:not(.hidden)');await page.keyboard.press('Escape');
   check('Closing context restores focus to the real More trigger',await page.locator('#btn-more').evaluate(e=>document.activeElement===e));
   await page.click('[data-view="space"]');await shot('harvis-space');
   check('Empty workspace starts with no exposed creation or memory form',await page.locator('#new-file').isHidden()&&await page.locator('#new-skill').isHidden()&&await page.locator('#new-journal').isHidden()&&await page.locator('#mem-profile').isHidden());
-  await page.locator('.space-help>summary').press('Enter');
-  check('Browser scope and screenshot folder remain discoverable',await page.locator('#scr-reveal').isVisible()&&(await page.locator('.space-help').innerText()).includes('暂不支持完整系统桌面'));
-  await page.locator('.space-help>summary').press('Enter');
+  await page.click('[data-view="chat"]');await moreAction('#toggle-config');
+  await revealInspector(page,'#computer-capabilities');
+  await page.locator('#computer-capabilities .space-help dl').waitFor({state:'attached'});
+  await page.locator('#computer-capabilities .space-help>summary').press('Enter');
+  await page.locator('#computer-capabilities .space-help[open] dl').waitFor({state:'visible'});
+  const capabilityTerms=await page.locator('#computer-capabilities .space-help dt').allTextContents();
+  const capabilityValues=await page.locator('#computer-capabilities .space-help dd').allTextContents();
+  check('Read-only computer capability details expose current execution scope and permission limits',JSON.stringify(capabilityTerms)===JSON.stringify(['执行位置','执行器','网页控件','截图与坐标','系统桌面','远程观看与接管'])&&capabilityValues.length===6&&capabilityValues[0]==='这台电脑'&&capabilityValues[2].startsWith('未启用')&&capabilityValues[3].startsWith('未启用')&&capabilityValues[4].startsWith('尚未支持')&&capabilityValues[5].startsWith('尚未支持')&&(await page.locator('#computer-capabilities .space-help').innerText()).includes('此信息不会更改权限'));
+  await page.locator('#computer-capabilities .space-help>summary').press('Enter');
+  await moreAction('#toggle-config');await page.click('[data-view="space"]');
   await page.locator('#profile-edit>summary').press('Enter');await page.fill('#mem-profile','回复简洁，重要事项分条说明。');await page.locator('#profile-edit>summary').click();
   check('A collapsed memory editor shows the newly saved preference',await page.locator('.profile-excerpt').innerText()==='回复简洁，重要事项分条说明。');
   await page.locator('#file-create>summary').press('Enter');await page.fill('#new-file','今日安排.md');await page.locator('#new-file').press('Enter');
@@ -89,14 +111,16 @@ async function launch(){
   await moreAction('#menu-cloud');await page.waitForSelector('#cloud-mask:not(.hidden)');await shot('cloud-choices');
   await page.click('#cloud-existing');check('0.9.2 cloud connection flow remains reachable',await page.locator('[data-cloud-step="existing"]').isVisible());await page.click('#cloud-close');
   check('Cloud dialog returns to the visible More trigger',await page.locator('#btn-more').evaluate(e=>document.activeElement===e));
-  await page.click('[data-view="chat"]');await page.fill('#chat-input','这是一条未发送的草稿。');await moreAction('#menu-app-settings');await shot('harvis-settings');
+  await page.click('[data-view="chat"]');
+  await page.locator('#chat-input').waitFor({state:'visible'});
+  await replaceComposer('这是一条未发送的草稿。');await moreAction('#menu-app-settings');await shot('harvis-settings');
   for(const tab of ['general','apps','data','model']){
     await page.click('#set-tab-'+tab);await page.locator('#set-panel-'+tab).waitFor({state:'visible'});
     check('Settings '+tab+' navigation selects the real tab panel',await page.locator('#set-tab-'+tab).getAttribute('aria-selected')==='true');
     await shot('settings-'+tab+'-light');
   }
   await page.click('#set-tab-model');await page.locator('#set-profile').selectOption('');await page.waitForFunction(()=>!document.querySelector('#set-profile').disabled);await page.click('#set-close');
-  check('Global settings keeps the draft and restores the visible More trigger after a header redraw',await page.locator('#chat-input').inputValue()==='这是一条未发送的草稿。'&&await page.locator('#btn-more').evaluate(e=>document.activeElement===e));await page.fill('#chat-input','');
+  check('Global settings keeps the draft and restores the visible More trigger after a header redraw',await page.locator('#chat-input').inputValue()==='这是一条未发送的草稿。'&&await page.locator('#btn-more').evaluate(e=>document.activeElement===e));await replaceComposer('');
   await page.click('[data-view="board"]');assert.ok(await page.locator('#btn-more').isVisible(),'Jarvis matrix must expose the global More entrance');
   await moreAction('#menu-app-settings');await page.locator('#set-close').click();
   check('Jarvis matrix keeps global settings reachable and returns focus to its visible More trigger',await page.locator('#sidebar').isHidden()&&await page.locator('#board-view').isVisible()&&await page.locator('#btn-more').isVisible()&&await page.locator('#btn-more').evaluate(element=>element===document.activeElement));
@@ -115,28 +139,30 @@ async function launch(){
     return (Math.max(a,b)+.05)/(Math.min(a,b)+.05)>=3;
   }));
   check('Reduced motion leaves the main character still and readable',await page.locator('#btn-avatar .ob-avatar').evaluate(e=>e.getAnimations({subtree:true}).every(a=>a.playState!=='running')));
+  const primaryDraft='主 BOT 的独立未发送草稿。';await replaceComposer(primaryDraft);
   await moreAction('#btn-jarvis-toggle');
   await page.locator('#sidebar').waitFor({state:'visible'});
   await page.locator('#btn-more').press('ArrowDown');
   const ordinaryMenuCount=await page.locator('#more-menu .more-item').count();
   await page.keyboard.press('Escape');
   await page.click('[data-view="board"]');
-  check('Leaving Jarvis mode restores the ordinary sidebar and four-action menu while its matrix stays quiet',await page.locator('#sidebar').isVisible()&&ordinaryMenuCount===4&&await page.locator('#btn-more').isHidden());
+  check('Leaving Jarvis mode restores the ordinary sidebar and current eleven-action menu while its matrix stays quiet',await page.locator('#sidebar').isVisible()&&ordinaryMenuCount===11&&await page.locator('#btn-more').isHidden());
   await page.click('[data-view="chat"]');
   const worker=page.locator('#bot-list .bot-item[data-id="native_1"] .bot-select');await worker.focus();await worker.press('Enter');
-  const modeDraft='模式切换期间保留这条未发送的草稿。';await page.fill('#chat-input',modeDraft);
+  const modeDraft='模式切换期间保留这条未发送的草稿。';await replaceComposer(modeDraft);
   await moreAction('#btn-jarvis-toggle');
-  check('Entering Jarvis mode focuses the primary Bot without losing the current unsent draft',await page.locator('#sidebar').isHidden()&&await page.locator('#bot-header .bot-name-text').innerText()==='HarvisBrain'&&await page.locator('#chat-input').inputValue()===modeDraft);
+  console.log('MODE_DRAFT_DIAGNOSTIC '+JSON.stringify({sidebarHidden:await page.locator('#sidebar').isHidden(),name:await page.locator('#bot-header .bot-name-text').innerText(),draft:await page.locator('#chat-input').inputValue()}));
+  check('Entering Jarvis mode restores the primary Bot own draft without showing the worker draft',await page.locator('#sidebar').isHidden()&&await page.locator('#bot-header .bot-name-text').innerText()==='HarvisBrain'&&await page.locator('#chat-input').inputValue()===primaryDraft);
   await moreAction('#btn-jarvis-toggle');
   check('Exiting Jarvis mode restores the previous Bot and keeps the current unsent draft',await page.locator('#sidebar').isVisible()&&await page.locator('#bot-header .bot-name-text').innerText()==='资料伙伴'&&await page.locator('#chat-input').inputValue()===modeDraft);
-  await shot('ordinary-navigation-restored');await moreAction('#btn-jarvis-toggle');await page.fill('#chat-input','');
+  await shot('ordinary-navigation-restored');await moreAction('#btn-jarvis-toggle');await replaceComposer('');
   await close();await launch();await page.click('[data-view="space"]');await page.locator('#profile-edit>summary').click();
   check('A cold restart keeps Jarvis mode hidden and preserves the primary and return Bot identities',await page.locator('#sidebar').isHidden()&&await page.locator('#bot-header .bot-name-text').innerText()==='HarvisBrain'&&saved().orgMinimal===true&&saved().primaryBotId==='native_0'&&saved().orgPreviousActiveId==='native_1');
   check('Memory and workspace content survive an actual app restart',await page.locator('#mem-profile').inputValue()==='回复简洁，重要事项分条说明。'&&await page.locator('.space-item').filter({hasText:'今日安排.md'}).count()===1&&await page.locator('.space-item').filter({hasText:'每周五复盘本周进度'}).count()===1);
   const identity=await app.evaluate(({app})=>({version:app.getVersion(),packaged:app.isPackaged,appPath:app.getAppPath(),userData:app.getPath('userData')}));
   check('Acceptance uses isolated data with no exceptions or external requests',identity.userData===data&&!errors.length&&!requests.length);
   sourceSealed();if(appPath)assert.deepEqual(validateConsolidatedCandidate(appPath,out,repo),candidateIdentity);
-})().catch(async e=>{failure={message:e.message,stack:e.stack};console.error(e);if(page)await page.screenshot({path:path.join(out,'failure.png')}).catch(()=>{});process.exitCode=1;}).finally(async()=>{
+})().catch(async e=>{failure={message:e.message,stack:e.stack};console.error(e);if(page){await page.screenshot({path:path.join(out,'failure.png')}).catch(()=>{});failure.ui=await page.evaluate(()=>({bodyClasses:document.body.className,bodyDataset:{...document.body.dataset},activeId:document.activeElement?.id,visibleBackButtons:Array.from(document.querySelectorAll('button')).filter(e=>e.checkVisibility?.()&&/返回|Back|关闭|Close/.test(e.textContent||e.getAttribute('aria-label')||'')).map(e=>({id:e.id,text:e.textContent})),chatView:document.querySelector('#chat-view')?.outerHTML.slice(0,200)})).catch(()=>null);}process.exitCode=1;}).finally(async()=>{
   try{await close();sourceSealed();if(appPath)assert.deepEqual(validateConsolidatedCandidate(appPath,out,repo),candidateIdentity);}catch(error){failure=failure||{message:error.message,stack:error.stack};process.exitCode=1;}
-  fs.writeFileSync(path.join(out,'native-ui-verification.json'),JSON.stringify({ok:!failure,checks,identities,candidateIdentity,sourceSha256:sourceStart.sourceSha256,screenshots,teardown,errors,requests,failure,fixture:'Five isolated sample bots and seeded layout-only conversation; owned HOME/CODEX/XDG and data; no real credentials, sent tasks, or user files',coverageLimit:'Broad navigation and listed assertions only; screenshots require visual review. No full P01-P30 or theme/size/language matrix claim.'},null,2)+'\n',{flag:'wx',mode:0o600});
+  fs.writeFileSync(path.join(out,'native-ui-verification.json'),JSON.stringify({ok:!failure,checks,identities,candidateIdentity,sourceSha256:sourceStart.sourceSha256,screenshots,teardown,profileArchives,errors,requests,failure,fixture:'Five isolated sample bots and seeded layout-only conversation; owned environment HOME/Node home/CODEX/XDG and userData; Electron OS-reported appHome observed separately, not an OS sandbox; no real credentials, sent tasks, or user files',coverageLimit:'Broad navigation and listed assertions only; screenshots require visual review. No full P01-P30 or theme/size/language matrix claim.'},null,2)+'\n',{flag:'wx',mode:0o600});
 });
