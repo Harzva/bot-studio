@@ -419,3 +419,8 @@ Full Apache-2.0 notice: renderer/assets/agent-logos/AIDER-LICENSE.txt
 
 OpenBot mark is the existing project asset. Brand marks identify executors and
 do not imply provider endorsement. Unknown custom executors use a neutral icon.
+
+DSH Magpie OpenBot host adapter 0.2.0 (MIT)
+https://github.com/Harzva/dsh-magpie-openbot
+Copyright (c) 2026 OpenBot contributors. Full MIT notice in vendor/dsh-magpie-openbot/LICENSE.
+Original @straydragon/dsh-x-magpie0.7.2 (MIT), Copyright2026 StrayDragon; original archive and full notice retained in vendor/dsh-magpie-openbot/vendor/. Source and pinned digest in OPENBOT-PIN.json.

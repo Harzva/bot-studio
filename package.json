@@ -1,7 +1,7 @@
 {
   "name": "openbot",
   "productName": "OpenBot",
-  "version": "0.12.5",
+  "version": "0.12.6",
   "description": "OpenBot - local AI bots, private workspaces and task execution",
   "main": "main.js",
   "license": "MIT",
@@ -123,7 +123,7 @@
     "test:team-mode-ui": "node test/team-mode.e2e.js",
     "test:feishu": "node --test test/feishu-manager.test.js test/main-feishu.test.js",
     "test:feishu-ui": "node test/feishu.e2e.js",
-    "test:dsh-apps": "node --test test/local-dsh-bundle.test.js test/magpie-manager.test.js",
+    "test:dsh-apps": "node --test test/local-dsh-bundle.test.js test/magpie-manager.test.js test/magpie-host-vendor.test.js",
     "test:dsh-apps-ui": "node test/magpie.e2e.js",
     "test:unified-workspace": "node --test test/unified-*.test.js test/codex-history*.test.js test/codex-app-server*.test.js",
     "verify:unified-delivery": "node scripts/verify-unified-workspace-delivery.js",
