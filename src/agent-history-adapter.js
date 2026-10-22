@@ -84,6 +84,10 @@ function createAgentHistoryAdapter({homes=[],snapshotRoot}={}) {
     const home=path.resolve(entry.path),id=entry.runtime+'-source-'+hash(home).slice(0,32);
     if(!sources.has(id)) sources.set(id,{...descriptor,...entry,reader:descriptor.reader,home,id,label:text(entry.label)||descriptor.label});
   }
+  // Distinct homes of the same agent must also be distinguishable in the UI.
+  const labelCounts=new Map(),labelPositions=new Map();
+  for(const s of sources.values())labelCounts.set(s.label,(labelCounts.get(s.label)||0)+1);
+  for(const s of sources.values())if(labelCounts.get(s.label)>1){const label=s.label,n=(labelPositions.get(label)||0)+1;labelPositions.set(label,n);s.label=label+' · '+path.basename(s.home)+' #'+n;}
   const sourceFor=id=>{const s=sources.get(id);if(!s)fail('AGENT_HISTORY_SOURCE_NOT_FOUND');return s;};
   const publicSource=(s,extra={})=>({id:s.id,label:s.label,sourceType:s.runtime,readOnly:true,adapterVersion:1,
     capabilities:{discover:true,browse:Boolean(s.reader),handoff:Boolean(s.reader),resume:false},...extra});

@@ -60,3 +60,7 @@ test('OpenCode synthetic prompt context is excluded from selected user-visible h
  const f=setup(t,'opencode'),db=new DatabaseSync(f.file);db.prepare('INSERT INTO part VALUES(?,?,?,?,?)').run('synthetic','u1','native-1',JSON.stringify({type:'text',text:'PRIVATE_AUTOMATIC_CONTEXT',synthetic:true}),1700000000001);db.close();
  assert(!JSON.stringify(f.adapter.readThread(f.source.id,f.thread.id)).includes('PRIVATE_AUTOMATIC_CONTEXT'));
 });
+test('multiple homes of one runtime have distinct human-readable source labels',t=>{
+ const dir=root(t),a=makeAgentFixture(path.join(dir,'one'),'workbuddy'),b=makeAgentFixture(path.join(dir,'two'),'workbuddy');
+ const sources=createAgentHistoryAdapter({homes:[a.source,b.source]}).discoverSources();assert.equal(sources.length,2);assert.notEqual(sources[0].label,sources[1].label);assert(sources[0].label.endsWith('#1'));assert(sources[1].label.endsWith('#2'));
+});
