@@ -11,7 +11,7 @@ const COMMIT = /^[a-f0-9]{40}$/;
 const LIMIT = 8 * 1024 * 1024;
 const APPROVED = Object.freeze({
   "id": "openbot-native-ui-20261022-project-navigation-threads",
-  "uiSourceCommit": "307bc19fc5d0fb1acf7e67e77816ef88cb364771",
+  "uiSourceCommit": "03d65e4604c7987fbd7bc6e64bf0539e4c2f9e2c",
   "kernelSourceCommit": "307bc19fc5d0fb1acf7e67e77816ef88cb364771",
   "installedSourceSha256": "cf13ae9dfed260451ef45a57ec8fd473865e906129e3283afc6278fea0f55333"
 });
