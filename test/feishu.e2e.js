@@ -8,6 +8,8 @@ const { Store } = require('../src/store');
 const { fingerprint } = require('../src/build-fingerprint');
 const { appAction } = require('./ui-helpers');
 const root = path.resolve(__dirname, '..');
+const { validateProjectCollaborationCandidate } = require('./project-collaboration-candidate-helper');
+const { preserveProfileArchive } = require('./unified-ui-archive-helper');
 const candidate = '/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-feishu-interconnect/candidate/OpenBot.app';
 const combinedRoot = path.resolve(root, '..', 'native-mainline-evidence', '20261021-supervisor-longtask', 'combined');
 const combinedCandidate = path.join(combinedRoot, 'candidate', 'OpenBot.app');
@@ -92,13 +94,13 @@ const owned = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'owned-feish
 const home = path.join(owned, 'data'), userHome = path.join(owned, 'user'), codexHome = path.join(userHome, '.codex');
 for (const directory of [home, userHome, codexHome]) fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
 const evidence = { ok: false, packaged: Boolean(appPath), candidateApp: appPath || null, sourceSha256,
-  checks: [], screenshots: [], identities: [], exits: [], errors: [], liveProvider: false, sdkBoundaryFake: true };
+  checks: [], screenshots: [], identities: [], exits: [], teardown: [], errors: [], liveProvider: false, sdkBoundaryFake: true };
 const secret = 'OWNED_FEISHU_FIXTURE_SECRET_NEVER_DISPLAY';
 const calls = [];
 const fullReply = '飞书测试回复：OWNED_FEISHU_HELLO\n' + '完整结果'.repeat(620);
 let app, page, failure;
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
-async function until(fn, label) { const end = Date.now() + 15000;
+async function until(fn, label, maximum = 15000) { const end = Date.now() + maximum;
   do { const result = await fn(); if (result) return result; await wait(60); } while (Date.now() < end);
   throw Error('Timeout: ' + label);
 }
@@ -184,7 +186,42 @@ async function shot(name, target = '#feishu-interconnect-section') {
   await page.locator(target).scrollIntoViewIfNeeded();
   await page.screenshot({ path: path.join(out, name + '.png') }); evidence.screenshots.push(name + '.png');
 }
-async function closeApp() { if (app) { const current = app; app = null; await current.close(); } }
+async function closeApp() {
+  if (!app) return;
+  const closing = app, child = closing.process(); app = null; page = null;
+  const file = path.join(out, 'quit-' + child.pid + '.jsonl');
+  const entry = { pid: child.pid, signalSent: false, graceful: false }; evidence.teardown.push(entry);
+  const exited = new Promise(resolve => child.exitCode !== null || child.signalCode !== null ? resolve({ code: child.exitCode, signal: child.signalCode }) : child.once('exit', (code, signal) => resolve({ code, signal })));
+  try {
+    const impl = closing._connection?.toImpl?.(closing);
+    const nodeSocket = impl?._nodeConnection?._transport?._ws, browserSocket = impl?._browserContext?._browser?._connection?._transport?._ws;
+    assert.equal(require('playwright-core/package.json').version, '1.62.1');
+    assert.equal(typeof nodeSocket?.terminate, 'function'); assert.equal(typeof browserSocket?.terminate, 'function');
+    // Match the reviewed Electron44/Playwright teardown in agent-workspace.e2e:
+    // normal App quit runs while attached, then the test debuggers detach.
+    await closing.evaluate(({ app }, filename) => {
+      const fs = process.getBuiltinModule('node:fs'), inspector = process.getBuiltinModule('node:inspector');
+      for (const event of ['before-quit', 'will-quit', 'quit']) app.on(event, (_event, code) => fs.appendFileSync(filename, JSON.stringify({ event, code }) + '\n'));
+      setTimeout(() => { inspector.close(); app.quit(); }, 500);
+      return { scheduled: true };
+    }, file);
+    nodeSocket.terminate();
+    await until(() => fs.existsSync(file) && fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map(JSON.parse).some(row => row.event === 'quit'), 'normal App quit', 45000);
+    browserSocket.terminate();
+    let timer;
+    const result = await Promise.race([exited, new Promise(resolve => { timer = setTimeout(() => resolve(null), 45000); })]).finally(() => clearTimeout(timer));
+    assert(result, 'Owned Electron must exit after normal quit'); assert.equal(result.code, 0); assert.equal(result.signal, null);
+    entry.lifecycle = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map(JSON.parse);
+    for (const event of ['before-quit', 'will-quit', 'quit']) assert(entry.lifecycle.some(row => row.event === event));
+    Object.assign(entry, { exitCode: result.code, signal: result.signal, graceful: true });
+    entry.profileArchive = await preserveProfileArchive({ home: home, output: out, pid: child.pid });
+    await closing.close();
+  } catch (error) {
+    entry.error = error.message;
+    if (child.exitCode === null && child.signalCode === null) { entry.signalSent = true; entry.forcedFailureCleanup = true; child.kill('SIGKILL'); await exited; }
+    throw error;
+  }
+}
 async function emit(event) { return app.evaluate(async (_electron, input) => {
   const socket = globalThis.__ownedFeishu.sockets.filter(s => !s.closed).at(-1);
   if (!socket) throw Error('No owned socket');

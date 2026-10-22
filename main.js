@@ -48,6 +48,9 @@ const { taskInstanceDirectory } = require('./src/task-instance');
 const llm = require('./src/llm');
 const { AgentRuntime } = require('./src/agent-runtime');
 const { UnifiedWorkspaceService } = require('./src/unified-workspace-service');
+const { TeamAsyncService } = require('./src/team-async-service');
+const { sharedBotRuntimeGate } = require('./src/bot-runtime-gate');
+const { createProjectCollaborationHost } = require('./src/project-collaboration-host');
 const { sha: unifiedDigest } = require('./src/unified-provenance');
 const { prepareUnifiedProfile, archiveUnifiedProfileOnClose } = require('./src/unified-workspace-profile');
 let unifiedProfileStartupFence = false;
@@ -144,6 +147,7 @@ let orgWorkspaceServicePromise = null;
 let orgWorkspaceService = null;
 let unifiedWorkspaceServicePromise = null;
 let teamModeServicePromise = null;
+let projectCollaborationHost = null, projectCollaborationTeamPromise = null;
 let agentSettings = null;
 let agentPluginManager = null;
 const ownerSettingHandlers = new Map();
@@ -365,6 +369,10 @@ function sendWorkbench(channel, payload) {
     if (controller && payload.type === 'call') controller.companionReceived = true;
   }
   notifyWorkbenchChange(channel, payload);
+  if (projectCollaborationHost) {
+    if (channel === 'unified-workspace:changed') projectCollaborationHost.invalidate('changed', payload);
+    else if (['org-workspaces:changed', 'team-mode:changed', 'state:changed', 'config:changed'].includes(channel)) projectCollaborationHost.invalidate('revoked', payload);
+  }
   if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
 }
 
@@ -543,6 +551,27 @@ function getTeamModeService() {
   return teamModeServicePromise;
 }
 
+function getProjectCollaborationHost() {
+  if (!projectCollaborationHost) projectCollaborationHost = createProjectCollaborationHost({
+    assertOpen: assertExecutionOpen, getWorkspace: getUnifiedWorkspaceService,
+    getTeamAsync: async (workspace, authorize) => {
+      if (!projectCollaborationTeamPromise) projectCollaborationTeamPromise = (async () => {
+        const team = await getTeamModeService(), org = await getOrgWorkspaceService();
+        const service = new TeamAsyncService({ workspace, team,
+          artifactRoot: path.join(app.getPath('userData'), 'project-collaboration-artifacts'),
+          getApi: ({ bot }) => botApiSettings(bot, config.effective(bot.providerId)),
+          authorizeProject: selection => authorize(selection), assertOpen: assertExecutionOpen,
+          onChanged: payload => projectCollaborationHost?.invalidate('changed', payload),
+          onError: error => console.warn('工程协作：' + (error.code || 'TA_FAILED')) });
+        service.restore(org.state().spaces.map(space => space.id));
+        return service;
+      })().catch(error => { projectCollaborationTeamPromise = null; throw error; });
+      return projectCollaborationTeamPromise;
+    }, onChanged: event => sendWorkbench('project-collaboration:changed', event)
+  });
+  return projectCollaborationHost;
+}
+
 async function getUnifiedWorkspaceService() {
   assertExecutionOpen();
   if (!unifiedWorkspaceServicePromise) unifiedWorkspaceServicePromise = (async () => {
@@ -569,7 +598,7 @@ async function getUnifiedWorkspaceService() {
     const apiExecutor = createOrgWorkspaceExecutor({ rootDir: path.join(dir, 'api-executors'), getBot: botById,
       getEffectiveConfig: providerId => config.effective(providerId), apiSettings: botApiSettings, assertOpen: assertExecutionOpen,
       getEffectiveBot: (spaceId, botId) => effectiveBot({ spaceId, botId }) });
-    return new UnifiedWorkspaceService({ dir, startupSpaceIds: ['personal', ...org.state().spaces.map(space => space.id)],
+    return new UnifiedWorkspaceService({ dir, runtimeGate: sharedBotRuntimeGate, startupSpaceIds: ['personal', ...org.state().spaces.map(space => space.id)],
       getSnapshot: spaceId => {
         const scoped = spaceId === 'personal' ? { spaces: [], instances: [] } : org.state();
         return { bots: currentState.bots, spaces: scoped.spaces, instances: scoped.instances, legacyTasks: [...readTasks(), ...(spaceId === 'personal' ? [] : team.sourceSnapshot(spaceId).tasks.map(task => ({ ...task, botId: task.assigneeBotId, sourceType: 'team-task', storeId: 'team-mode' })))] };
@@ -2460,6 +2489,19 @@ function registerIpc() {
     }
   };
   handle('unified-workspace:state', (_event, input) => unifiedReply(input, service => service.state(input)));
+  handle('project-collaboration:enable', async (_event, input) => {
+    try { return { ok: true, ...await getProjectCollaborationHost().enable(input?.enabled) }; }
+    catch (error) { return { ok: false, code: error.code || 'PC_FAILED', message: error.message }; }
+  });
+  handle('project-collaboration:call', async (_event, input) => {
+    try {
+      if (!input || typeof input.spaceId !== 'string' || !Number.isSafeInteger(input.scopeRevision) || input.scopeRevision < 0) throw Object.assign(new Error('工作空间范围无效'), { code: 'UW_INVALID_SCOPE' });
+      const selection = { spaceId: input.spaceId, ...(input.projectId ? { projectId: input.projectId } : {}), ...(input.botId ? { botId: input.botId } : {}) };
+      const value = await getProjectCollaborationHost().call(input.method, selection, input.input);
+      return { ok: true, spaceId: input.spaceId, scopeRevision: input.scopeRevision, value };
+    } catch (error) { return { ok: false, spaceId: input?.spaceId, scopeRevision: input?.scopeRevision,
+      code: error.code || 'PC_FAILED', message: error.code ? error.message : '工程协作操作失败，请刷新核对记录。' }; }
+  });
   handle('unified-workspace:codex-history', (_event, input) => unifiedReply(input, service => service.readCodexHistory(input)));
   handle('unified-workspace:stop', async (_event, input) => {
     if (!unifiedWorkspaceServicePromise) return { ok: true };
@@ -4420,6 +4462,7 @@ app.on('before-quit', (event) => {
         return;
       }
     }
+    if (projectCollaborationHost) await projectCollaborationHost.close();
     if (unifiedWorkspaceServicePromise) {
       try { await unifiedWorkspaceServicePromise.then(service => service.close(), () => undefined); }
       catch (error) {

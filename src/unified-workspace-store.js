@@ -151,6 +151,7 @@ function openUnifiedWorkspaceStore({ file, authorize, now = () => new Date().toI
     return ref;
   }
   function validate(spaceId, entity, previous) {
+    if (entity.accessSourceRef) { entity.accessSourceRef = normalizeSourceRef(entity.accessSourceRef); permit(spaceId, 'read', { sourceRef: entity.accessSourceRef }); }
     const required = (...keys) => keys.forEach(key => string(entity[key], key, 8192));
     const optionalRef = (key, type) => { if (entity[key] != null) entity[key] = reference(spaceId, entity[key], type); };
     if (['WorkTask', 'Thread'].includes(entity.type)) {
@@ -264,6 +265,7 @@ function openUnifiedWorkspaceStore({ file, authorize, now = () => new Date().toI
   function evidence(value) { object(value, 'evidence'); string(value.kind, 'evidence kind'); return clone(value); }
   function visible(spaceId, entity, visited = new Set()) {
     if (!entity || !allowed(spaceId, 'read', { ref: { type: entity.type, id: entity.id } })) return false;
+    if (entity.accessSourceRef && !allowed(spaceId, 'read', { sourceRef: entity.accessSourceRef })) return false;
     const key = entity.type + ':' + entity.id;
     if (visited.has(key)) return true;
     visited.add(key);
@@ -308,17 +310,68 @@ function openUnifiedWorkspaceStore({ file, authorize, now = () => new Date().toI
   function storeOperation(spaceId, operationId, kind, requestDigest, status, body) {
     db.prepare('INSERT INTO operations VALUES(?,?,?,?,?,?) ON CONFLICT(space_id,operation_id) DO UPDATE SET status=excluded.status,body=excluded.body').run(spaceId, operationId, kind, requestDigest, status, canonical(body));
   }
-  function apply({ spaceId, operationId, actorRef, commands } = {}) {
+  // These helpers only run inside the caller's existing transaction. They let
+  // a host commit entity CAS and external intent/receipt together; no callbacks
+  // or dispatch are accepted by this database API.
+  function prepareExternal(spaceId, input, rev, time) {
+    const { operationId, kind, intent, initialRun } = input;
+    string(operationId, 'operationId'); string(kind, 'operation kind'); object(intent, 'operation intent');
+    if (kind === 'mutation') fail('INVALID_ARGUMENT', 'Reserved operation kind.');
+    if (initialRun !== undefined && object(initialRun, 'initial Run').type !== 'Run') fail('INVALID_ARGUMENT', 'initialRun must be a Run entity.');
+    const requestDigest = digest({ kind, intent, ...(initialRun === undefined ? {} : { initialRun }) });
+    const response = result => {
+      result = presentOperation(spaceId, result);
+      if (!result.initialRunRef) return result;
+      const row = db.prepare('SELECT body FROM history WHERE space_id=? AND type=? AND id=? AND revision=?').get(spaceId, 'Run', result.initialRunRef.id, result.initialRunRevision);
+      if (!row) fail('NOT_FOUND', 'Prepared Run receipt is unavailable.');
+      return { ...result, initialRun: present(spaceId, JSON.parse(row.body)) };
+    };
+    const prior = operationRow(spaceId, operationId);
+    if (prior) {
+      if (prior.kind !== kind || prior.request_digest !== requestDigest) fail('OPERATION_CONFLICT', 'Operation id was used for different input.');
+      return response(JSON.parse(prior.body));
+    }
+    presentOperation(spaceId, intent);
+    const result = { operationId, kind, intent: clone(intent), status: 'prepared', steps: [], createdAt: time ?? timestamp(), revision: rev ?? bump(spaceId) };
+    if (initialRun !== undefined) {
+      const run = put(spaceId, { entity: initialRun, expectedRevision: 0 }, result.revision, result.createdAt).entity;
+      result.initialRunRef = { type: 'Run', id: run.id }; result.initialRunRevision = run.revision;
+    }
+    storeOperation(spaceId, operationId, kind, requestDigest, result.status, result);
+    return response(result);
+  }
+  function stepExternal(spaceId, input, rev, time) {
+    const { operationId, stepId, status, receipt = null } = input;
+    string(stepId, 'stepId');
+    if (!['dispatched', 'needs_review', 'confirmed', 'failed'].includes(status)) fail('INVALID_ARGUMENT', 'Invalid operation step status.');
+    const prior = operationRow(spaceId, operationId);
+    if (!prior || prior.kind === 'mutation') fail('NOT_FOUND', 'External operation intent is unavailable.');
+    const result = presentOperation(spaceId, JSON.parse(prior.body)), step = { stepId, status, receipt: clone(receipt) };
+    presentOperation(spaceId, receipt);
+    const old = result.steps.find(item => item.stepId === stepId);
+    if (old) {
+      if (digest({ stepId: old.stepId, status: old.status, receipt: old.receipt }) !== digest(step)) fail('OPERATION_CONFLICT', 'Step id was used for different input.');
+      return result;
+    }
+    if (['confirmed', 'failed'].includes(result.status)) fail('OPERATION_FINAL', 'Completed operations cannot dispatch again.');
+    if (status === 'dispatched' && result.status !== 'prepared') fail('OPERATION_UNCERTAIN', 'Query the original receipt before considering another dispatch.');
+    if (status === 'confirmed' && receipt === null) fail('INVALID_ARGUMENT', 'Confirmation needs a receipt.');
+    step.at = time ?? timestamp(); result.steps.push(step); result.status = status; result.revision = rev ?? bump(spaceId);
+    storeOperation(spaceId, operationId, prior.kind, prior.request_digest, status, result);
+    return result;
+  }
+  function apply({ spaceId, operationId, actorRef, commands, externalOperations = [] } = {}) {
     scope(spaceId, 'write'); string(operationId, 'operationId'); actorRef = actor(actorRef);
     if (!Array.isArray(commands) || !commands.length || commands.length > 1000) fail('INVALID_ARGUMENT', 'Expected 1–1000 commands.');
-    const requestDigest = digest({ actorRef, commands });
+    if (!Array.isArray(externalOperations) || externalOperations.length > 1000) fail('INVALID_ARGUMENT', 'Invalid external operation batch.');
+    const requestDigest = digest({ actorRef, commands, ...(externalOperations.length ? { externalOperations } : {}) });
     return transaction(() => {
       const prior = operationRow(spaceId, operationId);
       if (prior) {
         if (prior.kind !== 'mutation' || prior.request_digest !== requestDigest) fail('OPERATION_CONFLICT', 'Operation id was used for different input.');
         const saved = JSON.parse(prior.body);
         for (const result of saved.results) if (result.entity && !visible(spaceId, result.entity)) fail('SCOPE_DENIED', 'Operation result is no longer accessible.');
-        return { ...saved, results: saved.results.map(result => result.entity ? { ...result, entity: present(spaceId, result.entity) } : result), replayed: true };
+        return { ...presentOperation(spaceId, saved), results: saved.results.map(result => result.entity ? { ...result, entity: present(spaceId, result.entity) } : result), replayed: true };
       }
       const rev = bump(spaceId), time = timestamp();
       const results = commands.map(command => {
@@ -372,7 +425,14 @@ function openUnifiedWorkspaceStore({ file, authorize, now = () => new Date().toI
         }
         fail('INVALID_ARGUMENT', 'Unknown workspace command.');
       });
-      const result = { operationId, revision: rev, results, replayed: false };
+      const external = externalOperations.map(input => {
+        object(input, 'external operation');
+        if (input.operationId === operationId) fail('OPERATION_CONFLICT', 'Mutation and external intent identities must differ.');
+        if (input.action === 'prepare') return prepareExternal(spaceId, input, rev, time);
+        if (input.action === 'step') return stepExternal(spaceId, input, rev, time);
+        fail('INVALID_ARGUMENT', 'Unknown external operation command.');
+      });
+      const result = { operationId, revision: rev, results, replayed: false, ...(external.length ? { externalOperations: external } : {}) };
       storeOperation(spaceId, operationId, 'mutation', requestDigest, 'applied', result);
       return clone(result);
     });
@@ -405,7 +465,13 @@ function openUnifiedWorkspaceStore({ file, authorize, now = () => new Date().toI
     queryRelations({ spaceId, ref, predicate, includeEnded = false } = {}) {
       scope(spaceId); if (ref) existing(spaceId, ref);
       if (predicate && !RELATION_TYPES[predicate]) fail('INVALID_ARGUMENT', 'Unknown relationship predicate.');
-      return api.listEntities({ spaceId, type: 'Relation' }).filter(entity => (!predicate || entity.predicate === predicate) && (includeEnded || !entity.endedAt) && (!ref || [entity.subjectRef, entity.objectRef].some(end => end.type === ref.type && end.id === ref.id)));
+      // Select the requested edges before traversing endpoint authority. An
+      // unrelated async grant can itself query edges while being authorized;
+      // authorizing the entire graph first recursively expands unrelated grants.
+      return db.prepare('SELECT body FROM entities WHERE space_id=? AND type=? ORDER BY revision,id').all(spaceId, 'Relation')
+        .map(row => JSON.parse(row.body))
+        .filter(entity => !entity.archivedAt && !entity.deletedAt && (!predicate || entity.predicate === predicate) && (includeEnded || !entity.endedAt) && (!ref || [entity.subjectRef, entity.objectRef].some(end => end.type === ref.type && end.id === ref.id)))
+        .filter(entity => visible(spaceId, entity)).map(entity => present(spaceId, entity));
     },
     listActivities({ spaceId, ref } = {}) {
       scope(spaceId); if (ref) existing(spaceId, ref);
@@ -415,47 +481,15 @@ function openUnifiedWorkspaceStore({ file, authorize, now = () => new Date().toI
       scope(spaceId); api.getEntity({ spaceId, ref });
       return db.prepare('SELECT body FROM history WHERE space_id=? AND type=? AND id=? ORDER BY revision').all(spaceId, ref.type, ref.id).map(row => JSON.parse(row.body)).filter(entity => visible(spaceId, entity)).map(entity => present(spaceId, entity));
     },
-    prepareOperation({ spaceId, operationId, kind, intent, initialRun }) {
-      scope(spaceId, 'write'); string(operationId, 'operationId'); string(kind, 'operation kind'); object(intent, 'operation intent');
-      if (kind === 'mutation') fail('INVALID_ARGUMENT', 'Reserved operation kind.');
-      if (initialRun !== undefined && object(initialRun, 'initial Run').type !== 'Run') fail('INVALID_ARGUMENT', 'initialRun must be a Run entity.');
-      // Preserve old digests when the optional Run is absent. The outbox keeps
-      // only the committed Run reference/revision, never another body or prompt.
-      const requestDigest = digest({ kind, intent, ...(initialRun === undefined ? {} : { initialRun }) });
-      const response = result => {
-        result = presentOperation(spaceId, result);
-        if (!result.initialRunRef) return result;
-        const row = db.prepare('SELECT body FROM history WHERE space_id=? AND type=? AND id=? AND revision=?').get(spaceId, 'Run', result.initialRunRef.id, result.initialRunRevision);
-        if (!row) fail('NOT_FOUND', 'Prepared Run receipt is unavailable.');
-        return { ...result, initialRun: present(spaceId, JSON.parse(row.body)) };
-      };
-      return transaction(() => {
-        const prior = operationRow(spaceId, operationId);
-        if (prior) { if (prior.kind !== kind || prior.request_digest !== requestDigest) fail('OPERATION_CONFLICT', 'Operation id was used for different input.'); return response(JSON.parse(prior.body)); }
-        presentOperation(spaceId, intent);
-        const result = { operationId, kind, intent: clone(intent), status: 'prepared', steps: [], createdAt: timestamp(), revision: bump(spaceId) };
-        if (initialRun !== undefined) {
-          const run = put(spaceId, { entity: initialRun, expectedRevision: 0 }, result.revision, result.createdAt).entity;
-          result.initialRunRef = { type: 'Run', id: run.id }; result.initialRunRevision = run.revision;
-        }
-        storeOperation(spaceId, operationId, kind, requestDigest, result.status, result); return response(result);
-      });
+    // Versioned narrow capability: atomic entity CAS + existing outbox.
+    atomicOutboxVersion: 1,
+    prepareOperation(input) {
+      scope(input.spaceId, 'write');
+      return transaction(() => prepareExternal(input.spaceId, input));
     },
-    recordOperationStep({ spaceId, operationId, stepId, status, receipt = null }) {
-      scope(spaceId, 'write'); string(stepId, 'stepId');
-      if (!['dispatched', 'needs_review', 'confirmed', 'failed'].includes(status)) fail('INVALID_ARGUMENT', 'Invalid operation step status.');
-      return transaction(() => {
-        const prior = operationRow(spaceId, operationId); if (!prior || prior.kind === 'mutation') fail('NOT_FOUND', 'External operation intent is unavailable.');
-        const result = presentOperation(spaceId, JSON.parse(prior.body)), step = { stepId, status, receipt: clone(receipt) };
-        presentOperation(spaceId, receipt);
-        const old = result.steps.find(item => item.stepId === stepId);
-        if (old) { if (digest({ stepId: old.stepId, status: old.status, receipt: old.receipt }) !== digest(step)) fail('OPERATION_CONFLICT', 'Step id was used for different input.'); return result; }
-        if (['confirmed', 'failed'].includes(result.status)) fail('OPERATION_FINAL', 'Completed operations cannot dispatch again.');
-        if (status === 'dispatched' && result.status !== 'prepared') fail('OPERATION_UNCERTAIN', 'Query the original receipt before considering another dispatch.');
-        if (status === 'confirmed' && receipt === null) fail('INVALID_ARGUMENT', 'Confirmation needs a receipt.');
-        step.at = timestamp(); result.steps.push(step); result.status = status; result.revision = bump(spaceId);
-        storeOperation(spaceId, operationId, prior.kind, prior.request_digest, status, result); return result;
-      });
+    recordOperationStep(input) {
+      scope(input.spaceId, 'write');
+      return transaction(() => stepExternal(input.spaceId, input));
     },
     getOperation({ spaceId, operationId }) { scope(spaceId); const row = operationRow(spaceId, operationId); return row ? presentOperation(spaceId, JSON.parse(row.body)) : null; },
     listPendingOperations({ spaceId }) {

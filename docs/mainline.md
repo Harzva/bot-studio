@@ -1,5 +1,16 @@
 # 原生 UI 与内核统一主线
 
+## 飞书与双向互联正式交付（0.10.27，2026-10-21）
+
+从已安装6bdf4f26/0.10.26建立独立native-feishu-interconnect，产品52a5ece、UI冻结1ffb0e1，按文件新增飞书管理器及互联设置，不整树覆盖renderer。复用官方长连接SDK与既有收发器/隔离外部网关；多应用各绑定一个本机API BOT，名单、凭据测试、手动连接、最近请求与完整结果。对外API/MCP、外部模型/本机执行器入口及既有27应用目录保留；原124保护项/inline逐字保持，仅catalog飞书能力标签更新，增加四项成为UI129。
+
+源码完整npm核心986/986与附加组通过（browser既有1skip），原应用页22、创建/适配65、基线60、发布24分列通过；最终实际包飞书21、API17、团队16，独立静态与CXLuna源/包/正式页面复核通过。测试飞书网络使用SDK边界替身与自有回环模型，未冒称真实租户连接。
+
+最终source 98a3556e72284a63004aafda58c8e684c1a0d824d89107eea8631a76bbc476cd，UI 2c1c9fe14b7462fb249d7c87db1e28114000f1cc26e63ea3ef69d48bebde865b，ASAR b01cc43ff2729b44fca83147fa554349e3ddc5a6808973a933044ee105ba714c，DMG 2aef8650ea83fe31482fab7ff50766a96fcfd624d7e3085b28aef95c70de100a；317源码、690依赖/69175运行文件、签名与镜像校验通过。构建发现依赖yarn.lock默认排除导致清单不符，a140e1c对齐确切元数据规则，未放宽运行代码校验。第二次临时目录消失（原因未确认），已验App副本保留并逐项恢复到固定证据目录；旧失败包与日志保留，最终包独立复验。
+
+canonical原路径已更新并普通启动（PID96174/parent1、无测试参数），现显示设置→应用连接→飞书；两份完整home与旧App备份到 /Users/mac/Library/Application Support/OpenBot Backups/20261021152923364-feishu-cf39c18a，静态切换数据/权限全相同，正常启动后5原BOT/8消息、全部原字段/记忆、偏好与config字节保留，legacy全树保持，无真实模型任务。初期退出等待导致两次保护拒绝发生在任何修改前；最终正常退出并成功安装。验收候选零注册、正式入口唯一。本任务未改其他并行树/WIP、服务器或GitHub；后续以本已安装基线按文件合流。详见[机器回执](feishu-interconnect-verification.json)，E=/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-feishu-interconnect。
+
+
 ## BOT-SERVICE 与团队合流（0.10.26 源码候选，2026-10-21）
 
 独立树 `native-bot-service-install / codex/bot-service-install-native` 从 BOT-SERVICE/API 0.10.25 `2b04250`，完整合并团队 `c35c84d`（产品 `e506597`），保留双方祖先。main IPC 冲突按独立服务循环合并；保留共享资产与文件 revision 回执、适配器、执行器创建、聊天交接和 API 模块。只引入团队入口与原团队 JS/CSS，不整树替换 renderer；原123项保护摘要与内联样式保持，加入团队两项为125，版本0.10.26。此合流不包含其他树的并行 WIP。 最终源码 API 与团队真实隔离 Electron 分别17/16项通过、运行身份和冻结字节一致；完整 npm 核心986/986及附加组通过（browser保留1既有skip），专项82、适配与创建68、最终守卫56分别通过，各组不相加。精确摘要与边界见[合流验收回执](bot-service-team-integration-verification.json)。

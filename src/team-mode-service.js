@@ -261,6 +261,7 @@ async function openTeamModeService({ home, getOrgService, onChanged = () => {} }
 
   return {
     // Owner metadata projection; message bodies retain the organization writer.
+    executionPolicy(botId) { ready(); const item = document.employees.find(value => value.botId === botId); return { revision: document.revision, registered: Boolean(item), mode: item?.mode || 'human' }; },
     sourceSnapshot(spaceId) {
       ready();
       return { revision: document.revision, tasks: document.tasks.filter(task => task.spaceId === spaceId).map(task => {

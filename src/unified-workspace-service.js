@@ -35,10 +35,10 @@ function inspectWorktree(canonicalPath) {
 // public operation re-resolves the original space/BOT authority and only fixed
 // commands reach metadata. IPC cannot provide SQL, an executable, or a path.
 class UnifiedWorkspaceService {
-  constructor({ dir, getSnapshot, getBot, getLegacyMessages, describeExecution, execute, onChanged = () => {}, fileOptions = {}, startupSpaceIds = ['personal'], authorizeBotContextEntry = null, codexHistoryOptions = {} }) {
+  constructor({ dir, getSnapshot, getBot, getLegacyMessages, describeExecution, execute, runtimeGate = null, onChanged = () => {}, fileOptions = {}, startupSpaceIds = ['personal'], authorizeBotContextEntry = null, codexHistoryOptions = {} }) {
     if (!path.isAbsolute(dir || '') || [getSnapshot, getBot, getLegacyMessages, describeExecution, execute].some(fn => typeof fn !== 'function')) fail('UW_HOST_POLICY_REQUIRED', '统一工作空间需要宿主权威与执行接口');
     this.dir = dir; this.getSnapshot = getSnapshot; this.getBot = getBot; this.getLegacyMessages = getLegacyMessages;
-    this.describeExecution = describeExecution; this.execute = execute; this.onChanged = onChanged;
+    this.describeExecution = describeExecution; this.execute = execute; this.onChanged = onChanged; this.runtimeGate = runtimeGate;
     this.authorizeBotContextEntry = authorizeBotContextEntry;
     this.codexHistoryOptions = codexHistoryOptions; this.codexHistory = null;
     this.active = new Map(); this.threadRuns = new Map(); this.executionQueues = new Map(); this.fileProofs = new Map(); this.closed = false; this.closing = false;
@@ -177,6 +177,7 @@ class UnifiedWorkspaceService {
   authorize({ spaceId, ref, sourceRef }) {
     try {
       const selected = this.selection(spaceId);
+      if ((sourceRef?.sourceType === 'unified-thread' && sourceRef.storeId?.startsWith('team-async:')) || ['team-artifact-root', 'team-derived-task'].includes(sourceRef?.sourceType)) return this.authorizeTeamSource?.({ spaceId, sourceRef }) === true;
       if (ref?.type === 'BotInstanceRef' && !selected.bots.some(bot => this.botReference(spaceId, bot.id).id === ref.id)) return false;
       if (sourceRef?.sourceType === 'bot-messages') return selected.bots.some(bot => bot.id === sourceRef.nativeId);
       if (sourceRef?.sourceType === 'legacy-task-messages') return selected.snapshot.legacyTasks?.some(task => task.id === sourceRef.nativeId && selected.bots.some(bot => bot.id === task.botId)) === true;
@@ -554,6 +555,7 @@ class UnifiedWorkspaceService {
         this.read(spaceId, type, input.id);
         const previous = this.repository.getHistory({ spaceId, ref: { type, id: input.id } }).find(entity => entity.revision === input.expectedRevision);
         if (!previous) fail('REVISION_CONFLICT', '对象版本不可用，请重新读取');
+        if (previous.asyncTeam || previous.asyncParent) fail('UW_TEAM_COORDINATOR_REQUIRED', '团队任务仅由受限协作模块修改');
         const keys = type === 'Project' ? ['name', 'description', 'status'] : ['goal', 'acceptanceCriteria', 'status', 'primaryProjectId'];
         if (!input.patch || Object.keys(input.patch).some(key => !keys.includes(key))) fail('UW_INVALID_INPUT', '不支持的对象字段');
         const entity = { ...fields(previous), ...input.patch }, commands = [{ kind: 'put', entity, expectedRevision: input.expectedRevision }];
@@ -629,7 +631,9 @@ class UnifiedWorkspaceService {
       }
       case 'sendThread': case 'startTask': return this.start(input);
       case 'cancelRun': {
-        this.read(spaceId, 'Run', input.runId); this.active.get(input.runId)?.controller.abort();
+        const run = this.read(spaceId, 'Run', input.runId);
+        if (run.asyncAttempt) fail('UW_TEAM_COORDINATOR_REQUIRED', '团队执行仅由受限协作模块停止');
+        this.active.get(input.runId)?.controller.abort();
         return reply({ runId: input.runId });
       }
       case 'delegateTask': return this.delegate(input);
@@ -660,7 +664,9 @@ class UnifiedWorkspaceService {
   }
   delegate(input) {
     const { spaceId, operationId } = input;
-    const parent = this.read(spaceId, 'WorkTask', input.taskId); this.botId(spaceId, input.assigneeBotRef);
+    const parent = this.read(spaceId, 'WorkTask', input.taskId);
+    if (parent.asyncTeam || parent.asyncParent) fail('UW_TEAM_COORDINATOR_REQUIRED', '团队任务仅由受限协作模块委派');
+    this.botId(spaceId, input.assigneeBotRef);
     const requestDigest = sha([input.taskId, input.assigneeBotRef, input.goal, input.contextRefs || [], input.returnThreadId || null]);
     const prior = this.repository.getOperation({ spaceId, operationId });
     if (prior) {
@@ -901,6 +907,7 @@ class UnifiedWorkspaceService {
     const taskId = input.taskId || thread.primaryTaskId;
     const task = taskId ? this.read(spaceId, 'WorkTask', taskId) : null;
     if (task && !this.repository.queryRelations({ spaceId, ref: reference(task), predicate: 'task_uses_thread' }).some(relation => relation.objectRef.id === threadId)) fail('UW_TASK_THREAD_MISMATCH', '会话不属于此任务');
+    if (task?.asyncTeam || task?.asyncParent || thread.kind === 'team-attempt') fail('UW_TEAM_COORDINATOR_REQUIRED', '团队会话仅由受限协作模块执行');
     const userText = text(input.text || (input.action === 'startTask' ? task?.goal : ''), 32000);
     const effectiveContextRefs = [...new Map(this.contextRefs([...(task?.delegationContextRefs || []), ...(thread.handoffContextRefs || []), ...(input.contextRefs || [])]).map(source => [sha(source), source])).values()];
     const intent = { threadId, taskId: taskId || null, requestDigest: sha([userText, effectiveContextRefs, input.rootId || null]), runId: stableId('run', spaceId, operationId) };
@@ -955,7 +962,19 @@ class UnifiedWorkspaceService {
     // Threads queue with their own context/session identities. Nothing crosses.
     const queueKey = spaceId + ':' + thread.botRef.id;
     const previous = this.executionQueues.get(queueKey) || Promise.resolve();
-    const work = previous.catch(() => {}).then(() => this.run(runtime));
+    const work = previous.catch(() => {}).then(async () => {
+      if (!this.runtimeGate) return this.run(runtime);
+      let entered = false;
+      try {
+        return await this.runtimeGate.runForWorkspaceBot({ spaceId, botRef: thread.botRef }, () => {
+          entered = true; return this.run(runtime);
+        }, { signal: controller.signal, ownerId: runId });
+      } catch (error) {
+        if (entered) throw error;
+        runtime.admissionError = error;
+        return this.run(runtime);
+      }
+    });
     runtime.promise = work;
     const tail = work.catch(() => {}); this.executionQueues.set(queueKey, tail);
     tail.finally(() => {
@@ -1037,6 +1056,7 @@ class UnifiedWorkspaceService {
   async run(runtime) {
     const { spaceId, threadId, runId, operationId, bot, thread, descriptor, controller } = runtime;
     try {
+      if (runtime.admissionError) throw runtime.admissionError;
       this.guard(runtime);
       const contextItems = await this.selectedContext(runtime);
       const manifest = assembleManifest({ spaceId, thread, botRef: thread.botRef, bot, messages: this.messages(spaceId, thread), task: runtime.task, fileItems: contextItems });
