@@ -58,8 +58,8 @@ mkdir -p "$OUT"
 # 本机已有 electron 的 zip 缓存时直接用，避免 @electron/get 联网校验 checksum（内网/离线会超时）
 ELECTRON_VER=$(node -p "require('./node_modules/electron/package.json').version")
 ZIP=$(find "$HOME/Library/Caches/electron" -maxdepth 2 -name "electron-v${ELECTRON_VER}-darwin-arm64.zip" 2>/dev/null | head -1)
-ZIP_ARG=()
-[ -n "$ZIP" ] && ZIP_ARG=(--electron-zip-dir="$(dirname "$ZIP")")
+ZIP_DIR=""
+[ -n "$ZIP" ] && ZIP_DIR="$(dirname "$ZIP")"
 
 # Packager clears its entire temp base at startup. Give this invocation its own
 # base so a parallel native build cannot delete an in-progress dependency copy.
@@ -67,27 +67,8 @@ PACKAGER_TMP="$BUILD_ROOT/packager"
 mkdir -p "$PACKAGER_TMP"
 
 # 已由 npm ci --omit=dev 得到生产闭包；packager 的二次 prune 会查找快照中刻意未安装的开发依赖。
-TMPDIR="$PACKAGER_TMP" ./node_modules/.bin/electron-packager "$SNAP" "$APP_NAME" \
-  --platform=darwin \
-  --arch=arm64 \
-  --icon=build/icon.icns \
-  --out="$OUT" \
-  --app-bundle-id=app.openbot.desktop \
-  --app-version="$VERSION" \
-  --electron-version="$ELECTRON_VER" \
-  --extend-info="$BUILD_ROOT/recording-info.plist" \
-  --asar.unpackDir=node_modules \
-  --prune=false \
-  "${ZIP_ARG[@]}" \
-  --ignore="^/dist" \
-  --ignore="^/scripts" \
-  --ignore="^/build/" \
-  --ignore="^/test" \
-  --ignore="^/docs" \
-  --ignore="^/work" \
-  --ignore="^/outputs" \
-  --ignore="^/\\.git" \
-  --ignore="\.DS_Store"
+TMPDIR="$PACKAGER_TMP" node scripts/package-mac.mjs "$SNAP" "$APP_NAME" "$OUT" \
+  "$ELECTRON_VER" "$BUILD_ROOT/recording-info.plist" "$ZIP_DIR"
 
 APP_PATH="$OUT/$APP_NAME-darwin-arm64/$APP_NAME.app"
 

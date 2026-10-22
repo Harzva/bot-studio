@@ -45,6 +45,23 @@ async function run() {
     catch (e) { results.push('FAIL | ' + name + ' :: ' + e.message); }
   };
 
+  await check('打包：保留快照中的 TeamAI 锁文件，拒绝变更和已有目标', async () => temporary(async (dir) => {
+    const { preserveTeamLock } = await import('../scripts/package-mac.mjs');
+    const name = 'integrations/teamai/package-lock.json', bytes = '{"lockfileVersion":3}';
+    const snapshot = path.join(dir, 'snapshot'), packed = path.join(dir, 'packed');
+    for (const root of [snapshot, packed]) fs.mkdirSync(path.join(root, path.dirname(name)), { recursive: true });
+    fs.writeFileSync(path.join(snapshot, name), bytes);
+    fs.writeFileSync(path.join(snapshot, 'build-info.json'), JSON.stringify({ files: { [name]: hash(bytes) } }));
+    const hook = preserveTeamLock(snapshot);
+    await hook({ buildPath: packed });
+    assert.strictEqual(fs.readFileSync(path.join(packed, name), 'utf8'), bytes);
+    await assert.rejects(hook({ buildPath: packed }), /EEXIST/);
+    fs.unlinkSync(path.join(packed, name));
+    fs.writeFileSync(path.join(snapshot, name), 'modified');
+    await assert.rejects(hook({ buildPath: packed }), /Frozen TeamAI lock changed/);
+    assert.ok(!fs.existsSync(path.join(packed, name)));
+  }));
+
   await check('生产依赖：锁定完整闭包、忽略开发依赖并检测缺失、换版或字节修改', async () => temporary(async (dir) => {
     const packages = { '': {}, 'node_modules/runtime': { version: '1.0.0', integrity: 'sha512-runtime' },
       'node_modules/runtime/node_modules/nested': { version: '2.0.0', integrity: 'sha512-nested' },
