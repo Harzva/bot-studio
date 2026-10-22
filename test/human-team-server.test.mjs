@@ -86,9 +86,9 @@ test('target grant, host binding, successful AI and late answer blocked after ta
   const f=await fixture(t),{team,alice}=await f.setup();
   let active;
   const runner=async({run,context,signal})=>{active={run,context,signal,gate:deferred()};return active.gate.promise;};
-  const person=f.server.core.account(f.users.alice.principal);
-  f.server.bindExecutor(f.users.alice.principal,person.botId,runner);
-  assert.throws(()=>f.server.bindExecutor(f.users.bob.principal,person.botId,runner),/HT_EXECUTOR_INVALID/);
+  const person=f.server.core.teamAuthority(f.users.alice.principal,{teamId:team.teamId});
+  f.server.bindExecutor(f.users.alice.principal,{teamId:team.teamId,botId:person.botId},runner);
+  assert.throws(()=>f.server.bindExecutor(f.users.bob.principal,{teamId:team.teamId,botId:person.botId},runner),/HT_EXECUTOR_INVALID/);
   await f.call('alice','setTakeover',f.op({roomId:team.roomId,enabled:true}));
   async function trigger(text) {
     const human=await f.call('bob','sendMessage',f.op({roomId:team.roomId,text}));
@@ -99,7 +99,7 @@ test('target grant, host binding, successful AI and late answer blocked after ta
   }
   let first=await trigger('hello delegated Alice');
   assert.equal('sessionId' in first.result.run,false);assert.equal('audience' in first.result.run,false);
-  assert.equal(active.run.accountId,person.id);assert.ok(active.context.some(m=>m.content.includes('hello delegated Alice')));
+  assert.equal(active.run.accountId,person.accountId);assert.ok(active.context.some(m=>m.content.includes('hello delegated Alice')));
   const duplicate=await f.call('bob','requestAI',first.request);assert.equal(duplicate.duplicate,true);
   active.gate.resolve('Alice delegated answer');
   let result=await waitRun(f,team.roomId,first.result.run.id);
@@ -130,28 +130,49 @@ test('remote devices: own grant session, one claim, cross-account denial and sta
   await f.authRequest('/email-otp/send-verification-otp',{email:'alice@example.com',type:'sign-in'});
   const secondLogin=await f.authRequest('/sign-in/email-otp',{email:'alice@example.com',otp:f.codes.at(-1).otp});
   assert.equal(secondLogin.status,200);f.users.alice2={token:secondLogin.headers.get('set-auth-token')};
-  for(const [user,deviceId] of [['alice','device-alice1'],['alice','device-alice-alt'],['alice2','device-alice2'],['bob','device-bob']])await f.call(user,'registerDevice',{deviceId});
+  for(const [user,deviceId] of [['alice','device-alice1'],['alice','device-alice-alt'],['alice2','device-alice2'],['bob','device-bob']])await f.call(user,'registerDevice',{teamId:team.teamId,deviceId});
   await f.call('alice','setTakeover',f.op({roomId:team.roomId,enabled:true}));
   async function trigger(text){const m=await f.call('bob','sendMessage',f.op({roomId:team.roomId,text}));return f.call('bob','requestAI',{roomId:team.roomId,targetMemberId:alice.id,triggerMessageId:m.result.messageId,operationId:'remote_'+(++operation)});}
   await trigger('remote first');
-  assert.equal((await f.call('bob','claimAI',{deviceId:'device-bob'})).job,null);
-  assert.equal((await f.call('alice2','claimAI',{deviceId:'device-alice2'})).job,null);
-  const claims=await Promise.all(['device-alice1','device-alice-alt'].map(deviceId=>f.call('alice','claimAI',{deviceId}).then(result=>({deviceId,...result}))));
+  assert.equal((await f.call('bob','claimAI',{teamId:team.teamId,deviceId:'device-bob'})).job,null);
+  assert.equal((await f.call('alice2','claimAI',{teamId:team.teamId,deviceId:'device-alice2'})).job,null);
+  const claims=await Promise.all(['device-alice1','device-alice-alt'].map(deviceId=>f.call('alice','claimAI',{teamId:team.teamId,deviceId}).then(result=>({deviceId,...result}))));
   assert.equal(claims.filter(x=>x.job).length,1);
   const winner=claims.find(x=>x.job);assert.ok(winner.job.instanceId);assert.equal(JSON.stringify(winner).includes(f.users.alice.token),false);
-  assert.equal((await f.request('bob','completeAI',{deviceId:'device-bob',...winner.job,text:'forged'})).status,400, 'unsupported context fields rejected');
-  const payload={deviceId:winner.deviceId,runId:winner.job.runId,claimNonce:winner.job.claimNonce,text:'real remote answer'};
+  assert.equal((await f.request('bob','completeAI',{teamId:team.teamId,deviceId:'device-bob',...winner.job,text:'forged'})).status,400, 'unsupported context fields rejected');
+  const payload={teamId:team.teamId,deviceId:winner.deviceId,runId:winner.job.runId,claimNonce:winner.job.claimNonce,text:'real remote answer'};
   assert.equal((await f.request('bob','completeAI',{...payload,deviceId:'device-bob'})).status,403);
   assert.equal((await f.request('alice2','completeAI',{...payload,deviceId:'device-alice2'})).status,403);
   assert.equal((await f.call('alice','completeAI',payload)).ok,true);
   assert.equal((await f.request('alice','completeAI',payload)).status,403);
-  await trigger('remote late takeback');const late=(await f.call('alice','claimAI',{deviceId:'device-alice1'})).job;
+  await trigger('remote late takeback');const late=(await f.call('alice','claimAI',{teamId:team.teamId,deviceId:'device-alice1'})).job;
   await f.call('alice','sendMessage',f.op({roomId:team.roomId,text:'back now',takeBack:true}));
-  assert.equal((await f.request('alice','completeAI',{deviceId:'device-alice1',runId:late.runId,claimNonce:late.claimNonce,text:'late forbidden answer'})).status,403);
-  await f.call('alice','setTakeover',f.op({roomId:team.roomId,enabled:true}));await trigger('remote late logout');const revoked=(await f.call('alice','claimAI',{deviceId:'device-alice1'})).job;
+  assert.equal((await f.request('alice','completeAI',{teamId:team.teamId,deviceId:'device-alice1',runId:late.runId,claimNonce:late.claimNonce,text:'late forbidden answer'})).status,403);
+  await f.call('alice','setTakeover',f.op({roomId:team.roomId,enabled:true}));await trigger('remote late logout');const revoked=(await f.call('alice','claimAI',{teamId:team.teamId,deviceId:'device-alice1'})).job;
   await f.authRequest('/sign-out',{},f.users.alice.token);
-  assert.equal((await f.request('alice','completeAI',{deviceId:'device-alice1',runId:revoked.runId,claimNonce:revoked.claimNonce,text:'logged-out forbidden answer'})).status,401);
+  assert.equal((await f.request('alice','completeAI',{teamId:team.teamId,deviceId:'device-alice1',runId:revoked.runId,claimNonce:revoked.claimNonce,text:'logged-out forbidden answer'})).status,401);
   const messages=(await f.call('bob','messages',{roomId:team.roomId})).messages;
   assert.equal(messages.filter(m=>m.actorType==='ai_delegate').length,1);
   assert.equal(messages.some(m=>m.text.includes('forbidden answer')),false);
+});
+
+test('same human devices and executor binding require the selected team and membership Bot',async t=>{
+ const f=await fixture(t),one=(await f.call('alice','createTeam',f.op({name:'A'}))).result,two=(await f.call('alice','createTeam',f.op({name:'B'}))).result;
+ const a=f.server.core.teamAuthority(f.users.alice.principal,{teamId:one.teamId}),b=f.server.core.teamAuthority(f.users.alice.principal,{teamId:two.teamId});
+ assert.notEqual(a.botId,b.botId);
+ assert.throws(()=>f.server.bindExecutor(f.users.alice.principal,{teamId:two.teamId,botId:a.botId},async()=>''),{code:'HT_EXECUTOR_INVALID'});
+ assert.equal((await f.request('alice','registerDevice',{deviceId:'device-same'})).status,400);
+ assert.equal((await f.request('bob','registerDevice',{teamId:one.teamId,deviceId:'device-same'})).status,403);
+ await f.call('alice','registerDevice',{teamId:one.teamId,deviceId:'device-same'});
+ await f.call('alice','registerDevice',{teamId:two.teamId,deviceId:'device-same'});
+ await f.call('alice','setTakeover',f.op({roomId:one.roomId,enabled:true}));
+ const trigger=(await f.call('alice','sendMessage',f.op({roomId:one.roomId,text:'team A',takeBack:true}))).result;
+ await f.call('alice','setTakeover',f.op({roomId:one.roomId,enabled:true}));
+ await f.call('alice','requestAI',f.op({roomId:one.roomId,targetMemberId:a.memberId,triggerMessageId:trigger.messageId}));
+ assert.equal((await f.call('alice','claimAI',{teamId:two.teamId,deviceId:'device-same'})).job,null);
+ const job=(await f.call('alice','claimAI',{teamId:one.teamId,deviceId:'device-same'})).job;
+ assert.equal(job.botId,a.botId);assert.equal(job.teamId,one.teamId);
+ const completion={deviceId:'device-same',runId:job.runId,claimNonce:job.claimNonce,text:'answer'};
+ assert.equal((await f.request('alice','completeAI',{...completion,teamId:two.teamId})).status,403);
+ assert.equal((await f.call('alice','completeAI',{...completion,teamId:one.teamId})).ok,true);
 });

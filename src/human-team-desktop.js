@@ -5,6 +5,7 @@ const crypto=require('node:crypto');
 const {atomicWrite}=require('./unified-thread-store');
 const {HumanTeamClient}=require('./human-team-client');
 const {createHumanTeamServer}=require('./human-team-server');
+const {createTeamLocalBots}=require('./team-local-bots');
 const digest=value=>crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const failure=(code,message)=>Object.assign(new Error(message||code),{code});
 const PUBLIC_ACTIONS=new Set(['state','messages','createTeam','createDepartment','createInvite','previewInvite','acceptInvite','revokeInvite','removeMember','setDepartmentMembers','transferAdmin','acceptTransfer','cancelTransfer','sendMessage','setTakeover','requestAI']);
@@ -21,27 +22,43 @@ async function createHumanTeamDesktop({dir,encrypt,decrypt,persistSession=true,g
   fs.mkdirSync(dir,{recursive:true,mode:0o700});
   const st=fs.lstatSync(dir);if(!st.isDirectory()||st.isSymbolicLink()||st.mode&0o077||st.uid!==process.getuid())throw failure('HT_UNSAFE_STORE','团队目录必须为当前用户私有');
   const file=path.join(dir,'desktop.json');let settings=readPrivate(file)||{schema:1,localNode:null,bindings:{}};
-  if(settings.schema!==1||!settings.bindings||typeof settings.bindings!=='object')throw failure('HT_RECOVERY_REQUIRED','团队连接资料需要核查');
+  if(![1,2].includes(settings.schema)||!settings.bindings||typeof settings.bindings!=='object')throw failure('HT_RECOVERY_REQUIRED','团队连接资料需要核查');
+  if(settings.schema===1){settings={...settings,schema:2,legacyBindings:settings.bindings,bindings:{}};atomicWrite(file,settings);}
+  const bindingKey=(id,teamId)=>JSON.stringify([id,teamId]);
   const client=providedClient||new HumanTeamClient({dir:path.join(dir,'client'),encrypt,decrypt,persistSession});
+  const localBots=createTeamLocalBots({dir:path.join(dir,'private-team-bots'),getEpoch:()=>generation,request:(action,input)=>client.request(action,input),runText:async({teamId,memberId,botId,context,signal})=>{
+    const {binding}=await ownBinding(teamId);
+    if(!binding||binding.memberId!==memberId||!model.available(binding.botId))throw failure('HT_EXECUTOR_UNAVAILABLE','请先为本团队显式选择本机模型连接');
+    return model.run({botId:binding.botId,teamId,memberId,teamBotId:botId,context,signal,scopeKey:'local:'+teamId+':'+botId});
+  }});
   let server=null,opening=null,closed=false,generation=0,polling=false,timer=null;
   const active=new Map(),proposals=new Map();
   const save=next=>{atomicWrite(file,next);settings=next;};
-  const cancel=()=>{generation++;for(const controller of active.values())controller.abort();};
+  const cancel=()=>{generation++;localBots.cancel();for(const controller of active.values())controller.abort();};
   async function ensureServer(identityURL,port=0){
     const identity=origin(identityURL);
     if(server){if(settings.localNode.identityURL!==identity)throw failure('HT_NODE_IN_USE','请先重启应用再更换本机团队身份服务');return server;}
     if(opening)return opening;
     opening=(async()=>{
       const started=await createServer({dir:path.join(dir,'nodes',digest(identity).slice(0,24)),identityURL:identity,port,
-        executorAvailable:(id)=>Boolean(settings.bindings[id]&&model.available(settings.bindings[id].botId)),
-        executeAI:({run,context,signal})=>{const binding=settings.bindings[run.accountId];if(!binding)throw failure('HT_EXECUTOR_UNAVAILABLE','请先绑定自己的本机BOT');return model.run({botId:binding.botId,context,signal,scopeKey:run.instanceId});}});
+        executorAvailable:(id,botId,teamId)=>{const b=settings.bindings[bindingKey(id,teamId)];return Boolean(b&&b.teamBotId===botId&&model.available(b.botId));},
+        executeAI:({run,context,signal})=>{const binding=settings.bindings[bindingKey(run.accountId,run.teamId)];if(!binding||binding.teamBotId!==run.botId||binding.memberId!==run.memberId)throw failure('HT_EXECUTOR_UNAVAILABLE','请先绑定自己的本机BOT');return model.run({botId:binding.botId,teamId:run.teamId,memberId:run.memberId,teamBotId:run.botId,context,signal,scopeKey:run.instanceId});}});
       if(closed){await started.close();throw failure('HT_CLOSED');}
       try{save({...settings,localNode:{identityURL:identity,port:started.address.port}});}catch(error){await started.close();throw error;}
       server=started;return server;
     })().finally(()=>{opening=null;});return opening;
   }
   async function restore(){if(settings.localNode&&!server)await ensureServer(settings.localNode.identityURL,settings.localNode.port);}
-  async function ownBinding(){const principal=await client.principal();return {principal,id:accountId(principal),binding:settings.bindings[accountId(principal)]};}
+  async function ownBinding(teamId){
+    const principal=await client.principal(),id=accountId(principal);
+    if(teamId===undefined)return {principal,id};
+    if(typeof teamId!=='string'||!teamId)throw failure('HT_INVALID_INPUT','请选择团队');
+    const state=await client.request('state',{}),membership=state.members.find(m=>m.teamId===teamId&&m.accountId===id);
+    if(state.account.id!==id||!state.teams.some(t=>t.id===teamId)||!membership)throw failure('HT_FORBIDDEN','你不是该团队的有效成员');
+    const configured=settings.bindings[bindingKey(id,teamId)];
+    const binding=configured&&configured.memberId===membership.id&&configured.teamBotId===membership.botId?configured:null;
+    return {principal,id,binding,membership};
+  }
   async function business(action,value){
     if(!value.operationId)return client.request(action,value);
     const captured=generation,{id}=await ownBinding();
@@ -60,19 +77,28 @@ async function createHumanTeamDesktop({dir,encrypt,decrypt,persistSession=true,g
   async function poll(){
     if(closed||polling)return;polling=true;const captured=generation;
     try{
-      const {principal,id,binding}=await ownBinding();if(!binding||!model.available(binding.botId)||captured!==generation)return;
-      await client.request('registerDevice',{deviceId:binding.deviceId});
-      const response=await client.request('claimAI',{deviceId:binding.deviceId}),job=response.job;
-      if(!job?.runId||captured!==generation)return;
-      const controller=new AbortController();active.set(job.runId,controller);
-      const heartbeat=setInterval(()=>{if(captured===generation&&!closed)void client.request('registerDevice',{deviceId:binding.deviceId}).catch(()=>controller.abort());},10000);
-      try{
-        const text=await model.run({botId:binding.botId,context:job.context,signal:controller.signal,scopeKey:job.instanceId||job.runId});
-        const current=await client.principal();
-        if(captured!==generation||accountId(current)!==id||current.sessionId!==principal.sessionId||controller.signal.aborted)return;
-        await client.request('completeAI',{deviceId:binding.deviceId,runId:job.runId,claimNonce:job.claimNonce,text});
-      }catch(error){if(captured===generation&&!closed)await client.request('completeAI',{deviceId:binding.deviceId,runId:job.runId,claimNonce:job.claimNonce,error:true}).catch(()=>{});}
-      finally{clearInterval(heartbeat);active.delete(job.runId);}
+      const {id:owner}=await ownBinding();
+      await localBots.serveReads();
+      if(captured!==generation||closed)return;
+      for(const configured of Object.values(settings.bindings).filter(b=>b.accountId===owner)){
+        const owned=await ownBinding(configured.teamId).catch(error=>{if(error.code==='HT_FORBIDDEN')return null;throw error;});
+        if(!owned)continue;
+        const {principal,id,binding}=owned;if(!binding||!model.available(binding.botId)||captured!==generation)continue;
+        const teamId=binding.teamId;
+        await client.request('registerDevice',{teamId,deviceId:binding.deviceId});
+        const response=await client.request('claimAI',{teamId,deviceId:binding.deviceId}),job=response.job;
+        if(!job?.runId||captured!==generation)continue;
+        if(job.teamId!==teamId||job.memberId!==binding.memberId||job.botId!==binding.teamBotId)throw failure('HT_AI_CLAIM_INVALID');
+        const controller=new AbortController();active.set(job.runId,controller);
+        const heartbeat=setInterval(()=>{if(captured===generation&&!closed)void client.request('registerDevice',{teamId,deviceId:binding.deviceId}).catch(()=>controller.abort());},10000);
+        try{
+          const text=await model.run({botId:binding.botId,teamId,memberId:binding.memberId,teamBotId:binding.teamBotId,context:job.context,signal:controller.signal,scopeKey:job.instanceId||job.runId});
+          const current=await client.principal();
+          if(captured!==generation||accountId(current)!==id||current.sessionId!==principal.sessionId||controller.signal.aborted)return;
+          await client.request('completeAI',{teamId,deviceId:binding.deviceId,runId:job.runId,claimNonce:job.claimNonce,text});
+        }catch(error){if(captured===generation&&!closed)await client.request('completeAI',{teamId,deviceId:binding.deviceId,runId:job.runId,claimNonce:job.claimNonce,error:true}).catch(()=>{});}
+        finally{clearInterval(heartbeat);active.delete(job.runId);}
+      }
     }catch(_){/* Disconnected peers stay unavailable; polling never signs in or enables AI. */}
     finally{polling=false;}
   }
@@ -84,9 +110,11 @@ async function createHumanTeamDesktop({dir,encrypt,decrypt,persistSession=true,g
     const state=await client.request('state',{}),team=state.teams.find(t=>t.id===value.teamId);
     current();
     if(!team||team.adminId!==state.account.id)throw failure('HT_FORBIDDEN','由团队管理员创建部门建议');
-    const bots=getBots().map(b=>({id:b.id,name:b.name})),projects=(await getProjects()).map(p=>({id:p.id,name:p.name}));
+    const catalog=await client.request('teamResources',{teamId:value.teamId,action:'catalog'});
+    const bots=catalog.templates.map(t=>({id:t.id,name:t.versions.at(-1).name})),projects=[];
     current();
-    const botId=getPrimaryBotId();if(!(model.availableForSuggestion?model.availableForSuggestion(botId):model.available(botId)))throw failure('HT_EXECUTOR_UNAVAILABLE','请先为主脑配置可用的模型或 Codex');
+    const {binding}=await ownBinding(value.teamId);current();
+    const botId=binding?.botId;if(!botId||!model.available(botId))throw failure('HT_EXECUTOR_UNAVAILABLE','请先为本团队显式选择本机模型连接');
     const controller=new AbortController(),requestId=crypto.randomUUID();active.set(requestId,controller);
     try{
       const output=await model.run({botId,privateSuggestion:true,scopeKey:'proposal:'+requestId,signal:controller.signal,context:[{role:'system',content:'你是工作空间规划助手。根据用户已经导入的BOT目录和工程名称，建议1至4个部门式工作空间。只返回JSON对象 {"proposals":[{"name":"部门名称","projectRefs":[{"id":"已有工程ID","name":"已有名称"}],"botRefs":[{"id":"已有BOTID","name":"已有名称"}],"reason":"建议理由"}]}。只能引用给定ID，不创建或读取文件、不执行任务。没有匹配工程可以留空。建议需要用户确认后才创建。'}, {role:'user',content:JSON.stringify({goal:value.goal,teamName:team.name,bots,projects})}]});
@@ -115,19 +143,28 @@ async function createHumanTeamDesktop({dir,encrypt,decrypt,persistSession=true,g
     if(action==='sendCode')return client.sendCode(value);
     if(action==='signIn'){const result=await client.signIn(value);cancel();schedule();void poll();return result;}
     if(action==='signOut'){cancel();proposals.clear();return client.signOut();}
+    if(action==='teamLocalBot')return localBots.handle(value);
+    if(action==='teamResources')return client.request(action,value);
     if(action==='localBots'){
-      const {binding}=await ownBinding();return {ok:true,bots:getBots().filter(b=>model.available(b.id)).map(b=>({id:b.id,name:b.name})),boundBotId:binding?.botId||null};
+      if(!value.teamId)throw failure('HT_INVALID_INPUT','请选择团队');
+      const {binding}=await ownBinding(value.teamId);return {ok:true,bots:getBots().filter(b=>model.available(b.id)).map(b=>({id:b.id,name:b.name})),boundBotId:binding?.botId||null};
     }
     if(action==='catalog'){
-      const captured=generation;await ownBinding();
-      const projects=(await getProjects()).map(p=>({id:p.id,name:p.name}));
+      const captured=generation;await ownBinding(value.teamId);
+      const catalog=await client.request('teamResources',{teamId:value.teamId,action:'catalog'});
       if(captured!==generation||closed)throw failure('HT_CANCELLED','登录状态已改变，请重新读取');
-      return {ok:true,projects,bots:getBots().map(b=>({id:b.id,name:b.name}))};
+      return {ok:true,projects:[],bots:catalog.templates.map(t=>({id:t.id,name:t.versions.at(-1).name}))};
     }
     if(action==='bindLocalBot'){
       const captured=generation;
+      if(!value.teamId)throw failure('HT_INVALID_INPUT','请选择团队');
+      const {id,membership}=await ownBinding(value.teamId);
       if(!getBots().some(b=>b.id===value.botId)||!model.available(value.botId))throw failure('HT_EXECUTOR_UNAVAILABLE','这个BOT尚未配置可用的本机执行器');
-      const {id}=await ownBinding();if(captured!==generation)throw failure('HT_CANCELLED','登录状态已改变，请重新绑定');cancel();save({...settings,bindings:{...settings.bindings,[id]:{botId:value.botId,deviceId:'device_'+crypto.randomBytes(16).toString('hex')}}});schedule();void poll();return {ok:true,result:{botId:value.botId}};
+      if(captured!==generation)throw failure('HT_CANCELLED','登录状态已改变，请重新绑定');
+      cancel();
+      const binding={accountId:id,teamId:value.teamId,memberId:membership.id,teamBotId:membership.botId,botId:value.botId,deviceId:'device_'+crypto.randomBytes(16).toString('hex')};
+      save({...settings,bindings:{...settings.bindings,[bindingKey(id,value.teamId)]:binding}});
+      schedule();void poll();return {ok:true,result:{botId:value.botId}};
     }
     if(action==='recommend')return recommend(value);
     if(action==='applyProposal'){
@@ -139,6 +176,6 @@ async function createHumanTeamDesktop({dir,encrypt,decrypt,persistSession=true,g
     if(!PUBLIC_ACTIONS.has(action))throw failure('HT_INVALID_ACTION','不支持的团队操作');
     const result=await business(action,value);if(action==='setTakeover'){schedule();void poll();}return result;
   }
-  return {handle,client,async close(){if(closed)return;closed=true;cancel();clearInterval(timer);client.close();if(opening)await opening.catch(()=>{});if(server)await server.close();await model.close?.();}};
+  return {handle,client,async close(){if(closed)return;closed=true;cancel();clearInterval(timer);client.close();await localBots.close();if(opening)await opening.catch(()=>{});if(server)await server.close();await model.close?.();}};
 }
 module.exports={createHumanTeamDesktop};

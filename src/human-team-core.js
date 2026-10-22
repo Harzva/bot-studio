@@ -41,8 +41,9 @@ async function openHumanTeamCore({ dir, clock = Date.now, executorAvailable = ()
   let data;
   try {
     data=JSON.parse(privateRead(file,16*1024*1024).toString('utf8'));
-  } catch(error) { if(error.code!=='ENOENT'){await lock.release();throw error;}data={schema:'openbot.human-team/1',revision:0,sequence:0,accounts:[],teams:[],departments:[],members:[],spaceMembers:[],rooms:[],invites:[],transfers:[],modes:[],runs:[],operations:{},outbox:[]}; }
+  } catch(error) { if(error.code!=='ENOENT'){await lock.release();throw error;}data={schema:'openbot.human-team/1',botIdentityVersion:2,revision:0,sequence:0,accounts:[],teams:[],departments:[],members:[],spaceMembers:[],rooms:[],invites:[],transfers:[],modes:[],runs:[],operations:{},outbox:[]}; }
   if(data.schema!=='openbot.human-team/1'||!Number.isSafeInteger(data.revision)||!['accounts','teams','departments','members','spaceMembers','rooms','invites','transfers','modes','runs','outbox'].every(k=>Array.isArray(data[k]))||!data.operations){await lock.release();fail('HT_RECOVERY_REQUIRED','团队资料结构无效，请保留原件核查');}
+  if(data.botIdentityVersion!==undefined&&data.botIdentityVersion!==2)fail('HT_RECOVERY_REQUIRED','团队BOT身份版本不受支持');
   let sealed=false, closed=false;
   const presence=new Map();
   let authorityEvents=[];
@@ -58,9 +59,9 @@ async function openHumanTeamCore({ dir, clock = Date.now, executorAvailable = ()
   }
   function account(principal) {
     if(closed||sealed)fail('HT_RECOVERY_REQUIRED','团队服务不可用');
-    if(!principal||principal.emailVerified!==true||!principal.issuer||!principal.id||!principal.sessionId)fail('HT_AUTH_REQUIRED','请先验证邮箱并登录');
+    if(!principal||principal.emailVerified!==true||!['issuer','id','sessionId','email'].every(k=>typeof principal[k]==='string'&&principal[k].length>0))fail('HT_AUTH_REQUIRED','请先验证邮箱并登录');
     const id='account_'+hash([principal.issuer,principal.id]).slice(0,32);
-    const record={id,issuer:String(principal.issuer),subject:String(principal.id),email:text(principal.email,254),name:text(principal.name||principal.email,120),botId:'personbot_'+hash(id).slice(0,24)};
+    const record={id,issuer:String(principal.issuer),subject:String(principal.id),email:text(principal.email,254),name:text(principal.name||principal.email,120)};
     const old=data.accounts.find(row=>row.id===id);
     if(!old||old.name!==record.name||old.email!==record.email){const next=clone(data);if(old)Object.assign(next.accounts.find(row=>row.id===id),record);else next.accounts.push(record);save(next);}
     presence.set(id,{at:clock(),sessionId:principal.sessionId});return record;
@@ -107,7 +108,7 @@ async function openHumanTeamCore({ dir, clock = Date.now, executorAvailable = ()
   function disable(next,roomId,accountId){let mode=next.modes.find(m=>m.roomId===roomId&&m.accountId===accountId);if(!mode){mode={roomId,accountId,enabled:false,epoch:0};next.modes.push(mode);}mode.enabled=false;mode.sessionId=null;mode.epoch++;for(const run of next.runs.filter(r=>r.roomId===roomId&&r.accountId===accountId&&r.status==='running'))run.status='cancelled';authorityEvents.push({roomId,accountId});return mode;}
   function addMember(next,teamId,who,departmentIds=[]){
     let m=next.members.find(m=>m.teamId===teamId&&m.accountId===who.id&&m.active);
-    if(!m){m={id:uid('member_'),teamId,accountId:who.id,joinedSeq:++next.sequence,active:true,botId:who.botId};next.members.push(m);}
+    if(!m){m={id:uid('member_'),teamId,accountId:who.id,joinedSeq:++next.sequence,active:true,botId:uid('teambot_')};next.members.push(m);}
     for(const departmentId of departmentIds){const d=next.departments.find(d=>d.id===departmentId&&d.teamId===teamId);if(!d)fail('HT_FORBIDDEN','部门不属于该团队');if(!next.spaceMembers.some(sm=>sm.departmentId===d.id&&sm.memberId===m.id&&sm.active))next.spaceMembers.push({id:uid('participant_'),departmentId:d.id,memberId:m.id,joinedSeq:++next.sequence,active:true});}
     return m;
   }
@@ -129,16 +130,24 @@ async function openHumanTeamCore({ dir, clock = Date.now, executorAvailable = ()
     if(found.departmentIds.some(id=>!data.departments.some(d=>d.id===id&&d.teamId===team.id)))fail('HT_INVITE_INVALID','邀请中的部门已不可用');
     return {found,team,result:{teamName:team.name,inviterName:data.accounts.find(a=>a.id===found.createdBy)?.name||'团队管理员',departments:data.departments.filter(d=>found.departmentIds.includes(d.id)).map(d=>({id:d.id,name:d.name})),expiresAt:found.expiresAt}};
   }
+  function teamAuthority(principal,value){
+    input(value,['teamId','write']);
+    if(!validId(value.teamId)||(value.write!==undefined&&typeof value.write!=='boolean'))fail('HT_INVALID_INPUT','需要有效团队标识');
+    const who=account(principal),team=getTeam(data,value.teamId),me=member(data,team.id,who.id);
+    if(value.write&&team.adminId!==who.id)fail('HT_FORBIDDEN','需要团队管理员权限');
+    const metadata=m=>({memberId:m.id,accountId:m.accountId,botId:m.botId,role:team.adminId===m.accountId?'admin':'member',name:data.accounts.find(a=>a.id===m.accountId)?.name||'成员'});
+    return {accountId:who.id,teamId:team.id,memberId:me.id,botId:me.botId,role:metadata(me).role,aclRevision:team.aclRevision,teamName:team.name,members:data.members.filter(m=>m.teamId===team.id&&m.active).map(metadata)};
+  }
   function publicState(me){
     const memberships=data.members.filter(m=>m.accountId===me.id&&m.active),teamIds=new Set(memberships.map(m=>m.teamId));
     const teams=data.teams.filter(t=>teamIds.has(t.id));
     const departmentIds=new Set(data.spaceMembers.filter(sm=>sm.active&&memberships.some(m=>m.id===sm.memberId)).map(sm=>sm.departmentId));
     const departments=data.departments.filter(d=>teamIds.has(d.teamId)&&(departmentIds.has(d.id)||getTeam(data,d.teamId).adminId===me.id));
-    return {ok:true,account:{id:me.id,name:me.name,email:me.email,botId:me.botId},teams:clone(teams),departments:clone(departments),members:data.members.filter(m=>m.active&&teamIds.has(m.teamId)).map(m=>({id:m.id,teamId:m.teamId,accountId:m.accountId,name:data.accounts.find(a=>a.id===m.accountId)?.name||'成员',role:getTeam(data,m.teamId).adminId===m.accountId?'admin':'member',botId:m.botId,departmentIds:data.spaceMembers.filter(sm=>sm.memberId===m.id&&sm.active).map(sm=>sm.departmentId)})),rooms:clone(data.rooms.filter(r=>teamIds.has(r.teamId)&&(!r.departmentId||departmentIds.has(r.departmentId)))),transfers:clone(data.transfers.filter(t=>teamIds.has(t.teamId)&&(t.createdBy===me.id||t.targetAccountId===me.id)))};
+    return {ok:true,account:{id:me.id,name:me.name,email:me.email},teams:clone(teams),departments:clone(departments),members:data.members.filter(m=>m.active&&teamIds.has(m.teamId)).map(m=>({id:m.id,teamId:m.teamId,accountId:m.accountId,name:data.accounts.find(a=>a.id===m.accountId)?.name||'成员',role:getTeam(data,m.teamId).adminId===m.accountId?'admin':'member',botId:m.botId,departmentIds:data.spaceMembers.filter(sm=>sm.memberId===m.id&&sm.active).map(sm=>sm.departmentId)})),rooms:clone(data.rooms.filter(r=>teamIds.has(r.teamId)&&(!r.departmentId||departmentIds.has(r.departmentId)))),transfers:clone(data.transfers.filter(t=>teamIds.has(t.teamId)&&(t.createdBy===me.id||t.targetAccountId===me.id)))};
   }
   function messages(me,value){
     const scope=roomScope(data,value.roomId,me.id);
-    const members=scope.audience.map(({slot,member:m})=>{const a=data.accounts.find(a=>a.id===m.accountId),mode=modeFor(data,value.roomId,m.accountId);return {id:m.id,accountId:m.accountId,name:a?.name||'成员',botId:m.botId,instanceId:'instance_'+hash([value.roomId,slot.id,m.botId]).slice(0,24),presence:clock()-(presence.get(m.accountId)?.at||0)<45000?'online':'offline',mode:{enabled:mode.enabled,epoch:mode.epoch,available:executorAvailable(m.accountId,m.botId)}};});
+    const members=scope.audience.map(({slot,member:m})=>{const a=data.accounts.find(a=>a.id===m.accountId),mode=modeFor(data,value.roomId,m.accountId);return {id:m.id,accountId:m.accountId,name:a?.name||'成员',botId:m.botId,instanceId:'instance_'+hash([value.roomId,slot.id,m.botId]).slice(0,24),presence:clock()-(presence.get(m.accountId)?.at||0)<45000?'online':'offline',mode:{enabled:mode.enabled,epoch:mode.epoch,available:executorAvailable(m.accountId,m.botId,scope.team.id)}};});
     const mine=members.find(m=>m.accountId===me.id);
     return {ok:true,messages:allMessages(scope.room).filter(m=>canRead(m,scope.participation)).map(clone),members,mode:mine.mode,runs:clone(data.runs.filter(r=>r.roomId===value.roomId&&r.audience.includes(scope.participation.id)).map(({context,sessionId,audience,...r})=>r))};
   }
@@ -220,7 +229,7 @@ async function openHumanTeamCore({ dir, clock = Date.now, executorAvailable = ()
     const me=account(principal);input(value,['roomId','targetMemberId','triggerMessageId','operationId']);
     const scope=roomScope(data,value.roomId,me.id),target=scope.audience.find(a=>a.member.id===value.targetMemberId)||fail('HT_FORBIDDEN','BOT不在当前群');
     const trigger=allMessages(scope.room).find(m=>m.id===value.triggerMessageId&&m.actorType==='human'&&canRead(m,scope.participation));if(!trigger)fail('HT_INVALID_TRIGGER','请选择可见的真人消息');
-    const mode=modeFor(data,value.roomId,target.member.accountId);if(!mode.enabled)fail('HT_AI_DISABLED','该成员尚未授权AI代班');if(!executorAvailable(target.member.accountId,target.member.botId))fail('HT_EXECUTOR_UNAVAILABLE','该成员执行器未绑定或设备不可用');
+    const mode=modeFor(data,value.roomId,target.member.accountId);if(!mode.enabled)fail('HT_AI_DISABLED','该成员尚未授权AI代班');if(!executorAvailable(target.member.accountId,target.member.botId,scope.team.id))fail('HT_EXECUTOR_UNAVAILABLE','该成员执行器未绑定或设备不可用');
     const id='run_'+hash([value.roomId,target.member.id,trigger.id]).slice(0,32),prior=data.runs.find(r=>r.id===id);if(prior)return {duplicate:true,run:clone(prior)};
     if(data.runs.filter(r=>r.roomId===value.roomId&&r.triggerMessageId===trigger.id).length>=2)fail('HT_AI_BUDGET','每条真人消息最多唤醒两个BOT');
     const allowed=allMessages(scope.room).filter(m=>scope.audience.every(a=>canRead(m,a.slot)));
@@ -233,12 +242,23 @@ async function openHumanTeamCore({ dir, clock = Date.now, executorAvailable = ()
     const run=data.runs.find(r=>r.id===runId)||fail('HT_NOT_FOUND','执行记录不存在');if(run.status!=='running')return {ok:false,stale:true};
     let scope;try{scope=roomScope(data,run.roomId,run.accountId);}catch(_){return rejectRun(runId,'revoked');}
     const mode=modeFor(data,run.roomId,run.accountId);
-    if(!mode.enabled||mode.epoch!==run.epoch||scope.team.aclRevision!==run.aclRevision||JSON.stringify(scope.audience.map(a=>a.slot.id))!==JSON.stringify(run.audience))return rejectRun(runId,'authority_changed');
+    if(scope.me.id!==run.memberId||scope.me.botId!==run.botId||!mode.enabled||mode.epoch!==run.epoch||scope.team.aclRevision!==run.aclRevision||JSON.stringify(scope.audience.map(a=>a.slot.id))!==JSON.stringify(run.audience))return rejectRun(runId,'authority_changed');
     if(error)return rejectRun(runId,'failed',String(error.message||error).slice(0,500));
     const actor=data.accounts.find(a=>a.id===run.accountId),next=clone(data);next.runs.find(r=>r.id===runId).status='done';
     const receipt=enqueue(next,scope,actor,content,runId,'ai_delegate',{botInstanceId:run.instanceId,delegationId:run.id,epoch:run.epoch});save(next);flushOutbox();return {ok:true,...receipt};
   }
   function rejectRun(id,status,error){const next=clone(data),run=next.runs.find(r=>r.id===id)||fail('HT_NOT_FOUND','执行记录不存在');if(run.status!=='running')return {ok:false,stale:true};run.status=status;if(error)run.error=error;save(next);return {ok:false,status};}
+  // Version 2 replaces shared account Bots, retaining old transcripts/runs verbatim.
+  // No legacy bot grant, executor setting or running execution survives migration.
+  if(data.botIdentityVersion!==2){
+    const next=clone(data);
+    for(const a of next.accounts)delete a.botId;
+    for(const m of next.members){m.legacyBotId=m.botId;m.botId=uid('teambot_');}
+    for(const t of next.teams)t.aclRevision++;
+    for(const m of next.modes){m.enabled=false;m.epoch++;m.sessionId=null;}
+    for(const r of next.runs)if(r.status==='running')r.status='unknown';
+    next.botIdentityVersion=2;save(next);
+  }
   if(data.runs.some(r=>r.status==='running')||data.modes.some(m=>m.enabled)){
     const next=clone(data);
     for(const r of next.runs.filter(r=>r.status==='running'))r.status='unknown';
@@ -247,7 +267,7 @@ async function openHumanTeamCore({ dir, clock = Date.now, executorAvailable = ()
     save(next);
   }
   flushOutbox();
-  return {dispatch,beginAI,finishAI,rejectRun,account,close:async()=>{closed=true;await lock.release();},get revision(){return data.revision;}};
+  return {dispatch,beginAI,finishAI,rejectRun,account,teamAuthority,close:async()=>{closed=true;await lock.release();},get revision(){return data.revision;}};
   } catch(error) {await lock.release();throw error;}
 }
 module.exports={openHumanTeamCore};
