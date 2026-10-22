@@ -12,15 +12,16 @@ const { fingerprint } = require('../src/build-fingerprint');
 const root = path.resolve(__dirname, '..'), pkg = require('../package.json');
 const selected = process.env.OPENBOT_E2E_APP && path.resolve(process.env.OPENBOT_E2E_APP);
 const executable = selected && (selected.endsWith('.app') ? path.join(selected, 'Contents/MacOS/OpenBot') : selected);
-if (selected) {
+
+const output = path.resolve(process.env.OPENBOT_E2E_OUT || fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-chat-handoffs-evidence-')));
+const {validateConsolidatedCandidate}=require('./consolidation-candidate-helper');
+if (selected && !validateConsolidatedCandidate(selected,output,root)) {
   const allowed='/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-workspace/package/frozen11/output/OpenBot-darwin-arm64/OpenBot.app';
   assert.equal(selected,allowed,'Only the frozen isolated candidate is allowed');
   assert.equal(fs.realpathSync(selected),selected,'Candidate bundle must not be a symlink');
   assert.equal(fs.realpathSync(executable),executable,'Candidate executable must not redirect');
   const asar=path.join(selected,'Contents/Resources/app.asar');assert.equal(fs.realpathSync(asar),asar,'Candidate asar must not redirect');
-}
-const output = path.resolve(process.env.OPENBOT_E2E_OUT || fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-chat-handoffs-evidence-')));
-// Checkpoint admission rejects symlinked ancestors (macOS /var -> /private/var).
+}// Checkpoint admission rejects symlinked ancestors (macOS /var -> /private/var).
 const owned = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-chat-handoffs-owned-'))), data = path.join(owned, 'userdata');
 const ids = { brain: 'interact_brain', alpha: 'interact_alpha', beta: 'interact_beta', gamma: 'interact_gamma', delta: 'interact_delta' };
 const names = { brain: '协作主脑', alpha: '分析伙伴', beta: '校验伙伴', gamma: '资料伙伴', delta: '整理伙伴' };
