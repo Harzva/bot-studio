@@ -111,6 +111,8 @@ async function installLocalDshBundle({ sourcePath, storeRoot, runtimeModule, exp
   const storeStat = fs.lstatSync(storeRoot);
   if (!storeStat.isDirectory() || storeStat.isSymbolicLink() || fs.realpathSync(storeRoot) !== path.resolve(storeRoot) || (storeStat.mode & 0o077)) reject('store must be private and real');
   const stage = fs.mkdtempSync(path.join(storeRoot, '.admit-'));
+  const stageIdentity = fs.lstatSync(stage);
+  let ownedPath = stage;
   try {
     const bundle = path.join(stage,'bundle'); fs.mkdirSync(bundle, { mode: 0o700 });
     for (const [rel,bytes] of files) { const dest = path.join(bundle,rel); fs.mkdirSync(path.dirname(dest), {recursive:true,mode:0o700}); fs.writeFileSync(dest,bytes,{flag:'wx',mode:0o400}); }
@@ -122,8 +124,32 @@ async function installLocalDshBundle({ sourcePath, storeRoot, runtimeModule, exp
     const id = crypto.randomUUID(), final = path.join(storeRoot,id);
     const receipt = { schema:1, sourceKind:kind, sourceSha256, packageName:fingerprint.packageName, version:fingerprint.version, bundleSha256:fingerprint.sha256, bundlePath:path.join(final,'bundle'), requiredServices, requiredServicesEvidence, runtimeDependencies, runtimeDependenciesStatus, entry };
     fs.writeFileSync(path.join(stage,'receipt.json'),JSON.stringify(receipt,null,2),{flag:'wx',mode:0o400});
-    function seal(dir) { for (const name of fs.readdirSync(dir)) { const p=path.join(dir,name); if(fs.lstatSync(p).isDirectory()) seal(p); } fs.chmodSync(dir,0o500); } seal(stage);
-    fs.renameSync(stage,final); return receipt;
-  } catch(error) { fs.rmSync(stage,{recursive:true,force:true}); throw error; }
+    function seal(dir) { for (const name of fs.readdirSync(dir)) { const p=path.join(dir,name); if(fs.lstatSync(p).isDirectory()) seal(p); } fs.chmodSync(dir,0o500); }
+    // Keep the stage root writable until promotion: some filesystems require
+    // it when renaming a directory. The containing store remains owner-only.
+    seal(bundle);
+    fs.renameSync(stage,final); ownedPath = final;
+    fs.chmodSync(final,0o500);
+    return receipt;
+  } catch(error) {
+    try {
+      const current = fs.lstatSync(ownedPath);
+      if (!current.isDirectory() || current.isSymbolicLink() || current.dev !== stageIdentity.dev || current.ino !== stageIdentity.ino) reject('admission cleanup ownership changed');
+      // Writable parents are needed to unlink sealed children. Unlock only
+      // this admission's directories, without following links to other trees.
+      function unlock(dir) {
+        fs.chmodSync(dir,0o700);
+        for (const name of fs.readdirSync(dir)) {
+          const target = path.join(dir,name), stat = fs.lstatSync(target);
+          if (stat.isDirectory() && !stat.isSymbolicLink()) unlock(target);
+        }
+      }
+      unlock(ownedPath); fs.rmSync(ownedPath,{recursive:true,force:true});
+    } catch(cleanupError) {
+      // Cleanup must never replace the original admission failure.
+      try { if (error && typeof error === 'object') Object.defineProperty(error,'cleanupError',{value:cleanupError,configurable:true}); } catch {}
+    }
+    throw error;
+  }
 }
 module.exports = { installLocalDshBundle };
