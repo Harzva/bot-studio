@@ -1,0 +1,352 @@
+{
+  "schemaVersion": "openbot.multi-agent-history-verification/1",
+  "ok": true,
+  "at": "2026-10-22T09:38:21.038721+00:00",
+  "delivery": "verified_isolated_candidate_pending_coordinated_canonical_merge",
+  "installed": false,
+  "candidate": {
+    "schemaVersion": "openbot.meta-profile-candidate/1",
+    "createdAt": "2026-10-22T09:28:01.451011+00:00",
+    "sourceRoot": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/work/native-meta-profile-continuity",
+    "candidateApp": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/meta-profile-20261022/implementation/multi-agent-history/release/output/OpenBot-darwin-arm64/OpenBot.app",
+    "candidateDmg": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/work/native-meta-profile-continuity/dist/OpenBot-0.12.4-arm64.dmg",
+    "version": "0.12.4",
+    "sourceSha256": "2ab1c112e9fbd12f884a2607a5963d9a377135d5824e0f46d853365715e0196f",
+    "sourceFiles": 427,
+    "asarSha256": "ecc7f6302fc8dfaa7cae596c4512c24fdec781c536ab93f20587dc0a88d616e5",
+    "dmgSha256": "d860c411ff8d10a520d02d5c1cbcc5cd50565dab18b2e8d4172042d267086cf6",
+    "uiProtectedSha256": "919cfbea0d63c56c5d96c1d9ad2e3a1eccb6fb354268d5d0330d63672734bfbf",
+    "uiProtectedFiles": 149,
+    "codeCommit": "84da6ed850b5a7db04031403e78a075b652dd82a",
+    "productCommit": "4efd200fa37ff9eae09de58dd7ca0f7dc522e335",
+    "installed": false
+  },
+  "upstreamNativeBaseline": "d1ae6531341543ec3b4226bd027b34ca41aa4a86",
+  "tests": {
+    "agentReaders": 19,
+    "mergedFocused": 70,
+    "uiBaseline": 62,
+    "sourceHistoryUI": 13,
+    "packageMetaProfileAndHistory": 20,
+    "packageMainlineUIPolish": 7,
+    "visualScreenshots": 24,
+    "fullSuite": "composed required npm suite coverage; core986, additional1771,2existing skips before latest UI merge; final merge has targeted70+baseline62+actual package27. See test-coverage.json; not one clean full npm invocation."
+  },
+  "fullBundleManifest": {
+    "sha256": "217be3b6c6b40ebcf75341e8d6ecbc9525bd3ee711f9c15f6778306fbcd38e83",
+    "entries": 76147,
+    "files": 69454,
+    "symlinks": 14,
+    "bytes": 1304827844
+  },
+  "verificationOrder": "Freeze signed full App manifest before package tests, then compare all content/modes/symlinks with read-only DMG after tests; final full integrity and owned LaunchServices cleanup.",
+  "launchServices": {
+    "before": {
+      "candidate": 0,
+      "canonical": 0
+    },
+    "after": {
+      "candidate": 0,
+      "canonical": 0
+    },
+    "unregisteredOnlyCandidate": true
+  },
+  "localProbe": {
+    "at": "2026-10-22T08:51:45.410Z",
+    "sourceOnly": true,
+    "contentExported": false,
+    "note": "Counts belong to native stores; cross-store project families or conversation duplicates are not deduplicated.",
+    "sources": [
+      {
+        "runtime": "codex",
+        "status": "available",
+        "projects": 1,
+        "conversations": 325,
+        "capabilities": {
+          "browse": true,
+          "resume": false,
+          "discover": true,
+          "handoff": true
+        },
+        "errorCode": null
+      },
+      {
+        "runtime": "codex",
+        "status": "available",
+        "projects": 16,
+        "conversations": 1169,
+        "capabilities": {
+          "browse": true,
+          "resume": false,
+          "discover": true,
+          "handoff": true
+        },
+        "errorCode": null
+      },
+      {
+        "runtime": "workbuddy",
+        "status": "available",
+        "projects": 8,
+        "conversations": 172,
+        "capabilities": {
+          "discover": true,
+          "browse": true,
+          "handoff": true,
+          "resume": false
+        },
+        "errorCode": null
+      },
+      {
+        "runtime": "codebuddy",
+        "status": "partial",
+        "projects": 3,
+        "conversations": 6,
+        "capabilities": {
+          "discover": true,
+          "browse": true,
+          "handoff": true,
+          "resume": false
+        },
+        "errorCode": null
+      },
+      {
+        "runtime": "kimi",
+        "status": "available",
+        "projects": 25,
+        "conversations": 45,
+        "capabilities": {
+          "discover": true,
+          "browse": true,
+          "handoff": true,
+          "resume": false
+        },
+        "errorCode": null
+      },
+      {
+        "runtime": "pi",
+        "status": "available",
+        "projects": 1,
+        "conversations": 2,
+        "capabilities": {
+          "discover": true,
+          "browse": true,
+          "handoff": true,
+          "resume": false
+        },
+        "errorCode": null
+      },
+      {
+        "runtime": "hermes",
+        "status": "available",
+        "projects": 2,
+        "conversations": 9,
+        "capabilities": {
+          "discover": true,
+          "browse": true,
+          "handoff": true,
+          "resume": false
+        },
+        "errorCode": null
+      },
+      {
+        "runtime": "zcode",
+        "status": "available",
+        "projects": 2,
+        "conversations": 13,
+        "capabilities": {
+          "discover": true,
+          "browse": true,
+          "handoff": true,
+          "resume": false
+        },
+        "errorCode": null
+      },
+      {
+        "runtime": "opencode",
+        "status": "available",
+        "projects": 1,
+        "conversations": 2,
+        "capabilities": {
+          "discover": true,
+          "browse": true,
+          "handoff": true,
+          "resume": false
+        },
+        "errorCode": null
+      },
+      {
+        "runtime": "cursor-agent",
+        "status": "unsupported",
+        "projects": null,
+        "conversations": null,
+        "capabilities": {
+          "discover": true,
+          "browse": false,
+          "handoff": false,
+          "resume": false
+        },
+        "errorCode": "AGENT_HISTORY_UNSUPPORTED_FORMAT"
+      },
+      {
+        "runtime": "gemini",
+        "status": "unsupported",
+        "projects": null,
+        "conversations": null,
+        "capabilities": {
+          "discover": true,
+          "browse": false,
+          "handoff": false,
+          "resume": false
+        },
+        "errorCode": "AGENT_HISTORY_UNSUPPORTED_FORMAT"
+      },
+      {
+        "runtime": "grok",
+        "status": "unsupported",
+        "projects": null,
+        "conversations": null,
+        "capabilities": {
+          "discover": true,
+          "browse": false,
+          "handoff": false,
+          "resume": false
+        },
+        "errorCode": "AGENT_HISTORY_UNSUPPORTED_FORMAT"
+      },
+      {
+        "runtime": "dsh",
+        "status": "unsupported",
+        "projects": null,
+        "conversations": null,
+        "capabilities": {
+          "discover": true,
+          "browse": false,
+          "handoff": false,
+          "resume": false
+        },
+        "errorCode": "AGENT_HISTORY_UNSUPPORTED_FORMAT"
+      },
+      {
+        "runtime": "agy",
+        "status": "unsupported",
+        "projects": null,
+        "conversations": null,
+        "capabilities": {
+          "discover": true,
+          "browse": false,
+          "handoff": false,
+          "resume": false
+        },
+        "errorCode": "AGENT_HISTORY_UNSUPPORTED_FORMAT"
+      },
+      {
+        "runtime": "copilot",
+        "status": "unsupported",
+        "projects": null,
+        "conversations": null,
+        "capabilities": {
+          "discover": true,
+          "browse": false,
+          "handoff": false,
+          "resume": false
+        },
+        "errorCode": "AGENT_HISTORY_UNSUPPORTED_FORMAT"
+      },
+      {
+        "runtime": "hermespet",
+        "status": "unsupported",
+        "projects": null,
+        "conversations": null,
+        "capabilities": {
+          "discover": true,
+          "browse": false,
+          "handoff": false,
+          "resume": false
+        },
+        "errorCode": "AGENT_HISTORY_UNSUPPORTED_FORMAT"
+      },
+      {
+        "runtime": "harvis",
+        "status": "unsupported",
+        "projects": null,
+        "conversations": null,
+        "capabilities": {
+          "discover": true,
+          "browse": false,
+          "handoff": false,
+          "resume": false
+        },
+        "errorCode": "AGENT_HISTORY_UNSUPPORTED_FORMAT"
+      }
+    ]
+  },
+  "limitations": [
+    "Canonical App not installed or replaced; CONSOLIDATION still owns its exclusive installation window.",
+    "DSH used the owned DeepSeek flash protocol fixture; no real DeepSeek account/model-quality claim.",
+    "History continuation creates an attributed OpenBot project conversation and never resumes or writes the native agent session.",
+    "Nine runtime readers implemented; Claude verified with fixtures only. Cursor, Gemini/Antigravity, Grok, DSH, Copilot, HermesPet and Harvis native formats remain detected but unreadable.",
+    "Kimi Code .kimi-code is verified separately from unsupported Kimi CLI .kimi.",
+    "Factories, skills and memory are indexed/recommended; no native scheduler takeover, executable skill installation or raw memory-store migration.",
+    "Native store/project/conversation counts are not deduplicated business project counts.",
+    "English error/cancel/missing-Flash dialogs retain some Chinese status text.",
+    "Mac arm64 ad-hoc signature; no notarization or cross-platform release claim."
+  ],
+  "evidence": [
+    {
+      "file": "test-coverage.json",
+      "sha256": "968d24ee88aa3200c17ea48ebbee6e7ed98e4ac34412ccbcf35ef80f33628c79"
+    },
+    {
+      "file": "agent-history-final-02.log",
+      "sha256": "5a8adf7c6690f55f69d9b4046e0abad1357e1f141fc6cb3f305b5f09baa312c0"
+    },
+    {
+      "file": "merged-focused.log",
+      "sha256": "63574b11f46fe80003959fcbfa37cc7ff868999a191b47ff429aaac6a39add83"
+    },
+    {
+      "file": "ui-baseline-tests-final.log",
+      "sha256": "5c5d9df4f14a5ffdbcfd57300f16493a40ac2c1cfe2e7b016ba946552ff8e892"
+    },
+    {
+      "file": "history-ui-regression-06/unified-workspace-codex-history-ui.json",
+      "sha256": "9073df6a7f74187112201892b82f5a6b953db75d5b8f0fec3d777018169e3f41"
+    },
+    {
+      "file": "e2e-package/local-discovery-verification.json",
+      "sha256": "9aad195c34e0aa4398ca2b1c5b3f5b2f67b7f53c147cb28a1fc54501bf7b06bc"
+    },
+    {
+      "file": "ui-polish-package/ui-request-polish-verification.json",
+      "sha256": "e3c425c5549f5c97b5c6c6a4930623e5e491c9e136c8f24dee08f3e3b0c3a1fc"
+    },
+    {
+      "file": "visual-package.json",
+      "sha256": "9eca628e32628a1bae531e7b816a429d259ced718373071ee0f0bf0d7e03fa46"
+    },
+    {
+      "file": "local-format-probe-final.json",
+      "sha256": "26783b46556008a312c15713f001979ee914b2d49d7c22906a81d400a811cd94"
+    },
+    {
+      "file": "release/candidate-identity.json",
+      "sha256": "e395c5968c5935637636aaf82a138c7b59a0168b698c87f9ad511ea3a2c86441"
+    },
+    {
+      "file": "release/before-tests-app.json",
+      "sha256": "16dc2fd929b1cd8efe02bcdd0781fdee881219d5846160328db3acd919adeaf3"
+    },
+    {
+      "file": "release/dmg-readonly-bundle-verification.json",
+      "sha256": "cd33d6e4df5c062c09f72ccbad3555fbc8bbe580e19c3d1928b8d322618ef748"
+    },
+    {
+      "file": "release/post-package-integrity.json",
+      "sha256": "7c251f65aa73174714a5bc498a9d43c58c3f38e6073089459f48bcf6c1f79d83"
+    },
+    {
+      "file": "handoff/patch-verification.json",
+      "sha256": "cc3d868470874ff1e758b82a33b61609b008304138fcc8143988f4fc08a6860d"
+    }
+  ]
+}
