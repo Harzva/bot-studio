@@ -317,6 +317,19 @@ async function closeAndWaitForArchive() {
     const englishProjectMeta = await page.locator('.ouw-page:not([hidden]) .ouw-entity-meta').innerText();
     assert.match(englishProjectMeta, /Project/);
     assert.match(englishProjectMeta, /Active/i);
+    const createdProjectId = await page.evaluate(async title => {
+      const state = await window.grokbot.unifiedWorkspaceState({ spaceId: 'personal', scopeRevision: 1 });
+      const project = state.ok && state.projects.find(item => item.name === title);
+      return project && project.id || '';
+    }, projectTitle);
+    assert(createdProjectId, 'the created project should be present in the workspace sidebar');
+    const selectedProjectCard = page.locator('.ouw-project-group[data-ouw-project-id="' + createdProjectId + '"]');
+    await selectedProjectCard.waitFor({ state: 'visible' });
+    assert.equal(await selectedProjectCard.getByRole('button', { name: 'New task', exact: true }).count(), 0,
+      'the open project detail should keep the contextual Create task action without a duplicate sidebar action');
+    const projectTaskSection = page.locator('.ouw-page:not([hidden]) .ouw-detail-section').filter({ hasText: 'Tasks and threads' });
+    assert.equal(await projectTaskSection.getByRole('button', { name: 'Create task', exact: true }).count(), 1,
+      'the open project detail should retain one contextual Create task action');
     await shot('project-detail');
     check('Project form creates a real local record and opens its details without replacing the legacy composer');
 
@@ -360,6 +373,8 @@ async function closeAndWaitForArchive() {
       return state.ok && state.tasks.find(item => item.goal === goal) || null;
     }, taskGoal);
     assert(createdTask && createdTask.id, 'the task should be created through the real UI and visible in the current workspace state');
+    assert.equal(await selectedProjectCard.getByRole('button', { name: 'New task', exact: true }).count(), 1,
+      'sidebar task creation should remain available when the workspace is showing a task rather than the project detail');
     report.taskId = createdTask.id;
     await shot('task-detail');
     check('Project details expose a real create-task path with the selected owner BOT and acceptance criteria');

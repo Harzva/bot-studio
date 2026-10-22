@@ -21,9 +21,10 @@
 .ob-workstation[data-presence="done"] .ob-worker-status{color:var(--ok)}
 .ob-avatar[data-presence="working"] svg,.ob-workstation[data-presence="working"] .ob-office-worker{animation:ob-work 1.4s ease-in-out infinite}
 .ob-avatar[data-presence="thinking"] svg,.ob-workstation[data-presence="thinking"] .ob-office-worker{animation:ob-think 3s ease-in-out infinite}
-.ob-avatar[data-presence="waiting"]{outline:1px solid var(--accent);outline-offset:1px}
-.ob-avatar[data-presence="error"],.ob-avatar[data-presence="interrupted"]{outline:1px solid var(--danger);outline-offset:1px}
-.ob-avatar[data-presence="done"]{outline:1px solid var(--ok);outline-offset:1px}
+.ob-avatar:is([data-presence="waiting"],[data-presence="error"],[data-presence="interrupted"],[data-presence="done"])::after{content:"";position:absolute;z-index:5;left:1px;bottom:1px;width:6px;height:6px;box-sizing:border-box;border:1px solid var(--bg-panel);border-radius:50%;pointer-events:none}
+.ob-avatar[data-presence="waiting"]::after{background:var(--accent)}
+.ob-avatar:is([data-presence="error"],[data-presence="interrupted"])::after{background:var(--danger)}
+.ob-avatar[data-presence="done"]::after{background:var(--ok)}
 .ob-avatar[data-presence="queued"]{opacity:.65}
 @keyframes ob-work{0%,100%{transform:translateY(0)}50%{transform:translateY(2px)}}
 @keyframes ob-think{0%,100%{transform:rotate(0)}50%{transform:rotate(-5deg)}}

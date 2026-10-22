@@ -127,6 +127,15 @@ async function child(role) { return until(async () => (await tasks()).find(task 
 async function approve(role) {
   const event = await until(async () => (await page.evaluate(() => window.__interactionApprovals)).find(event => event.name === 'tasks_dispatch' && event.botId === ids.brain && event.args.botId === ids[role]), 'real dispatch approval ' + role);
   const button = page.locator('[data-approval-allow="' + event.id + '"]'); await button.waitFor();
+  if (role === 'alpha') {
+    await page.mouse.move(0, 0);
+    for (const action of ['allow', 'deny', 'stop']) {
+      const control = page.locator('[data-approval-' + action + '="' + event.id + '"]');
+      assert(await control.isVisible() && await control.isEnabled(), 'Pending approval ' + action + ' stays directly available without hover');
+    }
+    await capture('00-pending-approval-visible-zh');
+    check('Allow, deny and stop stay directly visible while authorization is pending', true);
+  }
   assert.equal(await button.getAttribute('data-approval-bot'), ids.brain); await button.click();
 }
 async function capture(label) {
@@ -342,6 +351,10 @@ async function close() {
   await until(async()=>(await page.locator('[data-chat-handoff-exchange]').innerText()).includes('分析结果'),'English pair result');
   await capture('07-pair-exchange-en-980');await page.keyboard.press('Escape');
   await appAction(page,'#btn-settings');await page.locator('#set-theme').selectOption('dark');await page.locator('#set-close').click();
+  const avatarStates = await page.locator('#bot-list .ob-avatar[data-presence]').evaluateAll(nodes=>nodes.map(node=>({
+    presence:node.dataset.presence,outlineWidth:getComputedStyle(node).outlineWidth,outlineStyle:getComputedStyle(node).outlineStyle
+  })));
+  check('Sidebar task states do not add decorative avatar outlines',avatarStates.length>0&&avatarStates.every(node=>node.outlineWidth==='0px'||node.outlineStyle==='none'),avatarStates);
   await capture('08-handoffs-dark-980');
   if(!await sent().locator('[data-handoff-details]').isVisible())await sent().locator('[data-handoff-toggle]').click();
   await sent().locator('[data-handoff-task="'+children.alpha.id+'"]').hover();

@@ -465,6 +465,20 @@
       return page && page.ref && page.ref.type === 'Project' ? page.ref.id : '';
     }
 
+    function visibleProjectDetailId() {
+      var page = currentPage();
+      return page && page.ref && page.ref.type === 'Project' && page.node && !page.node.hidden &&
+        contentRoot && !contentRoot.hidden && contentMount && !contentMount.hidden ? String(page.ref.id) : '';
+    }
+
+    function syncProjectTaskActions() {
+      if (!listMount) return;
+      var activeProjectId = visibleProjectDetailId();
+      listMount.querySelectorAll('[data-ouw-project-task-action]').forEach(function (action) {
+        action.hidden = String(action.dataset.ouwProjectTaskAction || '') === activeProjectId;
+      });
+    }
+
     function scopeForSearch() {
       if (searchRange === 'space') return (snapshot && snapshot.roots || []).map(function (item) { return String(item.id); });
       return selectedRootId ? [selectedRootId] : [];
@@ -545,6 +559,7 @@
       var projects = Array.isArray(snapshot.projects) ? snapshot.projects : [];
       var tasks = Array.isArray(snapshot.tasks) ? snapshot.tasks : [];
       var threads = Array.isArray(snapshot.threads) ? snapshot.threads : [];
+      var activeProjectId = visibleProjectDetailId();
       var titleRow = el('div', 'ouw-list-heading-row');
       titleRow.appendChild(sectionHeading(tr('工程', 'Projects')));
       var actions = el('div', 'ouw-list-actions');
@@ -586,7 +601,10 @@
               group.appendChild(threadRow(thread, 2));
             });
           });
-          group.appendChild(button(tr('新建任务', 'New task'), 'ouw-inline-action', function () { openCreateTaskForm(project.id); }));
+          var createTaskAction = button(tr('新建任务', 'New task'), 'ouw-inline-action', function () { openCreateTaskForm(project.id); });
+          createTaskAction.dataset.ouwProjectTaskAction = String(project.id);
+          createTaskAction.hidden = String(project.id) === activeProjectId;
+          group.appendChild(createTaskAction);
         }
         host.appendChild(group);
       });
@@ -2494,6 +2512,7 @@
       pageCache.forEach(function (entry) { entry.node.hidden = entry !== page; });
       if (fileParticipationState.pageKey && fileParticipationState.pageKey !== page.key) clearFileParticipation();
       currentPageKey = page.key;
+      syncProjectTaskActions();
       var title = pageTitle(page);
       var titleNode = pageHeader.querySelector('[data-ouw-title]');
       if (titleNode) titleNode.textContent = title;
@@ -2520,6 +2539,7 @@
       if (contentMount) contentMount.hidden = !show;
       if (!show) clearFileParticipation();
       showLegacyContent(!show);
+      syncProjectTaskActions();
     }
 
     function closeWorkspacePage() {
