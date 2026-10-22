@@ -28,7 +28,7 @@ const env={...isolated,PATH:'/usr/bin:/bin',LANG:'en_US.UTF-8',TZ:process.env.TZ
 const mainStderr=[];
 const errors=[],requests=[],checks=[],screenshots=[],identities=[],teardown=[],profileArchives=[];let app,page,failure;
 const sourceSealed=()=>assert.deepEqual(fingerprint(repo),sourceStart,'Product source changed during acceptance; freeze and rerun');
-async function close(){if(!app)return;const closing=app;app=null;page=null;try{teardown.push(await gracefulClose(closing,out,{timeoutMs:60000}));const startedAt=new Date().toISOString();try{const receipt=await preserveProfileArchive({home:data,output:out,pid:closing.process().pid});const result=receipt.status;if(appPath)assert.equal(result.status,'complete');profileArchives.push({ok:receipt.ok,home:data,helperAbsent:true,startedAt,finishedAt:new Date().toISOString(),result,receipt});}catch(error){profileArchives.push({ok:false,startedAt,finishedAt:new Date().toISOString(),code:error.code,message:error.message});throw error;}}catch(error){if(error.quitProof)teardown.push(error.quitProof);throw error;}}
+async function close(){if(!app)return;const closing=app,ownedPid=closing.process().pid;app=null;page=null;try{teardown.push(await gracefulClose(closing,out,{timeoutMs:60000}));const startedAt=new Date().toISOString();try{const receipt=await preserveProfileArchive({home:data,output:out,pid:ownedPid});const result=receipt.status;if(appPath)assert.equal(result.status,'complete');profileArchives.push({ok:receipt.ok,home:data,helperAbsent:true,startedAt,finishedAt:new Date().toISOString(),result,receipt});}catch(error){profileArchives.push({ok:false,startedAt,finishedAt:new Date().toISOString(),code:error.code,message:error.message});throw error;}}catch(error){if(error.quitProof)teardown.push(error.quitProof);throw error;}}
 const check=(name,ok)=>{assert.ok(ok,name);checks.push(name);console.log('PASS '+name);};
 const saved=()=>JSON.parse(fs.readFileSync(path.join(data,'bots.json'),'utf8'));
 async function shot(name){await page.waitForTimeout(160);await page.screenshot({path:path.join(out,name+'.png')});screenshots.push({file:name+'.png',...await page.evaluate(()=>({viewport:{width:innerWidth,height:innerHeight,dpr:devicePixelRatio},language:document.documentElement.lang,theme:matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'}))});}
@@ -80,13 +80,13 @@ async function launch(){
   const visibleMenuIds=await page.locator('#more-menu .more-item:visible:not(:disabled)').evaluateAll(items=>items.map(element=>element.id));
   const visitedMenuIds=[];await page.keyboard.press('Home');
   for(let index=0;index<visibleMenuIds.length;index++){visitedMenuIds.push(await page.evaluate(()=>document.activeElement.id));await page.keyboard.press('ArrowDown');}
-  assert.deepEqual(visibleMenuIds,['btn-task','btn-jarvis-toggle','btn-space-mode','btn-ctx','btn-org-chart','btn-team-mode','btn-bot-dashboard','btn-meetings','btn-market','menu-cloud','menu-agents','menu-app-settings']);
+  assert.deepEqual(visibleMenuIds,['btn-task','btn-jarvis-toggle','btn-space-mode','btn-ctx','btn-org-chart','btn-team-mode','btn-game-space','btn-human-team','btn-bot-dashboard','btn-meetings','btn-market','menu-cloud','menu-agents','menu-app-settings']);
   assert.equal(await page.locator('#menu-hide-bot').isDisabled(),true);
   assert(!visitedMenuIds.includes('menu-hide-bot'),'disabled primary hide action must not receive menu focus');
   check('Work-drawer keyboard navigation skips hidden Bot settings and reaches every visible global action',await page.locator('#toggle-config').isHidden()&&visibleMenuIds.includes('menu-app-settings')&&JSON.stringify(visitedMenuIds)===JSON.stringify(visibleMenuIds));
   await page.keyboard.press('Escape');await page.click('#org-close');
   await page.locator('#btn-more').press('ArrowDown');await shot('harvis-menu');
-  check('More menu labels and global actions stay visible at useful target widths',await page.locator('#more-menu .more-item').evaluateAll(items=>items.length===14&&items.every(e=>{const range=document.createRange();range.selectNodeContents(e.querySelector('.ob-action-label')||e);const rect=e.getBoundingClientRect();return e.textContent.trim().length>0&&rect.width>=180&&rect.left>=0&&rect.right<=innerWidth&&rect.top>=0&&rect.bottom<=innerHeight&&range.getBoundingClientRect().height<28;}))&&await page.locator('#menu-cloud').isVisible()&&await page.locator('#menu-agents').isVisible()&&await page.locator('#menu-app-settings').isVisible());
+  check('More menu labels and global actions stay visible at useful target widths',await page.locator('#more-menu .more-item').evaluateAll(items=>items.length===16&&items.every(e=>{const range=document.createRange();range.selectNodeContents(e.querySelector('.ob-action-label')||e);const rect=e.getBoundingClientRect();return e.textContent.trim().length>0&&rect.width>=180&&rect.left>=0&&rect.right<=innerWidth&&rect.top>=0&&rect.bottom<=innerHeight&&range.getBoundingClientRect().height<28;}))&&await page.locator('#menu-cloud').isVisible()&&await page.locator('#menu-agents').isVisible()&&await page.locator('#menu-app-settings').isVisible());
   await focusMore('#toggle-config');check('Menu keyboard navigation reaches Bot settings',await page.locator('#toggle-config').evaluate(e=>document.activeElement===e));
   await moreAction('#btn-ctx');await page.waitForSelector('#ctx-mask:not(.hidden)');await page.keyboard.press('Escape');
   check('Closing context restores focus to the real More trigger',await page.locator('#btn-more').evaluate(e=>document.activeElement===e));
@@ -147,7 +147,7 @@ async function launch(){
   const ordinaryMenuCount=await page.locator('#more-menu .more-item').count();
   await page.keyboard.press('Escape');
   await page.click('[data-view="board"]');
-  check('Leaving Jarvis mode restores the ordinary sidebar and current eleven-action menu while its matrix stays quiet',await page.locator('#sidebar').isVisible()&&ordinaryMenuCount===11&&await page.locator('#btn-more').isHidden());
+  check('Leaving Jarvis mode restores the ordinary sidebar and current thirteen-action menu while its matrix stays quiet',await page.locator('#sidebar').isVisible()&&ordinaryMenuCount===13&&await page.locator('#btn-more').isHidden());
   await page.click('[data-view="chat"]');
   const worker=page.locator('#bot-list .bot-item[data-id="native_1"] .bot-select');await worker.focus();await worker.press('Enter');
   const modeDraft='模式切换期间保留这条未发送的草稿。';await replaceComposer(modeDraft);

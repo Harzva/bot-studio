@@ -104,6 +104,21 @@ const secret = 'OWNED_FEISHU_FIXTURE_SECRET_NEVER_DISPLAY';
 const calls = [];
 const fullReply = '飞书测试回复：OWNED_FEISHU_HELLO\n' + '完整结果'.repeat(620);
 let app, page, failure;
+async function status(){ const value=await page.evaluate(()=>window.grokbot.feishuStatus()); assert.equal(value.ok,true); assert(Array.isArray(value.connections)); return value; }
+async function openFeishuEditor(){
+ const editor=page.locator('#feishu-account-editor');
+ await editor.waitFor({state:'visible'});
+ if(await editor.getAttribute('open')===null)await page.locator('#feishu-account-editor > summary').click();
+ await page.locator('#feishu-name').waitFor({state:'visible'});
+}
+async function publicFeishuAccount(id){
+ const roster=page.locator('.apps-card[data-app="feishu"] [data-testid="app-account-list"]');
+ await roster.waitFor({state:'visible'});
+ if(await roster.getAttribute('open')===null)await roster.locator(':scope > [data-testid="app-account-list-summary"]').click();
+ if(id===null)await roster.locator('[data-testid="app-account-add"]').click();
+ else {assert.match(id,/^[A-Za-z0-9_-]+$/);await roster.locator('[data-testid="app-account-manage"][data-account-id="'+id+'"]').click();}
+ await page.locator('#feishu-name').waitFor({state:'visible'});
+}
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function until(fn, label, maximum = 15000) { const end = Date.now() + maximum;
   do { const result = await fn(); if (result) return result; await wait(60); } while (Date.now() < end);
@@ -181,6 +196,7 @@ async function launch() {
   evidence.identities.push(identity);
   await appAction(page, '#btn-settings'); await page.locator('#set-tab-apps').click();
   await page.locator('#feishu-interconnect-section').waitFor();
+  await openFeishuEditor();
 }
 async function shot(name, target = '#feishu-interconnect-section') {
   assert.equal(await page.locator('#feishu-app-secret').inputValue(), '');
@@ -298,11 +314,11 @@ async function fill(name, appId) {
     await page.locator('#feishu-disconnect').click();
     await until(async () => (await status()).connections[0].state === 'disconnected', 'disconnect');
     check('Disconnect closes SDK transport', (await fakeState()).closes >= 1);
-    await page.locator('#feishu-add-connection').click(); await fill('Second owned connection', 'cli_fedcba9876543210');
+    await publicFeishuAccount(null); await fill('Second owned connection', 'cli_fedcba9876543210');
     await page.locator('#feishu-save').click();
     const second = await until(async () => (await status()).connections.find(value => value.appId === 'cli_fedcba9876543210'), 'second save');
     check('Multiple connections preserve their own app IDs', (await status()).connections.length === 2);
-    await page.locator('#feishu-connection-list').selectOption(first.id);
+    await publicFeishuAccount(first.id);
     check('Selecting existing connection loads its saved fields with secret empty', await page.locator('#feishu-app-id').inputValue() === 'cli_0123456789abcdef' && await page.locator('#feishu-app-secret').inputValue() === '');
     await app.evaluate(() => { globalThis.__ownedFeishu.failAuth = true; });
     await page.locator('#feishu-probe').click();
@@ -325,7 +341,7 @@ async function fill(name, appId) {
     await shot('feishu-en-dark-980-actions', '.feishu-actions');
     await page.locator('#feishu-guide > summary').click();
     await shot('feishu-en-dark-980-bottom', '#feishu-guide');
-    await page.locator('#feishu-connection-list').selectOption(second.id); await page.locator('#feishu-remove').click();
+    await publicFeishuAccount(second.id); await page.locator('#feishu-remove').click();
     await until(async () => (await status()).connections.length === 1, 'remove');
     check('Removing one connection preserves another', (await status()).connections[0].id === first.id);
     check('API model and local-agent setup each have one application-page entrance',
