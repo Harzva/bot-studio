@@ -475,8 +475,8 @@ async function waitForHistoryCalls(predicate, options = {}) {
     await closeAndWaitForArchive();
     await launchOwnedApp();
     await enterProjects();
-    await waitForPagePredicate(() => document.querySelectorAll('.ouw-codex-source-group').length === 2);
-    assert.equal(await page.getByRole('button', { name: '关闭 Codex 历史展示' }).count(), 1, 'saved opt-in should restore history after restart');
+    await waitForPagePredicate(() => document.querySelectorAll('.ouw-codex-source-group').length === 2 && document.querySelectorAll('.ouw-codex-project-open').length === 2);
+    assert.equal(await page.getByRole('button', { name: '关闭智能体历史展示' }).count(), 1, 'saved opt-in should restore history after restart');
     const chineseVisualVariants = await captureHistoryVisualMatrix('zh-CN');
     pass('CH09-enabled-preference-restart-and-zh-matrix', { historyVisibleAfterRestart: true, chineseScreenshots: chineseVisualVariants.map(item => item.screenshot) });
 
@@ -486,7 +486,7 @@ async function waitForHistoryCalls(predicate, options = {}) {
     await closeAndWaitForArchive();
     await launchOwnedApp();
     await enterProjects();
-    await waitForPagePredicate(() => document.querySelectorAll('.ouw-codex-source-group').length === 2);
+    await waitForPagePredicate(() => document.querySelectorAll('.ouw-codex-source-group').length === 2 && document.querySelectorAll('.ouw-codex-project-open').length === 2);
     const sources = await page.locator('.ouw-codex-source-group').evaluateAll(nodes => nodes.map(node => ({
       id: node.dataset.ouwCodexSource,
       label: node.querySelector('.ouw-codex-source-label')?.textContent || '',
