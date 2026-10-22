@@ -1,0 +1,115 @@
+{
+  "schema": 1,
+  "status": "candidate-accepted-pending-installation",
+  "candidateAccepted": true,
+  "installed": false,
+  "identity": {
+    "sourceRoot": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/work/native-project-navigation",
+    "candidateApp": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/project-navigation-20261022/candidate-build-v2/output/OpenBot-darwin-arm64/OpenBot.app",
+    "sourceSha256": "d8038bc0aed8b9b274665e3b6fad507737a92e1e73ebd3121ab455b23f0bfaa1",
+    "asarSha256": "984be8c7f7658b2ffdb1807c04fccb6a3abcf8b6cca607342321a491163de5bf",
+    "uiProtectedSha256": "28afc3f0b11e7ea1c1ebc3b763bead7a851ba495175a79a0f2cb832164e7d213",
+    "version": "0.12.4"
+  },
+  "sourceCommits": {
+    "feature": "6d9053e",
+    "projectGrouping": "307bc19",
+    "compactMenuFix": "03d65e4",
+    "current": "4dc633fab7a3dcd55d0b2a706fb960044080ab0b"
+  },
+  "mainlineBase": "bbe7bc0e30b96b6d35f1bf47ffce68f04c0f47ee",
+  "expectedPrevious": {
+    "version": "0.12.3",
+    "sourceSha256": "ac326f3788b749774d290f6fce274881a7a3b3d986c5bfde3973498f56f77604",
+    "asarSha256": "6fddc5b4fe81c952609348659329089ef9fcb1d187829efad00614073405983f"
+  },
+  "tests": {
+    "corePassed": 986,
+    "tapPassed": 1687,
+    "existingSkipped": 2,
+    "failed": 0,
+    "baselineAndLanguagePassed": 74,
+    "packageChecks": 18,
+    "threadGroupingAssertions": 6,
+    "normalPackageExits": 4,
+    "completePackageArchives": 4,
+    "visualScreenshots": 18
+  },
+  "bundle": {
+    "sha256": "6d5320f7b1fcc0f28ad31b007c356bcb0ee94d8bed762951e4ff0ea90f275613",
+    "entries": 76147,
+    "files": 69454,
+    "symlinks": 14,
+    "bytes": 1304713671,
+    "productionDependencies": 691,
+    "dmgSha256": "10e5f83314538186740e06caad4b5de52130345dafbc2b52425e4dbdb2360d5e",
+    "readOnlyDmgFullBundleEqual": true,
+    "postTestsUnchanged": true
+  },
+  "gates": [
+    {
+      "kind": "scope-review",
+      "accepted": true,
+      "file": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/project-navigation-20261022/local-install/gates/scope-review.json",
+      "sha256": "b43371ac0c79a0eb551f8e035aa1ab349c35584403ad270981d7322c41fb1e8d"
+    },
+    {
+      "kind": "source-tests",
+      "accepted": true,
+      "file": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/project-navigation-20261022/local-install/gates/source-tests.json",
+      "sha256": "1b53476dc730830e275dc9c61c2f0cc6f04d3c5ccbe8fc236704137a005337bc"
+    },
+    {
+      "kind": "package-project",
+      "accepted": true,
+      "file": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/project-navigation-20261022/local-install/gates/package-project.json",
+      "sha256": "d6fef6028bfc1723f0dc3552a13ac3d62e5e655e7e7e9fa816ebedb1d505c7e1"
+    },
+    {
+      "kind": "package-ui",
+      "accepted": true,
+      "file": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/project-navigation-20261022/local-install/gates/package-ui.json",
+      "sha256": "4c5b48a9acc81edb595e463873f23fea142da6a59cb87b1c295db03ca9fd2be2"
+    },
+    {
+      "kind": "visual-review",
+      "accepted": true,
+      "file": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/project-navigation-20261022/local-install/gates/visual-review.json",
+      "sha256": "5a7503e2b4c5111ce894ff1b55bbb5affaee30bc30f8e51e05228ec7e07fde97"
+    },
+    {
+      "kind": "release",
+      "accepted": true,
+      "file": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/project-navigation-20261022/local-install/gates/release.json",
+      "sha256": "958e8cb30945871168585b53f435a848edd8ecef77bbddb78a147fb3baf2890f"
+    },
+    {
+      "kind": "dmg",
+      "accepted": true,
+      "file": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/project-navigation-20261022/local-install/gates/dmg.json",
+      "sha256": "f46ecc4dc20677b9c827587d8e71c9ba3cae8775575d3a47df0a4798fbb3e12a"
+    },
+    {
+      "kind": "post-integrity",
+      "accepted": true,
+      "file": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/project-navigation-20261022/local-install/gates/post-integrity.json",
+      "sha256": "673c9ad67309b566392282b9892dc478af770c15338c2ac87b3e281f360786cc"
+    },
+    {
+      "kind": "ui-baseline",
+      "accepted": true,
+      "file": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/project-navigation-20261022/local-install/gates/ui-baseline.json",
+      "sha256": "471ba447f49a6f4574f89fa6bffea6b06c5738408d504336037ac9fdcdf96634"
+    }
+  ],
+  "installation": {
+    "status": "exclusive-window-acquired; full backups and normal shutdown required",
+    "ownership": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/project-navigation-20261022/local-install/ownership.json",
+    "receiptDirectory": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/project-navigation-20261022/local-install"
+  },
+  "limitations": [
+    "API model requests used real DSH with owned loopback SSE fixtures; native Kimi used an actual ACP subprocess fixture. This does not certify every provider/account.",
+    "Mac arm64 ad-hoc signature; no notarization added.",
+    "No canonical/home change has yet been performed by this task; earlier failed candidate and test attempts retained."
+  ]
+}
