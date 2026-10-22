@@ -766,6 +766,7 @@ function createTeamAsyncCoordinator(deps) {
     return { activeRunIds: [...active.keys()], requiresReview: active.size > 0 };
   }
   return { submit, submitExisting, inspect, advance, recover, amend, accept, acknowledgePartial, refreshAuthorization,
+    isBusy: () => active.size > 0 || timers.size > 0,
     cancel: (ctx, rootId, requestId) => seal(ctx, rootId, requestId, 'cancel'),
     takeover: (ctx, rootId, requestId) => seal(ctx, rootId, requestId, 'takeover'), close,
     // Host lifecycle observation only, never a source of task/result truth.

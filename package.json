@@ -1,7 +1,7 @@
 {
   "name": "openbot",
   "productName": "OpenBot",
-  "version": "0.10.32",
+  "version": "0.12.0",
   "description": "OpenBot - local AI bots, private workspaces and task execution",
   "main": "main.js",
   "license": "MIT",
@@ -132,7 +132,7 @@
     "test:market-native": "node test/market-native.e2e.js",
     "test:closed-loop": "node test/closed-loop.e2e.js",
     "test:supervision-native": "node test/supervisor-native.e2e.js",
-    "test:executors": "node --test test/executor-*.test.js test/main-executor-boundary.test.js test/channel-executor-model.test.js test/agent-runtime-cleanup.test.js test/agent-acp-state.test.js test/agent-configuration.test.js",
+    "test:executors": "node --test test/executor-*.test.js test/main-executor-boundary.test.js test/channel-executor-model.test.js test/agent-runtime-cleanup.test.js test/agent-acp-state.test.js test/agent-configuration.test.js test/main-unified-executor-boundary.test.js",
     "test:executors-ui": "node test/unified-executors.e2e.js",
     "test:executors-native": "node test/executor-native-local.e2e.js"
   },

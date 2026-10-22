@@ -626,11 +626,22 @@ async function getUnifiedWorkspaceService() {
         recordBotCall(options.bot.id, 'unified-workspace', { spaceId: options.spaceId, threadId: options.thread.id });
         const descriptor = options.descriptor;
         if (descriptor.transport === 'api') {
-          await options.onSession({ sessionId: null, transport: 'api', sessionMode: 'openbot-transcript' });
-          return trackExecution(apiExecutor.runText({ bot: options.bot,
-            scope: { botId: options.bot.id, orgSpaceId: options.spaceId === 'personal' ? null : options.spaceId, conversationId: options.thread.id, mode: 'private' },
-            runId: options.runId, messages: options.messages, signal: options.signal,
-            beforeModel: options.beforeExecute, onModelDispatch: options.onDispatch }));
+          const runApi = async boundary => {
+            boundary.beforeModel();
+            await options.onSession({ sessionId: null, transport: 'api', sessionMode: 'openbot-transcript' });
+            return apiExecutor.runText({ bot: options.bot,
+              scope: { botId: options.bot.id, orgSpaceId: options.spaceId === 'personal' ? null : options.spaceId, conversationId: options.thread.id, mode: 'private' },
+              runId: options.runId, messages: options.messages, signal: boundary.signal,
+              beforeModel: boundary.beforeModel, onModelDispatch: boundary.onModelDispatch });
+          };
+          const boundary = { botId: options.bot.id, signal: options.signal,
+            beforeModel: options.beforeExecute, onModelDispatch: options.onDispatch };
+          // Personal runs share the same durable binding/outcome admission as
+          // ordinary chat. Scoped instances retain their independent identity.
+          if (options.spaceId === 'personal') return trackExecution(executorService.run({
+            botId: options.bot.id, runId: options.runId, signal: options.signal }, lease =>
+            executorDispatch.withLease(lease, () => runApi(executorDispatch.api(boundary, descriptor.adapterId)))));
+          return trackExecution(runApi(boundary));
         }
         const nativeOptions = { botId: options.bot.id, spec: descriptor.spec, transport: descriptor.transport,
           model: options.bot.agent?.model, cwd: options.cwd, sessionKey: options.sessionKey,
@@ -2318,7 +2329,7 @@ function stampName() {
 }
 
 function profileIdle() {
-  return !executionClosing && !magpieManager?.isBusy() && !supervisor?.state.missions.some(m => m.status === 'active') && !botServiceManager?.isBusy() && !feishuManager?.isBusy() && !streams.size && !toolRuns.size && !screenClaims.size && !healthChecks.size && !executions.size &&
+  return !executionClosing && !projectCollaborationHost?.isBusy() && !magpieManager?.isBusy() && !supervisor?.state.missions.some(m => m.status === 'active') && !botServiceManager?.isBusy() && !feishuManager?.isBusy() && !streams.size && !toolRuns.size && !screenClaims.size && !healthChecks.size && !executions.size &&
     !(desktopSteering && desktopSteering.snapshot().lanes.some(lane => lane.activeStreamId || lane.pendingStreamId || lane.blocked)) &&
     !hub.chains.size && !hub.turns.size && !hub.pendingBindings.size && !cloudOnboarding?.active &&
     !board.list().some(t => ['queued', 'running'].includes(t.status) || t.remoteCancelPending || ['sending', 'unknown'].includes(t.remoteSubmission));

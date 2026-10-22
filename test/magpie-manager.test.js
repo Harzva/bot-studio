@@ -21,6 +21,9 @@ test('original plugin: native carrier, real DSH services, sync, secret, stop and
  const used=await manager.useModel({modelId:'owned/model'});assert.equal(used.ok,true);assert.equal(config.effective(used.profileId).model,'owned/model');
  await manager.disable();assert.equal(fs.existsSync(origin),false);assert.equal(manager.status().status.enabled,false);
  await manager.enable();assert.equal(manager.status().status.state,'active');await manager.disable();
+ // The merged unified-profile boundary must inventory the real carrier after restart.
+ const inventory=require('../src/unified-workspace-profile').businessInventory(home);assert(inventory.includePaths.includes('dsh-apps'));
+ const carrier=path.join(home,'dsh-apps/runtime/home/dsh/profiles/magpie/node_modules/@straydragon/dsh-x-magpie');assert.equal(fs.lstatSync(carrier).isSymbolicLink(),false);
  const reopened=new MagpieManager({home,config});assert.equal(reopened.status().status.enabled,false);assert.equal(reopened.status().status.installed.version,'0.7.2');await reopened.close();
 });
 test('invalid gateway and changed installed bundle fail without a running service',async t=>{

@@ -306,7 +306,12 @@
       var type = String(event && (event.type || event.reason) || 'changed');
       if (type === 'revoked' || type === 'disconnected' || type === 'invalidate') {
         securityEpoch++;
+        // Keep only the opaque selection identity. All private content and
+        // in-flight replies are discarded; refreshProject reauthorizes the ID
+        // against the new task list before displaying any details.
+        var reselectTaskId = state.selectedTaskId;
         clearAllData();
+        if (type !== 'disconnected') state.selectedTaskId = reselectTaskId;
         state.error = type === 'disconnected' ? tr('宿主连接已断开。请重试以重新读取。', 'The host connection closed. Retry to read again.') : '';
         state.status = type === 'revoked' ? tr('访问权限已变化，正在重新核对授权。', 'Access changed; checking authorization again.') : '';
         renderAll();

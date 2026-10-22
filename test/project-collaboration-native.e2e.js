@@ -817,6 +817,11 @@ async function runNativeAcceptance() {
   } catch (error) {
     report.ok = false; report.status = 'failed'; report.errors.push({ message: error.message, stack: error.stack || '' });
     report.failedAt = new Date().toISOString();
+    try { if(page) report.failureDom = await page.evaluate(() => ({
+      engineering: document.querySelector('#project-collaboration-engineering')?.innerText,
+      focusKeys: Array.from(document.querySelectorAll('#project-collaboration-engineering [data-opc-focus]')).map(n => ({key:n.dataset.opcFocus,text:n.innerText,pressed:n.getAttribute('aria-pressed')})),
+      scope: typeof unifiedWorkspaceScope === 'function' ? unifiedWorkspaceScope() : null
+    })); } catch (diagnosticError) { report.diagnosticError=diagnosticError.message; }
     saveReport(); // Preserve launch failures before any asynchronous teardown.
     try { if (page) await screenshot('failure'); } catch (screenshotError) { report.errors.push({ message: 'failure screenshot: ' + screenshotError.message }); }
   } finally {

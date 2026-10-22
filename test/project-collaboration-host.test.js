@@ -25,3 +25,15 @@ test('closing during team initialization drains the resulting service exactly on
   const closing = host.close(); release({ async close() { calls++; return { activeRunIds: [], requiresReview: false }; } });
   await Promise.all([enabling, closing]); await host.close(); assert.equal(calls, 1);
 });
+test('host lifecycle reports a pending command and a running coordinator without exposing task data', async () => {
+  let release, busy = false;
+  const pending = new Promise(resolve => { release = resolve; });
+  const host = createProjectCollaborationHost({ assertOpen() {}, getWorkspace: async () => ({}),
+    getTeamAsync: async () => ({ isBusy: () => busy }),
+    createBridge(ports) { return { async setEnabled() { await ports.getTeamAsync(await ports.getWorkspace()); },
+      async call() { await pending; return {}; }, dispose() {} }; } });
+  await host.enable(true); assert.equal(host.isBusy(), false);
+  const call = host.call('read', {}, {}); assert.equal(host.isBusy(), true);
+  release(); await call; assert.equal(host.isBusy(), false);
+  busy = true; assert.equal(host.isBusy(), true); busy = false; assert.equal(host.isBusy(), false);
+});

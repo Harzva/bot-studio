@@ -36,7 +36,7 @@ test('legacy disk data gets sidebar defaults without rewriting it or changing co
   const loaded = f.store.load();
   assert.deepEqual(loaded.sidebarViews, defaults.sidebarViews);
   assert.equal(loaded.sidebarSwitchStyle, defaults.sidebarSwitchStyle);
-  assert.deepEqual(loaded.bots, f.initial.bots);
+  assert.deepEqual(loaded.bots, f.initial.bots.map(bot => ({ ...bot, supervisionEnabled: false })));
   assert.deepEqual(loaded.shared, f.initial.shared);
   assert.deepEqual(fs.readFileSync(f.store.file), bytes);
   loaded.sidebarViews.pop();
@@ -53,7 +53,7 @@ test('host preferences save canonical selections through the existing revision a
   assert.deepEqual(restarted.sidebarViews, ['bots', 'files']);
   assert.equal(restarted.sidebarSwitchStyle, 'dropdown');
   assert.equal(restarted.settingsPreferencesRevision, 1);
-  assert.deepEqual(restarted.bots, f.initial.bots); assert.deepEqual(restarted.shared, f.initial.shared);
+  assert.deepEqual(restarted.bots, f.initial.bots.map(bot => ({ ...bot, supervisionEnabled: false }))); assert.deepEqual(restarted.shared, f.initial.shared);
   await assert.rejects(owner.settingsUpdate({ target: 'preferences', expectedRevision: 0, patch: defaults }), { code: 'STALE_REVISION' });
   assert.equal(f.commits.length, 1);
   await owner.settingsUpdate({ target: 'preferences', expectedRevision: 1, patch: defaults });

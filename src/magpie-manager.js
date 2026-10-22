@@ -45,7 +45,24 @@ class MagpieManager {
   const token=randomBytes(32).toString('hex'),socketPath=path.join(temp,'control.sock');
   const pluginFile=path.join(base,'native-carrier.mjs');const cordis=resolveDshRuntimeModule(require.resolve('@deepseek-ai/cordis'));
   fs.writeFileSync(pluginFile,fs.readFileSync(path.join(__dirname,'magpie-native-services.mjs'),'utf8').replace('__OPENBOT_CORDIS__',cordis),{mode:0o600});
-  const link=path.join(profile,'node_modules',PLUGIN);if(fs.existsSync(link)||fs.lstatSync(path.dirname(link)).isDirectory()){try{const s=fs.lstatSync(link);if(!s.isSymbolicLink())fail('MAGPIE_STORAGE','插件运行目录存在未知文件。');fs.unlinkSync(link);}catch(e){if(e.code!=='ENOENT')throw e;}}fs.symlinkSync(i.bundlePath,link);
+  // Keep the disposable carrier portable and compatible with the profile's
+  // no-symlink archive boundary. Never replace unknown runtime contents.
+  const link=path.join(profile,'node_modules',PLUGIN);
+  let copied=false;
+  try {
+   const stat=fs.lstatSync(link);
+   if(stat.isSymbolicLink()) {
+    if(fs.realpathSync(link)!==fs.realpathSync(i.bundlePath))fail('MAGPIE_STORAGE','插件运行目录包含未知链接。');
+    fs.unlinkSync(link);
+   } else {
+    if(!stat.isDirectory()||rt.fingerprintBundle(link,{version:i.version}).sha256!==i.bundleSha256)fail('MAGPIE_STORAGE','插件运行目录存在未知文件。');
+    copied=true;
+   }
+  } catch(error) { if(error.code!=='ENOENT')throw error; }
+  if(!copied)fs.cpSync(i.bundlePath,link,{recursive:true,dereference:false,filter:source=>{
+   if(fs.lstatSync(source).isSymbolicLink())fail('MAGPIE_STORAGE','插件文件不能包含链接。');return true;
+  }});
+  if(rt.fingerprintBundle(link,{version:i.version}).sha256!==i.bundleSha256)fail('MAGPIE_CHANGED','插件运行副本校验失败。');
   fs.writeFileSync(path.join(profile,'package.json'),JSON.stringify({name:'openbot-magpie-services',private:true,dependencies:{[PLUGIN]:i.version},dsh:{profile:{bundles:['@deepseek-ai/dsh-sdk-minimal',PLUGIN]}}}),{mode:0o600});
   const seed={displayName:'OpenBot control',api:'openai-completions',baseURL:'http://127.0.0.1:9/v1',apiKeyEnv:'OPENBOT_UNUSED_KEY',models:[{id:'control',name:'Control',contextWindow:2048,maxTokens:128}]};
   fs.writeFileSync(path.join(profile,'cordis.patch.yml'),JSON.stringify([

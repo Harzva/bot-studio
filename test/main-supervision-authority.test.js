@@ -10,7 +10,7 @@ function authorityFixture(){
  return{get state(){return state;},authority:createSupervisionAuthority({getState:()=>state,commitState:next=>{state=next;return{ok:true};}})};
 }
 test('owner IPC permission handlers reject other windows and subframes before any setter call',()=>{
- const f=authorityFixture(),ipc=new Map(),sender={mainFrame:{}},sandbox={profileWriteBlocked:false,OWNER_SETTING_CHANNELS:require('../src/agent-settings-owner-actions').OWNER_SETTING_CHANNELS,ownerSettingHandlers:new Map(),ipcMain:{handle:(k,h)=>ipc.set(k,h)},win:{webContents:sender,isDestroyed:()=>false},supervisionAuthority:f.authority,assertExecutionOpen(){}};
+ const f=authorityFixture(),ipc=new Map(),sender={mainFrame:{}},sandbox={profileWriteBlocked:false,unifiedProfileShutdownFence:false,executionClosing:false,OWNER_SETTING_CHANNELS:require('../src/agent-settings-owner-actions').OWNER_SETTING_CHANNELS,ownerSettingHandlers:new Map(),ipcMain:{handle:(k,h)=>ipc.set(k,h)},win:{webContents:sender,isDestroyed:()=>false},supervisionAuthority:f.authority,assertExecutionOpen(){}};
  vm.runInNewContext(slice('  const handle = (channel, handler)',"  handle('app:info',")+slice("  handle('supervision-permission:get'","  handle('supervision:list'"),sandbox);
  const set=ipc.get('supervision-permission:set');
  for(const e of [{sender:{},senderFrame:{}},{sender,senderFrame:{}}])assert.throws(()=>set(e,{botId:'owner',enabled:false,expectedRevision:1}),/拒绝非工作台/);

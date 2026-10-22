@@ -38,6 +38,9 @@ function validateCandidate() {
   assert.equal(build.version, require('../package.json').version); assert.equal(pkg.version, build.version);
   return { app: appPath, sourceSha256: build.sourceSha256, version: build.version };
 }
+// Source-only runs may write into this checkout's sibling research evidence.
+// Packaged candidate/canonical admission remains unchanged.
+if (!appPath) evidenceRoots.push(path.resolve(root, '..', 'research/consolidation-20261022'));
 function validateOutput() {
   const evidenceRoot = evidenceRoots.find(directory => out.startsWith(directory + path.sep));
   assert.ok(evidenceRoot, 'Output must stay inside this task\'s evidence directory');

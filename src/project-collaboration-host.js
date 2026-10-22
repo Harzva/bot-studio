@@ -2,7 +2,7 @@
 // Optional presentation/command bridge over the existing workspace and coordinator.
 // Feature disable tears down module subscriptions; it does not delete host facts.
 function createProjectCollaborationHost({ getWorkspace, getTeamAsync, assertOpen, onChanged = () => {}, createBridge } = {}) {
-  let workspace, team, teamPending, bridge, closePromise, closed = false, closing = false, authorityVersion = 0;
+  let workspace, team, teamPending, bridge, closePromise, closed = false, closing = false, authorityVersion = 0, activeCalls = 0;
   const listeners = new Set();
   function authorize(selection) {
     if (closed || closing || !workspace) return false;
@@ -28,7 +28,11 @@ function createProjectCollaborationHost({ getWorkspace, getTeamAsync, assertOpen
   }
   return {
     async enable(value) { assertOpen(); return instance().setEnabled(value); },
-    async call(method, selection, input) { assertOpen(); return instance().call(method, selection, input); },
+    isBusy() { return activeCalls > 0 || !!(teamPending && !team) || !!team?.isBusy(); },
+    async call(method, selection, input) {
+      assertOpen(); activeCalls++;
+      try { return await instance().call(method, selection, input); } finally { activeCalls--; }
+    },
     invalidate(type = 'changed', payload = {}) {
       if (closed || closing) return;
       if (type !== 'changed') { authorityVersion++; team?.policyChanged(); }

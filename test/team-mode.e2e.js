@@ -14,10 +14,10 @@ const { validateProjectCollaborationCandidate } = require('./project-collaborati
 const evidenceRoot = path.resolve(root,'..','native-mainline-evidence','20261021-team-mode');
 
 // Only the frozen unified candidate is added here; canonical authorization is unchanged.
-const unifiedEvidenceRoot = path.resolve(root, '..', 'native-mainline-evidence', '20261021-unified-workspace');
-const unifiedCandidate = path.join(unifiedEvidenceRoot, 'package/frozen11/output/OpenBot-darwin-arm64/OpenBot.app');
-function validateUnifiedCandidate(candidate, evidenceOutput) {
-  if (candidate !== unifiedCandidate) return false;
+const frozenWorkspaceEvidenceRoot = path.resolve(root, '..', 'native-mainline-evidence', '20261021-unified-workspace');
+const frozenWorkspaceCandidate = path.join(frozenWorkspaceEvidenceRoot, 'package/frozen11/output/OpenBot-darwin-arm64/OpenBot.app');
+function validateFrozenWorkspaceCandidate(candidate, evidenceOutput) {
+  if (candidate !== frozenWorkspaceCandidate) return false;
   const regular = (file, directory) => {
     const stat = fs.lstatSync(file);
     assert(!stat.isSymbolicLink() && fs.realpathSync(file) === file, 'candidate paths cannot follow symlinks');
@@ -27,7 +27,7 @@ function validateUnifiedCandidate(candidate, evidenceOutput) {
   const archive = path.join(candidate, 'Contents/Resources/app.asar');
   const executable = path.join(candidate, 'Contents/MacOS/OpenBot');
   regular(archive, false); regular(executable, false); fs.accessSync(executable, fs.constants.X_OK);
-  assert(evidenceOutput.startsWith(unifiedEvidenceRoot + path.sep), 'candidate output must stay in unified evidence');
+  assert(evidenceOutput.startsWith(frozenWorkspaceEvidenceRoot + path.sep), 'candidate output must stay in unified evidence');
   const asar = require('@electron/asar'), crypto = require('node:crypto');
   const build = JSON.parse(asar.extractFile(archive, 'build-info.json').toString());
   const pkg = JSON.parse(asar.extractFile(archive, 'package.json').toString());
@@ -43,7 +43,7 @@ function validateUnifiedCandidate(candidate, evidenceOutput) {
     return normalized;
   };
   assert.deepEqual(pkg, normalizePackage(require('../package.json')), 'candidate normalized package identity');
-  const frozenFile = path.join(unifiedEvidenceRoot, 'package/frozen11/frozen-release-input.json');
+  const frozenFile = path.join(frozenWorkspaceEvidenceRoot, 'package/frozen11/frozen-release-input.json');
   regular(frozenFile, false);
   const frozen = JSON.parse(fs.readFileSync(frozenFile, 'utf8'));
   assert.equal(frozen.sourceRoot, root); assert.equal(frozen.candidateApp, candidate);
@@ -106,7 +106,7 @@ const integrationRoot = path.resolve(root, '..', 'native-mainline-evidence', '20
 const integrationCandidate = path.join(integrationRoot, 'candidate', 'OpenBot.app');
 let installedAuthorization=null;
 if(selectedApp===canonicalApp)installedAuthorization=validateInstalledAuthorization();
-else if(selectedApp && !validateProjectCollaborationCandidate(process.env.OPENBOT_E2E_APP, output, root) && !validateUnifiedCandidate() && !validateIntegrationCandidate()){
+else if(selectedApp && !validateProjectCollaborationCandidate(process.env.OPENBOT_E2E_APP, output, root) && !validateFrozenWorkspaceCandidate(selectedApp, output) && !validateUnifiedCandidate() && !validateIntegrationCandidate()){
  const actual=fs.realpathSync(selectedApp);
  if(!selectedApp.endsWith('.app')||fs.existsSync(canonicalApp)&&actual===fs.realpathSync(canonicalApp)||!actual.startsWith(evidenceRoot+path.sep))throw new Error('Only this run’s owned evidence candidate .app is allowed; canonical requires its exact authorized path');
 }

@@ -379,6 +379,7 @@ class TeamAsyncService {
   policyChanged() {
     for (const [rootId, ctx] of this.roots) { try { this.core.refreshAuthorization(ctx, rootId); } catch (error) { this.onError(error); } }
   }
+  isBusy() { return this.core.isBusy(); }
   async close() { this.closing = true; const result = await this.core.close(); this.protocol.clear(); return result; }
 }
 module.exports = { TeamAsyncService, DEFINITIONS };

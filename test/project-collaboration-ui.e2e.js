@@ -347,6 +347,15 @@ async function testUI() {
   await waitForText('.opc-message-list', '验收前请先读取原始运行成果');
   await page.getByRole('button', { name: '查看成果' }).click();
   await waitForText('.opc-result-text', '已确认的宿主成果');
+  // Generic host state notifications also fence authorization. Retain only
+  // the selected task ID while discarding private data and reauthorizing it.
+  for (let repeat = 0; repeat < 3; repeat++) {
+    await page.evaluate(() => window.__opcEmit({ type: 'revoked', spaceId: 'rd' }));
+    assert.equal(await page.locator('.opc-result-text').count(), 0);
+    await page.locator('[data-opc-focus="load-result-b-3"]').waitFor({ state: 'visible' });
+    assert.equal(await page.locator('[data-opc-focus="task-row-b-3"]').getAttribute('aria-pressed'), 'true');
+  }
+  check('repeated-authorization-refresh-clears-private-results-and-reauthorizes-the-same-selected-task', { repeats: 3 });
   await page.evaluate(() => { window.__opcFixture.revoked = true; window.__opcEmit({ type: 'revoked', spaceId: 'rd' }); });
   const immediatelyCleared = await page.evaluate(() => ({ result: !!document.querySelector('.opc-result-text'), messages: !!document.querySelector('.opc-message-text'), pending: !!document.querySelector('.opc-pending-message') }));
   assert.deepEqual(immediatelyCleared, { result: false, messages: false, pending: false }, 'revocation must clear private UI synchronously');
