@@ -376,6 +376,7 @@
           switcherMount.removeAttribute('aria-orientation');
           var select = el('select', 'ouw-switcher-select');
           select.setAttribute('aria-label', tr('工作空间视角', 'Workspace views'));
+          select.title = tr('切换工作空间视角', 'Switch workspace view');
           select.setAttribute('aria-controls', 'ouw-list-panel');
           visible.forEach(function (name) {
             var labels = viewLabels[name];
@@ -402,6 +403,7 @@
           visible.forEach(function (name) {
             var labels = viewLabels[name];
             var item = button(tr(labels[0], labels[1]), 'ouw-switcher-tab', function () { setView(name); });
+            item.title = tr(labels[0], labels[1]);
             item.dataset.ouwView = name;
             item.id = 'ouw-view-' + name;
             item.setAttribute('role', 'tab');

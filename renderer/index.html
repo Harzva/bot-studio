@@ -14,6 +14,7 @@
 <link rel="stylesheet" href="openbot-org-chart.css">
 <link rel="stylesheet" href="openbot-bot-dashboard.css">
 <link rel="stylesheet" href="openbot-chat-handoffs.css">
+<link rel="stylesheet" href="openbot-chat-message-actions.css">
 <style>
 :root{
   --bg:#0e1014; --bg-side:#14171c; --bg-panel:#181c22; --bg-hover:#1f242c; --bg-active:#232a34;
@@ -839,12 +840,13 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
     <div id="bot-list"></div>
     <div class="side-navigation" aria-label="应用操作" data-i18n-aria-label-zh="应用操作" data-i18n-aria-label-en="App actions">
       <button class="side-action" id="btn-hidden-bots" type="button" aria-pressed="false" hidden data-i18n-zh="隐藏空间" data-i18n-en="Hidden Bots">隐藏空间</button>
-      <button class="side-action" id="btn-cloud" data-i18n-zh="连接云端" data-i18n-en="Connect cloud">连接云端</button>
-      <button class="side-action" id="btn-agents" data-i18n-zh="智能体工作空间" data-i18n-en="Local agents">智能体工作空间</button>
-      <button class="side-action" id="btn-settings" data-i18n-zh="设置" data-i18n-en="Settings">设置</button>
+      <button class="side-action" id="btn-cloud" title="连接云端" data-i18n-title-zh="连接云端" data-i18n-title-en="Connect cloud" data-i18n-zh="连接云端" data-i18n-en="Connect cloud">连接云端</button>
+      <button class="side-action" id="btn-agents" title="智能体工作空间" data-i18n-title-zh="智能体工作空间" data-i18n-title-en="Local agents" data-i18n-zh="智能体工作空间" data-i18n-en="Local agents">智能体工作空间</button>
+      <button class="side-action" id="btn-settings" title="设置" data-i18n-title-zh="设置" data-i18n-title-en="Settings" data-i18n-zh="设置" data-i18n-en="Settings">设置</button>
     </div>
     <div class="side-footer"><span id="browser-demo-note" data-i18n-zh="浏览器模式仅供演示；真实接入请用桌面版" data-i18n-en="Browser demo only. Use the desktop app for real connections.">浏览器模式仅供演示；真实接入请用桌面版</span></div>
   </aside>
+  <div id="sidebar-resize-handle" role="separator" aria-orientation="vertical" aria-valuemin="60" aria-valuemax="360" aria-valuenow="232" aria-label="调整 BOT 侧栏宽度" title="拖动调整宽度；双击恢复默认" tabindex="0" data-i18n-aria-label-zh="调整 BOT 侧栏宽度" data-i18n-aria-label-en="Resize BOT sidebar" data-i18n-title-zh="拖动调整宽度；双击恢复默认" data-i18n-title-en="Drag to resize; double-click to restore default"></div>
   <main id="main">
     <div id="empty-state" class="empty-state hidden">
       <div class="es-title" data-i18n-zh="还没有机器人" data-i18n-en="No Bots yet">还没有机器人</div>
@@ -961,7 +963,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
 <div id="set-mask" class="hidden">
   <div class="modal settings-modal" role="dialog" aria-modal="true" aria-labelledby="set-title">
     <aside class="settings-sidebar">
-    <h3 id="set-title" data-i18n-zh="设置" data-i18n-en="Settings">设置</h3>
+    <div class="settings-sidebar-heading"><button type="button" class="settings-back" id="set-back" aria-label="返回上一页" title="返回聊天" data-i18n-aria-label-zh="返回上一页" data-i18n-aria-label-en="Go back" data-i18n-title-zh="返回聊天" data-i18n-title-en="Back to chat"><span data-settings-icon="arrowLeft"></span></button><h3 id="set-title" data-i18n-zh="设置" data-i18n-en="Settings">设置</h3></div>
     <label class="settings-search"><svg class="ob-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></svg><input type="search" id="set-search" placeholder="搜索设置" aria-label="搜索设置" autocomplete="off" spellcheck="false" data-i18n-placeholder-zh="搜索设置" data-i18n-placeholder-en="Search settings" data-i18n-aria-label-zh="搜索设置" data-i18n-aria-label-en="Search settings"></label>
     <div class="settings-nav-label" data-i18n-zh="应用" data-i18n-en="App">应用</div>
     <div class="settings-tabs" role="tablist" aria-label="设置分类" aria-orientation="vertical" data-i18n-aria-label-zh="设置分类" data-i18n-aria-label-en="Settings categories">
@@ -1485,6 +1487,8 @@ node integrations/channels/weixin.mjs login</code></pre>
 <script src="openbot-companion.js"></script>
 <script src="openbot-brand.js"></script>
 <script src="openbot-icons.js"></script>
+<script src="openbot-chat-message-actions.js"></script>
+<script src="openbot-sidebar-resize.js"></script>
 <script src="openbot-brand-motion.js"></script>
 <script src="delegation-graph-view.js"></script>
 <script src="openbot-canvas.js"></script>
@@ -2772,7 +2776,7 @@ function refreshBotInteractions(snapshot){
     if (row){
       var owner=botById(id), presence=presenceFor(id), select=row.querySelector('.bot-select');
       select.setAttribute('aria-label',tr("切换到 ", "Switch to ")+(owner && owner.name || '')+tr("，", ", ")+presence.label+(text?tr("，", ", ")+text:''));
-      select.title=text ? owner.name+' · '+text : '';
+      select.title=owner.name+(text?' · '+text:'');
     }
     if (option){
       var ownerBot=botById(id);
@@ -2840,7 +2844,7 @@ function renderSidebar(){
     var tags = botTagsFor(b).slice(0,3).map(function(tag){ return '<span class="bot-type-tag" data-tag-type="'+esc(tag.type || 'custom')+'">'+esc(tag.label || '')+'</span>'; }).join('');
     var relationsLabel = tr("工程与文件", "Projects and files");
     return '<div class="'+cls+'" data-id="'+esc(b.id)+'">'
-      + ("<button type=\"button\" class=\"bot-select\" aria-label=\"" + tr("切换到 ", "Switch to "))+esc(b.name)+'"></button>'+botAvatarStack(b,avatar,true)
+      + ("<button type=\"button\" class=\"bot-select\" aria-label=\"" + tr("切换到 ", "Switch to "))+esc(b.name)+'" title="'+esc(b.name)+'"></button>'+botAvatarStack(b,avatar,true)
       + '<div class="meta"><div class="bname">'+botNameMarkup(b)+(b.id===state.primaryBotId?primaryMarkHtml():'')+'</div>'+(tags?("<div class=\"bot-type-tags\" title=\"" + tr("类型与所属空间", "Types and Spaces") + "\">")+tags+'</div>':'')+'<div class="bsub">'+esc(sub)+'</div></div>'
       + dot
       + '<button type="button" class="bot-association-menu-trigger" data-ouw-bot-relations-menu-id="'+esc(b.id)+'" aria-label="'+esc(relationsLabel)+'" title="'+esc(relationsLabel)+'" aria-haspopup="menu" aria-expanded="false">⋯</button>'
@@ -3540,12 +3544,14 @@ function renderChat(){
     return;
   }
   box.innerHTML = b.messages.map(function(m,index){
-    if (m.role === 'user') return '<div class="msg user" data-chat-index="'+index+'">'+esc(m.text)+'</div>';
+    var messageActions = window.OpenBotChatMessageActions
+      ? window.OpenBotChatMessageActions.markup(m,index,b.id) : '';
+    if (m.role === 'user') return '<div class="msg user" data-chat-index="'+index+'" data-chat-bot-id="'+esc(b.id)+'">'+esc(m.text)+messageActions+'</div>';
     var bits = metaBits(m.model, m.usage, m.ctx);
     if (state.showToolDetails === true && m.kind === 'task') bits.unshift(tr("派单 · ", "Delegation · ") + (m.agent || tr("执行层", "Executor")));
     if (state.showToolDetails === true && m.look) bits.unshift(tr("看一眼", "Inspect") + (m.shotAt ? ' · ' + timeAgo(m.shotAt) + tr("的屏幕", "'s screen") : ''));
     var meta = bits.length ? '<span class="meta">'+esc(bits.join(' \u00b7 '))+'</span>' : '';
-    return '<div class="msg bot'+(m.look ? ' look' : '')+'" data-chat-index="'+index+'">'+esc(m.text)+meta+messageFileCard(b, m)+'</div>';
+    return '<div class="msg bot'+(m.look ? ' look' : '')+'" data-chat-index="'+index+'" data-chat-bot-id="'+esc(b.id)+'">'+esc(m.text)+meta+messageFileCard(b, m)+messageActions+'</div>';
   }).join('');
   Array.prototype.forEach.call(box.querySelectorAll('[data-view-msg-file]'), function(x){
     x.addEventListener('click', function(){
@@ -3569,9 +3575,13 @@ function appendMsg(role, text){
   if (hint) hint.remove();
   var d = document.createElement('div');
   d.className = 'msg ' + role;
-  d.textContent = text;
   var bot = activeBot(), last = bot && bot.messages && bot.messages[bot.messages.length-1];
-  if ((role === 'user' || role === 'bot') && last && last.role === role && last.text === text) d.dataset.chatIndex = bot.messages.length-1;
+  if ((role === 'user' || role === 'bot') && last && last.role === role && last.text === text){
+    d.dataset.chatIndex = bot.messages.length-1;
+    d.dataset.chatBotId = bot.id;
+    d.textContent = text;
+    if (window.OpenBotChatMessageActions) d.insertAdjacentHTML('beforeend',window.OpenBotChatMessageActions.markup(last,bot.messages.length-1,bot.id));
+  } else d.textContent = text;
   box.appendChild(d);
   window.OpenBotChatLayout.afterChatRender(activeBot());
   scrollChat();
@@ -8549,6 +8559,14 @@ function wireBridge(){
     var finalText = String(p.text || cur.text || '').trim();
     var bot = botById(cur.botId);
     var persisted = bot && p.messageId ? bot.messages.filter(function(m){ return m && m.id === p.messageId; })[0] : null;
+    var returnedMessage = p.message && typeof p.message === 'object' ? p.message : null;
+    var returnedTraceId = returnedMessage && (returnedMessage.requestId || returnedMessage.runId);
+    var returnedMessageMatches = returnedMessage && persisted && String(p.messageId || '') === String(persisted.id || '')
+      && (!returnedMessage.id || String(returnedMessage.id) === String(p.messageId));
+    if (returnedMessageMatches && returnedTraceId){
+      if (returnedMessage.requestId && !persisted.requestId) persisted.requestId = String(returnedMessage.requestId);
+      if (returnedMessage.runId && !persisted.runId) persisted.runId = String(returnedMessage.runId);
+    }
     if (persisted && persisted.text) finalText = String(persisted.text);
     if (!finalText) finalText = tr("（这次没有返回内容）", "(No content returned)");
     if (bot){
@@ -8771,6 +8789,29 @@ function init(){
     if (activePending()) stopStreaming(); else sendMessage();
   });
   window.OpenBotChatLayout.init();
+  if (window.OpenBotSidebarResize) window.OpenBotSidebarResize.init();
+  if (window.OpenBotChatMessageActions) window.OpenBotChatMessageActions.init($('#messages'), {
+    resolveMessage:function(node){
+      var botId=node&&node.dataset&&node.dataset.chatBotId;
+      var index=Number(node&&node.dataset&&node.dataset.chatIndex);
+      var bot=botId&&botById(botId);
+      if(!bot||!Number.isInteger(index)||index<0)return null;
+      return bot.messages&&bot.messages[index]||null;
+    },
+    onCopy:function(text,kind){
+      if(!navigator.clipboard||typeof navigator.clipboard.writeText!=='function'){
+        toast(tr("无法访问剪贴板", "Clipboard access is unavailable"));
+        return Promise.resolve(false);
+      }
+      return navigator.clipboard.writeText(String(text)).then(function(){
+        toast(kind==='requestId'?tr("已复制请求 ID", "Request ID copied"):tr("已复制", "Copied"));
+        return true;
+      }).catch(function(error){
+        toast(tr("复制失败：", "Couldn't copy: ")+((error&&error.message)||error));
+        return false;
+      });
+    }
+  });
   personalComposer=window.OpenBotComposerDrafts.create($('#chat-input'),{resize:window.OpenBotChatLayout.resize});
   window.OpenBotDialogs.init();
   initRoleLabelSettings();
@@ -8865,6 +8906,7 @@ function init(){
   $('#fleet-pull').addEventListener('click', pullFleet);
 
   $('#set-close').addEventListener('click', closeSettings);
+  $('#set-back').addEventListener('click', closeSettings);
   $('#set-save').addEventListener('click', saveSettings);
   $('#set-test').addEventListener('click', testConn);
   $('#set-mask').addEventListener('click', function(e){ if (e.target === this) closeSettings(); });
