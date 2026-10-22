@@ -54,12 +54,10 @@
       });
     });
 
-    [byId('apps-open-model-settings'), byId('apps-open-model-settings-button')].forEach(function (button) {
-      if (button) button.addEventListener('click', openModelSettings);
-    });
-    [byId('apps-create-local-agent'), byId('apps-create-local-agent-button')].forEach(function (button) {
-      if (button) button.addEventListener('click', openAgentCreation);
-    });
+    var modelPath = byId('apps-open-model-settings');
+    var agentPath = byId('apps-create-local-agent');
+    if (modelPath) modelPath.addEventListener('click', openModelSettings);
+    if (agentPath) agentPath.addEventListener('click', openAgentCreation);
   }
 
   function start() {

@@ -258,6 +258,9 @@ async function fill(name, appId) {
     await launch();
     check('Opening settings does not connect SDK or call model', (await status()).connections.length === 0 && (await fakeState()).sockets === 0 && calls.length === 0);
     check('BOT API/MCP panel and all 28 catalog cards remain present', await page.locator('#bot-service-settings').count() === 1 && await page.locator('.apps-card[data-app]').count() === 28 && await page.locator('.apps-catalog-card').count() === 24);
+    check('API model and local-agent setup have one clear connection-path entry each',
+      await page.locator('#apps-open-model-settings').count() === 1 && await page.locator('#apps-create-local-agent').count() === 1 &&
+      await page.locator('#apps-open-model-settings-button, #apps-create-local-agent-button, #apps-inbound-settings').count() === 0);
     await shot('interconnect-zh-light-overview', '.apps-intro');
     await shot('feishu-zh-light-empty');
     await fill('Owned Feishu', 'cli_0123456789abcdef');
@@ -325,6 +328,9 @@ async function fill(name, appId) {
     await page.locator('#feishu-connection-list').selectOption(second.id); await page.locator('#feishu-remove').click();
     await until(async () => (await status()).connections.length === 1, 'remove');
     check('Removing one connection preserves another', (await status()).connections[0].id === first.id);
+    check('API model and local-agent setup each have one application-page entrance',
+      await page.locator('#apps-open-model-settings').count() === 1 && await page.locator('#apps-create-local-agent').count() === 1 &&
+      await page.locator('#apps-open-model-settings-button, #apps-create-local-agent-button, #apps-inbound-settings').count() === 0);
     await page.locator('#apps-open-model-settings').click();
     check('External API setup opens real existing model settings', await page.locator('#set-tab-model').getAttribute('aria-selected') === 'true' && await page.locator('#set-panel-model').isVisible());
     await page.locator('#set-tab-apps').click();

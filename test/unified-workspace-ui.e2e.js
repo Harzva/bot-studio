@@ -359,7 +359,9 @@ async function closeAndWaitForArchive() {
     report.taskId = createdTask.id;
     await shot('task-detail');
     check('Project details expose a real create-task path with the selected owner BOT and acceptance criteria');
-    await page.locator('.ouw-page:not([hidden]) .ouw-page-body').getByRole('button', { name: 'Start task', exact: true }).click();
+    const startTaskButtons = page.getByRole('button', { name: 'Start task', exact: true });
+    assert.equal(await startTaskButtons.count(), 1, 'a task page must expose one Start task action in the composer');
+    await page.locator('.ouw-composer-host').getByRole('button', { name: 'Start task', exact: true }).click();
     const modelRequestDeadline = Date.now() + 20000;
     while (!localApiRequests.length && Date.now() < modelRequestDeadline) await new Promise(resolve => setTimeout(resolve, 50));
     assert.equal(localApiRequests.length, 1, 'the isolated task should dispatch exactly once to the owned loopback provider');

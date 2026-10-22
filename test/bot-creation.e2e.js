@@ -60,7 +60,7 @@ function validateUnifiedCandidate(candidate, evidenceOutput) {
 
 const selectedApp = process.env.OPENBOT_E2E_APP && path.resolve(process.env.OPENBOT_E2E_APP);
 const output = path.resolve(process.env.OPENBOT_E2E_OUT || path.join(root, '../native-mainline-evidence/20261021-executor-logos/ui'));
-if (selectedApp) assert(validateUnifiedCandidate(selectedApp, output), 'Only the exact frozen unified candidate is allowed');
+if (selectedApp) assert(require('./consolidation-candidate-helper').validateConsolidatedCandidate(selectedApp, output, root) || validateUnifiedCandidate(selectedApp, output), 'Only an exact verified frozen candidate is allowed');
 const executable = selectedApp && path.join(selectedApp, 'Contents/MacOS/OpenBot');
 const owned = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-creation-ui-owned-')));
 const userData = path.join(owned, 'data'), userHome = path.join(owned, 'home'), binDir = path.join(owned, 'bin');

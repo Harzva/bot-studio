@@ -2,7 +2,7 @@
   'use strict';
 
   /*
-   * Team mode is a small owner-operated surface on top of the native
+   * Human / AI handoff is a small owner-operated surface on top of the native
    * organization bridge. It does not create Bots, accounts, HTTP endpoints,
    * or a second chat store. Every employee, task, group message, and memory
    * still resolves through the existing native organization services.
@@ -78,13 +78,13 @@
   }
   function call(name, payload) {
     if (!bridge || typeof bridge[name] !== 'function') {
-      return Promise.reject(new Error(tr('团队模式服务尚未连接，请重新打开。', 'Team mode is disconnected. Reopen it.')));
+      return Promise.reject(new Error(tr('本人 / AI 接班服务尚未连接，请重新打开。', 'Human / AI handoff is disconnected. Reopen it.')));
     }
     var result;
     try { result = bridge[name](payload || {}); } catch (error) { return Promise.reject(error); }
     return Promise.resolve(result).then(function (value) {
       if (value && value.ok === false) {
-        var error = new Error(value.message || tr('团队模式请求失败。', 'Team mode request failed.'));
+        var error = new Error(value.message || tr('本人 / AI 接班请求失败。', 'Human / AI handoff request failed.'));
         if (value.code) error.code = value.code;
         throw error;
       }
@@ -251,12 +251,12 @@
     var dialog = make('section', 'team-mode-window'); dialog.setAttribute('role', 'dialog'); dialog.setAttribute('aria-modal', 'true'); dialog.setAttribute('aria-labelledby', 'team-mode-title'); dialog.setAttribute('aria-describedby', 'team-mode-subtitle');
     var header = make('header', 'team-mode-header');
     var heading = make('div', 'team-mode-heading');
-    var title = make('h2', 'team-mode-title', tr('团队模式', 'Team mode')); title.id = 'team-mode-title';
-    var subtitle = make('p', 'team-mode-subtitle', tr('本机拥有者管理员工分身、任务和团队空间。成员使用现有 Bot 身份，不创建远程登录账号。', 'The local owner manages employee Bots, tasks, and spaces. Members use existing Bot identities; no remote logins are created.')); subtitle.id = 'team-mode-subtitle';
+    var title = make('h2', 'team-mode-title', tr('本人 / AI 接班', 'Human / AI handoff')); title.id = 'team-mode-title';
+    var subtitle = make('p', 'team-mode-subtitle', tr('本机拥有者为已有 BOT 维护成员档案、处理项目任务，并在本人操作与 AI 执行之间交接。此处不提供真人团队账号登录。', 'The local owner manages existing BOT profiles and project tasks, switching between manual handling and AI execution. Human team account sign-in is not available here.')); subtitle.id = 'team-mode-subtitle';
     heading.append(title, subtitle);
     var headerActions = make('div', 'team-mode-header-actions');
     var status = make('span', 'team-mode-status', ''); status.id = 'team-mode-status'; status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite');
-    var close = button('team-mode-close', 'team-mode-close', '×'); close.setAttribute('aria-label', tr('关闭团队模式', 'Close team mode')); close.title = tr('关闭', 'Close');
+    var close = button('team-mode-close', 'team-mode-close', '×'); close.setAttribute('aria-label', tr('关闭本人 / AI 接班', 'Close human / AI handoff')); close.title = tr('关闭', 'Close');
     headerActions.append(status, close); header.append(heading, headerActions);
 
     var toolbar = make('div', 'team-mode-toolbar');
@@ -266,8 +266,8 @@
     var spaceAction = button('team-open-spaces', 'team-mode-secondary', tr('空间设置', 'Space settings')); spaceAction.addEventListener('click', function () { openSpaces(); });
     spaceField.append(spaceLabelNode, spaceSelect, spaceAction); toolbar.append(spaceField);
 
-    var tabs = make('div', 'team-mode-tabs'); tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', tr('团队模式页面', 'Team mode sections'));
-    [['tasks', 'team-tab-tasks', tr('任务', 'Tasks')], ['people', 'team-tab-people', tr('员工分身', 'Employees')], ['chat', 'team-tab-chat', tr('群聊', 'Group chat')], ['memory', 'team-tab-memory', tr('技能与记忆', 'Skills & memory')]].forEach(function (entry) {
+    var tabs = make('div', 'team-mode-tabs'); tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', tr('本人 / AI 接班页面', 'Human / AI handoff sections'));
+    [['tasks', 'team-tab-tasks', tr('任务', 'Tasks')], ['people', 'team-tab-people', tr('成员 BOT', 'Member BOTs')], ['chat', 'team-tab-chat', tr('群聊', 'Group chat')], ['memory', 'team-tab-memory', tr('技能与记忆', 'Skills & memory')]].forEach(function (entry) {
       var tab = button(entry[1], 'team-mode-tab', entry[2]); tab.dataset.teamTab = entry[0]; tab.setAttribute('role', 'tab'); tab.setAttribute('aria-controls', 'team-panel-' + entry[0]); tab.addEventListener('click', function () { selectTab(entry[0]); }); tabs.appendChild(tab);
     });
     toolbar.append(tabs);
@@ -341,12 +341,12 @@
     var title = make('input'); title.id = 'team-task-title'; title.name = 'title'; title.required = true; title.maxLength = 160; title.placeholder = tr('例如：整理本周客户反馈', 'e.g. Summarize this week’s customer feedback'); title.value = draft.title; title.dataset.teamFocusKey = 'task-title';
     var description = make('textarea'); description.id = 'team-task-description'; description.name = 'description'; description.maxLength = 6000; description.rows = 3; description.placeholder = tr('补充任务说明（可选）', 'Add task details (optional)'); description.value = draft.description; description.dataset.teamFocusKey = 'task-description';
     var assignee = make('select'); assignee.id = 'team-task-assignee'; assignee.name = 'assigneeBotId'; assignee.dataset.teamFocusKey = 'task-assignee';
-    var later = make('option', '', tr('稍后指定员工', 'Assign later')); later.value = ''; assignee.appendChild(later);
+    var later = make('option', '', tr('稍后指定成员 BOT', 'Assign later')); later.value = ''; assignee.appendChild(later);
     memberEmployees(space, true).forEach(function (employee) { var option = make('option', '', employee.name + ' · ' + modeLabel(employee.mode)); option.value = employee.botId; assignee.appendChild(option); });
     assignee.value = draft.assigneeBotId || '';
     var titleField = make('div', 'team-field'); titleField.append(labelFor(title, tr('任务标题', 'Task title')), title);
     var descriptionField = make('div', 'team-field'); descriptionField.append(labelFor(description, tr('任务说明', 'Description')), description);
-    var assigneeField = make('div', 'team-field'); assigneeField.append(labelFor(assignee, tr('指定员工', 'Assign employee')), assignee);
+    var assigneeField = make('div', 'team-field'); assigneeField.append(labelFor(assignee, tr('指定成员 BOT', 'Assign member BOT')), assignee);
     var actions = make('div', 'team-form-actions'); var cancel = button('team-task-create-cancel', 'team-mode-secondary', tr('取消', 'Cancel')); cancel.addEventListener('click', function () { taskCreateOpen = false; render(); }); var submit = button('team-task-create-submit', 'team-mode-primary', tr('创建任务', 'Create task')); submit.type = 'submit'; actions.append(cancel, submit);
     form.append(titleField, descriptionField, assigneeField, actions);
     title.addEventListener('input', function () { rememberTaskDraft(space.id, title.value, description.value, assignee.value); });
@@ -358,10 +358,10 @@
   function renderTasks() {
     var panel = make('section', 'team-panel'); panel.id = 'team-panel-tasks'; panel.setAttribute('role', 'tabpanel'); panel.setAttribute('aria-labelledby', 'team-tab-tasks');
     var space = currentSpace();
-    panel.appendChild(sectionHeading(tr('团队任务', 'Team tasks'), tr('把真实工作交给本人或当前空间内已绑定的员工 Bot。', 'Assign real work to a person or a bound employee Bot in the current space.'), space ? tr('新建任务', 'New task') : '', function () { taskCreateOpen = !taskCreateOpen; render(); }));
-    if (!space) { panel.appendChild(make('p', 'team-inline-note', tr('开始前：先选择空间，再在“员工分身”页绑定现有 Bot，并在原生 Bot 设置中确认模型。', 'Before starting: choose a space, bind an existing Bot in Employees, and confirm its model in native Bot settings.'))); panel.appendChild(emptyPanel(tr('先选择一个空间', 'Choose a space first'), tr('任务必须属于真实的原生空间。', 'Tasks belong to a real native space.'), tr('打开空间设置', 'Open space settings'), openSpaces)); return panel; }
+    panel.appendChild(sectionHeading(tr('团队任务', 'Team tasks'), tr('把真实工作交给本人或当前空间内已绑定的成员 BOT。', 'Assign real work to a person or a bound member BOT in the current space.'), space ? tr('新建任务', 'New task') : '', function () { taskCreateOpen = !taskCreateOpen; render(); }));
+    if (!space) { panel.appendChild(make('p', 'team-inline-note', tr('开始前：先选择空间，再在“成员 BOT”页绑定现有 Bot，并在原生 Bot 设置中确认模型。', 'Before starting: choose a space, bind an existing Bot in Member BOTs, and confirm its model in native Bot settings.'))); panel.appendChild(emptyPanel(tr('先选择一个空间', 'Choose a space first'), tr('任务必须属于真实的原生空间。', 'Tasks belong to a real native space.'), tr('打开空间设置', 'Open space settings'), openSpaces)); return panel; }
     var members = memberEmployees(space, true);
-    if (!members.length) panel.appendChild(make('p', 'team-inline-note team-note-warning', tr('当前空间还没有绑定员工 Bot。先在“员工分身”页绑定现有 Bot，并在原生 Bot 设置中确认模型。', 'No employee Bot is bound to this space yet. Bind an existing Bot in Employees and confirm its model in native Bot settings.')));
+    if (!members.length) panel.appendChild(make('p', 'team-inline-note team-note-warning', tr('当前空间还没有绑定成员 BOT。先在“成员 BOT”页绑定现有 Bot，并在原生 Bot 设置中确认模型。', 'No member BOT is bound to this space yet. Bind an existing Bot in Member BOTs and confirm its model in native Bot settings.')));
     if (taskCreateOpen) panel.appendChild(taskDraftForm(space));
     var list = make('div', 'team-task-list'); var tasks = state.tasks.filter(function (task) { return task.spaceId === space.id; }).sort(function (a, b) { return Number(b.createdAt || 0) - Number(a.createdAt || 0); });
     if (!tasks.length) list.appendChild(emptyPanel(tr('还没有任务', 'No tasks yet'), tr('创建一项真实工作，再决定由谁接手。', 'Create a real piece of work and decide who takes it.'), '', null));
@@ -451,8 +451,8 @@
   }
   function renderPeople() {
     var panel = make('section', 'team-panel'); panel.id = 'team-panel-people'; panel.setAttribute('role', 'tabpanel'); panel.setAttribute('aria-labelledby', 'team-tab-people');
-    panel.appendChild(sectionHeading(tr('员工分身', 'Employee Bots'), tr('姓名和接班方式绑定到当前已有的原生 Bot，不会创建新账号。', 'Names and handoff modes attach to existing native Bots; no new accounts are created.')));
-    panel.appendChild(make('p', 'team-inline-note', tr('本机拥有者负责保存员工资料；AI 已开启不等于执行器已核验。', 'The local owner saves employee profiles; enabling AI does not mean the executor is verified.')));
+    panel.appendChild(sectionHeading(tr('成员 BOT', 'Member BOTs'), tr('显示名称和接班方式绑定到已有 BOT；这些是本机成员档案，不是注册用户。', 'Display names and handoff modes belong to existing BOTs. These are local profiles, not registered users.')));
+    panel.appendChild(make('p', 'team-inline-note', tr('本机拥有者负责保存成员档案；AI 已开启不等于执行器已核验。', 'The local owner saves local member profiles; enabling AI does not mean the executor is verified.')));
     var list = make('div', 'team-employee-list'); var records = employeeRecords();
     if (!records.length) list.appendChild(emptyPanel(tr('还没有可绑定的 Bot', 'No existing Bots to bind'), tr('请先在原生 Bot 设置中创建或保留一个 Bot。', 'Create or keep a Bot in native Bot settings first.'), '', null));
     records.forEach(function (record) { list.appendChild(renderEmployee(record)); }); panel.appendChild(list); return panel;
@@ -462,14 +462,14 @@
     var head = make('div', 'team-employee-head'); var copy = make('div', 'team-employee-copy'); copy.append(make('h4', '', displayName(record.name, bot && bot.name)), make('p', '', bot ? (bound ? tr('已绑定现有 Bot · ', 'Bound to existing Bot · ') : tr('现有 Bot · 待绑定：', 'Existing Bot · Not bound: ')) + bot.name : tr('原生 Bot 不可用', 'Native Bot unavailable'))); head.appendChild(copy); var badge = make('span', record.available ? 'team-availability team-available' : 'team-availability team-unavailable', record.available ? tr('可用', 'Available') : tr('不可用', 'Unavailable')); head.appendChild(badge); card.appendChild(head);
     var form = make('form', 'team-employee-form'); var nameInput = make('input'); nameInput.id = 'team-employee-name-' + slug(record.botId); nameInput.name = 'name'; nameInput.maxLength = 120; nameInput.required = true; nameInput.value = draft.name; nameInput.dataset.teamFocusKey = 'employee-name-' + record.botId;
     var mode = make('select'); mode.id = 'team-employee-mode-' + slug(record.botId); mode.name = 'mode'; [['human', tr('本人处理', 'Human')], ['ai', tr('AI 接班', 'AI handoff')]].forEach(function (item) { var option = make('option', '', item[1]); option.value = item[0]; mode.appendChild(option); }); mode.value = draft.mode; mode.dataset.teamFocusKey = 'employee-mode-' + record.botId;
-    var nameField = make('div', 'team-field'); nameField.append(labelFor(nameInput, tr('员工姓名', 'Employee name')), nameInput); var modeField = make('div', 'team-field'); modeField.append(labelFor(mode, tr('工作模式', 'Work mode')), mode);
-    var actions = make('div', 'team-form-actions'); var save = button('team-employee-save-' + slug(record.botId), 'team-mode-primary', bound ? tr('保存员工资料', 'Save employee') : tr('绑定到团队', 'Bind to team')); save.type = 'submit'; save.disabled = !!employeeActions[record.botId]; actions.appendChild(save); form.append(nameField, modeField, actions);
+    var nameField = make('div', 'team-field'); nameField.append(labelFor(nameInput, tr('显示名称', 'Display name')), nameInput); var modeField = make('div', 'team-field'); modeField.append(labelFor(mode, tr('工作模式', 'Work mode')), mode);
+    var actions = make('div', 'team-form-actions'); var save = button('team-employee-save-' + slug(record.botId), 'team-mode-primary', bound ? tr('保存成员档案', 'Save profile') : tr('启用接班', 'Enable handoff')); save.type = 'submit'; save.disabled = !!employeeActions[record.botId]; actions.appendChild(save); form.append(nameField, modeField, actions);
     if (!record.available && record.unavailableReason) form.appendChild(make('p', 'team-field-note team-note-warning', record.unavailableReason));
     nameInput.addEventListener('input', function () { draft.name = nameInput.value; draft.dirtyName = true; }); mode.addEventListener('change', function () { draft.mode = mode.value; draft.dirtyMode = true; }); form.addEventListener('submit', function (event) { event.preventDefault(); saveEmployee(record, nameInput, mode, save); }); card.appendChild(form); return card;
   }
   function saveEmployee(record, nameInput, mode, save) {
-    var botId = id(record.botId), rawName = nameInput.value, name = rawName.trim(), modeValue = mode.value; if (!name) { setStatus(tr('请填写员工姓名。', 'Enter an employee name.'), 'error'); nameInput.focus(); return; }
-    var ticket = lifeEpoch; employeeActions[record.botId] = true; save.disabled = true; setStatus(tr('正在保存员工资料…', 'Saving employee profile…'));
+    var botId = id(record.botId), rawName = nameInput.value, name = rawName.trim(), modeValue = mode.value; if (!name) { setStatus(tr('请填写显示名称。', 'Enter a display name.'), 'error'); nameInput.focus(); return; }
+    var ticket = lifeEpoch; employeeActions[record.botId] = true; save.disabled = true; setStatus(tr('正在保存成员档案…', 'Saving local member profile…'));
     call('teamEmployeeSave', { botId: botId, name: name, mode: modeValue, expectedRevision: state.revision }).then(function () {
       var draft = employeeDrafts[botId];
       if (draft) {
@@ -477,7 +477,7 @@
         if (draft.mode === modeValue) draft.dirtyMode = false;
         if (!draft.dirtyName && !draft.dirtyMode) delete employeeDrafts[botId];
       }
-      if (live(ticket)) return refreshAfterMutation(ticket, tr('员工资料已保存。', 'Employee profile saved.'));
+      if (live(ticket)) return refreshAfterMutation(ticket, tr('成员档案已保存。', 'Member profile saved.'));
     }).catch(function (error) { if (live(ticket)) { save.disabled = false; setStatus(tr('保存失败：', 'Could not save employee: ') + safeError(error), 'error'); } }).finally(function () { delete employeeActions[botId]; if (live(ticket)) render(); });
   }
 
@@ -493,13 +493,13 @@
   function memoryContextMatches(ticket, source) { return !!source && live(ticket) && memoryEpoch === source.epoch && selectedSpaceId === source.spaceId && currentMemoryBot() === source.botId; }
   function renderChat() {
     var panel = make('section', 'team-panel team-chat-panel'); panel.id = 'team-panel-chat'; panel.setAttribute('role', 'tabpanel'); panel.setAttribute('aria-labelledby', 'team-tab-chat'); var space = currentSpace();
-    panel.appendChild(sectionHeading(tr('团队群聊', 'Team group chat'), tr('真人消息和员工 Bot 回复会进入当前原生空间。群聊内容对当前空间成员可见。', 'Human messages and employee Bot replies stay in the current native space. Group chat is visible to members of this space.')));
+    panel.appendChild(sectionHeading(tr('团队群聊', 'Team group chat'), tr('真人消息和成员 BOT 回复会进入当前原生空间。群聊内容对当前空间成员可见。', 'Human messages and member BOT replies stay in the current native space. Group chat is visible to members of this space.')));
     if (!space) { panel.appendChild(emptyPanel(tr('先选择一个空间', 'Choose a space first'), tr('群聊必须属于真实的原生空间。', 'Group chat belongs to a real native space.'), tr('打开空间设置', 'Open space settings'), openSpaces)); return panel; }
     var members = memberEmployees(space, true); var aiMembers = members.filter(function (employee) { return employee.mode === 'ai'; });
     var controls = make('div', 'team-chat-controls');
-    var target = make('select'); target.id = 'team-chat-target'; target.setAttribute('aria-label', tr('选择回复员工 Bot', 'Choose employee Bot for reply')); aiMembers.forEach(function (employee) { var option = make('option', '', employee.name); option.value = employee.botId; target.appendChild(option); }); target.value = currentChatTarget(); target.disabled = !aiMembers.length; target.addEventListener('change', function () { chatTargetBySpace[space.id] = target.value; chatEpoch++; chatLoading = false; chatPane = null; chatRun = null; render(); loadChat(); });
+    var target = make('select'); target.id = 'team-chat-target'; target.setAttribute('aria-label', tr('选择回复成员 BOT', 'Choose member BOT for reply')); aiMembers.forEach(function (employee) { var option = make('option', '', employee.name); option.value = employee.botId; target.appendChild(option); }); target.value = currentChatTarget(); target.disabled = !aiMembers.length; target.addEventListener('change', function () { chatTargetBySpace[space.id] = target.value; chatEpoch++; chatLoading = false; chatPane = null; chatRun = null; render(); loadChat(); });
     var actor = make('select'); actor.id = 'team-chat-actor'; actor.setAttribute('aria-label', tr('选择真人身份', 'Choose human identity')); members.forEach(function (employee) { var option = make('option', '', employee.name); option.value = employee.botId; actor.appendChild(option); }); actor.value = currentChatActor(); actor.disabled = !members.length; actor.addEventListener('change', function () { chatActorBySpace[space.id] = actor.value; chatEpoch++; chatLoading = false; chatPane = null; chatRun = null; render(); loadChat(); });
-    var targetField = make('div', 'team-chat-control'); targetField.append(labelFor(target, tr('让员工 Bot 回复', 'Employee Bot reply')), target); var actorField = make('div', 'team-chat-control'); actorField.append(labelFor(actor, tr('真人代表', 'Human identity')), actor); controls.append(actorField, targetField); panel.appendChild(controls);
+    var targetField = make('div', 'team-chat-control'); targetField.append(labelFor(target, tr('让成员 BOT 回复', 'Member BOT reply')), target); var actorField = make('div', 'team-chat-control'); actorField.append(labelFor(actor, tr('真人代表', 'Human identity')), actor); controls.append(actorField, targetField); panel.appendChild(controls);
     var note = make('p', 'team-inline-note', tr('真人发送不会调用模型；Bot 回复使用真实原生群聊执行。', 'Human send does not call a model; Bot replies use the real native group run.')); panel.appendChild(note);
     var messages = make('div', 'team-chat-messages'); messages.id = 'team-chat-messages';
     if (chatLoading) messages.appendChild(make('p', 'team-chat-empty', tr('正在读取群聊…', 'Loading group chat…')));
@@ -527,9 +527,9 @@
   }
   function sendChat(kind, space, textarea, humanButton, aiButton) {
     var value = textarea.value.trim(); if (!value) { textarea.focus(); return; }
-    var botId = kind === 'ai' ? currentChatTarget() : currentChatActor(); if (!botId) { setStatus(tr('请先绑定并选择员工 Bot。', 'Bind and choose an employee Bot first.'), 'error'); return; }
-    if (kind === 'ai' && !employeeFor(botId)) { setStatus(tr('请先在员工分身页绑定此 Bot。', 'Bind this Bot in Employees first.'), 'error'); return; }
-    var ticket = lifeEpoch, requestId = uid(), original = value, source = { spaceId: id(space.id), botId: id(botId), viewBotId: currentChatBot() || id(botId), epoch: chatEpoch }; humanButton.disabled = true; aiButton.disabled = true; chatDrafts[source.spaceId] = ''; textarea.value = ''; setStatus(kind === 'ai' ? tr('已提交，等待员工 Bot 回复…', 'Submitted. Waiting for the employee Bot…') : tr('正在发送真人消息…', 'Sending human message…'));
+    var botId = kind === 'ai' ? currentChatTarget() : currentChatActor(); if (!botId) { setStatus(tr('请先绑定并选择成员 BOT。', 'Bind and choose an member BOT first.'), 'error'); return; }
+    if (kind === 'ai' && !employeeFor(botId)) { setStatus(tr('请先在成员 BOT 页绑定此 Bot。', 'Bind this Bot in Member BOTs first.'), 'error'); return; }
+    var ticket = lifeEpoch, requestId = uid(), original = value, source = { spaceId: id(space.id), botId: id(botId), viewBotId: currentChatBot() || id(botId), epoch: chatEpoch }; humanButton.disabled = true; aiButton.disabled = true; chatDrafts[source.spaceId] = ''; textarea.value = ''; setStatus(kind === 'ai' ? tr('已提交，等待成员 BOT 回复…', 'Submitted. Waiting for the member BOT…') : tr('正在发送真人消息…', 'Sending human message…'));
     call(kind === 'ai' ? 'teamChatSend' : 'teamPostMessage', { spaceId: source.spaceId, botId: source.botId, text: original, requestId: requestId }).then(function (receipt) {
       if (chatContextMatches(ticket, source) && kind === 'ai' && receipt && receipt.runId) chatRun = { runId: id(receipt.runId), botId: source.botId, viewBotId: source.viewBotId, spaceId: source.spaceId, epoch: source.epoch };
       return loadChatAfterSend(ticket, source);
@@ -552,10 +552,10 @@
     panel.appendChild(sectionHeading(tr('技能与记忆', 'Skills & memory'), tr('沿用原生空间记忆权限；详细空间、技能和实例设置仍在原生空间面板管理。', 'Uses native space memory permissions. Detailed space, skill, and instance settings stay in the native Spaces panel.')));
     if (!space) { panel.appendChild(emptyPanel(tr('先选择一个空间', 'Choose a space first'), tr('技能记忆属于真实的原生空间。', 'Skills and memory belong to a real native space.'), tr('打开空间设置', 'Open space settings'), openSpaces)); return panel; }
     var memberList = memberEmployees(space, true); var botId = currentMemoryBot() || (memberList[0] && memberList[0].botId) || space.leaderBotId;
-    var controls = make('div', 'team-memory-controls'); var selector = make('select'); selector.id = 'team-memory-bot'; selector.setAttribute('aria-label', tr('选择记忆所属员工 Bot', 'Choose employee Bot for memory')); memberList.forEach(function (employee) { var option = make('option', '', employee.name); option.value = employee.botId; selector.appendChild(option); }); selector.value = botId; selector.disabled = !memberList.length; selector.addEventListener('change', function () { memoryBotBySpace[space.id] = selector.value; memoryEpoch++; memoryLoading = false; memoryPane = null; render(); loadMemory(); }); var selectField = make('div', 'team-field'); selectField.append(labelFor(selector, tr('当前员工 Bot', 'Employee Bot')), selector); var settings = button('team-open-space-memory-settings', 'team-mode-secondary', tr('打开空间技能设置', 'Open space skill settings')); settings.addEventListener('click', openSpaces); controls.append(selectField, settings); panel.appendChild(controls);
-    panel.appendChild(make('p', 'team-inline-note', tr('“Bot × 空间”是本人空间私有记忆；“空间共享”会对当前空间成员可见。', '“Bot × Space” is private to this employee in the space; “Shared in space” is visible to current members.')));
+    var controls = make('div', 'team-memory-controls'); var selector = make('select'); selector.id = 'team-memory-bot'; selector.setAttribute('aria-label', tr('选择记忆所属成员 BOT', 'Choose member BOT for memory')); memberList.forEach(function (employee) { var option = make('option', '', employee.name); option.value = employee.botId; selector.appendChild(option); }); selector.value = botId; selector.disabled = !memberList.length; selector.addEventListener('change', function () { memoryBotBySpace[space.id] = selector.value; memoryEpoch++; memoryLoading = false; memoryPane = null; render(); loadMemory(); }); var selectField = make('div', 'team-field'); selectField.append(labelFor(selector, tr('当前成员 BOT', 'Member BOT')), selector); var settings = button('team-open-space-memory-settings', 'team-mode-secondary', tr('打开空间技能设置', 'Open space skill settings')); settings.addEventListener('click', openSpaces); controls.append(selectField, settings); panel.appendChild(controls);
+    panel.appendChild(make('p', 'team-inline-note', tr('“Bot × 空间”是本人空间私有记忆；“空间共享”会对当前空间成员可见。', '“Bot × Space” is private to this BOT in the space; “Shared in space” is visible to current members.')));
     var body = make('div', 'team-memory-body'); if (memoryLoading) body.appendChild(make('p', 'team-chat-empty', tr('正在读取记忆…', 'Loading memory…'))); else { var memories = memoryPane && Array.isArray(memoryPane.memories) ? memoryPane.memories : []; if (!memories.length) body.appendChild(make('p', 'team-chat-empty', tr('当前没有可用记忆。', 'No memory available.'))); memories.forEach(function (item) { body.appendChild(renderMemoryItem(item, space, botId)); }); }
-    var draft = memoryDraft(space.id, botId); var form = make('form', 'team-memory-form'); form.id = 'team-memory-form'; var input = make('textarea'); input.id = 'team-memory-text'; input.rows = 3; input.maxLength = 8000; input.placeholder = tr('记录团队会复用的工作方法…', 'Record a reusable team working method…'); input.value = draft.text; input.dataset.teamFocusKey = 'memory-text'; input.addEventListener('input', function () { draft.text = input.value; }); var kind = make('select'); kind.id = 'team-memory-kind'; [['bot-space', tr('Bot × 空间（本人私有）', 'Bot × Space (private)')], ['space', tr('空间共享', 'Shared in space')]].forEach(function (item) { var option = make('option', '', item[1]); option.value = item[0]; kind.appendChild(option); }); kind.value = draft.kind; kind.addEventListener('change', function () { draft.kind = kind.value; }); var formActions = make('div', 'team-form-actions'); var add = button('team-memory-add', 'team-mode-primary', tr('保存记忆', 'Save memory')); add.type = 'submit'; form.append(make('div', 'team-field', null)); form.firstChild.append(labelFor(input, tr('新增一条记忆', 'Add memory')), input); var kindField = make('div', 'team-field'); kindField.append(labelFor(kind, tr('范围', 'Scope')), kind); form.append(kindField, formActions); formActions.append(add); form.addEventListener('submit', function (event) { event.preventDefault(); addMemory(space, botId, input, kind, add); }); body.appendChild(form); panel.appendChild(body); return panel;
+    var draft = memoryDraft(space.id, botId); var form = make('form', 'team-memory-form'); form.id = 'team-memory-form'; var input = make('textarea'); input.id = 'team-memory-text'; input.rows = 3; input.maxLength = 8000; input.placeholder = tr('记录项目会复用的工作方法…', 'Record a reusable project working method…'); input.value = draft.text; input.dataset.teamFocusKey = 'memory-text'; input.addEventListener('input', function () { draft.text = input.value; }); var kind = make('select'); kind.id = 'team-memory-kind'; [['bot-space', tr('Bot × 空间（本人私有）', 'Bot × Space (private)')], ['space', tr('空间共享', 'Shared in space')]].forEach(function (item) { var option = make('option', '', item[1]); option.value = item[0]; kind.appendChild(option); }); kind.value = draft.kind; kind.addEventListener('change', function () { draft.kind = kind.value; }); var formActions = make('div', 'team-form-actions'); var add = button('team-memory-add', 'team-mode-primary', tr('保存记忆', 'Save memory')); add.type = 'submit'; form.append(make('div', 'team-field', null)); form.firstChild.append(labelFor(input, tr('新增一条记忆', 'Add memory')), input); var kindField = make('div', 'team-field'); kindField.append(labelFor(kind, tr('范围', 'Scope')), kind); form.append(kindField, formActions); formActions.append(add); form.addEventListener('submit', function (event) { event.preventDefault(); addMemory(space, botId, input, kind, add); }); body.appendChild(form); panel.appendChild(body); return panel;
   }
   function renderMemoryItem(item, space, botId) {
     var row = make('article', 'team-memory-item'); row.dataset.memoryId = id(item.id); var copy = make('div', 'team-memory-copy'); copy.append(make('p', 'team-memory-text', item.text), make('span', 'team-memory-kind', item.kind === 'space' ? tr('空间共享', 'Shared in space') : tr('Bot × 空间 · 本人私有', 'Bot × Space · Private'))); row.appendChild(copy);

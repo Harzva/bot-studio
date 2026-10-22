@@ -506,9 +506,10 @@
         showStatus(statusNode, formatStatus(p.status), 'muted');
         listMount.appendChild(statusNode);
       }
-      if (view === 'bots') renderBotsList(listMount);
-      else if (view === 'projects') renderProjectsList(listMount);
-      else renderFilesList(listMount);
+      // The host's Bot list already supplies selection, avatars and primary
+      // ordering. Keep this shared navigation free of a second Bot summary.
+      if (view === 'projects') renderProjectsList(listMount);
+      else if (view === 'files') renderFilesList(listMount);
       if (navStatus) {
         var footer = el('div', 'ouw-inline-status');
         showStatus(footer, navStatus, 'error');
@@ -521,32 +522,6 @@
           try { nextSearch.setSelectionRange(searchSelection[0], searchSelection[1]); } catch (error) {}
         }
       }
-    }
-
-    function renderBotsList(host) {
-      var bots = Array.isArray(snapshot.bots) ? snapshot.bots : [];
-      host.appendChild(sectionHeading(tr('工作关联', 'Work associations')));
-      if (!bots.length) {
-        host.appendChild(emptyState(tr('当前空间没有可关联的 BOT。', 'No BOTs are available for workspace relations.')));
-        return;
-      }
-      var activeId = '';
-      try { var legacy = getLegacyState() || {}; activeId = String(legacy.activeBotId || legacy.botId || ''); } catch (error) {}
-      var currentBot = bots.find(function (bot) { return String(bot.botId || bot.id) === activeId; }) || (bots.length === 1 ? bots[0] : null);
-      if (currentBot) {
-        host.appendChild(el('div', 'ouw-current-bot-label', tr('当前 BOT · ', 'Current BOT · ') + safeName(currentBot)));
-        host.appendChild(button(tr('查看工作关联', 'View work associations'), 'ouw-inline-action', function () { openEntity({ type: 'BotInstanceRef', id: String(currentBot.id) }); }));
-        return;
-      }
-      var selectField = field(tr('选择 BOT', 'Choose a BOT'), 'select', '');
-      bots.forEach(function (bot) {
-        var option = el('option', '', safeName(bot)); option.value = String(bot.id); selectField.input.appendChild(option);
-      });
-      host.appendChild(selectField.wrap);
-      host.appendChild(button(tr('查看工作关联', 'View work associations'), 'ouw-inline-action', function () {
-        var selected = bots.find(function (bot) { return String(bot.id) === selectField.input.value; });
-        if (selected) openEntity({ type: 'BotInstanceRef', id: String(selected.id) });
-      }));
     }
 
     function openLegacyBot(bot) {
@@ -3223,10 +3198,6 @@
       page.body.appendChild(section);
       var actions = el('div', 'ouw-task-actions');
       actions.appendChild(button(tr('编辑任务', 'Edit task'), 'ouw-inline-action', function () { openEditTaskForm(task); }));
-      var status = String(task.status || '').toLowerCase();
-      if (['draft', 'ready', 'failed', 'waiting_input'].indexOf(status) >= 0) {
-        actions.appendChild(button(tr('开始任务', 'Start task'), 'ouw-primary-action', function (event) { startTask(task, writableThreads, event.currentTarget); }));
-      }
       var activeRun = (detail.runs || []).find(function (run) { return ['running', 'waiting_input'].indexOf(String(run.status || '').toLowerCase()) >= 0; });
       if (activeRun) actions.appendChild(button(tr('停止运行', 'Stop run'), 'ouw-danger-action', function (event) { cancelRun(activeRun, event.currentTarget); }));
       actions.appendChild(button(tr('委派…', 'Delegate…'), 'ouw-inline-action', function () { openDelegateForm(task); }));

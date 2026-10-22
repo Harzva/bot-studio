@@ -266,3 +266,5 @@ test('actual primary:set human branch keeps its existing explicit UI route outsi
   assert.equal(f.audits[0].decision, 'human');
   assert.equal(f.saves.length, 0);
 });
+
+require('./role-label-renderer.test');

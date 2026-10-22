@@ -371,6 +371,8 @@ body[data-ouw-view="files"] #sidebar #bot-list { display:none!important; }
 body[data-ouw-view="bots"] #sidebar > [data-openbot-unified-workspace-sidebar] { flex:0 0 auto; }
 body[data-ouw-view="bots"] #sidebar > [data-openbot-unified-workspace-sidebar] .ouw-sidebar,
 body[data-ouw-view="bots"] #sidebar > [data-openbot-unified-workspace-sidebar] .ouw-sidebar-list { flex:0 0 auto; }
+body[data-ouw-view="bots"] #sidebar > [data-openbot-unified-workspace-sidebar] .ouw-sidebar { padding-bottom:0; border-bottom:0; }
+body[data-ouw-view="bots"] #sidebar > [data-openbot-unified-workspace-sidebar] .ouw-sidebar-list:empty { display:none; }
 
 /* The sidebar-view controls stay self-contained in General settings. */
 #set-mask .sidebar-views-intro { margin:0 0 14px; color:var(--settings-muted,var(--text-2,#727780)); font-size:12.5px; line-height:1.6; }

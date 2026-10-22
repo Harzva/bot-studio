@@ -613,7 +613,14 @@ input.t:focus,textarea.t:focus,select.t:focus{border-color:rgba(255,255,255,.26)
 .screen-control-note.error{color:#f2b8b4}
 .screen-control-note.success{color:#8fe0b6}
 .screen-empty{font-size:11.5px;color:var(--text-3);padding:5px 1px;line-height:1.55}
-.primary-mark{font-size:10px;color:var(--text-2);border:1px solid var(--border-soft);padding:1px 5px;border-radius:5px;margin-left:5px;vertical-align:1px}
+.primary-mark{display:inline-flex;align-items:center;font-size:10px;font-weight:600;line-height:1.35;color:var(--text-2,#636b76);background:transparent;border:0;padding:0;margin-left:5px;vertical-align:1px;white-space:nowrap}
+.bot-primary-corner{position:absolute;right:-2px;bottom:-2px;z-index:3;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;width:13px;height:13px;border:1px solid #b8a575;border-radius:50%;background:var(--bg-side,#fff);color:#8b713e;font-size:8px;font-weight:700;line-height:1;pointer-events:none}
+#bot-list .bot-item .bot-primary-corner{right:20px;bottom:-1px}
+#bot-list .bot-item .primary-mark{margin:0}
+#bot-header .hd-identity .hd-name>.primary-mark{margin:0}
+#app .screen-bot-row .screen-bot-main .primary-mark{margin-left:4px}
+#app .org-bot-row .org-row-main .primary-mark{margin-left:5px}
+@media (prefers-color-scheme:dark){.primary-mark{color:var(--text-2,#c0c6ce)}.bot-primary-corner{color:#d5c18b;background:var(--bg-side,#181c22);border-color:rgba(218,183,91,.48)}}
 .jarvis-mode-badge{display:inline-flex;align-items:center;gap:6px;font:inherit;font-size:12px;color:#c7d7ff;background:rgba(91,140,255,.12);border:1px solid rgba(91,140,255,.24);padding:4px 9px;border-radius:999px;white-space:nowrap}
 .jarvis-mode-badge:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 button.jarvis-mode-badge{cursor:pointer}
@@ -800,6 +807,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
 <link rel="stylesheet" href="openbot-quiet-ui.css">
 <link rel="stylesheet" href="openbot-interactions.css">
 <link rel="stylesheet" href="openbot-settings.css">
+<link rel="stylesheet" href="openbot-role-label-settings.css">
 <link rel="stylesheet" href="openbot-bot-service.css">
 <link rel="stylesheet" href="openbot-interconnect.css">
 <link rel="stylesheet" href="openbot-feishu.css">
@@ -1019,6 +1027,36 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
         </div>
       </div>
     </section>
+    <section class="settings-section" id="set-bot-role-labels" aria-labelledby="set-bot-role-labels-heading" data-setting="BOT 职责标签" data-setting-control="set-role-label-primary-zh" data-setting-keywords="BOT 机器人 标签 称呼 主 BOT 组长 成员 role label name primary leader member badge">
+      <h4 id="set-bot-role-labels-heading" data-i18n-zh="BOT 职责标签" data-i18n-en="BOT role labels">BOT 职责标签</h4>
+      <p class="role-label-intro" data-i18n-zh="这些称呼只用于界面显示，不会改变主 BOT、空间组长或成员关系，也不会改变权限。" data-i18n-en="These names only change interface labels. They do not change primary BOT, space lead or member relationships, or permissions.">这些称呼只用于界面显示，不会改变主 BOT、空间组长或成员关系，也不会改变权限。</p>
+      <div class="role-label-settings-group">
+        <div class="role-label-target-row">
+          <div class="role-label-target-control"><label for="set-role-label-scope" data-i18n-zh="编辑范围" data-i18n-en="Edit scope">编辑范围</label><select class="t" id="set-role-label-scope" aria-describedby="set-role-label-scope-note"><option value="global" data-i18n-zh="全局默认" data-i18n-en="Global defaults">全局默认</option><option value="bot" data-i18n-zh="单个 BOT" data-i18n-en="One BOT">单个 BOT</option></select><span id="set-role-label-scope-note" class="role-label-target-note" data-i18n-zh="仅更改显示称呼，不影响实际职责或权限。" data-i18n-en="Changes display names only, never role authority or permissions.">仅更改显示称呼，不影响实际职责或权限。</span></div>
+          <div class="role-label-bot-select" id="set-role-label-bot-target" hidden><label for="set-role-label-bot" data-i18n-zh="BOT" data-i18n-en="BOT">BOT</label><select class="t" id="set-role-label-bot" aria-describedby="set-role-label-bot-note"></select><span id="set-role-label-bot-note" class="role-label-target-note" data-i18n-zh="只影响这个 BOT 的显示称呼；空字段继承全局默认。" data-i18n-en="Only this BOT’s display names change; blank fields inherit global defaults.">只影响这个 BOT 的显示称呼；空字段继承全局默认。</span></div>
+        </div>
+        <section class="role-label-block" id="role-label-global-panel" aria-labelledby="role-label-global-heading">
+          <header class="role-label-block-heading"><div><h5 id="role-label-global-heading" data-i18n-zh="全局默认" data-i18n-en="Global defaults">全局默认</h5><p data-i18n-zh="留空时使用内置称呼。" data-i18n-en="Blank fields use the built-in names.">留空时使用内置称呼。</p></div></header>
+          <div class="role-label-grid" role="group" aria-label="全局默认称呼" data-i18n-aria-label-zh="全局默认称呼" data-i18n-aria-label-en="Global role labels">
+            <span class="role-label-grid-heading" data-i18n-zh="职责" data-i18n-en="Role">职责</span><span class="role-label-grid-heading" data-i18n-zh="简体中文" data-i18n-en="Chinese">简体中文</span><span class="role-label-grid-heading">English</span>
+            <div class="role-label-role" data-i18n-zh="主 BOT" data-i18n-en="Memory BOT">主 BOT</div><input class="t role-label-input" id="set-role-label-primary-zh" data-role-label-global="primary:zh" maxlength="40" aria-label="主 BOT 的中文称呼" data-i18n-aria-label-zh="主 BOT 的中文称呼" data-i18n-aria-label-en="Memory BOT label in Chinese"><input class="t role-label-input" id="set-role-label-primary-en" data-role-label-global="primary:en" maxlength="40" aria-label="主 BOT 的英文称呼" data-i18n-aria-label-zh="主 BOT 的英文称呼" data-i18n-aria-label-en="Memory BOT label in English">
+            <div class="role-label-role" data-i18n-zh="组长" data-i18n-en="Group lead">组长</div><input class="t role-label-input" id="set-role-label-leader-zh" data-role-label-global="leader:zh" maxlength="40" aria-label="组长的中文称呼" data-i18n-aria-label-zh="组长的中文称呼" data-i18n-aria-label-en="Group lead label in Chinese"><input class="t role-label-input" id="set-role-label-leader-en" data-role-label-global="leader:en" maxlength="40" aria-label="组长的英文称呼" data-i18n-aria-label-zh="组长的英文称呼" data-i18n-aria-label-en="Group lead label in English">
+            <div class="role-label-role" data-i18n-zh="成员 BOT" data-i18n-en="Member BOT">成员 BOT</div><input class="t role-label-input" id="set-role-label-member-zh" data-role-label-global="member:zh" maxlength="40" aria-label="成员 BOT 的中文称呼" data-i18n-aria-label-zh="成员 BOT 的中文称呼" data-i18n-aria-label-en="Member BOT label in Chinese"><input class="t role-label-input" id="set-role-label-member-en" data-role-label-global="member:en" maxlength="40" aria-label="成员 BOT 的英文称呼" data-i18n-aria-label-zh="成员 BOT 的英文称呼" data-i18n-aria-label-en="Member BOT label in English">
+          </div>
+          <div class="role-label-actions"><button type="button" class="btn primary" id="set-role-label-global-save" data-i18n-zh="保存称呼" data-i18n-en="Save labels">保存称呼</button><details class="role-label-reset-menu"><summary data-i18n-zh="恢复…" data-i18n-en="Restore…">恢复…</summary><div class="role-label-reset-options"><button type="button" class="btn" id="set-role-label-global-reset" data-i18n-zh="恢复全局内置称呼" data-i18n-en="Restore built-in defaults">恢复全局内置称呼</button></div></details><span class="role-label-status" id="set-role-label-global-status" role="status" aria-live="polite"></span></div>
+        </section>
+        <section class="role-label-block" id="role-label-bot-panel" aria-labelledby="role-label-bot-heading" hidden>
+          <header class="role-label-block-heading"><div><h5 id="role-label-bot-heading" data-i18n-zh="此 BOT 的称呼" data-i18n-en="This BOT’s labels">此 BOT 的称呼</h5><p data-i18n-zh="填写需要覆盖的语言；清空字段会继承全局默认。" data-i18n-en="Enter only languages to override; blank fields inherit global defaults.">填写需要覆盖的语言；清空字段会继承全局默认。</p></div></header>
+          <div class="role-label-grid" role="group" aria-label="单个 BOT 称呼覆盖" data-i18n-aria-label-zh="单个 BOT 称呼覆盖" data-i18n-aria-label-en="Per-BOT role label overrides">
+            <span class="role-label-grid-heading" data-i18n-zh="职责" data-i18n-en="Role">职责</span><span class="role-label-grid-heading" data-i18n-zh="简体中文" data-i18n-en="Chinese">简体中文</span><span class="role-label-grid-heading">English</span>
+            <div class="role-label-role" data-i18n-zh="主 BOT" data-i18n-en="Memory BOT">主 BOT</div><input class="t role-label-input" id="set-role-label-bot-primary-zh" data-role-label-bot="primary:zh" maxlength="40" aria-label="此 BOT 的主 BOT 中文称呼"><input class="t role-label-input" id="set-role-label-bot-primary-en" data-role-label-bot="primary:en" maxlength="40" aria-label="此 BOT 的主 BOT 英文称呼">
+            <div class="role-label-role" data-i18n-zh="组长" data-i18n-en="Group lead">组长</div><input class="t role-label-input" id="set-role-label-bot-leader-zh" data-role-label-bot="leader:zh" maxlength="40" aria-label="此 BOT 的组长中文称呼"><input class="t role-label-input" id="set-role-label-bot-leader-en" data-role-label-bot="leader:en" maxlength="40" aria-label="此 BOT 的组长英文称呼">
+            <div class="role-label-role" data-i18n-zh="成员 BOT" data-i18n-en="Member BOT">成员 BOT</div><input class="t role-label-input" id="set-role-label-bot-member-zh" data-role-label-bot="member:zh" maxlength="40" aria-label="此 BOT 的成员中文称呼"><input class="t role-label-input" id="set-role-label-bot-member-en" data-role-label-bot="member:en" maxlength="40" aria-label="此 BOT 的成员英文称呼">
+          </div>
+          <div class="role-label-actions"><button type="button" class="btn primary" id="set-role-label-bot-save" data-i18n-zh="保存称呼" data-i18n-en="Save labels">保存称呼</button><details class="role-label-reset-menu"><summary data-i18n-zh="恢复…" data-i18n-en="Restore…">恢复…</summary><div class="role-label-reset-options"><button type="button" class="btn" data-role-label-reset="primary" data-i18n-zh="主 BOT：恢复继承" data-i18n-en="Memory BOT: inherit">主 BOT：恢复继承</button><button type="button" class="btn" data-role-label-reset="leader" data-i18n-zh="组长：恢复继承" data-i18n-en="Group lead: inherit">组长：恢复继承</button><button type="button" class="btn" data-role-label-reset="member" data-i18n-zh="成员 BOT：恢复继承" data-i18n-en="Member BOT: inherit">成员 BOT：恢复继承</button></div></details><span class="role-label-status" id="set-role-label-bot-status" role="status" aria-live="polite"></span></div>
+        </section>
+      </div>
+    </section>
     <section class="settings-section" aria-labelledby="set-appearance-heading"><h4 id="set-appearance-heading" data-i18n-zh="外观" data-i18n-en="Appearance">外观</h4><div class="settings-group">
       <div class="setting-row" data-setting="主题" data-setting-control="set-theme" data-setting-keywords="外观 黑色 深色 浅色 系统 theme dark light"><div class="setting-copy"><label for="set-theme" data-i18n-zh="主题" data-i18n-en="Theme">主题</label><p id="set-theme-status" role="status" aria-live="polite" data-i18n-zh="立即生效，并记住本机选择。" data-i18n-en="Applies immediately and remembers this device&#x27;s choice.">立即生效，并记住本机选择。</p></div><select class="t" id="set-theme" aria-describedby="set-theme-status" disabled><option value="system" data-i18n-zh="跟随系统" data-i18n-en="Follow system">跟随系统</option><option value="light" data-i18n-zh="浅色" data-i18n-en="Light">浅色</option><option value="dark" data-i18n-zh="深色" data-i18n-en="Dark">深色</option></select></div>
       <div class="setting-row" data-setting="语言" data-setting-control="set-language" data-setting-keywords="语言 language English 中文 restart 重启"><div class="setting-copy"><label for="set-language" data-i18n-zh="语言" data-i18n-en="Language">语言</label><p id="set-language-status" role="status" aria-live="polite" data-i18n-zh="保存在本机，重启 OpenBot 后生效。" data-i18n-en="Saved on this device. Restart OpenBot to apply.">保存在本机，重启 OpenBot 后生效。</p></div><select class="t" id="set-language" aria-describedby="set-language-status" disabled><option value="system" data-i18n-zh="跟随系统" data-i18n-en="Follow system">跟随系统</option><option value="zh-CN" data-i18n-zh="简体中文" data-i18n-en="Chinese (Simplified)">简体中文</option><option value="en">English</option></select></div>
@@ -1037,7 +1075,7 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
     </div>
     <div class="settings-panel" id="set-panel-apps" role="tabpanel" aria-labelledby="set-tab-apps" hidden>
       <p class="apps-intro" data-i18n-zh="双向连接：向外提供 BOT API / MCP，接入模型与本机智能体，也可连接消息渠道。" data-i18n-en="Connect in both directions: expose a BOT through API / MCP, connect model providers and local agents, or add messaging channels.">双向连接：向外提供 BOT API / MCP，接入模型与本机智能体，也可连接消息渠道。</p>
-      <nav class="apps-pathways" aria-label="连接方向" data-i18n-aria-label-zh="连接方向" data-i18n-aria-label-en="Connection paths">
+      <nav class="apps-pathways" aria-label="连接方向" data-i18n-aria-label-zh="连接方向" data-i18n-aria-label-en="Connection paths" data-setting="接入外部能力" data-setting-control="apps-open-model-settings" data-setting-keywords="API 模型 provider 接入外部能力 external capabilities 外部智能体 本机 CLI ACP 新建 BOT connect model provider external agent local harness create BOT">
         <a href="#bot-service-settings" id="apps-path-service" data-i18n-zh="对外提供 BOT 服务" data-i18n-en="Provide a BOT service">对外提供 BOT 服务</a>
         <button type="button" id="apps-open-model-settings" data-i18n-zh="接入 API 模型" data-i18n-en="Connect an API model">接入 API 模型</button>
         <button type="button" id="apps-create-local-agent" data-i18n-zh="接入本机智能体" data-i18n-en="Use a local agent">接入本机智能体</button>
@@ -1122,24 +1160,6 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
             <button type="button" class="btn primary" id="bot-service-token-close" data-bot-service-action data-action="close-token" data-i18n-zh="关闭并清除" data-i18n-en="Close and clear">关闭并清除</button>
           </div>
         </dialog>
-      </section>
-      <section class="apps-inbound" id="apps-inbound-settings" aria-labelledby="apps-inbound-title" data-setting="接入外部能力" data-setting-control="apps-open-model-settings" data-setting-keywords="API 模型 provider 外部智能体 本机 CLI ACP 新建 BOT connect model provider external agent local harness create BOT">
-        <header>
-          <div>
-            <h3 id="apps-inbound-title" data-i18n-zh="接入外部能力" data-i18n-en="Connect external capabilities">接入外部能力</h3>
-            <p data-i18n-zh="配置外部 API 模型，或新建 BOT 并选择已安装的本机智能体执行器。执行器列表会按此 Mac 的检测结果显示。" data-i18n-en="Configure an external API model, or create a BOT and choose an installed local agent executor. The executor list reflects what is detected on this Mac.">配置外部 API 模型，或新建 BOT 并选择已安装的本机智能体执行器。执行器列表会按此 Mac 的检测结果显示。</p>
-          </div>
-        </header>
-        <div class="apps-inbound-actions">
-          <div class="apps-inbound-action">
-            <div><strong data-i18n-zh="API 模型连接" data-i18n-en="API model connection">API 模型连接</strong><p data-i18n-zh="配置 OpenAI 兼容服务与模型。" data-i18n-en="Configure an OpenAI-compatible service and model.">配置 OpenAI 兼容服务与模型。</p></div>
-            <button type="button" class="btn" id="apps-open-model-settings-button" data-i18n-zh="设置模型" data-i18n-en="Set up model">设置模型</button>
-          </div>
-          <div class="apps-inbound-action">
-            <div><strong data-i18n-zh="本机智能体 BOT" data-i18n-en="Local agent BOT">本机智能体 BOT</strong><p data-i18n-zh="新建 BOT 时，可在执行器列表中选择已检测到的 CLI / ACP 智能体。" data-i18n-en="During BOT creation, choose a detected CLI / ACP agent from the executor list.">新建 BOT 时，可在执行器列表中选择已检测到的 CLI / ACP 智能体。</p></div>
-            <button type="button" class="btn" id="apps-create-local-agent-button" data-i18n-zh="新建智能体 BOT" data-i18n-en="Create agent BOT">新建智能体 BOT</button>
-          </div>
-        </div>
       </section>
       <article class="apps-card" id="magpie-interconnect-section" data-app="magpie" data-setting="DSH 插件 Magpie" data-setting-keywords="magpie dsh 插件 模型 同步 gateway"><div id="magpie-root"></div></article>
       <h3 class="apps-channel-heading" id="apps-channels-heading" tabindex="-1" data-setting="消息渠道" data-setting-keywords="消息渠道 Telegram 微信 飞书 messaging channels Telegram WeChat Feishu" data-i18n-zh="消息渠道" data-i18n-en="Messaging channels">消息渠道</h3>
@@ -1446,6 +1466,7 @@ node integrations/channels/weixin.mjs login</code></pre>
 <script src="openbot-magpie.js"></script>
 <script src="openbot-bot-service.js"></script>
 <script src="../src/delegation-graph.js"></script>
+<script src="../src/bot-role-labels.js"></script>
 <script src="../src/board-layout.js"></script>
 <script src="openbot-produce-characters.js"></script>
 <script src="openbot-characters.js"></script>
@@ -1527,7 +1548,7 @@ function normalizeSidebarViews(value){
   return normalized.length ? normalized : SIDEBAR_VIEW_ORDER.slice();
 }
 function normalizeSidebarSwitchStyle(value){return value==='dropdown'?'dropdown':'tabs';}
-var state = { ownerSettingsRevision:0, settingsPreferencesRevision:0, agentWorkspaceRevision:0, sidebarViews:SIDEBAR_VIEW_ORDER.slice(), sidebarSwitchStyle:'tabs', bots:[], activeId:null, primaryBotId:null, hiddenBotIds:[], orgPreviousActiveId:null, configOpen:false, orgMinimal:false, botMode:'all', activeSpaceId:'', showProgress:true, showToolDetails:false, showBotInteractions:true, chatHistorySide:'left', companionMode:'natural', modalColor:COLORS[0], modalAvatar:'orbit', view:'chat', boardLayout:'grid', boardDrafts:{}, shared:{files:[],skills:[]} };
+var state = { ownerSettingsRevision:0, settingsPreferencesRevision:0, agentWorkspaceRevision:0, sidebarViews:SIDEBAR_VIEW_ORDER.slice(), sidebarSwitchStyle:'tabs', botRoleLabels:{}, bots:[], activeId:null, primaryBotId:null, hiddenBotIds:[], orgPreviousActiveId:null, configOpen:false, orgMinimal:false, botMode:'all', activeSpaceId:'', showProgress:true, showToolDetails:false, showBotInteractions:true, chatHistorySide:'left', companionMode:'natural', modalColor:COLORS[0], modalAvatar:'orbit', view:'chat', boardLayout:'grid', boardDrafts:{}, shared:{files:[],skills:[]} };
 var orgWorkspaceSnapshot = { revision:0, organizationRevision:0, primaryBotId:null, bots:[], spaces:[], organization:{primaryBotId:null,botIds:[],spaces:[]} };
 // A persisted space Bot cannot be validated until the explicit organization
 // snapshot arrives. Keep that candidate out of the global chat while the
@@ -1572,6 +1593,14 @@ var sidebarPreferencesSaveEpoch = 0;
 var pendingSidebarPreferenceAuthority = null;
 var sidebarPreferencesNotice = '';
 var sidebarPreferencesNoticeIsError = false;
+var roleLabelGlobalNotice = '';
+var roleLabelGlobalNoticeIsError = false;
+var roleLabelBotNotice = '';
+var roleLabelBotNoticeIsError = false;
+var roleLabelSelectedBotId = '';
+var roleLabelCurrentScope = 'global';
+var roleLabelGlobalDirty = false;
+var roleLabelBotDirty = false;
 // 设置弹窗属于打开它的 Bot。保存/测试期间不要把模型改到后来被选中的另一个 Bot。
 var settingsBotId = null;
 var nativeBrowserBotId = null;
@@ -2401,6 +2430,7 @@ function normalizeBot(b){
   if (!Array.isArray(b.messages)) b.messages = [];
   if (!Array.isArray(b.files)) b.files = [];
   if (!Array.isArray(b.skills)) b.skills = [];
+  if (window.OpenBotRoleLabels && typeof window.OpenBotRoleLabels.normalizeRoleLabels === 'function') b.roleLabelOverrides = window.OpenBotRoleLabels.normalizeRoleLabels(b.roleLabelOverrides);
   if (Object.prototype.hasOwnProperty.call(b,'tags') && window.OpenBotScope && typeof window.OpenBotScope.normalizeTags === 'function') b.tags = window.OpenBotScope.normalizeTags(b.tags);
   b.toolsEnabled = b.toolsEnabled === true;
   // 只决定任务与浏览器屏幕的执行位置；聊天仍由当前桌面主进程处理。
@@ -2468,6 +2498,8 @@ function applySnapshot(d){
   state.agentWorkspaceRevision = Number.isSafeInteger(d.agentWorkspaceRevision) && d.agentWorkspaceRevision >= 0 ? d.agentWorkspaceRevision : 0;
   state.sidebarViews = normalizeSidebarViews(d.sidebarViews);
   state.sidebarSwitchStyle = normalizeSidebarSwitchStyle(d.sidebarSwitchStyle);
+  state.botRoleLabels = window.OpenBotRoleLabels && typeof window.OpenBotRoleLabels.normalizeRoleLabels === 'function'
+    ? window.OpenBotRoleLabels.normalizeRoleLabels(d.botRoleLabels) : {};
   state.primaryBotId = d.primaryBotId || state.primaryBotId || null;
   if (!state.primaryBotId || !botById(state.primaryBotId)) state.primaryBotId = state.bots[0] ? state.bots[0].id : null;
   state.hiddenBotIds = normalizeHiddenBotIds(d.hiddenBotIds);
@@ -2530,7 +2562,7 @@ function ensureData(){
 function snapshot(){
   syncModeFields();
   state.hiddenBotIds = normalizeHiddenBotIds(state.hiddenBotIds);
-  return { version:7, ownerSettingsRevision:state.ownerSettingsRevision, settingsPreferencesRevision:state.settingsPreferencesRevision, agentWorkspaceRevision:state.agentWorkspaceRevision, sidebarViews:normalizeSidebarViews(state.sidebarViews), sidebarSwitchStyle:normalizeSidebarSwitchStyle(state.sidebarSwitchStyle), bots:state.bots, activeId:state.activeId, primaryBotId:state.primaryBotId, hiddenBotIds:state.hiddenBotIds, orgPreviousActiveId:state.orgPreviousActiveId, orgMinimal:state.orgMinimal, botMode:state.botMode, activeSpaceId:state.activeSpaceId, showProgress:state.showProgress, showToolDetails:state.showToolDetails, showBotInteractions:state.showBotInteractions, chatHistorySide:state.chatHistorySide, companionMode:state.companionMode, configOpen:state.configOpen, view:state.view, boardLayout:state.boardLayout, boardDrafts:state.boardDrafts, boardCanvas:state.boardCanvas, shared:state.shared };
+  return { version:7, ownerSettingsRevision:state.ownerSettingsRevision, settingsPreferencesRevision:state.settingsPreferencesRevision, agentWorkspaceRevision:state.agentWorkspaceRevision, sidebarViews:normalizeSidebarViews(state.sidebarViews), sidebarSwitchStyle:normalizeSidebarSwitchStyle(state.sidebarSwitchStyle), botRoleLabels:window.OpenBotRoleLabels && typeof window.OpenBotRoleLabels.normalizeRoleLabels === 'function' ? window.OpenBotRoleLabels.normalizeRoleLabels(state.botRoleLabels) : {}, bots:state.bots, activeId:state.activeId, primaryBotId:state.primaryBotId, hiddenBotIds:state.hiddenBotIds, orgPreviousActiveId:state.orgPreviousActiveId, orgMinimal:state.orgMinimal, botMode:state.botMode, activeSpaceId:state.activeSpaceId, showProgress:state.showProgress, showToolDetails:state.showToolDetails, showBotInteractions:state.showBotInteractions, chatHistorySide:state.chatHistorySide, companionMode:state.companionMode, configOpen:state.configOpen, view:state.view, boardLayout:state.boardLayout, boardDrafts:state.boardDrafts, boardCanvas:state.boardCanvas, shared:state.shared };
 }
 
 function sidebarPreferenceRecord(source){
@@ -2538,6 +2570,7 @@ function sidebarPreferenceRecord(source){
   return {
     sidebarViews:normalizeSidebarViews(source.sidebarViews),
     sidebarSwitchStyle:normalizeSidebarSwitchStyle(source.sidebarSwitchStyle),
+    botRoleLabels:window.OpenBotRoleLabels && typeof window.OpenBotRoleLabels.normalizeRoleLabels === 'function' ? window.OpenBotRoleLabels.normalizeRoleLabels(source.botRoleLabels) : {},
     settingsPreferencesRevision:Number.isSafeInteger(source.settingsPreferencesRevision)&&source.settingsPreferencesRevision>=0?source.settingsPreferencesRevision:null
   };
 }
@@ -2551,6 +2584,7 @@ function applySidebarPreferenceRecord(record){
   if(!record)return false;
   state.sidebarViews=normalizeSidebarViews(record.sidebarViews);
   state.sidebarSwitchStyle=normalizeSidebarSwitchStyle(record.sidebarSwitchStyle);
+  if(Object.prototype.hasOwnProperty.call(record,'botRoleLabels'))state.botRoleLabels=window.OpenBotRoleLabels && typeof window.OpenBotRoleLabels.normalizeRoleLabels === 'function' ? window.OpenBotRoleLabels.normalizeRoleLabels(record.botRoleLabels) : {};
   if(Number.isSafeInteger(record.settingsPreferencesRevision)&&record.settingsPreferencesRevision>=0)state.settingsPreferencesRevision=record.settingsPreferencesRevision;
   syncDisplayPreferences();
   if(unifiedWorkspaceController&&typeof unifiedWorkspaceController.syncSidebarPreferences==='function')unifiedWorkspaceController.syncSidebarPreferences();
@@ -2608,6 +2642,11 @@ function flush(hiddenOperation){
 var botNameEdit = null;
 function botNameMarkup(b){
   return '<span class="bot-name" data-bot-name="'+esc(b.id)+'"><span class="bot-name-text" title="'+esc(b.name)+'">'+esc(b.name)+("</span><button type=\"button\" class=\"bot-rename\" title=\"" + tr("重命名", "Rename") + "\" aria-label=\"" + tr("重命名 ", "Rename "))+esc(b.name)+'">'+window.OpenBotIcons.svg('pencil')+'</button></span>';
+}
+function primaryMarkHtml(bot){
+  bot=bot||botById(state.primaryBotId);
+  var label=roleLabelFor(bot,'primary');
+  return '<span class="primary-mark" title="'+esc(label)+'">'+esc(label)+'</span>';
 }
 function renameBot(id, value){
   var b = botById(id), name = String(value || '').trim();
@@ -2677,7 +2716,7 @@ function bindBotNames(container){
 // Counterpart avatars are passive siblings of the main avatar. Updating only
 // this overlay preserves the row button, rename input and IME composition.
 function botAvatarStack(bot, avatar, showPeerFlow){
-  return '<span class="bot-avatar-stack" data-owner-bot="'+esc(bot.id)+'">'+avatar+['outgoing','incoming'].map(function(direction){
+  return '<span class="bot-avatar-stack" data-owner-bot="'+esc(bot.id)+'">'+avatar+(bot && bot.id===state.primaryBotId?'<span class="bot-primary-corner" aria-hidden="true" title="'+esc(roleLabelFor(bot,'primary'))+'">★</span>':'')+['outgoing','incoming'].map(function(direction){
     return '<span class="bot-peer-overlay" data-peer-direction="'+direction+'" aria-hidden="true" hidden></span>'
       +(showPeerFlow ? '<span class="bot-peer-flow" data-peer-direction="'+direction+'" aria-hidden="true" hidden><span class="bot-peer-flow-line"></span><span class="bot-peer-flow-dot"></span></span>' : '');
   }).join('')+'</span>';
@@ -2801,7 +2840,7 @@ function renderSidebar(){
     var tags = botTagsFor(b).slice(0,3).map(function(tag){ return '<span class="bot-type-tag" data-tag-type="'+esc(tag.type || 'custom')+'">'+esc(tag.label || '')+'</span>'; }).join('');
     return '<div class="'+cls+'" data-id="'+esc(b.id)+'">'
       + ("<button type=\"button\" class=\"bot-select\" aria-label=\"" + tr("切换到 ", "Switch to "))+esc(b.name)+'"></button>'+botAvatarStack(b,avatar,true)
-      + '<div class="meta"><div class="bname">'+botNameMarkup(b)+(b.id===state.primaryBotId?("<span class=\"primary-mark\">" + tr("主 bot", "Main Bot") + "</span>"):'')+'</div>'+(tags?("<div class=\"bot-type-tags\" title=\"" + tr("类型与所属空间", "Types and Spaces") + "\">")+tags+'</div>':'')+'<div class="bsub">'+esc(sub)+'</div></div>'
+      + '<div class="meta"><div class="bname">'+botNameMarkup(b)+(b.id===state.primaryBotId?primaryMarkHtml():'')+'</div>'+(tags?("<div class=\"bot-type-tags\" title=\"" + tr("类型与所属空间", "Types and Spaces") + "\">")+tags+'</div>':'')+'<div class="bsub">'+esc(sub)+'</div></div>'
       + dot
       + '</div>';
   }).join('');
@@ -3015,8 +3054,8 @@ function renderHeader(){
       + ("<button class=\"more-item\" id=\"menu-app-settings\" role=\"menuitem\" title=\"" + tr("打开应用设置", "Open app settings") + "\">" + tr("设置", "Settings") + "</button>")
     : '';
   $('#bot-header').innerHTML =
-    '<div class="header-identity"><button type="button" id="btn-avatar" data-primary="'+(b.id===state.primaryBotId)+("\" title=\"" + tr("更换形象", "Change avatar") + "\" aria-label=\"" + tr("更换 ", "Change "))+esc(b.name)+(tr(" 的形象", "'s avatar") + "\">")+headerAvatar+'</button>'
-    + '<div class="hd-identity"><div class="hd-name">'+(state.view === 'board' ? tr("Bot 矩阵", "Bot Board") : botNameMarkup(b)+(b.id===state.primaryBotId?("<span class=\"primary-mark\">" + tr("主 bot", "Main Bot") + "</span>"):''))+'</div>'
+    '<div class="header-identity"><button type="button" id="btn-avatar" data-primary="'+(b.id===state.primaryBotId)+("\" title=\"" + tr("更换形象", "Change avatar") + "\" aria-label=\"" + tr("更换 ", "Change "))+esc(b.name)+(tr(" 的形象", "'s avatar") + "\">")+botAvatarStack(b,headerAvatar)+'</button>'
+    + '<div class="hd-identity"><div class="hd-name">'+(state.view === 'board' ? tr("Bot 矩阵", "Bot Board") : botNameMarkup(b)+(b.id===state.primaryBotId?primaryMarkHtml():''))+'</div>'
     + '<span class="badge'+(live?' ok':'')+'" id="llm-badge" title="'+(live?tr("真实模型调用已就绪", "Model connection ready"):tr("点「设置」填入 API Key", "Enter an API key in Settings"))+'">'+esc(badgeTxt)+'</span></div></div>'
     + ("<div class=\"view-switch\" role=\"group\" aria-label=\"" + tr("视图", "View") + "\"><button class=\"view-tab")+(state.view==='chat'?' on':'')+'" data-view="chat" aria-pressed="'+(state.view==='chat')+("\">" + tr("聊天", "Chat") + "</button><button class=\"view-tab")+(state.view==='space'?' on':'')+'" data-view="space" aria-pressed="'+(state.view==='space')+'"'+(state.botMode==='space'?' hidden disabled aria-hidden="true"':'')+(">" + tr("空间", "Space") + "</button><button class=\"view-tab")+(state.view==='board'?' on':'')+'" data-view="board" aria-pressed="'+(state.view==='board')+("\">" + tr("矩阵", "Board") + "</button></div>")
     + headerBotSwitcher()
@@ -3033,7 +3072,7 @@ function renderHeader(){
     + '<button class="more-item" id="menu-hide-bot" role="menuitem"'+hideBotDisabled+' title="'+esc(hideBotTitle)+'">'+esc(hideBotLabel)+'</button>'
     + (state.botMode === 'space' ? '' : ("<button class=\"more-item\" id=\"btn-ctx\" role=\"menuitem\">" + tr("上下文", "Context") + "</button>"))
     + ("<button class=\"more-item\" id=\"btn-org-chart\" role=\"menuitem\">" + tr("组织架构", "Organization") + "</button>")
-    + ("<button class=\"more-item\" id=\"btn-team-mode\" role=\"menuitem\">" + tr("团队模式", "Team mode") + "</button>")
+    + ("<button class=\"more-item\" id=\"btn-team-mode\" role=\"menuitem\">" + tr("本人 / AI 接班", "Human / AI handoff") + "</button>")
     + ("<button class=\"more-item\" id=\"btn-bot-dashboard\" role=\"menuitem\">" + tr("数据面板", "Dashboard") + "</button>")
     + ("<button class=\"more-item\" id=\"btn-meetings\" role=\"menuitem\">" + tr("会议室", "Meeting room") + "</button>")
     + ("<button class=\"more-item\" id=\"btn-market\" role=\"menuitem\">" + tr("市场", "Market") + "</button>")
@@ -3335,7 +3374,7 @@ function openChatExchange(peerId, taskId){
   function closeExchange(){ chatExchangeRequest++; chatExchangeSelection = null; }
   var peer = botById(peerId) || {id:peerId,name:peerId,deleted:true};
   var options = Object.assign({sourceBot:bot,peerBot:peer,items:[]},previous || {},{loading:!previous,onClose:closeExchange,
-    onOpenTask:openChatHandoffTask,avatarMarkup:chatHandoffAvatar});
+    onOpenTask:openChatHandoffTask,onOpenBot:openOrgTaskSession,avatarMarkup:chatHandoffAvatar});
   window.OpenBotChatHandoffs.openExchange(options);
   bridge.botExchange({context:'personal',botId:botId,peerId:peerId,taskId:taskId}).then(function(result){
     if (request !== chatExchangeRequest || !activeBot() || activeBot().id !== botId || state.botMode === 'space') return;
@@ -3373,7 +3412,7 @@ function refreshChatHandoffs(){
     openChatExchange(chatExchangeSelection.peerId,chatExchangeSelection.taskId);
   var groups = window.OpenBotChatHandoffProjection.project({context:state.botMode === 'space'?'space':'personal',
     botId:bot && bot.id,bots:state.bots,tasks:taskCache || []});
-  window.OpenBotChatHandoffs.mount(box,{groups:groups,bots:state.bots,messages:bot && bot.messages || [],
+  window.OpenBotChatHandoffs.mount(box,{groups:groups,bots:state.bots,botId:bot && bot.id,messages:bot && bot.messages || [],
     avatarMarkup:chatHandoffAvatar,onOpenTask:openChatHandoffTask,onOpenBot:openOrgTaskSession,
     onOpenExchange:openChatExchange,onCopyId:function(taskId){
       if (!navigator.clipboard || !navigator.clipboard.writeText) return toast(tr("无法复制任务 ID", "Couldn't copy task ID"));
@@ -4249,7 +4288,7 @@ function screenWorkspaceHtml(active, options){
       ? window.OpenBotAvatars.markup(b.avatar, safeColor(b.color), { size:'mini', active:b.id===selectedId })
       : '<div class="avatar" style="background:'+safeColor(b.color)+'">'+esc(initial(b.name))+'</div>';
     return '<div class="screen-bot-row'+(b.id===selectedId?' selected':'')+'" data-screen-select="'+esc(b.id)+("\" role=\"button\" tabindex=\"0\" aria-label=\"" + tr("选择 ", "Select "))+esc(b.name)+(tr(" 的浏览器屏幕", "'s browser screen") + "\">")
-      + '<div class="screen-bot-avatar">'+avatar+'</div><div class="screen-bot-main"><div class="screen-bot-name">'+esc(b.name)+(b.id===state.primaryBotId?("<span class=\"primary-mark\">" + tr("主", "Main") + "</span>"):'')+'</div>'
+      + '<div class="screen-bot-avatar">'+avatar+'</div><div class="screen-bot-main"><div class="screen-bot-name">'+esc(b.name)+(b.id===state.primaryBotId?primaryMarkHtml():'')+'</div>'
       + '<div class="screen-bot-state">'+esc(screenStateLabel(st))+(st.title?' · '+esc(truncate(st.title,18)):'')+' · '+(b.executionLocation === 'node' ? tr("自建节点", "Your node") : tr("本机", "This device"))+'</div></div>'
       + (st.running?'<span class="screen-owner '+(st.owner==='human'?'human':'')+'">'+screenOwnerLabel(st)+'</span>':'')+'</div>';
   }).join('');
@@ -6498,6 +6537,276 @@ function syncDisplayPreferences(){
   if(resetSidebarViews)resetSidebarViews.disabled=sidebarPreferencesSaveBusy;
   var viewStatus=$('#set-sidebar-views-status');
   if(viewStatus){viewStatus.textContent=sidebarPreferencesNotice;viewStatus.classList.toggle('is-error',sidebarPreferencesNoticeIsError);}
+  syncRoleLabelControls();
+}
+
+function roleLabelApi(){return window.OpenBotRoleLabels && typeof window.OpenBotRoleLabels.normalizeRoleLabels === 'function' ? window.OpenBotRoleLabels : null;}
+function roleLabelLanguage(){return window.OpenBotI18n && window.OpenBotI18n.locale === 'en' ? 'en' : 'zh';}
+function publishRoleLabelState(){window.OpenBotRoleLabelState={botRoleLabels:normalizeRoleLabelMap(state.botRoleLabels)};}
+function roleLabelFor(bot,role,language){
+  var api=roleLabelApi();
+  if(api&&typeof api.resolveRoleLabel==='function')return api.resolveRoleLabel(state,bot,role,language||roleLabelLanguage());
+  var builtin={primary:{zh:'主 BOT',en:'Memory BOT'},leader:{zh:'组长',en:'Group lead'},member:{zh:'成员 BOT',en:'Member BOT'}};
+  return builtin[role]&&builtin[role][language||roleLabelLanguage()]||role;
+}
+window.OpenBotRoleLabelFor=roleLabelFor;
+function normalizeRoleLabelMap(value){var api=roleLabelApi();return api?api.normalizeRoleLabels(value):{};}
+function sameRoleLabelMap(a,b){return JSON.stringify(normalizeRoleLabelMap(a))===JSON.stringify(normalizeRoleLabelMap(b));}
+function roleLabelField(selector,role,language){return document.querySelector(selector+'[data-role-label-'+(selector==='global'?'global':'bot')+'="'+role+':'+language+'"]');}
+function roleLabelStatus(scope,message,isError){
+  var target=$('#set-role-label-'+scope+'-status');
+  if(!target)return;
+  target.textContent=message||'';
+  target.classList.toggle('is-error',isError===true);
+}
+function renderRoleLabelBotPicker(){
+  var select=$('#set-role-label-bot');if(!select)return;
+  var preferred=roleLabelSelectedBotId||settingsBotId||state.activeId||state.primaryBotId||'';
+  select.replaceChildren();
+  state.bots.forEach(function(bot){var option=document.createElement('option');option.value=bot.id;option.textContent=bot.name||bot.id;select.appendChild(option);});
+  if(state.bots.some(function(bot){return bot.id===preferred;}))select.value=preferred;
+  else if(state.bots.length)select.value=state.bots[0].id;
+  roleLabelSelectedBotId=select.value||'';
+}
+function renderRoleLabelBotForm(){
+  var select=$('#set-role-label-bot');if(!select)return;
+  var bot=botById(select.value),api=roleLabelApi(),roles=api?api.ROLES:['primary','leader','member'],langs=api?api.LANGUAGES:['zh','en'];
+  roleLabelSelectedBotId=bot?bot.id:'';
+  roles.forEach(function(role){langs.forEach(function(language){
+    var input=$('[data-role-label-bot="'+role+':'+language+'"]');if(!input)return;
+    var override=normalizeRoleLabelMap(bot&&bot.roleLabelOverrides),value=override[role]&&override[role][language];
+    input.value=typeof value==='string'?value:'';
+    input.placeholder=tr('继承：','Inherit: ')+roleLabelFor(null,role,language);
+  });});
+  roleLabelBotDirty=false;
+  syncRoleLabelControls();
+}
+function renderRoleLabelSettings(options){
+  var api=roleLabelApi(),roles=api?api.ROLES:['primary','leader','member'],langs=api?api.LANGUAGES:['zh','en'],labels=normalizeRoleLabelMap(state.botRoleLabels);
+  roles.forEach(function(role){langs.forEach(function(language){
+    var input=$('[data-role-label-global="'+role+':'+language+'"]');if(input)input.value=labels[role]&&labels[role][language]||'';
+  });});
+  renderRoleLabelBotPicker();
+  renderRoleLabelBotForm();
+  roleLabelGlobalDirty=false;
+  if(!options||options.preserveNotice!==true){roleLabelGlobalNotice='';roleLabelGlobalNoticeIsError=false;roleLabelBotNotice='';roleLabelBotNoticeIsError=false;}
+  renderRoleLabelScope();
+  syncRoleLabelControls();
+}
+function renderRoleLabelScope(){
+  var scope=$('#set-role-label-scope'),globalPanel=$('#role-label-global-panel'),botPanel=$('#role-label-bot-panel'),botTarget=$('#set-role-label-bot-target');
+  if(scope)scope.value=roleLabelCurrentScope;
+  if(globalPanel)globalPanel.hidden=roleLabelCurrentScope!=='global';
+  if(botPanel)botPanel.hidden=roleLabelCurrentScope!=='bot';
+  if(botTarget)botTarget.hidden=roleLabelCurrentScope!=='bot';
+}
+function syncRoleLabelControls(){
+  var busy=sidebarPreferencesSaveBusy,canSave=!!(bridge&&typeof bridge.saveState==='function'),hasBot=!!botById(roleLabelSelectedBotId||($('#set-role-label-bot')&&$('#set-role-label-bot').value)),scope=roleLabelCurrentScope;
+  renderRoleLabelScope();
+  document.querySelectorAll('[data-role-label-global]').forEach(function(input){input.disabled=busy||!canSave||scope!=='global';});
+  document.querySelectorAll('[data-role-label-bot]').forEach(function(input){input.disabled=busy||!canSave||!hasBot||scope!=='bot';});
+  ['set-role-label-global-save','set-role-label-global-reset'].forEach(function(id){var button=$('#'+id);if(button){button.hidden=scope!=='global';button.disabled=busy||!canSave;}});
+  ['set-role-label-bot-save'].forEach(function(id){var button=$('#'+id);if(button){button.hidden=scope!=='bot';button.disabled=busy||!canSave||!hasBot;}});
+  var select=$('#set-role-label-bot');if(select)select.disabled=busy||!hasBot||scope!=='bot';
+  var scopeSelect=$('#set-role-label-scope');if(scopeSelect)scopeSelect.disabled=busy;
+  document.querySelectorAll('[data-role-label-reset]').forEach(function(button){button.disabled=busy||!canSave||!hasBot;});
+  roleLabelStatus('global',roleLabelGlobalNotice,roleLabelGlobalNoticeIsError);
+  roleLabelStatus('bot',roleLabelBotNotice,roleLabelBotNoticeIsError);
+}
+function setRoleLabelNotice(message,isError,scope){
+  if(scope==='global'){roleLabelGlobalNotice=message||'';roleLabelGlobalNoticeIsError=isError===true;}
+  else {roleLabelBotNotice=message||'';roleLabelBotNoticeIsError=isError===true;}
+  syncRoleLabelControls();
+}
+function buildRoleLabelMapFromInputs(base,selector){
+  var api=roleLabelApi(),roles=api?api.ROLES:['primary','leader','member'],langs=api?api.LANGUAGES:['zh','en'];
+  var result=JSON.parse(JSON.stringify(normalizeRoleLabelMap(base)));
+  roles.forEach(function(role){
+    var labels=Object.assign({},result[role]||{});
+    langs.forEach(function(language){
+      var input=selector==='global'?document.querySelector('[data-role-label-global="'+role+':'+language+'"]'):document.querySelector('[data-role-label-bot="'+role+':'+language+'"]');
+      var value=input?input.value.trim():'';
+      if(value)labels[language]=value;else delete labels[language];
+    });
+    if(Object.keys(labels).length)result[role]=labels;else delete result[role];
+  });
+  return normalizeRoleLabelMap(result);
+}
+function readRoleLabelPreferenceAuthority(){
+  if(!bridge||typeof bridge.loadState!=='function')return Promise.reject(new Error(tr('无法读取已保存的 BOT 标签。','Could not read saved BOT labels.')));
+  return Promise.resolve(bridge.loadState()).then(function(source){
+    var record=sidebarPreferenceRecord(source);
+    if(!record||record.settingsPreferencesRevision===null)throw new Error(tr('无法核实已保存的 BOT 标签。','Could not verify saved BOT labels.'));
+    return latestSidebarPreferenceAuthority(record);
+  });
+}
+function commitRoleLabelDefaults(next){
+  if(sidebarPreferencesSaveBusy)return Promise.resolve(false);
+  next=normalizeRoleLabelMap(next);
+  var previous={sidebarViews:normalizeSidebarViews(state.sidebarViews),sidebarSwitchStyle:normalizeSidebarSwitchStyle(state.sidebarSwitchStyle),botRoleLabels:normalizeRoleLabelMap(state.botRoleLabels),settingsPreferencesRevision:state.settingsPreferencesRevision};
+  if(sameRoleLabelMap(previous.botRoleLabels,next)){roleLabelGlobalDirty=false;renderRoleLabelSettings({preserveNotice:true});setRoleLabelNotice(tr('称呼没有变化。','No label changes.'),false,'global');return Promise.resolve(true);}
+  var epoch=++sidebarPreferencesSaveEpoch,accepted=false,saveWarning='';
+  sidebarPreferencesSaveBusy=true;pendingSidebarPreferenceAuthority=null;roleLabelGlobalNotice='';roleLabelGlobalNoticeIsError=false;
+  applySidebarPreferenceRecord({sidebarViews:state.sidebarViews,sidebarSwitchStyle:state.sidebarSwitchStyle,botRoleLabels:next,settingsPreferencesRevision:previous.settingsPreferencesRevision});
+  return Promise.resolve(flush()).then(function(result){
+    if(result&&result.ok===false)throw new Error(result.message||tr('BOT 默认称呼未能保存。','BOT role labels were not saved.'));
+    if(result&&result.skipped){applySidebarPreferenceRecord(previous);setRoleLabelNotice(tr('浏览器预览不会保存本机设置。','Browser preview does not save local settings.'),true,'global');return null;}
+    accepted=true;saveWarning=result&&result.warning?String(result.warning):'';
+    return readRoleLabelPreferenceAuthority();
+  }).then(function(authority){
+    if(epoch!==sidebarPreferencesSaveEpoch||!authority)return;
+    applySidebarPreferenceRecord(authority);
+    roleLabelGlobalDirty=false;
+    renderRoleLabelSettings();
+    if(!sameRoleLabelMap(authority.botRoleLabels,next))setRoleLabelNotice(tr('已应用较新的标签设置。','Applied the newer role labels.'),false,'global');
+    else if(saveWarning)setRoleLabelNotice(saveWarning,false,'global');
+    else setRoleLabelNotice(tr('默认称呼已保存。','Global labels saved.'),false,'global');
+    renderAll();
+    if(window.OpenBotOrgWorkspaces&&typeof window.OpenBotOrgWorkspaces.refresh==='function')window.OpenBotOrgWorkspaces.refresh().catch(function(){});
+  }).catch(function(error){
+    if(epoch!==sidebarPreferencesSaveEpoch)return;
+    return readRoleLabelPreferenceAuthority().catch(function(){return pendingSidebarPreferenceAuthority;}).then(function(authority){
+      if(epoch!==sidebarPreferencesSaveEpoch)return;
+      authority=latestSidebarPreferenceAuthority(authority);
+      if(authority)applySidebarPreferenceRecord(authority);else applySidebarPreferenceRecord(previous);
+      if(!roleLabelGlobalDirty)renderRoleLabelSettings({preserveNotice:true});
+      renderAll();
+      setRoleLabelNotice(accepted?tr('保存已接受，但无法核实当前标签。','The save was accepted, but the current labels could not be verified.'):(error&&error.message||tr('BOT 默认称呼未能保存。','BOT role labels were not saved.')),true,'global');
+    });
+  }).finally(function(){if(epoch===sidebarPreferencesSaveEpoch){sidebarPreferencesSaveBusy=false;syncDisplayPreferences();syncRoleLabelControls();}});
+}
+function applyBotRoleLabelAuthority(source,botId){
+  if(!source||!Array.isArray(source.bots))return null;
+  var incoming=source.bots.filter(function(bot){return bot&&bot.id===botId;})[0],current=botById(botId);
+  if(!incoming)return null;
+  if(!current)return null;
+  var incomingRevision=Number.isSafeInteger(incoming.settingsRevision)&&incoming.settingsRevision>=0?incoming.settingsRevision:0;
+  var currentRevision=current&&Number.isSafeInteger(current.settingsRevision)&&current.settingsRevision>=0?current.settingsRevision:0;
+  if(current&&incomingRevision<currentRevision)return current;
+  current.roleLabelOverrides=normalizeRoleLabelMap(incoming.roleLabelOverrides);
+  return current;
+}
+function captureRoleLabelBotDraftFields(bot,exceptRole){
+  var api=roleLabelApi(),roles=api?api.ROLES:['primary','leader','member'],langs=api?api.LANGUAGES:['zh','en'];
+  var saved=normalizeRoleLabelMap(bot&&bot.roleLabelOverrides),fields=[];
+  roles.forEach(function(role){if(role===exceptRole)return;langs.forEach(function(language){
+    var input=document.querySelector('[data-role-label-bot="'+role+':'+language+'"]');if(!input)return;
+    var draft=input.value.trim(),persisted=saved[role]&&saved[role][language]||'';
+    if(draft!==persisted)fields.push({role:role,language:language,value:input.value});
+  });});
+  return fields;
+}
+function restoreRoleLabelBotDraftFields(bot,fields){
+  renderRoleLabelBotForm();
+  (fields||[]).forEach(function(field){var input=document.querySelector('[data-role-label-bot="'+field.role+':'+field.language+'"]');if(input)input.value=field.value;});
+  var api=roleLabelApi(),roles=api?api.ROLES:['primary','leader','member'],langs=api?api.LANGUAGES:['zh','en'];
+  var saved=normalizeRoleLabelMap(bot&&bot.roleLabelOverrides);
+  roleLabelBotDirty=roles.some(function(role){return langs.some(function(language){
+    var input=document.querySelector('[data-role-label-bot="'+role+':'+language+'"]');
+    return !!input&&input.value.trim()!==(saved[role]&&saved[role][language]||'');
+  });});
+  syncRoleLabelControls();
+}
+function commitBotRoleLabelOverrides(botId,next,options){
+  if(sidebarPreferencesSaveBusy)return Promise.resolve(false);
+  var current=botById(botId);if(!current){setRoleLabelNotice(tr('这个 BOT 已不存在。','This BOT no longer exists.'),true);return Promise.resolve(false);}
+  options=options||null;
+  var preservedDraftFields=options&&options.resetRole?captureRoleLabelBotDraftFields(current,options.resetRole):[];
+  next=normalizeRoleLabelMap(next);
+  if(sameRoleLabelMap(current.roleLabelOverrides,next)){
+    if(options&&options.resetRole)restoreRoleLabelBotDraftFields(current,preservedDraftFields);
+    else {roleLabelBotDirty=false;renderRoleLabelBotForm();}
+    setRoleLabelNotice(options&&options.resetRole&&roleLabelBotDirty?
+      tr('该角色已继承；其他修改尚未保存。','This role already inherits; other edits remain unsaved.'):
+      tr('此 BOT 的称呼没有变化。','This BOT has no label changes.'),false,'bot');return Promise.resolve(true);
+  }
+  if(!bridge||typeof bridge.saveState!=='function'||typeof bridge.loadState!=='function'){setRoleLabelNotice(tr('当前预览无法保存本机 BOT 设置。','This preview cannot save local BOT settings.'),true);return Promise.resolve(false);}
+  var expectedRevision=Number.isSafeInteger(current.settingsRevision)&&current.settingsRevision>=0?current.settingsRevision:0;
+  var writeSnap=snapshot();writeSnap.bots=writeSnap.bots.map(function(bot){return bot.id===botId?Object.assign({},bot,{roleLabelOverrides:next,settingsRevision:expectedRevision}):bot;});
+  sidebarPreferencesSaveBusy=true;roleLabelBotNotice='';roleLabelBotNoticeIsError=false;syncRoleLabelControls();
+  clearTimeout(saveTimer);saveTimer=0;
+  return Promise.resolve(persistSnapshot(writeSnap)).then(function(result){
+    if(result&&result.ok===false)throw new Error(result.message||tr('此 BOT 的称呼未能保存。','This BOT’s labels were not saved.'));
+    if(result&&result.skipped)throw new Error(tr('浏览器预览不会保存本机设置。','Browser preview does not save local settings.'));
+    return bridge.loadState();
+  }).then(function(source){
+    var saved=applyBotRoleLabelAuthority(source,botId);
+    if(!saved)throw new Error(tr('BOT 已不存在，无法核实标签。','BOT no longer exists; labels could not be verified.'));
+    if(options&&options.resetRole)restoreRoleLabelBotDraftFields(saved,preservedDraftFields);
+    else {roleLabelBotDirty=false;renderRoleLabelBotForm();}
+    renderAll();
+    if(window.OpenBotOrgWorkspaces&&typeof window.OpenBotOrgWorkspaces.refresh==='function')window.OpenBotOrgWorkspaces.refresh().catch(function(){});
+    setRoleLabelNotice(options&&options.resetRole&&roleLabelBotDirty?
+      tr('该角色已恢复继承；其他修改尚未保存。','This role now inherits; other edits remain unsaved.'):
+      sameRoleLabelMap(saved.roleLabelOverrides,next)?tr('此 BOT 的标签已保存。','BOT labels saved.'):
+      tr('已应用较新的 BOT 标签。','Applied the newer BOT labels.'),false,'bot');
+  }).catch(function(error){
+    return bridge.loadState().then(function(source){
+      var saved=applyBotRoleLabelAuthority(source,botId);if(saved){if(!roleLabelBotDirty)renderRoleLabelBotForm();renderAll();}
+      setRoleLabelNotice((error&&error.message)||tr('此 BOT 的称呼未能保存。','This BOT’s labels were not saved.'),true,'bot');
+    }).catch(function(){setRoleLabelNotice((error&&error.message)||tr('无法核实此 BOT 的标签。','Could not verify this BOT’s labels.'),true,'bot');});
+  }).finally(function(){sidebarPreferencesSaveBusy=false;syncDisplayPreferences();syncRoleLabelControls();});
+}
+function saveRoleLabelGlobals(){
+  try{return commitRoleLabelDefaults(buildRoleLabelMapFromInputs(state.botRoleLabels,'global'));}
+  catch(error){setRoleLabelNotice((error&&error.message)||tr('BOT 默认称呼格式无效。','BOT role label format is invalid.'),true,'global');return Promise.resolve(false);}
+}
+function saveRoleLabelBot(){
+  var id=$('#set-role-label-bot')&&$('#set-role-label-bot').value;
+  try{return commitBotRoleLabelOverrides(id,buildRoleLabelMapFromInputs((botById(id)||{}).roleLabelOverrides,'bot'));}
+  catch(error){setRoleLabelNotice((error&&error.message)||tr('BOT 称呼格式无效。','BOT role label format is invalid.'),true,'bot');return Promise.resolve(false);}
+}
+function resetBotRoleLabelRole(role){
+  var id=$('#set-role-label-bot')&&$('#set-role-label-bot').value,bot=botById(id),next=normalizeRoleLabelMap(bot&&bot.roleLabelOverrides);
+  if(next[role]){delete next[role];}
+  return commitBotRoleLabelOverrides(id,normalizeRoleLabelMap(next),{resetRole:role});
+}
+function closeRoleLabelResetMenu(menu,returnFocus){
+  if(!menu)return;
+  menu.open=false;menu.classList.remove('opens-up');
+  if(returnFocus){var summary=menu.querySelector('summary');if(summary)summary.focus({preventScroll:true});}
+}
+function fitRoleLabelResetMenu(menu){
+  if(!menu||!menu.open)return;
+  var scrollport=menu.closest('.settings-panels'),options=menu.querySelector('.role-label-reset-options'),summary=menu.querySelector('summary');
+  if(!scrollport||!options||!summary)return;
+  var portRect=scrollport.getBoundingClientRect(),summaryRect=summary.getBoundingClientRect(),optionsRect=options.getBoundingClientRect();
+  var portTop=portRect.top+scrollport.clientTop,portBottom=portTop+scrollport.clientHeight;
+  var roomAbove=summaryRect.top-portTop,roomBelow=portBottom-summaryRect.bottom,menuHeight=optionsRect.height+6;
+  menu.classList.toggle('opens-up',menuHeight>roomBelow&&roomAbove>=menuHeight);
+  requestAnimationFrame(function(){
+    if(!menu.open)return;
+    var current=options.getBoundingClientRect(),top=portRect.top+scrollport.clientTop,bottom=top+scrollport.clientHeight;
+    if(current.bottom>bottom)scrollport.scrollTop+=current.bottom-bottom+8;
+    else if(current.top<top)scrollport.scrollTop-=top-current.top+8;
+  });
+}
+function initRoleLabelSettings(){
+  document.querySelectorAll('[data-role-label-global]').forEach(function(input){input.addEventListener('input',function(){roleLabelGlobalDirty=true;setRoleLabelNotice(tr('尚未保存默认称呼。','Global labels have unsaved changes.'),false,'global');});});
+  document.querySelectorAll('[data-role-label-bot]').forEach(function(input){input.addEventListener('input',function(){roleLabelBotDirty=true;setRoleLabelNotice(tr('尚未保存此 BOT 的称呼。','This BOT has unsaved label changes.'),false,'bot');});});
+  document.querySelectorAll('.role-label-reset-menu').forEach(function(menu){menu.addEventListener('toggle',function(){if(menu.open)requestAnimationFrame(function(){fitRoleLabelResetMenu(menu);});});});
+  document.addEventListener('keydown',function(event){
+    if(event.key!=='Escape')return;
+    var menu=document.querySelector('.role-label-reset-menu[open]');if(!menu)return;
+    event.preventDefault();event.stopImmediatePropagation();closeRoleLabelResetMenu(menu,true);
+  },true);
+  document.addEventListener('pointerdown',function(event){
+    document.querySelectorAll('.role-label-reset-menu[open]').forEach(function(menu){if(!menu.contains(event.target))closeRoleLabelResetMenu(menu,false);});
+  },true);
+  $('#set-role-label-scope').addEventListener('change',function(){
+    if(roleLabelGlobalDirty||roleLabelBotDirty){this.value=roleLabelCurrentScope;setRoleLabelNotice(tr('先保存当前修改，再切换编辑范围。','Save the current edits before switching scope.'),true,roleLabelCurrentScope);return;}
+    roleLabelCurrentScope=this.value==='bot'?'bot':'global';roleLabelGlobalNotice='';roleLabelGlobalNoticeIsError=false;roleLabelBotNotice='';roleLabelBotNoticeIsError=false;
+    if(roleLabelCurrentScope==='bot'){renderRoleLabelBotPicker();renderRoleLabelBotForm();}else renderRoleLabelScope();
+    syncRoleLabelControls();
+  });
+  $('#set-role-label-bot').addEventListener('change',function(){
+    if(roleLabelGlobalDirty||roleLabelBotDirty){this.value=roleLabelSelectedBotId;setRoleLabelNotice(tr('先保存当前修改，再切换 BOT。','Save the current edits before switching Bots.'),true,roleLabelCurrentScope);return;}
+    roleLabelSelectedBotId=this.value;roleLabelBotNotice='';roleLabelBotNoticeIsError=false;renderRoleLabelBotForm();
+  });
+  $('#set-role-label-global-save').addEventListener('click',saveRoleLabelGlobals);
+  $('#set-role-label-global-reset').addEventListener('click',function(){var menu=this.closest('details');closeRoleLabelResetMenu(menu,true);commitRoleLabelDefaults({});});
+  $('#set-role-label-bot-save').addEventListener('click',saveRoleLabelBot);
+  document.querySelectorAll('[data-role-label-reset]').forEach(function(button){button.addEventListener('click',function(){var menu=this.closest('details');closeRoleLabelResetMenu(menu,true);resetBotRoleLabelRole(button.dataset.roleLabelReset);});});
 }
 
 function settingsTargetBot(){
@@ -6831,6 +7140,7 @@ function openSettings(section){
   $('#set-status').classList.remove('error');
   syncSettingsProfile(false);
   syncDisplayPreferences();
+  renderRoleLabelSettings();
   renderAppConnections();
   var primary = botById(state.primaryBotId);
   if (primary) loadChannelAccess(primary, true);
@@ -7218,6 +7528,7 @@ function initUnifiedWorkspace(){
   });
 }
 function renderAll(){
+  publishRoleLabelState();
   // A full header rebuild replaces the picker node. If it was rebuilt by a
   // mode/state transition, invalidate any pending snapshot reply so it cannot
   // reopen a menu the user has already left.
@@ -7756,6 +8067,7 @@ function applyRemoteState(next){
   var previousShowBotInteractions = state.showBotInteractions;
   var previousSidebarViews = normalizeSidebarViews(state.sidebarViews);
   var previousSidebarSwitchStyle = normalizeSidebarSwitchStyle(state.sidebarSwitchStyle);
+  var previousBotRoleLabels = window.OpenBotRoleLabels && typeof window.OpenBotRoleLabels.normalizeRoleLabels === 'function' ? window.OpenBotRoleLabels.normalizeRoleLabels(state.botRoleLabels) : {};
   var previousSidebarPreferencesRevision = state.settingsPreferencesRevision;
   var incomingSidebarPreferences = sidebarPreferenceRecord(next);
   var incomingSidebarRevision = incomingSidebarPreferences && incomingSidebarPreferences.settingsPreferencesRevision;
@@ -7772,6 +8084,7 @@ function applyRemoteState(next){
   if(preserveSidebarPreferences){
     state.sidebarViews = previousSidebarViews;
     state.sidebarSwitchStyle = previousSidebarSwitchStyle;
+    state.botRoleLabels = previousBotRoleLabels;
     state.settingsPreferencesRevision = previousSidebarPreferencesRevision;
   }
   if (!Object.prototype.hasOwnProperty.call(next, 'hiddenBotIds')) state.hiddenBotIds = normalizeHiddenBotIds(previousHiddenBotIds);
@@ -7795,6 +8108,7 @@ function applyRemoteState(next){
   if (next.orgMinimal == null) state.orgMinimal = previousOrgMinimal;
   if (next.botMode == null) state.botMode = previousBotMode;
   if (next.activeSpaceId == null) state.activeSpaceId = previousActiveSpaceId;
+  if(!sidebarPreferencesSaveBusy&&!roleLabelGlobalDirty&&!roleLabelBotDirty&&!$('#set-mask').classList.contains('hidden'))renderRoleLabelSettings({preserveNotice:true});
   renderAll();
   loadOrgTasks();
   if (!$('#node-mask').classList.contains('hidden')) loadLocalRuntimeInfo();
@@ -7873,7 +8187,7 @@ function renderOrgDrawer(){
     var spaceAdminNote = selectedSpace ? ("<div class=\"cfg-note org-space-admin-note\">" + tr("当前空间：", "Current Space: "))+esc(selectedSpace.name)+(tr(" · 成员关系由组织快照控制", " · Membership is controlled by the organization snapshot") + "</div>") : '';
     html = '<div class="org-section">'
       + spaceAdminNote
-      + (state.bots.length ? state.bots.map(function(b){var presence=presenceFor(b.id),member=selectedSpace && selectedSpace.memberBotIds.indexOf(b.id)>=0,join=selectedSpace&&!member?'<button type="button" class="org-space-join" data-space-add-member="'+esc(b.id)+("\">" + tr("加入空间", "Join Space") + "</button>"):'';return '<div class="org-row org-bot-row">'+window.OpenBotAvatars.markup(b.avatar,safeColor(b.color),{size:'list',pose:presence.status})+'<button type="button" class="org-bot-open" data-org-bot-open="'+esc(b.id)+("\" aria-label=\"" + tr("打开", "Open"))+esc(b.name)+(tr("的聊天", "'s chat") + "\"><span class=\"org-row-main\"><span class=\"org-row-title\">")+esc(b.name)+(b.id===state.primaryBotId?("<span class=\"primary-mark\">" + tr("主 bot", "Main Bot") + "</span>"):'')+'</span><span class="org-row-sub">'+esc(botHasAgent(b)?b.agent.name:tr("模型聊天", "Model chat"))+'</span></span><span class="org-row-status">'+esc(presence.label)+'</span></button>'+join+'</div>';}).join('') : ("<div class=\"org-empty\">" + tr("还没有机器人。", "No Bots yet.") + "</div>"))
+      + (state.bots.length ? state.bots.map(function(b){var presence=presenceFor(b.id),member=selectedSpace && selectedSpace.memberBotIds.indexOf(b.id)>=0,join=selectedSpace&&!member?'<button type="button" class="org-space-join" data-space-add-member="'+esc(b.id)+("\">" + tr("加入空间", "Join Space") + "</button>"):'';return '<div class="org-row org-bot-row">'+window.OpenBotAvatars.markup(b.avatar,safeColor(b.color),{size:'list',pose:presence.status})+'<button type="button" class="org-bot-open" data-org-bot-open="'+esc(b.id)+("\" aria-label=\"" + tr("打开", "Open"))+esc(b.name)+(tr("的聊天", "'s chat") + "\"><span class=\"org-row-main\"><span class=\"org-row-title\">")+esc(b.name)+(b.id===state.primaryBotId?primaryMarkHtml():'')+'</span><span class="org-row-sub">'+esc(botHasAgent(b)?b.agent.name:tr("模型聊天", "Model chat"))+'</span></span><span class="org-row-status">'+esc(presence.label)+'</span></button>'+join+'</div>';}).join('') : ("<div class=\"org-empty\">" + tr("还没有机器人。", "No Bots yet.") + "</div>"))
       + '</div>';
   } else if (orgTab === 'tasks' && state.botMode === 'space'){
     html = ("<div class=\"org-section\"><div class=\"org-empty\">" + tr("空间模式不读取全局 TaskBoard 任务。当前空间会话的执行状态显示在主聊天区域。", "Space mode does not read global TaskBoard tasks. Execution status for this Space's conversation appears in the main chat.") + "</div></div>");
@@ -8384,6 +8698,7 @@ function init(){
   window.OpenBotChatLayout.init();
   personalComposer=window.OpenBotComposerDrafts.create($('#chat-input'),{resize:window.OpenBotChatLayout.resize});
   window.OpenBotDialogs.init();
+  initRoleLabelSettings();
   window.OpenBotCloud.init({bridge:bridge,onAdvanced:openNode});
   $('#btn-cloud').addEventListener('click', window.OpenBotCloud.open);
   $('#chat-input').addEventListener('keydown', function(e){

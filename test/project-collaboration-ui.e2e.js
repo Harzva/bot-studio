@@ -225,13 +225,19 @@ async function testUI() {
   await installHarness();
   const countBeforeEnable = await page.evaluate(() => window.__opcFixture.calls.filter(call => call.kind === 'api').length);
   assert.equal(countBeforeEnable, 0, 'mounting must not read host data before explicit enable');
-  await page.getByRole('button', { name: '开启工程协作' }).first().click();
+  assert.equal(await page.locator('#opc-card-mount .opc-chat-card').count(), 0, 'disabled project summary must not appear in chat');
+  assert.equal(await page.locator('#opc-engineering-mount [data-opc-focus="enable-collaboration"]').count(), 1, 'the dedicated Engineering view retains the enable action');
+  check('disabled-chat-summary-hidden-engineering-enable-remains', { chatCardCount: 0, engineeringEnableCount: 1 });
+  await shot('project-collaboration-disabled-chat-no-summary');
+  await page.locator('#opc-engineering-mount [data-opc-focus="enable-collaboration"]').click();
   await waitForText('.opc-overview-table', '官网改版');
   await waitForText('.opc-overview-table', '小程序优化');
   check('explicit-enable-before-read', await page.evaluate(() => ({ first: window.__opcFixture.calls[0], apiReads: window.__opcFixture.calls.filter(call => call.kind === 'api').length })));
 
   const chatProjectOptions = await page.locator('[data-opc-focus="chat-card-project-picker"] option').evaluateAll(options => options.map(option => ({ value: option.value, label: option.textContent })));
   assert.deepEqual(chatProjectOptions.map(option => option.value), ['', 'alpha', 'beta'], 'chat card must provide an authorized current-project selector');
+  assert.equal(await page.locator('#opc-card-mount [data-opc-focus="card-open-bot"]').count(), 0, 'the summary card should not duplicate current-BOT navigation');
+  check('chat-card-has-no-duplicate-current-bot-action', true);
   await page.locator('[data-opc-focus="chat-card-project-picker"]').selectOption('beta');
   await waitForText('.opc-task-table', '问题分析');
   check('chat-card-project-selector', chatProjectOptions);
