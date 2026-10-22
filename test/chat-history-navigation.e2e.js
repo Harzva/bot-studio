@@ -313,14 +313,14 @@ async function send(text, requestNumber) {
   console.error(error);
   if (page) {
     await page.screenshot({ path: path.join(out, 'failure.png') }).catch(() => {});
-    const state = await page.evaluate(() => ({ active: document.querySelector('#bot-header .bot-name-text')?.textContent,
+    const state = await page.evaluate(() => ({ messagesText: document.querySelector('#messages')?.textContent, toastText: document.querySelector('#toast')?.textContent, active: document.querySelector('#bot-header .bot-name-text')?.textContent,
       view: document.body.dataset.view, historyPanelHidden: document.querySelector('#chat-history-panel')?.hidden,
       rail: (() => { const element = document.querySelector('#chat-history-rail'); return element && { hidden: element.hidden, display: getComputedStyle(element).display }; })(),
       preview: (() => { const element = document.querySelector('#chat-history-preview'); return element && { hidden: element.hidden, display: getComputedStyle(element).display, text: element.textContent }; })(),
       focused: { id: document.activeElement?.id, tag: document.activeElement?.tagName, question: document.activeElement?.dataset.questionIndex },
       scroll: (() => { const box = document.querySelector('#messages'); return box && { top: box.scrollTop, height: box.scrollHeight, client: box.clientHeight }; })(),
       questions: Array.from(document.querySelectorAll('#chat-history-list button')).map(item => ({ index: item.dataset.questionIndex, text: item.textContent, current: item.getAttribute('aria-current') })) })).catch(() => null);
-    fs.writeFileSync(path.join(out, 'failure.json'), JSON.stringify({ error: error.stack, checks, errors, externalRequests, state }, null, 2) + '\n');
+    fs.writeFileSync(path.join(out, 'failure.json'), JSON.stringify({ error: error.stack, checks, errors, externalRequests, requests, state, runtimeTasks: await page.evaluate(() => window.grokbot.listTasks()).catch(() => null) }, null, 2) + '\n');
   }
   process.exitCode = 1;
 }).finally(async () => {

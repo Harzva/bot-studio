@@ -144,8 +144,9 @@ async function run() {
     await apps().getAttribute('aria-labelledby') === 'set-tab-apps');
   await page.locator('#set-tab-apps').click();
   const cardTypes = await apps().locator('.apps-card[data-app]').evaluateAll(cards => cards.map(card => card.dataset.app).sort());
-  check('Twenty-seven unique service cards preserve Telegram primary routing and dedicated channel identities',
-    cardTypes.length === 27 && new Set(cardTypes).size === 27 && ['feishu', 'telegram', 'weixin'].every(id => cardTypes.includes(id)) &&
+  const expectedCardTypes = ['telegram','weixin','feishu','dingtalk','qq','slack','discord','teams','notion','obsidian','github','gitlab','google-drive','aliyundrive','baidu-netdisk','quark-drive','gmail','google-calendar','outlook','onedrive','microsoft-365','todoist','dropbox','zoom','linear','jira','figma','magpie'].sort();
+  check('Exact twenty-eight unique service cards preserve Telegram routing, channels and Magpie identity',
+    JSON.stringify(cardTypes) === JSON.stringify(expectedCardTypes) && new Set(cardTypes).size === 28 &&
     await page.locator('#apps-primary-name').textContent() === primaryName &&
     saved().primaryBotId === primaryId && saved().activeId === workerId);
   await until(() => apps().locator('.apps-card img.app-connection-logo').evaluateAll(images =>

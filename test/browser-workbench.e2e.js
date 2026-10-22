@@ -295,6 +295,15 @@ let receipt = { ok: false, checks };
   fs.writeFileSync(path.join(evidence, 'receipt.json'), JSON.stringify(receipt, null, 2) + '\n');
   server.closeAllConnections();
   await new Promise(resolve => server.close(resolve));
-  fs.rmSync(data, { recursive: true, force: true });
+  let processGone = false;
+  if (Number.isInteger(appPid) && appPid > 0) {
+    try { process.kill(appPid, 0); } catch (error) { if (error.code === 'ESRCH') processGone = true; else throw error; }
+  }
+  if (receipt.closeError || !appExit || appExit.code !== 0 || appExit.signal !== null || !processGone) {
+    receipt.ok = false; receipt.cleanupError = 'App close or process exit not confirmed; retained owned profile'; process.exitCode = 1;
+    fs.writeFileSync(path.join(evidence, 'receipt.json'), JSON.stringify(receipt, null, 2) + '\n');
+  } else {
+    fs.rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
   console.log(JSON.stringify(receipt, null, 2));
 });
