@@ -2838,10 +2838,13 @@ function renderSidebar(){
       ? window.OpenBotAvatars.markup(b.avatar, safeColor(b.color), { size:'list', active:b.id===state.activeId })
       : '<div class="avatar" style="background:'+safeColor(b.color)+'">'+esc(initial(b.name))+'</div>';
     var tags = botTagsFor(b).slice(0,3).map(function(tag){ return '<span class="bot-type-tag" data-tag-type="'+esc(tag.type || 'custom')+'">'+esc(tag.label || '')+'</span>'; }).join('');
+    var relationsLabel = tr("工程与文件", "Projects and files");
     return '<div class="'+cls+'" data-id="'+esc(b.id)+'">'
       + ("<button type=\"button\" class=\"bot-select\" aria-label=\"" + tr("切换到 ", "Switch to "))+esc(b.name)+'"></button>'+botAvatarStack(b,avatar,true)
       + '<div class="meta"><div class="bname">'+botNameMarkup(b)+(b.id===state.primaryBotId?primaryMarkHtml():'')+'</div>'+(tags?("<div class=\"bot-type-tags\" title=\"" + tr("类型与所属空间", "Types and Spaces") + "\">")+tags+'</div>':'')+'<div class="bsub">'+esc(sub)+'</div></div>'
       + dot
+      + '<button type="button" class="bot-association-menu-trigger" data-ouw-bot-relations-menu-id="'+esc(b.id)+'" aria-label="'+esc(relationsLabel)+'" title="'+esc(relationsLabel)+'" aria-haspopup="menu" aria-expanded="false">⋯</button>'
+      + '<div class="bot-relations-menu" role="menu" aria-label="'+esc(relationsLabel)+'" hidden><button type="button" class="bot-relations-menu-item" role="menuitem" tabindex="-1" data-ouw-bot-relations="'+esc(b.id)+'">'+esc(relationsLabel)+'</button></div>'
       + '</div>';
   }).join('');
   if (projection.mode === 'space' && !bots.length){
@@ -2861,6 +2864,7 @@ function renderSidebar(){
       + '</div>';
   }
   var list = $('#bot-list');
+  closeBotRelationsMenus(false);
   list.innerHTML = html;
   var hiddenToggle = $('#btn-hidden-bots');
   if (hiddenToggle){
@@ -2877,12 +2881,83 @@ function renderSidebar(){
       selectVisibleBot(el.dataset.id);
     });
   });
+  Array.prototype.forEach.call(list.querySelectorAll('[data-ouw-bot-relations-menu-id]'), function(trigger){
+    trigger.addEventListener('click', function(event){
+      event.preventDefault(); event.stopPropagation();
+      var row = trigger.closest('.bot-item');
+      var menu = row && row.querySelector('.bot-relations-menu');
+      if (!menu) return;
+      if (menu.hidden) openBotRelationsMenu(menu, trigger);
+      else closeBotRelationsMenu(menu, trigger, true);
+    });
+    trigger.addEventListener('keydown', function(event){
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp'){
+        event.preventDefault();
+        var row = trigger.closest('.bot-item');
+        var menu = row && row.querySelector('.bot-relations-menu');
+        if (menu) openBotRelationsMenu(menu, trigger);
+      }
+    });
+  });
+  Array.prototype.forEach.call(list.querySelectorAll('[data-ouw-bot-relations]'), function(action){
+    action.addEventListener('click', function(event){
+      event.preventDefault(); event.stopPropagation();
+      var row = action.closest('.bot-item');
+      var menu = row && row.querySelector('.bot-relations-menu');
+      var trigger = row && row.querySelector('[data-ouw-bot-relations-menu-id]');
+      if (menu) closeBotRelationsMenu(menu, trigger, false);
+      if (!unifiedWorkspaceController) initUnifiedWorkspace();
+      if (unifiedWorkspaceController && typeof unifiedWorkspaceController.openBotRelations === 'function'){
+        unifiedWorkspaceController.openBotRelations(action.dataset.ouwBotRelations);
+      }
+    });
+  });
   bindBotNames(list);
   var workButton = list.querySelector('[data-open-jarvis-work]');
   if (workButton) workButton.addEventListener('click', function(){ openOrgDrawer(); });
   var spaceButton = list.querySelector('[data-open-space-mode]');
   if (spaceButton) spaceButton.addEventListener('click', function(){ openSpaceModeMenu($('#space-mode-trigger') || $('#btn-more')); });
   refreshPresence();
+}
+
+function openBotRelationsMenu(menu, trigger){
+  if (!menu || !trigger) return;
+  closeBotRelationsMenus(false);
+  menu.hidden = false;
+  trigger.setAttribute('aria-expanded','true');
+  menu.__ouwTrigger = trigger;
+  menu.__ouwOutside = function(event){
+    if (!menu.contains(event.target) && event.target !== trigger) closeBotRelationsMenu(menu,trigger,false);
+  };
+  menu.__ouwKeydown = function(event){
+    if (event.key === 'Escape'){
+      event.preventDefault();
+      closeBotRelationsMenu(menu,trigger,true);
+    } else if (event.key === 'Tab') closeBotRelationsMenu(menu,trigger,false);
+  };
+  document.addEventListener('pointerdown',menu.__ouwOutside);
+  menu.addEventListener('keydown',menu.__ouwKeydown);
+  var item = menu.querySelector('[role="menuitem"]');
+  if (item) item.focus();
+}
+
+function closeBotRelationsMenu(menu, trigger, restoreFocus){
+  if (!menu) return;
+  menu.hidden = true;
+  if (trigger) trigger.setAttribute('aria-expanded','false');
+  if (menu.__ouwOutside) document.removeEventListener('pointerdown',menu.__ouwOutside);
+  if (menu.__ouwKeydown) menu.removeEventListener('keydown',menu.__ouwKeydown);
+  menu.__ouwOutside = null;
+  menu.__ouwKeydown = null;
+  if (restoreFocus && trigger && trigger.isConnected) trigger.focus();
+}
+
+function closeBotRelationsMenus(restoreFocus){
+  var list = $('#bot-list');
+  if (!list) return;
+  Array.prototype.forEach.call(list.querySelectorAll('.bot-relations-menu:not([hidden])'),function(menu){
+    closeBotRelationsMenu(menu,menu.__ouwTrigger || menu.closest('.bot-item') && menu.closest('.bot-item').querySelector('[data-ouw-bot-relations-menu-id]'),restoreFocus);
+  });
 }
 
 function selectVisibleBot(id){

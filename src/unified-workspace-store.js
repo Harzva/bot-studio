@@ -191,6 +191,11 @@ function openUnifiedWorkspaceStore({ file, authorize, now = () => new Date().toI
       case 'Thread':
         required('kind', 'title'); optionalRef('botRef', 'BotInstanceRef'); entity.messageSourceRef = normalizeSourceRef(entity.messageSourceRef);
         permit(spaceId, 'read', { sourceRef: entity.messageSourceRef });
+        if (entity.primaryProjectId) reference(spaceId, { type: 'Project', id: entity.primaryProjectId });
+        if (entity.rootId) reference(spaceId, { type: 'RootBinding', id: entity.rootId });
+        if (previous?.executionBinding) for (const key of ['primaryProjectId', 'rootId', 'executionBinding']) {
+          if (canonical(entity[key] ?? null) !== canonical(previous[key] ?? null)) fail('IMMUTABLE', `Thread ${key} is immutable.`);
+        }
         if (entity.continuedFromThreadId) reference(spaceId, { type: 'Thread', id: entity.continuedFromThreadId }); break;
       case 'Run':
         required('threadId', 'adapterId', 'hostId', 'status');
