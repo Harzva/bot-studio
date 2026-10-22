@@ -2149,3 +2149,12 @@ canonical原路径已更新并普通启动（PID96174/parent1、无测试参数�
 ## 2026-10-23 — Codex App Server 与 Meta Profile 实际效果
 
 基于ee80c1b按文件交付原生start/fork/resume、持久会话身份和工程历史入口，保持DSH/deepseek-flash生成Meta Profile、明确选择才派发。产品491458e/UI基线56b9a26；source5f2d7d78、ASAR5937a122已正式安装并普通重启，原12Bot/12消息/7空间/17项目保留。真实DSH两项目问答、Codex文件产出与恢复、实际包真实旧上下文召回分别完成；全回归core986+27组1843pass/2skip（重叠不相加）。保留一次原生包自动退出超时、首轮真实模型超时、词法判分修正与文件索引启动刷新例外，不扩大为全工厂或全供应商验收。完整证据和边界见[native-codex-continuity.md](native-codex-continuity.md)及对应机器回执。未合其他并行候选，未GitHub/云发布。
+
+
+## 2026-10-23 — 团队空间 CLI 源码接入
+
+在正式主线 ad34688e 上新增 `team` 命令入口，独立固定 `teamai-cli@0.22.0` 可选后端与 Tencent MIT 许可。OpenBot 选择性开放初始化、状态、资源列表、预览、同步、诊断与经验检索；复用上游 Git/分发实现。每个明确工作目录持有独立子进程配置 home，拒绝父目录范围回退；不自动继承个人凭据、覆盖初始化或透传任意上游命令。现有 Space ACL/Bot 安装与桌面入口未变。
+
+专项 11/11（含原版 npm CLI + 本地 Git 仓库实际分发/更新），Node 生命周期回归 9/9，UI149/1inline 基线通过且摘要不变。托管平台身份为明确 gh 测试替身，未认证真实远程团队仓库。完整 npm test 第一次在 external-browser 关闭路径 ABORTED 中断；第二次原 core 入口 120 秒 watchdog 超时。初始 HEAD 的前置 external-executor/external-browser 两组隔离复跑 23/23，不能据此推断全套通过或失败根因。未更改原失败路径/测试，也未放宽超时。
+
+仅源码/CLI交付，未构建安装 App、绑定现有空间、写真实 home 或远程推送。用法见 [team-cli.md](team-cli.md)，机器回执 [team-cli-verification.json](team-cli-verification.json)。证据：`/Volumes/酷狼/Benchmark/OpenBot/runs/20261023-teamai-cli`。
