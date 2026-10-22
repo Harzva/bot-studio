@@ -1,3 +1,5 @@
+> **2026-10-22 正式交付：** 0.12.5已安装到canonical App，本机17项目/6新空间/5新Bot已实际导入，正常重启与重导无重复。详见 [正式导入报告](meta-profile-formal-import.md)。以下早期候选和源码验收记录保留为历史。
+
 # Local agent history and project continuation
 
 The personal project view has one explicit “Connect agent histories” entry. It discovers known agent homes, groups conversations by their native project/cwd evidence, and opens original user/assistant text read-only. Selecting a target OpenBot project creates an attributed, bounded history handoff. Replies use the existing DSH + configured DeepSeek flash discussion path. It never launches the source CLI or writes its store.
