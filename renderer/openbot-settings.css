@@ -43,6 +43,12 @@
 .setting-copy p,.settings-panel .preference-switch-note{display:block;font-size:12.5px;line-height:1.55;color:var(--settings-muted);margin:3px 0 0;overflow-wrap:anywhere}
 #set-mask .setting-row>.t{flex:0 1 288px;width:288px;min-width:0;max-width:48%;min-height:32px;padding:6px 10px;background-color:var(--settings-control);border:1px solid var(--settings-line);border-radius:8px;box-shadow:none;font-size:12px}
 #set-mask .setting-row>select.t{padding-right:30px}
+#set-mask .chat-typography-controls{display:flex;align-items:center;gap:6px;flex:0 1 288px;width:288px;max-width:48%;min-width:0}
+#set-mask .chat-typography-controls>.t{box-sizing:border-box;flex:1 1 0;width:0;min-width:0;max-width:none;min-height:32px;padding:6px 8px;background-color:var(--settings-control);border:1px solid var(--settings-line);border-radius:8px;box-shadow:none;font-size:12px}
+#set-mask .chat-typography-controls>#set-chat-font{flex-grow:1.35}
+#set-mask .chat-typography-controls>#set-chat-font-size{flex-grow:.85}
+#set-mask .chat-typography-controls>select.t{padding-right:22px}
+#set-mask .chat-typography-controls>.t:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-color:var(--accent)}
 #set-mask .setting-row>.t:focus-visible,#config-panel .t:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-color:var(--accent)}
 #set-mask .setting-row>#set-companion-mode{flex:0 0 94px;width:94px;max-width:40%}
 #set-mask .setting-row>.btn{flex:0 0 auto;min-height:30px;padding:5px 10px;border:0;border-radius:7px;background:var(--settings-selected);font-size:12px;color:var(--text)}

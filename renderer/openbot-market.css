@@ -50,6 +50,24 @@
 .ob-market-plan-actions button{border:1px solid var(--border-soft);padding:8px 14px}
 .ob-market-plan-actions .ob-market-primary{margin:0;border-color:transparent}
 .ob-market-missions{border-top:1px solid var(--border-soft);margin-top:20px;padding-top:14px}
+.ob-market-project-watches{border-top:1px solid var(--border-soft);margin-top:20px;padding-top:14px}
+.ob-market-project-watches-head,.ob-market-project-watch-title{display:flex;align-items:baseline;justify-content:space-between;gap:10px;min-width:0}
+.ob-market-project-watches-state{flex:0 0 auto;color:var(--text-3);font-size:11px;text-align:right}
+.ob-market-project-watches-state[data-state=active]{color:var(--ok,var(--text-2))}
+.ob-market-project-watches-state[data-state=unknown]{color:var(--danger)}
+.ob-market-project-watch{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--border-soft)}
+.ob-market-project-watch-main{min-width:0;flex:1}
+.ob-market-project-watch-title strong{min-width:0;font-size:12px;font-weight:600;overflow-wrap:anywhere}
+.ob-market-project-watch-title span{flex:0 0 auto;color:var(--text-2);font-size:11px;text-align:right}
+.ob-market-project-watch-objective,.ob-market-project-watch-decision{margin:5px 0;color:var(--text);font-size:12px;line-height:1.55;overflow-wrap:anywhere}
+.ob-market-project-watch-meta{font-size:11px;margin:5px 0 0}
+.ob-market-project-watch-decision{padding-left:8px;border-left:2px solid var(--danger);color:var(--text-2)}
+.ob-market .ob-market-project-watch-open{flex:0 0 auto;border:1px solid var(--border-soft);padding:6px 9px;color:var(--accent);font-size:11px}
+.ob-market .ob-market-project-watch-open:hover{color:var(--text)}
+.ob-market-project-watches-history{border-top:1px solid var(--border-soft);padding-top:8px;margin-top:6px}
+.ob-market-project-watches-history>summary{color:var(--text-2);font-size:11px;cursor:pointer}
+.ob-market-project-watches-history .ob-market-project-watch:first-of-type{margin-top:7px}
+.ob-market-project-watches-error{color:var(--danger)}
 .ob-market-supervision-permission{border-top:1px solid var(--border-soft);margin-top:18px;padding-top:13px}
 .ob-market-supervision-permission-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .ob-market-supervision-permission-head h4{font-size:13px;font-weight:600;margin:0}

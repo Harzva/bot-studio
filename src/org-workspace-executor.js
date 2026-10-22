@@ -6,10 +6,27 @@ const os = require('node:os');
 const { createHash, randomUUID } = require('node:crypto');
 const { validBotId } = require('./persistence');
 const { SETTINGS_TOOL_NAMES } = require('./agent-settings-tools');
+const { RSI_TOOL_NAMES } = require('./rsi-tools');
 
 function failure(message, code) { return Object.assign(new Error(message), { code }); }
 function checkAbort(signal) { if (signal?.aborted) throw failure('已取消', 'ABORTED'); }
 function hash(value) { return createHash('sha256').update(JSON.stringify(value)).digest('hex'); }
+function sync(value) {
+  if (value && typeof value.then === 'function') {
+    Promise.resolve(value).catch(() => {});
+    throw failure('RSI 宿主变更必须同步确认。', 'RSI_ASYNC_MUTATION');
+  }
+  return value;
+}
+const RSI_MUTABLE_FIELDS = new Set(['persona', 'skills', 'workspaceInstanceRevision', 'sharedAssetsStamp', 'sharedAssets']);
+function immutableRsiBot(bot) {
+  return Object.fromEntries(Object.keys(bot).sort().filter(key => !RSI_MUTABLE_FIELDS.has(key)).map(key => [key, bot[key]]));
+}
+function validRsiRefresh(value) {
+  return !!value && Number.isSafeInteger(value.generation) && value.generation >= 0 &&
+    !!value.bot && typeof value.bot === 'object' && !Array.isArray(value.bot) &&
+    Array.isArray(value.messages) && value.messages.length > 0 && value.messages.length <= 512;
+}
 
 function validateScope(scope, botId) {
   const keys = ['botId', 'orgSpaceId', 'conversationId', 'mode'];
@@ -89,12 +106,12 @@ function createOrgWorkspaceExecutor({ rootDir, getBot, getEffectiveConfig, apiSe
     }
     // Keys are hashed only for comparison; no configuration or fingerprint is
     // persisted in the Harness root or returned across the renderer boundary.
-    return { api, driver, identity: hash(botIdentity(bot)), fingerprint: hash([
+    return { api, driver, bot: structuredClone(bot), executionStamp: hash([api, effective?.profileId, effective?.source, driver]), identity: hash(botIdentity(bot)), fingerprint: hash([
       botIdentity(bot), api, effective?.profileId, effective?.source, driver.id, driver.version, driver.adapterVersion
     ]) };
   }
 
-  async function runText({ bot, scope, runId: hostRunId, messages, signal, beforeModel, onDelta, onModelDispatch } = {}) {
+  async function runText({ bot, scope, runId: hostRunId, messages, signal, beforeModel, onDelta, onModelDispatch, rsi } = {}) {
     checkAbort(signal);
     if (!bot || !validBotId(bot.id)) throw failure('请选择有效的 Bot', 'ORG_BOT_NOT_FOUND');
     const verifiedScope = validateScope(scope, bot.id);
@@ -109,8 +126,23 @@ function createOrgWorkspaceExecutor({ rootDir, getBot, getEffectiveConfig, apiSe
     let transcript;
     try { transcript = structuredClone(messages); }
     catch (_) { throw failure('空间会话消息格式无效', 'INVALID_MESSAGES'); }
-    const expected = current(verifiedScope.botId, verifiedScope);
+    let expected = current(verifiedScope.botId, verifiedScope);
     if (hash(botIdentity(bot)) !== expected.identity) throw failure('Bot 配置已变化，请重新发送', 'ORG_EXECUTION_CHANGED');
+    let currentBot = structuredClone(bot), generation = 0, prefix = structuredClone(transcript), pendingPrefix;
+    const rsiNames = rsi === undefined ? [] : (() => {
+      if (!rsi || !Array.isArray(rsi.definitions) || typeof rsi.invoke !== 'function' || typeof rsi.refresh !== 'function') {
+        throw failure('RSI 宿主接口无效。', 'RSI_HOST_INVALID');
+      }
+      const names = rsi.definitions.map(value => value?.function?.name);
+      if (new Set(names).size !== names.length || names.some(name => !RSI_TOOL_NAMES.includes(name))) {
+        throw failure('RSI 工具目录无效。', 'RSI_HOST_INVALID');
+      }
+      const initial = sync(rsi.refresh());
+      if (!validRsiRefresh(initial) || initial.generation !== 0 || hash(initial.bot) !== hash(currentBot) || hash(initial.messages) !== hash(prefix)) {
+        throw failure('RSI 初始上下文与运行身份不一致。', 'RSI_CONTEXT_CHANGED');
+      }
+      return names;
+    })();
     const scopedRoot = path.join(hostRoot, 'org-text-sessions', hash([
       verifiedScope.orgSpaceId, verifiedScope.conversationId, verifiedScope.mode, verifiedScope.botId
     ]));
@@ -121,11 +153,17 @@ function createOrgWorkspaceExecutor({ rootDir, getBot, getEffectiveConfig, apiSe
       if (!active) throw failure('空间会话已结束', 'ABORTED');
       const actual = current(verifiedScope.botId, verifiedScope);
       if (actual.fingerprint !== expected.fingerprint) throw failure('Bot 或模型配置已变化，请重新发送', 'ORG_EXECUTION_CHANGED');
+      if (rsi !== undefined && hash(actual.bot) !== hash(currentBot)) throw failure('本实例配置已在当前 RSI 操作之外变化。', 'ORG_EXECUTION_CHANGED');
     };
     const guard = async (request = {}) => {
       checkAbort(request.signal);
       await assertOpen();
       checkCurrent();
+      if (pendingPrefix && request.messages) {
+        if (hash(request.messages.slice(0, prefix.length)) !== hash(prefix)) throw failure('运行上下文前缀已变化。', 'RSI_CONTEXT_CHANGED');
+        request.messages.splice(0, prefix.length, ...structuredClone(pendingPrefix));
+        prefix = pendingPrefix; pendingPrefix = undefined;
+      }
       if (beforeModel) await beforeModel();
       if (runtimeGuard) await runtimeGuard();
       await assertOpen();
@@ -138,13 +176,67 @@ function createOrgWorkspaceExecutor({ rootDir, getBot, getEffectiveConfig, apiSe
       if (hostRunId !== undefined && !validBotId(hostRunId)) throw failure('空间运行身份无效', 'INVALID_SCOPE');
       const runId = hostRunId || randomUUID();
       // This run's actor and scene come from validateScope, never tool input.
-      const deps = typeof getSettingsDeps === 'function'
+      const baseDeps = typeof getSettingsDeps === 'function'
         ? await getSettingsDeps(verifiedScope, { runId, signal, guard, assertCurrent: checkCurrent }) : null;
       await guard();
       const runtimeOptions = typeof prepareRuntime === 'function'
         ? await prepareRuntime({ bot, scope: verifiedScope, rootDir: scopedRoot, signal }) : {};
       runtimeGuard = runtimeOptions.guardCanonical;
       await guard();
+      const deps = rsi === undefined ? baseDeps : { ...baseDeps, async rsiInvoke(name, args, context = {}) {
+        if (!rsiNames.includes(name)) throw failure('当前任务未开放这个 RSI 工具。', 'TOOL_NOT_ALLOWED');
+        const operationSignal = signal && context.signal ? AbortSignal.any([signal, context.signal]) : signal || context.signal;
+        const request = structuredClone(args);
+        await guard({ signal: operationSignal });
+        let approvalId;
+        if (['rsi_publish', 'rsi_adopt'].includes(name)) {
+          if (typeof rsi.preview !== 'function' || typeof baseDeps?.approveTool !== 'function') {
+            throw failure('共享方法需要准确材料预览与宿主授权。', 'RSI_APPROVAL_REQUIRED');
+          }
+          const preview = sync(rsi.preview(name, structuredClone(request)));
+          if (!preview || typeof preview !== 'object' || !preview.args || typeof preview.args !== 'object' ||
+              typeof preview.title !== 'string' || typeof preview.desc !== 'string' || typeof preview.summary !== 'string') {
+            throw failure('RSI 授权材料预览无效。', 'RSI_APPROVAL_REQUIRED');
+          }
+          const approved = await baseDeps.approveTool({ ...structuredClone(preview), name, id: context.callId,
+            risk: 'confirm', signal: operationSignal });
+          await guard({ signal: operationSignal });
+          if (approved?.ok !== true || typeof approved.approvalId !== 'string' || !/^[A-Za-z0-9_.:-]{1,160}$/.test(approved.approvalId)) {
+            throw failure('共享方法未获宿主授权。', 'RSI_APPROVAL_DENIED');
+          }
+          approvalId = approved.approvalId;
+        }
+        // No await separates the guard, synchronous mutation and readback.
+        // Only this just-completed host operation may advance our expectation.
+        const result = sync(rsi.invoke(name, request, { ...context, botId: verifiedScope.botId, runId,
+          orgSpaceId: verifiedScope.orgSpaceId, signal: operationSignal, approvalId }));
+        const refreshed = sync(rsi.refresh());
+        if (!validRsiRefresh(refreshed) ||
+            refreshed.generation < generation || refreshed.generation > generation + 1) {
+          throw failure('RSI 变更回读无效。', 'RSI_CONTEXT_CHANGED');
+        }
+        const actual = current(verifiedScope.botId, verifiedScope);
+        if (hash(actual.bot) !== hash(refreshed.bot) || actual.executionStamp !== expected.executionStamp ||
+            hash(immutableRsiBot(actual.bot)) !== hash(immutableRsiBot(currentBot))) {
+          throw failure('RSI 期间其他配置已变化。', 'ORG_EXECUTION_CHANGED');
+        }
+        if (refreshed.generation === generation) {
+          checkCurrent();
+        } else {
+          const previousRevision = currentBot.workspaceInstanceRevision, nextRevision = actual.bot.workspaceInstanceRevision;
+          if ((nextRevision !== previousRevision && nextRevision !== previousRevision + 1) ||
+              (nextRevision === previousRevision && hash(actual.bot) !== hash(currentBot))) {
+            throw failure('RSI 实例版本关系无效。', 'RSI_CONTEXT_CHANGED');
+          }
+          if (nextRevision !== previousRevision && typeof runtimeOptions.acceptInstanceRevision === 'function') {
+            await runtimeOptions.acceptInstanceRevision(previousRevision, nextRevision);
+          }
+          expected = actual; currentBot = structuredClone(actual.bot); generation = refreshed.generation;
+          pendingPrefix = structuredClone(refreshed.messages);
+        }
+        await guard({ signal: operationSignal });
+        return result;
+      } };
       // Host creation itself is behind the lifecycle and current-scope guards.
       const host = createHost({ rootDir: scopedRoot, ...runtimeOptions });
       if (!host || typeof host.runAgentTools !== 'function') throw failure('空间 Harness 不可用', 'ORG_EXECUTOR_INVALID');
@@ -152,14 +244,14 @@ function createOrgWorkspaceExecutor({ rootDir, getBot, getEffectiveConfig, apiSe
         botId: verifiedScope.botId,
         context: { botId: verifiedScope.botId, runId, orgSpaceId: verifiedScope.orgSpaceId,
           workspaceInstanceId: bot.workspaceInstanceId },
-        messages: transcript, allowedTools: deps ? [...SETTINGS_TOOL_NAMES, ...(runtimeOptions.allowedPluginTools || [])] : [], maxSteps: deps ? 8 : 1,
+        messages: transcript, allowedTools: [...(baseDeps ? [...SETTINGS_TOOL_NAMES, ...(runtimeOptions.allowedPluginTools || [])] : []), ...rsiNames], maxSteps: deps ? 8 : 1,
         ...(deps ? { deps } : {}), signal, beforeModel: guard,
         approve: deps?.approveTool,
         onEvent: event => { if (typeof onToolEvent === 'function') onToolEvent(event, { botId: bot.id, runId, spaceId: verifiedScope.orgSpaceId }); },
         callModel: async ({ messages: currentMessages, tools, signal: requestSignal } = {}) => {
           const modelSignal = signal && requestSignal ? AbortSignal.any([signal, requestSignal]) : signal || requestSignal;
           await guard({ signal: modelSignal });
-          if (onModelDispatch) await onModelDispatch();
+          if (onModelDispatch) await onModelDispatch(rsi === undefined ? undefined : { bot: structuredClone(currentBot) });
           await guard({ signal: modelSignal });
           if (deps) {
             const response = await chatOnce({ ...expected.api, messages: currentMessages, tools, signal: modelSignal });

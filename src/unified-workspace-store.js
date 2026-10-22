@@ -8,7 +8,7 @@ const { randomUUID, createHash } = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
 
 const SCHEMA_VERSION = 1;
-const ENTITY_TYPES = Object.freeze(['Space', 'BotInstanceRef', 'Project', 'WorkTask', 'Thread', 'Run', 'NativeSessionLink', 'RootBinding', 'FileRef', 'Relation', 'ActivityEvent', 'ContextSnapshot']);
+const ENTITY_TYPES = Object.freeze(['Space', 'BotInstanceRef', 'Project', 'WorkTask', 'Thread', 'Run', 'NativeSessionLink', 'RootBinding', 'FileRef', 'Relation', 'ActivityEvent', 'ContextSnapshot', 'ProjectWatch']);
 const TASK_STATUSES = Object.freeze(['draft', 'ready', 'running', 'waiting_input', 'awaiting_review', 'completed', 'failed', 'canceled']);
 const RELATION_TYPES = Object.freeze({
   bot_owns_project: ['BotInstanceRef', 'Project'], bot_participates_project: ['BotInstanceRef', 'Project'],
@@ -180,6 +180,24 @@ function openUnifiedWorkspaceStore({ file, authorize, now = () => new Date().toI
         if (entity.instanceId) string(entity.instanceId, 'instanceId');
         if (entity.personalIdentityRef) entity.personalIdentityRef = normalizeSourceRef(entity.personalIdentityRef);
         break;
+      case 'ProjectWatch':
+        required('projectId', 'supervisorBotId', 'objective', 'ownerHostId');
+        if (!previous) reference(spaceId, { type: 'Project', id: entity.projectId });
+        if (!['observe', 'advance'].includes(entity.mode) || !['active', 'needs_user', 'paused', 'expired', 'completed', 'stopped'].includes(entity.status)) fail('INVALID_ARGUMENT', 'Invalid project watch lifecycle.');
+        revision(entity.generation, 'watch generation');
+        if (!Array.isArray(entity.steps) || entity.steps.length > 100) fail('INVALID_ARGUMENT', 'Invalid approved steps.');
+        for (const step of entity.steps) {
+          object(step, 'approved step'); string(step.taskId, 'approved task id');
+          // Tombstoning/moving a task must not prevent the owner from saving a
+          // stop fence or preserving the original authorization audit.
+          if (previous?.steps?.some(old => old.taskId === step.taskId)) continue;
+          const ref = reference(spaceId, { type: 'WorkTask', id: step.taskId });
+          if (existing(spaceId, ref).primaryProjectId !== entity.projectId) fail('INVALID_ARGUMENT', 'Approved task must belong to the watched project.');
+        }
+        if (!Number.isSafeInteger(entity.expiresAt) || !Number.isSafeInteger(entity.intervalMs) || entity.intervalMs < 1) fail('INVALID_ARGUMENT', 'Invalid watch schedule.');
+        object(entity.budget, 'watch budget'); object(entity.actions, 'watch actions');
+        if (previous && (entity.projectId !== previous.projectId || entity.generation < previous.generation)) fail('IMMUTABLE', 'Watch scope and generation cannot regress.');
+        break;
       case 'Project': required('name'); optionalRef('defaultBotRef', 'BotInstanceRef'); break;
       case 'WorkTask':
         required('goal');
@@ -276,6 +294,7 @@ function openUnifiedWorkspaceStore({ file, authorize, now = () => new Date().toI
     if (visited.has(key)) return true;
     visited.add(key);
     const linked = [entity.botRef, entity.ownerBotRef, entity.executorBotRef].filter(Boolean);
+    if (entity.type === 'ProjectWatch') linked.push({ type: 'Project', id: entity.projectId });
     if (entity.type === 'Relation') linked.push(entity.subjectRef, entity.objectRef);
     if (entity.type === 'ContextSnapshot') linked.push({ type: 'Run', id: entity.runId });
     if (['Run', 'NativeSessionLink'].includes(entity.type)) linked.push({ type: 'Thread', id: entity.threadId });

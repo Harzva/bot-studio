@@ -28,9 +28,10 @@ function privateJson(file) {
   return JSON.parse(fs.readFileSync(file, 'utf8'));
 }
 function validate(data) {
-  exact(data, ['version', 'port', 'publications']);
+  exact(data, ['version', 'port', 'publications', 'agUiEnabled']);
   if (data.version !== 1 || !Number.isInteger(data.port) || data.port < 1024 || data.port > 65535 ||
-      !Array.isArray(data.publications) || data.publications.length > 100) throw Error('schema');
+      !Array.isArray(data.publications) || data.publications.length > 100 ||
+      data.agUiEnabled !== undefined && typeof data.agUiEnabled !== 'boolean') throw Error('schema');
   const ids = new Set(), bots = new Set(), grants = new Set();
   for (const p of data.publications) {
     exact(p, ['id', 'botId', 'name', 'grants']);
@@ -143,18 +144,23 @@ class BotServiceManager {
   status() {
     const bots = this.bots(), url = this.server?.url || '';
     const jobs = this.gateway?.data.jobs || this.lastRecent;
-    return { ok: true, running: Boolean(this.server), port: this.data.port, url, error: this.error,
+    return { ok: true, running: Boolean(this.server), port: this.data.port, url, error: this.error, agUiEnabled: this.data.agUiEnabled === true,
       bots, metrics: this.service?.metrics() || this.lastMetrics || { requests: 0, failures: 0, inFlight: 0, lastAccessAt: null },
       publications: this.data.publications.map(p => ({ id: p.id, botId: p.botId,
         name: bots.find(b => b.id === p.botId)?.name || p.name, available: bots.some(b => b.id === p.botId && b.available),
         apiUrl: url ? url + '/v1/bots/' + p.id : '', mcpUrl: url ? url + '/mcp/' + p.id : '',
+        agUiUrl: url && this.data.agUiEnabled === true ? url + '/v1/bots/' + p.id + '/ag-ui/observe' : '',
         grants: p.grants.map(({ tokenHash, ...g }) => ({ ...g })),
         recent: jobs.filter(j => j.botId === p.botId).slice(-10).reverse().map(j => ({ id: j.id, status: j.status, createdAt: j.createdAt, updatedAt: j.updatedAt })) })) };
   }
   configure(input) { return this.serialized(() => {
-    exact(input, ['port']);
-    if (this.server) fail('STOP_REQUIRED', '请先停止服务，再修改监听端口。');
-    this.commit({ ...this.data, port: input.port }); return this.status();
+    exact(input, ['port', 'agUiEnabled']);
+    if (!Object.keys(input).length || Object.hasOwn(input, 'agUiEnabled') && typeof input.agUiEnabled !== 'boolean') fail('INVALID_ARGUMENT', '服务设置无效。');
+    if (this.server) fail('STOP_REQUIRED', '请先停止服务，再修改服务设置。');
+    const next = { ...this.data };
+    if (Object.hasOwn(input, 'port')) next.port = input.port;
+    if (Object.hasOwn(input, 'agUiEnabled')) { if (input.agUiEnabled) next.agUiEnabled = true; else delete next.agUiEnabled; }
+    this.commit(next); return this.status();
   }); }
   publish(input) { return this.serialized(async () => {
     exact(input, ['botId']); const bot = this.requireBot(input.botId);
@@ -171,7 +177,7 @@ class BotServiceManager {
     privateDirectory(this.home);
     writeJson(this.configFile, { version: 1,
       listen: { host: '127.0.0.1', port: this.data.port, allowedHosts: ['127.0.0.1', 'localhost'], allowedOrigins: [] },
-      stateDir: './state', publications: this.data.publications.map(p => ({ id: p.id, botId: p.botId,
+      stateDir: './state', agUi: { enabled: this.data.agUiEnabled === true }, publications: this.data.publications.map(p => ({ id: p.id, botId: p.botId,
         name: p.name, tenantId: 'desktop', backend: { type: 'openbot', url: ORIGIN } })),
       grants: this.data.publications.flatMap(p => p.grants.map(g => ({ id: g.id, publicationId: p.id,
         tokenHash: g.tokenHash, scopes: g.scopes, requestsPerMinute: g.requestsPerMinute,

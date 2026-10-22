@@ -34,9 +34,10 @@ test('personal unified API rejects descriptor engine mismatch before provider di
 });
 test('profile import stays blocked while project collaboration is initializing or running',()=>{
  const start=source.indexOf('function profileIdle()'),end=source.indexOf('function profileRevision()',start);let busy=true;
- const context={executionClosing:false,projectCollaborationHost:{isBusy:()=>busy},magpieManager:null,supervisor:null,botServiceManager:null,feishuManager:null,
+ const context={executionClosing:false,projectWatchDesktop:null,projectCollaborationHost:{isBusy:()=>busy},magpieManager:null,supervisor:null,botServiceManager:null,feishuManager:null,
  streams:new Map(),toolRuns:new Map(),screenClaims:new Map(),healthChecks:new Map(),executions:new Set(),desktopSteering:null,hub:{chains:new Map(),turns:new Map(),pendingBindings:new Map()},cloudOnboarding:null,board:{list:()=>[]}};
  vm.createContext(context);vm.runInContext(source.slice(start,end),context);assert.equal(context.profileIdle(),false);busy=false;assert.equal(context.profileIdle(),true);
+ context.projectWatchDesktop={isBusy:()=>true};assert.equal(context.profileIdle(),false);
 });
 
 test('an existing API Bot without explicit harness describes the actual default driver', async()=>{

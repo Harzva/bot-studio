@@ -329,7 +329,7 @@
     if (!this.operationIds[action] || options.newOperation) this.operationIds[action] = operationId();
     this.localAction = action;
     this.lastAction = action;
-    if (action === 'scan' || action === 'analyze') this.draftProposal = null;
+    if (action === 'scan' || action === 'analyze' || action === 'selectAgents') this.draftProposal = null;
     this.actionError = '';
     this.exportReceipt = null;
     this.render();
@@ -380,7 +380,7 @@
 
   DiscoveryDialog.prototype.importProfile = function () { return this.runAction('import', {}); };
 
-  DiscoveryDialog.prototype.scan = function () { return this.runAction('scan', {}); };
+  DiscoveryDialog.prototype.scan = function () { return this.runAction('scan', { selectedAgentIds: this.state.selectedAgentIds || [] }); };
 
   DiscoveryDialog.prototype.analyze = function () { return this.runAction('analyze', {}); };
 
@@ -419,6 +419,7 @@
     if (!this.operationIds[action]) this.operationIds[action] = operationId();
     if (action === 'apply') return this.apply();
     if (action === 'export') return this.export();
+    if (action === 'scan') return this.scan();
     return this.runAction(action, {});
   };
 
@@ -456,6 +457,7 @@
     if (this.closed) return;
     var self = this;
     var active = root.document.activeElement;
+    var hadDialogFocus = this.overlay.contains(active);
     var focusKey = active && active.dataset && active.dataset.owldFocusKey;
     var selection = focusKey && typeof active.selectionStart === 'number' ? [active.selectionStart, active.selectionEnd] : null;
     this.content.replaceChildren();
@@ -465,7 +467,7 @@
 
     var rootSection = el('section', 'owld-section');
     rootSection.appendChild(el('h3', '', tr('已选目录', 'Selected folders')));
-    rootSection.appendChild(el('p', 'owld-help', tr('只扫描你选定的目录；常见已安装智能体 home 仅读取入口元数据，不读取对话正文或凭据，也不会运行项目。', 'Only selected folders are scanned. For common installed agent homes, only entry metadata is read; conversation bodies and credentials are not read, and projects are not run.')));
+    rootSection.appendChild(el('p', 'owld-help', tr('只扫描所选目录和勾选的智能体来源；本轮仅读取入口元数据，不读取对话正文或凭据，也不会运行项目。', 'Scan selected folders and checked agent sources only. This scan reads entry metadata, without conversation bodies or credentials, and does not run projects.')));
     var roots = this.state.roots.filter(function (item) { return typeof item === 'string' || !item || item.selected !== false; });
     if (!roots.length) rootSection.appendChild(el('div', 'owld-empty', tr('尚未选择目录。', 'No folders selected yet.')));
     else {
@@ -492,6 +494,35 @@
     rootSection.appendChild(rootActions);
     this.content.appendChild(rootSection);
 
+    var agents = el('section', 'owld-section owld-agents');
+    agents.appendChild(el('h3', '', tr('导入智能体', 'Import from agents')));
+    agents.appendChild(el('p', 'owld-help', tr('首次默认勾选 Codex，可多选。未检测到的来源不可选；检测到配置不代表已登录。', 'Codex is checked on first use when detected. You can select multiple sources. Configuration detection does not confirm sign-in.')));
+    var agentList = el('div', 'owld-agent-list');
+    var selectedIds = this.state.selectedAgentIds || [];
+    (this.state.agentOptions || []).forEach(function (source) {
+      var row = el('label', 'owld-agent-choice' + (source.available ? '' : ' is-unavailable'));
+      var input = el('input'); input.type = 'checkbox'; input.checked = source.available && selectedIds.indexOf(source.id) >= 0;
+      input.disabled = !source.available || busy || !self.canStartDiscovery();
+      input.dataset.owldAgent = source.id; input.dataset.owldFocusKey = 'agent-' + source.id;
+      input.addEventListener('change', function () {
+        var next = selectedIds.filter(function (id) { return id !== source.id; });
+        if (input.checked) next.push(source.id);
+        self.runAction('selectAgents', { selectedAgentIds: next });
+      });
+      row.appendChild(input);
+      var copy = el('span', 'owld-agent-copy');
+      copy.appendChild(el('strong', '', source.label));
+      copy.appendChild(el('span', '', source.status === 'detected' ? tr('已检测到', 'Detected') : source.status === 'unreadable' ? tr('无法读取，请检查目录权限', 'Cannot read; check folder permissions') : tr('未检测到', 'Not detected')));
+      row.appendChild(copy); agentList.appendChild(row);
+    });
+    agents.appendChild(agentList);
+    if (!(this.state.agentOptions || []).length) agents.appendChild(el('p', 'owld-help', tr('正在检测本机智能体…', 'Detecting local agents…')));
+    else agents.appendChild(el('p', 'owld-help', selectedIds.length ? tr('已选择 ' + selectedIds.length + ' 个智能体来源。', selectedIds.length + ' agent source(s) selected.') : tr('未选择智能体来源，本轮只扫描项目目录。', 'No agent sources selected. This scan will include project folders only.')));
+    var refreshAgents = button(tr('重新检测', 'Detect again'), 'owld-link', function () { self.loadState(); });
+    refreshAgents.disabled = busy; refreshAgents.dataset.owldAction = 'refresh-agents';
+    agents.appendChild(refreshAgents);
+    this.content.appendChild(agents);
+
     if (this.state.inventory) this.renderInventory(this.content);
     if (this.draftProposal) this.renderProposal(this.content);
 
@@ -503,9 +534,11 @@
     if (busyStatuses.indexOf(String(this.state.status || '')) >= 0 && this.state.progress && typeof this.state.progress === 'object') {
       this.appendProgress(status, this.state.progress, this.state.status);
     }
-    this.content.appendChild(status);
+    this.footer.appendChild(status);
 
     var footerLeft = el('div', 'owld-footer-left');
+    var retryAction = String(this.state.retryAction || this.lastAction || '');
+    var canRetry = (!this.planLocked() || retryAction === 'import' && this.applicationComplete()) && (this.state.status === 'failed' || this.actionError) && retryableActions.indexOf(retryAction) >= 0;
     if (busy) {
       var canStop = busyStatuses.indexOf(String(this.state.status || '')) >= 0 || ['scan', 'analyze', 'apply'].indexOf(String(this.localAction || '')) >= 0;
       if (canStop) {
@@ -516,19 +549,17 @@
         footerLeft.appendChild(stop);
       } else footerLeft.appendChild(el('span', 'owld-working', tr('正在处理…', 'Working…')));
     } else {
-      if (roots.length && this.canStartDiscovery()) {
+      if (roots.length && this.canStartDiscovery() && !(canRetry && retryAction === 'scan')) {
         var scan = button(tr('扫描所选目录', 'Scan selected folders'), 'owld-secondary', function () { self.scan(); });
         scan.dataset.owldAction = 'scan';
         footerLeft.appendChild(scan);
       }
-      if (this.canStartDiscovery() && this.state.inventory && this.state.inventory.status !== 'aborted' && ['scanned', 'ready', 'failed', 'cancelled'].indexOf(String(this.state.status)) >= 0) {
-        var analyze = button(this.state.status === 'ready' ? tr('重新分析', 'Analyze again') : tr('分析建议', 'Analyze recommendations'), 'owld-primary', function () { self.analyze(); });
+      if (this.canStartDiscovery() && this.state.inventory && this.state.inventory.status !== 'aborted' && ['scanned', 'ready', 'failed', 'cancelled'].indexOf(String(this.state.status)) >= 0 && !(canRetry && retryAction === 'analyze')) {
+        var analyze = button(this.state.status === 'ready' ? tr('重新分析', 'Analyze again') : tr('分析建议', 'Analyze recommendations'), this.draftProposal ? 'owld-secondary' : 'owld-primary', function () { self.analyze(); });
         analyze.dataset.owldAction = 'analyze';
         footerLeft.appendChild(analyze);
       }
-      var retryAction = String(this.state.retryAction || this.lastAction || '');
-      var retryAllowed = !this.planLocked() || retryAction === 'import' && this.applicationComplete();
-      if (retryAllowed && (this.state.status === 'failed' || this.actionError) && retryableActions.indexOf(retryAction) >= 0) {
+      if (canRetry) {
         var retry = button(tr('重试', 'Retry'), 'owld-secondary', function () { self.retry(); });
         retry.dataset.owldAction = 'retry';
         footerLeft.appendChild(retry);
@@ -542,8 +573,8 @@
     if (this.draftProposal && (canApply || this.state.status === 'applied')) {
       var exportButton = button(tr('导出 JSON', 'Export JSON'), 'owld-secondary', function () { self.export(); });
       exportButton.dataset.owldAction = 'export';
-      footerRight.appendChild(exportButton);
-      if (canApply) {
+      if (!(canRetry && retryAction === 'export')) footerRight.appendChild(exportButton);
+      if (canApply && !(canRetry && retryAction === 'apply')) {
         var applyButton = button(canResumeApply ? tr('继续初始化', 'Resume initialization') : tr('应用初始化', 'Apply initialization'), 'owld-primary', function () { self.apply(); });
         applyButton.dataset.owldAction = 'apply';
         footerRight.appendChild(applyButton);
@@ -557,6 +588,7 @@
       var next = Array.from(this.dialog.querySelectorAll('[data-owld-focus-key]')).find(function (node) { return node.dataset.owldFocusKey === focusKey; });
       if (next) { next.focus(); if (selection) try { next.setSelectionRange(selection[0], selection[1]); } catch (error) {} }
     }
+    if (hadDialogFocus && !this.dialog.contains(root.document.activeElement)) this.dialog.focus();
   };
 
   DiscoveryDialog.prototype.appendProgress = function (host, progress, status) {

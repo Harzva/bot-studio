@@ -25,6 +25,7 @@ contextBridge.exposeInMainWorld('grokbot', {
   getAppearance: () => ipcRenderer.invoke('appearance:get'),
   setAppearance: (theme) => ipcRenderer.invoke('appearance:set', theme),
   setLanguage: (language) => ipcRenderer.invoke('appearance:set-language', language),
+  setChatTypography: (value) => ipcRenderer.invoke('appearance:set-chat-typography', value),
   onAppearanceChanged: (cb) => subscribe('appearance:changed', cb),
   onWindowVisibility: (cb) => {
     if (typeof cb !== 'function') return () => {};
@@ -64,6 +65,10 @@ contextBridge.exposeInMainWorld('grokbot', {
   projectCollaborationEnable: input => ipcRenderer.invoke('project-collaboration:enable', input),
   projectCollaboration: input => ipcRenderer.invoke('project-collaboration:call', input),
   onProjectCollaborationChanged: cb => subscribe('project-collaboration:changed', cb),
+  projectWatchState: input => ipcRenderer.invoke('project-watch:state', input),
+  projectWatchCommand: input => ipcRenderer.invoke('project-watch:command', input),
+  onProjectWatchChanged: cb => subscribe('project-watch:changed', cb),
+  onProjectWatchOpen: cb => subscribe('project-watch:open', cb),
 
   botDashboardSnapshot: (request) => ipcRenderer.invoke('bot-dashboard:snapshot', request || {}),
   meetingState: () => ipcRenderer.invoke('meetings:state'),
@@ -102,6 +107,7 @@ contextBridge.exposeInMainWorld('grokbot', {
   teamChatSend: (input) => ipcRenderer.invoke('team-mode:chat-send', input),
   teamPostMessage: (input) => ipcRenderer.invoke('team-mode:post-message', input),
   onTeamModeChanged: (cb) => subscribe('team-mode:changed', cb),
+  humanTeam: (action, input = {}) => ipcRenderer.invoke('human-team:action', { action, input }),
 
   getConfig: () => ipcRenderer.invoke('config:get'),
   setConfig: (patch) => ipcRenderer.invoke('config:set', patch),
@@ -192,6 +198,13 @@ contextBridge.exposeInMainWorld('grokbot', {
   magpieSync: () => ipcRenderer.invoke('magpie:sync'),
   magpieUseModel: (input) => ipcRenderer.invoke('magpie:useModel', input),
   feishuStatus: () => ipcRenderer.invoke('feishu:status'),
+  jevStatus: () => ipcRenderer.invoke('jev:status'),
+  jevSave: (input) => ipcRenderer.invoke('jev:save', input),
+  jevProbe: (input) => ipcRenderer.invoke('jev:probe', input),
+  classifierSave: (input) => ipcRenderer.invoke('jev:classifierSave', input),
+  classifierRemove: (input) => ipcRenderer.invoke('jev:classifierRemove', input),
+  jevAdvise: (input) => ipcRenderer.invoke('jev:advise', input),
+  jevClear: () => ipcRenderer.invoke('jev:clear'),
   feishuView: (input) => ipcRenderer.invoke('feishu:view', input),
   feishuSave: (input) => ipcRenderer.invoke('feishu:save', input),
   feishuProbe: (input) => ipcRenderer.invoke('feishu:probe', input),

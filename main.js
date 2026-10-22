@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, shell, screen, ipcMain, dialog, protocol, session, Notification, nativeTheme } = require('electron');
+const { app, BrowserWindow, Menu, shell, screen, ipcMain, dialog, protocol, session, Notification, nativeTheme, powerMonitor } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { Readable } = require('node:stream');
@@ -59,6 +59,7 @@ let unifiedThreadExecutionProfiles;
 const { TeamAsyncService } = require('./src/team-async-service');
 const { sharedBotRuntimeGate } = require('./src/bot-runtime-gate');
 const { createProjectCollaborationHost } = require('./src/project-collaboration-host');
+const { createProjectWatchDesktop } = require('./src/project-watch-desktop');
 const { sha: unifiedDigest } = require('./src/unified-provenance');
 const { prepareUnifiedProfile, archiveUnifiedProfileOnClose } = require('./src/unified-workspace-profile');
 let unifiedProfileStartupFence = false;
@@ -77,6 +78,8 @@ const settingsCommitContext = createSettingsCommitContext();
 const { protectRendererBotSettings, protectRendererPreferences } = require('./src/bot-settings-state');
 const { openOrgWorkspaceService } = require('./src/org-workspace-service');
 const { openTeamModeService } = require('./src/team-mode-service');
+const { createHumanTeamDesktop } = require('./src/human-team-desktop');
+const { createHumanTeamModel } = require('./src/human-team-model');
 const { openMeetingService } = require('./src/meeting-service');
 const { openMeetingScheduleService, FILE_NAME: MEETING_SCHEDULE_FILE } = require('./src/meeting-schedule-service');
 const { createMeetingScheduleExecutor } = require('./src/meeting-schedule-executor');
@@ -120,6 +123,13 @@ function botServices() {
   return botServiceManager;
 }
 const { FeishuManager } = require('./src/feishu-manager');
+const { JevAdvisor } = require('./src/jev-advisor');
+let jevAdvisor;
+function jevAdvice() {
+  if (!jevAdvisor) jevAdvisor = new JevAdvisor({ home: app.getPath('userData'),
+    getState: () => currentState, assertOpen: assertExecutionOpen });
+  return jevAdvisor;
+}
 const { MagpieManager } = require('./src/magpie-manager');
 let magpieManager;
 function magpieConnections() {
@@ -161,7 +171,8 @@ let orgWorkspaceServicePromise = null;
 let orgWorkspaceService = null;
 let unifiedWorkspaceServicePromise = null;
 let teamModeServicePromise = null;
-let projectCollaborationHost = null, projectCollaborationTeamPromise = null;
+let humanTeamDesktopPromise = null;
+let projectCollaborationHost = null, projectCollaborationTeamPromise = null, projectWatchDesktop = null;
 let agentSettings = null;
 let agentPluginManager = null;
 const ownerSettingHandlers = new Map();
@@ -387,6 +398,12 @@ function sendWorkbench(channel, payload) {
     if (channel === 'unified-workspace:changed') projectCollaborationHost.invalidate('changed', payload);
     else if (['org-workspaces:changed', 'team-mode:changed', 'state:changed', 'config:changed'].includes(channel)) projectCollaborationHost.invalidate('revoked', payload);
   }
+  if (projectWatchDesktop) {
+    if (['unified-workspace:changed', 'project-collaboration:changed'].includes(channel)) projectWatchDesktop.invalidate(payload);
+    else if (['org-workspaces:changed', 'team-mode:changed', 'state:changed', 'config:changed'].includes(channel)) {
+      projectWatchDesktop.authorityChanged(); projectWatchDesktop.invalidate(payload);
+    }
+  }
   if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
 }
 
@@ -542,7 +559,7 @@ function getOrgWorkspaceService() {
     // Retain failed initialization: an uncertain durable write must be inspected
     // on restart, rather than retried by repeatedly opening the dialog.
     orgWorkspaceServicePromise = openOrgWorkspaceService({
-      home,
+      home, enableRsi: true,
       getBots: () => currentState.bots.map(bot => ({ ...bot, unsupportedReason: executor.unsupportedReason(bot) })),
       getPrimaryBotId: () => primaryIdentity(currentState).primaryBotId,
       runText: options => {
@@ -555,6 +572,23 @@ function getOrgWorkspaceService() {
   return orgWorkspaceServicePromise;
 }
 
+function getHumanTeamDesktop() {
+  assertExecutionOpen();
+  if (!humanTeamDesktopPromise) humanTeamDesktopPromise = (async () => {
+    const dir = path.join(app.getPath('userData'), 'human-team');
+    const model = createHumanTeamModel({ rootDir: path.join(dir, 'model'),
+      getBot: botId => botById(botId),
+      getApi: bot => botApiSettings(bot, config.effective(bot.providerId)),
+      assertOpen: assertExecutionOpen, env: process.env });
+    return createHumanTeamDesktop({ dir, model, persistSession: false,
+      getBots: () => currentState.bots,
+      getPrimaryBotId: () => currentState.primaryBotId,
+      getProjects: async () => (await getUnifiedWorkspaceService()).state({ spaceId: 'personal', scopeRevision: 0 }).projects.filter(project => !project.archivedAt && !project.deletedAt)
+    });
+  })().catch(error => { humanTeamDesktopPromise = null; throw error; });
+  return humanTeamDesktopPromise;
+}
+
 function getTeamModeService() {
   assertExecutionOpen();
   if (!teamModeServicePromise) teamModeServicePromise = openTeamModeService({
@@ -565,18 +599,58 @@ function getTeamModeService() {
   return teamModeServicePromise;
 }
 
+function getProjectWatchDesktop() {
+  if (!projectWatchDesktop) projectWatchDesktop = createProjectWatchDesktop({
+    getWorkspace: getUnifiedWorkspaceService, getOrg: getOrgWorkspaceService,
+    getProjectCollaboration: () => getProjectCollaborationHost(),
+    getTeamAsync: () => projectCollaborationTeamPromise,
+    getState: () => currentState, getApi: ({ bot }) => botApiSettings(bot, config.effective(bot.providerId)),
+    assertOpen: assertExecutionOpen, onChanged: event => sendWorkbench('project-watch:changed', event),
+    onError: error => console.warn('工程关注：' + (error.code || 'WATCH_FAILED')),
+    notify: async (watch, event) => {
+      assertExecutionOpen();
+      if (!quietNotifications) throw new Error('通知服务未就绪');
+      let foreground = false;
+      if (win && !win.isDestroyed() && win.isVisible() && !win.isMinimized() && win.isFocused()) {
+        try {
+          const visible = await win.webContents.executeJavaScript(`Array.from(document.querySelectorAll('.pw-root')).filter(n => n.getClientRects().length && getComputedStyle(n).visibility !== 'hidden').map(n => ({spaceId:n.dataset.pwSpaceId,projectId:n.dataset.pwProjectId,watchId:n.dataset.pwWatchId}))`);
+          foreground = visible.some(item => item.spaceId === watch.spaceId && item.projectId === watch.projectId && item.watchId === watch.id);
+        } catch (_) { /* Unknown foreground never suppresses an actionable notice. */ }
+      }
+      assertExecutionOpen();
+      if (!projectWatchDesktop.noticeCurrent(watch)) return { state: 'suppressed', attempted: false, reason: 'watch_changed' };
+      return quietNotifications.notify({ kind: event.category, scopeId: 'project-watch:' + watch.id, eventId: event.eventId },
+        { foreground, enabled: event.enabled });
+    }
+  });
+  return projectWatchDesktop;
+}
+async function openProjectWatch(scopeId) {
+  try {
+    const desktop = getProjectWatchDesktop(); await desktop.ready();
+    const target = desktop.notificationTarget(scopeId); if (!target) return;
+    if (!win || win.isDestroyed()) createWindow();
+    win.show(); if (win.isMinimized()) win.restore(); win.focus();
+    const publish = () => sendWorkbench('project-watch:open', target);
+    if (win.webContents.isLoading()) win.webContents.once('did-finish-load', publish); else publish();
+  } catch (_) { /* A removed project is never redirected to an unrelated Bot. */ }
+}
+
 function getProjectCollaborationHost() {
   if (!projectCollaborationHost) projectCollaborationHost = createProjectCollaborationHost({
     assertOpen: assertExecutionOpen, getWorkspace: getUnifiedWorkspaceService,
     getTeamAsync: async (workspace, authorize) => {
       if (!projectCollaborationTeamPromise) projectCollaborationTeamPromise = (async () => {
         const team = await getTeamModeService(), org = await getOrgWorkspaceService();
+        const watch = getProjectWatchDesktop(); await watch.ready();
         const service = new TeamAsyncService({ workspace, team,
           artifactRoot: path.join(app.getPath('userData'), 'project-collaboration-artifacts'),
           getApi: ({ bot }) => botApiSettings(bot, config.effective(bot.providerId)),
           authorizeProject: selection => authorize(selection), assertOpen: assertExecutionOpen,
+          watchGuard: input => watch.assertExecution(input), watchReserve: input => watch.reserveUsage(input),
           onChanged: payload => projectCollaborationHost?.invalidate('changed', payload),
           onError: error => console.warn('工程协作：' + (error.code || 'TA_FAILED')) });
+        watch.bindExecutionPorts(workspace, service);
         service.restore(org.state().spaces.map(space => space.id));
         return service;
       })().catch(error => { projectCollaborationTeamPromise = null; throw error; });
@@ -626,14 +700,13 @@ async function getLocalDiscoveryHost() {
       return result;
     },
     bindRoot: input=>localDiscoveryHost.bindDiscoveredRoot({...input,workspace}) });
-  const home=require('node:os').homedir();
   const candidates=require('./src/agent-history-catalog').defaultAgentHomes();
   let homeCandidates=candidates;
   if(process.env.OPENBOT_DISCOVERY_AGENT_HOMES_JSON !== undefined) {
     homeCandidates=JSON.parse(process.env.OPENBOT_DISCOVERY_AGENT_HOMES_JSON);
     if(!Array.isArray(homeCandidates)||homeCandidates.length>32||homeCandidates.some(row=>!row||typeof row.path!=='string'||!path.isAbsolute(row.path)||typeof row.runtime!=='string'||!/^[a-z][a-z0-9-]{0,39}$/.test(row.runtime))) throw new Error('Invalid discovery agent home configuration');
   }
-  const agentHomes=homeCandidates.filter(row=>{ try {const stat=fs.lstatSync(row.path);return stat.isDirectory()&&!stat.isSymbolicLink();}catch(_){return false;} });
+  const agentHomes=homeCandidates;
   localDiscoveryHost = new LocalDiscoveryHost({ dir:path.join(app.getPath('userData'),'local-discovery'),authorize,getBots:()=>currentState.bots,agentHomes,
     validatePlan:proposal=>proposal.workspaces.filter(group=>!group.botIds.some(id=>{
       if(proposal.bots.some(row=>row.id===id&&row.action==='create')) return true;
@@ -2065,6 +2138,9 @@ async function acceptDesktopChat(event, request, steering = false) {
     ...(steering ? { expectedStreamId: r.expectedStreamId } : {}),
     instructionHash: crypto.createHash('sha256').update(source.text).digest('hex') }, executor);
   trackExecution(receipt.duplicate ? receipt.completion : receipt.completion.then(result => publishDesktopCompletion(event, managedController, result)));
+  if (!receipt.duplicate) {
+    try { jevAdvice().observeMessage(bot.id, source.text, 'chat:' + source.id); } catch (_) {}
+  }
   return { ok: true, streamId, status: receipt.status, requestId: receipt.requestId, duplicate: receipt.duplicate };
 }
 
@@ -2501,7 +2577,7 @@ function stampName() {
 }
 
 function profileIdle() {
-  return !executionClosing && !(typeof localDiscoveryHost !== 'undefined' && localDiscoveryHost?.job) && !projectCollaborationHost?.isBusy() && !magpieManager?.isBusy() && !supervisor?.state.missions.some(m => m.status === 'active') && !botServiceManager?.isBusy() && !feishuManager?.isBusy() && !streams.size && !toolRuns.size && !screenClaims.size && !healthChecks.size && !executions.size &&
+  return !executionClosing && !projectWatchDesktop?.isBusy() && !(typeof localDiscoveryHost !== 'undefined' && localDiscoveryHost?.job) && !projectCollaborationHost?.isBusy() && !magpieManager?.isBusy() && !supervisor?.state.missions.some(m => m.status === 'active') && !botServiceManager?.isBusy() && !feishuManager?.isBusy() && !streams.size && !toolRuns.size && !screenClaims.size && !healthChecks.size && !executions.size &&
     !(desktopSteering && desktopSteering.snapshot().lanes.some(lane => lane.activeStreamId || lane.pendingStreamId || lane.blocked)) &&
     !hub.chains.size && !hub.turns.size && !hub.pendingBindings.size && !cloudOnboarding?.active &&
     !board.list().some(t => ['queued', 'running'].includes(t.status) || t.remoteCancelPending || ['sending', 'unknown'].includes(t.remoteSubmission));
@@ -2520,6 +2596,7 @@ function profileImportPlan(bundle, useImportedPrimary) {
 async function blockProfileWrites() {
   profileWriteBlocked = true;
   executionClosing = true;
+  projectWatchDesktop?.close();
   supervisor?.close();
   if (board) board.close();
   if (hub) await hub.close().catch(() => {});
@@ -2608,6 +2685,20 @@ function registerIpc() {
     return pending.finally(() => inFlightWorkbenchIpc.delete(pending));
     });
   };
+  for (const operation of ['status', 'save', 'probe', 'advise', 'clear', 'classifierSave', 'classifierRemove']) {
+    handle('jev:' + operation, async (_event, input) => {
+      try { assertExecutionOpen(); return await jevAdvice()[operation](input); }
+      catch (error) { return { ok: false, code: /^(?:JEV|CLASSIFIER)_[A-Z_]+$/.test(error.code || '') ? error.code : 'JEV_UNAVAILABLE' }; }
+    });
+  }
+  handle('human-team:action', async (_event, request) => {
+    try {
+      if (!request || typeof request.action !== 'string' || Object.keys(request).some(key => !['action', 'input'].includes(key))) throw Object.assign(new Error('团队请求无效'), { code: 'HT_INVALID_INPUT' });
+      const service = await getHumanTeamDesktop();
+      assertExecutionOpen();
+      return await service.handle(request.action, request.input || {});
+    } catch (error) { return { ok: false, code: error.code || 'HT_UNAVAILABLE', message: error.message || uiText('团队服务暂不可用', 'Team service is unavailable') }; }
+  });
   handle('magpie:install', async (_event, input) => {
     assertExecutionOpen();
     if (!input || Object.keys(input).some(key => key !== 'kind') || !['file', 'directory', 'bundled'].includes(input.kind)) return { ok: false, code: 'MAGPIE_INVALID', message: uiText('请选择插件安装方式。', 'Choose a plugin installation method.') };
@@ -2658,6 +2749,11 @@ function registerIpc() {
       workspaceBrowserSupported: hasWorkspaceBinding(bot) && nativeBrowserBridgeSupported(bot) });
   });
   handle('appearance:get', () => appearance.view());
+  handle('appearance:set-chat-typography', (_event, value) => {
+    const result = appearance.setChatTypography(value);
+    if (result.ok) sendWorkbench('appearance:changed', appearance.view());
+    return result;
+  });
   handle('appearance:set', (_event, theme) => appearance.set(theme));
   handle('appearance:set-language', (_event, language) => {
     const result = appearance.setLanguage(language);
@@ -2728,7 +2824,11 @@ function registerIpc() {
         if(confirmation.response!==0)return {...host.state(scope),canceled:true};
         return await host.importProfile(scope,value);
       }
-      if(action==='scan')return host.scan(scope);
+      if(action==='selectAgents')return host.selectAgents(scope,input.selectedAgentIds);
+      if(action==='scan') {
+        if(!Array.isArray(input.selectedAgentIds))throw Object.assign(new Error('请确认要导入的智能体来源'),{code:'DISCOVERY_AGENT_SELECTION'});
+        return host.scan(scope,input.selectedAgentIds);
+      }
       if(action==='analyze')return host.analyze(scope);
       if(action==='cancel')return host.cancel(scope);
       if(action==='apply') { discoveryProvider(); return host.apply(scope,input.proposal); }
@@ -2760,6 +2860,13 @@ function registerIpc() {
     }
     return result;
   }));
+  for (const method of ['state', 'command']) handle('project-watch:' + method, async (_event, input) => {
+    try {
+      const value = await getProjectWatchDesktop()[method](input);
+      return { ok: true, spaceId: input?.spaceId, scopeRevision: input?.scopeRevision, value };
+    } catch (error) { return { ok: false, spaceId: input?.spaceId, scopeRevision: input?.scopeRevision,
+      code: error.code || 'WATCH_FAILED', message: error.code ? error.message : '工程关注操作失败，请刷新核查。' }; }
+  });
   handle('project-collaboration:enable', async (_event, input) => {
     try { return { ok: true, ...await getProjectCollaborationHost().enable(input?.enabled) }; }
     catch (error) { return { ok: false, code: error.code || 'PC_FAILED', message: error.message }; }
@@ -4293,7 +4400,7 @@ app.whenReady().then(async () => {
     const copy = { completed: '任务已完成，打开 OpenBot 查看结果。', failed: '任务未完成，打开 OpenBot 查看原因。',
       blocked: '任务需要核查或人工处理，打开 OpenBot 查看。', approval: '有一项操作等待你审批。' };
     const notice = new Notification({ title: 'OpenBot', body: copy[kind], silent: kind !== 'approval' });
-    notice.on('click', () => openCompanionBot(scopeId));
+    notice.on('click', () => scopeId.startsWith('project-watch:') ? openProjectWatch(scopeId) : openCompanionBot(scopeId));
     notice.show();
   } });
   desktopSteering = new DesktopSteering({ dir: path.join(app.getPath('userData'), 'desktop-steering'),
@@ -4503,6 +4610,11 @@ app.whenReady().then(async () => {
         if (kind) notifyAttention(kind, latest.botId, latest.id);
       }
       if (extra?.final && supervisor) supervisor.notify(payload.task || task);
+      try {
+        const full = board.get(task.id);
+        if (extra?.final) jevAdvice().observeTask(full);
+        else if (task.status === 'queued' && full) jevAdvice().observeMessage(full.botId, full.instruction, 'task:' + full.id);
+      } catch (_) {}
       if (win && !win.isDestroyed()) win.webContents.send('task:update', payload);
     },
     runner: (task, ctx) => {
@@ -4672,6 +4784,11 @@ app.whenReady().then(async () => {
       decision: event.phase, args: { target: event.target, botId: event.botId, spaceId: event.spaceId, fields: event.fields, expectedRevision: event.expectedRevision } })
   });
   restoreMeetingSchedules();
+  if (fs.existsSync(path.join(app.getPath('userData'), 'unified-workspace', 'workspace.db'))) {
+    getProjectWatchDesktop().restore().catch(error => console.warn('工程关注恢复：' + (error.code || 'WATCH_FAILED')));
+  }
+  powerMonitor.on('suspend', () => projectWatchDesktop?.invalidate({ kind: 'host_suspend' }));
+  powerMonitor.on('resume', () => projectWatchDesktop?.invalidate({ kind: 'host_resume' }));
   buildMenu();
   createWindow();
   desktopCompanion.restore();
@@ -4695,6 +4812,7 @@ app.on('before-quit', (event) => {
   shutdownStarted = true;
   executionClosing = true;
   stopMeetingScheduleTimer();
+  projectWatchDesktop?.close();
   if (desktopCompanion) desktopCompanion.dispose();
   supervisor?.close();
   marketSources?.close();
@@ -4724,6 +4842,7 @@ app.on('before-quit', (event) => {
         return;
       }
     }
+    if (humanTeamDesktopPromise) await humanTeamDesktopPromise.then(service => service.close(), () => undefined);
     if (meetingScheduleServicePromise) {
       try { await meetingScheduleServicePromise.then(service => service.close(), () => undefined); }
       catch (error) {
@@ -4736,6 +4855,7 @@ app.on('before-quit', (event) => {
       }
     }
     if (localDiscoveryHost) await localDiscoveryHost.close();
+    if (projectWatchDesktop) await projectWatchDesktop.drain();
     if (projectCollaborationHost) await projectCollaborationHost.close();
     if (unifiedWorkspaceServicePromise) {
       try { await unifiedWorkspaceServicePromise.then(service => service.close(), () => undefined); }
@@ -4747,7 +4867,7 @@ app.on('before-quit', (event) => {
         return;
       }
     }
-    const cleanup = [hub && hub.close(), magpieManager && magpieManager.close(), feishuManager && feishuManager.close(), supervisor && supervisor.flush(), botServiceManager && botServiceManager.close(), screens && (typeof screens.shutdown === 'function' ? screens.shutdown() : screens.closeAll()),
+    const cleanup = [jevAdvisor && jevAdvisor.close(), hub && hub.close(), magpieManager && magpieManager.close(), feishuManager && feishuManager.close(), supervisor && supervisor.flush(), botServiceManager && botServiceManager.close(), screens && (typeof screens.shutdown === 'function' ? screens.shutdown() : screens.closeAll()),
       cloudOnboarding && cloudOnboarding.close(), agentRuntime && agentRuntime.closeAll(), agents.shutdownAgents && agents.shutdownAgents(), remoteExecution && remoteExecution.disconnect(),
       orgWorkspaceServicePromise && orgWorkspaceServicePromise.then(service => service.close(), () => undefined),
       meetingServicePromise && meetingServicePromise.then(service => service.close(), () => undefined), steeringCleanup];

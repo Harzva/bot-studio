@@ -4,6 +4,8 @@ const {fingerprint}=require('../src/build-fingerprint');
 const {checkUiBaseline}=require('../scripts/check-ui-baseline');
 const sha=file=>crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 function validateConsolidatedCandidate(candidate, output, root=path.resolve(__dirname,'..')) {
+ const full = require('./full-integration-candidate-helper').validateFullIntegrationCandidate(candidate, output, root);
+ if (full) return full;
  const evidence=path.resolve(root,'../research/consolidation-20261022');
  const generations=['native-build','native-build-final','native-build-ui-polish'];
  const generation=generations.find(name=>candidate&&path.resolve(candidate)===path.join(evidence,name,'output/OpenBot-darwin-arm64/OpenBot.app'));

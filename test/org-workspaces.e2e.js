@@ -9,6 +9,7 @@ const { _electron } = require('playwright-core');
 const { appAction } = require('./ui-helpers');
 const { exportProfile } = require('../src/meta-profile');
 const { fingerprint } = require('../src/build-fingerprint');
+const rsiFixture = require('./rsi-native-fixture').createRsiNativeFixture();
 const root = path.resolve(__dirname, '..');
 const sourceStart = fingerprint(root);
 const selectedApp = process.env.OPENBOT_E2E_APP && path.resolve(process.env.OPENBOT_E2E_APP);
@@ -29,7 +30,7 @@ async function capture(name) {await sleep(120);await page.screenshot({path:path.
 async function launch(label) {
  const env={...process.env};for(const key of Object.keys(env))if(/^(?:OPENBOT_|GROKBOT_)/.test(key)||/API_KEY|API_BASE|BASE_URL|TOKEN|SECRET|PASSWORD/.test(key)||['NODE_OPTIONS','ELECTRON_RUN_AS_NODE','CODEX_HOME','CLAUDE_CONFIG_DIR','KIMI_HOME'].includes(key))delete env[key];
  Object.assign(env,{OPENBOT_USERDATA:home,HOME:userHome,PATH:'/usr/bin:/bin'});
- app=await _electron.launch({executablePath:executable||require('electron'),args:executable?[]:[root],cwd:root,env,timeout:35000});
+ app=await _electron.launch({executablePath:executable||process.env.OPENBOT_E2E_ELECTRON||require('electron'),args:executable?[]:[root],cwd:root,env,timeout:35000});
  page=await app.firstWindow();page.setDefaultTimeout(9000);page.on('pageerror',e=>errors.push(e.message));
  await page.locator('#chat-input').waitFor();await(await app.browserWindow(page)).evaluate(win=>win.setSize(1380,920));
  await page.emulateMedia({colorScheme:'light'});
@@ -135,9 +136,11 @@ async function close() {
    const value=JSON.parse(body),all=JSON.stringify(value.messages),last=value.messages.filter(m=>m.role==='user').at(-1)?.content||'';
    const entry={...value,path:req.url,closed:false};requests.push(entry);
    assert.equal(req.headers.authorization,'Bearer OWNED_LOOPBACK_KEY');assert.equal(req.url,'/v1/chat/completions');
-   res.on('close',()=>{entry.closed=true;});res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-cache'});
+   res.on('close',()=>{entry.closed=true;});res.writeHead(200,{'Content-Type':value.stream===true?'text/event-stream':'application/json','Cache-Control':'no-cache'});
+   if(rsiFixture.answer(value,res))return;
    if(last.includes('WAIT_')){res.write('data: '+JSON.stringify({choices:[{delta:{content:'临时片段'},finish_reason:null}]})+'\n\n');return;}
    const text='本空间回复 '+last.slice(0,60);
+   if(value.stream!==true){res.end(JSON.stringify({choices:[{message:{role:'assistant',content:text},finish_reason:'stop'}],usage:{prompt_tokens:12,completion_tokens:8,total_tokens:20}}));return;}
    res.end('data: '+JSON.stringify({choices:[{delta:{content:text},finish_reason:null}]})+'\n\ndata: '+JSON.stringify({choices:[{delta:{},finish_reason:'stop'}],usage:{prompt_tokens:12,completion_tokens:8,total_tokens:20}})+'\n\ndata: [DONE]\n\n');
   });});
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
@@ -146,7 +149,14 @@ async function close() {
   write(path.join(home,'bots.json'),{version:3,primaryBotId:'brain',activeId:'brain',bots,orgMinimal:false,view:'chat',configOpen:false,showToolDetails:false,showProgress:true,shared:{skills:[],files:[]}});
   write(path.join(home,'config.json'),{apiKey:'OWNED_LOOPBACK_KEY',baseUrl:'http://127.0.0.1:'+server.address().port+'/v1',model:'owned-space-model',profiles:[],activeProfileId:''});
   await launch('initial');
-  assert.equal(fs.existsSync(path.join(home,'org-workspaces')),false);record('ordinary launch does not initialize workspace files');
+  // Current desktop boot may initialize organization storage while loading
+  // capabilities. Startup must never execute a task or mint RSI evidence.
+  assert.equal(requests.length,0);
+  for(const [file,fields] of [['actions.json',['actions']],['executions.json',['runs','outcomes']]]) {
+   const location=path.join(home,'org-workspaces','rsi',file);
+   if(fs.existsSync(location)){const data=JSON.parse(fs.readFileSync(location,'utf8'));for(const field of fields)assert.deepEqual(data[field],{});}
+  }
+  record('ordinary launch performs no model request or RSI action/dispatch/evidence replay');
   await appAction(page,'#btn-settings');await appAction(page,'#set-tab-data');await page.locator('#org-workspaces-open').waitFor({state:'visible'});await capture('01-settings-entry');
   await page.locator('#org-workspaces-open').click();await page.locator('#org-workspaces-dialog').waitFor({state:'visible'});await capture('02-empty');
   let state=await invoke('orgWorkspaceState');assert.equal(state.spaces.length,0);assert.equal(state.bots.length,4);
@@ -173,9 +183,9 @@ async function close() {
   result=await invoke('orgWorkspaceMemory',{spaceId:a,botId:'worker',command:{type:'remember',record:{id:'mem_space',kind:'space',text:'ALPHA_GROUP_MEMORY'}}});assert(!result.rejected,JSON.stringify(result));
   const sendA={...selection,text:'ALPHA_PRIVATE_TURN',requestId:'request_alpha'};
   result=await invoke('orgWorkspaceSend',sendA);assert(!result.rejected,JSON.stringify(result));await settled(selection,result.runId);
-  let wire=JSON.stringify(requests.at(-1).messages);assert(wire.includes('ALPHA_PRIVATE_MEMORY'));assert(wire.includes('WORKER_PRIVATE_GLOBAL'));assert(wire.includes('ALPHA_GROUP_MEMORY'));assert(!/OLD_(CHAT|PROFILE|JOURNAL|SUMMARY)_SECRET/.test(wire));record('actual Pi call uses only authorized scene history and memory');
+  let wire=JSON.stringify(requests.at(-1).messages);assert(wire.includes('ALPHA_PRIVATE_MEMORY'));assert(!wire.includes('WORKER_PRIVATE_GLOBAL'));assert(wire.includes('ALPHA_GROUP_MEMORY'));assert(!/OLD_(CHAT|PROFILE|JOURNAL|SUMMARY)_SECRET/.test(wire));record('actual Pi call uses only authorized scene history and memory');
   const start=requests.length;const duplicate=await invoke('orgWorkspaceSend',sendA);assert.equal(duplicate.duplicate,true);await sleep(250);assert.equal(requests.length,start);record('durable request ID does not repeat model call');
-  result=await invoke('orgWorkspaceSend',{...beta,text:'BETA_PRIVATE_TURN',requestId:'request_beta'});await settled(beta,result.runId);wire=JSON.stringify(requests.at(-1).messages);assert(wire.includes('WORKER_PRIVATE_GLOBAL'));assert(!wire.includes('ALPHA_PRIVATE'));assert(!wire.includes('ALPHA_GROUP_MEMORY'));record('same Bot in another space receives independent scene memory and history');
+  result=await invoke('orgWorkspaceSend',{...beta,text:'BETA_PRIVATE_TURN',requestId:'request_beta'});await settled(beta,result.runId);wire=JSON.stringify(requests.at(-1).messages);assert(!wire.includes('WORKER_PRIVATE_GLOBAL'));assert(!wire.includes('ALPHA_PRIVATE'));assert(!wire.includes('ALPHA_GROUP_MEMORY'));record('same Bot in another space receives independent scene memory and history');
   result=await invoke('orgWorkspaceSend',{...group,text:'ALPHA_GROUP_TURN',requestId:'request_group'});await settled(group,result.runId);wire=JSON.stringify(requests.at(-1).messages);assert(wire.includes('ALPHA_GROUP_MEMORY'));assert(!wire.includes('ALPHA_PRIVATE'));assert(!wire.includes('WORKER_PRIVATE_GLOBAL'));record('actual DSH group call excludes member-private memory and conversations');
   for(const botId of ['cli','remote']){const n=requests.length;const reject=await invoke('orgWorkspaceSend',{...group,botId,text:'unsupported',requestId:'request_'+botId});assert.equal(reject.rejected,true);assert.equal(requests.length,n);}record('CLI and remote Bots explicitly refuse unsupported scene execution');
   const wait={...selection,text:'WAIT_CANCEL',requestId:'request_cancel'};result=await invoke('orgWorkspaceSend',wait);const cancelId=result.runId;await until(()=>requests.at(-1)?.messages.some(m=>m.content.includes('WAIT_CANCEL')),'delayed model reached');await invoke('orgWorkspaceStop',{runId:cancelId});const cancelled=await settled(selection,cancelId,'cancelled');assert(!cancelled.messages.some(m=>m.role==='assistant'&&m.runId===cancelId));await until(()=>requests.at(-1).closed,'request aborted');record('stop cancels actual SSE request and never stores partial answer');
@@ -186,6 +196,31 @@ async function close() {
   await page.locator('[data-space-id="'+b+'"]').click();await until(async()=>!await page.locator('#org-workspaces-composer-input').isDisabled(),'beta selected');assert.equal(await page.locator('#org-workspaces-composer-input').inputValue(),'');
   await page.locator('[data-space-id="'+a+'"]').click();await page.locator('#org-workspaces-bot').selectOption('worker');await page.locator('#org-workspaces-mode-private').click();await until(async()=>(await page.locator('#org-workspaces-composer-input').inputValue())==='UI_UNSENT_DRAFT','draft preserved');record('visible space/Bot/private selection keeps drafts with their source pane');
   await page.locator('#org-workspaces-composer-input').fill('VISIBLE_UI_TURN');await page.locator('#org-workspaces-send').click();await until(async()=>(await page.locator('#org-workspaces-messages').innerText()).includes('本空间回复 VISIBLE_UI_TURN'),'visible reply');record('visible composer uses the real preload/service/provider roundtrip');
+  // Actual UI composer -> Pi -> loopback tool calls -> host RSI -> refreshed model context.
+  const instancesFile=path.join(home,'org-workspaces','workspace-bot-instances.json');
+  const readInstance=(spaceId)=>JSON.parse(fs.readFileSync(instancesFile,'utf8')).records.find(record=>record.spaceId===spaceId&&record.botId==='worker');
+  const rsiBefore=readInstance(a),rsiBetaBefore=readInstance(b);
+  await page.locator('#org-workspaces-composer-input').fill(rsiFixture.marker);
+  await page.locator('#org-workspaces-send').click();
+  const rsiView=await until(async()=>{const view=await invoke('orgWorkspaceView',selection);const run=view.runs?.find(run=>run.text===rsiFixture.marker||view.messages?.some(message=>message.runId===run.id&&message.role==='user'&&message.text===rsiFixture.marker));if(!run||run.status==='running')return false;assert.equal(run.status,'done',JSON.stringify(run));return {view,run};},'native RSI task completion',45000);
+  await until(async()=>(await page.locator('#org-workspaces-messages').innerText()).includes('RSI_NATIVE_TASK_COMPLETED'),'visible RSI completed reply');
+  assert.equal(rsiFixture.requests.length,3);
+  const rsiAfter=readInstance(a);
+  assert.equal(rsiAfter.revision,rsiBefore.revision+1);
+  assert(rsiAfter.profile.skills.some(skill=>skill.id===rsiFixture.skill.id&&skill.desc===rsiFixture.skill.desc));
+  assert.deepEqual(readInstance(b),rsiBetaBefore);
+  const rsiActionsFile=path.join(home,'org-workspaces','rsi','actions.json'),rsiEvidenceFile=path.join(home,'org-workspaces','rsi','executions.json');
+  const rsiAction=JSON.parse(fs.readFileSync(rsiActionsFile,'utf8')).actions[rsiFixture.actionId];
+  assert.equal(rsiAction.status,'applied');assert.equal(rsiAction.context.taskRunId,rsiView.run.id);
+  const rsiEvidence=JSON.parse(fs.readFileSync(rsiEvidenceFile,'utf8'));
+  const rsiExecution=rsiEvidence.runs[rsiView.run.id];
+  assert.equal(rsiView.run.status,'done');assert.equal(rsiExecution.dispatches.length,3);
+  assert.equal(rsiExecution.dispatches[0].revision,rsiBefore.revision);
+  assert.equal(rsiExecution.dispatches[1].revision,rsiBefore.revision);
+  assert.equal(rsiExecution.dispatches[2].revision,rsiAfter.revision);
+  assert.equal(rsiExecution.dispatches[2].configDigest,rsiAction.after.configDigest);
+  assert.deepEqual(rsiEvidence.outcomes,{});assert.equal(rsiEvidence.sequence,0);
+  await capture('rsi-task-completed');record('native RSI inspect/adapt refreshes actual Pi context, persists one change, freezes dispatches and creates no success evidence');
   await page.locator('#org-workspaces-memory > summary').click();await page.locator('#org-workspaces-memory-add').click();await page.locator('#org-workspaces-memory-text-input').fill('UI_MEMORY_V1');await page.locator('#org-workspaces-memory-kind').selectOption('bot-space');await page.locator('#org-workspaces-memory-editor button[type="submit"]').click();await until(async()=>(await page.locator('.org-workspaces-memory-text').allTextContents()).includes('UI_MEMORY_V1'),'memory created');
   let created=(await invoke('orgWorkspaceView',selection)).memories.find(m=>m.text==='UI_MEMORY_V1');assert(created);await page.locator('[data-memory-id="'+created.id+'"] [data-memory-action="edit"]').click();await page.locator('#org-workspaces-memory-text-input').fill('UI_MEMORY_V2');await page.locator('#org-workspaces-memory-editor button[type="submit"]').click();await until(async()=>(await page.locator('.org-workspaces-memory-text').allTextContents()).includes('UI_MEMORY_V2'),'memory revised');record('visible memory form writes and revises explicit scene memory');
   await page.locator('#org-workspaces-memory-add').click();await page.locator('#org-workspaces-memory-text-input').fill('UI_DRAFT_MEMORY');
@@ -205,6 +240,9 @@ async function close() {
   await page.locator('#org-workspaces-dialog').evaluate(el=>el.dispatchEvent(new Event('noop')));await capture('03-workspace-light');
   await page.emulateMedia({colorScheme:'dark'});await capture('04-workspace-dark');await(await app.browserWindow(page)).evaluate(win=>win.setSize(900,740));await capture('05-workspace-compact');
   const beforeRestart=requests.length;await close();await launch('reopened');state=await invoke('orgWorkspaceState');assert.equal(state.spaces.length,3);
+  assert.deepEqual(readInstance(a),rsiAfter);assert.deepEqual(readInstance(b),rsiBetaBefore);
+  assert.equal(JSON.parse(fs.readFileSync(rsiActionsFile,'utf8')).actions[rsiFixture.actionId].status,'applied');
+  assert.deepEqual(JSON.parse(fs.readFileSync(rsiEvidenceFile,'utf8')).outcomes,{});record('native RSI state survives normal reopen without resetting or replaying adaptation');
   const resumed=await invoke('orgWorkspaceView',selection);assert(resumed.messages.some(m=>m.text==='ALPHA_PRIVATE_TURN'));assert(resumed.runs.some(run=>run.id===cancelId&&run.status==='cancelled'));
   await sleep(350);assert.equal(requests.length,beforeRestart);assert.equal((await invoke('orgWorkspaceSend',sendA)).duplicate,true);assert.equal(requests.length,beforeRestart);record('restart preserves history and stopped state without model replay');
   // A running provider request is aborted by the ordinary product quit path.

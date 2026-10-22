@@ -1,0 +1,161 @@
+'use strict';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const os=require('node:os');
+const path=require('node:path');
+const {openHumanTeamCore}=require('../src/human-team-core');
+const {atomicWrite}=require('../src/unified-thread-store');
+const person=n=>({issuer:'https://identity.example.test',id:'subject-'+n,name:'Person '+n,email:n+'@example.test',sessionId:'session-'+n,emailVerified:true});
+async function fixture(t,options={}){
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'openbot-human-core-'));let now=1000000000;
+  let core=await openHumanTeamCore({dir,clock:()=>now,...options}),sequence=0;
+  const users=['a','b','c','d'].map(person);
+  const call=(p,action,values={})=>core.dispatch(p,action,{...values,...(['state','messages','previewInvite'].includes(action)?{}:{operationId:'op'+ ++sequence})});
+  const state=p=>call(p,'state');
+  const team=call(users[0],'createTeam',{name:'素材团队'}).result;
+  const invite=(p,departmentIds=[])=>call(users[0],'createInvite',{teamId:team.teamId,departmentIds}).result;
+  const join=(p,departmentIds=[])=>call(p,'acceptInvite',{code:invite(p,departmentIds).code}).result;
+  t.after(async()=>{await core.close();fs.rmSync(dir,{recursive:true,force:true});});
+  return {get core(){return core;},dir,users,team,call,state,invite,join,advance(ms){now+=ms;},async restart(){await core.close();core=await openHumanTeamCore({dir,clock:()=>now,...options});}};
+}
+test('verified issuer/subject identity, independent teams, mandatory total group and departments',async t=>{
+  const f=await fixture(t),[a,b]=f.users;
+  assert.throws(()=>f.core.dispatch({...a,emailVerified:false},'state',{}),{code:'HT_AUTH_REQUIRED'});
+  assert.equal(f.state(a).rooms.length,1);
+  const own=f.state(a).members[0];
+  const first=f.call(a,'createDepartment',{teamId:f.team.teamId,name:'短剧',memberIds:[own.id],projectRefs:[{id:'project1',name:'第一季'}],botRefs:[{id:'writer',name:'编剧'}],createGroup:true}).result;
+  f.call(a,'createDepartment',{teamId:f.team.teamId,name:'自媒体',projectRefs:[{id:'project2',name:'日更'}],botRefs:[],createGroup:false});
+  const state=f.state(a);assert.equal(state.departments.length,2);assert.equal(state.rooms.length,2);assert.notEqual(first.roomId,f.team.roomId);
+  assert.equal(state.departments[0].projectRefs[0].id,'project1');
+  const joined=f.join(b,[first.departmentId]);assert.equal(f.state(b).departments.length,1);
+  assert.equal(f.state(b).members.find(m=>m.id===joined.memberId).botId,f.state(b).account.botId);
+  const other=f.call(b,'createTeam',{name:'另一团队'}).result;
+  assert.throws(()=>f.call(b,'createDepartment',{teamId:other.teamId,name:'越界',memberIds:[own.id]}),{code:'HT_FORBIDDEN'});
+  assert.throws(()=>f.call(b,'createInvite',{teamId:f.team.teamId}),{code:'HT_FORBIDDEN'});
+  assert.notEqual(f.state({...a,issuer:'https://other.example.test'}).account.id,state.account.id);
+});
+test('invite is one use, previewed scope, revoked/expired and removed members need a new code',async t=>{
+  const f=await fixture(t),[a,b,c]=f.users,inv=f.invite(b);
+  assert.equal(f.call(b,'previewInvite',{code:inv.code}).result.teamName,'素材团队');
+  const request={code:inv.code,operationId:'join-stable'};
+  const receipt=f.core.dispatch(b,'acceptInvite',request).result;
+  assert.equal(f.core.dispatch(b,'acceptInvite',request).result.duplicate,true);
+  assert.throws(()=>f.call(c,'acceptInvite',{code:inv.code}),{code:'HT_INVITE_USED'});
+  f.call(a,'removeMember',{teamId:f.team.teamId,memberId:receipt.memberId});
+  assert.throws(()=>f.call(b,'acceptInvite',{code:inv.code}),{code:'HT_INVITE_USED'});
+  assert.equal(f.core.dispatch(b,'acceptInvite',request).result.duplicate,true);
+  assert.equal(f.state(b).teams.length,0);
+  const revoked=f.invite(b);f.call(a,'revokeInvite',{teamId:f.team.teamId,inviteId:revoked.id});
+  assert.throws(()=>f.call(b,'acceptInvite',{code:revoked.code}),{code:'HT_INVITE_INVALID'});
+  const expired=f.invite(b);f.advance(8*86400000);
+  assert.throws(()=>f.call(b,'acceptInvite',{code:expired.code}),{code:'HT_INVITE_INVALID'});
+  const saved=fs.readFileSync(path.join(f.dir,'teams.json'),'utf8');assert.equal(saved.includes(inv.code),false);
+});
+test('admin transfer needs target acceptance and revision; original team owner changes atomically',async t=>{
+  const f=await fixture(t),[a,b,c]=f.users,joined=f.join(b);f.join(c);
+  const team=f.state(a).teams[0],aid=team.adminId;
+  assert.throws(()=>f.call(a,'removeMember',{teamId:team.id,memberId:f.state(a).members.find(m=>m.accountId===aid).id}),{code:'HT_LAST_ADMIN'});
+  const tr=f.call(a,'transferAdmin',{teamId:team.id,targetMemberId:joined.memberId,expectedRevision:team.revision}).result;
+  assert.equal(f.state(b).teams[0].adminId,aid);
+  assert.throws(()=>f.call(c,'acceptTransfer',{transferId:tr.transferId,expectedRevision:f.state(c).teams[0].revision}),{code:'HT_FORBIDDEN'});
+  assert.throws(()=>f.call(b,'acceptTransfer',{transferId:tr.transferId,expectedRevision:team.revision}),{code:'HT_STALE_REVISION'});
+  f.call(b,'acceptTransfer',{transferId:tr.transferId,expectedRevision:f.state(b).teams[0].revision});
+  const after=f.state(b);assert.equal(after.teams[0].id,team.id);assert.equal(after.teams[0].adminId,after.account.id);assert.equal(after.members.filter(m=>m.role==='admin').length,1);
+  assert.throws(()=>f.call(a,'createInvite',{teamId:team.id}),{code:'HT_FORBIDDEN'});
+});
+test('new join sees only post-join messages; existing readers retain old messages',async t=>{
+  const f=await fixture(t),[a,b,c]=f.users;
+  f.call(a,'sendMessage',{roomId:f.team.roomId,text:'private-before-join'});f.join(b);
+  f.call(b,'sendMessage',{roomId:f.team.roomId,text:'after-b-join'});
+  assert.deepEqual(f.call(b,'messages',{roomId:f.team.roomId}).messages.map(m=>m.text),['after-b-join']);
+  assert.deepEqual(f.call(a,'messages',{roomId:f.team.roomId}).messages.map(m=>m.text),['private-before-join','after-b-join']);
+  f.join(c);assert.equal(f.call(c,'messages',{roomId:f.team.roomId}).messages.length,0);
+  assert.equal(f.call(b,'messages',{roomId:f.team.roomId}).messages.length,1);
+});
+test('department access is independent; removal and rejoin do not restore old history',async t=>{
+  const f=await fixture(t),[a,b,c]=f.users,bm=f.join(b);f.join(c);
+  const am=f.state(a).members.find(m=>m.accountId===f.state(a).account.id);
+  const dept=f.call(a,'createDepartment',{teamId:f.team.teamId,name:'仅编剧',memberIds:[am.id,bm.memberId],createGroup:true}).result;
+  f.call(b,'sendMessage',{roomId:dept.roomId,text:'剧本'});
+  assert.throws(()=>f.call(c,'messages',{roomId:dept.roomId}),{code:'HT_FORBIDDEN'});
+  f.call(a,'setDepartmentMembers',{teamId:f.team.teamId,departmentId:dept.departmentId,memberIds:[am.id]});
+  assert.throws(()=>f.call(b,'messages',{roomId:dept.roomId}),{code:'HT_FORBIDDEN'});
+  f.call(a,'setDepartmentMembers',{teamId:f.team.teamId,departmentId:dept.departmentId,memberIds:[am.id,bm.memberId]});
+  assert.equal(f.call(b,'messages',{roomId:dept.roomId}).messages.length,0);
+  assert.equal(f.call(a,'messages',{roomId:dept.roomId}).messages.length,1);
+});
+test('durable human receipts prevent double posts after restart and reject conflicting operations',async t=>{
+  const f=await fixture(t),[a]=f.users,request={roomId:f.team.roomId,text:'一次',takeBack:true,operationId:'send-stable'};
+  const first=f.core.dispatch(a,'sendMessage',request).result;await f.restart();
+  const duplicate=f.core.dispatch(a,'sendMessage',request).result;
+  assert.equal(duplicate.messageId,first.messageId);assert.equal(duplicate.duplicate,true);
+  assert.equal(f.call(a,'messages',{roomId:f.team.roomId}).messages.length,1);
+  assert.throws(()=>f.core.dispatch(a,'sendMessage',{...request,text:'不同'}),{code:'HT_OPERATION_CONFLICT'});
+  const state=JSON.parse(fs.readFileSync(path.join(f.dir,'teams.json'),'utf8'));assert.equal(state.outbox.length,0);assert.equal('messages' in state,false);
+});
+test('AI authority is scoped, voluntary, and takeback is atomic with human publication',async t=>{
+  const events=[],f=await fixture(t,{executorAvailable:()=>true,onAuthorityChanged:e=>events.push(e)}),[a,b]=f.users,bm=f.join(b);
+  assert.equal(f.call(b,'messages',{roomId:f.team.roomId}).mode.enabled,false);
+  assert.throws(()=>f.call(a,'setTakeover',{roomId:f.team.roomId,targetMemberId:bm.memberId,enabled:true}),{code:'HT_FORBIDDEN'});
+  f.call(b,'setTakeover',{roomId:f.team.roomId,enabled:true});
+  assert.throws(()=>f.call(b,'sendMessage',{roomId:f.team.roomId,text:'must-take-back'}),{code:'HT_TAKEBACK_REQUIRED'});
+  const message=f.call(a,'sendMessage',{roomId:f.team.roomId,text:'请回复'}).result;
+  const run=f.core.beginAI(a,{roomId:f.team.roomId,targetMemberId:bm.memberId,triggerMessageId:message.messageId,operationId:'ai-1'});
+  assert.equal(run.context.length,1);
+  const count=events.length;
+  assert.throws(()=>f.call(b,'sendMessage',{roomId:f.team.roomId,text:'',takeBack:true}),{code:'HT_INVALID_INPUT'});
+  assert.equal(events.length,count);assert.equal(f.call(b,'messages',{roomId:f.team.roomId}).mode.enabled,true);
+  f.call(b,'sendMessage',{roomId:f.team.roomId,text:'我来回复',takeBack:true});
+  assert.equal(f.core.finishAI(run.run.id,'迟到的AI').ok,false);
+  const view=f.call(b,'messages',{roomId:f.team.roomId});assert.equal(view.mode.enabled,false);assert.equal(view.messages.length,2);assert.equal(view.messages[1].actorType,'human');
+  assert.equal(view.runs.some(r=>'sessionId' in r),false);
+});
+test('AI context must be readable by all current recipients and cannot recurse',async t=>{
+  const f=await fixture(t,{executorAvailable:()=>true}),[a,b,c]=f.users;
+  const old=f.call(a,'sendMessage',{roomId:f.team.roomId,text:'OLD-SECRET'}).result,bm=f.join(b);
+  f.call(b,'setTakeover',{roomId:f.team.roomId,enabled:true});
+  assert.throws(()=>f.core.beginAI(a,{roomId:f.team.roomId,targetMemberId:bm.memberId,triggerMessageId:old.messageId,operationId:'old-ai'}),{code:'HT_CONTEXT_FORBIDDEN'});
+  const trigger=f.call(a,'sendMessage',{roomId:f.team.roomId,text:'大家好'}).result;
+  const run=f.core.beginAI(a,{roomId:f.team.roomId,targetMemberId:bm.memberId,triggerMessageId:trigger.messageId,operationId:'new-ai'});
+  assert.equal(JSON.stringify(run.context).includes('OLD-SECRET'),false);
+  const reply=f.core.finishAI(run.run.id,'AI回复');assert.equal(reply.ok,true);
+  const msg=f.call(a,'messages',{roomId:f.team.roomId}).messages.find(m=>m.id===reply.messageId);assert.equal(msg.actorType,'ai_delegate');assert.ok(msg.botInstanceId);assert.equal(msg.accountId,f.state(b).account.id);
+  assert.throws(()=>f.core.beginAI(a,{roomId:f.team.roomId,targetMemberId:bm.memberId,triggerMessageId:reply.messageId,operationId:'recursive'}),{code:'HT_INVALID_TRIGGER'});
+  const next=f.call(a,'sendMessage',{roomId:f.team.roomId,text:'稍后回答'}).result;
+  const late=f.core.beginAI(a,{roomId:f.team.roomId,targetMemberId:bm.memberId,triggerMessageId:next.messageId,operationId:'late'});
+  f.join(c);assert.equal(f.core.finishAI(late.run.id,'不能转述旧上下文').ok,false);
+});
+test('AI restart records unknown and does not replay; budget permits only two members per root',async t=>{
+  const f=await fixture(t,{executorAvailable:()=>true}),[a,b,c,d]=f.users;for(const p of [b,c,d]){f.join(p);f.call(p,'setTakeover',{roomId:f.team.roomId,enabled:true});}
+  const trigger=f.call(a,'sendMessage',{roomId:f.team.roomId,text:'讨论'}).result,members=f.state(a).members;
+  const start=p=>f.core.beginAI(a,{roomId:f.team.roomId,targetMemberId:members.find(m=>m.accountId===f.state(p).account.id).id,triggerMessageId:trigger.messageId,operationId:'request-'+p.id});
+  const first=start(b);start(c);assert.throws(()=>start(d),{code:'HT_AI_BUDGET'});
+  await f.restart();assert.throws(()=>start(b),{code:'HT_AI_DISABLED'});
+  assert.equal(f.call(b,'messages',{roomId:f.team.roomId}).runs.find(r=>r.id===first.run.id).status,'unknown');
+  f.call(b,'setTakeover',{roomId:f.team.roomId,enabled:true});assert.equal(start(b).duplicate,true);assert.equal(start(b).run.status,'unknown');
+  assert.equal(f.core.finishAI(first.run.id,'不应重放').ok,false);
+});
+test('sole writer lock and private persistence reject unsafe data without replacing it',async t=>{
+  const f=await fixture(t);await assert.rejects(openHumanTeamCore({dir:f.dir}),{code:'NODE_HOME_LOCKED'});
+  const file=path.join(f.dir,'teams.json'),bytes=fs.readFileSync(file);
+  await f.core.close();fs.chmodSync(file,0o644);
+  await assert.rejects(openHumanTeamCore({dir:f.dir}),{code:'HT_UNSAFE_STORE'});assert.deepEqual(fs.readFileSync(file),bytes);fs.chmodSync(file,0o600);
+});
+test('uncertain transcript commit seals further writes and exact outbox recovers once',async t=>{
+  let failNext=false;
+  const f=await fixture(t,{writeTranscript(file,value){atomicWrite(file,value);if(failNext){failNext=false;throw Error('after-rename fault');}}}),[a]=f.users;
+  const request={roomId:f.team.roomId,text:'不可重复的真人消息',operationId:'uncertain-post'};
+  failNext=true;assert.throws(()=>f.core.dispatch(a,'sendMessage',request),{code:'HT_COMMIT_UNCERTAIN'});
+  assert.throws(()=>f.call(a,'createTeam',{name:'不能继续修改'}),{code:'HT_RECOVERY_REQUIRED'});
+  await f.restart();const receipt=f.core.dispatch(a,'sendMessage',request);assert.equal(receipt.result.duplicate,true);
+  assert.deepEqual(f.call(a,'messages',{roomId:f.team.roomId}).messages.map(m=>m.text),['不可重复的真人消息']);
+});
+test('uncertain metadata write cannot grant a second authority or retry side effects',async t=>{
+  let failNext=false;
+  const f=await fixture(t,{writeMetadata(file,value){atomicWrite(file,value);if(failNext){failNext=false;throw Error('after-rename metadata fault');}}}),[a]=f.users;
+  const request={name:'已落盘团队',operationId:'uncertain-team'};
+  failNext=true;assert.throws(()=>f.core.dispatch(a,'createTeam',request),{code:'HT_COMMIT_UNCERTAIN'});
+  assert.throws(()=>f.core.dispatch(a,'createTeam',request),{code:'HT_RECOVERY_REQUIRED'});
+  await f.restart();assert.equal(f.core.dispatch(a,'createTeam',request).result.duplicate,true);assert.equal(f.state(a).teams.filter(t=>t.name===request.name).length,1);
+});

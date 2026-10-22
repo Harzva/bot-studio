@@ -16,6 +16,7 @@ const { gracefulClose } = require('./org-chart-fixtures');
 const { appAction, more } = require('./ui-helpers');
 const root = path.resolve(__dirname, '..');
 const selectedApp = process.argv[2] && path.resolve(process.argv[2]);
+const selectionScenario = process.env.OPENBOT_IMPORT_SELECTION_SCENARIO;
 if (selectedApp) {
   const actual = fs.realpathSync(selectedApp);
   for (const canonical of ['/Users/mac/Applications/OpenBot.app','/Applications/OpenBot.app']) {
@@ -153,7 +154,11 @@ async function run() {
   fs.writeFileSync(path.join(profile, 'ui-appearance.json'), JSON.stringify({ schema: 1, theme: 'light', language: 'zh-CN' }));
   const env = { ...process.env };
   for (const key of Object.keys(env)) if (/^(OPENBOT_|GROKBOT_)/.test(key) || /API_KEY|API_BASE|BASE_URL|TOKEN|SECRET|PASSWORD/.test(key) || ['NODE_OPTIONS','ELECTRON_RUN_AS_NODE'].includes(key)) delete env[key];
-  Object.assign(env, { OPENBOT_USERDATA: profile, OPENBOT_CODEX_HISTORY_SOURCES: JSON.stringify([codex]), OPENBOT_AGENT_HISTORY_SOURCES: JSON.stringify([{runtime:'codex',path:codex},...agentFixtures.map(f=>f.source)]), OPENBOT_DISCOVERY_AGENT_HOMES_JSON: '[]', CODEX_HOME: codex });
+  let discoveryHomes = [{runtime:'codex',path:codex},...agentFixtures.map(f=>f.source)];
+  if(selectionScenario === 'codex-only') discoveryHomes = discoveryHomes.slice(0,1);
+  if(selectionScenario === 'empty') discoveryHomes = [];
+  if(selectionScenario === 'five') for(const runtime of ['claude','gemini']) {const agentHome=path.join(owned,runtime);fs.mkdirSync(agentHome);discoveryHomes.push({runtime,path:agentHome});}
+  Object.assign(env, { OPENBOT_USERDATA: profile, OPENBOT_CODEX_HISTORY_SOURCES: JSON.stringify([codex]), OPENBOT_AGENT_HISTORY_SOURCES: JSON.stringify([{runtime:'codex',path:codex},...agentFixtures.map(f=>f.source)]), OPENBOT_DISCOVERY_AGENT_HOMES_JSON: JSON.stringify(discoveryHomes), CODEX_HOME: codex });
   app = await _electron.launch({ executablePath: executable || require('electron'), args: executable ? [] : [root], cwd: root, env, timeout: 45000 });
   app.process().stderr.on('data', chunk => { if (stderr.join('').length < 200000) stderr.push(String(chunk)); });
   page = await app.firstWindow(); page.setDefaultTimeout(15000);
@@ -175,6 +180,38 @@ async function run() {
   await page.locator('[data-ouw-action="scan-local"]').click();
   await page.locator('[role="dialog"][aria-labelledby="owld-title"]').waitFor();
   await action('choose-roots'); await until(() => page.locator('.owld-root-row').count(), 'native-selected fixture root');
+  if(selectionScenario) {
+    const expected=selectionScenario==='empty'?0:selectionScenario==='codex-only'?1:5;
+    check('Exactly '+expected+' local sources are selectable',await page.locator('[data-owld-agent]:not(:disabled)').count()===expected);
+    check('Absent agents have unchecked disabled inputs',await page.locator('[data-owld-agent="copilot"]').isDisabled()&&!await page.locator('[data-owld-agent="copilot"]').isChecked());
+    await shot('selection-'+selectionScenario+'-light-zh-1440');
+    await action('close'); await setAppearance('dark','zh-CN');
+    await (await app.browserWindow(page)).evaluate(win=>win.setSize(980,720));
+    await page.locator('[data-ouw-action="scan-local"]').click();
+    await page.locator('[data-owld-agent="codex"]').waitFor();
+    if(selectionScenario==='five') {
+      await page.locator('[data-owld-agent="codex"]').uncheck();
+      await page.waitForFunction(()=>!document.querySelector('[data-owld-agent="codex"]')?.checked&&!document.querySelector('[data-owld-agent="codex"]')?.disabled);
+      await page.locator('[data-owld-agent="kimi"]').focus();await page.keyboard.press('Space');
+      await page.waitForFunction(()=>document.querySelector('[data-owld-agent="kimi"]')?.checked&&!document.querySelector('[data-owld-agent="kimi"]')?.disabled);
+      check('Keyboard selects only Kimi out of five detected agents',JSON.stringify(discovery().selectedAgentIds)==='["kimi"]');
+    }
+    check('Modal keeps footer inside the window',await page.locator('.owld-footer').evaluate(node=>node.getBoundingClientRect().bottom<=innerHeight));
+    await shot('selection-'+selectionScenario+'-dark-zh-980');
+    await action('scan');await until(()=>discovery().status==='scanned','selection-only scan');await waitDiscoveryTerminal('scanned');
+    const runtimes=discovery().inventory.agentSources.map(source=>source.runtime);
+    check('Only checked sources are inventoried without a model call',requests.length===0&&(selectionScenario==='empty'?runtimes.length===0:runtimes.every(runtime=>runtime===(selectionScenario==='five'?'kimi':'codex'))));
+    await page.keyboard.press('Escape');await page.locator('.owld-overlay').waitFor({state:'detached'});
+    check('Keyboard Escape closes the import dialog',await page.locator('.owld-overlay').count()===0);
+    return;
+  }
+  check('Detected Codex defaults checked; missing Claude is disabled and Kimi is optional',await page.locator('[data-owld-agent="codex"]').isChecked() && await page.locator('[data-owld-agent="claude"]').isDisabled() && !await page.locator('[data-owld-agent="kimi"]').isChecked());
+  await shot('agent-selection-light-zh');
+  await page.locator('[data-owld-agent="kimi"]').check();
+  await page.waitForFunction(()=>document.querySelector('[data-owld-agent="kimi"]')?.checked && !document.querySelector('[data-owld-agent="kimi"]')?.disabled);
+  check('Checkbox selection is persisted by the real host',discovery().selectedAgentIds.includes('kimi'));
+  await page.locator('[data-owld-agent="kimi"]').uncheck();
+  await page.waitForFunction(()=>!document.querySelector('[data-owld-agent="kimi"]')?.checked && !document.querySelector('[data-owld-agent="kimi"]')?.disabled);
   await action('scan'); await until(() => fs.existsSync(path.join(profile,'local-discovery','discovery.json')) && discovery().status === 'scanned', 'scan finishes');
   const scanned = discovery();
   check('Native-selected root scans owned project metadata without reading bodies or making a model request', scanned.inventory.projects.length === 1 && requests.length === 0 && !JSON.stringify(scanned.inventory).includes('PRIVATE_DISCOVERY_'));
@@ -319,6 +356,7 @@ async function run() {
   await action('analyze'); await until(() => discovery().status === 'failed', 'invalid model recommendation is rejected', 90000);
   check('Invalid model schema shows a failed state without creating additional objects', discovery().error.code === 'DISCOVERY_MODEL_INVALID' && saved().bots.length === 2);
   await page.locator('[data-owld-action="retry"]').waitFor({ state: 'visible' }); await waitDiscoveryTerminal('failed'); await shot('analysis-error-dark-en-980');
+  check('Failed analysis offers one retry action without a duplicate Analyze control',await page.locator('[data-owld-action="retry"]').count()===1&&await page.locator('[data-owld-action="analyze"]').count()===0);
   serverMode = 'normal';
   await action('retry'); await until(() => discovery().status === 'ready', 'UI retry generates valid proposal', 90000);
   check('Visible Retry recovers analysis through actual DSH', discovery().status === 'ready');
@@ -346,7 +384,10 @@ async function run() {
     report.ok = !failure; report.failure = failure?.message || null;
     report.stderr = stderr.join('').slice(-30000); report.at = new Date().toISOString();
     // Retain a failing private fixture for diagnosis; successful private data is disposable.
-    if(!failure) fs.rmSync(owned, { recursive: true, force: true });
+    if(!failure) {
+      try { fs.rmSync(owned, { recursive: true, force: true, maxRetries:5, retryDelay:100 }); }
+      catch(error) { failure=error;report.ok=false;report.failure=error.message; }
+    }
     report.temporaryProfileRemoved = !fs.existsSync(owned);
     fs.writeFileSync(path.join(output, 'local-discovery-verification.json'), JSON.stringify(report,null,2) + '\n');
     if(failure) process.exitCode = 1;

@@ -24,6 +24,7 @@ const fleetHygiene = require('./fleet-hygiene');
 const viewer = require('./file-viewer');
 const { accumulateUsage, normalizeUsage } = require('./usage-accounting');
 const { createSettingsTools } = require('./agent-settings-tools');
+const { createRsiTools, RSI_TOOL_NAMES } = require('./rsi-tools');
 const { publicBrowserData } = require('./browser-url');
 
 const LIMITS = {
@@ -88,6 +89,7 @@ function redact(value, depth) {
  */
 const TOOLS = [
   ...createSettingsTools({ RISK, failure }),
+  ...createRsiTools({ RISK, failure }),
   {
     name: 'app_connections_list',
     title: '查看已授权应用',
@@ -1311,6 +1313,7 @@ function createToolPolicy(opts) {
   const registry = new Map([...boundTools, ...extraTools].map(tool => [tool.name, tool]));
   const available = [...boundTools, ...extraTools].filter((tool) => {
     if (!browserToolEnabled(tool) || (allowed && !allowed.has(tool.name))) return false;
+    if (RSI_TOOL_NAMES.includes(tool.name) && typeof deps.rsiInvoke !== 'function') return false;
     if (tool.name === 'app_connections_list' || tool.name === 'app_connection_call') {
       const method = tool.name === 'app_connections_list' ? 'listForBot' : 'call';
       return typeof o.context?.botId === 'string' && !!o.context.botId && typeof o.context?.appConnections?.[method] === 'function';

@@ -114,6 +114,11 @@
     };
     var drafts = { createGoal: '', createCriteria: '', createOwner: '', delegateGoal: '', delegateBot: '', message: '' };
     var teamSelection = Object.create(null);
+    var watchController = null;
+    var onOpenProjectWatch = typeof options.onOpenProjectWatch === 'function' ? options.onOpenProjectWatch : function () {};
+    var onOpenWatchEvent = function (event) {
+      if (watchController) watchController.openProject(event && event.detail);
+    };
 
     function currentScope() {
       var value = null;
@@ -489,6 +494,24 @@
       state.status = '';
       state.error = '';
       renderAll();
+    }
+    function handleProjectWatchOpen(target) {
+      var scope = currentScope();
+      if (!scope || !target || String(target.spaceId || '') !== scope.spaceId ||
+          (target.scopeRevision !== undefined && String(target.scopeRevision) !== String(scope.scopeRevision)) || !target.projectId) return;
+      var projectId = String(target.projectId);
+      if (projectId !== state.selectedProjectId) {
+        state.selectedProjectId = projectId;
+        state.selectedBotId = '';
+        state.tab = 'tasks';
+        invalidateForSelection();
+      } else {
+        state.tab = 'tasks';
+        renderAll();
+      }
+      onOpenProjectWatch({ spaceId: scope.spaceId, scopeRevision: scope.scopeRevision, projectId: projectId, watchId: target.watchId || null });
+      if (enabled) refreshAll();
+      else enableFeature();
     }
     async function selectProject(projectId) {
       projectId = String(projectId || '');
@@ -934,6 +957,8 @@
       }
       var section = el('section', 'opc-project-main');
       section.append(projectSummary(project));
+      var watchMount = el('div', 'opc-project-watch-mount');
+      section.append(watchMount);
       var tabs = taskTabs(); section.append(tabs);
       if (state.tab === 'members') section.append(memberList());
       else {
@@ -962,6 +987,18 @@
       layout.append(renderTaskChat());
       container.append(layout);
       replaceMount(engineeringMount, container);
+      if (watchController) {
+        var watchMount = engineeringMount.querySelector('.opc-project-watch-mount');
+        if (!watchMount || !state.selectedProjectId || !state.project) watchController.unmount();
+        else {
+          var summary = projectFor(state.selectedProjectId);
+          watchController.mount(watchMount, {
+            projectId: state.selectedProjectId,
+            projectName: summary && (summary.name || summary.id) || '',
+            bots: bots(), tasks: tasks(), rootBudget: null
+          });
+        }
+      }
     }
     function renderTaskChat() {
       var panel = el('aside', 'opc-task-chat');
@@ -1128,6 +1165,7 @@
       state.selectedBotId = '';
       clearAllData();
       state.status = ''; state.statusTone = ''; state.error = '';
+      if (watchController) watchController.handleScopeChange();
       renderAll();
       if (enabled) refreshAll();
     }
@@ -1136,13 +1174,19 @@
       destroyed = true;
       generation++; securityEpoch++;
       unsubscribeChanges();
+      root.removeEventListener('openbot-project-watch-open', onOpenWatchEvent);
+      if (watchController) watchController.destroy();
       clearAllData();
       if (engineeringMount) engineeringMount.replaceChildren();
       if (chatMount) chatMount.replaceChildren();
       engineeringMount = null; chatMount = null;
     }
+    if (root.OpenBotProjectWatch && typeof root.OpenBotProjectWatch.create === 'function') {
+      watchController = root.OpenBotProjectWatch.create({ bridge: bridge, getScope: getScope, onOpenProjectWatch: handleProjectWatchOpen });
+      root.addEventListener('openbot-project-watch-open', onOpenWatchEvent);
+    }
     scopeKey = currentKey();
-    return { mountEngineering: mountEngineering, mountChatCard: mountChatCard, handleScopeChange: handleScopeChange, destroy: destroy };
+    return { mountEngineering: mountEngineering, mountChatCard: mountChatCard, handleScopeChange: handleScopeChange, destroy: destroy, openProjectWatch: handleProjectWatchOpen };
   }
 
   root.OpenBotProjectCollaboration = { create: create };

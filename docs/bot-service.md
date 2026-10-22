@@ -34,3 +34,11 @@ Content-Type: application/json
 - 配额为服务进程内每 caller 每分钟的操作次数，查询也计数；重启重新计数。`metrics` 仅存计数/时间，不含令牌、输入或输出。持久回执和会话由网关管理，配置损坏时关闭入口，不自动回退可能恢复旧授权的备份。
 
 测试入口：`npm run test:bot-service`、`npm run test:bot-service-ui`。真实 GUI 与包的结果、源码摘要和部署边界见 `bot-service-verification.json`。
+
+## 可选 AG-UI 观察接口
+
+0.12.6 独立候选使用 `@openbot/bot-service` 0.3.0。设置页新增“启用 AG-UI 观察接口”，旧配置默认关闭；仅服务停止时可改。启用并启动后，发布列表显示可复制的 AG-UI 地址。API/MCP 仍负责提交和取消；AG-UI 只观察已提交的原请求，不接收私人历史或新任务。原组件、配色和布局保留。
+
+该地址为 `POST /v1/bots/<publication>/ag-ui/observe`，Bearer 使用同一调用者凭据，要求 `bot:read`。请求为协议1.0的 RunAgentInput，`messages: []`、`forwardedProps.openbot: {operation: "observe", requestHandle: "<原request.id>"}`。官方 core/encoder/client 固定1.0.3；完整字段、终态、配额和回滚契约见 vendored 模块的 `AG-UI.md`。它是明确的 OpenBot 观察扩展，不能宣称完整多轮 AG-UI 会话或内部全端接线。
+
+默认每5秒读取、每调用者/发布1条流、单流5分钟，全局32条，查询继续计配额。观察超时、断线或429不会取消或重跑任务；新观察run或原result按同一句柄对账。消费者必须读取 `outcome.type=cancelled`，不能把所有 RUN_FINISHED 显示成成功；任务与连接状态须分开。停服再关闭开关可退回原 API/MCP，关闭时移除新增设置字段，回退旧二进制前先完成这两步。模块归档标识与实际候选验收另见 `ag-ui-service-verification.json`。

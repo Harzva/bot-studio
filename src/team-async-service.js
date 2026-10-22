@@ -36,11 +36,11 @@ const DEFINITIONS = [
   { name: 'create_artifact', description: 'Create a new UTF-8 draft in this attempt directory. Existing files cannot be overwritten.', parameters: { type: 'object', properties: { name: { type: 'string', maxLength: 120 }, content: { type: 'string', maxLength: 262144 } }, required: ['name', 'content'], additionalProperties: false } }
 ];
 class TeamAsyncService {
-  constructor({ workspace, team, artifactRoot, getApi, assertOpen = () => {}, onChanged = () => {}, onError = () => {}, chatOnce = llm.chatOnce, runtimeGate = sharedBotRuntimeGate, authorizeProject = () => true }) {
+  constructor({ workspace, team, artifactRoot, getApi, assertOpen = () => {}, onChanged = () => {}, onError = () => {}, chatOnce = llm.chatOnce, runtimeGate = sharedBotRuntimeGate, authorizeProject = () => true, watchGuard, watchReserve }) {
     if (!workspace?.repository || typeof team?.executionPolicy !== 'function' || !path.isAbsolute(artifactRoot || '') || typeof getApi !== 'function') fail('TA_HOST_CONTRACT_REQUIRED');
     this.workspace = workspace; this.team = team; this.db = workspace.repository; this.getApi = getApi; this.assertOpen = assertOpen;
     this.onChanged = onChanged; this.onError = onError; this.chatOnce = chatOnce; this.runtimeGate = runtimeGate;
-    this.authorizeProject = authorizeProject;
+    this.authorizeProject = authorizeProject; this.watchGuard = watchGuard; this.watchReserve = watchReserve; this.watchSubmissions = new Map();
     this.actorRef = { sourceType: 'desktop-owner', storeId: 'local', nativeId: 'owner' };
     // The host's userData may use macOS /var -> /private/var aliases. Resolve
     // its trusted parent once; the owned leaf itself must never be a symlink.
@@ -55,13 +55,50 @@ class TeamAsyncService {
     this.core = createTeamAsyncCoordinator({ repository: this.db, transcripts: workspace.transcripts, runtimeGate,
       authorize: input => this.authorize(input), executor: { describe: input => this.describe(input), request: input => this.request(input) },
       tools: { definitions: DEFINITIONS, invoke: input => this.invoke(input) },
-      onError, onChanged: input => {
+      reserveUsage: input => this.reserveWatchUsage(input), onError, onChanged: input => {
         this.protocol.forEach((value, runId) => {
           if (value.spaceId !== input.spaceId) return;
           try { if (this.db.getEntity({ spaceId: input.spaceId, ref: { type: 'Run', id: runId } }).status !== 'running') this.protocol.delete(runId); } catch (_) { this.protocol.delete(runId); }
         });
         onChanged(input);
       } });
+  }
+  async withProjectWatchSubmission(binding, invoke) {
+    if (!binding?.requestId || !binding.watchId || this.watchSubmissions.has(binding.requestId)) fail('TA_WATCH_BINDING_REQUIRED');
+    this.watchSubmissions.set(binding.requestId, structuredClone(binding));
+    try { return await invoke(); } finally { this.watchSubmissions.delete(binding.requestId); }
+  }
+  watchInput({ action, ctx, root, run, input }) {
+    const binding = root?.asyncTeam?.projectWatch || input?.projectWatch;
+    return binding ? { ...binding, spaceId: ctx.spaceId, rootId: root?.id || input.taskId,
+      action: ['model', 'tool'].includes(action) ? action : 'execute', runId: run?.id } : null;
+  }
+  checkWatch(input) {
+    const value = this.watchInput(input);
+    if (!value || ['inspect', 'cancel', 'takeover', 'recover', 'settle', 'result', 'archive-result', 'read-result', 'accept', 'context-current', 'read-ack'].includes(input.action)) return true;
+    // A watched root keeps its frozen execution contract; human review stays available.
+    if (['amend', 'new-goal', 'new-context'].includes(input.action)) return false;
+    if (typeof this.watchGuard !== 'function') return false;
+    const result = this.watchGuard(value);
+    if (result?.then) { result.catch(() => {}); return false; }
+    return result === true || !!(result && result.watchId === value.watchId && result.generation === value.generation);
+  }
+  reserveWatchUsage({ ctx, root, run, kind, usageId }) {
+    const value = this.watchInput({ action: kind, ctx, root, run });
+    if (!value) return;
+    if (!this.checkWatch({ action: kind, ctx, root, run }) || typeof this.watchReserve !== 'function') fail('TA_WATCH_FORBIDDEN');
+    const result = this.watchReserve({ ...value, kind, usageId });
+    if (!result || result.then) { result?.catch?.(() => {}); fail('TA_WATCH_BUDGET_REQUIRED'); }
+  }
+  executionProjection({ spaceId, projectId }) {
+    this.project(this.ctx(spaceId, false, projectId));
+    const own = this.core.executionProjection({ spaceId, projectId });
+    const other = this.db.listEntities({ spaceId, type: 'Run' }).filter(run => !run.asyncAttempt && run.projectRef?.id === projectId && ['queued', 'running', 'needs_review', 'interrupted'].includes(run.status)).map(run => ({
+      runId: run.id, rootId: run.taskRef?.id, generation: run.generation ?? null, status: run.status,
+      active: this.workspace.active?.has(run.id) === true,
+      unknown: run.outcomeUnknown === true || run.status === 'running' && this.workspace.active?.has(run.id) !== true
+    }));
+    return [...own, ...other];
   }
   ctx(spaceId, control = false, projectId = null) {
     if (this.closing && !control) fail('TA_CLOSED');
@@ -121,6 +158,7 @@ class TeamAsyncService {
       this.workspace.selection(ctx.spaceId);
       const projectId = root?.primaryProjectId || input?.primaryProjectId || ctx.projectId;
       this.project(ctx, projectId, action); ctx = { ...ctx, projectId };
+      if (!this.checkWatch({ action, ctx, root, run, input })) return false;
       if (action === 'candidate-ai') return this.ai(ctx, botRef);
       if (action === 'submit' && !root) {
         return input.entry === 'team-execution' && input.autoSummarize === true && this.allowedEntries(ctx, input.grantRef) &&
@@ -324,10 +362,15 @@ class TeamAsyncService {
     const action = input.action, ctx = this.ctx(input.spaceId, ['cancel', 'takeover'].includes(action), input.projectId);
     if (action === 'submit' || action === 'submitExisting') {
       this.project(ctx);
+      const watchBinding = this.watchSubmissions.get(input.requestId);
+      if (watchBinding) {
+        const envelope = { spaceId: input.spaceId, projectId: input.projectId, taskId: input.taskId, expectedRevision: input.expectedRevision, leaderBotId: input.leaderBotId, memberBotIds: input.memberBotIds, contextRefs: input.contextRefs || [] };
+        if (action !== 'submitExisting' || !watchBinding.submission || hash(envelope) !== hash(watchBinding.submission)) fail('TA_WATCH_SUBMISSION_MISMATCH');
+      }
       if (!Array.isArray(input.memberBotIds) || input.memberBotIds.length > 32 || !input.memberBotIds.length) fail('TA_INVALID_MEMBERS');
       this.workspace.state({ spaceId: ctx.spaceId, scopeRevision: 0 });
       const grantRef = await this.grant(ctx, input.contextRefs);
-      const state = this.core[action](ctx, { primaryProjectId: ctx.projectId, taskId: input.taskId, expectedRevision: input.expectedRevision, requestId: input.requestId, entry: 'team-execution', autoSummarize: true, goal: input.goal,
+      const state = this.core[action](ctx, { ...(watchBinding ? { projectWatch: structuredClone(watchBinding) } : {}), primaryProjectId: ctx.projectId, taskId: input.taskId, expectedRevision: input.expectedRevision, requestId: input.requestId, entry: 'team-execution', autoSummarize: true, goal: input.goal,
         acceptanceCriteria: input.acceptanceCriteria, leaderRef: this.workspace.botReference(ctx.spaceId, input.leaderBotId),
         memberRefs: input.memberBotIds.map(botId => this.workspace.botReference(ctx.spaceId, botId)), contextRefs: input.contextRefs || [], policy: input.policy, grantRef });
       this.roots.set(state.rootId, ctx); this.core.advance(ctx, state.rootId); return this.core.inspect(ctx, state.rootId);

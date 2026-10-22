@@ -419,3 +419,37 @@ Full Apache-2.0 notice: renderer/assets/agent-logos/AIDER-LICENSE.txt
 
 OpenBot mark is the existing project asset. Brand marks identify executors and
 do not imply provider endorsement. Unknown custom executors use a neutral icon.
+
+
+TypeSafe AI JavaScript SDK (@typesafe-ai/sdk), pinned version 0.7.0
+Source: https://github.com/typesafe-ai/typesafe-sdk-js
+License: MIT
+Used by the optional JEV advisory integration.
+
+MIT License
+
+Copyright (c) 2026 TypeSafe
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+AG-UI observation adapter dependencies
+@ag-ui/core 1.0.3 and @ag-ui/encoder 1.0.3 (MIT).
+Protocol sources: https://github.com/ag-ui-protocol/ag-ui
+Original package notices and transitive dependency notices are preserved in the
+production node_modules closure. The application uses its existing native UI.
+@ag-ui/client 1.0.3 is a development interoperability client, not a new native UI.

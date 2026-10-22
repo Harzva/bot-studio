@@ -5,7 +5,7 @@
   // 以文本呈现；安装走用户确认的计划，实际 Bot 以导入回报的真实 ID 为准。
   var api, callbacks, dialog, status, opener;
   var tab = 'templates', selected = '', entries = [], failures = [], sources = [], installs = [], missions = [];
-  var epoch = 0, permissionViewEpoch = 0, busy = false, loading = false;
+  var epoch = 0, permissionViewEpoch = 0, projectWatchViewEpoch = 0, busy = false, loading = false, projectWatchRefresh = null;
   var search, list, detail, tabs;
 
   function tr(zh, en) { return root.OpenBotI18n ? root.OpenBotI18n.t(zh, en) : zh; }
@@ -379,6 +379,7 @@
   }
 
   function renderInstallState(install) {
+    var watchViewId = ++projectWatchViewEpoch;
     detail.replaceChildren();
     detail.append(el('h3', '', install.botName));
     detail.append(el('p', 'ob-market-note', install.entryId + ' · ' + install.version + ' · ' + tr('来源', 'Source') + '：' + install.sourceId));
@@ -419,6 +420,7 @@
     } else if (install.botAlive) {
       detail.append(el('p', 'ob-market-note', tr('还没有监督中的任务。打开 BOT，按首次引导交办原目标、完成标准、执行 BOT 和轮数。', 'No missions yet. Open the bot and hand over an objective, acceptance criteria, executor and round budget.')));
     }
+    if (install.entryId === 'awesome/supervisor' && install.botAlive) renderProjectWatches(install, watchViewId);
     var advanced = el('details', 'ob-market-advanced');
     advanced.append(el('summary', '', tr('安装记录', 'Install record')),
       el('p', 'ob-market-note', tr('安装时间', 'Installed at') + '：' + install.installedAt),
@@ -432,6 +434,107 @@
     remove.disabled = busy;
     advanced.append(remove);
     detail.append(advanced);
+  }
+
+  function projectWatchStatus(watch) {
+    if (watch.status === 'needs_user' || watch.phase === 'needs_user') return tr('需要你决定', 'Needs your decision');
+    if (watch.status === 'paused') return tr('已暂停', 'Paused');
+    if (watch.status === 'expired') return tr('已到期', 'Expired');
+    if (watch.status === 'completed') return tr('工程条件已满足', 'Project criteria met');
+    if (watch.status === 'stopped') return tr('已停止', 'Stopped');
+    if (watch.phase === 'advancing') return tr('正在按计划推进', 'Advancing approved work');
+    if (watch.phase === 'queued') return tr('等待开始', 'Queued');
+    if (watch.phase === 'waiting_dependency') return tr('等待依赖', 'Waiting for a dependency');
+    return watch.mode === 'advance' ? tr('关注并按计划推进', 'Watching and advancing') : tr('关注并提醒', 'Watching and notifying');
+  }
+
+  function watchTime(value) {
+    if (!value) return tr('尚无记录', 'No record yet');
+    var date = new Date(value);
+    if (isNaN(date.getTime())) return tr('未知', 'Unknown');
+    try { return date.toLocaleString(root.OpenBotI18n ? root.OpenBotI18n.locale : undefined, { dateStyle: 'medium', timeStyle: 'short' }); }
+    catch (_) { return date.toLocaleString(); }
+  }
+
+  function renderProjectWatches(install, viewId) {
+    var section = el('section', 'ob-market-project-watches');
+    var heading = el('div', 'ob-market-project-watches-head');
+    heading.append(el('h4', '', tr('工程关注', 'Project watches')));
+    var stateLabel = el('span', 'ob-market-project-watches-state', tr('正在读取…', 'Checking…'));
+    stateLabel.setAttribute('role', 'status'); heading.append(stateLabel); section.append(heading);
+    detail.append(section);
+
+    function currentView() {
+      return viewId === projectWatchViewEpoch && dialog && dialog.open && tab === 'installed' &&
+        selected === install.entryId && section.isConnected;
+    }
+    function showError(copy) {
+      if (!currentView()) return;
+      section.replaceChildren(heading);
+      stateLabel.textContent = tr('状态不可用', 'Status unavailable');
+      stateLabel.dataset.state = 'unknown';
+      section.append(el('p', 'ob-market-note ob-market-project-watches-error', copy));
+      var retry = button(tr('重试读取', 'Retry'), function () { read(); });
+      section.append(retry);
+    }
+    function rowForWatch(watch, scope) {
+      var row = el('div', 'ob-market-project-watch');
+      var title = watch.projectName || tr('工程关注', 'Project watch');
+      var main = el('div', 'ob-market-project-watch-main');
+      var head = el('div', 'ob-market-project-watch-title');
+      head.append(el('strong', '', title), el('span', '', projectWatchStatus(watch)));
+      main.append(head);
+      if (watch.objective) main.append(el('p', 'ob-market-project-watch-objective', watch.objective));
+      var meta = tr('最近检查：', 'Last check: ') + watchTime(watch.lastObservedAt);
+      if (['stopped', 'completed', 'expired'].indexOf(watch.status) < 0) meta += ' · ' + tr('下次：', 'Next: ') + watchTime(watch.nextCheckAt);
+      main.append(el('p', 'ob-market-note ob-market-project-watch-meta', meta));
+      if (watch.decision && watch.decision.message) main.append(el('p', 'ob-market-project-watch-decision', watch.decision.message));
+      var open = button(tr('打开工程', 'Open project'), function () {
+        if (!root.OpenBotProjectWatch || typeof root.OpenBotProjectWatch.openProjectWatch !== 'function') {
+          message(tr('工程关注入口暂不可用。', 'The project watch entry is unavailable.'), true); return;
+        }
+        root.OpenBotProjectWatch.openProjectWatch({ spaceId: scope.spaceId, scopeRevision: scope.scopeRevision, projectId: watch.projectId, watchId: watch.watchId || watch.id });
+        close();
+      }, 'ob-market-project-watch-open');
+      open.dataset.watchOpen = 'true';
+      row.append(main, open); return row;
+    }
+    async function read() {
+      if (currentView()) {
+        section.replaceChildren(heading);
+        stateLabel.textContent = tr('正在读取…', 'Checking…');
+        stateLabel.dataset.state = 'loading';
+        section.append(heading);
+      }
+      if (!api || typeof api.projectWatchState !== 'function') { showError(tr('当前宿主版本不支持读取工程关注。', 'This host version cannot read project watches.')); return; }
+      var scope = typeof callbacks.getScope === 'function' ? callbacks.getScope() : null;
+      if (!scope || !scope.spaceId || scope.scopeRevision === undefined) { showError(tr('当前工作空间不可用。', 'The current workspace is unavailable.')); return; }
+      try {
+        var reply = await api.projectWatchState({ spaceId: scope.spaceId, scopeRevision: scope.scopeRevision, supervisorBotId: install.botId });
+        if (!currentView()) return;
+        if (!reply || reply.ok !== true || !reply.value || !Array.isArray(reply.value.watches)) throw new Error(reply && (reply.message || reply.error) || tr('宿主没有返回关注列表。', 'The host returned no watch list.'));
+        var all = reply.value.watches.filter(function (watch) { return String(watch.supervisorBotId || '') === String(install.botId); });
+        if (!all.length) {
+          stateLabel.textContent = tr('没有工程关注', 'No project watches'); stateLabel.dataset.state = 'empty';
+          section.append(el('p', 'ob-market-note', tr('此 Supervisor 尚未关注工程。可以从工程页开启同一条关注记录。', 'This Supervisor is not watching a project yet. Start a watch from the project view.')));
+          return;
+        }
+        all.sort(function (a, b) { return Number(b.updatedAt || b.createdAt || 0) - Number(a.updatedAt || a.createdAt || 0); });
+        var active = all.filter(function (watch) { return ['stopped', 'completed'].indexOf(watch.status) < 0; });
+        var finished = all.filter(function (watch) { return ['stopped', 'completed'].indexOf(watch.status) >= 0; });
+        stateLabel.textContent = active.length ? active.length + tr(' 条进行中', ' active') : tr('没有进行中的关注', 'No active watches');
+        stateLabel.dataset.state = active.length ? 'active' : 'empty';
+        active.forEach(function (watch) { section.append(rowForWatch(watch, scope)); });
+        if (finished.length) {
+          var details = el('details', 'ob-market-project-watches-history');
+          details.append(el('summary', '', tr('已结束的关注', 'Ended watches')));
+          finished.forEach(function (watch) { details.append(rowForWatch(watch, scope)); });
+          section.append(details);
+        }
+      } catch (error) { showError(error.message || tr('读取工程关注失败。', 'Could not read project watches.')); }
+    }
+    projectWatchRefresh = read;
+    read();
   }
 
   function checkKindLabel(check) {
@@ -771,6 +874,17 @@
   function init(options) {
     if (dialog) return;
     api = options.bridge; callbacks = options;
+    if (api && typeof api.onProjectWatchChanged === 'function') {
+      try {
+        api.onProjectWatchChanged(function (event) {
+          var scope = typeof callbacks.getScope === 'function' ? callbacks.getScope() : null;
+          if (!event || !scope || String(event.spaceId || '') !== String(scope.spaceId || '') ||
+              !dialog || !dialog.open || tab !== 'installed' || selected !== 'awesome/supervisor' ||
+              typeof projectWatchRefresh !== 'function') return;
+          projectWatchRefresh();
+        });
+      } catch (_) { /* The list still refreshes whenever the Supervisor panel is opened. */ }
+    }
     dialog = el('dialog', 'ob-market'); dialog.id = 'ob-market';
     dialog.setAttribute('aria-labelledby', 'ob-market-title');
     var header = el('header'); var title = el('h2', '', tr('市场', 'Market')); title.id = 'ob-market-title';

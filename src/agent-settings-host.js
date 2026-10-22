@@ -268,22 +268,44 @@ function createAgentSettingsHost({ home, getState, commitState, getOrganization 
     assertOpen(); signal?.throwIfAborted();
     const current = workspaceService.instance(args);
     if (current.instanceId !== record.instanceId || current.revision !== record.revision) fail('SETTINGS_SCOPE_DENIED', '准备期间空间实例已变化。');
+    let acceptedRecord = record;
+    const immutableRecord = value => JSON.stringify({ ...value, revision: undefined, sharedAssets: undefined,
+      profile: { ...value.profile, persona: undefined, skills: undefined } });
     async function guardCanonical() {
       assertOpen(); signal?.throwIfAborted();
       const before = workspaceService.instance(args);
-      if (before.instanceId !== record.instanceId || before.revision !== record.revision) fail('SETTINGS_SCOPE_DENIED', '运行配置准备期间实例已变化。');
+      if (before.instanceId !== acceptedRecord.instanceId || before.revision !== acceptedRecord.revision) fail('SETTINGS_SCOPE_DENIED', '运行配置准备期间实例已变化。');
       const actual = await pluginManager.inspect(profileArgs);
       assertOpen(); signal?.throwIfAborted();
       const after = workspaceService.instance(args);
-      if (after.instanceId !== record.instanceId || after.revision !== record.revision || actual.revision !== expected.revision) {
+      if (after.instanceId !== acceptedRecord.instanceId || after.revision !== acceptedRecord.revision || actual.revision !== expected.revision) {
         fail('SETTINGS_CONFIGURATION_CHANGED', '空间实例或插件装配已变化，旧轮已失效。');
       }
+    }
+    // This closure is returned only to the trusted executor. The executor calls
+    // it immediately after its own synchronous RSI mutation and exact readback.
+    async function acceptInstanceRevision(oldRevision, newRevision) {
+      assertOpen(); signal?.throwIfAborted();
+      if (oldRevision !== acceptedRecord.revision || !Number.isSafeInteger(newRevision) || newRevision !== oldRevision + 1) {
+        fail('SETTINGS_CONFIGURATION_CHANGED', 'RSI 续行实例版本无效。');
+      }
+      const before = workspaceService.instance(args);
+      if (before.revision !== newRevision || immutableRecord(before) !== immutableRecord(acceptedRecord)) {
+        fail('SETTINGS_CONFIGURATION_CHANGED', 'RSI 期间其他实例配置已变化。');
+      }
+      const actual = await pluginManager.inspect(profileArgs);
+      assertOpen(); signal?.throwIfAborted();
+      const after = workspaceService.instance(args);
+      if (JSON.stringify(before) !== JSON.stringify(after) || actual.revision !== expected.revision) {
+        fail('SETTINGS_CONFIGURATION_CHANGED', 'RSI 期间实例或插件装配已变化。');
+      }
+      acceptedRecord = after;
     }
     await guardCanonical();
     const prepared = configuration === null ? null : await pluginManager.ensureConfiguration({ rootDir, botId: bot.id, configuration, signal });
     await guardCanonical();
     return { getPluginCatalog: () => { assertOpen(); return pluginManager.getCatalog(); },
-      allowedPluginTools: prepared?.allowedTools || [], guardCanonical };
+      allowedPluginTools: prepared?.allowedTools || [], guardCanonical, acceptInstanceRevision };
   }
   return Object.freeze({ depsFor, prepareWorkspaceRuntime });
 }

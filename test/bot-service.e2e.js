@@ -44,6 +44,12 @@ function validateCandidate() {
 // Source-only runs may write into this checkout's sibling research evidence.
 // Packaged candidate/canonical admission remains unchanged.
 if (!appPath || consolidatedCandidate) evidenceRoots.push(path.resolve(root, '..', 'research/consolidation-20261022'));
+// This round's source checkout or its fully verified candidate may use this fixed root.
+const fullIntegrationHelper = require('./full-integration-candidate-helper');
+if ((root === fullIntegrationHelper.sourceRoot && !appPath) ||
+    (selectedApp === fullIntegrationHelper.candidateApp && consolidatedCandidate?.app === fullIntegrationHelper.candidateApp)) {
+  evidenceRoots.push(fullIntegrationHelper.evidenceRoot);
+}
 function validateOutput() {
   const evidenceRoot = evidenceRoots.find(directory => out.startsWith(directory + path.sep));
   assert.ok(evidenceRoot, 'Output must stay inside this task\'s evidence directory');

@@ -1,0 +1,77 @@
+{
+  "review": "read-only visual acceptance",
+  "source": "caa5cefad582f4f20345b764a2816ec17eda6825cb9abbb03f6f0ec54d34199e",
+  "evidenceDirectory": "/Volumes/酷狼/Benchmark/OpenBot/runs/full-integration-20261023/human-team-source-01",
+  "evidence": {
+    "resultOk": true,
+    "checks": 17,
+    "screenshots": 14,
+    "rendererErrors": 0,
+    "normalExits": 3,
+    "completeArchives": 3,
+    "ownedFixtureRemoved": true,
+    "scope": "isolated source Electron, real identity HTTP service, two headless peers",
+    "modelCalls": 2,
+    "delivery": "in-memory test sink",
+    "boundary": "Alice, Bob, Carol, example.test addresses and invite data are owned test identities. This run does not demonstrate people logging in across real devices to a production cloud service."
+  },
+  "observations": {
+    "U01": {
+      "result": "partial",
+      "visible": "Group-chat screens 06–09 and 14 show the team and member status summary above the selected room, then message authors/roles and delegate status in the same view. The E2E receipt confirms three verified members share the team group.",
+      "limit": "The captured task rows do not show both participant avatars, and the delegate-run list is summarized/collapsed; the screenshots cannot establish that every task has both sides, a short description, and a real status."
+    },
+    "U02": {
+      "result": "pass-visible-states",
+      "visible": "The inspected team, member, invite, and chat states present distinct actions without an obvious duplicate control for the same action.",
+      "limit": "This is a screen-level judgment; it does not cover every hidden menu state."
+    },
+    "U03": {
+      "result": "partial",
+      "visible": "The chat view keeps the composer, mention selector, and Send action together; team setup uses compact navigation and separates member and chat panes. The displayed actions are not a dense button row.",
+      "limit": "Member removal remains directly visible as red per-row buttons in screenshot 05; the screenshots do not show a more-menu alternative or touch-specific affordance."
+    },
+    "U04": {
+      "result": "partial-not-observable",
+      "visible": "Roles are shown with restrained text labels such as Admin, Member, Human, and AI delegate; no large colorful role badges are visible.",
+      "limit": "No clickable participant avatars appear in the reviewed team modal, so avatar routing and its focus outline cannot be assessed here."
+    },
+    "U05": {
+      "result": "pass-visible-states",
+      "visible": "AI delegation authorization is a visible action (07, 14); after authorization the state and close/take-back action remain visible (07–08). The invalid invite state is a red, persistent banner in 13. Member removal is visible in 05.",
+      "limit": "The screenshots show these states, while E2E checks confirm the tested invite error clears after navigation and the take-back flow completes."
+    },
+    "U06": {
+      "result": "pass-visible-states",
+      "visible": "Connection settings are collapsed by default; department suggestions and manual creation are distinct, labeled flows; membership and group chat use separate panes (03–06, 11–12).",
+      "limit": "Screenshots do not expose every unsaved-form transition."
+    },
+    "U07": {
+      "result": "partial",
+      "visible": "The modal uses thin separators and alignment rather than decorative shadowed cards. Chinese and English controls remain readable in the supplied 980×720 dark views.",
+      "limit": "The unconfigured state (01) has a large empty lower region. Several metadata labels look small at 980px, though legible in these raster images; exact font sizes were not measured."
+    },
+    "U08": {
+      "result": "partial",
+      "visible": "E2E checks cover team creation, member invites, group messaging, delegation, take-back, narrow composers, English error recovery, and close returning focus to More. Screenshots 02 and 13 show a focused OTP field and a visible invite error.",
+      "limit": "No evidence in this run confirms Tab/Enter/Escape coverage, exact-task navigation from participant avatars, live-update focus retention, deleted-BOT handling, or all menu-close/focus-return paths."
+    }
+  },
+  "reviewedScreenshots": {
+    "01-unconfigured-light.png": "1280×800; connection setup is collapsed, with a short service-configuration prompt and substantial blank lower space.",
+    "02-email-verification.png": "1280×800; verification form is visible, sent-code status is green, and the code field has a blue keyboard-focus outline.",
+    "03-team-created.png": "1280×800; team group, empty department state, suggestion form, and collapsed manual/local-Bot sections are visible.",
+    "04-department-proposal.png": "1280×800; generated department proposal is shown; the bottom of the form continues below the modal viewport with an internal scrollbar.",
+    "05-invited-members.png": "1280×800; three members, per-member Remove controls, generated invite code, and expiry are visible.",
+    "06-human-group-chat.png": "1280×800; room list, member summary, human messages, delegate state, composer, mention selector, and Send are visible.",
+    "07-ai-delegate.png": "1280×800; authorized delegate status and close/take-back action are visible above the chat; composer action remains visible.",
+    "08-takeback.png": "1280×800; green confirmation states a human message was sent and the group AI delegate is off; Send remains available.",
+    "09-narrow-dark.png": "980×720; dark three-pane layout fits the viewport, with group selection, delegate control, composer, selector, and Send visible.",
+    "10-restart.png": "1280×800; selected team and group remain; member summary shows Bob and Carol offline after restart.",
+    "11-english-team-light.png": "1280×800; English controls and status are localized while team/member names remain in their original language.",
+    "12-named-catalog.png": "1280×800; manual department form shows named Alice/Bob/Carol choices and optional project/Bot linking.",
+    "13-english-invite-error.png": "1280×800; expired/invalid invite error is displayed in a red banner above the members/invites pane.",
+    "14-english-chat-dark.png": "980×720; English dark chat controls and Send fit; team names/messages remain as entered."
+  },
+  "overall": "The supplied states are visually coherent across light/dark, Chinese/English, and 980px widths. Acceptance is partial against U01/U03/U04/U07/U08 because avatar/task detail and keyboard/menu edge cases are not evidenced, and the unconfigured state has substantial blank space."
+}
