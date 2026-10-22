@@ -184,6 +184,7 @@ contextBridge.exposeInMainWorld('grokbot', {
   cloudCancel: () => ipcRenderer.invoke('cloud:cancel'),
   onCloudProgress: (cb) => subscribe('cloud:progress', cb),
   nodeGet: () => ipcRenderer.invoke('node:get'),
+  onMagpieChanged: cb => subscribe('magpie:changed', cb),
   magpieStatus: () => ipcRenderer.invoke('magpie:status'),
   magpieInstall: (input) => ipcRenderer.invoke('magpie:install', input),
   magpieConfigure: (input) => ipcRenderer.invoke('magpie:configure', input),

@@ -2598,12 +2598,12 @@ function registerIpc() {
       if (picked.canceled || !picked.filePaths[0]) return { ...await magpieConnections().invoke('status'), cancelled: true };
       sourcePath = picked.filePaths[0];
     }
-    try { assertExecutionOpen(); return input.kind === 'bundled' ? await magpieConnections().invoke('install') : await magpieConnections().importSelectedBundle(sourcePath); }
+    try { assertExecutionOpen(); const result = input.kind === 'bundled' ? await magpieConnections().invoke('install') : await magpieConnections().importSelectedBundle(sourcePath); if (result.ok) sendWorkbench('magpie:changed', result); return result; }
     catch { return { ok: false, code: 'MAGPIE_INSTALL', message: uiText('插件导入未成功，请检查发布包及依赖声明。', 'Plugin import failed. Check the release package and dependency declarations.') }; }
   });
   for (const operation of ['status', 'configure', 'enable', 'disable', 'sync', 'useModel']) {
     handle('magpie:' + operation, async (_event, input) => {
-      try { assertExecutionOpen(); return await magpieConnections().invoke(operation, input); }
+      try { assertExecutionOpen(); const result = await magpieConnections().invoke(operation, input); if (result.ok) sendWorkbench('magpie:changed', result); return result; }
       catch (error) { return { ok: false, code: /^MAGPIE_[A-Z_]+$/.test(error.code || '') ? error.code : 'MAGPIE_FAILED',
         message: uiText('插件操作未成功，请检查依赖状态、网关地址和密钥。', 'Plugin operation failed. Check dependencies, gateway address and key.') }; }
     });
