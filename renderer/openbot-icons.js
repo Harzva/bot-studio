@@ -31,6 +31,7 @@
     eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
     eyeOff: '<path d="m3 3 18 18M10 5.2a11.6 11.6 0 0 1 2-.2c6.5 0 10 7 10 7a18 18 0 0 1-3.2 4.1M6.2 6.2A18.7 18.7 0 0 0 2 12s3.5 7 10 7a11.7 11.7 0 0 0 5.1-1.2M10 10a2.8 2.8 0 0 0 4 4"/>',
     arrowUp: '<path d="M12 19V5m-6 6 6-6 6 6"/>',
+    arrowLeft: '<path d="M19 12H5m7 7-7-7 7-7"/>',
     send: '<path d="m3 4 18 8-18 8 3-8-3-8Zm3 8h15"/>',
     stop: '<rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none"/>',
     close: '<path d="m6 6 12 12M6 18 18 6"/>',
@@ -51,7 +52,7 @@
   function mount(doc) {
     var observer, queued = false;
     var mappings = {
-      'btn-cloud':'cloud', 'btn-agents':'terminal', 'btn-new-bot':'plus', 'empty-new':'plus',
+      'btn-cloud':'cloud', 'btn-agents':'terminal', 'btn-hidden-bots':'folder', 'btn-new-bot':'plus', 'empty-new':'plus',
       'btn-task':'dispatch', 'btn-organize':'organization', 'btn-jarvis-toggle':'organization', 'btn-ctx':'context', 'btn-space-mode':'folder', 'btn-settings':'settings', 'btn-more':'more', 'btn-bot-dashboard':'board', 'btn-meetings':'chat',
       'menu-cloud':'cloud', 'menu-agents':'terminal', 'menu-app-settings':'settings',
       'ws-screen-shot':'refresh', 'ws-screen-send':'send', 'set-node':'cloud',

@@ -1867,11 +1867,12 @@ async function acceptDesktopChat(event, request, steering = false) {
           // native completion cannot leave only renderer-owned conversation.
           const payload = terminal.payload, messageId = payload.messageId || 'msg_executor_' + streamId;
           const live = botById(bot.id);
-          const message = (live.messages || []).find(row => row.id === messageId) || { id: messageId,
+          const existingMessage = (live.messages || []).find(row => row.id === messageId);
+          const message = { ...(existingMessage || { id: messageId,
             role: 'bot', text: payload.text || '', ts: Date.now(), model: payload.model, usage: payload.usage || null,
-            kind: 'executor-result', runId: streamId };
+            kind: 'executor-result', runId: streamId }), requestId: r.requestId || streamId };
           const next = { ...currentState, bots: currentState.bots.map(row => row.id === bot.id ? { ...row,
-            messages: (row.messages || []).some(item => item.id === messageId) ? row.messages : [...(row.messages || []), message] } : row) };
+            messages: existingMessage ? row.messages.map(item => item.id === messageId ? message : item) : [...(row.messages || []), message] } : row) };
           const saved = store.save(next);
           if (!saved.ok) throw Object.assign(new Error(saved.message), { code: 'EXECUTOR_RESULT_SAVE_FAILED' });
           replaceCurrentState(next);

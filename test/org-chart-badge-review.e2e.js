@@ -16,6 +16,7 @@ const { more } = require('./ui-helpers');
 const { fingerprint } = require('../src/build-fingerprint');
 const { validateConsolidatedCandidate } = require('./consolidation-candidate-helper');
 const { seed, sleep, until, gracefulClose } = require('./org-chart-fixtures');
+const { waitForProfileArchive } = require('../src/unified-workspace-profile');
 
 const root = path.resolve(__dirname, '..');
 const sourceStart = fingerprint(root);
@@ -42,7 +43,7 @@ if (selectedApp) assert(candidateIdentity, 'Only the exact frozen consolidated c
 const owned = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-org-badge-owned-'));
 const home = path.join(owned, 'data');
 const userHome = path.join(owned, 'user');
-const checks = [], screenshots = [], identities = [], teardown = [], rendererErrors = [], modelRequests = [];
+const checks = [], screenshots = [], identities = [], teardown = [], archiveProofs = [], rendererErrors = [], modelRequests = [];
 let app, page, server, failure, spaces = {}, denseMembershipEdges = [], denseMembershipTrunks = [], resetMenuEvidence = [], chartConnectorEvidence = null;
 
 function record(name) {
@@ -99,6 +100,8 @@ async function close() {
   app = null;
   page = null;
   teardown.push(await gracefulClose(closing, output));
+  const result = await waitForProfileArchive({ home, archiveRoot: home + '.unified-recovery', timeoutMs: 30000 });
+  archiveProofs.push({ ok: true, result });
 }
 
 async function openChart() {
@@ -653,6 +656,7 @@ async function inspectChartConnectors() {
       modelRequests,
       rendererErrors,
       teardown,
+      archiveProofs,
       ownedProfileRemoved,
       error: failure?.stack || null
     };
