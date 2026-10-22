@@ -616,7 +616,8 @@ async function run() {
       const cliPid = Number(fs.readFileSync(cliPidFile, 'utf8')); const acpPid = Number(fs.readFileSync(acpPidFile, 'utf8'));
       await shutdownAgents(); await rejected;
       assert.strictEqual(client.closed, true);
-      assert.strictEqual(alive(cliPid), false); assert.strictEqual(alive(acpPid), false);
+      assert.strictEqual(alive(cliPid), false, 'CLI process ' + cliPid + ' must terminate before shutdown resolves');
+      assert.strictEqual(alive(acpPid), false, 'ACP process ' + acpPid + ' must terminate before shutdown resolves');
     } finally { await shutdownAgents(); }
   });
 
