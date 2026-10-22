@@ -146,7 +146,11 @@
       "log": "baseline-prefix.log",
       "meaning": "does not establish full suite success or prove cause of aggregate failure"
     },
-    "gitDiffCheck": true
+    "gitDiffCheck": {
+      "ownedCodeAndDocsPassed": true,
+      "fullDiffExitCode": 2,
+      "preservedUpstreamLicenseException": "TEAMAI-LICENSE.txt line 3 contains original upstream trailing space; retained byte-for-byte and covered by provenance SHA256"
+    }
   },
   "installedApp": {
     "path": "/Users/mac/Applications/OpenBot.app",
@@ -202,5 +206,6 @@
   "storageVolumeUuid": "E5044FBA-A5A7-3437-8953-7D9124EB9EBC",
   "userHomeModified": false,
   "remoteRepositoryModified": false,
-  "subagentsUsed": false
+  "subagentsUsed": false,
+  "productCommit": "dc2f53ed6546babc6e28685b68d71b8523d42361"
 }
