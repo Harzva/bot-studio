@@ -1,6 +1,6 @@
 # Codex 原生会话接续与 Meta Profile 效果验收
 
-本轮以正式0.12.5/ee80c1b为基线，修改位于独立native-meta-profile-continuity。正式安装状态必须查OPENBOT-CURRENT，本文的协议和源码验证不能替代安装包或canonical验收。
+本轮以正式0.12.5/ee80c1b为基线，独立native-meta-profile-continuity完成后按提交快进至原生主线openbot-consolidated。新版已安装至`/Users/mac/Applications/OpenBot.app`，普通重启与原资料核验完成；版本号仍为0.12.5，必须按下列source/ASAR摘要区分。正式安装状态同时记录在OPENBOT-CURRENT。
 
 ## 用户流程
 
@@ -39,3 +39,23 @@ App Server在macOS优先使用已安装Codex/ChatGPT桌面端的二进制，未�
 当前适配启动独立的`codex app-server`，没有使用`app-server proxy`，不冒称已经融入桌面端共享宿主。关闭时仅取消自身轮次并取消自身订阅，随后关闭自有子进程；不强制卸载其他客户端会话。真实0.163验证一次fork、零模型turn，收到unsubscribed后458ms经EOF正常退出，未发信号、PID已消失，原会话row及rollout不变。unsubscribe并不保证共享服务立即释放writer锁。
 
 本机PATH 0.149可只读读取旧会话；resume实测因另一客户端writer占用而被拒绝，fork另遇state初始化失败，因此不把该版本完整接续标为已验。0.163真实模型接续与上述退出分别验证。源码Electron的11项完整接续流程通过；此前45秒退出超时保留，后续完整运行正常退出，尚未据此确定偶发退出耗时的根因。
+
+
+## 2026-10-23 实际包补充验收
+
+本轮实际构建source `5f2d7d78d7fabfbac8be252a4ea17de4cc1e260f30e5d396a33b86716778a523`，ASAR `5937a1228652f17594a823fbb4c2c318d90f6d9c72139ccd3b8d87f01591473b`。完整回归core986/986，27组TAP为1843pass、0fail、2既有skip；组间重叠不另相加。实际包扫描/选择/导入/去重22项通过，原生接续/重启恢复/显式摘录交接12功能项通过。两组使用受控协议夹具，单独证明宿主接线。
+
+随后同一实际包经生产preload/main/统一工程执行通道，真实派发一次Codex旧会话fork。新提示没有给出预期数字/答案；20.7秒完成，回忆402/402/0、28条目/29版本/29签名，并正确说出真实供应商账号与Electron安装仍未验证的边界。持久化Run、NativeSessionLink、thread/turn ID匹配，原来源行、rollout与历史投影摘要保持。原词法判分要求出现OAuth字样而失败；原报告不改，独立按原审查语义复核18项通过。配置模型gpt-6-astra，实际模型未报告；不把配置当实际模型证明。此轮正常退出11.1秒、完整归档，所属进程均退出。证据`app-live/run-2026-10-22T16-35-37-208Z/semantic-score.json`。
+
+真实调用累计为3次DSH/Flash、4次Codex（先前3轮中的首轮超时保留，实际包新增1轮）；另有零模型轮次的原生关闭验证。资料问答、文件产出/再次恢复和包内旧上下文召回是三个已验样本，不能代表全部旧工厂工作都可自动迁移。
+
+## 尚存限制
+
+原生夹具包验收的最终一次自动退出超过45秒，原始失败记录保留；同profile普通原生退出6.65秒、两次扫描流程退出、随后真实账号包内流程退出均成功。没有确定偶发退出的根因，也没有修改或宣称修复退出子系统。本轮是有完整备份的本机更新，不是公开发行可靠性认证。Mac arm64仍为ad-hoc签名，未公证。
+
+
+## 正式安装与资料保护
+
+2026-10-23完成本机更新与普通原生重启，最终运行PID6420/parent1，无测试或调试参数。原12Bot、12消息、7总空间、17项目及17根绑定保留；已有Meta Profile及application完整一致，没有再导入测试数据。业务workspace.db完整schema/各表行摘要与主库字节等于安装前备份；首次严格检查因文件索引扫描时间变化失败，保留原失败。独立核对确认21,798文件/17根均无增删，只有固定2根的scan_generation/updated_at和所属537文件的seen/updated_at更新，其余身份、路径、revision、signature、内容字段逐列保持；新回执明确logicalSnapshotEqual=false，仅接受这个有界启动刷新，不冒称两库逐行全同。正常重启再次核对Bot业务字段、profile、配置、任务与新包身份。
+
+全量旧App/回滚原件及两home备份：`/Users/mac/Library/Application Support/OpenBot Backups/20261022162734537-codex-continuity-1d126d70`。永久DMG：`/Volumes/酷狼/构建产物/OpenBot/releases/OpenBot-0.12.5-codex-continuity-5f2d7d78-arm64.dmg`，SHA `de148ca7aee35517b091c16e80c60fc22385331bc50414b60ee0aa171cf385f4`。包/只读DMG完整76,147项、691生产依赖、签名均经验证。正式UI由native CXLuna通过CUA只读接受，截图在工具对话中，受API限制未独立保存PNG；隔离实际包30张截图另有永久证据。最终索引见`native-codex-continuity-verification.json`。

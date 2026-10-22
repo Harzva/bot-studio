@@ -503,3 +503,8 @@ UI基线openbot-native-ui-20261019-chat-appearance，保护摘要faf39146…；
 ## 监督者 × Awesome Bot 市场（0.10.24 源码候选，本树）
 
 从5d5b836分出并窄合监督候选（4bbc61e/af7665e cherry-pick）与市场适用部分；新增市场源服务、监督者上架条目消费与市场面板。UI123/1inline基线（openbot-native-ui-20261021-supervisor-market），原121保护资源逐字保持。用法docs/supervisor-market.md、回执docs/supervisor-market-verification.json；E=work/native-mainline-evidence/20261021-supervisor-market（closed-loop真实UI 19步、market-native 14项、visual浅深5+5、market-source单元9项）。真实账号闭环：DeepSeek监督判断 + ChatGPT登录Codex CLI执行，PATH上旧版CLI(0.149)不支持其默认模型的故障已留档，测试环境以ChatGPT自带官方CLI(0.163)等效新版用户环境。本候选未安装、未替换canonical（ASAR 245b8f54…只读保持），不整树覆盖其他并行WIP。
+
+
+## 2026-10-23 — Codex App Server 与 Meta Profile 实际效果
+
+基于ee80c1b按文件交付原生start/fork/resume、持久会话身份和工程历史入口，保持DSH/deepseek-flash生成Meta Profile、明确选择才派发。产品491458e/UI基线56b9a26；source5f2d7d78、ASAR5937a122已正式安装并普通重启，原12Bot/12消息/7空间/17项目保留。真实DSH两项目问答、Codex文件产出与恢复、实际包真实旧上下文召回分别完成；全回归core986+27组1843pass/2skip（重叠不相加）。保留一次原生包自动退出超时、首轮真实模型超时、词法判分修正与文件索引启动刷新例外，不扩大为全工厂或全供应商验收。完整证据和边界见[native-codex-continuity.md](native-codex-continuity.md)及对应机器回执。未合其他并行候选，未GitHub/云发布。

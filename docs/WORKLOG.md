@@ -2126,3 +2126,8 @@ canonical仍0.10.17/ASAR245b8f54…与团队安装记录相同，本轮无App/DM
 最终source 98a3556e72284a63004aafda58c8e684c1a0d824d89107eea8631a76bbc476cd，UI 2c1c9fe14b7462fb249d7c87db1e28114000f1cc26e63ea3ef69d48bebde865b，ASAR b01cc43ff2729b44fca83147fa554349e3ddc5a6808973a933044ee105ba714c，DMG 2aef8650ea83fe31482fab7ff50766a96fcfd624d7e3085b28aef95c70de100a；317源码、690依赖/69175运行文件、签名与镜像校验通过。构建发现依赖yarn.lock默认排除导致清单不符，a140e1c对齐确切元数据规则，未放宽运行代码校验。第二次临时目录消失（原因未确认），已验App副本保留并逐项恢复到固定证据目录；旧失败包与日志保留，最终包独立复验。
 
 canonical原路径已更新并普通启动（PID96174/parent1、无测试参数），现显示设置→应用连接→飞书；两份完整home与旧App备份到 /Users/mac/Library/Application Support/OpenBot Backups/20261021152923364-feishu-cf39c18a，静态切换数据/权限全相同，正常启动后5原BOT/8消息、全部原字段/记忆、偏好与config字节保留，legacy全树保持，无真实模型任务。初期退出等待导致两次保护拒绝发生在任何修改前；最终正常退出并成功安装。验收候选零注册、正式入口唯一。本任务未改其他并行树/WIP、服务器或GitHub；后续以本已安装基线按文件合流。详见[机器回执](feishu-interconnect-verification.json)，E=/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-feishu-interconnect。
+
+
+## 2026-10-23 — Codex App Server 与 Meta Profile 实际效果
+
+基于ee80c1b按文件交付原生start/fork/resume、持久会话身份和工程历史入口，保持DSH/deepseek-flash生成Meta Profile、明确选择才派发。产品491458e/UI基线56b9a26；source5f2d7d78、ASAR5937a122已正式安装并普通重启，原12Bot/12消息/7空间/17项目保留。真实DSH两项目问答、Codex文件产出与恢复、实际包真实旧上下文召回分别完成；全回归core986+27组1843pass/2skip（重叠不相加）。保留一次原生包自动退出超时、首轮真实模型超时、词法判分修正与文件索引启动刷新例外，不扩大为全工厂或全供应商验收。完整证据和边界见[native-codex-continuity.md](native-codex-continuity.md)及对应机器回执。未合其他并行候选，未GitHub/云发布。

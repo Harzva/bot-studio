@@ -1,0 +1,170 @@
+{
+  "schema": "openbot.native-codex-continuity-delivery/1",
+  "status": "installed-local-verified",
+  "at": "2026-10-22T16:46:06.910313+00:00",
+  "canonicalApp": "/Users/mac/Applications/OpenBot.app",
+  "version": "0.12.5",
+  "productCommit": "491458e443ceaadc28f628931cef4421b487b066",
+  "uiBaselineCommit": "56b9a265c4695301d1b59ae6ee254b4232270e30",
+  "sourceSha256": "5f2d7d78d7fabfbac8be252a4ea17de4cc1e260f30e5d396a33b86716778a523",
+  "asarSha256": "5937a1228652f17594a823fbb4c2c318d90f6d9c72139ccd3b8d87f01591473b",
+  "uiProtectedSha256": "b4c2542fd8514ce463ef76525f8a24de956e3b20e152d314f230c427f6723c9e",
+  "normalRuntime": {
+    "pid": 6420,
+    "parentPid": 1,
+    "normalLaunch": true
+  },
+  "existingMetaProfile": {
+    "bots": 12,
+    "messages": 12,
+    "spacesIncludingPersonal": 7,
+    "projects": 17,
+    "rootBindings": 17,
+    "metaProfileUnchanged": true
+  },
+  "realCalls": {
+    "dshFlash": 3,
+    "codex": 4,
+    "codexTimeoutsRetained": 1,
+    "packagedCodexTurns": 1,
+    "packagedConfiguredModel": "gpt-6-astra",
+    "actualModel": null
+  },
+  "verification": {
+    "corePassed": 986,
+    "tapGroups": 27,
+    "tapPassed": 1843,
+    "tapFailed": 0,
+    "tapExistingSkip": 2,
+    "packagedDiscoveryChecks": 22,
+    "packagedNativeFunctionalChecks": 12,
+    "packagedNativeFinalAutomatedExitPassed": false,
+    "sameProfileOrdinaryExitPassed": true,
+    "actualPackagedRealCodexSemanticChecks": 18,
+    "formalNormalRestartAndArchivePassed": true,
+    "rawLexicalScoreFailureRetained": true,
+    "strictFirstSQLiteReadbackPassed": false,
+    "reviewedStartupRefreshAccepted": true,
+    "fileIndexOnlyChangedFields": [
+      "roots.scan_generation",
+      "roots.updated_at",
+      "files.seen",
+      "files.updated_at"
+    ],
+    "fileIndexChangedRoots": 2,
+    "fileIndexChangedFiles": 537,
+    "workspaceDatabaseAllSchemaRowsAndMainBytesEqual": true
+  },
+  "limitations": [
+    "One package automated OS exit exceeded45s; cause unresolved. Later ordinary and real-account exits passed, not a universal shutdown fix.",
+    "WorkBuddy/Kimi read-only history and DSH excerpt continuation; native resume not implemented for them.",
+    "Generated DSH roles default tools disabled; no universal factory/publishing/scheduler/skills migration proof.",
+    "History opt-in and personal-scope; same native session may be busy in another client.",
+    "One actual packaged real-account fork is not itself a packaged second-turn resume test; resume separately verified by actual native client and package fixtures.",
+    "Formal CUA images inspected inline without separate PNG files.",
+    "Local ad-hoc arm64 installation; no notarization, GitHub or cloud publication."
+  ],
+  "backupDirectory": "/Users/mac/Library/Application Support/OpenBot Backups/20261022162734537-codex-continuity-1d126d70",
+  "evidenceRoot": "/Volumes/酷狼/Benchmark/OpenBot/runs/20261022-meta-effectiveness",
+  "evidence": [
+    {
+      "file": "install/installation.json",
+      "sha256": "3f9e406e19f9738e4bdc09217b44db9849ea1356b2a1a7a9bb985e9e0154205d"
+    },
+    {
+      "file": "install/installed-verification-reviewed.json",
+      "sha256": "38a98b820de2d849cfd7d00a40544077c61a0c72a8e528bc3e425d6b991d642d"
+    },
+    {
+      "file": "install/restart-verification.json",
+      "sha256": "83db58fb6e6e4c326c86f8aa1d326c8ce935813aba45753731d0cc99c334a022"
+    },
+    {
+      "file": "install/formal-visual.json",
+      "sha256": "8d0976827c62624589ac84201a77c6618e8b93dd71e45c56b5826de35369dc78"
+    },
+    {
+      "file": "install/normal-launch-identity.json",
+      "sha256": "05079869ee5f26f9804a53674812e9b56448b96f1558de8d4d6add922b12afcd"
+    },
+    {
+      "file": "install/canonical-restart-quit.json",
+      "sha256": "1e525ae9bb35e2ddf8304b38a9940af1f754732569996040dcbaf2e0e9d1082d"
+    },
+    {
+      "file": "full-regression-summary.json",
+      "sha256": "322813ed3e48424e7c7ba637f4fe12f15bde8c1dc475138e2a6ee283c90b9db3"
+    },
+    {
+      "file": "package/post-integrity.json",
+      "sha256": "27dee98955067e5c72ddbdfcb46e231f68d277f7c8a049f749ad11123563a41a"
+    },
+    {
+      "file": "package/dmg-verification.json",
+      "sha256": "f4964824b06b7f6e03d7c4eb0f0afddd2254b328c4437e1b1e3e1ece4680e942"
+    },
+    {
+      "file": "package/external-archive.json",
+      "sha256": "eb16ccf2733de197f1b596887765db1bf7cc12e788074520132f754ca87d03e3"
+    },
+    {
+      "file": "visual-package-native.json",
+      "sha256": "f13de7dd5cec4501361dcbab266ddc49cca8d48e0c27487887d818eee5131099"
+    },
+    {
+      "file": "visual-package-discovery.json",
+      "sha256": "0111f45a0a13bb096811c0d6910a3e9413086a857873a37c13b3b6a2369aedda"
+    },
+    {
+      "file": "ordinary-control/report.json",
+      "sha256": "da9215a2fa3ffb1ea70ec401241119824e34ae6b60b6436b9238647f8773e720"
+    },
+    {
+      "file": "discovery-live/final-index.json",
+      "sha256": "47fa1eb3a0751d83aeb3246124799a6e21ffe82eb0f003f94c0c2f04fdb23843"
+    },
+    {
+      "file": "discovery-live/post-fix-scan.json",
+      "sha256": "5a997d12109da0de924774fc4e089f632738671814912c85e8d09fb0346ceb4a"
+    },
+    {
+      "file": "native-live/independent-score.json",
+      "sha256": "fa46bd8c200eb5641da1b4a5b2413de5d2ec35a8f9833262822ff22cb0a022f7"
+    },
+    {
+      "file": "app-live/run-2026-10-22T16-35-37-208Z/semantic-score.json",
+      "sha256": "8475e681d784f1dad17eaaa4ee1a6e29f6c07bf1b415f88db4e5683f77083f6c"
+    },
+    {
+      "file": "app-live/run-2026-10-22T16-35-37-208Z/report.json",
+      "sha256": "f368247f68b4b9d7935e3217bfc8e9582f1fa306155d6dcf83b420bec93168a2"
+    },
+    {
+      "file": "app-live/parent-review.json",
+      "sha256": "fb0bec9007d6751226362ed139e570c279bc9e9e15b9f851034b36a7ec38393e"
+    },
+    {
+      "file": "cleanup/result.json",
+      "sha256": "ec67d6be344aa3054ea8af1e06676b1fa756453be446904fad71f3a28008f5eb"
+    }
+  ],
+  "permanentDmg": "/Volumes/酷狼/构建产物/OpenBot/releases/OpenBot-0.12.5-codex-continuity-5f2d7d78-arm64.dmg",
+  "dmgSha256": "de148ca7aee35517b091c16e80c60fc22385331bc50414b60ee0aa171cf385f4",
+  "cleanupReceipt": "cleanup/result.json",
+  "installLockReleaseReceipt": "install/lock-release.json",
+  "cleanup": {
+    "ok": true,
+    "counts": {
+      "archives": 4,
+      "archivedFiles": 549,
+      "archivedBytes": 29895651,
+      "removedTopLevelTempEntries": 92,
+      "removedTempFiles": 209965,
+      "removedTempLogicalBytes": 3592598369,
+      "compatibilityLinks": 5,
+      "currentDmgInternalBytesReplaced": 752675957,
+      "lastAppPointerBytesRemoved": 107
+    },
+    "physicalFreeSpaceMeasured": false
+  }
+}
