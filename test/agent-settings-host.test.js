@@ -50,7 +50,7 @@ test('host commits class and preference revisions and imports skills without pri
   assert(!JSON.stringify(read).includes('CLASS_PRIVATE'));
   assert.deepEqual((await deps.settingsRead({ target: 'preferences' })).profile, { showProgress: true,
     showBotInteractions: true, showToolDetails: false, chatHistorySide: 'left', companionMode: 'natural', boardLayout: 'grid',
-    sidebarViews: ['bots', 'projects', 'files'], sidebarSwitchStyle: 'tabs' });
+    sidebarViews: ['bots', 'projects', 'files'], sidebarSwitchStyle: 'tabs', botRoleLabels: {} });
   const a = copy(f.service.instance({ spaceId: f.A.id, botId: 'worker' }));
   await deps.settingsUpdate({ target: 'class', botId: 'worker', expectedRevision: 0, patch: { name: 'New class' } });
   await assert.rejects(deps.settingsUpdate({ target: 'class', botId: 'worker', expectedRevision: 0, patch: { name: 'Stale' } }), { code: 'STALE_REVISION' });
@@ -215,4 +215,24 @@ test('private memory only reads and revises own bot-space records and acknowledg
   assert.equal(f.acknowledgements.at(-1)[0], 'memory-run');
   const group = f.host.depsFor({ botId: 'worker', spaceId: f.A.id, mode: 'group' });
   await assert.rejects(group.settingsMemory({ action: 'read' }), { code: 'SETTINGS_SCOPE_DENIED' });
+});
+test('authorized agents edit own cosmetic role labels, global preferences remain primary-only',async t=>{
+ const f=await fixture(t);const worker=f.deps('worker');const before=f.state.bots.find(b=>b.id==='worker');
+ await worker.settingsUpdate({target:'class',botId:'worker',expectedRevision:0,patch:{roleLabelOverrides:{member:{en:'Specialist'}}}});
+ assert.equal(f.state.bots.find(b=>b.id==='worker').roleLabelOverrides.member.en,'Specialist');assert.equal(f.state.primaryBotId,'brain');assert.equal(f.state.bots.find(b=>b.id==='worker').permissionRevision,before.permissionRevision);
+ await assert.rejects(worker.settingsUpdate({target:'preferences',expectedRevision:0,patch:{botRoleLabels:{member:{en:'Everyone'}}}}));
+ await f.deps('brain').settingsUpdate({target:'preferences',expectedRevision:0,patch:{botRoleLabels:{member:{en:'Global'}}}});
+ assert.equal((await f.deps('brain').settingsRead({target:'preferences'})).profile.botRoleLabels.member.en,'Global');
+ await worker.settingsUpdate({target:'class',botId:'worker',expectedRevision:1,patch:{roleLabelOverrides:null}});assert.deepEqual(f.state.bots.find(b=>b.id==='worker').roleLabelOverrides,{});
+});
+test('space label presentation inherits live class edits; explicit instance labels remain local',async t=>{
+ const f=await fixture(t),primary=f.deps();
+ await primary.settingsUpdate({target:'class',botId:'worker',expectedRevision:0,patch:{roleLabelOverrides:{member:{en:'Class one'}}}});
+ assert.equal(f.service.state().instances.find(x=>x.spaceId===f.A.id&&x.botId==='worker').roleLabelOverrides.member.en,'Class one');
+ await primary.settingsUpdate({target:'class',botId:'worker',expectedRevision:1,patch:{roleLabelOverrides:{member:{en:'Class two'}}}});
+ assert.equal(f.service.state().instances.find(x=>x.spaceId===f.A.id&&x.botId==='worker').roleLabelOverrides.member.en,'Class two');
+ const revision=f.service.instance({spaceId:f.A.id,botId:'worker'}).revision;
+ await f.deps('worker',f.A.id).settingsUpdate({target:'instance',botId:'worker',expectedRevision:revision,patch:{roleLabelOverrides:{member:{en:'Local'}}}});
+ const state=f.service.state();assert.equal(state.instances.find(x=>x.spaceId===f.A.id&&x.botId==='worker').roleLabelOverrides.member.en,'Local');assert.equal(state.instances.find(x=>x.spaceId===f.B.id&&x.botId==='worker').roleLabelOverrides.member.en,'Class two');
+ await f.deps('worker',f.A.id).settingsUpdate({target:'instance',botId:'worker',expectedRevision:revision+1,patch:{roleLabelOverrides:null}});assert.equal(f.service.state().instances.find(x=>x.spaceId===f.A.id&&x.botId==='worker').roleLabelOverrides.member.en,'Class two');
 });

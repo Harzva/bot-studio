@@ -37,7 +37,7 @@ function save(store, patch, expectedRevision = 1, spaceId = 'space_a') {
 
 test('class snapshot contains only settings, never private state or live execution bindings', () => {
   const template = bot(), before = JSON.stringify(template), snapshot = snapshotBotSettings(template);
-  assert.deepEqual(Object.keys(snapshot), PROFILE_FIELDS);
+  assert.deepEqual(Object.keys(snapshot), PROFILE_FIELDS.filter(key=>key!=='roleLabelOverrides'));
   assert.equal(snapshot.name, 'Analyst'); assert.equal(snapshot.model, 'model-v1'); assert.equal(snapshot.temperature, 0.4);
   assert.doesNotMatch(JSON.stringify(snapshot), /PRIVATE|messages|memory|summary|files|workspaceBinding|agent|apiKey/);
   assert.deepEqual(snapshot.skills, []);

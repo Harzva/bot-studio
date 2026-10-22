@@ -2,6 +2,7 @@
 
 // Local desktop-owner service. It is not an authentication boundary for a
 // network caller or a model tool: those callers must not receive this object.
+const { normalizeRoleLabels, mergeRoleLabels } = require('./bot-role-labels');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
@@ -295,7 +296,7 @@ async function openOrgWorkspaceService({ home, getBots, getPrimaryBotId, runText
     const sharedSkills = (release?.skills || []).filter(skill => !reference.disabledSkillIds.includes(skill.id) && !customSkills.has(skill.id));
     // Do not spread the live class: it can contain private materials, changed
     // settings or a CLI login which never belonged to this instance.
-    return { id: botId, ...clone(record.profile), workspaceInstanceId: record.instanceId,
+    return { id: botId, ...clone(record.profile), roleLabelOverrides: mergeRoleLabels(actualBots().find(bot => bot.id === botId)?.roleLabelOverrides,record.profile.roleLabelOverrides), workspaceInstanceId: record.instanceId,
       workspaceInstanceRevision: record.revision, orgSpaceId: spaceId,
       sharedAssets: { ...clone(reference), digest: release?.digest || '', knowledge: clone(release?.knowledge || []) },
       sharedAssetsStamp: digest([reference, release?.digest || '', sharedAssetsError]),
@@ -347,14 +348,14 @@ async function openOrgWorkspaceService({ home, getBots, getPrimaryBotId, runText
   function state() {
     const bots = synchronize(false), snapshot = store.snapshot();
     return { revision: document.revision + snapshot.revision + instances.revision + coreWrite(() => classAssets.revision), organizationRevision: snapshot.revision, primaryBotId: snapshot.organization.primaryBotId,
-      bots: bots.map(bot => ({ id: bot.id, name: String(bot.name || bot.id).slice(0, 120),
+      bots: bots.map(bot => ({ roleLabelOverrides: normalizeRoleLabels(bot.roleLabelOverrides), id: bot.id, name: String(bot.name || bot.id).slice(0, 120),
         avatar: String(bot.avatar || '').slice(0, 300), color: String(bot.color || '').slice(0, 80),
         model: String(bot.model || '').slice(0, 160), harness: String(bot.harness || '').slice(0, 80),
         unsupportedReason: unavailableReason(bot) })), spaces: clone(snapshot.organization.spaces),
       instances: instances.list().filter(record => snapshot.organization.spaces.some(space => space.id === record.spaceId && space.memberBotIds.includes(record.botId)))
         .map(record => { const bot = effectiveBot(record.spaceId, record.botId), catalog = coreWrite(() => classAssets.catalog(record.botId)); return { instanceId: record.instanceId,
           spaceId: record.spaceId, botId: record.botId, revision: record.revision, name: bot.name, avatar: bot.avatar,
-          color: bot.color, model: bot.model, harness: bot.harness, sharedAssets: clone(record.sharedAssets),
+          color: bot.color, roleLabelOverrides: normalizeRoleLabels(bot.roleLabelOverrides), model: bot.model, harness: bot.harness, sharedAssets: clone(record.sharedAssets),
           sharedAssetsLatestVersion: catalog.latestVersion, sharedAssetsCatalogRevision: catalog.revision,
           sharedAssetsUpdateAvailable: catalog.latestVersion > record.sharedAssets.version && catalog.releases.some(release => release.version === catalog.latestVersion && !release.revoked),
           unsupportedReason: unavailableReason(bot) }; }) };

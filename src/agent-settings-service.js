@@ -2,6 +2,7 @@
 
 // Only a trusted host may bind an actor. Model arguments describe a target,
 // never the identity, role, grants, execution directory or approval of a caller.
+const { normalizeRoleLabels } = require('./bot-role-labels');
 const { createHash } = require('node:crypto');
 const { validBotId } = require('./persistence');
 const { primaryIdentity } = require('./primary-identity');
@@ -15,7 +16,7 @@ const PERMISSIONS = Object.freeze(['toolsEnabled', 'containerEnabled']);
 const TARGETS = Object.freeze(['class', 'instance', 'workspace', 'preferences']);
 const PREFS = Object.freeze({ showProgress: 'boolean', showBotInteractions: 'boolean', showToolDetails: 'boolean',
   chatHistorySide: ['left', 'right'], companionMode: ['quiet', 'natural', 'lively'], boardLayout: ['stack', 'grid'],
-  sidebarViews: 'sidebar', sidebarSwitchStyle: 'sidebar' });
+  sidebarViews: 'sidebar', sidebarSwitchStyle: 'sidebar', botRoleLabels: 'roleLabels' });
 
 const entries = [
   ['class.read', 'bot', 'read', 'self', 'readClass'],
@@ -149,6 +150,7 @@ function preferences(raw, partial = false) {
   const out = normalizeSidebarPreferences(raw, { partial: true });
   for (const [key, type] of Object.entries(PREFS)) {
     if (type === 'sidebar') continue;
+    if (type === 'roleLabels') { if (Object.hasOwn(raw,key)) out[key] = normalizeRoleLabels(raw[key]); continue; }
     if (!Object.hasOwn(raw, key)) continue;
     const value = raw[key];
     if (Array.isArray(type) ? !type.includes(value) : typeof value !== type) fail('SETTINGS_INVALID', '显示偏好无效：' + key);

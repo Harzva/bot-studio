@@ -2,6 +2,7 @@
 
 // The desktop binds this factory once. Model requests never select an actor,
 // approval callback, profile directory, or execution directory.
+const { normalizeRoleLabels } = require('./bot-role-labels');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { createAgentSettingsService } = require('./agent-settings-service');
@@ -54,6 +55,7 @@ function createAgentSettingsHost({ home, getState, commitState, getOrganization 
       showToolDetails: state.showToolDetails === true, chatHistorySide: state.chatHistorySide === 'right' ? 'right' : 'left',
       companionMode: ['quiet', 'natural', 'lively'].includes(state.companionMode) ? state.companionMode : 'natural',
       boardLayout: state.boardLayout === 'stack' ? 'stack' : 'grid',
+      botRoleLabels: normalizeRoleLabels(state.botRoleLabels),
       ...normalizeSidebarPreferences(state)
     } };
   }

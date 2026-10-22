@@ -10,7 +10,7 @@ const SCHEMA = 'openbot.bot-settings/1';
 const HOSTS = new Set(['github.com', 'raw.githubusercontent.com', 'api.github.com']);
 const MANIFESTS = new Set(['openbot.bot-settings.json', 'openbot.bot-profile.json', 'bot-profile.json',
   'openbot.meta-profile.json', 'meta-profile.json', 'dsh-plugin-index.json', 'dsh-market-index.json', 'index.json']);
-const FIELDS = ['name', 'persona', 'avatar', 'color', 'role', 'style', 'title', 'section', 'tags', 'skills',
+const FIELDS = ['roleLabelOverrides', 'name', 'persona', 'avatar', 'color', 'role', 'style', 'title', 'section', 'tags', 'skills',
   'model', 'providerId', 'temperature', 'harness', 'toolsEnabled', 'containerEnabled'];
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 function fail(message, code = 'BOT_SETTINGS_SOURCE_INVALID', extra) { throw Object.assign(new Error(message), { code, ...extra }); }
