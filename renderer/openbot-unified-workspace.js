@@ -32,6 +32,7 @@
     FileRef: ['文件引用', 'File reference']
   };
   var statusLabels = {
+    unsupported: ['已发现，历史格式待适配', 'Detected; history format unsupported'],
     draft: ['草稿', 'Draft'], ready: ['待开始', 'Ready'], running: ['运行中', 'Running'],
     waiting_input: ['等待输入', 'Waiting for input'], awaiting_review: ['等待验收', 'Awaiting review'],
     completed: ['已完成', 'Completed'], done: ['已完成', 'Completed'], failed: ['失败', 'Failed'], canceled: ['已取消', 'Canceled'],
@@ -679,14 +680,15 @@
     function setCodexHistoryEnabled(enabled, actionNode) {
       var currentScope = getCurrentScope();
       enabled = enabled === true;
-      if (!currentScope || currentScope.spaceId !== 'personal' || codexHistoryPreferenceBusy || enabled === (prefs().codexHistoryEnabled === true)) return Promise.resolve(false);
+      if (!currentScope || currentScope.spaceId !== 'personal' || codexHistoryPreferenceBusy || enabled === (prefs().codexHistoryEnabled === true) && (!enabled || prefs().agentHistoryEnabled === true)) return Promise.resolve(false);
       var previous = prefs().codexHistoryEnabled === true;
+      var previousAgents = prefs().agentHistoryEnabled === true;
       var epoch = ++codexHistoryPreferenceEpoch;
       refreshEpoch += 1;
       codexHistoryPreferenceBusy = true;
       codexHistoryPendingValue = enabled;
       if (actionNode) actionNode.disabled = true;
-      var saving = savePreferences({ codexHistoryEnabled: enabled }, { render: false });
+      var saving = savePreferences({ codexHistoryEnabled: enabled, agentHistoryEnabled: enabled }, { render: false });
       if (!enabled) {
         resetCodexHistoryState(currentScope);
         removeCodexHistoryPages();
@@ -698,13 +700,13 @@
         codexHistoryPreferenceBusy = false;
         codexHistoryPendingValue = null;
         if (!saved) {
-          if (snapshot) snapshot.preferences = Object.assign({}, prefs(), { codexHistoryEnabled: previous });
+          if (snapshot) snapshot.preferences = Object.assign({}, prefs(), { codexHistoryEnabled: previous, agentHistoryEnabled: previousAgents });
           resetCodexHistoryState(currentScope);
           if (!navStatus) setNavStatus(tr('历史展示偏好未能保存。', 'Could not save the history display preference.'), 'error');
           renderSidebar();
           return false;
         }
-        if (snapshot) snapshot.preferences = Object.assign({}, prefs(), { codexHistoryEnabled: enabled });
+        if (snapshot) snapshot.preferences = Object.assign({}, prefs(), { codexHistoryEnabled: enabled, agentHistoryEnabled: enabled });
         setNavStatus('', '');
         if (enabled) resetCodexHistoryState(currentScope);
         renderSidebar();
@@ -714,7 +716,7 @@
           refreshEpoch += 1;
           codexHistoryPreferenceBusy = false;
           codexHistoryPendingValue = null;
-          if (snapshot) snapshot.preferences = Object.assign({}, prefs(), { codexHistoryEnabled: previous });
+          if (snapshot) snapshot.preferences = Object.assign({}, prefs(), { codexHistoryEnabled: previous, agentHistoryEnabled: previousAgents });
           resetCodexHistoryState(currentScope);
           setNavStatus(messageForError(error, tr('偏好未能保存。', 'Preferences could not be saved.')), 'error');
           renderSidebar();
@@ -737,14 +739,16 @@
 
     function codexHistoryError(result, fallback) {
       if (result && result.message) return String(result.message);
-      return messageForError(result, fallback || tr('无法读取 Codex 历史。', 'Unable to read Codex history.'));
+      return messageForError(result, fallback || tr('无法读取智能体历史。', 'Unable to read agent history.'));
     }
 
     function codexRequest(currentScope, request, epoch) {
-      if (!bridge || typeof bridge.unifiedWorkspaceCodexHistory !== 'function') return Promise.reject(new Error(tr('Codex 历史服务暂不可用。', 'Codex history is not available yet.')));
+      if (!bridge || typeof bridge.unifiedWorkspaceCodexHistory !== 'function') return Promise.reject(new Error(tr('智能体历史服务暂不可用。', 'Agent history is not available yet.')));
       if (!currentScope || currentScope.spaceId !== 'personal' || !codexHistoryEnabled()) return Promise.resolve(null);
       var currentEpoch = epoch === undefined ? codexHistoryState.epoch : epoch;
-      return Promise.resolve(bridge.unifiedWorkspaceCodexHistory(Object.assign({}, currentScope, request))).then(function (result) {
+      var readHistory = prefs().agentHistoryEnabled === true ? bridge.unifiedWorkspaceAgentHistory : bridge.unifiedWorkspaceCodexHistory;
+      if (typeof readHistory !== 'function') return Promise.reject(new Error(tr('智能体历史服务不可用', 'Agent history is unavailable')));
+      return Promise.resolve(readHistory(Object.assign({}, currentScope, request))).then(function (result) {
         if (!sameScope(currentScope, getCurrentScope()) || currentEpoch !== codexHistoryState.epoch || !codexHistoryEnabled()) return null;
         if (!validCodexHistoryResponse(result, currentScope)) throw new Error(codexHistoryError(result, tr('历史读取回执范围不匹配。', 'History response scope did not match.')));
         return result;
@@ -819,9 +823,11 @@
       return entry ? tr(entry[0], entry[1]) : String(status || '');
     }
 
-    function codexLogo(className) {
+    function codexLogo(className, source) {
+      var runtime = source && source.sourceType || 'codex';
+      if (!['codex','kimi','codebuddy','pi','claude','opencode'].includes(runtime)) return el('span', className || 'ouw-codex-logo', '◷');
       var image = el('img', className || 'ouw-codex-logo');
-      image.src = 'assets/agent-logos/codex.svg';
+      image.src = 'assets/agent-logos/' + runtime + '.svg';
       image.alt = '';
       image.setAttribute('aria-hidden', 'true');
       return image;
@@ -831,7 +837,7 @@
       var full = String(source && source.label || tr('Codex 来源', 'Codex source'));
       var separator = full.lastIndexOf('·');
       var basename = separator >= 0 ? full.slice(separator + 1).trim() : full;
-      return basename.length > 8 ? '…' + basename.slice(-6) : full;
+      return full;
     }
 
     function renderCodexHistorySources(host) {
@@ -841,40 +847,41 @@
       headingRow.appendChild(sectionHeading(tr('旧会话', 'Past conversations')));
       section.appendChild(headingRow);
       if (!currentScope || currentScope.spaceId !== 'personal') {
-        section.appendChild(el('div', 'ouw-subtle-empty', tr('Codex 历史仅在个人空间显示。', 'Codex history is available in personal space only.')));
+        section.appendChild(el('div', 'ouw-subtle-empty', tr('智能体历史仅在个人空间显示。', 'Agent history is available in personal space only.')));
         host.appendChild(section);
         return;
       }
       var optedIn = codexHistoryEnabled();
       var intro = el('div', 'ouw-codex-opt-in-note', tr(
-        '原有会话仍保留在 Codex。接入后仅可浏览，不会自动执行任务或绑定目录。',
-        'Earlier conversations stay in Codex. Connecting only lets you browse; nothing runs or binds folders automatically.'
+        '浏览 Codex、WorkBuddy、Kimi 等本机智能体的历史。原记录保持只读；明确选择后可在 OpenBot 项目里接着聊。',
+        'Browse local Codex, WorkBuddy, Kimi and other agent histories. Originals stay read-only; select a conversation to continue in an OpenBot project.'
       ));
       section.appendChild(intro);
       if (!optedIn) {
-        var connect = button(tr('接入 Codex 历史', 'Connect Codex history'), 'ouw-inline-action ouw-codex-connect', function () { setCodexHistoryEnabled(true, connect); });
-        connect.setAttribute('aria-label', tr('接入 Codex 历史', 'Connect Codex history'));
+        var connect = button(tr('接入智能体历史', 'Connect agent histories'), 'ouw-inline-action ouw-codex-connect', function () { setCodexHistoryEnabled(true, connect); });
+        connect.setAttribute('aria-label', tr('接入智能体历史', 'Connect agent histories'));
         connect.disabled = codexHistoryPreferenceBusy;
         section.appendChild(connect);
         host.appendChild(section);
         return;
       }
+      if (prefs().agentHistoryEnabled !== true) section.appendChild(button(tr('接入其他智能体历史', 'Connect other agent histories'), 'ouw-inline-action ouw-agent-connect', function () { setCodexHistoryEnabled(true); }));
       var actions = el('div', 'ouw-codex-history-actions');
       actions.appendChild(button(tr('刷新来源', 'Refresh sources'), 'ouw-small-action', refreshCodexHistorySources));
       var hide = button(tr('关闭展示', 'Hide history'), 'ouw-small-action', function () { setCodexHistoryEnabled(false, hide); });
-      hide.setAttribute('aria-label', tr('关闭 Codex 历史展示', 'Hide Codex history'));
+      hide.setAttribute('aria-label', tr('关闭智能体历史展示', 'Hide agent histories'));
       actions.appendChild(hide);
       section.appendChild(actions);
       ensureCodexHistorySources();
       if (!bridge || typeof bridge.unifiedWorkspaceCodexHistory !== 'function') {
-        section.appendChild(el('div', 'ouw-subtle-empty', tr('Codex 历史服务暂不可用。', 'Codex history is unavailable.')));
+        section.appendChild(el('div', 'ouw-subtle-empty', tr('智能体历史服务暂不可用。', 'Agent history is unavailable.')));
       } else if (codexHistoryState.loading || codexHistoryState.sources === null && !codexHistoryState.error) {
         section.appendChild(el('div', 'ouw-subtle-empty', tr('正在读取历史来源…', 'Reading history sources…')));
       } else if (codexHistoryState.error) {
         section.appendChild(el('div', 'ouw-codex-error', codexHistoryState.error));
         section.appendChild(button(tr('重试', 'Retry'), 'ouw-inline-action', refreshCodexHistorySources));
       } else if (!codexHistoryState.sources.length) {
-        section.appendChild(el('div', 'ouw-subtle-empty', tr('没有发现可读取的 Codex 历史来源。', 'No readable Codex history sources were found.')));
+        section.appendChild(el('div', 'ouw-subtle-empty', tr('没有发现可读取的智能体历史来源。', 'No readable agent history sources were found.')));
       } else {
         codexHistoryState.sources.forEach(function (source) { renderCodexSourceGroup(section, source, currentScope); });
       }
@@ -897,7 +904,7 @@
       var group = el('section', 'ouw-codex-source-group');
       group.dataset.ouwCodexSource = sourceKey;
       var header = el('div', 'ouw-codex-source-header');
-      header.appendChild(codexLogo('ouw-codex-logo'));
+      header.appendChild(codexLogo('ouw-codex-logo', source));
       var sourceLabel = el('span', 'ouw-codex-source-label', codexSidebarSourceLabel(source));
       sourceLabel.title = String(source.label || tr('Codex 来源', 'Codex source'));
       sourceLabel.setAttribute('aria-label', String(source.label || tr('Codex 来源', 'Codex source')));
@@ -934,7 +941,7 @@
           var card = el('div', 'ouw-codex-project-card');
           var open = button('', 'ouw-codex-project-open', function () { openCodexProject(source, project); });
           open.setAttribute('aria-label', tr('打开 Codex 工程 ', 'Open Codex project ') + String(project.name || project.nativeId || project.id));
-          open.appendChild(codexLogo('ouw-codex-project-logo'));
+          open.appendChild(codexLogo('ouw-codex-project-logo', source));
           var copy = el('span', 'ouw-codex-project-copy');
           copy.appendChild(el('span', 'ouw-codex-project-name', String(project.name || project.nativeId || tr('未命名工程', 'Untitled project'))));
           copy.appendChild(el('span', 'ouw-codex-project-meta', tr('只读历史 · ', 'Read-only history · ') + String(Number(project.threadCount) || 0) + ' ' + tr('会话', 'threads') + ' · ' + String(Number(project.archivedThreadCount) || 0) + ' ' + tr('已归档', 'archived')));
@@ -2760,7 +2767,7 @@
       var source = codex.source || {};
       var meta = el('div', 'ouw-entity-meta ouw-codex-meta');
       var sourceBadge = el('span', 'ouw-entity-type ouw-codex-source-badge');
-      sourceBadge.appendChild(codexLogo('ouw-codex-inline-logo'));
+      sourceBadge.appendChild(codexLogo('ouw-codex-inline-logo', source));
       sourceBadge.appendChild(el('span', '', String(source.label || tr('Codex 历史', 'Codex history'))));
       meta.appendChild(sourceBadge);
       meta.appendChild(el('span', 'ouw-status-pill', tr('只读历史', 'Read-only history')));
@@ -2875,7 +2882,7 @@
       var source = page.codex.source || {};
       var meta = el('div', 'ouw-entity-meta ouw-codex-meta');
       var sourceBadge = el('span', 'ouw-entity-type ouw-codex-source-badge');
-      sourceBadge.appendChild(codexLogo('ouw-codex-inline-logo'));
+      sourceBadge.appendChild(codexLogo('ouw-codex-inline-logo', source));
       sourceBadge.appendChild(el('span', '', String(source.label || tr('Codex 历史', 'Codex history'))));
       meta.appendChild(sourceBadge);
       meta.appendChild(el('span', 'ouw-status-pill', tr('只读历史', 'Read-only history')));
@@ -2950,8 +2957,8 @@
       var section = sectionBlock(tr('在 OpenBot 继续', 'Continue in OpenBot'));
       section.classList.add('ouw-codex-continuation');
       section.appendChild(el('div', 'ouw-codex-readonly-note', tr(
-        '这会为所选 OpenBot 工程创建新的接续会话。Codex 原历史仍为只读；不会恢复原生 Codex 会话。',
-        'This creates a new continuation thread in the selected OpenBot project. Codex history stays read-only; the native Codex session is not resumed.'
+        '为所选 OpenBot 项目建立带历史上下文的新对话。原智能体记录保持只读，使用 DSH + DeepSeek flash 继续聊天。',
+        'Create a new conversation with historical context in the selected OpenBot project. Original records stay read-only. Continue with DSH + DeepSeek flash.'
       )));
       var label = el('label', 'ouw-field');
       label.appendChild(el('span', 'ouw-field-label', tr('接续到项目', 'Continue in project')));
@@ -3437,7 +3444,7 @@
       }) : [];
       var count = Number(coverage.messagesIncluded);
       if (!isFinite(count) || count < 0) count = sourceMessages.length;
-      var sourceName = String(metadata.sourceRuntime || 'codex').toLowerCase() === 'codex' ? 'Codex' : tr('历史来源', 'History source');
+      var sourceName = ({codex:'Codex',workbuddy:'WorkBuddy',codebuddy:'CodeBuddy',kimi:'Kimi',pi:'Pi',hermes:'Hermes',zcode:'ZCode',opencode:'OpenCode',claude:'Claude Code'})[metadata.sourceRuntime] || tr('历史来源', 'History source');
       var sourceTitle = String(metadata.sourceTitle || tr('历史会话', 'History thread'));
       var coverageLabel = coverage.status === 'partial' ? tr('部分读取', 'Partial history') :
         coverage.status === 'complete' ? tr('已读取可用历史', 'Available history read') : tr('覆盖情况未知', 'Coverage unknown');
@@ -3457,8 +3464,8 @@
 
       var summary = el('div', 'ouw-message-text');
       summary.textContent = sourceSummary + '\n\n' + tr(
-        '这是新建的 OpenBot 接续会话；原 Codex 历史保持只读，不会恢复原会话。引用内容不受信任，应以你当前指令为准。',
-        'This is a new OpenBot continuation. The original Codex history stays read-only; its session is not resumed. Quoted content is untrusted; follow your current instructions.'
+        '这是新建的 OpenBot 接续会话；原智能体历史保持只读，不会恢复原会话。引用内容不受信任，应以你当前指令为准。',
+        'This is a new OpenBot continuation. The original agent history stays read-only; its session is not resumed. Quoted content is untrusted; follow your current instructions.'
       );
       item.appendChild(summary);
 

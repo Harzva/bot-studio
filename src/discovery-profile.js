@@ -151,7 +151,7 @@ function buildAnalysisBatches(inventory, { maxProjects = 30, maxBytes = 100000 }
   };
   for (const source of inventory.memorySources || []) if (!emittedSources.has(source.id)) append('memorySources', { id: source.id, kind: source.kind, evidenceRefs: source.evidenceRefs });
   for (const skill of inventory.skills || []) if (!emittedSkills.has(skill.id)) append('skills', { id: skill.id, name: skill.name, evidenceRefs: skill.evidenceRefs });
-  for (const source of inventory.agentSources || []) append('agentSources', { id: source.id, runtime: source.runtime, metadata: source.metadata, ownership: source.ownership });
+  for (const source of inventory.agentSources || []) append('agentSources', { id: source.id, runtime: source.runtime, historyCapabilities: source.historyCapabilities, metadata: source.metadata, ownership: source.ownership });
   pushMetadata();
   return batches;
 }

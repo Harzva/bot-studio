@@ -389,6 +389,17 @@ class UnifiedWorkspaceService {
         spaces: (this.startupRecovery?.spaces || []).filter(item => item.spaceId === spaceId),
         issues: (this.startupRecovery?.issues || []).filter(item => item.spaceId === spaceId) } };
   }
+  async readAgentHistory(input) {
+    this.selection(input.spaceId);
+    if (input.spaceId !== 'personal') fail('AGENT_HISTORY_SCOPE_DENIED', '智能体历史仅在个人空间可见');
+    if (this.closing) fail('UW_CLOSING', '工作空间正在停止');
+    if (!this.agentHistory) this.agentHistory = new CodexHistoryService({ homes: require('./agent-history-catalog').defaultAgentHomes(), authorize: args => {
+      if (args.spaceId !== 'personal') fail('AGENT_HISTORY_SCOPE_DENIED', '智能体历史仅在个人空间可见');
+      this.selection(args.spaceId);
+      if (this.closing) fail('UW_CLOSING', '工作空间正在停止');
+    } });
+    return this.agentHistory.read(input);
+  }
   async readCodexHistory(input) {
     this.selection(input.spaceId);
     if (input.spaceId !== 'personal') fail('CODEX_HISTORY_SCOPE_DENIED', 'Codex 历史仅在个人空间可见');
@@ -1157,6 +1168,7 @@ class UnifiedWorkspaceService {
     try {
       await Promise.race([Promise.allSettled([...this.active.values()].map(run => run.promise)), new Promise((_, reject) => { timer = setTimeout(() => reject(Object.assign(new Error('任务尚未确认停止，请重试退出'), { code: 'UW_STOP_PENDING' })), timeoutMs); })]);
       if (this.codexHistory) await this.codexHistory.close();
+      if (this.agentHistory) await this.agentHistory.close();
       await this.files.close(); this.repository.close(); this.closed = true;
     } finally { clearTimeout(timer); }
   }

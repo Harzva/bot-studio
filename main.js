@@ -623,7 +623,7 @@ async function getLocalDiscoveryHost() {
     },
     bindRoot: input=>localDiscoveryHost.bindDiscoveredRoot({...input,workspace}) });
   const home=require('node:os').homedir();
-  const candidates=[{path:process.env.CODEX_HOME||path.join(home,'.codex'),runtime:'codex'},...['claude','cursor','hermes','workbuddy','zcode'].map(runtime=>({path:path.join(home,'.'+runtime),runtime}))];
+  const candidates=require('./src/agent-history-catalog').defaultAgentHomes();
   let homeCandidates=candidates;
   if(process.env.OPENBOT_DISCOVERY_AGENT_HOMES_JSON !== undefined) {
     homeCandidates=JSON.parse(process.env.OPENBOT_DISCOVERY_AGENT_HOMES_JSON);
@@ -2625,7 +2625,7 @@ function registerIpc() {
         const service=await getProjectConversationService();
         const value=action==='projectChat'
           ? await service.createChat({...scope,projectId:input.projectId,operationId:input.operationId,title:input.title})
-          : await service.continueCodex({...scope,projectId:input.projectId,operationId:input.operationId,sourceId:input.sourceId,sourceThreadId:input.sourceThreadId,explicitSelection:input.explicitSelection,title:input.title});
+          : await service.continueHistory({...scope,projectId:input.projectId,operationId:input.operationId,sourceId:input.sourceId,sourceThreadId:input.sourceThreadId,explicitSelection:input.explicitSelection,title:input.title});
         return {...value,threadRef:{type:'Thread',id:value.threadId},projectRef:{type:'Project',id:input.projectId},historyHandoff:value.entity?.historyHandoff};
       }
       const host=await getLocalDiscoveryHost(); host.guard(scope);
@@ -2663,6 +2663,7 @@ function registerIpc() {
     } catch (error) { return { ok: false, spaceId: input?.spaceId, scopeRevision: input?.scopeRevision,
       code: error.code || 'PC_FAILED', message: error.code ? error.message : '工程协作操作失败，请刷新核对记录。' }; }
   });
+  handle('unified-workspace:agent-history', (_event, input) => unifiedReply(input, service => service.readAgentHistory(input)));
   handle('unified-workspace:codex-history', (_event, input) => unifiedReply(input, service => service.readCodexHistory(input)));
   handle('unified-workspace:stop', async (_event, input) => {
     if (!unifiedWorkspaceServicePromise) return { ok: true };

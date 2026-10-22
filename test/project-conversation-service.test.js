@@ -135,3 +135,25 @@ test('crash after transcript commit restores exact saved handoff without rereadi
   assert.equal(restored.entity.historyHandoff.status, 'ready'); assert.equal(f.historyCalls, 1);
   assert.equal(f.service.messages('personal', restored.entity).length, 1);
 });
+
+for (const runtime of ['workbuddy','kimi','codebuddy','pi','hermes','zcode','opencode','claude']) test(runtime+' handoff uses trusted native attribution and survives restart without reimport', async t => {
+  const f=await fixture(t),input={...f.input,sourceId:runtime+'-source-owned',sourceThreadId:runtime+'-thread-owned'};
+  let reads=0;
+  f.service.readAgentHistory=async()=>{reads++;return page({thread:{id:input.sourceThreadId,sourceId:input.sourceId,sourceType:runtime,title:'Original '+runtime}});};
+  const result=await f.conversations.continueHistory(input),detail=f.service.messages('personal',result.entity);
+  assert.equal(result.entity.historyHandoff.sourceRuntime,runtime);assert.equal(result.entity.historyHandoff.nativeResume,false);
+  assert(detail[0].sourceMessages.every(m=>m.sourceMessageRef.sourceRuntime===runtime));assert.equal(f.executions,0);
+  await f.restart();
+  f.service.readAgentHistory=()=>{throw new Error('Committed history must not be reread');};
+  assert.equal((await f.conversations.continueHistory(input)).threadId,result.threadId);assert.equal(reads,1);
+});
+test('changing runtime across native pages is rejected before a history snapshot is committed',async t=>{
+ const f=await fixture(t),input={...f.input,sourceId:'workbuddy-source-owned',sourceThreadId:'workbuddy-thread-owned'};let count=0;
+ f.service.readAgentHistory=async()=>page({thread:{id:input.sourceThreadId,sourceId:input.sourceId,sourceType:count++?'kimi':'workbuddy'},nextCursor:'more'});
+ await assert.rejects(f.conversations.continueHistory(input),{code:'PC_SOURCE_MISMATCH'});
+ const target=f.service.state(scope).threads.find(t=>t.historyHandoff);assert.equal(f.service.messages('personal',target).length,0);
+});
+test('empty history cannot masquerade as a ready continuation',async t=>{
+ const f=await fixture(t);f.service.readAgentHistory=async()=>page({thread:{id:f.input.sourceThreadId,sourceId:f.input.sourceId,sourceType:'codex'},items:[]});
+ await assert.rejects(f.conversations.continueHistory(f.input),{code:'PC_HISTORY_EMPTY'});
+});

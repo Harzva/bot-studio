@@ -10,7 +10,7 @@ const SKIP = /^(?:\.git|node_modules|bower_components|vendor|\.cache|caches?|cac
 const SECRET = /(?:^\.env(?:\.|$)|credentials?|secrets?|tokens?|password|auth\.json|cookies?|keychain|id_rsa|id_ed25519|\.pem$|\.key$|\.p12$)/i;
 const MANIFESTS = new Set(['package.json', 'pyproject.toml', 'Cargo.toml', 'go.mod', 'Package.swift', 'pubspec.yaml', 'project.config.json']);
 const RULES = /^(?:AGENTS|CLAUDE|GEMINI|MEMORY|HANDOFF|CONTINUITY|OPENBOT-CURRENT)\.md$/i;
-const CONFIGS = new Set(['.codex', '.claude', '.cursor', '.openai', '.kimi', '.hermes', '.workbuddy', '.zcode']);
+const CONFIGS = new Set(['.codex', '.claude', '.cursor', '.openai', '.kimi', '.kimi-code', '.codebuddy', '.pi', '.opencode', '.gemini', '.hermes', '.workbuddy', '.zcode']);
 const HOME_FILES = /^(?:AGENTS\.md|CLAUDE\.md|GEMINI\.md|MEMORY\.md|memory|memories|skills|rules|automations|projects|config\.toml|settings\.json|state.*\.sqlite(?:3)?|memory.*\.(?:sqlite(?:3)?|db))$/i;
 const id = (kind, text) => `${kind}_${crypto.createHash('sha256').update(text).digest('hex').slice(0, 20)}`;
 const within = (file, root) => file === root || file.startsWith(root + path.sep);
@@ -256,7 +256,7 @@ async function scanLocalDiscovery(options = {}) {
           if (!sourceSet.has(sourceId)) { sourceSet.add(sourceId); inventory.memorySources.push({ id: sourceId, path: locator, kind: 'agent-memory-index', evidenceRefs: [ev], bodyRead: false }); }
         }
       }
-      inventory.agentSources.push({ id: id('agent', home.path), runtime: safeText(home.runtime || 'unknown'), path: home.path, metadata, bodyRead: false, ownership: 'unknown' });
+      inventory.agentSources.push({ id: id('agent', home.path), runtime: safeText(home.runtime || 'unknown'), path: home.path, metadata, historyCapabilities: { discover: true, readerAvailable: Boolean(home.reader), handoffAvailable: Boolean(home.reader), nativeResume: false }, bodyRead: false, ownership: 'unknown' });
     } catch (error) { exception(home.path, error.code || 'IO_ERROR'); }
   }
   if (aborted()) { inventory.status = 'aborted'; coverage.complete = false; }

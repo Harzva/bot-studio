@@ -44,7 +44,7 @@ function request(input) {
 // by the host, never by renderer IPC. SQLite and rollout reads run off-main.
 class CodexHistoryService {
   constructor({ homes = defaultHomes(), authorize, timeoutMs = 15000, workerFile = path.join(__dirname, 'codex-history-host-worker.js') } = {}) {
-    if (typeof authorize !== 'function' || !Array.isArray(homes) || homes.length > 16 || homes.some(home => !path.isAbsolute(home?.path || '') || home.path.includes('\0'))) throw failure('CODEX_HISTORY_HOST_REQUIRED', '缺少历史来源宿主');
+    if (typeof authorize !== 'function' || !Array.isArray(homes) || homes.length > 32 || homes.some(home => !path.isAbsolute(home?.path || '') || home.path.includes('\0'))) throw failure('CODEX_HISTORY_HOST_REQUIRED', '缺少历史来源宿主');
     this.homes = structuredClone(homes); this.authorize = authorize; this.timeoutMs = timeoutMs; this.workerFile = workerFile;
     this.sequence = 0; this.pending = new Map(); this.worker = null; this.closed = false; this.stopping = new Set();
   }

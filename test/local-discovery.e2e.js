@@ -59,6 +59,9 @@ function historySnapshot() {
   const files = ['state_5.sqlite','thread_history_1.sqlite','sessions/rollout-owned.jsonl'];
   return Object.fromEntries(files.map(file => [file,crypto.createHash('sha256').update(fs.readFileSync(path.join(codex,file))).digest('hex')]));
 }
+const agentFixtures = ['workbuddy','kimi'].map(runtime => require('./agent-history-fixtures').makeAgentFixture(owned,runtime,fixtureProject));
+const agentHashes = () => Object.fromEntries(agentFixtures.map(f=>[f.source.runtime,crypto.createHash('sha256').update(fs.readFileSync(f.file)).digest('hex')]));
+const originalAgentHashes = agentHashes();
 const originalHistoryHashes = historySnapshot();
 const token = 'OWNED_DISCOVERY_LOOPBACK_KEY';
 const reply = 'OWNED_PROJECT_DISCUSSION_REPLY';
@@ -150,7 +153,7 @@ async function run() {
   fs.writeFileSync(path.join(profile, 'ui-appearance.json'), JSON.stringify({ schema: 1, theme: 'light', language: 'zh-CN' }));
   const env = { ...process.env };
   for (const key of Object.keys(env)) if (/^(OPENBOT_|GROKBOT_)/.test(key) || /API_KEY|API_BASE|BASE_URL|TOKEN|SECRET|PASSWORD/.test(key) || ['NODE_OPTIONS','ELECTRON_RUN_AS_NODE'].includes(key)) delete env[key];
-  Object.assign(env, { OPENBOT_USERDATA: profile, OPENBOT_CODEX_HISTORY_SOURCES: JSON.stringify([codex]), OPENBOT_DISCOVERY_AGENT_HOMES_JSON: '[]', CODEX_HOME: codex });
+  Object.assign(env, { OPENBOT_USERDATA: profile, OPENBOT_CODEX_HISTORY_SOURCES: JSON.stringify([codex]), OPENBOT_AGENT_HISTORY_SOURCES: JSON.stringify([{runtime:'codex',path:codex},...agentFixtures.map(f=>f.source)]), OPENBOT_DISCOVERY_AGENT_HOMES_JSON: '[]', CODEX_HOME: codex });
   app = await _electron.launch({ executablePath: executable || require('electron'), args: executable ? [] : [root], cwd: root, env, timeout: 45000 });
   app.process().stderr.on('data', chunk => { if (stderr.join('').length < 200000) stderr.push(String(chunk)); });
   page = await app.firstWindow(); page.setDefaultTimeout(15000);
@@ -242,14 +245,14 @@ async function run() {
   await personalForm.locator('.ouw-primary-action').click();
   await page.waitForFunction(() => document.querySelector('[data-ouw-title]')?.textContent === '个人历史接续项目');
   const personalProject = await page.evaluate(async () => (await window.grokbot.unifiedWorkspaceState({ spaceId:'personal',scopeRevision:1 })).projects.find(p => p.name === '个人历史接续项目'));
-  await page.getByRole('button', { name: 'Connect Codex history', exact:true }).click();
+  await page.getByRole('button', { name: 'Connect agent histories', exact:true }).click();
   await page.locator('.ouw-codex-project-open').first().click();
   await page.locator('.ouw-page:not([hidden]) .ouw-codex-thread-row').filter({ hasText:'原始文旅对话' }).click();
   await page.locator('.ouw-page:not([hidden]) .ouw-codex-message').first().waitFor();
   check('Codex source opens as visibly read-only with original roles and no native resume', (await page.locator('.ouw-page:not([hidden])').innerText()).includes('Read-only history') && await page.locator('.ouw-composer-host').isHidden());
   await shot('codex-source-dark-en-980');
-  await page.locator('[data-ouw-codex-continuation-project]').selectOption(personalProject.id);
-  await page.locator('[data-ouw-action="continue-codex"]').click();
+  await page.locator('.ouw-page:not([hidden]) [data-ouw-codex-continuation-project]').selectOption(personalProject.id);
+  await page.locator('.ouw-page:not([hidden]) [data-ouw-action="continue-codex"]').click();
   await page.locator('.ouw-composer-input').waitFor({ state:'visible' });
   const historyState = await page.evaluate(async () => window.grokbot.unifiedWorkspaceState({ spaceId:'personal',scopeRevision:1 }));
   const continued = historyState.threads.find(thread => thread.historyHandoff);
@@ -265,11 +268,39 @@ async function run() {
   const beforeReplayRequests = requests.length;
   await page.locator('.ouw-codex-project-open').first().click();
   await page.locator('.ouw-page:not([hidden]) .ouw-codex-thread-row').filter({hasText:'原始文旅对话'}).click();
-  await page.locator('[data-ouw-codex-continuation-project]').selectOption(personalProject.id);
-  await page.locator('[data-ouw-action="continue-codex"]').click();
+  await page.locator('.ouw-page:not([hidden]) [data-ouw-codex-continuation-project]').selectOption(personalProject.id);
+  await page.locator('.ouw-page:not([hidden]) [data-ouw-action="continue-codex"]').click();
   await page.locator('.ouw-composer-input').waitFor({state:'visible'});
   const replayState = await page.evaluate(async threadId => ({state:await window.grokbot.unifiedWorkspaceState({spaceId:'personal',scopeRevision:1}),detail:await window.grokbot.unifiedWorkspaceDetail({spaceId:'personal',scopeRevision:1,ref:{type:'Thread',id:threadId}})}),continued.id);
   check('Repeated Continue opens the same handoff Thread without another message or model request', replayState.state.threads.filter(thread=>thread.historyHandoff).length === 1 && replayState.detail.messages.length === detail.messages.length && requests.length === beforeReplayRequests);
+  // Native WorkBuddy/Kimi records follow the same real UI and DSH boundary.
+  report.agentHistoryContinuations = [];
+  for (const runtime of ['workbuddy','kimi']) {
+    const sources = await page.evaluate(() => window.grokbot.unifiedWorkspaceAgentHistory({spaceId:'personal',scopeRevision:1,action:'sources'}));
+    const source = sources.sources.find(s=>s.sourceType===runtime);
+    assert(source && source.capabilities.handoff);
+    const sourceGroup = page.locator('[data-ouw-codex-source="'+source.id+'"]');
+    await sourceGroup.locator('.ouw-codex-project-open').first().click();
+    await page.locator('.ouw-page:not([hidden]) .ouw-codex-thread-row').first().click();
+    await page.locator('.ouw-page:not([hidden]) .ouw-codex-message').first().waitFor();
+    const sourceText = await page.locator('.ouw-page:not([hidden])').innerText();
+    check(runtime+' native history displays original visible roles without reasoning',sourceText.includes('HISTORY_CONFIRMATION_MARKER') && sourceText.includes('HISTORY_PRIOR_ASSISTANT') && !sourceText.includes('DO_NOT_EXPORT_REASONING_OR_AUTH'));
+    await shot(runtime+'-source-dark-en-980');
+    await page.locator('.ouw-page:not([hidden]) [data-ouw-codex-continuation-project]').selectOption(personalProject.id);
+    await page.locator('.ouw-page:not([hidden]) [data-ouw-action="continue-codex"]').click();
+    await page.locator('.ouw-composer-input').waitFor({state:'visible'});
+    const state = await page.evaluate(()=>window.grokbot.unifiedWorkspaceState({spaceId:'personal',scopeRevision:1}));
+    const target = state.threads.find(t=>t.historyHandoff?.sourceRuntime===runtime);
+    assert.equal(target?.historyHandoff.status,'ready');
+    await page.locator('.ouw-composer-input').fill('HISTORY_QUESTION_ONLY 请接着 '+runtime+' 原对话讨论。');
+    await page.locator('.ouw-composer').getByRole('button',{name:'Send',exact:true}).click();
+    await until(()=>page.locator('.ouw-page:not([hidden])').innerText().then(t=>t.includes(reply)),runtime+' DSH continuation reply',90000);
+    const detail = await page.evaluate(id=>window.grokbot.unifiedWorkspaceDetail({spaceId:'personal',scopeRevision:1,ref:{type:'Thread',id}}),target.id);
+    const handoff = detail.messages.find(m=>m.kind==='history-handoff');
+    check(runtime+' continues through DSH with attributed history and unchanged native source',handoff.historyHandoff.sourceRuntime===runtime && handoff.sourceMessages.every(m=>m.sourceMessageRef.sourceRuntime===runtime) && JSON.stringify(agentHashes())===JSON.stringify(originalAgentHashes));
+    report.agentHistoryContinuations.push({runtime,threadId:target.id,coverage:target.historyHandoff.readCoverage,nativeResume:false});
+    await shot(runtime+'-handoff-dark-en-980');
+  }
   await page.locator('[data-ouw-action="scan-local"]').click();
   await page.locator('[role="dialog"][aria-labelledby="owld-title"]').waitFor();
   await action('scan'); await until(() => discovery().status === 'scanned', 'repeat scan finishes');
