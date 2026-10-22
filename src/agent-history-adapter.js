@@ -97,7 +97,7 @@ function createAgentHistoryAdapter({homes=[],snapshotRoot}={}) {
     if(s.reader==='buddy'||s.reader==='claude'||s.reader==='pi') {
       let indexed=new Map();
       if(s.runtime==='workbuddy'&&fs.existsSync(path.join(s.home,'workbuddy.db')))try {
-        const values=database(s,'workbuddy.db',{sessions:['id','cwd','title','custom_title','created_at','updated_at','deleted_at','model']},db=>db.prepare('SELECT id,cwd,title,custom_title,created_at,updated_at,deleted_at,model FROM sessions ORDER BY updated_at DESC LIMIT 2001').all());
+        const values=database(s,'workbuddy.db',{sessions:['id','cwd','title','custom_title','created_at','updated_at','deleted_at','model']},db=>db.prepare('SELECT id,substr(cwd,1,8192) cwd,substr(title,1,160) title,substr(custom_title,1,160) custom_title,created_at,updated_at,deleted_at,substr(model,1,256) model FROM sessions WHERE length(id)<=512 ORDER BY updated_at DESC LIMIT 2001').all());
         indexed=new Map(values.map(r=>[r.id,r]));if(values.length>MAX_THREADS)budget.partial=true;
       }catch(e){warnings.push(e.code||'AGENT_HISTORY_INDEX_UNAVAILABLE');}
       const files=entries(s.home,s.reader==='pi'?'sessions':'projects',1,f=>f.endsWith('.jsonl'),budget);
@@ -124,12 +124,12 @@ function createAgentHistoryAdapter({homes=[],snapshotRoot}={}) {
           createdAt:iso(state.createdAt),updatedAt:iso(state.updatedAt),archived:state.archived===true,model:null},wire);
       }catch(e){budget.partial=true;warnings.push(e.code||'AGENT_HISTORY_FILE_UNAVAILABLE');}
     }else if(s.reader==='hermes') {
-      const values=database(s,'state.db',{sessions:['id','cwd','title','started_at','model','archived'],messages:['id','session_id','role','content','timestamp']},db=>db.prepare('SELECT id,cwd,title,started_at,model,archived FROM sessions ORDER BY started_at DESC LIMIT 2001').all());
+      const values=database(s,'state.db',{sessions:['id','cwd','title','started_at','model','archived'],messages:['id','session_id','role','content','timestamp']},db=>db.prepare('SELECT id,substr(cwd,1,8192) cwd,substr(title,1,160) title,started_at,substr(model,1,256) model,archived FROM sessions WHERE length(id)<=512 ORDER BY started_at DESC LIMIT 2001').all());
       for(const r of values.slice(0,MAX_THREADS))push(r.id,{cwd:r.cwd,title:r.title||'Hermes conversation',createdAt:iso(r.started_at),updatedAt:iso(r.started_at),archived:Boolean(r.archived),model:r.model});
       if(values.length>MAX_THREADS)budget.partial=true;
     }else if(s.reader==='opencode') {
       const relative=s.runtime==='zcode'?'cli/db/db.sqlite':'opencode.db';
-      const values=database(s,relative,{session:['id','directory','title','time_created','time_updated','time_archived'],message:['id','session_id','data','time_created'],part:['id','message_id','session_id','data']},db=>db.prepare('SELECT id,directory,title,time_created,time_updated,time_archived FROM session ORDER BY time_updated DESC LIMIT 2001').all());
+      const values=database(s,relative,{session:['id','directory','title','time_created','time_updated','time_archived'],message:['id','session_id','data','time_created'],part:['id','message_id','session_id','data','time_created']},db=>db.prepare('SELECT id,substr(directory,1,8192) directory,substr(title,1,160) title,time_created,time_updated,time_archived FROM session WHERE length(id)<=512 ORDER BY time_updated DESC LIMIT 2001').all());
       for(const r of values.slice(0,MAX_THREADS))push(r.id,{cwd:r.directory,title:r.title,createdAt:iso(r.time_created),updatedAt:iso(r.time_updated),archived:Boolean(r.time_archived),model:null});
       if(values.length>MAX_THREADS)budget.partial=true;
     }
@@ -180,7 +180,7 @@ function createAgentHistoryAdapter({homes=[],snapshotRoot}={}) {
     }else if(s.reader==='hermes'){
       records=database(s,'state.db',{messages:['id','session_id','role','content','timestamp']},db=>db.prepare("SELECT id,role,substr(content,1,32769) content,timestamp,length(content) size FROM messages WHERE session_id=? AND role IN ('user','assistant') ORDER BY id LIMIT 501").all(thread.nativeId)).map(r=>({id:String(r.id),kind:r.role,text:String(r.content||'').slice(0,32768),truncated:r.size>32768,timestamp:iso(r.timestamp),model:null,modelEvidence:'unknown'}));
     }else if(s.reader==='opencode'){
-      records=database(s,s.runtime==='zcode'?'cli/db/db.sqlite':'opencode.db',{message:['id','session_id','data','time_created'],part:['id','message_id','session_id','data']},db=>{
+      records=database(s,s.runtime==='zcode'?'cli/db/db.sqlite':'opencode.db',{message:['id','session_id','data','time_created'],part:['id','message_id','session_id','data','time_created']},db=>{
         let readBytes=0;
         const rows=db.prepare('SELECT id,substr(data,1,262145) data,time_created FROM message WHERE session_id=? ORDER BY time_created,id LIMIT 501').all(thread.nativeId),out=[];
         for(const r of rows){let m;try{m=JSON.parse(r.data);}catch{partial=true;continue;}if(!['user','assistant'].includes(m.role))continue;
