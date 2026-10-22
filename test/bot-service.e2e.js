@@ -9,6 +9,7 @@ const { _electron } = require('playwright-core');
 const { Config } = require('../src/config');
 const { Store } = require('../src/store');
 const { fingerprint } = require('../src/build-fingerprint');
+const { validateConsolidatedCandidate } = require('./consolidation-candidate-helper');
 const { preserveProfileArchive } = require('./unified-ui-archive-helper');
 const { appAction } = require('./ui-helpers');
 const root = path.resolve(__dirname, '..');
@@ -18,8 +19,10 @@ const selectedApp = process.env.OPENBOT_E2E_APP && path.resolve(process.env.OPEN
 const appPath = selectedApp ? fs.realpathSync(selectedApp) : null;
 const out = path.resolve(process.env.OPENBOT_E2E_OUT || path.join(evidenceRoot, appPath ? 'packaged-bot-service' : 'source-bot-service'));
 const before = fingerprint().sourceSha256;
+const consolidatedCandidate=appPath?validateConsolidatedCandidate(selectedApp,out,root):null;
 function validateCandidate() {
   if (!appPath) return null;
+  if(consolidatedCandidate)return consolidatedCandidate;
   const temporary = fs.realpathSync(os.tmpdir()), relative = path.relative(temporary, appPath);
   assert.match(relative, /^openbot-build\.[A-Za-z0-9]+\/output\/OpenBot-darwin-arm64\/OpenBot\.app$/,
     'Only this task\'s temporary build candidate is permitted; never the installed App');
@@ -40,7 +43,7 @@ function validateCandidate() {
 }
 // Source-only runs may write into this checkout's sibling research evidence.
 // Packaged candidate/canonical admission remains unchanged.
-if (!appPath) evidenceRoots.push(path.resolve(root, '..', 'research/consolidation-20261022'));
+if (!appPath || consolidatedCandidate) evidenceRoots.push(path.resolve(root, '..', 'research/consolidation-20261022'));
 function validateOutput() {
   const evidenceRoot = evidenceRoots.find(directory => out.startsWith(directory + path.sep));
   assert.ok(evidenceRoot, 'Output must stay inside this task\'s evidence directory');

@@ -18,6 +18,8 @@ const selectedApp = process.env.OPENBOT_UNIFIED_UI_APP ? path.resolve(process.en
 const executable = selectedApp && (selectedApp.endsWith('.app') ? path.join(selectedApp, 'Contents/MacOS/OpenBot') : selectedApp);
 const sourceStart = fingerprint(root);
 const evidence = path.resolve(process.env.OPENBOT_UNIFIED_UI_EVIDENCE || fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-unified-ui-')));
+const {validateConsolidatedCandidate}=require('./consolidation-candidate-helper');
+if(selectedApp) assert(validateConsolidatedCandidate(selectedApp,evidence,root),'Only the exact frozen consolidated candidate is permitted');
 fs.mkdirSync(evidence, { recursive: true });
 const profile = fs.mkdtempSync(path.join(evidence, 'owned-profile-'));
 const recovery = profile + '.unified-recovery';
@@ -45,11 +47,12 @@ const bots = [bot('unified-ui-bot', 'Workspace UI BOT'), bot('unified-ui-bot-sec
 assert.equal(new Store(profile).save({ bots, activeId: bots[0].id, primaryBotId: bots[0].id, configOpen: false, botMode: 'all', view: 'chat' }).ok, true);
 fs.writeFileSync(path.join(profile, 'ui-appearance.json'), JSON.stringify({ schema: 1, theme: 'dark', language: 'en' }));
 
+const userHome=fs.mkdtempSync(path.join(evidence,'owned-home-'));fs.chmodSync(userHome,0o700);
 const env = { ...process.env };
 for (const key of Object.keys(env)) {
   if (/^(OPENBOT_|GROKBOT_)/.test(key) || /API_KEY|API_BASE|BASE_URL|TOKEN|SECRET|PASSWORD/.test(key) || ['NODE_OPTIONS', 'ELECTRON_RUN_AS_NODE'].includes(key)) delete env[key];
 }
-env.OPENBOT_USERDATA = profile;
+Object.assign(env,{OPENBOT_USERDATA:profile,HOME:userHome,CODEX_HOME:path.join(userHome,'codex'),XDG_CONFIG_HOME:path.join(userHome,'config'),XDG_DATA_HOME:path.join(userHome,'data'),XDG_CACHE_HOME:path.join(userHome,'cache')});
 env.OPENBOT_CODEX_HISTORY_SOURCES = '[]'; // This scenario does not read the owner’s Codex history.
 
 let app;
@@ -215,10 +218,11 @@ async function closeAndWaitForArchive() {
     await launchOwnedApp();
     report.identity = await app.evaluate(({ app, BrowserWindow }) => ({
       appPath: app.getAppPath(), userData: app.getPath('userData'), packaged: app.isPackaged,
-      version: app.getVersion(), pid: process.pid, executable: process.execPath,
+      version: app.getVersion(), pid: process.pid, executable: process.execPath, userHome:process.env.HOME,
       windowCount: BrowserWindow.getAllWindows().length
     }));
     assert.equal(report.identity.userData, profile, 'the tested process must use its isolated profile');
+    assert.equal(report.identity.userHome,userHome,'the tested process must use its isolated HOME');
     assert.equal(report.identity.packaged, Boolean(executable), 'the tested process must match the selected source/package mode');
     const runtimeInfo = await page.evaluate(() => window.grokbot.info());
     report.runtimeInfo = runtimeInfo;

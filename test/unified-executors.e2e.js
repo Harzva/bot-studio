@@ -10,12 +10,14 @@ const http = require('node:http');
 const { _electron } = require('playwright-core');
 const root = path.resolve(__dirname, '..');
 const candidate = process.env.OPENBOT_E2E_APP ? fs.realpathSync(process.env.OPENBOT_E2E_APP) : null;
-if (candidate) {
+
+const output = path.resolve(process.env.OPENBOT_E2E_OUT || path.join(root, '../native-mainline-evidence/20261021-unified-executors/host-smoke'));
+const {validateConsolidatedCandidate}=require('./consolidation-candidate-helper');
+if (candidate && !validateConsolidatedCandidate(process.env.OPENBOT_E2E_APP,output,root)) {
   const relative = path.relative(fs.realpathSync(os.tmpdir()), candidate);
   assert(/^openbot-build\.[A-Za-z0-9]+\/output\/OpenBot-darwin-arm64\/OpenBot\.app$/.test(relative),
     'Only a fresh owned build under the system temporary directory is permitted; never the installed App');
 }
-const output = path.resolve(process.env.OPENBOT_E2E_OUT || path.join(root, '../native-mainline-evidence/20261021-unified-executors/host-smoke'));
 const owned = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-unified-ui-')));
 const home = path.join(owned, 'home'), data = path.join(owned, 'data'), bins = path.join(owned, 'bin');
 for (const folder of [home, data, bins, output]) fs.mkdirSync(folder, { recursive: true, mode: 0o700 });

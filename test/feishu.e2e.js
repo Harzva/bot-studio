@@ -8,6 +8,7 @@ const { Store } = require('../src/store');
 const { fingerprint } = require('../src/build-fingerprint');
 const { appAction } = require('./ui-helpers');
 const root = path.resolve(__dirname, '..');
+const {validateConsolidatedCandidate}=require('./consolidation-candidate-helper');
 const { validateProjectCollaborationCandidate } = require('./project-collaboration-candidate-helper');
 const { preserveProfileArchive } = require('./unified-ui-archive-helper');
 const candidate = '/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-feishu-interconnect/candidate/OpenBot.app';
@@ -27,7 +28,8 @@ const temporaryRoot = fs.realpathSync(os.tmpdir());
 const temporaryRelative = resolvedApp && path.relative(temporaryRoot, resolvedApp);
 const temporaryCandidate = Boolean(temporaryRelative && /^openbot-build\.[A-Za-z0-9]+\/output\/OpenBot-darwin-arm64\/OpenBot\.app$/.test(temporaryRelative));
 const appPath = temporaryCandidate ? resolvedApp : requestedApp;
-if (appPath && !temporaryCandidate && (![candidate, combinedCandidate, delegatedCandidate, finalCandidate].includes(appPath) || fs.realpathSync(appPath) !== appPath || fs.lstatSync(appPath).isSymbolicLink())) {
+const consolidatedCandidate=appPath&&validateConsolidatedCandidate(requestedApp,process.env.OPENBOT_E2E_OUT,root);
+if (appPath && !consolidatedCandidate && !temporaryCandidate && (![candidate, combinedCandidate, delegatedCandidate, finalCandidate].includes(appPath) || fs.realpathSync(appPath) !== appPath || fs.lstatSync(appPath).isSymbolicLink())) {
   throw new Error('Refusing unowned app: only source or the exact task evidence candidate may run. Canonical OpenBot.app is forbidden.');
 }
 const out = path.resolve(process.env.OPENBOT_E2E_OUT || (temporaryCandidate ? path.join(evidenceRoot, 'package-feishu') : appPath === finalCandidate ? finalOutput : appPath === delegatedCandidate ? delegatedOutput : appPath === combinedCandidate ? combinedOutput : fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-feishu-ui-'))));

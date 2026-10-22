@@ -3,8 +3,10 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const {_electron}=require('playwright-core');const {appAction}=require('./ui-helpers');const {fingerprint}=require('../src/build-fingerprint');
 const root=path.resolve(__dirname,'..'),evidenceRoot='/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-dsh-magpie';
 const out=process.env.OPENBOT_E2E_OUT||path.join(evidenceRoot,'source-ui'),candidate=process.env.OPENBOT_E2E_APP;
-if(candidate&&path.resolve(candidate)!==path.join(evidenceRoot,'candidate/OpenBot.app'))throw Error('Only the owned candidate App may run');
+const {validateConsolidatedCandidate}=require('./consolidation-candidate-helper');
+if(candidate&&!validateConsolidatedCandidate(candidate,out,root)&&path.resolve(candidate)!==path.join(evidenceRoot,'candidate/OpenBot.app'))throw Error('Only the owned candidate App may run');
 fs.mkdirSync(out,{recursive:true});const home=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'owned-magpie-ui-')));
+const userHome=fs.mkdtempSync(path.join(path.dirname(home),'owned-magpie-user-home-'));fs.chmodSync(userHome,0o700);
 const secret='OWNED_MAGPIE_E2E_KEY';const receipt={ok:false,ownedHome:home,sourceSha256:fingerprint().sourceSha256,packaged:!!candidate,checks:[],screenshots:[],exits:[],errors:[],realProviderCalls:0,originalDshPlugin:true,nativeDshServices:true};
 let app,page,failure,modelCalls=0,failCatalog=false;
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
@@ -18,8 +20,13 @@ const gateway=http.createServer(async(req,res)=>{
 });
 async function status(){return page.evaluate(()=>window.grokbot.magpieStatus());}
 async function shot(name,target='#magpie-title'){await page.locator(target).scrollIntoViewIfNeeded();assert.equal(await page.locator('#magpie-api-key').inputValue(),'');assert.ok(!(await page.locator('body').innerText()).includes(secret));await page.screenshot({path:path.join(out,name+'.png')});receipt.screenshots.push(name+'.png');}
-async function launch(){const env={...process.env};for(const k of Object.keys(env))if(/^(OPENBOT_|GROKBOT_|ELECTRON_RUN_AS_NODE|NODE_OPTIONS)/.test(k)||/(API_KEY|TOKEN|SECRET|PASSWORD)$/.test(k))delete env[k];env.OPENBOT_USERDATA=home;
- app=await _electron.launch({executablePath:candidate?path.join(candidate,'Contents/MacOS/OpenBot'):require('electron'),args:candidate?[]:[root],cwd:root,env,timeout:45000});app.process().once('exit',(code,signal)=>receipt.exits.push({code,signal}));page=await app.firstWindow();page.setDefaultTimeout(15000);page.on('pageerror',e=>receipt.errors.push(e.message));
+async function launch(){const env={...process.env};for(const k of Object.keys(env))if(/^(OPENBOT_|GROKBOT_|ELECTRON_RUN_AS_NODE|NODE_OPTIONS)/.test(k)||/(API_KEY|TOKEN|SECRET|PASSWORD)$/.test(k))delete env[k];Object.assign(env,{OPENBOT_USERDATA:home,HOME:userHome,CODEX_HOME:path.join(userHome,'codex'),XDG_CONFIG_HOME:path.join(userHome,'config'),XDG_DATA_HOME:path.join(userHome,'data'),XDG_CACHE_HOME:path.join(userHome,'cache')});
+ app=await _electron.launch({executablePath:candidate?path.join(candidate,'Contents/MacOS/OpenBot'):require('electron'),args:candidate?[]:[root],cwd:root,env,timeout:45000});app.process().once('exit',(code,signal)=>receipt.exits.push({code,signal}));
+ const identity=await app.evaluate(({app})=>({pid:process.pid,executable:process.execPath,path:app.getAppPath(),home:app.getPath('userData'),packaged:app.isPackaged,version:app.getVersion(),userHome:process.env.HOME}));
+ assert.equal(identity.home,home);assert.equal(identity.userHome,userHome);assert.equal(identity.packaged,!!candidate);assert.equal(identity.version,require('../package.json').version);
+ assert.equal(identity.path,candidate?path.join(candidate,'Contents/Resources/app.asar'):root);
+ if(candidate)assert.equal(fs.realpathSync(identity.executable),fs.realpathSync(path.join(candidate,'Contents/MacOS/OpenBot')));
+ (receipt.identities||(receipt.identities=[])).push(identity);page=await app.firstWindow();page.setDefaultTimeout(15000);page.on('pageerror',e=>receipt.errors.push(e.message));
  await page.waitForFunction(()=>window.grokbot&&window.OpenBotI18n);await appAction(page,'#btn-settings');await page.locator('#set-tab-apps').click();await page.locator('#magpie-install-bundled').waitFor();}
 async function close(){if(app){const current=app;app=null;await current.close();}}
 (async()=>{await new Promise(r=>gateway.listen(0,'127.0.0.1',r));try{

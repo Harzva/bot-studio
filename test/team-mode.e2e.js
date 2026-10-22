@@ -10,6 +10,7 @@ const { more } = require('./ui-helpers');
 const { fingerprint } = require('../src/build-fingerprint');
 const { preserveProfileArchive } = require('./unified-ui-archive-helper');
 const root = path.resolve(__dirname, '..');
+const { validateConsolidatedCandidate } = require('./consolidation-candidate-helper');
 const { validateProjectCollaborationCandidate } = require('./project-collaboration-candidate-helper');
 const evidenceRoot = path.resolve(root,'..','native-mainline-evidence','20261021-team-mode');
 
@@ -106,7 +107,7 @@ const integrationRoot = path.resolve(root, '..', 'native-mainline-evidence', '20
 const integrationCandidate = path.join(integrationRoot, 'candidate', 'OpenBot.app');
 let installedAuthorization=null;
 if(selectedApp===canonicalApp)installedAuthorization=validateInstalledAuthorization();
-else if(selectedApp && !validateProjectCollaborationCandidate(process.env.OPENBOT_E2E_APP, output, root) && !validateFrozenWorkspaceCandidate(selectedApp, output) && !validateUnifiedCandidate() && !validateIntegrationCandidate()){
+else if(selectedApp && !validateConsolidatedCandidate(selectedApp,output,root) && !validateProjectCollaborationCandidate(process.env.OPENBOT_E2E_APP, output, root) && !validateFrozenWorkspaceCandidate(selectedApp, output) && !validateUnifiedCandidate() && !validateIntegrationCandidate()){
  const actual=fs.realpathSync(selectedApp);
  if(!selectedApp.endsWith('.app')||fs.existsSync(canonicalApp)&&actual===fs.realpathSync(canonicalApp)||!actual.startsWith(evidenceRoot+path.sep))throw new Error('Only this run’s owned evidence candidate .app is allowed; canonical requires its exact authorized path');
 }

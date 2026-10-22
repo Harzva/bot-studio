@@ -29,6 +29,8 @@ const stamp = new Date().toISOString().replace(/[-:.TZ]/g, '').slice(0, 14);
 const defaultEvidence = path.resolve(root, '../native-mainline-evidence/20261022-project-collaboration',
   `native-${selectedApp ? 'candidate' : 'source'}-${stamp}-${process.pid}-${nonce}`);
 const evidence = path.resolve(process.env.OPENBOT_PROJECT_UI_EVIDENCE || defaultEvidence);
+const {validateConsolidatedCandidate}=require('./consolidation-candidate-helper');
+if(selectedApp) assert(validateConsolidatedCandidate(selectedApp,evidence,root),'Only the exact frozen consolidated candidate is permitted');
 if (fs.existsSync(evidence)) throw new Error('Evidence paths are immutable; choose a fresh attempt directory: ' + evidence);
 fs.mkdirSync(evidence, { recursive: true, mode: 0o700 });
 fs.chmodSync(evidence, 0o700);
