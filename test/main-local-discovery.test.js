@@ -13,7 +13,7 @@ function extract(start, end) {
 function fixture({profiles=[], defaults={}, bots=[], byProvider={}, hiddenBotIds=[]}={}) {
   const observed={saves:[],runs:[],applications:[],selections:[],opens:0};
   const workspace={getBot:({botId})=>context.currentState.bots.find(bot=>bot.id===botId),selection(spaceId){observed.selections.push(spaceId);return {bots:context.currentState.bots};},botReference:(spaceId,id)=>({type:'BotInstanceRef',id:`${spaceId}:${id}`})};
-  const context={path,AbortSignal,process:{env:{OPENBOT_DISCOVERY_AGENT_HOMES_JSON:'[]'}},require,
+  const context={path,AbortSignal,process:{env:{OPENBOT_DISCOVERY_AGENT_HOMES_JSON:'[]'}},require:require('node:module').createRequire(path.join(__dirname,'../main.js')),
     fs:{lstatSync(){throw Object.assign(new Error('No implicit home read'),{code:'ENOENT'});}},
     app:{getPath:()=>'/owned/meta-discovery'},currentState:{bots:structuredClone(bots),hiddenBotIds},localDiscoveryHost:null,projectConversationService:null,
     config:{view:()=>({profiles}),effective:id=>({...defaults,...(byProvider[id]||{}),profileId:id||defaults.profileId||''})},

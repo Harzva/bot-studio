@@ -82,7 +82,7 @@ test('interleaved project, root and directory disclosure saves survive reopen wi
   store.savePreferences({ ...input, spaceId: 'team', operationId: 'expand-project', patch: { expanded: { projects: { teamProject: true } } } });
   const opened = reopen();
   assert.deepEqual(opened.preferences(input), {
-    navigationView: 'files', selectedRootId: 'root1', queries: { text: 'evidence.txt', kind: 'name' }, codexHistoryEnabled: false,
+    navigationView: 'files', selectedRootId: 'root1', queries: { text: 'evidence.txt', kind: 'name' }, codexHistoryEnabled: false, agentHistoryEnabled: false,
     expanded: { projects: { project1: true }, roots: { root1: false }, dirs: { 'root1:src': true } }
   });
   const beforeReplay = opened.preferences(input), revision = opened.revision;
@@ -98,4 +98,12 @@ test('explicit category clearing preserves other disclosure categories and legac
   store.savePreferences({ ...input, operationId: 'expand-all', patch: { expanded: { projects: { project1: true }, roots: { root1: true }, dirs: { 'root1:src': true } } } });
   store.savePreferences({ ...input, operationId: 'clear-directories', patch: { expanded: { dirs: {} } } });
   assert.deepEqual(reopen().preferences(input).expanded, { projects: { project1: true }, roots: { root1: true }, dirs: {} });
+});
+
+test('Codex-only opt-in does not silently opt into other agent histories',t=>{
+ const {store,reopen}=setup(t);store.savePreferences({...input,operationId:'old-codex-opt-in',patch:{codexHistoryEnabled:true}});
+ assert.equal(reopen().preferences(input).agentHistoryEnabled,false);
+ store.savePreferences({...input,operationId:'explicit-agents-opt-in',patch:{agentHistoryEnabled:true}});
+ assert.equal(reopen().preferences(input).agentHistoryEnabled,true);
+ assert.throws(()=>store.savePreferences({...input,operationId:'invalid-agent-pref',patch:{agentHistoryEnabled:'yes'}}),{code:'UW_INVALID_INPUT'});
 });
