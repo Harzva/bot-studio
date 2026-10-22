@@ -137,7 +137,10 @@
 .ouw-codex-source-header { display:flex; align-items:center; gap:6px; min-width:0; padding:1px 2px 5px; }
 .ouw-codex-logo { display:block; flex:0 0 19px; width:19px; height:19px; object-fit:contain; }
 .ouw-codex-source-label { flex:1 1 auto; min-width:0; overflow:hidden; color:var(--text,#303238); font-size:10.5px; font-weight:600; text-overflow:ellipsis; white-space:nowrap; }
-.ouw-codex-status { flex:0 0 auto; max-width:78px; padding:2px 5px; overflow:hidden; border:1px solid var(--border-soft,var(--border,#e2e3e6)); border-radius:999px; color:var(--text-3,#858991); font-size:9px; text-overflow:ellipsis; white-space:nowrap; }
+.ouw-codex-status { display:block; flex:0 0 7px; width:7px; height:7px; max-width:none; padding:0; overflow:hidden; border:0; border-radius:50%; color:transparent; background:var(--text-3,#858991); font-size:0; line-height:0; cursor:help; }
+.ouw-codex-status[data-status="available"] { background:#2eaa65; }
+.ouw-codex-status[data-status="partial"] { background:#d4971e; }
+.ouw-codex-status[data-status="corrupt"],.ouw-codex-status[data-status="unsupported"],.ouw-codex-status[data-status="unavailable"] { background:var(--danger,#c6453d); }
 .ouw-codex-source-error-code { margin:0 3px 4px; color:var(--text-3,#858991); font-size:9px; overflow-wrap:anywhere; }
 .ouw-codex-project-card { min-width:0; margin-top:2px; }
 .ouw-codex-project-open,.ouw-codex-unassigned { display:flex; align-items:center; gap:7px; width:100%; min-width:0; padding:6px 5px; border:0; border-radius:6px; color:var(--text,#303238); background:transparent; font:inherit; text-align:left; cursor:pointer; }

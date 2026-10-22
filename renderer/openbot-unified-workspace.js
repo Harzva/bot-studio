@@ -836,8 +836,19 @@
     function codexSidebarSourceLabel(source) {
       var full = String(source && source.label || tr('Codex 来源', 'Codex source'));
       var separator = full.lastIndexOf('·');
-      var basename = separator >= 0 ? full.slice(separator + 1).trim() : full;
-      return full;
+      var runtime = String(source && source.sourceType || 'codex').toLowerCase();
+      var runtimeName = ({ codex: 'Codex', workbuddy: 'WorkBuddy', kimi: 'Kimi', codebuddy: 'CodeBuddy', pi: 'Pi', claude: 'Claude Code', opencode: 'OpenCode', hermes: 'Hermes', zcode: 'ZCode' })[runtime];
+      if (separator < 0) return runtimeName || full;
+      var sourceName = full.slice(0, separator).trim();
+      var sourcePath = full.slice(separator + 1).trim();
+      var parts = sourcePath.split(/[\\/]+/).filter(Boolean);
+      var basename = parts.length ? parts[parts.length - 1] : sourcePath;
+      if (/^\.?codex$/i.test(basename) && parts.length > 1) basename = parts[parts.length - 2];
+      var displayName = runtimeName || sourceName || full;
+      var maxTailLength = Math.max(1, 12 - Array.from(displayName).length);
+      var tail = Array.from(basename);
+      if (tail.length > maxTailLength) tail = tail.slice(-maxTailLength);
+      return displayName + (tail.length ? ' ' + tail.join('') : '');
     }
 
     function renderCodexHistorySources(host) {
@@ -909,7 +920,13 @@
       sourceLabel.title = String(source.label || tr('Codex 来源', 'Codex source'));
       sourceLabel.setAttribute('aria-label', String(source.label || tr('Codex 来源', 'Codex source')));
       header.appendChild(sourceLabel);
-      header.appendChild(el('span', 'ouw-codex-status', codexStatusLabel(source.status)));
+      var statusText = codexStatusLabel(source.status);
+      var statusIndicator = el('span', 'ouw-codex-status', statusText);
+      statusIndicator.dataset.status = String(source.status || 'unknown');
+      statusIndicator.title = statusText;
+      statusIndicator.setAttribute('role', 'img');
+      statusIndicator.setAttribute('aria-label', statusText);
+      header.appendChild(statusIndicator);
       group.appendChild(header);
       if (source.status === 'corrupt') {
         group.appendChild(el('div', 'ouw-subtle-empty', tr(
