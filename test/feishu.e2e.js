@@ -18,12 +18,50 @@ const delegatedOutput = path.join(delegatedRoot, 'feishu-packaged');
 const finalRoot = path.resolve(root, '..', 'native-mainline-evidence', '20261021-supervisor-longtask', 'delegated-supervisor-final');
 const finalCandidate = path.join(finalRoot, 'candidate', 'OpenBot.app');
 const finalOutput = path.join(finalRoot, 'feishu-packaged');
-const appPath = process.env.OPENBOT_E2E_APP && path.resolve(process.env.OPENBOT_E2E_APP);
-if (appPath && (![candidate, combinedCandidate, delegatedCandidate, finalCandidate].includes(appPath) || fs.realpathSync(appPath) !== appPath || fs.lstatSync(appPath).isSymbolicLink())) {
+const evidenceRoot = '/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261022-harness-router';
+const requestedApp = process.env.OPENBOT_E2E_APP && path.resolve(process.env.OPENBOT_E2E_APP);
+const resolvedApp = requestedApp && fs.realpathSync(requestedApp);
+const temporaryRoot = fs.realpathSync(os.tmpdir());
+const temporaryRelative = resolvedApp && path.relative(temporaryRoot, resolvedApp);
+const temporaryCandidate = Boolean(temporaryRelative && /^openbot-build\.[A-Za-z0-9]+\/output\/OpenBot-darwin-arm64\/OpenBot\.app$/.test(temporaryRelative));
+const appPath = temporaryCandidate ? resolvedApp : requestedApp;
+if (appPath && !temporaryCandidate && (![candidate, combinedCandidate, delegatedCandidate, finalCandidate].includes(appPath) || fs.realpathSync(appPath) !== appPath || fs.lstatSync(appPath).isSymbolicLink())) {
   throw new Error('Refusing unowned app: only source or the exact task evidence candidate may run. Canonical OpenBot.app is forbidden.');
 }
-const out = path.resolve(process.env.OPENBOT_E2E_OUT || (appPath === finalCandidate ? finalOutput : appPath === delegatedCandidate ? delegatedOutput : appPath === combinedCandidate ? combinedOutput : fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-feishu-ui-'))));
+const out = path.resolve(process.env.OPENBOT_E2E_OUT || (temporaryCandidate ? path.join(evidenceRoot, 'package-feishu') : appPath === finalCandidate ? finalOutput : appPath === delegatedCandidate ? delegatedOutput : appPath === combinedCandidate ? combinedOutput : fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-feishu-ui-'))));
 const sourceSha256 = fingerprint().sourceSha256;
+function validateTemporaryCandidate() {
+  if (!temporaryCandidate) return;
+  assert([path.join(temporaryRoot, temporaryRelative), path.join(path.resolve(os.tmpdir()), temporaryRelative)].includes(requestedApp), 'Only OS temporary-directory aliases are allowed');
+  let cursor = temporaryRoot;
+  for (const component of temporaryRelative.split(path.sep)) {
+    cursor = path.join(cursor, component); const stat = fs.lstatSync(cursor);
+    assert(stat.isDirectory() && !stat.isSymbolicLink() && stat.uid === process.getuid(), 'Candidate directories must be owned without links');
+  }
+  assert(out.startsWith(evidenceRoot + path.sep), 'Output must stay under current evidence');
+  assert.equal(fs.realpathSync(evidenceRoot), evidenceRoot);
+  cursor = evidenceRoot;
+  for (const component of path.relative(evidenceRoot, out).split(path.sep)) {
+    cursor = path.join(cursor, component);
+    if (fs.existsSync(cursor)) { const stat = fs.lstatSync(cursor); assert(stat.isDirectory() && !stat.isSymbolicLink(), 'Output cannot follow links'); }
+  }
+  const archive = path.join(appPath, 'Contents/Resources/app.asar');
+  for (const file of [archive, path.join(appPath, 'Contents/MacOS/OpenBot')]) {
+    const stat = fs.lstatSync(file);
+    assert(stat.isFile() && !stat.isSymbolicLink() && stat.uid === process.getuid(), 'Candidate files must be owned without links');
+    assert.equal(fs.realpathSync(file), file);
+  }
+  const expected = process.env.OPENBOT_EXPECTED_ASAR_SHA256;
+  assert.match(expected || '', /^[a-f0-9]{64}$/, 'Temporary Feishu acceptance requires frozen ASAR SHA256');
+  assert.equal(require('node:crypto').createHash('sha256').update(fs.readFileSync(archive)).digest('hex'), expected);
+  const asar = require('@electron/asar');
+  const build = JSON.parse(asar.extractFile(archive, 'build-info.json').toString());
+  const pkg = JSON.parse(asar.extractFile(archive, 'package.json').toString());
+  assert.equal(build.sourceSha256, sourceSha256, 'Candidate must match current frozen source');
+  assert.equal(build.version, require('../package.json').version); assert.equal(pkg.version, build.version);
+}
+validateTemporaryCandidate();
+
 if ([combinedCandidate,delegatedCandidate,finalCandidate].includes(appPath)) {
   const ownedRoot=appPath===finalCandidate?finalRoot:appPath===delegatedCandidate?delegatedRoot:combinedRoot;
   if(appPath===delegatedCandidate&&out!==delegatedOutput)throw new Error('Delegated Feishu output must use its exact owned feishu-packaged directory');
@@ -50,7 +88,9 @@ if ([combinedCandidate,delegatedCandidate,finalCandidate].includes(appPath)) {
 if(process.argv.includes('--validate-only')) {
   console.log(JSON.stringify({ok:true,validationOnly:true,launched:false,selectedApp:appPath||null,output:out}));process.exit(0);
 }
-const home = fs.mkdtempSync(path.join(os.tmpdir(), 'owned-feishu-ui-'));
+const owned = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'owned-feishu-ui-')));
+const home = path.join(owned, 'data'), userHome = path.join(owned, 'user'), codexHome = path.join(userHome, '.codex');
+for (const directory of [home, userHome, codexHome]) fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
 const evidence = { ok: false, packaged: Boolean(appPath), candidateApp: appPath || null, sourceSha256,
   checks: [], screenshots: [], identities: [], exits: [], errors: [], liveProvider: false, sdkBoundaryFake: true };
 const secret = 'OWNED_FEISHU_FIXTURE_SECRET_NEVER_DISPLAY';
@@ -75,8 +115,9 @@ const provider = http.createServer(async (req, res) => {
   } catch (error) { evidence.errors.push(error.message); res.writeHead(500); res.end(); }
 });
 const env = { ...process.env };
-for (const key of Object.keys(env)) if (/^(OPENBOT_|GROKBOT_|ELECTRON_RUN_AS_NODE|NODE_OPTIONS)/.test(key) || /(?:API_KEY|TOKEN|SECRET|PASSWORD)$/.test(key)) delete env[key];
-env.OPENBOT_USERDATA = home;
+for (const key of Object.keys(env)) if (/^(?:OPENBOT_|GROKBOT_)/.test(key) || /API_KEY|API_BASE|BASE_URL|TOKEN|SECRET|PASSWORD/.test(key) ||
+  ['NODE_OPTIONS', 'ELECTRON_RUN_AS_NODE', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'KIMI_HOME'].includes(key)) delete env[key];
+Object.assign(env, { OPENBOT_USERDATA: home, HOME: userHome, CODEX_HOME: codexHome, PATH: '/usr/bin:/bin' });
 const status = () => page.evaluate(() => window.grokbot.feishuStatus());
 async function fakeState() { return app.evaluate(() => ({ sockets: globalThis.__ownedFeishu.sockets.length,
   replies: globalThis.__ownedFeishu.replies, probes: globalThis.__ownedFeishu.probes, closes: globalThis.__ownedFeishu.closes })); }
@@ -88,6 +129,7 @@ async function setTheme(theme) {
   await until(() => page.evaluate(value => matchMedia('(prefers-color-scheme: ' + value + ')').matches, theme), theme + ' renderer media');
 }
 async function launch() {
+  assert.equal(fingerprint().sourceSha256, sourceSha256); validateTemporaryCandidate();
   app = await _electron.launch({ executablePath: appPath ? path.join(appPath, 'Contents/MacOS/OpenBot') : require('electron'),
     args: appPath ? [] : [root], cwd: root, env, timeout: 45000 });
   const child = app.process(); child.once('exit', (code, signal) => evidence.exits.push({ pid: child.pid, code, signal }));
@@ -122,14 +164,15 @@ async function launch() {
   await page.locator('#btn-settings').waitFor();
   await setTheme('light');
   await (await app.browserWindow(page)).evaluate(win => win.setSize(1440, 940));
-  const identity = await app.evaluate(({ app }) => ({ path: app.getAppPath(), home: app.getPath('userData'), packaged: app.isPackaged, version: app.getVersion(), executable:process.execPath }));
+  const identity = await app.evaluate(({ app }) => ({ path: app.getAppPath(), home: app.getPath('userData'), packaged: app.isPackaged, version: app.getVersion(), executable:process.execPath, userHome:process.env.HOME, codexHome:process.env.CODEX_HOME }));
+  assert.equal(identity.userHome, userHome); assert.equal(identity.codexHome, codexHome);
   assert.equal(identity.home, home); assert.equal(identity.packaged, Boolean(appPath));
   identity.runtime = (await page.evaluate(() => window.grokbot.info())).runtime;
   assert.equal(identity.runtime.build.sourceSha256, sourceSha256, 'runtime must match reviewed source fingerprint');
-  if([delegatedCandidate,finalCandidate].includes(appPath)){
+  if(temporaryCandidate || [delegatedCandidate,finalCandidate].includes(appPath)){
     assert.equal(identity.path,path.join(appPath,'Contents','Resources','app.asar'));
     assert.equal(identity.executable,path.join(appPath,'Contents','MacOS','OpenBot'));
-    assert.equal(identity.version,appPath===finalCandidate?'0.10.31':'0.10.30');assert.equal(identity.runtime.appVersion,identity.version);assert.equal(identity.runtime.build.status,'manifest-recorded');
+    assert.equal(identity.version,temporaryCandidate?require('../package.json').version:appPath===finalCandidate?'0.10.31':'0.10.30');assert.equal(identity.runtime.appVersion,identity.version);assert.equal(identity.runtime.build.status,'manifest-recorded');
   }
   evidence.identities.push(identity);
   await appAction(page, '#btn-settings'); await page.locator('#set-tab-apps').click();
@@ -258,7 +301,7 @@ async function fill(name, appId) {
     provider.closeAllConnections(); await new Promise(resolve => provider.close(resolve));
     evidence.fixtureCalls = calls.length; evidence.sourceAfter = fingerprint().sourceSha256;
     evidence.ok = !failure && evidence.sourceAfter === sourceSha256;
-    fs.rmSync(home, { recursive: true, force: true }); evidence.profileRemoved = !fs.existsSync(home);
+    fs.rmSync(owned, { recursive: true, force: true }); evidence.profileRemoved = !fs.existsSync(home);
     evidence.processesStopped = evidence.exits.length === evidence.identities.length;
     fs.writeFileSync(path.join(out, 'verification.json'), JSON.stringify(evidence, null, 2) + '\n');
     console.log(JSON.stringify({ ok: evidence.ok, checks: evidence.checks.length, output: out }));

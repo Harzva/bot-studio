@@ -17,7 +17,8 @@ const resolvedApp = requestedApp && fs.realpathSync(requestedApp);
 const temporaryRelative = resolvedApp && path.relative(temporaryRoot, resolvedApp);
 const unifiedCandidate = Boolean(temporaryRelative && /^openbot-build\.[A-Za-z0-9]+\/output\/OpenBot-darwin-arm64\/OpenBot\.app$/.test(temporaryRelative));
 const selectedApp = unifiedCandidate ? resolvedApp : requestedApp;
-const unifiedEvidenceRoot = '/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-executors';
+const unifiedEvidenceRoot = '/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261022-harness-router';
+const unifiedEvidenceRoots = [unifiedEvidenceRoot, '/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-executors'];
 const canonicalApp = '/Users/mac/Applications/OpenBot.app';
 const combinedRoot = path.resolve(root,'..','native-mainline-evidence','20261021-supervisor-longtask','combined');
 const combinedCandidate = path.join(combinedRoot,'candidate','OpenBot.app');
@@ -72,7 +73,8 @@ function validateUnifiedCandidate() {
   cursor = path.join(cursor, name); const stat = fs.lstatSync(cursor);
   if (!stat.isDirectory() || stat.isSymbolicLink() || stat.uid !== process.getuid()) throw new Error('Temporary candidate directories must be owned and cannot follow links');
  }
- if (!output.startsWith(unifiedEvidenceRoot + path.sep)) throw new Error('Temporary candidate output must stay inside unified executor evidence');
+ const unifiedEvidenceRoot = unifiedEvidenceRoots.find(directory => output.startsWith(directory + path.sep));
+ if (!unifiedEvidenceRoot) throw new Error('Temporary candidate output must stay inside unified executor evidence');
  if (fs.realpathSync(unifiedEvidenceRoot) !== unifiedEvidenceRoot) throw new Error('Evidence root cannot follow links');
  cursor = unifiedEvidenceRoot;
  for (const name of path.relative(unifiedEvidenceRoot, output).split(path.sep)) {
@@ -129,7 +131,7 @@ if(process.argv.includes('--validate-only')){
  process.stdout.write(JSON.stringify({ok:true,validationOnly:true,launched:false,selectedApp:selectedApp||null,output,unifiedCandidate,installed:!!installedAuthorization,installedAuthorization})+'\n');
  process.exit(0);
 }
-const owned = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-team-owned-'));
+const owned = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-team-owned-')));
 const home = path.join(owned, 'data'), userHome = path.join(owned, 'user');
 const checks = [], screenshots = [], errors = [], requests = [], teardown = [], identities = [];
 let app, page, server, failure, ownedDataRemoved = false;

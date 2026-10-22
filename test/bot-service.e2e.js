@@ -11,7 +11,8 @@ const { Store } = require('../src/store');
 const { fingerprint } = require('../src/build-fingerprint');
 const { appAction } = require('./ui-helpers');
 const root = path.resolve(__dirname, '..');
-const evidenceRoot = '/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-executors';
+const evidenceRoot = '/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261022-harness-router';
+const evidenceRoots = [evidenceRoot, '/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-unified-executors'];
 const selectedApp = process.env.OPENBOT_E2E_APP && path.resolve(process.env.OPENBOT_E2E_APP);
 const appPath = selectedApp ? fs.realpathSync(selectedApp) : null;
 const out = path.resolve(process.env.OPENBOT_E2E_OUT || path.join(evidenceRoot, appPath ? 'packaged-bot-service' : 'source-bot-service'));
@@ -37,7 +38,8 @@ function validateCandidate() {
   return { app: appPath, sourceSha256: build.sourceSha256, version: build.version };
 }
 function validateOutput() {
-  assert.ok(out.startsWith(evidenceRoot + path.sep), 'Output must stay inside this task\'s evidence directory');
+  const evidenceRoot = evidenceRoots.find(directory => out.startsWith(directory + path.sep));
+  assert.ok(evidenceRoot, 'Output must stay inside this task\'s evidence directory');
   assert.equal(fs.realpathSync(evidenceRoot), evidenceRoot, 'Evidence root cannot follow links');
   let cursor = evidenceRoot;
   for (const name of path.relative(evidenceRoot, out).split(path.sep)) {
