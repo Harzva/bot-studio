@@ -98,6 +98,7 @@ async function scanLocalDiscovery(options = {}) {
     }
     return common ? path.resolve(gitDir, common.trim()) : gitDir;
   }
+  const pending = [];
   async function visit(dir, depth, parentSoftware = null) {
     if (aborted()) return;
     if (seen.has(dir)) return; seen.add(dir);
@@ -163,7 +164,14 @@ async function scanLocalDiscovery(options = {}) {
     }
     // README-only folders are candidates only when rules/config or a content-oriented structure corroborates them.
     const contentLayout = entries.some(e => e.isDirectory() && /^(?:articles|drafts|content|research|publications)$/i.test(e.name));
-    const qualifies = commonDir || manifests.length || (title && (markers.length || evidenceRefs.some(ref => inventory.evidence.find(e => e.id === ref)?.kind === 'memory-entry') || contentLayout));
+    // Explicitly selected source/content collections need not have a package
+    // manifest (Swift Sources, firmware, Python tools, numbered memory folders).
+    // Only entry names are observed; no source or memory body is loaded.
+    const selectedLayout = approved.includes(dir) && entries.filter(e =>
+      e.isDirectory() && /^(?:Sources|src|app|firmware|hermes|\d+_(?:Core|Memory|Project_Capsules))$/i.test(e.name) ||
+      e.isFile() && /\.(?:py|swift|ts|js|rs|ino)$/.test(e.name) && !SECRET.test(e.name));
+    if(selectedLayout?.length && (title || selectedLayout.length >= 2)) evidenceRefs.push(addEvidence('selected-project-layout',dir,{entries:selectedLayout.map(e=>safeText(e.name)).slice(0,20),confidence:0.7}));
+    const qualifies = commonDir || manifests.length || (title && (markers.length || evidenceRefs.some(ref => inventory.evidence.find(e => e.id === ref)?.kind === 'memory-entry') || contentLayout)) || selectedLayout?.length && (title || selectedLayout.length >= 2);
     let descendantSoftware = parentSoftware;
     if (qualifies) {
       if (!commonDir && manifests.length && parentSoftware) {
@@ -203,14 +211,18 @@ async function scanLocalDiscovery(options = {}) {
       if (SKIP.test(entry.name)) { skip('excludedDirectory'); continue; }
       if (CONFIGS.has(entry.name)) { skip('agentConfigBody'); continue; }
       if (depth >= limits.maxDepth) { limited('maxDepth'); continue; }
-      await visit(path.join(dir, entry.name), depth + 1, descendantSoftware);
+      pending.push({dir:path.join(dir, entry.name),depth:depth+1,parentSoftware:descendantSoftware});
     }
   }
-  for (const root of approved.sort((a, b) => a.length - b.length || a.localeCompare(b))) {
+  // Breadth-first traversal visits all selected roots before a large first
+  // repository can consume the shared scan budget.
+  for (const dir of approved.sort((a, b) => a.length - b.length || a.localeCompare(b))) pending.push({dir,depth:0,parentSoftware:null});
+  for (let index=0;index<pending.length;index++) {
     if (aborted()) break;
-    const ancestor = inventory.projects.filter(project => project.type === 'software' && project.checkoutPaths.some(checkout => root !== checkout && within(root, checkout)))
+    const {dir:root,depth,parentSoftware}=pending[index];
+    const ancestor = parentSoftware || inventory.projects.filter(project => project.type === 'software' && project.checkoutPaths.some(checkout => root !== checkout && within(root, checkout)))
       .sort((a, b) => Math.max(...b.checkoutPaths.map(p => p.length)) - Math.max(...a.checkoutPaths.map(p => p.length)))[0] || null;
-    await visit(root, 0, ancestor);
+    await visit(root, depth, ancestor);
   }
   // Homes are separate explicit authorization, and only immediate whitelisted entry metadata is exposed.
   if (!Array.isArray(options.agentHomes || []) || (options.agentHomes || []).length > 32) throw new TypeError('agentHomes must be an array of at most 32 explicit sources');

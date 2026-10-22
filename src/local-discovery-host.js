@@ -4,6 +4,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { readJson, writeJson } = require('./persistence');
 const { scanLocalDiscovery } = require('./local-discovery');
+const { importKey } = require('./discovery-import');
 const { buildAnalysisBatches, createDiscoveryProfile, validateRecommendations, SCHEMA_VERSION } = require('./discovery-profile');
 const fail = (code, message) => { throw Object.assign(new Error(message), { code }); };
 const digest = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -65,10 +66,60 @@ class LocalDiscoveryHost {
       if (!stat.isDirectory()) fail('DISCOVERY_ROOTS','请选择目录');
       if (!roots.some(root => root.path === actual)) roots.push({ id:'root_' + digest(actual).slice(0,20), path:actual, name:path.basename(actual), selected:true, dev:String(stat.dev), ino:String(stat.ino) });
     }
-    this.guard(scope); if(this.job) fail('DISCOVERY_BUSY','已有操作正在进行'); this.data = { status:'idle', roots, inventory:null, proposal:null }; this.save(); return this.state(scope);
+    this.guard(scope); this.pendingApplication(); if(this.job) fail('DISCOVERY_BUSY','已有操作正在进行'); this.data = { status:'idle', roots, inventory:null, proposal:null }; this.save(); return this.state(scope);
   }
-  async verifyRoots() {
-    for (const root of this.data.roots) { const stat = await fs.promises.lstat(root.path); if (stat.isSymbolicLink() || !stat.isDirectory() || String(stat.dev) !== root.dev || String(stat.ino) !== root.ino || await fs.promises.realpath(root.path) !== root.path) fail('DISCOVERY_ROOT_CHANGED','扫描目录已移动或替换，请重新选择'); }
+  async verifyRoots(roots = this.data.roots) {
+    for (const root of roots) { const stat = await fs.promises.lstat(root.path); if (stat.isSymbolicLink() || !stat.isDirectory() || String(stat.dev) !== root.dev || String(stat.ino) !== root.ino || await fs.promises.realpath(root.path) !== root.path) fail('DISCOVERY_ROOT_CHANGED','扫描目录已移动或替换，请重新选择'); }
+  }
+  snapshotKey(value = this.data) {
+    return importKey({roots:value.roots.map(row=>row.path),proposal:value.proposal,names:Object.fromEntries(value.inventory.projects.map(row=>[row.id,row.name]))});
+  }
+  cachedImport(key) {
+    const result=readJson(path.join(this.dir,'imports',key+'.json'),null,v=>v&&v.key===key&&v.snapshot?.profileId&&Array.isArray(v.snapshot.roots));
+    if(result.warning) fail('DISCOVERY_IMPORT_RECEIPT_DAMAGED','导入回执无法读取，请保留原件后修复');
+    if(result.value && this.snapshotKey(result.value.snapshot)!==key) fail('DISCOVERY_IMPORT_RECEIPT_DAMAGED','导入回执内容不一致');
+    return result.value?.snapshot || null;
+  }
+  rememberImport(value = this.data) {
+    if(!value.profileId || !value.proposal || !value.inventory) return;
+    const key=this.snapshotKey(value), prior=this.cachedImport(key);
+    if(prior && prior.profileId!==value.profileId) fail('DISCOVERY_IMPORT_EXISTS','相同方案已有初始化记录，请导入原文件继续，避免重复创建');
+    writeJson(path.join(this.dir,'imports',key+'.json'),{key,snapshot:clone(value)});
+  }
+  async importProfile(scope, input) {
+    this.guard(scope); this.pendingApplication();
+    // Only the native file picker supplies this normalized metadata. Recheck the
+    // schema here as well; exported profile IDs/receipts are intentionally absent.
+    const parsed=require('./discovery-import').parseDiscoveryImport({schemaVersion:'openbot.meta-profile-export/1',roots:input.roots,proposal:input.proposal,inventory:{projects:Object.entries(input.names||{}).map(([id,name])=>({id,name}))}});
+    await this.chooseRoots(scope,parsed.roots);
+    const key=importKey({...parsed,roots:this.data.roots.map(row=>row.path)});
+    return this.begin(scope,'scanning',async signal=>{
+      const prior=this.cachedImport(key);
+      let inventory;
+      if(prior) {
+        await this.verifyRoots(prior.roots);
+        inventory=prior.inventory;
+        // Validate every checkout before any replay can create objects.
+        for(const project of inventory.projects) {
+          const selected=project.canonicalPath||project.checkoutPaths[0];
+          const identity=project.checkoutIdentities.find(row=>row.path===selected);
+          if(!identity) fail('DISCOVERY_PROJECT_CHANGED','导入项目身份缺失');
+          await this.verifyRoots([identity]);
+        }
+      } else {
+        inventory=await this.scanner({roots:this.data.roots.map(row=>row.path),agentHomes:this.agentHomes,signal});
+        const wanted=new Set([...(parsed.proposal.workspaces||[]).flatMap(row=>row.projectIds||[]),...(parsed.proposal.bots||[]).flatMap(row=>row.projectIds||[]),...(parsed.proposal.skills||[]).flatMap(row=>row.projectIds||[]),...(parsed.proposal.continuity||[]).map(row=>row.projectId)]);
+        inventory.projects=inventory.projects.filter(row=>wanted.has(row.id)).map(row=>({...row,name:parsed.names[row.id]||row.name}));
+      }
+      this.guard(scope); if(signal.aborted||inventory.status==='aborted') fail('ABORTED','导入已停止');
+      const check=validateRecommendations(parsed.proposal,{inventory,existingBots:this.getBots()});
+      if(!check.valid) fail('DISCOVERY_INVALID_IMPORT','本机核验未通过：'+check.errors.slice(0,5).join('；'));
+      const executionErrors=this.validatePlan(check.value); if(executionErrors.length) fail('DISCOVERY_INVALID_IMPORT',executionErrors.join('；'));
+      this.data=prior?clone(prior):{...this.data,inventory,proposal:check.value,profileId:'import_'+key.slice(0,32),application:null,applyStarted:false};
+      this.data.status=this.data.application?.status==='complete'?'applied':'ready'; this.data.error=null;
+      this.data.importedAt=new Date().toISOString(); this.data.importKey=key;
+      this.rememberImport();
+    });
   }
   begin(scope, status, work) {
     this.guard(scope); if (this.warning) fail('DISCOVERY_STATE_DAMAGED',this.warning); if (this.job) fail('DISCOVERY_BUSY','已有操作正在进行');
@@ -130,16 +181,19 @@ class LocalDiscoveryHost {
   }
   apply(scope, proposal) {
     this.guard(scope);
+    if(this.job) fail('DISCOVERY_BUSY','已有操作正在进行');
     if(!this.data.profileId||!this.data.proposal) fail('DISCOVERY_NO_PROPOSAL','请先生成方案');
     const validation=validateRecommendations(proposal,{inventory:this.data.inventory,existingBots:this.getBots()});
     if(!validation.valid) fail('DISCOVERY_INVALID_PROPOSAL',validation.errors.join('；'));
     const executionErrors=this.validatePlan(validation.value); if(executionErrors.length) fail('DISCOVERY_INVALID_PROPOSAL',executionErrors.join('；'));
     const selected=clone(validation.value);
     if(this.data.applyStarted && digest(selected)!==digest(this.data.proposal)) fail('DA_PLAN_CONFLICT','初始化已开始，请使用保存的方案继续');
+    this.rememberImport({...this.data,proposal:selected});
     return this.begin(scope,'applying',async signal=>{
-      this.data.proposal=selected; this.data.applyStarted=true; this.save();
+      this.data.proposal=selected; this.data.applyStarted=true; this.rememberImport(); this.save();
       this.data.application=await this.applyPlan({profileId:this.data.profileId,inventory:this.data.inventory,proposal:selected,scope,signal});
       this.data.status='applied';
+      this.rememberImport();
     });
   }
   cancel(scope) { this.guard(scope); this.controller?.abort(); return this.state(scope); }
@@ -147,6 +201,7 @@ class LocalDiscoveryHost {
     this.guard(scope); if(!this.data.inventory) fail('DISCOVERY_EMPTY','请先扫描');
     const value=clone(this.data);
     if(proposal) { const validation=validateRecommendations(proposal,{inventory:this.data.inventory,existingBots:this.getBots()}); if(!validation.valid) fail('DISCOVERY_INVALID_PROPOSAL',validation.errors.join('；')); value.proposal=validation.value; }
+    if(value.proposal) this.rememberImport(value);
     return {ok:true,json:JSON.stringify({schemaVersion:'openbot.meta-profile-export/1',...value},null,2)};
   }
   async bindDiscoveredRoot({workspace,spaceId,scopeRevision,projectId,scanProject,operationId}) {

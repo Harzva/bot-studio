@@ -184,15 +184,26 @@ async function run() {
   const proposal = discovery().proposal;
   await page.locator('[data-owld-workspace-name="' + proposal.workspaces[0].id + '"]').fill('文旅工作空间（已编辑）');
   await waitDiscoveryTerminal('ready'); await shot('proposal-light-zh');
+  await (await app.browserWindow(page)).evaluate(win=>win.setSize(980,860));await shot('proposal-light-zh-980');
+  await page.locator('.owld-content').evaluate(node=>node.scrollTop=node.scrollHeight);await shot('proposal-bottom-light-zh-980');
+  await (await app.browserWindow(page)).evaluate(win=>win.setSize(1440,980));
   await action('export'); await until(() => fs.existsSync(exportPath), 'native JSON export');
   const exported = JSON.parse(fs.readFileSync(exportPath));
   check('Export uses native destination and contains valid Meta Profile JSON', exported.schemaVersion === 'openbot.meta-profile-export/1' && exported.inventory.projects.length === 1 && exported.proposal.workspaces[0].name === '文旅工作空间（已编辑）' && !JSON.stringify(exported).includes(token));
+  await app.evaluate(({dialog},file)=>{dialog.showOpenDialog=async()=>({canceled:false,filePaths:[file]});dialog.showMessageBox=async()=>({response:0});},exportPath);
+  await action('import');await until(()=>discovery().status==='ready','native file import verified');await waitDiscoveryTerminal('ready');
+  check('Native file import restores edited proposal through host validation without another model call',discovery().proposal.workspaces[0].name==='文旅工作空间（已编辑）'&&requests.filter(r=>r.kind==='analysis').length===1);
+  await shot('import-ready-light-zh');
   await action('apply'); await until(() => ['applied','failed'].includes(discovery().status), 'workspace initialization');
   check('Edited plan creates workspace, project, disabled-tools DSH bot and root binding', discovery().status === 'applied' && discovery().application.entities.workspaces[0].name === '文旅工作空间（已编辑）' && discovery().application.entities.projects.length === 1 && discovery().application.entities.roots.length === 1);
   const applied = discovery().application; report.mapping = applied.mapping;
   const newBot = saved().bots.find(bot => bot.id === Object.values(applied.mapping.bots)[0]);
   check('Initializer binds DeepSeek provider while existing Bot and messages remain intact', newBot.model === 'deepseek-flash' && newBot.providerId === 'owned_discovery' && newBot.toolsEnabled === false && JSON.stringify(saved().bots.find(bot => bot.id === originalBot.id)) === JSON.stringify(originalSavedBot));
-  await waitDiscoveryTerminal('applied'); await shot('applied-light-zh'); await action('close');
+  await waitDiscoveryTerminal('applied'); await shot('applied-light-zh');
+  const beforeImportAgain=JSON.stringify(discovery().application),botCountBeforeImport=saved().bots.length;
+  await action('import');await until(()=>discovery().status==='applied','applied import replay');await waitDiscoveryTerminal('applied');
+  check('Reimport returns the same complete mapping and does not create duplicate bots or spaces',JSON.stringify(discovery().application)===beforeImportAgain&&saved().bots.length===botCountBeforeImport);
+  await shot('import-applied-light-zh');await action('close');
   const spaceId = Object.values(applied.mapping.workspaces)[0], projectId = applied.entities.projects[0].id;
   await more(page, '#btn-space-mode');
   await page.locator('[data-space-mode-select="' + spaceId + '"]').click();
@@ -313,6 +324,7 @@ async function run() {
   check('Visible Retry recovers analysis through actual DSH', discovery().status === 'ready');
   serverMode = 'hold-analysis'; const beforeHold = requests.length;
   await action('analyze'); await until(() => requests.length > beforeHold && discovery().status === 'analyzing', 'held DSH request starts');
+  await page.locator('[data-owld-action="stop"]').waitFor({state:'visible'});await shot('analysis-running-dark-en-980');
   await action('stop'); await until(() => discovery().status === 'cancelled', 'UI Stop cancels actual DSH analysis', 90000);
   check('Stop visibly cancels analysis and retains earlier applied objects without another initialization', discovery().status === 'cancelled' && saved().bots.length === 2 && requests.filter(item => item.kind === 'chat').length === 1);
   await waitDiscoveryTerminal('cancelled'); await shot('analysis-cancelled-dark-en-980');
@@ -329,7 +341,9 @@ async function run() {
   finally {
     if(app) { try { report.quit = await gracefulClose(app, output, { timeoutMs: 45000 }); } catch(error) { failure ||= error; report.quit = error.quitProof || { error: error.message }; } }
     server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
-    report.ok = !failure; report.failure = failure?.message || null; report.sourceEnd = fingerprint(root).sourceSha256;
+    report.sourceEnd = fingerprint(root).sourceSha256;
+    if(report.sourceEnd!==report.sourceStart) failure ||= new Error('Source changed during acceptance');
+    report.ok = !failure; report.failure = failure?.message || null;
     report.stderr = stderr.join('').slice(-30000); report.at = new Date().toISOString();
     // Retain a failing private fixture for diagnosis; successful private data is disposable.
     if(!failure) fs.rmSync(owned, { recursive: true, force: true });

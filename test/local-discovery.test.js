@@ -5,6 +5,21 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { scanLocalDiscovery } = require('../src/local-discovery');
+test('selected roots are scanned before deep descendants consume the shared budget',async t=>{
+  const {root,write}=await fixture(t);
+  await write('a/package.json','{"name":"a"}');await write('z/package.json','{"name":"z"}');
+  for(let i=0;i<30;i++)await write(`a/deep/${i}.txt`,'unread');
+  const result=await scanLocalDiscovery({roots:[path.join(root,'a'),path.join(root,'z')],limits:{maxEntries:10}});
+  assert.equal(result.projects.length,2);assert.equal(result.coverage.complete,false);
+});
+test('explicit source and content roots without manifests have entry-name evidence, not inferred agent ownership',async t=>{
+  const {root,write}=await fixture(t);
+  await write('swift/README.md','# Finder');await write('swift/Sources/main.swift','PRIVATE_SOURCE');
+  await write('memory/README.md','# Memory');await write('memory/00_Core/private.md','PRIVATE_MEMORY');
+  await write('tools/deploy.py','PRIVATE_SCRIPT');await write('tools/monitor.py','PRIVATE_SCRIPT');
+  const result=await scanLocalDiscovery({roots:['swift','memory','tools'].map(p=>path.join(root,p))});
+  assert.equal(result.projects.length,3);assert.ok(result.projects.every(p=>p.ownership==='unknown'&&p.evidenceRefs.length));assert.doesNotMatch(JSON.stringify(result),/PRIVATE_/);
+});
 async function fixture(t) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'openbot-discovery-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));

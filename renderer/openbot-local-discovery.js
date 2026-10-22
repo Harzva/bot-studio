@@ -3,7 +3,7 @@
   'use strict';
 
   var activeDialog = null;
-  var retryableActions = ['scan', 'analyze', 'apply', 'export'];
+  var retryableActions = ['scan', 'analyze', 'apply', 'export', 'import'];
   var busyStatuses = ['scanning', 'analyzing', 'applying'];
 
   function tr(zh, en) {
@@ -236,7 +236,7 @@
   DiscoveryDialog.prototype.syncState = function (result, action) {
     this.state = stateObject(result);
     if (this.state.proposal) {
-      if (!this.draftProposal || this.state.applyStarted === true || action === 'analyze') {
+      if (!this.draftProposal || this.state.applyStarted === true || action === 'analyze' || action === 'import') {
         this.draftProposal = clone(this.state.proposal);
       }
     } else if (this.state.applyStarted !== true) {
@@ -349,6 +349,8 @@
     return this.runAction('chooseRoots', {}, { newOperation: true });
   };
 
+  DiscoveryDialog.prototype.importProfile = function () { return this.runAction('import', {}); };
+
   DiscoveryDialog.prototype.scan = function () { return this.runAction('scan', {}); };
 
   DiscoveryDialog.prototype.analyze = function () { return this.runAction('analyze', {}); };
@@ -448,10 +450,17 @@
       });
       rootSection.appendChild(rootList);
     }
+    var rootActions = el('div', 'owld-root-actions');
     var choose = button(busy ? tr('正在处理…', 'Working…') : tr('选择目录…', 'Choose folders…'), 'owld-secondary', function () { self.chooseRoots(); });
     choose.dataset.owldAction = 'choose-roots';
     choose.disabled = busy || !this.canStartDiscovery();
-    rootSection.appendChild(choose);
+    rootActions.appendChild(choose);
+    var importing = this.localAction === 'import';
+    var importButton = button(importing ? tr('正在导入…', 'Importing…') : tr('导入 Meta Profile…', 'Import Meta Profile…'), 'owld-secondary owld-import-profile', function () { self.importProfile(); });
+    importButton.dataset.owldAction = 'import';
+    importButton.disabled = busy || !this.canStartDiscovery();
+    rootActions.appendChild(importButton);
+    rootSection.appendChild(rootActions);
     this.content.appendChild(rootSection);
 
     if (this.state.inventory) this.renderInventory(this.content);
@@ -489,7 +498,8 @@
         footerLeft.appendChild(analyze);
       }
       var retryAction = String(this.state.retryAction || this.lastAction || '');
-      if (!this.planLocked() && (this.state.status === 'failed' || this.actionError) && retryableActions.indexOf(retryAction) >= 0) {
+      var retryAllowed = !this.planLocked() || retryAction === 'import' && this.applicationComplete();
+      if (retryAllowed && (this.state.status === 'failed' || this.actionError) && retryableActions.indexOf(retryAction) >= 0) {
         var retry = button(tr('重试', 'Retry'), 'owld-secondary', function () { self.retry(); });
         retry.dataset.owldAction = 'retry';
         footerLeft.appendChild(retry);
@@ -630,7 +640,16 @@
     var section = el('section', 'owld-section owld-proposal');
     section.appendChild(el('h3', '', tr('Meta Profile 建议', 'Meta Profile recommendations')));
     section.appendChild(el('p', 'owld-help', tr('建议由 DSH + DeepSeek Flash 生成；应用前可修改名称、项目和 BOT 成员。', 'Recommendations use DSH + DeepSeek Flash. Edit workspace names, projects, and BOT members before applying.')));
-    if (locked) section.appendChild(el('p', 'owld-coverage-note', tr('初始化计划已冻结。请继续初始化，完成后可重新扫描目录。', 'The initialization plan is frozen. Resume it to finish; you can scan again after it completes.')));
+    if (locked) {
+      var hasCompletedApplication = this.applicationComplete() || this.state.status === 'applied';
+      var recoveryPending = this.state.applyStarted === true && ['failed', 'cancelled'].indexOf(String(this.state.status || '')) >= 0;
+      var lockedCopy = hasCompletedApplication
+        ? tr('初始化已完成。可以重新扫描目录或导入 Meta Profile。', 'Initialization is complete. You can scan folders again or import a Meta Profile.')
+        : recoveryPending
+          ? tr('初始化计划已冻结。请继续初始化，完成后可重新扫描目录。', 'The initialization plan is frozen. Resume it to finish; you can scan again after it completes.')
+          : tr('初始化正在进行，方案已锁定；完成后可重新扫描目录。', 'Initialization is in progress and the plan is locked. You can scan folders again when it completes.');
+      section.appendChild(el('p', 'owld-coverage-note', lockedCopy));
+    }
     if (!workspaces.length) section.appendChild(el('div', 'owld-empty', tr('服务未返回工作空间建议。', 'The service returned no workspace recommendations.')));
     workspaces.forEach(function (workspace, index) {
       var item = el('section', 'owld-workspace');

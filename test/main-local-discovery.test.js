@@ -94,6 +94,16 @@ test('native export replaces final symlink atomically with a private file and le
   const host={guard(){},export:()=>({ok:true,json:JSON.stringify({schemaVersion:'openbot.meta-profile-export/1',inventory:{id:'scan_owned'}})})};
   const invoke=ipcFixture(host,{showSaveDialog:async()=>({canceled:false,filePath:selected})});const reply=await invoke('export',{scope:{spaceId:'personal',scopeRevision:1},filePath:'/renderer/injected'});assert.equal(reply.ok,true);assert.equal(reply.path,selected);assert.equal(fs.lstatSync(selected).isSymbolicLink(),false);assert.equal(fs.statSync(selected).mode&0o777,0o600);assert.equal(fs.readFileSync(target,'utf8'),'untouched owner document');assert.equal(JSON.parse(fs.readFileSync(selected,'utf8')).inventory.id,'scan_owned');
 });
+test('Meta Profile import ignores renderer paths and requires the native root review before the host receives metadata',async t=>{
+  const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'openbot-main-import-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const file=path.join(dir,'profile.json');fs.writeFileSync(file,JSON.stringify({schemaVersion:'openbot.meta-profile-export/1',roots:[dir],inventory:{projects:[]},proposal:{schemaVersion:'openbot.discovery-recommendations/1',workspaces:[],bots:[],skills:[],continuity:[]}}));
+  const received=[];let response=1,reviews=0;
+  const host={guard(){},state:()=>({ok:true,status:'idle'}),importProfile:async(scope,value)=>{received.push({scope,value});return {ok:true,status:'scanning'};}};
+  const invoke=ipcFixture(host,{showOpenDialog:async()=>({canceled:false,filePaths:[file]}),showMessageBox:async(_win,input)=>{reviews++;assert.equal(input.detail,dir);return {response};}});
+  const scope={spaceId:'personal',scopeRevision:1};const cancelled=await invoke('import',{scope,path:'/injected'});assert.equal(cancelled.canceled,true,JSON.stringify(cancelled));assert.equal(received.length,0);
+  response=0;assert.equal((await invoke('import',{scope,path:'/injected'})).status,'scanning');assert.equal(reviews,2);assert.deepEqual(received[0].value.roots,[dir]);assert.equal(received[0].value.profileId,undefined);
+  host.importProfile=async()=>{throw Object.assign(Error('changed scope'),{code:'DISCOVERY_SCOPE'});};assert.equal((await invoke('import',{scope})).code,'DISCOVERY_SCOPE');
+});
 test('project chat eligibility follows actual workspace instance model when class and instance differ',async t=>{
   const {openOrgWorkspaceService}=require('../src/org-workspace-service');const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'openbot-chat-instance-review-'));let org;t.after(async()=>{await org?.close();fs.rmSync(dir,{recursive:true,force:true});});
   const bots=[{id:'instancebot',name:'Class Flash',model:'deepseek-flash',providerId:'flash-provider',harness:'dsh',agent:null,executionLocation:'local'}];org=await openOrgWorkspaceService({home:dir,getBots:()=>bots,getPrimaryBotId:()=>bots[0].id,runText:async()=>({text:'unused'})});const space=org.createSpace({name:'Instance scope',leaderBotId:'instancebot',memberBotIds:['instancebot']}).spaces.at(-1);const original=org.instance({spaceId:space.id,botId:'instancebot'});org.saveInstance({spaceId:space.id,botId:'instancebot',expectedRevision:original.revision,patch:{model:'other-model'}});

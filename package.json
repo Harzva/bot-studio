@@ -135,7 +135,7 @@
     "test:executors": "node --test test/executor-*.test.js test/main-executor-boundary.test.js test/channel-executor-model.test.js test/agent-runtime-cleanup.test.js test/agent-acp-state.test.js test/agent-configuration.test.js test/main-unified-executor-boundary.test.js",
     "test:executors-ui": "node test/unified-executors.e2e.js",
     "test:executors-native": "node test/executor-native-local.e2e.js",
-    "test:local-discovery": "node --test test/local-discovery.test.js test/discovery-profile.test.js test/local-discovery-host.test.js test/discovery-application.test.js test/project-conversation-service.test.js test/main-local-discovery.test.js",
+    "test:local-discovery": "node --test test/local-discovery.test.js test/discovery-profile.test.js test/local-discovery-host.test.js test/discovery-application.test.js test/project-conversation-service.test.js test/main-local-discovery.test.js test/discovery-import.test.js",
     "test:agent-history": "node --test test/agent-history.test.js",
     "test:project-navigation-ui": "node test/project-navigation-threads.e2e.js"
   },

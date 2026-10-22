@@ -2692,6 +2692,16 @@ function registerIpc() {
         assertExecutionOpen();
         return chosen.canceled?{...host.state(scope),canceled:true}:await host.chooseRoots(scope,chosen.filePaths);
       }
+      if(action==='import') {
+        const chosen=await dialog.showOpenDialog(win,{properties:['openFile'],title:uiText('导入 Meta Profile','Import Meta Profile'),filters:[{name:'Meta Profile JSON',extensions:['json']}]});
+        assertExecutionOpen(); host.guard(scope);
+        if(chosen.canceled||!chosen.filePaths.length)return {...host.state(scope),canceled:true};
+        const value=await require('./src/discovery-import').readDiscoveryImport(chosen.filePaths[0]);
+        const confirmation=await dialog.showMessageBox(win,{type:'question',title:uiText('核对导入目录','Review import folders'),message:uiText('核对这些本机项目目录并载入初始化方案？','Verify these local project folders and load the initialization plan?'),detail:value.roots.join('\n'),buttons:[uiText('核对并载入','Verify and load'),uiText('取消','Cancel')],defaultId:0,cancelId:1,noLink:true});
+        assertExecutionOpen(); host.guard(scope);
+        if(confirmation.response!==0)return {...host.state(scope),canceled:true};
+        return await host.importProfile(scope,value);
+      }
       if(action==='scan')return host.scan(scope);
       if(action==='analyze')return host.analyze(scope);
       if(action==='cancel')return host.cancel(scope);

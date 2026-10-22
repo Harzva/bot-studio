@@ -59,6 +59,7 @@
 .owld-section h3 { margin:0 0 5px; color:var(--text,#25272b); font-size:13px; font-weight:650; }
 .owld-help { margin:0 0 9px; color:var(--text-2,#656a72); font-size:11px; line-height:1.5; }
 .owld-empty { padding:5px 0; color:var(--text-3,#838790); font-size:11px; line-height:1.45; }
+.owld-root-actions { display:flex; flex-wrap:wrap; gap:7px; max-width:100%; margin-top:2px; }
 .owld-root-list { display:flex; flex-direction:column; gap:5px; margin:0 0 8px; padding:0; list-style:none; }
 .owld-root-row { display:flex; flex-direction:column; min-width:0; gap:2px; padding:6px 8px; border-left:2px solid var(--accent,#0b66d6); background:var(--bg-panel,#fff); }
 .owld-root-row strong { overflow:hidden; color:var(--text,#25272b); font-size:11px; font-weight:600; text-overflow:ellipsis; white-space:nowrap; }
