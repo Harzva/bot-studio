@@ -12,14 +12,19 @@ const { until, sleep, gracefulClose } = require('./org-chart-fixtures');
 
 const root = path.resolve(__dirname, '..');
 const output = path.resolve(process.env.OPENBOT_E2E_OUT || fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-typography-evidence-')));
-const owned = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-typography-owned-'));
-const home = path.join(owned, 'data'), userHome = path.join(owned, 'user');
+const harness = require('./full-integration-candidate-helper');
+const { preserveProfileArchive } = require('./unified-ui-archive-helper');
+const candidate = process.env.OPENBOT_E2E_APP || '';
+harness.validateFullIntegrationOutput(output);
+const candidateIdentity = candidate ? harness.validateFullIntegrationCandidate(candidate, output, root) : null;
+if (candidate) assert(candidateIdentity, 'Only the fixed verified candidate may run');
+const { owned, profile: home, env } = harness.createIsolatedUiHome('ob-font-');
+const archives = [];
 const preferenceFile = path.join(home, 'ui-appearance.json');
 const sourceBefore = fingerprint(root);
 const checks = [], screenshots = [], identities = [], teardown = [], errors = [], requests = [];
 let app, page, failure;
 fs.mkdirSync(output, { recursive: true });
-fs.mkdirSync(userHome, { recursive: true });
 const messages = Array.from({ length: 12 }, (_, i) => [
   { role: 'user', text: '第 ' + (i + 1) + ' 项：请整理今天的项目进展，并检查交付结果。', ts: 1700000000000 + i * 2000 },
   { role: 'bot', text: '已整理项目进展，接下来核对结果和需要确认的事项。\n\n' +
@@ -41,11 +46,8 @@ async function capture(name) {
   screenshots.push(name + '.png');
 }
 async function launch() {
-  const env = { ...process.env };
-  for (const key of Object.keys(env)) if (/^(OPENBOT_|GROKBOT_)/.test(key) || /API_KEY|API_BASE|BASE_URL|TOKEN|SECRET|PASSWORD/.test(key) ||
-    ['NODE_OPTIONS', 'ELECTRON_RUN_AS_NODE', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'KIMI_HOME'].includes(key)) delete env[key];
-  Object.assign(env, { HOME: userHome, OPENBOT_USERDATA: home, PATH: '/usr/bin:/bin' });
-  app = await _electron.launch({ executablePath: require('electron'), args: [root], cwd: root, env, timeout: 35000 });
+  if (candidate) assert.deepEqual(harness.validateFullIntegrationCandidate(candidate, output, root), candidateIdentity);
+  app = await _electron.launch({ executablePath: candidate ? path.join(candidate, 'Contents/MacOS/OpenBot') : require('electron'), args: candidate ? [] : [root], cwd: root, env, timeout: 35000 });
   page = await app.firstWindow({ timeout: 30000 });
   page.setDefaultTimeout(12000);
   page.on('pageerror', error => errors.push(error.message));
@@ -58,14 +60,18 @@ async function launch() {
   await page.emulateMedia({ colorScheme: appearance.effective, reducedMotion: 'reduce' });
   const identity = await app.evaluate(({ app }) => ({ path: app.getAppPath(), userData: app.getPath('userData'), packaged: app.isPackaged }));
   identity.sourceSha256 = (await page.evaluate(() => window.grokbot.info())).runtime.build.sourceSha256;
-  assert.equal(identity.path, root); assert.equal(identity.userData, home); assert.equal(identity.packaged, false);
+  assert.equal(identity.path, candidate ? path.join(candidate, 'Contents/Resources/app.asar') : root); assert.equal(identity.userData, home); assert.equal(identity.packaged, Boolean(candidate));
   assert.equal(identity.sourceSha256, sourceBefore.sourceSha256); identities.push(identity);
   assert.equal((await page.evaluate(() => window.grokbot.getConfig())).hasKey, false);
 }
 async function close() {
   if (!app) return;
-  const closing = app; app = null; page = null;
-  try { teardown.push(await gracefulClose(closing, output, { timeoutMs: 50000 })); }
+  const closing = app, pid = closing.process().pid;
+  try {
+    teardown.push(await gracefulClose(closing, output, { timeoutMs: 50000 }));
+    archives.push(await preserveProfileArchive({ home, output, pid }));
+    app = null; page = null;
+  }
   catch (error) { teardown.push(error.quitProof || { error: error.message }); throw error; }
 }
 async function metrics() {
@@ -215,9 +221,11 @@ async function assertTypography(font, size) {
   if (page) await capture('failure').catch(() => {});
 }).finally(async () => {
   try { await close(); } catch (error) { failure = failure || error; console.error(error.stack); process.exitCode = 1; }
-  if (teardown.length && teardown.every(item => item.graceful)) fs.rmSync(owned, { recursive: true, force: true });
+  if (!failure && !app && teardown.length && teardown.every(item => item.graceful) && archives.length === teardown.length && archives.every(item => item.ok)) {
+    try { harness.removeOwnedUiHome(owned); } catch (error) { failure = error; process.exitCode = 1; }
+  }
   fs.writeFileSync(path.join(output, 'receipt.json'), JSON.stringify({ ok: !failure, error: failure?.stack,
-    checks, screenshots, identities, teardown, rendererErrors: errors, externalRequests: requests,
+    checks, screenshots, identities, teardown, archives, candidateIdentity, packaged: Boolean(candidate), rendererErrors: errors, externalRequests: requests,
     sourceBefore, sourceAfter: fingerprint(root), owned, temporaryProfileRemoved: !fs.existsSync(owned) }, null, 2) + '\n');
   if (!failure) console.log('PASS chat typography: ' + checks.length + ' checks\n' + output);
 });

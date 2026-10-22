@@ -11,12 +11,15 @@ const { appAction } = require('./ui-helpers');
 const { gracefulClose } = require('./org-chart-fixtures');
 const { preserveProfileArchive } = require('./unified-ui-archive-helper');
 const root = path.resolve(__dirname, '..');
+const harness = require('./full-integration-candidate-helper');
+const candidate = process.env.OPENBOT_E2E_APP || '';
 const out = process.env.OPENBOT_ACCOUNT_EVIDENCE;
 assert(out && path.isAbsolute(out), 'Fresh explicit evidence path required');
+harness.validateFullIntegrationOutput(out);
+const candidateIdentity = candidate ? harness.validateFullIntegrationCandidate(candidate, out, root) : null;
+if (candidate) assert(candidateIdentity, 'Only the fixed verified candidate may run');
 fs.mkdirSync(out, { recursive: false, mode: 0o700 });
-const owned = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-account-ui-'));
-const home = path.join(owned, 'data'), userHome = path.join(owned, 'home');
-fs.mkdirSync(home, { mode: 0o700 }); fs.mkdirSync(userHome, { mode: 0o700 });
+const { owned, profile: home, env } = harness.createIsolatedUiHome('ob-account-');
 const language = process.env.OPENBOT_ACCOUNT_LANGUAGE === 'en' ? 'en' : 'zh-CN';
 fs.writeFileSync(path.join(home, 'ui-appearance.json'), JSON.stringify({ schema: 1, theme: 'light', language }));
 const botId = 'account_owned_bot';
@@ -28,7 +31,7 @@ new Store(home).save({ bots: [{ id: botId, name: '账号页验收伙伴', avatar
   messages: [], files: [], skills: [], channels: { telegram: { connected: false, token: '' } }, memory: { profile: '', journal: [] } }],
   primaryBotId: botId, activeId: botId, view: 'chat', configOpen: false, orgMinimal: false });
 const source = fingerprint(root);
-const evidence = { ok: false, language, sourceSha256: source.sourceSha256, packaged: false, checks: [], screenshots: [], errors: [], requests: [], liveMailAuthorization: false };
+const evidence = { ok: false, language, sourceSha256: source.sourceSha256, packaged: Boolean(candidate), candidateIdentity, checks: [], screenshots: [], errors: [], requests: [], liveMailAuthorization: false };
 let app, page, failure;
 function check(name, value) { assert(value, name); evidence.checks.push(name); console.log('PASS ' + name); }
 async function shot(name, target) {
@@ -55,17 +58,16 @@ async function twoColumnCards(label) {
 }
 (async () => {
   try {
-    const env = { HOME: userHome, CODEX_HOME: path.join(userHome, '.codex'), CLAUDE_CONFIG_DIR: path.join(userHome, '.claude'),
-      KIMI_HOME: path.join(userHome, '.kimi'), XDG_CONFIG_HOME: path.join(userHome, '.config'), XDG_DATA_HOME: path.join(userHome, '.local/share'),
-      OPENBOT_USERDATA: home, TMPDIR: os.tmpdir(), PATH: '/usr/bin:/bin', LANG: 'en_US.UTF-8', TZ: 'Asia/Shanghai' };
-    app = await _electron.launch({ executablePath: require('electron'), args: [root], cwd: root, env, timeout: 45000 });
+    if (candidate) assert.deepEqual(harness.validateFullIntegrationCandidate(candidate, out, root), candidateIdentity);
+    app = await _electron.launch({ executablePath: candidate ? path.join(candidate, 'Contents/MacOS/OpenBot') : require('electron'), args: candidate ? [] : [root], cwd: root, env, timeout: 45000 });
     page = await app.firstWindow(); page.setDefaultTimeout(10000);
     page.on('pageerror', e => evidence.errors.push(e.message));
     page.on('request', r => { if (/^https?:/.test(r.url())) evidence.requests.push(r.url()); });
     await page.locator('#btn-settings').waitFor();
     await (await app.browserWindow(page)).evaluate(win => win.setSize(1440, 940));
     evidence.identity = await app.evaluate(({ app }) => ({ appPath: app.getAppPath(), home: app.getPath('userData'), packaged: app.isPackaged, executable: process.execPath }));
-    assert.equal(evidence.identity.home, home); assert.equal(evidence.identity.appPath, root); assert.equal(evidence.identity.packaged, false);
+    assert.equal(evidence.identity.home, home); assert.equal(evidence.identity.appPath, candidate ? path.join(candidate, 'Contents/Resources/app.asar') : root); assert.equal(evidence.identity.packaged, Boolean(candidate));
+    assert.equal((await page.evaluate(() => window.grokbot.info())).runtime.build.sourceSha256, source.sourceSha256);
     await theme('light'); await openApps();
     await page.waitForFunction(() => window.OpenBotFeishuAccounts.snapshot().loaded);
     const cards = page.locator('.apps-grid > .apps-card[data-app]');
@@ -194,8 +196,11 @@ async function twoColumnCards(label) {
       try { evidence.exit = await gracefulClose(app, out); evidence.archive = await preserveProfileArchive({ home, output: out, pid }); }
       catch (error) { evidence.exitFailure = error.stack; failure = failure || error; evidence.ok = false; }
     }
+    if (!failure && evidence.archive?.ok) {
+      try { harness.removeOwnedUiHome(owned); } catch (error) { failure = error; evidence.ok = false; evidence.cleanupFailure = error.stack; }
+    }
+    evidence.ownedRemoved = !fs.existsSync(owned);
     fs.writeFileSync(path.join(out, 'result.json'), JSON.stringify(evidence, null, 2) + '\n');
-    if (!failure) fs.rmSync(owned, { recursive: true });
   }
   if (failure) throw failure;
 })().catch(error => { console.error(error.stack); process.exitCode = 1; });
