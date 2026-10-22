@@ -39,6 +39,7 @@ contextBridge.exposeInMainWorld('grokbot', {
 
   loadState: () => ipcRenderer.invoke('state:load'),
   saveState: (state) => ipcRenderer.invoke('state:save', state),
+  localDiscovery: (action, input) => ipcRenderer.invoke('local-discovery:action', action, input),
   unifiedWorkspaceState: input => ipcRenderer.invoke('unified-workspace:state', input),
   unifiedWorkspaceCodexHistory: input => ipcRenderer.invoke('unified-workspace:codex-history', input),
   unifiedWorkspacePauseIndex: (input) => ipcRenderer.invoke('unified-workspace:pause-index', input),

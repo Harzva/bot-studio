@@ -629,15 +629,29 @@ async function openOrgWorkspaceService({ home, getBots, getPrimaryBotId, runText
         return state();
       },
       createSpace(input) {
-        object(input, ['name', 'leaderBotId', 'memberBotIds'], ['name', 'leaderBotId', 'memberBotIds']);
+        object(input, ['name', 'leaderBotId', 'memberBotIds', 'requestId'], ['name', 'leaderBotId', 'memberBotIds']);
         const bots = synchronize(), known = new Set(bots.map(bot => bot.id));
         const members = dataArray(input.memberBotIds, 500).map(id), leader = id(input.leaderBotId);
         if (!members.length || new Set(members).size !== members.length || members.some(botId => !known.has(botId)) || !members.includes(leader)) {
           fail('ORG_INVALID_MEMBERS', '成员须为当前Bot，负责人须同时属于成员。');
         }
         const snapshot = store.snapshot(), organization = snapshot.organization;
-        const spaceId = uid('space_');
-        organization.spaces.push({ id: spaceId, name: text(input.name, 120).trim(), leaderBotId: leader,
+        const name = text(input.name, 120).trim();
+        let spaceId = uid('space_');
+        if (input.requestId !== undefined) {
+          const request = conversationId(input.requestId);
+          // Encode the frozen creation digest in the durable identity: no new
+          // store schema or mutable display fields are used as retry evidence.
+          const prefix = 'space_req_' + digest(request).slice(0, 32) + '_';
+          spaceId = prefix + digest({ name, leaderBotId: leader, memberBotIds: members }).slice(0, 32);
+          const prior = organization.spaces.find(space => space.id.startsWith(prefix));
+          if (prior) {
+            if (prior.id !== spaceId) fail('ORG_REQUEST_CONFLICT', '空间创建请求已用于另一份内容。');
+            reconcileInstances();
+            return state();
+          }
+        }
+        organization.spaces.push({ id: spaceId, name, leaderBotId: leader,
           memberBotIds: members, groupConversationId: 'group:' + spaceId });
         coreWrite(() => store.replaceOrganization(ownerScope(), organization, snapshot.revision)); reconcileInstances(); notify();
         return state();

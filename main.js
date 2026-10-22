@@ -48,6 +48,10 @@ const { taskInstanceDirectory } = require('./src/task-instance');
 const llm = require('./src/llm');
 const { AgentRuntime } = require('./src/agent-runtime');
 const { UnifiedWorkspaceService } = require('./src/unified-workspace-service');
+const { LocalDiscoveryHost } = require('./src/local-discovery-host');
+const { DiscoveryApplication } = require('./src/discovery-application');
+const { ProjectConversationService } = require('./src/project-conversation-service');
+let localDiscoveryHost, projectConversationService;
 const { TeamAsyncService } = require('./src/team-async-service');
 const { sharedBotRuntimeGate } = require('./src/bot-runtime-gate');
 const { createProjectCollaborationHost } = require('./src/project-collaboration-host');
@@ -578,6 +582,88 @@ function getProjectCollaborationHost() {
   return projectCollaborationHost;
 }
 
+function discoveryProvider() {
+  const views = config.view();
+  const profile = views.profiles.find(row => row.hasKey && row.model === 'deepseek-flash');
+  if (profile) return profile.id;
+  for (const bot of currentState.bots) {
+    try { const api = botApiSettings(bot, config.effective(bot.providerId));
+      if (!bot.agent?.id && api.model === 'deepseek-flash' && api.apiKey && bot.providerId) return bot.providerId;
+    } catch (_) {}
+  }
+  const api = config.effective();
+  if (api.apiKey && (api.model === 'deepseek-flash' || currentState.bots.some(bot => !bot.agent?.id && bot.model === 'deepseek-flash' && !bot.providerId))) return api.profileId || '';
+  throw Object.assign(new Error('请先在模型连接中配置 DeepSeek Flash；本功能只使用 DSH + DeepSeek Flash'), { code: 'DISCOVERY_MODEL_REQUIRED' });
+}
+async function getLocalDiscoveryHost() {
+  if (localDiscoveryHost) return localDiscoveryHost;
+  const workspace = await getUnifiedWorkspaceService(), organization = await getOrgWorkspaceService();
+  if (localDiscoveryHost) return localDiscoveryHost;
+  const authorize = scope => { assertExecutionOpen(); workspace.selection(scope.spaceId); return true; };
+  const actor = () => ({ id:'meta_profile_generator', name:'Meta Profile', providerId:discoveryProvider(), model:'deepseek-flash', harness:'dsh', toolsEnabled:false, executionLocation:'local', temperature:0.2 });
+  const executor = createOrgWorkspaceExecutor({ rootDir:path.join(app.getPath('userData'),'local-discovery','analysis-runtime'),
+    getBot: id => id === 'meta_profile_generator' ? actor() : null,
+    getEffectiveConfig: id => config.effective(id), apiSettings:botApiSettings, assertOpen:assertExecutionOpen });
+  const application = new DiscoveryApplication({ dir:path.join(app.getPath('userData'),'local-discovery','applications'),workspace,organization,
+    getBots:()=>currentState.bots,
+    authorize:({scope})=>authorize(scope),
+    createBot:async input=>{
+      const providerId=discoveryProvider();
+      const result=await botCreation.create(input); assertExecutionOpen();
+      const bot=botById(result.botId);
+      // Only this initializer's own new, idempotently created bot may be bound.
+      if(bot?.creationRequest?.id !== input.requestId) throw new Error('初始化 BOT 身份冲突');
+      if(bot.providerId && bot.providerId !== providerId) throw Object.assign(new Error('初始化 BOT 的模型连接已变化，请核查现有 BOT 后重试'),{code:'DISCOVERY_BOT_CHANGED'});
+      if(bot.providerId !== providerId) {
+        const next={...currentState,bots:currentState.bots.map(row=>row.id===bot.id?{...row,providerId}:row)};
+        const saved=store.save(next); if(!saved.ok) throw new Error('初始化 BOT 模型绑定未保存'); replaceCurrentState(next);
+      }
+      sendWorkbench('state:changed',currentState);
+      return result;
+    },
+    bindRoot: input=>localDiscoveryHost.bindDiscoveredRoot({...input,workspace}) });
+  const home=require('node:os').homedir();
+  const candidates=[{path:process.env.CODEX_HOME||path.join(home,'.codex'),runtime:'codex'},...['claude','cursor','hermes','workbuddy','zcode'].map(runtime=>({path:path.join(home,'.'+runtime),runtime}))];
+  let homeCandidates=candidates;
+  if(process.env.OPENBOT_DISCOVERY_AGENT_HOMES_JSON !== undefined) {
+    homeCandidates=JSON.parse(process.env.OPENBOT_DISCOVERY_AGENT_HOMES_JSON);
+    if(!Array.isArray(homeCandidates)||homeCandidates.length>32||homeCandidates.some(row=>!row||typeof row.path!=='string'||!path.isAbsolute(row.path)||typeof row.runtime!=='string'||!/^[a-z][a-z0-9-]{0,39}$/.test(row.runtime))) throw new Error('Invalid discovery agent home configuration');
+  }
+  const agentHomes=homeCandidates.filter(row=>{ try {const stat=fs.lstatSync(row.path);return stat.isDirectory()&&!stat.isSymbolicLink();}catch(_){return false;} });
+  localDiscoveryHost = new LocalDiscoveryHost({ dir:path.join(app.getPath('userData'),'local-discovery'),authorize,getBots:()=>currentState.bots,agentHomes,
+    validatePlan:proposal=>proposal.workspaces.filter(group=>!group.botIds.some(id=>{
+      if(proposal.bots.some(row=>row.id===id&&row.action==='create')) return true;
+      const bot=botById(id); if(!bot||bot.agent?.id||hasWorkspaceBinding(bot)||isNodeBot(id)||['node','remote'].includes(bot.executionLocation))return false;
+      try{const api=botApiSettings(bot,config.effective(bot.providerId));return api.apiKey&&api.model==='deepseek-flash'&&agentDriver.describeAgentDriver(bot.harness||undefined).id==='dsh';}catch(_){return false;}
+    })).map(group=>'工作空间 '+group.name+' 需要至少一个本机 DSH + DeepSeek Flash BOT'),
+    analyze:async({messages,signal,scope})=>{
+      authorize(scope); const bot=actor();
+      const result=await trackExecution(executor.runText({bot,scope:{botId:bot.id,orgSpaceId:null,conversationId:'meta-profile-'+require('node:crypto').randomUUID(),mode:'private'},messages,
+        signal:AbortSignal.any([signal,AbortSignal.timeout(180000)]),beforeModel:()=>authorize(scope)}));
+      return result.text;
+    },apply:input=>application.apply(input) });
+  return localDiscoveryHost;
+}
+async function getProjectConversationService() {
+  if(projectConversationService) return projectConversationService;
+  const workspace=await getUnifiedWorkspaceService();
+  if(projectConversationService) return projectConversationService;
+  projectConversationService=new ProjectConversationService({workspace,
+    authorizeScope:scope=>{assertExecutionOpen();workspace.selection(scope.spaceId);return true;},
+    getConversationBot:({spaceId})=>{
+      const hidden=new Set(currentState.hiddenBotIds||[]);
+      const bot=workspace.selection(spaceId).bots.find(row=>{
+        const value=workspace.getBot({spaceId,botId:row.id});
+        if(!value)return false;
+        if(hidden.has(value.id)||value.agent?.id||hasWorkspaceBinding(value)||isNodeBot(value.id)||['node','remote'].includes(value.executionLocation))return false;
+        try {const api=botApiSettings(value,config.effective(value.providerId));return api.apiKey&&api.model==='deepseek-flash'&&agentDriver.describeAgentDriver(value.harness||undefined).id==='dsh';}catch(_){return false;}
+      });
+      if(!bot) throw Object.assign(new Error('请为这个空间绑定一个本机 DSH + DeepSeek Flash BOT'),{code:'PC_MODEL_REQUIRED'});
+      return workspace.botReference(spaceId,bot.id);
+    }});
+  return projectConversationService;
+}
+
 async function getUnifiedWorkspaceService() {
   assertExecutionOpen();
   if (!unifiedWorkspaceServicePromise) unifiedWorkspaceServicePromise = (async () => {
@@ -586,7 +672,7 @@ async function getUnifiedWorkspaceService() {
     const team = await getTeamModeService();
     const dir = path.join(app.getPath('userData'), 'unified-workspace');
     const effectiveBot = ({ spaceId, botId }) => spaceId === 'personal' ? botById(botId) : org.unifiedContext({ spaceId, botId });
-    const describeExecution = ({ spaceId, bot }) => {
+    const describeExecution = ({ spaceId, bot, thread }) => {
       if (!bot) throw Object.assign(new Error('BOT 已删除'), { code: 'UW_BOT_REVOKED' });
       if (isNodeBot(bot.id) || ['node', 'remote'].includes(bot.executionLocation)) throw Object.assign(new Error('此任务入口暂不支持远端执行器'), { code: 'UW_REMOTE_UNSUPPORTED' });
       const native = Boolean(bot.agent?.id || hasWorkspaceBinding(bot));
@@ -594,6 +680,9 @@ async function getUnifiedWorkspaceService() {
       if (native && !spec) throw Object.assign(new Error('执行器配置不可用'), { code: 'UW_EXECUTOR_UNAVAILABLE' });
       const transport = native ? bot.agent.transport || spec.defaultTransport || (spec.cli ? 'cli' : 'acp') : 'api';
       const api = native ? null : botApiSettings(bot, config.effective(bot.providerId));
+      if (thread?.kind === 'chat' && (native || api.model !== 'deepseek-flash' || agentDriver.describeAgentDriver(bot.harness || undefined).id !== 'dsh')) {
+        throw Object.assign(new Error('项目讨论需要本机 DSH + DeepSeek Flash BOT；请核对原 BOT 配置'), { code: 'PC_MODEL_REQUIRED' });
+      }
       return { adapterId: native ? spec.id : agentDriver.describeAgentDriver(bot.harness || undefined).id, transport, spec,
         hostId: executionHost.describe().id, requestedModel: native ? bot.agent.model || null : bot.model || null,
         resolvedModel: native ? transport === 'cli' && (spec.id === 'codex' || spec.adapter?.capabilities?.models === 'cli-flag') ? bot.agent.model || null : null : api.model,
@@ -2329,7 +2418,7 @@ function stampName() {
 }
 
 function profileIdle() {
-  return !executionClosing && !projectCollaborationHost?.isBusy() && !magpieManager?.isBusy() && !supervisor?.state.missions.some(m => m.status === 'active') && !botServiceManager?.isBusy() && !feishuManager?.isBusy() && !streams.size && !toolRuns.size && !screenClaims.size && !healthChecks.size && !executions.size &&
+  return !executionClosing && !(typeof localDiscoveryHost !== 'undefined' && localDiscoveryHost?.job) && !projectCollaborationHost?.isBusy() && !magpieManager?.isBusy() && !supervisor?.state.missions.some(m => m.status === 'active') && !botServiceManager?.isBusy() && !feishuManager?.isBusy() && !streams.size && !toolRuns.size && !screenClaims.size && !healthChecks.size && !executions.size &&
     !(desktopSteering && desktopSteering.snapshot().lanes.some(lane => lane.activeStreamId || lane.pendingStreamId || lane.blocked)) &&
     !hub.chains.size && !hub.turns.size && !hub.pendingBindings.size && !cloudOnboarding?.active &&
     !board.list().some(t => ['queued', 'running'].includes(t.status) || t.remoteCancelPending || ['sending', 'unknown'].includes(t.remoteSubmission));
@@ -2527,6 +2616,39 @@ function registerIpc() {
         ...(error.operationId ? { operationId: error.operationId } : {}) };
     }
   };
+  handle('local-discovery:action', async (_event, action, input = {}) => {
+    try {
+      const scope=input.scope;
+      if (!scope || typeof scope.spaceId!=='string' || !Number.isSafeInteger(scope.scopeRevision) || scope.scopeRevision<0) throw Object.assign(new Error('工作空间范围无效'),{code:'UW_INVALID_SCOPE'});
+      assertExecutionOpen();
+      if(['projectChat','continueHistory'].includes(action)) {
+        const service=await getProjectConversationService();
+        const value=action==='projectChat'
+          ? await service.createChat({...scope,projectId:input.projectId,operationId:input.operationId,title:input.title})
+          : await service.continueCodex({...scope,projectId:input.projectId,operationId:input.operationId,sourceId:input.sourceId,sourceThreadId:input.sourceThreadId,explicitSelection:input.explicitSelection,title:input.title});
+        return {...value,threadRef:{type:'Thread',id:value.threadId},projectRef:{type:'Project',id:input.projectId},historyHandoff:value.entity?.historyHandoff};
+      }
+      const host=await getLocalDiscoveryHost(); host.guard(scope);
+      if(action==='state')return host.state(scope);
+      if(action==='chooseRoots') {
+        const chosen=await dialog.showOpenDialog(win,{properties:['openDirectory','multiSelections'],title:uiText('选择要发现的项目目录','Choose project folders to discover')});
+        assertExecutionOpen();
+        return chosen.canceled?{...host.state(scope),canceled:true}:await host.chooseRoots(scope,chosen.filePaths);
+      }
+      if(action==='scan')return host.scan(scope);
+      if(action==='analyze')return host.analyze(scope);
+      if(action==='cancel')return host.cancel(scope);
+      if(action==='apply') { discoveryProvider(); return host.apply(scope,input.proposal); }
+      if(action==='export') {
+        const value=host.export(scope,input.proposal);
+        const chosen=await dialog.showSaveDialog(win,{title:uiText('导出 Meta Profile','Export Meta Profile'),defaultPath:'openbot-meta-profile.json',filters:[{name:'JSON',extensions:['json']}]});
+        assertExecutionOpen();host.guard(scope);
+        if(chosen.canceled||!chosen.filePath)return {ok:true,canceled:true};
+        require('./src/unified-thread-store').atomicWrite(chosen.filePath,JSON.parse(value.json));return {ok:true,path:chosen.filePath};
+      }
+      throw Object.assign(new Error('未知发现操作'),{code:'DISCOVERY_INVALID_ACTION'});
+    }catch(error){return {ok:false,code:error.code||'DISCOVERY_FAILED',message:error.message, ...(error.targetThreadId?{targetThreadId:error.targetThreadId}:{})};}
+  });
   handle('unified-workspace:state', (_event, input) => unifiedReply(input, service => service.state(input)));
   handle('project-collaboration:enable', async (_event, input) => {
     try { return { ok: true, ...await getProjectCollaborationHost().enable(input?.enabled) }; }
@@ -4501,6 +4623,7 @@ app.on('before-quit', (event) => {
         return;
       }
     }
+    if (localDiscoveryHost) await localDiscoveryHost.close();
     if (projectCollaborationHost) await projectCollaborationHost.close();
     if (unifiedWorkspaceServicePromise) {
       try { await unifiedWorkspaceServicePromise.then(service => service.close(), () => undefined); }

@@ -1,0 +1,121 @@
+'use strict';
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
+const { scanLocalDiscovery } = require('../src/local-discovery');
+async function fixture(t) {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'openbot-discovery-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const write = async (name, body = '') => { const file = path.join(root, name); await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, body); };
+  return { root, write };
+}
+test('worktrees share a common repository identity; same names in different repos stay distinct', async t => {
+  const { root, write } = await fixture(t);
+  await write('main/.git/HEAD', 'ref: refs/heads/main');
+  await write('main/package.json', '{"name":"same-name"}');
+  await write('checkout/.git', `gitdir: ${root}/main/.git/worktrees/checkout\n`);
+  await write('checkout/package.json', '{"name":"same-name"}');
+  await write('other/.git/HEAD', 'ref: refs/heads/main');
+  await write('other/package.json', '{"name":"same-name"}');
+  const result = await scanLocalDiscovery({ roots: [root] });
+  assert.equal(result.projects.length, 2);
+  assert.equal(result.projects.find(p => p.checkoutPaths.length === 2).name, 'same-name');
+  assert.equal(result.coverage.complete, true);
+});
+test('does not recurse symlinks, dependencies, caches, backups or secret content', async t => {
+  const { root, write } = await fixture(t);
+  for (const folder of ['node_modules/hidden', 'cache/hidden', 'backups/hidden']) await write(`${folder}/package.json`, '{"name":"excluded"}');
+  await write('app/package.json', '{"name":"visible","scripts":{"postinstall":"MALICIOUS"},"token":"PRIVATE_SECRET"}');
+  await write('app/.env', 'PRIVATE_SECRET');
+  await write('app/AGENTS.md', 'PRIVATE_RULE_BODY');
+  await write('app/skills/tool/SKILL.md', 'PRIVATE_SKILL_BODY');
+  await fs.symlink(path.join(root, 'app'), path.join(root, 'alias'));
+  await fs.symlink(root, path.join(root, 'app/loop'));
+  const result = await scanLocalDiscovery({ roots: [root] });
+  assert.equal(result.projects.length, 1);
+  assert.equal(result.skills.length, 1);
+  assert.equal(result.memorySources.length, 1);
+  assert.ok(result.coverage.skipped.symlink >= 2);
+  assert.doesNotMatch(JSON.stringify(result), /PRIVATE_SECRET|PRIVATE_RULE_BODY|PRIVATE_SKILL_BODY|MALICIOUS/);
+});
+test('limits and abort produce explicit incomplete coverage, never fake completion', async t => {
+  const { root, write } = await fixture(t);
+  await write('deep/app/package.json', '{"name":"deep"}');
+  await write('package.json', '{"name":"root"}');
+  const depth = await scanLocalDiscovery({ roots: [root], limits: { maxDepth: 0 } });
+  assert.equal(depth.status, 'partial'); assert.ok(depth.coverage.limitsReached.includes('maxDepth'));
+  const bytes = await scanLocalDiscovery({ roots: [root], limits: { maxBytes: 1 } });
+  assert.ok(bytes.coverage.limitsReached.includes('maxBytes')); assert.equal(bytes.coverage.bytesRead, 0);
+  const entries = await scanLocalDiscovery({ roots: [root], limits: { maxEntries: 1 } });
+  assert.equal(entries.coverage.entriesVisited, 1); assert.ok(entries.coverage.limitsReached.includes('maxEntries'));
+  const controller = new AbortController(); controller.abort();
+  const cancelled = await scanLocalDiscovery({ roots: [root], signal: controller.signal });
+  assert.equal(cancelled.status, 'aborted'); assert.equal(cancelled.projects.length, 0); assert.equal(cancelled.coverage.complete, false);
+  const active = new AbortController();
+  const during = await scanLocalDiscovery({ roots: [root], signal: active.signal, onBatch: () => active.abort() });
+  assert.equal(during.status, 'aborted'); assert.equal(during.projects.length, 1);
+});
+test('README alone does not turn every directory into a project; content candidates need corroboration', async t => {
+  const { root, write } = await fixture(t);
+  await write('notes/README.md', '# Notes');
+  await write('factory/README.md', '# Publication factory'); await write('factory/drafts/one.md', 'PRIVATE_ARTICLE');
+  const result = await scanLocalDiscovery({ roots: [root] });
+  assert.equal(result.projects.length, 1); assert.equal(result.projects[0].type, 'content-candidate');
+  assert.doesNotMatch(JSON.stringify(result), /PRIVATE_ARTICLE/);
+});
+test('agent homes are opt in and metadata only, private sessions never read', async t => {
+  const { root, write } = await fixture(t);
+  await write('source/package.json', '{"name":"app"}');
+  await write('home/config.toml', 'token="PRIVATE_HOME_SECRET"');
+  await write('home/MEMORY.md', 'PRIVATE_MEMORY'); await write('home/sessions/private.jsonl', 'PRIVATE_CHAT');
+  const noHome = await scanLocalDiscovery({ roots: [path.join(root, 'source')] }); assert.equal(noHome.agentSources.length, 0);
+  const result = await scanLocalDiscovery({ roots: [path.join(root, 'source')], agentHomes: [{ path: path.join(root, 'home'), runtime: 'codex' }] });
+  assert.equal(result.agentSources.length, 1); assert.equal(result.memorySources.length, 1);
+  assert.doesNotMatch(JSON.stringify(result), /PRIVATE_HOME_SECRET|PRIVATE_MEMORY|PRIVATE_CHAT|private.jsonl/);
+});
+test('missing roots and symlink roots are reported without following them', async t => {
+  const { root } = await fixture(t); await fs.symlink(root, path.join(root, 'link'));
+  const result = await scanLocalDiscovery({ roots: [path.join(root, 'missing'), path.join(root, 'link')] });
+  assert.equal(result.status, 'partial'); assert.equal(result.projects.length, 0); assert.equal(result.coverage.exceptions.length, 2);
+});
+test('checkout identity detects path replacement without letting model choose a new path', async t => {
+  const { root, write } = await fixture(t);
+  await write('app/package.json', '{"name":"app"}');
+  const first = await scanLocalDiscovery({ roots: [root] });
+  const original = first.projects[0].checkoutIdentities[0];
+  assert.equal(original.path, first.projects[0].checkoutPaths[0]);
+  await fs.rename(path.join(root, 'app'), path.join(root, 'saved'));
+  await write('app/package.json', '{"name":"replacement"}');
+  const stat = await fs.stat(original.path, { bigint: true });
+  assert.notDeepEqual({ dev: String(stat.dev), ino: String(stat.ino) }, { dev: original.dev, ino: original.ino });
+});
+test('manifest and README extraction expose only short redacted labels', async t => {
+  const { root, write } = await fixture(t);
+  await write('app/package.json', JSON.stringify({ name: 'Application', apiKey: 'PRIVATE_CONFIG_SECRET', description: 'PRIVATE_DESCRIPTION', scripts: { start: 'PRIVATE_SCRIPT' } }));
+  await write('app/README.md', '# Product token=PRIVATE_TOKEN\nPRIVATE_BODY\n');
+  const result = await scanLocalDiscovery({ roots: [root] });
+  assert.equal(result.projects[0].name, 'Application');
+  assert.doesNotMatch(JSON.stringify(result), /PRIVATE_CONFIG_SECRET|PRIVATE_DESCRIPTION|PRIVATE_SCRIPT|PRIVATE_TOKEN|PRIVATE_BODY/);
+});
+test('Git repository modules become components without inflating project count or losing mini-program markers',async t=>{
+  const {root,write}=await fixture(t);await write('repo/.git/HEAD','ref: refs/heads/main');await write('repo/package.json','{"name":"Product"}');await write('repo/api/package.json','{"name":"API"}');await write('repo/miniprogram/project.config.json','{"projectname":"Mini program"}');await write('repo/miniprogram/.codex/ignored.json','PRIVATE_CONFIG_BODY');
+  const result=await scanLocalDiscovery({roots:[root]});assert.equal(result.projects.length,1);const project=result.projects[0];assert.equal(project.name,'Product');assert.equal(project.components.length,2);const mini=project.components.find(component=>component.name==='Mini program');assert.deepEqual(mini.manifests,['project.config.json']);assert.deepEqual(mini.agentMarkers,['.codex']);assert.ok(project.agentMarkers.includes('.codex'));assert.ok(mini.evidenceRefs.every(ref=>project.evidenceRefs.includes(ref)));assert.equal(project.checkoutIdentities.length,1);assert.doesNotMatch(JSON.stringify(result),/PRIVATE_CONFIG_BODY/);
+  const {buildAnalysisBatches}=require('../src/discovery-profile');const batches=buildAnalysisBatches(result);assert.equal(batches[0].projects[0].components.length,2);assert.doesNotMatch(JSON.stringify(batches),/canonicalPath|checkoutIdentities|"path"|gitCommonDir/);
+});
+test('non-Git manifest parent groups nested manifests but siblings and nested independent repositories remain projects',async t=>{
+  const {root,write}=await fixture(t);await write('suite/package.json','{"name":"Suite"}');await write('suite/frontend/package.json','{"name":"Frontend"}');await write('suite/deep/package/pyproject.toml','name = "Nested package"');await write('suite/independent/.git/HEAD','ref: refs/heads/main');await write('suite/independent/package.json','{"name":"Independent"}');await write('sibling/package.json','{"name":"Sibling"}');
+  const result=await scanLocalDiscovery({roots:[root]});assert.equal(result.projects.length,3);assert.equal(result.projects.find(project=>project.name==='Suite').components.length,2);assert.ok(result.projects.find(project=>project.name==='Independent'));assert.ok(result.projects.find(project=>project.name==='Sibling'));
+});
+test('content research parent never absorbs its nested standalone software projects',async t=>{
+  const {root,write}=await fixture(t);await write('research-space/README.md','# Research operations');await write('research-space/AGENTS.md','PRIVATE_RULES');await write('research-space/first/package.json','{"name":"First research project"}');await write('research-space/second/package.json','{"name":"Second research project"}');
+  const result=await scanLocalDiscovery({roots:[root]});assert.equal(result.projects.length,3);assert.equal(result.projects.filter(project=>project.type==='content-candidate').length,1);assert.ok(result.projects.every(project=>project.components.length===0));
+});
+test('components of multiple worktrees remain in one family with both checkout identities',async t=>{
+  const {root,write}=await fixture(t);await write('main/.git/HEAD','ref: refs/heads/main');await write('main/package.json','{"name":"Product"}');await write('main/module/package.json','{"name":"Module"}');await write('worktree/.git',`gitdir: ${root}/main/.git/worktrees/worktree\n`);await write('worktree/package.json','{"name":"Product"}');await write('worktree/module/package.json','{"name":"Module"}');
+  const result=await scanLocalDiscovery({roots:[root]});assert.equal(result.projects.length,1);const project=result.projects[0];assert.equal(project.checkoutPaths.length,2);assert.equal(project.checkoutIdentities.length,2);assert.equal(project.components.length,2);assert.equal(new Set(project.components.map(component=>component.path)).size,2);
+});
+test('overlapping chosen roots are traversed ancestor-first so selection order cannot inflate module count',async t=>{
+  const {root,write}=await fixture(t);await write('suite/package.json','{"name":"Suite"}');await write('suite/module/package.json','{"name":"Module"}');const result=await scanLocalDiscovery({roots:[path.join(root,'suite/module'),path.join(root,'suite')]});assert.equal(result.projects.length,1);assert.equal(result.projects[0].components.length,1);
+});

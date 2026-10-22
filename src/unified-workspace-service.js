@@ -513,7 +513,8 @@ class UnifiedWorkspaceService {
     const projectTaskIds = ref.type === 'Project' ? relations.filter(r => !r.endedAt && r.predicate === 'task_in_project').map(r => r.subjectRef.id) : [];
     const threadIds = ref.type === 'Thread' ? [ref.id] : ref.type === 'WorkTask' ? relations.filter(r => !r.endedAt && r.predicate === 'task_uses_thread').map(r => r.objectRef.id)
       : ref.type === 'Project' ? [...new Set([...projectTaskIds.flatMap(id => this.repository.queryRelations({ spaceId, ref: { type: 'WorkTask', id }, predicate: 'task_uses_thread' }).map(r => r.objectRef.id)),
-        ...allRuns.filter(run => run.projectRef?.id === ref.id).map(run => run.threadId)])] : [];
+        ...allRuns.filter(run => run.projectRef?.id === ref.id).map(run => run.threadId),
+        ...this.repository.listEntities({spaceId,type:'Thread'}).filter(thread => thread.primaryProjectId === ref.id).map(thread => thread.id)])] : [];
     // Project provenance is captured at dispatch. Moving a task later must not
     // relabel its past executions as work performed for the destination project.
     const runs = allRuns.filter(run => ref.type === 'Project' ? run.projectRef?.id === ref.id : ref.type === 'Run' ? run.id === ref.id : ref.type === 'BotInstanceRef' ? run.executorBotRef?.id === ref.id : threadIds.includes(run.threadId) || run.taskRef?.id === ref.id || (ref.type === 'RootBinding' && run.rootId === ref.id));
@@ -921,6 +922,8 @@ class UnifiedWorkspaceService {
     const botId = this.botId(spaceId, thread.botRef), bot = clone(this.getBot({ spaceId, botId }));
     if (!bot) fail('UW_BOT_REVOKED', 'BOT 已不可用');
     const descriptor = clone(this.describeExecution({ spaceId, bot, thread }));
+    const projectId = task?.primaryProjectId || thread.primaryProjectId || null;
+    if(projectId) this.read(spaceId,'Project',projectId);
     let root;
     if (input.rootId) root = this.root(spaceId, input.rootId);
     else if (task?.primaryProjectId) {
@@ -938,7 +941,7 @@ class UnifiedWorkspaceService {
     // recovery outbox. No recovery routine submits a prompt automatically.
     const runId = intent.runId;
     const initialRun = { type: 'Run', id: runId, threadId, adapterId: descriptor.adapterId, hostId: descriptor.hostId,
-      taskRef: task ? reference(task) : null, projectRef: task?.primaryProjectId ? { type: 'Project', id: task.primaryProjectId } : null,
+      taskRef: task ? reference(task) : null, projectRef: projectId ? { type: 'Project', id: projectId } : null,
       executorBotRef: thread.botRef, status: 'queued', requestedModel: descriptor.requestedModel || null, resolvedModel: descriptor.resolvedModel || null,
       modelEvidence: modelEvidence({ ...descriptor }), nativeSessionLinkId: null, sessionIdentity: identity, cwd, rootId: root?.id || null,
       capabilities: capabilityMatrix(descriptor), operationId, error: null };

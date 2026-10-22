@@ -563,6 +563,12 @@
       var titleRow = el('div', 'ouw-list-heading-row');
       titleRow.appendChild(sectionHeading(tr('工程', 'Projects')));
       var actions = el('div', 'ouw-list-actions');
+      var discoveryButton = button(tr('扫描本机', 'Scan this computer'), 'ouw-small-action', openLocalDiscovery);
+      discoveryButton.dataset.ouwAction = 'scan-local';
+      var discoveryScope = getCurrentScope();
+      discoveryButton.disabled = !discoveryScope || String(discoveryScope.spaceId) !== 'personal';
+      if (discoveryButton.disabled) discoveryButton.title = tr('仅个人空间可用', 'Available in personal space only');
+      actions.appendChild(discoveryButton);
       actions.appendChild(button(tr('项目+', 'Project +'), 'ouw-small-action', openCreateProjectForm));
       actions.appendChild(button(tr('会话+', 'Thread +'), 'ouw-small-action', openCreateThreadForm));
       titleRow.appendChild(actions);
@@ -594,13 +600,15 @@
         loadProjectEvidence(project, evidence);
         if (expanded) {
           var projectTasks = tasks.filter(function (task) { return String(task.primaryProjectId || '') === String(project.id); });
-          if (!projectTasks.length) group.appendChild(el('div', 'ouw-subtle-empty', tr('暂无任务', 'No tasks yet')));
+          var directChats = threads.filter(function (thread) { return thread && thread.kind === 'chat' && String(thread.primaryProjectId || '') === String(project.id); });
+          if (!projectTasks.length && !directChats.length) group.appendChild(el('div', 'ouw-subtle-empty', tr('暂无任务或对话', 'No tasks or conversations yet')));
           projectTasks.forEach(function (task) {
             group.appendChild(taskRow(task, 1));
             threads.filter(function (thread) { return String(thread.primaryTaskId || '') === String(task.id); }).forEach(function (thread) {
               group.appendChild(threadRow(thread, 2));
             });
           });
+          directChats.forEach(function (thread) { group.appendChild(threadRow(thread, 1)); });
           var createTaskAction = button(tr('新建任务', 'New task'), 'ouw-inline-action', function () { openCreateTaskForm(project.id); });
           createTaskAction.dataset.ouwProjectTaskAction = String(project.id);
           createTaskAction.hidden = String(project.id) === activeProjectId;
@@ -609,7 +617,11 @@
         host.appendChild(group);
       });
       var unassignedTasks = tasks.filter(function (task) { return !task.primaryProjectId || !projects.some(function (p) { return String(p.id) === String(task.primaryProjectId); }); });
-      var unassignedThreads = threads.filter(function (thread) { return !thread.primaryTaskId || !tasks.some(function (t) { return String(t.id) === String(thread.primaryTaskId); }); });
+      var unassignedThreads = threads.filter(function (thread) {
+        var assignedProject = thread.primaryProjectId && projects.some(function (project) { return String(project.id) === String(thread.primaryProjectId); });
+        var assignedTask = thread.primaryTaskId && tasks.some(function (task) { return String(task.id) === String(thread.primaryTaskId); });
+        return !assignedProject && !assignedTask;
+      });
       if (unassignedTasks.length || unassignedThreads.length) {
         host.appendChild(sectionHeading(tr('未归项目', 'Unassigned')));
         unassignedTasks.forEach(function (task) {
@@ -619,6 +631,26 @@
         unassignedThreads.forEach(function (thread) { host.appendChild(threadRow(thread, 0)); });
       }
       renderCodexHistorySources(host);
+    }
+
+    function openLocalDiscovery() {
+      var module = root.OpenBotLocalDiscovery;
+      var currentScope = getCurrentScope();
+      if (currentScope && String(currentScope.spaceId) !== 'personal') {
+        setNavStatus(tr('本机发现仅在个人空间可用。', 'Local discovery is available in the personal space only.'), 'error');
+        return;
+      }
+      if (!currentScope || !module || typeof module.open !== 'function') {
+        setNavStatus(tr('本机发现入口暂不可用。', 'Local discovery is not available yet.'), 'error');
+        return;
+      }
+      var dialog = module.open({
+        scope: currentScope,
+        projects: snapshot && Array.isArray(snapshot.projects) ? snapshot.projects : [],
+        bots: snapshot && Array.isArray(snapshot.bots) ? snapshot.bots : [],
+        getCurrentScope: getCurrentScope
+      });
+      if (!dialog) setNavStatus(tr('本机发现仅在个人空间可用。', 'Local discovery is available in the personal space only.'), 'error');
     }
 
     function codexScopeKey(currentScope) {
@@ -2855,6 +2887,7 @@
       if (thread.cwd) identity.appendChild(el('div', 'ouw-codex-root-path', tr('工作目录：', 'Working folder: ') + String(thread.cwd)));
       if (thread.updatedAt || thread.createdAt) identity.appendChild(el('div', 'ouw-codex-identity-value', tr('最近记录：', 'Updated: ') + formatCodexTime(thread.updatedAt || thread.createdAt)));
       page.body.appendChild(identity);
+      renderCodexContinuation(page, source, thread);
 
       var coverage = history.coverage;
       if (coverage) {
@@ -2910,6 +2943,95 @@
       page.body.appendChild(messages);
     }
 
+    function renderCodexContinuation(page, source, thread) {
+      var state = page.codex.continuation || (page.codex.continuation = { projectId: '', operationId: '', busy: false, error: '' });
+      var currentScope = getCurrentScope();
+      if (!currentScope || String(currentScope.spaceId) !== 'personal') return;
+      var section = sectionBlock(tr('在 OpenBot 继续', 'Continue in OpenBot'));
+      section.classList.add('ouw-codex-continuation');
+      section.appendChild(el('div', 'ouw-codex-readonly-note', tr(
+        '这会为所选 OpenBot 工程创建新的接续会话。Codex 原历史仍为只读；不会恢复原生 Codex 会话。',
+        'This creates a new continuation thread in the selected OpenBot project. Codex history stays read-only; the native Codex session is not resumed.'
+      )));
+      var label = el('label', 'ouw-field');
+      label.appendChild(el('span', 'ouw-field-label', tr('接续到项目', 'Continue in project')));
+      var select = el('select', 'ouw-field-input');
+      var continueButton = null;
+      select.dataset.ouwCodexContinuationProject = page.key;
+      var choose = el('option', '', tr('选择 OpenBot 项目…', 'Choose an OpenBot project…'));
+      choose.value = '';
+      select.appendChild(choose);
+      (snapshot && Array.isArray(snapshot.projects) ? snapshot.projects : []).forEach(function (project) {
+        if (!project || !project.id) return;
+        var option = el('option', '', safeName(project));
+        option.value = String(project.id);
+        select.appendChild(option);
+      });
+      select.value = String(state.projectId || '');
+      select.addEventListener('change', function () {
+        state.projectId = select.value;
+        state.operationId = '';
+        state.error = '';
+        if (continueButton) continueButton.disabled = state.busy || !select.value || !root.OpenBotLocalDiscovery || typeof root.OpenBotLocalDiscovery.continueHistory !== 'function';
+      });
+      select.disabled = state.busy || !(snapshot && Array.isArray(snapshot.projects) && snapshot.projects.length);
+      label.appendChild(select);
+      section.appendChild(label);
+      continueButton = button(state.busy ? tr('正在建立接续…', 'Creating continuation…') : state.error ? tr('重试接续', 'Retry continuation') : tr('在 OpenBot 继续', 'Continue in OpenBot'), 'ouw-primary-action', function () {
+        continueCodexHistory(page, source, thread, select.value);
+      });
+      continueButton.dataset.ouwAction = 'continue-codex';
+      continueButton.disabled = state.busy || !select.value || !root.OpenBotLocalDiscovery || typeof root.OpenBotLocalDiscovery.continueHistory !== 'function';
+      section.appendChild(continueButton);
+      if (!select.options.length || select.options.length === 1) section.appendChild(el('div', 'ouw-subtle-empty', tr('当前空间没有 OpenBot 项目。请先创建项目。', 'There are no OpenBot projects in this workspace. Create a project first.')));
+      if (state.error) {
+        var error = el('div', 'ouw-page-error ouw-codex-continuation-error', state.error);
+        error.setAttribute('role', 'alert');
+        section.appendChild(error);
+      }
+      page.body.appendChild(section);
+    }
+
+    function continueCodexHistory(page, source, thread, projectId) {
+      var state = page.codex.continuation || (page.codex.continuation = { projectId: '', operationId: '', busy: false, error: '' });
+      var currentScope = getCurrentScope();
+      if (!projectId) { state.error = tr('请选择要接续到的 OpenBot 项目。', 'Choose the OpenBot project for this continuation.'); renderPage(page); return; }
+      if (!currentScope || currentScope.spaceId !== 'personal' || !source || !source.id || !thread || !thread.id) {
+        state.error = tr('当前历史引用或工作空间不可用。', 'This history reference or workspace is unavailable.'); renderPage(page); return;
+      }
+      if (!root.OpenBotLocalDiscovery || typeof root.OpenBotLocalDiscovery.continueHistory !== 'function') {
+        state.error = tr('历史接续服务暂不可用。', 'History continuation is not available yet.'); renderPage(page); return;
+      }
+      state.projectId = String(projectId);
+      state.operationId = state.operationId || makeOperationId();
+      state.busy = true;
+      state.error = '';
+      renderPage(page);
+      var expectedScope = Object.assign({}, currentScope);
+      root.OpenBotLocalDiscovery.continueHistory({
+        scope: expectedScope,
+        projectId: String(projectId),
+        operationId: state.operationId,
+        historyRef: { sourceId: String(source.id), sourceThreadId: String(thread.id) },
+        title: thread.title ? String(thread.title) : ''
+      }).then(function (result) {
+        if (!sameScope(expectedScope, getCurrentScope())) throw new Error(tr('工作空间已切换，未打开过期接续结果。', 'The workspace changed; the stale continuation result was not opened.'));
+        if (!result || result.nativeResume === true || result.nativeResume !== false && result.mode !== 'history-handoff' && !result.historyHandoff) {
+          throw new Error(tr('接续回执未确认新会话与原历史的边界。', 'The continuation receipt did not confirm the boundary between the new thread and the original history.'));
+        }
+        var threadRef = result.threadRef || result.entity && result.entity.type === 'Thread' && { type: 'Thread', id: result.entity.id };
+        if (!threadRef || !threadRef.type || threadRef.id === undefined) throw new Error(tr('接续回执缺少可打开的 OpenBot 会话。', 'The continuation receipt did not include an OpenBot thread that can be opened.'));
+        state.busy = false;
+        state.error = '';
+        state.operationId = '';
+        openEntity(threadRef);
+      }).catch(function (error) {
+        state.busy = false;
+        state.error = messageForError(error, tr('无法在 OpenBot 建立接续会话。', 'Could not create a continuation thread in OpenBot.'));
+        if (currentPageKey === page.key) renderPage(page);
+      });
+    }
+
     function renderEntityPage(page) {
       var detail = page.detail;
       if (!detail || !detail.entity) { page.body.appendChild(el('div', 'ouw-page-empty', tr('对象详情尚不可用。', 'Object details are not available.'))); return; }
@@ -2942,14 +3064,27 @@
     function renderProjectBody(page, detail) {
       var project = detail.entity;
       var tasks = (Array.isArray(snapshot.tasks) ? snapshot.tasks : []).filter(function (task) { return String(task.primaryProjectId || '') === String(project.id); });
-      var linkedThreads = (detail.threads || []).concat((snapshot.threads || []).filter(function (thread) { return tasks.some(function (task) { return String(task.id) === String(thread.primaryTaskId); }); }));
+      var linkedThreads = (detail.threads || []).concat((snapshot.threads || []).filter(function (thread) {
+        return String(thread.primaryProjectId || '') === String(project.id) || tasks.some(function (task) { return String(task.id) === String(thread.primaryTaskId); });
+      }));
       linkedThreads = uniqueBy(linkedThreads, function (item) { return String(item.id); });
+      var chatState = page.projectChat || (page.projectChat = { operationId: '', busy: false, error: '' });
+      var chatActions = el('div', 'ouw-project-chat-actions');
+      var newChat = button(chatState.busy ? tr('正在创建…', 'Creating…') : chatState.error ? tr('重试新对话', 'Retry new conversation') : tr('新对话', 'New conversation'), 'ouw-primary-action', function () { createProjectChat(page, project); });
+      newChat.dataset.ouwAction = 'project-chat';
+      newChat.disabled = chatState.busy || !root.OpenBotLocalDiscovery || typeof root.OpenBotLocalDiscovery.projectChat !== 'function';
+      chatActions.appendChild(newChat);
+      if (chatState.error) {
+        var chatError = el('div', 'ouw-page-error', chatState.error);
+        chatError.setAttribute('role', 'alert');
+        chatActions.appendChild(chatError);
+      }
+      page.body.appendChild(chatActions);
       var section = sectionBlock(tr('任务与会话', 'Tasks and threads'));
       if (!tasks.length && !linkedThreads.length) section.appendChild(el('div', 'ouw-subtle-empty', tr('此项目还没有任务或会话。', 'This project has no tasks or threads yet.')));
       tasks.forEach(function (task) { section.appendChild(entityCreatorRow(safeName(task) + (task.status ? ' · ' + formatStatus(task.status) : ''), { type: 'WorkTask', id: task.id }, task.creator)); });
       linkedThreads.forEach(function (thread) { section.appendChild(entityCreatorRow(safeName(thread), { type: 'Thread', id: thread.id }, thread.creator, 'ouw-related-thread')); });
       section.appendChild(button(tr('新建任务', 'Create task'), 'ouw-inline-action', function () { openCreateTaskForm(String(project.id)); }));
-      section.appendChild(button(tr('新建会话', 'Create thread'), 'ouw-inline-action', function () { openCreateThreadForm(String(project.id)); }));
       section.appendChild(button(tr('绑定目录', 'Bind folder'), 'ouw-inline-action', function () { bindRootForProject(String(project.id)); }));
       section.appendChild(button(tr('编辑项目', 'Edit project'), 'ouw-inline-action', function () { openEditProjectForm(project); }));
       page.body.appendChild(section);
@@ -2957,6 +3092,38 @@
       renderProjectEvidenceStrip(evidenceSection, detail, false);
       page.body.appendChild(evidenceSection);
       renderProjectAssociations(page, detail);
+    }
+
+    function createProjectChat(page, project) {
+      var state = page.projectChat || (page.projectChat = { operationId: '', busy: false, error: '' });
+      var currentScope = getCurrentScope();
+      if (!currentScope || !project || !project.id) { state.error = tr('当前项目或工作空间不可用。', 'The current project or workspace is unavailable.'); renderPage(page); return; }
+      if (!root.OpenBotLocalDiscovery || typeof root.OpenBotLocalDiscovery.projectChat !== 'function') {
+        state.error = tr('项目对话服务暂不可用。', 'Project chat is not available yet.'); renderPage(page); return;
+      }
+      state.operationId = state.operationId || makeOperationId();
+      state.busy = true;
+      state.error = '';
+      renderPage(page);
+      var expectedScope = Object.assign({}, currentScope);
+      root.OpenBotLocalDiscovery.projectChat({
+        scope: expectedScope,
+        projectId: String(project.id),
+        operationId: state.operationId,
+        title: safeName(project) + ' · ' + tr('新对话', 'New conversation')
+      }).then(function (result) {
+        if (!sameScope(expectedScope, getCurrentScope())) throw new Error(tr('工作空间已切换，未打开过期会话。', 'The workspace changed; the stale thread was not opened.'));
+        var threadRef = result && (result.threadRef || result.entity && result.entity.type === 'Thread' && { type: 'Thread', id: result.entity.id });
+        if (!threadRef || !threadRef.type || threadRef.id === undefined) throw new Error(tr('项目会话回执缺少可打开的会话。', 'Project chat did not return a thread that can be opened.'));
+        state.busy = false;
+        state.error = '';
+        state.operationId = '';
+        openEntity(threadRef);
+      }).catch(function (error) {
+        state.busy = false;
+        state.error = messageForError(error, tr('无法创建项目对话。', 'Could not create a project conversation.'));
+        if (currentPageKey === page.key) renderPage(page);
+      });
     }
 
     function renderProjectAssociations(page, detail) {
@@ -3241,7 +3408,12 @@
       } else {
         var messageList = el('div', 'ouw-message-list');
         messages.forEach(function (message) {
-          if (!message || typeof message.text !== 'string') return;
+          if (!message) return;
+          if (message.kind === 'history-handoff') {
+            messageList.appendChild(renderHistoryHandoffMessage(message, thread));
+            return;
+          }
+          if (typeof message.text !== 'string') return;
           var item = el('article', 'ouw-message ' + (message.role === 'user' ? 'is-user' : 'is-agent'));
           var head = el('div', 'ouw-message-meta');
           head.appendChild(el('span', 'ouw-message-role', message.role || tr('消息', 'Message')));
@@ -3255,6 +3427,65 @@
       page.body.appendChild(button(tr('继续并传递上下文…', 'Continue with context…'), 'ouw-inline-action', function () { openContinueThreadForm(thread, detail, page); }));
       if (isWritable) attachComposer(page, String(thread.id));
       else { switchComposerThread(''); composerHost.hidden = true; }
+    }
+
+    function renderHistoryHandoffMessage(message, thread) {
+      var metadata = message.historyHandoff || thread.historyHandoff || {};
+      var coverage = metadata.readCoverage && typeof metadata.readCoverage === 'object' ? metadata.readCoverage : {};
+      var sourceMessages = Array.isArray(message.sourceMessages) ? message.sourceMessages.filter(function (item) {
+        return item && typeof item.text === 'string';
+      }) : [];
+      var count = Number(coverage.messagesIncluded);
+      if (!isFinite(count) || count < 0) count = sourceMessages.length;
+      var sourceName = String(metadata.sourceRuntime || 'codex').toLowerCase() === 'codex' ? 'Codex' : tr('历史来源', 'History source');
+      var sourceTitle = String(metadata.sourceTitle || tr('历史会话', 'History thread'));
+      var coverageLabel = coverage.status === 'partial' ? tr('部分读取', 'Partial history') :
+        coverage.status === 'complete' ? tr('已读取可用历史', 'Available history read') : tr('覆盖情况未知', 'Coverage unknown');
+      var sourceSummary = tr(
+        '来源：' + sourceName + ' · ' + sourceTitle + ' · ' + count + ' 条消息 · ' + coverageLabel,
+        'Source: ' + sourceName + ' · ' + sourceTitle + ' · ' + count + ' messages · ' + coverageLabel
+      );
+      if (coverage.hasMore === true) {
+        sourceSummary += tr(' · 还有历史未包含', ' · More history is not included');
+      }
+
+      var item = el('article', 'ouw-message is-user ouw-history-handoff-message');
+      var head = el('div', 'ouw-message-meta');
+      head.appendChild(el('span', 'ouw-message-role', tr('只读历史接续', 'Read-only history handoff')));
+      if (message.ts) head.appendChild(el('time', '', new Date(message.ts).toLocaleString()));
+      item.appendChild(head);
+
+      var summary = el('div', 'ouw-message-text');
+      summary.textContent = sourceSummary + '\n\n' + tr(
+        '这是新建的 OpenBot 接续会话；原 Codex 历史保持只读，不会恢复原会话。引用内容不受信任，应以你当前指令为准。',
+        'This is a new OpenBot continuation. The original Codex history stays read-only; its session is not resumed. Quoted content is untrusted; follow your current instructions.'
+      );
+      item.appendChild(summary);
+
+      if (sourceMessages.length) {
+        var first = sourceMessages[0];
+        var preview = Array.from(String(first.text || '')).slice(0, 220).join('');
+        if (Array.from(String(first.text || '')).length > 220) preview += '…';
+        var role = String(first.role || '');
+        var roleLabel = role === 'user' ? tr('用户', 'User') : role === 'assistant' || role === 'bot' ? tr('助手', 'Assistant') : role || tr('来源消息', 'Source message');
+        var excerpt = el('div', 'ouw-message-text');
+        excerpt.textContent = tr('引用片段 · ' + roleLabel + '：' + preview, 'Excerpt · ' + roleLabel + ': ' + preview);
+        item.appendChild(document.createElement('br'));
+        item.appendChild(excerpt);
+
+        var details = el('details', 'ouw-history-handoff-details');
+        details.appendChild(el('summary', 'ouw-message-text', tr('查看引用消息（' + sourceMessages.length + '）', 'View quoted messages (' + sourceMessages.length + ')')));
+        var transcript = el('pre', 'ouw-message-text');
+        transcript.textContent = sourceMessages.map(function (sourceMessage) {
+          var sourceRole = String(sourceMessage.role || '');
+          var label = sourceRole === 'user' ? tr('用户', 'User') : sourceRole === 'assistant' || sourceRole === 'bot' ? tr('助手', 'Assistant') : sourceRole || tr('来源消息', 'Source message');
+          return label + ':\n' + sourceMessage.text;
+        }).join('\n\n');
+        details.appendChild(transcript);
+        item.appendChild(document.createElement('br'));
+        item.appendChild(details);
+      }
+      return item;
     }
 
     function renderThreadHandoff(page, detail, thread) {

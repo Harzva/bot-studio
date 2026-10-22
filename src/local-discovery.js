@@ -1,0 +1,268 @@
+'use strict';
+
+// Discovery deliberately uses no subprocesses, project code, config evaluation or databases.
+const fs = require('node:fs/promises');
+const { constants } = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const DEFAULT_LIMITS = Object.freeze({ maxDepth: 7, maxEntries: 20000, maxBytes: 4 * 1024 * 1024, maxFileBytes: 32768, maxProjects: 500 });
+const SKIP = /^(?:\.git|node_modules|bower_components|vendor|\.cache|caches?|cache|build|dist|out|target|coverage|\.next|\.nuxt|\.venv|venv|__pycache__|backups?|archives?|backup[-_].*|.*[-_]backup|archive[-_].*|\.trash|\.npm|\.yarn|\.pnpm-store|sessions?|conversations?|chats?|logs?)$/i;
+const SECRET = /(?:^\.env(?:\.|$)|credentials?|secrets?|tokens?|password|auth\.json|cookies?|keychain|id_rsa|id_ed25519|\.pem$|\.key$|\.p12$)/i;
+const MANIFESTS = new Set(['package.json', 'pyproject.toml', 'Cargo.toml', 'go.mod', 'Package.swift', 'pubspec.yaml', 'project.config.json']);
+const RULES = /^(?:AGENTS|CLAUDE|GEMINI|MEMORY|HANDOFF|CONTINUITY|OPENBOT-CURRENT)\.md$/i;
+const CONFIGS = new Set(['.codex', '.claude', '.cursor', '.openai', '.kimi', '.hermes', '.workbuddy', '.zcode']);
+const HOME_FILES = /^(?:AGENTS\.md|CLAUDE\.md|GEMINI\.md|MEMORY\.md|memory|memories|skills|rules|automations|projects|config\.toml|settings\.json|state.*\.sqlite(?:3)?|memory.*\.(?:sqlite(?:3)?|db))$/i;
+const id = (kind, text) => `${kind}_${crypto.createHash('sha256').update(text).digest('hex').slice(0, 20)}`;
+const within = (file, root) => file === root || file.startsWith(root + path.sep);
+function safeText(value, max = 160) {
+  if (typeof value !== 'string') return '';
+  return value.replace(/(?:sk-|ghp_|github_pat_|AIza)[A-Za-z0-9_-]{12,}/g, '[redacted]')
+    .replace(/(?:api[_ -]?key|token|password|secret|authorization)\s*[:=]\s*[\"']?[^\"'\r\n]+/ig, '[redacted]')
+    .replace(/Bearer\s+[A-Za-z0-9._~+\/-]+/ig, '[redacted]')
+    .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, '[redacted]')
+    .replace(/[\x00-\x1f\x7f]/g, ' ').slice(0, max).trim();
+}
+
+async function scanLocalDiscovery(options = {}) {
+  if (!Array.isArray(options.roots) || !options.roots.length || options.roots.length > 64 || options.roots.some(p => typeof p !== 'string' || !path.isAbsolute(p))) throw new TypeError('roots must contain 1–64 explicitly authorized absolute paths');
+  const limits = { ...DEFAULT_LIMITS };
+  for (const [key, value] of Object.entries(options.limits || {})) {
+    if (!(key in limits) || !Number.isSafeInteger(value) || value < 0 || value > DEFAULT_LIMITS[key] * 10) throw new TypeError(`Invalid discovery limit: ${key}`);
+    limits[key] = value;
+  }
+  const coverage = { directoriesVisited: 0, entriesVisited: 0, filesRead: 0, bytesRead: 0, skipped: {}, exceptions: [], limitsReached: [], complete: true };
+  const inventory = { schemaVersion: 'openbot.local-discovery/1', id: '', generatedAt: new Date().toISOString(), roots: [...new Set(options.roots.map(p => path.resolve(p)))], projects: [], evidence: [], skills: [], memorySources: [], agentSources: [], coverage, status: 'complete' };
+  const seen = new Set(), projectMap = new Map(), skillSet = new Set(), sourceSet = new Set();
+  const approved = [], rootAliases = [];
+  const skip = reason => { coverage.skipped[reason] = (coverage.skipped[reason] || 0) + 1; };
+  const limited = reason => { if (!coverage.limitsReached.includes(reason)) coverage.limitsReached.push(reason); coverage.complete = false; };
+  const aborted = () => !!options.signal?.aborted;
+  const exception = (p, code) => { if (coverage.exceptions.length < 100) coverage.exceptions.push({ path: p, code }); coverage.complete = false; };
+  const addEvidence = (kind, locator, details) => {
+    const evidence = { id: id('evidence', kind + '\0' + locator), kind, path: locator, observedAt: inventory.generatedAt, ...details };
+    if (!inventory.evidence.some(e => e.id === evidence.id)) inventory.evidence.push(evidence);
+    return evidence.id;
+  };
+  for (const root of inventory.roots) {
+    if (aborted()) break;
+    try {
+      const stat = await fs.lstat(root);
+      if (stat.isSymbolicLink()) { skip('symlink'); exception(root, 'SYMLINK_ROOT'); continue; }
+      if (!stat.isDirectory()) { exception(root, 'NOT_DIRECTORY'); continue; }
+      const canonical = await fs.realpath(root);
+      approved.push(canonical); rootAliases.push([root, canonical]);
+    } catch (error) { exception(root, error.code || 'IO_ERROR'); }
+  }
+  async function readMetadata(file) {
+    if (aborted()) return null;
+    if (!approved.some(root => within(file, root))) { skip('outsideRoots'); return null; }
+    try {
+      const stat = await fs.lstat(file);
+      if (!stat.isFile() || stat.isSymbolicLink()) { skip('symlinkOrNonFile'); return null; }
+      if (stat.size > limits.maxFileBytes) { limited('maxFileBytes'); return null; }
+      if (coverage.bytesRead + stat.size > limits.maxBytes) { limited('maxBytes'); return null; }
+      const real = await fs.realpath(file);
+      if (!approved.some(root => within(real, root))) { skip('outsideRoots'); return null; }
+      const handle = await fs.open(file, constants.O_RDONLY | constants.O_NOFOLLOW);
+      try {
+        const buffer = Buffer.alloc(Math.min(limits.maxFileBytes, stat.size));
+        const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+        coverage.bytesRead += bytesRead; coverage.filesRead++;
+        if ((await handle.stat()).size !== stat.size || bytesRead > limits.maxFileBytes) { limited('fileChanged'); return null; }
+        return buffer.subarray(0, bytesRead).toString('utf8');
+      } finally { await handle.close(); }
+    } catch (error) { exception(file, error.code || 'IO_ERROR'); return null; }
+  }
+  async function gitIdentity(dir, entry) {
+    const gitPath = path.join(dir, '.git');
+    if (entry?.isSymbolicLink()) { skip('symlink'); return null; }
+    if (entry?.isDirectory()) return gitPath;
+    if (!entry?.isFile()) return null;
+    const pointer = await readMetadata(gitPath);
+    const match = pointer?.match(/^gitdir:\s*([^\r\n]+)\s*$/);
+    if (!match) return null;
+    let gitDir = path.resolve(dir, match[1]);
+    for (const [alias, canonical] of rootAliases) if (within(gitDir, alias)) { gitDir = canonical + gitDir.slice(alias.length); break; }
+    // Worktree pointer is enough to identify its common repository, without reading outside scope.
+    const parts = gitDir.split(path.sep), index = parts.lastIndexOf('worktrees');
+    if (index > 0 && parts[index - 1] === '.git') return parts.slice(0, index).join(path.sep);
+    let common = null;
+    if (approved.some(root => within(gitDir, root))) {
+      try {
+        const stat = await fs.lstat(gitDir);
+        if (stat.isDirectory() && !stat.isSymbolicLink()) {
+          const commonStat = await fs.lstat(path.join(gitDir, 'commondir'));
+          if (commonStat.isFile() && !commonStat.isSymbolicLink()) common = await readMetadata(path.join(gitDir, 'commondir'));
+        }
+      } catch (error) { if (error.code !== 'ENOENT') exception(gitDir, error.code || 'IO_ERROR'); }
+    }
+    return common ? path.resolve(gitDir, common.trim()) : gitDir;
+  }
+  async function visit(dir, depth, parentSoftware = null) {
+    if (aborted()) return;
+    if (seen.has(dir)) return; seen.add(dir);
+    let directoryIdentity;
+    try {
+      const stat = await fs.lstat(dir, { bigint: true });
+      directoryIdentity = { path: dir, dev: String(stat.dev), ino: String(stat.ino) };
+      if (stat.isSymbolicLink() || !stat.isDirectory()) { skip('symlinkOrNonDirectory'); return; }
+      const real = await fs.realpath(dir);
+      if (!approved.some(root => within(real, root))) { skip('outsideRoots'); return; }
+    } catch (error) { exception(dir, error.code || 'IO_ERROR'); return; }
+    if (coverage.entriesVisited >= limits.maxEntries) { limited('maxEntries'); return; }
+    let entries = [];
+    try {
+      // Streaming iteration bounds memory even for a directory containing millions of names.
+      const stream = await fs.opendir(dir);
+      for await (const entry of stream) {
+        if (aborted()) break;
+        if (coverage.entriesVisited >= limits.maxEntries) { limited('maxEntries'); break; }
+        coverage.entriesVisited++; entries.push(entry);
+      }
+    } catch (error) { exception(dir, error.code || 'IO_ERROR'); return; }
+    coverage.directoriesVisited++;
+    if (aborted()) return;
+    entries.sort((a, b) => a.name.localeCompare(b.name));
+    const byName = new Map(entries.map(e => [e.name, e]));
+    const evidenceRefs = [], manifests = [], markers = [];
+    let name = '', title = '';
+    const commonDir = await gitIdentity(dir, byName.get('.git'));
+    if (commonDir) evidenceRefs.push(addEvidence('git-common-dir', path.join(dir, '.git'), { commonDir, confidence: 1 }));
+    for (const entry of entries) {
+      if (aborted()) return;
+      if (SECRET.test(entry.name)) { skip('sensitive'); continue; }
+      if (entry.isSymbolicLink()) { skip('symlink'); continue; }
+      const locator = path.join(dir, entry.name);
+      if (MANIFESTS.has(entry.name) && entry.isFile()) {
+        const raw = await readMetadata(locator);
+        if (raw !== null) {
+          manifests.push(entry.name);
+          if (entry.name.endsWith('.json')) {
+            try { const obj = JSON.parse(raw); name ||= safeText(obj.name || obj.projectname); } catch { /* Invalid manifests remain observable markers. */ }
+          } else name ||= safeText(raw.match(/^\s*(?:name\s*=|module)\s*["']?([^"'\r\n]+)/m)?.[1]);
+          evidenceRefs.push(addEvidence('manifest', locator, { format: entry.name, confidence: 0.95 }));
+        }
+      }
+      if (/^readme(?:\.md|\.txt)?$/i.test(entry.name) && entry.isFile()) {
+        const raw = await readMetadata(locator);
+        title ||= safeText(raw?.match(/^#\s+([^\r\n]+)/m)?.[1]);
+        if (title) evidenceRefs.push(addEvidence('readme-title', locator, { title, confidence: 0.6 }));
+      }
+      if (RULES.test(entry.name) && entry.isFile()) {
+        const ev = addEvidence('memory-entry', locator, { filename: entry.name, confidence: 0.8 }); evidenceRefs.push(ev);
+        const sourceId = id('memory', locator);
+        if (!sourceSet.has(sourceId)) { sourceSet.add(sourceId); inventory.memorySources.push({ id: sourceId, path: locator, kind: 'project-rules', evidenceRefs: [ev], bodyRead: false }); }
+      }
+      if (CONFIGS.has(entry.name) && entry.isDirectory()) {
+        markers.push(entry.name); evidenceRefs.push(addEvidence('agent-config-marker', locator, { marker: entry.name, confidence: 0.65 }));
+      }
+      if (entry.name === 'SKILL.md' && entry.isFile()) {
+        const skillId = id('skill', locator), ev = addEvidence('skill-entry', locator, { filename: 'SKILL.md', confidence: 0.9 });
+        if (!skillSet.has(skillId)) { skillSet.add(skillId); inventory.skills.push({ id: skillId, name: safeText(path.basename(dir)), path: locator, evidenceRefs: [ev], bodyRead: false }); }
+      }
+    }
+    // README-only folders are candidates only when rules/config or a content-oriented structure corroborates them.
+    const contentLayout = entries.some(e => e.isDirectory() && /^(?:articles|drafts|content|research|publications)$/i.test(e.name));
+    const qualifies = commonDir || manifests.length || (title && (markers.length || evidenceRefs.some(ref => inventory.evidence.find(e => e.id === ref)?.kind === 'memory-entry') || contentLayout));
+    let descendantSoftware = parentSoftware;
+    if (qualifies) {
+      if (!commonDir && manifests.length && parentSoftware) {
+        // A manifest identifies a module inside the nearest software project;
+        // only its own Git boundary creates another repository project.
+        const componentId = id('component', dir);
+        if (!parentSoftware.components.some(component => component.id === componentId)) parentSoftware.components.push({
+          id: componentId, name: name || title || safeText(path.basename(dir)), path: dir, type: 'software', manifests,
+          agentMarkers: markers, evidenceRefs
+        });
+        parentSoftware.evidenceRefs = [...new Set([...parentSoftware.evidenceRefs, ...evidenceRefs])];
+        parentSoftware.agentMarkers = [...new Set([...parentSoftware.agentMarkers, ...markers])];
+      } else {
+        const identity = commonDir || dir, projectId = id('project', identity);
+        let project = projectMap.get(projectId);
+        if (project) {
+          if (commonDir === path.join(dir, '.git')) project.canonicalPath = dir;
+          if (!project.checkoutPaths.includes(dir)) { project.checkoutPaths.push(dir); project.checkoutIdentities.push(directoryIdentity); }
+          project.evidenceRefs = [...new Set([...project.evidenceRefs, ...evidenceRefs])];
+          project.agentMarkers = [...new Set([...project.agentMarkers, ...markers])];
+          project.manifests = [...new Set([...project.manifests, ...manifests])];
+        } else if (inventory.projects.length >= limits.maxProjects) { limited('maxProjects'); descendantSoftware = null; }
+        else {
+          project = { id: projectId, name: name || title || safeText(path.basename(dir)), type: commonDir || manifests.length ? 'software' : 'content-candidate', canonicalPath: commonDir && commonDir !== path.join(dir, '.git') ? null : dir, checkoutPaths: [dir], checkoutIdentities: [directoryIdentity], gitCommonDir: commonDir, manifests, agentMarkers: markers, components: [], confidence: commonDir ? 1 : manifests.length ? 0.95 : 0.6, evidenceRefs, ownership: 'unknown' };
+          projectMap.set(projectId, project); inventory.projects.push(project);
+          if (typeof options.onBatch === 'function') await options.onBatch({ projects: [JSON.parse(JSON.stringify(project))], evidence: inventory.evidence.filter(e => evidenceRefs.includes(e.id)) });
+        }
+        if (project) descendantSoftware = project.type === 'software' ? project : null;
+      }
+    } else if (parentSoftware && markers.length) {
+      parentSoftware.agentMarkers = [...new Set([...parentSoftware.agentMarkers, ...markers])];
+      parentSoftware.evidenceRefs = [...new Set([...parentSoftware.evidenceRefs, ...evidenceRefs])];
+    }
+    for (const entry of entries) {
+      if (aborted()) return;
+      if (!entry.isDirectory() || SECRET.test(entry.name)) continue;
+      if (SKIP.test(entry.name)) { skip('excludedDirectory'); continue; }
+      if (CONFIGS.has(entry.name)) { skip('agentConfigBody'); continue; }
+      if (depth >= limits.maxDepth) { limited('maxDepth'); continue; }
+      await visit(path.join(dir, entry.name), depth + 1, descendantSoftware);
+    }
+  }
+  for (const root of approved.sort((a, b) => a.length - b.length || a.localeCompare(b))) {
+    if (aborted()) break;
+    const ancestor = inventory.projects.filter(project => project.type === 'software' && project.checkoutPaths.some(checkout => root !== checkout && within(root, checkout)))
+      .sort((a, b) => Math.max(...b.checkoutPaths.map(p => p.length)) - Math.max(...a.checkoutPaths.map(p => p.length)))[0] || null;
+    await visit(root, 0, ancestor);
+  }
+  // Homes are separate explicit authorization, and only immediate whitelisted entry metadata is exposed.
+  if (!Array.isArray(options.agentHomes || []) || (options.agentHomes || []).length > 32) throw new TypeError('agentHomes must be an array of at most 32 explicit sources');
+  for (const home of options.agentHomes || []) {
+    if (aborted()) break;
+    if (!home || typeof home.path !== 'string' || !path.isAbsolute(home.path)) throw new TypeError('agentHomes require explicit absolute paths');
+    try {
+      const stat = await fs.lstat(home.path);
+      if (!stat.isDirectory() || stat.isSymbolicLink()) { skip('symlinkOrNonDirectoryHome'); continue; }
+      const metadata = [];
+      const stream = await fs.opendir(home.path);
+      for await (const entry of stream) {
+        if (aborted()) break;
+        if (coverage.entriesVisited >= limits.maxEntries) { limited('maxEntries'); break; }
+        coverage.entriesVisited++;
+        if (!HOME_FILES.test(entry.name) || SECRET.test(entry.name) || entry.isSymbolicLink()) continue;
+        metadata.push({ filename: entry.name, kind: entry.isDirectory() ? 'directory' : 'file' });
+        if (entry.name === 'skills' && entry.isDirectory()) {
+          const walkSkills = async (dir, depth) => {
+            if (aborted()) return;
+            const children = await fs.opendir(dir);
+            for await (const child of children) {
+              if (aborted()) break;
+              if (coverage.entriesVisited >= limits.maxEntries) { limited('maxEntries'); break; }
+              coverage.entriesVisited++;
+              if (child.isSymbolicLink() || SECRET.test(child.name) || SKIP.test(child.name)) continue;
+              const locator = path.join(dir, child.name);
+              if (child.isFile() && child.name === 'SKILL.md') {
+                const skillId = id('skill', locator), ev = addEvidence('skill-entry', locator, { filename: 'SKILL.md', confidence: 0.9 });
+                if (!skillSet.has(skillId)) { skillSet.add(skillId); inventory.skills.push({ id: skillId, name: safeText(path.basename(dir)), path: locator, evidenceRefs: [ev], bodyRead: false }); }
+              } else if (child.isDirectory()) {
+                if (depth >= Math.min(limits.maxDepth, 3)) limited('agentSkillsDepth');
+                else await walkSkills(locator, depth + 1);
+              }
+            }
+          };
+          await walkSkills(path.join(home.path, entry.name), 0);
+        }
+
+        if (/^MEMORY\.md$/i.test(entry.name) || /^(?:memory|memories)$/i.test(entry.name)) {
+          const locator = path.join(home.path, entry.name), ev = addEvidence('agent-memory-entry', locator, { confidence: 0.8 });
+          const sourceId = id('memory', locator);
+          if (!sourceSet.has(sourceId)) { sourceSet.add(sourceId); inventory.memorySources.push({ id: sourceId, path: locator, kind: 'agent-memory-index', evidenceRefs: [ev], bodyRead: false }); }
+        }
+      }
+      inventory.agentSources.push({ id: id('agent', home.path), runtime: safeText(home.runtime || 'unknown'), path: home.path, metadata, bodyRead: false, ownership: 'unknown' });
+    } catch (error) { exception(home.path, error.code || 'IO_ERROR'); }
+  }
+  if (aborted()) { inventory.status = 'aborted'; coverage.complete = false; }
+  else if (!coverage.complete) inventory.status = 'partial';
+  inventory.id = id('scan', JSON.stringify({ roots: inventory.roots, generatedAt: inventory.generatedAt, projects: inventory.projects.map(p => p.id) }));
+  return inventory;
+}
+
+module.exports = { scanLocalDiscovery, DEFAULT_LIMITS, safeText };
