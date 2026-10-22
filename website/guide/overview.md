@@ -11,6 +11,12 @@ OpenBot 是一个 **Personal Bot Harness**：你管理的是长期存在的 Bot�
 
 当前文档面向 **0.10.9 源码预览**。源码、可下载安装包、云端部署和手机原型各自验收；首次使用前请查看[支持范围与验证状态](/guide/status)。
 
+## 选择你的平台
+
+<PlatformCards compact id-prefix="platform-overview" />
+
+各端安装入口和开发进度见[平台与下载](/guide/platforms)。公开包、当前源码和官网示例的版本分别说明。
+
 ## 选择一条最短路径
 
 | 你的目标 | 起点 | 需要准备 |

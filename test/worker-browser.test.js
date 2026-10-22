@@ -118,7 +118,7 @@ async function run() {
   });
   await test('selfOnly接收Bot即使成为primary也不能跨屏或取得组织文件依赖', async f => {
     f.state.primaryBotId = 'worker'; const deps = f.tools.depsFor('worker', new Map(), new Set(), { selfOnly: true });
-    assert.deepEqual(Object.keys(deps).sort(), ['screenAct', 'screenCapture', 'screenOpen']);
+    assert.deepEqual(Object.keys(deps).sort(), ['browserAct', 'browserFiles', 'browserSnapshot', 'browserTabs', 'screenAct', 'screenCapture', 'screenOpen']);
     for (const [method, args] of [['screenOpen', ['brain', 'https://owned.invalid']], ['screenCapture', ['brain']], ['screenAct', ['brain', { type: 'click' }]]]) {
       await assert.rejects(deps[method](...args, {}), e => e.code === 'SCOPE_DENIED');
     }
@@ -190,6 +190,7 @@ async function run() {
         actionLedger: { open: () => ({ id: 'action_child' }), inspect: () => ({ reservations: [] }), finish: (_id, result) => ledger.push(result) },
         toolHistory: { begin() {}, finish: (_id, result) => history.push(result) }, board: { save() {} }, sendWorkbench() {},
         browserToolOptions: ({ observations, run }) => { observations.set(run.botId, { generation: 1 }); return {}; },
+        syncBrowserFileRun: async () => {}, closeBrowserFileRun() {},
         executionHost: { describe: () => ({ id: HOST, name: 'Owned worker host', platform: process.platform }),
           runAgentTask: async () => output }, executionTarget: () => ({}), screens, screenRunHolds,
         checkActionCompletion: async () => ({ status: 'confirmed', checks: [] })

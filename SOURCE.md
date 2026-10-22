@@ -1,26 +1,18 @@
 # Source provenance
 
-This accepted source snapshot contains OpenBot **0.10.9 developer preview**. It is based on the existing public default branch and preserves its published commit history and release tags. It is not a 1.0 release.
+This snapshot consolidates OpenBot **0.12.0 developer preview** on the existing public history. The native desktop combines supervisor permission and recovery handling, Feishu connections, BOT API/MCP, teams, the executor router, the unified BOT/project/file workspace, project collaboration, and DSH/Magpie support.
 
-The desktop and Node runtime inputs are copied byte-identically from the reviewed development snapshot:
+The public checkout matches the actual candidate's runtime inputs byte for byte:
 
-| Scope | Inputs | SHA-256 |
+| Build scope | Inputs | SHA-256 |
 | --- | --- | --- |
-| desktop-source-v1 | 224 | `68ed638352341ad43a3cdbec18c8e558f7c908e28cbef4c0fddff8135e689ebe` |
-| node-source-v1 | 113 | `ff2d727f24b575593b4663a5cde1cae06de39197397b4e993c0e29be01a9a523` |
+| Desktop, including three Feishu transport files | 413 | `dcec77f19c765a9163df938fd4101b029f2d7ee23aa080086eb0692063212194` |
+| Node | 213 | `086a4ae96d3134ec539e3ffe93c9d752a7e9a401cc834444353956ed8a7bee8d` |
 
-The snapshot includes build helpers, synthetic tests, optional MCP/channel adapters and the experimental Android shell and phone web client. The independent Hub implementation is not bundled. Its reviewed integration inputs are recorded separately from the runtime scopes:
+The legacy exporter desktop scope covers 410 inputs; the three Feishu transport files are additionally covered by its integration manifest and the current build fingerprint. Desktop sidecar files also have a separate byte-identity manifest. Guides omit private operational receipts. Acceptance-only paths are made portable without changing application runtime, permission checks, or test assertions. The credential-free supervisor role template is included with its tests.
 
-| Scope | Inputs | Exported SHA-256 |
-| --- | --- | --- |
-| integration-source-v1 | 19 | `10f37331a6712183ddc01bb47747a722c7df259fab3fbccdafa4f4d7918361d3` |
+Source tests, actual isolated Mac package tests, and UI review are distinct checks. Browser/model/channel protocol fixtures do not establish access to real provider accounts. Mac arm64 packaging uses ad-hoc signing and is not notarized; Intel Mac, Windows, Android, iOS, and mini-program releases need independent package/device acceptance. The two Android code lines must not share claimed device results. Desktop-pet and other unfinished parallel designs are not part of this release.
 
-Integration executable code, resources and locks remain byte-identical; its Android guide omits private device receipts. Product guides omit private receipt links. A small set of acceptance tests use portable canonical paths or explicitly supplied private VM inputs; application runtime and permission checks are unchanged.
+Website **0.1.15** includes the actual 0.12.0 renderer with synthetic demo data. The published static snapshot is frozen and hash-verified; GitHub Pages and the self-hosted website use the same files. Its narrow-screen desktop preview does not certify a native mobile application. Website download cards refer only to already published release assets.
 
-Internal operational history, personal data, credentials, installation backups, private device and deployment receipts, and unreviewed screenshots are excluded. Their private commit history is not imported into the public branch.
-
-The existing public agent instructions, runtime CI workflow, product website and historical release assets are retained. Android and Hub previews have separate coverage and do not become a complete mobile release through this source update.
-
-The live self-hosted Node → primary Bot → GitHub profile path has been verified, including a completed call audited under the trusted Bot identity. A subsequent restart retained the connection, grants, audit and result history; resubmitting the same external request returned the saved result without another provider call. This validates the profile read only.
-
-This is an accepted source preview, with no new packaged desktop or mobile binary. The desktop authorization panel and automatic token refresh remain unavailable. UI baseline checks pass, while the complete native UI E2E keyboard-navigation assertion is still unresolved. Mac preview packages use ad-hoc signing and are not Apple notarized.
+Private Git history, personal data, credentials, backups, local execution controls, and internal conversation/audit records are excluded. Existing public agent instructions, runtime CI, historical release assets and unrelated public-only files are preserved. See [consolidation scope](docs/consolidation.md) for platform limits.

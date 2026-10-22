@@ -1,0 +1,133 @@
+'use strict';
+
+// Sole writer for NEW unified Thread transcripts and UI preferences. Legacy
+// conversations remain in their original stores and are never copied here.
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const SCHEMA = 'openbot.unified-transcripts/1';
+const clone = value => structuredClone(value);
+const hash = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const fail = (code, message) => { throw Object.assign(new Error(message), { code }); };
+const identifier = value => typeof value === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,199}$/.test(value);
+function scopeKey(spaceId, threadId = '') {
+  if (!identifier(spaceId) || threadId && !identifier(threadId)) fail('UW_INVALID_INPUT', 'Invalid scope or thread identity');
+  return JSON.stringify([spaceId, threadId]);
+}
+function readPrivate(file) {
+  let stat;
+  try { stat = fs.lstatSync(file); } catch (error) { if (error.code === 'ENOENT') return null; throw error; }
+  if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1 || stat.uid !== process.getuid() || stat.mode & 0o077) {
+    fail('UW_UNSAFE_STORE', 'Transcript store must be a private regular file');
+  }
+  if (stat.size > 128 * 1024 * 1024) fail('UW_RECOVERY_REQUIRED', 'Transcript store requires archival before more writes');
+  const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+  try { return JSON.parse(fs.readFileSync(fd, 'utf8')); } finally { fs.closeSync(fd); }
+}
+function atomicWrite(file, document) {
+  const temporary = file + '.' + crypto.randomUUID() + '.tmp';
+  let fd;
+  try {
+    fd = fs.openSync(temporary, 'wx', 0o600);
+    fs.writeFileSync(fd, JSON.stringify(document)); fs.fsyncSync(fd); fs.closeSync(fd); fd = undefined;
+    fs.renameSync(temporary, file);
+    const directory = fs.openSync(path.dirname(file), 'r');
+    try { fs.fsyncSync(directory); } finally { fs.closeSync(directory); }
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+    try { fs.unlinkSync(temporary); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+  }
+}
+function openUnifiedThreadStore({ dir, authorize, write = atomicWrite }) {
+  if (!path.isAbsolute(dir || '') || typeof authorize !== 'function') fail('UW_HOST_POLICY_REQUIRED', 'Thread storage needs an absolute private directory and host policy');
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const stat = fs.lstatSync(dir);
+  if (!stat.isDirectory() || stat.isSymbolicLink() || stat.uid !== process.getuid() || stat.mode & 0o077) fail('UW_UNSAFE_STORE', 'Thread directory must be private');
+  const file = path.join(dir, 'transcripts.json');
+  let data = readPrivate(file) || { schema: SCHEMA, revision: 0, threads: {}, preferences: {}, operations: {} };
+  if (data.schema !== SCHEMA || !Number.isSafeInteger(data.revision) || !data.threads || !data.preferences || !data.operations) fail('UW_RECOVERY_REQUIRED', 'Unsupported transcript schema; preserve the file and use recovery');
+  let sealed = false;
+  function allowed(spaceId, threadId, action) {
+    scopeKey(spaceId, threadId);
+    if (authorize({ spaceId, threadId, action }) !== true) fail('UW_FORBIDDEN', 'This conversation is no longer accessible');
+    if (sealed) fail('UW_RECOVERY_REQUIRED', 'A previous write could not be confirmed; reopen the store before continuing');
+  }
+  function mutate({ spaceId, threadId, operationId }, action, payload, fn) {
+    allowed(spaceId, threadId, action);
+    if (!identifier(operationId)) fail('UW_INVALID_INPUT', 'A stable operation identifier is required');
+    const key = scopeKey(spaceId, operationId), fingerprint = hash([action, threadId, payload]);
+    const old = data.operations[key];
+    if (old) {
+      if (old.fingerprint !== fingerprint) fail('UW_OPERATION_CONFLICT', 'Operation identifier was already used for another request');
+      return { ...clone(old.result), duplicate: true };
+    }
+    const next = clone(data), result = fn(next);
+    next.revision++; result.revision = next.revision;
+    next.operations[key] = { fingerprint, result, at: Date.now() };
+    try { write(file, next); } catch (error) {
+      // A failure after rename is ambiguous. Do not overwrite newer bytes or
+      // retry a prompt. Reopen/read the durable operation receipt first.
+      sealed = true;
+      throw Object.assign(new Error('Transcript write could not be confirmed'), { code: 'UW_COMMIT_UNCERTAIN', cause: error, operationId });
+    }
+    data = next;
+    return clone(result);
+  }
+  function read({ spaceId, threadId }) {
+    allowed(spaceId, threadId, 'read');
+    const value = data.threads[scopeKey(spaceId, threadId)];
+    return value ? clone(value) : { spaceId, threadId, revision: 0, messages: [], drafts: {} };
+  }
+  return {
+    file, read,
+    append(input) {
+      const messages = input.messages;
+      if (!Array.isArray(messages) || !messages.length || messages.length > 50) fail('UW_INVALID_INPUT', 'Invalid message batch');
+      for (const message of messages) if (!identifier(message?.id) || !['user', 'bot', 'system'].includes(message.role) || typeof message.text !== 'string' || message.text.length > 1024 * 1024 || !Number.isFinite(message.ts)) fail('UW_INVALID_INPUT', 'Invalid transcript message');
+      return mutate(input, 'append', messages, next => {
+        const key = scopeKey(input.spaceId, input.threadId);
+        const thread = next.threads[key] ||= { spaceId: input.spaceId, threadId: input.threadId, revision: 0, messages: [], drafts: {} };
+        const existing = new Map(thread.messages.map(message => [message.id, message]));
+        for (const message of messages) {
+          const prior = existing.get(message.id);
+          if (prior && hash(prior) !== hash(message)) fail('UW_MESSAGE_CONFLICT', 'Message identity already exists with different content');
+          if (!prior) { thread.messages.push(clone(message)); existing.set(message.id, message); }
+        }
+        thread.revision++;
+        return { ok: true, messageIds: messages.map(message => message.id), threadRevision: thread.revision };
+      });
+    },
+    saveDraft(input) {
+      const { composerKind = 'text', draft } = input;
+      if (!['text', 'task'].includes(composerKind) || typeof draft?.text !== 'string' || draft.text.length > 1024 * 1024) fail('UW_INVALID_INPUT', 'Invalid draft');
+      const saved = { text: draft.text, selectionStart: Math.max(0, Math.min(draft.text.length, Number(draft.selectionStart) || 0)), selectionEnd: Math.max(0, Math.min(draft.text.length, Number(draft.selectionEnd) || 0)), scrollTop: Math.max(0, Number(draft.scrollTop) || 0) };
+      return mutate(input, 'draft', [composerKind, saved], next => {
+        const key = scopeKey(input.spaceId, input.threadId);
+        const thread = next.threads[key] ||= { spaceId: input.spaceId, threadId: input.threadId, revision: 0, messages: [], drafts: {} };
+        thread.drafts[composerKind] = saved; thread.revision++;
+        return { ok: true, draft: saved };
+      });
+    },
+    preferences({ spaceId }) { allowed(spaceId, '', 'read'); return clone({ navigationView: 'bots', expanded: [], selectedRootId: null, queries: {}, codexHistoryEnabled: false, ...data.preferences[scopeKey(spaceId)] }); },
+    savePreferences(input) {
+      const patch = input.patch;
+      if (!patch || Object.keys(patch).some(key => !['navigationView', 'expanded', 'selectedRootId', 'queries', 'codexHistoryEnabled'].includes(key)) || patch.navigationView !== undefined && !['bots', 'projects', 'files'].includes(patch.navigationView) || patch.codexHistoryEnabled !== undefined && typeof patch.codexHistoryEnabled !== 'boolean' || JSON.stringify(patch).length > 32768) fail('UW_INVALID_INPUT', 'Invalid navigation preference');
+      return mutate({ ...input, threadId: '' }, 'preferences', patch, next => {
+        const key = scopeKey(input.spaceId);
+        const previous = { navigationView: 'bots', expanded: [], selectedRootId: null, queries: {}, codexHistoryEnabled: false, ...next.preferences[key] };
+        const update = clone(patch);
+        // Each disclosure control submits one complete category map. Keep the
+        // other categories, while allowing an explicit empty map to clear one.
+        if (update.expanded && typeof update.expanded === 'object' && !Array.isArray(update.expanded)) {
+          const expanded = previous.expanded && typeof previous.expanded === 'object' && !Array.isArray(previous.expanded) ? previous.expanded : {};
+          update.expanded = { ...expanded, ...update.expanded };
+        }
+        next.preferences[key] = { ...previous, ...update };
+        return { ok: true, preferences: next.preferences[key] };
+      });
+    },
+    snapshot() { return clone(data); },
+    get revision() { return data.revision; }
+  };
+}
+module.exports = { openUnifiedThreadStore, SCHEMA, atomicWrite };

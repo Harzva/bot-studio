@@ -1,0 +1,23 @@
+# Product home surface brief
+
+Mode: persuade people to try OpenBot.
+
+Audience: people who want a desktop AI assistant that can divide a task among specialized Bots, work with a screen, and return a result in one conversation.
+
+Visitor belief: a useful Bot team can be understandable and under the visitor's control. The first proof is the real OpenBot interface, with a clearly labeled synthetic-data preview.
+
+Promise: one lead Bot coordinates a small team; people can inspect screen work, choose their model setup, and begin on their own Mac.
+
+First screen: one headline, one short explanation, a guide action, a preview action, and the actual app interface. The preview is clickable but does not call a model or connect to the visitor's machine.
+
+Page sequence: show how delegation works; explain the screen handoff as view, take over, and return; state model and device choices; show truthful Mac, Windows, Android and iOS availability with a real next action; answer three practical questions; offer the guide again. Keep the page header and footer independent of VitePress documentation navigation.
+
+Visual direction: preserve the OpenBot mark and blue, with a quiet VitePress-aware light and dark surface. Let the app preview carry product detail. Use the ten real App avatars in two slow, opposing role rows, followed by one three-stage view of dispatch, parallel work and summary. Keep sections open, type-led, and responsive; avoid decorative mock data, provider marks, fake download links, and generic feature-card grids. The compact status-based platform cards are the explicit exception and must use only verified availability and useful actions.
+
+Truth constraints: the repository is MIT licensed; the product page is in preview. Say only what the current guide and support page substantiate. Identify the app screenshot as a real interface with synthetic example data. Role names and responsibilities in the animated cooperation example are illustrative, and the animation does not run a task. Avoid implying that the page preview executes a task, connects to a model, or accesses the visitor's Mac.
+
+Accessibility: one H1, skip link, keyboard-visible focus, named navigation and controls, collapsible FAQs, responsive mobile navigation, and a working theme control. The repeated belt copy is hidden from assistive technology and inert; each canonical role remains readable without motion. Reduced-motion users see a complete static, wrapping composition. Row hover or keyboard focus pauses the ambient motion, and visitors can pause or resume it with a separate saved control.
+
+Closing invitation: keep “从你的第一个 Bot 开始。” and its supporting sentence beside the real quickstart guide action. Surround their open space with 48 canonical OB marks in loose, irregular arcs on desktop, 34 at tablet widths and 20 on phones. The marks reuse the official silhouette, solid dark counter eyes and the existing companion palette; do not build a hexagon wall or a blurred copy panel. All faces stay decorative and inert. When allowed, one mark blinks briefly at a time and the counter eyes follow a pointer only while it is inside this section. On fine-pointer hover over the field background, use the real App brain avatar as a 46px decorative cursor and connect it to up to three nearest visible marks within a 108px mobile, 145px tablet or 190px desktop radius; hysteresis prevents selection churn. Keep actual heading, paragraph, CTA, control and text-selection areas on the native cursor. SVG links and bounded ripple rings stay clear of text and controls. Pointer movement makes a throttled pair of 700–1000ms ripples, capped at six; a stationary touch tap with less than 8px travel can leave one without blocking browser scrolling. Coarse pointers keep the native cursor. The section's saved pause control shares the existing homepage ambient-motion preference with the delegation illustration. System reduced motion, pause, page hiding, leaving the viewport and focus on the guide action stop the blink loop, gaze, cursor, lines, ripples, timers and frame callbacks; the motion control, copy and guide action remain usable in every state.
+
+Footer: keep the existing OpenBot mark and the line “把工作交给伙伴，再回来查看结果。” in a contained brand introduction with a short, supported Mac-to-self-hosted-Node description and the real quickstart action. Place four groups of verified links alongside it: product, documentation and deployment, models and executors, and open-source collaboration. Use the existing MIT / preview-stage note and real GitHub destination; do not add comparison, provider, social, download, privacy, or other unimplemented destinations.

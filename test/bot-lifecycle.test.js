@@ -11,7 +11,8 @@ function helpers(board, state, extras = {}) {
   const source = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
   const start = source.indexOf('\nfunction cancelInvalidToolRuns('), end = source.indexOf('\nfunction changeScreenControl(', start);
   return vm.runInNewContext(source.slice(start, end) + '\n({replaceCurrentState, assertTaskBot});', {
-    board, currentState: state, streams: new Map(), toolRuns: new Map(), healthChecks: new Map(), agentRuntime: null, sessionBotId, console: { warn() {} }, ...extras
+    board, currentState: state, streams: new Map(), toolRuns: new Map(), healthChecks: new Map(), agentRuntime: null,
+    supervisor: null, botServiceManager: null, feishuManager: null, sessionBotId, console: { warn() {} }, ...extras
   });
 }
 
@@ -89,13 +90,14 @@ async function run() {
   });
   await test('删除状态统一清理闲置ACP、持久会话与排队CLI，保留其他Bot的会话', async () => {
     const reset = [];
-    const runtime = { sessions: new Map([['desktop:victim', {}], ['desktop:survivor', {}]]),
+    const runtime = Object.assign(new (require('../src/agent-runtime').AgentRuntime)(), { sessions: new Map([['desktop:victim', {}], ['desktop:survivor', {}]]),
       saved: { 'telegram:victim:123': {}, 'telegram:survivor:456': {} },
       operations: new Set([{ key: 'desktop:victim' }, { key: 'desktop:queued' }]),
-      reset: async key => { reset.push(key); } };
+      cleanupFailures: new Map([['oneshot:victim', new Error('owned cleanup pending')]]),
+      reset: async key => { reset.push(key); } });
     const h = helpers(null, { bots: [{ id: 'victim' }, { id: 'survivor' }, { id: 'queued' }] }, { agentRuntime: runtime });
     h.replaceCurrentState({ primaryBotId: 'survivor', bots: [{ id: 'survivor' }] });
-    assert.deepEqual(reset.sort(), ['desktop:queued', 'desktop:victim', 'telegram:victim:123']);
+    assert.deepEqual(reset.sort(), ['desktop:queued', 'desktop:victim', 'oneshot:victim', 'telegram:victim:123']);
   });
   return results;
 }

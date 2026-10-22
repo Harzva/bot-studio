@@ -1,4 +1,5 @@
 'use strict';
+const { tr } = require('./helpers/ui-copy');
 // Exercise the actual renderer functions under a deterministic save queue.
 // The Electron suite separately covers the real IPC and atomic-write failure.
 const test = require('node:test');
@@ -20,7 +21,7 @@ async function fixture(initiallyHidden, failCommit) {
     primaryBotId: 'brain', activeId: 'brain', hiddenBotIds: initiallyHidden ? ['worker'] : [], view: 'chat' };
   const calls = [], toasts = []; let disk = copy(initial), release;
   const blocked = new Promise(resolve => { release = resolve; });
-  const context = { state: copy(initial), hiddenChange: null, saveChain: Promise.resolve(), saveTimer: 0,
+  const context = { tr, state: copy(initial), hiddenChange: null, saveChain: Promise.resolve(), saveTimer: 0,
     clearTimeout, window: { OpenBotScope: scope }, renderSidebar() {}, renderHeader() {},
     toast(message) { toasts.push(message); },
     bridge: { async saveState(snapshot) {

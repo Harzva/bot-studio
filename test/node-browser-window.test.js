@@ -178,16 +178,21 @@ async function runBrowser({ executablePath, evidenceDir } = {}) {
     const permission = await win._page.evaluate(() => new Promise(resolve => navigator.geolocation.getCurrentPosition(
       () => resolve('granted'), e => resolve(e.code), { timeout: 1000 })));
     assert.strictEqual(permission, 1, 'geolocation request must fail with PERMISSION_DENIED');
-    // App-owned fixture actions exercise popup/download policies, never model JS.
+    // App-owned fixture actions exercise controlled tabs/downloads, never model JS.
+    const popupPromise = win._context.waitForEvent('page');
     await win._page.evaluate(url => { window.open(url); }, base + '/popup');
-    await new Promise(resolve => setTimeout(resolve, 120));
-    assert.strictEqual(win._context.pages().length, 1);
-    assert.strictEqual(counts.popupRequests, 0);
+    const popup = await popupPromise; await popup.waitForLoadState('load');
+    assert.strictEqual(win._context.pages().length, 2);
+    assert.strictEqual(counts.popupRequests, 1);
+    assert.strictEqual(win._page.url(), base + '/cookie-a', 'popup never silently redirects the input target');
     const downloadPromise = win._page.waitForEvent('download');
     await win._page.evaluate(url => { const a = document.createElement('a'); a.href = url; a.download = 'fixture.txt'; a.click(); }, base + '/download');
     const download = await downloadPromise;
-    assert.ok(await download.failure());
-    findings.push('PASS | arbitrary execute script/file navigation denied; geolocation denied; popup request blocked and download canceled');
+    assert.strictEqual(await download.failure(), null);
+    for (let attempt = 0; attempt < 40 && !win.webContents.browserFiles().files.some(file => file.status === 'ready'); attempt++) await new Promise(resolve => setTimeout(resolve, 25));
+    const saved = win.webContents.browserFiles().files.find(file => file.direction === 'download' && file.status === 'ready');
+    assert.ok(saved); assert.strictEqual(win.webContents.browserBackend.readDownload(saved.artifactId).bytes.toString(), 'owned fixture');
+    findings.push('PASS | arbitrary execute script/file navigation and geolocation denied; popup retains shared context without input switch; download stored as private verified artifact');
 
     mgr.closeAll(); await browser.closeAll();
     assert.strictEqual(browser.windows.size, 0); assert.strictEqual(browser.closing.size, 0);

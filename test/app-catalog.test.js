@@ -30,7 +30,8 @@ test('catalog contains 27 distinct, immutable named services and preserves origi
 test('only original supported channels have adapter availability; new services cannot claim to be connected', () => {
   assert.deepEqual(catalog.entries.filter(item => item.supportLevel !== 'planned').map(item => item.id), catalog.existingIds);
   assert.equal(catalog.entries.find(item => item.id === 'telegram').supportLevel, 'desktop-channel');
-  for (const id of ['weixin', 'feishu']) assert.equal(catalog.entries.find(item => item.id === id).supportLevel, 'node-adapter');
+  assert.equal(catalog.entries.find(item => item.id === 'weixin').supportLevel, 'node-adapter');
+  assert.equal(catalog.entries.find(item => item.id === 'feishu').supportLevel, 'desktop-channel');
   for (const item of catalog.entries.filter(item => item.supportLevel === 'planned')) {
     assert.equal(item.status, '待接入');
     assert(!Object.hasOwn(item, 'connected'));

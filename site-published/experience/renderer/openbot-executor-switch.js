@@ -1,0 +1,1543 @@
+/* Per-Bot executor switching for the native chat header. */
+(function (root) {
+  'use strict';
+
+  var callbacks = {};
+  var bridge = null;
+  var initialized = false;
+  var observer = null;
+  var header = null;
+  var trigger = null;
+  var overlay = null;
+  var dialog = null;
+  var els = {};
+  var opened = false;
+  var epoch = 0;
+  var botId = '';
+  var catalog = [];
+  var defaultExecutorId = '';
+  var snapshot = null;
+  var selectedId = '';
+  var selectedTransport = '';
+  var modelDrafts = Object.create(null);
+  var activeOptionId = '';
+  var loading = false;
+  var actionBusy = false;
+  var actionError = '';
+  var actionNotice = '';
+  var acpConfiguration = null;
+  var acpConfigurationContext = '';
+  var acpConfigurationLoading = false;
+  var acpInitializationBusy = false;
+  var acpConfigurationError = '';
+  var acpConfigurationErrorKind = '';
+  var acpConfigurationSequence = 0;
+  var acpOperationContext = null;
+  var acpStopBusy = false;
+  var acpStopRequested = false;
+  var acpStopError = '';
+  var acpNotice = '';
+  var latestTriggerKey = '';
+  var reviewRunId = null;
+  var subscribed = false;
+
+  var logoFiles = {
+    dsh: 'dsh.svg', pi: 'pi.svg', legacy: 'legacy.svg', codex: 'codex.svg',
+    claude: 'claude.svg', gemini: 'gemini.svg', kimi: 'kimi.svg', qwen: 'qwen.svg',
+    grok: 'grok.svg', agy: 'agy.svg', opencode: 'opencode.svg',
+    'cursor-agent': 'cursor-agent.svg', goose: 'goose.svg', copilot: 'copilot.svg',
+    amp: 'amp.svg', aider: 'aider.png', codebuddy: 'codebuddy.svg', cline: 'cline.svg'
+  };
+
+  var shortNames = {
+    dsh: 'DeepSeek', pi: 'Pi', legacy: 'OpenBot',
+    codex: 'Codex', claude: 'Claude', gemini: 'Gemini', kimi: 'Kimi', qwen: 'Qwen',
+    grok: 'Grok', agy: 'Antigravity', opencode: 'OpenCode',
+    'cursor-agent': 'Cursor', goose: 'Goose', copilot: 'Copilot', amp: 'Amp',
+    aider: 'Aider', codebuddy: 'CodeBuddy', cline: 'Cline'
+  };
+
+  function t(zh, en, params) {
+    return root.OpenBotI18n ? root.OpenBotI18n.t(zh, en, params) : (root.document.documentElement.lang === 'en' ? en : zh);
+  }
+
+  function make(tag, className, text) {
+    var node = root.document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined && text !== null) node.textContent = String(text);
+    return node;
+  }
+
+  function callResult(promise) {
+    return Promise.resolve(promise).then(function (result) {
+      if (!result || result.ok !== true) {
+        var error = new Error(result && result.message || t('请求未完成，请重试。', 'The request did not complete. Try again.'));
+        error.code = result && result.code || 'EXECUTOR_REQUEST_FAILED';
+        throw error;
+      }
+      return result;
+    });
+  }
+
+  function activeBot() {
+    try { return callbacks.getActiveBot ? callbacks.getActiveBot() : null; }
+    catch (_) { return null; }
+  }
+
+  function executorIdForBot(bot) {
+    if (!bot) return '';
+    return bot.agent && bot.agent.id ? 'agent:' + String(bot.agent.id) : String(bot.harness || 'dsh');
+  }
+
+  function brandForId(id) {
+    if (id && id.indexOf('agent:') === 0) return id.slice(6);
+    return id || 'generic';
+  }
+
+  function logoFileForId(id) {
+    return logoFiles[brandForId(id)] || 'generic.svg';
+  }
+
+  function logoElement(id, className) {
+    var frame = make('span', className || 'ob-executor-switch-logo');
+    frame.setAttribute('aria-hidden', 'true');
+    var img = root.document.createElement('img');
+    img.alt = '';
+    img.width = 24;
+    img.height = 24;
+    img.decoding = 'async';
+    img.src = 'assets/agent-logos/' + logoFileForId(id);
+    img.addEventListener('error', function () {
+      if (!img.dataset.fallback) {
+        img.dataset.fallback = 'true';
+        img.src = 'assets/agent-logos/generic.svg';
+      } else {
+        img.hidden = true;
+      }
+    });
+    frame.appendChild(img);
+    return frame;
+  }
+
+  function executorName(id, bot) {
+    var entry = catalog.find(function (row) { return row.id === id; });
+    if (entry && entry.name) return entry.name;
+    if (id && id.indexOf('agent:') === 0) {
+      var key = id.slice(6);
+      return bot && bot.agent && bot.agent.name || shortNames[key] || key.replace(/[-_]/g, ' ');
+    }
+    return shortNames[id] || id || t('执行器', 'Executor');
+  }
+
+  var catalogDescriptionCopy = {
+    dsh: ['默认执行器', 'Default executor'],
+    pi: ['可选执行器', 'Optional executor'],
+    legacy: ['原有工具循环', 'Original tool loop'],
+    'agent:codex': ['一次性 exec 调用，使用 Codex workspace-write 沙箱；批准策略沿用本机配置',
+      'One-shot exec calls in the Codex workspace-write sandbox, using local approval settings'],
+    'agent:claude': ['Anthropic 官方编码 CLI，stream-json 事件流；权限由该 CLI 自身配置管理',
+      'Official Anthropic coding CLI with stream-json events; permissions follow the CLI configuration'],
+    'agent:gemini': ['Google 开源 CLI；此预设使用一次性命令行调用；权限由该 CLI 自身配置管理',
+      'Google open-source CLI; this preset uses one-shot calls; permissions follow the CLI configuration'],
+    'agent:kimi': ['Kimi Code；新建 Bot 默认公开 ACP，保留原 CLI 入口；权限由该 CLI 自身配置管理',
+      'Kimi Code; new Bots default to public ACP, while the original CLI entry point remains available; permissions follow the CLI configuration'],
+    'agent:qwen': ['通义千问智能体；新绑定默认 ACP，兼容原 CLI 入口；权限由该 CLI 自身配置管理',
+      'Qwen agent; new bindings default to ACP, with the original CLI entry point retained; permissions follow the CLI configuration'],
+    'agent:grok': ['Grok 构建型 CLI；输出解析兼容部分 JSON 事件，未声明 ACP；权限由该 CLI 自身配置管理',
+      'Grok coding CLI; output parsing supports some JSON events, and ACP is not declared; permissions follow the CLI configuration'],
+    'agent:agy': ['Google Antigravity 命令行智能体，使用 agy 启动；权限由该 CLI 自身配置管理',
+      'Google Antigravity CLI, launched with agy; permissions follow the CLI configuration'],
+    'agent:pi': ['pi-coding-agent，非交互 -p + json 输出；权限由该 CLI 自身配置管理',
+      'pi-coding-agent with noninteractive -p and JSON output; permissions follow the CLI configuration'],
+    'agent:opencode': ['开源编码智能体，可起 ACP 服务；权限由该 CLI 自身配置管理',
+      'Open-source coding agent with ACP server support; permissions follow the CLI configuration'],
+    'agent:cursor-agent': ['Cursor 的命令行智能体；权限由该 CLI 自身配置管理',
+      'Cursor command-line agent; permissions follow the CLI configuration'],
+    'agent:goose': ['Block 开源智能体；此预设使用一次性命令行调用；权限由该 CLI 自身配置管理',
+      'Block open-source agent; this preset uses one-shot calls; permissions follow the CLI configuration'],
+    'agent:copilot': ['GitHub Copilot 的命令行智能体；权限由该 CLI 自身配置管理',
+      'GitHub Copilot command-line agent; permissions follow the CLI configuration'],
+    'agent:amp': ['Sourcegraph 的终端智能体；权限由该 CLI 自身配置管理',
+      'Sourcegraph terminal agent; permissions follow the CLI configuration'],
+    'agent:aider': ['老牌结对编程 CLI，一问一答模式；权限由该 CLI 自身配置管理',
+      'Pair-programming CLI using one-shot question and answer calls; permissions follow the CLI configuration'],
+    'agent:codebuddy': ['腾讯 CodeBuddy 命令行智能体，通过公开 ACP 协议接入；不是 WorkBuddy 桌面；权限由该 CLI 自身配置管理',
+      'Tencent CodeBuddy CLI via public ACP; separate from WorkBuddy Desktop. Permissions follow the CLI configuration'],
+    'agent:cline': ['Cline CLI，通过公开 ACP 接入；权限由该 CLI 自身配置管理',
+      'Cline CLI via public ACP; permissions follow the CLI configuration']
+  };
+
+  function executorDescription(row) {
+    var description = row && typeof row.description === 'string' ? row.description : '';
+    var copy = row && catalogDescriptionCopy[row.id];
+    var isEnglish = root.OpenBotI18n
+      ? root.OpenBotI18n.locale === 'en'
+      : root.document.documentElement.lang === 'en';
+    // Localize only exact built-in catalog copy; native/custom executor
+    // descriptions remain exactly as supplied by their catalog entry.
+    return isEnglish && copy && description === copy[0] ? copy[1] : description;
+  }
+
+  function makeTrigger() {
+    var button = make('button', 'ob-executor-switch-trigger');
+    button.type = 'button';
+    button.dataset.executorSwitchTrigger = 'true';
+    button.setAttribute('aria-haspopup', 'dialog');
+    button.setAttribute('aria-controls', 'ob-executor-switch-overlay');
+    button.setAttribute('aria-expanded', 'false');
+    var logo = make('span', 'ob-executor-switch-trigger-logo');
+    var name = make('span', 'ob-executor-switch-trigger-name');
+    var chevron = make('span', 'ob-executor-switch-trigger-chevron');
+    chevron.setAttribute('aria-hidden', 'true');
+    button.appendChild(logo);
+    button.appendChild(name);
+    button.appendChild(chevron);
+    button.addEventListener('click', open);
+    return button;
+  }
+
+  function updateTrigger(bot) {
+    if (!trigger || !bot) return;
+    var id = executorIdForBot(bot);
+    var name = executorName(id, bot);
+    var label = t('执行器：{name}', 'Executor: {name}', { name: name });
+    var key = id + '|' + name;
+    if (latestTriggerKey !== key) {
+      var logoWrap = trigger.querySelector('.ob-executor-switch-trigger-logo');
+      logoWrap.replaceChildren(logoElement(id, 'ob-executor-switch-logo'));
+      trigger.querySelector('.ob-executor-switch-trigger-name').textContent = shortNames[brandForId(id)] || name;
+      trigger.setAttribute('aria-label', label);
+      trigger.title = t('切换此 Bot 的执行器：{name}', 'Change this Bot’s executor: {name}', { name: name });
+      latestTriggerKey = key;
+    }
+    trigger.setAttribute('aria-expanded', opened ? 'true' : 'false');
+  }
+
+  function mountTrigger(bot) {
+    if (!header || !bot || !bridge || typeof bridge.listExecutors !== 'function' ||
+        typeof bridge.inspectExecutor !== 'function' || typeof bridge.switchExecutor !== 'function') return;
+    if (!trigger || !trigger.isConnected) {
+      trigger = makeTrigger();
+      latestTriggerKey = '';
+    }
+    var identity = header.querySelector('.header-identity');
+    if (identity && trigger.parentElement !== identity) identity.appendChild(trigger);
+    else if (!identity && trigger.parentElement !== header) header.appendChild(trigger);
+    updateTrigger(bot);
+  }
+
+  function activeSession(token, requestedBotId) {
+    var current = activeBot();
+    return opened && token === epoch && botId === requestedBotId && current && current.id === requestedBotId;
+  }
+
+  function makeDialog() {
+    overlay = make('div', 'ob-executor-switch-overlay');
+    overlay.id = 'ob-executor-switch-overlay';
+    overlay.hidden = true;
+    overlay.dataset.executorSwitchOverlay = 'true';
+    dialog = make('section', 'ob-executor-switch-dialog');
+    dialog.setAttribute('role', 'dialog');
+    dialog.setAttribute('aria-modal', 'true');
+    dialog.setAttribute('aria-labelledby', 'ob-executor-switch-title');
+    dialog.setAttribute('aria-describedby', 'ob-executor-switch-description');
+    overlay.appendChild(dialog);
+
+    var top = make('div', 'ob-executor-switch-top');
+    var heading = make('div', 'ob-executor-switch-heading');
+    var title = make('h2', '', t('切换执行器', 'Switch executor'));
+    title.id = 'ob-executor-switch-title';
+    var description = make('p', '', t('切换只更改此 Bot 的执行器，聊天和工作文件仍属于这个 Bot。', 'Switching changes this Bot’s executor. Its chat and work files stay with this Bot.'));
+    description.id = 'ob-executor-switch-description';
+    heading.appendChild(title);
+    heading.appendChild(description);
+    var close = make('button', 'ob-executor-switch-close', '×');
+    close.type = 'button';
+    close.setAttribute('aria-label', t('关闭', 'Close'));
+    close.dataset.executorSwitchClose = 'true';
+    close.addEventListener('click', function () { closeDialog(true); });
+    top.appendChild(heading);
+    top.appendChild(close);
+    dialog.appendChild(top);
+
+    var status = make('div', 'ob-executor-switch-status');
+    status.setAttribute('role', 'status');
+    status.setAttribute('aria-live', 'polite');
+    els.status = status;
+    dialog.appendChild(status);
+
+    var searchGroup = make('div', 'ob-executor-switch-search-group');
+    var searchLabel = make('label', '', t('查找执行器', 'Find an executor'));
+    searchLabel.htmlFor = 'ob-executor-switch-search';
+    var search = make('input', 'ob-executor-switch-search');
+    search.type = 'search';
+    search.id = 'ob-executor-switch-search';
+    search.autocomplete = 'off';
+    search.placeholder = t('搜索名称或 ID', 'Search by name or ID');
+    search.dataset.executorSwitchSearch = 'true';
+    search.addEventListener('input', function () { renderOptions(); });
+    search.addEventListener('keydown', onSearchKeydown);
+    searchGroup.appendChild(searchLabel);
+    searchGroup.appendChild(search);
+    dialog.appendChild(searchGroup);
+    els.search = search;
+
+    var list = make('div', 'ob-executor-switch-options');
+    list.id = 'ob-executor-switch-options';
+    list.setAttribute('role', 'listbox');
+    list.setAttribute('aria-label', t('可用执行器', 'Executors'));
+    list.dataset.executorSwitchOptions = 'true';
+    list.addEventListener('click', onOptionClick);
+    list.addEventListener('pointerover', onOptionPointerOver);
+    els.options = list;
+    dialog.appendChild(list);
+    var empty = make('div', 'ob-executor-switch-empty', t('没有匹配的执行器。', 'No matching executors.'));
+    empty.hidden = true;
+    els.empty = empty;
+    dialog.appendChild(empty);
+
+    var error = make('div', 'ob-executor-switch-error');
+    error.hidden = true;
+    error.setAttribute('role', 'alert');
+    var errorText = make('span', 'ob-executor-switch-error-text');
+    var retry = make('button', 'ob-executor-switch-text-button', t('重试', 'Retry'));
+    retry.type = 'button';
+    retry.dataset.executorSwitchRetry = 'true';
+    retry.addEventListener('click', retryLoad);
+    error.appendChild(errorText);
+    error.appendChild(retry);
+    els.error = error;
+    els.errorText = errorText;
+    els.retry = retry;
+    dialog.appendChild(error);
+
+    var settings = make('div', 'ob-executor-switch-settings');
+    els.settings = settings;
+    var transportGroup = make('div', 'ob-executor-switch-field');
+    var transportLabel = make('label', '', t('协议', 'Protocol'));
+    transportLabel.htmlFor = 'ob-executor-switch-transport';
+    var transport = make('select', 'ob-executor-switch-select');
+    transport.id = 'ob-executor-switch-transport';
+    transport.dataset.executorSwitchTransport = 'true';
+    transport.addEventListener('change', onTransportChange);
+    transportGroup.appendChild(transportLabel);
+    transportGroup.appendChild(transport);
+    els.transportGroup = transportGroup;
+    els.transport = transport;
+    settings.appendChild(transportGroup);
+
+    var modelGroup = make('div', 'ob-executor-switch-field');
+    var modelLabel = make('label', '', t('模型 ID', 'Model ID'));
+    modelLabel.htmlFor = 'ob-executor-switch-model';
+    var model = make('input', 'ob-executor-switch-model');
+    model.id = 'ob-executor-switch-model';
+    model.type = 'text';
+    model.autocomplete = 'off';
+    model.spellcheck = false;
+    model.maxLength = 120;
+    model.placeholder = t('输入当前 API 配置中的模型 ID', 'Enter a model ID from the current API configuration');
+    model.dataset.executorSwitchModel = 'true';
+    model.addEventListener('input', onModelInput);
+    modelGroup.appendChild(modelLabel);
+    modelGroup.appendChild(model);
+    els.modelGroup = modelGroup;
+    els.model = model;
+    settings.appendChild(modelGroup);
+    dialog.appendChild(settings);
+
+    var acpPanel = make('section', 'ob-executor-switch-acp');
+    acpPanel.hidden = true;
+    var acpHeading = make('div', 'ob-executor-switch-acp-heading');
+    var acpTitle = make('h3', '', t('ACP 模型', 'ACP model'));
+    var acpIntro = make('p', '', t('初始化只打开当前绑定的 ACP 会话，不发送提示词。登录状态仍未知，也不代表任务已通过。',
+      'Initialization opens the currently bound ACP session without a prompt. Login remains unknown, and no task is run or verified.'));
+    acpHeading.appendChild(acpTitle);
+    acpHeading.appendChild(acpIntro);
+    acpPanel.appendChild(acpHeading);
+
+    var acpStatus = make('div', 'ob-executor-switch-acp-status');
+    acpStatus.setAttribute('role', 'status');
+    acpStatus.setAttribute('aria-live', 'polite');
+    els.acpStatus = acpStatus;
+    acpPanel.appendChild(acpStatus);
+
+    var acpCurrent = make('p', 'ob-executor-switch-acp-current');
+    acpCurrent.hidden = true;
+    els.acpCurrent = acpCurrent;
+    acpPanel.appendChild(acpCurrent);
+
+    var acpModelGroup = make('div', 'ob-executor-switch-field ob-executor-switch-acp-model-group');
+    var acpModelLabel = make('label', '', t('ACP 提供的模型', 'Model offered by ACP'));
+    acpModelLabel.htmlFor = 'ob-executor-switch-acp-model';
+    var acpModel = make('select', 'ob-executor-switch-select ob-executor-switch-acp-model');
+    acpModel.id = 'ob-executor-switch-acp-model';
+    acpModel.dataset.executorSwitchAcpModel = 'true';
+    acpModel.addEventListener('change', onAcpModelChange);
+    acpModelGroup.appendChild(acpModelLabel);
+    acpModelGroup.appendChild(acpModel);
+    els.acpModelGroup = acpModelGroup;
+    els.acpModel = acpModel;
+    acpPanel.appendChild(acpModelGroup);
+
+    var acpDetails = make('p', 'ob-executor-switch-acp-details');
+    acpDetails.hidden = true;
+    els.acpDetails = acpDetails;
+    acpPanel.appendChild(acpDetails);
+
+    var acpActions = make('div', 'ob-executor-switch-acp-actions');
+    var acpInitialize = make('button', 'ob-executor-switch-acp-initialize', t('初始化 ACP 会话', 'Initialize ACP session'));
+    acpInitialize.type = 'button';
+    acpInitialize.dataset.executorSwitchAcpInitialize = 'true';
+    acpInitialize.addEventListener('click', initializeAcp);
+    var acpRetry = make('button', 'ob-executor-switch-text-button ob-executor-switch-acp-retry', t('重试读取', 'Retry read'));
+    acpRetry.type = 'button';
+    acpRetry.dataset.executorSwitchAcpRetry = 'true';
+    acpRetry.addEventListener('click', retryAcpConfiguration);
+    var acpStop = make('button', 'ob-executor-switch-stop ob-executor-switch-acp-stop', t('停止初始化', 'Stop initialization'));
+    acpStop.type = 'button';
+    acpStop.dataset.executorSwitchAcpStop = 'true';
+    acpStop.addEventListener('click', stopAcpInitialization);
+    var acpRefresh = make('button', 'ob-executor-switch-text-button ob-executor-switch-acp-refresh', t('刷新配置', 'Refresh configuration'));
+    acpRefresh.type = 'button';
+    acpRefresh.dataset.executorSwitchAcpRefresh = 'true';
+    acpRefresh.addEventListener('click', function () { readAcpConfiguration(true); });
+    acpActions.appendChild(acpInitialize);
+    acpActions.appendChild(acpRetry);
+    acpActions.appendChild(acpStop);
+    acpActions.appendChild(acpRefresh);
+    els.acpActions = acpActions;
+    els.acpInitialize = acpInitialize;
+    els.acpRetry = acpRetry;
+    els.acpStop = acpStop;
+    els.acpRefresh = acpRefresh;
+    acpPanel.appendChild(acpActions);
+    els.acpPanel = acpPanel;
+    dialog.appendChild(acpPanel);
+
+    var running = make('div', 'ob-executor-switch-running');
+    running.hidden = true;
+    var runningCopy = make('span', '', t('此 Bot 仍有一轮执行中。先停止本轮，再单独确认切换。', 'This Bot still has a turn running. Stop the turn, then confirm the switch separately.'));
+    var stop = make('button', 'ob-executor-switch-stop', t('停止本轮', 'Stop this turn'));
+    stop.type = 'button';
+    stop.dataset.executorSwitchStop = 'true';
+    stop.addEventListener('click', stopTurn);
+    running.appendChild(runningCopy);
+    running.appendChild(stop);
+    els.running = running;
+    els.stop = stop;
+    dialog.appendChild(running);
+
+    var review = make('div', 'ob-executor-switch-review');
+    review.hidden = true;
+    var reviewCopy = make('p', '', t('上次执行结果尚未确认。请查看实际结果并记录处理情况；解除待核对后仍需单独点击切换。', 'The last turn has no confirmed outcome. Check what happened and record your review; switching still requires a separate click.'));
+    var reason = make('p', 'ob-executor-switch-reason');
+    var noteLabel = make('label', '', t('核对记录', 'Review note'));
+    noteLabel.htmlFor = 'ob-executor-switch-note';
+    var note = make('textarea', 'ob-executor-switch-note');
+    note.id = 'ob-executor-switch-note';
+    note.maxLength = 2000;
+    note.rows = 3;
+    note.placeholder = t('说明你检查到的实际结果。', 'Describe the actual outcome you checked.');
+    note.dataset.executorSwitchNote = 'true';
+    note.addEventListener('input', function () { renderStatus(); });
+    var confirmRow = make('label', 'ob-executor-switch-confirm');
+    var checkbox = root.document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.dataset.executorSwitchConfirm = 'true';
+    checkbox.addEventListener('change', function () { renderStatus(); });
+    var confirmText = make('span', '', t('我已检查这轮执行的实际结果。', 'I reviewed the actual outcome of this turn.'));
+    confirmRow.appendChild(checkbox);
+    confirmRow.appendChild(confirmText);
+    var resolve = make('button', 'ob-executor-switch-resolve', t('记录核对结果', 'Record review'));
+    resolve.type = 'button';
+    resolve.dataset.executorSwitchResolve = 'true';
+    resolve.addEventListener('click', resolveUnknown);
+    review.appendChild(reviewCopy);
+    review.appendChild(reason);
+    review.appendChild(noteLabel);
+    review.appendChild(note);
+    review.appendChild(confirmRow);
+    review.appendChild(resolve);
+    els.review = review;
+    els.reason = reason;
+    els.note = note;
+    els.confirm = checkbox;
+    els.resolve = resolve;
+    dialog.appendChild(review);
+
+    var footer = make('div', 'ob-executor-switch-footer');
+    var footerNote = make('span', 'ob-executor-switch-footer-note');
+    var cancel = make('button', 'ob-executor-switch-cancel', t('取消', 'Cancel'));
+    cancel.type = 'button';
+    cancel.dataset.executorSwitchCancel = 'true';
+    cancel.addEventListener('click', function () { closeDialog(true); });
+    var submit = make('button', 'ob-executor-switch-submit', t('切换执行器', 'Switch executor'));
+    submit.type = 'button';
+    submit.dataset.executorSwitchSubmit = 'true';
+    submit.addEventListener('click', switchExecutor);
+    footer.appendChild(footerNote);
+    footer.appendChild(cancel);
+    footer.appendChild(submit);
+    els.footerNote = footerNote;
+    els.cancel = cancel;
+    els.submit = submit;
+    dialog.appendChild(footer);
+
+    overlay.addEventListener('pointerdown', function (event) {
+      if (event.target === overlay) closeDialog(true);
+    });
+    root.document.body.appendChild(overlay);
+  }
+
+  function listMatches() {
+    var query = String(els.search.value || '').trim().toLocaleLowerCase();
+    if (!query) return catalog.slice();
+    return catalog.filter(function (row) {
+      return [row.name, row.id, row.description, executorDescription(row)].join(' ').toLocaleLowerCase().indexOf(query) >= 0;
+    });
+  }
+
+  function statusLabel(row) {
+    if (row.id === defaultExecutorId) return t('默认', 'Default');
+    if (row.kind === 'api') return t('API', 'API');
+    return row.available === true ? t('已检测到程序', 'Program detected') : t('未检测到程序', 'Program not found');
+  }
+
+  function renderOptions() {
+    if (!els.options) return;
+    var rows = listMatches();
+    var fragment = root.document.createDocumentFragment();
+    rows.forEach(function (row, index) {
+      var option = make('div', 'ob-executor-switch-option');
+      option.id = 'ob-executor-option-' + index;
+      option.dataset.executorId = row.id;
+      option.setAttribute('role', 'option');
+      var selected = row.id === selectedId;
+      var available = row.available === true;
+      var selectable = available && !actionBusy;
+      option.setAttribute('aria-selected', selected ? 'true' : 'false');
+      option.setAttribute('aria-disabled', selectable ? 'false' : 'true');
+      if (selected) option.classList.add('is-selected');
+      if (row.id === activeOptionId) option.classList.add('is-active');
+      if (!available) option.classList.add('is-unavailable');
+      if (available && actionBusy) option.classList.add('is-busy');
+      option.appendChild(logoElement(row.id, 'ob-executor-switch-option-logo'));
+      var copy = make('span', 'ob-executor-switch-option-copy');
+      var name = make('span', 'ob-executor-switch-option-name', row.name || row.id);
+      var descriptionText = executorDescription(row);
+      var description = make('span', 'ob-executor-switch-option-description', descriptionText);
+      copy.appendChild(name);
+      if (descriptionText) copy.appendChild(description);
+      option.appendChild(copy);
+      var meta = make('span', 'ob-executor-switch-option-meta', statusLabel(row));
+      option.appendChild(meta);
+      var check = make('span', 'ob-executor-switch-option-check', '✓');
+      check.setAttribute('aria-hidden', 'true');
+      option.appendChild(check);
+      fragment.appendChild(option);
+    });
+    els.options.replaceChildren(fragment);
+    els.options.hidden = rows.length === 0 || catalog.length === 0;
+    els.empty.hidden = rows.length !== 0 || catalog.length === 0 || loading;
+    if (activeOptionId) {
+      var active = Array.prototype.find.call(els.options.querySelectorAll('[data-executor-id]'), function (option) {
+        return option.dataset.executorId === activeOptionId;
+      });
+      if (active) {
+        els.search.setAttribute('aria-activedescendant', active.id);
+        active.scrollIntoView({ block: 'nearest' });
+      } else {
+        activeOptionId = '';
+        els.search.removeAttribute('aria-activedescendant');
+      }
+    } else {
+      els.search.removeAttribute('aria-activedescendant');
+    }
+  }
+
+  function selectedRow() {
+    return catalog.find(function (row) { return row.id === selectedId; }) || null;
+  }
+
+  function transportKeys(row) {
+    if (!row || row.kind !== 'native' || !row.transportCapabilities) return [];
+    return Object.keys(row.transportCapabilities).filter(function (key) {
+      return row.transportCapabilities[key] && row.transports && row.transports[key] === true;
+    });
+  }
+
+  function transportLabel(value) {
+    if (value === 'acp') return 'ACP';
+    if (value === 'cli') return 'CLI';
+    return value;
+  }
+
+  function modelKey(id, transport) { return id + '|' + (transport || ''); }
+
+  function seedModel(row, transport) {
+    if (!row) return '';
+    var key = modelKey(row.id, transport);
+    if (Object.prototype.hasOwnProperty.call(modelDrafts, key)) return modelDrafts[key];
+    var binding = snapshot && snapshot.binding;
+    if (binding && binding.executorId === row.id && (!transport || binding.transport === transport)) {
+      return String(binding.model || '');
+    }
+    var currentRow = binding && catalog.find(function (candidate) { return candidate.id === binding.executorId; });
+    var bot = activeBot();
+    if (row.kind === 'api' && currentRow && currentRow.kind === 'api' && bot && bot.model) return String(bot.model);
+    return '';
+  }
+
+  function setSelection(id) {
+    var row = catalog.find(function (candidate) { return candidate.id === id; });
+    if (!row || row.available !== true || actionBusy) return;
+    var oldRow = selectedRow();
+    var oldTransport = selectedTransport;
+    if (oldRow && els.model && modelSupports(oldRow, oldTransport)) {
+      modelDrafts[modelKey(oldRow.id, oldTransport)] = els.model.value;
+    }
+    selectedId = row.id;
+    var keys = transportKeys(row);
+    var binding = snapshot && snapshot.binding;
+    selectedTransport = binding && binding.executorId === row.id && keys.indexOf(binding.transport) >= 0
+      ? binding.transport : (keys.indexOf(row.transport) >= 0 ? row.transport : (keys[0] || ''));
+    activeOptionId = row.id;
+    acpNotice = '';
+    syncAcpConfiguration(false);
+    render();
+  }
+
+  function setActiveOption(id) {
+    var row = catalog.find(function (candidate) { return candidate.id === id; });
+    if (!row || row.available !== true) return;
+    activeOptionId = id;
+    Array.prototype.forEach.call(els.options.querySelectorAll('[data-executor-id]'), function (option) {
+      option.classList.toggle('is-active', option.dataset.executorId === id);
+    });
+    var target = Array.prototype.find.call(els.options.querySelectorAll('[data-executor-id]'), function (option) {
+      return option.dataset.executorId === id;
+    });
+    if (target) {
+      els.search.setAttribute('aria-activedescendant', target.id);
+      target.scrollIntoView({ block: 'nearest' });
+    }
+  }
+
+  function onOptionClick(event) {
+    var option = event.target.closest('[data-executor-id]');
+    if (option) setSelection(option.dataset.executorId);
+  }
+
+  function onOptionPointerOver(event) {
+    var option = event.target.closest('[data-executor-id]');
+    if (option && option.getAttribute('aria-disabled') !== 'true') setActiveOption(option.dataset.executorId);
+  }
+
+  function moveOption(direction, toEnd) {
+    var rows = listMatches().filter(function (row) { return row.available === true; });
+    if (!rows.length) { activeOptionId = ''; renderOptions(); return; }
+    var index = rows.findIndex(function (row) { return row.id === activeOptionId; });
+    if (toEnd === 'start') index = 0;
+    else if (toEnd === 'end') index = rows.length - 1;
+    else index = index < 0 ? (direction < 0 ? rows.length - 1 : 0) : (index + direction + rows.length) % rows.length;
+    setActiveOption(rows[index].id);
+  }
+
+  function onSearchKeydown(event) {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      moveOption(event.key === 'ArrowDown' ? 1 : -1);
+    } else if (event.key === 'Home' || event.key === 'End') {
+      event.preventDefault();
+      moveOption(0, event.key === 'Home' ? 'start' : 'end');
+    } else if (event.key === 'Enter') {
+      var row = catalog.find(function (candidate) { return candidate.id === activeOptionId; });
+      if (!row && listMatches().filter(function (candidate) { return candidate.available === true; }).length === 1) {
+        row = listMatches().filter(function (candidate) { return candidate.available === true; })[0];
+      }
+      if (row) { event.preventDefault(); setSelection(row.id); }
+    }
+  }
+
+  function modelSupports(row, transport) {
+    if (!row) return false;
+    var caps = row.kind === 'native' && row.transportCapabilities && row.transportCapabilities[transport]
+      ? row.transportCapabilities[transport] : row.capabilities;
+    return !!(caps && caps.modelSelectionSupported === true);
+  }
+
+  function hasModelInput(row, transport) { return !!row && modelSupports(row, transport); }
+
+  function isAcpSelection(row, transport) {
+    return !!row && row.kind === 'native' && transport === 'acp';
+  }
+
+  function isBoundAcpSelection(row, transport) {
+    var binding = snapshot && snapshot.binding;
+    return isAcpSelection(row, transport) && !!binding && binding.executorId === row.id && binding.transport === transport;
+  }
+
+  function acpContextKey(binding) {
+    if (!binding) return '';
+    return JSON.stringify([botId, binding.executorId, binding.transport, binding.generation, binding.revision]);
+  }
+
+  function invalidateAcpConfiguration() {
+    acpConfigurationSequence += 1;
+    acpConfiguration = null;
+    acpConfigurationContext = '';
+    acpConfigurationLoading = false;
+    acpConfigurationError = '';
+    acpConfigurationErrorKind = '';
+    acpStopBusy = false;
+    acpStopRequested = false;
+    acpStopError = '';
+  }
+
+  function captureAcpContext(sequence) {
+    var binding = snapshot && snapshot.binding;
+    if (!binding) return null;
+    return {
+      sequence: sequence,
+      epoch: epoch,
+      botId: botId,
+      executorId: selectedId,
+      transport: selectedTransport,
+      generation: binding.generation,
+      revision: binding.revision,
+      key: acpContextKey(binding)
+    };
+  }
+
+  function acpContextStillCurrent(context, checkRevision) {
+    if (!context || context.sequence !== acpConfigurationSequence || !acpContextIdentityStillCurrent(context)) return false;
+    var binding = snapshot && snapshot.binding;
+    return !checkRevision || binding.revision === context.revision;
+  }
+
+  function acpContextIdentityStillCurrent(context) {
+    if (!context || !activeSession(context.epoch, context.botId) ||
+        selectedId !== context.executorId || selectedTransport !== context.transport) return false;
+    var binding = snapshot && snapshot.binding;
+    return !!binding && binding.executorId === context.executorId && binding.transport === context.transport &&
+      binding.generation === context.generation;
+  }
+
+  function currentAcpConfiguration() {
+    if (!isBoundAcpSelection(selectedRow(), selectedTransport)) return null;
+    return acpConfigurationContext === acpContextKey(snapshot.binding) ? acpConfiguration : null;
+  }
+
+  function acpModelOptions(configuration) {
+    if (!configuration || configuration.initialized !== true || configuration.modelConfiguration !== 'available' ||
+        !Array.isArray(configuration.modelOptions) || !configuration.modelOptions.length) return [];
+    var seen = Object.create(null);
+    var options = [];
+    for (var i = 0; i < configuration.modelOptions.length; i += 1) {
+      var choice = configuration.modelOptions[i];
+      if (!choice || typeof choice.value !== 'string' || !choice.value || seen[choice.value]) return [];
+      seen[choice.value] = true;
+      options.push({ value: choice.value, name: typeof choice.name === 'string' && choice.name ? choice.name : choice.value });
+    }
+    return options;
+  }
+
+  function currentAcpModelValue() {
+    var configuration = currentAcpConfiguration();
+    var options = acpModelOptions(configuration);
+    if (!configuration || !options.length || !els.acpModel) return '';
+    return options.some(function (choice) { return choice.value === els.acpModel.value; }) ? els.acpModel.value : '';
+  }
+
+  function readAcpConfiguration(force) {
+    var row = selectedRow();
+    if (!opened || !isBoundAcpSelection(row, selectedTransport)) {
+      invalidateAcpConfiguration();
+      render();
+      return;
+    }
+    var binding = snapshot.binding;
+    var key = acpContextKey(binding);
+    if (!force && (acpConfigurationLoading || (acpConfiguration && acpConfigurationContext === key))) return;
+    if (!bridge || typeof bridge.getExecutorConfiguration !== 'function') {
+      acpConfigurationError = t('ACP 配置读取接口不可用。', 'ACP configuration is unavailable.');
+      acpConfigurationErrorKind = 'read';
+      render();
+      return;
+    }
+
+    var sequence = ++acpConfigurationSequence;
+    var context = captureAcpContext(sequence);
+    acpConfiguration = null;
+    acpConfigurationContext = '';
+    acpConfigurationLoading = true;
+    acpConfigurationError = '';
+    acpConfigurationErrorKind = '';
+    acpStopError = '';
+    render();
+    callResult(bridge.getExecutorConfiguration(context.botId)).then(function (result) {
+      if (!acpContextStillCurrent(context, true)) return;
+      var returnedBinding = result.binding;
+      if (!returnedBinding || returnedBinding.executorId !== context.executorId ||
+          returnedBinding.transport !== context.transport || returnedBinding.generation !== context.generation ||
+          returnedBinding.revision !== context.revision) {
+        acpConfigurationLoading = false;
+        loadData(context.epoch, context.botId, true);
+        return;
+      }
+      acpConfiguration = result;
+      acpConfigurationContext = context.key;
+      acpConfigurationLoading = false;
+      render();
+    }).catch(function (error) {
+      if (!acpContextStillCurrent(context, true)) return;
+      acpConfigurationLoading = false;
+      acpConfigurationError = apiFailureMessage(error);
+      acpConfigurationErrorKind = 'read';
+      render();
+    });
+  }
+
+  function syncAcpConfiguration(force) {
+    if (isBoundAcpSelection(selectedRow(), selectedTransport)) readAcpConfiguration(force === true);
+    else {
+      invalidateAcpConfiguration();
+      render();
+    }
+  }
+
+  function currentStatus() {
+    return snapshot && snapshot.state && snapshot.state.status || (loading ? 'loading' : 'unavailable');
+  }
+
+  function renderSettings() {
+    var row = selectedRow();
+    var transports = transportKeys(row);
+    var showTransport = transports.length > 1;
+    els.transportGroup.hidden = !showTransport;
+    if (showTransport) {
+      var key = row.id + '|' + transports.join(',') + '|' + selectedTransport;
+      if (els.transport.dataset.renderKey !== key) {
+        var options = root.document.createDocumentFragment();
+        transports.forEach(function (transport) {
+          var option = root.document.createElement('option');
+          option.value = transport;
+          option.textContent = transportLabel(transport);
+          options.appendChild(option);
+        });
+        els.transport.replaceChildren(options);
+        els.transport.value = selectedTransport;
+        els.transport.dataset.renderKey = key;
+      }
+    }
+    els.transport.disabled = actionBusy || loading;
+
+    var showModel = hasModelInput(row, selectedTransport) && !isAcpSelection(row, selectedTransport);
+    els.modelGroup.hidden = !showModel;
+    if (showModel) {
+      var keyForModel = modelKey(row.id, selectedTransport);
+      var modelValue = Object.prototype.hasOwnProperty.call(modelDrafts, keyForModel)
+        ? modelDrafts[keyForModel] : seedModel(row, selectedTransport);
+      if (els.model.dataset.renderKey !== keyForModel || els.model.value !== modelValue) {
+        els.model.value = modelValue;
+        els.model.dataset.renderKey = keyForModel;
+      }
+      var required = row.kind === 'api';
+      els.model.required = required;
+      els.model.placeholder = required
+        ? t('输入当前 API 配置中的模型 ID', 'Enter a model ID from the current API configuration')
+        : t('留空以使用此协议的默认模型', 'Leave empty to use this protocol’s default model');
+      els.model.setAttribute('aria-required', required ? 'true' : 'false');
+      els.model.disabled = actionBusy || loading;
+    } else {
+      els.model.required = false;
+      els.model.removeAttribute('aria-required');
+      els.model.disabled = true;
+    }
+    els.settings.hidden = els.transportGroup.hidden && els.modelGroup.hidden;
+  }
+
+  function renderAcpConfiguration() {
+    var row = selectedRow();
+    var isAcp = isAcpSelection(row, selectedTransport);
+    els.acpPanel.hidden = !isAcp;
+    if (!isAcp) return;
+
+    var binding = snapshot && snapshot.binding;
+    var isBound = isBoundAcpSelection(row, selectedTransport);
+    var configuration = currentAcpConfiguration();
+    var options = acpModelOptions(configuration);
+    var idle = currentStatus() === 'idle' && snapshot && snapshot.busy !== true;
+    var revisionReady = !!(binding && Number.isSafeInteger(binding.revision));
+    var canInitialize = isBound && idle && revisionReady && !loading && !actionBusy && !acpConfigurationLoading &&
+      !(configuration && configuration.busy === true);
+
+    var statusText;
+    if (!snapshot || loading) statusText = t('正在读取 Bot 绑定…', 'Reading this Bot’s binding…');
+    else if (!isBound) statusText = t('先切换并绑定此 ACP 执行器，再初始化以读取真实模型选项。切换本身不会启动会话或任务。',
+      'Switch this Bot to the ACP executor first. Then initialize it to read real model options. Switching alone starts no session or task.');
+    else if (acpInitializationBusy) statusText = t('正在打开当前绑定的 ACP 会话；不会发送提示词。',
+      'Opening the bound ACP session. No prompt is being sent.');
+    else if (acpConfigurationLoading) statusText = t('正在读取已有 ACP 会话配置；此读取不会启动进程。',
+      'Reading existing ACP session configuration. This read does not start a process.');
+    else if (acpConfigurationError) statusText = acpConfigurationError;
+    else if (!configuration) statusText = t('ACP 配置尚未读取。可以重试读取，或在空闲时明确初始化。',
+      'ACP configuration has not been read. Retry the read, or explicitly initialize while idle.');
+    else if (configuration.busy === true || snapshot.busy === true || currentStatus() !== 'idle') statusText = t('当前执行器忙碌或待核对；请先让本轮结束并完成必要核查。',
+      'The executor is busy or needs review. Let the current turn settle and complete any required review first.');
+    else if (configuration.initialized !== true) statusText = t('ACP 会话尚未初始化。初始化会打开当前绑定的执行器，不发送提示词。',
+      'The ACP session is not initialized. Initialization opens the bound executor without a prompt.');
+    else if (configuration.modelConfiguration === 'ambiguous') statusText = t('ACP 暴露了多个模型设置，当前无法安全确定要用哪一个。',
+      'ACP exposes multiple model settings, so the model control cannot identify one safely.');
+    else if (configuration.modelConfiguration !== 'available' || !options.length) statusText = t('ACP 会话没有提供可验证的模型选项；此处不会猜测或补造选项。',
+      'The ACP session did not provide a selectable model option. No options are guessed or added here.');
+    else if (!currentAcpModelValue()) statusText = t('请选择 ACP 实际提供的模型。保存后，下次任务会重新握手确认。',
+      'Choose a model offered by ACP. After saving, the next task will handshake again to confirm it.');
+    else statusText = t('选择并保存模型后，下次任务会重新握手确认。登录状态仍未知。',
+      'After saving the selected model, the next task will handshake again to confirm it. Login status remains unknown.');
+    els.acpStatus.dataset.state = acpConfigurationError || acpStopError ? 'error' : acpInitializationBusy || acpConfigurationLoading ? 'busy' : 'normal';
+    if (acpStopError) statusText += ' ' + t('停止请求失败：{error}', 'Stop request failed: {error}', { error: acpStopError });
+    if (acpNotice) statusText += ' ' + acpNotice;
+    els.acpStatus.textContent = statusText;
+
+    var boundModel = binding && binding.model != null ? String(binding.model) : '';
+    var reportedModel = configuration && configuration.initialized === true && configuration.currentModel != null
+      ? String(configuration.currentModel) : '';
+    if (reportedModel) {
+      els.acpCurrent.textContent = t('ACP 当前报告的模型：{model}', 'Model currently reported by ACP: {model}', { model: reportedModel });
+      els.acpCurrent.hidden = false;
+    } else if (boundModel) {
+      els.acpCurrent.textContent = t('已保存的模型：{model}（本会话未重新验证）',
+        'Stored model: {model} (not revalidated in this session)', { model: boundModel });
+      els.acpCurrent.hidden = false;
+    } else {
+      els.acpCurrent.textContent = '';
+      els.acpCurrent.hidden = true;
+    }
+
+    var optionSignature = configuration && acpConfigurationContext
+      ? acpConfigurationContext + '|' + JSON.stringify({
+        options: options,
+        currentModel: configuration.currentModel == null ? null : configuration.currentModel,
+        modelConfiguration: configuration.modelConfiguration
+      }) : 'empty|' + (binding ? acpContextKey(binding) : '') + '|' + (!isBound ? row.id + '|' + selectedTransport : '');
+    var hasOptions = isBound && options.length > 0;
+    if (els.acpModel.dataset.renderKey !== optionSignature) {
+      var optionNodes = root.document.createDocumentFragment();
+      if (hasOptions) {
+        var placeholder = root.document.createElement('option');
+        placeholder.value = '';
+        placeholder.textContent = t('选择模型…', 'Choose a model…');
+        optionNodes.appendChild(placeholder);
+        options.forEach(function (choice) {
+          var option = root.document.createElement('option');
+          option.value = choice.value;
+          option.textContent = choice.name;
+          optionNodes.appendChild(option);
+        });
+      }
+      els.acpModel.replaceChildren(optionNodes);
+      if (hasOptions) {
+        var draftKey = modelKey(row.id, selectedTransport);
+        var draft = modelDrafts[draftKey];
+        var choice = options.find(function (item) { return item.value === draft; });
+        if (!choice && configuration.currentModel != null) {
+          choice = options.find(function (item) { return item.value === String(configuration.currentModel); });
+        }
+        if (!choice && boundModel) choice = options.find(function (item) { return item.value === boundModel; });
+        els.acpModel.value = choice ? choice.value : '';
+        if (choice) modelDrafts[draftKey] = choice.value;
+      } else {
+        els.acpModel.value = '';
+      }
+      els.acpModel.dataset.renderKey = optionSignature;
+    }
+    els.acpModelGroup.hidden = !hasOptions;
+    els.acpModel.disabled = actionBusy || loading || !idle || !!(configuration && configuration.busy === true);
+    if (hasOptions) {
+      els.acpModel.setAttribute('aria-describedby', 'ob-executor-switch-acp-status');
+      els.acpStatus.id = 'ob-executor-switch-acp-status';
+    } else {
+      els.acpModel.removeAttribute('aria-describedby');
+    }
+
+    var details = [];
+    if (configuration && configuration.initialized === true) {
+      details.push(t('登录状态：未知', 'Login status: unknown'));
+      if (configuration.protocol) details.push(t('协议 {protocol}', 'Protocol {protocol}', { protocol: String(configuration.protocol) }));
+      var agentInfo = configuration.agentInfo;
+      if (agentInfo && typeof agentInfo === 'object') {
+        var agentName = [agentInfo.name, agentInfo.version].filter(Boolean).map(String).join(' ');
+        if (agentName) details.push(t('智能体 {name}', 'Agent {name}', { name: agentName }));
+      }
+      var authMethods = Array.isArray(configuration.authMethods) ? configuration.authMethods.map(function (method) {
+        if (typeof method === 'string') return method;
+        return method && (method.name || method.id || method.label) ? String(method.name || method.id || method.label) : '';
+      }).filter(Boolean) : [];
+      if (authMethods.length) details.push(t('ACP 报告的认证方式：{methods}', 'Authentication methods reported by ACP: {methods}', { methods: authMethods.join(', ') }));
+    }
+    els.acpDetails.textContent = details.join(' · ');
+    els.acpDetails.hidden = details.length === 0;
+
+    els.acpInitialize.hidden = !canInitialize || !!(configuration && configuration.initialized === true) ||
+      acpConfigurationErrorKind === 'read';
+    els.acpInitialize.textContent = acpConfigurationErrorKind === 'initialize'
+      ? t('重试初始化', 'Retry initialization') : t('初始化 ACP 会话', 'Initialize ACP session');
+    els.acpInitialize.disabled = !canInitialize;
+    els.acpRetry.hidden = !isBound || !acpConfigurationError || acpConfigurationErrorKind !== 'read';
+    els.acpRetry.disabled = acpConfigurationLoading || actionBusy;
+    els.acpStop.hidden = !acpInitializationBusy;
+    els.acpStop.textContent = acpStopError ? t('重试停止', 'Retry stop') : acpStopRequested ? t('已请求停止', 'Stop requested') : t('停止初始化', 'Stop initialization');
+    els.acpStop.disabled = acpStopBusy || acpStopRequested;
+    els.acpRefresh.hidden = !isBound || !configuration || configuration.initialized !== true || acpInitializationBusy;
+    els.acpRefresh.disabled = acpConfigurationLoading || actionBusy;
+  }
+
+  function renderStatus() {
+    var status = currentStatus();
+    var busy = !!(snapshot && snapshot.busy);
+    var binding = snapshot && snapshot.binding;
+    var currentName = binding ? executorName(binding.executorId, activeBot()) : t('当前执行器', 'Current executor');
+    var summary = '';
+    if (loading && !snapshot) summary = t('正在读取执行器和本轮状态…', 'Loading executors and turn status…');
+    else if (!snapshot) summary = t('当前执行器状态无法读取。重试后再继续。', 'The current executor state could not be read. Retry before continuing.');
+    else if (status === 'running') summary = t('{name} 正在执行。', '{name} is running.', { name: currentName });
+    else if (status === 'unknown') summary = t('{name} 上一轮的结果待核对。', 'The last turn on {name} needs review.', { name: currentName });
+    else if (busy) summary = t('{name} 当前正忙，暂不能切换。', '{name} is busy and cannot be switched yet.', { name: currentName });
+    else summary = t('当前：{name} · 空闲', 'Current: {name} · Idle', { name: currentName });
+    if (actionNotice) summary += ' ' + actionNotice;
+    els.status.textContent = summary;
+    els.status.dataset.state = status;
+    els.running.hidden = status !== 'running';
+    els.review.hidden = status !== 'unknown';
+    els.stop.disabled = actionBusy || !snapshot;
+    els.resolve.disabled = actionBusy || !snapshot || busy || !snapshot.state || !snapshot.state.runId ||
+      !els.confirm.checked || !els.note.value.trim();
+    if (status === 'unknown' && snapshot && snapshot.state) {
+      var runId = String(snapshot.state.runId || '');
+      if (reviewRunId !== null && runId !== reviewRunId) {
+        els.confirm.checked = false;
+        els.note.value = '';
+      }
+      reviewRunId = runId;
+      var reason = String(snapshot.state.reason || '');
+      els.reason.textContent = reason ? t('待核对原因：{reason}', 'Review reason: {reason}', { reason: reason.slice(0, 240) }) : '';
+      els.reason.hidden = !reason;
+      els.note.disabled = actionBusy || busy || !runId;
+      els.confirm.disabled = actionBusy || busy || !runId;
+    }
+  }
+
+  function renderError() {
+    var message = actionError || (loading && !catalog.length ? '' : '');
+    els.error.hidden = !message;
+    els.errorText.textContent = message;
+    els.retry.hidden = loading;
+  }
+
+  function render() {
+    if (!opened || !dialog) return;
+    renderOptions();
+    renderSettings();
+    renderAcpConfiguration();
+    renderStatus();
+    renderError();
+    var row = selectedRow();
+    var binding = snapshot && snapshot.binding;
+    var status = currentStatus();
+    var canSwitch = canSwitchCurrent();
+    els.submit.disabled = !canSwitch;
+    els.submit.textContent = actionBusy ? t('正在保存…', 'Saving…') : t('切换执行器', 'Switch executor');
+    els.cancel.disabled = false;
+    els.footerNote.textContent = status === 'running'
+      ? t('停止后仍需单独确认切换。', 'Stop first, then confirm the switch separately.')
+      : status === 'unknown' ? t('先记录人工核对结果。', 'Record a human review before switching.')
+        : (row && row.available !== true ? t('此程序尚未检测到。', 'This program was not detected.')
+          : (row && binding && isAcpSelection(row, selectedTransport) && !isBoundAcpSelection(row, selectedTransport)
+            ? t('先切换到此 ACP 执行器，之后再明确初始化。', 'Switch to this ACP executor first, then initialize it explicitly.') : ''));
+    keepFocusInsideDialog();
+  }
+
+  function renderInitialSelection(preserveDraft) {
+    var binding = snapshot && snapshot.binding;
+    if (!binding) return;
+    if (!preserveDraft || !selectedId) selectedId = binding.executorId;
+    var row = catalog.find(function (candidate) { return candidate.id === selectedId; });
+    var keys = transportKeys(row);
+    if (!preserveDraft || keys.indexOf(selectedTransport) < 0) {
+      selectedTransport = keys.indexOf(binding.transport) >= 0 && binding.executorId === selectedId
+        ? binding.transport : (row && keys.indexOf(row.transport) >= 0 ? row.transport : (keys[0] || ''));
+    }
+  }
+
+  function loadData(token, requestedBotId, preserveDraft) {
+    invalidateAcpConfiguration();
+    loading = true;
+    actionError = '';
+    if (!preserveDraft) {
+      catalog = [];
+      defaultExecutorId = '';
+      snapshot = null;
+    }
+    render();
+    return Promise.all([
+      callResult(bridge.listExecutors()),
+      callResult(bridge.inspectExecutor(requestedBotId))
+    ]).then(function (results) {
+      if (!activeSession(token, requestedBotId)) return;
+      var inventory = results[0];
+      var inspection = results[1];
+      catalog = Array.isArray(inventory.executors) ? inventory.executors.slice() : [];
+      defaultExecutorId = inventory.defaultExecutorId || '';
+      snapshot = inspection;
+      renderInitialSelection(preserveDraft);
+      var current = activeBot();
+      if (current && executorIdForBot(current) === inspection.binding.executorId && !selectedId) selectedId = inspection.binding.executorId;
+      loading = false;
+      render();
+      if (trigger) updateTrigger(current);
+      syncAcpConfiguration(false);
+    }).catch(function (error) {
+      if (!activeSession(token, requestedBotId)) return;
+      loading = false;
+      snapshot = null;
+      actionError = String(error && error.message || error || t('读取失败，请重试。', 'Could not load the executor state. Retry.'));
+      render();
+    });
+  }
+
+  function retryLoad() {
+    if (!opened || loading || actionBusy) return;
+    var token = epoch;
+    loadData(token, botId, true);
+  }
+
+  function open() {
+    var bot = activeBot();
+    if (!initialized || !bot || !bridge || opened) return;
+    opened = true;
+    botId = String(bot.id);
+    epoch += 1;
+    var token = epoch;
+    catalog = [];
+    defaultExecutorId = '';
+    snapshot = null;
+    selectedId = executorIdForBot(bot);
+    selectedTransport = bot.agent && bot.agent.transport || '';
+    modelDrafts = Object.create(null);
+    invalidateAcpConfiguration();
+    acpInitializationBusy = false;
+    acpOperationContext = null;
+    acpNotice = '';
+    activeOptionId = '';
+    loading = true;
+    actionBusy = false;
+    actionError = '';
+    actionNotice = '';
+    reviewRunId = null;
+    els.search.value = '';
+    els.note.value = '';
+    els.confirm.checked = false;
+    overlay.hidden = false;
+    if (trigger) trigger.setAttribute('aria-expanded', 'true');
+    render();
+    root.requestAnimationFrame(function () { if (opened && els.search) els.search.focus({ preventScroll: true }); });
+    loadData(token, botId, false);
+  }
+
+  function closeDialog(restoreFocus) {
+    if (!opened) return;
+    opened = false;
+    epoch += 1;
+    loading = false;
+    actionBusy = false;
+    acpInitializationBusy = false;
+    acpOperationContext = null;
+    acpNotice = '';
+    invalidateAcpConfiguration();
+    overlay.hidden = true;
+    if (trigger) trigger.setAttribute('aria-expanded', 'false');
+    if (restoreFocus) {
+      root.requestAnimationFrame(function () {
+        var currentTrigger = header && header.querySelector('[data-executor-switch-trigger]');
+        if (currentTrigger && currentTrigger.isConnected) currentTrigger.focus({ preventScroll: true });
+      });
+    }
+  }
+
+  function apiFailureMessage(error) {
+    return String(error && error.message || error || t('操作失败。所选内容已保留，请重试。', 'The action failed. Your selection is still here; try again.'));
+  }
+
+  function perform(method, request, successMessage, after) {
+    if (!opened || actionBusy) return;
+    var token = epoch;
+    var requestedBotId = botId;
+    actionBusy = true;
+    actionError = '';
+    actionNotice = '';
+    render();
+    callResult(bridge[method](request)).then(function (result) {
+      if (!activeSession(token, requestedBotId)) return;
+      var priorBinding = snapshot && snapshot.binding;
+      snapshot = result;
+      actionBusy = false;
+      actionNotice = successMessage;
+      var bindingChanged = method === 'switchExecutor' && priorBinding && result.binding &&
+        (priorBinding.executorId !== result.binding.executorId || priorBinding.transport !== result.binding.transport ||
+          priorBinding.generation !== result.binding.generation || priorBinding.revision !== result.binding.revision);
+      if (bindingChanged) invalidateAcpConfiguration();
+      if (after) after(result);
+      var current = activeBot();
+      if (trigger && current) updateTrigger(current);
+      render();
+      if (bindingChanged) syncAcpConfiguration(false);
+    }).catch(function (error) {
+      if (!activeSession(token, requestedBotId)) return;
+      actionBusy = false;
+      snapshot = null;
+      actionError = apiFailureMessage(error);
+      actionNotice = '';
+      render();
+    });
+  }
+
+  function refreshInspectionAfterAcpFailure(context) {
+    if (!bridge || typeof bridge.inspectExecutor !== 'function' || !acpContextIdentityStillCurrent(context)) return;
+    callResult(bridge.inspectExecutor(context.botId)).then(function (inspection) {
+      if (!acpContextIdentityStillCurrent(context)) return;
+      var binding = inspection && inspection.binding;
+      if (!binding || binding.executorId !== context.executorId || binding.transport !== context.transport ||
+          binding.generation !== context.generation) {
+        snapshot = inspection || null;
+        actionError = t('初始化后绑定已变化。请重新读取当前执行器状态。',
+          'The binding changed during initialization. Read the current executor state again.');
+        render();
+        return;
+      }
+      snapshot = inspection;
+      render();
+    }).catch(function (error) {
+      if (!acpContextIdentityStillCurrent(context)) return;
+      snapshot = null;
+      actionError = apiFailureMessage(error);
+      render();
+    });
+  }
+
+  function initializeAcp() {
+    var binding = snapshot && snapshot.binding;
+    var row = selectedRow();
+    var configuration = currentAcpConfiguration();
+    if (!isBoundAcpSelection(row, selectedTransport) || !binding || currentStatus() !== 'idle' ||
+        snapshot.busy === true || loading || actionBusy || acpConfigurationLoading ||
+        (configuration && configuration.busy === true) || !Number.isSafeInteger(binding.revision)) return;
+    if (!bridge || typeof bridge.initializeExecutor !== 'function') {
+      acpConfigurationError = t('ACP 初始化接口不可用。', 'ACP initialization is unavailable.');
+      acpConfigurationErrorKind = 'initialize';
+      render();
+      return;
+    }
+
+    var sequence = ++acpConfigurationSequence;
+    var context = captureAcpContext(sequence);
+    acpOperationContext = context;
+    acpConfiguration = null;
+    acpConfigurationContext = '';
+    acpConfigurationError = '';
+    acpConfigurationErrorKind = '';
+    acpConfigurationLoading = false;
+    acpInitializationBusy = true;
+    acpStopBusy = false;
+    acpStopRequested = false;
+    acpStopError = '';
+    acpNotice = '';
+    actionBusy = true;
+    actionError = '';
+    actionNotice = '';
+    render();
+
+    callResult(bridge.initializeExecutor({ botId: context.botId, expectedRevision: context.revision })).then(function (result) {
+      if (!acpContextStillCurrent(context, false)) return;
+      var initializedBinding = result.binding;
+      if (!initializedBinding || initializedBinding.executorId !== context.executorId ||
+          initializedBinding.transport !== context.transport || initializedBinding.generation !== context.generation ||
+          !Number.isSafeInteger(initializedBinding.revision) || initializedBinding.revision <= context.revision) {
+        throw new Error(t('初始化没有返回更新后的绑定版本。请读取当前状态后重试。',
+          'Initialization did not return a newer binding revision. Read the current state before retrying.'));
+      }
+      return callResult(bridge.inspectExecutor(context.botId)).then(function (inspection) {
+        if (!acpContextStillCurrent(context, false)) return;
+        var inspectedBinding = inspection && inspection.binding;
+        if (!inspectedBinding || inspectedBinding.executorId !== context.executorId ||
+            inspectedBinding.transport !== context.transport || inspectedBinding.generation !== context.generation ||
+            !Number.isSafeInteger(inspectedBinding.revision) || inspectedBinding.revision < initializedBinding.revision) {
+          throw new Error(t('初始化后无法确认当前绑定。请重新读取状态。',
+            'The current binding could not be confirmed after initialization. Read the state again.'));
+        }
+        snapshot = inspection;
+        acpInitializationBusy = false;
+        actionBusy = false;
+        acpOperationContext = null;
+        acpNotice = t('ACP 会话已打开，未发送提示词；登录状态仍未知。',
+          'ACP session opened without a prompt; login status remains unknown.');
+        actionNotice = '';
+        invalidateAcpConfiguration();
+        render();
+        readAcpConfiguration(true);
+      });
+    }).catch(function (error) {
+      if (!acpContextStillCurrent(context, false)) return;
+      acpConfigurationSequence += 1;
+      acpConfigurationLoading = false;
+      acpConfiguration = null;
+      acpConfigurationContext = '';
+      acpConfigurationError = apiFailureMessage(error);
+      acpConfigurationErrorKind = 'initialize';
+      acpInitializationBusy = false;
+      acpStopBusy = false;
+      acpStopRequested = false;
+      acpStopError = '';
+      acpOperationContext = null;
+      actionBusy = false;
+      acpNotice = '';
+      render();
+      refreshInspectionAfterAcpFailure(context);
+    });
+  }
+
+  function stopAcpInitialization() {
+    var context = acpOperationContext;
+    if (!acpInitializationBusy || !context || acpStopBusy || acpStopRequested ||
+        !bridge || typeof bridge.stopExecutor !== 'function' || !acpContextStillCurrent(context, false)) return;
+    acpStopBusy = true;
+    acpStopError = '';
+    render();
+    callResult(bridge.stopExecutor(context.botId)).then(function (result) {
+      if (!acpContextStillCurrent(context, false)) return;
+      var binding = result.binding;
+      if (!binding || binding.executorId !== context.executorId || binding.transport !== context.transport ||
+          binding.generation !== context.generation) return;
+      snapshot = result;
+      acpStopBusy = false;
+      acpStopRequested = true;
+      acpNotice = t('已请求停止初始化；等待宿主确认当前状态。',
+        'Stop requested. Waiting for the host to confirm the current state.');
+      render();
+    }).catch(function (error) {
+      if (!acpContextStillCurrent(context, false)) return;
+      acpStopBusy = false;
+      acpStopRequested = false;
+      acpStopError = apiFailureMessage(error);
+      render();
+    });
+  }
+
+  function retryAcpConfiguration() {
+    if (acpConfigurationErrorKind === 'initialize') initializeAcp();
+    else if (acpConfigurationErrorKind === 'read') readAcpConfiguration(true);
+  }
+
+  function onAcpModelChange() {
+    var row = selectedRow();
+    if (!row || !isBoundAcpSelection(row, selectedTransport)) return;
+    var options = acpModelOptions(currentAcpConfiguration());
+    var value = String(els.acpModel.value || '');
+    if (value && !options.some(function (choice) { return choice.value === value; })) return;
+    modelDrafts[modelKey(row.id, selectedTransport)] = value;
+    acpNotice = '';
+    if (acpConfigurationError) {
+      acpConfigurationError = '';
+      acpConfigurationErrorKind = '';
+    }
+    render();
+  }
+
+  function stopTurn() {
+    if (!snapshot || !snapshot.binding || currentStatus() !== 'running') return;
+    actionNotice = '';
+    perform('stopExecutor', botId, t('停止请求已返回；请按当前状态继续。', 'The stop request returned. Continue based on the current state.'));
+  }
+
+  function resolveUnknown() {
+    if (!snapshot || !snapshot.binding || !snapshot.state || currentStatus() !== 'unknown') return;
+    var note = String(els.note.value || '').trim();
+    if (!els.confirm.checked || !note || !snapshot.state.runId) return;
+    var request = {
+      botId: botId,
+      runId: snapshot.state.runId,
+      expectedRevision: snapshot.binding.revision,
+      confirmed: true,
+      note: note
+    };
+    perform('resolveExecutor', request, t('核对记录已保存。请单独确认切换。', 'Review recorded. Confirm the switch separately.'), function () {
+      els.note.value = '';
+      els.confirm.checked = false;
+    });
+  }
+
+  function switchExecutor() {
+    var row = selectedRow();
+    var binding = snapshot && snapshot.binding;
+    if (!row || !binding || row.available !== true || currentStatus() !== 'idle' || snapshot.busy === true) return;
+    var transport = row.kind === 'native' ? selectedTransport : '';
+    var model = isAcpSelection(row, transport)
+      ? currentAcpModelValue()
+      : (modelSupports(row, transport) ? String(els.model.value || '').trim() : '');
+    if (row.kind === 'api' && !model) {
+      actionError = t('请输入当前 API 配置使用的模型 ID。', 'Enter the model ID used by the current API configuration.');
+      render();
+      if (!els.modelGroup.hidden) els.model.focus({ preventScroll: true });
+      return;
+    }
+    var requestId = root.crypto && typeof root.crypto.randomUUID === 'function'
+      ? root.crypto.randomUUID() : Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+    var request = {
+      botId: botId,
+      executorId: row.id,
+      expectedRevision: binding.revision,
+      requestId: requestId
+    };
+    if (transport) request.transport = transport;
+    if (model) request.model = model;
+    perform('switchExecutor', request, t('执行器已切换。没有启动新一轮执行。', 'Executor switched. No new turn was started.'), function (result) {
+      if (result.binding) {
+        selectedId = result.binding.executorId;
+        selectedTransport = result.binding.transport || '';
+        modelDrafts[modelKey(selectedId, selectedTransport)] = String(result.binding.model || '');
+        activeOptionId = selectedId;
+      }
+    });
+  }
+
+  function onTransportChange() {
+    var row = selectedRow();
+    if (!row) return;
+    if (els.modelGroup && !els.modelGroup.hidden) modelDrafts[modelKey(row.id, selectedTransport)] = els.model.value;
+    selectedTransport = els.transport.value;
+    acpNotice = '';
+    syncAcpConfiguration(false);
+    render();
+  }
+
+  function onModelInput() {
+    var row = selectedRow();
+    if (!row) return;
+    modelDrafts[modelKey(row.id, selectedTransport)] = els.model.value;
+    if (actionError) { actionError = ''; renderError(); }
+    if (els.submit) els.submit.disabled = !canSwitchCurrent();
+  }
+
+  function canSwitchCurrent() {
+    var row = selectedRow();
+    var binding = snapshot && snapshot.binding;
+    var status = currentStatus();
+    if (!row || row.available !== true || !binding || status !== 'idle' || snapshot.busy === true ||
+        loading || actionBusy || !Number.isSafeInteger(binding.revision)) return false;
+    var targetTransport = row.kind === 'native' ? selectedTransport : '';
+    var sameBinding = binding.executorId === row.id && String(binding.transport || '') === String(targetTransport);
+    if (isAcpSelection(row, targetTransport)) {
+      if (!sameBinding) return true;
+      var acpModel = currentAcpModelValue();
+      return !!acpModel && String(binding.model || '') !== acpModel;
+    }
+    var supports = row && modelSupports(row, selectedTransport);
+    var model = supports ? String(els.model.value || '').trim() : '';
+    var noChange = sameBinding && (!supports || String(binding.model || '') === model);
+    return !(row.kind === 'api' && supports && !model) && !noChange;
+  }
+
+  function onDialogKeydown(event) {
+    if (!opened || !dialog) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      closeDialog(true);
+      return;
+    }
+    if (event.key !== 'Tab') return;
+    var focusable = focusableInDialog();
+    if (!focusable.length) { event.preventDefault(); return; }
+    var first = focusable[0];
+    var last = focusable[focusable.length - 1];
+    if (!dialog.contains(root.document.activeElement)) { event.preventDefault(); first.focus({ preventScroll: true }); return; }
+    if (event.shiftKey && root.document.activeElement === first) { event.preventDefault(); last.focus(); }
+    else if (!event.shiftKey && root.document.activeElement === last) { event.preventDefault(); first.focus(); }
+  }
+
+  function focusableInDialog() {
+    if (!dialog) return [];
+    return Array.prototype.slice.call(dialog.querySelectorAll('button:not(:disabled):not([hidden]), input:not(:disabled):not([hidden]), select:not(:disabled):not([hidden]), textarea:not(:disabled):not([hidden])'))
+      .filter(function (node) { return node.getClientRects().length > 0; });
+  }
+
+  function keepFocusInsideDialog() {
+    if (!opened || !dialog || dialog.contains(root.document.activeElement)) return;
+    var focusable = focusableInDialog();
+    var target = els.search && !els.search.disabled && els.search.getClientRects().length > 0
+      ? els.search : focusable[0];
+    if (target) target.focus({ preventScroll: true });
+  }
+
+  function onDocumentFocus(event) {
+    if (opened && dialog && !dialog.contains(event.target)) keepFocusInsideDialog();
+  }
+
+  function onStateChanged() {
+    if (!opened || loading || actionBusy) return;
+    var token = epoch;
+    var requestedBotId = botId;
+    loadData(token, requestedBotId, true);
+  }
+
+  function sync() {
+    if (!initialized) return;
+    header = root.document.getElementById('bot-header');
+    var bot = activeBot();
+    var nextId = bot ? String(bot.id) : '';
+    if (opened && (!bot || !callbacks.isChatView || callbacks.isChatView() !== true || botId !== nextId)) closeDialog(false);
+    if (botId && botId !== nextId) {
+      catalog = [];
+      snapshot = null;
+      selectedId = '';
+      selectedTransport = '';
+      modelDrafts = Object.create(null);
+    }
+    if (!bot || !header || !bridge || !callbacks.isChatView || callbacks.isChatView() !== true) {
+      if (trigger && trigger.isConnected) trigger.remove();
+      trigger = null;
+      latestTriggerKey = '';
+      return;
+    }
+    botId = nextId;
+    mountTrigger(bot);
+  }
+
+  function init(options) {
+    if (initialized) return;
+    callbacks = options || {};
+    bridge = callbacks.bridge || root.grokbot || null;
+    if (!bridge || typeof bridge.listExecutors !== 'function') return;
+    initialized = true;
+    makeDialog();
+    root.document.addEventListener('keydown', onDialogKeydown, true);
+    root.document.addEventListener('focusin', onDocumentFocus, true);
+    header = root.document.getElementById('bot-header');
+    sync();
+    if (header && root.MutationObserver) {
+      observer = new root.MutationObserver(function () { sync(); });
+      observer.observe(header, { childList: true });
+    }
+    if (!subscribed && typeof bridge.onStateChanged === 'function') {
+      subscribed = true;
+      bridge.onStateChanged(onStateChanged);
+    }
+  }
+
+  root.OpenBotExecutorSwitch = {
+    init: init,
+    sync: sync,
+    open: open,
+    close: closeDialog
+  };
+})(window);

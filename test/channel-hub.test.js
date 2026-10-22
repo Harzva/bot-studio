@@ -458,6 +458,70 @@ async function run() {
     });
   });
 
+  await check('异步绑定：验证期间角色撤销在任何状态或凭据写入之前拒绝', async () => {
+    const tg = await heldTelegram();
+    await fixture({ start: false, tg }, async ({ hub, bot, dir, secrets }) => {
+      let authorized = true, checked = 0;
+      const before = JSON.stringify(hub.data);
+      const binding = hub.bind(bot.id, TOKEN, { beforeCommit() {
+        checked++;
+        if (!authorized) throw Object.assign(new Error('PRIVATE_HOST_ERROR'), { code: 'SETTINGS_SCOPE_DENIED' });
+      } });
+      await waitFor(() => tg.pending.length === 1, '身份撤销前验证等待');
+      authorized = false; tg.pending[0].release();
+      const result = await binding;
+      assert.strictEqual(result.ok, false); assert.strictEqual(result.code, 'SETTINGS_SCOPE_DENIED');
+      assert.ok(!result.message.includes('PRIVATE_HOST_ERROR'));
+      assert.strictEqual(checked, 1); assert.strictEqual(JSON.stringify(hub.data), before);
+      assert.strictEqual(fs.existsSync(path.join(dir, 'channels.json')), false);
+      assert.strictEqual(fs.existsSync(path.join(dir, 'secrets.json')), false);
+      assert.strictEqual(secrets.get(bot.id, 'telegram'), '');
+      assert.strictEqual(hub.pendingBindings.size, 0); assert.strictEqual(hub.running.size, 0);
+      assert.strictEqual(tg.methods.filter(method => method === 'getUpdates').length, 0);
+    });
+  });
+
+  await check('异步绑定：提交守卫先于record创建且合法同步授权可继续绑定', async () => {
+    await fixture({ start: false }, async ({ hub, bot, secrets }) => {
+      const order = [], record = hub.record.bind(hub);
+      hub.record = id => { order.push('record'); return record(id); };
+      const result = await hub.bind(bot.id, TOKEN, { beforeCommit() {
+        assert.strictEqual(hub.data.bots[bot.id], undefined); order.push('guard'); return true;
+      } });
+      assert.strictEqual(result.ok, true); assert.strictEqual(order[0], 'guard'); assert.strictEqual(order[1], 'record');
+      assert.strictEqual(secrets.get(bot.id, 'telegram'), TOKEN);
+    });
+  });
+
+  await check('异步绑定：拒绝异步授权或false，不改旧身份及磁盘状态', async () => {
+    for (const guard of [() => Promise.resolve(true), () => Promise.reject(new Error('async denied')), () => false]) {
+      await fixture({ start: false }, async ({ hub, bot, dir, secrets }) => {
+        hub.record(bot.id).info = { id: 55, username: 'retained_identity' }; hub._persist();
+        const beforeMemory = JSON.stringify(hub.data), beforeDisk = fs.readFileSync(path.join(dir, 'channels.json'), 'utf8');
+        const result = await hub.bind(bot.id, TOKEN, { beforeCommit: guard });
+        assert.strictEqual(result.ok, false);
+        assert.ok(['SETTINGS_HOST_INVALID', 'SETTINGS_SCOPE_DENIED'].includes(result.code));
+        assert.strictEqual(JSON.stringify(hub.data), beforeMemory);
+        assert.strictEqual(fs.readFileSync(path.join(dir, 'channels.json'), 'utf8'), beforeDisk);
+        assert.strictEqual(secrets.get(bot.id, 'telegram'), ''); assert.strictEqual(hub.running.size, 0);
+        await Promise.resolve();
+      });
+    }
+  });
+
+  await check('异步绑定：无效守卫本地拒绝，守卫内取消同样不产生写入', async () => {
+    await fixture({ start: false }, async ({ hub, bot, dir, tg }) => {
+      const invalid = await hub.bind(bot.id, TOKEN, { beforeCommit: 'actor' });
+      assert.strictEqual(invalid.code, 'SETTINGS_HOST_INVALID'); assert.strictEqual(tg.countOf('getMe'), 0);
+      const controller = new AbortController();
+      const cancelled = await hub.bind(bot.id, TOKEN, { signal: controller.signal, beforeCommit() { controller.abort(); } });
+      assert.strictEqual(cancelled.ok, false); assert.strictEqual(cancelled.code, 'ABORTED');
+      assert.strictEqual(hub.data.bots[bot.id], undefined);
+      assert.strictEqual(fs.existsSync(path.join(dir, 'channels.json')), false);
+      assert.strictEqual(fs.existsSync(path.join(dir, 'secrets.json')), false);
+    });
+  });
+
   await check('凭据恢复：connected 为 true 但没有 Token 时不启动', async () => {
     await fixture({ start: false }, async ({ hub, bot, tg }) => {
       assert.strictEqual(bot.channels.telegram.connected, true);

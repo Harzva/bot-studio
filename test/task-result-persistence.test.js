@@ -21,7 +21,7 @@ function task(extra) {
     createdAt: 1700000000000 }), status: 'done', endedAt: 1700000001000, ms: 1000, output: '完整产出'.repeat(1750), ...extra };
 }
 function seed() {
-  return { bots: [{ id: 'bot_fixture', name: '测试', messages: [], files: [], memory: { profile: '既有画像', journal: [] } }], activeId: 'bot_fixture' };
+  return { bots: [{ id: 'bot_fixture', name: '测试', supervisionEnabled:false, messages: [], files: [], memory: { profile: '既有画像', journal: [] } }], activeId: 'bot_fixture' };
 }
 function harness(dir, state, list) {
   assert(start >= 0 && end > start, 'actual main-process delivery helpers must be available');
@@ -31,7 +31,7 @@ function harness(dir, state, list) {
   const board = new tasksLib.TaskBoard({ persist: tasks => writeJson(tasksFile, { tasks }), runner: () => { runs++; return { text: 'must not replay' }; } });
   board.load(list || readJson(tasksFile, { tasks: [] }).value.tasks);
   const helpers = vm.runInNewContext(source.slice(start, end) + '\n({ingestTaskResult,deliverTaskResult,getState:()=>currentState});', {
-    store, board, currentState: state || store.load(), tasksLib, safeName, crypto, console: { warn() {} }
+    supervisor: null, store, board, currentState: state || store.load(), tasksLib, safeName, crypto, console: { warn() {} }
   });
   return { ...helpers, store, board, task: board.tasks[0], getRuns: () => runs };
 }
@@ -43,6 +43,7 @@ function artifacts(h, t = h.task) {
 }
 function assertComplete(h, t = h.task) {
   const got = artifacts(h, t);
+  assert.equal(got.bot.supervisionEnabled,false,'Result delivery must not grant supervision');
   assert.equal(got.messages.length, 1); assert.equal(got.files.length, 1); assert.equal(got.journal.length, 1);
   assert.equal(got.messages[0].taskResultSaved, true);
   assert(got.messages[0].text.includes('完整内容见空间里的产出文件'));

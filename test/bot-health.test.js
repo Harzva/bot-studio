@@ -25,6 +25,7 @@ function helpers(globals) {
   const end = source.indexOf('\nfunction runDesktopToolChat(', start);
   assert(start >= 0 && end > start, 'main.js must expose complete Bot health helpers');
   return vm.runInNewContext(source.slice(start, end) + '\n({ botHealthPlan, inspectBotHealth });', {
+    SUPERVISION_TOOLS:require('../src/supervision-authority').SUPERVISION_TOOLS,
     AbortController, validBotId, completeHealthProbe,
     require: name => { assert.strictEqual(name, './package.json'); return require('../package.json'); },
     ...globals

@@ -5,6 +5,8 @@
 'use strict';
 
 (function () {
+  const tr = (zh, en) => window.OpenBotI18n ? window.OpenBotI18n.t(zh, en) : zh;
+  if (window.OpenBotI18n) window.OpenBotI18n.localize(document);
   const $ = (sel) => document.querySelector(sel);
   const el = {
     icon: $('#fv-icon'), name: $('#fv-name'), meta: $('#fv-meta'),
@@ -12,7 +14,7 @@
     body: $('#fv-body'), foot: $('#fv-foot')
   };
   const KIND_ICONS = { markdown: 'MD', html: '<>', image: '🖼', video: '▶', audio: '♪', text: 'TXT', pdf: 'PDF', unknown: '?' };
-  const KIND_LABELS = { markdown: 'Markdown', html: 'HTML（脚本不执行）', image: '图片', video: '视频', audio: '音频', text: '文本', pdf: 'PDF（不预览）', unknown: '未知类型（不预览）' };
+  const KIND_LABELS = { markdown: 'Markdown', html: tr("HTML（脚本不执行）", "HTML (scripts disabled)"), image: tr("图片", "Image"), video: tr("视频", "Video"), audio: tr("音频", "Audio"), text: tr("文本", "Text"), pdf: tr("PDF（不预览）", "PDF (no preview)"), unknown: tr("未知类型（不预览）", "Unknown type (no preview)") };
   const BIG_TEXT_BYTES = 1024 * 1024;
 
   let current = null;   // 主进程推送的 { viewUrl, name, kind, mime, size, botName, ts }
@@ -58,12 +60,12 @@
 
   async function fetchText(url, label, signal) {
     const res = await fetch(url, { signal });
-    if (!res.ok) throw new Error(label + '读取失败（' + res.status + '）');
+    if (!res.ok) throw new Error(label + tr("读取失败（", " could not be read (") + res.status + tr("）", ")"));
     return res.text();
   }
 
   function mediaFallback(kind) {
-    return div('fv-error', '这类' + (KIND_LABELS[kind] || '文件') + '无法在窗口内播放，可以用右上角「用系统应用打开」。');
+    return div('fv-error', tr("这类", "This ") + (KIND_LABELS[kind] || tr("文件", "file")) + tr("无法在窗口内播放，可以用右上角「用系统应用打开」。", " cannot be played here. Choose Open in App instead."));
   }
 
   function renderMedia(tagName, className, item) {
@@ -81,7 +83,7 @@
 
   function renderTextInto(body, content, truncated) {
     body.appendChild(pre('fv-text', content));
-    if (truncated) body.appendChild(div('fv-note', '文件较大，这里只显示前 1 MB；完整内容请用「用系统应用打开」。'));
+    if (truncated) body.appendChild(div('fv-note', tr("文件较大，这里只显示前 1 MB；完整内容请用「用系统应用打开」。", "This preview shows the first 1 MB. Choose Open in App for the full file.")));
   }
 
   function renderStatic(kind, content) {
@@ -111,8 +113,8 @@
     el.foot.hidden = true;
     el.icon.textContent = KIND_ICONS[item.kind] || '?';
     el.name.textContent = item.name;
-    const parts = [KIND_LABELS[item.kind] || '文件', formatSize(item.size)];
-    if (item.botName) parts.push('来自 ' + item.botName);
+    const parts = [KIND_LABELS[item.kind] || tr("文件", "file"), formatSize(item.size)];
+    if (item.botName) parts.push(tr("来自 ", "From ") + item.botName);
     el.meta.textContent = parts.join(' · ');
     el.reveal.disabled = false;
     el.system.disabled = false;
@@ -120,21 +122,21 @@
     // 大文本提示；PDF/未知类型不预览。
     if (item.kind === 'pdf' || item.kind === 'unknown') {
       clear(el.body);
-      el.body.appendChild(div('fv-note', 'OpenBot 不预览这类文件，用右上角「用系统应用打开」即可。'));
+      el.body.appendChild(div('fv-note', tr("OpenBot 不预览这类文件，用右上角「用系统应用打开」即可。", "This file type has no preview. Choose Open in App to view it.")));
       el.toggle.hidden = true;
       el.foot.hidden = true;
       return;
     }
     if (item.size > BIG_TEXT_BYTES && ['markdown', 'html', 'text'].includes(item.kind)) {
       clear(el.body);
-      el.body.appendChild(div('fv-note', '文件超过 1 MB，查看器不载入；用右上角「用系统应用打开」。'));
+      el.body.appendChild(div('fv-note', tr("文件超过 1 MB，查看器不载入；用右上角「用系统应用打开」。", "The file exceeds 1 MB. Choose Open in App to view it.")));
       el.toggle.hidden = true;
       el.foot.hidden = true;
       return;
     }
 
     el.toggle.hidden = !(item.kind === 'markdown' || item.kind === 'html');
-    el.toggle.textContent = item.kind === 'html' ? '看源码' : '看原文';
+    el.toggle.textContent = item.kind === 'html' ? tr("看源码", "View Source") : tr("看原文", "View Source");
 
     try {
       if (item.kind === 'image') { clear(el.body); el.body.appendChild(renderMedia('img', 'fv-media', item)); }
@@ -149,13 +151,13 @@
         frame.setAttribute('sandbox', '');
         frame.src = item.viewUrl;
         wrap.appendChild(frame);
-        const note = div('fv-note', 'HTML 预览不执行脚本、不加载页面里引用的其他资源。');
+        const note = div('fv-note', tr("HTML 预览不执行脚本、不加载页面里引用的其他资源。", "HTML previews do not run scripts or load referenced resources."));
         wrap.appendChild(note);
         el.body.appendChild(wrap);
         el.foot.hidden = false;
-        el.foot.textContent = '沙箱预览：脚本禁用 · 相对路径资源不加载';
+        el.foot.textContent = tr("沙箱预览：脚本禁用 · 相对路径资源不加载", "Sandboxed preview · Scripts and relative resources are disabled");
       } else {
-        const content = await fetchText(item.viewUrl, '文件', read.signal);
+        const content = await fetchText(item.viewUrl, tr("文件", "file"), read.signal);
         if (!isCurrent(read)) return;
         if (item.kind === 'text' && item.size > BIG_TEXT_BYTES) {
           clear(el.body);
@@ -168,7 +170,7 @@
     } catch (error) {
       if (!isCurrent(read)) return;
       clear(el.body);
-      el.body.appendChild(div('fv-error', '内容读取失败：' + (error && error.message ? error.message : error)));
+      el.body.appendChild(div('fv-error', tr("内容读取失败：", "Could not read the file: ") + (error && error.message ? error.message : error)));
     }
   }
 
@@ -177,14 +179,14 @@
     if (showingSource) { await render(); return; }
     const read = beginRender();
     try {
-      const content = await fetchText(read.item.viewUrl, '文件', read.signal);
+      const content = await fetchText(read.item.viewUrl, tr("文件", "file"), read.signal);
       if (!isCurrent(read)) return;
       showSource(content);
-      el.toggle.textContent = read.item.kind === 'html' ? '看预览' : '看渲染';
+      el.toggle.textContent = read.item.kind === 'html' ? tr("看预览", "View Preview") : tr("看渲染", "View Preview");
     } catch (error) {
       if (!isCurrent(read)) return;
       clear(el.body);
-      el.body.appendChild(div('fv-error', '内容读取失败：' + (error && error.message ? error.message : error)));
+      el.body.appendChild(div('fv-error', tr("内容读取失败：", "Could not read the file: ") + (error && error.message ? error.message : error)));
     }
   });
   el.reveal.addEventListener('click', () => { if (current && window.openbotViewer) window.openbotViewer.reveal(); });

@@ -136,6 +136,9 @@ class NodeClient {
             ok: false,
             status: res.status,
             ...(payload && /^[A-Z][A-Z0-9_]{0,79}$/.test(payload.code) ? { code: payload.code } : {}),
+            ...(payload && payload.actionApplied === true ? { actionApplied: true, requiresObservation: true } : {}),
+            ...(['applied', 'not-applied', 'unknown'].includes(payload?.actionOutcome) ? { actionOutcome: payload.actionOutcome } : {}),
+            ...(payload && payload.requiresObservation === true ? { requiresObservation: true } : {}),
             message: (payload && typeof payload.message === 'string' && payload.message) ? redact(payload.message, tokens) : ('节点返回 ' + res.status + (text ? '：' + redact(text, tokens).slice(0, 160) : ''))
           };
         }
@@ -178,6 +181,10 @@ class NodeClient {
   executionTasks() { return this._req('GET', '/api/v1/execution/tasks'); }
   executionSubmit(task) { return this._req('POST', '/api/v1/execution/tasks', task); }
   executionTask(id) { return this._req('GET', '/api/v1/execution/tasks/' + encodeURIComponent(id)); }
+  executionArtifact(taskId, artifactId, sessionId) {
+    return this._req('POST', '/api/v1/execution/tasks/' + encodeURIComponent(taskId) +
+      '/artifacts/' + encodeURIComponent(artifactId), { sessionId });
+  }
   executionCancel(id, sessionId) { return this._req('POST', '/api/v1/execution/tasks/' + encodeURIComponent(id) + '/cancel', { sessionId }); }
   executionEvents(after) { return this._req('GET', '/api/v1/execution/events?after=' + encodeURIComponent(after || 0)); }
   executionApprove(sessionId, id, allow) { return this._req('POST', '/api/v1/execution/approvals', { sessionId, id, decision: allow ? 'approve' : 'deny' }); }

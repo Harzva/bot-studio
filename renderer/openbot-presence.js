@@ -5,7 +5,8 @@
   else root.OpenBotPresence = api;
 })(typeof window === 'object' ? window : this, function(){
   'use strict';
-  var LABELS = { idle:'待命', queued:'排队中', thinking:'思考中', working:'执行中', waiting:'等你批准', done:'已完成', error:'执行失败', interrupted:'已中断' };
+  function tr(zh,en){var i18n=typeof window==='object'?window.OpenBotI18n:null;return i18n?i18n.t(zh,en):zh;}
+  var LABELS = { idle:tr('待命',"Ready"), queued:tr('排队中',"Queued"), thinking:tr('思考中',"Thinking"), working:tr('执行中',"Running"), waiting:tr('等你批准',"Awaiting your approval"), done:tr('已完成',"Completed"), error:tr('执行失败',"Run failed"), interrupted:tr('已中断',"Interrupted") };
 
   // A projection of host state, never an executor or a second task store.
   function summarize(botId, input, at){
@@ -38,15 +39,15 @@
   function escape(value){ return String(value == null ? '' : value).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
 
   function office(bots, presence, avatar, activeId){
-    if (!bots.length) return '<div class="org-empty">还没有机器人。新建一个后，它会出现在办公室。</div>';
-    return '<div class="ob-office"><p class="ob-office-note">每个工位对应一个 Bot。点击角色，回到它的对话。</p>'
-      + '<div class="ob-office-floor" role="group" aria-label="机器人办公室">'
+    if (!bots.length) return tr('<div class="org-empty">还没有机器人。新建一个后，它会出现在办公室。</div>',"<div class=\"org-empty\">No Bots yet. Create one to see it in the office.</div>");
+    return tr('<div class="ob-office"><p class="ob-office-note">每个工位对应一个 Bot。点击角色，回到它的对话。</p>',"<div class=\"ob-office\"><p class=\"ob-office-note\">Each desk belongs to a Bot. Select a character to open its chat.</p>")
+      + tr('<div class="ob-office-floor" role="group" aria-label="机器人办公室">',"<div class=\"ob-office-floor\" role=\"group\" aria-label=\"Bot office\">")
       + bots.map(function(bot){
         var p = presence(bot.id);
-        return '<button type="button" class="ob-workstation'+(bot.id === activeId ? ' is-current' : '')+'" data-office-bot="'+escape(bot.id)+'" data-presence="'+p.status+'" aria-label="'+escape(bot.name)+'，'+p.label+'，打开对话">'
+        return '<button type="button" class="ob-workstation'+(bot.id === activeId ? ' is-current' : '')+'" data-office-bot="'+escape(bot.id)+'" data-presence="'+p.status+'" aria-label="'+escape(bot.name)+tr('，',', ')+p.label+tr('，打开对话">',", open chat\">")
           + '<span class="ob-workstation-scene" aria-hidden="true"><span class="ob-office-chair"></span><span class="ob-office-worker">'+avatar(bot)+'</span><span class="ob-office-desk"><span class="ob-office-monitor"></span><span class="ob-office-keyboard"></span></span></span>'
           + '<span class="ob-worker-name">'+escape(bot.name)+'</span>'
-          + '<span class="ob-worker-status">'+p.label+(p.activeCount > 1 ? ' · '+p.activeCount+' 项进行中' : '')+'</span></button>';
+          + '<span class="ob-worker-status">'+p.label+(p.activeCount > 1 ? ' · '+p.activeCount+tr(' 项进行中'," active") : '')+'</span></button>';
       }).join('') + '</div></div>';
   }
   return { summarize:summarize, office:office, labels:LABELS };

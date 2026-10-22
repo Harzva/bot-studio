@@ -17,8 +17,8 @@ if [ ! -w "${OPENBOT_HOME:-/var/lib/openbot}" ]; then
 fi
 
 data_dir=${OPENBOT_HOME:-/var/lib/openbot}
-# Container flock and CLI JSON metadata have separate lifetimes and formats.
-# Do not pre-create or truncate the CLI .node-instance.lock file.
+# flock and the CLI identity lock have different formats and lifecycles.
+# Never truncate the CLI's .node-instance.lock JSON metadata.
 lock_file=$data_dir/.node-container.lock
 if [ -L "$lock_file" ] || { [ -e "$lock_file" ] && [ ! -f "$lock_file" ]; }; then
   echo 'OpenBot: instance lock must be a regular file' >&2

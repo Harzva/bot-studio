@@ -18,10 +18,12 @@
 
 安装包：打开 DMG，将 `OpenBot.app` 拖入“应用程序”，再打开。当前包采用 ad-hoc 签名，尚未 Apple 公证。已有用户先退出旧应用并备份整个数据目录。
 
-源码：在仓库根目录执行以下命令，使用独立开发数据目录：
+源码：先取得仓库，再在仓库根目录执行以下命令，使用独立开发数据目录：
 
 ```shell
 node --version
+git clone https://github.com/Harzva/openbot.git
+cd openbot
 npm ci
 OPENBOT_USERDATA="$HOME/Library/Application Support/openbot-dev" npm start
 ```

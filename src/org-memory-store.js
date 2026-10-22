@@ -6,7 +6,7 @@ const { acquireNodeInstanceLock } = require('./node-instance-lock');
 const { readProfileFile, MAX_PROFILE_BYTES } = require('./meta-profile-host');
 const { writeJson, validBotId } = require('./persistence');
 const { normalizeOrganization, createScopeResolver } = require('./organization-scopes');
-const { normalizeMemoryState, applyMemoryCommand, queryMemories } = require('./scoped-memory-core');
+const { normalizeMemoryState, applyMemoryCommand, queryMemories, getMemory } = require('./scoped-memory-core');
 
 const SCHEMA = 'openbot.org-memory/1';
 const FILE_NAME = 'organization-memory.json';
@@ -115,6 +115,7 @@ async function openOrgMemoryStore({ home, organization, persist = writeJson } = 
       home: lock.home,
       issueScope(input) { ready(); return scopes.issue(input); },
       query(scope, options) { ready(); return queryMemories(state.memory, scopes.resolve(scope), state.organization, options); },
+      get(scope, memoryId) { ready(); return getMemory(state.memory, scopes.resolve(scope), state.organization, memoryId); },
       apply(scope, command) {
         ready();
         const resolved = scopes.resolve(scope);

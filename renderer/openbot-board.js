@@ -1,6 +1,11 @@
 /* A keyed panel per Bot: view changes and stream updates never replace editors. */
 (function(root){
   'use strict';
+  function tr(zh,en){return root.OpenBotI18n?root.OpenBotI18n.t(zh,en):zh;}
+  function countLabel(value,zh,one,many){
+    var english=typeof window==='object'&&window.OpenBotI18n&&window.OpenBotI18n.locale==='en';
+    return english?new Intl.NumberFormat('en').format(Number(value))+' '+(Number(value)===1?one:(many||one+'s')):value+zh;
+  }
   var api, host, grid, canvas, queued=false;
   var panels=new Map();
   function text(el,value){value=String(value || '');if(el.textContent!==value)el.textContent=value;}
@@ -10,7 +15,7 @@
   function create(bot){
     var el=document.createElement('article');el.className='ob-board-panel';el.dataset.botId=bot.id;
     el.innerHTML='<header class="ob-board-panel-head" tabindex="0" aria-describedby="ob-canvas-help"><button type="button" class="ob-board-avatar"></button><div class="ob-board-identity"><h2>'+api.nameMarkup(bot)+'</h2><span class="ob-board-presence"></span></div><button type="button" class="ob-board-launch">'+icon('monitor')+'</button><button type="button" class="ob-board-open">'+icon('external')+'</button></header>'
-      +'<section class="ob-board-stage"><img class="ob-board-screen" hidden><div class="ob-board-wait"><button type="button" class="ob-board-character"></button><p hidden></p></div><div class="ob-board-screen-bar" hidden><div><span class="ob-board-screen-title"></span><span class="ob-board-screen-meta"></span></div><button type="button" class="ob-board-takeover"></button><button type="button" class="ob-board-release" hidden>交还 Bot</button></div></section>'
+      +tr('<section class="ob-board-stage"><img class="ob-board-screen" hidden><div class="ob-board-wait"><button type="button" class="ob-board-character"></button><p hidden></p></div><div class="ob-board-screen-bar" hidden><div><span class="ob-board-screen-title"></span><span class="ob-board-screen-meta"></span></div><button type="button" class="ob-board-takeover"></button><button type="button" class="ob-board-release" hidden>交还 Bot</button></div></section>',"<section class=\"ob-board-stage\"><img class=\"ob-board-screen\" hidden><div class=\"ob-board-wait\"><button type=\"button\" class=\"ob-board-character\"></button><p hidden></p></div><div class=\"ob-board-screen-bar\" hidden><div><span class=\"ob-board-screen-title\"></span><span class=\"ob-board-screen-meta\"></span></div><button type=\"button\" class=\"ob-board-takeover\"></button><button type=\"button\" class=\"ob-board-release\" hidden>Return to Bot</button></div></section>")
       +'<section class="ob-board-chat"><div class="ob-board-transcript" role="region" tabindex="0"><div class="ob-board-history"></div><div class="ob-board-stream" hidden></div><div class="ob-board-tools"></div><p class="ob-board-notice" role="status" hidden></p></div><div class="ob-board-progress" role="status" hidden></div><form class="ob-board-composer"><textarea rows="1"></textarea><button type="submit" class="ob-board-send">'+icon('arrowUp')+'</button></form></section>';
     var q=function(s){return el.querySelector(s);};
     var card={el:el,avatar:q('.ob-board-avatar'),name:q('.bot-name-text'),rename:q('.bot-rename'),presence:q('.ob-board-presence'),open:q('.ob-board-open'),stage:q('.ob-board-stage'),image:q('img'),wait:q('.ob-board-wait'),character:q('.ob-board-character'),welcome:q('.ob-board-wait p'),launch:q('.ob-board-launch'),screenBar:q('.ob-board-screen-bar'),screenTitle:q('.ob-board-screen-title'),screenMeta:q('.ob-board-screen-meta'),takeover:q('.ob-board-takeover'),release:q('.ob-board-release'),transcript:q('.ob-board-transcript'),history:q('.ob-board-history'),stream:q('.ob-board-stream'),tools:q('.ob-board-tools'),notice:q('.ob-board-notice'),progress:q('.ob-board-progress'),form:q('form'),input:q('textarea'),send:q('.ob-board-send'),historyKey:null,toolsKey:null,identityKey:null,pinned:true};
@@ -41,8 +46,8 @@
     var pending=!!api.pending(id);
     if(card.send.dataset.busy!==String(pending)){card.send.dataset.busy=String(pending);card.send.innerHTML=icon(pending?'stop':'arrowUp');}
     var name=card.name.textContent;
-    card.send.setAttribute('aria-label',pending?'停止 '+name+' 的生成':'发送给 '+name);
-    card.send.title=pending?'停止生成':'发送（Enter）';
+    card.send.setAttribute('aria-label',pending?tr('停止 ',"Stop ")+name+tr(' 的生成'," generation"):tr('发送给 ',"Send to ")+name);
+    card.send.title=pending?tr('停止生成',"Stop generating"):tr('发送（Enter）',"Send (Enter)");
     card.send.disabled=!pending && !card.input.value.trim();
   }
   function update(card,bot,state){
@@ -54,16 +59,16 @@
       card.character.innerHTML=api.avatar(bot,'companion',presence.status);
     }
     text(card.name,bot.name);card.name.title=bot.name;
-    card.rename.setAttribute('aria-label','重命名 '+bot.name);
-    card.el.setAttribute('aria-label',bot.name+' 的工作面板');
-    card.el.querySelector('.ob-board-panel-head').setAttribute('aria-label','移动 '+bot.name+' 的窗口');
+    card.rename.setAttribute('aria-label',tr('重命名 ',"Rename ")+bot.name);
+    card.el.setAttribute('aria-label',bot.name+tr(' 的工作面板'," work panel"));
+    card.el.querySelector('.ob-board-panel-head').setAttribute('aria-label',tr('移动 ',"Move ")+bot.name+tr(' 的窗口'," window"));
     text(card.presence,presence.label);
     card.el.dataset.status=presence.status;
-    [card.avatar,card.character].forEach(function(button){button.setAttribute('aria-label','更换 '+bot.name+' 的形象');button.title='更换形象';});
-    card.open.setAttribute('aria-label','展开 '+bot.name+' 的聊天');card.open.title='展开聊天';
-    card.launch.setAttribute('aria-label','打开 '+bot.name+' 的网页');card.launch.title='打开网页';
-    card.input.setAttribute('aria-label','给 '+bot.name+' 发消息');card.input.placeholder='说点什么…';
-    card.transcript.setAttribute('aria-label',bot.name+' 的聊天记录');
+    [card.avatar,card.character].forEach(function(button){button.setAttribute('aria-label',tr('更换 ',"Change ")+bot.name+tr(' 的形象'," avatar"));button.title=tr('更换形象',"Change avatar");});
+    card.open.setAttribute('aria-label',tr('展开 ',"Expand ")+bot.name+tr(' 的聊天'," chat"));card.open.title=tr('展开聊天',"Expand chat");
+    card.launch.setAttribute('aria-label',tr('打开 ',"Open ")+bot.name+tr(' 的网页'," web page"));card.launch.title=tr('打开网页',"Open web page");
+    card.input.setAttribute('aria-label',tr('给 ',"Message ")+bot.name+tr(' 发消息',""));card.input.placeholder=tr('说点什么…',"Say something…");
+    card.transcript.setAttribute('aria-label',bot.name+tr(' 的聊天记录'," chat history"));
     var draft=state.boardDrafts[bot.id] || '';
     if(card.input.value!==draft){card.input.value=draft;resize(card.input);}
     var running=!!screen.running,shot=running && screen.shot && screen.shot.dataUrl;
@@ -71,15 +76,15 @@
     card.image.hidden=!shot;card.wait.hidden=!!shot;card.screenBar.hidden=!running;
     if(shot && card.image.getAttribute('src')!==shot)card.image.src=shot;
     if(!shot)card.image.removeAttribute('src');
-    card.image.alt=bot.name+' 的浏览器屏幕预览';
+    card.image.alt=bot.name+tr(' 的浏览器屏幕预览'," browser screen preview");
     card.launch.hidden=running;
-    text(card.welcome,running?(screen.captureError?'预览暂时不可用，仍可打开操作窗':'正在读取工作画面…'):'');card.welcome.hidden=!running;
-    var title=screen.title || screen.url || '浏览器屏幕';
+    text(card.welcome,running?(screen.captureError?tr('预览暂时不可用，仍可打开操作窗',"Preview unavailable. You can still open the control window."):tr('正在读取工作画面…',"Loading workspace preview…")):'');card.welcome.hidden=!running;
+    var title=screen.title || screen.url || tr('浏览器屏幕',"Browser screen");
     text(card.screenTitle,title);card.screenTitle.title=screen.url || title;
-    text(card.screenMeta,screen.error || screen.captureError || (screen.owner==='human'?'你正在接管 · 预览':'Bot 控制 · 预览'));
-    text(card.takeover,screen.owner==='human'?'打开操作窗':'接管');
-    card.takeover.setAttribute('aria-label',(screen.owner==='human'?'打开 ':'接管 ')+bot.name+' 的浏览器屏幕');
-    card.release.setAttribute('aria-label','将 '+bot.name+' 的屏幕交还 Bot');
+    text(card.screenMeta,screen.error || screen.captureError || (screen.owner==='human'?tr('你正在接管 · 预览',"Your control · Preview"):tr('Bot 控制 · 预览',"Bot control · Preview")));
+    text(card.takeover,screen.owner==='human'?tr('打开操作窗',"Open control window"):tr('接管',"Take over"));
+    card.takeover.setAttribute('aria-label',(screen.owner==='human'?tr('打开 ',"Open "):tr('接管 ',"Take over "))+bot.name+tr(' 的浏览器屏幕'," browser screen"));
+    card.release.setAttribute('aria-label',tr('将 ',"Return ")+bot.name+tr(' 的屏幕交还 Bot'," screen to Bot"));
     card.release.hidden=screen.owner!=='human';
     card.takeover.disabled=card.release.disabled=screen.controlState==='loading';
     var historyKey=JSON.stringify(bot.messages || []),changed=false;
@@ -102,7 +107,7 @@
     text(card.notice,notice);card.notice.hidden=!notice;card.notice.classList.toggle('error',presence.status==='failed');
     card.el.classList.toggle('is-resting',!running && !pending && !(bot.messages || []).length && !notice && !card.tools.childElementCount);
     card.progress.hidden=!pending || state.showProgress===false;
-    text(card.progress,pending?(pending.statusText || (pending.text?'正在回复…':'正在思考…')):'');
+    text(card.progress,pending?(pending.statusText || (pending.text?tr('正在回复…',"Replying…"):tr('正在思考…',"Thinking…"))):'');
     syncSend(card,bot.id);
     if(changed && card.pinned)card.transcript.scrollTop=card.transcript.scrollHeight;
   }
@@ -118,11 +123,11 @@
       update(card,bot,state);previous=card.el;
     });
     canvas.sync(state.bots.map(function(b){return b.id;}));
-    text(host.querySelector('.ob-board-count'),state.bots.length+' 位伙伴');
+    text(host.querySelector('.ob-board-count'),countLabel(state.bots.length,' 位伙伴','Bot'));
   }
   function init(options){
     api=options;host=document.getElementById('board-view');
-    host.innerHTML='<div class="ob-board-toolbar"><div class="ob-canvas-caption"><span class="ob-board-count"></span><span class="ob-canvas-hint">拖动窗口标题排列 · 拖动空白处漫游</span></div><div class="ob-canvas-controls" role="group" aria-label="画布视角"><button type="button" data-canvas="out" aria-label="缩小画布" title="缩小">'+icon('minus')+'</button><button type="button" data-canvas="reset" aria-label="恢复 100% 缩放" title="恢复 100%">100%</button><button type="button" data-canvas="in" aria-label="放大画布" title="放大">'+icon('plus')+'</button><button type="button" data-canvas="fit" title="调整视角，让所有 Bot 可见">查看全部</button><button type="button" data-canvas="arrange" title="把同尺寸窗口重新排列整齐">整理排列</button></div></div><div class="ob-canvas-viewport" tabindex="0" role="region" aria-label="Bot 画布" aria-describedby="ob-canvas-help"><div class="ob-canvas-backdrop" aria-hidden="true"></div><div class="ob-canvas-world"></div></div><span id="ob-canvas-help" class="ob-canvas-sr">每个 Bot 窗口尺寸相同。拖动标题移动窗口，标题聚焦时可用方向键移动，Shift 加快。拖动空白或按住空格拖动平移画布。触控板捏合或 Ctrl 加滚轮缩放。画布聚焦时按加减号缩放，Home 查看全部，Escape 取消拖动。</span>';
+    host.innerHTML=tr('<div class="ob-board-toolbar"><div class="ob-canvas-caption"><span class="ob-board-count"></span><span class="ob-canvas-hint">拖动窗口标题排列 · 拖动空白处漫游</span></div><div class="ob-canvas-controls" role="group" aria-label="画布视角"><button type="button" data-canvas="out" aria-label="缩小画布" title="缩小">',"<div class=\"ob-board-toolbar\"><div class=\"ob-canvas-caption\"><span class=\"ob-board-count\"></span><span class=\"ob-canvas-hint\">Drag window titles to arrange · Drag empty space to pan</span></div><div class=\"ob-canvas-controls\" role=\"group\" aria-label=\"Canvas view\"><button type=\"button\" data-canvas=\"out\" aria-label=\"Zoom out canvas\" title=\"Zoom out\">")+icon('minus')+tr('</button><button type="button" data-canvas="reset" aria-label="恢复 100% 缩放" title="恢复 100%">100%</button><button type="button" data-canvas="in" aria-label="放大画布" title="放大">',"</button><button type=\"button\" data-canvas=\"reset\" aria-label=\"Reset zoom to 100%\" title=\"Reset to 100%\">100%</button><button type=\"button\" data-canvas=\"in\" aria-label=\"Zoom in canvas\" title=\"Zoom in\">")+icon('plus')+tr('</button><button type="button" data-canvas="fit" title="调整视角，让所有 Bot 可见">查看全部</button><button type="button" data-canvas="arrange" title="把同尺寸窗口重新排列整齐">整理排列</button></div></div><div class="ob-canvas-viewport" tabindex="0" role="region" aria-label="Bot 画布" aria-describedby="ob-canvas-help"><div class="ob-canvas-backdrop" aria-hidden="true"></div><div class="ob-canvas-world"></div></div><span id="ob-canvas-help" class="ob-canvas-sr">每个 Bot 窗口尺寸相同。拖动标题移动窗口，标题聚焦时可用方向键移动，Shift 加快。拖动空白或按住空格拖动平移画布。触控板捏合或 Ctrl 加滚轮缩放。画布聚焦时按加减号缩放，Home 查看全部，Escape 取消拖动。</span>',"</button><button type=\"button\" data-canvas=\"fit\" title=\"Fit all Bots in view\">View all</button><button type=\"button\" data-canvas=\"arrange\" title=\"Arrange windows in a grid\">Arrange</button></div></div><div class=\"ob-canvas-viewport\" tabindex=\"0\" role=\"region\" aria-label=\"Bot canvas\" aria-describedby=\"ob-canvas-help\"><div class=\"ob-canvas-backdrop\" aria-hidden=\"true\"></div><div class=\"ob-canvas-world\"></div></div><span id=\"ob-canvas-help\" class=\"ob-canvas-sr\">All Bot windows have the same size. Drag a title to move a window, or focus its title and use arrow keys; hold Shift to move faster. Drag empty space, or hold Space and drag, to pan. Pinch or use Ctrl with the mouse wheel to zoom. When the canvas is focused, use plus or minus to zoom, Home to fit all, and Escape to cancel dragging.</span>");
     grid=host.querySelector('.ob-canvas-world');
     grid.style.setProperty('--ob-window-width',root.OpenBotCanvasLayout.WIDTH+'px');
     grid.style.setProperty('--ob-window-height',root.OpenBotCanvasLayout.HEIGHT+'px');

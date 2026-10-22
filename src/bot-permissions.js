@@ -7,13 +7,13 @@ const { validBotId } = require('./persistence');
 // Resolve the Bot from owned state instead of trusting a caller's Bot object.
 function effectiveBotPermissions(state, botOrId) {
   const id = typeof botOrId === 'string' ? botOrId : botOrId && botOrId.id;
-  if (!validBotId(id)) return { manageBots: false, container: false, screen: false };
+  if (!validBotId(id)) return { manageBots: false, container: false, screen: false, desktop: false };
   const matches = (Array.isArray(state && state.bots) ? state.bots : []).filter(bot => bot && bot.id === id);
-  if (matches.length !== 1) return { manageBots: false, container: false, screen: false };
+  if (matches.length !== 1) return { manageBots: false, container: false, screen: false, desktop: false };
   const bot = matches[0], primary = primaryIdentity(state);
   const manages = primary.primaryStatus === 'ready' && primary.primaryBotId === bot.id;
   return { manageBots: manages, container: manages || bot.containerEnabled === true,
-    screen: manages || bot.toolsEnabled === true };
+    screen: manages || bot.toolsEnabled === true, desktop: bot.desktopEnabled === true };
 }
 
 function revisionOf(bot) {

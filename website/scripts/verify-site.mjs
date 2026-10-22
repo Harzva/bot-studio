@@ -50,12 +50,13 @@ try {
   for (const route of routes) {
     const response = await page.goto(urlFor(route), { waitUntil: 'networkidle' })
     assert.equal(response.status(), 200, route)
-    await page.locator('.VPContent h1').waitFor()
+    const contentSelector = route === '/' ? '.product-landing' : '.VPContent'
+    await page.locator(contentSelector + ' h1').waitFor()
     assert((await page.title()).includes('OpenBot'), 'Missing brand title on ' + route)
-    documents.set(route, await page.evaluate(() => ({
+    documents.set(route, await page.evaluate(selector => ({
       ids: Array.from(document.querySelectorAll('[id]'), el => el.id),
-      links: Array.from(document.querySelectorAll('.VPContent a[href]'), el => ({ href: el.href, rawHref: el.getAttribute('href') }))
-    })))
+      links: Array.from(document.querySelectorAll(selector + ' a[href]'), el => ({ href: el.href, rawHref: el.getAttribute('href') }))
+    }), contentSelector))
   }
   pass(`${routes.length} built documentation routes render with a title and heading`)
   let anchors = 0

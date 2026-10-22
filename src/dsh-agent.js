@@ -263,7 +263,7 @@ async function runDshAgent(options = {}, expectedWorkbench) {
       checkAbort(signal);
       const response = await bounded(childSignal => options.callModel({
         messages: policy.messages.slice(), tools: policy.schemas, signal: childSignal
-      }), request.signal || signal, policy.modelTimeoutMs, '模型调用');
+      }), request.signal || signal, policy.modelTimeoutMs, '模型调用', options.trackDependency);
       const reply = normalizeReply(response);
       const batch = policy.acceptReply(response);
       originalCalls.clear();

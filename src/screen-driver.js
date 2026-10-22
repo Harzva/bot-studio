@@ -30,8 +30,12 @@ class BrowserScreenDriver {
   }
 
   describe() {
+    const browserEnabled = process.env.OPENBOT_BROWSER_LEGACY !== '1';
     return { id: DRIVER_ID, name: '本机 Chromium 浏览器', kind: 'browser', hostId: this._hostId,
-      capabilities: ['navigate', 'capture', 'input', 'preview', 'takeover', 'page-condition'],
+      capabilities: ['navigate', 'capture', 'input', 'preview', 'takeover', 'page-condition',
+        ...(browserEnabled && ['browserSnapshot', 'browserAct'].every(name => typeof this._manager[name] === 'function') ? ['browser-dom'] : []),
+        ...(browserEnabled && typeof this._manager.browserTabs === 'function' ? ['browser-tabs'] : []),
+        ...(browserEnabled && ['browserFiles', 'registerBrowserUpload', 'readBrowserDownload'].every(name => typeof this._manager[name] === 'function') ? ['browser-files'] : [])],
       nativeDesktop: false, remote: false,
       ...(typeof this._manager.resources === 'function' ? { resources: this._manager.resources() } : {}) };
   }
@@ -50,13 +54,20 @@ class BrowserScreenDriver {
 
   _target(options) {
     if (!options || typeof options !== 'object') return;
+    if ((options.scope !== undefined && options.scope !== 'personal') || options.workspaceId !== undefined ||
+        options.spaceId !== undefined || options.orgSpaceId !== undefined || options.instanceId !== undefined || options.browserInstanceId !== undefined) {
+      fail('空间实例浏览器入口尚未启用，未使用个人 Bot 的登录资料代替', 'BROWSER_SCOPE_UNAVAILABLE');
+    }
     if (options.hostId !== undefined && options.hostId !== this._hostId) fail('未知的执行主机，未转到本机屏幕', 'UNKNOWN_EXECUTION_HOST');
     if (options.screenDriverId !== undefined && options.screenDriverId !== DRIVER_ID) fail('未知的屏幕后端，未使用本机浏览器代替', 'UNKNOWN_SCREEN_DRIVER');
   }
 
   _stamp(value) {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
-    return { ...value, hostId: this._hostId, screenDriverId: DRIVER_ID };
+    return { ...value, hostId: this._hostId, screenDriverId: DRIVER_ID,
+      ...(value.sessionId && value.profileId ? { browserKey: {
+        hostId: this._hostId, scope: 'personal', botId: value.botId, profileId: value.profileId
+      } } : {}) };
   }
 
   _result(value) {
@@ -91,6 +102,21 @@ class BrowserScreenDriver {
     // mutable actionState, directly to the existing native-input queue.
     return this._result(this._manager.act(botId, action, options));
   }
+  _browser(method, botId, args, options) {
+    this._agentReady(options);
+    // This is an execution gate as well as a capability declaration. Keep a
+    // failed receipt so existing DOM-first callers can use their image fallback.
+    if (process.env.OPENBOT_BROWSER_LEGACY === '1') return this._stamp({ ok: false,
+      code: 'BROWSER_DOM_UNAVAILABLE', message: '新版浏览器能力已关闭，请使用原有截图与坐标操作' });
+    if (typeof this._manager[method] !== 'function') fail('当前浏览器后端未提供此能力', 'BROWSER_DOM_UNAVAILABLE');
+    return this._result(this._manager[method](botId, ...args, options));
+  }
+  browserSnapshot(botId, options) { return this._browser('browserSnapshot', botId, [], options); }
+  browserAct(botId, action, options) { return this._browser('browserAct', botId, [action], options); }
+  browserTabs(botId, options) { return this._browser('browserTabs', botId, [], options); }
+  browserFiles(botId, options) { return this._browser('browserFiles', botId, [], options); }
+  registerBrowserUpload(botId, file, metadata, options) { return this._browser('registerBrowserUpload', botId, [file, metadata], options); }
+  readBrowserDownload(botId, fileId, options) { return this._browser('readBrowserDownload', botId, [fileId], options); }
   waitForAgent(botId, options) {
     this._agentReady(options, true);
     return this._result(this._manager.waitForAgent(botId, options));

@@ -12,7 +12,7 @@ OpenBot 为每个 Bot 保留稳定的身份、模型、记忆和工作记录。�
 
 日常界面保持对话和必要进度，工具细节与高级设置按需展开。审批、停止和浏览器接管始终可访问。
 
-> **开发预览 · 0.10.9 源码。** OpenBot 正在持续迭代。已提供的安装包及其发布说明、校验值以 [Releases](https://github.com/Harzva/openbot/releases) 为准；1.0 正式版尚未发布。
+> **开发预览 · 0.12.0 统一源码。** OpenBot 正在持续迭代。已提供的安装包及其发布说明、校验值以 [Releases](https://github.com/Harzva/openbot/releases) 为准；1.0 正式版尚未发布。
 
 ## 为什么使用 OpenBot
 
@@ -54,6 +54,8 @@ OPENBOT_USERDATA="$HOME/Library/Application Support/openbot-dev" npm start
 
 单个本机 Bot 无需服务器、域名、Tailscale 或 OpenBot 账号。自动拆解与派单目前要求 API 主 Bot 已开启工具，并取得相应审批。完整步骤见[上手说明](docs/quickstart.md)和[本地版](docs/local-mode.md)。
 
+本轮合入统一执行器、BOT／工程／文件工作区、工程协作、监督者、飞书与 BOT API/MCP、DSH/Magpie。平台发行边界见[统一版本说明](docs/consolidation.md)。
+
 ## 当前能力
 
 | 能力 | 当前范围 |
@@ -63,7 +65,7 @@ OPENBOT_USERDATA="$HOME/Library/Application Support/openbot-dev" npm start
 | 浏览器屏幕 | 本机与自建 Node 浏览器执行、预览、接管和停止 |
 | Bot 协作 | 主 Bot 委派、任务进度与结果、空间成员关系和组织架构图 |
 | 外部入口 | 自建 Node 通过 MCP 或受支持的文字渠道接收交办 |
-| 应用授权 | Node CLI/API 预览支持 GitHub Device Flow、凭据加密与按 Bot 分配只读动作 |
+| 应用授权 | 桌面应用连接面板及 Node CLI/API 支持凭据隔离与按 Bot 分配动作；账号能力逐项验证 |
 | 配置迁移 | Meta Profile 导入导出 Bot 定义、模型/Harness 绑定及权限 |
 
 新建 Bot 不需要同时启动容器或浏览器，执行资源与工具遵循已配置权限。应用目录里的卡片或扫描到的执行器，不代表连接器、账号登录或额度已经可用。

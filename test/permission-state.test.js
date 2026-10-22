@@ -159,7 +159,7 @@ test('grants and later revocation survive actual Store restarts while preserving
   const store = new Store(dir);
   assert.equal(store.save(original).ok, true);
   const restarted = new Store(dir).load();
-  assert.deepEqual(restarted.bots, original.bots);
+  assert.deepEqual(restarted.bots, original.bots.map(b=>({...b,supervisionEnabled:false})));
   restarted.bots[0].containerEnabled = false;
   restarted.bots[0].toolsEnabled = false;
   restarted.bots[0].permissionRevision = 12;
@@ -178,7 +178,7 @@ test('Fleet exports omit local grants and the authorization revision in both mod
   const local = state(bot({ toolsEnabled: true, containerEnabled: true, permissionRevision: 9 }));
   for (const mode of ['config', 'full']) {
     const bundle = exportBundle(local, { mode });
-    for (const key of ['toolsEnabled', 'containerEnabled', 'permissionRevision']) {
+    for (const key of ['supervisionEnabled', 'toolsEnabled', 'containerEnabled', 'permissionRevision']) {
       assert.equal(Object.hasOwn(bundle.bots[0], key), false, key + ' must remain device-local');
     }
   }

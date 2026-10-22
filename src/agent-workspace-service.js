@@ -5,10 +5,10 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { AsyncLocalStorage } = require('node:async_hooks');
 const agents = require('./agents');
+const { ExecutorCatalog } = require('./executor-catalog');
 const { createOpenBotBridge } = require('./agent-workspace/openbot-bridge.cjs');
-const { describe } = require('./agent-workspace/catalog.cjs');
 const { fail } = require('./agent-workspace/store.cjs');
-const { hasWorkspaceBinding } = require('./agent-workspace-binding');
+const { hasWorkspaceBinding, assertWorkspaceBrowserAuthority, claimWorkspaceBrowserAuthority } = require('./agent-workspace-binding');
 const { portableProfile, validatePortableProfile } = require('./agent-workspace-portable');
 const { unknownQuota, summarizeQuota } = require('./agent-workspace/quota.cjs');
 
@@ -17,6 +17,8 @@ const digest = value => crypto.createHash('sha256').update(value).digest('hex').
 const modelValue = value => typeof value === 'string' && value ? value : null;
 const sameBinding = (binding, workspaceId, bot) => binding?.workspaceId === workspaceId &&
   binding.botId === bot.id && binding.agentInstanceId === bot.binding.agentInstanceId;
+const retiredBinding = (host, workspaceId, bot) => host.executorOrigin?.agentId === bot.binding.agentId &&
+  sameBinding(host.executorOrigin?.workspaceBinding, workspaceId, bot);
 const revision = state => Number.isSafeInteger(state.agentWorkspaceRevision) && state.agentWorkspaceRevision >= 0
   ? state.agentWorkspaceRevision : 0;
 
@@ -26,25 +28,27 @@ function configRevision(bot) {
 
 function profileMatches(host, bot) {
   const profile = host.agentWorkspaceProfile;
-  return host.agentWorkspaceNeedsSetup === false && profile?.schema === 1 &&
-    profile.agentId === bot.binding.agentId && profile.model === bot.model &&
+  return host.agentWorkspaceNeedsSetup === false && [1, 2].includes(profile?.schema) &&
+    profile.agentId === bot.binding.agentId && (profile.transport || 'cli') === (bot.binding.transport || 'cli') && profile.model === bot.model &&
     profile.reasoningEffort === bot.reasoningEffort && JSON.stringify(profile.specialties) === JSON.stringify(bot.specialties);
 }
 
 function portableRevision(profile) {
-  return digest(JSON.stringify([profile.agentId, profile.model, profile.reasoningEffort, profile.specialties]));
+  return digest(JSON.stringify([profile.agentId, profile.transport || 'cli', profile.model, profile.reasoningEffort, profile.specialties]));
 }
 
 /** The local host owns Bot identity and policy; the workspace owns native inventory. */
 class AgentWorkspaceService {
   constructor({ dir, runtime = agents, env = process.env, getState, commitState,
-    executeNative, assertAllowed, inspector, isBusy = () => false } = {}) {
+    executeNative, assertAllowed, inspector, isBusy = () => false, executorCatalog } = {}) {
     if (typeof dir !== 'string' || !dir || [getState, commitState, executeNative, assertAllowed, isBusy].some(fn => typeof fn !== 'function')) {
       throw fail('HOST_POLICY_REQUIRED', '智能体工作空间需要独立资料目录和现有宿主执行策略');
     }
     this.dir = path.resolve(dir);
     this.root = path.join(this.dir, 'work');
     this.runtime = runtime;
+    this.executorCatalog = executorCatalog || new ExecutorCatalog({ runtime, env });
+    if (typeof this.executorCatalog.describe !== 'function') throw fail('HOST_POLICY_REQUIRED', '需要可信执行器目录');
     this.getState = getState;
     this.commitState = commitState;
     this.isBusy = isBusy;
@@ -53,7 +57,7 @@ class AgentWorkspaceService {
     this.mutations = Promise.resolve();
     this.detected = null;
     this.scanning = null;
-    this.bridge = createOpenBotBridge({ dir: this.dir, runtime, env, inspector,
+    this.bridge = createOpenBotBridge({ dir: this.dir, runtime, env, inspector, executorCatalog: this.executorCatalog,
       getHostBot: id => this._state().bots.find(bot => bot.id === id),
       assertAllowed: (hostBotId, workspaceBotId) => {
         this._bound(hostBotId);
@@ -63,14 +67,31 @@ class AgentWorkspaceService {
         const original = this.original.getStore();
         if (!original || original.botId !== link.hostBotId) throw fail('HOST_POLICY_REQUIRED', '智能体任务缺少原生宿主上下文');
         this.validateNative(link.hostBotId, original);
+        const assertPinnedExecutable = () => {
+          if (original.bin === undefined) return;
+          let selected, bound;
+          try { selected = fs.realpathSync(original.bin); bound = fs.realpathSync(options.bin); }
+          catch (_) { throw fail('EXECUTOR_EXECUTABLE_CHANGED', '本轮执行程序与已绑定的工作空间不一致'); }
+          if (selected !== bound) throw fail('EXECUTOR_EXECUTABLE_CHANGED', '本轮执行程序与已绑定的工作空间不一致');
+        };
+        assertPinnedExecutable();
         // cwd and approval/output limits came from a trusted host call, never the renderer.
         // Preserve its lane while keeping the workspace/session identity distinct.
         const lane = digest(original.sessionKey || 'oneshot');
-        return executeNative({ ...options, cwd: original.cwd,
+        return executeNative({ ...options, ...(original.bin !== undefined ? { bin: original.bin } : {}), cwd: original.cwd,
           sessionKey: options.sessionKey + ':lane:' + lane,
           onPermission: original.onPermission,
+          onSession: original.onSession,
+          onProtocolEvidence: original.onProtocolEvidence,
+          onDispatch: original.onDispatch,
           maxOutputBytes: original.maxOutputBytes,
-          maxBufferBytes: original.maxBufferBytes }, link);
+          maxBufferBytes: original.maxBufferBytes,
+          beforeExecute: () => {
+            this.validateNative(link.hostBotId, original);
+            assertPinnedExecutable();
+            agents.checkBeforeExecute({ signal: original.signal, beforeExecute: options.beforeExecute });
+          },
+          ...(original.workspaceBrowserAuthority ? { mcpServers: agents.normalizeMcpServers(original.mcpServers) } : {}) }, link);
       }
     });
     this.workspace = this.bridge.workspace;
@@ -107,28 +128,47 @@ class AgentWorkspaceService {
 
   hasBinding(bot) { return hasWorkspaceBinding(bot); }
 
+  _assertMutable(host) {
+    if (host.executorState && !['idle', 'running', 'unknown'].includes(host.executorState.status)) throw fail('EXECUTOR_STATE_INVALID', '执行器状态无法核实');
+    if (host.executorState?.status === 'unknown' || host.executorState?.status === 'running') throw fail('EXECUTOR_OUTCOME_UNKNOWN', '上一轮执行结果尚未核实，不能更改绑定');
+    const busy = this.isBusy(host.id);
+    if (busy && typeof busy.then === 'function') { Promise.resolve(busy).catch(() => {}); throw fail('HOST_POLICY_REQUIRED', '宿主忙碌检查必须同步完成'); }
+    if (this.active.has(host.id) || busy) throw fail('AGENT_WORKSPACE_BUSY', '这个 Bot 正在执行任务，请停止后再修改配置');
+  }
+
   _bound(hostBotId, { allowUnsynced = false } = {}) {
     this._ensure();
     const state = this.workspace.snapshot();
     const host = this._state().bots.find(bot => bot.id === hostBotId);
     if (host?.agentWorkspaceNeedsSetup === true) throw fail('AGENT_WORKSPACE_REBIND_REQUIRED', '这个 Bot 来自配置迁移，请先重新绑定本机智能体');
     if (!host || !hasWorkspaceBinding(host)) throw fail('BINDING_REQUIRED', '这个 Bot 尚未接入智能体工作空间');
+    if (host.executorState?.status === 'unknown') throw fail('EXECUTOR_OUTCOME_UNKNOWN', '上一轮执行结果尚未核实');
     const bot = state.bots.find(item => sameBinding(host.workspaceBinding, state.id, item));
-    if (!bot || host.agent?.id !== bot.binding.agentId || host.agent.transport !== 'cli' ||
+    if (!bot || host.agent?.id !== bot.binding.agentId || (!['cli', 'acp'].includes(bot.binding.transport) || host.agent.transport !== bot.binding.transport) ||
       host.toolsEnabled !== false || host.executionLocation !== 'local') {
       throw fail('BINDING_MISMATCH', '这个 Bot 的本机智能体绑定已变化，请在智能体工作空间核查');
     }
     if (!allowUnsynced && (host.workspaceBinding.configRevision !== configRevision(bot) || modelValue(host.agent.model) !== bot.model || !profileMatches(host, bot))) {
       throw fail('AGENT_WORKSPACE_CONFIG_MISMATCH', '智能体配置尚未同步到 Bot，请重新接入或保存配置');
     }
+    const executor = host.executorBinding;
+    if (executor && (executor.schema !== 1 || executor.executorId !== 'agent:' + host.agent.id || executor.transport !== host.agent.transport ||
+        executor.model !== (host.agent.model || '') || !Number.isSafeInteger(executor.revision) || executor.revision < 0 ||
+        !Number.isSafeInteger(executor.generation) || executor.generation < 0)) throw fail('EXECUTOR_BINDING_CHANGED', '统一执行器绑定与本机配置不一致，请核查');
     return { host, bot, state };
   }
 
   validateNative(hostBotOrId, request = {}) {
     const id = typeof hostBotOrId === 'string' ? hostBotOrId : hostBotOrId?.id;
-    const { bot } = this._bound(id);
+    const { host, bot } = this._bound(id);
+    const authority = request.workspaceBrowserAuthority;
+    if (authority !== undefined) assertWorkspaceBrowserAuthority(host, authority, request);
+    if (request.mcpServers !== undefined) {
+      const servers = agents.normalizeMcpServers(request.mcpServers);
+      if (servers.length && !authority) throw fail('WORKSPACE_BROWSER_AUTHORITY_REQUIRED', '智能体浏览器工具需要本轮宿主授权');
+    }
     if ([request.spec?.id, request.agentId].some(id => id && id !== bot.binding.agentId) ||
-      (request.transport && request.transport !== 'cli') || request.mode === 'browser') {
+      (request.transport && request.transport !== bot.binding.transport) || (request.mode === 'browser' && !authority)) {
       throw fail('AGENT_WORKSPACE_EXECUTOR_MISMATCH', '这个 Bot 固定使用已绑定的本地智能体，不能临时更换执行器');
     }
     if (request.model != null && modelValue(request.model) !== bot.model) {
@@ -139,13 +179,17 @@ class AgentWorkspaceService {
 
   _catalog(detected, state) {
     return this.runtime.CATALOG.map(spec => {
+      const shared = this.executorCatalog.describe('agent:' + spec.id);
       const found = detected?.find(item => item.id === spec.id);
       const known = state.agents.find(item => item.agentId === spec.id && item.installed &&
         item.scopeKey === this.workspace.contextKey(spec.id));
-      return { ...describe(spec), id: spec.id, bin: spec.bin, desc: found?.desc || spec.desc || '',
+      return { ...this.workspace.describe(spec), executorId: shared.id, preferredTransport: shared.transport,
+        capabilities: clone(shared.capabilities), id: spec.id, bin: spec.bin, desc: shared.description || spec.desc || '',
         installed: found ? !!found.installed : !!known,
+        verification: { installation: (found ? found.installed : known) ? 'detected' : 'missing', protocol: 'unprobed', liveTask: 'unverified' },
+        adapter: found?.adapter || null, authentication: 'unknown',
         version: found?.version || known?.version || '', path: found?.path || known?.executable || '',
-        transports: found?.transports || { cli: !!spec.cli, acp: !!spec.acp } };
+        transports: clone(shared.transports) };
     });
   }
 
@@ -203,14 +247,23 @@ class AgentWorkspaceService {
     const spec = this.runtime.getSpec(bot.binding.agentId);
     const binding = { workspaceId: state.id, botId: bot.id, agentInstanceId: bot.binding.agentInstanceId,
       configRevision: configRevision(bot) };
-    const agent = { id: bot.binding.agentId, name: spec.name, transport: 'cli', model: bot.model || '',
+    const agent = { id: bot.binding.agentId, name: spec.name, transport: bot.binding.transport || 'cli', model: bot.model || '',
       acpSupported: !!spec.acp };
     const portable = { agentWorkspaceProfile: portableProfile(bot), agentWorkspaceNeedsSetup: false };
-    if (existing) return { ...existing, ...portable, workspaceBinding: binding, agent, toolsEnabled: false, executionLocation: 'local' };
+    const previous = existing?.executorBinding;
+    if (previous && (previous.schema !== 1 || !Number.isSafeInteger(previous.revision) || previous.revision < 0 ||
+        !Number.isSafeInteger(previous.generation) || previous.generation < 0 || previous.executorId !== 'agent:' + existing.agent?.id ||
+        previous.transport !== existing.agent?.transport || previous.model !== (existing.agent?.model || ''))) throw fail('EXECUTOR_BINDING_INVALID', '执行器绑定版本或当前配置无效');
+    const changed = !!existing && (existing.agent?.id !== agent.id || existing.agent?.transport !== agent.transport ||
+      (existing.agent?.model || '') !== agent.model || (existing.agentWorkspaceProfile?.reasoningEffort || null) !== (bot.reasoningEffort || null));
+    const executorBinding = { schema: 1, executorId: 'agent:' + agent.id, transport: agent.transport, model: agent.model,
+      revision: (previous?.revision || 0) + Number(changed), generation: (previous?.generation || 0) + Number(changed) };
+    if (!Number.isSafeInteger(executorBinding.revision) || !Number.isSafeInteger(executorBinding.generation)) throw fail('EXECUTOR_BINDING_INVALID', '执行器绑定版本已到上限');
+    if (existing) return { ...existing, supervisionEnabled:false, ...portable, workspaceBinding: binding, executorBinding, agent, toolsEnabled: false, executionLocation: 'local' };
     return { id: bot.id, name: bot.name, color: '#5b8cff', avatar: 'orbit', model: bot.binding.agentId,
       temperature: 0.6, persona: '你通过 ' + spec.name + ' 执行用户交办的任务。不确定时说明，不编造结果。',
-      toolsEnabled: false, containerEnabled: false, permissionRevision: 0, executionLocation: 'local',
-      ...portable, workspaceBinding: binding, agent, channels: { telegram: { connected: false } },
+      supervisionEnabled:false, toolsEnabled: false, containerEnabled: false, permissionRevision: 0, executionLocation: 'local',
+      ...portable, workspaceBinding: binding, executorBinding, agent, channels: { telegram: { connected: false } },
       messages: [], files: [], skills: [], memory: { profile: '', journal: [] }, summary: null,
       createdAt: Date.now() };
   }
@@ -232,6 +285,9 @@ class AgentWorkspaceService {
       let created = 0, changed = 0;
       const addedRows = [];
       for (const bot of state.bots.filter(item => item.installed)) {
+        // Explicit switching preserves this origin as a reservation. Discovery
+        // cannot reclaim that Bot or manufacture a duplicate for its old slot.
+        if (next.bots.some(host => retiredBinding(host, state.id, bot))) continue;
         const matches = next.bots.filter(host => sameBinding(host.workspaceBinding, state.id, bot));
         if (matches.length > 1) throw fail('AGENT_WORKSPACE_DUPLICATE_BINDING', '同一智能体绑定了多个宿主 Bot，请先核查配置');
         const old = matches[0];
@@ -240,8 +296,9 @@ class AgentWorkspaceService {
           if (old.agentWorkspaceNeedsSetup === true) continue;
           const repaired = this._hostBot(bot, state, old);
           if (JSON.stringify(old.workspaceBinding) !== JSON.stringify(repaired.workspaceBinding) ||
-            JSON.stringify(old.agent) !== JSON.stringify(repaired.agent) || !profileMatches(old, bot) || old.toolsEnabled !== false || old.executionLocation !== 'local') {
-            if (this.active.has(old.id) || this.isBusy(old.id)) throw fail('AGENT_WORKSPACE_BUSY', '这个 Bot 正在执行任务，请停止后再更新绑定');
+            JSON.stringify(old.agent) !== JSON.stringify(repaired.agent) || JSON.stringify(old.executorBinding) !== JSON.stringify(repaired.executorBinding) ||
+            !profileMatches(old, bot) || old.toolsEnabled !== false || old.executionLocation !== 'local') {
+            this._assertMutable(old);
             next.bots[next.bots.indexOf(old)] = repaired; changed++;
           }
           continue;
@@ -267,19 +324,19 @@ class AgentWorkspaceService {
     const host = this._state().bots.find(bot => bot.id === hostBotId);
     if (!host || host.agentWorkspaceNeedsSetup !== true) throw fail('AGENT_WORKSPACE_REBIND_REQUIRED', '只有待配置迁移 Bot 可以明确重新绑定本机智能体');
     const desired = validatePortableProfile(host.agentWorkspaceProfile);
-    if (host.agent?.id !== desired.agentId || host.agent.transport !== 'cli' || host.toolsEnabled !== false ||
+    if (host.agent?.id !== desired.agentId || host.agent.transport !== (desired.transport || 'cli') || host.toolsEnabled !== false ||
       host.executionLocation !== 'local' || modelValue(host.agent.model) !== desired.model) {
       throw fail('BINDING_MISMATCH', '迁移 Bot 的智能体或执行模式与期望配置不一致，请重新导入配置');
     }
     if (expected && portableRevision(desired) !== portableRevision(expected)) {
       throw fail('BINDING_MISMATCH', '等待检测期间迁移配置已变化，请核对后重新绑定');
     }
-    if (this.active.has(hostBotId) || this.isBusy(hostBotId)) throw fail('AGENT_WORKSPACE_BUSY', '这个 Bot 正在执行任务，请停止后再重新绑定');
+    this._assertMutable(host);
     return { host, desired };
   }
 
   _assertUnused(state, bot, hostBotId) {
-    if (this._state().bots.some(host => host.id !== hostBotId && sameBinding(host.workspaceBinding, state.id, bot))) {
+    if (this._state().bots.some(host => host.id !== hostBotId && (sameBinding(host.workspaceBinding, state.id, bot) || retiredBinding(host, state.id, bot)))) {
       throw fail('AGENT_WORKSPACE_ALREADY_BOUND', '这个本机智能体已绑定其他 Bot，请先删除已有绑定 Bot 再重试');
     }
   }
@@ -287,7 +344,10 @@ class AgentWorkspaceService {
   async _rebind(hostBotId) {
     const { desired } = this._pending(hostBotId);
     if (!this.runtime.getSpec(desired.agentId)) throw fail('AGENT_UNAVAILABLE', '这个智能体尚无本机适配器，请安装受支持的智能体后再检测');
-    await this.workspace.onboard();
+    // Explicit portable bindings retain their recorded protocol on first local
+    // materialization; catalog preference applies to new unconfigured slots.
+    await this.workspace.onboard({ transportPreference: spec => spec.id === desired.agentId
+      ? desired.transport || 'cli' : this.executorCatalog.describe('agent:' + spec.id).transport });
     this.detected = null;
     this._pending(hostBotId, desired);
     let state = this.workspace.snapshot();
@@ -295,6 +355,7 @@ class AgentWorkspaceService {
       item.binding.scopeKey === this.workspace.contextKey(desired.agentId));
     if (!bot) throw fail('AGENT_UNAVAILABLE', '没有检测到期望的本机智能体，请安装后重新检测');
     this._assertUnused(state, bot, hostBotId);
+    if (bot.binding.transport !== (desired.transport || 'cli')) throw fail('AGENT_TRANSPORT_UNSUPPORTED', '本机默认入口与导入配置协议不同，请保留配置并核查适配器');
     if (desired.agentId === 'codex') await this.workspace.refresh(bot.id);
     else if (desired.model !== null || desired.reasoningEffort !== null) {
       throw fail('SETTINGS_UNSUPPORTED', '这个本机适配器尚未验证模型或思考强度切换，请核对迁移配置');
@@ -367,7 +428,7 @@ class AgentWorkspaceService {
     return this._mutate(async () => {
       this._ensure();
       const { host, bot, state } = this._bound(request.botId, { allowUnsynced: true });
-      if (this.active.has(host.id) || this.isBusy(host.id)) throw fail('AGENT_WORKSPACE_BUSY', '这个 Bot 正在执行任务，请停止后再修改配置');
+      this._assertMutable(host);
       const patch = {};
       for (const key of ['model', 'reasoningEffort', 'specialties']) if (Object.hasOwn(request, key)) patch[key] = request[key];
       const updated = this.workspace.configure(bot.id, patch);
@@ -375,10 +436,12 @@ class AgentWorkspaceService {
       const current = this._state();
       const authoritative = current.bots.find(item => item.id === host.id);
       if (!authoritative || !sameBinding(authoritative.workspaceBinding, state.id, bot)) throw fail('BINDING_MISMATCH', 'Bot 绑定已变化，未同步配置');
+      this._assertMutable(authoritative);
       const next = clone(current);
       const projection = this._hostBot(configured, updated, authoritative);
       if (JSON.stringify(authoritative.workspaceBinding) !== JSON.stringify(projection.workspaceBinding) ||
-        JSON.stringify(authoritative.agent) !== JSON.stringify(projection.agent) || !profileMatches(authoritative, configured)) {
+        JSON.stringify(authoritative.agent) !== JSON.stringify(projection.agent) || JSON.stringify(authoritative.executorBinding) !== JSON.stringify(projection.executorBinding) ||
+        !profileMatches(authoritative, configured)) {
         next.bots[next.bots.findIndex(item => item.id === host.id)] = projection;
         next.agentWorkspaceRevision = revision(current) + 1;
         this._commit(next);
@@ -390,8 +453,16 @@ class AgentWorkspaceService {
   async run(options = {}) {
     this._ensure();
     if (typeof options.botId !== 'string' || typeof options.cwd !== 'string' || !options.cwd) throw fail('HOST_POLICY_REQUIRED', '智能体任务缺少宿主 Bot 或工作目录');
+    // Copy only the trusted host's ephemeral tool lease before any async quota
+    // inspection. Workspace input still owns neither executable nor login env.
+    if (options.mcpServers !== undefined) options = { ...options, mcpServers: agents.normalizeMcpServers(options.mcpServers) };
     this.validateNative(options.botId, options);
+    if (options.workspaceBrowserAuthority && !options.mcpServers?.length) throw fail('WORKSPACE_BROWSER_AUTHORITY_REQUIRED', '本轮浏览器授权缺少受控工具连接');
     if (this.active.has(options.botId)) throw fail('AGENT_WORKSPACE_BUSY', '这个 Bot 已有任务正在执行，请等待或停止后重试');
+    if (options.workspaceBrowserAuthority) {
+      const host = this._bound(options.botId).host;
+      claimWorkspaceBrowserAuthority(host, options.workspaceBrowserAuthority, options);
+    }
     this.active.add(options.botId);
     try {
       const result = await this.original.run(options, () => this.bridge.run(options.botId, {

@@ -1,6 +1,21 @@
 OpenBot third-party notices
 ==========================
 
+Adapter package compatibility uses the already locked semver 7.8.5 (ISC).
+Source: https://github.com/npm/node-semver
+Its distributed LICENSE remains in production node_modules/semver/LICENSE.
+
+BOT service transport uses @modelcontextprotocol/sdk 1.32.1 (MIT) and
+zod 4.6.7 (MIT). Their license files are retained in production node_modules.
+Sources: https://github.com/modelcontextprotocol/typescript-sdk
+         https://github.com/colinhacks/zod
+The private @openbot/bot-service 0.2.0 archive is first-party code; its
+provenance and update instructions are recorded in docs/bot-service.md.
+
+Feishu long connections use @larksuiteoapi/node-sdk 1.76.0 (MIT).
+Source: https://github.com/larksuite/node-sdk
+Its distributed LICENSE is retained in production node_modules.
+
 The application includes the production dependencies pinned in package-lock.json.
 Their distributed license and notice files are retained in node_modules inside
 the application archive. Electron's own licenses are distributed with Electron.
@@ -344,20 +359,7 @@ Simple Icons 16.35.0 glyphs: CC0-1.0; SVGL snapshot f9b726cee1d1f3c697a18c880185
 
 DSH primary runtime distribution
 
-@openbot/bot-agent-runtime 0.6.0 is distributed as a pinned source tarball.
-The OpenBot-owned adapter, profile, permission and workbench source in this
-archive is licensed under this repository's root MIT LICENSE. Its package.json
-private:true setting prevents accidental npm publication; it does not restrict
-source use or redistribution under that license.
-
-Archive: vendor/openbot-bot-agent-runtime-0.6.0-c36e7716e769.tgz
-SHA-256: c36e7716e769c45e2595cacabc3de1919c501c33432e19056ec90a430591cc7e
-
-The adapter imports the official DeepSeek Harness 0.2.1-rc.2 SDK and market
-index, and Ajv 8.20.0. Those upstream MIT licenses, source references and pinned
-upstream revisions remain in the archive and its installed docs directory at
-node_modules/@openbot/bot-agent-runtime/docs/. No upstream license is replaced
-by OpenBot's license.
+@openbot/bot-agent-runtime 0.6.0 is supplied as a reviewed private source tarball. It uses fixed DeepSeek Harness0.2.1-rc.2 MIT dependencies and Ajv8.20.0 MIT; license copies are in node_modules/@openbot/bot-agent-runtime/docs/.
 
 The macOS arm64 package includes node-bin-darwin-arm64 22.23.3 (MIT), with its full Node.js and bundled-component notices in node_modules/node-bin-darwin-arm64/LICENSE. The executable bytes were compared with the corresponding nodejs.org v22.23.3 official archive. This separate Node executable runs the official DSH child process; Electron44.9.0 internal V8 is not a supported DSH loader fingerprint.
 
@@ -394,3 +396,26 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+
+Executor brand assets
+---------------------
+Static local vectors identify the selected executor. No icon CDN is contacted
+at runtime. Exact original URLs, file hashes and publisher/product distinctions
+are recorded in renderer/assets/agent-logos/manifest.json.
+
+Lobe Icons static SVG 1.95.1 (MIT)
+Source: https://github.com/lobehub/lobe-icons
+Pinned archive: https://registry.npmjs.org/@lobehub/icons-static-svg/-/icons-static-svg-1.95.1.tgz
+Full notice: renderer/assets/agent-logos/LOBE-ICONS-LICENSE.txt
+
+Pi mark: official earendil-works/pi-website src/favicon.svg.
+https://github.com/earendil-works/pi-website
+The upstream website MIT notice is retained in PI-LICENSE.txt.
+
+Aider square icon: official Aider repository website/assets/icons/favicon-32x32.png
+Source project: https://github.com/Aider-AI/aider
+Full Apache-2.0 notice: renderer/assets/agent-logos/AIDER-LICENSE.txt
+
+OpenBot mark is the existing project asset. Brand marks identify executors and
+do not imply provider endorsement. Unknown custom executors use a neutral icon.

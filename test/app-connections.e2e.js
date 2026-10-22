@@ -144,7 +144,7 @@ async function run() {
     await apps().getAttribute('aria-labelledby') === 'set-tab-apps');
   await page.locator('#set-tab-apps').click();
   const cardTypes = await apps().locator('.apps-card[data-app]').evaluateAll(cards => cards.map(card => card.dataset.app).sort());
-  check('Twenty-seven unique service cards keep the original three routes targeting the explicit primary Bot',
+  check('Twenty-seven unique service cards preserve Telegram primary routing and dedicated channel identities',
     cardTypes.length === 27 && new Set(cardTypes).size === 27 && ['feishu', 'telegram', 'weixin'].every(id => cardTypes.includes(id)) &&
     await page.locator('#apps-primary-name').textContent() === primaryName &&
     saved().primaryBotId === primaryId && saved().activeId === workerId);
@@ -181,12 +181,13 @@ async function run() {
     await apps().locator('#ch-telegram, #ch-tg-ids, #ch-tg-connect').count() === 0 &&
     await page.locator('#ch-telegram').count() === 1);
   const weixinCard = apps().locator('[data-app="weixin"]'), feishuCard = apps().locator('[data-app="feishu"]');
-  check('Weixin and Feishu state their real setup requirements and expose guides without fake authorization actions',
-    /自建节点/.test(await weixinCard.innerText()) && /应用配置/.test(await feishuCard.innerText()) &&
-    !/已连接|已授权/.test(await weixinCard.innerText() + await feishuCard.innerText()) &&
-    await weixinCard.locator('button').count() === 0 && await feishuCard.locator('button').count() === 0 &&
+  check('Weixin retains its node guide and Feishu exposes an unconnected native setup without credentials',
+    /自建节点/.test(await weixinCard.innerText()) &&
+    !/已连接|Connected/.test(await page.locator('#feishu-status').innerText()) &&
+    await weixinCard.locator('button').count() === 0 &&
+    await page.locator('#feishu-save').count() === 1 && await page.locator('#feishu-app-secret').inputValue() === '' &&
     await page.locator('#apps-weixin-guide').getAttribute('open') === null &&
-    await page.locator('#apps-feishu-guide').getAttribute('open') === null);
+    await page.locator('#feishu-guide').getAttribute('open') === null);
   await shot('apps-light');
   await page.locator('#set-close').click();
   const draft = '无需连接也可以关闭应用页。';
@@ -234,12 +235,11 @@ async function run() {
     (await app.evaluate(() => global.__appsAcceptanceCalls)).length === 0 && credentialsUnchanged());
   await page.locator('#set-search').fill('飞书');
   await page.locator('#set-search-list button').filter({ hasText: '飞书' }).first().click();
-  assert.equal(await page.locator('#apps-feishu-open').evaluate(element => document.activeElement === element), true);
-  await page.keyboard.press('Enter');
-  check('Searching Feishu focuses its application disclosure and Enter reveals the real setup guide',
-    await apps().isVisible() && await page.locator('#apps-feishu-guide').getAttribute('open') !== null &&
-    /飞书/.test(await page.locator('#apps-feishu-guide').innerText()) &&
-    await page.locator('#apps-feishu-open').evaluate(element => document.activeElement === element));
+  check('Searching Feishu focuses the native connection selector without connecting or exposing credentials',
+    await apps().isVisible() &&
+    await page.locator('#feishu-connection-list').evaluate(element => document.activeElement === element) &&
+    await page.locator('#feishu-app-secret').inputValue() === '' &&
+    (await page.evaluate(() => window.grokbot.feishuStatus())).connections.length === 0);
   await page.locator('#apps-weixin-open').focus();
   await page.keyboard.press('Enter');
   check('The Weixin disclosure opens an actual self-host guide with no credential or access-list write',

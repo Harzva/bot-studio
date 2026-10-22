@@ -280,6 +280,12 @@ function applyMemoryCommand(input, command, resolvedScope, organization) {
   }
   return normalized(state, env);
 }
+function getMemory(input, resolvedScope, organization, memoryId) {
+  const env = environment(organization), state = normalized(input, env), current = scope(resolvedScope, env);
+  id(memoryId, 'memory id');
+  const byId = new Map(state.records.map(item => [item.id, item])), item = byId.get(memoryId);
+  return item && permitted(item, current, env, byId) ? item : null;
+}
 function queryMemories(input, resolvedScope, organization, options = {}) {
   const env = environment(organization), state = normalized(input, env), current = scope(resolvedScope, env);
   object(options, ['query', 'limit'], 'memory query');
@@ -297,4 +303,4 @@ function queryMemories(input, resolvedScope, organization, options = {}) {
     .sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id)).slice(0, limit);
 }
 
-module.exports = { normalizeMemoryState, applyMemoryCommand, queryMemories, LIMITS };
+module.exports = { normalizeMemoryState, applyMemoryCommand, queryMemories, getMemory, LIMITS };
