@@ -1282,12 +1282,12 @@ async function closeAndWaitForArchive() {
     await page.locator('.ouw-project-title').filter({ hasText: 'Workspace UI verification project' }).click();
     await page.waitForFunction(title => document.querySelector('[data-ouw-title]')?.textContent === title, projectTitle);
     const cancelTaskGoal = 'UI-verified active run cancellation without output';
-    await page.getByRole('button', { name: 'Create task', exact: true }).click();
+    await page.getByRole('button', { name: '新建任务', exact: true }).click();
     const cancelTaskForm = page.locator('[data-ouw-list] .ouw-inline-form');
     await cancelTaskForm.locator('textarea').nth(0).fill(cancelTaskGoal);
     await cancelTaskForm.locator('select').selectOption({ index: 0 });
     await cancelTaskForm.locator('textarea').nth(1).fill('Stop this run before the owned loopback stream is released.');
-    await cancelTaskForm.getByRole('button', { name: 'Create task', exact: true }).click();
+    await cancelTaskForm.getByRole('button', { name: '创建任务', exact: true }).click();
     await page.waitForFunction(goal => document.querySelector('[data-ouw-title]')?.textContent === goal, cancelTaskGoal);
     const cancelTask = await page.evaluate(async goal => {
       const state = await window.grokbot.unifiedWorkspaceState({ spaceId: 'personal', scopeRevision: 1 });
@@ -1296,7 +1296,7 @@ async function closeAndWaitForArchive() {
     assert(cancelTask && cancelTask.id);
     const startCountBeforeCancelRun = localApiRequests.length;
     const outputChunksBeforeCancelRun = localApiOutputChunks;
-    await page.locator('.ouw-composer-host').getByRole('button', { name: 'Start task', exact: true }).click();
+    await page.locator('.ouw-composer-host').getByRole('button', { name: '开始任务', exact: true }).click();
     await waitForPagePredicate(async taskId => {
       const detail = await window.grokbot.unifiedWorkspaceDetail({ spaceId: 'personal', scopeRevision: 1, ref: { type: 'WorkTask', id: taskId } });
       return detail.ok && detail.entity.status === 'running' && (detail.runs || []).some(run => run.status === 'running');
@@ -1309,11 +1309,11 @@ async function closeAndWaitForArchive() {
     const activeCancelRun = cancelRunDetail.runs.find(run => run.status === 'running');
     assert(activeCancelRun && activeCancelRun.id && activeCancelRun.taskRef.id === cancelTask.id);
     const cancelTaskActions = page.locator('.ouw-page:not([hidden]) .ouw-task-actions');
-    assert.equal(await cancelTaskActions.getByRole('button', { name: 'Stop run', exact: true }).count(), 1,
+    assert.equal(await cancelTaskActions.getByRole('button', { name: '停止运行', exact: true }).count(), 1,
       'the active task detail must expose its Stop run action');
     await shot('task-detail-active-stop-run');
     const outputChunksAtStop = localApiOutputChunks;
-    await cancelTaskActions.getByRole('button', { name: 'Stop run', exact: true }).click();
+    await cancelTaskActions.getByRole('button', { name: '停止运行', exact: true }).click();
     const stopReceipt = await waitForPagePredicate(async ({ taskId, runId }) => {
       const detail = await window.grokbot.unifiedWorkspaceDetail({ spaceId: 'personal', scopeRevision: 1, ref: { type: 'WorkTask', id: taskId } });
       const run = (detail.runs || []).find(item => item.id === runId);
@@ -1329,7 +1329,7 @@ async function closeAndWaitForArchive() {
       'Stop run should abort the held loopback stream before it emits its final chunks');
     assert.equal(localApiOutputChunks, outputChunksAtStop, 'no model-output chunks should arrive after Stop run');
     assert.equal(localApiRequests.length, startCountBeforeCancelRun + 1, 'Stop run must not dispatch another model request');
-    assert.equal(await cancelTaskActions.getByRole('button', { name: 'Stop run', exact: true }).count(), 0,
+    assert.equal(await cancelTaskActions.getByRole('button', { name: '停止运行', exact: true }).count(), 0,
       'the active Stop run action should disappear after cancellation settles');
     await shot('task-detail-stopped-no-output');
     report.acceptance.push({ id: 'NAV02-stop-run-cancel', evidence: { taskId: cancelTask.id, runId: activeCancelRun.id,

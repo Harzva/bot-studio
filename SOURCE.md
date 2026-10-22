@@ -1,6 +1,8 @@
 # Source provenance
 
-This public snapshot consolidates OpenBot **0.12.0 release candidate** on the existing public history. Final source commit: `3d8877b64f25caffc24a4004876be06667708970`.
+This public snapshot consolidates OpenBot **0.12.0 release candidate** on the existing public history. Runtime/UI freeze commit: `3d8877b64f25caffc24a4004876be06667708970`.
+
+Acceptance-only harness alignment: `8510dbecf07c278b9a4be53d4dd842152066cb9b`; runtime bytes remain identical to the freeze above.
 
 | Runtime scope | Inputs | SHA-256 |
 | --- | --- | --- |

@@ -263,7 +263,7 @@ async function closeApp() {
     evidence.fixtureCalls = calls.length; evidence.sourceBefore = before; evidence.sourceAfter = fingerprint().sourceSha256;
     evidence.passed = !failure && evidence.sourceBefore === evidence.sourceAfter && evidence.teardown.length === 2 && evidence.teardown.every(entry => entry.graceful);
     evidence.ownedProfile = owned;
-    if (evidence.passed) fs.rmSync(owned, { recursive: true, force: true });
+    if (evidence.passed) fs.rmSync(owned, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     evidence.profileRemoved = !fs.existsSync(owned);
     fs.writeFileSync(path.join(out, 'verification.json'), JSON.stringify(evidence, null, 2) + '\n');
     console.log(JSON.stringify({ passed: evidence.passed, checks: evidence.checks.length, output: out }));

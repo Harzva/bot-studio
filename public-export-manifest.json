@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "sourceHead": "3d8877b64f25caffc24a4004876be06667708970",
+  "sourceHead": "8510dbecf07c278b9a4be53d4dd842152066cb9b",
   "sourceVersion": "0.12.0",
   "files": {
     ".gitattributes": "876e2387f7fe9e856623605096030d0c21b728d7bba65b7071054a2a27fbcd6c",
@@ -556,7 +556,7 @@
     "test/bot-role-labels.test.js": "5455f25875d46c34e2be2cacbfb2bd5fd4e1be4c0253a5d790f8812155006549",
     "test/bot-scope.test.js": "65a1a61320a0908594f0ec5ebe4af5fd904b0ac3dc2d7e3fab4a06a052f2b804",
     "test/bot-service-manager.test.js": "ffa7e2d100057e64a5527249ff66ef6ebc6d434ac04c100c873c0a7ab9caab73",
-    "test/bot-service.e2e.js": "639534ea4e6632b20c3212d2454bb3390497e79539414a61df9a28e9968ad6c1",
+    "test/bot-service.e2e.js": "3b60c08e7d53438586b74c8610f1e7cae1d285f040a7acdd325a8f6d0b21000b",
     "test/bot-settings-advanced.e2e.js": "474e767bd9795403683918f20036d978c534b5dc6ada657a37f7b8f4f7fc7b68",
     "test/bot-settings-source.test.js": "7eb6e69ddb3d429706b935f9c542dd67b8d891cf0c14783a2b63ca243ea90255",
     "test/bot-settings-state.test.js": "800bb910f70be53790cb4a5fbf680ab242f38a90db0e2e630be32537f368901c",
@@ -881,7 +881,7 @@
     "test/unified-workspace-service.test.js": "41bfc7c3736135ee14c21376f0069ff7fd8ccb4c65fc36ee343cfea7f3d913f5",
     "test/unified-workspace-sidebar-ui.e2e.js": "440d4f78cd27898d82a9caa2755bc14f9339c76c57c7380e21fd1c6165bb5525",
     "test/unified-workspace-store.test.js": "95e07da7c4d09e27519fe66d9e83ad9f4eab4052bcdba0979e763798c99cc83f",
-    "test/unified-workspace-ui.e2e.js": "735532d5a3c626b81bb143b2677a7f50915d17bcdda4ed439023e1bb2ad0a6b8",
+    "test/unified-workspace-ui.e2e.js": "f6983396be31c2c9b7f305dd4356326bf4f457b2b77f695dea5c3ba9084331e0",
     "test/upgrade.e2e.js": "97dc67373799dd6679d87e5e5e6ed2cc53517abd8b0a3d307dc8f2cdba7b57f2",
     "test/usage-accounting.test.js": "edf0e0e5d3cd9cbf6cbf8fc6357d827302cb11918533ec54e2cb41ca55f03f0c",
     "test/vault.test.js": "2a61f93cf0f9ce6209206d1ede9a22ea102c16be9bcd49de36682087a990dde3",
