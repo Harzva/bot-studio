@@ -10,10 +10,10 @@ const SHA = /^[a-f0-9]{64}$/;
 const COMMIT = /^[a-f0-9]{40}$/;
 const LIMIT = 8 * 1024 * 1024;
 const APPROVED = Object.freeze({
-  "id": "openbot-native-ui-20261022-agent-history",
-  "uiSourceCommit": "4efd200fa37ff9eae09de58dd7ca0f7dc522e335",
-  "kernelSourceCommit": "61b7a11342ef89055c2db5999d20aeb2fdb49e2c",
-  "installedSourceSha256": "cf13ae9dfed260451ef45a57ec8fd473865e906129e3283afc6278fea0f55333"
+  "id": "openbot-native-ui-20261022-meta-profile-import",
+  "uiSourceCommit": "f51a4f469f387ff63c3ff038b95ffbca6b6a2b85",
+  "kernelSourceCommit": "1c9d12de8c414ff71aa3a16821b14322f7bb4c93",
+  "installedSourceSha256": "d8038bc0aed8b9b274665e3b6fad507737a92e1e73ebd3121ab455b23f0bfaa1"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
