@@ -2927,7 +2927,25 @@ function renderSidebar(){
 function openBotRelationsMenu(menu, trigger){
   if (!menu || !trigger) return;
   closeBotRelationsMenus(false);
+  var sidebar = $('#sidebar'), compactSidebar = sidebar && sidebar.dataset.compact === 'true';
+  var row = trigger.closest('.bot-item');
+  if (compactSidebar){
+    menu.style.position = 'fixed';
+    menu.style.left = '0px';
+    menu.style.right = 'auto';
+    menu.style.top = '0px';
+  }
   menu.hidden = false;
+  if (compactSidebar && row){
+    var sidebarRect = sidebar.getBoundingClientRect();
+    var rowRect = row.getBoundingClientRect();
+    var menuRect = menu.getBoundingClientRect();
+    var maxLeft = Math.max(8, window.innerWidth - menuRect.width - 8);
+    var left = Math.min(sidebarRect.right + 4, maxLeft);
+    var maxTop = Math.max(8, window.innerHeight - menuRect.height - 8);
+    menu.style.left = Math.round(left) + 'px';
+    menu.style.top = Math.round(Math.max(8, Math.min(rowRect.top, maxTop))) + 'px';
+  }
   trigger.setAttribute('aria-expanded','true');
   menu.__ouwTrigger = trigger;
   menu.__ouwOutside = function(event){
@@ -2948,6 +2966,10 @@ function openBotRelationsMenu(menu, trigger){
 function closeBotRelationsMenu(menu, trigger, restoreFocus){
   if (!menu) return;
   menu.hidden = true;
+  menu.style.removeProperty('position');
+  menu.style.removeProperty('left');
+  menu.style.removeProperty('right');
+  menu.style.removeProperty('top');
   if (trigger) trigger.setAttribute('aria-expanded','false');
   if (menu.__ouwOutside) document.removeEventListener('pointerdown',menu.__ouwOutside);
   if (menu.__ouwKeydown) menu.removeEventListener('keydown',menu.__ouwKeydown);
