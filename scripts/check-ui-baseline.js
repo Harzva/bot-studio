@@ -11,7 +11,7 @@ const COMMIT = /^[a-f0-9]{40}$/;
 const LIMIT = 8 * 1024 * 1024;
 const APPROVED = Object.freeze({
   "id": "openbot-native-ui-20261022-agent-history",
-  "uiSourceCommit": "f0a4d24d42972eae41047e118f37fbbd89b24aa1",
+  "uiSourceCommit": "4efd200fa37ff9eae09de58dd7ca0f7dc522e335",
   "kernelSourceCommit": "61b7a11342ef89055c2db5999d20aeb2fdb49e2c",
   "installedSourceSha256": "cf13ae9dfed260451ef45a57ec8fd473865e906129e3283afc6278fea0f55333"
 });

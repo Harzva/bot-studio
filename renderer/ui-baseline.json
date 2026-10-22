@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "openbot-native-ui-20261022-agent-history",
-  "uiSourceCommit": "f0a4d24d42972eae41047e118f37fbbd89b24aa1",
+  "uiSourceCommit": "4efd200fa37ff9eae09de58dd7ca0f7dc522e335",
   "kernelSourceCommit": "61b7a11342ef89055c2db5999d20aeb2fdb49e2c",
   "installedSourceSha256": "cf13ae9dfed260451ef45a57ec8fd473865e906129e3283afc6278fea0f55333",
   "files": {
@@ -145,8 +145,8 @@
     "renderer/openbot-magpie.js": "912b9d28a859fb54487191090ed9c1fdfeeb1d5eb72c00b97e34cfb204fa4188",
     "renderer/openbot-project-collaboration.css": "7a6d16f6e89466e0e56f79af874f741a3310ef6a5a1866d2517c84971f0f229c",
     "renderer/openbot-project-collaboration.js": "2a611e64e32a2d36fa97f9cb318b1479b2f00b427c18c1c3e0989d6c463aa93c",
-    "renderer/openbot-unified-workspace.css": "d787b96157fa2386baebb966fd85afac70e3544e33d6c0ca0ce58bfa30c0fedf",
-    "renderer/openbot-unified-workspace.js": "e26ce72e85be3d2338dc092d994b431224c612934d7eedf5e656afda2b2fc7d5",
+    "renderer/openbot-unified-workspace.css": "fdd3302ab7d3e75f18c4c93d3bfe0c4b9f79062ef7f4fc125e45329f39cd3193",
+    "renderer/openbot-unified-workspace.js": "6caf182a39b5b5c7036e0fd8970868c462fd97cc08cb56585b5e997da00799c3",
     "src/bot-role-labels.js": "f1b20d4f8fec9ae8599543b6f474a375a29fae7eadaa825ea705cd527599d508",
     "renderer/openbot-role-label-settings.css": "e486b90df5da244e205261eadf7951140827fafd96b88159a7dd82e2a2c8ffc2",
     "renderer/openbot-chat-message-actions.js": "efbf0dbee31a1624bbed76d9a489fa6efe913ab6588d4a5db1a2b01b1f2f012b",
