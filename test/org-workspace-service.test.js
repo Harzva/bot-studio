@@ -48,6 +48,34 @@ function remember(service, space, id, kind = 'bot-space', extra = {}, botId = 'w
     command: { type: 'remember', record: { id, kind, text: id + '_MEMORY', ...extra } } });
 }
 
+test('owner group messages persist trusted human source without starting a model and deduplicate across restart', async t => {
+  const f = await fixture(t);
+  const a = create(f.service, '团队 A'), b = create(f.service, '团队 B');
+  const request = { spaceId: a.id, botId: 'worker', text: '<b>本人同步工作</b>', requestId: 'human-one' };
+  const receipt = f.service.postMessage(request);
+  assert.equal(f.host.calls.length, 0);
+  const view = f.service.view(scene(a, 'group'));
+  assert.equal(view.messages.length, 1);
+  assert.equal(view.messages[0].role, 'user');
+  assert.equal(view.messages[0].speakerBotId, null);
+  assert.equal(view.messages[0].text, request.text);
+  assert.equal(view.runs[0].kind, 'human-message');
+  assert.deepEqual(f.service.view(scene(b, 'group')).messages, []);
+  await f.reopen();
+  assert.deepEqual(f.service.postMessage(request), { runId: receipt.runId, duplicate: true });
+  assert.equal(f.host.calls.length, 0);
+  assert.throws(() => f.service.send({ ...request, mode: 'group' }), { code: 'ORG_REQUEST_CONFLICT' });
+  assert.throws(() => f.service.postMessage({ ...request, text: '另一条内容' }), { code: 'ORG_REQUEST_CONFLICT' });
+  assert.throws(() => f.service.postMessage({ ...request, requestId: 'spoof', authorType: 'ai' }), { code: 'ORG_INVALID_INPUT' });
+  const sent = send(f.service, a, 'real-answer', '请回复', 'group');
+  await f.service.wait(sent.runId);
+  assert.equal(f.host.calls.length, 1);
+  assert.match(content(f.host.calls[0]), /本人同步工作/);
+  const broken = JSON.parse(fs.readFileSync(path.join(f.home, FILE_NAME), 'utf8'));
+  broken.conversations[0].messages.push({ ...broken.conversations[0].messages[0], id: 'fake_ai', role: 'assistant', speakerBotId: 'worker' });
+  assert.throws(() => normalizeDocument(broken), { code: 'ORG_RECOVERY_REQUIRED' });
+});
+
 test('initializes from actual identities without spaces or legacy Bot data, persists private files and deduplicates after restart', async t => {
   const f = await fixture(t);
   assert.deepEqual(f.service.state().spaces, []);
@@ -108,13 +136,13 @@ test('group/private histories and private/shared/space memory use separate audie
   const g = send(f.service, engineering, 'group_one', 'GROUP_ONLY', 'group'); await f.service.wait(g.runId);
   const d = send(f.service, dining, 'dining_one', 'DINING_ONLY'); await f.service.wait(d.runId);
   const [privateRequest, groupRequest, diningRequest] = f.host.calls;
-  assert.match(content(privateRequest), /globalprivate_MEMORY/);
+  assert.doesNotMatch(content(privateRequest), /globalprivate_MEMORY/);
   assert.match(content(privateRequest), /engineeringprivate_MEMORY/);
   assert.doesNotMatch(content(privateRequest), /diningprivate_MEMORY/);
   assert.match(content(groupRequest), /spacewide_MEMORY/);
   assert.match(content(groupRequest), /allshared_MEMORY/);
   assert.doesNotMatch(content(groupRequest), /globalprivate_MEMORY|engineeringprivate_MEMORY|limitedshared_MEMORY|PRIVATE_ONLY/);
-  assert.match(content(diningRequest), /globalprivate_MEMORY/);
+  assert.doesNotMatch(content(diningRequest), /globalprivate_MEMORY/);
   assert.match(content(diningRequest), /diningprivate_MEMORY/);
   assert.doesNotMatch(content(diningRequest), /engineeringprivate_MEMORY|GROUP_ONLY|PRIVATE_ONLY|allshared_MEMORY/);
   const groupView = f.service.view(scene(engineering, 'group'));
@@ -191,32 +219,79 @@ test('startup marks unfinished persisted runs interrupted and never replays mode
   assert.equal(f.host.calls.length, 1);
 });
 
-test('CLI, workspace bindings and non-local Bots are explicit unsupported paths, never an API fallback', async t => {
+test('new native, workspace-bound and Node instances are explicit unsupported paths, never an API fallback', async t => {
   const f = await fixture(t);
-  const space = create(f.service);
-  for (const extra of [{ agent: { id: 'codex' } }, { agent: {} }, { agent: 'codex' }, { workspaceBinding: { workspaceId: 'remote' } },
-    { executionLocation: 'cloud' }, { unsupportedReason: '模型订阅不可用' }]) {
+  const cases = [
+    [{ agent: { id: 'codex', transport: 'cli' } }, 'native'],
+    [{ workspaceBinding: { workspaceId: 'remote' } }, 'native'],
+    [{ agentWorkspaceNeedsSetup: true }, 'native'],
+    [{ executionLocation: 'node', nodeHostId: 'node-one' }, 'node'],
+    [{ executionLocation: 'remote' }, 'node']
+  ];
+  for (const [index, [extra, kind]] of cases.entries()) {
+    // Joining freezes execution declarations. A later class edit must not
+    // retroactively change an already-created API instance into a native one.
     f.host.bots[1] = { ...bots()[1], ...extra };
-    assert(f.service.state().bots.find(bot => bot.id === 'worker').unsupportedReason);
-    assert.throws(() => send(f.service, space, 'unsupported'), { code: 'ORG_EXECUTOR_UNSUPPORTED' });
+    const space = create(f.service, 'unsupported-' + index);
+    assert.equal(f.service.instance({ spaceId: space.id, botId: 'worker' }).execution.kind, kind);
+    const effective = f.service.effectiveBot(space.id, 'worker');
+    if (kind === 'native') assert(effective.agent.id);
+    else assert.equal(effective.executionLocation, 'node');
+    assert.throws(() => send(f.service, space, 'unsupported_' + index), { code: 'ORG_EXECUTOR_UNSUPPORTED' });
+    assert.deepEqual(f.service.view(scene(space)).messages, []);
   }
   assert.equal(f.host.calls.length, 0);
-  assert.deepEqual(f.service.view(scene(space)).messages, []);
 });
 
-test('actual Bot changes, missing selected Bot and a deleted group member cannot receive an old scope', async t => {
-  const pending = deferred();
-  const f = await fixture(t, () => pending.promise);
+test('class model edits leave a frozen instance running; its own model edit cancels old output and missing members invalidate their scope', async t => {
+  const pending = [];
+  const f = await fixture(t, input => { const gate = deferred(); pending.push({ ...gate, input }); return gate.promise; });
   const space = create(f.service);
-  const first = send(f.service, space, 'config_change'); await tick();
-  f.host.bots[1].model = 'changed-model';
-  assert.throws(() => f.host.calls[0].beforeModel(), { code: 'ORG_BOT_CHANGED' });
-  pending.resolve({ text: 'OLD_MODEL_ANSWER' });
-  assert.equal((await f.service.wait(first.runId)).status, 'failed');
-  f.host.bots = f.host.bots.filter(bot => bot.id !== 'reviewer');
-  assert.throws(() => send(f.service, space, 'missing_group', 'test', 'group'), { code: 'ORG_SPACE_UNAVAILABLE' });
-  assert.throws(() => f.service.view(scene(space, 'private', 'reviewer')), { code: 'ORG_BOT_UNAVAILABLE' });
-  assert.equal(f.host.calls.length, 1);
+  try {
+    const original = f.service.instance({ spaceId: space.id, botId: 'worker' });
+    const first = send(f.service, space, 'class_config_change'); await tick();
+    assert.equal(f.host.calls[0].bot.model, 'test-model');
+    f.host.bots[1].model = 'changed-class-model';
+    assert.equal(f.host.calls[0].beforeModel(), true);
+    assert.equal(f.host.calls[0].signal.aborted, false);
+    assert.deepEqual(f.service.instance({ spaceId: space.id, botId: 'worker' }), original);
+    pending[0].resolve({ text: 'FROZEN_MODEL_VALID_ANSWER' });
+    assert.equal((await f.service.wait(first.runId)).status, 'done');
+
+    const second = send(f.service, space, 'instance_config_change'); await tick();
+    assert.equal(f.host.calls[1].bot.model, 'test-model');
+    const saved = f.service.saveInstance({ spaceId: space.id, botId: 'worker', expectedRevision: original.revision,
+      patch: { model: 'changed-instance-model' } });
+    assert.equal(saved.revision, original.revision + 1);
+    assert.equal(saved.instanceId, original.instanceId);
+    assert.equal(f.host.calls[1].signal.aborted, true);
+    assert.throws(() => f.host.calls[1].beforeModel(), { code: 'ORG_CANCELLED' });
+    pending[1].resolve({ text: 'STALE_INSTANCE_ANSWER' });
+    assert.equal((await f.service.wait(second.runId)).status, 'cancelled');
+    assert.doesNotMatch(JSON.stringify(f.service.view(scene(space))), /STALE_INSTANCE_ANSWER/);
+
+    const third = send(f.service, space, 'after_instance_change'); await tick();
+    assert.equal(f.host.calls[2].bot.model, 'changed-instance-model');
+    pending[2].resolve({ text: 'NEW_INSTANCE_VALID_ANSWER' });
+    assert.equal((await f.service.wait(third.runId)).status, 'done');
+    assert.match(JSON.stringify(f.service.view(scene(space))), /FROZEN_MODEL_VALID_ANSWER/);
+    assert.match(JSON.stringify(f.service.view(scene(space))), /NEW_INSTANCE_VALID_ANSWER/);
+
+    const group = send(f.service, space, 'before_member_removed', 'GROUP_BEFORE_REMOVAL', 'group'); await tick();
+    f.host.bots = f.host.bots.filter(bot => bot.id !== 'reviewer');
+    assert.throws(() => f.host.calls[3].beforeModel(), { code: 'ORG_SPACE_UNAVAILABLE' });
+    pending[3].resolve({ text: 'REMOVED_MEMBER_LATE_ANSWER' });
+    assert.equal((await f.service.wait(group.runId)).status, 'failed');
+    assert.doesNotMatch(fs.readFileSync(path.join(f.home, FILE_NAME), 'utf8'), /REMOVED_MEMBER_LATE_ANSWER/);
+    assert.throws(() => send(f.service, space, 'missing_group', 'test', 'group'), { code: 'ORG_SPACE_UNAVAILABLE' });
+    assert.throws(() => f.service.view(scene(space, 'private', 'reviewer')), { code: 'ORG_BOT_UNAVAILABLE' });
+    assert.equal(f.host.calls.length, 4);
+  } finally {
+    // Failed assertions must not leave a non-cooperative executor pending in
+    // fixture.close(), which deliberately waits for the real executor exit.
+    for (const gate of pending) gate.resolve({ text: 'CLEANUP_ONLY' });
+    await Promise.allSettled(pending.map(gate => f.service.wait(gate.input.runId)));
+  }
 });
 
 test('new actual Bots appear in the read-only directory; primary drift seals the service', async t => {

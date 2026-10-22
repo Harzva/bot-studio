@@ -138,3 +138,7 @@ test('disconnected/retired Bot records do not invent new current identities or l
   assert.ok(!result.subjects.some(bot => bot.id === 'removed'));
   assert.match(result.coverage.taskNote, /当前已连接节点/);
 });
+test('public display overrides are cloned data and never grant identity or leadership',()=>{
+ const input=fixture();const worker=input.state.bots.find(b=>b.id==='writer');worker.roleLabelOverrides={primary:{en:'Visible custom title'},member:{zh:'同伴'}};
+ const result=buildBotDashboard(input,{botId:'writer'});assert.equal(result.profile.isPrimary,false);assert.equal(result.view,'bot');assert.deepEqual(result.profile.roleLabelOverrides,worker.roleLabelOverrides);result.profile.roleLabelOverrides.member.zh='Changed';assert.equal(worker.roleLabelOverrides.member.zh,'同伴');
+});

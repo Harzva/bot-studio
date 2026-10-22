@@ -14,18 +14,24 @@ const plain = value => value && typeof value === 'object' && !Array.isArray(valu
 // The ID identifies this local data installation, not globally unique hardware.
 // Moving data to another machine is not an execution-host transfer protocol.
 class LocalExecutionHost {
-  constructor({ dir, screenDriver, runAgentTask, runNativeTask, existingHostIds = [] } = {}) {
+  constructor({ dir, screenDriver, screenDrivers = [], runAgentTask, runNativeTask, existingHostIds = [] } = {}) {
     if (typeof dir !== 'string' || !dir) fail('缺少本机执行身份目录', 'BAD_EXECUTION_HOST_OPTIONS');
     for (const runner of [runAgentTask, runNativeTask]) {
       if (runner !== undefined && typeof runner !== 'function') fail('本机执行入口无效', 'BAD_EXECUTION_HOST_OPTIONS');
     }
-    if (screenDriver && (typeof screenDriver.describe !== 'function' || typeof screenDriver.bindHost !== 'function')) {
-      fail('本机屏幕适配器无效', 'BAD_EXECUTION_HOST_OPTIONS');
+    if (!Array.isArray(screenDrivers)) fail('屏幕适配器列表无效', 'BAD_EXECUTION_HOST_OPTIONS');
+    this._screenDrivers = new Map();
+    for (const driver of [screenDriver, ...screenDrivers].filter(Boolean)) {
+      if (typeof driver.describe !== 'function' || typeof driver.bindHost !== 'function') fail('本机屏幕适配器无效', 'BAD_EXECUTION_HOST_OPTIONS');
+      const info = driver.describe();
+      if (!info || typeof info.id !== 'string' || !info.id || !['browser', 'desktop'].includes(info.kind || (driver === screenDriver ? 'browser' : ''))) fail('屏幕适配器身份无效', 'BAD_EXECUTION_HOST_OPTIONS');
+      if (this._screenDrivers.has(info.id) && this._screenDrivers.get(info.id) !== driver) fail('屏幕适配器身份重复', 'BAD_EXECUTION_HOST_OPTIONS');
+      this._screenDrivers.set(info.id, driver);
     }
     this.file = path.join(path.resolve(dir), 'execution-host.json');
     this._id = null;
     this._fingerprint = null;
-    this._screenDriver = screenDriver || null;
+    this._screenDriver = screenDriver || [...this._screenDrivers.values()].find(driver => driver.describe().kind === 'browser') || null;
     this._runAgentTask = runAgentTask || null;
     this._runNativeTask = runNativeTask || null;
     this.available = false;
@@ -55,7 +61,7 @@ class LocalExecutionHost {
       this._id = value.id;
       this._fingerprint = digest(bytes);
       this.available = true;
-      if (this._screenDriver) this._screenDriver.bindHost(this._id, { assertAvailable: () => this._ready() });
+      for (const driver of this._screenDrivers.values()) driver.bindHost(this._id, { assertAvailable: () => this._ready() });
     } catch (_) {
       this.available = false;
       this.warning = '本机执行身份无法核实，已停止自动执行；请核查 execution-host.json，人工接管和停止仍可用。';
@@ -84,24 +90,39 @@ class LocalExecutionHost {
   _target(target) {
     if (!plain(target) || Object.keys(target).some(key => !['hostId', 'screenDriverId'].includes(key))) fail('执行目标包含无效字段', 'BAD_EXECUTION_TARGET');
     if (target.hostId !== undefined && target.hostId !== this._id) fail('未知的执行主机，未转到本机执行', 'UNKNOWN_EXECUTION_HOST');
-    if (target.screenDriverId !== undefined && (!this._screenDriver || target.screenDriverId !== this._screenDriver.describe().id)) {
+    if (target.screenDriverId !== undefined && !this._screenDrivers.has(target.screenDriverId)) {
       fail('未知的屏幕后端，未使用其他后端代替', 'UNKNOWN_SCREEN_DRIVER');
     }
+  }
+  _driverInfo(driver) {
+    const info = driver.describe();
+    return { ...info, kind: info.kind || (driver === this._screenDriver ? 'browser' : undefined) };
   }
   describe() {
     try { this._ready(); } catch (_) {}
     const capabilities = [];
     if (this._runAgentTask) capabilities.push('agent-tools');
     if (this._runNativeTask) capabilities.push('native-agent');
-    if (this._screenDriver) capabilities.push('browser-screen');
+    const screenDrivers = [...this._screenDrivers.values()].map(driver => this._driverInfo(driver));
+    if (screenDrivers.some(driver => driver.kind === 'browser' && driver.available !== false)) capabilities.push('browser-screen');
+    if (screenDrivers.some(driver => driver.kind === 'desktop' && driver.available === true)) capabilities.push('desktop-screen');
     return { id: this.available ? this._id : null, name: '本机', kind: 'local', available: this.available,
       platform: process.platform, arch: process.arch, connection: 'local', capabilities,
       screenDriver: this._screenDriver ? this._screenDriver.describe() : null,
-      nativeDesktop: false, remote: false, warning: this.warning };
+      screenDrivers, nativeDesktop: this.available && screenDrivers.some(driver => driver.kind === 'desktop' && driver.available === true && driver.nativeDesktop === true), remote: false, warning: this.warning };
   }
   requireCapability(capability, target = {}) {
     this._ready();
     this._target(target);
+    const selected = target.screenDriverId !== undefined ? this._screenDrivers.get(target.screenDriverId) : this._screenDriver;
+    if (['browser-screen', 'desktop-screen'].includes(capability)) {
+      const info = selected && this._driverInfo(selected);
+      if (!info || info.kind !== (capability === 'desktop-screen' ? 'desktop' : 'browser') || info.available === false) {
+        fail('指定屏幕后端尚不支持此执行能力：' + capability, 'HOST_CAPABILITY_UNAVAILABLE');
+      }
+    } else if (target.screenDriverId !== undefined && selected.describe().available === false) {
+      fail('指定屏幕后端尚不可用', 'HOST_CAPABILITY_UNAVAILABLE');
+    }
     if (!this.describe().capabilities.includes(capability)) fail('本机尚不支持此执行能力：' + String(capability), 'HOST_CAPABILITY_UNAVAILABLE');
     return this.describe();
   }
@@ -110,19 +131,29 @@ class LocalExecutionHost {
     for (const key of ['hostId', 'screenDriverId']) if (options && Object.hasOwn(options, key)) target[key] = options[key];
     return target;
   }
+  _runTarget(options, target) {
+    this._target(target);
+    const supplied = this._optionTarget(options);
+    this._target(supplied);
+    for (const key of ['hostId', 'screenDriverId']) {
+      if (target[key] !== undefined && supplied[key] !== undefined && target[key] !== supplied[key]) fail('任务执行目标与运行上下文不一致', 'BAD_EXECUTION_TARGET');
+    }
+    return { ...target, ...supplied };
+  }
   runAgentTask(options, engine, target = {}) {
-    this.requireCapability('agent-tools', target);
-    this._target(this._optionTarget(options));
+    this.requireCapability('agent-tools', this._runTarget(options, target));
     return this._runAgentTask(options, engine);
   }
   runNativeTask(options, target = {}) {
-    this.requireCapability('native-agent', target);
-    this._target(this._optionTarget(options));
+    this.requireCapability('native-agent', this._runTarget(options, target));
     return this._runNativeTask(options);
   }
   screenDriver(target = {}) {
-    this.requireCapability('browser-screen', target);
-    return this._screenDriver;
+    this._ready();
+    this._target(target);
+    const driver = target.screenDriverId !== undefined ? this._screenDrivers.get(target.screenDriverId) : this._screenDriver;
+    this.requireCapability(driver && this._driverInfo(driver).kind === 'desktop' ? 'desktop-screen' : 'browser-screen', target);
+    return driver;
   }
 }
 

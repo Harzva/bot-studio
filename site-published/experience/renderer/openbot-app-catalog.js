@@ -28,7 +28,7 @@
   var entries = Object.freeze([
     entry('telegram', tr('Telegram', 'Telegram'), tr('消息', 'Messaging'), tr('在 Telegram 中与主 Bot 对话，接收任务结果。', 'Chat with the primary Bot in Telegram and receive task results.'), 'https://core.telegram.org/bots/api', 'desktop-channel'),
     entry('weixin', tr('微信 ClawBot', 'Weixin ClawBot'), tr('消息', 'Messaging'), tr('通过自建节点的微信文字入口交办任务。', 'Assign tasks through a Weixin text entry on a self-hosted node.'), 'https://developers.weixin.qq.com/', 'node-adapter'),
-    entry('feishu', tr('飞书', 'Lark'), tr('消息', 'Messaging'), tr('使用自建飞书应用机器人接入主 Bot。', 'Connect the primary Bot through a self-hosted Lark app bot.'), 'https://open.feishu.cn/document/home/index', 'node-adapter'),
+    entry('feishu', tr('飞书', 'Feishu'), tr('消息', 'Messaging'), tr('为飞书应用配置独立连接、指定本机 BOT 和允许名单。', 'Configure a dedicated Feishu app connection, selected local BOT and allowlists.'), 'https://open.feishu.cn/document/client-docs/bot-v3/bot-overview', 'desktop-channel'),
     entry('dingtalk', tr('钉钉', 'DingTalk'), tr('消息', 'Messaging'), tr('把钉钉会话接入主 Bot，收取任务进度。', 'Connect DingTalk conversations to the primary Bot and receive progress.'), 'https://open.dingtalk.com/document/'),
     entry('qq', tr('QQ', 'QQ'), tr('消息', 'Messaging'), tr('通过 QQ 机器人交办任务，接收处理结果。', 'Assign work through a QQ bot and receive the result.'), 'https://q.qq.com/wiki/'),
     entry('slack', tr('Slack', 'Slack'), tr('消息', 'Messaging'), tr('将工作消息转为任务，回到会话查看结果。', 'Turn work messages into tasks and return to the conversation for results.'), 'https://docs.slack.dev/'),

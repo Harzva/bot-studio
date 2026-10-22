@@ -164,7 +164,7 @@ function humanLoadError(err, url) {
 }
 
 /** 默认的窗口工厂（真正用到 Electron 时才 require，单测环境不碰它） */
-function defaultCreateWindow(botId) {
+function legacyCreateWindow(botId) {
   const electron = require('electron');
   const { BrowserWindow } = electron;
   if (!BrowserWindow) throw new Error('虚拟屏幕需要桌面版（Electron）才能用');
@@ -194,6 +194,10 @@ function defaultCreateWindow(botId) {
   return win;
 }
 
+function defaultCreateWindow(botId, options) {
+  return require('./electron-browser-window').createElectronBrowserWindow(safeId(botId), options);
+}
+
 class ScreenManager {
   constructor(opts) {
     const o = opts || {};
@@ -201,7 +205,8 @@ class ScreenManager {
     this.loadTimeout = Number.isFinite(o.loadTimeout) && o.loadTimeout > 0 ? o.loadTimeout : LOAD_TIMEOUT;
     this.postInputFrameWaitMs = Number.isFinite(o.postInputFrameWaitMs) && o.postInputFrameWaitMs > 0 ? o.postInputFrameWaitMs : POST_INPUT_FRAME_WAIT_MS;
     this.log = typeof o.log === 'function' ? o.log : () => {};
-    this.createWindow = typeof o.createWindow === 'function' ? o.createWindow : defaultCreateWindow;
+    this.createWindow = typeof o.createWindow === 'function' ? o.createWindow :
+      id => (process.env.OPENBOT_BROWSER_LEGACY === '1' ? legacyCreateWindow(id) : defaultCreateWindow(id, { dir: this.dir }));
     this.sessions = new Map();
     this.generations = new Map();
     this.resourcePool = new ScreenResources(this, o);
@@ -238,7 +243,7 @@ class ScreenManager {
       try { wc.stop(); } catch (_) {}
     };
     for (const name of ['will-navigate', 'will-frame-navigate', 'will-redirect']) wc.on(name, denyNavigation);
-    if (wc.setWindowOpenHandler) wc.setWindowOpenHandler(() => ({ action: 'deny' }));
+    if (wc.setWindowOpenHandler && !wc.browserBackend) wc.setWindowOpenHandler(() => ({ action: 'deny' }));
     const session = wc.session;
     if (session) {
       if (session.setPermissionRequestHandler) session.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
@@ -248,7 +253,7 @@ class ScreenManager {
         if (event.preventDefault) event.preventDefault();
         if (item && item.cancel) item.cancel();
       };
-      if (session.on) session.on('will-download', denyDownload);
+      if (session.on && !wc.browserBackend) session.on('will-download', denyDownload);
       state.removeDownloadHandler = () => { if (session.removeListener) session.removeListener('will-download', denyDownload); };
     }
   }
@@ -317,9 +322,15 @@ class ScreenManager {
     } catch (e) {}
     try {
       win.webContents.on('page-title-updated', (_e, title) => { s.title = String(title || ''); });
-      win.webContents.on('did-navigate', (_e, url) => {
-        if (isWebUrl(url)) { s.url = String(url || ''); s.observedGeneration = null; s.observedRevision = null; }
-      });
+      const pageChanged = (_e, url) => {
+        if (isWebUrl(url)) s.url = String(url);
+        s.observedGeneration = null; s.observedRevision = null;
+        s.documentRevision = (s.documentRevision || 0) + 1; s.browserObservation = null;
+        s.lastFrame = null; s.lastFrameRevision = null; s.lastFrameGeneration = null;
+      };
+      win.webContents.on('did-navigate', pageChanged);
+      win.webContents.on('did-navigate-in-page', pageChanged);
+      win.webContents.on('browser-page-changed', pageChanged);
     } catch (e) {}
     try { this._secureWindow(win, s); } catch (e) {
       return { error: '虚拟屏幕安全策略初始化失败' };
@@ -343,6 +354,7 @@ class ScreenManager {
     const result = { ok: false, code: (error && error.code) || 'SCREEN_ERROR', message: (error && error.message) || String(error) };
     if ((ticket && ticket.actionApplied) || (error && error.actionApplied)) {
       result.actionApplied = true;
+      result.requiresObservation = true;
       if (ticket) result.inputRevision = ticket.inputRevision;
     }
     return result;
@@ -799,6 +811,7 @@ class ScreenManager {
     s.generation = this._nextGeneration(s.botId);
     s.observedGeneration = null;
     s.observedRevision = null;
+    s.browserObservation = null;
     s.lastFrame = null;
     s.lastFrameRevision = null;
     s.lastFrameGeneration = null;
@@ -843,6 +856,8 @@ class ScreenManager {
     } catch (e) { return []; }
   }
 }
+
+require('./browser-manager').installBrowserManager(ScreenManager);
 
 module.exports = {
   ScreenManager,

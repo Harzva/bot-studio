@@ -259,7 +259,7 @@
   function modelStatusLabel(status){
     var normalized = normalizedStatus(status);
     if (normalized === 'live' || normalized === 'available' || normalized === 'ok') return tr('模型信息已读取',"Model information loaded");
-    if (normalized === 'unavailable' || normalized === 'unsupported' || normalized === 'none') return tr('该智能体未提供模型切换',"This agent does not support switching models");
+    if (normalized === 'unavailable' || normalized === 'unsupported' || normalized === 'none') return tr('模型沿用本机配置',"Uses the agent's local model configuration");
     if (normalized === 'stale') return tr('模型信息已过期',"Model information is stale");
     return tr('模型信息未知',"Model information unknown");
   }
@@ -421,7 +421,7 @@
 "claude":["Anthropic 官方编码 CLI，stream-json 事件流","Official Anthropic coding CLI with stream-json events"],
 "gemini":["Google 开源 CLI；此预设使用一次性命令行调用","Google open-source CLI; this preset uses one-shot calls"],
 "kimi":["Kimi 编码 CLI，原样流式文本输出；ACP 需按已安装版本配置","Kimi coding CLI with unmodified streaming text; configure ACP for the installed version"],
-"qwen":["通义千问 CLI；此预设使用一次性命令行调用","Qwen CLI; this preset uses one-shot calls"],
+"qwen":["通义千问智能体；新绑定默认 ACP，兼容原 CLI 入口","Qwen agent; new bindings default to ACP, with the original CLI entry point retained"],
 "grok":["Grok 构建型 CLI；输出解析兼容部分 JSON 事件，未声明 ACP","Grok coding CLI with partial JSON event support; ACP is not declared"],
 "agy":["支持 stream-json 双工的单文件 agent CLI","Single-file agent CLI with duplex stream-json support"],
 "pi":["pi-coding-agent，非交互 -p + json 输出","pi-coding-agent with noninteractive -p and JSON output"],
@@ -430,9 +430,13 @@
 "goose":["Block 开源智能体；此预设使用一次性命令行调用","Block open-source agent; this preset uses one-shot calls"],
 "copilot":["GitHub Copilot 的命令行智能体","GitHub Copilot command-line agent"],
 "amp":["Sourcegraph 的终端智能体","Sourcegraph terminal agent"],
+"codebuddy":["腾讯 CodeBuddy 命令行智能体，通过公开 ACP 协议接入；不是 WorkBuddy 桌面；权限由该 CLI 自身配置管理","Tencent CodeBuddy CLI via public ACP; separate from WorkBuddy Desktop. Permissions follow the CLI configuration"],
 "aider":["老牌结对编程 CLI，一问一答模式","Pair-programming CLI using one-shot question and answer calls"]
     };
     var value=text(agent&&agent.desc),copy=agent&&defaults[agent.id];
+    var suffix='；权限由该 CLI 自身配置管理';
+    var base=value.endsWith(suffix)?value.slice(0,-suffix.length):value;
+    if (copy&&base===copy[0]) return tr(copy[0],copy[1])+(value!==base?tr(suffix,'; permissions follow the CLI configuration'):'');
     return copy&&value===copy[0]?tr(copy[0],copy[1]):value;
   }
   function renderBotCard(bot, agents){
@@ -471,7 +475,7 @@
       '<p class="aw-agent-description">' + escapeHtml(description) + '</p>' +
       setupNote +
       setupAction +
-      renderFeatures(agent) + renderSpecialtyPreview(draft.specialties) +
+      renderFeatures({ features: bot.features || (agent && agent.features) }) + renderSpecialtyPreview(draft.specialties) +
       '<details class="aw-details" data-aw-details="' + escapeHtml(botId) + tr('"><summary><span>配置与额度</span><span class="aw-disclosure-meta">',"\"><summary><span>Configuration and quota</span><span class=\"aw-disclosure-meta\">") + escapeHtml(detailsMeta) + '</span></summary>' +
         '<div class="aw-detail-body"><div class="aw-config-grid">' +
           '<div class="aw-field"><label for="aw-model-' + escapeHtml(botId) + tr('">模型</label><select class="t" id="aw-model-',"\">Model</label><select class=\"t\" id=\"aw-model-") + escapeHtml(botId) + '" data-aw-model' + (modelDisabled ? ' disabled' : '') + '>' + renderModelOptions(bot, draft) + '</select><p class="aw-model-note">' + escapeHtml(modelNote) + '</p></div>' +
@@ -516,6 +520,19 @@
     }).join('');
   }
 
+  function renderAdapters(agents, warning){
+    var rows = agents.map(function(agent){
+      var protocols = Object.keys(agent.transports || {}).filter(function(key){ return agent.transports[key] === true; }).map(function(key){ return key.toUpperCase(); }).join(' / ');
+      return '<div class="aw-missing-row"><div class="aw-missing-name">' + escapeHtml(agent.name) + ' · ' + escapeHtml(protocols) + '</div><div class="aw-missing-meta">' +
+        escapeHtml(agent.installed ? tr('程序已检测 · 登录与协议能力尚未核实', 'Program detected · authentication and protocol capabilities unverified') : tr('未检测到程序', 'Program not detected')) + '</div></div>';
+    }).join('');
+    return '<details class="aw-details" data-aw-details="adapter-market"><summary><span>' + tr('适配器与扩展', 'Adapters and extensions') + '</span><span class="aw-disclosure-meta">' + agents.length + '</span></summary><div class="aw-detail-body">' +
+      '<p class="aw-model-note">' + tr('导入 JSON 适配清单，复用已有智能体程序。清单声明、安装检测和真实协议能力分别核验。', 'Import a JSON adapter manifest for existing agent software. Declarations, installation detection and protocol capabilities are verified separately.') + '</p>' +
+      '<button class="btn" type="button" data-aw-adapter-import>' + tr('导入本机适配器…', 'Import local adapter…') + '</button>' +
+      (warning ? '<p role="alert" class="aw-setup-note">' + escapeHtml(warning) + '</p>' : '') + rows +
+      '<p class="aw-model-note">' + tr('WorkBuddy 尚未接通；它与 CodeBuddy CLI 独立。其桌面认证与官方云端授权需要各自适配。文档、会议等工作能力沿用插件、连接器和技能入口。', 'WorkBuddy is not connected and is separate from CodeBuddy CLI. Desktop authentication and official cloud authorization need separate adapters. Document and meeting capabilities use plugins, connectors and skills.') + '</p></div></details>';
+  }
+
   function render(snapshot){
     if (!state.root) return;
     state.snapshot = snapshot || {};
@@ -538,7 +555,7 @@
     var oldOpen = Object.create(null);
     queryAll('[data-aw-details]', listNode).forEach(function(details){ oldOpen[details.getAttribute('data-aw-details')] = details.open; });
 
-    var listHtml = renderCandidates(agents, bots) + bots.map(function(bot){ return renderBotCard(bot, agents); }).join('');
+    var listHtml = renderCandidates(agents, bots) + bots.map(function(bot){ return renderBotCard(bot, agents); }).join('') + renderAdapters(agents, state.snapshot.adapterWarning);
     if (listNode) {
       listNode.innerHTML = listHtml;
       listNode.hidden = !listHtml;
@@ -799,6 +816,7 @@
       if (target.closest && target.closest('#aw-refresh')) { event.preventDefault(); refresh().catch(function(){}); return; }
       if (target.closest && target.closest('#aw-onboard')) { event.preventDefault(); onboard().catch(function(){}); return; }
       if (target.closest && target.closest('#aw-error-retry')) { event.preventDefault(); refresh().catch(function(){}); return; }
+      if (target.closest && target.closest('[data-aw-adapter-import]')) { event.preventDefault(); request('importAgentAdapter', {}, tr('正在审核适配器…', 'Reviewing adapter…'), tr('已更新适配器目录', 'Adapter catalog updated')).catch(function(){}); return; }
       var item = botFromEvent(target);
       if (!item) return;
       if (target.closest('[data-aw-rebind]')) { event.preventDefault(); rebindBot(item); return; }

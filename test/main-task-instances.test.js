@@ -39,7 +39,7 @@ function fixture(t, overrides = {}) {
   const provider = { apiKey: 'OWNED_MODEL_KEY_A', baseUrl: 'http://owned.invalid/v1', model: bot.model, providerId: bot.providerId };
   let saved = [], board;
   const bindings = {
-    delegation, toolLib: require('../src/tools'), currentState: { bots: [bot] },
+    supervisor:overrides.supervisor||null, delegation, toolLib: require('../src/tools'), currentState: { bots: [bot] },
     assertExecutionOpen() {}, executionTarget: value => ({ hostId: value.hostId }),
     currentApiDispatch: () => ({ api: { ...provider }, driver }),
     desktopContextOptions: () => ({}), taskInstanceDirectory, store: { dir: root }, toolHistory,
@@ -158,4 +158,18 @@ test('main gives same-Bot text tasks separate directories and history while canc
   assert.equal(records.some(run => run.status === 'running'), false);
   assert.equal(f.finals.filter(task => task.id === a.id).length, 1);
   assert.equal(f.finals.filter(task => task.id === b.id).length, 1);
+});
+
+
+test('main supervised API sends only task projection after adapter setup and rejects revoked deferred model call', async t => {
+  let authorized=true;
+  const entered=deferred(),release=deferred();
+  const f=fixture(t,{supervisor:{assertTask(){if(!authorized)throw Object.assign(new Error('grant revoked'),{code:'SUPERVISION_SCOPE_DENIED'});}},beforeAdapter:async()=>{entered.resolve();await release.promise;}});
+  Object.assign(f.bot,{persona:'PRIVATE PERSONA',messages:[{role:'user',text:'PRIVATE CHAT'}],memory:{profile:'PRIVATE PROFILE',journal:[{text:'PRIVATE JOURNAL'}]},files:[{content:'PRIVATE FILE'}],summary:{text:'PRIVATE SUMMARY'}});
+  const first=f.task('supervised_private');first.supervisionMissionId='mission';f.board.enqueue(first);await entered.promise;release.resolve();
+  await until(()=>first.status==='done');assert.equal(f.requests.length,1);assert(!JSON.stringify(f.requests[0].messages).includes('PRIVATE'));
+  const entered2=deferred(),release2=deferred();
+  const secondFixture=fixture(t,{supervisor:{assertTask(){if(!authorized)throw Object.assign(new Error('grant revoked'),{code:'SUPERVISION_SCOPE_DENIED'});}},beforeAdapter:async()=>{entered2.resolve();await release2.promise;}});
+  const second=secondFixture.task('supervised_revoked');second.supervisionMissionId='mission';secondFixture.board.enqueue(second);await entered2.promise;authorized=false;release2.resolve();
+  await until(()=>second.status==='failed');assert.equal(second.errorCode,'SUPERVISION_SCOPE_DENIED');assert.equal(secondFixture.requests.length,0);
 });

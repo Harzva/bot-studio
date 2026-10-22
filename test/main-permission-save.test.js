@@ -5,10 +5,12 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
+const { isDeepStrictEqual } = require('node:util');
 const { mergeTaskResults } = require('../src/state');
 const { validBotId } = require('../src/persistence');
 const { protectWorkspaceBindings } = require('../src/agent-workspace-binding');
 const { normalizeHiddenBotIds } = require('../src/bot-scope');
+const { protectRendererBotSettings, protectRendererPreferences } = require('../src/bot-settings-state');
 
 const copy = value => JSON.parse(JSON.stringify(value));
 const source = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
@@ -16,9 +18,10 @@ function fixture() {
   const saved = [], pushed = [], ensured = [], closed = [];
   let writable = true;
   const context = {
-    currentState: { primaryBotId: 'brain', bots: [{ id: 'brain', toolsEnabled: true, containerEnabled: false, permissionRevision: 0 },
-      { id: 'worker', toolsEnabled: false, containerEnabled: false, permissionRevision: 0 }] },
-    mergeTaskResults, validBotId, protectWorkspaceBindings, normalizeHiddenBotIds,
+    currentState: { primaryBotId: 'brain', settingsPreferencesRevision: 0,
+      bots: [{ id: 'brain', toolsEnabled: true, containerEnabled: false, permissionRevision: 0, settingsRevision: 0 },
+      { id: 'worker', toolsEnabled: false, containerEnabled: false, permissionRevision: 0, settingsRevision: 0 }] },
+    mergeTaskResults, validBotId, protectWorkspaceBindings, normalizeHiddenBotIds, protectRendererBotSettings, protectRendererPreferences, isDeepStrictEqual,
     normalizePrimary() {},
     store: { save(state) { if (!writable) return { ok: false, message: 'fixture write failed' }; saved.push(copy(state)); return { ok: true }; },
       ensureSpace(id) { ensured.push(id); } },
@@ -111,12 +114,34 @@ test('failed permission save does not acknowledge or replace current state', () 
   assert.deepEqual(f.ensured, []);
 });
 
-test('unchanged permissions do not push a new renderer state or start resources', () => {
+test('a fresh profile edit acknowledges its settings revision without changing permissions or starting resources', () => {
   const f = fixture(), requested = copy(f.context.currentState);
   requested.bots[1].name = 'edited by user';
   assert.equal(f.save(requested).ok, true);
   assert.equal(f.saved[0].bots[1].name, 'edited by user');
-  assert.deepEqual(f.pushed, []);
+  assert.equal(f.saved[0].bots[1].settingsRevision, 1);
+  assert.equal(f.saved[0].bots[1].permissionRevision, 0);
+  assert.deepEqual(f.pushed.map(event => event.channel), ['state:changed']);
+  assert.equal(f.pushed[0].state.bots[1].settingsRevision, 1);
+  assert.deepEqual(f.closed, []);
+});
+
+test('actual main save preserves newer Agent settings and preferences while retaining incoming chat results', () => {
+  const f = fixture(), stale = copy(f.context.currentState);
+  f.context.currentState.bots[1].name = 'Agent reviewed name';
+  f.context.currentState.bots[1].settingsRevision = 4;
+  f.context.currentState.showProgress = false;
+  f.context.currentState.settingsPreferencesRevision = 3;
+  stale.bots[1].name = 'Old renderer name'; stale.showProgress = true;
+  stale.bots[1].messages = [{ id: 'fresh-chat', role: 'user', text: 'Keep this newly typed message' }];
+  assert.equal(f.save(stale).ok, true);
+  assert.equal(f.context.currentState.bots[1].name, 'Agent reviewed name');
+  assert.equal(f.context.currentState.bots[1].settingsRevision, 4);
+  assert.equal(f.context.currentState.showProgress, false);
+  assert.equal(f.context.currentState.settingsPreferencesRevision, 3);
+  assert.equal(f.context.currentState.bots[1].messages[0].id, 'fresh-chat');
+  assert.equal(stale.bots[1].name, 'Old renderer name');
+  assert.equal(f.pushed[0].state.bots[1].name, 'Agent reviewed name');
   assert.deepEqual(f.closed, []);
 });
 

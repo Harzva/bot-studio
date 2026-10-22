@@ -3,7 +3,8 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { AcpClient, runAgent, findBin, checkBeforeExecute: beforeExecute } = require('./agents');
+const { AcpClient, runAgent, findBin, normalizeMcpServers, assertMcpSupport, checkBeforeExecute: beforeExecute,
+  createProcessOwner, hasOwnedProcesses, stopOwnedProcesses } = require('./agents');
 
 const stopped = () => new Error('已停止');
 const stable = (value) => {
@@ -28,6 +29,9 @@ class AgentRuntime {
     this.sessions = new Map();
     this.queues = new Map();
     this.operations = new Set();
+    this.processOwners = new Map();
+    this.cleanupFailures = new Map();
+    this.drains = new Map();
     this.saved = Object.create(null);
     this.closed = false;
     this.loadWarning = '';
@@ -63,12 +67,38 @@ class AgentRuntime {
       provider: (state && state.provider) || (saved && saved.provider) || null,
       cwd: (state && state.cwd) || (saved && saved.cwd) || null,
       active: !!(state && !state.client.closed),
+      cleanupPending: this.cleanupFailures.has(sessionKey) || this.drains.has(sessionKey),
+      ...(typeof state?.client.snapshot === 'function' ? { adapterState: state.client.snapshot() } : {}),
       queued: [...this.operations].filter((op) => op.key === sessionKey).length };
   }
 
-  run(opts = {}) {
+  sessionKeys() {
+    return new Set([...this.sessions.keys(), ...Object.keys(this.saved), ...this.processOwners.keys(),
+      ...this.cleanupFailures.keys(), ...this.drains.keys(), ...Array.from(this.operations, operation => operation.key)]);
+  }
+
+  run(opts = {}) { return this._run(opts, false); }
+  // Keep queued one-shot ACP tasks one-shot while retaining their process owner.
+  runOnce(opts = {}) { return this._run(opts, true); }
+  // Explicit host actions share the same queue, guards, ownership and cleanup.
+  initialize(opts = {}) { return this._run(opts, false, 'initialize'); }
+  configure(opts = {}) {
+    try { opts = { ...opts, configuration: structuredClone(opts.configuration) }; }
+    catch (_) { return Promise.reject(new Error('ACP 配置参数无效')); }
+    return this._run(opts, false, 'configure');
+  }
+
+  _run(opts, oneShot, action = 'prompt') {
     if (this.closed) return Promise.reject(new Error('智能体运行时已关闭'));
     if (typeof opts.sessionKey !== 'string' || !opts.sessionKey) return Promise.reject(new Error('没有指定 sessionKey'));
+    if (this.cleanupFailures.has(opts.sessionKey)) return Promise.reject(this.cleanupFailures.get(opts.sessionKey));
+    if (this.drains.has(opts.sessionKey)) return Promise.reject(Object.assign(new Error('智能体进程仍在清理'), { code: 'AGENT_RUNTIME_DRAINING' }));
+    // Capture the trusted host's bridge lease before enqueueing. Later mutation
+    // of the caller's object must not change the configuration of a queued turn.
+    try { if (opts.mcpServers !== undefined) opts = { ...opts, mcpServers: normalizeMcpServers(opts.mcpServers) }; }
+    catch (error) { return Promise.reject(error); }
+    let owner = this.processOwners.get(opts.sessionKey);
+    if (!owner) { owner = createProcessOwner(); this.processOwners.set(opts.sessionKey, owner); }
     const controller = new AbortController();
     const abort = () => controller.abort();
     if (opts.signal) {
@@ -80,8 +110,12 @@ class AgentRuntime {
     const previous = this.queues.get(opts.sessionKey) || Promise.resolve();
     const work = previous.catch(() => {}).then(() => {
       if (controller.signal.aborted || this.closed) throw stopped();
+      if (this.cleanupFailures.has(opts.sessionKey)) throw this.cleanupFailures.get(opts.sessionKey);
       operation.started = true;
-      return this.execute({ ...opts, signal: controller.signal });
+      return this.execute({ ...opts, processOwner: owner, signal: controller.signal }, oneShot, action);
+    }).catch(error => {
+      if (error?.code === 'AGENT_CLEANUP_FAILED') this.cleanupFailures.set(opts.sessionKey, error);
+      throw error;
     });
     const tail = work.catch(() => {});
     this.queues.set(opts.sessionKey, tail);
@@ -89,6 +123,8 @@ class AgentRuntime {
       this.operations.delete(operation);
       if (opts.signal) opts.signal.removeEventListener('abort', abort);
       if (this.queues.get(opts.sessionKey) === tail) this.queues.delete(opts.sessionKey);
+      if (!this.cleanupFailures.has(opts.sessionKey) && !this.sessions.has(opts.sessionKey) &&
+          ![...this.operations].some(op => op.key === opts.sessionKey) && !hasOwnedProcesses(owner)) this.processOwners.delete(opts.sessionKey);
     });
     operation.promise = settled;
     // An aborted queued request must finish promptly even while the preceding
@@ -102,20 +138,35 @@ class AgentRuntime {
     return Promise.race([settled, cancelled]).finally(() => controller.signal.removeEventListener('abort', operation.abortListener));
   }
 
-  async execute(opts) {
+  async execute(opts, oneShot = false, action = 'prompt') {
     // run() calls execute only when this session's existing queue reaches the
     // operation. A capability check performed before enqueueing is insufficient.
     beforeExecute(opts);
     const { sessionKey, spec, signal } = opts;
     if (!spec) throw new Error('没有指定智能体');
-    if (typeof opts.prompt !== 'string' || !opts.prompt.trim()) throw new Error('提示词是空的');
-    const transport = opts.transport === 'acp' ? 'acp' : 'cli';
+    if (action === 'prompt' && (typeof opts.prompt !== 'string' || !opts.prompt.trim())) throw new Error('提示词是空的');
+    if (opts.transport != null && !['cli', 'acp'].includes(opts.transport)) throw Object.assign(new Error('不支持的智能体协议'), { code: 'AGENT_TRANSPORT_UNSUPPORTED' });
+    const transport = opts.transport === 'acp' ? 'acp' : opts.transport === 'cli' ? 'cli' : (spec.defaultTransport || (spec.cli ? 'cli' : 'acp'));
+    if (action !== 'prompt' && transport !== 'acp') throw Object.assign(new Error('这个执行方式不提供 ACP 会话配置'), { code: 'ACP_CONFIGURATION_UNSUPPORTED' });
+    if (action !== 'prompt' && spec.adapter?.capabilities.sessions === 'oneshot') {
+      throw Object.assign(new Error('此适配器只允许单次任务，不能保留初始化会话'), { code: 'ACP_CONFIGURATION_UNSUPPORTED' });
+    }
+    const mcpServers = normalizeMcpServers(opts.mcpServers);
+    assertMcpSupport(spec, transport, mcpServers);
     const cwd = fs.realpathSync(path.resolve(opts.cwd || process.cwd()));
     if (!fs.statSync(cwd).isDirectory()) throw new Error('工作目录无效');
     const bin = opts.bin || findBin(spec.bin, opts.pathEnv || process.env.PATH) || spec.bin;
     // Include all spec fields and the actual executable, so changing a preset,
     // arguments, transport or directory cannot attach to an unrelated session.
-    const provider = crypto.createHash('sha256').update(JSON.stringify(stable({ spec, bin, transport, cwd }))).digest('hex');
+    // Tool configuration changes create a fresh conversation. Only its digest
+    // enters the session index; bridge tokens and server configuration stay in
+    // memory. Keep the old digest for ordinary turns with no injected tools.
+    let executableIdentity = null;
+    try { const stat = fs.statSync(bin); executableIdentity = [fs.realpathSync(bin), stat.dev, stat.ino, stat.size, stat.mtimeMs]; } catch (_) {}
+    const runEnv = opts.env || process.env;
+    const credentialContext = Object.fromEntries(['HOME', 'USERPROFILE', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'QWEN_HOME', 'KIMI_HOME', 'CODEBUDDY_CONFIG_DIR'].filter(key => typeof runEnv[key] === 'string').map(key => [key, runEnv[key]]));
+    const provider = crypto.createHash('sha256').update(JSON.stringify(stable({ spec, bin, transport, cwd, executableIdentity, credentialContext,
+      ...(mcpServers.length ? { mcpServers } : {}) }))).digest('hex');
     const status = (message) => { if (typeof opts.onStatus === 'function') opts.onStatus(message); };
     if (this.loadWarning) { status(this.loadWarning); this.loadWarning = ''; }
     let state = this.sessions.get(sessionKey);
@@ -129,12 +180,29 @@ class AgentRuntime {
       status('智能体配置或工作目录已变更，创建独立会话');
     }
     if (signal.aborted) throw stopped();
-    if (transport === 'cli') {
+    if (action === 'prompt' && (oneShot || transport === 'cli' || spec.adapter?.capabilities.sessions === 'oneshot')) {
       if (state) { await state.client.close(); this.sessions.delete(sessionKey); }
+      if (this.saved[sessionKey]) { delete this.saved[sessionKey]; this.persist(); }
       beforeExecute(opts);
-      return this.runAgent({ ...opts, cwd, bin });
+      if (typeof opts.onSession === 'function') await opts.onSession({ sessionId: null, provider, cwd, transport,
+        resumed: false, sessionMode: 'oneshot' });
+      beforeExecute(opts);
+      if (typeof opts.onDispatch === 'function') await opts.onDispatch();
+      beforeExecute(opts);
+      try {
+        const result = await this.runAgent({ ...opts, cwd, bin });
+        if (result.sessionId && typeof opts.onSession === 'function') await opts.onSession(result);
+        return result;
+      } catch (error) {
+        if (error.nativeEvidence?.sessionId && typeof opts.onSession === 'function') await opts.onSession(error.nativeEvidence);
+        throw error;
+      }
     }
     if (!spec.acp) throw new Error(spec.name + ' 没有配置 ACP 方式');
+    if (action === 'configure' && (!state || state.client.closed || !state.sessionId ||
+        opts.configuration?.sessionId !== state.sessionId || opts.expectedProvider !== provider)) {
+      throw Object.assign(new Error('会话已变化，请重新初始化并选择配置'), { code: 'ACP_STALE_SESSION' });
+    }
     let sessionMode = 'new';
     let resumed = false;
     let text = '';
@@ -152,10 +220,15 @@ class AgentRuntime {
       if (update.status) status(update.status);
     };
     const onPermission = typeof opts.onPermission === 'function'
-      ? params => opts.onPermission(params, { signal }) : undefined;
+      ? async params => {
+        beforeExecute(opts);
+        const choice = await opts.onPermission(params, { signal });
+        beforeExecute(opts);
+        return choice;
+      } : undefined;
     if (state && state.client.closed) { await state.client.close(); this.sessions.delete(sessionKey); state = null; }
     if (!state) {
-      const client = new this.Client({ ...this.clientOptions, ...opts, bin, cwd, args: spec.acp.args || [], onUpdate, onPermission });
+      const client = new this.Client({ ...this.clientOptions, ...opts, bin, cwd, args: spec.acp.args || [], onUpdate, onPermission, mcpServers });
       state = { client, provider, cwd, sessionId: null };
       this.sessions.set(sessionKey, state);
     } else {
@@ -165,6 +238,11 @@ class AgentRuntime {
       sessionMode = 'reused';
     }
     const client = state.client;
+    client.onState = snapshot => {
+      if (deliver && !signal.aborted && typeof opts.onProtocolEvidence === 'function') {
+        opts.onProtocolEvidence({ sessionId: state.sessionId, transport, adapterState: snapshot });
+      }
+    };
     const onAbort = () => { client.cancel(state.sessionId); client.close(stopped()).catch(() => {}); };
     signal.addEventListener('abort', onAbort, { once: true });
     const timeoutMs = opts.timeoutMs || 180000;
@@ -205,13 +283,32 @@ class AgentRuntime {
       } else status('继续使用 ACP 当前会话');
       if (signal.aborted) throw stopped();
       beforeExecute(opts);
+      if (action === 'configure') {
+        const adapterState = await client.configureSession(opts.configuration, timeoutMs);
+        if (signal.aborted) throw stopped();
+        beforeExecute(opts);
+        return { transport, sessionId: state.sessionId, provider, adapterState };
+      }
+      if (opts.model) {
+        await client.configureModel(state.sessionId, opts.model, timeoutMs);
+        if (signal.aborted) throw stopped();
+        beforeExecute(opts);
+      }
+      if (action === 'initialize') return { transport, sessionId: state.sessionId, provider,
+        adapterState: typeof client.snapshot === 'function' ? client.snapshot() : null };
+      if (typeof opts.onSession === 'function') await opts.onSession({ sessionId: state.sessionId, provider, cwd, transport,
+        resumed, sessionMode, ...(typeof client.snapshot === 'function' ? { adapterState: client.snapshot() } : {}) });
+      beforeExecute(opts);
       deliver = true;
       // A prompt is submitted exactly once. Errors never trigger an automatic
       // retry because an agent may already have executed effects for this turn.
+      if (typeof opts.onDispatch === 'function') await opts.onDispatch();
+      beforeExecute(opts);
       const result = await client.prompt(state.sessionId, opts.prompt, timeoutMs);
       if (signal.aborted || (result && result.stopReason === 'cancelled')) throw stopped();
       if (!text.trim()) throw new Error('ACP 智能体没有返回文本');
-      return { text, model: spec.name + ' · ACP', transport, sessionId: state.sessionId, resumed, sessionMode };
+      return { text, model: spec.name + ' · ACP', transport, sessionId: state.sessionId, resumed, sessionMode,
+        ...(typeof client.snapshot === 'function' ? { adapterState: client.snapshot() } : {}) };
     } catch (e) {
       await client.close(e);
       if (this.sessions.get(sessionKey) === state) this.sessions.delete(sessionKey);
@@ -222,28 +319,54 @@ class AgentRuntime {
       signal.removeEventListener('abort', onAbort);
       client.onUpdate = () => {};
       client.onPermission = undefined;
+      client.onState = undefined;
     }
   }
 
-  async reset(sessionKey) {
-    const operations = [...this.operations].filter((op) => op.key === sessionKey);
-    operations.forEach((op) => op.controller.abort());
-    const state = this.sessions.get(sessionKey);
-    this.sessions.delete(sessionKey);
-    delete this.saved[sessionKey];
-    this.persist();
-    if (state) await state.client.close();
-    await Promise.allSettled(operations.map((op) => op.promise));
+  reset(sessionKey) { return this._drain(sessionKey, true); }
+
+  _drain(sessionKey, forget) {
+    if (this.drains.has(sessionKey)) return this.drains.get(sessionKey);
+    const work = (async () => {
+      const operations = [...this.operations].filter(op => op.key === sessionKey);
+      operations.forEach(op => op.controller.abort());
+      const state = this.sessions.get(sessionKey), owner = this.processOwners.get(sessionKey);
+      const [clientResult, ownerResult, operationsResult] = await Promise.allSettled([
+        state ? state.client.close() : Promise.resolve(),
+        owner ? stopOwnedProcesses(owner) : Promise.resolve({ observed: false }),
+        Promise.allSettled(operations.map(op => op.promise))
+      ]);
+      const failed = [clientResult, ownerResult].find(result => result.status === 'rejected');
+      if (failed) throw failed.reason;
+      // An operation may have been awaiting a host callback when draining began.
+      // Recheck after it settles so a late owned spawn cannot escape the barrier.
+      if (owner && hasOwnedProcesses(owner)) await stopOwnedProcesses(owner);
+      const operationFailure = operationsResult.value.find(result => result.status === 'rejected' && result.reason?.code === 'AGENT_CLEANUP_FAILED');
+      const unresolved = operationFailure?.reason || this.cleanupFailures.get(sessionKey);
+      // An untracked/custom runner's rejection supplies no physical exit proof.
+      if (unresolved?.code === 'AGENT_CLEANUP_FAILED' && !state && !ownerResult.value.observed) throw unresolved;
+      if (forget) {
+        const saved = this.saved[sessionKey];
+        delete this.saved[sessionKey];
+        try { this.persist(); }
+        catch (error) { if (saved) this.saved[sessionKey] = saved; throw error; }
+      }
+      this.sessions.delete(sessionKey);
+      this.processOwners.delete(sessionKey);
+      this.cleanupFailures.delete(sessionKey);
+    })().catch(error => {
+      this.cleanupFailures.set(sessionKey, error);
+      throw error;
+    }).finally(() => this.drains.delete(sessionKey));
+    this.drains.set(sessionKey, work);
+    return work;
   }
 
   async closeAll() {
     this.closed = true;
-    const operations = [...this.operations];
-    operations.forEach((operation) => operation.controller.abort());
-    const clients = [...this.sessions.values()].map((state) => state.client);
-    this.sessions.clear();
-    await Promise.all(clients.map((client) => client.close()));
-    await Promise.allSettled(operations.map((operation) => operation.promise));
+    const settled = await Promise.allSettled([...this.sessionKeys()].map(key => this._drain(key, false)));
+    const cleanup = settled.find(result => result.status === 'rejected');
+    if (cleanup) throw cleanup.reason;
   }
 }
 

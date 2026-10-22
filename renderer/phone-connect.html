@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-ui-language="{{UI_LANGUAGE}}">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -217,6 +217,21 @@
 
   <script>
     (() => {
+      const preference = document.documentElement.dataset.uiLanguage;
+      const english = preference === 'en' || (preference !== 'zh-CN' && !/^zh(?:\b|[-_])/i.test(navigator.language));
+      const tr = (zh, en) => english ? en : zh;
+      if (english) {
+        document.documentElement.lang = 'en';
+        document.title = 'OpenBot · Connect Your Phone';
+        const labels = [['#page-title', 'Connect your phone'], ['.lead', 'Scan with your phone camera to open OpenBot on the same Wi-Fi network.'], ['.qr-caption', 'Keep the full QR code visible'], ['label[for="hub-url"]', 'Connection address'], ['[data-copy]', 'Copy link'], ['.local-link', 'Open on this device'], ['.footer', 'Only use an address from your running OpenBot.']];
+        for (const [selector, text] of labels) document.querySelector(selector).textContent = text;
+        document.querySelector('.qr-wrap img').alt = 'OpenBot phone connection QR code';
+        document.querySelector('#hub-url').setAttribute('aria-label', 'OpenBot connection address');
+        document.querySelector('.notes').setAttribute('aria-label', 'Connection notes');
+        const notes = document.querySelectorAll('.note span');
+        notes[0].textContent = 'Connect your phone and Mac to the same Wi-Fi. Scan to open the mobile web app, then complete pairing.';
+        notes[1].textContent = 'For first-time HTTPS access, trust this Mac’s public CA certificate on your phone. Scanning does not authorize the device.';
+      }
       const input = document.querySelector('#hub-url');
       const button = document.querySelector('[data-copy]');
       const status = document.querySelector('[data-copy-status]');
@@ -227,13 +242,13 @@
         input.setSelectionRange(0, input.value.length);
         let copied = false;
         try { copied = document.execCommand('copy'); } catch (error) { copied = false; }
-        announce(copied ? '已复制连接地址' : '请长按地址复制');
+        announce(copied ? tr('已复制连接地址', 'Connection address copied') : tr('请长按地址复制', 'Touch and hold the address to copy it'));
       };
       button.addEventListener('click', async () => {
         if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
           try {
             await navigator.clipboard.writeText(input.value);
-            announce('已复制连接地址');
+            announce(tr('已复制连接地址', 'Connection address copied'));
             return;
           } catch (error) { /* Use the selection fallback below. */ }
         }

@@ -37,7 +37,8 @@ test('hidden display collection survives Store restart without changing Bot data
   assert.equal(store.save(state).ok, true);
   const restored = new Store(dir).load();
   assert.deepEqual(restored.hiddenBotIds, ['designer']);
-  assert.deepEqual(restored.bots, state.bots);
+  assert.deepEqual(restored.bots, state.bots.map(bot=>({...bot,supervisionEnabled:false})));
+  assert(restored.bots.every(bot=>bot.supervisionEnabled===false),'Display preferences cannot grant supervision');
   assert.equal(restored.activeId, 'designer');
   assert.equal(fs.existsSync(store.spacesDir), false, 'saving a display preference does not allocate execution or file spaces');
   restored.primaryBotId = 'designer';

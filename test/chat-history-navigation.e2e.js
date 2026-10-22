@@ -59,14 +59,17 @@ async function until(fn, label, timeout = 16000) {
 }
 const settle = () => page.waitForTimeout(220);
 async function shot(name) { await settle(); await page.screenshot({ path: path.join(out, name + '.png') }); }
-function chunk(response, text) {
-  response.write('data: ' + JSON.stringify({ choices: [{ delta: { content: text }, finish_reason: null }] }) + '\n\n');
+async function chunk(response, text) {
+  response.fixtureText = (response.fixtureText || '') + text;
+  const activeExecutor = await page.evaluate(() => window.grokbot.inspectExecutor('history_alpha'));
+  assert.equal(activeExecutor.state.status, 'running');
+  const streamId = activeExecutor.state.runId;
+  assert.ok(streamId, 'delta fixture uses the actual active owned run');
+  await nativeEvent('llm:delta', { streamId, text });
 }
 function finish(response, text) {
-  chunk(response, text);
-  response.write('data: ' + JSON.stringify({ choices: [{ delta: {}, finish_reason: 'stop' }],
-    usage: { prompt_tokens: 24, completion_tokens: 16, total_tokens: 40 } }) + '\n\n');
-  response.end('data: [DONE]\n\n');
+  response.fixtureText = (response.fixtureText || '') + text;
+  response.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: response.fixtureText }, finish_reason: 'stop' }], usage: { prompt_tokens: 24, completion_tokens: 16, total_tokens: 40 } }));
 }
 const server = http.createServer(async (request, response) => {
   try {
@@ -77,9 +80,8 @@ const server = http.createServer(async (request, response) => {
     const body = JSON.parse(raw);
     requests.push({ model: body.model, stream: body.stream === true, messages: body.messages });
     assert.equal(body.model, 'history-history_alpha');
-    assert.equal(body.stream, true);
-    response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' });
-    chunk(response, 'HISTORY_STREAM_' + requests.length + ' 已开始。');
+    assert.equal(body.stream, false);
+    response.writeHead(200, { 'Content-Type': 'application/json' });
     held.push(response);
   } catch (error) {
     if (!response.headersSent) response.writeHead(500, { 'Content-Type': 'application/json' });
@@ -140,8 +142,9 @@ async function nativeEvent(channel, value) {
 }
 async function send(text, requestNumber) {
   await page.fill('#chat-input', text); await page.locator('#btn-send').click();
-  await until(() => held.length === requestNumber, 'local SSE request ' + requestNumber);
-  await until(async () => (await page.locator('#messages .streaming').innerText()).includes('HISTORY_STREAM_' + requestNumber), 'visible local SSE chunk ' + requestNumber);
+  await until(() => held.length === requestNumber, 'held local HTTP request ' + requestNumber);
+  await chunk(held[requestNumber - 1], 'HISTORY_STREAM_' + requestNumber + ' 已开始。');
+  await until(async () => (await page.locator('#messages .streaming').innerText()).includes('HISTORY_STREAM_' + requestNumber), 'visible owned native delta ' + requestNumber);
   await settle();
 }
 
@@ -254,8 +257,8 @@ async function send(text, requestNumber) {
   check('Sending from an older question adds one current-Bot anchor and resumes following new output',
     await nav().count() === 25 && await question(24).innerText() === 'HISTORY_STREAM_ONE：在旧问题处主动交办应恢复跟随。' && await atBottom());
   await jump(2); const streamingReading = await position(2);
-  chunk(held[0], '\n继续到达的流式内容。'.repeat(25)); await settle();
-  check('New SSE tokens cannot pull a reader away from the question they selected', samePosition(streamingReading, await position(2)) && !await atBottom());
+  await chunk(held[0], '\n继续到达的流式内容。'.repeat(25)); await settle();
+  check('Owned native delta events cannot pull a reader away from the question they selected', samePosition(streamingReading, await position(2)) && !await atBottom());
 
   assert.ok(await question(2).evaluate(element => element === document.activeElement), 'navigation focuses its actual destination before a snapshot');
   await nativeEvent('state:changed', read());
@@ -283,13 +286,13 @@ async function send(text, requestNumber) {
   const bounds = await page.locator('#messages').boundingBox();
   await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2); await page.mouse.wheel(0, -620);
   await until(async () => !await atBottom(), 'real wheel leaves latest'); await settle();
-  const manualReading = await position(25); chunk(held[1], '\n手动上滚后继续到达。'.repeat(30)); await settle();
+  const manualReading = await position(25); await chunk(held[1], '\n手动上滚后继续到达。'.repeat(30)); await settle();
   const afterManual = await position(25);
   check('A real upward wheel gesture pauses automatic following without requiring a question click', Math.abs(manualReading.top - afterManual.top) <= 3 && !await atBottom());
 
   await openHistory(); await page.locator('#chat-history-latest').click(); await settle();
   assert.ok(await atBottom(), 'Latest returns to the actual bottom');
-  chunk(held[1], '\n回到最新后继续跟随。'.repeat(30)); await settle(); const followsTokens = await atBottom();
+  await chunk(held[1], '\n回到最新后继续跟随。'.repeat(30)); await settle(); const followsTokens = await atBottom();
   finish(held[1], '\nHISTORY_FINISHED_TWO：跟随已恢复。');
   await until(async () => await page.locator('#messages .streaming').count() === 0, 'second response completion'); await settle();
   check('Return to latest resumes following both subsequent tokens and the final saved response', followsTokens && await atBottom());
@@ -307,20 +310,20 @@ async function send(text, requestNumber) {
     identity.userData === data && !errors.length && !externalRequests.length && await page.locator('#sidebar').isHidden());
   fs.writeFileSync(path.join(out, 'chat-history-navigation-verification.json'), JSON.stringify({ ok: true, checks, identity, errors,
     requests: requests.map(request => ({ model: request.model, stream: request.stream })), externalRequests,
-    fixture: 'Four isolated Bots, 24+12 long owned rounds, legacy/duplicate IDs and text; two held localhost SSE requests and explicitly controlled main-to-preload snapshot/progress events; no paid models, accounts, screens, CLI or user files' }, null, 2) + '\n');
+    fixture: 'Four isolated Bots, 24+12 long owned rounds, legacy/duplicate IDs and text; two held localhost JSON HTTP requests plus bounded native delta events using actual active run IDs and explicitly controlled main-to-preload snapshot/progress events; no paid models, accounts, screens, CLI or user files' }, null, 2) + '\n');
   console.log('PASS chat history navigation: ' + checks.length + ' checks\n' + out);
 })().catch(async error => {
   console.error(error);
   if (page) {
     await page.screenshot({ path: path.join(out, 'failure.png') }).catch(() => {});
-    const state = await page.evaluate(() => ({ active: document.querySelector('#bot-header .bot-name-text')?.textContent,
+    const state = await page.evaluate(() => ({ messagesText: document.querySelector('#messages')?.textContent, toastText: document.querySelector('#toast')?.textContent, active: document.querySelector('#bot-header .bot-name-text')?.textContent,
       view: document.body.dataset.view, historyPanelHidden: document.querySelector('#chat-history-panel')?.hidden,
       rail: (() => { const element = document.querySelector('#chat-history-rail'); return element && { hidden: element.hidden, display: getComputedStyle(element).display }; })(),
       preview: (() => { const element = document.querySelector('#chat-history-preview'); return element && { hidden: element.hidden, display: getComputedStyle(element).display, text: element.textContent }; })(),
       focused: { id: document.activeElement?.id, tag: document.activeElement?.tagName, question: document.activeElement?.dataset.questionIndex },
       scroll: (() => { const box = document.querySelector('#messages'); return box && { top: box.scrollTop, height: box.scrollHeight, client: box.clientHeight }; })(),
       questions: Array.from(document.querySelectorAll('#chat-history-list button')).map(item => ({ index: item.dataset.questionIndex, text: item.textContent, current: item.getAttribute('aria-current') })) })).catch(() => null);
-    fs.writeFileSync(path.join(out, 'failure.json'), JSON.stringify({ error: error.stack, checks, errors, externalRequests, state }, null, 2) + '\n');
+    fs.writeFileSync(path.join(out, 'failure.json'), JSON.stringify({ error: error.stack, checks, errors, externalRequests, requests, state, runtimeTasks: await page.evaluate(() => window.grokbot.listTasks()).catch(() => null) }, null, 2) + '\n');
   }
   process.exitCode = 1;
 }).finally(async () => {

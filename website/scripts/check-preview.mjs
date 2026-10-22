@@ -16,9 +16,11 @@ try {
     await delay(250)
   }
   if (!ready) throw new Error('Preview did not become ready')
-  const child = spawn(process.execPath, ['scripts/verify-site.mjs'], { stdio: 'inherit', env: { ...process.env, OPENBOT_DOCS_URL: url } })
-  const [code] = await once(child, 'exit')
-  if (code !== 0) process.exitCode = code || 1
+  for (const script of ['scripts/verify-site.mjs', 'scripts/verify-product-landing.mjs', 'scripts/verify-product-motion.mjs', 'scripts/verify-companion-field.mjs', 'scripts/verify-product-preview.mjs', 'scripts/verify-idle-demo.mjs']) {
+    const child = spawn(process.execPath, [script], { stdio: 'inherit', env: { ...process.env, OPENBOT_DOCS_URL: url } })
+    const [code] = await once(child, 'exit')
+    if (code !== 0) { process.exitCode = code || 1; break }
+  }
 } finally {
   server.kill('SIGTERM')
   await Promise.race([exited, delay(5000)])

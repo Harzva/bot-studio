@@ -5,7 +5,7 @@ const { normalizeTags } = require('./bot-scope');
 // cannot undo an approved change. Container grants belong to main-process
 // tools; the existing tools switch can still be changed explicitly by the UI.
 function mergePermissions(incoming, current) {
-  if (!current) return { containerEnabled: false, permissionRevision: 0,
+  if (!current) return { supervisionEnabled: false, containerEnabled: false, desktopEnabled: false, permissionRevision: 0,
     toolsEnabled: incoming.toolsEnabled === true };
   const revision = Number.isSafeInteger(current.permissionRevision) && current.permissionRevision >= 0
     ? current.permissionRevision : 0;
@@ -13,7 +13,7 @@ function mergePermissions(incoming, current) {
   const previousTools = current.toolsEnabled === true;
   const changed = typeof incoming.toolsEnabled === 'boolean' && incoming.toolsEnabled !== previousTools;
   const canEdit = snapshotRevision === revision && revision < Number.MAX_SAFE_INTEGER;
-  return { containerEnabled: current.containerEnabled === true,
+  return { supervisionEnabled: current.supervisionEnabled === true, containerEnabled: current.containerEnabled === true, desktopEnabled: current.desktopEnabled === true,
     toolsEnabled: canEdit && changed ? incoming.toolsEnabled : previousTools,
     permissionRevision: canEdit && changed ? revision + 1 : revision };
 }
@@ -38,16 +38,19 @@ function mergeTaskResults(incoming, current) {
       const prior = m && oldMessages.get(m.id);
       // This receipt is written with the result transaction. A renderer that
       // read an earlier snapshot cannot revoke it and trigger recovery again.
-      if (prior && prior.kind === 'steering-user') return prior;
+      if (prior && (['steering-user', 'executor-result'].includes(prior.kind) || (prior.kind === 'file-card' && prior.browserDeliveryId))) return prior;
       return prior && prior.kind === 'task' && prior.taskResultSaved === true
         ? { ...m, taskResultSaved: true } : m;
     });
     const ids = new Set(messages.map((m) => m.id));
-    const taskMessages = (old.messages || []).filter((m) => ['task', 'tool-run', 'steering-user'].includes(m.kind) && m.id);
+    const taskMessages = (old.messages || []).filter((m) => (['task', 'tool-run', 'steering-user', 'executor-result'].includes(m.kind) ||
+      (m.kind === 'file-card' && m.browserDeliveryId)) && m.id);
     taskMessages.forEach((m) => { if (!ids.has(m.id)) messages.push(m); });
-    const files = Array.isArray(bot.files) ? bot.files.slice() : [];
+    const oldBrowserFiles = new Map((old.files || []).filter(f => f.browserDeliveryId).map(f => [f.id, f]));
+    const files = (Array.isArray(bot.files) ? bot.files : []).map(f => oldBrowserFiles.get(f.id) || f);
     const fileIds = new Set(files.map((f) => f.id));
-    (old.files || []).filter((f) => typeof f.id === 'string' && f.id.startsWith('f_task_')).forEach((f) => { if (!fileIds.has(f.id)) files.push(f); });
+    (old.files || []).filter((f) => typeof f.id === 'string' && (f.id.startsWith('f_task_') || f.browserDeliveryId))
+      .forEach((f) => { if (!fileIds.has(f.id)) files.push(f); });
     const memory = { ...(bot.memory || {}), journal: ((bot.memory && bot.memory.journal) || []).slice() };
     const journalKeys = new Set(memory.journal.map((j) => String(j.ts) + ':' + j.text));
     ((old.memory && old.memory.journal) || []).filter((j) => j.taskId).forEach((j) => {

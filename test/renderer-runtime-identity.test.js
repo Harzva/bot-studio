@@ -1,4 +1,5 @@
 'use strict';
+const { tr } = require('./helpers/ui-copy');
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -23,7 +24,7 @@ function fixture() {
   });
   const nodeInfo = { local: { appVersion: '0.9.2' }, execution: null };
   const api = vm.runInNewContext(source.slice(start, end) + '\n({ renderNodeExecutionStatus });', {
-    nodeInfo, $: selector => nodes[selector.slice(1)], document: { createElement: element }
+    tr, nodeInfo, $: selector => nodes[selector.slice(1)], document: { createElement: element }
   });
   const render = value => api.renderNodeExecutionStatus(value);
   const status = () => nodes['node-execution-status'].textContent;

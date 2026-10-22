@@ -20,7 +20,7 @@ const api = (extra = {}) => ({ id: 'api_main', name: 'Test API', baseUrl: 'https
   model: 'fixture-model', apiKey: 'PRIVATE_API_KEY', ...extra });
 const bot = (extra = {}) => ({ id: 'brain', name: 'HarvisBrain', title: 'Main bot', avatar: 'orbit',
   color: '#67b9dc', persona: 'Compare evidence and report results.', model: 'fixture-model', providerId: 'api_main',
-  harness: 'pi', temperature: 0.4, toolsEnabled: false, containerEnabled: false, permissionRevision: 7,
+  harness: 'pi', temperature: 0.4, toolsEnabled: false, containerEnabled: false, supervisionEnabled: false, permissionRevision: 7,
   skills: [{ id: 'research', name: 'Research', desc: 'Compare evidence' }],
   agent: { id: 'codex', name: 'Codex', transport: 'cli', model: 'gpt-fixture', command: 'PRIVATE_COMMAND', sessionId: 'PRIVATE_AGENT_SESSION' },
   channels: { telegram: { connected: true, token: 'PRIVATE_CHANNEL_TOKEN' } },

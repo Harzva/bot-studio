@@ -8,12 +8,14 @@
  */
 'use strict';
 
+const { normalizeRoleLabels } = require('./bot-role-labels');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { readJson, writeJson, validBotId } = require('./persistence');
 const { normalize: normalizeBoardCanvas } = require('./board-layout');
 const botScope = require('./bot-scope');
+const { normalizeSidebarPreferences } = require('./sidebar-preferences');
 
 const VERSION = 3;
 
@@ -32,7 +34,8 @@ class Store {
   load() {
     const result = readJson(this.file, null, (d) => d && Array.isArray(d.bots));
     this.lastError = result.warning;
-    return result.value;
+    if(result.value) result.value.bots=result.value.bots.map(b=>({...b,supervisionEnabled:b.supervisionEnabled===true}));
+    return result.value ? { ...normalizeSidebarPreferences(), ...result.value } : result.value;
   }
 
   save(state) {
@@ -45,7 +48,9 @@ class Store {
         version: VERSION,
         savedAt: Date.now(),
         agentWorkspaceRevision: Number.isSafeInteger(state.agentWorkspaceRevision) && state.agentWorkspaceRevision >= 0 ? state.agentWorkspaceRevision : 0,
-        bots: state.bots.map(bot => bot && Object.hasOwn(bot, 'tags') ? { ...bot, tags: botScope.normalizeTags(bot.tags) } : bot),
+        ownerSettingsRevision: Number.isSafeInteger(state.ownerSettingsRevision) && state.ownerSettingsRevision >= 0 ? state.ownerSettingsRevision : 0,
+        settingsPreferencesRevision: Number.isSafeInteger(state.settingsPreferencesRevision) && state.settingsPreferencesRevision >= 0 ? state.settingsPreferencesRevision : 0,
+        bots: state.bots.map(bot => bot ? { ...bot, ...(Object.hasOwn(bot,'tags') ? {tags:botScope.normalizeTags(bot.tags)} : {}), ...(Object.hasOwn(bot,'roleLabelOverrides') ? {roleLabelOverrides:normalizeRoleLabels(bot.roleLabelOverrides)} : {}) } : bot),
         activeId: state.activeId || null,
         primaryBotId: state.bots.some(b => b.id === state.primaryBotId) ? state.primaryBotId : (state.bots[0] && state.bots[0].id) || null,
         botMode: botScope.mode(state),
@@ -61,6 +66,8 @@ class Store {
         configOpen: state.configOpen !== false,
         view: ['chat','space','board'].includes(state.view) ? state.view : 'chat',
         boardLayout: state.boardLayout === 'stack' ? 'stack' : 'grid',
+        botRoleLabels: normalizeRoleLabels(state.botRoleLabels),
+        ...normalizeSidebarPreferences(state),
         boardDrafts: Object.fromEntries(state.bots.filter(b => b && state.boardDrafts && Object.hasOwn(state.boardDrafts,b.id) && typeof state.boardDrafts[b.id] === 'string').map(b => [b.id,state.boardDrafts[b.id]])),
         boardCanvas: normalizeBoardCanvas(state.boardCanvas,state.bots.filter(Boolean).map(b=>b.id)),
         shared: state.shared || { files: [], skills: [] }
@@ -70,7 +77,7 @@ class Store {
       writeJson(this.file, payload);
       return { ok: true, path: this.file };
     } catch (e) {
-      return { ok: false, message: e.message };
+      return { ok: false, ...(e.code ? { code: e.code } : {}), message: e.message };
     }
   }
 

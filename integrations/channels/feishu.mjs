@@ -64,7 +64,10 @@ export function createFeishuChannel({ dir, appId, botOpenId = '', allowedUsers =
       queueMicrotask(() => queue.kick());
       return { accepted: true, duplicate: result.duplicate, requestId: result.receipt.requestId };
     },
-    async stop() { stopped = true; await queue.stop(); store.close(); }
+    async stop({ beforeClose } = {}) {
+      stopped = true;
+      try { await queue.stop(); beforeClose?.(); } finally { store.close(); }
+    }
   };
 }
 

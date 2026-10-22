@@ -2,6 +2,7 @@
 
 // Read model for the desktop owner. A selected view never grants a Bot an
 // execution permission, organization capability, or access to private history.
+const { normalizeRoleLabels } = require('./bot-role-labels');
 const { validBotId } = require('./persistence');
 const { primaryIdentity } = require('./primary-identity');
 const { normalizeOrganization } = require('./organization-scopes');
@@ -43,7 +44,7 @@ function publicBot(bot, primaryBotId, organization) {
   const native = plain(bot.agent) ? bot.agent : {};
   const profile = plain(bot.agentWorkspaceProfile) ? bot.agentWorkspaceProfile : {};
   const specialties = Array.isArray(profile.specialties) ? profile.specialties : [];
-  return { id: bot.id, name: text(bot.name, 80) || bot.id,
+  return { roleLabelOverrides: normalizeRoleLabels(bot.roleLabelOverrides), id: bot.id, name: text(bot.name, 80) || bot.id,
     avatar: text(bot.avatar, 300), color: /^#[0-9a-f]{3}(?:[0-9a-f]{3})?$/i.test(bot.color || '') ? bot.color : '',
     isPrimary, roleLabel: isPrimary ? '主脑' : managed > 0 ? '空间负责人' : 'Bot',
     title: text(bot.title, 80), section: text(bot.section, 80), description: text(bot.description, 240),

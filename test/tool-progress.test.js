@@ -1,4 +1,5 @@
 'use strict';
+const { tr } = require('./helpers/ui-copy');
 // Replay the renderer boundary which previously left finished cloud workers
 // labelled "正在处理" / "已暂停". No model, Node, or browser service is used.
 const test = require('node:test'), assert = require('node:assert/strict');
@@ -13,7 +14,7 @@ function fixture() {
   const bots = ['brain', 'alpha', 'beta'].map(id => ({ id, name: id, messages: [], files: [] }));
   const pending = {}, rendered = [];
   const context = {
-    state: { bots, activeId: 'brain', primaryBotId: 'brain', orgMinimal: true, showProgress: true, showToolDetails: false },
+    tr, state: { bots, activeId: 'brain', primaryBotId: 'brain', orgMinimal: true, showProgress: true, showToolDetails: false },
     taskCache: [], taskMutationSeq: 0, taskMutationAt: {}, toolEventsByBot: {}, toolApprovalsByBot: {}, brainPausedRuns: {},
     pendingFor: id => pending[id], botById: id => bots.find(bot => bot.id === id), activeBot: () => bots[0],
     window: { OpenBotBrain: brain }, now: () => 1000,

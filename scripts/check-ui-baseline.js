@@ -10,17 +10,24 @@ const SHA = /^[a-f0-9]{64}$/;
 const COMMIT = /^[a-f0-9]{40}$/;
 const LIMIT = 8 * 1024 * 1024;
 const APPROVED = Object.freeze({
-  "id": "openbot-native-ui-20261020-workspace-profiles-apps",
-  "uiSourceCommit": "28eaa83a5712a1fc242a5f90512907cf76b9b954",
-  "kernelSourceCommit": "28eaa83a5712a1fc242a5f90512907cf76b9b954",
-  "installedSourceSha256": "d39e5222dcb665d97a6c65bcb2e4c03d0c7070f16a05852164198ebafe8977b6"
+  "id": "openbot-native-ui-20261022-role-labels",
+  "uiSourceCommit": "3a07af76f6234e23ac2da51636827faab86f2db4",
+  "kernelSourceCommit": "61b7a11342ef89055c2db5999d20aeb2fdb49e2c",
+  "installedSourceSha256": "dcec77f19c765a9163df938fd4101b029f2d7ee23aa080086eb0692063212194"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
 const FILES = Object.freeze([
+  'renderer/openbot-executor-switch.js', 'renderer/openbot-executor-switch.css',
+  'renderer/openbot-feishu.js', 'renderer/openbot-feishu.css', 'renderer/openbot-interconnect.js', 'renderer/openbot-interconnect.css',
+  'renderer/openbot-bot-service.js', 'renderer/openbot-bot-service.css',
   'src/board-layout.js', 'src/bot-scope.js',
+  'src/chat-handoffs.js', 'renderer/openbot-chat-handoffs.js', 'renderer/openbot-chat-handoffs.css',
+  'renderer/openbot-browser.js', 'renderer/openbot-browser.css',
+  'renderer/openbot-desktop.js', 'renderer/openbot-desktop.css',
   'renderer/openbot-agent-workspace.js', 'renderer/openbot-agent-workspace.css',
   'renderer/openbot-org-workspaces.js', 'renderer/openbot-org-workspaces.css',
+  'renderer/openbot-team-mode.js', 'renderer/openbot-team-mode.css',
   'renderer/openbot-bot-dashboard.js', 'renderer/openbot-bot-dashboard.css',
   'renderer/openbot-meetings.js', 'renderer/openbot-meetings.css',
   'renderer/phone-connect.html',
@@ -31,8 +38,10 @@ const FILES = Object.freeze([
   'renderer/delegation-graph-view.js', 'renderer/desktop-pet.css', 'renderer/desktop-pet.html', 'renderer/desktop-pet.js',
   'renderer/file-viewer.css', 'renderer/file-viewer.html', 'renderer/file-viewer.js',
   'renderer/openbot-avatars.css', 'renderer/openbot-avatars.js', 'renderer/openbot-board.css', 'renderer/openbot-board.js',
-  'renderer/openbot-brain-view.js', 'renderer/openbot-brain.js', 'renderer/openbot-brand.js', 'renderer/openbot-canvas.js',
+  'renderer/openbot-brain-view.js', 'renderer/openbot-brain.js', 'renderer/openbot-brand.js',
+  'renderer/openbot-avatar-theme.css', 'renderer/openbot-brand-motion.js', 'renderer/openbot-brand-motion.css', 'renderer/openbot-dark-theme.css', 'renderer/openbot-i18n.js', 'renderer/openbot-theme.js', 'renderer/openbot-canvas.js',
   'renderer/openbot-characters.js', 'renderer/openbot-chat-layout.css', 'renderer/openbot-chat-layout.js',
+  'renderer/openbot-composer-drafts.js', 'renderer/openbot-computer-capabilities.js',
   'renderer/openbot-cloud.css', 'renderer/openbot-cloud.js', 'renderer/openbot-companion.css', 'renderer/openbot-companion.js',
   'renderer/openbot-dialogs.js', 'renderer/openbot-file-cards.css', 'renderer/openbot-icons.js', 'renderer/openbot-inspector.js',
   'renderer/openbot-macos.css', 'renderer/openbot-markdown.js',
@@ -66,7 +75,40 @@ const FILES = Object.freeze([
   'renderer/assets/app-logos/zoom.svg',
   'renderer/assets/app-logos/linear.svg',
   'renderer/assets/app-logos/jira.svg',
-  'renderer/assets/app-logos/figma.svg'
+  'renderer/assets/app-logos/figma.svg',
+  'renderer/assets/agent-logos/agy.svg',
+  'renderer/assets/agent-logos/aider.png',
+  'renderer/assets/agent-logos/amp.svg',
+  'renderer/assets/agent-logos/claude.svg',
+  'renderer/assets/agent-logos/cline.svg',
+  'renderer/assets/agent-logos/codebuddy.svg',
+  'renderer/assets/agent-logos/codex.svg',
+  'renderer/assets/agent-logos/copilot.svg',
+  'renderer/assets/agent-logos/cursor-agent.svg',
+  'renderer/assets/agent-logos/dsh.svg',
+  'renderer/assets/agent-logos/gemini.svg',
+  'renderer/assets/agent-logos/generic.svg',
+  'renderer/assets/agent-logos/goose.svg',
+  'renderer/assets/agent-logos/grok.svg',
+  'renderer/assets/agent-logos/kimi.svg',
+  'renderer/assets/agent-logos/legacy.svg',
+  'renderer/assets/agent-logos/manifest.json',
+  'renderer/assets/agent-logos/opencode.svg',
+  'renderer/assets/agent-logos/pi.svg',
+  'renderer/assets/agent-logos/qwen.svg',
+  'renderer/openbot-executor-picker.css',
+  'renderer/openbot-executor-picker.js',
+  'renderer/openbot-market.css', 'renderer/openbot-market.js',
+  'renderer/assets/agent-logos/AIDER-LICENSE.txt',
+  'renderer/assets/agent-logos/LOBE-ICONS-LICENSE.txt',
+  'renderer/assets/agent-logos/PI-LICENSE.txt',
+  'renderer/openbot-magpie.css',
+  'renderer/openbot-magpie.js',
+  'renderer/openbot-project-collaboration.css',
+  'renderer/openbot-project-collaboration.js',
+  'renderer/openbot-unified-workspace.css',
+  'renderer/openbot-unified-workspace.js',
+  "src/bot-role-labels.js", "renderer/openbot-role-label-settings.css",
 ]);
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const plain = value => value && typeof value === 'object' && !Array.isArray(value);

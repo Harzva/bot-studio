@@ -1,26 +1,19 @@
 # Source provenance
 
-This accepted source snapshot contains OpenBot **0.10.9 developer preview**. It is based on the existing public default branch and preserves its published commit history and release tags. It is not a 1.0 release.
+This public snapshot consolidates OpenBot **0.12.0 release candidate** on the existing public history. Runtime/UI freeze commit: `3d8877b64f25caffc24a4004876be06667708970`.
 
-The desktop and Node runtime inputs are copied byte-identically from the reviewed development snapshot:
+Acceptance-only harness alignment: `853ccbc9133c3629ccdc4bb92bce7b1bfd71bd60`; runtime bytes remain identical to the freeze above.
 
-| Scope | Inputs | SHA-256 |
+| Runtime scope | Inputs | SHA-256 |
 | --- | --- | --- |
-| desktop-source-v1 | 224 | `68ed638352341ad43a3cdbec18c8e558f7c908e28cbef4c0fddff8135e689ebe` |
-| node-source-v1 | 113 | `ff2d727f24b575593b4663a5cde1cae06de39197397b4e993c0e29be01a9a523` |
+| Current desktop build, including three Feishu transport files | 415 | `cf13ae9dfed260451ef45a57ec8fd473865e906129e3283afc6278fea0f55333` |
+| Legacy exporter desktop scope | 412 | `595152e739db89eb03c0f7fd340e71662c486ffac941cf539fca28b06546be6a` |
+| Node | 214 | `285c4218b46a3512161448f94c6a19bb6a2654e2d373167ba24a6c5bee4045de` |
 
-The snapshot includes build helpers, synthetic tests, optional MCP/channel adapters and the experimental Android shell and phone web client. The independent Hub implementation is not bundled. Its reviewed integration inputs are recorded separately from the runtime scopes:
+The current desktop fingerprint includes three Feishu files beyond the legacy exporter desktop scope. The integration and desktop sidecar manifests additionally verify their respective byte identity. Public runtime inputs match the reviewed source byte for byte; acceptance-only portability changes do not change runtime behavior.
 
-| Scope | Inputs | Exported SHA-256 |
-| --- | --- | --- |
-| integration-source-v1 | 19 | `10f37331a6712183ddc01bb47747a722c7df259fab3fbccdafa4f4d7918361d3` |
+Website **0.1.16** uses the reviewed immutable artifact, source commit `3d8877b64f25caffc24a4004876be06667708970`, artifact SHA-256 `ec4139c78ec928afa52e2544db567cf5c53db89d747b80804715c34999fc8008`, publication manifest SHA-256 `052d6bf702cc20b3c84d140e6924ae9c1761165c845f56c93b8f3141c667d204`. GitHub Pages and the self-hosted website use these same static files.
 
-Integration executable code, resources and locks remain byte-identical; its Android guide omits private device receipts. Product guides omit private receipt links. A small set of acceptance tests use portable canonical paths or explicitly supplied private VM inputs; application runtime and permission checks are unchanged.
+Mac arm64 is a release candidate with ad-hoc signing and no notarization. There is no verified Windows EXE, Android Kotlin APK, or iOS IPA for this release. Human email registration, cross-device login and authenticated takeover are deferred. Local browser, model and channel fixtures do not certify real provider accounts. Website previews do not establish native mobile device acceptance.
 
-Internal operational history, personal data, credentials, installation backups, private device and deployment receipts, and unreviewed screenshots are excluded. Their private commit history is not imported into the public branch.
-
-The existing public agent instructions, runtime CI workflow, product website and historical release assets are retained. Android and Hub previews have separate coverage and do not become a complete mobile release through this source update.
-
-The live self-hosted Node → primary Bot → GitHub profile path has been verified, including a completed call audited under the trusted Bot identity. A subsequent restart retained the connection, grants, audit and result history; resubmitting the same external request returned the saved result without another provider call. This validates the profile read only.
-
-This is an accepted source preview, with no new packaged desktop or mobile binary. The desktop authorization panel and automatic token refresh remain unavailable. UI baseline checks pass, while the complete native UI E2E keyboard-navigation assertion is still unresolved. Mac preview packages use ad-hoc signing and are not Apple notarized.
+Private Git history, credentials, personal data, local execution service controls, backups, and internal audit/conversation records are excluded. Existing public agent instructions, runtime CI, publication workflow, history, tags and unrelated public-only files are preserved.

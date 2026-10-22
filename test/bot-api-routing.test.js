@@ -18,7 +18,13 @@ const { BrowserScreenDriver } = require('../src/screen-driver');
 const { ScreenRunHolds } = require('../src/screen-run-holds');
 const { DesktopSteering } = require('../src/desktop-steering');
 const llm = require('../src/llm');
+const { ExecutorService } = require('../src/executor-service');
+const { ExecutorCatalog } = require('../src/executor-catalog');
+const { ExecutorDispatch } = require('../src/executor-dispatch');
+const { createExecutorCheckpoint } = require('../src/executor-checkpoint');
 const { assertWorkspaceDispatch } = require('../src/agent-workspace-binding');
+const { SETTINGS_TOOL_NAMES } = require('../src/agent-settings-tools');
+const { createSupervisionAuthority, SUPERVISION_TOOLS } = require('../src/supervision-authority');
 async function until(predicate) {
   const deadline = Date.now() + 2000;
   while (!predicate()) {
@@ -38,20 +44,24 @@ function mainHandlers(globals) {
   const finish = source.slice(source.indexOf('function finishCompanionRun('), source.indexOf('function openCompanionBot('));
   const directoryStart = source.indexOf('function desktopContextOptions('), directoryEnd = source.indexOf('// 独立 userData', directoryStart);
   const launchStart = source.indexOf('function launchDesktopChat('), launchEnd = source.indexOf('function runApiQueuedTask(', launchStart);
+  const browserFiles = source.slice(source.indexOf('const browserFileRuns ='), source.indexOf('const approvals ='))
+    .replace('let browserTaskFiles = null;', 'let browserTaskFiles = ownedBrowserTaskFiles;');
   assert(directoryStart >= 0 && directoryEnd > directoryStart);
   assert(launchStart >= 0 && launchEnd > launchStart);
-  return vm.runInNewContext(source.slice(directoryStart, directoryEnd) + finish + source.slice(start, end) + source.slice(launchStart, launchEnd) + source.slice(chatStart, chatEnd) +
-    '\n({botHealthPlan, runDesktopToolChat, stageDesktopTerminal, chat: handlers.get("llm:chat")});', {
+  return vm.runInNewContext(browserFiles + source.slice(directoryStart, directoryEnd) + finish + source.slice(start, end) + source.slice(launchStart, launchEnd) + source.slice(chatStart, chatEnd) +
+    '\n({botApiSettings, botHealthPlan, browserToolOptions, runDesktopToolChat, stageDesktopTerminal, chat: handlers.get("llm:chat")});', {
     desktopCompanion:null, companionOutcomes:new Map(), organization: require('../src/organization'), delegation: require('../src/delegation'), handlers, handle: (name, fn) => handlers.set(name, fn), AbortController, Buffer, validBotId, crypto,
     botDirectoryContext: require('../src/bot-directory-context'), remoteExecution: null, process, assertWorkspaceDispatch, recordBotCall() {},
-    fs, board: null, notifyAttention() {}, assertExecutionOpen() {},
+    fs, path, SETTINGS_TOOL_NAMES, SUPERVISION_TOOLS, board: null, notifyAttention() {}, assertExecutionOpen() {},
     desktopRuntimeInfo: { runtimeId: 'runtime_owned_api_routing', platform: process.platform },
+    ownedBrowserTaskFiles: new (require('../src/browser-task-files').BrowserTaskFiles)({
+      store: globals.store, screens: globals.screens, getState: () => globals.currentState }),
     require: name => { assert.equal(name, './package.json'); return require('../package.json'); }, ...globals
   });
 }
 async function fixture(fn, rounds = 1) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-api-routing-'));
-  const requests = [], executions = [], events = [], calls = [];
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-api-routing-')));
+  const requests = [], executions = [], events = [], calls = [], agentCalls = [], settingsCalls = [];
   let beforeReply = async () => {};
   const server = http.createServer(async (req, res) => {
     let raw = ''; for await (const chunk of req) raw += chunk;
@@ -102,7 +112,32 @@ async function fixture(fn, rounds = 1) {
     const screenRunHolds = new ScreenRunHolds(() => screens);
     let between = () => {}, nativeCalls = 0;
     const sender = { isDestroyed: () => false, send: (channel, payload) => events.push({ channel, payload }) };
-    const api = mainHandlers({ config, llm, store, currentState, streams, toolRuns, screenClaims, screenRunHolds,
+    let api;
+    const replaceCurrentState = next => {
+      for (const row of next.bots) {
+        const existing = currentState.bots.find(b => b.id === row.id);
+        if (existing) { for (const key of Object.keys(existing)) if (!(key in row)) delete existing[key]; Object.assign(existing,row); }
+      }
+      Object.assign(currentState,{...next,bots:next.bots.map(row=>currentState.bots.find(b=>b.id===row.id)||row)});
+    };
+    const spec = {id:'owned-cli',name:'Owned CLI',cli:true,defaultTransport:'cli'};
+    const catalog = new ExecutorCatalog({checkApi: (_input,{purpose,bot})=>purpose==='create'||!!config.effective(bot.providerId).apiKey,runtime:{CATALOG:[spec],getSpec:id=>id===spec.id?spec:null,
+      detectAgents:async()=>[{id:spec.id,installed:true,path:process.execPath}]},
+      resolveApiBinding:bot=>({executorId:bot.harness||'dsh',model:api.botApiSettings(bot,config.effective(bot.providerId)).model})});
+    const executorDispatch = new ExecutorDispatch();
+    const executorService = new ExecutorService({catalog,getState:()=>currentState,
+      commitState:next=>{const saved=store.save(next);if(saved.ok)replaceCurrentState(next);return saved;},
+      authorize:()=>true,checkpoint:createExecutorCheckpoint({store,dir:path.join(dir,'checkpoints')})});
+    api = mainHandlers({ config, llm, store, currentState, streams, toolRuns, screenClaims, screenRunHolds,
+      executorService,executorDispatch,replaceCurrentState,
+      win: {webContents: sender}, supervisionAuthority:createSupervisionAuthority({getState:()=>currentState,commitState:next=>{Object.assign(currentState,next);return store.save(currentState);}}),
+      app: { getPath: name => { assert.equal(name, 'userData'); return dir; } },
+      botById: id => currentState.bots.find(value => value.id === id),
+      agentPluginManager: { inspect: async request => { assert.equal(request.rootDir, path.join(dir, 'dsh')); return { revision: null, allowedTools: [] }; } },
+      // This fixture verifies main routing and gateway snapshots. The real
+      // settings authorization and runtime chain have their own test suites.
+      settingsDependencies: (botId, scope, context) => { settingsCalls.push({ botId, scope, context }); return { settingsDescribe: async () => ({ fixture: true }) }; },
+      settingsToolEvent() {},
       desktopSteering: { ready: () => coordinator.ready(), snapshot: () => coordinator.snapshot(),
         start: (metadata, executor) => coordinator.start(JSON.parse(JSON.stringify(metadata)), executor),
         steer: (metadata, executor) => coordinator.steer(JSON.parse(JSON.stringify(metadata)), executor) },
@@ -113,6 +148,7 @@ async function fixture(fn, rounds = 1) {
       agentDriver: { describeAgentDriver: () => ({ id: 'legacy', version: 'owned', adapterVersion: 'owned' }) },
       executionHost: { requireCapability() {}, describe: () => ({ id: hostId }),
         runAgentTask: async opts => {
+          agentCalls.push(opts);
           for (let i = 0; i < rounds; i++) {
             // Tool execution supplies a screen guard; plain no-tool Harness chat does not.
             if (opts.beforeModel) await opts.beforeModel({ messages: opts.messages, signal: opts.signal });
@@ -150,7 +186,7 @@ async function fixture(fn, rounds = 1) {
       if (failed) throw Object.assign(new Error(failed.payload.message), { code: failed.payload.code });
       return { ...ack, native: nativeCalls > beforeNative };
     };
-    const f = { ...api, bot, config, store, ledger, history, currentState, streams, requests, events, calls, sender, screens, manager, launches, screenRunHolds,
+    const f = { ...api, bot, config, store, ledger, history, currentState, streams, requests, events, calls, agentCalls, settingsCalls, sender, screens, manager, launches, screenRunHolds,
       event: { sender }, executions, base, setBetween: fn => { between = fn; }, nativeCalls: () => nativeCalls,
       setBeforeReply: fn => { beforeReply = fn; },
       chat, wait };
@@ -188,6 +224,25 @@ async function run() {
     assert.equal(f.requests[0].url, '/b/v1/chat/completions'); assert.equal(f.requests[0].authorization, 'Bearer owned-key-b');
     assert.equal(f.events.find(e => e.channel === 'llm:done').payload.model, 'owned-default-b'); assert.equal(f.nativeCalls(), 0);
     assert.deepEqual(f.calls, [{ botId: f.bot.id, source: 'chat' }]);
+    assert.equal(f.requests[0].stream, false);
+    assert.equal(f.agentCalls[0].maxSteps, 8);
+    assert.deepEqual(Array.from(f.agentCalls[0].allowedTools), SETTINGS_TOOL_NAMES);
+    assert.equal(typeof f.agentCalls[0].deps.settingsDescribe, 'function');
+    assert.equal(f.settingsCalls[0].botId, f.bot.id); assert.equal(f.settingsCalls[0].scope.spaceId, null);
+    assert.equal(f.settingsCalls[0].context.runId, f.agentCalls[0].context.runId);
+  });
+  await check('直接非主脑浏览器保留浏览器与设置能力，委派selfOnly仍只有原浏览器能力', async f => {
+    f.currentState.bots.push({ id: 'fixture_primary', name: 'Fixture primary', messages: [] });
+    f.currentState.primaryBotId = 'fixture_primary';
+    const controller = new AbortController(), run = { id: 'owned_tool_scope', botId: f.bot.id };
+    const input = { run, signal: controller.signal, actionTask: { id: 'owned_action' }, observations: new Map(), touched: new Set() };
+    const direct = f.browserToolOptions(input);
+    assert.deepEqual(Array.from(direct.allowedTools), [...require('../src/delegation').BROWSER_TOOLS, ...SETTINGS_TOOL_NAMES]);
+    assert.equal(typeof direct.deps.settingsDescribe, 'function');
+    const calls = f.settingsCalls.length, delegated = f.browserToolOptions({ ...input, selfOnly: true });
+    assert.deepEqual(Array.from(delegated.allowedTools), require('../src/delegation').BROWSER_TOOLS);
+    assert.equal(delegated.deps.settingsDescribe, undefined);
+    assert.equal(f.settingsCalls.length, calls, 'delegated workers do not bind settings adapters');
   });
   await check('顶层工具聊天只记录一次调用，多轮真实模型请求不重复计数', async f => {
     f.bot.toolsEnabled = true;

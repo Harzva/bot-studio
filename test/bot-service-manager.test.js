@@ -1,0 +1,339 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const http = require('node:http');
+const { createRequire } = require('node:module');
+const { pathToFileURL } = require('node:url');
+const { createHash } = require('node:crypto');
+const { setTimeout: delay } = require('node:timers/promises');
+const { Config } = require('../src/config');
+const { BotServiceManager } = require('../src/bot-service-manager');
+
+// Resolve the official SDK through the installed module, never an experiment checkout.
+const serviceRequire = createRequire(require.resolve('@openbot/bot-service'));
+const sdk = Promise.all(['@modelcontextprotocol/sdk/client/index.js', '@modelcontextprotocol/sdk/client/streamableHttp.js']
+  .map(name => import(pathToFileURL(serviceRequire.resolve(name)).href)));
+const options = { timeout: 15000 };
+const terminal = new Set(['done', 'failed', 'canceled', 'interrupted']);
+const listen = (server, port = 0) => new Promise((resolve, reject) => {
+  server.once('error', reject);
+  server.listen(port, '127.0.0.1', () => { server.off('error', reject); resolve(server.address().port); });
+});
+const closeServer = server => new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+async function freePort() { const server = http.createServer(); const port = await listen(server); await closeServer(server); return port; }
+async function until(check, label, timeout = 3500) {
+  const deadline = Date.now() + timeout;
+  do { const value = await check(); if (value) return value; await delay(20); } while (Date.now() < deadline);
+  assert.fail('Timed out: ' + label);
+}
+async function canBind(port) { const server = http.createServer(); await listen(server, port); await closeServer(server); }
+const request = (id, text = 'hello') => ({ requestId: id, conversationId: 'same-conversation', text });
+const stateSeed = () => ({ version: 6, primaryBotId: 'support', activeId: 'OTHER_BOT_PRIVATE_ID', shared: {
+  files: [{ name: 'PRIVATE_SHARED_FILE', content: 'PRIVATE_SHARED_CONTENT' }], skills: [{ name: 'PRIVATE_SHARED_SKILL' }] },
+  bots: ['support', 'OTHER_BOT_PRIVATE_ID'].map(id => ({ id, name: id === 'support' ? 'Support Bot' : 'OTHER_BOT_PRIVATE_NAME',
+    providerId: 'fixture', model: 'fixture-model', harness: 'legacy', toolsEnabled: true,
+    persona: id === 'support' ? 'PUBLISHED_PERSONA' : 'OTHER_BOT_PRIVATE_PERSONA',
+    messages: [{ role: 'user', text: 'PRIVATE_DESKTOP_HISTORY' }], summary: { text: 'PRIVATE_DESKTOP_SUMMARY', upTo: 1 },
+    memory: { profile: 'PRIVATE_DESKTOP_MEMORY', journal: ['PRIVATE_DESKTOP_JOURNAL'] },
+    files: [{ name: 'PRIVATE_DESKTOP_FILE', content: 'PRIVATE_DESKTOP_FILE_CONTENT' }],
+    skills: [{ name: 'PRIVATE_DESKTOP_SKILL', content: 'PRIVATE_DESKTOP_SKILL_CONTENT' }] })) });
+
+async function fixture(t, managerOptions = {}) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'owned-bot-service-manager-'));
+  const f = { home, state: stateSeed(), calls: [], slow: [], errors: [], clients: [], managers: [] };
+  f.model = http.createServer(async (req, res) => {
+    try {
+      assert.equal(req.url, '/v1/chat/completions'); assert.equal(req.headers.authorization, 'Bearer fixture-only-key');
+      const chunks = []; for await (const chunk of req) chunks.push(chunk);
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      assert.equal(body.model, 'fixture-model'); assert.deepEqual(body.tools || [], []);
+      const text = body.messages.filter(message => message.role === 'user').at(-1)?.content;
+      assert.equal(typeof text, 'string'); f.calls.push(body);
+      const respond = () => {
+        if (res.destroyed || res.writableEnded) return;
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ id: 'fixture-' + f.calls.length, object: 'chat.completion', model: 'fixture-model',
+          choices: [{ index: 0, message: { role: 'assistant', content: 'FIXTURE_RESULT: ' + text }, finish_reason: 'stop' }],
+          usage: { prompt_tokens: 5, completion_tokens: 7, total_tokens: 12 } }));
+      };
+      if (text.startsWith('SLOW_')) {
+        const held = { text, res, respond, closed: false }; f.slow.push(held); res.on('close', () => { held.closed = true; });
+      } else respond();
+    } catch (error) {
+      f.errors.push(error.message);
+      if (!res.headersSent) res.writeHead(500, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: { message: 'Owned model fixture failed' } }));
+    }
+  });
+  t.after(async () => {
+    try {
+      await Promise.allSettled(f.clients.map(client => client.close()));
+      // Cleanup also breaks an intentionally held fixture response if an assertion failed.
+      f.model.closeAllConnections();
+      await Promise.all(f.managers.map(manager => manager.close()));
+      if (f.model.listening) await closeServer(f.model);
+      assert.deepEqual(f.errors, []);
+    } finally { fs.rmSync(home, { recursive: true, force: true }); }
+  });
+  const modelPort = await listen(f.model);
+  f.config = new Config(home);
+  assert.equal(f.config.upsertProfile({ id: 'fixture', baseUrl: `http://127.0.0.1:${modelPort}/v1`, model: 'fixture-model', apiKey: 'fixture-only-key' }).ok, true);
+  f.newManager = overrides => {
+    const manager = new BotServiceManager({ home, config: f.config, getState: () => f.state, ...managerOptions, ...overrides });
+    f.managers.push(manager); return manager;
+  };
+  f.manager = f.newManager();
+  f.port = await freePort();
+  await f.manager.configure({ port: f.port });
+  f.publish = async (botId = 'support') => {
+    const status = await f.manager.publish({ botId });
+    return status.publications.find(p => p.botId === botId).id;
+  };
+  f.grant = (publicationId, name = 'Alice', readOnly = false) => f.manager.grant({ publicationId, name, readOnly, requestsPerMinute: 600 });
+  f.api = async (token, method, route, body) => {
+    const response = await fetch(f.manager.status().url + route, { method, signal: AbortSignal.timeout(4000),
+      headers: { Authorization: 'Bearer ' + token, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+      body: body === undefined ? undefined : JSON.stringify(body) });
+    return { status: response.status, body: await response.json() };
+  };
+  f.mcp = async (publicationId, token) => {
+    const [{ Client }, { StreamableHTTPClientTransport }] = await sdk;
+    const client = new Client({ name: 'owned-native-service-test', version: '1.0.0' }); f.clients.push(client);
+    await client.connect(new StreamableHTTPClientTransport(new URL('/mcp/' + publicationId, f.manager.status().url), {
+      requestInit: { headers: { Authorization: 'Bearer ' + token } }
+    }));
+    return client;
+  };
+  f.call = async (client, name, args = {}) => {
+    const result = await client.callTool({ name, arguments: args });
+    assert.notEqual(result.isError, true, JSON.stringify(result.content));
+    return JSON.parse(result.content.find(value => value.type === 'text').text);
+  };
+  f.done = (token, root, id) => until(async () => {
+    const result = await f.api(token, 'GET', root + '/requests/' + id);
+    assert.equal(result.status, 200);
+    return terminal.has(result.body.request.status) ? result.body : null;
+  }, 'real model response');
+  return f;
+}
+
+async function allTextFiles(directory) {
+  let text = '';
+  for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+    const filename = path.join(directory, entry.name);
+    text += entry.isDirectory() ? await allTextFiles(filename) : fs.readFileSync(filename, 'utf8');
+  }
+  return text;
+}
+
+test('native manager publishes a private capability once; live API/MCP share receipts and isolate callers/context', options, async t => {
+  const f = await fixture(t), manager = f.manager;
+  assert.equal(manager.status().running, false); assert.equal(manager.status().port, f.port);
+  const publication = await f.publish(), root = '/v1/bots/' + publication;
+  await f.publish(); assert.equal(manager.status().publications.length, 1, 'repeat publish is idempotent');
+  const alice = await f.grant(publication), bob = await f.grant(publication, 'Bob'), reader = await f.grant(publication, 'Reader', true);
+  assert.notEqual(alice.token, bob.token); assert.match(alice.token, /^obs_/);
+  const stored = JSON.parse(fs.readFileSync(manager.file, 'utf8'));
+  assert.equal(stored.publications[0].grants[0].tokenHash, createHash('sha256').update(alice.token).digest('hex'));
+  assert.equal(fs.statSync(manager.file).mode & 0o777, 0o600);
+  assert(!JSON.stringify(manager.status()).includes('tokenHash'));
+  assert(!JSON.stringify(manager.status()).includes(alice.token));
+  assert.equal((await manager.start()).running, true);
+  await assert.rejects(manager.configure({ port: await freePort() }), { code: 'STOP_REQUIRED' });
+  const client = await f.mcp(publication, alice.token);
+  assert.equal((await client.listTools()).tools.length, 4);
+  assert.equal((await f.call(client, 'openbot_status')).backend, 'openbot');
+  assert.equal((await f.api(reader.token, 'GET', root)).status, 200);
+  assert.equal((await f.api(reader.token, 'POST', root + '/requests', request('reader-submit'))).status, 403);
+  const first = await f.api(alice.token, 'POST', root + '/requests', request('shared-id', 'ALICE_HISTORY_SECRET'));
+  assert.equal(first.status, 200);
+  const done = await f.done(alice.token, root, first.body.request.id);
+  assert.equal(done.request.status, 'done'); assert.match(done.request.text, /FIXTURE_RESULT: ALICE_HISTORY_SECRET/);
+  const duplicate = await f.call(client, 'openbot_submit', { request_id: 'shared-id', conversation_id: 'same-conversation', text: 'ALICE_HISTORY_SECRET' });
+  assert.equal(duplicate.duplicate, true); assert.equal(duplicate.request.id, first.body.request.id); assert.equal(f.calls.length, 1);
+  const same = await f.call(client, 'openbot_result', { request_id: first.body.request.id }); assert.deepEqual(same.request, done.request);
+  const follow = await f.call(client, 'openbot_submit', { request_id: 'follow', conversation_id: 'same-conversation', text: 'ALICE_FOLLOWUP' });
+  assert.equal((await f.done(alice.token, root, follow.request.id)).request.status, 'done');
+  assert(JSON.stringify(f.calls[1].messages).includes('ALICE_HISTORY_SECRET'));
+  const b = await f.api(bob.token, 'POST', root + '/requests', request('shared-id', 'BOB_OWN_HISTORY'));
+  assert.equal((await f.done(bob.token, root, b.body.request.id)).request.status, 'done');
+  assert.notEqual(b.body.request.id, first.body.request.id);
+  assert(!JSON.stringify(f.calls[2].messages).includes('ALICE_'));
+  for (const [method, suffix, body] of [['GET', '', undefined], ['POST', '/cancel', {}]]) {
+    assert.equal((await f.api(bob.token, method, root + '/requests/' + first.body.request.id + suffix, body)).status, 404);
+  }
+  assert.equal((await f.api(reader.token, 'POST', root + '/requests/' + first.body.request.id + '/cancel', {})).status, 403);
+  const prompts = JSON.stringify(f.calls);
+  assert(prompts.includes('PUBLISHED_PERSONA')); assert(!prompts.includes('PRIVATE_')); assert(!prompts.includes('OTHER_BOT_'));
+  assert(f.calls.every(call => !call.tools?.length));
+  const persisted = await allTextFiles(manager.home);
+  for (const secret of [alice.token, bob.token, reader.token, 'fixture-only-key']) assert(!persisted.includes(secret));
+  const upstream = fs.readFileSync(manager.credentialFile(alice.grantId), 'utf8');
+  assert.match(upstream, /^obi_/); assert.equal(fs.statSync(manager.credentialFile(alice.grantId)).mode & 0o777, 0o600);
+  assert(manager.status().metrics.requests > 0);
+  await client.close();
+  await manager.stop(); assert.equal(manager.status().running, false); await canBind(f.port);
+  assert.equal(fs.existsSync(path.join(manager.home, 'state/service.lock')), false);
+  assert(manager.status().metrics.requests > 0, 'stopped service retains actual metrics');
+  await manager.close();
+  f.manager = f.newManager(); assert.equal(f.manager.status().running, false, 'app restart never starts listener automatically');
+  assert(!JSON.stringify(f.manager.status()).includes(alice.token));
+  await f.manager.start();
+  const afterRestart = await f.api(alice.token, 'POST', root + '/requests', request('shared-id', 'ALICE_HISTORY_SECRET'));
+  assert.equal(afterRestart.body.duplicate, true); assert.equal(afterRestart.body.request.id, first.body.request.id); assert.equal(f.calls.length, 3);
+});
+
+test('revoking a caller cancels a real in-flight model request and blocks existing MCP authority', options, async t => {
+  const f = await fixture(t), pub = await f.publish(), root = '/v1/bots/' + pub;
+  const alice = await f.grant(pub), bob = await f.grant(pub, 'Bob'); await f.manager.start();
+  const client = await f.mcp(pub, alice.token);
+  await f.call(client, 'openbot_submit', { request_id: 'slow-revoke', conversation_id: 'slow', text: 'SLOW_REVOKE' });
+  const held = await until(() => f.slow[0], 'held model call');
+  const gateway = f.manager.gateway;
+  assert.equal(gateway.data.jobs[0].status, 'running');
+  await f.manager.revoke({ grantId: alice.grantId });
+  await until(() => held.closed && gateway.active.size === 0, 'abort of revoked model call');
+  assert.equal(gateway.data.jobs[0].status, 'canceled'); assert.equal(gateway.data.jobs[0].text, '');
+  held.respond();
+  assert.equal((await f.api(alice.token, 'GET', root)).status, 401);
+  await assert.rejects(client.callTool({ name: 'openbot_status', arguments: {} }));
+  assert.equal((await f.api(bob.token, 'GET', root)).status, 200);
+  assert(!f.manager.status().publications[0].grants.some(g => g.id === alice.grantId));
+  assert(!fs.readFileSync(gateway.file, 'utf8').includes('FIXTURE_RESULT: SLOW_REVOKE'));
+});
+
+for (const mutation of ['cli', 'delete']) test('live Bot ' + mutation + ' invalidates and cancels the running publication', options, async t => {
+  const f = await fixture(t), pub = await f.publish(), root = '/v1/bots/' + pub, alice = await f.grant(pub);
+  await f.manager.start();
+  await f.api(alice.token, 'POST', root + '/requests', request('slow-' + mutation, 'SLOW_' + mutation));
+  const held = await until(() => f.slow[0], 'held model call'), gateway = f.manager.gateway;
+  if (mutation === 'cli') f.state.bots[0].agent = { id: 'not-a-real-cli' }; else f.state.bots = f.state.bots.filter(b => b.id !== 'support');
+  f.manager.sync();
+  await until(() => held.closed && gateway.active.size === 0, 'Bot mutation abort');
+  assert.equal(gateway.data.jobs[0].status, 'canceled'); assert.equal(f.manager.status().publications[0].available, false);
+  const denied = await f.api(alice.token, 'POST', root + '/requests', request('must-not-replay'));
+  assert(denied.status >= 400); assert.equal(f.calls.length, 1);
+  await assert.rejects(f.manager.publish({ botId: 'support' }), { code: mutation === 'cli' ? 'CLI_ACP_UNSUPPORTED' : 'BOT_NOT_FOUND' });
+});
+
+test('occupied ports fail closed and can recover; serialized start/stop and close release listener and state lock', options, async t => {
+  const f = await fixture(t), pub = await f.publish(); await f.grant(pub);
+  const occupied = http.createServer(); await listen(occupied, f.port);
+  try {
+    await assert.rejects(f.manager.start(), { code: 'EADDRINUSE' });
+    assert.equal(f.manager.status().running, false); assert.equal(f.manager.gateway, null);
+    assert.equal(fs.existsSync(path.join(f.manager.home, 'state/service.lock')), false);
+  } finally { await closeServer(occupied); }
+  await f.manager.start();
+  const transitions = await Promise.all([f.manager.stop(), f.manager.start(), f.manager.stop(), f.manager.start()]);
+  assert.deepEqual(transitions.map(s => s.running), [false, true, false, true]);
+  await Promise.all([f.manager.close(), f.manager.close()]);
+  assert.equal(f.manager.status().running, false); await canBind(f.port);
+  assert.equal(fs.existsSync(path.join(f.manager.home, 'state/service.lock')), false);
+  await assert.rejects(f.manager.start(), { code: 'SERVICE_CLOSED' });
+});
+
+test('close during asynchronous startup never leaves a port or lock behind, and rejects queued restart', options, async t => {
+  let release, entered;
+  const gate = new Promise(resolve => { release = resolve; });
+  const reached = new Promise(resolve => { entered = resolve; });
+  const f = await fixture(t, { loadModule: async () => { entered(); await gate; return import('@openbot/bot-service'); } });
+  const pub = await f.publish(); await f.grant(pub);
+  const starting = f.manager.start(); await reached;
+  assert.equal(f.manager.isBusy(), true, 'pending startup must keep the owner process alive');
+  const stopped = f.manager.stop(); const restarted = f.manager.start();
+  const closing = f.manager.close();
+  const all = Promise.allSettled([starting, stopped, restarted, closing]); release();
+  const outcomes = await all;
+  assert.equal(outcomes[0].status, 'rejected'); assert.equal(outcomes[0].reason.code, 'SERVICE_CLOSED');
+  assert.equal(outcomes[1].status, 'rejected'); assert.equal(outcomes[1].reason.code, 'SERVICE_CLOSED');
+  assert.equal(outcomes[2].status, 'rejected'); assert.equal(outcomes[2].reason.code, 'SERVICE_CLOSED');
+  assert.equal(outcomes[3].status, 'fulfilled');
+  assert.equal(f.manager.status().running, false); await canBind(f.port);
+  assert.equal(fs.existsSync(path.join(f.manager.home, 'state/service.lock')), false);
+});
+
+test('corrupt owner settings refuse backup fallback and never reopen a saved listener', options, async t => {
+  const f = await fixture(t), pub = await f.publish(); const alice = await f.grant(pub);
+  await f.manager.start(); await f.manager.close();
+  const original = fs.readFileSync(f.manager.file, 'utf8');
+  fs.writeFileSync(f.manager.file + '.bak', original, { mode: 0o600 });
+  fs.writeFileSync(f.manager.file, '{broken settings', { mode: 0o600 });
+  const cold = f.newManager();
+  assert.equal(cold.status().running, false); assert.equal(cold.status().publications.length, 0); assert(cold.status().error);
+  await assert.rejects(cold.start(), { code: 'STATE_UNAVAILABLE' });
+  await assert.rejects(cold.configure({ port: f.port }), { code: 'STATE_UNAVAILABLE' });
+  assert.equal(fs.readFileSync(cold.file, 'utf8'), '{broken settings');
+  assert(!JSON.stringify(cold.status()).includes(alice.token)); await canBind(f.port);
+});
+
+test('stopping an active request persists interruption; removing its last publication cancels and closes the endpoint', options, async t => {
+  const f = await fixture(t), pub = await f.publish(), root = '/v1/bots/' + pub, alice = await f.grant(pub);
+  await f.manager.start();
+  const first = await f.api(alice.token, 'POST', root + '/requests', request('stop-active', 'SLOW_STOP'));
+  assert.equal(first.status, 200);
+  const held = await until(() => f.slow[0], 'held request before stop'), gateway = f.manager.gateway;
+  await f.manager.stop();
+  await until(() => held.closed && gateway.active.size === 0, 'model connection closes on stop');
+  assert.equal(gateway.data.jobs[0].status, 'interrupted'); assert.equal(f.manager.status().running, false);
+  assert.equal(f.manager.status().publications[0].recent[0].status, 'interrupted'); await canBind(f.port);
+  await f.manager.start();
+  const duplicate = await f.api(alice.token, 'POST', root + '/requests', request('stop-active', 'SLOW_STOP'));
+  assert.equal(duplicate.body.duplicate, true); assert.equal(duplicate.body.request.status, 'interrupted');
+  assert.equal(duplicate.body.request.id, first.body.request.id); assert.equal(f.calls.length, 1);
+  await f.api(alice.token, 'POST', root + '/requests', request('remove-active', 'SLOW_REMOVE'));
+  const second = await until(() => f.slow[1], 'held request before unpublish'), resumedGateway = f.manager.gateway;
+  await f.manager.remove({ publicationId: pub });
+  await until(() => second.closed && resumedGateway.active.size === 0, 'model connection closes on unpublish');
+  assert.equal(resumedGateway.data.jobs[1].status, 'canceled');
+  assert.equal(f.manager.status().publications.length, 0); assert.equal(f.manager.status().running, false);
+  assert.equal(fs.existsSync(path.join(f.manager.home, 'state/service.lock')), false); await canBind(f.port);
+});
+
+test('failed grant reload closes ingress, revokes the unreturned binding and rolls back owner settings', options, async t => {
+  const f = await fixture(t), pub = await f.publish(), alice = await f.grant(pub); await f.manager.start();
+  f.manager.service.reload = async () => { throw new Error('owned reload storage failure'); };
+  await assert.rejects(f.grant(pub, 'Never delivered'), { code: 'SERVICE_RELOAD_FAILED' });
+  assert.equal(f.manager.status().running, false); await canBind(f.port);
+  const grants = JSON.parse(fs.readFileSync(f.manager.file, 'utf8')).publications[0].grants;
+  assert.deepEqual(grants.map(g => g.id), [alice.grantId]);
+  assert.deepEqual(f.manager.status().publications[0].grants.map(g => g.id), [alice.grantId]);
+  const bindings = f.manager.gateway.data.bindings;
+  assert.equal(bindings.length, 2); assert.equal(bindings.find(b => b.id !== alice.grantId).enabled, false);
+  assert.equal(bindings.find(b => b.id === alice.grantId).enabled, true);
+  await f.manager.start();
+  assert.equal((await f.api(alice.token, 'GET', '/v1/bots/' + pub)).status, 200);
+});
+
+// The real catalog supplies routing only; external sessions keep their own journal.
+test('published API binding drift cancels its isolated session without using personal outcomes', options, async t => {
+  const { ExecutorCatalog } = require('../src/executor-catalog');
+  const f = await fixture(t);
+  const catalog = new ExecutorCatalog({resolveApiBinding: bot => ({executorId:bot.harness || 'dsh',
+    model:bot.model || f.config.effective(bot.providerId).model})});
+  f.manager.bindingForBot = bot => catalog.bindingForBot(bot);
+  const bot = f.state.bots[0];
+  bot.executorBinding = {schema:1, executorId:'legacy', transport:null, model:'fixture-model',revision:0,generation:0};
+  bot.executorState = {status:'unknown',runId:'personal-uncertain'};
+  const personal = JSON.stringify({messages:bot.messages,memory:bot.memory,outcome:bot.executorState});
+  const pub = await f.publish(), root = '/v1/bots/' + pub, alice = await f.grant(pub);
+  await f.manager.start();
+  await f.api(alice.token,'POST',root+'/requests',request('binding-drift','SLOW_BINDING'));
+  const held=await until(()=>f.slow[0],'isolated model started');
+  bot.executorBinding.model='changed-without-matching-config';
+  f.manager.sync();
+  await until(()=>held.closed && f.manager.gateway.active.size===0,'binding mismatch aborts external request');
+  assert.equal(f.manager.availability(bot),'EXECUTOR_BINDING_CHANGED');
+  assert.equal(f.manager.gateway.data.jobs[0].status,'canceled');
+  await assert.rejects(f.manager.publish({botId:bot.id}),{code:'EXECUTOR_BINDING_CHANGED'});
+  assert.equal(JSON.stringify({messages:bot.messages,memory:bot.memory,outcome:bot.executorState}),personal);
+  assert.equal(f.calls.length,1);
+  bot.executorBinding.model='fixture-model';
+  assert.equal(f.manager.availability(bot),'');
+  f.manager.bindingForBot=async value=>catalog.bindingForBot(value);
+  assert.equal(f.manager.availability(bot),'EXECUTOR_BINDING_CHANGED','asynchronous routing checks fail closed');
+});

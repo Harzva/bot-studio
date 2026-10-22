@@ -6,9 +6,14 @@ const {appAction}=require('./ui-helpers');
 const assert = require('assert/strict');
 const fs = require('fs'), path = require('path'), os = require('os'), http = require('http'), crypto = require('crypto');
 const { _electron } = require('playwright-core');
+const { gracefulClose } = require('./org-chart-fixtures');
+const { waitForProfileArchive } = require('../src/unified-workspace-profile');
+const { execFileSync } = require('node:child_process');
+const { validateConsolidatedCandidate } = require('./consolidation-candidate-helper');
 const { Config } = require('../src/config');
 const { NodeRuntime } = require('../node/runtime');
 const { createNodeServer } = require('../node/server');
+const { BROWSER_TOOLS } = require('../src/delegation');
 const { fingerprint } = require('../scripts/build-manifest');
 const root = path.resolve(__dirname, '..'), pkg = require('../package.json');
 const selected = process.env.OPENBOT_E2E_APP && path.resolve(process.env.OPENBOT_E2E_APP);
@@ -69,7 +74,12 @@ const fixture = http.createServer(async (req, res) => {
       entry.readResults = tasks.map(t => ({ id: t.id, botId: t.botId, status: t.status, conclusion: t.conclusion }));
       return reply(res, body, 'REMOTE_REAL_SUMMARY NODE_ALPHA_ACTUAL_TITLE + NODE_BETA_ACTUAL_TITLE');
     }
-    assert(body.tools.length && body.tools.every(t => t.function.name.startsWith('screen_')), 'node model only receives screen tools');
+    const offered = body.tools.map(tool => tool.function.name).sort();
+    assert.deepEqual(offered, [...BROWSER_TOOLS].sort(), 'Node model receives exactly the host-authorized browser/screen catalog, without desktop, tasks or settings tools');
+    entry.offeredTools = offered;
+    entry.browserDomObservationSeen = body.messages.some(message => typeof message.content === 'string' && message.content.includes('当前网页的新结构观察'));
+    // This scenario intentionally calls screen_open, whose production tool
+    // returns a real capture. It does not claim browser_click/fill acceptance.
     if (step === 1) return reply(res, body, null, [call('open_' + name, 'screen_open', { botId: ids[name], url: origin + '/page/' + name })]);
     assert.equal(step, 2); const opened = toolResults(body, 'screen_open'); assert.equal(opened.length, 1); assert(opened[0].ok);
     const frames = body.messages.flatMap(m => Array.isArray(m.content) ? m.content.filter(c => c.type === 'image_url') : []);
@@ -105,7 +115,7 @@ async function seed() {
 }
 async function inspectBuild() {
   const expected = fingerprint();
-  const runtimeFiles = Object.fromEntries(Object.entries(expected.files).filter(([name]) => !['package.json', 'package-lock.json'].includes(name)));
+  const runtimeFiles = Object.fromEntries(Object.entries(expected.files).filter(([name]) => !['package.json', 'package-lock.json'].includes(name)).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
   const groups = [...new Set(Object.keys(runtimeFiles).map(name => name.includes('/') ? name.split('/')[0] : name))];
   const actual = await app.evaluate(({ app }, names) => {
     const load = process.getBuiltinModule('module').createRequire(app.getAppPath() + '/package.json');
@@ -114,7 +124,7 @@ async function inspectBuild() {
     names.forEach(visit);
     const info = path.join(app.getAppPath(), 'build-info.json'), build = fs.existsSync(info) ? JSON.parse(fs.readFileSync(info)) : null, pkg = load(app.getAppPath() + '/package.json');
     return { version: app.getVersion(), packaged: app.isPackaged, executablePath: process.execPath, appPath: app.getAppPath(), userData: app.getPath('userData'),
-      runtimeSha256: hash(JSON.stringify(files)), packageIdentity: { name: pkg.name, version: pkg.version, main: pkg.main, dependencies: pkg.dependencies }, sourceSha256: build?.sourceSha256 || null };
+      runtimeSha256: hash(JSON.stringify(Object.fromEntries(Object.entries(files).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)))), runtimeDigestOrder: 'sorted-paths', packageIdentity: { name: pkg.name, version: pkg.version, main: pkg.main, dependencies: pkg.dependencies }, sourceSha256: build?.sourceSha256 || null };
   }, groups);
   assert.equal(actual.version, pkg.version); assert.equal(actual.userData, desktopDir);
   assert.deepEqual(actual.packageIdentity, { name: pkg.name, version: pkg.version, main: pkg.main, dependencies: pkg.dependencies });
@@ -124,12 +134,43 @@ async function inspectBuild() {
   } else { assert(!actual.packaged); actual.sourceSha256 = expected.sourceSha256; }
   return actual;
 }
+const sourceBefore = fingerprint().sourceSha256, teardown = [], archiveProofs = [];
+function validateCandidate() {
+  assert.equal(fingerprint().sourceSha256, sourceBefore, 'Runtime source changed');
+  if (selected) assert(validateConsolidatedCandidate(selected, output, root), 'Use exact owned consolidated candidate');
+}
+async function archiveAfterExit(home) {
+  const started = Date.now();
+  try {
+    const result = await waitForProfileArchive({ home, timeoutMs: 30000 });
+    assert(['complete', 'unused'].includes(result.status));
+    if (result.status === 'unused') assert(!fs.existsSync(path.join(home, 'unified-workspace/workspace.db')));
+    const helpers = execFileSync('ps', ['-axo', 'pid=,command='], { encoding: 'utf8' }).split('\n').filter(line => line.includes(' --archive-after-exit ' + home + ' '));
+    assert.deepEqual(helpers, [], 'Owned profile archive helper must exit before restart/removal');
+    archiveProofs.push({ ok: true, home, elapsedMs: Date.now() - started, result, ownedHelpers: [] });
+  } catch (error) {
+    archiveProofs.push({ ok: false, home, elapsedMs: Date.now() - started, error: { code: error.code, message: error.message } });
+    throw error;
+  }
+}
+async function closeApp() {
+  if (!app) return;
+  const closing = app; app = null; page = null;
+  try { teardown.push(await gracefulClose(closing, output, { timeoutMs: 55000 })); await archiveAfterExit(desktopDir); }
+  catch (error) { teardown.push(error.quitProof || { graceful: false, error: error.message }); throw error; }
+}
 async function launch() {
+  validateCandidate();
   const env = { ...process.env, OPENBOT_USERDATA: desktopDir };
   for (const key of Object.keys(env)) if (/^(ELECTRON_RUN_AS_NODE|NODE_OPTIONS|GROKBOT_USERDATA|OPENBOT_LIVE_PROVIDERS_FILE)$|(?:API_KEY|API_BASE|BASE_URL)$/.test(key)) delete env[key];
   app = await _electron.launch({ executablePath: executable || require('electron'), args: executable ? [] : [root], cwd: root, env, timeout: 25000 });
   for (const [stream, pipe] of [['stdout', app.process().stdout], ['stderr', app.process().stderr]]) if (pipe) pipe.on('data', b => logs.push({ stream, text: String(b) }));
-  page = await app.firstWindow(); page.on('pageerror', e => runtimeErrors.push(e.message)); await page.locator('.bot-item').first().waitFor(); actualBuild = await inspectBuild();
+  page = await app.firstWindow(); page.on('pageerror', e => runtimeErrors.push(e.message));
+  await page.locator('#chat-input').waitFor();
+  const state = await page.evaluate(() => window.grokbot.loadState());
+  assert.equal(state.activeId, ids.brain); assert.equal(state.primaryBotId, ids.brain);
+  assert.equal(await page.locator('.bot-item[data-id="' + ids.brain + '"]').count(), 1, 'Retained primary exists even when Jarvis sidebar is collapsed');
+  actualBuild = await inspectBuild();
   await page.evaluate(() => {
     window.__remoteApprovals = []; window.__remoteTools = [];
     window.grokbot.onToolApproval(e => window.__remoteApprovals.push(e)); window.grokbot.onToolEvent(e => window.__remoteTools.push(e));
@@ -152,6 +193,7 @@ async function snapshot(label) { await page.screenshot({ path: path.join(output,
   await seed(); await launch();
   if (useCloudWizard) {
     await appAction(page, '#btn-cloud'); await page.locator('#cloud-existing').waitFor(); await snapshot('cloud-entry');
+    assert.match(await page.locator('[data-cloud-step="choose"]').innerText(), /账号登录、二维码配对和手机端还在后续阶段/);
     await page.locator('#cloud-new').click();
     assert.equal(await page.locator('#cloud-server-target').isVisible(), true);
     assert.equal(await page.locator('.cloud-providers a').count(), 3);
@@ -237,13 +279,14 @@ async function snapshot(label) { await page.screenshot({ path: path.join(output,
 })().catch(e => { failure = { message: e.message, stack: e.stack }; console.error(e.stack); process.exitCode = 1; }).finally(async () => {
   fs.mkdirSync(output, { recursive: true });
   if (page && !page.isClosed()) try { await snapshot('final'); fs.writeFileSync(path.join(output, 'remote-node-dom.txt'), await page.locator('body').innerText()); toolEvents.push(...await page.evaluate(() => window.__remoteTools || [])); } catch (_) {}
-  if (app) await app.close().catch(e => { failure ||= { message: e.message }; process.exitCode = 1; });
+  if (app) await closeApp().catch(e => { failure ||= { message: e.message }; process.exitCode = 1; });
   const nodeTasks = runtime?.execution?.tasks().tasks || [], nodeHistory = runtime?.execution?.history?.data || null;
   if (nodeServer) await nodeServer.close().catch(() => {});
   fixture.closeAllConnections(); await new Promise(resolve => fixture.close(resolve));
-  fs.writeFileSync(path.join(output, 'remote-node-receipt.json'), JSON.stringify({ version: pkg.version, actualBuild, realProviders: false,
-    environment: 'Real native Electron IPC + separate Node process HTTP executor + two actual persistent Chromium contexts + owned loopback model/page fixtures',
+  try { validateCandidate(); } catch (error) { failure ||= { message: error.message }; process.exitCode = 1; }
+  fs.writeFileSync(path.join(output, 'remote-node-receipt.json'), JSON.stringify({ ok: !failure && results.length === totalPlanned, checks: results, teardown, archiveProofs, sourceBefore, sourceAfter: fingerprint().sourceSha256, version: pkg.version, actualBuild, realProviders: false,
+    environment: 'Actual packaged Electron IPC + source NodeRuntime in the separate test Node process + two persistent Chromium contexts + owned loopback chatOnce model/page fixtures; no production or remote cloud deployment',
     passed: results.length, totalPlanned, cloudWizard:useCloudWizard, failed: failure ? 1 : 0, results, requests, pageRequests, runtimeErrors, nodeTasks, nodeHistory, toolEvents, ...(failure ? { failure } : {}) }, null, 2) + '\n');
   for (const stream of ['stdout', 'stderr']) fs.writeFileSync(path.join(output, 'remote-node-' + stream + '.log'), logs.filter(l => l.stream === stream).map(l => l.text).join(''));
-  fs.rmSync(owned, { recursive: true, force: true }); console.log(results.length + '/'+totalPlanned+' passed' + (failure ? '; failed' : ''));
+  if (!failure) fs.rmSync(owned, { recursive: true, force: true, maxRetries: 6, retryDelay: 150 }); console.log(results.length + '/'+totalPlanned+' passed' + (failure ? '; failed' : ''));
 });

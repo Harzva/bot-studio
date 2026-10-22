@@ -5,9 +5,9 @@
  * - .bot-avatar-stack wraps the main .ob-avatar (its direct child).
  * - .bot-peer-overlay is a passive, decorative priority-peer avatar. It may
  *   carry data-peer-direction="outgoing" or "incoming", contain one .ob-avatar,
- *   an optional .bot-peer-count, and a small .bot-peer-arrow SVG.
- * - .bot-task-route contains the delegator and worker avatars as direct
- *   .ob-avatar children. Its parent .task-item owns data-interaction-phase.
+ *   and an optional .bot-peer-count.
+ * - .bot-peer-flow is an aria-hidden connector shown only in the Bot sidebar.
+ * - .bot-task-route contains the passive task identity avatar in the chat strip.
  *
  * These cues keep the existing row/button hit areas and message hierarchy.
  * They only expose a relationship when the renderer has real peer/task data.
@@ -17,7 +17,6 @@
 .bot-avatar-stack{
   --bot-stack-size:32px;
   --bot-peer-size:14px;
-  --bot-peer-arrow-color:var(--text-3);
   position:relative;
   display:inline-grid;
   place-items:center;
@@ -113,81 +112,91 @@
   bottom:-8px;
 }
 
-/* Direction is carried by a quiet arrow between the main face and its peer.
-   The renderer keeps each SVG a passive sibling of its overlay, so the
-   arrow remains behind the peer badge and never changes the row hit area. */
-.bot-avatar-stack > .bot-peer-arrow{
+/* The short connector is rendered only for Bot rows in the sidebar. */
+.bot-peer-flow{display:none}
+#bot-list .bot-avatar-stack > .bot-peer-flow:not([hidden]){display:block}
+#bot-list .bot-avatar-stack > .bot-peer-flow[hidden]{display:none!important}
+#bot-list .bot-avatar-stack > .bot-peer-overlay{z-index:auto;right:0}
+#bot-list .bot-avatar-stack > .bot-peer-overlay[data-peer-direction="incoming"]{top:0;right:0;bottom:auto}
+#bot-list .bot-avatar-stack > .bot-peer-overlay[data-peer-direction="outgoing"]{top:auto;right:0;bottom:0}
+#bot-list .bot-avatar-stack > .bot-peer-flow{
+  --bot-peer-flow-line:color-mix(in srgb,var(--text-3) 72%,transparent);
+  --bot-peer-flow-dot:var(--text-2);
   position:absolute;
-  /* Keep the short arrowhead visible where the peer badge overlaps the
-     primary face; the line remains passive and visually quiet. */
-  z-index:3;
-  display:block;
-  width:14px;
-  height:14px;
+  z-index:2;
+  left:0;
+  top:0;
+  width:52px;
+  height:32px;
   margin:0;
   overflow:visible;
-  color:var(--bot-peer-arrow-color);
-  fill:currentColor;
-  stroke:currentColor;
-  stroke-width:1.35;
-  stroke-linecap:round;
-  stroke-linejoin:round;
-  opacity:.82;
   pointer-events:none;
 }
-.bot-avatar-stack > .bot-peer-arrow[hidden]{display:none!important}
-.bot-avatar-stack > .bot-peer-arrow :is(path,polyline,polygon,line){
-  vector-effect:non-scaling-stroke;
+#bot-list .bot-peer-overlay > .bot-peer-count{z-index:3;right:0}
+#bot-list .bot-peer-flow-line{
+  position:absolute;
+  left:31px;
+  top:20px;
+  width:7.5px;
+  height:1.5px;
+  border-radius:1px;
+  background:var(--bot-peer-flow-line);
+  transform-origin:left center;
+  transform:rotate(17deg);
 }
-.bot-avatar-stack > .bot-peer-arrow[data-peer-direction="outgoing"]{
-  left:calc(50% + 2px);
-  top:calc(50% + 2px);
-  transform-origin:0 50%;
-  transform:rotate(45deg);
+#bot-list .bot-peer-flow-dot{
+  position:absolute;
+  left:34.8px;
+  top:21.8px;
+  width:5px;
+  height:5px;
+  border:1px solid color-mix(in srgb,var(--bg) 50%,var(--text));
+  border-radius:50%;
+  background:var(--bot-peer-flow-dot);
+  transform:translate(-50%,-50%);
 }
-.bot-avatar-stack > .bot-peer-arrow[data-peer-direction="incoming"]{
-  left:calc(100% - 6px);
-  top:-2px;
-  transform-origin:0 50%;
-  transform:rotate(135deg);
+#bot-list .bot-peer-flow[data-peer-direction="outgoing"] .bot-peer-flow-line{
+  left:31px;
+  top:20px;
+  transform:rotate(17deg);
 }
-.bot-peer-overlay[data-interaction-phase="running"]{
-  --bot-peer-arrow-color:color-mix(in srgb,var(--ok) 66%,var(--text-3));
+#bot-list .bot-peer-flow[data-peer-direction="incoming"] .bot-peer-flow-line{
+  left:31px;
+  top:10.5px;
+  transform:rotate(-17deg);
 }
-.bot-peer-overlay[data-interaction-phase="approval"]{
-  --bot-peer-arrow-color:#986512;
+#bot-list .bot-peer-flow[data-peer-direction="incoming"] .bot-peer-flow-dot{
+  top:10.2px;
+}
+#bot-list .bot-peer-flow[data-interaction-phase="running"]{
+  --bot-peer-flow-line:color-mix(in srgb,var(--ok) 78%,var(--border));
+  --bot-peer-flow-dot:#fff2a6;
+}
+#bot-list .bot-peer-flow[data-interaction-phase="approval"]{
+  --bot-peer-flow-line:color-mix(in srgb,#986512 46%,var(--border));
+  --bot-peer-flow-dot:#986512;
 }
 @media(prefers-color-scheme:dark){
-  .bot-peer-overlay[data-interaction-phase="approval"]{
-    --bot-peer-arrow-color:#d8b264;
+  #bot-list .bot-peer-flow[data-interaction-phase="approval"]{
+    --bot-peer-flow-line:color-mix(in srgb,#d8b264 52%,var(--border));
+    --bot-peer-flow-dot:#d8b264;
   }
 }
-.bot-peer-overlay > .bot-peer-arrow{
-  position:absolute;
-  z-index:0;
-  display:block;
-  width:14px;
-  height:14px;
-  overflow:visible;
-  color:var(--bot-peer-arrow-color);
-  fill:currentColor;
-  stroke:currentColor;
-  stroke-width:1.35;
-  stroke-linecap:round;
-  stroke-linejoin:round;
-  pointer-events:none;
+#bot-list .bot-peer-flow[data-interaction-phase="running"][data-peer-direction="outgoing"] .bot-peer-flow-dot{
+  animation:bot-peer-flow-outgoing 1.35s ease-in-out infinite;
 }
-.bot-peer-overlay > .bot-peer-arrow[data-peer-direction="outgoing"]{
-  left:-8px;
-  top:-8px;
-  transform-origin:0 50%;
-  transform:rotate(45deg);
+#bot-list .bot-peer-flow[data-interaction-phase="running"][data-peer-direction="incoming"] .bot-peer-flow-dot{
+  animation:bot-peer-flow-incoming 1.35s ease-in-out infinite;
 }
-.bot-peer-overlay > .bot-peer-arrow[data-peer-direction="incoming"]{
-  left:-8px;
-  top:4px;
-  transform-origin:0 50%;
-  transform:rotate(135deg);
+@keyframes bot-peer-flow-outgoing{
+  0%{left:31.3px;top:20.7px;opacity:.82;transform:translate(-50%,-50%) scale(.9)}
+  72%{left:38.3px;top:22.9px;opacity:1;transform:translate(-50%,-50%) scale(1)}
+  100%{left:38.3px;top:22.9px;opacity:.82;transform:translate(-50%,-50%) scale(.9)}
+}
+@keyframes bot-peer-flow-incoming{
+  0%{left:38.3px;top:9.1px;opacity:.82;transform:translate(-50%,-50%) scale(.9)}
+  72%{left:31.3px;top:11.3px;opacity:1;transform:translate(-50%,-50%) scale(1)}
+  100%{left:31.3px;top:11.3px;opacity:.82;transform:translate(-50%,-50%) scale(.9)}
 }
 .bot-peer-overlay > :is(.ob-avatar,.avatar),
 .bot-peer-overlay > .bot-peer-count{
@@ -198,12 +207,21 @@
 /* The sidebar remains a full-row control. The visual stack never steals a
    click or creates a second tab stop. */
 #bot-list .bot-item .bot-avatar-stack{
-  --bot-stack-size:32px;
-  flex-basis:32px;
-  width:32px;
+  --bot-stack-size:52px;
+  flex-basis:52px;
+  width:52px;
   height:32px;
-  min-width:32px;
+  min-width:52px;
   min-height:32px;
+}
+#bot-list .bot-avatar-stack > :is(.ob-avatar,.avatar){
+  justify-self:start;
+  align-self:center;
+  width:32px!important;
+  height:32px!important;
+  min-width:32px!important;
+  min-height:32px!important;
+  flex:0 0 32px!important;
 }
 #bot-list .bot-item>.bot-select{z-index:1}
 #bot-list .bot-item .bot-avatar-stack{z-index:0}
@@ -252,43 +270,16 @@
 
 /* ---------- Delegation route inside the existing task strip ---------- */
 #task-strip .bot-task-route{
-  --bot-route-color:var(--text-3);
-  --bot-route-line:var(--border);
   position:relative;
   display:inline-flex;
   align-items:center;
-  justify-content:space-between;
-  flex:0 0 54px;
-  width:54px;
-  min-width:54px;
+  justify-content:center;
+  flex:0 0 22px;
+  width:22px;
+  min-width:22px;
   height:24px;
   margin:-1px 0;
-  isolation:isolate;
   pointer-events:none;
-}
-#task-strip .bot-task-route::before{
-  content:"";
-  position:absolute;
-  z-index:-1;
-  left:12px;
-  right:12px;
-  top:50%;
-  height:1px;
-  background:var(--bot-route-line);
-  transform:translateY(-50%);
-  transform-origin:left center;
-}
-#task-strip .bot-task-route::after{
-  content:"";
-  position:absolute;
-  z-index:-1;
-  top:50%;
-  right:9px;
-  width:5px;
-  height:5px;
-  border-top:1px solid var(--bot-route-color);
-  border-right:1px solid var(--bot-route-color);
-  transform:translateY(-50%) rotate(45deg);
 }
 #task-strip .bot-task-route > :is(.ob-avatar,.avatar){
   position:relative;
@@ -307,97 +298,15 @@
   width:22px;
   height:22px;
 }
-#task-strip .bot-task-route[data-interaction-phase="queued"],
-#task-strip .task-item[data-interaction-phase="queued"] .bot-task-route{
-  --bot-route-color:var(--text-3);
-}
-#task-strip .bot-task-route[data-interaction-phase="running"],
-#task-strip .task-item[data-interaction-phase="running"] .bot-task-route{
-  --bot-route-color:var(--ok);
-  --bot-route-line:color-mix(in srgb,var(--ok) 54%,var(--border));
-}
-#task-strip .bot-task-route[data-interaction-phase="approval"],
-#task-strip .task-item[data-interaction-phase="approval"] .bot-task-route{
-  --bot-route-color:#986512;
-  --bot-route-line:color-mix(in srgb,#986512 42%,var(--border));
-}
-#task-strip .bot-task-route[data-interaction-phase="paused"],
-#task-strip .task-item[data-interaction-phase="paused"] .bot-task-route{
-  --bot-route-color:var(--text-3);
-  --bot-route-line:var(--border);
-  opacity:.78;
-}
-@media(prefers-color-scheme:dark){
-  #task-strip .bot-task-route[data-interaction-phase="approval"],
-  #task-strip .task-item[data-interaction-phase="approval"] .bot-task-route{
-    --bot-route-color:#d8b264;
-    --bot-route-line:color-mix(in srgb,#d8b264 48%,var(--border));
-  }
-}
-
-/* Only a real running phase gets motion: a short arrival and a restrained
-   transfer pulse. Approval and paused states remain still and inspectable. */
-@keyframes bot-task-route-enter{
-  from{opacity:.35;transform:translateX(-3px)}
-  to{opacity:1;transform:none}
-}
-@keyframes bot-task-route-transfer{
-  0%,100%{opacity:.62;transform:translateY(-50%) scaleX(.72)}
-  50%{opacity:1;transform:translateY(-50%) scaleX(1)}
-}
-#task-strip .bot-task-route[data-interaction-phase="running"],
-#task-strip .task-item[data-interaction-phase="running"] .bot-task-route{
-  animation:bot-task-route-enter 180ms ease-out both;
-}
-#task-strip .bot-task-route[data-interaction-phase="running"]::before,
-#task-strip .task-item[data-interaction-phase="running"] .bot-task-route::before{
-  animation:bot-task-route-transfer 1.8s ease-in-out 180ms infinite;
-}
-#task-strip .bot-task-route[data-interaction-phase="running"]::after,
-#task-strip .task-item[data-interaction-phase="running"] .bot-task-route::after{
-  animation:bot-task-route-arrow 1.8s ease-in-out 180ms infinite;
-}
-@keyframes bot-task-route-arrow{
-  0%,100%{opacity:.62;transform:translate(-2px,-50%) rotate(45deg)}
-  50%{opacity:1;transform:translate(1px,-50%) rotate(45deg)}
-}
-#task-strip .bot-task-route[data-interaction-phase="approval"],
-#task-strip .bot-task-route[data-interaction-phase="paused"],
-#task-strip .task-item[data-interaction-phase="approval"] .bot-task-route,
-#task-strip .task-item[data-interaction-phase="paused"] .bot-task-route,
-#task-strip .bot-task-route[data-interaction-phase="approval"]::before,
-#task-strip .bot-task-route[data-interaction-phase="paused"]::before,
-#task-strip .task-item[data-interaction-phase="approval"] .bot-task-route::before,
-#task-strip .task-item[data-interaction-phase="paused"] .bot-task-route::before,
-#task-strip .bot-task-route[data-interaction-phase="approval"]::after,
-#task-strip .bot-task-route[data-interaction-phase="paused"]::after,
-#task-strip .task-item[data-interaction-phase="approval"] .bot-task-route::after,
-#task-strip .task-item[data-interaction-phase="paused"] .bot-task-route::after{
-  animation:none;
-}
 @media(prefers-reduced-motion:reduce){
   .bot-avatar-stack *,
-  #task-strip .bot-task-route,
-  #task-strip .bot-task-route::before,
-  #task-strip .bot-task-route::after{
+  #task-strip .bot-task-route{
     animation:none!important;
     transition:none!important;
   }
 }
 body[data-companion-mode="quiet"] .bot-avatar-stack *,
-body[data-companion-mode="quiet"] #task-strip .bot-task-route,
-body[data-companion-mode="quiet"] #task-strip .bot-task-route::before,
-body[data-companion-mode="quiet"] #task-strip .bot-task-route::after{
+body[data-companion-mode="quiet"] #task-strip .bot-task-route{
   animation:none!important;
   transition:none!important;
-}
-
-@media(max-width:560px){
-  #task-strip .bot-task-route{
-    flex-basis:50px;
-    width:50px;
-    min-width:50px;
-  }
-  #task-strip .bot-task-route::before{left:11px;right:11px}
-  #task-strip .bot-task-route::after{right:8px}
 }

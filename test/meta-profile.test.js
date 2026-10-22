@@ -22,6 +22,7 @@ const bot = (extra = {}) => ({ id: 'brain', name: 'HarvisBrain', title: '组织�
 const state = (extra = {}) => ({ version: 6, bots: [bot()], primaryBotId: 'brain', activeId: 'brain', orgMinimal: true,
   showProgress: false, showToolDetails: true, showBotInteractions: false, chatHistorySide: 'right',
   companionMode: 'quiet', configOpen: false, view: 'board', boardLayout: 'stack',
+  sidebarViews: ['bots', 'projects', 'files'], sidebarSwitchStyle: 'tabs',
   boardDrafts: { brain: 'SECRET_BOARD_DRAFT' }, boardCanvas: { 'SECRET_LAYOUT': {} },
   shared: { skills: [{ id: 'shared_research', name: '共享调研', desc: '引用证据' }], files: [{ name: 'SECRET_SHARED_FILE', content: 'SECRET_SHARED_BYTES' }] }, ...extra });
 const config = (extra = {}) => ({ profiles: [api()], activeProfileId: 'api_main', apiKey: 'SECRET_LEGACY',
@@ -102,7 +103,7 @@ test('configuration round trip preserves actual Bot fields, explicit primary and
   assert.equal(result.state.activeId, result.state.primaryBotId);
   const added = result.state.bots[1], original = profile.bots[1];
   for (const key of ['name', 'title', 'section', 'avatar', 'color', 'persona', 'model', 'harness', 'temperature', 'agent', 'skills', 'toolsEnabled', 'containerEnabled']) assert.deepEqual(added[key], original[key], key);
-  for (const key of Object.keys(profile.preferences)) assert.equal(result.state[key], source[key], key);
+  for (const key of Object.keys(profile.preferences)) assert.deepEqual(result.state[key], source[key], key);
   assert.deepEqual(result.state.shared.skills, source.shared.skills);
   assert.equal(result.configData.activeProfileId, result.report.providerIdMap.api_main);
   assert.equal(result.report.counts.screenEnabled, 2, 'primary role grants screen even with configured flag false');
@@ -225,7 +226,7 @@ test('preserve-primary preference keeps local role; flags are preserved and effe
   assert.equal(result.state.primaryBotId, 'local'); assert.equal(result.state.activeId, 'local');
   assert.equal(result.state.showBotInteractions, true); assert.equal(result.report.preferencesApplied, false);
   assert.equal(result.report.primaryChanged, false);
-  assert.deepEqual(effectiveBotPermissions(result.state, 'brain'), { manageBots: false, container: true, screen: false });
+  assert.deepEqual(effectiveBotPermissions(result.state, 'brain'), { manageBots: false, container: true, screen: false, desktop: false });
   assert.equal(result.state.bots[1].toolsEnabled, false); assert.equal(result.state.bots[1].containerEnabled, true);
   assert.equal(result.state.bots[1].permissionRevision, 0);
 });
@@ -299,7 +300,7 @@ test('explicit primary can be absent and is never inferred from first Bot or Har
   const withLocalPrimary = planImport(profile, receiving, {});
   assert.equal(withLocalPrimary.ok, true); assert.equal(withLocalPrimary.state.primaryBotId, 'local');
   assert.equal(withLocalPrimary.report.importedPrimaryBotId, null);
-  assert.deepEqual(effectiveBotPermissions(withLocalPrimary.state, 'brain'), { manageBots: false, container: false, screen: false });
+  assert.deepEqual(effectiveBotPermissions(withLocalPrimary.state, 'brain'), { manageBots: false, container: false, screen: false, desktop: false });
   assert.throws(() => exported(state({ primaryBotId: 'missing' })), /主 Bot/);
 });
 
@@ -418,4 +419,8 @@ test('typed Bot tags round trip as configuration, never as space authority or ta
   const target = state({ botMode: 'space', activeSpaceId: 'old_space' });
   assert.equal(planImport(jarvis, target, config()).state.botMode, 'jarvis');
   assert.equal(planImport(jarvis, target, config(), { applyPreferences: false }).state.botMode, 'space');
+});
+test('optional global and per-BOT bilingual labels roundtrip without importing authority',()=>{
+ const source=state({botRoleLabels:{primary:{zh:'总协调',en:'Coordinator'}},bots:[bot({roleLabelOverrides:{member:{en:'Specialist'}}})]});const profile=exported(source);assert.equal(validateProfile(profile).ok,true);assert.deepEqual(profile.preferences.botRoleLabels,source.botRoleLabels);assert.deepEqual(profile.bots[0].roleLabelOverrides,source.bots[0].roleLabelOverrides);
+ const imported=planImport(profile,empty(),{profiles:[]});assert.equal(imported.ok,true);assert.deepEqual(imported.state.botRoleLabels,source.botRoleLabels);assert.deepEqual(imported.state.bots[0].roleLabelOverrides,source.bots[0].roleLabelOverrides);
 });

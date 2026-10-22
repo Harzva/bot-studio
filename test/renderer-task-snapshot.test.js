@@ -1,4 +1,5 @@
 'use strict';
+const { tr } = require('./helpers/ui-copy');
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -21,7 +22,7 @@ function fixture() {
   const requests = [], state = { bots: [{ id: 'worker', executionLocation: 'node', nodeHostId: 'owned_host' }] };
   const api = vm.runInNewContext(source.slice(start, end) + extract('onTaskSnapshot') + extract('loadOrgTasks') +
     '\n({loadTasks, loadOrgTasks, onTaskSnapshot, recordTask, cache:()=>taskCache});', {
-    bridge: { listTasks(botId) { return new Promise(resolve => requests.push({ botId, resolve })); } },
+    tr, bridge: { listTasks(botId) { return new Promise(resolve => requests.push({ botId, resolve })); } },
     botById: id => state.bots.find(bot => bot.id === id),
     refreshTaskStrip() {}, renderOrgDrawer() {}, refreshPresence() {}, console
   });

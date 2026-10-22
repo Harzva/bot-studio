@@ -1,7 +1,9 @@
 (function(root){
   'use strict';
+  function tr(zh,en){return root.OpenBotI18n?root.OpenBotI18n.t(zh,en):zh;}
   var settingsSection='general';
-  var settingsTitles={general:'常规',model:'模型接入',apps:'应用连接',data:'数据与同步'};
+  var settingsTitles={general:tr('常规',"General"),model:tr('模型接入',"API connection"),apps:tr('应用连接',"App connections"),data:tr('数据与同步',"Data and sync")};
+  var sectionKeywords={general:'general appearance theme language preferences chat',model:'model models api provider connection',apps:'apps app application applications connections',data:'data sync storage spaces memory import export'};
   function visible(el){return !!(el && el.getClientRects().length && (!el.checkVisibility || el.checkVisibility()));}
   function settings(section,focus){
     var key=Object.prototype.hasOwnProperty.call(settingsTitles,section)?section:'general';
@@ -23,17 +25,20 @@
   function searchSettings(){
     var input=document.getElementById('set-search'),query=input.value.trim().toLocaleLowerCase();
     if(!query){settings(settingsSection);return;}
-    document.getElementById('set-page-title').textContent='搜索结果';
+    document.getElementById('set-page-title').textContent=tr('搜索结果',"Search results");
     document.querySelectorAll('.settings-panel').forEach(function(panel){panel.hidden=true;});
     document.getElementById('set-footer').hidden=true;
     var results=document.getElementById('set-search-results'),list=document.getElementById('set-search-list');
     results.hidden=false;list.replaceChildren();
     document.querySelectorAll('[data-setting]').forEach(function(row){
       var section=row.closest('.settings-panel').id.replace('set-panel-','');
-      var text=[row.dataset.setting,row.dataset.settingKeywords||'',row.textContent,settingsTitles[section]].join(' ').toLocaleLowerCase();
+      var title=row.querySelector('.setting-copy > label,.setting-label,.preference-switch-title,.apps-name,.apps-card-name,.cfg-title,h3');
+      var displayName=title?title.textContent.trim():(row.getAttribute('aria-label')||row.dataset.setting);
+      var bilingualTitles=Array.from(row.querySelectorAll('[data-i18n-zh],[data-i18n-en]')).map(function(node){return (node.dataset.i18nZh||'')+' '+(node.dataset.i18nEn||'');}).join(' ');
+      var text=[row.dataset.setting,row.dataset.settingKeywords||'',row.textContent,displayName,bilingualTitles,settingsTitles[section],sectionKeywords[section]].join(' ').toLocaleLowerCase();
       if(!query.split(/\s+/).every(function(term){return text.indexOf(term)>=0;}))return;
       var button=document.createElement('button');button.type='button';button.className='settings-search-result';
-      var label=document.createElement('span');label.textContent=row.dataset.setting;
+      var label=document.createElement('span');label.textContent=displayName;
       var category=document.createElement('span');category.className='settings-result-category';category.textContent=settingsTitles[section];
       button.append(label,category);
       button.addEventListener('click',function(){
@@ -46,13 +51,13 @@
       list.appendChild(button);
     });
     var count=list.children.length;list.hidden=!count;
-    document.getElementById('set-search-status').textContent=count?'找到 '+count+' 项设置':'没有找到相关设置，试试“聊天”“模型”或“宠物”。';
+    document.getElementById('set-search-status').textContent=count?tr('找到 ',"Found ")+count+tr(' 项设置',count===1?' setting':' settings'):tr('没有找到相关设置，试试“聊天”“模型”或“宠物”。',"No settings found. Try “chat”, “model”, or “pet”.");
     document.querySelector('.settings-panels').scrollTop=0;
   }
   function taskOptions(){
     var count=document.querySelectorAll('#task-files input:checked').length;
     var named=!!document.getElementById('task-title').value.trim();
-    document.getElementById('task-options-summary').textContent=[named?'已命名':'',count?count+' 个附件':''].filter(Boolean).join(' · ')||'可选';
+    document.getElementById('task-options-summary').textContent=[named?tr('已命名',"Named"):'',count?count+tr(' 个附件',count===1?' attachment':' attachments'):''].filter(Boolean).join(' · ')||tr('可选',"Optional");
   }
   function init(){
     document.querySelectorAll('[data-settings-icon]').forEach(function(el){el.innerHTML=root.OpenBotIcons.svg(el.dataset.settingsIcon);});

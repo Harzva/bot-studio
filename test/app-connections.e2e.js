@@ -17,6 +17,7 @@ const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-apps-profile-'));
 const primaryId = 'apps_primary', workerId = 'apps_worker';
 const primaryName = '主脑<b>& "plain"';
 const checks = [], errors = [], requests = [], screenshots = [], identities = [], sensitiveCalls = [];
+let emptyProfile;
 let app, page, failure, draftProfile;
 fs.mkdirSync(out, { recursive: true });
 
@@ -144,8 +145,9 @@ async function run() {
     await apps().getAttribute('aria-labelledby') === 'set-tab-apps');
   await page.locator('#set-tab-apps').click();
   const cardTypes = await apps().locator('.apps-card[data-app]').evaluateAll(cards => cards.map(card => card.dataset.app).sort());
-  check('Twenty-seven unique service cards keep the original three routes targeting the explicit primary Bot',
-    cardTypes.length === 27 && new Set(cardTypes).size === 27 && ['feishu', 'telegram', 'weixin'].every(id => cardTypes.includes(id)) &&
+  const expectedCardTypes = ['telegram','weixin','feishu','dingtalk','qq','slack','discord','teams','notion','obsidian','github','gitlab','google-drive','aliyundrive','baidu-netdisk','quark-drive','gmail','google-calendar','outlook','onedrive','microsoft-365','todoist','dropbox','zoom','linear','jira','figma','magpie'].sort();
+  check('Exact twenty-eight unique service cards preserve Telegram routing, channels and Magpie identity',
+    JSON.stringify(cardTypes) === JSON.stringify(expectedCardTypes) && new Set(cardTypes).size === 28 &&
     await page.locator('#apps-primary-name').textContent() === primaryName &&
     saved().primaryBotId === primaryId && saved().activeId === workerId);
   await until(() => apps().locator('.apps-card img.app-connection-logo').evaluateAll(images =>
@@ -181,12 +183,13 @@ async function run() {
     await apps().locator('#ch-telegram, #ch-tg-ids, #ch-tg-connect').count() === 0 &&
     await page.locator('#ch-telegram').count() === 1);
   const weixinCard = apps().locator('[data-app="weixin"]'), feishuCard = apps().locator('[data-app="feishu"]');
-  check('Weixin and Feishu state their real setup requirements and expose guides without fake authorization actions',
-    /自建节点/.test(await weixinCard.innerText()) && /应用配置/.test(await feishuCard.innerText()) &&
-    !/已连接|已授权/.test(await weixinCard.innerText() + await feishuCard.innerText()) &&
-    await weixinCard.locator('button').count() === 0 && await feishuCard.locator('button').count() === 0 &&
+  check('Weixin retains its node guide and Feishu exposes an unconnected native setup without credentials',
+    /自建节点/.test(await weixinCard.innerText()) &&
+    !/已连接|Connected/.test(await page.locator('#feishu-status').innerText()) &&
+    await weixinCard.locator('button').count() === 0 &&
+    await page.locator('#feishu-save').count() === 1 && await page.locator('#feishu-app-secret').inputValue() === '' &&
     await page.locator('#apps-weixin-guide').getAttribute('open') === null &&
-    await page.locator('#apps-feishu-guide').getAttribute('open') === null);
+    await page.locator('#feishu-guide').getAttribute('open') === null);
   await shot('apps-light');
   await page.locator('#set-close').click();
   const draft = '无需连接也可以关闭应用页。';
@@ -234,12 +237,11 @@ async function run() {
     (await app.evaluate(() => global.__appsAcceptanceCalls)).length === 0 && credentialsUnchanged());
   await page.locator('#set-search').fill('飞书');
   await page.locator('#set-search-list button').filter({ hasText: '飞书' }).first().click();
-  assert.equal(await page.locator('#apps-feishu-open').evaluate(element => document.activeElement === element), true);
-  await page.keyboard.press('Enter');
-  check('Searching Feishu focuses its application disclosure and Enter reveals the real setup guide',
-    await apps().isVisible() && await page.locator('#apps-feishu-guide').getAttribute('open') !== null &&
-    /飞书/.test(await page.locator('#apps-feishu-guide').innerText()) &&
-    await page.locator('#apps-feishu-open').evaluate(element => document.activeElement === element));
+  check('Searching Feishu focuses the native connection selector without connecting or exposing credentials',
+    await apps().isVisible() &&
+    await page.locator('#feishu-connection-list').evaluate(element => document.activeElement === element) &&
+    await page.locator('#feishu-app-secret').inputValue() === '' &&
+    (await page.evaluate(() => window.grokbot.feishuStatus())).connections.length === 0);
   await page.locator('#apps-weixin-open').focus();
   await page.keyboard.press('Enter');
   check('The Weixin disclosure opens an actual self-host guide with no credential or access-list write',
@@ -312,25 +314,30 @@ async function run() {
     /未绑定|未连接/.test(await page.locator('#apps-telegram-status').innerText()) &&
     identities.length === 2 && identities[0].build.sourceSha256 === identities[1].build.sourceSha256);
 
-  // Reach the no-primary state through the real, reversible deletion UI. These
-  // are owned disposable Bots, after their history-preservation checks above.
+  // Existing workspace identity is protected; empty-state coverage owns another profile.
   await page.locator('#set-close').click();
-  for (const id of [workerId, primaryId]) {
-    await selectBot(id);
-    await revealInspector(page, '#btn-del');
-    await page.locator('#btn-del').click();
-    await page.locator('#del-yes').click();
-    await until(() => !saved().bots.some(bot => bot.id === id), 'fixture Bot deleted: ' + id);
-  }
+  await selectBot(primaryId); await revealInspector(page, '#btn-del');
+  await page.locator('#btn-del').click(); await page.locator('#del-yes').click();
+  const protectedState = await page.evaluate(() => window.grokbot.loadState());
+  assert.equal(protectedState.primaryBotId, primaryId);
+  assert(protectedState.bots.some(bot => bot.id === primaryId));
+  check('Workspace-bound primary deletion is rejected and retains its identity', saved().primaryBotId === primaryId && saved().bots.some(bot => bot.id === primaryId));
+  await closeApp();
+  emptyProfile = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-apps-empty-profile-'));
+  assert.equal(new Store(emptyProfile).save({ bots: [], activeId: null, primaryBotId: null, orgMinimal: false, configOpen: false, view: 'chat', shared: { files: [], skills: [] } }).ok, true);
+  await launch(emptyProfile);
   await openApps();
-  const noPrimary = await apps().locator('.apps-empty').isVisible() && await telegram().isDisabled();
+  const seededState = JSON.parse(fs.readFileSync(path.join(emptyProfile, 'bots.json'), 'utf8'));
+  const seededBot = seededState.bots[0];
+  const validDefault = seededState.bots.length === 1 && seededBot.name === '我的 OpenBot' && seededBot.avatar === 'pal-peek' && seededBot.toolsEnabled === false && seededBot.messages.length === 0 && seededState.primaryBotId === seededBot.id;
+  const defaultConfigurable = await apps().locator('.apps-empty').isHidden() && !await telegram().isDisabled() && /未绑定|未连接/.test(await page.locator('#apps-telegram-status').innerText());
   const screens = await page.evaluate(() => window.grokbot.screenList());
   const tasks = await page.evaluate(() => window.grokbot.listTasks());
   const calls = [...sensitiveCalls, ...await app.evaluate(() => global.__appsAcceptanceCalls)];
-  check('With no primary Bot the page disables Telegram, while the entire flow starts no channel, model, task or screen',
-    noPrimary && saved().bots.length === 0 && screens.length === 0 && tasks.tasks.length === 0 &&
+  check('Empty owned startup creates the exact default primary, leaves Telegram configurable but offline, and starts no channel, model, task or screen',
+    validDefault && defaultConfigurable && screens.length === 0 && tasks.tasks.length === 0 &&
     calls.length === 0 && errors.length === 0 && requests.length === 0 && credentialsUnchanged());
-  await shot('apps-no-primary');
+  await shot('apps-default-primary');
 
   // A second isolated cold-start fixture exercises the legacy connected mirror
   // without any Telegram token. The real hub stays offline with an empty list.
@@ -377,13 +384,14 @@ async function run() {
     if (page) await shot('failure').catch(() => {});
   } finally {
     if (app) await closeApp().catch(error => { failure ||= error; app.process().kill('SIGKILL'); });
+    if (emptyProfile) fs.rmSync(emptyProfile, { recursive: true, force: true });
     fs.rmSync(profile, { recursive: true, force: true });
     if (draftProfile) fs.rmSync(draftProfile, { recursive: true, force: true });
     const receipt = { ok: !failure, at: new Date().toISOString(), sourceRoot: repo, selectedApp: appPath || null,
       environment: 'Real isolated Electron DOM/preload/main/disk; owned inert fixtures; no Telegram token or model API key',
-      identities, temporaryProfileRemoved: !fs.existsSync(profile) && (!draftProfile || !fs.existsSync(draftProfile)), passed: checks.length, failed: failure ? 1 : 0,
+      identities, temporaryProfileRemoved: (!emptyProfile || !fs.existsSync(emptyProfile)) && !fs.existsSync(profile) && (!draftProfile || !fs.existsSync(draftProfile)), passed: checks.length, failed: failure ? 1 : 0,
       checks, errors, requests, sensitiveCalls, screenshots,
-      limitation: 'No third-party OAuth, real channel connectivity, or packet-capture claim. Screenshot visual acceptance belongs to CX Luna.' };
+      limitation: 'No-Bot startup is unreachable under current ensureData/primary invariants; the package verifies protected primary plus default initialization. ' + 'No third-party OAuth, real channel connectivity, or packet-capture claim. Screenshot visual acceptance belongs to CX Luna.' };
     if (failure) receipt.failure = failure.message;
     fs.writeFileSync(path.join(out, 'app-connections-verification.json'), JSON.stringify(receipt, null, 2) + '\n');
     console.log(checks.length + (failure ? ' checks passed before failure' : '/' + checks.length + ' passed'));

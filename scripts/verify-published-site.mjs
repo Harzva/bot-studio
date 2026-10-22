@@ -6,7 +6,7 @@ import { lstat, readFile, readdir } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const CURRENT_VERSION = '0.1.12';
+const CURRENT_VERSION = '0.1.16';
 const PREFIX = 'openbot/';
 const SHA256 = /^[a-f0-9]{64}$/;
 const COMMIT = /^[a-f0-9]{40}$/;

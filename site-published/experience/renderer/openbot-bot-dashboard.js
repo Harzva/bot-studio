@@ -72,6 +72,13 @@
     return /^#[0-9a-f]{6}$/i.test(String(value || '')) ? String(value) : '#5b8cff';
   }
 
+  function roleLabel(bot,role){
+    if(typeof root.OpenBotRoleLabelFor==='function')return root.OpenBotRoleLabelFor(bot||null,role);
+    var api=root.OpenBotRoleLabels,language=root.OpenBotI18n&&root.OpenBotI18n.locale==='en'?'en':'zh';
+    if(api&&typeof api.resolveRoleLabel==='function')return api.resolveRoleLabel(root.OpenBotRoleLabelState||{},bot||null,role,language);
+    return ({primary:tr('主 BOT','Memory BOT'),leader:tr('组长','Group lead'),member:tr('成员 BOT','Member BOT')})[role]||'Bot';
+  }
+
   function hasValue(value) {
     return value !== null && value !== undefined;
   }
@@ -130,14 +137,18 @@
     return null;
   }
 
-  function roleLabel(space) {
+  function roleLabelForSpace(space,snapshot) {
     if (!space) return '';
-    return space.role === 'oversight' ? tr('主脑监管',"Main Bot oversight") : space.role === 'leader' ? tr('负责人',"Lead") : tr('成员',"Member");
+    var role=space.role==='oversight'?'primary':space.role==='leader'?'leader':'member';
+    var bot=role==='leader'?botFor(snapshot,space.leaderBotId):(snapshot&&snapshot.profile)||botFor(snapshot,snapshot&&snapshot.selectedBotId);
+    return roleLabel(bot,role);
   }
 
   function viewLabel(snapshot) {
     var view = snapshot && snapshot.view;
-    return view === 'ceo' ? tr('组织总览',"Organization overview") : view === 'leader' ? tr('负责人范围',"Lead's scope") : tr('Bot 记录',"Bot records");
+    if(view==='ceo')return roleLabel(snapshot&&snapshot.profile,'primary')+tr(' 总览',' overview');
+    if(view==='leader')return roleLabel(snapshot&&snapshot.profile,'leader')+tr(' 负责范围',' scope');
+    return tr('Bot 记录',"Bot records");
   }
 
   function locationLabel(value) {
@@ -368,7 +379,11 @@
       row.appendChild(avatar(bot, 'list'));
       var copy = el('span', 'org-bot-dashboard-bot-copy');
       copy.appendChild(el('strong', 'org-bot-dashboard-bot-name', text(bot.name, bot.id)));
-      var role = bot.isPrimary ? tr('主脑','Main Bot') : Number(bot.managedSpaceCount)>0 ? tr('空间负责人','Space lead') : 'Bot';
+      var roles=[];
+      if(bot.isPrimary)roles.push(roleLabel(bot,'primary'));
+      if(Number(bot.managedSpaceCount)>0)roles.push(roleLabel(bot,'leader'));
+      if(!roles.length)roles.push(roleLabel(bot,'member'));
+      var role = roles.join(' · ');
       copy.appendChild(el('span', 'org-bot-dashboard-bot-role', role));
       var spaces = [];
       if (hasValue(bot.managedSpaceCount)) spaces.push(tr('负责 ',"Leading ") + countLabel(bot.managedSpaceCount,' 个空间','space'));
@@ -414,9 +429,9 @@
       row.appendChild(avatar(leader, 'mini'));
       var copy = el('span', 'org-bot-dashboard-space-copy');
       copy.appendChild(el('strong', 'org-bot-dashboard-space-name', text(space.name, tr('未命名空间',"Untitled space"))));
-      var meta = [roleLabel(space)];
+      var meta = [roleLabelForSpace(space,snapshot)];
       if (hasValue(space.memberCount)) meta.push(countLabel(space.memberCount,' 个 Bot','Bot'));
-      if (leader && leader.name) meta.push(tr('负责人 · ',"Lead · ") + leader.name);
+      if (leader && leader.name) meta.push(roleLabel(leader,'leader')+' · '+leader.name);
       copy.appendChild(el('span', 'org-bot-dashboard-space-meta', meta.join(' · ')));
       row.appendChild(copy);
       row.addEventListener('click', function () {

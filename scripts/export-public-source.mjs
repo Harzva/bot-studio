@@ -7,8 +7,8 @@ import { execFileSync } from 'node:child_process';
 
 const ROOT_FILES = new Set(['.gitattributes', '.gitignore', 'main.js', 'preload.js', 'package.json', 'package-lock.json',
   'LICENSE', 'THIRD_PARTY_LICENSES.txt', 'README.md', 'README.zh-CN.md', 'CONTRIBUTING.md', 'SECURITY.md', 'CHANGELOG.md',
-  'build/icon.icns', 'build/icon.png', '.github/workflows/pages.yml', 'docs/app-logo-sources.md']);
-const PREFIXES = ['src/', 'node/', 'renderer/', 'vendor/', 'cloud-resources/', 'deploy/', 'test/', 'scripts/', 'website/'];
+  'desktop-runtime/PROTOCOL.md', 'build/icon.icns', 'build/icon.png', 'roles/supervisor.fleet.json', '.github/workflows/pages.yml', 'docs/app-logo-sources.md']);
+const PREFIXES = ['src/', 'node/', 'desktop-runtime/', 'renderer/', 'vendor/', 'cloud-resources/', 'deploy/', 'test/', 'scripts/', 'website/'];
 // Keep the optional client/channel adapters and the frozen mobile shell together
 // with their server contracts. Never select builds or private integration state.
 const INTEGRATION_FILES = new Set(['integrations/THIRD_PARTY_NOTICES.txt',
@@ -21,7 +21,8 @@ const INTEGRATION_FILES = new Set(['integrations/THIRD_PARTY_NOTICES.txt',
   'integrations/client.mjs', 'integrations/mcp.mjs', 'integrations/package-lock.json', 'integrations/package.json']);
 const PRODUCT_DOCS = new Set(['quickstart', 'local-mode', 'execution-hosts', 'phone-link-status', 'agent-workspace',
   'cloud-onboarding', 'agent-runtime', 'dsh-runtime-integration', 'external-integrations', 'app-authorizations',
-  'meta-profile', 'upgrading', 'self-host'].map(name => `docs/${name}.md`));
+  'meta-profile', 'upgrading', 'self-host', 'computer-tools', 'cloud-desktop', 'chat-navigation-polish',
+  'browser-workbench', 'interface-language', 'chat-drafts', 'appearance', 'bot-settings', 'consolidation', 'workspaces-and-human-teams', 'ui-acceptance-checklist'].map(name => `docs/${name}.md`));
 // Add only screenshots explicitly reviewed for the current product snapshot.
 const APPROVED_SCREENSHOTS = new Set(['website/public/screens/chat.png', 'website/public/screens/matrix.png']);
 const RUNTIME_PATHS = {
@@ -54,6 +55,24 @@ function selected(name) {
 function portableTest(name, text, changes) {
   let next = text;
   if (name.startsWith('test/')) {
+    // Historical acceptance paths are not distribution inputs. Preserve package
+    // identity checks while relocating their fixture paths to an isolated temp
+    // root. Never apply these transformations to shipped application code.
+    next = next.replace(/(['"])\/Users\/(?:mac|harzva)\/Documents\/Codex\/[^'"\n]+\/native-mainline-evidence\/([^'"\n]+)\1/g,
+      (_, quote, relative) => `require('node:path').join(require('node:os').tmpdir(), 'openbot-public-acceptance', ${JSON.stringify(relative)})`);
+    if (name === 'test/project-collaboration-ui.e2e.js') next = next.replace(/require\(['"]\/Users\/[^'"\n]+\/node_modules\/playwright-core['"]\)/g, "require('playwright-core')");
+    if (name === 'test/local-dsh-bundle.test.js') next = next.replace(/const realSource='[^'\n]+';/,
+      "const realSource=path.join(__dirname,'../vendor/dsh-x-magpie-0.7.2.tgz');");
+    if (name === 'test/probe-cfg.js') next = next.replace(/const root = path.resolve\('\/Users\/[^'\n]+'\);/,
+      "const root = path.resolve(__dirname, '..');");
+    next = next.replace(/process\.env\.AWESOME_REPO \|\| '\/Users\/[^'\n]+\/awesome-bot'/g,
+      "process.env.AWESOME_REPO || require('node:path').resolve(__dirname, '../../awesome-bot')");
+    if (name === 'test/executor-native-local.e2e.js') {
+      // A real-account test requires explicit binaries on the caller's host.
+      // Missing inputs fail before any process is launched.
+      next = next.replace(/process\.env\.OPENBOT_NATIVE_LOCAL_CODEX \|\| '\/Users\/[^'\n]+'/g, 'process.env.OPENBOT_NATIVE_LOCAL_CODEX');
+      next = next.replace(/process\.env\.OPENBOT_NATIVE_LOCAL_CLAUDE \|\|\s*'\/Users\/[^'\n]+'/g, 'process.env.OPENBOT_NATIVE_LOCAL_CLAUDE');
+    }
     next = next.replace(/'\/Users\/[^'\/]+\/Applications\/OpenBot\.app'/g, "path.join(os.homedir(), 'Applications', 'OpenBot.app')");
     if (name === 'test/cloud-first-install.e2e.js') next = next.replace(/const privateDir='\/Users\/[^']+';/,
       "const privateDir=process.env.OPENBOT_FIRST_INSTALL_PRIVATE_DIR;\nassert(typeof privateDir==='string' && path.isAbsolute(privateDir),'Set OPENBOT_FIRST_INSTALL_PRIVATE_DIR to a dedicated private acceptance directory');");
@@ -69,7 +88,7 @@ function portableTest(name, text, changes) {
 }
 function sanitizeGuide(name, text, files, changes) {
   const androidGuide = name === 'integrations/android-preview/README.md';
-  if (!PRODUCT_DOCS.has(name) && name !== 'CHANGELOG.md' && !androidGuide) return text;
+  if (!PRODUCT_DOCS.has(name) && !['CHANGELOG.md', 'README.md', 'README.zh-CN.md'].includes(name) && !androidGuide) return text;
   const original = text;
   if (androidGuide) {
     text = text.replace(/^(# [^\n]+\n\n)[^\n]+/, '$1这是实验性的 Android WebView 壳与同源手机页面，需要单独配置 Hub、Android 工具链和设备授权。包名 `com.openbot.preview`、当前版本 `0.9.2-dev.2`，与正式产品分开安装；它不是完整移动端发行版，不附带模型、执行框架或服务器密钥。');
@@ -128,7 +147,7 @@ function scan(name, data) {
   const rules = [
     ['private-key', /-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----/],
     ['github-token', /\bgh[pousr]_[A-Za-z0-9]{30,}\b|\bgithub_pat_[A-Za-z0-9_]{50,}\b/],
-    ['model-token', /\bsk-[a-fA-F0-9]{32}\b|\bsk-(?:proj-|svcacct-|ant-|sp-)[A-Za-z0-9_.-]{35,}/],
+    ['model-token', /\bsk-[a-fA-F0-9]{32}\b|\bsk-(?:proj-|svcacct-|ant-|sp-|or-v1-)[A-Za-z0-9_.-]{35,}/],
     ['node-owner-token', /\bobn_[A-Za-z0-9_-]{32}\b/],
     ['internal-project-path', /\/Users\/(?:mac|harzva)\/(?:Documents\/Codex|WorkBuddy|MiniWorkspace\/Documents\/ChatGPT)\//]
   ];
@@ -191,6 +210,8 @@ try {
     integrationInputs:{scope:'integration-source-v1',inputs:[...INTEGRATION_FILES].filter(name=>files.has(name)).length,
       sha256:sha(JSON.stringify(Object.fromEntries([...INTEGRATION_FILES].filter(name=>files.has(name)).sort().map(name=>[name,exportedHashes.get(name)])))),
       files:Object.fromEntries([...INTEGRATION_FILES].filter(name=>files.has(name)).sort().map(name=>[name,{sourceSha256:sourceHashes.get(name),exportedSha256:exportedHashes.get(name),byteIdentical:sourceHashes.get(name)===exportedHashes.get(name)}]))},
+    desktopRuntimeInputs:{scope:'desktop-runtime-source-v1',inputs:[...files].filter(name=>name.startsWith('desktop-runtime/')).length,
+      files:Object.fromEntries([...files].filter(name=>name.startsWith('desktop-runtime/')).sort().map(name=>[name,{sourceSha256:sourceHashes.get(name),exportedSha256:exportedHashes.get(name),byteIdentical:sourceHashes.get(name)===exportedHashes.get(name)}]))},
     managedPrefixes:PREFIXES,managedRootFiles:[...ROOT_FILES],managedIntegrationFiles:[...INTEGRATION_FILES],rootProductDocs:[...PRODUCT_DOCS],approvedScreenshots:[...APPROVED_SCREENSHOTS],preserveExisting:['AGENTS.md','.github/workflows/runtime-core.yml','published history and tags','public-only files outside managed paths'],
     limitations:['Pattern scanning is not a proof of absence of secrets.','Archives and binary assets are copied byte-identically; their provenance and licenses require separate review.','Website root routes need the website artifact checks.','The exporter does not apply, commit, push or publish the snapshot.']};
   fs.writeFileSync(path.join(out,'public-export-manifest.json'),JSON.stringify(manifest,null,2)+'\n',{flag:'wx',mode:0o600});

@@ -1,4 +1,4 @@
-window.OpenBotPublicPreviewVersion = "0.10.16";
+window.OpenBotPublicPreviewVersion = "0.12.0";
 /* Public, synthetic product walkthrough. No bridge, network or persisted state. */
 (function () {
   'use strict';

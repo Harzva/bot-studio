@@ -1,4 +1,5 @@
 'use strict';
+const { normalizeRoleLabels } = require('./bot-role-labels');
 const { validTags, mode: botMode, normalizeHiddenBotIds } = require('./bot-scope');
 
 // Configuration migration is deliberately separate from the legacy Fleet
@@ -7,6 +8,7 @@ const { exportBot } = require('./fleet');
 const { effectiveBotPermissions } = require('./bot-permissions');
 const { sanitizeHost } = require('./bot-directory-context');
 const { validatePortableProfile } = require('./agent-workspace-portable');
+const { normalizeSidebarPreferences } = require('./sidebar-preferences');
 
 const SCHEMA = 'openbot.meta-profile/1';
 const MAX_BOTS = 500;
@@ -21,7 +23,7 @@ const PREF_ENUMS = { chatHistorySide: ['left', 'right'], companionMode: ['quiet'
   view: ['chat', 'space', 'board'], boardLayout: ['grid', 'stack'] };
 const BOT_FIELDS = ['id', 'name', 'title', 'section', 'avatar', 'color', 'persona', 'model',
   'providerId', 'harness', 'temperature', 'skills', 'agent', 'toolsEnabled', 'containerEnabled',
-  'channels', 'bindingHint', 'originHost', 'agentWorkspaceProfile', 'tags'];
+  'channels', 'bindingHint', 'originHost', 'agentWorkspaceProfile', 'tags', 'roleLabelOverrides'];
 
 const plain = value => !!value && typeof value === 'object' && !Array.isArray(value) &&
   [Object.prototype, null].includes(Object.getPrototypeOf(value));
@@ -61,12 +63,15 @@ function skills(value, cap) {
   array(value, cap, '技能'); value.forEach(skill); unique(value.map(item => item.id), '技能');
 }
 function preferences(value) {
-  object(value, [...Object.keys(PREF_DEFAULTS), 'hiddenBotIds'], '显示偏好');
+  object(value, [...Object.keys(PREF_DEFAULTS), 'hiddenBotIds', 'sidebarViews', 'sidebarSwitchStyle', 'botRoleLabels'], '显示偏好');
   for (const key of Object.keys(PREF_DEFAULTS)) {
     if (PREF_ENUMS[key]) {
       if (!PREF_ENUMS[key].includes(value[key])) fail('显示偏好无效');
     } else bool(value[key], '显示偏好');
   }
+  // Optional additions keep existing openbot.meta-profile/1 archives valid.
+  try { normalizeSidebarPreferences(value, { partial: true }); if (own(value,'botRoleLabels')) normalizeRoleLabels(value.botRoleLabels); }
+  catch (error) { fail(error.message); }
   if (own(value, 'hiddenBotIds')) {
     array(value.hiddenBotIds, MAX_BOTS, '隐藏 Bot');
     if (Object.keys(value.hiddenBotIds).length !== value.hiddenBotIds.length) fail('隐藏 Bot 列表无效');
@@ -89,6 +94,7 @@ function origin(value) {
 }
 function bot(value) {
   object(value, BOT_FIELDS, 'Bot');
+  if (own(value,'roleLabelOverrides')) normalizeRoleLabels(value.roleLabelOverrides);
   id(value.id, 80, 'Bot'); text(value.name, 40, 'Bot 名称', true);
   if (own(value, 'tags') && !validTags(value.tags)) fail('Bot 标签无效；空间成员关系不能作为普通标签导入');
   for (const key of ['title', 'section']) if (own(value, key)) text(value[key], 80, 'Bot 身份');
@@ -107,7 +113,7 @@ function bot(value) {
   bool(value.toolsEnabled, '屏幕权限'); bool(value.containerEnabled, '容器权限');
   if (own(value, 'agentWorkspaceProfile')) {
     validatePortableProfile(value.agentWorkspaceProfile);
-    if (!value.agent || value.agent.id !== value.agentWorkspaceProfile.agentId || value.agent.transport !== 'cli' || value.toolsEnabled ||
+    if (!value.agent || value.agent.id !== value.agentWorkspaceProfile.agentId || value.agent.transport !== (value.agentWorkspaceProfile.transport || 'cli') || value.toolsEnabled ||
       (value.agent.model || null) !== value.agentWorkspaceProfile.model) {
       fail('智能体工作空间期望配置与执行器不一致');
     }
@@ -163,6 +169,8 @@ function sourceSkills(value, cap) {
 function sourcePreferences(state) {
   const result = {};
   for (const [key, fallback] of Object.entries(PREF_DEFAULTS)) result[key] = own(state, key) ? state[key] : fallback;
+  Object.assign(result, normalizeSidebarPreferences(state));
+  if (own(state,'botRoleLabels')) result.botRoleLabels = normalizeRoleLabels(state.botRoleLabels);
   result.orgMinimal = botMode(state) === 'jarvis';
   const hiddenBotIds = normalizeHiddenBotIds(state);
   if (hiddenBotIds.length) result.hiddenBotIds = hiddenBotIds;
@@ -229,11 +237,11 @@ function exportProfile(state, configData, opts = {}) {
       harness: raw.harness || opts.defaultHarness || 'dsh', temperature: own(raw, 'temperature') ? raw.temperature : 0.7,
       skills: sourceSkills(raw.skills, MAX_SKILLS), agent: raw.agent == null ? null : {
         id: raw.agent.id, name: own(raw.agent, 'name') ? raw.agent.name : '', transport: raw.agent.transport,
-        ...(own(raw.agent, 'model') ? { model: raw.agent.model } : {}) },
+        ...(own(raw.agent, 'model') && raw.agent.model !== '' ? { model: raw.agent.model } : {}) },
       toolsEnabled: own(raw, 'toolsEnabled') ? raw.toolsEnabled : false,
       containerEnabled: own(raw, 'containerEnabled') ? raw.containerEnabled : false,
       channels: raw.channels === undefined ? [] : Object.keys(raw.channels) };
-    for (const key of ['title', 'section', 'avatar', 'tags']) if (own(raw, key)) selected[key] = raw[key];
+    for (const key of ['title', 'section', 'avatar', 'tags', 'roleLabelOverrides']) if (own(raw, key)) selected[key] = raw[key];
     if (own(raw, 'executionLocation') || own(raw, 'nodeHostId')) selected.bindingHint = {
       executionLocation: raw.executionLocation || 'unknown', nodeHostId: raw.nodeHostId || null };
     if (own(raw, 'originHost')) selected.originHost = sanitizeHost(raw.originHost);
@@ -302,7 +310,7 @@ function planImport(profile, currentState, currentConfigData, opts = {}) {
       imported.providerId = providerIdMap[value.providerId];
       imported.executionLocation = 'local'; imported.nodeHostId = '';
       imported.channels = Object.fromEntries(value.channels.map(channel => [channel, { connected: false }]));
-      imported.permissionRevision = 0; imported.messages = []; imported.files = [];
+      imported.supervisionEnabled = false; imported.permissionRevision = 0; imported.messages = []; imported.files = [];
       imported.memory = { profile: '', journal: [] }; imported.summary = null;
       imported.createdAt = Date.now();
       state.bots.push(imported); report.added.push({ sourceId: value.id, id: mapped, name: imported.name });
@@ -336,6 +344,9 @@ function planImport(profile, currentState, currentConfigData, opts = {}) {
       const importedPreferences = clone(profile.preferences);
       delete importedPreferences.hiddenBotIds;
       Object.assign(state, importedPreferences);
+      // Old archives omit these fields: retain the receiving device's choice,
+      // or establish defaults for a fresh profile. New archives round-trip it.
+      Object.assign(state, normalizeSidebarPreferences(state));
       state.botMode = profile.preferences.orgMinimal ? 'jarvis' : 'all';
       state.activeSpaceId = ''; // Organization membership is not part of this portable format.
     }

@@ -88,7 +88,7 @@ async function runWithPi(sdk, policy, opts) {
     try {
       const response = await bounded((signal) => opts.callModel({
         messages: policy.messages.slice(), tools: policy.schemas, signal
-      }), opts.signal, policy.modelTimeoutMs, '模型调用');
+      }), opts.signal, policy.modelTimeoutMs, '模型调用', opts.trackDependency);
       const reply = normalizeReply(response);
       const batch = policy.acceptReply(response);
       rawCalls.clear();

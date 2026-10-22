@@ -72,7 +72,7 @@ async function run() {
   await check('真的去执行一个假的 tailscale 命令：解析结果一致', async () => {
     const bin = fakeBin(STATUS);
     const info = detect({ bin });
-    assert.strictEqual(info.running, true);
+    assert.strictEqual(info.running, true, JSON.stringify(info));
     assert.strictEqual(info.ipv4, '100.101.102.103');
   });
 
@@ -88,7 +88,7 @@ async function run() {
     const info = detect({ bin });
     assert.strictEqual(info.installed, true);
     assert.strictEqual(info.running, false);
-    assert.ok(/没在运行/.test(info.message));
+    assert.ok(/没在运行/.test(info.message), JSON.stringify(info));
   });
 
   await check('非 JSON 输出不会把界面搞崩', async () => {

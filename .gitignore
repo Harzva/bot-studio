@@ -1,5 +1,6 @@
 node_modules
 dist/
+/dist
 work/
 outputs/
 build-info.json
