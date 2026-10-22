@@ -1,0 +1,360 @@
+{
+  "schema": "openbot.team-space-verification/1",
+  "createdAt": "2026-10-22T19:12:32.813628+00:00",
+  "sourceRoot": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/work/native-team-space-cli",
+  "branch": "codex/team-space-cli-20261023",
+  "sourceCommit": "5c1a6cad5fbf06334314f39eb6c2ef30f66db6b1",
+  "baseCommit": "e74cb49428281c9f29bade22e222d135778e3629",
+  "integrationCheckpoint": "cf24ec958a012b0048844d230d063378a05b7259",
+  "scope": "source API/CLI candidate; not an installed or visually accepted App",
+  "tests": [
+    {
+      "log": "/Volumes/酷狼/Benchmark/OpenBot/runs/20261023-team-space-cli/human-verified.log",
+      "sha256": "3bc0e01d78b39755ef87b5eb1fc0a147b2dec23475cccb7d844291f56fbda072",
+      "tests": 55,
+      "pass": 55,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0
+    },
+    {
+      "log": "/Volumes/酷狼/Benchmark/OpenBot/runs/20261023-team-space-cli/team-space-verified.log",
+      "sha256": "c69a5594d98a3a55c951b478bd741ef92bfa8d5f85a7f5976a4da45f1c97bb8d",
+      "tests": 18,
+      "pass": 18,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0
+    },
+    {
+      "log": "/Volumes/酷狼/Benchmark/OpenBot/runs/20261023-team-space-cli/team-cli-final.log",
+      "sha256": "849e0115d115e206426bff5b3693920f3aafbf2f500aaaa0c5a1931d466a47f7",
+      "tests": 12,
+      "pass": 12,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0
+    },
+    {
+      "log": "/Volumes/酷狼/Benchmark/OpenBot/runs/20261023-team-space-cli/node-cli-final.log",
+      "sha256": "1dc6b5180d6a2d5ffdf039501dabbd5a1d8498557fe7a5335acb463e24d29d1d",
+      "tests": 9,
+      "pass": 9,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0
+    },
+    {
+      "log": "/Volumes/酷狼/Benchmark/OpenBot/runs/20261023-team-space-cli/session-final.log",
+      "sha256": "d97c4ddce76a88876fc16f0240a714ab8e30fcb7f49c3dfb06ca0779ad37fab8",
+      "tests": 22,
+      "pass": 22,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0
+    },
+    {
+      "log": "/Volumes/酷狼/Benchmark/OpenBot/runs/20261023-team-space-cli/teamai-fence-second.log",
+      "sha256": "8fb97ad5477bbb1ca2bc2a543b62a136ed65ba1beb1a64b57d54e86400051154",
+      "tests": 3,
+      "pass": 3,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0
+    }
+  ],
+  "testInterpretation": "Groups overlap. Final session regression covers modified local host/desktop and CLI help after the larger suites; renderer-only team cache wiring received syntax/diff checks, not visual acceptance. Do not sum overlapping counts.",
+  "uiBaseline": {
+    "status": "inherited-failure",
+    "log": "/Volumes/酷狼/Benchmark/OpenBot/runs/20261023-team-space-cli/ui-baseline.log",
+    "path": "renderer/openbot-local-discovery.js",
+    "unchangedFromIntegrationCheckpoint": true
+  },
+  "fullNpmSuite": "not rerun for this isolated delta; previous stage receipt retains full-suite failures; no full-suite-green claim",
+  "fixtures": {
+    "identity": "real Better Auth + HTTP, test email delivery",
+    "model": "real local model adapter contracts with deterministic injected provider responses; no live paid model proof",
+    "git": "real pinned TeamAI npm backend and local bare Git; GitHub identity/transport fixture",
+    "devices": "independent local hosts/HTTP relay; no two-physical-device proof",
+    "fileFence": "actual macOS child read/write/symlink boundary plus real TeamAI flow; not complete hostile-code network/IPC sandbox"
+  },
+  "cxf": [
+    {
+      "entry": "/Users/mac/.local/bin/codexs",
+      "configuredModel": "deepseek-flash",
+      "configuredProvider": "deepseek_probe",
+      "configuredEffort": "low",
+      "scope": "text discussion only; no product changes authorized",
+      "promptFile": "/Volumes/酷狼/Benchmark/OpenBot/runs/20261023-team-space-cli/prompt-cxf-plan.md",
+      "promptSha256": "7baa4a73437021732873d07f5d5421da9d829d4abc4530d8307e4c462cff8636",
+      "startedAt": "2026-10-22T18:14:33.125808+00:00",
+      "identityLimit": "configured route; underlying weights and billing not independently attested",
+      "exitCode": 0,
+      "endedAt": "2026-10-22T18:15:32.230924+00:00",
+      "events": [
+        "thread.started",
+        "turn.started",
+        "item.completed:agent_message",
+        "turn.completed"
+      ],
+      "actualToolEvents": [],
+      "usage": {
+        "input_tokens": 5582,
+        "cached_input_tokens": 4352,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 9485,
+        "reasoning_output_tokens": 8770
+      },
+      "resultExists": true
+    },
+    {
+      "entry": "/Users/mac/.local/bin/codexs",
+      "configuredModel": "deepseek-flash",
+      "configuredProvider": "deepseek_probe",
+      "configuredEffort": "low",
+      "scope": "text discussion only; no product changes authorized",
+      "promptFile": "/Volumes/酷狼/Benchmark/OpenBot/runs/20261023-team-space-cli/prompt-cxf-team-boundary.md",
+      "promptSha256": "3aef06cff55d341bfbf21c83fe73faeeeb339da4a7071bde4894847ac186ee3f",
+      "startedAt": "2026-10-22T18:19:08.754833+00:00",
+      "identityLimit": "configured route; underlying weights and billing not independently attested",
+      "exitCode": 0,
+      "endedAt": "2026-10-22T18:19:30.239067+00:00",
+      "events": [
+        "thread.started",
+        "turn.started",
+        "item.completed:agent_message",
+        "turn.completed"
+      ],
+      "actualToolEvents": [],
+      "usage": {
+        "input_tokens": 5487,
+        "cached_input_tokens": 4608,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 2562,
+        "reasoning_output_tokens": 1787
+      },
+      "resultExists": true
+    },
+    {
+      "entry": "/Users/mac/.local/bin/codexs",
+      "configuredModel": "deepseek-flash",
+      "configuredProvider": "deepseek_probe",
+      "configuredEffort": "low",
+      "scope": "text discussion only; no product changes authorized",
+      "promptFile": "/Volumes/酷狼/Benchmark/OpenBot/runs/20261023-team-space-cli/prompt-cxf-local-market.md",
+      "promptSha256": "a1362af67d97b9fcb3ccffb1edd38db773992bc1f515e31c87cae5e81ec925ef",
+      "startedAt": "2026-10-22T18:44:43.857448+00:00",
+      "identityLimit": "configured route; underlying weights and billing not independently attested",
+      "exitCode": 0,
+      "endedAt": "2026-10-22T18:45:51.378093+00:00",
+      "events": [
+        "thread.started",
+        "turn.started",
+        "item.completed:agent_message",
+        "turn.completed"
+      ],
+      "actualToolEvents": [],
+      "usage": {
+        "input_tokens": 5231,
+        "cached_input_tokens": 4608,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 9971,
+        "reasoning_output_tokens": 9425
+      },
+      "resultExists": true
+    }
+  ],
+  "limitations": [
+    "No production App replacement or real user data migration performed",
+    "Template market is API/CLI plus desktop host entrypoints; market UI not implemented/accepted",
+    "Tool runtimeCapabilities are empty; permission declarations/grants do not enable tools",
+    "TeamAI company-host filesystem fence is macOS-only and requires owner-configured trusted repositories",
+    "Renderer native interaction and existing human-team-native fixture need integration-owner acceptance against final composition"
+  ],
+  "files": [
+    {
+      "path": "docs/team-space-cli.md",
+      "sha256": "c94c8b31173ab7cd359ec18f2315ea8137e224b319d6f770ab9d506e5265a76c",
+      "size": 4406,
+      "category": "docs"
+    },
+    {
+      "path": "docs/team-space-plan.md",
+      "sha256": "67fd679ace3f575f71bcd640ac6699bc30ce325c9746e569c84a06ee463c7f2f",
+      "size": 5287,
+      "category": "docs"
+    },
+    {
+      "path": "node/human-team.js",
+      "sha256": "b59fdbd8dea7ccaf173c53f22687e8288e51a2627c41f4e99fe0b3738f832bab",
+      "size": 2290,
+      "category": "product"
+    },
+    {
+      "path": "node/team-cli.js",
+      "sha256": "aaf9679ca88cf9adf78413afdcb77b3947cce5df50ce63121c1a542b710cec32",
+      "size": 3495,
+      "category": "product"
+    },
+    {
+      "path": "node/team-space-cli.js",
+      "sha256": "3f3d6ea6a0d01337fb3317c978ff6e22f025824cfe0f3e0828b4637158a9652b",
+      "size": 4740,
+      "category": "product"
+    },
+    {
+      "path": "package.json",
+      "sha256": "6706b58ff28b7284ccaa7d12155f837770f1e8c08d86939d2165a91a4158203f",
+      "size": 17913,
+      "category": "product"
+    },
+    {
+      "path": "renderer/openbot-human-team.js",
+      "sha256": "1c6a8737caf51a7c163d2bb91bae6e7158f94c27ba434817ea70e9a45dd1e299",
+      "size": 94380,
+      "category": "product"
+    },
+    {
+      "path": "src/human-team-client.js",
+      "sha256": "1af36ed2160302a6416e39df0f884a81f137e27c56db03703fb84d9e028d69ed",
+      "size": 10898,
+      "category": "product"
+    },
+    {
+      "path": "src/human-team-core.js",
+      "sha256": "dc6d7d2293009b61c459811ec74b0883b47ecca3397fd36493465470925b9b21",
+      "size": 28259,
+      "category": "product"
+    },
+    {
+      "path": "src/human-team-desktop.js",
+      "sha256": "d401cccad75e8206eded5307e2490d3594cd7d7d1c9b4b35158b627252792e69",
+      "size": 15927,
+      "category": "product"
+    },
+    {
+      "path": "src/human-team-server.js",
+      "sha256": "6dc781e0f629190d732ba5adad903b545c9c347f2078e11b19eac78f84d07681",
+      "size": 18017,
+      "category": "product"
+    },
+    {
+      "path": "src/team-bot-market.js",
+      "sha256": "e240ce6f6012fe7dcbd1e7ed349b57ab1456a9c9a1a5a9d5330f60176cc85560",
+      "size": 15276,
+      "category": "product"
+    },
+    {
+      "path": "src/team-bot-read-relay.js",
+      "sha256": "864a3fe692fba431ac257a6dc6c52e503e1f51b60881b869962656694f4e84ef",
+      "size": 8727,
+      "category": "product"
+    },
+    {
+      "path": "src/team-cli-adapter.js",
+      "sha256": "13ed727d043ac8527aec742173e86d4eedbe6c4d4d4bf52fac04120b09c6750b",
+      "size": 12282,
+      "category": "product"
+    },
+    {
+      "path": "src/team-cli-file-fence.js",
+      "sha256": "924ebe88a2c9ffb7305ee2139c6f60d131956c1ca3e365271f4a7a8dfde3f06f",
+      "size": 1603,
+      "category": "product"
+    },
+    {
+      "path": "src/team-local-bots.js",
+      "sha256": "6d614137a1386541fd27c5fb2d2ff9fd647fd20fcf01dee4c24549e13715e3ef",
+      "size": 8027,
+      "category": "product"
+    },
+    {
+      "path": "src/team-space-host.js",
+      "sha256": "f42ac711d640e46a4f50c058fc870e274d797b98715c56294a4d4be88e50d7c7",
+      "size": 7605,
+      "category": "product"
+    },
+    {
+      "path": "test/human-team-bindings.test.js",
+      "sha256": "86a1cd8c29d8a39bdd926b501a7c01d99ecdafce93e8a91c7c57e08407662d1c",
+      "size": 5778,
+      "category": "test"
+    },
+    {
+      "path": "test/human-team-boundaries.test.mjs",
+      "sha256": "57632b3280c2ddef88ba96910351578affdacdb9c801b495299594d43ddda81e",
+      "size": 2607,
+      "category": "test"
+    },
+    {
+      "path": "test/human-team-core.test.js",
+      "sha256": "4aaea1d31821a2ab9ffcb09adcdc43b061cf98fd02bd3c477046b528bf1b5c31",
+      "size": 16971,
+      "category": "test"
+    },
+    {
+      "path": "test/human-team-desktop.test.mjs",
+      "sha256": "ba0da00cdd105248cad978c973e0f7760668ff6f8c2fe4e90e077cfe42b821cd",
+      "size": 10161,
+      "category": "test"
+    },
+    {
+      "path": "test/human-team-server.test.mjs",
+      "sha256": "9134d3da90069b32aa2238caea63ea0785c4ebdba412f8d5c7b09b1a1af1ccb5",
+      "size": 14809,
+      "category": "test"
+    },
+    {
+      "path": "test/team-bot-market.test.js",
+      "sha256": "6de01fb402654bf5b4afe3b0b5bd8dc510300d660b145204815da75294236576",
+      "size": 14198,
+      "category": "test"
+    },
+    {
+      "path": "test/team-bot-read-relay.test.js",
+      "sha256": "b8a81bc27e1d1715cee9f3da88b7a15db1823154eb02238fe00f705dac3c972c",
+      "size": 9331,
+      "category": "test"
+    },
+    {
+      "path": "test/team-cli-file-fence.test.js",
+      "sha256": "0ff10c58462a18c8d44edec119363fbf891ab99db81caef0d5e7fd08ac71159e",
+      "size": 1653,
+      "category": "test"
+    },
+    {
+      "path": "test/team-cli-real.test.js",
+      "sha256": "50bcb9fd00e9c1c7e0e1dce5e80b4b33d31bebeb9018c5bcf8aa6e32f5922039",
+      "size": 5692,
+      "category": "test"
+    },
+    {
+      "path": "test/team-space-host.test.js",
+      "sha256": "19b1ecac4cb8338a7b3dceba6e0c04968af2ae84fa3dff11f90c3948e01d7cd2",
+      "size": 11335,
+      "category": "test"
+    }
+  ],
+  "earlierFailedRuns": [
+    {
+      "log": "/Volumes/酷狼/Benchmark/OpenBot/runs/20261023-team-space-cli/host-first.log",
+      "resolution": "Invalid fixture operation IDs; fixture cleanup registered earlier"
+    },
+    {
+      "log": "/Volumes/酷狼/Benchmark/OpenBot/runs/20261023-team-space-cli/host-second.log",
+      "resolution": "Fixture cleanup order corrected; owned hung fixture processes terminated"
+    },
+    {
+      "log": "/Volumes/酷狼/Benchmark/OpenBot/runs/20261023-team-space-cli/integration-first.log",
+      "resolution": "Assertion updated from removed account Bot projection to team authority accountId"
+    },
+    {
+      "log": "/Volumes/酷狼/Benchmark/OpenBot/runs/20261023-team-space-cli/teamai-fence-real.log",
+      "resolution": "Use canonical runtime entry and allow filesystem metadata required by Node loader"
+    },
+    {
+      "log": "/Volumes/酷狼/Benchmark/OpenBot/runs/20261023-team-space-cli/human-final.log",
+      "resolution": "Obsolete global-project mock replaced with team-template lookup; final full group passed"
+    }
+  ]
+}
