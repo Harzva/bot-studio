@@ -150,6 +150,14 @@ async function menu(action) {
   await page.locator('[data-ouw-project-id="' + project.id + '"]').click({button:'right'});
   await page.locator('[data-ouw-project-action="' + action + '"]').click();
 }
+async function assertThreadGrouping(thread) {
+  const projectRows=page.locator('[data-ouw-project-id="' + project.id + '"] .ouw-thread-row').filter({hasText:thread.title});
+  await projectRows.waitFor({state:'visible'});
+  assert.equal(await projectRows.count(),1,'independent thread appears in owning Project group');
+  const allRows=page.locator('.ouw-sidebar-list .ouw-thread-row').filter({hasText:thread.title});
+  assert.equal(await allRows.count(),1,'thread has no duplicate in Unassigned or another Project');
+  report.threadGrouping=report.threadGrouping||[]; report.threadGrouping.push({threadId:thread.id,title:thread.title,projectId:project.id,owningGroupCount:1,totalSidebarCount:1,primaryTaskId:thread.primaryTaskId||null});
+}
 async function createThread(title, choice) {
   await openProject();
   await currentPage().getByRole('button',{name:'新建任务会话',exact:true}).click();
@@ -162,6 +170,8 @@ async function createThread(title, choice) {
   const thread = await until(async () => (await workspace()).threads.find(t => t.title === title),'created thread');
   assert.equal(thread.primaryProjectId,project.id); assert.equal(thread.rootId,rootId);
   await page.locator('.ouw-composer-input').waitFor({state:'visible'});
+  assert.equal(thread.primaryTaskId,null,'independent project Thread needs no WorkTask');
+  await assertThreadGrouping(thread);
   lastThread = thread; return thread;
 }
 async function sendThread(text) {
@@ -301,6 +311,7 @@ async function acceptance() {
   assert.equal(report.calls.length,report.callsBeforeNative,'native and reopen never resend stopped API request');
   assert(reopened.preferences.pinnedProjectIds.includes(project.id),'pin survives normal reopen');
   for (const id of report.threadIds) { assert(reopened.threads.some(t => t.id === id),'thread survives reopen: ' + id); assert.deepEqual((await threadDetail(id)).messages,report.threadMessages[id],'messages survive reopen'); }
+  for(const id of report.threadIds) await assertThreadGrouping(reopened.threads.find(t=>t.id===id));
   const reopenedThread = reopened.threads.find(t => t.id === lastThread.id);
   assert.deepEqual(reopenedThread.executionBinding,lastThread.executionBinding,'executor choice survives reopen');
   assert.equal(reopenedThread.primaryProjectId,project.id); assert.equal(reopenedThread.rootId,rootId);

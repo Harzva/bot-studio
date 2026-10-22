@@ -465,6 +465,41 @@
       return (snapshot && Array.isArray(snapshot.roots) ? snapshot.roots : []).find(function (rootItem) { return String(rootItem.id) === String(id); }) || null;
     }
 
+    function threadTaskId(thread) {
+      return String(thread && (thread.taskId || thread.primaryTaskId) || '');
+    }
+
+    function taskForThread(thread, tasks) {
+      var taskId = threadTaskId(thread);
+      return taskId ? (tasks || []).find(function (task) { return String(task.id) === taskId; }) || null : null;
+    }
+
+    function projectIdForThread(thread, tasks) {
+      var task = taskForThread(thread, tasks);
+      return task ? String(task.primaryProjectId || '') : String(thread && thread.primaryProjectId || '');
+    }
+
+    function threadContextLabel(ref) {
+      if (!ref || !ref.type || !ref.id) return '';
+      var id = String(ref.id);
+      if (ref.type === 'Project') {
+        var project = (snapshot && snapshot.projects || []).find(function (item) { return String(item.id) === id; });
+        return project ? safeName(project) : id;
+      }
+      if (ref.type === 'WorkTask') {
+        var task = (snapshot && snapshot.tasks || []).find(function (item) { return String(item.id) === id; });
+        return task ? safeName(task) : id;
+      }
+      if (ref.type === 'RootBinding') {
+        var rootItem = rootById(id);
+        if (!rootItem) return id;
+        var name = safeName(rootItem);
+        var path = String(rootItem.canonicalPath || rootItem.path || rootItem.locator || '');
+        return path && path !== name ? name + ' · ' + path : (path || name || id);
+      }
+      return id;
+    }
+
     function selectedProjectId() {
       var page = currentPage();
       return page && page.ref && page.ref.type === 'Project' ? page.ref.id : '';
@@ -612,13 +647,20 @@
         loadProjectEvidence(project, evidence);
         if (expanded) {
           var projectTasks = tasks.filter(function (task) { return String(task.primaryProjectId || '') === String(project.id); });
-          if (!projectTasks.length) group.appendChild(el('div', 'ouw-subtle-empty', tr('暂无任务', 'No tasks yet')));
+          var projectDirectThreads = threads.filter(function (thread) {
+            return String(projectIdForThread(thread, tasks)) === String(project.id) && !taskForThread(thread, tasks);
+          });
+          if (!projectTasks.length && !projectDirectThreads.length) group.appendChild(el('div', 'ouw-subtle-empty', tr('暂无任务或会话', 'No tasks or threads yet')));
           projectTasks.forEach(function (task) {
             group.appendChild(taskRow(task, 1));
-            threads.filter(function (thread) { return String(thread.primaryTaskId || '') === String(task.id); }).forEach(function (thread) {
+            threads.filter(function (thread) { return String(threadTaskId(thread)) === String(task.id); }).forEach(function (thread) {
               group.appendChild(threadRow(thread, 2));
             });
           });
+          if (projectDirectThreads.length) {
+            group.appendChild(el('div', 'ouw-section-heading ouw-project-direct-thread-heading', tr('会话', 'Threads')));
+            projectDirectThreads.forEach(function (thread) { group.appendChild(threadRow(thread, 1)); });
+          }
           var createTaskAction = button(tr('新建任务', 'New task'), 'ouw-inline-action', function () { openCreateTaskForm(project.id); });
           createTaskAction.dataset.ouwProjectTaskAction = String(project.id);
           createTaskAction.hidden = String(project.id) === activeProjectId;
@@ -627,12 +669,16 @@
         host.appendChild(group);
       });
       var unassignedTasks = tasks.filter(function (task) { return !task.primaryProjectId || !projects.some(function (p) { return String(p.id) === String(task.primaryProjectId); }); });
-      var unassignedThreads = threads.filter(function (thread) { return !thread.primaryTaskId || !tasks.some(function (t) { return String(t.id) === String(thread.primaryTaskId); }); });
+      var unassignedThreads = threads.filter(function (thread) {
+        if (taskForThread(thread, tasks)) return false;
+        var projectId = projectIdForThread(thread, tasks);
+        return !projectId || !projects.some(function (project) { return String(project.id) === projectId; });
+      });
       if (unassignedTasks.length || unassignedThreads.length) {
         host.appendChild(sectionHeading(tr('未归项目', 'Unassigned')));
         unassignedTasks.forEach(function (task) {
           host.appendChild(taskRow(task, 0));
-          threads.filter(function (thread) { return String(thread.primaryTaskId || '') === String(task.id); }).forEach(function (thread) { host.appendChild(threadRow(thread, 1)); });
+          threads.filter(function (thread) { return threadTaskId(thread) === String(task.id); }).forEach(function (thread) { host.appendChild(threadRow(thread, 1)); });
         });
         unassignedThreads.forEach(function (thread) { host.appendChild(threadRow(thread, 0)); });
       }
@@ -1509,6 +1555,7 @@
 
     function threadRow(thread, depth) {
       var row = button('', 'ouw-row ouw-thread-row', function () { openEntity({ type: 'Thread', id: thread.id }); });
+      row.dataset.ouwThreadId = String(thread && thread.id || '');
       row.style.setProperty('--ouw-depth', String(depth || 0));
       var avatar = creatorAvatar(thread && thread.creator);
       row.appendChild(avatar);
@@ -3287,7 +3334,10 @@
     function renderProjectBody(page, detail) {
       var project = detail.entity;
       var tasks = (Array.isArray(snapshot.tasks) ? snapshot.tasks : []).filter(function (task) { return String(task.primaryProjectId || '') === String(project.id); });
-      var linkedThreads = (detail.threads || []).concat((snapshot.threads || []).filter(function (thread) { return tasks.some(function (task) { return String(task.id) === String(thread.primaryTaskId); }); }));
+      var allTasks = Array.isArray(snapshot.tasks) ? snapshot.tasks : [];
+      var linkedThreads = (detail.threads || []).concat((snapshot.threads || []).filter(function (thread) {
+        return String(projectIdForThread(thread, allTasks)) === String(project.id);
+      }));
       linkedThreads = uniqueBy(linkedThreads, function (item) { return String(item.id); });
       var section = sectionBlock(tr('任务与会话', 'Tasks and threads'));
       if (!tasks.length && !linkedThreads.length) section.appendChild(el('div', 'ouw-subtle-empty', tr('此项目还没有任务或会话。', 'This project has no tasks or threads yet.')));
@@ -3598,16 +3648,13 @@
       var threadTaskId = thread.taskId || thread.primaryTaskId;
       if (threadTaskId) contextRefs.push({ label: tr('关联任务', 'Task'), ref: { type: 'WorkTask', id: String(threadTaskId) } });
       if (thread.rootId) contextRefs.push({ label: tr('工作目录', 'Working folder'), ref: { type: 'RootBinding', id: String(thread.rootId) } });
-      contextRefs = contextRefs.filter(function (item) {
-        return !(detail.relations || []).some(function (relation) {
-          return !relation.endedAt && (refKey(relation.subjectRef) === refKey(item.ref) || refKey(relation.objectRef) === refKey(item.ref));
-        });
-      });
       if (contextRefs.length) {
         var contextSection = sectionBlock(tr('任务上下文', 'Task context'));
         contextRefs.forEach(function (item) {
-          var link = button(item.label + ' · ' + item.ref.id, 'ouw-related-row', function () { openEntity(item.ref); });
+          var display = item.label + ' · ' + threadContextLabel(item.ref);
+          var link = button(display, 'ouw-related-row', function () { openEntity(item.ref); });
           link.dataset.ouwThreadContextRef = refKey(item.ref);
+          link.title = display;
           contextSection.appendChild(link);
         });
         page.body.appendChild(contextSection);
