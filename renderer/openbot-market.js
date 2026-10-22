@@ -796,7 +796,7 @@
     dialog.addEventListener('cancel', function (event) { event.preventDefault(); close(); });
     document.body.append(dialog);
     syncTabs();
-    if (typeof api.onSupervisionUpdate === 'function') {
+    if (api && typeof api.onSupervisionUpdate === 'function') {
       api.onSupervisionUpdate(function () {
         if (!dialog || !dialog.open) return;
         reloadStatus().then(function () { if (dialog.open && tab === 'installed') render(); }).catch(function () {});
