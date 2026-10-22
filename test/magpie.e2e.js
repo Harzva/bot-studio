@@ -1,12 +1,15 @@
 'use strict';
+const fullHarness = require('./full-integration-candidate-helper');
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),os=require('node:os'),http=require('node:http');
 const {_electron}=require('playwright-core');const {appAction}=require('./ui-helpers');const {fingerprint}=require('../src/build-fingerprint');
 const root=path.resolve(__dirname,'..'),evidenceRoot='/Users/mac/Documents/Codex/2026-10-18/grok-bot/work/native-mainline-evidence/20261021-dsh-magpie';
-const out=process.env.OPENBOT_E2E_OUT||path.join(evidenceRoot,'source-ui'),candidate=process.env.OPENBOT_E2E_APP;
+const out=path.resolve(process.env.OPENBOT_E2E_OUT||path.join(evidenceRoot,'source-ui')),candidate=process.env.OPENBOT_E2E_APP;
 const {validateConsolidatedCandidate}=require('./consolidation-candidate-helper');
 if(candidate&&!validateConsolidatedCandidate(candidate,out,root)&&path.resolve(candidate)!==path.join(evidenceRoot,'candidate/OpenBot.app'))throw Error('Only the owned candidate App may run');
-fs.mkdirSync(out,{recursive:true});const home=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'owned-magpie-ui-')));
-const userHome=fs.mkdtempSync(path.join(path.dirname(home),'owned-magpie-user-home-'));fs.chmodSync(userHome,0o700);
+if(!candidate||candidate===fullHarness.candidateApp)fullHarness.validateFullIntegrationOutput(out);
+const fullIdentity=candidate===fullHarness.candidateApp?fullHarness.validateFullIntegrationCandidate(candidate,out,root):null;
+fs.mkdirSync(out,{recursive:true});const {owned,profile:home,env}=fullHarness.createIsolatedUiHome('owned-magpie-ui-');
+const userHome=env.HOME,archives=[],normalQuits=[];
 const secret='OWNED_MAGPIE_E2E_KEY';const receipt={ok:false,ownedHome:home,sourceSha256:fingerprint().sourceSha256,packaged:!!candidate,checks:[],screenshots:[],exits:[],errors:[],realProviderCalls:0,originalDshPlugin:true,nativeDshServices:true};
 let app,page,failure,modelCalls=0,failCatalog=false,agentAction=null;const agentResults=[];receipt.agentTurns=agentResults;
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
@@ -20,7 +23,7 @@ const gateway=http.createServer(async(req,res)=>{
 });
 async function status(){return page.evaluate(()=>window.grokbot.magpieStatus());}
 async function shot(name,target='#magpie-title'){await page.locator(target).scrollIntoViewIfNeeded();assert.equal(await page.locator('#magpie-api-key').inputValue(),'');assert.ok(!(await page.locator('body').innerText()).includes(secret));await page.screenshot({path:path.join(out,name+'.png')});receipt.screenshots.push(name+'.png');}
-async function launch(){const env={...process.env};for(const k of Object.keys(env))if(/^(OPENBOT_|GROKBOT_|ELECTRON_RUN_AS_NODE|NODE_OPTIONS)/.test(k)||/(API_KEY|TOKEN|SECRET|PASSWORD)$/.test(k))delete env[k];Object.assign(env,{OPENBOT_USERDATA:home,HOME:userHome,CODEX_HOME:path.join(userHome,'codex'),XDG_CONFIG_HOME:path.join(userHome,'config'),XDG_DATA_HOME:path.join(userHome,'data'),XDG_CACHE_HOME:path.join(userHome,'cache')});
+async function launch(){if(fullIdentity)assert.deepEqual(fullHarness.validateFullIntegrationCandidate(candidate,out,root),fullIdentity);
  app=await _electron.launch({executablePath:candidate?path.join(candidate,'Contents/MacOS/OpenBot'):require('electron'),args:candidate?[]:[root],cwd:root,env,timeout:45000});app.process().once('exit',(code,signal)=>receipt.exits.push({code,signal}));
  const identity=await app.evaluate(({app})=>({pid:process.pid,executable:process.execPath,path:app.getAppPath(),home:app.getPath('userData'),packaged:app.isPackaged,version:app.getVersion(),userHome:process.env.HOME}));
  assert.equal(identity.home,home);assert.equal(identity.userHome,userHome);assert.equal(identity.packaged,!!candidate);assert.equal(identity.version,require('../package.json').version);
@@ -28,7 +31,8 @@ async function launch(){const env={...process.env};for(const k of Object.keys(en
  if(candidate)assert.equal(fs.realpathSync(identity.executable),fs.realpathSync(path.join(candidate,'Contents/MacOS/OpenBot')));
  (receipt.identities||(receipt.identities=[])).push(identity);page=await app.firstWindow();page.setDefaultTimeout(15000);page.on('pageerror',e=>receipt.errors.push(e.message));
  await page.waitForFunction(()=>window.grokbot&&window.OpenBotI18n);await appAction(page,'#btn-settings');await page.locator('#set-tab-apps').click();await page.locator('#magpie-install-bundled').waitFor();}
-async function close(){if(app){const current=app;app=null;await current.close();}}
+function writeReceipt(){receipt.ok=receipt.ok&&!failure;receipt.archives=archives;receipt.normalQuits=normalQuits;receipt.owned=owned;receipt.profileRemoved=!fs.existsSync(owned);receipt.failure=failure?.stack;fs.writeFileSync(path.join(out,'verification.json'),JSON.stringify(receipt,null,2));}
+async function close(){if(app){const current=app,pid=current.process().pid;normalQuits.push(await require('./org-chart-fixtures').gracefulClose(current,out,{timeoutMs:45000}));app=null;page=null;writeReceipt();archives.push(await require('./unified-ui-archive-helper').preserveProfileArchive({home,output:out,pid}));}}
 (async()=>{await new Promise(r=>gateway.listen(0,'127.0.0.1',r));try{
  await launch();check('API/MCP, team and Feishu preserved',await page.locator('#bot-service-settings').count()===1&&await page.locator('#feishu-interconnect-section').count()===1);await shot('01-empty-zh-light');
  const installAlternatives=page.locator('.magpie-install-alternatives');check('alternate install methods are collapsed by default',await installAlternatives.count()===1&&await installAlternatives.getAttribute('open')===null&&await page.locator('#magpie-install-bundled').isVisible()&&!await page.locator('#magpie-install-file').isVisible()&&!await page.locator('#magpie-install-directory').isVisible());
@@ -56,5 +60,12 @@ async function close(){if(app){const current=app;app=null;await current.close();
  await page.locator('#magpie-disable').click();await until(async()=>!(await status()).status.enabled,'disabled');check('switch stops DSH service',(await status()).status.state==='stopped');
  await close();await launch();check('restart never automatically starts plugin',!(await status()).status.enabled);check('installed package survives restart',(await status()).status.installed.version==='0.7.2');
  await page.setViewportSize({width:980,height:760});await shot('07-restart-compact');check('no renderer errors',receipt.errors.length===0);receipt.ok=true;
- }catch(e){failure=e;receipt.errors.push(e.stack||e.message);}finally{await close();await new Promise(r=>gateway.close(r));receipt.modelGatewayRequests=modelCalls;receipt.liveProvider=false;fs.writeFileSync(path.join(out,'verification.json'),JSON.stringify(receipt,null,2));console.log(JSON.stringify(receipt,null,2));if(failure)throw failure;}
+ }catch(e){failure=e;receipt.errors.push(e.stack||e.message);writeReceipt();if(page)await page.screenshot({path:path.join(out,'failure.png'),timeout:5000,mask:[page.locator('input,textarea')]}).catch(()=>{});}finally{
+ writeReceipt();try{await close();}catch(e){failure ||=e;receipt.errors.push(e.message);}
+ try{gateway.closeAllConnections();await new Promise((resolve,reject)=>gateway.close(e=>e?reject(e):resolve()));}catch(e){failure ||=e;}
+ try{assert.equal(fingerprint().sourceSha256,receipt.sourceSha256);if(fullIdentity)assert.deepEqual(fullHarness.validateFullIntegrationCandidate(candidate,out,root),fullIdentity);}catch(e){failure ||=e;}
+ receipt.modelGatewayRequests=modelCalls;receipt.liveProvider=false;writeReceipt();
+ if(!failure&&receipt.ok&&!app&&archives.length&&archives.every(r=>r.ok))try{fullHarness.removeOwnedUiHome(owned);}catch(e){failure ||=e;}
+ writeReceipt();console.log(JSON.stringify(receipt,null,2));if(failure)throw failure;
+ }
 })().catch(e=>{console.error(e);process.exitCode=1;});

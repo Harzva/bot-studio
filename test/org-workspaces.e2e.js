@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const fullHarness = require('./full-integration-candidate-helper');
 // Actual source Electron + preload + durable service + selected Harness.
 // Only the model endpoint is an owned loopback SSE fixture.
 const assert = require('node:assert/strict');
@@ -12,12 +13,15 @@ const { fingerprint } = require('../src/build-fingerprint');
 const rsiFixture = require('./rsi-native-fixture').createRsiNativeFixture();
 const root = path.resolve(__dirname, '..');
 const sourceStart = fingerprint(root);
-const selectedApp = process.env.OPENBOT_E2E_APP && path.resolve(process.env.OPENBOT_E2E_APP);
+const selectedApp = process.env.OPENBOT_E2E_APP;
 if (selectedApp && (!selectedApp.endsWith('.app') || selectedApp === '/Users/mac/Applications/OpenBot.app')) throw new Error('Use an owned candidate .app, never the canonical/default-data App');
 const executable = selectedApp && path.join(selectedApp, 'Contents/MacOS/OpenBot');
 const output = path.resolve(process.env.OPENBOT_E2E_OUT || fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-org-evidence-')));
-const owned = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-org-owned-'));
-const home = path.join(owned, 'data'), userHome = path.join(owned, 'user');
+fullHarness.validateFullIntegrationOutput(output);
+const candidateIdentity=selectedApp?fullHarness.validateFullIntegrationCandidate(selectedApp,output,root):null;
+if(selectedApp)assert(candidateIdentity,'Only the exact verified candidate may run');
+const {owned,profile:home,env}=fullHarness.createIsolatedUiHome('openbot-org-owned-');
+const userHome=env.HOME;
 const checks = [], screenshots = [], errors = [], requests = [], teardown = [], identities = [];
 let app, page, server, failure;
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -28,9 +32,10 @@ async function until(fn,label,timeout=20000) {const deadline=Date.now()+timeout;
 async function invoke(method,value) {return page.evaluate(async ({method,value})=>{try{return await window.grokbot[method](value);}catch(error){return {rejected:true,message:error.message};}},{method,value});}
 async function capture(name) {await sleep(120);await page.screenshot({path:path.join(output,name+'.png')});screenshots.push(name+'.png');}
 async function launch(label) {
- const env={...process.env};for(const key of Object.keys(env))if(/^(?:OPENBOT_|GROKBOT_)/.test(key)||/API_KEY|API_BASE|BASE_URL|TOKEN|SECRET|PASSWORD/.test(key)||['NODE_OPTIONS','ELECTRON_RUN_AS_NODE','CODEX_HOME','CLAUDE_CONFIG_DIR','KIMI_HOME'].includes(key))delete env[key];
- Object.assign(env,{OPENBOT_USERDATA:home,HOME:userHome,PATH:'/usr/bin:/bin'});
- app=await _electron.launch({executablePath:executable||process.env.OPENBOT_E2E_ELECTRON||require('electron'),args:executable?[]:[root],cwd:root,env,timeout:35000});
+ if(selectedApp)assert.deepEqual(fullHarness.validateFullIntegrationCandidate(selectedApp,output,root),candidateIdentity);
+ const developmentElectron=process.env.OPENBOT_E2E_ELECTRON||require('electron');
+ if(!selectedApp)assert(developmentElectron.endsWith('/Electron.app/Contents/MacOS/Electron'),'Only development Electron or a verified candidate may run');
+ app=await _electron.launch({executablePath:executable||developmentElectron,args:executable?[]:[root],cwd:root,env,timeout:35000});
  page=await app.firstWindow();page.setDefaultTimeout(9000);page.on('pageerror',e=>errors.push(e.message));
  await page.locator('#chat-input').waitFor();await(await app.browserWindow(page)).evaluate(win=>win.setSize(1380,920));
  await page.emulateMedia({colorScheme:'light'});
@@ -115,18 +120,13 @@ async function close() {
     await closing.close();
     entry.playwrightContextClosedAfterExit = true;
     entry.graceful = true;
+    entry.profileArchive=await require('./unified-ui-archive-helper').preserveProfileArchive({home,output,pid:child.pid});
   } catch (error) {
     entry.error = error.message;
     entry.exitCode = child.exitCode; entry.signalCode = child.signalCode;
     entry.durationMs = Date.now() - startedAt;
     entry.lifecycle = fs.existsSync(lifecycleFile) ? fs.readFileSync(lifecycleFile, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse) : [];
-    // Failure cleanup is limited to this launch's owned fixture process. It is
-    // always recorded as failed, never converted to a successful graceful quit.
-    if (child.exitCode === null && child.signalCode === null) {
-      entry.forcedFailureCleanup = true; entry.processSignalSent = true; child.kill('SIGKILL');
-      await exited;
-      entry.failureCleanupExitCode = child.exitCode; entry.failureCleanupSignalCode = child.signalCode;
-    }
+    entry.failedProcessPreserved=child.exitCode===null&&child.signalCode===null;
     throw error;
   }
 }
@@ -254,6 +254,7 @@ async function close() {
   assert.equal(fingerprint(root).sourceSha256,sourceStart.sourceSha256,'tested source must remain frozen during acceptance');
  }catch(error){failure=error;console.error(error.stack);}
  finally{
+  write(path.join(output,'teardown-start.json'),{owned,home,teardown,error:failure?.stack});
   try{await close();}catch(error){failure ||= error;}
   if(server){server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
   write(path.join(output,'verification.json'),{ok:!failure,sourceRoot:root,sourceSha256:sourceStart.sourceSha256,sourceFrozen:fingerprint(root).sourceSha256===sourceStart.sourceSha256,home,checks,screenshots,identities,teardown,rendererErrors:errors,modelRequestCount:requests.length,modelRequests:requests.map(({messages,model,path,closed})=>({messages,model,path,closed})),error:failure?.stack||null,installed:false,packaged:Boolean(selectedApp),candidateApp:selectedApp||null});

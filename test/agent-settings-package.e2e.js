@@ -11,13 +11,13 @@ const root = path.resolve(__dirname, '..');
 const evidence = path.resolve(process.env.OPENBOT_SETTINGS_EVIDENCE || fs.mkdtempSync(path.join(os.tmpdir(), 'settings-evidence-')));
 const selectedApp = process.argv[2];
 const fullHelper = require('./full-integration-candidate-helper');
+if(!selectedApp||selectedApp===fullHelper.candidateApp)fullHelper.validateFullIntegrationOutput(evidence);
 const fullCandidate = fullHelper.validateFullIntegrationCandidate(selectedApp, evidence, root);
 const target = selectedApp && fs.realpathSync(selectedApp);
 if (target && !fullCandidate) assert(target.startsWith(path.resolve(root, '../../research/agent-settings-parity-20261022/installation') + '/'), 'Only this task’s candidate may run');
 fs.mkdirSync(evidence, { recursive: true });
-const owned = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'owned-settings-package-')));
-const profile = path.join(owned, 'data'), userHome = path.join(owned, 'home');
-fs.mkdirSync(profile, { mode: 0o700 }); fs.mkdirSync(userHome, { mode: 0o700 });
+const {owned,profile,env}=fullHelper.createIsolatedUiHome('owned-settings-package-');
+const userHome=env.HOME;
 const source = fingerprint(root).sourceSha256;
 const report = { ok: false, sourceSha256: source, packaged: Boolean(target), checks: [], errors: [], exits: [], liveProvider: false };
 let app, page, exit, turn = 0, step = 0;
@@ -47,12 +47,6 @@ const provider = http.createServer(async (req, res) => {
     res.end(JSON.stringify({ model: body.model, choices: [{ message, finish_reason: action ? 'tool_calls' : 'stop' }], usage: { prompt_tokens: 1, completion_tokens: 1 } }));
   } catch (error) { report.errors.push(error.message); res.writeHead(500); res.end(); }
 });
-const env = { HOME: userHome, OPENBOT_USERDATA: profile, CODEX_HOME: path.join(owned, 'codex'),
-  CLAUDE_CONFIG_DIR: path.join(owned, 'claude'), KIMI_HOME: path.join(owned, 'kimi'),
-  XDG_CONFIG_HOME: path.join(owned, 'config'), XDG_DATA_HOME: path.join(owned, 'share'),
-  XDG_CACHE_HOME: path.join(owned, 'cache'), XDG_STATE_HOME: path.join(owned, 'state'),
-  TMPDIR: path.join(owned, 'tmp'), PATH: '/usr/bin:/bin', LANG: 'en_US.UTF-8', TZ: 'Asia/Shanghai' };
-for (const key of ['CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'KIMI_HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME', 'XDG_STATE_HOME', 'TMPDIR']) fs.mkdirSync(env[key], { mode: 0o700 });
 function check(message) { report.checks.push(message); console.log('PASS ' + message); }
 async function launch() {
   if (fullCandidate) assert.deepEqual(fullHelper.validateFullIntegrationCandidate(selectedApp, evidence, root), fullCandidate);
@@ -86,7 +80,8 @@ async function close() {
   browserSocket.terminate();
   const result = await Promise.race([exit, new Promise((_, reject) => { const timer = setTimeout(() => reject(Error('Normal exit timed out')), 45000); timer.unref(); })]);
   assert.deepEqual(result, { code: 0, signal: null }); report.exits.push(result);
-  await require('./unified-ui-archive-helper').preserveProfileArchive({ home: profile, output: evidence, pid: child.pid });
+  const archive=await require('./unified-ui-archive-helper').preserveProfileArchive({ home: profile, output: evidence, pid: child.pid });
+  (report.profileArchives ||= []).push(archive);
   await closing.close(); app = null;
 }
 
@@ -138,9 +133,10 @@ async function close() {
     await close(); report.ok = true;
   } catch (error) { report.error = error.stack; process.exitCode = 1; if (page) await page.screenshot({ path: path.join(evidence, 'failure.png') }).catch(() => {}); }
   finally {
-    await close().catch(error => { report.closeError = error.message; process.exitCode = 1; });
+    fs.writeFileSync(path.join(evidence,'settings-lifecycle.json'),JSON.stringify({owned,profile,report},null,2));
+    await close().catch(error => { report.closeError = error.message;report.ok=false; process.exitCode = 1; });
     await new Promise(resolve => provider.close(resolve));
-    if (!app) fs.rmSync(owned, { recursive: true, force: true });
+    if(report.ok&&!app&&!report.closeError&&report.profileArchives?.length&&report.profileArchives.every(r=>r.ok))try{fullHelper.removeOwnedUiHome(owned);}catch(error){report.ok=false;report.cleanupError=error.message;process.exitCode=1;}
     report.profileRemoved = !fs.existsSync(owned); report.toolResults = seen;
     fs.writeFileSync(path.join(evidence, 'verification.json'), JSON.stringify(report, null, 2) + '\n');
     console.log(JSON.stringify({ ok: report.ok, checks: report.checks.length, error: report.error, evidence }));

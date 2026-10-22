@@ -15,6 +15,7 @@ const { createDshHost } = require('../src/dsh-host');
 const { FeishuManager } = require('../src/feishu-manager');
 const { BotServiceManager } = require('../src/bot-service-manager');
 const { MagpieManager } = require('../src/magpie-manager');
+const { createMagpieHost } = require('../vendor/dsh-magpie-openbot');
 function deferred() { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; }
 function fixture(t) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-settings-parity-'));
@@ -139,23 +140,58 @@ test('Feishu saves through its real store, redacts secrets and blocks commits af
   assert.equal(fs.readFileSync(manager.file, 'utf8'), before);
 });
 
-test('queued API/MCP and Magpie configuration cannot commit after cancellation', async t => {
+for (const existing of [false, true]) test('queued API/MCP and Magpie configuration cannot commit after cancellation (existing=' + existing + ')', async t => {
   const f = fixture(t), config = new Config(f.home);
   const managers = [new BotServiceManager({ home: f.home, config, getState: () => f.state, beforeMutation: f.context.assertCurrent }),
-    new MagpieManager({ home: f.home, config, beforeMutation: f.context.assertCurrent })];
+    new MagpieManager({ home: f.home, config, assertOpen: f.context.assertCurrent })];
   t.after(() => Promise.all(managers.map(manager => manager.close())));
+  if (existing) {
+    await managers[0].configure({ port: 4917 });
+    await managers[1].configure({ gatewayUrl: 'http://127.0.0.1:3424', apiKey: 'SAVED_KEY' });
+  }
+  const before = managers.map(manager => ({ data: structuredClone(manager.data),
+    bytes: fs.existsSync(manager.file) ? fs.readFileSync(manager.file) : null }));
   const wait = deferred(); managers.forEach(manager => { manager.queue = wait.promise; });
   const pending = [f.context.run(f.ctx, () => managers[0].configure({ port: 4918 })),
     f.context.run(f.ctx, () => managers[1].configure({ gatewayUrl: 'http://127.0.0.1:3426' }))];
   f.controller.abort(); wait.resolve();
   for (const result of await Promise.allSettled(pending)) { assert.equal(result.status, 'rejected'); assert.equal(result.reason.code, 'ABORTED'); }
-  managers.forEach(manager => assert.equal(fs.existsSync(manager.file), false));
+  managers.forEach((manager, index) => {
+    assert.deepEqual(manager.data, before[index].data);
+    if (existing) assert.deepEqual(fs.readFileSync(manager.file), before[index].bytes);
+    else assert.equal(fs.existsSync(manager.file), false);
+  });
+});
+
+test('public Magpie host propagates queued cancellation through owner settings without committing', async t => {
+  const f = fixture(t), config = new Config(f.home);
+  const seed = new MagpieManager({ home: f.home, config });
+  await seed.configure({ gatewayUrl: 'http://127.0.0.1:3424', apiKey: 'SAVED_KEY' });
+  const before = fs.readFileSync(seed.file); await seed.close();
+  let checks = 0;
+  const host = createMagpieHost({ home: f.home, config, assertOpen() {
+    // invoke() checks once synchronously; ready() checks again when its queued
+    // operation starts. This uses the production host's public contract.
+    if (++checks === 2) f.controller.abort();
+    f.context.assertCurrent();
+  } });
+  t.after(() => host.close());
+  f.handlers.set('magpie:configure', input => host.invoke('configure', input));
+  f.handlers.set('magpie:status', () => host.invoke('status'));
+  await assert.rejects(f.ownerAction('magpie.configure', { gatewayUrl: 'http://127.0.0.1:3426' }, f.ctx),
+    { code: 'ABORTED', message: '设置操作已取消。' });
+  assert.equal(checks, 2);
+  assert.deepEqual(fs.readFileSync(seed.file), before);
+  const restarted = new MagpieManager({ home: f.home, config });
+  t.after(() => restarted.close());
+  assert.equal(restarted.status().status.gatewayUrl, 'http://127.0.0.1:3424');
+  assert.equal(restarted.status().status.hasKey, true);
 });
 
 test('API/MCP port, Magpie gateway and supervision use their real stores and approved authority', async t => {
   const f = fixture(t), config = new Config(f.home);
   const api = new BotServiceManager({ home: f.home, config, getState: () => f.state, beforeMutation: f.context.assertCurrent });
-  const magpie = new MagpieManager({ home: f.home, config, beforeMutation: f.context.assertCurrent });
+  const magpie = new MagpieManager({ home: f.home, config, assertOpen: f.context.assertCurrent });
   const { createSupervisionAuthority } = require('../src/supervision-authority');
   const authority = createSupervisionAuthority({ getState: () => f.state, commitState: next => {
     f.context.assertCurrent(); Object.assign(f.state, next); return { ok: true };

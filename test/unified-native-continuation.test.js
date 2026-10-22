@@ -78,7 +78,7 @@ test('stopping during native initialization closes the owned process before shut
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const bin = path.join(dir, 'codex'), ready = path.join(dir, 'ready.json');
   fs.writeFileSync(bin, '#!' + process.execPath + '\n' +
-    'require("node:fs").writeFileSync(' + JSON.stringify(ready) + ', JSON.stringify({pid:process.pid}));process.stdin.resume();\n', { mode: 0o700 });
+    'const fs=require("node:fs"),ready=' + JSON.stringify(ready) + ';fs.writeFileSync(ready+".tmp", JSON.stringify({pid:process.pid}));fs.renameSync(ready+".tmp",ready);process.stdin.resume();\n', { mode: 0o700 });
   const stat = fs.statSync(dir), controller = new AbortController();
   const started = Date.now();
   const run = runCodexWorkspaceTurn({ bin, cwd: dir, signal: controller.signal,

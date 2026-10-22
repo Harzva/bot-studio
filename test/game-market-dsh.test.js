@@ -6,7 +6,8 @@ const runtime=deps('@openbot/bot-agent-runtime');
 const {GameMarketService}=require('../src/game-market');
 const {runAgentTools}=require('../src/agent-driver');
 test('every installed plugin really loads and executes game_play in DSH',{timeout:120000},async t=>{
- const dir=fs.mkdtempSync(path.join(process.env.GAME_MARKET_EVIDENCE,'dsh-eight-'));
+ const evidenceRoot=fs.realpathSync(process.env.GAME_MARKET_EVIDENCE||require('node:os').tmpdir());
+ const dir=fs.mkdtempSync(path.join(evidenceRoot,'dsh-eight-'));
  const market=new GameMarketService({home:path.join(dir,'market'),runtimeModule:runtime});t.after(()=>market.close());
  const evidence=[];
  assert.deepEqual(market.list().games.map(game=>game.id),['doudizhu','mahjong','sealed-bid','caravan','lantern-watch','rails','magictower','zuma']);

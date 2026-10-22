@@ -4,7 +4,7 @@ const {createRequire}=require('node:module');
 const {GameMarketService}=require('../src/game-market');
 const requireRuntime=createRequire(path.join(process.env.OPENBOT_REFERENCE_ROOT||path.resolve(__dirname,'..'),'package.json'));
 const runtimeModule=requireRuntime('@openbot/bot-agent-runtime');
-const evidence=process.env.GAME_MARKET_EVIDENCE||os.tmpdir();
+const evidence=fs.realpathSync(process.env.GAME_MARKET_EVIDENCE||os.tmpdir());
 function setup(t,options={}){const dir=fs.mkdtempSync(path.join(evidence,'game-market-'));const market=new GameMarketService({home:path.join(dir,'home'),runtimeModule,...options});t.after(()=>market.close());return {dir,market};}
 
 test('all discovered games download, admit, load, finish and replay from the installed bytes',{timeout:120000},async t=>{

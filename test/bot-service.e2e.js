@@ -1,4 +1,5 @@
 'use strict';
+const fullHarness = require('./full-integration-candidate-helper');
 // Real Electron owner UI -> IPC -> publication module -> ExternalGateway ->
 // ExternalExecutor -> owned loopback model. No installed profile or live key.
 const assert = require('node:assert/strict');
@@ -18,6 +19,9 @@ const evidenceRoots = [evidenceRoot, '/Users/mac/Documents/Codex/2026-10-18/grok
 const selectedApp = process.env.OPENBOT_E2E_APP && path.resolve(process.env.OPENBOT_E2E_APP);
 const appPath = selectedApp ? fs.realpathSync(selectedApp) : null;
 const out = path.resolve(process.env.OPENBOT_E2E_OUT || path.join(evidenceRoot, appPath ? 'packaged-bot-service' : 'source-bot-service'));
+if(!appPath||appPath===fullHarness.candidateApp)fullHarness.validateFullIntegrationOutput(out);
+const fullIdentity=appPath===fullHarness.candidateApp?fullHarness.validateFullIntegrationCandidate(process.env.OPENBOT_E2E_APP,out,root):null;
+if(appPath===fullHarness.candidateApp)assert(fullIdentity,'Use the exact literal full-integration candidate path');
 const before = fingerprint().sourceSha256;
 const consolidatedCandidate=appPath?validateConsolidatedCandidate(selectedApp,out,root):null;
 function validateCandidate() {
@@ -66,9 +70,8 @@ if (process.argv.includes('--validate-only')) {
   console.log(JSON.stringify({ ok: true, validationOnly: true, launched: false, selectedApp: appPath, output: out, candidateBuild }));
   process.exit(0);
 }
-const owned = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'owned-bot-service-ui-')));
-const home = path.join(owned, 'data'), userHome = path.join(owned, 'user'), codexHome = path.join(userHome, '.codex');
-for (const directory of [home, userHome, codexHome]) fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+const {owned,profile:home,env}=fullHarness.createIsolatedUiHome('owned-bot-service-ui-');
+const userHome=env.HOME,codexHome=env.CODEX_HOME;
 const evidence = { checks: [], screenshots: [], identities: [], errors: [], teardown: [], fixtureCalls: 0, liveProvider: false, candidateBuild };
 let app, page, failure, client;
 const calls = [], held = [];
@@ -91,10 +94,6 @@ const provider = http.createServer(async (req, res) => {
       usage: { prompt_tokens: 8, completion_tokens: 4, total_tokens: 12 } }));
   } catch (error) { evidence.errors.push(error.message); res.writeHead(500); res.end(); }
 });
-const env = { ...process.env };
-for (const key of Object.keys(env)) if (/^(?:OPENBOT_|GROKBOT_)/.test(key) || /API_KEY|API_BASE|BASE_URL|TOKEN|SECRET|PASSWORD/.test(key) ||
-  ['NODE_OPTIONS', 'ELECTRON_RUN_AS_NODE', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'KIMI_HOME'].includes(key)) delete env[key];
-Object.assign(env, { OPENBOT_USERDATA: home, HOME: userHome, CODEX_HOME: codexHome, PATH: '/usr/bin:/bin' });
 async function setTheme(theme) {
   await page.emulateMedia({ colorScheme: theme });
   const result = await page.evaluate(value => window.grokbot.setAppearance(value), theme);
@@ -103,6 +102,7 @@ async function setTheme(theme) {
   await until(() => page.evaluate(value => matchMedia('(prefers-color-scheme: ' + value + ')').matches, theme), theme + ' renderer media');
 }
 async function launch() {
+  if(fullIdentity)assert.deepEqual(fullHarness.validateFullIntegrationCandidate(process.env.OPENBOT_E2E_APP,out,root),fullIdentity);
   assert.equal(fingerprint().sourceSha256, before, 'Source must remain frozen during acceptance'); validateCandidate();
   app = await _electron.launch({ executablePath: appPath ? path.join(appPath, 'Contents/MacOS/OpenBot') : require('electron'),
     args: appPath ? [] : [root], cwd: root, env, timeout: 45000 });
@@ -177,6 +177,8 @@ async function closeApp() {
     assert.deepEqual(result, { code: 0, signal: null });
     for (const event of ['inspector-closed', 'before-quit', 'will-quit', 'quit']) assert.ok(entry.lifecycle.some(row => row.event === event));
     entry.graceful = true;
+    entry.profileArchive=await preserveProfileArchive({home,output:out,pid:child.pid});
+    await closing.close();
   } finally { clearTimeout(timer); }
 }
 (async () => {
@@ -264,12 +266,13 @@ async function closeApp() {
     check('No renderer errors were observed', evidence.errors.length === 0);
   } catch (error) { failure = error; evidence.failure = { message: error.message, stack: error.stack }; console.error(error.stack); }
   finally {
+    fs.writeFileSync(path.join(out,'teardown-start.json'),JSON.stringify({owned,home,evidence,error:failure?.stack},null,2));
     await client?.close().catch(() => {}); await closeApp().catch(e => { evidence.errors.push(e.message); failure ||= e; });
     provider.closeAllConnections(); await new Promise(resolve => provider.close(resolve));
     evidence.fixtureCalls = calls.length; evidence.sourceBefore = before; evidence.sourceAfter = fingerprint().sourceSha256;
-    evidence.passed = !failure && evidence.sourceBefore === evidence.sourceAfter && evidence.teardown.length === 2 && evidence.teardown.every(entry => entry.graceful);
+    evidence.passed = !failure && evidence.sourceBefore === evidence.sourceAfter && evidence.teardown.length === 2 && evidence.teardown.every(entry => entry.graceful&&entry.profileArchive?.ok);
     evidence.ownedProfile = owned;
-    if (evidence.passed) fs.rmSync(owned, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    if(evidence.passed)try{fullHarness.removeOwnedUiHome(owned);}catch(error){evidence.passed=false;evidence.cleanupError=error.message;}
     evidence.profileRemoved = !fs.existsSync(owned);
     fs.writeFileSync(path.join(out, 'verification.json'), JSON.stringify(evidence, null, 2) + '\n');
     console.log(JSON.stringify({ passed: evidence.passed, checks: evidence.checks.length, output: out }));

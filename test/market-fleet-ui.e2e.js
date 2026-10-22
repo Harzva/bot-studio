@@ -31,6 +31,7 @@ const disk = () => JSON.parse(fs.readFileSync(path.join(profile, 'bots.json'), '
 const ledger = id => disk().marketInstalled.find(item => item.id === id);
 const invoke = (method, input) => {
   if (method === 'marketPlan' || method === 'marketList') return application.evaluate(async ({ app }, { method, input }) => {
+    const require = process.getBuiltinModule('node:module').createRequire(app.getAppPath() + '/package.json');
     const path = require('node:path'), root = app.getAppPath();
     const { MarketFleetService } = require(path.join(root, 'src/market-fleet-service'));
     const { Store } = require(path.join(root, 'src/store'));
@@ -190,6 +191,7 @@ function writeResult() {
     await appPage('openbot/code-reviewer');
     await action('install', 'openbot/code-reviewer', '1.0.0');
     const reviewerId = ledger('openbot/code-reviewer').bots[0].botId;
+    await page.locator('#ob-market > header').getByRole('button', { name: '关闭', exact: true }).click();
     await page.locator('.bot-item[data-id="' + reviewerId + '"] .bot-select').click();
     await revealInspector(page, '#cfg-persona');
     await page.locator('#cfg-persona').fill(persona);

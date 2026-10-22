@@ -20,6 +20,13 @@ fs.mkdirSync(evidence,{recursive:true});
 const {owned,profile,env}=harness.createIsolatedUiHome('game-market-ui-');
 let app,page,failure,installed;const checks=[],errors=[],archives=[],exits=[];
 function writeResult(){fs.writeFileSync(path.join(evidence,'verification.json'),JSON.stringify({ok:!failure,scope:fullApp?'Actual full OpenBot with isolated profile':'Market lab component with owned fixtures',candidateIdentity,sourceSha256:source.sourceSha256,owned,profile,removed:!fs.existsSync(profile),checks,pageErrors:errors,archives,exits,installed,error:failure?.stack},null,2)+'\n',{mode:0o600});}
+function removeOwnedProfile(){
+ // Admitted bundles are intentionally read-only. Only our verified private
+ // profile may become writable for disposal after successful exit/archive.
+ const expected=fs.realpathSync(owned);assert.equal(expected,owned);
+ function writable(dir){const st=fs.lstatSync(dir);if(st.isSymbolicLink())return;if(st.isDirectory()){fs.chmodSync(dir,0o700);for(const name of fs.readdirSync(dir))writable(path.join(dir,name));}}
+ writable(owned);fs.rmSync(owned,{recursive:true,force:true});
+}
 async function closeApp(){if(!app)return;const pid=app.process().pid;exits.push(await require('./org-chart-fixtures').gracefulClose(app,evidence,{timeoutMs:60000}));app=null;page=null;archives.push(await require('./unified-ui-archive-helper').preserveProfileArchive({home:profile,output:evidence,pid}));}
 async function open(){
  if(candidate)assert.deepEqual(harness.validateFullIntegrationCandidate(candidate,evidence,root),candidateIdentity);
@@ -75,7 +82,7 @@ async function state(){return (await page.evaluate(()=>window.gameLabBridge?wind
  finally{
   writeResult();try{await closeApp();}catch(error){failure ||=error;}
   try{assert.deepEqual(fingerprint(root),source);if(candidate)assert.deepEqual(harness.validateFullIntegrationCandidate(candidate,evidence,root),candidateIdentity);}catch(error){failure ||=error;}
-  writeResult();if(!failure&&!app&&archives.length&&archives.every(receipt=>receipt.ok)){try{fs.rmSync(owned,{recursive:true,force:true});}catch(error){failure ||=error;}}
+  writeResult();if(!failure&&!app&&archives.length&&archives.every(receipt=>receipt.ok)){try{removeOwnedProfile();}catch(error){failure ||=error;}}
   writeResult();if(failure)throw failure;
  }
 })().catch(e=>{console.error(e);process.exitCode=1;});

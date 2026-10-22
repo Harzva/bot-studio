@@ -54,6 +54,7 @@ async function launch(language='zh-CN'){
   if(candidate)assert.deepEqual(harness.validateFullIntegrationCandidate(candidate,out,root),candidateIdentity);
   electron=await _electron.launch({executablePath:candidate?path.join(candidate,'Contents/MacOS/OpenBot'):require('electron'),args:candidate?[]:[root],cwd:root,env,timeout:45000});page=await electron.firstWindow();page.setDefaultTimeout(10000);page.on('pageerror',e=>errors.push(e.message));
   await page.waitForSelector('#chat-input');await (await electron.browserWindow(page)).evaluate(w=>w.setSize(1440,940));
+  await page.evaluate(()=>{window.__observationAgentErrors=[];window.grokbot.onError(e=>window.__observationAgentErrors.push({code:e.code,message:e.message}));});
   const identity=await electron.evaluate(({app})=>({appPath:app.getAppPath(),userData:app.getPath('userData')}));assert.equal(identity.appPath,candidate?path.join(candidate,'Contents/Resources/app.asar'):root);assert.equal(identity.userData,data);
 }
 async function quit(){
@@ -67,7 +68,11 @@ function writeReceipt(){fs.writeFileSync(path.join(out,'receipt.json'),JSON.stri
 async function select(id){await page.locator('.bot-item[data-id="'+id+'"] .bot-select').click();await until(()=>page.locator('.bot-item[data-id="'+id+'"]').evaluate(n=>n.classList.contains('active')),'bot selection');}
 async function draft(text){const input=page.locator('#chat-input');await input.focus();await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));await input.fill(text);assert.equal(await input.inputValue(),text);}
 async function send(text){await until(async()=>await page.locator('#btn-send').getAttribute('aria-label')==='发送','composer idle');const count=await page.locator('#messages .msg.user').count();await draft(text);await page.locator('#chat-input').press('Enter');await until(async()=>await page.locator('#messages .msg.user').count()>count,'user message accepted');}
-async function settled(marker='IMAGE_CONFIRMED'){await until(async()=>await page.locator('#messages .msg.bot').filter({hasText:marker}).count()>=await page.locator('#messages .msg.user').count() && await page.locator('#btn-send').getAttribute('aria-label')==='发送','response');}
+async function settled(marker='IMAGE_CONFIRMED'){await until(async()=>{
+ const failures=await page.evaluate(()=>window.__observationAgentErrors||[]);
+ assert.deepEqual(failures,[],'owned Agent must not report a terminal error');
+ return await page.locator('#messages .msg.bot').filter({hasText:marker}).count()>=await page.locator('#messages .msg.user').count() && await page.locator('#btn-send').getAttribute('aria-label')==='发送';
+},'response');}
 async function openMenu(){await page.locator('#chat-input').focus();await page.locator('.chat-input-bar').hover();await page.locator('#app-observe-button').click();await page.locator('#app-observation-menu').waitFor({state:'visible'});await until(()=>page.locator('[data-observation-source="app"]').isEnabled(),'source status');}
 async function capture(source='app',expectSend=true){const count=await page.locator('#messages .msg.user').count();await openMenu();await page.locator('[data-observation-source="'+source+'"]').click();if(source==='application'){await page.locator('[data-observation-target]').first().click();}if(expectSend)await until(async()=>await page.locator('#messages .msg.user').count()>count,'capture message accepted');}
 async function installPlugin(){

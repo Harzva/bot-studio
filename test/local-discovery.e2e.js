@@ -1,4 +1,5 @@
 'use strict';
+const fullHarness = require('./full-integration-candidate-helper');
 // Real isolated Electron -> preload -> main -> DSH -> owned loopback model.
 // Only native picker results are shimmed. Screenshots require separate Luna QA.
 const assert = require('node:assert/strict');
@@ -15,7 +16,7 @@ const { fingerprint } = require('../src/build-fingerprint');
 const { gracefulClose } = require('./org-chart-fixtures');
 const { appAction, more } = require('./ui-helpers');
 const root = path.resolve(__dirname, '..');
-const selectedApp = process.argv[2] && path.resolve(process.argv[2]);
+const selectedApp = process.argv[2];
 const selectionScenario = process.env.OPENBOT_IMPORT_SELECTION_SCENARIO;
 if (selectedApp) {
   const actual = fs.realpathSync(selectedApp);
@@ -26,10 +27,13 @@ if (selectedApp) {
 }
 const executable = selectedApp && (selectedApp.endsWith('.app') ? path.join(selectedApp, 'Contents/MacOS/OpenBot') : selectedApp);
 const output = path.resolve(process.env.OPENBOT_DISCOVERY_EVIDENCE || '/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/meta-profile-20261022/implementation/e2e-source');
+fullHarness.validateFullIntegrationOutput(output);
+const candidateIdentity=selectedApp?fullHarness.validateFullIntegrationCandidate(selectedApp,output,root):null;
+if(selectedApp)assert(candidateIdentity,'Only the exact verified candidate may run');
 fs.mkdirSync(output, { recursive: true });
-const owned = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-discovery-e2e-')));
-const profile = path.join(owned, 'profile'), fixtures = path.join(owned, 'fixtures'), codex = path.join(owned, 'codex-empty');
-for (const dir of [profile, fixtures, codex]) fs.mkdirSync(dir, { mode: 0o700 });
+const {owned,profile,env}=fullHarness.createIsolatedUiHome('openbot-discovery-e2e-');
+const fixtures=path.join(owned,'fixtures'),codex=env.CODEX_HOME;
+fs.mkdirSync(fixtures,{mode:0o700});
 const fixtureProject = path.join(fixtures, 'travel-project'); fs.mkdirSync(fixtureProject);
 fs.writeFileSync(path.join(fixtureProject, 'package.json'), '{"name":"宁夏文旅 E2E 项目","scripts":{"start":"MUST_NOT_EXECUTE"}}');
 fs.writeFileSync(path.join(fixtureProject, 'AGENTS.md'), 'PRIVATE_DISCOVERY_RULE_BODY_DO_NOT_READ');
@@ -152,12 +156,11 @@ async function run() {
   assert.equal(new Store(profile).save({ bots: [originalBot], primaryBotId: originalBot.id, activeId: originalBot.id, orgMinimal: false, configOpen: false, view: 'chat', shared: { files: [], skills: [] } }).ok, true);
   originalSavedBot = structuredClone(saved().bots.find(bot => bot.id === originalBot.id));
   fs.writeFileSync(path.join(profile, 'ui-appearance.json'), JSON.stringify({ schema: 1, theme: 'light', language: 'zh-CN' }));
-  const env = { ...process.env };
-  for (const key of Object.keys(env)) if (/^(OPENBOT_|GROKBOT_)/.test(key) || /API_KEY|API_BASE|BASE_URL|TOKEN|SECRET|PASSWORD/.test(key) || ['NODE_OPTIONS','ELECTRON_RUN_AS_NODE'].includes(key)) delete env[key];
+  if(selectedApp)assert.deepEqual(fullHarness.validateFullIntegrationCandidate(selectedApp,output,root),candidateIdentity);
   let discoveryHomes = [{runtime:'codex',path:codex},...agentFixtures.map(f=>f.source)];
   if(selectionScenario === 'codex-only') discoveryHomes = discoveryHomes.slice(0,1);
   if(selectionScenario === 'empty') discoveryHomes = [];
-  if(selectionScenario === 'five') for(const runtime of ['claude','gemini']) {const agentHome=path.join(owned,runtime);fs.mkdirSync(agentHome);discoveryHomes.push({runtime,path:agentHome});}
+  if(selectionScenario === 'five') for(const runtime of ['claude','gemini']) {const agentHome=path.join(owned,runtime);fs.mkdirSync(agentHome,{recursive:true});discoveryHomes.push({runtime,path:agentHome});}
   Object.assign(env, { OPENBOT_USERDATA: profile, OPENBOT_CODEX_HISTORY_SOURCES: JSON.stringify([codex]), OPENBOT_AGENT_HISTORY_SOURCES: JSON.stringify([{runtime:'codex',path:codex},...agentFixtures.map(f=>f.source)]), OPENBOT_DISCOVERY_AGENT_HOMES_JSON: JSON.stringify(discoveryHomes), CODEX_HOME: codex });
   app = await _electron.launch({ executablePath: executable || require('electron'), args: executable ? [] : [root], cwd: root, env, timeout: 45000 });
   app.process().stderr.on('data', chunk => { if (stderr.join('').length < 200000) stderr.push(String(chunk)); });
@@ -172,7 +175,8 @@ async function run() {
   assert.equal(report.identity.userData, profile); assert.equal(report.identity.packaged, Boolean(selectedApp));
   const info = await page.evaluate(()=>window.grokbot.info());
   report.runtimeBuild = info.runtime?.build;
-  assert.match(report.runtimeBuild?.sourceSha256 || '',/^[a-f0-9]{64}$/,'actual running source or packaged artifact reports a source digest');
+  assert.equal(report.runtimeBuild?.sourceSha256,report.sourceStart,'actual runtime must match the frozen source');
+  assert.equal(report.identity.appPath,selectedApp?path.join(selectedApp,'Contents/Resources/app.asar'):root);
   assert.equal(report.runtimeBuild.status,selectedApp?'manifest-recorded':'source-snapshot');
   // Native file dialogs alone return fixture-owned paths; every IPC/model handler stays real.
   await app.evaluate(({ dialog }, input) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [input.fixtures] }); dialog.showSaveDialog = async () => ({ canceled: false, filePath: input.exportPath }); }, { fixtures, exportPath });
@@ -377,15 +381,16 @@ async function run() {
 (async () => {
   try { await run(); } catch (error) { failure = error; console.error(error.stack); if(page) report.failureDom = await page.locator('body').innerText().catch(() => 'unavailable'); if(page) await shot('failure').catch(() => {}); }
   finally {
-    if(app) { try { report.quit = await gracefulClose(app, output, { timeoutMs: 45000 }); } catch(error) { failure ||= error; report.quit = error.quitProof || { error: error.message }; } }
+    fs.writeFileSync(path.join(output,'local-discovery-lifecycle.json'),JSON.stringify({owned,profile,error:failure?.stack},null,2));
+    if(app) { try { const pid=app.process().pid;report.quit = await gracefulClose(app, output, { timeoutMs: 45000 });app=null;page=null;report.profileArchive=await require('./unified-ui-archive-helper').preserveProfileArchive({home:profile,output,pid}); } catch(error) { failure ||= error; report.quit = error.quitProof || { error: error.message }; } }
     server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
     report.sourceEnd = fingerprint(root).sourceSha256;
     if(report.sourceEnd!==report.sourceStart) failure ||= new Error('Source changed during acceptance');
     report.ok = !failure; report.failure = failure?.message || null;
     report.stderr = stderr.join('').slice(-30000); report.at = new Date().toISOString();
     // Retain a failing private fixture for diagnosis; successful private data is disposable.
-    if(!failure) {
-      try { fs.rmSync(owned, { recursive: true, force: true, maxRetries:5, retryDelay:100 }); }
+    if(!failure&&report.quit?.graceful&&report.profileArchive?.ok) {
+      try { fullHarness.removeOwnedUiHome(owned); }
       catch(error) { failure=error;report.ok=false;report.failure=error.message; }
     }
     report.temporaryProfileRemoved = !fs.existsSync(owned);

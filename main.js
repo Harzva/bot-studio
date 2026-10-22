@@ -842,8 +842,9 @@ function getGameSpaceService() {
       const reply=await llm.chatOnce({ ...api, messages, tools, signal, maxTokens: 512, timeoutMs: 30000 });
       return {...reply,gameModel:String(api.model||'')};
     }});
-    return openGameSpaceService({ home, organization, decide,
-      onChanged: payload => sendWorkbench('game-space:changed', payload) }).then(service => { gameSpaceService = service; return service; });
+    gameSpaceService = openGameSpaceService({ home, organization, decide,
+      onChanged: payload => sendWorkbench('game-space:changed', payload) });
+    return gameSpaceService;
   });
   return gameSpaceServicePromise;
 }
@@ -1968,6 +1969,7 @@ async function runAgentChat(event, streamId, r, turn) {
     let settingsBridge, workspaceSettingsAuthority, observationBridge;
     try {
       guard();
+      const { resolveDshNodeExecutable } = require('./src/dsh-module');
       const settingsSupported = transport === 'acp' ? spec.acp && (!spec.adapter || spec.adapter.capabilities.mcp === 'acp') : ['codex', 'claude'].includes(spec.id);
       let settingsHint = '此执行器尚未接通 OpenBot 设置工具；不能声称已修改设置，也不能直接改配置文件绕过宿主。';
       if (settingsSupported) {
