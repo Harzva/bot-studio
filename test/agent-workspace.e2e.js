@@ -418,6 +418,20 @@ async function assertOriginalPreserved() {
   await until(async () => !await page.locator('#btn-send.stop').count(), 'composer leaves running state');
   record('The existing visible Stop action cancels the actual bound child process and releases the composer');
 
+  const canceledRun = protocol().find(entry => entry.event === 'exec-start' && entry.label === 'WAIT');
+  await until(() => { try { process.kill(canceledRun.pid, 0); return false; } catch (error) { if (error.code === 'ESRCH') return true; throw error; } }, 'owned canceled process gone');
+  const unknownExecutor = await invoke('inspectExecutor', codexId);
+  assert.equal(unknownExecutor.state.status, 'unknown');
+  const blockedRunCount = runs().length;
+  await sendVisible('[AW_CHAT] 未核对取消结果前禁止重试。');
+  await until(async () => await page.evaluate(() => window.__workspaceE2E.errors.some(error => error.code === 'EXECUTOR_OUTCOME_UNKNOWN')), 'unknown outcome blocks retry');
+  assert.equal(runs().length, blockedRunCount);
+  const acknowledged = await invoke('resolveExecutor', { botId: codexId, runId: unknownExecutor.state.runId,
+    expectedRevision: unknownExecutor.binding.revision, confirmed: true,
+    note: 'Owned acceptance fixture only: WAIT executable writes its marker and waits; exec-cancel recorded and specific child PID confirmed gone, with no user files or external side effects.' });
+  assert.equal(acknowledged.state.status, 'idle', JSON.stringify(acknowledged));
+  record('Canceled owned fixture is blocked by the unknown-outcome fence until a specific verified review is recorded through the existing executor IPC');
+
   setQuota(20, { hold: true }); const beforeInspectionCancel = runs().length;
   const heldBefore = protocol().filter(entry => entry.event === 'inspect-held').length;
   const canceledBefore = protocol().filter(entry => entry.event === 'inspect-cancel').length;
@@ -431,6 +445,14 @@ async function assertOriginalPreserved() {
   const quotaStopMs = Date.now() - stopStarted;
   assert(quotaStopMs < 3000, 'quota cancellation must not wait for the 12-second inspection timeout');
   assert.equal(runs().length, beforeInspectionCancel, 'canceling inspection must never start the task process');
+  const canceledInspector = protocol().filter(entry => entry.event === 'inspect-cancel').at(-1);
+  await until(() => { try { process.kill(canceledInspector.pid, 0); return false; } catch (error) { if (error.code === 'ESRCH') return true; throw error; } }, 'owned canceled inspector gone');
+  const unknownInspection = await invoke('inspectExecutor', codexId);
+  assert.equal(unknownInspection.state.status, 'unknown');
+  const reviewedInspection = await invoke('resolveExecutor', { botId: codexId, runId: unknownInspection.state.runId,
+    expectedRevision: unknownInspection.binding.revision, confirmed: true,
+    note: 'Owned read-only quota fixture only: inspect-cancel recorded, inspector PID gone and execution count unchanged; no task process or external side effects occurred.' });
+  assert.equal(reviewedInspection.state.status, 'idle', JSON.stringify(reviewedInspection));
   setQuota(20);
   record('Visible Stop cancels a held read-only quota inspection promptly, releases the composer and never spawns or retries the native task', { quotaStopMs });
 
