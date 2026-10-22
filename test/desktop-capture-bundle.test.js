@@ -1,0 +1,152 @@
+'use strict';
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const fsp = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+const { spawnSync } = require('node:child_process');
+const pluginRoot = path.resolve(__dirname, '../plugins/desktop-capture');
+const { createHostCapture } = require('../plugins/desktop-capture/host.cjs');
+function temp(t) {
+  const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'desktop-capture-bundle-'));
+  t.after(() => {
+    function unlock(dir) { if (!fs.existsSync(dir)) return; fs.chmodSync(dir, 0o700); for (const name of fs.readdirSync(dir)) { const p = path.join(dir, name); if (fs.lstatSync(p).isDirectory()) unlock(p); } }
+    unlock(root); fs.rmSync(root, { recursive: true, force: true });
+  });
+  return root;
+}
+function archive(t) {
+  const root = temp(t);
+  const result = spawnSync('npm', ['pack', '--ignore-scripts', '--json', '--pack-destination', root], { cwd: pluginRoot, encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  const info = JSON.parse(result.stdout)[0];
+  return { root, filename: path.join(root, info.filename), info };
+}
+async function runtime(t, entry, root, observe) {
+  const [{ Context }, { default: Loader }, { default: SystemPrompt }, { default: Tools }, { default: Attachments }] = await Promise.all([
+    import('@deepseek-ai/cordis'), import('@deepseek-ai/cordis-plugin-loader'), import('@deepseek-ai/dsh-system-prompt'), import('@deepseek-ai/dsh-tools'), import('@deepseek-ai/dsh-attachment-local')]);
+  const ctx = new Context(), fibers = [];
+  for (const [plugin, config] of [[SystemPrompt, {}], [Tools, {}], [Loader, { baseUrl: pathToFileURL(root + '/').href }], [Attachments, { dshHome: path.join(root, 'isolated-dsh-home') }]]) fibers.push(await ctx.plugin(plugin, config));
+  const service = { observe, saveImage: input => ctx.attachments.saveImage(input) };
+  fibers.push(await ctx.plugin(host => { host.provide('desktopCapture', service); }));
+  const id = await ctx.loader.create({ name: pathToFileURL(entry).href }); await ctx.loader.await();
+  t.after(async () => { ctx.loader.remove(id); await ctx.loader.await(); for (const fiber of fibers.reverse()) await fiber.dispose(); });
+  return { ctx, service, execute: (args, signal = new AbortController().signal) => ctx.tools.execute({ name: 'app_observe', callId: 'capture-test', arguments: args, signal }) };
+}
+test('npm pack has only the public whitelist, real signed arm64 helper, and no host-private paths', t => {
+  const { info, filename } = archive(t);
+  const manifest = JSON.parse(fs.readFileSync(path.join(pluginRoot, 'package.json')));
+  assert.equal(manifest.name, '@openbot/dsh-desktop-capture'); assert.equal(manifest.version, '0.1.1'); assert.equal(manifest.license, 'MIT');
+  const expected = new Set(['package.json', ...manifest.files]);
+  assert.deepEqual(info.files.map(f => f.path).sort(), [...expected].sort());
+  assert.ok(fs.statSync(filename).size > 1000);
+  for (const file of info.files) {
+    assert.ok(!file.path.includes('node_modules') && !file.path.startsWith('test/') && !file.path.includes('research'));
+    const bytes = fs.readFileSync(path.join(pluginRoot, file.path));
+    assert.equal(/\/Users\/|WorkBuddy|\.codex-managed|BEGIN PRIVATE KEY|sk-[A-Za-z0-9]{24}/.test(bytes.toString('utf8')), false, file.path);
+  }
+  const helper = path.join(pluginRoot, 'native/recording-helper');
+  const native = fs.readFileSync(helper); assert.equal(native.readUInt32LE(0), 0xfeedfacf); assert.equal(native.readUInt32LE(4), 0x100000c);
+  if (process.platform === 'darwin') { const signed = spawnSync('/usr/bin/codesign', ['--verify', '--strict', helper], { encoding: 'utf8' }); assert.equal(signed.status, 0, signed.stderr); }
+});
+test('actual admitted bundle loads through real Cordis Loader and DSH tool returns readable persisted image bytes', async t => {
+  const { filename } = archive(t), root = temp(t);
+  const { installLocalDshBundle } = require('../src/local-dsh-bundle');
+  const receipt = await installLocalDshBundle({ sourcePath: filename, storeRoot: path.join(root, 'store'), expectedPackageName: '@openbot/dsh-desktop-capture', expectedVersion: '0.1.1' });
+  assert.deepEqual(receipt.requiredServices, ['tools', 'desktopCapture']);
+  assert.equal(require('@openbot/bot-agent-runtime').fingerprintBundle(receipt.bundlePath).sha256, receipt.bundleSha256);
+  const sharp = require('sharp');
+  const png = await sharp({ create: { width: 3, height: 2, channels: 4, background: '#a13040' } }).png().toBuffer();
+  let calls = 0, callerSignal;
+  const run = await runtime(t, path.join(receipt.bundlePath, 'index.mjs'), root, async (args, context) => {
+    calls++; callerSignal = context.signal;
+    if (args.action === 'list-apps') return { applications: [{ targetId: 'a'.repeat(32), name: 'Fixture window' }] };
+    return { source: args.source, dataUrl: 'data:image/png;base64,' + png.toString('base64') };
+  });
+  assert.equal(run.ctx.tools.schemas().filter(tool => tool.name === 'app_observe').length, 1);
+  const result = await run.execute({ source: 'application', targetId: 'a'.repeat(32) });
+  assert.equal(result.isError, false, JSON.stringify(result)); assert.equal(calls, 1); assert.ok(callerSignal instanceof AbortSignal);
+  const block = result.content.find(block => block.type === 'image'); assert.ok(block?.attachment);
+  const actual = await run.ctx.attachments.readImage(block.attachment);
+  assert.ok(actual.data.byteLength > 0); assert.equal(actual.ref.width, 3); assert.equal(actual.ref.height, 2);
+  assert.equal((await sharp(actual.data).metadata()).format, 'png');
+  const listing = await run.execute({ action: 'list-apps' }); assert.equal(listing.isError, false); assert.equal(listing.content.filter(b => b.type === 'image').length, 0);
+  for (const bad of [{ source: 'application' }, { source: 'screen', targetId: 'a'.repeat(32) }, { source: 'camera' }, { action: 'record', durationSeconds: 31 }, { action: 'record', durationSeconds: 1.5 }, { captureId: 'b'.repeat(32), source: 'app' }, { extra: true }]) {
+    const before = calls; const rejected = await run.execute(bad); assert.equal(rejected.isError, true, JSON.stringify(bad)); assert.equal(calls, before);
+  }
+});
+test('DSH refuses path-only images and missing attachment storage; validates actual malformed bytes', async t => {
+  const root = temp(t); let value = { path: '/not-an-image-reference.png' };
+  const run = await runtime(t, path.join(pluginRoot, 'index.mjs'), root, async () => value);
+  assert.equal((await run.execute({ source: 'app' })).isError, true);
+  value = { dataUrl: 'data:image/png;base64,' + Buffer.from('not a PNG').toString('base64') };
+  assert.equal((await run.execute({ source: 'app' })).isError, true);
+  const png = await require('sharp')({ create: { width: 1, height: 1, channels: 4, background: '#336699' } }).png().toBuffer();
+  value = { dataUrl: 'data:image/png;base64,' + png.toString('base64') };
+  delete run.service.saveImage;
+  assert.equal((await run.execute({ source: 'app' })).isError, true);
+  const module = await import(pathToFileURL(path.join(pluginRoot, 'index.mjs')).href);
+  assert.deepEqual(module.inject, ['tools', 'desktopCapture']);
+});
+test('standard example connects only provided device and real DSH attachment service', async t => {
+  const root = temp(t), { Context } = await import('@deepseek-ai/cordis'), { default: Loader } = await import('@deepseek-ai/cordis-plugin-loader'), { default: Tools } = await import('@deepseek-ai/dsh-tools'), { default: Prompt } = await import('@deepseek-ai/dsh-system-prompt'), { default: Attachments } = await import('@deepseek-ai/dsh-attachment-local');
+  const ctx = new Context(), fibers = [];
+  for (const [plugin, config] of [[Prompt, {}], [Tools, {}], [Loader, { baseUrl: pathToFileURL(root + '/').href }], [Attachments, { dshHome: root }]]) fibers.push(await ctx.plugin(plugin, config));
+  const { connectDesktopCapture } = await import(pathToFileURL(path.join(pluginRoot, 'examples/host.mjs')).href);
+  let observed = 0;
+  const dispose = await connectDesktopCapture(ctx, { observe: async () => { observed++; return { applications: [] }; }, attachments: ctx.attachments });
+  assert.equal(observed, 0);
+  assert.equal((await ctx.tools.execute({ name: 'app_observe', callId: 'example-list', arguments: { action: 'list-apps' }, signal: new AbortController().signal })).isError, false);
+  assert.equal(observed, 1); await dispose();
+  for (const fiber of fibers.reverse()) await fiber.dispose();
+});
+function hostFixture() {
+  let window, release, asked = 0;
+  const backend = createHostCapture({ electron: { systemPreferences: { getMediaAccessStatus() { asked++; return 'denied'; } } }, getWindow: () => window });
+  window = { isDestroyed: () => false, isVisible: () => true, isMinimized: () => false, webContents: { capturePage: () => new Promise(resolve => { release = resolve; }) } };
+  return { backend, window, setWindow: value => { window = value; }, release: () => release({ isEmpty: () => false }), asked: () => asked };
+}
+test('host construction is inert and close drains self capture without publishing late image', async () => {
+  const f = hostFixture(); assert.equal(f.asked(), 0); assert.equal(f.backend.busy, false);
+  const capture = f.backend.captureSelf(f.window); assert.equal(f.backend.busy, true);
+  let closed = false; const closing = f.backend.close().then(() => { closed = true; });
+  await new Promise(resolve => setImmediate(resolve)); assert.equal(closed, false);
+  f.release(); await assert.rejects(capture, { code: 'APP_OBSERVATION_CLOSED' }); await closing;
+  assert.equal(f.backend.busy, false); await f.backend.close();
+});
+test('host rejects replaced, hidden, minimized, closed or cancelled own window', async () => {
+  for (const condition of ['replace', 'hidden', 'minimized', 'destroyed', 'abort']) {
+    const f = hostFixture(); const abort = new AbortController();
+    const capture = f.backend.captureSelf(f.window, { signal: abort.signal });
+    if (condition === 'replace') f.setWindow({}); if (condition === 'hidden') f.window.isVisible = () => false;
+    if (condition === 'minimized') f.window.isMinimized = () => true; if (condition === 'destroyed') f.window.isDestroyed = () => true; if (condition === 'abort') abort.abort();
+    f.release(); await assert.rejects(capture, { code: condition === 'abort' ? 'ABORTED' : 'APP_OBSERVATION_UNAVAILABLE' }); await f.backend.close();
+  }
+});
+test('host busy includes underlying recording and close propagates unconfirmed shutdown', async () => {
+  const f = hostFixture(); f.backend.recording.active = true; assert.equal(f.backend.busy, true);
+  const failure = Object.assign(Error('unconfirmed'), { code: 'APP_RECORDING_CLOSE_FAILED' }); let captureClosed = 0;
+  f.backend.recording.close = async () => { throw failure; }; f.backend.capture.close = async () => { captureClosed++; };
+  await assert.rejects(f.backend.close(), error => error === failure); assert.equal(captureClosed, 1); assert.equal(f.backend.busy, true);
+  f.backend.recording.active = false; f.backend.recording.close = async () => {}; await f.backend.close();
+});
+
+test('DSH forwards cancellation through device observation and never publishes a late image', async t => {
+  const root = temp(t), abort = new AbortController(); let received;
+  const run = await runtime(t, path.join(pluginRoot, 'index.mjs'), root, async (_args, context) => { received = context.signal; abort.abort(); return { applications: [] }; });
+  const result = await run.execute({ action: 'list-apps' }, abort.signal);
+  assert.equal(received.aborted, true); assert.equal(result.isError, true);
+});
+test('Loader keeps bundle pending without required device service and disposal removes the tool', async t => {
+  const root = temp(t), { Context } = await import('@deepseek-ai/cordis'), { default: Loader } = await import('@deepseek-ai/cordis-plugin-loader'), { default: Tools } = await import('@deepseek-ai/dsh-tools'), { default: Prompt } = await import('@deepseek-ai/dsh-system-prompt');
+  const ctx = new Context(), fibers = [];
+  for (const [plugin, config] of [[Prompt, {}], [Tools, {}], [Loader, { baseUrl: pathToFileURL(root + '/').href }]]) fibers.push(await ctx.plugin(plugin, config));
+  const id = await ctx.loader.create({ name: pathToFileURL(path.join(pluginRoot, 'index.mjs')).href }); await ctx.loader.await();
+  assert.equal(ctx.tools.schemas().length, 0);
+  const provider = await ctx.plugin(host => { host.provide('desktopCapture', { observe: async () => ({ applications: [] }) }); }); await ctx.loader.await();
+  assert.equal(ctx.tools.schemas().filter(tool => tool.name === 'app_observe').length, 1);
+  ctx.loader.remove(id); await ctx.loader.await(); assert.equal(ctx.tools.schemas().length, 0);
+  await provider.dispose(); for (const fiber of fibers.reverse()) await fiber.dispose();
+});

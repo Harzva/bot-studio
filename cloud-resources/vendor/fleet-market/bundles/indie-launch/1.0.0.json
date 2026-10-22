@@ -1,0 +1,91 @@
+{
+  "schema": "openbot.market/1",
+  "kind": "bundle",
+  "id": "openbot/indie-launch",
+  "version": "1.0.0",
+  "name": "独立开发上线",
+  "summary": "从拆需求到发布：一个协调者带两个执行者，装完就能接活。",
+  "description": "对应「一个人把一个功能做完并上线」这件事。主脑负责拆和汇总，代码审计在提交前看风险，发布与回滚在上线前把退路铺好。三个角色分工不重叠：审计不负责发布，发布不改代码。",
+  "author": {
+    "name": "OpenBot"
+  },
+  "license": "MIT",
+  "tags": [
+    "bundle",
+    "engineering",
+    "launch"
+  ],
+  "openbot": ">=0.0.12",
+  "capabilities": [
+    "feature-delivery",
+    "release"
+  ],
+  "permissions": {
+    "tools": true,
+    "container": false,
+    "screen": false,
+    "model": "any"
+  },
+  "workflow": [
+    "跟主脑说清这次要做什么、怎么算做完",
+    "主脑拆成几件活，交给代码审计或发布与回滚",
+    "提交前让代码审计过一遍，按它给的最小修复改",
+    "上线前让发布与回滚出检查单和回滚步骤，确认后再发"
+  ],
+  "templates": [
+    {
+      "id": "openbot/core-orchestrator",
+      "range": "^1.0.0",
+      "role": "lead",
+      "instanceName": "主脑"
+    },
+    {
+      "id": "openbot/code-reviewer",
+      "range": "^1.0.0",
+      "role": "member"
+    },
+    {
+      "id": "openbot/release-runner",
+      "range": "^1.0.0",
+      "role": "member"
+    }
+  ],
+  "sharedSkills": [
+    {
+      "name": "提交前自检",
+      "desc": "改动有没有测试、断言是否真的测到关键行为、有没有留下调试代码与临时路径。"
+    },
+    {
+      "name": "发布检查单",
+      "desc": "动了什么、影响谁、怎么验证、怎么回滚，四项齐全才发。"
+    },
+    {
+      "name": "交接记录",
+      "desc": "写清本次做完什么、没做完什么、下一个接手的人先看哪里。"
+    }
+  ],
+  "defaultLocale": "zh-CN",
+  "guidance": {
+    "welcome": "这个组件包覆盖从拆活到上线的整条路：主脑拆活派单，代码审计在提交前看风险，发布与回滚在上线前把退路铺好。先跟我说要做什么、怎么算做完。",
+    "quickPrompts": [
+      "这个功能从开发到上线，帮我从头走一遍",
+      "提交前先让代码审计过一遍",
+      "上线前把回滚步骤铺好再发"
+    ],
+    "taskExamples": [
+      {
+        "title": "做完并上线",
+        "prompt": "这次要把这个功能做完并上线。先拆活，提交前审计一遍，上线前出检查单和回滚步骤，每一步都告诉我现在到哪了。"
+      },
+      {
+        "title": "只走发布这一段",
+        "prompt": "代码已经过审了，现在只走上线：给我检查单和回滚步骤，我不想在最后一刻才发现退不回去。"
+      }
+    ]
+  },
+  "signature": {
+    "alg": "ed25519",
+    "keyId": "ed25519-lwX9w-lZbYAlq3lw",
+    "value": "TW1VKN+xiSz11LqVQRQuGZ6mwYsB1kWVqtF9yuh9vZzM5Ul/IhL6ERo0XShMKVVPrKId4eX0z0nv+ZrdaUx9CA=="
+  }
+}

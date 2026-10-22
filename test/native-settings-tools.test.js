@@ -142,6 +142,7 @@ test('a tool deadline cancels the host operation without granting a later approv
 for (const bound of [false, true]) test('the actual desktop native chat injects and closes the bridge; workspace binding=' + bound, { timeout }, async t => {
   const f = fixture(t), source = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
   const bindings = require('../src/agent-workspace-binding');
+  f.state.bots[0].agent = { id: 'codex' };
   if (bound) Object.assign(f.state.bots[0], { workspaceBinding: { workspaceId: 'aw_fixture', botId: 'workspace_primary', agentInstanceId: 'agent_' + 'a'.repeat(24) },
     agent: { id: 'codex', transport: 'cli' }, toolsEnabled: false, executionLocation: 'local' });
   const block = source.slice(source.indexOf('async function runAgentChat('), source.indexOf('\nfunction nativeBrowserBridgeSupported('));
@@ -159,6 +160,8 @@ for (const bound of [false, true]) test('the actual desktop native chat injects 
       assert.equal(result.isError, undefined); return { text: 'done', model: 'fixture' };
     } }, agents: { getSpec: () => ({ id: 'codex', cli: true }), composePrompt: messages => JSON.stringify(messages) },
     currentState: f.state, organization: { instructions: () => '' }, store: f.store, streams,
+    botById: id => f.state.bots.find(bot => bot.id === id),
+    appObservationStatus: () => ({ supported: false }), appObservationPrompt: () => [],
     hasWorkspaceBinding: bindings.hasWorkspaceBinding, createWorkspaceSettingsAuthority: bindings.createWorkspaceSettingsAuthority,
     assertWorkspaceSettingsAuthority: bindings.assertWorkspaceSettingsAuthority,
     settingsDependencies: (botId, scope, ctx) => f.host.depsFor({ botId, spaceId: scope.spaceId }, ctx),
@@ -168,7 +171,7 @@ for (const bound of [false, true]) test('the actual desktop native chat injects 
     stageDesktopTerminal(_event, _controller, channel) { assert(!fs.existsSync(path.dirname(server.args[0]))); outputs.push({ channel }); }
   });
   const sender = { isDestroyed: () => false, send() {} };
-  await run({ sender }, 'native-main', { botId: 'brain', agent: { id: 'codex' }, messages: [] });
+  await run({ sender }, 'native-main', { botId: 'brain', agent: f.state.bots[0].agent, messages: [] });
   await streams.get('native-main').execution;
   assert.equal(f.store.load().showProgress, false); assert(outputs.some(e => e.channel === 'llm:done'));
 });

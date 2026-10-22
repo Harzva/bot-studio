@@ -3,6 +3,10 @@
 .ob-market[open]{display:flex;flex-direction:column}
 .ob-market header{display:flex;align-items:center;justify-content:space-between;padding:16px 20px}
 .ob-market h2{font-size:17px;font-weight:600;margin:0}
+.ob-market-header-actions{display:flex;align-items:center;gap:8px;flex:none}
+.ob-market .ob-market-fleet-open{border:1px solid var(--border-soft);color:var(--text-2);white-space:nowrap}
+.ob-market .ob-market-fleet-open:hover:not(:disabled){color:var(--text)}
+.ob-market .ob-market-fleet-open[aria-busy=true]{cursor:progress}
 .ob-market h3{font-size:19px;font-weight:600;margin:0 0 8px}
 .ob-market h4{font-size:13px;font-weight:600;margin:0}
 .ob-market button{border:0;border-radius:6px;padding:7px 10px;background:transparent;color:var(--text-2);font:inherit;font-size:12px;cursor:pointer;transition:background-color 140ms ease,color 140ms ease}

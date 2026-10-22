@@ -1,0 +1,88 @@
+{
+  "schema": "openbot.market/1",
+  "kind": "bundle",
+  "id": "openbot/research-sprint",
+  "version": "1.0.0",
+  "name": "调研冲刺",
+  "summary": "三个人跑一次限时调研：调研员定问题与来源，数据分析看数，写作收成一份能给人看的结论。",
+  "description": "对应「两周内把这件事搞清楚」。调研员先定要回答的问题与可信来源，把能查到的事实查实；数据分析只在有数的时候接手，并说清口径与样本；写作把结论写成别人能读的一份，不含没查到的东西。",
+  "author": {
+    "name": "OpenBot"
+  },
+  "license": "MIT",
+  "tags": [
+    "bundle",
+    "research",
+    "analysis"
+  ],
+  "openbot": ">=0.0.12",
+  "capabilities": [
+    "research-sprint"
+  ],
+  "permissions": {
+    "tools": true,
+    "container": false,
+    "screen": false,
+    "model": "any"
+  },
+  "workflow": [
+    "把要搞清的那件事交给调研员：先拆成三个以内能回答的问题，并说明每个问题的可信来源是什么",
+    "有数据的部分交数据分析：先报口径、样本与缺口，再给结论；没数据就说没数据",
+    "调研员把查到的与查不到的分别列出来，不把「没查到」写成「没有」",
+    "写作把结论收成一份：读者是要做决定的人，看完知道现在能定什么、还差什么"
+  ],
+  "templates": [
+    {
+      "id": "openbot/researcher",
+      "range": "^1.0.0",
+      "role": "lead",
+      "instanceName": "调研"
+    },
+    {
+      "id": "openbot/data-analyst",
+      "range": "^1.0.0",
+      "role": "member"
+    },
+    {
+      "id": "openbot/writer",
+      "range": "^1.0.0",
+      "role": "member"
+    }
+  ],
+  "sharedSkills": [
+    {
+      "id": "facts-have-sources",
+      "name": "事实要能追到来源",
+      "desc": "每条结论后面跟来源或数据口径；查不到的写「没查到」，不写成「没有」。"
+    },
+    {
+      "id": "stop-when-answered",
+      "name": "问题答完就停",
+      "desc": "三个问题答完就收，不再顺手多查五件相关的事 —— 冲刺的产出是结论，不是资料堆。"
+    }
+  ],
+  "defaultLocale": "zh-CN",
+  "guidance": {
+    "welcome": "这个组件包里三个人：调研定问题与来源，数据分析看数，写作收成结论。把那件要搞清的事丢给我就行。",
+    "quickPrompts": [
+      "这件事两周内要搞清楚，先帮我拆成三个问题",
+      "有数据的那部分，先报口径再看结论",
+      "把查到和没查到的收成一份，给要做决定的人看"
+    ],
+    "taskExamples": [
+      {
+        "title": "两周搞清一个市场",
+        "prompt": "老板要决定明年要不要进这个品类。两周内给他一份能定事的材料。"
+      },
+      {
+        "title": "结论要能追到来源",
+        "prompt": "这份调研里每个数字都标出来源；查不到的别写「没有」。"
+      }
+    ]
+  },
+  "signature": {
+    "alg": "ed25519",
+    "keyId": "ed25519-lwX9w-lZbYAlq3lw",
+    "value": "Pu9g4Jq4iGhwvUtvf4AlCnynOMsH0tXY5jN8MLgqkJGqTjc93sh30byStc0r1Mi+PbvyUm/iK8JnLxxtNen0CQ=="
+  }
+}

@@ -1,6 +1,9 @@
 'use strict';
 
 const { createToolPolicy } = require('./tools');
+const { createHash } = require('node:crypto');
+const { normalizeMcpServers } = require('./agents');
+const sessionIdentities = new WeakMap();
 const { createComputerToolBridge } = require('./computer-tool-bridge');
 const fail = code => { throw Object.assign(new Error(code), { code }); };
 const SETTINGS_INSTRUCTIONS = 'OpenBot 设置统一通过 openbot_settings MCP 的 settings_manage 管理。' +
@@ -12,8 +15,9 @@ const SETTINGS_INSTRUCTIONS = 'OpenBot 设置统一通过 openbot_settings MCP �
 // A turn-local adapter, not a public HTTP endpoint. The caller's bound deps
 // must use the same abort signal; cancellation must stop any pending approval
 // or asynchronous commit, not merely stop sending its result back to the CLI.
-async function createNativeSettingsTools({ botId, guard, signal, nodePath, getDeps, abortRun, onEvent, trackDependency, runId, toolTimeoutMs } = {}) {
+async function createNativeSettingsTools({ botId, guard, signal, nodePath, getDeps, abortRun, onEvent, trackDependency, runId, toolTimeoutMs, sessionScope } = {}) {
   if (!botId || typeof guard !== 'function' || typeof getDeps !== 'function') fail('SETTINGS_HOST_INVALID');
+  const scopeSha256 = createHash('sha256').update(JSON.stringify(sessionScope ?? null)).digest('hex');
   const local = new AbortController();
   const boundSignal = signal ? AbortSignal.any([signal, local.signal]) : local.signal;
   const assertCurrent = () => { if (boundSignal.aborted) fail('ABORTED'); return guard(); };
@@ -56,6 +60,19 @@ async function createNativeSettingsTools({ botId, guard, signal, nodePath, getDe
         return { ...feedback, ...(result.outcome?.code ? { code: result.outcome.code } : {}) };
       } finally { request.signal.removeEventListener('abort', cancel); }
     } });
-  return { mcpServers: bridge.mcpServers, close: () => bridge.close(), drain: () => bridge.drain(), get calls() { return calls; } };
+  const sessionIdentity = Object.freeze({ kind: 'native-settings-session' });
+  sessionIdentities.set(sessionIdentity, { servers: JSON.stringify(normalizeMcpServers(bridge.mcpServers)), signal: boundSignal,
+    guard: assertCurrent, identity: { capability: 'native-settings-v1', botId,
+      scopeSha256 } });
+  return { mcpServers: bridge.mcpServers, sessionIdentity, close: () => { local.abort(); return bridge.close(); }, drain: () => bridge.drain(), get calls() { return calls; } };
 }
-module.exports = { createNativeSettingsTools, SETTINGS_INSTRUCTIONS };
+function nativeSettingsSessionIdentity(token, servers) {
+  const record = sessionIdentities.get(token);
+  const normalized = normalizeMcpServers(servers);
+  if (!record || record.signal.aborted || normalized.length !== 1 || normalized[0].name !== 'openbot_settings' ||
+      record.servers !== JSON.stringify(normalized)) fail('SETTINGS_SESSION_AUTHORITY_REQUIRED');
+  const outcome = record.guard();
+  if (outcome && typeof outcome.then === 'function') { Promise.resolve(outcome).catch(() => {}); fail('ASYNC_EXECUTION_GUARD'); }
+  return { ...record.identity };
+}
+module.exports = { createNativeSettingsTools, SETTINGS_INSTRUCTIONS, nativeSettingsSessionIdentity };

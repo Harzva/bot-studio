@@ -267,6 +267,10 @@ async function cmdMetaProfile(args, importing) {
 }
 
 async function main() {
+  if (process.argv[2] === 'team') {
+    process.exitCode = await require('./team-cli').main(process.argv.slice(3));
+    return;
+  }
   const args = parseArgs(process.argv.slice(2));
   const cmd = args._[0] || 'serve';
   // Information flags must win before resolving home, taking the writer lock
@@ -278,6 +282,7 @@ async function main() {
       '  serve   启动节点（默认 127.0.0.1:4718，--host 0.0.0.0 供 Tailscale 访问）',
       '          --with-browser --browser /usr/bin/chromium 启用节点浏览器任务',
       '          --with-desktop --desktop-config /path/to/desktop.json 启用独立容器桌面（逐 Bot 授权）',
+      '  team    团队空间 CLI（team --help 查看可选能力）',
       '  token   打印这台节点的访问令牌',
       '  export  只读导出 Fleet 配置包（--out home 目录外的文件，--mode full|config）',
       '  import  导入 Fleet 配置包（--in 文件，--strategy merge|replace|skip）',

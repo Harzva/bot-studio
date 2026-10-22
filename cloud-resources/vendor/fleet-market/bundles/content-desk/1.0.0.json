@@ -1,0 +1,80 @@
+{
+  "schema": "openbot.market/1",
+  "kind": "bundle",
+  "id": "openbot/content-desk",
+  "version": "1.0.0",
+  "name": "内容小组",
+  "summary": "先查后写：调研员把事实和来源摆好，写作在事实之上动笔。",
+  "description": "对应「写一篇能对外发的稿子」。两个人不重叠：调研员只负责把可核实的事实、来源与矛盾点摆出来，不写正文腔调；写作只负责结构和表达，不自己补事实。两件都做完才算一篇。",
+  "author": {
+    "name": "OpenBot"
+  },
+  "license": "MIT",
+  "tags": [
+    "bundle",
+    "content"
+  ],
+  "openbot": ">=0.0.12",
+  "capabilities": [
+    "content-production"
+  ],
+  "permissions": {
+    "tools": true,
+    "container": false,
+    "screen": false,
+    "model": "any"
+  },
+  "workflow": [
+    "先跟调研员说清要回答的问题和受众",
+    "拿到「查到的 / 推断的 / 不确定的」三层材料",
+    "把材料交给写作，并说明读者是谁、看完要做什么",
+    "写作交稿时看改动说明，确认没有替你补事实"
+  ],
+  "templates": [
+    {
+      "id": "openbot/writer",
+      "range": "^1.0.0",
+      "role": "lead",
+      "instanceName": "写作"
+    },
+    {
+      "id": "openbot/researcher",
+      "range": "^1.0.0",
+      "role": "member"
+    }
+  ],
+  "sharedSkills": [
+    {
+      "name": "事实与表达分开",
+      "desc": "事实由调研员负责，表达由写作负责；写作不从材料外补数字与承诺。"
+    },
+    {
+      "name": "交付前对账",
+      "desc": "成稿里的每个数字和承诺都能在材料里找到出处，找不到的标出来。"
+    }
+  ],
+  "defaultLocale": "zh-CN",
+  "guidance": {
+    "welcome": "这个组件包里有两个人：调研员先把事实、来源和矛盾点摆出来，写作在材料之上动笔。给我一个题目和受众，我按这个顺序走。",
+    "quickPrompts": [
+      "帮我写一篇对外发的稿子，题目和受众我列给你",
+      "先查清楚这件事，再决定怎么写",
+      "成稿里的数字帮我逐条对回材料"
+    ],
+    "taskExamples": [
+      {
+        "title": "从查到写",
+        "prompt": "写一篇讲这件事的稿子，读者第一次听说我们，看完要能决定要不要试。先把能查到的事实和来源摆出来，再动笔。"
+      },
+      {
+        "title": "只做对账",
+        "prompt": "这篇成稿里每个数字和承诺，帮我标出它在材料里的出处；找不到的单独列出来，别自己补。"
+      }
+    ]
+  },
+  "signature": {
+    "alg": "ed25519",
+    "keyId": "ed25519-lwX9w-lZbYAlq3lw",
+    "value": "EmF1KP8K+SYLctKRW2tmbdKyJk8XZSbuqoeBLfPoHTpOQ9BxJTPiYSOJr+nolJLf6pgNVGk4sKDatd9i16w+Dw=="
+  }
+}

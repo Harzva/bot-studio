@@ -165,8 +165,14 @@ class AgentRuntime {
     try { const stat = fs.statSync(bin); executableIdentity = [fs.realpathSync(bin), stat.dev, stat.ino, stat.size, stat.mtimeMs]; } catch (_) {}
     const runEnv = opts.env || process.env;
     const credentialContext = Object.fromEntries(['HOME', 'USERPROFILE', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'QWEN_HOME', 'KIMI_HOME', 'CODEBUDDY_CONFIG_DIR'].filter(key => typeof runEnv[key] === 'string').map(key => [key, runEnv[key]]));
+    const observationIdentity = opts.appObservationSessionIdentity
+      ? require('./app-observation-tools').appObservationSessionIdentity(opts.appObservationSessionIdentity, mcpServers.filter(s => s.name === 'app_observation')) : null;
+    const settingsIdentity = opts.nativeSettingsSessionIdentity
+      ? require('./native-settings-tools').nativeSettingsSessionIdentity(opts.nativeSettingsSessionIdentity, mcpServers.filter(s => s.name === 'openbot_settings')) : null;
+    const stableServers = mcpServers.map(s => s.name === 'app_observation' && observationIdentity ? observationIdentity : s.name === 'openbot_settings' && settingsIdentity ? settingsIdentity : s);
+    const mcpTransportKey = crypto.createHash('sha256').update(JSON.stringify(mcpServers)).digest('hex');
     const provider = crypto.createHash('sha256').update(JSON.stringify(stable({ spec, bin, transport, cwd, executableIdentity, credentialContext,
-      ...(mcpServers.length ? { mcpServers } : {}) }))).digest('hex');
+      ...(mcpServers.length ? { mcpServers: stableServers } : {}) }))).digest('hex');
     const status = (message) => { if (typeof opts.onStatus === 'function') opts.onStatus(message); };
     if (this.loadWarning) { status(this.loadWarning); this.loadWarning = ''; }
     let state = this.sessions.get(sessionKey);
@@ -178,6 +184,12 @@ class AgentRuntime {
       delete this.saved[sessionKey];
       this.persist();
       status('智能体配置或工作目录已变更，创建独立会话');
+    }
+    // A new settings or observation lease requires a new client connection. Preserve the
+    // saved ACP session and reload it with the new bridge; never reuse a client
+    // holding a dead socket or old credential. Stable identity never grants tools.
+    if (state && (observationIdentity || settingsIdentity) && state.mcpTransportKey !== mcpTransportKey) {
+      await state.client.close(); this.sessions.delete(sessionKey); state = null;
     }
     if (signal.aborted) throw stopped();
     if (action === 'prompt' && (oneShot || transport === 'cli' || spec.adapter?.capabilities.sessions === 'oneshot')) {
@@ -229,7 +241,7 @@ class AgentRuntime {
     if (state && state.client.closed) { await state.client.close(); this.sessions.delete(sessionKey); state = null; }
     if (!state) {
       const client = new this.Client({ ...this.clientOptions, ...opts, bin, cwd, args: spec.acp.args || [], onUpdate, onPermission, mcpServers });
-      state = { client, provider, cwd, sessionId: null };
+      state = { client, provider, cwd, sessionId: null, mcpTransportKey };
       this.sessions.set(sessionKey, state);
     } else {
       state.client.onUpdate = onUpdate;

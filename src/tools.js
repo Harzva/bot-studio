@@ -88,6 +88,7 @@ function redact(value, depth) {
  * run 返回任意可 JSON 化的数据；抛错就当成「工具失败」，由循环包成错误结果。
  */
 const TOOLS = [
+  require('./app-observation-tools').createAppObservationTool(),
   ...createSettingsTools({ RISK, failure }),
   ...createRsiTools({ RISK, failure }),
   {
@@ -1297,8 +1298,11 @@ function createToolPolicy(opts) {
   const maxSteps = Math.floor(boundedNumber(o.maxSteps, LIMITS.maxSteps, 1, 32));
   const maxErrors = Math.floor(boundedNumber(o.maxErrors, LIMITS.maxErrors, 1, 10));
   const repeatLimit = Math.floor(boundedNumber(o.repeatLimit, LIMITS.repeatLimit, 2, 100));
-  const maxImages = Math.floor(boundedNumber(o.maxImages, LIMITS.maxImages, 1, LIMITS.maxImages));
+  // Ordinary screen turns retain two images. A host-attached recording can
+  // explicitly retain its six bounded frames instead of silently losing four.
+  const maxImages = Math.floor(boundedNumber(o.maxImages, LIMITS.maxImages, 1, 6));
   const toolTimeoutMs = boundedNumber(o.toolTimeoutMs, LIMITS.toolTimeoutMs, 1, 300000);
+  const recordingTimeoutMs = boundedNumber(o.appRecordingTimeoutMs, toolTimeoutMs, 1, 180000);
   const modelTimeoutMs = boundedNumber(o.modelTimeoutMs, LIMITS.modelTimeoutMs, 1, 600000);
   const approvalTimeoutMs = boundedNumber(o.approvalTimeoutMs, LIMITS.approvalTimeoutMs, 1, 600000);
   const allowed = Array.isArray(o.allowedTools) ? new Set(o.allowedTools.map(normalizeName)) : null;
@@ -1313,6 +1317,7 @@ function createToolPolicy(opts) {
   const registry = new Map([...boundTools, ...extraTools].map(tool => [tool.name, tool]));
   const available = [...boundTools, ...extraTools].filter((tool) => {
     if (!browserToolEnabled(tool) || (allowed && !allowed.has(tool.name))) return false;
+    if (tool.name === 'app_observe') return typeof deps.appObserve === 'function';
     if (RSI_TOOL_NAMES.includes(tool.name) && typeof deps.rsiInvoke !== 'function') return false;
     if (tool.name === 'app_connections_list' || tool.name === 'app_connection_call') {
       const method = tool.name === 'app_connections_list' ? 'listForBot' : 'call';
@@ -1452,7 +1457,7 @@ function createToolPolicy(opts) {
           } else {
             if (screenInput) screenInputs.add(args.botId);
             const context = { ...(o.context || {}), callId, toolName: name, ...(approvalId ? { approvalId } : {}), ...(supervisionContract ? { supervisionContract } : {}), ...(o.actionAuthority ? { actionAuthority: o.actionAuthority } : {}), trackDependency: o.trackDependency };
-            try { outcome = await execute(tool, args, deps, o.signal, toolTimeoutMs, context); }
+            try { outcome = await execute(tool, args, deps, o.signal, tool.name === 'app_observe' && ['record','record-room'].includes(args.action) ? recordingTimeoutMs : toolTimeoutMs, context); }
             catch (error) {
               if (error.actionApplied) {
                 calls.push({ id: callId, name, ok: false, code: error.code || 'ABORTED', args: publicArgs(name, args, secrets), summary: scrubSecrets(summary, secrets), actionApplied: true });
@@ -1463,7 +1468,7 @@ function createToolPolicy(opts) {
           }
         }
       }
-      if (outcome.ok && (name.startsWith('screen_') || name.startsWith('desktop_'))) {
+      if (outcome.ok && (name === 'app_observe' || name.startsWith('screen_') || name.startsWith('desktop_'))) {
         try {
           const image = observation(outcome.data);
           if (image) {

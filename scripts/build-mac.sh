@@ -8,6 +8,7 @@ cd "$(dirname "$0")/.."
 
 # Stop before mutating build resources if this checkout regressed the approved UI.
 node scripts/check-ui-baseline.js
+node scripts/sync-market-resources.js --check
 
 APP_NAME="OpenBot"
 VERSION=$(node -p "require('./package.json').version")
@@ -20,6 +21,7 @@ node scripts/sync-cloud-resources.js
 # 1. Regenerate from the shared vector so cached ICNS and runtime PNG cannot drift.
 bash scripts/make-icons.sh
 node scripts/check-ui-baseline.js
+node scripts/sync-market-resources.js --check
 
 # 2. 打包 .app（输出到全新目录）
 #
@@ -33,11 +35,22 @@ cp -R src renderer node scripts cloud-resources vendor "$SNAP"/
 mkdir -p "$SNAP/integrations/channels"
 cp integrations/client.mjs "$SNAP/integrations/"
 cp integrations/channels/feishu.mjs integrations/channels/delivery-store.mjs "$SNAP/integrations/channels/"
+mkdir -p "$SNAP/integrations/teamai"
+cp integrations/teamai/package.json integrations/teamai/package-lock.json integrations/teamai/PROVENANCE.json integrations/teamai/TEAMAI-LICENSE.txt "$SNAP/integrations/teamai/"
 node "$SNAP/scripts/check-ui-baseline.js"
+node "$SNAP/scripts/sync-market-resources.js" --check
 # 只在快照中从 lockfile 安装生产依赖；禁止生命周期脚本，也不触及工作区的 Electron。
 # 不能直接复制工作区 node_modules，否则会把开发依赖或未锁定的本地修改带进产物。
 npm --prefix "$SNAP" ci --omit=dev --ignore-scripts --engine-strict --no-audit --no-fund
 node "$SNAP/scripts/build-manifest.js"
+# Capture code and its native helper are distributed as an optional plugin.
+cat > "$BUILD_ROOT/recording-info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict>
+<key>NSMicrophoneUsageDescription</key><string>OpenBot uses the microphone when you record an app or screen with sound.</string>
+<key>NSScreenCaptureUsageDescription</key><string>OpenBot records the app window or display you choose for your Bot conversation.</string>
+<key>NSAudioCaptureUsageDescription</key><string>OpenBot includes system audio in the app or screen recording you start.</string>
+</dict></plist>
+PLIST
 # build-info.json 同时留在工作区，便于对照「这份产物对应哪次构建」
 cp "$SNAP/build-info.json" build-info.json
 mkdir -p "$OUT"
@@ -62,6 +75,7 @@ TMPDIR="$PACKAGER_TMP" ./node_modules/.bin/electron-packager "$SNAP" "$APP_NAME"
   --app-bundle-id=app.openbot.desktop \
   --app-version="$VERSION" \
   --electron-version="$ELECTRON_VER" \
+  --extend-info="$BUILD_ROOT/recording-info.plist" \
   --asar.unpackDir=node_modules \
   --prune=false \
   "${ZIP_ARG[@]}" \
@@ -80,6 +94,15 @@ APP_PATH="$OUT/$APP_NAME-darwin-arm64/$APP_NAME.app"
 # 3. ad-hoc 签名（Apple Silicon 上未签名的应用容易被系统判为损坏）
 codesign --force --deep --sign - "$APP_PATH"
 codesign --verify --deep --strict "$APP_PATH"
+
+# Candidate acceptance can validate the complete signed App without creating a
+# distribution DMG. The default release path still requires both artifacts.
+if [ "${OPENBOT_BUILD_APP_ONLY:-0}" = "1" ]; then
+  mkdir -p dist
+  printf '%s' "$APP_PATH" > dist/.last-app-path
+  echo "APP ONLY: $APP_PATH"
+  exit 0
+fi
 
 # 4. DMG（带 Applications 拖拽入口）
 mkdir -p dist "$STAGE"

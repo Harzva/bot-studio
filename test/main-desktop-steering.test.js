@@ -66,6 +66,9 @@ async function fixture(t, options = {}) {
   const dispatch = new ExecutorDispatch();
   const sandbox = {
     fs, path, crypto, Buffer, console, process, AbortController, Set, Map, SETTINGS_TOOL_NAMES, OWNER_SETTING_CHANNELS, SUPERVISION_TOOLS,
+    // Capture is outside this fixture: disable its adapter, prompts and media history.
+    appObservationDeps: () => ({}), appObservationStatus: () => ({ supported: false }),
+    appObservationPrompt: () => [], appObservationHistory: () => [], appRecordingHistory: () => [],
     ownerSettingHandlers: new Map(),
     // An installed supervisor participates in state replacement as well as stop.
     supervisor: options.supervisor ? { syncAuthority() {}, ...options.supervisor } : null,
@@ -205,8 +208,9 @@ test('actual API correction requires explicit stop and review, preserves input, 
   assert.equal(f.modelCalls[0].onDelta, undefined, 'chatOnce never installs an unguarded streaming delta callback');
   assert.equal(f.sandbox.desktopTurnCanPublish(oldController), true, 'refusal leaves the active task current');
   assert.equal(f.agentCalls[0].maxSteps, 8);
-  assert.deepEqual(Array.from(f.agentCalls[0].allowedTools), SETTINGS_TOOL_NAMES);
+  assert.deepEqual(Array.from(f.agentCalls[0].allowedTools), [...SETTINGS_TOOL_NAMES, 'app_observe']);
   assert.equal(typeof f.agentCalls[0].deps.settingsDescribe, 'function');
+  assert.equal(f.agentCalls[0].deps.appObserve, undefined, 'capture adapter remains disabled in routing fixture');
   const disk = JSON.parse(fs.readFileSync(path.join(f.dir, 'coord', 'desktop-steering.json')));
   assert.equal(disk.records.length, 1); assert.equal(f.bot.messages.at(-1).kind, undefined);
   assert.equal(JSON.parse(fs.readFileSync(f.store.file)).bots[0].messages.at(-1).id, 'api-source-new');

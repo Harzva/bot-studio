@@ -70,3 +70,46 @@ function validateFullIntegrationCandidate(candidate, output, root = sourceRoot, 
   return { app: candidate, version: pkg.version, sourceSha256: source.sourceSha256, asarSha256 };
 }
 module.exports = { candidateApp, identityFile, evidenceRoot, sourceRoot, validateFullIntegrationCandidate };
+
+// Shared by this round's source UI harnesses as well as packaged admission.
+function validateFullIntegrationOutput(output) {
+  assert.equal(output, path.resolve(output), 'evidence output must be absolute and normalized');
+  assert(output === evidenceRoot || output.startsWith(evidenceRoot + '/'), 'full-integration output must stay in fixed evidence tree');
+  let cursor = '/';
+  for (const part of output.slice(1).split('/')) {
+    cursor = path.join(cursor, part);
+    let stat;
+    try { stat = fs.lstatSync(cursor); } catch (error) {
+      if (error.code === 'ENOENT' && cursor.startsWith('/Volumes/酷狼/Benchmark/')) continue;
+      throw error;
+    }
+    assert(stat.isDirectory() && !stat.isSymbolicLink() && fs.realpathSync(cursor) === cursor, 'evidence path cannot follow links');
+    if (cursor.startsWith('/Volumes/酷狼/Benchmark')) assert.equal(stat.uid, process.getuid(), 'evidence path owner');
+  }
+}
+function createIsolatedUiHome(prefix) {
+  const os = require('node:os');
+  const owned = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
+  const profile = path.join(owned, 'data'), home = path.join(owned, 'home');
+  const env = { HOME: home, OPENBOT_USERDATA: profile, CODEX_HOME: path.join(owned, 'codex'),
+    CODEX_CONFIG: path.join(owned, 'codex', 'config.toml'), CLAUDE_CONFIG_DIR: path.join(owned, 'claude'), KIMI_HOME: path.join(owned, 'kimi'),
+    XDG_CONFIG_HOME: path.join(owned, 'config'), XDG_DATA_HOME: path.join(owned, 'share'), XDG_CACHE_HOME: path.join(owned, 'cache'),
+    XDG_STATE_HOME: path.join(owned, 'state'), TMPDIR: path.join(owned, 'tmp'), PATH: '/usr/bin:/bin', LANG: 'zh_CN.UTF-8', TZ: 'Asia/Shanghai' };
+  for (const key of ['HOME', 'OPENBOT_USERDATA', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'KIMI_HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME', 'XDG_STATE_HOME', 'TMPDIR']) fs.mkdirSync(env[key], { mode: 0o700 });
+  return { owned, profile, env };
+}
+module.exports.validateFullIntegrationOutput = validateFullIntegrationOutput;
+module.exports.createIsolatedUiHome = createIsolatedUiHome;
+function removeOwnedUiHome(owned) {
+  assert.equal(fs.realpathSync(owned), owned, 'owned cleanup cannot follow an alias');
+  const walk = file => {
+    const stat = fs.lstatSync(file);
+    assert.equal(stat.uid, process.getuid(), 'owned cleanup path owner');
+    if (stat.isSymbolicLink()) return; // rm unlinks it; chmod must never follow it.
+    assert(stat.isDirectory() || stat.isFile(), 'owned cleanup object type');
+    fs.chmodSync(file, stat.mode | (stat.isDirectory() ? 0o700 : 0o600));
+    if (stat.isDirectory()) for (const name of fs.readdirSync(file)) walk(path.join(file, name));
+  };
+  walk(owned); fs.rmSync(owned, { recursive: true, force: true });
+}
+module.exports.removeOwnedUiHome = removeOwnedUiHome;

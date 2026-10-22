@@ -1,0 +1,9 @@
+{
+  "name": "@openbot/dsh-game-space",
+  "version": "0.1.0",
+  "description": "DSH game action plugin and deterministic Doudizhu / Mahjong rules",
+  "license": "MIT",
+  "type": "module",
+  "exports": "./plugin.mjs",
+  "dsh": { "bundle": { "patch": "./cordis.patch.yml" } }
+}

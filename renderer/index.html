@@ -3,12 +3,14 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; media-src 'self' openbot-recording:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'none'">
 <title>OpenBot</title>
 <script src="openbot-i18n.js"></script>
 <link rel="stylesheet" href="openbot-agent-workspace.css">
 <link rel="stylesheet" href="openbot-org-workspaces.css">
 <link rel="stylesheet" href="openbot-team-mode.css">
+<link rel="stylesheet" href="openbot-game-space.css">
+<link rel="stylesheet" href="openbot-game-benchmark.css">
 <link rel="stylesheet" href="openbot-human-team.css">
 <link rel="stylesheet" href="openbot-meetings.css">
 <link rel="stylesheet" href="openbot-market.css">
@@ -829,6 +831,8 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
 <link rel="stylesheet" href="openbot-project-watch.css">
 <link rel="stylesheet" href="openbot-executor-picker.css">
 <link rel="stylesheet" href="openbot-executor-switch.css">
+<link rel="stylesheet" href="openbot-app-observation.css">
+<link rel="stylesheet" href="openbot-app-recording.css">
 <script src="openbot-theme.js" defer></script>
 </head>
 <body>
@@ -898,9 +902,38 @@ button.jarvis-mode-badge:hover{background:rgba(91,140,255,.18)}
             </div>
             <div class="chat-input-bar">
               <div class="composer">
+                <button type="button" class="app-observation-button" id="app-observe-button" aria-label="附加界面截图" title="附加界面截图" aria-haspopup="dialog" aria-expanded="false" aria-controls="app-observation-menu" data-i18n-aria-label-zh="附加界面截图" data-i18n-aria-label-en="Attach a screenshot" data-i18n-title-zh="附加界面截图" data-i18n-title-en="Attach a screenshot">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 7.5h3l1.4-2h7.2l1.4 2h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
+                </button>
+                <section class="app-observation-menu" id="app-observation-menu" role="dialog" aria-labelledby="app-observation-menu-title" aria-describedby="app-observation-menu-hint" hidden>
+                  <header class="app-observation-menu-header"><div><strong id="app-observation-menu-title" data-i18n-zh="截图并发送给当前 Bot" data-i18n-en="Capture and send to this Bot">截图并发送给当前 Bot</strong><p id="app-observation-menu-hint" data-i18n-zh="选择来源后将立即发送当前草稿。" data-i18n-en="Choose a source to send your current draft right away.">选择来源后将立即发送当前草稿。</p></div><button type="button" class="app-observation-menu-close" id="app-observation-menu-close" aria-label="关闭截图来源菜单" title="关闭" data-i18n-aria-label-zh="关闭截图来源菜单" data-i18n-aria-label-en="Close screenshot sources" data-i18n-title-zh="关闭" data-i18n-title-en="Close">×</button></header>
+                  <div class="app-observation-mode" role="radiogroup" aria-label="选择截图或录制" data-i18n-aria-label-zh="选择截图或录制" data-i18n-aria-label-en="Choose screenshot or recording">
+                    <button type="button" class="app-observation-mode-option" role="radio" aria-checked="true" data-observation-mode="capture" data-i18n-zh="截图" data-i18n-en="Screenshot">截图</button>
+                    <button type="button" class="app-observation-mode-option" role="radio" aria-checked="false" data-observation-mode="record" data-i18n-zh="录制" data-i18n-en="Recording">录制</button>
+                  </div>
+                  <p class="app-observation-audio" id="app-observation-audio" hidden><span aria-hidden="true">✓</span> <span data-i18n-zh="系统声音" data-i18n-en="System audio">系统声音</span><span aria-hidden="true"> · ✓</span> <span data-i18n-zh="麦克风" data-i18n-en="Microphone">麦克风</span><span data-i18n-zh="（均已启用）" data-i18n-en=" (both enabled)">（均已启用）</span></p>
+                  <div class="app-observation-source-list" role="group" aria-label="截图来源" data-i18n-aria-label-zh="截图来源" data-i18n-aria-label-en="Screenshot sources">
+                    <button type="button" class="app-observation-source" data-observation-source="app">
+                      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2.5" y="3.5" width="15" height="13" rx="2"/><path d="M2.5 7h15M5 5.3h.01M7.5 5.3h.01" stroke-linecap="round"/></svg><span class="app-observation-source-copy"><strong data-source-title></strong><small data-source-description></small></span>
+                    </button>
+                    <button type="button" class="app-observation-source" data-observation-source="application">
+                      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="4.5" y="3.5" width="12" height="10" rx="1.8"/><path d="M2.5 6v9a2 2 0 0 0 2 2h9M8 8.5h5M8 11h3" stroke-linecap="round"/></svg><span class="app-observation-source-copy"><strong data-source-title></strong><small data-source-description></small></span>
+                    </button>
+                    <button type="button" class="app-observation-source" data-observation-source="screen">
+                      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2.5" y="3" width="15" height="11" rx="1.7"/><path d="M7 17h6M10 14v3M6 8.5h8" stroke-linecap="round"/></svg><span class="app-observation-source-copy"><strong data-source-title></strong><small data-source-description></small></span>
+                    </button>
+                  </div>
+                  <section class="app-observation-application-pane" id="app-observation-application-pane" aria-labelledby="app-observation-application-title" hidden>
+                    <header class="app-observation-application-header"><button type="button" class="app-observation-application-back" id="app-observation-application-back" aria-label="返回截图来源" title="返回" data-i18n-aria-label-zh="返回截图来源" data-i18n-aria-label-en="Back to screenshot sources" data-i18n-title-zh="返回" data-i18n-title-en="Back">‹</button><strong id="app-observation-application-title" data-i18n-zh="选择应用窗口" data-i18n-en="Choose an application window">选择应用窗口</strong><button type="button" class="app-observation-application-refresh" id="app-observation-application-refresh" data-i18n-zh="刷新" data-i18n-en="Refresh">刷新</button></header>
+                    <div class="app-observation-application-targets" id="app-observation-application-targets" role="group" aria-label="可用的应用窗口" data-i18n-aria-label-zh="可用的应用窗口" data-i18n-aria-label-en="Available application windows"></div>
+                    <p class="app-observation-application-status" id="app-observation-application-status" role="status" aria-live="polite" aria-atomic="true" hidden></p>
+                  </section>
+                  <div class="app-observation-menu-footer"><p id="app-observation-menu-status" role="status" aria-live="polite" aria-atomic="true" hidden></p><button type="button" class="app-observation-permissions" id="app-observation-permissions" hidden data-i18n-zh="设置屏幕录制权限" data-i18n-en="Set Screen Recording permission">设置屏幕录制权限</button></div>
+                </section>
                 <textarea id="chat-input" placeholder="发一句话，试试这个机器人" rows="1" data-i18n-placeholder-zh="发一句话，试试这个机器人" data-i18n-placeholder-en="Send a message to this Bot"></textarea>
                 <button class="send-btn" id="btn-send" aria-label="发送" title="发送（Enter）" data-i18n-aria-label-zh="发送" data-i18n-aria-label-en="Send" data-i18n-title-zh="发送（Enter）" data-i18n-title-en="Send (Enter)"></button>
               </div>
+              <p class="app-observation-feedback" id="app-observation-feedback" role="status" aria-live="polite" aria-atomic="true" hidden></p>
               <div class="composer-tools" role="toolbar" aria-label="输入与阅读布局" data-i18n-aria-label-zh="输入与阅读布局" data-i18n-aria-label-en="Input and reading layout">
                 <div class="composer-tools-actions"><button type="button" id="composer-expand" aria-controls="chat-input" aria-expanded="false" data-i18n-zh="展开输入" data-i18n-en="Expand input">展开输入</button><button type="button" id="composer-focus" aria-pressed="false" title="临时收起左右侧栏，退出后恢复" data-i18n-title-zh="临时收起左右侧栏，退出后恢复" data-i18n-title-en="Temporarily hide both sidebars; restore them when you leave" data-i18n-zh="专注对话" data-i18n-en="Focus on chat">专注对话</button><button type="button" class="hidden" id="native-browser-toggle" hidden aria-pressed="false"></button></div>
                 <span class="composer-hint" data-i18n-zh="Enter 发送 · Shift+Enter 换行" data-i18n-en="Enter to send · Shift+Enter for a new line">Enter 发送 · Shift+Enter 换行</span>
@@ -1473,6 +1506,26 @@ node integrations/channels/weixin.mjs login</code></pre>
 </div>
 
 <div id="toast" role="status" aria-live="polite"></div>
+<aside class="app-recording-status" id="app-recording-status" role="region" aria-label="应用录制状态" data-i18n-aria-label-zh="应用录制状态" data-i18n-aria-label-en="App recording status" hidden>
+  <div class="app-recording-status-copy">
+    <div class="app-recording-status-heading"><span class="app-recording-indicator" id="app-recording-indicator" aria-hidden="true"></span><strong id="app-recording-status-title"></strong><time id="app-recording-duration" aria-label="录制时长" data-i18n-aria-label-zh="录制时长" data-i18n-aria-label-en="Recording duration">00:00</time></div>
+    <p id="app-recording-status-detail"></p>
+    <p class="app-recording-audio-status" id="app-recording-audio-status"><span aria-hidden="true">✓</span> <span data-i18n-zh="系统声音" data-i18n-en="System audio">系统声音</span><span aria-hidden="true"> · ✓</span> <span data-i18n-zh="麦克风" data-i18n-en="Microphone">麦克风</span></p>
+    <p class="app-recording-status-message" id="app-recording-status-message" role="status" aria-live="polite" aria-atomic="true" hidden></p>
+  </div>
+  <div class="app-recording-status-actions">
+    <button type="button" class="app-recording-stop" id="app-recording-stop" data-i18n-zh="停止录制" data-i18n-en="Stop recording">停止录制</button>
+    <button type="button" class="app-recording-secondary" id="app-recording-preview" hidden data-i18n-zh="预览" data-i18n-en="Preview">预览</button>
+    <button type="button" class="app-recording-send" id="app-recording-send" hidden></button>
+  </div>
+</aside>
+<dialog class="app-recording-preview-dialog" id="app-recording-preview-dialog" aria-labelledby="app-recording-preview-title">
+  <header class="app-recording-preview-header"><strong id="app-recording-preview-title"></strong><button type="button" id="app-recording-preview-close" class="app-recording-preview-close" aria-label="关闭录制预览" data-i18n-aria-label-zh="关闭录制预览" data-i18n-aria-label-en="Close recording preview">×</button></header>
+  <p id="app-recording-preview-status" role="status" aria-live="polite" aria-atomic="true" hidden></p>
+  <button type="button" class="app-recording-secondary app-recording-retry" id="app-recording-preview-retry" hidden data-i18n-zh="重新读取" data-i18n-en="Reload">重新读取</button>
+  <video id="app-recording-video" controls playsinline preload="metadata"></video>
+  <footer><button type="button" class="app-recording-send" id="app-recording-preview-send" hidden></button></footer>
+</dialog>
 <span id="bot-name-help" class="ob-canvas-sr" data-i18n-zh="名称最多 20 个字符。Enter 保存，Esc 取消；点击其他位置也会保存。名称不能为空。" data-i18n-en="Names can have up to 20 characters and cannot be empty. Enter saves, Esc cancels. Clicking elsewhere also saves.">名称最多 20 个字符。Enter 保存，Esc 取消；点击其他位置也会保存。名称不能为空。</span>
 
 <script src="../src/bot-directory-context.js"></script>
@@ -1518,12 +1571,16 @@ node integrations/channels/weixin.mjs login</code></pre>
 <script src="openbot-bot-dashboard.js"></script>
 <script src="openbot-org-workspaces.js"></script>
 <script src="openbot-team-mode.js"></script>
+<script src="openbot-game-art.js"></script>
+<script src="openbot-game-benchmark.js"></script>
+<script src="openbot-game-space.js"></script>
 <script src="openbot-human-team.js"></script>
 <script src="openbot-local-discovery.js"></script>
 <script src="openbot-unified-workspace.js"></script>
 <script src="openbot-project-watch.js"></script>
 <script src="openbot-project-collaboration.js"></script>
 <script src="openbot-meetings.js"></script>
+<script src="openbot-game-market.js"></script>
 <script src="openbot-market.js"></script>
 <script src="../src/bot-scope.js"></script>
 <script src="openbot-browser.js"></script>
@@ -1531,6 +1588,8 @@ node integrations/channels/weixin.mjs login</code></pre>
 <script src="openbot-desktop.js"></script>
 <script src="openbot-executor-picker.js"></script>
 <script src="openbot-executor-switch.js"></script>
+<script src="openbot-app-observation.js"></script>
+<script src="openbot-app-recording.js"></script>
 
 <script>
 (function(){
@@ -1604,6 +1663,9 @@ var unread = {};     // botId -> 从渠道进来的未读条数
 /* 每个 bot 自己的一轮执行；切换 bot 只切换可见 turn，不中止其它 bot。 */
 var pendingByBot = Object.create(null);
 var personalComposer = null; // Session-only DOM ownership; never included in saved state.
+var appObservationUi = null;
+var appRecordingUi = null;
+function syncAppObservationUi(){if(appRecordingUi)appRecordingUi.sync();if(appObservationUi)appObservationUi.sync();}
 function personalComposerKey(botId){return botId ? JSON.stringify(['personal',String(botId)]) : null;}
 function syncPersonalComposer(bot){
   if(!personalComposer)return;
@@ -3195,6 +3257,7 @@ function renderHeader(){
     + (state.botMode === 'space' ? '' : ("<button class=\"more-item\" id=\"btn-ctx\" role=\"menuitem\">" + tr("上下文", "Context") + "</button>"))
     + ("<button class=\"more-item\" id=\"btn-org-chart\" role=\"menuitem\">" + tr("组织架构", "Organization") + "</button>")
     + ("<button class=\"more-item\" id=\"btn-team-mode\" role=\"menuitem\">" + tr("本人 / AI 接班", "Human / AI handoff") + "</button>")
+    + ("<button class=\"more-item\" id=\"btn-game-space\" role=\"menuitem\">" + tr("游戏空间", "Game space") + "</button>")
     + ("<button class=\"more-item\" id=\"btn-human-team\" role=\"menuitem\">" + tr("真人团队", "People & teams") + "</button>")
     + ("<button class=\"more-item\" id=\"btn-bot-dashboard\" role=\"menuitem\">" + tr("数据面板", "Dashboard") + "</button>")
     + ("<button class=\"more-item\" id=\"btn-meetings\" role=\"menuitem\">" + tr("会议室", "Meeting room") + "</button>")
@@ -3296,6 +3359,10 @@ function renderHeader(){
   $('#btn-human-team').addEventListener('click', function(){
     setMoreMenu(false, false);
     window.OpenBotHumanTeam.open({opener:$('#btn-more')});
+  });
+  $('#btn-game-space').addEventListener('click', function(){
+    setMoreMenu(false, false);
+    window.OpenBotGameSpace.open({opener:$('#btn-more')});
   });
   $('#btn-bot-dashboard').addEventListener('click', function(){
     setMoreMenu(false, false);
@@ -3588,6 +3655,7 @@ function renderChat(){
     appendToolUi(b);
     ensurePendingUi(activePending());
     refreshChatHandoffs();
+    if (appObservationUi) appObservationUi.renderHistory(b);
     window.OpenBotChatLayout.afterChatRender(b);
     return;
   }
@@ -3609,6 +3677,7 @@ function renderChat(){
       }).catch(function(e){ toast(tr("打不开这个文件：", "Couldn't open this file: ") + ((e && e.message) || e)); });
     });
   });
+  if (appObservationUi) appObservationUi.renderHistory(b);
   appendToolUi(b);
   ensurePendingUi(activePending());
   refreshChatHandoffs();
@@ -3961,7 +4030,7 @@ function syncNativeBrowserChoice(){
   button.setAttribute('title',hint);button.setAttribute('aria-description',hint);
   if(once){once.checked=selected;once.disabled=button.disabled;once.setAttribute('title',hint);once.setAttribute('aria-description',hint);}
 }
-function updateActiveBusy(){ setBusy(activePending()); syncNativeBrowserChoice(); }
+function updateActiveBusy(){ setBusy(activePending()); syncNativeBrowserChoice(); syncAppObservationUi(); }
 
 function showNoEngineNotice(bot){
   var message = bridge
@@ -4043,7 +4112,8 @@ function sendMessage(){
   if (personalComposer.ready(personalComposerKey(bot.id))) input.focus();
 }
 
-function sendBotMessage(botId,value,composerLease){
+window.OpenBotRoomRecordingSend = function(botId,text,composerLease,metadata) { return sendBotMessage(botId,text,composerLease,metadata); };
+function sendBotMessage(botId,value,composerLease,attachment){
   var bot = botById(botId), text = String(value || '').trim();
   var previous = pendingFor(botId);
   if (!text || !bot) return false;
@@ -4051,9 +4121,34 @@ function sendBotMessage(botId,value,composerLease){
   if (previous && (!bridge || typeof bridge.steerChat !== 'function')) { toast(tr("请先停止当前回复", "Stop the current reply first")); return false; }
   if (state.activeId === botId) window.OpenBotChatLayout.followLatest(true);
   delete boardNotices[botId];
-  bot.messages.push({id:'msg_user_'+now().toString(36)+'_'+Math.random().toString(36).slice(2,10), role:'user', text:text, ts:now()});
+  var userMessage = {id:'msg_user_'+now().toString(36)+'_'+Math.random().toString(36).slice(2,10), role:'user', text:text, ts:now()};
+  if (attachment && /^[a-f0-9]{32}$/.test(String(attachment.recordingId || '')) &&
+      Number.isFinite(Number(attachment.at)) && Number.isInteger(Number(attachment.width)) && Number(attachment.width) > 0 &&
+      Number.isInteger(Number(attachment.height)) && Number(attachment.height) > 0 &&
+      Number.isFinite(Number(attachment.durationSeconds)) && Number(attachment.durationSeconds) >= 0 && Number(attachment.durationSeconds) <= 180 &&
+      Number.isFinite(Number(attachment.bytes)) && Number(attachment.bytes) >= 0 && Number(attachment.bytes) <= 134217728 &&
+      attachment.audio && attachment.audio.system === true && attachment.audio.microphone === true &&
+      ['app','application','screen'].indexOf(attachment.source) >= 0){
+    userMessage.appRecording={recordingId:String(attachment.recordingId),at:Number(attachment.at),width:Number(attachment.width),height:Number(attachment.height),
+      source:attachment.source,durationSeconds:Number(attachment.durationSeconds),bytes:Number(attachment.bytes),audio:{system:true,microphone:true}};
+    if(typeof attachment.targetName==='string'&&attachment.targetName.trim())userMessage.appRecording.targetName=attachment.targetName.trim().slice(0,120);
+    if(Number.isInteger(Number(attachment.frameCount))&&Number(attachment.frameCount)>=0)userMessage.appRecording.frameCount=Number(attachment.frameCount);
+    if(typeof attachment.stopReason==='string'&&attachment.stopReason.trim())userMessage.appRecording.stopReason=attachment.stopReason.trim().slice(0,100);
+  }else if (attachment && /^[a-f0-9]{32}$/.test(String(attachment.captureId || '')) &&
+      Number.isFinite(Number(attachment.at)) && Number.isInteger(Number(attachment.width)) && Number(attachment.width) > 0 &&
+      Number.isInteger(Number(attachment.height)) && Number(attachment.height) > 0){
+    var observationSource=['app','application','screen'].indexOf(attachment.source)>=0?attachment.source:'app';
+    userMessage.appObservation = {captureId:String(attachment.captureId),at:Number(attachment.at),width:Number(attachment.width),height:Number(attachment.height),source:observationSource};
+    if(typeof attachment.targetName==='string'&&attachment.targetName.trim())userMessage.appObservation.targetName=attachment.targetName.trim().slice(0,120);
+  }
+  bot.messages.push(userMessage);
   save();
-  if (state.activeId === botId) appendMsg('user', text);
+  var chatIndex = bot.messages.length - 1;
+  if (state.activeId === botId) {
+    var userBubble = appendMsg('user', text);
+    if (userBubble) userBubble.dataset.chatIndex = String(chatIndex);
+  }
+  if (state.activeId === botId && appObservationUi) appObservationUi.renderHistory(bot);
   if (previous) queueCorrection(bot,previous,text,composerLease);
   else if (botLive(bot)) startReal(bot, text);
   else showNoEngineNotice(bot);
@@ -7673,6 +7768,7 @@ function renderAll(){
   if (state.botMode === 'space') state.view='chat';
   var projection = botScopeProjection();
   if (state.botMode === 'space') state.activeId = projection.activeBotId || null;
+  syncAppObservationUi();
   document.body.dataset.view = state.view;
   document.body.dataset.historySide = state.chatHistorySide === 'right' ? 'right' : 'left';
   if(state.view!=='chat' && window.OpenBotChatLayout)window.OpenBotChatLayout.exitFocus();
@@ -8864,6 +8960,38 @@ function init(){
     }
   });
   personalComposer=window.OpenBotComposerDrafts.create($('#chat-input'),{resize:window.OpenBotChatLayout.resize});
+  if (window.OpenBotAppRecording){
+    appRecordingUi=window.OpenBotAppRecording.create({
+      bridge:bridge,input:$('#chat-input'),statusNode:$('#app-recording-status'),stopButton:$('#app-recording-stop'),
+      previewButton:$('#app-recording-preview'),sendButton:$('#app-recording-send'),titleNode:$('#app-recording-status-title'),
+      durationNode:$('#app-recording-duration'),detailNode:$('#app-recording-status-detail'),messageNode:$('#app-recording-status-message'),audioNode:$('#app-recording-audio-status'),
+      dialog:$('#app-recording-preview-dialog'),dialogTitle:$('#app-recording-preview-title'),dialogClose:$('#app-recording-preview-close'),
+      dialogStatus:$('#app-recording-preview-status'),dialogRetry:$('#app-recording-preview-retry'),video:$('#app-recording-video'),dialogSend:$('#app-recording-preview-send'),
+      getSelectedBotId:function(){return state.activeId||state.primaryBotId||(state.bots[0]&&state.bots[0].id)||null;},getBotName:function(id){var bot=botById(id);return bot&&bot.name||'';},
+      hasSentRecording:function(id,recordingId){var bot=botById(id);return !!(bot&&Array.isArray(bot.messages)&&bot.messages.some(function(message){return message&&message.role==='user'&&message.appRecording&&String(message.appRecording.recordingId)===String(recordingId);}));},
+      composerReady:function(id){return !!personalComposer&&personalComposer.ready(personalComposerKey(id));},
+      readComposer:function(id){return personalComposer&&personalComposer.ready(personalComposerKey(id))?String($('#chat-input').value||''):null;},
+      takeComposer:function(id){return personalComposer&&personalComposer.take(personalComposerKey(id));},
+      restoreComposer:function(lease){return personalComposer&&personalComposer.restore(lease);},
+      send:sendBotMessage,translate:tr,onChange:function(){syncAppObservationUi();}
+    });
+    if(bridge.onGameRoomRecordingChanged)bridge.onGameRoomRecordingChanged(function(){ appRecordingUi.sync(); });
+  }
+  if (window.OpenBotAppObservation){
+    appObservationUi=window.OpenBotAppObservation.create({
+      bridge:bridge,button:$('#app-observe-button'),menu:$('#app-observation-menu'),feedback:$('#app-observation-feedback'),input:$('#chat-input'),
+      recording:appRecordingUi,
+      menuStatus:$('#app-observation-menu-status'),permissionsButton:$('#app-observation-permissions'),menuCloseButton:$('#app-observation-menu-close'),
+      applicationPane:$('#app-observation-application-pane'),applicationTargets:$('#app-observation-application-targets'),applicationStatus:$('#app-observation-application-status'),
+      applicationBackButton:$('#app-observation-application-back'),applicationRefreshButton:$('#app-observation-application-refresh'),
+      getActiveBotId:function(){var bot=activeBot();return bot&&state.botMode!=='space'&&state.view==='chat'?bot.id:null;},
+      getBotMode:function(){return state.botMode;},getView:function(){return state.view;},
+      isPending:function(id){return !!pendingFor(id);},composerReady:function(id){return !!personalComposer&&personalComposer.ready(personalComposerKey(id));},
+      takeComposer:function(id){return personalComposer&&personalComposer.take(personalComposerKey(id));},
+      restoreComposer:function(lease){return personalComposer&&personalComposer.restore(lease);},
+      send:sendBotMessage,translate:tr
+    });
+  }
   window.OpenBotDialogs.init();
   initRoleLabelSettings();
   window.OpenBotCloud.init({bridge:bridge,onAdvanced:openNode});

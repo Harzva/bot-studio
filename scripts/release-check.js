@@ -101,6 +101,8 @@ function verifyPackagedApp(asar, archive, build, pkg, lock) {
 }
 
 async function main() {
+  const appOnly = process.argv.slice(2).includes('--app-only');
+  if (process.argv.slice(2).some(arg => arg !== '--app-only')) throw new Error('Usage: release-check.js [--app-only]');
   const pkg = require('../package.json');
   const uiBaseline = checkUiBaseline(root);
   // 版本号以 package.json 为准：写死会让每次升版都撞在同一句错误上
@@ -116,11 +118,24 @@ async function main() {
   const asar = await import('@electron/asar');
   const archive = path.join(app, 'Contents/Resources/app.asar');
   const dependencies = verifyPackagedApp(asar, archive, build, pkg, require('../package-lock.json'));
+  const captureRelease = JSON.parse(asar.extractFile(archive, 'src/desktop-capture-release.json').toString('utf8'));
+  const { DesktopCapturePluginManager } = require('../src/desktop-capture-plugin-manager');
+  // Validate the catalog without installing, loading, or starting a plugin.
+  new DesktopCapturePluginManager({ home: path.join(app, 'Contents/Resources/.unused-capture-validation'), release: captureRelease });
+  const embeddedEntries = asar.listPackage(archive).map(name => name.replace(/^\//, ''));
+  if (build.recordingHelper || fs.existsSync(path.join(app, 'Contents/Resources/recording-helper')) ||
+      embeddedEntries.some(name => /^(?:plugins\/desktop-capture|src\/(?:app-observation-macos\.(?:js|jxa)|app-recording-native\.js|app-recording-macos\.swift)$)/.test(name) || /(?:^|\/)recording-helper$/.test(name) || name.startsWith('node_modules/@openbot/dsh-desktop-capture/'))) {
+    throw new Error('Optional desktop capture implementation was bundled in the main App');
+  }
+  const capturePlugin = { bundled: false, version: captureRelease.version, downloadAvailable: !!captureRelease.asset.url, assetSha256: captureRelease.asset.sha256 };
+  for (const key of ['NSMicrophoneUsageDescription', 'NSScreenCaptureUsageDescription', 'NSAudioCaptureUsageDescription']) {
+    if (!execFileSync('/usr/libexec/PlistBuddy', ['-c', 'Print :' + key, path.join(app, 'Contents/Info.plist')], { encoding: 'utf8' }).trim()) throw new Error('Missing capture permission purpose: ' + key);
+  }
   execFileSync('codesign', ['--verify', '--deep', '--strict', app], { stdio: 'pipe' });
-  const dmg = path.join(root, 'dist', 'OpenBot-' + pkg.version + '-arm64.dmg');
-  execFileSync('hdiutil', ['verify', dmg], { stdio: 'pipe' });
-  console.log(JSON.stringify({ ok: true, version: pkg.version, app, dmg,
-    sourceSha256: build.sourceSha256, uiBaseline, ...dependencies, dmgSha256: hash(fs.readFileSync(dmg)), signature: 'ad-hoc; not notarized' }, null, 2));
+  const dmg = appOnly ? null : path.join(root, 'dist', 'OpenBot-' + pkg.version + '-arm64.dmg');
+  if (dmg) execFileSync('hdiutil', ['verify', dmg], { stdio: 'pipe' });
+  console.log(JSON.stringify({ ok: true, artifact: appOnly ? 'signed-app-candidate' : 'app-and-dmg', version: pkg.version, app, dmg,
+    sourceSha256: build.sourceSha256, capturePlugin, uiBaseline, ...dependencies, dmgSha256: dmg ? hash(fs.readFileSync(dmg)) : null, signature: 'ad-hoc; not notarized' }, null, 2));
 }
 if (require.main === module) main().catch((e) => { console.error(e.message); process.exitCode = 1; });
 module.exports = { verifyPackagedApp, verifyDshDistribution };

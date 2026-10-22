@@ -1,0 +1,81 @@
+'use strict';
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const {createRequire}=require('node:module');
+const reference=process.env.OPENBOT_REFERENCE_ROOT||path.resolve(__dirname,'..');
+const deps=createRequire(path.join(reference,'package.json'));
+const {_electron}=deps('playwright-core');
+const root=path.resolve(__dirname,'..');
+const candidate=process.env.OPENBOT_E2E_APP||'';
+const fullApp=!!candidate||process.env.GAME_MARKET_FULL_APP==='1';
+const harness=require('./full-integration-candidate-helper');
+const {fingerprint}=require('../src/build-fingerprint');
+const source=fingerprint(root);
+const evidence=process.env.GAME_MARKET_EVIDENCE;
+if(!evidence||!path.isAbsolute(evidence))throw Error('Explicit evidence directory required');
+harness.validateFullIntegrationOutput(evidence);
+const candidateIdentity=candidate?harness.validateFullIntegrationCandidate(candidate,evidence,root):null;
+if(candidate)assert(candidateIdentity,'Only the fixed verified candidate may run');
+if(fs.existsSync(path.join(evidence,'verification.json')))throw Error('Use fresh evidence directory');
+fs.mkdirSync(evidence,{recursive:true});
+const {owned,profile,env}=harness.createIsolatedUiHome('game-market-ui-');
+let app,page,failure,installed;const checks=[],errors=[],archives=[],exits=[];
+function writeResult(){fs.writeFileSync(path.join(evidence,'verification.json'),JSON.stringify({ok:!failure,scope:fullApp?'Actual full OpenBot with isolated profile':'Market lab component with owned fixtures',candidateIdentity,sourceSha256:source.sourceSha256,owned,profile,removed:!fs.existsSync(profile),checks,pageErrors:errors,archives,exits,installed,error:failure?.stack},null,2)+'\n',{mode:0o600});}
+async function closeApp(){if(!app)return;const pid=app.process().pid;exits.push(await require('./org-chart-fixtures').gracefulClose(app,evidence,{timeoutMs:60000}));app=null;page=null;archives.push(await require('./unified-ui-archive-helper').preserveProfileArchive({home:profile,output:evidence,pid}));}
+async function open(){
+ if(candidate)assert.deepEqual(harness.validateFullIntegrationCandidate(candidate,evidence,root),candidateIdentity);
+ const launchEnv=fullApp?env:{...env,OPENBOT_REFERENCE_ROOT:reference,OPENBOT_GAME_LAB_HOME:profile};
+ app=await _electron.launch({executablePath:candidate?path.join(candidate,'Contents/MacOS/OpenBot'):deps('electron'),args:candidate?[]:fullApp?[root]:[path.join(root,'scripts/game-market-lab.cjs')],cwd:root,env:launchEnv,timeout:60000});
+ page=await app.firstWindow();
+ const identity=await app.evaluate(({app})=>({home:app.getPath('userData'),packaged:app.isPackaged,root:app.getAppPath()}));
+ assert.equal(identity.home,profile);assert.equal(identity.packaged,!!candidate);
+ if(fullApp)assert.equal(identity.root,candidate?path.join(candidate,'Contents/Resources/app.asar'):root);
+ page.on('pageerror',e=>errors.push(e.message));
+ if(fullApp){await page.waitForFunction(()=>window.grokbot&&window.OpenBotMarket);await require('./ui-helpers').more(page,'#btn-market');}
+ await page.getByRole('button',{name:'游戏',exact:true}).click();
+ await page.locator('[data-game-id]').first().waitFor();
+}
+async function state(){return (await page.evaluate(()=>window.gameLabBridge?window.gameLabBridge.gameMarketList():window.grokbot.gameMarketList())).data;}
+(async()=>{
+ try{
+  await open();assert.equal(await page.locator('[data-game-id]').count(),8);checks.push('eight entries in actual native market component');
+  assert.equal((await state()).totalInstalledBytes,0);
+  const ids=(await state()).games.map(g=>g.id);
+  for(const id of ids){
+   await page.locator('[data-game-id="'+id+'"]').click();
+   await page.getByRole('button',{name:'下载到本机',exact:true}).click();
+   await page.getByRole('button',{name:'规则试玩',exact:true}).waitFor({timeout:60000});
+   assert.equal((await state()).games.find(g=>g.id===id).state,'installed');
+   checks.push(id+': UI click downloaded/admitted local files');
+  }
+  assert(await page.locator('[data-game-id] img').evaluateAll(imgs=>imgs.every(i=>i.complete&&i.naturalWidth>0)));
+  await page.screenshot({path:path.join(evidence,'01-all-installed.png')});
+  const installedBefore=await state();assert(installedBefore.totalInstalledBytes>0);
+  await closeApp();await open();assert.equal((await state()).games.filter(g=>g.state==='installed').length,8);checks.push('installed receipts survive actual process restart');
+  for(const id of ids){
+   await page.locator('[data-game-id="'+id+'"]').click();
+   await page.getByRole('button',{name:'规则试玩',exact:true}).click();
+   await page.getByRole('heading',{name:'试玩结果',exact:true}).waitFor({timeout:180000});
+   const history=JSON.parse(fs.readFileSync(path.join(profile,'game-market','history.json')));
+   assert(history.some(r=>r.gameId===id&&r.result&&r.controller==='rules-baseline'&&r.modelCalls===0));
+   checks.push(id+': actual installed rules preview finished via UI');
+  }
+  await page.screenshot({path:path.join(evidence,'02-magic-tower-result.png')});
+  const historyBefore=fs.readFileSync(path.join(profile,'game-market','history.json'));
+  await page.locator('[data-game-id="rails"]').click();await page.getByRole('button',{name:'卸载游戏',exact:true}).click();
+  await page.getByRole('button',{name:'下载到本机',exact:true}).waitFor();
+  assert((await state()).totalInstalledBytes<installedBefore.totalInstalledBytes);
+  assert(fs.readFileSync(path.join(profile,'game-market','history.json')).equals(historyBefore));checks.push('UI uninstall reduces local bytes and preserves history');
+  await page.setViewportSize({width:980,height:720});
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);checks.push('980px viewport has no document overflow');
+  await page.screenshot({path:path.join(evidence,'03-uninstalled-980.png')});
+  assert.deepEqual(errors,[]);checks.push('no renderer page errors');
+  installed=await state();writeResult();
+  console.log(JSON.stringify({ok:true,checks:checks.length,evidence}));
+ }catch(error){failure=error;writeResult();if(page)await page.screenshot({path:path.join(evidence,'failure.png'),timeout:5000,mask:[page.locator('input,textarea,[contenteditable="true"]')]}).catch(()=>{});}
+ finally{
+  writeResult();try{await closeApp();}catch(error){failure ||=error;}
+  try{assert.deepEqual(fingerprint(root),source);if(candidate)assert.deepEqual(harness.validateFullIntegrationCandidate(candidate,evidence,root),candidateIdentity);}catch(error){failure ||=error;}
+  writeResult();if(!failure&&!app&&archives.length&&archives.every(receipt=>receipt.ok)){try{fs.rmSync(owned,{recursive:true,force:true});}catch(error){failure ||=error;}}
+  writeResult();if(failure)throw failure;
+ }
+})().catch(e=>{console.error(e);process.exitCode=1;});

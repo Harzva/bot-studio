@@ -11,6 +11,7 @@ const { validBotId } = require('../src/persistence');
 const { protectWorkspaceBindings } = require('../src/agent-workspace-binding');
 const { normalizeHiddenBotIds } = require('../src/bot-scope');
 const { protectRendererBotSettings, protectRendererPreferences } = require('../src/bot-settings-state');
+const { protectExecutorState } = require('../src/executor-state');
 
 const copy = value => JSON.parse(JSON.stringify(value));
 const source = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
@@ -19,9 +20,9 @@ function fixture() {
   let writable = true;
   const context = {
     currentState: { primaryBotId: 'brain', settingsPreferencesRevision: 0,
-      bots: [{ id: 'brain', toolsEnabled: true, containerEnabled: false, permissionRevision: 0, settingsRevision: 0 },
-      { id: 'worker', toolsEnabled: false, containerEnabled: false, permissionRevision: 0, settingsRevision: 0 }] },
-    mergeTaskResults, validBotId, protectWorkspaceBindings, normalizeHiddenBotIds, protectRendererBotSettings, protectRendererPreferences, isDeepStrictEqual,
+      bots: [{ id: 'brain', supervisionEnabled: false, desktopEnabled: false, toolsEnabled: true, containerEnabled: false, permissionRevision: 0, settingsRevision: 0 },
+      { id: 'worker', supervisionEnabled: false, desktopEnabled: false, toolsEnabled: false, containerEnabled: false, permissionRevision: 0, settingsRevision: 0 }] },
+    mergeTaskResults, validBotId, protectWorkspaceBindings, normalizeHiddenBotIds, protectRendererBotSettings, protectRendererPreferences, protectExecutorState, isDeepStrictEqual,
     normalizePrimary() {},
     store: { save(state) { if (!writable) return { ok: false, message: 'fixture write failed' }; saved.push(copy(state)); return { ok: true }; },
       ensureSpace(id) { ensured.push(id); } },

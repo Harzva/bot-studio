@@ -1,0 +1,75 @@
+{
+  "schema": "openbot.connector/1",
+  "kind": "connector",
+  "id": "openbot/wechat-mp",
+  "version": "1.0.0",
+  "name": "微信公众号",
+  "summary": "建草稿、发图文、读数据；要先在公众号后台登记一个应用并配 IP 白名单。",
+  "description": "用 AppID / AppSecret 调用官方 GET 接口换取 access_token，再读取微信服务器 IP 列表验证令牌可用。需要先在公众号后台配置调用方公网 IP 白名单；40164 会明确提示白名单问题。探针不发布内容，也不代表发布或数据权限已经开通。",
+  "author": {
+    "name": "OpenBot"
+  },
+  "license": "MIT",
+  "tags": [
+    "publish",
+    "wechat",
+    "official-account"
+  ],
+  "category": "publish",
+  "service": "api.weixin.qq.com",
+  "availability": "oauth-app",
+  "auth": {
+    "type": "oauth2",
+    "fields": [
+      {
+        "key": "appId",
+        "label": "AppID",
+        "hint": "公众号后台 → 设置与开发 → 基本配置"
+      },
+      {
+        "key": "appSecret",
+        "label": "AppSecret",
+        "hint": "同一页，生成后只显示一次；重置会让旧的全部失效"
+      }
+    ],
+    "note": "还要在同一页把调用方的公网 IP 加进「IP 白名单」，不加会返回 40164。"
+  },
+  "actions": [
+    {
+      "id": "draft",
+      "name": "新建草稿",
+      "summary": "把标题、正文、封面建成一条图文草稿",
+      "verb": "write"
+    },
+    {
+      "id": "publish",
+      "name": "发布草稿",
+      "summary": "把已有草稿提交发布（真正的群发动作）",
+      "verb": "write"
+    },
+    {
+      "id": "stats",
+      "name": "读图文数据",
+      "summary": "按日期区间取阅读、分享、在看数",
+      "verb": "read"
+    }
+  ],
+  "manualSteps": [
+    "公众号后台「设置与开发 → 基本配置」拿 AppID / AppSecret。",
+    "同一页配置「IP 白名单」，把要调用接口那台机器的公网 IP 填进去。",
+    "确认账号类型：个人订阅号没有这批接口，需要已认证的公众号。"
+  ],
+  "limitations": [
+    "个人订阅号调不了这批接口；「已认证」是硬门槛，不是配置问题。",
+    "素材（图片、封面）要先上传到微信的素材库拿 media_id，不能直接给一个外链。",
+    "访问令牌仅在单个市场服务进程内按返回的有效期缓存；AppSecret 只用于本次请求。不要让多个进程或其他系统同时为同一应用刷新传统 access_token。"
+  ],
+  "tokenProbe": {
+    "provider": "wechat-mp"
+  },
+  "signature": {
+    "alg": "ed25519",
+    "keyId": "ed25519-lwX9w-lZbYAlq3lw",
+    "value": "u1U5vH80xbZtUu+fkEGAgjuJc180s3ofyh4bGPwIIn9FHKc0JvQmiAMae8aG5vBIJ+OnW6LPLLLmXP3CTzVyAg=="
+  }
+}

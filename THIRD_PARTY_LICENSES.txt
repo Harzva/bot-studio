@@ -457,3 +457,32 @@ DSH Magpie OpenBot host adapter 0.2.1 (MIT)
 https://github.com/Harzva/dsh-magpie-openbot
 Copyright (c) 2026 OpenBot contributors. Full MIT notice in vendor/dsh-magpie-openbot/LICENSE.
 Original @straydragon/dsh-x-magpie0.7.2 (MIT), Copyright2026 StrayDragon; original archive and full notice retained in vendor/dsh-magpie-openbot/vendor/. Source and pinned digest in OPENBOT-PIN.json.
+
+
+Game SVG artwork (game material preview)
+- Mahjong: FluffyStuff/riichi-mahjong-tiles, CC0 1.0 public domain dedication.
+  https://github.com/FluffyStuff/riichi-mahjong-tiles (26e127ba2117f45cdce5ea0225748cc0cfad3169)
+- Playing card artwork: Adrian Kennard (RevK), CC0 1.0 public domain dedication.
+  https://www.me.uk/cards/ . SVG artwork only; no generator code is distributed.
+- Original OpenBot ivory/green tile bodies, green tile/card backs, game icons
+  and the sealed-bid auction lot motifs: MIT License.
+  Copyright (c) 2026 OpenBot contributors. Full notice in renderer/assets/game/LICENSES.md.
+- Imported originals, transformations and SHA-256: renderer/assets/game/manifest.json.
+  License and source details: renderer/assets/game/LICENSES.md.
+
+Seven optional game-market packages
+- Frozen local catalog: vendor/game-market/catalog.json and sources/inventory.json.
+- Each tgz includes LICENSE, UPSTREAM-LICENSES.md, provenance.json and FILES.json.
+  Preserve these package notices and per-file origins when distributing extracted games.
+
+
+
+Game SVG artwork (game material preview)
+- Mahjong: FluffyStuff/riichi-mahjong-tiles, CC0 1.0 public domain dedication.
+  https://github.com/FluffyStuff/riichi-mahjong-tiles (26e127ba2117f45cdce5ea0225748cc0cfad3169)
+- Playing card artwork: Adrian Kennard (RevK), CC0 1.0 public domain dedication.
+  https://www.me.uk/cards/ . SVG artwork only; no generator code is distributed.
+- Original OpenBot ivory/green tile bodies, green tile/card backs and game icons: MIT License.
+  Copyright (c) 2026 OpenBot contributors. Full notice in renderer/assets/game/LICENSES.md.
+- Imported originals, transformations and SHA-256: renderer/assets/game/manifest.json.
+  License and source details: renderer/assets/game/LICENSES.md.

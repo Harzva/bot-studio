@@ -50,6 +50,9 @@ function mainHandlers(globals) {
   assert(launchStart >= 0 && launchEnd > launchStart);
   return vm.runInNewContext(browserFiles + source.slice(directoryStart, directoryEnd) + finish + source.slice(start, end) + source.slice(launchStart, launchEnd) + source.slice(chatStart, chatEnd) +
     '\n({botApiSettings, botHealthPlan, browserToolOptions, runDesktopToolChat, stageDesktopTerminal, chat: handlers.get("llm:chat")});', {
+    // Capture is outside this fixture: disable its adapter, prompts and media history.
+    appObservationDeps: () => ({}), appObservationStatus: () => ({ supported: false }),
+    appObservationPrompt: () => [], appObservationHistory: () => [], appRecordingHistory: () => [],
     desktopCompanion:null, companionOutcomes:new Map(), organization: require('../src/organization'), delegation: require('../src/delegation'), handlers, handle: (name, fn) => handlers.set(name, fn), AbortController, Buffer, validBotId, crypto,
     botDirectoryContext: require('../src/bot-directory-context'), remoteExecution: null, process, assertWorkspaceDispatch, recordBotCall() {},
     fs, path, SETTINGS_TOOL_NAMES, SUPERVISION_TOOLS, board: null, notifyAttention() {}, assertExecutionOpen() {},
@@ -226,8 +229,9 @@ async function run() {
     assert.deepEqual(f.calls, [{ botId: f.bot.id, source: 'chat' }]);
     assert.equal(f.requests[0].stream, false);
     assert.equal(f.agentCalls[0].maxSteps, 8);
-    assert.deepEqual(Array.from(f.agentCalls[0].allowedTools), SETTINGS_TOOL_NAMES);
+    assert.deepEqual(Array.from(f.agentCalls[0].allowedTools), [...SETTINGS_TOOL_NAMES, 'app_observe']);
     assert.equal(typeof f.agentCalls[0].deps.settingsDescribe, 'function');
+    assert.equal(f.agentCalls[0].deps.appObserve, undefined, 'capture adapter remains disabled in routing fixture');
     assert.equal(f.settingsCalls[0].botId, f.bot.id); assert.equal(f.settingsCalls[0].scope.spaceId, null);
     assert.equal(f.settingsCalls[0].context.runId, f.agentCalls[0].context.runId);
   });
@@ -237,8 +241,9 @@ async function run() {
     const controller = new AbortController(), run = { id: 'owned_tool_scope', botId: f.bot.id };
     const input = { run, signal: controller.signal, actionTask: { id: 'owned_action' }, observations: new Map(), touched: new Set() };
     const direct = f.browserToolOptions(input);
-    assert.deepEqual(Array.from(direct.allowedTools), [...require('../src/delegation').BROWSER_TOOLS, ...SETTINGS_TOOL_NAMES]);
+    assert.deepEqual(Array.from(direct.allowedTools), [...require('../src/delegation').BROWSER_TOOLS, ...SETTINGS_TOOL_NAMES, 'app_observe']);
     assert.equal(typeof direct.deps.settingsDescribe, 'function');
+    assert.equal(direct.deps.appObserve, undefined, 'capture adapter remains disabled in routing fixture');
     const calls = f.settingsCalls.length, delegated = f.browserToolOptions({ ...input, selfOnly: true });
     assert.deepEqual(Array.from(delegated.allowedTools), require('../src/delegation').BROWSER_TOOLS);
     assert.equal(delegated.deps.settingsDescribe, undefined);

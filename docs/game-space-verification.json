@@ -1,0 +1,145 @@
+{
+  "ok": true,
+  "status": "isolated-candidate-complete",
+  "scope": "DSH game plugin + native OpenBot game workspace, unmerged and uninstalled",
+  "baseCommit": "d1ae653",
+  "productCommit": "68becc282160619ca51aa5aa8a8462dbdf41424a",
+  "branch": "codex/dsh-game-space-20261022",
+  "sourceRoot": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/work/native-game-space",
+  "sourceSha256": "73eae5f589721bf662151271a84df026e2ee14a8f7189084525ac94160f65a27",
+  "asarSha256": "cbff7bb8834983563d4d052ccdbb1467739093e34f88d755e6fb5cb27a583047",
+  "release": {
+    "ok": true,
+    "version": "0.12.3",
+    "app": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/game-space-20261022/build/output/OpenBot-darwin-arm64/OpenBot.app",
+    "dmg": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/work/native-game-space/dist/OpenBot-0.12.3-arm64.dmg",
+    "sourceSha256": "73eae5f589721bf662151271a84df026e2ee14a8f7189084525ac94160f65a27",
+    "uiBaseline": {
+      "ok": true,
+      "schema": 1,
+      "id": "openbot-native-ui-20261022-game-space",
+      "uiSourceCommit": "68becc282160619ca51aa5aa8a8462dbdf41424a",
+      "kernelSourceCommit": "61b7a11342ef89055c2db5999d20aeb2fdb49e2c",
+      "installedSourceSha256": "cf13ae9dfed260451ef45a57ec8fd473865e906129e3283afc6278fea0f55333",
+      "protectedFiles": 149,
+      "inlineStyleBlocks": 1,
+      "protectedSha256": "eb10178ded30d0f702947d21b9966c130fad231ac45aaa6ee73ec282e973b355"
+    },
+    "dependencyCount": 691,
+    "productionSha256": "7a4de6d1e48f63daefc2c212db15671dfacf134add25b82715aef1cab188f441",
+    "dshRuntime": {
+      "version": "0.6.0",
+      "unpacked": true,
+      "nodeVersion": "22.23.3"
+    },
+    "dmgSha256": "3e37bb94e20aeeb7c7f696696c3e4c1e00e84900b2e5e86600e017dd02212c7e",
+    "signature": "ad-hoc; not notarized"
+  },
+  "plugin": {
+    "name": "@openbot/dsh-game-space",
+    "version": "0.1.0",
+    "tarball": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/deliverables/game-space-20261022/openbot-dsh-game-space-0.1.0.tgz",
+    "sha256": "cb3dd5ba7ae46d84d64e58e093056e6146b87fe5d572b2750c0a73ace61b25b5",
+    "standardBundleInventoryVerified": true,
+    "actionsRequireReviewedGameHost": true
+  },
+  "verification": {
+    "baseNpm": {
+      "core": "986/986",
+      "additional": {
+        "tests": 1680,
+        "pass": 1678,
+        "fail": 0,
+        "existingSkipped": 2
+      },
+      "exitCode": 0
+    },
+    "gameTests": {
+      "pass": 14,
+      "fail": 0,
+      "deterministicCompleteGames": 200
+    },
+    "uiBaselineTests": {
+      "pass": 60,
+      "protectedFiles": 149,
+      "oldProtected147Unchanged": true,
+      "inlineUnchanged": true
+    },
+    "packaged": {
+      "checks": 13,
+      "screenshots": 15,
+      "pageErrors": [],
+      "controlledModelRequests": 3,
+      "games": [
+        {
+          "pokerTurns": 20,
+          "result": {
+            "winnerBotIds": [
+              "a"
+            ],
+            "scores": {
+              "a": 6,
+              "b": -3,
+              "c": -3
+            },
+            "reason": "hand-empty"
+          },
+          "realDshCalls": 20
+        },
+        {
+          "mahjongTurns": 61,
+          "result": {
+            "winnerBotIds": [
+              "d"
+            ],
+            "scores": {
+              "a": 0,
+              "b": 0,
+              "c": -1,
+              "d": 1
+            },
+            "reason": "discard-win"
+          },
+          "realDshCalls": 61
+        }
+      ]
+    },
+    "visualReview": "cxluna / gpt-6-luna max; no blocking P1/P2 in game surface",
+    "dmg": {
+      "verify": true,
+      "sameByteLockRecovery": true,
+      "explanation": "Own hdiutil-create helper retained original inode; APFS clone SHA matched, CRC verify passed, and full release-check passed on same-byte replacement. No helper or other process was terminated."
+    },
+    "launchServices": {
+      "ok": true,
+      "parser": "strip LaunchServices record suffix (0x...)",
+      "before": {
+        "candidate": 0,
+        "canonical": 1
+      },
+      "after": {
+        "candidate": 0,
+        "canonical": 1
+      },
+      "exactCandidate": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/game-space-20261022/build/output/OpenBot-darwin-arm64/OpenBot.app",
+      "unregisterReturnCode": 1,
+      "canonicalRegistrationUnchanged": true
+    }
+  },
+  "limits": [
+    "Model requests tested against owned HTTP loopback; no real provider account or full model-strategy match acceptance",
+    "Mahjong is the pinned 136-tile basic variant; no added kong/robbing/fan tables",
+    "Only local workspace API model Bots in model mode; rule mode does not call providers",
+    "Per hall 20 rounds, total 40 halls, 1200 actions per round",
+    "Game view scoped visual acceptance only; not all-app or all-keyboard acceptance",
+    "English joker card face remains Chinese"
+  ],
+  "notPerformed": [
+    "merge into OpenBot mainline",
+    "canonical App install/replacement",
+    "real user-data writes",
+    "cloud deployment",
+    "GitHub publication"
+  ],
+  "evidenceRoot": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/game-space-20261022"
+}

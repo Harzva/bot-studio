@@ -12,8 +12,9 @@ async function createNativeBrowserTools({ botId, policyOptions, guard, signal, n
   if (!botId || typeof guard !== 'function') fail('Missing browser execution authority', 'BROWSER_AUTHORITY_REQUIRED');
   const localAbort = new AbortController();
   const policySignal = signal ? AbortSignal.any([signal, localAbort.signal]) : localAbort.signal;
+  const allowedTools = [...BROWSER_TOOLS, ...(typeof policyOptions?.deps?.appObserve === 'function' ? ['app_observe'] : [])];
   const policy = createToolPolicy({ ...policyOptions, signal: policySignal, maxSteps: 32,
-    allowedTools: BROWSER_TOOLS, callModel: () => fail('The CLI owns its model calls', 'NO_MODEL') });
+    allowedTools, callModel: () => fail('The CLI owns its model calls', 'NO_MODEL') });
   const tools = policy.schemas.map(({ function: tool }) => {
     const schema = structuredClone(tool.parameters);
     delete schema.properties.botId;
@@ -30,7 +31,7 @@ async function createNativeBrowserTools({ botId, policyOptions, guard, signal, n
       try {
       if (policySignal.aborted) fail('Browser operation cancelled', 'ABORTED');
       guard();
-      if (!BROWSER_TOOLS.includes(name) || !args || typeof args !== 'object' || Array.isArray(args) ||
+      if (!allowedTools.includes(name) || !args || typeof args !== 'object' || Array.isArray(args) ||
           Object.keys(args).some(key => ['botId', 'hostId', 'screenDriverId', 'scope', 'instanceId', 'spaceId', 'workspaceId'].includes(key))) {
         fail('This tool belongs to the current Bot browser only', 'BROWSER_SCOPE_DENIED');
       }
@@ -41,7 +42,7 @@ async function createNativeBrowserTools({ botId, policyOptions, guard, signal, n
       // observation to the CLI, authorizing coordinates from an older frame.
       // Existing browser deps reject stale generations until the CLI observes.
       const batch = policy.acceptReply({ content: '', tool_calls: [{ id, type: 'function',
-        function: { name, arguments: JSON.stringify({ ...args, botId }) } }] });
+        function: { name, arguments: JSON.stringify(name === 'app_observe' ? args : { ...args, botId }) } }] });
       const result = await policy.executeCall(batch[0]);
       policy.finishBatch();
       guard();

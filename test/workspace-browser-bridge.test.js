@@ -113,7 +113,7 @@ test('a branded single-turn grant forwards MCP to the real CLI while preserving 
   const f = await fixture(t, { realRunner: true }), before = structuredClone(f.bot('codex'));
   const originalConfig = fs.readFileSync(f.globalConfig), { token } = f.authority(), mcpServers = tools();
   const result = await f.run('codex', { ...TARGET, mode: 'browser', workspaceBrowserAuthority: token, mcpServers,
-    bin: '/untrusted-alternate/codex', env: { OWNED_CONTEXT: 'wrong-context' } });
+    env: { OWNED_CONTEXT: 'wrong-context' } });
   const actual = JSON.parse(result.text);
   assert.equal(actual.cwd, fs.realpathSync(f.cwd)); assert.equal(actual.login, f.login); assert.equal(actual.context, 'original-login');
   assert(actual.args.includes('--model')); assert(actual.args.includes('owned-model'));
@@ -127,6 +127,13 @@ test('a branded single-turn grant forwards MCP to the real CLI while preserving 
   assert.deepEqual(assertWorkspaceBrowserAuthority(f.bot('codex'), token, TARGET), TARGET);
   await assert.rejects(f.run('codex', { ...TARGET, workspaceBrowserAuthority: token, mcpServers }), { code: 'WORKSPACE_BROWSER_AUTHORITY_USED' });
   assert.equal(f.calls.length, 1);
+});
+
+test('a browser grant cannot replace the bound executable', async t => {
+  const f = await fixture(t, { realRunner: true }), { token } = f.authority();
+  await assert.rejects(f.run('codex', { ...TARGET, mode: 'browser', workspaceBrowserAuthority: token,
+    mcpServers: tools(), bin: '/untrusted-alternate/codex' }), { code: 'EXECUTOR_EXECUTABLE_CHANGED' });
+  assert.equal(f.calls.length, 0);
 });
 
 test('renderer copies, boolean flags, arbitrary tools and unsupported agents cannot grant browser execution', async t => {

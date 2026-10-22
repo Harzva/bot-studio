@@ -3,9 +3,9 @@
   // 市场面板：市场源管理（可校验的目录索引）、Bot 模板浏览与安装、已安装状态与监督任务。
   // 没有嵌入远程网页或第三方脚本：模板内容经主进程按 openbot.market.registry/1 校验后
   // 以文本呈现；安装走用户确认的计划，实际 Bot 以导入回报的真实 ID 为准。
-  var api, callbacks, dialog, status, opener;
+  var api, callbacks, dialog, status, opener, fleetButton;
   var tab = 'templates', selected = '', entries = [], failures = [], sources = [], installs = [], missions = [];
-  var epoch = 0, permissionViewEpoch = 0, projectWatchViewEpoch = 0, busy = false, loading = false, projectWatchRefresh = null;
+  var epoch = 0, permissionViewEpoch = 0, projectWatchViewEpoch = 0, busy = false, loading = false, fleetOpening = false, projectWatchRefresh = null;
   var search, list, detail, tabs;
 
   function tr(zh, en) { return root.OpenBotI18n ? root.OpenBotI18n.t(zh, en) : zh; }
@@ -13,7 +13,35 @@
   function button(text, action, cls) { var b = el('button', cls || '', text); b.type = 'button'; b.addEventListener('click', action); return b; }
   function message(text, error) { status.textContent = text || ''; status.dataset.error = error ? 'true' : 'false'; }
   async function request(promise) { var r = await promise; if (!r || !r.ok) throw new Error(r && r.message || tr('请求未完成，请重试', 'Request failed, try again')); return r.data; }
-  function close() { epoch++; dialog.close(); if (opener && opener.isConnected) opener.focus(); }
+  async function openFleetMarket() {
+    if (fleetOpening) return;
+    if (!api || typeof api.openFleetMarket !== 'function') {
+      message(tr('应用与版本管理暂不可用。', 'Apps & versions is unavailable.'), true);
+      return;
+    }
+    fleetOpening = true;
+    if (fleetButton) {
+      fleetButton.disabled = true;
+      fleetButton.setAttribute('aria-busy', 'true');
+    }
+    message(tr('正在打开应用与版本管理…', 'Opening Apps & versions…'));
+    try {
+      var result = await api.openFleetMarket();
+      if (result === false || (result && result.ok === false)) {
+        throw new Error(result && result.message || tr('无法打开应用与版本管理。', 'Could not open Apps & versions.'));
+      }
+      message(tr('应用与版本管理已在独立窗口打开。', 'Apps & versions opened in a separate window.'));
+    } catch (error) {
+      message(error && error.message || tr('无法打开应用与版本管理。', 'Could not open Apps & versions.'), true);
+    } finally {
+      fleetOpening = false;
+      if (fleetButton) {
+        fleetButton.disabled = false;
+        fleetButton.removeAttribute('aria-busy');
+      }
+    }
+  }
+  function close() { if(root.OpenBotGameMarket)root.OpenBotGameMarket.cancelPreview(); epoch++; dialog.close(); if (opener && opener.isConnected) opener.focus(); }
   function esc(v) { return v; } // 渲染只用 textContent，不做 HTML 拼接。
 
   function installFor(entryId) { return installs.find(function (r) { return r.entryId === entryId; }) || null; }
@@ -57,6 +85,7 @@
   }
 
   function noteText() {
+    if (tab === 'games') return tr('游戏按需下载到本机，可单独卸载。', 'Games download to local storage and can be uninstalled individually.');
     if (tab === 'sources') return tr('市场源是可校验的目录索引；添加前会先读取验证。', 'Sources are verifiable catalog indexes; each is validated before it is added.');
     if (tab === 'installed') return installs.length
       ? installs.length + tr(' 个模板已安装；安装不授予执行权限。', ' template(s) installed; installing grants no execution rights.')
@@ -856,7 +885,12 @@
 
   /* ---------- 渲染框架 ---------- */
   function render() {
-    if (tab === 'templates') renderTemplates();
+    if (tab === 'games') {
+      if(root.OpenBotGameMarket && api.gameMarketList) root.OpenBotGameMarket.mount({api:api,list:list,detail:detail,search:search,message:message,isActive:function(){return tab==='games'&&dialog.open;}});
+      else {list.replaceChildren();detail.replaceChildren();detail.append(el('p','ob-market-note','游戏插件宿主尚未接入。'));}
+    }
+    else if (tab === 'templates') renderTemplates();
+
     else if (tab === 'installed') renderInstalled();
     else renderSources();
   }
@@ -888,11 +922,17 @@
     dialog = el('dialog', 'ob-market'); dialog.id = 'ob-market';
     dialog.setAttribute('aria-labelledby', 'ob-market-title');
     var header = el('header'); var title = el('h2', '', tr('市场', 'Market')); title.id = 'ob-market-title';
-    header.append(title, button(tr('关闭', 'Close'), close));
+    var headerActions = el('div', 'ob-market-header-actions');
+    fleetButton = button(tr('应用与版本管理', 'Apps & versions'), openFleetMarket, 'ob-market-fleet-open');
+    fleetButton.id = 'ob-market-fleet-open';
+    var closeButton = button(tr('关闭', 'Close'), close);
+    headerActions.append(fleetButton, closeButton);
+    header.append(title, headerActions);
     tabs = el('nav', 'ob-market-tabs'); tabs.setAttribute('aria-label', tr('市场分区', 'Market sections'));
-    [['templates', tr('Bot 模板', 'Bot templates')], ['installed', tr('已安装', 'Installed')], ['sources', tr('市场源', 'Sources')]].forEach(function (pair) {
+    [['games', tr('游戏', 'Games')], ['templates', tr('Bot 模板', 'Bot templates')], ['installed', tr('已安装', 'Installed')], ['sources', tr('市场源', 'Sources')]].forEach(function (pair) {
       var b = button(pair[1], function () {
         if (busy || tab === pair[0]) return;
+        if(tab==='games' && root.OpenBotGameMarket)root.OpenBotGameMarket.cancelPreview();
         tab = pair[0]; selected = ''; search.value = ''; syncTabs(); render();
       }); b.dataset.tab = pair[0]; tabs.append(b);
     });
