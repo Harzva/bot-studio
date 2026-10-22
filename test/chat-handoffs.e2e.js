@@ -127,6 +127,15 @@ async function child(role) { return until(async () => (await tasks()).find(task 
 async function approve(role) {
   const event = await until(async () => (await page.evaluate(() => window.__interactionApprovals)).find(event => event.name === 'tasks_dispatch' && event.botId === ids.brain && event.args.botId === ids[role]), 'real dispatch approval ' + role);
   const button = page.locator('[data-approval-allow="' + event.id + '"]'); await button.waitFor();
+  if (role === 'alpha') {
+    await page.mouse.move(0, 0);
+    for (const action of ['allow', 'deny', 'stop']) {
+      const control = page.locator('[data-approval-' + action + '="' + event.id + '"]');
+      assert(await control.isVisible() && await control.isEnabled(), 'Pending approval ' + action + ' stays directly available without hover');
+    }
+    await capture('00-pending-approval-visible-zh');
+    check('Allow, deny and stop stay directly visible while authorization is pending', true);
+  }
   assert.equal(await button.getAttribute('data-approval-bot'), ids.brain); await button.click();
 }
 async function capture(label) {
@@ -249,15 +258,27 @@ async function close() {
   await until(()=>gates.has('CHILD_ALPHA'),'queued actual worker starts');
   check('Task updates preserve the exact composer, focus and unsent draft',await composer.evaluate((node,text)=>node.isConnected&&node.value===text&&document.activeElement===node,draft));
   assert.equal(await sent().locator('[data-handoff-details]:visible').count(),1);
+  const alphaTask=sent().locator('[data-handoff-task="'+children.alpha.id+'"]');
+  const more=alphaTask.locator('summary[data-handoff-menu-task]');
+  await alphaTask.hover();
+  await more.hover();
+  check('Hover keeps More visible and interactive',await more.evaluate(node=>{
+    const actions=node.closest('.chat-handoff-task-actions');
+    const style=getComputedStyle(actions);
+    return node.isConnected&&node.getClientRects().length>0&&style.opacity==='1'&&style.pointerEvents==='auto'&&getComputedStyle(node).pointerEvents==='auto';
+  }));
+  await more.click();
   await sent().locator('[data-handoff-task="'+children.alpha.id+'"] [data-handoff-copy-id]').click();
   assert.deepEqual(await page.evaluate(()=>window.__handoffCopies),[children.alpha.id]);
   check('Copy action passes exact task ID to owned clipboard sink without touching OS clipboard',true);
+  await sent().locator('[data-handoff-task="'+children.alpha.id+'"]').hover();
   await sent().locator('[data-handoff-task="'+children.alpha.id+'"] [data-handoff-open-task]').click();
   await page.locator('#delegation-task-detail').waitFor();
   await until(async()=>(await page.locator('#delegation-task-detail').innerText()).includes('协作 '+names.alpha),'exact real task detail');
   await page.locator('#org-close').click();
   check('Task action opens the selected real retained task',true);
   // User-visible pair drill-down: actual instruction, actual pair, no composer.
+  await sent().locator('[data-handoff-task="'+children.alpha.id+'"]').hover();
   await sent().locator('[data-handoff-task="'+children.alpha.id+'"] [data-handoff-open-exchange]').click();
   await page.locator('[data-chat-handoff-exchange]').waitFor();
   await until(async()=>(await page.locator('[data-chat-handoff-exchange]').innerText()).includes('INTERACT_CHILD_ALPHA'),'retained instruction in pair view');
@@ -270,6 +291,7 @@ async function close() {
   await page.locator('#bot-list .bot-item[data-id="'+ids.alpha+'"] .bot-select').focus();await page.keyboard.press('Enter');
   await until(async()=>await page.locator('[data-direction="received"]').count()===1,'reciprocal incoming cue');
   await capture('03-incoming-handoff-zh');
+  await page.locator('[data-direction="received"] .chat-handoff-summary').hover();
   await page.locator('[data-direction="received"] [data-handoff-direct-exchange]').click();
   await until(async()=>(await page.locator('[data-chat-handoff-exchange]').innerText()).includes('INTERACT_CHILD_ALPHA'),'single-cue reverse pair exchange');
   await page.keyboard.press('Shift+Tab');assert(await page.evaluate(()=>document.querySelector('[data-chat-handoff-exchange]').contains(document.activeElement)));
@@ -282,6 +304,7 @@ async function close() {
   release('ACCEPTED','四项任务已交给对应伙伴。');
   await until(async()=>(await state()).bots.find(bot=>bot.id===ids.brain).messages.some(message=>message.role==='bot'&&message.text.includes('四项任务已交给')),'actual parent response');
   assert.equal(await sent().locator('[data-handoff-details]:visible').count(),1,'same-ID expansion survives parent reply render');
+  await sent().locator('[data-handoff-task="'+children.alpha.id+'"]').hover();
   await sent().locator('[data-handoff-task="'+children.alpha.id+'"] [data-handoff-open-exchange]').click();
   await until(async()=>(await page.locator('[data-chat-handoff-exchange]').innerText()).includes('INTERACT_CHILD_ALPHA'),'pair open before real completion');
   const liveDialog=await page.locator('[data-chat-handoff-exchange]').elementHandle();
@@ -300,6 +323,7 @@ async function close() {
   check('Completed handoff remains visible; three saved results and one cancellation are distinct',true);
   await capture('04-saved-results-and-cancellation-zh');
   if(!await sent().locator('[data-handoff-details]').isVisible())await sent().locator('[data-handoff-toggle]').click();
+  await sent().locator('[data-handoff-task="'+children.alpha.id+'"]').hover();
   await sent().locator('[data-handoff-task="'+children.alpha.id+'"] [data-handoff-open-exchange]').click();
   await until(async()=>(await page.locator('[data-chat-handoff-exchange]').innerText()).includes('分析结果'),'actual reply in pair history');
   const exchange=await page.evaluate(({botId,peerId})=>window.grokbot.botExchange({context:'personal',botId,peerId}),{botId:ids.brain,peerId:ids.alpha});
@@ -322,12 +346,18 @@ async function close() {
   await (await app.browserWindow(page)).evaluate(win=>win.setSize(980,720));
   await capture('06-handoffs-en-980');
   await sent().locator('[data-handoff-toggle]').click();
+  await sent().locator('[data-handoff-task="'+children.alpha.id+'"]').hover();
   await sent().locator('[data-handoff-task="'+children.alpha.id+'"] [data-handoff-open-exchange]').click();
   await until(async()=>(await page.locator('[data-chat-handoff-exchange]').innerText()).includes('分析结果'),'English pair result');
   await capture('07-pair-exchange-en-980');await page.keyboard.press('Escape');
   await appAction(page,'#btn-settings');await page.locator('#set-theme').selectOption('dark');await page.locator('#set-close').click();
+  const avatarStates = await page.locator('#bot-list .ob-avatar[data-presence]').evaluateAll(nodes=>nodes.map(node=>({
+    presence:node.dataset.presence,outlineWidth:getComputedStyle(node).outlineWidth,outlineStyle:getComputedStyle(node).outlineStyle
+  })));
+  check('Sidebar task states do not add decorative avatar outlines',avatarStates.length>0&&avatarStates.every(node=>node.outlineWidth==='0px'||node.outlineStyle==='none'),avatarStates);
   await capture('08-handoffs-dark-980');
   if(!await sent().locator('[data-handoff-details]').isVisible())await sent().locator('[data-handoff-toggle]').click();
+  await sent().locator('[data-handoff-task="'+children.alpha.id+'"]').hover();
   await sent().locator('[data-handoff-task="'+children.alpha.id+'"] [data-handoff-open-exchange]').click();
   await until(async()=>(await page.locator('[data-chat-handoff-exchange]').innerText()).includes('分析结果'),'dark pair result');
   await capture('09-pair-exchange-dark-980');await page.keyboard.press('Escape');

@@ -2,18 +2,32 @@
 // Actual Electron, isolated sample identities, no model credentials or external services.
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),assert=require('node:assert/strict');
 const {_electron}=require('playwright-core');
-const repo=path.resolve(__dirname,'..'),appPath=process.argv[2];
-const out=process.env.OPENBOT_NATIVE_EVIDENCE||fs.mkdtempSync(path.join(os.tmpdir(),'openbot-native-ui-evidence-'));
-const data=fs.mkdtempSync(path.join(os.tmpdir(),'openbot-native-ui-data-'));
-fs.mkdirSync(out,{recursive:true});
+const {validateConsolidatedCandidate}=require('./consolidation-candidate-helper');
+const {gracefulClose}=require('./org-chart-fixtures');
+const {fingerprint}=require('../src/build-fingerprint');
+const repo=path.resolve(__dirname,'..'),appPath=process.argv[2]?path.resolve(process.argv[2]):'';
+const out=path.resolve(process.env.OPENBOT_NATIVE_EVIDENCE||fs.mkdtempSync(path.join(os.tmpdir(),'openbot-native-ui-evidence-')));
+if(process.env.OPENBOT_NATIVE_EVIDENCE){assert(path.isAbsolute(process.env.OPENBOT_NATIVE_EVIDENCE));fs.mkdirSync(out,{recursive:false,mode:0o700});}
+const finalApp=path.resolve(repo,'../research/consolidation-20261022/native-build-final/output/OpenBot-darwin-arm64/OpenBot.app');
+if(appPath){assert.equal(appPath,finalApp,'Only the exact final candidate may run');assert(process.env.OPENBOT_NATIVE_EVIDENCE,'Packaged run needs a fresh explicit evidence directory');}
+const sourceStart=fingerprint(repo),candidateIdentity=appPath?validateConsolidatedCandidate(appPath,out,repo):null;
+if(appPath)assert(candidateIdentity,'Final candidate must pass source/UI/ASAR/release verification');
+const owned=fs.mkdtempSync(path.join(os.tmpdir(),'openbot-native-ui-owned-'));
+const data=path.join(owned,'data'),userHome=path.join(owned,'home');
+const isolated={HOME:userHome,OPENBOT_USERDATA:data,CODEX_HOME:path.join(owned,'codex'),XDG_CONFIG_HOME:path.join(owned,'config'),XDG_DATA_HOME:path.join(owned,'share'),XDG_CACHE_HOME:path.join(owned,'cache'),XDG_STATE_HOME:path.join(owned,'state'),CLAUDE_CONFIG_DIR:path.join(owned,'claude'),KIMI_HOME:path.join(owned,'kimi'),TMPDIR:path.join(owned,'tmp')};
+for(const directory of Object.values(isolated))fs.mkdirSync(directory,{recursive:true,mode:0o700});
 const bots=[['HarvisBrain','orbit'],['资料伙伴','pal-sprout'],['写作伙伴','pal-strawberry'],['执行伙伴','pal-jelly'],['审阅伙伴','pal-ink']].map(([name,avatar],i)=>({id:'native_'+i,name,avatar,color:'#5b8cff',model:'',toolsEnabled:false,temperature:.7,messages:[],files:[],skills:[],persona:'',channels:{},memory:{profile:'',journal:[]}}));
 bots[0].messages=[{role:'user',text:'帮我整理今天的工作。'},{role:'bot',text:'可以把任务交给我，也可以在工作区查看每位伙伴。\n\n先从你最想完成的一件事开始。'}];
 fs.writeFileSync(path.join(data,'bots.json'),JSON.stringify({version:6,bots,activeId:'native_0',primaryBotId:'native_0',orgMinimal:true,configOpen:false,view:'chat',companionMode:'natural',shared:{files:[],skills:[]}}));
-const env={...process.env,OPENBOT_USERDATA:data};delete env.ELECTRON_RUN_AS_NODE;delete env.NODE_OPTIONS;
-const errors=[],requests=[],checks=[];let app,page;
+fs.writeFileSync(path.join(data,'config.json'),JSON.stringify({apiKey:'',baseUrl:'',model:'',profiles:[],activeProfileId:''}),{mode:0o600});
+// Allowlist rather than inheriting account credentials, proxies, agent homes or endpoints.
+const env={...isolated,PATH:'/usr/bin:/bin',LANG:'en_US.UTF-8',TZ:process.env.TZ||'UTC'};
+const errors=[],requests=[],checks=[],screenshots=[],identities=[],teardown=[];let app,page,failure;
+const sourceSealed=()=>assert.deepEqual(fingerprint(repo),sourceStart,'Product source changed during acceptance; freeze and rerun');
+async function close(){if(!app)return;const closing=app;app=null;page=null;try{teardown.push(await gracefulClose(closing,out,{timeoutMs:60000}));}catch(error){if(error.quitProof)teardown.push(error.quitProof);throw error;}}
 const check=(name,ok)=>{assert.ok(ok,name);checks.push(name);console.log('PASS '+name);};
 const saved=()=>JSON.parse(fs.readFileSync(path.join(data,'bots.json'),'utf8'));
-async function shot(name){await page.waitForTimeout(160);await page.screenshot({path:path.join(out,name+'.png')});}
+async function shot(name){await page.waitForTimeout(160);await page.screenshot({path:path.join(out,name+'.png')});screenshots.push({file:name+'.png',...await page.evaluate(()=>({viewport:{width:innerWidth,height:innerHeight,dpr:devicePixelRatio},language:document.documentElement.lang,theme:matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'}))});}
 async function focusMore(selector){
   if(!await page.locator('#more-menu').isVisible())await page.locator('#btn-more').press('ArrowDown');
   await page.keyboard.press('Home');
@@ -26,10 +40,17 @@ async function focusMore(selector){
 }
 async function moreAction(selector){await focusMore(selector);await page.keyboard.press('Enter');}
 async function launch(){
+  sourceSealed();if(appPath)assert(validateConsolidatedCandidate(appPath,out,repo));
   app=await _electron.launch({executablePath:appPath?path.join(appPath,'Contents/MacOS/OpenBot'):require('electron'),args:appPath?[]:[repo],cwd:repo,env,timeout:45000});
+  // Refuse renderer HTTP(S) before interacting with any view; no external task is sent.
+  await app.evaluate(({session})=>session.defaultSession.webRequest.onBeforeRequest({urls:['http://*/*','https://*/*']},(_details,callback)=>callback({cancel:true})));
   page=await app.firstWindow();page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>{if(/^https?:/.test(r.url()))requests.push(r.url());});
   await page.waitForSelector('#btn-more');await (await app.browserWindow(page)).evaluate(w=>w.setSize(1440,940));
   await page.emulateMedia({colorScheme:'light',reducedMotion:'reduce'});
+  const identity=await app.evaluate(({app})=>({version:app.getVersion(),packaged:app.isPackaged,appPath:app.getAppPath(),userData:app.getPath('userData'),home:app.getPath('home')}));
+  assert.equal(identity.userData,data);assert.equal(identity.home,userHome);assert.equal(identity.packaged,Boolean(appPath));assert.equal(identity.appPath,appPath?path.join(appPath,'Contents/Resources/app.asar'):repo);
+  if(candidateIdentity)assert.equal(identity.version,candidateIdentity.version);
+  identities.push(identity);
 }
 (async()=>{
   await launch();await page.mouse.click(240,90);await shot('harvis-chat');
@@ -69,6 +90,11 @@ async function launch(){
   await page.click('#cloud-existing');check('0.9.2 cloud connection flow remains reachable',await page.locator('[data-cloud-step="existing"]').isVisible());await page.click('#cloud-close');
   check('Cloud dialog returns to the visible More trigger',await page.locator('#btn-more').evaluate(e=>document.activeElement===e));
   await page.click('[data-view="chat"]');await page.fill('#chat-input','这是一条未发送的草稿。');await moreAction('#menu-app-settings');await shot('harvis-settings');
+  for(const tab of ['general','apps','data','model']){
+    await page.click('#set-tab-'+tab);await page.locator('#set-panel-'+tab).waitFor({state:'visible'});
+    check('Settings '+tab+' navigation selects the real tab panel',await page.locator('#set-tab-'+tab).getAttribute('aria-selected')==='true');
+    await shot('settings-'+tab+'-light');
+  }
   await page.click('#set-tab-model');await page.locator('#set-profile').selectOption('');await page.waitForFunction(()=>!document.querySelector('#set-profile').disabled);await page.click('#set-close');
   check('Global settings keeps the draft and restores the visible More trigger after a header redraw',await page.locator('#chat-input').inputValue()==='这是一条未发送的草稿。'&&await page.locator('#btn-more').evaluate(e=>document.activeElement===e));await page.fill('#chat-input','');
   await page.click('[data-view="board"]');assert.ok(await page.locator('#btn-more').isVisible(),'Jarvis matrix must expose the global More entrance');
@@ -104,10 +130,13 @@ async function launch(){
   await moreAction('#btn-jarvis-toggle');
   check('Exiting Jarvis mode restores the previous Bot and keeps the current unsent draft',await page.locator('#sidebar').isVisible()&&await page.locator('#bot-header .bot-name-text').innerText()==='资料伙伴'&&await page.locator('#chat-input').inputValue()===modeDraft);
   await shot('ordinary-navigation-restored');await moreAction('#btn-jarvis-toggle');await page.fill('#chat-input','');
-  await app.close();app=null;await launch();await page.click('[data-view="space"]');await page.locator('#profile-edit>summary').click();
+  await close();await launch();await page.click('[data-view="space"]');await page.locator('#profile-edit>summary').click();
   check('A cold restart keeps Jarvis mode hidden and preserves the primary and return Bot identities',await page.locator('#sidebar').isHidden()&&await page.locator('#bot-header .bot-name-text').innerText()==='HarvisBrain'&&saved().orgMinimal===true&&saved().primaryBotId==='native_0'&&saved().orgPreviousActiveId==='native_1');
   check('Memory and workspace content survive an actual app restart',await page.locator('#mem-profile').inputValue()==='回复简洁，重要事项分条说明。'&&await page.locator('.space-item').filter({hasText:'今日安排.md'}).count()===1&&await page.locator('.space-item').filter({hasText:'每周五复盘本周进度'}).count()===1);
   const identity=await app.evaluate(({app})=>({version:app.getVersion(),packaged:app.isPackaged,appPath:app.getAppPath(),userData:app.getPath('userData')}));
   check('Acceptance uses isolated data with no exceptions or external requests',identity.userData===data&&!errors.length&&!requests.length);
-  fs.writeFileSync(path.join(out,'native-ui-verification.json'),JSON.stringify({ok:true,checks,identity,errors,requests,fixture:'Five isolated sample bots and seeded layout-only conversation; no real credentials, tasks, or user files'},null,2)+'\n');
-})().catch(async e=>{console.error(e);if(page)await page.screenshot({path:path.join(out,'failure.png')}).catch(()=>{});process.exitCode=1;}).finally(async()=>{if(app)await app.close().catch(()=>{});});
+  sourceSealed();if(appPath)assert.deepEqual(validateConsolidatedCandidate(appPath,out,repo),candidateIdentity);
+})().catch(async e=>{failure={message:e.message,stack:e.stack};console.error(e);if(page)await page.screenshot({path:path.join(out,'failure.png')}).catch(()=>{});process.exitCode=1;}).finally(async()=>{
+  try{await close();sourceSealed();if(appPath)assert.deepEqual(validateConsolidatedCandidate(appPath,out,repo),candidateIdentity);}catch(error){failure=failure||{message:error.message,stack:error.stack};process.exitCode=1;}
+  fs.writeFileSync(path.join(out,'native-ui-verification.json'),JSON.stringify({ok:!failure,checks,identities,candidateIdentity,sourceSha256:sourceStart.sourceSha256,screenshots,teardown,errors,requests,failure,fixture:'Five isolated sample bots and seeded layout-only conversation; owned HOME/CODEX/XDG and data; no real credentials, sent tasks, or user files',coverageLimit:'Broad navigation and listed assertions only; screenshots require visual review. No full P01-P30 or theme/size/language matrix claim.'},null,2)+'\n',{flag:'wx',mode:0o600});
+});

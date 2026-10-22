@@ -159,12 +159,18 @@
     install.setAttribute('aria-labelledby', installTitle.id);
     var installActions = node('div', 'magpie-actions');
     els.installBundled = button('magpie-install-bundled', tr('安装 Magpie 插件', 'Install Magpie plugin'), 'primary', 'install-bundled');
+    var installAlternatives = node('details', 'magpie-install-alternatives');
+    var installAlternativesSummary = node('summary', '', tr('其他安装方式', 'More install options'));
+    installAlternatives.appendChild(installAlternativesSummary);
+    var alternativeActions = node('div', 'magpie-actions magpie-install-alternative-actions');
     els.installFile = button('magpie-install-file', tr('导入 .tgz 文件', 'Import .tgz file'), '', 'install-file');
     els.installDirectory = button('magpie-install-directory', tr('从文件夹安装', 'Install from folder'), '', 'install-directory');
-    installActions.append(els.installBundled, els.installFile, els.installDirectory);
+    alternativeActions.append(els.installFile, els.installDirectory);
+    installAlternatives.appendChild(alternativeActions);
+    installActions.append(els.installBundled, installAlternatives);
     var installNote = node('p', 'magpie-field-note', tr(
-      '可安装随 OpenBot 提供的 Magpie 插件，或从本机导入 .tgz 文件和文件夹。安装后会显示插件名称和依赖服务。',
-      'Install the Magpie plugin bundled with OpenBot, or import a local .tgz file or folder. The installed plugin and its required services will be shown.'
+      '安装随 OpenBot 提供的 Magpie 插件。安装后会显示插件名称和依赖服务。',
+      'Install the Magpie plugin bundled with OpenBot. The installed plugin and its required services will be shown.'
     ));
     install.append(installTitle, installActions, installNote);
     host.appendChild(install);

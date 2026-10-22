@@ -1,3 +1,11 @@
+## 0.12.0 — 合流待发布版（2026-10-22）
+
+- 合入原生监督与重启恢复、飞书、BOT API/MCP、统一执行器、BOT／工程／文件工作区、工程协作及 DSH/Magpie，保留原有资料与授权边界。
+- 默认主角色改为“主 BOT / Memory BOT”；一个标签编辑区管理中英文默认值和单 BOT 覆盖，恢复单项继承不保存其它草稿，保存失败保留输入。
+- 头像角落使用低调金银职责徽章；协作层级改用连续曲线；BOT 对接以任务为单位合并伙伴与状态，双方头像可跳转，次要操作按需展开。
+- 收敛侧栏、应用连接与工程摘要的重复入口，Magpie 备用安装方式折叠展示；停止、授权和错误处理保留。
+- 真人邮箱注册、跨设备登录与认证接管另立里程碑。Windows、移动端和其他平台需独立产物及设备验收，不因桌面合流而标记发布完成。
+
 ## 0.10.27 — Unified executor candidate (2026-10-21)
 
 - Shared executor catalog and host-owned bindings for creation, mapped native Bots and between-turn switching; DSH remains the default, ACP is preferred where declared, Pi Core and Pi CLI remain distinct.

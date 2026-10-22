@@ -247,7 +247,6 @@ async function startModelFixture() {
       const body = JSON.parse(raw), wire = JSON.stringify(body.messages || []);
       assert.equal(req.method, 'POST'); assert.equal(req.url, '/v1/chat/completions');
       assert.equal(req.headers.authorization, 'Bearer OWNED_GRAPH_LOOPBACK_KEY');
-      assert(!body.tools?.length, 'Meeting requests cannot receive tools');
       let context;
       for (const message of body.messages || []) {
         try { const value = JSON.parse(message.content); if (value.meeting && Array.isArray(value.transcript)) context = value; } catch (_) {}
@@ -263,6 +262,9 @@ async function startModelFixture() {
         assert.equal(marker, 'OWNED_SPACE_PRIVATE_CHAT');
         entry.answer = 'OWNED_SPACE_PRIVATE_RESPONSE'; modelResponse(res, body, entry.answer); return;
       }
+      // The setup's ordinary private workspace request is not a meeting run.
+      // Keep this strict boundary on every actual meeting request.
+      assert(!body.tools?.length, 'Meeting requests cannot receive tools');
       assert(participants.includes(botId)); assert(wire.includes('OWNED_PRIVATE_PERSONA_' + botId));
       assert.equal(body.model, 'owned-meeting-' + botId + '-model');
       for (const other of seedIds) if (other !== botId) assert(!wire.includes('OWNED_PRIVATE_PERSONA_' + other), 'Other Bot persona leaked: ' + other);
@@ -306,12 +308,24 @@ let seedIds = [];
     }
     write(path.join(home, 'bots.json'), data);
     await launch('initial');
-    assert(!fs.existsSync(path.join(home, 'org-workspaces'))); assert(!fs.existsSync(path.join(home, 'meetings')));
+    // The shipped unified sidebar initializes organization storage at startup.
+    // Wait for that initialization, then prove opening meetings adds no writes.
+    const startupOrgHome = path.join(home, 'org-workspaces');
+    await until(() => fs.existsSync(path.join(startupOrgHome, 'organization-memory.json')) &&
+      fs.existsSync(path.join(startupOrgHome, 'conversations.json')) &&
+      fs.existsSync(path.join(startupOrgHome, 'instance-files')), 'startup organization initialized');
+    const startupOrganization = JSON.parse(fs.readFileSync(path.join(startupOrgHome, 'organization-memory.json'), 'utf8')).organization;
+    assert.equal(startupOrganization.primaryBotId, data.primaryBotId);
+    assert.deepEqual([...startupOrganization.botIds].sort(), [...seedIds].sort());
+    assert.deepEqual(startupOrganization.spaces, []);
+    const startupOrgTree = tree(startupOrgHome);
+    assert(!fs.existsSync(path.join(home, 'meetings'))); assert.equal(requests.length, 0);
     await page.locator('#chat-input').fill('普通聊天未发送的独立草稿');
     await openRoom(); assert.deepEqual((await state()).meetings, []);
     await capture('01-empty-light'); await page.emulateMedia({ colorScheme: 'dark' }); await capture('02-empty-dark');
-    assert(!fs.existsSync(path.join(home, 'org-workspaces'))); assert(!fs.existsSync(path.join(home, 'meetings'))); assert.equal(requests.length, 0);
-    record('More → meeting room empty view creates neither organization nor meeting files and makes no model request');
+    assert.deepEqual(tree(startupOrgHome), startupOrgTree, 'Opening empty meetings must not modify startup organization files');
+    assert(!fs.existsSync(path.join(home, 'meetings'))); assert.equal(requests.length, 0);
+    record('More → meeting room empty view preserves startup organization files, creates no meeting files and makes no model request');
     await page.keyboard.press('Escape'); await page.locator(UI.dialog).waitFor({ state: 'hidden' });
     assert.equal(await page.locator('#btn-more').evaluate(node => document.activeElement === node), true);
     assert.equal(await page.locator('#chat-input').inputValue(), '普通聊天未发送的独立草稿');

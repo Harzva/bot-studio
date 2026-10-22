@@ -1,5 +1,6 @@
 'use strict';
 
+const { normalizeRoleLabels } = require('./bot-role-labels');
 const { snapshotBotSettings, normalizeBotSettings, PROFILE_FIELDS } = require('./workspace-bot-instance');
 const { nextPermissionRevision } = require('./bot-permissions');
 const { validBotId } = require('./persistence');
@@ -43,8 +44,10 @@ function sameSettings(a, b) {
 function protectRendererBotSettings(incoming, current) {
   let stale = false;
   const bots = incoming.bots.map(value => {
+    if (Object.hasOwn(value,'roleLabelOverrides')) value = { ...value, roleLabelOverrides: normalizeRoleLabels(value.roleLabelOverrides) };
     const previous = current.bots.find(bot => bot && bot.id === value.id);
     if (!previous) return { ...value, settingsRevision: 0 };
+    if (!Object.hasOwn(value, 'roleLabelOverrides') && Object.hasOwn(previous, 'roleLabelOverrides')) value = { ...value, roleLabelOverrides: clone(previous.roleLabelOverrides) };
     const expected = revision(previous), received = revision(value);
     if (received !== expected) {
       stale = true;
@@ -64,7 +67,7 @@ function protectRendererBotSettings(incoming, current) {
   return { state: { ...incoming, bots }, stale };
 }
 
-const PREFERENCE_FIELDS = Object.freeze(['showProgress', 'showBotInteractions', 'showToolDetails', 'chatHistorySide', 'companionMode', 'boardLayout', 'sidebarViews', 'sidebarSwitchStyle']);
+const PREFERENCE_FIELDS = Object.freeze(['showProgress', 'showBotInteractions', 'showToolDetails', 'chatHistorySide', 'companionMode', 'boardLayout', 'sidebarViews', 'sidebarSwitchStyle', 'botRoleLabels']);
 function protectRendererPreferences(incoming, current) {
   const expected = current.settingsPreferencesRevision || 0, received = incoming.settingsPreferencesRevision || 0;
   if (!Number.isSafeInteger(expected) || expected < 0 || !Number.isSafeInteger(received) || received < 0) fail('SETTINGS_INVALID', '显示偏好版本无效。');
@@ -80,6 +83,8 @@ function protectRendererPreferences(incoming, current) {
   // An older renderer may omit newly introduced display fields. Retain those
   // fields, while rejecting explicit invalid edits from a current renderer.
   Object.assign(state, currentSidebar, normalizeSidebarPreferences(incoming, { partial: true }));
+  if (Object.hasOwn(incoming,'botRoleLabels')) state.botRoleLabels = normalizeRoleLabels(incoming.botRoleLabels);
+  else if (Object.hasOwn(current,'botRoleLabels')) state.botRoleLabels = clone(current.botRoleLabels);
   const previous = { ...current, ...currentSidebar };
   if (PREFERENCE_FIELDS.some(field => JSON.stringify(state[field]) !== JSON.stringify(previous[field]))) {
     if (expected === Number.MAX_SAFE_INTEGER) fail('SETTINGS_INVALID', '显示偏好版本已达上限。');

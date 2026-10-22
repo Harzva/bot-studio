@@ -109,6 +109,16 @@
   function safeColor(value){
     return /^#[0-9a-f]{6}$/i.test(String(value || '')) ? String(value) : '#5b8cff';
   }
+  function roleLabel(bot,role){
+    if(typeof root.OpenBotRoleLabelFor==='function')return root.OpenBotRoleLabelFor(bot||null,role);
+    var api=root.OpenBotRoleLabels,language=root.OpenBotI18n&&root.OpenBotI18n.locale==='en'?'en':'zh';
+    if(api&&typeof api.resolveRoleLabel==='function')return api.resolveRoleLabel(root.OpenBotRoleLabelState||{},bot||null,role,language);
+    return ({primary:tr('主 BOT','Memory BOT'),leader:tr('组长','Group lead'),member:tr('成员 BOT','Member BOT')})[role]||'Bot';
+  }
+  function normalizeRoleLabelOverrides(value){
+    var api=root.OpenBotRoleLabels;
+    return api&&typeof api.normalizeRoleLabels==='function'?api.normalizeRoleLabels(value):{};
+  }
   function idFor(value){
     return value === undefined || value === null ? '' : String(value);
   }
@@ -268,6 +278,7 @@
     var scoped={id:classBot.id,name:safeText(instance.name,classBot.name),avatar:safeText(instance.avatar,classBot.avatar),
       color:safeColor(instance.color||classBot.color),model:safeText(instance.model),harness:safeText(instance.harness),
       instanceId:instance.instanceId,workspaceInstanceRevision:instance.revision,spaceId:instance.spaceId,classId:classBot.id};
+    scoped.roleLabelOverrides=normalizeRoleLabelOverrides(instance.roleLabelOverrides||classBot.roleLabelOverrides);
     if(instance.sharedAssets&&typeof instance.sharedAssets==='object')scoped.sharedAssets={version:assetVersionText(instance.sharedAssets.version),disabledSkillIds:Array.isArray(instance.sharedAssets.disabledSkillIds)?instance.sharedAssets.disabledSkillIds.map(idFor).filter(Boolean):[]};
     if(Object.prototype.hasOwnProperty.call(instance,'sharedAssetsLatestVersion'))scoped.sharedAssetsLatestVersion=safeText(instance.sharedAssetsLatestVersion);
     if(Object.prototype.hasOwnProperty.call(instance,'sharedAssetsUpdateAvailable'))scoped.sharedAssetsUpdateAvailable=instance.sharedAssetsUpdateAvailable===true;
@@ -288,6 +299,7 @@
         id:idFor(raw.id), name:safeText(raw.name, raw.id), avatar:safeText(raw.avatar, 'orbit'),
         color:safeColor(raw.color), model:safeText(raw.model), harness:safeText(raw.harness)
       };
+      item.roleLabelOverrides=normalizeRoleLabelOverrides(raw.roleLabelOverrides);
       if (raw.unsupportedReason) item.unsupportedReason = safeText(raw.unsupportedReason);
       // Keep the optional field absent for legacy Bot records. The renderer
       // may normalize tags for display, but must not make an old object look
@@ -323,6 +335,7 @@
         color:/^#[0-9a-f]{6}$/i.test(String(raw.color||''))?String(raw.color):classBot.color,
         model:Object.prototype.hasOwnProperty.call(raw,'model')?safeText(raw.model).slice(0,160):classBot.model,
         harness:Object.prototype.hasOwnProperty.call(raw,'harness')?safeText(raw.harness).slice(0,80):classBot.harness};
+      item.roleLabelOverrides=normalizeRoleLabelOverrides(raw.roleLabelOverrides||classBot.roleLabelOverrides);
       if(raw.sharedAssets&&typeof raw.sharedAssets==='object')item.sharedAssets={version:safeText(raw.sharedAssets.version),disabledSkillIds:Array.isArray(raw.sharedAssets.disabledSkillIds)?raw.sharedAssets.disabledSkillIds.map(idFor).filter(Boolean):[]};
       if(Object.prototype.hasOwnProperty.call(raw,'sharedAssetsLatestVersion'))item.sharedAssetsLatestVersion=safeText(raw.sharedAssetsLatestVersion);
       if(Object.prototype.hasOwnProperty.call(raw,'sharedAssetsUpdateAvailable'))item.sharedAssetsUpdateAvailable=raw.sharedAssetsUpdateAvailable===true;
@@ -392,7 +405,7 @@
   }
   function leaderName(space){
     var bot = space && botForSpace(space,space.leaderBotId);
-    return bot ? bot.name : tr('未指定负责人',"No lead assigned");
+    return bot ? bot.name : tr('未指定',"No ")+roleLabel(null,'leader')+tr('。',' assigned');
   }
   function statusLabel(status){
     return ({running:tr('执行中',"Running"),done:tr('已完成',"Completed"),cancelled:tr('已取消',"Canceled"),failed:tr('失败',"Failed"),interrupted:tr('已中断',"Interrupted")})[status] || tr('处理中',"Processing");
@@ -578,11 +591,11 @@
     var header = el('header','org-workspaces-header');
     var heading = el('div','org-workspaces-heading');
     var title = el('h2','org-workspaces-title',tr('工作空间',"Spaces")); title.id='org-workspaces-title';
-    var subtitle = el('p','org-workspaces-subtitle',tr('按空间组织 Bot 与群聊，记忆和会话由当前范围隔离。',"Organize Bots and group chats by space, with separate conversations and memory for each scope.")); subtitle.id='org-workspaces-subtitle';
+    var subtitle = el('p','org-workspaces-subtitle',tr('本工作空间只管理本机 Bot 与 Bot 空间，不代表真人团队或 Microsoft Teams；真人用户不作为 Bot 成员。记忆和会话按范围隔离。',"This workspace manages local Bots and Bot spaces only, not human teams or Microsoft Teams. Human users are not Bot members. Memory and conversations stay scoped.")); subtitle.id='org-workspaces-subtitle';
     heading.append(title,subtitle);
     var viewSwitch = el('div','org-workspaces-view-switch'); viewSwitch.setAttribute('role','tablist'); viewSwitch.setAttribute('aria-label',tr('工作空间视图',"Spaces view"));
     var chatView = button('org-workspaces-view-chat','', tr('对话',"Chat")); chatView.dataset.view='chat'; chatView.setAttribute('role','tab'); chatView.setAttribute('aria-selected','true'); chatView.addEventListener('click',function(){setView('chat');});
-    var chartView = button('org-workspaces-view-chart','', tr('组织图',"Organization chart")); chartView.dataset.view='chart'; chartView.setAttribute('role','tab'); chartView.setAttribute('aria-selected','false'); chartView.addEventListener('click',function(){setView('chart');});
+    var chartView = button('org-workspaces-view-chart','', tr('Bot 关系图',"Bot roles")); chartView.dataset.view='chart'; chartView.setAttribute('role','tab'); chartView.setAttribute('aria-selected','false'); chartView.addEventListener('click',function(){setView('chart');});
     var dashboardView = button('org-workspaces-view-dashboard','', tr('数据面板',"Dashboard")); dashboardView.dataset.view='dashboard'; dashboardView.setAttribute('role','tab'); dashboardView.setAttribute('aria-selected','false'); dashboardView.addEventListener('click',function(){setView('dashboard');});
     viewSwitch.append(chatView,chartView,dashboardView);
     var close = button('org-workspaces-close','org-workspaces-close','×'); close.setAttribute('aria-label',tr('关闭工作空间',"Close Spaces")); close.title=tr('关闭',"Close");
@@ -619,7 +632,8 @@
       else model.spaces.forEach(function(space){
         var item = button('','org-workspaces-space-item'); item.dataset.spaceId=space.id; item.setAttribute('aria-current',String(space.id === current.spaceId));
         item.appendChild(avatarFor(botForSpace(space,space.leaderBotId),'mini'));
-        var copy=el('span','org-workspaces-space-copy'); copy.appendChild(el('span','org-workspaces-space-name',space.name)); copy.appendChild(el('span','org-workspaces-space-meta',tr('负责人 · ',"Lead · ")+leaderName(space))); item.appendChild(copy);
+        var leader=botForSpace(space,space.leaderBotId);
+        var copy=el('span','org-workspaces-space-copy'); copy.appendChild(el('span','org-workspaces-space-name',space.name)); copy.appendChild(el('span','org-workspaces-space-meta',roleLabel(leader,'leader')+' · '+leaderName(space))); item.appendChild(copy);
         item.appendChild(el('span','org-workspaces-count',String(space.memberBotIds.length)));
         item.addEventListener('click',function(){ selectSpace(space.id); });
         dom.spaceList.appendChild(item);
@@ -723,14 +737,18 @@
     var panel=el('form','org-workspaces-create-panel'); panel.id='org-workspaces-create-form';
     panel.addEventListener('submit',submitCreate);
     panel.appendChild(el('h3','org-workspaces-create-heading',tr('新建工作空间',"New space")));
-    panel.appendChild(el('p','org-workspaces-create-note',tr('先设置空间名称、负责人和成员；负责人会自动加入成员。执行环境按任务需要申请。',"Set a space name, lead, and members. The lead joins automatically. Execution environments are requested as tasks need them.")));
+    var leadLabel=roleLabel(null,'leader'),memberLabel=roleLabel(null,'member');
+    var createNote=root.OpenBotI18n&&root.OpenBotI18n.locale==='en'
+      ? 'Name the space, select a '+leadLabel+', and choose its '+memberLabel+' Bots. The '+leadLabel+' is included automatically. Execution environments are requested as needed.'
+      : '设置空间名称，选择'+leadLabel+'和'+memberLabel+'；'+leadLabel+'会自动计入'+memberLabel+'。执行环境按任务需要申请。';
+    panel.appendChild(el('p','org-workspaces-create-note',createNote));
     var nameField=el('div','org-workspaces-field'); var nameLabel=el('label','', tr('名称',"Name")); nameLabel.htmlFor='org-workspaces-create-name'; nameField.appendChild(nameLabel); var name=el('input'); name.id='org-workspaces-create-name'; name.name='name'; name.maxLength=120; name.required=true; name.placeholder=tr('例如：产品研发',"e.g. Product development"); name.value=createDraft.name; name.addEventListener('input',function(){createDraft.name=name.value;}); nameField.appendChild(name); panel.appendChild(nameField);
-    var leaderField=el('div','org-workspaces-field'); var leaderLabel=el('label','',tr('负责人',"Lead")); leaderLabel.htmlFor='org-workspaces-create-leader'; leaderField.appendChild(leaderLabel);
+    var leaderField=el('div','org-workspaces-field'); var leaderLabel=el('label','',roleLabel(null,'leader')); leaderLabel.htmlFor='org-workspaces-create-leader'; leaderField.appendChild(leaderLabel);
     var leader=el('select'); leader.id='org-workspaces-create-leader'; leader.name='leaderBotId'; leader.required=true;
     model.bots.forEach(function(bot){var option=el('option','',bot.name);option.value=bot.id;option.textContent=bot.name+(bot.unsupportedReason?tr(' · 暂不可用'," · Unavailable"):'');leader.appendChild(option);});
     if (!createDraft.leaderBotId || !botById(createDraft.leaderBotId)) createDraft.leaderBotId=model.bots[0] ? model.bots[0].id : '';
     leader.value=createDraft.leaderBotId; leader.addEventListener('change',function(){createDraft.leaderBotId=leader.value;syncCreateMembers(panel);}); leaderField.appendChild(leader); panel.appendChild(leaderField);
-    var membersField=el('fieldset','org-workspaces-field'); membersField.appendChild(el('legend','',tr('成员',"Member")));
+    var membersField=el('fieldset','org-workspaces-field'); membersField.appendChild(el('legend','',roleLabel(null,'member')));
     var memberList=el('div','org-workspaces-member-list');
     model.bots.forEach(function(bot){
       var label=el('label','org-workspaces-member-option'); var check=el('input'); check.type='checkbox';check.value=bot.id;check.dataset.createMember='true';check.checked=createDraft.memberBotIds.indexOf(bot.id)>=0 || bot.id===createDraft.leaderBotId;check.addEventListener('change',function(){createDraft.memberBotIds=checkedMembers(panel);}); label.append(check,el('span','',bot.name)); memberList.appendChild(label);
@@ -758,7 +776,7 @@
     event.preventDefault();
     if (!model.bots.length) return;
     var name=(dom.createName && dom.createName.value || '').trim(),leader=dom.createLeader && dom.createLeader.value || '',members=checkedMembers(dom.createPanel);
-    if (!name || !leader) { setStatus(tr('请填写空间名称并选择负责人。',"Enter a space name and choose a lead."),'error'); if(dom.createName && !name)dom.createName.focus(); return; }
+    if (!name || !leader) { setStatus(tr('请填写空间名称并选择', 'Enter a name and choose a ')+roleLabel(null,'leader')+tr('。','.'),'error'); if(dom.createName && !name)dom.createName.focus(); return; }
     if (members.indexOf(leader)<0) members.push(leader);
     var ticket=lifeEpoch; var submit=dom.createPanel.querySelector('#org-workspaces-create-submit'); if(submit)submit.disabled=true;setStatus(tr('正在创建空间…',"Creating space…"));
     apiCall('orgWorkspaceCreate',{name:name,leaderBotId:leader,memberBotIds:members}).then(function(next){
@@ -1100,7 +1118,7 @@
     if(!space){ renderCreatePanel(); return; }
     var head=el('header','org-workspaces-chat-head'); head.id='org-workspaces-chat-head';
     head.appendChild(avatarFor(bot || botById(space.leaderBotId),'list'));
-    var heading=el('div','org-workspaces-chat-heading');heading.appendChild(el('span','org-workspaces-chat-name',space.name));heading.appendChild(el('span','org-workspaces-chat-meta',(bot?bot.name:tr('未选择 Bot',"No Bot selected"))+' · '+(current.mode==='private'?tr('私聊',"Direct chat"):tr('群聊',"Group chat"))+tr(' · 负责人 '," · Lead: ")+leaderName(space)));head.appendChild(heading);
+    var heading=el('div','org-workspaces-chat-heading');heading.appendChild(el('span','org-workspaces-chat-name',space.name));heading.appendChild(el('span','org-workspaces-chat-meta',(bot?bot.name:tr('未选择 BOT',"No BOT selected"))+' · '+(current.mode==='private'?tr('私聊',"Direct chat"):tr('群聊',"Group chat"))+' · '+roleLabel(botForSpace(space,space.leaderBotId),'leader')+' '+leaderName(space)));head.appendChild(heading);
     var controls=el('div','org-workspaces-controls');
     var selector=el('select');selector.id='org-workspaces-bot';selector.setAttribute('aria-label',tr('选择空间 Bot',"Choose a space Bot"));space.memberBotIds.forEach(function(id){var member=botForSpace(space,id);if(!member)return;var option=el('option','',member.name+(member.unsupportedReason?tr(' · 暂不可用'," · Unavailable"):''));option.value=id;if(member.model)option.title=member.name+' · '+member.model;selector.appendChild(option);});selector.value=current.botId;selector.addEventListener('change',function(){selectBot(selector.value);});controls.appendChild(selector);
     var modes=el('div','org-workspaces-mode');modes.setAttribute('role','group');modes.setAttribute('aria-label',tr('对话模式',"Chat mode"));['group','private'].forEach(function(mode){var label=mode==='group'?tr('群聊',"Group chat"):tr('私聊',"Direct chat");var modeButton=button('org-workspaces-mode-'+mode,'',label);modeButton.setAttribute('aria-pressed',String(current.mode===mode));modeButton.addEventListener('click',function(){selectMode(mode);});modes.appendChild(modeButton);});controls.appendChild(modes);head.appendChild(controls);dom.main.appendChild(head);
@@ -1112,7 +1130,7 @@
     var upgradeNotice=renderAssetUpgradeNotice();if(upgradeNotice)dom.main.appendChild(upgradeNotice);
     var messages=el('div','org-workspaces-messages');messages.id='org-workspaces-messages';
     if(loading){messages.appendChild(el('p','org-workspaces-chat-empty',tr('正在读取这个范围的会话…',"Loading conversations for this scope…")));}
-    else if(!pane || !pane.messages.length){messages.appendChild(el('p','org-workspaces-chat-empty',tr('这个空间还没有消息。可以从下方开始交办；群聊默认由负责人响应。',"No messages in this space yet. Send a task below; the lead responds to group chats by default.")));}
+    else if(!pane || !pane.messages.length){messages.appendChild(el('p','org-workspaces-chat-empty',tr('这个空间还没有消息。可以从下方开始交办；群聊默认由组长响应。',"No messages in this space yet. Send a task below; the group lead responds to group chats by default.").replace('组长',roleLabel(botForSpace(space,space.leaderBotId),'leader')).replace('group lead',roleLabel(botForSpace(space,space.leaderBotId),'leader'))));}
     else pane.messages.forEach(function(message){messages.appendChild(renderMessage(message));});
     dom.main.appendChild(messages);
     var running=activeRun();var progress=el('div','org-workspaces-progress');progress.id='org-workspaces-progress';var progressText='';

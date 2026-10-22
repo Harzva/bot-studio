@@ -2,6 +2,7 @@
 
 // This sidecar shares the organization owner's lock. It never issues model
 // authority and must not be opened independently by an Agent or network peer.
+const { normalizeRoleLabels } = require('./bot-role-labels');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
@@ -15,7 +16,7 @@ const FILE_NAME = 'workspace-bot-instances.json';
 const LIMITS = Object.freeze({ bots: 500, spaces: 500, instances: 5000, bytes: MAX_PROFILE_BYTES,
   skills: 32, skillBytes: 64 * 1024 });
 const PROFILE_FIELDS = Object.freeze(['name', 'persona', 'avatar', 'color', 'role', 'style', 'title', 'section',
-  'tags', 'skills', 'model', 'providerId', 'temperature', 'harness', 'toolsEnabled', 'containerEnabled']);
+  'tags', 'skills', 'model', 'providerId', 'temperature', 'harness', 'toolsEnabled', 'containerEnabled', 'roleLabelOverrides']);
 const DEFAULTS = Object.freeze({ name: 'Bot', persona: '', avatar: 'pal-peek', color: '#7aa2f7', role: '', style: '',
   title: '', section: '', tags: Object.freeze([]), skills: Object.freeze([]), model: '', providerId: '', temperature: 0.7,
   harness: '', toolsEnabled: false, containerEnabled: false });
@@ -93,12 +94,13 @@ function projectSkills(value) {
 /** Shared strict configuration validator; private Bot data is never a field. */
 function normalizeBotSettings(value, { partial = false } = {}) {
   if (typeof partial !== 'boolean') invalid('Bot 配置校验方式无效。');
-  const input = dataObject(value, PROFILE_FIELDS, partial ? [] : PROFILE_FIELDS), result = {};
+  const input = dataObject(value, PROFILE_FIELDS, partial ? [] : PROFILE_FIELDS.filter(key => key !== 'roleLabelOverrides')), result = {};
   if (partial && !Object.keys(input).length) invalid('没有要修改的 Bot 设置。');
   for (const key of PROFILE_FIELDS) {
     if (!Object.hasOwn(input, key)) continue;
     const value = input[key];
-    if (key === 'name') result[key] = text(value, 40, 'Bot 名称', true).trim();
+    if (key === 'roleLabelOverrides') result[key] = normalizeRoleLabels(value);
+    else if (key === 'name') result[key] = text(value, 40, 'Bot 名称', true).trim();
     else if (['persona', 'style'].includes(key)) result[key] = text(value, 8000, 'Bot 工作说明');
     else if (['title', 'section', 'role'].includes(key)) result[key] = text(value, 80, 'Bot 身份说明').trim();
     else if (key === 'model') result[key] = text(value, 160, 'Bot 模型').trim();
@@ -286,8 +288,10 @@ function openWorkspaceBotInstances({ home, assertOpen = () => {}, persist = writ
   function newRecord(spaceId, botId, bot) {
     const descriptor = bot && Object.getOwnPropertyDescriptor(bot, 'id');
     if (!descriptor || !Object.hasOwn(descriptor, 'value') || descriptor.value !== botId) invalid('Bot 类身份与空间成员不一致。');
+    const profile = snapshotBotSettings(bot);
+    delete profile.roleLabelOverrides; // Cosmetic labels inherit the live class unless explicitly overridden.
     return { instanceId: 'instance_' + crypto.randomUUID(), spaceId, botId, revision: 1,
-      profile: snapshotBotSettings(bot), execution: snapshotExecution(bot),
+      profile, execution: snapshotExecution(bot),
       sharedAssets: normalizeSharedAssets({ version: getClassAssetsVersion(botId), disabledSkillIds: [] }) };
   }
   function ensure(input) {
@@ -334,7 +338,9 @@ function openWorkspaceBotInstances({ home, assertOpen = () => {}, persist = writ
     if (expectedRevision !== current.revision) fail('STALE_REVISION', 'Bot 实例已更新，请重新读取后编辑。');
     if (current.revision === Number.MAX_SAFE_INTEGER) invalid('Bot 实例版本已达上限。');
     const patch = normalizeBotSettings(data.patch, { partial: true });
-    const record = { ...current, revision: current.revision + 1, profile: normalizeBotSettings({ ...current.profile, ...patch }) };
+    const profile = normalizeBotSettings({ ...current.profile, ...patch });
+    if (Object.hasOwn(patch,'roleLabelOverrides') && !Object.keys(patch.roleLabelOverrides).length) delete profile.roleLabelOverrides;
+    const record = { ...current, revision: current.revision + 1, profile };
     commit(state.records.map(item => item === current ? record : item));
     return clone(record);
   }

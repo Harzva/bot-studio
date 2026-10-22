@@ -1,4 +1,5 @@
 'use strict';
+const { normalizeRoleLabels } = require('./bot-role-labels');
 const { validTags, mode: botMode, normalizeHiddenBotIds } = require('./bot-scope');
 
 // Configuration migration is deliberately separate from the legacy Fleet
@@ -22,7 +23,7 @@ const PREF_ENUMS = { chatHistorySide: ['left', 'right'], companionMode: ['quiet'
   view: ['chat', 'space', 'board'], boardLayout: ['grid', 'stack'] };
 const BOT_FIELDS = ['id', 'name', 'title', 'section', 'avatar', 'color', 'persona', 'model',
   'providerId', 'harness', 'temperature', 'skills', 'agent', 'toolsEnabled', 'containerEnabled',
-  'channels', 'bindingHint', 'originHost', 'agentWorkspaceProfile', 'tags'];
+  'channels', 'bindingHint', 'originHost', 'agentWorkspaceProfile', 'tags', 'roleLabelOverrides'];
 
 const plain = value => !!value && typeof value === 'object' && !Array.isArray(value) &&
   [Object.prototype, null].includes(Object.getPrototypeOf(value));
@@ -62,14 +63,14 @@ function skills(value, cap) {
   array(value, cap, '技能'); value.forEach(skill); unique(value.map(item => item.id), '技能');
 }
 function preferences(value) {
-  object(value, [...Object.keys(PREF_DEFAULTS), 'hiddenBotIds', 'sidebarViews', 'sidebarSwitchStyle'], '显示偏好');
+  object(value, [...Object.keys(PREF_DEFAULTS), 'hiddenBotIds', 'sidebarViews', 'sidebarSwitchStyle', 'botRoleLabels'], '显示偏好');
   for (const key of Object.keys(PREF_DEFAULTS)) {
     if (PREF_ENUMS[key]) {
       if (!PREF_ENUMS[key].includes(value[key])) fail('显示偏好无效');
     } else bool(value[key], '显示偏好');
   }
   // Optional additions keep existing openbot.meta-profile/1 archives valid.
-  try { normalizeSidebarPreferences(value, { partial: true }); }
+  try { normalizeSidebarPreferences(value, { partial: true }); if (own(value,'botRoleLabels')) normalizeRoleLabels(value.botRoleLabels); }
   catch (error) { fail(error.message); }
   if (own(value, 'hiddenBotIds')) {
     array(value.hiddenBotIds, MAX_BOTS, '隐藏 Bot');
@@ -93,6 +94,7 @@ function origin(value) {
 }
 function bot(value) {
   object(value, BOT_FIELDS, 'Bot');
+  if (own(value,'roleLabelOverrides')) normalizeRoleLabels(value.roleLabelOverrides);
   id(value.id, 80, 'Bot'); text(value.name, 40, 'Bot 名称', true);
   if (own(value, 'tags') && !validTags(value.tags)) fail('Bot 标签无效；空间成员关系不能作为普通标签导入');
   for (const key of ['title', 'section']) if (own(value, key)) text(value[key], 80, 'Bot 身份');
@@ -168,6 +170,7 @@ function sourcePreferences(state) {
   const result = {};
   for (const [key, fallback] of Object.entries(PREF_DEFAULTS)) result[key] = own(state, key) ? state[key] : fallback;
   Object.assign(result, normalizeSidebarPreferences(state));
+  if (own(state,'botRoleLabels')) result.botRoleLabels = normalizeRoleLabels(state.botRoleLabels);
   result.orgMinimal = botMode(state) === 'jarvis';
   const hiddenBotIds = normalizeHiddenBotIds(state);
   if (hiddenBotIds.length) result.hiddenBotIds = hiddenBotIds;
@@ -238,7 +241,7 @@ function exportProfile(state, configData, opts = {}) {
       toolsEnabled: own(raw, 'toolsEnabled') ? raw.toolsEnabled : false,
       containerEnabled: own(raw, 'containerEnabled') ? raw.containerEnabled : false,
       channels: raw.channels === undefined ? [] : Object.keys(raw.channels) };
-    for (const key of ['title', 'section', 'avatar', 'tags']) if (own(raw, key)) selected[key] = raw[key];
+    for (const key of ['title', 'section', 'avatar', 'tags', 'roleLabelOverrides']) if (own(raw, key)) selected[key] = raw[key];
     if (own(raw, 'executionLocation') || own(raw, 'nodeHostId')) selected.bindingHint = {
       executionLocation: raw.executionLocation || 'unknown', nodeHostId: raw.nodeHostId || null };
     if (own(raw, 'originHost')) selected.originHost = sanitizeHost(raw.originHost);

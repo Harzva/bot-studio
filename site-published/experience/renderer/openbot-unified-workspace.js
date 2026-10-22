@@ -465,6 +465,20 @@
       return page && page.ref && page.ref.type === 'Project' ? page.ref.id : '';
     }
 
+    function visibleProjectDetailId() {
+      var page = currentPage();
+      return page && page.ref && page.ref.type === 'Project' && page.node && !page.node.hidden &&
+        contentRoot && !contentRoot.hidden && contentMount && !contentMount.hidden ? String(page.ref.id) : '';
+    }
+
+    function syncProjectTaskActions() {
+      if (!listMount) return;
+      var activeProjectId = visibleProjectDetailId();
+      listMount.querySelectorAll('[data-ouw-project-task-action]').forEach(function (action) {
+        action.hidden = String(action.dataset.ouwProjectTaskAction || '') === activeProjectId;
+      });
+    }
+
     function scopeForSearch() {
       if (searchRange === 'space') return (snapshot && snapshot.roots || []).map(function (item) { return String(item.id); });
       return selectedRootId ? [selectedRootId] : [];
@@ -506,9 +520,10 @@
         showStatus(statusNode, formatStatus(p.status), 'muted');
         listMount.appendChild(statusNode);
       }
-      if (view === 'bots') renderBotsList(listMount);
-      else if (view === 'projects') renderProjectsList(listMount);
-      else renderFilesList(listMount);
+      // The host's Bot list already supplies selection, avatars and primary
+      // ordering. Keep this shared navigation free of a second Bot summary.
+      if (view === 'projects') renderProjectsList(listMount);
+      else if (view === 'files') renderFilesList(listMount);
       if (navStatus) {
         var footer = el('div', 'ouw-inline-status');
         showStatus(footer, navStatus, 'error');
@@ -521,32 +536,6 @@
           try { nextSearch.setSelectionRange(searchSelection[0], searchSelection[1]); } catch (error) {}
         }
       }
-    }
-
-    function renderBotsList(host) {
-      var bots = Array.isArray(snapshot.bots) ? snapshot.bots : [];
-      host.appendChild(sectionHeading(tr('工作关联', 'Work associations')));
-      if (!bots.length) {
-        host.appendChild(emptyState(tr('当前空间没有可关联的 BOT。', 'No BOTs are available for workspace relations.')));
-        return;
-      }
-      var activeId = '';
-      try { var legacy = getLegacyState() || {}; activeId = String(legacy.activeBotId || legacy.botId || ''); } catch (error) {}
-      var currentBot = bots.find(function (bot) { return String(bot.botId || bot.id) === activeId; }) || (bots.length === 1 ? bots[0] : null);
-      if (currentBot) {
-        host.appendChild(el('div', 'ouw-current-bot-label', tr('当前 BOT · ', 'Current BOT · ') + safeName(currentBot)));
-        host.appendChild(button(tr('查看工作关联', 'View work associations'), 'ouw-inline-action', function () { openEntity({ type: 'BotInstanceRef', id: String(currentBot.id) }); }));
-        return;
-      }
-      var selectField = field(tr('选择 BOT', 'Choose a BOT'), 'select', '');
-      bots.forEach(function (bot) {
-        var option = el('option', '', safeName(bot)); option.value = String(bot.id); selectField.input.appendChild(option);
-      });
-      host.appendChild(selectField.wrap);
-      host.appendChild(button(tr('查看工作关联', 'View work associations'), 'ouw-inline-action', function () {
-        var selected = bots.find(function (bot) { return String(bot.id) === selectField.input.value; });
-        if (selected) openEntity({ type: 'BotInstanceRef', id: String(selected.id) });
-      }));
     }
 
     function openLegacyBot(bot) {
@@ -570,6 +559,7 @@
       var projects = Array.isArray(snapshot.projects) ? snapshot.projects : [];
       var tasks = Array.isArray(snapshot.tasks) ? snapshot.tasks : [];
       var threads = Array.isArray(snapshot.threads) ? snapshot.threads : [];
+      var activeProjectId = visibleProjectDetailId();
       var titleRow = el('div', 'ouw-list-heading-row');
       titleRow.appendChild(sectionHeading(tr('工程', 'Projects')));
       var actions = el('div', 'ouw-list-actions');
@@ -611,7 +601,10 @@
               group.appendChild(threadRow(thread, 2));
             });
           });
-          group.appendChild(button(tr('新建任务', 'New task'), 'ouw-inline-action', function () { openCreateTaskForm(project.id); }));
+          var createTaskAction = button(tr('新建任务', 'New task'), 'ouw-inline-action', function () { openCreateTaskForm(project.id); });
+          createTaskAction.dataset.ouwProjectTaskAction = String(project.id);
+          createTaskAction.hidden = String(project.id) === activeProjectId;
+          group.appendChild(createTaskAction);
         }
         host.appendChild(group);
       });
@@ -2519,6 +2512,7 @@
       pageCache.forEach(function (entry) { entry.node.hidden = entry !== page; });
       if (fileParticipationState.pageKey && fileParticipationState.pageKey !== page.key) clearFileParticipation();
       currentPageKey = page.key;
+      syncProjectTaskActions();
       var title = pageTitle(page);
       var titleNode = pageHeader.querySelector('[data-ouw-title]');
       if (titleNode) titleNode.textContent = title;
@@ -2545,6 +2539,7 @@
       if (contentMount) contentMount.hidden = !show;
       if (!show) clearFileParticipation();
       showLegacyContent(!show);
+      syncProjectTaskActions();
     }
 
     function closeWorkspacePage() {
@@ -3223,10 +3218,6 @@
       page.body.appendChild(section);
       var actions = el('div', 'ouw-task-actions');
       actions.appendChild(button(tr('编辑任务', 'Edit task'), 'ouw-inline-action', function () { openEditTaskForm(task); }));
-      var status = String(task.status || '').toLowerCase();
-      if (['draft', 'ready', 'failed', 'waiting_input'].indexOf(status) >= 0) {
-        actions.appendChild(button(tr('开始任务', 'Start task'), 'ouw-primary-action', function (event) { startTask(task, writableThreads, event.currentTarget); }));
-      }
       var activeRun = (detail.runs || []).find(function (run) { return ['running', 'waiting_input'].indexOf(String(run.status || '').toLowerCase()) >= 0; });
       if (activeRun) actions.appendChild(button(tr('停止运行', 'Stop run'), 'ouw-danger-action', function (event) { cancelRun(activeRun, event.currentTarget); }));
       actions.appendChild(button(tr('委派…', 'Delegate…'), 'ouw-inline-action', function () { openDelegateForm(task); }));
@@ -3940,8 +3931,9 @@
     }
 
     function cancelRun(run, actionNode) {
-      if (!run || !run.runId) return;
-      runCommand('stopRun', { runId: String(run.runId) }, function () { var page = currentPage(); if (page) loadDetail(page); }, null, actionNode);
+      var runId = run && (run.id || run.runId);
+      if (!runId) return;
+      runCommand('stopRun', { runId: String(runId) }, function () { var page = currentPage(); if (page) loadDetail(page); }, null, actionNode);
     }
 
     function openDelegateForm(task) {

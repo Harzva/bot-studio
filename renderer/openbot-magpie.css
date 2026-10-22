@@ -81,6 +81,11 @@
   line-height:1.45;
 }
 #set-panel-apps .magpie-actions{display:flex;align-items:center;flex-wrap:wrap;gap:7px}
+#set-panel-apps .magpie-install-alternatives{flex:0 0 auto;min-width:0}
+#set-panel-apps .magpie-install-alternatives>summary{display:list-item;padding:5px 2px;color:var(--text-2);font-size:11.5px;line-height:1.4;cursor:pointer}
+#set-panel-apps .magpie-install-alternatives>summary:hover{color:var(--text)}
+#set-panel-apps .magpie-install-alternatives>summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
+#set-panel-apps .magpie-install-alternative-actions{margin-top:5px}
 #set-panel-apps .magpie-field-note{
   display:block;
   margin:6px 0 0;

@@ -107,9 +107,17 @@ async function chooseGraph() { await page.locator(UI.chartMode).click(); await p
     fs.mkdirSync(userHome, { recursive: true, mode: 0o700 });
     const bots = seed(home, 'http://127.0.0.1:' + server.address().port + '/v1');
     await launch('initial');
-    assert.equal(fs.existsSync(path.join(home, 'org-workspaces')), false); record('ordinary launch does not initialize organization data');
+    // The unified workspace now initializes its private store during startup.
+    // Verify the user-visible invariant instead of requiring the directory to
+    // remain absent: startup/viewing must not invent projects or identities.
+    const startupOrganization = await invoke('orgWorkspaceState');
+    assert.equal(startupOrganization.primaryBotId, 'brain');
+    assert.equal(startupOrganization.spaces.length, 0);
+    assert.deepEqual(startupOrganization.bots.map(bot => bot.id).sort(), bots.map(bot => bot.id).sort());
+    assert.equal(requests.length, 0); record('ordinary launch keeps only the supplied Bots and creates no project or model request');
     await openGraph();
     let state = await invoke('orgWorkspaceState'); assert.equal(state.primaryBotId, 'brain'); assert.equal(state.spaces.length, 0); assert.equal(state.bots.length, bots.length);
+    assert.deepEqual(state, startupOrganization, 'viewing the graph must not change organization state');
     assert(!/OWNED_PRIVATE_/.test(JSON.stringify(state))); assert(state.bots.every(bot => bot.model === 'owned-graph-model'));
     let projection = await assertProjection(state); assert.equal(projection.actual.nodes.filter(node => node.kind === 'ceo').length, 1); assert.equal(projection.actual.nodes.filter(node => node.kind === 'leader').length, 0); assert.equal(projection.actual.edges.length, 0);
     await capture('01-empty-light'); record('empty graph uses explicit CEO without fictional groups or private metadata');

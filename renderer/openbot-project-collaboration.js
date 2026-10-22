@@ -1046,10 +1046,8 @@
       var card = el('section', 'opc-chat-card');
       card.setAttribute('aria-label', tr('工程摘要卡片', 'Project summary card'));
       if (!enabled) {
-        card.append(el('h3', '', tr('工程协作', 'Project collaboration')));
-        card.append(el('p', 'opc-subtitle', tr('启用后可查看当前工程任务摘要。', 'Enable to see a summary of the current project tasks.')));
-        var enable = button(tr('开启工程协作', 'Enable project collaboration'), 'opc-button opc-primary', enableFeature, 'card-enable'); enable.disabled = !hasApi(); card.append(enable);
-        replaceMount(chatMount, card); return;
+        chatMount.replaceChildren();
+        return;
       }
       if (!hasApi()) { card.append(renderUnavailable()); replaceMount(chatMount, card); return; }
       var projectPicker = field('select', 'chat-card-project-picker', 'opc-control');
@@ -1086,7 +1084,6 @@
       if (!scopedTasks.length) list.append(el('li', 'opc-empty', tr('暂无任务。', 'No tasks yet.')));
       card.append(list);
       card.append(button(tr('打开工程', 'Open project'), 'opc-button', function () { onNavigate({ spaceId: currentScope() && currentScope().spaceId, projectId: project.id, botId: state.selectedBotId || undefined }); }, 'open-project'));
-      if (state.selectedBotId) card.append(button(tr('打开当前聊天 BOT', 'Open current chat BOT'), 'opc-link-button', function () { var bot = botFor(state.selectedBotId); onOpenBot(String(bot && bot.nativeBotId || state.selectedBotId)); }, 'card-open-bot'));
       var notice = statusBox(); if (notice) card.append(notice);
       replaceMount(chatMount, card);
     }

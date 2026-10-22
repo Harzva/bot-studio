@@ -404,7 +404,13 @@ async function chooseOwnedSpace(spaceId) {
 async function enableFromEngineering() {
   await page.locator('#project-collaboration-entry').click();
   await page.locator('#project-collaboration-engineering .opc-disabled-state').waitFor({ state: 'visible' });
-  await page.locator('#project-collaboration-engineering [data-opc-focus="enable-collaboration"]').click();
+  const enable = page.locator('#project-collaboration-engineering [data-opc-focus="enable-collaboration"]');
+  assert.equal(await page.locator('#project-collaboration-chat-card').evaluate(node => node.childElementCount), 0,
+    'disabled project summary must stay out of chat while Engineering exposes enablement');
+  check('disabled-chat-summary-hidden-engineering-enable-remains', {
+    chatCardChildCount: 0, engineeringEnableVisible: await enable.isVisible()
+  });
+  await enable.click();
   await page.locator('.opc-overview-table tbody tr').nth(1).waitFor({ state: 'visible' });
   await page.locator('.opc-overview-table [data-opc-focus^="overview-"]').first().waitFor({ state: 'visible' });
 }
@@ -455,6 +461,11 @@ async function runNativeAcceptance() {
   assert.equal(disabledRead?.code, 'PC_DISABLED', 'native host must reject module reads until explicit user enablement');
   assert.equal(modelEntries.length, 0);
   check('feature-defaults-off-no-host-read-or-model-call', { disabledReadCode: disabledRead.code, modelRequests: modelEntries.length });
+  const disabledChatMount = await page.locator('#project-collaboration-chat-card').evaluate(node => ({
+    childCount: node.childElementCount
+  }));
+  assert.equal(disabledChatMount.childCount, 0, 'disabled project summary must stay out of chat');
+  check('disabled-chat-summary-is-empty-before-entering-engineering', disabledChatMount);
 
   await setNativeWindowSize(1440, 940);
   await enableFromEngineering();
@@ -701,6 +712,8 @@ async function runNativeAcceptance() {
   await page.locator('#chat-panel > #project-collaboration-chat-card .opc-chat-card').waitFor({ state: 'visible' });
   const visibleCardBeforeNavigation = page.locator('#chat-panel > #project-collaboration-chat-card .opc-chat-card');
   assert.equal(await visibleCardBeforeNavigation.evaluate(node => getComputedStyle(node).display), 'flex');
+  assert.equal(await visibleCardBeforeNavigation.locator('[data-opc-focus="card-open-bot"]').count(), 0,
+    'the compact summary must not duplicate current-BOT navigation');
   const visibleCardTasks = await visibleCardBeforeNavigation.locator('.opc-card-task-list .opc-task-link').allTextContents();
   assert.deepEqual(visibleCardTasks.map(value => value.trim()).sort(), seeded.alphaTasks.map(task => task.goal).sort());
   await visibleCardBeforeNavigation.locator('[data-opc-focus="open-project"]').click();

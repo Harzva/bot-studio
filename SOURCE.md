@@ -1,18 +1,17 @@
 # Source provenance
 
-This snapshot consolidates OpenBot **0.12.0 developer preview** on the existing public history. The native desktop combines supervisor permission and recovery handling, Feishu connections, BOT API/MCP, teams, the executor router, the unified BOT/project/file workspace, project collaboration, and DSH/Magpie support.
+This public snapshot consolidates OpenBot **0.12.0 release candidate** on the existing public history. Final source commit: `3d8877b64f25caffc24a4004876be06667708970`.
 
-The public checkout matches the actual candidate's runtime inputs byte for byte:
-
-| Build scope | Inputs | SHA-256 |
+| Runtime scope | Inputs | SHA-256 |
 | --- | --- | --- |
-| Desktop, including three Feishu transport files | 413 | `dcec77f19c765a9163df938fd4101b029f2d7ee23aa080086eb0692063212194` |
-| Node | 213 | `086a4ae96d3134ec539e3ffe93c9d752a7e9a401cc834444353956ed8a7bee8d` |
+| Current desktop build, including three Feishu transport files | 415 | `cf13ae9dfed260451ef45a57ec8fd473865e906129e3283afc6278fea0f55333` |
+| Legacy exporter desktop scope | 412 | `595152e739db89eb03c0f7fd340e71662c486ffac941cf539fca28b06546be6a` |
+| Node | 214 | `285c4218b46a3512161448f94c6a19bb6a2654e2d373167ba24a6c5bee4045de` |
 
-The legacy exporter desktop scope covers 410 inputs; the three Feishu transport files are additionally covered by its integration manifest and the current build fingerprint. Desktop sidecar files also have a separate byte-identity manifest. Guides omit private operational receipts. Acceptance-only paths are made portable without changing application runtime, permission checks, or test assertions. The credential-free supervisor role template is included with its tests.
+The current desktop fingerprint includes three Feishu files beyond the legacy exporter desktop scope. The integration and desktop sidecar manifests additionally verify their respective byte identity. Public runtime inputs match the reviewed source byte for byte; acceptance-only portability changes do not change runtime behavior.
 
-Source tests, actual isolated Mac package tests, and UI review are distinct checks. Browser/model/channel protocol fixtures do not establish access to real provider accounts. Mac arm64 packaging uses ad-hoc signing and is not notarized; Intel Mac, Windows, Android, iOS, and mini-program releases need independent package/device acceptance. The two Android code lines must not share claimed device results. Desktop-pet and other unfinished parallel designs are not part of this release.
+Website **0.1.16** uses the reviewed immutable artifact, source commit `3d8877b64f25caffc24a4004876be06667708970`, artifact SHA-256 `ec4139c78ec928afa52e2544db567cf5c53db89d747b80804715c34999fc8008`, publication manifest SHA-256 `052d6bf702cc20b3c84d140e6924ae9c1761165c845f56c93b8f3141c667d204`. GitHub Pages and the self-hosted website use these same static files.
 
-Website **0.1.15** includes the actual 0.12.0 renderer with synthetic demo data. The published static snapshot is frozen and hash-verified; GitHub Pages and the self-hosted website use the same files. Its narrow-screen desktop preview does not certify a native mobile application. Website download cards refer only to already published release assets.
+Mac arm64 is a release candidate with ad-hoc signing and no notarization. There is no verified Windows EXE, Android Kotlin APK, or iOS IPA for this release. Human email registration, cross-device login and authenticated takeover are deferred. Local browser, model and channel fixtures do not certify real provider accounts. Website previews do not establish native mobile device acceptance.
 
-Private Git history, personal data, credentials, backups, local execution controls, and internal conversation/audit records are excluded. Existing public agent instructions, runtime CI, historical release assets and unrelated public-only files are preserved. See [consolidation scope](docs/consolidation.md) for platform limits.
+Private Git history, credentials, personal data, local execution service controls, backups, and internal audit/conversation records are excluded. Existing public agent instructions, runtime CI, publication workflow, history, tags and unrelated public-only files are preserved.

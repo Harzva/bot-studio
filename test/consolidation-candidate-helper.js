@@ -5,14 +5,16 @@ const {checkUiBaseline}=require('../scripts/check-ui-baseline');
 const sha=file=>crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 function validateConsolidatedCandidate(candidate, output, root=path.resolve(__dirname,'..')) {
  const evidence=path.resolve(root,'../research/consolidation-20261022');
- const expected=path.join(evidence,'native-build/output/OpenBot-darwin-arm64/OpenBot.app');
- if(!candidate||path.resolve(candidate)!==expected)return false;
+ const generations=['native-build','native-build-final'];
+ const generation=generations.find(name=>candidate&&path.resolve(candidate)===path.join(evidence,name,'output/OpenBot-darwin-arm64/OpenBot.app'));
+ if(!generation)return false;
+ const expected=path.join(evidence,generation,'output/OpenBot-darwin-arm64/OpenBot.app');
  const regular=(file,dir=false)=>{const s=fs.lstatSync(file);assert.equal(s.isSymbolicLink(),false);assert.equal(fs.realpathSync(file),file);assert.equal(s.uid,process.getuid());assert(dir?s.isDirectory():s.isFile());return s;};
  let cursor=path.dirname(root);regular(cursor,true);
  for(const item of path.relative(cursor,expected).split(path.sep)){cursor=path.join(cursor,item);regular(cursor,true);}
  output=path.resolve(output);assert(output.startsWith(evidence+path.sep),'Consolidated output stays in owned evidence');
  cursor=evidence;for(const item of path.relative(evidence,output).split(path.sep)){cursor=path.join(cursor,item);if(fs.existsSync(cursor))regular(cursor,true);}
- const identityPath=path.join(evidence,'native-build/candidate-identity.json'),stat=regular(identityPath);
+ const identityPath=path.join(evidence,generation,'candidate-identity.json'),stat=regular(identityPath);
  assert.equal(stat.nlink,1);assert.equal(stat.mode&0o777,0o600);assert(stat.size<16384);
  const identity=JSON.parse(fs.readFileSync(identityPath,'utf8')),source=fingerprint(root),pkg=require('../package.json');
  assert.equal(identity.sourceRoot,root);assert.equal(identity.candidateApp,expected);assert.equal(identity.version,pkg.version);assert.equal(identity.sourceSha256,source.sourceSha256);
