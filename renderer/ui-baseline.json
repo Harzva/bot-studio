@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "openbot-native-ui-20261022-consolidated",
-  "uiSourceCommit": "f9ad975d3d5262b5b59ee79382e200be8fdbcc16",
+  "uiSourceCommit": "1c7bf1249da14e17e76e35a17f0f87b1f9cc5dcb",
   "kernelSourceCommit": "f9ad975d3d5262b5b59ee79382e200be8fdbcc16",
   "installedSourceSha256": "26fe7eaa3ae253ce9f195e41bb7ac0e5c8d8a98b3c82509adbe8383c9a5a40b0",
   "files": {
@@ -134,7 +134,7 @@
     "renderer/openbot-feishu.css": "c29bba52ca9ca7181be4da803243f7e540dd027c2a6f2290d2ee1239f32b8188",
     "renderer/openbot-interconnect.js": "d0f49eb847180490484892880e477cdb60c84cada2682391e82eecc07cc13e3d",
     "renderer/openbot-interconnect.css": "c88c7f4961dbb610f691faef358e2eff205449f3f9e7c5970d55d54e338106a5",
-    "renderer/openbot-market.js": "bc4a694de101f4064d8aaf9ea272708d5ee71da9923f39e2e55ed16314782d62",
+    "renderer/openbot-market.js": "53022620f8504f9592384b8318bef5dd06a8f87fbe6ea120956f8fc803fac68f",
     "renderer/openbot-market.css": "e63eaadf0e142409543659186593aaaf7a9910b7c1bf72835e25d9842cfed1f2",
     "renderer/openbot-executor-switch.js": "ead3ff1e8cc8a91208cc24aa84272bc104e86f451e74ff1898579f1933153c69",
     "renderer/openbot-executor-switch.css": "7a9f7cb67f665293f94bb085bf60a208ef4ff0387691a6d5ea10b864fb25ab1c",
