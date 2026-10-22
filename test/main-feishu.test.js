@@ -6,6 +6,21 @@ const path = require('node:path');
 const vm = require('node:vm');
 const source = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
 
+test('personal phone capability fixes caller Bot in host closure', async () => {
+  const start = source.indexOf('function feishuPhoneForBot(botId) {');
+  const end = source.indexOf('const FEISHU_PHONE_TOOLS', start);
+  let sent, listed;
+  const sandbox = { feishuConnections: () => ({
+    phoneTargets(botId) { listed = botId; return { ok: true }; },
+    phoneNotify(input, context) { sent = { input, context }; return { ok: true }; }
+  }) };
+  vm.runInNewContext(source.slice(start, end) + '\nvar phone = feishuPhoneForBot("owned-bot");', sandbox);
+  sandbox.phone.targets(); assert.equal(listed, 'owned-bot');
+  const signal = new AbortController().signal;
+  sandbox.phone.notify({ recipientOpenId: 'ou_alice' }, signal);
+  assert.equal(sent.context.botId, 'owned-bot'); assert.equal(sent.context.signal, signal);
+});
+
 test('actual Feishu IPC uses owner-window guard, dispatches all operations and sanitizes failures', async () => {
   const start = source.indexOf('function registerIpc() {');
   const end = source.indexOf("  handle('computer:capabilities'", start);

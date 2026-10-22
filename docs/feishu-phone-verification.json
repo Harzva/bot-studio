@@ -1,0 +1,50 @@
+{
+  "schema": 1,
+  "date": "2026-10-23",
+  "status": "source-candidate-awaiting-feishu-account-and-app-integration",
+  "baseCommit": "ad34688e97340643527d3039afb189670c4de353",
+  "branch": "codex/feishu-phone-20261023",
+  "sourceSha256": "0f1a5c86a56e0921784fdba55ed4c472c33c2289745c66a00e9053d8463ad18f",
+  "sourceFiles": 435,
+  "sdkVersion": "1.76.0",
+  "checks": {
+    "feishu": {
+      "passed": 37,
+      "failed": 0
+    },
+    "targetedToolsAndHost": {
+      "passed": 180,
+      "failed": 0
+    },
+    "externalBrowserIsolatedRecheck": {
+      "passed": 11,
+      "failed": 0
+    },
+    "uiBaseline": {
+      "passed": true,
+      "protectedFiles": 149,
+      "rendererChanged": false
+    },
+    "core": {
+      "passed": false,
+      "result": "run interrupted by unhandled ABORTED in external browser shutdown; isolated recheck passed, full run not repeated"
+    },
+    "syntaxAndDiff": true
+  },
+  "acceptance": {
+    "officialSdkWithFakeHttp": true,
+    "deterministicLegacyAndDshRoundtrip": true,
+    "realFeishuTenant": false,
+    "phoneRinging": false,
+    "phoneAnswered": false,
+    "appBuilt": false,
+    "appInstalled": false,
+    "uiInteraction": false,
+    "realtimeVoice": false
+  },
+  "blockers": [
+    "No Feishu application credentials or recipient configured in real home",
+    "Canonical App installation window held by MAGPIE-UPGRADE; integrate after its current baseline is verified"
+  ],
+  "evidence": "/Volumes/酷狼/Benchmark/OpenBot/runs/20261023-feishu-phone"
+}

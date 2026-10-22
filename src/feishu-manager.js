@@ -171,6 +171,39 @@ class FeishuManager {
     return { appId: c.appId, appSecret: c.appSecret, domain: sdk.Domain.Feishu,
       httpInstance: this.http(sdk.defaultHttpInstance, signal), logger: { trace() {}, debug() {}, info() {}, warn() {}, error() {} } };
   }
+  phoneTargets(botId) {
+    this.ready(); this.host.requireBot(botId);
+    return { ok: true, connections: this.data.connections.filter(c => c.botId === botId).map(c => ({
+      connectionId: c.id, connectionRevision: this.phoneRevision(c), name: c.name, connected: this.entry(c.id).state === 'connected',
+      recipientOpenIds: [...c.allowedUsers], capability: 'phone-buzz', realtimeVoice: false
+    })) };
+  }
+  phoneRevision(c) { return crypto.createHash('sha256').update(JSON.stringify(c)).digest('hex'); }
+  phoneNotify(input, { botId, signal } = {}) {
+    const epoch = this.epochs.get(input?.connectionId) || 0;
+    return this.serialized(async () => {
+      exact(input, ['connectionId', 'connectionRevision', 'requestId', 'recipientOpenId', 'text']);
+      const c = this.connection(input.connectionId), e = this.entry(c.id), run = e.run;
+      const guard = () => {
+        this.ready();
+        if (signal?.aborted || (this.epochs.get(c.id) || 0) !== epoch || !run?.active || e.run !== run || e.state !== 'connected') throw stopped();
+        if (c.botId !== botId) fail('FEISHU_PHONE_BOT_DENIED');
+        if (input.connectionRevision !== this.phoneRevision(c)) fail('FEISHU_PHONE_CONNECTION_CHANGED');
+        this.host.requireBot(botId);
+      };
+      guard();
+      const { sendPhoneNotification } = await import(pathToFileURL(path.join(__dirname, '../integrations/channels/feishu-phone.mjs')).href);
+      guard();
+      const { sdk } = await this.modules(); guard();
+      const requestSignal = signal ? AbortSignal.any([signal, run.controller.signal]) : run.controller.signal;
+      const client = new sdk.Client(this.sdkOptions(sdk, c, requestSignal));
+      privateDir(path.join(this.home, 'phone-receipts'));
+      privateDir(path.join(this.home, 'phone-receipts', c.id));
+      return sendPhoneNotification({ dir: path.join(this.home, 'phone-receipts', c.id, c.appId),
+        appId: c.appId, allowedUsers: c.allowedUsers, client, guard,
+        input: { requestId: input.requestId, recipientOpenId: input.recipientOpenId, text: input.text } });
+    });
+  }
   probe(input) { return this.serialized(async () => {
     exact(input, ['id']); const c = this.connection(input.id), controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 15000);

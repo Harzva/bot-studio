@@ -134,6 +134,12 @@ function feishuConnections() {
   return feishuManager;
 }
 const { RemoteExecution } = require('./src/remote-execution');
+// Supplied only to local personal runs. Remote Feishu messages keep their text-only gateway.
+function feishuPhoneForBot(botId) {
+  return { targets: () => feishuConnections().phoneTargets(botId),
+    notify: (input, signal) => feishuConnections().phoneNotify(input, { botId, signal }) };
+}
+const FEISHU_PHONE_TOOLS = ['feishu_phone_targets', 'feishu_phone_notify'];
 const { CloudOnboarding } = require('./src/cloud-onboarding');
 const tailscale = require('./src/tailscale');
 const os = require('os');
@@ -1336,12 +1342,13 @@ function browserToolOptions({ run, signal, actionTask, observations, touched, gu
   return {
     signal,
     context: { botId: run.botId, runId: run.id, taskId: run.taskId, actionTaskId: actionTask.id,
+      ...(!selfOnly ? { feishuPhone: feishuPhoneForBot(run.botId) } : {}),
       hostId: run.hostId, screenDriverId: run.screenDriverId,
       ...(run.sourceTaskId ? { sourceTaskId: run.sourceTaskId } : {}),
       ...(run.parentRunId ? { parentRunId: run.parentRunId, parentTaskId: run.parentTaskId, dispatchApprovalId: run.dispatchApprovalId } : {}) },
     actionAuthority,
     afterAction: ({ signal: operationSignal }) => checkActionCompletion({ task: actionLedger.inspect(actionTask.id), screens, observations, assertScope, signal: operationSignal, trackDependency }),
-    allowedTools: selfOnly ? delegation.BROWSER_TOOLS : [...(currentState.primaryBotId !== run.botId ? [...delegation.BROWSER_TOOLS,...SETTINGS_TOOL_NAMES] : toolLib.TOOLS.filter(tool=>!tool.name.startsWith('desktop_')&&!SUPERVISION_TOOLS.includes(tool.name)).map(tool=>tool.name)), ...(run.supervisionScope?SUPERVISION_TOOLS:[])],
+    allowedTools: selfOnly ? delegation.BROWSER_TOOLS : [...(currentState.primaryBotId !== run.botId ? [...delegation.BROWSER_TOOLS,...SETTINGS_TOOL_NAMES,...FEISHU_PHONE_TOOLS] : toolLib.TOOLS.filter(tool=>!tool.name.startsWith('desktop_')&&!SUPERVISION_TOOLS.includes(tool.name)).map(tool=>tool.name)), ...(run.supervisionScope?SUPERVISION_TOOLS:[])],
     deps: { ...(!selfOnly ? settingsDependencies(run.botId, { spaceId: null }, { runId: run.id, signal, guard, approveRun: run }) : {}), ...fileDeps },
     approve: request => requestToolPermission(request, run, request.signal || signal, () => {
       guard(); toolLib.checkAbort(signal);
@@ -1888,8 +1895,8 @@ function launchDesktopChat(event, r, bot, turn) {
         const pluginProfile = await agentPluginManager.inspect({ rootDir: path.join(app.getPath('userData'), 'dsh'), botId: bot.id, signal: controller.signal });
         settingsGuard();
         const out = await executionHost.runAgentTask({
-          botId: bot.id, context: { botId: bot.id, runId: streamId },
-          allowedTools: [...SETTINGS_TOOL_NAMES, ...(pluginProfile.allowedTools || [])], maxSteps: 8, beforeModel: settingsGuard,
+          botId: bot.id, context: { botId: bot.id, runId: streamId, feishuPhone: feishuPhoneForBot(bot.id) },
+          allowedTools: [...SETTINGS_TOOL_NAMES, ...FEISHU_PHONE_TOOLS, ...(pluginProfile.allowedTools || [])], maxSteps: 8, beforeModel: settingsGuard,
           deps: settingsDependencies(bot.id, { spaceId: null }, { runId: streamId, signal: controller.signal, guard: settingsGuard, approveRun: settingsRun }),
           approve: request => requestToolPermission(request, settingsRun, request.signal || controller.signal, settingsGuard),
           onEvent: event => settingsToolEvent(event, { botId: bot.id, runId: streamId }),

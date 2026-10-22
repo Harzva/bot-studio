@@ -121,7 +121,7 @@
     "test:bot-service-ui": "node test/bot-service.e2e.js",
     "test:team-mode": "node --test test/team-mode-service.test.js test/main-team-mode.test.js",
     "test:team-mode-ui": "node test/team-mode.e2e.js",
-    "test:feishu": "node --test test/feishu-manager.test.js test/main-feishu.test.js",
+    "test:feishu": "node --test test/feishu-manager.test.js test/main-feishu.test.js test/feishu-phone.test.mjs",
     "test:feishu-ui": "node test/feishu.e2e.js",
     "test:dsh-apps": "node --test test/local-dsh-bundle.test.js test/magpie-manager.test.js",
     "test:dsh-apps-ui": "node test/magpie.e2e.js",

@@ -21,7 +21,7 @@ function fingerprint(base = root, kind = 'desktop', { rejectSymlinks = false } =
   // The desktop Feishu feature ships this exact existing transport closure.
   // Older fixture/distribution schemas without the dependency retain their digest.
   if (kind === 'desktop' && pkg.dependencies?.['@larksuiteoapi/node-sdk']) paths = [...paths,
-    'integrations/client.mjs', 'integrations/channels/feishu.mjs', 'integrations/channels/delivery-store.mjs'];
+    'integrations/client.mjs', 'integrations/channels/feishu.mjs', 'integrations/channels/feishu-phone.mjs', 'integrations/channels/delivery-store.mjs'];
   const files = {};
   const visit = name => {
     const target = path.join(base, name);

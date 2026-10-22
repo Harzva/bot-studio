@@ -2131,3 +2131,8 @@ canonical原路径已更新并普通启动（PID96174/parent1、无测试参数�
 ## 2026-10-23 — Codex App Server 与 Meta Profile 实际效果
 
 基于ee80c1b按文件交付原生start/fork/resume、持久会话身份和工程历史入口，保持DSH/deepseek-flash生成Meta Profile、明确选择才派发。产品491458e/UI基线56b9a26；source5f2d7d78、ASAR5937a122已正式安装并普通重启，原12Bot/12消息/7空间/17项目保留。真实DSH两项目问答、Codex文件产出与恢复、实际包真实旧上下文召回分别完成；全回归core986+27组1843pass/2skip（重叠不相加）。保留一次原生包自动退出超时、首轮真实模型超时、词法判分修正与文件索引启动刷新例外，不扩大为全工厂或全供应商验收。完整证据和边界见[native-codex-continuity.md](native-codex-continuity.md)及对应机器回执。未合其他并行候选，未GitHub/云发布。
+
+
+## 2026-10-23 — 飞书电话提醒源码候选
+
+基于正式ad34688独立native-feishu-phone，复用官方SDK与DeliveryStore，增加本机个人Bot电话提醒工具、绑定/名单/配置修订校验、持久去重和独立CLI。原renderer不变，未知结果不补拨，不将API受理当作接听。真实home未配置飞书，未实拨、未构建安装，MAGPIE安装窗口保持。详情及待验边界见[feishu-phone.md](feishu-phone.md)。

@@ -89,6 +89,32 @@ function redact(value, depth) {
 const TOOLS = [
   ...createSettingsTools({ RISK, failure }),
   {
+    name: 'feishu_phone_targets', title: '查看飞书电话接收人', risk: RISK.safe,
+    desc: '查看绑定当前 Bot 的飞书应用及已允许的用户 open_id。不会返回密钥，也不拨打电话。',
+    params: { type: 'object', properties: {}, additionalProperties: false },
+    run: async (_args, _deps, context) => {
+      checkAbort(context?.signal);
+      if (!context?.feishuPhone) throw failure('当前环境没有飞书电话服务', 'FEISHU_PHONE_UNAVAILABLE');
+      return context.feishuPhone.targets();
+    }
+  },
+  {
+    name: 'feishu_phone_notify', title: '发送飞书电话提醒', risk: RISK.confirm,
+    desc: '向已允许的飞书用户发送文字消息并电话加急，会消耗企业额度。先用 feishu_phone_targets 选择当前 Bot 的连接和接收人。需要用户确认具体收件人与内容；不支持任意电话号码或实时 AI 语音对话。requestId 为本次通知的唯一标识，查重时必须复用；结果未知时不要换 ID 重试。accepted 仅表示飞书受理，不证明接听。',
+    params: { type: 'object', properties: {
+      connectionId: { type: 'string', minLength: 1, maxLength: 160 },
+      connectionRevision: { type: 'string', minLength: 64, maxLength: 64, description: '原样使用 feishu_phone_targets 返回的连接修订；配置变化后重新核对。' },
+      recipientOpenId: { type: 'string', minLength: 4, maxLength: 131 },
+      text: { type: 'string', minLength: 1, maxLength: 1800 },
+      requestId: { type: 'string', minLength: 8, maxLength: 64 }
+    }, required: ['connectionId', 'connectionRevision', 'recipientOpenId', 'text', 'requestId'], additionalProperties: false },
+    run: async (args, _deps, context) => {
+      checkAbort(context?.signal);
+      if (!context?.feishuPhone) throw failure('当前环境没有飞书电话服务', 'FEISHU_PHONE_UNAVAILABLE');
+      return context.feishuPhone.notify(args, context.signal);
+    }
+  },
+  {
     name: 'app_connections_list',
     title: '查看已授权应用',
     risk: RISK.safe,
@@ -1287,6 +1313,10 @@ function createToolPolicy(opts) {
   const registry = new Map([...boundTools, ...extraTools].map(tool => [tool.name, tool]));
   const available = [...boundTools, ...extraTools].filter((tool) => {
     if (!browserToolEnabled(tool) || (allowed && !allowed.has(tool.name))) return false;
+    if (tool.name.startsWith('feishu_phone_')) {
+      const method = tool.name === 'feishu_phone_targets' ? 'targets' : 'notify';
+      return typeof o.context?.botId === 'string' && !!o.context.botId && typeof o.context?.feishuPhone?.[method] === 'function';
+    }
     if (tool.name === 'app_connections_list' || tool.name === 'app_connection_call') {
       const method = tool.name === 'app_connections_list' ? 'listForBot' : 'call';
       return typeof o.context?.botId === 'string' && !!o.context.botId && typeof o.context?.appConnections?.[method] === 'function';
