@@ -115,7 +115,8 @@ function makeSafeEnvironment(ownedHome, profile, tmp, sourceHomes) {
     TMP: tmp,
     TEMP: tmp,
     OPENBOT_USERDATA: profile,
-    OPENBOT_CODEX_HISTORY_SOURCES: JSON.stringify(sourceHomes)
+    OPENBOT_CODEX_HISTORY_SOURCES: JSON.stringify(sourceHomes),
+    OPENBOT_AGENT_HISTORY_SOURCES: JSON.stringify(sourceHomes.map(home => ({runtime:'codex',path:home,label:'Codex · '+path.basename(home)})))
   });
   return { env: safe, removedCredentialEnvCount };
 }
@@ -229,7 +230,7 @@ async function waitForHistoryCalls(predicate, code = 'HISTORY_READ_TIMEOUT', tim
 }
 async function installReadOnlyProbe() {
   const result = await app.evaluate(({ ipcMain }) => {
-    const channel = 'unified-workspace:codex-history';
+    const channel = 'unified-workspace:agent-history';
     const handlers = ipcMain && ipcMain._invokeHandlers;
     const original = handlers && handlers.get(channel);
     if (!handlers || typeof handlers.set !== 'function' || typeof original !== 'function') return false;
@@ -468,7 +469,7 @@ async function closeAndArchive() {
 
     stage = 'default-no-read';
     await enterProjects();
-    const connect = page.getByRole('button', { name: 'Connect Codex history', exact: true });
+    const connect = page.getByRole('button', { name: 'Connect agent histories', exact: true });
     await connect.waitFor({ state: 'visible' });
     const callsBeforeOptIn = await historyCalls();
     requireThat(callsBeforeOptIn.length === 0, 'HISTORY_READ_BEFORE_OPT_IN');
