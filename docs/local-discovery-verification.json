@@ -1,0 +1,130 @@
+{
+  "schemaVersion": "openbot.local-discovery-delivery/1",
+  "status": "candidate_verified_pending_canonical_install",
+  "candidateVerified": true,
+  "canonicalInstalled": false,
+  "recordedAt": "2026-10-22T07:13:12.035466+00:00",
+  "candidate": {
+    "schemaVersion": "openbot.meta-profile-candidate/1",
+    "createdAt": "2026-10-22T07:02:45.897Z",
+    "sourceRoot": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/work/native-meta-profile-continuity",
+    "candidateApp": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/meta-profile-20261022/implementation/release/output/OpenBot-darwin-arm64/OpenBot.app",
+    "candidateDmg": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/work/native-meta-profile-continuity/dist/OpenBot-0.12.0-arm64.dmg",
+    "version": "0.12.0",
+    "sourceSha256": "58c4504aa2444377833c7ea2fb9e399e308752bc5c69835e360c798387f96494",
+    "sourceFiles": 422,
+    "asarSha256": "054e9327fd24ae1daf58454d138f9cb85406eea7f0d012bac6c3f7250303dee1",
+    "dmgSha256": "fcafdf78980c43c124c1550208524af621c35ed3eb363b8b0a1d8d52be83bb77",
+    "uiProtectedSha256": "429dede73e7886a1dae1072bcb1a970fa2118feb3158cfa16c0cfe7948ca43a6",
+    "uiProtectedFiles": 146,
+    "codeCommit": "ae39ce799a9b4da9fb168f68f22fa3a7f50b7558",
+    "productCommit": "de83ff2734576f05a4bafe60bb029abb1db51627",
+    "installed": false
+  },
+  "scope": [
+    "Bounded read-only local discovery",
+    "DSH + configured deepseek-flash only",
+    "Reviewed, resumable workspace/Bot/project initialization",
+    "Project chat on OpenBot Thread",
+    "Read-only Codex history handoff to a new OpenBot Thread"
+  ],
+  "verification": {
+    "corePassed": 986,
+    "tapPassed": 1741,
+    "tapSkipped": 2,
+    "tapFailed": 0,
+    "featureUnitPassed": 65,
+    "uiBaselinePassed": 62,
+    "sourceE2EPassed": 16,
+    "packageE2EPassed": 16,
+    "packagePageErrors": 0,
+    "normalPackageExitCount": 2,
+    "visualScreenshotsInspected": 13,
+    "sourceFiles": 422,
+    "productionDependencies": 691,
+    "fullAppEntries": 76147,
+    "fullAppManifestSha256": "882a070c3f94b1508aaaceac63fe39c3c65845bc159b6d765e0c412d14ed0f28",
+    "dmgReadonlyMatch": true,
+    "postPackageIntegrity": true,
+    "candidateProcesses": [],
+    "launchServices": {
+      "before": {
+        "candidate": 0,
+        "canonical": 0
+      },
+      "after": {
+        "candidate": 0,
+        "canonical": 0
+      },
+      "unregisteredOnlyCandidate": true
+    }
+  },
+  "realProvider": {
+    "harness": "dsh",
+    "model": "deepseek-flash",
+    "calls": 1,
+    "sampleProjectRoots": 3,
+    "coverage": "partial",
+    "applied": false
+  },
+  "initialInventoryRecommendation": {
+    "topLevelProjectUnits": 17,
+    "newBusinessWorkspaces": 6,
+    "totalIncludingPersonal": 7,
+    "existingBotsKept": 7,
+    "newBotsSuggested": 5,
+    "totalGlobalBots": 12,
+    "businessMemberships": 29,
+    "appliedToRealProfile": false
+  },
+  "limitations": [
+    "Factories, skills and memory are source indexes and recommendations; no automatic skill installation, schedule takeover or wholesale memory migration.",
+    "External history handoff supports the connected Codex reader; it is not native resume.",
+    "Project discussion uses DSH/DeepSeek Flash with tools off.",
+    "English cancellation and missing-model messages remain Chinese; Chinese chat at 980px was not visually tested.",
+    "Mac arm64 candidate is ad-hoc signed, not notarized.",
+    "Canonical integration remains owned by CONSOLIDATION under OPENBOT-CURRENT.md; this candidate must not overwrite queued classifiers/agent settings/app observation changes."
+  ],
+  "evidence": {
+    "regression.json": {
+      "path": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/meta-profile-20261022/implementation/regression.json",
+      "sha256": "5f4f361e629333c0b6d2b08eb926a05bd1597cfd17c17411775e14454446979c"
+    },
+    "ui-baseline-test-final.log": {
+      "path": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/meta-profile-20261022/implementation/ui-baseline-test-final.log",
+      "sha256": "c5aee4a49095d02754e4a77bafcb2cc08c2d64c4fa57f6fa62c666231ee9e80a"
+    },
+    "e2e-source/run-13/local-discovery-verification.json": {
+      "path": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/meta-profile-20261022/implementation/e2e-source/run-13/local-discovery-verification.json",
+      "sha256": "f93b2b990c34936f68fb10929a8ff12357dbfc92a56f6beac7c570a2276caeff"
+    },
+    "e2e-package/run-01/local-discovery-verification.json": {
+      "path": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/meta-profile-20261022/implementation/e2e-package/run-01/local-discovery-verification.json",
+      "sha256": "d818fa5dbd4b2b201c6674273b3c69e5f68a4aa4545d64674396e862b31b5dcc"
+    },
+    "live/receipt.json": {
+      "path": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/meta-profile-20261022/implementation/live/receipt.json",
+      "sha256": "418b4a6c1bc51984f290b32d9e304f5eb183940ee57416f18febc73dea88c4bd"
+    },
+    "visual-review.json": {
+      "path": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/meta-profile-20261022/implementation/visual-review.json",
+      "sha256": "610479e449136dd2fe7dcf03983a509eba75bd102988873336645a95793c7901"
+    },
+    "visual-review-package.json": {
+      "path": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/meta-profile-20261022/implementation/visual-review-package.json",
+      "sha256": "9dc2a947983204fa688007ed571522cfd6f3ef998eebb5ddbb52fb94040f9460"
+    },
+    "release/candidate-identity.json": {
+      "path": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/meta-profile-20261022/implementation/release/candidate-identity.json",
+      "sha256": "eb3cad9f9f4e889db9209831ca4a7ed35b23985ebccb540d33dc27f3707224ad"
+    },
+    "release/dmg-readonly-bundle-verification.json": {
+      "path": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/meta-profile-20261022/implementation/release/dmg-readonly-bundle-verification.json",
+      "sha256": "8a56def568d57e9afd4654d89cb9a0518ff732a47ccf4734e5624ae3f48d9134"
+    },
+    "release/post-package-integrity.json": {
+      "path": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/research/meta-profile-20261022/implementation/release/post-package-integrity.json",
+      "sha256": "7a12b9a4e179131b15f613b9c49334e1e18fe040c47cb5ecd512e2999ffd5ee5"
+    }
+  }
+}
