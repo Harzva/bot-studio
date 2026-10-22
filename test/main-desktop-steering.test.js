@@ -66,6 +66,13 @@ async function fixture(t, options = {}) {
   const dispatch = new ExecutorDispatch();
   const sandbox = {
     fs, path, crypto, Buffer, console, process, AbortController, Set, Map, SETTINGS_TOOL_NAMES, OWNER_SETTING_CHANNELS, SUPERVISION_TOOLS,
+    // runAgentChat resolves this local dependency before entering the owned
+    // native runner. Keep the seam explicit; never load an unreviewed module or
+    // start a real CLI from this routing/lifecycle fixture.
+    require: id => {
+      assert.equal(id, './src/dsh-module');
+      return { resolveDshNodeExecutable: () => process.execPath };
+    },
     // Capture is outside this fixture: disable its adapter, prompts and media history.
     appObservationDeps: () => ({}), appObservationStatus: () => ({ supported: false }),
     appObservationPrompt: () => [], appObservationHistory: () => [], appRecordingHistory: () => [],
@@ -268,7 +275,11 @@ test('actual native entry suppresses stale delta/status/done and waits for the r
   const f = await fixture(t, { bot: { agent: { id: 'fixture-native' } }, runNativeTask: async () => {
     if (++count === 1) { entered.resolve(); return gate.promise; } return { text: 'new native result' };
   } });
-  await f.chat(f.request('native-old')); await entered.promise;
+  await f.chat(f.request('native-old'));
+  await Promise.race([entered.promise, f.terminal('native-old').then(record => {
+    assert.fail('native execution terminated before the owned runner entered: ' + JSON.stringify({ record,
+      outputs: f.outputs.filter(output => output.streamId === 'native-old') }));
+  })]);
   f.appendUser('native-source-new', 'native correction');
   assert.equal((await f.steer(f.request('native-new', { expectedStreamId: 'native-old' }))).code, 'STEERING_REVIEW_REQUIRED');
   assert.equal(f.nativeCalls[0].signal.aborted, false);
