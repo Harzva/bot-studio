@@ -10,10 +10,10 @@ const SHA = /^[a-f0-9]{64}$/;
 const COMMIT = /^[a-f0-9]{40}$/;
 const LIMIT = 8 * 1024 * 1024;
 const APPROVED = Object.freeze({
-  "id": "openbot-native-ui-20261022-consolidated",
-  "uiSourceCommit": "1c7bf1249da14e17e76e35a17f0f87b1f9cc5dcb",
-  "kernelSourceCommit": "f9ad975d3d5262b5b59ee79382e200be8fdbcc16",
-  "installedSourceSha256": "26fe7eaa3ae253ce9f195e41bb7ac0e5c8d8a98b3c82509adbe8383c9a5a40b0"
+  "id": "openbot-native-ui-20261022-role-labels",
+  "uiSourceCommit": "231625dc038251da6af938044edf036dcea4ab09",
+  "kernelSourceCommit": "61b7a11342ef89055c2db5999d20aeb2fdb49e2c",
+  "installedSourceSha256": "dcec77f19c765a9163df938fd4101b029f2d7ee23aa080086eb0692063212194"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
@@ -108,6 +108,7 @@ const FILES = Object.freeze([
   'renderer/openbot-project-collaboration.js',
   'renderer/openbot-unified-workspace.css',
   'renderer/openbot-unified-workspace.js',
+  "src/bot-role-labels.js", "renderer/openbot-role-label-settings.css",
 ]);
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const plain = value => value && typeof value === 'object' && !Array.isArray(value);
