@@ -9,13 +9,27 @@ const assert = require('node:assert/strict');
 const { _electron } = require('playwright-core');
 const { more, appAction } = require('./ui-helpers');
 
+const { gracefulClose } = require('./org-chart-fixtures');
+const { waitForProfileArchive } = require('../src/unified-workspace-profile');
+const { validateConsolidatedCandidate } = require('./consolidation-candidate-helper');
+const { fingerprint } = require('../src/build-fingerprint');
 const repo = path.resolve(__dirname, '..');
-const appPath = process.argv[2];
+const appPath = process.argv[2] && path.resolve(process.argv[2]);
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-history-data-'));
 const out = process.env.OPENBOT_HISTORY_EVIDENCE || fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-history-evidence-'));
-fs.mkdirSync(out, { recursive: true });
+if (process.env.OPENBOT_HISTORY_EVIDENCE) { assert(path.isAbsolute(out)); fs.mkdirSync(out, { recursive: false, mode: 0o700 }); }
+const sourceStart = fingerprint(repo);
+const candidateIdentity = appPath ? validateConsolidatedCandidate(appPath, out, repo) : null;
+if (appPath) { assert(process.env.OPENBOT_HISTORY_EVIDENCE, 'Packaged run requires a fresh explicit evidence directory'); assert(candidateIdentity, 'Package must pass exact candidate verification'); }
+const teardown = [], profileArchives = [];
+const sourceSealed = () => assert.deepEqual(fingerprint(repo), sourceStart, 'Product source changed during acceptance');
+const candidateSealed = () => { sourceSealed(); if (appPath) assert.deepEqual(validateConsolidatedCandidate(appPath, out, repo), candidateIdentity); };
+const isolatedRoot = fs.mkdtempSync('/private/tmp/ob-history-env-');
+const isolated = Object.fromEntries(Object.entries({ HOME: 'home', CODEX_HOME: 'codex', XDG_CONFIG_HOME: 'config', XDG_DATA_HOME: 'share', XDG_CACHE_HOME: 'cache', XDG_STATE_HOME: 'state', CLAUDE_CONFIG_DIR: 'claude', KIMI_HOME: 'kimi', TMPDIR: 'tmp' }).map(([key, dir]) => [key, path.join(isolatedRoot, dir)]));
+for (const directory of Object.values(isolated)) fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
 const checks = [], requests = [], externalRequests = [], errors = [], held = [];
-let app, page, origin;
+let app, page, origin, failure;
+const identities = [];
 
 const duplicate = '这两个同文问题应分别跳到自己的位置。';
 const literal = '<b id="history-injected">这是问题原文，不应创建 HTML</b> & 保留符号';
@@ -89,11 +103,16 @@ const server = http.createServer(async (request, response) => {
   }
 });
 async function launch() {
-  const env = { ...process.env, OPENBOT_USERDATA: data };
-  for (const key of ['ELECTRON_RUN_AS_NODE', 'NODE_OPTIONS', 'OPENBOT_API_KEY', 'XAI_API_KEY', 'GROK_API_KEY', 'OPENBOT_API_BASE', 'GROK_API_BASE']) delete env[key];
+  candidateSealed();
+  const env = { ...isolated, OPENBOT_USERDATA: data, PATH: '/usr/bin:/bin', LANG: 'en_US.UTF-8', TZ: process.env.TZ || 'UTC' };
   app = await _electron.launch({ executablePath: appPath ? path.join(appPath, 'Contents/MacOS/OpenBot') : require('electron'),
     args: appPath ? [] : [repo], cwd: repo, env, timeout: 45000 });
   page = await app.firstWindow();
+  const identity = await app.evaluate(({ app }) => ({ version: app.getVersion(), packaged: app.isPackaged, appPath: app.getAppPath(), userData: app.getPath('userData') }));
+  assert.equal(identity.userData, data); assert.equal(identity.packaged, Boolean(appPath));
+  assert.equal(identity.appPath, appPath ? path.join(appPath, 'Contents/Resources/app.asar') : repo);
+  if (candidateIdentity) assert.equal(identity.version, candidateIdentity.version);
+  identities.push(identity);
   page.on('pageerror', error => errors.push(error.message));
   page.on('request', request => { if (/^https?:/.test(request.url()) && !request.url().startsWith(origin + '/')) externalRequests.push(request.url()); });
   await page.waitForSelector('#chat-input');
@@ -104,6 +123,18 @@ async function launch() {
   await (await app.browserWindow(page)).evaluate(window => window.setSize(1440, 940));
   await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
   await settle();
+}
+async function closeApp() {
+  if (!app) return;
+  const closing = app; app = null; page = null;
+  try {
+    teardown.push(await gracefulClose(closing, out, { timeoutMs: 60000 }));
+    const startedAt = new Date().toISOString();
+    try { const result = await waitForProfileArchive({ home: data, archiveRoot: data + '.unified-recovery', timeoutMs: 30000 });
+      if (appPath) assert.equal(result.status, 'complete');
+      profileArchives.push({ ok: true, home: data, helperAbsent: true, startedAt, finishedAt: new Date().toISOString(), result });
+    } catch (error) { profileArchives.push({ ok: false, home: data, startedAt, code: error.code, message: error.message }); throw error; }
+  } catch (error) { if (error.quitProof) teardown.push(error.quitProof); throw error; }
 }
 const nav = () => page.locator('#chat-history-list button.chat-history-item');
 const rail = () => page.locator('#chat-history-rail button.chat-history-rail-item');
@@ -302,17 +333,15 @@ async function send(text, requestNumber) {
   assert.deepEqual(after.bots[0].messages.slice(0, initialAlpha.length), initialAlpha, 'legacy messages and their original IDs stay exact');
   assert.deepEqual(after.bots[1].messages, initialBeta, 'other Bot conversation stays exact');
   assert.equal(after.bots[2].messages.length, 0); assert.equal(after.bots[3].messages.length, 1);
-  await app.close(); app = null; await launch(); await openHistory();
+  await closeApp(); await launch(); await openHistory();
   const identity = await app.evaluate(({ app }) => ({ version: app.getVersion(), packaged: app.isPackaged,
     appPath: app.getAppPath(), userData: app.getPath('userData') }));
   check('Cold restart preserves exact histories and new messages without replay, cross-Bot mutation or external requests',
     await nav().count() === 26 && await rail().count() === 26 && requests.length === 2 && requests.every(request => request.model === 'history-history_alpha') &&
     identity.userData === data && !errors.length && !externalRequests.length && await page.locator('#sidebar').isHidden());
-  fs.writeFileSync(path.join(out, 'chat-history-navigation-verification.json'), JSON.stringify({ ok: true, checks, identity, errors,
-    requests: requests.map(request => ({ model: request.model, stream: request.stream })), externalRequests,
-    fixture: 'Four isolated Bots, 24+12 long owned rounds, legacy/duplicate IDs and text; two held localhost JSON HTTP requests plus bounded native delta events using actual active run IDs and explicitly controlled main-to-preload snapshot/progress events; no paid models, accounts, screens, CLI or user files' }, null, 2) + '\n');
   console.log('PASS chat history navigation: ' + checks.length + ' checks\n' + out);
 })().catch(async error => {
+  failure = { message: error.message, stack: error.stack };
   console.error(error);
   if (page) {
     await page.screenshot({ path: path.join(out, 'failure.png') }).catch(() => {});
@@ -328,6 +357,8 @@ async function send(text, requestNumber) {
   process.exitCode = 1;
 }).finally(async () => {
   for (const response of held) if (!response.writableEnded) response.end();
-  if (app) await app.close().catch(() => {});
+  try { await closeApp(); candidateSealed(); } catch (error) { failure ||= { message: error.message, stack: error.stack }; process.exitCode = 1; }
   server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
+  try { if (!failure) { assert(profileArchives.length && profileArchives.every(proof => proof.ok && proof.helperAbsent)); fs.rmSync(data, { recursive: true }); fs.rmSync(isolatedRoot, { recursive: true }); } } catch (error) { failure ||= { message: error.message, stack: error.stack }; process.exitCode = 1; }
+  fs.writeFileSync(path.join(out, 'chat-history-navigation-verification.json'), JSON.stringify({ ok: !failure, sourceSha256: sourceStart.sourceSha256, candidateIdentity, selectedApp: appPath || null, packaged: Boolean(appPath), checks, identities, normalQuit: teardown, profileArchives, errors, externalRequests, requests: requests.map(request => ({ model: request.model, stream: request.stream })), temporaryProfileRemoved: !fs.existsSync(data), failure, fixture: 'Four isolated Bots with long owned rounds; two held localhost JSON requests and bounded native delta events; no paid models, accounts, screens or user files' }, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
 });
