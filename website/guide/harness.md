@@ -1,80 +1,65 @@
 # 执行内核与健康检测
 
-Harness 决定一项 API 工具任务如何进行模型与工具循环。OpenBot 通过 `src/agent-driver.js` 接入驱动，自己继续持有 Bot 身份、权限、屏幕、长期记忆、派单和持久记录。选择内核不会新增权限。
+Harness 负责一次任务的模型与工具循环。OpenBot 通过薄 Adapter 接入驱动，自己持有 Bot 身份、记忆边界、权限、屏幕、任务与责任记录。切换内核不会增加权限，也不会重跑失败任务。
 
-如果还没有模型连接，先完成[模型配置](/guide/models)。需要了解任务与屏幕归属，可先读[架构概念](/concepts/architecture)。
+先完成[模型配置](/guide/models)，再为需要工具的 API Bot 选择执行路径。
 
-## 当前可选择的内核
+## 当前内核
 
-| 界面选项 | 驱动 ID | 当前实现 | 适用范围 |
-| --- | --- | --- | --- |
-| 跟随应用默认 | 空值 | 默认 Pi，可由应用启动环境明确调整 | 希望使用交付版本默认设置 |
-| Pi Agent | `pi` | `@earendil-works/pi-agent-core` 固定为 `1.3.0`，OpenBot Adapter `0.1.0` | API 工具任务的默认路径 |
-| OpenBot 工具循环 | `legacy` | 仓库已有工具循环，版本跟随 OpenBot | 明确选择的兼容路径 |
+| 选项 | 驱动 ID | 实现与用途 |
+| --- | --- | --- |
+| 跟随应用默认 | 空值 | 当前默认 DSH，可由明确的启动配置调整 |
+| DeepSeek Harness | `dsh` | 已打包的 Bot runtime，OpenBot Adapter `0.6.0`；API Bot 默认路径 |
+| Pi Agent | `pi` | `@earendil-works/pi-agent-core` `1.3.0`，Adapter `0.1.0`；显式辅助路径 |
+| OpenBot 工具循环 | `legacy` | 原有兼容循环，版本跟随 OpenBot |
 
-两条路径都已经存在。未知驱动会报错；Pi 加载或运行失败不会自动切换到 legacy，也不会重跑任务。
+DeepSeek模型API和DSH是两件事。默认使用DSH不要求绑定某个模型提供商；模型仍由每个Bot自己的连接决定。未知驱动报错，加载或执行失败不静默改用另一内核。
 
-DeepSeek 模型 API 与 DeepSeek Harness 是两件事。你可以配置兼容的 DeepSeek 模型服务，但当前没有接入、安装或验收 DeepSeek Harness 驱动。没有 Harness 市场、在线升级或多版本安装管理器。
+## 为一个 Bot 选择内核
 
-## 给一个 Bot 选择内核
+1. 确认 Bot 的模型连接与模型名。
+2. 在该 Bot 的设置或高级设置中选择执行内核；留空跟随应用默认。
+3. 按任务需要明确开启工具，保存后开始新任务。
+4. 主动检测当前组合，再用范围小、结果可检查的任务验证实际能力。
 
-1. 打开目标 Bot 的设置，确认它使用的 API 连接与模型。
-2. 在“工具执行 → 执行内核”选择 Pi Agent 或 OpenBot 工具循环。
-3. 需要工具任务时，显式开启该 Bot 的“启用工具执行”。
-4. 保存后开始新任务；已有轮次继续使用开始时固定的配置。
-5. 主动检测当前组合，再用一项范围明确的小任务验证所需能力。
+API Bot分别拥有自己的runtime profile、工作目录和运行锁。已绑定的CLI/ACP沿用自己的执行器和登录上下文，不会因为选择API内核就自动改变其订阅或权限。
 
-设置只作用于这个 Bot 的 API 工具任务。普通 API 聊天保留普通模型路径；已绑定的 CLI/ACP 在未开启 API 工具时使用自己的执行器、模型与会话机制，不经过这里选择的工具循环。
+## 插件和能力的边界
 
-工具开启后，普通 Bot 只可使用自己的独立浏览器屏幕。管理 Bot、文件和派单等能力还取决于主 Bot 身份及共享策略，不能通过换内核获取。
+DSH插件按Bot profile装配，使用已审核的本地配置，不等于任意上游插件都能一键安装或获得宿主权限。OpenBot继续校验工具参数、审批、取消和副作用边界。
+
+本版没有通用Harness在线升级市场。更新上游框架时固定版本、锁文件和Adapter契约，分别记录提供商与适配器版本，先验证拒绝、取消、停止、接管与不重放，再发布。
 
 ## 验证当前组合
 
-在 Bot 设置中主动点击模型与执行器检测。它发起一次最小任务，验证当前模型或订阅和所选执行路径是否都能完成请求；会使用少量服务额度。只查看已保存状态不会发送请求。
+在Bot设置中主动点击模型与执行器检测。这会发送实际最小请求，可能使用服务额度。安装成功、版本号正常或发现登录文件都不能证明订阅可用。
 
-API 检测使用所选 Pi 或 legacy 路径完成一次无工具校验。已绑定 CLI/ACP 且未开启 API 工具时，检测通过实际执行器在临时目录完成最小任务；ACP 权限请求拒绝。安装成功、版本命令正常或存在登录文件，都不能替代订阅可用的证据。
+| 状态 | 含义 |
+| --- | --- |
+| 未检测 | 当前组合没有有效检测记录 |
+| 检测中 | 请求尚未完成，可取消 |
+| 已验证可用 | 当时的模型和执行路径完成检测 |
+| 不可用 | 请求失败或未符合预期 |
+| 需重新检测 | 配置已变化或记录已过期 |
 
-| 状态 | 含义 | 操作 |
-| --- | --- | --- |
-| 未检测 | 当前组合没有有效检测记录 | 主动发起检测 |
-| 检测中 | 正在进行实际最小任务 | 等待结果，或取消检测 |
-| 已验证可用 | 当时的模型与执行路径均完成检测 | 再验证任务所需的具体能力 |
-| 不可用 | 检测失败或结果不符合预期 | 根据错误检查服务、模型与执行器 |
-| 需重新检测 | 检测过期或配置已变化 | 核对配置后再次检测 |
+记录有效期30分钟。地址、Key、模型、Harness或Adapter版本变化后，旧结果不能沿用。检测回执不保存凭据、提示词或回复正文；通过检测也不授予工具权限或证明浏览器业务已完成。
 
-记录有效期为 30 分钟。服务地址、Key、模型、连接、Harness、框架版本或 Adapter 版本变化后，旧组合的成功结果不能沿用。检测回执位于私有数据目录的 `agent-health.json`，不保存凭据、提示词或回复正文。
-
-健康状态不授予工具权限，也不证明模型能正确识别页面、点击目标或完成业务流程。浏览器能力仍要按[Computer Use 指南](/guide/computer-use)核查实际画面与结果。
-
-## 开发时明确选择兼容默认值
-
-以下命令在源码根目录运行，使用独立开发数据目录，并让未单独指定内核的 Bot 跟随 legacy：
-
-```shell
-OPENBOT_USERDATA="$HOME/Library/Application Support/openbot-dev" \
-  OPENBOT_AGENT_ENGINE=legacy npm start
-```
-
-Bot 已明确保存 `harness: "pi"` 时，仍使用 Pi。恢复默认 Pi 可去掉 `OPENBOT_AGENT_ENGINE` 后重新启动；这两种启动方式都不会恢复或重跑中断任务。
-
-只读查看本地交付的驱动描述，无需模型 Key：
-
-```shell
-node -e 'const d=require("./src/agent-driver"); console.log(d.describeAgentDriver("pi")); console.log(d.describeAgentDriver("legacy"))'
-```
-
-## 开发者应保持的契约
+## 开发者契约
 
 | 责任 | 持有方 |
 | --- | --- |
-| 单次模型与工具调度 | Pi Adapter 或 legacy 工具循环 |
-| 工具清单、参数校验、授权与拒绝去重 | OpenBot 共享工具策略 |
-| 步数、超时、取消、连续错误与重复调用限制 | OpenBot 策略与驱动契约 |
-| 接管、交还、观察代次与停止旧输入 | OpenBot Computer Use |
-| 身份、记忆、任务账本、动作额度与审计 | OpenBot 持久层 |
+| 单次模型和工具调度 | DSH/Pi Adapter 或兼容循环 |
+| 工具清单、校验、授权与拒绝去重 | OpenBot共享工具策略 |
+| 步数、超时、取消与重复调用限制 | OpenBot策略与驱动契约 |
+| 接管、交还、新观察和停止旧输入 | OpenBot Computer Use |
+| 身份、记忆、任务与审计 | OpenBot持久层 |
 
-Pi 以薄 Adapter 接入，沿用 OpenBot 模型网关。工具串行执行；一个模型回复对同一屏幕最多执行一次有效且获准的输入动作，后续输入要求先取得新观察。不同 Bot 可并行，但这不等于外部动作恰好执行一次。
+只读查看当前打包的驱动描述，不调用模型：
 
-升级上游框架时，固定依赖与锁文件，分别记录上游版本和 Adapter 版本，验证授权拒绝、取消、超时、非法参数、接管后新观察和重启不重放，再验证最终 App。不要把上游最新包直接替换进在途任务。
+```shell
+node -e 'const d=require("./src/agent-driver"); for(const id of ["dsh","pi","legacy"]) console.log(d.describeAgentDriver(id))'
+```
 
-源码边界见 `src/agent-driver.js`、`src/pi-agent.js`、`src/tools.js` 与 `src/agent-health.js`。准备贡献实现时继续[开发与贡献](/development/contributing)；需要主脑分工时继续[贾维斯模式](/guide/jarvis)。
+显式配置 `OPENBOT_AGENT_ENGINE=legacy` 可改变未单独保存内核的Bot默认值；Bot已明确选择的内核保持。源码入口为 `src/agent-driver.js`、`src/dsh-agent.js`、`src/pi-agent.js` 与 `src/tools.js`。
+
+继续阅读[主脑委派](/guide/jarvis)、[浏览器工作屏幕](/guide/computer-use)或[参与贡献](/development/contributing)。

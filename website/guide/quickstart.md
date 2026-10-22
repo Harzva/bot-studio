@@ -1,8 +1,8 @@
 # 快速开始
 
-本页以 **0.9.1 预发布版**为基线，先在 Mac 上完成一次真实对话，再验证一项可检查的小任务。自建 Linux Node 是可选执行位置，不是启动 OpenBot 的前提。
+本页面向 **0.10.9 源码预览**，先在 Mac 上完成一次真实对话，再验证一项可检查的小任务。自建 Linux Node 是可选执行位置，不是启动 OpenBot 的前提。
 
-先了解[三档使用门槛](/guide/requirements)：本机使用 → 手机同 Wi-Fi 连接 Mac（待接通）→ 持续在线的自建主机。普通用户可以从本机使用起步，后面按需增加。
+先了解[三档使用门槛](/guide/requirements)：本机使用 → 手机同局域网连接 Mac（独立原型）→ 持续在线的自建主机。普通用户可以从本机使用起步，后面按需增加。
 
 ## 1. 选择启动方式
 
@@ -12,21 +12,29 @@
 | 源码启动 | 调试、贡献代码 | Node.js 22.19.0 或更新版本、npm |
 | 自建 Node | 让浏览器任务在自选服务器执行 | 已可运行的桌面端、Linux 与 Docker |
 
-安装包和源码归档的版本、校验值以仓库 `releases/manifest.json` 为准。当前交付包含本地产物，不能假定 GitHub 上已经有同版附件；1.0.0 尚未正式发布。
+公开下载与附件校验以 [GitHub Releases](https://github.com/Harzva/openbot/releases) 为准。仓库中的本地交付记录不保证同版附件已公开；1.0.0尚未发布。源码、包和各端能力见[验证状态](/guide/status)。
 
 ## 2. 启动应用
 
 安装包：打开 DMG，将 `OpenBot.app` 拖入“应用程序”，再打开。当前包采用 ad-hoc 签名，尚未 Apple 公证。已有用户先退出旧应用并备份整个数据目录。
 
-源码：在仓库根目录执行以下命令，使用独立开发数据目录：
+源码：先取得仓库，再在仓库根目录执行以下命令，使用独立开发数据目录：
 
 ```shell
 node --version
+git clone https://github.com/Harzva/openbot.git
+cd openbot
 npm ci
 OPENBOT_USERDATA="$HOME/Library/Application Support/openbot-dev" npm start
 ```
 
 不要让源码运行与日常安装共用数据目录。目录中会保存 Bot 身份、对话、任务、凭据与浏览器登录状态；不要把它放进 Git 仓库。
+
+## 复用本机智能体
+
+如果已有受支持的CLI智能体，先在原程序完成安装与登录，再打开侧栏底部“智能体工作空间”，查看检测结果并显式接入。对应Bot固定绑定该执行器与登录上下文；单Bot对话可沿用原订阅，不要求再填一份模型API Key。
+
+扫描到程序不等于已验证登录、额度或全部能力。自动拆解与工具编排仍按API主Bot的现有条件执行，不能把CLI单Bot聊天当作已接通CLI主脑。
 
 ## 3. 保存一个模型连接
 

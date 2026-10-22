@@ -1,27 +1,53 @@
 import { defineConfig } from 'vitepress'
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { outlineLifecycleGuard } from './outline-lifecycle.mjs'
+
+const githubMark = readFileSync(new URL('../../renderer/assets/app-logos/github.svg', import.meta.url), 'utf8').replace('fill="#181717"', 'fill="currentColor"')
+const require = createRequire(import.meta.url)
+const companionBrand = require('../../renderer/openbot-brand.js')
+// Build-time rendering of the app's own produce-companion cast (fruit,
+// vegetable and spirit characters, garlic included). No runtime fetch; the
+// shared character stylesheet ships once per page, each avatar inline without
+// its own copy.
+const produceCharacters = require('../../renderer/openbot-produce-characters.js')
+const produceAvatars = Object.fromEntries(
+  produceCharacters.characters.map(character => [
+    character.id,
+    produceCharacters.svg(character.id, { state: 'idle', size: 128, withStyle: false, label: character.name }),
+  ]),
+)
 
 export default defineConfig({
   lang: 'zh-CN',
-  title: 'OpenBot 开发者文档',
-  description: 'OpenBot 开源常驻 Bot 工作台：模型、Harness、自建节点与浏览器工作屏幕。',
+  title: 'OpenBot',
+  description: '把事情交给你的 Bot 团队。一个主脑，和一群各有所长的伙伴；模型与运行设备，由你选择。',
   base: process.env.OPENBOT_DOCS_BASE || '/',
-  cleanUrls: true,
-  srcExclude: ['README.md'],
+  cleanUrls: false,
+  srcExclude: ['README.md', 'PRODUCT.md', '**/*.surface.md'],
   lastUpdated: false,
+  // Build-time repository artwork only; no runtime fetch or user-provided HTML.
+  vite: { plugins: [outlineLifecycleGuard()], define: { __OPENBOT_COMPANION_MARK__: JSON.stringify(companionBrand.svg('current', true, true)), __OPENBOT_PRODUCE_AVATARS__: JSON.stringify(produceAvatars), __OPENBOT_PRODUCE_CSS__: JSON.stringify(produceCharacters.css) } },
+  sitemap: { hostname: 'https://harzva.github.io/openbot/' },
   head: [['link', { rel: 'icon', type: 'image/svg+xml', href: `${process.env.OPENBOT_DOCS_BASE || '/'}favicon.svg` }]],
   themeConfig: {
     logo: { light: '/openbot-mark.svg', dark: '/openbot-mark-white.svg', alt: 'OpenBot' },
     siteTitle: 'OpenBot',
+    socialLinks: [{ icon: { svg: githubMark }, link: 'https://github.com/Harzva/openbot', ariaLabel: 'OpenBot GitHub 仓库' }],
+    footer: { message: 'MIT 许可 · 源码预览', copyright: 'OpenBot / Harzva' },
     nav: [
-      { text: '开发者文档', link: '/', activeMatch: '^/(guide|concepts|$)' },
+      { text: '产品', link: '/', activeMatch: '^/$' },
+      { text: '开发者工具', link: '/tools', activeMatch: '^/tools' },
+      { text: '文档', link: '/guide/overview', activeMatch: '^/(guide|concepts|reference)/' },
       { text: '部署与连接', link: '/deployment/overview', activeMatch: '^/deployment/' },
-      { text: 'API 参考', link: '/reference/node-api', activeMatch: '^/reference/' },
-      { text: '参与贡献', link: '/development/contributing', activeMatch: '^/development/contributing' },
-      { text: '版本与状态', link: '/development/changelog', activeMatch: '^/development/changelog' }
+      { text: '参与贡献', link: '/development/contributing', activeMatch: '^/development/' }
     ],
     sidebar: [
       { text: '开始使用', items: [
-        { text: 'OpenBot 简介', link: '/' },
+        { text: 'OpenBot 简介', link: '/guide/overview' },
+        { text: '平台与下载', link: '/guide/platforms' },
+        { text: '支持范围与验证', link: '/guide/status' },
+        { text: '运行与数据', link: '/guide/runtime-and-data' },
         { text: '使用门槛与运行方式', link: '/guide/requirements' },
         { text: '本机快速开始', link: '/guide/quickstart' },
         { text: '接入你的模型', link: '/guide/models' }
@@ -34,9 +60,10 @@ export default defineConfig({
         { text: '主脑与任务委派', link: '/guide/jarvis' }
       ] },
       { text: '部署与连接', items: [
-        { text: '部署模式与使用路径', link: '/deployment/overview' },
+        { text: '选择运行环境', link: '/deployment/overview' },
         { text: '部署 Linux Node', link: '/deployment/self-host' },
         { text: '连接与网络', link: '/deployment/network' },
+        { text: '自托管应用授权', link: '/guide/app-authorizations' },
         { text: '官方托管（规划）', link: '/deployment/hosted' }
       ] },
       { text: '账号与数据（规划）', items: [
@@ -49,6 +76,8 @@ export default defineConfig({
         { text: '错误与恢复', link: '/reference/errors' }
       ] },
       { text: '开源开发', items: [
+        { text: '公开开发者工具', link: '/tools' },
+        { text: '官网与交互预览', link: '/development/website' },
         { text: '参与贡献', link: '/development/contributing' },
         { text: '版本记录', link: '/development/changelog' }
       ] }
@@ -60,7 +89,7 @@ export default defineConfig({
     darkModeSwitchLabel: '主题',
     lightModeSwitchTitle: '切换为浅色',
     darkModeSwitchTitle: '切换为深色',
-    notFound: { title: '页面未找到', quote: '请从文档导航选择页面，或搜索你要查找的内容。', linkLabel: '返回文档首页', linkText: '返回文档首页' },
+    notFound: { title: '页面未找到', quote: '请从文档导航选择页面，或搜索你要查找的内容。', linkLabel: '返回产品首页', linkText: '返回产品首页' },
     search: {
       provider: 'local',
       options: {

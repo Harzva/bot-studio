@@ -11,7 +11,7 @@ const { createNodeServer } = require('../../node/server.js')
 const markdown = readFileSync(new URL('../reference/node-api.md', import.meta.url), 'utf8')
 const home = mkdtempSync(join(tmpdir(), 'openbot-doc-api-'))
 const runtime = new NodeRuntime({ home, startChannels: false, log: () => {} })
-const server = createNodeServer({ runtime, log: () => {}, appVersion: '0.9.1' })
+const server = createNodeServer({ runtime, log: () => {}, appVersion: require('../../package.json').version })
 const checks = []
 
 function example(language, label) {

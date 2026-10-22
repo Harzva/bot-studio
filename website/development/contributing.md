@@ -1,6 +1,6 @@
 # 参与开发
 
-OpenBot 当前基线是 0.9.1 预发布版。本页面向已取得源码的协作者：先在独立数据目录运行，再用与改动相关的验证说明行为变化。
+当前文档面向OpenBot0.10.9源码预览。本页面向已取得源码的协作者：先在独立数据目录运行，再用与改动相关的验证说明行为变化。
 
 ## 准备开发环境
 
@@ -21,7 +21,7 @@ OPENBOT_USERDATA="$HOME/Library/Application Support/openbot-dev" npm start
 | 修改范围 | 先阅读的仓库文件 |
 | --- | --- |
 | 模型连接与解析 | `src/config.js`、`main.js`、`node/execution.js` |
-| Agent 执行内核 | `src/agent-driver.js`、`src/pi-agent.js`、`src/tools.js` |
+| Agent 执行内核 | `src/agent-driver.js`、`src/dsh-agent.js`、`src/pi-agent.js`、`src/tools.js` |
 | 浏览器与控制权 | `src/screen.js`、`src/screen-driver.js` |
 | Node 执行 | `node/execution.js`、`src/remote-execution.js` |
 | Linux 容器 | `deploy/node/Dockerfile`、`run-container.sh`、`entrypoint.sh` |
@@ -77,7 +77,10 @@ OPENBOT_E2E_APP="/path/to/OpenBot.app/Contents/MacOS/OpenBot" npm run test:upgra
 npm --prefix website ci
 npm --prefix website run dev
 npm --prefix website run build
+npm --prefix website run check:artifact
 ```
+
+同一份website源码用于wave和GitHub项目Pages；发布base均为`/openbot/`，不维护第二套正文。Pages只使用仓库内的构建产物和OIDC，无需云SSH或模型凭据。
 
 正文使用标准 Markdown，站内链接指向已存在路由。仓库源码路径使用行内代码，避免把仓库文件当作文档站可访问页面。版本和支持能力以实际发布证据为准。
 
@@ -87,6 +90,8 @@ npm --prefix website run build
 
 问题报告应包含版本、系统、模型/Harness 类型、最小步骤和脱敏错误。Key、Token、私人对话及浏览器资料不进入提交、截图、日志或问题描述。
 
-新增依赖时更新锁文件并记录上游来源、固定版本和许可，按实际引入内容维护 `THIRD_PARTY_LICENSES.txt`。目前本地 Git 交付与 GitHub 发布分别登记，不把本地标签等同远端发布。
+新增依赖时更新锁文件并记录上游来源、固定版本和许可，按实际引入内容维护 `THIRD_PARTY_LICENSES.txt`。本地Git交付、远端代码、Pages站点和安装包各自登记，不把本地标签或Actions构建等同公网发布。
+
+文档部署机制见[VitePress官方指南](https://vitepress.dev/guide/deploy#github-pages)和[GitHub Pages官方指南](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages)。
 
 相邻页面：[快速开始](/guide/quickstart)、[架构](/concepts/architecture)、[变更记录](/development/changelog)。

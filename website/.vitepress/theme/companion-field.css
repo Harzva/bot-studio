@@ -1,0 +1,518 @@
+/* A small, animated close to the product story: the app's own OB marks plus
+ * the produce companion cast from the character library. */
+.landing-final-cta.companion-field {
+  position: relative;
+  display: block;
+  min-height: 444px;
+  margin: 0 0 78px;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 12px;
+  background:
+    radial-gradient(120% 90% at 50% 108%, rgb(255 255 255 / 10%), transparent 58%),
+    radial-gradient(90% 70% at 50% 42%, color-mix(in srgb, var(--landing-action) 78%, #6d8bff), var(--landing-action)),
+    var(--landing-action);
+  color: #fff;
+  isolation: isolate;
+}
+
+.companion-field-art {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+}
+
+.companion-field-ripple-layer,
+.companion-brain-links {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.companion-field-ripple-layer {
+  z-index: 0;
+  overflow: hidden;
+}
+
+.companion-brain-links {
+  z-index: 1;
+  overflow: visible;
+}
+
+.companion-brain-links line {
+  stroke: rgb(255 255 255 / 66%);
+  stroke-width: 1.4px;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.companion-brain-cursor {
+  position: absolute;
+  z-index: 3;
+  display: block;
+  width: 46px;
+  height: 46px;
+  transform: translate(-50%, -50%);
+  filter: drop-shadow(0 2px 4px rgb(0 0 0 / 24%));
+  pointer-events: none;
+  user-select: none;
+}
+
+.companion-field:not([data-companion-state="running"]) .companion-brain-cursor,
+.companion-field:not([data-companion-state="running"]) .companion-brain-links,
+.companion-field[data-companion-focused="true"] .companion-brain-cursor,
+.companion-field[data-companion-focused="true"] .companion-brain-links {
+  display: none !important;
+}
+
+@media (pointer: fine) {
+  .companion-field[data-companion-brain-active="true"] {
+    cursor: none;
+  }
+
+  .companion-field[data-companion-brain-active="true"] .companion-copy h2,
+  .companion-field[data-companion-brain-active="true"] .companion-copy p {
+    cursor: text;
+  }
+
+  .companion-field[data-companion-brain-active="true"] .companion-copy a,
+  .companion-field[data-companion-brain-active="true"] .companion-copy button,
+  .companion-field[data-companion-brain-active="true"] .companion-copy select {
+    cursor: pointer;
+  }
+
+.companion-field[data-companion-brain-active="true"] .companion-copy input,
+.companion-field[data-companion-brain-active="true"] .companion-copy textarea {
+  cursor: text;
+}
+}
+
+.companion-field-ripple {
+  position: absolute;
+  width: 54px;
+  height: 54px;
+  border: 1px solid rgb(255 255 255 / 66%);
+  border-radius: 50%;
+  background: rgb(255 255 255 / 4%);
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(.8);
+  animation: companion-field-ripple-wave var(--companion-ripple-duration, 850ms) cubic-bezier(.18, .62, .3, 1) forwards;
+  pointer-events: none;
+}
+
+.companion-field-ripple::after {
+  position: absolute;
+  inset: 5px;
+  border: 1px solid rgb(255 255 255 / 34%);
+  border-radius: inherit;
+  content: '';
+  animation: companion-field-ripple-inner var(--companion-ripple-duration, 850ms) cubic-bezier(.18, .62, .3, 1) 80ms forwards;
+}
+
+@keyframes companion-field-ripple-wave {
+  12% {
+    opacity: .7;
+  }
+
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(1.14);
+  }
+}
+
+@keyframes companion-field-ripple-inner {
+  12% {
+    opacity: .55;
+  }
+
+  100% {
+    opacity: 0;
+    transform: scale(1.4);
+  }
+}
+
+.companion-face {
+  position: absolute;
+  z-index: 2;
+  display: block;
+  left: var(--face-x);
+  top: var(--face-y);
+  width: min(var(--face-size), 82px);
+  aspect-ratio: 1050 / 660;
+  transform: translate(-50%, -50%) rotate(var(--face-angle));
+  color: var(--face-color);
+}
+
+/* Character-library companions are square avatars from the app cast, not OB
+ * marks; they keep their authored look and idle motion at every size. */
+.companion-face--character {
+  aspect-ratio: 1;
+}
+
+.companion-cast,
+.companion-cast .obx-avatar {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.companion-cast .obx-avatar .obx-line {
+  stroke-width: 3.4;
+}
+
+/* The obx stylesheet freezes animations through [data-motion] on the svg
+ * itself; the field binds that state on the wrapper span instead. */
+.companion-field .companion-cast[data-motion="paused"] .obx-avatar * {
+  animation-play-state: paused !important;
+}
+
+.companion-face--shadow::after {
+  content: '';
+  position: absolute;
+  right: -18%;
+  bottom: -13%;
+  left: -18%;
+  height: 15%;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgb(24 24 27 / 30%), transparent);
+}
+
+/* The hand belongs to the character it waves with: the arm root sits inside
+ * the body silhouette, the offset stays well inside the face box so the arm is
+ * never left floating in the gap between two companions, and the mirrored
+ * scaleX makes the thumb point back at the body on either side instead of
+ * painting the same right hand twice. The horizontal offset lives on `left`
+ * (a percentage of the face box) rather than translateX, whose percentage
+ * would resolve against the hand's own width and put the two sides at
+ * different depths. */
+.companion-hand {
+  position: absolute;
+  z-index: 3;
+  bottom: 14%;
+  left: calc(50% + var(--hand-side, 1) * 27%);
+  width: 40%;
+  height: auto;
+  opacity: 0;
+  overflow: visible;
+  /* One outline for the whole hand (stroking each finger separately turned
+   * into black stripes at 26px wide) plus a soft drop so the white hand still
+   * separates from a white companion like the garlic. */
+  filter:
+    drop-shadow(0 0 .75px rgb(37 37 43))
+    drop-shadow(0 0 .75px rgb(37 37 43))
+    drop-shadow(0 1.2px 1.4px rgb(24 24 27 / 26%));
+  transform:
+    translateX(-50%)
+    rotate(calc(var(--hand-side, 1) * 15deg))
+    scale(.28)
+    scaleX(var(--hand-side, 1));
+  transform-origin: 50% 100%;
+  transition: opacity 200ms ease, transform 300ms cubic-bezier(.34, 1.56, .64, 1);
+  pointer-events: none;
+}
+
+.companion-hand-skin {
+  fill: #fff;
+  stroke: none;
+}
+
+.companion-hand-arm {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 7.5;
+  stroke-linecap: round;
+}
+
+.companion-field[data-companion-state="running"]:not([data-companion-focused="true"]) .companion-face.is-greeting .companion-hand {
+  opacity: 1;
+  transform:
+    translateX(-50%)
+    rotate(calc(var(--hand-side, 1) * 19deg))
+    scale(1)
+    scaleX(var(--hand-side, 1));
+}
+
+.companion-field[data-companion-state="running"]:not([data-companion-focused="true"]) .companion-face.is-greeting .companion-hand-palm {
+  animation: companion-hand-wave 430ms ease-in-out infinite alternate;
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+}
+
+@keyframes companion-hand-wave {
+  from {
+    transform: rotate(-13deg);
+  }
+
+  to {
+    transform: rotate(11deg);
+  }
+}
+
+.companion-field[data-companion-state="running"]:not([data-companion-focused="true"]) .companion-face {
+  animation: companion-field-body-float var(--face-float-duration, 3.8s) cubic-bezier(.45, .05, .55, .95) var(--face-float-delay, 0s) infinite;
+}
+
+.companion-field:not([data-companion-state="running"]) .companion-face,
+.companion-field[data-companion-focused="true"] .companion-face {
+  animation: none !important;
+  transform: translate(-50%, -50%) rotate(var(--face-angle));
+}
+
+@keyframes companion-field-body-float {
+  0%, 100% {
+    transform: translate(-50%, -50%) rotate(var(--face-angle));
+  }
+
+  30% {
+    transform: translate(-50%, calc(-50% - 4px)) rotate(calc(var(--face-angle) - 3deg));
+  }
+
+  66% {
+    transform: translate(-50%, calc(-50% + 3px)) rotate(calc(var(--face-angle) + 2deg));
+  }
+
+  84% {
+    transform: translate(-50%, calc(-50% - 2px)) rotate(calc(var(--face-angle) - 1deg));
+  }
+}
+
+.companion-face--tablet-hide,
+.companion-face--mobile-hide {
+  display: block;
+}
+
+.companion-mark,
+.companion-mark > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.companion-mark .ob-brand-eye-backing {
+  fill: var(--face-color) !important;
+  stroke: none !important;
+}
+
+.companion-mark .ob-brand-eye {
+  fill: #18181b !important;
+  stroke: none !important;
+  r: 38px;
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: translate(var(--companion-gaze-x, 0px), var(--companion-gaze-y, 0px));
+  transition: transform 140ms ease-out;
+}
+
+.companion-field[data-companion-state="running"]:not([data-companion-focused="true"]) .companion-face.is-blinking .ob-brand-eye {
+  animation: companion-field-eye-blink 380ms cubic-bezier(.4, 0, .2, 1) both;
+  transition: none;
+}
+
+.companion-field:not([data-companion-state="running"]) .ob-brand-eye,
+.companion-field[data-companion-focused="true"] .ob-brand-eye {
+  animation: none !important;
+  transform: none !important;
+  transition: none !important;
+}
+
+@keyframes companion-field-eye-blink {
+  0%, 22%, 80%, 100% {
+    transform: translate(var(--companion-gaze-x, 0px), var(--companion-gaze-y, 0px));
+  }
+
+  40% {
+    transform: translate(var(--companion-gaze-x, 0px), var(--companion-gaze-y, 0px)) scaleY(.52);
+  }
+
+  50%, 65% {
+    transform: translate(var(--companion-gaze-x, 0px), var(--companion-gaze-y, 0px)) scaleY(.06);
+  }
+}
+
+.companion-copy {
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  left: 26%;
+  width: min(54%, 680px);
+  transform: translateY(-50%);
+}
+
+.landing-final-cta.companion-field .companion-copy h2 {
+  margin: 0;
+  color: #fff;
+  font-size: clamp(28px, 3vw, 38px);
+  line-height: 1.2;
+  letter-spacing: -.03em;
+  text-wrap: balance;
+}
+
+.companion-copy > p {
+  max-width: 60ch;
+  margin: 10px 0 0;
+  color: rgb(255 255 255 / 92%);
+  font-size: 15px;
+  line-height: 1.7;
+}
+
+.companion-field-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px 14px;
+  margin-top: 20px;
+}
+
+.companion-motion-control {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 7px;
+}
+
+.companion-motion-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 13px;
+  border: 1px solid rgb(255 255 255 / 72%);
+  border-radius: 7px;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.3;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.companion-motion-toggle svg {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.6;
+}
+
+.companion-motion-toggle:hover:not(:disabled) {
+  border-color: #fff;
+  background: rgb(255 255 255 / 14%);
+}
+
+.companion-motion-toggle:disabled {
+  cursor: not-allowed;
+  opacity: .9;
+}
+
+.companion-motion-note {
+  max-width: 35ch;
+  margin: 0;
+  color: rgb(255 255 255 / 92%);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.companion-field a:focus-visible,
+.companion-field button:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 3px;
+}
+
+@media (max-width: 900px) {
+  .landing-final-cta.companion-field {
+    min-height: 420px;
+  }
+
+  .companion-face {
+    width: min(var(--face-size), 76px);
+  }
+
+  .companion-face--tablet-hide {
+    display: none;
+  }
+
+  .companion-copy {
+    left: 22%;
+    width: min(58%, 620px);
+  }
+}
+
+@media (max-width: 640px) {
+  .landing-final-cta.companion-field {
+    min-height: 520px;
+    margin-bottom: 54px;
+    border-radius: 9px;
+  }
+
+  .companion-face {
+    width: min(calc(var(--face-size) * .66), 54px);
+  }
+
+  .companion-face--character {
+    width: min(calc(var(--face-size) * .74), 60px);
+  }
+
+  .companion-face--mobile-hide {
+    display: none;
+  }
+
+  .companion-copy {
+    top: 51%;
+    left: 11%;
+    width: 78%;
+  }
+
+  .landing-final-cta.companion-field .companion-copy h2 {
+    font-size: clamp(25px, 7vw, 32px);
+    line-height: 1.22;
+  }
+
+  .companion-copy > p {
+    margin-top: 9px;
+    font-size: 14px;
+    line-height: 1.6;
+  }
+
+  .companion-field-actions {
+    gap: 10px;
+    margin-top: 17px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .companion-field .companion-face {
+    animation: none !important;
+    transform: translate(-50%, -50%) rotate(var(--face-angle));
+  }
+
+  .companion-field .ob-brand-eye {
+    animation: none !important;
+    transform: none !important;
+    transition: none !important;
+  }
+
+  .companion-field .companion-cast .obx-avatar * {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  .companion-field .companion-hand {
+    display: none;
+  }
+
+  .companion-motion-toggle {
+    transition: none !important;
+  }
+}

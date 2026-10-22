@@ -1,6 +1,6 @@
 # 浏览器 Computer Use
 
-OpenBot 0.9.1 提供每个 Bot 独立的 **Chromium 浏览器工作屏幕**，支持本机 Mac 与显式连接的自建 Linux Node。当前没有完整操作系统桌面、任意桌面应用或虚拟机控制接口。
+OpenBot提供每个 Bot 独立的 **Chromium 浏览器工作屏幕**，支持本机 Mac 与显式连接的自建 Linux Node。当前没有完整操作系统桌面、任意桌面应用或虚拟机控制接口。
 
 ## 开始一项浏览器任务
 

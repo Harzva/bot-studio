@@ -3,26 +3,42 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright-core'
+import { documentRoutes } from './document-routes.mjs'
 
 const siteUrl = new URL(process.env.OPENBOT_DOCS_URL || 'http://127.0.0.1:4177')
 assert(!siteUrl.search && !siteUrl.hash, 'OPENBOT_DOCS_URL must not contain a query or fragment')
 const basePath = siteUrl.pathname.replace(/\/+$/, '')
 const base = siteUrl.origin + basePath
-const pathFor = route => basePath + route
+const pathFor = route => basePath + (route === '/' ? '/' : route + '.html')
+const urlFor = route => siteUrl.origin + pathFor(route)
 const output = resolve(process.env.OPENBOT_DOCS_EVIDENCE || fileURLToPath(new URL('../../../developer-docs-evidence', import.meta.url)))
 const executablePath = process.env.OPENBOT_DOCS_BROWSER || [
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'
 ].find(existsSync)
 assert(executablePath, 'Set OPENBOT_DOCS_BROWSER to an installed Chromium/Chrome executable')
-const routes = ['/', '/guide/requirements', '/guide/quickstart', '/guide/models', '/guide/harness', '/guide/computer-use', '/guide/jarvis',
-  '/deployment/overview', '/deployment/self-host', '/deployment/network', '/deployment/hosted', '/concepts/architecture', '/concepts/bot-communication',
-  '/reference/node-api', '/reference/configuration', '/reference/errors', '/development/contributing', '/development/changelog',
-  '/concepts/official-accounts', '/development/account-stack']
+const routes = documentRoutes
 const checks = [], errors = [], failedRequests = [], documents = new Map()
 let browser, page, failure
 mkdirSync(output, { recursive: true })
 const pass = name => { checks.push(name); console.log('PASS | ' + name) }
+async function settleMotion() {
+  await page.evaluate(async () => {
+    await new Promise(requestAnimationFrame)
+    const finite = document.getAnimations().filter(animation => Number.isFinite(animation.effect?.getComputedTiming().endTime))
+    await Promise.all(finite.map(animation => animation.finished.catch(() => {})))
+    await new Promise(requestAnimationFrame)
+  })
+}
+async function sidebarClosed() {
+  await settleMotion()
+  const state = await page.locator('.VPSidebar').evaluate(element => {
+    const style = getComputedStyle(element)
+    return { right: element.getBoundingClientRect().right, display: style.display, visibility: style.visibility, opacity: Number(style.opacity) }
+  })
+  assert(state.right <= 1 || state.display === 'none' || state.visibility === 'hidden' || state.opacity === 0, 'Mobile sidebar has not visually closed')
+}
+
 try {
   browser = await chromium.launch({ executablePath, headless: true })
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, permissions: ['clipboard-read', 'clipboard-write'] })
@@ -32,36 +48,40 @@ try {
     if (request.failure()?.errorText !== 'net::ERR_ABORTED') failedRequests.push({ url: request.url(), error: request.failure()?.errorText })
   })
   for (const route of routes) {
-    const response = await page.goto(base + route, { waitUntil: 'networkidle' })
+    const response = await page.goto(urlFor(route), { waitUntil: 'networkidle' })
     assert.equal(response.status(), 200, route)
-    await page.locator('main h1').waitFor()
+    const contentSelector = route === '/' ? '.product-landing' : '.VPContent'
+    await page.locator(contentSelector + ' h1').waitFor()
     assert((await page.title()).includes('OpenBot'), 'Missing brand title on ' + route)
-    documents.set(route, await page.evaluate(() => ({
+    documents.set(route, await page.evaluate(selector => ({
       ids: Array.from(document.querySelectorAll('[id]'), el => el.id),
-      links: Array.from(document.querySelectorAll('main a[href]'), el => el.href)
-    })))
+      links: Array.from(document.querySelectorAll(selector + ' a[href]'), el => ({ href: el.href, rawHref: el.getAttribute('href') }))
+    }), contentSelector))
   }
   pass(`${routes.length} built documentation routes render with a title and heading`)
   let anchors = 0
-  for (const [from, document] of documents) for (const href of document.links) {
+  for (const [from, document] of documents) for (const link of document.links) {
+    const href = link.href
     const url = new URL(href)
     if (url.origin !== siteUrl.origin) continue
+    const belongsToSite = url.pathname === basePath || url.pathname.startsWith(basePath + '/')
+    if (!belongsToSite && /^(?:https?:)?\/\//.test(link.rawHref)) continue
     assert(url.pathname === basePath || url.pathname.startsWith(basePath + '/'), 'Internal link escapes the documentation base from ' + from + ': ' + href)
     const route = url.pathname.slice(basePath.length).replace(/\.html$/, '').replace(/\/$/, '') || '/'
     assert(documents.has(route), 'Unknown internal route from ' + from + ': ' + href)
     if (url.hash) { assert(documents.get(route).ids.includes(decodeURIComponent(url.hash.slice(1))), 'Missing internal anchor from ' + from + ': ' + href); anchors++ }
   }
   pass('all article links and ' + anchors + ' heading anchors resolve')
-  await page.goto(base + '/', { waitUntil: 'networkidle' })
+  await page.goto(urlFor('/guide/overview'), { waitUntil: 'networkidle' })
   assert(await page.locator('.VPSidebar').isVisible())
   assert(await page.locator('.VPDocAsideOutline').isVisible())
   await page.locator(`.VPNavBarMenu a[href=${JSON.stringify(pathFor('/deployment/overview'))}]`).click()
-  await page.waitForURL(base + '/deployment/overview')
+  await page.waitForURL(urlFor('/deployment/overview'))
   await page.locator(`.VPSidebar a[href=${JSON.stringify(pathFor('/reference/node-api'))}]`).click()
-  await page.waitForURL(base + '/reference/node-api')
+  await page.waitForURL(urlFor('/reference/node-api'))
   pass('header, left navigation and right page outline are usable')
   await page.locator(`.VPSidebar a[href=${JSON.stringify(pathFor('/concepts/bot-communication'))}]`).click()
-  await page.waitForURL(base + '/concepts/bot-communication')
+  await page.waitForURL(urlFor('/concepts/bot-communication'))
   // Client-side routing changes the URL before the asynchronous article render.
   await page.waitForFunction(() => document.querySelector('main h1')?.innerText.replace(/\u200b/g, '').trim() === 'Bot 协作与通信边界', null, { timeout: 10000 })
   // VitePress adds a zero-width permalink child to headings.
@@ -69,9 +89,9 @@ try {
   const communication = await page.locator('main').innerText()
   assert(communication.includes('内部函数接口') && communication.includes('HTTP(S) JSON'))
   assert(communication.includes('A2A Adapter') && communication.includes('待开发') && communication.includes('不同账号'))
-  await page.screenshot({ animations: 'disabled', path: resolve(output, 'communication-desktop.png') })
+  await page.screenshot({ path: resolve(output, 'communication-desktop.png') })
   pass('communication boundaries are reachable and distinguish existing interfaces from the planned cross-account adapter')
-  await page.goto(base + '/reference/node-api', { waitUntil: 'networkidle' })
+  await page.goto(urlFor('/reference/node-api'), { waitUntil: 'networkidle' })
   const group = page.locator('.vp-code-group').first()
   await group.locator('.tabs label').filter({ hasText: /^Python$/ }).click()
   await group.locator('.language-python.active').waitFor()
@@ -86,13 +106,13 @@ try {
   const clipboard = await page.evaluate(() => navigator.clipboard.readText())
   assert(clipboard.includes('process.env.OPENBOT_TOKEN') && clipboard.includes('await fetch'))
   pass('copy code writes the selected example to clipboard')
-  await page.keyboard.press('Meta+k')
+  await page.keyboard.press(process.platform === 'darwin' ? 'Meta+k' : 'Control+k')
   const search = page.locator('.VPLocalSearchBox')
   await search.waitFor({ state: 'visible' })
   await search.locator('input[type="search"]').fill('接管')
   await search.locator('a.result').first().waitFor()
   assert((await search.locator('a.result').count()) > 0)
-  await page.screenshot({ animations: 'disabled', path: resolve(output, 'search-desktop.png') })
+  await page.screenshot({ path: resolve(output, 'search-desktop.png') })
   await page.keyboard.press('Escape')
   await search.waitFor({ state: 'hidden' })
   pass('keyboard search returns Chinese results and Escape dismisses it')
@@ -117,40 +137,46 @@ try {
   await page.waitForFunction(() => document.documentElement.classList.contains('dark'))
   await page.reload({ waitUntil: 'networkidle' })
   assert(await page.evaluate(() => document.documentElement.classList.contains('dark')))
-  await page.screenshot({ animations: 'disabled', path: resolve(output, 'docs-dark.png') })
-  await page.screenshot({ animations: 'disabled', path: resolve(output, 'communication-dark.png') })
+  await page.screenshot({ path: resolve(output, 'docs-dark.png') })
+  await page.screenshot({ path: resolve(output, 'communication-dark.png') })
   await theme.click()
   await page.waitForFunction(() => !document.documentElement.classList.contains('dark'))
   pass('theme selection switches and survives reload')
   await page.goto(base + '/', { waitUntil: 'networkidle' })
-  await page.screenshot({ animations: 'disabled', path: resolve(output, 'docs-desktop.png') })
-  await page.goto(base + '/reference/node-api', { waitUntil: 'networkidle' })
-  await page.screenshot({ animations: 'disabled', path: resolve(output, 'api-desktop.png') })
+  await page.screenshot({ path: resolve(output, 'product-desktop.png') })
+  await page.goto(urlFor('/guide/overview'), { waitUntil: 'networkidle' })
+  await page.screenshot({ path: resolve(output, 'docs-desktop.png') })
+  await page.goto(urlFor('/reference/node-api'), { waitUntil: 'networkidle' })
+  await page.screenshot({ path: resolve(output, 'api-desktop.png') })
   await page.setViewportSize({ width: 390, height: 844 })
   assert(await page.getByRole('button', { name: '文档导航' }).isVisible())
   await page.getByRole('button', { name: '文档导航' }).click()
   await page.locator('.VPSidebar.open').waitFor()
+  await settleMotion()
+  await page.screenshot({ path: resolve(output, 'mobile-navigation-open.png') })
   await page.locator(`.VPSidebar a[href=${JSON.stringify(pathFor('/deployment/network'))}]`).click()
-  await page.waitForURL(base + '/deployment/network')
+  await page.waitForURL(urlFor('/deployment/network'))
   await page.locator('.VPSidebar.open').waitFor({ state: 'detached', timeout: 5000 })
+  await sidebarClosed()
   assert(!(await page.locator('.VPSidebar').getAttribute('class')).includes('open'))
   const width = await page.evaluate(() => ({ document: document.documentElement.scrollWidth, viewport: innerWidth }))
   assert(width.document <= width.viewport + 1, 'Page overflows mobile viewport')
-  await page.screenshot({ animations: 'disabled', path: resolve(output, 'docs-mobile.png') })
+  await page.screenshot({ path: resolve(output, 'docs-mobile.png') })
   pass('mobile sidebar opens, navigates, closes and avoids page overflow')
   await page.getByRole('button', { name: '文档导航' }).click()
   await page.locator('.VPSidebar.open').waitFor()
   await page.locator(`.VPSidebar a[href=${JSON.stringify(pathFor('/concepts/bot-communication'))}]`).click()
-  await page.waitForURL(base + '/concepts/bot-communication')
+  await page.waitForURL(urlFor('/concepts/bot-communication'))
   await page.waitForFunction(() => document.querySelector('main h1')?.innerText.replace(/\u200b/g, '').trim() === 'Bot 协作与通信边界', null, { timeout: 10000 })
   await page.locator('.VPSidebar.open').waitFor({ state: 'detached', timeout: 5000 })
+  await sidebarClosed()
   assert(await page.locator('main h1').isVisible())
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
-  await page.screenshot({ animations: 'disabled', path: resolve(output, 'communication-mobile.png') })
+  await page.screenshot({ path: resolve(output, 'communication-mobile.png') })
   pass('mobile navigation opens the communication document without page overflow')
   await page.goto(base + '/not-a-document', { waitUntil: 'networkidle' })
   assert(await page.getByText('页面未找到', { exact: true }).isVisible())
-  await page.getByRole('link', { name: '返回文档首页' }).click()
+  await page.getByRole('link', { name: '返回产品首页' }).click()
   await page.waitForURL(base + '/')
   pass('unknown URL has a localized recovery link')
   assert.equal(errors.length, 0, JSON.stringify(errors))
@@ -158,7 +184,7 @@ try {
   pass('no browser runtime errors or failed resource requests')
 } catch (error) {
   failure = { message: error.message, stack: error.stack }
-  if (page) await page.screenshot({ animations: 'disabled', path: resolve(output, 'site-failure.png') }).catch(() => {})
+  if (page) await page.screenshot({ path: resolve(output, 'site-failure.png') }).catch(() => {})
   console.error(error.stack)
   process.exitCode = 1
 } finally {

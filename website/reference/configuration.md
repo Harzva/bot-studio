@@ -1,5 +1,7 @@
 # 配置参考
 
+0.10.9 的[应用授权服务](/guide/app-authorizations)使用独立加密仓。服务器设置 `OPENBOT_KEYS_PASSPHRASE`，GitHub OAuth另需 `OPENBOT_GITHUB_CLIENT_ID`；Docker外部Bot入口可选 `OPENBOT_WITH_INTEGRATIONS=1`。这不迁移下方现有模型/渠道凭据，也不改变它们的保存方式。
+
 配置保存在各自运行环境的数据目录。桌面与 Node 独立保存配置；Fleet 包不携带模型凭据或活动浏览器会话，但可以包含记忆与摘要等资料。显式导入配置包与持续的多端同步是不同流程。
 
 ## 数据目录
@@ -49,7 +51,7 @@
 | `id` | Bot 的稳定 ID，节点与桌面配置需明确对应 |
 | `providerId` | 引用命名 API 连接 |
 | `model` | 显式模型；留空继承所选连接默认模型 |
-| `harness` | `pi`、`legacy`；留空跟随应用默认 |
+| `harness` | `dsh`、`pi`、`legacy`；留空跟随应用默认DSH |
 | `executionLocation` | `local` 或 `node`，用于任务与屏幕 |
 | `toolsEnabled` | 是否明确启用现有工具，不由模型或文档自动开启 |
 | `agent` | 已绑定的 CLI/ACP 执行器配置，沿用独立路径 |
