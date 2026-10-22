@@ -12,7 +12,7 @@ OpenBot 是一个在本机运行的常驻 Bot 应用：**对话交办 → 授权
 
 支持 Mac 本机浏览器工作屏幕，以及显式启用的自建 Node 浏览器任务、屏幕预览和人工接管。Node 使用自己的模型、Harness、持久任务与审批记录；桌面不自动复制模型凭据。已在阿里云 Linux 上完成两 Bot 浏览器、Mac 接管、真实模型读屏汇总和断线恢复验收。见[执行机器](docs/execution-hosts.md)。
 
-本工作树为 **0.10.17 团队模式，本机已安装**：电脑桥已与原生聊天导航优化合流，工作空间绑定 Codex/Claude 可逐条选择浏览器操作，保留原登录、模型、思考强度和额度；能力查询失败时保持按钮禁用，刷新成功后恢复。长历史支持简洁的键盘导航，“回到最新”按钮会让出阅读空间。使用方法见[电脑工具](docs/computer-tools.md)。电脑桥原始交付为源码；本工作树的团队模式候选已获用户授权，备份后安装至原 OpenBot 路径，保留原资料并完成普通启动，见[安装记录](docs/team-mode-installation.md)与[团队验收](docs/team-mode-native-verification.json)。此前0.10.16独立包保留历史范围。公开下载以 [GitHub Releases](https://github.com/Harzva/openbot/releases) 为准。
+本工作树为 **0.12.0 合流候选**：保留监督者独立授权与退出恢复、飞书、BOT API/MCP 和团队模式，整合统一执行器、BOT／工程／文件三视角、工程协作以及 DSH/Magpie 插件入口。源码测试、隔离界面、实际安装包和公开发布分别验收；当前候选尚未安装或发布。合流范围和多端发行边界见[合流说明](docs/consolidation.md)。公开下载以 [GitHub Releases](https://github.com/Harzva/openbot/releases) 为准。
 
 此前 0.10.2 已接通[组织工作空间](docs/org-workspaces-desktop.md)：从「设置 → 数据与同步 → 工作空间」打开，每空间群聊与 Bot 私聊分开，支持四种范围的显式记忆管理。本入口仅运行本机 API Bot 的无工具文字会话；CLI、工作空间绑定 Bot、Computer Use、节点会话、自动派单/学习和完整组织迁移仍未接通。实际包与默认资料保留验收见[0.10.2回执](docs/org-workspaces-verification.json)。
 
@@ -78,7 +78,7 @@ OPENBOT_USERDATA="$(mktemp -d "${TMPDIR:-/tmp}/openbot-dev.XXXXXX")" npm start
 
 ## 支持范围
 
-0.10.17 团队模式是本机已安装的预览版，1.0.0 留给后续正式版。组织空间会话仍限本机 API 无工具文字，未新增空间内 CLI、Node、Computer Use 或自动派单。远程屏幕限定为浏览器；不是完整 OS 桌面。带有限动作次数或页面完成条件的主任务暂不跨主机委派，独立节点任务继续执行自己的约束。已验证实际连接中断、租约到期、客户端崩溃及 Node 容器重启；物理 Mac 合盖与 72 小时常驻尚未实测。完整市场、多人同时控制、自动跨机器迁移记忆与文件、长期 L3/L4 验收仍待完成。见[执行机器](docs/execution-hosts.md)。
+当前 0.12.0 是组合候选，不能用独立分支的历史通过记录代替整包验收。传统组织空间文字会话、统一工作区和工程协作是不同入口，其可用执行器和权限由宿主分别检查。远程屏幕限定为浏览器；不是完整 OS 桌面。物理 Mac 合盖、72 小时常驻、多人同时控制与自动跨机器迁移记忆和文件仍未完整验收。Windows 尚无已验证 EXE，Android 的 Java 预览 APK 与未打包的 Kotlin 新壳分别管理，iOS 暂为 PWA 方向；详见[平台与合流范围](docs/consolidation.md)。
 
 Mac 包使用 ad-hoc 签名，尚未 Apple 公证；按系统提供的打开流程处理，不要求关闭 Gatekeeper。API 凭据沿用本地0600配置文件，不是系统钥匙串；升级前备份应保护整个数据目录。
 
