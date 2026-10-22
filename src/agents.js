@@ -494,7 +494,7 @@ function redactAgentError(text) {
 // Use the ACP stdio shape as the common representation; provider configuration
 // is built from a copy and never written into a CLI's global settings.
 function normalizeMcpServers(value) {
-  const invalid = () => { throw Object.assign(new Error('受控浏览器工具配置无效'), { code: 'BAD_AGENT_MCP_CONFIG' }); };
+  const invalid = () => { throw Object.assign(new Error('受控工具配置无效'), { code: 'BAD_AGENT_MCP_CONFIG' }); };
   if (value === undefined) return [];
   if (!Array.isArray(value) || value.length > 1) return invalid();
   const plain = v => v && typeof v === 'object' && !Array.isArray(v) &&
@@ -504,7 +504,7 @@ function normalizeMcpServers(value) {
     !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u.test(v);
   return Array.from(value, server => {
     if (!plain(server) || Object.keys(server).some(k => !['name', 'command', 'args', 'env'].includes(k)) ||
-        server.name !== 'openbot_browser' || !string(server.command, 4096) || !path.isAbsolute(server.command) ||
+        !['openbot_browser', 'openbot_settings'].includes(server.name) || !string(server.command, 4096) || !path.isAbsolute(server.command) ||
         !Array.isArray(server.args) || server.args.length > 32 || ![...server.args].every(v => string(v, 4096)) ||
         (server.env !== undefined && (!Array.isArray(server.env) || server.env.length > 32))) return invalid();
     const seen = new Set();
@@ -521,7 +521,7 @@ function normalizeMcpServers(value) {
 
 function assertMcpSupport(spec, transport, servers) {
   if (servers.length && (transport === 'acp' ? !spec.acp || (spec.adapter && spec.adapter.capabilities.mcp !== 'acp') : !['codex', 'claude'].includes(spec.id))) {
-    throw Object.assign(new Error('这个智能体执行方式尚未适配受控浏览器工具'), { code: 'AGENT_MCP_UNSUPPORTED' });
+    throw Object.assign(new Error('这个智能体执行方式尚未适配受控工具'), { code: 'AGENT_MCP_UNSUPPORTED' });
   }
 }
 
@@ -534,9 +534,9 @@ function appendMcpArgs(args, spec, servers) {
     const quote = value => JSON.stringify(value);
     const table = '{command=' + quote(server.command) + ',args=[' + server.args.map(quote).join(',') +
       '],env={' + Object.entries(env).map(([key, value]) => quote(key) + '=' + quote(value)).join(',') + '}}';
-    args.push('-c', 'mcp_servers.openbot_browser=' + table);
+    args.push('-c', 'mcp_servers.' + server.name + '=' + table);
   } else {
-    args.push('--mcp-config', JSON.stringify({ mcpServers: { openbot_browser: {
+    args.push('--mcp-config', JSON.stringify({ mcpServers: { [server.name]: {
       type: 'stdio', command: server.command, args: server.args, env
     } } }));
   }

@@ -555,10 +555,13 @@ function createOwnerSettingsActions({ invoke, getState, commitState, config, sto
     }
   }
   Object.defineProperties(action, { supports: { value: actionId => typeof actionId === 'string' && !reason(actionId) },
-    reason: { value: reason }, describe: { value: actionId => settingDefinition(actionId) ? clone(settingDefinition(actionId).argsSchema)
-      : typeof actionId === 'string' && Object.hasOwn(OWNER_ACTION_ARGUMENTS, actionId) ? clone(OWNER_ACTION_ARGUMENTS[actionId]) : null },
+    reason: { value: reason }, describe: { value: describeOwnerSettingsAction },
     supportedActions: { get: () => [...SETTINGS_CATALOG.map(entry => entry.id), ...Object.keys(CHANNELS), ...DIRECT].filter(actionId => !reason(actionId)) } });
   return action;
 }
 
-module.exports = { OWNER_SETTING_CHANNELS, createOwnerSettingsActions };
+function describeOwnerSettingsAction(actionId) {
+  return settingDefinition(actionId) ? clone(settingDefinition(actionId).argsSchema)
+    : typeof actionId === 'string' && Object.hasOwn(OWNER_ACTION_ARGUMENTS, actionId) ? clone(OWNER_ACTION_ARGUMENTS[actionId]) : null;
+}
+module.exports = { OWNER_SETTING_CHANNELS, createOwnerSettingsActions, describeOwnerSettingsAction };

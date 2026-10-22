@@ -37,7 +37,7 @@ const { AgentAdapterStore } = require('./src/agent-adapter-store');
 let agentAdapterStore;
 const { AgentWorkspaceService } = require('./src/agent-workspace-service');
 const { hasWorkspaceBinding, protectWorkspaceBindings, assertWorkspaceDispatch, sessionBotId,
-  createWorkspaceBrowserAuthority, assertWorkspaceBrowserAuthority } = require('./src/agent-workspace-binding');
+  createWorkspaceBrowserAuthority, assertWorkspaceBrowserAuthority, createWorkspaceSettingsAuthority, assertWorkspaceSettingsAuthority } = require('./src/agent-workspace-binding');
 const tasksLib = require('./src/tasks');
 const botExchange = require('./src/bot-exchange');
 const { createSupervisorHost } = require('./src/supervisor-host');
@@ -1669,14 +1669,34 @@ async function runAgentChat(event, streamId, r, turn) {
   }
 
   controller.execution = trackExecution((async () => {
+    let settingsBridge, workspaceSettingsAuthority;
     try {
+      guard();
+      const settingsSupported = transport === 'acp' ? spec.acp && (!spec.adapter || spec.adapter.capabilities.mcp === 'acp') : ['codex', 'claude'].includes(spec.id);
+      let settingsHint = '此执行器尚未接通 OpenBot 设置工具；不能声称已修改设置，也不能直接改配置文件绕过宿主。';
+      if (settingsSupported) {
+        const { createNativeSettingsTools, SETTINGS_INSTRUCTIONS } = require('./src/native-settings-tools');
+        const settingsGuard = () => {
+          guard();
+          if (workspaceSettingsAuthority) assertWorkspaceSettingsAuthority(currentState.bots.find(bot => bot.id === botId), workspaceSettingsAuthority, settingsBridge.mcpServers);
+        };
+        settingsBridge = await createNativeSettingsTools({ botId, guard: settingsGuard, signal: controller.signal,
+          nodePath: resolveDshNodeExecutable() || process.execPath, runId: streamId, abortRun: () => controller.abort(),
+          getDeps: (signal, current) => settingsDependencies(botId, { spaceId: null }, { runId: streamId, signal, guard: current, approveRun: run }),
+          onEvent: value => settingsToolEvent(value, { botId, runId: streamId }), trackDependency: turn?.trackDependency });
+        const bot = currentState.bots.find(bot => bot.id === botId);
+        if (hasWorkspaceBinding(bot)) workspaceSettingsAuthority = createWorkspaceSettingsAuthority({ bot,
+          mcpServers: settingsBridge.mcpServers, signal: controller.signal, guard });
+        settingsHint = SETTINGS_INSTRUCTIONS;
+      }
       guard();
       const out = await executionHost.runNativeTask({
         sessionKey: 'desktop:' + botId, botId,
         spec,
         transport,
         model: r.agent.model,
-        prompt: agents.composePrompt(organizationHint ? [{ role: 'system', content: organizationHint }, ...messages] : messages),
+        prompt: agents.composePrompt([{ role: 'system', content: [organizationHint, settingsHint].filter(Boolean).join('\n\n') }, ...messages]),
+        ...(settingsBridge ? { mcpServers: settingsBridge.mcpServers, ...(workspaceSettingsAuthority ? { workspaceSettingsAuthority } : {}) } : {}),
         cwd,
         signal: controller.signal,
         beforeExecute: guard,
@@ -1692,6 +1712,7 @@ async function runAgentChat(event, streamId, r, turn) {
           if (!sender.isDestroyed()) sender.send('llm:status', { streamId, status });
         }
       }, executionTarget(run));
+      await settingsBridge?.close();
       guard();
       toolHistory.finish(streamId, { status: 'done' });
       stageDesktopTerminal(event, controller, 'llm:done', { streamId, text: out.text, usage: null, model: out.model }, 'completed');
@@ -1709,6 +1730,7 @@ async function runAgentChat(event, streamId, r, turn) {
       }
       throw e;
     } finally {
+      await settingsBridge?.close();
       finishCompanionRun(streamId, controller);
     }
   })());

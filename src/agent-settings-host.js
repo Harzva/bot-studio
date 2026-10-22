@@ -244,9 +244,14 @@ function createAgentSettingsHost({ home, getState, commitState, getOrganization 
     assertOpen(); const deps = service.depsFor(actor);
     const trusted = Object.freeze({ ...hostCtx });
     return Object.freeze(Object.fromEntries(Object.entries(deps).map(([name, method]) => [name,
-      // Execution-bound context is host-owned. A tool context may carry UI
-      // metadata, but cannot replace its signal, run identity or guards.
-      (input, _toolCtx) => { assertOpen(); return method(input, trusted); }])));
+      // Execution identity and guards remain host-owned. The tool policy may
+      // only shorten the lifetime with its deadline signal; it cannot replace
+      // an aborted host signal with a fresh one or supply a different actor.
+      (input, toolCtx) => {
+        assertOpen();
+        const signal = toolCtx?.signal ? AbortSignal.any([...(trusted.signal ? [trusted.signal] : []), toolCtx.signal]) : trusted.signal;
+        return method(input, { ...trusted, signal });
+      }])));
   }
   async function prepareWorkspaceRuntime({ bot, scope, rootDir, signal } = {}) {
     assertOpen(); signal?.throwIfAborted();

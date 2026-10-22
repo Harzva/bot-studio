@@ -1194,6 +1194,27 @@ function appConnectionFeedback(payload, name, secrets) {
 }
 
 function encodeResult(ok, payload, secrets, details) {
+  if (ok && details?.settingsFeedback) {
+    const data = scrubSecrets(redact(payload), secrets);
+    // Secret field *schemas* are public, fixed code. Restore only schemas from
+    // our reviewed directory, never a schema/value supplied by an adapter or
+    // caller. Generic redaction would otherwise erase apiKey's definition and
+    // deeply nested enums before a new Agent can discover the action contract.
+    if (payload?.schema === 'openbot.agent-settings-capabilities/1' && Array.isArray(data.items)) {
+      const { describeRoute } = require('./agent-settings-adapter');
+      data.items.forEach((item, index) => {
+        if (payload.items?.[index]?.argsSchema) item.argsSchema = describeRoute(item.id, TOOLS);
+      });
+    }
+    const encoded = JSON.stringify({ ok: true, data });
+    if (encoded.length <= 16384) return encoded;
+    // Do not slice serialized JSON, lose a committed receipt, or suggest that
+    // an oversized result authorizes repeating a mutation.
+    return JSON.stringify({ ok: true, data: { resultTruncated: true, readbackRequired: true,
+      ...(typeof payload?.committed === 'boolean' ? { committed: payload.committed } : {}),
+      ...(typeof payload?.readbackAction === 'string' ? { readbackAction: payload.readbackAction } : {}),
+      message: '设置结果超过16KiB；请缩小查询或分页回读。不能据此确认全部结果，也不要重复写入。' } });
+  }
   const body = ok ? { ok: true, data: payload === undefined ? null : payload } : { ok: false, error: String(payload || '执行失败') };
   if (!ok && details && details.data && details.data.actionApplied) {
     body.actionApplied = true;
@@ -1216,6 +1237,9 @@ function addUsage(total, next) {
 }
 
 function publicArgs(name, args, secrets) {
+  // The unified adapter transports JSON as text for CLI/ACP schema parity.
+  // Never persist that payload (credentials, files or private configuration).
+  if (name === 'settings_manage') return { actionId: typeof args.actionId === 'string' ? args.actionId.slice(0, 200) : '', json: '[内容未保存]' };
   const safe = name.startsWith('browser_') ? publicBrowserData(args) : args;
   const clean = scrubSecrets(redact(safe), secrets);
   if (name === 'screen_type' && Object.hasOwn(clean, 'text')) clean.text = '[已隐藏输入内容]';
@@ -1367,6 +1391,12 @@ function createToolPolicy(opts) {
       const browserInput = BROWSER_INPUT_TYPES.has(name);
       const screenInput = /^screen_(click|type|key|scroll)$/.test(name) || name === 'desktop_launch' || browserInput;
       rememberSecrets(args, secrets);
+      if (name === 'settings_manage' && typeof args.json === 'string' && args.json.length <= 65536) {
+        try { JSON.parse(args.json, (key, value) => {
+          if (/api.?key|secret|password|authorization|credential|token/i.test(key) && typeof value === 'string' && value) secrets.add(value);
+          return value;
+        }); } catch (_) {}
+      }
       if (name === 'screen_type' && typeof args.text === 'string') secrets.add(args.text);
       if (['browser_fill', 'browser_select'].includes(name) && typeof args.value === 'string' && args.value) secrets.add(args.value);
       if (name === 'browser_dialog' && typeof args.promptText === 'string' && args.promptText) secrets.add(args.promptText);
@@ -1550,7 +1580,8 @@ async function execute(tool, args, deps, signal, timeoutMs, context) {
         data: data.actionApplied ? { ...data, requiresObservation: true } : data };
     }
     return queriedTask ? { ok: true, data: projectTaskQueryResult(data), taskQuery: true }
-      : { ok: true, data, ...(['app_connections_list', 'app_connection_call'].includes(tool.name) ? { appConnectionFeedback: tool.name } : {}) };
+      : { ok: true, data, ...(tool.name === 'settings_manage' ? { settingsFeedback: true } : {}),
+        ...(['app_connections_list', 'app_connection_call'].includes(tool.name) ? { appConnectionFeedback: tool.name } : {}) };
   } catch (error) {
     if (actionState.actionApplied) error.actionApplied = true;
     if (error.code === 'ABORTED') throw error;

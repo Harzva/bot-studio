@@ -3,6 +3,7 @@
 const { validBotId } = require('./persistence');
 const fail = (code, message) => Object.assign(new Error(message), { code });
 const browserAuthorities = new WeakMap();
+const settingsAuthorities = new WeakMap();
 const revision = state => Number.isSafeInteger(state?.agentWorkspaceRevision) && state.agentWorkspaceRevision >= 0 ? state.agentWorkspaceRevision : 0;
 function hasWorkspaceBinding(bot) {
   const binding = bot?.workspaceBinding;
@@ -61,6 +62,46 @@ function claimWorkspaceBrowserAuthority(bot, authority, target = {}) {
   return description;
 }
 
+// A separate lease for settings. A browser grant cannot open management tools,
+// and a settings grant cannot introduce any other MCP server or executable.
+function settingsBridgeIdentity(servers) {
+  const normalized = require('./agents').normalizeMcpServers(servers);
+  if (normalized.length !== 1 || normalized[0].name !== 'openbot_settings') {
+    throw fail('WORKSPACE_SETTINGS_AUTHORITY_REQUIRED', '设置授权只适用于本轮统一设置入口');
+  }
+  return JSON.stringify(normalized);
+}
+function createWorkspaceSettingsAuthority({ bot, mcpServers, signal, guard } = {}) {
+  if (!hasWorkspaceBinding(bot) || bot.agentWorkspaceNeedsSetup === true || bot.toolsEnabled !== false ||
+      bot.executionLocation !== 'local' || typeof guard !== 'function' || !signal?.addEventListener) {
+    throw fail('WORKSPACE_SETTINGS_AUTHORITY_REQUIRED', '需要当前已绑定智能体的本轮宿主设置授权');
+  }
+  const authority = Object.freeze(Object.create(null));
+  settingsAuthorities.set(authority, { identity: browserBindingIdentity(bot), bridge: settingsBridgeIdentity(mcpServers), signal, guard, claimed: false });
+  assertWorkspaceSettingsAuthority(bot, authority, mcpServers);
+  return authority;
+}
+function assertWorkspaceSettingsAuthority(bot, authority, mcpServers) {
+  const record = settingsAuthorities.get(authority);
+  if (!record || !bot || record.identity !== browserBindingIdentity(bot) || record.bridge !== settingsBridgeIdentity(mcpServers)) {
+    throw fail('WORKSPACE_SETTINGS_AUTHORITY_REQUIRED', '设置入口与当前智能体绑定或本轮授权不一致');
+  }
+  if (record.signal.aborted) throw fail('ABORTED', '本轮设置操作已停止');
+  const result = record.guard();
+  if (result && typeof result.then === 'function') {
+    Promise.resolve(result).catch(() => {});
+    throw fail('ASYNC_EXECUTION_GUARD', '设置授权检查必须同步完成');
+  }
+  if (result === false) throw fail('HOST_DENIED', '宿主已撤销本轮设置操作');
+  if (record.signal.aborted) throw fail('ABORTED', '本轮设置操作已停止');
+}
+function claimWorkspaceSettingsAuthority(bot, authority, mcpServers) {
+  assertWorkspaceSettingsAuthority(bot, authority, mcpServers);
+  const record = settingsAuthorities.get(authority);
+  if (record.claimed) throw fail('WORKSPACE_SETTINGS_AUTHORITY_USED', '本轮设置授权已经使用');
+  record.claimed = true;
+}
+
 /** Machine bindings come from the main process, never an ordinary renderer save. */
 function protectWorkspaceBindings(incoming, current) {
   if (revision(incoming) !== revision(current)) throw fail('AGENT_WORKSPACE_STALE', '智能体工作空间已更新，请刷新后重试');
@@ -116,4 +157,5 @@ function sessionBotId(key) {
 }
 
 module.exports = { hasWorkspaceBinding, protectWorkspaceBindings, assertWorkspaceDispatch, sessionBotId,
-  createWorkspaceBrowserAuthority, assertWorkspaceBrowserAuthority, claimWorkspaceBrowserAuthority };
+  createWorkspaceBrowserAuthority, assertWorkspaceBrowserAuthority, claimWorkspaceBrowserAuthority,
+  createWorkspaceSettingsAuthority, assertWorkspaceSettingsAuthority, claimWorkspaceSettingsAuthority };

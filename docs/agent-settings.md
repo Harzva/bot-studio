@@ -1,6 +1,6 @@
 # Agent 设置能力
 
-桌面 API Bot 可以通过九个固定工具读取和修改配置。DSH、Pi、legacy 三种内核共用同一宿主设置服务；身份来自实际运行的 Bot 和会话，不能通过提示词、`role`、目录或工具参数冒充主脑。设置提交复用现有存储、用户批准、取消、运行锁和提交前检查。
+统一入口是 `settings_manage`，新增 Agent 适配这一项工具即可查找、读取和修改已接入的设置；原有九项工具保留兼容。API 与支持 MCP 的原生执行器共用同一设置服务，接线和限制见[统一入口](agent-settings-unified.md)。身份来自实际运行的 Bot 和会话，不能通过提示词、`role`、目录或工具参数冒充主脑。设置提交复用现有存储、用户批准、取消、运行锁和提交前检查。
 
 可以直接告诉主脑：“把这份 Bot 配置应用到 A 研究空间的数据分析师”，或把严格 JSON / 支持的 GitHub 配置地址交给它。主脑先发现目标、读取版本再提交；空间组长只能修改当前空间。无需另建固定工作流。Bot 类提供初值，各空间实例分别保存后续设置、技能、插件配置、记忆和文件；已有实例不会随类修改自动改变。显式类共享版本及升级规则见[共享资料文档](bot-shared-assets.md)。原有设置能力的历史交付与点击范围见[验收回执](agent-settings-verification.json)，不能据此推定新增资产界面已经包含在旧安装包中。
 
@@ -10,6 +10,7 @@
 
 | 工具 | 用途 |
 | --- | --- |
+| `settings_manage` | 统一入口：使用明确动作 ID 和 JSON 对象文本；先调用 `settings.describe` 查询 |
 | `settings_describe` | 分页发现能力、配置字段、权限字段；按 `actionId` 查询其他设置的参数结构 |
 | `settings_read` | 读取 `class`、`instance`、`workspace` 或 `preferences` 的配置投影与整数版本 |
 | `settings_update` | 携带 `expectedRevision` 写入允许的配置字段 |
@@ -34,7 +35,7 @@
 }
 ```
 
-这是 `settings_action` 的参数示例，实际地址和模型由用户的服务决定。密钥仅在用户明确提供并批准时写入，设置读取、模型结果和审计不回显密钥。`actionId` 参数结构只对已有 owner action 提供；九个工具本身的参数由各自工具 schema 定义。
+这是兼容入口 `settings_action` 的参数示例，实际地址和模型由用户的服务决定。密钥仅在用户明确提供并批准时写入，设置读取、模型结果和审计不回显密钥。统一入口使用 `settings_manage({actionId:"connections.upsert",json:JSON.stringify(args)})`；通过 `settings.describe` 精确查询可获取对应的统一参数结构。
 
 ## 谁可以改什么
 

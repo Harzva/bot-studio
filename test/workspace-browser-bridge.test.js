@@ -9,12 +9,14 @@ const agents = require('../src/agents');
 const { AgentWorkspaceService } = require('../src/agent-workspace-service');
 const { normalizeCodexQuota } = require('../src/agent-workspace/quota.cjs');
 const { createWorkspaceBrowserAuthority, assertWorkspaceBrowserAuthority, assertWorkspaceDispatch, protectWorkspaceBindings } = require('../src/agent-workspace-binding');
+const { createWorkspaceSettingsAuthority } = require('../src/agent-workspace-binding');
 const HOST = 'local_73e92d36-27a2-48e2-ad1f-c8d203dab683';
 const TARGET = { hostId: HOST, screenDriverId: 'chromium-browser' };
 const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; };
 const quota = used => normalizeCodexQuota({ rateLimits: { limitId: 'codex', primary: { usedPercent: used, resetsAt: Date.now() / 1000 + 3600, windowDurationMins: 300 } } });
 const tools = () => [{ name: 'openbot_browser', command: process.execPath, args: ['/owned-only/proxy.cjs'],
   env: [{ name: 'OPENBOT_COMPUTER_BRIDGE_KEY', value: 'owned-browser-token' }] }];
+const settingsTools = () => tools().map(server => ({ ...server, name: 'openbot_settings' }));
 
 async function fixture(t, { realRunner = false } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openbot-workspace-browser-'));
@@ -59,6 +61,44 @@ async function fixture(t, { realRunner = false } = {}) {
     state: () => state, setQuota: value => { currentQuota = value; }, setInspector: value => { inspect = value; }, setAllowed: value => { allowed = value; },
     inspectReady: () => ({ models, modelStatus: 'live', quota: currentQuota, quotaStatus: 'live', inspectedAt: new Date().toISOString() }) };
 }
+
+test('settings: bound native execution forwards one settings bridge while retaining the executable, login, model and directory', async t => {
+  const f = await fixture(t, { realRunner: true }), controller = new AbortController(), mcpServers = settingsTools();
+  const before = structuredClone(f.bot('codex'));
+  const authority = createWorkspaceSettingsAuthority({ bot: f.bot('codex'), mcpServers, signal: controller.signal, guard: () => true });
+  const result = await f.run('codex', { mcpServers, workspaceSettingsAuthority: authority, signal: controller.signal });
+  const actual = JSON.parse(result.text);
+  assert.equal(actual.cwd, fs.realpathSync(f.cwd)); assert.equal(actual.login, f.login);
+  assert.equal(f.calls[0].bin, f.bins.codex); assert.equal(f.calls[0].model, 'owned-model');
+  assert(actual.args.some(arg => arg.startsWith('mcp_servers.openbot_settings=')));
+  assert.deepEqual(f.bot('codex'), before);
+  const persisted = fs.readFileSync(path.join(f.workspaceDir, 'workspace.json'), 'utf8');
+  assert(!persisted.includes('owned-browser-token')); assert(!persisted.includes('mcpServers'));
+  await assert.rejects(f.run('codex', { mcpServers, workspaceSettingsAuthority: authority }), { code: 'WORKSPACE_SETTINGS_AUTHORITY_USED' });
+});
+
+test('settings: copied tokens, browser grants and modified bridge configuration cannot grant settings access', async t => {
+  const f = await fixture(t), controller = new AbortController(), mcpServers = settingsTools();
+  const authority = createWorkspaceSettingsAuthority({ bot: f.bot('codex'), mcpServers, signal: controller.signal, guard: () => true });
+  const browser = f.authority().token;
+  for (const options of [
+    { mcpServers }, { mcpServers, workspaceSettingsAuthority: {} }, { mcpServers, workspaceBrowserAuthority: browser },
+    { mcpServers: tools(), workspaceSettingsAuthority: authority },
+    { mcpServers: mcpServers.map(s => ({ ...s, args: ['/another/proxy.cjs'] })), workspaceSettingsAuthority: authority }
+  ]) await assert.rejects(f.run('codex', options), { code: 'WORKSPACE_SETTINGS_AUTHORITY_REQUIRED' });
+  assert.equal(f.calls.length, 0);
+});
+
+test('settings: cancellation and binding changes invalidate the host lease before execution', async t => {
+  const f = await fixture(t), mcpServers = settingsTools(), controller = new AbortController();
+  const authority = createWorkspaceSettingsAuthority({ bot: f.bot('codex'), mcpServers, signal: controller.signal, guard: () => true });
+  controller.abort();
+  await assert.rejects(f.run('codex', { mcpServers, workspaceSettingsAuthority: authority }), { code: 'ABORTED' });
+  const next = createWorkspaceSettingsAuthority({ bot: f.bot('codex'), mcpServers, signal: new AbortController().signal, guard: () => true });
+  f.bot('codex').settingsRevision = (f.bot('codex').settingsRevision || 0) + 1;
+  await assert.rejects(f.run('codex', { mcpServers, workspaceSettingsAuthority: next }), { code: 'WORKSPACE_SETTINGS_AUTHORITY_REQUIRED' });
+  assert.equal(f.calls.length, 0);
+});
 
 test('ordinary bound execution preserves its fixed context and adds no browser configuration', async t => {
   const f = await fixture(t), before = structuredClone(f.bot('codex'));

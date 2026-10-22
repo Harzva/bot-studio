@@ -2,6 +2,8 @@
 
 2026-10-22。状态：独立工作树中的首批源码实现，尚未合入正在验收的桌面主线、打包或安装。目标仍是让主 BOT 管理全部 APP 设置；本批不等于全量设置已完成。
 
+续作：现已增加统一 `settings_manage` 入口及本机原生 MCP 接线，见[统一入口与最新验收](agent-settings-unified.md)。下述 29 个动作是首批增量，原始回执保留在对应首批提交中；最新源码摘要见 `agent-settings-unified-verification.json`。
+
 ## 已实现
 
 默认称呼统一为 Primary BOT（主 BOT）；保留用户自定义标签。复用九个设置工具和现有主进程处理器，新增 29 个可发现动作。应用当前主 BOT 是全局设置的实际执行者，身份由宿主绑定；改名字或徽章不会改变权限。原有类、实例、工作空间 Profile、插件与显示偏好的设置接口继续保留。
@@ -36,7 +38,7 @@ settings_action({ actionId: "appearance.language", args: { language: "en" } })
 
 ## 尚未完成
 
-- 外部 CLI/ACP 自身的聊天进程没有自动获得这九个设置工具。当前验证范围为本机 API BOT 的 DSH、Pi、Legacy 三种引擎；配置另一个执行器不等于给该执行器注入设置工具。
+- 本机普通聊天已补齐 Codex/Claude CLI 及支持 MCP 的 ACP 统一入口，含已绑定智能体工作空间。尚未适配 MCP 的执行器、远端 Node 与其他原生组织执行路径仍未补齐；实际供应商账号、打包后接线尚待验收。
 - 原有 `cli.unbind`、`cloud.deploy`、`state.export`、`state.import`、`state.reset` 仍明确不可用；本批没有绕开其事务边界。
 - API/MCP 新建调用凭据的安全交付、Magpie 安装入口、市场来源与模板管理、工作空间新建/成员管理、系统授权等尚需继续核对并补齐 Agent 入口。已有部分文件选择器依然需要用户选文件。本列表是已知缺口，不是全 APP 控件清点完成的声明。
 - 正在运行的 Agent 会话可能不满足 Meta 导入等操作的空闲条件；后续需设计会话结束后的可靠执行与结果交付。
