@@ -3911,8 +3911,9 @@
     }
 
     function cancelRun(run, actionNode) {
-      if (!run || !run.runId) return;
-      runCommand('stopRun', { runId: String(run.runId) }, function () { var page = currentPage(); if (page) loadDetail(page); }, null, actionNode);
+      var runId = run && (run.id || run.runId);
+      if (!runId) return;
+      runCommand('stopRun', { runId: String(runId) }, function () { var page = currentPage(); if (page) loadDetail(page); }, null, actionNode);
     }
 
     function openDelegateForm(task) {

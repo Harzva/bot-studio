@@ -249,7 +249,16 @@ async function close() {
   await until(()=>gates.has('CHILD_ALPHA'),'queued actual worker starts');
   check('Task updates preserve the exact composer, focus and unsent draft',await composer.evaluate((node,text)=>node.isConnected&&node.value===text&&document.activeElement===node,draft));
   assert.equal(await sent().locator('[data-handoff-details]:visible').count(),1);
-  await sent().locator('[data-handoff-task="'+children.alpha.id+'"] summary[data-handoff-menu-task]').click();
+  const alphaTask=sent().locator('[data-handoff-task="'+children.alpha.id+'"]');
+  const more=alphaTask.locator('summary[data-handoff-menu-task]');
+  await alphaTask.hover();
+  await more.hover();
+  check('Hover keeps More visible and interactive',await more.evaluate(node=>{
+    const actions=node.closest('.chat-handoff-task-actions');
+    const style=getComputedStyle(actions);
+    return node.isConnected&&node.getClientRects().length>0&&style.opacity==='1'&&style.pointerEvents==='auto'&&getComputedStyle(node).pointerEvents==='auto';
+  }));
+  await more.click();
   await sent().locator('[data-handoff-task="'+children.alpha.id+'"] [data-handoff-copy-id]').click();
   assert.deepEqual(await page.evaluate(()=>window.__handoffCopies),[children.alpha.id]);
   check('Copy action passes exact task ID to owned clipboard sink without touching OS clipboard',true);

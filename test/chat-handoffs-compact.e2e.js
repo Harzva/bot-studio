@@ -68,6 +68,15 @@ async function shot(page,name){await page.mouse.move(0,0);await page.locator('h1
     await row.locator('[data-handoff-open-task]').click();
     check('Task detail opens the exact task',JSON.stringify(await page.evaluate(()=>calls.at(-1)))==='["task","task_1"]');
     const more=row.locator('summary');
+    await more.hover();
+    check('More stays visible and interactive when the pointer reaches it',await more.evaluate(node=>{
+      const actions=node.closest('.chat-handoff-task-actions');
+      const style=getComputedStyle(actions);
+      return node.getClientRects().length>0&&style.opacity==='1'&&style.pointerEvents==='auto'&&getComputedStyle(node).pointerEvents==='auto';
+    }));
+    await more.click();
+    check('More opens by pointer after the task row is hovered',await row.locator('details').getAttribute('open')!==null);
+    await more.click();
     await more.focus();await page.keyboard.press('Enter');
     check('More opens with keyboard',await row.locator('details').getAttribute('open')!==null);
     await page.evaluate(()=>{opts.groups[0].items[0].status='running';remount()});

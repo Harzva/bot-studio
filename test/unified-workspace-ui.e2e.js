@@ -28,6 +28,7 @@ const relocatedFolder = path.join(evidence, 'authorized-folder-relocated');
 const searchMarker = 'UI_SEARCH_MARKER_' + process.pid + '_workspace';
 const projectTitle = 'Workspace UI verification project · 工程交付链与 Narrow Layout Verification';
 const localApiRequests = [];
+let localApiOutputChunks = 0;
 const heldApiResponses = [];
 fs.mkdirSync(authorizedFolder, { recursive: true });
 fs.writeFileSync(path.join(authorizedFolder, 'evidence.txt'), 'Authorized local test file.\n' + searchMarker + '\n<script>globalThis.__notExecuted = true</script>\n');
@@ -202,12 +203,15 @@ async function closeAndWaitForArchive() {
         localApiRequests.push({ method: request.method, path: request.url, model: parsed && parsed.model, stream: parsed && parsed.stream });
         response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
         response.write('data: ' + JSON.stringify({ choices: [{ delta: { content: deterministicReply } }] }) + '\n\n');
+        localApiOutputChunks += 1;
         let released = false;
         heldApiResponses.push({ release() {
           if (released || response.destroyed) return;
           released = true;
           response.write('data: ' + JSON.stringify({ choices: [{ delta: {}, finish_reason: 'stop' }] }) + '\n\n');
+          localApiOutputChunks += 1;
           response.write('data: [DONE]\n\n');
+          localApiOutputChunks += 1;
           response.end();
         }, response });
       });
@@ -1258,6 +1262,66 @@ async function closeAndWaitForArchive() {
       'native BOT selection should close the central Project detail');
     assert.deepEqual(await page.locator('#chat-input').evaluate(node => ({ value: node.value, start: node.selectionStart, end: node.selectionEnd, scrollTop: node.scrollTop })), finalLegacyInputState);
     accept('NAV01-native-bot-session-return', { botId: 'unified-ui-bot', through: ['project', 'files', 'file-preview'], sidebarPerspectivePreservedProjectDetail: true, nativeBotRowSelectionReturnedToChat: true, draft: finalLegacyInputState, persistence: 'same session only' });
+    await page.locator('.ouw-switcher-tab[data-ouw-view="projects"]').click();
+    await expectView('projects');
+    await page.locator('.ouw-project-title').filter({ hasText: 'Workspace UI verification project' }).click();
+    await page.waitForFunction(title => document.querySelector('[data-ouw-title]')?.textContent === title, projectTitle);
+    const cancelTaskGoal = 'UI-verified active run cancellation without output';
+    await page.getByRole('button', { name: 'Create task', exact: true }).click();
+    const cancelTaskForm = page.locator('[data-ouw-list] .ouw-inline-form');
+    await cancelTaskForm.locator('textarea').nth(0).fill(cancelTaskGoal);
+    await cancelTaskForm.locator('select').selectOption({ index: 0 });
+    await cancelTaskForm.locator('textarea').nth(1).fill('Stop this run before the owned loopback stream is released.');
+    await cancelTaskForm.getByRole('button', { name: 'Create task', exact: true }).click();
+    await page.waitForFunction(goal => document.querySelector('[data-ouw-title]')?.textContent === goal, cancelTaskGoal);
+    const cancelTask = await page.evaluate(async goal => {
+      const state = await window.grokbot.unifiedWorkspaceState({ spaceId: 'personal', scopeRevision: 1 });
+      return state.ok && state.tasks.find(item => item.goal === goal) || null;
+    }, cancelTaskGoal);
+    assert(cancelTask && cancelTask.id);
+    const startCountBeforeCancelRun = localApiRequests.length;
+    const outputChunksBeforeCancelRun = localApiOutputChunks;
+    await page.locator('.ouw-composer-host').getByRole('button', { name: 'Start task', exact: true }).click();
+    await waitForPagePredicate(async taskId => {
+      const detail = await window.grokbot.unifiedWorkspaceDetail({ spaceId: 'personal', scopeRevision: 1, ref: { type: 'WorkTask', id: taskId } });
+      return detail.ok && detail.entity.status === 'running' && (detail.runs || []).some(run => run.status === 'running');
+    }, String(cancelTask.id), { timeout: 20000 });
+    assert.equal(localApiRequests.length, startCountBeforeCancelRun + 1, 'the composer must dispatch exactly one cancellation-fixture request');
+    assert.equal(heldApiResponses.length, startCountBeforeCancelRun + 1, 'the active cancellation fixture must remain held until Stop run');
+    const cancelRunDetail = await page.evaluate(async taskId => window.grokbot.unifiedWorkspaceDetail({
+      spaceId: 'personal', scopeRevision: 1, ref: { type: 'WorkTask', id: taskId }
+    }), String(cancelTask.id));
+    const activeCancelRun = cancelRunDetail.runs.find(run => run.status === 'running');
+    assert(activeCancelRun && activeCancelRun.id && activeCancelRun.taskRef.id === cancelTask.id);
+    const cancelTaskActions = page.locator('.ouw-page:not([hidden]) .ouw-task-actions');
+    assert.equal(await cancelTaskActions.getByRole('button', { name: 'Stop run', exact: true }).count(), 1,
+      'the active task detail must expose its Stop run action');
+    await shot('task-detail-active-stop-run');
+    const outputChunksAtStop = localApiOutputChunks;
+    await cancelTaskActions.getByRole('button', { name: 'Stop run', exact: true }).click();
+    const stopReceipt = await waitForPagePredicate(async ({ taskId, runId }) => {
+      const detail = await window.grokbot.unifiedWorkspaceDetail({ spaceId: 'personal', scopeRevision: 1, ref: { type: 'WorkTask', id: taskId } });
+      const run = (detail.runs || []).find(item => item.id === runId);
+      if (!detail.ok || detail.entity.status !== 'canceled' || !run || run.status !== 'canceled') return false;
+      const thread = (detail.threads || []).find(item => item.primaryTaskId === taskId) || detail.threads?.[0];
+      if (!thread) return false;
+      const threadDetail = await window.grokbot.unifiedWorkspaceDetail({ spaceId: 'personal', scopeRevision: 1, ref: { type: 'Thread', id: thread.id } });
+      if (!threadDetail.ok || (threadDetail.messages || []).some(message => message.runId === runId && message.role === 'bot')) return false;
+      return { taskStatus: detail.entity.status, runStatus: run.status, threadId: thread.id, botOutputsForRun: 0 };
+    }, { taskId: String(cancelTask.id), runId: String(activeCancelRun.id) }, { timeout: 15000, message: 'Stop run should cancel the active run without committing bot output' });
+    await page.waitForTimeout(500);
+    assert(heldApiResponses[heldApiResponses.length - 1].response.destroyed,
+      'Stop run should abort the held loopback stream before it emits its final chunks');
+    assert.equal(localApiOutputChunks, outputChunksAtStop, 'no model-output chunks should arrive after Stop run');
+    assert.equal(localApiRequests.length, startCountBeforeCancelRun + 1, 'Stop run must not dispatch another model request');
+    assert.equal(await cancelTaskActions.getByRole('button', { name: 'Stop run', exact: true }).count(), 0,
+      'the active Stop run action should disappear after cancellation settles');
+    await shot('task-detail-stopped-no-output');
+    report.acceptance.push({ id: 'NAV02-stop-run-cancel', evidence: { taskId: cancelTask.id, runId: activeCancelRun.id,
+      taskStatus: stopReceipt.taskStatus, runStatus: stopReceipt.runStatus, threadId: stopReceipt.threadId, botOutputsForRun: stopReceipt.botOutputsForRun,
+      localApiRequests: localApiRequests.length, outputChunksBeforeStop: outputChunksAtStop, outputChunksAfterStop: localApiOutputChunks,
+      abortedResponse: heldApiResponses[heldApiResponses.length - 1].response.destroyed } });
+    check('Active Stop run aborts the owned loopback stream, cancels its task/run, commits no bot output, and sends no extra model request');
     assert.deepEqual(report.pageErrors, []);
     assert.deepEqual(report.requests, []);
     const sourceEnd = fingerprint(root);
