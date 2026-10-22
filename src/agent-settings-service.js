@@ -2,11 +2,11 @@
 
 // Only a trusted host may bind an actor. Model arguments describe a target,
 // never the identity, role, grants, execution directory or approval of a caller.
-const { normalizeRoleLabels } = require('./bot-role-labels');
+const { normalizeRoleLabels, ROLES, LANGUAGES, DEFAULT_ROLE_LABELS } = require('./bot-role-labels');
 const { createHash } = require('node:crypto');
 const { validBotId } = require('./persistence');
 const { primaryIdentity } = require('./primary-identity');
-const { normalizeBotSettings, snapshotBotSettings } = require('./workspace-bot-instance');
+const { normalizeBotSettings, snapshotBotSettings, PROFILE_FIELDS } = require('./workspace-bot-instance');
 const { normalizeProfile: normalizeWorkspaceProfile } = require('./workspace-meta-profile');
 const { normalizeContent: normalizeClassAssets } = require('./bot-class-assets');
 const { normalizeSidebarPreferences } = require('./sidebar-preferences');
@@ -392,7 +392,8 @@ function createAgentSettingsService(options = {}) {
         return { schema: 'openbot.agent-settings-capabilities/1', actor: { botId: actor.botId, spaceId: actor.spaceId },
           role: authority.primary ? 'primary' : authority.leader ? 'leader' : 'self', total: items.length,
           items: items.slice(offset, offset + limit), nextOffset: offset + limit < items.length ? offset + limit : null,
-          profileFields: Object.keys(snapshotBotSettings({})), permissionFields: PERMISSIONS.slice(),
+          profileFields: PROFILE_FIELDS.slice(), permissionFields: PERMISSIONS.slice(),
+          displayLabels: { globalField: 'botRoleLabels', botField: 'roleLabelOverrides', roles: ROLES.slice(), languages: LANGUAGES.slice(), maxLength: 40, resetValue: null, defaults: structuredClone(DEFAULT_ROLE_LABELS), displayOnly: true },
           rule: 'Bot 类与空间实例独立；组长仅管理本空间实例，管理权限不授予他人的私有记忆。' };
       },
       async settingsRead(input = {}, ctx = {}) {

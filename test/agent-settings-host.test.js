@@ -217,7 +217,7 @@ test('private memory only reads and revises own bot-space records and acknowledg
   await assert.rejects(group.settingsMemory({ action: 'read' }), { code: 'SETTINGS_SCOPE_DENIED' });
 });
 test('authorized agents edit own cosmetic role labels, global preferences remain primary-only',async t=>{
- const f=await fixture(t);const worker=f.deps('worker');const before=f.state.bots.find(b=>b.id==='worker');
+ const f=await fixture(t);const worker=f.deps('worker');const described=await worker.settingsDescribe();assert(described.profileFields.includes('roleLabelOverrides'));assert.equal(described.displayLabels.botField,'roleLabelOverrides');assert.equal(described.displayLabels.displayOnly,true);const before=f.state.bots.find(b=>b.id==='worker');
  await worker.settingsUpdate({target:'class',botId:'worker',expectedRevision:0,patch:{roleLabelOverrides:{member:{en:'Specialist'}}}});
  assert.equal(f.state.bots.find(b=>b.id==='worker').roleLabelOverrides.member.en,'Specialist');assert.equal(f.state.primaryBotId,'brain');assert.equal(f.state.bots.find(b=>b.id==='worker').permissionRevision,before.permissionRevision);
  await assert.rejects(worker.settingsUpdate({target:'preferences',expectedRevision:0,patch:{botRoleLabels:{member:{en:'Everyone'}}}}));
