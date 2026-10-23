@@ -39,9 +39,30 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 function traceFixture(t,mode='normal',extra={}) {
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'openbot-codex-close-')),log=dir+'/requests.jsonl';
   t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
-  const c=client(mode,{...extra,env:{...process.env,FAKE_MODE:mode,FAKE_LOG:log}});
+  const c=client(mode,{...extra,env:{...process.env,...extra.env,FAKE_MODE:mode,FAKE_LOG:log}});
   return {c,requests:()=>fs.existsSync(log)?fs.readFileSync(log,'utf8').trim().split('\n').filter(Boolean).map(JSON.parse):[]};
 }
+for (const mode of ['resume','fork']) test('OpenBot-prefixed 0.163 '+mode+' omits historical turns without claiming capability',async t=>{
+ const {c,requests}=traceFixture(t,'normal',{env:{FAKE_USER_AGENT:'OpenBot/0.163.0-alpha.11.2 (Mac OS 26; arm64)'}});
+ try{
+  await c.attach({mode,threadId:'original'});
+  assert.equal(c.initialization.version,'0.163.0');
+  assert.equal(requests().find(r=>r.method==='thread/'+mode).params.excludeTurns,true);
+  assert(!requests().some(r=>r.method==='turn/start'));
+ }finally{await c.close();}
+});
+for (const [userAgent,version] of [
+ ['OpenBot/0.149.0 (Mac OS)','0.149.0'],
+ ['Unknown (compat Codex/0.163.0)',null],
+ ['OpenBot/0.163.0invalid',null]
+]) test('resume remains conservative for '+userAgent,async t=>{
+ const {c,requests}=traceFixture(t,'old',{env:{FAKE_USER_AGENT:userAgent}});
+ try{
+  await c.attach({mode:'resume',threadId:'original'});
+  assert.equal(c.initialization.version,version);
+  assert.equal(Object.hasOwn(requests().find(r=>r.method==='thread/resume').params,'excludeTurns'),false);
+ }finally{await c.close();}
+});
 test('close detaches only its validated native identity, drains EOF, and never submits a turn',async t=>{
   const {c,requests}=traceFixture(t);await c.attach({mode:'fork',threadId:'original'});
   const evidence=await c.close();assert.deepEqual(evidence.unsubscribe,{status:'unsubscribed'});

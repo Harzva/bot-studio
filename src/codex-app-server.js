@@ -125,7 +125,10 @@ class CodexAppServerClient {
         title: 'OpenBot', version: '0.1.0' } });
       // Version is informational. Each operation validates its own response;
       // a version number alone does not prove native resume support.
-      const version = typeof result?.userAgent === 'string' && result.userAgent.match(/codex(?:[ -][A-Za-z]+)?[\/ ]+(\d+)\.(\d+)\.(\d+)/i);
+      // The server uses initialize.clientInfo.name as its product prefix (for
+      // example OpenBot/0.163.0-alpha.11.2). Parse only the first product/version,
+      // never a secondary OS or compatibility token later in the user agent.
+      const version = typeof result?.userAgent === 'string' && result.userAgent.match(/^[A-Za-z][A-Za-z0-9._-]*(?: [A-Za-z][A-Za-z0-9._-]*)?[\/ ]+(\d+)\.(\d+)\.(\d+)(?=[-+\s]|$)/);
       if (typeof result?.userAgent !== 'string' || !result.userAgent.length) throw failure('CODEX_INITIALIZE_INVALID');
       this.write({ method: 'initialized', params: {} });
       this.initialization = { version: version ? version.slice(1, 4).join('.') : null, transport: 'appserver' };

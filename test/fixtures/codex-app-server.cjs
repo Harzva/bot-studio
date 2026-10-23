@@ -54,7 +54,7 @@ readline.createInterface({input:process.stdin}).on('line',line=>{
  if(m.result && m.id===900){ if(m.result.decision==='accept') approved++; if(['approval','file-approval','decline','session-accept','stale-approval','pending-approval'].includes(mode)) { notify('item/agentMessage/delta',{threadId:tid,turnId,itemId:'a',delta:String(m.result.decision)});final('completed'); } return; }
  if(m.error && m.id===901){notify('item/agentMessage/delta',{threadId:tid,turnId,itemId:'a',delta:'refused'});final('completed');return;}
  const result=value=>emit({id:m.id,result:value});
- if(m.method==='initialize') return result({userAgent:mode==='old'?'codex-cli/0.149.0':'Codex Desktop/0.163.0-alpha.11'});
+ if(m.method==='initialize') return result({userAgent:process.env.FAKE_USER_AGENT || (mode==='old'?'codex-cli/0.149.0':process.argv.includes('model_provider="openai_chatgpt_plan"')?'OpenBot/0.163.0-alpha.11.2 (Mac OS)':'Codex Desktop/0.163.0-alpha.11')});
  if(m.method==='config/read') {
   if(process.env.FAKE_CONFIG_MODE==='hang')return;
   return result(require('./codex-plan-config-response.cjs')(++configReads));
