@@ -374,7 +374,7 @@ function rejected(source, file, code = 'UI_BASELINE_INVALID') {
 
 test('draft snapshot validates its schema2 mechanism; this is not visual approval', () => {
   const result = checkUiBaseline(root);
-  assert.equal(result.id, 'openbot-native-ui-20261023-app-demo-mainline-reviewed'); assert.equal(result.schema, 2); assert.equal(result.protectedFiles, 338); assert.equal(result.externalResourceTags, 107);
+  assert.equal(result.id, 'openbot-native-ui-20261023-android-phone-reviewed'); assert.equal(result.schema, 2); assert.equal(result.protectedFiles, 340); assert.equal(result.externalResourceTags, 109);
   assert.equal(result.inlineStyleBlocks, 1); assert.match(result.protectedSha256, /^[a-f0-9]{64}$/);
   assert.deepEqual(checkUiBaseline(root), result);
   assert(!JSON.stringify(result).includes(root));
@@ -461,9 +461,9 @@ test('CLI fails closed with a relative filename and no source contents when the 
 });
 
 // Explicit literals remain independent from the mutable descriptor under test.
-test('retains all149 legacy paths and exactly189 reviewed additions',()=>{
+test('retains all338 reviewed paths and appends exactlytwo hardware files',()=>{
  assert.equal(EXPECTED_LEGACY.length,149);assert.equal(EXPECTED_ADDITIONS.length,189);
- assert.deepEqual(Object.keys(approved.files),[...EXPECTED_LEGACY,...EXPECTED_ADDITIONS]);
+ assert.deepEqual(Object.keys(approved.files),[...EXPECTED_LEGACY,...EXPECTED_ADDITIONS,'renderer/openbot-hardware-catalog.js','renderer/openbot-hardware-catalog.css']);
 });
 for(const file of EXPECTED_ADDITIONS)test('rejects changed addition: '+file,t=>{
  const f=fixture(t);fs.appendFileSync(f.file(file),Buffer.from([0,1,2]));rejected(f.source,file,'UI_BASELINE_CHANGED');
@@ -505,4 +505,8 @@ test('guard CLI has no switch, path argument or environment bypass',t=>{
  const r=spawnSync(process.execPath,[f.file('scripts/check-ui-baseline.js'),...args],{encoding:'utf8'});assert.equal(r.status,1);assert.equal(r.stdout,'');assert(!r.stderr.includes(root));
  }
  fs.appendFileSync(f.file(EXPECTED_ADDITIONS[0]),'changed');const r=spawnSync(process.execPath,[f.file('scripts/check-ui-baseline.js')],{encoding:'utf8',env:{...process.env,OPENBOT_SKIP_UI_BASELINE:'1',OPENBOT_UI_BASELINE:'ignore'}});assert.equal(r.status,1);
+});
+
+for (const file of ['renderer/openbot-hardware-catalog.js', 'renderer/openbot-hardware-catalog.css']) test('rejects changed hardware addition: ' + file, t => {
+  const f = fixture(t); fs.appendFileSync(f.file(file), Buffer.from([0,1,2])); rejected(f.source, file, 'UI_BASELINE_CHANGED');
 });

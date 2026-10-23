@@ -10,12 +10,12 @@ const SHA = /^[a-f0-9]{64}$/;
 const COMMIT = /^[a-f0-9]{40}$/;
 const LIMIT = 8 * 1024 * 1024;
 // Registered after combined source interaction and independent visual acceptance.
-// Evidence: research/app-demo-20261022/mainline-ui-baseline-registration.json in the workspace root.
+// Evidence: docs/android-phone-verification.json; source UI20 checks and parent CXLuna acceptance.
 const APPROVED = Object.freeze({
-  "id": "openbot-native-ui-20261023-app-demo-mainline-reviewed",
-  "uiSourceCommit": "a3b37a900916f2d605e7feed0b0a977bd99742c9",
-  "kernelSourceCommit": "8b696c6a6a76601b911a9e1cd5c3bb0ed26907a4",
-  "installedSourceSha256": "cd9b42b9b8babc1c0bc49e2a27e473b7c698d1a92a4113e34f2370ff0bf33bba"
+  "id": "openbot-native-ui-20261023-android-phone-reviewed",
+  "uiSourceCommit": "b54cda609b197845daf09f0ce0f8ae91942cf1da",
+  "kernelSourceCommit": "b54cda609b197845daf09f0ce0f8ae91942cf1da",
+  "installedSourceSha256": "04bc549bd11700b8b69cea4d4e1f5fc82657938a8856491d4b8cf2b1ddf965ea"
 });
 // The set is deliberately independent of the descriptor: deleting a declared
 // file must not weaken the guard. A reviewed new visual baseline updates both.
@@ -357,7 +357,9 @@ const FILES = Object.freeze([
   "vendor/game-market/packages/mahjong-0.1.0.tgz",
   "vendor/game-market/packages/rails-0.1.0.tgz",
   "vendor/game-market/packages/sealed-bid-0.1.0.tgz",
-  "vendor/game-market/packages/zuma-0.1.0.tgz"
+  "vendor/game-market/packages/zuma-0.1.0.tgz",
+  "renderer/openbot-hardware-catalog.js",
+  "renderer/openbot-hardware-catalog.css"
 ]);
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const plain = value => value && typeof value === 'object' && !Array.isArray(value);

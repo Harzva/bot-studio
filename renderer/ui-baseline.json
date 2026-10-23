@@ -1,9 +1,9 @@
 {
   "schema": 2,
-  "id": "openbot-native-ui-20261023-app-demo-mainline-reviewed",
-  "uiSourceCommit": "a3b37a900916f2d605e7feed0b0a977bd99742c9",
-  "kernelSourceCommit": "8b696c6a6a76601b911a9e1cd5c3bb0ed26907a4",
-  "installedSourceSha256": "cd9b42b9b8babc1c0bc49e2a27e473b7c698d1a92a4113e34f2370ff0bf33bba",
+  "id": "openbot-native-ui-20261023-android-phone-reviewed",
+  "uiSourceCommit": "b54cda609b197845daf09f0ce0f8ae91942cf1da",
+  "kernelSourceCommit": "b54cda609b197845daf09f0ce0f8ae91942cf1da",
+  "installedSourceSha256": "04bc549bd11700b8b69cea4d4e1f5fc82657938a8856491d4b8cf2b1ddf965ea",
   "files": {
     "renderer/openbot-local-discovery.js": "dce89f01b42f26e16ddc2108359193efbd60493269d2cea2d57c3afdad11ce9c",
     "renderer/openbot-local-discovery.css": "47ce14d4ab61922bc2f820627b972637a5bca80248e84f8d0fb4cb237b9223a6",
@@ -342,7 +342,9 @@
     "vendor/game-market/packages/mahjong-0.1.0.tgz": "65dad755758ad1a826898a72e68f426b187d2933bcd0a346adef3093a3e9da7d",
     "vendor/game-market/packages/rails-0.1.0.tgz": "52f0a7297323f0f0f94e86489d22fa6c91f1b745e8f2dae8bf49f686cd2c4d49",
     "vendor/game-market/packages/sealed-bid-0.1.0.tgz": "bca6eb775906644f1a1216a7283908d2a0c856fbdc23e56b398de816378b74d3",
-    "vendor/game-market/packages/zuma-0.1.0.tgz": "c067f6353e293e2105147d2d10d1c24842aa0e4ac0af231d77b6c448c778a91f"
+    "vendor/game-market/packages/zuma-0.1.0.tgz": "c067f6353e293e2105147d2d10d1c24842aa0e4ac0af231d77b6c448c778a91f",
+    "renderer/openbot-hardware-catalog.js": "966de2115776b14d49006176d69cb86e8688b7e8504fff9f04b359433bfa4d16",
+    "renderer/openbot-hardware-catalog.css": "0d168452a64ea0c30f28b2aff97878331eeb1dba63bb300b59d07de9716c44c6"
   },
   "inlineStyles": {
     "file": "renderer/index.html",
@@ -351,7 +353,7 @@
   },
   "externalResources": {
     "file": "renderer/index.html",
-    "tags": 107,
-    "sha256": "a30be9e5824de77669d7cb0a112694c5b4bb53bd0b9a099671a867b4c93296fc"
+    "tags": 109,
+    "sha256": "3a8b43ae5c0c0c054b0cf12b973112b9270cba2a92f2693065de3156c6d40abf"
   }
 }
