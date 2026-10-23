@@ -239,7 +239,7 @@ async function appCall(method, input) {
 }
 async function openApps() {
   await page.locator('#btn-settings').click();
-  await page.locator('#set-mask').waitFor({ state: 'visible' });
+  await page.locator('#set-mask:not(.hidden)').waitFor({ state: 'visible' });
   await page.locator('#set-tab-apps').click();
   await page.locator('#set-panel-apps').waitFor({ state: 'visible' });
   await until(async () => (await page.locator('#multi-codex-home-status').innerText()).length > 0, 'Codex Home status');
@@ -392,6 +392,9 @@ async function closeOwnedApp(phase) {
       if (/^https?:/i.test(request.url())) { report.rendererRequests.push(request.url()); saveReport(); }
     });
     await page.locator('#chat-input').waitFor();
+    await page.locator('.bot-item[data-id="mch_research"]').waitFor();
+    await page.locator('.bot-item[data-id="mch_writing"]').waitFor();
+    await page.bringToFront();
     await (await app.browserWindow(page)).evaluate(window => window.setSize(1440, 960));
     await page.emulateMedia({ reducedMotion: 'reduce' });
     const runtime = await app.evaluate(({ app }) => ({
@@ -698,8 +701,21 @@ async function closeOwnedApp(phase) {
     scope: 'Real Electron process restart and safeStorage decryption of synthetic authorization; no real OAuth, model call or filled-session continuation.' };
   check('The same actual App restarts with the encrypted account, Home and BOT bindings and makes no account or model request', report.restart);
   report.ok = true; report.status = 'accepted'; report.finishedAt = new Date().toISOString(); saveReport();
-})().catch(error => {
+})().catch(async error => {
   failure = error;
+  if (page && !page.isClosed()) {
+    try {
+      report.failureUi = await page.evaluate(() => ({
+        maskClass: document.querySelector('#set-mask')?.className,
+        appsHidden: document.querySelector('#set-panel-apps')?.hidden,
+        selectedTab: document.querySelector('[data-settings-tab][aria-selected="true"]')?.id,
+        botIds: [...document.querySelectorAll('.bot-item[data-id]')].map(item => item.dataset.id),
+        status: document.querySelector('#multi-codex-home-status')?.textContent,
+        dialogText: [...document.querySelectorAll('[role="dialog"]')].filter(item => item.checkVisibility()).map(item => item.innerText.slice(0,4000))
+      }));
+      await page.screenshot({ path: path.join(evidence, 'failure-ui.png'), fullPage: true, timeout: 5000 });
+    } catch (captureError) { report.failureUiCaptureError = captureError.message; }
+  }
   report.failure = { message: error.message, stack: error.stack };
   report.status = 'failed';
   try { saveReport(); } catch (_) {}
@@ -707,6 +723,7 @@ async function closeOwnedApp(phase) {
   try {
     if (app) await closeOwnedApp('final');
   } catch (error) {
+    report.shutdownFailure = { message: error.message, ...(error.quitProof ? { proof: error.quitProof } : {}) };
     failure ||= error; report.failure ||= { message: error.message, stack: error.stack }; report.status = 'failed';
   }
   try {
