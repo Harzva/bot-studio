@@ -218,6 +218,14 @@ async function setTheme(theme) {
   const picker = page.locator('#set-theme');
   await until(async () => !(await picker.isDisabled()), 'native appearance preferences');
   await picker.selectOption(theme);
+  const nativeAppearance = await until(async () => {
+    const value = await page.evaluate(() => window.grokbot.getAppearance());
+    return value.theme === theme && value.effective === theme ? value : null;
+  }, theme + ' native appearance save');
+  // Playwright supplies its own renderer media preference. Match it only after
+  // verifying that the real UI persisted the native preference, as in other
+  // native acceptance harnesses; retain this distinction in the evidence.
+  await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
   const appearance = await until(async () => {
     const value = await page.evaluate(() => ({
       selected: document.querySelector('#set-theme')?.value,
@@ -227,7 +235,9 @@ async function setTheme(theme) {
     return value.selected === theme && value.dark === (theme === 'dark') ? value : null;
   }, theme + ' theme application');
   assert(appearance.background, 'The selected native theme must expose its active background token.');
-  check('Native appearance preference applies the ' + theme + ' theme', appearance);
+  check('Native appearance preference saves ' + theme + ' and the renderer displays matching media', {
+    ...appearance, nativeAppearance, rendererMediaSource: 'playwright-matched-to-verified-native-preference'
+  });
   await page.locator('#set-tab-apps').click();
   await page.locator('#set-panel-apps').waitFor({ state: 'visible' });
 }
@@ -533,7 +543,7 @@ async function closeOwnedApp(phase) {
     homeRows: Array.from(document.querySelectorAll('#multi-codex-home-list .multi-home-row')).map(row => {
       const box = row.getBoundingClientRect(); return { left: box.left, right: box.right, width: box.width };
     }) }));
-  assert(compactLayout.homeRows.length === 3 && compactLayout.homeRows.every(row => row.width > 0 && row.right <= innerWidth + 2),
+  assert(compactLayout.homeRows.length === 3 && compactLayout.homeRows.every(row => row.width > 0 && row.right <= compactLayout.viewportWidth + 2),
     'Compact Home cards must remain within the App window.');
   check('Dark compact App Connections keeps all three Home cards inside the viewport', compactLayout);
 
