@@ -1,0 +1,56 @@
+{
+  "status": "isolated-source-candidate-verified",
+  "baseCommit": "8b696c6a6a76601b911a9e1cd5c3bb0ed26907a4",
+  "productCommit": "7c8b7716d0f4a6d0878ed3f16f18c4ab5c193735",
+  "acceptanceCommit": "e2413a323f25793767c39258123cc046c6d7c8d6",
+  "sourceSha256": "077512f2a084488c3761450cdb225f5aafde21dc2d60af4159a6ada5141e90d9",
+  "upstream": {
+    "repository": "https://github.com/marmottajr/habblaud",
+    "revision": "faa1a012b5fbf632c66dc6801c5383e53a542406",
+    "license": "MIT",
+    "retrieval": "official fixed-revision archive; git clone connections failed",
+    "runtimeSha256": "1144eedc56c4518ab60e33c1032a9433e607bbc329b5a87d1945116d09fc7adb"
+  },
+  "checks": {
+    "projectionRuntimePresence": {
+      "passed": 12,
+      "failed": 0,
+      "evidence": "/Volumes/酷狼/Benchmark/OpenBot/habblaud-office-20261023/targeted-unit.txt"
+    },
+    "uiBaseline": {
+      "passed": 66,
+      "failed": 0,
+      "files": 153,
+      "inlineStyles": 1,
+      "id": "openbot-native-ui-20261023-habblaud-office",
+      "evidence": "/Volumes/酷狼/Benchmark/OpenBot/habblaud-office-20261023/ui-baseline-test.txt"
+    },
+    "electron": {
+      "passed": 20,
+      "failed": 0,
+      "pageErrors": [],
+      "outboundRequests": [],
+      "normalExits": 2,
+      "evidence": "/Volumes/酷狼/Benchmark/OpenBot/habblaud-office-20261023/e2e-1792713183668-39de63/verification.json"
+    }
+  },
+  "visual": {
+    "reviewedSource": "454c379107282c0c8fd9bb66ef959c136a220fa7caf6bb321669cd236c4bc39e",
+    "baselineChangeOnly": true,
+    "approvedReview": "/Volumes/酷狼/Benchmark/OpenBot/habblaud-office-20261023/e2e-1792713046351-f5fafc/visual-review.md",
+    "frozenScreenshots": "/Volumes/酷狼/Benchmark/OpenBot/habblaud-office-20261023/e2e-1792713183668-39de63"
+  },
+  "limitations": [
+    "Source Electron acceptance, not a new packaged/installed App release",
+    "Clean unmodified HTML navigation verified; exceptional presence/membership/removal cases use labeled renderer fixtures",
+    "Native hide/show verified; document.hidden remained false under automation, so visibility handler event additionally exercised by fixture",
+    "Office-only acceptance, not a repeated full application acceptance",
+    "Existing game lobby combination is a proposed next step, not implemented"
+  ],
+  "installation": {
+    "canonicalModified": false,
+    "realHomeModified": false,
+    "installLockOwner": "FULL-INTEGRATION-20261023",
+    "installLockNonce": "ac7784c5-8df7-4a53-994d-2826481ed00b"
+  }
+}

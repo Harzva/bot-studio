@@ -1551,6 +1551,10 @@ node integrations/channels/weixin.mjs login</code></pre>
 <script src="openbot-inspector.js"></script>
 <script src="openbot-dialogs.js"></script>
 <script src="openbot-presence.js"></script>
+<link rel="stylesheet" href="openbot-habblaud-office.css">
+<script src="plugins/habblaud/runtime.js"></script>
+<script src="openbot-habblaud-projection.js"></script>
+<script src="openbot-habblaud-office.js"></script>
 <script src="openbot-brain.js"></script>
 <script src="openbot-interactions.js"></script>
 <script src="../src/chat-handoffs.js"></script>
@@ -1722,6 +1726,24 @@ var toolEventsByBot = Object.create(null);
 var brainPausedRuns = Object.create(null);
 var presenceOutcomes = Object.create(null);
 var officePresenceSignature = '';
+var projectOffice = window.OpenBotHabblaudProjection && window.OpenBotHabblaudProjection.create();
+var officeAvailability = null;
+var officeAvailabilityRead = null;
+var officeAvailabilityReadAt = 0;
+function refreshOfficeAvailability(force){
+  var drawer = $('#org-drawer');
+  if (!window.grokbot || typeof window.grokbot.officeAvailability !== 'function' || document.hidden || !drawer || drawer.classList.contains('hidden') || orgTab !== 'office') return;
+  if (officeAvailabilityRead || (!force && Date.now() - officeAvailabilityReadAt < 5000)) return;
+  officeAvailabilityReadAt = Date.now();
+  officeAvailabilityRead = window.grokbot.officeAvailability().then(function(next){
+    officeAvailability = next && Array.isArray(next.bots) ? next : null;
+    // Re-project against the current membership, never the scope at request time.
+    if (!drawer.classList.contains('hidden') && orgTab === 'office') renderOrgDrawer();
+  }).catch(function(){
+    officeAvailability = null;
+    if (!drawer.classList.contains('hidden') && orgTab === 'office') renderOrgDrawer();
+  }).finally(function(){officeAvailabilityRead=null;});
+}
 var boardNotices = Object.create(null);
 state.boardCanvas = window.OpenBotCanvasLayout.normalize(null,[]);
 
@@ -1857,7 +1879,8 @@ function refreshPresence(){
   refreshBotInteractions();
   var drawer = $('#org-drawer');
   if (!drawer || drawer.classList.contains('hidden') || (orgTab !== 'office' && orgTab !== 'bots')) return;
-  var signature = JSON.stringify(state.bots.map(function(b){ return [b.id,b.name,b.avatar,b.color,presenceFor(b.id)]; }).concat([state.activeId,orgTab]));
+  if (orgTab === 'office') refreshOfficeAvailability(false);
+  var signature = JSON.stringify(state.bots.map(function(b){ return [b.id,b.name,b.avatar,b.color,presenceFor(b.id)]; }).concat([state.activeId,orgTab,state.botMode,state.activeSpaceId,orgWorkspaceSnapshot && orgWorkspaceSnapshot.spaces]));
   if (signature !== officePresenceSignature){ officePresenceSignature = signature; renderOrgDrawer(); }
 }
 
@@ -8357,7 +8380,7 @@ function openOrgDrawer(){
   jarvisOrgTasksLoaded = true;
   if (state.botMode !== 'space') loadOrgTasks();
 }
-function closeOrgDrawer(){ var drawer=$('#org-drawer'); if (!drawer || drawer.classList.contains('hidden')) return; drawer.classList.add('hidden'); restoreFocus($('#btn-organize')); }
+function closeOrgDrawer(){ var drawer=$('#org-drawer'); if (!drawer || drawer.classList.contains('hidden')) return; if(window.OpenBotHabblaudOffice)window.OpenBotHabblaudOffice.destroy($('#org-body')); delete $('#org-body').dataset.officePlugin; drawer.classList.add('hidden'); restoreFocus($('#btn-organize')); }
 function captureOrgDrawerView(drawer, body){
   var snapshot = { scrollTop: body ? body.scrollTop : 0, focus: null };
   if (!drawer || !body) return snapshot;
@@ -8404,13 +8427,53 @@ function renderOrgDrawer(){
   drawer.classList.toggle('org-graph-open', orgTab === 'tasks' && orgTaskView === 'graph');
   var viewSnapshot = captureOrgDrawerView(drawer, body);
   Array.prototype.forEach.call(drawer.querySelectorAll('.org-tab'), function(tab){ var selected=tab.dataset.orgTab === orgTab; tab.classList.toggle('on', selected); tab.setAttribute('aria-selected', String(selected)); tab.tabIndex=selected?0:-1; });
+  if (orgTab === 'office' && projectOffice && window.OpenBotHabblaudOffice && window.OpenBotHabblaudRuntime) {
+    try {
+      refreshOfficeAvailability(false);
+      var officeSnapshot = projectOffice({bots:state.bots,spaces:orgWorkspaceSnapshot && orgWorkspaceSnapshot.spaces,
+        spaceMode:state.botMode==='space',spaceId:state.botMode==='space'?state.activeSpaceId:null,activeId:state.activeId,presence:presenceFor,
+        availability:officeAvailability,
+        locale:window.OpenBotI18n && window.OpenBotI18n.locale});
+      var officeVisibleIds = new Set(officeSnapshot.agents.map(function(agent){return agent.id;}));
+      var officeVisibleHarnesses = new Set(officeSnapshot.agents.map(function(agent){return agent.openbot.harnessId;}));
+      var scopedAvailability = officeAvailability ? {observedAt:officeAvailability.observedAt,
+        bots:(officeAvailability.bots||[]).filter(function(bot){return officeVisibleIds.has(bot.botId);}),
+        harnesses:(officeAvailability.harnesses||[]).filter(function(harness){return officeVisibleHarnesses.has(harness.id);}),
+        magpie:officeAvailability.magpie} : null;
+      var officeOptions = {locale:window.OpenBotI18n && window.OpenBotI18n.locale,
+        availability:scopedAvailability,
+        scopeKey:state.botMode==='space'?'space:'+String(state.activeSpaceId||''):'global',
+        reducedMotion:window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+        onOpenGames:function(opener){ if(window.OpenBotGameSpace)window.OpenBotGameSpace.open({opener:opener}); },
+        onSelectBot:function(id){ if(officeSnapshot.agents.some(function(a){return a.id===id;}))openOrgTaskSession(id); },
+        avatarMarkup:function(agent){return window.OpenBotAvatars.markup(agent.openbot.avatar,agent.openbot.color,{size:'list',pose:agent.openbot.status});}};
+      if (body.dataset.officePlugin === 'habblaud') window.OpenBotHabblaudOffice.update(body,officeSnapshot,officeOptions);
+      else {
+        var previousGraph=body.querySelector('#org-task-content');
+        if(previousGraph && typeof previousGraph.__delegationGraphCleanup==='function')previousGraph.__delegationGraphCleanup();
+        body.innerHTML='';
+        window.OpenBotHabblaudOffice.mount(body,officeSnapshot,officeOptions);
+        body.dataset.officePlugin='habblaud';
+      }
+      return;
+    } catch(error) {
+      window.OpenBotHabblaudOffice.destroy(body);
+      delete body.dataset.officePlugin;
+      console.warn('Local office unavailable; using standard office.', error);
+    }
+  } else if (body.dataset.officePlugin === 'habblaud' && window.OpenBotHabblaudOffice) {
+    window.OpenBotHabblaudOffice.destroy(body); delete body.dataset.officePlugin;
+  }
   var html = '';
   var orgScreenBot = null;
   if (orgTab === 'companion'){
     var companionBot = activeBot();
     html = window.OpenBotCompanion.panel(companionBot, companionBot ? presenceFor(companionBot.id) : {}, companionAvatar, state.companionMode, companionBot ? companionReaction(companionBot.id) : null, {enabled:desktopCompanionState.enabled,busy:desktopCompanionBusy});
   } else if (orgTab === 'office'){
-    html = window.OpenBotPresence.office(state.bots, presenceFor, function(b){
+    var officeSpace = state.botMode === 'space' && orgWorkspaceSnapshot && Array.isArray(orgWorkspaceSnapshot.spaces)
+      ? orgWorkspaceSnapshot.spaces.find(function(space){return space.id===state.activeSpaceId;}) : null;
+    var officeBots = state.botMode === 'space' ? state.bots.filter(function(b){return officeSpace && Array.isArray(officeSpace.memberBotIds) && officeSpace.memberBotIds.includes(b.id);}) : state.bots;
+    html = window.OpenBotPresence.office(officeBots, presenceFor, function(b){
       return window.OpenBotAvatars.markup(b.avatar, safeColor(b.color), {size:'office',pose:presenceFor(b.id).status});
     }, state.activeId);
   } else if (orgTab === 'bots'){

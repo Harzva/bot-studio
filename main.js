@@ -100,6 +100,7 @@ const { ActionLedger } = require('./src/action-ledger');
 const { contractForMessage, contractForDispatch } = require('./src/action-contract');
 const { checkActionCompletion } = require('./src/action-completion');
 const { AgentHealth, completeHealthProbe } = require('./src/agent-health');
+const { officeAvailability, withMagpieAvailabilityCache } = require('./src/office-availability');
 const { DesktopTools, normalizePrimary } = require('./src/desktop-tools');
 const { normalizeHiddenBotIds } = require('./src/bot-scope');
 const { DesktopCompanion, companionView } = require('./src/companion-window');
@@ -139,7 +140,7 @@ function jevAdvice() {
 const { createMagpieHost } = require('./vendor/dsh-magpie-openbot');
 let magpieManager;
 function magpieConnections() {
-  if (!magpieManager) magpieManager = createMagpieHost({ home: app.getPath('userData'), config, assertOpen: () => { assertExecutionOpen(); settingsCommitContext.assertCurrent(); } });
+  if (!magpieManager) magpieManager = withMagpieAvailabilityCache(createMagpieHost({ home: app.getPath('userData'), config, assertOpen: () => { assertExecutionOpen(); settingsCommitContext.assertCurrent(); } }));
   return magpieManager;
 }
 let feishuManager;
@@ -3456,6 +3457,16 @@ function registerIpc() {
   handle('agents:workspace-onboard', (_event, request) => workspaceRequest(() => agentWorkspace.onboard(request || {})));
   handle('agents:workspace-refresh', (_event, request) => workspaceRequest(() => agentWorkspace.refresh(request || {})));
   handle('agents:workspace-configure', (_event, request) => workspaceRequest(() => agentWorkspace.configure(request || {})));
+  handle('office:availability', () => officeAvailability({
+    getState: () => currentState,
+    bindingForBot: bot => executorCatalog.bindingForBot(bot),
+    describeHarness: id => executorCatalog.describe(id),
+    inspectHealth: bot => runtimeHealth.inspect(botHealthPlan(bot).identity),
+    // Read existing saved observations only: no _ensure, scan, or refresh.
+    getWorkspaceSnapshot: () => agentWorkspace?.workspace.snapshot(),
+    contextForAgent: id => agentWorkspace?.workspace.contextKey(id),
+    peekMagpie: () => magpieManager?.peekStatus()
+  }));
   handle('agents:health', (_event, botId) => inspectBotHealth(botId));
   handle('agents:health-check', (_event, botId) => trackExecution(inspectBotHealth(botId, true)));
 
