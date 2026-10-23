@@ -1,17 +1,17 @@
 {
   "schema": 1,
-  "updatedAt": "2026-10-23T13:42:04.527Z",
-  "status": "source-integrated-native-acceptance-pending",
+  "updatedAt": "2026-10-23T14:57:52.895901+00:00",
+  "status": "source-accepted-build-pending",
   "owner": "MULTI-CODEX-HOME-20261023",
   "source": {
     "root": "/Users/mac/WorkBuddy/2026-10-18-01-38-45/work/native-multi-codex-home-20261023",
-    "commit": "d0598026368768d567ba41fdbfd074555c2413b3",
-    "sourceSha256": "2ae830b5c1263907a2fc23ccc6c2ac564f8d415de7f357de69dc565949c7a097",
-    "runtimeFileCount": 921,
+    "commit": "3852ea0539ca35c0c16a53931c82236315eaf0e3",
+    "sourceSha256": "eb9b03735cf2eb1c9c25ecb031b2bd65ca8b5a83a091dfe2bab91c962fd95e15",
+    "runtimeFileCount": 928,
     "originalBaseCommit": "e26d15e7311cc579c11aa7f5b533b5752f29d4ea",
-    "acceptedNativeMainlineMerged": "7b8ef976cf8b692f165ff1e538994d8a1264342d",
+    "acceptedNativeMainlineMerged": "134e3acee79adb81b7c720fb74753e36ac0a3233",
     "mergeCommit": "52d3c869a56f5bc419289168172633fc8924056c",
-    "appVersionCurrentlyInherited": "0.14.3"
+    "appVersionPlanned": "0.14.4"
   },
   "sourceMergedToSharedMainline": false,
   "newAppBuilt": false,
@@ -44,7 +44,7 @@
       "completedAt": "2026-10-23T13:26:57.415Z"
     },
     "headlessUI": {
-      "homeChecks": 27,
+      "homeChecks": 38,
       "controlChecks": 7,
       "planChecks": 29,
       "scope": "Synthetic Chromium component fixtures; not a real App or package acceptance"
@@ -72,8 +72,43 @@
         "0.163.0"
       ]
     },
-    "nativeUIAndAppRestart": "Prepared; not yet run",
-    "uiBaselineRegistration": "Pending actual source UI acceptance; existing guard not bypassed",
+    "nativeUIAndAppRestart": {
+      "accepted": true,
+      "attempt": "native-source-08",
+      "checks": 19,
+      "screenshots": 12,
+      "actualElectronProcesses": 2,
+      "normalExits": 2,
+      "completeBusinessArchives": 2,
+      "encryptedAccountFixture": "synthetic",
+      "realElectronSafeStorage": true,
+      "registryAndBindingsPersisted": true,
+      "credentialSidecarsExcludedFromArchives": true,
+      "realOAuth": false,
+      "modelRequest": false,
+      "rendererMedia": "Playwright media matched after actual native preference save was verified",
+      "earlierFailedAttemptsRetained": [
+        "native-source-01",
+        "native-source-02",
+        "native-source-03",
+        "native-source-04",
+        "native-source-05",
+        "native-source-06",
+        "native-source-07"
+      ]
+    },
+    "uiBaselineRegistration": {
+      "ok": true,
+      "schema": 2,
+      "id": "openbot-native-ui-20261023-multi-codex-home-reviewed",
+      "uiSourceCommit": "3852ea0539ca35c0c16a53931c82236315eaf0e3",
+      "kernelSourceCommit": "134e3acee79adb81b7c720fb74753e36ac0a3233",
+      "installedSourceSha256": "bd1bf9af756aff6dca929ab833df53dce0a01ab3bb194f5b252f41f368088d77",
+      "protectedFiles": 350,
+      "inlineStyleBlocks": 1,
+      "externalResourceTags": 116,
+      "protectedSha256": "759c1a006b20b96777fd25dd405dc4bafb6b1b3f836d3953f3eca4c1bb301b1b"
+    },
     "productPrefixResume": {
       "passed": 62,
       "failed": 0,
@@ -83,22 +118,48 @@
     "deliveryPreparation": {
       "checks": 36,
       "passed": true,
-      "draftDisabled": true
+      "draftDisabled": true,
+      "postReservationChecks": 36,
+      "postReservationPassed": true
+    },
+    "keychainLazyStatus": {
+      "passed": 23,
+      "scope": "Ordinary status checks only capability; native key access occurs on explicit account-store use"
+    },
+    "versionProbeIsolation": {
+      "agentsPassed": 54,
+      "executorPassed": 23,
+      "realLocalChildEnvironmentVerified": true
+    },
+    "nativeSourceVisual": {
+      "accepted": true,
+      "screenshots": 12,
+      "P0": 0,
+      "P1": 0,
+      "limits": [
+        "Some captures omit the Home cards named by the filename; state is established by actual UI checks.",
+        "Some controls fall below the screenshot viewport; selected project/Home labels truncate in compact closed selects."
+      ],
+      "wholeAppCoverage": false
+    },
+    "finalAffectedRegressions": {
+      "uiBaselinePassed": 270,
+      "multiHomePassed": 116,
+      "superterminalPassed": 40,
+      "fullNpmRepeated": false
     }
   },
   "limits": [
     "Real two-account OAuth and authenticated inference are not tested.",
-    "Real Electron safeStorage, App restart and packaged UI are pending.",
     "ChatGPT-plan interactive SuperTerminal is intentionally unsupported; native Codex Home terminals are supported.",
     "Model enumeration does not prove quota or successful use; no quota/reset is inferred.",
-    "Source, package and canonical installation remain separate acceptance gates."
+    "Source, package and canonical installation remain separate acceptance gates.",
+    "Source native UI and synthetic encryption/restart passed; actual packaged and canonical acceptance remain pending."
   ],
   "pending": [
-    "Acquire a fresh released GUI/install window, preserving other owners and newest native mainline.",
-    "Run real source Electron UI and synthetic encrypted-account normal restart; obtain Luna visual review.",
-    "Register the reviewed UI baseline, build on Kulang, verify actual package and DMG.",
+    "Build on Kulang and verify the actual combined package, bounded UI flows and DMG.",
     "Complete authorized canonical backup/install/restart/data-preservation acceptance.",
-    "Complete actual user OAuth and subscription conversation acceptance with explicit account interaction."
+    "Actual user OAuth and subscription conversation remain separate interactive account acceptance."
   ],
   "evidence": [
     {
@@ -185,6 +246,87 @@
       "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/multi-codex-home-20261023/tooling-preparation/parent-review.json",
       "sha256": "680783f96b5cd595994ad6001a55f4c31cdb455235043b5c8eee6a7c3c3a6f27",
       "bytes": 3221
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/multi-codex-home-20261023/native-source-08/multi-codex-native-ui.json",
+      "sha256": "283f75ff39af41671532663e1ea33e401151504745476a08a27e1be4c9ac0700",
+      "bytes": 139502
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/multi-codex-home-20261023/native-source-08/parent-execution-review.json",
+      "sha256": "4acae092eda402e98edd200faafeb1a2fa9bc848ef64102380c8cfe65cf42475",
+      "bytes": 977
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/multi-codex-home-20261023/probe-env-regression.json",
+      "sha256": "e1979cbe6de051135431d561ac4d7046a681394e424d0aaf87e3557fbb411643",
+      "bytes": 1028
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/multi-codex-home-20261023/probe-env-regression-0.log",
+      "sha256": "d6d282ff93ea17b54d6ccfb9c9fb84af5890e41c14db45030d376a397fa15789",
+      "bytes": 3474
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/multi-codex-home-20261023/probe-env-regression-1.log",
+      "sha256": "ad7dbc27971ad133b3f3919b611bce44d863fa6248d2ffd6e5a3ae09712356d2",
+      "bytes": 6003
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/multi-codex-home-20261023/keychain-status-regression.tap",
+      "sha256": "08ec1998430d902a4c0ad853e9f7c9ae7e15e9f86a60d33f18970d35e1780ddd",
+      "bytes": 5941
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/multi-codex-home-20261023/gui-window-acquired.json",
+      "sha256": "e79d1dcb20607d64dc98f68b6fffd523229c06ae55c82a57759f285c21002226",
+      "bytes": 1422
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/multi-codex-home-20261023/native-source-08/visual-review.json",
+      "sha256": "26208f14063e7edf8cf8d99c7263b7ef8dda5e3b5a2341dfb65cfa2e9fb07dd2",
+      "bytes": 10607
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/multi-codex-home-20261023/ui-baseline-review.json",
+      "sha256": "01b5cf8a5594362713aac72e9caa78b9a913a022850d8a6a24dbf22710781392",
+      "bytes": 4166
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/multi-codex-home-20261023/final-source-regression.json",
+      "sha256": "bd5e0339c70def2c3f29a0ce73e7868623bcc9e5ea89d3d285967d216e0c543e",
+      "bytes": 922
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/multi-codex-home-20261023/final-source-regression-0.log",
+      "sha256": "1f20cd8ecb8ecafc4a4c022728b7caf00d0bf4cf3abd9f26963f27c47e88fad3",
+      "bytes": 55747
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/multi-codex-home-20261023/final-source-regression-1.log",
+      "sha256": "f712c0872c9f015d8690207477961096ed60f1b08e0c2c50f5124a26115a2573",
+      "bytes": 29454
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/multi-codex-home-20261023/final-source-regression-2.log",
+      "sha256": "f682ecd1f9c37afaf7db627bc4059a98a3b6ccee3bc6a33f50fdae804bbf14c2",
+      "bytes": 9353
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/multi-codex-home-20261023/tooling-preparation/post-reservation-tests.json",
+      "sha256": "fe275b7ba18e61c14dcdd1cceb8c945848001b6c0b48f8670dd97e08d1644f70",
+      "bytes": 5234
+    },
+    {
+      "file": "/Volumes/酷狼/Benchmark/OpenBot/runs/codex-native-login-20261023/independent-source08-accepted.json",
+      "sha256": "1ef35670ba7c563ebc8f13750b6403c23b91ec35ad68ea83c178f327e9e0ed7c",
+      "bytes": 4432
     }
-  ]
+  ],
+  "guiReservation": {
+    "owner": "MULTI-CODEX-HOME-20261023",
+    "nonce": "aa272aa6-4e8e-4414-9307-741cbc051db1",
+    "version": "0.14.4",
+    "receipt": "/Volumes/酷狼/Benchmark/OpenBot/runs/multi-codex-home-20261023/gui-window-acquired.json"
+  }
 }

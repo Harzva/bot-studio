@@ -1,13 +1,13 @@
 {
   "schema": 2,
-  "id": "openbot-native-ui-20261023-terminal-history-tabs-reviewed",
-  "uiSourceCommit": "4d4ea32a5b7110ad5848610d1d4e414fece66787",
-  "kernelSourceCommit": "e26d15e7311cc579c11aa7f5b533b5752f29d4ea",
-  "installedSourceSha256": "75054d2067615105d4d5b220bc19da42489fe70959b6ee6941ec91d46c55b63c",
+  "id": "openbot-native-ui-20261023-multi-codex-home-reviewed",
+  "uiSourceCommit": "3852ea0539ca35c0c16a53931c82236315eaf0e3",
+  "kernelSourceCommit": "134e3acee79adb81b7c720fb74753e36ac0a3233",
+  "installedSourceSha256": "bd1bf9af756aff6dca929ab833df53dce0a01ab3bb194f5b252f41f368088d77",
   "files": {
     "renderer/openbot-local-discovery.js": "dce89f01b42f26e16ddc2108359193efbd60493269d2cea2d57c3afdad11ce9c",
     "renderer/openbot-local-discovery.css": "47ce14d4ab61922bc2f820627b972637a5bca80248e84f8d0fb4cb237b9223a6",
-    "renderer/openbot-executor-switch.js": "ead3ff1e8cc8a91208cc24aa84272bc104e86f451e74ff1898579f1933153c69",
+    "renderer/openbot-executor-switch.js": "7d2824e56138c9587e4cfd1624fccab722862f7a11d5393e83f2a98c29ac0b5c",
     "renderer/openbot-executor-switch.css": "7a9f7cb67f665293f94bb085bf60a208ef4ff0387691a6d5ea10b864fb25ab1c",
     "renderer/openbot-feishu.js": "34749515ef1bce8844bc394bf12c0f85f22ec8209b318f0691889dcf69144785",
     "renderer/openbot-feishu.css": "5df68f1c64565d68186562c3dc7a96e75a3c5ff8e4144c326974e253ca81e9e6",
@@ -352,7 +352,9 @@
     "renderer/vendor/xterm/addon-fit.js": "ba3ea256ce0620a0992a197d6c9baea64823fc93d8da07a9e366ca9943c18527",
     "renderer/vendor/xterm/XTERM-LICENSE.txt": "b569f629d00f2626a8100df2a1798210535621e42164dfd426a6fe5aac7b0ccd",
     "renderer/vendor/xterm/ADDON-FIT-LICENSE.txt": "e256f01188af527e4d06d21d06fbf785ae9c50d4b328bf03cbe0ba7f0aa4228f",
-    "renderer/vendor/xterm/PROVENANCE.json": "9b76fbde87dec398cbb327383764d755e1e176c03364f656396c268ab6368b0f"
+    "renderer/vendor/xterm/PROVENANCE.json": "9b76fbde87dec398cbb327383764d755e1e176c03364f656396c268ab6368b0f",
+    "renderer/openbot-multi-codex-home.js": "e4542b3f582f7386f8d66f90fa3afeb16abc6877e3cebeb54ab887eed1b1713b",
+    "renderer/openbot-multi-codex-home.css": "6722c63942e39b38c19c3829dc85adb3ca19902e3cd78549191a7db80991692c"
   },
   "inlineStyles": {
     "file": "renderer/index.html",
@@ -361,7 +363,7 @@
   },
   "externalResources": {
     "file": "renderer/index.html",
-    "tags": 114,
-    "sha256": "7331c713ed79834801052aa5317c407b07e02f4f2bb1726fe4108d4100d9465a"
+    "tags": 116,
+    "sha256": "ee7bc85797a6d930e2fb462eff5ff8b7e6ed621a085d3d14b182a37098311ea9"
   }
 }
